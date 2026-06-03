@@ -1,0 +1,48 @@
+#ifndef HH_AOB_LOADER_H
+#define HH_AOB_LOADER_H
+
+#include <stdint.h>
+
+#define AOB_MAX_VERTICES 4096
+#define AOB_MAX_INDICES 16384
+#define AOB_MAX_UVS 4096
+#define AOB_MAX_SURFACES 64
+#define AOB_MAX_TEXTURES 16
+
+typedef struct {
+    float x, y, z;
+} AOBVertex;
+
+typedef struct {
+    float u, v;
+} AOBUV;
+
+typedef struct {
+    int vertex_count;
+    int index_count;
+    int uv_count;
+
+    AOBVertex vertices[AOB_MAX_VERTICES];
+    uint16_t indices[AOB_MAX_INDICES];
+    AOBUV uvs[AOB_MAX_UVS];
+
+    char name[64];
+    float radius;
+
+    // Surfaces (strip groups with texture refs)
+    int surface_count;
+    int surf_vert_count[AOB_MAX_SURFACES];
+    int surf_idx_count[AOB_MAX_SURFACES];
+    int surf_vert_start[AOB_MAX_SURFACES];
+    int surf_idx_start[AOB_MAX_SURFACES];
+    char surf_texture[AOB_MAX_SURFACES][64];
+    uint32_t surf_vram[AOB_MAX_SURFACES];
+} AOBModel;
+
+int  aob_load(const char *path, AOBModel *model);
+int  aob_bind_textures(AOBModel *model);
+void aob_render(const AOBModel *model);
+void aob_dump(const AOBModel *model);
+int  aob_render_named(const char *path);
+
+#endif

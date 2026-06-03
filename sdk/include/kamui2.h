@@ -1,0 +1,121 @@
+#ifndef HH_KAMUI2_H
+#define HH_KAMUI2_H
+
+#include <stdint.h>
+
+enum {
+    KM_DISPLAY_320x240 = 0x8000,
+    KM_DISPLAY_640x480 = 0x10000,
+};
+
+// --- Core renderer ---
+int  kmyInitializeDriver(void);
+void kmyAllocateFrameBuffer(int mode, uint32_t *hnd, uint32_t *shadow);
+void kmyReleaseFrameBufferHandle(uint32_t hnd);
+void kmyAllocateNativeCommandBuffer(int size, void *a, void *b);
+void kmyConnectInterrupt(int irq, void (*cb)(void), int param);
+void kmyEnableInterrupt(int level);
+int  kmyGetInterruptLevel(void);
+void kmyWaitVBlank(void);
+int  kmRender(int flip);
+
+// --- Display ---
+void kmySetBGPlane(uint32_t hnd);
+void kmySetSkipCount(void *cmd, uint32_t flags);
+void kmySetBorderColor(uint32_t color);
+void kmySetCheapShadowMode(int on);
+void kmySetPixelClippingX(int x);
+void kmySetCullingValue(int val);
+void kmySetColorClampMIN(int clamp);
+void kmySetPunchThroughThreshold(int thresh);
+void kmySetStrideWidth(int w);
+void kmySetTextureDMA(void *src, void *dst, int size);
+void kmyCopyToFrameBuffer(void *src, void *dst, int size);
+void kmyRequestDMA(void *src, void *dst, int size, int dir);
+int  kmyGetCurrentDisplayMode(void);
+void kmyGetDisplayRegionSize(int *w, int *h);
+int  kmyGetNativeBufferStatus(void);
+void kmyReleaseRenderPacket(int hnd);
+void kmyUpdateFogParameter(float *table);
+void kmyInitializeFogTable(void);
+void kmyUseAnotherList(int on);
+void kmyUnregisterCallback(int id);
+int  kmyCheckNativeHandle(void);
+uint32_t kmyAllocateArea(int type, int size, int align);
+uint32_t kmyConvertAddress64to32(uint64_t addr);
+void kmyEnablePassInfoPreSort(int on);
+void kmyEnablePassInfoZClear(int on);
+void kmyDisablePassInfoPreSort(int on);
+void kmyDisablePassInfoZClear(int on);
+void kmySeparatePassInfo(void *info);
+
+// --- Texture ---
+int  kmLoadTexturePart(uint32_t *tex, uint32_t offset, uint32_t size);
+int  kmQueryFinishLastTextureDMA(void);
+void kmFreeTexture(uint32_t tex);
+int  kmGetFreeTextureMem(void);
+int  kmtex_CheckTextureFormat(uint32_t fmt);
+int  kmtex_ConfirmSmallVQ(uint32_t fmt);
+int  kmtex_GetTextureLevel(uint32_t fmt);
+void kmytex_FBEnQueueTop(uint32_t hnd);
+void kmytex_FBFreeEntry(uint32_t entry);
+int  kmytex_GetSmallVQprofile(uint32_t fmt);
+
+// --- Strips / geometry ---
+int  kmStartStrip(int *buf, uint32_t *desc);
+int  kmSetVertex(int *buf, int data);
+void kmContinuePass(int *pass);
+void kmySubmitVertex(float x, float y, float z, float u, float v,
+                     uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+
+// --- Input ---
+typedef struct {
+    uint8_t keys[512];   // key down state (scancode index)
+    int mouse_x, mouse_y;
+    int mouse_dx, mouse_dy;
+    uint32_t mouse_buttons;
+    int quit_requested;
+} InputState;
+extern InputState g_input;
+
+// --- Texture manager ---
+int  kmGenerateStripHead17(void);
+void kmSetCullingRegister(uint32_t a, uint32_t b);
+void kmSetGlobalClipping(int x, int y);
+void kmSetWaitVsyncCount(int n);
+void kmSetStrideWidth(int w);
+void kmSetBorderColor(uint32_t c);
+void kmSetCheapShadowMode(int on);
+void kmResetRenderer(void);
+void kmChangeDisplayAntiAliasMode(int on);
+void kmChangeStripCullingMode(int mode);
+void kmChangeStripIgnoreTextureAlpha(int on);
+void kmChangeStripModifierInstruction(int mode);
+int  kmChangeStripTextureSurface(uint32_t *desc, int flag, uint32_t *buf);
+
+// --- Flow control ---
+int  kmiFLWCTRLCheckTimeOut(int t);
+int  kmiFLWCTRLFindTailQueue(int q);
+int  kmiFLWCTRLFindVacantQueue(void);
+int  kmiFLWCTRLGetFBLockStatus(int idx);
+int  kmiFLWCTRLLockNBuf(int n, int *out);
+int  kmiGetITPCurrent(void);
+void kmiInitVertexBufferDesc(void *desc);
+void kmiSetupRender(int mode);
+
+// --- Texture manager ---
+uint32_t kmyTextureLoadFromAhf(const char *ahf_path);
+void     kmyBindTextureVRAM(uint32_t vram_addr);
+
+// --- Texture cache introspection ---
+int      kmyGetCachedTextureCount(void);
+uint32_t kmyGetCachedTextureVRAM(int index);
+void     kmyTextureCacheClear(void);
+
+// --- Window ---
+void     kmySetWindowTitle(const char *title);
+
+// --- Utility ---
+int  kmuCalculateKamuiWorkareaSize(int mode);
+
+#endif

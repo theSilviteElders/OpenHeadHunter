@@ -1,0 +1,2 @@
+/usr/bin/ar qc libhh_sdk.a CMakeFiles/hh_sdk.dir/impl/kamui2.c.o CMakeFiles/hh_sdk.dir/impl/pvr_texture.c.o CMakeFiles/hh_sdk.dir/impl/ahf_archive.c.o CMakeFiles/hh_sdk.dir/impl/shinobi.c.o CMakeFiles/hh_sdk.dir/impl/audio64.c.o CMakeFiles/hh_sdk.dir/impl/sofdec.c.o CMakeFiles/hh_sdk.dir/impl/sg_mwa.c.o CMakeFiles/hh_sdk.dir/impl/sh4_runtime.c.o
+/usr/bin/ranlib libhh_sdk.a

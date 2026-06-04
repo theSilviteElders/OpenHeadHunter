@@ -28,7 +28,6 @@ int game_ahf_load(const char *filename)
     // Find the AHF file on disk
     char filepath[512];
     const char *search_paths[] = {
-        "/home/robino/Coding/Reverse Engineering/Headhunter/dump/cd1/data/AHFDATA/",
         "./dump/cd1/data/AHFDATA/",
         "../dump/cd1/data/AHFDATA/",
         "./AHFDATA/",
@@ -128,6 +127,23 @@ int game_ahf_find_entry(const char *path)
             }
         }
     }
+
+    // Fallback: match just the filename portion (ignore directory)
+    const char *fname = strrchr(search, '\\');
+    if (fname) fname++; else fname = search;
+    for (int i = 0; i < g_ahf->entry_count; i++) {
+        const char *epath = g_ahf->entries[i].path;
+        // Strip HEADHUNTER\ prefix
+        if (epath && strncasecmp(epath, "HEADHUNTER\\", 11) == 0)
+            epath += 11;
+        if (!epath) continue;
+        const char *efname = strrchr(epath, '\\');
+        if (efname) efname++; else efname = epath;
+        if (strcasecmp(efname, fname) == 0) {
+            _DAT_8c189b20 = i;
+            return 1;
+        }
+    }
     return 0;
 }
 
@@ -154,10 +170,12 @@ int game_ahf_entry_count(void)
     return g_ahf->entry_count;
 }
 
-// Get entry path by index (index 0..count-1)
+// Get entry path by index (index 0..count-1, or -1 for current)
 const char *game_ahf_entry_path(int index)
 {
-    if (!g_ahf || index < 0 || index >= g_ahf->entry_count) return NULL;
+    if (!g_ahf) return NULL;
+    if (index < 0) index = _DAT_8c189b20;
+    if (index < 0 || index >= g_ahf->entry_count) return NULL;
     return g_ahf->entries[index].path;
 }
 

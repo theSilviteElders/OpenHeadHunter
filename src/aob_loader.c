@@ -17,63 +17,160 @@ static int buf_read(void *dst, int size, int count, const uint8_t *buf, int *off
     return 1;
 }
 
-static int find_next_tag(const uint8_t *data, int offset, int total)
+// Surface sub-tags that appear inside IND\x04 or after SURF as global tags
+#define IS_SURF_SUBTAG(tag) (\
+    (tag) == TAG('P','O','I','N') || \
+    (tag) == TAG('S','I','N','D') || \
+    (tag) == TAG('U','V','V','E') || \
+    (tag) == TAG('T','E','X','T') || \
+    (tag) == TAG('S','U','R','S') || \
+    (tag) == TAG('S','L','E','N') || \
+    (tag) == TAG('F','I','L','T') || \
+    (tag) == TAG('B','I','L','I') || \
+    (tag) == TAG('S','U','R','E') || \
+    (tag) == TAG('A','R','G','B') || \
+    (tag) == TAG('E','E','O','F') || \
+    (tag) == TAG('4','O','B','J'))
+
+static int find_surf_subtag(const uint8_t *data, int offset, int total)
 {
     for (int i = offset; i < total - 4; i++) {
         uint32_t tag;
         memcpy(&tag, data + i, 4);
-        switch (tag) {
-        case TAG('P','O','I','N'):
-        case TAG('S','I','N','D'):
-        case TAG('U','V','V','E'):
-        case TAG('T','E','X','T'):
-        case TAG('N','A','M','E'):
-        case TAG('S','U','R','F'):
-        case TAG('S','U','R','S'):
-        case TAG('S','L','E','N'):
-        case TAG('E','E','O','F'):
-        case TAG('4','O','B','J'):
-        case TAG('O','B','J','_'):
-        case TAG('R','A','D','I'):
-        case TAG('P','S','L','I'):
-        case TAG('C','O','L','I'):
-        case TAG('L','G','L','I'):
-        case TAG('T','R','E','E'):
-        case TAG('C','H','L','D'):
-        case TAG('3','D','T','M'):
-        case TAG('O','B','J','S'):
-        case TAG('A','L','P','A'):
-        case TAG('3','D','N','D'):
-        case TAG('L','I','N','K'):
-        case TAG('A','D','D','I'):
-        case TAG('F','I','L','T'):
-        case TAG('B','I','L','I'):
-        case TAG('S','U','R','E'):
-        case TAG('A','R','G','B'):
-        case TAG('U','S','R','C'):
-        case TAG('D','Y','N','A'):
-        case TAG('V','E','R','S'):
-        case TAG('E','O','A','_'):
-        case TAG('2','D','O','B'):
-        case TAG('2','D','N','D'):
-        case TAG('D','A','T','A'):
-        case TAG('B','O','N','E'):
-        case TAG('E','X','P','L'):
-        case TAG('A','O','A','_'):
-        case TAG('A','N','I','M'):
-        case TAG('M','A','N','I'):
-        case TAG('L','O','O','P'):
-        case TAG('L','O','C','L'):
-        case TAG('N','U','M','_'):
-        case TAG('A','L','L','I'):
-        case TAG('C','O','M','P'):
-        case TAG('P','O','S','2'):
-        case TAG('H','G','T','_'):
-        case TAG('I','N','D', 0x04):
+        if (IS_SURF_SUBTAG(tag))
             return i;
-        }
     }
     return -1;
+}
+
+// Parse surface sub-tags from data[offset..end], updating model.
+// Returns the offset after the last consumed sub-tag.
+static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
+{
+    while (offset + 4 <= end) {
+        uint32_t tag;
+        memcpy(&tag, data + offset, 4);
+        offset += 4;
+
+        if (tag == TAG('S','U','R','S') || tag == TAG('S','U','R','E') ||
+            tag == TAG('F','I','L','T') || tag == TAG('B','I','L','I')) {
+            continue;
+        }
+
+        if (tag == TAG('4','O','B','J')) {
+            continue;
+        }
+
+        if (tag == TAG('T','E','X','T')) {
+            uint16_t len = 0;
+            if (!buf_read(&len, 2, 1, data, &offset, end)) break;
+            int si = model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) {
+                int copy = len;
+                if (copy > 63) copy = 63;
+                if (offset + copy <= end) {
+                    memcpy(model->surf_texture[si], data + offset, copy);
+                    model->surf_texture[si][copy] = '\0';
+                }
+            }
+            offset += len;
+            continue;
+        }
+
+        if (tag == TAG('S','L','E','N')) {
+            offset += 6;
+            continue;
+        }
+
+        if (tag == TAG('S','I','N','D')) {
+            uint16_t cnt = 0;
+            if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
+            int max = (end - offset) / 2;
+            if (cnt > max) cnt = max;
+            if (cnt > AOB_MAX_INDICES - model->index_count)
+                cnt = AOB_MAX_INDICES - model->index_count;
+            for (int i = 0; i < cnt && offset + 2 <= end; i++) {
+                uint16_t idx;
+                memcpy(&idx, data + offset, 2);
+                offset += 2;
+                model->indices[model->index_count++] = idx;
+            }
+            if (model->surface_count > 0)
+                model->surf_idx_count[model->surface_count - 1] = cnt;
+            continue;
+        }
+
+        if (tag == TAG('U','V','V','E')) {
+            uint16_t cnt = 0;
+            if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
+            if (cnt > AOB_MAX_UVS) cnt = AOB_MAX_UVS;
+            for (int i = 0; i < cnt && offset + 8 <= end; i++) {
+                float u, v;
+                memcpy(&u, data + offset, 4); offset += 4;
+                memcpy(&v, data + offset, 4); offset += 4;
+                model->uvs[model->uv_count].u = u;
+                model->uvs[model->uv_count].v = v;
+                model->uv_count++;
+            }
+            continue;
+        }
+
+        if (tag == TAG('A','R','G','B')) {
+            uint16_t cnt = 0;
+            buf_read(&cnt, 2, 1, data, &offset, end);
+            offset += cnt * 4;
+            continue;
+        }
+
+        if (tag == TAG('P','O','I','N')) {
+            if (offset + 2 > end) continue;
+            int vc = data[offset];
+            int cc = data[offset + 1];
+            int vert_count, comp, stride;
+            if (cc == 0 && vc > 0 && vc <= 128) {
+                vert_count = vc;
+                comp = 3;
+            } else {
+                vert_count = 0;
+                comp = 3;
+            }
+            int data_start = offset + 2;
+            stride = comp * 4;
+            int data_end = data_start + vert_count * stride;
+            if (data_end > end) data_end = end;
+            if (vert_count > AOB_MAX_VERTICES) vert_count = AOB_MAX_VERTICES;
+
+            offset = data_start;
+            for (int i = 0; i < vert_count && model->vertex_count < AOB_MAX_VERTICES; i++) {
+                if (offset + stride > end) break;
+                float vals[4] = {0, 0, 0, 0};
+                for (int c = 0; c < comp && c < 4 && offset + 4 <= end; c++) {
+                    memcpy(&vals[c], data + offset, 4);
+                    offset += 4;
+                }
+                model->vertices[model->vertex_count].x = vals[0];
+                model->vertices[model->vertex_count].y = vals[1];
+                model->vertices[model->vertex_count].z = vals[2];
+                model->vertex_count++;
+            }
+            if (offset < data_end) offset = data_end;
+            // Advance to next known sub-tag
+            if (offset < end) {
+                int next = find_surf_subtag(data, offset, end);
+                if (next > 0) offset = next;
+            }
+            continue;
+        }
+
+        if (tag == TAG('E','E','O','F'))
+            return offset;
+
+        // Unknown tag: fast-forward to next known sub-tag
+        int next = find_surf_subtag(data, offset, end);
+        if (next < 0) return offset;
+        offset = next;
+    }
+    return offset;
 }
 
 int aob_load(const char *path, AOBModel *model)
@@ -92,60 +189,34 @@ int aob_load(const char *path, AOBModel *model)
     }
 
     int offset = 0;
-    int poin_vert_count_override = 0;
-
-    fprintf(stderr, "[aob] tag trace for %s (%d bytes):\n", path, file_size);
 
     while (offset + 4 <= file_size) {
         uint32_t tag;
         memcpy(&tag, data + offset, 4);
         offset += 4;
 
-        char t[5] = { (char)(tag & 0xff), (char)((tag>>8)&0xff), (char)((tag>>16)&0xff), (char)((tag>>24)&0xff), 0 };
-        fprintf(stderr, "[aob]   tag '%s' at %#x (data at %#x) raw=%02x%02x%02x%02x\n", t, offset-4, offset,
-                (unsigned)(tag & 0xff), (unsigned)((tag>>8)&0xff), (unsigned)((tag>>16)&0xff), (unsigned)((tag>>24)&0xff));
-
         switch (tag) {
         case TAG('D','Y','N','A'):
-            // marker, no data
-            break;
-        case TAG('2','D','O','B'):
-            offset += 4; // uint32 data
-            break;
-        case TAG('2','D','N','D'):
-            break;
+        case TAG('O','B','J','_'):
+        case TAG('O','B','J','S'):
+        case TAG('C','H','L','D'):
         case TAG('3','D','N','D'):
+        case TAG('2','D','N','D'):
+        case TAG('4','O','B','J'):
+        case TAG('E','O','A','_'):
+        case TAG('A','O','A','_'):
         case TAG('S','U','R','S'):
         case TAG('S','U','R','E'):
         case TAG('A','D','D','I'):
         case TAG('F','I','L','T'):
         case TAG('B','I','L','I'):
         case TAG('U','S','R','C'):
-        case TAG('4','O','B','J'):
-        case TAG('E','O','A','_'):
-        case TAG('O','B','J','_'):
-        case TAG('O','B','J','S'):
-        case TAG('C','H','L','D'):
             // markers, no data
             break;
 
-        case TAG('I','N','D', 0x04): {
-            fprintf(stderr, "[aob_debug] IND handler called\n");
-            int ind_start = offset;
-            // hex dump IND data region (up to 64 bytes)
-            fprintf(stderr, "[aob_debug] IND raw (%#x):", ind_start);
-            for (int i = 0; i < 48 && ind_start + i < file_size; i++) {
-                if (i % 16 == 0) fprintf(stderr, "\n    ");
-                fprintf(stderr, "%02x ", data[ind_start + i]);
-            }
-            fprintf(stderr, "\n");
-            // Skip all data until next known tag
-            int next_ind = find_next_tag(data, offset, file_size);
-            if (next_ind > offset) {
-                offset = next_ind;
-            }
+        case TAG('2','D','O','B'):
+            offset += 4;
             break;
-        }
 
         case TAG('V','E','R','S'):
             offset += 4;
@@ -204,6 +275,7 @@ int aob_load(const char *path, AOBModel *model)
         case TAG('S','U','R','F'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
+            // Skip per-surface descriptor (12 bytes each)
             offset += cnt * 12;
             for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
                 model->surf_vert_start[model->surface_count] = model->vertex_count;
@@ -214,11 +286,7 @@ int aob_load(const char *path, AOBModel *model)
         }
 
         case TAG('S','L','E','N'): {
-            uint16_t a, b, c;
-            buf_read(&a, 2, 1, data, &offset, file_size);
-            buf_read(&b, 2, 1, data, &offset, file_size);
-            buf_read(&c, 2, 1, data, &offset, file_size);
-            (void)a; (void)b; (void)c;
+            offset += 6;
             break;
         }
 
@@ -229,13 +297,12 @@ int aob_load(const char *path, AOBModel *model)
             if (cnt > max) cnt = max;
             if (cnt > AOB_MAX_INDICES - model->index_count)
                 cnt = AOB_MAX_INDICES - model->index_count;
-            for (int i = 0; i < cnt; i++) {
+            for (int i = 0; i < cnt && offset + 2 <= file_size; i++) {
                 uint16_t idx;
-                if (offset + 2 > file_size) break;
-                buf_read(&idx, 2, 1, data, &offset, file_size);
+                memcpy(&idx, data + offset, 2);
+                offset += 2;
                 model->indices[model->index_count++] = idx;
             }
-            // Update current surface's index count
             if (model->surface_count > 0) {
                 int si = model->surface_count - 1;
                 model->surf_idx_count[si] = cnt;
@@ -266,8 +333,8 @@ int aob_load(const char *path, AOBModel *model)
             if (cnt > AOB_MAX_UVS) cnt = AOB_MAX_UVS;
             for (int i = 0; i < cnt && offset + 8 <= file_size; i++) {
                 float u, v;
-                buf_read(&u, 4, 1, data, &offset, file_size);
-                buf_read(&v, 4, 1, data, &offset, file_size);
+                memcpy(&u, data + offset, 4); offset += 4;
+                memcpy(&v, data + offset, 4); offset += 4;
                 model->uvs[model->uv_count].u = u;
                 model->uvs[model->uv_count].v = v;
                 model->uv_count++;
@@ -275,88 +342,61 @@ int aob_load(const char *path, AOBModel *model)
             break;
         }
 
-        case TAG('A','R','G','B'):
-            offset += 6;
+        case TAG('A','R','G','B'): {
+            uint16_t cnt = 0;
+            buf_read(&cnt, 2, 1, data, &offset, file_size);
+            offset += cnt * 4;
             break;
+        }
 
         case TAG('P','O','I','N'): {
-            int poin_start = offset;
-            int next_known = find_next_tag(data, offset, file_size);
-            if (next_known < 0) next_known = file_size;
-            int total_poin = next_known - poin_start;
-
-            fprintf(stderr, "[aob_debug] POIN at %#x next_known=%#x total_data=%d\n",
-                    poin_start, next_known, total_poin);
-
-            // hex dump POIN data
-            fprintf(stderr, "[aob_debug]   raw:");
-            for (int i = 0; i < total_poin && i < 64; i++) {
-                if (i % 16 == 0) fprintf(stderr, "\n    ");
-                fprintf(stderr, "%02x ", data[poin_start + i]);
-            }
-            fprintf(stderr, "\n");
-
-            uint16_t mode = 0;
             if (offset + 2 > file_size) break;
-            buf_read(&mode, 2, 1, data, &offset, file_size);
+            uint8_t vc_byte = data[offset];
+            uint8_t cc_byte = data[offset + 1];
 
-            uint16_t vert_count = 0;
-            uint16_t comp_count = 0;
-            int fmt_bytes = 0;
-            int raw_vert_count = 0;
+            uint16_t vert_count, comp_count;
+            int data_off;
 
-            if (mode != 0) {
-                if (mode == 4) {
-                    uint8_t skip_byte;
-                    buf_read(&skip_byte, 1, 1, data, &offset, file_size);
-                    fmt_bytes++;
-                    mode = 3;
-                }
-
-                // Read up to 3 format bytes
-                int read_fmt = (mode < 4) ? mode : 3;
-                for (int i = 0; i < read_fmt; i++) {
-                    if (offset >= file_size) break;
-                    offset++;
-                    fmt_bytes++;
-                }
-
-                // Read vertex count (2 bytes)
-                if (offset + 2 <= file_size) {
-                    memcpy(&vert_count, data + offset, 2);
-                    offset += 2;
-                }
-
-                // Read components per vertex (2 bytes)
-                if (offset + 2 <= file_size) {
-                    memcpy(&comp_count, data + offset, 2);
-                    offset += 2;
+            if (cc_byte == 0 && vc_byte > 0 && vc_byte <= 128) {
+                vert_count = vc_byte;
+                comp_count = cc_byte;
+                data_off = offset + 2;
+            } else {
+                uint16_t mode = 0;
+                buf_read(&mode, 2, 1, data, &offset, file_size);
+                vert_count = 0;
+                comp_count = 0;
+                data_off = offset;
+                if (mode != 0) {
+                    if (mode == 4) {
+                        uint8_t skip_byte;
+                        buf_read(&skip_byte, 1, 1, data, &offset, file_size);
+                        mode = 3;
+                    }
+                    int read_fmt = (mode < 4) ? mode : 3;
+                    for (int i = 0; i < read_fmt; i++) {
+                        if (offset >= file_size) break;
+                        offset++;
+                    }
+                    if (offset + 2 <= file_size) {
+                        memcpy(&vert_count, data + offset, 2);
+                        offset += 2;
+                    }
+                    if (offset + 2 <= file_size) {
+                        memcpy(&comp_count, data + offset, 2);
+                        offset += 2;
+                    }
+                    data_off = offset;
                 }
             }
-            raw_vert_count = vert_count;
 
-            fprintf(stderr, "[aob_debug]   mode=%d fmt_bytes=%d raw_vert=%d raw_comp=%d\n",
-                    (int)mode, fmt_bytes, raw_vert_count, (int)comp_count);
-
-            // Determine real component count and vertex count
-            int data_after_header = next_known - offset;
             int comp = (comp_count > 0 && comp_count <= 4) ? comp_count : 3;
             int stride = comp * 4;
-
-            if (data_after_header > 0 && data_after_header < stride * AOB_MAX_VERTICES) {
-                int computed = data_after_header / stride;
-                if ((vert_count == 0 || vert_count > computed) && computed > 0 && computed <= AOB_MAX_VERTICES) {
-                    vert_count = computed;
-                }
-            }
-            if (vert_count > data_after_header / stride && data_after_header / stride > 0) {
-                vert_count = data_after_header / stride;
-            }
+            int data_end = data_off + vert_count * stride;
+            if (data_end > file_size) data_end = file_size;
             if (vert_count > AOB_MAX_VERTICES) vert_count = 0;
 
-            fprintf(stderr, "[aob_debug]   comp=%d stride=%d data=%d final_vert=%d\n",
-                    comp, stride, data_after_header, vert_count);
-
+            offset = data_off;
             for (int i = 0; i < vert_count && model->vertex_count < AOB_MAX_VERTICES; i++) {
                 if (offset + stride > file_size) break;
                 float vals[4] = {0, 0, 0, 0};
@@ -369,10 +409,33 @@ int aob_load(const char *path, AOBModel *model)
                 model->vertices[model->vertex_count].z = vals[2];
                 model->vertex_count++;
             }
-            // Advance to the next known tag boundary
-            if (offset < next_known) {
-                offset = next_known;
+            // Advance past vertex data to next tag
+            int consumed = vert_count * stride;
+            offset = data_off + consumed;
+            break;
+        }
+
+        case TAG('I','N','D', 0x04): {
+            // IND\x04 is a container for surface sub-tags embedded inline.
+            // The 2-byte field after the tag is a format descriptor;
+            // skip it and search for known sub-tags (FILT, UVVE, POIN, etc.)
+            // to find where the parseable sub-tag stream begins.
+            int raw_start = offset + 2; // skip type field
+            int sub_start = find_surf_subtag(data, raw_start, file_size);
+            if (sub_start < 0) {
+                // Fallback: scan for UVVE
+                for (int i = raw_start; i < file_size - 4; i++) {
+                    uint32_t t;
+                    memcpy(&t, data + i, 4);
+                    if (t == TAG('U','V','V','E') || t == TAG('P','O','I','N') ||
+                        t == TAG('F','I','L','T') || t == TAG('T','E','X','T')) {
+                        sub_start = i;
+                        break;
+                    }
+                }
             }
+            if (sub_start < 0) { offset = raw_start; break; }
+            offset = parse_surf_subtags(data, sub_start, file_size, model);
             break;
         }
 
@@ -381,10 +444,9 @@ int aob_load(const char *path, AOBModel *model)
             goto done;
 
         default: {
-            int next = find_next_tag(data, offset, file_size);
-            if (next > offset) {
-                offset = next - 4;
-            }
+            int next = find_surf_subtag(data, offset, file_size);
+            if (next > offset)
+                offset = next;
             break;
         }
         }
@@ -392,13 +454,11 @@ int aob_load(const char *path, AOBModel *model)
 
 done:
     if (model->vertex_count > 0 && model->index_count == 0) {
-        for (int i = 0; i < model->vertex_count; i++) {
+        for (int i = 0; i < model->vertex_count; i++)
             model->indices[model->index_count++] = i;
-        }
         for (int si = 0; si < model->surface_count; si++) {
-            if (model->surf_idx_count[si] == 0) {
+            if (model->surf_idx_count[si] == 0)
                 model->surf_idx_count[si] = model->index_count;
-            }
         }
     }
     return model->vertex_count > 0;
@@ -428,7 +488,7 @@ int aob_bind_textures(AOBModel *model)
 
 void aob_dump(const AOBModel *model)
 {
-    printf("AOB: '%s'\n", model->name ? model->name : "(unnamed)");
+    printf("AOB: '%s'\n", model->name[0] != '\0' ? model->name : "(unnamed)");
     printf("  Radius: %.2f\n", model->radius);
     printf("  Verts: %d  Indices: %d  UVs: %d\n",
            model->vertex_count, model->index_count, model->uv_count);

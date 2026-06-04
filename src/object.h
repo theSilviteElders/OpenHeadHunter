@@ -1,0 +1,95 @@
+#ifndef HH_OBJECT_H
+#define HH_OBJECT_H
+
+#include <stdint.h>
+#include "aob_loader.h"
+
+#define MAX_OBJECTS 200
+
+// Bit flags for object flags field
+#define OBJ_FLAG_ACTIVE    (1u << 0)
+#define OBJ_FLAG_VISIBLE   (1u << 1)
+#define OBJ_FLAG_STATIC    (1u << 2)
+#define OBJ_FLAG_NO_SHADOW (1u << 3)
+
+// Object draw types (matches Ghidra SubObject field at +1)
+typedef enum {
+    OBJ_DRAW_OPAQUE = 0,
+    OBJ_DRAW_TRANSPARENT = 1,
+    OBJ_DRAW_ADDITIVE = 2,
+    OBJ_DRAW_PUNCHTHROUGH = 3,
+    OBJ_DRAW_INVISIBLE = 4,
+} ObjDrawType;
+
+// Mesh descriptor — references a sub-range within a loaded AOB
+typedef struct {
+    int vertex_start;
+    int vertex_count;
+    int index_start;
+    int index_count;
+    char texture_name[64];
+    uint32_t vram_handle;
+    float u_scale, v_scale;
+} ObjMesh;
+
+typedef struct GameObject {
+    uint32_t flags;                  // active, visible, static, etc.
+    ObjDrawType draw_type;
+    uint8_t shadow_flag;
+    uint8_t pad;
+
+    float pos[3];                    // world position
+    float rot[3];                    // euler rotation (radians)
+    float scale;                     // uniform scale
+    float bounds[4];                 // bounding sphere (cx,cy,cz,radius)
+
+    uint16_t mesh_count;
+    uint16_t bone_count;
+    uint32_t data_tag;               // for debugging: file tag that spawned this
+
+    void *mesh_table;                // array of ObjMesh
+    void *bone_table;                // array of bone transforms
+
+    // Direct AOB model (for simple objects)
+    AOBModel *aob_model;
+    char aob_path[128];
+
+    void *user_data;                 // game-specific data
+
+    char name[64];
+    uint8_t _pad[12];                // reserved
+} GameObject;
+
+// Object manager tracks all game objects
+typedef struct {
+    int count;
+    GameObject *slots[MAX_OBJECTS];  // pointers to allocated objects
+} ObjectManager;
+
+// --- Object manager API ---
+void      objman_init(ObjectManager *mgr);
+void      objman_clear(ObjectManager *mgr);
+int       objman_count(const ObjectManager *mgr);
+GameObject *objman_alloc(ObjectManager *mgr);
+void      objman_free(ObjectManager *mgr, GameObject *obj);
+GameObject *objman_get(const ObjectManager *mgr, int idx);
+void      objman_update_all(ObjectManager *mgr, float dt);
+void      objman_render_all(const ObjectManager *mgr);
+
+// Create an object from an AOB file (loads model + textures)
+GameObject *objman_create_from_aob(ObjectManager *mgr, const char *aob_path,
+                                   float x, float y, float z, float scale);
+
+// --- GameObject helpers ---
+void      obj_set_pos(GameObject *obj, float x, float y, float z);
+void      obj_set_rot(GameObject *obj, float rx, float ry, float rz);
+void      obj_look_at(GameObject *obj, float tx, float ty, float tz);
+void      obj_render(GameObject *obj);
+
+// --- Global object manager ---
+ObjectManager *objman_get_global(void);
+
+// --- Object system init (called once on startup) ---
+void      object_system_init(void);
+
+#endif

@@ -18,6 +18,9 @@ void kmyEnableInterrupt(int level);
 int  kmyGetInterruptLevel(void);
 void kmyWaitVBlank(void);
 int  kmRender(int flip);
+float kmyGetDeltaTime(void);
+void kmySetVsync(int enabled);
+uint32_t kmyGetFrameCount(void);
 
 // --- Display ---
 void kmySetBGPlane(uint32_t hnd);
@@ -114,6 +117,23 @@ void     kmyTextureCacheClear(void);
 
 // --- Window ---
 void     kmySetWindowTitle(const char *title);
+
+// --- Render contexts ---
+enum {
+    HH_CTX_LIST = 0,
+    HH_CTX_OPAQUE0,
+    HH_CTX_OPAQUE1,
+    HH_CTX_OPAQUE2,
+    HH_CTX_TRANS0,
+    HH_CTX_TRANS1,
+    HH_CTX_TRANS2,
+    HH_CTX_PUNCHTHROUGH,
+    HH_CTX_SHADOW,
+    HH_CTX_COUNT
+};
+
+void kmySetRenderContext(int ctx);
+void kmySetContextProjection(int ctx, const float *matrix);
 
 // --- Utility ---
 int  kmuCalculateKamuiWorkareaSize(int mode);

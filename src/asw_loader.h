@@ -1,0 +1,78 @@
+#ifndef HH_ASW_LOADER_H
+#define HH_ASW_LOADER_H
+
+#include <stdint.h>
+#include "aob_loader.h"
+#include "object.h"
+
+// ASW tag constants (4-byte ASCII)
+#define ASW_TAG(a,b,c,d) ((uint32_t)((a)|((b)<<8)|((c)<<16)|((d)<<24)))
+
+#define TAG_WRLD ASW_TAG('W','R','L','D')
+#define TAG_VERS ASW_TAG('V','E','R','S')
+#define TAG_OBJS ASW_TAG('O','B','J','S')
+#define TAG_GNDO ASW_TAG('G','N','D','O')
+#define TAG_NAME ASW_TAG('N','A','M','E')
+#define TAG_POIN ASW_TAG('P','O','I','N')
+#define TAG_OBJE ASW_TAG('O','B','J','E')
+#define TAG_WSND ASW_TAG('W','S','N','D')
+#define TAG_BSPG ASW_TAG('B','S','P','G')
+#define TAG_BSPT ASW_TAG('B','S','P','T')
+#define TAG_HPL_ ASW_TAG('H','P','L','_')
+#define TAG_WROA ASW_TAG('W','R','O','A')
+#define TAG_WPED ASW_TAG('W','P','E','D')
+#define TAG_EEOF ASW_TAG('E','E','O','F')
+#define TAG_EOF_ ASW_TAG('E','O','F','_')
+#define TAG_DATA ASW_TAG('D','A','T','A')
+#define TAG_3DTM ASW_TAG('3','D','T','M')
+
+// Inline mesh tags (also appear in AOB)
+#define TAG_RADI ASW_TAG('R','A','D','I')
+#define TAG_BBOX ASW_TAG('B','B','O','X')
+#define TAG_ALPA ASW_TAG('A','L','P','A')
+#define TAG_POS_ ASW_TAG('P','O','S','_')
+#define TAG_LMAP ASW_TAG('L','M','A','P')
+#define TAG_SURF ASW_TAG('S','U','R','F')
+#define TAG_SIND ASW_TAG('S','I','N','D')
+#define TAG_TEXT ASW_TAG('T','E','X','T')
+#define TAG_UVVE ASW_TAG('U','V','V','E')
+#define TAG_ARGB ASW_TAG('A','R','G','B')
+#define TAG_FILT ASW_TAG('F','I','L','T')
+#define TAG_BILI ASW_TAG('B','I','L','I')
+#define TAG_SURS ASW_TAG('S','U','R','S')
+#define TAG_SURE ASW_TAG('S','U','R','E')
+#define TAG_SLEN ASW_TAG('S','L','E','N')
+
+// IND\x04 container (4th byte = 0x04)
+#define TAG_IND4 ASW_TAG('I','N','D',0x04)
+
+// BSP sub-tags inside BSPG
+#define TAG_BSPH ASW_TAG('B','S','P','H')
+#define TAG_VERT ASW_TAG('V','E','R','T')
+#define TAG_FACE ASW_TAG('F','A','C','E')
+#define TAG_MATE ASW_TAG('M','A','T','E')
+#define TAG_NODE ASW_TAG('N','O','D','E')
+#define TAG_LEAF ASW_TAG('L','E','A','F')
+
+typedef struct {
+    char name[128];
+    char version[8];
+    int  object_count;
+    int  bsp_face_count;
+    int  bsp_vertex_count;
+} AswInfo;
+
+// Load an ASW file — parses tags and creates GameObjects in the manager
+// Returns number of objects created, or <0 on error
+int  asw_load(const char *path, ObjectManager *mgr);
+
+// Load ASW into global object manager
+int  asw_load_to_global(const char *path);
+
+// Quick info without loading objects
+int  asw_info(const char *path, AswInfo *info);
+
+// Parse an embedded OBJE chunk (creates a GameObject)
+GameObject *asw_parse_obje(const uint8_t *data, int size, const char *name);
+
+#endif

@@ -5,6 +5,7 @@
 #include "sofdec.h"
 #include "sg_mwa.h"
 #include "ahf_manager.h"
+#include "memory.h"
 #include <string.h>
 
 // ------------------------------------------------------------------
@@ -35,6 +36,9 @@ void game_init_system(uint32_t region, void *work, int work_size)
         memset(work, 0, (size_t)work_size);
         g_state.sys_flags = 1;
         kdInitSystem(work, work_size);
+
+        // Initialize the block allocator with the system work area
+        mem_init(work, work_size);
     }
 
     for (int i = 0; i < 24; i++) {
@@ -103,14 +107,12 @@ int game_init_audio(void *callback, void *ctx, int mode)
 
 void game_init(void)
 {
-    static uint8_t sys_work[0xC000];
+    static uint8_t sys_work[4 * 1024 * 1024]; // 4MB pool for allocator + AOB models
 
     // Order from decompiled analysis:
     game_init_system(0, sys_work, sizeof(sys_work));
     game_init_render(0x10000); // 640x480
-
-    // Audio init happens later in game flow
-    // AHF loading is now handled by game_main_loop_tick (reload_ahf)
+    a64FileInit();             // SDL audio backend
 }
 
 void game_shutdown(void)

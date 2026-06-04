@@ -11,7 +11,11 @@ SDK_OBJS = \
     sdk/impl/audio64.o \
     sdk/impl/sofdec.o \
     sdk/impl/sg_mwa.o \
-    sdk/impl/sh4_runtime.o
+    sdk/impl/sh4_runtime.o \
+    sdk/impl/sh4math.o \
+    sdk/impl/camera.o \
+    sdk/impl/memory.o \
+    sdk/impl/adpcm.o
 
 SRC_OBJS = \
     src/main.o \
@@ -19,7 +23,11 @@ SRC_OBJS = \
     src/game_main.o \
     src/game_state.o \
     src/ahf_manager.o \
-    src/ahf_fileio.o
+    src/ahf_fileio.o \
+    src/aob_loader.o \
+    src/scene_manager.o \
+    src/object.o \
+    src/asw_loader.o
 
 .PHONY: all clean
 
@@ -29,7 +37,7 @@ headhunter: $(SDK_OBJS) $(SRC_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 sdk/impl/%.o: sdk/impl/%.c
-	$(CC) $(CFLAGS) -Isdk/include -c -o $@ $<
+	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
 
 src/%.o: src/%.c
 	$(CC) $(CFLAGS) -Isdk/include -c -o $@ $<

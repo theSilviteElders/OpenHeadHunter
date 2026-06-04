@@ -13,6 +13,9 @@ static SDL_GLContext ctx;
 static int display_w = 640, display_h = 480;
 static int initialized = 0;
 static uint32_t frame_count = 0;
+static float g_delta_time = 0.016f;
+static int g_vsync_enabled = 1;
+static uint64_t g_last_perf = 0;
 
 // FPS tracking
 static uint32_t fps_last_time = 0;
@@ -68,6 +71,7 @@ typedef struct {
     uint32_t vram_addr;
     GLuint tex_id;
     int width, height;
+    char path[256];
 } CachedTexture;
 
 static CachedTexture g_tex_cache[MAX_CACHED_TEXTURES];
@@ -99,6 +103,14 @@ uint32_t kmyTextureLoadFromAhf(const char *ahf_path)
         fprintf(stderr, "[tex] AHF entry not found: %s\n", ahf_path);
         return 0;
     }
+
+    // Get the AHF entry's actual path for dedup (considers subdirectory/case)
+    const char *entry_path = game_ahf_entry_path(-1);
+    for (int i = 0; i < g_tex_cache_count; i++) {
+        if (entry_path && strcasecmp(g_tex_cache[i].path, entry_path) == 0)
+            return g_tex_cache[i].vram_addr;
+    }
+
     int data_size = game_ahf_entry_size();
     void *data = game_ahf_entry_data();
     if (!data || data_size < 16) {
@@ -124,10 +136,13 @@ uint32_t kmyTextureLoadFromAhf(const char *ahf_path)
     g_tex_cache[g_tex_cache_count].tex_id = gl_tex;
     g_tex_cache[g_tex_cache_count].width = 0;
     g_tex_cache[g_tex_cache_count].height = 0;
+    strncpy(g_tex_cache[g_tex_cache_count].path,
+            entry_path ? entry_path : ahf_path,
+            sizeof(g_tex_cache[g_tex_cache_count].path) - 1);
+    g_tex_cache[g_tex_cache_count].path[sizeof(g_tex_cache[g_tex_cache_count].path) - 1] = '\0';
     g_tex_cache_count++;
 
-    fprintf(stderr, "[tex] Loaded '%s' -> vram=0x%x tex=%u\n",
-            ahf_path, vram, gl_tex);
+    (void)gl_tex;
     return vram;
 }
 
@@ -161,6 +176,69 @@ void kmySetWindowTitle(const char *title)
     if (window) SDL_SetWindowTitle(window, title);
 }
 
+// --- Render contexts ---
+enum {
+    CTX_LIST = 0,
+    CTX_OPAQUE0,
+    CTX_OPAQUE1,
+    CTX_OPAQUE2,
+    CTX_TRANS0,
+    CTX_TRANS1,
+    CTX_TRANS2,
+    CTX_PUNCHTHROUGH,
+    CTX_SHADOW,
+    CTX_COUNT
+};
+
+#define MAX_BATCH_VERTS  2048
+#define MAX_RECORDED_STRIPS 64
+
+typedef struct {
+    float    x, y, z;
+    float    u, v;
+    uint8_t  r, g, b, a;
+} BatchVertex;
+
+typedef struct {
+    int      start_vert;
+    int      vert_count;
+    uint32_t vram_addr;
+    int      tex_enabled;
+} RecordedStrip;
+
+typedef struct {
+    BatchVertex    verts[MAX_BATCH_VERTS];
+    int            vert_count;
+
+    RecordedStrip  strips[MAX_RECORDED_STRIPS];
+    int            strip_count;
+    int            strip_ready;
+    uint32_t       current_vram;
+    int            tex_enabled;
+
+    float          proj[16];
+
+    int            culling_mode;
+    int            modifier_inst;
+    int            ignore_tex_alpha;
+    int            punch_through;
+} RenderContext;
+
+static RenderContext g_ctx[CTX_COUNT];
+static int g_active_ctx = CTX_LIST;
+
+static void init_context_defaults(void)
+{
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, 640, 480, 0, -1, 1);
+    glGetFloatv(GL_PROJECTION_MATRIX, g_ctx[CTX_LIST].proj);
+    glMatrixMode(GL_MODELVIEW);
+
+    for (int i = 1; i < CTX_COUNT; i++)
+        g_ctx[i].proj[0] = g_ctx[i].proj[5] = g_ctx[i].proj[10] = g_ctx[i].proj[15] = 1.0f;
+}
+
 int kmyInitializeDriver(void)
 {
     if (initialized) return 0;
@@ -174,7 +252,8 @@ int kmyInitializeDriver(void)
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     initialized = 1;
     fps_last_time = SDL_GetTicks();
-    fprintf(stderr, "[kamui2] kmyInitializeDriver: SDL+GL window created\n");
+    init_context_defaults();
+    fprintf(stderr, "[kamui2] kmyInitializeDriver: SDL+GL window created (%d render contexts)\n", CTX_COUNT);
     return 0;
 }
 
@@ -191,56 +270,92 @@ int  kmyGetInterruptLevel(void) { return 0; }
 
 void kmyWaitVBlank(void)
 {
-    SDL_GL_SwapWindow(window);
+    if (g_vsync_enabled)
+        SDL_GL_SwapWindow(window);
 }
 
-// --- Geometry pipeline ---
-#define MAX_BATCH_VERTS 8192
-#define MAX_RECORDED_STRIPS 256
-
-typedef struct {
-    float x, y, z;
-    float u, v;
-    uint8_t r, g, b, a;
-} BatchVertex;
-
-static BatchVertex g_batch_verts[MAX_BATCH_VERTS];
-static int g_batch_count = 0;
-static int g_batch_tex_enabled = 1;
-static int g_strip_ready = 0;
-
-// Per-strip recording for deferred rendering (one per kmContinuePass)
-typedef struct {
-    int      start_vert;
-    int      vert_count;
-    uint32_t vram_addr;   // 0 = no texture
-    int      tex_enabled;
-} RecordedStrip;
-
-static RecordedStrip g_strips[MAX_RECORDED_STRIPS];
-static int           g_strip_count = 0;
-static uint32_t      g_current_strip_vram = 0;
-
-static int g_culling_mode = 0;     // 0=disabled, 1=back, 2=front, 3=both
-static int g_modifier_inst = 0;    // 0=normal
-static int g_ignore_tex_alpha = 0;
-static int g_punch_through = 0x7F;
-
-static void batch_flush(void)
+float kmyGetDeltaTime(void)
 {
-    if (g_strip_count == 0) {
-        g_batch_count = 0;
+    return g_delta_time;
+}
+
+void kmySetVsync(int enabled)
+{
+    g_vsync_enabled = enabled;
+    SDL_GL_SetSwapInterval(enabled ? 1 : 0);
+}
+
+uint32_t kmyGetFrameCount(void)
+{
+    return frame_count;
+}
+
+// --- Render context pipeline ---
+
+// Forward declarations for functions used by context flush
+static CachedTexture *texture_cache_lookup(uint32_t vram_addr);
+
+static void context_apply_projection(const float *proj)
+{
+    glMatrixMode(GL_PROJECTION);
+    glLoadMatrixf(proj);
+    // Modelview is caller's responsibility — set before kmRender()
+    glMatrixMode(GL_MODELVIEW);
+}
+
+static void context_flush(int ctx)
+{
+    RenderContext *rc = &g_ctx[ctx];
+    if (rc->strip_count == 0) {
+        rc->vert_count = 0;
         return;
     }
 
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    glOrtho(0, 640, 480, 0, -1, 1);
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
+    context_apply_projection(rc->proj);
 
-    for (int s = 0; s < g_strip_count; s++) {
-        RecordedStrip *rs = &g_strips[s];
+    // Apply modifier (blend mode) for this context
+    switch (rc->modifier_inst) {
+    case 0:
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_BLEND);
+        break;
+    case 1:
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+        break;
+    case 2:
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        break;
+    case 3:
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_DST_COLOR, GL_ZERO);
+        break;
+    }
+
+    // Apply culling
+    switch (rc->culling_mode) {
+    case 0: glDisable(GL_CULL_FACE); break;
+    case 1: glEnable(GL_CULL_FACE); glFrontFace(GL_CCW); glCullFace(GL_BACK); break;
+    case 2: glEnable(GL_CULL_FACE); glFrontFace(GL_CCW); glCullFace(GL_FRONT); break;
+    case 3: glEnable(GL_CULL_FACE); glCullFace(GL_FRONT_AND_BACK); break;
+    default: glDisable(GL_CULL_FACE); break;
+    }
+
+    // Punch-through: enable alpha test if threshold < 0xFF
+    if (ctx == CTX_PUNCHTHROUGH && rc->punch_through < 0xFF) {
+        glEnable(GL_ALPHA_TEST);
+        glAlphaFunc(GL_GEQUAL, rc->punch_through / 255.0f);
+    } else {
+        glDisable(GL_ALPHA_TEST);
+    }
+
+    // Texture alpha mode
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE,
+              rc->ignore_tex_alpha ? GL_REPLACE : GL_MODULATE);
+
+    for (int s = 0; s < rc->strip_count; s++) {
+        RecordedStrip *rs = &rc->strips[s];
         if (rs->vert_count < 3) continue;
 
         if (rs->tex_enabled && rs->vram_addr) {
@@ -248,40 +363,75 @@ static void batch_flush(void)
             if (ct) {
                 glEnable(GL_TEXTURE_2D);
                 glBindTexture(GL_TEXTURE_2D, ct->tex_id);
+            } else {
+                glDisable(GL_TEXTURE_2D);
             }
+        } else {
+            glDisable(GL_TEXTURE_2D);
         }
 
         glBegin(GL_TRIANGLE_STRIP);
         for (int i = 0; i < rs->vert_count; i++) {
             int vi = rs->start_vert + i;
-            glColor4ub(g_batch_verts[vi].r, g_batch_verts[vi].g,
-                       g_batch_verts[vi].b, g_batch_verts[vi].a);
+            glColor4ub(rc->verts[vi].r, rc->verts[vi].g,
+                       rc->verts[vi].b, rc->verts[vi].a);
             if (rs->tex_enabled)
-                glTexCoord2f(g_batch_verts[vi].u, g_batch_verts[vi].v);
-            glVertex3f(g_batch_verts[vi].x, g_batch_verts[vi].y, g_batch_verts[vi].z);
+                glTexCoord2f(rc->verts[vi].u, rc->verts[vi].v);
+            glVertex3f(rc->verts[vi].x, rc->verts[vi].y, rc->verts[vi].z);
         }
         glEnd();
-        glDisable(GL_TEXTURE_2D);
     }
 
-    g_batch_count = 0;
-    g_strip_count = 0;
-    g_strip_ready = 0;
-    g_current_strip_vram = 0;
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_BLEND);
+
+    rc->vert_count = 0;
+    rc->strip_count = 0;
+    rc->strip_ready = 0;
+    rc->current_vram = 0;
+}
+
+// Render order: LIST → OPAQUE0→2 → TRANS0→2 → PUNCHTHROUGH → SHADOW
+static const int g_render_order[CTX_COUNT] = {
+    CTX_LIST,
+    CTX_OPAQUE0, CTX_OPAQUE1, CTX_OPAQUE2,
+    CTX_TRANS0, CTX_TRANS1, CTX_TRANS2,
+    CTX_PUNCHTHROUGH,
+    CTX_SHADOW
+};
+
+static void render_contexts(void)
+{
+    for (int i = 0; i < CTX_COUNT; i++)
+        context_flush(g_render_order[i]);
+}
+
+void kmySetRenderContext(int ctx)
+{
+    if (ctx >= 0 && ctx < CTX_COUNT)
+        g_active_ctx = ctx;
+}
+
+void kmySetContextProjection(int ctx, const float *matrix)
+{
+    if (ctx >= 0 && ctx < CTX_COUNT)
+        memcpy(g_ctx[ctx].proj, matrix, sizeof(float) * 16);
 }
 
 int kmStartStrip(int *buf, uint32_t *desc)
 {
     (void)buf;
-    g_batch_tex_enabled = desc ? ((desc[0] >> 3) & 1) : 1;
-    g_strip_ready = 0;
+    RenderContext *rc = &g_ctx[g_active_ctx];
+    rc->tex_enabled = desc ? ((desc[0] >> 3) & 1) : 1;
+    rc->strip_ready = 0;
     return 0;
 }
 
 int kmSetVertex(int *buf, int data)
 {
     (void)buf;
-    if (!data || g_batch_count >= MAX_BATCH_VERTS) return -1;
+    RenderContext *rc = &g_ctx[g_active_ctx];
+    if (!data || rc->vert_count >= MAX_BATCH_VERTS) return -1;
     uint32_t *v = (uint32_t *)(uintptr_t)(unsigned int)data;
     float x = *(float *)&v[1];
     float y = *(float *)&v[2];
@@ -289,75 +439,86 @@ int kmSetVertex(int *buf, int data)
     float u = *(float *)&v[4];
     float vt = *(float *)&v[5];
     uint32_t col = v[6];
-    g_batch_verts[g_batch_count].x = x;
-    g_batch_verts[g_batch_count].y = y;
-    g_batch_verts[g_batch_count].z = z;
-    g_batch_verts[g_batch_count].u = u;
-    g_batch_verts[g_batch_count].v = vt;
-    g_batch_verts[g_batch_count].r = (col >> 16) & 0xFF;
-    g_batch_verts[g_batch_count].g = (col >> 8) & 0xFF;
-    g_batch_verts[g_batch_count].b = col & 0xFF;
-    g_batch_verts[g_batch_count].a = (col >> 24) & 0xFF;
-    g_batch_count++;
+    rc->verts[rc->vert_count].x = x;
+    rc->verts[rc->vert_count].y = y;
+    rc->verts[rc->vert_count].z = z;
+    rc->verts[rc->vert_count].u = u;
+    rc->verts[rc->vert_count].v = vt;
+    rc->verts[rc->vert_count].r = (col >> 16) & 0xFF;
+    rc->verts[rc->vert_count].g = (col >> 8) & 0xFF;
+    rc->verts[rc->vert_count].b = col & 0xFF;
+    rc->verts[rc->vert_count].a = (col >> 24) & 0xFF;
+    rc->vert_count++;
     return 0;
 }
 
 void kmContinuePass(int *pass)
 {
     (void)pass;
-    g_strip_ready = 1;
-    if (g_strip_count >= MAX_RECORDED_STRIPS) return;
+    RenderContext *rc = &g_ctx[g_active_ctx];
+    rc->strip_ready = 1;
+    if (rc->strip_count >= MAX_RECORDED_STRIPS) return;
 
-    // Compute the vertex range for this strip: from last_strip_end .. g_batch_count
-    int start = (g_strip_count == 0)
+    int start = (rc->strip_count == 0)
         ? 0
-        : g_strips[g_strip_count - 1].start_vert + g_strips[g_strip_count - 1].vert_count;
-    int count = g_batch_count - start;
+        : rc->strips[rc->strip_count - 1].start_vert + rc->strips[rc->strip_count - 1].vert_count;
+    int count = rc->vert_count - start;
 
     if (count > 0) {
-        g_strips[g_strip_count].start_vert  = start;
-        g_strips[g_strip_count].vert_count  = count;
-        g_strips[g_strip_count].vram_addr   = g_current_strip_vram;
-        g_strips[g_strip_count].tex_enabled = g_batch_tex_enabled;
-        g_strip_count++;
+        rc->strips[rc->strip_count].start_vert  = start;
+        rc->strips[rc->strip_count].vert_count  = count;
+        rc->strips[rc->strip_count].vram_addr   = rc->current_vram;
+        rc->strips[rc->strip_count].tex_enabled = rc->tex_enabled;
+        rc->strip_count++;
     }
 }
 
 void kmySubmitVertex(float x, float y, float z, float u, float v,
                      uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
-    if (g_batch_count >= MAX_BATCH_VERTS) return;
-    g_batch_verts[g_batch_count].x = x;
-    g_batch_verts[g_batch_count].y = y;
-    g_batch_verts[g_batch_count].z = z;
-    g_batch_verts[g_batch_count].u = u;
-    g_batch_verts[g_batch_count].v = v;
-    g_batch_verts[g_batch_count].r = r;
-    g_batch_verts[g_batch_count].g = g;
-    g_batch_verts[g_batch_count].b = b;
-    g_batch_verts[g_batch_count].a = a;
-    g_batch_count++;
+    RenderContext *rc = &g_ctx[g_active_ctx];
+    if (rc->vert_count >= MAX_BATCH_VERTS) return;
+    rc->verts[rc->vert_count].x = x;
+    rc->verts[rc->vert_count].y = y;
+    rc->verts[rc->vert_count].z = z;
+    rc->verts[rc->vert_count].u = u;
+    rc->verts[rc->vert_count].v = v;
+    rc->verts[rc->vert_count].r = r;
+    rc->verts[rc->vert_count].g = g;
+    rc->verts[rc->vert_count].b = b;
+    rc->verts[rc->vert_count].a = a;
+    rc->vert_count++;
 }
 
 int kmRender(int flip)
 {
     if (!initialized) return -1;
 
+    // Compute delta time
+    uint64_t now = SDL_GetPerformanceCounter();
+    if (g_last_perf == 0)
+        g_last_perf = now;
+    uint64_t freq = SDL_GetPerformanceFrequency();
+    g_delta_time = (float)((double)(now - g_last_perf) / (double)freq);
+    g_last_perf = now;
+    if (g_delta_time > 0.1f)   g_delta_time = 0.1f;  // cap to avoid spiral
+    if (g_delta_time < 0.0001f) g_delta_time = 0.0001f;
+
     // Poll input once per frame
     input_poll();
 
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    // Flush geometry batch (submitted via kmStartStrip/kmSetVertex/kmContinuePass)
-    batch_flush();
+    // Render all contexts in order (LIST → OPAQUE → TRANS → PUNCHTHROUGH → SHADOW)
+    render_contexts();
 
     SDL_GL_SwapWindow(window);
     frame_count++;
     fps_frame_count++;
 
     // Update FPS counter every second
-    uint32_t now = SDL_GetTicks();
-    if (now - fps_last_time >= 1000) {
+    uint32_t now_ms = SDL_GetTicks();
+    if (now_ms - fps_last_time >= 1000) {
         fps_current = fps_frame_count;
         if (fps_current > fps_peak) fps_peak = fps_current;
         char title[64];
@@ -365,7 +526,7 @@ int kmRender(int flip)
                  fps_current, fps_peak);
         SDL_SetWindowTitle(window, title);
         fps_frame_count = 0;
-        fps_last_time = now;
+        fps_last_time = now_ms;
     }
 
     return 0;
@@ -378,7 +539,11 @@ void kmySetCheapShadowMode(int on) { (void)on; }
 void kmySetPixelClippingX(int x) { (void)x; }
 void kmySetCullingValue(int val) { (void)val; }
 void kmySetColorClampMIN(int clamp) { (void)clamp; }
-void kmySetPunchThroughThreshold(int t) { (void)t; }
+void kmySetPunchThroughThreshold(int t)
+{
+    if (t >= 0 && t <= 0xFF)
+        g_ctx[g_active_ctx].punch_through = t;
+}
 void kmySetStrideWidth(int w) { (void)w; }
 void kmySetTextureDMA(void *s, void *d, int sz) { (void)s; (void)d; (void)sz; }
 void kmyCopyToFrameBuffer(void *s, void *d, int sz) { (void)s; (void)d; (void)sz; }
@@ -423,7 +588,7 @@ void kmChangeDisplayAntiAliasMode(int on) { (void)on; }
 
 void kmChangeStripCullingMode(int m)
 {
-    g_culling_mode = m;
+    g_ctx[g_active_ctx].culling_mode = m;
     switch (m) {
     case 0: glDisable(GL_CULL_FACE); break;
     case 1: glEnable(GL_CULL_FACE); glFrontFace(GL_CCW); glCullFace(GL_BACK); break;
@@ -435,7 +600,7 @@ void kmChangeStripCullingMode(int m)
 
 void kmChangeStripIgnoreTextureAlpha(int on)
 {
-    g_ignore_tex_alpha = on;
+    g_ctx[g_active_ctx].ignore_tex_alpha = on;
     if (on)
         glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
     else
@@ -444,7 +609,7 @@ void kmChangeStripIgnoreTextureAlpha(int on)
 
 void kmChangeStripModifierInstruction(int m)
 {
-    g_modifier_inst = m;
+    g_ctx[g_active_ctx].modifier_inst = m;
     switch (m) {
     case 0: // normal (no modifier)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -478,7 +643,7 @@ int  kmChangeStripTextureSurface(uint32_t *desc, int flag, uint32_t *buf)
     //   word[7] (byte 0x1c) = VRAM address
 
     uint32_t vram_addr = buf ? buf[7] : 0;
-    g_current_strip_vram = vram_addr;
+    g_ctx[g_active_ctx].current_vram = vram_addr;
 
     // Bind GL texture for this VRAM address (immediate for state)
     if (vram_addr != 0)

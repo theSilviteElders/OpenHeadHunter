@@ -66,4 +66,7 @@ void acOCBWB(void *ptr);
 // --- Transfer ---
 void acSetTransferMode(int mode);
 
+// --- Sound loading (port extension) ---
+int  a64LoadSound(const char *ahf_path);
+
 #endif

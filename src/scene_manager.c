@@ -1,0 +1,97 @@
+#include "scene_manager.h"
+#include <stdio.h>
+#include <string.h>
+
+static SceneDescriptor g_scenes[MAX_SCENES];
+static int g_current = -1;
+static int g_next = -1;
+static int g_inited = 0;
+static int g_transitioning = 0;
+
+void scene_manager_init(void)
+{
+    memset(g_scenes, 0, sizeof(g_scenes));
+    g_current = -1;
+    g_next = -1;
+    g_inited = 1;
+    fprintf(stderr, "[scene_mgr] Scene manager initialized (%d slots)\n", MAX_SCENES);
+}
+
+int scene_register(int id, const SceneDescriptor *desc)
+{
+    if (!g_inited) return -1;
+    if (id < 0 || id >= MAX_SCENES) return -1;
+    if (!desc) return -1;
+    g_scenes[id] = *desc;
+    if (desc->name)
+        fprintf(stderr, "[scene_mgr] Registered scene %2d: %s\n", id, desc->name);
+    return 0;
+}
+
+void scene_set(int id)
+{
+    if (id < 0 || id >= MAX_SCENES) return;
+    if (!g_scenes[id].init && !g_scenes[id].update && !g_scenes[id].render) {
+        fprintf(stderr, "[scene_mgr] Cannot switch to empty scene slot %d\n", id);
+        return;
+    }
+    g_next = id;
+    g_transitioning = 1;
+    const char *name = g_scenes[id].name ? g_scenes[id].name : "?";
+    fprintf(stderr, "[scene_mgr] Queued transition to scene %d: %s\n", id, name);
+}
+
+int scene_get_current(void)
+{
+    return g_current;
+}
+
+const char *scene_get_name(int id)
+{
+    if (id < 0 || id >= MAX_SCENES) return NULL;
+    return g_scenes[id].name;
+}
+
+void scene_update(float dt)
+{
+    if (!g_inited) return;
+
+    // Handle pending scene transition
+    if (g_transitioning && g_next >= 0) {
+        // Shutdown current
+        if (g_current >= 0 && g_scenes[g_current].shutdown)
+            g_scenes[g_current].shutdown();
+
+        // Init next
+        int prev = g_current;
+        g_current = g_next;
+        g_next = -1;
+        g_transitioning = 0;
+
+        if (g_scenes[g_current].init) {
+            int ok = g_scenes[g_current].init();
+            if (!ok) {
+                fprintf(stderr, "[scene_mgr] Scene %d init failed\n", g_current);
+                g_current = prev;
+                return;
+            }
+        }
+        fprintf(stderr, "[scene_mgr] Transition complete: now in scene %d (%s)\n",
+                g_current, g_scenes[g_current].name ? g_scenes[g_current].name : "?");
+    }
+
+    // Update current
+    if (g_current >= 0 && g_scenes[g_current].update)
+        g_scenes[g_current].update(dt);
+}
+
+void scene_render(void)
+{
+    if (g_current >= 0 && g_scenes[g_current].render)
+        g_scenes[g_current].render();
+}
+
+int scene_is_transitioning(void)
+{
+    return g_transitioning;
+}

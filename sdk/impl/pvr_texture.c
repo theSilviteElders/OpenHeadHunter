@@ -126,8 +126,11 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
     int index_size = bw * bh;
     int expected_body = codebook_size + index_size;
 
-    if (data_len < PVR_HEADER_SZ + expected_body)
+    if (data_len < PVR_HEADER_SZ + expected_body) {
+        fprintf(stderr, "[pvr] VQ SIZE CHECK: w=%d h=%d data_len=%d need=%d\n",
+                w, h, data_len, PVR_HEADER_SZ + expected_body);
         return -1;
+    }
 
     const uint8_t *body = data + PVR_HEADER_SZ;
     const uint16_t *codebook = (const uint16_t *)body;
@@ -149,40 +152,6 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
     int log2_bw = 0, tmp = bw;
     while (tmp > 1) { tmp >>= 1; log2_bw++; }
 
-    // Debug: dump first texture header info
-    {
-        static int first = 1;
-        if (first) {
-            first = 0;
-            fprintf(stderr, "[pvr] Header: tex_type=0x%08X w=%d h=%d\n"
-                    "[pvr]   tex_type >> 24 = 0x%02X  (bits 24-31)\n"
-                    "[pvr]   tex_type >> 16 = 0x%02X  (bits 16-23)\n"
-                    "[pvr]   tex_type >> 8  = 0x%02X  (bits 8-15)\n"
-                    "[pvr]   tex_type & 0xFF = 0x%02X  (bits 0-7)\n",
-                    tex_type, w, h,
-                    (tex_type >> 24) & 0xFF, (tex_type >> 16) & 0xFF,
-                    (tex_type >> 8) & 0xFF, tex_type & 0xFF);
-
-            // Dump first 2 codebook entries (8 bytes each = 4 pixels * 2 bytes) raw bytes
-            const uint8_t *cb = body;
-            fprintf(stderr, "[pvr] First 16 codebook bytes (2 entries):");
-            for (int b = 0; b < 16; b++)
-                fprintf(stderr, "%s%02X", (b % 8 == 0) ? "\n[pvr]   " : " ", cb[b]);
-            fprintf(stderr, "\n");
-
-            // Decode first pixel in both byte orders
-            uint16_t raw_pix;
-            memcpy(&raw_pix, cb, 2);
-            uint16_t swp_pix = ((raw_pix >> 8) & 0xFF) | ((raw_pix & 0xFF) << 8);
-            uint32_t le_rgba = argb1555_to_rgba(raw_pix);
-            uint32_t be_rgba = argb1555_to_rgba(swp_pix);
-            fprintf(stderr, "[pvr] First pixel: raw=0x%04X LE=0x%08X (R=%d G=%d B=%d A=%d) BE=0x%08X (R=%d G=%d B=%d A=%d)\n",
-                    raw_pix,
-                    le_rgba, (le_rgba>>0)&0xFF, (le_rgba>>8)&0xFF, (le_rgba>>16)&0xFF, (le_rgba>>24)&0xFF,
-                    be_rgba, (be_rgba>>0)&0xFF, (be_rgba>>8)&0xFF, (be_rgba>>16)&0xFF, (be_rgba>>24)&0xFF);
-        }
-    }
-
     // Auto-detect codebook endianness: check first 16 entries' alpha bit
     g_pvr_swap_endian = 0;
     {
@@ -195,9 +164,6 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
         }
         if (be_opaque > le_opaque && be_opaque > 8)
             g_pvr_swap_endian = 1;
-        fprintf(stderr, "[pvr] Endian detect: LE=%d/16 opaque, BE=%d/16 opaque -> endian=%s\n",
-                le_opaque, be_opaque,
-                g_pvr_swap_endian ? "big" : "little");
     }
 
     for (int i = 0; i < bw * bh; i++) {

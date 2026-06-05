@@ -50,7 +50,7 @@ int game_ahf_load(const char *filename)
 
     // Try original case, uppercase, lowercase
     FILE *test = NULL;
-    for (int s = 0; s < 5 && !test; s++) {
+    for (int s = 0; s < 4 && !test; s++) {
         snprintf(filepath, sizeof(filepath), "%s%s", search_paths[s], base);
         test = fopen(filepath, "rb");
         if (!test) {

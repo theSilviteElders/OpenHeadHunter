@@ -1,6 +1,5 @@
 #include "asw_loader.h"
 #include "ahf_manager.h"
-#include "memory.h"
 #include "aob_loader.h"
 #include "kamui2.h"
 #include "object.h"
@@ -8,7 +7,6 @@
 #include <string.h>
 #include <stdlib.h>
 
-// Helper: read from buffer with bounds checking
 static int buf_read(void *dst, int size, int count, const uint8_t *buf, int *offset, int total)
 {
     int needed = size * count;
@@ -25,8 +23,6 @@ static float read_float(const uint8_t *data, int *off, int total)
     return v;
 }
 
-// Parse a NAME tag: read uint16 length, then the string.
-// Returns new offset.
 static int parse_name_tag(const uint8_t *data, int offset, int total,
                            char *out, int out_max)
 {
@@ -44,7 +40,6 @@ static int parse_name_tag(const uint8_t *data, int offset, int total,
     return offset;
 }
 
-// Surface sub-tag check (tags that can appear inline in an AOB/ASW mesh block)
 static int is_mesh_subtag(uint32_t tag)
 {
     switch (tag) {
@@ -61,6 +56,28 @@ static int is_mesh_subtag(uint32_t tag)
     }
 }
 
+// Only searches for "safe" metadata tags — excludes POIN/SIND/UVVE/TEXT/ARGB/IND4
+// whose 4-byte patterns can appear as false positives within binary vertex data.
+static int find_meta_subtag(const uint8_t *data, int offset, int total)
+{
+    for (int i = offset; i < total - 4; i++) {
+        uint32_t tag;
+        memcpy(&tag, data + i, 4);
+        switch (tag) {
+        case TAG_RADI: case TAG_BBOX: case TAG_ALPA: case TAG_POS_:
+        case TAG_LMAP: case TAG_SURF:
+        case TAG_SURS: case TAG_SLEN: case TAG_SIND:
+        case TAG_FILT: case TAG_BILI: case TAG_SURE:
+        case TAG_3DTM:
+        case TAG_OBJE: case TAG_EEOF:
+            return i;
+        default:
+            break;
+        }
+    }
+    return -1;
+}
+
 static int find_mesh_subtag(const uint8_t *data, int offset, int total)
 {
     for (int i = offset; i < total - 4; i++) {
@@ -72,7 +89,6 @@ static int find_mesh_subtag(const uint8_t *data, int offset, int total)
     return -1;
 }
 
-// Parse sub-tags inside an IND\x04 container
 static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
 {
     while (offset + 4 <= end) {
@@ -209,8 +225,6 @@ done:
     return offset;
 }
 
-// Parse inline mesh data from a NAME→OBJE block.
-// Fills model and returns offset after the OBJE tag.
 static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                               AOBModel *model, float pos_out[3])
 {
@@ -224,6 +238,10 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
         offset += 4;
 
         switch (tag) {
+        case TAG_3DTM:
+            offset += 48;
+            break;
+
         case TAG_RADI: {
             if (offset + 4 <= end) {
                 float r;
@@ -235,7 +253,6 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
         }
 
         case TAG_BBOX:
-            // 6 floats: min_x, min_y, min_z, max_x, max_y, max_z
             offset += 24;
             break;
 
@@ -328,49 +345,24 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
 
         case TAG_POIN: {
             if (offset + 2 > end) break;
-            uint8_t vc_byte = data[offset];
-            uint8_t cc_byte = data[offset + 1];
+            uint16_t vert_count;
+            memcpy(&vert_count, data + offset, 2);
             offset += 2;
-
-            uint16_t vert_count = 0, comp = 3;
-            int data_off;
-            if (cc_byte == 0 && vc_byte > 0 && vc_byte <= 128) {
-                vert_count = vc_byte;
-                data_off = offset;
-            } else {
-                uint16_t mode = 0;
-                buf_read(&mode, 2, 1, data, &offset, end);
-                if (mode == 4) { offset++; mode = 3; }
-                int rf = (mode < 4) ? mode : 3;
-                for (int i = 0; i < rf && offset < end; i++) offset++;
-                if (offset + 4 <= end) {
-                    memcpy(&vert_count, data + offset, 2); offset += 2;
-                    memcpy(&comp, data + offset, 2); offset += 2;
-                }
-                if (comp == 0 || comp > 4) comp = 3;
-                data_off = offset;
-            }
-
-            int stride = comp * 4;
-            int data_end = data_off + vert_count * stride;
-            if (data_end > end) data_end = end;
             if (vert_count > AOB_MAX_VERTICES - model->vertex_count)
                 vert_count = AOB_MAX_VERTICES - model->vertex_count;
 
-            offset = data_off;
-            for (int i = 0; i < vert_count; i++) {
-                if (offset + stride > end) break;
-                float vals[4] = {0,0,0,0};
-                for (int c = 0; c < (int)comp && c < 4 && offset + 4 <= end; c++) {
-                    memcpy(&vals[c], data + offset, 4);
-                    offset += 4;
-                }
-                model->vertices[model->vertex_count].x = vals[0];
-                model->vertices[model->vertex_count].y = vals[1];
-                model->vertices[model->vertex_count].z = vals[2];
+            int stride = 12;
+            int data_end = offset + vert_count * stride;
+            if (data_end > end) data_end = end;
+
+            for (int i = 0; i < vert_count && offset + stride <= data_end; i++) {
+                memcpy(&model->vertices[model->vertex_count].x, data + offset, 4);
+                memcpy(&model->vertices[model->vertex_count].y, data + offset + 4, 4);
+                memcpy(&model->vertices[model->vertex_count].z, data + offset + 8, 4);
                 model->vertex_count++;
+                offset += stride;
             }
-            offset = data_off + vert_count * stride;
+            if (offset < data_end) offset = data_end;
             break;
         }
 
@@ -382,9 +374,11 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             break;
         }
 
+        case TAG_SLEN:
+            offset += 6;
+            break;
         case TAG_SURS: case TAG_SURE:
         case TAG_FILT: case TAG_BILI:
-        case TAG_SLEN:
             break;
 
         case TAG_OBJE:
@@ -395,9 +389,15 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             goto done;
 
         default:
-            int next = find_mesh_subtag(data, offset, end);
-            if (next <= offset) { offset = end; goto done; }
-            offset = next;
+            // Scan for safe metadata tags only (excludes POIN/SIND/UVVE/TEXT
+            // whose 4-byte patterns can appear as false positives within binary
+            // vertex/index/uv data). Safe tags are found in the header/metadata
+            // section before any per-face binary data.
+            {
+                int next = find_meta_subtag(data, offset, end);
+                if (next < 0) goto done;
+                offset = next;
+            }
             break;
         }
     }
@@ -414,9 +414,29 @@ done:
     return offset;
 }
 
-// ------------------------------------------------------------------
-// Main ASW load function
-// ------------------------------------------------------------------
+void bspg_free(BSPGGeometry *geo)
+{
+    if (geo->vertices) { free(geo->vertices); geo->vertices = NULL; }
+    if (geo->normals) { free(geo->normals); geo->normals = NULL; }
+    if (geo->indices) { free(geo->indices); geo->indices = NULL; }
+    if (geo->face_vert_counts) { free(geo->face_vert_counts); geo->face_vert_counts = NULL; }
+    if (geo->face_indices_ptr) { free(geo->face_indices_ptr); geo->face_indices_ptr = NULL; }
+    if (geo->pair8_data) { free(geo->pair8_data); geo->pair8_data = NULL; }
+    if (geo->pair13_data) { free(geo->pair13_data); geo->pair13_data = NULL; }
+    if (geo->pair14_data) { free(geo->pair14_data); geo->pair14_data = NULL; }
+    if (geo->pair18_data) { free(geo->pair18_data); geo->pair18_data = NULL; }
+    if (geo->pair8b_data) { free(geo->pair8b_data); geo->pair8b_data = NULL; }
+    if (geo->pair9_data) { free(geo->pair9_data); geo->pair9_data = NULL; }
+    memset(geo, 0, sizeof(*geo));
+}
+
+int bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo)
+{
+    (void)data;
+    memset(geo, 0, sizeof(*geo));
+    if (size < 28) return -1;
+    return -2;
+}
 
 int asw_load(const char *path, ObjectManager *mgr)
 {
@@ -433,9 +453,18 @@ int asw_load(const char *path, ObjectManager *mgr)
 
     int offset = 0;
     int objects_created = 0;
+    int in_object = 0;
+    int expect_name = 0;
     char current_name[128] = {0};
+    int name_known = 0;
+    int report_at = 0;
 
     while (offset + 4 <= file_size) {
+        if (offset >= report_at) {
+            fprintf(stderr, "[asw] progress offset=%d/%d objs=%d\n",
+                    offset, file_size, objects_created);
+            report_at = offset + 100000;
+        }
         uint32_t tag;
         memcpy(&tag, data + offset, 4);
         offset += 4;
@@ -446,40 +475,79 @@ int asw_load(const char *path, ObjectManager *mgr)
             break;
 
         case TAG_OBJS:
-            // Marks start of object section
+            expect_name = 1;
+            in_object = 0;
             break;
 
-        case TAG_GNDO:
+        case TAG_OBJE:
+            if (in_object && name_known) {
+                name_known = 0;
+                in_object = 0;
+                expect_name = 1;
+                memset(current_name, 0, sizeof(current_name));
+            }
             break;
 
         case TAG_NAME: {
             offset = parse_name_tag(data, offset, file_size,
                                      current_name, sizeof(current_name));
-            // Inline mesh data follows NAME, terminated by OBJE
-            AOBModel mesh;
-            float pos[3];
-            int after = parse_inline_mesh(data, offset, file_size, &mesh, pos);
-            if (after > offset && mesh.vertex_count > 0) {
-                GameObject *obj = objman_alloc(mgr);
-                if (obj) {
-                    strncpy(obj->name, current_name, sizeof(obj->name)-1);
-                    obj_set_pos(obj, pos[0], pos[1], pos[2]);
-                    obj->data_tag = TAG_OBJE;
-                    AOBModel *m = (AOBModel *)malloc(sizeof(AOBModel));
-                    if (m) {
-                        memcpy(m, &mesh, sizeof(AOBModel));
-                        aob_bind_textures(m);
-                        obj->aob_model = m;
+
+            // Always parse inline data to advance offset correctly
+            AOBModel model;
+            float tmp_pos[3];
+            int after = parse_inline_mesh(data, offset, file_size, &model, tmp_pos);
+
+            if (expect_name && current_name[0]) {
+                in_object = 1;
+                expect_name = 0;
+                name_known = 1;
+                if (objects_created % 20 == 0)
+                    fprintf(stderr, "[asw] obj#%d '%s' at offset=%d\n",
+                            objects_created, current_name, offset);
+
+                int has_geo = (model.vertex_count > 0);
+
+                // If no inline geometry, try external AOB file
+                if (!has_geo) {
+                    char aob_path[512];
+                    snprintf(aob_path, sizeof(aob_path),
+                             "OBJECT\\%s.AOB", current_name);
+                    if (aob_load(aob_path, &model) == 0 && model.vertex_count > 0)
+                        has_geo = 1;
+                }
+
+                if (has_geo) {
+                    GameObject *obj = objman_alloc(mgr);
+                    if (obj) {
+                        strncpy(obj->name, current_name, sizeof(obj->name)-1);
+                        obj->data_tag = TAG_OBJE;
+                        aob_bind_textures(&model);
+                        AOBModel *m = malloc(sizeof(AOBModel));
+                        if (m) {
+                            memcpy(m, &model, sizeof(AOBModel));
+                            obj->aob_model = m;
+                        }
+                        objects_created++;
                     }
-                    objects_created++;
-                    fprintf(stderr, "[asw] OBJ '%s' pos=(%.1f,%.1f,%.1f) "
-                            "%d verts %d idx %d surfs\n",
-                            current_name, pos[0], pos[1], pos[2],
-                            mesh.vertex_count, mesh.index_count,
-                            mesh.surface_count);
+                } else {
+                    GameObject *obj = objman_alloc(mgr);
+                    if (obj) {
+                        strncpy(obj->name, current_name, sizeof(obj->name)-1);
+                        obj->data_tag = TAG_OBJE;
+                        objects_created++;
+                    }
                 }
             }
-            offset = after;
+
+            // Advance past the inline data
+            if (after > offset) {
+                if (after - offset > 100000)
+                    fprintf(stderr, "[asw] BIG ADVANCE: name='%s' offset %d -> %d (%d bytes)\n",
+                            current_name, offset, after, after - offset);
+                offset = after;
+            }
+            memset(current_name, 0, sizeof(current_name));
+            name_known = 0;
             break;
         }
 
@@ -487,28 +555,59 @@ int asw_load(const char *path, ObjectManager *mgr)
             offset += 48;
             break;
 
-        case TAG_OBJE:
-            // Skip lone OBJE (should be caught by parse_inline_mesh)
+        case TAG_BSPG: {
+            uint32_t sec_size = 0;
+            if (offset + 4 > file_size) break;
+            memcpy(&sec_size, data + offset, 4);
+            offset += 4;
+            if (offset + sec_size <= (uint32_t)file_size)
+                offset += sec_size;
+            else
+                offset = file_size;
             break;
+        }
 
+        case TAG_BSPT:
         case TAG_WROA:
         case TAG_WPED:
         case TAG_HPL_:
-        case TAG_BSPG:
-        case TAG_BSPT:
+        case TAG_GNDO:
             break;
 
         case TAG_EEOF:
+            fprintf(stderr, "[asw] TAG_EEOF at offset %d (tag %c%c%c%c)\n", offset,
+                    data[offset-4], data[offset-3], data[offset-2], data[offset-1]);
+            goto done;
         case TAG_EOF_:
+            fprintf(stderr, "[asw] TAG_EOF_ at offset %d\n", offset);
+            goto done;
         case TAG_DATA:
+            fprintf(stderr, "[asw] TAG_DATA at offset %d\n", offset);
             goto done;
 
         default:
+            if (expect_name && !name_known && !in_object) {
+                // Metadata between OBJS/OBJE and the next NAME tag has
+                // variable size (e.g. "LODM"+3 floats = 22 bytes, "LODE"+u32 = 8 bytes).
+                // Scan byte-by-byte to avoid misalignment.
+                while (offset + 4 <= file_size) {
+                    uint32_t look;
+                    memcpy(&look, data + offset, 4);
+                    if (look == TAG_NAME || look == TAG_OBJS ||
+                        look == TAG_BSPG || look == TAG_EEOF || look == TAG_EOF_) {
+                        break;
+                    }
+                    offset++;
+                }
+            }
             break;
         }
     }
 
+    fprintf(stderr, "[asw] reached end of file objs=%d\n", objects_created);
+
 done:
+    fprintf(stderr, "[asw] done at offset=%d objs=%d\n", offset, objects_created);
     return objects_created;
 }
 

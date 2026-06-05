@@ -114,8 +114,8 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
     uint32_t category = tex_type & 0xFF00;
     uint32_t pixfmt   = tex_type & 0x00FF;
 
-    // For now only VQ is supported
-    if (category != KM_TEXTURE_VQ)
+    // Accept VQ (0x0300) and VQ with mipmaps (0x0400)
+    if (category != KM_TEXTURE_VQ && category != KM_TEXTURE_VQ_MIP)
         return -1;
 
     // VQ: codebook (256 * 8 bytes) + indices ((w/2)*(h/2) bytes)

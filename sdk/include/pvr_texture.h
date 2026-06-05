@@ -7,6 +7,7 @@
 #define PVR_HEADER_SZ 16
 
 #define KM_TEXTURE_VQ         0x0300
+#define KM_TEXTURE_VQ_MIP     0x0400  /* VQ with full mipmap chain */
 #define KM_TEXTURE_ARGB1555   0x00
 #define KM_TEXTURE_RGB565     0x01
 #define KM_TEXTURE_ARGB4444   0x02

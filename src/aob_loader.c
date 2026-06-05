@@ -479,8 +479,6 @@ int aob_bind_textures(AOBModel *model)
         if (vram) {
             model->surf_vram[si] = vram;
             loaded++;
-        } else {
-            fprintf(stderr, "[aob] texture not found: %s\n", tex_path);
         }
     }
     return loaded;

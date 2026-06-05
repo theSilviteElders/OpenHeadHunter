@@ -46,13 +46,40 @@
 // IND\x04 container (4th byte = 0x04)
 #define TAG_IND4 ASW_TAG('I','N','D',0x04)
 
-// BSP sub-tags inside BSPG
-#define TAG_BSPH ASW_TAG('B','S','P','H')
-#define TAG_VERT ASW_TAG('V','E','R','T')
-#define TAG_FACE ASW_TAG('F','A','C','E')
-#define TAG_MATE ASW_TAG('M','A','T','E')
-#define TAG_NODE ASW_TAG('N','O','D','E')
-#define TAG_LEAF ASW_TAG('L','E','A','F')
+// BSPG geometry data (from BSPG section of ASW file)
+#define BSPG_MAX_VERTICES 65536
+#define BSPG_MAX_INDICES 262144
+#define BSPG_MAX_FACES 8192
+
+typedef struct {
+    int vertex_count;
+    int normal_count;
+    int face_count;
+    int index_count;
+
+    float *vertices;      // [vertex_count][3] float
+    float *normals;       // [normal_count][3] float
+    uint16_t *indices;    // [index_count] triangle indices
+
+    // Per-face: each face has a count of indices (vert_count * 3)
+    uint16_t *face_vert_counts; // [face_count]
+    uint16_t *face_indices_ptr; // packed u16 per-face indices
+
+    // Raw BSPG struct fields for post-processing
+    uint16_t pair8_count;   // local_28 + 0x1C
+    uint16_t *pair8_data;   // local_28 + 0x24
+    uint16_t pair13_count;  // local_28 + 0x1E
+    uint16_t *pair13_data;  // local_28 + 0x28
+    uint16_t pair14_count;  // local_28 + 0x20
+    uint16_t *pair14_data;  // local_28 + 0x2C
+    uint16_t pair18_count;  // local_28 + 0x22
+    uint16_t *pair18_data;  // local_28 + 0x30
+    uint16_t pair8b_count;  // local_28 + 0x40
+    void    *pair8b_data;   // local_28 + 0x5C
+    uint16_t pair9_count;   // local_28 + 0x3E
+    void    *pair9_data;    // local_28 + 0x58
+    uint32_t raw_buf;       // local_28 + 0x90
+} BSPGGeometry;
 
 typedef struct {
     char name[128];
@@ -73,6 +100,12 @@ int  asw_load_to_global(const char *path);
 int  asw_info(const char *path, AswInfo *info);
 
 // Parse an embedded OBJE chunk (creates a GameObject)
-GameObject *asw_parse_obje(const uint8_t *data, int size, const char *name);
+ GameObject *asw_parse_obje(const uint8_t *data, int size, const char *name);
+
+// Parse BSPG data section — fills BSPGGeometry with vertex/index data
+int  bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo);
+
+// Free BSPG geometry data
+void bspg_free(BSPGGeometry *geo);
 
 #endif

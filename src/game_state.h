@@ -153,6 +153,9 @@ extern GameState g_state;
 #define DAT_8c148844    g_state.audio_drv_handle
 #define _DAT_8c30f720   g_state.audio_buf_ptr
 #define _DAT_8c30f724   g_state.audio_buf2
+#define _DAT_8c30f728   g_state.audio_buf3
+#define _DAT_8c30f72c   g_state.audio_buf4
+#define _DAT_8c30f730   g_state.audio_buf5
 
 // Main loop
 #define _DAT_8c11ed44   g_state.loop_state
@@ -160,6 +163,9 @@ extern GameState g_state;
 
 // Render misc
 #define _DAT_8c320848   g_state.render_mode_flag
+
+// TV/region flag (0 = PAL/50Hz, non-zero = NTSC/60Hz)
+extern int  DAT_8c149f5c;
 
 // AHF archive globals (standalone — used by decompiled file I/O)
 extern int  _DAT_8c147b6c;   // AHF mode flag (1 = use AHF entries)

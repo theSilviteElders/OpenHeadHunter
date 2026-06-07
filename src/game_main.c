@@ -1,4 +1,5 @@
 #include "game.h"
+#include <math.h>
 #include "kamui2.h"
 #include "shinobi.h"
 #include "ahf_manager.h"
@@ -45,65 +46,89 @@ static int g_ahf_count = sizeof(g_ahf_list) / sizeof(g_ahf_list[0]);
 static int g_current_ahf = 0;
 
 // Render modes
-enum { RENDER_PVR_GRID = 0, RENDER_AOB };
+enum { RENDER_PVR_GRID = 0, RENDER_AOB, RENDER_COMBINED };
 
 static Camera g_cam;
 
-// --- Cache VRAM addresses for all loaded textures ---
-#define MAX_SCENE_TEX 2048
-static struct {
-    uint32_t vram;
+// --- Combined browser entry list ---
+#define MAX_SCENE_BROWSER 2048
+typedef enum { ENTRY_PVR, ENTRY_AOB } BrowserEntryType;
+typedef struct {
+    BrowserEntryType type;
     char name[64];
-} g_tex_refs[MAX_SCENE_TEX];
-static int g_tex_count = 0;
-static int g_page = 0;          // current grid page
+    char path[256];          // AHF path (for AOB)
+    uint32_t vram;           // VRAM handle (for PVR)
+} BrowserEntry;
+
+static BrowserEntry g_entries[MAX_SCENE_BROWSER];
+static int g_entry_count = 0;
+static int g_page = 0;
+static int g_cursor = 0;     // cursor within current page
 static int g_grid_cols = 6;
 static int g_grid_rows = 5;
 static int g_tiles_per_page = 0;
 
-// --- AOB model cache for current archive ---
-#define MAX_AOB_MODELS 256
-static struct {
-    char path[256];
-} g_aob_paths[MAX_AOB_MODELS];
-static int g_aob_count = 0;
 static int g_render_mode = RENDER_PVR_GRID;
-static int g_current_aob = 0;
 
-static void cache_vram_list(void)
+static void cache_browser_list(void)
 {
     int ahf_count = game_ahf_entry_count();
     int pvr_idx = 0;
-    g_aob_count = 0;
-    for (int i = 0; i < ahf_count; i++) {
+    g_entry_count = 0;
+
+    for (int i = 0; i < ahf_count && g_entry_count < MAX_SCENE_BROWSER; i++) {
         const char *path = game_ahf_entry_path(i);
         if (!path) continue;
         int len = strlen(path);
         if (len < 5) continue;
+
         if (strcasecmp(path + len - 4, ".PVR") == 0) {
-            if (g_tex_count >= MAX_SCENE_TEX) continue;
             kmyTextureLoadFromAhf(path);
             uint32_t vram = kmyGetCachedTextureVRAM(pvr_idx);
             if (vram) {
-                g_tex_refs[g_tex_count].vram = vram;
+                BrowserEntry *e = &g_entries[g_entry_count++];
+                e->type = ENTRY_PVR;
+                e->vram = vram;
                 const char *slash = strrchr(path, '\\');
                 const char *base = slash ? slash + 1 : path;
-                strncpy(g_tex_refs[g_tex_count].name, base,
-                        sizeof(g_tex_refs[g_tex_count].name) - 1);
-                g_tex_count++;
+                strncpy(e->name, base, sizeof(e->name) - 1);
             }
             pvr_idx++;
         } else if (strcasecmp(path + len - 4, ".AOB") == 0) {
-            if (g_aob_count < MAX_AOB_MODELS) {
-                strncpy(g_aob_paths[g_aob_count].path, path,
-                        sizeof(g_aob_paths[g_aob_count].path) - 1);
-                g_aob_count++;
-            }
+            BrowserEntry *e = &g_entries[g_entry_count++];
+            e->type = ENTRY_AOB;
+            e->vram = 0;
+            strncpy(e->path, path, sizeof(e->path) - 1);
+            const char *slash = strrchr(path, '\\');
+            const char *base = slash ? slash + 1 : path;
+            strncpy(e->name, base, sizeof(e->name) - 1);
         }
     }
+
     g_tiles_per_page = g_grid_cols * g_grid_rows;
-    fprintf(stderr, "[scene] Cached %d PVR textures + %d AOB models (%d per page)\n",
-            g_tex_count, g_aob_count, g_tiles_per_page);
+    fprintf(stderr, "[scene] Cached %d browser entries (%d per page)\n",
+            g_entry_count, g_tiles_per_page);
+}
+
+static int browser_entry_count(BrowserEntryType type)
+{
+    if (type < 0) return g_entry_count;
+    int count = 0;
+    for (int i = 0; i < g_entry_count; i++)
+        if (g_entries[i].type == type) count++;
+    return count;
+}
+
+static int browser_entry_index(BrowserEntryType type, int nth)
+{
+    int found = 0;
+    for (int i = 0; i < g_entry_count; i++) {
+        if (g_entries[i].type == type) {
+            if (found == nth) return i;
+            found++;
+        }
+    }
+    return -1;
 }
 
 static void reload_ahf(int index)
@@ -111,8 +136,9 @@ static void reload_ahf(int index)
     if (index < 0 || index >= g_ahf_count) return;
     game_ahf_close();
     kmyTextureCacheClear();
-    g_tex_count = 0;
+    g_entry_count = 0;
     g_page = 0;
+    g_cursor = 0;
     char buf[256];
     snprintf(buf, sizeof(buf), "Headhunter PC [%s]", g_ahf_list[index]);
     kmySetWindowTitle(buf);
@@ -123,14 +149,14 @@ static void reload_ahf(int index)
         kmySetWindowTitle("Headhunter PC");
         return;
     }
-    cache_vram_list();
+    cache_browser_list();
 }
 
 // --- Stub implementations (declarations from game.h) ---
 
 int FUN_8c11fdda(void *a, int b, int c, int d, int e, int f, int g, void *h, int i)
 {
-    (void)a;(void)b;(void)c;(void)d;(void)e;(void)f;(void)g;(void)i;
+    (void)a;(void)b;(void)c;(void)d;(void)e;(void)f;(void)g;(void)h;(void)i;
     return 1;
 }
 void FUN_8c159fc0(void *a) { (void)a; }
@@ -139,7 +165,23 @@ void FUN_8c11ff4c(void *a, float *b) { (void)a;(void)b; }
 void FUN_8c0e4006(void) {}
 void FUN_8c15a220(void *a) { (void)a; }
 void FUN_8c15a3c0(void *a) { (void)a; }
-void FUN_8c016df8(void) {}
+void FUN_8c016df8(void)
+{
+    // Set projection FOV based on TV region flag.
+    // Original Dreamcast code: DAT_8c149f5c == 0 → 50° (PAL), else → 60° (NTSC).
+    // Also wrote to DAT_8c147b28-44 globals used by the PVR hardware renderer.
+    // On PC we update the active camera instead.
+    static int prev_flag = -1;
+    if (DAT_8c149f5c != prev_flag) {
+        Camera *cam = camera_get_active();
+        if (cam) {
+            float fov_deg = DAT_8c149f5c ? 60.0f : 50.0f;
+            camera_set_perspective(cam, fov_deg * 3.14159f / 180.0f,
+                                   cam->aspect, cam->near_clip, cam->far_clip);
+        }
+        prev_flag = DAT_8c149f5c;
+    }
+}
 int  FUN_8c11ec78(void *a, int i) { (void)a;(void)i; return 0; }
 int  FUN_8c11fe12(void *a, int i) { (void)a;(void)i; return 0; }
 void FUN_8c11fe2e(void *a, int i, void *b, int s, int x, int y)
@@ -150,6 +192,58 @@ void FUN_8c11e482(void *a) { (void)a; }
 int  FUN_8c11fef2(void *a) { (void)a; return 1; }
 int  FUN_8c11fed4(void *a) { (void)a; return 1; }
 void FUN_8c11ec14(void *a, int i) { (void)a;(void)i; }
+
+void FUN_8c11eca4(uint32_t *ctx, void (*callback)(uint32_t*))
+{
+    // --- Audio buffer computation (original Ghidra lines 74-310) ---
+    int w   = (int)ctx[3];
+    int h   = (int)ctx[4];
+    int st  = (w + 15) & ~15;       // 16-byte aligned stride
+    float r = w >= h ? (float)w / (float)h : (float)h / (float)w;
+
+    _DAT_8c30f724 = (uint32_t)((float)st * r * 0.5f + 0.5f);
+    _DAT_8c30f728 = (uint32_t)((float)st * r * 0.5f + 0.5f);
+    _DAT_8c30f72c = (uint32_t)((float)st * r * 0.5f + 0.5f);
+    _DAT_8c30f730 = (uint32_t)((float)st * (float)h * 0.125f + 0.5f);
+    // --- end audio buf section ---
+
+    void *scene_ctx = (void*)(intptr_t)ctx[2];
+    ctx[0xcf] = 1;  // running flag
+
+    // Main render loop — delegates to our existing scene system.
+    // On Dreamcast this loop constructed TA command buffers, issued QACR
+    // store-queue burst writes, and drove AICA audio DMA from circular
+    // buffers; all of that is handled by kamui2/audio64/SDL on PC.
+    do {
+        if (ctx[0xcf] == 0) break;
+
+        int ready = FUN_8c11fdda(scene_ctx, 0, 0, 0, w, h, 0x280,
+                                 &ctx[ctx[0x3c] * 8 + 0x49], 2);
+        ctx[0x3c] = (ctx[0x3c] + 1) & 1;
+
+        if (ready) {
+            game_main_loop();
+            FUN_8c016df8();
+        }
+
+        // Scene object processing (audio DMA on DC — stubbed for now)
+        for (uint32_t i = 0; i < ctx[7]; i++) {
+            if (!FUN_8c11ec78(ctx, (int)i)) continue;
+            FUN_8c11fe12(scene_ctx, (int)i);
+            // original body: AICA circular-buffer DMA via FUN_8c122784
+        }
+
+        FUN_8c11e482(ctx);
+        if (callback) callback(ctx);
+        while (!FUN_8c11fef2(scene_ctx)) {}
+    } while (FUN_8c11fed4(scene_ctx));
+
+    // Cleanup all objects
+    for (uint32_t i = 0; i < ctx[7]; i++) {
+        if (FUN_8c11ec78(ctx, (int)i))
+            FUN_8c11ec14(ctx, (int)i);
+    }
+}
 
 // ================================================================
 // Browser Scene — wraps the original texture/AHF/AOB browser
@@ -168,6 +262,17 @@ static int browser_scene_init(void)
     g_scene.flags[0xcf] = 1;
     g_scene.flags[0x7d + 1] = 0x00008000;
 
+    // Compute audio buffer sizes from display dims (mirrors FUN_8c11eca4 init)
+    {
+        int w = (int)g_scene.flags[3], h = (int)g_scene.flags[4];
+        int st = (w + 15) & ~15;
+        float r = w >= h ? (float)w / (float)h : (float)h / (float)w;
+        _DAT_8c30f724 = (uint32_t)((float)st * r * 0.5f + 0.5f);
+        _DAT_8c30f728 = (uint32_t)((float)st * r * 0.5f + 0.5f);
+        _DAT_8c30f72c = (uint32_t)((float)st * r * 0.5f + 0.5f);
+        _DAT_8c30f730 = (uint32_t)((float)st * (float)h * 0.125f + 0.5f);
+    }
+
     reload_ahf(0);
 
     const char *test_models[] = {
@@ -182,6 +287,8 @@ static int browser_scene_init(void)
             if (ti == 0) aob_bind_textures(&model);
         }
     }
+
+
 
     {
         float a[3] = {3, 4, 0};
@@ -285,9 +392,10 @@ static int browser_scene_update(float dt)
 
     if (g_input.keys[SDL_SCANCODE_R]) {
         if (!browser_prev_r) {
-            g_render_mode = !g_render_mode;
-            g_current_aob = 0;
-            fprintf(stderr, "[scene] Mode: %s\n", g_render_mode == RENDER_AOB ? "AOB Viewer" : "PVR Grid");
+            g_render_mode = (g_render_mode + 1) % 3;
+            g_cursor = 0;
+            const char *names[] = {"PVR Grid", "AOB Viewer", "Combined"};
+            fprintf(stderr, "[scene] Mode: %s\n", names[g_render_mode]);
         }
         browser_prev_r = 1;
     } else {
@@ -307,6 +415,13 @@ static int browser_scene_update(float dt)
         browser_prev_space = 0;
     }
 
+    int display_count;
+    switch (g_render_mode) {
+    case RENDER_PVR_GRID: display_count = browser_entry_count(ENTRY_PVR); break;
+    case RENDER_AOB:      display_count = browser_entry_count(ENTRY_AOB); break;
+    default:              display_count = g_entry_count; break;
+    }
+
     if (g_render_mode == RENDER_AOB) {
         if (g_input.mouse_buttons & (1 << SDL_BUTTON_LEFT)) {
             camera_orbit(&g_cam, g_input.mouse_dx * 0.005f, g_input.mouse_dy * 0.005f);
@@ -316,27 +431,21 @@ static int browser_scene_update(float dt)
         }
 
         if (g_input.keys[SDL_SCANCODE_RIGHT]) {
-            if (!browser_prev_right && g_aob_count > 0) {
-                g_current_aob = (g_current_aob + 1) % g_aob_count;
-                fprintf(stderr, "[aob_view] Model %d/%d: %s\n",
-                        g_current_aob + 1, g_aob_count, g_aob_paths[g_current_aob].path);
+            if (!browser_prev_right && display_count > 0) {
+                g_cursor = (g_cursor + 1) % display_count;
             }
             browser_prev_right = 1;
-        } else {
-            browser_prev_right = 0;
-        }
-        if (g_input.keys[SDL_SCANCODE_LEFT]) {
-            if (!browser_prev_left && g_aob_count > 0) {
-                g_current_aob = (g_current_aob - 1 + g_aob_count) % g_aob_count;
-                fprintf(stderr, "[aob_view] Model %d/%d: %s\n",
-                        g_current_aob + 1, g_aob_count, g_aob_paths[g_current_aob].path);
+        } else if (g_input.keys[SDL_SCANCODE_LEFT]) {
+            if (!browser_prev_left && display_count > 0) {
+                g_cursor = (g_cursor - 1 + display_count) % display_count;
             }
             browser_prev_left = 1;
         } else {
+            browser_prev_right = 0;
             browser_prev_left = 0;
         }
     } else {
-        int pages = (g_tex_count + g_tiles_per_page - 1) / g_tiles_per_page;
+        int pages = (display_count + g_tiles_per_page - 1) / g_tiles_per_page;
         if (g_input.keys[SDL_SCANCODE_TAB] || g_input.keys[SDL_SCANCODE_RIGHT]) {
             if (!browser_prev_tab && !browser_prev_right && pages > 0) {
                 g_page = (g_page + 1) % pages;
@@ -358,38 +467,85 @@ static int browser_scene_update(float dt)
     return 1;
 }
 
+static void browser_draw_tile(int x, int y, int w, int h)
+{
+    uint32_t header[8] = {0};
+    header[0] = (1 << 3);
+    kmStartStrip(NULL, header);
+    kmySubmitVertex((float)x,    (float)y,    0, 0, 0, 255, 255, 255, 255);
+    kmySubmitVertex((float)(x+w),(float)y,    0, 1, 0, 255, 255, 255, 255);
+    kmySubmitVertex((float)x,    (float)(y+h),0, 0, 1, 255, 255, 255, 255);
+    kmySubmitVertex((float)(x+w),(float)(y+h),0, 1, 1, 255, 255, 255, 255);
+    uint32_t sd[8];
+    memset(sd, 0, sizeof(sd));
+    sd[2] = 0x00200000;
+    sd[6] = 0x00000000;
+    sd[7] = 0;
+    kmChangeStripTextureSurface(g_scene.flags + 0x7d, 0, sd);
+    kmContinuePass((int*)(g_scene.flags + 1));
+}
+
 static void browser_scene_render(void)
 {
     if (g_render_mode == RENDER_AOB) {
-        if (g_aob_count > 0) {
-            camera_update(&g_cam);
-            camera_apply(&g_cam);
+        int aob_count = browser_entry_count(ENTRY_AOB);
+        if (aob_count > 0 && g_cursor < aob_count) {
+            int ai = browser_entry_index(ENTRY_AOB, g_cursor);
+            if (ai >= 0) {
+                camera_update(&g_cam);
+                camera_apply(&g_cam);
 
-            kmySetRenderContext(HH_CTX_OPAQUE0);
-            AOBModel model;
-            if (aob_load(g_aob_paths[g_current_aob].path, &model)) {
-                aob_bind_textures(&model);
-                aob_render(&model);
+                kmySetRenderContext(HH_CTX_OPAQUE0);
+                AOBModel model;
+                if (aob_load(g_entries[ai].path, &model)) {
+                    aob_bind_textures(&model);
+                    aob_render(&model);
+                }
+                kmySetRenderContext(HH_CTX_LIST);
             }
-            kmySetRenderContext(HH_CTX_LIST);
         }
-    } else {
-        glMatrixMode(GL_MODELVIEW);
-        glLoadIdentity();
+        return;
+    }
 
-        int tile_w = 80, tile_h = 60, gap_x = 16, gap_y = 24;
-        int grid_w = g_grid_cols * (tile_w + gap_x) - gap_x;
-        int grid_h = g_grid_rows * (tile_h + gap_y) - gap_y;
-        int ox = (640 - grid_w) / 2;
-        int oy = (480 - grid_h) / 2 + 20;
-        int start = g_page * g_tiles_per_page;
+    // Grid render (PVR_GRID or COMBINED)
+    int pvr_count = browser_entry_count(ENTRY_PVR);
+    int total_count = (g_render_mode == RENDER_PVR_GRID) ? pvr_count : g_entry_count;
+    int pages = (total_count + g_tiles_per_page - 1) / g_tiles_per_page;
+    if (pages == 0) return;
+    if (g_page >= pages) g_page = pages - 1;
 
-        for (int i = 0; i < g_tiles_per_page && (start + i) < g_tex_count; i++) {
-            int idx = start + i;
-            int col = i % g_grid_cols;
-            int row = i / g_grid_cols;
-            int x = ox + col * (tile_w + gap_x);
-            int y = oy + row * (tile_h + gap_y);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    int tile_w = 80, tile_h = 60, gap_x = 16, gap_y = 24;
+    int grid_w = g_grid_cols * (tile_w + gap_x) - gap_x;
+    int grid_h = g_grid_rows * (tile_h + gap_y) - gap_y;
+    int ox = (640 - grid_w) / 2;
+    int oy = (480 - grid_h) / 2 + 20;
+    int start = g_page * g_tiles_per_page;
+
+    for (int i = 0; i < g_tiles_per_page && (start + i) < total_count; i++) {
+        int entry_idx;
+        if (g_render_mode == RENDER_PVR_GRID) {
+            entry_idx = browser_entry_index(ENTRY_PVR, start + i);
+        } else {
+            entry_idx = start + i;
+        }
+
+        if (entry_idx < 0) continue;
+        BrowserEntry *e = &g_entries[entry_idx];
+
+        int col = i % g_grid_cols;
+        int row = i / g_grid_cols;
+        int x = ox + col * (tile_w + gap_x);
+        int y = oy + row * (tile_h + gap_y);
+
+        if (e->type == ENTRY_PVR) {
+            uint32_t sd[8];
+            memset(sd, 0, sizeof(sd));
+            sd[2] = 0x00200000;
+            sd[6] = 0x00000000;
+            sd[7] = e->vram;
 
             uint32_t header[8] = {0};
             header[0] = (1 << 3);
@@ -398,15 +554,10 @@ static void browser_scene_render(void)
             kmySubmitVertex((float)(x+tile_w), (float)y,        0, 1, 0, 255,255,255,255);
             kmySubmitVertex((float)x,          (float)(y+tile_h),0, 0, 1, 255,255,255,255);
             kmySubmitVertex((float)(x+tile_w), (float)(y+tile_h),0, 1, 1, 255,255,255,255);
-
-            uint32_t strip_desc[8];
-            memset(strip_desc, 0, sizeof(strip_desc));
-            strip_desc[2] = 0x00200000;
-            strip_desc[6] = 0x00000000;
-            strip_desc[7] = g_tex_refs[idx].vram;
-
-            kmChangeStripTextureSurface(g_scene.flags + 0x7d, 0, strip_desc);
+            kmChangeStripTextureSurface(g_scene.flags + 0x7d, 0, sd);
             kmContinuePass((int*)(g_scene.flags + 1));
+        } else {
+            browser_draw_tile(x, y, tile_w, tile_h);
         }
     }
 }
@@ -425,6 +576,7 @@ static void browser_scene_shutdown(void)
 static int level_inited = 0;
 static int level_prev_space = 0;
 static int level_prev_a = 0;
+static int level_prev_j = 0;
 static int level_prev_s = 0;
 static int level_prev_up = 0;
 static int level_prev_down = 0;
@@ -464,14 +616,69 @@ static void level_spawn_aobs(const char *filter)
     fprintf(stderr, "[level] Spawned %d AOB objects\n", spawned);
 }
 
+static void level_frame_camera(Camera *cam)
+{
+    ObjectManager *mgr = objman_get_global();
+    int oc = objman_count(mgr);
+    float cx = 0, cy = 0, cz = 0;
+    float max_extent = 10.0f;
+    int valid = 0;
+    for (int oi = 0; oi < MAX_OBJECTS && oi < oc; oi++) {
+        GameObject *obj = objman_get(mgr, oi);
+        if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) continue;
+        cx += obj->pos[0]; cy += obj->pos[1]; cz += obj->pos[2];
+        valid++;
+    }
+    if (valid > 0) {
+        cx /= valid; cy /= valid; cz /= valid;
+    }
+    for (int oi = 0; oi < MAX_OBJECTS && oi < oc; oi++) {
+        GameObject *obj = objman_get(mgr, oi);
+        if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) continue;
+        float dx = obj->pos[0] - cx, dy = obj->pos[1] - cy, dz = obj->pos[2] - cz;
+        float r = obj->bounds[3];
+        float dist = sqrtf(dx*dx + dy*dy + dz*dz) + r;
+        if (dist > max_extent) max_extent = dist;
+    }
+
+    camera_set_type(cam, CAMERA_FOLLOW);
+    float far_plane = max_extent * 4.0f;
+    if (far_plane < 100.0f) far_plane = 100.0f;
+    camera_set_perspective(cam, 60.0f * 3.14159f / 180.0f, 640.0f/480.0f, 1.0f, far_plane);
+    float eye[3] = {cx, cy + max_extent * 0.3f, cz - max_extent * 1.5f};
+    float tgt[3] = {cx, cy, cz};
+    float up[3] = {0, 1, 0};
+    cam->yaw = 0;
+    cam->pitch = 0.3f;
+    cam->distance = max_extent * 1.5f;
+    if (cam->distance < 10.0f) cam->distance = 10.0f;
+    camera_look_at(cam, eye, tgt, up);
+}
+
 static int level_scene_init(void)
 {
     kmySetWindowTitle("Headhunter PC [Level Browser]");
 
-    // Load the main archive (has all AOBs)
+    // Search all archives for one that contains an ASW file
+    int found_asw = 0;
     char load_name[256];
-    snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[g_current_ahf]);
-    game_ahf_load(load_name);
+    int saved_ahf = g_current_ahf;
+    for (int try = 0; try < g_ahf_count && !found_asw; try++) {
+        int idx = (saved_ahf + try) % g_ahf_count;
+        snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[idx]);
+        game_ahf_load(load_name);
+        int ec = game_ahf_entry_count();
+        for (int i = 0; i < ec; i++) {
+            const char *p = game_ahf_entry_path(i);
+            if (!p) continue;
+            int len = strlen(p);
+            if (len < 5 || strcasecmp(p + len - 4, ".ASW") != 0) continue;
+            g_current_ahf = idx;
+            found_asw = 1;
+            break;
+        }
+        if (!found_asw) continue;
+    }
 
     // Clear old objects and try to load an ASW level file from archive
     objman_clear(objman_get_global());
@@ -486,22 +693,14 @@ static int level_scene_init(void)
         if (n > 0) {
             fprintf(stderr, "[level] Loaded ASW: %s (%d objects)\n", p, n);
             asw_loaded = 1;
-            g_cam.distance = 20.0f;
         }
     }
     if (!asw_loaded) level_spawn_aobs(NULL);
 
+    // Compute bounding box and frame camera on loaded objects
     camera_init(&g_cam);
     camera_set_active(&g_cam);
-    camera_set_type(&g_cam, CAMERA_FOLLOW);
-    camera_set_perspective(&g_cam, 60.0f * 3.14159f / 180.0f, 640.0f/480.0f, 1.0f, 1000.0f);
-    float eye[3] = {0, 2, -10};
-    float tgt[3] = {0, 0, 0};
-    float up[3] = {0, 1, 0};
-    g_cam.yaw = 0;
-    g_cam.pitch = 0.3f;
-    g_cam.distance = 10.0f;
-    camera_look_at(&g_cam, eye, tgt, up);
+    level_frame_camera(&g_cam);
 
     level_inited = 1;
     return 1;
@@ -542,14 +741,50 @@ static int level_scene_update(float dt)
                 int n = asw_load_to_global(p);
                 if (n <= 0) continue;
                 fprintf(stderr, "[level] Loaded ASW: %s (%d objects)\n", p, n);
-                // Pull camera back to see more
-                g_cam.distance = 15.0f;
+                level_frame_camera(&g_cam);
                 break;
             }
         }
         level_prev_a = 1;
     } else {
         level_prev_a = 0;
+    }
+
+    // J — load JACK.AOB from HERO.AHF into the level scene
+    if (g_input.keys[SDL_SCANCODE_J]) {
+        if (!level_prev_j) {
+            int saved_ahf = g_current_ahf;
+            char load_name[256];
+            snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[5]); // HERO.AHF
+            if (game_ahf_load(load_name)) {
+                g_current_ahf = 5;
+                ObjectManager *mgr = objman_get_global();
+                float cx = 0, cy = 0, cz = 0;
+                int oc = objman_count(mgr), valid = 0;
+                for (int oi = 0; oi < MAX_OBJECTS && oi < oc; oi++) {
+                    GameObject *o = objman_get(mgr, oi);
+                    if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
+                    cx += o->pos[0]; cy += o->pos[1]; cz += o->pos[2];
+                    valid++;
+                }
+                if (valid > 0) { cx /= valid; cy /= valid; cz /= valid; }
+                GameObject *jack = objman_create_from_aob(mgr,
+                    "OBJECT\\JACK\\JACK.AOB", cx, cy, cz - 3.0f, 1.0f);
+                if (jack) {
+                    jack->flags &= ~OBJ_FLAG_STATIC;
+                    strncpy(jack->name, "JACK", sizeof(jack->name)-1);
+                    fprintf(stderr, "[level] Loaded JACK.AOB at (%.1f, %.1f, %.1f)\n",
+                            cx, cy, cz - 3.0f);
+                }
+                // Restore original archive
+                snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[saved_ahf]);
+                game_ahf_load(load_name);
+                g_current_ahf = saved_ahf;
+            }
+        }
+        level_prev_j = 1;
+    } else {
+        level_prev_j = 0;
     }
 
     // S — play first ADP in current archive (or cycle archives to find one)
@@ -683,9 +918,7 @@ static void level_scene_render(void)
     camera_update(&g_cam);
     camera_apply(&g_cam);
 
-    kmySetRenderContext(HH_CTX_OPAQUE0);
     objman_render_all(objman_get_global());
-    kmySetRenderContext(HH_CTX_LIST);
 }
 
 static void level_scene_shutdown(void)
@@ -730,11 +963,27 @@ int game_main_loop_tick(void)
 
     kmRender(0);
 
+    // Signal FUN_8c11eca4 loop to exit on quit request
+    if (g_input.quit_requested)
+        g_scene.flags[0xcf] = 0;
+
     g_state.frame_count++;
     return 1;
 }
 
 int game_main_loop(void)
 {
+    // First call: bootstrap scene context, then hand off to FUN_8c11eca4
+    // which drives the main render loop on the Dreamcast's original model.
+    static int entered_primary = 0;
+    if (!entered_primary) {
+        entered_primary = 1;
+        // Init scene system first so g_scene context is valid
+        game_main_loop_tick();
+        // FUN_8c11eca4 enters its own do-while loop calling
+        // game_main_loop() per frame (second+ calls → game_main_loop_tick).
+        FUN_8c11eca4(g_scene.flags, NULL);
+        return 0;
+    }
     return game_main_loop_tick();
 }

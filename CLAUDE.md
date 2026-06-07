@@ -8,33 +8,14 @@ make -j$(nproc) && ./headhunter
 
 Prerequisites: `libsdl2-dev`, `libgl-dev` (pkg-config resolved). C11/C99.
 
-**⚠ CMake is outdated** — both `CMakeLists.txt` files lag the Makefile by 8+
-source files. Use `make` as the authoritative build system.
+**⚠ CMake is outdated** — `sdk/CMakeLists.txt` lists 8 files vs Makefile's 12 (missing `adpcm`, `camera`, `memory`, `sh4math`); root `CMakeLists.txt` lists 6 src files vs Makefile's 10 (missing `ahf_fileio`, `asw_loader`, `object`, `scene_manager`). Use `make`.
 
-## Architecture
-
-**SDK reimplementation** (`sdk/impl/`) — Dreamcast libs on SDL2+OpenGL:
-- `kamui2.c` — renderer, input, window, texture cache; 9 render contexts
-- `camera.c` — 6-type camera with orbit/dolly/shake/FOV lerp
-- `sh4math.c` — SH-4 math intrinsics (vec3, mat4, `_ftrv`, `_dcnv`, `_fipr`)
-- `memory.c` — bump allocator, 200-entry tracking table, 32-byte alignment
-- `ahf_archive.c` / `pvr_texture.c` / `adpcm.c` — AHF, PVR, ADPCM decoders
-- `audio64.c`, `sofdec.c`, `sg_mwa.c`, `shinobi.c`, `sh4_runtime.c` — mostly stubs
-
-**Game code** (`src/`):
-- `main.c` — entry: `game_init()` → `game_main_loop()` → `game_shutdown()`
-- `game_main.c` — two-scene system (browser + level), all input, AOB auto-test
-- `game_init.c` — system/render/audio init (4MB work area), region setup
-- `ahf_manager.c` — AHF loading with 4 search paths (see Data Files)
-- `ahf_fileio.c` — GD-ROM file I/O via AHF (retains `FUN_8c0a*` names but real code)
-- `aob_loader.c` — .AOB model parser/renderer (binary chunk format)
-- `asw_loader.c` — .ASW level file parser: scene graph with NAME/OBJS/BSPG tags
-- `object.c` — 200-slot entity/object system with transform pipeline
-- `scene_manager.c` — 50-slot scene state machine
-- `game_state.h` — `GameState` struct with `_DAT_8cXXXXXX` → `g_state.field` macros
-
-**State**: ~510 functions across 22 C files, ~272 stubs (~53%). ~6,874 Ghidra
-`FUN_8c*` files in parent `ghidra_output/` waiting to be ported.
+Standalone utilities:
+```sh
+gcc -Isdk/include list_ahf.c sdk/impl/ahf_archive.c -o list_ahf   # list AHF entries
+gcc -Isdk/include test_asw.c src/asw_loader.c src/ahf_fileio.c sdk/impl/ahf_archive.c -lm -o test_asw
+```
+Note: `test_asw.c` also needs `src/ahf_manager.c`, `src/object.c`, `src/aob_loader.c`, `sdk/impl/memory.c`, and `-Isrc` — and won't build without OpenGL/kamui2 deps for rendering stubs. Use `./headhunter` for testing instead.
 
 ## Data Files
 
@@ -46,110 +27,81 @@ Game requires dumped Dreamcast CD1 AHF archives. Search paths (`src/ahf_manager.
 
 Case-insensitive matching; `AHFDATA_` / `AHFData_` prefix stripped.
 
+Extract AHF: `tools/unpack_ahf.py <file.AHF> [outdir]`
+
+## Architecture
+
+**SDK reimplementation** (`sdk/impl/`) — Dreamcast libs on SDL2+OpenGL:
+- `kamui2.c` — renderer, input, window, texture cache; 9 render contexts
+- `camera.c` — 6-type camera with orbit/dolly/shake/FOV lerp
+- `sh4math.c` — SH-4 math (vec3, mat4, `_ftrv`, `_dcnv`, `_fipr`)
+- `memory.c` — bump allocator, 200-entry tracking, 32-byte alignment
+- `ahf_archive.c` / `pvr_texture.c` / `adpcm.c` — AHF, PVR, ADPCM decoders
+- `audio64.c`, `sofdec.c`, `sg_mwa.c`, `shinobi.c`, `sh4_runtime.c` — mostly stubs
+
+**Game code** (`src/`):
+- `main.c` — entry: `game_init()` → `game_main_loop()` → `game_shutdown()`
+- `game_main.c` — two-scene system (browser + level), input, AOB auto-test, stubs for 16 render/audio functions; `level_frame_camera()` helper for auto-framing
+- `game_init.c` — system/render/audio init (4MB work area), region setup
+- `ahf_manager.c` — AHF loading, 4 search paths; path matching strips `HEADHUNTER\` prefix, falls back to filename-only match
+- `ahf_fileio.c` — GD-ROM file I/O via AHF (real code, retains `FUN_8c0a*` names)
+- `aob_loader.c` — .AOB model parser/renderer (binary chunk format)
+- `asw_loader.c` — .ASW level file parser (scene graph + inline geometry; BSPG collision/morph parser scans forward for next tag)
+- `object.c` — 200-slot entity/object system with transform pipeline; `objman_render_all` sets context once per pass
+- `scene_manager.c` — 50-slot scene state machine
+- `game_state.h` — `GameState` struct, `_DAT_8cXXXXXX` → `g_state.field` macros
+
+**Status**: ~543 functions across 22 source files, ~50% stubs. ~6,874 Ghidra `FUN_8c*` decompilations in parent `ghidra_output/`. Ported render pipeline: `FUN_8c159fc0/e20/a220/a3c0` (frame mgmt), `FUN_8c0e4006` (framerate gov), `FUN_8c15f1a6` (DCache flush), `FUN_8c122784` (G2 FIFO DMA), `FUN_8c016df8` (projection via `DAT_8c149f5c` PAL/NTSC flag), `FUN_8c11eca4` (866-line main game init/loop → audio buf calc + scene loop delegate).
+
 ## Conventions
 
-- `FUN_8c*` names keep their Ghidra address for tracking stubs
-- `ahf_fileio.c` has real `FUN_8c0a*` implementations (not stubs)
-- No test framework — the binary is the test. No CI, linter, or formatter.
+- `FUN_8c*` names keep their Ghidra address for stub tracking
+- `ahf_fileio.c` has real implementations (not stubs) despite `FUN_8c0a*` names
+- No test framework, CI, linter, or formatter — the binary is the test
+- Format specs: `docs/formats.md` (AHF, AOB, PVR, ASW)
+- `session-ses_*.md` files are chat session dumps, not project sources
 
 ## Controls
 
 | Key | Action |
 |---|---|
-| SPACE | Cycle AHF archives (both scenes) |
+| SPACE | Cycle AHF archives |
 | TAB / LEFT / RIGHT | Texture pages (browser) |
-| R | Toggle PVR grid / AOB viewer (browser) |
+| R | Toggle PVR grid / AOB viewer |
 | L | Switch browser ↔ level scene |
-| A | Load first .ASW from current archive (level) |
-| S | Play first .ADP sound (level) |
-| UP / DOWN | Cycle ADP files in archive (level) |
-| Mouse drag | Orbit camera |
-| Scroll | Dolly zoom |
+| A | Load first .ASW from current archive |
+| S / UP / DOWN | Play / cycle .ADP sounds |
+| Mouse drag / Scroll | Orbit / dolly zoom |
+
+## Status (2026-06-07)
+
+- **FUN_8c11eca4** (866-line main game init/render loop) ported as standalone function — computes audio buffer sizes, sets `_DAT_8c30f724/728/72c/730` from screen dims, delegates per-frame to `game_main_loop()` + `FUN_8c016df8()`; SH-4 TA FIFO writes (250+ lines) and AICA DMA loop (260+ lines) dropped (handled by kamui2/SDL2 on PC)
+- **ASW level loading**: POS_ tag positions now applied to GameObjects; bounding-sphere radius copied from AOB model for culling/camera framing
+- **Level scene camera**: auto-frames bounding box of loaded objects via `level_frame_camera()` helper (centroid + `max_extent * 1.5f` distance, far plane = `max_extent * 4.0f`); reframes after 'A'-press ASW reload
+- **Level scene init**: auto-searches all AHF archives for one containing `.ASW` files before loading (no more empty level on L press from initial HEADHUNTER archive)
+- **BSPG section skip**: fixed — `sec_size` field is NOT a byte count (DUMMY: `sec_size=7` vs 54 actual bytes; BEACHAREA: `sec_size=262702` vs 606382 actual bytes). Now scans for next top-level tag within 1MB boundary instead.
+- **Audio**: fully wired — ADPCM decoder (`adpcm.c`), AHF loading (`audio64.c:load_adp_from_ahf`), SDL audio output via callback mixing (16 channels, pan/volume/loop support); `a64FileInit()` called from `game_init()`, `acDigiRequestEvent()` plays sounds on S-key
+- **Rendering optimization**: `kmySetRenderContext` moved out of per-object loops in `objman_render_all()` — set once per opaque/transparent pass instead of per-object
+- **FUN_8c11eca4 audio buf integration**: audio buffer computation (`_DAT_8c30f724/728/72c/730` from w/h) inlined into `browser_scene_init()`; all remaining FUN_8c11* stubs verified as Dreamcast hardware ops or virtual thunks — correctly returning success values for PC
+- **FUN_8c11eca4 as primary loop**: `game_main_loop()` now calls `FUN_8c11eca4` on first entry (after scene bootstrap), which drives the per-frame delegate to `game_main_loop_tick()` — matching the original Dreamcast game flow
+- **Exit conditions wired**: `g_input.quit_requested` → `g_scene.flags[0xcf] = 0` → FUN_8c11eca4 loop exits → clean `game_shutdown()` via simplified `main()` (no explicit while loop)
+- **AOB scene-graph hierarchy**: `aob_load()` now parses `TREE`, `3DTM`, `CHLD`, `3DND`, `2DND`, `LINK`, `BONE`, `DYN_A` tags into an `AOBNode[]` tree with parent-child relationships, 3×4 column-major local matrices, and node names; `aob_compute_world()` computes world transforms from the parent chain; `aob_dump()` prints hierarchy summary
+- **Object animation pipeline**: `objman_update_all()` recomputes bone world transforms per-frame for all objects with AOB hierarchy, applying `obj->pos/rot/scale` at the root and accumulating through the parent chain; static objects (`OBJ_FLAG_STATIC`) skip per-frame update; demo idle animation rotates first child of root around Y axis
+- **Key hierarchies found**: JACK.AOB, JACKACTIONOUTFIT.AOB, JACKHALFACTION.AOB, ANGELA.AOB (HERO.AHF) — all have TREE+3DTM+CHLD+3DND+BONE+LINK; all enemy biker/SWAT/guard models (ENEMIES.AHF) have full BONE+LINK hierarchy; highpoly weapons have CHLD+3DND+LINK but no BONE
+- `_DAT_8c30f728`/`72c`/`730` macros added to `game_state.h` for audio buffer fields
+- `bspg_parse()` now stores the BSPG count header field; sub-tag format (27 types from `FUN_8c0bdd40`) uses runtime-initialized constant table — full parser deferred
+- Built with `make -j$(nproc)` — clean compile (1 unused-param warning)
+- standalone `test_asw.c` no longer builds cleanly without full game deps (OpenGL, kamui2, aob_loader, game_state). Use `./headhunter` SDL binary for testing instead.
+
+## Next Steps (prioritized)
+
+1. Implement full BSPG sub-section parser (27-entry sub-object format from `FUN_8c0bdd40` — needs Ghidra/emulator to extract tag constant table)
+2. Load character model (JACK.AOB) in level scene for visual bone hierarchy verification
+3. Surface-to-bone association for skinned rendering
+4. Benchmark BSPG scanning performance — if byte-by-byte through 606KB becomes an issue, switch to u32-aligned tag search
 
 ## Tools
 
-- `tools/unpack_ahf.py <file.AHF> [outdir]` — extract AHF archive contents
-- `tools/dat_freq.py [dir]` — scan Ghidra output for `DAT_*` frequency
-- `list_ahf.c` — standalone AHF lister: `gcc -Isdk/include list_ahf.c sdk/impl/ahf_archive.c -o list_ahf`
-- Parent `scripts/` — Ghidra decompilation automation (`decompile_headhunter.sh`, ExportDecompiledFunctions.java)
-
-## Reference
-
-- `docs/formats.md` — AHF, AOB, PVR specs (SFD/ADX/SG_MWA stubs only)
-- `./CLAUDE.md` — legacy duplicate of this file (will drift)
-
-## PVR Texture Format
-
-### Supported Encoding Types
-
-| Category (`tex_type & 0xFF00`) | Name | Description | Status |
-|---|---|---|---|
-| `0x0300` | `KM_TEXTURE_VQ` | VQ without mipmaps | Supported |
-| `0x0400` | `KM_TEXTURE_VQ_MIP` | VQ with full mipmap chain | Supported (Jun 2026) |
-
-Pixel format sub-types (`tex_type & 0x00FF`): `0x00` ARGB1555, `0x01` RGB565, `0x02` ARGB4444, `0x05` RGB555.
-
-VQ decoding reads a 256-entry codebook (2048 bytes) + per-level index data (1 byte per 2×2 block). Category 0x0400 textures have mip-chain index data appended after the base level; the decoder reads only the codebook + base-level indices.
-
-No GBIX-prefixed textures found across all 70+ AHF archives.
-
-## ASW (.ASW) Level File Format
-
-### Overview
-ASW files are **scene graphs** containing both scene structure AND inline geometry. Each object begins with a `NAME` tag, followed by AOB-like chunk data (POIN, SIND, UVVE, TEXT, etc.) and metadata tags (3DTM, RADI, BBOX, POS_). Level geometry is embedded inline; only special/interactive objects (POLICECARS, PALM, GATEBOM_BA, etc.) have separate .AOB files under `OBJECT/<level>/`.
-
-### File Structure (top-down)
-```
-WRLD       — world section marker (0 bytes)
-VERS       — version string, 4 bytes (e.g. "0201")
-OBJS       — marks start of object definitions
-  NAME     — [u16 len] [string] — object name
-             Followed by mixed inline data until OBJE:
-             * AOB chunks: POIN, SIND, UVVE, TEXT, SURF, etc.
-             * Metadata:   3DTM (48B), RADI, BBOX (24B), POS_ (12B)
-  OBJE     — end of object definition
-  (repeat NAME+OBJE for each scene object)
-BSPG       — collision BSP tree — NOT renderable
-BSPT       — BSP tree node data
-EEOF/EOF_  — end of file
-```
-
-### Key Design Decisions
-- **Geometry IS inlined** — each object's mesh data follows its NAME tag as AOB chunks.
-- **Hybrid loading**: `asw_load()` first tries inline mesh parsing via `parse_inline_mesh()`, then falls back to external `OBJECT/<name>.AOB` for special objects.
-- **BSPG is BSP collision**, not triangle mesh — skip using its explicit `[u32 size]` field.
-- **LE byte order** for all multi-byte values.
-- **No universal tag-size-value format** — each tag uses its own scheme.
-- **Object names** are scene-graph node names (250+ per level), not file paths. Examples: `LODdummy_GrayHouseNorth`, `tunnel6_walls`, `Roadmain_06`, `Water_Pillar_Wave_19`.
-
-### Archive Organization (BEACHAREA.AHF example)
-- `OBJECT\BEACHAREA\BEACHAREA.ASW` — scene graph with inline geometry (~4.2MB)
-- `OBJECT\BEACHAREA\*.AOB` — special objects (POLICECARS, PALM, GATEBOM_BA...)
-- `OBJECT\BEACHAREA\*.AMA` — animation data
-- `TEXTURE\BEACHAREA\*.PVR` — level textures
-- Level map AOBs live under `OBJECT\MAPS\` (shared across archives)
-
-### BSPG is NOT renderable
-Confirmed by analyzing BEACHAREA.ASW:
-- The BSPG body contains repeating `[u32 4] + [4×float3]` sequences — these are **morph target deltas**, not vertex positions.
-- The 28-byte prefix defines 7 vertex-index-range pairs for destructible collision geometry.
-- The 27-entry OBJS tag dispatcher (`FUN_8c0bdd40`) cannot match BSPG data because `FUN_8c124068` compares both parameters as pointers, but BSPG provides raw binary data.
-
-## Functions analyzed
-
-| Function | Tags | Purpose | Status |
-|---|---|---|---|
-| `FUN_8c0bfd46` | 17 | Main .AOB object parser (calls `FUN_8c0bdd40` at case 0xD) | C code read |
-| `FUN_8c0bdd40` | 27 | BSPG sub-object parser (switch cases 0-0x1A) | Tag init unknown |
-| `FUN_8c124068` | — | Null-terminated uint32 string compare | C code read |
-| `FUN_8c0a2388` | — | File read function | Known signature |
-| `FUN_8c09bf34` | — | `malloc` equivalent | Known signature |
-| `FUN_8c09c008` | — | `calloc` equivalent | Known signature |
-| `FUN_8c0b8638` | — | Object ID allocator (case 1) | Not read |
-| `FUN_8c0b885a` | — | Sub-parser (case 4) | Not read |
-| `FUN_8c0b8a06` | — | Data allocation+copier (cases 0xC, 0xF, 0x10) | Not read |
-| `FUN_8c0b935c` | — | Per-face vertex processing (case 0x14) | Not read |
-| `FUN_8c0bf1bc` | — | Post-processing (case 0x15) | Not read |
-| `FUN_8c0ba380` | — | Array reader (cases 8, 0xD, 0xE, 0x12) | Not read |
-| `FUN_8c0bcdd0` | — | Vertex data reader (case 0xA inner loop) | Not read |
-| `FUN_8c010514` | — | Render state update (return path) | Not read |
+- `tools/unpack_ahf.py` — extract AHF archives
+- `tools/dat_freq.py` — scan Ghidra output for `DAT_*` frequency
+- Parent `scripts/` — Ghidra decompilation automation (not yet committed)

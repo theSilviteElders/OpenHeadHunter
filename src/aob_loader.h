@@ -8,6 +8,8 @@
 #define AOB_MAX_UVS 4096
 #define AOB_MAX_SURFACES 64
 #define AOB_MAX_TEXTURES 16
+#define AOB_MAX_BONES 32
+#define AOB_MAX_CHILDREN 8
 
 typedef struct {
     float x, y, z;
@@ -16,6 +18,17 @@ typedef struct {
 typedef struct {
     float u, v;
 } AOBUV;
+
+// Scene-graph / bone node
+typedef struct AOBNode {
+    char name[64];
+    float local_matrix[12]; // 3x4 column-major transform
+    float world_matrix[12]; // accumulated from parent chain
+    int has_matrix;         // non-zero if a 3DTM was parsed for this node
+    int parent;             // index into AOBModel.nodes[], -1 = root
+    int child_count;
+    int children[AOB_MAX_CHILDREN];
+} AOBNode;
 
 typedef struct {
     int vertex_count;
@@ -37,6 +50,11 @@ typedef struct {
     int surf_idx_start[AOB_MAX_SURFACES];
     char surf_texture[AOB_MAX_SURFACES][64];
     uint32_t surf_vram[AOB_MAX_SURFACES];
+    int surf_bone[AOB_MAX_SURFACES];    // bone node index (-1 = root)
+
+    // Scene-graph / bone hierarchy
+    int node_count;
+    AOBNode nodes[AOB_MAX_BONES];
 } AOBModel;
 
 int  aob_load(const char *path, AOBModel *model);
@@ -44,5 +62,8 @@ int  aob_bind_textures(AOBModel *model);
 void aob_render(const AOBModel *model);
 void aob_dump(const AOBModel *model);
 int  aob_render_named(const char *path);
+
+// Skinned rendering: per-surface bone transforms via world matrices in model->nodes[].world_matrix
+void aob_render_skinned(const AOBModel *model);
 
 #endif

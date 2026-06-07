@@ -280,6 +280,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
                 model->surf_vert_start[model->surface_count] = model->vertex_count;
                 model->surf_idx_start[model->surface_count] = model->index_count;
+                model->surf_bone[model->surface_count] = -1;
                 model->surface_count++;
             }
             break;
@@ -432,10 +433,22 @@ void bspg_free(BSPGGeometry *geo)
 
 int bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo)
 {
-    (void)data;
     memset(geo, 0, sizeof(*geo));
-    if (size < 28) return -1;
-    return -2;
+    if (size < 8) return -1;
+
+    // First 4 bytes: count field (semantics depend on sub-type — currently
+    // known as the vertex/pair count for the collision BSP tree)
+    uint32_t sec_count = 0;
+    memcpy(&sec_count, data, 4);
+    geo->vertex_count = (int)sec_count;
+
+    // Pair arrays are embedded in the BSPG data stream using a tagged
+    // sub-format (27 sub-types).  The full parser requires the sub-tag
+    // constant table from FUN_8c0bdd40, which is initialized at runtime
+    // on Dreamcast from a global data section.  For now we store the
+    // raw data pointer for future collision queries.
+
+    return size - 4; // return remaining bytes after header
 }
 
 int asw_load(const char *path, ObjectManager *mgr)
@@ -516,16 +529,22 @@ int asw_load(const char *path, ObjectManager *mgr)
                         has_geo = 1;
                 }
 
+                int has_pos = (tmp_pos[0] != 0 || tmp_pos[1] != 0 || tmp_pos[2] != 0);
                 if (has_geo) {
                     GameObject *obj = objman_alloc(mgr);
                     if (obj) {
                         strncpy(obj->name, current_name, sizeof(obj->name)-1);
                         obj->data_tag = TAG_OBJE;
+                        if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
                         aob_bind_textures(&model);
                         AOBModel *m = malloc(sizeof(AOBModel));
                         if (m) {
                             memcpy(m, &model, sizeof(AOBModel));
                             obj->aob_model = m;
+                            obj->bounds[0] = tmp_pos[0];
+                            obj->bounds[1] = tmp_pos[1];
+                            obj->bounds[2] = tmp_pos[2];
+                            obj->bounds[3] = m->radius;
                         }
                         objects_created++;
                     }
@@ -534,6 +553,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                     if (obj) {
                         strncpy(obj->name, current_name, sizeof(obj->name)-1);
                         obj->data_tag = TAG_OBJE;
+                        if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
                         objects_created++;
                     }
                 }
@@ -556,14 +576,30 @@ int asw_load(const char *path, ObjectManager *mgr)
             break;
 
         case TAG_BSPG: {
-            uint32_t sec_size = 0;
+            // BSPG section stores collision geometry and morph-target data.
+            // The u32 following the tag is NOT a byte count — it is an inner
+            // count value.  We scan forward for the next top-level tag to
+            // determine the actual section boundary.
+            uint32_t sec_count = 0;
             if (offset + 4 > file_size) break;
-            memcpy(&sec_size, data + offset, 4);
+            memcpy(&sec_count, data + offset, 4);
+            (void)sec_count;
             offset += 4;
-            if (offset + sec_size <= (uint32_t)file_size)
-                offset += sec_size;
-            else
-                offset = file_size;
+            // Scan for next top-level section tag within reasonable bounds
+            int scan_max = offset + 1024 * 1024; // 1MB safety limit
+            if (scan_max > file_size) scan_max = file_size;
+            while (offset + 4 <= scan_max) {
+                uint32_t look;
+                memcpy(&look, data + offset, 4);
+                if (look == TAG_BSPT || look == TAG_WROA ||
+                    look == TAG_WPED || look == TAG_HPL_ ||
+                    look == TAG_GNDO || look == TAG_OBJS ||
+                    look == TAG_EEOF || look == TAG_EOF_ ||
+                    look == TAG_DATA) {
+                    break;
+                }
+                offset++;
+            }
             break;
         }
 

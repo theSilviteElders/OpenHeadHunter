@@ -8,10 +8,8 @@ int main(int argc, char **argv)
 
     game_init();
 
-    while (!g_input.quit_requested) {
-        if (!game_main_loop())
-            break;
-    }
+    // FUN_8c11eca4 runs the main render loop internally until quit
+    game_main_loop();
 
     game_shutdown();
     return 0;

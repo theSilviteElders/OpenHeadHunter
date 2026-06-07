@@ -12,6 +12,7 @@ void game_shutdown(void);
 // Forward declarations of decompiled game functions (stubs for now)
 typedef struct GameScene GameScene; // opaque — defined in game_scene.h later
 
+void FUN_8c11eca4(uint32_t *ctx, void (*callback)(uint32_t*));
 int  FUN_8c11fdda(void *a, int b, int c, int d, int e, int f, int g, void *h, int i);
 void FUN_8c159fc0(void *a);
 void FUN_8c159e20(void *a);

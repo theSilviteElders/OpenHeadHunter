@@ -43,6 +43,56 @@ static int find_surf_subtag(const uint8_t *data, int offset, int total)
     return -1;
 }
 
+#define IS_KNOWN_TOPLEVEL(tag) (\
+    (tag) == TAG('D','Y','N','A') || \
+    (tag) == TAG('O','B','J','_') || \
+    (tag) == TAG('O','B','J','S') || \
+    (tag) == TAG('C','H','L','D') || \
+    (tag) == TAG('3','D','N','D') || \
+    (tag) == TAG('2','D','N','D') || \
+    (tag) == TAG('4','O','B','J') || \
+    (tag) == TAG('E','O','A','_') || \
+    (tag) == TAG('A','O','A','_') || \
+    (tag) == TAG('S','U','R','S') || \
+    (tag) == TAG('S','U','R','E') || \
+    (tag) == TAG('A','D','D','I') || \
+    (tag) == TAG('F','I','L','T') || \
+    (tag) == TAG('B','I','L','I') || \
+    (tag) == TAG('U','S','R','C') || \
+    (tag) == TAG('2','D','O','B') || \
+    (tag) == TAG('V','E','R','S') || \
+    (tag) == TAG('R','A','D','I') || \
+    (tag) == TAG('P','S','L','I') || \
+    (tag) == TAG('C','O','L','I') || \
+    (tag) == TAG('L','G','L','I') || \
+    (tag) == TAG('T','R','E','E') || \
+    (tag) == TAG('3','D','T','M') || \
+    (tag) == TAG('N','A','M','E') || \
+    (tag) == TAG('A','L','P','A') || \
+    (tag) == TAG('L','I','N','K') || \
+    (tag) == TAG('S','U','R','F') || \
+    (tag) == TAG('S','L','E','N') || \
+    (tag) == TAG('S','I','N','D') || \
+    (tag) == TAG('T','E','X','T') || \
+    (tag) == TAG('U','V','V','E') || \
+    (tag) == TAG('A','R','G','B') || \
+    (tag) == TAG('P','O','I','N') || \
+    (tag) == TAG('I','N','D', 0x04) || \
+    (tag) == TAG('B','O','N','E') || \
+    (tag) == TAG('E','E','O','F') || \
+    (tag) == TAG('D','A','T','A'))
+
+static int find_known_tag(const uint8_t *data, int offset, int total)
+{
+    for (int i = offset; i < total - 4; i++) {
+        uint32_t tag;
+        memcpy(&tag, data + i, 4);
+        if (IS_KNOWN_TOPLEVEL(tag))
+            return i;
+    }
+    return -1;
+}
+
 // Parse surface sub-tags from data[offset..end], updating model.
 // Returns the offset after the last consumed sub-tag.
 static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
@@ -58,6 +108,18 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
         }
 
         if (tag == TAG('4','O','B','J')) {
+            continue;
+        }
+
+        if (tag == TAG('S','U','R','F')) {
+            uint16_t cnt = 0;
+            if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
+            offset += cnt * 12;
+            for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
+                model->surf_vert_start[model->surface_count] = model->vertex_count;
+                model->surf_idx_start[model->surface_count] = model->index_count;
+                model->surface_count++;
+            }
             continue;
         }
 
@@ -173,6 +235,89 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
     return offset;
 }
 
+// ---- Scene-graph hierarchy parsing helpers ----
+
+// Stack-based node tracker for building the bone hierarchy during AOB tag parsing.
+// Maintains a parent stack so that TREE (or 3DTM after NAME) creates a child node.
+typedef struct {
+    int stack[AOB_MAX_BONES]; // node indices acting as parent stack
+    int depth;                // current stack depth
+    int cur;                  // index of currently-active node, -1 if none
+} AOBParseCtx;
+
+static void aob_parse_ctx_init(AOBParseCtx *pc)
+{
+    pc->depth = 0;
+    pc->cur = -1;
+}
+
+// Start a new node — returns its index or -1 if full.
+static int aob_node_push(AOBModel *model, AOBParseCtx *pc)
+{
+    if (model->node_count >= AOB_MAX_BONES) return -1;
+    int idx = model->node_count;
+    AOBNode *n = &model->nodes[idx];
+    memset(n, 0, sizeof(*n));
+    n->parent = -1;
+    if (pc->cur >= 0) {
+        // Link as child of current parent
+        AOBNode *parent = &model->nodes[pc->cur];
+        if (parent->child_count < AOB_MAX_CHILDREN)
+            parent->children[parent->child_count++] = idx;
+        n->parent = pc->cur;
+    }
+    model->node_count++;
+    return idx;
+}
+
+// Enter a child scope: push current node, set cur to a newly created child.
+static int aob_node_enter_child(AOBModel *model, AOBParseCtx *pc)
+{
+    if (pc->depth >= AOB_MAX_BONES) return -1;
+    pc->stack[pc->depth++] = pc->cur;
+    int idx = aob_node_push(model, pc);
+    if (idx >= 0) pc->cur = idx;
+    return idx;
+}
+
+// Leave current scope: restore parent from stack.
+static void aob_node_leave(AOBParseCtx *pc)
+{
+    if (pc->depth > 0)
+        pc->cur = pc->stack[--pc->depth];
+    else
+        pc->cur = -1;
+}
+
+// Multiply 3x4 column-major matrices: out = a * b
+static void mul_3x4(float out[12], const float a[12], const float b[12])
+{
+    for (int col = 0; col < 3; col++) {
+        int ci = col * 4;
+        out[ci+0] = a[0]*b[ci+0] + a[4]*b[ci+1] + a[8]*b[ci+2];
+        out[ci+1] = a[1]*b[ci+0] + a[5]*b[ci+1] + a[9]*b[ci+2];
+        out[ci+2] = a[2]*b[ci+0] + a[6]*b[ci+1] + a[10]*b[ci+2];
+        out[ci+3] = a[3]*b[ci+0] + a[7]*b[ci+1] + a[11]*b[ci+2];
+    }
+    // translation: out_trans = a_trans + a_rot * b_trans
+    out[3]  += b[3];
+    out[7]  += b[7];
+    out[11] += b[11];
+}
+
+// Compute world transforms for all nodes in the hierarchy.
+static void aob_compute_world(AOBModel *model)
+{
+    for (int i = 0; i < model->node_count; i++) {
+        AOBNode *n = &model->nodes[i];
+        if (n->parent < 0) {
+            memcpy(n->world_matrix, n->local_matrix, sizeof(n->local_matrix));
+        } else {
+            mul_3x4(n->world_matrix, model->nodes[n->parent].world_matrix, n->local_matrix);
+        }
+    }
+}
+
 int aob_load(const char *path, AOBModel *model)
 {
     memset(model, 0, sizeof(*model));
@@ -189,6 +334,8 @@ int aob_load(const char *path, AOBModel *model)
     }
 
     int offset = 0;
+    AOBParseCtx pc;
+    aob_parse_ctx_init(&pc);
 
     while (offset + 4 <= file_size) {
         uint32_t tag;
@@ -197,21 +344,33 @@ int aob_load(const char *path, AOBModel *model)
 
         switch (tag) {
         case TAG('D','Y','N','A'):
-        case TAG('O','B','J','_'):
-        case TAG('O','B','J','S'):
-        case TAG('C','H','L','D'):
-        case TAG('3','D','N','D'):
-        case TAG('2','D','N','D'):
-        case TAG('4','O','B','J'):
-        case TAG('E','O','A','_'):
-        case TAG('A','O','A','_'):
         case TAG('S','U','R','S'):
         case TAG('S','U','R','E'):
         case TAG('A','D','D','I'):
         case TAG('F','I','L','T'):
         case TAG('B','I','L','I'):
         case TAG('U','S','R','C'):
+        case TAG('E','O','A','_'):
+        case TAG('A','O','A','_'):
+        case TAG('4','O','B','J'):
             // markers, no data
+            break;
+
+        // Hierarchy structure markers
+        case TAG('O','B','J','_'):
+        case TAG('O','B','J','S'):
+            // Start of object scope — push root node
+            aob_node_enter_child(model, &pc);
+            break;
+
+        case TAG('C','H','L','D'):
+            // Children follow — children of cur will be linked automatically
+            break;
+
+        case TAG('3','D','N','D'):
+        case TAG('2','D','N','D'):
+            // End of node scope
+            aob_node_leave(&pc);
             break;
 
         case TAG('2','D','O','B'):
@@ -238,23 +397,44 @@ int aob_load(const char *path, AOBModel *model)
             break;
         }
 
-        case TAG('T','R','E','E'):
+        case TAG('T','R','E','E'): {
+            // TREE introduces a child bone/node — 8 bytes (transform index/flags)
+            aob_node_enter_child(model, &pc);
             offset += 8;
             break;
+        }
 
-        case TAG('3','D','T','M'):
+        case TAG('3','D','T','M'): {
+            // 48 bytes = 12 floats column-major 3x4 transform
+            int ni = pc.cur;
+            if (ni < 0) { // No active node — create one
+                ni = aob_node_push(model, &pc);
+                if (ni >= 0) pc.cur = ni;
+            }
+            if (ni >= 0 && ni < model->node_count) {
+                AOBNode *n = &model->nodes[ni];
+                memcpy(n->local_matrix, data + offset, 48);
+                n->has_matrix = 1;
+            }
             offset += 48;
             break;
+        }
 
         case TAG('N','A','M','E'): {
             uint16_t len = 0;
             if (buf_read(&len, 2, 1, data, &offset, file_size)) {
+                // Apply name to current node if active, else to model
+                char *dst = model->name;
+                int max_dst = (int)sizeof(model->name);
+                if (pc.cur >= 0) {
+                    dst = model->nodes[pc.cur].name;
+                    max_dst = (int)sizeof(model->nodes[pc.cur].name);
+                }
                 int copy = len;
-                if (copy > (int)sizeof(model->name) - 1)
-                    copy = (int)sizeof(model->name) - 1;
+                if (copy > max_dst - 1) copy = max_dst - 1;
                 if (offset + copy <= file_size) {
-                    memcpy(model->name, data + offset, copy);
-                    model->name[copy] = '\0';
+                    memcpy(dst, data + offset, copy);
+                    dst[copy] = '\0';
                 }
                 offset += len;
             }
@@ -280,6 +460,7 @@ int aob_load(const char *path, AOBModel *model)
             for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
                 model->surf_vert_start[model->surface_count] = model->vertex_count;
                 model->surf_idx_start[model->surface_count] = model->index_count;
+                model->surf_bone[model->surface_count] = pc.cur; // bone association
                 model->surface_count++;
             }
             break;
@@ -444,7 +625,7 @@ int aob_load(const char *path, AOBModel *model)
             goto done;
 
         default: {
-            int next = find_surf_subtag(data, offset, file_size);
+            int next = find_known_tag(data, offset, file_size);
             if (next > offset)
                 offset = next;
             break;
@@ -453,6 +634,9 @@ int aob_load(const char *path, AOBModel *model)
     }
 
 done:
+    // Compute world transforms from the scene-graph hierarchy
+    aob_compute_world(model);
+
     if (model->vertex_count > 0 && model->index_count == 0) {
         for (int i = 0; i < model->vertex_count; i++)
             model->indices[model->index_count++] = i;
@@ -508,6 +692,16 @@ void aob_dump(const AOBModel *model)
         for (int i = 0; i < 12 && i < model->index_count; i++)
             printf(" %d", model->indices[i]);
         printf("\n");
+    }
+
+    if (model->node_count > 0) {
+        printf("  Scene graph: %d nodes\n", model->node_count);
+        for (int i = 0; i < model->node_count && i < 8; i++) {
+            const AOBNode *n = &model->nodes[i];
+            printf("    [%d] '%s' parent=%d children=%d has_mat=%d\n",
+                   i, n->name[0] ? n->name : "(anon)",
+                   n->parent, n->child_count, n->has_matrix);
+        }
     }
 }
 

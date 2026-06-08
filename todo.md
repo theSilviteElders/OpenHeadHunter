@@ -27,6 +27,11 @@
 
 ## Next Steps
 
+- [ ] Export JACK.AOB in /home/robino/Coding/Reverse Engineering/Headhunter/pc_port/dump/analyse
+- [ ] Analyse the data Head from JACK.AOB (how to -> /home/robino/Coding/Reverse Engineering/Headhunter/pc_port/docs/AOB-file-extension-check.md)
+    - [ ] is this a audio file format -> YES / NO
+    - [ ] is this a video stream file format  -> YES / NO
+    - [ ] is this a container format  -> YES / NO
 - [ ] Test complex model (e.g. BACK_RING.AOB from ANGELA_F1.AHF) to validate >3 vertex counts
 - [ ] Implement BSPG sub-section parser (27-entry sub-object format from `FUN_8c0bdd40` — needs Ghidra/emulator)
 - [ ] Implement BONE tag parser for per-vertex bone weight data (multi-bone skinning)

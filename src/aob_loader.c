@@ -1,6 +1,7 @@
 #include "aob_loader.h"
 #include "ahf_manager.h"
 #include "kamui2.h"
+#include <GL/gl.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -30,7 +31,8 @@ static int buf_read(void *dst, int size, int count, const uint8_t *buf, int *off
     (tag) == TAG('S','U','R','E') || \
     (tag) == TAG('A','R','G','B') || \
     (tag) == TAG('E','E','O','F') || \
-    (tag) == TAG('4','O','B','J'))
+    (tag) == TAG('4','O','B','J') || \
+    (tag) == TAG('T','E','X','A'))
 
 static int find_surf_subtag(const uint8_t *data, int offset, int total)
 {
@@ -78,7 +80,6 @@ static int find_surf_subtag(const uint8_t *data, int offset, int total)
     (tag) == TAG('A','R','G','B') || \
     (tag) == TAG('P','O','I','N') || \
     (tag) == TAG('I','N','D', 0x04) || \
-    (tag) == TAG('B','O','N','E') || \
     (tag) == TAG('E','E','O','F') || \
     (tag) == TAG('D','A','T','A'))
 
@@ -186,23 +187,40 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
 
         if (tag == TAG('P','O','I','N')) {
             if (offset + 2 > end) continue;
-            int vc = data[offset];
-            int cc = data[offset + 1];
-            int vert_count, comp, stride;
-            if (cc == 0 && vc > 0 && vc <= 128) {
-                vert_count = vc;
-                comp = 3;
-            } else {
-                vert_count = 0;
-                comp = 3;
-            }
-            int data_start = offset + 2;
-            stride = comp * 4;
-            int data_end = data_start + vert_count * stride;
-            if (data_end > end) data_end = end;
-            if (vert_count > AOB_MAX_VERTICES) vert_count = AOB_MAX_VERTICES;
+            uint8_t vc_byte = data[offset];
+            uint8_t cc_byte = data[offset + 1];
+            uint16_t vert_count = 0, comp_count = 0;
+            int data_off = offset + 2;
 
-            offset = data_start;
+            if (cc_byte == 0 && vc_byte > 0 && vc_byte <= 128) {
+                vert_count = vc_byte;
+                comp_count = 0;
+            } else {
+                uint16_t mode = 0;
+                memcpy(&mode, data + offset, 2);
+                data_off = offset + 2;
+                if (mode != 0) {
+                    if (mode == 4) { data_off++; }
+                    int read_fmt = (mode < 4) ? mode : 3;
+                    data_off += read_fmt;
+                    if (data_off + 2 <= end) {
+                        memcpy(&vert_count, data + data_off, 2);
+                        data_off += 2;
+                    }
+                    if (data_off + 2 <= end) {
+                        memcpy(&comp_count, data + data_off, 2);
+                        data_off += 2;
+                    }
+                }
+            }
+
+            int comp = (comp_count > 0 && comp_count <= 4) ? comp_count : 3;
+            int stride = comp * 4;
+            int data_end = data_off + vert_count * stride;
+            if (data_end > end) data_end = end;
+            if (vert_count > AOB_MAX_VERTICES) vert_count = 0;
+
+            offset = data_off;
             for (int i = 0; i < vert_count && model->vertex_count < AOB_MAX_VERTICES; i++) {
                 if (offset + stride > end) break;
                 float vals[4] = {0, 0, 0, 0};
@@ -226,6 +244,13 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
 
         if (tag == TAG('E','E','O','F'))
             return offset;
+
+        if (tag == TAG('T','E','X','A')) {
+            // TEXA: texture atlas name table — skip to next known sub-tag
+            int next = find_surf_subtag(data, offset, end);
+            if (next > 0) offset = next;
+            continue;
+        }
 
         // Unknown tag: fast-forward to next known sub-tag
         int next = find_surf_subtag(data, offset, end);
@@ -289,20 +314,26 @@ static void aob_node_leave(AOBParseCtx *pc)
         pc->cur = -1;
 }
 
-// Multiply 3x4 column-major matrices: out = a * b
+// Multiply 3x4 row-major matrices: out = a * b
+// Layout: 3 rows × 4 cols; translation at indices [3], [7], [11]
+// Implicit 4th row = [0,0,0,1].
 static void mul_3x4(float out[12], const float a[12], const float b[12])
 {
-    for (int col = 0; col < 3; col++) {
-        int ci = col * 4;
-        out[ci+0] = a[0]*b[ci+0] + a[4]*b[ci+1] + a[8]*b[ci+2];
-        out[ci+1] = a[1]*b[ci+0] + a[5]*b[ci+1] + a[9]*b[ci+2];
-        out[ci+2] = a[2]*b[ci+0] + a[6]*b[ci+1] + a[10]*b[ci+2];
-        out[ci+3] = a[3]*b[ci+0] + a[7]*b[ci+1] + a[11]*b[ci+2];
-    }
-    // translation: out_trans = a_trans + a_rot * b_trans
-    out[3]  += b[3];
-    out[7]  += b[7];
-    out[11] += b[11];
+    // Row 0
+    out[0] = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
+    out[1] = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
+    out[2] = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
+    out[3] = a[0]*b[3] + a[1]*b[7] + a[2]*b[11] + a[3];
+    // Row 1
+    out[4] = a[4]*b[0] + a[5]*b[4] + a[6]*b[8];
+    out[5] = a[4]*b[1] + a[5]*b[5] + a[6]*b[9];
+    out[6] = a[4]*b[2] + a[5]*b[6] + a[6]*b[10];
+    out[7] = a[4]*b[3] + a[5]*b[7] + a[6]*b[11] + a[7];
+    // Row 2
+    out[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];
+    out[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];
+    out[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
+    out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
 }
 
 // Compute world transforms for all nodes in the hierarchy.
@@ -624,6 +655,26 @@ int aob_load(const char *path, AOBModel *model)
         case TAG('D','A','T','A'):
             goto done;
 
+        // Bone weight data — per-vertex skinning (format unknown, skip)
+        case TAG('B','O','N','E'): {
+            // Skip past BONE payload by scanning to next known tag
+            int next = find_known_tag(data, offset, file_size);
+            if (next > offset) offset = next;
+            break;
+        }
+
+        // Animation tags — recognized but not yet parsed (stub)
+        case TAG('M','A','N','I'):
+        case TAG('A','N','I','M'):
+        case TAG('L','O','O','P'): {
+            char t[5] = { (char)(tag), (char)(tag>>8), (char)(tag>>16), (char)(tag>>24), 0 };
+            fprintf(stderr, "[aob] animation tag '%.4s' at offset %d (unhandled)\n", t, offset - 4);
+            // Skip to next known tag
+            int next = find_known_tag(data, offset, file_size);
+            if (next > offset) offset = next;
+            break;
+        }
+
         default: {
             int next = find_known_tag(data, offset, file_size);
             if (next > offset)
@@ -645,6 +696,40 @@ done:
                 model->surf_idx_count[si] = model->index_count;
         }
     }
+
+    // Compute bounding box from vertex data
+    model->center[0] = model->center[1] = model->center[2] = 0;
+    model->bbox_extent = 0;
+    if (model->vertex_count > 0) {
+        float min[3] = { 1e30f, 1e30f, 1e30f };
+        float max[3] = { -1e30f, -1e30f, -1e30f };
+        for (int i = 0; i < model->vertex_count; i++) {
+            float x = model->vertices[i].x;
+            float y = model->vertices[i].y;
+            float z = model->vertices[i].z;
+            if (x < min[0]) min[0] = x;
+            if (x > max[0]) max[0] = x;
+            if (y < min[1]) min[1] = y;
+            if (y > max[1]) max[1] = y;
+            if (z < min[2]) min[2] = z;
+            if (z > max[2]) max[2] = z;
+        }
+        model->center[0] = (min[0] + max[0]) * 0.5f;
+        model->center[1] = (min[1] + max[1]) * 0.5f;
+        model->center[2] = (min[2] + max[2]) * 0.5f;
+        float dx = max[0] - min[0];
+        float dy = max[1] - min[1];
+        float dz = max[2] - min[2];
+        model->bbox_extent = dx > dy ? (dx > dz ? dx : dz) : (dy > dz ? dy : dz);
+        if (model->bbox_extent < 0.001f) model->bbox_extent = 1.0f;
+    }
+
+    const char *slash = strrchr(path, '\\');
+    const char *fname = slash ? slash + 1 : path;
+    fprintf(stderr, "[aob] loaded %s vc=%d ic=%d uv=%d sc=%d bc=%d\n",
+            fname, model->vertex_count, model->index_count,
+            model->uv_count, model->surface_count, model->node_count);
+
     return model->vertex_count > 0;
 }
 
@@ -668,45 +753,10 @@ int aob_bind_textures(AOBModel *model)
     return loaded;
 }
 
-void aob_dump(const AOBModel *model)
-{
-    printf("AOB: '%s'\n", model->name[0] != '\0' ? model->name : "(unnamed)");
-    printf("  Radius: %.2f\n", model->radius);
-    printf("  Verts: %d  Indices: %d  UVs: %d\n",
-           model->vertex_count, model->index_count, model->uv_count);
-    printf("  Surfaces: %d\n", model->surface_count);
-    for (int i = 0; i < model->surface_count && i < 10; i++) {
-        printf("    [%d] %d idx tex='%s' vram=0x%x\n",
-               i, model->surf_idx_count[i],
-               model->surf_texture[i], model->surf_vram[i]);
-    }
-    if (model->vertex_count > 0) {
-        printf("  First 3 verts:\n");
-        for (int i = 0; i < 3 && i < model->vertex_count; i++)
-            printf("    V%d: (%.2f, %.2f, %.2f)\n", i,
-                   model->vertices[i].x, model->vertices[i].y,
-                   model->vertices[i].z);
-    }
-    if (model->index_count > 0) {
-        printf("  First 12 idx:");
-        for (int i = 0; i < 12 && i < model->index_count; i++)
-            printf(" %d", model->indices[i]);
-        printf("\n");
-    }
 
-    if (model->node_count > 0) {
-        printf("  Scene graph: %d nodes\n", model->node_count);
-        for (int i = 0; i < model->node_count && i < 8; i++) {
-            const AOBNode *n = &model->nodes[i];
-            printf("    [%d] '%s' parent=%d children=%d has_mat=%d\n",
-                   i, n->name[0] ? n->name : "(anon)",
-                   n->parent, n->child_count, n->has_matrix);
-        }
-    }
-}
-
-void aob_render(const AOBModel *model)
+void aob_render_with_matrix(const AOBModel *model, const float *m)
 {
+    // m is a 4x4 column-major GL matrix (e.g. object local-to-world)
     if (model->vertex_count == 0) return;
 
     for (int si = 0; si < model->surface_count; si++) {
@@ -731,16 +781,18 @@ void aob_render(const AOBModel *model)
         for (int i = idx_start; i < idx_end && submitted < 8192; i++) {
             int vi = model->indices[i];
             if (vi < 0 || vi >= model->vertex_count) continue;
+            float x = model->vertices[vi].x;
+            float y = model->vertices[vi].y;
+            float z = model->vertices[vi].z;
+            float tx = m[0]*x + m[4]*y + m[8]*z  + m[12];
+            float ty = m[1]*x + m[5]*y + m[9]*z  + m[13];
+            float tz = m[2]*x + m[6]*y + m[10]*z + m[14];
             float u = 0, v = 0;
             if (vi < model->uv_count) {
                 u = model->uvs[vi].u;
                 v = model->uvs[vi].v;
             }
-            kmySubmitVertex(
-                model->vertices[vi].x,
-                model->vertices[vi].y,
-                model->vertices[vi].z,
-                u, v, 255, 255, 255, 255);
+            kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, 255);
             submitted++;
         }
 
@@ -756,11 +808,170 @@ void aob_render(const AOBModel *model)
     }
 }
 
+void aob_render_skinned(const AOBModel *model)
+{
+    if (model->vertex_count == 0) return;
+
+    for (int si = 0; si < model->surface_count; si++) {
+        int idx_start = model->surf_idx_start[si];
+        int idx_count = model->surf_idx_count[si];
+        uint32_t vram = model->surf_vram[si];
+        int bone = model->surf_bone[si];
+
+        if (idx_count < 3 && si == model->surface_count - 1) {
+            idx_start = 0;
+            idx_count = model->index_count;
+        }
+        if (idx_count < 3) continue;
+
+        const float *m;
+        float identity[12] = {
+            1,0,0,0, 0,1,0,0, 0,0,1,0
+        };
+        if (bone >= 0 && bone < model->node_count)
+            m = model->nodes[bone].world_matrix;
+        else
+            m = identity;
+
+        uint32_t header[8] = {0};
+        if (vram) header[0] = (1 << 3);
+        kmStartStrip(NULL, header);
+
+        int submitted = 0;
+        int idx_end = idx_start + idx_count;
+        if (idx_end > model->index_count) idx_end = model->index_count;
+
+        for (int i = idx_start; i < idx_end && submitted < 8192; i++) {
+            int vi = model->indices[i];
+            if (vi < 0 || vi >= model->vertex_count) continue;
+
+            float x = model->vertices[vi].x;
+            float y = model->vertices[vi].y;
+            float z = model->vertices[vi].z;
+            float tx = m[0]*x + m[4]*y + m[8]*z + m[3];
+            float ty = m[1]*x + m[5]*y + m[9]*z + m[7];
+            float tz = m[2]*x + m[6]*y + m[10]*z + m[11];
+
+            float u = 0, v = 0;
+            if (vi < model->uv_count) {
+                u = model->uvs[vi].u;
+                v = model->uvs[vi].v;
+            }
+            kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, 255);
+            submitted++;
+        }
+
+        if (submitted >= 3) {
+            uint32_t sd[8];
+            memset(sd, 0, sizeof(sd));
+            sd[2] = 0x00200000;
+            sd[6] = 0x00000000;
+            sd[7] = vram;
+            kmChangeStripTextureSurface(NULL, 0, sd);
+            kmContinuePass(NULL);
+        }
+    }
+}
+
+void aob_render(const AOBModel *model)
+{
+    float identity[16] = {
+        1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
+    };
+    aob_render_with_matrix(model, identity);
+}
+
+void aob_draw_bones(const AOBModel *model)
+{
+    if (model->node_count == 0) return;
+
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_DEPTH_TEST);
+    glLineWidth(2.0f);
+
+    // Draw connections (parent → child)
+    glBegin(GL_LINES);
+    glColor4f(1, 0, 0, 1);
+    for (int i = 0; i < model->node_count; i++) {
+        const AOBNode *n = &model->nodes[i];
+        if (n->parent < 0 || n->parent >= model->node_count) continue;
+        const float *pw = model->nodes[n->parent].world_matrix;
+        const float *cw = n->world_matrix;
+        glVertex3f(pw[3], pw[7], pw[11]);
+        glVertex3f(cw[3], cw[7], cw[11]);
+    }
+    glEnd();
+
+    // Draw joint markers
+    glPointSize(6.0f);
+    glBegin(GL_POINTS);
+    for (int i = 0; i < model->node_count; i++) {
+        const AOBNode *n = &model->nodes[i];
+        int is_root = (n->parent < 0);
+        if (is_root)
+            glColor4f(0, 1, 0, 1);  // root = green
+        else
+            glColor4f(1, 1, 0, 1);  // child = yellow
+        glVertex3f(n->world_matrix[3], n->world_matrix[7], n->world_matrix[11]);
+    }
+    glEnd();
+
+    glPointSize(1.0f);
+    glLineWidth(1.0f);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void aob_render_wireframe_gl(const AOBModel *model)
+{
+    if (!model || model->vertex_count == 0) return;
+
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    glColor4f(0.7f, 0.8f, 1.0f, 1.0f);
+
+    float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
+
+    for (int si = 0; si < model->surface_count; si++) {
+        int idx_start = model->surf_idx_start[si];
+        int idx_count = model->surf_idx_count[si];
+        if (idx_count < 3) continue;
+
+        const float *m;
+        int ni = model->surf_bone[si];
+        if (ni >= 0 && ni < model->node_count)
+            m = model->nodes[ni].world_matrix;
+        else
+            m = identity;
+
+        int idx_end = idx_start + idx_count;
+        if (idx_end > model->index_count) idx_end = model->index_count;
+
+        glBegin(GL_TRIANGLE_STRIP);
+        for (int i = idx_start; i < idx_end; i++) {
+            int vi = model->indices[i];
+            if (vi < 0 || vi >= model->vertex_count) continue;
+            float x = model->vertices[vi].x;
+            float y = model->vertices[vi].y;
+            float z = model->vertices[vi].z;
+            float tx = m[0]*x + m[4]*y + m[8]*z  + m[3];
+            float ty = m[1]*x + m[5]*y + m[9]*z  + m[7];
+            float tz = m[2]*x + m[6]*y + m[10]*z + m[11];
+            glVertex3f(tx, ty, tz);
+        }
+        glEnd();
+    }
+
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+}
+
 int aob_render_named(const char *path)
 {
     AOBModel model;
     if (!aob_load(path, &model)) return 0;
     aob_bind_textures(&model);
-    aob_render(&model);
+    aob_render_skinned(&model);
     return 1;
 }

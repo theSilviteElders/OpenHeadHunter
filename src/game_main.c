@@ -69,6 +69,69 @@ static int g_grid_rows = 5;
 static int g_tiles_per_page = 0;
 
 static int g_render_mode = RENDER_PVR_GRID;
+static int g_jack_view = 0; // J loaded JACK.AOB — render cached model directly
+static int g_show_bones = 0; // B toggles bone hierarchy overlay
+
+// Used by post-render hook to draw bones after context flush, before swap
+static const AOBModel *g_bone_draw_model = NULL;
+
+// Cached AOB model for the browser viewer (avoid reloading every frame)
+// Multi-slot AOB model cache for browser viewer (avoids reloading every frame)
+#define AOB_CACHE_SIZE 48
+static struct {
+    char path[256];
+    AOBModel *model;
+} g_aob_cache[AOB_CACHE_SIZE];
+
+static void browser_clear_aob_cache(void)
+{
+    for (int i = 0; i < AOB_CACHE_SIZE; i++) {
+        if (g_aob_cache[i].model) {
+            free(g_aob_cache[i].model);
+            g_aob_cache[i].model = NULL;
+        }
+        g_aob_cache[i].path[0] = '\0';
+    }
+}
+
+static AOBModel *browser_get_aob(const char *path)
+{
+    if (!path) return NULL;
+    // Search existing slots
+    for (int i = 0; i < AOB_CACHE_SIZE; i++) {
+        if (g_aob_cache[i].model && strcmp(g_aob_cache[i].path, path) == 0)
+            return g_aob_cache[i].model;
+    }
+    // Load into first free slot
+    for (int i = 0; i < AOB_CACHE_SIZE; i++) {
+        if (!g_aob_cache[i].model) {
+            AOBModel *m = (AOBModel *)malloc(sizeof(AOBModel));
+            if (m && aob_load(path, m)) {
+                aob_bind_textures(m);
+                strncpy(g_aob_cache[i].path, path, sizeof(g_aob_cache[i].path) - 1);
+                g_aob_cache[i].model = m;
+                return m;
+            }
+            free(m);
+            return NULL;
+        }
+    }
+    // All slots full — replace slot 0 (oldest)
+    if (g_aob_cache[0].model) {
+        free(g_aob_cache[0].model);
+        g_aob_cache[0].model = NULL;
+    }
+    g_aob_cache[0].path[0] = '\0';
+    AOBModel *m = (AOBModel *)malloc(sizeof(AOBModel));
+    if (m && aob_load(path, m)) {
+        aob_bind_textures(m);
+        strncpy(g_aob_cache[0].path, path, sizeof(g_aob_cache[0].path) - 1);
+        g_aob_cache[0].model = m;
+        return m;
+    }
+    free(m);
+    return NULL;
+}
 
 static void cache_browser_list(void)
 {
@@ -136,6 +199,7 @@ static void reload_ahf(int index)
     if (index < 0 || index >= g_ahf_count) return;
     game_ahf_close();
     kmyTextureCacheClear();
+    browser_clear_aob_cache();
     g_entry_count = 0;
     g_page = 0;
     g_cursor = 0;
@@ -250,8 +314,10 @@ void FUN_8c11eca4(uint32_t *ctx, void (*callback)(uint32_t*))
 // ================================================================
 
 static int browser_prev_tab = 0, browser_prev_left = 0, browser_prev_right = 0;
-static int browser_prev_space = 0, browser_prev_r = 0, browser_prev_l = 0;
+static int browser_prev_space = 0, browser_prev_r = 0, browser_prev_l = 0, browser_prev_j = 0, browser_prev_b = 0;
 static int browser_cam_inited = 0;
+
+static void browser_post_render_hook(void); // forward decl
 
 static int browser_scene_init(void)
 {
@@ -275,74 +341,8 @@ static int browser_scene_init(void)
 
     reload_ahf(0);
 
-    const char *test_models[] = {
-        "HEADHUNTER\\OBJECT\\VRMENU\\WNDMENU_GLOW01.AOB",
-        "HEADHUNTER\\OBJECT\\HUD\\HUD_AMMO.AOB",
-        "HEADHUNTER\\OBJECT\\INGAMEMENU\\INDICATORITEM.AOB",
-    };
-    for (int ti = 0; ti < 3; ti++) {
-        AOBModel model;
-        if (aob_load(test_models[ti], &model)) {
-            aob_dump(&model);
-            if (ti == 0) aob_bind_textures(&model);
-        }
-    }
 
 
-
-    {
-        float a[3] = {3, 4, 0};
-        float b[3] = {1, 0, 0};
-        float c[3];
-        float dot = vec3_dot(a, b);
-        vec3_cross(c, a, b);
-        float len = vec3_length(a);
-        vec3_normalize(a, a);
-        fprintf(stderr, "[math] vec3_dot((3,4,0),(1,0,0)) = %.1f (expect 3)\n", dot);
-        fprintf(stderr, "[math] vec3_cross((3,4,0)x(1,0,0)) z = %.1f (expect -4)\n", c[2]);
-        fprintf(stderr, "[math] vec3_length(3,4,0) = %.1f (expect 5)\n", len);
-        fprintf(stderr, "[math] vec3_normalize = (%.2f,%.2f,%.2f) (expect 0.6,0.8,0)\n",
-                a[0], a[1], a[2]);
-
-        float m[16] = MAT4_IDENTITY;
-        float v[3] = {10, 20, 30};
-        float out[3];
-        mat4_mul_vec3(out, m, v);
-        fprintf(stderr, "[math] identity * (10,20,30) = (%.0f,%.0f,%.0f) (expect 10,20,30)\n",
-                out[0], out[1], out[2]);
-
-        float eye[3] = {0, 0, 10};
-        float target[3] = {0, 0, 0};
-        float up[3] = {0, 1, 0};
-        float view[16];
-        mat4_look_at(view, eye, target, up);
-        float p[3] = {1, 2, -5};
-        mat4_mul_vec3(out, view, p);
-        fprintf(stderr, "[math] look_at(0,0,10) * (1,2,-5) = (%.1f,%.1f,%.1f) (expect 1,2,-15: in front = -Z)\n",
-                out[0], out[1], out[2]);
-
-        float proj[16];
-        mat4_perspective(proj, 90.0f * 3.14159f / 180.0f, 640.0f/480.0f, 0.1f, 100.0f);
-        float inv[16];
-        int invertible = mat4_invert(inv, proj);
-        fprintf(stderr, "[math] perspective invertible = %d (expect 1)\n", invertible);
-
-        float xmtrx[16] = MAT4_IDENTITY;
-        xmtrx[12] = 5; xmtrx[13] = 10; xmtrx[14] = 15;
-        _ftrv_load_matrix(xmtrx);
-        float verts_in[6] = {0,0,0, 1,2,3};
-        float verts_out[8];
-        int ret = _ftrv(verts_out, verts_in, 2);
-        fprintf(stderr, "[math] _ftrv: out0=(%.0f,%.0f,%.0f,%.0f) out1=(%.0f,%.0f,%.0f,%.0f) ret=0x%x\n",
-                verts_out[0], verts_out[1], verts_out[2], verts_out[3],
-                verts_out[4], verts_out[5], verts_out[6], verts_out[7], ret);
-
-        float norm_data[6] = {3, 4, 0,  0, 0, 5};
-        _dcnv(norm_data, 2);
-        fprintf(stderr, "[math] _dcnv: (%.2f,%.2f,%.0f) (%.0f,%.0f,%.0f)\n",
-                norm_data[0], norm_data[1], norm_data[2],
-                norm_data[3], norm_data[4], norm_data[5]);
-    }
 
     camera_init(&g_cam);
     camera_set_active(&g_cam);
@@ -350,26 +350,7 @@ static int browser_scene_init(void)
     camera_set_perspective(&g_cam, 60.0f * 3.14159f / 180.0f, 640.0f/480.0f, 1.0f, 1000.0f);
     browser_cam_inited = 1;
 
-    // Allocator verification
-    {
-        int psize = mem_get_pool_size();
-        int used0 = mem_get_used_size();
-        int cnt0  = mem_get_entry_count();
-        void *a = mem_alloc(64);
-        void *b = mem_alloc(128);
-        void *c = mem_alloc(32);
-        int cnt1 = mem_get_entry_count();
-        int used1 = mem_get_used_size();
-        mem_free(b);
-        int cnt2 = mem_get_entry_count();
-        void *d = mem_realloc(c, 64);
-        int cnt3 = mem_get_entry_count();
-        void *e = FUN_8c016a18(256);
-        fprintf(stderr, "[mem] pool=%d  used=%d→%d  entries=%d→%d→%d→%d  ptrs=%p,%p,%p,%p,%p\n",
-                psize, used0, used1, cnt0, cnt1, cnt2, cnt3,
-                a, b, c, d, e);
-        // Don't free — keep for use
-    }
+    kmySetPostRenderHook(browser_post_render_hook);
 
     return 1;
 }
@@ -394,6 +375,7 @@ static int browser_scene_update(float dt)
         if (!browser_prev_r) {
             g_render_mode = (g_render_mode + 1) % 3;
             g_cursor = 0;
+            g_jack_view = 0;
             const char *names[] = {"PVR Grid", "AOB Viewer", "Combined"};
             fprintf(stderr, "[scene] Mode: %s\n", names[g_render_mode]);
         }
@@ -409,10 +391,44 @@ static int browser_scene_update(float dt)
                     g_current_ahf + 1, g_ahf_count, g_ahf_list[g_current_ahf]);
             reload_ahf(g_current_ahf);
             g_render_mode = RENDER_PVR_GRID;
+            g_jack_view = 0;
         }
         browser_prev_space = 1;
     } else {
         browser_prev_space = 0;
+    }
+
+    // J — load JACK.AOB from HERO.AHF for bone hierarchy inspection
+    if (g_input.keys[SDL_SCANCODE_J]) {
+        if (!browser_prev_j) {
+            int saved_ahf = g_current_ahf;
+            char load_name[256];
+            snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[5]); // HERO.AHF
+            if (game_ahf_load(load_name)) {
+                g_current_ahf = 5;
+                browser_get_aob("OBJECT\\JACK\\JACK.AOB");
+                snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[saved_ahf]);
+                game_ahf_load(load_name);
+                g_current_ahf = saved_ahf;
+                g_render_mode = RENDER_AOB;
+                g_jack_view = 1;
+                fprintf(stderr, "[browser] JACK.AOB loaded for inspection\n");
+            }
+        }
+        browser_prev_j = 1;
+    } else {
+        browser_prev_j = 0;
+    }
+
+    // B — toggle bone hierarchy overlay (AOB viewer only)
+    if (g_input.keys[SDL_SCANCODE_B]) {
+        if (!browser_prev_b) {
+            g_show_bones = !g_show_bones;
+            fprintf(stderr, "[browser] Bones %s\n", g_show_bones ? "ON" : "OFF");
+        }
+        browser_prev_b = 1;
+    } else {
+        browser_prev_b = 0;
     }
 
     int display_count;
@@ -433,11 +449,13 @@ static int browser_scene_update(float dt)
         if (g_input.keys[SDL_SCANCODE_RIGHT]) {
             if (!browser_prev_right && display_count > 0) {
                 g_cursor = (g_cursor + 1) % display_count;
+                g_jack_view = 0;
             }
             browser_prev_right = 1;
         } else if (g_input.keys[SDL_SCANCODE_LEFT]) {
             if (!browser_prev_left && display_count > 0) {
                 g_cursor = (g_cursor - 1 + display_count) % display_count;
+                g_jack_view = 0;
             }
             browser_prev_left = 1;
         } else {
@@ -467,15 +485,15 @@ static int browser_scene_update(float dt)
     return 1;
 }
 
-static void browser_draw_tile(int x, int y, int w, int h)
+static void browser_draw_placeholder(int x, int y, int w, int h, uint8_t r, uint8_t g, uint8_t b)
 {
     uint32_t header[8] = {0};
     header[0] = (1 << 3);
     kmStartStrip(NULL, header);
-    kmySubmitVertex((float)x,    (float)y,    0, 0, 0, 255, 255, 255, 255);
-    kmySubmitVertex((float)(x+w),(float)y,    0, 1, 0, 255, 255, 255, 255);
-    kmySubmitVertex((float)x,    (float)(y+h),0, 0, 1, 255, 255, 255, 255);
-    kmySubmitVertex((float)(x+w),(float)(y+h),0, 1, 1, 255, 255, 255, 255);
+    kmySubmitVertex((float)x,    (float)y,    0, 0, 0, r, g, b, 255);
+    kmySubmitVertex((float)(x+w),(float)y,    0, 1, 0, r, g, b, 255);
+    kmySubmitVertex((float)x,    (float)(y+h),0, 0, 1, r, g, b, 255);
+    kmySubmitVertex((float)(x+w),(float)(y+h),0, 1, 1, r, g, b, 255);
     uint32_t sd[8];
     memset(sd, 0, sizeof(sd));
     sd[2] = 0x00200000;
@@ -485,25 +503,116 @@ static void browser_draw_tile(int x, int y, int w, int h)
     kmContinuePass((int*)(g_scene.flags + 1));
 }
 
+// Post-render hook — bone overlay + AOB thumbnails after context flush, before swap
+static void browser_post_render_hook(void)
+{
+    // --- Bone hierarchy overlay ---
+    if (g_show_bones && g_bone_draw_model)
+        aob_draw_bones(g_bone_draw_model);
+
+    // --- AOB thumbnails in combined-mode grid ---
+    if (g_render_mode != RENDER_COMBINED) return;
+
+    int tile_w = 80, tile_h = 60, gap_x = 16, gap_y = 24;
+    int grid_w = g_grid_cols * (tile_w + gap_x) - gap_x;
+    int grid_h = g_grid_rows * (tile_h + gap_y) - gap_y;
+    int ox = (640 - grid_w) / 2;
+    int oy = (480 - grid_h) / 2 + 20;
+
+    int pages = (g_entry_count + g_tiles_per_page - 1) / g_tiles_per_page;
+    if (pages == 0) return;
+    if (g_page >= pages) return;
+    int start = g_page * g_tiles_per_page;
+
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+
+    // Save viewport, we'll restore at end
+    GLint old_vp[4];
+    glGetIntegerv(GL_VIEWPORT, old_vp);
+
+    for (int i = 0; i < g_tiles_per_page && (start + i) < g_entry_count; i++) {
+        int entry_idx = start + i;
+        if (entry_idx < 0) continue;
+        BrowserEntry *e = &g_entries[entry_idx];
+        if (e->type != ENTRY_AOB) continue;
+
+        int col = i % g_grid_cols;
+        int row = i / g_grid_cols;
+        int tx = ox + col * (tile_w + gap_x);
+        int ty = oy + row * (tile_h + gap_y);
+
+        AOBModel *model = browser_get_aob(e->path);
+        if (!model || model->vertex_count == 0) continue;
+
+        // Per-tile viewport (OpenGL Y=0 at BOTTOM, grid uses Y=0 at TOP)
+        glViewport(tx, old_vp[3] - ty - tile_h, tile_w, tile_h);
+
+        // Orthographic projection centered on model, scaled to fit
+        float extent = model->bbox_extent;
+        float half = extent * 0.6f;
+        float aspect = (float)tile_w / (float)tile_h;
+        float left = -half * aspect, right = half * aspect;
+        float bottom = -half, top = half;
+        glMatrixMode(GL_PROJECTION);
+        glLoadIdentity();
+        glOrtho(left, right, bottom, top, -extent * 2, extent * 2);
+        glMatrixMode(GL_MODELVIEW);
+        glLoadIdentity();
+
+        // Center model in view
+        glTranslatef(-model->center[0], -model->center[1], -model->center[2]);
+
+        // Rotate for a 3/4 view
+        glRotatef(-30.0f, 1.0f, 0.0f, 0.0f);
+        glRotatef(45.0f, 0.0f, 1.0f, 0.0f);
+
+        aob_render_wireframe_gl(model);
+    }
+
+    // Restore state
+    glViewport(old_vp[0], old_vp[1], old_vp[2], old_vp[3]);
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+}
+
 static void browser_scene_render(void)
 {
-    if (g_render_mode == RENDER_AOB) {
-        int aob_count = browser_entry_count(ENTRY_AOB);
-        if (aob_count > 0 && g_cursor < aob_count) {
-            int ai = browser_entry_index(ENTRY_AOB, g_cursor);
-            if (ai >= 0) {
-                camera_update(&g_cam);
-                camera_apply(&g_cam);
+    g_bone_draw_model = NULL;
 
-                kmySetRenderContext(HH_CTX_OPAQUE0);
-                AOBModel model;
-                if (aob_load(g_entries[ai].path, &model)) {
-                    aob_bind_textures(&model);
-                    aob_render(&model);
+    if (g_render_mode == RENDER_AOB) {
+        camera_update(&g_cam);
+        camera_apply(&g_cam);
+
+        kmySetRenderContext(HH_CTX_OPAQUE0);
+
+        if (g_jack_view) {
+            AOBModel *m = browser_get_aob("OBJECT\\JACK\\JACK.AOB");
+            if (m) {
+                aob_render_skinned(m);
+                g_bone_draw_model = m;
+            }
+        } else {
+            int aob_count = browser_entry_count(ENTRY_AOB);
+            if (aob_count > 0 && g_cursor < aob_count) {
+                int ai = browser_entry_index(ENTRY_AOB, g_cursor);
+                if (ai >= 0) {
+                    AOBModel *model = browser_get_aob(g_entries[ai].path);
+                    if (model) {
+                        aob_render_skinned(model);
+                        g_bone_draw_model = model;
+                    }
                 }
-                kmySetRenderContext(HH_CTX_LIST);
             }
         }
+
+        kmySetRenderContext(HH_CTX_LIST);
         return;
     }
 
@@ -557,7 +666,7 @@ static void browser_scene_render(void)
             kmChangeStripTextureSurface(g_scene.flags + 0x7d, 0, sd);
             kmContinuePass((int*)(g_scene.flags + 1));
         } else {
-            browser_draw_tile(x, y, tile_w, tile_h);
+            browser_draw_placeholder(x, y, tile_w, tile_h, 64, 96, 160);
         }
     }
 }
@@ -566,6 +675,7 @@ static void browser_scene_shutdown(void)
 {
     game_ahf_close();
     kmyTextureCacheClear();
+    browser_clear_aob_cache();
     fprintf(stderr, "[browser] Scene shutdown\n");
 }
 

@@ -118,16 +118,18 @@ GameObject *objman_create_from_aob(ObjectManager *mgr, const char *aob_path,
 // Multiply 3x4 column-major matrices: out = a * b
 static void mul_3x4(float out[12], const float a[12], const float b[12])
 {
-    for (int col = 0; col < 3; col++) {
-        int ci = col * 4;
-        out[ci+0] = a[0]*b[ci+0] + a[4]*b[ci+1] + a[8]*b[ci+2];
-        out[ci+1] = a[1]*b[ci+0] + a[5]*b[ci+1] + a[9]*b[ci+2];
-        out[ci+2] = a[2]*b[ci+0] + a[6]*b[ci+1] + a[10]*b[ci+2];
-        out[ci+3] = a[3]*b[ci+0] + a[7]*b[ci+1] + a[11]*b[ci+2];
-    }
-    out[3]  += b[3];
-    out[7]  += b[7];
-    out[11] += b[11];
+    out[0] = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
+    out[1] = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
+    out[2] = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
+    out[3] = a[0]*b[3] + a[1]*b[7] + a[2]*b[11] + a[3];
+    out[4] = a[4]*b[0] + a[5]*b[4] + a[6]*b[8];
+    out[5] = a[4]*b[1] + a[5]*b[5] + a[6]*b[9];
+    out[6] = a[4]*b[2] + a[5]*b[6] + a[6]*b[10];
+    out[7] = a[4]*b[3] + a[5]*b[7] + a[6]*b[11] + a[7];
+    out[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];
+    out[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];
+    out[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
+    out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
 }
 
 void objman_update_all(ObjectManager *mgr, float dt)
@@ -143,9 +145,8 @@ void objman_update_all(ObjectManager *mgr, float dt)
         // Static objects skip per-frame hierarchy update
         if (obj->flags & OBJ_FLAG_STATIC) continue;
 
-        // Apply a simple idle animation: rotate first child of root around Y
-        // This demonstrates the bone transform pipeline; character animation
-        // would use keyframe data or IK solvers instead.
+        // Apply a simple idle oscillation: swing first child of root around Y
+        // Uses sin(time) so the swing oscillates rather than accumulating rotation.
         for (int ni = 0; ni < model->node_count; ni++) {
             AOBNode *n = &model->nodes[ni];
             if (n->parent < 0) continue; // skip root
@@ -153,14 +154,13 @@ void objman_update_all(ObjectManager *mgr, float dt)
             // Check if this node has a parent with children (i.e., is a limb)
             AOBNode *p = &model->nodes[n->parent];
             if (p->parent < 0 && p->child_count > 0 && n->has_matrix) {
-                // Simple idle swing: rotate around Y axis
-                float angle = dt * 0.5f;
+                static float anim_time = 0;
+                anim_time += dt;
+                float angle = sinf(anim_time * 0.7f) * 0.25f;
                 float c = cosf(angle), s_val = sinf(angle);
                 float m[12];
                 memcpy(m, n->local_matrix, sizeof(m));
                 // Apply Y-axis rotation to upper-left 3x3 part (rotation)
-                // 3x4 layout: columns are [0-3], [4-7], [8-11]
-                // Indices: 0-3 = col0 (x-axis), 4-7 = col1 (y-axis), 8-11 = col2 (z-axis)
                 n->local_matrix[0] = m[0]*c + m[8]*(-s_val);
                 n->local_matrix[1] = m[1]*c + m[9]*(-s_val);
                 n->local_matrix[2] = m[2]*c + m[10]*(-s_val);
@@ -201,21 +201,11 @@ void objman_update_all(ObjectManager *mgr, float dt)
     }
 }
 
-static void obj_render_opaque(GameObject *obj)
-{
-    if (obj->aob_model) {
-        aob_render(obj->aob_model);
-    }
-}
-
 static void obj_render_opaque_skinned(GameObject *obj)
 {
     AOBModel *model = obj->aob_model;
     if (!model || model->vertex_count == 0) return;
     if (model->node_count == 0) { aob_render(model); return; }
-
-    float view[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, view);
 
     for (int si = 0; si < model->surface_count; si++) {
         int idx_start = model->surf_idx_start[si];
@@ -228,72 +218,47 @@ static void obj_render_opaque_skinned(GameObject *obj)
         }
         if (idx_count < 3) continue;
 
-        // Get bone world matrix
+        const float *m;
+        float identity[12] = {
+            1,0,0,0, 0,1,0,0, 0,0,1,0
+        };
         int ni = model->surf_bone[si];
-        const float *wm = NULL;
         if (ni >= 0 && ni < model->node_count)
-            wm = model->nodes[ni].world_matrix;
+            m = model->nodes[ni].world_matrix;
+        else
+            m = identity;
 
-        if (wm) {
-            // Build GL 4x4 from 3x4 column-major world matrix
-            float bgl[16];
-            memset(bgl, 0, sizeof(bgl));
-            bgl[15] = 1.0f;
-            bgl[0]  = wm[0]; bgl[4]  = wm[4]; bgl[8]  = wm[8];  bgl[12] = wm[3];
-            bgl[1]  = wm[1]; bgl[5]  = wm[5]; bgl[9]  = wm[9];  bgl[13] = wm[7];
-            bgl[2]  = wm[2]; bgl[6]  = wm[6]; bgl[10] = wm[10]; bgl[14] = wm[11];
+        uint32_t header[8] = {0};
+        if (vram) header[0] = (1 << 3);
+        kmStartStrip(NULL, header);
 
-            // modelview = view * bone_world
-            float mv[16];
-            for (int c = 0; c < 4; c++) {
-                mv[c*4+0] = view[0]*bgl[c*4+0] + view[4]*bgl[c*4+1] + view[8]*bgl[c*4+2]  + view[12]*bgl[c*4+3];
-                mv[c*4+1] = view[1]*bgl[c*4+0] + view[5]*bgl[c*4+1] + view[9]*bgl[c*4+2]  + view[13]*bgl[c*4+3];
-                mv[c*4+2] = view[2]*bgl[c*4+0] + view[6]*bgl[c*4+1] + view[10]*bgl[c*4+2] + view[14]*bgl[c*4+3];
-                mv[c*4+3] = view[3]*bgl[c*4+0] + view[7]*bgl[c*4+1] + view[11]*bgl[c*4+2] + view[15]*bgl[c*4+3];
-            }
+        int submitted = 0;
+        int idx_end = idx_start + idx_count;
+        if (idx_end > model->index_count) idx_end = model->index_count;
 
-            glPushMatrix();
-            glLoadMatrixf(mv);
+        for (int i = idx_start; i < idx_end && submitted < 8192; i++) {
+            int vi = model->indices[i];
+            if (vi < 0 || vi >= model->vertex_count) continue;
+            float x = model->vertices[vi].x;
+            float y = model->vertices[vi].y;
+            float z = model->vertices[vi].z;
+            float tx = m[0]*x + m[4]*y + m[8]*z  + m[3];
+            float ty = m[1]*x + m[5]*y + m[9]*z  + m[7];
+            float tz = m[2]*x + m[6]*y + m[10]*z + m[11];
+            float u = 0, v = 0;
+            if (vi < model->uv_count) { u = model->uvs[vi].u; v = model->uvs[vi].v; }
+            kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, 255);
+            submitted++;
+        }
 
-            uint32_t header[8] = {0};
-            if (vram) header[0] = (1 << 3);
-            kmStartStrip(NULL, header);
-
-            int submitted = 0;
-            int idx_end = idx_start + idx_count;
-            if (idx_end > model->index_count) idx_end = model->index_count;
-
-            for (int i = idx_start; i < idx_end && submitted < 8192; i++) {
-                int vi = model->indices[i];
-                if (vi < 0 || vi >= model->vertex_count) continue;
-                float u = 0, v = 0;
-                if (vi < model->uv_count) { u = model->uvs[vi].u; v = model->uvs[vi].v; }
-                kmySubmitVertex(model->vertices[vi].x, model->vertices[vi].y,
-                                model->vertices[vi].z, u, v, 255, 255, 255, 255);
-                submitted++;
-            }
-
-            if (submitted >= 3) {
-                uint32_t sd[8];
-                memset(sd, 0, sizeof(sd));
-                sd[2] = 0x00200000; sd[6] = 0x00000000; sd[7] = vram;
-                kmChangeStripTextureSurface(NULL, 0, sd);
-                kmContinuePass(NULL);
-            }
-
-            glPopMatrix();
-        } else {
-            // No bone — render at root (using the GL matrix already on stack)
-            aob_render(model);
-            break; // render all surfaces without per-bone transform
+        if (submitted >= 3) {
+            uint32_t sd[8];
+            memset(sd, 0, sizeof(sd));
+            sd[2] = 0x00200000; sd[6] = 0x00000000; sd[7] = vram;
+            kmChangeStripTextureSurface(NULL, 0, sd);
+            kmContinuePass(NULL);
         }
     }
-}
-
-static void obj_render_transparent(GameObject *obj)
-{
-    (void)obj;
-    // TODO: render with transparency sorting
 }
 
 void obj_render(GameObject *obj)
@@ -320,19 +285,13 @@ void obj_render(GameObject *obj)
         return;
     }
 
-    // Push object transform as GL modelview (non-skinned path)
-    float identity[16];
-    memset(identity, 0, sizeof(identity));
-    identity[0] = identity[5] = identity[10] = identity[15] = 1.0f;
-
-    // Build transform: translate * rotateZ * rotateY * rotateX * scale
+    // Build local-to-world matrix: translate * rotateZ * rotateY * rotateX * scale
     float mat[16] = {0};
     float cx = cosf(obj->rot[2]), sx = sinf(obj->rot[2]);
     float cy = cosf(obj->rot[1]), sy = sinf(obj->rot[1]);
     float cz = cosf(obj->rot[0]), sz = sinf(obj->rot[0]);
     float s = obj->scale;
 
-    // Combined rotation matrix (ZYX order)
     mat[0]  = (cz*cy + sz*sx*sy) * s;
     mat[1]  = sz*cy * s;
     mat[2]  = (-sy + cz*sx*cy) * s;
@@ -347,23 +306,18 @@ void obj_render(GameObject *obj)
     mat[14] = obj->pos[2];
     mat[15] = 1.0f;
 
-    glPushMatrix();
-    glMultMatrixf(mat);
-
     switch (obj->draw_type) {
     case OBJ_DRAW_OPAQUE:
     case OBJ_DRAW_PUNCHTHROUGH:
-        obj_render_opaque(obj);
+        if (obj->aob_model)
+            aob_render_with_matrix(obj->aob_model, mat);
         break;
     case OBJ_DRAW_TRANSPARENT:
     case OBJ_DRAW_ADDITIVE:
-        obj_render_transparent(obj);
         break;
     default:
         break;
     }
-
-    glPopMatrix();
 }
 
 void objman_render_all(const ObjectManager *mgr)

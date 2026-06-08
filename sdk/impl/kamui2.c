@@ -190,7 +190,7 @@ enum {
     CTX_COUNT
 };
 
-#define MAX_BATCH_VERTS  2048
+#define MAX_BATCH_VERTS  8192
 #define MAX_RECORDED_STRIPS 64
 
 typedef struct {
@@ -226,6 +226,9 @@ typedef struct {
 
 static RenderContext g_ctx[CTX_COUNT];
 static int g_active_ctx = CTX_LIST;
+
+// Post-render hook — called after render_contexts() in kmRender, before swap
+static void (*g_post_render_hook)(void) = NULL;
 
 static void init_context_defaults(void)
 {
@@ -490,6 +493,11 @@ void kmySubmitVertex(float x, float y, float z, float u, float v,
     rc->vert_count++;
 }
 
+void kmySetPostRenderHook(void (*hook)(void))
+{
+    g_post_render_hook = hook;
+}
+
 int kmRender(int flip)
 {
     if (!initialized) return -1;
@@ -511,6 +519,9 @@ int kmRender(int flip)
 
     // Render all contexts in order (LIST → OPAQUE → TRANS → PUNCHTHROUGH → SHADOW)
     render_contexts();
+
+    // User-defined post-render hook (e.g. debug overlays)
+    if (g_post_render_hook) g_post_render_hook();
 
     SDL_GL_SwapWindow(window);
     frame_count++;

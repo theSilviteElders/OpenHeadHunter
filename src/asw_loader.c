@@ -525,7 +525,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                     char aob_path[512];
                     snprintf(aob_path, sizeof(aob_path),
                              "OBJECT\\%s.AOB", current_name);
-                    if (aob_load(aob_path, &model) == 0 && model.vertex_count > 0)
+                    if (aob_load(aob_path, &model) && model.vertex_count > 0)
                         has_geo = 1;
                 }
 
@@ -585,9 +585,11 @@ int asw_load(const char *path, ObjectManager *mgr)
             memcpy(&sec_count, data + offset, 4);
             (void)sec_count;
             offset += 4;
-            // Scan for next top-level section tag within reasonable bounds
-            int scan_max = offset + 1024 * 1024; // 1MB safety limit
+            // Scan for next top-level section tag — tags are always 4-byte
+            // aligned FourCC codes, so advance by 4 (not 1) for speed.
+            int scan_max = offset + 1024 * 1024;
             if (scan_max > file_size) scan_max = file_size;
+            int skipped = 0;
             while (offset + 4 <= scan_max) {
                 uint32_t look;
                 memcpy(&look, data + offset, 4);
@@ -598,8 +600,11 @@ int asw_load(const char *path, ObjectManager *mgr)
                     look == TAG_DATA) {
                     break;
                 }
-                offset++;
+                offset += 4;
+                skipped += 4;
             }
+            if (skipped > 1000)
+                fprintf(stderr, "[asw] BSPG skip %d bytes\n", skipped);
             break;
         }
 

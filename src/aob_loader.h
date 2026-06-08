@@ -41,6 +41,8 @@ typedef struct {
 
     char name[64];
     float radius;
+    float center[3];        // bounding box center (computed at load)
+    float bbox_extent;      // max axis-aligned extent (computed at load)
 
     // Surfaces (strip groups with texture refs)
     int surface_count;
@@ -60,10 +62,18 @@ typedef struct {
 int  aob_load(const char *path, AOBModel *model);
 int  aob_bind_textures(AOBModel *model);
 void aob_render(const AOBModel *model);
-void aob_dump(const AOBModel *model);
+void aob_render_with_matrix(const AOBModel *model, const float *m4x4);
 int  aob_render_named(const char *path);
 
 // Skinned rendering: per-surface bone transforms via world matrices in model->nodes[].world_matrix
 void aob_render_skinned(const AOBModel *model);
+
+// Bone hierarchy visualization: draws parent→child lines and joint markers
+// (uses raw GL — call after model rendering with correct modelview matrix)
+void aob_draw_bones(const AOBModel *model);
+
+// Wireframe render using immediate GL (for thumbnails / debug overlays).
+// Transforms vertices by per-surface bone world matrices (skinned) or identity.
+void aob_render_wireframe_gl(const AOBModel *model);
 
 #endif

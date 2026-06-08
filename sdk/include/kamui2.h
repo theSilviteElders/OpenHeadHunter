@@ -135,6 +135,9 @@ enum {
 void kmySetRenderContext(int ctx);
 void kmySetContextProjection(int ctx, const float *matrix);
 
+// Post-render hook — called after context flush, before swap (for debug overlays etc.)
+void kmySetPostRenderHook(void (*hook)(void));
+
 // --- Utility ---
 int  kmuCalculateKamuiWorkareaSize(int mode);
 

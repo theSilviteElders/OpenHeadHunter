@@ -883,7 +883,8 @@ static int level_scene_update(float dt)
                 if (jack) {
                     jack->flags &= ~OBJ_FLAG_STATIC;
                     strncpy(jack->name, "JACK", sizeof(jack->name)-1);
-                    fprintf(stderr, "[level] Loaded JACK.AOB at (%.1f, %.1f, %.1f)\n",
+                    obj_play_anim(jack, "OBJECT\\JACK\\STAND.AOA", 0);
+                    fprintf(stderr, "[level] Loaded JACK.AOB + STAND.AOA at (%.1f, %.1f, %.1f)\n",
                             cx, cy, cz - 3.0f);
                 }
                 // Restore original archive

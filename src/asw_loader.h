@@ -9,7 +9,9 @@
 #define ASW_TAG(a,b,c,d) ((uint32_t)((a)|((b)<<8)|((c)<<16)|((d)<<24)))
 
 #define TAG_WRLD ASW_TAG('W','R','L','D')
+#ifndef TAG_VERS
 #define TAG_VERS ASW_TAG('V','E','R','S')
+#endif
 #define TAG_OBJS ASW_TAG('O','B','J','S')
 #define TAG_GNDO ASW_TAG('G','N','D','O')
 #define TAG_NAME ASW_TAG('N','A','M','E')
@@ -22,14 +24,24 @@
 #define TAG_WROA ASW_TAG('W','R','O','A')
 #define TAG_WPED ASW_TAG('W','P','E','D')
 #define TAG_EEOF ASW_TAG('E','E','O','F')
+#ifndef TAG_EOF_
 #define TAG_EOF_ ASW_TAG('E','O','F','_')
+#endif
+#ifndef TAG_DATA
 #define TAG_DATA ASW_TAG('D','A','T','A')
+#endif
 #define TAG_3DTM ASW_TAG('3','D','T','M')
 
 // Inline mesh tags (also appear in AOB)
+#ifndef TAG_RADI
 #define TAG_RADI ASW_TAG('R','A','D','I')
+#endif
+#ifndef TAG_BBOX
 #define TAG_BBOX ASW_TAG('B','B','O','X')
+#endif
+#ifndef TAG_ALPA
 #define TAG_ALPA ASW_TAG('A','L','P','A')
+#endif
 #define TAG_POS_ ASW_TAG('P','O','S','_')
 #define TAG_LMAP ASW_TAG('L','M','A','P')
 #define TAG_SURF ASW_TAG('S','U','R','F')
@@ -65,7 +77,11 @@ typedef struct {
     uint16_t *face_vert_counts; // [face_count]
     uint16_t *face_indices_ptr; // packed u16 per-face indices
 
-    // Raw BSPG struct fields for post-processing
+    // BSPG header: two u16s parsed by bspg_parse()
+    uint16_t sub_obj_count; // count_a — number of BSP sub-objects
+    uint16_t type_count;    // count_b — number of type-index u16s in stream
+
+    // Per-sub-object pair arrays (filled by FUN_8c0bdd40 sub-type dispatch)
     uint16_t pair8_count;   // local_28 + 0x1C
     uint16_t *pair8_data;   // local_28 + 0x24
     uint16_t pair13_count;  // local_28 + 0x1E

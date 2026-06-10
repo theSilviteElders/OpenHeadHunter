@@ -27,19 +27,26 @@
 
 ## Next Steps
 
-- [ ] Export JACK.AOB in /home/robino/Coding/Reverse Engineering/Headhunter/pc_port/dump/analyse
-- [ ] Analyse the data Head from JACK.AOB (how to -> /home/robino/Coding/Reverse Engineering/Headhunter/pc_port/docs/AOB-file-extension-check.md)
-    - [ ] is this a audio file format -> YES / NO
-    - [ ] is this a video stream file format  -> YES / NO
-    - [ ] is this a container format  -> YES / NO
-- [ ] Test complex model (e.g. BACK_RING.AOB from ANGELA_F1.AHF) to validate >3 vertex counts
+- [x] Export JACK.AOB to dump/analyse for head analysis
+- [x] Analyse JACK.AOB head: NOT audio (no ADX/MP3/WAV), NOT video (no FILM/SOFD/SOFT), NOT container (no RIFF/FORM) — it's a `DOWM` model index resource
+- [x] Test complex models: BACK_RING.AOB (9 verts), JACK.AOB (227 verts), JACKACTIONOUTFIT.AOB (1107 verts, 19 bones), ANGELAATBAR.AOB (96 verts) — all load with >3 vertices
+- [x] Fixed `bspg_parse` header format: reads two u16s (sub_count, type_count) instead of one u32; stores raw data for future sub-type dispatch
+- [x] Created `aoa_loader.c`/`aoa_loader.h` — IANI/AOA format parser (ANIM/LOOP/DATA/ANGL tags)
 - [ ] Implement BSPG sub-section parser (27-entry sub-object format from `FUN_8c0bdd40` — needs Ghidra/emulator)
-- [ ] Implement BONE tag parser for per-vertex bone weight data (multi-bone skinning)
-- [ ] Implement ANIM/MANI/LOOP animation tag parsing
+      * BSPG → BSPT → GBSP hierarchy in ASW files
+      * BSPG header: two u16s (sub_obj_count, type_count) + type_count * u16 type indices + per-object data
+      * GBSP contains actual collision geometry (BSP tree + triangle fans)
+      * Full parsing blocked without the Dreamcast binary sub-type dispatch table
+- [ ] Implement BONE tag parser for per-vertex bone weight data
+      * Hex analysis shows BONE is a section marker (0 bytes payload) in all AHF archives
+      * Multi-bone weight data not stored in AOB files — may be in SURF 12-byte descriptors or external format
+- [ ] Wire AOA/AIA animation clips into AOB bone hierarchy
+      * AOB models reference AOA files by name convention (e.g. JACK.AOB + JACK.AOA in same AHF)
+      * Need to integrate aoa_loader calls into object.c or game_main.c
 
 ## Known Issues
 
 - POIN count may appear as 65535 for mode-0-unfriendly headers; subtag parser now handles modes 1-4 but edge cases may remain in rare format variants
 - TEXA data is skipped but its texture names are not used (atlas lookup not yet implemented)
-- No animation data parsing yet (MANI, ANIM, LOOP tags logged but skipped)
-- BONE tag (per-vertex skinning weights) recognized but not parsed
+- No animation data parsing yet (MANI, ANIM, LOOP tags logged but skipped) — needs AOA loader
+- BONE tag (per-vertex skinning weights) recognized but confirmed as section marker (0 bytes payload) — weight data location unknown

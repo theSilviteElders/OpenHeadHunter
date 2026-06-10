@@ -434,21 +434,27 @@ void bspg_free(BSPGGeometry *geo)
 int bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo)
 {
     memset(geo, 0, sizeof(*geo));
-    if (size < 8) return -1;
+    if (size < 4) return -1;
 
-    // First 4 bytes: count field (semantics depend on sub-type — currently
-    // known as the vertex/pair count for the collision BSP tree)
-    uint32_t sec_count = 0;
-    memcpy(&sec_count, data, 4);
-    geo->vertex_count = (int)sec_count;
+    // BSPG header: two u16s
+    //   count_a — number of BSP sub-objects
+    //   count_b — number of type-index u16s following the header
+    // After header: count_b * u16 type indices, then per-sub-object data.
+    // The per-object layout depends on the 27-entry sub-type dispatch
+    // table from FUN_8c0bdd40 (needs Ghidra/emulator analysis).
+    uint16_t sub_count = 0, type_count = 0;
+    memcpy(&sub_count, data, 2);
+    memcpy(&type_count, data + 2, 2);
+    geo->sub_obj_count = sub_count;
+    geo->type_count = type_count;
 
-    // Pair arrays are embedded in the BSPG data stream using a tagged
-    // sub-format (27 sub-types).  The full parser requires the sub-tag
-    // constant table from FUN_8c0bdd40, which is initialized at runtime
-    // on Dreamcast from a global data section.  For now we store the
-    // raw data pointer for future collision queries.
+    // Store raw pointer to the remainder for later parsing
+    int header_size = 4 + type_count * 2;
+    geo->raw_buf = (uint32_t)(uintptr_t)(data + 4);  // after header
+    geo->pair8_count = type_count;
 
-    return size - 4; // return remaining bytes after header
+    if (size < header_size) return -1;
+    return header_size; // bytes consumed
 }
 
 int asw_load(const char *path, ObjectManager *mgr)
@@ -576,20 +582,21 @@ int asw_load(const char *path, ObjectManager *mgr)
             break;
 
         case TAG_BSPG: {
-            // BSPG section stores collision geometry and morph-target data.
-            // The u32 following the tag is NOT a byte count — it is an inner
-            // count value.  We scan forward for the next top-level tag to
-            // determine the actual section boundary.
-            uint32_t sec_count = 0;
-            if (offset + 4 > file_size) break;
-            memcpy(&sec_count, data + offset, 4);
-            (void)sec_count;
-            offset += 4;
-            // Scan for next top-level section tag — tags are always 4-byte
-            // aligned FourCC codes, so advance by 4 (not 1) for speed.
+            // BSPG section stores collision geometry metadata.
+            // Header is two u16s (sub_count, type_count) followed by
+            // type_count u16 type indices, then per-object data.
+            // Full sub-type parsing needs FUN_8c0bdd40 dispatch table
+            // (27 entries) — not yet available.  Parse header and skip
+            // the remaining payload.
+            BSPGGeometry geo;
+            int used = bspg_parse(data + offset, file_size - offset, &geo);
+            if (used > 0) {
+                offset += used;
+            } else {
+                offset += 4;
+            }
             int scan_max = offset + 1024 * 1024;
             if (scan_max > file_size) scan_max = file_size;
-            int skipped = 0;
             while (offset + 4 <= scan_max) {
                 uint32_t look;
                 memcpy(&look, data + offset, 4);
@@ -601,10 +608,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                     break;
                 }
                 offset += 4;
-                skipped += 4;
             }
-            if (skipped > 1000)
-                fprintf(stderr, "[asw] BSPG skip %d bytes\n", skipped);
             break;
         }
 

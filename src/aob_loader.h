@@ -57,6 +57,8 @@ typedef struct {
     // Scene-graph / bone hierarchy
     int node_count;
     AOBNode nodes[AOB_MAX_BONES];
+
+    int last_link_bone;  // most recent LINK bone index (used by SURF)
 } AOBModel;
 
 int  aob_load(const char *path, AOBModel *model);

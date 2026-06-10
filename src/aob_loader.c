@@ -119,6 +119,7 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
                 model->surf_vert_start[model->surface_count] = model->vertex_count;
                 model->surf_idx_start[model->surface_count] = model->index_count;
+                model->surf_bone[model->surface_count] = model->last_link_bone;
                 model->surface_count++;
             }
             continue;
@@ -364,9 +365,20 @@ int aob_load(const char *path, AOBModel *model)
         return 0;
     }
 
+    // DOWM container header is placed before the tag stream but its entry
+    // table can overlap with the beginning of tags. Scan from offset 0 for
+    // the first known top-level tag to find the actual tag stream start.
     int offset = 0;
+    while (offset + 4 <= file_size) {
+        uint32_t probe;
+        memcpy(&probe, data + offset, 4);
+        if (IS_KNOWN_TOPLEVEL(probe))
+            break;
+        offset++;
+    }
     AOBParseCtx pc;
     aob_parse_ctx_init(&pc);
+    model->last_link_bone = -1;
 
     while (offset + 4 <= file_size) {
         uint32_t tag;
@@ -389,14 +401,21 @@ int aob_load(const char *path, AOBModel *model)
 
         // Hierarchy structure markers
         case TAG('O','B','J','_'):
-        case TAG('O','B','J','S'):
-            // Start of object scope — push root node
+        case TAG('O','B','J','S'): {
+            // Start of object scope — push a root-level node
+            // so geometry objects are independent from the skeleton.
+            pc.cur = -1;
             aob_node_enter_child(model, &pc);
             break;
+        }
 
-        case TAG('C','H','L','D'):
-            // Children follow — children of cur will be linked automatically
+        case TAG('C','H','L','D'): {
+            // CHLD introduces a sibling node; skip the 2-byte bone index/flags
+            aob_node_leave(&pc);
+            aob_node_enter_child(model, &pc);
+            offset += 2;
             break;
+        }
 
         case TAG('3','D','N','D'):
         case TAG('2','D','N','D'):
@@ -424,7 +443,7 @@ int aob_load(const char *path, AOBModel *model)
         case TAG('L','G','L','I'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
-            offset += cnt * 4;
+            offset += cnt * 2;
             break;
         }
 
@@ -479,19 +498,22 @@ int aob_load(const char *path, AOBModel *model)
         case TAG('L','I','N','K'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
-            offset += cnt * 4;
+            if (cnt > 0) {
+                uint32_t link_val = 0;
+                buf_read(&link_val, 4, 1, data, &offset, file_size);
+                model->last_link_bone = (int)(link_val & 0xFFFF);
+                offset += (cnt - 1) * 4;
+            }
             break;
         }
 
         case TAG('S','U','R','F'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
-            // Skip per-surface descriptor (12 bytes each)
-            offset += cnt * 12;
             for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
                 model->surf_vert_start[model->surface_count] = model->vertex_count;
                 model->surf_idx_start[model->surface_count] = model->index_count;
-                model->surf_bone[model->surface_count] = pc.cur; // bone association
+                model->surf_bone[model->surface_count] = model->last_link_bone;
                 model->surface_count++;
             }
             break;

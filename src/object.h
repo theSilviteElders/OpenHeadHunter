@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "aob_loader.h"
+#include "aoa_loader.h"
 
 #define MAX_OBJECTS 200
 
@@ -54,6 +55,13 @@ typedef struct GameObject {
     AOBModel *aob_model;
     char aob_path[128];
 
+    // Animation state
+    AoaAnim *anim;                   // loaded AOA animation (or NULL)
+    int      anim_clip;              // current clip index within anim
+    float    anim_time;              // current animation time (seconds)
+    int      anim_playing;           // 1 if actively playing
+    char     aoa_path[128];          // path to current animation AOA/AIA
+
     void *user_data;                 // game-specific data
 
     char name[64];
@@ -88,6 +96,11 @@ void      obj_render(GameObject *obj);
 
 // --- Global object manager ---
 ObjectManager *objman_get_global(void);
+
+// --- Animation ---
+void      obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx);
+void      obj_stop_anim(GameObject *obj);
+int       obj_update_anim(GameObject *obj, float dt);
 
 // --- Object system init (called once on startup) ---
 void      object_system_init(void);

@@ -38,7 +38,33 @@ Reference: `sdk/impl/ahf_archive.c`, `tools/unpack_ahf.py`
 
 ---
 
+## DOWM — Container Resource Index
+
+Many `.AOB` files (and possibly other extensions) begin with a `DOWM` header — a generic container/index resource format. The name likely derives from **D**reamcast **O**bject **W**rapper / **M**odel or similar.
+
+| Offset | Size | Description |
+|---|---|---|
+| +0 | `char[4]` | Magic: `"DOWM"` |
+| +4 | `uint32 LE` | Number of entries |
+| +8 | (per entry) | Variable‑length entry records |
+
+Each entry record:
+
+| Offset | Size | Description |
+|---|---|---|
+| +0 | `uint32 LE` | Data offset (relative to end of DOWM header? absolute?) |
+| +4 | `uint32 LE` | Data size |
+| +8 | (variable) | Null‑terminated path/name string |
+
+After the entry table, referenced data blobs follow sequentially. The first entry typically references a model name/ID; subsequent entries may contain geometry, texture references, or other resources.
+
+Files with `DOWM` header that have been observed: `JACK.AOB` (227 verts, 19‑bone skeleton), `BACK_RING.AOB` (9 verts), `JACKACTIONOUTFIT.AOB` (1107 verts, 19 bones), `ANGELAATBAR.AOB` (96 verts). All of these contain 3D model data following the index, though the format may also serve as a generic container for other asset types.
+
+---
+
 ## AOB — 3D/2D Object Model
+
+Most `.AOB` files begin with a `DOWM` container header (see above), followed by the tag‑stream. The actual model tags start after the DOWM entry table.
 
 Binary tag‑stream format. Each tag is a 4‑byte FourCC, followed by tag‑specific payload. Tags appear sequentially; unknown tags are fast‑forwarded past by scanning for the next known tag.
 
@@ -207,6 +233,42 @@ Proprietary Dreamcast audio middleware ("Sega MW" / "MWave"). Provides mixing, r
 Key interfaces: `mwlAc*` (low‑level AICA transfer), `mwRna*` (reverb/mixing), `mwSndRes*` (sound resource), `SJMEM`/`SJRBF`/`SJUNI` (stream job memory/buffer/unit).
 
 Reference: `sdk/impl/sg_mwa.c`
+
+---
+
+## IANI — Animation Container (.AOA / .AIA)
+
+Animation data container format. Files with extension `.AOA` (animation overlay archive) and `.AIA` (animation clip archive) both use the `IANI` container. AOB models reference these files via `ANIM`, `MANI`, and `LOOP` tags.
+
+Binary tag-stream format (similar to AOB/ASW):
+
+| Offset | Bytes | Tag | Description |
+|---|---|---|---|
+| +0 | `49 41 4e 49` | `IANI` | Container magic |
+| +4 | `56 45 52 53` | `VERS` | Version string (e.g. `"0100"`, 4 bytes) |
+| +8 | `4e 55 4d 5f` | `NUM_` | Followed by `uint16 LE` — number of animated bones |
+| +10 | `44 41 54 41` | `DATA` | Animation keyframe data |
+| ... | (variable) | ... | Per-bone keyframes (floats — likely quaternion rotation + translation) |
+| end | `45 4f 46 5f` | `EOF_` | End marker |
+
+### DATA format (preliminary)
+
+After the `DATA` tag, keyframe data follows. Each record likely contains:
+- Bone index / identifier
+- Rotation (stored as euler angles or quaternion — 3–4 `float32 LE`)
+- Translation (3 `float32 LE`)
+- Timing data (frame number or timestamp)
+
+Parsing is not yet implemented.
+
+### Observed files
+
+| Extension | Content | Examples |
+|---|---|---|
+| `.AOA` | Animation overlay archive (combined animation set for a model) | `JACKACTIONOUTFIT.AOA` |
+| `.AIA` | Single animation clip (walk, run, jump, idle, etc.) | `STRAIGHT.AIA`, `FORWARD.AIA`, `JUMP.AIA`, `HOLD_GUN.AIA` |
+
+`.AIA` filenames are descriptive of the animation (e.g. `STRAIGHT` = walk straight, `FORWARDTURNRIGHTLEANRIGHT` = forwards+turn right+lean right). File sizes range from ~400 bytes (simple clips) to ~1000+ bytes (complex multi-bone animations).
 
 ---
 

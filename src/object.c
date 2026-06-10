@@ -1,6 +1,7 @@
 #include "object.h"
 #include "memory.h"
 #include "kamui2.h"
+#include "ahf_manager.h"
 #include <GL/gl.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +30,7 @@ void objman_clear(ObjectManager *mgr)
 {
     for (int i = 0; i < mgr->count; i++) {
         GameObject *obj = mgr->slots[i];
+        obj_stop_anim(obj);
         if (obj->aob_model) {
             free(obj->aob_model);
             obj->aob_model = NULL;
@@ -79,6 +81,7 @@ void objman_free(ObjectManager *mgr, GameObject *obj)
         }
     }
     if (found) mgr->count--;
+    obj_stop_anim(obj);
     if (obj->mesh_table) free(obj->mesh_table);
     if (obj->bone_table) free(obj->bone_table);
     if (obj->aob_model) free(obj->aob_model);
@@ -115,6 +118,163 @@ GameObject *objman_create_from_aob(ObjectManager *mgr, const char *aob_path,
     return obj;
 }
 
+// ─── Animation helpers ──────────────────────────────────────────────────────
+
+// Build a 3x4 local matrix from a keyframe (quaternion + translation)
+static void kf_to_matrix(float *m, const AoaBoneKeyframe *kf)
+{
+    float x = kf->qx, y = kf->qy, z = kf->qz, w = kf->qw;
+    float xx = x*x, yy = y*y, zz = z*z;
+    float xy = x*y, xz = x*z, yz = y*z;
+    float wx = w*x, wy = w*y, wz = w*z;
+    m[0] = 1 - 2*(yy + zz);
+    m[1] = 2*(xy - wz);
+    m[2] = 2*(xz + wy);
+    m[3] = kf->tx;
+    m[4] = 2*(xy + wz);
+    m[5] = 1 - 2*(xx + zz);
+    m[6] = 2*(yz - wx);
+    m[7] = kf->ty;
+    m[8] = 2*(xz - wy);
+    m[9] = 2*(yz + wx);
+    m[10] = 1 - 2*(xx + yy);
+    m[11] = kf->tz;
+}
+
+// Quaternion SLERP between a and b by factor t
+static void slerp_q(float *qx, float *qy, float *qz, float *qw,
+                     float ax, float ay, float az, float aw,
+                     float bx, float by, float bz, float bw, float t)
+{
+    float dot = ax*bx + ay*by + az*bz + aw*bw;
+    float cx = bx, cy = by, cz = bz, cw = bw;
+    if (dot < 0) { dot = -dot; cx = -cx; cy = -cy; cz = -cz; cw = -cw; }
+    if (dot > 0.9999f) {
+        *qx = ax + t*(cx - ax);
+        *qy = ay + t*(cy - ay);
+        *qz = az + t*(cz - az);
+        *qw = aw + t*(cw - aw);
+        float inv = 1.0f / sqrtf((*qx)*(*qx) + (*qy)*(*qy) + (*qz)*(*qz) + (*qw)*(*qw));
+        *qx *= inv; *qy *= inv; *qz *= inv; *qw *= inv;
+        return;
+    }
+    float theta = acosf(dot);
+    float sin_t = sinf(theta);
+    float s0 = sinf((1-t)*theta) / sin_t;
+    float s1 = sinf(t*theta) / sin_t;
+    *qx = ax*s0 + cx*s1;
+    *qy = ay*s0 + cy*s1;
+    *qz = az*s0 + cz*s1;
+    *qw = aw*s0 + cw*s1;
+}
+
+// Load and start playing an AOA/AIA animation on an object
+void obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx)
+{
+    obj_stop_anim(obj);
+    strncpy(obj->aoa_path, aoa_path, sizeof(obj->aoa_path) - 1);
+    obj->anim = (AoaAnim *)calloc(1, sizeof(AoaAnim));
+    if (!obj->anim) return;
+
+    int ret = aoa_parse(aoa_path, obj->anim);
+    if (ret != 0) {
+        // Try IANI format
+        AoaClip single;
+        memset(&single, 0, sizeof(single));
+        if (aoa_parse_iani(aoa_path, &single) == 0) {
+            free(obj->anim);
+            obj->anim = (AoaAnim *)calloc(1, sizeof(AoaAnim));
+            if (!obj->anim) return;
+            strncpy(obj->anim->path, aoa_path, sizeof(obj->anim->path) - 1);
+            obj->anim->clip_count = 1;
+            obj->anim->clips = (AoaClip *)calloc(1, sizeof(AoaClip));
+            if (obj->anim->clips) {
+                memcpy(obj->anim->clips, &single, sizeof(AoaClip));
+            }
+        } else {
+            free(obj->anim);
+            obj->anim = NULL;
+            fprintf(stderr, "[obj] failed to load anim: %s\n", aoa_path);
+            return;
+        }
+    }
+
+    if (clip_idx >= obj->anim->clip_count) clip_idx = 0;
+    obj->anim_clip = clip_idx;
+    obj->anim_time = 0;
+    obj->anim_playing = 1;
+}
+
+void obj_stop_anim(GameObject *obj)
+{
+    if (obj->anim) {
+        aoa_anim_free(obj->anim);
+        free(obj->anim);
+        obj->anim = NULL;
+    }
+    obj->anim_playing = 0;
+    obj->anim_time = 0;
+}
+
+// Advance animation by dt seconds and apply keyframes to bone hierarchy.
+// Returns 1 if animation is still playing, 0 if finished/not playing.
+int obj_update_anim(GameObject *obj, float dt)
+{
+    if (!obj->anim_playing || !obj->anim || !obj->aob_model) return 0;
+    if (obj->anim_clip >= obj->anim->clip_count) return 0;
+
+    AoaClip *clip = &obj->anim->clips[obj->anim_clip];
+    AOBModel *model = obj->aob_model;
+
+    if (clip->frame_count <= 0 || clip->bone_count <= 0 || !clip->keyframes)
+        return 0;
+
+    obj->anim_time += dt;
+    float frame_float = obj->anim_time * clip->fps;
+    int frame_a = (int)frame_float;
+    int frame_b = frame_a + 1;
+    float frac = frame_float - frame_a;
+
+    // Loop animation
+    if (frame_a >= clip->frame_count) {
+        frame_a = 0;
+        frame_b = 1;
+        obj->anim_time = 0;
+    }
+    if (frame_b >= clip->frame_count) frame_b = frame_a;
+
+    int bone_count = clip->bone_count;
+    if (bone_count > model->node_count) bone_count = model->node_count;
+
+    for (int bi = 0; bi < bone_count; bi++) {
+        int idx_a = bi * clip->frame_count + frame_a;
+        int idx_b = bi * clip->frame_count + frame_b;
+        AoaBoneKeyframe *ka = &clip->keyframes[idx_a];
+        AoaBoneKeyframe *kb = &clip->keyframes[idx_b];
+
+        // Check if this bone has actual keyframe data (non-zero quaternion)
+        float len = ka->qx*ka->qx + ka->qy*ka->qy + ka->qz*ka->qz + ka->qw*ka->qw;
+        if (len < 0.001f) continue;
+
+        AoaBoneKeyframe interp;
+        if (frame_a == frame_b || frac < 0.001f) {
+            interp = *ka;
+        } else {
+            interp.tx = ka->tx + frac * (kb->tx - ka->tx);
+            interp.ty = ka->ty + frac * (kb->ty - ka->ty);
+            interp.tz = ka->tz + frac * (kb->tz - ka->tz);
+            slerp_q(&interp.qx, &interp.qy, &interp.qz, &interp.qw,
+                    ka->qx, ka->qy, ka->qz, ka->qw,
+                    kb->qx, kb->qy, kb->qz, kb->qw, frac);
+        }
+
+        AOBNode *n = &model->nodes[bi];
+        kf_to_matrix(n->local_matrix, &interp);
+    }
+
+    return 1;
+}
+
 // Multiply 3x4 column-major matrices: out = a * b
 static void mul_3x4(float out[12], const float a[12], const float b[12])
 {
@@ -145,29 +305,28 @@ void objman_update_all(ObjectManager *mgr, float dt)
         // Static objects skip per-frame hierarchy update
         if (obj->flags & OBJ_FLAG_STATIC) continue;
 
-        // Apply a simple idle oscillation: swing first child of root around Y
-        // Uses sin(time) so the swing oscillates rather than accumulating rotation.
-        for (int ni = 0; ni < model->node_count; ni++) {
-            AOBNode *n = &model->nodes[ni];
-            if (n->parent < 0) continue; // skip root
-
-            // Check if this node has a parent with children (i.e., is a limb)
-            AOBNode *p = &model->nodes[n->parent];
-            if (p->parent < 0 && p->child_count > 0 && n->has_matrix) {
-                static float anim_time = 0;
-                anim_time += dt;
-                float angle = sinf(anim_time * 0.7f) * 0.25f;
-                float c = cosf(angle), s_val = sinf(angle);
-                float m[12];
-                memcpy(m, n->local_matrix, sizeof(m));
-                // Apply Y-axis rotation to upper-left 3x3 part (rotation)
-                n->local_matrix[0] = m[0]*c + m[8]*(-s_val);
-                n->local_matrix[1] = m[1]*c + m[9]*(-s_val);
-                n->local_matrix[2] = m[2]*c + m[10]*(-s_val);
-                n->local_matrix[8] = m[0]*s_val + m[8]*c;
-                n->local_matrix[9] = m[1]*s_val + m[9]*c;
-                n->local_matrix[10] = m[2]*s_val + m[10]*c;
-                break; // only animate one limb for now
+        // Apply animation keyframes to bone hierarchy (if animation loaded)
+        if (!obj_update_anim(obj, dt)) {
+            // No animation — apply simple idle oscillation as fallback
+            for (int ni = 0; ni < model->node_count; ni++) {
+                AOBNode *n = &model->nodes[ni];
+                if (n->parent < 0) continue;
+                AOBNode *p = &model->nodes[n->parent];
+                if (p->parent < 0 && p->child_count > 0 && n->has_matrix) {
+                    static float idle_time = 0;
+                    idle_time += dt;
+                    float angle = sinf(idle_time * 0.7f) * 0.25f;
+                    float c = cosf(angle), s_val = sinf(angle);
+                    float m[12];
+                    memcpy(m, n->local_matrix, sizeof(m));
+                    n->local_matrix[0] = m[0]*c + m[8]*(-s_val);
+                    n->local_matrix[1] = m[1]*c + m[9]*(-s_val);
+                    n->local_matrix[2] = m[2]*c + m[10]*(-s_val);
+                    n->local_matrix[8] = m[0]*s_val + m[8]*c;
+                    n->local_matrix[9] = m[1]*s_val + m[9]*c;
+                    n->local_matrix[10] = m[2]*s_val + m[10]*c;
+                    break;
+                }
             }
         }
 

@@ -27,7 +27,8 @@ SRC_OBJS = \
     src/aob_loader.o \
     src/scene_manager.o \
     src/object.o \
-    src/asw_loader.o
+    src/asw_loader.o \
+    src/aoa_loader.o
 
 .PHONY: all clean
 

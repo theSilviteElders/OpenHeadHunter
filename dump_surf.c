@@ -34,8 +34,8 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    printf("Found: %s  (stored=%u  uncompressed=%u  offset=0x%X)\n",
-           e->path, e->stored_size, e->original_size, e->offset);
+    printf("Found: %s  (stored=%u  offset=0x%X)\n",
+           e->path, e->stored_size, e->offset);
 
     const uint8_t *data = e->data;
     int file_size = e->stored_size;

@@ -75,6 +75,12 @@ static int g_show_bones = 0; // B toggles bone hierarchy overlay
 // Used by post-render hook to draw bones after context flush, before swap
 static const AOBModel *g_bone_draw_model = NULL;
 
+// Browser scene animation state (for single AOB viewer mode)
+static AoaAnim *g_browser_anim = NULL;
+static float g_browser_anim_time = 0;
+static int g_browser_anim_playing = 0;
+static char g_browser_anim_path[256] = "";
+
 // Cached AOB model for the browser viewer (avoid reloading every frame)
 // Multi-slot AOB model cache for browser viewer (avoids reloading every frame)
 #define AOB_CACHE_SIZE 48
@@ -82,6 +88,136 @@ static struct {
     char path[256];
     AOBModel *model;
 } g_aob_cache[AOB_CACHE_SIZE];
+
+// Quaternion SLERP and keyframe-to-matrix (local copies of object.c statics)
+static void browser_slerp_q(float *qx, float *qy, float *qz, float *qw,
+                             float ax, float ay, float az, float aw,
+                             float bx, float by, float bz, float bw, float t)
+{
+    float dot = ax*bx + ay*by + az*bz + aw*bw;
+    float cx = bx, cy = by, cz = bz, cw = bw;
+    if (dot < 0) { dot = -dot; cx = -cx; cy = -cy; cz = -cz; cw = -cw; }
+    if (dot > 0.9999f) {
+        *qx = ax + t*(cx - ax);
+        *qy = ay + t*(cy - ay);
+        *qz = az + t*(cz - az);
+        *qw = aw + t*(cw - aw);
+        float inv = 1.0f / sqrtf((*qx)*(*qx) + (*qy)*(*qy) + (*qz)*(*qz) + (*qw)*(*qw));
+        *qx *= inv; *qy *= inv; *qz *= inv; *qw *= inv;
+        return;
+    }
+    float theta = acosf(dot);
+    float sin_t = sinf(theta);
+    float s0 = sinf((1-t)*theta) / sin_t;
+    float s1 = sinf(t*theta) / sin_t;
+    *qx = ax*s0 + cx*s1;
+    *qy = ay*s0 + cy*s1;
+    *qz = az*s0 + cz*s1;
+    *qw = aw*s0 + cw*s1;
+}
+
+static void browser_kf_to_matrix(float *m, const AoaBoneKeyframe *kf)
+{
+    float x = kf->qx, y = kf->qy, z = kf->qz, w = kf->qw;
+    float xx = x*x, yy = y*y, zz = z*z;
+    float xy = x*y, xz = x*z, yz = y*z;
+    float wx = w*x, wy = w*y, wz = w*z;
+    m[0] = 1 - 2*(yy + zz);
+    m[1] = 2*(xy - wz);
+    m[2] = 2*(xz + wy);
+    m[3] = kf->tx;
+    m[4] = 2*(xy + wz);
+    m[5] = 1 - 2*(xx + zz);
+    m[6] = 2*(yz - wx);
+    m[7] = kf->ty;
+    m[8] = 2*(xz - wy);
+    m[9] = 2*(yz + wx);
+    m[10] = 1 - 2*(xx + yy);
+    m[11] = kf->tz;
+}
+
+// Multiply 3x4 column-major matrices: out = a * b (local copy of object.c static)
+static void browser_mul_3x4(float out[12], const float a[12], const float b[12])
+{
+    out[0] = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
+    out[1] = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
+    out[2] = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
+    out[3] = a[0]*b[3] + a[1]*b[7] + a[2]*b[11] + a[3];
+    out[4] = a[4]*b[0] + a[5]*b[4] + a[6]*b[8];
+    out[5] = a[4]*b[1] + a[5]*b[5] + a[6]*b[9];
+    out[6] = a[4]*b[2] + a[5]*b[6] + a[6]*b[10];
+    out[7] = a[4]*b[3] + a[5]*b[7] + a[6]*b[11] + a[7];
+    out[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];
+    out[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];
+    out[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
+    out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
+}
+
+// Apply browser animation state to an AOBModel (bone matrices only, no object wrapper)
+static void browser_update_anim_model(AOBModel *model, float dt)
+{
+    if (!g_browser_anim_playing || !g_browser_anim || !model)
+        return;
+    if (g_browser_anim->clip_count <= 0) return;
+    AoaClip *clip = &g_browser_anim->clips[0];
+    if (!clip->keyframes || clip->frame_count <= 0 || clip->bone_count <= 0) return;
+
+    g_browser_anim_time += dt;
+    float frame_float = g_browser_anim_time * clip->fps;
+    int frame_a = (int)frame_float;
+    int frame_b = frame_a + 1;
+    float frac = frame_float - frame_a;
+
+    if (frame_a >= clip->frame_count) {
+        frame_a = 0;
+        frame_b = 1;
+        g_browser_anim_time = 0;
+    }
+    if (frame_b >= clip->frame_count) frame_b = frame_a;
+
+    int bone_count = clip->bone_count;
+    if (bone_count > model->node_count) bone_count = model->node_count;
+
+    for (int bi = 0; bi < bone_count; bi++) {
+        int idx_a = bi * clip->frame_count + frame_a;
+        int idx_b = bi * clip->frame_count + frame_b;
+        AoaBoneKeyframe *ka = &clip->keyframes[idx_a];
+        AoaBoneKeyframe *kb = &clip->keyframes[idx_b];
+
+        float len = ka->qx*ka->qx + ka->qy*ka->qy + ka->qz*ka->qz + ka->qw*ka->qw;
+        if (len < 0.001f) continue;
+
+        AoaBoneKeyframe interp;
+        if (frame_a == frame_b || frac < 0.001f) {
+            interp = *ka;
+        } else {
+            interp.tx = ka->tx + frac * (kb->tx - ka->tx);
+            interp.ty = ka->ty + frac * (kb->ty - ka->ty);
+            interp.tz = ka->tz + frac * (kb->tz - ka->tz);
+            browser_slerp_q(&interp.qx, &interp.qy, &interp.qz, &interp.qw,
+                    ka->qx, ka->qy, ka->qz, ka->qw,
+                    kb->qx, kb->qy, kb->qz, kb->qw, frac);
+        }
+
+        browser_kf_to_matrix(model->nodes[bi].local_matrix, &interp);
+    }
+}
+
+// Recompute world transforms for a model's bone hierarchy (standalone, no GameObject)
+static void browser_update_bone_world(AOBModel *model)
+{
+    if (!model) return;
+    for (int ni = 0; ni < model->node_count; ni++) {
+        AOBNode *n = &model->nodes[ni];
+        if (n->parent < 0) {
+            memcpy(n->world_matrix, n->local_matrix, sizeof(float) * 12);
+        } else {
+            AOBNode *parent = &model->nodes[n->parent];
+            browser_mul_3x4(n->world_matrix, parent->world_matrix, n->local_matrix);
+        }
+    }
+    aob_bone_table_sync(model);
+}
 
 static void browser_clear_aob_cache(void)
 {
@@ -355,9 +491,58 @@ static int browser_scene_init(void)
     return 1;
 }
 
+// Track dt for browser animation (render doesn't get dt, but update does)
+static float g_last_browser_dt = 0;
+
+// Load matching AOA animation for a browser AOB path
+static void browser_load_aoa_for_path(const char *aob_path)
+{
+    if (!aob_path) return;
+    // Build AOA path from AOB path (replace extension)
+    char aoa_path[256];
+    strncpy(aoa_path, aob_path, sizeof(aoa_path) - 1);
+    char *dot = strrchr(aoa_path, '.');
+    if (!dot) return;
+
+    // Skip if already loaded
+    if (strcmp(g_browser_anim_path, aoa_path) == 0) return;
+
+    // Free old animation
+    if (g_browser_anim) {
+        aoa_anim_free(g_browser_anim);
+        free(g_browser_anim);
+        g_browser_anim = NULL;
+    }
+    g_browser_anim_path[0] = '\0';
+
+    // Try .AOA first, then .AIA
+    strcpy(dot, ".AOA");
+    g_browser_anim = (AoaAnim *)calloc(1, sizeof(AoaAnim));
+    if (g_browser_anim && aoa_parse(aoa_path, g_browser_anim) != 0) {
+        aoa_anim_free(g_browser_anim);
+        free(g_browser_anim);
+        g_browser_anim = NULL;
+        strcpy(dot, ".AIA");
+        g_browser_anim = (AoaAnim *)calloc(1, sizeof(AoaAnim));
+        if (g_browser_anim && aoa_parse(aoa_path, g_browser_anim) != 0) {
+            aoa_anim_free(g_browser_anim);
+            free(g_browser_anim);
+            g_browser_anim = NULL;
+        }
+    }
+
+    if (g_browser_anim) {
+        strncpy(g_browser_anim_path, aoa_path, sizeof(g_browser_anim_path) - 1);
+        g_browser_anim_time = 0;
+        g_browser_anim_playing = 1;
+        fprintf(stderr, "[browser] Loaded anim: %s (%d clips)\n",
+                aoa_path, g_browser_anim->clip_count);
+    }
+}
+
 static int browser_scene_update(float dt)
 {
-    (void)dt;
+    g_last_browser_dt = dt;
 
     if (g_input.keys[SDL_SCANCODE_L]) {
         if (!browser_prev_l) {
@@ -376,6 +561,7 @@ static int browser_scene_update(float dt)
             g_render_mode = (g_render_mode + 1) % 3;
             g_cursor = 0;
             g_jack_view = 0;
+            g_browser_anim_path[0] = '\0';
             const char *names[] = {"PVR Grid", "AOB Viewer", "Combined"};
             fprintf(stderr, "[scene] Mode: %s\n", names[g_render_mode]);
         }
@@ -392,6 +578,8 @@ static int browser_scene_update(float dt)
             reload_ahf(g_current_ahf);
             g_render_mode = RENDER_PVR_GRID;
             g_jack_view = 0;
+            g_browser_anim_path[0] = '\0';
+
         }
         browser_prev_space = 1;
     } else {
@@ -406,13 +594,14 @@ static int browser_scene_update(float dt)
             snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[5]); // HERO.AHF
             if (game_ahf_load(load_name)) {
                 g_current_ahf = 5;
-                browser_get_aob("OBJECT\\JACK\\JACK.AOB");
+                browser_get_aob("OBJECT\\JACK\\JACKHALFACTION.AOB");
                 snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[saved_ahf]);
                 game_ahf_load(load_name);
                 g_current_ahf = saved_ahf;
                 g_render_mode = RENDER_AOB;
                 g_jack_view = 1;
-                fprintf(stderr, "[browser] JACK.AOB loaded for inspection\n");
+                g_browser_anim_path[0] = '\0';
+                fprintf(stderr, "[browser] JACKHALFACTION.AOB loaded for inspection\n");
             }
         }
         browser_prev_j = 1;
@@ -450,17 +639,35 @@ static int browser_scene_update(float dt)
             if (!browser_prev_right && display_count > 0) {
                 g_cursor = (g_cursor + 1) % display_count;
                 g_jack_view = 0;
+                g_browser_anim_path[0] = '\0'; // force reload
             }
             browser_prev_right = 1;
         } else if (g_input.keys[SDL_SCANCODE_LEFT]) {
             if (!browser_prev_left && display_count > 0) {
                 g_cursor = (g_cursor - 1 + display_count) % display_count;
                 g_jack_view = 0;
+                g_browser_anim_path[0] = '\0'; // force reload
             }
             browser_prev_left = 1;
         } else {
             browser_prev_right = 0;
             browser_prev_left = 0;
+        }
+
+        // Advance animation in AOB viewer mode
+        if (!g_jack_view && g_render_mode == RENDER_AOB) {
+            int aob_count = browser_entry_count(ENTRY_AOB);
+            if (aob_count > 0 && g_cursor < aob_count) {
+                int ai = browser_entry_index(ENTRY_AOB, g_cursor);
+                if (ai >= 0) {
+                    browser_load_aoa_for_path(g_entries[ai].path);
+                    AOBModel *model = browser_get_aob(g_entries[ai].path);
+                    if (model) {
+                        browser_update_anim_model(model, g_last_browser_dt);
+                        browser_update_bone_world(model);
+                    }
+                }
+            }
         }
     } else {
         int pages = (display_count + g_tiles_per_page - 1) / g_tiles_per_page;
@@ -593,7 +800,7 @@ static void browser_scene_render(void)
         kmySetRenderContext(HH_CTX_OPAQUE0);
 
         if (g_jack_view) {
-            AOBModel *m = browser_get_aob("OBJECT\\JACK\\JACK.AOB");
+            AOBModel *m = browser_get_aob("OBJECT\\JACK\\JACKHALFACTION.AOB");
             if (m) {
                 aob_render_skinned(m);
                 g_bone_draw_model = m;
@@ -676,6 +883,12 @@ static void browser_scene_shutdown(void)
     game_ahf_close();
     kmyTextureCacheClear();
     browser_clear_aob_cache();
+    if (g_browser_anim) {
+        aoa_anim_free(g_browser_anim);
+        free(g_browser_anim);
+        g_browser_anim = NULL;
+    }
+    g_browser_anim_path[0] = '\0';
     fprintf(stderr, "[browser] Scene shutdown\n");
 }
 
@@ -687,6 +900,8 @@ static int level_inited = 0;
 static int level_prev_space = 0;
 static int level_prev_a = 0;
 static int level_prev_j = 0;
+static int level_prev_m = 0;
+static int level_prev_n = 0;
 static int level_prev_s = 0;
 static int level_prev_up = 0;
 static int level_prev_down = 0;
@@ -747,6 +962,13 @@ static void level_frame_camera(Camera *cam)
         if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) continue;
         float dx = obj->pos[0] - cx, dy = obj->pos[1] - cy, dz = obj->pos[2] - cz;
         float r = obj->bounds[3];
+        if (r <= 0 && obj->aob_model) {
+            float ex = obj->aob_model->vertices[0].x;
+            float ey = obj->aob_model->vertices[0].y;
+            float ez = obj->aob_model->vertices[0].z;
+            r = sqrtf(ex*ex + ey*ey + ez*ez);
+        }
+        if (r <= 0) r = 0.5f;
         float dist = sqrtf(dx*dx + dy*dy + dz*dz) + r;
         if (dist > max_extent) max_extent = dist;
     }
@@ -769,7 +991,7 @@ static int level_scene_init(void)
 {
     kmySetWindowTitle("Headhunter PC [Level Browser]");
 
-    // Search all archives for one that contains an ASW file
+    // Search all archives for one that contains a real ASW level file
     int found_asw = 0;
     char load_name[256];
     int saved_ahf = g_current_ahf;
@@ -778,16 +1000,33 @@ static int level_scene_init(void)
         snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[idx]);
         game_ahf_load(load_name);
         int ec = game_ahf_entry_count();
-        for (int i = 0; i < ec; i++) {
+        for (int i = 0; i < ec && !found_asw; i++) {
             const char *p = game_ahf_entry_path(i);
             if (!p) continue;
             int len = strlen(p);
             if (len < 5 || strcasecmp(p + len - 4, ".ASW") != 0) continue;
+            // Prefer real levels over DUMMY.ASW
+            if (strstr(p, "DUMMY.ASW")) continue;
             g_current_ahf = idx;
             found_asw = 1;
-            break;
         }
-        if (!found_asw) continue;
+    }
+    // Fallback: accept DUMMY.ASW
+    if (!found_asw) {
+        for (int try = 0; try < g_ahf_count; try++) {
+            int idx = (saved_ahf + try) % g_ahf_count;
+            snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[idx]);
+            game_ahf_load(load_name);
+            int ec = game_ahf_entry_count();
+            for (int i = 0; i < ec && !found_asw; i++) {
+                const char *p = game_ahf_entry_path(i);
+                if (!p) continue;
+                int len = strlen(p);
+                if (len < 5 || strcasecmp(p + len - 4, ".ASW") != 0) continue;
+                g_current_ahf = idx;
+                found_asw = 1;
+            }
+        }
     }
 
     // Clear old objects and try to load an ASW level file from archive
@@ -879,12 +1118,12 @@ static int level_scene_update(float dt)
                 }
                 if (valid > 0) { cx /= valid; cy /= valid; cz /= valid; }
                 GameObject *jack = objman_create_from_aob(mgr,
-                    "OBJECT\\JACK\\JACK.AOB", cx, cy, cz - 3.0f, 1.0f);
+                    "OBJECT\\JACK\\JACKHALFACTION.AOB", cx, cy, cz - 3.0f, 1.0f);
                 if (jack) {
                     jack->flags &= ~OBJ_FLAG_STATIC;
                     strncpy(jack->name, "JACK", sizeof(jack->name)-1);
                     obj_play_anim(jack, "OBJECT\\JACK\\STAND.AOA", 0);
-                    fprintf(stderr, "[level] Loaded JACK.AOB + STAND.AOA at (%.1f, %.1f, %.1f)\n",
+                    fprintf(stderr, "[level] Loaded JACKHALFACTION.AOB + STAND.AOA at (%.1f, %.1f, %.1f)\n",
                             cx, cy, cz - 3.0f);
                 }
                 // Restore original archive
@@ -896,6 +1135,46 @@ static int level_scene_update(float dt)
         level_prev_j = 1;
     } else {
         level_prev_j = 0;
+    }
+
+    // M — toggle animation pause on all animated objects
+    if (g_input.keys[SDL_SCANCODE_M]) {
+        if (!level_prev_m) {
+            ObjectManager *mgr = objman_get_global();
+            int count = objman_count(mgr);
+            int toggled = 0;
+            for (int oi = 0; oi < count; oi++) {
+                GameObject *o = objman_get(mgr, oi);
+                if (!o || !o->anim) continue;
+                o->anim_playing = !o->anim_playing;
+                toggled++;
+            }
+            fprintf(stderr, "[level] Toggled animation on %d object(s)\n", toggled);
+        }
+        level_prev_m = 1;
+    } else {
+        level_prev_m = 0;
+    }
+
+    // N — cycle animation clip on the first animated object
+    if (g_input.keys[SDL_SCANCODE_N]) {
+        if (!level_prev_n) {
+            ObjectManager *mgr = objman_get_global();
+            int count = objman_count(mgr);
+            for (int oi = 0; oi < count; oi++) {
+                GameObject *o = objman_get(mgr, oi);
+                if (!o || !o->anim || o->anim->clip_count < 2) continue;
+                o->anim_clip = (o->anim_clip + 1) % o->anim->clip_count;
+                o->anim_time = 0;
+                o->anim_playing = 1;
+                fprintf(stderr, "[level] Switched clip %d/%d on '%s'\n",
+                        o->anim_clip + 1, o->anim->clip_count, o->name);
+                break;
+            }
+        }
+        level_prev_n = 1;
+    } else {
+        level_prev_n = 0;
     }
 
     // S — play first ADP in current archive (or cycle archives to find one)
@@ -1062,7 +1341,7 @@ int game_main_loop_tick(void)
             .render = level_scene_render,
             .shutdown = level_scene_shutdown,
         });
-        scene_set(SCENE_BROWSER);
+        scene_set(SCENE_LEVEL);
         g_scene_inited = 1;
         g_running = 1;
     }

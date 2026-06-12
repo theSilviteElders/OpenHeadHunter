@@ -5,7 +5,7 @@
 #include "aob_loader.h"
 #include "aoa_loader.h"
 
-#define MAX_OBJECTS 200
+#define MAX_OBJECTS 4096
 
 // Bit flags for object flags field
 #define OBJ_FLAG_ACTIVE    (1u << 0)

@@ -12,20 +12,18 @@ def unpack_ahf(ahf_path, out_dir):
         return False
 
     count = struct.unpack_from("<I", data, 8)[0]
-    print(f"  Entries: {count}")
+    names_size = struct.unpack_from("<I", data, 12)[0]
+    print(f"  Entries: {count}  Names table size: {names_size}")
 
-    off = 12
+    off = 16  # name table starts at offset 16
     for i in range(count):
         o = struct.unpack_from("<I", data, off)[0]
         s = struct.unpack_from("<I", data, off+4)[0]
-        t = struct.unpack_from("<I", data, off+8)[0]
+        # +8 is padding (always 0), skip it
 
-        # Path is null-terminated; check if it starts at off+12 or off+16
-        if data[off+12] != 0:
-            end = data.index(b'\0', off + 12)
-        else:
-            end = data.index(b'\0', off + 16)
-        path = data[off+12:end].lstrip(b'\0').decode('ascii', errors='replace')
+        # Path always starts at off+12
+        end = data.index(b'\0', off + 12)
+        path = data[off+12:end].decode('ascii', errors='replace')
         entry_len = (end + 1 - off + 3) & ~3
         off += entry_len
 

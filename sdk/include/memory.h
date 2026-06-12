@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-#define MEM_MAX_ENTRIES  200
+#define MEM_MAX_ENTRIES  4096
 #define MEM_ALIGNMENT    32
 
 void  mem_init(void *pool, int pool_size);

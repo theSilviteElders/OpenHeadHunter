@@ -1,0 +1,108 @@
+#pragma once
+/*
+ * aob_parser.h — Headhunter (Dreamcast) AOB format parser
+ *
+ * Supports:
+ *   - No-header AOB  (tag stream starts at byte 0)
+ *   - Standard DOWM  (magic "DOWM" + entry table)
+ *   - DOWMAP01       (magic "DOWMAP01.PVR\0\0\0\0" + 363-entry offset table)
+ *
+ * Tag stream: VERS, RADI, NAME, ALPA, 3DTM, CHLD, SURF, SIND, UVVE, ARGB,
+ *             POIN, TEXT, TEXA, SLEN, SURS, SURE, FILT, BILI, LINK, TREE,
+ *             PSLI, COLI, LGLI, OBJ_, OBJS, 3DND, 2DND, EOA_, AOA_,
+ *             ADDI, USRC, 4OBJ, IND\x04, EEOF
+ */
+
+#include <stdint.h>
+#include <stddef.h>
+
+/* ── Limits ──────────────────────────────────────────────────────────────── */
+/* Sized for Headhunter: JACKHALFACTION.AOB has 1228 verts/45 surfaces/~15 OBJS */
+#define AOB_MAX_SURFACES     64
+#define AOB_MAX_VERTICES   2048   /* per surface */
+#define AOB_MAX_INDICES    4096   /* per surface */
+#define AOB_MAX_STRIPS      512   /* per surface */
+#define AOB_MAX_OBJECTS      32
+#define AOB_MAX_BONES        64
+#define AOB_MAX_TEXA_NAMES   32
+#define AOB_NAME_LEN         64
+
+/* ── Vertex ──────────────────────────────────────────────────────────────── */
+typedef struct {
+    float x, y, z;
+    float u, v;
+    uint32_t argb;      /* per-vertex colour, 0xFFFFFFFF if absent */
+} aob_vertex_t;
+
+/* ── Surface (one draw call) ─────────────────────────────────────────────── */
+typedef struct {
+    char        texture[AOB_NAME_LEN]; /* texture name without extension      */
+    int         n_vertices;
+    int         n_indices;
+    aob_vertex_t vertices[AOB_MAX_VERTICES];
+    uint16_t     indices [AOB_MAX_INDICES];
+    uint8_t      strip_lens[AOB_MAX_STRIPS]; /* u8 length of each strip (from SLEN) */
+    int          n_strips;
+    uint8_t      alpha;                /* from parent OBJS ALPA tag           */
+} aob_surface_t;
+
+/* ── Bone transform (3DTM = 3×4 row-major float matrix) ─────────────────── */
+typedef struct {
+    float m[12];   /* row0: m[0..2], row1: m[3..5], row2: m[6..8], t: m[9..11] */
+} aob_bone_t;
+
+/* ── Named object (OBJS block) ───────────────────────────────────────────── */
+typedef struct {
+    char          name[AOB_NAME_LEN];
+    uint8_t       alpha;
+    int           n_surfaces;
+    aob_surface_t surfaces[AOB_MAX_SURFACES];
+    aob_bone_t    local_xform;         /* 3DTM directly on this object        */
+    int           has_xform;
+} aob_object_t;
+
+/* ── Top-level model ─────────────────────────────────────────────────────── */
+typedef struct {
+    char         filename[256];
+
+    /* Global tags */
+    uint32_t     version;
+    float        bounding_radius;
+
+    /* Skeleton */
+    int          n_bones;
+    aob_bone_t   bones[AOB_MAX_BONES];
+
+    /* Objects */
+    int          n_objects;
+    aob_object_t objects[AOB_MAX_OBJECTS];
+
+    /* Flat merged arrays (convenience for GL upload) */
+    int          total_vertices;
+    int          total_indices;
+    aob_vertex_t all_vertices[AOB_MAX_VERTICES * 4];
+    uint32_t     all_indices [AOB_MAX_INDICES  * 4];  /* 32-bit for GL */
+
+    /* Bounding box (computed after parse) */
+    float        bbox_min[3];
+    float        bbox_max[3];
+} aob_model_t;
+
+/* ── Public API ──────────────────────────────────────────────────────────── */
+
+/*
+ * aob_load  — load and parse an AOB file.
+ * Returns 1 on success, 0 on error (message printed to stderr).
+ */
+int aob_load(aob_model_t *model, const char *path);
+
+/*
+ * aob_free  — release any heap resources (currently a no-op since
+ * the model uses fixed-size arrays, but call it for future-proofing).
+ */
+void aob_free(aob_model_t *model);
+
+/*
+ * aob_print_info  — dump a human-readable summary to stdout.
+ */
+void aob_print_info(const aob_model_t *model);

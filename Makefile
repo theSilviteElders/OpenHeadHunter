@@ -30,11 +30,21 @@ SRC_OBJS = \
     src/asw_loader.o \
     src/aoa_loader.o
 
+AOB_VIEWER_DIR  := sdk/external/aob_viewer
+AOB_VIEWER_OBJS := \
+    $(AOB_VIEWER_DIR)/main.o \
+    $(AOB_VIEWER_DIR)/aob_parser.o \
+    $(AOB_VIEWER_DIR)/renderer.o \
+    $(AOB_VIEWER_DIR)/shader.o
+
 .PHONY: all clean
 
-all: headhunter
+all: headhunter aob_viewer
 
 headhunter: $(SDK_OBJS) $(SRC_OBJS)
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
+aob_viewer: $(AOB_VIEWER_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 sdk/impl/%.o: sdk/impl/%.c
@@ -43,5 +53,10 @@ sdk/impl/%.o: sdk/impl/%.c
 src/%.o: src/%.c
 	$(CC) $(CFLAGS) -Isdk/include -c -o $@ $<
 
+AOB_VIEWER_HEADERS := $(wildcard $(AOB_VIEWER_DIR)/*.h)
+
+$(AOB_VIEWER_DIR)/%.o: $(AOB_VIEWER_DIR)/%.c $(AOB_VIEWER_HEADERS)
+	$(CC) $(CFLAGS) -I$(AOB_VIEWER_DIR) -c -o $@ $<
+
 clean:
-	rm -f headhunter $(SDK_OBJS) $(SRC_OBJS)
+	rm -f headhunter aob_viewer $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS)

@@ -29,30 +29,26 @@ ahf_archive_t *ahf_open(const char *filepath)
         return NULL;
     }
 
-    uint32_t version, entry_count;
+    uint32_t version, entry_count, names_size;
     memcpy(&version, raw + 4, 4);
     memcpy(&entry_count, raw + 8, 4);
+    memcpy(&names_size, raw + 12, 4);
 
-    // Parse entries from offset 12
+    // Name table starts at offset 16
+    // Each entry: data_offset(4) + stored_size(4) + padding(4, always 0) + path(null-terminated, padded to 4)
     ahf_entry_t *entries = calloc(entry_count, sizeof(ahf_entry_t));
     if (!entries) { free(raw); return NULL; }
 
-    uint32_t off = 12;
+    uint32_t off = 16;
     for (uint32_t i = 0; i < entry_count; i++) {
-        if (off + 16 > file_size) break;
+        if (off + 12 > file_size) break;
 
         memcpy(&entries[i].offset, raw + off, 4);
         memcpy(&entries[i].stored_size, raw + off + 4, 4);
-        memcpy(&entries[i].original_size, raw + off + 8, 4);
+        entries[i].original_size = 0; // +8 is padding, always 0 on disk
 
-        // Path starts at off+16 (after 12-byte header + 4 zero bytes) or off+12
-        uint32_t path_start;
-        if (raw[off + 12] != 0)
-            path_start = off + 12;
-        else
-            path_start = off + 16;
-
-        // Find null terminator for path
+        // Path always starts at off+12 (after 12-byte entry header)
+        uint32_t path_start = off + 12;
         uint32_t path_end = path_start;
         while (path_end < file_size && raw[path_end] != 0)
             path_end++;

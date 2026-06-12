@@ -81,7 +81,8 @@ static int find_surf_subtag(const uint8_t *data, int offset, int total)
     (tag) == TAG('P','O','I','N') || \
     (tag) == TAG('I','N','D', 0x04) || \
     (tag) == TAG('E','E','O','F') || \
-    (tag) == TAG('D','A','T','A'))
+    (tag) == TAG('D','A','T','A') || \
+    (tag) == TAG('B','W','G','T'))
 
 static int find_known_tag(const uint8_t *data, int offset, int total)
 {
@@ -98,6 +99,8 @@ static int find_known_tag(const uint8_t *data, int offset, int total)
 // Returns the offset after the last consumed sub-tag.
 static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
 {
+    int texa_idx = 0;
+
     while (offset + 4 <= end) {
         uint32_t tag;
         memcpy(&tag, data + offset, 4);
@@ -117,9 +120,15 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
             offset += cnt * 12;
             for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
-                model->surf_vert_start[model->surface_count] = model->vertex_count;
-                model->surf_idx_start[model->surface_count] = model->index_count;
-                model->surf_bone[model->surface_count] = model->last_link_bone;
+                int si = model->surface_count;
+                model->surf_vert_start[si] = model->vertex_count;
+                model->surf_idx_start[si] = model->index_count;
+                model->surf_bone[si] = model->last_link_bone;
+                if (texa_idx < model->texa_count) {
+                    strncpy(model->surf_texture[si], model->texa_names[texa_idx], 63);
+                    model->surf_texture[si][63] = '\0';
+                    texa_idx++;
+                }
                 model->surface_count++;
             }
             continue;
@@ -247,9 +256,27 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             return offset;
 
         if (tag == TAG('T','E','X','A')) {
-            // TEXA: texture atlas name table — skip to next known sub-tag
-            int next = find_surf_subtag(data, offset, end);
-            if (next > 0) offset = next;
+            model->texa_count = 0;
+            texa_idx = 0;
+            // Skip count field (2 bytes) — its meaning varies
+            offset += 2;
+            // Extract null-terminated texture names
+            while (offset < end && model->texa_count < AOB_MAX_SURFACES) {
+                uint32_t probe;
+                if (offset + 4 > end) break;
+                memcpy(&probe, data + offset, 4);
+                // Stop at known sub-tags
+                if (IS_SURF_SUBTAG(probe) && probe != TAG('T','E','X','A'))
+                    break;
+                int slen = (int)strnlen((const char *)data + offset, end - offset);
+                if (slen < 3) { offset++; continue; }
+                int copy = slen;
+                if (copy > 63) copy = 63;
+                memcpy(model->texa_names[model->texa_count], data + offset, copy);
+                model->texa_names[model->texa_count][copy] = '\0';
+                model->texa_count++;
+                offset += slen + 1;
+            }
             continue;
         }
 
@@ -284,6 +311,8 @@ static int aob_node_push(AOBModel *model, AOBParseCtx *pc)
     int idx = model->node_count;
     AOBNode *n = &model->nodes[idx];
     memset(n, 0, sizeof(*n));
+    // Initialize local matrix to identity (nodes without 3DTM stay identity)
+    n->local_matrix[0] = 1; n->local_matrix[5] = 1; n->local_matrix[10] = 1;
     n->parent = -1;
     if (pc->cur >= 0) {
         // Link as child of current parent
@@ -340,6 +369,15 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
 // Compute world transforms for all nodes in the hierarchy.
 static void aob_compute_world(AOBModel *model)
 {
+    // Initialize bone table to identity
+    for (int i = 0; i < AOB_MAX_BONE_SLOTS; i++) {
+        model->bone_table[i][0] = 1;  model->bone_table[i][1] = 0;
+        model->bone_table[i][2] = 0;  model->bone_table[i][3] = 0;
+        model->bone_table[i][4] = 0;  model->bone_table[i][5] = 1;
+        model->bone_table[i][6] = 0;  model->bone_table[i][7] = 0;
+        model->bone_table[i][8] = 0;  model->bone_table[i][9] = 0;
+        model->bone_table[i][10]= 1;  model->bone_table[i][11]= 0;
+    }
     for (int i = 0; i < model->node_count; i++) {
         AOBNode *n = &model->nodes[i];
         if (n->parent < 0) {
@@ -348,11 +386,26 @@ static void aob_compute_world(AOBModel *model)
             mul_3x4(n->world_matrix, model->nodes[n->parent].world_matrix, n->local_matrix);
         }
     }
+    aob_bone_table_sync(model);
+}
+
+void aob_bone_table_sync(const AOBModel *model)
+{
+    if (!model) return;
+    for (int i = 0; i < model->node_count; i++) {
+        const AOBNode *n = &model->nodes[i];
+        if (!n->has_matrix) continue; // skip auxiliary nodes without 3DTM data
+        int slot = n->bone_slot;
+        if (slot >= 0 && slot < AOB_MAX_BONE_SLOTS)
+            memcpy((float*)model->bone_table[slot], n->world_matrix, sizeof(n->world_matrix));
+    }
 }
 
 int aob_load(const char *path, AOBModel *model)
 {
     memset(model, 0, sizeof(*model));
+    for (int i = 0; i < AOB_MAX_BONE_SLOTS; i++)
+        model->slot_to_node[i] = -1;
 
     if (!game_ahf_find_entry(path)) {
         fprintf(stderr, "[aob] not found: %s\n", path);
@@ -379,6 +432,8 @@ int aob_load(const char *path, AOBModel *model)
     AOBParseCtx pc;
     aob_parse_ctx_init(&pc);
     model->last_link_bone = -1;
+    model->link_count = 0;
+    model->link_index = 0;
 
     while (offset + 4 <= file_size) {
         uint32_t tag;
@@ -406,14 +461,6 @@ int aob_load(const char *path, AOBModel *model)
             // so geometry objects are independent from the skeleton.
             pc.cur = -1;
             aob_node_enter_child(model, &pc);
-            break;
-        }
-
-        case TAG('C','H','L','D'): {
-            // CHLD introduces a sibling node; skip the 2-byte bone index/flags
-            aob_node_leave(&pc);
-            aob_node_enter_child(model, &pc);
-            offset += 2;
             break;
         }
 
@@ -448,9 +495,24 @@ int aob_load(const char *path, AOBModel *model)
         }
 
         case TAG('T','R','E','E'): {
-            // TREE introduces a child bone/node — 8 bytes (transform index/flags)
+            // TREE starts a bone hierarchy. Payload: u16 pair_count (CHLD+3DTM pairs).
+            // The flat parser finds the embedded CHLD/3DTM sub-tags naturally.
+            // TREE is a structural container — it does not create its own bone node.
+            uint16_t count = 0;
+            buf_read(&count, 2, 1, data, &offset, file_size);
+            break;
+        }
+        
+        case TAG('C','H','L','D'): {
+            // CHLD introduces a sibling node (bone hierarchy)
+            aob_node_leave(&pc);
             aob_node_enter_child(model, &pc);
-            offset += 8;
+            uint16_t slot = 0;
+            buf_read(&slot, 2, 1, data, &offset, file_size);
+            int ni = pc.cur;
+            model->nodes[ni].bone_slot = (int)slot;
+            if (slot < AOB_MAX_BONE_SLOTS)
+                model->slot_to_node[slot] = ni;
             break;
         }
 
@@ -498,22 +560,35 @@ int aob_load(const char *path, AOBModel *model)
         case TAG('L','I','N','K'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
-            if (cnt > 0) {
-                uint32_t link_val = 0;
-                buf_read(&link_val, 4, 1, data, &offset, file_size);
-                model->last_link_bone = (int)(link_val & 0xFFFF);
-                offset += (cnt - 1) * 4;
+            model->link_count = (cnt < 64) ? cnt : 64;
+            model->link_index = 0;
+            for (int i = 0; i < model->link_count; i++) {
+                uint32_t val = 0;
+                buf_read(&val, 4, 1, data, &offset, file_size);
+                model->link_values[i] = val;
             }
+            // Skip any remaining entries beyond our array
+            if (cnt > 64)
+                offset += (cnt - 64) * 4;
+            // Set last_link_bone from first entry (backward compat)
+            if (cnt > 0)
+                model->last_link_bone = (int)(model->link_values[0] & 0xFFFF);
             break;
         }
 
         case TAG('S','U','R','F'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
+            // Use next LINK entry if available, else fall back to last_link_bone
+            int bone = model->last_link_bone;
+            if (model->link_index < model->link_count) {
+                bone = (int)(model->link_values[model->link_index] & 0xFFFF);
+                model->link_index++;
+            }
             for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
                 model->surf_vert_start[model->surface_count] = model->vertex_count;
                 model->surf_idx_start[model->surface_count] = model->index_count;
-                model->surf_bone[model->surface_count] = model->last_link_bone;
+                model->surf_bone[model->surface_count] = bone;
                 model->surface_count++;
             }
             break;
@@ -585,21 +660,22 @@ int aob_load(const char *path, AOBModel *model)
 
         case TAG('P','O','I','N'): {
             if (offset + 2 > file_size) break;
+            model->last_vert_start = model->vertex_count;
+
             uint8_t vc_byte = data[offset];
             uint8_t cc_byte = data[offset + 1];
+            model->cc_byte = cc_byte;
 
-            uint16_t vert_count, comp_count;
-            int data_off;
+            uint16_t vert_count = 0, comp_count = 0;
+            int data_off = offset;
 
             if (cc_byte == 0 && vc_byte > 0 && vc_byte <= 128) {
                 vert_count = vc_byte;
-                comp_count = cc_byte;
+                comp_count = 0;
                 data_off = offset + 2;
             } else {
                 uint16_t mode = 0;
                 buf_read(&mode, 2, 1, data, &offset, file_size);
-                vert_count = 0;
-                comp_count = 0;
                 data_off = offset;
                 if (mode != 0) {
                     if (mode == 4) {
@@ -643,7 +719,6 @@ int aob_load(const char *path, AOBModel *model)
                 model->vertices[model->vertex_count].z = vals[2];
                 model->vertex_count++;
             }
-            // Advance past vertex data to next tag
             int consumed = vert_count * stride;
             offset = data_off + consumed;
             break;
@@ -670,6 +745,13 @@ int aob_load(const char *path, AOBModel *model)
             }
             if (sub_start < 0) { offset = raw_start; break; }
             offset = parse_surf_subtags(data, sub_start, file_size, model);
+            // Assign textures from TEXA table to surfaces still missing names
+            for (int i = 0; i < model->surface_count && i < model->texa_count; i++) {
+                if (model->surf_texture[i][0] == '\0') {
+                    strncpy(model->surf_texture[i], model->texa_names[i], 63);
+                    model->surf_texture[i][63] = '\0';
+                }
+            }
             break;
         }
 
@@ -677,11 +759,62 @@ int aob_load(const char *path, AOBModel *model)
         case TAG('D','A','T','A'):
             goto done;
 
-        // Bone weight data — per-vertex skinning (format unknown, skip)
+        // Per-vertex bone weights (BWGT)
+        case TAG('B','W','G','T'): {
+            uint16_t cnt = 0;
+            if (!buf_read(&cnt, 2, 1, data, &offset, file_size)) break;
+            int vert_offset = model->vertex_count - cnt;
+            if (vert_offset < 0) vert_offset = 0;
+            int base = (uint16_t)model->cc_byte;
+
+            for (uint16_t i = 0; i < cnt; i++) {
+                int vi = vert_offset + i;
+                if (vi < 0 || vi >= AOB_MAX_VERTICES) {
+                    // Skip this entry in stream
+                    uint16_t skip_idx;
+                    buf_read(&skip_idx, 2, 1, data, &offset, file_size);
+                    offset += 4; // weight
+                    uint16_t child_cnt = 0;
+                    buf_read(&child_cnt, 2, 1, data, &offset, file_size);
+                    offset += child_cnt * (2 + 4);
+                    continue;
+                }
+
+                uint16_t bone_idx;
+                if (!buf_read(&bone_idx, 2, 1, data, &offset, file_size)) break;
+                float weight;
+                if (!buf_read(&weight, 4, 1, data, &offset, file_size)) break;
+                uint16_t child_cnt;
+                if (!buf_read(&child_cnt, 2, 1, data, &offset, file_size)) break;
+
+                AOBVertexBone *vb = &model->vert_bones[vi];
+                uint8_t infl = 0;
+                if (infl < AOB_MAX_BONE_INFLUENCES) {
+                    vb->indices[infl] = bone_idx;
+                    vb->weights[infl] = weight;
+                    infl++;
+                }
+
+                for (uint16_t j = 0; j < child_cnt; j++) {
+                    if (infl >= AOB_MAX_BONE_INFLUENCES) {
+                        offset += 2 + 4;
+                        continue;
+                    }
+                    uint16_t child_bone;
+                    if (!buf_read(&child_bone, 2, 1, data, &offset, file_size)) break;
+                    float child_weight;
+                    if (!buf_read(&child_weight, 4, 1, data, &offset, file_size)) break;
+                    vb->indices[infl] = (uint16_t)(base + child_bone);
+                    vb->weights[infl] = child_weight;
+                    infl++;
+                }
+                vb->count = infl;
+            }
+            break;
+        }
+
+        // BONE section marker — no payload
         case TAG('B','O','N','E'): {
-            // Skip past BONE payload by scanning to next known tag
-            int next = find_known_tag(data, offset, file_size);
-            if (next > offset) offset = next;
             break;
         }
 
@@ -833,6 +966,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
 void aob_render_skinned(const AOBModel *model)
 {
     if (model->vertex_count == 0) return;
+    float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 
     for (int si = 0; si < model->surface_count; si++) {
         int idx_start = model->surf_idx_start[si];
@@ -847,11 +981,9 @@ void aob_render_skinned(const AOBModel *model)
         if (idx_count < 3) continue;
 
         const float *m;
-        float identity[12] = {
-            1,0,0,0, 0,1,0,0, 0,0,1,0
-        };
-        if (bone >= 0 && bone < model->node_count)
-            m = model->nodes[bone].world_matrix;
+        int bni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
+        if (bni >= 0 && bni < model->node_count)
+            m = model->nodes[bni].world_matrix;
         else
             m = identity;
 
@@ -867,13 +999,33 @@ void aob_render_skinned(const AOBModel *model)
             int vi = model->indices[i];
             if (vi < 0 || vi >= model->vertex_count) continue;
 
-            float x = model->vertices[vi].x;
-            float y = model->vertices[vi].y;
-            float z = model->vertices[vi].z;
-            float tx = m[0]*x + m[4]*y + m[8]*z + m[3];
-            float ty = m[1]*x + m[5]*y + m[9]*z + m[7];
-            float tz = m[2]*x + m[6]*y + m[10]*z + m[11];
+            float bx = model->vertices[vi].x;
+            float by = model->vertices[vi].y;
+            float bz = model->vertices[vi].z;
+            float tx, ty, tz;
 
+            const AOBVertexBone *vb = &model->vert_bones[vi];
+            if (vb->count > 0) {
+                tx = 0; ty = 0; tz = 0;
+                for (int j = 0; j < vb->count && j < AOB_MAX_BONE_INFLUENCES; j++) {
+                    uint16_t slot = vb->indices[j];
+                    float w = vb->weights[j];
+                    int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
+                    const float *bm;
+                    if (ni >= 0 && ni < model->node_count)
+                        bm = model->nodes[ni].world_matrix;
+                    else
+                        bm = identity;
+                    tx += w * (bm[0]*bx + bm[4]*by + bm[8]*bz + bm[3]);
+                    ty += w * (bm[1]*bx + bm[5]*by + bm[9]*bz + bm[7]);
+                    tz += w * (bm[2]*bx + bm[6]*by + bm[10]*bz + bm[11]);
+                }
+            } else {
+                tx = m[0]*bx + m[4]*by + m[8]*bz + m[3];
+                ty = m[1]*bx + m[5]*by + m[9]*bz + m[7];
+                tz = m[2]*bx + m[6]*by + m[10]*bz + m[11];
+            }
+            
             float u = 0, v = 0;
             if (vi < model->uv_count) {
                 u = model->uvs[vi].u;
@@ -961,10 +1113,10 @@ void aob_render_wireframe_gl(const AOBModel *model)
         int idx_count = model->surf_idx_count[si];
         if (idx_count < 3) continue;
 
+        int bone = model->surf_bone[si];
         const float *m;
-        int ni = model->surf_bone[si];
-        if (ni >= 0 && ni < model->node_count)
-            m = model->nodes[ni].world_matrix;
+        if (bone >= 0 && bone < model->node_count)
+            m = model->nodes[bone].world_matrix;
         else
             m = identity;
 
@@ -975,12 +1127,32 @@ void aob_render_wireframe_gl(const AOBModel *model)
         for (int i = idx_start; i < idx_end; i++) {
             int vi = model->indices[i];
             if (vi < 0 || vi >= model->vertex_count) continue;
-            float x = model->vertices[vi].x;
-            float y = model->vertices[vi].y;
-            float z = model->vertices[vi].z;
-            float tx = m[0]*x + m[4]*y + m[8]*z  + m[3];
-            float ty = m[1]*x + m[5]*y + m[9]*z  + m[7];
-            float tz = m[2]*x + m[6]*y + m[10]*z + m[11];
+            float bx = model->vertices[vi].x;
+            float by = model->vertices[vi].y;
+            float bz = model->vertices[vi].z;
+            float tx, ty, tz;
+
+            const AOBVertexBone *vb = &model->vert_bones[vi];
+            if (vb->count > 0) {
+                tx = 0; ty = 0; tz = 0;
+                for (int j = 0; j < vb->count && j < AOB_MAX_BONE_INFLUENCES; j++) {
+                    uint16_t slot = vb->indices[j];
+                    float w = vb->weights[j];
+                    int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
+                    const float *bm;
+                    if (ni >= 0 && ni < model->node_count)
+                        bm = model->nodes[ni].world_matrix;
+                    else
+                        bm = identity;
+                    tx += w * (bm[0]*bx + bm[4]*by + bm[8]*bz + bm[3]);
+                    ty += w * (bm[1]*bx + bm[5]*by + bm[9]*bz + bm[7]);
+                    tz += w * (bm[2]*bx + bm[6]*by + bm[10]*bz + bm[11]);
+                }
+            } else {
+                tx = m[0]*bx + m[4]*by + m[8]*bz + m[3];
+                ty = m[1]*bx + m[5]*by + m[9]*bz + m[7];
+                tz = m[2]*bx + m[6]*by + m[10]*bz + m[11];
+            }
             glVertex3f(tx, ty, tz);
         }
         glEnd();

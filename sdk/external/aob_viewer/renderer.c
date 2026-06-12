@@ -1,0 +1,314 @@
+/*
+ * renderer.c — OpenGL mesh upload, draw, camera maths
+ */
+
+#include "renderer.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+#define GL_GLEXT_PROTOTYPES 1
+#include <GL/gl.h>
+#include <GL/glext.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+/* ── Upload ──────────────────────────────────────────────────────────────── */
+
+/* Interleaved vertex layout sent to GPU:
+   [x,y,z, u,v, r,g,b,a]   (9 × float = 36 bytes)
+*/
+typedef struct { float x,y,z, u,v, r,g,b,a; } gl_vert_t;
+
+static void argb_to_rgba(uint32_t argb, float *r, float *g, float *b, float *a)
+{
+    *a = ((argb >> 24) & 0xFF) / 255.0f;
+    *r = ((argb >> 16) & 0xFF) / 255.0f;
+    *g = ((argb >>  8) & 0xFF) / 255.0f;
+    *b = ((argb      ) & 0xFF) / 255.0f;
+}
+
+static void upload_surface(aob_gl_mesh_t *mesh,
+                            const aob_surface_t *surf)
+{
+    if (surf->n_vertices == 0 || surf->n_indices == 0) return;
+
+    /* Build interleaved buffer */
+    gl_vert_t *vbuf = (gl_vert_t *)malloc(
+        (size_t)surf->n_vertices * sizeof(gl_vert_t));
+    if (!vbuf) return;
+
+    for (int i = 0; i < surf->n_vertices; i++) {
+        const aob_vertex_t *v = &surf->vertices[i];
+        vbuf[i].x = v->x; vbuf[i].y = v->y; vbuf[i].z = v->z;
+        vbuf[i].u = v->u; vbuf[i].v = v->v;
+        argb_to_rgba(v->argb,
+                     &vbuf[i].r, &vbuf[i].g, &vbuf[i].b, &vbuf[i].a);
+    }
+
+    glGenVertexArrays(1, &mesh->vao);
+    glGenBuffers(1, &mesh->vbo);
+    glGenBuffers(1, &mesh->ebo);
+
+    glBindVertexArray(mesh->vao);
+
+    glBindBuffer(GL_ARRAY_BUFFER, mesh->vbo);
+    glBufferData(GL_ARRAY_BUFFER,
+                 (GLsizeiptr)(surf->n_vertices * sizeof(gl_vert_t)),
+                 vbuf, GL_STATIC_DRAW);
+
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh->ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                 (GLsizeiptr)(surf->n_indices * sizeof(uint16_t)),
+                 surf->indices, GL_STATIC_DRAW);
+
+    /* Attribute 0: position (xyz) */
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE,
+                          sizeof(gl_vert_t), (void*)0);
+
+    /* Attribute 1: UV */
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE,
+                          sizeof(gl_vert_t), (void*)(3 * sizeof(float)));
+
+    /* Attribute 2: colour */
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE,
+                          sizeof(gl_vert_t), (void*)(5 * sizeof(float)));
+
+    glBindVertexArray(0);
+    free(vbuf);
+
+    mesh->n_indices    = surf->n_indices;
+    mesh->texture_id   = 0; /* textures not loaded yet */
+    strncpy(mesh->texture_name, surf->texture, AOB_NAME_LEN - 1);
+    mesh->colour[0] = mesh->colour[1] = mesh->colour[2] = mesh->colour[3] = 1.0f;
+}
+
+int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
+{
+    memset(scene, 0, sizeof(*scene));
+
+    /* Per-surface meshes */
+    for (int oi = 0; oi < model->n_objects; oi++) {
+        const aob_object_t *obj = &model->objects[oi];
+        float alpha = obj->alpha / 255.0f;
+        for (int si = 0; si < obj->n_surfaces; si++) {
+            if (scene->n_meshes >= MAX_GL_MESHES) break;
+            aob_gl_mesh_t *mesh = &scene->meshes[scene->n_meshes];
+            upload_surface(mesh, &obj->surfaces[si]);
+            if (mesh->n_indices > 0) {
+                mesh->colour[3] = alpha;
+                scene->n_meshes++;
+            }
+        }
+    }
+
+    /* Fallback: merged all-vertices mesh (for models without per-surface data) */
+    if (model->total_vertices > 0 && model->total_indices > 0) {
+        gl_vert_t *vbuf = (gl_vert_t *)malloc(
+            (size_t)model->total_vertices * sizeof(gl_vert_t));
+        if (vbuf) {
+            for (int i = 0; i < model->total_vertices; i++) {
+                const aob_vertex_t *v = &model->all_vertices[i];
+                vbuf[i].x = v->x; vbuf[i].y = v->y; vbuf[i].z = v->z;
+                vbuf[i].u = v->u; vbuf[i].v = v->v;
+                argb_to_rgba(v->argb,
+                             &vbuf[i].r, &vbuf[i].g,
+                             &vbuf[i].b, &vbuf[i].a);
+            }
+            glGenVertexArrays(1, &scene->fallback_vao);
+            glGenBuffers(1, &scene->fallback_vbo);
+            glGenBuffers(1, &scene->fallback_ebo);
+            glBindVertexArray(scene->fallback_vao);
+            glBindBuffer(GL_ARRAY_BUFFER, scene->fallback_vbo);
+            glBufferData(GL_ARRAY_BUFFER,
+                         (GLsizeiptr)(model->total_vertices * sizeof(gl_vert_t)),
+                         vbuf, GL_STATIC_DRAW);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, scene->fallback_ebo);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                         (GLsizeiptr)(model->total_indices * sizeof(uint32_t)),
+                         model->all_indices, GL_STATIC_DRAW);
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE,
+                                  sizeof(gl_vert_t), (void*)0);
+            glEnableVertexAttribArray(1);
+            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE,
+                                  sizeof(gl_vert_t), (void*)(3*sizeof(float)));
+            glEnableVertexAttribArray(2);
+            glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE,
+                                  sizeof(gl_vert_t), (void*)(5*sizeof(float)));
+            glBindVertexArray(0);
+            free(vbuf);
+            scene->fallback_n_indices = (int)model->total_indices;
+            scene->has_fallback = 1;
+        }
+    }
+
+    printf("renderer_upload: %d meshes uploaded, fallback=%d (%d verts, %d idx)\n",
+           scene->n_meshes, scene->has_fallback,
+           model->total_vertices, model->total_indices);
+    return 1;
+}
+
+void renderer_free(aob_scene_t *scene)
+{
+    for (int i = 0; i < scene->n_meshes; i++) {
+        aob_gl_mesh_t *m = &scene->meshes[i];
+        if (m->vao) glDeleteVertexArrays(1, &m->vao);
+        if (m->vbo) glDeleteBuffers(1, &m->vbo);
+        if (m->ebo) glDeleteBuffers(1, &m->ebo);
+    }
+    if (scene->has_fallback) {
+        glDeleteVertexArrays(1, &scene->fallback_vao);
+        glDeleteBuffers(1, &scene->fallback_vbo);
+        glDeleteBuffers(1, &scene->fallback_ebo);
+    }
+    memset(scene, 0, sizeof(*scene));
+}
+
+/* ── Draw ────────────────────────────────────────────────────────────────── */
+
+void renderer_draw(const aob_scene_t *scene, unsigned int shader,
+                   const float mvp[16])
+{
+    /* Set MVP uniform */
+    int loc = glGetUniformLocation(shader, "uMVP");
+    if (loc >= 0)
+        glUniformMatrix4fv(loc, 1, GL_FALSE, mvp);
+
+    if (scene->n_meshes > 0) {
+        for (int i = 0; i < scene->n_meshes; i++) {
+            const aob_gl_mesh_t *m = &scene->meshes[i];
+            if (!m->vao || m->n_indices == 0) continue;
+
+            /* Per-mesh colour tint */
+            int cloc = glGetUniformLocation(shader, "uColour");
+            if (cloc >= 0)
+                glUniform4fv(cloc, 1, m->colour);
+
+            glBindVertexArray(m->vao);
+            glDrawElements(GL_TRIANGLE_STRIP, m->n_indices,
+                           GL_UNSIGNED_SHORT, 0);
+        }
+    } else if (scene->has_fallback) {
+        float white[4] = {1,1,1,1};
+        int cloc = glGetUniformLocation(shader, "uColour");
+        if (cloc >= 0) glUniform4fv(cloc, 1, white);
+        glBindVertexArray(scene->fallback_vao);
+        glDrawElements(GL_TRIANGLE_STRIP, scene->fallback_n_indices,
+                       GL_UNSIGNED_INT, 0);
+    }
+    glBindVertexArray(0);
+}
+
+/* ── Maths ───────────────────────────────────────────────────────────────── */
+
+void mat4_identity(float m[16])
+{
+    memset(m, 0, 64);
+    m[0]=m[5]=m[10]=m[15]=1.0f;
+}
+
+void mat4_multiply(const float a[16], const float b[16], float out[16])
+{
+    float tmp[16];
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            tmp[r + c*4] = 0.0f;
+            for (int k = 0; k < 4; k++)
+                tmp[r + c*4] += a[r + k*4] * b[k + c*4];
+        }
+    memcpy(out, tmp, 64);
+}
+
+void mat4_perspective(float fovy_deg, float aspect,
+                      float znear, float zfar, float out[16])
+{
+    mat4_identity(out);
+    float f = 1.0f / tanf(fovy_deg * (float)M_PI / 360.0f);
+    out[0]  =  f / aspect;
+    out[5]  =  f;
+    out[10] = -(zfar + znear) / (zfar - znear);
+    out[11] = -1.0f;
+    out[14] = -(2.0f * zfar * znear) / (zfar - znear);
+    out[15] =  0.0f;
+}
+
+static float v3dot(const float a[3], const float b[3])
+{ return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; }
+
+static void v3cross(const float a[3], const float b[3], float o[3])
+{
+    o[0]=a[1]*b[2]-a[2]*b[1];
+    o[1]=a[2]*b[0]-a[0]*b[2];
+    o[2]=a[0]*b[1]-a[1]*b[0];
+}
+
+static void v3norm(float v[3])
+{
+    float l = sqrtf(v3dot(v,v));
+    if (l > 1e-8f) { v[0]/=l; v[1]/=l; v[2]/=l; }
+}
+
+void mat4_lookat(const float eye[3], const float center[3],
+                 const float up[3], float out[16])
+{
+    float f[3] = { center[0]-eye[0], center[1]-eye[1], center[2]-eye[2] };
+    v3norm(f);
+    float s[3]; v3cross(f, up, s); v3norm(s);
+    float u[3]; v3cross(s, f, u);
+    mat4_identity(out);
+    out[0]=s[0]; out[4]=s[1]; out[8] =s[2];
+    out[1]=u[0]; out[5]=u[1]; out[9] =u[2];
+    out[2]=-f[0];out[6]=-f[1];out[10]=-f[2];
+    out[12]=-v3dot(s,eye);
+    out[13]=-v3dot(u,eye);
+    out[14]= v3dot(f,eye);
+}
+
+/* ── Camera ──────────────────────────────────────────────────────────────── */
+
+void camera_init(aob_camera_t *cam, const aob_model_t *model)
+{
+    /* Centre on bounding box */
+    cam->pos[0] = (model->bbox_min[0] + model->bbox_max[0]) * 0.5f;
+    cam->pos[1] = (model->bbox_min[1] + model->bbox_max[1]) * 0.5f;
+    cam->pos[2] = (model->bbox_min[2] + model->bbox_max[2]) * 0.5f;
+
+    float dx = model->bbox_max[0] - model->bbox_min[0];
+    float dy = model->bbox_max[1] - model->bbox_min[1];
+    float dz = model->bbox_max[2] - model->bbox_min[2];
+    float size = sqrtf(dx*dx + dy*dy + dz*dz);
+    cam->dist  = (size < 1e-3f) ? 200.0f : size * 1.5f;
+    cam->yaw   = 0.0f;
+    cam->pitch = -0.3f;
+}
+
+void camera_matrix(const aob_camera_t *cam, int w, int h, float out[16])
+{
+    /* Orbit camera: eye orbits around cam->pos at cam->dist */
+    float cy = cosf(cam->yaw),   sy = sinf(cam->yaw);
+    float cp = cosf(cam->pitch), sp = sinf(cam->pitch);
+
+    float eye[3] = {
+        cam->pos[0] + cam->dist * cy * cp,
+        cam->pos[1] + cam->dist * sp,
+        cam->pos[2] + cam->dist * sy * cp,
+    };
+    float up[3] = { 0, 1, 0 };
+
+    float proj[16], view[16];
+    float aspect = (h > 0) ? (float)w / (float)h : 1.0f;
+    float far_plane = cam->dist * 10.0f;
+    if (far_plane < 1000.0f) far_plane = 1000.0f;
+
+    mat4_perspective(60.0f, aspect, 0.1f, far_plane, proj);
+    mat4_lookat(eye, cam->pos, up, view);
+    mat4_multiply(proj, view, out);
+}

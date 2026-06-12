@@ -4,6 +4,7 @@
 
 ```sh
 make -j$(nproc) && ./headhunter
+make -j$(nproc) && ./aob_viewer "/home/robino/Coding/Reverse Engineering/Headhunter/pc_port/dump/analyse/JACK.AOB"
 ```
 
 Requires `libsdl2-dev`, `libgl-dev` (pkg-config resolved). C11.
@@ -46,19 +47,79 @@ Extract AHF: `tools/unpack_ahf.py <file.AHF> [outdir]`
 ### Vertex format (POIN)
 - **All vertices have stride 16** (4 floats x,y,z,w). The 4th float (w) is padding/ignored.
 - **cc=0**: simple mode with vc_byte ≤ 128. Uses 4-float stride despite `comp` defaulting to 3 — **bug was `comp=3` giving stride 12, causing every vertex after the first to read `(w_n-1, x_n, y_n)` instead of `(x_n, y_n, z_n)`**. Fixed by changing default comp to 4.
-- **cc=1**: complex mode, also stride 16 (4 floats). ELSE branch misreads the format — needs separate fix.
+- **cc=1**: complex mode, also stride 16 (4 floats). ELSE branch handles mode/formats correctly — JACKHALFACTION.AOB (cc=1) parses 1228 vertices.
 - **SIND indices are ABSOLUTE** — they reference into the global vertex buffer shared across all OBJS in the file, not local to each OBJS group.
 - **OBJS without POIN** share vertices from the last POIN in the same file. Only 2 POINs in JACK.AOB (121+106=227 verts total); Casio surfaces have no POIN and reference Wp_Spas vertices.
 
-### Bone hierarchy
-- All 23 bones are at root level (parent=-1). TREE creates root, CHLD leaves + enters sibling. World transform = local matrix (no parent accumulation).
-- LINK values: Goggles=0x00790006 (bone 6), Wp_Spas_Second=0x006a000a (bone 10), All_CasioWatch=0x006b0009 (bone 9). Bone index is lower 16 bits.
-- HalfAction_Body uses LINK cnt=20 for skinned geometry.
+### Bone hierarchy & Skinning
+
+**Node creation** — TREE reads u16 slot and creates a root node; CHLD reads u16 slot and creates a sibling. Payload: u16 slot + 6 bytes pad (total 8 bytes, despite Ghidra showing 28-byte blocks).
+
+**Slot architecture** — Each node gets a `bone_slot` from the TREE/CHLD payload. Multiple nodes may share the same slot (JACKHALFACTION.AOB: 14 nodes share slot 0, 15 share slot 1, 2 share slot 3, 1 has slot 23). `slot_to_node[]` provides a deterministic 1:1 mapping — the last CHLD/TREE with a given slot wins. Matrices from 3DTM tags are stored in node `local_matrix` (48 bytes, row-major 3×4, no transpose needed — direct memcpy).
+
+**Bone table** (`AOBModel.bone_table[512][12]`) — initialized to identity during load. Populated from node world matrices. Because multiple nodes share slots, bone_table entries are "last-write-wins". The renderer uses `slot_to_node → node.world_matrix` for BWGT skinning (bypassing bone_table slot collisions).
+
+**BWGT (Bone Weights, tag 0x11)** — u16 count, then per-vertex entries of uint16 bone-slot indices + float weights (16 bytes each). Max 4 influences per vertex. Weight sums = 1.0. JACKHALFACTION.AOB: 244/1228 vertices weighted, max 4 influences. BWGT bone slots not in `slot_to_node` (e.g. 71, 43, 64, …) fall back to identity transforms — they act as "blend targets" for smooth skin deformation where no explicit 3DTM matrix exists.
+
+**LINK bone slots vs. node indices** — LINK entries' low 16 bits are BONE SLOTS (matching CHLD/3DTM pair indices), NOT node array indices. The non-skinned surface fallback in `aob_render_skinned` and `obj_render_opaque_skinned` must use `slot_to_node[bone]` to find the correct node, never `nodes[bone]` directly. Using `nodes[bone]` caused garbled geometry for unweighted vertices (984 out of 1228 in JACKHALFACTION) because bone slot 0 maps to node 22 (not node 0), etc.
+
+**LINK tag** — u16 cnt + cnt × u32 entries. LINK stores all entries in `link_values[64]`. SURF tags consume one LINK entry via `link_index`, assigning the bone index (low 16 bits) to all surfaces in that group. JACKHALFACTION.AOB: LINK cnt=20 for HalfAction_Body skinned geometry. Goggles uses LINK 0x00790006 (bone 6), Wp_Spas uses 0x006a000a (bone 10), All_CasioWatch uses 0x006b0009 (bone 9).
+
+**Animation** — `obj_update_anim()` writes keyframe data to `AOBNode.local_matrix`. World matrices are recomputed in `object.c` and `game_main.c` (browser), then `aob_bone_table_sync()` is called to keep bone_table in sync.
 
 ### JACK.AOB vs JACKHALFACTION.AOB
 - **JACK.AOB** (22KB) is ONLY accessories (Goggles, Wp_Spas_Second, All_CasioWatch). Not a standalone model.
-- **JACKHALFACTION.AOB** (212KB) has the full body mesh: HalfAction_Body, All_Head, All_Shoe_Left/Right, All_CheapShadow, Goggles_Head, All_Shades, Action_Belt, Action_Holster, plus weapons (Wp_Spas, Wp_Mp5, Wp_BlackGuardian, etc.).
-- The browser viewer loads JACK.AOB via J key — shows only accessories.
+- **JACKHALFACTION.AOB** (212KB) has the full body mesh: HalfAction_Body (skinned, 20 LINK entries, 45 surfaces, 1228 vertices), All_Head, All_Shoe_Left/Right, All_CheapShadow, Goggles_Head, All_Shades, Action_Belt, Action_Holster, plus weapons (Wp_Spas, Wp_Mp5, Wp_BlackGuardian, etc.).
+- The browser viewer loads JACKHALFACTION.AOB via J key (from HERO.AHF) — full body mesh with multi-bone skinning.
+
+## BSPG Format & 27 Sub-Object Tags
+
+The BSPG section in ASW files stores collision geometry metadata. It has a two-part structure:
+
+### BSPG Header
+- `u16 sub_count` — number of BSP sub-objects
+- `u16 type_count` — number of type-index u16s following the header
+- `u16 type_indices[type_count]` — type identifiers
+
+### Payload (two formats)
+1. **Tagged format** — sub-objects use the 27-entry FourCC dispatch from `FUN_8c0bdd40` (found in the Dreamcast binary at 0x8C13DBEC). Each sub-object starts with a 4-byte tag, payload is read by the dispatch parser, ends with `OBJE` tag.
+2. **Compact format** — starts with `sub_count` u16 resource/vertex-offset indices, then packed collision data (format TBD).
+
+### 27 Dispatch Tags (FUN_8c0bdd40)
+
+Extracted from the Dreamcast binary string pool at 0x8C13DBEC (108 bytes of pointers + strings):
+
+|Idx|Tag|Case |Description|
+|---|-----|------|-----------|
+| 0 |NAME | 0x00 | Object name string |
+| 1 |OBLI | 0x01 | Oblique/transform data |
+| 2 |ALPA | 0x02 | Alpha/transparency (1 byte) |
+| 3 |SHAD | 0x03 | Shadow data (u16 + conditional u16) |
+| 4 |2DOB | 0x04 | 2D object |
+| 5 |3DND | 0x05 | 3D node flag clear |
+| 6 |2DND | 0x06 | 2D node flag set |
+| 7 |2DPS | 0x07 | 2D polygon strip (12 bytes) |
+| 8 |LINK | 0x08 | Surface/bone index list (u16 count + u32[]) |
+| 9 |UVVE | 0x09 | UV vertex data (8-byte entries) |
+|10 |UVAN | 0x0A | UV animation |
+|11 |ARGB | 0x0B | Alpha RGB color (u16 count + u32[]) |
+|12 |NVER | 0x0C | Normal vectors (u16 count + float[][3]) |
+|13 |NLNK | 0x0D | Normal link (u16 count + u32[]) |
+|14 |NOLK | 0x0E | Normal lookup (u16 count + u32[]) |
+|15 |POIN | 0x0F | Vertex positions (u16 count + float[][3]) |
+|16 |BPNT | 0x10 | Bone point positions |
+|17 |BWGT | 0x11 | Bone weights (16-byte bone-weight entries) |
+|18 |BLNK | 0x12 | Bone link (u16 count + u32[]) |
+|19 |SURF | 0x13 | Surface descriptors (16-byte entries) |
+|20 |SURS | 0x14 | Surface sub-data |
+|21 |MIXS | 0x15 | Mix surface |
+|22 |C2NI | 0x16 | C2 normal index (unsupported) |
+|23 |N2CI | 0x17 | Normal→C2 index (unsupported) |
+|24 |OBJE | 0x18 | Object entry marker (terminator) |
+|25 |COLA | 0x19 | Collision data (0xf8-byte struct) |
+|26 |VALP | 0x1A | Value palette (no-op) |
+
+The dispatch is implemented in `asw_loader.c` via `bspg_parse_subobj_stream()` and the `bspg_sub_tags[27]` array.
 
 ## Conventions & Gotchas
 
@@ -74,11 +135,13 @@ Extract AHF: `tools/unpack_ahf.py <file.AHF> [outdir]`
 - `aob_render()` now calls `aob_render_with_matrix(identity)` for backward compat.
 - AOB browser viewer has a 48-slot model cache (`browser_get_aob`/`browser_clear_aob_cache`) — avoids reloading the entire model from AHF archive each frame. Entry list cached in `cache_browser_list()`; `browser_get_aob` loads + caches per-path on first access.
 - **Matrix format**: 3×4 row-major (3 rows × 4 columns), translation at `m[3]`, `m[7]`, `m[11]`. Vertex transform: `v' = v × M` (row-vector on left). Duplicate `mul_3x4` in both `aob_loader.c` and `object.c` — keep both in sync. Fixed a bug where `mul_3x4` computed `b*a` instead of `a*b` (wrong parent×child composition), causing bone world transforms to be incorrect with non-identity parent rotation.
-- **Vertex stride = 16**: All POIN vertices have 4 floats (x,y,z,w) regardless of cc_byte. The `comp` default was `3` giving stride 12 — fixed to `4` (stride 16) in both `aob_loader.c` POIN handlers (main loop and `parse_surf_subtags`). The 4th float is read but ignored (`vals[3]`).
-- **JACK.AOB is accessories only** (22KB, goggles+gun+watch). Full body mesh is in JACKHALFACTION.AOB (212KB) with 23 bones, `HalfAction_Body` (skinned, 20 LINK entries), `All_Head`, `All_Shades`, `Action_Belt`, weapons, etc.
-- **JACKHALFACTION.AOB POINs use cc=1** (4-component mode). The ELSE branch misparses these — reads vc/cc bytes as a "mode word", then garbage for vert/comp counts. Needs fixing to handle cc=1 as direct 4-float data.
+- **Vertex stride**: Mode 0 (simple, cc=0, vc≤128) uses 3 floats (xyz, 12 bytes). Complex mode (cc>0) uses `comp_count` from the tag data. The `comp` default for simple mode is 3, giving stride 12 — confirmed by Dreamcast vertex data; the 4th float (w) is not stored inline. See `docs/formats.md#aob--3d2d-object-model`.
+- **JACK.AOB is accessories only** (22KB, goggles+gun+watch). Full body mesh is in JACKHALFACTION.AOB (212KB) with 32 nodes, `HalfAction_Body` (skinned, 20 LINK entries, 1228 vertices, 244 weighted), `All_Head`, `All_Shades`, `Action_Belt`, weapons, etc.
+- **J key loads JACKHALFACTION.AOB** from HERO.AHF (line 597), not JACK.AOB. Uses `aob_render_skinned` with BWGT per-vertex weights.
 - **Post-render hook** (`kmySetPostRenderHook` in kamui2) runs after `render_contexts()` but before swap. Used for bone overlay (B key) and AOB wireframe thumbnails in Combined mode (R key). Both use immediate GL — safe because contexts are already flushed.
 - **Animation parser** (`src/aoa_loader.c`): `MANI`, `ANIM`, `LOOP` tags belong to `.AOA`/`.AIA` format, not AOB. `aoa_parse_iani()` handles IANI container (`.AIA` files); `aoa_parse()` handles AOA_ container (`.AOA` files with multiple ANIM clips). DATA sections contain tagged records: `ANGL` (bone rotation + translation as quaternion), `POS2` (position), `HGT_` (height). Added to `SRC_OBJS` in Makefile.
+- **Animation wire-up** (`object.c`): `obj_play_anim()` loads AOA/AIA via `aoa_parse`/`aoa_parse_iani` and caches in `GameObject.anim`. `obj_update_anim()` advances time, interpolates keyframes with SLERP, and writes to `AOBNode.local_matrix`. `objman_update_all()` calls it per-frame for non-static objects, then recomputes world matrices via parent chain. Auto-load: `objman_create_from_aob()` tries matching `.AOA`/`.AIA` (same basename as `.AOB`).
+- **Browser animation** (`game_main.c`): single-AOB viewer mode auto-loads matching AOA for the current entry and advances per-frame. `M` toggles play/pause (level scene), `N` cycles clips.
 - **BSPG format** (`src/asw_loader.c`): BSPG header is two u16s (`sub_obj_count`, `type_count`) followed by `type_count * u16` type indices and per-object data. The 27-entry sub-type dispatch table from `FUN_8c0bdd40` is needed for full parsing. The BSPG → BSPT → GBSP hierarchy forms the collision geometry. `bspg_parse()` reads the header; the payload is still skipped until the dispatch table is extracted from the Dreamcast binary.
 
 ## Controls (runtime)
@@ -90,7 +153,9 @@ Extract AHF: `tools/unpack_ahf.py <file.AHF> [outdir]`
 | R | Toggle PVR grid / AOB viewer / combined |
 | L | Switch browser ↔ level scene |
 | A | Load first .ASW from current archive |
-| J | Load JACK.AOB (browser: inspect bone hierarchy; level: place at scene center) |
+| J | Load JACKHALFACTION.AOB (browser: inspect bone hierarchy; level: place at scene center) |
 | B | Toggle bone hierarchy overlay (AOB viewer) |
 | S / UP / DOWN | Play / cycle .ADP sounds |
+| M | Toggle animation play/pause (level scene) |
+| N | Cycle animation clip on first animated object (level scene) |
 | Mouse drag / Scroll | Orbit / dolly zoom |

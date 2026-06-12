@@ -55,8 +55,122 @@
 #define TAG_SURE ASW_TAG('S','U','R','E')
 #define TAG_SLEN ASW_TAG('S','L','E','N')
 
+// Texture atlas (used in IND\x04 geometry blocks)
+#define TAG_TEXA ASW_TAG('T','E','X','A')
+
 // IND\x04 container (4th byte = 0x04)
 #define TAG_IND4 ASW_TAG('I','N','D',0x04)
+
+// Inline mesh metadata tags (non-geometry — skip to reach POIN/SURF)
+#define TAG_SUN_ ASW_TAG('S','U','N','_')
+#define TAG_NOPO ASW_TAG('N','O','P','O')
+#define TAG_HOTS ASW_TAG('H','O','T','S')
+#define TAG_FALL ASW_TAG('F','A','L','L')
+#define TAG_INTE ASW_TAG('I','N','T','E')
+#define TAG_CONT ASW_TAG('C','O','N','T')
+#define TAG_FSUR ASW_TAG('F','S','U','R')
+#define TAG_LODM ASW_TAG('L','O','D','M')
+#define TAG_MATR ASW_TAG('M','A','T','R')
+#define TAG_OMNI ASW_TAG('O','M','N','I')
+
+// 27 BSPG sub-object tag constants (from FUN_8c0bdd40 dispatch table)
+#define TAG_OBLI ASW_TAG('O','B','L','I')
+#define TAG_SHAD ASW_TAG('S','H','A','D')
+#define TAG_2DOB ASW_TAG('2','D','O','B')
+#define TAG_3DND ASW_TAG('3','D','N','D')
+#define TAG_2DND ASW_TAG('2','D','N','D')
+#define TAG_2DPS ASW_TAG('2','D','P','S')
+#define TAG_LINK ASW_TAG('L','I','N','K')
+#define TAG_UVAN ASW_TAG('U','V','A','N')
+#define TAG_NVER ASW_TAG('N','V','E','R')
+#define TAG_NLNK ASW_TAG('N','L','N','K')
+#define TAG_NOLK ASW_TAG('N','O','L','K')
+#define TAG_BPNT ASW_TAG('B','P','N','T')
+#define TAG_BWGT ASW_TAG('B','W','G','T')
+#define TAG_BLNK ASW_TAG('B','L','N','K')
+#define TAG_MIXS ASW_TAG('M','I','X','S')
+#define TAG_C2NI ASW_TAG('C','2','N','I')
+#define TAG_N2CI ASW_TAG('N','2','C','I')
+#define TAG_COLA ASW_TAG('C','O','L','A')
+#define TAG_VALP ASW_TAG('V','A','L','P')
+
+// Dispatch table for 27 BSPG sub-object types (indexed by case 0..0x1a)
+extern const uint32_t bspg_sub_tags[27];
+
+// Per-sub-object data from the 27-entry FUN_8c0bdd40 dispatch
+typedef struct {
+    // NAME (case 0)
+    uint16_t   name_count;
+    uint8_t   *name_data;
+
+    // OBLI (case 1)
+    uint16_t   obli_count;
+    float     *obli_data;
+
+    // ALPA (case 2)
+    uint8_t    alpha;
+
+    // SHAD (case 3)
+    uint16_t   shadow_u1;
+    uint16_t   shadow_u2;
+
+    // 2DOB flag (case 4)
+    int        has_2dob;
+
+    // 3DND (case 5) / 2DND (case 6) / 2DPS (case 7)
+    int        is_3d;
+    int        is_2dps;
+    uint8_t    ps_data[12];
+
+    // LINK (case 8) — surface index list
+    uint16_t   link_count;
+    uint16_t  *link_data;
+
+    // UVVE (case 9) — UV data (8-byte entries)
+    uint16_t   uvve_count;
+    uint8_t   *uvve_data;
+
+    // ARGB (case 11) — color data
+    uint16_t   argb_count;
+    uint32_t  *argb_data;
+
+    // NVER (case 12) — normal vectors
+    uint16_t   nver_count;
+    float     *nver_data;
+
+    // NLNK (case 13) — normal link
+    uint16_t   nlnk_count;
+    uint32_t  *nlnk_data;
+
+    // NOLK (case 14) — normal lookup
+    uint16_t   nolk_count;
+    uint32_t  *nolk_data;
+
+    // POIN (case 15) — vertex positions
+    uint16_t   poin_count;
+    float     *poin_data;
+
+    // BPNT (case 16) — bone point
+    uint16_t   bpnt_count;
+    float     *bpnt_data;
+
+    // BWGT (case 17) — bone weights
+    uint16_t   bwgt_count;
+
+    // BLNK (case 18) — bone link
+    uint16_t   blnk_count;
+    uint32_t  *blnk_data;
+
+    // SURF (case 19) — surface (16-byte entries)
+    uint16_t   surf_count;
+    uint8_t   *surf_data;
+
+    // SURS (case 20) — surface sub-data counter
+    int        surs_count;
+
+    // COLA (case 25) — internal counter
+    int        terminated; // true when OBJE (case 24) is hit
+} BSPGSubObject;
 
 // BSPG geometry data (from BSPG section of ASW file)
 #define BSPG_MAX_VERTICES 65536
@@ -64,6 +178,7 @@
 #define BSPG_MAX_FACES 8192
 
 typedef struct {
+    // Accumulated totals across all sub-objects
     int vertex_count;
     int normal_count;
     int face_count;
@@ -81,6 +196,9 @@ typedef struct {
     uint16_t sub_obj_count; // count_a — number of BSP sub-objects
     uint16_t type_count;    // count_b — number of type-index u16s in stream
 
+    // Type indices from the header
+    uint16_t *type_indices;
+
     // Per-sub-object pair arrays (filled by FUN_8c0bdd40 sub-type dispatch)
     uint16_t pair8_count;   // local_28 + 0x1C
     uint16_t *pair8_data;   // local_28 + 0x24
@@ -95,6 +213,15 @@ typedef struct {
     uint16_t pair9_count;   // local_28 + 0x3E
     void    *pair9_data;    // local_28 + 0x58
     uint32_t raw_buf;       // local_28 + 0x90
+
+    // Sub-objects from tagged dispatch parsing
+    int             subobj_count;
+    int             subobj_count_parsed;
+    BSPGSubObject  *subobjs;
+
+    // Raw payload for compact-format BSPG
+    uint8_t *raw_payload;
+    int      raw_payload_size;
 } BSPGGeometry;
 
 typedef struct {
@@ -118,7 +245,19 @@ int  asw_info(const char *path, AswInfo *info);
 // Parse an embedded OBJE chunk (creates a GameObject)
  GameObject *asw_parse_obje(const uint8_t *data, int size, const char *name);
 
-// Parse BSPG data section — fills BSPGGeometry with vertex/index data
+// Parse a tagged sub-object data stream (the 27-entry FUN_8c0bdd40 dispatch).
+// Reads tags from 'data' starting at *offset, processes each tag's payload,
+// and stores results in 'out'. Stops when TAG_OBJE (case 24) is encountered.
+// Returns the offset after the last consumed byte, or <0 on error.
+int  bspg_parse_subobj_stream(const uint8_t *data, int size, int *offset,
+                               BSPGSubObject *out);
+
+// Free a BSPGSubObject's dynamically allocated members
+void bspg_subobj_free(BSPGSubObject *so);
+
+// Parse BSPG data section — fills BSPGGeometry with vertex/index data.
+// Handles both tagged (FourCC dispatch) and compact BSPG formats.
+// Returns bytes consumed, or <0 on error.
 int  bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo);
 
 // Free BSPG geometry data

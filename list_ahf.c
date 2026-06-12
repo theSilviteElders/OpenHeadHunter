@@ -17,8 +17,8 @@ int main(int argc, char **argv)
     for (int i = 0; i < count; i++) {
         ahf_entry_t *e = ahf_entry_by_index(a, i);
         if (!e) continue;
-        printf("[%4d] %-60s  stored=%8u  uncompressed=%8u  offset=0x%08X\n",
-               i, e->path, e->stored_size, e->original_size, e->offset);
+        printf("[%4d] %-60s  stored=%8u  offset=0x%08X\n",
+               i, e->path, e->stored_size, e->offset);
     }
 
     ahf_close(a);

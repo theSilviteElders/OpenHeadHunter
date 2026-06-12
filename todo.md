@@ -37,16 +37,20 @@
       * BSPG header: two u16s (sub_obj_count, type_count) + type_count * u16 type indices + per-object data
       * GBSP contains actual collision geometry (BSP tree + triangle fans)
       * Full parsing blocked without the Dreamcast binary sub-type dispatch table
-- [ ] Implement BONE tag parser for per-vertex bone weight data
-      * Hex analysis shows BONE is a section marker (0 bytes payload) in all AHF archives
-      * Multi-bone weight data not stored in AOB files — may be in SURF 12-byte descriptors or external format
-- [ ] Wire AOA/AIA animation clips into AOB bone hierarchy
+- [x] Implement BWGT parser for per-vertex bone weight data
+      * BWGT (tag 0x11) stores u16 count + 16-byte entries (uint16 indices + float weights)
+      * BONE tag is a section marker (0 bytes payload)
+      * JACKHALFACTION.AOB: 244/1228 weighted vertices, max 4 influences, sums = 1.0
+      * Unmapped BWGT slots (71, 43, 64, …) lack 3DTM matrices → fall back to identity transforms
+- [x] Wire AOA/AIA animation clips into AOB bone hierarchy
       * AOB models reference AOA files by name convention (e.g. JACK.AOB + JACK.AOA in same AHF)
-      * Need to integrate aoa_loader calls into object.c or game_main.c
+      * `object.c`: `obj_play_anim`, `obj_stop_anim`, `obj_update_anim` implemented; auto-loads matching AOA in `objman_create_from_aob`
 
 ## Known Issues
 
 - POIN count may appear as 65535 for mode-0-unfriendly headers; subtag parser now handles modes 1-4 but edge cases may remain in rare format variants
-- TEXA data is skipped but its texture names are not used (atlas lookup not yet implemented)
-- No animation data parsing yet (MANI, ANIM, LOOP tags logged but skipped) — needs AOA loader
-- BONE tag (per-vertex skinning weights) recognized but confirmed as section marker (0 bytes payload) — weight data location unknown
+- ~~TEXA texture name atlas implemented: parsed in `parse_surf_subtags` (null-terminated strings), assigned to surfaces inside IND\x04 via `texa_idx` and to main-loop surfaces via post-IND\x04 step~~
+- Animation data parsing done in aoa_loader.c (AOA/AIA/IANI). AOB browser viewer auto-loads matching AOA. Level scene: M toggle, N cycle clips.
+- BONE tag is a section marker (0 bytes payload). BWGT (tag 0x11) is the real per-vertex bone weight data.
+- TREE first u16 is a CHILD COUNT, NOT a slot value. Fixed: TREE now reads 2 bytes (count), no node creation. The flat parser finds embedded CHLD/3DTM sub-tags naturally. Previously, `offset += 6` skipped the first CHLD sub-tag, losing its slot value (slot[0]=1). The resulting `slot_to_node` for used slots {0,1,3} was unchanged due to last-write-wins behavior.
+- LINK bone slots must be resolved through `slot_to_node[]`, NOT used as direct node indices. Both `aob_render_skinned` and `obj_render_opaque_skinned` now use `slot_to_node[bone]` instead of `nodes[bone]`. Bug caused unweighted vertices (984/1228 in JACKHALFACTION) to use the wrong node's world matrix, producing garbled geometry.

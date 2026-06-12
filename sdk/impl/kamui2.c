@@ -357,6 +357,9 @@ static void context_flush(int ctx)
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE,
               rc->ignore_tex_alpha ? GL_REPLACE : GL_MODULATE);
 
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+
     for (int s = 0; s < rc->strip_count; s++) {
         RecordedStrip *rs = &rc->strips[s];
         if (rs->vert_count < 3) continue;

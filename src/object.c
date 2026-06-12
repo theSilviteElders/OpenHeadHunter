@@ -115,6 +115,19 @@ GameObject *objman_create_from_aob(ObjectManager *mgr, const char *aob_path,
         obj->aob_model = NULL;
     }
 
+    // Auto-load matching AOA/AIA animation (same base name, same AHF)
+    char anim_path[256];
+    strncpy(anim_path, aob_path, sizeof(anim_path) - 1);
+    char *dot = strrchr(anim_path, '.');
+    if (dot) {
+        strcpy(dot, ".AOA");
+        obj_play_anim(obj, anim_path, 0);
+        if (!obj->anim) {
+            strcpy(dot, ".AIA");
+            obj_play_anim(obj, anim_path, 0);
+        }
+    }
+
     return obj;
 }
 
@@ -357,6 +370,7 @@ void objman_update_all(ObjectManager *mgr, float dt)
                 mul_3x4(n->world_matrix, parent->world_matrix, n->local_matrix);
             }
         }
+        aob_bone_table_sync(model);
     }
 }
 
@@ -381,7 +395,8 @@ static void obj_render_opaque_skinned(GameObject *obj)
         float identity[12] = {
             1,0,0,0, 0,1,0,0, 0,0,1,0
         };
-        int ni = model->surf_bone[si];
+        int bone = model->surf_bone[si];
+        int ni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
         if (ni >= 0 && ni < model->node_count)
             m = model->nodes[ni].world_matrix;
         else

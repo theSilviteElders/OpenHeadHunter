@@ -287,6 +287,26 @@ static void parse_tagstream(aob_model_t *model,
                     cur_surf->indices[i] = r16(data, pos + 6 + i * 2);
                 cur_surf->n_indices = count;
             }
+            /* Detect DL section: untagged 4×n bytes immediately after SIND data.
+             * Layout: DL_A[n×u16] + DL_B[n×u16].  DL_A is a full-domain index
+             * buffer; comparing with SIND identifies UV-seam duplicate vertices
+             * (DL_A value ≥ total_vertices, SIND value < total_vertices at same P).
+             * We store hints now; build_seam_map() resolves them after POIN. */
+            if (cur_surf && n > 0) {
+                size_t sind_end = pos + 6 + (size_t)n * 2;
+                size_t next_known = next_tag(data, sind_end, file_len);
+                if (next_known > sind_end &&
+                    (next_known - sind_end) == (size_t)n * 4) {
+                    int cnt = (int)n;
+                    for (int i = 0; i < cnt && model->n_seam_hints < 8192; i++) {
+                        model->seam_hints_dl  [model->n_seam_hints] =
+                            r16(data, sind_end + (size_t)i * 2);
+                        model->seam_hints_sind[model->n_seam_hints] =
+                            cur_surf->indices[i];
+                        model->n_seam_hints++;
+                    }
+                }
+            }
             pos += 6 + (size_t)n * 2;
 
         /* ── UVVE ── (skip for now; vertices use u=0,v=0 until UV support added) */
@@ -378,6 +398,35 @@ static size_t find_tagstream_start(const uint8_t *data, size_t len)
     return 0;
 }
 
+/* ── Build UV-seam vertex map from DL hints ──────────────────────────────── */
+/*
+ * Called after parse_tagstream (which fills seam_hints_* and total_vertices).
+ * For each hint where DL_A[P] >= total_vertices and SIND[P] < total_vertices,
+ * the DL_A value is a UV-seam duplicate of the SIND value (same XYZ, diff UV).
+ * Writes into seam_vertex_map[oob_idx] = base_vertex_idx.
+ */
+static void build_seam_map(aob_model_t *model)
+{
+    memset(model->seam_vertex_map, 0xFF, sizeof(model->seam_vertex_map));
+
+    uint32_t nv = (uint32_t)model->total_vertices;
+    for (int i = 0; i < model->n_seam_hints; i++) {
+        uint16_t d = model->seam_hints_dl  [i];
+        uint16_t s = model->seam_hints_sind[i];
+        if (d >= nv && d < 512 &&
+            s < nv &&
+            model->seam_vertex_map[d] < 0) {
+            model->seam_vertex_map[d] = (int16_t)s;
+        }
+    }
+
+    int n_mapped = 0;
+    for (int i = 0; i < 512; i++)
+        if (model->seam_vertex_map[i] >= 0) n_mapped++;
+    if (n_mapped)
+        printf("  Seam vertices: %d resolved via DL section\n", n_mapped);
+}
+
 /* ── Build merged index array ────────────────────────────────────────────── */
 /*
  * Vertices are already in model->all_vertices[] (filled by POIN in the tag
@@ -412,7 +461,9 @@ static void build_merged(aob_model_t *model)
                         model->all_indices[model->total_indices++] =
                             (raw < (uint32_t)model->total_vertices)
                             ? raw
-                            : PRIM_RESTART_IDX;  /* UV-seam dup (DYNA, not yet parsed) */
+                            : (raw < 512 && model->seam_vertex_map[raw] >= 0)
+                              ? (uint32_t)model->seam_vertex_map[raw]
+                              : PRIM_RESTART_IDX;
                     }
                     /* Restart after every strip */
                     if (model->total_indices + 1 >= cap) goto done;
@@ -490,6 +541,7 @@ int aob_load(aob_model_t *model, const char *path)
     parse_tagstream(model, data, (size_t)file_len, start);
     free(data);
 
+    build_seam_map(model);
     build_merged(model);
     compute_bbox(model);
     return 1;

@@ -49,7 +49,9 @@ typedef struct {
     aob_camera_t camera;
     unsigned int shader_main;
     unsigned int shader_wire;
-    int          wireframe;
+    unsigned int shader_bone;   /* flat-colour — for bone overlay and points */
+    int          view_mode;     /* 1=POIN  2=POIN+SIND  3=POIN+SIND+SURF */
+    int          show_bones;
     int          running;
     int          win_w, win_h;
 
@@ -88,8 +90,13 @@ static void handle_events(app_t *app)
             case SDLK_ESCAPE:
             case SDLK_q:
                 app->running = 0; break;
+            case SDLK_1: app->view_mode = 1; break;
+            case SDLK_2: app->view_mode = 2; break;
+            case SDLK_3: app->view_mode = 3; break;
             case SDLK_w:
-                app->wireframe = !app->wireframe; break;
+                app->view_mode = (app->view_mode % 3) + 1; break;
+            case SDLK_b:
+                app->show_bones = !app->show_bones; break;
             case SDLK_r:
                 camera_init(&app->camera, &app->model); break;
             }
@@ -154,19 +161,29 @@ static void render(app_t *app)
     float mvp[16];
     camera_matrix(&app->camera, app->win_w, app->win_h, mvp);
 
-    /* Solid pass */
-    glUseProgram(app->shader_main);
-    glUniform1i(glGetUniformLocation(app->shader_main, "uHasTexture"), 0);
-    renderer_draw(&app->scene, app->shader_main, mvp);
+    /* Mode 3: solid surfaces (SURF) */
+    if (app->view_mode >= 3) {
+        glUseProgram(app->shader_main);
+        glUniform1i(glGetUniformLocation(app->shader_main, "uHasTexture"), 0);
+        renderer_draw(&app->scene, app->shader_main, mvp);
+    }
 
-    /* Wireframe overlay */
-    if (app->wireframe) {
+    /* Mode 2+: wireframe edges (SIND topology) */
+    if (app->view_mode >= 2) {
         glUseProgram(app->shader_wire);
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         glLineWidth(1.2f);
         renderer_draw(&app->scene, app->shader_wire, mvp);
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     }
+
+    /* All modes: vertex points (POIN) */
+    glUseProgram(app->shader_bone);
+    renderer_draw_points(&app->scene, app->shader_bone, mvp);
+
+    /* Bone joint overlay */
+    if (app->show_bones)
+        renderer_draw_bones(&app->scene, app->shader_bone, mvp);
 }
 
 /* ── PPM screenshot via glReadPixels ──────────────────────────────────────── */
@@ -262,9 +279,10 @@ int main(int argc, char *argv[])
     /* ── App init ── */
     static app_t app;
     memset(&app, 0, sizeof(app));
-    app.running = 1;
-    app.win_w   = WIN_W;
-    app.win_h   = WIN_H;
+    app.running   = 1;
+    app.win_w     = WIN_W;
+    app.win_h     = WIN_H;
+    app.view_mode = 3;
 
     /* Load model */
     if (!aob_load(&app.model, argv[1])) {
@@ -294,7 +312,8 @@ int main(int argc, char *argv[])
     /* Compile shaders */
     app.shader_main = shader_compile(VERT_SRC, FRAG_SRC);
     app.shader_wire = shader_compile(VERT_SRC, FRAG_WIRE_SRC);
-    if (!app.shader_main || !app.shader_wire) {
+    app.shader_bone = shader_compile(VERT_SRC, FRAG_FLAT_SRC);
+    if (!app.shader_main || !app.shader_wire || !app.shader_bone) {
         fprintf(stderr, "Shader compilation failed\n");
         return 1;
     }
@@ -307,14 +326,19 @@ int main(int argc, char *argv[])
     printf("  Left-drag   : orbit\n");
     printf("  Right-drag  : pan up/down\n");
     printf("  Scroll      : zoom\n");
-    printf("  W           : toggle wireframe\n");
+    printf("  1           : Mode 1 — POIN only (vertex points)\n");
+    printf("  2           : Mode 2 — POIN + SIND (wireframe)\n");
+    printf("  3           : Mode 3 — POIN + SIND + SURF (solid, default)\n");
+    printf("  W           : cycle modes 1→2→3→1\n");
+    printf("  B           : toggle bone joint overlay (%d joints)\n",
+           app.scene.bone_count);
     printf("  P           : save screenshot to /tmp/aob_shot.ppm\n");
     printf("  R           : reset camera\n");
     printf("  ESC / Q     : quit\n\n");
 
     /* ── --save mode: render one frame, write PPM, quit ── */
     if (save_path) {
-        app.wireframe = 1; /* show wireframe overlay in saved screenshot */
+        app.view_mode = 2; /* wireframe + points in saved screenshot */
         render(&app);
         glFinish();
         save_ppm(save_path, app.win_w, app.win_h);
@@ -343,6 +367,7 @@ int main(int argc, char *argv[])
     renderer_free(&app.scene);
     glDeleteProgram(app.shader_main);
     glDeleteProgram(app.shader_wire);
+    glDeleteProgram(app.shader_bone);
     aob_free(&app.model);
     SDL_GL_DeleteContext(ctx);
     SDL_DestroyWindow(win);

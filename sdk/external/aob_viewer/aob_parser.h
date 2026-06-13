@@ -48,7 +48,8 @@ typedef struct {
 
 /* ── Bone transform (3DTM = 3×4 row-major float matrix) ─────────────────── */
 typedef struct {
-    float m[12];   /* row0: m[0..2], row1: m[3..5], row2: m[6..8], t: m[9..11] */
+    float m[12];   /* [r0c0..r0c3, r1c0..r1c3, r2c0..r2c3]; translation at m[3],m[7],m[11] */
+    int   slot;    /* bone slot from CHLD tag; -1 if no CHLD preceded this 3DTM */
 } aob_bone_t;
 
 /* ── Named object (OBJS block) ───────────────────────────────────────────── */

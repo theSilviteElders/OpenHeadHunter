@@ -46,6 +46,182 @@
       * AOB models reference AOA files by name convention (e.g. JACK.AOB + JACK.AOA in same AHF)
       * `object.c`: `obj_play_anim`, `obj_stop_anim`, `obj_update_anim` implemented; auto-loads matching AOA in `objman_create_from_aob`
 
+---
+
+## PC Port Roadmap
+
+Complete milestones to make Headhunter fully playable on PC. Phases in recommended execution order. **Phase 4 (script engine) is the critical-path blocker** — nothing progresses without ASB interpretation.
+
+### Phase 0 — Tooling & Asset Pipeline
+
+| Task | Done |
+|------|------|
+| AHF archive extraction (`tools/unpack_ahf.py`, `ahf_manager.c`) | ✅ |
+| PVR decode — VQ, twiddled, ARGB/RGB565 | ✅ |
+| PVR decode — paletted 4/8bpp, YUV422, mipmap | ❌ |
+| AOB tag inspector / `aob_viewer` | ✅ |
+| ASW binary inspector (equivalent of `aob_viewer`) | ❌ |
+| AOA/AIA animation dump tool | ❌ |
+| ADP ADPCM decode → wav export | ❌ |
+| ASB script disassembler (start with Ghidra) | ❌ |
+| Full-corpus tag fuzzer — enumerate every tag across all 531 AHF entries | ❌ |
+
+### Phase 1 — Rendering: Mesh & Texture
+
+#### 1a. AOB model
+
+| Task | Done | Notes |
+|------|------|-------|
+| DOWM basic (OBJS/SURF/POIN/SIND/SLEN) | ✅ | |
+| DOWMAP01 (363-entry offset table, JACK.AOB) | ~50% | |
+| DYNA format — UV-seam vertex deduplication | ❌ | SIND indices ≥ POIN count need DC display-list analysis |
+| UV coordinates on rendered surfaces (UVVE → GL) | ❌ | Parsed but not in VBO |
+| ARGB per-vertex colour | ❌ | |
+| Multi-bone skinning (BWGT) full correctness | ~50% | |
+| LOD sub-model selection | ❌ | |
+| LINK bone-to-surface semantics — DYNA format | ❌ | |
+| Particle / 2D-billboard objects (`2DOB`) | ❌ | |
+| `aob_viewer` UV-mapped textured mesh | ❌ | |
+
+#### 1b. PVR texture pipeline
+
+| Task | Done |
+|------|------|
+| Paletted 4bpp / 8bpp | ❌ |
+| YUV422 (Sofdec frames) | ❌ |
+| Mipmap chain | ❌ |
+| Bind AHF textures by name to AOB/ASW surfaces | ~50% |
+
+#### 1c. ASW level rendering
+
+| Task | Done | Notes |
+|------|------|-------|
+| Static scene graph geometry | ✅ partial | |
+| Inline geometry (BSPG section 0) | ✅ partial | |
+| BSPG sub-section 27-entry dispatch (`FUN_8c0bdd40`) | ❌ | Needs Ghidra |
+| Transparency / alpha sorting | ❌ | |
+| Dynamic object spawning from ASW scene records | ❌ | |
+| Vertex lighting / lightmaps | ❌ | |
+
+### Phase 2 — Animation
+
+| Task | Done |
+|------|------|
+| AOA keyframe parse (ANGL/POS2/HGT_) | ✅ |
+| SLERP/LERP interpolation | ✅ |
+| AIA multi-clip container | ✅ partial |
+| Animation blending / crossfade | ❌ |
+| Root-motion extraction (HGT_ → world position delta) | ❌ |
+| In-animation event markers (foot-plant, fire, trigger) | ❌ |
+| LOD skinning (per-bone influence caps) | ❌ |
+
+### Phase 3 — Audio
+
+| Task | Done | Notes |
+|------|------|-------|
+| ADP ADPCM decode → SDL audio stream | ❌ | Stub in `adpcm.c` |
+| Streaming ambient / music loops | ❌ | |
+| 3D positional audio (SDL or OpenAL) | ❌ | |
+| Sofdec `.SFD` video+audio demux | ❌ | Proprietary Sega codec |
+| FMV / cutscene playback | ❌ | Depends on Sofdec |
+
+### Phase 4 — Script Engine (critical path)
+
+The game is data-driven by `.ASB` bytecode (objects, enemies, puzzles, cutscenes). Nothing progresses without this.
+
+| Task | Done | Approach |
+|------|------|---------|
+| ASB magic/header format | ❌ | Hexdump + Ghidra string search |
+| Opcode table disassembly | ❌ | Find dispatch loop in `1ST_READ.BIN` via Ghidra output |
+| Interpreter loop | ❌ | Implement once opcode table known |
+| Script ↔ object system (spawn, kill, trigger) | ❌ | |
+| Script ↔ animation bindings | ❌ | |
+| Script ↔ audio bindings | ❌ | |
+| Script scheduler / coroutines | ❌ | |
+
+**Start Ghidra analysis of the ASB dispatcher in parallel with Phase 1.**
+
+### Phase 5 — Physics & Collision
+
+| Task | Done |
+|------|------|
+| BSPG tree traversal | ❌ |
+| Character ↔ world collision (ray/BSP) | ❌ |
+| Character controller (gravity, step, slope) | ❌ |
+| Object ↔ object (grenades, bullets, pickups) | ❌ |
+| Trigger zones → script events | ❌ |
+
+### Phase 6 — Game Systems
+
+| Task | Done | Notes |
+|------|------|-------|
+| Script-driven entity spawn/despawn | ❌ | Needs Phase 4 |
+| Third-person follow camera with smoothing | ❌ | Replace debug auto-frame cam |
+| Scripted cinematic camera paths | ❌ | |
+| Player controller (walk/run/crouch/dodge) | ❌ | |
+| Gadget / weapon use | ❌ | |
+| Enemy AI navigation (waypoints from ASW) | ❌ | |
+| Enemy combat FSM (patrol → alert → attack) | ❌ | |
+| Alert propagation between enemies | ❌ | |
+
+### Phase 7 — UI & HUD
+
+| Task | Done |
+|------|------|
+| Main menu (New Game / Load / Options) | ❌ |
+| Pause menu | ❌ |
+| HUD (health, ammo, radar) | ❌ |
+| Inventory / gadget wheel | ❌ |
+| License system (A/B/AA/BB plates) | ❌ |
+| Localization / subtitles (`ANGELA_F1.CSV`) | ❌ |
+| Font / 2D overlay rendering | ❌ |
+
+### Phase 8 — Save / Load
+
+| Task | Done |
+|------|------|
+| Parse DC VMU save block format | ❌ |
+| Map VMU state → PC save file | ❌ |
+| Checkpoint / autosave | ❌ |
+
+### Phase 9 — Polish
+
+- Gamepad support (SDL already present; extend axis/button mapping)
+- Settings file (resolution, FOV, keybinds)
+- Frame-rate independence (game was 30 fps locked on DC)
+- Widescreen + aspect correction
+- Debug overlay (entity inspector, script trace, draw-call stats)
+
+### Biggest unknowns (require Ghidra)
+
+| Unknown | Why it blocks |
+|---------|--------------|
+| ASB bytecode — opcode table, calling convention, scheduler | Game cannot advance past first frame of logic |
+| DYNA UV-seam position mapping — SIND indices ≥ POIN count | AOB meshes with UV seams have visible holes |
+| BSPG dispatch payloads — 27 sub-section parsers at `FUN_8c0bdd40` | Collision and level geometry incomplete |
+| Sofdec video — proprietary Sega codec | Cutscenes and intro cannot play |
+| VMU save format — save block structure | Save/load impossible |
+
+### Execution order
+
+```
+Phase 0 (tooling)
+    ↓
+Phase 1 (rendering: AOB + PVR + ASW)       Phase 4 (ASB script RE — start early)
+    ↓                                              ↓
+Phase 2 (animation)                        Phase 5 (collision)
+    ↓                                              ↓
+Phase 3 (audio)                                    ↓
+    ↓______________________________________________↓
+                    Phase 6 (game systems)
+                           ↓
+              Phase 7 (UI) + Phase 8 (save)
+                           ↓
+                    Phase 9 (polish)
+```
+
+---
+
 ## Known Issues
 
 - POIN count may appear as 65535 for mode-0-unfriendly headers; subtag parser now handles modes 1-4 but edge cases may remain in rare format variants

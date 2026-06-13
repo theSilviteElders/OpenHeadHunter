@@ -412,7 +412,7 @@ static void build_merged(aob_model_t *model)
                         model->all_indices[model->total_indices++] =
                             (raw < (uint32_t)model->total_vertices)
                             ? raw
-                            : raw % (uint32_t)model->total_vertices;
+                            : PRIM_RESTART_IDX;  /* UV-seam dup (DYNA, not yet parsed) */
                     }
                     /* Restart after every strip */
                     if (model->total_indices + 1 >= cap) goto done;
@@ -428,7 +428,7 @@ static void build_merged(aob_model_t *model)
                     model->all_indices[model->total_indices++] =
                         (raw < (uint32_t)model->total_vertices)
                         ? raw
-                        : raw % (uint32_t)model->total_vertices;
+                        : PRIM_RESTART_IDX;  /* UV-seam dup (DYNA, not yet parsed) */
                 }
                 model->all_indices[model->total_indices++] = PRIM_RESTART_IDX;
             }

@@ -87,6 +87,17 @@ typedef struct {
     /* Bounding box (computed after parse) */
     float        bbox_min[3];
     float        bbox_max[3];
+
+    /* UV-seam vertex map: built from the DL section that follows SIND in some AOBs.
+     * seam_vertex_map[oob_idx] = base_vertex_idx (same XYZ, different UV), or -1.
+     * Indices 0..total_vertices-1 never appear here; only OOB ones do. */
+    int16_t      seam_vertex_map[512];
+
+    /* Working storage for DL hints (SIND index → DL_A index pairs); cleared after
+     * build_seam_map() which runs between parse_tagstream() and build_merged(). */
+    int          n_seam_hints;
+    uint16_t     seam_hints_dl  [8192];
+    uint16_t     seam_hints_sind[8192];
 } aob_model_t;
 
 /* ── Public API ──────────────────────────────────────────────────────────── */

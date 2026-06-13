@@ -27,7 +27,12 @@ typedef struct {
     /* Fallback (all-surfaces) mesh when per-surface data missing */
     unsigned int  fallback_vao, fallback_vbo, fallback_ebo;
     int           fallback_n_indices;
+    int           fallback_n_vertices;
     int           has_fallback;
+
+    /* Bone joint positions (from 3DTM tags paired with CHLD slots) */
+    unsigned int  bone_vao, bone_vbo;
+    int           bone_count;
 } aob_scene_t;
 
 /* ── Camera ──────────────────────────────────────────────────────────────── */
@@ -49,6 +54,16 @@ void renderer_free(aob_scene_t *scene);
 /* Draw all meshes with given shader program and MVP matrix */
 void renderer_draw(const aob_scene_t *scene, unsigned int shader,
                    const float mvp[16]);
+
+/* Draw bone joints as yellow points (depth-ignored overlay).
+ * Uses a flat-colour shader (FRAG_FLAT_SRC). */
+void renderer_draw_bones(const aob_scene_t *scene, unsigned int flat_shader,
+                         const float mvp[16]);
+
+/* Draw all vertices (POIN data) as green points — Mode 1 debug view.
+ * Uses the flat-colour shader. */
+void renderer_draw_points(const aob_scene_t *scene, unsigned int flat_shader,
+                          const float mvp[16]);
 
 /* Camera helpers */
 void camera_init   (aob_camera_t *cam, const aob_model_t *model);

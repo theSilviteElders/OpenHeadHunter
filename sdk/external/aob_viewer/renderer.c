@@ -145,14 +145,48 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
                                   sizeof(gl_vert_t), (void*)(5*sizeof(float)));
             glBindVertexArray(0);
             free(vbuf);
-            scene->fallback_n_indices = (int)model->total_indices;
+            scene->fallback_n_indices  = (int)model->total_indices;
+            scene->fallback_n_vertices = model->total_vertices;
             scene->has_fallback = 1;
         }
     }
 
-    printf("renderer_upload: %d meshes uploaded, fallback=%d (%d verts, %d idx)\n",
+    /* Bone joint positions — translation column of each 3DTM matrix.
+     * Only bones from CHLD tags (slot >= 0) represent real skeleton joints. */
+    int n_joints = 0;
+    for (int i = 0; i < model->n_bones; i++)
+        if (model->bones[i].slot >= 0) n_joints++;
+
+    if (n_joints > 0) {
+        float *pts = (float *)malloc((size_t)n_joints * 3 * sizeof(float));
+        if (pts) {
+            int k = 0;
+            for (int i = 0; i < model->n_bones; i++) {
+                const aob_bone_t *b = &model->bones[i];
+                if (b->slot < 0) continue;
+                pts[k*3+0] = b->m[3];   /* translation X (3x4 row-major col 3) */
+                pts[k*3+1] = b->m[7];   /* translation Y */
+                pts[k*3+2] = b->m[11];  /* translation Z */
+                k++;
+            }
+            glGenVertexArrays(1, &scene->bone_vao);
+            glGenBuffers(1, &scene->bone_vbo);
+            glBindVertexArray(scene->bone_vao);
+            glBindBuffer(GL_ARRAY_BUFFER, scene->bone_vbo);
+            glBufferData(GL_ARRAY_BUFFER,
+                         (GLsizeiptr)(n_joints * 3 * sizeof(float)),
+                         pts, GL_STATIC_DRAW);
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, (void*)0);
+            glBindVertexArray(0);
+            scene->bone_count = n_joints;
+            free(pts);
+        }
+    }
+
+    printf("renderer_upload: %d meshes, fallback=%d (%d verts, %d idx), %d bone joints\n",
            scene->n_meshes, scene->has_fallback,
-           model->total_vertices, model->total_indices);
+           model->total_vertices, model->total_indices, scene->bone_count);
     return 1;
 }
 
@@ -168,6 +202,10 @@ void renderer_free(aob_scene_t *scene)
         glDeleteVertexArrays(1, &scene->fallback_vao);
         glDeleteBuffers(1, &scene->fallback_vbo);
         glDeleteBuffers(1, &scene->fallback_ebo);
+    }
+    if (scene->bone_vao) {
+        glDeleteVertexArrays(1, &scene->bone_vao);
+        glDeleteBuffers(1, &scene->bone_vbo);
     }
     memset(scene, 0, sizeof(*scene));
 }
@@ -204,6 +242,49 @@ void renderer_draw(const aob_scene_t *scene, unsigned int shader,
         glDrawElements(GL_TRIANGLE_STRIP, scene->fallback_n_indices,
                        GL_UNSIGNED_INT, 0);
     }
+    glBindVertexArray(0);
+}
+
+void renderer_draw_bones(const aob_scene_t *scene, unsigned int flat_shader,
+                         const float mvp[16])
+{
+    if (scene->bone_count == 0 || !scene->bone_vao) return;
+
+    glUseProgram(flat_shader);
+    int mvp_loc   = glGetUniformLocation(flat_shader, "uMVP");
+    int col_loc   = glGetUniformLocation(flat_shader, "uColour");
+    if (mvp_loc >= 0) glUniformMatrix4fv(mvp_loc, 1, GL_FALSE, mvp);
+
+    glDisable(GL_DEPTH_TEST);
+    glBindVertexArray(scene->bone_vao);
+
+    /* Yellow filled circles for bone joints */
+    if (col_loc >= 0) glUniform4f(col_loc, 1.0f, 0.9f, 0.0f, 1.0f);
+    glPointSize(10.0f);
+    glDrawArrays(GL_POINTS, 0, scene->bone_count);
+    glPointSize(1.0f);
+
+    glBindVertexArray(0);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void renderer_draw_points(const aob_scene_t *scene, unsigned int shader,
+                          const float mvp[16])
+{
+    if (!scene->has_fallback || !scene->fallback_vao ||
+        scene->fallback_n_vertices == 0) return;
+
+    int loc = glGetUniformLocation(shader, "uMVP");
+    if (loc >= 0) glUniformMatrix4fv(loc, 1, GL_FALSE, mvp);
+
+    float col[4] = {0.25f, 1.0f, 0.45f, 1.0f};
+    int cloc = glGetUniformLocation(shader, "uColour");
+    if (cloc >= 0) glUniform4fv(cloc, 1, col);
+
+    glBindVertexArray(scene->fallback_vao);
+    glPointSize(5.0f);
+    glDrawArrays(GL_POINTS, 0, scene->fallback_n_vertices);
+    glPointSize(1.0f);
     glBindVertexArray(0);
 }
 

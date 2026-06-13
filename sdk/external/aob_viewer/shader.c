@@ -45,6 +45,12 @@ const char *FRAG_WIRE_SRC =
     "    fragColour = vec4(0.0, 1.0, 0.4, 1.0);\n"
     "}\n";
 
+const char *FRAG_FLAT_SRC =
+    "#version 330 core\n"
+    "uniform vec4 uColour;\n"
+    "out vec4 fragColour;\n"
+    "void main() { fragColour = uColour; }\n";
+
 static unsigned int compile_stage(GLenum type, const char *src)
 {
     unsigned int id = glCreateShader(type);

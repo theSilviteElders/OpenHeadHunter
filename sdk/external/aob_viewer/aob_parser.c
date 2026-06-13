@@ -122,6 +122,7 @@ static void parse_tagstream(aob_model_t *model,
     aob_object_t  *cur_obj  = NULL;
     aob_surface_t *cur_surf = NULL;
     int surf_n_remaining    = 0;  /* surfaces left to create from last SURF tag */
+    int pending_bone_slot   = -1; /* slot from last CHLD tag, consumed by next 3DTM */
 
     /* Temporary POIN buffer */
     static float tmp_verts[AOB_MAX_VERTICES][3];
@@ -183,6 +184,8 @@ static void parse_tagstream(aob_model_t *model,
                 aob_bone_t bone;
                 for (int i = 0; i < 12; i++)
                     bone.m[i] = rf(data, pos + 4 + i * 4);
+                bone.slot = pending_bone_slot;
+                pending_bone_slot = -1;
                 if (model->n_bones < AOB_MAX_BONES)
                     model->bones[model->n_bones++] = bone;
                 if (cur_obj && !cur_obj->has_xform) {
@@ -194,10 +197,13 @@ static void parse_tagstream(aob_model_t *model,
 
         /* ── TREE ── (u16 child count, 2 bytes only) */
         } else if (tag_eq(tag, "TREE")) {
+            pending_bone_slot = -1;
             pos += 6;
 
-        /* ── CHLD ── (u16 bone slot, 2 bytes only — no list) */
+        /* ── CHLD ── (u16 bone slot) — save slot; next 3DTM will consume it */
         } else if (tag_eq(tag, "CHLD")) {
+            if (pos + 6 <= file_len)
+                pending_bone_slot = (int)r16(data, pos + 4);
             pos += 6;
 
         /* ── LINK ── (uint16 count + count*uint32 bone references) */
@@ -375,8 +381,9 @@ static size_t find_tagstream_start(const uint8_t *data, size_t len)
 /* ── Build merged index array ────────────────────────────────────────────── */
 /*
  * Vertices are already in model->all_vertices[] (filled by POIN in the tag
- * stream).  SIND indices are ABSOLUTE into that global buffer, so we copy
- * them as-is — no per-surface vbase offset.
+ * stream).  SIND indices are absolute into that buffer.  Indices that are
+ * out-of-range (UV-seam duplicates with no stored POIN position) become
+ * PRIM_RESTART to cut the strip cleanly rather than referencing zero memory.
  */
 /* Sentinel used as GL_PRIMITIVE_RESTART index between surface strips. */
 #define PRIM_RESTART_IDX 0xFFFFFFFFu
@@ -393,16 +400,21 @@ static void build_merged(aob_model_t *model)
             if (surf->n_indices <= 0) continue;
 
             if (surf->n_strips > 0) {
-                /* Emit each strip with a restart index between them */
+                /* Emit each strip with a restart index between them.
+                 * Out-of-range indices (UV-seam duplicates with no stored position)
+                 * become PRIM_RESTART to cut the strip cleanly. */
                 int idx = 0;
                 for (int s = 0; s < surf->n_strips && idx < surf->n_indices; s++) {
                     int slen = surf->strip_lens[s];
                     for (int i = 0; i < slen && idx < surf->n_indices; i++, idx++) {
                         if (model->total_indices + 1 >= cap) goto done;
+                        uint32_t raw = (uint32_t)surf->indices[idx];
                         model->all_indices[model->total_indices++] =
-                            (uint32_t)surf->indices[idx];
+                            (raw < (uint32_t)model->total_vertices)
+                            ? raw
+                            : raw % (uint32_t)model->total_vertices;
                     }
-                    /* Restart after every strip (including last — acts as surface sep) */
+                    /* Restart after every strip */
                     if (model->total_indices + 1 >= cap) goto done;
                     model->all_indices[model->total_indices++] = PRIM_RESTART_IDX;
                 }
@@ -411,8 +423,13 @@ static void build_merged(aob_model_t *model)
                 int ni = surf->n_indices;
                 if (model->total_indices + ni + 1 >= cap)
                     ni = cap - model->total_indices - 1;
-                for (int i = 0; i < ni; i++)
-                    model->all_indices[model->total_indices++] = (uint32_t)surf->indices[i];
+                for (int i = 0; i < ni; i++) {
+                    uint32_t raw = (uint32_t)surf->indices[i];
+                    model->all_indices[model->total_indices++] =
+                        (raw < (uint32_t)model->total_vertices)
+                        ? raw
+                        : raw % (uint32_t)model->total_vertices;
+                }
                 model->all_indices[model->total_indices++] = PRIM_RESTART_IDX;
             }
         }

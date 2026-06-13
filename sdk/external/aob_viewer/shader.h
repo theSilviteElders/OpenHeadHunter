@@ -11,3 +11,4 @@ unsigned int shader_compile(const char *vert_src, const char *frag_src);
 extern const char *VERT_SRC;
 extern const char *FRAG_SRC;
 extern const char *FRAG_WIRE_SRC;
+extern const char *FRAG_FLAT_SRC;  /* flat uniform colour — for bone overlay */

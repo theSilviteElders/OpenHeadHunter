@@ -7,6 +7,7 @@
 #define AOB_MAX_INDICES 16384
 #define AOB_MAX_UVS 4096
 #define AOB_MAX_SURFACES 64
+#define AOB_MAX_STRIPS   256
 #define AOB_MAX_TEXTURES 16
 #define AOB_MAX_BONES 32
 #define AOB_MAX_CHILDREN 8
@@ -60,6 +61,8 @@ typedef struct {
     char surf_texture[AOB_MAX_SURFACES][64];
     uint32_t surf_vram[AOB_MAX_SURFACES];
     int surf_bone[AOB_MAX_SURFACES];
+    int surf_strip_count[AOB_MAX_SURFACES];
+    uint8_t surf_strip_lens[AOB_MAX_SURFACES][AOB_MAX_STRIPS];
 
     int node_count;
     AOBNode nodes[AOB_MAX_BONES];

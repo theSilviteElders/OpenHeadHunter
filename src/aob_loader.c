@@ -151,7 +151,18 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
         }
 
         if (tag == TAG('S','L','E','N')) {
-            offset += 6;
+            uint16_t strip_count = 0;
+            if (!buf_read(&strip_count, 2, 1, data, &offset, end)) break;
+            int slen_start = offset;
+            int si = model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) {
+                int cnt = (strip_count < AOB_MAX_STRIPS) ? (int)strip_count : AOB_MAX_STRIPS;
+                model->surf_strip_count[si] = cnt;
+                for (int i = 0; i < cnt && offset < end; i++)
+                    model->surf_strip_lens[si][i] = data[offset++];
+            }
+            offset = slen_start + (int)strip_count;
+            if (offset > end) offset = end;
             continue;
         }
 
@@ -595,7 +606,18 @@ int aob_load(const char *path, AOBModel *model)
         }
 
         case TAG('S','L','E','N'): {
-            offset += 6;
+            uint16_t strip_count = 0;
+            if (!buf_read(&strip_count, 2, 1, data, &offset, file_size)) break;
+            int slen_start = offset;
+            int si = model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) {
+                int cnt = (strip_count < AOB_MAX_STRIPS) ? (int)strip_count : AOB_MAX_STRIPS;
+                model->surf_strip_count[si] = cnt;
+                for (int i = 0; i < cnt && offset < file_size; i++)
+                    model->surf_strip_lens[si][i] = data[offset++];
+            }
+            offset = slen_start + (int)strip_count;
+            if (offset > file_size) offset = file_size;
             break;
         }
 
@@ -911,7 +933,6 @@ int aob_bind_textures(AOBModel *model)
 
 void aob_render_with_matrix(const AOBModel *model, const float *m)
 {
-    // m is a 4x4 column-major GL matrix (e.g. object local-to-world)
     if (model->vertex_count == 0) return;
 
     for (int si = 0; si < model->surface_count; si++) {
@@ -925,40 +946,44 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
         }
         if (idx_count < 3) continue;
 
-        uint32_t header[8] = {0};
-        if (vram) header[0] = (1 << 3);
-        kmStartStrip(NULL, header);
-
-        int submitted = 0;
         int idx_end = idx_start + idx_count;
         if (idx_end > model->index_count) idx_end = model->index_count;
 
-        for (int i = idx_start; i < idx_end && submitted < 8192; i++) {
-            int vi = model->indices[i];
-            if (vi < 0 || vi >= model->vertex_count) continue;
-            float x = model->vertices[vi].x;
-            float y = model->vertices[vi].y;
-            float z = model->vertices[vi].z;
-            float tx = m[0]*x + m[4]*y + m[8]*z  + m[12];
-            float ty = m[1]*x + m[5]*y + m[9]*z  + m[13];
-            float tz = m[2]*x + m[6]*y + m[10]*z + m[14];
-            float u = 0, v = 0;
-            if (vi < model->uv_count) {
-                u = model->uvs[vi].u;
-                v = model->uvs[vi].v;
-            }
-            kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, 255);
-            submitted++;
-        }
+        int n_strips = model->surf_strip_count[si];
+        int strip_count_eff = (n_strips > 0) ? n_strips : 1;
+        int idx = idx_start;
 
-        if (submitted >= 3) {
-            uint32_t sd[8];
-            memset(sd, 0, sizeof(sd));
-            sd[2] = 0x00200000;
-            sd[6] = 0x00000000;
-            sd[7] = vram;
-            kmChangeStripTextureSurface(NULL, 0, sd);
-            kmContinuePass(NULL);
+        for (int s = 0; s < strip_count_eff && idx < idx_end; s++) {
+            int slen = (n_strips > 0) ? (int)model->surf_strip_lens[si][s] : idx_count;
+
+            uint32_t header[8] = {0};
+            if (vram) header[0] = (1 << 3);
+            kmStartStrip(NULL, header);
+
+            int submitted = 0;
+            for (int k = 0; k < slen && idx < idx_end && submitted < 8192; k++, idx++) {
+                int vi = model->indices[idx];
+                if (vi < 0 || vi >= model->vertex_count) continue;
+                float x = model->vertices[vi].x;
+                float y = model->vertices[vi].y;
+                float z = model->vertices[vi].z;
+                float tx = m[0]*x + m[4]*y + m[8]*z  + m[12];
+                float ty = m[1]*x + m[5]*y + m[9]*z  + m[13];
+                float tz = m[2]*x + m[6]*y + m[10]*z + m[14];
+                float u = 0, v = 0;
+                if (vi < model->uv_count) { u = model->uvs[vi].u; v = model->uvs[vi].v; }
+                kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, 255);
+                submitted++;
+            }
+
+            if (submitted >= 3) {
+                uint32_t sd[8];
+                memset(sd, 0, sizeof(sd));
+                sd[2] = 0x00200000;
+                sd[7] = vram;
+                kmChangeStripTextureSurface(NULL, 0, sd);
+                kmContinuePass(NULL);
+            }
         }
     }
 }
@@ -987,62 +1012,63 @@ void aob_render_skinned(const AOBModel *model)
         else
             m = identity;
 
-        uint32_t header[8] = {0};
-        if (vram) header[0] = (1 << 3);
-        kmStartStrip(NULL, header);
-
-        int submitted = 0;
         int idx_end = idx_start + idx_count;
         if (idx_end > model->index_count) idx_end = model->index_count;
 
-        for (int i = idx_start; i < idx_end && submitted < 8192; i++) {
-            int vi = model->indices[i];
-            if (vi < 0 || vi >= model->vertex_count) continue;
+        int n_strips = model->surf_strip_count[si];
+        int strip_count_eff = (n_strips > 0) ? n_strips : 1;
+        int idx = idx_start;
 
-            float bx = model->vertices[vi].x;
-            float by = model->vertices[vi].y;
-            float bz = model->vertices[vi].z;
-            float tx, ty, tz;
+        for (int s = 0; s < strip_count_eff && idx < idx_end; s++) {
+            int slen = (n_strips > 0) ? (int)model->surf_strip_lens[si][s] : idx_count;
 
-            const AOBVertexBone *vb = &model->vert_bones[vi];
-            if (vb->count > 0) {
-                tx = 0; ty = 0; tz = 0;
-                for (int j = 0; j < vb->count && j < AOB_MAX_BONE_INFLUENCES; j++) {
-                    uint16_t slot = vb->indices[j];
-                    float w = vb->weights[j];
-                    int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
-                    const float *bm;
-                    if (ni >= 0 && ni < model->node_count)
-                        bm = model->nodes[ni].world_matrix;
-                    else
-                        bm = identity;
-                    tx += w * (bm[0]*bx + bm[4]*by + bm[8]*bz + bm[3]);
-                    ty += w * (bm[1]*bx + bm[5]*by + bm[9]*bz + bm[7]);
-                    tz += w * (bm[2]*bx + bm[6]*by + bm[10]*bz + bm[11]);
+            uint32_t header[8] = {0};
+            if (vram) header[0] = (1 << 3);
+            kmStartStrip(NULL, header);
+
+            int submitted = 0;
+            for (int k = 0; k < slen && idx < idx_end && submitted < 8192; k++, idx++) {
+                int vi = model->indices[idx];
+                if (vi < 0 || vi >= model->vertex_count) continue;
+
+                float bx = model->vertices[vi].x;
+                float by = model->vertices[vi].y;
+                float bz = model->vertices[vi].z;
+                float tx, ty, tz;
+
+                const AOBVertexBone *vb = &model->vert_bones[vi];
+                if (vb->count > 0) {
+                    tx = 0; ty = 0; tz = 0;
+                    for (int j = 0; j < vb->count && j < AOB_MAX_BONE_INFLUENCES; j++) {
+                        uint16_t slot = vb->indices[j];
+                        float w = vb->weights[j];
+                        int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
+                        const float *bm = (ni >= 0 && ni < model->node_count)
+                                        ? model->nodes[ni].world_matrix : identity;
+                        tx += w * (bm[0]*bx + bm[4]*by + bm[8]*bz + bm[3]);
+                        ty += w * (bm[1]*bx + bm[5]*by + bm[9]*bz + bm[7]);
+                        tz += w * (bm[2]*bx + bm[6]*by + bm[10]*bz + bm[11]);
+                    }
+                } else {
+                    tx = m[0]*bx + m[4]*by + m[8]*bz + m[3];
+                    ty = m[1]*bx + m[5]*by + m[9]*bz + m[7];
+                    tz = m[2]*bx + m[6]*by + m[10]*bz + m[11];
                 }
-            } else {
-                tx = m[0]*bx + m[4]*by + m[8]*bz + m[3];
-                ty = m[1]*bx + m[5]*by + m[9]*bz + m[7];
-                tz = m[2]*bx + m[6]*by + m[10]*bz + m[11];
-            }
-            
-            float u = 0, v = 0;
-            if (vi < model->uv_count) {
-                u = model->uvs[vi].u;
-                v = model->uvs[vi].v;
-            }
-            kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, 255);
-            submitted++;
-        }
 
-        if (submitted >= 3) {
-            uint32_t sd[8];
-            memset(sd, 0, sizeof(sd));
-            sd[2] = 0x00200000;
-            sd[6] = 0x00000000;
-            sd[7] = vram;
-            kmChangeStripTextureSurface(NULL, 0, sd);
-            kmContinuePass(NULL);
+                float u = 0, v = 0;
+                if (vi < model->uv_count) { u = model->uvs[vi].u; v = model->uvs[vi].v; }
+                kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, 255);
+                submitted++;
+            }
+
+            if (submitted >= 3) {
+                uint32_t sd[8];
+                memset(sd, 0, sizeof(sd));
+                sd[2] = 0x00200000;
+                sd[7] = vram;
+                kmChangeStripTextureSurface(NULL, 0, sd);
+                kmContinuePass(NULL);
+            }
         }
     }
 }
@@ -1064,11 +1090,15 @@ void aob_draw_bones(const AOBModel *model)
     glLineWidth(2.0f);
 
     // Draw connections (parent → child)
+    // Only visit real bone nodes (those with a 3DTM matrix); OBJ_/OBJS container
+    // nodes are left has_matrix=0 and must not appear in the bone overlay.
     glBegin(GL_LINES);
     glColor4f(1, 0, 0, 1);
     for (int i = 0; i < model->node_count; i++) {
         const AOBNode *n = &model->nodes[i];
+        if (!n->has_matrix) continue;
         if (n->parent < 0 || n->parent >= model->node_count) continue;
+        if (!model->nodes[n->parent].has_matrix) continue;
         const float *pw = model->nodes[n->parent].world_matrix;
         const float *cw = n->world_matrix;
         glVertex3f(pw[3], pw[7], pw[11]);
@@ -1081,7 +1111,8 @@ void aob_draw_bones(const AOBModel *model)
     glBegin(GL_POINTS);
     for (int i = 0; i < model->node_count; i++) {
         const AOBNode *n = &model->nodes[i];
-        int is_root = (n->parent < 0);
+        if (!n->has_matrix) continue;
+        int is_root = (n->parent < 0 || !model->nodes[n->parent].has_matrix);
         if (is_root)
             glColor4f(0, 1, 0, 1);  // root = green
         else
@@ -1115,47 +1146,53 @@ void aob_render_wireframe_gl(const AOBModel *model)
 
         int bone = model->surf_bone[si];
         const float *m;
-        if (bone >= 0 && bone < model->node_count)
-            m = model->nodes[bone].world_matrix;
+        int bni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
+        if (bni >= 0 && bni < model->node_count)
+            m = model->nodes[bni].world_matrix;
         else
             m = identity;
 
         int idx_end = idx_start + idx_count;
         if (idx_end > model->index_count) idx_end = model->index_count;
 
-        glBegin(GL_TRIANGLE_STRIP);
-        for (int i = idx_start; i < idx_end; i++) {
-            int vi = model->indices[i];
-            if (vi < 0 || vi >= model->vertex_count) continue;
-            float bx = model->vertices[vi].x;
-            float by = model->vertices[vi].y;
-            float bz = model->vertices[vi].z;
-            float tx, ty, tz;
+        int n_strips = model->surf_strip_count[si];
+        int strip_count_eff = (n_strips > 0) ? n_strips : 1;
+        int idx = idx_start;
 
-            const AOBVertexBone *vb = &model->vert_bones[vi];
-            if (vb->count > 0) {
-                tx = 0; ty = 0; tz = 0;
-                for (int j = 0; j < vb->count && j < AOB_MAX_BONE_INFLUENCES; j++) {
-                    uint16_t slot = vb->indices[j];
-                    float w = vb->weights[j];
-                    int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
-                    const float *bm;
-                    if (ni >= 0 && ni < model->node_count)
-                        bm = model->nodes[ni].world_matrix;
-                    else
-                        bm = identity;
-                    tx += w * (bm[0]*bx + bm[4]*by + bm[8]*bz + bm[3]);
-                    ty += w * (bm[1]*bx + bm[5]*by + bm[9]*bz + bm[7]);
-                    tz += w * (bm[2]*bx + bm[6]*by + bm[10]*bz + bm[11]);
+        for (int s = 0; s < strip_count_eff && idx < idx_end; s++) {
+            int slen = (n_strips > 0) ? (int)model->surf_strip_lens[si][s] : idx_count;
+
+            glBegin(GL_TRIANGLE_STRIP);
+            for (int k = 0; k < slen && idx < idx_end; k++, idx++) {
+                int vi = model->indices[idx];
+                if (vi < 0 || vi >= model->vertex_count) continue;
+                float bx = model->vertices[vi].x;
+                float by = model->vertices[vi].y;
+                float bz = model->vertices[vi].z;
+                float tx, ty, tz;
+
+                const AOBVertexBone *vb = &model->vert_bones[vi];
+                if (vb->count > 0) {
+                    tx = 0; ty = 0; tz = 0;
+                    for (int j = 0; j < vb->count && j < AOB_MAX_BONE_INFLUENCES; j++) {
+                        uint16_t slot = vb->indices[j];
+                        float w = vb->weights[j];
+                        int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
+                        const float *bm = (ni >= 0 && ni < model->node_count)
+                                        ? model->nodes[ni].world_matrix : identity;
+                        tx += w * (bm[0]*bx + bm[4]*by + bm[8]*bz + bm[3]);
+                        ty += w * (bm[1]*bx + bm[5]*by + bm[9]*bz + bm[7]);
+                        tz += w * (bm[2]*bx + bm[6]*by + bm[10]*bz + bm[11]);
+                    }
+                } else {
+                    tx = m[0]*bx + m[4]*by + m[8]*bz + m[3];
+                    ty = m[1]*bx + m[5]*by + m[9]*bz + m[7];
+                    tz = m[2]*bx + m[6]*by + m[10]*bz + m[11];
                 }
-            } else {
-                tx = m[0]*bx + m[4]*by + m[8]*bz + m[3];
-                ty = m[1]*bx + m[5]*by + m[9]*bz + m[7];
-                tz = m[2]*bx + m[6]*by + m[10]*bz + m[11];
+                glVertex3f(tx, ty, tz);
             }
-            glVertex3f(tx, ty, tz);
+            glEnd();
         }
-        glEnd();
     }
 
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);

@@ -559,6 +559,7 @@ void bspg_free(BSPGGeometry *geo)
         geo->subobjs = NULL;
     }
     if (geo->raw_payload) { free(geo->raw_payload); geo->raw_payload = NULL; }
+    if (geo->compact_subobjs) { free(geo->compact_subobjs); geo->compact_subobjs = NULL; }
     memset(geo, 0, sizeof(*geo));
 }
 
@@ -887,12 +888,47 @@ int bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo)
             }
             geo->subobj_count = count;
         } else {
-            // Compact format: store raw payload for later processing
-            int payload_size = size - payload_off;
-            geo->raw_payload = (uint8_t *)malloc(payload_size > 0 ? payload_size : 1);
-            if (geo->raw_payload && payload_size > 0) {
-                memcpy(geo->raw_payload, data + payload_off, payload_size);
-                geo->raw_payload_size = payload_size;
+            // Compact format: 1-byte header + N × BSPG_COMPACT_STRIDE(42) sub-objects.
+            // Actual count = type_indices[type_count-1]; may exceed sub_obj_count.
+            // Layout confirmed by binary analysis of E1_ANGELA_INDOOR.ASW:
+            //   239 sub-objects × 42 bytes = 10038 + 1 header = 10039 bytes (exact fit).
+            int actual_count = (type_count > 0 && geo->type_indices)
+                               ? (int)geo->type_indices[type_count - 1]
+                               : (int)sub_count;
+            int payload_avail    = size - payload_off;
+            int expected_payload = 1 + actual_count * BSPG_COMPACT_STRIDE;
+
+            if (actual_count > 0 && actual_count < 8192 &&
+                payload_avail >= expected_payload) {
+                geo->compact_hdr_byte = data[payload_off];
+                geo->compact_count    = actual_count;
+                geo->compact_subobjs  = (BSPGCompactSubObj *)calloc(
+                                            actual_count, sizeof(BSPGCompactSubObj));
+                if (geo->compact_subobjs) {
+                    int cur_type = 0;
+                    int base     = payload_off + 1;  // skip 1-byte header
+                    for (int i = 0; i < actual_count; i++) {
+                        // Advance type when sub-obj index reaches a type boundary
+                        while (cur_type + 1 < (int)type_count &&
+                               i >= (int)geo->type_indices[cur_type])
+                            cur_type++;
+                        geo->compact_subobjs[i].type = (uint8_t)cur_type;
+                        memcpy(geo->compact_subobjs[i].raw,
+                               data + base + i * BSPG_COMPACT_STRIDE,
+                               BSPG_COMPACT_STRIDE);
+                    }
+                }
+                payload_off += expected_payload;
+            } else {
+                // Fallback: store raw payload
+                if (payload_avail > 0) {
+                    geo->raw_payload = (uint8_t *)malloc(payload_avail);
+                    if (geo->raw_payload) {
+                        memcpy(geo->raw_payload, data + payload_off, payload_avail);
+                        geo->raw_payload_size = payload_avail;
+                    }
+                }
+                payload_off = size;
             }
         }
     }
@@ -1048,8 +1084,14 @@ int asw_load(const char *path, ObjectManager *mgr)
                 if (geo.subobj_count > 0) {
                     fprintf(stderr, "[asw] BSPG: %d sub-objects (tagged dispatch)\n",
                             geo.subobj_count);
+                } else if (geo.compact_subobjs) {
+                    fprintf(stderr,
+                            "[asw] BSPG compact: hdr=0x%02x %d sub-objs"
+                            " (%d types, stride=%d)\n",
+                            geo.compact_hdr_byte, geo.compact_count,
+                            geo.type_count, BSPG_COMPACT_STRIDE);
                 } else if (geo.raw_payload) {
-                    fprintf(stderr, "[asw] BSPG: %d sub-objs, %d raw bytes (compact)\n",
+                    fprintf(stderr, "[asw] BSPG: %d sub-objs, %d raw bytes (compact fallback)\n",
                             geo.sub_obj_count, geo.raw_payload_size);
                 }
                 bspg_free(&geo);

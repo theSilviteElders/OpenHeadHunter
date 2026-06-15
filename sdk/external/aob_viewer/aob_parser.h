@@ -44,6 +44,9 @@ typedef struct {
     uint8_t      strip_lens[AOB_MAX_STRIPS]; /* u8 length of each strip (from SLEN) */
     int          n_strips;
     uint8_t      alpha;                /* from parent OBJS ALPA tag           */
+    int          n_dl_hints;           /* seam hints contributed by this surface's DL section */
+    int          draw_idx_start;       /* start offset in model->draw_indices  */
+    int          draw_idx_count;       /* number of entries in draw_indices     */
 } aob_surface_t;
 
 /* ── Bone transform (3DTM = 3×4 row-major float matrix) ─────────────────── */
@@ -98,6 +101,18 @@ typedef struct {
     int          n_seam_hints;
     uint16_t     seam_hints_dl  [8192];
     uint16_t     seam_hints_sind[8192];
+    uint16_t     seam_hints_dlb [8192];  /* DL_B: UV index for each SIND position */
+
+    /* UV table from UVVE tag */
+    float        uv_table[4096][2];      /* [idx][0]=u, [idx][1]=v */
+    int          n_uv;
+
+    /* UV-expanded draw vertices (built from POIN + UVVE via DL_B, when available).
+     * Used instead of all_vertices/all_indices for GL rendering when n_draw_verts > 0. */
+    aob_vertex_t draw_verts  [8192];
+    int          n_draw_verts;
+    uint32_t     draw_indices[AOB_MAX_INDICES * 4];
+    int          n_draw_indices;
 } aob_model_t;
 
 /* ── Public API ──────────────────────────────────────────────────────────── */

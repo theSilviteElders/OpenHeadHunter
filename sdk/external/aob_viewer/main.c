@@ -53,7 +53,10 @@ typedef struct {
     unsigned int shader_label;  /* 2-D screen-space — for vertex index labels */
     int          view_mode;     /* 1=POIN  2=POIN+SIND  3=POIN+SIND+SURF */
     int          show_bones;
-    int          show_labels;   /* L key: draw vertex index numbers */
+    int          show_labels;      /* L key: draw vertex index numbers */
+    int          show_test_strip;  /* T key: line strip 0→1→…→N through POIN */
+    int          show_ring_loops;  /* G key: GL_LINE_LOOP per ring_size vertices */
+    int          ring_size;        /* [ / ] to adjust */
     int          running;
     int          win_w, win_h;
 
@@ -95,12 +98,23 @@ static void handle_events(app_t *app)
             case SDLK_1: app->view_mode = 1; break;
             case SDLK_2: app->view_mode = 2; break;
             case SDLK_3: app->view_mode = 3; break;
+            case SDLK_4: app->view_mode = 4; break;
             case SDLK_w:
-                app->view_mode = (app->view_mode % 3) + 1; break;
+                app->view_mode = (app->view_mode % 4) + 1; break;
             case SDLK_b:
                 app->show_bones = !app->show_bones; break;
             case SDLK_l:
                 app->show_labels = !app->show_labels; break;
+            case SDLK_t:
+                app->show_test_strip = !app->show_test_strip; break;
+            case SDLK_g:
+                app->show_ring_loops = !app->show_ring_loops; break;
+            case SDLK_LEFTBRACKET:
+                if (app->ring_size > 2) app->ring_size--;
+                break;
+            case SDLK_RIGHTBRACKET:
+                if (app->ring_size < 64) app->ring_size++;
+                break;
             case SDLK_r:
                 camera_init(&app->camera, &app->model); break;
             }
@@ -166,19 +180,26 @@ static void render(app_t *app)
     camera_matrix(&app->camera, app->win_w, app->win_h, mvp);
 
     /* Mode 3: solid surfaces (SURF) */
-    if (app->view_mode >= 3) {
+    if (app->view_mode == 3) {
         glUseProgram(app->shader_main);
         glUniform1i(glGetUniformLocation(app->shader_main, "uHasTexture"), 0);
         renderer_draw(&app->scene, app->shader_main, mvp);
     }
 
-    /* Mode 2+: wireframe edges (SIND topology) */
-    if (app->view_mode >= 2) {
+    /* Mode 2+: wireframe edges (SIND topology) — not in Mode 4 */
+    if (app->view_mode == 2 || app->view_mode == 3) {
         glUseProgram(app->shader_wire);
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         glLineWidth(1.2f);
         renderer_draw(&app->scene, app->shader_wire, mvp);
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    }
+
+    /* Mode 4: ring loops (GL_LINE_LOOP per ring_size vertices) */
+    if (app->view_mode == 4) {
+        glUseProgram(app->shader_bone);
+        renderer_draw_ring_loops(&app->scene, app->shader_bone, mvp,
+                                 app->ring_size);
     }
 
     /* All modes: vertex points (POIN) */
@@ -188,6 +209,19 @@ static void render(app_t *app)
     /* Bone joint overlay */
     if (app->show_bones)
         renderer_draw_bones(&app->scene, app->shader_bone, mvp);
+
+    /* Test strip: orange line 0→1→…→N */
+    if (app->show_test_strip) {
+        glUseProgram(app->shader_bone);
+        renderer_draw_test_strip(&app->scene, app->shader_bone, mvp);
+    }
+
+    /* Ring loops: cyan GL_LINE_LOOP per ring_size vertices */
+    if (app->show_ring_loops) {
+        glUseProgram(app->shader_bone);
+        renderer_draw_ring_loops(&app->scene, app->shader_bone, mvp,
+                                 app->ring_size);
+    }
 
     /* Vertex index labels */
     if (app->show_labels)
@@ -293,6 +327,7 @@ int main(int argc, char *argv[])
     app.win_w     = WIN_W;
     app.win_h     = WIN_H;
     app.view_mode = 3;
+    app.ring_size = 8;
 
     /* Load model */
     if (!aob_load(&app.model, argv[1])) {
@@ -340,11 +375,17 @@ int main(int argc, char *argv[])
     printf("  1           : Mode 1 — POIN only (vertex points)\n");
     printf("  2           : Mode 2 — POIN + SIND (wireframe)\n");
     printf("  3           : Mode 3 — POIN + SIND + SURF (solid, default)\n");
-    printf("  W           : cycle modes 1→2→3→1\n");
+    printf("  4           : Mode 4 — ring loops (GL_LINE_LOOP per N verts)\n");
+    printf("  W           : cycle modes 1→2→3→4→1\n");
     printf("  B           : toggle bone joint overlay (%d joints)\n",
            app.scene.bone_count);
     printf("  L           : toggle vertex index labels (%d vertices)\n",
            app.model.total_vertices);
+    printf("  T           : toggle test strip (line 0→1→…→%d)\n",
+           app.model.total_vertices - 1);
+    printf("  G           : toggle extra ring loops overlay ([ / ] adjust N)\n");
+    printf("  [ / ]       : decrease/increase ring size (currently %d)\n",
+           app.ring_size);
     printf("  P           : save screenshot to /tmp/aob_shot.ppm\n");
     printf("  R           : reset camera\n");
     printf("  ESC / Q     : quit\n\n");

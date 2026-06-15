@@ -35,7 +35,8 @@ AOB_VIEWER_OBJS := \
     $(AOB_VIEWER_DIR)/main.o \
     $(AOB_VIEWER_DIR)/aob_parser.o \
     $(AOB_VIEWER_DIR)/renderer.o \
-    $(AOB_VIEWER_DIR)/shader.o
+    $(AOB_VIEWER_DIR)/shader.o \
+    sdk/impl/pvr_texture.o
 
 .PHONY: all clean
 

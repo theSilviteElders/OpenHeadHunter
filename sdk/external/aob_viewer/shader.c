@@ -51,6 +51,16 @@ const char *FRAG_FLAT_SRC =
     "out vec4 fragColour;\n"
     "void main() { fragColour = uColour; }\n";
 
+const char *VERT_LABEL_SRC =
+    "#version 330 core\n"
+    "layout(location=0) in vec2 aPos;\n"
+    "uniform vec2 uScreenSize;\n"
+    "void main() {\n"
+    "    vec2 ndc = aPos / uScreenSize * 2.0 - vec2(1.0);\n"
+    "    ndc.y = -ndc.y;\n"
+    "    gl_Position = vec4(ndc, 0.0, 1.0);\n"
+    "}\n";
+
 static unsigned int compile_stage(GLenum type, const char *src)
 {
     unsigned int id = glCreateShader(type);

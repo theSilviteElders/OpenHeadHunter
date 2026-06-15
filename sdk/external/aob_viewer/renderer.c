@@ -288,6 +288,135 @@ void renderer_draw_points(const aob_scene_t *scene, unsigned int shader,
     glBindVertexArray(0);
 }
 
+/* ── Vertex label rendering ──────────────────────────────────────────────── */
+
+/* 3×5 bitmap font for digits 0–9.
+ * 15 bits: bits[14:12]=row0, bits[2:0]=row4. Within each 3-bit group bit2=left col.
+ *
+ * Visually:
+ *   0=###/# #/# #/# #/###   1=.#./##./.#./.#./###   2=###/..#/.##/#../###
+ *   3=###/..#/.##/..#/###   4=# #/# #/###/..#/..#   5=###/#../ ##/..#/ ##
+ *   6=.##/#../###/# #/.##   7=###/..#/.#./.#./.#.   8=###/# #/###/# #/###
+ *   9=###/# #/###/..#/..#
+ */
+static const uint16_t s_digit_font[10] = {
+    0x7B6F, /* 0 */ 0x2C97, /* 1 */ 0x72E7, /* 2 */ 0x72CF, /* 3 */
+    0x5BC9, /* 4 */ 0x798E, /* 5 */ 0x39EB, /* 6 */ 0x7292, /* 7 */
+    0x7BCF, /* 8 */ 0x7BC9, /* 9 */
+};
+
+/* Project a 3-D point through the column-major MVP matrix to screen pixels.
+ * Returns 0 if behind the camera or outside the frustum. */
+static int project_point(const float mvp[16],
+                         float x, float y, float z,
+                         int win_w, int win_h,
+                         float *sx, float *sy)
+{
+    float cx = mvp[0]*x + mvp[4]*y + mvp[8]*z  + mvp[12];
+    float cy = mvp[1]*x + mvp[5]*y + mvp[9]*z  + mvp[13];
+    float cw = mvp[3]*x + mvp[7]*y + mvp[11]*z + mvp[15];
+    if (cw <= 0.0f) return 0;
+    float nx = cx / cw, ny = cy / cw;
+    if (nx < -1.0f || nx > 1.0f || ny < -1.0f || ny > 1.0f) return 0;
+    *sx = (nx + 1.0f) * 0.5f * (float)win_w;
+    *sy = (1.0f - ny) * 0.5f * (float)win_h;
+    return 1;
+}
+
+/* Append two screen-space triangles (6 verts × 2 floats) for one font pixel. */
+static int emit_pixel(float *buf, int n, int cap,
+                      float px, float py, float s)
+{
+    if (n + 12 > cap) return n;
+    float x1 = px + s, y1 = py + s;
+    buf[n++]=px; buf[n++]=py;
+    buf[n++]=x1; buf[n++]=py;
+    buf[n++]=px; buf[n++]=y1;
+    buf[n++]=x1; buf[n++]=py;
+    buf[n++]=x1; buf[n++]=y1;
+    buf[n++]=px; buf[n++]=y1;
+    return n;
+}
+
+/* Append geometry for one ASCII digit at screen position (ox,oy). */
+static int emit_digit(float *buf, int n, int cap,
+                      int d, float ox, float oy, float scale)
+{
+    if (d < 0 || d > 9) return n;
+    uint16_t bits = s_digit_font[d];
+    for (int row = 0; row < 5; row++)
+        for (int col = 0; col < 3; col++)
+            if ((bits >> (14 - row*3 - col)) & 1)
+                n = emit_pixel(buf, n, cap,
+                               ox + (float)col * scale,
+                               oy + (float)row * scale, scale);
+    return n;
+}
+
+/* Append geometry for a non-negative integer label at screen position (ox,oy). */
+static int emit_label(float *buf, int n, int cap,
+                      int val, float ox, float oy, float scale)
+{
+    char tmp[8];
+    int len = snprintf(tmp, sizeof(tmp), "%d", val);
+    for (int i = 0; i < len; i++) {
+        if (tmp[i] >= '0' && tmp[i] <= '9')
+            n = emit_digit(buf, n, cap, tmp[i]-'0',
+                           ox + (float)i * 4.0f * scale, oy, scale);
+    }
+    return n;
+}
+
+#define LABEL_SCALE 2.0f  /* font pixel size in screen pixels */
+
+void renderer_draw_labels(const aob_model_t *model, unsigned int label_shader,
+                          const float mvp[16], int win_w, int win_h)
+{
+    if (model->total_vertices == 0) return;
+
+    /* Upper-bound: 4 digits × 15 lit pixels × 2 tris × 3 verts × 2 floats = 720 floats/vertex */
+    int cap = model->total_vertices * 720;
+    float *buf = (float *)malloc((size_t)cap * sizeof(float));
+    if (!buf) return;
+    int n = 0;
+
+    for (int i = 0; i < model->total_vertices; i++) {
+        const aob_vertex_t *v = &model->all_vertices[i];
+        float sx, sy;
+        if (!project_point(mvp, v->x, v->y, v->z, win_w, win_h, &sx, &sy))
+            continue;
+        /* Place label slightly above and to the right of the vertex dot */
+        n = emit_label(buf, n, cap, i, sx + 4.0f, sy - 14.0f, LABEL_SCALE);
+    }
+
+    if (n == 0) { free(buf); return; }
+
+    unsigned int vao, vbo;
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(n * sizeof(float)), buf, GL_STREAM_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2*sizeof(float), (void*)0);
+    glBindVertexArray(0);
+    free(buf);
+
+    glUseProgram(label_shader);
+    glUniform2f(glGetUniformLocation(label_shader, "uScreenSize"),
+                (float)win_w, (float)win_h);
+    glUniform4f(glGetUniformLocation(label_shader, "uColour"), 1.0f, 0.95f, 0.2f, 1.0f);
+
+    glDisable(GL_DEPTH_TEST);
+    glBindVertexArray(vao);
+    glDrawArrays(GL_TRIANGLES, 0, n / 2);
+    glBindVertexArray(0);
+    glEnable(GL_DEPTH_TEST);
+
+    glDeleteVertexArrays(1, &vao);
+    glDeleteBuffers(1, &vbo);
+}
+
 /* ── Maths ───────────────────────────────────────────────────────────────── */
 
 void mat4_identity(float m[16])

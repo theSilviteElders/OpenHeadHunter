@@ -65,6 +65,11 @@ void renderer_draw_bones(const aob_scene_t *scene, unsigned int flat_shader,
 void renderer_draw_points(const aob_scene_t *scene, unsigned int flat_shader,
                           const float mvp[16]);
 
+/* Draw per-vertex index labels in screen space (toggle with L key).
+ * Uses a 2D screen-space shader (VERT_LABEL_SRC + FRAG_FLAT_SRC). */
+void renderer_draw_labels(const aob_model_t *model, unsigned int label_shader,
+                          const float mvp[16], int win_w, int win_h);
+
 /* Camera helpers */
 void camera_init   (aob_camera_t *cam, const aob_model_t *model);
 void camera_matrix (const aob_camera_t *cam, int w, int h, float out[16]);

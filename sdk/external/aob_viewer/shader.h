@@ -12,3 +12,4 @@ extern const char *VERT_SRC;
 extern const char *FRAG_SRC;
 extern const char *FRAG_WIRE_SRC;
 extern const char *FRAG_FLAT_SRC;  /* flat uniform colour — for bone overlay */
+extern const char *VERT_LABEL_SRC; /* 2-D screen-space vert for label quads */

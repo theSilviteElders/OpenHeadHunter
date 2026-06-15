@@ -35,13 +35,29 @@ def _co(v):
     return (v[0], -v[2], v[1])
 
 
-def _find_sibling(directory, stem, extensions):
-    """Look for stem+ext in directory (case-insensitive)."""
-    for fname in os.listdir(directory):
-        base, ext = os.path.splitext(fname)
-        if base.upper() == stem.upper() and ext.upper() in extensions:
-            return os.path.join(directory, fname)
+def _find_in_dir(directory, stem, extensions):
+    """Find stem+ext in directory (case-insensitive). Returns full path or None."""
+    try:
+        for fname in os.listdir(directory):
+            base, ext = os.path.splitext(fname)
+            if base.upper() == stem.upper() and ext.upper() in {e.upper() for e in extensions}:
+                return os.path.join(directory, fname)
+    except OSError:
+        pass
     return None
+
+
+def _find_sibling(directory, stem, extensions):
+    """Find stem+ext near directory (case-insensitive).
+    Searches: same dir → ../../TEXTURE/<leaf>/ (AHF layout: OBJECT/JACK/ vs TEXTURE/JACK/).
+    """
+    result = _find_in_dir(directory, stem, extensions)
+    if result:
+        return result
+    # AHF archive layout: OBJECT/<leaf>/ ↔ TEXTURE/<leaf>/
+    leaf = os.path.basename(directory)
+    texture_dir = os.path.join(directory, os.pardir, os.pardir, 'TEXTURE', leaf)
+    return _find_in_dir(os.path.normpath(texture_dir), stem, extensions)
 
 
 # ── Mesh creation ──────────────────────────────────────────────────────────────
@@ -160,6 +176,17 @@ def _build_armature(model, name, use_yup_swap):
             eb.tail = head + Vector((0.0, 0.0, 0.05))
 
         seen_slots[bname] = slot
+
+    # Wire parent-child relationships from LINK tags
+    for bone_info in model['bones']:
+        slot = bone_info['slot']
+        ps   = bone_info.get('parent_slot', -1)
+        if ps < 0:
+            continue
+        bname = f"bone_{slot}"
+        pname = f"bone_{ps}"
+        if bname in arm.edit_bones and pname in arm.edit_bones:
+            arm.edit_bones[bname].parent = arm.edit_bones[pname]
 
     bpy.ops.object.mode_set(mode='OBJECT')
     return arm_obj

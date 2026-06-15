@@ -3,13 +3,16 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 > **Authoritative reference**: `AGENTS.md` — format specs, AOB tag details, bone/skinning invariants, render architecture. Read it before touching `aob_loader.c` or `asw_loader.c`.
+> **Note**: `AGENTS.md` line 138 has a stale vertex-stride claim ("Mode 0 uses 3 floats / stride 12"). The correct value is **stride 16** for all POIN modes — see Critical Invariants below.
 
 ## Build & Run
 
 ```sh
 make -j$(nproc)          # builds ./headhunter and ./aob_viewer
 ./headhunter             # requires game data (see Data Files below)
-./aob_viewer "/path/to/file.AOB"   # standalone, no game data needed
+./aob_viewer "/path/to/file.AOB"             # standalone, no game data needed
+./aob_viewer "/path/to/file.AOB" --labels    # enable vertex index labels on start
+./aob_viewer "/path/to/file.AOB" --save out.ppm   # render one frame, save PPM, quit
 ```
 
 Requires `libsdl2-dev`, `libgl-dev` (resolved via pkg-config). C11. **CMake is outdated** — use Make only.
@@ -41,7 +44,14 @@ Two binaries share most of the source:
 - `src/game_state.h` — `GameState` struct; `_DAT_8c*` Ghidra globals → `g_state.field` macros
 - `sdk/impl/` — Dreamcast SDK reimplemented on SDL2+OpenGL (`kamui2.c` is the renderer; most other SDK files are stubs)
 
-**`aob_viewer`** (`sdk/external/aob_viewer/`) — standalone AOB inspector with its own parser (`aob_parser.c`), renderer, and shader. Independent of `src/` and `sdk/impl/`. Supports three header formats: no-header (tag stream at byte 0), standard DOWM, and DOWMAP01 (363-entry offset table).
+**`aob_viewer`** (`sdk/external/aob_viewer/`) — standalone AOB inspector. Independent of `src/` and `sdk/impl/`. Supports three header formats: no-header (tag stream at byte 0), standard DOWM, and DOWMAP01 (363-entry offset table). Has its own parser (`aob_parser.c`), renderer, and GLSL shaders.
+
+`aob_model_t` (in `aob_parser.h`) carries:
+- `all_vertices[]` / `all_indices[]` — flat merged geometry
+- `draw_verts[]` / `draw_indices[]` — UV-expanded path built from POIN + UVVE via DL_B hints (used for rendering when `n_draw_verts > 0`)
+- `seam_vertex_map[512]` — OOB SIND index → base vertex index (same XYZ, different UV)
+- `seam_hints_dl[]` / `seam_hints_sind[]` / `seam_hints_dlb[]` — working storage for DL parsing; cleared after `build_seam_map()`
+- `uv_table[4096][2]` — raw UVVE UV coordinates
 
 ## Critical Invariants
 
@@ -67,12 +77,14 @@ Two binaries share most of the source:
 ## Outstanding Work
 
 `todo.md` has full roadmap. Active gaps:
-- UV-seam vertex deduplication: SIND OOB indices need DL section analysis to resolve UV-correct positions (seam_vertex_map partially implemented in aob_viewer)
-- UV coordinates not yet in VBO (UVVE parsed but not rendered)
+- UV-seam vertex deduplication: SIND OOB indices → DL section analysis → UV-correct positions (`seam_vertex_map` + DL hints implemented in aob_viewer; `draw_verts` UV-expanded path partially built)
+- UV coordinates not yet wired to GL rendering (`uv_table` parsed, `draw_verts` built, but `uHasTexture` still 0)
 - BSPG sub-section parser (27-entry dispatch from `FUN_8c0bdd40` — tags documented in `AGENTS.md`; full payload parsing still needs Ghidra)
 - ASB script engine (Phase 4 — critical-path blocker for game logic)
 
-## Controls (runtime)
+## Controls
+
+### `headhunter`
 
 | Key | Action |
 |-----|--------|
@@ -88,3 +100,24 @@ Two binaries share most of the source:
 | N | Cycle animation clip (level scene) |
 | Mouse drag / Scroll | Orbit / dolly zoom |
 | P | Save screenshot (PPM) |
+
+### `aob_viewer`
+
+| Key | Action |
+|-----|--------|
+| 1 | Mode 1 — vertex points only (POIN) |
+| 2 | Mode 2 — vertex points + wireframe (POIN + SIND) |
+| 3 | Mode 3 — solid surfaces (POIN + SIND + SURF, default) |
+| 4 | Mode 4 — ring loops (GL_LINE_LOOP per N vertices) |
+| W | Cycle modes 1→2→3→4→1 |
+| B | Toggle bone joint overlay |
+| L | Toggle vertex index labels |
+| T | Toggle test strip (line 0→1→…→N through POIN) |
+| G | Toggle extra ring loops overlay |
+| [ / ] | Decrease / increase ring size |
+| R | Reset camera |
+| P | Save screenshot to `/tmp/aob_shot.ppm` |
+| ESC / Q | Quit |
+| Left-drag | Orbit camera |
+| Right-drag | Pan target up/down |
+| Scroll | Zoom |

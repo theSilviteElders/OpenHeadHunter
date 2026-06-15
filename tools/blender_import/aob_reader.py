@@ -6,7 +6,7 @@ Ported from sdk/external/aob_viewer/aob_parser.c and src/aob_loader.c.
 Returns a model dict:
   vertices   : list of [x, y, z]           — global flat buffer (POIN, absolute indices)
   vert_argb  : list of int                  — per-vertex ARGB color (0xFFFFFFFF if absent)
-  bones      : list of {'slot':int, 'mat':[f×12]}  — 3DTM entries in file order
+  bones      : list of {'slot':int, 'mat':[f×12], 'parent_slot':int}  — 3DTM entries; parent_slot=-1 for roots
   objects    : list of {'name':str, 'alpha':int, 'surfaces':[...]}
                surface: {'texture':str, 'indices':[int], 'strip_lens':[int],
                           'alpha':int, 'n_dl_hints':int}
@@ -235,6 +235,8 @@ def _parse_tagstream(data, start):
     cur_surf = None
     surf_remaining = 0
     pending_slot   = -1
+    last_bone_slot = -1
+    parent_map     = {}   # child_slot -> parent_slot (from LINK tags)
 
     last_poin_base = 0
     last_poin_n    = 0
@@ -274,7 +276,8 @@ def _parse_tagstream(data, start):
         elif tag == b'3DTM':
             if pos + 52 <= n:
                 mat = [_rf(data, pos + 4 + i * 4) for i in range(12)]
-                bones.append({'slot': pending_slot, 'mat': mat})
+                bones.append({'slot': pending_slot, 'mat': mat, 'parent_slot': -1})
+                last_bone_slot = pending_slot
                 pending_slot = -1
             pos += 52
 
@@ -290,6 +293,10 @@ def _parse_tagstream(data, start):
         elif tag == b'LINK':
             if pos + 6 > n: break
             cnt = _r16(data, pos + 4)
+            for i in range(cnt):
+                child_slot = _r16(data, pos + 6 + i * 4)
+                if child_slot < 256 and last_bone_slot >= 0:
+                    parent_map[child_slot] = last_bone_slot
             pos += 6 + cnt * 4
 
         elif tag in (b'PSLI', b'COLI', b'LGLI'):
@@ -415,6 +422,10 @@ def _parse_tagstream(data, start):
         else:
             # Section markers + unknowns
             pos += 4
+
+    # Resolve parent slots from LINK tags
+    for b in bones:
+        b['parent_slot'] = parent_map.get(b['slot'], -1)
 
     return {
         'vertices': vertices,

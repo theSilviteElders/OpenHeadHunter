@@ -41,7 +41,7 @@ Two binaries share most of the source:
 - `src/game_state.h` — `GameState` struct; `_DAT_8c*` Ghidra globals → `g_state.field` macros
 - `sdk/impl/` — Dreamcast SDK reimplemented on SDL2+OpenGL (`kamui2.c` is the renderer; most other SDK files are stubs)
 
-**`aob_viewer`** (`sdk/external/aob_viewer/`) — standalone AOB inspector with its own parser, renderer, and shader. Independent of `src/` and `sdk/impl/`.
+**`aob_viewer`** (`sdk/external/aob_viewer/`) — standalone AOB inspector with its own parser (`aob_parser.c`), renderer, and shader. Independent of `src/` and `sdk/impl/`. Supports three header formats: no-header (tag stream at byte 0), standard DOWM, and DOWMAP01 (363-entry offset table).
 
 ## Critical Invariants
 
@@ -53,7 +53,9 @@ Two binaries share most of the source:
 
 **TREE tag** — first u16 is the **child count**, not a bone slot. TREE itself does not create a node. The embedded CHLD/3DTM sub-tags are found naturally by the flat parser.
 
-**SIND indices are absolute** — they reference the global vertex buffer across all OBJS in the file, not local to each OBJS group.
+**SIND indices are absolute** — they reference the global vertex buffer across all OBJS in the file, not local to each OBJS group. SIND indices ≥ POIN count are UV-seam duplicates: a DL section after SIND maps them back to a base vertex (same XYZ, different UV). This is resolved by `seam_vertex_map[]` in `aob_model_t` and `build_seam_map()` in the aob_viewer parser.
+
+**POIN vertex stride** — all POIN data uses stride 16 (4 floats: x,y,z,w). The w component is padding and ignored. Mode 0 (simple, cc=0, vc≤128) uses the same 16-byte stride as complex mode — a prior bug defaulted `comp=3` giving stride 12, which corrupted all vertices after the first.
 
 ## Naming Conventions
 
@@ -65,8 +67,9 @@ Two binaries share most of the source:
 ## Outstanding Work
 
 `todo.md` has full roadmap. Active gaps:
-- BSPG sub-section parser (27-entry dispatch from `FUN_8c0bdd40` — Ghidra analysis needed)
+- UV-seam vertex deduplication: SIND OOB indices need DL section analysis to resolve UV-correct positions (seam_vertex_map partially implemented in aob_viewer)
 - UV coordinates not yet in VBO (UVVE parsed but not rendered)
+- BSPG sub-section parser (27-entry dispatch from `FUN_8c0bdd40` — tags documented in `AGENTS.md`; full payload parsing still needs Ghidra)
 - ASB script engine (Phase 4 — critical-path blocker for game logic)
 
 ## Controls (runtime)

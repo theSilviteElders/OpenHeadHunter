@@ -640,12 +640,20 @@ int bspg_parse_subobj_stream(const uint8_t *data, int size, int *offset,
             }
             break;
 
-        case 1: // OBLI — transform data (reads 12 bytes via FUN_8c0b8638)
-            // FUN_8c0b8638 reads: u16 count + 3 floats per entry
+        case 1: // OBLI — FUN_8c0b8638: u16 fc + 0..4 cond. bytes + u16 count2 + u16 num_floats + count2*num_floats*4
             {
-                uint16_t obli_count = read_u16(data, offset, size);
-                out->obli_count = obli_count;
-                out->obli_data = (float *)read_alloc_block(data, offset, size, 4, obli_count * 3);
+                uint16_t fc = read_u16(data, offset, size);
+                if (fc != 0) {
+                    int extra = (fc == 4) ? 4 : (int)fc; // fc==4 reads 1 pre-byte + fc-1 = 4 total
+                    if (extra > 4) extra = 4;
+                    for (int ei = 0; ei < extra && *offset < size; ei++)
+                        (*offset)++;
+                }
+                uint16_t count2    = read_u16(data, offset, size);
+                uint16_t num_floats = read_u16(data, offset, size);
+                if (num_floats > 4) num_floats = 4;
+                out->obli_count = count2;
+                out->obli_data = (float *)read_alloc_block(data, offset, size, 4, count2 * num_floats);
             }
             break;
 
@@ -659,9 +667,13 @@ int bspg_parse_subobj_stream(const uint8_t *data, int size, int *offset,
                 out->shadow_u2 = read_u16(data, offset, size);
             break;
 
-        case 4: // 2DOB — handled by FUN_8c0b885a (complex, skip)
-            // For now: skip until we need 2D object data
-            out->has_2dob = 1;
+        case 4: // 2DOB — FUN_8c0b885a: read u16 flag; if != 0 read another u16
+            {
+                uint16_t flag = read_u16(data, offset, size);
+                if (flag != 0)
+                    read_u16(data, offset, size);
+                out->has_2dob = 1;
+            }
             break;
 
         case 5: // 3DND — 3D node flag (clear)
@@ -678,9 +690,9 @@ int bspg_parse_subobj_stream(const uint8_t *data, int size, int *offset,
             read_block(data, offset, size, out->ps_data, 12);
             break;
 
-        case 8: // LINK — surface index list
+        case 8: // LINK — FUN_8c0ba380: count * 4 bytes (two u16s per slot)
             out->link_count = read_u16(data, offset, size);
-            out->link_data = (uint16_t *)read_alloc_block(data, offset, size, 2, out->link_count);
+            out->link_data = (uint16_t *)read_alloc_block(data, offset, size, 4, out->link_count);
             break;
 
         case 9: // UVVE — UV data (8-byte entries: u16 pair + 4-byte float pair)
@@ -730,16 +742,17 @@ int bspg_parse_subobj_stream(const uint8_t *data, int size, int *offset,
             out->bpnt_data = (float *)read_alloc_block(data, offset, size, 12, out->bpnt_count);
             break;
 
-        case 17: // BWGT — bone weights (16-byte entries)
+        case 17: // BWGT — variable per entry: u16 + f32 + u16 child_cnt + child_cnt*(u16+f32) = 8+child*6
             {
                 out->bwgt_count = read_u16(data, offset, size);
-                // Each entry has: u16 bone_idx, u32 weight, u16 child_count + child_count*8 bytes
-                // Rough estimate: 16 bytes per entry
-                int bwgt_bytes = out->bwgt_count * 16;
-                if (*offset + bwgt_bytes > size)
-                    *offset = size;
-                else
-                    *offset += bwgt_bytes;
+                for (uint16_t bwi = 0; bwi < out->bwgt_count && *offset + 8 <= size; bwi++) {
+                    *offset += 2; // u16 bone_idx
+                    *offset += 4; // f32 weight
+                    uint16_t child_cnt = read_u16(data, offset, size);
+                    int cbytes = (int)child_cnt * 6; // child_cnt * (u16 + f32)
+                    if (*offset + cbytes > size) { *offset = size; break; }
+                    *offset += cbytes;
+                }
             }
             break;
 
@@ -762,13 +775,10 @@ int bspg_parse_subobj_stream(const uint8_t *data, int size, int *offset,
             // FUN_8c0bf1bc handles this; skip for now
             break;
 
-        case 22: // C2NI — unsupported
-            fprintf(stderr, "[bspg] C2NI tag unsupported (ARGB copy lists obsolete)\n");
-            break;
-
-        case 23: // N2CI — unsupported
-            fprintf(stderr, "[bspg] N2CI tag unsupported (Normal copy lists obsolete)\n");
-            break;
+        case 22: // C2NI — terminates sub-object (same as OBJE per Ghidra fall-through)
+        case 23: // N2CI — terminates sub-object (same as OBJE per Ghidra fall-through)
+            out->terminated = 1;
+            return *offset;
 
         case 24: // OBJE — end of sub-object
             out->terminated = 1;

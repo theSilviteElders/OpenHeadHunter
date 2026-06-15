@@ -50,8 +50,10 @@ typedef struct {
     unsigned int shader_main;
     unsigned int shader_wire;
     unsigned int shader_bone;   /* flat-colour — for bone overlay and points */
+    unsigned int shader_label;  /* 2-D screen-space — for vertex index labels */
     int          view_mode;     /* 1=POIN  2=POIN+SIND  3=POIN+SIND+SURF */
     int          show_bones;
+    int          show_labels;   /* L key: draw vertex index numbers */
     int          running;
     int          win_w, win_h;
 
@@ -97,6 +99,8 @@ static void handle_events(app_t *app)
                 app->view_mode = (app->view_mode % 3) + 1; break;
             case SDLK_b:
                 app->show_bones = !app->show_bones; break;
+            case SDLK_l:
+                app->show_labels = !app->show_labels; break;
             case SDLK_r:
                 camera_init(&app->camera, &app->model); break;
             }
@@ -184,6 +188,11 @@ static void render(app_t *app)
     /* Bone joint overlay */
     if (app->show_bones)
         renderer_draw_bones(&app->scene, app->shader_bone, mvp);
+
+    /* Vertex index labels */
+    if (app->show_labels)
+        renderer_draw_labels(&app->model, app->shader_label, mvp,
+                             app->win_w, app->win_h);
 }
 
 /* ── PPM screenshot via glReadPixels ──────────────────────────────────────── */
@@ -225,13 +234,14 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    /* Optional --save <file.ppm> flag: render one frame, write PPM, quit */
-    const char *save_path = NULL;
-    for (int i = 2; i < argc - 1; i++) {
-        if (strcmp(argv[i], "--save") == 0) {
-            save_path = argv[i + 1];
-            break;
-        }
+    /* Optional flags */
+    const char *save_path  = NULL;
+    int         force_labels = 0;
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "--save") == 0 && i + 1 < argc)
+            save_path = argv[++i];
+        else if (strcmp(argv[i], "--labels") == 0)
+            force_labels = 1;
     }
 
     /* ── SDL2 init ── */
@@ -310,10 +320,11 @@ int main(int argc, char *argv[])
     renderer_upload(&app.scene, &app.model);
 
     /* Compile shaders */
-    app.shader_main = shader_compile(VERT_SRC, FRAG_SRC);
-    app.shader_wire = shader_compile(VERT_SRC, FRAG_WIRE_SRC);
-    app.shader_bone = shader_compile(VERT_SRC, FRAG_FLAT_SRC);
-    if (!app.shader_main || !app.shader_wire || !app.shader_bone) {
+    app.shader_main  = shader_compile(VERT_SRC,       FRAG_SRC);
+    app.shader_wire  = shader_compile(VERT_SRC,       FRAG_WIRE_SRC);
+    app.shader_bone  = shader_compile(VERT_SRC,       FRAG_FLAT_SRC);
+    app.shader_label = shader_compile(VERT_LABEL_SRC, FRAG_FLAT_SRC);
+    if (!app.shader_main || !app.shader_wire || !app.shader_bone || !app.shader_label) {
         fprintf(stderr, "Shader compilation failed\n");
         return 1;
     }
@@ -332,9 +343,13 @@ int main(int argc, char *argv[])
     printf("  W           : cycle modes 1→2→3→1\n");
     printf("  B           : toggle bone joint overlay (%d joints)\n",
            app.scene.bone_count);
+    printf("  L           : toggle vertex index labels (%d vertices)\n",
+           app.model.total_vertices);
     printf("  P           : save screenshot to /tmp/aob_shot.ppm\n");
     printf("  R           : reset camera\n");
     printf("  ESC / Q     : quit\n\n");
+
+    if (force_labels) app.show_labels = 1;
 
     /* ── --save mode: render one frame, write PPM, quit ── */
     if (save_path) {
@@ -368,6 +383,7 @@ int main(int argc, char *argv[])
     glDeleteProgram(app.shader_main);
     glDeleteProgram(app.shader_wire);
     glDeleteProgram(app.shader_bone);
+    glDeleteProgram(app.shader_label);
     aob_free(&app.model);
     SDL_GL_DeleteContext(ctx);
     SDL_DestroyWindow(win);

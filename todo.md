@@ -54,17 +54,28 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 
 ### Phase 0 — Tooling & Asset Pipeline
 
-| Task | Done |
-|------|------|
-| AHF archive extraction (`tools/unpack_ahf.py`, `ahf_manager.c`) | ✅ |
-| PVR decode — VQ, twiddled, ARGB/RGB565 | ✅ |
-| PVR decode — paletted 4/8bpp, YUV422, mipmap | ❌ |
-| AOB tag inspector / `aob_viewer` | ✅ |
-| ASW binary inspector (equivalent of `aob_viewer`) | ❌ |
-| AOA/AIA animation dump tool | ❌ |
-| ADP ADPCM decode → wav export | ❌ |
-| ASB script disassembler (start with Ghidra) | ❌ |
-| Full-corpus tag fuzzer — enumerate every tag across all 531 AHF entries | ❌ |
+| Task | Done | Notes |
+|------|------|-------|
+| AHF archive extraction (`tools/unpack_ahf.py`, `ahf_manager.c`) | ✅ | |
+| PVR decode — VQ, twiddled, ARGB/RGB565 | ✅ | |
+| PVR decode — paletted 4/8bpp, YUV422, mipmap | ❌ | |
+| AOB tag inspector / `aob_viewer` | ✅ | |
+| **Blender importer** (`tools/blender_import/`) | ✅ | AOB mesh + armature, AOA/AIA clips → NLA, PVR textures; install as zip in Blender ≥ 4.0 |
+| ASW binary inspector (equivalent of `aob_viewer`) | ❌ | |
+| AOA/AIA animation dump tool | ❌ | |
+| ADP ADPCM decode → wav export | ❌ | |
+| ASB script disassembler (start with Ghidra) | ❌ | |
+| Full-corpus tag fuzzer — enumerate every tag across all 531 AHF entries | ❌ | |
+
+#### Blender importer — known gaps
+
+| Gap | Impact |
+|-----|--------|
+| IANI quaternion-only keyframes (AIA) render without translation | Bones may appear at wrong position for 1-frame poses |
+| UV coordinates not in draw_verts for all AOBs (UVVE tag parsed but seam resolution incomplete) | Some meshes will have distorted or missing UVs |
+| Camera animations (`CANI` blocks in `.AOA`) silently skipped | Cinematic camera paths not imported |
+| PVR paletted / YUV422 formats not decoded | Some textures show as solid material |
+| No bone parent hierarchy (bones are positioned by world matrix, parent links not wired in Blender edit mode) | Bone hierarchy display wrong; IK chains won't work |
 
 ### Phase 1 — Rendering: Mesh & Texture
 

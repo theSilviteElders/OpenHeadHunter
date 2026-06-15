@@ -172,6 +172,15 @@ typedef struct {
     int        terminated; // true when OBJE (case 24) is hit
 } BSPGSubObject;
 
+// One 42-byte sub-object from the compact BSPG format.
+// Internal layout varies by type — raw bytes kept for future decoding.
+// type=0..5 appear to be BSP internal nodes; type=6 (~160 entries) are leaves.
+#define BSPG_COMPACT_STRIDE 42
+typedef struct {
+    uint8_t type;                      // type group (0..type_count-1)
+    uint8_t raw[BSPG_COMPACT_STRIDE];  // raw bytes, uninterpreted
+} BSPGCompactSubObj;
+
 // BSPG geometry data (from BSPG section of ASW file)
 #define BSPG_MAX_VERTICES 65536
 #define BSPG_MAX_INDICES 262144
@@ -219,9 +228,16 @@ typedef struct {
     int             subobj_count_parsed;
     BSPGSubObject  *subobjs;
 
-    // Raw payload for compact-format BSPG
+    // Raw payload for compact-format BSPG (fallback when stride detection fails)
     uint8_t *raw_payload;
     int      raw_payload_size;
+
+    // Compact format parsed sub-objects
+    // Layout: 1 header byte + compact_count × BSPG_COMPACT_STRIDE(42) bytes
+    // actual count = type_indices[type_count-1] (may differ from sub_obj_count)
+    uint8_t            compact_hdr_byte;
+    int                compact_count;
+    BSPGCompactSubObj *compact_subobjs;
 } BSPGGeometry;
 
 typedef struct {

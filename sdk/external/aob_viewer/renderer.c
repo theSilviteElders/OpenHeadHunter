@@ -8,10 +8,97 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 #define GL_GLEXT_PROTOTYPES 1
 #include <GL/gl.h>
 #include <GL/glext.h>
+
+/* PVR texture decoder (sdk/impl/pvr_texture.c, linked into aob_viewer) */
+#include "../../include/pvr_texture.h"
+
+/* ── Texture search ──────────────────────────────────────────────────────── */
+
+/* Case-insensitive recursive search for <name>.PVR under root_dir.
+ * Writes found path into out_path (size out_sz). Returns 1 on success. */
+static int find_pvr_recursive(const char *root_dir, const char *name,
+                               char *out_path, size_t out_sz, int depth)
+{
+    if (depth > 4) return 0;
+    DIR *d = opendir(root_dir);
+    if (!d) return 0;
+
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') continue;
+
+        char full[1024];
+        snprintf(full, sizeof(full), "%s/%s", root_dir, e->d_name);
+
+        struct stat st;
+        if (stat(full, &st) != 0) continue;
+
+        if (S_ISDIR(st.st_mode)) {
+            if (find_pvr_recursive(full, name, out_path, out_sz, depth + 1))
+                { closedir(d); return 1; }
+        } else if (S_ISREG(st.st_mode)) {
+            /* Check if filename (sans extension) matches name (case-insensitive) */
+            char base[256];
+            strncpy(base, e->d_name, sizeof(base) - 1);
+            base[sizeof(base)-1] = '\0';
+            char *dot = strrchr(base, '.');
+            if (!dot) continue;
+            *dot = '\0';
+            const char *ext = dot + 1;
+            if (strcasecmp(ext, "pvr") != 0) continue;
+            if (strcasecmp(base, name) == 0) {
+                snprintf(out_path, out_sz, "%s", full);
+                closedir(d);
+                return 1;
+            }
+        }
+    }
+    closedir(d);
+    return 0;
+}
+
+/* Walk up from aob_path looking for <name>.PVR anywhere under each ancestor.
+ * Handles cases where the texture tree is a sibling of the model tree. */
+static unsigned int load_pvr_for_name(const char *name, const char *aob_path)
+{
+    if (!name || !name[0]) return 0;
+
+    char dir[1024];
+    strncpy(dir, aob_path, sizeof(dir) - 1);
+    dir[sizeof(dir)-1] = '\0';
+    char *sl = strrchr(dir, '/');
+    if (sl) *sl = '\0'; else dir[0] = '\0';
+
+    for (int up = 0; up <= 6; up++) {
+        char found[1024];
+        if (find_pvr_recursive(dir, name, found, sizeof(found), 0)) {
+            printf("  Texture: %s\n", found);
+            FILE *f = fopen(found, "rb");
+            if (!f) return 0;
+            fseek(f, 0, SEEK_END);
+            long fsz = ftell(f); rewind(f);
+            if (fsz <= 0 || fsz > 16*1024*1024) { fclose(f); return 0; }
+            uint8_t *buf = (uint8_t *)malloc((size_t)fsz);
+            if (!buf) { fclose(f); return 0; }
+            if (fread(buf, 1, (size_t)fsz, f) != (size_t)fsz)
+                { free(buf); fclose(f); return 0; }
+            fclose(f);
+            unsigned int tid = pvr_upload_texture(buf, (int)fsz);
+            free(buf);
+            return tid;
+        }
+        char *p = strrchr(dir, '/');
+        if (!p) break;
+        *p = '\0';
+    }
+    return 0;
+}
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -109,13 +196,33 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
         }
     }
 
-    /* Fallback: merged all-vertices mesh (for models without per-surface data) */
-    if (model->total_vertices > 0 && model->total_indices > 0) {
-        gl_vert_t *vbuf = (gl_vert_t *)malloc(
-            (size_t)model->total_vertices * sizeof(gl_vert_t));
+    /* Fallback: merged mesh (UV-expanded draw_verts if available, else all_vertices) */
+    {
+        const aob_vertex_t *src_verts;
+        int                 n_verts;
+        const uint32_t     *src_idx;
+        int                 n_idx;
+
+        if (model->n_draw_verts > 0 && model->n_draw_indices > 0) {
+            /* Prefer UV-expanded vertices (POIN + UVVE via DL_B) */
+            src_verts = model->draw_verts;
+            n_verts   = model->n_draw_verts;
+            src_idx   = model->draw_indices;
+            n_idx     = model->n_draw_indices;
+        } else if (model->total_vertices > 0 && model->total_indices > 0) {
+            /* Fallback: original POIN vertices (UV = 0) */
+            src_verts = model->all_vertices;
+            n_verts   = model->total_vertices;
+            src_idx   = model->all_indices;
+            n_idx     = model->total_indices;
+        } else {
+            goto after_fallback;
+        }
+
+        gl_vert_t *vbuf = (gl_vert_t *)malloc((size_t)n_verts * sizeof(gl_vert_t));
         if (vbuf) {
-            for (int i = 0; i < model->total_vertices; i++) {
-                const aob_vertex_t *v = &model->all_vertices[i];
+            for (int i = 0; i < n_verts; i++) {
+                const aob_vertex_t *v = &src_verts[i];
                 vbuf[i].x = v->x; vbuf[i].y = v->y; vbuf[i].z = v->z;
                 vbuf[i].u = v->u; vbuf[i].v = v->v;
                 argb_to_rgba(v->argb,
@@ -128,12 +235,12 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
             glBindVertexArray(scene->fallback_vao);
             glBindBuffer(GL_ARRAY_BUFFER, scene->fallback_vbo);
             glBufferData(GL_ARRAY_BUFFER,
-                         (GLsizeiptr)(model->total_vertices * sizeof(gl_vert_t)),
+                         (GLsizeiptr)(n_verts * sizeof(gl_vert_t)),
                          vbuf, GL_STATIC_DRAW);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, scene->fallback_ebo);
             glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-                         (GLsizeiptr)(model->total_indices * sizeof(uint32_t)),
-                         model->all_indices, GL_STATIC_DRAW);
+                         (GLsizeiptr)(n_idx * sizeof(uint32_t)),
+                         src_idx, GL_STATIC_DRAW);
             glEnableVertexAttribArray(0);
             glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE,
                                   sizeof(gl_vert_t), (void*)0);
@@ -145,9 +252,51 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
                                   sizeof(gl_vert_t), (void*)(5*sizeof(float)));
             glBindVertexArray(0);
             free(vbuf);
-            scene->fallback_n_indices  = (int)model->total_indices;
-            scene->fallback_n_vertices = model->total_vertices;
+            scene->fallback_n_indices  = n_idx;
+            scene->fallback_n_vertices = model->total_vertices; /* POIN count for point draw */
             scene->has_fallback = 1;
+        }
+    }
+    after_fallback:;
+
+    /* Load PVR texture matching the model's TEXT tag name */
+    if (scene->has_fallback) {
+        const char *tex_name = NULL;
+        for (int oi = 0; oi < model->n_objects && !tex_name; oi++) {
+            const aob_object_t *obj = &model->objects[oi];
+            for (int si = 0; si < obj->n_surfaces; si++) {
+                if (obj->surfaces[si].texture[0]) {
+                    tex_name = obj->surfaces[si].texture;
+                    break;
+                }
+            }
+        }
+        if (tex_name)
+            scene->fallback_texture_id =
+                load_pvr_for_name(tex_name, model->filename);
+    }
+
+    /* Dedicated points VAO from POIN data (always original vertex order for labels) */
+    if (model->total_vertices > 0) {
+        float *pts = (float *)malloc((size_t)model->total_vertices * 3 * sizeof(float));
+        if (pts) {
+            for (int i = 0; i < model->total_vertices; i++) {
+                pts[i*3+0] = model->all_vertices[i].x;
+                pts[i*3+1] = model->all_vertices[i].y;
+                pts[i*3+2] = model->all_vertices[i].z;
+            }
+            glGenVertexArrays(1, &scene->points_vao);
+            glGenBuffers(1, &scene->points_vbo);
+            glBindVertexArray(scene->points_vao);
+            glBindBuffer(GL_ARRAY_BUFFER, scene->points_vbo);
+            glBufferData(GL_ARRAY_BUFFER,
+                         (GLsizeiptr)(model->total_vertices * 3 * sizeof(float)),
+                         pts, GL_STATIC_DRAW);
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, (void*)0);
+            glBindVertexArray(0);
+            scene->points_count = model->total_vertices;
+            free(pts);
         }
     }
 
@@ -207,6 +356,12 @@ void renderer_free(aob_scene_t *scene)
         glDeleteVertexArrays(1, &scene->bone_vao);
         glDeleteBuffers(1, &scene->bone_vbo);
     }
+    if (scene->points_vao) {
+        glDeleteVertexArrays(1, &scene->points_vao);
+        glDeleteBuffers(1, &scene->points_vbo);
+    }
+    if (scene->fallback_texture_id)
+        glDeleteTextures(1, &scene->fallback_texture_id);
     memset(scene, 0, sizeof(*scene));
 }
 
@@ -219,6 +374,10 @@ void renderer_draw(const aob_scene_t *scene, unsigned int shader,
     int loc = glGetUniformLocation(shader, "uMVP");
     if (loc >= 0)
         glUniformMatrix4fv(loc, 1, GL_FALSE, mvp);
+
+    /* Default: no texture */
+    int tex_loc = glGetUniformLocation(shader, "uHasTexture");
+    if (tex_loc >= 0) glUniform1i(tex_loc, 0);
 
     if (scene->n_meshes > 0) {
         for (int i = 0; i < scene->n_meshes; i++) {
@@ -238,9 +397,27 @@ void renderer_draw(const aob_scene_t *scene, unsigned int shader,
         float white[4] = {1,1,1,1};
         int cloc = glGetUniformLocation(shader, "uColour");
         if (cloc >= 0) glUniform4fv(cloc, 1, white);
+
+        if (scene->fallback_texture_id) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, scene->fallback_texture_id);
+            int tunit = glGetUniformLocation(shader, "uTex");
+            if (tunit >= 0) glUniform1i(tunit, 0);
+            if (tex_loc >= 0) glUniform1i(tex_loc, 1);
+        }
+
+        /* Dreamcast uses CW front-face winding */
+        glEnable(GL_CULL_FACE);
+        glFrontFace(GL_CW);
+
         glBindVertexArray(scene->fallback_vao);
         glDrawElements(GL_TRIANGLE_STRIP, scene->fallback_n_indices,
                        GL_UNSIGNED_INT, 0);
+
+        glDisable(GL_CULL_FACE);
+
+        if (scene->fallback_texture_id)
+            glBindTexture(GL_TEXTURE_2D, 0);
     }
     glBindVertexArray(0);
 }
@@ -271,8 +448,7 @@ void renderer_draw_bones(const aob_scene_t *scene, unsigned int flat_shader,
 void renderer_draw_points(const aob_scene_t *scene, unsigned int shader,
                           const float mvp[16])
 {
-    if (!scene->has_fallback || !scene->fallback_vao ||
-        scene->fallback_n_vertices == 0) return;
+    if (!scene->points_vao || scene->points_count == 0) return;
 
     int loc = glGetUniformLocation(shader, "uMVP");
     if (loc >= 0) glUniformMatrix4fv(loc, 1, GL_FALSE, mvp);
@@ -281,10 +457,60 @@ void renderer_draw_points(const aob_scene_t *scene, unsigned int shader,
     int cloc = glGetUniformLocation(shader, "uColour");
     if (cloc >= 0) glUniform4fv(cloc, 1, col);
 
-    glBindVertexArray(scene->fallback_vao);
+    glBindVertexArray(scene->points_vao);
     glPointSize(5.0f);
-    glDrawArrays(GL_POINTS, 0, scene->fallback_n_vertices);
+    glDrawArrays(GL_POINTS, 0, scene->points_count);
     glPointSize(1.0f);
+    glBindVertexArray(0);
+}
+
+void renderer_draw_ring_loops(const aob_scene_t *scene, unsigned int shader,
+                              const float mvp[16], int ring_size)
+{
+    if (!scene->points_vao || scene->points_count == 0 || ring_size < 2) return;
+
+    int loc  = glGetUniformLocation(shader, "uMVP");
+    if (loc  >= 0) glUniformMatrix4fv(loc, 1, GL_FALSE, mvp);
+
+    /* Cyan closed loops per group */
+    float col[4] = {0.2f, 0.9f, 1.0f, 1.0f};
+    int cloc = glGetUniformLocation(shader, "uColour");
+    if (cloc >= 0) glUniform4fv(cloc, 1, col);
+
+    glBindVertexArray(scene->points_vao);
+    glLineWidth(1.8f);
+
+    int n      = scene->points_count;
+    int groups = n / ring_size;
+    for (int g = 0; g < groups; g++)
+        glDrawArrays(GL_LINE_LOOP, g * ring_size, ring_size);
+
+    /* Remaining vertices (not a full group) — open line strip */
+    int rem_start = groups * ring_size;
+    if (rem_start < n)
+        glDrawArrays(GL_LINE_STRIP, rem_start, n - rem_start);
+
+    glLineWidth(1.0f);
+    glBindVertexArray(0);
+}
+
+void renderer_draw_test_strip(const aob_scene_t *scene, unsigned int shader,
+                              const float mvp[16])
+{
+    if (!scene->points_vao || scene->points_count == 0) return;
+
+    int loc = glGetUniformLocation(shader, "uMVP");
+    if (loc >= 0) glUniformMatrix4fv(loc, 1, GL_FALSE, mvp);
+
+    /* Orange line strip: 0 → 1 → 2 → … → N */
+    float col[4] = {1.0f, 0.6f, 0.1f, 1.0f};
+    int cloc = glGetUniformLocation(shader, "uColour");
+    if (cloc >= 0) glUniform4fv(cloc, 1, col);
+
+    glBindVertexArray(scene->points_vao);
+    glLineWidth(2.0f);
+    glDrawArrays(GL_LINE_STRIP, 0, scene->points_count);
+    glLineWidth(1.0f);
     glBindVertexArray(0);
 }
 

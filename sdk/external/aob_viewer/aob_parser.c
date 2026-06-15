@@ -93,7 +93,10 @@ static int parse_poin(const uint8_t *data, size_t pos, size_t len,
         if (p + 4 > len) { *end_pos = pos + 6; return 0; }
         vert_count = (int)r16(data, p); p += 2;
         uint16_t nc = r16(data, p); p += 2;
-        comp = (nc >= 3 && nc <= 4) ? (int)nc : 3;
+        /* nc must be 3 or 4 — any other value means this is a false POIN hit
+         * (the bytes "POIN" appear inside non-vertex binary data) */
+        if (nc < 3 || nc > 4) { *end_pos = pos + 6; return 0; }
+        comp = (int)nc;
     }
 
     if (vert_count > max_verts) vert_count = max_verts;
@@ -126,6 +129,10 @@ static void parse_tagstream(aob_model_t *model,
 
     /* Temporary POIN buffer */
     static float tmp_verts[AOB_MAX_VERTICES][3];
+
+    /* ARGB tracking: which all_vertices[] slice the last POIN filled */
+    int last_poin_base = 0;
+    int last_poin_n    = 0;
 
     /* TEXA names for current IND\x04 block */
     char texa_names[AOB_MAX_TEXA_NAMES][AOB_NAME_LEN];
@@ -288,9 +295,13 @@ static void parse_tagstream(aob_model_t *model,
                 cur_surf->n_indices = count;
             }
             /* Detect DL section: untagged 4×n bytes immediately after SIND data.
-             * Layout: DL_A[n×u16] + DL_B[n×u16].  DL_A is a full-domain index
-             * buffer; comparing with SIND identifies UV-seam duplicate vertices
-             * (DL_A value ≥ total_vertices, SIND value < total_vertices at same P).
+             * Layout: interleaved pairs (DL_A[i]: u16, DL_B[i]: u16) for each
+             * SIND entry i.  Two seam cases:
+             *   Case A: DL_A[i] >= total_vertices, SIND[i] < total_vertices
+             *           → DL_A[i] is a UV-seam duplicate of SIND[i] (body strips)
+             *   Case B: SIND[i] >= total_vertices, DL_A[i] < total_vertices
+             *           → SIND[i] is an OOB seam index; DL_A[i] is its position
+             *             (panel strips where the seam attaches to the body ring)
              * We store hints now; build_seam_map() resolves them after POIN. */
             if (cur_surf && n > 0) {
                 size_t sind_end = pos + 6 + (size_t)n * 2;
@@ -298,30 +309,42 @@ static void parse_tagstream(aob_model_t *model,
                 if (next_known > sind_end &&
                     (next_known - sind_end) == (size_t)n * 4) {
                     int cnt = (int)n;
+                    int dl_start = model->n_seam_hints;
                     for (int i = 0; i < cnt && model->n_seam_hints < 8192; i++) {
                         model->seam_hints_dl  [model->n_seam_hints] =
-                            r16(data, sind_end + (size_t)i * 2);
+                            r16(data, sind_end + (size_t)i * 4);     /* DL_A: pos index */
+                        model->seam_hints_dlb [model->n_seam_hints] =
+                            r16(data, sind_end + (size_t)i * 4 + 2); /* DL_B: UV index */
                         model->seam_hints_sind[model->n_seam_hints] =
                             cur_surf->indices[i];
                         model->n_seam_hints++;
                     }
+                    cur_surf->n_dl_hints = model->n_seam_hints - dl_start;
                 }
             }
             pos += 6 + (size_t)n * 2;
 
-        /* ── UVVE ── (skip for now; vertices use u=0,v=0 until UV support added) */
+        /* ── UVVE ── u16 count + count×(float u, float v) */
         } else if (tag_eq(tag, "UVVE")) {
             if (pos + 6 > file_len) break;
             uint16_t n = r16(data, pos + 4);
+            int count = (n < 4096) ? n : 4096;
+            for (int i = 0; i < count; i++) {
+                model->uv_table[i][0] = rf(data, pos + 6 + (size_t)i * 8);
+                model->uv_table[i][1] = rf(data, pos + 6 + (size_t)i * 8 + 4);
+            }
+            model->n_uv = count;
             pos += 6 + (size_t)n * 8;
 
-        /* ── ARGB ── per-vertex colour into global buffer */
+        /* ── ARGB ── per-vertex colour — matches the preceding POIN block */
         } else if (tag_eq(tag, "ARGB")) {
             if (pos + 6 > file_len) break;
             uint16_t n = r16(data, pos + 4);
-            /* ARGB data is associated with the most recently parsed POIN block;
-               indices into the global buffer start at total_vertices - last_poin_n.
-               As a conservative approach just skip it — colour defaults to white. */
+            int count = (int)n;
+            if (count > last_poin_n) count = last_poin_n;
+            for (int i = 0; i < count; i++)
+                model->all_vertices[last_poin_base + i].argb =
+                    r32(data, pos + 6 + (size_t)i * 4);
             pos += 6 + (size_t)n * 4;
 
         /* ── POIN ── append to global vertex buffer (indices are absolute) */
@@ -331,6 +354,8 @@ static void parse_tagstream(aob_model_t *model,
                                tmp_verts, AOB_MAX_VERTICES, &end_pos);
             int cap = AOB_MAX_VERTICES * 4 - model->total_vertices;
             int count = (n < cap) ? n : cap;
+            last_poin_base = model->total_vertices;
+            last_poin_n    = count;
             for (int i = 0; i < count; i++) {
                 aob_vertex_t *v = &model->all_vertices[model->total_vertices++];
                 v->x    = tmp_verts[i][0];
@@ -413,10 +438,10 @@ static void build_seam_map(aob_model_t *model)
     for (int i = 0; i < model->n_seam_hints; i++) {
         uint16_t d = model->seam_hints_dl  [i];
         uint16_t s = model->seam_hints_sind[i];
-        if (d >= nv && d < 512 &&
-            s < nv &&
-            model->seam_vertex_map[d] < 0) {
-            model->seam_vertex_map[d] = (int16_t)s;
+        if (d >= nv && d < 512 && s < nv && model->seam_vertex_map[d] < 0) {
+            model->seam_vertex_map[d] = (int16_t)s;  /* Case A: DL_A is OOB */
+        } else if (s >= nv && s < 512 && d < nv && model->seam_vertex_map[s] < 0) {
+            model->seam_vertex_map[s] = (int16_t)d;  /* Case B: SIND is OOB */
         }
     }
 
@@ -427,6 +452,117 @@ static void build_seam_map(aob_model_t *model)
         printf("  Seam vertices: %d resolved via DL section\n", n_mapped);
 }
 
+/* Sentinel used as GL_PRIMITIVE_RESTART index between surface strips. */
+#define PRIM_RESTART_IDX 0xFFFFFFFFu
+
+/* ── Build UV-expanded draw vertex buffer ────────────────────────────────── */
+/*
+ * Builds draw_verts[] and draw_indices[] with correct UV per vertex.
+ * Two paths:
+ *   DL path  (n_seam_hints > 0): DL_B[i] is the UV index for SIND entry i.
+ *   SEQ path (no DL section):    UV index = sequential position in the SIND
+ *                                 stream (global counter across all surfaces).
+ * Unique (poin_idx, uv_idx) pairs are deduplicated via linear scan.
+ * all_vertices[] is kept intact for labels and point overlay.
+ */
+static void build_draw_verts(aob_model_t *model)
+{
+    if (model->n_uv == 0) return;
+
+    int use_dl = (model->n_seam_hints > 0);
+
+    int16_t kpoin[8192], kuv[8192];
+    int n_dv      = 0;
+    int cap_dv    = 8192;
+    int cap_di    = AOB_MAX_INDICES * 4;
+    int nv        = model->total_vertices;
+    int hint_off  = 0;   /* offset into seam_hints_dlb[] for DL path */
+    int seq_uv    = 0;   /* global UV counter for SEQ path */
+
+    for (int oi = 0; oi < model->n_objects; oi++) {
+        aob_object_t *obj = &model->objects[oi];
+        for (int si = 0; si < obj->n_surfaces; si++) {
+            aob_surface_t *surf = &obj->surfaces[si];
+            if (surf->n_indices == 0) continue;
+
+            /* DL path requires DL hints; skip surfaces that lack them */
+            if (use_dl && surf->n_dl_hints == 0) continue;
+
+            surf->draw_idx_start = model->n_draw_indices;
+
+            int n_entries = use_dl ? surf->n_dl_hints : surf->n_indices;
+            int idx    = 0;
+            int strips = (surf->n_strips > 0) ? surf->n_strips : 1;
+            for (int s = 0; s < strips && idx < n_entries; s++) {
+                int slen = (surf->n_strips > 0)
+                           ? surf->strip_lens[s]
+                           : n_entries;
+                for (int i = 0; i < slen && idx < n_entries; i++, idx++) {
+                    if (model->n_draw_indices + 1 >= cap_di) goto done;
+
+                    int raw = surf->indices[idx];
+                    int poin_idx;
+                    if (raw < nv) {
+                        poin_idx = raw;
+                    } else if (raw < 512 && model->seam_vertex_map[raw] >= 0) {
+                        poin_idx = model->seam_vertex_map[raw];
+                    } else {
+                        /* OOB index with no seam mapping — strip restart */
+                        model->draw_indices[model->n_draw_indices++] = PRIM_RESTART_IDX;
+                        if (!use_dl) seq_uv++;
+                        continue;
+                    }
+
+                    int uv_idx;
+                    if (use_dl) {
+                        uv_idx = model->seam_hints_dlb[hint_off + idx];
+                    } else {
+                        uv_idx = seq_uv % model->n_uv;
+                        seq_uv++;
+                    }
+                    if (uv_idx >= model->n_uv) uv_idx = 0;
+
+                    /* Find or create draw vertex for this (poin, uv) pair */
+                    int dv = -1;
+                    for (int k = 0; k < n_dv; k++) {
+                        if (kpoin[k] == (int16_t)poin_idx &&
+                            kuv[k]   == (int16_t)uv_idx) {
+                            dv = k; break;
+                        }
+                    }
+                    if (dv < 0) {
+                        if (n_dv >= cap_dv) {
+                            model->draw_indices[model->n_draw_indices++] = PRIM_RESTART_IDX;
+                            continue;
+                        }
+                        dv = n_dv;
+                        kpoin[dv] = (int16_t)poin_idx;
+                        kuv  [dv] = (int16_t)uv_idx;
+                        const aob_vertex_t *src = &model->all_vertices[poin_idx];
+                        model->draw_verts[dv].x    = src->x;
+                        model->draw_verts[dv].y    = src->y;
+                        model->draw_verts[dv].z    = src->z;
+                        model->draw_verts[dv].u    = model->uv_table[uv_idx][0];
+                        model->draw_verts[dv].v    = model->uv_table[uv_idx][1];
+                        model->draw_verts[dv].argb = src->argb;
+                        n_dv++;
+                    }
+                    model->draw_indices[model->n_draw_indices++] = (uint32_t)dv;
+                }
+                if (model->n_draw_indices + 1 < cap_di)
+                    model->draw_indices[model->n_draw_indices++] = PRIM_RESTART_IDX;
+            }
+            surf->draw_idx_count = model->n_draw_indices - surf->draw_idx_start;
+            if (use_dl) hint_off += surf->n_dl_hints;
+        }
+    }
+    done:
+    model->n_draw_verts = n_dv;
+    printf("  Draw verts:  %d (UV-expanded from %d POIN + %d UV, %s)\n",
+           n_dv, model->total_vertices, model->n_uv,
+           use_dl ? "DL" : "sequential");
+}
+
 /* ── Build merged index array ────────────────────────────────────────────── */
 /*
  * Vertices are already in model->all_vertices[] (filled by POIN in the tag
@@ -434,9 +570,6 @@ static void build_seam_map(aob_model_t *model)
  * out-of-range (UV-seam duplicates with no stored POIN position) become
  * PRIM_RESTART to cut the strip cleanly rather than referencing zero memory.
  */
-/* Sentinel used as GL_PRIMITIVE_RESTART index between surface strips. */
-#define PRIM_RESTART_IDX 0xFFFFFFFFu
-
 static void build_merged(aob_model_t *model)
 {
     model->total_indices = 0;  /* total_vertices already set by POIN parsing */
@@ -542,6 +675,7 @@ int aob_load(aob_model_t *model, const char *path)
     free(data);
 
     build_seam_map(model);
+    build_draw_verts(model);
     build_merged(model);
     compute_bbox(model);
     return 1;

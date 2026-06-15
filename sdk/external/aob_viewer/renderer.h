@@ -33,6 +33,13 @@ typedef struct {
     /* Bone joint positions (from 3DTM tags paired with CHLD slots) */
     unsigned int  bone_vao, bone_vbo;
     int           bone_count;
+
+    /* Original POIN vertex positions for GL_POINTS overlay (always POIN order) */
+    unsigned int  points_vao, points_vbo;
+    int           points_count;
+
+    /* Fallback texture (loaded from .PVR file matching the surface TEXT tag) */
+    unsigned int  fallback_texture_id;  /* 0 = no texture */
 } aob_scene_t;
 
 /* ── Camera ──────────────────────────────────────────────────────────────── */
@@ -64,6 +71,17 @@ void renderer_draw_bones(const aob_scene_t *scene, unsigned int flat_shader,
  * Uses the flat-colour shader. */
 void renderer_draw_points(const aob_scene_t *scene, unsigned int flat_shader,
                           const float mvp[16]);
+
+/* Draw POIN vertices as a line strip 0→1→2→…→N (test connectivity).
+ * Uses the flat-colour shader. */
+void renderer_draw_test_strip(const aob_scene_t *scene, unsigned int flat_shader,
+                              const float mvp[16]);
+
+/* Draw POIN vertices as GL_LINE_LOOP per ring_size consecutive vertices.
+ * Each group of ring_size vertices becomes a closed polygon loop.
+ * Remaining vertices (count % ring_size) are drawn as GL_LINE_STRIP. */
+void renderer_draw_ring_loops(const aob_scene_t *scene, unsigned int flat_shader,
+                              const float mvp[16], int ring_size);
 
 /* Draw per-vertex index labels in screen space (toggle with L key).
  * Uses a 2D screen-space shader (VERT_LABEL_SRC + FRAG_FLAT_SRC). */

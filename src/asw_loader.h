@@ -20,6 +20,8 @@
 #define TAG_WSND ASW_TAG('W','S','N','D')
 #define TAG_BSPG ASW_TAG('B','S','P','G')
 #define TAG_BSPT ASW_TAG('B','S','P','T')
+#define TAG_GBSP ASW_TAG('G','B','S','P')
+#define TAG_XUXK ASW_TAG('X','U','X','K')
 #define TAG_HPL_ ASW_TAG('H','P','L','_')
 #define TAG_WROA ASW_TAG('W','R','O','A')
 #define TAG_WPED ASW_TAG('W','P','E','D')
@@ -238,6 +240,19 @@ typedef struct {
     uint8_t            compact_hdr_byte;
     int                compact_count;
     BSPGCompactSubObj *compact_subobjs;
+
+    // BSPT section: BSP split planes
+    // Structure: u16 plane_count + plane_count × 22-byte entries
+    // Each entry: 11 × u16 (mix of f16 spatial + u16 child/poly refs — format TBD)
+    int       bspt_plane_count;
+    uint8_t  *bspt_planes;     // raw: plane_count × 22 bytes
+
+    // GBSP section: BSP geometry (tree + collision polygon refs)
+    // Header: u16 total_count (= polygon/node count) + 0xFFFF sentinel
+    // Body: variable-length FFFF-terminated records (BSP nodes + polygon lists)
+    uint16_t  gbsp_total_count; // first u16 in GBSP payload
+    uint8_t  *gbsp_raw;         // raw GBSP payload (after 'GBSP' FourCC tag)
+    int       gbsp_raw_size;
 } BSPGGeometry;
 
 typedef struct {

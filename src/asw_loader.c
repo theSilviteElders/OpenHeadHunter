@@ -3,6 +3,7 @@
 #include "aob_loader.h"
 #include "kamui2.h"
 #include "object.h"
+#include <GL/gl.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -507,6 +508,14 @@ done:
     return offset;
 }
 
+// Global collision mesh — filled by TAG_BSPG handler, cleared on next asw_load
+BSPGGeometry g_bspg = {0};
+
+void asw_clear_bspg(void)
+{
+    bspg_free(&g_bspg);
+}
+
 // 27 BSPG sub-object tags (from FUN_8c0bdd40 dispatch table)
 const uint32_t bspg_sub_tags[27] = {
     TAG_NAME,  // 0  — object name (string)
@@ -562,6 +571,18 @@ void bspg_free(BSPGGeometry *geo)
     if (geo->compact_subobjs) { free(geo->compact_subobjs); geo->compact_subobjs = NULL; }
     if (geo->bspt_planes) { free(geo->bspt_planes); geo->bspt_planes = NULL; }
     if (geo->gbsp_raw) { free(geo->gbsp_raw); geo->gbsp_raw = NULL; }
+    if (geo->coll_polys) {
+        for (int i = 0; i < geo->coll_poly_count; i++) {
+            BspgCollPoly *cp = &geo->coll_polys[i];
+            if (cp->sub_polys) {
+                for (int j = 0; j < cp->n_sub_polys; j++)
+                    free(cp->sub_polys[j].verts);
+                free(cp->sub_polys);
+            }
+        }
+        free(geo->coll_polys);
+        geo->coll_polys = NULL;
+    }
     memset(geo, 0, sizeof(*geo));
 }
 
@@ -839,103 +860,80 @@ void bspg_subobj_free(BSPGSubObject *so)
 int bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo)
 {
     memset(geo, 0, sizeof(*geo));
-    if (size < 4) return -1;
+    if (size < 2) return -1;
 
-    // BSPG header: two u16s
-    //   sub_obj_count — number of sub-objects
-    //   type_count — number of type-index u16s following the header
-    // After header: type_count * u16 type indices, then per-sub-object data.
-    // The per-object data may use either:
-    //   - 27-entry FourCC tag dispatch (if the payload starts with ASCII tags)
-    //   - Compact format (if payload starts with u16 resource indices)
-    uint16_t sub_count = 0, type_count = 0;
-    memcpy(&sub_count, data, 2);
-    memcpy(&type_count, data + 2, 2);
-    geo->sub_obj_count = sub_count;
-    geo->type_count = type_count;
+    // FUN_8c0bbaa0: u16 poly_count, then per-polygon:
+    //   u16 n_obj + n_obj×u16, u16 n_shad + n_shad×u16, u16 n_dyn + n_dyn×u16,
+    //   u16 n_sub_polys, per-sub-poly: u32 vert_count + vert_count×12 (xyz f32),
+    //   n_sub_polys × u16 extra
+    int pos = 0;
+    uint16_t poly_count;
+    memcpy(&poly_count, data + pos, 2); pos += 2;
 
-    int header_size = 4 + type_count * 2;
-    if (size < header_size) return -1;
+    geo->sub_obj_count = poly_count;
+    geo->coll_poly_count = (int)poly_count;
 
-    // Store the type indices
-    if (type_count > 0 && type_count <= 256) {
-        geo->type_indices = (uint16_t *)malloc(type_count * 2);
-        if (geo->type_indices)
-            memcpy(geo->type_indices, data + 4, type_count * 2);
-    }
+    if (poly_count == 0)
+        return pos;
 
-    // Check if the payload starts with a FourCC tag
-    int payload_off = header_size;
-    if (payload_off + 4 <= size) {
-        uint32_t first_word;
-        memcpy(&first_word, data + payload_off, 4);
-        int tag_idx = bspg_dispatch_match(first_word);
-        if (tag_idx >= 0) {
-            // Tagged format: parse each sub-object using the dispatch
-            geo->subobj_count = sub_count;
-            geo->subobjs = (BSPGSubObject *)calloc(sub_count > 0 ? sub_count : 1, sizeof(BSPGSubObject));
-            if (!geo->subobjs) return -1;
+    geo->coll_polys = (BspgCollPoly *)calloc(poly_count, sizeof(BspgCollPoly));
+    if (!geo->coll_polys) return -1;
 
-            int count = 0;
-            while (payload_off + 4 <= size && count < (int)sub_count) {
-                int start = payload_off;
-                int used = bspg_parse_subobj_stream(data, size, &payload_off, &geo->subobjs[count]);
-                if (used <= start) break; // no progress
-                // Accumulate totals
-                if (geo->subobjs[count].poin_count > 0) {
-                    geo->vertex_count += geo->subobjs[count].poin_count;
+    for (int pi = 0; pi < (int)poly_count; pi++) {
+        if (pos + 2 > size) goto truncated;
+        uint16_t n_obj;
+        memcpy(&n_obj, data + pos, 2); pos += 2;
+        if (pos + n_obj * 2 > size) goto truncated;
+        pos += n_obj * 2;
+
+        if (pos + 2 > size) goto truncated;
+        uint16_t n_shad;
+        memcpy(&n_shad, data + pos, 2); pos += 2;
+        if (pos + n_shad * 2 > size) goto truncated;
+        pos += n_shad * 2;
+
+        if (pos + 2 > size) goto truncated;
+        uint16_t n_dyn;
+        memcpy(&n_dyn, data + pos, 2); pos += 2;
+        if (pos + n_dyn * 2 > size) goto truncated;
+        pos += n_dyn * 2;
+
+        if (pos + 2 > size) goto truncated;
+        uint16_t n_sub;
+        memcpy(&n_sub, data + pos, 2); pos += 2;
+
+        BspgCollPoly *cp = &geo->coll_polys[pi];
+        cp->n_sub_polys = (int)n_sub;
+        if (n_sub > 0) {
+            cp->sub_polys = (BspgSubPoly *)calloc(n_sub, sizeof(BspgSubPoly));
+            if (!cp->sub_polys) goto truncated;
+            for (int si = 0; si < (int)n_sub; si++) {
+                if (pos + 4 > size) goto truncated;
+                uint32_t vc;
+                memcpy(&vc, data + pos, 4); pos += 4;
+                BspgSubPoly *sp = &cp->sub_polys[si];
+                sp->vert_count = (int)vc;
+                if (vc > 0 && vc < 65536) {
+                    if (pos + (int)vc * 12 > size) goto truncated;
+                    sp->verts = (float *)malloc(vc * 12);
+                    if (sp->verts)
+                        memcpy(sp->verts, data + pos, vc * 12);
                 }
-                count++;
-                geo->subobj_count_parsed = count;
-            }
-            geo->subobj_count = count;
-        } else {
-            // Compact format: 1-byte header + N × BSPG_COMPACT_STRIDE(42) sub-objects.
-            // Actual count = type_indices[type_count-1]; may exceed sub_obj_count.
-            // Layout confirmed by binary analysis of E1_ANGELA_INDOOR.ASW:
-            //   239 sub-objects × 42 bytes = 10038 + 1 header = 10039 bytes (exact fit).
-            int actual_count = (type_count > 0 && geo->type_indices)
-                               ? (int)geo->type_indices[type_count - 1]
-                               : (int)sub_count;
-            int payload_avail    = size - payload_off;
-            int expected_payload = 1 + actual_count * BSPG_COMPACT_STRIDE;
-
-            if (actual_count > 0 && actual_count < 8192 &&
-                payload_avail >= expected_payload) {
-                geo->compact_hdr_byte = data[payload_off];
-                geo->compact_count    = actual_count;
-                geo->compact_subobjs  = (BSPGCompactSubObj *)calloc(
-                                            actual_count, sizeof(BSPGCompactSubObj));
-                if (geo->compact_subobjs) {
-                    int cur_type = 0;
-                    int base     = payload_off + 1;  // skip 1-byte header
-                    for (int i = 0; i < actual_count; i++) {
-                        // Advance type when sub-obj index reaches a type boundary
-                        while (cur_type + 1 < (int)type_count &&
-                               i >= (int)geo->type_indices[cur_type])
-                            cur_type++;
-                        geo->compact_subobjs[i].type = (uint8_t)cur_type;
-                        memcpy(geo->compact_subobjs[i].raw,
-                               data + base + i * BSPG_COMPACT_STRIDE,
-                               BSPG_COMPACT_STRIDE);
-                    }
-                }
-                payload_off += expected_payload;
-            } else {
-                // Fallback: store raw payload
-                if (payload_avail > 0) {
-                    geo->raw_payload = (uint8_t *)malloc(payload_avail);
-                    if (geo->raw_payload) {
-                        memcpy(geo->raw_payload, data + payload_off, payload_avail);
-                        geo->raw_payload_size = payload_avail;
-                    }
-                }
-                payload_off = size;
+                pos += (int)vc * 12;
             }
         }
+        // n_sub_polys × u16 extra data
+        if (pos + (int)n_sub * 2 > size) goto truncated;
+        pos += (int)n_sub * 2;
     }
 
-    return payload_off; // bytes consumed
+    fprintf(stderr, "[asw] BSPG: %d collision polygons, %d bytes consumed\n",
+            (int)poly_count, pos);
+    return pos;
+
+truncated:
+    fprintf(stderr, "[asw] BSPG: truncated at pos=%d (size=%d)\n", pos, size);
+    return pos;
 }
 
 int asw_load(const char *path, ObjectManager *mgr)
@@ -1073,126 +1071,89 @@ int asw_load(const char *path, ObjectManager *mgr)
             break;
 
         case TAG_BSPG: {
-            // BSPG section stores collision geometry metadata.
-            // Header is two u16s (sub_count, type_count) followed by
-            // type_count u16 type indices, then per-object data.
-            // Two payload formats exist:
-            //   - Tagged: sub-objects use 27-entry FourCC dispatch
-            //   - Compact: u16 resource indices + packed data
-            BSPGGeometry geo;
-            int used = bspg_parse(data + offset, file_size - offset, &geo);
-            if (used > 0) {
+            // BSPG: collision polygon array (FUN_8c0bbaa0).
+            // u16 poly_count, then per-polygon: object/shadow/dynamic ref lists,
+            // sub-polygons with XYZ vertex data (3×f32 per vertex).
+            // bspg_parse() returns the exact byte count consumed.
+            asw_clear_bspg();
+            int used = bspg_parse(data + offset, file_size - offset, &g_bspg);
+            if (used > 0)
                 offset += used;
-                if (geo.subobj_count > 0) {
-                    fprintf(stderr, "[asw] BSPG: %d sub-objects (tagged dispatch)\n",
-                            geo.subobj_count);
-                } else if (geo.compact_subobjs) {
-                    fprintf(stderr,
-                            "[asw] BSPG compact: hdr=0x%02x %d sub-objs"
-                            " (%d types, stride=%d)\n",
-                            geo.compact_hdr_byte, geo.compact_count,
-                            geo.type_count, BSPG_COMPACT_STRIDE);
-                } else if (geo.raw_payload) {
-                    fprintf(stderr, "[asw] BSPG: %d sub-objs, %d raw bytes (compact fallback)\n",
-                            geo.sub_obj_count, geo.raw_payload_size);
-                }
-                bspg_free(&geo);
-            } else {
-                offset += 4;
-            }
-            // Scan byte-by-byte (sections may not be 4-byte aligned) for next section
-            int scan_max = offset + 1024 * 1024;
-            if (scan_max > file_size) scan_max = file_size;
-            while (offset + 4 <= scan_max) {
-                uint32_t look;
-                memcpy(&look, data + offset, 4);
-                if (look == TAG_BSPT || look == TAG_WROA ||
-                    look == TAG_WPED || look == TAG_HPL_ ||
-                    look == TAG_GBSP || look == TAG_XUXK ||
-                    look == TAG_GNDO || look == TAG_OBJS ||
-                    look == TAG_EEOF || look == TAG_EOF_ ||
-                    look == TAG_DATA) {
-                    break;
-                }
-                offset++;
-            }
+            else
+                offset += 2;
             break;
         }
 
         case TAG_BSPT: {
-            // BSPT: 469 BSP split planes, each 22 bytes.
-            // Header: u16 plane_count. Body: plane_count × 22 bytes.
-            // Each 22-byte entry is 11 u16s (mix of f16 spatial + u16 refs; format TBD).
-            if (offset + 2 <= file_size) {
-                uint16_t plane_count;
-                memcpy(&plane_count, data + offset, 2);
-                offset += 2;
-                int plane_bytes = (int)plane_count * 22;
-                if (plane_count > 0 && plane_count < 8192 &&
-                    offset + plane_bytes <= file_size) {
-                    fprintf(stderr, "[asw] BSPT: %u planes (%d bytes)\n",
-                            plane_count, plane_bytes);
-                    offset += plane_bytes;
-                }
-            }
-            // Scan to next section
-            int bspt_scan_max = offset + 65536;
-            if (bspt_scan_max > file_size) bspt_scan_max = file_size;
-            while (offset + 4 <= bspt_scan_max) {
-                uint32_t look;
-                memcpy(&look, data + offset, 4);
-                if (look == TAG_HPL_ || look == TAG_WROA || look == TAG_WPED ||
-                    look == TAG_GBSP || look == TAG_XUXK ||
-                    look == TAG_GNDO || look == TAG_OBJS ||
-                    look == TAG_EEOF || look == TAG_EOF_ || look == TAG_DATA) {
-                    break;
-                }
-                offset++;
+            // BSPT: BSP split planes (FUN_8c0bc1ac).
+            // u16 plane_count + plane_count × 22-byte entries (5×u32 + u16 from file).
+            if (offset + 2 > file_size) break;
+            uint16_t plane_count;
+            memcpy(&plane_count, data + offset, 2);
+            offset += 2;
+            int plane_bytes = (int)plane_count * 22;
+            if (plane_count > 0 && plane_count < 8192 &&
+                offset + plane_bytes <= file_size) {
+                fprintf(stderr, "[asw] BSPT: %u planes (%d bytes)\n",
+                        plane_count, plane_bytes);
+                offset += plane_bytes;
             }
             break;
         }
 
         case TAG_GBSP: {
-            // GBSP: BSP geometry section following BSPT.
-            // Header: u16 total_count + u16 0xFFFF sentinel.
-            // Body: variable-length FFFF-terminated records (BSP nodes + poly lists).
-            // Polygon indices in leaf records reference OBJE inline geometry faces.
-            if (offset + 4 <= file_size) {
-                uint16_t total_count, sentinel;
-                memcpy(&total_count, data + offset, 2);
-                memcpy(&sentinel,    data + offset + 2, 2);
-                fprintf(stderr, "[asw] GBSP: count=%u sentinel=0x%04x\n",
-                        total_count, sentinel);
-            }
-            // Scan to XUXK or EOF
-            int gbsp_scan_max = offset + 2 * 1024 * 1024;
-            if (gbsp_scan_max > file_size) gbsp_scan_max = file_size;
-            while (offset + 4 <= gbsp_scan_max) {
-                uint32_t look;
-                memcpy(&look, data + offset, 4);
-                if (look == TAG_XUXK || look == TAG_EEOF ||
-                    look == TAG_EOF_ || look == TAG_DATA) {
-                    break;
+            // GBSP: DFS-serialized BSP tree (FUN_8c0bc3c0 + FUN_8c0bc294).
+            // u16 node_count, then DFS traversal:
+            //   each node: u16 flag at struct+0xc
+            //     0xFFFF = internal: 3×u32 (data_a/b/c) + u16 left + u16 right, recurse
+            //     else   = leaf: count×u16 polygon refs (into BSPG array)
+            // Sentinel child index = node_count-1 (no-child marker).
+            // After DFS: u16 count2 + count2×10 bytes.
+            if (offset + 2 > file_size) break;
+            uint16_t node_count;
+            memcpy(&node_count, data + offset, 2); offset += 2;
+            uint16_t sentinel = (uint16_t)(node_count - 1);
+            int nodes_consumed = 0;
+            // Iterative DFS using an explicit stack of node indices to visit
+            // (mirrors the recursive FUN_8c0bc294 but avoids deep call stack)
+            int stack[4096];
+            int sp = 0;
+            stack[sp++] = 0; // root node
+            while (sp > 0 && nodes_consumed < (int)node_count) {
+                (void)stack[--sp]; // pop (we only need to know we're visiting one)
+                if (offset + 2 > file_size) goto gbsp_done;
+                uint16_t flag;
+                memcpy(&flag, data + offset, 2); offset += 2;
+                nodes_consumed++;
+                if (flag == 0xFFFF) {
+                    // Internal node: data_a(4) + data_b(4) + data_c(4) + left(2) + right(2)
+                    if (offset + 16 > file_size) goto gbsp_done;
+                    uint16_t left, right;
+                    memcpy(&left,  data + offset + 12, 2);
+                    memcpy(&right, data + offset + 14, 2);
+                    offset += 16;
+                    if (right != sentinel && sp < 4095) stack[sp++] = right;
+                    if (left  != sentinel && sp < 4095) stack[sp++] = left;
+                } else {
+                    // Leaf node: flag = polygon count, then flag×u16 polygon indices
+                    int poly_bytes = (int)flag * 2;
+                    if (offset + poly_bytes > file_size) goto gbsp_done;
+                    offset += poly_bytes;
                 }
-                offset++;
             }
+gbsp_done:
+            // After DFS: u16 count2 + count2×10 bytes
+            if (offset + 2 <= file_size) {
+                uint16_t count2;
+                memcpy(&count2, data + offset, 2); offset += 2;
+                int tail_bytes = (int)count2 * 10;
+                if (offset + tail_bytes <= file_size) {
+                    offset += tail_bytes;
+                }
+            }
+            fprintf(stderr, "[asw] GBSP: %u nodes parsed\n", node_count);
             break;
         }
-
-        case TAG_XUXK:
-            // XUXK: section after GBSP (purpose unknown) — scan to EOF
-            {
-                int xuxk_scan_max = offset + 2 * 1024 * 1024;
-                if (xuxk_scan_max > file_size) xuxk_scan_max = file_size;
-                while (offset + 4 <= xuxk_scan_max) {
-                    uint32_t look;
-                    memcpy(&look, data + offset, 4);
-                    if (look == TAG_EEOF || look == TAG_EOF_ || look == TAG_DATA)
-                        break;
-                    offset++;
-                }
-            }
-            break;
 
         case TAG_WROA:
         case TAG_WPED:
@@ -1248,6 +1209,35 @@ int asw_load_to_global(const char *path)
     ObjectManager *mgr = objman_get_global();
     if (!mgr) return -1;
     return asw_load(path, mgr);
+}
+
+void render_bspg_collision(void)
+{
+    if (g_bspg.coll_poly_count <= 0 || !g_bspg.coll_polys)
+        return;
+
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_DEPTH_TEST);
+    glColor4f(0.0f, 1.0f, 0.4f, 0.6f);
+    glLineWidth(1.0f);
+
+    for (int pi = 0; pi < g_bspg.coll_poly_count; pi++) {
+        BspgCollPoly *cp = &g_bspg.coll_polys[pi];
+        for (int si = 0; si < cp->n_sub_polys; si++) {
+            BspgSubPoly *sp = &cp->sub_polys[si];
+            if (sp->vert_count < 2 || !sp->verts) continue;
+            glBegin(GL_LINE_LOOP);
+            for (int vi = 0; vi < sp->vert_count; vi++) {
+                float x = sp->verts[vi * 3 + 0];
+                float y = sp->verts[vi * 3 + 1];
+                float z = sp->verts[vi * 3 + 2];
+                glVertex3f(x, y, z);
+            }
+            glEnd();
+        }
+    }
+
+    glEnable(GL_DEPTH_TEST);
 }
 
 int asw_info(const char *path, AswInfo *info)

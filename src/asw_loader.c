@@ -1114,42 +1114,43 @@ int asw_load(const char *path, ObjectManager *mgr)
             memcpy(&node_count, data + offset, 2); offset += 2;
             uint16_t sentinel = (uint16_t)(node_count - 1);
             int nodes_consumed = 0;
-            // Iterative DFS using an explicit stack of node indices to visit
-            // (mirrors the recursive FUN_8c0bc294 but avoids deep call stack)
-            int stack[4096];
+            // Dynamically allocated stack (node_count can exceed 50000 for large levels)
+            int *gbsp_stack = (int *)malloc((size_t)node_count * sizeof(int));
             int sp = 0;
-            stack[sp++] = 0; // root node
-            while (sp > 0 && nodes_consumed < (int)node_count) {
-                (void)stack[--sp]; // pop (we only need to know we're visiting one)
-                if (offset + 2 > file_size) goto gbsp_done;
-                uint16_t flag;
-                memcpy(&flag, data + offset, 2); offset += 2;
-                nodes_consumed++;
-                if (flag == 0xFFFF) {
-                    // Internal node: data_a(4) + data_b(4) + data_c(4) + left(2) + right(2)
-                    if (offset + 16 > file_size) goto gbsp_done;
-                    uint16_t left, right;
-                    memcpy(&left,  data + offset + 12, 2);
-                    memcpy(&right, data + offset + 14, 2);
-                    offset += 16;
-                    if (right != sentinel && sp < 4095) stack[sp++] = right;
-                    if (left  != sentinel && sp < 4095) stack[sp++] = left;
-                } else {
-                    // Leaf node: flag = polygon count, then flag×u16 polygon indices
-                    int poly_bytes = (int)flag * 2;
-                    if (offset + poly_bytes > file_size) goto gbsp_done;
-                    offset += poly_bytes;
+            if (gbsp_stack) {
+                gbsp_stack[sp++] = 0; // root node
+                while (sp > 0 && nodes_consumed < (int)node_count) {
+                    (void)gbsp_stack[--sp];
+                    if (offset + 2 > file_size) goto gbsp_done;
+                    uint16_t flag;
+                    memcpy(&flag, data + offset, 2); offset += 2;
+                    nodes_consumed++;
+                    if (flag == 0xFFFF) {
+                        // Internal: data_a(4) + data_b(4) + data_c(4) + left(2) + right(2)
+                        if (offset + 16 > file_size) goto gbsp_done;
+                        uint16_t left, right;
+                        memcpy(&left,  data + offset + 12, 2);
+                        memcpy(&right, data + offset + 14, 2);
+                        offset += 16;
+                        if (right != sentinel) gbsp_stack[sp++] = right;
+                        if (left  != sentinel) gbsp_stack[sp++] = left;
+                    } else {
+                        // Leaf: flag = polygon count, then flag×u16 polygon refs
+                        int poly_bytes = (int)flag * 2;
+                        if (offset + poly_bytes > file_size) goto gbsp_done;
+                        offset += poly_bytes;
+                    }
                 }
             }
 gbsp_done:
+            free(gbsp_stack);
             // After DFS: u16 count2 + count2×10 bytes
             if (offset + 2 <= file_size) {
                 uint16_t count2;
                 memcpy(&count2, data + offset, 2); offset += 2;
                 int tail_bytes = (int)count2 * 10;
-                if (offset + tail_bytes <= file_size) {
+                if (offset + tail_bytes <= file_size)
                     offset += tail_bytes;
-                }
             }
             fprintf(stderr, "[asw] GBSP: %u nodes parsed\n", node_count);
             break;
@@ -1211,8 +1212,13 @@ int asw_load_to_global(const char *path)
     return asw_load(path, mgr);
 }
 
+static int g_show_collision = 0;
+
+void asw_toggle_collision_render(void) { g_show_collision ^= 1; }
+
 void render_bspg_collision(void)
 {
+    if (!g_show_collision) return;
     if (g_bspg.coll_poly_count <= 0 || !g_bspg.coll_polys)
         return;
 

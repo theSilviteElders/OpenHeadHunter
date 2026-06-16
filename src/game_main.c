@@ -899,6 +899,7 @@ static void browser_scene_shutdown(void)
 static int level_inited = 0;
 static int level_prev_space = 0;
 static int level_prev_a = 0;
+static int level_prev_c = 0;
 static int level_prev_j = 0;
 static int level_prev_m = 0;
 static int level_prev_n = 0;
@@ -1097,6 +1098,17 @@ static int level_scene_update(float dt)
         level_prev_a = 1;
     } else {
         level_prev_a = 0;
+    }
+
+    // C — toggle collision mesh wireframe overlay
+    if (g_input.keys[SDL_SCANCODE_C]) {
+        if (!level_prev_c) {
+            asw_toggle_collision_render();
+            fprintf(stderr, "[level] Collision mesh toggled\n");
+        }
+        level_prev_c = 1;
+    } else {
+        level_prev_c = 0;
     }
 
     // J — load JACK.AOB from HERO.AHF into the level scene

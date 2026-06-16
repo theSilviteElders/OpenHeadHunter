@@ -318,6 +318,8 @@ extern BSPGGeometry g_bspg;
 void asw_clear_bspg(void);
 
 // Render g_bspg collision mesh as a wireframe overlay (GL_LINE_LOOP per sub-poly)
+// Only renders when toggled on via asw_toggle_collision_render()
 void render_bspg_collision(void);
+void asw_toggle_collision_render(void);
 
 #endif

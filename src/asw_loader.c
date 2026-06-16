@@ -560,6 +560,8 @@ void bspg_free(BSPGGeometry *geo)
     }
     if (geo->raw_payload) { free(geo->raw_payload); geo->raw_payload = NULL; }
     if (geo->compact_subobjs) { free(geo->compact_subobjs); geo->compact_subobjs = NULL; }
+    if (geo->bspt_planes) { free(geo->bspt_planes); geo->bspt_planes = NULL; }
+    if (geo->gbsp_raw) { free(geo->gbsp_raw); geo->gbsp_raw = NULL; }
     memset(geo, 0, sizeof(*geo));
 }
 
@@ -1098,7 +1100,7 @@ int asw_load(const char *path, ObjectManager *mgr)
             } else {
                 offset += 4;
             }
-            // Scan forward for the next known ASW section tag
+            // Scan byte-by-byte (sections may not be 4-byte aligned) for next section
             int scan_max = offset + 1024 * 1024;
             if (scan_max > file_size) scan_max = file_size;
             while (offset + 4 <= scan_max) {
@@ -1106,20 +1108,101 @@ int asw_load(const char *path, ObjectManager *mgr)
                 memcpy(&look, data + offset, 4);
                 if (look == TAG_BSPT || look == TAG_WROA ||
                     look == TAG_WPED || look == TAG_HPL_ ||
+                    look == TAG_GBSP || look == TAG_XUXK ||
                     look == TAG_GNDO || look == TAG_OBJS ||
                     look == TAG_EEOF || look == TAG_EOF_ ||
                     look == TAG_DATA) {
                     break;
                 }
-                offset += 4;
+                offset++;
             }
             break;
         }
 
-        case TAG_BSPT:
+        case TAG_BSPT: {
+            // BSPT: 469 BSP split planes, each 22 bytes.
+            // Header: u16 plane_count. Body: plane_count × 22 bytes.
+            // Each 22-byte entry is 11 u16s (mix of f16 spatial + u16 refs; format TBD).
+            if (offset + 2 <= file_size) {
+                uint16_t plane_count;
+                memcpy(&plane_count, data + offset, 2);
+                offset += 2;
+                int plane_bytes = (int)plane_count * 22;
+                if (plane_count > 0 && plane_count < 8192 &&
+                    offset + plane_bytes <= file_size) {
+                    fprintf(stderr, "[asw] BSPT: %u planes (%d bytes)\n",
+                            plane_count, plane_bytes);
+                    offset += plane_bytes;
+                }
+            }
+            // Scan to next section
+            int bspt_scan_max = offset + 65536;
+            if (bspt_scan_max > file_size) bspt_scan_max = file_size;
+            while (offset + 4 <= bspt_scan_max) {
+                uint32_t look;
+                memcpy(&look, data + offset, 4);
+                if (look == TAG_HPL_ || look == TAG_WROA || look == TAG_WPED ||
+                    look == TAG_GBSP || look == TAG_XUXK ||
+                    look == TAG_GNDO || look == TAG_OBJS ||
+                    look == TAG_EEOF || look == TAG_EOF_ || look == TAG_DATA) {
+                    break;
+                }
+                offset++;
+            }
+            break;
+        }
+
+        case TAG_GBSP: {
+            // GBSP: BSP geometry section following BSPT.
+            // Header: u16 total_count + u16 0xFFFF sentinel.
+            // Body: variable-length FFFF-terminated records (BSP nodes + poly lists).
+            // Polygon indices in leaf records reference OBJE inline geometry faces.
+            if (offset + 4 <= file_size) {
+                uint16_t total_count, sentinel;
+                memcpy(&total_count, data + offset, 2);
+                memcpy(&sentinel,    data + offset + 2, 2);
+                fprintf(stderr, "[asw] GBSP: count=%u sentinel=0x%04x\n",
+                        total_count, sentinel);
+            }
+            // Scan to XUXK or EOF
+            int gbsp_scan_max = offset + 2 * 1024 * 1024;
+            if (gbsp_scan_max > file_size) gbsp_scan_max = file_size;
+            while (offset + 4 <= gbsp_scan_max) {
+                uint32_t look;
+                memcpy(&look, data + offset, 4);
+                if (look == TAG_XUXK || look == TAG_EEOF ||
+                    look == TAG_EOF_ || look == TAG_DATA) {
+                    break;
+                }
+                offset++;
+            }
+            break;
+        }
+
+        case TAG_XUXK:
+            // XUXK: section after GBSP (purpose unknown) — scan to EOF
+            {
+                int xuxk_scan_max = offset + 2 * 1024 * 1024;
+                if (xuxk_scan_max > file_size) xuxk_scan_max = file_size;
+                while (offset + 4 <= xuxk_scan_max) {
+                    uint32_t look;
+                    memcpy(&look, data + offset, 4);
+                    if (look == TAG_EEOF || look == TAG_EOF_ || look == TAG_DATA)
+                        break;
+                    offset++;
+                }
+            }
+            break;
+
         case TAG_WROA:
         case TAG_WPED:
         case TAG_HPL_:
+            // Each is a 4-byte FourCC followed by a 2-byte u16 (always 0) payload.
+            // Skip the 2-byte payload to land at the next section boundary.
+            if (offset + 2 <= file_size)
+                offset += 2;
+            break;
+
         case TAG_GNDO:
             break;
 

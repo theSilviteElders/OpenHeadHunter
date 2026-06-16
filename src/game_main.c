@@ -1309,6 +1309,7 @@ static void level_scene_render(void)
     camera_apply(&g_cam);
 
     objman_render_all(objman_get_global());
+    render_bspg_collision();
 }
 
 static void level_scene_shutdown(void)

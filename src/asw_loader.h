@@ -21,7 +21,6 @@
 #define TAG_BSPG ASW_TAG('B','S','P','G')
 #define TAG_BSPT ASW_TAG('B','S','P','T')
 #define TAG_GBSP ASW_TAG('G','B','S','P')
-#define TAG_XUXK ASW_TAG('X','U','X','K')
 #define TAG_HPL_ ASW_TAG('H','P','L','_')
 #define TAG_WROA ASW_TAG('W','R','O','A')
 #define TAG_WPED ASW_TAG('W','P','E','D')
@@ -95,6 +94,18 @@
 #define TAG_N2CI ASW_TAG('N','2','C','I')
 #define TAG_COLA ASW_TAG('C','O','L','A')
 #define TAG_VALP ASW_TAG('V','A','L','P')
+
+// Sub-polygon of a BSPG collision polygon (vertex loop, usually 4 verts)
+typedef struct {
+    int    vert_count;
+    float *verts;       // flat [vert_count × 3], XYZ world coords
+} BspgSubPoly;
+
+// One collision polygon in the BSPG section (may have multiple sub-polygons)
+typedef struct {
+    int         n_sub_polys;
+    BspgSubPoly *sub_polys;
+} BspgCollPoly;
 
 // Dispatch table for 27 BSPG sub-object types (indexed by case 0..0x1a)
 extern const uint32_t bspg_sub_tags[27];
@@ -253,6 +264,14 @@ typedef struct {
     uint16_t  gbsp_total_count; // first u16 in GBSP payload
     uint8_t  *gbsp_raw;         // raw GBSP payload (after 'GBSP' FourCC tag)
     int       gbsp_raw_size;
+
+    // Parsed collision polygons (correct format: FUN_8c0bbaa0)
+    // BSPG section: u16 poly_count, then per-polygon:
+    //   n_obj u16 refs, n_shad u16 refs, n_dyn u16 refs,
+    //   n_sub_polys, per-subpoly: u32 vert_count + vert_count×12 bytes (xyz f32),
+    //   n_sub_polys × u16 extra
+    int           coll_poly_count;
+    BspgCollPoly *coll_polys;
 } BSPGGeometry;
 
 typedef struct {
@@ -293,5 +312,12 @@ int  bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo);
 
 // Free BSPG geometry data
 void bspg_free(BSPGGeometry *geo);
+
+// Global collision mesh — persists from last asw_load until next load or clear
+extern BSPGGeometry g_bspg;
+void asw_clear_bspg(void);
+
+// Render g_bspg collision mesh as a wireframe overlay (GL_LINE_LOOP per sub-poly)
+void render_bspg_collision(void);
 
 #endif

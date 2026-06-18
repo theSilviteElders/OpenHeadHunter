@@ -63,6 +63,10 @@ typedef struct {
     int surf_bone[AOB_MAX_SURFACES];
     int surf_strip_count[AOB_MAX_SURFACES];
     uint8_t surf_strip_lens[AOB_MAX_SURFACES][AOB_MAX_STRIPS];
+    int surf_uv_start[AOB_MAX_SURFACES];
+    uint16_t uv_indices[AOB_MAX_INDICES];
+    uint8_t has_explicit_uvs;
+    uint32_t surf_argb[AOB_MAX_SURFACES]; // 0xAARRGGBB, default 0xFFFFFFFF
 
     int node_count;
     AOBNode nodes[AOB_MAX_BONES];

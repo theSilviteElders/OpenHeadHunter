@@ -134,7 +134,16 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
 
     const uint8_t *body = data + PVR_HEADER_SZ;
     const uint16_t *codebook = (const uint16_t *)body;
-    const uint8_t *indices = body + codebook_size;
+
+    // VQ+mip: mip chain precedes base indices (smallest first).
+    // Prefix = 2 entries for sub-1x1/1x1, then sum of (s/2)^2 for s in [2, bw).
+    int mip_prefix = 0;
+    if (category == KM_TEXTURE_VQ_MIP) {
+        mip_prefix = 2; // "1x1" and "2x2" image special entries (both 1 index each)
+        for (int s = 2; s < bw; s *= 2)
+            mip_prefix += s * s;
+    }
+    const uint8_t *indices = body + codebook_size + mip_prefix;
 
     uint32_t *rgba = malloc((size_t)w * h * 4);
     if (!rgba) return -1;

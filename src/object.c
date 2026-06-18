@@ -384,6 +384,11 @@ static void obj_render_opaque_skinned(GameObject *obj)
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];
+        uint32_t argb = vram ? 0xFFFFFFFF : model->surf_argb[si];
+        uint8_t sr = (argb >> 16) & 0xFF;
+        uint8_t sg = (argb >>  8) & 0xFF;
+        uint8_t sb =  argb        & 0xFF;
+        uint8_t sa = (argb >> 24) & 0xFF;
 
         if (idx_count < 3 && si == model->surface_count - 1) {
             idx_start = 0;
@@ -420,8 +425,11 @@ static void obj_render_opaque_skinned(GameObject *obj)
             float ty = m[1]*x + m[5]*y + m[9]*z  + m[7];
             float tz = m[2]*x + m[6]*y + m[10]*z + m[11];
             float u = 0, v = 0;
-            if (vi < model->uv_count) { u = model->uvs[vi].u; v = model->uvs[vi].v; }
-            kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, 255);
+            int uv_abs = model->has_explicit_uvs
+                ? model->surf_uv_start[si] + model->uv_indices[i]
+                : model->surf_uv_start[si] + (i - idx_start);
+            if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
+            kmySubmitVertex(tx, ty, tz, u, v, sr, sg, sb, sa);
             submitted++;
         }
 

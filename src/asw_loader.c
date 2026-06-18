@@ -97,9 +97,14 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
             continue;
         }
 
-        case TAG_SLEN:
-            offset += 6;
+        case TAG_SLEN: {
+            // u16 count + count×u8 stride hints
+            if (offset + 2 > end) goto done;
+            uint16_t slen_cnt;
+            memcpy(&slen_cnt, data + offset, 2);
+            offset += 2 + (int)slen_cnt;
             continue;
+        }
 
         case TAG_SIND: {
             uint16_t cnt = 0;
@@ -123,6 +128,9 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
             uint16_t cnt = 0;
             if (!buf_read(&cnt, 2, 1, data, &offset, end)) goto done;
             if (cnt > AOB_MAX_UVS) cnt = AOB_MAX_UVS;
+            { int si = model->surface_count - 1;
+              if (si >= 0 && si < AOB_MAX_SURFACES)
+                  model->surf_uv_start[si] = model->uv_count; }
             for (int i = 0; i < cnt && offset + 8 <= end; i++) {
                 float u = read_float(data, &offset, end);
                 float v = read_float(data, &offset, end);
@@ -138,6 +146,11 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
         case TAG_ARGB: {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, end);
+            { int si = model->surface_count - 1;
+              if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES && offset + 4 <= end) {
+                  uint32_t col; memcpy(&col, data + offset, 4);
+                  model->surf_argb[si] = col;
+              } }
             offset += cnt * 4;
             continue;
         }
@@ -248,6 +261,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                               AOBModel *model, float pos_out[3])
 {
     memset(model, 0, sizeof(*model));
+    for (int i = 0; i < AOB_MAX_SURFACES; i++) model->surf_argb[i] = 0xFFFFFFFF;
     pos_out[0] = pos_out[1] = pos_out[2] = 0;
 
     // Scan forward to first known mesh tag, skipping count bytes /
@@ -304,14 +318,28 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             break;
 
         case TAG_SURF: {
+            // cnt surfaces follow as SURS/SLEN/SIND/SURE sub-blocks;
+            // each SURS opens one surface slot in the outer loop below
             uint16_t cnt = 0;
-            if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
-            offset += cnt * 12;
-            for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
-                model->surf_vert_start[model->surface_count] = model->vertex_count;
-                model->surf_idx_start[model->surface_count] = model->index_count;
-                model->surf_bone[model->surface_count] = -1;
-                model->surface_count++;
+            buf_read(&cnt, 2, 1, data, &offset, end);
+            (void)cnt;
+            break;
+        }
+
+        case TAG_SLEN: {
+            if (offset + 2 > end) break;
+            uint16_t slen_cnt;
+            memcpy(&slen_cnt, data + offset, 2);
+            offset += 2;
+            int si = model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) {
+                int n = slen_cnt < AOB_MAX_STRIPS ? slen_cnt : AOB_MAX_STRIPS;
+                model->surf_strip_count[si] = n;
+                for (int k = 0; k < n && offset < end; k++)
+                    model->surf_strip_lens[si][k] = data[offset++];
+                offset += slen_cnt - n;
+            } else {
+                offset += slen_cnt;
             }
             break;
         }
@@ -319,16 +347,20 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
         case TAG_SIND: {
             uint16_t cnt = 0;
             if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
-            int max = (end - offset) / 2;
-            if (cnt > max) cnt = max;
+            // Each entry is 6 bytes: (u16 poin_vertex_idx, u16 uv_idx, u16 pad)
+            int max6 = (end - offset) / 6;
+            if (cnt > (uint16_t)max6) cnt = (uint16_t)max6;
             if (cnt > AOB_MAX_INDICES - model->index_count)
                 cnt = AOB_MAX_INDICES - model->index_count;
-            for (int i = 0; i < cnt && offset + 2 <= end; i++) {
-                uint16_t idx;
-                memcpy(&idx, data + offset, 2);
-                offset += 2;
-                model->indices[model->index_count++] = idx;
+            for (int i = 0; i < cnt && offset + 6 <= end; i++) {
+                uint16_t vi, uv_idx;
+                memcpy(&vi, data + offset, 2);
+                memcpy(&uv_idx, data + offset + 2, 2);
+                model->uv_indices[model->index_count] = uv_idx;
+                model->indices[model->index_count++] = vi;
+                offset += 6;
             }
+            model->has_explicit_uvs = 1;
             if (model->surface_count > 0)
                 model->surf_idx_count[model->surface_count - 1] = cnt;
             break;
@@ -354,6 +386,9 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             uint16_t cnt = 0;
             if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
             if (cnt > AOB_MAX_UVS) cnt = AOB_MAX_UVS;
+            { int si = model->surface_count - 1;
+              if (si >= 0 && si < AOB_MAX_SURFACES)
+                  model->surf_uv_start[si] = model->uv_count; }
             for (int i = 0; i < cnt && offset + 8 <= end; i++) {
                 float u, v;
                 memcpy(&u, data + offset, 4); offset += 4;
@@ -370,57 +405,34 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
         case TAG_ARGB: {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, end);
+            { int si = model->surface_count - 1;
+              if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES && offset + 4 <= end) {
+                  uint32_t col; memcpy(&col, data + offset, 4);
+                  model->surf_argb[si] = col;
+              } }
             offset += cnt * 4;
             break;
         }
 
         case TAG_POIN: {
+            // ASW inline POIN: u16 count (LE) + count × 12 bytes (3 × f32 XYZ, world space)
             if (offset + 2 > end) break;
-            uint8_t vc_byte = data[offset];
-            uint8_t cc_byte = data[offset + 1];
-            fprintf(stderr, "[asw_mesh] POIN vc=%u cc=%u\n", vc_byte, cc_byte);
+            uint16_t vert_count;
+            memcpy(&vert_count, data + offset, 2);
             offset += 2;
-
-            uint16_t vert_count = 0, comp = 3;
-            int data_off;
-            if (cc_byte == 0 && vc_byte > 0 && vc_byte <= 128) {
-                vert_count = vc_byte;
-                data_off = offset;
-            } else {
-                uint16_t mode = 0;
-                buf_read(&mode, 2, 1, data, &offset, end);
-                if (mode == 4) { offset++; mode = 3; }
-                int rf = (mode < 4) ? mode : 3;
-                for (int i = 0; i < rf && offset < end; i++) offset++;
-                if (offset + 4 <= end) {
-                    memcpy(&vert_count, data + offset, 2); offset += 2;
-                    memcpy(&comp, data + offset, 2); offset += 2;
-                }
-                if (comp == 0 || comp > 4) comp = 4;
-                data_off = offset;
-            }
-
-            int stride = comp * 4;
-            int data_end = data_off + vert_count * stride;
-            if (data_end > end) data_end = end;
             if (vert_count > AOB_MAX_VERTICES - model->vertex_count)
                 vert_count = AOB_MAX_VERTICES - model->vertex_count;
-
-            offset = data_off;
-            for (int i = 0; i < vert_count; i++) {
-                if (offset + stride > end) break;
-                float vals[4] = {0,0,0,0};
-                for (int c = 0; c < (int)comp && c < 4 && offset + 4 <= end; c++) {
-                    memcpy(&vals[c], data + offset, 4);
-                    offset += 4;
-                }
-                model->vertices[model->vertex_count].x = vals[0];
-                model->vertices[model->vertex_count].y = vals[1];
-                model->vertices[model->vertex_count].z = vals[2];
+            for (int i = 0; i < vert_count && offset + 12 <= end; i++) {
+                float x, y, z;
+                memcpy(&x, data + offset,     4);
+                memcpy(&y, data + offset + 4, 4);
+                memcpy(&z, data + offset + 8, 4);
+                offset += 12;
+                model->vertices[model->vertex_count].x = x - pos_out[0];
+                model->vertices[model->vertex_count].y = y - pos_out[1];
+                model->vertices[model->vertex_count].z = z - pos_out[2];
                 model->vertex_count++;
             }
-            int consumed = vert_count * stride;
-            offset = data_off + consumed;
             break;
         }
 
@@ -432,10 +444,17 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             break;
         }
 
-        case TAG_SLEN:
-            offset += 6;
+        case TAG_SURS: {
+            // Start of a surface sub-block — open a new surface slot
+            if (model->surface_count < AOB_MAX_SURFACES) {
+                model->surf_vert_start[model->surface_count] = model->vertex_count;
+                model->surf_idx_start[model->surface_count] = model->index_count;
+                model->surf_bone[model->surface_count] = -1;
+                model->surface_count++;
+            }
             break;
-        case TAG_SURS: case TAG_SURE:
+        }
+        case TAG_SURE:
         case TAG_FILT: case TAG_BILI:
             break;
 

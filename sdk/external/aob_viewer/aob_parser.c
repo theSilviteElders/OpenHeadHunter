@@ -80,8 +80,10 @@ static int parse_poin(const uint8_t *data, size_t pos, size_t len,
     size_t  p;
     int     vert_count, comp = 3;
 
-    if (cc_byte == 0 && vc_byte > 0 && vc_byte <= 128) {
-        /* Simple mode: vc_byte vertices, stride 12 (3 floats xyz) */
+    if (cc_byte == 0 && vc_byte > 0) {
+        /* Simple mode: vc_byte vertices, stride 12 (3 floats xyz).
+         * DYNA format uses stride 12; DOWM uses stride 16 but DOWM files always
+         * use complex mode in practice, so comp=3 is correct here. */
         vert_count = vc_byte;
         p = pos + 6;
     } else {

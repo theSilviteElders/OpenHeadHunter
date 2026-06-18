@@ -17,8 +17,16 @@ typedef struct {
     float        colour[4];    /* RGBA from ALPA / default white */
 } aob_gl_mesh_t;
 
+/* ── Per-surface draw range (for multi-texture fallback) ─────────────────── */
+typedef struct {
+    int          draw_idx_start;
+    int          draw_idx_count;
+    unsigned int texture_id;   /* 0 = untextured */
+} aob_surf_range_t;
+
 /* ── Scene ───────────────────────────────────────────────────────────────── */
 #define MAX_GL_MESHES 512
+#define MAX_SURF_RANGES 512
 
 typedef struct {
     aob_gl_mesh_t meshes[MAX_GL_MESHES];
@@ -30,6 +38,11 @@ typedef struct {
     int           fallback_n_vertices;
     int           has_fallback;
 
+    /* Per-surface texture ranges within the fallback VAO (draw_indices slice + texture).
+     * Populated when draw_verts are available (n_draw_verts > 0). */
+    aob_surf_range_t surf_ranges[MAX_SURF_RANGES];
+    int              n_surf_ranges;
+
     /* Bone joint positions (from 3DTM tags paired with CHLD slots) */
     unsigned int  bone_vao, bone_vbo;
     int           bone_count;
@@ -38,7 +51,7 @@ typedef struct {
     unsigned int  points_vao, points_vbo;
     int           points_count;
 
-    /* Fallback texture (loaded from .PVR file matching the surface TEXT tag) */
+    /* Fallback texture: only used when n_surf_ranges == 0 */
     unsigned int  fallback_texture_id;  /* 0 = no texture */
 } aob_scene_t;
 

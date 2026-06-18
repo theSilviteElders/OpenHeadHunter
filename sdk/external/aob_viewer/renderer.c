@@ -259,8 +259,47 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
     }
     after_fallback:;
 
-    /* Load PVR texture matching the model's TEXT tag name */
-    if (scene->has_fallback) {
+    /* Load PVR textures per surface (for the fallback VAO draw_indices path) */
+    if (scene->has_fallback && model->n_draw_verts > 0) {
+        int rn = 0;
+        for (int oi = 0; oi < model->n_objects && rn < MAX_SURF_RANGES; oi++) {
+            const aob_object_t *obj = &model->objects[oi];
+            for (int si = 0; si < obj->n_surfaces && rn < MAX_SURF_RANGES; si++) {
+                const aob_surface_t *surf = &obj->surfaces[si];
+                if (surf->draw_idx_count <= 0) continue;
+                scene->surf_ranges[rn].draw_idx_start = surf->draw_idx_start;
+                scene->surf_ranges[rn].draw_idx_count  = surf->draw_idx_count;
+                /* Reuse already-loaded texture ID for duplicate surface names */
+                unsigned int tid = 0;
+                if (surf->texture[0]) {
+                    for (int k = 0; k < rn; k++) {
+                        const aob_surface_t *prev = NULL;
+                        /* scan prior surf_ranges for matching texture */
+                        int pk = 0;
+                        for (int poi = 0; poi < model->n_objects && !prev; poi++) {
+                            const aob_object_t *pobj = &model->objects[poi];
+                            for (int psi = 0; psi < pobj->n_surfaces && !prev; psi++) {
+                                if (pobj->surfaces[psi].draw_idx_count <= 0) continue;
+                                if (pk == k) { prev = &pobj->surfaces[psi]; break; }
+                                pk++;
+                            }
+                        }
+                        if (prev && prev->texture[0] &&
+                            strcasecmp(prev->texture, surf->texture) == 0) {
+                            tid = scene->surf_ranges[k].texture_id;
+                            break;
+                        }
+                    }
+                    if (!tid)
+                        tid = load_pvr_for_name(surf->texture, model->filename);
+                }
+                scene->surf_ranges[rn].texture_id = tid;
+                rn++;
+            }
+        }
+        scene->n_surf_ranges = rn;
+    } else if (scene->has_fallback) {
+        /* No draw_verts: single-texture fallback for simple models */
         const char *tex_name = NULL;
         for (int oi = 0; oi < model->n_objects && !tex_name; oi++) {
             const aob_object_t *obj = &model->objects[oi];
@@ -362,6 +401,15 @@ void renderer_free(aob_scene_t *scene)
     }
     if (scene->fallback_texture_id)
         glDeleteTextures(1, &scene->fallback_texture_id);
+    /* Free per-surface texture IDs, avoiding double-free for shared textures */
+    for (int i = 0; i < scene->n_surf_ranges; i++) {
+        unsigned int tid = scene->surf_ranges[i].texture_id;
+        if (!tid) continue;
+        int dupe = 0;
+        for (int j = 0; j < i; j++)
+            if (scene->surf_ranges[j].texture_id == tid) { dupe = 1; break; }
+        if (!dupe) glDeleteTextures(1, &tid);
+    }
     memset(scene, 0, sizeof(*scene));
 }
 
@@ -397,27 +445,44 @@ void renderer_draw(const aob_scene_t *scene, unsigned int shader,
         float white[4] = {1,1,1,1};
         int cloc = glGetUniformLocation(shader, "uColour");
         if (cloc >= 0) glUniform4fv(cloc, 1, white);
+        int tunit_loc = glGetUniformLocation(shader, "uTex");
 
-        if (scene->fallback_texture_id) {
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, scene->fallback_texture_id);
-            int tunit = glGetUniformLocation(shader, "uTex");
-            if (tunit >= 0) glUniform1i(tunit, 0);
-            if (tex_loc >= 0) glUniform1i(tex_loc, 1);
-        }
-
-        /* Dreamcast uses CW front-face winding */
         glEnable(GL_CULL_FACE);
         glFrontFace(GL_CW);
-
         glBindVertexArray(scene->fallback_vao);
-        glDrawElements(GL_TRIANGLE_STRIP, scene->fallback_n_indices,
-                       GL_UNSIGNED_INT, 0);
+
+        if (scene->n_surf_ranges > 0) {
+            /* Per-surface draw with correct textures */
+            for (int i = 0; i < scene->n_surf_ranges; i++) {
+                const aob_surf_range_t *r = &scene->surf_ranges[i];
+                if (r->texture_id) {
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, r->texture_id);
+                    if (tunit_loc >= 0) glUniform1i(tunit_loc, 0);
+                    if (tex_loc >= 0) glUniform1i(tex_loc, 1);
+                } else {
+                    if (tex_loc >= 0) glUniform1i(tex_loc, 0);
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                }
+                glDrawElements(GL_TRIANGLE_STRIP, r->draw_idx_count, GL_UNSIGNED_INT,
+                               (void*)((size_t)r->draw_idx_start * sizeof(uint32_t)));
+            }
+            glBindTexture(GL_TEXTURE_2D, 0);
+        } else {
+            /* Single-texture fallback for simple models without draw_verts */
+            if (scene->fallback_texture_id) {
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, scene->fallback_texture_id);
+                if (tunit_loc >= 0) glUniform1i(tunit_loc, 0);
+                if (tex_loc >= 0) glUniform1i(tex_loc, 1);
+            }
+            glDrawElements(GL_TRIANGLE_STRIP, scene->fallback_n_indices,
+                           GL_UNSIGNED_INT, 0);
+            if (scene->fallback_texture_id)
+                glBindTexture(GL_TEXTURE_2D, 0);
+        }
 
         glDisable(GL_CULL_FACE);
-
-        if (scene->fallback_texture_id)
-            glBindTexture(GL_TEXTURE_2D, 0);
     }
     glBindVertexArray(0);
 }

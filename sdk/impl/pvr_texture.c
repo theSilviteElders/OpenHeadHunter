@@ -199,6 +199,16 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
     return 0;
 }
 
+int pvr_has_alpha(const uint8_t *data, int data_len)
+{
+    if (!data || data_len < PVR_HEADER_SZ) return 0;
+    uint32_t magic; memcpy(&magic, data, 4);
+    if (magic != PVR_MAGIC) return 0;
+    uint32_t tex_type; memcpy(&tex_type, data + 8, 4);
+    uint32_t pixfmt = tex_type & 0xFF;
+    return (pixfmt == KM_TEXTURE_ARGB1555 || pixfmt == KM_TEXTURE_ARGB4444);
+}
+
 unsigned int pvr_upload_texture(const uint8_t *data, int data_len)
 {
     int w, h;

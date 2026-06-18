@@ -22,6 +22,7 @@ typedef struct {
     int          draw_idx_start;
     int          draw_idx_count;
     unsigned int texture_id;   /* 0 = untextured */
+    int          has_alpha;    /* 1 = ARGB1555/ARGB4444 — render with GL_BLEND */
 } aob_surf_range_t;
 
 /* ── Scene ───────────────────────────────────────────────────────────────── */

@@ -18,5 +18,7 @@ int  pvr_header_info(const uint8_t *data, int data_len,
 int  pvr_decode_to_rgba(const uint8_t *data, int data_len,
                         int *out_w, int *out_h, uint8_t **out_rgba);
 unsigned int pvr_upload_texture(const uint8_t *data, int data_len);
+/* Returns 1 if the PVR pixel format has an alpha channel (ARGB1555 or ARGB4444) */
+int  pvr_has_alpha(const uint8_t *data, int data_len);
 
 #endif

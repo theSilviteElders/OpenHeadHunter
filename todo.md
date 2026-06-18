@@ -86,13 +86,13 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | DOWM basic (OBJS/SURF/POIN/SIND/SLEN) | ✅ | |
 | DOWMAP01 (363-entry offset table, JACK.AOB) | ~50% | |
 | DYNA format — UV-seam vertex deduplication | ❌ | SIND indices ≥ POIN count need DC display-list analysis |
-| UV coordinates on rendered surfaces (UVVE → GL) | ❌ | Parsed but not in VBO |
-| ARGB per-vertex colour | ❌ | |
+| UV coordinates on rendered surfaces (UVVE → GL) | ✅ | aob_loader: per-surface UV lookup from uv_table; aob_viewer: draw_verts UV-expanded path |
+| ARGB per-surface colour | ✅ | applied only to untextured surfaces (GL_MODULATE on textured would darken) |
 | Multi-bone skinning (BWGT) full correctness | ~50% | |
 | LOD sub-model selection | ❌ | |
 | LINK bone-to-surface semantics — DYNA format | ❌ | |
 | Particle / 2D-billboard objects (`2DOB`) | ❌ | |
-| `aob_viewer` UV-mapped textured mesh | ❌ | |
+| `aob_viewer` UV-mapped textured mesh | ✅ | PVR found via recursive filesystem search; fallback VAO uses draw_verts[] | |
 
 #### 1b. PVR texture pipeline
 
@@ -100,7 +100,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 |------|------|
 | Paletted 4bpp / 8bpp | ❌ |
 | YUV422 (Sofdec frames) | ❌ |
-| Mipmap chain | ❌ |
+| Mipmap chain | ✅ | VQ+mip (0x0400): mip_prefix skip implemented in pvr_texture.c |
 | Bind AHF textures by name to AOB/ASW surfaces | ~50% |
 
 #### 1c. ASW level rendering
@@ -130,7 +130,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 
 | Task | Done | Notes |
 |------|------|-------|
-| ADP ADPCM decode → SDL audio stream | ❌ | Stub in `adpcm.c` |
+| ADP ADPCM decode → SDL audio stream | ✅ | Full decoder in `audio64.c`; S/Up/Down keys play/cycle; `adpcm.c` still stub |
 | Streaming ambient / music loops | ❌ | |
 | 3D positional audio (SDL or OpenAL) | ❌ | |
 | Sofdec `.SFD` video+audio demux | ❌ | Proprietary Sega codec |

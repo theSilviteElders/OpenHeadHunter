@@ -142,7 +142,6 @@ uint32_t kmyTextureLoadFromAhf(const char *ahf_path)
     g_tex_cache[g_tex_cache_count].path[sizeof(g_tex_cache[g_tex_cache_count].path) - 1] = '\0';
     g_tex_cache_count++;
 
-    (void)gl_tex;
     return vram;
 }
 

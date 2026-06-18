@@ -41,6 +41,27 @@ static const char *g_ahf_list[] = {
     "FACTORYAREA.AHF",
     "RACE.AHF",
     "ANGELA_F1.AHF",
+    // Level-specific archives (ASW + textures bundled together)
+    "S05_LAB.AHF",
+    "S22_GS.AHF",
+    "S27_HQ_1.AHF",
+    "S27_HQ_2.AHF",
+    "S27_HQ_3.AHF",
+    "S28_30_HQ_4.AHF",
+    "S37_39_MALL_MF.AHF",
+    "S37_39_MALL_BAS.AHF",
+    "S37_39_MALL_GAR.AHF",
+    "S37_39_MALL_SEWER.AHF",
+    "S37_39_MALL_SF.AHF",
+    "S37_39_MALL_SHOP.AHF",
+    "S37_39_MALL_STAIRS.AHF",
+    "S41_46_BANK.AHF",
+    "S47_FA.AHF",
+    "S48_HQ_1.AHF",
+    "S48_HQ_2.AHF",
+    "S48_HQ_3.AHF",
+    "S48_HQ_4.AHF",
+    "S52_BOMB_SEWER_1.AHF",
 };
 static int g_ahf_count = sizeof(g_ahf_list) / sizeof(g_ahf_list[0]);
 static int g_current_ahf = 0;
@@ -944,47 +965,61 @@ static void level_spawn_aobs(const char *filter)
 
 static void level_frame_camera(Camera *cam)
 {
+    // Frame exactly like aob_viewer's camera_init(): find the first geo object,
+    // compute its world-space vertex bbox, dist = diagonal * 1.5, pitch = +0.3.
+    // This gives a tight, predictable view of the first loaded building/mesh,
+    // from which the user can orbit to explore the rest of the level.
     ObjectManager *mgr = objman_get_global();
     int oc = objman_count(mgr);
-    float cx = 0, cy = 0, cz = 0;
-    float max_extent = 10.0f;
-    int valid = 0;
-    for (int oi = 0; oi < MAX_OBJECTS && oi < oc; oi++) {
+
+    float minx = 1e30f, miny = 1e30f, minz = 1e30f;
+    float maxx = -1e30f, maxy = -1e30f, maxz = -1e30f;
+    int geo_seen = 0;
+
+    for (int oi = 0; oi < oc; oi++) {
         GameObject *obj = objman_get(mgr, oi);
         if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) continue;
-        cx += obj->pos[0]; cy += obj->pos[1]; cz += obj->pos[2];
-        valid++;
-    }
-    if (valid > 0) {
-        cx /= valid; cy /= valid; cz /= valid;
-    }
-    for (int oi = 0; oi < MAX_OBJECTS && oi < oc; oi++) {
-        GameObject *obj = objman_get(mgr, oi);
-        if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) continue;
-        float dx = obj->pos[0] - cx, dy = obj->pos[1] - cy, dz = obj->pos[2] - cz;
-        float r = obj->bounds[3];
-        if (r <= 0 && obj->aob_model) {
-            float ex = obj->aob_model->vertices[0].x;
-            float ey = obj->aob_model->vertices[0].y;
-            float ez = obj->aob_model->vertices[0].z;
-            r = sqrtf(ex*ex + ey*ey + ez*ez);
+        const AOBModel *m = obj->aob_model;
+        if (!m || m->vertex_count == 0) continue;
+
+        // World-space vertex bbox for THIS object
+        for (int vi = 0; vi < m->vertex_count; vi++) {
+            float wx = m->vertices[vi].x + obj->pos[0];
+            float wy = m->vertices[vi].y + obj->pos[1];
+            float wz = m->vertices[vi].z + obj->pos[2];
+            if (wx < minx) minx = wx;
+            if (wx > maxx) maxx = wx;
+            if (wy < miny) miny = wy;
+            if (wy > maxy) maxy = wy;
+            if (wz < minz) minz = wz;
+            if (wz > maxz) maxz = wz;
         }
-        if (r <= 0) r = 0.5f;
-        float dist = sqrtf(dx*dx + dy*dy + dz*dz) + r;
-        if (dist > max_extent) max_extent = dist;
+        geo_seen++;
+        break;  // only use the first geo object — same as aob_viewer for a single model
     }
 
+    float cx = 0, cy = 0, cz = 0, dist = 200.0f;
+    if (geo_seen > 0) {
+        cx = (minx + maxx) * 0.5f;
+        cy = (miny + maxy) * 0.5f;
+        cz = (minz + maxz) * 0.5f;
+        float dx = maxx - minx, dy = maxy - miny, dz = maxz - minz;
+        float size = sqrtf(dx*dx + dy*dy + dz*dz);
+        dist = (size < 1e-3f) ? 200.0f : size * 1.5f;
+    }
+
+    float far_plane = dist * 10.0f;
+    if (far_plane < 1000.0f) far_plane = 1000.0f;
+
     camera_set_type(cam, CAMERA_FOLLOW);
-    float far_plane = max_extent * 4.0f;
-    if (far_plane < 100.0f) far_plane = 100.0f;
-    camera_set_perspective(cam, 60.0f * 3.14159f / 180.0f, 640.0f/480.0f, 1.0f, far_plane);
-    float eye[3] = {cx, cy + max_extent * 0.3f, cz - max_extent * 1.5f};
+    camera_set_perspective(cam, 60.0f * 3.14159f / 180.0f, 640.0f/480.0f, 0.1f, far_plane);
     float tgt[3] = {cx, cy, cz};
-    float up[3] = {0, 1, 0};
-    cam->yaw = 0;
-    cam->pitch = 0.3f;
-    cam->distance = max_extent * 1.5f;
-    if (cam->distance < 10.0f) cam->distance = 10.0f;
+    float up[3]  = {0, 1, 0};
+    cam->yaw      = 0.0f;
+    cam->pitch    = 0.3f;   // above looking down (aob_viewer uses -0.3 for below-looking-up)
+    cam->distance = dist;
+    cam->target[0] = cx; cam->target[1] = cy; cam->target[2] = cz;
+    float eye[3] = {cx, cy + dist * sinf(0.3f), cz + dist * cosf(0.3f)};
     camera_look_at(cam, eye, tgt, up);
 }
 

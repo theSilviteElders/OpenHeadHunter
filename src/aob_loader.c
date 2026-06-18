@@ -188,6 +188,9 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             uint16_t cnt = 0;
             if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
             if (cnt > AOB_MAX_UVS) cnt = AOB_MAX_UVS;
+            { int si = model->surface_count - 1;
+              if (si >= 0 && si < AOB_MAX_SURFACES)
+                  model->surf_uv_start[si] = model->uv_count; }
             for (int i = 0; i < cnt && offset + 8 <= end; i++) {
                 float u, v;
                 memcpy(&u, data + offset, 4); offset += 4;
@@ -202,6 +205,11 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
         if (tag == TAG('A','R','G','B')) {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, end);
+            int si = model->surface_count - 1;
+            if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES && offset + 4 <= end) {
+                uint32_t col; memcpy(&col, data + offset, 4);
+                model->surf_argb[si] = col;
+            }
             offset += cnt * 4;
             continue;
         }
@@ -417,6 +425,8 @@ int aob_load(const char *path, AOBModel *model)
     memset(model, 0, sizeof(*model));
     for (int i = 0; i < AOB_MAX_BONE_SLOTS; i++)
         model->slot_to_node[i] = -1;
+    for (int i = 0; i < AOB_MAX_SURFACES; i++)
+        model->surf_argb[i] = 0xFFFFFFFF;
 
     if (!game_ahf_find_entry(path)) {
         fprintf(stderr, "[aob] not found: %s\n", path);
@@ -662,6 +672,9 @@ int aob_load(const char *path, AOBModel *model)
             uint16_t cnt = 0;
             if (!buf_read(&cnt, 2, 1, data, &offset, file_size)) break;
             if (cnt > AOB_MAX_UVS) cnt = AOB_MAX_UVS;
+            { int si = model->surface_count - 1;
+              if (si >= 0 && si < AOB_MAX_SURFACES)
+                  model->surf_uv_start[si] = model->uv_count; }
             for (int i = 0; i < cnt && offset + 8 <= file_size; i++) {
                 float u, v;
                 memcpy(&u, data + offset, 4); offset += 4;
@@ -676,6 +689,11 @@ int aob_load(const char *path, AOBModel *model)
         case TAG('A','R','G','B'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
+            int si = model->surface_count - 1;
+            if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES && offset + 4 <= file_size) {
+                uint32_t col; memcpy(&col, data + offset, 4);
+                model->surf_argb[si] = col;
+            }
             offset += cnt * 4;
             break;
         }
@@ -939,6 +957,13 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];
+        // ARGB surface color: only apply for untextured surfaces.
+        // On textured surfaces GL_MODULATE would incorrectly darken/blacken the texture.
+        uint32_t argb = vram ? 0xFFFFFFFF : model->surf_argb[si];
+        uint8_t sr = (argb >> 16) & 0xFF;
+        uint8_t sg = (argb >>  8) & 0xFF;
+        uint8_t sb =  argb        & 0xFF;
+        uint8_t sa = (argb >> 24) & 0xFF;
 
         if (idx_count < 3 && si == model->surface_count - 1) {
             idx_start = 0;
@@ -971,8 +996,11 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                 float ty = m[1]*x + m[5]*y + m[9]*z  + m[13];
                 float tz = m[2]*x + m[6]*y + m[10]*z + m[14];
                 float u = 0, v = 0;
-                if (vi < model->uv_count) { u = model->uvs[vi].u; v = model->uvs[vi].v; }
-                kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, 255);
+                int uv_abs = model->has_explicit_uvs
+                    ? model->surf_uv_start[si] + model->uv_indices[idx]
+                    : model->surf_uv_start[si] + (idx - idx_start);
+                if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
+                kmySubmitVertex(tx, ty, tz, u, v, sr, sg, sb, sa);
                 submitted++;
             }
 
@@ -997,6 +1025,11 @@ void aob_render_skinned(const AOBModel *model)
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];
+        uint32_t argb = vram ? 0xFFFFFFFF : model->surf_argb[si];
+        uint8_t sr = (argb >> 16) & 0xFF;
+        uint8_t sg = (argb >>  8) & 0xFF;
+        uint8_t sb =  argb        & 0xFF;
+        uint8_t sa = (argb >> 24) & 0xFF;
         int bone = model->surf_bone[si];
 
         if (idx_count < 3 && si == model->surface_count - 1) {
@@ -1056,8 +1089,11 @@ void aob_render_skinned(const AOBModel *model)
                 }
 
                 float u = 0, v = 0;
-                if (vi < model->uv_count) { u = model->uvs[vi].u; v = model->uvs[vi].v; }
-                kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, 255);
+                int uv_abs = model->has_explicit_uvs
+                    ? model->surf_uv_start[si] + model->uv_indices[idx]
+                    : model->surf_uv_start[si] + (idx - idx_start);
+                if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
+                kmySubmitVertex(tx, ty, tz, u, v, sr, sg, sb, sa);
                 submitted++;
             }
 

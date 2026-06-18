@@ -186,8 +186,8 @@ static void render(app_t *app)
         renderer_draw(&app->scene, app->shader_main, mvp);
     }
 
-    /* Mode 2+: wireframe edges (SIND topology) — not in Mode 4 */
-    if (app->view_mode == 2 || app->view_mode == 3) {
+    /* Mode 2: wireframe edges (SIND topology) */
+    if (app->view_mode == 2) {
         glUseProgram(app->shader_wire);
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         glLineWidth(1.2f);
@@ -202,9 +202,11 @@ static void render(app_t *app)
                                  app->ring_size);
     }
 
-    /* All modes: vertex points (POIN) */
-    glUseProgram(app->shader_bone);
-    renderer_draw_points(&app->scene, app->shader_bone, mvp);
+    /* Modes 1–2: vertex points (POIN) — not in solid mode 3 */
+    if (app->view_mode != 3) {
+        glUseProgram(app->shader_bone);
+        renderer_draw_points(&app->scene, app->shader_bone, mvp);
+    }
 
     /* Bone joint overlay */
     if (app->show_bones)
@@ -394,7 +396,9 @@ int main(int argc, char *argv[])
 
     /* ── --save mode: render one frame, write PPM, quit ── */
     if (save_path) {
-        app.view_mode = 2; /* wireframe + points in saved screenshot */
+        app.view_mode = 3; /* solid surfaces in saved screenshot */
+        app.camera.yaw   =  0.6f; /* 3/4 view — avoid edge-on for elongated models */
+        app.camera.pitch = -0.4f;
         render(&app);
         glFinish();
         save_ppm(save_path, app.win_w, app.win_h);

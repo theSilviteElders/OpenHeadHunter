@@ -684,3 +684,25 @@ void kmiInitVertexBufferDesc(void *d) { (void)d; }
 void kmiSetupRender(int mode) { (void)mode; }
 
 int  kmuCalculateKamuiWorkareaSize(int mode) { (void)mode; return 0x100000; }
+
+void kmySaveScreenshot(const char *path)
+{
+    int w = display_w, h = display_h;
+    size_t n = (size_t)w * (size_t)h * 3;
+    unsigned char *buf = malloc(n);
+    if (!buf) return;
+    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, buf);
+    for (int y = 0; y < h / 2; y++) {
+        unsigned char *r0 = buf + (size_t)y * w * 3;
+        unsigned char *r1 = buf + (size_t)(h - 1 - y) * w * 3;
+        for (int x = 0; x < w * 3; x++) { unsigned char t = r0[x]; r0[x] = r1[x]; r1[x] = t; }
+    }
+    FILE *fp = fopen(path, "wb");
+    if (fp) {
+        fprintf(fp, "P6\n%d %d\n255\n", w, h);
+        fwrite(buf, 1, n, fp);
+        fclose(fp);
+        fprintf(stderr, "[screenshot] Saved: %s\n", path);
+    }
+    free(buf);
+}

@@ -64,9 +64,12 @@ static int find_pvr_recursive(const char *root_dir, const char *name,
 }
 
 /* Walk up from aob_path looking for <name>.PVR anywhere under each ancestor.
- * Handles cases where the texture tree is a sibling of the model tree. */
-static unsigned int load_pvr_for_name(const char *name, const char *aob_path)
+ * Handles cases where the texture tree is a sibling of the model tree.
+ * Sets *has_alpha_out to 1 if the texture has an alpha channel (ARGB1555/ARGB4444). */
+static unsigned int load_pvr_for_name(const char *name, const char *aob_path,
+                                      int *has_alpha_out)
 {
+    if (has_alpha_out) *has_alpha_out = 0;
     if (!name || !name[0]) return 0;
 
     char dir[1024];
@@ -89,6 +92,7 @@ static unsigned int load_pvr_for_name(const char *name, const char *aob_path)
             if (fread(buf, 1, (size_t)fsz, f) != (size_t)fsz)
                 { free(buf); fclose(f); return 0; }
             fclose(f);
+            if (has_alpha_out) *has_alpha_out = pvr_has_alpha(buf, (int)fsz);
             unsigned int tid = pvr_upload_texture(buf, (int)fsz);
             free(buf);
             return tid;
@@ -261,6 +265,11 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
 
     /* Load PVR textures per surface (for the fallback VAO draw_indices path) */
     if (scene->has_fallback && model->n_draw_verts > 0) {
+        /* Flat name→(tid,alpha) cache to avoid reloading shared textures */
+        struct { char name[AOB_NAME_LEN]; unsigned int tid; int has_alpha; }
+            tcache[MAX_SURF_RANGES];
+        int ncache = 0;
+
         int rn = 0;
         for (int oi = 0; oi < model->n_objects && rn < MAX_SURF_RANGES; oi++) {
             const aob_object_t *obj = &model->objects[oi];
@@ -269,31 +278,34 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
                 if (surf->draw_idx_count <= 0) continue;
                 scene->surf_ranges[rn].draw_idx_start = surf->draw_idx_start;
                 scene->surf_ranges[rn].draw_idx_count  = surf->draw_idx_count;
-                /* Reuse already-loaded texture ID for duplicate surface names */
+
                 unsigned int tid = 0;
+                int has_alpha = 0;
                 if (surf->texture[0]) {
-                    for (int k = 0; k < rn; k++) {
-                        const aob_surface_t *prev = NULL;
-                        /* scan prior surf_ranges for matching texture */
-                        int pk = 0;
-                        for (int poi = 0; poi < model->n_objects && !prev; poi++) {
-                            const aob_object_t *pobj = &model->objects[poi];
-                            for (int psi = 0; psi < pobj->n_surfaces && !prev; psi++) {
-                                if (pobj->surfaces[psi].draw_idx_count <= 0) continue;
-                                if (pk == k) { prev = &pobj->surfaces[psi]; break; }
-                                pk++;
-                            }
-                        }
-                        if (prev && prev->texture[0] &&
-                            strcasecmp(prev->texture, surf->texture) == 0) {
-                            tid = scene->surf_ranges[k].texture_id;
-                            break;
+                    /* Check cache first */
+                    int found = 0;
+                    for (int k = 0; k < ncache; k++) {
+                        if (strcasecmp(tcache[k].name, surf->texture) == 0) {
+                            tid = tcache[k].tid;
+                            has_alpha = tcache[k].has_alpha;
+                            found = 1; break;
                         }
                     }
-                    if (!tid)
-                        tid = load_pvr_for_name(surf->texture, model->filename);
+                    if (!found) {
+                        tid = load_pvr_for_name(surf->texture, model->filename,
+                                                &has_alpha);
+                        if (ncache < MAX_SURF_RANGES) {
+                            strncpy(tcache[ncache].name, surf->texture,
+                                    AOB_NAME_LEN - 1);
+                            tcache[ncache].name[AOB_NAME_LEN-1] = '\0';
+                            tcache[ncache].tid       = tid;
+                            tcache[ncache].has_alpha = has_alpha;
+                            ncache++;
+                        }
+                    }
                 }
                 scene->surf_ranges[rn].texture_id = tid;
+                scene->surf_ranges[rn].has_alpha   = has_alpha;
                 rn++;
             }
         }
@@ -312,7 +324,7 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
         }
         if (tex_name)
             scene->fallback_texture_id =
-                load_pvr_for_name(tex_name, model->filename);
+                load_pvr_for_name(tex_name, model->filename, NULL);
     }
 
     /* Dedicated points VAO from POIN data (always original vertex order for labels) */
@@ -452,20 +464,33 @@ void renderer_draw(const aob_scene_t *scene, unsigned int shader,
         glBindVertexArray(scene->fallback_vao);
 
         if (scene->n_surf_ranges > 0) {
-            /* Per-surface draw with correct textures */
-            for (int i = 0; i < scene->n_surf_ranges; i++) {
-                const aob_surf_range_t *r = &scene->surf_ranges[i];
-                if (r->texture_id) {
-                    glActiveTexture(GL_TEXTURE0);
-                    glBindTexture(GL_TEXTURE_2D, r->texture_id);
-                    if (tunit_loc >= 0) glUniform1i(tunit_loc, 0);
-                    if (tex_loc >= 0) glUniform1i(tex_loc, 1);
-                } else {
-                    if (tex_loc >= 0) glUniform1i(tex_loc, 0);
-                    glBindTexture(GL_TEXTURE_2D, 0);
+            /* Two-pass: opaque surfaces first, then alpha surfaces with blending */
+            for (int pass = 0; pass < 2; pass++) {
+                if (pass == 1) {
+                    glEnable(GL_BLEND);
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    glDepthMask(GL_FALSE);
                 }
-                glDrawElements(GL_TRIANGLE_STRIP, r->draw_idx_count, GL_UNSIGNED_INT,
-                               (void*)((size_t)r->draw_idx_start * sizeof(uint32_t)));
+                for (int i = 0; i < scene->n_surf_ranges; i++) {
+                    const aob_surf_range_t *r = &scene->surf_ranges[i];
+                    if (pass == 0 && r->has_alpha) continue;
+                    if (pass == 1 && !r->has_alpha) continue;
+                    if (r->texture_id) {
+                        glActiveTexture(GL_TEXTURE0);
+                        glBindTexture(GL_TEXTURE_2D, r->texture_id);
+                        if (tunit_loc >= 0) glUniform1i(tunit_loc, 0);
+                        if (tex_loc >= 0) glUniform1i(tex_loc, 1);
+                    } else {
+                        if (tex_loc >= 0) glUniform1i(tex_loc, 0);
+                        glBindTexture(GL_TEXTURE_2D, 0);
+                    }
+                    glDrawElements(GL_TRIANGLE_STRIP, r->draw_idx_count, GL_UNSIGNED_INT,
+                                   (void*)((size_t)r->draw_idx_start * sizeof(uint32_t)));
+                }
+                if (pass == 1) {
+                    glDepthMask(GL_TRUE);
+                    glDisable(GL_BLEND);
+                }
             }
             glBindTexture(GL_TEXTURE_2D, 0);
         } else {

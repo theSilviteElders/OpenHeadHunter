@@ -472,6 +472,7 @@ void FUN_8c11eca4(uint32_t *ctx, void (*callback)(uint32_t*))
 
 static int browser_prev_tab = 0, browser_prev_left = 0, browser_prev_right = 0;
 static int browser_prev_space = 0, browser_prev_r = 0, browser_prev_l = 0, browser_prev_j = 0, browser_prev_b = 0;
+static int browser_prev_p = 0;
 static int browser_cam_inited = 0;
 
 static void browser_post_render_hook(void); // forward decl
@@ -639,6 +640,16 @@ static int browser_scene_update(float dt)
         browser_prev_b = 1;
     } else {
         browser_prev_b = 0;
+    }
+
+    // P — save screenshot
+    if (g_input.keys[SDL_SCANCODE_P]) {
+        if (!browser_prev_p) {
+            kmySaveScreenshot("/tmp/hh_shot.ppm");
+        }
+        browser_prev_p = 1;
+    } else {
+        browser_prev_p = 0;
     }
 
     int display_count;
@@ -927,6 +938,7 @@ static int level_prev_n = 0;
 static int level_prev_s = 0;
 static int level_prev_up = 0;
 static int level_prev_down = 0;
+static int level_prev_p = 0;
 static int level_sound_ch = -1;
 static int level_sound_index = 0;
 
@@ -995,7 +1007,6 @@ static void level_frame_camera(Camera *cam)
             if (wz > maxz) maxz = wz;
         }
         geo_seen++;
-        break;  // only use the first geo object — same as aob_viewer for a single model
     }
 
     float cx = 0, cy = 0, cz = 0, dist = 200.0f;
@@ -1336,6 +1347,16 @@ static int level_scene_update(float dt)
                 kmySetWindowTitle(title);
             }
         }
+    }
+
+    // P — save screenshot
+    if (g_input.keys[SDL_SCANCODE_P]) {
+        if (!level_prev_p) {
+            kmySaveScreenshot("/tmp/hh_shot.ppm");
+        }
+        level_prev_p = 1;
+    } else {
+        level_prev_p = 0;
     }
 
     // Camera controls

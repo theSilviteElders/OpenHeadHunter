@@ -141,4 +141,7 @@ void kmySetPostRenderHook(void (*hook)(void));
 // --- Utility ---
 int  kmuCalculateKamuiWorkareaSize(int mode);
 
+// --- Screenshot ---
+void kmySaveScreenshot(const char *path);
+
 #endif

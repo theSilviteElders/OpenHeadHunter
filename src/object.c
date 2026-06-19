@@ -228,6 +228,39 @@ void obj_stop_anim(GameObject *obj)
     obj->anim_time = 0;
 }
 
+/* Evaluate clip at time t into interp (one bone, frame interpolated). */
+static void eval_clip_bone(const AoaClip *clip, int bi, float t, AoaBoneKeyframe *out)
+{
+    float frame_float = t * clip->fps;
+    int fa = (int)frame_float;
+    int fb = fa + 1;
+    float frac = frame_float - fa;
+    if (fa >= clip->frame_count) { fa = 0; fb = 1; frac = 0; }
+    if (fb >= clip->frame_count) fb = fa;
+
+    AoaBoneKeyframe *ka = &clip->keyframes[bi * clip->frame_count + fa];
+    AoaBoneKeyframe *kb = &clip->keyframes[bi * clip->frame_count + fb];
+    if (fa == fb || frac < 0.001f) { *out = *ka; return; }
+    out->tx = ka->tx + frac * (kb->tx - ka->tx);
+    out->ty = ka->ty + frac * (kb->ty - ka->ty);
+    out->tz = ka->tz + frac * (kb->tz - ka->tz);
+    slerp_q(&out->qx, &out->qy, &out->qz, &out->qw,
+            ka->qx, ka->qy, ka->qz, ka->qw,
+            kb->qx, kb->qy, kb->qz, kb->qw, frac);
+}
+
+// Switch to clip_idx with a smooth blend from the current pose.
+void obj_blend_to_clip(GameObject *obj, int clip_idx)
+{
+    if (!obj->anim || clip_idx == obj->anim_clip) return;
+    obj->blend_prev_clip = obj->anim_clip;
+    obj->blend_prev_time = obj->anim_time;
+    obj->blend_alpha     = 0.0f;
+    obj->anim_clip   = clip_idx;
+    obj->anim_time   = 0.0f;
+    obj->anim_playing = 1;
+}
+
 // Advance animation by dt seconds and apply keyframes to bone hierarchy.
 // Returns 1 if animation is still playing, 0 if finished/not playing.
 int obj_update_anim(GameObject *obj, float dt)
@@ -258,13 +291,23 @@ int obj_update_anim(GameObject *obj, float dt)
     int bone_count = clip->bone_count;
     if (bone_count > model->node_count) bone_count = model->node_count;
 
+    /* Advance and clamp blend progress */
+    int blending = (obj->blend_alpha < 1.0f &&
+                    obj->blend_prev_clip >= 0 &&
+                    obj->blend_prev_clip < obj->anim->clip_count);
+    if (blending) {
+        obj->blend_alpha += dt / ANIM_BLEND_DURATION;
+        if (obj->blend_alpha >= 1.0f) { obj->blend_alpha = 1.0f; blending = 0; }
+    }
+
+    AoaClip *old_clip = blending ? &obj->anim->clips[obj->blend_prev_clip] : NULL;
+
     for (int bi = 0; bi < bone_count; bi++) {
         int idx_a = bi * clip->frame_count + frame_a;
         int idx_b = bi * clip->frame_count + frame_b;
         AoaBoneKeyframe *ka = &clip->keyframes[idx_a];
         AoaBoneKeyframe *kb = &clip->keyframes[idx_b];
 
-        // Check if this bone has actual keyframe data (non-zero quaternion)
         float len = ka->qx*ka->qx + ka->qy*ka->qy + ka->qz*ka->qz + ka->qw*ka->qw;
         if (len < 0.001f) continue;
 
@@ -278,6 +321,20 @@ int obj_update_anim(GameObject *obj, float dt)
             slerp_q(&interp.qx, &interp.qy, &interp.qz, &interp.qw,
                     ka->qx, ka->qy, ka->qz, ka->qw,
                     kb->qx, kb->qy, kb->qz, kb->qw, frac);
+        }
+
+        /* Blend from old clip if transition is active */
+        if (blending && old_clip &&
+            bi < old_clip->bone_count && old_clip->keyframes) {
+            AoaBoneKeyframe old_kf;
+            eval_clip_bone(old_clip, bi, obj->blend_prev_time, &old_kf);
+            float a = obj->blend_alpha;
+            interp.tx = old_kf.tx + a * (interp.tx - old_kf.tx);
+            interp.ty = old_kf.ty + a * (interp.ty - old_kf.ty);
+            interp.tz = old_kf.tz + a * (interp.tz - old_kf.tz);
+            slerp_q(&interp.qx, &interp.qy, &interp.qz, &interp.qw,
+                    old_kf.qx, old_kf.qy, old_kf.qz, old_kf.qw,
+                    interp.qx, interp.qy, interp.qz, interp.qw, a);
         }
 
         AOBNode *n = &model->nodes[bi];

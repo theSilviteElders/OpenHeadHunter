@@ -140,6 +140,13 @@ void camera_update(Camera *cam)
         cam->pos[2] = cam->target[2];
         float heli_up[3] = {0, 0, -1};
         mat4_look_at(cam->view, cam->pos, cam->target, heli_up);
+        /* Recompute near/far each frame so they always bracket the current
+           zoom level — avoids geometry clipping when panning or zooming. */
+        float near = cam->distance * 0.001f;
+        if (near < 0.05f) near = 0.05f;
+        float far  = cam->distance * 20.0f;
+        if (far < 500.0f) far = 500.0f;
+        mat4_perspective(cam->proj, cam->fov_y, cam->aspect, near, far);
         break;
     }
 
@@ -198,7 +205,14 @@ void camera_orbit(Camera *cam, float dyaw, float dpitch)
 void camera_dolly(Camera *cam, float delta)
 {
     cam->distance += delta;
-    if (cam->distance < 1.0f)  cam->distance = 1.0f;
-    if (cam->distance > 500.0f) cam->distance = 500.0f;
+    if (cam->distance < 1.0f)   cam->distance = 1.0f;
+    if (cam->distance > 5000.0f) cam->distance = 5000.0f;
+    cam->flags |= CAMERA_FLAG_DIRTY;
+}
+
+void camera_pan(Camera *cam, float dx, float dz)
+{
+    cam->target[0] += dx;
+    cam->target[2] += dz;
     cam->flags |= CAMERA_FLAG_DIRTY;
 }

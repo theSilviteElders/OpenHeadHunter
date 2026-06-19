@@ -932,13 +932,15 @@ static int level_inited = 0;
 static int level_prev_space = 0;
 static int level_prev_a = 0;
 static int level_prev_c = 0;
+static int level_prev_f = 0;
+static int level_prev_h = 0;
 static int level_prev_j = 0;
 static int level_prev_m = 0;
 static int level_prev_n = 0;
+static int level_prev_o = 0;
 static int level_prev_s = 0;
-static int level_prev_up = 0;
-static int level_prev_down = 0;
 static int level_prev_p = 0;
+static int g_show_markers = 0;
 static int level_sound_ch = -1;
 static int level_sound_index = 0;
 
@@ -1009,29 +1011,31 @@ static void level_frame_camera(Camera *cam)
         geo_seen++;
     }
 
-    float cx = 0, cy = 0, cz = 0, dist = 200.0f;
+    float cx = 0, cz = 0, dist = 200.0f;
+    float top_y = 10.0f;
     if (geo_seen > 0) {
         cx = (minx + maxx) * 0.5f;
-        cy = (miny + maxy) * 0.5f;
         cz = (minz + maxz) * 0.5f;
         float dx = maxx - minx, dy = maxy - miny, dz = maxz - minz;
         float size = sqrtf(dx*dx + dy*dy + dz*dz);
         dist = (size < 1e-3f) ? 200.0f : size * 1.5f;
+        top_y = maxy;
     }
 
-    float far_plane = dist * 10.0f;
-    if (far_plane < 1000.0f) far_plane = 1000.0f;
+    float far_plane = dist * 50.0f;
+    if (far_plane < 2000.0f) far_plane = 2000.0f;
 
+    /* CAMERA_FOLLOW at steep pitch — camera sits at top_y + dist*sin(pitch),
+       always above the highest geometry (top_y = maxy), so zooming in can
+       never place the camera inside the scene and clip geometry from behind. */
     camera_set_type(cam, CAMERA_FOLLOW);
     camera_set_perspective(cam, 60.0f * 3.14159f / 180.0f, 640.0f/480.0f, 0.1f, far_plane);
-    float tgt[3] = {cx, cy, cz};
-    float up[3]  = {0, 1, 0};
+    cam->pitch    = 1.48f;   /* ~85° — near top-down, avoids gimbal lock at π/2 */
     cam->yaw      = 0.0f;
-    cam->pitch    = 0.3f;   // above looking down (aob_viewer uses -0.3 for below-looking-up)
     cam->distance = dist;
-    cam->target[0] = cx; cam->target[1] = cy; cam->target[2] = cz;
-    float eye[3] = {cx, cy + dist * sinf(0.3f), cz + dist * cosf(0.3f)};
-    camera_look_at(cam, eye, tgt, up);
+    cam->target[0] = cx;
+    cam->target[1] = top_y;  /* look at scene top so camera is always above all geometry */
+    cam->target[2] = cz;
 }
 
 static int level_scene_init(void)
@@ -1104,7 +1108,7 @@ static int level_scene_init(void)
 
 static int level_scene_update(float dt)
 {
-    (void)dt;
+    objman_update_all(objman_get_global(), dt);
 
     if (g_input.keys[SDL_SCANCODE_SPACE]) {
         if (!level_prev_space) {
@@ -1155,6 +1159,35 @@ static int level_scene_update(float dt)
         level_prev_c = 1;
     } else {
         level_prev_c = 0;
+    }
+
+    // H — toggle directional lighting (flat per-strip shading)
+    if (g_input.keys[SDL_SCANCODE_H]) {
+        if (!level_prev_h) {
+            static int lighting_on = 0;
+            lighting_on ^= 1;
+            kmySetLighting(lighting_on);
+            fprintf(stderr, "[level] Lighting %s\n", lighting_on ? "ON" : "OFF");
+        }
+        level_prev_h = 1;
+    } else {
+        level_prev_h = 0;
+    }
+
+    // F — toggle depth fog
+    if (g_input.keys[SDL_SCANCODE_F]) {
+        if (!level_prev_f) {
+            static int fog_on = 0;
+            fog_on ^= 1;
+            if (fog_on)
+                kmySetFog(1, 0.005f, 0.03f, 0.04f, 0.07f);
+            else
+                kmySetFog(0, 0.005f, 0.0f, 0.0f, 0.0f);
+            fprintf(stderr, "[level] Fog %s\n", fog_on ? "ON" : "OFF");
+        }
+        level_prev_f = 1;
+    } else {
+        level_prev_f = 0;
     }
 
     // J — load JACK.AOB from HERO.AHF into the level scene
@@ -1235,6 +1268,17 @@ static int level_scene_update(float dt)
         level_prev_n = 0;
     }
 
+    // O — toggle position markers for non-geometry objects
+    if (g_input.keys[SDL_SCANCODE_O]) {
+        if (!level_prev_o) {
+            g_show_markers = !g_show_markers;
+            fprintf(stderr, "[level] Object markers %s\n", g_show_markers ? "ON" : "OFF");
+        }
+        level_prev_o = 1;
+    } else {
+        level_prev_o = 0;
+    }
+
     // S — play first ADP in current archive (or cycle archives to find one)
     if (g_input.keys[SDL_SCANCODE_S]) {
         if (!level_prev_s) {
@@ -1304,51 +1348,6 @@ static int level_scene_update(float dt)
         level_prev_s = 0;
     }
 
-    // UP/DOWN — cycle through ADP files in current archive
-    int dir = 0;
-    if (g_input.keys[SDL_SCANCODE_UP] && !level_prev_up) dir = -1;
-    if (g_input.keys[SDL_SCANCODE_DOWN] && !level_prev_down) dir = 1;
-    level_prev_up = g_input.keys[SDL_SCANCODE_UP];
-    level_prev_down = g_input.keys[SDL_SCANCODE_DOWN];
-
-    if (dir != 0) {
-        // Scan current archive for ADP files
-        int count = game_ahf_entry_count();
-        int adp_indices[256];
-        int adp_count = 0;
-        for (int i = 0; i < count && adp_count < 256; i++) {
-            const char *p = game_ahf_entry_path(i);
-            if (!p) continue;
-            int len = strlen(p);
-            if (len < 5) continue;
-            if (strcasecmp(p + len - 4, ".ADP") != 0) continue;
-            adp_indices[adp_count++] = i;
-        }
-
-        if (adp_count > 0) {
-            level_sound_index = (level_sound_index + dir + adp_count) % adp_count;
-            const char *adp_path = game_ahf_entry_path(adp_indices[level_sound_index]);
-
-            if (level_sound_ch >= 0) {
-                acDigiClose(level_sound_ch);
-                level_sound_ch = -1;
-            }
-
-            level_sound_ch = a64LoadSound(adp_path);
-            if (level_sound_ch >= 0) {
-                fprintf(stderr, "[audio] [%d/%d] Playing: %s\n",
-                        level_sound_index + 1, adp_count, adp_path);
-                acDigiRequestEvent(level_sound_ch, 0);
-                char title[128];
-                const char *base = strrchr(adp_path, '\\');
-                base = base ? base + 1 : adp_path;
-                snprintf(title, sizeof(title), "%s [%d/%d %s]",
-                         g_ahf_list[g_current_ahf], level_sound_index + 1, adp_count, base);
-                kmySetWindowTitle(title);
-            }
-        }
-    }
-
     // P — save screenshot
     if (g_input.keys[SDL_SCANCODE_P]) {
         if (!level_prev_p) {
@@ -1359,29 +1358,84 @@ static int level_scene_update(float dt)
         level_prev_p = 0;
     }
 
-    // Camera controls
-    if (g_input.mouse_buttons & (1 << SDL_BUTTON_LEFT)) {
-        camera_orbit(&g_cam, g_input.mouse_dx * 0.005f, g_input.mouse_dy * 0.005f);
+    // Arrow keys — pan in screen-space XZ (yaw-aware so panning matches what's on screen)
+    {
+        float pan_speed = g_cam.distance * 1.5f * dt;
+        float sy = sinf(g_cam.yaw), cy = cosf(g_cam.yaw);
+        float fwd_x = -sy, fwd_z = -cy;   /* screen-up in world XZ */
+        float rgt_x =  cy, rgt_z = -sy;   /* screen-right in world XZ */
+        if (g_input.keys[SDL_SCANCODE_UP])    camera_pan(&g_cam,  fwd_x * pan_speed,  fwd_z * pan_speed);
+        if (g_input.keys[SDL_SCANCODE_DOWN])  camera_pan(&g_cam, -fwd_x * pan_speed, -fwd_z * pan_speed);
+        if (g_input.keys[SDL_SCANCODE_LEFT])  camera_pan(&g_cam, -rgt_x * pan_speed, -rgt_z * pan_speed);
+        if (g_input.keys[SDL_SCANCODE_RIGHT]) camera_pan(&g_cam,  rgt_x * pan_speed,  rgt_z * pan_speed);
     }
-    if (g_input.mouse_dy != 0 && !(g_input.mouse_buttons & (1 << SDL_BUTTON_LEFT))) {
-        camera_dolly(&g_cam, -g_input.mouse_dy * 0.1f);
+
+    // Left mouse drag — orbit (yaw + pitch around target)
+    if ((g_input.mouse_buttons & (1u << SDL_BUTTON_LEFT)) &&
+        (g_input.mouse_dx != 0 || g_input.mouse_dy != 0)) {
+        camera_orbit(&g_cam, g_input.mouse_dx * 0.005f, -g_input.mouse_dy * 0.005f);
+    }
+
+    // Mouse wheel — zoom in/out; recompute near/far so clip planes bracket the new distance
+    if (g_input.mouse_wheel != 0) {
+        float zoom_step = g_cam.distance * 0.15f;
+        camera_dolly(&g_cam, -g_input.mouse_wheel * zoom_step);
+        float near = g_cam.distance * 0.01f;
+        if (near < 0.1f) near = 0.1f;
+        float far = g_cam.distance * 50.0f;
+        if (far < 1000.0f) far = 1000.0f;
+        camera_set_perspective(&g_cam, g_cam.fov_y, g_cam.aspect, near, far);
     }
 
     objman_update_all(objman_get_global(), dt);
     return 1;
 }
 
+static void render_object_markers(void)
+{
+    if (!g_show_markers) return;
+    ObjectManager *mgr = objman_get_global();
+    int count = objman_count(mgr);
+    if (count <= 0) return;
+
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_DEPTH_TEST);
+    glPointSize(5.0f);
+
+    glBegin(GL_POINTS);
+    for (int i = 0; i < count; i++) {
+        GameObject *obj = objman_get(mgr, i);
+        if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) continue;
+        if (obj->aob_model) continue; /* skip — already has visible geometry */
+        glColor4f(0.0f, 1.0f, 0.8f, 1.0f);
+        glVertex3fv(obj->pos);
+    }
+    glEnd();
+
+    glPointSize(1.0f);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_TEXTURE_2D);
+}
+
+static void level_post_render_hook(void)
+{
+    render_bspg_geometry();   /* solid level mesh — always visible */
+    render_bspg_collision();  /* wireframe overlay — toggle with C key */
+    render_object_markers();  /* position dots for non-geometry objects — O key */
+}
+
 static void level_scene_render(void)
 {
     camera_update(&g_cam);
     camera_apply(&g_cam);
-
+    kmySetPostRenderHook(level_post_render_hook);
     objman_render_all(objman_get_global());
-    render_bspg_collision();
 }
 
 static void level_scene_shutdown(void)
 {
+    kmySetPostRenderHook(NULL);
     objman_clear(objman_get_global());
     level_inited = 0;
 }

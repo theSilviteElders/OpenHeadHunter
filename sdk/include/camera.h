@@ -81,6 +81,7 @@ void  camera_update(Camera *cam);
 void  camera_apply(Camera *cam);
 void  camera_orbit(Camera *cam, float dyaw, float dpitch);
 void  camera_dolly(Camera *cam, float delta);
+void  camera_pan(Camera *cam, float dx, float dz);
 
 #ifdef __cplusplus
 }

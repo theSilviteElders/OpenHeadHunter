@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <math.h>
 
 static SDL_Window *window;
 static SDL_GLContext ctx;
@@ -31,6 +32,7 @@ static void input_poll(void)
     SDL_Event ev;
     g_input.mouse_dx = 0;
     g_input.mouse_dy = 0;
+    g_input.mouse_wheel = 0;
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
         case SDL_QUIT:
@@ -58,6 +60,9 @@ static void input_poll(void)
         case SDL_MOUSEBUTTONUP:
             g_input.mouse_buttons &= ~(1u << ev.button.button);
             break;
+        case SDL_MOUSEWHEEL:
+            g_input.mouse_wheel += ev.wheel.y;
+            break;
         }
     }
 }
@@ -71,6 +76,8 @@ typedef struct {
     uint32_t vram_addr;
     GLuint tex_id;
     int width, height;
+    int has_alpha;
+    int is_punch_through; /* 1 = ARGB1555 (alpha test), 0 = ARGB4444 (blend) */
     char path[256];
 } CachedTexture;
 
@@ -136,6 +143,8 @@ uint32_t kmyTextureLoadFromAhf(const char *ahf_path)
     g_tex_cache[g_tex_cache_count].tex_id = gl_tex;
     g_tex_cache[g_tex_cache_count].width = 0;
     g_tex_cache[g_tex_cache_count].height = 0;
+    g_tex_cache[g_tex_cache_count].has_alpha = pvr_has_alpha(data, data_size);
+    g_tex_cache[g_tex_cache_count].is_punch_through = pvr_is_punch_through(data, data_size);
     strncpy(g_tex_cache[g_tex_cache_count].path,
             entry_path ? entry_path : ahf_path,
             sizeof(g_tex_cache[g_tex_cache_count].path) - 1);
@@ -159,6 +168,18 @@ uint32_t kmyGetCachedTextureVRAM(int index)
 void kmyBindTextureVRAM(uint32_t vram_addr)
 {
     texture_cache_bind(vram_addr);
+}
+
+int kmyTextureHasAlpha(uint32_t vram_addr)
+{
+    CachedTexture *ct = texture_cache_lookup(vram_addr);
+    return ct ? ct->has_alpha : 0;
+}
+
+int kmyTextureIsPunchThrough(uint32_t vram_addr)
+{
+    CachedTexture *ct = texture_cache_lookup(vram_addr);
+    return ct ? ct->is_punch_through : 0;
 }
 
 void kmyTextureCacheClear(void)
@@ -189,8 +210,8 @@ enum {
     CTX_COUNT
 };
 
-#define MAX_BATCH_VERTS  8192
-#define MAX_RECORDED_STRIPS 64
+#define MAX_BATCH_VERTS     131072   /* 128K verts per context — supports full level scenes */
+#define MAX_RECORDED_STRIPS   4096   /* was 64; complex scenes need many more strip slots */
 
 typedef struct {
     float    x, y, z;
@@ -229,6 +250,20 @@ static int g_active_ctx = CTX_LIST;
 // Post-render hook — called after render_contexts() in kmRender, before swap
 static void (*g_post_render_hook)(void) = NULL;
 
+// Depth fog state (matches PVR hardware fog; applied to all 3D contexts)
+static int   g_fog_enabled  = 0;
+static float g_fog_density  = 0.005f;
+static float g_fog_start    = 30.0f;
+static float g_fog_end      = 400.0f;
+static float g_fog_color[4] = { 0.03f, 0.04f, 0.07f, 1.0f };
+
+// Simple directional lighting (off by default; toggle with kmySetLighting)
+// Vertex color drives GL_COLOR_MATERIAL diffuse; flat normal per strip computed from first triangle.
+static int   g_lighting_enabled = 0;
+static float g_light_dir[4]     = { 0.6f, 1.0f, 0.5f, 0.0f }; /* w=0 → directional */
+static float g_light_ambient[4] = { 0.30f, 0.30f, 0.33f, 1.0f };
+static float g_light_diffuse[4] = { 0.75f, 0.75f, 0.75f, 1.0f };
+
 static void init_context_defaults(void)
 {
     glMatrixMode(GL_PROJECTION);
@@ -239,6 +274,12 @@ static void init_context_defaults(void)
 
     for (int i = 1; i < CTX_COUNT; i++)
         g_ctx[i].proj[0] = g_ctx[i].proj[5] = g_ctx[i].proj[10] = g_ctx[i].proj[15] = 1.0f;
+    /* Transparent contexts default to standard alpha blending (modifier_inst 4) */
+    g_ctx[CTX_TRANS0].modifier_inst = 4;
+    g_ctx[CTX_TRANS1].modifier_inst = 4;
+    g_ctx[CTX_TRANS2].modifier_inst = 4;
+    /* Punch-through: alpha test at 50% — ARGB1555 is either 0 or 255 so any mid threshold works */
+    g_ctx[CTX_PUNCHTHROUGH].punch_through = 128;
 }
 
 int kmyInitializeDriver(void)
@@ -315,6 +356,19 @@ static void context_flush(int ctx)
 
     context_apply_projection(rc->proj);
 
+    // Depth fog: enable on all 3D contexts; suppress on 2D list and transparent to avoid double-fog
+    if (g_fog_enabled && ctx != CTX_LIST) {
+        glEnable(GL_FOG);
+        glFogi(GL_FOG_MODE, GL_EXP2);
+        glFogf(GL_FOG_DENSITY, g_fog_density);
+        glFogf(GL_FOG_START, g_fog_start);
+        glFogf(GL_FOG_END, g_fog_end);
+        glFogfv(GL_FOG_COLOR, g_fog_color);
+        glHint(GL_FOG_HINT, GL_NICEST);
+    } else {
+        glDisable(GL_FOG);
+    }
+
     // Apply modifier (blend mode) for this context
     switch (rc->modifier_inst) {
     case 0:
@@ -333,7 +387,14 @@ static void context_flush(int ctx)
         glEnable(GL_BLEND);
         glBlendFunc(GL_DST_COLOR, GL_ZERO);
         break;
+    case 4: /* standard alpha blend — used for CTX_TRANS contexts */
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        break;
     }
+    /* Transparent contexts: don't write to depth buffer so back-to-front order is irrelevant */
+    int is_alpha_ctx = (rc->modifier_inst >= 1 && rc->modifier_inst <= 4);
+    if (is_alpha_ctx) glDepthMask(GL_FALSE);
 
     // Apply culling
     switch (rc->culling_mode) {
@@ -359,6 +420,23 @@ static void context_flush(int ctx)
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
 
+    int use_lighting = g_lighting_enabled && (ctx != CTX_LIST);
+    if (use_lighting) {
+        glEnable(GL_LIGHTING);
+        glEnable(GL_LIGHT0);
+        glEnable(GL_NORMALIZE);
+        glEnable(GL_COLOR_MATERIAL);
+        glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+        glLightModelfv(GL_LIGHT_MODEL_AMBIENT, g_light_ambient);
+        glLightfv(GL_LIGHT0, GL_POSITION, g_light_dir);
+        glLightfv(GL_LIGHT0, GL_DIFFUSE,  g_light_diffuse);
+        static const float black[4] = { 0, 0, 0, 1 };
+        glLightfv(GL_LIGHT0, GL_AMBIENT,  black);
+        glLightfv(GL_LIGHT0, GL_SPECULAR, black);
+    } else {
+        glDisable(GL_LIGHTING);
+    }
+
     for (int s = 0; s < rc->strip_count; s++) {
         RecordedStrip *rs = &rc->strips[s];
         if (rs->vert_count < 3) continue;
@@ -375,11 +453,61 @@ static void context_flush(int ctx)
             glDisable(GL_TEXTURE_2D);
         }
 
+        /* Per-vertex smooth normals: accumulate face normals from every triangle
+           in the strip into each of its three vertices, then normalise.
+           Triangle-strip alternates winding on odd triangles — account for that
+           so all face normals point the same way before averaging. */
+#define SMOOTH_N_MAX 4096
+        static float s_nx[SMOOTH_N_MAX], s_ny[SMOOTH_N_MAX], s_nz[SMOOTH_N_MAX];
+        int nv = rs->vert_count;
+        int use_smooth = use_lighting && (nv <= SMOOTH_N_MAX);
+
+        if (use_smooth) {
+            memset(s_nx, 0, nv * sizeof(float));
+            memset(s_ny, 0, nv * sizeof(float));
+            memset(s_nz, 0, nv * sizeof(float));
+
+            for (int t = 0; t < nv - 2; t++) {
+                /* Swap first two local indices on odd triangles to keep CCW winding */
+                int l0 = (t & 1) ? t + 1 : t;
+                int l1 = (t & 1) ? t     : t + 1;
+                int l2 = t + 2;
+                int vi0 = rs->start_vert + l0;
+                int vi1 = rs->start_vert + l1;
+                int vi2 = rs->start_vert + l2;
+
+                float ax = rc->verts[vi1].x - rc->verts[vi0].x;
+                float ay = rc->verts[vi1].y - rc->verts[vi0].y;
+                float az = rc->verts[vi1].z - rc->verts[vi0].z;
+                float bx = rc->verts[vi2].x - rc->verts[vi0].x;
+                float by = rc->verts[vi2].y - rc->verts[vi0].y;
+                float bz = rc->verts[vi2].z - rc->verts[vi0].z;
+                float fnx = ay * bz - az * by;
+                float fny = az * bx - ax * bz;
+                float fnz = ax * by - ay * bx;
+                float flen = sqrtf(fnx*fnx + fny*fny + fnz*fnz);
+                if (flen < 1e-8f) continue;
+                fnx /= flen; fny /= flen; fnz /= flen;
+
+                s_nx[l0] += fnx; s_ny[l0] += fny; s_nz[l0] += fnz;
+                s_nx[l1] += fnx; s_ny[l1] += fny; s_nz[l1] += fnz;
+                s_nx[l2] += fnx; s_ny[l2] += fny; s_nz[l2] += fnz;
+            }
+
+            for (int v = 0; v < nv; v++) {
+                float vlen = sqrtf(s_nx[v]*s_nx[v] + s_ny[v]*s_ny[v] + s_nz[v]*s_nz[v]);
+                if (vlen > 1e-8f) { s_nx[v] /= vlen; s_ny[v] /= vlen; s_nz[v] /= vlen; }
+                else               { s_nx[v] = 0.0f;  s_ny[v] = 1.0f;  s_nz[v] = 0.0f; }
+            }
+        }
+
         glBegin(GL_TRIANGLE_STRIP);
-        for (int i = 0; i < rs->vert_count; i++) {
+        for (int i = 0; i < nv; i++) {
             int vi = rs->start_vert + i;
             glColor4ub(rc->verts[vi].r, rc->verts[vi].g,
                        rc->verts[vi].b, rc->verts[vi].a);
+            if (use_smooth)
+                glNormal3f(s_nx[i], s_ny[i], s_nz[i]);
             if (rs->tex_enabled)
                 glTexCoord2f(rc->verts[vi].u, rc->verts[vi].v);
             glVertex3f(rc->verts[vi].x, rc->verts[vi].y, rc->verts[vi].z);
@@ -389,6 +517,12 @@ static void context_flush(int ctx)
 
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_BLEND);
+    if (use_lighting) {
+        glDisable(GL_LIGHTING);
+        glDisable(GL_COLOR_MATERIAL);
+        glDisable(GL_NORMALIZE);
+    }
+    if (is_alpha_ctx) glDepthMask(GL_TRUE);
 
     rc->vert_count = 0;
     rc->strip_count = 0;
@@ -396,12 +530,14 @@ static void context_flush(int ctx)
     rc->current_vram = 0;
 }
 
-// Render order: LIST → OPAQUE0→2 → TRANS0→2 → PUNCHTHROUGH → SHADOW
+/* Render order matches PowerVR pipeline: opaque → punch-through → translucent.
+   Punch-through (alpha test + depth write) must finish before translucent (alpha blend,
+   no depth write) so it correctly occludes back-facing blended polygons. */
 static const int g_render_order[CTX_COUNT] = {
     CTX_LIST,
     CTX_OPAQUE0, CTX_OPAQUE1, CTX_OPAQUE2,
-    CTX_TRANS0, CTX_TRANS1, CTX_TRANS2,
     CTX_PUNCHTHROUGH,
+    CTX_TRANS0, CTX_TRANS1, CTX_TRANS2,
     CTX_SHADOW
 };
 
@@ -415,6 +551,11 @@ void kmySetRenderContext(int ctx)
 {
     if (ctx >= 0 && ctx < CTX_COUNT)
         g_active_ctx = ctx;
+}
+
+int kmyGetRenderContext(void)
+{
+    return g_active_ctx;
 }
 
 void kmySetContextProjection(int ctx, const float *matrix)
@@ -567,6 +708,28 @@ int  kmyGetNativeBufferStatus(void) { return 1; }
 void kmyReleaseRenderPacket(int h) { (void)h; }
 void kmyUpdateFogParameter(float *t) { (void)t; }
 void kmyInitializeFogTable(void) {}
+
+void kmySetLighting(int enabled)
+{
+    g_lighting_enabled = enabled;
+}
+
+int kmyGetLightingEnabled(void)
+{
+    return g_lighting_enabled;
+}
+
+void kmySetFog(int enabled, float density, float r, float g, float b)
+{
+    g_fog_enabled = enabled;
+    if (density > 0.0f) g_fog_density = density;
+    g_fog_color[0] = r;
+    g_fog_color[1] = g;
+    g_fog_color[2] = b;
+    g_fog_color[3] = 1.0f;
+    /* Also update the GL clear color to match fog so distant surfaces blend in */
+    glClearColor(r, g, b, 1.0f);
+}
 void kmyUseAnotherList(int on) { (void)on; }
 void kmyUnregisterCallback(int id) { (void)id; }
 int  kmyCheckNativeHandle(void) { return 1; }

@@ -93,7 +93,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | ARGB per-surface colour | ✅ | applied only to untextured surfaces (GL_MODULATE on textured would darken) |
 | Multi-bone skinning (BWGT) full correctness | ~50% | |
 | TAG_LODM variable payload fix | ✅ | parse_inline_mesh: `LODM` payload is `u16 count + count × f32`. Fixed skip was hardcoded to 10 (correct only for count=2). FACTORYAREA: 80 objects with count=3 (14B), 28 with count=1 (6B), 3 with count=4/5/7 — all had offset mis-aligned after LODM, causing a stale float value to be read as an unknown tag → `goto done` aborting geometry parse. Variable skip restores ~111 objects in FACTORYAREA alone. |
-| LOD sub-model selection | ❌ | LODM tag parsed correctly (payload skipped). Actual LOD-level rendering selection (choosing which sub-mesh to draw per distance) is not yet implemented — all LOD meshes render or none render depending on which OBJS group matches. |
+| LOD sub-model selection | ✅ | Post-load `lod_cull_pass()`: groups objects by base name (strips `LOD{n}_`/`LODdummy_` prefix), hides all but the highest-numbered LOD per group. LODdummy kept only when it's the sole variant. Distance-based switching not attempted — PC port always shows max detail. |
 | LINK bone-to-surface semantics — DYNA format | ❌ | |
 | Particle / 2D-billboard objects (`2DOB`) | ❌ | |
 | `aob_viewer` UV-mapped textured mesh | ✅ | PVR found via recursive filesystem search; fallback VAO uses draw_verts[] | |

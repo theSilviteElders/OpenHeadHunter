@@ -29,6 +29,7 @@ TAG_POS2  = 0x32534F50  # POS2
 TAG_HGT_  = 0x5F544748  # HGT_
 TAG_EOA_  = 0x5F414F45  # EOA_
 TAG_EOF_  = 0x5F464F45  # EOF_
+TAG_USRN  = 0x4E525355  # USRN (user name, marks real EOF_ vs embedded float)
 TAG_DATA  = 0x41544144  # DATA
 TAG_NUM_  = 0x5F4D554E  # NUM_
 TAG_LOOP  = 0x504F4F4C  # LOOP
@@ -80,14 +81,26 @@ def _parse_angl_records(data, start, end, bone_count, frame_count):
 
 
 # ── IANI (.AIA) ───────────────────────────────────────────────────────────────
+def _normalize_q(qx, qy, qz, qw):
+    ql2 = qx*qx + qy*qy + qz*qz + qw*qw
+    if ql2 > 1e-10:
+        inv = 1.0 / math.sqrt(ql2)
+        return qx*inv, qy*inv, qz*inv, qw*inv
+    return 0.0, 0.0, 0.0, 1.0  # identity
+
+
 def _parse_iani(data, off, sz):
     """Parse IANI clip (AIA files). off points past the IANI tag.
-    Matches aoa_parse_iani() in src/aoa_loader.c exactly.
-    DATA section is flat per-bone records (not ANGL-style 48-byte records).
+    Two sub-formats detected from real_avail (data_off to EOF_):
+      Format A (real_avail = (bc+1)*16): 16-byte XYZ preamble + bc axis-angle records.
+        Encoding: {unit_axis_x, unit_axis_y, unit_axis_z, cos(half_angle)}.
+        EOF_ bytes at end of last record are embedded float data (not a real tag).
+      Format B (real_avail = 12 + bc*16): 12-byte XYZ preamble + bc raw-quaternion records.
+        EOF_ is a real tag followed by USRN (exporter metadata).
+    Both formats normalize the resulting quaternion.
     """
     bone_count = 0
     data_off   = -1
-    data_end   = sz
 
     while off + 4 <= sz:
         tag = _r32(data, off); off += 4
@@ -98,42 +111,55 @@ def _parse_iani(data, off, sz):
                 bone_count = _r16(data, off); off += 2
         elif tag == TAG_DATA:
             data_off = off
+            break  # stop here — data section is raw floats, not more tags
         elif tag == TAG_EOF_:
-            data_end = off - 4
             break
 
     if data_off < 0 or bone_count <= 0:
         return None
 
-    avail = data_end - data_off
-    kf = {}
-    rec_size = 0
-    if avail % bone_count == 0:
-        rec_size = avail // bone_count
+    # Determine real data_end: scan for EOF_ followed by USRN (exporter metadata).
+    # If EOF_ is followed by USRN → real EOF_, data ends there.
+    # If not → EOF_ bytes are embedded in bone 22's last float (false positive), data goes to sz.
+    data_end = sz
+    for scan_off in range(data_off, sz - 3, 4):
+        if _r32(data, scan_off) == TAG_EOF_:
+            after = _r32(data, scan_off + 4) if scan_off + 8 <= sz else 0
+            if after == TAG_USRN:
+                data_end = scan_off
+            break
 
-    if rec_size == 20:
-        # u32 flags + qx, qy, qz, qw (4 floats)
-        for i in range(bone_count):
-            p = data_off + i * 20
-            if p + 20 > data_end: break
-            kf[(i, 0)] = (0.0, 0.0, 0.0,
-                          _rf(data, p+4), _rf(data, p+8),
-                          _rf(data, p+12), _rf(data, p+16))
-    elif rec_size == 28:
-        # u32 flags + tx, ty, tz, qx, qy, qz (6 floats); qw inferred
-        for i in range(bone_count):
-            p = data_off + i * 28
-            if p + 28 > data_end: break
-            kf[(i, 0)] = (_rf(data, p+4), _rf(data, p+8), _rf(data, p+12),
-                          _rf(data, p+16), _rf(data, p+20), _rf(data, p+24), 1.0)
-    elif bone_count * 16 <= avail:
-        # Fallback: 16 bytes per bone, raw quaternion (no translation)
-        for i in range(bone_count):
+    real_avail = data_end - data_off
+    kf = {}
+    bc = bone_count
+
+    if real_avail == (bc + 1) * 16:
+        # Format A: 16-byte XYZ preamble + bc axis-angle {unit_axis, cos(half_angle)} records.
+        # Last bone's cos component happens to be 'EOF_' bytes (1.43e19) → normalize fixes it.
+        for i in range(bc):
+            p = data_off + 16 + i * 16
+            if p + 16 > data_end: break
+            ax = _rf(data, p + 0); ay = _rf(data, p + 4)
+            az = _rf(data, p + 8); cw = _rf(data, p + 12)
+            sw2 = 1.0 - cw * cw
+            s   = math.sqrt(sw2) if sw2 > 0.0 else 0.0
+            kf[(i, 0)] = (0.0, 0.0, 0.0) + _normalize_q(s*ax, s*ay, s*az, cw)
+
+    elif real_avail == 12 + bc * 16:
+        # Format B: 12-byte XYZ preamble + bc raw quaternion records (already unit or near-unit).
+        for i in range(bc):
+            p = data_off + 12 + i * 16
+            if p + 16 > data_end: break
+            kf[(i, 0)] = (0.0, 0.0, 0.0) + _normalize_q(
+                _rf(data, p), _rf(data, p+4), _rf(data, p+8), _rf(data, p+12))
+
+    elif real_avail >= bc * 16:
+        # Fallback for unknown layouts: raw 16-byte record per bone from data_off
+        for i in range(bc):
             p = data_off + i * 16
             if p + 16 > data_end: break
-            kf[(i, 0)] = (0.0, 0.0, 0.0,
-                          _rf(data, p), _rf(data, p+4),
-                          _rf(data, p+8), _rf(data, p+12))
+            kf[(i, 0)] = (0.0, 0.0, 0.0) + _normalize_q(
+                _rf(data, p), _rf(data, p+4), _rf(data, p+8), _rf(data, p+12))
 
     return {
         'name': '', 'bone_count': bone_count,

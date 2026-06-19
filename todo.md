@@ -74,7 +74,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 
 | Gap | Impact |
 |-----|--------|
-| IANI quaternion-only keyframes (AIA) render without translation | Bones may appear at wrong position for 1-frame poses |
+| ~~IANI quaternion-only keyframes (AIA) render without translation~~ | ✅ Fixed: IANI uses axis-angle {unit_axis, cos(half_angle)} not raw quaternion; 16-byte world-XYZ preamble correctly skipped |
 | UV coordinates not in draw_verts for all AOBs (UVVE tag parsed but seam resolution incomplete) | Some meshes will have distorted or missing UVs |
 | Camera animations (`CANI` blocks in `.AOA`) silently skipped | Cinematic camera paths not imported |
 | PVR YUV422 Sofdec frames not decoded | Sofdec FMV frames show as solid material (blocked on Sofdec codec) |
@@ -141,7 +141,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | SLERP/LERP interpolation | ✅ |
 | AIA multi-clip container | ✅ partial |
 | Animation blending / crossfade | ✅ | `obj_blend_to_clip()`: saves prev clip/time into `blend_prev_clip/time`, resets `blend_alpha=0`. `obj_update_anim` blends per-bone via SLERP: evaluates old clip at frozen `blend_prev_time`, new clip at advancing `anim_time`, mixes by `blend_alpha` (0→1 over 0.25s). N key wired to `obj_blend_to_clip`. |
-| Root-motion extraction (HGT_ → world position delta) | ❌ |
+| Root-motion extraction (HGT_ → world position delta) | ~50% | POS2/HGT_ sub-block format reverse-engineered: `{u32 type, u8 ?, u8 flag, u8 cnt_byte, u8 0} [float * (cnt_byte+1)]`. type=1/flag=0x00 = uncompressed raw frames; type=1/flag=0x80 = 4-float spline coefficients; type=3 = unknown. First uncompressed POS2 block = X positions (±0.03), second = heading/Z(?). HGT_ first float = base Y height. Data parsed into `clip->root_pos[frame*3]`; XZ application to `obj->pos` blocked pending Ghidra confirmation of POS2 block 1 semantics (values ±0.89 look like direction vector, not world Z). |
 | In-animation event markers (foot-plant, fire, trigger) | ❌ |
 | LOD skinning (per-bone influence caps) | ❌ |
 
@@ -150,7 +150,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | Task | Done | Notes |
 |------|------|-------|
 | ADP ADPCM decode → SDL audio stream | ✅ | Full decoder in `audio64.c`; S/Up/Down keys play/cycle; `adpcm.c` still stub |
-| Streaming ambient / music loops | ❌ | |
+| Streaming ambient / music loops | ✅ | Auto-start up to 4 `*_LOOP.ADP` files from current AHF archive on ASW load; `stop_ambient_loops()` / `start_ambient_loops()` helpers; wired into `level_scene_init()` and A-key reload | |
 | 3D positional audio (SDL or OpenAL) | ❌ | |
 | Sofdec `.SFD` video+audio demux | ❌ | Proprietary Sega codec |
 | FMV / cutscene playback | ❌ | Depends on Sofdec |

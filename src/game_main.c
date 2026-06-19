@@ -944,6 +944,41 @@ static int g_show_markers = 0;
 static int level_sound_ch = -1;
 static int level_sound_index = 0;
 
+#define MAX_AMBIENT_CHANNELS 4
+static int g_ambient_chs[MAX_AMBIENT_CHANNELS] = {-1, -1, -1, -1};
+
+static void stop_ambient_loops(void)
+{
+    for (int i = 0; i < MAX_AMBIENT_CHANNELS; i++) {
+        if (g_ambient_chs[i] >= 0) {
+            acDigiClose(g_ambient_chs[i]);
+            g_ambient_chs[i] = -1;
+        }
+    }
+}
+
+static void start_ambient_loops(void)
+{
+    stop_ambient_loops();
+    int slot = 0;
+    int count = game_ahf_entry_count();
+    for (int i = 0; i < count && slot < MAX_AMBIENT_CHANNELS; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int len = strlen(p);
+        if (len < 9) continue;
+        /* match *_LOOP.ADP (case-insensitive) */
+        if (strcasecmp(p + len - 9, "_LOOP.ADP") != 0) continue;
+        int ch = a64LoadSound(p);
+        if (ch < 0) continue;
+        acDigiRequestEvent(ch, 4); /* CH_LOOPING */
+        fprintf(stderr, "[audio] Ambient loop: %s (ch=%d)\n", p, ch);
+        g_ambient_chs[slot++] = ch;
+    }
+    if (slot == 0)
+        fprintf(stderr, "[audio] No *_LOOP.ADP found in current archive\n");
+}
+
 static void level_spawn_aobs(const char *filter)
 {
     ObjectManager *mgr = objman_get_global();
@@ -1097,6 +1132,8 @@ static int level_scene_init(void)
     }
     if (!asw_loaded) level_spawn_aobs(NULL);
 
+    start_ambient_loops();
+
     // Compute bounding box and frame camera on loaded objects
     camera_init(&g_cam);
     camera_set_active(&g_cam);
@@ -1141,6 +1178,7 @@ static int level_scene_update(float dt)
                 int n = asw_load_to_global(p);
                 if (n <= 0) continue;
                 fprintf(stderr, "[level] Loaded ASW: %s (%d objects)\n", p, n);
+                start_ambient_loops();
                 level_frame_camera(&g_cam);
                 break;
             }

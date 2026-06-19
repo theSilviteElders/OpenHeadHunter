@@ -274,6 +274,7 @@ int obj_update_anim(GameObject *obj, float dt)
     if (clip->frame_count <= 0 || clip->bone_count <= 0 || !clip->keyframes)
         return 0;
 
+    float prev_anim_time = obj->anim_time;
     obj->anim_time += dt;
     float frame_float = obj->anim_time * clip->fps;
     int frame_a = (int)frame_float;
@@ -340,6 +341,11 @@ int obj_update_anim(GameObject *obj, float dt)
         AOBNode *n = &model->nodes[bi];
         kf_to_matrix(n->local_matrix, &interp);
     }
+
+    /* Root motion (POS2/HGT_ parsed into clip->root_pos) is available but not
+       yet applied: POS2 block format needs Ghidra confirmation before applying
+       XZ deltas — block 1 values (±0.89) look like heading direction, not Z pos. */
+    (void)prev_anim_time;
 
     return 1;
 }

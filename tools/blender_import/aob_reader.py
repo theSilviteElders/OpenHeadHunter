@@ -234,9 +234,25 @@ def _parse_tagstream(data, start):
     cur_obj  = None
     cur_surf = None
     surf_remaining = 0
-    pending_slot   = -1
-    last_bone_slot = -1
-    parent_map     = {}   # child_slot -> parent_slot (from LINK tags)
+
+    # Bone hierarchy tracking.
+    # CHLD val = child count for the NEXT bone (NOT a slot number).
+    # Bones are numbered sequentially in depth-first traversal order.
+    # LINK (bone_seq_idx, vertex_count) references this sequential index.
+    _bone_seq   = 0          # sequential bone counter (0, 1, 2, ...)
+    _pend_chld  = 0          # child count set by most recent CHLD tag
+    _hier_stack = []         # [(parent_seq_idx, remaining_children), ...]
+    _skel_done  = False      # True after first OBJS/SURF/SURS — 3DTM after that = surface transforms
+
+    def _hier_decrement():
+        """Cascade-decrement after a leaf bone (child count 0) is added."""
+        while _hier_stack:
+            _hier_stack[-1][1] -= 1
+            if _hier_stack[-1][1] > 0:
+                break
+            _hier_stack.pop()
+
+    last_link_bone = -1      # sequential bone index from most recent LINK tag
 
     last_poin_base = 0
     last_poin_n    = 0
@@ -274,29 +290,35 @@ def _parse_tagstream(data, start):
             pos += 5
 
         elif tag == b'3DTM':
-            if pos + 52 <= n:
+            if pos + 52 <= n and not _skel_done:
                 mat = [_rf(data, pos + 4 + i * 4) for i in range(12)]
-                bones.append({'slot': pending_slot, 'mat': mat, 'parent_slot': -1})
-                last_bone_slot = pending_slot
-                pending_slot = -1
+                parent = _hier_stack[-1][0] if _hier_stack else -1
+                bones.append({'slot': _bone_seq, 'mat': mat, 'parent_slot': parent})
+                n_children = _pend_chld
+                _pend_chld  = 0
+                if n_children > 0:
+                    _hier_stack.append([_bone_seq, n_children])
+                else:
+                    _hier_decrement()
+                _bone_seq += 1
             pos += 52
 
         elif tag == b'TREE':
-            pending_slot = -1
+            # val = total bone count in this subtree; hierarchy depth is tracked via CHLD
             pos += 6
 
         elif tag == b'CHLD':
+            # val = number of direct children for the NEXT 3DTM bone
             if pos + 6 <= n:
-                pending_slot = _r16(data, pos + 4)
+                _pend_chld = _r16(data, pos + 4)
             pos += 6
 
         elif tag == b'LINK':
+            # (seq_bone_idx, vertex_group_size) pairs — first entry gives the controlling bone
             if pos + 6 > n: break
             cnt = _r16(data, pos + 4)
-            for i in range(cnt):
-                child_slot = _r16(data, pos + 6 + i * 4)
-                if child_slot < 256 and last_bone_slot >= 0:
-                    parent_map[child_slot] = last_bone_slot
+            if cnt > 0 and pos + 8 <= n:
+                last_link_bone = _r16(data, pos + 6)
             pos += 6 + cnt * 4
 
         elif tag in (b'PSLI', b'COLI', b'LGLI'):
@@ -307,6 +329,7 @@ def _parse_tagstream(data, start):
         elif tag == b'SURF':
             if pos + 6 > n: break
             surf_remaining = _r16(data, pos + 4)
+            _skel_done = True
             pos += 6
 
         elif tag == b'TEXT':
@@ -423,9 +446,7 @@ def _parse_tagstream(data, start):
             # Section markers + unknowns
             pos += 4
 
-    # Resolve parent slots from LINK tags
-    for b in bones:
-        b['parent_slot'] = parent_map.get(b['slot'], -1)
+    # parent_slot already set for each bone during parsing via _hier_stack.
 
     return {
         'vertices': vertices,

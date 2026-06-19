@@ -1255,10 +1255,8 @@ static int level_scene_update(float dt)
             for (int oi = 0; oi < count; oi++) {
                 GameObject *o = objman_get(mgr, oi);
                 if (!o || !o->anim || o->anim->clip_count < 2) continue;
-                o->anim_clip = (o->anim_clip + 1) % o->anim->clip_count;
-                o->anim_time = 0;
-                o->anim_playing = 1;
-                fprintf(stderr, "[level] Switched clip %d/%d on '%s'\n",
+                obj_blend_to_clip(o, (o->anim_clip + 1) % o->anim->clip_count);
+                fprintf(stderr, "[level] Blend to clip %d/%d on '%s'\n",
                         o->anim_clip + 1, o->anim->clip_count, o->name);
                 break;
             }

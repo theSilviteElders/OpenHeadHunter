@@ -140,7 +140,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | AOA keyframe parse (ANGL/POS2/HGT_) | ✅ |
 | SLERP/LERP interpolation | ✅ |
 | AIA multi-clip container | ✅ partial |
-| Animation blending / crossfade | ❌ |
+| Animation blending / crossfade | ✅ | `obj_blend_to_clip()`: saves prev clip/time into `blend_prev_clip/time`, resets `blend_alpha=0`. `obj_update_anim` blends per-bone via SLERP: evaluates old clip at frozen `blend_prev_time`, new clip at advancing `anim_time`, mixes by `blend_alpha` (0→1 over 0.25s). N key wired to `obj_blend_to_clip`. |
 | Root-motion extraction (HGT_ → world position delta) | ❌ |
 | In-animation event markers (foot-plant, fire, trigger) | ❌ |
 | LOD skinning (per-bone influence caps) | ❌ |

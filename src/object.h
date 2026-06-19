@@ -65,8 +65,15 @@ typedef struct GameObject {
     void *user_data;                 // game-specific data
 
     char name[64];
-    uint8_t _pad[12];                // reserved
+
+    /* Animation crossfade state — set when switching clips with obj_blend_to_clip().
+       blend_alpha runs 0→1 over ANIM_BLEND_DURATION seconds, then blend is done. */
+    int   blend_prev_clip;
+    float blend_prev_time;
+    float blend_alpha;              /* 0 = fully old clip, 1 = fully new clip (done) */
 } GameObject;
+
+#define ANIM_BLEND_DURATION 0.25f
 
 // Object manager tracks all game objects
 typedef struct {
@@ -101,6 +108,8 @@ ObjectManager *objman_get_global(void);
 void      obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx);
 void      obj_stop_anim(GameObject *obj);
 int       obj_update_anim(GameObject *obj, float dt);
+/* Switch to clip_idx with a smooth blend from the current pose over ANIM_BLEND_DURATION seconds. */
+void      obj_blend_to_clip(GameObject *obj, int clip_idx);
 
 // --- Object system init (called once on startup) ---
 void      object_system_init(void);

@@ -78,7 +78,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | UV coordinates not in draw_verts for all AOBs (UVVE tag parsed but seam resolution incomplete) | Some meshes will have distorted or missing UVs |
 | Camera animations (`CANI` blocks in `.AOA`) silently skipped | Cinematic camera paths not imported |
 | PVR YUV422 Sofdec frames not decoded | Sofdec FMV frames show as solid material (blocked on Sofdec codec) |
-| No bone parent hierarchy (bones are positioned by world matrix, parent links not wired in Blender edit mode) | Bone hierarchy display wrong; IK chains won't work |
+| ~~No bone parent hierarchy (bones are positioned by world matrix, parent links not wired in Blender edit mode)~~ | ✅ Fixed: CHLD val = child count (not slot); sequential bone numbering + stack-based hierarchy; 3DTM in OBJS surface groups excluded; world matrices accumulated from local 3DTM matrices |
 
 ### Phase 1 — Rendering: Mesh & Texture
 

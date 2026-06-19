@@ -123,32 +123,63 @@ def _build_mesh(model, name, use_yup_swap):
     return obj
 
 
+# ── Matrix helpers ─────────────────────────────────────────────────────────────
+
+def _mat_mul_3x4(a, b):
+    """3×4 row-major matrix multiply: a × b (column-vector convention v'=M×v).
+    Translation is at indices [3],[7],[11]. Returns 12-element list."""
+    out = [0.0] * 12
+    for r in range(3):
+        for c in range(3):
+            out[r*4+c] = a[r*4+0]*b[0*4+c] + a[r*4+1]*b[1*4+c] + a[r*4+2]*b[2*4+c]
+        out[r*4+3] = a[r*4+0]*b[3] + a[r*4+1]*b[7] + a[r*4+2]*b[11] + a[r*4+3]
+    return out
+
+_MAT_IDENTITY = [1,0,0,0, 0,1,0,0, 0,0,1,0]
+
+
 # ── Armature creation ──────────────────────────────────────────────────────────
 
 def _build_armature(model, name, use_yup_swap):
     """Create a Blender Armature from the bone list.
     Returns armature object, or None if no bones.
-    Bone names: 'bone_{slot}'.
+    Bone names: 'bone_{slot}' where slot is the depth-first sequential index.
+
+    3DTM matrices are LOCAL (relative to parent). World positions are computed
+    by multiplying through the hierarchy before placing bones in edit mode.
     """
     if not model['bones']:
         return None
 
+    # Build slot → bone_info map for world-matrix accumulation
+    slot_to_bone = {b['slot']: b for b in model['bones'] if b['slot'] >= 0}
+
+    # Compute world matrices (game Y-up space) in topological order (parents before children)
+    world_mats = {}
+
+    def _get_world(slot):
+        if slot in world_mats:
+            return world_mats[slot]
+        b = slot_to_bone.get(slot)
+        if b is None:
+            world_mats[slot] = list(_MAT_IDENTITY)
+            return world_mats[slot]
+        ps = b.get('parent_slot', -1)
+        parent_world = _get_world(ps) if ps >= 0 else list(_MAT_IDENTITY)
+        world_mats[slot] = _mat_mul_3x4(parent_world, b['mat'])
+        return world_mats[slot]
+
+    for b in model['bones']:
+        if b['slot'] >= 0:
+            _get_world(b['slot'])
+
+    # Create armature in edit mode
     arm = bpy.data.armatures.new(name + "_Armature")
     arm_obj = bpy.data.objects.new(name + "_Armature", arm)
     bpy.context.collection.objects.link(arm_obj)
     bpy.context.view_layer.objects.active = arm_obj
     bpy.ops.object.mode_set(mode='EDIT')
 
-    def xform(m):
-        """Unpack 3×4 row-major matrix.
-        Columns: X=(m0,m4,m8), Y=(m1,m5,m9), Z=(m2,m6,m10), T=(m3,m7,m11).
-        Vertex transform: v' = M × v  (column vector convention).
-        """
-        tx, ty, tz = m[3], m[7], m[11]
-        yx, yy, yz = m[1], m[5], m[9]   # bone direction (column 1 = local Y in world)
-        return (tx, ty, tz), (yx, yy, yz)
-
-    seen_slots = {}
     for bone_info in model['bones']:
         slot = bone_info['slot']
         if slot < 0:
@@ -157,8 +188,10 @@ def _build_armature(model, name, use_yup_swap):
         if bname in arm.edit_bones:
             continue
 
-        m    = bone_info['mat']
-        (tx, ty, tz), (yx, yy, yz) = xform(m)
+        wm = world_mats.get(slot, _MAT_IDENTITY)
+        # World translation and local-Y direction (bone points along local Y in game space)
+        tx, ty, tz = wm[3], wm[7], wm[11]
+        yx, yy, yz = wm[1], wm[5], wm[9]
 
         if use_yup_swap:
             head = Vector((tx, -tz, ty))
@@ -175,9 +208,7 @@ def _build_armature(model, name, use_yup_swap):
         else:
             eb.tail = head + Vector((0.0, 0.0, 0.05))
 
-        seen_slots[bname] = slot
-
-    # Wire parent-child relationships from LINK tags
+    # Wire parent-child relationships (parent_slot from TREE/CHLD hierarchy)
     for bone_info in model['bones']:
         slot = bone_info['slot']
         ps   = bone_info.get('parent_slot', -1)

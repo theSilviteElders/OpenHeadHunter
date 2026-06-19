@@ -1037,6 +1037,93 @@ truncated:
     return pos;
 }
 
+/* LOD cull pass: after loading, hide all but the highest-numbered LOD per base name.
+   Naming convention: LODdummy_BaseName = level 0 (invisible proxy),
+   LOD1_BaseName = level 1 (lowest mesh), LOD2_ = level 2, etc.
+   For objects in a group, only the highest level stays visible. */
+static void lod_cull_pass(ObjectManager *mgr, int start)
+{
+    int end = mgr->count;
+    if (start >= end) return;
+
+    typedef struct { char base[64]; int max_level; } LodGroup;
+    int cap = end - start;
+    LodGroup *groups = calloc(cap, sizeof(LodGroup));
+    if (!groups) return;
+    int n_groups = 0;
+
+    /* First pass: determine max LOD level per base name. */
+    for (int i = start; i < end; i++) {
+        GameObject *obj = mgr->slots[i];
+        if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) continue;
+
+        int level = -1;
+        char base[64] = {0};
+
+        if (strncasecmp(obj->name, "LODdummy_", 9) == 0) {
+            level = 0;
+            strncpy(base, obj->name + 9, sizeof(base) - 1);
+        } else {
+            int n;
+            char suffix[64];
+            if (sscanf(obj->name, "LOD%d_%63s", &n, suffix) == 2 && n > 0) {
+                level = n;
+                strncpy(base, suffix, sizeof(base) - 1);
+            }
+        }
+        if (level < 0) continue;
+
+        int g = -1;
+        for (int j = 0; j < n_groups; j++) {
+            if (strcasecmp(groups[j].base, base) == 0) { g = j; break; }
+        }
+        if (g < 0 && n_groups < cap) {
+            g = n_groups++;
+            strncpy(groups[g].base, base, sizeof(groups[g].base) - 1);
+            groups[g].max_level = level;
+        } else if (g >= 0 && level > groups[g].max_level) {
+            groups[g].max_level = level;
+        }
+    }
+
+    /* Second pass: hide objects below max level for their group. */
+    int hidden = 0;
+    for (int i = start; i < end; i++) {
+        GameObject *obj = mgr->slots[i];
+        if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) continue;
+
+        int level = -1;
+        char base[64] = {0};
+
+        if (strncasecmp(obj->name, "LODdummy_", 9) == 0) {
+            level = 0;
+            strncpy(base, obj->name + 9, sizeof(base) - 1);
+        } else {
+            int n;
+            char suffix[64];
+            if (sscanf(obj->name, "LOD%d_%63s", &n, suffix) == 2 && n > 0) {
+                level = n;
+                strncpy(base, suffix, sizeof(base) - 1);
+            }
+        }
+        if (level < 0) continue;
+
+        for (int j = 0; j < n_groups; j++) {
+            if (strcasecmp(groups[j].base, base) == 0) {
+                if (level < groups[j].max_level) {
+                    obj->flags &= ~OBJ_FLAG_VISIBLE;
+                    hidden++;
+                }
+                break;
+            }
+        }
+    }
+
+    free(groups);
+    if (hidden > 0)
+        fprintf(stderr, "[asw] LOD cull: hid %d lower-detail objects (kept highest per group)\n", hidden);
+}
+
 int asw_load(const char *path, ObjectManager *mgr)
 {
     if (!game_ahf_find_entry(path)) {
@@ -1056,6 +1143,7 @@ int asw_load(const char *path, ObjectManager *mgr)
     int expect_name = 0;
     char current_name[128] = {0};
     int name_known = 0;
+    int lod_start = mgr->count;
 
     while (offset + 4 <= file_size) {
         uint32_t tag;
@@ -1294,6 +1382,7 @@ gbsp_done:
     }
 
 done:
+    lod_cull_pass(mgr, lod_start);
     fprintf(stderr, "[asw] loaded %d objects from '%s'\n", objects_created, path);
     return objects_created;
 }

@@ -4,6 +4,7 @@
 #include "kamui2.h"
 #include "object.h"
 #include <GL/gl.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -52,6 +53,7 @@ static int is_mesh_subtag(uint32_t tag)
     case TAG_LMAP: case TAG_SURF: case TAG_IND4:
     case TAG_OBJE: case TAG_3DTM: case TAG_TEXA:
     case TAG_MATR: case TAG_2DOB: case TAG_OMNI:
+    case TAG_COLO:
         return 1;
     default:
         return 0;
@@ -147,11 +149,18 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, end);
             { int si = model->surface_count - 1;
-              if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES && offset + 4 <= end) {
-                  uint32_t col; memcpy(&col, data + offset, 4);
-                  model->surf_argb[si] = col;
+              if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES) {
+                  int vbase = model->surf_vert_start[si];
+                  for (int i = 0; i < cnt && offset + 4 <= end; i++) {
+                      uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
+                      if (i == 0) model->surf_argb[si] = col;
+                      int vi = vbase + i;
+                      if (vi >= 0 && vi < AOB_MAX_VERTICES)
+                          model->vert_argb[vi] = col;
+                  }
+              } else {
+                  offset += cnt * 4;
               } }
-            offset += cnt * 4;
             continue;
         }
 
@@ -263,6 +272,8 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
     memset(model, 0, sizeof(*model));
     for (int i = 0; i < AOB_MAX_SURFACES; i++) model->surf_argb[i] = 0xFFFFFFFF;
     pos_out[0] = pos_out[1] = pos_out[2] = 0;
+    int has_matr = 0;
+    float matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0}; /* 3×4 row-major, translation at [3][7][11] */
 
     // Scan forward to first known mesh tag, skipping count bytes /
     // alignment padding / unknown leading metadata.
@@ -313,9 +324,15 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             }
             break;
 
-        case TAG_LMAP:
-            offset += 4;
+        case TAG_LMAP: {
+            uint16_t cnt = 0;
+            if (offset + 2 <= end) {
+                memcpy(&cnt, data + offset, 2);
+                offset += 2 + (int)cnt * 8;
+                if (offset > end) offset = end;
+            }
             break;
+        }
 
         case TAG_SURF: {
             // cnt surfaces follow as SURS/SLEN/SIND/SURE sub-blocks;
@@ -406,16 +423,25 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, end);
             { int si = model->surface_count - 1;
-              if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES && offset + 4 <= end) {
-                  uint32_t col; memcpy(&col, data + offset, 4);
-                  model->surf_argb[si] = col;
+              if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES) {
+                  int vbase = model->surf_vert_start[si];
+                  for (int i = 0; i < cnt && offset + 4 <= end; i++) {
+                      uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
+                      if (i == 0) model->surf_argb[si] = col;
+                      int vi = vbase + i;
+                      if (vi >= 0 && vi < AOB_MAX_VERTICES)
+                          model->vert_argb[vi] = col;
+                  }
+              } else {
+                  offset += cnt * 4;
               } }
-            offset += cnt * 4;
             break;
         }
 
         case TAG_POIN: {
-            // ASW inline POIN: u16 count (LE) + count × 12 bytes (3 × f32 XYZ, world space)
+            // ASW inline POIN: u16 count (LE) + count × 12 bytes (3 × f32 XYZ)
+            // Without MATR: vertices are in world space — subtract translation to get local.
+            // With MATR: vertices are in local space — apply 3×3 rotation (no translation).
             if (offset + 2 > end) break;
             uint16_t vert_count;
             memcpy(&vert_count, data + offset, 2);
@@ -428,9 +454,15 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                 memcpy(&y, data + offset + 4, 4);
                 memcpy(&z, data + offset + 8, 4);
                 offset += 12;
-                model->vertices[model->vertex_count].x = x - pos_out[0];
-                model->vertices[model->vertex_count].y = y - pos_out[1];
-                model->vertices[model->vertex_count].z = z - pos_out[2];
+                if (has_matr) {
+                    model->vertices[model->vertex_count].x = matr[0]*x + matr[1]*y + matr[2]*z;
+                    model->vertices[model->vertex_count].y = matr[4]*x + matr[5]*y + matr[6]*z;
+                    model->vertices[model->vertex_count].z = matr[8]*x + matr[9]*y + matr[10]*z;
+                } else {
+                    model->vertices[model->vertex_count].x = x - pos_out[0];
+                    model->vertices[model->vertex_count].y = y - pos_out[1];
+                    model->vertices[model->vertex_count].z = z - pos_out[2];
+                }
                 model->vertex_count++;
             }
             break;
@@ -490,25 +522,70 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
         case TAG_FSUR:
             offset += 3;
             break;
-        case TAG_LODM:
-            offset += 10;
+        case TAG_LODM: {
+            /* u16 count + count × f32 LOD distance thresholds */
+            if (offset + 2 <= end) {
+                uint16_t lod_count;
+                memcpy(&lod_count, data + offset, 2);
+                offset += 2 + (int)lod_count * 4;
+                if (offset > end) offset = end;
+            }
             break;
+        }
         case TAG_COLA:
             offset += 4;
             break;
+        case TAG_COLO:
+        case TAG_VALP:
+            /* zero-byte marker tags — no payload */
+            break;
         case TAG_MATR:
             if (offset + 48 <= end) {
-                memcpy(&pos_out[0], data + offset + 12, 4);
-                memcpy(&pos_out[1], data + offset + 28, 4);
-                memcpy(&pos_out[2], data + offset + 44, 4);
+                memcpy(matr, data + offset, 48);
+                pos_out[0] = matr[3];
+                pos_out[1] = matr[7];
+                pos_out[2] = matr[11];
+                has_matr = 1;
                 offset += 48;
             }
             break;
         case TAG_2DOB:
+            /* always followed by 4-byte payload (always 01 00 01 00) */
+            offset += 4;
             break;
         case TAG_OMNI:
             offset += 24;
             break;
+        case TAG_2BOX:
+            /* ends the inline-mesh block (preceding POIN vertices were bbox, not renderable) */
+            goto done;
+
+        case TAG_TEXA: {
+            /* texture name atlas: u16 header + null-terminated strings */
+            model->texa_count = 0;
+            if (offset + 2 <= end) offset += 2;
+            while (offset < end && model->texa_count < AOB_MAX_SURFACES) {
+                uint32_t probe;
+                if (offset + 4 > end) break;
+                memcpy(&probe, data + offset, 4);
+                if (probe == TAG_FILT || probe == TAG_BILI ||
+                    probe == TAG_TEXT || probe == TAG_SLEN ||
+                    probe == TAG_SIND || probe == TAG_UVVE ||
+                    probe == TAG_ARGB || probe == TAG_POIN ||
+                    probe == TAG_SURS || probe == TAG_SURE ||
+                    probe == TAG_EEOF || probe == TAG_3DTM) {
+                    if (probe != TAG_TEXA) break;
+                }
+                int slen = (int)strnlen((const char *)data + offset, end - offset);
+                if (slen < 3) { offset++; continue; }
+                int copy = slen < 63 ? slen : 63;
+                memcpy(model->texa_names[model->texa_count], data + offset, copy);
+                model->texa_names[model->texa_count][copy] = '\0';
+                model->texa_count++;
+                offset += slen + 1;
+            }
+            break;
+        }
 
         default:
             goto done;
@@ -516,6 +593,11 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
     }
 
 done:
+    /* Apply TEXA atlas names to unnamed surfaces (assigned in order) */
+    for (int i = 0; i < model->surface_count && i < model->texa_count; i++) {
+        if (model->surf_texture[i][0] == '\0')
+            strncpy(model->surf_texture[i], model->texa_names[i], 63);
+    }
     if (model->vertex_count > 0 && model->index_count == 0) {
         for (int i = 0; i < model->vertex_count; i++)
             model->indices[model->index_count++] = i;
@@ -974,24 +1056,11 @@ int asw_load(const char *path, ObjectManager *mgr)
     int expect_name = 0;
     char current_name[128] = {0};
     int name_known = 0;
-    int report_at = 0;
 
     while (offset + 4 <= file_size) {
-        if (offset >= report_at) {
-            fprintf(stderr, "[asw] progress offset=%d/%d objs=%d\n",
-                    offset, file_size, objects_created);
-            report_at = offset + 100000;
-        }
         uint32_t tag;
         memcpy(&tag, data + offset, 4);
         offset += 4;
-
-        // Trace first 5 NAME entries to understand OBJE flow
-        if (objects_created < 5 && (tag == TAG_NAME || tag == TAG_OBJE || tag == TAG_OBJS))
-            fprintf(stderr, "[asw_trace] offset=%d tag=%c%c%c%c expect=%d inobj=%d namek=%d\n",
-                    offset - 4, (char)(tag&0xff), (char)((tag>>8)&0xff),
-                    (char)((tag>>16)&0xff), (char)((tag>>24)&0xff),
-                    expect_name, in_object, name_known);
 
         switch (tag) {
         case TAG_WRLD:
@@ -1025,10 +1094,6 @@ int asw_load(const char *path, ObjectManager *mgr)
                 in_object = 1;
                 expect_name = 0;
                 name_known = 1;
-                if (objects_created % 20 == 0)
-                    fprintf(stderr, "[asw] obj#%d '%s' offset=%d expect=%d inobj=%d namek=%d\n",
-                            objects_created, current_name, offset,
-                            expect_name, in_object, name_known);
 
                 int has_geo = (model.vertex_count > 0);
 
@@ -1059,6 +1124,17 @@ int asw_load(const char *path, ObjectManager *mgr)
                             obj->bounds[2] = tmp_pos[2];
                             obj->bounds[3] = m->radius;
                         }
+                        // Try to auto-load matching animation (same path, .AOA/.AIA)
+                        char anim_path[256];
+                        snprintf(anim_path, sizeof(anim_path), "OBJECT\\%s.AOA", current_name);
+                        strncpy(obj->aob_path, anim_path, sizeof(obj->aob_path)-1);
+                        obj_play_anim(obj, anim_path, 0);
+                        if (!obj->anim) {
+                            snprintf(anim_path, sizeof(anim_path), "OBJECT\\%s.AIA", current_name);
+                            obj_play_anim(obj, anim_path, 0);
+                        }
+                        if (obj->anim)
+                            obj->flags &= ~OBJ_FLAG_STATIC; // animated: allow per-frame updates
                         objects_created++;
                     }
                 } else {
@@ -1217,10 +1293,8 @@ gbsp_done:
         }
     }
 
-    fprintf(stderr, "[asw] reached end of file objs=%d\n", objects_created);
-
 done:
-    fprintf(stderr, "[asw] done at offset=%d objs=%d\n", offset, objects_created);
+    fprintf(stderr, "[asw] loaded %d objects from '%s'\n", objects_created, path);
     return objects_created;
 }
 
@@ -1235,6 +1309,67 @@ static int g_show_collision = 0;
 
 void asw_toggle_collision_render(void) { g_show_collision ^= 1; }
 
+void render_bspg_geometry(void)
+{
+    if (g_bspg.coll_poly_count <= 0 || !g_bspg.coll_polys) return;
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_BLEND);
+
+    /* GL_LIGHTING is disabled after each deferred context flush.
+       Re-enable it here so the H-key toggle applies to level geometry too. */
+    int use_gl_light = kmyGetLightingEnabled();
+    if (use_gl_light) {
+        glEnable(GL_LIGHTING);
+        glEnable(GL_LIGHT0);
+        glEnable(GL_NORMALIZE);
+        glEnable(GL_COLOR_MATERIAL);
+        glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+    }
+
+    for (int pi = 0; pi < g_bspg.coll_poly_count; pi++) {
+        BspgCollPoly *cp = &g_bspg.coll_polys[pi];
+        for (int si = 0; si < cp->n_sub_polys; si++) {
+            BspgSubPoly *sp = &cp->sub_polys[si];
+            if (sp->vert_count < 3 || !sp->verts) continue;
+
+            float *v0 = sp->verts, *v1 = sp->verts + 3, *v2 = sp->verts + 6;
+            float ax = v1[0]-v0[0], ay = v1[1]-v0[1], az = v1[2]-v0[2];
+            float bx = v2[0]-v0[0], by = v2[1]-v0[1], bz = v2[2]-v0[2];
+            float nx = ay*bz - az*by, ny = az*bx - ax*bz, nz = ax*by - ay*bx;
+            float nlen = sqrtf(nx*nx + ny*ny + nz*nz);
+            if (nlen > 1e-6f) { nx /= nlen; ny /= nlen; nz /= nlen; }
+            glNormal3f(nx, ny, nz);
+
+            if (use_gl_light) {
+                /* GL lighting modulates glColor; use a neutral base */
+                glColor4f(0.72f, 0.74f, 0.78f, 1.0f);
+            } else {
+                /* Manual hemisphere shading: sun from upper-right-front (H off) */
+                float diff = nx * 0.577f + ny * 0.577f + nz * 0.577f;
+                if (diff < 0) diff = -diff;
+                float sh = 0.35f + 0.65f * diff;
+                glColor4f(0.72f * sh, 0.74f * sh, 0.78f * sh, 1.0f);
+            }
+
+            glBegin(GL_TRIANGLE_FAN);
+            for (int vi = 0; vi < sp->vert_count; vi++)
+                glVertex3fv(sp->verts + vi * 3);
+            glEnd();
+        }
+    }
+
+    if (use_gl_light) {
+        glDisable(GL_LIGHTING);
+        glDisable(GL_COLOR_MATERIAL);
+        glDisable(GL_NORMALIZE);
+    }
+
+    glEnable(GL_TEXTURE_2D);
+}
+
 void render_bspg_collision(void)
 {
     if (!g_show_collision) return;
@@ -1243,6 +1378,8 @@ void render_bspg_collision(void)
 
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glColor4f(0.0f, 1.0f, 0.4f, 0.6f);
     glLineWidth(1.0f);
 
@@ -1263,6 +1400,7 @@ void render_bspg_collision(void)
     }
 
     glEnable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
 }
 
 int asw_info(const char *path, AswInfo *info)

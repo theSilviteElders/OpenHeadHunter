@@ -206,11 +206,18 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, end);
             int si = model->surface_count - 1;
-            if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES && offset + 4 <= end) {
-                uint32_t col; memcpy(&col, data + offset, 4);
-                model->surf_argb[si] = col;
+            if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES) {
+                int vbase = model->surf_vert_start[si];
+                for (int i = 0; i < cnt && offset + 4 <= end; i++) {
+                    uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
+                    if (i == 0) model->surf_argb[si] = col;
+                    int vi = vbase + i;
+                    if (vi >= 0 && vi < AOB_MAX_VERTICES)
+                        model->vert_argb[vi] = col;
+                }
+            } else {
+                offset += cnt * 4;
             }
-            offset += cnt * 4;
             continue;
         }
 
@@ -690,11 +697,18 @@ int aob_load(const char *path, AOBModel *model)
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
             int si = model->surface_count - 1;
-            if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES && offset + 4 <= file_size) {
-                uint32_t col; memcpy(&col, data + offset, 4);
-                model->surf_argb[si] = col;
+            if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES) {
+                int vbase = model->surf_vert_start[si];
+                for (int i = 0; i < cnt && offset + 4 <= file_size; i++) {
+                    uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
+                    if (i == 0) model->surf_argb[si] = col;
+                    int vi = vbase + i;
+                    if (vi >= 0 && vi < AOB_MAX_VERTICES)
+                        model->vert_argb[vi] = col;
+                }
+            } else {
+                offset += cnt * 4;
             }
-            offset += cnt * 4;
             break;
         }
 
@@ -942,6 +956,9 @@ int aob_bind_textures(AOBModel *model)
         uint32_t vram = kmyTextureLoadFromAhf(tex_path);
         if (vram) {
             model->surf_vram[si] = vram;
+            /* 0=opaque, 1=blend (ARGB4444), 2=punch-through (ARGB1555) */
+            model->surf_has_alpha[si] = kmyTextureHasAlpha(vram)
+                ? (kmyTextureIsPunchThrough(vram) ? 2 : 1) : 0;
             loaded++;
         }
     }
@@ -953,17 +970,17 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
 {
     if (model->vertex_count == 0) return;
 
+    int base_ctx = kmyGetRenderContext();
     for (int si = 0; si < model->surface_count; si++) {
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];
-        // ARGB surface color: only apply for untextured surfaces.
-        // On textured surfaces GL_MODULATE would incorrectly darken/blacken the texture.
-        uint32_t argb = vram ? 0xFFFFFFFF : model->surf_argb[si];
-        uint8_t sr = (argb >> 16) & 0xFF;
-        uint8_t sg = (argb >>  8) & 0xFF;
-        uint8_t sb =  argb        & 0xFF;
-        uint8_t sa = (argb >> 24) & 0xFF;
+        /* Surfaces with alpha textures go to CTX_TRANS0 for proper blending */
+        { int amode = model->surf_has_alpha[si];
+          kmySetRenderContext(amode == 2 ? HH_CTX_PUNCHTHROUGH : amode == 1 ? HH_CTX_TRANS0 : base_ctx); }
+        /* Surface-level fallback color — used when no per-vertex baked color is set */
+        uint32_t surf_col = model->surf_argb[si];
+        uint32_t surf_fallback = vram ? 0xFFFFFFFF : (surf_col ? surf_col : 0xFFFFFFFF);
 
         if (idx_count < 3 && si == model->surface_count - 1) {
             idx_start = 0;
@@ -1000,7 +1017,10 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                     ? model->surf_uv_start[si] + model->uv_indices[idx]
                     : model->surf_uv_start[si] + (idx - idx_start);
                 if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
-                kmySubmitVertex(tx, ty, tz, u, v, sr, sg, sb, sa);
+                uint32_t vcol = (vi < AOB_MAX_VERTICES) ? model->vert_argb[vi] : 0;
+                if (!vcol) vcol = surf_fallback;
+                kmySubmitVertex(tx, ty, tz, u, v,
+                    (vcol >> 16) & 0xFF, (vcol >> 8) & 0xFF, vcol & 0xFF, (vcol >> 24) & 0xFF);
                 submitted++;
             }
 
@@ -1014,6 +1034,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
             }
         }
     }
+    kmySetRenderContext(base_ctx);
 }
 
 void aob_render_skinned(const AOBModel *model)
@@ -1021,15 +1042,15 @@ void aob_render_skinned(const AOBModel *model)
     if (model->vertex_count == 0) return;
     float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 
+    int base_ctx2 = kmyGetRenderContext();
     for (int si = 0; si < model->surface_count; si++) {
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];
-        uint32_t argb = vram ? 0xFFFFFFFF : model->surf_argb[si];
-        uint8_t sr = (argb >> 16) & 0xFF;
-        uint8_t sg = (argb >>  8) & 0xFF;
-        uint8_t sb =  argb        & 0xFF;
-        uint8_t sa = (argb >> 24) & 0xFF;
+        { int amode2 = model->surf_has_alpha[si];
+          kmySetRenderContext(amode2 == 2 ? HH_CTX_PUNCHTHROUGH : amode2 == 1 ? HH_CTX_TRANS0 : base_ctx2); }
+        uint32_t surf_col2 = model->surf_argb[si];
+        uint32_t surf_fallback2 = vram ? 0xFFFFFFFF : (surf_col2 ? surf_col2 : 0xFFFFFFFF);
         int bone = model->surf_bone[si];
 
         if (idx_count < 3 && si == model->surface_count - 1) {
@@ -1076,8 +1097,9 @@ void aob_render_skinned(const AOBModel *model)
                         uint16_t slot = vb->indices[j];
                         float w = vb->weights[j];
                         int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
+                        /* Unmapped slot: use surface bone (m) as fallback, not identity */
                         const float *bm = (ni >= 0 && ni < model->node_count)
-                                        ? model->nodes[ni].world_matrix : identity;
+                                        ? model->nodes[ni].world_matrix : m;
                         tx += w * (bm[0]*bx + bm[4]*by + bm[8]*bz + bm[3]);
                         ty += w * (bm[1]*bx + bm[5]*by + bm[9]*bz + bm[7]);
                         tz += w * (bm[2]*bx + bm[6]*by + bm[10]*bz + bm[11]);
@@ -1093,7 +1115,10 @@ void aob_render_skinned(const AOBModel *model)
                     ? model->surf_uv_start[si] + model->uv_indices[idx]
                     : model->surf_uv_start[si] + (idx - idx_start);
                 if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
-                kmySubmitVertex(tx, ty, tz, u, v, sr, sg, sb, sa);
+                uint32_t vcol2 = (vi < AOB_MAX_VERTICES) ? model->vert_argb[vi] : 0;
+                if (!vcol2) vcol2 = surf_fallback2;
+                kmySubmitVertex(tx, ty, tz, u, v,
+                    (vcol2 >> 16) & 0xFF, (vcol2 >> 8) & 0xFF, vcol2 & 0xFF, (vcol2 >> 24) & 0xFF);
                 submitted++;
             }
 
@@ -1107,6 +1132,7 @@ void aob_render_skinned(const AOBModel *model)
             }
         }
     }
+    kmySetRenderContext(base_ctx2);
 }
 
 void aob_render(const AOBModel *model)
@@ -1214,8 +1240,9 @@ void aob_render_wireframe_gl(const AOBModel *model)
                         uint16_t slot = vb->indices[j];
                         float w = vb->weights[j];
                         int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
+                        /* Unmapped slot: use surface bone (m) as fallback, not identity */
                         const float *bm = (ni >= 0 && ni < model->node_count)
-                                        ? model->nodes[ni].world_matrix : identity;
+                                        ? model->nodes[ni].world_matrix : m;
                         tx += w * (bm[0]*bx + bm[4]*by + bm[8]*bz + bm[3]);
                         ty += w * (bm[1]*bx + bm[5]*by + bm[9]*bz + bm[7]);
                         tz += w * (bm[2]*bx + bm[6]*by + bm[10]*bz + bm[11]);

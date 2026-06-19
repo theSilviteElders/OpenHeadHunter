@@ -66,7 +66,8 @@ typedef struct {
     int surf_uv_start[AOB_MAX_SURFACES];
     uint16_t uv_indices[AOB_MAX_INDICES];
     uint8_t has_explicit_uvs;
-    uint32_t surf_argb[AOB_MAX_SURFACES]; // 0xAARRGGBB, default 0xFFFFFFFF
+    uint32_t surf_argb[AOB_MAX_SURFACES];      /* 0xAARRGGBB, default 0xFFFFFFFF */
+    uint8_t  surf_has_alpha[AOB_MAX_SURFACES]; /* 1 = ARGB1555/ARGB4444 texture */
 
     int node_count;
     AOBNode nodes[AOB_MAX_BONES];
@@ -85,6 +86,8 @@ typedef struct {
 
     int texa_count;
     char texa_names[AOB_MAX_SURFACES][64];
+
+    uint32_t vert_argb[AOB_MAX_VERTICES]; /* per-vertex baked ARGB (0 = unset, use surf_argb) */
 } AOBModel;
 
 void aob_bone_table_sync(const AOBModel *model);

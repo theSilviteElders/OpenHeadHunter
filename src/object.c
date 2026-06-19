@@ -207,7 +207,6 @@ void obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx)
         } else {
             free(obj->anim);
             obj->anim = NULL;
-            fprintf(stderr, "[obj] failed to load anim: %s\n", aoa_path);
             return;
         }
     }
@@ -380,15 +379,17 @@ static void obj_render_opaque_skinned(GameObject *obj)
     if (!model || model->vertex_count == 0) return;
     if (model->node_count == 0) { aob_render(model); return; }
 
+    float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
+
+    int base_ctx = kmyGetRenderContext();
     for (int si = 0; si < model->surface_count; si++) {
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];
-        uint32_t argb = vram ? 0xFFFFFFFF : model->surf_argb[si];
-        uint8_t sr = (argb >> 16) & 0xFF;
-        uint8_t sg = (argb >>  8) & 0xFF;
-        uint8_t sb =  argb        & 0xFF;
-        uint8_t sa = (argb >> 24) & 0xFF;
+        { int amode = model->surf_has_alpha[si];
+          kmySetRenderContext(amode == 2 ? HH_CTX_PUNCHTHROUGH : amode == 1 ? HH_CTX_TRANS0 : base_ctx); }
+        uint32_t raw_argb = model->surf_argb[si];
+        uint32_t surf_fallback = vram ? 0xFFFFFFFF : (raw_argb ? raw_argb : 0xFFFFFFFF);
 
         if (idx_count < 3 && si == model->surface_count - 1) {
             idx_start = 0;
@@ -396,51 +397,77 @@ static void obj_render_opaque_skinned(GameObject *obj)
         }
         if (idx_count < 3) continue;
 
-        const float *m;
-        float identity[12] = {
-            1,0,0,0, 0,1,0,0, 0,0,1,0
-        };
         int bone = model->surf_bone[si];
-        int ni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
-        if (ni >= 0 && ni < model->node_count)
-            m = model->nodes[ni].world_matrix;
-        else
-            m = identity;
+        int bni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
+        const float *m = (bni >= 0 && bni < model->node_count)
+                       ? model->nodes[bni].world_matrix : identity;
 
-        uint32_t header[8] = {0};
-        if (vram) header[0] = (1 << 3);
-        kmStartStrip(NULL, header);
-
-        int submitted = 0;
         int idx_end = idx_start + idx_count;
         if (idx_end > model->index_count) idx_end = model->index_count;
 
-        for (int i = idx_start; i < idx_end && submitted < 8192; i++) {
-            int vi = model->indices[i];
-            if (vi < 0 || vi >= model->vertex_count) continue;
-            float x = model->vertices[vi].x;
-            float y = model->vertices[vi].y;
-            float z = model->vertices[vi].z;
-            float tx = m[0]*x + m[4]*y + m[8]*z  + m[3];
-            float ty = m[1]*x + m[5]*y + m[9]*z  + m[7];
-            float tz = m[2]*x + m[6]*y + m[10]*z + m[11];
-            float u = 0, v = 0;
-            int uv_abs = model->has_explicit_uvs
-                ? model->surf_uv_start[si] + model->uv_indices[i]
-                : model->surf_uv_start[si] + (i - idx_start);
-            if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
-            kmySubmitVertex(tx, ty, tz, u, v, sr, sg, sb, sa);
-            submitted++;
-        }
+        int n_strips = model->surf_strip_count[si];
+        int strip_count_eff = (n_strips > 0) ? n_strips : 1;
+        int idx = idx_start;
 
-        if (submitted >= 3) {
-            uint32_t sd[8];
-            memset(sd, 0, sizeof(sd));
-            sd[2] = 0x00200000; sd[6] = 0x00000000; sd[7] = vram;
-            kmChangeStripTextureSurface(NULL, 0, sd);
-            kmContinuePass(NULL);
+        for (int s = 0; s < strip_count_eff && idx < idx_end; s++) {
+            int slen = (n_strips > 0) ? (int)model->surf_strip_lens[si][s] : idx_count;
+
+            uint32_t header[8] = {0};
+            if (vram) header[0] = (1 << 3);
+            kmStartStrip(NULL, header);
+
+            int submitted = 0;
+            for (int k = 0; k < slen && idx < idx_end && submitted < 8192; k++, idx++) {
+                int vi = model->indices[idx];
+                if (vi < 0 || vi >= model->vertex_count) continue;
+
+                float bx = model->vertices[vi].x;
+                float by = model->vertices[vi].y;
+                float bz = model->vertices[vi].z;
+                float tx, ty, tz;
+
+                const AOBVertexBone *vb = &model->vert_bones[vi];
+                if (vb->count > 0) {
+                    tx = 0; ty = 0; tz = 0;
+                    for (int j = 0; j < vb->count && j < AOB_MAX_BONE_INFLUENCES; j++) {
+                        uint16_t slot = vb->indices[j];
+                        float w = vb->weights[j];
+                        int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
+                        /* Unmapped slot: use surface bone (m) as fallback, not identity */
+                        const float *bm = (ni >= 0 && ni < model->node_count)
+                                        ? model->nodes[ni].world_matrix : m;
+                        tx += w * (bm[0]*bx + bm[4]*by + bm[8]*bz + bm[3]);
+                        ty += w * (bm[1]*bx + bm[5]*by + bm[9]*bz + bm[7]);
+                        tz += w * (bm[2]*bx + bm[6]*by + bm[10]*bz + bm[11]);
+                    }
+                } else {
+                    tx = m[0]*bx + m[4]*by + m[8]*bz + m[3];
+                    ty = m[1]*bx + m[5]*by + m[9]*bz + m[7];
+                    tz = m[2]*bx + m[6]*by + m[10]*bz + m[11];
+                }
+
+                float u = 0, v = 0;
+                int uv_abs = model->has_explicit_uvs
+                    ? model->surf_uv_start[si] + model->uv_indices[idx]
+                    : model->surf_uv_start[si] + (idx - idx_start);
+                if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
+                uint32_t vcol = (vi < AOB_MAX_VERTICES) ? model->vert_argb[vi] : 0;
+                if (!vcol) vcol = surf_fallback;
+                kmySubmitVertex(tx, ty, tz, u, v,
+                    (vcol >> 16) & 0xFF, (vcol >> 8) & 0xFF, vcol & 0xFF, (vcol >> 24) & 0xFF);
+                submitted++;
+            }
+
+            if (submitted >= 3) {
+                uint32_t sd[8];
+                memset(sd, 0, sizeof(sd));
+                sd[2] = 0x00200000; sd[7] = vram;
+                kmChangeStripTextureSurface(NULL, 0, sd);
+                kmContinuePass(NULL);
+            }
         }
     }
+    kmySetRenderContext(base_ctx);
 }
 
 void obj_render(GameObject *obj)

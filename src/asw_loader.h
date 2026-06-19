@@ -63,6 +63,7 @@
 #define TAG_IND4 ASW_TAG('I','N','D',0x04)
 
 // Inline mesh metadata tags (non-geometry — skip to reach POIN/SURF)
+#define TAG_2BOX ASW_TAG('2','B','O','X')
 #define TAG_SUN_ ASW_TAG('S','U','N','_')
 #define TAG_NOPO ASW_TAG('N','O','P','O')
 #define TAG_HOTS ASW_TAG('H','O','T','S')
@@ -93,6 +94,7 @@
 #define TAG_C2NI ASW_TAG('C','2','N','I')
 #define TAG_N2CI ASW_TAG('N','2','C','I')
 #define TAG_COLA ASW_TAG('C','O','L','A')
+#define TAG_COLO ASW_TAG('C','O','L','O')
 #define TAG_VALP ASW_TAG('V','A','L','P')
 
 // Sub-polygon of a BSPG collision polygon (vertex loop, usually 4 verts)
@@ -317,6 +319,8 @@ void bspg_free(BSPGGeometry *geo);
 extern BSPGGeometry g_bspg;
 void asw_clear_bspg(void);
 
+// Render g_bspg as solid filled triangles (always on in level scene)
+void render_bspg_geometry(void);
 // Render g_bspg collision mesh as a wireframe overlay (GL_LINE_LOOP per sub-poly)
 // Only renders when toggled on via asw_toggle_collision_render()
 void render_bspg_collision(void);

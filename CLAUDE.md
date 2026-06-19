@@ -95,10 +95,15 @@ Two binaries share most of the source:
 | A | Load first .ASW from current archive |
 | J | Load JACKHALFACTION.AOB (full body mesh from HERO.AHF) |
 | B | Toggle bone hierarchy overlay |
-| S / ↑ / ↓ | Play / cycle .ADP sounds |
+| S | Play first ADP sound from current archive |
+| ← / → / ↑ / ↓ | Pan camera left/right/forward/back (level scene, top-down) |
+| Mouse wheel | Zoom in / out (level scene) |
+| F | Toggle depth fog (level scene) |
+| H | Toggle directional lighting (level scene) |
 | M | Toggle animation play/pause (level scene) |
+| O | Toggle position markers for non-geometry objects (lights, AI markers, etc.) |
 | N | Cycle animation clip (level scene) |
-| Mouse drag / Scroll | Orbit / dolly zoom |
+| Mouse drag / Scroll | Orbit / dolly zoom (browser scene) |
 | P | Save screenshot (PPM) |
 
 ### `aob_viewer`

@@ -58,7 +58,10 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 |------|------|-------|
 | AHF archive extraction (`tools/unpack_ahf.py`, `ahf_manager.c`) | ✅ | |
 | PVR decode — VQ, twiddled, ARGB/RGB565 | ✅ | |
-| PVR decode — paletted 4/8bpp, YUV422, mipmap | ❌ | |
+| PVR decode — VQ+YUV422 | ✅ | `yuv_to_rgba()` added to pvr_texture.c (BT.601 YCbCr→RGBA); 143 VQ+YUV422 textures decoded correctly instead of being misread as ARGB1555. Byte layout: `[Cb, Y0, Cr, Y1]` per 2-pixel row in codebook entry. `KM_TEXTURE_YUV422 = 0x03` added to pvr_texture.h. |
+| PVR decode — TWIDDLED (0x01/0x02) | ✅ | Direct-pixel Morton-order decode: same `decode_morton` + `rot90_cw_index` path as VQ. TWIDDLED_MIP skips mip prefix of `(w²-1)/3` pixels. Verified correct with Power Stone 2 DPTEX PVR files (512×512 ARGB4444/ARGB1555). |
+| PVR decode — GBIX prefix | ✅ | `pvr_skip_gbix()` strips optional 4+4+N byte GBIX preamble (N=gbix_size field). Applied in all four public functions (`pvr_header_info`, `pvr_decode_to_rgba`, `pvr_has_alpha`, `pvr_is_punch_through`). |
+| PVR decode — paletted 4/8bpp | ✅ | No such textures in Headhunter data. Decoder added for completeness: decodes twiddled palette indices as grayscale (palette not embedded in PVR file — it lives in DC VRAM palette banks at runtime). Real palette would require external PVP companion file. |
 | AOB tag inspector / `aob_viewer` | ✅ | |
 | **Blender importer** (`tools/blender_import/`) | ✅ | AOB mesh + armature, AOA/AIA clips → NLA, PVR textures; install as zip in Blender ≥ 4.0 |
 | ASW binary inspector (equivalent of `aob_viewer`) | ❌ | |
@@ -74,7 +77,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | IANI quaternion-only keyframes (AIA) render without translation | Bones may appear at wrong position for 1-frame poses |
 | UV coordinates not in draw_verts for all AOBs (UVVE tag parsed but seam resolution incomplete) | Some meshes will have distorted or missing UVs |
 | Camera animations (`CANI` blocks in `.AOA`) silently skipped | Cinematic camera paths not imported |
-| PVR paletted / YUV422 formats not decoded | Some textures show as solid material |
+| PVR YUV422 Sofdec frames not decoded | Sofdec FMV frames show as solid material (blocked on Sofdec codec) |
 | No bone parent hierarchy (bones are positioned by world matrix, parent links not wired in Blender edit mode) | Bone hierarchy display wrong; IK chains won't work |
 
 ### Phase 1 — Rendering: Mesh & Texture
@@ -89,7 +92,8 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | UV coordinates on rendered surfaces (UVVE → GL) | ✅ | aob_loader: per-surface UV lookup from uv_table; aob_viewer: draw_verts UV-expanded path |
 | ARGB per-surface colour | ✅ | applied only to untextured surfaces (GL_MODULATE on textured would darken) |
 | Multi-bone skinning (BWGT) full correctness | ~50% | |
-| LOD sub-model selection | ❌ | |
+| TAG_LODM variable payload fix | ✅ | parse_inline_mesh: `LODM` payload is `u16 count + count × f32`. Fixed skip was hardcoded to 10 (correct only for count=2). FACTORYAREA: 80 objects with count=3 (14B), 28 with count=1 (6B), 3 with count=4/5/7 — all had offset mis-aligned after LODM, causing a stale float value to be read as an unknown tag → `goto done` aborting geometry parse. Variable skip restores ~111 objects in FACTORYAREA alone. |
+| LOD sub-model selection | ❌ | LODM tag parsed correctly (payload skipped). Actual LOD-level rendering selection (choosing which sub-mesh to draw per distance) is not yet implemented — all LOD meshes render or none render depending on which OBJS group matches. |
 | LINK bone-to-surface semantics — DYNA format | ❌ | |
 | Particle / 2D-billboard objects (`2DOB`) | ❌ | |
 | `aob_viewer` UV-mapped textured mesh | ✅ | PVR found via recursive filesystem search; fallback VAO uses draw_verts[] | |
@@ -98,10 +102,10 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 
 | Task | Done |
 |------|------|
-| Paletted 4bpp / 8bpp | ❌ |
+| Paletted 4bpp / 8bpp | ✅ | Grayscale index fallback (no embedded palette in DC PVR files) |
 | YUV422 (Sofdec frames) | ❌ |
 | Mipmap chain | ✅ | VQ+mip (0x0400): mip_prefix skip implemented in pvr_texture.c |
-| Bind AHF textures by name to AOB/ASW surfaces | ~50% |
+| Bind AHF textures by name to AOB/ASW surfaces | ~98% | Exact path match + basename fallback; 6 missing: bil, chevrolet, cradillac, dodge_ram, wheel_texture_128x128[shade] |
 
 #### 1c. ASW level rendering
 
@@ -109,10 +113,25 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 |------|------|-------|
 | Static scene graph geometry | ✅ partial | |
 | Inline geometry (BSPG section 0) | ✅ partial | |
+| BSPG solid geometry render | ✅ | `render_bspg_geometry()`: fan-triangulate coll_polys with flat normals, blue-gray fill; called from level post-render hook |
+| BSPG geometry lighting | ✅ | H key toggle wired to BSPG: GL lighting re-enabled in post-render hook (GL_LIGHTING disabled after each context flush); manual hemisphere shading when H off |
+| LMAP payload skip fix | ✅ | parse_inline_mesh: was `offset += 4`; correct format is u16 count + count×8 bytes; eliminates ~360K spurious tag scan iterations per level load |
+| Non-geometry object markers | ✅ | O key: draws cyan GL_POINTS for all position-only ASW objects (1100+ LMAP lights, AI markers, etc.) overlaid in level post-render hook |
+| TAG_COLO (zero-byte) handler | ✅ | parse_inline_mesh: COLO is a zero-payload marker that appears after SIND before SURE in 26 objects; was hitting `goto done`, blocking ARGB/POIN parsing for those objects |
+| TAG_VALP (zero-byte) handler | ✅ | parse_inline_mesh: VALP is a zero-payload marker; added alongside COLO |
+| TAG_2DOB (4-byte payload) fix | ✅ | parse_inline_mesh: 2DOB was treated as zero-byte; actual format is 4-byte payload (always `01 00 01 00`). Was the single largest stop-tag blocker (635 objects in FACTORYAREA): fixes billboards/2D-sprites that have SURF+SURS+SIND+POIN geometry. Objects created: ~3447 in FACTORYAREA (up from ~200-range before fix) |
+| TAG_TEXA in parse_inline_mesh | ✅ | TEXA (texture atlas) was in is_mesh_subtag() but had no case in parse_inline_mesh switch → goto done for water/animated objects. Added case: reads null-terminated name strings into texa_names[], applies to unnamed surfaces at done: label. Also added post-processing to assign atlas names to surfaces in order. |
+| TAG_2BOX stop-tag | ✅ | 2BOX (2D bounding box marker) appears after a POIN pair that defines object bounds (not renderable geometry). Added as intentional stop tag → goto done, preventing spurious float bytes from being mis-parsed as tags. |
+| Skinned obj_render_opaque_skinned fixes | ✅ | Fixed two bugs: (1) alpha context was always HH_CTX_TRANS0; now correctly uses HH_CTX_PUNCHTHROUGH for surf_has_alpha==2 and HH_CTX_TRANS0 for ==1. (2) per-vertex baked lighting (vert_argb) was ignored — fixed surface color was used for all vertices; now uses vcol = vert_argb[vi] with surf_fallback for unmapped vertices, matching aob_render_with_matrix behavior. |
+| TAG_MATR full 3×4 world transform | ✅ | MATR objects have LOCAL-space vertices (±25 units near origin) and MATR translation at ~8700 units. Now reads full 48-byte matrix into `matr[12]`, sets `pos_out` from translation ([3],[7],[11]), sets `has_matr=1`. TAG_POIN branches on `has_matr`: applies 3×3 rotation (matr rows 0/1/2) to store vertices in rotated-local space; obj->pos carries the translation. Previously only translation was read → vertices stored 8700 units off, appearing at wrong world position. |
 | BSPG sub-section 27-entry dispatch (`FUN_8c0bdd40`) | ❌ | Needs Ghidra |
-| Transparency / alpha sorting | ❌ | |
-| Dynamic object spawning from ASW scene records | ❌ | |
-| Vertex lighting / lightmaps | ❌ | |
+| Transparency / alpha sorting | ✅ | ARGB1555→CTX_PUNCHTHROUGH (alpha test, depth write); ARGB4444→CTX_TRANS0 (blend, no depth write); render order fixed to OPAQUE→PUNCHTHROUGH→TRANS |
+| Dynamic object spawning from ASW scene records | ✅ partial | External AOBs auto-loaded when inline geometry absent (`OBJECT\<name>.AOB`). Matching `.AOA`/`.AIA` animation auto-loaded; animated objects cleared of `OBJ_FLAG_STATIC` so they update per-frame. Position from MATR/POS_ tag in inline block. Debug log noise (progress/trace/per-20-object prints) removed; single `[asw] loaded N objects` summary line remains. |
+| Depth fog (GL_EXP2, F key toggle, colour-matched clear) | ✅ |
+| Flat per-strip directional lighting (GL_COLOR_MATERIAL + per-strip normal, H key toggle) | ✅ |
+| Smooth per-vertex normals (intra-strip Gouraud: accumulate face normals per vertex, winding-correct) | ✅ |
+| Vertex lighting / lightmaps | ✅ | Per-vertex baked ARGB from DC pre-lighting; all 3 ARGB handlers updated; modulates both textured and untextured surfaces |
+| Texture repeat / mipmaps | ✅ | GL_REPEAT for tiling UVs (18% of coords exceed [0,1]); glGenerateMipmap + GL_LINEAR_MIPMAP_LINEAR for trilinear filtering |
 
 ### Phase 2 — Animation
 

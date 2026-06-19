@@ -41,6 +41,9 @@ int  kmyGetNativeBufferStatus(void);
 void kmyReleaseRenderPacket(int hnd);
 void kmyUpdateFogParameter(float *table);
 void kmyInitializeFogTable(void);
+void kmySetFog(int enabled, float density, float r, float g, float b);
+void kmySetLighting(int enabled);
+int  kmyGetLightingEnabled(void);
 void kmyUseAnotherList(int on);
 void kmyUnregisterCallback(int id);
 int  kmyCheckNativeHandle(void);
@@ -76,6 +79,7 @@ typedef struct {
     uint8_t keys[512];   // key down state (scancode index)
     int mouse_x, mouse_y;
     int mouse_dx, mouse_dy;
+    int mouse_wheel;     // scroll delta this frame (+1 = up/away, -1 = down/toward)
     uint32_t mouse_buttons;
     int quit_requested;
 } InputState;
@@ -109,11 +113,18 @@ void kmiSetupRender(int mode);
 // --- Texture manager ---
 uint32_t kmyTextureLoadFromAhf(const char *ahf_path);
 void     kmyBindTextureVRAM(uint32_t vram_addr);
+/* Returns 1 if the texture at vram_addr has an alpha channel (ARGB1555 or ARGB4444) */
+int      kmyTextureHasAlpha(uint32_t vram_addr);
+/* Returns 1 if the texture uses 1-bit punch-through alpha (ARGB1555); use CTX_PUNCHTHROUGH */
+int      kmyTextureIsPunchThrough(uint32_t vram_addr);
 
 // --- Texture cache introspection ---
 int      kmyGetCachedTextureCount(void);
 uint32_t kmyGetCachedTextureVRAM(int index);
 void     kmyTextureCacheClear(void);
+
+// --- Render context ---
+int      kmyGetRenderContext(void);
 
 // --- Window ---
 void     kmySetWindowTitle(const char *title);

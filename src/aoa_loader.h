@@ -57,6 +57,11 @@ typedef struct {
     // Keyframe arrays: indexed by [bone * frame_count + frame]
     // NULL if that bone has no animation for that channel
     AoaBoneKeyframe *keyframes; // [bone_count][frame_count]
+
+    /* Root motion: per-frame world-space root position from POS2/HGT_ tags.
+       NULL when no POS2 data is present (clip has no root motion).
+       Indexed [frame * 3 + axis], axes: 0=X, 1=Y, 2=Z. */
+    float *root_pos;            // [frame_count][3], or NULL
 } AoaClip;
 
 // Loaded animation resource

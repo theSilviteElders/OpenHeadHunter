@@ -267,11 +267,12 @@ done:
 }
 
 static int parse_inline_mesh(const uint8_t *data, int offset, int end,
-                              AOBModel *model, float pos_out[3])
+                              AOBModel *model, float pos_out[3], int *is_billboard_out)
 {
     memset(model, 0, sizeof(*model));
     for (int i = 0; i < AOB_MAX_SURFACES; i++) model->surf_argb[i] = 0xFFFFFFFF;
     pos_out[0] = pos_out[1] = pos_out[2] = 0;
+    if (is_billboard_out) *is_billboard_out = 0;
     int has_matr = 0;
     float matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0}; /* 3×4 row-major, translation at [3][7][11] */
 
@@ -552,6 +553,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
         case TAG_2DOB:
             /* always followed by 4-byte payload (always 01 00 01 00) */
             offset += 4;
+            if (is_billboard_out) *is_billboard_out = 1;
             break;
         case TAG_OMNI:
             offset += 24;
@@ -1176,7 +1178,9 @@ int asw_load(const char *path, ObjectManager *mgr)
             // Always parse inline data to advance offset correctly
             AOBModel model;
             float tmp_pos[3];
-            int after = parse_inline_mesh(data, offset, file_size, &model, tmp_pos);
+            int is_billboard = 0;
+            int after = parse_inline_mesh(data, offset, file_size, &model, tmp_pos,
+                                          &is_billboard);
 
             if (expect_name && current_name[0]) {
                 in_object = 1;
@@ -1201,6 +1205,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                         strncpy(obj->name, current_name, sizeof(obj->name)-1);
                         obj->data_tag = TAG_OBJE;
                         obj->flags |= OBJ_FLAG_STATIC;
+                        if (is_billboard) obj->flags |= OBJ_FLAG_BILLBOARD;
                         if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
                         aob_bind_textures(&model);
                         AOBModel *m = malloc(sizeof(AOBModel));
@@ -1231,6 +1236,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                         strncpy(obj->name, current_name, sizeof(obj->name)-1);
                         obj->data_tag = TAG_OBJE;
                         obj->flags |= OBJ_FLAG_STATIC;
+                        if (is_billboard) obj->flags |= OBJ_FLAG_BILLBOARD;
                         if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
                         objects_created++;
                     }

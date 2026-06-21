@@ -557,26 +557,44 @@ void obj_render(GameObject *obj)
         return;
     }
 
-    // Build local-to-world matrix: translate * rotateZ * rotateY * rotateX * scale
     float mat[16] = {0};
-    float cx = cosf(obj->rot[2]), sx = sinf(obj->rot[2]);
-    float cy = cosf(obj->rot[1]), sy = sinf(obj->rot[1]);
-    float cz = cosf(obj->rot[0]), sz = sinf(obj->rot[0]);
-    float s = obj->scale;
+    float s = (obj->scale != 0.0f) ? obj->scale : 1.0f;
 
-    mat[0]  = (cz*cy + sz*sx*sy) * s;
-    mat[1]  = sz*cy * s;
-    mat[2]  = (-sy + cz*sx*cy) * s;
-    mat[4]  = (-sz*cx) * s;
-    mat[5]  = cz*cx * s;
-    mat[6]  = sz*sx * s;
-    mat[8]  = (cz*sy - sz*sx*cy) * s;
-    mat[9]  = sz*sy * s;
-    mat[10] = (cy*cx + cz*sx*sy) * s;
-    mat[12] = obj->pos[0];
-    mat[13] = obj->pos[1];
-    mat[14] = obj->pos[2];
-    mat[15] = 1.0f;
+    if (obj->flags & OBJ_FLAG_BILLBOARD) {
+        /* Spherical billboard: cancel view rotation, keep world position.
+           Read current modelview matrix rows to get camera axes in world space:
+             row 0 → camera right  = (mv[0], mv[4], mv[8])
+             row 1 → camera up     = (mv[1], mv[5], mv[9])
+             row 2 → camera back   = (mv[2], mv[6], mv[10])
+           Set local X/Y/Z to right/up/back respectively. */
+        float mv[16];
+        glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+        mat[0]  = mv[0]*s;  mat[1]  = mv[4]*s;  mat[2]  = mv[8]*s;
+        mat[4]  = mv[1]*s;  mat[5]  = mv[5]*s;  mat[6]  = mv[9]*s;
+        mat[8]  = mv[2]*s;  mat[9]  = mv[6]*s;  mat[10] = mv[10]*s;
+        mat[12] = obj->pos[0];
+        mat[13] = obj->pos[1];
+        mat[14] = obj->pos[2];
+        mat[15] = 1.0f;
+    } else {
+        // Build local-to-world matrix: translate * rotateZ * rotateY * rotateX * scale
+        float cx = cosf(obj->rot[2]), sx = sinf(obj->rot[2]);
+        float cy = cosf(obj->rot[1]), sy = sinf(obj->rot[1]);
+        float cz = cosf(obj->rot[0]), sz = sinf(obj->rot[0]);
+        mat[0]  = (cz*cy + sz*sx*sy) * s;
+        mat[1]  = sz*cy * s;
+        mat[2]  = (-sy + cz*sx*cy) * s;
+        mat[4]  = (-sz*cx) * s;
+        mat[5]  = cz*cx * s;
+        mat[6]  = sz*sx * s;
+        mat[8]  = (cz*sy - sz*sx*cy) * s;
+        mat[9]  = sz*sy * s;
+        mat[10] = (cy*cx + cz*sx*sy) * s;
+        mat[12] = obj->pos[0];
+        mat[13] = obj->pos[1];
+        mat[14] = obj->pos[2];
+        mat[15] = 1.0f;
+    }
 
     switch (obj->draw_type) {
     case OBJ_DRAW_OPAQUE:

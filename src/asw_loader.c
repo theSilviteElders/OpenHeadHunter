@@ -1157,6 +1157,47 @@ int asw_load(const char *path, ObjectManager *mgr)
         case TAG_VERS:
             break;
 
+        case TAG_SUNL: {
+            /* Sun lighting section: SUNL(0) LGTS(28) NAME SUN_(0) NOPO(24).
+               LGTS payload: u16+u8+u8 header, float[3] diffuse, float[3] ambient.
+               NOPO payload: float[3] sun direction + float[3] unknown. */
+            int sp = offset;
+            while (sp + 4 <= file_size) {
+                uint32_t stag;
+                memcpy(&stag, data + sp, 4); sp += 4;
+                if (stag == TAG_LGTS) {
+                    if (sp + 28 <= file_size) {
+                        float lr, lg, lb;
+                        memcpy(&lr, data + sp + 4,  4);
+                        memcpy(&lg, data + sp + 8,  4);
+                        memcpy(&lb, data + sp + 12, 4);
+                        kmySetLightDiffuse(lr, lg, lb, 1.0f);
+                        sp += 28;
+                    } else break;
+                } else if (stag == TAG_NAME) {
+                    sp = parse_name_tag(data, sp, file_size, NULL, 0);
+                } else if (stag == TAG_SUN_) {
+                    /* zero payload */
+                } else if (stag == TAG_NOPO) {
+                    if (sp + 24 <= file_size) {
+                        float dx, dy, dz;
+                        memcpy(&dx, data + sp + 0, 4);
+                        memcpy(&dy, data + sp + 4, 4);
+                        memcpy(&dz, data + sp + 8, 4);
+                        kmySetLightDir(dx, dy, dz);
+                        kmySetLighting(1);
+                        sp += 24;
+                    }
+                    break;
+                } else {
+                    sp -= 4;
+                    break;
+                }
+            }
+            offset = sp;
+            break;
+        }
+
         case TAG_OBJS:
             expect_name = 1;
             in_object = 0;

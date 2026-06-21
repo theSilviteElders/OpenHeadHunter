@@ -62,6 +62,10 @@
 // IND\x04 container (4th byte = 0x04)
 #define TAG_IND4 ASW_TAG('I','N','D',0x04)
 
+// Environmental lighting tags (appear at ASW top-level before any OBJE)
+#define TAG_SUNL ASW_TAG('S','U','N','L')
+#define TAG_LGTS ASW_TAG('L','G','T','S')
+
 // Inline mesh metadata tags (non-geometry — skip to reach POIN/SURF)
 #define TAG_2BOX ASW_TAG('2','B','O','X')
 #define TAG_SUN_ ASW_TAG('S','U','N','_')

@@ -141,6 +141,7 @@ INOB (object graph), ROAS (road physics) — all Phase 5+ scope.
 | Inline geometry (BSPG section 0) | ✅ partial | |
 | BSPG solid geometry render | ✅ | `render_bspg_geometry()`: fan-triangulate coll_polys with flat normals, blue-gray fill; called from level post-render hook |
 | BSPG geometry lighting | ✅ | H key toggle wired to BSPG: GL lighting re-enabled in post-render hook (GL_LIGHTING disabled after each context flush); manual hemisphere shading when H off |
+| SUNL+LGTS sun lighting from ASW | ✅ | `TAG_SUNL` section parser in `asw_load()`: reads LGTS diffuse color (float[3] at payload+4) + NOPO sun direction (float[3]) → `kmySetLightDiffuse()` + `kmySetLightDir()` + `kmySetLighting(1)` auto-enable; 54/81 ASW files |
 | LMAP payload skip fix | ✅ | parse_inline_mesh: was `offset += 4`; correct format is u16 count + count×8 bytes; eliminates ~360K spurious tag scan iterations per level load |
 | Non-geometry object markers | ✅ | O key: draws cyan GL_POINTS for all position-only ASW objects (1100+ LMAP lights, AI markers, etc.) overlaid in level post-render hook |
 | TAG_COLO (zero-byte) handler | ✅ | parse_inline_mesh: COLO is a zero-payload marker that appears after SIND before SURE in 26 objects; was hitting `goto done`, blocking ARGB/POIN parsing for those objects |

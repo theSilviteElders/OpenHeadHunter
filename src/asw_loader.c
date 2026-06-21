@@ -1398,6 +1398,91 @@ gbsp_done:
             break;
         }
 
+        case TAG_INMA: {
+            /* INMA environmental prop: INMA(0) → NAME → RADI(4) → BBOX(24) → ALPA(1) → MATR(48).
+               MATR is a 3×4 row-major world transform (row-vector convention);
+               translation at m[3]/m[7]/m[11], scale = magnitude of first row basis vector. */
+            char prop_name[128] = {0};
+            float prop_pos[3] = {0};
+            float prop_scale = 1.0f;
+            int got_matr = 0;
+
+            int sp = offset;
+            while (sp + 4 <= file_size) {
+                uint32_t stag;
+                memcpy(&stag, data + sp, 4); sp += 4;
+                if (stag == TAG_NAME) {
+                    sp = parse_name_tag(data, sp, file_size, prop_name, sizeof(prop_name));
+                } else if (stag == TAG_RADI) {
+                    if (sp + 4 <= file_size) sp += 4;
+                } else if (stag == TAG_BBOX) {
+                    if (sp + 24 <= file_size) sp += 24;
+                } else if (stag == TAG_ALPA) {
+                    if (sp + 1 <= file_size) sp += 1;
+                } else if (stag == TAG_MATR) {
+                    if (sp + 48 <= file_size) {
+                        float m[12];
+                        memcpy(m, data + sp, 48);
+                        prop_pos[0] = m[3];
+                        prop_pos[1] = m[7];
+                        prop_pos[2] = m[11];
+                        float sx = sqrtf(m[0]*m[0] + m[1]*m[1] + m[2]*m[2]);
+                        prop_scale = (sx > 0.001f) ? sx : 1.0f;
+                        got_matr = 1;
+                        sp += 48;
+                    }
+                    break;
+                } else {
+                    sp -= 4;
+                    break;
+                }
+            }
+            offset = sp;
+
+            if (prop_name[0] && got_matr) {
+                AOBModel model;
+                memset(&model, 0, sizeof(model));
+                char aob_path[512];
+                snprintf(aob_path, sizeof(aob_path), "OBJECT\\%s.AOB", prop_name);
+                int loaded = aob_load(aob_path, &model) && model.vertex_count > 0;
+
+                GameObject *obj = objman_alloc(mgr);
+                if (obj) {
+                    strncpy(obj->name, prop_name, sizeof(obj->name)-1);
+                    obj->data_tag = TAG_INMA;
+                    obj->flags |= OBJ_FLAG_STATIC;
+                    obj_set_pos(obj, prop_pos[0], prop_pos[1], prop_pos[2]);
+                    obj->scale = prop_scale;
+                    obj->bounds[0] = prop_pos[0];
+                    obj->bounds[1] = prop_pos[1];
+                    obj->bounds[2] = prop_pos[2];
+                    if (loaded) {
+                        aob_bind_textures(&model);
+                        AOBModel *mp = malloc(sizeof(AOBModel));
+                        if (mp) {
+                            memcpy(mp, &model, sizeof(AOBModel));
+                            obj->aob_model = mp;
+                            obj->bounds[3] = model.radius;
+                        }
+                    }
+                    objects_created++;
+                }
+            }
+            break;
+        }
+
+        case TAG_INOB: {
+            /* INOB: u16 byte-count prefix, then a sub-tag block similar to INMA.
+               Skip the entire payload for now — format needs more Ghidra analysis. */
+            if (offset + 2 <= file_size) {
+                uint16_t inob_size;
+                memcpy(&inob_size, data + offset, 2); offset += 2;
+                if (inob_size > 0 && offset + inob_size <= file_size)
+                    offset += inob_size;
+            }
+            break;
+        }
+
         case TAG_WROA:
         case TAG_WPED:
         case TAG_HPL_:

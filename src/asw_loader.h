@@ -67,6 +67,12 @@
 #define TAG_LGTS ASW_TAG('L','G','T','S')
 #define TAG_POSI ASW_TAG('P','O','S','I')  /* position subtag inside OMNI payload */
 
+// Environmental prop placement (29/81 ASW files)
+// INMA: zero payload → NAME → RADI → BBOX → ALPA → MATR(48)
+// INOB: u16 byte-count prefix, then similar sub-tag block
+#define TAG_INMA ASW_TAG('I','N','M','A')
+#define TAG_INOB ASW_TAG('I','N','O','B')
+
 // Inline mesh metadata tags (non-geometry — skip to reach POIN/SURF)
 #define TAG_2BOX ASW_TAG('2','B','O','X')
 #define TAG_SUN_ ASW_TAG('S','U','N','_')

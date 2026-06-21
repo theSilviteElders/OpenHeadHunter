@@ -65,8 +65,8 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | AOB tag inspector / `aob_viewer` | ✅ | |
 | **Blender importer** (`tools/blender_import/`) | ✅ | AOB mesh + armature, AOA/AIA clips → NLA, PVR textures; install as zip in Blender ≥ 4.0 |
 | ASW binary inspector (`tools/inspect_asw.py`) | ✅ | Standalone Python tool: object list, positions, type classification (GEO/POS/OMNI/2DOB), BSPG/BSPT/GBSP stats, tag histogram, JSON output, AHF direct loading |
-| AOA/AIA animation dump tool | ❌ | |
-| ADP ADPCM decode → wav export | ❌ | |
+| AOA/AIA animation dump tool (`tools/dump_aoa.py`) | ✅ | Per-bone keyframe summary, CSV, JSON; AHF batch mode (`--all`) |
+| ADP ADPCM decode → wav export (`tools/adp_to_wav.py`) | ✅ | AICA ADPCM → 16-bit PCM WAV; single file or AHF batch; `--info` mode |
 | ASB script disassembler (start with Ghidra) | ❌ | |
 | Full-corpus tag fuzzer — enumerate every tag across all 531 AHF entries | ❌ | |
 

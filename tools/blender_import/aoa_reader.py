@@ -242,21 +242,12 @@ def _parse_aoa_anim(data, off, sz):
 
 
 # ── Public API ─────────────────────────────────────────────────────────────────
-def load(path):
-    """Load .AOA or .AIA animation file. Returns list of clip dicts (may be empty)."""
-    try:
-        with open(path, 'rb') as f:
-            data = f.read()
-    except OSError as e:
-        print(f"aoa_reader: cannot open '{path}': {e}")
-        return []
-
-    n   = len(data)
-    base = os.path.splitext(os.path.basename(path))[0]
+def load_bytes(data, name='unknown'):
+    """Parse AOA/AIA from bytes. Returns list of clip dicts (may be empty)."""
+    n     = len(data)
     clips = []
-
     if n < 4:
-        return []
+        return clips
 
     magic = _r32(data, 0)
 
@@ -273,19 +264,29 @@ def load(path):
                 clip = _parse_aoa_anim(data, off, n)
                 if clip:
                     clips.append(clip)
-                # Advance past EOA_ that ends this ANIM block
                 while off + 4 <= n:
                     t = _r32(data, off); off += 4
                     if t == TAG_EOA_ or t == TAG_EOF_: break
             elif tag == TAG_EOF_:
                 break
 
-    # Name clips
     for i, c in enumerate(clips):
         if not c['name']:
-            c['name'] = f"{base}_{i}" if len(clips) > 1 else base
+            c['name'] = f"{name}_{i}" if len(clips) > 1 else name
 
     return clips
+
+
+def load(path):
+    """Load .AOA or .AIA animation file. Returns list of clip dicts (may be empty)."""
+    try:
+        with open(path, 'rb') as f:
+            data = f.read()
+    except OSError as e:
+        print(f"aoa_reader: cannot open '{path}': {e}")
+        return []
+    base = os.path.splitext(os.path.basename(path))[0]
+    return load_bytes(data, base)
 
 
 if __name__ == '__main__':

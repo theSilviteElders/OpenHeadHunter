@@ -463,6 +463,13 @@ int aob_load(const char *path, AOBModel *model)
     model->link_count = 0;
     model->link_index = 0;
 
+    // Skeleton hierarchy tracking: depth-first parent stack built from CHLD child counts
+    int skel_parent[AOB_MAX_BONES]; // parent node index at each stack depth
+    int skel_rem[AOB_MAX_BONES];    // remaining children at each stack depth
+    int skel_depth   = 0;
+    int skel_pending = 0;           // child count from most recent skel CHLD
+    int in_skel      = 0;           // true while parsing TREE skeleton section
+
     while (offset + 4 <= file_size) {
         uint32_t tag;
         memcpy(&tag, data + offset, 4);
@@ -485,8 +492,7 @@ int aob_load(const char *path, AOBModel *model)
         // Hierarchy structure markers
         case TAG('O','B','J','_'):
         case TAG('O','B','J','S'): {
-            // Start of object scope — push a root-level node
-            // so geometry objects are independent from the skeleton.
+            in_skel = 0;
             pc.cur = -1;
             aob_node_enter_child(model, &pc);
             break;
@@ -523,31 +529,60 @@ int aob_load(const char *path, AOBModel *model)
         }
 
         case TAG('T','R','E','E'): {
-            // TREE starts a bone hierarchy. Payload: u16 pair_count (CHLD+3DTM pairs).
-            // The flat parser finds the embedded CHLD/3DTM sub-tags naturally.
-            // TREE is a structural container — it does not create its own bone node.
+            // TREE starts a bone hierarchy. u16 payload = bone count (CHLD+3DTM pairs).
+            // TREE itself does not create a node; the flat parser finds CHLD/3DTM naturally.
             uint16_t count = 0;
             buf_read(&count, 2, 1, data, &offset, file_size);
+            in_skel    = 1;
+            skel_depth = 0;
+            skel_pending = 0;
             break;
         }
         
         case TAG('C','H','L','D'): {
-            // CHLD introduces a sibling node (bone hierarchy)
-            aob_node_leave(&pc);
-            aob_node_enter_child(model, &pc);
-            uint16_t slot = 0;
-            buf_read(&slot, 2, 1, data, &offset, file_size);
-            int ni = pc.cur;
-            model->nodes[ni].bone_slot = (int)slot;
-            if (slot < AOB_MAX_BONE_SLOTS)
-                model->slot_to_node[slot] = ni;
+            // CHLD u16 payload = child count for this bone (NOT a slot number).
+            // Bones are numbered sequentially in depth-first order (0..N-1).
+            uint16_t child_count = 0;
+            buf_read(&child_count, 2, 1, data, &offset, file_size);
+            if (in_skel) {
+                // Skel mode: create bone with parent from skel_parent stack.
+                int parent_ni = (skel_depth > 0) ? skel_parent[skel_depth - 1] : -1;
+                int ni = model->node_count;
+                if (ni < AOB_MAX_BONES) {
+                    AOBNode *n = &model->nodes[ni];
+                    memset(n, 0, sizeof(*n));
+                    n->local_matrix[0] = 1; n->local_matrix[5] = 1; n->local_matrix[10] = 1;
+                    n->parent = parent_ni;
+                    if (parent_ni >= 0) {
+                        AOBNode *pn = &model->nodes[parent_ni];
+                        if (pn->child_count < AOB_MAX_CHILDREN)
+                            pn->children[pn->child_count++] = ni;
+                    }
+                    model->node_count++;
+                    n->bone_slot = ni;
+                    if (ni < AOB_MAX_BONE_SLOTS)
+                        model->slot_to_node[ni] = ni;
+                    pc.cur = ni;
+                }
+                skel_pending = (int)child_count;
+            } else {
+                // Non-skel CHLD (inside OBJS etc)
+                aob_node_leave(&pc);
+                aob_node_enter_child(model, &pc);
+                int ni = pc.cur;
+                if (ni >= 0) {
+                    model->nodes[ni].bone_slot = ni;
+                    if (ni < AOB_MAX_BONE_SLOTS)
+                        model->slot_to_node[ni] = ni;
+                }
+            }
             break;
         }
 
         case TAG('3','D','T','M'): {
-            // 48 bytes = 12 floats column-major 3x4 transform
+            // 48 bytes = 12 floats, row-major 3x4 local transform
             int ni = pc.cur;
-            if (ni < 0) { // No active node — create one
+            if (ni < 0) {
                 ni = aob_node_push(model, &pc);
                 if (ni >= 0) pc.cur = ni;
             }
@@ -557,6 +592,25 @@ int aob_load(const char *path, AOBModel *model)
                 n->has_matrix = 1;
             }
             offset += 48;
+            if (in_skel && ni >= 0) {
+                if (skel_pending > 0) {
+                    // This bone has children — push it onto the hierarchy stack
+                    if (skel_depth < AOB_MAX_BONES) {
+                        skel_parent[skel_depth] = ni;
+                        skel_rem[skel_depth]    = skel_pending;
+                        skel_depth++;
+                    }
+                    skel_pending = 0;
+                } else {
+                    // Leaf — cascade-decrement parents until one still has children
+                    while (skel_depth > 0) {
+                        skel_rem[skel_depth - 1]--;
+                        if (skel_rem[skel_depth - 1] > 0)
+                            break;
+                        skel_depth--;
+                    }
+                }
+            }
             break;
         }
 

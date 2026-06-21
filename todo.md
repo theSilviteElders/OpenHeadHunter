@@ -139,7 +139,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 |------|------|
 | AOA keyframe parse (ANGL/POS2/HGT_) | ✅ |
 | SLERP/LERP interpolation | ✅ |
-| AIA multi-clip container | ✅ partial |
+| AIA multi-clip container | ✅ | Blender: loads ALL sibling AOA/AIA as NLA clips when no same-stem match; falls back to same-stem for exact matches |
 | Animation blending / crossfade | ✅ | `obj_blend_to_clip()`: saves prev clip/time into `blend_prev_clip/time`, resets `blend_alpha=0`. `obj_update_anim` blends per-bone via SLERP: evaluates old clip at frozen `blend_prev_time`, new clip at advancing `anim_time`, mixes by `blend_alpha` (0→1 over 0.25s). N key wired to `obj_blend_to_clip`. |
 | Root-motion extraction (HGT_ → world position delta) | ~50% | POS2/HGT_ sub-block format reverse-engineered: `{u32 type, u8 ?, u8 flag, u8 cnt_byte, u8 0} [float * (cnt_byte+1)]`. type=1/flag=0x00 = uncompressed raw frames; type=1/flag=0x80 = 4-float spline coefficients; type=3 = unknown. First uncompressed POS2 block = X positions (±0.03), second = heading/Z(?). HGT_ first float = base Y height. Data parsed into `clip->root_pos[frame*3]`; XZ application to `obj->pos` blocked pending Ghidra confirmation of POS2 block 1 semantics (values ±0.89 look like direction vector, not world Z). |
 | In-animation event markers (foot-plant, fire, trigger) | ❌ |

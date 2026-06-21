@@ -419,12 +419,24 @@ class ImportAOB(bpy.types.Operator, ImportHelper):
         # ── Animations ──
         if self.import_aoa and arm_obj:
             from . import aoa_reader
+            all_clips = []
+            # Prefer same-stem file (JACK.AOB → JACK.AOA); fall back to every
+            # AOA/AIA in the directory (JACKHALFACTION.AOB → WALK.AOA, STAND.AOA…)
             aoa_path = (_find_sibling(aob_dir, stem, {'.AOA', '.aoa'}) or
                         _find_sibling(aob_dir, stem, {'.AIA', '.aia'}))
             if aoa_path:
-                clips = aoa_reader.load(aoa_path)
-                if clips:
-                    _import_animation(arm_obj, clips)
+                all_clips.extend(aoa_reader.load(aoa_path) or [])
+            else:
+                try:
+                    for fname in sorted(os.listdir(aob_dir)):
+                        if os.path.splitext(fname)[1].upper() in {'.AOA', '.AIA'}:
+                            clips = aoa_reader.load(os.path.join(aob_dir, fname))
+                            if clips:
+                                all_clips.extend(clips)
+                except OSError:
+                    pass
+            if all_clips:
+                _import_animation(arm_obj, all_clips)
 
         # ── Select imported objects ──
         bpy.ops.object.select_all(action='DESELECT')

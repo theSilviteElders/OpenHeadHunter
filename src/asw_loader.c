@@ -556,7 +556,17 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             if (is_billboard_out) *is_billboard_out = 1;
             break;
         case TAG_OMNI:
-            offset += 24;
+            /* OMNI payload: POSI(4) + float[5]: x, y, z, radius, attenuation */
+            if (offset + 24 <= end) {
+                uint32_t subtag;
+                memcpy(&subtag, data + offset, 4);
+                if (subtag == TAG_POSI) {
+                    memcpy(&pos_out[0], data + offset + 4,  4);
+                    memcpy(&pos_out[1], data + offset + 8,  4);
+                    memcpy(&pos_out[2], data + offset + 12, 4);
+                }
+                offset += 24;
+            }
             break;
         case TAG_2BOX:
             /* ends the inline-mesh block (preceding POIN vertices were bbox, not renderable) */

@@ -155,6 +155,8 @@ INOB (object graph), ROAS (road physics) — all Phase 5+ scope.
 | BSPG sub-section 27-entry dispatch (`FUN_8c0bdd40`) | ❌ | Needs Ghidra |
 | Transparency / alpha sorting | ✅ | ARGB1555→CTX_PUNCHTHROUGH (alpha test, depth write); ARGB4444→CTX_TRANS0 (blend, no depth write); render order fixed to OPAQUE→PUNCHTHROUGH→TRANS |
 | Dynamic object spawning from ASW scene records | ✅ partial | External AOBs auto-loaded when inline geometry absent (`OBJECT\<name>.AOB`). Matching `.AOA`/`.AIA` animation auto-loaded; animated objects cleared of `OBJ_FLAG_STATIC` so they update per-frame. Position from MATR/POS_ tag in inline block. Debug log noise (progress/trace/per-20-object prints) removed; single `[asw] loaded N objects` summary line remains. |
+| INMA environmental prop spawning | ✅ | `TAG_INMA` parser in `asw_load()`: reads NAME → RADI(4) → BBOX(24) → ALPA(1) → MATR(48) sub-tag sequence; extracts world translation from MATR m[3]/m[7]/m[11] and uniform scale from row-0 magnitude; loads `OBJECT\<name>.AOB` and spawns positioned+scaled GameObject; 29/81 ASW files |
+| INOB inline object block | ~10% | `TAG_INOB` skips u16 byte-count prefix + payload (format needs Ghidra; FACTORYAREA has count=32 LODM data, BEACHAREA has count=229 NAME block) |
 | Depth fog (GL_EXP2, F key toggle, colour-matched clear) | ✅ |
 | Flat per-strip directional lighting (GL_COLOR_MATERIAL + per-strip normal, H key toggle) | ✅ |
 | Smooth per-vertex normals (intra-strip Gouraud: accumulate face normals per vertex, winding-correct) | ✅ |

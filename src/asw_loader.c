@@ -1400,11 +1400,10 @@ gbsp_done:
 
         case TAG_INMA: {
             /* INMA environmental prop: INMA(0) → NAME → RADI(4) → BBOX(24) → ALPA(1) → MATR(48).
-               MATR is a 3×4 row-major world transform (row-vector convention);
-               translation at m[3]/m[7]/m[11], scale = magnitude of first row basis vector. */
+               MATR is a 3×4 row-major world transform (rotation+scale+translation).
+               Store the full matrix so obj_render can apply correct rotation at render time. */
             char prop_name[128] = {0};
-            float prop_pos[3] = {0};
-            float prop_scale = 1.0f;
+            float prop_matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0};
             int got_matr = 0;
 
             int sp = offset;
@@ -1421,13 +1420,7 @@ gbsp_done:
                     if (sp + 1 <= file_size) sp += 1;
                 } else if (stag == TAG_MATR) {
                     if (sp + 48 <= file_size) {
-                        float m[12];
-                        memcpy(m, data + sp, 48);
-                        prop_pos[0] = m[3];
-                        prop_pos[1] = m[7];
-                        prop_pos[2] = m[11];
-                        float sx = sqrtf(m[0]*m[0] + m[1]*m[1] + m[2]*m[2]);
-                        prop_scale = (sx > 0.001f) ? sx : 1.0f;
+                        memcpy(prop_matr, data + sp, 48);
                         got_matr = 1;
                         sp += 48;
                     }
@@ -1450,12 +1443,15 @@ gbsp_done:
                 if (obj) {
                     strncpy(obj->name, prop_name, sizeof(obj->name)-1);
                     obj->data_tag = TAG_INMA;
-                    obj->flags |= OBJ_FLAG_STATIC;
-                    obj_set_pos(obj, prop_pos[0], prop_pos[1], prop_pos[2]);
-                    obj->scale = prop_scale;
-                    obj->bounds[0] = prop_pos[0];
-                    obj->bounds[1] = prop_pos[1];
-                    obj->bounds[2] = prop_pos[2];
+                    obj->flags |= OBJ_FLAG_STATIC | OBJ_FLAG_USE_WORLD_MATRIX;
+                    memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr));
+                    /* also fill pos for bounding-sphere / O-key markers */
+                    obj->pos[0] = prop_matr[3];
+                    obj->pos[1] = prop_matr[7];
+                    obj->pos[2] = prop_matr[11];
+                    obj->bounds[0] = prop_matr[3];
+                    obj->bounds[1] = prop_matr[7];
+                    obj->bounds[2] = prop_matr[11];
                     if (loaded) {
                         aob_bind_textures(&model);
                         AOBModel *mp = malloc(sizeof(AOBModel));

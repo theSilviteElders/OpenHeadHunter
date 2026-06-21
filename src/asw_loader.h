@@ -65,6 +65,7 @@
 // Environmental lighting tags (appear at ASW top-level before any OBJE)
 #define TAG_SUNL ASW_TAG('S','U','N','L')
 #define TAG_LGTS ASW_TAG('L','G','T','S')
+#define TAG_POSI ASW_TAG('P','O','S','I')  /* position subtag inside OMNI payload */
 
 // Inline mesh metadata tags (non-geometry — skip to reach POIN/SURF)
 #define TAG_2BOX ASW_TAG('2','B','O','X')

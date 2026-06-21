@@ -144,6 +144,7 @@ INOB (object graph), ROAS (road physics) — all Phase 5+ scope.
 | SUNL+LGTS sun lighting from ASW | ✅ | `TAG_SUNL` section parser in `asw_load()`: reads LGTS diffuse color (float[3] at payload+4) + NOPO sun direction (float[3]) → `kmySetLightDiffuse()` + `kmySetLightDir()` + `kmySetLighting(1)` auto-enable; 54/81 ASW files |
 | LMAP payload skip fix | ✅ | parse_inline_mesh: was `offset += 4`; correct format is u16 count + count×8 bytes; eliminates ~360K spurious tag scan iterations per level load |
 | Non-geometry object markers | ✅ | O key: draws cyan GL_POINTS for all position-only ASW objects (1100+ LMAP lights, AI markers, etc.) overlaid in level post-render hook |
+| OMNI point-light positions | ✅ | `TAG_OMNI` payload: `POSI`(4) subtag + float[5] {x,y,z,radius,atten}; extract XYZ into `pos_out` so O-key markers show correct world-space light positions (628 OMNI lights in corpus) |
 | TAG_COLO (zero-byte) handler | ✅ | parse_inline_mesh: COLO is a zero-payload marker that appears after SIND before SURE in 26 objects; was hitting `goto done`, blocking ARGB/POIN parsing for those objects |
 | TAG_VALP (zero-byte) handler | ✅ | parse_inline_mesh: VALP is a zero-payload marker; added alongside COLO |
 | TAG_2DOB (4-byte payload) fix | ✅ | parse_inline_mesh: 2DOB was treated as zero-byte; actual format is 4-byte payload (always `01 00 01 00`). Was the single largest stop-tag blocker (635 objects in FACTORYAREA): fixes billboards/2D-sprites that have SURF+SURS+SIND+POIN geometry. Objects created: ~3447 in FACTORYAREA (up from ~200-range before fix) |

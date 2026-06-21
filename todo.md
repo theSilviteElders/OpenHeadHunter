@@ -121,7 +121,7 @@ INOB (object graph), ROAS (road physics) — all Phase 5+ scope.
 | TAG_LODM variable payload fix | ✅ | parse_inline_mesh: `LODM` payload is `u16 count + count × f32`. Fixed skip was hardcoded to 10 (correct only for count=2). FACTORYAREA: 80 objects with count=3 (14B), 28 with count=1 (6B), 3 with count=4/5/7 — all had offset mis-aligned after LODM, causing a stale float value to be read as an unknown tag → `goto done` aborting geometry parse. Variable skip restores ~111 objects in FACTORYAREA alone. |
 | LOD sub-model selection | ✅ | Post-load `lod_cull_pass()`: groups objects by base name (strips `LOD{n}_`/`LODdummy_` prefix), hides all but the highest-numbered LOD per group. LODdummy kept only when it's the sole variant. Distance-based switching not attempted — PC port always shows max detail. |
 | LINK bone-to-surface semantics — DYNA format | ❌ | |
-| Particle / 2D-billboard objects (`2DOB`) | ❌ | |
+| Particle / 2D-billboard objects (`2DOB`) | ✅ | `OBJ_FLAG_BILLBOARD`: spherical billboard via `GL_MODELVIEW_MATRIX` row extraction; 35/81 ASW files, ~635 objects in FACTORYAREA |
 | `aob_viewer` UV-mapped textured mesh | ✅ | PVR found via recursive filesystem search; fallback VAO uses draw_verts[] | |
 
 #### 1b. PVR texture pipeline

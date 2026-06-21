@@ -91,7 +91,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | DYNA format — UV-seam vertex deduplication | ❌ | SIND indices ≥ POIN count need DC display-list analysis |
 | UV coordinates on rendered surfaces (UVVE → GL) | ✅ | aob_loader: per-surface UV lookup from uv_table; aob_viewer: draw_verts UV-expanded path |
 | ARGB per-surface colour | ✅ | applied only to untextured surfaces (GL_MODULATE on textured would darken) |
-| Multi-bone skinning (BWGT) full correctness | ~50% | |
+| Multi-bone skinning (BWGT) full correctness | ~75% | slot_to_node[0..N-1] sequential + parent hierarchy via skel stack; BWGT section 1 (DYNA body, indices up to 490) still unknown — needs Ghidra |
 | TAG_LODM variable payload fix | ✅ | parse_inline_mesh: `LODM` payload is `u16 count + count × f32`. Fixed skip was hardcoded to 10 (correct only for count=2). FACTORYAREA: 80 objects with count=3 (14B), 28 with count=1 (6B), 3 with count=4/5/7 — all had offset mis-aligned after LODM, causing a stale float value to be read as an unknown tag → `goto done` aborting geometry parse. Variable skip restores ~111 objects in FACTORYAREA alone. |
 | LOD sub-model selection | ✅ | Post-load `lod_cull_pass()`: groups objects by base name (strips `LOD{n}_`/`LODdummy_` prefix), hides all but the highest-numbered LOD per group. LODdummy kept only when it's the sole variant. Distance-based switching not attempted — PC port always shows max detail. |
 | LINK bone-to-surface semantics — DYNA format | ❌ | |

@@ -1184,7 +1184,9 @@ int asw_load(const char *path, ObjectManager *mgr)
                         memcpy(&dx, data + sp + 0, 4);
                         memcpy(&dy, data + sp + 4, 4);
                         memcpy(&dz, data + sp + 8, 4);
-                        kmySetLightDir(dx, dy, dz);
+                        /* NOPO stores direction light travels (downward); negate for GL_POSITION
+                           (OpenGL directional light expects direction toward the source). */
+                        kmySetLightDir(-dx, -dy, -dz);
                         kmySetLighting(1);
                         sp += 24;
                     }

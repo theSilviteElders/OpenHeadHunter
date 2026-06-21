@@ -64,7 +64,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | PVR decode — paletted 4/8bpp | ✅ | No such textures in Headhunter data. Decoder added for completeness: decodes twiddled palette indices as grayscale (palette not embedded in PVR file — it lives in DC VRAM palette banks at runtime). Real palette would require external PVP companion file. |
 | AOB tag inspector / `aob_viewer` | ✅ | |
 | **Blender importer** (`tools/blender_import/`) | ✅ | AOB mesh + armature, AOA/AIA clips → NLA, PVR textures; install as zip in Blender ≥ 4.0 |
-| ASW binary inspector (equivalent of `aob_viewer`) | ❌ | |
+| ASW binary inspector (`tools/inspect_asw.py`) | ✅ | Standalone Python tool: object list, positions, type classification (GEO/POS/OMNI/2DOB), BSPG/BSPT/GBSP stats, tag histogram, JSON output, AHF direct loading |
 | AOA/AIA animation dump tool | ❌ | |
 | ADP ADPCM decode → wav export | ❌ | |
 | ASB script disassembler (start with Ghidra) | ❌ | |

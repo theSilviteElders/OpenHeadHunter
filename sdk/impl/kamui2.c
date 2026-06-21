@@ -719,6 +719,22 @@ int kmyGetLightingEnabled(void)
     return g_lighting_enabled;
 }
 
+void kmySetLightDir(float x, float y, float z)
+{
+    g_light_dir[0] = x;
+    g_light_dir[1] = y;
+    g_light_dir[2] = z;
+    g_light_dir[3] = 0.0f;
+}
+
+void kmySetLightDiffuse(float r, float g, float b, float a)
+{
+    g_light_diffuse[0] = r;
+    g_light_diffuse[1] = g;
+    g_light_diffuse[2] = b;
+    g_light_diffuse[3] = a;
+}
+
 void kmySetFog(int enabled, float density, float r, float g, float b)
 {
     g_fog_enabled = enabled;

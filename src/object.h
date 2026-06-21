@@ -12,6 +12,7 @@
 #define OBJ_FLAG_VISIBLE   (1u << 1)
 #define OBJ_FLAG_STATIC    (1u << 2)
 #define OBJ_FLAG_NO_SHADOW (1u << 3)
+#define OBJ_FLAG_BILLBOARD (1u << 4)  /* rotate to face camera each frame */
 
 // Object draw types (matches Ghidra SubObject field at +1)
 typedef enum {

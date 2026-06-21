@@ -68,7 +68,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | AOA/AIA animation dump tool (`tools/dump_aoa.py`) | ✅ | Per-bone keyframe summary, CSV, JSON; AHF batch mode (`--all`) |
 | ADP ADPCM decode → wav export (`tools/adp_to_wav.py`) | ✅ | AICA ADPCM → 16-bit PCM WAV; single file or AHF batch; `--info` mode |
 | ASB script disassembler (start with Ghidra) | ❌ | |
-| Full-corpus tag fuzzer — enumerate every tag across all 531 AHF entries | ❌ | |
+| Full-corpus tag fuzzer — enumerate every tag across all 531 AHF entries | ✅ | `tools/tag_fuzzer.py` — structural walk; 75 known tags confirmed, 20 new candidates found |
 
 #### Blender importer — known gaps
 
@@ -79,6 +79,32 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | Camera animations (`CANI` blocks in `.AOA`) silently skipped | Cinematic camera paths not imported |
 | PVR YUV422 Sofdec frames not decoded | Sofdec FMV frames show as solid material (blocked on Sofdec codec) |
 | ~~No bone parent hierarchy (bones are positioned by world matrix, parent links not wired in Blender edit mode)~~ | ✅ Fixed: CHLD val = child count (not slot); sequential bone numbering + stack-based hierarchy; 3DTM in OBJS surface groups excluded; world matrices accumulated from local 3DTM matrices |
+
+#### Newly discovered tags (from tag_fuzzer.py, 2026-06)
+
+From 81 AHF / 8955 scannable entries. Tags appearing at valid tag-stream positions,
+not yet handled in the C loaders:
+
+| Tag | Files | Ext | Observed context | Notes |
+|-----|-------|-----|-------------------|-------|
+| `NONE` | 76/81 | AOB | zero-payload → TEXT(len, name) immediately follows | "no material" surface marker; TEXT handling already correct via default-skip |
+| `COLO` | 71/81 | AOB, ASW | zero-payload → SURE, UVVE follow | coloured surface variant; AOB case silently skipped (harmless); ASW ✅ handled |
+| `LGTS` | 46/81 | AOB | u16 count + u8 flags + float intensity | lights list embedded in AOB objects; silently skipped |
+| `ASLF` | 45/81 | AOB | u16=1, u16=count, string array | action-slot flags? silently skipped |
+| `EPSY` | 45/81 | AOB | binary payload | physics epsilon-Y? silently skipped |
+| `SUNL` | 54/81 | ASW | zero-payload → LGTS immediately | sun/ambient light directive in level files; silently skipped |
+| `NODE` | 48/81 | AOB | u16=0, then POSI | alternate node marker; POSI follows (see below) |
+| `POSI` | 38/81 | ASW | 3–4 float payload (world-space coords) | alternate position tag (vs POS_); silently skipped |
+| `INOB` | 29/81 | ASW | u16=count, then NAME | inline object reference block; silently skipped |
+| `INMA` | 29/81 | ASW | zero-payload → NAME | inline matrix binding; silently skipped |
+| `ROAS` | 13/81 | ASW | u16=24, flags, u32=3 | road/surface geometry in level files |
+| `CANI` | 13/81 | AOA | binary keyframe data | camera animation clip (already documented in Blender gap table) |
+| `OW_B` | 10/81 | AOB | string "IKE\0" → ALPA | OWned Bone? named-bone reference |
+| `MIC_` | 4/81  | AOB | string "ELEVATOR" | microphone/marker anchor |
+
+All silently skipped by the current C parser's `default: find_next_known()` path
+with no rendering artefacts observed. Priority: SUNL+LGTS (lighting), POSI (collision),
+INOB (object graph), ROAS (road physics) — all Phase 5+ scope.
 
 ### Phase 1 — Rendering: Mesh & Texture
 

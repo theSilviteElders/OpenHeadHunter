@@ -558,6 +558,30 @@ void obj_render(GameObject *obj)
     }
 
     float mat[16] = {0};
+
+    if (obj->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+        /* Convert 3×4 row-major world_matrix to 4×4 column-major for aob_render_with_matrix.
+           Row-major tx = r[0]*x + r[1]*y + r[2]*z + r[3] maps to column-major coefficients:
+           mat[0]=r[0], mat[4]=r[1], mat[8]=r[2],   mat[12]=r[3]  (X row)
+           mat[1]=r[4], mat[5]=r[5], mat[9]=r[6],   mat[13]=r[7]  (Y row)
+           mat[2]=r[8], mat[6]=r[9], mat[10]=r[10], mat[14]=r[11] (Z row) */
+        const float *r = obj->world_matrix;
+        mat[0]  = r[0];  mat[4]  = r[1];  mat[8]  = r[2];  mat[12] = r[3];
+        mat[1]  = r[4];  mat[5]  = r[5];  mat[9]  = r[6];  mat[13] = r[7];
+        mat[2]  = r[8];  mat[6]  = r[9];  mat[10] = r[10]; mat[14] = r[11];
+        mat[15] = 1.0f;
+        switch (obj->draw_type) {
+        case OBJ_DRAW_OPAQUE:
+        case OBJ_DRAW_PUNCHTHROUGH:
+            if (obj->aob_model)
+                aob_render_with_matrix(obj->aob_model, mat);
+            break;
+        default:
+            break;
+        }
+        return;
+    }
+
     float s = (obj->scale != 0.0f) ? obj->scale : 1.0f;
 
     if (obj->flags & OBJ_FLAG_BILLBOARD) {

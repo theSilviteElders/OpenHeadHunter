@@ -8,11 +8,12 @@
 #define MAX_OBJECTS 4096
 
 // Bit flags for object flags field
-#define OBJ_FLAG_ACTIVE    (1u << 0)
-#define OBJ_FLAG_VISIBLE   (1u << 1)
-#define OBJ_FLAG_STATIC    (1u << 2)
-#define OBJ_FLAG_NO_SHADOW (1u << 3)
-#define OBJ_FLAG_BILLBOARD (1u << 4)  /* rotate to face camera each frame */
+#define OBJ_FLAG_ACTIVE           (1u << 0)
+#define OBJ_FLAG_VISIBLE          (1u << 1)
+#define OBJ_FLAG_STATIC           (1u << 2)
+#define OBJ_FLAG_NO_SHADOW        (1u << 3)
+#define OBJ_FLAG_BILLBOARD        (1u << 4)  /* rotate to face camera each frame */
+#define OBJ_FLAG_USE_WORLD_MATRIX (1u << 5)  /* use world_matrix (3×4 row-major) instead of pos/rot/scale */
 
 // Object draw types (matches Ghidra SubObject field at +1)
 typedef enum {
@@ -62,6 +63,10 @@ typedef struct GameObject {
     float    anim_time;              // current animation time (seconds)
     int      anim_playing;           // 1 if actively playing
     char     aoa_path[128];          // path to current animation AOA/AIA
+
+    /* Full 3×4 row-major world transform (set when OBJ_FLAG_USE_WORLD_MATRIX is active).
+       Translation at [3], [7], [11]. Overrides pos/rot/scale at render time. */
+    float world_matrix[12];
 
     void *user_data;                 // game-specific data
 

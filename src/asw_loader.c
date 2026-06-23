@@ -1503,14 +1503,83 @@ gbsp_done:
         }
 
         case TAG_INOB: {
-            /* INOB: u16 byte-count prefix, then a sub-tag block similar to INMA.
-               Skip the entire payload for now — format needs more Ghidra analysis. */
-            if (offset + 2 <= file_size) {
-                uint16_t inob_size;
-                memcpy(&inob_size, data + offset, 2); offset += 2;
-                if (inob_size > 0 && offset + inob_size <= file_size)
-                    offset += inob_size;
+            /* INOB: u16 byte-count prefix + INMA-style sub-tag entry within that range.
+               62% of blocks start with NAME → parse as NAME→RADI(4)→BBOX(24)→ALPA(1)→MATR(48).
+               LODM/other variants are skipped but still consume byte_count bytes. */
+            if (offset + 2 > file_size) break;
+            uint16_t inob_size;
+            memcpy(&inob_size, data + offset, 2); offset += 2;
+            int inob_end = offset + (int)inob_size;
+            if (inob_end > file_size) inob_end = file_size;
+
+            if (inob_size >= 4 && offset + 4 <= inob_end) {
+                uint32_t first_tag;
+                memcpy(&first_tag, data + offset, 4);
+                if (first_tag == TAG_NAME) {
+                    char prop_name[128] = {0};
+                    float prop_matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0};
+                    int got_matr = 0;
+                    int sp = offset;
+
+                    /* read NAME tag + payload */
+                    sp += 4;
+                    sp = parse_name_tag(data, sp, inob_end, prop_name, sizeof(prop_name));
+
+                    while (sp + 4 <= inob_end) {
+                        uint32_t stag;
+                        memcpy(&stag, data + sp, 4); sp += 4;
+                        if (stag == TAG_RADI) {
+                            if (sp + 4 <= inob_end) sp += 4;
+                        } else if (stag == TAG_BBOX) {
+                            if (sp + 24 <= inob_end) sp += 24;
+                        } else if (stag == TAG_ALPA) {
+                            if (sp + 1 <= inob_end) sp += 1;
+                        } else if (stag == TAG_MATR) {
+                            if (sp + 48 <= inob_end) {
+                                memcpy(prop_matr, data + sp, 48);
+                                got_matr = 1;
+                                sp += 48;
+                            }
+                            break;
+                        } else {
+                            break;
+                        }
+                    }
+
+                    if (prop_name[0] && got_matr) {
+                        AOBModel model;
+                        memset(&model, 0, sizeof(model));
+                        char aob_path[512];
+                        snprintf(aob_path, sizeof(aob_path), "OBJECT\\%s.AOB", prop_name);
+                        int loaded = aob_load(aob_path, &model) && model.vertex_count > 0;
+
+                        GameObject *obj = objman_alloc(mgr);
+                        if (obj) {
+                            strncpy(obj->name, prop_name, sizeof(obj->name)-1);
+                            obj->data_tag = TAG_INOB;
+                            obj->flags |= OBJ_FLAG_STATIC | OBJ_FLAG_USE_WORLD_MATRIX;
+                            memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr));
+                            obj->pos[0] = prop_matr[3];
+                            obj->pos[1] = prop_matr[7];
+                            obj->pos[2] = prop_matr[11];
+                            obj->bounds[0] = prop_matr[3];
+                            obj->bounds[1] = prop_matr[7];
+                            obj->bounds[2] = prop_matr[11];
+                            if (loaded) {
+                                aob_bind_textures(&model);
+                                AOBModel *mp = malloc(sizeof(AOBModel));
+                                if (mp) {
+                                    memcpy(mp, &model, sizeof(AOBModel));
+                                    obj->aob_model = mp;
+                                    obj->bounds[3] = model.radius;
+                                }
+                            }
+                            objects_created++;
+                        }
+                    }
+                }
             }
+            offset = inob_end;
             break;
         }
 

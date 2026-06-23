@@ -84,6 +84,12 @@ typedef struct {
     int mouse_wheel;     // scroll delta this frame (+1 = up/away, -1 = down/toward)
     uint32_t mouse_buttons;
     int quit_requested;
+    /* Gamepad (first connected SDL_GameController, all zero if none) */
+    float    gp_left_x,    gp_left_y;    /* left stick  [-1, 1], deadzone applied */
+    float    gp_right_x,   gp_right_y;   /* right stick [-1, 1], deadzone applied */
+    float    gp_trigger_l, gp_trigger_r; /* triggers    [ 0, 1] */
+    uint32_t gp_buttons;                 /* bitmask: (1u << SDL_CONTROLLER_BUTTON_*) */
+    int      gp_connected;               /* 1 if a controller is open */
 } InputState;
 extern InputState g_input;
 

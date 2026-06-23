@@ -474,6 +474,7 @@ void FUN_8c11eca4(uint32_t *ctx, void (*callback)(uint32_t*))
 static int browser_prev_tab = 0, browser_prev_left = 0, browser_prev_right = 0;
 static int browser_prev_space = 0, browser_prev_r = 0, browser_prev_l = 0, browser_prev_j = 0, browser_prev_b = 0;
 static int browser_prev_p = 0;
+static uint32_t browser_gp_prev_buttons = 0;
 static int browser_cam_inited = 0;
 
 static void browser_post_render_hook(void); // forward decl
@@ -567,7 +568,12 @@ static int browser_scene_update(float dt)
 {
     g_last_browser_dt = dt;
 
-    if (g_input.keys[SDL_SCANCODE_L]) {
+    /* Gamepad button edge detection */
+    uint32_t gp_pressed = g_input.gp_buttons & ~browser_gp_prev_buttons;
+    browser_gp_prev_buttons = g_input.gp_buttons;
+#define GP_BTN(b) ((uint32_t)1u << (b))
+
+    if (g_input.keys[SDL_SCANCODE_L] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_START))) {
         if (!browser_prev_l) {
             int cur = scene_get_current();
             int next = (cur == SCENE_BROWSER) ? SCENE_LEVEL : SCENE_BROWSER;
@@ -593,7 +599,7 @@ static int browser_scene_update(float dt)
         browser_prev_r = 0;
     }
 
-    if (g_input.keys[SDL_SCANCODE_SPACE]) {
+    if (g_input.keys[SDL_SCANCODE_SPACE] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_LEFTSHOULDER))) {
         if (!browser_prev_space) {
             g_current_ahf = (g_current_ahf + 1) % g_ahf_count;
             fprintf(stderr, "[scene] Loading AHF[%d/%d]: %s\n",
@@ -667,19 +673,30 @@ static int browser_scene_update(float dt)
         if (g_input.mouse_dy != 0 && !(g_input.mouse_buttons & (1 << SDL_BUTTON_LEFT))) {
             camera_dolly(&g_cam, -g_input.mouse_dy * 0.1f);
         }
+        /* Right stick — orbit */
+        if (g_input.gp_right_x != 0.0f || g_input.gp_right_y != 0.0f)
+            camera_orbit(&g_cam, g_input.gp_right_x * 2.0f * dt, g_input.gp_right_y * 2.0f * dt);
+        /* Triggers — zoom */
+        {
+            float trig = g_input.gp_trigger_r - g_input.gp_trigger_l;
+            if (trig != 0.0f)
+                camera_dolly(&g_cam, trig * g_cam.distance * 3.0f * dt);
+        }
 
-        if (g_input.keys[SDL_SCANCODE_RIGHT]) {
+        if (g_input.keys[SDL_SCANCODE_RIGHT]
+                || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_RIGHT))) {
             if (!browser_prev_right && display_count > 0) {
                 g_cursor = (g_cursor + 1) % display_count;
                 g_jack_view = 0;
-                g_browser_anim_path[0] = '\0'; // force reload
+                g_browser_anim_path[0] = '\0';
             }
             browser_prev_right = 1;
-        } else if (g_input.keys[SDL_SCANCODE_LEFT]) {
+        } else if (g_input.keys[SDL_SCANCODE_LEFT]
+                || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_LEFT))) {
             if (!browser_prev_left && display_count > 0) {
                 g_cursor = (g_cursor - 1 + display_count) % display_count;
                 g_jack_view = 0;
-                g_browser_anim_path[0] = '\0'; // force reload
+                g_browser_anim_path[0] = '\0';
             }
             browser_prev_left = 1;
         } else {
@@ -704,14 +721,16 @@ static int browser_scene_update(float dt)
         }
     } else {
         int pages = (display_count + g_tiles_per_page - 1) / g_tiles_per_page;
-        if (g_input.keys[SDL_SCANCODE_TAB] || g_input.keys[SDL_SCANCODE_RIGHT]) {
+        if (g_input.keys[SDL_SCANCODE_TAB] || g_input.keys[SDL_SCANCODE_RIGHT]
+                || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_RIGHT))) {
             if (!browser_prev_tab && !browser_prev_right && pages > 0) {
                 g_page = (g_page + 1) % pages;
                 fprintf(stderr, "[scene] Page %d/%d\n", g_page + 1, pages);
             }
             browser_prev_tab = g_input.keys[SDL_SCANCODE_TAB];
             browser_prev_right = g_input.keys[SDL_SCANCODE_RIGHT];
-        } else if (g_input.keys[SDL_SCANCODE_LEFT]) {
+        } else if (g_input.keys[SDL_SCANCODE_LEFT]
+                || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_DPAD_LEFT))) {
             if (!browser_prev_left && pages > 0) {
                 g_page = (g_page - 1 + pages) % pages;
                 fprintf(stderr, "[scene] Page %d/%d\n", g_page + 1, pages);
@@ -722,6 +741,7 @@ static int browser_scene_update(float dt)
         }
     }
 
+#undef GP_BTN
     return 1;
 }
 
@@ -930,6 +950,7 @@ static void browser_scene_shutdown(void)
 // ================================================================
 
 static int level_inited = 0;
+static uint32_t level_gp_prev_buttons = 0;
 static int level_prev_space = 0;
 static int level_prev_a = 0;
 static int level_prev_c = 0;
@@ -1149,7 +1170,18 @@ static int level_scene_update(float dt)
 {
     objman_update_all(objman_get_global(), dt);
 
-    if (g_input.keys[SDL_SCANCODE_SPACE]) {
+    /* Gamepad button edge detection (pressed this frame, not last) */
+    uint32_t gp_pressed = g_input.gp_buttons & ~level_gp_prev_buttons;
+    level_gp_prev_buttons = g_input.gp_buttons;
+
+#define GP_BTN(b) ((uint32_t)1u << (b))
+    /* Gamepad mapping:
+       LB  → cycle archive (SPACE)   RB  → cycle anim clip (N)
+       A   → load ASW                B   → toggle animation (M)
+       Y   → toggle fog (F)          X   → toggle markers (O)
+       Start → switch scene (L) */
+
+    if (g_input.keys[SDL_SCANCODE_SPACE] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_LEFTSHOULDER))) {
         if (!level_prev_space) {
             g_current_ahf = (g_current_ahf + 1) % g_ahf_count;
             fprintf(stderr, "[level] Loading AHF[%d/%d]: %s\n",
@@ -1166,8 +1198,8 @@ static int level_scene_update(float dt)
         level_prev_space = 0;
     }
 
-    // A — load ASW level file from current archive
-    if (g_input.keys[SDL_SCANCODE_A]) {
+    // A / gp-A — load ASW level file from current archive
+    if (g_input.keys[SDL_SCANCODE_A] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_A))) {
         if (!level_prev_a) {
             int count = game_ahf_entry_count();
             for (int i = 0; i < count; i++) {
@@ -1215,8 +1247,8 @@ static int level_scene_update(float dt)
         level_prev_h = 0;
     }
 
-    // F — toggle depth fog
-    if (g_input.keys[SDL_SCANCODE_F]) {
+    // F / gp-Y — toggle depth fog
+    if (g_input.keys[SDL_SCANCODE_F] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_Y))) {
         if (!level_prev_f) {
             static int fog_on = 0;
             fog_on ^= 1;
@@ -1269,8 +1301,8 @@ static int level_scene_update(float dt)
         level_prev_j = 0;
     }
 
-    // M — toggle animation pause on all animated objects
-    if (g_input.keys[SDL_SCANCODE_M]) {
+    // M / gp-B — toggle animation pause on all animated objects
+    if (g_input.keys[SDL_SCANCODE_M] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_B))) {
         if (!level_prev_m) {
             ObjectManager *mgr = objman_get_global();
             int count = objman_count(mgr);
@@ -1288,8 +1320,8 @@ static int level_scene_update(float dt)
         level_prev_m = 0;
     }
 
-    // N — cycle animation clip on the first animated object
-    if (g_input.keys[SDL_SCANCODE_N]) {
+    // N / gp-RB — cycle animation clip on the first animated object
+    if (g_input.keys[SDL_SCANCODE_N] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER))) {
         if (!level_prev_n) {
             ObjectManager *mgr = objman_get_global();
             int count = objman_count(mgr);
@@ -1307,8 +1339,8 @@ static int level_scene_update(float dt)
         level_prev_n = 0;
     }
 
-    // O — toggle position markers for non-geometry objects
-    if (g_input.keys[SDL_SCANCODE_O]) {
+    // O / gp-X — toggle position markers for non-geometry objects
+    if (g_input.keys[SDL_SCANCODE_O] || (gp_pressed & GP_BTN(SDL_CONTROLLER_BUTTON_X))) {
         if (!level_prev_o) {
             g_show_markers = !g_show_markers;
             fprintf(stderr, "[level] Object markers %s\n", g_show_markers ? "ON" : "OFF");
@@ -1397,35 +1429,49 @@ static int level_scene_update(float dt)
         level_prev_p = 0;
     }
 
-    // Arrow keys — pan in screen-space XZ (yaw-aware so panning matches what's on screen)
+    // Arrow keys + left stick — pan in screen-space XZ
     {
         float pan_speed = g_cam.distance * 1.5f * dt;
         float sy = sinf(g_cam.yaw), cy = cosf(g_cam.yaw);
-        float fwd_x = -sy, fwd_z = -cy;   /* screen-up in world XZ */
-        float rgt_x =  cy, rgt_z = -sy;   /* screen-right in world XZ */
+        float fwd_x = -sy, fwd_z = -cy;
+        float rgt_x =  cy, rgt_z = -sy;
         if (g_input.keys[SDL_SCANCODE_UP])    camera_pan(&g_cam,  fwd_x * pan_speed,  fwd_z * pan_speed);
         if (g_input.keys[SDL_SCANCODE_DOWN])  camera_pan(&g_cam, -fwd_x * pan_speed, -fwd_z * pan_speed);
         if (g_input.keys[SDL_SCANCODE_LEFT])  camera_pan(&g_cam, -rgt_x * pan_speed, -rgt_z * pan_speed);
         if (g_input.keys[SDL_SCANCODE_RIGHT]) camera_pan(&g_cam,  rgt_x * pan_speed,  rgt_z * pan_speed);
+        float lx = g_input.gp_left_x, ly = -g_input.gp_left_y;
+        if (lx != 0.0f || ly != 0.0f)
+            camera_pan(&g_cam, (rgt_x*lx + fwd_x*ly) * pan_speed,
+                               (rgt_z*lx + fwd_z*ly) * pan_speed);
     }
 
-    // Left mouse drag — orbit (yaw + pitch around target)
+    // Left mouse drag + right stick — orbit (yaw + pitch around target)
     if ((g_input.mouse_buttons & (1u << SDL_BUTTON_LEFT)) &&
         (g_input.mouse_dx != 0 || g_input.mouse_dy != 0)) {
         camera_orbit(&g_cam, g_input.mouse_dx * 0.005f, -g_input.mouse_dy * 0.005f);
     }
+    if (g_input.gp_right_x != 0.0f || g_input.gp_right_y != 0.0f)
+        camera_orbit(&g_cam, g_input.gp_right_x * 2.0f * dt, g_input.gp_right_y * 2.0f * dt);
 
-    // Mouse wheel — zoom in/out; recompute near/far so clip planes bracket the new distance
-    if (g_input.mouse_wheel != 0) {
-        float zoom_step = g_cam.distance * 0.15f;
-        camera_dolly(&g_cam, -g_input.mouse_wheel * zoom_step);
-        float near = g_cam.distance * 0.01f;
-        if (near < 0.1f) near = 0.1f;
-        float far = g_cam.distance * 50.0f;
-        if (far < 1000.0f) far = 1000.0f;
-        camera_set_perspective(&g_cam, g_cam.fov_y, g_cam.aspect, near, far);
+    // Mouse wheel + triggers — zoom in/out
+    {
+        float zoom_delta = 0.0f;
+        if (g_input.mouse_wheel != 0)
+            zoom_delta -= g_input.mouse_wheel * (g_cam.distance * 0.15f);
+        float trig = g_input.gp_trigger_r - g_input.gp_trigger_l;
+        if (trig != 0.0f)
+            zoom_delta += trig * g_cam.distance * 3.0f * dt;
+        if (zoom_delta != 0.0f) {
+            camera_dolly(&g_cam, zoom_delta);
+            float near = g_cam.distance * 0.01f;
+            if (near < 0.1f) near = 0.1f;
+            float far = g_cam.distance * 50.0f;
+            if (far < 1000.0f) far = 1000.0f;
+            camera_set_perspective(&g_cam, g_cam.fov_y, g_cam.aspect, near, far);
+        }
     }
 
+#undef GP_BTN
     objman_update_all(objman_get_global(), dt);
     return 1;
 }

@@ -850,7 +850,7 @@ static void browser_scene_render(void)
     g_bone_draw_model = NULL;
 
     if (g_render_mode == RENDER_AOB) {
-        camera_update(&g_cam);
+        camera_update(&g_cam, kmyGetDeltaTime());
         camera_apply(&g_cam);
 
         kmySetRenderContext(HH_CTX_OPAQUE0);
@@ -1517,7 +1517,7 @@ static void level_post_render_hook(void)
 
 static void level_scene_render(void)
 {
-    camera_update(&g_cam);
+    camera_update(&g_cam, kmyGetDeltaTime());
     camera_apply(&g_cam);
 
     /* Update OpenAL listener to match camera eye position and orientation. */

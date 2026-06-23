@@ -181,7 +181,7 @@ INOB (object graph), ROAS (road physics) — all Phase 5+ scope.
 |------|------|-------|
 | ADP ADPCM decode → SDL audio stream | ✅ | Full decoder in `audio64.c`; S/Up/Down keys play/cycle; `adpcm.c` still stub |
 | Streaming ambient / music loops | ✅ | Auto-start up to 4 `*_LOOP.ADP` files from current AHF archive on ASW load; `stop_ambient_loops()` / `start_ambient_loops()` helpers; wired into `level_scene_init()` and A-key reload | |
-| 3D positional audio (SDL or OpenAL) | ❌ | |
+| 3D positional audio (SDL or OpenAL) | ✅ | OpenAL in `src/positional_audio.c`: `alcOpenDevice`+context, `AL_INVERSE_DISTANCE_CLAMPED` model; `TAG_WSND` parser in `asw_load()`: u16 count + per-entry `{u16 name_len, u16 flags, char[name_len] short-path, f32×3 ref/max/gain, f32×2+u32×2 padding, f32×3 world_xyz}`; filename mapped to AHF `.ADP` by suffix search (stem.ADP, case-insensitive); SDL ambient loops and OpenAL 3D sources coexist; listener follows level camera (pos+orientation) each frame; 14 level files have active WSND nodes | |
 | Sofdec `.SFD` video+audio demux | ❌ | Proprietary Sega codec |
 | FMV / cutscene playback | ❌ | Depends on Sofdec |
 

@@ -67,6 +67,11 @@ void acOCBWB(void *ptr);
 void acSetTransferMode(int mode);
 
 // --- Sound loading (port extension) ---
-int  a64LoadSound(const char *ahf_path);
+int      a64LoadSound(const char *ahf_path);
+
+/* Decode an ADP file from the current AHF archive.
+   Returns malloc'd mono int16_t PCM at 44100 Hz; caller must free().
+   Returns NULL on failure. */
+int16_t *audio64_decode_adp(const char *ahf_path, int *out_samples);
 
 #endif

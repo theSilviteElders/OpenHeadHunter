@@ -12,6 +12,7 @@
 static SDL_Window *window;
 static SDL_GLContext ctx;
 static int display_w = 640, display_h = 480;
+static int g_window_resized = 0;  /* set by input_poll; cleared after CTX_LIST proj rebuild */
 static int initialized = 0;
 static uint32_t frame_count = 0;
 static float g_delta_time = 0.016f;
@@ -62,6 +63,14 @@ static void input_poll(void)
             break;
         case SDL_MOUSEWHEEL:
             g_input.mouse_wheel += ev.wheel.y;
+            break;
+        case SDL_WINDOWEVENT:
+            if (ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+                display_w = ev.window.data1;
+                display_h = ev.window.data2;
+                glViewport(0, 0, display_w, display_h);
+                g_window_resized = 1;
+            }
             break;
         }
     }
@@ -657,6 +666,16 @@ int kmRender(int flip)
 
     // Poll input once per frame
     input_poll();
+
+    // Rebuild 2D ortho projection when window was resized
+    if (g_window_resized) {
+        glMatrixMode(GL_PROJECTION);
+        glLoadIdentity();
+        glOrtho(0, display_w, display_h, 0, -1, 1);
+        glGetFloatv(GL_PROJECTION_MATRIX, g_ctx[CTX_LIST].proj);
+        glMatrixMode(GL_MODELVIEW);
+        g_window_resized = 0;
+    }
 
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 

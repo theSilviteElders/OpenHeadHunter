@@ -3,6 +3,7 @@
 #include "aob_loader.h"
 #include "kamui2.h"
 #include "object.h"
+#include "positional_audio.h"
 #include <GL/gl.h>
 #include <math.h>
 #include <stdio.h>
@@ -1207,6 +1208,40 @@ int asw_load(const char *path, ObjectManager *mgr)
                 }
             }
             offset = sp;
+            break;
+        }
+
+        case TAG_WSND: {
+            /* World sound nodes: u16 count, then per entry:
+               u16 name_len + u16 flags + char[name_len] path (dev short form e.g. "Environment\COKE_Loop.wav")
+               + 10 fields (3 f32 params, 2 f32 zeros, 2 u32 ones, 3 f32 world XYZ). */
+            if (offset + 2 > file_size) break;
+            uint16_t wsnd_count;
+            memcpy(&wsnd_count, data + offset, 2); offset += 2;
+            for (int wi = 0; wi < (int)wsnd_count && offset + 4 <= file_size; wi++) {
+                uint16_t name_len;
+                memcpy(&name_len, data + offset, 2); offset += 2;
+                offset += 2; /* flags */
+                if (name_len == 0 || offset + name_len + 40 > file_size) {
+                    offset += name_len;
+                    break;
+                }
+                char wsnd_name[256] = {0};
+                int cn = name_len < (int)sizeof(wsnd_name) ? name_len : (int)sizeof(wsnd_name)-1;
+                memcpy(wsnd_name, data + offset, cn);
+                offset += name_len;
+                /* 40-byte block: f32 ref_dist, f32 max_dist, f32 gain, f32*2 zeros,
+                   u32*2 ones, f32 world_x, f32 world_y, f32 world_z */
+                float ref_dist, max_dist, gain, wx, wy, wz;
+                memcpy(&ref_dist, data + offset +  0, 4);
+                memcpy(&max_dist, data + offset +  4, 4);
+                memcpy(&gain,     data + offset +  8, 4);
+                memcpy(&wx,       data + offset + 28, 4);
+                memcpy(&wy,       data + offset + 32, 4);
+                memcpy(&wz,       data + offset + 36, 4);
+                offset += 40;
+                pos_audio_add_source(wsnd_name, wx, wy, wz, ref_dist, max_dist, gain, 1);
+            }
             break;
         }
 

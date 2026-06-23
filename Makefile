@@ -1,7 +1,7 @@
 CC ?= gcc
 CFLAGS ?= -Wall -Wextra -g -O0
 CFLAGS += $(shell pkg-config --cflags sdl2 gl)
-LDFLAGS += $(shell pkg-config --libs sdl2 gl) -lm
+LDFLAGS += $(shell pkg-config --libs sdl2 gl) -lm -lopenal
 
 SDK_OBJS = \
     sdk/impl/kamui2.o \
@@ -28,7 +28,8 @@ SRC_OBJS = \
     src/scene_manager.o \
     src/object.o \
     src/asw_loader.o \
-    src/aoa_loader.o
+    src/aoa_loader.o \
+    src/positional_audio.o
 
 AOB_VIEWER_DIR  := sdk/external/aob_viewer
 AOB_VIEWER_OBJS := \

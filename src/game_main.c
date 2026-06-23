@@ -11,6 +11,7 @@
 #include "object.h"
 #include "asw_loader.h"
 #include "audio64.h"
+#include "positional_audio.h"
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
 #include <string.h>
@@ -1116,6 +1117,7 @@ static int level_scene_init(void)
     }
 
     // Clear old objects and try to load an ASW level file from archive
+    pos_audio_clear_sources();
     objman_clear(objman_get_global());
     int asw_loaded = 0;
     int ec = game_ahf_entry_count();
@@ -1174,6 +1176,7 @@ static int level_scene_update(float dt)
                 int len = strlen(p);
                 if (len < 5) continue;
                 if (strcasecmp(p + len - 4, ".ASW") != 0) continue;
+                pos_audio_clear_sources();
                 objman_clear(objman_get_global());
                 int n = asw_load_to_global(p);
                 if (n <= 0) continue;
@@ -1465,6 +1468,18 @@ static void level_scene_render(void)
 {
     camera_update(&g_cam);
     camera_apply(&g_cam);
+
+    /* Update OpenAL listener to match camera eye position and orientation. */
+    if (pos_audio_enabled()) {
+        float *cp = g_cam.pos;
+        float *ct = g_cam.target;
+        float *cu = g_cam.up;
+        float fx = ct[0]-cp[0], fy = ct[1]-cp[1], fz = ct[2]-cp[2];
+        float flen = sqrtf(fx*fx + fy*fy + fz*fz);
+        if (flen > 0.0001f) { fx /= flen; fy /= flen; fz /= flen; }
+        pos_audio_update_listener(cp[0], cp[1], cp[2], fx, fy, fz, cu[0], cu[1], cu[2]);
+    }
+
     kmySetPostRenderHook(level_post_render_hook);
     objman_render_all(objman_get_global());
 }

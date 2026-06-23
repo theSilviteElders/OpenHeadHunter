@@ -365,3 +365,11 @@ int  amUtilGetLengthInFrames(int samples) { return samples / 512; }
 void acOCBI(void *ptr) { (void)ptr; }
 void acOCBWB(void *ptr) { (void)ptr; }
 void acSetTransferMode(int m) { (void)m; }
+
+// ------------------------------------------------------------------
+// Public PCM decode helper (used by positional_audio.c for OpenAL)
+// ------------------------------------------------------------------
+int16_t *audio64_decode_adp(const char *ahf_path, int *out_samples)
+{
+    return load_adp_from_ahf(ahf_path, out_samples);
+}

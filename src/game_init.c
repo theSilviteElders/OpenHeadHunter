@@ -2,6 +2,7 @@
 #include "kamui2.h"
 #include "shinobi.h"
 #include "audio64.h"
+#include "positional_audio.h"
 #include "sofdec.h"
 #include "sg_mwa.h"
 #include "ahf_manager.h"
@@ -113,6 +114,7 @@ void game_init(void)
     game_init_system(0, sys_work, sizeof(sys_work));
     game_init_render(0x10000); // 640x480
     a64FileInit();             // SDL audio backend
+    pos_audio_init();          // OpenAL 3D positional audio
 }
 
 void game_shutdown(void)

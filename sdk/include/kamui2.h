@@ -136,6 +136,7 @@ int      kmyGetRenderContext(void);
 
 // --- Window ---
 void     kmySetWindowTitle(const char *title);
+void     kmySetInitialWindowSize(int w, int h);  /* call before kmyInitializeDriver */
 
 // --- Render contexts ---
 enum {

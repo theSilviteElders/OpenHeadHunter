@@ -12,7 +12,8 @@
 static SDL_Window *window;
 static SDL_GLContext ctx;
 static SDL_GameController *g_controller = NULL;
-static int display_w = 640, display_h = 480;
+static int display_w = 1280, display_h = 720;
+static int init_w    = 1280, init_h    = 720;  /* overrideable before kmyInitializeDriver */
 static int g_window_resized = 0;  /* set by input_poll; cleared after CTX_LIST proj rebuild */
 static int initialized = 0;
 static uint32_t frame_count = 0;
@@ -342,6 +343,13 @@ static void init_context_defaults(void)
     g_ctx[CTX_PUNCHTHROUGH].punch_through = 128;
 }
 
+void kmySetInitialWindowSize(int w, int h)
+{
+    if (initialized) return;  /* too late — window already created */
+    if (w >= 320) init_w = w;
+    if (h >= 240) init_h = h;
+}
+
 int kmyInitializeDriver(void)
 {
     if (initialized) return 0;
@@ -349,9 +357,11 @@ int kmyInitializeDriver(void)
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     window = SDL_CreateWindow("Headhunter PC",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        640, 480, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+        init_w, init_h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     ctx = SDL_GL_CreateContext(window);
-    glViewport(0, 0, 640, 480);
+    display_w = init_w;
+    display_h = init_h;
+    glViewport(0, 0, display_w, display_h);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     initialized = 1;
     fps_last_time = SDL_GetTicks();

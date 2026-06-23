@@ -19,6 +19,7 @@ SDK_OBJS = \
 
 SRC_OBJS = \
     src/main.o \
+    src/config.o \
     src/game_init.o \
     src/game_main.o \
     src/game_state.o \

@@ -8,6 +8,7 @@
 void game_init(void);
 int  game_main_loop(void);  // returns 0 when game exits
 void game_shutdown(void);
+int  game_get_current_ahf(void);
 
 // Forward declarations of decompiled game functions (stubs for now)
 typedef struct GameScene GameScene; // opaque — defined in game_scene.h later

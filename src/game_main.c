@@ -1,4 +1,5 @@
 #include "game.h"
+#include "config.h"
 #include <math.h>
 #include "kamui2.h"
 #include "shinobi.h"
@@ -499,15 +500,17 @@ static int browser_scene_init(void)
         _DAT_8c30f730 = (uint32_t)((float)st * (float)h * 0.125f + 0.5f);
     }
 
-    reload_ahf(0);
-
-
-
+    g_current_ahf = g_config.ahf_index;
+    if (g_current_ahf < 0 || g_current_ahf >= g_ahf_count) g_current_ahf = 0;
+    reload_ahf(g_current_ahf);
 
     camera_init(&g_cam);
     camera_set_active(&g_cam);
     camera_set_type(&g_cam, CAMERA_FOLLOW);
-    camera_set_perspective(&g_cam, 60.0f * 3.14159f / 180.0f, 640.0f/480.0f, 1.0f, 1000.0f);
+    {
+        float fov = g_config.fov_degrees * 3.14159f / 180.0f;
+        camera_set_perspective(&g_cam, fov, 640.0f/480.0f, 1.0f, 1000.0f);
+    }
     browser_cam_inited = 1;
 
     kmySetPostRenderHook(browser_post_render_hook);
@@ -1160,6 +1163,8 @@ static int level_scene_init(void)
     // Compute bounding box and frame camera on loaded objects
     camera_init(&g_cam);
     camera_set_active(&g_cam);
+    g_cam.fov_y = g_config.fov_degrees * 3.14159f / 180.0f;
+    g_cam.target_fov = g_cam.fov_y;
     level_frame_camera(&g_cam);
 
     level_inited = 1;
@@ -1561,7 +1566,7 @@ int game_main_loop_tick(void)
             .render = level_scene_render,
             .shutdown = level_scene_shutdown,
         });
-        scene_set(SCENE_LEVEL);
+        scene_set(g_config.starting_scene == 0 ? SCENE_BROWSER : SCENE_LEVEL);
         g_scene_inited = 1;
         g_running = 1;
     }
@@ -1596,4 +1601,9 @@ int game_main_loop(void)
         return 0;
     }
     return game_main_loop_tick();
+}
+
+int game_get_current_ahf(void)
+{
+    return g_current_ahf;
 }

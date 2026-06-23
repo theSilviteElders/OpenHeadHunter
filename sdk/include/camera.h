@@ -77,7 +77,7 @@ Camera *camera_get_active(void);
 int   camera_set_type(Camera *cam, int type);
 void  camera_look_at(Camera *cam, const float pos[3], const float target[3], const float up[3]);
 void  camera_set_perspective(Camera *cam, float fov_y, float aspect, float near_clip, float far_clip);
-void  camera_update(Camera *cam);
+void  camera_update(Camera *cam, float dt);
 void  camera_apply(Camera *cam);
 void  camera_orbit(Camera *cam, float dyaw, float dpitch);
 void  camera_dolly(Camera *cam, float delta);

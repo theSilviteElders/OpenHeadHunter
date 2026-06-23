@@ -76,14 +76,16 @@ void camera_set_perspective(Camera *cam, float fov_y, float aspect, float near_c
     mat4_perspective(cam->proj, fov_y, aspect, near_clip, far_clip);
 }
 
-void camera_update(Camera *cam)
+void camera_update(Camera *cam, float dt)
 {
-    g_time += 0.016f; // ~60fps step
+    g_time += dt;
 
-    // Smooth FOV transitions
+    // Smooth FOV transitions — frame-rate independent: converges at same wall-clock speed
+    // regardless of fps (rate≈6.32 ≡ 10% per frame at 60 fps)
     if (cam->fov_y != cam->target_fov) {
         float diff = cam->target_fov - cam->fov_y;
-        cam->fov_y += diff * 0.1f;
+        float alpha = 1.0f - expf(-6.32f * dt);
+        cam->fov_y += diff * alpha;
         if (fabsf(diff) < 0.001f) cam->fov_y = cam->target_fov;
         mat4_perspective(cam->proj, cam->fov_y, cam->aspect, cam->near_clip, cam->far_clip);
     }

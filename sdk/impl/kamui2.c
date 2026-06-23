@@ -11,6 +11,7 @@
 
 static SDL_Window *window;
 static SDL_GLContext ctx;
+static SDL_GameController *g_controller = NULL;
 static int display_w = 640, display_h = 480;
 static int g_window_resized = 0;  /* set by input_poll; cleared after CTX_LIST proj rebuild */
 static int initialized = 0;
@@ -27,6 +28,14 @@ static int fps_peak = 0;
 
 // --- Input state ---
 InputState g_input;
+
+static float gp_axis_norm(int16_t raw, float dead)
+{
+    float v = raw / 32767.0f;
+    if (v > dead)  return (v - dead) / (1.0f - dead);
+    if (v < -dead) return (v + dead) / (1.0f - dead);
+    return 0.0f;
+}
 
 static void input_poll(void)
 {
@@ -72,7 +81,49 @@ static void input_poll(void)
                 g_window_resized = 1;
             }
             break;
+        case SDL_CONTROLLERDEVICEADDED:
+            if (!g_controller) {
+                g_controller = SDL_GameControllerOpen(ev.cdevice.which);
+                if (g_controller) {
+                    g_input.gp_connected = 1;
+                    fprintf(stderr, "[input] Gamepad connected: %s\n",
+                            SDL_GameControllerName(g_controller));
+                }
+            }
+            break;
+        case SDL_CONTROLLERDEVICEREMOVED:
+            if (g_controller &&
+                ev.cdevice.which == SDL_JoystickInstanceID(
+                    SDL_GameControllerGetJoystick(g_controller))) {
+                SDL_GameControllerClose(g_controller);
+                g_controller = NULL;
+                g_input.gp_connected  = 0;
+                g_input.gp_buttons    = 0;
+                g_input.gp_left_x     = g_input.gp_left_y    = 0;
+                g_input.gp_right_x    = g_input.gp_right_y   = 0;
+                g_input.gp_trigger_l  = g_input.gp_trigger_r = 0;
+                fprintf(stderr, "[input] Gamepad disconnected\n");
+            }
+            break;
+        case SDL_CONTROLLERBUTTONDOWN:
+            if (ev.cbutton.button < 32)
+                g_input.gp_buttons |= (1u << ev.cbutton.button);
+            break;
+        case SDL_CONTROLLERBUTTONUP:
+            if (ev.cbutton.button < 32)
+                g_input.gp_buttons &= ~(1u << ev.cbutton.button);
+            break;
         }
+    }
+
+    /* Poll axes every frame for smooth analog response */
+    if (g_controller) {
+        g_input.gp_left_x    = gp_axis_norm(SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_LEFTX),  0.12f);
+        g_input.gp_left_y    = gp_axis_norm(SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_LEFTY),  0.12f);
+        g_input.gp_right_x   = gp_axis_norm(SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_RIGHTX), 0.12f);
+        g_input.gp_right_y   = gp_axis_norm(SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_RIGHTY), 0.12f);
+        g_input.gp_trigger_l = SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT)  / 32767.0f;
+        g_input.gp_trigger_r = SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0f;
     }
 }
 
@@ -294,7 +345,7 @@ static void init_context_defaults(void)
 int kmyInitializeDriver(void)
 {
     if (initialized) return 0;
-    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK);
+    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     window = SDL_CreateWindow("Headhunter PC",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
@@ -305,6 +356,17 @@ int kmyInitializeDriver(void)
     initialized = 1;
     fps_last_time = SDL_GetTicks();
     init_context_defaults();
+    /* Open first available gamepad */
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        if (SDL_IsGameController(i)) {
+            g_controller = SDL_GameControllerOpen(i);
+            if (g_controller) {
+                g_input.gp_connected = 1;
+                fprintf(stderr, "[kamui2] Gamepad: %s\n", SDL_GameControllerName(g_controller));
+                break;
+            }
+        }
+    }
     fprintf(stderr, "[kamui2] kmyInitializeDriver: SDL+GL window created (%d render contexts)\n", CTX_COUNT);
     return 0;
 }

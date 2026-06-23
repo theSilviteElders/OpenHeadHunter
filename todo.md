@@ -249,7 +249,7 @@ The game is data-driven by `.ASB` bytecode (objects, enemies, puzzles, cutscenes
 - Gamepad support (SDL already present; extend axis/button mapping)
 - Settings file (resolution, FOV, keybinds)
 - Frame-rate independence (game was 30 fps locked on DC)
-- Widescreen + aspect correction
+- ~~Widescreen + aspect correction~~ ✅ SDL_WINDOWEVENT_SIZE_CHANGED updates `display_w/h` + `glViewport`; CTX_LIST ortho rebuilt in `kmRender`; `camera_apply` recomputes `cam->aspect` + projection from live window size each frame
 - Debug overlay (entity inspector, script trace, draw-call stats)
 
 ### Biggest unknowns (require Ghidra)

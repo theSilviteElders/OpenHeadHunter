@@ -172,6 +172,19 @@ void camera_update(Camera *cam)
 
 void camera_apply(Camera *cam)
 {
+    // Sync viewport and aspect ratio to the actual window size each frame
+    int win_w, win_h;
+    kmyGetDisplayRegionSize(&win_w, &win_h);
+    if (win_w > 0 && win_h > 0) {
+        cam->vp_w = win_w;
+        cam->vp_h = win_h;
+        float new_aspect = (float)win_w / (float)win_h;
+        if (fabsf(new_aspect - cam->aspect) > 0.0005f) {
+            cam->aspect = new_aspect;
+            mat4_perspective(cam->proj, cam->fov_y, cam->aspect, cam->near_clip, cam->far_clip);
+        }
+    }
+
     // Set viewport from camera
     glViewport(cam->vp_x, cam->vp_y, cam->vp_w, cam->vp_h);
 

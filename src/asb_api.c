@@ -1,0 +1,3852 @@
+/* Auto-generated ASB API stub table for Headhunter PC port.
+ * 619 entries matching DC function pointer table at 0x8C147D58.
+ * Known implementations are marked; the rest are stubs. */
+
+#include "asb_vm.h"
+#include "object.h"
+
+/* ------------------------------------------------------------------ */
+/* API stub implementations                                           */
+/* ------------------------------------------------------------------ */
+
+static void api_000(asb_script_t *s)   /* [  0] FUN_8c021dd0 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_001(asb_script_t *s)   /* [  1] FUN_8c021e04 */
+{
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_002(asb_script_t *s)   /* [  2] FUN_8c021e40 */
+{
+    (void)s; /* stub */
+}
+
+static void api_003(asb_script_t *s)   /* [  3] FUN_8c021e84 */
+{
+    (void)s; /* stub */
+}
+
+static void api_004(asb_script_t *s)   /* [  4] FUN_8c022038 */
+{ asb_pop_int(s); asb_pop_ref(s); }
+
+static void api_005(asb_script_t *s)   /* [  5] FUN_8c022070 */
+{ asb_pop_int(s); asb_pop_ref(s); }
+
+static void api_006(asb_script_t *s)   /* [  6] FUN_8c02119c */
+{
+    (void)s; /* stub */
+}
+
+static void api_007(asb_script_t *s)   /* [  7] FUN_8c0211be */
+{
+    (void)s; /* stub */
+}
+
+static void api_008(asb_script_t *s)   /* [  8] FUN_8c0211d4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_009(asb_script_t *s)   /* [  9] FUN_8c021210 */
+{
+    (void)s; /* stub */
+}
+
+static void api_010(asb_script_t *s)   /* [ 10] FUN_8c0211ec  pop_int_discard */
+{
+    asb_pop_int(s);
+}
+
+static void api_011(asb_script_t *s)   /* [ 11] FUN_8c021250  int_to_float */
+{
+    int32_t v = asb_pop_int(s);
+    asb_push_float(s, (float)v);
+}
+
+static void api_012(asb_script_t *s)   /* [ 12] FUN_8c021270  float_to_int */
+{
+    int32_t v = (int32_t)asb_pop_float(s);
+    asb_push_int(s, v);
+}
+
+static void api_013(asb_script_t *s)   /* [ 13] FUN_8c0212a0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  set_pos_and_orient */
+{
+    /* pop int, int, int, float, float, float → push int */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_push_int(s, -1);
+}
+
+static void api_015(asb_script_t *s)   /* [ 15] FUN_8c021598 */
+{
+    (void)s; /* stub */
+}
+
+static void api_016(asb_script_t *s)   /* [ 16] FUN_8c021600 */
+{
+    (void)s; /* stub */
+}
+
+static void api_017(asb_script_t *s)   /* [ 17] FUN_8c02169c */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_018(asb_script_t *s)   /* [ 18] FUN_8c02164c */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_020(asb_script_t *s)   /* [ 20] FUN_8c021754 */
+{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+
+static void api_021(asb_script_t *s)   /* [ 21] FUN_8c0217c0  pop_int_discard */
+{
+    asb_pop_int(s);
+}
+
+static void api_022(asb_script_t *s)   /* [ 22] FUN_8c0217e4  pop_int_discard */
+{
+    asb_pop_int(s);
+}
+
+static void api_023(asb_script_t *s)   /* [ 23] FUN_8c021802  set_anim_flags */
+{
+    asb_pop_int(s);  /* bitmask */
+    asb_pop_ref(s);  /* object ptr (DC: pop_int used as ptr) */
+}
+
+static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864 */
+{
+    asb_pop_float(s); asb_pop_ref(s); asb_pop_int(s);
+}
+
+static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac */
+{
+    asb_pop_float(s); asb_pop_ref(s); asb_pop_int(s);
+}
+
+static void api_026(asb_script_t *s)   /* [ 26] FUN_8c0218f4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_027(asb_script_t *s)   /* [ 27] FUN_8c021970 */
+{
+    (void)s; /* stub */
+}
+
+static void api_028(asb_script_t *s)   /* [ 28] FUN_8c021990  get_object_or_player */
+{
+    int32_t slot = asb_pop_int(s);
+    /* slot -1 = player (not yet implemented); any other slot → object ptr */
+    GameObject *obj = (slot < 0) ? NULL : objman_get(objman_get_global(), slot);
+    asb_push_ref(s, obj);
+}
+
+static void api_029(asb_script_t *s)   /* [ 29] FUN_8c0219d4  get_object_ref */
+{
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
+}
+
+static void api_030(asb_script_t *s)   /* [ 30] FUN_8c021a0c */
+{
+    (void)s; /* stub */
+}
+
+static void api_031(asb_script_t *s)   /* [ 31] FUN_8c021a34 */
+{
+    (void)s; /* stub */
+}
+
+static void api_032(asb_script_t *s)   /* [ 32] FUN_8c021a58  get_obj_state */
+{
+    /* DC: pop ptr, push *(byte*)(ptr+0x1e8) — struct layout differs on PC */
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
+}
+
+static void api_033(asb_script_t *s)   /* [ 33] FUN_8c021a88 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_035(asb_script_t *s)   /* [ 35] FUN_8c021ae4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_036(asb_script_t *s)   /* [ 36] FUN_8c021b08 */
+{
+    (void)s; /* stub */
+}
+
+static void api_037(asb_script_t *s)   /* [ 37] FUN_8c021b38 */
+{
+    (void)s; /* stub */
+}
+
+static void api_038(asb_script_t *s)   /* [ 38] FUN_8c021b84 */
+{
+    (void)s; /* stub */
+}
+
+static void api_039(asb_script_t *s)   /* [ 39] FUN_8c021be0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_040(asb_script_t *s)   /* [ 40] FUN_8c021c84 */
+{
+    (void)s; /* stub */
+}
+
+static void api_041(asb_script_t *s)   /* [ 41] FUN_8c021cac  play_sound */
+{
+    asb_pop_int(s);  /* sound handle/ID */
+}
+
+static void api_042(asb_script_t *s)   /* [ 42] FUN_8c021cdc */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_043(asb_script_t *s)   /* [ 43] FUN_8c021d0c */
+{
+    (void)s; /* stub */
+}
+
+static void api_044(asb_script_t *s)   /* [ 44] FUN_8c021d38 */
+{
+    (void)s; /* stub */
+}
+
+static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c */
+{
+    (void)s; /* stub */
+}
+
+static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_048(asb_script_t *s)   /* [ 48] FUN_8c022004 */
+{
+    (void)s; /* stub */
+}
+
+static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330 */
+{
+    asb_pop_ref(s); asb_pop_ref(s); asb_push_int(s, 0);
+}
+
+static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370 */
+{
+    asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s);
+}
+
+static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0 */
+{
+    asb_pop_int(s);
+}
+
+static void api_052(asb_script_t *s)   /* [ 52] FUN_8c0213d4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_053(asb_script_t *s)   /* [ 53] FUN_8c02140c */
+{
+    (void)s; /* stub */
+}
+
+static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448 */
+{
+    (void)s; /* stub */
+}
+
+static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490 */
+{
+    (void)s; /* stub */
+}
+
+static void api_056(asb_script_t *s)   /* [ 56] FUN_8c0212aa  string_copy */
+{
+    asb_pop_ref(s);  /* dest */
+    asb_pop_ref(s);  /* src */
+}
+
+static void api_057(asb_script_t *s)   /* [ 57] FUN_8c0212dc */
+{
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+}
+
+static void api_058(asb_script_t *s)   /* [ 58] FUN_8c02ab84 */
+{
+    (void)s; /* stub */
+}
+
+static void api_059(asb_script_t *s)   /* [ 59] FUN_8c02ab98  set_global_script_id */
+{
+    asb_pop_int(s);
+}
+
+static void api_060(asb_script_t *s)   /* [ 60] FUN_8c021efc */
+{
+    (void)s; /* stub */
+}
+
+static void api_061(asb_script_t *s)   /* [ 61] FUN_8c0220a8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_062(asb_script_t *s)   /* [ 62] FUN_8c022140  hud_set_value */
+{
+    /* pop u16, u16, int (3 stack args) */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_063(asb_script_t *s)   /* [ 63] FUN_8c022194 */
+{
+    (void)s; /* stub */
+}
+
+static void api_064(asb_script_t *s)   /* [ 64] FUN_8c0221e4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_065(asb_script_t *s)   /* [ 65] FUN_8c022228 */
+{
+    (void)s; /* stub */
+}
+
+static void api_066(asb_script_t *s)   /* [ 66] FUN_8c022278 */
+{
+    (void)s; /* stub */
+}
+
+static void api_067(asb_script_t *s)   /* [ 67] FUN_8c0222ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_068(asb_script_t *s)   /* [ 68] FUN_8c0222f0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_069(asb_script_t *s)   /* [ 69] FUN_8c022334 */
+{
+    (void)s; /* stub */
+}
+
+static void api_070(asb_script_t *s)   /* [ 70] FUN_8c022378 */
+{
+    (void)s; /* stub */
+}
+
+static void api_071(asb_script_t *s)   /* [ 71] FUN_8c0223ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_072(asb_script_t *s)   /* [ 72] FUN_8c02243e  pop_discard */
+{
+    asb_pop_int(s);
+}
+
+static void api_073(asb_script_t *s)   /* [ 73] FUN_8c02245c */
+{
+    (void)s; /* stub */
+}
+
+static void api_074(asb_script_t *s)   /* [ 74] FUN_8c0223f8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_075(asb_script_t *s)   /* [ 75] FUN_8c022420 */
+{
+    (void)s; /* stub */
+}
+
+static void api_076(asb_script_t *s)   /* [ 76] FUN_8c022466  push_null */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_077(asb_script_t *s)   /* [ 77] FUN_8c022480 */
+{
+    (void)s; /* stub */
+}
+
+static void api_078(asb_script_t *s)   /* [ 78] FUN_8c0224b0 */
+{
+    asb_pop_float(s);
+    asb_push_float(s, 0.0f);
+}
+
+static void api_079(asb_script_t *s)   /* [ 79] FUN_8c0224e0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_080(asb_script_t *s)   /* [ 80] FUN_8c022510 */
+{
+    (void)s; /* stub */
+}
+
+static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574 */
+{
+    asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s); asb_pop_int(s);
+}
+
+static void api_083(asb_script_t *s)   /* [ 83] FUN_8c0225cc */
+{
+    (void)s; /* stub */
+}
+
+static void api_084(asb_script_t *s)   /* [ 84] FUN_8c0225fc */
+{
+    (void)s; /* stub */
+}
+
+static void api_085(asb_script_t *s)   /* [ 85] FUN_8c022628 */
+{
+    (void)s; /* stub */
+}
+
+static void api_086(asb_script_t *s)   /* [ 86] FUN_8c022654 */
+{
+    (void)s; /* stub */
+}
+
+static void api_087(asb_script_t *s)   /* [ 87] FUN_8c022680 */
+{
+    (void)s; /* stub */
+}
+
+static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  spawn_object */
+{
+    /* pop ref, ref, int, int, int (spawn type 0/1/2 dispatch) */
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_089(asb_script_t *s)   /* [ 89] FUN_8c022860 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_090(asb_script_t *s)   /* [ 90] FUN_8c0226ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_091(asb_script_t *s)   /* [ 91] FUN_8c022714 */
+{
+    (void)s; /* stub */
+}
+
+static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770 */
+{
+    (void)s; /* stub */
+}
+
+static void api_093(asb_script_t *s)   /* [ 93] FUN_8c0227ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_094(asb_script_t *s)   /* [ 94] FUN_8c022970 */
+{
+    (void)s; /* stub */
+}
+
+static void api_095(asb_script_t *s)   /* [ 95] FUN_8c0229c4  set_npc_path */
+{
+    asb_pop_int(s);  /* object */
+    asb_pop_ref(s);  /* path name */
+}
+
+static void api_096(asb_script_t *s)   /* [ 96] FUN_8c022abe  update_game */
+{
+    (void)s;
+}
+
+static void api_097(asb_script_t *s)   /* [ 97] FUN_8c022af0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_098(asb_script_t *s)   /* [ 98] FUN_8c022b14 */
+{
+    (void)s; /* stub */
+}
+
+static void api_099(asb_script_t *s)   /* [ 99] FUN_8c022b50 */
+{
+    (void)s; /* stub */
+}
+
+static void api_100(asb_script_t *s)   /* [100] FUN_8c022b94 */
+{
+    (void)s; /* stub */
+}
+
+static void api_101(asb_script_t *s)   /* [101] FUN_8c022bc4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_102(asb_script_t *s)   /* [102] FUN_8c022c14 */
+{
+    (void)s; /* stub */
+}
+
+static void api_103(asb_script_t *s)   /* [103] FUN_8c0230b4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_104(asb_script_t *s)   /* [104] FUN_8c0230e4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_obj_flag */
+{
+    asb_pop_int(s);
+    asb_push_int(s, 0);
+}
+
+static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_107(asb_script_t *s)   /* [107] FUN_8c0231e0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_108(asb_script_t *s)   /* [108] FUN_8c023214 */
+{
+    (void)s; /* stub */
+}
+
+static void api_109(asb_script_t *s)   /* [109] FUN_8c023228  get_env_value */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_110(asb_script_t *s)   /* [110] FUN_8c022c3c */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_push_int(s, 0);
+}
+
+static void api_111(asb_script_t *s)   /* [111] FUN_8c022c98 */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_112(asb_script_t *s)   /* [112] FUN_8c022ce8 */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_113(asb_script_t *s)   /* [113] FUN_8c022d38 */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_114(asb_script_t *s)   /* [114] FUN_8c022d88 */
+{ asb_pop_int(s); asb_pop_int(s); asb_push_ref(s, NULL); }
+
+static void api_115(asb_script_t *s)   /* [115] FUN_8c022dc4 */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_116(asb_script_t *s)   /* [116] FUN_8c022e14 */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_117(asb_script_t *s)   /* [117] FUN_8c022e58 */
+{
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_118(asb_script_t *s)   /* [118] FUN_8c022e8c */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_119(asb_script_t *s)   /* [119] FUN_8c022ed0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_120(asb_script_t *s)   /* [120] FUN_8c022f78 */
+{
+    (void)s; /* stub */
+}
+
+static void api_121(asb_script_t *s)   /* [121] FUN_8c023020 */
+{ asb_pop_int(s); }
+
+static void api_122(asb_script_t *s)   /* [122] FUN_8c02305c */
+{ asb_pop_int(s); }
+
+static void api_123(asb_script_t *s)   /* [123] FUN_8c023090 */
+{ asb_pop_int(s); }
+
+static void api_124(asb_script_t *s)   /* [124] FUN_8c023250 */
+{
+    (void)s; /* stub */
+}
+
+static void api_125(asb_script_t *s)   /* [125] FUN_8c023284 */
+{
+    (void)s; /* stub */
+}
+
+static void api_126(asb_script_t *s)   /* [126] FUN_8c0232d4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_127(asb_script_t *s)   /* [127] FUN_8c023318 */
+{
+    (void)s; /* stub */
+}
+
+static void api_128(asb_script_t *s)   /* [128] FUN_8c02335c */
+{
+    (void)s; /* stub */
+}
+
+static void api_129(asb_script_t *s)   /* [129] FUN_8c0233a0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_130(asb_script_t *s)   /* [130] FUN_8c0233e8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_131(asb_script_t *s)   /* [131] FUN_8c023450 */
+{
+    (void)s; /* stub */
+}
+
+static void api_132(asb_script_t *s)   /* [132] FUN_8c0234bc */
+{
+    (void)s; /* stub */
+}
+
+static void api_133(asb_script_t *s)   /* [133] FUN_8c023518 */
+{
+    (void)s; /* stub */
+}
+
+static void api_134(asb_script_t *s)   /* [134] FUN_8c0235bc */
+{
+    (void)s; /* stub */
+}
+
+static void api_135(asb_script_t *s)   /* [135] FUN_8c023634 */
+{
+    (void)s; /* stub */
+}
+
+static void api_136(asb_script_t *s)   /* [136] FUN_8c023684 */
+{
+    (void)s; /* stub */
+}
+
+static void api_137(asb_script_t *s)   /* [137] FUN_8c0236b8 */
+{
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_138(asb_script_t *s)   /* [138] FUN_8c023758 */
+{
+    (void)s; /* stub */
+}
+
+static void api_139(asb_script_t *s)   /* [139] FUN_8c023794 */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+}
+
+static void api_140(asb_script_t *s)   /* [140] FUN_8c0237cc */
+{
+    (void)s; /* stub */
+}
+
+static void api_141(asb_script_t *s)   /* [141] FUN_8c023828 */
+{
+    (void)s; /* stub */
+}
+
+static void api_142(asb_script_t *s)   /* [142] FUN_8c023888 */
+{
+    asb_push_ref(s, NULL);
+}
+
+static void api_143(asb_script_t *s)   /* [143] FUN_8c0238a8  set_scene_flag */
+{
+    asb_pop_int(s);
+}
+
+static void api_144(asb_script_t *s)   /* [144] FUN_8c02392c */
+{
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_int(s);
+}
+
+static void api_145(asb_script_t *s)   /* [145] FUN_8c023998 */
+{
+    (void)s; /* stub */
+}
+
+static void api_146(asb_script_t *s)   /* [146] FUN_8c0239ec */
+{
+    (void)s; /* stub */
+}
+
+static void api_147(asb_script_t *s)   /* [147] FUN_8c023a40 */
+{
+    (void)s; /* stub */
+}
+
+static void api_148(asb_script_t *s)   /* [148] FUN_8c023a58 */
+{
+    (void)s; /* stub */
+}
+
+static void api_149(asb_script_t *s)   /* [149] FUN_8c023ac0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_150(asb_script_t *s)   /* [150] FUN_8c023ad8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_151(asb_script_t *s)   /* [151] FUN_8c023b18 */
+{
+    (void)s; /* stub */
+}
+
+static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50 */
+{
+    (void)s; /* stub */
+}
+
+static void api_153(asb_script_t *s)   /* [153] FUN_8c023bb0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_155(asb_script_t *s)   /* [155] FUN_8c023c1c */
+{
+    (void)s; /* stub */
+}
+
+static void api_156(asb_script_t *s)   /* [156] FUN_8c023c54 */
+{
+    (void)s; /* stub */
+}
+
+static void api_157(asb_script_t *s)   /* [157] FUN_8c023c6e  pop_ref_push_null */
+{
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
+}
+
+static void api_158(asb_script_t *s)   /* [158] FUN_8c023c9c */
+{
+    (void)s; /* stub */
+}
+
+static void api_159(asb_script_t *s)   /* [159] FUN_8c022b04 */
+{
+    (void)s; /* stub */
+}
+
+static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_161(asb_script_t *s)   /* [161] FUN_8c023d48 */
+{
+    (void)s; /* stub */
+}
+
+static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80 */
+{
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+}
+
+static void api_163(asb_script_t *s)   /* [163] FUN_8c023e74  set_current_script */
+{
+    asb_pop_int(s);
+}
+
+static void api_164(asb_script_t *s)   /* [164] FUN_8c023ea8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_165(asb_script_t *s)   /* [165] FUN_8c023ee4 */
+{ asb_pop_int(s); }
+
+static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+}
+
+static void api_167(asb_script_t *s)   /* [167] FUN_8c023f9c */
+{
+    (void)s; /* stub */
+}
+
+static void api_168(asb_script_t *s)   /* [168] FUN_8c024038 */
+{
+    (void)s; /* stub */
+}
+
+static void api_169(asb_script_t *s)   /* [169] FUN_8c02418c */
+{ asb_pop_int(s); }
+
+static void api_170(asb_script_t *s)   /* [170] FUN_8c0241aa  scene_advance */
+{
+    (void)s;
+}
+
+static void api_171(asb_script_t *s)   /* [171] FUN_8c0241cc */
+{
+    (void)s; /* stub */
+}
+
+static void api_172(asb_script_t *s)   /* [172] FUN_8c024060 */
+{
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_ref(s); asb_push_int(s, 0);
+}
+
+static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4 */
+{
+    asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s);
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_push_int(s, 0);
+}
+
+static void api_174(asb_script_t *s)   /* [174] FUN_8c024158 */
+{
+    (void)s; /* stub */
+}
+
+static void api_175(asb_script_t *s)   /* [175] FUN_8c0241f8 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_176(asb_script_t *s)   /* [176] FUN_8c024254 */
+{
+    asb_pop_int(s); asb_push_int(s, 0);
+}
+
+static void api_177(asb_script_t *s)   /* [177] FUN_8c02427c */
+{
+    (void)s; /* stub */
+}
+
+static void api_178(asb_script_t *s)   /* [178] FUN_8c0242a8 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_179(asb_script_t *s)   /* [179] FUN_8c0242d8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_180(asb_script_t *s)   /* [180] FUN_8c02432c */
+{
+    (void)s; /* stub */
+}
+
+static void api_181(asb_script_t *s)   /* [181] FUN_8c024374 */
+{
+    (void)s; /* stub */
+}
+
+static void api_182(asb_script_t *s)   /* [182] FUN_8c0243cc */
+{
+    (void)s; /* stub */
+}
+
+static void api_183(asb_script_t *s)   /* [183] FUN_8c024428 */
+{
+    (void)s; /* stub */
+}
+
+static void api_184(asb_script_t *s)   /* [184] FUN_8c024458 */
+{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+
+static void api_185(asb_script_t *s)   /* [185] FUN_8c0244a8 */
+{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+
+static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c */
+{
+    (void)s; /* stub */
+}
+
+static void api_187(asb_script_t *s)   /* [187] FUN_8c024550 */
+{
+    (void)s; /* stub */
+}
+
+static void api_188(asb_script_t *s)   /* [188] FUN_8c0245c4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_189(asb_script_t *s)   /* [189] FUN_8c0245ee  get_owner_id */
+{
+    asb_pop_ref(s);  /* object ptr (DC: pop_int used as ptr at +0x15c/+0x11c) */
+    asb_push_int(s, -1);
+}
+
+static void api_190(asb_script_t *s)   /* [190] FUN_8c02463c */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_191(asb_script_t *s)   /* [191] FUN_8c024694 */
+{
+    (void)s; /* stub */
+}
+
+static void api_192(asb_script_t *s)   /* [192] FUN_8c0246bc */
+{
+    (void)s; /* stub */
+}
+
+static void api_193(asb_script_t *s)   /* [193] FUN_8c024744 */
+{
+    (void)s; /* stub */
+}
+
+static void api_194(asb_script_t *s)   /* [194] FUN_8c024788 */
+{
+    (void)s; /* stub */
+}
+
+static void api_195(asb_script_t *s)   /* [195] FUN_8c0247b0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_196(asb_script_t *s)   /* [196] FUN_8c0247ec */
+{ asb_pop_int(s); }
+
+static void api_197(asb_script_t *s)   /* [197] FUN_8c024814 */
+{
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_198(asb_script_t *s)   /* [198] FUN_8c024878 */
+{
+    (void)s; /* stub */
+}
+
+static void api_199(asb_script_t *s)   /* [199] FUN_8c0248b0 */
+{
+    asb_pop_ref(s); asb_pop_int(s);
+}
+
+static void api_200(asb_script_t *s)   /* [200] FUN_8c0248e4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_201(asb_script_t *s)   /* [201] FUN_8c024928 */
+{
+    (void)s; /* stub */
+}
+
+static void api_202(asb_script_t *s)   /* [202] FUN_8c024948 */
+{
+    (void)s; /* stub */
+}
+
+static void api_203(asb_script_t *s)   /* [203] FUN_8c0249c0  move_to_target */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_204(asb_script_t *s)   /* [204] FUN_8c024a08 */
+{
+    (void)s; /* stub */
+}
+
+static void api_205(asb_script_t *s)   /* [205] FUN_8c024a3c */
+{
+    (void)s; /* stub */
+}
+
+static void api_206(asb_script_t *s)   /* [206] FUN_8c024ad8 */
+{
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_207(asb_script_t *s)   /* [207] FUN_8c024b58 */
+{
+    (void)s; /* stub */
+}
+
+static void api_208(asb_script_t *s)   /* [208] FUN_8c024bdc */
+{
+    (void)s; /* stub */
+}
+
+static void api_209(asb_script_t *s)   /* [209] FUN_8c024bfa  load_resource */
+{
+    (void)s;
+}
+
+static void api_210(asb_script_t *s)   /* [210] FUN_8c024c1c */
+{
+    (void)s; /* stub */
+}
+
+static void api_211(asb_script_t *s)   /* [211] FUN_8c024c70 */
+{
+    (void)s; /* stub */
+}
+
+static void api_212(asb_script_t *s)   /* [212] FUN_8c024c8a  get_cam_fov */
+{
+    asb_push_float(s, 0.0f);
+}
+
+static void api_213(asb_script_t *s)   /* [213] FUN_8c024cd0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_214(asb_script_t *s)   /* [214] FUN_8c024cb0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_215(asb_script_t *s)   /* [215] FUN_8c024d00 */
+{
+    (void)s; /* stub */
+}
+
+static void api_216(asb_script_t *s)   /* [216] FUN_8c024d28 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_217(asb_script_t *s)   /* [217] FUN_8c024d88 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_218(asb_script_t *s)   /* [218] FUN_8c024e30 */
+{
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+}
+
+static void api_219(asb_script_t *s)   /* [219] FUN_8c024de8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_220(asb_script_t *s)   /* [220] FUN_8c024ea4 */
+{ asb_pop_ref(s); asb_pop_ref(s); }
+
+static void api_221(asb_script_t *s)   /* [221] FUN_8c024f18 */
+{ asb_pop_ref(s); asb_pop_ref(s); }
+
+static void api_222(asb_script_t *s)   /* [222] FUN_8c024fe8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_223(asb_script_t *s)   /* [223] FUN_8c024f8c */
+{
+    (void)s; /* stub */
+}
+
+static void api_224(asb_script_t *s)   /* [224] FUN_8c024fb4 */
+{ asb_pop_int(s); }
+
+static void api_225(asb_script_t *s)   /* [225] FUN_8c02500c */
+{
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+}
+
+static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c */
+{ asb_pop_ref(s); asb_pop_ref(s); }
+
+static void api_227(asb_script_t *s)   /* [227] FUN_8c0250b0 */
+{ asb_pop_int(s); }
+
+static void api_228(asb_script_t *s)   /* [228] FUN_8c0250ce  get_frame_count */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  object_ref_op */
+{
+    asb_pop_ref(s);
+}
+
+static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94 */
+{
+    (void)s; /* stub */
+}
+
+static void api_231(asb_script_t *s)   /* [231] FUN_8c025fac */
+{ asb_pop_int(s); }
+
+static void api_232(asb_script_t *s)   /* [232] FUN_8c025fdc */
+{
+    (void)s; /* stub */
+}
+
+static void api_233(asb_script_t *s)   /* [233] FUN_8c026018 */
+{
+    (void)s; /* stub */
+}
+
+static void api_234(asb_script_t *s)   /* [234] FUN_8c026048 */
+{
+    (void)s; /* stub */
+}
+
+static void api_235(asb_script_t *s)   /* [235] FUN_8c0260b4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_236(asb_script_t *s)   /* [236] FUN_8c0260d2  script_notify */
+{
+    (void)s;
+}
+
+static void api_237(asb_script_t *s)   /* [237] FUN_8c0260f4 */
+{ asb_pop_ref(s); }
+
+static void api_238(asb_script_t *s)   /* [238] FUN_8c0250f8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_240(asb_script_t *s)   /* [240] FUN_8c0251ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_241(asb_script_t *s)   /* [241] FUN_8c025f48 */
+{
+    asb_pop_int(s);
+}
+
+static void api_242(asb_script_t *s)   /* [242] FUN_8c025230 */
+{
+    asb_pop_int(s);
+}
+
+static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c */
+{
+    (void)s; /* stub */
+}
+
+static void api_244(asb_script_t *s)   /* [244] FUN_8c025288 */
+{
+    asb_pop_int(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_int(s);
+}
+
+static void api_245(asb_script_t *s)   /* [245] FUN_8c025320 */
+{
+    (void)s; /* stub */
+}
+
+static void api_246(asb_script_t *s)   /* [246] FUN_8c02533c */
+{
+    (void)s; /* stub */
+}
+
+static void api_247(asb_script_t *s)   /* [247] FUN_8c0253c0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_249(asb_script_t *s)   /* [249] FUN_8c02573c */
+{
+    (void)s; /* stub */
+}
+
+static void api_250(asb_script_t *s)   /* [250] FUN_8c025850 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_251(asb_script_t *s)   /* [251] FUN_8c025a56  npc_move_to_angle */
+{
+    asb_pop_float(s);  /* angle */
+    asb_pop_ref(s);    /* object ptr (DC: pop_int used as ptr at +8) */
+    asb_push_int(s, -1);
+}
+
+static void api_252(asb_script_t *s)   /* [252] FUN_8c025b20 */
+{
+    (void)s; /* stub */
+}
+
+static void api_253(asb_script_t *s)   /* [253] FUN_8c025bac */
+{
+    (void)s; /* stub */
+}
+
+static void api_254(asb_script_t *s)   /* [254] FUN_8c025c40 */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+}
+
+static void api_255(asb_script_t *s)   /* [255] FUN_8c025c80 */
+{
+    (void)s; /* stub */
+}
+
+static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c */
+{
+    (void)s; /* stub */
+}
+
+static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e */
+{
+    (void)s; /* stub */
+}
+
+static void api_259(asb_script_t *s)   /* [259] FUN_8c025448 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_260(asb_script_t *s)   /* [260] FUN_8c025484 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_261(asb_script_t *s)   /* [261] FUN_8c0254e4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_262(asb_script_t *s)   /* [262] FUN_8c025d34 */
+{
+    (void)s; /* stub */
+}
+
+static void api_263(asb_script_t *s)   /* [263] FUN_8c025d60 */
+{
+    (void)s; /* stub */
+}
+
+static void api_264(asb_script_t *s)   /* [264] FUN_8c025d7c  get_flag_inv */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_265(asb_script_t *s)   /* [265] FUN_8c025dac */
+{
+    (void)s; /* stub */
+}
+
+static void api_266(asb_script_t *s)   /* [266] FUN_8c025dc4  set_anim_speed */
+{
+    asb_pop_int(s);
+}
+
+static void api_267(asb_script_t *s)   /* [267] FUN_8c025de8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_268(asb_script_t *s)   /* [268] FUN_8c025e14 */
+{ asb_pop_int(s); }
+
+static void api_269(asb_script_t *s)   /* [269] FUN_8c025e34 */
+{
+    asb_pop_int(s);
+}
+
+static void api_270(asb_script_t *s)   /* [270] FUN_8c025eec */
+{
+    (void)s; /* stub */
+}
+
+static void api_271(asb_script_t *s)   /* [271] FUN_8c026154 */
+{
+    (void)s; /* stub */
+}
+
+static void api_272(asb_script_t *s)   /* [272] FUN_8c02616c */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_273(asb_script_t *s)   /* [273] FUN_8c0261a8 */
+{
+    asb_pop_int(s); asb_pop_int(s); asb_push_int(s, 0);
+}
+
+static void api_274(asb_script_t *s)   /* [274] FUN_8c0261e4 */
+{
+    asb_pop_int(s);
+    asb_push_ref(s, NULL);
+}
+
+static void api_275(asb_script_t *s)   /* [275] FUN_8c026218 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_276(asb_script_t *s)   /* [276] FUN_8c026248 */
+{
+    (void)s; /* stub */
+}
+
+static void api_277(asb_script_t *s)   /* [277] FUN_8c026270 */
+{
+    (void)s; /* stub */
+}
+
+static void api_278(asb_script_t *s)   /* [278] FUN_8c0262ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_279(asb_script_t *s)   /* [279] FUN_8c0269c8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_280(asb_script_t *s)   /* [280] FUN_8c0269e8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_281(asb_script_t *s)   /* [281] FUN_8c026a3c */
+{
+    (void)s; /* stub */
+}
+
+static void api_282(asb_script_t *s)   /* [282] FUN_8c0262c4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_283(asb_script_t *s)   /* [283] FUN_8c026358 */
+{
+    (void)s; /* stub */
+}
+
+static void api_284(asb_script_t *s)   /* [284] FUN_8c026370 */
+{
+    (void)s; /* stub */
+}
+
+static void api_285(asb_script_t *s)   /* [285] FUN_8c026430 */
+{
+    (void)s; /* stub */
+}
+
+static void api_286(asb_script_t *s)   /* [286] FUN_8c026510 */
+{
+    (void)s; /* stub */
+}
+
+static void api_287(asb_script_t *s)   /* [287] FUN_8c0263c8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_288(asb_script_t *s)   /* [288] FUN_8c026488 */
+{
+    (void)s; /* stub */
+}
+
+static void api_289(asb_script_t *s)   /* [289] FUN_8c026568 */
+{ asb_pop_int(s); }
+
+static void api_290(asb_script_t *s)   /* [290] FUN_8c026734 */
+{
+    (void)s; /* stub */
+}
+
+static void api_291(asb_script_t *s)   /* [291] FUN_8c02678c */
+{
+    (void)s; /* stub */
+}
+
+static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4 */
+{ asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_push_ref(s, NULL); }
+
+static void api_293(asb_script_t *s)   /* [293] FUN_8c0267f0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_294(asb_script_t *s)   /* [294] FUN_8c026820 */
+{
+    (void)s; /* stub */
+}
+
+static void api_295(asb_script_t *s)   /* [295] FUN_8c0266ac */
+{ asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s); }
+
+static void api_296(asb_script_t *s)   /* [296] FUN_8c026850 */
+{ asb_pop_int(s); }
+
+static void api_297(asb_script_t *s)   /* [297] FUN_8c026874 */
+{
+    /* int(0), float x5, ref — 7 args (context-verified; scanner unreliable here) */
+    asb_pop_ref(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_298(asb_script_t *s)   /* [298] FUN_8c0268f0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_299(asb_script_t *s)   /* [299] FUN_8c026584  trigger_transition */
+{
+    (void)s;
+}
+
+static void api_300(asb_script_t *s)   /* [300] FUN_8c0265c4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_301(asb_script_t *s)   /* [301] FUN_8c0265dc */
+{
+    (void)s; /* stub */
+}
+
+static void api_302(asb_script_t *s)   /* [302] FUN_8c026614 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_303(asb_script_t *s)   /* [303] FUN_8c026644 */
+{
+    (void)s; /* stub */
+}
+
+static void api_304(asb_script_t *s)   /* [304] FUN_8c026668 */
+{
+    (void)s; /* stub */
+}
+
+static void api_305(asb_script_t *s)   /* [305] FUN_8c026914 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+}
+
+static void api_306(asb_script_t *s)   /* [306] FUN_8c02696c */
+{
+    (void)s; /* stub */
+}
+
+static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c */
+{
+    (void)s; /* stub */
+}
+
+static void api_308(asb_script_t *s)   /* [308] FUN_8c026ac0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_309(asb_script_t *s)   /* [309] FUN_8c026af4 */
+{ asb_pop_int(s); asb_pop_int(s); asb_push_ref(s, NULL); }
+
+static void api_310(asb_script_t *s)   /* [310] FUN_8c026b30 */
+{
+    (void)s; /* stub */
+}
+
+static void api_311(asb_script_t *s)   /* [311] FUN_8c026b64 */
+{
+    (void)s; /* stub */
+}
+
+static void api_312(asb_script_t *s)   /* [312] FUN_8c026ba0 */
+{ asb_pop_int(s); asb_pop_int(s); asb_push_ref(s, NULL); }
+
+static void api_313(asb_script_t *s)   /* [313] FUN_8c026bdc */
+{
+    (void)s; /* stub */
+}
+
+static void api_314(asb_script_t *s)   /* [314] FUN_8c026c0c */
+{
+    (void)s; /* stub */
+}
+
+static void api_315(asb_script_t *s)   /* [315] FUN_8c026c3c */
+{
+    (void)s; /* stub */
+}
+
+static void api_316(asb_script_t *s)   /* [316] FUN_8c026c70 */
+{
+    (void)s; /* stub */
+}
+
+static void api_317(asb_script_t *s)   /* [317] FUN_8c026c98 */
+{
+    (void)s; /* stub */
+}
+
+static void api_318(asb_script_t *s)   /* [318] FUN_8c026cc0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_319(asb_script_t *s)   /* [319] FUN_8c026cf4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_320(asb_script_t *s)   /* [320] FUN_8c026d7e  object_check */
+{
+    asb_pop_int(s);
+    asb_push_int(s, 0);
+}
+
+static void api_321(asb_script_t *s)   /* [321] FUN_8c026db4 */
+{
+    asb_pop_int(s);
+    asb_push_ref(s, NULL);
+}
+
+static void api_322(asb_script_t *s)   /* [322] FUN_8c026de8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_323(asb_script_t *s)   /* [323] FUN_8c026e2c */
+{
+    (void)s; /* stub */
+}
+
+static void api_324(asb_script_t *s)   /* [324] FUN_8c026e64 */
+{
+    (void)s; /* stub */
+}
+
+static void api_325(asb_script_t *s)   /* [325] FUN_8c026e6e  set_object_state */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_326(asb_script_t *s)   /* [326] FUN_8c026ea0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_327(asb_script_t *s)   /* [327] FUN_8c027094 */
+{
+    (void)s; /* stub */
+}
+
+static void api_328(asb_script_t *s)   /* [328] FUN_8c0270c8 */
+{ asb_pop_int(s); }
+
+static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0 */
+{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+
+static void api_330(asb_script_t *s)   /* [330] FUN_8c029654 */
+{
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_331(asb_script_t *s)   /* [331] FUN_8c0296c8 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_332(asb_script_t *s)   /* [332] FUN_8c029f78 */
+{
+    (void)s; /* stub */
+}
+
+static void api_333(asb_script_t *s)   /* [333] FUN_8c027160 */
+{
+    (void)s; /* stub */
+}
+
+static void api_334(asb_script_t *s)   /* [334] FUN_8c02717e */
+{
+    (void)s; /* stub */
+}
+
+static void api_335(asb_script_t *s)   /* [335] FUN_8c027190 */
+{
+    (void)s; /* stub */
+}
+
+static void api_336(asb_script_t *s)   /* [336] FUN_8c02719a  pop_float_discard */
+{
+    asb_pop_float(s);
+}
+
+static void api_337(asb_script_t *s)   /* [337] FUN_8c0271b4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_338(asb_script_t *s)   /* [338] FUN_8c026eb8 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_339(asb_script_t *s)   /* [339] FUN_8c026f04 */
+{
+    (void)s; /* stub */
+}
+
+static void api_340(asb_script_t *s)   /* [340] FUN_8c026f50 */
+{ asb_pop_int(s); }
+
+static void api_341(asb_script_t *s)   /* [341] FUN_8c026f8c */
+{ asb_pop_int(s); }
+
+static void api_342(asb_script_t *s)   /* [342] FUN_8c026fc8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_343(asb_script_t *s)   /* [343] FUN_8c026ffc */
+{
+    (void)s; /* stub */
+}
+
+static void api_344(asb_script_t *s)   /* [344] FUN_8c027030 */
+{
+    (void)s; /* stub */
+}
+
+static void api_345(asb_script_t *s)   /* [345] FUN_8c027060 */
+{
+    (void)s; /* stub */
+}
+
+static void api_346(asb_script_t *s)   /* [346] FUN_8c0271fc */
+{
+    (void)s; /* stub */
+}
+
+static void api_347(asb_script_t *s)   /* [347] FUN_8c027248 */
+{
+    (void)s; /* stub */
+}
+
+static void api_348(asb_script_t *s)   /* [348] FUN_8c0271e4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_349(asb_script_t *s)   /* [349] FUN_8c02727c */
+{
+    (void)s; /* stub */
+}
+
+static void api_350(asb_script_t *s)   /* [350] FUN_8c0272d0 */
+{ asb_pop_int(s); }
+
+static void api_351(asb_script_t *s)   /* [351] FUN_8c0272f4 */
+{
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+}
+
+static void api_352(asb_script_t *s)   /* [352] FUN_8c027324 */
+{
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+}
+
+static void api_353(asb_script_t *s)   /* [353] FUN_8c0273b4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_354(asb_script_t *s)   /* [354] FUN_8c0273dc */
+{
+    (void)s; /* stub */
+}
+
+static void api_355(asb_script_t *s)   /* [355] FUN_8c027422  inventory_op */
+{
+    (void)s;
+}
+
+static void api_356(asb_script_t *s)   /* [356] FUN_8c027444 */
+{
+    (void)s; /* stub */
+}
+
+static void api_357(asb_script_t *s)   /* [357] FUN_8c027462  player_op */
+{
+    (void)s;
+}
+
+static void api_358(asb_script_t *s)   /* [358] FUN_8c02abbc */
+{
+    (void)s; /* stub */
+}
+
+static void api_359(asb_script_t *s)   /* [359] FUN_8c027380 */
+{
+    (void)s; /* stub */
+}
+
+static void api_360(asb_script_t *s)   /* [360] FUN_8c0274e0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_361(asb_script_t *s)   /* [361] FUN_8c0274b8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_362(asb_script_t *s)   /* [362] FUN_8c027404 */
+{
+    (void)s; /* stub */
+}
+
+static void api_363(asb_script_t *s)   /* [363] FUN_8c027508 */
+{
+    (void)s; /* stub */
+}
+
+static void api_364(asb_script_t *s)   /* [364] FUN_8c02753c */
+{
+    (void)s; /* stub */
+}
+
+static void api_365(asb_script_t *s)   /* [365] FUN_8c027498  push_minus1 */
+{
+    asb_push_int(s, -1);
+}
+
+static void api_366(asb_script_t *s)   /* [366] FUN_8c027570  get_id_from_ref */
+{
+    GameObject *obj = (GameObject*)asb_pop_ref(s);
+    if (!obj) { asb_push_int(s, -1); return; }
+    ObjectManager *mgr = objman_get_global();
+    for (int i = 0; i < mgr->count; i++) {
+        if (mgr->slots[i] == obj) { asb_push_int(s, i); return; }
+    }
+    asb_push_int(s, -1);
+}
+
+static void api_367(asb_script_t *s)   /* [367] FUN_8c0275a4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_368(asb_script_t *s)   /* [368] FUN_8c0275d8 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
+}
+
+static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  set_npc_state */
+{
+    asb_pop_int(s);
+}
+
+static void api_370(asb_script_t *s)   /* [370] FUN_8c027678 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
+}
+
+static void api_371(asb_script_t *s)   /* [371] FUN_8c027718 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
+}
+
+static void api_372(asb_script_t *s)   /* [372] FUN_8c027798 */
+{
+    (void)s; /* stub */
+}
+
+static void api_373(asb_script_t *s)   /* [373] FUN_8c02785e  pop_int_discard2 */
+{
+    asb_pop_int(s);
+}
+
+static void api_374(asb_script_t *s)   /* [374] FUN_8c02787c */
+{
+    (void)s; /* stub */
+}
+
+static void api_375(asb_script_t *s)   /* [375] FUN_8c027840 */
+{
+    asb_pop_int(s);
+}
+
+static void api_376(asb_script_t *s)   /* [376] FUN_8c027894  npc_move_to_pos */
+{
+    /* pop int + 6 floats (object, x,y,z, tx,ty,tz) */
+    asb_pop_int(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+}
+
+static void api_377(asb_script_t *s)   /* [377] FUN_8c02790c */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_378(asb_script_t *s)   /* [378] FUN_8c0290f4 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_379(asb_script_t *s)   /* [379] FUN_8c029124 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_380(asb_script_t *s)   /* [380] FUN_8c0291ba  ai_set_goal */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_381(asb_script_t *s)   /* [381] FUN_8c0291f0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_382(asb_script_t *s)   /* [382] FUN_8c029208  script_enable */
+{
+    (void)s;
+}
+
+static void api_383(asb_script_t *s)   /* [383] FUN_8c029224 */
+{
+    (void)s; /* stub */
+}
+
+static void api_384(asb_script_t *s)   /* [384] FUN_8c02924c */
+{
+    (void)s; /* stub */
+}
+
+static void api_385(asb_script_t *s)   /* [385] FUN_8c027954 */
+{
+    (void)s; /* stub */
+}
+
+static void api_386(asb_script_t *s)   /* [386] FUN_8c027970 */
+{
+    asb_pop_int(s);
+    asb_pop_float(s);
+}
+
+static void api_387(asb_script_t *s)   /* [387] FUN_8c0279a4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_388(asb_script_t *s)   /* [388] FUN_8c0279ba  physics_op */
+{
+    (void)s;
+}
+
+static void api_389(asb_script_t *s)   /* [389] FUN_8c0279d8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_390(asb_script_t *s)   /* [390] FUN_8c027a0c */
+{
+    (void)s; /* stub */
+}
+
+static void api_391(asb_script_t *s)   /* [391] FUN_8c027a3c */
+{
+    (void)s; /* stub */
+}
+
+static void api_392(asb_script_t *s)   /* [392] FUN_8c027a78 */
+{
+    (void)s; /* stub */
+}
+
+static void api_393(asb_script_t *s)   /* [393] FUN_8c027aa0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_394(asb_script_t *s)   /* [394] FUN_8c027abe  collision_op */
+{
+    (void)s;
+}
+
+static void api_395(asb_script_t *s)   /* [395] FUN_8c027ae0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_396(asb_script_t *s)   /* [396] FUN_8c027af4  pickup_check */
+{
+    /* pop_int (item id), pop_ref (obj ptr) → push_int(result) */
+    asb_pop_int(s);
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
+}
+
+static void api_397(asb_script_t *s)   /* [397] FUN_8c027b54  weapon_op */
+{
+    asb_push_int(s, 0);
+    asb_push_int(s, 0);
+}
+
+static void api_398(asb_script_t *s)   /* [398] FUN_8c027b70 */
+{
+    (void)s; /* stub */
+}
+
+static void api_399(asb_script_t *s)   /* [399] FUN_8c027b8c  gadget_op */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_400(asb_script_t *s)   /* [400] FUN_8c027bac */
+{
+    (void)s; /* stub */
+}
+
+static void api_401(asb_script_t *s)   /* [401] FUN_8c027bd0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18 */
+{
+    (void)s; /* stub */
+}
+
+static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  get_ammo */
+{
+    (void)s;
+}
+
+static void api_404(asb_script_t *s)   /* [404] FUN_8c027c54 */
+{
+    (void)s; /* stub */
+}
+
+static void api_405(asb_script_t *s)   /* [405] FUN_8c027c88 */
+{
+    (void)s; /* stub */
+}
+
+static void api_406(asb_script_t *s)   /* [406] FUN_8c027cc0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_407(asb_script_t *s)   /* [407] FUN_8c027ce8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10 */
+{
+    asb_pop_ref(s);
+    asb_pop_int(s);
+}
+
+static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c */
+{
+    asb_pop_ref(s);
+    asb_pop_int(s);
+}
+
+static void api_410(asb_script_t *s)   /* [410] FUN_8c027df4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_411(asb_script_t *s)   /* [411] FUN_8c027e34 */
+{
+    (void)s; /* stub */
+}
+
+static void api_412(asb_script_t *s)   /* [412] FUN_8c027e74 */
+{
+    (void)s; /* stub */
+}
+
+static void api_413(asb_script_t *s)   /* [413] FUN_8c027e8c */
+{
+    (void)s; /* stub */
+}
+
+static void api_414(asb_script_t *s)   /* [414] FUN_8c027ebc */
+{
+    (void)s; /* stub */
+}
+
+static void api_415(asb_script_t *s)   /* [415] FUN_8c027eda  vehicle_op */
+{
+    asb_pop_int(s);
+    asb_pop_ref(s);
+}
+
+static void api_416(asb_script_t *s)   /* [416] FUN_8c027efc */
+{
+    asb_pop_int(s);
+}
+
+static void api_417(asb_script_t *s)   /* [417] FUN_8c027f24 */
+{
+    asb_pop_int(s);
+}
+
+static void api_418(asb_script_t *s)   /* [418] FUN_8c027f4c */
+{
+    (void)s; /* stub */
+}
+
+static void api_419(asb_script_t *s)   /* [419] FUN_8c027f74 */
+{ asb_pop_int(s); }
+
+static void api_420(asb_script_t *s)   /* [420] FUN_8c027f9c */
+{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+
+static void api_421(asb_script_t *s)   /* [421] FUN_8c027ff0 */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+}
+
+static void api_422(asb_script_t *s)   /* [422] FUN_8c028050 */
+{
+    asb_pop_int(s); asb_pop_ref(s); asb_pop_int(s);
+    asb_pop_float(s); asb_pop_float(s);
+}
+
+static void api_423(asb_script_t *s)   /* [423] FUN_8c0280ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_424(asb_script_t *s)   /* [424] FUN_8c0280d4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_425(asb_script_t *s)   /* [425] FUN_8c028104 */
+{
+    (void)s; /* stub */
+}
+
+static void api_426(asb_script_t *s)   /* [426] FUN_8c028138 */
+{
+    asb_pop_int(s);
+}
+
+static void api_427(asb_script_t *s)   /* [427] FUN_8c028160 */
+{
+    (void)s; /* stub */
+}
+
+static void api_428(asb_script_t *s)   /* [428] FUN_8c028188 */
+{
+    (void)s; /* stub */
+}
+
+static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_430(asb_script_t *s)   /* [430] FUN_8c028218 */
+{
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+    asb_push_ref(s, NULL);
+}
+
+static void api_431(asb_script_t *s)   /* [431] FUN_8c028258 */
+{
+    (void)s; /* stub */
+}
+
+static void api_432(asb_script_t *s)   /* [432] FUN_8c02826c  env_object_op */
+{
+    asb_pop_int(s);
+}
+
+static void api_433(asb_script_t *s)   /* [433] FUN_8c028298 */
+{
+    asb_pop_int(s);
+}
+
+static void api_434(asb_script_t *s)   /* [434] FUN_8c0282c0 */
+{ asb_pop_int(s); }
+
+static void api_435(asb_script_t *s)   /* [435] FUN_8c0282e8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_436(asb_script_t *s)   /* [436] FUN_8c028306  camera_reset */
+{
+    (void)s;
+}
+
+static void api_437(asb_script_t *s)   /* [437] FUN_8c028328 */
+{
+    (void)s; /* stub */
+}
+
+static void api_438(asb_script_t *s)   /* [438] FUN_8c028332  cutscene_op */
+{
+    asb_pop_ref(s);  /* pop_ref (cutscene ptr), no push */
+}
+
+static void api_439(asb_script_t *s)   /* [439] FUN_8c028504 */
+{
+    (void)s; /* stub */
+}
+
+static void api_440(asb_script_t *s)   /* [440] FUN_8c02854c */
+{
+    (void)s; /* stub */
+}
+
+static void api_441(asb_script_t *s)   /* [441] FUN_8c02857c */
+{
+    (void)s; /* stub */
+}
+
+static void api_442(asb_script_t *s)   /* [442] FUN_8c0285b8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_443(asb_script_t *s)   /* [443] FUN_8c028600 */
+{ asb_pop_ref(s); }
+
+static void api_444(asb_script_t *s)   /* [444] FUN_8c02861e  dialog_op */
+{
+    asb_pop_int(s); asb_pop_int(s);
+    asb_pop_float(s); asb_pop_float(s);
+    asb_pop_ref(s);
+}
+
+static void api_445(asb_script_t *s)   /* [445] FUN_8c028640 */
+{
+    (void)s; /* stub */
+}
+
+static void api_446(asb_script_t *s)   /* [446] FUN_8c028654  subtitle_op */
+{
+    asb_pop_float(s);
+}
+
+static void api_447(asb_script_t *s)   /* [447] FUN_8c028670 */
+{
+    (void)s; /* stub */
+}
+
+static void api_448(asb_script_t *s)   /* [448] FUN_8c028684  menu_show */
+{
+    asb_pop_int(s);
+}
+
+static void api_449(asb_script_t *s)   /* [449] FUN_8c0286ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_450(asb_script_t *s)   /* [450] FUN_8c0286e8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_451(asb_script_t *s)   /* [451] FUN_8c028760 */
+{
+    (void)s; /* stub */
+}
+
+static void api_452(asb_script_t *s)   /* [452] FUN_8c028774  menu_op1 */
+{
+    (void)s;
+}
+
+static void api_453(asb_script_t *s)   /* [453] FUN_8c028790 */
+{
+    (void)s; /* stub */
+}
+
+static void api_454(asb_script_t *s)   /* [454] FUN_8c0287b0  menu_op2 */
+{
+    (void)s;
+}
+
+static void api_455(asb_script_t *s)   /* [455] FUN_8c0287d0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_456(asb_script_t *s)   /* [456] FUN_8c0287ee  menu_get_result */
+{
+    asb_pop_int(s);
+}
+
+static void api_457(asb_script_t *s)   /* [457] FUN_8c028818 */
+{
+    (void)s; /* stub */
+}
+
+static void api_458(asb_script_t *s)   /* [458] FUN_8c028834  menu_close */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_459(asb_script_t *s)   /* [459] FUN_8c028854 */
+{
+    (void)s; /* stub */
+}
+
+static void api_460(asb_script_t *s)   /* [460] FUN_8c028868  screen_effect */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_461(asb_script_t *s)   /* [461] FUN_8c028884 */
+{
+    (void)s; /* stub */
+}
+
+static void api_462(asb_script_t *s)   /* [462] FUN_8c0288a8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_463(asb_script_t *s)   /* [463] FUN_8c028924 */
+{
+    (void)s; /* stub */
+}
+
+static void api_464(asb_script_t *s)   /* [464] FUN_8c02894c */
+{ asb_pop_ref(s); asb_pop_ref(s); }
+
+static void api_465(asb_script_t *s)   /* [465] FUN_8c0289c0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_466(asb_script_t *s)   /* [466] FUN_8c0289e8 */
+{
+    asb_pop_int(s); asb_pop_int(s);
+}
+
+static void api_467(asb_script_t *s)   /* [467] FUN_8c028a18 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_468(asb_script_t *s)   /* [468] FUN_8c028a48 */
+{ asb_pop_ref(s); asb_pop_ref(s); }
+
+static void api_469(asb_script_t *s)   /* [469] FUN_8c028358 */
+{
+    (void)s; /* stub */
+}
+
+static void api_470(asb_script_t *s)   /* [470] FUN_8c028370 */
+{
+    (void)s; /* stub */
+}
+
+static void api_471(asb_script_t *s)   /* [471] FUN_8c0283ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_472(asb_script_t *s)   /* [472] FUN_8c0283c4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_473(asb_script_t *s)   /* [473] FUN_8c028418 */
+{
+    (void)s; /* stub */
+}
+
+static void api_474(asb_script_t *s)   /* [474] FUN_8c028430 */
+{
+    (void)s; /* stub */
+}
+
+static void api_475(asb_script_t *s)   /* [475] FUN_8c028480 */
+{
+    (void)s; /* stub */
+}
+
+static void api_476(asb_script_t *s)   /* [476] FUN_8c028494  map_op */
+{
+    asb_pop_int(s);
+}
+
+static void api_477(asb_script_t *s)   /* [477] FUN_8c0284b0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_478(asb_script_t *s)   /* [478] FUN_8c0284ec */
+{
+    (void)s; /* stub */
+}
+
+static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78 */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_ref(s);
+}
+
+static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_ref(s);
+}
+
+static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80 */
+{
+    (void)s; /* stub */
+}
+
+static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_483(asb_script_t *s)   /* [483] FUN_8c028c40 */
+{ asb_pop_ref(s); }
+
+static void api_484(asb_script_t *s)   /* [484] FUN_8c028da8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_485(asb_script_t *s)   /* [485] FUN_8c028db2  set_position3d */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_486(asb_script_t *s)   /* [486] FUN_8c028c64 */
+{
+    (void)s; /* stub */
+}
+
+static void api_487(asb_script_t *s)   /* [487] FUN_8c028c98 */
+{
+    (void)s; /* stub */
+}
+
+static void api_488(asb_script_t *s)   /* [488] FUN_8c028cf8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_489(asb_script_t *s)   /* [489] FUN_8c028d3c */
+{
+    (void)s; /* stub */
+}
+
+static void api_490(asb_script_t *s)   /* [490] FUN_8c028d52  animation_op */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_491(asb_script_t *s)   /* [491] FUN_8c028d70 */
+{
+    (void)s; /* stub */
+}
+
+static void api_492(asb_script_t *s)   /* [492] FUN_8c028d8c */
+{
+    (void)s; /* stub */
+}
+
+static void api_493(asb_script_t *s)   /* [493] FUN_8c028dec */
+{
+    (void)s; /* stub */
+}
+
+static void api_494(asb_script_t *s)   /* [494] FUN_8c028df6  geometry_op */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_495(asb_script_t *s)   /* [495] FUN_8c028e54 */
+{
+    asb_pop_int(s);
+}
+
+static void api_496(asb_script_t *s)   /* [496] FUN_8c028e76 */
+{
+    (void)s; /* stub */
+}
+
+static void api_497(asb_script_t *s)   /* [497] FUN_8c028f54 */
+{
+    (void)s; /* stub */
+}
+
+static void api_498(asb_script_t *s)   /* [498] FUN_8c028f88 */
+{
+    (void)s; /* stub */
+}
+
+static void api_499(asb_script_t *s)   /* [499] FUN_8c028ed8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_500(asb_script_t *s)   /* [500] FUN_8c028e94 */
+{
+    (void)s; /* stub */
+}
+
+static void api_501(asb_script_t *s)   /* [501] FUN_8c028efc */
+{
+    (void)s; /* stub */
+}
+
+static void api_502(asb_script_t *s)   /* [502] FUN_8c028f30 */
+{
+    (void)s; /* stub */
+}
+
+static void api_503(asb_script_t *s)   /* [503] FUN_8c028fa8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_504(asb_script_t *s)   /* [504] FUN_8c028fd8 */
+{ asb_pop_int(s); }
+
+static void api_505(asb_script_t *s)   /* [505] FUN_8c029000 */
+{
+    asb_pop_int(s);
+}
+
+static void api_506(asb_script_t *s)   /* [506] FUN_8c029028 */
+{
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
+
+static void api_507(asb_script_t *s)   /* [507] FUN_8c029288 */
+{
+    (void)s; /* stub */
+}
+
+static void api_508(asb_script_t *s)   /* [508] FUN_8c0292cc */
+{
+    (void)s; /* stub */
+}
+
+static void api_509(asb_script_t *s)   /* [509] FUN_8c029308 */
+{
+    (void)s; /* stub */
+}
+
+static void api_510(asb_script_t *s)   /* [510] FUN_8c02935c */
+{
+    (void)s; /* stub */
+}
+
+static void api_511(asb_script_t *s)   /* [511] FUN_8c0293ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_512(asb_script_t *s)   /* [512] FUN_8c0293c4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_513(asb_script_t *s)   /* [513] FUN_8c02942c */
+{
+    (void)s; /* stub */
+}
+
+static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
+{
+    (void)s;
+}
+
+static void api_515(asb_script_t *s)   /* [515] FUN_8c029468 */
+{
+    (void)s; /* stub */
+}
+
+static void api_516(asb_script_t *s)   /* [516] FUN_8c029490 */
+{
+    (void)s; /* stub */
+}
+
+static void api_517(asb_script_t *s)   /* [517] FUN_8c029508 */
+{
+    (void)s; /* stub */
+}
+
+static void api_518(asb_script_t *s)   /* [518] FUN_8c029564 */
+{
+    (void)s; /* stub */
+}
+
+static void api_519(asb_script_t *s)   /* [519] FUN_8c0295a0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_520(asb_script_t *s)   /* [520] FUN_8c0295ec */
+{
+    (void)s; /* stub */
+}
+
+static void api_521(asb_script_t *s)   /* [521] FUN_8c029608  camera_fov_set */
+{
+    asb_push_int(s, 0);
+}
+
+static void api_522(asb_script_t *s)   /* [522] FUN_8c02963c */
+{
+    (void)s; /* stub */
+}
+
+static void api_523(asb_script_t *s)   /* [523] FUN_8c0296f4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_524(asb_script_t *s)   /* [524] FUN_8c029724 */
+{
+    (void)s; /* stub */
+}
+
+static void api_525(asb_script_t *s)   /* [525] FUN_8c029798 */
+{
+    (void)s; /* stub */
+}
+
+static void api_526(asb_script_t *s)   /* [526] FUN_8c0297f8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_527(asb_script_t *s)   /* [527] FUN_8c02982c */
+{
+    asb_pop_int(s);
+    asb_push_float(s, 0.0f);
+}
+
+static void api_528(asb_script_t *s)   /* [528] FUN_8c029860 */
+{
+    (void)s; /* stub */
+}
+
+static void api_529(asb_script_t *s)   /* [529] FUN_8c029894 */
+{
+    (void)s; /* stub */
+}
+
+static void api_530(asb_script_t *s)   /* [530] FUN_8c0298c4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_531(asb_script_t *s)   /* [531] FUN_8c0298d8  flag_set */
+{ asb_pop_int(s); }
+
+static void api_532(asb_script_t *s)   /* [532] FUN_8c029900 */
+{
+    asb_pop_int(s);
+}
+
+static void api_533(asb_script_t *s)   /* [533] FUN_8c02991c  bool_notify */
+{
+    asb_pop_int(s);
+}
+
+static void api_534(asb_script_t *s)   /* [534] FUN_8c02994c */
+{
+    (void)s; /* stub */
+}
+
+static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  net_op */
+{
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+}
+
+static void api_536(asb_script_t *s)   /* [536] FUN_8c029984 */
+{
+    (void)s; /* stub */
+}
+
+static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_538(asb_script_t *s)   /* [538] FUN_8c0299d8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_539(asb_script_t *s)   /* [539] FUN_8c029a14 */
+{
+    (void)s; /* stub */
+}
+
+static void api_540(asb_script_t *s)   /* [540] FUN_8c029a3c */
+{
+    (void)s; /* stub */
+}
+
+static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64 */
+{
+    (void)s; /* stub */
+}
+
+static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c */
+{
+    (void)s; /* stub */
+}
+
+static void api_543(asb_script_t *s)   /* [543] FUN_8c029aaa  enemy_op */
+{
+    asb_pop_int(s);
+}
+
+static void api_544(asb_script_t *s)   /* [544] FUN_8c029acc */
+{
+    (void)s; /* stub */
+}
+
+static void api_545(asb_script_t *s)   /* [545] FUN_8c029af2  ai_patrol_op */
+{
+    (void)s;
+}
+
+static void api_546(asb_script_t *s)   /* [546] FUN_8c029b18 */
+{
+    (void)s; /* stub */
+}
+
+static void api_547(asb_script_t *s)   /* [547] FUN_8c029b78 */
+{
+    (void)s; /* stub */
+}
+
+static void api_548(asb_script_t *s)   /* [548] FUN_8c029bbc */
+{
+    (void)s; /* stub */
+}
+
+static void api_549(asb_script_t *s)   /* [549] FUN_8c029bd0  ai_alert_op */
+{
+    (void)s;
+}
+
+static void api_550(asb_script_t *s)   /* [550] FUN_8c029bec */
+{
+    (void)s; /* stub */
+}
+
+static void api_551(asb_script_t *s)   /* [551] FUN_8c029c04 */
+{
+    (void)s; /* stub */
+}
+
+static void api_552(asb_script_t *s)   /* [552] FUN_8c029c34 */
+{
+    (void)s; /* stub */
+}
+
+static void api_553(asb_script_t *s)   /* [553] FUN_8c029d60 */
+{
+    (void)s; /* stub */
+}
+
+static void api_554(asb_script_t *s)   /* [554] FUN_8c029d90 */
+{
+    (void)s; /* stub */
+}
+
+static void api_555(asb_script_t *s)   /* [555] FUN_8c029df4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_556(asb_script_t *s)   /* [556] FUN_8c029e24 */
+{
+    (void)s; /* stub */
+}
+
+static void api_557(asb_script_t *s)   /* [557] FUN_8c029e98 */
+{
+    (void)s; /* stub */
+}
+
+static void api_558(asb_script_t *s)   /* [558] FUN_8c029e54 */
+{
+    (void)s; /* stub */
+}
+
+static void api_559(asb_script_t *s)   /* [559] FUN_8c029f00 */
+{ asb_pop_int(s); }
+
+static void api_560(asb_script_t *s)   /* [560] FUN_8c029f1e  audio_3d_op */
+{
+    asb_pop_float(s); asb_pop_float(s);
+    asb_pop_ref(s);
+}
+
+static void api_561(asb_script_t *s)   /* [561] FUN_8c029f40 */
+{
+    (void)s; /* stub */
+}
+
+static void api_562(asb_script_t *s)   /* [562] FUN_8c029f54  set_timer */
+{
+    (void)s;
+}
+
+static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98 */
+{
+    asb_pop_float(s); asb_pop_int(s); asb_pop_int(s);
+}
+
+static void api_564(asb_script_t *s)   /* [564] FUN_8c029fdc */
+{
+    (void)s; /* stub */
+}
+
+static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4 */
+{
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074 */
+{
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+}
+
+static void api_567(asb_script_t *s)   /* [567] FUN_8c02a0b0 */
+{
+    asb_pop_int(s);
+}
+
+static void api_568(asb_script_t *s)   /* [568] FUN_8c02a0d8 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_569(asb_script_t *s)   /* [569] FUN_8c02a108 */
+{
+    (void)s; /* stub */
+}
+
+static void api_570(asb_script_t *s)   /* [570] FUN_8c02a144 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_571(asb_script_t *s)   /* [571] FUN_8c02a174 */
+{
+    (void)s; /* stub */
+}
+
+static void api_572(asb_script_t *s)   /* [572] FUN_8c02a1a4 */
+{ asb_pop_int(s); }
+
+static void api_573(asb_script_t *s)   /* [573] FUN_8c02a1cc */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_574(asb_script_t *s)   /* [574] FUN_8c02a1fc */
+{
+    (void)s; /* stub */
+}
+
+static void api_575(asb_script_t *s)   /* [575] FUN_8c02a5c0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_576(asb_script_t *s)   /* [576] FUN_8c02a25c */
+{
+    (void)s; /* stub */
+}
+
+static void api_577(asb_script_t *s)   /* [577] FUN_8c02a284 */
+{
+    (void)s; /* stub */
+}
+
+static void api_578(asb_script_t *s)   /* [578] FUN_8c02a2ac */
+{
+    (void)s; /* stub */
+}
+
+static void api_579(asb_script_t *s)   /* [579] FUN_8c02a304 */
+{
+    (void)s; /* stub */
+}
+
+static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c */
+{
+    asb_pop_int(s);
+}
+
+static void api_581(asb_script_t *s)   /* [581] FUN_8c02a37c */
+{
+    (void)s; /* stub */
+}
+
+static void api_582(asb_script_t *s)   /* [582] FUN_8c02a3cc */
+{
+    (void)s; /* stub */
+}
+
+static void api_583(asb_script_t *s)   /* [583] FUN_8c02a3e0  quest_get */
+{
+    asb_pop_int(s);
+}
+
+static void api_584(asb_script_t *s)   /* [584] FUN_8c02a408 */
+{
+    (void)s; /* stub */
+}
+
+static void api_585(asb_script_t *s)   /* [585] FUN_8c02a430 */
+{
+    (void)s; /* stub */
+}
+
+static void api_586(asb_script_t *s)   /* [586] FUN_8c02a4c8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_587(asb_script_t *s)   /* [587] FUN_8c02a52c */
+{
+    (void)s; /* stub */
+}
+
+static void api_588(asb_script_t *s)   /* [588] FUN_8c02a558 */
+{
+    (void)s; /* stub */
+}
+
+static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828 */
+{
+    (void)s; /* stub */
+}
+
+static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864 */
+{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+
+static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0 */
+{ asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_push_ref(s, NULL); }
+
+static void api_592(asb_script_t *s)   /* [592] FUN_8c02a8ec */
+{ asb_pop_int(s); }
+
+static void api_593(asb_script_t *s)   /* [593] FUN_8c02a90a  trigger_op */
+{
+    asb_pop_int(s);
+}
+
+static void api_594(asb_script_t *s)   /* [594] FUN_8c02a92c */
+{
+    (void)s; /* stub */
+}
+
+static void api_595(asb_script_t *s)   /* [595] FUN_8c02a944 */
+{
+    (void)s; /* stub */
+}
+
+static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974 */
+{
+    (void)s; /* stub */
+}
+
+static void api_597(asb_script_t *s)   /* [597] FUN_8c02a9ec */
+{
+    (void)s; /* stub */
+}
+
+static void api_598(asb_script_t *s)   /* [598] FUN_8c02aa38 */
+{ asb_pop_int(s); }
+
+static void api_599(asb_script_t *s)   /* [599] FUN_8c02aa54  set_mission_flag */
+{
+    asb_pop_int(s);
+}
+
+static void api_600(asb_script_t *s)   /* [600] FUN_8c02ab18 */
+{
+    (void)s; /* stub */
+}
+
+static void api_601(asb_script_t *s)   /* [601] FUN_8c02ab2c */
+{
+    /* Ghidra: pop 1 int, call FUN_8c0946ec — simple trigger */
+    asb_pop_int(s);
+}
+
+static void api_602(asb_script_t *s)   /* [602] FUN_8c02ab54 */
+{
+    (void)s; /* stub */
+}
+
+static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  level_load_op */
+{
+    (void)s;
+}
+
+static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c */
+{
+    (void)s; /* stub */
+}
+
+static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0 */
+{
+    (void)s; /* stub */
+}
+
+static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4 */
+{
+    (void)s; /* stub */
+}
+
+static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14 */
+{
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+}
+
+static void api_608(asb_script_t *s)   /* [608] FUN_8c02ac64 */
+{
+    (void)s; /* stub */
+}
+
+static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4 */
+{ asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); }
+
+static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88 */
+{ asb_pop_int(s); asb_pop_int(s); }
+
+static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8 */
+{
+    (void)s; /* stub */
+}
+
+static void api_612(asb_script_t *s)   /* [612] FUN_8c02ace0 */
+{
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+}
+
+static void api_613(asb_script_t *s)   /* [613] FUN_8c02ad24 */
+{
+    (void)s; /* stub */
+}
+
+static void api_614(asb_script_t *s)   /* [614] FUN_8c02af00 */
+{
+    (void)s; /* stub */
+}
+
+static void api_615(asb_script_t *s)   /* [615] FUN_8c02af5c */
+{
+    (void)s; /* stub */
+}
+
+static void api_616(asb_script_t *s)   /* [616] FUN_8c02af7c */
+{
+    (void)s; /* stub */
+}
+
+static void api_617(asb_script_t *s)   /* [617] FUN_8c02b030 */
+{
+    (void)s; /* stub */
+}
+
+static void api_618(asb_script_t *s)   /* [618] FUN_8c02b046 */
+{
+    (void)s; /* stub */
+}
+
+/* ------------------------------------------------------------------ */
+/* Global API dispatch table (619 entries)                            */
+/* ------------------------------------------------------------------ */
+
+const asb_api_fn g_asb_api_table[619] = {
+    api_000,
+    api_001,
+    api_002,
+    api_003,
+    api_004,
+    api_005,
+    api_006,
+    api_007,
+    api_008,
+    api_009,
+    api_010,
+    api_011,
+    api_012,
+    api_013,
+    api_014,
+    api_015,
+    api_016,
+    api_017,
+    api_018,
+    api_019,
+    api_020,
+    api_021,
+    api_022,
+    api_023,
+    api_024,
+    api_025,
+    api_026,
+    api_027,
+    api_028,
+    api_029,
+    api_030,
+    api_031,
+    api_032,
+    api_033,
+    api_034,
+    api_035,
+    api_036,
+    api_037,
+    api_038,
+    api_039,
+    api_040,
+    api_041,
+    api_042,
+    api_043,
+    api_044,
+    api_045,
+    api_046,
+    api_047,
+    api_048,
+    api_049,
+    api_050,
+    api_051,
+    api_052,
+    api_053,
+    api_054,
+    api_055,
+    api_056,
+    api_057,
+    api_058,
+    api_059,
+    api_060,
+    api_061,
+    api_062,
+    api_063,
+    api_064,
+    api_065,
+    api_066,
+    api_067,
+    api_068,
+    api_069,
+    api_070,
+    api_071,
+    api_072,
+    api_073,
+    api_074,
+    api_075,
+    api_076,
+    api_077,
+    api_078,
+    api_079,
+    api_080,
+    api_081,
+    api_082,
+    api_083,
+    api_084,
+    api_085,
+    api_086,
+    api_087,
+    api_088,
+    api_089,
+    api_090,
+    api_091,
+    api_092,
+    api_093,
+    api_094,
+    api_095,
+    api_096,
+    api_097,
+    api_098,
+    api_099,
+    api_100,
+    api_101,
+    api_102,
+    api_103,
+    api_104,
+    api_105,
+    api_106,
+    api_107,
+    api_108,
+    api_109,
+    api_110,
+    api_111,
+    api_112,
+    api_113,
+    api_114,
+    api_115,
+    api_116,
+    api_117,
+    api_118,
+    api_119,
+    api_120,
+    api_121,
+    api_122,
+    api_123,
+    api_124,
+    api_125,
+    api_126,
+    api_127,
+    api_128,
+    api_129,
+    api_130,
+    api_131,
+    api_132,
+    api_133,
+    api_134,
+    api_135,
+    api_136,
+    api_137,
+    api_138,
+    api_139,
+    api_140,
+    api_141,
+    api_142,
+    api_143,
+    api_144,
+    api_145,
+    api_146,
+    api_147,
+    api_148,
+    api_149,
+    api_150,
+    api_151,
+    api_152,
+    api_153,
+    api_154,
+    api_155,
+    api_156,
+    api_157,
+    api_158,
+    api_159,
+    api_160,
+    api_161,
+    api_162,
+    api_163,
+    api_164,
+    api_165,
+    api_166,
+    api_167,
+    api_168,
+    api_169,
+    api_170,
+    api_171,
+    api_172,
+    api_173,
+    api_174,
+    api_175,
+    api_176,
+    api_177,
+    api_178,
+    api_179,
+    api_180,
+    api_181,
+    api_182,
+    api_183,
+    api_184,
+    api_185,
+    api_186,
+    api_187,
+    api_188,
+    api_189,
+    api_190,
+    api_191,
+    api_192,
+    api_193,
+    api_194,
+    api_195,
+    api_196,
+    api_197,
+    api_198,
+    api_199,
+    api_200,
+    api_201,
+    api_202,
+    api_203,
+    api_204,
+    api_205,
+    api_206,
+    api_207,
+    api_208,
+    api_209,
+    api_210,
+    api_211,
+    api_212,
+    api_213,
+    api_214,
+    api_215,
+    api_216,
+    api_217,
+    api_218,
+    api_219,
+    api_220,
+    api_221,
+    api_222,
+    api_223,
+    api_224,
+    api_225,
+    api_226,
+    api_227,
+    api_228,
+    api_229,
+    api_230,
+    api_231,
+    api_232,
+    api_233,
+    api_234,
+    api_235,
+    api_236,
+    api_237,
+    api_238,
+    api_239,
+    api_240,
+    api_241,
+    api_242,
+    api_243,
+    api_244,
+    api_245,
+    api_246,
+    api_247,
+    api_248,
+    api_249,
+    api_250,
+    api_251,
+    api_252,
+    api_253,
+    api_254,
+    api_255,
+    api_256,
+    api_257,
+    api_258,
+    api_259,
+    api_260,
+    api_261,
+    api_262,
+    api_263,
+    api_264,
+    api_265,
+    api_266,
+    api_267,
+    api_268,
+    api_269,
+    api_270,
+    api_271,
+    api_272,
+    api_273,
+    api_274,
+    api_275,
+    api_276,
+    api_277,
+    api_278,
+    api_279,
+    api_280,
+    api_281,
+    api_282,
+    api_283,
+    api_284,
+    api_285,
+    api_286,
+    api_287,
+    api_288,
+    api_289,
+    api_290,
+    api_291,
+    api_292,
+    api_293,
+    api_294,
+    api_295,
+    api_296,
+    api_297,
+    api_298,
+    api_299,
+    api_300,
+    api_301,
+    api_302,
+    api_303,
+    api_304,
+    api_305,
+    api_306,
+    api_307,
+    api_308,
+    api_309,
+    api_310,
+    api_311,
+    api_312,
+    api_313,
+    api_314,
+    api_315,
+    api_316,
+    api_317,
+    api_318,
+    api_319,
+    api_320,
+    api_321,
+    api_322,
+    api_323,
+    api_324,
+    api_325,
+    api_326,
+    api_327,
+    api_328,
+    api_329,
+    api_330,
+    api_331,
+    api_332,
+    api_333,
+    api_334,
+    api_335,
+    api_336,
+    api_337,
+    api_338,
+    api_339,
+    api_340,
+    api_341,
+    api_342,
+    api_343,
+    api_344,
+    api_345,
+    api_346,
+    api_347,
+    api_348,
+    api_349,
+    api_350,
+    api_351,
+    api_352,
+    api_353,
+    api_354,
+    api_355,
+    api_356,
+    api_357,
+    api_358,
+    api_359,
+    api_360,
+    api_361,
+    api_362,
+    api_363,
+    api_364,
+    api_365,
+    api_366,
+    api_367,
+    api_368,
+    api_369,
+    api_370,
+    api_371,
+    api_372,
+    api_373,
+    api_374,
+    api_375,
+    api_376,
+    api_377,
+    api_378,
+    api_379,
+    api_380,
+    api_381,
+    api_382,
+    api_383,
+    api_384,
+    api_385,
+    api_386,
+    api_387,
+    api_388,
+    api_389,
+    api_390,
+    api_391,
+    api_392,
+    api_393,
+    api_394,
+    api_395,
+    api_396,
+    api_397,
+    api_398,
+    api_399,
+    api_400,
+    api_401,
+    api_402,
+    api_403,
+    api_404,
+    api_405,
+    api_406,
+    api_407,
+    api_408,
+    api_409,
+    api_410,
+    api_411,
+    api_412,
+    api_413,
+    api_414,
+    api_415,
+    api_416,
+    api_417,
+    api_418,
+    api_419,
+    api_420,
+    api_421,
+    api_422,
+    api_423,
+    api_424,
+    api_425,
+    api_426,
+    api_427,
+    api_428,
+    api_429,
+    api_430,
+    api_431,
+    api_432,
+    api_433,
+    api_434,
+    api_435,
+    api_436,
+    api_437,
+    api_438,
+    api_439,
+    api_440,
+    api_441,
+    api_442,
+    api_443,
+    api_444,
+    api_445,
+    api_446,
+    api_447,
+    api_448,
+    api_449,
+    api_450,
+    api_451,
+    api_452,
+    api_453,
+    api_454,
+    api_455,
+    api_456,
+    api_457,
+    api_458,
+    api_459,
+    api_460,
+    api_461,
+    api_462,
+    api_463,
+    api_464,
+    api_465,
+    api_466,
+    api_467,
+    api_468,
+    api_469,
+    api_470,
+    api_471,
+    api_472,
+    api_473,
+    api_474,
+    api_475,
+    api_476,
+    api_477,
+    api_478,
+    api_479,
+    api_480,
+    api_481,
+    api_482,
+    api_483,
+    api_484,
+    api_485,
+    api_486,
+    api_487,
+    api_488,
+    api_489,
+    api_490,
+    api_491,
+    api_492,
+    api_493,
+    api_494,
+    api_495,
+    api_496,
+    api_497,
+    api_498,
+    api_499,
+    api_500,
+    api_501,
+    api_502,
+    api_503,
+    api_504,
+    api_505,
+    api_506,
+    api_507,
+    api_508,
+    api_509,
+    api_510,
+    api_511,
+    api_512,
+    api_513,
+    api_514,
+    api_515,
+    api_516,
+    api_517,
+    api_518,
+    api_519,
+    api_520,
+    api_521,
+    api_522,
+    api_523,
+    api_524,
+    api_525,
+    api_526,
+    api_527,
+    api_528,
+    api_529,
+    api_530,
+    api_531,
+    api_532,
+    api_533,
+    api_534,
+    api_535,
+    api_536,
+    api_537,
+    api_538,
+    api_539,
+    api_540,
+    api_541,
+    api_542,
+    api_543,
+    api_544,
+    api_545,
+    api_546,
+    api_547,
+    api_548,
+    api_549,
+    api_550,
+    api_551,
+    api_552,
+    api_553,
+    api_554,
+    api_555,
+    api_556,
+    api_557,
+    api_558,
+    api_559,
+    api_560,
+    api_561,
+    api_562,
+    api_563,
+    api_564,
+    api_565,
+    api_566,
+    api_567,
+    api_568,
+    api_569,
+    api_570,
+    api_571,
+    api_572,
+    api_573,
+    api_574,
+    api_575,
+    api_576,
+    api_577,
+    api_578,
+    api_579,
+    api_580,
+    api_581,
+    api_582,
+    api_583,
+    api_584,
+    api_585,
+    api_586,
+    api_587,
+    api_588,
+    api_589,
+    api_590,
+    api_591,
+    api_592,
+    api_593,
+    api_594,
+    api_595,
+    api_596,
+    api_597,
+    api_598,
+    api_599,
+    api_600,
+    api_601,
+    api_602,
+    api_603,
+    api_604,
+    api_605,
+    api_606,
+    api_607,
+    api_608,
+    api_609,
+    api_610,
+    api_611,
+    api_612,
+    api_613,
+    api_614,
+    api_615,
+    api_616,
+    api_617,
+    api_618
+};
+

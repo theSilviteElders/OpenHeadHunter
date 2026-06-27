@@ -1,0 +1,454 @@
+#include "asb_vm.h"
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+/* ------------------------------------------------------------------ */
+/* Forward declarations for the 619-entry API dispatch table           */
+/* ------------------------------------------------------------------ */
+typedef void (*asb_api_fn)(asb_script_t *s);
+extern const asb_api_fn g_asb_api_table[619];
+
+/* ------------------------------------------------------------------ */
+/* ASB file constants                                                  */
+/* ------------------------------------------------------------------ */
+#define ASB_MAGIC 0x0244u
+
+/* ------------------------------------------------------------------ */
+/* Stack helpers                                                       */
+/* ------------------------------------------------------------------ */
+
+int32_t asb_pop_int(asb_script_t *s)
+{
+    if (s->stack_top <= 0) {
+        fprintf(stderr, "[asb] stack underflow in '%s'\n", s->name ? s->name : "?");
+        return 0;
+    }
+    return (int32_t)(uint32_t)s->stack[--s->stack_top];
+}
+
+float asb_pop_float(asb_script_t *s)
+{
+    uint32_t bits = (uint32_t)asb_pop_int(s);
+    float f;
+    memcpy(&f, &bits, 4);
+    return f;
+}
+
+void *asb_pop_ref(asb_script_t *s)
+{
+    if (s->stack_top <= 0) {
+        fprintf(stderr, "[asb] stack underflow in '%s'\n", s->name ? s->name : "?");
+        return NULL;
+    }
+    return (void *)(uintptr_t)s->stack[--s->stack_top];
+}
+
+void asb_push_int(asb_script_t *s, int32_t v)
+{
+    if (s->stack_top >= ASB_STACK_SIZE) {
+        fprintf(stderr, "[asb] stack overflow in '%s'\n", s->name ? s->name : "?");
+        return;
+    }
+    s->stack[s->stack_top++] = (uint64_t)(uint32_t)v;
+}
+
+void asb_push_float(asb_script_t *s, float v)
+{
+    uint32_t bits;
+    memcpy(&bits, &v, 4);
+    asb_push_int(s, (int32_t)bits);
+}
+
+void asb_push_ref(asb_script_t *s, const void *p)
+{
+    if (s->stack_top >= ASB_STACK_SIZE) {
+        fprintf(stderr, "[asb] stack overflow in '%s'\n", s->name ? s->name : "?");
+        return;
+    }
+    s->stack[s->stack_top++] = (uint64_t)(uintptr_t)p;
+}
+
+/* ------------------------------------------------------------------ */
+/* Script load / destroy                                               */
+/* ------------------------------------------------------------------ */
+
+asb_script_t *asb_script_load(const uint8_t *data, size_t size, const char *name)
+{
+    if (!data || size < 16) return NULL;
+
+    uint32_t magic, instr_count, data1_size, jtable_count;
+    memcpy(&magic,       data +  0, 4);
+    memcpy(&instr_count, data +  4, 4);
+    memcpy(&data1_size,  data +  8, 4);
+    memcpy(&jtable_count,data + 12, 4);
+
+    if (magic != ASB_MAGIC) {
+        fprintf(stderr, "[asb] bad magic 0x%04x in '%s'\n", magic, name ? name : "?");
+        return NULL;
+    }
+
+    size_t instrs_sz  = (size_t)instr_count * 8;
+    size_t jtable_sz  = (size_t)jtable_count * 8;
+    size_t header_sz  = 16;
+
+    if (header_sz + instrs_sz + data1_size + jtable_sz > size) {
+        fprintf(stderr, "[asb] truncated file '%s' (size=%zu)\n", name ? name : "?", size);
+        return NULL;
+    }
+
+    asb_script_t *s = calloc(1, sizeof(*s));
+    if (!s) return NULL;
+
+    /* Own a copy of the raw file */
+    s->raw_data = malloc(size);
+    if (!s->raw_data) { free(s); return NULL; }
+    memcpy(s->raw_data, data, size);
+    s->raw_size = size;
+
+    s->name         = name ? strdup(name) : NULL;
+    s->instr_count  = instr_count;
+    s->instr_buf    = s->raw_data + header_sz;
+    s->data1_size   = data1_size;
+    s->jumptable_count = jtable_count;
+
+    /* Frame A: mutable locals — zero-initialised heap buffer */
+    size_t frame_a_sz = data1_size > 0 ? data1_size : 256;
+    s->frame_a = calloc(1, frame_a_sz);
+    if (!s->frame_a) { free(s->raw_data); free(s->name); free(s); return NULL; }
+    if (data1_size > 0)
+        memcpy(s->frame_a, s->raw_data + header_sz + instrs_sz, data1_size);
+
+    /* Frame B: constant data (strings etc.) starts right after data1 */
+    s->frame_b   = s->raw_data + header_sz + instrs_sz + data1_size;
+
+    /* Jump table: at the very end of the file */
+    s->jumptable = s->raw_data + size - jtable_sz;
+
+    /* PC starts at first instruction */
+    s->pc     = s->instr_buf;
+    s->active = 1;
+
+    return s;
+}
+
+void asb_script_destroy(asb_script_t *s)
+{
+    if (!s) return;
+    free(s->frame_a);
+    free(s->raw_data);
+    free(s->name);
+    free(s);
+}
+
+/* ------------------------------------------------------------------ */
+/* Event dispatch (mirrors FUN_8c0ce44c)                              */
+/* ------------------------------------------------------------------ */
+
+int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
+                        uint32_t arg0, uint32_t arg1)
+{
+    if (!s || !s->active) return 0;
+
+    for (uint32_t i = 0; i < s->jumptable_count; i++) {
+        uint32_t ev, idx;
+        memcpy(&ev,  s->jumptable + i * 8,     4);
+        memcpy(&idx, s->jumptable + i * 8 + 4, 4);
+        if (ev == event_type) {
+            s->pc         = s->instr_buf + idx * 8;
+            s->event_arg0 = arg0;
+            s->event_arg1 = arg1;
+            s->yielded    = 0;
+            /* DC dispatcher pre-pushes arg0 for non-update/init events.
+               Confirmed by S22_GS.ASB handlers 0x09/0x13/0x18/0x1e which
+               start with PUSH_INT N; INT_EQ — needing arg0 already on stack. */
+            if (event_type >= 2)
+                asb_push_int(s, (int32_t)arg0);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Interpreter loop (mirrors FUN_8c0dc278 inner switch)               */
+/* ------------------------------------------------------------------ */
+
+void asb_script_execute(asb_script_t *s)
+{
+    if (!s || !s->active) return;
+
+    /* Guard against null / past-end PC */
+    uint8_t *instr_end = s->instr_buf + (size_t)s->instr_count * 8;
+
+    while (s->pc && s->pc < instr_end) {
+        uint32_t op, arg;
+        memcpy(&op,  s->pc,     4);
+        memcpy(&arg, s->pc + 4, 4);
+
+        /* Check for YIELD (0x15) or opcode 0x00 with no instr_count left */
+        if (op == 0x15) {
+            s->pc += 8; /* advance past YIELD so resume continues correctly */
+            s->yielded = 1;
+            return;
+        }
+
+        switch (op) {
+        /* ---- Literals ---- */
+        case 0x00: /* PUSH_INT */
+            asb_push_int(s, (int32_t)arg);
+            break;
+        case 0x01: { /* PUSH_FLT */
+            float f;
+            memcpy(&f, &arg, 4);
+            asb_push_float(s, f);
+            break;
+        }
+        case 0x02: /* POP_INT */
+            asb_pop_int(s);
+            break;
+
+        /* ---- Dereference ---- */
+        case 0x03: { /* DEREF_INT */
+            void *p = asb_pop_ref(s);
+            int32_t v = 0;
+            if (p) memcpy(&v, p, 4);
+            asb_push_int(s, v);
+            break;
+        }
+        case 0x04: { /* DEREF_FLT */
+            void *p = asb_pop_ref(s);
+            float f = 0.0f;
+            if (p) memcpy(&f, p, 4);
+            asb_push_float(s, f);
+            break;
+        }
+
+        /* ---- Control flow ---- */
+        case 0x05: { /* JMP_IF_Z  (operand = target instruction index) */
+            int32_t cond = asb_pop_int(s);
+            if (cond == 0)
+                s->pc = s->instr_buf + (size_t)arg * 8 - 8; /* -8 before advance */
+            break;
+        }
+        case 0x06: /* JMP */
+            s->pc = s->instr_buf + (size_t)arg * 8 - 8; /* -8 before advance */
+            break;
+
+        /* ---- API call ---- */
+        case 0x07: { /* CALL_API */
+#ifdef ASB_TRACE
+            fprintf(stderr, "[asb-trace] %s API[%u] stack=%d\n",
+                    s->name ? s->name : "?", arg, s->stack_top);
+#endif
+            if (arg < 619 && g_asb_api_table[arg])
+                g_asb_api_table[arg](s);
+            else
+                fprintf(stderr, "[asb] CALL_API %u out of range\n", arg);
+            break;
+        }
+
+        /* ---- Integer arithmetic ---- */
+        case 0x08: { /* INT_ADD */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, a + b);
+            break;
+        }
+        case 0x0a: { /* INT_MUL */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, a * b);
+            break;
+        }
+        case 0x0c: { /* INT_SUB */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, a - b);
+            break;
+        }
+        case 0x0e: { /* RAND_INT: pop range, pop seed → push random */
+            int32_t range = asb_pop_int(s);
+            asb_pop_int(s); /* seed unused on PC */
+            asb_push_int(s, range > 0 ? rand() % range : 0);
+            break;
+        }
+        case 0x10: { /* MOD_INT */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, b != 0 ? a % b : 0);
+            break;
+        }
+
+        /* ---- Float arithmetic ---- */
+        case 0x09: { /* FLT_ADD */
+            float b = asb_pop_float(s), a = asb_pop_float(s);
+            asb_push_float(s, a + b);
+            break;
+        }
+        case 0x0b: { /* FLT_MUL */
+            float b = asb_pop_float(s), a = asb_pop_float(s);
+            asb_push_float(s, a * b);
+            break;
+        }
+        case 0x0d: { /* FLT_SUB */
+            float b = asb_pop_float(s), a = asb_pop_float(s);
+            asb_push_float(s, a - b);
+            break;
+        }
+        case 0x0f: { /* FLT_DIV */
+            float b = asb_pop_float(s), a = asb_pop_float(s);
+            asb_push_float(s, b != 0.0f ? a / b : 0.0f);
+            break;
+        }
+
+        /* ---- Store ---- */
+        case 0x11: { /* STORE: pop addr, pop value, *addr = value */
+            void *addr = asb_pop_ref(s);
+            int32_t val = asb_pop_int(s);
+            if (addr) memcpy(addr, &val, 4);
+            break;
+        }
+
+        /* ---- Logic / bitwise ---- */
+        case 0x12: { /* NOT */
+            int32_t v = asb_pop_int(s);
+            asb_push_int(s, v == 0 ? 1 : 0);
+            break;
+        }
+        case 0x13: { /* INT_NEG */
+            asb_push_int(s, -asb_pop_int(s));
+            break;
+        }
+        case 0x14: { /* FLT_NEG */
+            asb_push_float(s, -asb_pop_float(s));
+            break;
+        }
+        case 0x1f: { /* INT_AND */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, (a != 0 && b != 0) ? 1 : 0);
+            break;
+        }
+        case 0x20: { /* INT_OR */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, (a != 0 || b != 0) ? 1 : 0);
+            break;
+        }
+
+        /* ---- Integer comparisons ---- */
+        case 0x16: { /* INT_GE */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, a >= b ? 1 : 0);
+            break;
+        }
+        case 0x17: { /* INT_GT */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, a > b ? 1 : 0);
+            break;
+        }
+        case 0x18: { /* INT_LT */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, a < b ? 1 : 0);
+            break;
+        }
+        case 0x19: { /* INT_LE */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, a <= b ? 1 : 0);
+            break;
+        }
+        case 0x1e: { /* INT_EQ */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, a == b ? 1 : 0);
+            break;
+        }
+
+        /* ---- Float comparisons ---- */
+        case 0x1a: { /* FLT_LT */
+            float b = asb_pop_float(s), a = asb_pop_float(s);
+            asb_push_int(s, a < b ? 1 : 0);
+            break;
+        }
+        case 0x1b: { /* FLT_GE */
+            float b = asb_pop_float(s), a = asb_pop_float(s);
+            asb_push_int(s, a >= b ? 1 : 0);
+            break;
+        }
+        case 0x1c: { /* FLT_GT */
+            float b = asb_pop_float(s), a = asb_pop_float(s);
+            asb_push_int(s, a > b ? 1 : 0);
+            break;
+        }
+        case 0x1d: { /* FLT_LE */
+            float b = asb_pop_float(s), a = asb_pop_float(s);
+            asb_push_int(s, a <= b ? 1 : 0);
+            break;
+        }
+
+        /* ---- Address computation ---- */
+        case 0x22: /* ADDR_A: push frame_a + operand */
+            asb_push_ref(s, s->frame_a + arg);
+            break;
+        case 0x23: /* ADDR_B: push frame_b + operand */
+            asb_push_ref(s, s->frame_b + arg);
+            break;
+
+        /* ---- Event arguments ---- */
+        case 0x24: /* EVENT_ARG */
+            asb_push_int(s, (int32_t)(arg == 0 ? s->event_arg0 : s->event_arg1));
+            break;
+
+        default:
+            /* Unknown opcode — log and skip */
+            fprintf(stderr, "[asb] unknown opcode 0x%02x at pc=%zu in '%s'\n",
+                    op,
+                    (size_t)(s->pc - s->instr_buf) / 8,
+                    s->name ? s->name : "?");
+            break;
+        }
+
+        s->pc += 8;
+    }
+
+    /* PC ran off the end — script has finished */
+    s->active = 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Manager                                                             */
+/* ------------------------------------------------------------------ */
+
+void asb_manager_init(asb_manager_t *m)
+{
+    memset(m, 0, sizeof(*m));
+}
+
+asb_script_t *asb_manager_load(asb_manager_t *m, const uint8_t *data,
+                                size_t size, const char *name)
+{
+    if (m->count >= ASB_MAX_SCRIPTS) {
+        fprintf(stderr, "[asb] manager full (%d scripts)\n", ASB_MAX_SCRIPTS);
+        return NULL;
+    }
+    asb_script_t *s = asb_script_load(data, size, name);
+    if (!s) return NULL;
+    m->scripts[m->count++] = s;
+    return s;
+}
+
+void asb_manager_dispatch_all(asb_manager_t *m, uint32_t event_type,
+                              uint32_t arg0, uint32_t arg1)
+{
+    for (int i = 0; i < m->count; i++)
+        asb_script_dispatch(m->scripts[i], event_type, arg0, arg1);
+}
+
+void asb_manager_execute_all(asb_manager_t *m)
+{
+    for (int i = 0; i < m->count; i++)
+        asb_script_execute(m->scripts[i]);
+}
+
+void asb_manager_clear(asb_manager_t *m)
+{
+    for (int i = 0; i < m->count; i++) {
+        asb_script_destroy(m->scripts[i]);
+        m->scripts[i] = NULL;
+    }
+    m->count = 0;
+}

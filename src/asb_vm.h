@@ -1,0 +1,113 @@
+#ifndef HH_ASB_VM_H
+#define HH_ASB_VM_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Stack depth limit per script */
+#define ASB_STACK_SIZE  64
+/* Maximum active scripts */
+#define ASB_MAX_SCRIPTS 128
+
+/*
+ * ASB script instance (mirrors DC struct at 0xa8 bytes).
+ *
+ * File format (reverse-engineered via FUN_8c0dc278 / FUN_8c0ce51a):
+ *   u32 magic          = 0x0244
+ *   u32 instr_count    instructions following
+ *   u32 data1_size     mutable frame-A size (bytes)
+ *   u32 jumptable_count event handler entries
+ *   [instr_count × {u32 opcode, u32 operand}]
+ *   [data1_size bytes]  frame-A initial data
+ *   [data2: everything up to jump table]  frame-B constants/strings
+ *   [jumptable_count × {u32 event_type, u32 instr_index}]
+ */
+
+typedef struct asb_script {
+    /* Parsed script metadata */
+    char     *name;          /* script name (owned, strdup'd) */
+
+    /* Instruction stream */
+    uint32_t  instr_count;
+    uint8_t  *instr_buf;     /* instr_count × 8 bytes {u32 op, u32 arg} */
+
+    /* Data frames */
+    uint32_t  data1_size;
+    uint8_t  *frame_a;       /* mutable local variable frame (data1_size bytes, heap-alloc'd) */
+    uint8_t  *frame_b;       /* constant data (strings, etc.) — points into raw_data */
+
+    /* Jump table: {u32 event_type, u32 instr_index}  per entry */
+    uint32_t  jumptable_count;
+    uint8_t  *jumptable;     /* jumptable_count × 8 bytes, points into raw_data */
+
+    /* Execution state */
+    uint8_t  *pc;            /* current instruction pointer (into instr_buf) */
+    uint32_t  event_arg0;    /* EVENT_ARG(0) value */
+    uint32_t  event_arg1;    /* EVENT_ARG(1) value */
+    int       active;        /* non-zero while script is running */
+    int       yielded;       /* set when YIELD encountered; cleared on next dispatch */
+
+    /* Value stack (int/float union — both stored as u32 bits) */
+    uint64_t  stack[ASB_STACK_SIZE];  /* 64-bit slots so pointer refs fit on PC */
+    int       stack_top;
+
+    /* Raw file buffer (owned, free'd on destroy) */
+    uint8_t  *raw_data;
+    size_t    raw_size;
+} asb_script_t;
+
+/* Script manager */
+typedef struct {
+    asb_script_t *scripts[ASB_MAX_SCRIPTS];
+    int           count;
+} asb_manager_t;
+
+/* API function pointer type (used by g_asb_api_table in asb_api.c) */
+typedef void (*asb_api_fn)(asb_script_t *s);
+
+/* ------------------------------------------------------------------ */
+/* Public API                                                          */
+/* ------------------------------------------------------------------ */
+
+/* Load an ASB script from memory (data = raw file bytes).
+ * Returns NULL on parse error. */
+asb_script_t *asb_script_load(const uint8_t *data, size_t size, const char *name);
+
+void          asb_script_destroy(asb_script_t *s);
+
+/* Dispatch an event to a script (sets PC if the event has a handler).
+ * arg0/arg1 become EVENT_ARG(0) and EVENT_ARG(1).
+ * Returns 1 if the event was handled (handler found), 0 otherwise. */
+int  asb_script_dispatch(asb_script_t *s, uint32_t event_type,
+                         uint32_t arg0, uint32_t arg1);
+
+/* Execute the script until it YIELDs or finishes.
+ * Call after asb_script_dispatch() or each game tick for active scripts. */
+void asb_script_execute(asb_script_t *s);
+
+/* Stack helpers (used by API functions) */
+int32_t  asb_pop_int(asb_script_t *s);
+float    asb_pop_float(asb_script_t *s);
+void    *asb_pop_ref(asb_script_t *s);
+void     asb_push_int(asb_script_t *s, int32_t v);
+void     asb_push_float(asb_script_t *s, float v);
+void     asb_push_ref(asb_script_t *s, const void *p);  /* push 64-bit pointer */
+
+/* Manager */
+void          asb_manager_init(asb_manager_t *m);
+asb_script_t *asb_manager_load(asb_manager_t *m, const uint8_t *data,
+                                size_t size, const char *name);
+void          asb_manager_dispatch_all(asb_manager_t *m, uint32_t event_type,
+                                       uint32_t arg0, uint32_t arg1);
+void          asb_manager_execute_all(asb_manager_t *m);
+void          asb_manager_clear(asb_manager_t *m);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* HH_ASB_VM_H */

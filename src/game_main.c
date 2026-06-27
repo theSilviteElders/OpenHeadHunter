@@ -13,6 +13,7 @@
 #include "asw_loader.h"
 #include "audio64.h"
 #include "positional_audio.h"
+#include "asb_vm.h"
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
 #include <string.h>
@@ -953,6 +954,7 @@ static void browser_scene_shutdown(void)
 // ================================================================
 
 static int level_inited = 0;
+static asb_manager_t g_level_scripts;
 static uint32_t level_gp_prev_buttons = 0;
 static int level_prev_space = 0;
 static int level_prev_a = 0;
@@ -1098,6 +1100,30 @@ static void level_frame_camera(Camera *cam)
     cam->target[2] = cz;
 }
 
+static void level_reload_scripts(void)
+{
+    asb_manager_clear(&g_level_scripts);
+    asb_manager_init(&g_level_scripts);
+    int n = game_ahf_entry_count();
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen < 5 || strcasecmp(p + plen - 4, ".ASB") != 0) continue;
+        if (!game_ahf_find_entry(p)) continue;
+        asb_manager_load(&g_level_scripts,
+                         (const uint8_t *)game_ahf_entry_data(),
+                         (size_t)game_ahf_entry_size(), p);
+    }
+    if (g_level_scripts.count > 0) {
+        fprintf(stderr, "[level] %d ASB script(s) loaded\n", g_level_scripts.count);
+        /* DC scripts run from instr 0 on load (startup / global init code).
+           Scripts that need explicit init use event=1 handler dispatched by
+           the game's object system, not the script manager itself. */
+        asb_manager_execute_all(&g_level_scripts);
+    }
+}
+
 static int level_scene_init(void)
 {
     kmySetWindowTitle("Headhunter PC [Level Browser]");
@@ -1160,6 +1186,8 @@ static int level_scene_init(void)
 
     start_ambient_loops();
 
+    level_reload_scripts();
+
     // Compute bounding box and frame camera on loaded objects
     camera_init(&g_cam);
     camera_set_active(&g_cam);
@@ -1196,6 +1224,7 @@ static int level_scene_update(float dt)
             if (game_ahf_load(load_name)) {
                 objman_clear(objman_get_global());
                 level_spawn_aobs(NULL);
+                level_reload_scripts();
             }
         }
         level_prev_space = 1;
@@ -1478,6 +1507,8 @@ static int level_scene_update(float dt)
 
 #undef GP_BTN
     objman_update_all(objman_get_global(), dt);
+    asb_manager_dispatch_all(&g_level_scripts, 0 /* EVENT_UPDATE */, 0, 0);
+    asb_manager_execute_all(&g_level_scripts);
     return 1;
 }
 
@@ -1539,6 +1570,7 @@ static void level_scene_shutdown(void)
 {
     kmySetPostRenderHook(NULL);
     objman_clear(objman_get_global());
+    asb_manager_clear(&g_level_scripts);
     level_inited = 0;
 }
 

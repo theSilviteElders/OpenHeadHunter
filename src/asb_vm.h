@@ -98,6 +98,9 @@ void     asb_push_int(asb_script_t *s, int32_t v);
 void     asb_push_float(asb_script_t *s, float v);
 void     asb_push_ref(asb_script_t *s, const void *p);  /* push 64-bit pointer */
 
+/* Scene state (maintained by API[143]) */
+int           asb_get_game_state(void);
+
 /* Manager */
 void          asb_manager_init(asb_manager_t *m);
 asb_script_t *asb_manager_load(asb_manager_t *m, const uint8_t *data,

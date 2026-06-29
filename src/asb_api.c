@@ -4,6 +4,19 @@
 
 #include "asb_vm.h"
 #include "object.h"
+#include <stdio.h>
+
+/* ------------------------------------------------------------------ */
+/* Script-driven scene state                                           */
+/* ------------------------------------------------------------------ */
+
+/* Current game state set by API[143] (FUN_8c0238a8 on DC). The DC game
+ * maintains a state integer per area-script that drives animation state
+ * machines and event routing. Scripts read it back via frame_a[8]
+ * (their local copy) or via API[342]/[343] flag tests. */
+static int g_asb_game_state = 0;
+
+int asb_get_game_state(void) { return g_asb_game_state; }
 
 /* ------------------------------------------------------------------ */
 /* API stub implementations                                           */
@@ -782,7 +795,12 @@ static void api_142(asb_script_t *s)   /* [142] FUN_8c023888 */
 
 static void api_143(asb_script_t *s)   /* [143] FUN_8c0238a8  set_scene_flag */
 {
-    asb_pop_int(s);
+    int32_t st = asb_pop_int(s);
+    if (st != g_asb_game_state) {
+        fprintf(stderr, "[asb] game_state %d → %d  (%s)\n", g_asb_game_state, st,
+                s->name ? s->name : "?");
+        g_asb_game_state = st;
+    }
 }
 
 static void api_144(asb_script_t *s)   /* [144] FUN_8c02392c */

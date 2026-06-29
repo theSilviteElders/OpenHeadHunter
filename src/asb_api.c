@@ -4,7 +4,9 @@
 
 #include "asb_vm.h"
 #include "object.h"
+#include "aoa_loader.h"
 #include <stdio.h>
+#include <string.h>
 
 /* ------------------------------------------------------------------ */
 /* Script-driven scene state                                           */
@@ -17,6 +19,14 @@
 static int g_asb_game_state = 0;
 
 int asb_get_game_state(void) { return g_asb_game_state; }
+
+/* ------------------------------------------------------------------ */
+/* Player object tracking (set by level_reload_scripts, read by API[14]) */
+/* ------------------------------------------------------------------ */
+static int g_asb_player_slot = -1;   /* objman slot index of the player (Jack) */
+
+void asb_set_player_slot(int slot) { g_asb_player_slot = slot; }
+int  asb_get_player_slot(void)     { return g_asb_player_slot; }
 
 /* ------------------------------------------------------------------ */
 /* Trigger zones (registered by API[480] FUN_8c028afc on DC)          */
@@ -103,12 +113,12 @@ static void api_013(asb_script_t *s)   /* [ 13] FUN_8c0212a0 */
     (void)s; /* stub */
 }
 
-static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  set_pos_and_orient */
+static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  get_player_object */
 {
-    /* pop int, int, int, float, float, float → push int */
+    /* pop int, int, int, float, float, float → push player handle (objman slot) */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_push_int(s, -1);
+    asb_push_int(s, g_asb_player_slot);
 }
 
 static void api_015(asb_script_t *s)   /* [ 15] FUN_8c021598 */
@@ -169,9 +179,38 @@ static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864 */
     asb_pop_float(s); asb_pop_ref(s); asb_pop_int(s);
 }
 
-static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac */
+static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  play_animation */
 {
-    asb_pop_float(s); asb_pop_ref(s); asb_pop_int(s);
+    float       blend  = asb_pop_float(s);
+    const char *name   = (const char *)asb_pop_ref(s);
+    int32_t     handle = asb_pop_int(s);
+
+    ObjectManager *mgr = objman_get_global();
+    GameObject *obj = (handle >= 0) ? objman_get(mgr, handle) : NULL;
+
+    if (!obj) {
+        fprintf(stderr, "[asb] play_anim: no object at handle %d (name='%s')\n",
+                handle, name ? name : "(null)");
+        return;
+    }
+    if (!obj->anim || !name) return;
+
+    /* Find clip index by case-insensitive substring match on clip->name */
+    int found = -1;
+    for (int i = 0; i < obj->anim->clip_count; i++) {
+        if (strncasecmp(obj->anim->clips[i].name, name, 63) == 0) {
+            found = i;
+            break;
+        }
+    }
+    if (found < 0) {
+        fprintf(stderr, "[asb] play_anim: clip '%s' not found on obj %d "
+                "(has %d clips)\n", name, handle, obj->anim->clip_count);
+        return;
+    }
+    fprintf(stderr, "[asb] play_anim obj=%d clip='%s' blend=%.2f\n",
+            handle, name, (double)blend);
+    obj_blend_to_clip(obj, found);
 }
 
 static void api_026(asb_script_t *s)   /* [ 26] FUN_8c0218f4 */

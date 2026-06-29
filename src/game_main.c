@@ -1208,7 +1208,7 @@ static int level_scene_init(void)
 
     // Clear old objects and try to load an ASW level file from archive
     pos_audio_clear_sources();
-    objman_clear(objman_get_global());
+    objman_clear(objman_get_global()); asb_set_player_slot(-1);
     int asw_loaded = 0;
     int ec = game_ahf_entry_count();
     for (int i = 0; i < ec && !asw_loaded; i++) {
@@ -1262,7 +1262,7 @@ static int level_scene_update(float dt)
             char load_name[256];
             snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[g_current_ahf]);
             if (game_ahf_load(load_name)) {
-                objman_clear(objman_get_global());
+                objman_clear(objman_get_global()); asb_set_player_slot(-1);
                 level_spawn_aobs(NULL);
                 level_reload_scripts();
             }
@@ -1283,7 +1283,7 @@ static int level_scene_update(float dt)
                 if (len < 5) continue;
                 if (strcasecmp(p + len - 4, ".ASW") != 0) continue;
                 pos_audio_clear_sources();
-                objman_clear(objman_get_global());
+                objman_clear(objman_get_global()); asb_set_player_slot(-1);
                 int n = asw_load_to_global(p);
                 if (n <= 0) continue;
                 fprintf(stderr, "[level] Loaded ASW: %s (%d objects)\n", p, n);
@@ -1361,13 +1361,25 @@ static int level_scene_update(float dt)
                     jack->flags &= ~OBJ_FLAG_STATIC;
                     strncpy(jack->name, "JACK", sizeof(jack->name)-1);
                     obj_play_anim(jack, "OBJECT\\JACK\\STAND.AOA", 0);
-                    fprintf(stderr, "[level] Loaded JACKHALFACTION.AOB + STAND.AOA at (%.1f, %.1f, %.1f)\n",
-                            cx, cy, cz - 3.0f);
+                    /* Register as the script-visible player object */
+                    ObjectManager *gmgr = objman_get_global();
+                    for (int si = 0; si < MAX_OBJECTS; si++) {
+                        if (objman_get(gmgr, si) == jack) {
+                            asb_set_player_slot(si);
+                            break;
+                        }
+                    }
+                    fprintf(stderr, "[level] Jack slot=%d at (%.1f, %.1f, %.1f)\n",
+                            asb_get_player_slot(), cx, cy, cz - 3.0f);
                 }
                 // Restore original archive
                 snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[saved_ahf]);
                 game_ahf_load(load_name);
                 g_current_ahf = saved_ahf;
+                /* Re-run level scripts so API[14] captures the new player slot
+                   into frame_a[0] of each script. */
+                if (asb_get_player_slot() >= 0)
+                    level_reload_scripts();
             }
         }
         level_prev_j = 1;
@@ -1570,9 +1582,11 @@ static int level_scene_update(float dt)
                           cy >= z->min_y && cy <= z->max_y &&
                           cz >= z->min_z && cz <= z->max_z);
             if (inside && !in_zone[zi]) {
-                fprintf(stderr, "[level] entered zone[%d] '%s'\n", zi,
+                /* Placeholder: DC engine maps zone→event+arg via an internal table.
+                   Fire event=9/arg0=14 (enter-inside) for testing the dispatch chain. */
+                fprintf(stderr, "[level] entered zone[%d] '%s' → event=9/arg0=14\n", zi,
                         (z->label && *z->label) ? z->label : "(null)");
-                asb_manager_dispatch_all(&g_level_scripts, 9, asb_get_game_state(), 0);
+                asb_manager_dispatch_all(&g_level_scripts, 9, 14, 0);
             }
             in_zone[zi] = inside;
         }
@@ -1640,7 +1654,7 @@ static void level_scene_render(void)
 static void level_scene_shutdown(void)
 {
     kmySetPostRenderHook(NULL);
-    objman_clear(objman_get_global());
+    objman_clear(objman_get_global()); asb_set_player_slot(-1);
     asb_manager_clear(&g_level_scripts);
     level_inited = 0;
 }

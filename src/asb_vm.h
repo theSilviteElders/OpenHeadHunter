@@ -101,6 +101,10 @@ void     asb_push_ref(asb_script_t *s, const void *p);  /* push 64-bit pointer *
 /* Scene state (maintained by API[143]) */
 int           asb_get_game_state(void);
 
+/* Player object slot (set by level init, returned by API[14]) */
+void          asb_set_player_slot(int slot);
+int           asb_get_player_slot(void);
+
 /* Trigger zones (registered by API[480]) */
 typedef struct {
     const char *label;     /* pointer into script frame_b (valid while level loaded) */

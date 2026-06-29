@@ -1105,6 +1105,7 @@ static void level_reload_scripts(void)
 {
     asb_manager_clear(&g_level_scripts);
     asb_manager_init(&g_level_scripts);
+    asb_trigger_zones_reset();
     int n = game_ahf_entry_count();
     for (int i = 0; i < n; i++) {
         const char *p = game_ahf_entry_path(i);
@@ -1547,6 +1548,25 @@ static int level_scene_update(float dt)
 
 #undef GP_BTN
     objman_update_all(objman_get_global(), dt);
+
+    /* Fire trigger zone events when camera target enters a zone */
+    {
+        static int in_zone[ASB_MAX_TRIGGER_ZONES] = {0};
+        float cx = g_cam.target[0], cy = g_cam.target[1], cz = g_cam.target[2];
+        for (int zi = 0; zi < g_asb_trigger_zone_count; zi++) {
+            AsbTriggerZone *z = &g_asb_trigger_zones[zi];
+            int inside = (cx >= z->min_x && cx <= z->max_x &&
+                          cy >= z->min_y && cy <= z->max_y &&
+                          cz >= z->min_z && cz <= z->max_z);
+            if (inside && !in_zone[zi]) {
+                fprintf(stderr, "[level] entered zone[%d] '%s'\n", zi,
+                        (z->label && *z->label) ? z->label : "(null)");
+                asb_manager_dispatch_all(&g_level_scripts, 9, asb_get_game_state(), 0);
+            }
+            in_zone[zi] = inside;
+        }
+    }
+
     asb_manager_dispatch_all(&g_level_scripts, 0 /* EVENT_UPDATE */, 0, 0);
     asb_manager_execute_all(&g_level_scripts);
     return 1;

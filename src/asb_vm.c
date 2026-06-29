@@ -503,3 +503,8 @@ void asb_manager_clear(asb_manager_t *m)
     }
     m->count = 0;
 }
+
+void asb_trigger_zones_reset(void)
+{
+    g_asb_trigger_zone_count = 0;
+}

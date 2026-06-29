@@ -19,6 +19,17 @@ static int g_asb_game_state = 0;
 int asb_get_game_state(void) { return g_asb_game_state; }
 
 /* ------------------------------------------------------------------ */
+/* Trigger zones (registered by API[480] FUN_8c028afc on DC)          */
+/* ------------------------------------------------------------------ */
+
+/* Push order in scripts: ref, min_x, min_y, min_z, max_x, max_y, max_z
+ * DC convention: XZ is the ground plane; Y is ignored in 2D zone checks. */
+#define ASB_MAX_TRIGGER_ZONES 32
+
+AsbTriggerZone g_asb_trigger_zones[ASB_MAX_TRIGGER_ZONES];
+int            g_asb_trigger_zone_count = 0;
+
+/* ------------------------------------------------------------------ */
 /* API stub implementations                                           */
 /* ------------------------------------------------------------------ */
 
@@ -2573,15 +2584,27 @@ static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78 */
     asb_pop_ref(s);
 }
 
-static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc */
+static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  register_trigger_zone */
 {
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_ref(s);
+    /* Stack (push order): ref label, min_x, min_y, min_z, max_x, max_y, max_z
+     * Pop LIFO: max_z first, label last. */
+    float max_z = asb_pop_float(s);
+    float max_y = asb_pop_float(s);
+    float max_x = asb_pop_float(s);
+    float min_z = asb_pop_float(s);
+    float min_y = asb_pop_float(s);
+    float min_x = asb_pop_float(s);
+    const char *label = (const char *)asb_pop_ref(s);
+    if (g_asb_trigger_zone_count < ASB_MAX_TRIGGER_ZONES) {
+        AsbTriggerZone *z = &g_asb_trigger_zones[g_asb_trigger_zone_count++];
+        z->label = label;
+        z->min_x = min_x; z->min_y = min_y; z->min_z = min_z;
+        z->max_x = max_x; z->max_y = max_y; z->max_z = max_z;
+        fprintf(stderr, "[asb] zone[%d] '%s'  x=[%.0f,%.0f] z=[%.0f,%.0f]\n",
+                g_asb_trigger_zone_count - 1,
+                (label && *label) ? label : "(null)",
+                min_x, max_x, min_z, max_z);
+    }
 }
 
 static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80 */

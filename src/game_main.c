@@ -1143,8 +1143,19 @@ static void level_reload_scripts(void)
             memcpy(&op0,  sc->instr_buf,     4);
             memcpy(&arg0, sc->instr_buf + 4, 4);
             if (op0 == 0x07 && arg0 == 224) {
-                /* Level script: push 0 for API[224] to consume. */
+                /* Level script (class=0): push 0 for API[224] to consume. */
                 asb_push_int(sc, 0);
+            } else if (op0 == 0x00) {
+                /* Action script (class=1): DC scheduler pre-pushes float dt=0
+                   before startup; script's first PUSH_INT + CALL_API[386] then
+                   pops (int mode, float dt). */
+                uint32_t op1 = 0, arg1 = 0;
+                if (sc->instr_count >= 2) {
+                    memcpy(&op1,  sc->instr_buf + 8,  4);
+                    memcpy(&arg1, sc->instr_buf + 12, 4);
+                }
+                if (op1 == 0x07 && arg1 == 386)
+                    asb_push_float(sc, 0.0f);
             }
         }
 

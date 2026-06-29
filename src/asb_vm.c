@@ -107,19 +107,32 @@ asb_script_t *asb_script_load(const uint8_t *data, size_t size, const char *name
     s->raw_size = size;
 
     s->name         = name ? strdup(name) : NULL;
+    s->script_class = data1_size;   /* field2 doubles as script-class tag */
     s->instr_count  = instr_count;
     s->instr_buf    = s->raw_data + header_sz;
     s->data1_size   = data1_size;
     s->jumptable_count = jtable_count;
 
-    /* Frame A: mutable locals — zero-initialised heap buffer */
-    size_t frame_a_sz = data1_size > 0 ? data1_size : 256;
+    /* Scan instructions for the largest ADDR_A offset so frame_a is never too small.
+     * ADDR_A (0x22) pushes frame_a + operand; we need at least operand+4 bytes. */
+    uint32_t max_addr_a = 0;
+    for (uint32_t i = 0; i < instr_count; i++) {
+        uint32_t op, arg;
+        memcpy(&op,  s->raw_data + header_sz + i * 8,     4);
+        memcpy(&arg, s->raw_data + header_sz + i * 8 + 4, 4);
+        if (op == 0x22 && arg > max_addr_a)
+            max_addr_a = arg;
+    }
+    size_t frame_a_need = (size_t)max_addr_a + 4;
+    size_t frame_a_sz   = frame_a_need > 256 ? frame_a_need : 256;
+    if (data1_size > frame_a_sz) frame_a_sz = data1_size;
+
     s->frame_a = calloc(1, frame_a_sz);
     if (!s->frame_a) { free(s->raw_data); free(s->name); free(s); return NULL; }
     if (data1_size > 0)
         memcpy(s->frame_a, s->raw_data + header_sz + instrs_sz, data1_size);
 
-    /* Frame B: constant data (strings etc.) starts right after data1 */
+    /* Frame B: data section starts right after frame_a pre-init block */
     s->frame_b   = s->raw_data + header_sz + instrs_sz + data1_size;
 
     /* Jump table: at the very end of the file */

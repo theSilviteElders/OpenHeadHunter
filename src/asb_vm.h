@@ -30,15 +30,16 @@ extern "C" {
 typedef struct asb_script {
     /* Parsed script metadata */
     char     *name;          /* script name (owned, strdup'd) */
+    uint32_t  script_class;  /* header field2: 0=level, 1/35=action, 7=system, 36=DSO object */
 
     /* Instruction stream */
     uint32_t  instr_count;
     uint8_t  *instr_buf;     /* instr_count × 8 bytes {u32 op, u32 arg} */
 
     /* Data frames */
-    uint32_t  data1_size;
-    uint8_t  *frame_a;       /* mutable local variable frame (data1_size bytes, heap-alloc'd) */
-    uint8_t  *frame_b;       /* constant data (strings, etc.) — points into raw_data */
+    uint32_t  data1_size;    /* bytes of frame_a pre-initialiser in file (= script_class for DSOs) */
+    uint8_t  *frame_a;       /* mutable local variable frame (heap-alloc'd, zero-init + pre-init) */
+    uint8_t  *frame_b;       /* constant/mutable data (strings, runtime state) — points into raw_data */
 
     /* Jump table: {u32 event_type, u32 instr_index}  per entry */
     uint32_t  jumptable_count;

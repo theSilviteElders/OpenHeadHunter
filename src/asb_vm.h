@@ -101,6 +101,18 @@ void     asb_push_ref(asb_script_t *s, const void *p);  /* push 64-bit pointer *
 /* Scene state (maintained by API[143]) */
 int           asb_get_game_state(void);
 
+/* Trigger zones (registered by API[480]) */
+typedef struct {
+    const char *label;     /* pointer into script frame_b (valid while level loaded) */
+    float min_x, min_y, min_z;
+    float max_x, max_y, max_z;
+} AsbTriggerZone;
+
+#define ASB_MAX_TRIGGER_ZONES 32
+extern AsbTriggerZone g_asb_trigger_zones[ASB_MAX_TRIGGER_ZONES];
+extern int            g_asb_trigger_zone_count;
+void                  asb_trigger_zones_reset(void);
+
 /* Manager */
 void          asb_manager_init(asb_manager_t *m);
 asb_script_t *asb_manager_load(asb_manager_t *m, const uint8_t *data,

@@ -2049,9 +2049,9 @@ static void api_384(asb_script_t *s)   /* [384] FUN_8c02924c */
     (void)s; /* stub */
 }
 
-static void api_385(asb_script_t *s)   /* [385] FUN_8c027954 */
+static void api_385(asb_script_t *s)   /* [385] FUN_8c027954  pop_ref */
 {
-    (void)s; /* stub */
+    asb_pop_ref(s);
 }
 
 static void api_386(asb_script_t *s)   /* [386] FUN_8c027970 */
@@ -2060,9 +2060,9 @@ static void api_386(asb_script_t *s)   /* [386] FUN_8c027970 */
     asb_pop_float(s);
 }
 
-static void api_387(asb_script_t *s)   /* [387] FUN_8c0279a4 */
+static void api_387(asb_script_t *s)   /* [387] FUN_8c0279a4  push_int_1 */
 {
-    (void)s; /* stub */
+    asb_push_int(s, 1);
 }
 
 static void api_388(asb_script_t *s)   /* [388] FUN_8c0279ba  physics_op */

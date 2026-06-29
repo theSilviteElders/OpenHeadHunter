@@ -161,7 +161,10 @@ void asb_script_destroy(asb_script_t *s)
 int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
                         uint32_t arg0, uint32_t arg1)
 {
-    if (!s || !s->active) return 0;
+    if (!s) return 0;
+    /* Scripts may have finished their startup body (active==0) but still respond
+       to events via their jump table — allow dispatch unconditionally if a handler
+       exists, then reactivate the script for that handler's run. */
 
     for (uint32_t i = 0; i < s->jumptable_count; i++) {
         uint32_t ev, idx;
@@ -169,6 +172,7 @@ int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
         memcpy(&idx, s->jumptable + i * 8 + 4, 4);
         if (ev == event_type) {
             s->pc         = s->instr_buf + idx * 8;
+            s->active     = 1;
             s->event_arg0 = arg0;
             s->event_arg1 = arg1;
             s->yielded    = 0;
@@ -445,11 +449,8 @@ void asb_script_execute(asb_script_t *s)
             break;
 
         default:
-            /* Unknown opcode — log and skip */
-            fprintf(stderr, "[asb] unknown opcode 0x%02x at pc=%zu in '%s'\n",
-                    op,
-                    (size_t)(s->pc - s->instr_buf) / 8,
-                    s->name ? s->name : "?");
+            /* Opcodes above 0x24 are not in the DC switch table — silently NOP.
+               They appear as script-end markers after the last YIELD. */
             break;
         }
 

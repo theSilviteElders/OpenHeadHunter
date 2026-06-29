@@ -67,7 +67,7 @@ Complete milestones to make Headhunter fully playable on PC. Phases in recommend
 | ASW binary inspector (`tools/inspect_asw.py`) | ✅ | Standalone Python tool: object list, positions, type classification (GEO/POS/OMNI/2DOB), BSPG/BSPT/GBSP stats, tag histogram, JSON output, AHF direct loading |
 | AOA/AIA animation dump tool (`tools/dump_aoa.py`) | ✅ | Per-bone keyframe summary, CSV, JSON; AHF batch mode (`--all`) |
 | ADP ADPCM decode → wav export (`tools/adp_to_wav.py`) | ✅ | AICA ADPCM → 16-bit PCM WAV; single file or AHF batch; `--info` mode |
-| ASB script disassembler (start with Ghidra) | ❌ | |
+| ASB script disassembler (`tools/inspect_asb.py`) | ✅ | Interpreter confirmed via `FUN_8c0dc278` Ghidra analysis. 33 opcodes fully decoded (PUSH_INT/FLT, DEREF_INT/FLT, JMP_IF_Z, JMP, CALL_API, arithmetic, comparison, YIELD, ADDR_A/B, STORE, NOT etc). CALL_API dispatches via 619-entry function pointer table at DC `0x8C147D58`; disassembler annotates each call with the target `FUN_8cXXXXXX` address. list/disasm/stats/json modes. | |
 | Full-corpus tag fuzzer — enumerate every tag across all 531 AHF entries | ✅ | `tools/tag_fuzzer.py` — structural walk; 75 known tags confirmed, 20 new candidates found |
 
 #### Blender importer — known gaps
@@ -191,13 +191,18 @@ The game is data-driven by `.ASB` bytecode (objects, enemies, puzzles, cutscenes
 
 | Task | Done | Approach |
 |------|------|---------|
-| ASB magic/header format | ❌ | Hexdump + Ghidra string search |
-| Opcode table disassembly | ❌ | Find dispatch loop in `1ST_READ.BIN` via Ghidra output |
-| Interpreter loop | ❌ | Implement once opcode table known |
-| Script ↔ object system (spawn, kill, trigger) | ❌ | |
-| Script ↔ animation bindings | ❌ | |
-| Script ↔ audio bindings | ❌ | |
-| Script scheduler / coroutines | ❌ | |
+| ASB magic/header format | ✅ | magic=0x0244, header: {u32 magic, u32 instr_count, u32 data1_size, u32 jumptable_count}; frames A/B follow instructions; jump table at file end |
+| Opcode table disassembly | ✅ | 33 opcodes confirmed from FUN_8c0dc278 Ghidra output; full table in `tools/inspect_asb.py` |
+| Interpreter loop (`src/asb_vm.c`) | ✅ | Stack-based VM: asb_script_t struct, asb_script_load/dispatch/execute; event dispatch via jumptable; YIELD suspends correctly |
+| 619-entry CALL_API stub table (`src/asb_api.c`) | ✅ | All 619 stubs generated; 75 known implementations annotated; compiles clean |
+| API stack-signature scan (SH4 JSR scanner) | ✅ | Fixed SH4 scanner (PC-relative load formula was wrong); scanned all 193 unique APIs in S22_GS.AHF; fixed ~80 stubs with correct pop/push signatures; confirmed opcode table (0x00=PUSH_INT not NOP) |
+| Event-type dispatch arg0 push | ✅ | REVERTED: handlers use EVENT_ARG opcode (reads event_arg0 from script struct) — no pre-push needed. Jump table indices are 1-based; dispatch uses (idx-1)*8. |
+| Script startup fix: remove bogus event=1 dispatch | ✅ | `level_reload_scripts` no longer dispatches event=1 before execute_all; scripts run from instr 0 (startup code) as intended on DC |
+| Script ↔ object system (spawn, kill, trigger) | ❌ | Needs API[88] (spawn_object) wired to object.c / ahf_manager |
+| Script ↔ animation bindings | ❌ | Real anim-play API unknown; API[601] FUN_8c0946ec is just `DAT_8c150e54 = param` (global flag set, not anim) |
+| Script ↔ audio bindings | ❌ | Needs API[41] play_sound wired to audio64; DC FUN_8c0a12dc is a queue-counter loop, not direct ADP play |
+| Wire VM into game loop (load+dispatch per ASW/AHF) | ✅ | `level_reload_scripts()` in game_main.c:1103; per-frame dispatch at line 1508; `g_level_scripts` asb_manager_t at line 957 |
+| Script scheduler / coroutines | ~50% | YIELD + resume implemented; resume-on-specific-event (non-0/1 event types) needs event-type corpus analysis + trigger wiring |
 
 **Start Ghidra analysis of the ASB dispatcher in parallel with Phase 1.**
 
@@ -246,9 +251,9 @@ The game is data-driven by `.ASB` bytecode (objects, enemies, puzzles, cutscenes
 
 ### Phase 9 — Polish
 
-- Gamepad support (SDL already present; extend axis/button mapping)
-- Settings file (resolution, FOV, keybinds)
-- Frame-rate independence (game was 30 fps locked on DC)
+- ~~Gamepad support~~ ✅ SDL_GameController: analog sticks, triggers, buttons wired in both scenes (level + browser)
+- ~~Settings file~~ ✅ `headhunter.cfg` key=value: window_width/height, fov_degrees, vsync, ahf_index, starting_scene — loaded on startup, saved on exit
+- ~~Frame-rate independence~~ ✅ `camera_update(cam, dt)`: g_time accumulates real dt; FOV lerp uses `1-exp(-6.32*dt)` instead of fixed 10%/frame; dt already used everywhere else (pan, orbit, zoom, animation)
 - ~~Widescreen + aspect correction~~ ✅ SDL_WINDOWEVENT_SIZE_CHANGED updates `display_w/h` + `glViewport`; CTX_LIST ortho rebuilt in `kmRender`; `camera_apply` recomputes `cam->aspect` + projection from live window size each frame
 - Debug overlay (entity inspector, script trace, draw-call stats)
 

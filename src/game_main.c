@@ -1609,6 +1609,9 @@ int game_main_loop_tick(void)
 {
     // One-time init
     if (!g_scene_inited) {
+        g_current_ahf = g_config.ahf_index;
+        if (g_current_ahf < 0 || g_current_ahf >= g_ahf_count) g_current_ahf = 0;
+
         object_system_init();
         scene_manager_init();
         scene_register(SCENE_BROWSER, &(SceneDescriptor){

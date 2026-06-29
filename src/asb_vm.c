@@ -225,21 +225,35 @@ void asb_script_execute(asb_script_t *s)
         }
 
         /* ---- Control flow ---- */
-        case 0x05: { /* JMP_IF_Z  (operand = target instruction index) */
+        case 0x05: { /* JMP_IF_Z  (operand = 1-based target instruction index) */
             int32_t cond = asb_pop_int(s);
             if (cond == 0)
-                s->pc = s->instr_buf + (size_t)arg * 8 - 8; /* -8 before advance */
+                s->pc = s->instr_buf + (size_t)(arg - 1) * 8 - 8; /* -8 before advance */
             break;
         }
-        case 0x06: /* JMP */
-            s->pc = s->instr_buf + (size_t)arg * 8 - 8; /* -8 before advance */
+        case 0x06: /* JMP  (operand = 1-based target instruction index) */
+            s->pc = s->instr_buf + (size_t)(arg - 1) * 8 - 8; /* -8 before advance */
             break;
 
         /* ---- API call ---- */
         case 0x07: { /* CALL_API */
 #ifdef ASB_TRACE
-            fprintf(stderr, "[asb-trace] %s API[%u] stack=%d\n",
-                    s->name ? s->name : "?", arg, s->stack_top);
+            {
+                size_t pc_idx = (size_t)(s->pc - s->instr_buf) / 8;
+                fprintf(stderr, "[asb] %-28s @%4zu  API[%3u]  stk=%d [",
+                        s->name ? s->name : "?", pc_idx, arg, s->stack_top);
+                int show = s->stack_top < 6 ? s->stack_top : 6;
+                for (int _i = s->stack_top - show; _i < s->stack_top; _i++) {
+                    uint32_t v = (uint32_t)s->stack[_i];
+                    float fv; memcpy(&fv, &v, 4);
+                    /* print as both int and float */
+                    if (fv > -1e6f && fv < 1e6f && (fv != 0.0f || v == 0))
+                        fprintf(stderr, " %g", (double)fv);
+                    else
+                        fprintf(stderr, " %d", (int32_t)v);
+                }
+                fprintf(stderr, " ]\n");
+            }
 #endif
             if (arg < 619 && g_asb_api_table[arg])
                 g_asb_api_table[arg](s);
@@ -248,10 +262,26 @@ void asb_script_execute(asb_script_t *s)
             break;
         }
 
-        /* ---- Integer arithmetic ---- */
+        /* ---- Integer arithmetic ----
+         * On 64-bit hosts, ADDR_A/ADDR_B push 64-bit pointers.  INT_ADD is
+         * also used for pointer+offset arithmetic (e.g. array indexing into
+         * frame_a).  Detect which operand is a pointer by checking for high
+         * bits (> 32-bit), then sign-extend the integer offset. */
         case 0x08: { /* INT_ADD */
-            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
-            asb_push_int(s, a + b);
+            uint64_t bv = s->stack[--s->stack_top];
+            uint64_t av = s->stack[--s->stack_top];
+            uint64_t result;
+            if (bv >> 32) {
+                /* b is pointer, a is integer offset */
+                result = bv + (uint64_t)(int64_t)(int32_t)(uint32_t)av;
+            } else if (av >> 32) {
+                /* a is pointer, b is integer offset */
+                result = av + (uint64_t)(int64_t)(int32_t)(uint32_t)bv;
+            } else {
+                /* both are 32-bit integers */
+                result = (uint64_t)(uint32_t)((int32_t)(uint32_t)av + (int32_t)(uint32_t)bv);
+            }
+            s->stack[s->stack_top++] = result;
             break;
         }
         case 0x0a: { /* INT_MUL */
@@ -260,8 +290,16 @@ void asb_script_execute(asb_script_t *s)
             break;
         }
         case 0x0c: { /* INT_SUB */
-            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
-            asb_push_int(s, a - b);
+            uint64_t bv = s->stack[--s->stack_top];
+            uint64_t av = s->stack[--s->stack_top];
+            uint64_t result;
+            if (av >> 32) {
+                /* a is pointer, b is integer offset */
+                result = av - (uint64_t)(int64_t)(int32_t)(uint32_t)bv;
+            } else {
+                result = (uint64_t)(uint32_t)((int32_t)(uint32_t)av - (int32_t)(uint32_t)bv);
+            }
+            s->stack[s->stack_top++] = result;
             break;
         }
         case 0x0e: { /* RAND_INT: pop range, pop seed → push random */

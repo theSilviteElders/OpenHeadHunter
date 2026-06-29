@@ -1117,9 +1117,35 @@ static void level_reload_scripts(void)
     }
     if (g_level_scripts.count > 0) {
         fprintf(stderr, "[level] %d ASB script(s) loaded\n", g_level_scripts.count);
-        /* DC scripts run from instr 0 on load (startup / global init code).
-           Scripts that need explicit init use event=1 handler dispatched by
-           the game's object system, not the script manager itself. */
+
+        /* The DC script manager pre-pushes one value onto each script's stack
+           before the startup code runs:
+           - Level scripts (first instr = CALL_API 224): push 0 → consumed by
+             API[224] immediately.  The mode-check cascade after that is self-
+             contained: PUSH_INT 189 at instr 37 starts the first check, and
+             JMP_IF_Z lands on PUSH_INT 189 (instr 78) for the second check —
+             no ambient descriptor needed.
+           - DSO/object scripts (first two instrs = ADDR_A, STORE): push 0 as
+             the owning-object slot; STORE at instr 1 caches it into frame_a.
+           Jump targets in ASB bytecode are 1-based: the VM subtracts 1 before
+           computing the byte offset (see JMP/JMP_IF_Z cases in asb_vm.c). */
+        for (int si = 0; si < g_level_scripts.count; si++) {
+            asb_script_t *sc = g_level_scripts.scripts[si];
+            if (!sc || sc->instr_count < 2) continue;
+            uint32_t op0 = 0, arg0 = 0, op1 = 0;
+            memcpy(&op0,  sc->instr_buf,      4);
+            memcpy(&arg0, sc->instr_buf + 4,  4);
+            memcpy(&op1,  sc->instr_buf + 8,  4);
+            if (op0 == 0x07 && arg0 == 224) {
+                /* Level script: push 0 for API[224] to consume. */
+                asb_push_int(sc, 0);
+            } else if (op0 == 0x22 && op1 == 0x11) {
+                /* DSO/object script: push placeholder owning-object ref. */
+                asb_push_int(sc, 0);
+            }
+        }
+
+        /* DC scripts run from instr 0 on load (startup / global init code). */
         asb_manager_execute_all(&g_level_scripts);
     }
 }

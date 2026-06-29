@@ -176,12 +176,16 @@ static void api_029(asb_script_t *s)   /* [ 29] FUN_8c0219d4  get_object_ref */
 
 static void api_030(asb_script_t *s)   /* [ 30] FUN_8c021a0c */
 {
-    (void)s; /* stub */
+    /* DC: pop_int → lookup → push_int(result) */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_031(asb_script_t *s)   /* [ 31] FUN_8c021a34 */
 {
-    (void)s; /* stub */
+    /* DC: pop_int(id) → table search FUN_8c0568d8 → push_int(result) */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_032(asb_script_t *s)   /* [ 32] FUN_8c021a58  get_obj_state */
@@ -269,7 +273,9 @@ static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4 */
 
 static void api_048(asb_script_t *s)   /* [ 48] FUN_8c022004 */
 {
-    (void)s; /* stub */
+    /* DC: pop_int → FUN_8c0b6cc4 → push_int(result) */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330 */
@@ -419,7 +425,9 @@ static void api_076(asb_script_t *s)   /* [ 76] FUN_8c022466  push_null */
 
 static void api_077(asb_script_t *s)   /* [ 77] FUN_8c022480 */
 {
-    (void)s; /* stub */
+    /* DC: pop_float → FUN_8c1243b8 → push_float(result) */
+    asb_pop_float(s);
+    asb_push_float(s, 0.0f);
 }
 
 static void api_078(asb_script_t *s)   /* [ 78] FUN_8c0224b0 */
@@ -858,7 +866,9 @@ static void api_159(asb_script_t *s)   /* [159] FUN_8c022b04 */
 
 static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0 */
 {
-    (void)s; /* stub */
+    /* DC: pop_ref → lookup → push_int(result) */
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
 static void api_161(asb_script_t *s)   /* [161] FUN_8c023d48 */
@@ -1258,7 +1268,9 @@ static void api_237(asb_script_t *s)   /* [237] FUN_8c0260f4 */
 
 static void api_238(asb_script_t *s)   /* [238] FUN_8c0250f8 */
 {
-    (void)s; /* stub */
+    /* DC: pop_ref → FUN_8c095930 → push_int(result) */
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
 static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c */
@@ -1798,17 +1810,23 @@ static void api_341(asb_script_t *s)   /* [341] FUN_8c026f8c */
 
 static void api_342(asb_script_t *s)   /* [342] FUN_8c026fc8 */
 {
-    (void)s; /* stub */
+    /* DC: pop_int → side-effect call (FUN_8c07100c flag=0) → push_int(R0) */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_343(asb_script_t *s)   /* [343] FUN_8c026ffc */
 {
-    (void)s; /* stub */
+    /* DC: pop_int → side-effect call (FUN_8c07100c flag=0x10) → push_int(R0) */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_344(asb_script_t *s)   /* [344] FUN_8c027030 */
 {
-    (void)s; /* stub */
+    /* DC: pop_int(id) → table search FUN_8c055554 → push_int(result) */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_345(asb_script_t *s)   /* [345] FUN_8c027060 */
@@ -1929,7 +1947,8 @@ static void api_366(asb_script_t *s)   /* [366] FUN_8c027570  get_id_from_ref */
 
 static void api_367(asb_script_t *s)   /* [367] FUN_8c0275a4 */
 {
-    (void)s; /* stub */
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
 static void api_368(asb_script_t *s)   /* [368] FUN_8c0275d8 */
@@ -3116,7 +3135,9 @@ static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974 */
 
 static void api_597(asb_script_t *s)   /* [597] FUN_8c02a9ec */
 {
-    (void)s; /* stub */
+    /* DC: pop_ref → alloc/init resource (FUN_8c0e3d6c) → push_int(handle) */
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
 static void api_598(asb_script_t *s)   /* [598] FUN_8c02aa38 */

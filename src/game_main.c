@@ -1132,8 +1132,8 @@ static void level_reload_scripts(void)
              contained: PUSH_INT 189 at instr 37 starts the first check, and
              JMP_IF_Z lands on PUSH_INT 189 (instr 78) for the second check —
              no ambient descriptor needed.
-           Jump targets in ASB bytecode are 1-based: the VM subtracts 1 before
-           computing the byte offset (see JMP/JMP_IF_Z cases in asb_vm.c). */
+           Jump targets in ASB bytecode are 1-based (both JMP/JMP_IF_Z operands
+           and jump-table entry indices); the VM subtracts 1 in all cases. */
         for (int si = 0; si < g_level_scripts.count; si++) {
             asb_script_t *sc = g_level_scripts.scripts[si];
             if (!sc || sc->instr_count < 2) continue;

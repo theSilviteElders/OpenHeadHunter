@@ -171,16 +171,15 @@ int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
         memcpy(&ev,  s->jumptable + i * 8,     4);
         memcpy(&idx, s->jumptable + i * 8 + 4, 4);
         if (ev == event_type) {
-            s->pc         = s->instr_buf + idx * 8;
+            /* Jump table indices are 1-based (same convention as JMP/JMP_IF_Z
+               operands).  Subtract 1 to get 0-based instruction index.
+               Handlers read event args via EVENT_ARG opcode (reads event_arg0
+               stored in the script struct), so no pre-push is needed. */
+            s->pc         = s->instr_buf + (idx - 1) * 8;
             s->active     = 1;
             s->event_arg0 = arg0;
             s->event_arg1 = arg1;
             s->yielded    = 0;
-            /* DC dispatcher pre-pushes arg0 for non-update/init events.
-               Confirmed by S22_GS.ASB handlers 0x09/0x13/0x18/0x1e which
-               start with PUSH_INT N; INT_EQ — needing arg0 already on stack. */
-            if (event_type >= 2)
-                asb_push_int(s, (int32_t)arg0);
             return 1;
         }
     }

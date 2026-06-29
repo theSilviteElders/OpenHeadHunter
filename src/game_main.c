@@ -967,6 +967,7 @@ static int level_prev_n = 0;
 static int level_prev_o = 0;
 static int level_prev_s = 0;
 static int level_prev_p = 0;
+static int level_prev_5 = 0;
 static int g_show_markers = 0;
 static int level_sound_ch = -1;
 static int level_sound_index = 0;
@@ -1478,6 +1479,18 @@ static int level_scene_update(float dt)
         level_prev_s = 1;
     } else {
         level_prev_s = 0;
+    }
+
+    // 5 — dispatch test event=9 (state 8) to all level scripts
+    if (g_input.keys[SDL_SCANCODE_5]) {
+        if (!level_prev_5) {
+            fprintf(stderr, "[level] test: dispatch event=9 arg0=8 (cur state=%d)\n",
+                    asb_get_game_state());
+            asb_manager_dispatch_all(&g_level_scripts, 9, 8, 0);
+        }
+        level_prev_5 = 1;
+    } else {
+        level_prev_5 = 0;
     }
 
     // P — save screenshot

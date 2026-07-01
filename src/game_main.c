@@ -1164,6 +1164,64 @@ static void level_reload_scripts(void)
     }
 }
 
+/* Spawn or re-spawn Jack (player character) from HERO.AHF at the scene center.
+   Returns 1 on success; restores previously loaded AHF on both success and failure. */
+static int level_spawn_jack(void)
+{
+    int saved_ahf = g_current_ahf;
+    char load_name[256];
+    snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[5]); /* HERO.AHF */
+    if (!game_ahf_load(load_name)) return 0;
+    g_current_ahf = 5;
+
+    ObjectManager *mgr = objman_get_global();
+    /* Compute centroid of non-Jack active objects for a reasonable spawn point */
+    float cx = 0, cy = 0, cz = 0;
+    int valid = 0;
+    int cnt = objman_count(mgr);
+    for (int i = 0; i < MAX_OBJECTS && i < cnt; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
+        if (strcasecmp(o->name, "JackHalfAction") == 0) continue;
+        cx += o->pos[0]; cy += o->pos[1]; cz += o->pos[2];
+        valid++;
+    }
+    if (valid > 0) { cx /= valid; cy /= valid; cz /= valid; }
+
+    /* Remove old Jack if present */
+    for (int i = 0; i < MAX_OBJECTS && i < cnt; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (o && strcasecmp(o->name, "JackHalfAction") == 0) {
+            objman_free(mgr, o);
+            break;
+        }
+    }
+
+    GameObject *jack = objman_create_from_aob(mgr,
+        "OBJECT\\JACK\\JACKHALFACTION.AOB", cx, cy, cz - 3.0f, 1.0f);
+    int ok = 0;
+    if (jack) {
+        jack->flags &= ~OBJ_FLAG_STATIC;
+        strncpy(jack->name, "JackHalfAction", sizeof(jack->name)-1);
+        obj_play_anim(jack, "OBJECT\\JACK\\STAND.AOA", 0);
+        for (int si = 0; si < MAX_OBJECTS; si++) {
+            if (objman_get(objman_get_global(), si) == jack) {
+                asb_set_player_slot(si);
+                break;
+            }
+        }
+        fprintf(stderr, "[level] Jack slot=%d at (%.1f,%.1f,%.1f)\n",
+                asb_get_player_slot(), cx, cy, cz - 3.0f);
+        ok = 1;
+    }
+
+    /* Restore level archive */
+    snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[saved_ahf]);
+    game_ahf_load(load_name);
+    g_current_ahf = saved_ahf;
+    return ok;
+}
+
 /* Spawn NPC enemies by parsing ENEMYPROFILES PPF files in the current AHF.
    Called after level_reload_scripts() as a PC-side fallback for the DC action
    script NPC placement (API[368]/[371]) that can't run without DC runtime ptrs. */
@@ -1299,6 +1357,10 @@ static int level_scene_init(void)
     level_reload_scripts();
     level_spawn_enemies();  /* NPC placement fallback (DC action script can't run) */
 
+    /* Auto-spawn Jack; re-run scripts so API[14] captures his slot */
+    if (level_spawn_jack() && asb_get_player_slot() >= 0)
+        level_reload_scripts();
+
     // Compute bounding box and frame camera on loaded objects
     camera_init(&g_cam);
     camera_set_active(&g_cam);
@@ -1410,50 +1472,11 @@ static int level_scene_update(float dt)
         level_prev_f = 0;
     }
 
-    // J — load JACK.AOB from HERO.AHF into the level scene
+    // J — re-spawn Jack from HERO.AHF at scene center, re-run scripts
     if (g_input.keys[SDL_SCANCODE_J]) {
         if (!level_prev_j) {
-            int saved_ahf = g_current_ahf;
-            char load_name[256];
-            snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[5]); // HERO.AHF
-            if (game_ahf_load(load_name)) {
-                g_current_ahf = 5;
-                ObjectManager *mgr = objman_get_global();
-                float cx = 0, cy = 0, cz = 0;
-                int oc = objman_count(mgr), valid = 0;
-                for (int oi = 0; oi < MAX_OBJECTS && oi < oc; oi++) {
-                    GameObject *o = objman_get(mgr, oi);
-                    if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
-                    cx += o->pos[0]; cy += o->pos[1]; cz += o->pos[2];
-                    valid++;
-                }
-                if (valid > 0) { cx /= valid; cy /= valid; cz /= valid; }
-                GameObject *jack = objman_create_from_aob(mgr,
-                    "OBJECT\\JACK\\JACKHALFACTION.AOB", cx, cy, cz - 3.0f, 1.0f);
-                if (jack) {
-                    jack->flags &= ~OBJ_FLAG_STATIC;
-                    strncpy(jack->name, "JackHalfAction", sizeof(jack->name)-1);
-                    obj_play_anim(jack, "OBJECT\\JACK\\STAND.AOA", 0);
-                    /* Register as the script-visible player object */
-                    ObjectManager *gmgr = objman_get_global();
-                    for (int si = 0; si < MAX_OBJECTS; si++) {
-                        if (objman_get(gmgr, si) == jack) {
-                            asb_set_player_slot(si);
-                            break;
-                        }
-                    }
-                    fprintf(stderr, "[level] Jack slot=%d at (%.1f, %.1f, %.1f)\n",
-                            asb_get_player_slot(), cx, cy, cz - 3.0f);
-                }
-                // Restore original archive
-                snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[saved_ahf]);
-                game_ahf_load(load_name);
-                g_current_ahf = saved_ahf;
-                /* Re-run level scripts so API[14] captures the new player slot
-                   into frame_a[0] of each script. */
-                if (asb_get_player_slot() >= 0)
-                    level_reload_scripts();
-            }
+            if (level_spawn_jack() && asb_get_player_slot() >= 0)
+                level_reload_scripts();
         }
         level_prev_j = 1;
     } else {

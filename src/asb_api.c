@@ -237,8 +237,14 @@ static void api_027(asb_script_t *s)   /* [ 27] FUN_8c021970 */
 static void api_028(asb_script_t *s)   /* [ 28] FUN_8c021990  get_object_or_player */
 {
     int32_t slot = asb_pop_int(s);
-    /* slot -1 = player (not yet implemented); any other slot → object ptr */
-    GameObject *obj = (slot < 0) ? NULL : objman_get(objman_get_global(), slot);
+    /* slot -1 = player object; any other slot → objman[slot] */
+    GameObject *obj;
+    if (slot < 0) {
+        int ps = asb_get_player_slot();
+        obj = (ps >= 0) ? objman_get(objman_get_global(), ps) : NULL;
+    } else {
+        obj = objman_get(objman_get_global(), slot);
+    }
     asb_push_ref(s, obj);
 }
 

@@ -195,13 +195,24 @@ static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  play_animation */
     }
     if (!obj->anim || !name) return;
 
-    /* Find clip index by case-insensitive substring match on clip->name */
+    /* Find clip: exact match first, then substring match as fallback */
     int found = -1;
     for (int i = 0; i < obj->anim->clip_count; i++) {
         if (strncasecmp(obj->anim->clips[i].name, name, 63) == 0) {
-            found = i;
-            break;
+            found = i; break;
         }
+    }
+    if (found < 0) {
+        /* Substring match: accept if clip name contains requested name or vice versa */
+        for (int i = 0; i < obj->anim->clip_count; i++) {
+            const char *cn = obj->anim->clips[i].name;
+            if (strcasestr(cn, name) || strcasestr(name, cn)) {
+                found = i; break;
+            }
+        }
+        if (found >= 0)
+            fprintf(stderr, "[asb] play_anim: '%s' → fuzzy match '%s' on obj %d\n",
+                    name, obj->anim->clips[found].name, handle);
     }
     if (found < 0) {
         fprintf(stderr, "[asb] play_anim: clip '%s' not found on obj %d "
@@ -2004,11 +2015,27 @@ static void api_365(asb_script_t *s)   /* [365] FUN_8c027498  push_minus1 */
 
 static void api_366(asb_script_t *s)   /* [366] FUN_8c027570  get_id_from_ref */
 {
-    GameObject *obj = (GameObject*)asb_pop_ref(s);
-    if (!obj) { asb_push_int(s, -1); return; }
+    void *ref = asb_pop_ref(s);
+    if (!ref) { asb_push_int(s, -1); return; }
     ObjectManager *mgr = objman_get_global();
+    /* First: try pointer identity match (DC runtime object pointers) */
     for (int i = 0; i < mgr->count; i++) {
-        if (mgr->slots[i] == obj) { asb_push_int(s, i); return; }
+        if ((void*)mgr->slots[i] == ref) { asb_push_int(s, i); return; }
+    }
+    /* Second: try name-based lookup (string pointer from frame_b string area) */
+    const char *name = (const char *)ref;
+    int valid = 1;
+    for (int j = 0; j < 64 && name[j]; j++) {
+        unsigned char c = (unsigned char)name[j];
+        if (c < 0x20 || c > 0x7e) { valid = 0; break; }
+    }
+    if (valid && name[0]) {
+        for (int i = 0; i < mgr->count; i++) {
+            if (mgr->slots[i] && strncasecmp(mgr->slots[i]->name, name, 63) == 0) {
+                asb_push_int(s, i);
+                return;
+            }
+        }
     }
     asb_push_int(s, -1);
 }

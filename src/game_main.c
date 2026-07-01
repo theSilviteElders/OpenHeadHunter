@@ -1164,6 +1164,76 @@ static void level_reload_scripts(void)
     }
 }
 
+/* Spawn NPC enemies by parsing ENEMYPROFILES PPF files in the current AHF.
+   Called after level_reload_scripts() as a PC-side fallback for the DC action
+   script NPC placement (API[368]/[371]) that can't run without DC runtime ptrs. */
+static void level_spawn_enemies(void)
+{
+    /* First pass: find character model + animation paths in current AHF */
+    char aob_path[256] = {0};
+    char aoa_path[256] = {0};
+    int n = game_ahf_entry_count();
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        const char *fn = strrchr(p, '\\');
+        if (!fn) fn = p; else fn++;
+        if (!aob_path[0] && strcasecmp(fn, "PUBERTBIKER.AOB") == 0)
+            strncpy(aob_path, p, sizeof(aob_path)-1);
+        if (!aoa_path[0] && strcasecmp(fn, "FAT_STAND.AOA") == 0)
+            strncpy(aoa_path, p, sizeof(aoa_path)-1);
+    }
+    if (!aob_path[0]) return;  /* No PUBERTBIKER in this AHF — skip */
+
+    ObjectManager *mgr = objman_get_global();
+    int spawned = 0;
+
+    /* Second pass: parse PPF enemy profiles for spawn positions */
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        const char *fn = strrchr(p, '\\');
+        if (!fn) fn = p; else fn++;
+        int flen = (int)strlen(fn);
+        if (flen < 5 || strcasecmp(fn + flen - 4, ".PPF") != 0) continue;
+        /* Only use level-specific profiles (skip DEFAULTBIKER.PPF template) */
+        if (strncasecmp(fn, "DEFAULT", 7) == 0) continue;
+        if (!game_ahf_find_entry(p)) continue;
+
+        const char *data = (const char *)game_ahf_entry_data();
+        int size = game_ahf_entry_size();
+        if (!data || size < 20) continue;
+
+        /* Parse: find first "8 1 , 0 , X , 0 , Z" movement command */
+        float sx = 0.0f, sz = 0.0f;
+        int got = 0;
+        for (int j = 0; j < size - 20 && !got; j++) {
+            if (data[j] != '8' || data[j+1] != ' ') continue;
+            int a, b, x, c, z;
+            if (sscanf(data + j, "8 %d , %d , %d , %d , %d",
+                       &a, &b, &x, &c, &z) == 5 && x > 1000) {
+                sx = (float)x;
+                sz = (float)z;
+                got = 1;
+            }
+        }
+        if (!got) continue;
+
+        float sy = 624.0f;  /* S22_GS floor height from GASSTATION.APT */
+        GameObject *enemy = objman_create_from_aob(mgr, aob_path, sx, sy, sz, 1.0f);
+        if (!enemy) continue;
+        enemy->flags &= ~OBJ_FLAG_STATIC;
+        snprintf(enemy->name, sizeof(enemy->name), "PubertBiker%d", spawned);
+        if (aoa_path[0])
+            obj_play_anim(enemy, aoa_path, 0);
+        fprintf(stderr, "[level] spawn enemy[%d] '%.14s' at (%.0f,%.0f,%.0f) anim=%s\n",
+                spawned, fn, sx, sy, sz, enemy->anim ? "OK" : "NONE");
+        spawned++;
+    }
+    if (spawned)
+        fprintf(stderr, "[level] %d NPC(s) placed from PPF profiles\n", spawned);
+}
+
 static int level_scene_init(void)
 {
     kmySetWindowTitle("Headhunter PC [Level Browser]");
@@ -1227,6 +1297,7 @@ static int level_scene_init(void)
     start_ambient_loops();
 
     level_reload_scripts();
+    level_spawn_enemies();  /* NPC placement fallback (DC action script can't run) */
 
     // Compute bounding box and frame camera on loaded objects
     camera_init(&g_cam);
@@ -1288,6 +1359,8 @@ static int level_scene_update(float dt)
                 if (n <= 0) continue;
                 fprintf(stderr, "[level] Loaded ASW: %s (%d objects)\n", p, n);
                 start_ambient_loops();
+                level_reload_scripts();
+                level_spawn_enemies();
                 level_frame_camera(&g_cam);
                 break;
             }
@@ -1359,7 +1432,7 @@ static int level_scene_update(float dt)
                     "OBJECT\\JACK\\JACKHALFACTION.AOB", cx, cy, cz - 3.0f, 1.0f);
                 if (jack) {
                     jack->flags &= ~OBJ_FLAG_STATIC;
-                    strncpy(jack->name, "JACK", sizeof(jack->name)-1);
+                    strncpy(jack->name, "JackHalfAction", sizeof(jack->name)-1);
                     obj_play_anim(jack, "OBJECT\\JACK\\STAND.AOA", 0);
                     /* Register as the script-visible player object */
                     ObjectManager *gmgr = objman_get_global();

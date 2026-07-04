@@ -17,16 +17,19 @@ const char *VERT_SRC =
     "uniform mat4 uMVP;\n"
     "out vec2  vUV;\n"
     "out vec4  vColour;\n"
+    "out vec3  vPos;\n"
     "void main() {\n"
     "    gl_Position = uMVP * vec4(aPos, 1.0);\n"
     "    vUV     = aUV;\n"
     "    vColour = aColour;\n"
+    "    vPos    = aPos;\n"
     "}\n";
 
 const char *FRAG_SRC =
     "#version 330 core\n"
     "in  vec2  vUV;\n"
     "in  vec4  vColour;\n"
+    "in  vec3  vPos;\n"
     "out vec4  fragColour;\n"
     "uniform sampler2D uTex;\n"
     "uniform int       uHasTexture;\n"
@@ -35,7 +38,17 @@ const char *FRAG_SRC =
     "    vec4 base = vColour * uColour;\n"
     "    if (uHasTexture != 0)\n"
     "        base *= texture(uTex, vUV);\n"
-    "    fragColour = base;\n"
+    /* flat normal from screen-space derivatives of world pos */
+    "    vec3 dx = dFdx(vPos);\n"
+    "    vec3 dy = dFdy(vPos);\n"
+    "    vec3 N  = normalize(cross(dx, dy));\n"
+    /* key light from upper-front-right, fill light from behind */
+    "    vec3 L1 = normalize(vec3(0.4, 0.8, 0.6));\n"
+    "    vec3 L2 = normalize(vec3(-0.2, -0.3, -1.0));\n"
+    "    float diff = 0.55 * max(dot(N, L1), 0.0)\n"
+    "               + 0.15 * max(dot(N, L2), 0.0)\n"
+    "               + 0.30;\n"  /* ambient */
+    "    fragColour = vec4(base.rgb * diff, base.a);\n"
     "}\n";
 
 const char *FRAG_WIRE_SRC =

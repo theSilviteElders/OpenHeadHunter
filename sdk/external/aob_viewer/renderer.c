@@ -364,9 +364,10 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
             for (int i = 0; i < model->n_bones; i++) {
                 const aob_bone_t *b = &model->bones[i];
                 if (b->slot < 0) continue;
-                pts[k*3+0] = b->m[3];   /* translation X (3x4 row-major col 3) */
-                pts[k*3+1] = b->m[7];   /* translation Y */
-                pts[k*3+2] = b->m[11];  /* translation Z */
+                /* bone translations already rotated in parse_tagstream if needed */
+                pts[k*3+0] = b->m[3];
+                pts[k*3+1] = b->m[7];
+                pts[k*3+2] = b->m[11];
                 k++;
             }
             glGenVertexArrays(1, &scene->bone_vao);
@@ -384,9 +385,81 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
         }
     }
 
-    printf("renderer_upload: %d meshes, fallback=%d (%d verts, %d idx), %d bone joints\n",
+    /* Proximity edges VBO for mode 5 */
+    if (model->n_prox_edges > 0) {
+        int npe = model->n_prox_edges;
+        float *pbuf = (float *)malloc((size_t)(npe * 6) * sizeof(float));
+        if (pbuf) {
+            for (int i = 0; i < npe; i++) {
+                int a = model->prox_edges[i][0];
+                int b = model->prox_edges[i][1];
+                pbuf[i*6+0] = model->all_vertices[a].x;
+                pbuf[i*6+1] = model->all_vertices[a].y;
+                pbuf[i*6+2] = model->all_vertices[a].z;
+                pbuf[i*6+3] = model->all_vertices[b].x;
+                pbuf[i*6+4] = model->all_vertices[b].y;
+                pbuf[i*6+5] = model->all_vertices[b].z;
+            }
+            glGenVertexArrays(1, &scene->prox_vao);
+            glGenBuffers(1, &scene->prox_vbo);
+            glBindVertexArray(scene->prox_vao);
+            glBindBuffer(GL_ARRAY_BUFFER, scene->prox_vbo);
+            glBufferData(GL_ARRAY_BUFFER,
+                         (GLsizeiptr)(npe * 6 * sizeof(float)),
+                         pbuf, GL_STATIC_DRAW);
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE,
+                                  3 * sizeof(float), (void*)0);
+            glBindVertexArray(0);
+            scene->prox_n_verts = npe * 2;
+            free(pbuf);
+        }
+    }
+
+    /* Proximity triangles (flat-shaded solid for mode 5) — carries UV +
+     * vertex colour (from the representative UV/ARGB stashed onto each raw
+     * POIN vertex by build_draw_verts) so the real texture can be tested
+     * on the brute-force reconstructed geometry. */
+    if (model->n_prox_tris > 0) {
+        int nt = model->n_prox_tris;
+        gl_vert_t *tbuf = (gl_vert_t *)malloc((size_t)(nt * 3) * sizeof(gl_vert_t));
+        if (tbuf) {
+            for (int i = 0; i < nt; i++) {
+                for (int v = 0; v < 3; v++) {
+                    int idx = model->prox_tris[i][v];
+                    const aob_vertex_t *sv = &model->all_vertices[idx];
+                    gl_vert_t *dv = &tbuf[i*3 + v];
+                    dv->x = sv->x; dv->y = sv->y; dv->z = sv->z;
+                    dv->u = sv->u; dv->v = sv->v;
+                    argb_to_rgba(sv->argb, &dv->r, &dv->g, &dv->b, &dv->a);
+                }
+            }
+            glGenVertexArrays(1, &scene->prox_tri_vao);
+            glGenBuffers(1, &scene->prox_tri_vbo);
+            glBindVertexArray(scene->prox_tri_vao);
+            glBindBuffer(GL_ARRAY_BUFFER, scene->prox_tri_vbo);
+            glBufferData(GL_ARRAY_BUFFER,
+                         (GLsizeiptr)(nt * 3 * sizeof(gl_vert_t)),
+                         tbuf, GL_STATIC_DRAW);
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE,
+                                  sizeof(gl_vert_t), (void*)0);
+            glEnableVertexAttribArray(1);
+            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE,
+                                  sizeof(gl_vert_t), (void*)(3*sizeof(float)));
+            glEnableVertexAttribArray(2);
+            glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE,
+                                  sizeof(gl_vert_t), (void*)(5*sizeof(float)));
+            glBindVertexArray(0);
+            scene->prox_tri_n_verts = nt * 3;
+            free(tbuf);
+        }
+    }
+
+    printf("renderer_upload: %d meshes, fallback=%d (%d verts, %d idx), %d bone joints, draw_verts=%d surf_ranges=%d prox_edges=%d\n",
            scene->n_meshes, scene->has_fallback,
-           model->total_vertices, model->total_indices, scene->bone_count);
+           model->total_vertices, model->total_indices, scene->bone_count,
+           model->n_draw_verts, scene->n_surf_ranges, model->n_prox_edges);
     return 1;
 }
 
@@ -411,6 +484,14 @@ void renderer_free(aob_scene_t *scene)
         glDeleteVertexArrays(1, &scene->points_vao);
         glDeleteBuffers(1, &scene->points_vbo);
     }
+    if (scene->prox_vao) {
+        glDeleteVertexArrays(1, &scene->prox_vao);
+        glDeleteBuffers(1, &scene->prox_vbo);
+    }
+    if (scene->prox_tri_vao) {
+        glDeleteVertexArrays(1, &scene->prox_tri_vao);
+        glDeleteBuffers(1, &scene->prox_tri_vbo);
+    }
     if (scene->fallback_texture_id)
         glDeleteTextures(1, &scene->fallback_texture_id);
     /* Free per-surface texture IDs, avoiding double-free for shared textures */
@@ -426,6 +507,55 @@ void renderer_free(aob_scene_t *scene)
 }
 
 /* ── Draw ────────────────────────────────────────────────────────────────── */
+
+void renderer_draw_proximity(const aob_scene_t *scene, unsigned int main_shader,
+                             unsigned int flat_shader, const float mvp[16])
+{
+    /* Solid pass: flat-lit proximity triangles using main shader.
+     * Test-fits the model's real texture onto the brute-force reconstructed
+     * geometry using the representative UV stashed per raw vertex. */
+    if (scene->prox_tri_vao && scene->prox_tri_n_verts > 0) {
+        glUseProgram(main_shader);
+        int loc = glGetUniformLocation(main_shader, "uMVP");
+        if (loc >= 0) glUniformMatrix4fv(loc, 1, GL_FALSE, mvp);
+        float white[4] = {1,1,1,1};
+        int cloc = glGetUniformLocation(main_shader, "uColour");
+        if (cloc >= 0) glUniform4fv(cloc, 1, white);
+
+        int tex_loc = glGetUniformLocation(main_shader, "uHasTexture");
+        int tunit_loc = glGetUniformLocation(main_shader, "uTex");
+        unsigned int tid = scene->fallback_texture_id;
+        if (!tid && scene->n_surf_ranges > 0) tid = scene->surf_ranges[0].texture_id;
+        if (tid) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, tid);
+            if (tunit_loc >= 0) glUniform1i(tunit_loc, 0);
+            if (tex_loc   >= 0) glUniform1i(tex_loc, 1);
+        } else if (tex_loc >= 0) {
+            glUniform1i(tex_loc, 0);
+        }
+
+        glDisable(GL_CULL_FACE);
+        glBindVertexArray(scene->prox_tri_vao);
+        glDrawArrays(GL_TRIANGLES, 0, scene->prox_tri_n_verts);
+        glBindVertexArray(0);
+        if (tid) glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
+    /* Edge overlay: yellow wireframe from kNN edges */
+    if (scene->prox_vao && scene->prox_n_verts > 0) {
+        glUseProgram(flat_shader);
+        int loc = glGetUniformLocation(flat_shader, "uMVP");
+        if (loc >= 0) glUniformMatrix4fv(loc, 1, GL_FALSE, mvp);
+        float yellow[4] = {1.0f, 0.85f, 0.0f, 0.5f};
+        int cloc = glGetUniformLocation(flat_shader, "uColour");
+        if (cloc >= 0) glUniform4fv(cloc, 1, yellow);
+        glBindVertexArray(scene->prox_vao);
+        glLineWidth(1.0f);
+        glDrawArrays(GL_LINES, 0, scene->prox_n_verts);
+        glBindVertexArray(0);
+    }
+}
 
 void renderer_draw(const aob_scene_t *scene, unsigned int shader,
                    const float mvp[16])
@@ -459,8 +589,7 @@ void renderer_draw(const aob_scene_t *scene, unsigned int shader,
         if (cloc >= 0) glUniform4fv(cloc, 1, white);
         int tunit_loc = glGetUniformLocation(shader, "uTex");
 
-        glEnable(GL_CULL_FACE);
-        glFrontFace(GL_CW);
+        glDisable(GL_CULL_FACE);
         glBindVertexArray(scene->fallback_vao);
 
         if (scene->n_surf_ranges > 0) {
@@ -507,7 +636,6 @@ void renderer_draw(const aob_scene_t *scene, unsigned int shader,
                 glBindTexture(GL_TEXTURE_2D, 0);
         }
 
-        glDisable(GL_CULL_FACE);
     }
     glBindVertexArray(0);
 }

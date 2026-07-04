@@ -99,8 +99,9 @@ static void handle_events(app_t *app)
             case SDLK_2: app->view_mode = 2; break;
             case SDLK_3: app->view_mode = 3; break;
             case SDLK_4: app->view_mode = 4; break;
+            case SDLK_5: app->view_mode = 5; break;
             case SDLK_w:
-                app->view_mode = (app->view_mode % 4) + 1; break;
+                app->view_mode = (app->view_mode % 5) + 1; break;
             case SDLK_b:
                 app->show_bones = !app->show_bones; break;
             case SDLK_l:
@@ -202,8 +203,13 @@ static void render(app_t *app)
                                  app->ring_size);
     }
 
-    /* Modes 1–2: vertex points (POIN) — not in solid mode 3 */
-    if (app->view_mode != 3) {
+    /* Mode 5: brute-force proximity solid + edge overlay */
+    if (app->view_mode == 5) {
+        renderer_draw_proximity(&app->scene, app->shader_main, app->shader_bone, mvp);
+    }
+
+    /* Modes 1,2,4: vertex points — not in solid (3) or proximity solid (5) */
+    if (app->view_mode != 3 && app->view_mode != 5) {
         glUseProgram(app->shader_bone);
         renderer_draw_points(&app->scene, app->shader_bone, mvp);
     }
@@ -273,11 +279,14 @@ int main(int argc, char *argv[])
     /* Optional flags */
     const char *save_path  = NULL;
     int         force_labels = 0;
+    int force_mode = 0;
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--save") == 0 && i + 1 < argc)
             save_path = argv[++i];
         else if (strcmp(argv[i], "--labels") == 0)
             force_labels = 1;
+        else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc)
+            force_mode = atoi(argv[++i]);
     }
 
     /* ── SDL2 init ── */
@@ -328,7 +337,7 @@ int main(int argc, char *argv[])
     app.running   = 1;
     app.win_w     = WIN_W;
     app.win_h     = WIN_H;
-    app.view_mode = 3;
+    app.view_mode = (force_mode >= 1 && force_mode <= 5) ? force_mode : 3;
     app.ring_size = 8;
 
     /* Load model */
@@ -337,6 +346,13 @@ int main(int argc, char *argv[])
         return 1;
     }
     aob_print_info(&app.model);
+
+    if (getenv("DUMP_VERTS")) {
+        for (int i = 0; i < app.model.total_vertices; i++) {
+            const aob_vertex_t *v = &app.model.all_vertices[i];
+            printf("V %d %.3f %.3f %.3f\n", i, v->x, v->y, v->z);
+        }
+    }
 
     /* Update window title with filename */
     {
@@ -378,7 +394,8 @@ int main(int argc, char *argv[])
     printf("  2           : Mode 2 — POIN + SIND (wireframe)\n");
     printf("  3           : Mode 3 — POIN + SIND + SURF (solid, default)\n");
     printf("  4           : Mode 4 — ring loops (GL_LINE_LOOP per N verts)\n");
-    printf("  W           : cycle modes 1→2→3→4→1\n");
+    printf("  5           : Mode 5 — brute-force proximity edges (k=2 nearest neighbours)\n");
+    printf("  W           : cycle modes 1→2→3→4→5→1\n");
     printf("  B           : toggle bone joint overlay (%d joints)\n",
            app.scene.bone_count);
     printf("  L           : toggle vertex index labels (%d vertices)\n",
@@ -396,9 +413,9 @@ int main(int argc, char *argv[])
 
     /* ── --save mode: render one frame, write PPM, quit ── */
     if (save_path) {
-        app.view_mode = 3; /* solid surfaces in saved screenshot */
-        app.camera.yaw   =  0.6f; /* 3/4 view — avoid edge-on for elongated models */
-        app.camera.pitch = -0.4f;
+        if (force_mode >= 1 && force_mode <= 4) app.view_mode = force_mode;
+        app.camera.yaw   =  0.5f; /* 3/4 front view */
+        app.camera.pitch = -0.3f;
         render(&app);
         glFinish();
         save_ppm(save_path, app.win_w, app.win_h);

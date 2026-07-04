@@ -26,6 +26,8 @@
 #define AOB_MAX_BONES        64
 #define AOB_MAX_TEXA_NAMES   32
 #define AOB_NAME_LEN         64
+#define AOB_MAX_PROX_EDGES 8192  /* k-NN proximity edges for mode 5 */
+#define AOB_MAX_PROX_TRIS 16384  /* triangles found in kNN graph */
 
 /* ── Vertex ──────────────────────────────────────────────────────────────── */
 typedef struct {
@@ -35,16 +37,25 @@ typedef struct {
 } aob_vertex_t;
 
 /* ── Surface (one draw call) ─────────────────────────────────────────────── */
+/* SIND encodes each strip "point" (corner) as a triple of independent u16
+ * indices — (vertex_idx, uv_idx, argb_idx) — not a flat vertex-index list.
+ * indices[]/uv_indices[]/argb_indices[] are parallel arrays, one entry per
+ * point; strip_lens[] (from SLEN) still says how many consecutive points
+ * form each triangle strip, exactly as before. See the real game's SURF
+ * reader (decompiled FUN_8c0b935c): it reads a u16 count, then count*3 u16
+ * values, and left-shifts each of the 3 by the byte-stride of the table it
+ * indexes (POIN=16, UVVE=8, ARGB=4) to turn it into a byte offset. */
 typedef struct {
     char        texture[AOB_NAME_LEN]; /* texture name without extension      */
     int         n_vertices;
     int         n_indices;
     aob_vertex_t vertices[AOB_MAX_VERTICES];
-    uint16_t     indices [AOB_MAX_INDICES];
+    uint16_t     indices     [AOB_MAX_INDICES]; /* vertex index per point (into POIN)  */
+    uint16_t     uv_indices  [AOB_MAX_INDICES]; /* UV index per point (into UVVE)       */
+    uint16_t     argb_indices[AOB_MAX_INDICES]; /* colour index per point (into ARGB)   */
     uint8_t      strip_lens[AOB_MAX_STRIPS]; /* u8 length of each strip (from SLEN) */
     int          n_strips;
     uint8_t      alpha;                /* from parent OBJS ALPA tag           */
-    int          n_dl_hints;           /* seam hints contributed by this surface's DL section */
     int          draw_idx_start;       /* start offset in model->draw_indices  */
     int          draw_idx_count;       /* number of entries in draw_indices     */
 } aob_surface_t;
@@ -63,6 +74,10 @@ typedef struct {
     aob_surface_t surfaces[AOB_MAX_SURFACES];
     aob_bone_t    local_xform;         /* 3DTM directly on this object        */
     int           has_xform;
+    int           has_link;            /* LINK tag referenced a bone slot     */
+    int           link_slot;           /* low 16 bits of the first LINK entry */
+    int           vert_base;           /* all_vertices[] range for this object */
+    int           vert_count;          /* (for post-parse bone-slot transform) */
 } aob_object_t;
 
 /* ── Top-level model ─────────────────────────────────────────────────────── */
@@ -91,21 +106,14 @@ typedef struct {
     float        bbox_min[3];
     float        bbox_max[3];
 
-    /* UV-seam vertex map: built from the DL section that follows SIND in some AOBs.
-     * seam_vertex_map[oob_idx] = base_vertex_idx (same XYZ, different UV), or -1.
-     * Indices 0..total_vertices-1 never appear here; only OOB ones do. */
-    int16_t      seam_vertex_map[512];
-
-    /* Working storage for DL hints (SIND index → DL_A index pairs); cleared after
-     * build_seam_map() which runs between parse_tagstream() and build_merged(). */
-    int          n_seam_hints;
-    uint16_t     seam_hints_dl  [8192];
-    uint16_t     seam_hints_sind[8192];
-    uint16_t     seam_hints_dlb [8192];  /* DL_B: UV index for each SIND position */
-
     /* UV table from UVVE tag */
     float        uv_table[4096][2];      /* [idx][0]=u, [idx][1]=v */
     int          n_uv;
+
+    /* Colour table from ARGB tag (indexed by SIND's argb_idx, same append-
+     * across-multiple-tags convention as uv_table). */
+    uint32_t     argb_table[4096];
+    int          n_argb;
 
     /* UV-expanded draw vertices (built from POIN + UVVE via DL_B, when available).
      * Used instead of all_vertices/all_indices for GL rendering when n_draw_verts > 0. */
@@ -113,6 +121,14 @@ typedef struct {
     int          n_draw_verts;
     uint32_t     draw_indices[AOB_MAX_INDICES * 4];
     int          n_draw_indices;
+    int          needs_z_rotation; /* 1 if +90° Z was applied (model-X dominant axis) */
+
+    /* Proximity edges + triangles (k=4 NN, for mode 5 brute-force render).
+     * Edges stored as (a,b) with a<b; triangles as (i,j,k) with outward normals. */
+    int   prox_edges[AOB_MAX_PROX_EDGES][2];
+    int   n_prox_edges;
+    int   prox_tris [AOB_MAX_PROX_TRIS][3];
+    int   n_prox_tris;
 } aob_model_t;
 
 /* ── Public API ──────────────────────────────────────────────────────────── */

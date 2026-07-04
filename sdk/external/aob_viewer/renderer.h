@@ -54,6 +54,14 @@ typedef struct {
 
     /* Fallback texture: only used when n_surf_ranges == 0 */
     unsigned int  fallback_texture_id;  /* 0 = no texture */
+
+    /* Proximity edges VBO (mode 5 wireframe) */
+    unsigned int  prox_vao, prox_vbo;
+    int           prox_n_verts;   /* 2 × n_prox_edges */
+
+    /* Proximity triangles VBO (mode 5 solid) */
+    unsigned int  prox_tri_vao, prox_tri_vbo;
+    int           prox_tri_n_verts;  /* 3 × n_prox_tris */
 } aob_scene_t;
 
 /* ── Camera ──────────────────────────────────────────────────────────────── */
@@ -101,6 +109,10 @@ void renderer_draw_ring_loops(const aob_scene_t *scene, unsigned int flat_shader
  * Uses a 2D screen-space shader (VERT_LABEL_SRC + FRAG_FLAT_SRC). */
 void renderer_draw_labels(const aob_model_t *model, unsigned int label_shader,
                           const float mvp[16], int win_w, int win_h);
+
+/* Draw mode 5 brute-force: solid kNN triangles (main_shader) + edge overlay (flat_shader). */
+void renderer_draw_proximity(const aob_scene_t *scene, unsigned int main_shader,
+                             unsigned int flat_shader, const float mvp[16]);
 
 /* Camera helpers */
 void camera_init   (aob_camera_t *cam, const aob_model_t *model);

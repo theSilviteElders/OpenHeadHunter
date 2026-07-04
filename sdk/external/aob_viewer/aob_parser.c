@@ -7,8 +7,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
 #include <stdint.h>
+#include <math.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 /* ── Byte-reading helpers ────────────────────────────────────────────────── */
 static inline uint8_t  r8 (const uint8_t *b, size_t o) { return b[o]; }
@@ -215,10 +219,18 @@ static void parse_tagstream(aob_model_t *model,
                 pending_bone_slot = (int)r16(data, pos + 4);
             pos += 6;
 
-        /* ── LINK ── (uint16 count + count*uint32 bone references) */
+        /* ── LINK ── (uint16 count + count*uint32 bone references). Low 16
+         * bits of each entry are a bone slot (see AGENTS.md). Rigid,
+         * non-skinned objects (e.g. small decal quads riding on their own
+         * bone) reference exactly one slot here; remember the first one so
+         * a post-parse pass can resolve it to that bone's placement matrix. */
         } else if (tag_eq(tag, "LINK")) {
             if (pos + 6 > file_len) break;
             uint16_t n = r16(data, pos + 4);
+            if (cur_obj && !cur_obj->has_link && n > 0 && pos + 10 <= file_len) {
+                cur_obj->link_slot = (int)(r32(data, pos + 6) & 0xFFFF);
+                cur_obj->has_link  = 1;
+            }
             pos += 6 + (size_t)n * 4;
 
         /* ── PSLI / COLI / LGLI ── (uint16 count + count*uint16) */
@@ -286,67 +298,64 @@ static void parse_tagstream(aob_model_t *model,
             }
             pos += 6 + (size_t)ns;
 
-        /* ── SIND ── */
+        /* ── SIND ── u16 point-count `n`, then n*3 u16 values: each strip
+         * "point" (corner) is an independent triple (vertex_idx, uv_idx,
+         * argb_idx) — NOT a flat vertex-index list. Confirmed against the
+         * real game's SURF reader (decompiled FUN_8c0b935c): it reads count,
+         * then count*3 u16s, and left-shifts each of the 3 by the byte-
+         * stride of the table it indexes (POIN=16 → <<4, UVVE=8 → <<3,
+         * ARGB=4 → <<2) to turn it into a ready-to-use byte offset. Reading
+         * only `n` flat u16s (the old assumption) desynchronized every tag
+         * after SIND in the file — that was the root cause of the "spiky
+         * star" render corruption, not just wrong UVs. */
         } else if (tag_eq(tag, "SIND")) {
             if (pos + 6 > file_len) break;
             uint16_t n = r16(data, pos + 4);
             if (cur_surf) {
                 int count = (n < AOB_MAX_INDICES) ? n : AOB_MAX_INDICES;
-                for (int i = 0; i < count; i++)
-                    cur_surf->indices[i] = r16(data, pos + 6 + i * 2);
+                for (int i = 0; i < count; i++) {
+                    cur_surf->indices     [i] = r16(data, pos + 6 + (size_t)i * 6);
+                    cur_surf->uv_indices  [i] = r16(data, pos + 6 + (size_t)i * 6 + 2);
+                    cur_surf->argb_indices[i] = r16(data, pos + 6 + (size_t)i * 6 + 4);
+                }
                 cur_surf->n_indices = count;
             }
-            /* Detect DL section: untagged 4×n bytes immediately after SIND data.
-             * Layout: interleaved pairs (DL_A[i]: u16, DL_B[i]: u16) for each
-             * SIND entry i.  Two seam cases:
-             *   Case A: DL_A[i] >= total_vertices, SIND[i] < total_vertices
-             *           → DL_A[i] is a UV-seam duplicate of SIND[i] (body strips)
-             *   Case B: SIND[i] >= total_vertices, DL_A[i] < total_vertices
-             *           → SIND[i] is an OOB seam index; DL_A[i] is its position
-             *             (panel strips where the seam attaches to the body ring)
-             * We store hints now; build_seam_map() resolves them after POIN. */
-            if (cur_surf && n > 0) {
-                size_t sind_end = pos + 6 + (size_t)n * 2;
-                size_t next_known = next_tag(data, sind_end, file_len);
-                if (next_known > sind_end &&
-                    (next_known - sind_end) == (size_t)n * 4) {
-                    int cnt = (int)n;
-                    int dl_start = model->n_seam_hints;
-                    for (int i = 0; i < cnt && model->n_seam_hints < 8192; i++) {
-                        model->seam_hints_dl  [model->n_seam_hints] =
-                            r16(data, sind_end + (size_t)i * 4);     /* DL_A: pos index */
-                        model->seam_hints_dlb [model->n_seam_hints] =
-                            r16(data, sind_end + (size_t)i * 4 + 2); /* DL_B: UV index */
-                        model->seam_hints_sind[model->n_seam_hints] =
-                            cur_surf->indices[i];
-                        model->n_seam_hints++;
-                    }
-                    cur_surf->n_dl_hints = model->n_seam_hints - dl_start;
-                }
-            }
-            pos += 6 + (size_t)n * 2;
+            pos += 6 + (size_t)n * 6;
 
-        /* ── UVVE ── u16 count + count×(float u, float v) */
+        /* ── UVVE ── u16 count + count×(float u, float v)
+         * Multiple UVVE tags per file; DL_B indices are cumulative across all
+         * tables, so we APPEND each table into uv_table[] rather than overwrite. */
         } else if (tag_eq(tag, "UVVE")) {
             if (pos + 6 > file_len) break;
             uint16_t n = r16(data, pos + 4);
-            int count = (n < 4096) ? n : 4096;
+            int space = 4096 - model->n_uv;
+            int count = ((int)n < space) ? (int)n : space;
             for (int i = 0; i < count; i++) {
-                model->uv_table[i][0] = rf(data, pos + 6 + (size_t)i * 8);
-                model->uv_table[i][1] = rf(data, pos + 6 + (size_t)i * 8 + 4);
+                model->uv_table[model->n_uv + i][0] = rf(data, pos + 6 + (size_t)i * 8);
+                model->uv_table[model->n_uv + i][1] = rf(data, pos + 6 + (size_t)i * 8 + 4);
             }
-            model->n_uv = count;
+            model->n_uv += count;
             pos += 6 + (size_t)n * 8;
 
-        /* ── ARGB ── per-vertex colour — matches the preceding POIN block */
+        /* ── ARGB ── u16 count + count×u32 colours. Indexed by SIND's
+         * argb_idx (same append-across-multiple-tags convention as UVVE),
+         * but also written parallel-to-POIN into all_vertices[] for the
+         * raw point-cloud / wireframe display modes, which have no notion
+         * of a per-corner colour index. */
         } else if (tag_eq(tag, "ARGB")) {
             if (pos + 6 > file_len) break;
             uint16_t n = r16(data, pos + 4);
-            int count = (int)n;
-            if (count > last_poin_n) count = last_poin_n;
-            for (int i = 0; i < count; i++)
+            int poin_count = (int)n;
+            if (poin_count > last_poin_n) poin_count = last_poin_n;
+            for (int i = 0; i < poin_count; i++)
                 model->all_vertices[last_poin_base + i].argb =
                     r32(data, pos + 6 + (size_t)i * 4);
+
+            int space = 4096 - model->n_argb;
+            int count = ((int)n < space) ? (int)n : space;
+            for (int i = 0; i < count; i++)
+                model->argb_table[model->n_argb + i] = r32(data, pos + 6 + (size_t)i * 4);
+            model->n_argb += count;
             pos += 6 + (size_t)n * 4;
 
         /* ── POIN ── append to global vertex buffer (indices are absolute) */
@@ -358,11 +367,32 @@ static void parse_tagstream(aob_model_t *model,
             int count = (n < cap) ? n : cap;
             last_poin_base = model->total_vertices;
             last_poin_n    = count;
+            if (cur_obj) {
+                if (cur_obj->vert_count == 0) cur_obj->vert_base = model->total_vertices;
+                cur_obj->vert_count += count;
+            }
             for (int i = 0; i < count; i++) {
                 aob_vertex_t *v = &model->all_vertices[model->total_vertices++];
-                v->x    = tmp_verts[i][0];
-                v->y    = tmp_verts[i][1];
-                v->z    = tmp_verts[i][2];
+                float x = tmp_verts[i][0], y = tmp_verts[i][1], z = tmp_verts[i][2];
+                /* Multi-object models (e.g. rigged high-poly items) store each
+                 * object's geometry in that object's own local space; apply
+                 * its placement transform (the first 3DTM after NAME/ALPA, see
+                 * above) so separate objects land in a shared model space.
+                 * Single-object models have no local_xform and pass through
+                 * unchanged. Global rotation is still applied after all POIN
+                 * parsed, same as before. */
+                if (cur_obj && cur_obj->has_xform) {
+                    const float *m = cur_obj->local_xform.m;
+                    float tx = m[0]*x + m[1]*y + m[2]*z  + m[3];
+                    float ty = m[4]*x + m[5]*y + m[6]*z  + m[7];
+                    float tz = m[8]*x + m[9]*y + m[10]*z + m[11];
+                    x = tx; y = ty; z = tz;
+                }
+                /* Store raw (now object-transformed) model coords; global
+                 * rotation applied after all POIN parsed. */
+                v->x    = x;
+                v->y    = y;
+                v->z    = z;
                 v->u    = 0.0f;
                 v->v    = 0.0f;
                 v->argb = 0xFFFFFFFF;
@@ -400,6 +430,76 @@ static void parse_tagstream(aob_model_t *model,
             pos += 2;
         }
     }
+
+    /* ── Post-parse: resolve LINK bone-slot references to a placement matrix.
+     * Rigged multi-object models (e.g. H_ADRENALINE.AOB: 12 objects, 12 bones)
+     * declare their skeleton via CHLD+3DTM pairs and each object references
+     * its own bone via a LINK tag, rather than embedding a 3DTM directly in
+     * the object's own block (that simpler case is handled inline above via
+     * has_xform). Without this, every LINKed object's raw POIN vertices stay
+     * in that object's local space — clustered uselessly near its own origin
+     * instead of its real position on the model.
+     *
+     * The CHLD tag's u16 payload (stored as aob_bone_t.slot) turned out
+     * unreliable for this file — every bone past the first read back slot=0.
+     * LINK's slot values, however, run sequentially 0..n_bones-1 (one per
+     * object, in file order) and n_bones == n_objects here, so a direct
+     * array index into model->bones[] matches the evidence (bones[0] has a
+     * zero translation — the main body needs no offset — while bones[1..11]
+     * carry the real per-decal placement offsets for objects 1..11). Skip
+     * objects that already got a direct has_xform to avoid double-transforming. */
+    for (int oi = 0; oi < model->n_objects; oi++) {
+        aob_object_t *obj = &model->objects[oi];
+        if (obj->has_xform || !obj->has_link || obj->vert_count == 0) continue;
+        if (obj->link_slot < 0 || obj->link_slot >= model->n_bones) continue;
+        const float *m = model->bones[obj->link_slot].m;
+        for (int i = obj->vert_base; i < obj->vert_base + obj->vert_count; i++) {
+            aob_vertex_t *v = &model->all_vertices[i];
+            float x = v->x, y = v->y, z = v->z;
+            v->x = m[0]*x + m[1]*y + m[2]*z  + m[3];
+            v->y = m[4]*x + m[5]*y + m[6]*z  + m[7];
+            v->z = m[8]*x + m[9]*y + m[10]*z + m[11];
+        }
+    }
+
+    /* ── Post-parse: apply +90° Z rotation if model-X is the dominant axis.
+     * Character bodies (e.g. JACKHALFACTION.AOB) store height along model-X.
+     * Rigid props (grenades, weapons) store height along model-Y, so no rotation
+     * is needed for them.  We detect this by comparing bounding-box spans. */
+    {
+        float xmin=1e9f, xmax=-1e9f, ymin=1e9f, ymax=-1e9f, zmin=1e9f, zmax=-1e9f;
+        for (int i = 0; i < model->total_vertices; i++) {
+            float x = model->all_vertices[i].x;
+            float y = model->all_vertices[i].y;
+            float z = model->all_vertices[i].z;
+            if (x < xmin) xmin = x;
+            if (x > xmax) xmax = x;
+            if (y < ymin) ymin = y;
+            if (y > ymax) ymax = y;
+            if (z < zmin) zmin = z;
+            if (z > zmax) zmax = z;
+        }
+        float sx = xmax - xmin, sy = ymax - ymin, sz = zmax - zmin;
+        model->needs_z_rotation = (sx > sy && sx > sz);
+        if (model->needs_z_rotation) {
+            /* +90° Z: display_x = -model_y, display_y = model_x */
+            for (int i = 0; i < model->total_vertices; i++) {
+                float rx = model->all_vertices[i].x;
+                float ry = model->all_vertices[i].y;
+                model->all_vertices[i].x = -ry;
+                model->all_vertices[i].y =  rx;
+            }
+            /* Also rotate bone translation vectors (stored in m[3], m[7], m[11]) */
+            for (int i = 0; i < model->n_bones; i++) {
+                float *m = model->bones[i].m;
+                float bx = m[3], by = m[7];
+                m[3] = -by;
+                m[7] =  bx;
+            }
+        }
+        printf("  Model spans: X=%.1f Y=%.1f Z=%.1f → %s\n",
+               sx, sy, sz, model->needs_z_rotation ? "+90°Z rotation applied" : "no rotation");
+    }
 }
 
 /* ── Detect header variant and find tag-stream start ────────────────────── */
@@ -425,61 +525,30 @@ static size_t find_tagstream_start(const uint8_t *data, size_t len)
     return 0;
 }
 
-/* ── Build UV-seam vertex map from DL hints ──────────────────────────────── */
-/*
- * Called after parse_tagstream (which fills seam_hints_* and total_vertices).
- * For each hint where DL_A[P] >= total_vertices and SIND[P] < total_vertices,
- * the DL_A value is a UV-seam duplicate of the SIND value (same XYZ, diff UV).
- * Writes into seam_vertex_map[oob_idx] = base_vertex_idx.
- */
-static void build_seam_map(aob_model_t *model)
-{
-    memset(model->seam_vertex_map, 0xFF, sizeof(model->seam_vertex_map));
-
-    uint32_t nv = (uint32_t)model->total_vertices;
-    for (int i = 0; i < model->n_seam_hints; i++) {
-        uint16_t d = model->seam_hints_dl  [i];
-        uint16_t s = model->seam_hints_sind[i];
-        if (d >= nv && d < 512 && s < nv && model->seam_vertex_map[d] < 0) {
-            model->seam_vertex_map[d] = (int16_t)s;  /* Case A: DL_A is OOB */
-        } else if (s >= nv && s < 512 && d < nv && model->seam_vertex_map[s] < 0) {
-            model->seam_vertex_map[s] = (int16_t)d;  /* Case B: SIND is OOB */
-        }
-    }
-
-    int n_mapped = 0;
-    for (int i = 0; i < 512; i++)
-        if (model->seam_vertex_map[i] >= 0) n_mapped++;
-    if (n_mapped)
-        printf("  Seam vertices: %d resolved via DL section\n", n_mapped);
-}
-
 /* Sentinel used as GL_PRIMITIVE_RESTART index between surface strips. */
 #define PRIM_RESTART_IDX 0xFFFFFFFFu
 
 /* ── Build UV-expanded draw vertex buffer ────────────────────────────────── */
 /*
- * Builds draw_verts[] and draw_indices[] with correct UV per vertex.
- * Two paths:
- *   DL path  (n_seam_hints > 0): DL_B[i] is the UV index for SIND entry i.
- *   SEQ path (no DL section):    UV index = sequential position in the SIND
- *                                 stream (global counter across all surfaces).
- * Unique (poin_idx, uv_idx) pairs are deduplicated via linear scan.
+ * Builds draw_verts[] and draw_indices[] with correct per-corner UV/colour.
+ * SIND already gives each strip point its own (vertex_idx, uv_idx,
+ * argb_idx) triple (see the SIND tag parser above), so this just walks
+ * every strip and, for each point, looks up position from POIN, UV from
+ * UVVE, and colour from ARGB — deduplicating identical (vertex,uv,argb)
+ * triples into shared draw vertices. No seam-guessing needed: a vertex that
+ * legitimately needs different UVs on different faces (a UV seam) simply
+ * gets more than one draw vertex, exactly as the real format intends.
  * all_vertices[] is kept intact for labels and point overlay.
  */
 static void build_draw_verts(aob_model_t *model)
 {
     if (model->n_uv == 0) return;
 
-    int use_dl = (model->n_seam_hints > 0);
-
-    int16_t kpoin[8192], kuv[8192];
-    int n_dv      = 0;
-    int cap_dv    = 8192;
-    int cap_di    = AOB_MAX_INDICES * 4;
-    int nv        = model->total_vertices;
-    int hint_off  = 0;   /* offset into seam_hints_dlb[] for DL path */
-    int seq_uv    = 0;   /* global UV counter for SEQ path */
+    int16_t kpoin[8192], kuv[8192], kargb[8192];
+    int n_dv   = 0;
+    int cap_dv = 8192;
+    int cap_di = AOB_MAX_INDICES * 4;
+    int nv     = model->total_vertices;
 
     for (int oi = 0; oi < model->n_objects; oi++) {
         aob_object_t *obj = &model->objects[oi];
@@ -487,12 +556,9 @@ static void build_draw_verts(aob_model_t *model)
             aob_surface_t *surf = &obj->surfaces[si];
             if (surf->n_indices == 0) continue;
 
-            /* DL path requires DL hints; skip surfaces that lack them */
-            if (use_dl && surf->n_dl_hints == 0) continue;
-
             surf->draw_idx_start = model->n_draw_indices;
 
-            int n_entries = use_dl ? surf->n_dl_hints : surf->n_indices;
+            int n_entries = surf->n_indices;
             int idx    = 0;
             int strips = (surf->n_strips > 0) ? surf->n_strips : 1;
             for (int s = 0; s < strips && idx < n_entries; s++) {
@@ -502,33 +568,27 @@ static void build_draw_verts(aob_model_t *model)
                 for (int i = 0; i < slen && idx < n_entries; i++, idx++) {
                     if (model->n_draw_indices + 1 >= cap_di) goto done;
 
-                    int raw = surf->indices[idx];
-                    int poin_idx;
-                    if (raw < nv) {
-                        poin_idx = raw;
-                    } else if (raw < 512 && model->seam_vertex_map[raw] >= 0) {
-                        poin_idx = model->seam_vertex_map[raw];
-                    } else {
-                        /* OOB index with no seam mapping — strip restart */
+                    int poin_idx = surf->indices[idx];
+                    if (poin_idx >= nv) {
+                        /* Shouldn't happen with correctly-parsed SIND triples;
+                         * defensive strip cut if it ever does. */
                         model->draw_indices[model->n_draw_indices++] = PRIM_RESTART_IDX;
-                        if (!use_dl) seq_uv++;
                         continue;
                     }
 
-                    int uv_idx;
-                    if (use_dl) {
-                        uv_idx = model->seam_hints_dlb[hint_off + idx];
-                    } else {
-                        uv_idx = seq_uv % model->n_uv;
-                        seq_uv++;
-                    }
+                    int uv_idx = surf->uv_indices[idx];
                     if (uv_idx >= model->n_uv) uv_idx = 0;
+                    int argb_idx = surf->argb_indices[idx];
+                    uint32_t argb = (model->n_argb > 0 && argb_idx < model->n_argb)
+                                    ? model->argb_table[argb_idx]
+                                    : model->all_vertices[poin_idx].argb;
 
-                    /* Find or create draw vertex for this (poin, uv) pair */
+                    /* Find or create draw vertex for this (poin, uv, argb) triple */
                     int dv = -1;
                     for (int k = 0; k < n_dv; k++) {
                         if (kpoin[k] == (int16_t)poin_idx &&
-                            kuv[k]   == (int16_t)uv_idx) {
+                            kuv[k]   == (int16_t)uv_idx   &&
+                            kargb[k] == (int16_t)argb_idx) {
                             dv = k; break;
                         }
                     }
@@ -540,13 +600,14 @@ static void build_draw_verts(aob_model_t *model)
                         dv = n_dv;
                         kpoin[dv] = (int16_t)poin_idx;
                         kuv  [dv] = (int16_t)uv_idx;
+                        kargb[dv] = (int16_t)argb_idx;
                         const aob_vertex_t *src = &model->all_vertices[poin_idx];
                         model->draw_verts[dv].x    = src->x;
                         model->draw_verts[dv].y    = src->y;
                         model->draw_verts[dv].z    = src->z;
                         model->draw_verts[dv].u    = model->uv_table[uv_idx][0];
                         model->draw_verts[dv].v    = model->uv_table[uv_idx][1];
-                        model->draw_verts[dv].argb = src->argb;
+                        model->draw_verts[dv].argb = argb;
                         n_dv++;
                     }
                     model->draw_indices[model->n_draw_indices++] = (uint32_t)dv;
@@ -555,14 +616,12 @@ static void build_draw_verts(aob_model_t *model)
                     model->draw_indices[model->n_draw_indices++] = PRIM_RESTART_IDX;
             }
             surf->draw_idx_count = model->n_draw_indices - surf->draw_idx_start;
-            if (use_dl) hint_off += surf->n_dl_hints;
         }
     }
     done:
     model->n_draw_verts = n_dv;
-    printf("  Draw verts:  %d (UV-expanded from %d POIN + %d UV, %s)\n",
-           n_dv, model->total_vertices, model->n_uv,
-           use_dl ? "DL" : "sequential");
+    printf("  Draw verts:  %d (UV-expanded from %d POIN + %d UV via SIND triples)\n",
+           n_dv, model->total_vertices, model->n_uv);
 }
 
 /* ── Build merged index array ────────────────────────────────────────────── */
@@ -585,8 +644,8 @@ static void build_merged(aob_model_t *model)
 
             if (surf->n_strips > 0) {
                 /* Emit each strip with a restart index between them.
-                 * Out-of-range indices (UV-seam duplicates with no stored position)
-                 * become PRIM_RESTART to cut the strip cleanly. */
+                 * Out-of-range indices (shouldn't occur with correctly-parsed
+                 * SIND triples) become PRIM_RESTART to cut the strip cleanly. */
                 int idx = 0;
                 for (int s = 0; s < surf->n_strips && idx < surf->n_indices; s++) {
                     int slen = surf->strip_lens[s];
@@ -596,9 +655,7 @@ static void build_merged(aob_model_t *model)
                         model->all_indices[model->total_indices++] =
                             (raw < (uint32_t)model->total_vertices)
                             ? raw
-                            : (raw < 512 && model->seam_vertex_map[raw] >= 0)
-                              ? (uint32_t)model->seam_vertex_map[raw]
-                              : PRIM_RESTART_IDX;
+                            : PRIM_RESTART_IDX;
                     }
                     /* Restart after every strip */
                     if (model->total_indices + 1 >= cap) goto done;
@@ -646,6 +703,711 @@ static void compute_bbox(aob_model_t *model)
     }
 }
 
+/* ── Proximity edges + triangles (mode 5 brute-force render) ────────────────
+ * k=4 nearest neighbours per vertex → triangles from the kNN graph, then
+ * disconnected islands (e.g. grenade lever/pin/base) are stitched together
+ * with bridging triangles so the whole body renders as one connected solid. */
+#define PROX_K 4
+#define PROX_ADJ_MAX 16
+
+static int prox_uf_find(int *parent, int x) {
+    while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+    return x;
+}
+static void prox_uf_union(int *parent, int a, int b) {
+    int ra = prox_uf_find(parent, a);
+    int rb = prox_uf_find(parent, b);
+    if (ra != rb) parent[ra] = rb;
+}
+
+static void prox_add_edge(aob_model_t *model, int a, int b);
+static void prox_add_triangle(aob_model_t *model, int i, int j, int k,
+                              float cx, float cy, float cz);
+
+/* Vertex coordinate by axis index (0=x, 1=y, 2=z). */
+static float prox_vertex_coord(const aob_model_t *model, int idx, int axis) {
+    const aob_vertex_t *v = &model->all_vertices[idx];
+    return (axis == 0) ? v->x : (axis == 1) ? v->y : v->z;
+}
+
+#define PROX_RING_MAX 64
+#define PROX_RING_EPS 0.05f
+#define PROX_MAX_RINGS 64
+
+typedef struct { int idx[PROX_RING_MAX]; int n; } prox_ring_t;
+
+/* qsort comparator state: sort a vertex-index array by one coordinate axis. */
+static const aob_model_t *g_prox_sort_model;
+static int                g_prox_sort_axis;
+static int prox_cmp_axis(const void *pa, const void *pb) {
+    int a = *(const int *)pa, b = *(const int *)pb;
+    float va = prox_vertex_coord(g_prox_sort_model, a, g_prox_sort_axis);
+    float vb = prox_vertex_coord(g_prox_sort_model, b, g_prox_sort_axis);
+    return (va > vb) - (va < vb);
+}
+
+/* Cluster a given set of vertex indices into rings along `axis` (contiguous
+ * runs of near-equal coordinate, size >= 3). Fills `rings` (capacity
+ * PROX_MAX_RINGS) and returns the count. `idx`/`n` are sorted in place. */
+static int prox_cluster_rings(aob_model_t *model, int *idx, int n, int axis,
+                              prox_ring_t *rings)
+{
+    g_prox_sort_model = model;
+    g_prox_sort_axis  = axis;
+    qsort(idx, (size_t)n, sizeof(int), prox_cmp_axis);
+
+    int n_rings = 0;
+    for (int s = 0; s < n && n_rings < PROX_MAX_RINGS; ) {
+        int e = s + 1;
+        float v0 = prox_vertex_coord(model, idx[s], axis);
+        while (e < n && prox_vertex_coord(model, idx[e], axis) - v0 < PROX_RING_EPS) e++;
+        int rn = e - s;
+        if (rn >= 3 && rn <= PROX_RING_MAX) {
+            memcpy(rings[n_rings].idx, &idx[s], sizeof(int) * (size_t)rn);
+            rings[n_rings].n = rn;
+            n_rings++;
+        }
+        s = e;
+    }
+    return n_rings;
+}
+
+/* Try to stitch the smallest island to another component as ring-to-ring
+ * (lathe cross-sections) instead of a single-point cone fan.
+ *
+ * 1. Cluster the *entire* smallest component into rings along each axis (not
+ *    just the ring containing smallest_root — a component can have several
+ *    rings, e.g. a multi-ring dome, and smallest_root is an arbitrary
+ *    union-find root that may land on any one of them).
+ * 2. Cluster every other component's vertices into rings the same way.
+ * 3. Try every same-size (internal ring, external ring) pair across all
+ *    three axes, and pick the one whose centroids are nearest overall — not
+ *    the nearest single vertex, which would latch onto a spatially-closer
+ *    but topologically unrelated part (e.g. the grenade's pin), and not just
+ *    smallest_root's own ring, which can pick a needlessly distant pair
+ *    (e.g. connecting the dome tip straight to the base, skipping over the
+ *    dome's own rings in between).
+ * 4. Connect the winning pair with an angle-sorted quad strip.
+ *
+ * Returns 1 if the ring stitch was performed, 0 if the caller should fall
+ * back to cone-stitch. */
+static int prox_try_ring_stitch(aob_model_t *model, int *parent, int nv,
+                                int smallest_root, float cx, float cy, float cz)
+{
+    static int int_idx[AOB_MAX_VERTICES * 4];
+    static int ext_idx[AOB_MAX_VERTICES * 4];
+    int int_n = 0, ext_n = 0;
+    for (int i = 0; i < nv; i++) {
+        if (prox_uf_find(parent, i) == smallest_root) int_idx[int_n++] = i;
+        else                                          ext_idx[ext_n++] = i;
+    }
+    if (int_n == 0 || ext_n == 0) return 0;
+
+    int best_axis = -1, n = 0;
+    int best_a[PROX_RING_MAX], best_b[PROX_RING_MAX];
+    float best_d2 = 1e30f;
+
+    static prox_ring_t int_rings[PROX_MAX_RINGS], ext_rings[PROX_MAX_RINGS];
+    static int int_tmp[AOB_MAX_VERTICES * 4], ext_tmp[AOB_MAX_VERTICES * 4];
+
+    for (int axis = 0; axis < 3; axis++) {
+        memcpy(int_tmp, int_idx, sizeof(int) * (size_t)int_n);
+        memcpy(ext_tmp, ext_idx, sizeof(int) * (size_t)ext_n);
+        int n_int = prox_cluster_rings(model, int_tmp, int_n, axis, int_rings);
+        int n_ext = prox_cluster_rings(model, ext_tmp, ext_n, axis, ext_rings);
+
+        for (int ri = 0; ri < n_int; ri++) {
+            for (int rj = 0; rj < n_ext; rj++) {
+                if (int_rings[ri].n != ext_rings[rj].n) continue;
+                int rn = int_rings[ri].n;
+                float rcx=0,rcy=0,rcz=0, ecx=0,ecy=0,ecz=0;
+                for (int k = 0; k < rn; k++) {
+                    const aob_vertex_t *va = &model->all_vertices[int_rings[ri].idx[k]];
+                    const aob_vertex_t *vb = &model->all_vertices[ext_rings[rj].idx[k]];
+                    rcx += va->x; rcy += va->y; rcz += va->z;
+                    ecx += vb->x; ecy += vb->y; ecz += vb->z;
+                }
+                rcx/=rn; rcy/=rn; rcz/=rn; ecx/=rn; ecy/=rn; ecz/=rn;
+                float dx = ecx-rcx, dy = ecy-rcy, dz = ecz-rcz;
+                float d2 = dx*dx + dy*dy + dz*dz;
+                if (d2 < best_d2) {
+                    best_d2   = d2;
+                    best_axis = axis;
+                    n         = rn;
+                    memcpy(best_a, int_rings[ri].idx, sizeof(int) * (size_t)rn);
+                    memcpy(best_b, ext_rings[rj].idx, sizeof(int) * (size_t)rn);
+                }
+            }
+        }
+    }
+
+    if (best_axis < 0) return 0;  /* no matching-size ring pair found on any axis */
+
+    int entry = best_a[0], attach = best_b[0];
+    int p0 = (best_axis + 1) % 3, p1 = (best_axis + 2) % 3;  /* plane axes */
+
+    /* Centroid of both rings combined, in the (p0,p1) plane. */
+    float pc0 = 0, pc1 = 0;
+    for (int k = 0; k < n; k++) {
+        pc0 += prox_vertex_coord(model, best_a[k], p0) + prox_vertex_coord(model, best_b[k], p0);
+        pc1 += prox_vertex_coord(model, best_a[k], p1) + prox_vertex_coord(model, best_b[k], p1);
+    }
+    pc0 /= (2 * n); pc1 /= (2 * n);
+
+    float ang_a[PROX_RING_MAX], ang_b[PROX_RING_MAX];
+    for (int k = 0; k < n; k++) {
+        ang_a[k] = atan2f(prox_vertex_coord(model, best_a[k], p1) - pc1,
+                          prox_vertex_coord(model, best_a[k], p0) - pc0);
+        ang_b[k] = atan2f(prox_vertex_coord(model, best_b[k], p1) - pc1,
+                          prox_vertex_coord(model, best_b[k], p0) - pc0);
+    }
+
+    /* Sort both rings ascending by angle (insertion sort, n is small). */
+    for (int k = 1; k < n; k++) {
+        float av = ang_a[k]; int ai = best_a[k];
+        int m = k - 1;
+        while (m >= 0 && ang_a[m] > av) { ang_a[m+1] = ang_a[m]; best_a[m+1] = best_a[m]; m--; }
+        ang_a[m+1] = av; best_a[m+1] = ai;
+    }
+    for (int k = 1; k < n; k++) {
+        float bv = ang_b[k]; int bi = best_b[k];
+        int m = k - 1;
+        while (m >= 0 && ang_b[m] > bv) { ang_b[m+1] = ang_b[m]; best_b[m+1] = best_b[m]; m--; }
+        ang_b[m+1] = bv; best_b[m+1] = bi;
+    }
+
+    /* Quad strip: a[k]-a[k+1]-b[k+1]-b[k] around the ring. */
+    for (int k = 0; k < n; k++) {
+        int k1 = (k + 1) % n;
+        int a0 = best_a[k],  a1 = best_a[k1];
+        int b0 = best_b[k],  b1 = best_b[k1];
+        prox_add_triangle(model, a0, a1, b1, cx, cy, cz);
+        prox_add_triangle(model, a0, b1, b0, cx, cy, cz);
+        prox_add_edge(model, a0, b0);
+    }
+
+    printf("  Ring-stitch: axis=%c island root=v%d (%d verts, coord=%.2f) <-> external v%d (%d verts, coord=%.2f), %d quads, d2=%.1f\n",
+           "xyz"[best_axis], smallest_root, n, prox_vertex_coord(model, entry, best_axis),
+           attach, n, prox_vertex_coord(model, attach, best_axis), n, best_d2);
+
+    prox_uf_union(parent, entry, attach);
+    return 1;
+}
+
+/* Add an undirected proximity edge (a,b), skipping duplicates. */
+static void prox_add_edge(aob_model_t *model, int a, int b) {
+    if (a == b) return;
+    int lo = (a < b) ? a : b;
+    int hi = (a < b) ? b : a;
+    for (int e = 0; e < model->n_prox_edges; e++) {
+        if (model->prox_edges[e][0] == lo && model->prox_edges[e][1] == hi) return;
+    }
+    if (model->n_prox_edges < AOB_MAX_PROX_EDGES) {
+        model->prox_edges[model->n_prox_edges][0] = lo;
+        model->prox_edges[model->n_prox_edges][1] = hi;
+        model->n_prox_edges++;
+    }
+}
+
+/* Add triangle (i,j,k) with winding fixed so its normal points away from
+ * (cx,cy,cz) — the model centroid. */
+static void prox_add_triangle(aob_model_t *model, int i, int j, int k,
+                              float cx, float cy, float cz) {
+    if (model->n_prox_tris >= AOB_MAX_PROX_TRIS) return;
+    const aob_vertex_t *vi = &model->all_vertices[i];
+    const aob_vertex_t *vj = &model->all_vertices[j];
+    const aob_vertex_t *vk = &model->all_vertices[k];
+    float ex = vj->x - vi->x, ey = vj->y - vi->y, ez = vj->z - vi->z;
+    float fx = vk->x - vi->x, fy = vk->y - vi->y, fz = vk->z - vi->z;
+    float nx = ey*fz - ez*fy;
+    float ny = ez*fx - ex*fz;
+    float nz = ex*fy - ey*fx;
+    float dx = cx - vi->x, dy = cy - vi->y, dz = cz - vi->z;
+    int idx = model->n_prox_tris;
+    if (nx*dx + ny*dy + nz*dz > 0) {
+        model->prox_tris[idx][0] = i;
+        model->prox_tris[idx][1] = k;
+        model->prox_tris[idx][2] = j;
+    } else {
+        model->prox_tris[idx][0] = i;
+        model->prox_tris[idx][1] = j;
+        model->prox_tris[idx][2] = k;
+    }
+    model->n_prox_tris++;
+}
+
+/* Sort a ring's vertex indices into angular order around (gp0,gp1) in the
+ * plane perpendicular to `axis`. */
+static void prox_sort_ring_by_angle(const aob_model_t *model, int *ring, int n,
+                                    int axis, float gp0, float gp1)
+{
+    int p0 = (axis + 1) % 3, p1 = (axis + 2) % 3;
+    float ang[PROX_RING_MAX];
+    for (int k = 0; k < n; k++) {
+        ang[k] = atan2f(prox_vertex_coord(model, ring[k], p1) - gp1,
+                        prox_vertex_coord(model, ring[k], p0) - gp0);
+    }
+    for (int k = 1; k < n; k++) {
+        float av = ang[k]; int ai = ring[k];
+        int m = k - 1;
+        while (m >= 0 && ang[m] > av) { ang[m+1] = ang[m]; ring[m+1] = ring[m]; m--; }
+        ang[m+1] = av; ring[m+1] = ai;
+    }
+}
+
+/* Detect stacked cross-section rings along the model's symmetry axis (same
+ * clustering heuristic as prox_try_ring_stitch/compute_cylindrical_uvs, but
+ * applied once over the whole vertex set) and connect adjacent equal-size
+ * rings with angle-matched quad strips, capping the top and bottom ring with
+ * a fan. This gives a deterministic, hand-verifiable topology for lathe-
+ * shaped objects (single-bone items like the syringe/canister items) instead
+ * of relying on kNN guesses for the entire body.
+ *
+ * Vertices covered by a successfully stitched ring pair are flagged in
+ * `covered[]` and unioned together; the caller should skip them in the
+ * generic kNN pass so the two reconstruction strategies don't fight each
+ * other — kNN is then only responsible for whatever the ring pass left
+ * uncovered (e.g. a grenade's pin/lever, which never forms a clean ring). */
+static int build_ring_stack(aob_model_t *model, int *parent, int nv,
+                            float cx, float cy, float cz, uint8_t *covered)
+{
+    memset(covered, 0, (size_t)nv);
+    if (nv < 6) return 0;
+
+    static int sorted_idx[AOB_MAX_VERTICES * 4];
+    int best_axis = -1, best_clustered = -1;
+    for (int axis = 0; axis < 3; axis++) {
+        for (int i = 0; i < nv; i++) sorted_idx[i] = i;
+        g_prox_sort_model = model;
+        g_prox_sort_axis  = axis;
+        qsort(sorted_idx, (size_t)nv, sizeof(int), prox_cmp_axis);
+        int clustered = 0;
+        for (int s = 0; s < nv; ) {
+            int e = s + 1;
+            float v0 = prox_vertex_coord(model, sorted_idx[s], axis);
+            while (e < nv && prox_vertex_coord(model, sorted_idx[e], axis) - v0 < PROX_RING_EPS) e++;
+            if (e - s >= 3) clustered += (e - s);
+            s = e;
+        }
+        if (clustered > best_clustered) { best_clustered = clustered; best_axis = axis; }
+    }
+    /* Only commit to this pass for a *pure* ring stack — every vertex must
+     * belong to a ring, and every ring must line up with its neighbour.
+     * Mixed shapes (e.g. the grenade's body + pin + lever) have rings that
+     * only partially line up; forcibly ring-stitching those produces wrong
+     * topology (a pin-tip cluster mistaken for a body cap, etc.), so for
+     * anything less than a clean 100% match this bails out with no side
+     * effects and leaves the whole model to the generic kNN pass below. */
+    if (best_axis < 0 || best_clustered < nv) return 0;
+
+    int axis = best_axis;
+    for (int i = 0; i < nv; i++) sorted_idx[i] = i;
+    g_prox_sort_model = model;
+    g_prox_sort_axis  = axis;
+    qsort(sorted_idx, (size_t)nv, sizeof(int), prox_cmp_axis);
+
+    static prox_ring_t rings[PROX_MAX_RINGS];
+    int n_rings = 0;
+    for (int s = 0; s < nv && n_rings < PROX_MAX_RINGS; ) {
+        int e = s + 1;
+        float v0 = prox_vertex_coord(model, sorted_idx[s], axis);
+        while (e < nv && prox_vertex_coord(model, sorted_idx[e], axis) - v0 < PROX_RING_EPS) e++;
+        int n = e - s;
+        if (n >= 3 && n <= PROX_RING_MAX) {
+            memcpy(rings[n_rings].idx, &sorted_idx[s], sizeof(int) * (size_t)n);
+            rings[n_rings].n = n;
+            n_rings++;
+        }
+        s = e;
+    }
+    if (n_rings < 2) return 0;
+    for (int r = 0; r + 1 < n_rings; r++)
+        if (rings[r].n != rings[r+1].n) return 0;  /* not a pure ring stack */
+
+    /* Global centre in the (p0,p1) plane, used as the angle-sort reference
+     * for every ring (a lathe's cross-sections all share one symmetry axis). */
+    int p0 = (axis + 1) % 3, p1 = (axis + 2) % 3;
+    float gp0 = 0, gp1 = 0;
+    for (int i = 0; i < nv; i++) {
+        gp0 += prox_vertex_coord(model, i, p0);
+        gp1 += prox_vertex_coord(model, i, p1);
+    }
+    gp0 /= nv; gp1 /= nv;
+
+    for (int r = 0; r < n_rings; r++)
+        prox_sort_ring_by_angle(model, rings[r].idx, rings[r].n, axis, gp0, gp1);
+
+    /* Close each ring into its own loop first, so within-ring connectivity
+     * holds even if a neighbouring ring can't be size-matched. */
+    for (int r = 0; r < n_rings; r++) {
+        prox_ring_t *rr = &rings[r];
+        for (int k = 0; k < rr->n; k++) {
+            int k1 = (k + 1) % rr->n;
+            prox_add_edge(model, rr->idx[k], rr->idx[k1]);
+            prox_uf_union(parent, rr->idx[k], rr->idx[k1]);
+        }
+    }
+
+    int n_pairs = 0;
+    for (int r = 0; r + 1 < n_rings; r++) {
+        prox_ring_t *ra = &rings[r], *rb = &rings[r+1];
+        if (ra->n != rb->n) continue;  /* mismatched ring size: leave to kNN fallback */
+        int n = ra->n;
+        for (int k = 0; k < n; k++) {
+            int k1 = (k + 1) % n;
+            int a0 = ra->idx[k], a1 = ra->idx[k1];
+            int b0 = rb->idx[k], b1 = rb->idx[k1];
+            prox_add_triangle(model, a0, a1, b1, cx, cy, cz);
+            prox_add_triangle(model, a0, b1, b0, cx, cy, cz);
+            prox_uf_union(parent, a0, b0);
+        }
+        for (int k = 0; k < n; k++) { covered[ra->idx[k]] = 1; covered[rb->idx[k]] = 1; }
+        n_pairs++;
+    }
+
+    /* Fan-cap the very top and bottom ring so the shape is a closed solid. */
+    prox_ring_t *r0 = &rings[0];
+    for (int k = 1; k + 1 < r0->n; k++)
+        prox_add_triangle(model, r0->idx[0], r0->idx[k+1], r0->idx[k], cx, cy, cz);
+    prox_ring_t *rN = &rings[n_rings-1];
+    for (int k = 1; k + 1 < rN->n; k++)
+        prox_add_triangle(model, rN->idx[0], rN->idx[k], rN->idx[k+1], cx, cy, cz);
+
+    printf("  Ring-stack: axis=%c, %d rings, %d adjacent pairs connected\n",
+           "xyz"[axis], n_rings, n_pairs);
+    return n_pairs > 0;
+}
+
+static void build_proximity_edges(aob_model_t *model)
+{
+    int nv = model->total_vertices;
+    if (nv < 3) return;
+    int cap = AOB_MAX_VERTICES * 4;
+
+    /* Compute centroid */
+    float cx = 0, cy = 0, cz = 0;
+    for (int i = 0; i < nv; i++) {
+        cx += model->all_vertices[i].x;
+        cy += model->all_vertices[i].y;
+        cz += model->all_vertices[i].z;
+    }
+    cx /= nv; cy /= nv; cz /= nv;
+    model->n_prox_tris = 0;
+
+    static int parent[AOB_MAX_VERTICES * 4];
+    int uf_n = (nv < cap) ? nv : cap;
+    for (int i = 0; i < uf_n; i++) parent[i] = i;
+
+    /* 0. Deterministic ring-stack pass for lathe-shaped bodies (stacked
+     * cross-section rings) — see build_ring_stack() for why this runs
+     * before, and independently of, the generic kNN reconstruction below. */
+    static uint8_t covered[AOB_MAX_VERTICES * 4];
+    build_ring_stack(model, parent, nv, cx, cy, cz, covered);
+
+    /* 1. kNN edges: each vertex connects to its PROX_K nearest neighbours.
+     * Vertices already covered by the ring-stack pass are skipped — they
+     * have their own deterministic topology and don't need kNN guesses. */
+    for (int i = 0; i < nv; i++) {
+        if (covered[i]) continue;
+        float xi = model->all_vertices[i].x;
+        float yi = model->all_vertices[i].y;
+        float zi = model->all_vertices[i].z;
+
+        float best_d[PROX_K];
+        int   best_j[PROX_K];
+        for (int k = 0; k < PROX_K; k++) { best_d[k] = 1e30f; best_j[k] = -1; }
+
+        for (int j = 0; j < nv; j++) {
+            if (j == i) continue;
+            float dx = model->all_vertices[j].x - xi;
+            float dy = model->all_vertices[j].y - yi;
+            float dz = model->all_vertices[j].z - zi;
+            float d2 = dx*dx + dy*dy + dz*dz;
+            if (d2 < best_d[PROX_K-1]) {
+                best_d[PROX_K-1] = d2; best_j[PROX_K-1] = j;
+                for (int k = PROX_K-1; k > 0 && best_d[k] < best_d[k-1]; k--) {
+                    float td = best_d[k]; best_d[k] = best_d[k-1]; best_d[k-1] = td;
+                    int   ti = best_j[k]; best_j[k] = best_j[k-1]; best_j[k-1] = ti;
+                }
+            }
+        }
+        for (int k = 0; k < PROX_K; k++) {
+            if (best_j[k] >= 0) prox_add_edge(model, i, best_j[k]);
+        }
+    }
+
+    /* 2. Merge disconnected components (grenade lever/pin/base are separate
+     * kNN islands, and anything the ring-stack pass left uncovered) by
+     * repeatedly picking the smallest remaining island and cone-triangulating
+     * ALL of its internal edges to the nearest external vertex — this covers
+     * the whole island with a solid fan of triangles instead of a single
+     * thin stitch, so it reads as genuinely attached. */
+    for (int e = 0; e < model->n_prox_edges; e++)
+        prox_uf_union(parent, model->prox_edges[e][0], model->prox_edges[e][1]);
+
+    for (;;) {
+        /* Find component sizes and the smallest one */
+        static int comp_size[AOB_MAX_VERTICES * 4];
+        for (int i = 0; i < uf_n; i++) comp_size[i] = 0;
+        for (int i = 0; i < nv; i++) comp_size[prox_uf_find(parent, i)]++;
+
+        int n_components = 0, smallest_root = -1, smallest_size = 1 << 30;
+        for (int i = 0; i < nv; i++) {
+            if (prox_uf_find(parent, i) != i) continue;
+            n_components++;
+            if (comp_size[i] < smallest_size) { smallest_size = comp_size[i]; smallest_root = i; }
+        }
+        if (n_components <= 1) break;  /* fully connected */
+
+        /* Prefer a ring-to-ring stitch (lathe cross-sections, e.g. stacked
+         * rings on a syringe/grenade body) over a single-point cone fan. */
+        if (prox_try_ring_stitch(model, parent, nv, smallest_root, cx, cy, cz))
+            continue;
+
+        /* Nearest cross-component vertex pair (entry in smallest, attach outside) */
+        int entry = -1, attach = -1;
+        float best_d2 = 1e30f;
+        for (int i = 0; i < nv; i++) {
+            if (prox_uf_find(parent, i) != smallest_root) continue;
+            for (int j = 0; j < nv; j++) {
+                if (prox_uf_find(parent, j) == smallest_root) continue;
+                float dx = model->all_vertices[j].x - model->all_vertices[i].x;
+                float dy = model->all_vertices[j].y - model->all_vertices[i].y;
+                float dz = model->all_vertices[j].z - model->all_vertices[i].z;
+                float d2 = dx*dx + dy*dy + dz*dz;
+                if (d2 < best_d2) { best_d2 = d2; entry = i; attach = j; }
+            }
+        }
+        if (entry < 0) break;  /* safety: shouldn't happen with >1 component */
+
+        /* Cone: every internal edge of the small island becomes a triangle
+         * with the external attach point. */
+        int stitched = 0;
+        for (int e = 0; e < model->n_prox_edges; e++) {
+            int p = model->prox_edges[e][0];
+            int q = model->prox_edges[e][1];
+            if (prox_uf_find(parent, p) != smallest_root ||
+                prox_uf_find(parent, q) != smallest_root) continue;
+            prox_add_triangle(model, attach, p, q, cx, cy, cz);
+            prox_add_edge(model, attach, p);
+            prox_add_edge(model, attach, q);
+            stitched++;
+        }
+        if (stitched == 0) {
+            /* Isolated single vertex with no internal edges: just bridge it */
+            prox_add_edge(model, attach, entry);
+        }
+        printf("  Cone-stitch: island root=v%d size=%d -> attach=v%d (%d triangles)\n",
+               smallest_root, smallest_size, attach, stitched);
+        prox_uf_union(parent, entry, attach);
+    }
+
+    /* 3. Triangles from the kNN graph: common-neighbour search over adjacency */
+    static int adj[AOB_MAX_VERTICES * 4][PROX_ADJ_MAX];
+    static int adj_n[AOB_MAX_VERTICES * 4];
+    for (int i = 0; i < nv && i < cap; i++) adj_n[i] = 0;
+    for (int e = 0; e < model->n_prox_edges; e++) {
+        int a = model->prox_edges[e][0];
+        int b = model->prox_edges[e][1];
+        if (a < cap && adj_n[a] < PROX_ADJ_MAX) adj[a][adj_n[a]++] = b;
+        if (b < cap && adj_n[b] < PROX_ADJ_MAX) adj[b][adj_n[b]++] = a;
+    }
+
+    for (int e = 0; e < model->n_prox_edges; e++) {
+        int i = model->prox_edges[e][0];
+        int j = model->prox_edges[e][1];
+        if (covered[i] && covered[j]) continue;  /* already triangulated by the ring-stack pass */
+        for (int ai = 0; ai < adj_n[i]; ai++) {
+            int k = adj[i][ai];
+            if (k <= j) continue;  /* enforce i<j<k, no duplicate triangles */
+            int found = 0;
+            for (int aj = 0; aj < adj_n[j]; aj++) {
+                if (adj[j][aj] == k) { found = 1; break; }
+            }
+            if (!found) continue;
+            if (covered[k]) continue;  /* keep the ring-stack triangulation authoritative */
+            prox_add_triangle(model, i, j, k, cx, cy, cz);
+        }
+    }
+
+    printf("  Proximity edges: %d (k=%d NN + bridges), triangles: %d\n",
+           model->n_prox_edges, PROX_K, model->n_prox_tris);
+}
+
+/* Hand-authored per-ring UV placement for specific known ring-stack models —
+ * see the long comment inside compute_cylindrical_uvs() for why this exists
+ * instead of an automatic calibration. Bands are bottom-to-top; a band's k
+ * index is its position in the angle-sorted ring (0..n-1). A band can carry
+ * a "decal" sub-range of k — a display/label panel that only covers one
+ * face of the ring instead of wrapping all the way around like the rest of
+ * the band's material. */
+typedef struct {
+    float umin, umax, v;
+    int   has_decal;
+    int   decal_k_lo, decal_k_hi;   /* inclusive k range using the decal UV */
+    float decal_umin, decal_umax, decal_v;
+} hand_uv_band_t;
+typedef struct {
+    const char *name_substr;
+    int n_bands;
+    hand_uv_band_t band[PROX_MAX_RINGS];
+} hand_uv_profile_t;
+
+static const hand_uv_profile_t g_hand_uv_profiles[] = {
+    { "ITEM_ADRENALINE_ANGIND", 7, {
+        { .umin = 0.15f, .umax = 0.35f, .v = 0.48f },  /* band 0: bottom yellow trim ring */
+        { .umin = 0.46f, .umax = 0.54f, .v = 0.65f },  /* band 1: black band */
+        { .umin = 0.42f, .umax = 0.95f, .v = 0.30f,    /* band 2: silver shoulder (widest) */
+          .has_decal = 1, .decal_k_lo = 5, .decal_k_hi = 6,
+          .decal_umin = 0.02f, .decal_umax = 0.20f, .decal_v = 0.90f },
+        { .umin = 0.42f, .umax = 0.95f, .v = 0.15f,    /* band 3: silver body */
+          .has_decal = 1, .decal_k_lo = 5, .decal_k_hi = 6,
+          .decal_umin = 0.02f, .decal_umax = 0.20f, .decal_v = 0.90f },
+        { .umin = 0.46f, .umax = 0.54f, .v = 0.65f },  /* band 4: black collar */
+        { .umin = 0.15f, .umax = 0.38f, .v = 0.30f },  /* band 5: yellow dome, lower */
+        { .umin = 0.15f, .umax = 0.35f, .v = 0.08f },  /* band 6: yellow dome, tip */
+    }},
+};
+#define N_HAND_UV_PROFILES (int)(sizeof(g_hand_uv_profiles) / sizeof(g_hand_uv_profiles[0]))
+
+/* Assign synthetic cylindrical-projection UVs to every raw POIN vertex, for
+ * use by the mode-5 brute-force proximity renderer only. The real per-face
+ * UVs (uv_table / draw_verts) only make sense on the seam-expanded topology
+ * built by build_draw_verts(); the mode-5 mesh uses a different triangle set
+ * (kNN + ring-stitch) where a single vertex can be shared by faces that
+ * would need different real UVs, so borrowing one real UV per vertex tore
+ * the texture into diagonal streaks at those shared vertices.
+ *
+ * Instead: detect the model's symmetry axis (the one along which vertices
+ * cluster into rings — same heuristic as prox_try_ring_stitch, but applied
+ * once over the whole vertex set) and unwrap around it: u = angle around
+ * the axis, v = position along the axis. This guarantees a seamless wrap
+ * with no per-vertex UV conflicts, at the cost of not matching the artist's
+ * original texture placement exactly. */
+static void compute_cylindrical_uvs(aob_model_t *model)
+{
+    int nv = model->total_vertices;
+    if (nv < 3) return;
+
+    /* 1. Pick the axis with the most vertices clustered into rings (groups
+     *    sharing a near-equal coordinate) — that's the symmetry/height axis. */
+    static int sorted_idx[AOB_MAX_VERTICES * 4];
+    int best_axis = 1, best_clustered = -1;
+    for (int axis = 0; axis < 3; axis++) {
+        for (int i = 0; i < nv; i++) sorted_idx[i] = i;
+        g_prox_sort_model = model;
+        g_prox_sort_axis  = axis;
+        qsort(sorted_idx, (size_t)nv, sizeof(int), prox_cmp_axis);
+
+        int clustered = 0;
+        for (int s = 0; s < nv; ) {
+            int e = s + 1;
+            float v0 = prox_vertex_coord(model, sorted_idx[s], axis);
+            while (e < nv &&
+                   prox_vertex_coord(model, sorted_idx[e], axis) - v0 < PROX_RING_EPS)
+                e++;
+            if (e - s >= 3) clustered += (e - s);
+            s = e;
+        }
+        if (clustered > best_clustered) { best_clustered = clustered; best_axis = axis; }
+    }
+
+    int axis = best_axis;
+    int p0 = (axis + 1) % 3, p1 = (axis + 2) % 3;  /* plane axes */
+
+    /* 2. Range along the axis (for V), and centre in the (p0,p1) plane (for
+     *    the angle reference — a single axis line through the whole model,
+     *    since a lathe's rings all share the same centre). */
+    float amin = 1e30f, amax = -1e30f, gp0 = 0, gp1 = 0;
+    for (int i = 0; i < nv; i++) {
+        float a = prox_vertex_coord(model, i, axis);
+        if (a < amin) amin = a;
+        if (a > amax) amax = a;
+        gp0 += prox_vertex_coord(model, i, p0);
+        gp1 += prox_vertex_coord(model, i, p1);
+    }
+    gp0 /= nv; gp1 /= nv;
+    float arange = (amax - amin > 1e-6f) ? (amax - amin) : 1.0f;
+
+    /* 3. Build the ring bands along the chosen axis (same clustering as
+     * step 1, but keeping the actual membership this time). */
+    for (int i = 0; i < nv; i++) sorted_idx[i] = i;
+    g_prox_sort_model = model;
+    g_prox_sort_axis  = axis;
+    qsort(sorted_idx, (size_t)nv, sizeof(int), prox_cmp_axis);
+
+    static prox_ring_t cuv_rings[PROX_MAX_RINGS];
+    int n_rings = 0;
+    for (int s = 0; s < nv && n_rings < PROX_MAX_RINGS; ) {
+        int e = s + 1;
+        float v0 = prox_vertex_coord(model, sorted_idx[s], axis);
+        while (e < nv && prox_vertex_coord(model, sorted_idx[e], axis) - v0 < PROX_RING_EPS) e++;
+        int n = e - s;
+        if (n <= PROX_RING_MAX) {
+            memcpy(cuv_rings[n_rings].idx, &sorted_idx[s], sizeof(int) * (size_t)n);
+            cuv_rings[n_rings].n = n;
+            n_rings++;
+        }
+        s = e;
+    }
+    /* 4. Look up a hand-authored per-ring UV profile for this model, if one
+     * exists (matched by filename substring + ring count). Automatic
+     * calibration from "first-seen" real UVs (tried and discarded — see git
+     * history) turned out unreliable: the real texture atlas is a patchwork
+     * of disjoint regions (dome decal, body panel, display screen, ...), and
+     * a shared raw vertex's first real UV in the tag stream is as likely to
+     * land on an unrelated background/filler region as on the face that's
+     * actually visible there. These profiles were instead reverse-engineered
+     * by visually comparing the decoded texture atlas against real in-game
+     * screenshots. Bands are bottom-to-top (band 0 = smallest axis coord).
+     * Extend the table as more ring-stack models get hand-verified; models
+     * without an entry fall back to the plain geometric wrap. */
+    const hand_uv_profile_t *profile = NULL;
+    for (int p = 0; p < N_HAND_UV_PROFILES; p++) {
+        if (g_hand_uv_profiles[p].n_bands == n_rings &&
+            strcasestr(model->filename, g_hand_uv_profiles[p].name_substr)) {
+            profile = &g_hand_uv_profiles[p];
+            break;
+        }
+    }
+
+    /* 5. Assign u = position within the band's u-range by angular order
+     * (hand profile) or the plain geometric angle (no profile); v = the
+     * band's fixed v (hand profile) or the plain geometric axis position. */
+    for (int r = 0; r < n_rings; r++)
+        prox_sort_ring_by_angle(model, cuv_rings[r].idx, cuv_rings[r].n, axis, gp0, gp1);
+
+    for (int r = 0; r < n_rings; r++) {
+        prox_ring_t *rr = &cuv_rings[r];
+        for (int k = 0; k < rr->n; k++) {
+            int vi = rr->idx[k];
+            float frac = (rr->n > 1) ? (float)k / (float)(rr->n - 1) : 0.5f;
+            if (profile) {
+                const hand_uv_band_t *b = &profile->band[r];
+                if (b->has_decal && k >= b->decal_k_lo && k <= b->decal_k_hi) {
+                    float dfrac = (b->decal_k_hi > b->decal_k_lo)
+                        ? (float)(k - b->decal_k_lo) / (float)(b->decal_k_hi - b->decal_k_lo)
+                        : 0.5f;
+                    model->all_vertices[vi].u = b->decal_umin + dfrac * (b->decal_umax - b->decal_umin);
+                    model->all_vertices[vi].v = b->decal_v;
+                } else {
+                    model->all_vertices[vi].u = b->umin + frac * (b->umax - b->umin);
+                    model->all_vertices[vi].v = b->v;
+                }
+            } else {
+                float c0 = prox_vertex_coord(model, vi, p0) - gp0;
+                float c1 = prox_vertex_coord(model, vi, p1) - gp1;
+                model->all_vertices[vi].u = (atan2f(c1, c0) + (float)M_PI) / (2.0f * (float)M_PI);
+                model->all_vertices[vi].v = (prox_vertex_coord(model, vi, axis) - amin) / arange;
+            }
+        }
+    }
+
+    printf("  Cylindrical UV projection: axis=%c (%d/%d verts ring-clustered)%s\n",
+           "xyz"[axis], best_clustered, nv,
+           profile ? ", using hand-authored per-ring UV profile" : "");
+}
+
 /* ── Public: aob_load ────────────────────────────────────────────────────── */
 int aob_load(aob_model_t *model, const char *path)
 {
@@ -676,10 +1438,11 @@ int aob_load(aob_model_t *model, const char *path)
     parse_tagstream(model, data, (size_t)file_len, start);
     free(data);
 
-    build_seam_map(model);
     build_draw_verts(model);
     build_merged(model);
     compute_bbox(model);
+    build_proximity_edges(model);
+    compute_cylindrical_uvs(model);
     return 1;
 }
 

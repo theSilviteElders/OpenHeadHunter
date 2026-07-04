@@ -28,6 +28,9 @@
 #define AOB_NAME_LEN         64
 #define AOB_MAX_PROX_EDGES 8192  /* k-NN proximity edges for mode 5 */
 #define AOB_MAX_PROX_TRIS 16384  /* triangles found in kNN graph */
+#define AOB_MAX_CHILDREN      8
+#define AOB_MAX_BONE_INFLUENCES 4
+#define AOB_MAX_BONE_SLOTS  512
 
 /* ── Vertex ──────────────────────────────────────────────────────────────── */
 typedef struct {
@@ -56,6 +59,7 @@ typedef struct {
     uint8_t      strip_lens[AOB_MAX_STRIPS]; /* u8 length of each strip (from SLEN) */
     int          n_strips;
     uint8_t      alpha;                /* from parent OBJS ALPA tag           */
+    int          bone;                 /* bone slot from LINK-per-SURF, -1 if none */
     int          draw_idx_start;       /* start offset in model->draw_indices  */
     int          draw_idx_count;       /* number of entries in draw_indices     */
 } aob_surface_t;
@@ -72,13 +76,33 @@ typedef struct {
     uint8_t       alpha;
     int           n_surfaces;
     aob_surface_t surfaces[AOB_MAX_SURFACES];
-    aob_bone_t    local_xform;         /* 3DTM directly on this object        */
-    int           has_xform;
-    int           has_link;            /* LINK tag referenced a bone slot     */
-    int           link_slot;           /* low 16 bits of the first LINK entry */
-    int           vert_base;           /* all_vertices[] range for this object */
-    int           vert_count;          /* (for post-parse bone-slot transform) */
+    int           vert_base;  /* all_vertices[] range added by this object's own POIN(s) */
+    int           vert_count; /* SIND vertex_idx / BWGT's implicit 0..cnt-1 are LOCAL to
+                                * this range — see the rebase pass in aob_load(). */
 } aob_object_t;
+
+/* ── Scene-graph / skeleton node (TREE/CHLD/3DTM hierarchy) ──────────────────
+ * Ported from src/aob_loader.c's proven working design (same struct shape,
+ * same TREE-stack parsing algorithm) — see build_node_hierarchy() in
+ * aob_parser.c for the parser side, and apply_skinning() for how these get
+ * turned into final vertex positions. */
+typedef struct {
+    char  name[AOB_NAME_LEN];
+    float local_matrix[12];
+    float world_matrix[12];
+    int   has_matrix;
+    int   parent;
+    int   child_count;
+    int   children[AOB_MAX_CHILDREN];
+    int   bone_slot;
+} aob_node_t;
+
+/* Up to AOB_MAX_BONE_INFLUENCES bone influences per vertex, from BWGT. */
+typedef struct {
+    uint16_t indices[AOB_MAX_BONE_INFLUENCES];
+    float    weights[AOB_MAX_BONE_INFLUENCES];
+    uint8_t  count;
+} aob_vertex_bone_t;
 
 /* ── Top-level model ─────────────────────────────────────────────────────── */
 typedef struct {
@@ -88,9 +112,32 @@ typedef struct {
     uint32_t     version;
     float        bounding_radius;
 
-    /* Skeleton */
+    /* Skeleton (flat log of every 3DTM seen, kept for the mode-5 brute-force
+     * path and old tooling) */
     int          n_bones;
     aob_bone_t   bones[AOB_MAX_BONES];
+
+    /* Scene-graph node hierarchy (TREE/CHLD/3DTM), used for real skinning */
+    int          n_nodes;
+    aob_node_t   nodes[AOB_MAX_BONES];
+    int          slot_to_node[AOB_MAX_BONE_SLOTS];
+
+    /* Per-vertex bone weights from BWGT, indexed like all_vertices[].
+     * count==0 means "rigid" — see vert_owner_bone[] for its fallback bone. */
+    aob_vertex_bone_t vert_bones[AOB_MAX_VERTICES * 4];
+    /* First surface bone slot that referenced this raw vertex via SIND,
+     * -1 if none yet. Fallback transform source for non-BWGT vertices. */
+    int          vert_owner_bone[AOB_MAX_VERTICES * 4];
+
+    /* Deferred BWGT blocks: recorded (owning object + byte offset) during
+     * the main parse pass and only actually parsed afterwards, once every
+     * object's vert_base is final — BWGT's implicit vertex indices (the
+     * loop counter 0..cnt-1) are local to the CURRENT object's own vertex
+     * range, which isn't necessarily known yet if BWGT appears before that
+     * object's own POIN in the file (this is the common case). */
+    int          n_pending_bwgt;
+    int          pending_bwgt_obj[256];
+    size_t       pending_bwgt_pos[256];
 
     /* Objects */
     int          n_objects;

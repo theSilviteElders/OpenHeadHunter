@@ -41,7 +41,7 @@ static inline int tag_eq(const uint8_t *p, const char *t) {
 static const char *KNOWN_TAGS[] = {
     "VERS","NAME","RADI","2DOB","ALPA","TREE","3DTM",
     "PSLI","COLI","LGLI","LINK","CHLD",
-    "SURF","SURS","SURE","TEXT","TEXA","SLEN","SIND","UVVE","ARGB","POIN",
+    "SURF","SURS","SURE","TEXT","TEXA","SLEN","SIND","UVVE","ARGB","POIN","BWGT",
     "DYN_","OBJ_","OBJS","3DND","2DND","4OBJ","EOA_","AOA_",
     "ADDI","FILT","BILI","USRC","EEOF",
     NULL
@@ -116,6 +116,150 @@ static int parse_poin(const uint8_t *data, size_t pos, size_t len,
     return n;
 }
 
+/* ── Scene-graph node helpers (ported from src/aob_loader.c) ─────────────── */
+/* Start a new node as a child of node_cur (or a root if node_cur < 0). */
+static int aob_node_push(aob_model_t *model, int node_cur)
+{
+    if (model->n_nodes >= AOB_MAX_BONES) return -1;
+    int idx = model->n_nodes;
+    aob_node_t *n = &model->nodes[idx];
+    memset(n, 0, sizeof(*n));
+    n->local_matrix[0] = 1; n->local_matrix[5] = 1; n->local_matrix[10] = 1;
+    n->parent = -1;
+    if (node_cur >= 0) {
+        aob_node_t *parent = &model->nodes[node_cur];
+        if (parent->child_count < AOB_MAX_CHILDREN)
+            parent->children[parent->child_count++] = idx;
+        n->parent = node_cur;
+    }
+    model->n_nodes++;
+    return idx;
+}
+
+/* Multiply 3x4 row-major matrices: out = a * b (a=parent, b=child). */
+static void mul_3x4(float out[12], const float a[12], const float b[12])
+{
+    out[0]  = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
+    out[1]  = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
+    out[2]  = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
+    out[4]  = a[4]*b[0] + a[5]*b[4] + a[6]*b[8];
+    out[5]  = a[4]*b[1] + a[5]*b[5] + a[6]*b[9];
+    out[6]  = a[4]*b[2] + a[5]*b[6] + a[6]*b[10];
+    out[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];
+    out[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];
+    out[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
+    out[3]  = a[0]*b[3] + a[1]*b[7] + a[2]*b[11]  + a[3];
+    out[7]  = a[4]*b[3] + a[5]*b[7] + a[6]*b[11]  + a[7];
+    out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
+}
+
+/* Compute world_matrix for every node: root nodes (parent<0) use their local
+ * matrix directly; others compose parent_world * local. Nodes are created
+ * in traversal order during parsing, so a parent always precedes its
+ * children in model->nodes[] and this single forward pass suffices — no
+ * separate topological sort needed. */
+static void compute_world_matrices(aob_model_t *model)
+{
+    for (int i = 0; i < model->n_nodes; i++) {
+        aob_node_t *n = &model->nodes[i];
+        if (n->parent < 0) {
+            memcpy(n->world_matrix, n->local_matrix, sizeof(n->local_matrix));
+        } else {
+            mul_3x4(n->world_matrix, model->nodes[n->parent].world_matrix, n->local_matrix);
+        }
+    }
+}
+
+/* Resolve every raw vertex's final position from bind-pose local space:
+ *   - BWGT-weighted vertices: weighted blend of up to 4 bone world matrices.
+ *     A slot with no matching node (common — see src/aob_loader.c's comment:
+ *     "unmapped slot: use surface bone as fallback, not identity") falls
+ *     back to the vertex's owning surface's rigid bone, not identity —
+ *     falling back to identity here left the majority of Jack's BWGT
+ *     influences untransformed, which is what produced the shattered mesh.
+ *   - non-BWGT vertices: the rigid transform of whichever surface first
+ *     referenced it via SIND (vert_owner_bone[]), i.e. the same "rigid
+ *     parts riding on one bone" case the old per-object hack covered, now
+ *     resolved through the general node hierarchy instead.
+ *   - no owner and no weights: left as bind-pose (identity), same as before. */
+static void apply_skinning(aob_model_t *model)
+{
+    compute_world_matrices(model);
+
+    static const float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
+
+    for (int vi = 0; vi < model->total_vertices; vi++) {
+        aob_vertex_t *v = &model->all_vertices[vi];
+        float x = v->x, y = v->y, z = v->z;
+        const aob_vertex_bone_t *vb = &model->vert_bones[vi];
+
+        int owner_bone = model->vert_owner_bone[vi];
+        int owner_ni = (owner_bone >= 0 && owner_bone < AOB_MAX_BONE_SLOTS)
+                       ? model->slot_to_node[owner_bone] : -1;
+        const float *owner_m = (owner_ni >= 0 && owner_ni < model->n_nodes)
+                              ? model->nodes[owner_ni].world_matrix : identity;
+
+        if (vb->count > 0) {
+            float tx = 0, ty = 0, tz = 0;
+            for (int j = 0; j < vb->count && j < AOB_MAX_BONE_INFLUENCES; j++) {
+                uint16_t slot = vb->indices[j];
+                float w = vb->weights[j];
+                int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
+                const float *bm = (ni >= 0 && ni < model->n_nodes)
+                                ? model->nodes[ni].world_matrix : owner_m;
+                tx += w * (bm[0]*x + bm[1]*y + bm[2]*z  + bm[3]);
+                ty += w * (bm[4]*x + bm[5]*y + bm[6]*z  + bm[7]);
+                tz += w * (bm[8]*x + bm[9]*y + bm[10]*z + bm[11]);
+            }
+            v->x = tx; v->y = ty; v->z = tz;
+            continue;
+        }
+
+        if (owner_ni < 0) continue;
+        v->x = owner_m[0]*x + owner_m[1]*y + owner_m[2]*z  + owner_m[3];
+        v->y = owner_m[4]*x + owner_m[5]*y + owner_m[6]*z  + owner_m[7];
+        v->z = owner_m[8]*x + owner_m[9]*y + owner_m[10]*z + owner_m[11];
+    }
+}
+
+/* Parse one BWGT block's bytes (payload starts at `pos`, right after the
+ * u16 count). If `vert_base` >= 0, actually writes into
+ * model->vert_bones[vert_base + local_i], with `child_base` added to each
+ * child entry's bone slot; pass vert_base < 0 to just measure the block's
+ * length (returns the byte offset just past it) without writing anything —
+ * used for the first, main parse pass, before the owning object's
+ * vert_base/vert_count are final (see the BWGT tag handler and the rebase
+ * pass in aob_load()). */
+static size_t parse_bwgt_block(aob_model_t *model, const uint8_t *data, size_t pos,
+                               size_t file_len, int vert_base, int child_base)
+{
+    uint16_t cnt = (pos + 2 <= file_len) ? r16(data, pos) : 0;
+    size_t p = pos + 2;
+    for (uint16_t i = 0; i < cnt && p + 8 <= file_len; i++) {
+        uint16_t bone_idx  = r16(data, p);   p += 2;
+        float    weight    = rf (data, p);   p += 4;
+        uint16_t child_cnt = r16(data, p);   p += 2;
+
+        int vi = (vert_base >= 0) ? vert_base + i : -1;
+        aob_vertex_bone_t *vb = (vi >= 0 && vi < AOB_MAX_VERTICES * 4)
+                               ? &model->vert_bones[vi] : NULL;
+        uint8_t infl = 0;
+        if (vb) { vb->indices[0] = bone_idx; vb->weights[0] = weight; infl = 1; }
+
+        for (uint16_t j = 0; j < child_cnt && p + 6 <= file_len; j++) {
+            uint16_t child_bone   = r16(data, p);  p += 2;
+            float    child_weight = rf (data, p);  p += 4;
+            if (vb && infl < AOB_MAX_BONE_INFLUENCES) {
+                vb->indices[infl] = (uint16_t)(child_base + child_bone);
+                vb->weights[infl] = child_weight;
+                infl++;
+            }
+        }
+        if (vb) vb->count = infl;
+    }
+    return p;
+}
+
 /* ── Main tag-stream parser ─────────────────────────────────────────────── */
 /*
  * Fills model->objects[] and the flat merged arrays.
@@ -131,7 +275,35 @@ static void parse_tagstream(aob_model_t *model,
     aob_object_t  *cur_obj  = NULL;
     aob_surface_t *cur_surf = NULL;
     int surf_n_remaining    = 0;  /* surfaces left to create from last SURF tag */
-    int pending_bone_slot   = -1; /* slot from last CHLD tag, consumed by next 3DTM */
+
+    /* ── Scene-graph node stack (ported from src/aob_loader.c's AOBParseCtx) ──
+     * Tracks the OBJS/CHLD scene hierarchy so 3DTM attaches its matrix to the
+     * right node, independent of the TREE-skeleton stack below. */
+    int node_stack[AOB_MAX_BONES];
+    int node_depth = 0;
+    int node_cur   = -1;
+
+    /* ── TREE skeleton stack — TREE starts a bone hierarchy; CHLD's u16 is a
+     * child COUNT (not a slot), bones are numbered sequentially in depth-
+     * first order, and the stack tracks "how many children remain" at each
+     * depth so a leaf bone cascades back up to whichever ancestor still has
+     * children pending. */
+    int skel_parent[AOB_MAX_BONES];
+    int skel_rem[AOB_MAX_BONES];
+    int skel_depth   = 0;
+    int skel_pending = 0;
+    int in_skel      = 0;
+    int skel_base_ni = -1;
+
+    /* ── LINK table — u16 count + count×u32 bone-slot refs. Consumed one
+     * entry per SURF tag (not per object): each surface created by a SURF
+     * gets the next LINK value as its rigid bone slot. */
+    uint32_t link_values[64];
+    int      link_count = 0;
+    int      link_index = 0;
+    int      last_link_bone = -1;
+    int      surf_pending_bone = -1; /* bone slot resolved at SURF, applied to SURS-created surfaces */
+
 
     /* Temporary POIN buffer */
     static float tmp_verts[AOB_MAX_VERTICES][3];
@@ -191,46 +363,94 @@ static void parse_tagstream(aob_model_t *model,
             if (cur_obj) cur_obj->alpha = (pos + 5 <= file_len) ? r8(data, pos+4) : 255;
             pos += 5;
 
-        /* ── 3DTM ── (48 bytes = 12 floats) */
+        /* ── 3DTM ── (48 bytes = 12 floats) — attaches to the scene-graph node
+         * tracked by node_cur (creating a root node first if none is open),
+         * and additionally feeds the TREE-skeleton stack below when in_skel. */
         } else if (tag_eq(tag, "3DTM")) {
-            if (pos + 52 <= file_len) {
-                aob_bone_t bone;
+            int ni = node_cur;
+            if (ni < 0) { ni = aob_node_push(model, node_cur); if (ni >= 0) node_cur = ni; }
+            if (ni >= 0 && pos + 52 <= file_len) {
+                aob_node_t *n = &model->nodes[ni];
                 for (int i = 0; i < 12; i++)
-                    bone.m[i] = rf(data, pos + 4 + i * 4);
-                bone.slot = pending_bone_slot;
-                pending_bone_slot = -1;
-                if (model->n_bones < AOB_MAX_BONES)
-                    model->bones[model->n_bones++] = bone;
-                if (cur_obj && !cur_obj->has_xform) {
-                    cur_obj->local_xform = bone;
-                    cur_obj->has_xform   = 1;
+                    n->local_matrix[i] = rf(data, pos + 4 + i * 4);
+                n->has_matrix = 1;
+                /* Also log flatly for the mode-5 brute-force path / old tooling. */
+                if (model->n_bones < AOB_MAX_BONES) {
+                    aob_bone_t b;
+                    memcpy(b.m, n->local_matrix, sizeof(b.m));
+                    b.slot = n->bone_slot;
+                    model->bones[model->n_bones++] = b;
                 }
             }
             pos += 52;
+            if (in_skel && ni >= 0) {
+                if (skel_pending > 0) {
+                    if (skel_depth < AOB_MAX_BONES) {
+                        skel_parent[skel_depth] = ni;
+                        skel_rem[skel_depth]    = skel_pending;
+                        skel_depth++;
+                    }
+                    skel_pending = 0;
+                } else {
+                    while (skel_depth > 0) {
+                        skel_rem[skel_depth - 1]--;
+                        if (skel_rem[skel_depth - 1] > 0) break;
+                        skel_depth--;
+                    }
+                }
+            }
 
-        /* ── TREE ── (u16 child count, 2 bytes only) */
+        /* ── TREE ── (u16 child count) — starts a bone hierarchy. TREE itself
+         * does not create a node; the ROOT is whatever node CHLD/3DTM create
+         * next. Bones are numbered sequentially in depth-first order. */
         } else if (tag_eq(tag, "TREE")) {
-            pending_bone_slot = -1;
+            in_skel      = 1;
+            skel_depth   = 0;
+            skel_pending = 0;
+            skel_base_ni = model->n_nodes;
             pos += 6;
 
-        /* ── CHLD ── (u16 bone slot) — save slot; next 3DTM will consume it */
+        /* ── CHLD ── (u16 child count, NOT a slot number) */
         } else if (tag_eq(tag, "CHLD")) {
-            if (pos + 6 <= file_len)
-                pending_bone_slot = (int)r16(data, pos + 4);
+            uint16_t child_count = (pos + 6 <= file_len) ? r16(data, pos + 4) : 0;
+            if (in_skel) {
+                int parent_ni = (skel_depth > 0) ? skel_parent[skel_depth - 1]
+                               : (skel_base_ni >= 0 && model->n_nodes > skel_base_ni)
+                                 ? skel_base_ni : -1;
+                int ni = aob_node_push(model, parent_ni);
+                if (ni >= 0) {
+                    model->nodes[ni].bone_slot = ni;
+                    if (ni < AOB_MAX_BONE_SLOTS) model->slot_to_node[ni] = ni;
+                    node_cur = ni;
+                }
+                skel_pending = (int)child_count;
+            } else {
+                /* Non-skel CHLD (inside OBJS etc): new sibling node. */
+                if (node_depth > 0) node_cur = node_stack[--node_depth];
+                else                node_cur = -1;
+                if (node_depth < AOB_MAX_BONES) {
+                    node_stack[node_depth++] = node_cur;
+                    int ni = aob_node_push(model, node_cur);
+                    if (ni >= 0) {
+                        node_cur = ni;
+                        model->nodes[ni].bone_slot = ni;
+                        if (ni < AOB_MAX_BONE_SLOTS) model->slot_to_node[ni] = ni;
+                    }
+                }
+            }
             pos += 6;
 
-        /* ── LINK ── (uint16 count + count*uint32 bone references). Low 16
-         * bits of each entry are a bone slot (see AGENTS.md). Rigid,
-         * non-skinned objects (e.g. small decal quads riding on their own
-         * bone) reference exactly one slot here; remember the first one so
-         * a post-parse pass can resolve it to that bone's placement matrix. */
+        /* ── LINK ── (u16 count + count*u32 bone-slot refs). Consumed one
+         * entry per SURF tag (see below) — every surface a SURF creates
+         * shares that one bone. Low 16 bits of each entry are the slot. */
         } else if (tag_eq(tag, "LINK")) {
             if (pos + 6 > file_len) break;
             uint16_t n = r16(data, pos + 4);
-            if (cur_obj && !cur_obj->has_link && n > 0 && pos + 10 <= file_len) {
-                cur_obj->link_slot = (int)(r32(data, pos + 6) & 0xFFFF);
-                cur_obj->has_link  = 1;
-            }
+            link_count = ((int)n < 64) ? (int)n : 64;
+            link_index = 0;
+            for (int i = 0; i < link_count; i++)
+                link_values[i] = r32(data, pos + 6 + (size_t)i * 4);
+            if (n > 0) last_link_bone = (int)(link_values[0] & 0xFFFF);
             pos += 6 + (size_t)n * 4;
 
         /* ── PSLI / COLI / LGLI ── (uint16 count + count*uint16) */
@@ -240,10 +460,21 @@ static void parse_tagstream(aob_model_t *model,
             uint16_t n = r16(data, pos + 4);
             pos += 6 + (size_t)n * 2;
 
-        /* ── SURF ── count of surfaces; actual creation deferred to SURS */
+        /* ── SURF ── count of surfaces; actual creation deferred to SURS.
+         * Resolve this SURF's bone slot from the next unconsumed LINK entry
+         * (or last_link_bone if the table's exhausted) — every surface it
+         * creates below shares this one slot. */
         } else if (tag_eq(tag, "SURF")) {
             if (pos + 6 > file_len) break;
             surf_n_remaining = (int)r16(data, pos + 4);
+            {
+                int bone = last_link_bone;
+                if (link_index < link_count) {
+                    bone = (int)(link_values[link_index] & 0xFFFF);
+                    link_index++;
+                }
+                surf_pending_bone = bone;
+            }
             pos += 6;  /* no descriptor bytes to skip at top level */
 
         /* ── TEXT ── */
@@ -313,6 +544,13 @@ static void parse_tagstream(aob_model_t *model,
             uint16_t n = r16(data, pos + 4);
             if (cur_surf) {
                 int count = (n < AOB_MAX_INDICES) ? n : AOB_MAX_INDICES;
+                /* vertex_idx is LOCAL to the owning object's own POIN range
+                 * (confirmed empirically: it can be as small as 0..3 for an
+                 * object whose own POIN hasn't even been read yet at this
+                 * point in the file — SIND commonly precedes POIN within an
+                 * object's tag block). Stored raw here; rebased to a global
+                 * all_vertices[] index in the post-parse pass below, once
+                 * every object's vert_base is final. */
                 for (int i = 0; i < count; i++) {
                     cur_surf->indices     [i] = r16(data, pos + 6 + (size_t)i * 6);
                     cur_surf->uv_indices  [i] = r16(data, pos + 6 + (size_t)i * 6 + 2);
@@ -358,7 +596,12 @@ static void parse_tagstream(aob_model_t *model,
             model->n_argb += count;
             pos += 6 + (size_t)n * 4;
 
-        /* ── POIN ── append to global vertex buffer (indices are absolute) */
+        /* ── POIN ── append to global vertex buffer (indices are absolute).
+         * Stores raw bind-pose coordinates only — no per-object transform
+         * baked in here anymore. apply_skinning() (post-parse, once the full
+         * node hierarchy + BWGT weights are known) resolves the real final
+         * position per vertex, exactly like the real engine does per-corner
+         * at render time. */
         } else if (tag_eq(tag, "POIN")) {
             size_t end_pos = pos;
             int n = parse_poin(data, pos, file_len,
@@ -373,31 +616,32 @@ static void parse_tagstream(aob_model_t *model,
             }
             for (int i = 0; i < count; i++) {
                 aob_vertex_t *v = &model->all_vertices[model->total_vertices++];
-                float x = tmp_verts[i][0], y = tmp_verts[i][1], z = tmp_verts[i][2];
-                /* Multi-object models (e.g. rigged high-poly items) store each
-                 * object's geometry in that object's own local space; apply
-                 * its placement transform (the first 3DTM after NAME/ALPA, see
-                 * above) so separate objects land in a shared model space.
-                 * Single-object models have no local_xform and pass through
-                 * unchanged. Global rotation is still applied after all POIN
-                 * parsed, same as before. */
-                if (cur_obj && cur_obj->has_xform) {
-                    const float *m = cur_obj->local_xform.m;
-                    float tx = m[0]*x + m[1]*y + m[2]*z  + m[3];
-                    float ty = m[4]*x + m[5]*y + m[6]*z  + m[7];
-                    float tz = m[8]*x + m[9]*y + m[10]*z + m[11];
-                    x = tx; y = ty; z = tz;
-                }
-                /* Store raw (now object-transformed) model coords; global
-                 * rotation applied after all POIN parsed. */
-                v->x    = x;
-                v->y    = y;
-                v->z    = z;
+                v->x    = tmp_verts[i][0];
+                v->y    = tmp_verts[i][1];
+                v->z    = tmp_verts[i][2];
                 v->u    = 0.0f;
                 v->v    = 0.0f;
                 v->argb = 0xFFFFFFFF;
             }
             pos = end_pos;
+
+        /* ── BWGT ── per-vertex bone weights for local vertices 0..cnt-1 of
+         * the CURRENT object's own vertex range (confirmed against the real
+         * decompiled SubObject reader, FUN_8c0bdd40 case 0x11: the loop
+         * index runs plain 0..cnt-1, added to nothing). That range may not
+         * be final yet — SIND/BWGT commonly precede their own object's POIN
+         * in the file — so this is only MEASURED here (to advance `pos`
+         * correctly) and recorded into model->pending_bwgt_*[]; the actual
+         * weights are written by the rebase pass below, once every object's
+         * vert_base/vert_count is known. */
+        } else if (tag_eq(tag, "BWGT")) {
+            size_t block_start = pos + 4;
+            if (cur_obj && model->n_pending_bwgt < 256) {
+                model->pending_bwgt_obj[model->n_pending_bwgt] = (int)(cur_obj - model->objects);
+                model->pending_bwgt_pos[model->n_pending_bwgt] = block_start;
+                model->n_pending_bwgt++;
+            }
+            pos = parse_bwgt_block(model, data, block_start, file_len, -1, 0);
 
         /* ── IND\x04 ── skip tag; sub-tags (SURF/SURS/SIND/POIN) parsed inline */
         } else if (tag[0]=='I' && tag[1]=='N' && tag[2]=='D' && tag[3]==0x04) {
@@ -410,16 +654,34 @@ static void parse_tagstream(aob_model_t *model,
                 cur_surf = &cur_obj->surfaces[cur_obj->n_surfaces++];
                 memset(cur_surf, 0, sizeof(*cur_surf));
                 cur_surf->alpha = cur_obj->alpha;
+                cur_surf->bone  = surf_pending_bone;
                 surf_n_remaining--;
             }
+            pos += 4;
+
+        /* ── OBJS ── starts a new top-level scene-graph node (a rigid part
+         * or sub-object), independent of the TREE-skeleton stack. */
+        } else if (tag_eq(tag, "OBJS")) {
+            in_skel  = 0;
+            node_cur = -1;
+            if (node_depth < AOB_MAX_BONES) {
+                node_stack[node_depth++] = node_cur;
+                int ni = aob_node_push(model, -1);
+                if (ni >= 0) node_cur = ni;
+            }
+            pos += 4;
+
+        /* ── 3DND / 2DND ── end of node scope */
+        } else if (tag_eq(tag, "3DND") || tag_eq(tag, "2DND")) {
+            if (node_depth > 0) node_cur = node_stack[--node_depth];
+            else                node_cur = -1;
             pos += 4;
 
         /* ── Section markers (no payload) ── */
         } else if (tag_eq(tag, "BONE") || tag_eq(tag, "SURE") ||
                    tag_eq(tag, "FILT") || tag_eq(tag, "BILI") ||
                    tag_eq(tag, "DYN_") || tag_eq(tag, "OBJ_") ||
-                   tag_eq(tag, "OBJS") || tag_eq(tag, "3DND") ||
-                   tag_eq(tag, "2DND") || tag_eq(tag, "4OBJ") ||
+                   tag_eq(tag, "4OBJ") ||
                    tag_eq(tag, "EOA_") || tag_eq(tag, "AOA_") ||
                    tag_eq(tag, "ADDI") || tag_eq(tag, "USRC") ||
                    tag_eq(tag, "2DOB") || tag_eq(tag, "EEOF")) {
@@ -431,36 +693,31 @@ static void parse_tagstream(aob_model_t *model,
         }
     }
 
-    /* ── Post-parse: resolve LINK bone-slot references to a placement matrix.
-     * Rigged multi-object models (e.g. H_ADRENALINE.AOB: 12 objects, 12 bones)
-     * declare their skeleton via CHLD+3DTM pairs and each object references
-     * its own bone via a LINK tag, rather than embedding a 3DTM directly in
-     * the object's own block (that simpler case is handled inline above via
-     * has_xform). Without this, every LINKed object's raw POIN vertices stay
-     * in that object's local space — clustered uselessly near its own origin
-     * instead of its real position on the model.
-     *
-     * The CHLD tag's u16 payload (stored as aob_bone_t.slot) turned out
-     * unreliable for this file — every bone past the first read back slot=0.
-     * LINK's slot values, however, run sequentially 0..n_bones-1 (one per
-     * object, in file order) and n_bones == n_objects here, so a direct
-     * array index into model->bones[] matches the evidence (bones[0] has a
-     * zero translation — the main body needs no offset — while bones[1..11]
-     * carry the real per-decal placement offsets for objects 1..11). Skip
-     * objects that already got a direct has_xform to avoid double-transforming. */
+    /* ── Post-parse: rebase SIND vertex_idx and finally apply the deferred
+     * BWGT blocks, now that every object's vert_base/vert_count is known.
+     * See the SIND and BWGT tag handlers above for why this can't be done
+     * inline (both commonly appear before their own object's POIN). */
     for (int oi = 0; oi < model->n_objects; oi++) {
         aob_object_t *obj = &model->objects[oi];
-        if (obj->has_xform || !obj->has_link || obj->vert_count == 0) continue;
-        if (obj->link_slot < 0 || obj->link_slot >= model->n_bones) continue;
-        const float *m = model->bones[obj->link_slot].m;
-        for (int i = obj->vert_base; i < obj->vert_base + obj->vert_count; i++) {
-            aob_vertex_t *v = &model->all_vertices[i];
-            float x = v->x, y = v->y, z = v->z;
-            v->x = m[0]*x + m[1]*y + m[2]*z  + m[3];
-            v->y = m[4]*x + m[5]*y + m[6]*z  + m[7];
-            v->z = m[8]*x + m[9]*y + m[10]*z + m[11];
+        for (int si = 0; si < obj->n_surfaces; si++) {
+            aob_surface_t *surf = &obj->surfaces[si];
+            for (int k = 0; k < surf->n_indices; k++) {
+                int vi = (int)surf->indices[k] + obj->vert_base;
+                surf->indices[k] = (uint16_t)vi;
+                if (vi >= 0 && vi < AOB_MAX_VERTICES * 4 && model->vert_owner_bone[vi] < 0)
+                    model->vert_owner_bone[vi] = surf->bone;
+            }
         }
     }
+    for (int i = 0; i < model->n_pending_bwgt; i++) {
+        int oi = model->pending_bwgt_obj[i];
+        if (oi < 0 || oi >= model->n_objects) continue;
+        aob_object_t *obj = &model->objects[oi];
+        parse_bwgt_block(model, data, model->pending_bwgt_pos[i], file_len,
+                         obj->vert_base, obj->vert_count);
+    }
+
+    apply_skinning(model);
 
     /* ── Post-parse: apply +90° Z rotation if model-X is the dominant axis.
      * Character bodies (e.g. JACKHALFACTION.AOB) store height along model-X.
@@ -492,6 +749,15 @@ static void parse_tagstream(aob_model_t *model,
             /* Also rotate bone translation vectors (stored in m[3], m[7], m[11]) */
             for (int i = 0; i < model->n_bones; i++) {
                 float *m = model->bones[i].m;
+                float bx = m[3], by = m[7];
+                m[3] = -by;
+                m[7] =  bx;
+            }
+            /* ...and scene-graph node world matrices, so the bone-joint
+             * overlay (aob_draw_bones-equivalent) stays aligned with the
+             * now-rotated vertex positions. */
+            for (int i = 0; i < model->n_nodes; i++) {
+                float *m = model->nodes[i].world_matrix;
                 float bx = m[3], by = m[7];
                 m[3] = -by;
                 m[7] =  bx;
@@ -1413,6 +1679,8 @@ int aob_load(aob_model_t *model, const char *path)
 {
     memset(model, 0, sizeof(*model));
     strncpy(model->filename, path, sizeof(model->filename) - 1);
+    for (int i = 0; i < AOB_MAX_BONE_SLOTS; i++) model->slot_to_node[i] = -1;
+    for (int i = 0; i < AOB_MAX_VERTICES * 4; i++) model->vert_owner_bone[i] = -1;
 
     FILE *f = fopen(path, "rb");
     if (!f) { fprintf(stderr, "aob_load: cannot open '%s'\n", path); return 0; }

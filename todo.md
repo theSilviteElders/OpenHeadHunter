@@ -235,7 +235,7 @@ The game is data-driven by `.ASB` bytecode (objects, enemies, puzzles, cutscenes
 | Task | Done | Notes |
 |------|------|-------|
 | Script-driven entity spawn/despawn | ❌ | Needs Phase 4 |
-| Third-person follow camera with smoothing | ❌ | Replace debug auto-frame cam |
+| Third-person follow camera with smoothing | ❌ | Replace debug auto-frame cam. **New ground truth**: API[124] (`FUN_8c023250` → `FUN_8c0326fc`) is the real camera constructor — a slot-pooled `0x178`-byte struct (`&DAT_8c2051d0`, "Can't create any more cameras!" when full; "There are two cameras with the same [slot]!" if requesting an already-used explicit slot), with a `param_1` **camera-mode enum (0–14)** that sets combinations of behavior flag bits at struct offset `+0xa8` (e.g. mode 13 sets both bit 0 and bit 10; mode 14 sets bit 0 and bit 11; several modes share bit 0, suggesting a common base behavior). Flag *values* are confirmed exactly; flag *meanings* (follow/fixed/first-person/cutscene/collision-aware/etc.) are not — would need tracing wherever `+0xa8` is read during the per-frame camera update to label them. Still a solid structural reference for implementing multiple named camera modes instead of the current single debug auto-frame camera. |
 | Scripted cinematic camera paths | ❌ | |
 | Player controller (walk/run/crouch/dodge) | ❌ | |
 | Gadget / weapon use | ❌ | |

@@ -1,5 +1,8 @@
 CC ?= gcc
 CFLAGS ?= -Wall -Wextra -g -O0
+ifdef ASB_TRACE
+CFLAGS += -DASB_TRACE
+endif
 CFLAGS += $(shell pkg-config --cflags sdl2 gl)
 LDFLAGS += $(shell pkg-config --libs sdl2 gl) -lm -lopenal
 
@@ -30,7 +33,9 @@ SRC_OBJS = \
     src/object.o \
     src/asw_loader.o \
     src/aoa_loader.o \
-    src/positional_audio.o
+    src/positional_audio.o \
+    src/asb_vm.o \
+    src/asb_api.o
 
 AOB_VIEWER_DIR  := sdk/external/aob_viewer
 AOB_VIEWER_OBJS := \
@@ -50,10 +55,13 @@ headhunter: $(SDK_OBJS) $(SRC_OBJS)
 aob_viewer: $(AOB_VIEWER_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
-sdk/impl/%.o: sdk/impl/%.c
+SDK_HEADERS := $(wildcard sdk/include/*.h)
+SRC_HEADERS := $(wildcard src/*.h)
+
+sdk/impl/%.o: sdk/impl/%.c $(SDK_HEADERS) $(SRC_HEADERS)
 	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
 
-src/%.o: src/%.c
+src/%.o: src/%.c $(SRC_HEADERS) $(SDK_HEADERS)
 	$(CC) $(CFLAGS) -Isdk/include -c -o $@ $<
 
 AOB_VIEWER_HEADERS := $(wildcard $(AOB_VIEWER_DIR)/*.h)

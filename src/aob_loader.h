@@ -9,10 +9,26 @@
 #define AOB_MAX_SURFACES 64
 #define AOB_MAX_STRIPS   256
 #define AOB_MAX_TEXTURES 16
-#define AOB_MAX_BONES 32
+/* Bumped 32 -> 256: a single complex multi-object file (e.g.
+ * JACKHALFACTION.AOB, loaded via this path for the J-key bone-hierarchy
+ * viewer) creates one scene-graph node per OBJS occurrence (up to ~53)
+ * plus the full skeleton (~23) — the old cap of 32 silently dropped nodes
+ * past it (aob_node_push returns -1, caller checks and no-ops), matching
+ * the same class of bug fixed for aob_viewer's AOB_MAX_OBJECTS. */
+#define AOB_MAX_BONES 256
 #define AOB_MAX_CHILDREN 8
 #define AOB_MAX_BONE_INFLUENCES 4
 #define AOB_MAX_BONE_SLOTS 512
+/* Max number of separate LINK tags (one per named sub-object) whose
+ * run-length bone table we can remember for the deferred per-vertex
+ * resolution pass — see AOBModel.link_block_base/runs and the LINK tag
+ * handler in aob_loader.c. */
+#define AOB_MAX_LINK_BLOCKS 128
+#define AOB_MAX_LINK_RUNS   128
+/* Max number of separate SIND tags whose raw (object-local) vertex indices
+ * we must defer-rebase into global model->indices[] slots once the whole
+ * file is parsed — see AOBModel.sind_block_* and the SIND tag handler. */
+#define AOB_MAX_SIND_BLOCKS 256
 
 typedef struct {
     float x, y, z;
@@ -79,6 +95,42 @@ typedef struct {
     uint32_t link_values[64];
     int link_index;
 
+    /* LINK is a run-length-encoded PER-VERTEX bone table, not "one bone per
+     * SURF" (the assumption `surf_bone[]`/`link_values` above still serve,
+     * kept as a fallback for vertices no run covers) — ground truth from
+     * the real engine's skin-transform code (FUN_8c0105ac): each raw u32
+     * entry packs bone_slot (low 16 bits) + run_length (high 16 bits) —
+     * "the next run_length consecutive vertices use this bone". LINK
+     * commonly precedes its own object's POIN, so we can't resolve run
+     * ranges into absolute vertex indices until we know where that
+     * object's vertices actually start — capture (vertex_count at LINK-
+     * parse-time, raw run table) per LINK occurrence here, then walk all
+     * of them in a post-parse pass (once the whole file is parsed) to fill
+     * vert_owner_bone[]. See aob_loader.c's LINK tag handler and the
+     * resolve pass in aob_load(). Confirmed empirically in aob_viewer
+     * against JACKHALFACTION.AOB's HalfAction_Body: 20 LINK entries whose
+     * run_lengths sum to exactly its full vertex count. */
+    int      link_block_base[AOB_MAX_LINK_BLOCKS];
+    uint32_t link_block_runs[AOB_MAX_LINK_BLOCKS][AOB_MAX_LINK_RUNS];
+    int      link_block_n_runs[AOB_MAX_LINK_BLOCKS];
+    int      n_link_blocks;
+    int      vert_owner_bone[AOB_MAX_VERTICES]; /* -1 = unresolved, fall back to surf_bone */
+
+    /* SIND vertex_idx is LOCAL to the owning object's own POIN range (same
+     * local-vs-global caveat as LINK above, and SIND commonly precedes its
+     * own object's POIN too) — ground-truthed in sdk/external/aob_viewer's
+     * aob_parser.c against decompiled FUN_8c0b935c: each SIND "point" is a
+     * (vertex_idx, uv_idx, argb_idx) triple, not a flat vertex-index list.
+     * Raw vertex_idx values are written into indices[] at parse time and
+     * rebased to global indices in a post-parse pass, using the same
+     * "vertex_count at SIND-parse-time" snapshot LINK already relies on
+     * (see link_block_base's comment) — see the SIND tag handler and the
+     * resolve pass in aob_load(). */
+    int      sind_block_idx_start[AOB_MAX_SIND_BLOCKS];
+    int      sind_block_count[AOB_MAX_SIND_BLOCKS];
+    int      sind_block_vert_base[AOB_MAX_SIND_BLOCKS];
+    int      n_sind_blocks;
+
     AOBVertexBone vert_bones[AOB_MAX_VERTICES];
     int slot_to_node[AOB_MAX_BONE_SLOTS];
 
@@ -99,5 +151,13 @@ int  aob_render_named(const char *path);
 void aob_render_skinned(const AOBModel *model);
 void aob_draw_bones(const AOBModel *model);
 void aob_render_wireframe_gl(const AOBModel *model);
+
+/* Resolve the world matrix vertex `vi` should be transformed by: its own
+ * LINK-run-derived bone (model->vert_owner_bone[]) if resolved, else
+ * `fallback_m` (typically the owning surface's own bone). Shared by
+ * aob_loader.c's own skinned renderers and object.c's
+ * obj_render_opaque_skinned — see aob_loader.c for the full derivation of
+ * why BWGT is deliberately not consulted here. */
+const float *aob_resolve_vertex_matrix(const AOBModel *model, int vi, const float *fallback_m);
 
 #endif

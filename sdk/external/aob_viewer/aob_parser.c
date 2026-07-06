@@ -37,13 +37,41 @@ static inline int tag_eq(const uint8_t *p, const char *t) {
     return p[0]==t[0] && p[1]==t[1] && p[2]==t[2] && p[3]==t[3];
 }
 
-/* All known tags */
+/* All known tags.
+ * The 27-entry FUN_8c0bdd40 SubObject dispatch (see AGENTS.md) adds several
+ * tags beyond what earlier sessions had identified: OBLI, SHAD, 2DPS, UVAN,
+ * NVER, NLNK, NOLK, BPNT, BLNK, MIXS (+ its own NUMT/MELE/BMEL/MIXE sub-
+ * tags), C2NI, N2CI, OBJE, COLA, VALP. Without these, the parser fell back
+ * to blind 2-byte-increment scanning the instant one appeared — which is
+ * exactly what happened right after JACKHALFACTION.AOB's first surface
+ * (holster): its NVER block wasn't recognized, and everything from the
+ * second surface onward was reconstructed from whatever the scanner
+ * happened to stumble onto next. A second, unrelated collision/VFX sub-
+ * format was also found and added: COLS/NODE/VERT/FACE/COLE (small
+ * collision hulls) and PSYS/PPAR/POBJ/PSYE (particle-effect emitters,
+ * e.g. breath fog), plus COLO (a bare marker seen once), and USRN/EOF_
+ * (credits-block tags at EOF). All confirmed by hand-decoding the full
+ * JACKHALFACTION.AOB tag stream byte-for-byte end to end. */
 static const char *KNOWN_TAGS[] = {
     "VERS","NAME","RADI","2DOB","ALPA","TREE","3DTM",
     "PSLI","COLI","LGLI","LINK","CHLD",
     "SURF","SURS","SURE","TEXT","TEXA","SLEN","SIND","UVVE","ARGB","POIN","BWGT",
     "DYN_","OBJ_","OBJS","3DND","2DND","4OBJ","EOA_","AOA_",
     "ADDI","FILT","BILI","USRC","EEOF",
+    /* 27-entry SubObject dispatch additions */
+    "OBLI","SHAD","2DPS","NVER","NLNK","NOLK","BPNT","BLNK",
+    "MIXS","NUMT","MELE","BMEL","MIXE","C2NI","N2CI","OBJE","VALP",
+    /* UVAN and COLA are documented (AGENTS.md) but not implemented — never
+     * encountered in a supported file yet, and left OUT of this table on
+     * purpose: recognizing a tag without being able to parse its payload
+     * would make the 2-byte fallback scanner stop on it mid-recovery from
+     * an unrelated desync, without actually resolving anything. */
+    /* Collision hull sub-format */
+    "COLS","NODE","VERT","FACE","COLE","COLO",
+    /* Particle-effect emitter sub-format */
+    "PSYS","PPAR","POBJ","PSYE","ENVM",
+    /* EOF / credits block */
+    "USRN","EOF_",
     NULL
 };
 /* IND\x04 handled separately */
@@ -68,52 +96,70 @@ static size_t next_tag(const uint8_t *data, size_t pos, size_t len) {
  * Returns number of vertices parsed; writes into verts[].
  * *end_pos is set to the byte after the last vertex data consumed.
  *
- * Header layout (matches game's aob_loader.c):
- *   byte[0] = vc_byte  (vertex count for simple mode)
- *   byte[1] = cc_byte  (mode indicator: 0 = simple, else complex)
- *   Simple mode  (cc==0, vc<=128): vc vertices, stride 12 (3 floats xyz)
- *   Complex mode (cc!=0):          u16 mode at [vc,cc], then format bytes,
- *                                  then u16 vert_count, u16 comp_count
- */
+ * Ground truth from the real engine (decompiled FUN_8c0bdd40 case 0xf,
+ * paired with the shared vertex-block reader FUN_8c0b8a06): the caller
+ * reads a single plain u16 count, then FUN_8c0b8a06 reads exactly
+ * count*0xc (12) bytes — always stride 12, unconditionally, no simple-vs-
+ * complex mode branching at all. The previous vc_byte/cc_byte "mode"
+ * detection here was a misport (very likely of OBLI's actual mode-header
+ * logic, which DOES need it — see parse_obli()) — it happened to give the
+ * same answer whenever the count fit in one byte (cc_byte==0, the common
+ * case for small props), but silently corrupted every POIN/NVER/BPNT/VERT
+ * block whose vertex count exceeded 255 (cc_byte!=0): confirmed by hand-
+ * decoding JACKHALFACTION.AOB's body mesh, where a 491-vertex block was
+ * misread as a "complex mode" header and desynced everything after it —
+ * the root cause of Jack's shattered/degenerate render. FUN_8c0b8a06 is
+ * shared verbatim by POIN, NVER (normals) and BPNT (bone points), so this
+ * same reader is reused for all three (and for the ASW-side VERT tag). */
 static int parse_poin(const uint8_t *data, size_t pos, size_t len,
                       float verts[][3], int max_verts, size_t *end_pos)
 {
-    if (pos + 6 > len) { *end_pos = pos; return 0; }
-    uint8_t vc_byte = r8(data, pos + 4);
-    uint8_t cc_byte = r8(data, pos + 5);
-    size_t  p;
-    int     vert_count, comp = 3;
-
-    if (cc_byte == 0 && vc_byte > 0) {
-        /* Simple mode: vc_byte vertices, stride 12 (3 floats xyz).
-         * DYNA format uses stride 12; DOWM uses stride 16 but DOWM files always
-         * use complex mode in practice, so comp=3 is correct here. */
-        vert_count = vc_byte;
-        p = pos + 6;
-    } else {
-        /* Complex mode: re-read pos+4..5 as u16 mode indicator */
-        uint16_t mode = r16(data, pos + 4);
-        p = pos + 6;
-        if (mode == 4) { if (p < len) p++; mode = 3; }
-        p += (mode > 0 && mode < 4) ? (size_t)mode : 0;
-        if (p + 4 > len) { *end_pos = pos + 6; return 0; }
-        vert_count = (int)r16(data, p); p += 2;
-        uint16_t nc = r16(data, p); p += 2;
-        /* nc must be 3 or 4 — any other value means this is a false POIN hit
-         * (the bytes "POIN" appear inside non-vertex binary data) */
-        if (nc < 3 || nc > 4) { *end_pos = pos + 6; return 0; }
-        comp = (int)nc;
-    }
+    if (pos + 2 > len) { *end_pos = pos; return 0; }
+    int vert_count = (int)r16(data, pos);
+    size_t p = pos + 2;
 
     if (vert_count > max_verts) vert_count = max_verts;
-    int stride = comp * 4, n = 0;
-    for (; n < vert_count && p + (size_t)stride <= len; n++, p += stride) {
+    int n = 0;
+    for (; n < vert_count && p + 12 <= len; n++, p += 12) {
         verts[n][0] = rf(data, p+0);
         verts[n][1] = rf(data, p+4);
         verts[n][2] = rf(data, p+8);
     }
     *end_pos = p;
     return n;
+}
+
+/* ── OBLI parser ─────────────────────────────────────────────────────────── */
+/*
+ * Ground truth: decompiled FUN_8c0b8638. Header is a u16 "mode" that (for
+ * mode==4) consumes one extra byte and is then treated as 3, then for any
+ * mode in (0,4) consumes that many further single-byte fields (mirrors the
+ * mode/format-byte scheme that was mistakenly copied into the old POIN
+ * parser instead). After the header: u16 entry count, u16 comp (0-4 floats
+ * per entry), then count entries of comp floats each. We don't use the
+ * data (oblique/skew transforms, not needed for rendering) — only its byte
+ * length, to keep the tag stream aligned. */
+static size_t parse_obli(const uint8_t *data, size_t pos, size_t len)
+{
+    if (pos + 2 > len) return pos;
+    uint16_t mode = r16(data, pos);
+    size_t p = pos + 2;
+    if (mode != 0) {
+        int m = (int)mode;
+        if (m == 4) { p += 1; m -= 1; }
+        if (m != 0) {
+            p += 1; m -= 1;
+            if (m != 0) {
+                p += 1; m -= 1;
+                if (m != 0) p += 1;
+            }
+        }
+    }
+    if (p + 4 > len) return p;
+    uint16_t count = r16(data, p); p += 2;
+    uint16_t comp  = r16(data, p); p += 2;
+    p += (size_t)count * comp * 4;
+    return p;
 }
 
 /* ── Scene-graph node helpers (ported from src/aob_loader.c) ─────────────── */
@@ -171,68 +217,109 @@ static void compute_world_matrices(aob_model_t *model)
 }
 
 /* Resolve every raw vertex's final position from bind-pose local space:
- *   - BWGT-weighted vertices: weighted blend of up to 4 bone world matrices.
- *     A slot with no matching node (common — see src/aob_loader.c's comment:
- *     "unmapped slot: use surface bone as fallback, not identity") falls
- *     back to the vertex's owning surface's rigid bone, not identity —
- *     falling back to identity here left the majority of Jack's BWGT
- *     influences untransformed, which is what produced the shattered mesh.
+ *   - BWGT-weighted vertices: blend of the primary bone (vb->weights[0],
+ *     resolved via slot_to_node — ground truth confirms this indexes the
+ *     same flat slot space as LINK/CHLD) and the vertex's owning surface's
+ *     rigid bone, covering the remaining (1 - weights[0]) weight mass that
+ *     BWGT's child/secondary entries would have covered. Those child
+ *     entries are deliberately NOT resolved here (see parse_bwgt_block's
+ *     comment) — their bone index references a dynamically shifted region
+ *     of the joint table that nothing at parse time populates, and
+ *     resolving them via slot_to_node[] frequently aliases an unrelated
+ *     real bone (e.g. a torso vertex's child slot landing on the hand
+ *     bone), which is what produced JACKHALFACTION's shattered mesh.
  *   - non-BWGT vertices: the rigid transform of whichever surface first
- *     referenced it via SIND (vert_owner_bone[]), i.e. the same "rigid
- *     parts riding on one bone" case the old per-object hack covered, now
- *     resolved through the general node hierarchy instead.
+ *     referenced it via SIND (vert_owner_bone[]).
  *   - no owner and no weights: left as bind-pose (identity), same as before. */
+static const float g_identity_3x4[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
+
+/* Transform bind-pose (x,y,z) using `rigid_bone`'s world matrix as the base/
+ * fallback and, if `vb` carries a BWGT primary weight, blending it in.
+ * `rigid_bone` is the CALLER's own rigid bone for this vertex-use — it's the
+ * owning surface's bone when called per-surface (build_draw_verts) or the
+ * (potentially wrong, first-claim-wins) vert_owner_bone[] when called
+ * globally (apply_skinning's legacy point-cloud path). */
+static void transform_point_with_bone(const aob_model_t *model, float x, float y, float z,
+                                      int rigid_bone, const aob_vertex_bone_t *vb,
+                                      float *ox, float *oy, float *oz)
+{
+    int owner_ni = (rigid_bone >= 0 && rigid_bone < AOB_MAX_BONE_SLOTS)
+                   ? model->slot_to_node[rigid_bone] : -1;
+    const float *owner_m = (owner_ni >= 0 && owner_ni < model->n_nodes)
+                          ? model->nodes[owner_ni].world_matrix : g_identity_3x4;
+
+    if (vb && vb->count > 0) {
+        uint16_t slot = vb->indices[0];
+        float w0 = vb->weights[0];
+        if (w0 > 1.0f) w0 = 1.0f;
+        int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
+        const float *bm = (ni >= 0 && ni < model->n_nodes)
+                        ? model->nodes[ni].world_matrix : owner_m;
+        float w1 = 1.0f - w0;
+        *ox = w0 * (bm[0]*x + bm[1]*y + bm[2]*z  + bm[3])
+            + w1 * (owner_m[0]*x + owner_m[1]*y + owner_m[2]*z  + owner_m[3]);
+        *oy = w0 * (bm[4]*x + bm[5]*y + bm[6]*z  + bm[7])
+            + w1 * (owner_m[4]*x + owner_m[5]*y + owner_m[6]*z  + owner_m[7]);
+        *oz = w0 * (bm[8]*x + bm[9]*y + bm[10]*z + bm[11])
+            + w1 * (owner_m[8]*x + owner_m[9]*y + owner_m[10]*z + owner_m[11]);
+        return;
+    }
+
+    *ox = owner_m[0]*x + owner_m[1]*y + owner_m[2]*z  + owner_m[3];
+    *oy = owner_m[4]*x + owner_m[5]*y + owner_m[6]*z  + owner_m[7];
+    *oz = owner_m[8]*x + owner_m[9]*y + owner_m[10]*z + owner_m[11];
+}
+
+/* Legacy global pass used only by the point-cloud/wireframe/proximity modes
+ * and the bounding box — mutates all_vertices[] in place using ONE "owner"
+ * bone per vertex INDEX (vert_owner_bone[], first surface to claim it wins).
+ * That's wrong whenever a raw vertex is shared by surfaces bound to
+ * different rigid bones (see build_draw_verts(), which re-derives the
+ * correct per-surface position from bind_vertices[] instead — the primary
+ * solid-render path does NOT use this function's output). */
 static void apply_skinning(aob_model_t *model)
 {
     compute_world_matrices(model);
-
-    static const float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 
     for (int vi = 0; vi < model->total_vertices; vi++) {
         aob_vertex_t *v = &model->all_vertices[vi];
         float x = v->x, y = v->y, z = v->z;
         const aob_vertex_bone_t *vb = &model->vert_bones[vi];
-
         int owner_bone = model->vert_owner_bone[vi];
-        int owner_ni = (owner_bone >= 0 && owner_bone < AOB_MAX_BONE_SLOTS)
-                       ? model->slot_to_node[owner_bone] : -1;
-        const float *owner_m = (owner_ni >= 0 && owner_ni < model->n_nodes)
-                              ? model->nodes[owner_ni].world_matrix : identity;
-
-        if (vb->count > 0) {
-            float tx = 0, ty = 0, tz = 0;
-            for (int j = 0; j < vb->count && j < AOB_MAX_BONE_INFLUENCES; j++) {
-                uint16_t slot = vb->indices[j];
-                float w = vb->weights[j];
-                int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
-                const float *bm = (ni >= 0 && ni < model->n_nodes)
-                                ? model->nodes[ni].world_matrix : owner_m;
-                tx += w * (bm[0]*x + bm[1]*y + bm[2]*z  + bm[3]);
-                ty += w * (bm[4]*x + bm[5]*y + bm[6]*z  + bm[7]);
-                tz += w * (bm[8]*x + bm[9]*y + bm[10]*z + bm[11]);
-            }
-            v->x = tx; v->y = ty; v->z = tz;
-            continue;
-        }
-
-        if (owner_ni < 0) continue;
-        v->x = owner_m[0]*x + owner_m[1]*y + owner_m[2]*z  + owner_m[3];
-        v->y = owner_m[4]*x + owner_m[5]*y + owner_m[6]*z  + owner_m[7];
-        v->z = owner_m[8]*x + owner_m[9]*y + owner_m[10]*z + owner_m[11];
+        if (owner_bone < 0 && vb->count == 0) continue;
+        transform_point_with_bone(model, x, y, z, owner_bone, vb, &v->x, &v->y, &v->z);
     }
 }
 
 /* Parse one BWGT block's bytes (payload starts at `pos`, right after the
  * u16 count). If `vert_base` >= 0, actually writes into
- * model->vert_bones[vert_base + local_i], with `child_base` added to each
- * child entry's bone slot; pass vert_base < 0 to just measure the block's
- * length (returns the byte offset just past it) without writing anything —
- * used for the first, main parse pass, before the owning object's
- * vert_base/vert_count are final (see the BWGT tag handler and the rebase
- * pass in aob_load()). */
+ * model->vert_bones[vert_base + local_i]; pass vert_base < 0 to just measure
+ * the block's length (returns the byte offset just past it) without writing
+ * anything — used for the first, main parse pass, before the owning
+ * object's vert_base/vert_count are final (see the BWGT tag handler and the
+ * rebase pass in aob_load()).
+ *
+ * Only the PRIMARY (first) weight entry is kept. Ground truth from the real
+ * engine (decompiled FUN_8c0bdd40, case 0x11) shows the primary bone_idx
+ * indexes the same flat slot space as LINK/CHLD (bone_idx * 0x10 into the
+ * global joint table) — that's what slot_to_node[] resolves. But every
+ * CHILD/secondary weight entry is indexed as
+ * (vertex_count_of_current_POIN_block + child_bone_idx) — a dynamically
+ * shifted region of that same table, sized per-object by vertex count. No
+ * function that writes into that shifted region at parse time was found;
+ * it must be populated by a separate, not-yet-located runtime system
+ * (per-vertex synthetic joints for muscle/cloth-style secondary motion).
+ * Resolving those slots through slot_to_node[] is wrong: the offset
+ * arithmetic frequently aliases a real, unrelated skeleton bone (e.g. a
+ * torso vertex's child slot landing on the hand bone), dragging that vertex
+ * to a completely wrong world position — this was the cause of the
+ * degenerate "sail" triangles in JACKHALFACTION.AOB. Until that runtime
+ * system is found, child weights are discarded and their weight mass is
+ * implicitly left for apply_skinning()'s owner-bone fallback to cover. */
 static size_t parse_bwgt_block(aob_model_t *model, const uint8_t *data, size_t pos,
                                size_t file_len, int vert_base, int child_base)
 {
+    (void)child_base;
     uint16_t cnt = (pos + 2 <= file_len) ? r16(data, pos) : 0;
     size_t p = pos + 2;
     for (uint16_t i = 0; i < cnt && p + 8 <= file_len; i++) {
@@ -243,19 +330,12 @@ static size_t parse_bwgt_block(aob_model_t *model, const uint8_t *data, size_t p
         int vi = (vert_base >= 0) ? vert_base + i : -1;
         aob_vertex_bone_t *vb = (vi >= 0 && vi < AOB_MAX_VERTICES * 4)
                                ? &model->vert_bones[vi] : NULL;
-        uint8_t infl = 0;
-        if (vb) { vb->indices[0] = bone_idx; vb->weights[0] = weight; infl = 1; }
+        if (vb) { vb->indices[0] = bone_idx; vb->weights[0] = weight; vb->count = 1; }
 
         for (uint16_t j = 0; j < child_cnt && p + 6 <= file_len; j++) {
-            uint16_t child_bone   = r16(data, p);  p += 2;
-            float    child_weight = rf (data, p);  p += 4;
-            if (vb && infl < AOB_MAX_BONE_INFLUENCES) {
-                vb->indices[infl] = (uint16_t)(child_base + child_bone);
-                vb->weights[infl] = child_weight;
-                infl++;
-            }
+            p += 2; /* child_bone — discarded, see comment above */
+            p += 4; /* child_weight */
         }
-        if (vb) vb->count = infl;
     }
     return p;
 }
@@ -604,7 +684,7 @@ static void parse_tagstream(aob_model_t *model,
          * at render time. */
         } else if (tag_eq(tag, "POIN")) {
             size_t end_pos = pos;
-            int n = parse_poin(data, pos, file_len,
+            int n = parse_poin(data, pos + 4, file_len,
                                tmp_verts, AOB_MAX_VERTICES, &end_pos);
             int cap = AOB_MAX_VERTICES * 4 - model->total_vertices;
             int count = (n < cap) ? n : cap;
@@ -615,6 +695,7 @@ static void parse_tagstream(aob_model_t *model,
                 cur_obj->vert_count += count;
             }
             for (int i = 0; i < count; i++) {
+                int gi = model->total_vertices;
                 aob_vertex_t *v = &model->all_vertices[model->total_vertices++];
                 v->x    = tmp_verts[i][0];
                 v->y    = tmp_verts[i][1];
@@ -622,6 +703,11 @@ static void parse_tagstream(aob_model_t *model,
                 v->u    = 0.0f;
                 v->v    = 0.0f;
                 v->argb = 0xFFFFFFFF;
+                if (gi < AOB_MAX_VERTICES * 4) {
+                    model->bind_vertices[gi][0] = tmp_verts[i][0];
+                    model->bind_vertices[gi][1] = tmp_verts[i][1];
+                    model->bind_vertices[gi][2] = tmp_verts[i][2];
+                }
             }
             pos = end_pos;
 
@@ -683,8 +769,126 @@ static void parse_tagstream(aob_model_t *model,
                    tag_eq(tag, "DYN_") || tag_eq(tag, "OBJ_") ||
                    tag_eq(tag, "4OBJ") ||
                    tag_eq(tag, "EOA_") || tag_eq(tag, "AOA_") ||
-                   tag_eq(tag, "ADDI") || tag_eq(tag, "USRC") ||
-                   tag_eq(tag, "2DOB") || tag_eq(tag, "EEOF")) {
+                   tag_eq(tag, "ADDI") || tag_eq(tag, "EEOF") ||
+                   tag_eq(tag, "OBJE") || tag_eq(tag, "VALP") ||
+                   tag_eq(tag, "C2NI") || tag_eq(tag, "N2CI") ||
+                   tag_eq(tag, "PSYS") || tag_eq(tag, "PSYE")) {
+            pos += 4;
+
+        /* ── 2DOB / SHAD ── u16 flag + conditional u16 (ground truth:
+         * FUN_8c0b885a for 2DOB — read u16, if nonzero read one more u16;
+         * SHAD's case 0x03 in FUN_8c0bdd40 is byte-identical). Previously
+         * treated as a bare zero-payload marker, which desynced the stream
+         * whenever the flag was nonzero. */
+        } else if (tag_eq(tag, "2DOB") || tag_eq(tag, "SHAD")) {
+            uint16_t flag = (pos + 6 <= file_len) ? r16(data, pos + 4) : 0;
+            pos += 6 + (flag != 0 ? 2 : 0);
+
+        /* ── 2DPS ── fixed 12-byte payload (FUN_8c0bdd40 case 0x07). */
+        } else if (tag_eq(tag, "2DPS")) {
+            pos += 4 + 12;
+
+        /* ── OBLI ── oblique/skew transform data; mode-header + count*comp
+         * floats (see parse_obli()). Data unused, only the length matters. */
+        } else if (tag_eq(tag, "OBLI")) {
+            pos = parse_obli(data, pos + 4, file_len);
+
+        /* ── NVER / BPNT ── normal vectors / bone points. Ground truth:
+         * both call the SAME shared vertex-block reader as POIN
+         * (FUN_8c0b8a06) — u16 count + count*12 bytes, always. We don't use
+         * the data, only need to stay aligned, so parse_poin() (into the
+         * shared tmp_verts scratch buffer, discarded) does the job. */
+        } else if (tag_eq(tag, "NVER") || tag_eq(tag, "BPNT")) {
+            size_t end_pos = pos;
+            parse_poin(data, pos + 4, file_len, tmp_verts, AOB_MAX_VERTICES, &end_pos);
+            pos = end_pos;
+
+        /* ── NLNK / NOLK / BLNK ── u16 count + count*u32, same shape as LINK. */
+        } else if (tag_eq(tag, "NLNK") || tag_eq(tag, "NOLK") || tag_eq(tag, "BLNK")) {
+            if (pos + 6 > file_len) break;
+            uint16_t n = r16(data, pos + 4);
+            pos += 6 + (size_t)n * 4;
+
+        /* ── MIXS ── blend/morph-target mixing block: its own inner tag
+         * loop (NUMT = reset/count, MELE/BMEL = per-vertex blend-target
+         * tables, MIXE = terminator). Ground truth: decompiled
+         * FUN_8c0bf1bc. Not used for rendering — only length matters. */
+        } else if (tag_eq(tag, "MIXS")) {
+            size_t p = pos + 4;
+            for (;;) {
+                if (p + 4 > file_len) break;
+                const uint8_t *sub = data + p;
+                if (tag_eq(sub, "MIXE")) { p += 4; break; }
+                if (tag_eq(sub, "NUMT")) {
+                    p += 4;
+                    if (p + 2 > file_len) break;
+                    p += 2; /* count, unused */
+                } else if (tag_eq(sub, "MELE") || tag_eq(sub, "BMEL")) {
+                    p += 4;
+                    if (p + 2 > file_len) break;
+                    uint16_t ntop = r16(data, p); p += 2;
+                    for (uint16_t i = 0; i < ntop && p + 14 <= file_len; i++) {
+                        p += 2 + 12; /* field0 + discarded scratch triple */
+                        uint16_t subcount = r16(data, p); p += 2;
+                        p += (size_t)subcount * 14;
+                    }
+                } else {
+                    /* Unrecognized MIXS sub-tag: bail to the outer 2-byte
+                     * fallback scan rather than looping forever. */
+                    break;
+                }
+            }
+            pos = p;
+
+        /* ── Collision-hull sub-format (COLS/NODE/VERT/FACE/COLE/COLO) ──
+         * A small standalone hull found on "All_Coll_*" attachment-point
+         * objects: COLS(marker+2 bytes) → NODE(id, 2 bytes) → VERT(u16
+         * count + count*12, same reader as POIN) → FACE(u16 count +
+         * count*6, 3 u16 indices per triangle) → COLE(terminator). COLO is
+         * a second bare terminator variant seen once. All hand-decoded
+         * against JACKHALFACTION.AOB; not used for rendering. */
+        } else if (tag_eq(tag, "COLS")) {
+            pos += 4 + 2;
+        } else if (tag_eq(tag, "NODE")) {
+            pos += 4 + 2;
+        } else if (tag_eq(tag, "VERT")) {
+            size_t end_pos = pos;
+            parse_poin(data, pos + 4, file_len, tmp_verts, AOB_MAX_VERTICES, &end_pos);
+            pos = end_pos;
+        } else if (tag_eq(tag, "FACE")) {
+            if (pos + 6 > file_len) break;
+            uint16_t n = r16(data, pos + 4);
+            pos += 6 + (size_t)n * 6;
+        } else if (tag_eq(tag, "COLE") || tag_eq(tag, "COLO")) {
+            pos += 4;
+
+        /* ── Particle-effect emitter sub-format (PSYS/PPAR/POBJ/PSYE) ──
+         * PSYS/PSYE are bare start/end markers; PPAR is a fixed 188-byte
+         * parameter struct (confirmed: the gap from every PPAR tag to its
+         * following POBJ is a constant 192 bytes including the tag, across
+         * all 15 occurrences in JACKHALFACTION.AOB); POBJ is a TEXT-style
+         * u16-length name (the particle sprite/texture, e.g. "Ice_Smoke"). */
+        } else if (tag_eq(tag, "PPAR")) {
+            pos += 4 + 188;
+        } else if (tag_eq(tag, "POBJ")) {
+            if (pos + 6 > file_len) break;
+            uint16_t n = r16(data, pos + 4);
+            pos += 6 + n;
+
+        /* ── ENVM ── environment-map flag, 1 byte (mirrors ALPA's shape). */
+        } else if (tag_eq(tag, "ENVM")) {
+            pos += 5;
+
+        /* ── USRC / USRN ── credits-block name tags (u16 len + string),
+         * only ever seen at EOF. Previously USRC was (wrongly) treated as
+         * zero-payload. */
+        } else if (tag_eq(tag, "USRC") || tag_eq(tag, "USRN")) {
+            if (pos + 6 > file_len) break;
+            uint16_t n = r16(data, pos + 4);
+            pos += 6 + n;
+
+        /* ── EOF_ ── end-of-file marker, zero payload (mirrors EOA_). */
+        } else if (tag_eq(tag, "EOF_")) {
             pos += 4;
 
         } else {
@@ -810,9 +1014,9 @@ static void build_draw_verts(aob_model_t *model)
 {
     if (model->n_uv == 0) return;
 
-    int16_t kpoin[8192], kuv[8192], kargb[8192];
+    static int16_t kpoin[24576], kuv[24576], kargb[24576];
     int n_dv   = 0;
-    int cap_dv = 8192;
+    int cap_dv = 24576;
     int cap_di = AOB_MAX_INDICES * 4;
     int nv     = model->total_vertices;
 
@@ -823,6 +1027,11 @@ static void build_draw_verts(aob_model_t *model)
             if (surf->n_indices == 0) continue;
 
             surf->draw_idx_start = model->n_draw_indices;
+            /* Dedup search is scoped to THIS surface's own draw vertices
+             * (dv_surf_start..n_dv) — a raw vertex reused across surfaces
+             * bound to different rigid bones must get separate, correctly
+             * transformed draw vertices, not a merged/shared one. */
+            int dv_surf_start = n_dv;
 
             int n_entries = surf->n_indices;
             int idx    = 0;
@@ -849,9 +1058,10 @@ static void build_draw_verts(aob_model_t *model)
                                     ? model->argb_table[argb_idx]
                                     : model->all_vertices[poin_idx].argb;
 
-                    /* Find or create draw vertex for this (poin, uv, argb) triple */
+                    /* Find or create draw vertex for this (poin, uv, argb) triple,
+                     * searching only within this surface's own range. */
                     int dv = -1;
-                    for (int k = 0; k < n_dv; k++) {
+                    for (int k = dv_surf_start; k < n_dv; k++) {
                         if (kpoin[k] == (int16_t)poin_idx &&
                             kuv[k]   == (int16_t)uv_idx   &&
                             kargb[k] == (int16_t)argb_idx) {
@@ -867,10 +1077,18 @@ static void build_draw_verts(aob_model_t *model)
                         kpoin[dv] = (int16_t)poin_idx;
                         kuv  [dv] = (int16_t)uv_idx;
                         kargb[dv] = (int16_t)argb_idx;
-                        const aob_vertex_t *src = &model->all_vertices[poin_idx];
-                        model->draw_verts[dv].x    = src->x;
-                        model->draw_verts[dv].y    = src->y;
-                        model->draw_verts[dv].z    = src->z;
+                        const float *bp = model->bind_vertices[poin_idx];
+                        const aob_vertex_bone_t *vb = &model->vert_bones[poin_idx];
+                        float px, py, pz;
+                        transform_point_with_bone(model, bp[0], bp[1], bp[2],
+                                                  surf->bone, vb, &px, &py, &pz);
+                        if (model->needs_z_rotation) {
+                            float rx = px, ry = py;
+                            px = -ry; py = rx;
+                        }
+                        model->draw_verts[dv].x    = px;
+                        model->draw_verts[dv].y    = py;
+                        model->draw_verts[dv].z    = pz;
                         model->draw_verts[dv].u    = model->uv_table[uv_idx][0];
                         model->draw_verts[dv].v    = model->uv_table[uv_idx][1];
                         model->draw_verts[dv].argb = argb;

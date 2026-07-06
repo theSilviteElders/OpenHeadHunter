@@ -82,20 +82,22 @@ Extract AHF: `tools/unpack_ahf.py <file.AHF> [outdir]`
 - **JACKHALFACTION.AOB** (212KB) has the full body mesh: HalfAction_Body (skinned, 20 LINK entries, 45 surfaces, 1228 vertices), All_Head, All_Shoe_Left/Right, All_CheapShadow, Goggles_Head, All_Shades, Action_Belt, Action_Holster, plus weapons (Wp_Spas, Wp_Mp5, Wp_BlackGuardian, etc.).
 - The browser viewer loads JACKHALFACTION.AOB via J key (from HERO.AHF) — full body mesh with multi-bone skinning.
 
-## BSPG Format & 27 Sub-Object Tags
+## BSPG/BSPT/GBSP Collision Format — SOLVED, implemented, rendering
 
-The BSPG section in ASW files stores collision geometry metadata. It has a two-part structure:
+**Correction (2026-07-06): the two-part "BSPG header + 27-tag dispatch" description that used to be here was wrong/stale.** It described an earlier, abandoned hypothesis. The real format (found 2026-06-16, ground-truthed against `FUN_8c0bbaa0`/`FUN_8c0bc1ac`/`FUN_8c0bc3c0`, already implemented in `asw_loader.c` and rendering solid + wireframe collision geometry with lighting):
 
-### BSPG Header
-- `u16 sub_count` — number of BSP sub-objects
-- `u16 type_count` — number of type-index u16s following the header
-- `u16 type_indices[type_count]` — type identifiers
+- **`BSPG`** (`FUN_8c0bbaa0`, → `bspg_parse()`): `u16 poly_count` directly — no sub-header — then per polygon: `u16 n_obj` + refs, `u16 n_shad` + refs, `u16 n_dyn` + refs, `u16 n_sub_polys`, then per sub-polygon `u32 vert_count` + `vert_count × 12` bytes (3×f32 world-space XYZ), then `n_sub_polys × u16` extra data. Byte-exact on `E1_ANGELA_INDOOR.ASW`: 235 polygons, 472 verts, 10134 bytes consumed.
+- **`BSPT`** (`FUN_8c0bc1ac`): `u16 plane_count` then `plane_count × 22` bytes (5×`u32` + `u16` on disk; expanded to 24-byte runtime structs). Exact field meaning of the 5 `u32`s (normal? distance? child refs?) not fully decoded.
+- **`GBSP`** (`FUN_8c0bc3c0`+`FUN_8c0bc294`): a **DFS-serialized BSP tree**, not `FFFF`-terminated records (that was also a wrong earlier guess). `u16 node_count`, then depth-first: each node starts with `u16` flag — `0xFFFF` = internal node (3×`u32` + `u16 left` + `u16 right`, 16 bytes), anything else = leaf (flag = polygon count in this leaf, then that many `u16` refs into the `BSPG` polygon array). After the DFS walk: `u16 count2` + `count2 × 10` bytes (purpose undecoded). Byte-exact on `E1_ANGELA_INDOOR.ASW`: 1700 nodes (938 internal + 761 leaves) + tail, lands exactly on `EOF_`.
+- A stray `XUXK` FourCC some earlier session flagged as a possible section tag is not one — it's incidental data bytes inside the GBSP tree; the outer ASW section parser has no `XUXK` case.
 
-### Payload (two formats)
-1. **Tagged format** — sub-objects use the 27-entry FourCC dispatch from `FUN_8c0bdd40` (found in the Dreamcast binary at 0x8C13DBEC). Each sub-object starts with a 4-byte tag, payload is read by the dispatch parser, ends with `OBJE` tag.
-2. **Compact format** — starts with `sub_count` u16 resource/vertex-offset indices, then packed collision data (format TBD).
+Implemented in `asw_loader.c`: `bspg_parse()`, the `TAG_BSPT`/`TAG_GBSP` handlers, `render_bspg_geometry()` / `render_bspg_collision()` (solid fill + wireframe, called from the level post-render hook), `BSPGGeometry`/`BspgCollPoly`/`BspgSubPoly` in `asw_loader.h`. **Not yet done**: using the parsed tree for actual collision *response* (character/world queries) — parsing and rendering are solved, physics isn't (see `todo.md` Phase 5, "BSPG tree traversal").
 
-### 27 Dispatch Tags (FUN_8c0bdd40)
+### `FUN_8c0bdd40`'s 27-tag SubObject dispatch — dead code, not used by the real format above
+
+The function `bspg_parse_subobj_stream()` in `asw_loader.c` implements a **completely different**, older hypothesis for the BSPG payload — a generic 27-entry FourCC tag dispatch (shared with AOB's own SubObject reader, see the AOB sections above) ending in an `OBJE` tag. **It is defined but never called from anywhere in `asw_loader.c`** — fully superseded by the `FUN_8c0bbaa0`-based format above once that was found. It's kept here only because the tag table and a few cases (COLA in particular) were fully ground-truthed via Ghidra on 2026-07-06 and might be relevant if some rarer ASW variant ever turns out to need it — not confirmed to exist in the corpus. Do not treat this as blocking anything; the real collision pipeline doesn't touch it.
+
+### 27 Dispatch Tags (FUN_8c0bdd40, unused — see above)
 
 Extracted from the Dreamcast binary string pool at 0x8C13DBEC (108 bytes of pointers + strings):
 

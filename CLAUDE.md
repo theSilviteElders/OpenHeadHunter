@@ -15,7 +15,9 @@ make -j$(nproc)          # builds ./headhunter and ./aob_viewer
 ./aob_viewer "/path/to/file.AOB" --save out.ppm   # render one frame, save PPM, quit
 ```
 
-Requires `libsdl2-dev`, `libgl-dev` (resolved via pkg-config). C11. **CMake is outdated** — use Make only.
+Requires `libsdl2-dev`, `libgl-dev` (resolved via pkg-config) and `libopenal-dev` (linked directly, for `positional_audio.c`). C11. **CMake is outdated** — use Make only.
+
+Build with ASB script VM instruction tracing: `ASB_TRACE=1 make -j$(nproc)`.
 
 Pre-built reference binaries: `runable/headhunter_v{1,2,4}`
 
@@ -28,19 +30,24 @@ Game reads Dreamcast CD1 AHF archives. Search order (`src/ahf_manager.c:30-35`):
 
 Case-insensitive; `AHFDATA_`/`AHFData_` prefix stripped automatically.
 
+`headhunter.cfg` (key=value, next to the binary) holds `window_width`/`window_height`/`fov_degrees`/`vsync`/`ahf_index`/`starting_scene` — loaded by `config_load()` on startup, written back by `config_save()` on exit. Missing file falls back to defaults.
+
 ## Architecture
 
 Two binaries share most of the source:
 
 **`headhunter`** — full game port skeleton:
 - `src/main.c` → `game_init()` → `game_main_loop()` → `game_shutdown()`
-- `src/game_main.c` — two-scene system: browser (AHF asset viewer) + level
+- `src/config.c` — `headhunter.cfg` load/save
+- `src/game_main.c` — two-scene system: browser (AHF asset viewer) + level; also drives per-frame ASB script dispatch and gamepad input (SDL_GameController mirrors keyboard actions in both scenes)
 - `src/aob_loader.c` — `.AOB` model parser (DOWM header + tag stream, bone hierarchy, skinning)
 - `src/aoa_loader.c` — `.AOA`/`.AIA` animation parser (IANI/AOA_ containers, ANGL/POS2/HGT_ keyframes, SLERP)
 - `src/asw_loader.c` — `.ASW` level parser (scene graph, inline geometry, BSPG collision)
 - `src/object.c` — 200-slot entity system with transform pipeline, animation playback
 - `src/scene_manager.c` — 50-slot scene state machine
 - `src/ahf_manager.c` / `ahf_fileio.c` — AHF archive loading
+- `src/positional_audio.c` — OpenAL 3D positional audio for world sounds (ADP files found in the current AHF), running alongside `audio64`'s 2D ambient loops
+- `src/asb_vm.c` / `src/asb_api.c` — ASB script bytecode VM (33-opcode stack machine, see `asb_vm.h`) and its 619-entry `CALL_API` stub table; wired into `game_main.c`'s per-frame loop via `g_level_scripts` (`asb_manager_t`)
 - `src/game_state.h` — `GameState` struct; `_DAT_8c*` Ghidra globals → `g_state.field` macros
 - `sdk/impl/` — Dreamcast SDK reimplemented on SDL2+OpenGL (`kamui2.c` is the renderer; most other SDK files are stubs)
 
@@ -80,7 +87,7 @@ Two binaries share most of the source:
 - UV-seam vertex deduplication: SIND OOB indices → DL section analysis → UV-correct positions (`seam_vertex_map` + DL hints implemented in aob_viewer; `draw_verts` UV-expanded path partially built)
 - UV coordinates not yet wired to GL rendering (`uv_table` parsed, `draw_verts` built, but `uHasTexture` still 0)
 - BSPG sub-section parser (27-entry dispatch from `FUN_8c0bdd40` — tags documented in `AGENTS.md`; full payload parsing still needs Ghidra)
-- ASB script engine (Phase 4 — critical-path blocker for game logic)
+- ASB script VM is implemented and wired into the per-frame loop (33 opcodes, 619 `CALL_API` stubs), but most stubs are no-ops. API[88]/[601]/[41] were previously mislabeled "spawn_object"/anim-play/"play_sound" from their table position alone — ground-truthed via Ghidra and corrected: API[88] is actually an object-*type* animation-clip preloader (now implemented: resolves+parses the referenced `.aoa`/`.aia` from the current AHF, see `asb_api.c`'s `api_088`), API[601] is a HUD/menu index store (unrelated to animation), API[41] cancels entries in a generic job queue (unrelated to audio). The real script→spawn (beyond API[368]'s working `spawn_npc_at`) and script→audio APIs are still unidentified among the remaining stubs — see `todo.md` Phase 4
 
 ## Controls
 
@@ -96,7 +103,7 @@ Two binaries share most of the source:
 | J | Load JACKHALFACTION.AOB (full body mesh from HERO.AHF) |
 | B | Toggle bone hierarchy overlay |
 | S | Play first ADP sound from current archive |
-| ← / → / ↑ / ↓ | Pan camera left/right/forward/back (level scene, top-down) |
+| WASD / ← / → / ↑ / ↓ | Move Jack (when spawned) / pan camera in XZ (when no player) |
 | Mouse wheel | Zoom in / out (level scene) |
 | F | Toggle depth fog (level scene) |
 | H | Toggle directional lighting (level scene) |
@@ -105,6 +112,8 @@ Two binaries share most of the source:
 | N | Cycle animation clip (level scene) |
 | Mouse drag / Scroll | Orbit / dolly zoom (browser scene) |
 | P | Save screenshot (PPM) |
+
+Gamepad (SDL_GameController) mirrors the keyboard actions above in both scenes — analog sticks for movement/camera, triggers/buttons for the mapped keys.
 
 ### `aob_viewer`
 

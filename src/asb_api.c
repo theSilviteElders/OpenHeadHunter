@@ -5,8 +5,13 @@
 #include "asb_vm.h"
 #include "object.h"
 #include "aoa_loader.h"
+#include "ahf_manager.h"
+#include "game.h"
+#include "aob_loader.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 /* ------------------------------------------------------------------ */
 /* Script-driven scene state                                           */
@@ -38,6 +43,75 @@ int  asb_get_player_slot(void)     { return g_asb_player_slot; }
 
 AsbTriggerZone g_asb_trigger_zones[ASB_MAX_TRIGGER_ZONES];
 int            g_asb_trigger_zone_count = 0;
+
+/* NPC objects spawned via API[368] during action-script execution.
+ * game_main.c checks this to skip PPF-based fallback spawning. */
+int g_asb_script_spawns = 0;
+
+/* Global bitfield table used by API[272] (set) and API[273] (test).
+ * 256 slot IDs, each a 32-bit bitmask. Indexed as g_asb_flags[id][bit]. */
+uint32_t g_asb_flags[ASB_FLAG_TABLE_SIZE];
+void asb_flags_reset(void) { memset(g_asb_flags, 0, sizeof(g_asb_flags)); }
+
+/* Reference to the active level script manager — set by game_main.c so that
+ * api_162 (inter-script event dispatch) can reach all running scripts. */
+static asb_manager_t *g_asb_manager = NULL;
+void asb_set_manager(asb_manager_t *m) { g_asb_manager = m; }
+
+/* ------------------------------------------------------------------ */
+/* Global entity name→handle registry (DC: shared DAT at fixed addr)  */
+/* API[199] writes; API[366] reads. Both scripts share this table.     */
+/* ------------------------------------------------------------------ */
+#define ASB_ENTITY_REGISTRY_SIZE 128
+typedef struct { char name[128]; int handle; } AsbEntityEntry;
+static AsbEntityEntry g_entity_registry[ASB_ENTITY_REGISTRY_SIZE];
+static int            g_entity_registry_count = 0;
+
+void asb_entity_registry_clear(void) { g_entity_registry_count = 0; }
+
+static void asb_entity_registry_set(const char *name, int handle)
+{
+    if (!name || !name[0]) return;
+    for (int i = 0; i < g_entity_registry_count; i++) {
+        if (strcasecmp(g_entity_registry[i].name, name) == 0) {
+            g_entity_registry[i].handle = handle;
+            return;
+        }
+    }
+    if (g_entity_registry_count >= ASB_ENTITY_REGISTRY_SIZE) return;
+    strncpy(g_entity_registry[g_entity_registry_count].name, name, 127);
+    g_entity_registry[g_entity_registry_count].handle = handle;
+    g_entity_registry_count++;
+    fprintf(stderr, "[asb] registry[%d]: '%s' = %d\n",
+            g_entity_registry_count - 1, name, handle);
+}
+
+static int asb_entity_registry_get(const char *name)
+{
+    if (!name || !name[0]) return -1;
+    for (int i = 0; i < g_entity_registry_count; i++) {
+        if (strcasecmp(g_entity_registry[i].name, name) == 0)
+            return g_entity_registry[i].handle;
+    }
+    return -1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Enemy model registry (populated at level init from ENEMIES.AHF)    */
+/* ------------------------------------------------------------------ */
+#define ASB_MAX_ENEMY_MODELS 16
+static char g_enemy_aob_paths[ASB_MAX_ENEMY_MODELS][256];
+static int  g_enemy_aob_count = 0;
+
+void asb_clear_enemy_models(void) { g_enemy_aob_count = 0; }
+
+void asb_register_enemy_model(const char *path)
+{
+    if (!path || g_enemy_aob_count >= ASB_MAX_ENEMY_MODELS) return;
+    strncpy(g_enemy_aob_paths[g_enemy_aob_count], path, 255);
+    g_enemy_aob_paths[g_enemy_aob_count][255] = '\0';
+    g_enemy_aob_count++;
+}
 
 /* ------------------------------------------------------------------ */
 /* API stub implementations                                           */
@@ -174,14 +248,73 @@ static void api_023(asb_script_t *s)   /* [ 23] FUN_8c021802  set_anim_flags */
     asb_pop_ref(s);  /* object ptr (DC: pop_int used as ptr) */
 }
 
-static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864 */
+static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  equip_outfit */
 {
-    asb_pop_float(s); asb_pop_ref(s); asb_pop_int(s);
+    /* Stack: PUSH entity_handle / ADDR_B outfit_name / PUSH_FLT blend
+     * Pop order (LIFO): blend, ref outfit_name, int entity_handle */
+    float       blend   = asb_pop_float(s);
+    const char *outfit  = (const char *)asb_pop_ref(s);
+    int         handle  = asb_pop_int(s);
+    (void)blend;
+
+    if (!outfit || !outfit[0] || handle < 0) return;
+    ObjectManager *mgr = objman_get_global();
+    if (handle >= mgr->count || !mgr->slots[handle]) return;
+    GameObject *obj = mgr->slots[handle];
+    if (!obj->aob_model) return;
+
+    /* Temporarily switch to HERO.AHF to search for the matching AOB */
+    char saved_ahf[256] = {0};
+    strncpy(saved_ahf, game_ahf_get_name(), sizeof(saved_ahf) - 1);
+    if (!game_ahf_load("AHFDATA_HERO.AHF")) {
+        if (saved_ahf[0]) game_ahf_load(saved_ahf);
+        return;
+    }
+
+    /* Find the first .AOB whose stem contains the outfit name string */
+    char aob_path[256] = {0};
+    int ne = game_ahf_entry_count();
+    for (int i = 0; i < ne && !aob_path[0]; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen < 5 || strcasecmp(p + plen - 4, ".AOB") != 0) continue;
+        const char *fn = strrchr(p, '\\');
+        fn = fn ? fn + 1 : p;
+        /* stem = filename without extension */
+        const char *dot = strrchr(fn, '.');
+        int slen = dot ? (int)(dot - fn) : (int)strlen(fn);
+        if (slen > 127) slen = 127;
+        char stem[128];
+        memcpy(stem, fn, slen);
+        stem[slen] = '\0';
+        if (strcasestr(stem, outfit))
+            strncpy(aob_path, p, sizeof(aob_path) - 1);
+    }
+
+    if (aob_path[0]) {
+        AOBModel *new_model = (AOBModel *)malloc(sizeof(AOBModel));
+        if (new_model) {
+            memset(new_model, 0, sizeof(*new_model));
+            if (aob_load(aob_path, new_model)) {
+                aob_bind_textures(new_model);
+                free(obj->aob_model);
+                obj->aob_model = new_model;
+                strncpy(obj->aob_path, aob_path, sizeof(obj->aob_path) - 1);
+                fprintf(stderr, "[asb] equip_outfit: slot=%d '%s' → %s\n",
+                        handle, outfit, aob_path);
+            } else {
+                free(new_model);
+            }
+        }
+    }
+
+    if (saved_ahf[0]) game_ahf_load(saved_ahf);
 }
 
 static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  play_animation */
 {
-    float       blend  = asb_pop_float(s);
+    (void)asb_pop_float(s); /* blend — not yet used by host */
     const char *name   = (const char *)asb_pop_ref(s);
     int32_t     handle = asb_pop_int(s);
 
@@ -214,13 +347,8 @@ static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  play_animation */
             fprintf(stderr, "[asb] play_anim: '%s' → fuzzy match '%s' on obj %d\n",
                     name, obj->anim->clips[found].name, handle);
     }
-    if (found < 0) {
-        fprintf(stderr, "[asb] play_anim: clip '%s' not found on obj %d "
-                "(has %d clips)\n", name, handle, obj->anim->clip_count);
-        return;
-    }
-    fprintf(stderr, "[asb] play_anim obj=%d clip='%s' blend=%.2f\n",
-            handle, name, (double)blend);
+    if (found < 0)
+        found = 0; /* fallback to idle/stand */
     obj_blend_to_clip(obj, found);
 }
 
@@ -317,9 +445,19 @@ static void api_040(asb_script_t *s)   /* [ 40] FUN_8c021c84 */
     (void)s; /* stub */
 }
 
-static void api_041(asb_script_t *s)   /* [ 41] FUN_8c021cac  play_sound */
+static void api_041(asb_script_t *s)   /* [ 41] FUN_8c021cac  NOT play_sound — see below */
 {
-    asb_pop_int(s);  /* sound handle/ID */
+    /* Previously labeled "play_sound" from its API-table position alone. Ground
+     * truth: FUN_8c021cac pops one int and calls FUN_8c0a12dc(idx), which loops
+     * `DAT_8c151860 - 1 - idx` times calling FUN_8c123e20() and then decrements
+     * DAT_8c151860 by one — i.e. it removes entries starting at `idx` from a
+     * generic deferred-copy job queue (see FUN_8c0a1268 reset / FUN_8c0a1278
+     * enqueue{dst,src,type} / FUN_8c0a1340 per-frame apply). Nothing in that
+     * queue's fields (dst ptr, src ptr, an int "type" 0/1/2 selecting a 3- or
+     * 8-field struct copy) is audio-specific — it looks like a generic
+     * "cancel N scheduled struct-copy jobs" call, not a sound trigger. The real
+     * ASB->audio API is still unidentified; do not wire this to audio64.c. */
+    asb_pop_int(s);
 }
 
 static void api_042(asb_script_t *s)   /* [ 42] FUN_8c021cdc */
@@ -559,14 +697,80 @@ static void api_087(asb_script_t *s)   /* [ 87] FUN_8c022680 */
     (void)s; /* stub */
 }
 
-static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  spawn_object */
+static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  load_object_type_anim */
 {
-    /* pop ref, ref, int, int, int (spawn type 0/1/2 dispatch) */
-    asb_pop_ref(s);
-    asb_pop_ref(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* NOT a spawn call, despite the name a previous session guessed from the API
+     * table position. Ground truth: FUN_8c0228d0 dispatches on `kind` to one of
+     * FUN_8c0bcf24/FUN_8c0bdaac/FUN_8c0bd5f8 — all three are animation-file tag
+     * parsers (they build a path "Object\<name2><name1>.<ext>", open it, and bail
+     * with "ERROR: {I}Animation file not found!"/"ERROR: In Animation file format!"
+     * on failure — not object-spawn logic). The extension picks the container:
+     * kind=0 -> .aoa (AOA_, see aoa_parse), kind=1 -> .aia (IANI, aoa_parse_iani),
+     * kind=2 -> .ama (a third, still-unidentified animation container — not
+     * supported by aoa_loader.c). The parsed clip is stored into object-type
+     * `type`'s clip-slot array at index `slot` (`_DAT_8c24dab8[type]`, offset
+     * 0x20/0x40 depending on kind) — i.e. this preloads a named clip into a
+     * shared per-object-type template, not into a live instance. The PC port has
+     * no object-type-indexed spawn system to hand the cached clip to (spawning
+     * here is by AOB path, see objman_create_from_aob/api_368), so there is
+     * nothing to store it in yet — this just proves out the real path/parse
+     * logic and logs the result. Re-add caching here once type-indexed spawning
+     * exists. */
+    int         kind  = asb_pop_int(s);
+    int         type  = asb_pop_int(s);
+    int         slot  = asb_pop_int(s);
+    const char *name2 = (const char *)asb_pop_ref(s);
+    const char *name1 = (const char *)asb_pop_ref(s);
+
+    if (kind == 2) {
+        fprintf(stderr, "[asb] load_object_type_anim: type=%d slot=%d kind=.ama "
+                "(unsupported container format, skipping)\n", type, slot);
+        return;
+    }
+
+    char want[256];
+    snprintf(want, sizeof(want), "%s%s%s", name2 ? name2 : "", name1 ? name1 : "",
+             kind == 1 ? ".aia" : ".aoa");
+
+    const char *found = NULL;
+    int n = game_ahf_entry_count();
+    int wlen = (int)strlen(want);
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) { found = p; break; }
+    }
+    if (!found) {
+        fprintf(stderr, "[asb] load_object_type_anim: '%s' not found in current AHF "
+                "(type=%d slot=%d)\n", want, type, slot);
+        return;
+    }
+
+    AoaAnim anim;
+    memset(&anim, 0, sizeof(anim));
+    int ok = (kind == 1);
+    if (ok) {
+        AoaClip clip;
+        memset(&clip, 0, sizeof(clip));
+        ok = (aoa_parse_iani(found, &clip) == 0);
+        if (ok) {
+            anim.clip_count = 1;
+            anim.clips = (AoaClip *)malloc(sizeof(AoaClip));
+            if (anim.clips) *anim.clips = clip; else ok = 0;
+        }
+    } else {
+        ok = (aoa_parse(found, &anim) == 0);
+    }
+
+    if (!ok) {
+        fprintf(stderr, "[asb] load_object_type_anim: failed to parse '%s' "
+                "(type=%d slot=%d)\n", found, type, slot);
+        return;
+    }
+    fprintf(stderr, "[asb] load_object_type_anim: type=%d slot=%d <- '%s' (%d clip(s))\n",
+            type, slot, found, anim.clip_count);
+    aoa_anim_free(&anim);
 }
 
 static void api_089(asb_script_t *s)   /* [ 89] FUN_8c022860 */
@@ -855,9 +1059,11 @@ static void api_141(asb_script_t *s)   /* [141] FUN_8c023828 */
     (void)s; /* stub */
 }
 
-static void api_142(asb_script_t *s)   /* [142] FUN_8c023888 */
+static void api_142(asb_script_t *s)   /* [142] FUN_8c023888  get_scene_flag */
 {
-    asb_push_ref(s, NULL);
+    /* DC: returns current scene-flag value (mirrors what API[143] sets).
+     * Scripts save this before changing state and restore it afterwards. */
+    asb_push_int(s, g_asb_game_state);
 }
 
 static void api_143(asb_script_t *s)   /* [143] FUN_8c0238a8  set_scene_flag */
@@ -867,12 +1073,26 @@ static void api_143(asb_script_t *s)   /* [143] FUN_8c0238a8  set_scene_flag */
         fprintf(stderr, "[asb] game_state %d → %d  (%s)\n", g_asb_game_state, st,
                 s->name ? s->name : "?");
         g_asb_game_state = st;
+        /* Brief white flash to mark immediate state transitions */
+        level_trigger_flash(1.0f, 1.0f, 1.0f, 0.5f, 3.0f);
     }
 }
 
-static void api_144(asb_script_t *s)   /* [144] FUN_8c02392c */
+static void api_144(asb_script_t *s)   /* [144] FUN_8c02392c  set_scene_flag_with_fade */
 {
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_int(s);
+    /* Args: int new_state, float×4 blend_speeds (all observed calls use equal values).
+     * Implement as a softer screen fade compared to the API[143] instant flash. */
+    float f0 = asb_pop_float(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    int32_t st = asb_pop_int(s);
+    if (st != g_asb_game_state) {
+        fprintf(stderr, "[asb] game_state %d → %d (faded, speed=%.2f)  (%s)\n",
+                g_asb_game_state, st, (double)f0, s->name ? s->name : "?");
+        g_asb_game_state = st;
+    }
+    /* f0 is blend speed (0.15–0.2); longer fade = slower decay */
+    float decay = (f0 > 0.0f) ? (1.0f / f0) : 5.0f;
+    level_trigger_flash(1.0f, 1.0f, 0.8f, 0.6f, decay);
 }
 
 static void api_145(asb_script_t *s)   /* [145] FUN_8c023998 */
@@ -961,9 +1181,21 @@ static void api_161(asb_script_t *s)   /* [161] FUN_8c023d48 */
     (void)s; /* stub */
 }
 
-static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80 */
+static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
 {
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* DC: fire_event(target_slot, event_type, arg0, arg1)
+     * target <0 = broadcast to all level scripts; ≥0 = specific script slot.
+     * We use asb_manager_dispatch_all for broadcasts (target=-1/-2) and per-
+     * slot dispatch for specific targets. */
+    int arg1       = asb_pop_int(s);
+    int arg0       = asb_pop_int(s);
+    int event_type = asb_pop_int(s);
+    int target     = asb_pop_int(s);
+    (void)target;   /* TODO: per-slot targeting; broadcast covers observed usage */
+
+    if (g_asb_manager)
+        asb_manager_dispatch_all(g_asb_manager, (uint32_t)event_type,
+                                 (uint32_t)arg0, (uint32_t)arg1);
 }
 
 static void api_163(asb_script_t *s)   /* [163] FUN_8c023e74  set_current_script */
@@ -1013,10 +1245,30 @@ static void api_171(asb_script_t *s)   /* [171] FUN_8c0241cc */
     (void)s; /* stub */
 }
 
-static void api_172(asb_script_t *s)   /* [172] FUN_8c024060 */
+static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  find_scene_object */
 {
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
-    asb_pop_ref(s); asb_push_int(s, 0);
+    /* Stack (LIFO): arg0, type, count, limit, name_ref */
+    int   arg0  = asb_pop_int(s);
+    int   type  = asb_pop_int(s);
+    int   count = asb_pop_int(s);
+    int   limit = asb_pop_int(s);
+    const char *name = (const char *)asb_pop_ref(s);
+    (void)arg0; (void)type; (void)count; (void)limit;
+
+    if (!name || !name[0]) { asb_push_int(s, -1); return; }
+
+    /* Substring search across all ObjectManager slots */
+    ObjectManager *mgr = objman_get_global();
+    for (int i = 0; i < mgr->count; i++) {
+        if (!mgr->slots[i]) continue;
+        if (strcasestr(mgr->slots[i]->name, name)) {
+            fprintf(stderr, "[asb] api_172: '%s' → slot %d (%s)\n",
+                    name, i, mgr->slots[i]->name);
+            asb_push_int(s, i);
+            return;
+        }
+    }
+    asb_push_int(s, -1);
 }
 
 static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4 */
@@ -1148,9 +1400,12 @@ static void api_198(asb_script_t *s)   /* [198] FUN_8c024878 */
     (void)s; /* stub */
 }
 
-static void api_199(asb_script_t *s)   /* [199] FUN_8c0248b0 */
+static void api_199(asb_script_t *s)   /* [199] FUN_8c0248b0  register_entity */
 {
-    asb_pop_ref(s); asb_pop_int(s);
+    /* DC: (ref name, int handle) → no push; registers in global entity table */
+    const char *name = (const char *)asb_pop_ref(s);
+    int         handle = asb_pop_int(s);
+    asb_entity_registry_set(name, handle);
 }
 
 static void api_200(asb_script_t *s)   /* [200] FUN_8c0248e4 */
@@ -1546,16 +1801,29 @@ static void api_271(asb_script_t *s)   /* [271] FUN_8c026154 */
     (void)s; /* stub */
 }
 
-static void api_272(asb_script_t *s)   /* [272] FUN_8c02616c */
+static void api_272(asb_script_t *s)   /* [272] FUN_8c02616c  set_flag */
 {
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* set_flag(flag_id, bit_index, value): g_asb_flags[id] bit = value */
+    int value   = asb_pop_int(s);
+    int bit_idx = asb_pop_int(s);
+    int flag_id = asb_pop_int(s);
+    if (flag_id < 0 || flag_id >= ASB_FLAG_TABLE_SIZE) return;
+    if (bit_idx < 0 || bit_idx >= 32) return;
+    if (value)
+        g_asb_flags[flag_id] |=  (1u << bit_idx);
+    else
+        g_asb_flags[flag_id] &= ~(1u << bit_idx);
 }
 
-static void api_273(asb_script_t *s)   /* [273] FUN_8c0261a8 */
+static void api_273(asb_script_t *s)   /* [273] FUN_8c0261a8  test_flag */
 {
-    asb_pop_int(s); asb_pop_int(s); asb_push_int(s, 0);
+    /* test_flag(flag_id, bit_index): returns 1 if bit set, 0 otherwise */
+    int bit_idx = asb_pop_int(s);
+    int flag_id = asb_pop_int(s);
+    if (flag_id < 0 || flag_id >= ASB_FLAG_TABLE_SIZE || bit_idx < 0 || bit_idx >= 32) {
+        asb_push_int(s, 0); return;
+    }
+    asb_push_int(s, (g_asb_flags[flag_id] >> bit_idx) & 1);
 }
 
 static void api_274(asb_script_t *s)   /* [274] FUN_8c0261e4 */
@@ -2023,18 +2291,22 @@ static void api_366(asb_script_t *s)   /* [366] FUN_8c027570  get_id_from_ref */
 {
     void *ref = asb_pop_ref(s);
     if (!ref) { asb_push_int(s, -1); return; }
+
+    /* Validate as printable string before any string operations */
+    const char *name = (const char *)ref;
+    int valid = (name[0] >= 0x20 && name[0] <= 0x7e);
+    if (valid) {
+        /* First: global entity registry (populated by API[199]) */
+        int reg = asb_entity_registry_get(name);
+        if (reg != -1) { asb_push_int(s, reg); return; }
+    }
+
     ObjectManager *mgr = objman_get_global();
-    /* First: try pointer identity match (DC runtime object pointers) */
+    /* Second: pointer identity match (DC runtime object pointer) */
     for (int i = 0; i < mgr->count; i++) {
         if ((void*)mgr->slots[i] == ref) { asb_push_int(s, i); return; }
     }
-    /* Second: try name-based lookup (string pointer from frame_b string area) */
-    const char *name = (const char *)ref;
-    int valid = 1;
-    for (int j = 0; j < 64 && name[j]; j++) {
-        unsigned char c = (unsigned char)name[j];
-        if (c < 0x20 || c > 0x7e) { valid = 0; break; }
-    }
+    /* Third: objman name-based substring match */
     if (valid && name[0]) {
         for (int i = 0; i < mgr->count; i++) {
             if (mgr->slots[i] && strncasecmp(mgr->slots[i]->name, name, 63) == 0) {
@@ -2052,18 +2324,123 @@ static void api_367(asb_script_t *s)   /* [367] FUN_8c0275a4 */
     asb_push_int(s, 0);
 }
 
-static void api_368(asb_script_t *s)   /* [368] FUN_8c0275d8 */
+static void api_368(asb_script_t *s)   /* [368] FUN_8c0275d8  spawn_npc_at */
 {
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+    /* Args (push order = left-to-right, so top of stack = last pushed):
+     *   npc_type_handle, x, y, z, scale, health, armor, flag1, flag2
+     * Pop LIFO: flag2 first, npc_type_handle last. */
+    int   flag2    = asb_pop_int(s);
+    int   flag1    = asb_pop_int(s);
+    float armor    = asb_pop_float(s);
+    float health   = asb_pop_float(s);
+    float scale    = asb_pop_float(s);
+    float z        = asb_pop_float(s);
+    float y        = asb_pop_float(s);
+    float x        = asb_pop_float(s);
+    int   npc_type = asb_pop_int(s);
+    (void)flag2; (void)flag1; (void)armor; (void)health;
+
+    int slot = -1;
+    if (npc_type < 0) {
+        /* DC NPC type ref is a null runtime pointer — spawn generic enemy from
+         * the current AHF as a PC-side fallback.
+         * Guards: skip positions clearly outside level bounds (x=237243 is a
+         * distant cinematic object), and dedup when the script runs a second time
+         * (level_reload_scripts re-creates scripts from scratch). */
+        if (fabsf(x) > 50000.0f || fabsf(z) > 50000.0f) {
+            asb_push_int(s, -1);
+            return;
+        }
+        ObjectManager *mgr = objman_get_global();
+        int already = 0;
+        for (int i = 0; i < mgr->count && !already; i++) {
+            if (!mgr->slots[i] || (mgr->slots[i]->flags & OBJ_FLAG_STATIC)) continue;
+            float dx = mgr->slots[i]->pos[0] - x;
+            float dz = mgr->slots[i]->pos[2] - z;
+            if (dx*dx + dz*dz < 100.0f * 100.0f) already = 1;
+        }
+        if (already) { asb_push_int(s, -1); return; }
+
+        /* Pick AOB model: cycle through registered enemy models, or scan level AHF */
+        char aob_path[256] = {0};
+        if (g_enemy_aob_count > 0) {
+            /* Use pre-registered enemy models (from ENEMIES.AHF) in round-robin */
+            strncpy(aob_path, g_enemy_aob_paths[g_asb_script_spawns % g_enemy_aob_count],
+                    sizeof(aob_path) - 1);
+        } else {
+            /* Fallback: scan current AHF for PUBERTBIKER */
+            int n = game_ahf_entry_count();
+            for (int i = 0; i < n && !aob_path[0]; i++) {
+                const char *p = game_ahf_entry_path(i);
+                if (!p) continue;
+                const char *fn = strrchr(p, '\\');
+                if (!fn) fn = p; else fn++;
+                if (strcasecmp(fn, "PUBERTBIKER.AOB") == 0)
+                    strncpy(aob_path, p, sizeof(aob_path) - 1);
+            }
+        }
+
+        /* Collect FAT_*.AOA animation paths from the CURRENT (level) AHF */
+        char aoa_path[256] = {0};
+        char extra_aoa[64][256];
+        int  extra_count = 0;
+        {
+            int n = game_ahf_entry_count();
+            for (int i = 0; i < n; i++) {
+                const char *p = game_ahf_entry_path(i);
+                if (!p) continue;
+                const char *fn = strrchr(p, '\\');
+                if (!fn) fn = p; else fn++;
+                int flen = (int)strlen(fn);
+                if (!aoa_path[0] && strcasecmp(fn, "FAT_STAND.AOA") == 0)
+                    strncpy(aoa_path, p, sizeof(aoa_path) - 1);
+                if (flen > 4 && strncasecmp(fn, "FAT_", 4) == 0 &&
+                    strcasecmp(fn + flen - 4, ".AOA") == 0 &&
+                    strcasecmp(fn, "FAT_STAND.AOA") != 0 &&
+                    extra_count < 64)
+                    strncpy(extra_aoa[extra_count++], p, 255);
+            }
+        }
+
+        if (aob_path[0]) {
+            /* If model is from ENEMIES.AHF, temporarily switch AHF to load it */
+            char saved_ahf[256] = {0};
+            int  need_restore = 0;
+            if (g_enemy_aob_count > 0) {
+                strncpy(saved_ahf, game_ahf_get_name(), sizeof(saved_ahf) - 1);
+                game_ahf_load("AHFDATA_ENEMIES.AHF");
+                need_restore = 1;
+            }
+            GameObject *enemy = objman_create_from_aob(mgr, aob_path, x, y, z, scale);
+            if (need_restore && saved_ahf[0])
+                game_ahf_load(saved_ahf);
+            if (enemy) {
+                enemy->flags &= ~OBJ_FLAG_STATIC;
+                /* Derive a short display name from the model path basename */
+                const char *mfn = strrchr(aob_path, '\\');
+                mfn = mfn ? mfn + 1 : aob_path;
+                snprintf(enemy->name, sizeof(enemy->name),
+                         "%.*s#%d", (int)(strrchr(mfn, '.') ? strrchr(mfn, '.') - mfn : (int)strlen(mfn)),
+                         mfn, g_asb_script_spawns);
+                /* Load FAT_STAND as clip 0, then append all other FAT_*.AOA clips */
+                if (aoa_path[0]) {
+                    obj_play_anim(enemy, aoa_path, 0);
+                    for (int ei = 0; ei < extra_count; ei++)
+                        obj_append_anim_clip(enemy, extra_aoa[ei]);
+                    fprintf(stderr, "[asb] spawned %s at (%.0f,%.0f,%.0f) "
+                            "slot=%d clips=%d\n",
+                            enemy->name, x, y, z, mgr->count - 1,
+                            enemy->anim ? enemy->anim->clip_count : 0);
+                } else {
+                    fprintf(stderr, "[asb] spawned %s at (%.0f,%.0f,%.0f) slot=%d\n",
+                            enemy->name, x, y, z, mgr->count - 1);
+                }
+                slot = mgr->count - 1;
+                g_asb_script_spawns++;
+            }
+        }
+    }
+    asb_push_int(s, slot);
 }
 
 static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  set_npc_state */
@@ -2094,7 +2471,10 @@ static void api_371(asb_script_t *s)   /* [371] FUN_8c027718 */
     asb_pop_float(s);
     asb_pop_int(s);
     asb_pop_int(s);
-    asb_push_int(s, 0);
+    /* Return -1: DC runtime would return the entity handle; on PC the source
+     * entities are DC-injected (frame_b low offsets = 0 on PC) so there is
+     * nothing to return. -1 prevents callers from using slot 0 (Jack). */
+    asb_push_int(s, -1);
 }
 
 static void api_372(asb_script_t *s)   /* [372] FUN_8c027798 */
@@ -2135,12 +2515,51 @@ static void api_377(asb_script_t *s)   /* [377] FUN_8c02790c */
 static void api_378(asb_script_t *s)   /* [378] FUN_8c0290f4 */
 { asb_pop_int(s); asb_pop_int(s); }
 
-static void api_379(asb_script_t *s)   /* [379] FUN_8c029124 */
+/* Best-effort mapping from DC anim_id integer to FAT_* clip name.
+ * The authoritative table is in FUN_8c029124; IDs not in this table fall back
+ * to FAT_STAND. IDs 0,1,2,10 confirmed from call-site context analysis. */
+static const char *fat_clip_from_anim_id(int id)
 {
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+    switch (id) {
+        case  0: return "FAT_STAND";
+        case  1: return "FAT_WALK";
+        case  2: return "FAT_RUN";
+        case  3: return "FAT_CROUCH";
+        case  4: return "FAT_STRAFE_LEFT";
+        case  5: return "FAT_STRAFE_RIGHT";
+        case  6: return "FAT_GUN_ATTACK";
+        case  7: return "FAT_LOOKAROUND";
+        case  8: return "FAT_SCRATCH_HEAD";
+        case  9: return "FAT_STAND_WEAPON";
+        case 10: return "FAT_RUN";
+        case 11: return "FAT_GUN_WIGGLE";
+        default: return "FAT_STAND";
+    }
+}
+
+static void api_379(asb_script_t *s)   /* [379] FUN_8c029124  npc_set_anim */
+{
+    /* Stack (LIFO pop order): flag, anim_id, blend, npc_handle */
+    int   flag       = asb_pop_int(s);
+    int   anim_id    = asb_pop_int(s);
+    float blend      = asb_pop_float(s);
+    int   npc_handle = asb_pop_int(s);
+    (void)flag; (void)blend;
+
+    if (npc_handle < 0) return;
+    ObjectManager *mgr = objman_get_global();
+    if (npc_handle >= mgr->count || !mgr->slots[npc_handle]) return;
+    GameObject *obj = mgr->slots[npc_handle];
+    if (!obj->anim) return;
+
+    const char *clip_name = fat_clip_from_anim_id(anim_id);
+    int clip_idx = 0;
+    for (int i = 0; i < obj->anim->clip_count; i++) {
+        if (strncasecmp(obj->anim->clips[i].name, clip_name, 63) == 0) {
+            clip_idx = i; break;
+        }
+    }
+    obj_blend_to_clip(obj, clip_idx);
 }
 
 static void api_380(asb_script_t *s)   /* [380] FUN_8c0291ba  ai_set_goal */
@@ -2383,9 +2802,12 @@ static void api_425(asb_script_t *s)   /* [425] FUN_8c028104 */
     (void)s; /* stub */
 }
 
-static void api_426(asb_script_t *s)   /* [426] FUN_8c028138 */
+static void api_426(asb_script_t *s)   /* [426] FUN_8c028138  sleep_frames */
 {
-    asb_pop_int(s);
+    /* DC: pops N (frame count), yields script for N frames before resuming.
+     * Implemented via asb_script_t::sleep_remaining + check in asb_vm.c execute. */
+    int32_t n = asb_pop_int(s);
+    if (n > 0) s->sleep_remaining = n;
 }
 
 static void api_427(asb_script_t *s)   /* [427] FUN_8c028160 */
@@ -3266,9 +3688,17 @@ static void api_600(asb_script_t *s)   /* [600] FUN_8c02ab18 */
     (void)s; /* stub */
 }
 
-static void api_601(asb_script_t *s)   /* [601] FUN_8c02ab2c */
+static void api_601(asb_script_t *s)   /* [601] FUN_8c02ab2c  NOT anim-related — see below */
 {
-    /* Ghidra: pop 1 int, call FUN_8c0946ec — simple trigger */
+    /* Previously flagged as an unresolved "anim-play" candidate. Ground truth:
+     * FUN_8c02ab2c pops one int and calls FUN_8c0946ec(v), which is just
+     * `DAT_8c150e54 = v` — a single global int store, nothing else. Its only
+     * reader found so far, FUN_8c0948d2, uses it as `DAT_8c150e54 * 0xc +
+     * DAT_8c150e50` to index a table of values fed straight into HUD/menu font
+     * draw calls (s_Font_Options_Small / s_Font_menu) — i.e. this sets a
+     * menu/HUD colour-or-string-set index, not an animation or gameplay state.
+     * Nothing to wire to object.c; leave as a plain store once a menu system
+     * exists to consume it. */
     asb_pop_int(s);
 }
 

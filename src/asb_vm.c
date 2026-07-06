@@ -166,6 +166,13 @@ int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
        to events via their jump table — allow dispatch unconditionally if a handler
        exists, then reactivate the script for that handler's run. */
 
+    /* Always update event_arg0 so linear scripts (jtable_count=0) receive
+     * zone-state and other per-frame args via EVENT_ARG opcode.
+     * event_arg1 is only overwritten when a jump-table handler fires or when
+     * api_162 explicitly dispatches a scripted event — this preserves pending
+     * event_arg1 values across the per-frame (event=0) dispatch. */
+    s->event_arg0 = arg0;
+
     for (uint32_t i = 0; i < s->jumptable_count; i++) {
         uint32_t ev, idx;
         memcpy(&ev,  s->jumptable + i * 8,     4);
@@ -177,7 +184,6 @@ int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
                stored in the script struct), so no pre-push is needed. */
             s->pc         = s->instr_buf + (idx - 1) * 8;
             s->active     = 1;
-            s->event_arg0 = arg0;
             s->event_arg1 = arg1;
             s->yielded    = 0;
             return 1;
@@ -194,10 +200,32 @@ void asb_script_execute(asb_script_t *s)
 {
     if (!s || !s->active) return;
 
+    /* API[426] sleep: count down one frame, skip execution while sleeping */
+    if (s->sleep_remaining > 0) {
+        s->sleep_remaining--;
+        if (s->sleep_remaining > 0) return;
+    }
+
     /* Guard against null / past-end PC */
     uint8_t *instr_end = s->instr_buf + (size_t)s->instr_count * 8;
 
+    /* Runaway-loop watchdog: a script whose bytecode contains a backward JMP
+     * that never reaches YIELD would otherwise spin here forever (100% CPU,
+     * the game frame never completes) — observed in practice as a script
+     * hammering CALL_API/PUSH in a tight loop after its value stack desyncs
+     * (e.g. once a dropped stack-overflow push means the bytecode's assumed
+     * stack depth no longer matches reality), logging hundreds of "[asb]
+     * stack overflow" lines per frame. Cap iterations per execute() call and
+     * force a yield instead of hanging/spinning indefinitely. */
+    int watchdog = 200000;
+
     while (s->pc && s->pc < instr_end) {
+        if (--watchdog <= 0) {
+            fprintf(stderr, "[asb] runaway loop in '%s' — forcing yield\n",
+                    s->name ? s->name : "?");
+            s->yielded = 1;
+            return;
+        }
         uint32_t op, arg;
         memcpy(&op,  s->pc,     4);
         memcpy(&arg, s->pc + 4, 4);
@@ -275,6 +303,11 @@ void asb_script_execute(asb_script_t *s)
                 g_asb_api_table[arg](s);
             else
                 fprintf(stderr, "[asb] CALL_API %u out of range\n", arg);
+            /* If the API set sleep_remaining, yield immediately after this instr */
+            if (s->sleep_remaining > 0) {
+                s->pc += 8;
+                return;
+            }
             break;
         }
 
@@ -284,6 +317,11 @@ void asb_script_execute(asb_script_t *s)
          * frame_a).  Detect which operand is a pointer by checking for high
          * bits (> 32-bit), then sign-extend the integer offset. */
         case 0x08: { /* INT_ADD */
+            if (s->stack_top < 2) {
+                fprintf(stderr, "[asb] stack underflow in '%s' (INT_ADD)\n", s->name ? s->name : "?");
+                asb_push_int(s, 0);
+                break;
+            }
             uint64_t bv = s->stack[--s->stack_top];
             uint64_t av = s->stack[--s->stack_top];
             uint64_t result;
@@ -306,6 +344,11 @@ void asb_script_execute(asb_script_t *s)
             break;
         }
         case 0x0c: { /* INT_SUB */
+            if (s->stack_top < 2) {
+                fprintf(stderr, "[asb] stack underflow in '%s' (INT_SUB)\n", s->name ? s->name : "?");
+                asb_push_int(s, 0);
+                break;
+            }
             uint64_t bv = s->stack[--s->stack_top];
             uint64_t av = s->stack[--s->stack_top];
             uint64_t result;
@@ -447,9 +490,14 @@ void asb_script_execute(asb_script_t *s)
             asb_push_int(s, (int32_t)(arg == 0 ? s->event_arg0 : s->event_arg1));
             break;
 
+        case 0x6c: /* SCRIPT_RESTART — rewind to instruction 0 and yield. */
+            s->pc     = s->instr_buf;
+            s->active = 1;
+            s->yielded = 1;
+            return;
+
         default:
-            /* Opcodes above 0x24 are not in the DC switch table — silently NOP.
-               They appear as script-end markers after the last YIELD. */
+            /* Other unknown opcodes — silently NOP. */
             break;
         }
 

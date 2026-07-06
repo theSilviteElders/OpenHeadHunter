@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 > **Authoritative reference**: `AGENTS.md` — format specs, AOB tag details, bone/skinning invariants, render architecture. Read it before touching `aob_loader.c` or `asw_loader.c`.
-> **Note**: `AGENTS.md` line 138 has a stale vertex-stride claim ("Mode 0 uses 3 floats / stride 12"). The correct value is **stride 16** for all POIN modes — see Critical Invariants below.
+> **Correction**: the note that used to be here (claiming POIN needs stride 16) was itself wrong and has been retracted — ground truth (decompiled `FUN_8c0b8a06`) confirms POIN/NVER/BPNT/VERT are **always stride 12** (3 floats), with no simple/complex mode branching at all. See `AGENTS.md`'s "Vertex format (POIN)" section and the `aob_viewer` invariants below.
 
 ## Build & Run
 
@@ -65,7 +65,7 @@ Two binaries share most of the source:
 
 **SIND indices are absolute** — they reference the global vertex buffer across all OBJS in the file, not local to each OBJS group. SIND indices ≥ POIN count are UV-seam duplicates: a DL section after SIND maps them back to a base vertex (same XYZ, different UV). This is resolved by `seam_vertex_map[]` in `aob_model_t` and `build_seam_map()` in the aob_viewer parser.
 
-**POIN vertex stride** — all POIN data uses stride 16 (4 floats: x,y,z,w). The w component is padding and ignored. Mode 0 (simple, cc=0, vc≤128) uses the same 16-byte stride as complex mode — a prior bug defaulted `comp=3` giving stride 12, which corrupted all vertices after the first.
+**POIN vertex stride** — always stride 12 (3 floats: x,y,z), unconditionally. Ground truth: decompiled `FUN_8c0b8a06` (the shared reader for POIN/NVER/BPNT/VERT) reads exactly `count * 0xc` bytes with no mode branching at all. The previous claim here (stride 16, "w padding") was itself the bug — retracted after hand-decoding JACKHALFACTION.AOB's body mesh byte-for-byte; see `AGENTS.md`'s "Vertex format (POIN)" section for the full writeup.
 
 ## Naming Conventions
 

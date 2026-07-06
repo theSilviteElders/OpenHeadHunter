@@ -22,8 +22,17 @@
 #define AOB_MAX_VERTICES   2048   /* per surface */
 #define AOB_MAX_INDICES    4096   /* per surface */
 #define AOB_MAX_STRIPS      512   /* per surface */
-#define AOB_MAX_OBJECTS      32
-#define AOB_MAX_BONES        64
+/* JACKHALFACTION.AOB alone has 53 real NAME-tagged (sub-)objects once
+ * parsed correctly (collision hulls, particle emitters, weapon variants,
+ * and the actual body/hair/face surfaces are all separately named) — the
+ * old cap of 32 silently dropped every object past the 32nd, and every
+ * surface belonging to a dropped object got misattributed to whatever
+ * object was still active, which is what produced the "20 unrelated
+ * surfaces on All_Coll_RL_Arm" corruption. */
+#define AOB_MAX_OBJECTS     128
+/* Also used for the scene-graph node array (nodes[]) — every OBJS/object
+ * plus the full skeleton and any collision-hull nodes all share this pool. */
+#define AOB_MAX_BONES       256
 #define AOB_MAX_TEXA_NAMES   32
 #define AOB_NAME_LEN         64
 #define AOB_MAX_PROX_EDGES 8192  /* k-NN proximity edges for mode 5 */
@@ -149,6 +158,17 @@ typedef struct {
     aob_vertex_t all_vertices[AOB_MAX_VERTICES * 4];
     uint32_t     all_indices [AOB_MAX_INDICES  * 4];  /* 32-bit for GL */
 
+    /* Untouched bind-pose (pre-skinning) positions, parallel to
+     * all_vertices[]. A single raw vertex index is commonly reused by
+     * several surfaces that are rigidly bound to DIFFERENT bones (seam
+     * vertices shared across e.g. a holster and the torso) — apply_skinning
+     * resolves one "owner" bone per vertex INDEX, which is wrong for those
+     * shared corners. build_draw_verts() re-derives the correct position
+     * per (vertex, surface) from these untouched coordinates instead, using
+     * each surface's own bone. Kept separate so apply_skinning can still
+     * mutate all_vertices[] for the legacy point/wireframe/proximity modes. */
+    float        bind_vertices[AOB_MAX_VERTICES * 4][3];
+
     /* Bounding box (computed after parse) */
     float        bbox_min[3];
     float        bbox_max[3];
@@ -163,8 +183,11 @@ typedef struct {
     int          n_argb;
 
     /* UV-expanded draw vertices (built from POIN + UVVE via DL_B, when available).
-     * Used instead of all_vertices/all_indices for GL rendering when n_draw_verts > 0. */
-    aob_vertex_t draw_verts  [8192];
+     * Used instead of all_vertices/all_indices for GL rendering when n_draw_verts > 0.
+     * JACKHALFACTION.AOB alone needs ~10k+ once its 53 real objects are
+     * correctly separated (previously capped/truncated at 8192, silently
+     * cutting off geometry before the fix that split objects properly). */
+    aob_vertex_t draw_verts  [24576];
     int          n_draw_verts;
     uint32_t     draw_indices[AOB_MAX_INDICES * 4];
     int          n_draw_indices;

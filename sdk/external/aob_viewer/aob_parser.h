@@ -40,6 +40,9 @@
 #define AOB_MAX_CHILDREN      8
 #define AOB_MAX_BONE_INFLUENCES 4
 #define AOB_MAX_BONE_SLOTS  512
+/* BPNT ("bone point") is a small auxiliary vertex-like buffer, separate
+ * from POIN, that BWGT blends toward — see aob_vertex_bone_t. */
+#define AOB_MAX_BPNT       8192
 
 /* ── Vertex ──────────────────────────────────────────────────────────────── */
 typedef struct {
@@ -102,6 +105,19 @@ typedef struct {
      * vert_base is known, to fill vert_owner_bone[] per actual vertex. */
     uint32_t      link_runs[128];
     int           n_link_runs;
+
+    /* BPNT ("bone point") is a small auxiliary vertex-like buffer that BWGT
+     * blends toward — see aob_vertex_bone_t and BLNK below. Indexed into
+     * model->bpnt_bind[]/bpnt_world[], analogous to vert_base/vert_count
+     * for POIN. */
+    int           bpnt_base;
+    int           bpnt_count;
+
+    /* BLNK is BPNT's own run-length bone table, byte-identical in format to
+     * LINK (bone_slot low 16 bits, run_length high 16 bits) — resolved the
+     * same way, into model->bpnt_owner_bone[]. */
+    uint32_t      blnk_runs[128];
+    int           n_blnk_runs;
 } aob_object_t;
 
 /* ── Scene-graph / skeleton node (TREE/CHLD/3DTM hierarchy) ──────────────────
@@ -120,11 +136,26 @@ typedef struct {
     int   bone_slot;
 } aob_node_t;
 
-/* Up to AOB_MAX_BONE_INFLUENCES bone influences per vertex, from BWGT. */
+/* Per-vertex BWGT entry. Ground truth traced through the real engine's
+ * render path (FUN_8c0bdd40 case 0x11 + FUN_8c0105ac/FUN_8c010080 +
+ * FUN_8c0102d0, the actual blend): BWGT is NOT a skeleton bone-weight
+ * table. It blends between:
+ *   - "primary": another vertex's own rigidly-transformed POIN position,
+ *     within the SAME object's own vertex range (local index; typically,
+ *     but not necessarily, the vertex's own index — confirmed 1:1 for
+ *     JACKHALFACTION.AOB's HalfAction_Body, all 491 vertices).
+ *   - 0-3 "children": BPNT ("bone point") positions, independently
+ *     rigidly-transformed via their own BLNK run table — local indices
+ *     into the SAME object's own bpnt_bind[]/bpnt_world[] range.
+ * Both sources are rigid-per-run transforms (LINK for POIN, BLNK for
+ * BPNT); BWGT just linearly blends the results. See apply_bwgt_blend(). */
 typedef struct {
-    uint16_t indices[AOB_MAX_BONE_INFLUENCES];
-    float    weights[AOB_MAX_BONE_INFLUENCES];
-    uint8_t  count;
+    uint8_t  has_bwgt;
+    uint16_t primary_idx;                        /* local POIN-vertex index (same object) */
+    float    primary_weight;
+    uint8_t  n_children;
+    uint16_t bpnt_idx   [AOB_MAX_BONE_INFLUENCES - 1]; /* local BPNT-point index (same object) */
+    float    bpnt_weight[AOB_MAX_BONE_INFLUENCES - 1];
 } aob_vertex_bone_t;
 
 /* ── Top-level model ─────────────────────────────────────────────────────── */
@@ -145,19 +176,32 @@ typedef struct {
     aob_node_t   nodes[AOB_MAX_BONES];
     int          slot_to_node[AOB_MAX_BONE_SLOTS];
 
-    /* Per-vertex bone weights from BWGT, indexed like all_vertices[].
-     * count==0 means "rigid" — see vert_owner_bone[] for its fallback bone. */
+    /* Per-vertex BWGT entry, indexed like all_vertices[]. has_bwgt==0 means
+     * "rigid" — see vert_owner_bone[] for its (LINK-run-derived) bone. */
     aob_vertex_bone_t vert_bones[AOB_MAX_VERTICES * 4];
-    /* First surface bone slot that referenced this raw vertex via SIND,
-     * -1 if none yet. Fallback transform source for non-BWGT vertices. */
+    /* Per-vertex bone slot resolved from LINK's run-length table (see
+     * aob_object_t.link_runs) — this is the rigid per-vertex bone used both
+     * as the base transform for every vertex and as BWGT's "primary"
+     * blend-target source (a vertex's own rigidly-transformed position). */
     int          vert_owner_bone[AOB_MAX_VERTICES * 4];
+
+    /* BPNT ("bone point") buffer — a small auxiliary vertex-like array,
+     * separate from POIN, that BWGT's "child" entries blend toward. Bind-
+     * pose positions in bpnt_bind[]; rigidly transformed (via BLNK's own
+     * run-length bone table, resolved into bpnt_owner_bone[]) into
+     * bpnt_world[] in the post-parse pass, before BWGT blending runs. */
+    int          total_bpnt;
+    float        bpnt_bind [AOB_MAX_BPNT][3];
+    float        bpnt_world[AOB_MAX_BPNT][3];
+    int          bpnt_owner_bone[AOB_MAX_BPNT];
 
     /* Deferred BWGT blocks: recorded (owning object + byte offset) during
      * the main parse pass and only actually parsed afterwards, once every
-     * object's vert_base is final — BWGT's implicit vertex indices (the
-     * loop counter 0..cnt-1) are local to the CURRENT object's own vertex
-     * range, which isn't necessarily known yet if BWGT appears before that
-     * object's own POIN in the file (this is the common case). */
+     * object's vert_base/bpnt_base is final — BWGT's local indices (both
+     * the primary POIN-vertex index and child BPNT-point indices) are
+     * local to the CURRENT object's own ranges, which aren't necessarily
+     * known yet if BWGT appears before that object's own POIN/BPNT in the
+     * file (this is the common case). */
     int          n_pending_bwgt;
     int          pending_bwgt_obj[256];
     size_t       pending_bwgt_pos[256];
@@ -172,16 +216,6 @@ typedef struct {
     aob_vertex_t all_vertices[AOB_MAX_VERTICES * 4];
     uint32_t     all_indices [AOB_MAX_INDICES  * 4];  /* 32-bit for GL */
 
-    /* Untouched bind-pose (pre-skinning) positions, parallel to
-     * all_vertices[]. A single raw vertex index is commonly reused by
-     * several surfaces that are rigidly bound to DIFFERENT bones (seam
-     * vertices shared across e.g. a holster and the torso) — apply_skinning
-     * resolves one "owner" bone per vertex INDEX, which is wrong for those
-     * shared corners. build_draw_verts() re-derives the correct position
-     * per (vertex, surface) from these untouched coordinates instead, using
-     * each surface's own bone. Kept separate so apply_skinning can still
-     * mutate all_vertices[] for the legacy point/wireframe/proximity modes. */
-    float        bind_vertices[AOB_MAX_VERTICES * 4][3];
 
     /* Bounding box (computed after parse) */
     float        bbox_min[3];

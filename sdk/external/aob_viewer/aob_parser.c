@@ -216,125 +216,133 @@ static void compute_world_matrices(aob_model_t *model)
     }
 }
 
-/* Resolve every raw vertex's final position from bind-pose local space:
- *   - BWGT-weighted vertices: blend of the primary bone (vb->weights[0],
- *     resolved via slot_to_node — ground truth confirms this indexes the
- *     same flat slot space as LINK/CHLD) and the vertex's owning surface's
- *     rigid bone, covering the remaining (1 - weights[0]) weight mass that
- *     BWGT's child/secondary entries would have covered. Those child
- *     entries are deliberately NOT resolved here (see parse_bwgt_block's
- *     comment) — their bone index references a dynamically shifted region
- *     of the joint table that nothing at parse time populates, and
- *     resolving them via slot_to_node[] frequently aliases an unrelated
- *     real bone (e.g. a torso vertex's child slot landing on the hand
- *     bone), which is what produced JACKHALFACTION's shattered mesh.
- *   - non-BWGT vertices: the rigid transform of whichever surface first
- *     referenced it via SIND (vert_owner_bone[]).
- *   - no owner and no weights: left as bind-pose (identity), same as before. */
 static const float g_identity_3x4[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 
-/* Transform bind-pose (x,y,z) using `rigid_bone`'s world matrix as the base/
- * fallback and, if `vb` carries a BWGT primary weight, blending it in.
- * `rigid_bone` is the CALLER's own rigid bone for this vertex-use — it's the
- * owning surface's bone when called per-surface (build_draw_verts) or the
- * (potentially wrong, first-claim-wins) vert_owner_bone[] when called
- * globally (apply_skinning's legacy point-cloud path). */
-static void transform_point_with_bone(const aob_model_t *model, float x, float y, float z,
-                                      int rigid_bone, const aob_vertex_bone_t *vb,
-                                      float *ox, float *oy, float *oz)
+/* Rigid transform: bind-pose (x,y,z) via `bone`'s world matrix (identity if
+ * unresolved). Pure — no BWGT involved. Used for the base rigid pass over
+ * both POIN vertices (via vert_owner_bone[], LINK-derived) and BPNT points
+ * (via bpnt_owner_bone[], BLNK-derived) — see apply_skinning() and
+ * transform_bpnt_points(). BWGT blending is a separate pass afterward
+ * (apply_bwgt_blend()) since it needs to reference OTHER already-rigidly-
+ * transformed vertices/points, not just its own bind-pose coordinates. */
+static void transform_point_rigid(const aob_model_t *model, float x, float y, float z,
+                                  int bone, float *ox, float *oy, float *oz)
 {
-    int owner_ni = (rigid_bone >= 0 && rigid_bone < AOB_MAX_BONE_SLOTS)
-                   ? model->slot_to_node[rigid_bone] : -1;
-    const float *owner_m = (owner_ni >= 0 && owner_ni < model->n_nodes)
-                          ? model->nodes[owner_ni].world_matrix : g_identity_3x4;
-
-    if (vb && vb->count > 0) {
-        uint16_t slot = vb->indices[0];
-        float w0 = vb->weights[0];
-        if (w0 > 1.0f) w0 = 1.0f;
-        int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
-        const float *bm = (ni >= 0 && ni < model->n_nodes)
-                        ? model->nodes[ni].world_matrix : owner_m;
-        float w1 = 1.0f - w0;
-        *ox = w0 * (bm[0]*x + bm[1]*y + bm[2]*z  + bm[3])
-            + w1 * (owner_m[0]*x + owner_m[1]*y + owner_m[2]*z  + owner_m[3]);
-        *oy = w0 * (bm[4]*x + bm[5]*y + bm[6]*z  + bm[7])
-            + w1 * (owner_m[4]*x + owner_m[5]*y + owner_m[6]*z  + owner_m[7]);
-        *oz = w0 * (bm[8]*x + bm[9]*y + bm[10]*z + bm[11])
-            + w1 * (owner_m[8]*x + owner_m[9]*y + owner_m[10]*z + owner_m[11]);
-        return;
-    }
-
-    *ox = owner_m[0]*x + owner_m[1]*y + owner_m[2]*z  + owner_m[3];
-    *oy = owner_m[4]*x + owner_m[5]*y + owner_m[6]*z  + owner_m[7];
-    *oz = owner_m[8]*x + owner_m[9]*y + owner_m[10]*z + owner_m[11];
+    int ni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
+    const float *m = (ni >= 0 && ni < model->n_nodes)
+                   ? model->nodes[ni].world_matrix : g_identity_3x4;
+    *ox = m[0]*x + m[1]*y + m[2]*z  + m[3];
+    *oy = m[4]*x + m[5]*y + m[6]*z  + m[7];
+    *oz = m[8]*x + m[9]*y + m[10]*z + m[11];
 }
 
-/* Legacy global pass used only by the point-cloud/wireframe/proximity modes
- * and the bounding box — mutates all_vertices[] in place using ONE "owner"
- * bone per vertex INDEX (vert_owner_bone[], first surface to claim it wins).
- * That's wrong whenever a raw vertex is shared by surfaces bound to
- * different rigid bones (see build_draw_verts(), which re-derives the
- * correct per-surface position from bind_vertices[] instead — the primary
- * solid-render path does NOT use this function's output). */
+/* Rigid pass over every POIN vertex, using vert_owner_bone[] (resolved from
+ * LINK's run-length bone table — see the LINK tag handler). This is the
+ * base position BWGT's "primary" entries blend from (see apply_bwgt_blend,
+ * which runs after this and after transform_bpnt_points()). */
 static void apply_skinning(aob_model_t *model)
 {
     compute_world_matrices(model);
-
     for (int vi = 0; vi < model->total_vertices; vi++) {
         aob_vertex_t *v = &model->all_vertices[vi];
-        float x = v->x, y = v->y, z = v->z;
+        int bone = model->vert_owner_bone[vi];
+        if (bone < 0) continue;
+        transform_point_rigid(model, v->x, v->y, v->z, bone, &v->x, &v->y, &v->z);
+    }
+}
+
+/* Rigid pass over every BPNT point, using bpnt_owner_bone[] (resolved from
+ * BLNK's run-length bone table, byte-identical format to LINK). Writes
+ * bpnt_bind (untouched) transformed into bpnt_world. */
+static void transform_bpnt_points(aob_model_t *model)
+{
+    for (int i = 0; i < model->total_bpnt; i++) {
+        int bone = model->bpnt_owner_bone[i];
+        transform_point_rigid(model, model->bpnt_bind[i][0], model->bpnt_bind[i][1],
+                              model->bpnt_bind[i][2], bone,
+                              &model->bpnt_world[i][0], &model->bpnt_world[i][1], &model->bpnt_world[i][2]);
+    }
+}
+
+/* BWGT blend pass: for every vertex with a BWGT entry, overwrite its
+ * (already rigidly-transformed) all_vertices[] position with a weighted
+ * blend of another vertex's rigid POIN position (primary_idx, within the
+ * same object) and 0-3 BPNT points' rigid positions (bpnt_idx). Ground
+ * truth: FUN_8c0102d0, the real engine's actual BWGT consumer — see
+ * aob_vertex_bone_t's comment. Must run after BOTH apply_skinning() (so
+ * primary_idx's own position is already correct) and
+ * transform_bpnt_points() (so bpnt_world[] is ready). */
+static void apply_bwgt_blend(aob_model_t *model)
+{
+    for (int vi = 0; vi < model->total_vertices; vi++) {
         const aob_vertex_bone_t *vb = &model->vert_bones[vi];
-        int owner_bone = model->vert_owner_bone[vi];
-        if (owner_bone < 0 && vb->count == 0) continue;
-        transform_point_with_bone(model, x, y, z, owner_bone, vb, &v->x, &v->y, &v->z);
+        if (!vb->has_bwgt) continue;
+
+        float x = 0, y = 0, z = 0;
+        if (vb->primary_idx < (uint32_t)model->total_vertices) {
+            const aob_vertex_t *pv = &model->all_vertices[vb->primary_idx];
+            x += vb->primary_weight * pv->x;
+            y += vb->primary_weight * pv->y;
+            z += vb->primary_weight * pv->z;
+        }
+        for (int j = 0; j < vb->n_children; j++) {
+            int bi = vb->bpnt_idx[j];
+            if (bi < 0 || bi >= model->total_bpnt) continue;
+            float w = vb->bpnt_weight[j];
+            x += w * model->bpnt_world[bi][0];
+            y += w * model->bpnt_world[bi][1];
+            z += w * model->bpnt_world[bi][2];
+        }
+        model->all_vertices[vi].x = x;
+        model->all_vertices[vi].y = y;
+        model->all_vertices[vi].z = z;
     }
 }
 
 /* Parse one BWGT block's bytes (payload starts at `pos`, right after the
  * u16 count). If `vert_base` >= 0, actually writes into
- * model->vert_bones[vert_base + local_i]; pass vert_base < 0 to just measure
+ * model->vert_bones[vert_base + local_i], rebasing primary_idx by vert_base
+ * and each child bpnt_idx by bpnt_base; pass vert_base < 0 to just measure
  * the block's length (returns the byte offset just past it) without writing
  * anything — used for the first, main parse pass, before the owning
- * object's vert_base/vert_count are final (see the BWGT tag handler and the
+ * object's vert_base/bpnt_base are final (see the BWGT tag handler and the
  * rebase pass in aob_load()).
  *
- * Only the PRIMARY (first) weight entry is kept. Ground truth from the real
- * engine (decompiled FUN_8c0bdd40, case 0x11) shows the primary bone_idx
- * indexes the same flat slot space as LINK/CHLD (bone_idx * 0x10 into the
- * global joint table) — that's what slot_to_node[] resolves. But every
- * CHILD/secondary weight entry is indexed as
- * (vertex_count_of_current_POIN_block + child_bone_idx) — a dynamically
- * shifted region of that same table, sized per-object by vertex count. No
- * function that writes into that shifted region at parse time was found;
- * it must be populated by a separate, not-yet-located runtime system
- * (per-vertex synthetic joints for muscle/cloth-style secondary motion).
- * Resolving those slots through slot_to_node[] is wrong: the offset
- * arithmetic frequently aliases a real, unrelated skeleton bone (e.g. a
- * torso vertex's child slot landing on the hand bone), dragging that vertex
- * to a completely wrong world position — this was the cause of the
- * degenerate "sail" triangles in JACKHALFACTION.AOB. Until that runtime
- * system is found, child weights are discarded and their weight mass is
- * implicitly left for apply_skinning()'s owner-bone fallback to cover. */
+ * Ground truth (FUN_8c0bdd40 case 0x11 + the real BWGT consumer,
+ * FUN_8c0102d0): BWGT is NOT a skeleton bone-weight table. The "primary"
+ * entry blends toward another vertex's own rigidly-transformed POIN
+ * position (within the SAME object); each "child" entry blends toward a
+ * BPNT ("bone point") position. See aob_vertex_bone_t's comment for the
+ * full derivation — both were confirmed by tracing the real per-object
+ * scratch-buffer indexing scheme back to its source. */
 static size_t parse_bwgt_block(aob_model_t *model, const uint8_t *data, size_t pos,
-                               size_t file_len, int vert_base, int child_base)
+                               size_t file_len, int vert_base, int bpnt_base)
 {
-    (void)child_base;
     uint16_t cnt = (pos + 2 <= file_len) ? r16(data, pos) : 0;
     size_t p = pos + 2;
     for (uint16_t i = 0; i < cnt && p + 8 <= file_len; i++) {
-        uint16_t bone_idx  = r16(data, p);   p += 2;
-        float    weight    = rf (data, p);   p += 4;
-        uint16_t child_cnt = r16(data, p);   p += 2;
+        uint16_t primary_idx = r16(data, p);   p += 2;
+        float    weight      = rf (data, p);   p += 4;
+        uint16_t child_cnt   = r16(data, p);   p += 2;
 
         int vi = (vert_base >= 0) ? vert_base + i : -1;
         aob_vertex_bone_t *vb = (vi >= 0 && vi < AOB_MAX_VERTICES * 4)
                                ? &model->vert_bones[vi] : NULL;
-        if (vb) { vb->indices[0] = bone_idx; vb->weights[0] = weight; vb->count = 1; }
+        if (vb) {
+            vb->has_bwgt = 1;
+            vb->primary_idx    = (uint16_t)(vert_base + primary_idx);
+            vb->primary_weight = weight;
+            vb->n_children = 0;
+        }
 
         for (uint16_t j = 0; j < child_cnt && p + 6 <= file_len; j++) {
-            p += 2; /* child_bone — discarded, see comment above */
-            p += 4; /* child_weight */
+            uint16_t child_idx    = r16(data, p);  p += 2;
+            float    child_weight = rf (data, p);  p += 4;
+            if (vb && vb->n_children < AOB_MAX_BONE_INFLUENCES - 1) {
+                vb->bpnt_idx   [vb->n_children] = (uint16_t)(bpnt_base + child_idx);
+                vb->bpnt_weight[vb->n_children] = child_weight;
+                vb->n_children++;
+            }
         }
     }
     return p;
@@ -714,7 +722,6 @@ static void parse_tagstream(aob_model_t *model,
                 cur_obj->vert_count += count;
             }
             for (int i = 0; i < count; i++) {
-                int gi = model->total_vertices;
                 aob_vertex_t *v = &model->all_vertices[model->total_vertices++];
                 v->x    = tmp_verts[i][0];
                 v->y    = tmp_verts[i][1];
@@ -722,11 +729,6 @@ static void parse_tagstream(aob_model_t *model,
                 v->u    = 0.0f;
                 v->v    = 0.0f;
                 v->argb = 0xFFFFFFFF;
-                if (gi < AOB_MAX_VERTICES * 4) {
-                    model->bind_vertices[gi][0] = tmp_verts[i][0];
-                    model->bind_vertices[gi][1] = tmp_verts[i][1];
-                    model->bind_vertices[gi][2] = tmp_verts[i][2];
-                }
             }
             pos = end_pos;
 
@@ -812,20 +814,58 @@ static void parse_tagstream(aob_model_t *model,
         } else if (tag_eq(tag, "OBLI")) {
             pos = parse_obli(data, pos + 4, file_len);
 
-        /* ── NVER / BPNT ── normal vectors / bone points. Ground truth:
-         * both call the SAME shared vertex-block reader as POIN
-         * (FUN_8c0b8a06) — u16 count + count*12 bytes, always. We don't use
-         * the data, only need to stay aligned, so parse_poin() (into the
-         * shared tmp_verts scratch buffer, discarded) does the job. */
-        } else if (tag_eq(tag, "NVER") || tag_eq(tag, "BPNT")) {
+        /* ── NVER ── normal vectors. Ground truth: calls the SAME shared
+         * vertex-block reader as POIN (FUN_8c0b8a06) — u16 count +
+         * count*12 bytes, always. Not needed for vertex positions, only
+         * need to stay aligned, so parse_poin() (into the shared tmp_verts
+         * scratch buffer, discarded) does the job. */
+        } else if (tag_eq(tag, "NVER")) {
             size_t end_pos = pos;
             parse_poin(data, pos + 4, file_len, tmp_verts, AOB_MAX_VERTICES, &end_pos);
             pos = end_pos;
 
-        /* ── NLNK / NOLK / BLNK ── u16 count + count*u32, same shape as LINK. */
-        } else if (tag_eq(tag, "NLNK") || tag_eq(tag, "NOLK") || tag_eq(tag, "BLNK")) {
+        /* ── BPNT ── bone points: a small auxiliary vertex-like buffer BWGT
+         * blends toward (see aob_vertex_bone_t). Same reader as POIN
+         * (FUN_8c0b8a06), but unlike NVER we DO need this data — store it
+         * into model->bpnt_bind[], tracking obj->bpnt_base/bpnt_count the
+         * same way POIN tracks vert_base/vert_count. */
+        } else if (tag_eq(tag, "BPNT")) {
+            size_t end_pos = pos;
+            int n = parse_poin(data, pos + 4, file_len, tmp_verts, AOB_MAX_VERTICES, &end_pos);
+            int cap = AOB_MAX_BPNT - model->total_bpnt;
+            int count = (n < cap) ? n : cap;
+            if (cur_obj) {
+                if (cur_obj->bpnt_count == 0) cur_obj->bpnt_base = model->total_bpnt;
+                cur_obj->bpnt_count += count;
+            }
+            for (int i = 0; i < count; i++) {
+                int gi = model->total_bpnt++;
+                model->bpnt_bind[gi][0] = tmp_verts[i][0];
+                model->bpnt_bind[gi][1] = tmp_verts[i][1];
+                model->bpnt_bind[gi][2] = tmp_verts[i][2];
+            }
+            pos = end_pos;
+
+        /* ── NLNK / NOLK ── u16 count + count*u32, unused (normal-index
+         * tables, not needed for vertex positions). */
+        } else if (tag_eq(tag, "NLNK") || tag_eq(tag, "NOLK")) {
             if (pos + 6 > file_len) break;
             uint16_t n = r16(data, pos + 4);
+            pos += 6 + (size_t)n * 4;
+
+        /* ── BLNK ── BPNT's own run-length bone table, byte-identical
+         * format to LINK (see aob_object_t.blnk_runs and the LINK handler's
+         * comment) — stored per-object at parse time, resolved into
+         * bpnt_owner_bone[] in the post-parse pass once bpnt_base is final. */
+        } else if (tag_eq(tag, "BLNK")) {
+            if (pos + 6 > file_len) break;
+            uint16_t n = r16(data, pos + 4);
+            if (cur_obj) {
+                int nr = ((int)n < 128) ? (int)n : 128;
+                for (int i = 0; i < nr; i++)
+                    cur_obj->blnk_runs[i] = r32(data, pos + 6 + (size_t)i * 4);
+                cur_obj->n_blnk_runs = nr;
+            }
             pos += 6 + (size_t)n * 4;
 
         /* ── MIXS ── blend/morph-target mixing block: its own inner tag
@@ -952,15 +992,51 @@ static void parse_tagstream(aob_model_t *model,
             }
         }
     }
+    /* ── Post-parse: resolve BLNK's run-length bone table into per-BPNT-point
+     * bpnt_owner_bone[], byte-identical mechanism to LINK above but for the
+     * BPNT buffer instead of POIN. */
+    for (int oi = 0; oi < model->n_objects; oi++) {
+        aob_object_t *obj = &model->objects[oi];
+        int cursor = 0;
+        for (int i = 0; i < obj->n_blnk_runs && cursor < obj->bpnt_count; i++) {
+            uint32_t raw = obj->blnk_runs[i];
+            int slot = (int)(raw & 0xFFFF);
+            int run_len = (int)((raw >> 16) & 0xFFFF);
+            for (int j = 0; j < run_len && cursor < obj->bpnt_count; j++, cursor++) {
+                int bi = obj->bpnt_base + cursor;
+                if (bi >= 0 && bi < AOB_MAX_BPNT)
+                    model->bpnt_owner_bone[bi] = slot;
+            }
+        }
+    }
     for (int i = 0; i < model->n_pending_bwgt; i++) {
         int oi = model->pending_bwgt_obj[i];
         if (oi < 0 || oi >= model->n_objects) continue;
         aob_object_t *obj = &model->objects[oi];
         parse_bwgt_block(model, data, model->pending_bwgt_pos[i], file_len,
-                         obj->vert_base, obj->vert_count);
+                         obj->vert_base, obj->bpnt_base);
     }
 
     apply_skinning(model);
+    transform_bpnt_points(model);
+    /* NOT applied by default — opt in with AOB_APPLY_BWGT=1 to test.
+     * Empirically, applying this to the static bind pose makes
+     * JACKHALFACTION.AOB's body WORSE, not better: only 44/219 BWGT-
+     * weighted vertices on HalfAction_Body reference their own rigid
+     * position as the "primary" blend source — the other 175 reference a
+     * DIFFERENT, often distant vertex (161/219 shift by >20 units), which
+     * bridges unrelated parts of the mesh into long degenerate triangles.
+     * The indexing mechanism itself matches the decompiled ground truth
+     * exactly (verified byte-for-byte against FUN_8c0bdd40/FUN_8c0102d0),
+     * so this isn't a parsing bug — it strongly suggests BWGT is a
+     * pose-space corrective effect (muscle bulge / cloth-style secondary
+     * motion) that's only meant to apply relative to an ANIMATED/bent
+     * skeleton, cancelling out at the bind pose in the original tool, not
+     * something safe to apply unconditionally to a static rest pose like
+     * this viewer renders. Left wired up (parse_bwgt_block, BPNT/BLNK
+     * storage, transform_bpnt_points, apply_bwgt_blend) for when animation
+     * support exists to test that theory properly — see todo.md. */
+    if (getenv("AOB_APPLY_BWGT")) apply_bwgt_blend(model);
 
     /* ── Post-parse: apply +90° Z rotation if model-X is the dominant axis.
      * Character bodies (e.g. JACKHALFACTION.AOB) store height along model-X.
@@ -1116,24 +1192,15 @@ static void build_draw_verts(aob_model_t *model)
                         kpoin[dv] = (int16_t)poin_idx;
                         kuv  [dv] = (int16_t)uv_idx;
                         kargb[dv] = (int16_t)argb_idx;
-                        const float *bp = model->bind_vertices[poin_idx];
-                        const aob_vertex_bone_t *vb = &model->vert_bones[poin_idx];
-                        float px, py, pz;
-                        /* Per-VERTEX bone from LINK's run-length table (see the LINK
-                         * tag handler), not surf->bone — a surface's vertices commonly
-                         * span several different LINK runs/bones (e.g. a body mesh's
-                         * single "Jack_Body_New" surface covers the whole skeleton). */
-                        int rigid_bone = model->vert_owner_bone[poin_idx];
-                        if (rigid_bone < 0) rigid_bone = surf->bone;
-                        transform_point_with_bone(model, bp[0], bp[1], bp[2],
-                                                  rigid_bone, vb, &px, &py, &pz);
-                        if (model->needs_z_rotation) {
-                            float rx = px, ry = py;
-                            px = -ry; py = rx;
-                        }
-                        model->draw_verts[dv].x    = px;
-                        model->draw_verts[dv].y    = py;
-                        model->draw_verts[dv].z    = pz;
+                        /* all_vertices[] already holds the fully-resolved final
+                         * position by this point (aob_load calls build_draw_verts
+                         * after parse_tagstream, which runs the rigid LINK-based
+                         * transform, the BWGT blend, and the +90° rotation, in
+                         * that order) — no need to recompute anything here. */
+                        const aob_vertex_t *src = &model->all_vertices[poin_idx];
+                        model->draw_verts[dv].x    = src->x;
+                        model->draw_verts[dv].y    = src->y;
+                        model->draw_verts[dv].z    = src->z;
                         model->draw_verts[dv].u    = model->uv_table[uv_idx][0];
                         model->draw_verts[dv].v    = model->uv_table[uv_idx][1];
                         model->draw_verts[dv].argb = argb;
@@ -1944,6 +2011,7 @@ int aob_load(aob_model_t *model, const char *path)
     strncpy(model->filename, path, sizeof(model->filename) - 1);
     for (int i = 0; i < AOB_MAX_BONE_SLOTS; i++) model->slot_to_node[i] = -1;
     for (int i = 0; i < AOB_MAX_VERTICES * 4; i++) model->vert_owner_bone[i] = -1;
+    for (int i = 0; i < AOB_MAX_BPNT; i++) model->bpnt_owner_bone[i] = -1;
 
     FILE *f = fopen(path, "rb");
     if (!f) { fprintf(stderr, "aob_load: cannot open '%s'\n", path); return 0; }

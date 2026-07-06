@@ -520,9 +520,22 @@ static void parse_tagstream(aob_model_t *model,
             }
             pos += 6;
 
-        /* ── LINK ── (u16 count + count*u32 bone-slot refs). Consumed one
-         * entry per SURF tag (see below) — every surface a SURF creates
-         * shares that one bone. Low 16 bits of each entry are the slot. */
+        /* ── LINK ── u16 count + count*u32 run-length-encoded bone table.
+         * Ground truth from the real engine's skin-transform code
+         * (FUN_8c0105ac): each u32 entry packs bone_slot (low 16 bits) and
+         * run_length (high 16 bits) — "the next run_length consecutive
+         * vertices use this bone", walked sequentially across the WHOLE
+         * object's vertex range. This is NOT "one bone per SURF" (the old,
+         * wrong assumption) — confirmed empirically against
+         * JACKHALFACTION.AOB's HalfAction_Body, whose 20 LINK entries'
+         * run_lengths sum to exactly its 491-vertex count while walking
+         * sequentially through skeleton slots 1..21. LINK commonly precedes
+         * its own object's POIN, so vert_base isn't known yet — store the
+         * raw run table on cur_obj here and resolve it into per-vertex
+         * vert_owner_bone[] in the post-parse pass once vert_base is final.
+         * Also keep the legacy transient copy (link_values/last_link_bone)
+         * for SURF's per-surface fallback bone, used only as a safety net
+         * for vertices no LINK run covers. */
         } else if (tag_eq(tag, "LINK")) {
             if (pos + 6 > file_len) break;
             uint16_t n = r16(data, pos + 4);
@@ -531,6 +544,12 @@ static void parse_tagstream(aob_model_t *model,
             for (int i = 0; i < link_count; i++)
                 link_values[i] = r32(data, pos + 6 + (size_t)i * 4);
             if (n > 0) last_link_bone = (int)(link_values[0] & 0xFFFF);
+            if (cur_obj) {
+                int nr = ((int)n < 128) ? (int)n : 128;
+                for (int i = 0; i < nr; i++)
+                    cur_obj->link_runs[i] = r32(data, pos + 6 + (size_t)i * 4);
+                cur_obj->n_link_runs = nr;
+            }
             pos += 6 + (size_t)n * 4;
 
         /* ── PSLI / COLI / LGLI ── (uint16 count + count*uint16) */
@@ -913,6 +932,26 @@ static void parse_tagstream(aob_model_t *model,
             }
         }
     }
+    /* ── Post-parse: resolve LINK's run-length bone table into per-vertex
+     * vert_owner_bone[], now that vert_base is final. This is authoritative
+     * over the SURF-fallback assignment above (a real per-vertex source,
+     * not "whichever surface happened to reference it first") — overwrite
+     * unconditionally for every vertex a run actually covers. See the LINK
+     * tag handler's comment for the ground-truth citation. */
+    for (int oi = 0; oi < model->n_objects; oi++) {
+        aob_object_t *obj = &model->objects[oi];
+        int cursor = 0;
+        for (int i = 0; i < obj->n_link_runs && cursor < obj->vert_count; i++) {
+            uint32_t raw = obj->link_runs[i];
+            int slot = (int)(raw & 0xFFFF);
+            int run_len = (int)((raw >> 16) & 0xFFFF);
+            for (int j = 0; j < run_len && cursor < obj->vert_count; j++, cursor++) {
+                int vi = obj->vert_base + cursor;
+                if (vi >= 0 && vi < AOB_MAX_VERTICES * 4)
+                    model->vert_owner_bone[vi] = slot;
+            }
+        }
+    }
     for (int i = 0; i < model->n_pending_bwgt; i++) {
         int oi = model->pending_bwgt_obj[i];
         if (oi < 0 || oi >= model->n_objects) continue;
@@ -1080,8 +1119,14 @@ static void build_draw_verts(aob_model_t *model)
                         const float *bp = model->bind_vertices[poin_idx];
                         const aob_vertex_bone_t *vb = &model->vert_bones[poin_idx];
                         float px, py, pz;
+                        /* Per-VERTEX bone from LINK's run-length table (see the LINK
+                         * tag handler), not surf->bone — a surface's vertices commonly
+                         * span several different LINK runs/bones (e.g. a body mesh's
+                         * single "Jack_Body_New" surface covers the whole skeleton). */
+                        int rigid_bone = model->vert_owner_bone[poin_idx];
+                        if (rigid_bone < 0) rigid_bone = surf->bone;
                         transform_point_with_bone(model, bp[0], bp[1], bp[2],
-                                                  surf->bone, vb, &px, &py, &pz);
+                                                  rigid_bone, vb, &px, &py, &pz);
                         if (model->needs_z_rotation) {
                             float rx = px, ry = py;
                             px = -ry; py = rx;

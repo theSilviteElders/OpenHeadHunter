@@ -88,6 +88,20 @@ typedef struct {
     int           vert_base;  /* all_vertices[] range added by this object's own POIN(s) */
     int           vert_count; /* SIND vertex_idx / BWGT's implicit 0..cnt-1 are LOCAL to
                                 * this range — see the rebase pass in aob_load(). */
+
+    /* LINK is a run-length-encoded PER-VERTEX bone table, not "one bone per
+     * SURF" as earlier sessions assumed — ground truth from the real
+     * engine's skin-transform code (FUN_8c0105ac): each raw u32 entry packs
+     * (bone_slot = low 16 bits, run_length = high 16 bits) — "the next
+     * run_length consecutive vertices use this bone". Confirmed empirically
+     * against JACKHALFACTION.AOB's HalfAction_Body: 20 LINK entries whose
+     * run_lengths sum to exactly 491 (its full vertex count), walking
+     * sequentially through skeleton slots 1..21. Stored raw here at LINK-
+     * parse time (which happens before this object's own POIN, so vert_base
+     * isn't final yet) and walked in the post-parse rebase pass once
+     * vert_base is known, to fill vert_owner_bone[] per actual vertex. */
+    uint32_t      link_runs[128];
+    int           n_link_runs;
 } aob_object_t;
 
 /* ── Scene-graph / skeleton node (TREE/CHLD/3DTM hierarchy) ──────────────────

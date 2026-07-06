@@ -183,3 +183,35 @@ The loader stores all entries in `model->texa_names[]` and assigns them sequenti
 Reference: `src/aob_loader.c` (`parse_surf_subtags` TEXA handler, post-IND\x04 assignment loop)
 
 Reference: `src/aob_loader.c`, `src/aob_loader.h`
+
+## ACT — Collision/Spatial BSP-Tree Resource (newly discovered, 2026-07-06)
+
+A **previously undocumented, standalone file format** — not an AHF-embedded tag, a whole separate resource file with its own `.ACT` extension. Found via Ghidra (`FUN_8c043124` load, `FUN_8c0433bc`/`FUN_8c043330` field readers, `FUN_8c04366c` — a genuinely **recursive** tree-walk, confirming this is a real binary space-partitioning tree, not just a flat list). 340 `.ACT` files exist across the extracted assets, at least a handful per level (`assets/<LEVEL>/{COLLISIONS,MAPS,TRIGGERS,CAM,DEC}/...`), so this is a core, universally-used per-level resource, not a rarity.
+
+Confirmed byte layout (verified against a real file, `assets/LICENCE_AA03/COLLISIONS/LEILA/VRRANGE02_COL.ACT`):
+
+```
+COLL          (4-byte container tag)
+VERS          (4-byte tag)
+  char[4]     "0002" (version string, checked exactly by the loader — load aborts on mismatch)
+uint32 LE     node_count            (max 0xFFFE, else "Too many nodes in CollisionTree" hard error)
+node_count × 32 bytes:               (fields below only cover the 4 bytes ground-truthed via Ghidra;
+                                       the remaining ~16 bytes at the start of each node contain floats
+                                       per the hex dump — likely a bounding box or split-plane equation,
+                                       not yet decoded)
+  ...                 +0x00..+0x0f  unknown, floats observed (bounding box / plane data?)
+  uint32 (runtime)     +0x10        pointer to this leaf's item array (resolved after load, not on disk)
+  int16 LE             +0x14        left child node index, -1 = none (internal nodes only)
+  int16 LE             +0x16        right child node index, -1 = none (internal nodes only)
+  uint8                +0x1a        leaf item count (leaf nodes only)
+  uint8 (bitfield)      +0x1b        flags — bit 2 (`& 4`) = is-leaf
+uint32 LE     point_count           (max 0x10000, else "Too many points in CollisionTree" hard error)
+point_count × 12 bytes               (3 × float32 LE — a shared XYZ vertex/point pool)
+leaf items: 24 bytes each, format not yet decoded (likely triangle/polygon refs into the point pool)
+```
+
+Traversal (`FUN_8c04366c`, recursive): starting at node 0, if the node's flag bit 2 is clear (internal), recurse into `left`/`right` child indices when not `-1`; if set (leaf), iterate `leaf_item_count` 24-byte item records via a separate per-item handler (`FUN_8c04370c`, not yet traced). Node array base + `child_index * 0x20` gives the child node's address — a flat array, not pointer-linked.
+
+Confirmed used by the sound-emitter system for occlusion/line-of-sight queries (see `AGENTS.md`'s BWGT/BSPG... section — `FUN_8c0d2a70` calls `FUN_8c0470da(DAT_8c148cb8, ...)` where `DAT_8c148cb8` is exactly the handle `FUN_8c043124` returns) — likely also the intended backing data for general character-vs-world collision response, i.e. a strong candidate for closing `todo.md` Phase 5's "BSPG tree traversal" gap, **separate from and in addition to** the already-implemented ASW-inline `BSPG`/`BSPT`/`GBSP` mesh (see the BSPG/BSPT/GBSP section above) — the two are not the same system. Not yet implemented on the PC port; no PC-side loader exists for `.ACT` files at all yet.
+
+Reference: `FUN_8c043124`/`FUN_8c0433bc`/`FUN_8c043330`/`FUN_8c04366c` (Ghidra, `1ST_READ.BIN`); no PC-port source file yet.

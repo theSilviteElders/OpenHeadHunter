@@ -221,7 +221,7 @@ The game is data-driven by `.ASB` bytecode (objects, enemies, puzzles, cutscenes
 
 | Task | Done |
 |------|------|
-| BSPG tree traversal | ❌ |
+| BSPG tree traversal | ❌ | **New lead, separate from ASW's inline BSPG/GBSP**: discovered a whole undocumented standalone file format, `.ACT` (`COLL`/`VERS 0002` header, recursive BSP tree, 340 files across the asset corpus, one+ per level in `COLLISIONS`/`MAPS`/`TRIGGERS` subfolders) — see `docs/formats.md`'s new "ACT" section for the full byte layout, ground-truthed via `FUN_8c043124`/`FUN_8c0433bc`/`FUN_8c043330`/`FUN_8c04366c` (the last one is a genuine recursive tree walk). Confirmed already used by the sound-emitter system for occlusion queries (`DAT_8c148cb8` handle, see the sound-emitter table rows above). No PC-side `.act_loader.c` or similar exists yet — this is a strong candidate for the real backing data needed here, but nothing has been implemented against it. |
 | Character ↔ world collision (ray/BSP) | ❌ |
 | Character controller (gravity, step, slope) | ❌ |
 | Object ↔ object (grenades, bullets, pickups) | ❌ |

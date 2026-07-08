@@ -105,6 +105,11 @@ int           asb_get_game_state(void);
 void          asb_set_player_slot(int slot);
 int           asb_get_player_slot(void);
 
+/* 3D-audio listener attach-mode override (API[381]-[384]). Returns 1 and
+ * fills pos/fwd/up (each float[3]) if a script override is active, 0 if
+ * the caller should keep the listener on the camera (default mode). */
+int           asb_get_audio_listener_override(float *pos, float *fwd, float *up);
+
 /* Trigger zones (registered by API[480]) */
 typedef struct {
     const char *label;     /* pointer into script frame_b (valid while level loaded) */

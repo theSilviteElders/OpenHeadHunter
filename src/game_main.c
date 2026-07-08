@@ -1732,15 +1732,23 @@ static void level_scene_render(void)
     camera_update(&g_cam, kmyGetDeltaTime());
     camera_apply(&g_cam);
 
-    /* Update OpenAL listener to match camera eye position and orientation. */
+    /* Update OpenAL listener — follows the camera by default, or a
+     * script-driven override (API[381]-[384]: player / fixed pos / object). */
     if (pos_audio_enabled()) {
-        float *cp = g_cam.pos;
-        float *ct = g_cam.target;
-        float *cu = g_cam.up;
-        float fx = ct[0]-cp[0], fy = ct[1]-cp[1], fz = ct[2]-cp[2];
-        float flen = sqrtf(fx*fx + fy*fy + fz*fz);
-        if (flen > 0.0001f) { fx /= flen; fy /= flen; fz /= flen; }
-        pos_audio_update_listener(cp[0], cp[1], cp[2], fx, fy, fz, cu[0], cu[1], cu[2]);
+        float ovr_pos[3], ovr_fwd[3], ovr_up[3];
+        if (asb_get_audio_listener_override(ovr_pos, ovr_fwd, ovr_up)) {
+            pos_audio_update_listener(ovr_pos[0], ovr_pos[1], ovr_pos[2],
+                                       ovr_fwd[0], ovr_fwd[1], ovr_fwd[2],
+                                       ovr_up[0], ovr_up[1], ovr_up[2]);
+        } else {
+            float *cp = g_cam.pos;
+            float *ct = g_cam.target;
+            float *cu = g_cam.up;
+            float fx = ct[0]-cp[0], fy = ct[1]-cp[1], fz = ct[2]-cp[2];
+            float flen = sqrtf(fx*fx + fy*fy + fz*fz);
+            if (flen > 0.0001f) { fx /= flen; fy /= flen; fz /= flen; }
+            pos_audio_update_listener(cp[0], cp[1], cp[2], fx, fy, fz, cu[0], cu[1], cu[2]);
+        }
     }
 
     kmySetPostRenderHook(level_post_render_hook);

@@ -47,6 +47,69 @@ static GameObject *asb_resolve_obj(int handle)
 }
 
 /* ------------------------------------------------------------------ */
+/* 3D-audio listener attach mode (API[381]-[384])                     */
+/* ------------------------------------------------------------------ */
+/* Confirmed via FUN_8c0d3798 (the sound-emitter table's per-frame
+ * consumer, which branches on this exact mode variable to fetch the
+ * listener transform): DAT_8c151d94 selects what feeds the 3D-audio
+ * listener each frame:
+ *   0 = camera (default)             1 = player object (g_asb_player_slot)
+ *   2 = fixed XYZ set by the script  3 = an arbitrary object handle
+ * Resolves the earlier "script_enable"/ambiguous-mode-dispatcher finding
+ * for API[382] and its 3 table-adjacent siblings 381/383/384. */
+static int   g_audio_listener_mode = 0;
+static float g_audio_listener_fixed[3];
+static int   g_audio_listener_obj_handle = -1;
+
+static void asb_obj_forward_up(GameObject *obj, float *fwd, float *up)
+{
+    if (obj->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+        float *m = obj->world_matrix;
+        float fx = m[2], fy = m[6], fz = m[10];
+        float flen = sqrtf(fx*fx + fy*fy + fz*fz);
+        if (flen > 0.0001f) { fx /= flen; fy /= flen; fz /= flen; }
+        fwd[0] = fx; fwd[1] = fy; fwd[2] = fz;
+
+        float ux = m[1], uy = m[5], uz = m[9];
+        float ulen = sqrtf(ux*ux + uy*uy + uz*uz);
+        if (ulen > 0.0001f) { ux /= ulen; uy /= ulen; uz /= ulen; }
+        up[0] = ux; up[1] = uy; up[2] = uz;
+    } else {
+        fwd[0] = 0.0f; fwd[1] = 0.0f; fwd[2] = 1.0f;
+        up[0]  = 0.0f; up[1]  = 1.0f; up[2]  = 0.0f;
+    }
+}
+
+/* Called by game_main.c each frame before updating the OpenAL listener.
+ * Returns 1 and fills pos/fwd/up if a script-driven override is active,
+ * 0 if the listener should keep following the camera (mode 0/default). */
+int asb_get_audio_listener_override(float *pos, float *fwd, float *up)
+{
+    GameObject *obj = NULL;
+    switch (g_audio_listener_mode) {
+    case 1:
+        obj = asb_resolve_obj(g_asb_player_slot);
+        break;
+    case 2:
+        pos[0] = g_audio_listener_fixed[0];
+        pos[1] = g_audio_listener_fixed[1];
+        pos[2] = g_audio_listener_fixed[2];
+        fwd[0] = 0.0f; fwd[1] = 0.0f; fwd[2] = 1.0f;
+        up[0]  = 0.0f; up[1]  = 1.0f; up[2]  = 0.0f;
+        return 1;
+    case 3:
+        obj = asb_resolve_obj(g_audio_listener_obj_handle);
+        break;
+    default:
+        return 0;
+    }
+    if (!obj) return 0;
+    pos[0] = obj->pos[0]; pos[1] = obj->pos[1]; pos[2] = obj->pos[2];
+    asb_obj_forward_up(obj, fwd, up);
+    return 1;
+}
+
+/* ------------------------------------------------------------------ */
 /* Trigger zones (registered by API[480] FUN_8c028afc on DC)          */
 /* ------------------------------------------------------------------ */
 
@@ -2661,24 +2724,34 @@ static void api_380(asb_script_t *s)   /* [380] FUN_8c0291ba  ai_set_goal */
     asb_pop_int(s);
 }
 
-static void api_381(asb_script_t *s)   /* [381] FUN_8c0291f0 */
-{
-    (void)s; /* stub */
-}
-
-static void api_382(asb_script_t *s)   /* [382] FUN_8c029208  script_enable */
+static void api_381(asb_script_t *s)   /* [381] FUN_8c0291f0  set_audio_listener_camera (was mislabeled generic stub) */
 {
     (void)s;
+    g_audio_listener_mode = 0;
 }
 
-static void api_383(asb_script_t *s)   /* [383] FUN_8c029224 */
+static void api_382(asb_script_t *s)   /* [382] FUN_8c029208  set_audio_listener_player (was mislabeled "script_enable") */
 {
-    (void)s; /* stub */
+    (void)s;
+    g_audio_listener_mode = 1;
 }
 
-static void api_384(asb_script_t *s)   /* [384] FUN_8c02924c */
+static void api_383(asb_script_t *s)   /* [383] FUN_8c029224  set_audio_listener_object */
 {
-    (void)s; /* stub */
+    int handle = asb_pop_int(s);
+    g_audio_listener_obj_handle = handle;
+    g_audio_listener_mode = 3;
+}
+
+static void api_384(asb_script_t *s)   /* [384] FUN_8c02924c  set_audio_listener_position */
+{
+    float z = asb_pop_float(s);
+    float y = asb_pop_float(s);
+    float x = asb_pop_float(s);
+    g_audio_listener_fixed[0] = x;
+    g_audio_listener_fixed[1] = y;
+    g_audio_listener_fixed[2] = z;
+    g_audio_listener_mode = 2;
 }
 
 static void api_385(asb_script_t *s)   /* [385] FUN_8c027954  pop_ref */

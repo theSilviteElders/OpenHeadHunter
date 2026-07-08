@@ -708,9 +708,28 @@ static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574 */
     asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s); asb_pop_int(s);
 }
 
-static void api_083(asb_script_t *s)   /* [ 83] FUN_8c0225cc */
+static void api_083(asb_script_t *s)   /* [ 83] FUN_8c0225cc  switch_outfit_variant */
 {
-    (void)s; /* stub */
+    /* Pop order: variant index (pushed second), then the object handle. */
+    int variant = asb_pop_int(s);
+    int handle  = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj) return;
+
+    obj->outfit_variant = variant;
+    if (variant == 0) {
+        /* Back to the base look: restore whatever state/render_mode was
+         * active before switching away from it. */
+        obj->state       = obj->saved_state;
+        obj->render_mode = obj->saved_render_mode;
+    } else {
+        /* DC couples any non-zero variant to its kill/hide pair (state=5,
+         * render_mode=2) — see object.h's outfit_variant comment. */
+        obj->saved_state       = obj->state;
+        obj->saved_render_mode = obj->render_mode;
+        obj->state       = 5;
+        obj->render_mode = 2;
+    }
 }
 
 static void api_084(asb_script_t *s)   /* [ 84] FUN_8c0225fc  set_render_mode */

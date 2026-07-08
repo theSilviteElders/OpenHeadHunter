@@ -3280,14 +3280,32 @@ static void api_506(asb_script_t *s)   /* [506] FUN_8c029028 */
     asb_pop_int(s);
 }
 
-static void api_507(asb_script_t *s)   /* [507] FUN_8c029288 */
+/* Shared by API[507]/[508]: (1 << bit_idx), matching the DC's SH4 `shld`-
+ * style handling of negative shift amounts (used there for bit indices
+ * counted from the top). Guards the shift-by-32 edge case, which would be
+ * UB in C, and returns 0 for it (mirrors the hardware "shifted fully out"
+ * result). */
+static uint32_t asb_bit_mask(int32_t bit_idx)
 {
-    (void)s; /* stub */
+    if (bit_idx < 0) {
+        uint32_t shift = (~(uint32_t)bit_idx & 0x1f) + 1;
+        return (shift >= 32) ? 0 : (1u >> shift);
+    }
+    return 1u << ((uint32_t)bit_idx & 0x1f);
 }
 
-static void api_508(asb_script_t *s)   /* [508] FUN_8c0292cc */
+static void api_507(asb_script_t *s)   /* [507] FUN_8c029288  test_bit */
 {
-    (void)s; /* stub */
+    int32_t bit_idx = asb_pop_int(s);
+    int32_t value   = asb_pop_int(s);
+    asb_push_int(s, (asb_bit_mask(bit_idx) & (uint32_t)value) != 0);
+}
+
+static void api_508(asb_script_t *s)   /* [508] FUN_8c0292cc  set_bit */
+{
+    int32_t bit_idx = asb_pop_int(s);
+    int32_t value   = asb_pop_int(s);
+    asb_push_int(s, (int32_t)(asb_bit_mask(bit_idx) | (uint32_t)value));
 }
 
 static void api_509(asb_script_t *s)   /* [509] FUN_8c029308 */
@@ -3814,9 +3832,29 @@ static void api_612(asb_script_t *s)   /* [612] FUN_8c02ace0 */
     asb_pop_int(s);
 }
 
-static void api_613(asb_script_t *s)   /* [613] FUN_8c02ad24 */
+static void api_613(asb_script_t *s)   /* [613] FUN_8c02ad24  set_equipped_weapon_visible */
 {
-    (void)s; /* stub */
+    /* Pop order: bool (pushed second), then the object handle. */
+    int hide_all = asb_pop_int(s);
+    int handle   = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj || !obj->aob_model) return;
+
+    /* Every weapon submesh JACKHALFACTION.AOB can carry — see AGENTS.md.
+     * The DC original always hides all of these, then separately shows
+     * whichever one is "equipped" (read from a per-object type descriptor
+     * this port doesn't model yet — no equip-weapon API has been found/
+     * implemented, so that half is a no-op here: every weapon submesh
+     * stays hidden until an equip system exists to pick one back). */
+    static const char *k_weapon_surfaces[] = {
+        "Wp_Gun", "DesertEagle01", "MainWeapon", "Black_Guardian",
+        "Wp_Flame", "Flame", "Wp_Gun_Flame", "Wp_Spas", "Wp_Spas02",
+        "Wp_Spas_Flame", "Wp_Mp5", "Wp_Mp5_Flame",
+    };
+    for (size_t i = 0; i < sizeof(k_weapon_surfaces) / sizeof(k_weapon_surfaces[0]); i++)
+        aob_set_surface_visible_by_name(obj->aob_model, k_weapon_surfaces[i], 0);
+
+    (void)hide_all; /* which weapon (if any) to re-show isn't modeled yet */
 }
 
 static void api_614(asb_script_t *s)   /* [614] FUN_8c02af00 */

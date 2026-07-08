@@ -2692,9 +2692,19 @@ static void api_387(asb_script_t *s)   /* [387] FUN_8c0279a4  push_int_1 */
     asb_push_int(s, 1);
 }
 
-static void api_388(asb_script_t *s)   /* [388] FUN_8c0279ba  physics_op */
+/* Set by API[388], not read by any other confirmed API in this port —
+ * the DC original tracks 4 per-controller-port results, this port has
+ * one rumble motor so a single flag stands in for all of them. */
+static int g_asb_vibration_available = 0;
+
+static void api_388(asb_script_t *s)   /* [388] FUN_8c0279ba  detect_vibration_devices (was mislabeled "physics_op") */
 {
+    /* DC: FUN_8c114de4 probes r11_libshinobi_a__pdVibIsReady() across 19
+     * Jump Pack expansion-slot IDs (4 controller ports x ~5 IDs each) and
+     * caches which slot is ready per port. Nothing physics-related at all.
+     * This port has one rumble motor, so it's just an SDL capability check. */
     (void)s;
+    g_asb_vibration_available = kmyControllerHasRumble();
 }
 
 static void api_389(asb_script_t *s)   /* [389] FUN_8c0279d8 */

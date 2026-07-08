@@ -797,6 +797,11 @@ void kmyStopControllerRumble(void)
     if (!g_controller) return;
     SDL_GameControllerRumble(g_controller, 0, 0, 0);
 }
+
+int kmyControllerHasRumble(void)
+{
+    return g_controller && SDL_GameControllerHasRumble(g_controller);
+}
 void kmySetCheapShadowMode(int on) { (void)on; }
 void kmySetPixelClippingX(int x) { (void)x; }
 void kmySetCullingValue(int val) { (void)val; }

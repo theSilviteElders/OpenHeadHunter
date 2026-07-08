@@ -372,7 +372,7 @@ void objman_update_all(ObjectManager *mgr, float dt)
     (void)dt;
     for (int i = 0; i < mgr->count; i++) {
         GameObject *obj = mgr->slots[i];
-        if (!(obj->flags & OBJ_FLAG_ACTIVE)) continue;
+        if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
 
         AOBModel *model = obj->aob_model;
         if (!model || model->node_count == 0) continue;
@@ -538,6 +538,7 @@ void obj_render(GameObject *obj)
 {
     if (!(obj->flags & OBJ_FLAG_VISIBLE)) return;
     if (!(obj->flags & OBJ_FLAG_ACTIVE)) return;
+    if (obj->render_mode == 2) return;
 
     AOBModel *model = obj->aob_model;
     int has_bones = (model && model->node_count > 0);
@@ -641,7 +642,7 @@ void objman_render_all(const ObjectManager *mgr)
     kmySetRenderContext(HH_CTX_OPAQUE0);
     for (int i = 0; i < mgr->count; i++) {
         GameObject *obj = mgr->slots[i];
-        if (!(obj->flags & OBJ_FLAG_ACTIVE)) continue;
+        if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
         if (obj->draw_type == OBJ_DRAW_OPAQUE || obj->draw_type == OBJ_DRAW_PUNCHTHROUGH)
             obj_render(obj);
     }
@@ -649,7 +650,7 @@ void objman_render_all(const ObjectManager *mgr)
     kmySetRenderContext(HH_CTX_TRANS0);
     for (int i = 0; i < mgr->count; i++) {
         GameObject *obj = mgr->slots[i];
-        if (!(obj->flags & OBJ_FLAG_ACTIVE)) continue;
+        if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
         if (obj->draw_type == OBJ_DRAW_TRANSPARENT || obj->draw_type == OBJ_DRAW_ADDITIVE)
             obj_render(obj);
     }

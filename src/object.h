@@ -61,6 +61,19 @@ typedef struct GameObject {
     int     linked_script_count;
     uint8_t state_machine;
 
+    /* DC obj+0x1e7 (outfit_variant, via API[83]/switch_outfit_variant ->
+     * FUN_8c0208ee). The DC original also swaps a per-object-TYPE pair of
+     * texture/mesh resource arrays here, which this port has no data for
+     * (never parsed from the AHF archives) — deliberately not modeled.
+     * What *is* ported faithfully is the state/render_mode coupling: DC
+     * saves the "variant 0" state/render_mode into the (also unmodeled)
+     * per-type descriptor and forces state=5/render_mode=2 for any
+     * non-zero variant, restoring on return to variant 0 — saved_state/
+     * saved_render_mode are this port's per-object stand-in for that. */
+    int     outfit_variant;
+    uint8_t saved_state;
+    uint8_t saved_render_mode;
+
     float pos[3];                    // world position
     float rot[3];                    // euler rotation (radians)
     float scale;                     // uniform scale

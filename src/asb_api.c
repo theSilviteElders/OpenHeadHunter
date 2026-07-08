@@ -208,14 +208,26 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  get_player_object 
     asb_push_int(s, g_asb_player_slot);
 }
 
-static void api_015(asb_script_t *s)   /* [ 15] FUN_8c021598 */
+static void api_015(asb_script_t *s)   /* [ 15] FUN_8c021598  link_script */
 {
-    (void)s; /* stub */
+    /* Pop order: script slot (pushed second), then the object handle. */
+    int script_slot = asb_pop_int(s);
+    int handle       = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj) return;
+    if (obj->linked_script_count >= 5) {
+        fprintf(stderr, "[asb] Too many scripts linked to one object\n");
+        return;
+    }
+    obj->linked_scripts[obj->linked_script_count++] = script_slot;
+    obj->state_machine = 0x35;
 }
 
-static void api_016(asb_script_t *s)   /* [ 16] FUN_8c021600 */
+static void api_016(asb_script_t *s)   /* [ 16] FUN_8c021600  unlink_last_script */
 {
-    (void)s; /* stub */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj && obj->linked_script_count > 0) obj->linked_script_count--;
 }
 
 static void api_017(asb_script_t *s)   /* [ 17] FUN_8c02169c */
@@ -1235,9 +1247,11 @@ static void api_163(asb_script_t *s)   /* [163] FUN_8c023e74  set_current_script
     asb_pop_int(s);
 }
 
-static void api_164(asb_script_t *s)   /* [164] FUN_8c023ea8 */
+static void api_164(asb_script_t *s)   /* [164] FUN_8c023ea8  get_first_linked_script */
 {
-    (void)s; /* stub */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    asb_push_int(s, (obj && obj->linked_script_count > 0) ? obj->linked_scripts[0] : 0);
 }
 
 static void api_165(asb_script_t *s)   /* [165] FUN_8c023ee4 */

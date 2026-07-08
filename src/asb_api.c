@@ -588,13 +588,14 @@ static void api_044(asb_script_t *s)   /* [ 44] FUN_8c021d38 */
     (void)s; /* stub */
 }
 
-static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c */
+static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c  pause_animated_texture */
 {
-    (void)s; /* stub */
+    (void)s; /* stub — see todo.md "animated texture" finding: needs a per-object
+              * animated-surface list this port's AOB/ASW parsers don't build yet. */
 }
 
-static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0 */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  start_animated_texture(hold_delay) */
+{ asb_pop_int(s); asb_pop_int(s); /* stub, same blocker as API[45] */ }
 
 static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4 */
 {

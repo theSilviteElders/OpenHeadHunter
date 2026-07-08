@@ -33,6 +33,7 @@ SRC_OBJS = \
     src/object.o \
     src/asw_loader.o \
     src/aoa_loader.o \
+    src/act_loader.o \
     src/positional_audio.o \
     src/asb_vm.o \
     src/asb_api.o

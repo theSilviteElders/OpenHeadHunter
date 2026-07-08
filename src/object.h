@@ -41,6 +41,16 @@ typedef struct GameObject {
     uint8_t shadow_flag;
     uint8_t pad;
 
+    /* DC obj+0x1e5 / obj+0x1e8. render_mode==2 means "dead/hidden, skip all
+     * updates" (kill_object/show_object toggle this; set_render_mode/
+     * get_render_mode expose it raw). state is a generic status byte
+     * (5=="dead", written alongside render_mode==2 on the DC — see
+     * pc_port/todo.md's "kill/despawn" finding) read back via
+     * get_obj_state/set_obj_state; this port doesn't yet interpret other
+     * state values, it just stores/returns them faithfully. */
+    uint8_t render_mode;
+    uint8_t state;
+
     float pos[3];                    // world position
     float rot[3];                    // euler rotation (radians)
     float scale;                     // uniform scale

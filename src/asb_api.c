@@ -36,6 +36,16 @@ static int g_asb_player_slot = -1;   /* objman slot index of the player (Jack) *
 void asb_set_player_slot(int slot) { g_asb_player_slot = slot; }
 int  asb_get_player_slot(void)     { return g_asb_player_slot; }
 
+/* Resolve an object handle popped off the script stack (an objman slot
+ * index, matching the convention used throughout this file) to a
+ * GameObject*, or NULL if out of range / the slot is empty. */
+static GameObject *asb_resolve_obj(int handle)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (handle < 0 || handle >= mgr->count) return NULL;
+    return mgr->slots[handle];
+}
+
 /* ------------------------------------------------------------------ */
 /* Trigger zones (registered by API[480] FUN_8c028afc on DC)          */
 /* ------------------------------------------------------------------ */
@@ -401,31 +411,42 @@ static void api_031(asb_script_t *s)   /* [ 31] FUN_8c021a34 */
 
 static void api_032(asb_script_t *s)   /* [ 32] FUN_8c021a58  get_obj_state */
 {
-    /* DC: pop ptr, push *(byte*)(ptr+0x1e8) — struct layout differs on PC */
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    asb_push_int(s, obj ? obj->state : 0);
 }
 
-static void api_033(asb_script_t *s)   /* [ 33] FUN_8c021a88 */
+static void api_033(asb_script_t *s)   /* [ 33] FUN_8c021a88  set_obj_state */
 {
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* Pop order (LIFO, matching API[24]'s documented convention): value,
+     * then the entity handle (pushed first by the script). */
+    int value  = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) obj->state = (uint8_t)value;
 }
 
-static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4 */
+static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  kill_object */
 {
-    asb_pop_int(s);
-    asb_pop_int(s);
+    asb_pop_int(s); /* outfit-variant byte — no variant sub-record system on PC yet */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) obj->render_mode = 2;
 }
 
-static void api_035(asb_script_t *s)   /* [ 35] FUN_8c021ae4 */
+static void api_035(asb_script_t *s)   /* [ 35] FUN_8c021ae4  show_object */
 {
-    (void)s; /* stub */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) obj->render_mode = 0;
 }
 
-static void api_036(asb_script_t *s)   /* [ 36] FUN_8c021b08 */
+static void api_036(asb_script_t *s)   /* [ 36] FUN_8c021b08  play_clip */
 {
-    (void)s; /* stub */
+    int clip_idx = asb_pop_int(s);
+    int handle   = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) obj_blend_to_clip(obj, clip_idx);
 }
 
 static void api_037(asb_script_t *s)   /* [ 37] FUN_8c021b38 */
@@ -680,19 +701,27 @@ static void api_083(asb_script_t *s)   /* [ 83] FUN_8c0225cc */
     (void)s; /* stub */
 }
 
-static void api_084(asb_script_t *s)   /* [ 84] FUN_8c0225fc */
+static void api_084(asb_script_t *s)   /* [ 84] FUN_8c0225fc  set_render_mode */
 {
-    (void)s; /* stub */
+    int mode   = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) obj->render_mode = (uint8_t)mode;
 }
 
-static void api_085(asb_script_t *s)   /* [ 85] FUN_8c022628 */
+static void api_085(asb_script_t *s)   /* [ 85] FUN_8c022628  get_render_mode */
 {
-    (void)s; /* stub */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    asb_push_int(s, obj ? obj->render_mode : 0);
 }
 
-static void api_086(asb_script_t *s)   /* [ 86] FUN_8c022654 */
+static void api_086(asb_script_t *s)   /* [ 86] FUN_8c022654  set_obj_state (duplicate of API[33]) */
 {
-    (void)s; /* stub */
+    int value  = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) obj->state = (uint8_t)value;
 }
 
 static void api_087(asb_script_t *s)   /* [ 87] FUN_8c022680 */

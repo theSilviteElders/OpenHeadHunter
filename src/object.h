@@ -51,6 +51,16 @@ typedef struct GameObject {
     uint8_t render_mode;
     uint8_t state;
 
+    /* DC obj+0x18c/obj+0x1e0/obj+0x1ea: up to 5 scripts an object can have
+     * linked to it (link_script/unlink_last_script), each an index into
+     * the level's asb_manager_t script pool (g_asb_manager, matching the
+     * "script slot" convention already used by API[162]/fire_event).
+     * state_machine is a generic status byte written 0x35 on link (its
+     * other values aren't interpreted by this port). */
+    int     linked_scripts[5];
+    int     linked_script_count;
+    uint8_t state_machine;
+
     float pos[3];                    // world position
     float rot[3];                    // euler rotation (radians)
     float scale;                     // uniform scale
@@ -122,6 +132,8 @@ ObjectManager *objman_get_global(void);
 
 // --- Animation ---
 void      obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx);
+/* Append one AOA/IANI file as an extra clip without disturbing existing clips. */
+void      obj_append_anim_clip(GameObject *obj, const char *aoa_path);
 void      obj_stop_anim(GameObject *obj);
 int       obj_update_anim(GameObject *obj, float dt);
 /* Switch to clip_idx with a smooth blend from the current pose over ANIM_BLEND_DURATION seconds. */

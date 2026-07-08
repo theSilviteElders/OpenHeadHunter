@@ -471,9 +471,19 @@ static void api_038(asb_script_t *s)   /* [ 38] FUN_8c021b84 */
     (void)s; /* stub */
 }
 
-static void api_039(asb_script_t *s)   /* [ 39] FUN_8c021be0 */
+static void api_039(asb_script_t *s)   /* [ 39] FUN_8c021be0  set_submeshes_visible_by_tag */
 {
-    (void)s; /* stub */
+    /* Pop order: visibility byte, then a name/tag ref, then the object
+     * handle (pushed first by the script, so popped last). DC matches the
+     * ref against each submesh's own "tag" string; this port has no
+     * separate tag field on AOB surfaces, only the node name already used
+     * by the goggles/weapon-visibility switches, so that's reused here. */
+    int visible      = asb_pop_int(s);
+    const char *tag  = (const char *)asb_pop_ref(s);
+    int handle       = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj && obj->aob_model && tag)
+        aob_set_surface_visible_by_name(obj->aob_model, tag, visible);
 }
 
 static void api_040(asb_script_t *s)   /* [ 40] FUN_8c021c84 */
@@ -502,9 +512,12 @@ static void api_042(asb_script_t *s)   /* [ 42] FUN_8c021cdc */
     asb_pop_int(s);
 }
 
-static void api_043(asb_script_t *s)   /* [ 43] FUN_8c021d0c */
+static void api_043(asb_script_t *s)   /* [ 43] FUN_8c021d0c  set_state_machine_byte */
 {
-    (void)s; /* stub */
+    int value  = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) obj->state_machine = (uint8_t)value;
 }
 
 static void api_044(asb_script_t *s)   /* [ 44] FUN_8c021d38 */
@@ -755,9 +768,11 @@ static void api_086(asb_script_t *s)   /* [ 86] FUN_8c022654  set_obj_state (dup
     if (obj) obj->state = (uint8_t)value;
 }
 
-static void api_087(asb_script_t *s)   /* [ 87] FUN_8c022680 */
+static void api_087(asb_script_t *s)   /* [ 87] FUN_8c022680  get_obj_state (duplicate of API[32]) */
 {
-    (void)s; /* stub */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    asb_push_int(s, obj ? obj->state : 0);
 }
 
 static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  load_object_type_anim */

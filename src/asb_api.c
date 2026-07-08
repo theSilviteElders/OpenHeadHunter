@@ -3732,29 +3732,38 @@ static void api_562(asb_script_t *s)   /* [562] FUN_8c029f54  set_current_langua
     g_config.language = lang;
 }
 
-static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98 */
+static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98  register_room */
 {
+    /* Stub — see todo.md "room/zone system" finding. Real body allocates a
+     * 0x480-byte room record (ID, anchor position, activation flags); the
+     * consumer (per-room enemy activation) needs the full spatial-grid
+     * subsystem below (API[565]/[566]/[567]) to have any visible effect. */
     asb_pop_float(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_564(asb_script_t *s)   /* [564] FUN_8c029fdc */
+static void api_564(asb_script_t *s)   /* [564] FUN_8c029fdc  reset_room_system */
 {
-    (void)s; /* stub */
+    (void)s; /* stub — clears the DC's room registry at level-init; this port
+               * has no room registry to clear. */
 }
 
-static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4 */
+static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trigger_point */
 {
+    /* Stub — real body (FUN_8c06e868) inserts a trigger point into one of
+     * several spatial grids (DAT_8c148cc0[grid_index], via FUN_8c0457d8) and
+     * records the grid handle on the room. Player-position -> grid-cell
+     * mapping (what ultimately drives auto room-switching) not yet traced. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s);
 }
 
-static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074 */
+static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_room(room_id, enemy, start_dormant) */
 {
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_567(asb_script_t *s)   /* [567] FUN_8c02a0b0 */
+static void api_567(asb_script_t *s)   /* [567] FUN_8c02a0b0  enter_room(room_id) — explicit scripted room transition */
 {
     asb_pop_int(s);
 }

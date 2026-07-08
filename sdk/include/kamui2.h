@@ -26,6 +26,8 @@ uint32_t kmyGetFrameCount(void);
 void kmySetBGPlane(uint32_t hnd);
 void kmySetSkipCount(void *cmd, uint32_t flags);
 void kmySetBorderColor(uint32_t color);
+void kmySetControllerRumble(float strength, uint32_t duration_ms);
+void kmyStopControllerRumble(void);
 void kmySetCheapShadowMode(int on);
 void kmySetPixelClippingX(int x);
 void kmySetCullingValue(int val);

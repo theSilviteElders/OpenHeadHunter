@@ -8,6 +8,7 @@ typedef struct {
     int   vsync;
     int   ahf_index;
     int   starting_scene;  /* 0 = browser, 1 = level */
+    int   language;        /* 0=English, 1=German, 2=French, 3=Spanish, 4=Italian */
 } HHConfig;
 
 extern HHConfig g_config;

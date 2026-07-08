@@ -780,6 +780,23 @@ int kmRender(int flip)
 void kmySetBGPlane(uint32_t hnd) { (void)hnd; }
 void kmySetSkipCount(void *cmd, uint32_t flags) { (void)cmd; (void)flags; }
 void kmySetBorderColor(uint32_t color) { (void)color; }
+
+/* Dreamcast "Jump Pack" vibration -> SDL_GameControllerRumble. strength is
+ * 0.0-1.0; duration_ms 0 means "until stopped/replaced". */
+void kmySetControllerRumble(float strength, uint32_t duration_ms)
+{
+    if (!g_controller) return;
+    if (strength < 0.0f) strength = 0.0f;
+    if (strength > 1.0f) strength = 1.0f;
+    uint16_t mag = (uint16_t)(strength * 0xFFFF);
+    SDL_GameControllerRumble(g_controller, mag, mag, duration_ms);
+}
+
+void kmyStopControllerRumble(void)
+{
+    if (!g_controller) return;
+    SDL_GameControllerRumble(g_controller, 0, 0, 0);
+}
 void kmySetCheapShadowMode(int on) { (void)on; }
 void kmySetPixelClippingX(int x) { (void)x; }
 void kmySetCullingValue(int val) { (void)val; }

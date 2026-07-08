@@ -446,6 +446,7 @@ static void obj_render_opaque_skinned(GameObject *obj)
 
     int base_ctx = kmyGetRenderContext();
     for (int si = 0; si < model->surface_count; si++) {
+        if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];

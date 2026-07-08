@@ -1705,8 +1705,14 @@ static void api_225(asb_script_t *s)   /* [225] FUN_8c02500c */
     asb_pop_ref(s);
 }
 
-static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c */
-{ asb_pop_ref(s); asb_pop_ref(s); }
+static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c  load_act_resource(name) */
+{
+    /* Stub — real body (FUN_8c043124) loads a .ACT BSP-tree resource by name
+     * into DAT_8c148cbc, used by the ambience-zone / room-trigger grid query
+     * (see todo.md "room/zone system" follow-up). src/act_loader.c now has a
+     * working PC-side .ACT parser, but nothing calls it from game code yet. */
+    asb_pop_ref(s); asb_pop_ref(s);
+}
 
 static void api_227(asb_script_t *s)   /* [227] FUN_8c0250b0 */
 { asb_pop_int(s); }

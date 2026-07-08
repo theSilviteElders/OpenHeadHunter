@@ -2780,8 +2780,13 @@ static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18 */
     (void)s; /* stub */
 }
 
-static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  get_ammo */
+static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  (was mislabeled "get_ammo") */
 {
+    /* Re-read FUN_8c0acb10: it's actually another instance of the modal
+     * minigame sub-loop family (mode 0xc, event 0x205 registration, same
+     * save/restore-mode shape as batch 21/24's puzzle launchers) that
+     * always returns 1 — nothing to do with ammo. Left as a stub since
+     * this port has no equivalent minigame-mode subsystem; see todo.md. */
     (void)s;
 }
 
@@ -3627,9 +3632,15 @@ static void api_561(asb_script_t *s)   /* [561] FUN_8c029f40 */
     (void)s; /* stub */
 }
 
-static void api_562(asb_script_t *s)   /* [562] FUN_8c029f54  set_timer */
+static void api_562(asb_script_t *s)   /* [562] FUN_8c029f54  set_current_language (was mislabeled "set_timer") */
 {
-    (void)s;
+    /* DC: DAT_8c152470 = popped_value; — the same global read directly by
+     * API[332]/get_current_language. The pre-existing "set_timer" label
+     * was an unverified guess; corrected after re-reading this function
+     * and finding it writes the confirmed language-select global. */
+    int lang = asb_pop_int(s);
+    if (lang < 0 || lang > 4) return;
+    g_config.language = lang;
 }
 
 static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98 */

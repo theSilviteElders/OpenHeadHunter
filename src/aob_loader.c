@@ -532,8 +532,10 @@ int aob_load(const char *path, AOBModel *model)
     memset(model, 0, sizeof(*model));
     for (int i = 0; i < AOB_MAX_BONE_SLOTS; i++)
         model->slot_to_node[i] = -1;
-    for (int i = 0; i < AOB_MAX_SURFACES; i++)
+    for (int i = 0; i < AOB_MAX_SURFACES; i++) {
         model->surf_argb[i] = 0xFFFFFFFF;
+        model->surf_visible[i] = 1;
+    }
     for (int i = 0; i < AOB_MAX_VERTICES; i++)
         model->vert_owner_bone[i] = -1;
 
@@ -1174,6 +1176,20 @@ done:
             model->uv_count, model->surface_count, model->node_count);
 
     return model->vertex_count > 0;
+}
+
+int aob_set_surface_visible_by_name(AOBModel *model, const char *name, int visible)
+{
+    int matched = 0;
+    for (int si = 0; si < model->surface_count; si++) {
+        int bone = model->surf_bone[si];
+        int ni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
+        if (ni < 0 || ni >= model->node_count) continue;
+        if (strcmp(model->nodes[ni].name, name) != 0) continue;
+        model->surf_visible[si] = visible ? 1 : 0;
+        matched++;
+    }
+    return matched;
 }
 
 int aob_bind_textures(AOBModel *model)

@@ -84,6 +84,7 @@ typedef struct {
     uint8_t has_explicit_uvs;
     uint32_t surf_argb[AOB_MAX_SURFACES];      /* 0xAARRGGBB, default 0xFFFFFFFF */
     uint8_t  surf_has_alpha[AOB_MAX_SURFACES]; /* 1 = ARGB1555/ARGB4444 texture */
+    uint8_t  surf_visible[AOB_MAX_SURFACES];   /* 1 = drawn (default), 0 = hidden by name */
 
     int node_count;
     AOBNode nodes[AOB_MAX_BONES];
@@ -144,6 +145,13 @@ typedef struct {
 
 void aob_bone_table_sync(const AOBModel *model);
 int  aob_load(const char *path, AOBModel *model);
+
+/* Find surfaces whose owning named node matches `name` (e.g. "Goggles",
+ * "Wp_Gun" — see AGENTS.md for JACKHALFACTION.AOB's known submesh names)
+ * and set their surf_visible flag. Returns the number of surfaces matched.
+ * Mirrors the DC original's FUN_8c0ca38c (resolve by name) + FUN_8c0fb3c0
+ * (set visibility) pair used for weapon/goggles submesh switching. */
+int  aob_set_surface_visible_by_name(AOBModel *model, const char *name, int visible);
 int  aob_bind_textures(AOBModel *model);
 void aob_render(const AOBModel *model);
 void aob_render_with_matrix(const AOBModel *model, const float *m4x4);

@@ -8,6 +8,9 @@
 #include "ahf_manager.h"
 #include "game.h"
 #include "aob_loader.h"
+#include "camera.h"
+#include "config.h"
+#include "kamui2.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1473,14 +1476,21 @@ static void api_210(asb_script_t *s)   /* [210] FUN_8c024c1c */
     (void)s; /* stub */
 }
 
-static void api_211(asb_script_t *s)   /* [211] FUN_8c024c70 */
+/* Backs the API[211]/[212] get/set pair. Degrees, matching the config
+ * file's fov_degrees convention. Defaults to the configured FOV so a
+ * script that only ever calls get_cam_fov() sees a sane starting value. */
+static float g_asb_cam_fov_deg = 60.0f;
+
+static void api_211(asb_script_t *s)   /* [211] FUN_8c024c70  set_cam_fov */
 {
-    (void)s; /* stub */
+    g_asb_cam_fov_deg = asb_pop_float(s);
+    Camera *cam = camera_get_active();
+    if (cam) cam->target_fov = g_asb_cam_fov_deg * 3.14159f / 180.0f;
 }
 
 static void api_212(asb_script_t *s)   /* [212] FUN_8c024c8a  get_cam_fov */
 {
-    asb_push_float(s, 0.0f);
+    asb_push_float(s, g_asb_cam_fov_deg);
 }
 
 static void api_213(asb_script_t *s)   /* [213] FUN_8c024cd0 */
@@ -2117,9 +2127,10 @@ static void api_331(asb_script_t *s)   /* [331] FUN_8c0296c8 */
     asb_pop_int(s);
 }
 
-static void api_332(asb_script_t *s)   /* [332] FUN_8c029f78 */
+static void api_332(asb_script_t *s)   /* [332] FUN_8c029f78  get_current_language */
 {
-    (void)s; /* stub */
+    /* 0=English, 1=German, 2=French, 3=Spanish, 4=Italian (DAT_8c152470) */
+    asb_push_int(s, g_config.language);
 }
 
 static void api_333(asb_script_t *s)   /* [333] FUN_8c027160 */
@@ -2624,14 +2635,23 @@ static void api_391(asb_script_t *s)   /* [391] FUN_8c027a3c */
     (void)s; /* stub */
 }
 
-static void api_392(asb_script_t *s)   /* [392] FUN_8c027a78 */
+static void api_392(asb_script_t *s)   /* [392] FUN_8c027a78  stop_vibration */
 {
-    (void)s; /* stub */
+    asb_pop_int(s); /* vibration handle/id — this port drives one rumble motor, id unused */
+    kmyStopControllerRumble();
 }
 
-static void api_393(asb_script_t *s)   /* [393] FUN_8c027aa0 */
+static void api_393(asb_script_t *s)   /* [393] FUN_8c027aa0  set_vibration_param */
 {
-    (void)s; /* stub */
+    /* DC "Jump Pack" intensity, 0-100 on the original engine's scale.
+     * Mapped to a short SDL rumble pulse; 0 stops it outright. */
+    int32_t value = asb_pop_int(s);
+    if (value <= 0) {
+        kmyStopControllerRumble();
+    } else {
+        if (value > 100) value = 100;
+        kmySetControllerRumble(value / 100.0f, 200);
+    }
 }
 
 static void api_394(asb_script_t *s)   /* [394] FUN_8c027abe  collision_op */
@@ -3456,9 +3476,16 @@ static void api_551(asb_script_t *s)   /* [551] FUN_8c029c04 */
     (void)s; /* stub */
 }
 
-static void api_552(asb_script_t *s)   /* [552] FUN_8c029c34 */
+static void api_552(asb_script_t *s)   /* [552] FUN_8c029c34  set_goggles_visible */
 {
-    (void)s; /* stub */
+    int32_t on = asb_pop_int(s);
+    int ps = asb_get_player_slot();
+    GameObject *player = (ps >= 0) ? objman_get(objman_get_global(), ps) : NULL;
+    if (player && player->aob_model) {
+        aob_set_surface_visible_by_name(player->aob_model, "Goggles", on != 0);
+        aob_set_surface_visible_by_name(player->aob_model, "Goggles_Head", on != 0);
+        aob_set_surface_visible_by_name(player->aob_model, "All_Head", on == 0);
+    }
 }
 
 static void api_553(asb_script_t *s)   /* [553] FUN_8c029d60 */

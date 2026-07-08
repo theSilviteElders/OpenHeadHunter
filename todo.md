@@ -2,6 +2,7 @@
 
 ## Completed (recent)
 
+- ~~Implemented 5 ground-truthed ASB API findings: `API[211]`/`[212]` real camera FOV get/set (wired to `Camera.target_fov`), `API[332]` `get_current_language` (new `g_config.language` field, persisted in `headhunter.cfg`), `API[392]`/`[393]` Jump Pack vibration → `SDL_GameControllerRumble` (`kmySetControllerRumble`/`kmyStopControllerRumble` added to kamui2), `API[552]` night-vision goggles toggle on Jack (new `AOBModel.surf_visible[]` + `aob_set_surface_visible_by_name()`, checked in `obj_render_opaque_skinned`) — see `SDK_DEPENDENCIES.md`-adjacent `asb_api.c` for details; build + `./headhunter` run verified~~
 - ~~Remove temporary debug output (math tests, model dumps, allocator test)~~
 - ~~Implement `aob_render_skinned` — per-surface vertex transform by bone world matrices~~
 - ~~AOB browser viewer now uses skinned rendering~~

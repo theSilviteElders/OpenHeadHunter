@@ -10,6 +10,7 @@ HHConfig g_config = {
     .vsync          =    1,
     .ahf_index      =    0,
     .starting_scene =    1,   /* default: level scene */
+    .language       =    0,   /* default: English */
 };
 
 static void clamp_config(void)
@@ -22,6 +23,7 @@ static void clamp_config(void)
     if (g_config.ahf_index      < 0)   g_config.ahf_index      = 0;
     if (g_config.starting_scene < 0 || g_config.starting_scene > 1)
         g_config.starting_scene = 1;
+    if (g_config.language < 0 || g_config.language > 4) g_config.language = 0;
 }
 
 void config_load(const char *path)
@@ -45,6 +47,7 @@ void config_load(const char *path)
         else if (strcmp(key, "vsync")          == 0) g_config.vsync          = atoi(val);
         else if (strcmp(key, "ahf_index")      == 0) g_config.ahf_index      = atoi(val);
         else if (strcmp(key, "starting_scene") == 0) g_config.starting_scene = atoi(val);
+        else if (strcmp(key, "language")       == 0) g_config.language       = atoi(val);
     }
     fclose(f);
     clamp_config();
@@ -60,5 +63,6 @@ void config_save(const char *path)
     fprintf(f, "vsync=%d\n",          g_config.vsync);
     fprintf(f, "ahf_index=%d\n",      g_config.ahf_index);
     fprintf(f, "starting_scene=%d\n", g_config.starting_scene);
+    fprintf(f, "language=%d\n",       g_config.language);
     fclose(f);
 }

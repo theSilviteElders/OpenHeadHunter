@@ -2320,8 +2320,13 @@ static void api_354(asb_script_t *s)   /* [354] FUN_8c0273dc */
     (void)s; /* stub */
 }
 
-static void api_355(asb_script_t *s)   /* [355] FUN_8c027422  inventory_op */
+static void api_355(asb_script_t *s)   /* [355] FUN_8c027422  (was mislabeled "inventory_op") */
 {
+    /* Re-read FUN_8c02b920: closes up to 4 VMU handles with a hardware-
+     * polling delay loop (request-close, spin-wait, confirm-close) --
+     * nothing to do with inventory. No VMU emulation exists on this port
+     * to close, so a no-op is the actually-correct behavior here, not
+     * just an unimplemented stub. */
     (void)s;
 }
 

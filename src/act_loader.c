@@ -203,3 +203,100 @@ int act_classify_point(const ActTree *tree, const float pos[3])
         n = &tree->nodes[child];
     }
 }
+
+// Standard Moller-Trumbore ray-triangle test. `dir` need not be normalized
+// (t is measured in units of `dir`, so t=1.0 lands exactly on orig+dir).
+static int ray_triangle(const float orig[3], const float dir[3],
+                         const float v0[3], const float v1[3], const float v2[3],
+                         float *out_t)
+{
+    const float EPS = 1e-6f;
+    float e1[3], e2[3];
+    for (int k = 0; k < 3; k++) { e1[k] = v1[k] - v0[k]; e2[k] = v2[k] - v0[k]; }
+    float pvec[3] = {
+        dir[1]*e2[2] - dir[2]*e2[1],
+        dir[2]*e2[0] - dir[0]*e2[2],
+        dir[0]*e2[1] - dir[1]*e2[0]
+    };
+    float det = e1[0]*pvec[0] + e1[1]*pvec[1] + e1[2]*pvec[2];
+    if (det > -EPS && det < EPS) return 0;
+    float inv_det = 1.0f / det;
+    float tvec[3] = { orig[0]-v0[0], orig[1]-v0[1], orig[2]-v0[2] };
+    float u = (tvec[0]*pvec[0] + tvec[1]*pvec[1] + tvec[2]*pvec[2]) * inv_det;
+    if (u < 0.0f || u > 1.0f) return 0;
+    float qvec[3] = {
+        tvec[1]*e1[2] - tvec[2]*e1[1],
+        tvec[2]*e1[0] - tvec[0]*e1[2],
+        tvec[0]*e1[1] - tvec[1]*e1[0]
+    };
+    float v = (dir[0]*qvec[0] + dir[1]*qvec[1] + dir[2]*qvec[2]) * inv_det;
+    if (v < 0.0f || u + v > 1.0f) return 0;
+    float t = (e2[0]*qvec[0] + e2[1]*qvec[1] + e2[2]*qvec[2]) * inv_det;
+    if (t < 0.0f) return 0;
+    *out_t = t;
+    return 1;
+}
+
+// Treats each polygon as a triangle fan around indices[0] (see act_loader.h
+// -- an assumption, not confirmed ground truth). Updates *best_t/*out/*found
+// if a nearer hit (t <= 1.0, i.e. within the segment) is found.
+static void act_test_polygon(const ActTree *tree, int poly_idx, const float a[3], const float dir[3],
+                              float *best_t, ActHit *out, int *found)
+{
+    const ActPolygon *poly = &tree->polys[poly_idx];
+    if (poly->vert_count < 3) return;
+    uint16_t i0 = poly->indices[0];
+    if (i0 >= (uint16_t)tree->point_count) return;
+    for (int i = 1; i + 1 < poly->vert_count; i++) {
+        uint16_t i1 = poly->indices[i], i2 = poly->indices[i+1];
+        if (i1 >= tree->point_count || i2 >= tree->point_count) continue;
+        float t;
+        if (!ray_triangle(a, dir, tree->points[i0], tree->points[i1], tree->points[i2], &t)) continue;
+        if (t > 1.0f || t >= *best_t) continue;
+        *best_t = t;
+        *found = 1;
+        out->t = t;
+        out->poly_index = poly_idx;
+        for (int k = 0; k < 3; k++) out->point[k] = a[k] + dir[k]*t;
+        out->normal[0] = poly->normal[0];
+        out->normal[1] = poly->normal[1];
+        out->normal[2] = poly->normal[2];
+    }
+}
+
+static void act_query_node(const ActTree *tree, int node_idx, const float a[3], const float dir[3],
+                            float *best_t, ActHit *out, int *found)
+{
+    if (node_idx < 0 || node_idx >= tree->node_count) return;
+    const ActNode *n = &tree->nodes[node_idx];
+    if (n->is_leaf) {
+        for (int i = 0; i < n->poly_count; i++)
+            act_test_polygon(tree, n->poly_start + i, a, dir, best_t, out, found);
+        return;
+    }
+    float b[3] = { a[0]+dir[0], a[1]+dir[1], a[2]+dir[2] };
+    float da = a[0]*n->plane[0] + a[1]*n->plane[1] + a[2]*n->plane[2] + n->plane[3];
+    float db = b[0]*n->plane[0] + b[1]*n->plane[1] + b[2]*n->plane[2] + n->plane[3];
+    if (da >= 0.0f && db >= 0.0f) {
+        act_query_node(tree, n->left_child, a, dir, best_t, out, found);
+    } else if (da < 0.0f && db < 0.0f) {
+        act_query_node(tree, n->right_child, a, dir, best_t, out, found);
+    } else {
+        // Segment straddles the split plane -- visit both children rather
+        // than exactly clipping to the crossing point (correct, not
+        // optimally pruned; see act_loader.h).
+        act_query_node(tree, n->left_child, a, dir, best_t, out, found);
+        act_query_node(tree, n->right_child, a, dir, best_t, out, found);
+    }
+}
+
+int act_query_segment(const ActTree *tree, const float a[3], const float b[3], ActHit *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (!tree->nodes || tree->node_count == 0) return 0;
+    float dir[3] = { b[0]-a[0], b[1]-a[1], b[2]-a[2] };
+    float best_t = 1.0f + 1e-4f;
+    int found = 0;
+    act_query_node(tree, 0, a, dir, &best_t, out, &found);
+    return found;
+}

@@ -3866,27 +3866,126 @@ static void api_562(asb_script_t *s)   /* [562] FUN_8c029f54  set_current_langua
     g_config.language = lang;
 }
 
-static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98  register_room */
+/* ------------------------------------------------------------------ */
+/* Room/zone system (API[563]-[567])                                   */
+/* ------------------------------------------------------------------ */
+/*
+ * Ground truth, traced this session from FUN_8c029f98/FUN_8c06e728
+ * (register_room), FUN_8c06e6d4 (room lookup by ID, linear scan matched
+ * on room+0x43c), FUN_8c06e844 (reset_room_system: just zeroes the
+ * registry count + current-room pointer), FUN_8c02a074/FUN_8c06ecc8
+ * (assign_enemy_to_room), and FUN_8c02a0b0/FUN_8c06ef30/FUN_8c06ed68
+ * (enter_room + the real room-transition/activation handler):
+ *
+ *   assign_enemy_to_room(room_id, enemy, start_dormant) appends the enemy
+ *   to the room's list and sets a per-enemy marker (DC enemy+0x1317/+0x1318):
+ *   start_dormant==0 -> marker=1 ("not managed by the room system, leave
+ *   its active state alone"); start_dormant!=0 -> marker=0 ("genuinely
+ *   dormant, eligible for room-entry auto-(de)activation" — the classic
+ *   ambush pattern: enemy waits inert until the player's room-triggered
+ *   into this room). If the room is already current at assign time, the
+ *   enemy is activated immediately instead of staying dormant.
+ *
+ *   enter_room(room_id) (FUN_8c06ef30) is a no-op if room_id already ==
+ *   the current room. room_id==-1 is a special early-out that force-sets
+ *   "no current room" WITHOUT touching any enemy (matches DC exactly —
+ *   FUN_8c06ed68, the real activation function, isn't even called for
+ *   -1). Otherwise FUN_8c06ed68 deactivates every dormant-marked enemy in
+ *   every room, then — if the target room exists — activates only that
+ *   room's dormant-marked enemies. An unregistered/zero room_id behaves
+ *   like "enter no room" (deactivate-all only).
+ *
+ *   Not ported: FUN_8c06e728/FUN_8c06ed68 also consult FUN_8c07100c(0xbe/
+ *   0xbf,...), a generic numbered-flag store distinct from this port's
+ *   existing g_asb_flags/API[272]/[273] bitfield, gating a "room manually
+ *   disabled" override and a "room already unlocked" latch. Not traced —
+ *   skipped, so rooms here are never blocked (a reasonable simplification;
+ *   most rooms won't set the override). register_room's other 2 popped
+ *   values (an int + a float, feeding DC room+0x110/+0x111/+0x112) are
+ *   also unmodeled — their exact field roles are ambiguous in the
+ *   decompile (FPSCR_SZ-branch-dependent, i.e. Ghidra couldn't resolve
+ *   which SH4 FPU precision mode was active), and nothing traced so far
+ *   consumes them, so guessing at semantics wasn't worth the risk.
+ *
+ * On this port "enemy" is an objman slot handle (this file's convention
+ * everywhere else via asb_resolve_obj), not a raw DC struct pointer.
+ * Activation is implemented by reusing the existing render_mode gate
+ * (render_mode==2 already skips update/render everywhere, from the
+ * kill/despawn cluster) rather than inventing a new field/consumer.
+ */
+#define ASB_MAX_ROOMS         64
+#define ASB_MAX_ROOM_ENEMIES  64
+
+typedef struct {
+    int id;
+    int enemy_count;
+    int enemy_slot[ASB_MAX_ROOM_ENEMIES];
+    int enemy_dormant[ASB_MAX_ROOM_ENEMIES];  /* 0 = eligible for room-entry auto-(de)activation */
+} AsbRoom;
+
+static AsbRoom  g_asb_rooms[ASB_MAX_ROOMS];
+static int      g_asb_room_count = 0;
+/* DC's "current room" (DAT_8c14b40c) is a POINTER, NULL meaning "none" --
+ * NOT an ID-based sentinel. This matters: room ID 0 is a real, registered
+ * room in the actual game data (confirmed live: S22_GS.ASB's very first
+ * register_room call is register_room(0, 1, 3.0)), so a "0 = no room"
+ * int sentinel would silently misidentify that room as "no room". Track a
+ * pointer here too, mirroring the DC exactly. */
+static AsbRoom *g_asb_current_room = NULL;
+
+static AsbRoom *asb_room_find(int id)
 {
-    /* Stub — see todo.md "room/zone system" finding. Real body allocates a
-     * 0x480-byte room record (ID, anchor position, activation flags); the
-     * consumer (per-room enemy activation) needs the full spatial-grid
-     * subsystem below (API[565]/[566]/[567]) to have any visible effect. */
-    asb_pop_float(s); asb_pop_int(s); asb_pop_int(s);
+    for (int i = 0; i < g_asb_room_count; i++)
+        if (g_asb_rooms[i].id == id) return &g_asb_rooms[i];
+    return NULL;
+}
+
+static void asb_room_set_enemies_active(AsbRoom *room, int active)
+{
+    for (int i = 0; i < room->enemy_count; i++) {
+        if (!room->enemy_dormant[i]) continue;   /* not room-managed, leave alone */
+        GameObject *obj = asb_resolve_obj(room->enemy_slot[i]);
+        if (obj) obj->render_mode = active ? 0 : 2;
+    }
+}
+
+static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98  register_room(room_id, aux_int, aux_float) */
+{
+    float aux_float = asb_pop_float(s);
+    int   aux_int   = asb_pop_int(s);
+    int   room_id   = asb_pop_int(s);
+    (void)aux_float; (void)aux_int;   /* unmodeled — see block comment above */
+
+    if (asb_room_find(room_id)) return;    /* dedupe; DC's append-only array allows repeats */
+    if (g_asb_room_count >= ASB_MAX_ROOMS) {
+        fprintf(stderr, "[asb] register_room: room table full (id=%d)\n", room_id);
+        return;
+    }
+    AsbRoom *r = &g_asb_rooms[g_asb_room_count++];
+    memset(r, 0, sizeof(*r));
+    r->id = room_id;
 }
 
 static void api_564(asb_script_t *s)   /* [564] FUN_8c029fdc  reset_room_system */
 {
-    (void)s; /* stub — clears the DC's room registry at level-init; this port
-               * has no room registry to clear. */
+    (void)s;
+    g_asb_room_count = 0;
+    g_asb_current_room = NULL;
 }
 
 static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trigger_point */
 {
     /* Stub — real body (FUN_8c06e868) inserts a trigger point into one of
-     * several spatial grids (DAT_8c148cc0[grid_index], via FUN_8c0457d8) and
-     * records the grid handle on the room. Player-position -> grid-cell
-     * mapping (what ultimately drives auto room-switching) not yet traced. */
+     * several spatial grids (DAT_8c148cc0[grid_index], via FUN_8c0457d8)
+     * and records the classified grid-cell on the room. Unlike the other
+     * 4 room APIs above, the exact popped-argument-to-field mapping here
+     * is genuinely ambiguous in the decompile (FPSCR_SZ-branch-dependent
+     * throughout — see FUN_8c06e868), AND DAT_8c148cc0[]'s grids are
+     * populated by some separate, not-yet-identified load path (distinct
+     * from API[226]'s single DAT_8c148cbc ambience-zone handle) — so this
+     * stays a stub. Net effect: rooms only activate via explicit
+     * enter_room() script calls on this port, not by the player walking
+     * into a trigger volume. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s);
@@ -3894,12 +3993,48 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
 
 static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_room(room_id, enemy, start_dormant) */
 {
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    int start_dormant = asb_pop_int(s);
+    int enemy_handle  = asb_pop_int(s);
+    int room_id       = asb_pop_int(s);
+
+    AsbRoom *r = asb_room_find(room_id);
+    if (!r) {
+        fprintf(stderr, "[asb] assign_enemy_to_room: unknown room id=%d\n", room_id);
+        return;
+    }
+    if (r->enemy_count >= ASB_MAX_ROOM_ENEMIES) return;
+
+    int idx = r->enemy_count++;
+    r->enemy_slot[idx]    = enemy_handle;
+    r->enemy_dormant[idx] = (start_dormant != 0);
+
+    if (start_dormant != 0) {
+        GameObject *obj = asb_resolve_obj(enemy_handle);
+        if (obj) obj->render_mode = (r == g_asb_current_room) ? 0 : 2;
+    }
 }
 
 static void api_567(asb_script_t *s)   /* [567] FUN_8c02a0b0  enter_room(room_id) — explicit scripted room transition */
 {
-    asb_pop_int(s);
+    int room_id = asb_pop_int(s);
+
+    if (room_id == -1) {                       /* FUN_8c06ef30: no activation at all */
+        g_asb_current_room = NULL;
+        return;
+    }
+    AsbRoom *target = asb_room_find(room_id);   /* NULL if unregistered — matches FUN_8c06e6d4 */
+    if (target == g_asb_current_room) return;   /* FUN_8c06ed68: no-op if already current */
+
+    for (int i = 0; i < g_asb_room_count; i++)
+        asb_room_set_enemies_active(&g_asb_rooms[i], 0);   /* deactivate everyone, always */
+
+    g_asb_current_room = target;
+    if (!target) {
+        fprintf(stderr, "[asb] enter_room: unknown room id=%d (treated as none)\n", room_id);
+        return;
+    }
+    asb_room_set_enemies_active(target, 1);
+    fprintf(stderr, "[asb] enter_room: room %d activated (%d enemies)\n", room_id, target->enemy_count);
 }
 
 static void api_568(asb_script_t *s)   /* [568] FUN_8c02a0d8 */

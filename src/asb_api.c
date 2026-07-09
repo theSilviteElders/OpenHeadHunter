@@ -1765,9 +1765,31 @@ static void api_181(asb_script_t *s)   /* [181] FUN_8c024374 */
     (void)s; /* stub */
 }
 
-static void api_182(asb_script_t *s)   /* [182] FUN_8c0243cc */
+static void api_182(asb_script_t *s)   /* [182] FUN_8c0243cc  enemy_subgoal_push(enemy_ref, subgoal_type, arg2..arg9) */
 {
-    (void)s; /* stub */
+    /* Real body pops 11 ints total: a leading arg, then a fixed-size
+     * 10-element array (a "1" marker prepended, then 9 more popped
+     * values), and calls FUN_8c05c234(leading_arg, ???, &array). Inside,
+     * FUN_8c05c234 switches on array[1] (the FIRST of the 9 array
+     * values, i.e. the 2nd script-pushed argument overall) across a
+     * genuinely huge dispatch table -- cases 0x0-0x46 (70 entries),
+     * confirmed real by reading the full switch, not just a sample. Each
+     * case pushes a different typed entry onto a per-enemy "subgoal"
+     * queue (0x94-byte stride, cap 0x20 per enemy, see FUN_8c0e21f0) --
+     * this is the enemy's goal-oriented AI action vocabulary. Confirmed
+     * ground-truthed case: 0x31 = THROW_GRENADE (FUN_8c0e21f0, pushes a
+     * literal "THROW_GRENADE"-tagged subgoal; see todo.md's grenade
+     * subsystem writeup). The other ~69 cases are NOT decoded -- each
+     * would need its own trace of the target FUN_8c0e0xxx/FUN_8c0e1xxx/
+     * FUN_8c0e2xxx push function to identify (patrol? attack? flee?
+     * search? -- unconfirmed). The consumption/execution side of the
+     * subgoal queue (what actually *runs* a queued subgoal, e.g. what
+     * turns a queued THROW_GRENADE into a real grenade-pool spawn) is
+     * also not yet found. Left as a stub: implementing any single
+     * subgoal type meaningfully needs both directions traced, and with
+     * 70 possible types this is squarely a dedicated future project, not
+     * a quick win. */
+    for (int i = 0; i < 11; i++) asb_pop_int(s);
 }
 
 static void api_183(asb_script_t *s)   /* [183] FUN_8c024428 */

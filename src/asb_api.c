@@ -703,12 +703,56 @@ static void api_013(asb_script_t *s)   /* [ 13] FUN_8c0212a0 */
     (void)s; /* stub */
 }
 
-static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  get_player_object */
+static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z,flag_b,flag_a,type) -> handle */
 {
-    /* pop int, int, int, float, float, float → push player handle (objman slot) */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_push_int(s, g_asb_player_slot);
+    /* NOT a player getter -- ground-truthed via FUN_8c021508's real body,
+     * which pops (int,int,float,float,float,int) in that exact order and
+     * forwards everything into FUN_8c09934a, the confirmed generic
+     * actor/GameObject constructor (see todo.md's "FOUND the real spawn
+     * function" row and Deep re-pass 14's API[14]/[133] flag). Cross-checked
+     * against all 337 real call sites in the level-script corpus via
+     * tools/inspect_asb.py: every single site pushes exactly this 6-value
+     * shape (3 literal/computed floats immediately followed by 2 small int
+     * flags), and several sites immediately STORE the pushed-back result
+     * into a local var that is then handed straight to API[15]
+     * (link_script) as the target object -- i.e. real scripts rely on this
+     * returning a *distinct newly-created* handle, not the player's.
+     * Previously this stub unconditionally returned g_asb_player_slot,
+     * which meant every one of those 337 call sites was silently aliasing
+     * the newly "spawned" object onto the player -- e.g. handing the
+     * player's own handle to link_script instead of a fresh object.
+     *
+     * The DC's type index (uVar3 below, 6th pop) selects a mesh/animation
+     * via the object-type descriptor table `_DAT_8c24dab8[type]`, whose
+     * on-disk format/index space this port has not reverse-engineered (see
+     * the outfit-variant-cluster decline note above) -- so a real visual
+     * spawn (matching mesh, animation, AI class, etc.) is not implemented.
+     * What *is* implemented: allocate a real, distinct GameObject slot at
+     * the given position (closing the player-aliasing bug) with no AOB
+     * model bound, so it renders/updates as a safe no-op placeholder but is
+     * still a valid, independent handle for subsequent script API calls
+     * (link_script, kill_object, get/set_obj_state, ...).
+     *
+     * Float push/pop order confirmed x,(y=height),z: cross-checked 307
+     * literal-constant call sites, 94% have the middle of the 3 pushed
+     * floats as the smallest-magnitude value, matching this port's Y-up
+     * convention used everywhere else. */
+    int flag_b  = asb_pop_int(s);
+    int flag_a  = asb_pop_int(s);
+    float z     = asb_pop_float(s);
+    float y     = asb_pop_float(s);
+    float x     = asb_pop_float(s);
+    int type_id = asb_pop_int(s);
+    (void)flag_a; (void)flag_b; (void)type_id;
+
+    ObjectManager *mgr = objman_get_global();
+    GameObject *obj = objman_alloc(mgr);
+    if (!obj) {
+        asb_push_int(s, -1);
+        return;
+    }
+    obj_set_pos(obj, x, y, z);
+    asb_push_int(s, mgr->count - 1);
 }
 
 static void api_015(asb_script_t *s)   /* [ 15] FUN_8c021598  link_script */

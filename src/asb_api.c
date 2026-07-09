@@ -3245,9 +3245,20 @@ static void api_398(asb_script_t *s)   /* [398] FUN_8c027b70 */
     (void)s; /* stub */
 }
 
-static void api_399(asb_script_t *s)   /* [399] FUN_8c027b8c  gadget_op */
+static void api_399(asb_script_t *s)   /* [399] FUN_8c027b8c  launch_ship_puzzle -- was mislabeled "gadget_op" */
 {
-    asb_push_int(s, 0);
+    /* Real body (FUN_8c0ab790) loads "Puzzle_Ship" resources (localized
+     * per DAT_8c152470, same language global as the other puzzle
+     * launchers) -- another confirmed member of the already-documented
+     * Phase 6 minigame family (Ship/ColorCode/Bankhack/Camera/Safe/...),
+     * not gadget logic. Nothing to do with the previously-investigated-
+     * and-declined FUN_8c0ab9a8 steering logic either (that's the ship
+     * puzzle's actual interactive gameplay, a level deeper than this
+     * launcher). FUN_8c0ab790 takes no popped ASB args and returns
+     * nothing -- the previous stub's push_int(0) had no basis in the
+     * decompile (the same kind of stack-imbalance guess already found
+     * and fixed for API[397]); corrected to a true no-op. */
+    (void)s;
 }
 
 static void api_400(asb_script_t *s)   /* [400] FUN_8c027bac */
@@ -3332,10 +3343,19 @@ static void api_414(asb_script_t *s)   /* [414] FUN_8c027ebc */
     (void)s; /* stub */
 }
 
-static void api_415(asb_script_t *s)   /* [415] FUN_8c027eda  vehicle_op */
+static void api_415(asb_script_t *s)   /* [415] FUN_8c027eda  reset_DAT_8c25bf48 -- was mislabeled "vehicle_op" */
 {
-    asb_pop_int(s);
-    asb_pop_ref(s);
+    /* Real body (FUN_8c0b1424) is a one-line global reset:
+     * DAT_8c25bf48 = 0. Takes no real argument (its param_1 is the usual
+     * bogus context handle, never used -- FUN_8c0b1424 itself is
+     * declared with no parameters at all) and pops nothing. The previous
+     * stub's asb_pop_int/asb_pop_ref pair had no basis in the decompile;
+     * corrected to a true no-op. DAT_8c25bf48's specific meaning
+     * (vehicle-related or otherwise) isn't determined -- it's a
+     * different address than the ~18-field engine-state snapshot found
+     * for API[096]/[097]/[545], so probably not part of that mechanism,
+     * but not traced further than this single assignment. */
+    (void)s;
 }
 
 static void api_416(asb_script_t *s)   /* [416] FUN_8c027efc */

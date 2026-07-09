@@ -119,6 +119,12 @@ int           asb_ambience_zone_classify(const float pos[3]);
  * value for `pos`. */
 int           asb_trigger_grid_classify(int grid_index, const float pos[3]);
 
+/* Per-frame automatic room-trigger detector (the room-trigger half of
+ * FUN_8c04ec14). Call once per frame with the player/camera position --
+ * transitions the current room via the same core enter_room() uses if
+ * `pos` falls into any registered trigger point's grid cell. */
+void          asb_room_check_triggers(const float pos[3]);
+
 /* Trigger zones (registered by API[480]) */
 typedef struct {
     const char *label;     /* pointer into script frame_b (valid while level loaded) */

@@ -1668,6 +1668,15 @@ static int level_scene_update(float dt)
 #undef GP_BTN
     objman_update_all(objman_get_global(), dt);
 
+    /* Automatic room-trigger detection (API[565] connected to the grid) --
+     * classify the camera target against every registered room-trigger
+     * point's grid each frame; transitions the current room via the same
+     * core enter_room() uses on a match. See asb_room_check_triggers(). */
+    {
+        float room_check_pos[3] = { g_cam.target[0], g_cam.target[1], g_cam.target[2] };
+        asb_room_check_triggers(room_check_pos);
+    }
+
     /* Fire trigger zone events when camera target enters a zone */
     {
         static int in_zone[ASB_MAX_TRIGGER_ZONES] = {0};

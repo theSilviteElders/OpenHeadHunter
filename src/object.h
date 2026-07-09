@@ -119,6 +119,12 @@ typedef struct GameObject {
      * independently. */
     float phys_last_safe_x, phys_last_safe_z;
     int   phys_last_safe_valid;
+
+    /* Vertical fall velocity (objman_ground_snap_object, object.c) --
+     * accumulates while the object is falling further than a "step" below
+     * it (a real drop, not stairs), integrated each frame and zeroed on
+     * landing. 0 while grounded/stepping. */
+    float phys_vel_y;
 } GameObject;
 
 #define ANIM_BLEND_DURATION 0.25f

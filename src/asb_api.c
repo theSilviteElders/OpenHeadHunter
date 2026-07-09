@@ -3923,24 +3923,61 @@ static void api_468(asb_script_t *s)   /* [468] FUN_8c028a48  load_actionpoint_r
             g_actionpoint_count, g_actionpoint_capacity);
 }
 
-static void api_469(asb_script_t *s)   /* [469] FUN_8c028358 */
+static void api_469(asb_script_t *s)   /* [469] FUN_8c028358  launch_confirm_dialog() */
 {
-    (void)s; /* stub */
+    /* FUN_8c028358 forwards straight to FUN_8c08055c(void) -- confirmed
+     * genuinely parameterless (builds the "Interface_selection_" Yes/No
+     * modal, already documented in todo.md's Block 2 batch 5 row) -- so
+     * this stub correctly pops nothing already; needs the same missing
+     * modal-dialog UI framework as the puzzle-minigame launchers. */
+    (void)s;
 }
 
-static void api_470(asb_script_t *s)   /* [470] FUN_8c028370 */
+static void api_470(asb_script_t *s)   /* [470] FUN_8c028370  init_confirm_dialog(str_a, str_b) -> result */
 {
-    (void)s; /* stub */
+    /* FUN_8c028370 pops 2 refs (FUN_8c0dc162x2) and calls
+     * FUN_8c0809ec(str_b, str_a) -- sets up the same confirm-dialog family
+     * as api_469/472 (string args are message text, per its
+     * FUN_8c07b640(0x8c24766c) sibling call also seen in api_472's real
+     * function) and returns an init/status flag. Was a bare stub with no
+     * pops at all -- a real stack-imbalance bug (same class as this
+     * session's earlier API[397]/[399]/[415]/[444]/[490] fixes). Return
+     * value semantics aren't confirmed; pushes a placeholder 0, same
+     * convention as api_460's unimplemented screen_effect. */
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
-static void api_471(asb_script_t *s)   /* [471] FUN_8c0283ac */
+static void api_471(asb_script_t *s)   /* [471] FUN_8c0283ac  launch_elevator_puzzle() */
 {
-    (void)s; /* stub */
+    /* FUN_8c0283ac forwards to FUN_8c07f470(void) -- confirmed
+     * parameterless, and its body is unambiguous: builds
+     * "Interface_elevator_*" widgets (elevator_back/select/key_1..4),
+     * the Elevator entry of the already-documented puzzle-minigame family
+     * (todo.md Phase 7's "Puzzle minigames" row: ColorCode/Bankhack/Ship/
+     * Camera/Safe/Elevator/TenDigit/Punch/Redwood) -- needs the same
+     * missing modal-minigame UI framework, not implemented here. This
+     * stub correctly pops nothing already. */
+    (void)s;
 }
 
-static void api_472(asb_script_t *s)   /* [472] FUN_8c0283c4 */
+static void api_472(asb_script_t *s)   /* [472] FUN_8c0283c4  init_confirm_dialog2(int_c, int_d, str_a, str_b) -> result */
 {
-    (void)s; /* stub */
+    /* FUN_8c0283c4 pops 2 ints then 2 refs, in that order
+     * (FUN_8c0dc150 x2, FUN_8c0dc162 x2), and calls
+     * FUN_8c07f5bc(str_b, str_a, int_d, int_c) -- a second confirm-dialog
+     * init variant (same DAT_8c243c-range globals as api_470's
+     * FUN_8c0809ec, same FUN_8c073870(9)/scene-transition-mode pattern
+     * already documented driving the RedFight QTE elsewhere in todo.md).
+     * Was a bare stub with no pops -- another real stack-imbalance bug,
+     * same class as api_470 above. Return semantics unconfirmed; pushes
+     * a placeholder 0. */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
 static void api_473(asb_script_t *s)   /* [473] FUN_8c028418 */

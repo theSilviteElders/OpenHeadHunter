@@ -2,6 +2,7 @@
 #include "memory.h"
 #include "kamui2.h"
 #include "ahf_manager.h"
+#include "asb_vm.h"
 #include <GL/gl.h>
 #include <stdio.h>
 #include <string.h>
@@ -367,6 +368,8 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
     out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
 }
 
+static void objman_ground_snap_player(void);
+
 void objman_update_all(ObjectManager *mgr, float dt)
 {
     (void)dt;
@@ -433,6 +436,39 @@ void objman_update_all(ObjectManager *mgr, float dt)
             }
         }
         aob_bone_table_sync(model);
+    }
+
+    objman_ground_snap_player();
+}
+
+/* Ground-snaps the player object (if any) against the level's main
+ * world-collision .ACT mesh (act_query_segment / API[218], asb_api.c) --
+ * the first gameplay consumer of that query, mirroring the already-
+ * documented Sewer_Rat death-pose ground-snap (FUN_8c046e96). Casts a
+ * segment from well above the player's current position straight down;
+ * on a hit, snaps his Y to the hit point. No-ops safely if no player is
+ * spawned or no collision tree is loaded (asb_collision_query_segment
+ * returns 0 in both cases). Runs once per objman_update_all() call, i.e.
+ * one frame behind this frame's own WASD movement (objman_update_all is
+ * called before player input is applied in game_main.c) -- an
+ * imperceptible lag at 60 fps, and avoids coupling this new code to the
+ * player-movement block, which has unrelated in-progress local changes. */
+static void objman_ground_snap_player(void)
+{
+    int slot = asb_get_player_slot();
+    if (slot < 0) return;
+    ObjectManager *mgr = objman_get_global();
+    if (slot >= mgr->count || !mgr->slots[slot]) return;
+    GameObject *player = mgr->slots[slot];
+
+    float a[3] = { player->pos[0], player->pos[1] + 500.0f, player->pos[2] };
+    float b[3] = { player->pos[0], player->pos[1] - 500.0f, player->pos[2] };
+    ActHit hit;
+    if (asb_collision_query_segment(a, b, &hit)) {
+        if (fabsf(hit.point[1] - player->pos[1]) > 1.0f)
+            fprintf(stderr, "[object] ground-snap: player Y %.1f -> %.1f (poly=%d)\n",
+                    player->pos[1], hit.point[1], hit.poly_index);
+        player->pos[1] = hit.point[1];
     }
 }
 

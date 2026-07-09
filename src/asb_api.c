@@ -3626,19 +3626,93 @@ static void api_460(asb_script_t *s)   /* [460] FUN_8c028868  screen_effect */
     asb_push_int(s, 0);
 }
 
-static void api_461(asb_script_t *s)   /* [461] FUN_8c028884 */
+/* ------------------------------------------------------------------ */
+/* ActionPoint pool (API[461]-[466]) -- the direct script-facing side  */
+/* of the same "ActionPoint" system found via API[464]'s zone tree     */
+/* (see asb_actionpoint_zone_classify above). Ground-truthed by        */
+/* reading each of FUN_8c0183ec (init)/FUN_8c018480 (register)/        */
+/* FUN_8c018564 (mark valid)/FUN_8c018864 (disable)/FUN_8c018888 (set  */
+/* field) in full: a capacity-bounded array of 0x30-byte records        */
+/* (base _DAT_8c189a74, capacity _DAT_8c189a70, count _DAT_8c189a6c),   */
+/* each holding an owner handle (+0x18, -1 = none), a type id (+0x1c),  */
+/* an "active this frame" flag (+0x24, set by mark-valid, the same      */
+/* primitive the zone-driven bulk activation in FUN_8c018c60 calls),    */
+/* a "disabled" flag (+0x28, gates both mark-valid and the field        */
+/* setter), and a generic script-settable value (+0x2c). Offsets        */
+/* 0x00-0x17 (24 bytes = 6 floats) are never explicitly stored by       */
+/* FUN_8c018480 in the decompile -- the copy happens via two opaque     */
+/* FUN_8c123e20() calls the decompiler couldn't resolve arguments for,  */
+/* an FPU-register-passing artifact already seen elsewhere in this      */
+/* codebase -- so the exact position/direction field split below is a  */
+/* best-effort label, NOT ground-truthed. This doesn't affect          */
+/* correctness: nothing on this port reads these fields back (no        */
+/* waypoint/cover-point/AI-navigation consumer exists here), so only    */
+/* the VM pop count/order and the register call's pushed return value  */
+/* are load-bearing -- both of those are confirmed byte-for-byte from   */
+/* the decompile. */
+typedef struct {
+    float pos[3];   /* first 3 of 6 popped floats at registration -- exact field split unconfirmed, see above */
+    float dir[3];   /* remaining 3 popped floats */
+    int   type_id;  /* DC +0x1c */
+    int   owner;    /* DC +0x18, -1 = none */
+    int   active;   /* DC +0x24 */
+    int   disabled; /* DC +0x28 */
+    int   field_2c; /* DC +0x2c, generic script-settable value (api_466) */
+} AsbActionPoint;
+
+#define ASB_ACTIONPOINT_SANITY_CAP 4096
+static AsbActionPoint *g_actionpoints = NULL;
+static int g_actionpoint_capacity = 0;
+static int g_actionpoint_count = 0;
+
+static void api_461(asb_script_t *s)   /* [461] FUN_8c028884  init_actionpoint_pool(capacity) */
 {
-    (void)s; /* stub */
+    int capacity = asb_pop_int(s);
+    free(g_actionpoints);
+    g_actionpoints = NULL;
+    if (capacity < 0) capacity = 0;
+    if (capacity > ASB_ACTIONPOINT_SANITY_CAP) capacity = ASB_ACTIONPOINT_SANITY_CAP;
+    if (capacity > 0) g_actionpoints = calloc((size_t)capacity, sizeof(AsbActionPoint));
+    g_actionpoint_capacity = g_actionpoints ? capacity : 0;
+    g_actionpoint_count = 0;
 }
 
-static void api_462(asb_script_t *s)   /* [462] FUN_8c0288a8 */
+static void api_462(asb_script_t *s)   /* [462] FUN_8c0288a8  register_actionpoint(f0..f5, type_id) -> index */
 {
-    (void)s; /* stub */
+    /* Pop order matches FUN_8c0288a8 exactly: 6 floats then 1 int, in
+     * that call order. See the pool comment above for why the exact
+     * float-to-field mapping is a best-effort label, not ground truth. */
+    float raw[6];
+    for (int i = 5; i >= 0; i--) raw[i] = asb_pop_float(s);
+    int type_id = asb_pop_int(s);
+
+    int index = -1;
+    if (g_actionpoints && g_actionpoint_count < g_actionpoint_capacity) {
+        index = g_actionpoint_count++;
+        AsbActionPoint *ap = &g_actionpoints[index];
+        ap->pos[0] = raw[0]; ap->pos[1] = raw[1]; ap->pos[2] = raw[2];
+        ap->dir[0] = raw[3]; ap->dir[1] = raw[4]; ap->dir[2] = raw[5];
+        ap->type_id = type_id;
+        ap->owner = -1;
+        ap->active = 0;
+        ap->disabled = 0;
+        ap->field_2c = 0;
+    } else {
+        fprintf(stderr, "[asb] register_actionpoint: pool full or uninitialized (cap=%d)\n",
+                g_actionpoint_capacity);
+    }
+    asb_push_int(s, index);
 }
 
-static void api_463(asb_script_t *s)   /* [463] FUN_8c028924 */
+static void api_463(asb_script_t *s)   /* [463] FUN_8c028924  mark_actionpoint_valid(index) */
 {
-    (void)s; /* stub */
+    int index = asb_pop_int(s);
+    if (!g_actionpoints || index < 0 || index >= g_actionpoint_count) {
+        fprintf(stderr, "[asb] mark_actionpoint_valid: invalid index %d\n", index);
+        return;
+    }
+    AsbActionPoint *ap = &g_actionpoints[index];
+    if (!ap->disabled) ap->active = 1;
 }
 
 static void api_464(asb_script_t *s)   /* [464] FUN_8c02894c  load_actionpoint_zone_resource(arg1, arg2) */
@@ -3665,14 +3739,30 @@ static void api_464(asb_script_t *s)   /* [464] FUN_8c02894c  load_actionpoint_z
     }
 }
 
-static void api_465(asb_script_t *s)   /* [465] FUN_8c0289c0 */
+static void api_465(asb_script_t *s)   /* [465] FUN_8c0289c0  disable_actionpoint(index) */
 {
-    (void)s; /* stub */
+    int index = asb_pop_int(s);
+    if (!g_actionpoints || index < 0 || index >= g_actionpoint_count) {
+        fprintf(stderr, "[asb] disable_actionpoint: invalid index %d\n", index);
+        return;
+    }
+    g_actionpoints[index].disabled = 1;
 }
 
-static void api_466(asb_script_t *s)   /* [466] FUN_8c0289e8 */
+static void api_466(asb_script_t *s)   /* [466] FUN_8c0289e8  set_actionpoint_field(index, value) */
 {
-    asb_pop_int(s); asb_pop_int(s);
+    /* LIFO pop: FUN_8c0289e8 pops uVar1 then uVar2 and calls
+     * FUN_8c018888(uVar2, uVar1); FUN_8c018888(param_1, param_2) stores
+     * param_2 at +0x2c indexed by param_1 -- so uVar2 (popped 2nd, the
+     * script's 1st operand) is the index and uVar1 (popped 1st) is the
+     * value. */
+    int value = asb_pop_int(s);
+    int index = asb_pop_int(s);
+    if (!g_actionpoints || index < 0 || index >= g_actionpoint_count) {
+        fprintf(stderr, "[asb] set_actionpoint_field: invalid index %d\n", index);
+        return;
+    }
+    if (!g_actionpoints[index].disabled) g_actionpoints[index].field_2c = value;
 }
 
 static void api_467(asb_script_t *s)   /* [467] FUN_8c028a18 */

@@ -3992,14 +3992,22 @@ static void api_562(asb_script_t *s)   /* [562] FUN_8c029f54  set_current_langua
  * (render_mode==2 already skips update/render everywhere, from the
  * kill/despawn cluster) rather than inventing a new field/consumer.
  */
-#define ASB_MAX_ROOMS         64
-#define ASB_MAX_ROOM_ENEMIES  64
+#define ASB_MAX_ROOMS          64
+#define ASB_MAX_ROOM_ENEMIES   64
+#define ASB_MAX_ROOM_TRIGGERS   8
+
+typedef struct {
+    int grid_index;
+    int cell_id;     /* act_classify_point() result for this trigger point's own position */
+} AsbRoomTrigger;
 
 typedef struct {
     int id;
     int enemy_count;
     int enemy_slot[ASB_MAX_ROOM_ENEMIES];
     int enemy_dormant[ASB_MAX_ROOM_ENEMIES];  /* 0 = eligible for room-entry auto-(de)activation */
+    int trigger_count;
+    AsbRoomTrigger triggers[ASB_MAX_ROOM_TRIGGERS];
 } AsbRoom;
 
 static AsbRoom  g_asb_rooms[ASB_MAX_ROOMS];
@@ -4028,6 +4036,30 @@ static void asb_room_set_enemies_active(AsbRoom *room, int active)
     }
 }
 
+/* Shared core of enter_room (API[567]) -- factored out so the automatic
+ * trigger-point detector below (asb_room_check_triggers) can transition
+ * rooms exactly the same way a scripted enter_room() call does. Mirrors
+ * FUN_8c06ed68: no-op if target is already current, deactivate every
+ * dormant-marked enemy everywhere, then activate only the target room's.
+ * Unlike API[567], this has no -1 special case -- callers pass a real
+ * room_id or don't call it at all. */
+static void asb_room_enter(int room_id)
+{
+    AsbRoom *target = asb_room_find(room_id);
+    if (target == g_asb_current_room) return;
+
+    for (int i = 0; i < g_asb_room_count; i++)
+        asb_room_set_enemies_active(&g_asb_rooms[i], 0);
+
+    g_asb_current_room = target;
+    if (!target) {
+        fprintf(stderr, "[asb] enter_room: unknown room id=%d (treated as none)\n", room_id);
+        return;
+    }
+    asb_room_set_enemies_active(target, 1);
+    fprintf(stderr, "[asb] enter_room: room %d activated (%d enemies)\n", room_id, target->enemy_count);
+}
+
 static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98  register_room(room_id, aux_int, aux_float) */
 {
     float aux_float = asb_pop_float(s);
@@ -4052,22 +4084,75 @@ static void api_564(asb_script_t *s)   /* [564] FUN_8c029fdc  reset_room_system 
     g_asb_current_room = NULL;
 }
 
-static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trigger_point */
+static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trigger_point(room_id, floatB, floatC, radius?, floatE, grid_index, extra1, extra2) */
 {
-    /* Stub — real body (FUN_8c06e868) inserts a trigger point into one of
-     * several spatial grids (DAT_8c148cc0[grid_index], via FUN_8c0457d8)
-     * and records the classified grid-cell on the room. Unlike the other
-     * 4 room APIs above, the exact popped-argument-to-field mapping here
-     * is genuinely ambiguous in the decompile (FPSCR_SZ-branch-dependent
-     * throughout — see FUN_8c06e868), AND DAT_8c148cc0[]'s grids are
-     * populated by some separate, not-yet-identified load path (distinct
-     * from API[226]'s single DAT_8c148cbc ambience-zone handle) — so this
-     * stays a stub. Net effect: rooms only activate via explicit
-     * enter_room() script calls on this port, not by the player walking
-     * into a trigger volume. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s);
+    /*
+     * FUN_8c06e868's popped-argument-to-field mapping was genuinely
+     * ambiguous in the decompile due to SH4 paired-single FPU-register
+     * reconstruction (FPSCR_SZ-branch-dependent throughout). Re-derived it
+     * by committing to the FPSCR_SZ==0 branch consistently -- the same
+     * branch that gave semantically-correct results for register_room's
+     * field mapping (cross-checked against FUN_8c06e728's unconditional
+     * statements) -- and hand-tracing every CONCAT44 reassembly step:
+     *
+     *   pop order (chronological, matching this function): int, int, int,
+     *   float, float, float, float, int -- 8 pops total, matching the
+     *   existing stub's shape. In script push order (reverse of pop
+     *   order) that's: room_id, floatB, floatC, floatD, floatE, grid_index,
+     *   extra1, extra2 -- i.e. room_id is popped LAST (first pushed) and
+     *   grid_index is the 3rd-from-last popped int.
+     *
+     *   FUN_8c06e868 stores 3 of the 4 floats (floatC, floatB, floatE, in
+     *   that slot order) as the trigger point's position, evaluates it
+     *   through FUN_8c0457d8/act_classify_point against grid[grid_index],
+     *   and keeps the 4th float (floatD) as a separate scalar (radius?,
+     *   unused here). grid_index==-1 means "use the currently-selected
+     *   grid" (DAT_8c14d790 on the DC) -- this port has no such global
+     *   selector, so -1 is treated as "skip classification, still
+     *   register the room" rather than guessing at a default.
+     */
+    int   pop1 = asb_pop_int(s);    /* extra2 */
+    int   pop2 = asb_pop_int(s);    /* extra1 */
+    int   pop3 = asb_pop_int(s);    /* grid_index */
+    float pop4 = asb_pop_float(s);  /* floatE -> point[2] */
+    float pop5 = asb_pop_float(s);  /* floatD -> unused (radius?) */
+    float pop6 = asb_pop_float(s);  /* floatC -> point[0] */
+    float pop7 = asb_pop_float(s);  /* floatB -> point[1] */
+    int   room_id = asb_pop_int(s);
+    (void)pop1; (void)pop2; (void)pop5;
+
+    int grid_index = pop3;
+    float point[3] = { pop6, pop7, pop4 };
+
+    AsbRoom *r = asb_room_find(room_id);
+    if (!r) {
+        fprintf(stderr, "[asb] register_room_trigger_point: unknown room id=%d\n", room_id);
+        return;
+    }
+    if (r->trigger_count >= ASB_MAX_ROOM_TRIGGERS) {
+        fprintf(stderr, "[asb] register_room_trigger_point: room %d trigger table full\n", room_id);
+        return;
+    }
+    if (grid_index < 0) {
+        fprintf(stderr, "[asb] register_room_trigger_point: room %d, grid_index=-1 (no current-grid "
+                "selector on this port) -- point registered without a classified cell\n", room_id);
+        return;
+    }
+
+    int cell_id = asb_trigger_grid_classify(grid_index, point);
+    if (cell_id < 0) {
+        /* grid[grid_index] isn't loaded -- don't store a trigger that would
+         * spuriously "match" every frame (asb_trigger_grid_classify also
+         * returns -1 for an unloaded grid at query time). */
+        fprintf(stderr, "[asb] register_room_trigger_point: room %d, grid[%d] not loaded, skipping\n",
+                room_id, grid_index);
+        return;
+    }
+    AsbRoomTrigger *t = &r->triggers[r->trigger_count++];
+    t->grid_index = grid_index;
+    t->cell_id = cell_id;
+    fprintf(stderr, "[asb] register_room_trigger_point: room %d <- grid[%d] cell=%d\n",
+            room_id, grid_index, cell_id);
 }
 
 static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_room(room_id, enemy, start_dormant) */
@@ -4101,19 +4186,30 @@ static void api_567(asb_script_t *s)   /* [567] FUN_8c02a0b0  enter_room(room_id
         g_asb_current_room = NULL;
         return;
     }
-    AsbRoom *target = asb_room_find(room_id);   /* NULL if unregistered — matches FUN_8c06e6d4 */
-    if (target == g_asb_current_room) return;   /* FUN_8c06ed68: no-op if already current */
+    asb_room_enter(room_id);
+}
 
-    for (int i = 0; i < g_asb_room_count; i++)
-        asb_room_set_enemies_active(&g_asb_rooms[i], 0);   /* deactivate everyone, always */
-
-    g_asb_current_room = target;
-    if (!target) {
-        fprintf(stderr, "[asb] enter_room: unknown room id=%d (treated as none)\n", room_id);
-        return;
+/* Per-frame automatic room-trigger detector -- the missing piece flagged
+ * in Follow-up 3/4: FUN_8c04ec14's room-trigger half (separate from its
+ * ambience-zone half, which stays unwired -- see asb_ambience_zone_classify).
+ * For every registered trigger point on every room, re-classify `pos`
+ * against that trigger's grid; if the result matches the cell the trigger
+ * point was originally registered into, the player has entered that
+ * room's zone -- transition via the same asb_room_enter() core enter_room()
+ * uses. Call once per frame with the player/camera position. */
+void asb_room_check_triggers(const float pos[3])
+{
+    for (int i = 0; i < g_asb_room_count; i++) {
+        AsbRoom *r = &g_asb_rooms[i];
+        if (r == g_asb_current_room) continue;
+        for (int j = 0; j < r->trigger_count; j++) {
+            AsbRoomTrigger *t = &r->triggers[j];
+            if (asb_trigger_grid_classify(t->grid_index, pos) == t->cell_id) {
+                asb_room_enter(r->id);
+                break;
+            }
+        }
     }
-    asb_room_set_enemies_active(target, 1);
-    fprintf(stderr, "[asb] enter_room: room %d activated (%d enemies)\n", room_id, target->enemy_count);
 }
 
 static void api_568(asb_script_t *s)   /* [568] FUN_8c02a0d8 */

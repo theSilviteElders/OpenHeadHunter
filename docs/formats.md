@@ -248,4 +248,47 @@ Confirmed used by the sound-emitter system for occlusion/line-of-sight queries (
 
 **Now wired into gameplay (API[226] `load_act_resource`)**: ground-truthed `FUN_8c02503c` (pops 2 script strings, concatenates them, loads the named `.ACT` into `DAT_8c148cbc` — the "ambience zone" grid `FUN_8c04ec14` consults every frame) and traced its path-building helper (`FUN_8c043124`/`FUN_8c124784`) far enough to confirm the two popped strings are concatenated in call order between an unidentified fixed prefix/suffix. Since the exact DC path literals aren't recovered, `src/asb_api.c`'s `act_resolve_and_load()` instead resolves against the extracted `assets/<level>/` tree by basename (current level = current AHF's base name, stripped of the `AHFDATA_`/`.AHF` wrapping) — an exact case-insensitive match first, falling back to a substring match (confirmed necessary in practice: a real in-game call with concatenated args `"Station"` only matched by substring, against `assets/S22_GS/{TRIGGERS,MAPS}/GASSTATION/*GASSTATION*.ACT`). Confirmed working end-to-end in a live run (`./headhunter`, S22_GS/gas-station level) — API[226] now actually loads a real `.ACT` tree instead of no-op'ing. `asb_ambience_zone_classify(pos)` (declared in `asb_vm.h`) exposes `act_classify_point` against the loaded tree for future callers. **Still not wired**: nothing calls `asb_ambience_zone_classify` yet — the per-frame driver (`FUN_8c04ec14`: classify player position each frame, fire script events `9`/`10`/`0x17` on zone change) isn't ported, since the exact event/arg semantics for that specific call site aren't confirmed. The room-trigger grid array (`DAT_8c148cc0[]`, a *separate* set of `.ACT` handles populated via `register_room_trigger_point`/API[565], not API[226]) also remains unimplemented — see `todo.md`'s room/zone-system rows.
 
-Reference: `FUN_8c043124`/`FUN_8c0433bc`/`FUN_8c043330`/`FUN_8c04366c` (Ghidra, `1ST_READ.BIN`); no PC-port source file yet.
+Reference: `FUN_8c043124`/`FUN_8c0433bc`/`FUN_8c043330`/`FUN_8c04366c` (Ghidra, `1ST_READ.BIN`); PC-port loader: `src/act_loader.h`/`.c`.
+
+## APT — ActionPoint Resource (newly discovered, 2026-07-09)
+
+A standalone, previously undocumented file format (own `.apt` extension, not an AHF-embedded tag), found under `assets/<LEVEL>/ACTIONPOINTS/*.apt` (confirmed via the AHF-internal path `HEADHUNTER\ACTIONPOINTS\<name>.APT`, e.g. `GASSTATION.APT` inside `S22_GS.AHF`). 14 real files exist across the currently-extracted asset corpus. Ground-truthed by reading `FUN_8c018920` (API[468]'s real body) in full and validated **byte-exact** (zero leftover bytes after parsing) against all 14 real samples via a standalone Python decoder before writing the C loader — see `todo.md`'s "Follow-up 9" for the discovery trail (found while implementing the wider ActionPoint API cluster, API[461]-[466]/[468]).
+
+```
+uint32 LE   magic            = 0x29a (666) — version check; DC hard-errors
+                                "Wrong version of action point file" otherwise
+uint32 LE   reserved_count    — always 1 in every real sample; the pool is
+                                allocated with reserved_count+entry_count+1
+                                slots and the live count is set to
+                                reserved_count *before* appending entries,
+                                so index 0 is left a zeroed, never-explicitly-
+                                registered placeholder (a reserved-index-0
+                                convention)
+uint32 LE   entry_count
+entry_count × 28-byte record:
+  int32 LE[6]   raw            NOT reinterpreted as float bits — the DC casts
+                                each with a plain int→float conversion
+                                ((float)value) before storing. Real values
+                                (tens of thousands) match the scale of other
+                                in-level world coordinates, confirming these
+                                are two 3-float groups (position + a second
+                                vec3 — exact semantic split unconfirmed, see
+                                below)
+  int32 LE      type_id
+uint32 LE   reserved_count2   — always equals reserved_count in every sample
+uint32 LE   zone_count         — independent of entry_count (not the same value)
+zone_count × variable-length record:
+  uint32 LE     index_count
+  index_count × int32 LE   entry indices (1-based, matching the reserved-
+                            index-0 convention above) belonging to this zone
+```
+
+The zone-list section is the DC's `DAT_8c147b58`/`DAT_8c147b5c` table: per-frame, `FUN_8c018c60` indexes it with a zone id and bulk-marks every listed ActionPoint "active" (via the same `FUN_8c018564` primitive the direct script API — `API[463]`/`mark_actionpoint_valid` — also calls). That zone id, however, comes from `_DAT_8c2e1e34`, which `FUN_8c04ec14` sets from the **room-trigger** grid's classification (the `API[295]`/`asb_trigger_grid_classify` system), *not* from this format's own sibling `.ACT` zone tree (`API[464]`/`asb_actionpoint_zone_classify`) — an unexpected cross-wire between two otherwise-separate zone systems, not confirmed precisely enough to wire up on this port yet.
+
+One field genuinely isn't ground-truthed: `FUN_8c018480`'s copy of the 6 registration floats into the live pool record's first 24 bytes happens via two `FUN_8c123e20()` calls the decompiler couldn't resolve arguments for (an FPU-register-passing artifact seen elsewhere in this codebase too) — so the `pos[3]`/`dir[3]` field split in the loader below is a best-effort label, not confirmed byte-for-byte. This doesn't affect correctness: nothing on this port reads these fields back yet (no waypoint/cover-point/AI-navigation consumer exists), so only the pop count/order and the file's own byte layout (both confirmed) are load-bearing.
+
+**PC-side loader implemented** (`src/apt_loader.h`/`.c`, `apt_load`/`apt_free`/`apt_load_file`): parses the layout above into a malloc'd `AptFile` (entries array + variable-length zone-list array). Validated two ways: (1) a standalone Python decoder consumed all 14 real `.apt` files with exactly zero leftover bytes each; (2) the C loader, built and run standalone against the real `GASSTATION.APT`, produced byte-identical output to the Python reference (`entry_count=48 zone_count=31`, `entry[0].pos=(23473,624,14308)`, `zone[0]=[2,32,36,46]`, etc.).
+
+**Wired into gameplay (`API[468]` `load_actionpoint_resource`)**: resolves the 2 popped script strings against `assets/<level>/ACTIONPOINTS/` by basename (same exact-then-substring convention as `act_resolve_and_load`), then copies every parsed entry into the same `AsbActionPoint` pool the direct script API (`API[461]`-`[463]`/`[465]`/`[466]`, see `todo.md`'s Follow-up 9) reads and writes, and stores the zone-list table as a hook for a future pass (see the cross-wire note above). Confirmed crash-free in a live run (`S22_GS`): this level's own script call doesn't resolve to a real file here (an unrecovered-path-literal miss, same known pattern as other `.ACT`-family resolvers), so the load gracefully no-ops and logs — exercising the failure path, not the success path, in that particular run; the success path was separately verified via the standalone loader test above against the real file this level *should* reference.
+
+Reference: `FUN_8c018920` (loader, API[468]'s real function), `FUN_8c0183ec`/`FUN_8c018480`/`FUN_8c018564`/`FUN_8c018864`/`FUN_8c018888` (pool init/register/mark-valid/disable/set-field, API[461]-[466]) — Ghidra, `1ST_READ.BIN`. PC-port loader: `src/apt_loader.h`/`.c`; API wiring: `src/asb_api.c`.

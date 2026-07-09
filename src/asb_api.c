@@ -12,6 +12,7 @@
 #include "config.h"
 #include "kamui2.h"
 #include "act_loader.h"
+#include "apt_loader.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -178,6 +179,88 @@ static int act_resolve_and_load(const char *arg1, const char *arg2,
             snprintf(level_dir, sizeof(level_dir), "%s/%s", roots[i], level);
             if (act_find_in_dir(level_dir, want, pass, found_path, sizeof(found_path)))
                 return act_load_file(out, found_path);
+        }
+    }
+    return 0;
+}
+
+/* Resolves the 2 popped script strings to a real .APT file under
+ * assets/<level>/ACTIONPOINTS/ -- same basename-matching convention as
+ * act_resolve_and_load (see its comment for why: the DC's exact
+ * prefix/suffix path literals aren't recoverable, so this matches by
+ * basename, exact first then substring). Kept as a small dedicated
+ * function rather than generalizing act_resolve_and_load, since .apt
+ * is a different file format/extension with only one relevant subfolder
+ * (unlike .act's COLLISIONS/MAPS/TRIGGERS spread). */
+static int apt_find_in_dir(const char *dir, const char *want, int substring_ok,
+                            char *out_path, size_t out_size)
+{
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    struct dirent *ent;
+    int found = 0;
+    while (!found && (ent = readdir(d)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
+        char child[1024];
+        snprintf(child, sizeof(child), "%s/%s", dir, ent->d_name);
+
+        struct stat st;
+        if (stat(child, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            found = apt_find_in_dir(child, want, substring_ok, out_path, out_size);
+            continue;
+        }
+        size_t nlen = strlen(ent->d_name);
+        if (nlen < 5 || strcasecmp(ent->d_name + nlen - 4, ".apt") != 0) continue;
+        char base[256];
+        size_t blen = nlen - 4;
+        if (blen >= sizeof(base)) blen = sizeof(base) - 1;
+        memcpy(base, ent->d_name, blen);
+        base[blen] = '\0';
+        int match = substring_ok ? (strcasestr(base, want) != NULL)
+                                  : (strcasecmp(base, want) == 0);
+        if (match) {
+            strncpy(out_path, child, out_size - 1);
+            out_path[out_size - 1] = '\0';
+            found = 1;
+        }
+    }
+    closedir(d);
+    return found;
+}
+
+static int apt_resolve_and_load(const char *arg1, const char *arg2, AptFile *out)
+{
+    const char *ahf_name = game_ahf_get_name();
+    if (!ahf_name || !*ahf_name) return 0;
+    const char *base = ahf_name;
+    if (strncasecmp(base, "AHFDATA_", 8) == 0) base += 8;
+    else if (strncasecmp(base, "AHFData_", 8) == 0) base += 8;
+
+    char level[128];
+    strncpy(level, base, sizeof(level) - 1);
+    level[sizeof(level) - 1] = '\0';
+    size_t llen = strlen(level);
+    if (llen > 4 && strcasecmp(level + llen - 4, ".AHF") == 0) level[llen - 4] = '\0';
+
+    char combined[512];
+    snprintf(combined, sizeof(combined), "%s%s", arg1 ? arg1 : "", arg2 ? arg2 : "");
+    for (char *p = combined; *p; p++) if (*p == '\\') *p = '/';
+    size_t clen = strlen(combined);
+    while (clen > 0 && combined[clen-1] == '/') combined[--clen] = '\0';
+    const char *want = combined;
+    const char *slash = strrchr(combined, '/');
+    if (slash) want = slash + 1;
+    if (!*want) return 0;
+
+    const char *roots[] = { "assets", "../assets" };
+    char found_path[1024];
+    for (int pass = 0; pass < 2; pass++) {           /* 0 = exact, 1 = substring fallback */
+        for (int i = 0; i < 2; i++) {
+            char sub_dir[300];
+            snprintf(sub_dir, sizeof(sub_dir), "%s/%s/ACTIONPOINTS", roots[i], level);
+            if (apt_find_in_dir(sub_dir, want, pass, found_path, sizeof(found_path)))
+                return apt_load_file(out, found_path);
         }
     }
     return 0;
@@ -3665,6 +3748,21 @@ static AsbActionPoint *g_actionpoints = NULL;
 static int g_actionpoint_capacity = 0;
 static int g_actionpoint_count = 0;
 
+/* Zone -> ActionPoint-index-list table (DAT_8c147b58/DAT_8c147b5c on the
+ * DC), loaded from the .apt file's second section by API[468] (see
+ * below). Per-frame, FUN_8c018c60 indexes this table with a zone id and
+ * bulk-marks every listed ActionPoint "active" -- but that zone id is
+ * `_DAT_8c2e1e34`, which FUN_8c04ec14 sets from the *room-trigger* grid's
+ * classification (Follow-up 5's asb_trigger_grid_classify machinery), NOT
+ * from this API[464]/asb_actionpoint_zone_classify tree's own result --
+ * an unexpected cross-wire between the two systems that isn't confirmed
+ * precisely enough to wire up yet (which specific grid/room feeds that
+ * global needs more tracing). Stored here as a hook for a future pass;
+ * not consumed anywhere yet, same as asb_ambience_zone_classify was
+ * between Follow-up 2 and Follow-up 7. */
+static AptZoneList *g_actionpoint_zone_lists = NULL;
+static int g_actionpoint_zone_list_count = 0;
+
 static void api_461(asb_script_t *s)   /* [461] FUN_8c028884  init_actionpoint_pool(capacity) */
 {
     int capacity = asb_pop_int(s);
@@ -3771,8 +3869,59 @@ static void api_467(asb_script_t *s)   /* [467] FUN_8c028a18 */
     asb_pop_int(s);
 }
 
-static void api_468(asb_script_t *s)   /* [468] FUN_8c028a48 */
-{ asb_pop_ref(s); asb_pop_ref(s); }
+static void api_468(asb_script_t *s)   /* [468] FUN_8c028a48  load_actionpoint_resource(arg1, arg2) */
+{
+    /* LIFO pop, same convention as api_226/api_464. */
+    const char *arg2 = (const char *)asb_pop_ref(s);
+    const char *arg1 = (const char *)asb_pop_ref(s);
+
+    AptFile apt;
+    if (!apt_resolve_and_load(arg1, arg2, &apt)) {
+        fprintf(stderr, "[asb] load_actionpoint_resource: '%s%s' not found under assets/<level>/ACTIONPOINTS/\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "");
+        return;
+    }
+
+    /* Mirrors FUN_8c018920: only (re)allocate the pool if it doesn't
+     * already exist (a prior API[461] call could have set one up);
+     * otherwise append onto whatever's already there. Either way the
+     * live count is reset to reserved_count first, reserving index 0 (and
+     * any further reserved slots) as a placeholder, matching every real
+     * .apt sample (reserved_count == 1 in all 14 checked). */
+    if (!g_actionpoints) {
+        int capacity = apt.reserved_count + apt.entry_count + 1;
+        if (capacity > ASB_ACTIONPOINT_SANITY_CAP) capacity = ASB_ACTIONPOINT_SANITY_CAP;
+        if (capacity > 0) g_actionpoints = calloc((size_t)capacity, sizeof(AsbActionPoint));
+        g_actionpoint_capacity = g_actionpoints ? capacity : 0;
+    }
+    g_actionpoint_count = apt.reserved_count;
+    if (g_actionpoint_count > g_actionpoint_capacity) g_actionpoint_count = g_actionpoint_capacity;
+
+    for (int i = 0; i < apt.entry_count && g_actionpoint_count < g_actionpoint_capacity; i++) {
+        AptEntry *src = &apt.entries[i];
+        AsbActionPoint *ap = &g_actionpoints[g_actionpoint_count++];
+        ap->pos[0] = src->pos[0]; ap->pos[1] = src->pos[1]; ap->pos[2] = src->pos[2];
+        ap->dir[0] = src->dir[0]; ap->dir[1] = src->dir[1]; ap->dir[2] = src->dir[2];
+        ap->type_id = src->type_id;
+        ap->owner = -1;
+        ap->active = 0;
+        ap->disabled = 0;
+        ap->field_2c = 0;
+    }
+
+    /* Transfer ownership of the zone-index table to the persistent global
+     * (see its declaration above); entries[] is no longer needed once
+     * copied into g_actionpoints. */
+    for (int i = 0; i < g_actionpoint_zone_list_count; i++) free(g_actionpoint_zone_lists[i].indices);
+    free(g_actionpoint_zone_lists);
+    g_actionpoint_zone_lists = apt.zones;
+    g_actionpoint_zone_list_count = apt.zone_count;
+    free(apt.entries);
+
+    fprintf(stderr, "[asb] load_actionpoint_resource: loaded '%s%s' (%d entries, %d zone lists, pool count now %d/%d)\n",
+            arg1 ? arg1 : "", arg2 ? arg2 : "", apt.entry_count, apt.zone_count,
+            g_actionpoint_count, g_actionpoint_capacity);
+}
 
 static void api_469(asb_script_t *s)   /* [469] FUN_8c028358 */
 {

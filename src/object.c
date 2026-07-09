@@ -629,6 +629,24 @@ static void objman_check_los_to_player(void)
             fprintf(stderr, "[object] line-of-sight: '%s' %s see the player\n",
                     obj->name[0] ? obj->name : "?", visible ? "can now" : "can no longer");
             obj->phys_had_los_to_player = visible;
+            /* Play a "LOOKAROUND" clip on newly-gained sight, if this
+             * object's loaded clip set has one -- a genuine, ground-
+             * truthed "notices you" animation (FAT_LOOKAROUND.AOA etc.
+             * really exist in the game's own enemy animation set,
+             * confirmed present alongside the spawned PUBERTBIKER's other
+             * FAT_*.AOA clips, see api_368/spawn_npc_at) rather than just
+             * a bare rotation snap. Matched by substring since the exact
+             * stored clip-name convention (with or without the "FAT_"/
+             * "NORMAL_" prefix) isn't confirmed -- mirrors the existing
+             * RUN-clip lookup convention in game_main.c, just looser. */
+            if (visible && obj->anim) {
+                for (int ci = 0; ci < obj->anim->clip_count; ci++) {
+                    if (strcasestr(obj->anim->clips[ci].name, "LOOKAROUND")) {
+                        obj_blend_to_clip(obj, ci);
+                        break;
+                    }
+                }
+            }
         }
         if (visible) {
             float dx = player->pos[0] - obj->pos[0];

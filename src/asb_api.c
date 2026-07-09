@@ -3500,11 +3500,22 @@ static void api_442(asb_script_t *s)   /* [442] FUN_8c0285b8 */
 static void api_443(asb_script_t *s)   /* [443] FUN_8c028600 */
 { asb_pop_ref(s); }
 
-static void api_444(asb_script_t *s)   /* [444] FUN_8c02861e  dialog_op */
+static void api_444(asb_script_t *s)   /* [444] FUN_8c02861e  init_quickselect_menu -- was mislabeled "dialog_op" */
 {
-    asb_pop_int(s); asb_pop_int(s);
-    asb_pop_float(s); asb_pop_float(s);
-    asb_pop_ref(s);
+    /* Real body (FUN_8c0ae1c0) loads 7 "Interface_quickmenu"-prefixed UI
+     * widget resources (named via a string-pointer table starting at
+     * "quickselect_arrow_down") and creates a UI-element handle for each
+     * via FUN_8c09934a -- the same widget-creation call already seen
+     * setting up the Ship/Safe/Camera puzzle-launcher UIs earlier this
+     * session. This is a weapon/gadget quick-select menu initializer,
+     * not dialog logic. FUN_8c0ae1c0 takes no parameters and pops
+     * nothing -- the previous stub's 5-value pop sequence (2 ints, 2
+     * floats, a ref) had no basis in the decompile at all, the same
+     * class of stack-imbalance bug already found and fixed for
+     * API[397]/[399]/[415]; corrected to a true no-op. Needs the same
+     * missing UI/menu framework as the puzzle-minigame family to
+     * actually implement. */
+    (void)s;
 }
 
 static void api_445(asb_script_t *s)   /* [445] FUN_8c028640 */

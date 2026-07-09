@@ -586,7 +586,12 @@ static void objman_horizontal_collision_object(GameObject *obj)
 }
 
 /* Checks line-of-sight from every other dynamic object (enemies) to the
- * player, logging on state transitions only. Ground-truthed from
+ * player, logging on state transitions and reacting to a *newly gained*
+ * line of sight by snapping the enemy to face the player -- a small,
+ * genuine, observable "notices the player" cue, deliberately simpler
+ * than the full alert/combat FSM (which needs the still-unmapped 70-case
+ * AI subgoal dispatcher, see todo.md's "Enemy combat FSM" row) but real
+ * gameplay behavior rather than a pure diagnostic. Ground-truthed from
  * FUN_8c09d03c/FUN_8c09d14c (the DC's stealth/detection check, see
  * todo.md's "systematic sweep 5/10" row) via asb_line_of_sight() /
  * act_query_segment -- the same real .ACT collision query already
@@ -594,11 +599,12 @@ static void objman_horizontal_collision_object(GameObject *obj)
  * ground-snap/wall-collision above. Tests at roughly chest height (feet
  * Y + 100, matching the wall-collision test height) rather than exactly
  * at each object's origin, since AOB origins are typically at the feet.
- * Diagnostic only for now -- nothing reacts to the result yet (no
- * stealth detection, no AI alerting); this exposes the primitive and
- * proves it works against real enemies, matching this port's established
- * pattern of landing a verified query before wiring up the gameplay
- * response that consumes it. */
+ *
+ * The face-player yaw uses this codebase's own rotation convention,
+ * derived directly from the root-transform build a few lines above (not
+ * assumed): with only rot[1] (yaw) nonzero, local +Z maps to world
+ * (sin(rot[1]), 0, cos(rot[1])) -- so facing a world-space direction
+ * (dx, 0, dz) needs rot[1] = atan2f(dx, dz). */
 static void objman_check_los_to_player(void)
 {
     int player_slot = asb_get_player_slot();
@@ -622,6 +628,12 @@ static void objman_check_los_to_player(void)
             fprintf(stderr, "[object] line-of-sight: '%s' %s see the player\n",
                     obj->name[0] ? obj->name : "?", visible ? "can now" : "can no longer");
             obj->phys_had_los_to_player = visible;
+            if (visible) {
+                float dx = player->pos[0] - obj->pos[0];
+                float dz = player->pos[2] - obj->pos[2];
+                if (dx*dx + dz*dz > 1.0f)
+                    obj->rot[1] = atan2f(dx, dz);
+            }
         }
     }
 }

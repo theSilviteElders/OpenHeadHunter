@@ -131,6 +131,12 @@ void          asb_room_check_triggers(const float pos[3]);
  * along the segment), 0 if no tree is loaded or nothing is hit. */
 int           asb_collision_query_segment(const float a[3], const float b[3], ActHit *out);
 
+/* Line-of-sight test: is the segment a->b unobstructed by world geometry?
+ * Ground-truthed from FUN_8c09d03c/FUN_8c09d14c (the DC's stealth/
+ * detection check). Returns 1 if clear (or if no collision tree is
+ * loaded), 0 if blocked. */
+int           asb_line_of_sight(const float a[3], const float b[3]);
+
 /* Trigger zones (registered by API[480]) */
 typedef struct {
     const char *label;     /* pointer into script frame_b (valid while level loaded) */

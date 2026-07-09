@@ -370,6 +370,7 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
 
 static void objman_ground_snap_object(GameObject *obj, float dt);
 static void objman_horizontal_collision_object(GameObject *obj);
+static void objman_check_los_to_player(void);
 
 void objman_update_all(ObjectManager *mgr, float dt)
 {
@@ -460,6 +461,8 @@ void objman_update_all(ObjectManager *mgr, float dt)
         objman_ground_snap_object(obj, dt);
         objman_horizontal_collision_object(obj);
     }
+
+    objman_check_los_to_player();
 }
 
 /* Max height difference between `obj` and the ground below it that's
@@ -580,6 +583,47 @@ static void objman_horizontal_collision_object(GameObject *obj)
             obj->name[0] ? obj->name : "?", obj->phys_last_safe_x, obj->phys_last_safe_z, hit.poly_index);
     obj->pos[0] = obj->phys_last_safe_x;
     obj->pos[2] = obj->phys_last_safe_z;
+}
+
+/* Checks line-of-sight from every other dynamic object (enemies) to the
+ * player, logging on state transitions only. Ground-truthed from
+ * FUN_8c09d03c/FUN_8c09d14c (the DC's stealth/detection check, see
+ * todo.md's "systematic sweep 5/10" row) via asb_line_of_sight() /
+ * act_query_segment -- the same real .ACT collision query already
+ * validated against real geometry by API[218]'s self-test and used for
+ * ground-snap/wall-collision above. Tests at roughly chest height (feet
+ * Y + 100, matching the wall-collision test height) rather than exactly
+ * at each object's origin, since AOB origins are typically at the feet.
+ * Diagnostic only for now -- nothing reacts to the result yet (no
+ * stealth detection, no AI alerting); this exposes the primitive and
+ * proves it works against real enemies, matching this port's established
+ * pattern of landing a verified query before wiring up the gameplay
+ * response that consumes it. */
+static void objman_check_los_to_player(void)
+{
+    int player_slot = asb_get_player_slot();
+    if (player_slot < 0) return;
+    ObjectManager *mgr = objman_get_global();
+    if (player_slot >= mgr->count || !mgr->slots[player_slot]) return;
+    GameObject *player = mgr->slots[player_slot];
+
+    float player_pos[3] = { player->pos[0], player->pos[1] + 100.0f, player->pos[2] };
+
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *obj = mgr->slots[i];
+        if (obj == player) continue;
+        if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
+        if (obj->flags & OBJ_FLAG_STATIC) continue;
+        if (!obj->aob_model || obj->aob_model->node_count == 0) continue;
+
+        float obj_pos[3] = { obj->pos[0], obj->pos[1] + 100.0f, obj->pos[2] };
+        uint8_t visible = asb_line_of_sight(obj_pos, player_pos) ? 1 : 0;
+        if (visible != obj->phys_had_los_to_player) {
+            fprintf(stderr, "[object] line-of-sight: '%s' %s see the player\n",
+                    obj->name[0] ? obj->name : "?", visible ? "can now" : "can no longer");
+            obj->phys_had_los_to_player = visible;
+        }
+    }
 }
 
 static void obj_render_opaque_skinned(GameObject *obj)

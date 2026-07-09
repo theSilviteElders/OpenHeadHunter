@@ -125,6 +125,11 @@ typedef struct GameObject {
      * it (a real drop, not stairs), integrated each frame and zeroed on
      * landing. 0 while grounded/stepping. */
     float phys_vel_y;
+
+    /* Last known line-of-sight-to-player state (objman_check_los_to_player,
+     * object.c). 0/1; only used to log on state transitions, not gameplay
+     * behavior yet. */
+    uint8_t phys_had_los_to_player;
 } GameObject;
 
 #define ANIM_BLEND_DURATION 0.25f

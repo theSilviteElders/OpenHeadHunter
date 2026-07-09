@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdio.h>
 
 static uint8_t read_u8(const uint8_t *data, int *offset, int total)
 {
@@ -168,6 +169,25 @@ int act_load(ActTree *tree, const uint8_t *data, size_t size)
     tree->points = points;
     tree->point_count = (int)point_count;
     return 1;
+}
+
+int act_load_file(ActTree *tree, const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (size <= 0) { fclose(f); return 0; }
+
+    uint8_t *buf = malloc((size_t)size);
+    if (!buf) { fclose(f); return 0; }
+    size_t got = fread(buf, 1, (size_t)size, f);
+    fclose(f);
+
+    int ok = (got == (size_t)size) && act_load(tree, buf, got);
+    free(buf);
+    return ok;
 }
 
 int act_classify_point(const ActTree *tree, const float pos[3])

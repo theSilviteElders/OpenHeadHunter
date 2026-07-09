@@ -11,10 +11,14 @@
 #include "camera.h"
 #include "config.h"
 #include "kamui2.h"
+#include "act_loader.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <math.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 /* ------------------------------------------------------------------ */
 /* Script-driven scene state                                           */
@@ -44,6 +48,114 @@ static GameObject *asb_resolve_obj(int handle)
     ObjectManager *mgr = objman_get_global();
     if (handle < 0 || handle >= mgr->count) return NULL;
     return mgr->slots[handle];
+}
+
+/* ------------------------------------------------------------------ */
+/* .ACT resource loader (API[226]) -- ambience-zone BSP-tree grid       */
+/* ------------------------------------------------------------------ */
+
+/* Ground truth (FUN_8c02503c): pops 2 script strings, concatenates them
+ * (prefix + arg1 + arg2 + suffix, per FUN_8c043124's strcat-based path
+ * build), and loads the resulting .ACT file into DAT_8c148cbc -- the
+ * "ambience zone" grid consulted every frame by FUN_8c04ec14 (fires script
+ * events 9/10/0x17 on zone change; see todo.md's room/zone-system rows).
+ * The exact DC prefix/suffix string literals aren't identified, so instead
+ * of reconstructing the on-disc path byte-for-byte, this resolves against
+ * the extracted assets/ tree by basename -- same spirit as api_088's
+ * suffix-match resource lookup. */
+static ActTree g_ambience_zone_tree;
+static int     g_ambience_zone_loaded = 0;
+
+/* substring_ok: 0 requires an exact (case-insensitive) basename match,
+ * 1 accepts `want` appearing anywhere in the basename (fallback pass —
+ * the DC's exact script-string naming convention isn't confirmed, e.g. a
+ * script constant "Station" should still resolve against a real file named
+ * "E2_GASSTATION_COL.ACT"). */
+static int act_find_in_dir(const char *dir, const char *want, int substring_ok,
+                            char *out_path, size_t out_size)
+{
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    struct dirent *ent;
+    int found = 0;
+    while (!found && (ent = readdir(d)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
+        char child[1024];
+        snprintf(child, sizeof(child), "%s/%s", dir, ent->d_name);
+
+        struct stat st;
+        if (stat(child, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            found = act_find_in_dir(child, want, substring_ok, out_path, out_size);
+            continue;
+        }
+        size_t nlen = strlen(ent->d_name);
+        if (nlen < 5 || strcasecmp(ent->d_name + nlen - 4, ".act") != 0) continue;
+        char base[256];
+        size_t blen = nlen - 4;
+        if (blen >= sizeof(base)) blen = sizeof(base) - 1;
+        memcpy(base, ent->d_name, blen);
+        base[blen] = '\0';
+        int match = substring_ok ? (strcasestr(base, want) != NULL)
+                                  : (strcasecmp(base, want) == 0);
+        if (match) {
+            strncpy(out_path, child, out_size - 1);
+            out_path[out_size - 1] = '\0';
+            found = 1;
+        }
+    }
+    closedir(d);
+    return found;
+}
+
+/* Resolves the current AHF's base name ("AHFDATA_ANGELA_F1.AHF" -> "ANGELA_F1")
+ * to its extracted assets/<name>/ directory (same convention as unpack_ahf.py's
+ * output layout -- confirmed 1:1 in this session against the real corpus). */
+static int act_resolve_and_load(const char *arg1, const char *arg2, ActTree *out)
+{
+    const char *ahf_name = game_ahf_get_name();
+    if (!ahf_name || !*ahf_name) return 0;
+    const char *base = ahf_name;
+    if (strncasecmp(base, "AHFDATA_", 8) == 0) base += 8;
+    else if (strncasecmp(base, "AHFData_", 8) == 0) base += 8;
+
+    char level[128];
+    strncpy(level, base, sizeof(level) - 1);
+    level[sizeof(level) - 1] = '\0';
+    size_t llen = strlen(level);
+    if (llen > 4 && strcasecmp(level + llen - 4, ".AHF") == 0) level[llen - 4] = '\0';
+
+    char combined[512];
+    snprintf(combined, sizeof(combined), "%s%s", arg1 ? arg1 : "", arg2 ? arg2 : "");
+    for (char *p = combined; *p; p++) if (*p == '\\') *p = '/';
+    const char *want = combined;
+    const char *slash = strrchr(combined, '/');
+    if (slash) want = slash + 1;
+    if (!*want) return 0;
+
+    const char *roots[] = { "assets", "../assets" };
+    for (int pass = 0; pass < 2; pass++) {           /* 0 = exact, 1 = substring fallback */
+        for (int i = 0; i < 2; i++) {
+            char level_dir[256];
+            snprintf(level_dir, sizeof(level_dir), "%s/%s", roots[i], level);
+            char found_path[1024];
+            if (act_find_in_dir(level_dir, want, pass, found_path, sizeof(found_path)))
+                return act_load_file(out, found_path);
+        }
+    }
+    return 0;
+}
+
+/* Query hook for the currently loaded ambience-zone tree (API[226]'s
+ * result). Returns -1 if no tree is loaded, else act_classify_point()'s
+ * leaf value. Not yet consumed anywhere -- the per-frame driver
+ * (FUN_8c04ec14: classify player pos each frame, fire events 9/10/0x17 on
+ * change) isn't ported; exact event/arg semantics for that specific call
+ * site aren't confirmed, so it's deliberately not guessed at here. */
+int asb_ambience_zone_classify(const float pos[3])
+{
+    if (!g_ambience_zone_loaded) return -1;
+    return act_classify_point(&g_ambience_zone_tree, pos);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1705,13 +1817,29 @@ static void api_225(asb_script_t *s)   /* [225] FUN_8c02500c */
     asb_pop_ref(s);
 }
 
-static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c  load_act_resource(name) */
+static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c  load_act_resource(arg1, arg2) */
 {
-    /* Stub — real body (FUN_8c043124) loads a .ACT BSP-tree resource by name
-     * into DAT_8c148cbc, used by the ambience-zone / room-trigger grid query
-     * (see todo.md "room/zone system" follow-up). src/act_loader.c now has a
-     * working PC-side .ACT parser, but nothing calls it from game code yet. */
-    asb_pop_ref(s); asb_pop_ref(s);
+    /* LIFO pop: 2nd call-site arg comes off the stack first. FUN_8c02503c
+     * builds the path in call order (prefix + arg1 + arg2 + suffix), so
+     * arg1 is popped second here. */
+    const char *arg2 = (const char *)asb_pop_ref(s);
+    const char *arg1 = (const char *)asb_pop_ref(s);
+
+    if (g_ambience_zone_loaded) {
+        act_free(&g_ambience_zone_tree);
+        g_ambience_zone_loaded = 0;
+    }
+
+    if (act_resolve_and_load(arg1, arg2, &g_ambience_zone_tree)) {
+        g_ambience_zone_loaded = 1;
+        fprintf(stderr, "[asb] load_act_resource: loaded '%s%s' (%d nodes, %d polys, %d points)\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "",
+                g_ambience_zone_tree.node_count, g_ambience_zone_tree.poly_count,
+                g_ambience_zone_tree.point_count);
+    } else {
+        fprintf(stderr, "[asb] load_act_resource: '%s%s' not found under assets/<level>/\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "");
+    }
 }
 
 static void api_227(asb_script_t *s)   /* [227] FUN_8c0250b0 */

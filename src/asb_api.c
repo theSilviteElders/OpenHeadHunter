@@ -159,6 +159,88 @@ int asb_ambience_zone_classify(const float pos[3])
 }
 
 /* ------------------------------------------------------------------ */
+/* Room-trigger grid array (API[295]) -- DAT_8c148cc0[]                 */
+/* ------------------------------------------------------------------ */
+/*
+ * Found by grepping every decompiled function referencing DAT_8c148cc0
+ * (the array API[565]/register_room_trigger_point and the per-frame
+ * driver FUN_8c04ec14 both index into) for a *writer*. FUN_8c0266ac is
+ * that writer, and its shape is an exact sibling of FUN_8c02503c/API[226]:
+ * pops 2 script strings, strcats them into a path buffer via the same
+ * FUN_8c124784 helper, and calls the same FUN_8c043124 .ACT loader --
+ * except it also pops a leading grid-index int and stores the result into
+ * (&DAT_8c148cc0)[index] instead of the single DAT_8c148cbc handle, and
+ * passes FUN_8c043124 a flag of 0 instead of 1 (API[226] always passes 1;
+ * the flag's exact effect inside FUN_8c0433bc's recursive reader wasn't
+ * traced, but since act_load() already parses every real .ACT file byte-
+ * identically regardless of source folder -- confirmed against all 335,
+ * including TRIGGERS samples -- it isn't needed to reproduce here).
+ * DAT_8c148cc0..DAT_8c148cdc is 8 consecutive 4-byte slots (confirmed via
+ * FUN_8c094e6c's reset function zeroing exactly those 8 addresses), so
+ * the array holds 8 grids, matching FUN_8c06e868's grid_index parameter
+ * and FUN_8c04ec14's DAT_8c14d790 selector.
+ *
+ * Cross-checked the call shape against real script disassembly (tools/
+ * inspect_asb.py --all over the whole AHF corpus): every CALL_API 295 site
+ * found (S22_GS, ANGELA_F1, LEILA_OFFICE, most LICENCE_* scripts) pushes
+ * exactly {ADDR_B x, ADDR_B y, PUSH_INT grid_index} right before the call,
+ * matching this signature. In one script (LICENCE_A04.ASB) the first
+ * ADDR_B operand (0x174) lines up with a real data-section string at that
+ * same offset, 'Leila\LEATMOS2_Loop' -- plausibly the name of a small
+ * TRIGGERS-folder .ACT marking the spatial extent of an ambience-loop
+ * zone, which fits the room/zone system's overall purpose. In a live run
+ * (S22_GS, grid_index=0, the very first instructions of the script) the
+ * actual popped pointers were verified (temporary debug print, since
+ * removed) to reference genuinely all-zero bytes at runtime -- i.e. an
+ * empty-string call, which act_resolve_and_load() correctly treats as
+ * "not found" and no-ops on. Not fully reconciled why this particular
+ * call site passes empty strings while others plausibly don't; harmless
+ * either way since the loader degrades gracefully. */
+#define ASB_MAX_TRIGGER_GRIDS 8
+
+static ActTree g_trigger_grids[ASB_MAX_TRIGGER_GRIDS];
+static int     g_trigger_grid_loaded[ASB_MAX_TRIGGER_GRIDS];
+
+static void api_295(asb_script_t *s)   /* [295] FUN_8c0266ac  register_room_trigger_grid(grid_index, arg1, arg2) */
+{
+    int grid_index = asb_pop_int(s);
+    const char *arg2 = (const char *)asb_pop_ref(s);
+    const char *arg1 = (const char *)asb_pop_ref(s);
+
+    if (grid_index < 0 || grid_index >= ASB_MAX_TRIGGER_GRIDS) {
+        fprintf(stderr, "[asb] register_room_trigger_grid: index %d out of range\n", grid_index);
+        return;
+    }
+    if (g_trigger_grid_loaded[grid_index]) {
+        act_free(&g_trigger_grids[grid_index]);
+        g_trigger_grid_loaded[grid_index] = 0;
+    }
+    if (act_resolve_and_load(arg1, arg2, &g_trigger_grids[grid_index])) {
+        g_trigger_grid_loaded[grid_index] = 1;
+        fprintf(stderr, "[asb] register_room_trigger_grid: grid[%d] <- '%s%s' (%d nodes)\n",
+                grid_index, arg1 ? arg1 : "", arg2 ? arg2 : "",
+                g_trigger_grids[grid_index].node_count);
+    } else {
+        fprintf(stderr, "[asb] register_room_trigger_grid: grid[%d] '%s%s' not found\n",
+                grid_index, arg1 ? arg1 : "", arg2 ? arg2 : "");
+    }
+}
+
+/* Query hook: classify `pos` against the loaded trigger grid[index].
+ * Returns -1 if that grid slot isn't loaded. This is act_classify_point,
+ * the same point-in-region query used for the ambience zone above; the
+ * room system compares its result across frames to detect "player
+ * entered a new leaf" (see API[565]'s stub comment for the open piece:
+ * turning individual registered trigger *points* into room activations
+ * still needs FUN_8c06e868's ambiguous field layout). */
+int asb_trigger_grid_classify(int grid_index, const float pos[3])
+{
+    if (grid_index < 0 || grid_index >= ASB_MAX_TRIGGER_GRIDS) return -1;
+    if (!g_trigger_grid_loaded[grid_index]) return -1;
+    return act_classify_point(&g_trigger_grids[grid_index], pos);
+}
+
+/* ------------------------------------------------------------------ */
 /* 3D-audio listener attach mode (API[381]-[384])                     */
 /* ------------------------------------------------------------------ */
 /* Confirmed via FUN_8c0d3798 (the sound-emitter table's per-frame
@@ -2213,9 +2295,6 @@ static void api_294(asb_script_t *s)   /* [294] FUN_8c026820 */
 {
     (void)s; /* stub */
 }
-
-static void api_295(asb_script_t *s)   /* [295] FUN_8c0266ac */
-{ asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s); }
 
 static void api_296(asb_script_t *s)   /* [296] FUN_8c026850 */
 { asb_pop_int(s); }

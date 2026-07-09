@@ -114,6 +114,11 @@ int           asb_get_audio_listener_override(float *pos, float *fwd, float *up)
  * tree is currently loaded, else the classified leaf value for `pos`. */
 int           asb_ambience_zone_classify(const float pos[3]);
 
+/* Room-trigger grid array (loaded by API[295], up to 8 slots). Returns -1
+ * if grid_index is out of range or not loaded, else the classified leaf
+ * value for `pos`. */
+int           asb_trigger_grid_classify(int grid_index, const float pos[3]);
+
 /* Trigger zones (registered by API[480]) */
 typedef struct {
     const char *label;     /* pointer into script frame_b (valid while level loaded) */

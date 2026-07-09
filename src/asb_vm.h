@@ -122,6 +122,16 @@ int           asb_ambience_zone_classify(const float pos[3]);
  * once per frame with the player/camera position. */
 void          asb_ambience_zone_dispatch_events(const float pos[3]);
 
+/* 4th .ACT tree (API[464]). Returns -1 if no tree loaded, else the
+ * classified leaf value for `pos`. */
+int           asb_actionpoint_zone_classify(const float pos[3]);
+
+/* Per-frame ActionPoint-zone event dispatcher -- fires ASB event 0x17
+ * (arg=zone id) every frame `pos` classifies to a non-zero zone,
+ * mirroring FUN_8c04ec14's DAT_8c148ce8 half. Call once per frame with
+ * the player/camera position, alongside the two dispatchers above. */
+void          asb_actionpoint_zone_dispatch_events(const float pos[3]);
+
 /* Room-trigger grid array (loaded by API[295], up to 8 slots). Returns -1
  * if grid_index is out of range or not loaded, else the classified leaf
  * value for `pos`. */

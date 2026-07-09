@@ -196,6 +196,33 @@ int asb_ambience_zone_classify(const float pos[3])
  * is defined further below, once g_asb_manager exists -- see the "ambience
  * zone -> event 9/10 dispatch" block near asb_room_check_triggers. */
 
+/* A 4th .ACT tree handle, DAT_8c148ce8, loaded by API[464] (FUN_8c02894c --
+ * an exact structural sibling of API[226]/FUN_8c02503c: same 2-popped-
+ * string, same FUN_8c124784 strcat, same FUN_8c043124 loader call). Its
+ * per-frame consumer, also inside FUN_8c04ec14, classifies the player
+ * against it and (only while a global flag bit not modeled on this port,
+ * DAT_8c14b498 & 0x20, is set) dispatches ASB event 0x17 (23) to every
+ * script with the classified zone id as arg -- *every* frame the zone is
+ * non-zero, no "on change" gating (unlike the ambience-zone's event 9/10).
+ * It also, in the real DC, drives an internal "ActionPoint" activation
+ * pool (ground-truthed via FUN_8c018c60/FUN_8c018564's error strings,
+ * "Invalid ActionPoint index..."/"Too many valid ActionPoints...") -- a
+ * spatial culling system that marks which of a capped set of ActionPoint
+ * records are "active" based on the player's current zone. That pool has
+ * no consumer anywhere in this port (no ActionPoint concept exists here
+ * at all yet), so it's deliberately not modeled -- only the real,
+ * script-observable contract (event 0x17 dispatch) is ported, same as
+ * how asb_room_check_triggers/asb_ambience_zone_dispatch_events only
+ * port the event-dispatch side of their respective DC drivers. */
+static ActTree g_actionpoint_zone_tree;
+static int     g_actionpoint_zone_loaded = 0;
+
+int asb_actionpoint_zone_classify(const float pos[3])
+{
+    if (!g_actionpoint_zone_loaded) return -1;
+    return act_classify_point(&g_actionpoint_zone_tree, pos);
+}
+
 /* ------------------------------------------------------------------ */
 /* Room-trigger grid array (API[295]) -- DAT_8c148cc0[]                 */
 /* ------------------------------------------------------------------ */
@@ -3614,8 +3641,29 @@ static void api_463(asb_script_t *s)   /* [463] FUN_8c028924 */
     (void)s; /* stub */
 }
 
-static void api_464(asb_script_t *s)   /* [464] FUN_8c02894c */
-{ asb_pop_ref(s); asb_pop_ref(s); }
+static void api_464(asb_script_t *s)   /* [464] FUN_8c02894c  load_actionpoint_zone_resource(arg1, arg2) */
+{
+    /* Exact structural sibling of api_226 -- see the
+     * asb_actionpoint_zone_classify comment above for the full trace. */
+    const char *arg2 = (const char *)asb_pop_ref(s);
+    const char *arg1 = (const char *)asb_pop_ref(s);
+
+    if (g_actionpoint_zone_loaded) {
+        act_free(&g_actionpoint_zone_tree);
+        g_actionpoint_zone_loaded = 0;
+    }
+
+    if (act_resolve_and_load(arg1, arg2, "TRIGGERS", &g_actionpoint_zone_tree)) {
+        g_actionpoint_zone_loaded = 1;
+        fprintf(stderr, "[asb] load_actionpoint_zone_resource: loaded '%s%s' (%d nodes, %d polys, %d points)\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "",
+                g_actionpoint_zone_tree.node_count, g_actionpoint_zone_tree.poly_count,
+                g_actionpoint_zone_tree.point_count);
+    } else {
+        fprintf(stderr, "[asb] load_actionpoint_zone_resource: '%s%s' not found under assets/<level>/\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "");
+    }
+}
 
 static void api_465(asb_script_t *s)   /* [465] FUN_8c0289c0 */
 {
@@ -4469,6 +4517,27 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
         asb_manager_dispatch_all(g_asb_manager, 9, (uint32_t)zone, 0);
     }
     g_ambience_zone_prev = zone;
+}
+
+/* Per-frame ActionPoint-zone event dispatcher -- the API[464] tree's half
+ * of FUN_8c04ec14 (see asb_ambience_zone_dispatch_events just above for
+ * the sibling DAT_8c148cbc half). Faithful to the dispatch shape only
+ * (event 0x17/23, arg = zone id, fires every frame the zone is non-zero
+ * -- no "on change" gating in the original, unlike event 9/10 above);
+ * the internal ActionPoint activation pool that shares this classify
+ * call in the original is not ported (no consumer exists on this port --
+ * see the long comment on asb_actionpoint_zone_classify). Also skips the
+ * original's `DAT_8c14b498 & 0x20` gate, an unmodeled global this port
+ * has no equivalent for (same deliberate simplification already applied
+ * to the ambience-zone dispatcher's unmodeled `DAT_8c148d2c` guard). */
+void asb_actionpoint_zone_dispatch_events(const float pos[3])
+{
+    if (!g_actionpoint_zone_loaded || !g_asb_manager) return;
+
+    int zone = act_classify_point(&g_actionpoint_zone_tree, pos);
+    if (zone != 0) {
+        asb_manager_dispatch_all(g_asb_manager, 0x17, (uint32_t)zone, 0);
+    }
 }
 
 /* Per-frame automatic room-trigger detector -- the missing piece flagged

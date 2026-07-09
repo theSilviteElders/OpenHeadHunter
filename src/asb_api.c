@@ -110,8 +110,25 @@ static int act_find_in_dir(const char *dir, const char *want, int substring_ok,
 
 /* Resolves the current AHF's base name ("AHFDATA_ANGELA_F1.AHF" -> "ANGELA_F1")
  * to its extracted assets/<name>/ directory (same convention as unpack_ahf.py's
- * output layout -- confirmed 1:1 in this session against the real corpus). */
-static int act_resolve_and_load(const char *arg1, const char *arg2, ActTree *out)
+ * output layout -- confirmed 1:1 in this session against the real corpus).
+ *
+ * `preferred_subfolder` (e.g. "COLLISIONS", "TRIGGERS", or NULL): a live
+ * debug dump of the raw popped strings (since removed) confirmed the args
+ * genuinely are short, deliberate resource identifiers baked into the
+ * script's compiled data -- not truncated/garbled reads, e.g. api_226's
+ * "Station" and api_218's "tation\" sit at two entirely separate, correctly
+ * NUL-terminated addresses in the same script, 16 bytes apart. Since the
+ * DC's real path-building prefix/suffix literals are still unrecovered,
+ * these short strings alone are ambiguous against assets/<level>/'s full
+ * tree (multiple GASSTATION-named .ACT files exist across COLLISIONS/
+ * MAPS/TRIGGERS). Each of the 3 callers (API[218]/[226]/[295]) knows which
+ * category of .ACT its own DC handle is ground-truthed to consume (main
+ * collision mesh, ambience zone, room-trigger grid respectively), so this
+ * searches that specific subfolder first before falling back to the whole
+ * level tree -- meaningfully narrows the match without needing the
+ * unrecovered literal path pieces. */
+static int act_resolve_and_load(const char *arg1, const char *arg2,
+                                 const char *preferred_subfolder, ActTree *out)
 {
     const char *ahf_name = game_ahf_get_name();
     if (!ahf_name || !*ahf_name) return 0;
@@ -140,11 +157,25 @@ static int act_resolve_and_load(const char *arg1, const char *arg2, ActTree *out
     if (!*want) return 0;
 
     const char *roots[] = { "assets", "../assets" };
+    char found_path[1024];
+
+    /* Pass 0: preferred subfolder only (exact, then substring). Pass 1:
+     * the whole level tree (exact, then substring) -- the original,
+     * unbiased fallback behavior. */
+    if (preferred_subfolder) {
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < 2; i++) {
+                char sub_dir[300];
+                snprintf(sub_dir, sizeof(sub_dir), "%s/%s/%s", roots[i], level, preferred_subfolder);
+                if (act_find_in_dir(sub_dir, want, pass, found_path, sizeof(found_path)))
+                    return act_load_file(out, found_path);
+            }
+        }
+    }
     for (int pass = 0; pass < 2; pass++) {           /* 0 = exact, 1 = substring fallback */
         for (int i = 0; i < 2; i++) {
             char level_dir[256];
             snprintf(level_dir, sizeof(level_dir), "%s/%s", roots[i], level);
-            char found_path[1024];
             if (act_find_in_dir(level_dir, want, pass, found_path, sizeof(found_path)))
                 return act_load_file(out, found_path);
         }
@@ -221,7 +252,7 @@ static void api_295(asb_script_t *s)   /* [295] FUN_8c0266ac  register_room_trig
         act_free(&g_trigger_grids[grid_index]);
         g_trigger_grid_loaded[grid_index] = 0;
     }
-    if (act_resolve_and_load(arg1, arg2, &g_trigger_grids[grid_index])) {
+    if (act_resolve_and_load(arg1, arg2, "TRIGGERS", &g_trigger_grids[grid_index])) {
         g_trigger_grid_loaded[grid_index] = 1;
         fprintf(stderr, "[asb] register_room_trigger_grid: grid[%d] <- '%s%s' (%d nodes)\n",
                 grid_index, arg1 ? arg1 : "", arg2 ? arg2 : "",
@@ -283,7 +314,7 @@ static void api_218(asb_script_t *s)   /* [218] FUN_8c024e30  load_collision_res
         act_free(&g_collision_tree);
         g_collision_tree_loaded = 0;
     }
-    if (act_resolve_and_load(arg1, arg2, &g_collision_tree)) {
+    if (act_resolve_and_load(arg1, arg2, "COLLISIONS", &g_collision_tree)) {
         g_collision_tree_loaded = 1;
         fprintf(stderr, "[asb] load_collision_resource: loaded '%s%s' (%d nodes, %d polys, %d points)\n",
                 arg1 ? arg1 : "", arg2 ? arg2 : "",
@@ -1983,12 +2014,13 @@ static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c  load_act_resource(
     const char *arg2 = (const char *)asb_pop_ref(s);
     const char *arg1 = (const char *)asb_pop_ref(s);
 
+
     if (g_ambience_zone_loaded) {
         act_free(&g_ambience_zone_tree);
         g_ambience_zone_loaded = 0;
     }
 
-    if (act_resolve_and_load(arg1, arg2, &g_ambience_zone_tree)) {
+    if (act_resolve_and_load(arg1, arg2, "TRIGGERS", &g_ambience_zone_tree)) {
         g_ambience_zone_loaded = 1;
         fprintf(stderr, "[asb] load_act_resource: loaded '%s%s' (%d nodes, %d polys, %d points)\n",
                 arg1 ? arg1 : "", arg2 ? arg2 : "",

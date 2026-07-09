@@ -3762,9 +3762,25 @@ static void api_489(asb_script_t *s)   /* [489] FUN_8c028d3c */
     (void)s; /* stub */
 }
 
-static void api_490(asb_script_t *s)   /* [490] FUN_8c028d52  animation_op */
+static void api_490(asb_script_t *s)   /* [490] FUN_8c028d52  init_jack_wade_entity -- was mislabeled "animation_op" */
 {
-    asb_push_int(s, 0);
+    /* Real body (FUN_8c0b06e0) is nothing to do with animation. It
+     * registers a named-entity slot literally called "JACK_WADE" (index
+     * 0) into a generic table at DAT_8c151b34+0x2c (140-byte stride,
+     * zeroed record, a flag byte set at +0x18, a sentinel INT_MAX written
+     * at +0x6c -- plausibly a health/counter "not yet set" marker) via
+     * FUN_8c0b0f30(name, index, flag), then seeds two fields on the
+     * table's own header (DAT_8c151b34+0x14/+0xc) from a "current time"
+     * call (FUN_8c0b1014 -> FUN_8c123b38) and that same value + 5000
+     * (milliseconds? a 5-second timer/cooldown seed). Reads like
+     * one-time player-entity bookkeeping setup, not an ongoing
+     * per-frame operation -- "animation_op" had no basis in this. Takes
+     * no parameters and returns nothing; the previous stub's push_int(0)
+     * had no basis in the decompile either (the same stack-imbalance bug
+     * class already found for API[397]/[399]/[415]/[444]); corrected to
+     * a true no-op. Exact meaning of the two timer fields and the
+     * +0x6c/+0x18 record fields not traced further. */
+    (void)s;
 }
 
 static void api_491(asb_script_t *s)   /* [491] FUN_8c028d70 */

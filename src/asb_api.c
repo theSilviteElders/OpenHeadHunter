@@ -3151,18 +3151,36 @@ static void api_395(asb_script_t *s)   /* [395] FUN_8c027ae0 */
     (void)s; /* stub */
 }
 
-static void api_396(asb_script_t *s)   /* [396] FUN_8c027af4  pickup_check */
+static void api_396(asb_script_t *s)   /* [396] FUN_8c027af4  launch_colorcode_puzzle(name, param) -- was mislabeled "pickup_check" */
 {
-    /* pop_int (item id), pop_ref (obj ptr) → push_int(result) */
+    /* Real body: checks a pair of numbered unlock flags (44/45, via the
+     * generic FUN_8c08f980(id, threshold) achievement-counter primitive
+     * already documented elsewhere in this file for other numbered-flag
+     * checks) and, only if unlocked, calls FUN_8c0a8b7a(name, param) --
+     * which loads "AHFDATA_PuzzleColorCode.ahf" and wires up a whole set
+     * of "ColorCode*" UI widget handles (ColorCodeColorBar,
+     * ColorCodeSwitchLeft/Right, ColorCodeInterface, ColorCodeCursor,
+     * etc.) -- i.e. this launches the ColorCode puzzle minigame, part of
+     * the already-documented Phase 6 minigame family (Ship/ColorCode/
+     * Bankhack/Camera/Safe/Elevator/TenDigit/Punch/Redwood) that needs a
+     * whole missing modal-minigame UI framework this port doesn't have.
+     * Not implemented; pop_int/pop_ref shape (name, param) confirmed
+     * correct from the decompile, push_int(0) means "not launched". */
     asb_pop_int(s);
     asb_pop_ref(s);
     asb_push_int(s, 0);
 }
 
-static void api_397(asb_script_t *s)   /* [397] FUN_8c027b54  weapon_op */
+static void api_397(asb_script_t *s)   /* [397] FUN_8c027b54  launch_bankhack_puzzle -- was mislabeled "weapon_op" */
 {
-    asb_push_int(s, 0);
-    asb_push_int(s, 0);
+    /* Real body (FUN_8c0aa0b8) unconditionally loads "Puzzle_Bankhack"
+     * resources (puzzle_bank_box/tunnel/bar, bank_interface) -- the
+     * Bankhack minigame launcher, same family/blocker as API[396] above.
+     * FUN_8c0aa0b8 takes no popped arguments and returns nothing; the
+     * previous stub's `push_int(0); push_int(0);` had no basis in the
+     * decompile (an unverified guess from an earlier pass) -- corrected
+     * to a true no-op matching the real void, no-arg shape. */
+    (void)s;
 }
 
 static void api_398(asb_script_t *s)   /* [398] FUN_8c027b70 */

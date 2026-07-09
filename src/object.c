@@ -368,7 +368,7 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
     out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
 }
 
-static void objman_ground_snap_object(GameObject *obj);
+static void objman_ground_snap_object(GameObject *obj, float dt);
 static void objman_horizontal_collision_object(GameObject *obj);
 
 void objman_update_all(ObjectManager *mgr, float dt)
@@ -457,29 +457,65 @@ void objman_update_all(ObjectManager *mgr, float dt)
         if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
         if (obj->flags & OBJ_FLAG_STATIC) continue;
         if (!obj->aob_model || obj->aob_model->node_count == 0) continue;
-        objman_ground_snap_object(obj);
+        objman_ground_snap_object(obj, dt);
         objman_horizontal_collision_object(obj);
     }
 }
 
+/* Max height difference between `obj` and the ground below it that's
+ * treated as a "step" (stairs, curbs -- snap instantly) rather than a
+ * real drop (a ledge -- fall with gravity). Estimated relative to this
+ * port's world scale (Jack's waist-height wall-collision test offset is
+ * 100 units above his feet), not a ground-truthed DC physics constant. */
+#define OBJ_STEP_HEIGHT 50.0f
+/* Fall acceleration, world units/s^2. Same caveat: an estimate tuned to
+ * feel plausible at this port's scale, not extracted from the DC binary. */
+#define OBJ_GRAVITY 1000.0f
+
 /* Ground-snaps `obj` against the level's main world-collision .ACT mesh.
- * Casts a segment from well above its current position straight down; on
- * a hit, snaps its Y to the hit point. No-ops safely if no collision tree
- * is loaded (asb_collision_query_segment returns 0). For the player, this
- * runs one frame behind that frame's own WASD movement (objman_update_all
- * is called before player input is applied in game_main.c) -- an
- * imperceptible lag at 60 fps, and avoids coupling this code to the
- * player-movement block, which has unrelated in-progress local changes. */
-static void objman_ground_snap_object(GameObject *obj)
+ * Casts a segment from well above its current position straight down.
+ * If the hit is within OBJ_STEP_HEIGHT below (or anywhere above -- e.g.
+ * spawned slightly embedded in the floor), snaps directly, matching
+ * stairs/slopes/curbs. If the hit is further below than that (a real
+ * ledge), falls instead: integrates phys_vel_y under OBJ_GRAVITY each
+ * frame and moves down by vel*dt, clamped so it can't overshoot past the
+ * ground (landing zeroes phys_vel_y). No-ops safely if no collision tree
+ * is loaded (asb_collision_query_segment returns 0) -- in that case
+ * phys_vel_y is left as-is rather than reset, so a fall in progress
+ * doesn't visibly hitch when the query has nothing to hit for a frame.
+ * For the player, this runs one frame behind that frame's own WASD
+ * movement (objman_update_all is called before player input is applied
+ * in game_main.c) -- imperceptible at 60 fps, and avoids coupling this
+ * code to the player-movement block, which has unrelated in-progress
+ * local changes. */
+static void objman_ground_snap_object(GameObject *obj, float dt)
 {
     float a[3] = { obj->pos[0], obj->pos[1] + 500.0f, obj->pos[2] };
     float b[3] = { obj->pos[0], obj->pos[1] - 500.0f, obj->pos[2] };
     ActHit hit;
-    if (asb_collision_query_segment(a, b, &hit)) {
-        if (fabsf(hit.point[1] - obj->pos[1]) > 1.0f)
+    if (!asb_collision_query_segment(a, b, &hit)) return;
+
+    float drop = obj->pos[1] - hit.point[1];   /* positive = ground is below us */
+    if (drop <= OBJ_STEP_HEIGHT) {
+        if (fabsf(drop) > 1.0f)
             fprintf(stderr, "[object] ground-snap: '%s' Y %.1f -> %.1f (poly=%d)\n",
                     obj->name[0] ? obj->name : "?", obj->pos[1], hit.point[1], hit.poly_index);
         obj->pos[1] = hit.point[1];
+        obj->phys_vel_y = 0.0f;
+        return;
+    }
+
+    /* Real drop -- fall under gravity instead of snapping instantly. */
+    obj->phys_vel_y += OBJ_GRAVITY * dt;
+    float new_y = obj->pos[1] - obj->phys_vel_y * dt;
+    if (new_y <= hit.point[1]) {
+        /* Would overshoot the ground this frame -- landed. */
+        fprintf(stderr, "[object] ground-snap: '%s' landed at Y %.1f (poly=%d)\n",
+                obj->name[0] ? obj->name : "?", hit.point[1], hit.poly_index);
+        obj->pos[1] = hit.point[1];
+        obj->phys_vel_y = 0.0f;
+    } else {
+        obj->pos[1] = new_y;
     }
 }
 

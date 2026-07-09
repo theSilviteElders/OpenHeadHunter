@@ -4004,8 +4004,17 @@ static void api_544(asb_script_t *s)   /* [544] FUN_8c029acc */
     (void)s; /* stub */
 }
 
-static void api_545(asb_script_t *s)   /* [545] FUN_8c029af2  ai_patrol_op */
+static void api_545(asb_script_t *s)   /* [545] FUN_8c029af2  reset_DAT_8c151d78 -- was mislabeled "ai_patrol_op" */
 {
+    /* Real body (FUN_8c0d1410) is a one-line global reset:
+     * DAT_8c151d78 = 0. Ground-truthed earlier this session while tracing
+     * the generic engine-state context push/pop mechanism (API[096]/[097],
+     * FUN_8c09baec/FUN_8c09bbfc): DAT_8c151d78 is just one of ~18 fields
+     * saved/restored by that snapshot pair, with no patrol-AI-specific
+     * meaning found -- the "ai_patrol_op" label was an unverified guess
+     * from an earlier, less rigorous pass. Corrected; still a no-op stub
+     * since this port doesn't model that context-snapshot mechanism (see
+     * API[096]/[097]'s own comments). */
     (void)s;
 }
 

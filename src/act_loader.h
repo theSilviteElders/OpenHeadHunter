@@ -80,4 +80,32 @@ void act_free(ActTree *tree);
 // inference, not ground truth).
 int act_classify_point(const ActTree *tree, const float pos[3]);
 
+// Result of a successful act_query_segment() call.
+typedef struct {
+    float point[3];   // world-space hit position
+    float normal[3];  // hit polygon's precomputed normal
+    float t;           // parametric position along the segment, [0,1]
+    int   poly_index;  // index into ActTree.polys
+} ActHit;
+
+// Real ray/segment-vs-tree collision query: does the segment a->b hit any
+// polygon in the tree, and if so, where (nearest hit along the segment)?
+// Returns 1 and fills *out on a hit, 0 otherwise.
+//
+// This is NOT a byte-exact port of the DC's FUN_8c045f7c (991 lines of
+// SH4 paired-single-FPU-mangled decompile, not line-by-line transcribable
+// — see docs/formats.md / todo.md's "BSPG tree traversal" row). Instead
+// it implements a standard, correct recursive segment-vs-BSP-tree query
+// using the same confirmed node layout/traversal *shape* FUN_8c045f7c was
+// traced to have (leaf-flag branch, left/right child -1 sentinels,
+// recurse into whichever side(s) the segment's endpoints classify into
+// relative to each split plane, Möller–Trumbore ray-triangle tests at
+// leaves): both endpoints on one side -> prune to that child only; split
+// across the plane -> visit both children (correct but not optimally
+// pruned, same tradeoff already accepted for this function in earlier
+// planning). Every polygon is treated as a triangle fan (indices[0] as
+// the fan's shared vertex), matching how POIN/SIND triangle-fan geometry
+// is already handled elsewhere in this codebase (aob_loader.c).
+int act_query_segment(const ActTree *tree, const float a[3], const float b[3], ActHit *out);
+
 #endif

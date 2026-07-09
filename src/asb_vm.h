@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "act_loader.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -124,6 +125,11 @@ int           asb_trigger_grid_classify(int grid_index, const float pos[3]);
  * transitions the current room via the same core enter_room() uses if
  * `pos` falls into any registered trigger point's grid cell. */
 void          asb_room_check_triggers(const float pos[3]);
+
+/* Real ray/segment-vs-tree query against the main world-collision .ACT
+ * mesh (loaded by API[218]). Returns 1 and fills *out on a hit (nearest
+ * along the segment), 0 if no tree is loaded or nothing is hit. */
+int           asb_collision_query_segment(const float a[3], const float b[3], ActHit *out);
 
 /* Trigger zones (registered by API[480]) */
 typedef struct {

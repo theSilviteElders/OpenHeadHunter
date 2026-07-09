@@ -128,6 +128,12 @@ static int act_resolve_and_load(const char *arg1, const char *arg2, ActTree *out
     char combined[512];
     snprintf(combined, sizeof(combined), "%s%s", arg1 ? arg1 : "", arg2 ? arg2 : "");
     for (char *p = combined; *p; p++) if (*p == '\\') *p = '/';
+    /* Strip trailing separators first -- some call sites pass a
+     * directory-style arg with a trailing slash (e.g. "GasStation\"), and
+     * naively taking the text after the *last* slash would land on an
+     * empty string instead of the real basename ("GasStation"). */
+    size_t clen = strlen(combined);
+    while (clen > 0 && combined[clen-1] == '/') combined[--clen] = '\0';
     const char *want = combined;
     const char *slash = strrchr(combined, '/');
     if (slash) want = slash + 1;
@@ -238,6 +244,82 @@ int asb_trigger_grid_classify(int grid_index, const float pos[3])
     if (grid_index < 0 || grid_index >= ASB_MAX_TRIGGER_GRIDS) return -1;
     if (!g_trigger_grid_loaded[grid_index]) return -1;
     return act_classify_point(&g_trigger_grids[grid_index], pos);
+}
+
+/* ------------------------------------------------------------------ */
+/* Main world-collision .ACT tree (API[218]) -- DAT_8c148cb8            */
+/* ------------------------------------------------------------------ */
+/*
+ * Found the same way as the trigger-grid loader: grepped every decompiled
+ * function referencing DAT_8c148cb8 -- the handle already known from
+ * docs/formats.md/todo.md to be the "physical collision mesh" consulted
+ * by the Sewer_Rat death-pose ground-snap (FUN_8c046e96) and the
+ * line-of-sight/stealth check (FUN_8c09d03c/FUN_8c09d14c) -- for a
+ * writer. FUN_8c024e30 is a third sibling of FUN_8c02503c/API[226] and
+ * FUN_8c0266ac/API[295]: pops 2 script strings, builds a path via the
+ * same FUN_8c124784 strcat helper, calls the same FUN_8c043124 .ACT
+ * loader (flag 0, same as the trigger grid) -- but stores straight into
+ * the single DAT_8c148cb8 handle rather than an array slot. This is the
+ * level's real, "solid geometry" collision tree (COLLISIONS-folder
+ * .ACT), as opposed to the ambience-zone (API[226]) and room-trigger
+ * (API[295]) grids, which are TRIGGERS-folder trees with no real
+ * geometry. Cross-checked against real script disassembly: every level
+ * script sampled (ANGELA_F1, LEILA_OFFICE, S22_GS, most LICENCE_*) calls
+ * this once during level init, right after a call to API[56] (a
+ * completely unrelated "static prop" resource loader -- traced its
+ * target, FUN_8c0bc854, and it's an Object\<name> file loader with its
+ * own separate string args, not a frame_b string injector as initially
+ * suspected when API[295]'s call site showed empty strings).
+ */
+static ActTree g_collision_tree;
+static int     g_collision_tree_loaded = 0;
+
+static void api_218(asb_script_t *s)   /* [218] FUN_8c024e30  load_collision_resource(arg1, arg2) */
+{
+    const char *arg2 = (const char *)asb_pop_ref(s);
+    const char *arg1 = (const char *)asb_pop_ref(s);
+
+    if (g_collision_tree_loaded) {
+        act_free(&g_collision_tree);
+        g_collision_tree_loaded = 0;
+    }
+    if (act_resolve_and_load(arg1, arg2, &g_collision_tree)) {
+        g_collision_tree_loaded = 1;
+        fprintf(stderr, "[asb] load_collision_resource: loaded '%s%s' (%d nodes, %d polys, %d points)\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "",
+                g_collision_tree.node_count, g_collision_tree.poly_count, g_collision_tree.point_count);
+
+        /* Self-test: cast a segment straight through polygon 0's own
+         * plane, offset +/-1000 units along its normal from one of its
+         * own vertices. This is guaranteed-relevant test geometry (not
+         * dependent on player/camera position), so it validates
+         * act_query_segment's BSP traversal + Moller-Trumbore test
+         * against every newly loaded tree, independent of gameplay. */
+        if (g_collision_tree.poly_count > 0) {
+            const ActPolygon *p0 = &g_collision_tree.polys[0];
+            if (p0->vert_count > 0 && p0->indices[0] < g_collision_tree.point_count) {
+                const float *v = g_collision_tree.points[p0->indices[0]];
+                float a[3] = { v[0] + p0->normal[0]*1000.0f, v[1] + p0->normal[1]*1000.0f, v[2] + p0->normal[2]*1000.0f };
+                float b[3] = { v[0] - p0->normal[0]*1000.0f, v[1] - p0->normal[1]*1000.0f, v[2] - p0->normal[2]*1000.0f };
+                ActHit hit;
+                int ok = act_query_segment(&g_collision_tree, a, b, &hit);
+                fprintf(stderr, "[asb] load_collision_resource: self-test segment query %s (poly=%d t=%.3f)\n",
+                        ok ? "HIT" : "MISS (unexpected)", ok ? hit.poly_index : -1, ok ? hit.t : 0.0f);
+            }
+        }
+    } else {
+        fprintf(stderr, "[asb] load_collision_resource: '%s%s' not found under assets/<level>/\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "");
+    }
+}
+
+/* Query hook: real ray/segment-vs-tree collision test against the loaded
+ * world-collision mesh (act_query_segment -- see act_loader.h). Returns 0
+ * if no tree is loaded or nothing is hit. */
+int asb_collision_query_segment(const float a[3], const float b[3], ActHit *out)
+{
+    if (!g_collision_tree_loaded) return 0;
+    return act_query_segment(&g_collision_tree, a, b, out);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1861,12 +1943,6 @@ static void api_217(asb_script_t *s)   /* [217] FUN_8c024d88 */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);
-}
-
-static void api_218(asb_script_t *s)   /* [218] FUN_8c024e30 */
-{
-    asb_pop_ref(s);
-    asb_pop_ref(s);
 }
 
 static void api_219(asb_script_t *s)   /* [219] FUN_8c024de8 */

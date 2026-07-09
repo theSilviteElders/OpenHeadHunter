@@ -646,6 +646,14 @@ static void objman_check_los_to_player(void)
                         break;
                     }
                 }
+            } else if (obj->anim) {
+                /* Lost sight -- return to idle (clip 0, the same "load
+                 * FAT_STAND as clip 0" convention api_368/spawn_npc_at
+                 * already establishes for every spawned enemy). Without
+                 * this the enemy would stay frozen in the LOOKAROUND pose
+                 * forever after a single detection, even long after
+                 * losing sight of the player. */
+                obj_blend_to_clip(obj, 0);
             }
         }
         if (visible) {

@@ -3141,8 +3141,21 @@ static void api_393(asb_script_t *s)   /* [393] FUN_8c027aa0  set_vibration_para
     }
 }
 
-static void api_394(asb_script_t *s)   /* [394] FUN_8c027abe  collision_op */
+static void api_394(asb_script_t *s)   /* [394] FUN_8c027abe  init_vmu_save_icons -- was mislabeled "collision_op" */
 {
+    /* Real body (FUN_8c116f68) has nothing to do with collision: it's a
+     * VMU save-system initializer -- sets save-slot name strings
+     * ("GAME OPTIONS", "HEADHUNTER", "Headhunter01"), calls
+     * r11_libshinobi_a__buInit (the real VMU/peripheral init SDK call),
+     * loads "Headhunter_Texture_Icons_IconJack"/"IconAmu..." textures and
+     * bit-packs them into the VMU's native 4bpp icon bitmap format (the
+     * nested loops writing `(hi<<4)|lo` nibbles at 32x32 and 56x56 sizes
+     * match VMU save-icon dimensions). Ties into the already-documented
+     * "real VMU save-file lookup/enumeration function" finding
+     * (FUN_8c1732ca) from an earlier systematic sweep -- this is the
+     * writer/init side of the same save-game system, not implemented on
+     * this port (no VMU emulation exists). No popped args, no pushed
+     * return in the decompile -- correctly a true no-op stub already. */
     (void)s;
 }
 

@@ -368,8 +368,8 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
     out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
 }
 
-static void objman_ground_snap_player(void);
-static void objman_horizontal_collision_player(void);
+static void objman_ground_snap_object(GameObject *obj);
+static void objman_horizontal_collision_object(GameObject *obj);
 
 void objman_update_all(ObjectManager *mgr, float dt)
 {
@@ -439,83 +439,82 @@ void objman_update_all(ObjectManager *mgr, float dt)
         aob_bone_table_sync(model);
     }
 
-    objman_ground_snap_player();
-    objman_horizontal_collision_player();
-}
-
-/* Ground-snaps the player object (if any) against the level's main
- * world-collision .ACT mesh (act_query_segment / API[218], asb_api.c) --
- * the first gameplay consumer of that query, mirroring the already-
- * documented Sewer_Rat death-pose ground-snap (FUN_8c046e96). Casts a
- * segment from well above the player's current position straight down;
- * on a hit, snaps his Y to the hit point. No-ops safely if no player is
- * spawned or no collision tree is loaded (asb_collision_query_segment
- * returns 0 in both cases). Runs once per objman_update_all() call, i.e.
- * one frame behind this frame's own WASD movement (objman_update_all is
- * called before player input is applied in game_main.c) -- an
- * imperceptible lag at 60 fps, and avoids coupling this new code to the
- * player-movement block, which has unrelated in-progress local changes. */
-static void objman_ground_snap_player(void)
-{
-    int slot = asb_get_player_slot();
-    if (slot < 0) return;
-    ObjectManager *mgr = objman_get_global();
-    if (slot >= mgr->count || !mgr->slots[slot]) return;
-    GameObject *player = mgr->slots[slot];
-
-    float a[3] = { player->pos[0], player->pos[1] + 500.0f, player->pos[2] };
-    float b[3] = { player->pos[0], player->pos[1] - 500.0f, player->pos[2] };
-    ActHit hit;
-    if (asb_collision_query_segment(a, b, &hit)) {
-        if (fabsf(hit.point[1] - player->pos[1]) > 1.0f)
-            fprintf(stderr, "[object] ground-snap: player Y %.1f -> %.1f (poly=%d)\n",
-                    player->pos[1], hit.point[1], hit.poly_index);
-        player->pos[1] = hit.point[1];
+    /* Ground-snap + wall-collision against the level's main world-collision
+     * .ACT mesh (act_query_segment / API[218], asb_api.c) -- the first
+     * gameplay consumers of that query. Applied to every dynamic, active,
+     * bone-animated object (the same filter the loop above already used
+     * to reach this point: non-static, has an AOB model with a bone
+     * hierarchy) -- which covers the player *and* any spawned enemies
+     * uniformly, not just Jack. A handful of non-enemy animated props
+     * could in principle also match this filter and get incorrectly
+     * pinned to the floor; none have been observed causing problems in
+     * testing, but it's a known, undocumented-elsewhere risk of this
+     * broad a filter rather than an explicit "is this an enemy" flag
+     * (which this port doesn't have -- spawned NPCs aren't marked any
+     * differently from other dynamic AOB objects, see api_368). */
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *obj = mgr->slots[i];
+        if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) continue;
+        if (obj->flags & OBJ_FLAG_STATIC) continue;
+        if (!obj->aob_model || obj->aob_model->node_count == 0) continue;
+        objman_ground_snap_object(obj);
+        objman_horizontal_collision_object(obj);
     }
 }
 
-/* Horizontal (wall) collision for the player: casts a segment at roughly
- * waist height from his last known unblocked XZ position to his current
- * one (i.e. this frame's WASD movement path, applied earlier in
- * game_main.c's level_scene_update before objman_update_all runs next
- * frame) via the same act_query_segment used for ground-snapping above.
+/* Ground-snaps `obj` against the level's main world-collision .ACT mesh.
+ * Casts a segment from well above its current position straight down; on
+ * a hit, snaps its Y to the hit point. No-ops safely if no collision tree
+ * is loaded (asb_collision_query_segment returns 0). For the player, this
+ * runs one frame behind that frame's own WASD movement (objman_update_all
+ * is called before player input is applied in game_main.c) -- an
+ * imperceptible lag at 60 fps, and avoids coupling this code to the
+ * player-movement block, which has unrelated in-progress local changes. */
+static void objman_ground_snap_object(GameObject *obj)
+{
+    float a[3] = { obj->pos[0], obj->pos[1] + 500.0f, obj->pos[2] };
+    float b[3] = { obj->pos[0], obj->pos[1] - 500.0f, obj->pos[2] };
+    ActHit hit;
+    if (asb_collision_query_segment(a, b, &hit)) {
+        if (fabsf(hit.point[1] - obj->pos[1]) > 1.0f)
+            fprintf(stderr, "[object] ground-snap: '%s' Y %.1f -> %.1f (poly=%d)\n",
+                    obj->name[0] ? obj->name : "?", obj->pos[1], hit.point[1], hit.poly_index);
+        obj->pos[1] = hit.point[1];
+    }
+}
+
+/* Horizontal (wall) collision for `obj`: casts a segment at roughly waist
+ * height from its last known unblocked XZ position (obj->phys_last_safe_*,
+ * object.h) to its current one via the same act_query_segment used for
+ * ground-snapping above.
  *
  * On a hit, slides along the wall instead of stopping dead: projects the
  * XZ movement vector onto the wall's own plane (using the hit polygon's
  * precomputed normal, flattened to XZ since this is a fixed-height
  * horizontal test) and retries that projected movement from the last-safe
  * position. If the slide is itself blocked too (e.g. a corner), falls
- * back to a full stop at the last-safe position -- never lets him clip
+ * back to a full stop at the last-safe position -- never lets it clip
  * through geometry either way, just tries the softer response first.
- * No-ops safely if no player is spawned or no collision tree is loaded. */
-static void objman_horizontal_collision_player(void)
+ * No-ops safely if no collision tree is loaded. */
+static void objman_horizontal_collision_object(GameObject *obj)
 {
-    static float last_safe_x = 0.0f, last_safe_z = 0.0f;
-    static int   last_safe_valid = 0;
-
-    int slot = asb_get_player_slot();
-    if (slot < 0) { last_safe_valid = 0; return; }
-    ObjectManager *mgr = objman_get_global();
-    if (slot >= mgr->count || !mgr->slots[slot]) { last_safe_valid = 0; return; }
-    GameObject *player = mgr->slots[slot];
-
-    if (!last_safe_valid) {
-        last_safe_x = player->pos[0];
-        last_safe_z = player->pos[2];
-        last_safe_valid = 1;
+    if (!obj->phys_last_safe_valid) {
+        obj->phys_last_safe_x = obj->pos[0];
+        obj->phys_last_safe_z = obj->pos[2];
+        obj->phys_last_safe_valid = 1;
         return;
     }
 
-    float dx = player->pos[0] - last_safe_x, dz = player->pos[2] - last_safe_z;
+    float dx = obj->pos[0] - obj->phys_last_safe_x, dz = obj->pos[2] - obj->phys_last_safe_z;
     if (dx*dx + dz*dz < 0.01f) return;   /* hasn't moved meaningfully -- nothing to test */
 
-    float test_y = player->pos[1] + 100.0f;   /* roughly waist height above his (ground-snapped) feet */
-    float a[3] = { last_safe_x, test_y, last_safe_z };
-    float b[3] = { player->pos[0], test_y, player->pos[2] };
+    float test_y = obj->pos[1] + 100.0f;   /* roughly waist height above its (ground-snapped) feet */
+    float a[3] = { obj->phys_last_safe_x, test_y, obj->phys_last_safe_z };
+    float b[3] = { obj->pos[0], test_y, obj->pos[2] };
     ActHit hit;
     if (!asb_collision_query_segment(a, b, &hit)) {
-        last_safe_x = player->pos[0];
-        last_safe_z = player->pos[2];
+        obj->phys_last_safe_x = obj->pos[0];
+        obj->phys_last_safe_z = obj->pos[2];
         return;
     }
 
@@ -526,25 +525,25 @@ static void objman_horizontal_collision_player(void)
         float dot = dx*nx + dz*nz;
         float slide_x = dx - dot*nx, slide_z = dz - dot*nz;
         if (slide_x*slide_x + slide_z*slide_z > 0.01f) {
-            float new_x = last_safe_x + slide_x, new_z = last_safe_z + slide_z;
+            float new_x = obj->phys_last_safe_x + slide_x, new_z = obj->phys_last_safe_z + slide_z;
             float sb[3] = { new_x, test_y, new_z };
             ActHit slide_hit;
             if (!asb_collision_query_segment(a, sb, &slide_hit)) {
-                fprintf(stderr, "[object] horizontal-collision: sliding along wall to (%.1f,%.1f) (poly=%d)\n",
-                        new_x, new_z, hit.poly_index);
-                player->pos[0] = new_x;
-                player->pos[2] = new_z;
-                last_safe_x = new_x;
-                last_safe_z = new_z;
+                fprintf(stderr, "[object] horizontal-collision: '%s' sliding along wall to (%.1f,%.1f) (poly=%d)\n",
+                        obj->name[0] ? obj->name : "?", new_x, new_z, hit.poly_index);
+                obj->pos[0] = new_x;
+                obj->pos[2] = new_z;
+                obj->phys_last_safe_x = new_x;
+                obj->phys_last_safe_z = new_z;
                 return;
             }
         }
     }
 
-    fprintf(stderr, "[object] horizontal-collision: blocked, reverting to (%.1f,%.1f) (poly=%d)\n",
-            last_safe_x, last_safe_z, hit.poly_index);
-    player->pos[0] = last_safe_x;
-    player->pos[2] = last_safe_z;
+    fprintf(stderr, "[object] horizontal-collision: '%s' blocked, reverting to (%.1f,%.1f) (poly=%d)\n",
+            obj->name[0] ? obj->name : "?", obj->phys_last_safe_x, obj->phys_last_safe_z, hit.poly_index);
+    obj->pos[0] = obj->phys_last_safe_x;
+    obj->pos[2] = obj->phys_last_safe_z;
 }
 
 static void obj_render_opaque_skinned(GameObject *obj)

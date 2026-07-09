@@ -110,6 +110,15 @@ typedef struct GameObject {
     int   blend_prev_clip;
     float blend_prev_time;
     float blend_alpha;              /* 0 = fully old clip, 1 = fully new clip (done) */
+
+    /* Horizontal-collision state (objman_horizontal_collision_object,
+     * object.c) — the last XZ position confirmed clear of wall geometry.
+     * phys_last_safe_valid==0 means "not yet initialized" (first frame
+     * after spawn, or after a teleport/reset). Per-object so every
+     * dynamic object (player + enemies) tracks its own wall-slide state
+     * independently. */
+    float phys_last_safe_x, phys_last_safe_z;
+    int   phys_last_safe_valid;
 } GameObject;
 
 #define ANIM_BLEND_DURATION 0.25f

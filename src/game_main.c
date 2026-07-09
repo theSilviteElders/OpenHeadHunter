@@ -1675,6 +1675,7 @@ static int level_scene_update(float dt)
     {
         float room_check_pos[3] = { g_cam.target[0], g_cam.target[1], g_cam.target[2] };
         asb_room_check_triggers(room_check_pos);
+        asb_ambience_zone_dispatch_events(room_check_pos);
     }
 
     /* Fire trigger zone events when camera target enters a zone */

@@ -115,6 +115,13 @@ int           asb_get_audio_listener_override(float *pos, float *fwd, float *up)
  * tree is currently loaded, else the classified leaf value for `pos`. */
 int           asb_ambience_zone_classify(const float pos[3]);
 
+/* Per-frame ambience-zone event dispatcher -- classifies `pos` each frame
+ * against the same tree and fires ASB event 9 (in-zone, arg=zone id, every
+ * frame while nonzero) / event 10 (left-zone, arg=old zone id, on change)
+ * to every loaded script, mirroring FUN_8c04ec14's ambience-zone half. Call
+ * once per frame with the player/camera position. */
+void          asb_ambience_zone_dispatch_events(const float pos[3]);
+
 /* Room-trigger grid array (loaded by API[295], up to 8 slots). Returns -1
  * if grid_index is out of range or not loaded, else the classified leaf
  * value for `pos`. */

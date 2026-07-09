@@ -185,15 +185,16 @@ static int act_resolve_and_load(const char *arg1, const char *arg2,
 
 /* Query hook for the currently loaded ambience-zone tree (API[226]'s
  * result). Returns -1 if no tree is loaded, else act_classify_point()'s
- * leaf value. Not yet consumed anywhere -- the per-frame driver
- * (FUN_8c04ec14: classify player pos each frame, fire events 9/10/0x17 on
- * change) isn't ported; exact event/arg semantics for that specific call
- * site aren't confirmed, so it's deliberately not guessed at here. */
+ * leaf value. */
 int asb_ambience_zone_classify(const float pos[3])
 {
     if (!g_ambience_zone_loaded) return -1;
     return act_classify_point(&g_ambience_zone_tree, pos);
 }
+
+/* Per-frame ambience-zone event dispatcher (asb_ambience_zone_dispatch_events)
+ * is defined further below, once g_asb_manager exists -- see the "ambience
+ * zone -> event 9/10 dispatch" block near asb_room_check_triggers. */
 
 /* ------------------------------------------------------------------ */
 /* Room-trigger grid array (API[295]) -- DAT_8c148cc0[]                 */
@@ -4428,14 +4429,56 @@ static void api_567(asb_script_t *s)   /* [567] FUN_8c02a0b0  enter_room(room_id
     asb_room_enter(room_id);
 }
 
+/* Per-frame ambience-zone event dispatcher -- the other half of
+ * FUN_8c04ec14 (see asb_room_check_triggers just below for its
+ * room-trigger half). Ground-truthed by reading FUN_8c04ec14 in full:
+ *
+ *   iVar1 = FUN_8c0457d8(DAT_8c148cbc, &player_pos);      // classify
+ *   if (DAT_8c14a20c != 0 && iVar1 != DAT_8c14a20c)
+ *       for each script: dispatch(script, event=10, DAT_8c14a20c, 0);
+ *   if (iVar1 != 0)
+ *       for each script: dispatch(script, event=9, iVar1, 0);
+ *   DAT_8c14a20c = iVar1;
+ *
+ * FUN_8c0457d8(handle, pos) is confirmed (read in full) to be a thin
+ * wrapper: `return handle ? FUN_8c045818(handle, pos, *(handle+0xc)) : 0`
+ * -- i.e. exactly act_classify_point() on the tree the handle refers to.
+ * FUN_8c02503c (API[226]'s real function) writes its loaded tree straight
+ * into DAT_8c148cbc, confirming g_ambience_zone_tree here *is* that same
+ * tree, not a different/unrelated one.
+ *
+ * So: event 9 fires every frame the player is inside a non-zero zone (arg
+ * = current zone id), event 10 fires once on the frame a *different* zone
+ * is entered (arg = the zone just left). Faithful port of that dispatch
+ * shape; the `iVar1==0xff -> _DAT_8c2e1d6c=1` side effect in the original
+ * is a separate, unidentified global and deliberately not reproduced here
+ * (would be inventing behavior, not porting it). Call once per frame with
+ * the player/camera position, alongside asb_room_check_triggers. */
+static int g_ambience_zone_prev = 0;
+
+void asb_ambience_zone_dispatch_events(const float pos[3])
+{
+    if (!g_ambience_zone_loaded || !g_asb_manager) return;
+
+    int zone = act_classify_point(&g_ambience_zone_tree, pos);
+
+    if (g_ambience_zone_prev != 0 && zone != g_ambience_zone_prev) {
+        asb_manager_dispatch_all(g_asb_manager, 10, (uint32_t)g_ambience_zone_prev, 0);
+    }
+    if (zone != 0) {
+        asb_manager_dispatch_all(g_asb_manager, 9, (uint32_t)zone, 0);
+    }
+    g_ambience_zone_prev = zone;
+}
+
 /* Per-frame automatic room-trigger detector -- the missing piece flagged
  * in Follow-up 3/4: FUN_8c04ec14's room-trigger half (separate from its
- * ambience-zone half, which stays unwired -- see asb_ambience_zone_classify).
- * For every registered trigger point on every room, re-classify `pos`
- * against that trigger's grid; if the result matches the cell the trigger
- * point was originally registered into, the player has entered that
- * room's zone -- transition via the same asb_room_enter() core enter_room()
- * uses. Call once per frame with the player/camera position. */
+ * ambience-zone half above). For every registered trigger point on every
+ * room, re-classify `pos` against that trigger's grid; if the result
+ * matches the cell the trigger point was originally registered into, the
+ * player has entered that room's zone -- transition via the same
+ * asb_room_enter() core enter_room() uses. Call once per frame with the
+ * player/camera position. */
 void asb_room_check_triggers(const float pos[3])
 {
     for (int i = 0; i < g_asb_room_count; i++) {

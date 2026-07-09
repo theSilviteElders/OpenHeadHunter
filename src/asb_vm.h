@@ -110,6 +110,10 @@ int           asb_get_player_slot(void);
  * the caller should keep the listener on the camera (default mode). */
 int           asb_get_audio_listener_override(float *pos, float *fwd, float *up);
 
+/* Ambience-zone .ACT BSP-tree grid (loaded by API[226]). Returns -1 if no
+ * tree is currently loaded, else the classified leaf value for `pos`. */
+int           asb_ambience_zone_classify(const float pos[3]);
+
 /* Trigger zones (registered by API[480]) */
 typedef struct {
     const char *label;     /* pointer into script frame_b (valid while level loaded) */

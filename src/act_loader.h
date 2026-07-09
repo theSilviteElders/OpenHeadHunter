@@ -58,6 +58,11 @@ typedef struct {
 // with act_free(). On failure, tree is left zeroed (safe to act_free() a
 // failed load, it's a no-op).
 int  act_load(ActTree *tree, const uint8_t *data, size_t size);
+
+// Convenience wrapper: reads the whole file at `path` and calls act_load().
+// Returns 1 on success, 0 if the file can't be opened/read or fails act_load.
+int  act_load_file(ActTree *tree, const char *path);
+
 void act_free(ActTree *tree);
 
 // Classifies a world-space point by walking the BSP tree from the root

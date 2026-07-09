@@ -353,6 +353,28 @@ int asb_collision_query_segment(const float a[3], const float b[3], ActHit *out)
     return act_query_segment(&g_collision_tree, a, b, out);
 }
 
+/* Line-of-sight test: is the segment a->b unobstructed by world geometry?
+ * Ground-truthed from FUN_8c09d03c/FUN_8c09d14c (found during this
+ * session's systematic sweep 5/10, see todo.md) -- the DC's real stealth/
+ * detection check: computes distance, early-rejects beyond a threshold,
+ * then raycasts via FUN_8c046e96 (the same real recursive .ACT segment
+ * query this port already implements as act_query_segment); LOS is clear
+ * if the raycast hits nothing, or if the only thing hit is the target
+ * itself (a stored-id match, for when target geometry is baked into the
+ * collision mesh). This port's world-collision tree only contains static
+ * level geometry, never object meshes, so the "hit the target itself"
+ * case can't arise here -- a plain "raycast hits nothing" test is
+ * equivalent for every case this port can produce, so that's all this
+ * implements (no distance-threshold early-out either, since callers can
+ * cheaply check distance themselves before calling this if they want
+ * one -- keeping this a pure geometry primitive). Returns 1 if no
+ * collision tree is loaded (nothing to obstruct the view). */
+int asb_line_of_sight(const float a[3], const float b[3])
+{
+    ActHit hit;
+    return !asb_collision_query_segment(a, b, &hit);
+}
+
 /* ------------------------------------------------------------------ */
 /* 3D-audio listener attach mode (API[381]-[384])                     */
 /* ------------------------------------------------------------------ */

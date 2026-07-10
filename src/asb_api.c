@@ -2479,14 +2479,33 @@ static void api_260(asb_script_t *s)   /* [260] FUN_8c025484 */
     asb_pop_int(s);
 }
 
-static void api_261(asb_script_t *s)   /* [261] FUN_8c0254e4 */
+static void api_261(asb_script_t *s)   /* [261] FUN_8c0254e4  multi-object query */
 {
-    (void)s; /* stub */
+    /* DC: pops 6 values (int,int,int,int,ref,int in call order), resolves up
+     * to 3 of them via the known `get_object_ref` (`FUN_8c0567f8`), and
+     * combines everything through an untraced `FUN_8c092668` — reads like a
+     * multi-criteria object query/proximity search, pushes 1 int result.
+     * Ground-truthed via FUN_8c0254e4; `FUN_8c092668` itself not resolved,
+     * so the real result can't be computed — pop the correct shape and push
+     * a -1 "no match" sentinel instead of leaving the stack unbalanced
+     * (previous stub did neither, same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_ref(s);
+    asb_pop_int(s);
+    asb_push_int(s, -1);
 }
 
 static void api_262(asb_script_t *s)   /* [262] FUN_8c025d34 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to the already-documented particle-effect
+     * family (FUN_8c0e61c0) applied to a fixed global rather than a
+     * per-object field. Ground-truthed via FUN_8c025d34. No particle system
+     * exists on this port to drive, so just pop to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_263(asb_script_t *s)   /* [263] FUN_8c025d60  get_player_lighting_handle */
@@ -2510,7 +2529,12 @@ static void api_264(asb_script_t *s)   /* [264] FUN_8c025d7c  get_flag_inv */
 
 static void api_265(asb_script_t *s)   /* [265] FUN_8c025dac */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, stores it verbatim into a trivial global (DAT_8c15211c)
+     * with no other traced reader. Ground-truthed via FUN_8c025dac. Pop to
+     * keep the stack balanced (previous stub popped nothing — same bug
+     * class as API[397] etc.); nothing to store it into since no consumer
+     * of that global has been found. */
+    asb_pop_int(s);
 }
 
 static void api_266(asb_script_t *s)   /* [266] FUN_8c025dc4  set_anim_speed */
@@ -2520,7 +2544,12 @@ static void api_266(asb_script_t *s)   /* [266] FUN_8c025dc4  set_anim_speed */
 
 static void api_267(asb_script_t *s)   /* [267] FUN_8c025de8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float, forwards it to the already-documented subtitle-
+     * cluster family (FUN_8c1125b0, shared 0x8c2e1a14 global). Ground-
+     * truthed via FUN_8c025de8. That subtitle system isn't implemented on
+     * this port, so just pop to keep the stack balanced (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
 }
 
 static void api_268(asb_script_t *s)   /* [268] FUN_8c025e14 */
@@ -2533,12 +2562,25 @@ static void api_269(asb_script_t *s)   /* [269] FUN_8c025e34 */
 
 static void api_270(asb_script_t *s)   /* [270] FUN_8c025eec */
 {
-    (void)s; /* stub */
+    /* DC: pops 5 values (int,int,float,float,int in call order) and
+     * forwards them to an untraced FUN_8c0569ea, no return value. Ground-
+     * truthed via FUN_8c025eec. Pop the correct shape to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.); FUN_8c0569ea's effect not implemented. */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_271(asb_script_t *s)   /* [271] FUN_8c026154 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand at all — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c070f60, no return value.
+     * Ground-truthed via FUN_8c026154. Correct empty shape already
+     * (nothing to pop/push); FUN_8c070f60's effect not implemented. */
+    (void)s;
 }
 
 static void api_272(asb_script_t *s)   /* [272] FUN_8c02616c  set_flag */
@@ -2568,12 +2610,22 @@ static void api_273(asb_script_t *s)   /* [273] FUN_8c0261a8  test_flag */
 
 static void api_274(asb_script_t *s)   /* [274] FUN_8c0261e4 */
 {
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c07107e, pushes the
+     * char result back as an int. Ground-truthed via FUN_8c0261e4. Pop/push
+     * shape already correct (push_ref(NULL) is bit-identical to
+     * push_int(0) on this port's union stack slots); switched to
+     * push_int for type clarity since the real value is an int, not a
+     * pointer. FUN_8c07107e's effect not implemented, so this always
+     * reports 0. */
     asb_pop_int(s);
-    asb_push_ref(s, NULL);
+    asb_push_int(s, 0);
 }
 
 static void api_275(asb_script_t *s)   /* [275] FUN_8c026218 */
 {
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c071064, no
+     * return value. Ground-truthed via FUN_8c026218. Pop shape already
+     * correct; FUN_8c071064's effect not implemented. */
     asb_pop_int(s);
     asb_pop_int(s);
 }

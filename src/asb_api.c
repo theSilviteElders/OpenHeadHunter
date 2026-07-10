@@ -657,7 +657,13 @@ static void api_001(asb_script_t *s)   /* [  1] FUN_8c021e04 */
 
 static void api_002(asb_script_t *s)   /* [  2] FUN_8c021e40 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 2 ints, forwards them to an untraced
+     * FUN_8c0ceed0, no return value. Ground-truthed via FUN_8c021e40.
+     * Pop the correct shape (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_003(asb_script_t *s)   /* [  3] FUN_8c021e84 */
@@ -969,12 +975,23 @@ static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  play_animation */
 
 static void api_026(asb_script_t *s)   /* [ 26] FUN_8c0218f4 */
 {
-    (void)s; /* stub */
+    /* DC: pops (value, target ref), resolves the target via FUN_8c05b92a
+     * and conditionally writes into fields at +0x4d30 (enemy-record-
+     * sized offset) and a nested array — purpose not traced further, no
+     * return value. Ground-truthed via FUN_8c0218f4. Pop the 2 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_027(asb_script_t *s)   /* [ 27] FUN_8c021970 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (object ref), pushes the byte at obj+3. Ground-
+     * truthed via FUN_8c021970. Pop the ref and push a 0 sentinel
+     * (previous stub did neither — same bug class as API[397] etc.);
+     * obj+3's meaning on this port's GameObject isn't identified. */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_028(asb_script_t *s)   /* [ 28] FUN_8c021990  get_object_or_player */
@@ -1106,7 +1123,16 @@ static void api_039(asb_script_t *s)   /* [ 39] FUN_8c021be0  set_submeshes_visi
 
 static void api_040(asb_script_t *s)   /* [ 40] FUN_8c021c84 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (src), forwards it to FUN_8c0a1278(0x8c24d8a8, src,
+     * 0) — enqueues a job onto the same generic deferred struct-copy
+     * queue already documented at API[41] (dst=fixed 0x8c24d8a8,
+     * type=0, a 3-field-struct copy per that type value), pushes the
+     * new job's index. Ground-truthed via FUN_8c021c84. That queue
+     * isn't modeled on this port, so pop the value and push a 0
+     * sentinel (previous stub did neither — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_041(asb_script_t *s)   /* [ 41] FUN_8c021cac  NOT play_sound — see below */
@@ -1140,7 +1166,15 @@ static void api_043(asb_script_t *s)   /* [ 43] FUN_8c021d0c  set_state_machine_
 
 static void api_044(asb_script_t *s)   /* [ 44] FUN_8c021d38 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to an untraced FUN_8c0ca93e
+     * (address-adjacent to the bike-vehicle control cluster, see
+     * API[516]-[519]), no return value. Ground-truthed via
+     * FUN_8c021d38. Pop the 4 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c  pause_animated_texture */
@@ -1338,22 +1372,41 @@ static void api_067(asb_script_t *s)   /* [ 67] FUN_8c0222ac */
 
 static void api_068(asb_script_t *s)   /* [ 68] FUN_8c0222f0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 1 int (table index), forwards them to
+     * FUN_8c0484a0 on the same 0xc38-stride table as API[61]-[67].
+     * Ground-truthed via FUN_8c0222f0. Pop the 2 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_069(asb_script_t *s)   /* [ 69] FUN_8c022334 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref + 1 int (table index), forwards them to
+     * FUN_8c04854a on the same 0xc38-stride table as API[68] above.
+     * Ground-truthed via FUN_8c022334. Pop the 2 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
 }
 
 static void api_070(asb_script_t *s)   /* [ 70] FUN_8c022378 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (table index), forwards it to FUN_8c047ff0 on the
+     * same 0xc38-stride table as API[68]/[69] above. Ground-truthed via
+     * FUN_8c022378. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_071(asb_script_t *s)   /* [ 71] FUN_8c0223ac */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints (the first discarded, the second forwarded to
+     * FUN_8c123eb8), no return value. Ground-truthed via FUN_8c0223ac.
+     * Pop the 2 values (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_072(asb_script_t *s)   /* [ 72] FUN_8c02243e  pop_discard */
@@ -1363,7 +1416,9 @@ static void api_072(asb_script_t *s)   /* [ 72] FUN_8c02243e  pop_discard */
 
 static void api_073(asb_script_t *s)   /* [ 73] FUN_8c02245c */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op (empty function body, no params).
+     * Ground-truthed via FUN_8c02245c — correct shape already. */
+    (void)s;
 }
 
 static void api_074(asb_script_t *s)   /* [ 74] FUN_8c0223f8 */
@@ -1675,27 +1730,58 @@ static void api_097(asb_script_t *s)   /* [ 97] FUN_8c022af0  pop_engine_state_c
 
 static void api_098(asb_script_t *s)   /* [ 98] FUN_8c022b14 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to FUN_8c0a28e4 — part of the
+     * string-confirmed background-pedestrian/crowd system (APIs
+     * 98-102). Pushes 1 int result. Ground-truthed via FUN_8c022b14.
+     * No pedestrian/crowd system exists on this port, so pop the 2
+     * values and push a 0 sentinel (previous stub did neither — same
+     * bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_099(asb_script_t *s)   /* [ 99] FUN_8c022b50 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 floats + 1 int, forwards them to FUN_8c0a29e4 (same
+     * pedestrian/crowd system as API[98] above), no return value.
+     * Ground-truthed via FUN_8c022b50. Pop the correct shape (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_100(asb_script_t *s)   /* [100] FUN_8c022b94 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to FUN_8c0a2ddc (same pedestrian/
+     * crowd system as API[98] above), no return value. Ground-truthed
+     * via FUN_8c022b94. Pop the 2 values (previous stub popped nothing
+     * — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_101(asb_script_t *s)   /* [101] FUN_8c022bc4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to FUN_8c0a2dc4 (same pedestrian/
+     * crowd system as API[98] above), pushes 1 int result. Ground-
+     * truthed via FUN_8c022bc4. Pop the 4 values and push a 0 sentinel
+     * (previous stub did neither — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_102(asb_script_t *s)   /* [102] FUN_8c022c14 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to FUN_8c0a2bf8 (same pedestrian/
+     * crowd system as API[98] above), no return value. Ground-truthed
+     * via FUN_8c022c14. Pop the value (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_103(asb_script_t *s)   /* [103] FUN_8c0230b4 */

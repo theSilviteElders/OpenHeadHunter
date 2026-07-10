@@ -4897,7 +4897,9 @@ static void api_436(asb_script_t *s)   /* [436] FUN_8c028306  trigger_game_over 
 
 static void api_437(asb_script_t *s)   /* [437] FUN_8c028328 */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op (empty function body, no params).
+     * Ground-truthed via FUN_8c028328 — correct shape already. */
+    (void)s;
 }
 
 static void api_438(asb_script_t *s)   /* [438] FUN_8c028332  cutscene_op */
@@ -4912,17 +4914,33 @@ static void api_439(asb_script_t *s)   /* [439] FUN_8c028504 */
 
 static void api_440(asb_script_t *s)   /* [440] FUN_8c02854c */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c07cac4, no
+     * return value. Ground-truthed via FUN_8c02854c (todo.md's "Block 2
+     * deep pass, batch 23" find). Pop the 2 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_441(asb_script_t *s)   /* [441] FUN_8c02857c */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 ints, forwards them to an untraced FUN_8c07cba8, no
+     * return value. Ground-truthed via FUN_8c02857c. Pop the 3 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_442(asb_script_t *s)   /* [442] FUN_8c0285b8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 floats + 1 int, forwards them to an untraced
+     * FUN_8c07e598, no return value. Ground-truthed via FUN_8c0285b8.
+     * Pop the correct shape (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_443(asb_script_t *s)   /* [443] FUN_8c028600 */
@@ -4946,9 +4964,19 @@ static void api_444(asb_script_t *s)   /* [444] FUN_8c02861e  init_quickselect_m
     (void)s;
 }
 
-static void api_445(asb_script_t *s)   /* [445] FUN_8c028640 */
+static void api_445(asb_script_t *s)   /* [445] FUN_8c028640  create_popup */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c1127dc, which allocates a 128-byte struct
+     * (type tag 4, a ~1-second duration field) and saves/switches to
+     * modal mode 0x13 — a third distinct "modal overlay" mode alongside
+     * mode 0xc (batch 21 puzzle minigames) and mode 0x12 (batch 22
+     * dialog), all sharing the same save-mode/switch-mode/run
+     * architecture. Reads as allocating a toast/achievement-style
+     * popup notification (API[447] below activates/displays it).
+     * Ground-truthed via FUN_8c028640 (todo.md's "Block 2 deep pass,
+     * batch 23" find). Correct empty shape already. */
+    (void)s;
 }
 
 static void api_446(asb_script_t *s)   /* [446] FUN_8c028654  subtitle_op */
@@ -4956,9 +4984,13 @@ static void api_446(asb_script_t *s)   /* [446] FUN_8c028654  subtitle_op */
     asb_pop_float(s);
 }
 
-static void api_447(asb_script_t *s)   /* [447] FUN_8c028670 */
+static void api_447(asb_script_t *s)   /* [447] FUN_8c028670  show_popup */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c1128b8, the activate/display counterpart to
+     * API[445]'s popup allocation above. Ground-truthed via
+     * FUN_8c028670. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_448(asb_script_t *s)   /* [448] FUN_8c028684  menu_show */
@@ -4968,17 +5000,39 @@ static void api_448(asb_script_t *s)   /* [448] FUN_8c028684  menu_show */
 
 static void api_449(asb_script_t *s)   /* [449] FUN_8c0286ac */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 ints (the last a 1-based menu-item index, adjusted
+     * via idx-1), forwards them to FUN_8c030898 — one of a cohesive
+     * menu-item-operation dispatch family alongside the already-labeled
+     * API[452]/`menu_op1` and API[454]/`menu_op2`. Ground-truthed via
+     * FUN_8c0286ac (todo.md's "Block 2 deep pass, batch 23" find). No
+     * menu system exists on this port, so pop the 3 values to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_450(asb_script_t *s)   /* [450] FUN_8c0286e8 */
 {
-    (void)s; /* stub */
+    /* DC: pops int, float, int, int (4 total, in that call order),
+     * forwards a computed value (a squared duration, difficulty-scaled)
+     * to FUN_8c0308c4 — same menu-item-operation family as API[449]
+     * above. Ground-truthed via FUN_8c0286e8. Pop the correct shape
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_451(asb_script_t *s)   /* [451] FUN_8c028760 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into FUN_8c030914 (same menu-item-operation
+     * family as API[449] above). Ground-truthed via FUN_8c028760.
+     * Correct empty shape already. */
+    (void)s;
 }
 
 static void api_452(asb_script_t *s)   /* [452] FUN_8c028774  menu_op1 */
@@ -4988,7 +5042,13 @@ static void api_452(asb_script_t *s)   /* [452] FUN_8c028774  menu_op1 */
 
 static void api_453(asb_script_t *s)   /* [453] FUN_8c028790 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (a 1-based menu-item index, adjusted via idx-1),
+     * forwards it to FUN_8c030a4e (same menu-item-operation family as
+     * API[449]/[452]/[454] above/below). Ground-truthed via
+     * FUN_8c028790 (todo.md's "Block 2 deep pass, batch 23" find). Pop
+     * the value (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_454(asb_script_t *s)   /* [454] FUN_8c0287b0  menu_op2 */

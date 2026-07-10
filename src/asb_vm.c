@@ -48,10 +48,20 @@ int asb_get_trace_lines(char out[][96], int max_lines)
 /* Stack helpers                                                       */
 /* ------------------------------------------------------------------ */
 
+/* Index of the CALL_API handler currently executing (set right before the
+ * dispatch call in the interpreter loop below), so an underflow triggered
+ * from inside an api_NNN function's pop can be attributed to it directly —
+ * without this, "[asb] stack underflow in '<script>'" gives no hint which
+ * of the 619 API handlers over-popped. -1 outside of a CALL_API dispatch
+ * (e.g. the INT_ADD/INT_SUB opcodes have their own inline underflow checks
+ * and don't go through here). */
+static int32_t s_asb_current_api_index = -1;
+
 int32_t asb_pop_int(asb_script_t *s)
 {
     if (s->stack_top <= 0) {
-        fprintf(stderr, "[asb] stack underflow in '%s'\n", s->name ? s->name : "?");
+        fprintf(stderr, "[asb] stack underflow in '%s' (API[%d])\n",
+                s->name ? s->name : "?", s_asb_current_api_index);
         return 0;
     }
     return (int32_t)(uint32_t)s->stack[--s->stack_top];
@@ -68,7 +78,8 @@ float asb_pop_float(asb_script_t *s)
 void *asb_pop_ref(asb_script_t *s)
 {
     if (s->stack_top <= 0) {
-        fprintf(stderr, "[asb] stack underflow in '%s'\n", s->name ? s->name : "?");
+        fprintf(stderr, "[asb] stack underflow in '%s' (API[%d])\n",
+                s->name ? s->name : "?", s_asb_current_api_index);
         return NULL;
     }
     return (void *)(uintptr_t)s->stack[--s->stack_top];
@@ -336,9 +347,11 @@ void asb_script_execute(asb_script_t *s)
                 fprintf(stderr, " ]\n");
             }
 #endif
-            if (arg < 619 && g_asb_api_table[arg])
+            if (arg < 619 && g_asb_api_table[arg]) {
+                s_asb_current_api_index = (int32_t)arg;
                 g_asb_api_table[arg](s);
-            else
+                s_asb_current_api_index = -1;
+            } else
                 fprintf(stderr, "[asb] CALL_API %u out of range\n", arg);
             /* If the API set sleep_remaining, yield immediately after this instr */
             if (s->sleep_remaining > 0) {

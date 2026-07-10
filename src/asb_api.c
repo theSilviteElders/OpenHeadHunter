@@ -6112,12 +6112,22 @@ static void api_549(asb_script_t *s)   /* [549] FUN_8c029bd0  ai_alert_op */
 
 static void api_550(asb_script_t *s)   /* [550] FUN_8c029bec */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c0d17f2 (same 0x8c0d1xxx
+     * cluster as batch-27's API[546]-[548]). Ground-truthed via
+     * FUN_8c029bec (todo.md's "Block 2 deep pass, batch 28" find).
+     * Correct empty shape already. */
+    (void)s;
 }
 
 static void api_551(asb_script_t *s)   /* [551] FUN_8c029c04 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c0d1be4 (same
+     * 0x8c0d1xxx cluster as API[550] above). Ground-truthed via
+     * FUN_8c029c04. Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_552(asb_script_t *s)   /* [552] FUN_8c029c34  set_goggles_visible */
@@ -6134,32 +6144,67 @@ static void api_552(asb_script_t *s)   /* [552] FUN_8c029c34  set_goggles_visibl
 
 static void api_553(asb_script_t *s)   /* [553] FUN_8c029d60 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 refs, forwards them to an untraced FUN_8c0e4208, no
+     * return value. Ground-truthed via FUN_8c029d60 (todo.md's "Block 2
+     * deep pass, batch 28" find). Pop the 2 refs (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_ref(s);
 }
 
-static void api_554(asb_script_t *s)   /* [554] FUN_8c029d90 */
+static void api_554(asb_script_t *s)   /* [554] FUN_8c029d90  spawn_typed_prop */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 floats + 1 int, forwards them to FUN_8c0e4264, which
+     * calls the confirmed real spawn function FUN_8c09934a directly
+     * with a fixed type index (_DAT_8c2d39b0), allocating a slot in its
+     * own 136-byte-stride tracking array and returning the new slot
+     * index — a generic typed-prop/decoration spawner, distinct from
+     * the enemy/actor spawn path. Ground-truthed via FUN_8c029d90. This
+     * port has no equivalent typed-prop tracking array, so pop the 5
+     * values and push a -1 "no handle" sentinel instead of leaving the
+     * stack unbalanced (previous stub did neither — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
+    asb_push_int(s, -1);
 }
 
 static void api_555(asb_script_t *s)   /* [555] FUN_8c029df4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c0e4512, no
+     * return value. Ground-truthed via FUN_8c029df4. Pop the 2 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_556(asb_script_t *s)   /* [556] FUN_8c029e24 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c0e4584, no
+     * return value. Ground-truthed via FUN_8c029e24. Pop the 2 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_557(asb_script_t *s)   /* [557] FUN_8c029e98 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 floats + 1 int, forwards them to an untraced
+     * FUN_8c0e49b8, no return value. Ground-truthed via FUN_8c029e98.
+     * Pop the correct shape (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_558(asb_script_t *s)   /* [558] FUN_8c029e54 */
 {
-    (void)s; /* stub */
+    /* DC: pops (mode, value); mode==0 forwards value to FUN_8c0e441c,
+     * else to FUN_8c0e43d8 — a bool-branched dispatch, no return value.
+     * Ground-truthed via FUN_8c029e54. Pop the 2 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_559(asb_script_t *s)   /* [559] FUN_8c029f00 */
@@ -6522,7 +6567,13 @@ static void api_568(asb_script_t *s)   /* [568] FUN_8c02a0d8 */
 
 static void api_569(asb_script_t *s)   /* [569] FUN_8c02a108 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 ints, forwards them to an untraced FUN_8c06f594, no
+     * return value. Ground-truthed via FUN_8c02a108 (todo.md's "Block 2
+     * deep pass, batch 28" find). Pop the 3 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_570(asb_script_t *s)   /* [570] FUN_8c02a144 */
@@ -6530,7 +6581,11 @@ static void api_570(asb_script_t *s)   /* [570] FUN_8c02a144 */
 
 static void api_571(asb_script_t *s)   /* [571] FUN_8c02a174 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c06ef70, no
+     * return value. Ground-truthed via FUN_8c02a174. Pop the 2 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_572(asb_script_t *s)   /* [572] FUN_8c02a1a4 */
@@ -6541,27 +6596,63 @@ static void api_573(asb_script_t *s)   /* [573] FUN_8c02a1cc */
 
 static void api_574(asb_script_t *s)   /* [574] FUN_8c02a1fc */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats + 1 ref, resolves the ref through the same
+     * named-resource table (FUN_8c0a1c68(&DAT_8c24fa04, ref)) already
+     * found for the batch-24 decal/effect spawn pair (API[481]/[482]) —
+     * a third, undistinguished operation on that table — then forwards
+     * to FUN_8c07ab84, no return value. Ground-truthed via FUN_8c02a1fc
+     * (todo.md's "Block 2 deep pass, batch 28" find). That table isn't
+     * modeled on this port, so pop the 4 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_ref(s);
 }
 
 static void api_575(asb_script_t *s)   /* [575] FUN_8c02a5c0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int; if nonzero, either inits (FUN_8c0cace2, API[410]'s
+     * target) or per-frame-updates (FUN_8c0cada8, API[411]'s target)
+     * all 9 physics slots on the *player object handle* itself
+     * (_DAT_8c2e1a38 + 0x188, same 0xa4-byte stride as API[410]/[411]'s
+     * bike wheel array) — revises the batch-22 finding from "2 wheels"
+     * to a 9-point suspension/contact-physics model, worth reconciling
+     * before implementing either. Ground-truthed via FUN_8c02a5c0
+     * (todo.md's "Block 2 deep pass, batch 28" find). No such physics
+     * model exists on this port, so pop the value to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_576(asb_script_t *s)   /* [576] FUN_8c02a25c */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c071d88, no
+     * return value. Ground-truthed via FUN_8c02a25c. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_577(asb_script_t *s)   /* [577] FUN_8c02a284 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c071de8, no
+     * return value. Ground-truthed via FUN_8c02a284. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_578(asb_script_t *s)   /* [578] FUN_8c02a2ac */
 {
-    (void)s; /* stub */
+    /* DC: pops int, float, float, int (4 total, in that call order),
+     * forwards them to an untraced FUN_8c071e50, no return value.
+     * Ground-truthed via FUN_8c02a2ac. Pop the correct shape (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_579(asb_script_t *s)   /* [579] FUN_8c02a304 */

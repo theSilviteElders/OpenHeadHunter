@@ -2759,7 +2759,16 @@ static void api_209(asb_script_t *s)   /* [209] FUN_8c024bfa  load_resource */
 
 static void api_210(asb_script_t *s)   /* [210] FUN_8c024c1c */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats, scales each by a fixed constant, and writes them
+     * into _DAT_8c2e167c/1680/1684 — the same 3-vector also written
+     * internally by FUN_8c044854 (a 10-iteration IK/ragdoll physics
+     * solver) for the "currently tracked" object — likely a debug/
+     * scripted override for that solver's target. Ground-truthed via
+     * FUN_8c024c1c (todo.md's "Block 1 tail cleanup" find). No IK/
+     * ragdoll solver exists on this port, so pop the 3 values to keep
+     * the stack balanced (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
 /* Backs the API[211]/[212] get/set pair. Degrees, matching the config
@@ -2781,17 +2790,42 @@ static void api_212(asb_script_t *s)   /* [212] FUN_8c024c8a  get_cam_fov */
 
 static void api_213(asb_script_t *s)   /* [213] FUN_8c024cd0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, sets DAT_8c14883c (via FUN_8c02fe3c/FUN_8c02fe40),
+     * gating a Counter30-font numeric HUD digit renderer that only draws
+     * when that flag is set *and* the current game mode is 6 — plausibly
+     * a lap-counter/score toggle for the bike minigame. Ground-truthed
+     * via FUN_8c024cd0 (todo.md's "Block 1 tail cleanup" find). No bike-
+     * minigame HUD exists on this port, so pop the value to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_214(asb_script_t *s)   /* [214] FUN_8c024cb0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float, writes it into an isolated global
+     * (_DAT_8c2e169c) with no other reader anywhere in the corpus —
+     * write-only, purpose unclear. Ground-truthed via FUN_8c024cb0.
+     * Pop the value (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s);
 }
 
-static void api_215(asb_script_t *s)   /* [215] FUN_8c024d00 */
+static void api_215(asb_script_t *s)   /* [215] FUN_8c024d00  init_bike_vehicle */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (object ref), forwards it into
+     * FUN_8c0caad8 -> FUN_8c0f9654(obj, &DAT_8c2e156c) — the concrete
+     * bike/motorcycle vehicle initializer, entry point of the
+     * "Race_Setup"/"Bike_RSCHECK" racing minigame: sets up 8 surface-
+     * dependent particle emitters, resolves 10 named sub-object bones
+     * (Breaklight/Headlight halos, fenders, wheels, Handle), and writes
+     * a block of vehicle physics tuning constants. Ground-truthed via
+     * FUN_8c024d00 (todo.md's "Block 1 tail cleanup" find). No vehicle/
+     * bike subsystem exists on this port — building one is a dedicated
+     * future project, not a quick win — so pop the ref to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_216(asb_script_t *s)   /* [216] FUN_8c024d28 */
@@ -2816,7 +2850,17 @@ static void api_217(asb_script_t *s)   /* [217] FUN_8c024d88 */
 
 static void api_219(asb_script_t *s)   /* [219] FUN_8c024de8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 floats + 1 int, appends an (x, y, id) triple to
+     * parallel global arrays via a running counter (DAT_8c148cb4) —
+     * generic point-registration primitive (candidate: waypoint/marker
+     * registration, purpose unclear). Ground-truthed via FUN_8c024de8
+     * (todo.md's "Block 1 tail cleanup" find). That registry isn't
+     * modeled on this port, so pop the 3 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_220(asb_script_t *s)   /* [220] FUN_8c024ea4 */
@@ -2827,12 +2871,26 @@ static void api_221(asb_script_t *s)   /* [221] FUN_8c024f18 */
 
 static void api_222(asb_script_t *s)   /* [222] FUN_8c024fe8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c08e704, no
+     * return value. Ground-truthed via FUN_8c024fe8. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.);
+     * FUN_8c08e704's effect not implemented. */
+    asb_pop_int(s);
 }
 
-static void api_223(asb_script_t *s)   /* [223] FUN_8c024f8c */
+static void api_223(asb_script_t *s)   /* [223] FUN_8c024f8c  get_current_game_mode */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c073980(), then pushes DAT_8c14b61c, the mode
+     * index set by FUN_8c073904(mode) (which also loads a per-mode
+     * 3-float config triple). Ground-truthed via FUN_8c024f8c (todo.md's
+     * "Block 1 tail cleanup" find). This port has no game-mode tracker
+     * distinct from g_asb_game_state (the scene flag read/written by
+     * API[142]/[143], a different DC global) and FUN_8c073904's setter
+     * isn't wired to any implemented API here, so push a 0 "default
+     * mode" sentinel instead of leaving the stack unbalanced (previous
+     * stub pushed nothing — same bug class as API[397] etc.). */
+    asb_push_int(s, 0);
 }
 
 static void api_224(asb_script_t *s)   /* [224] FUN_8c024fb4 */

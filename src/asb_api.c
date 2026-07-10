@@ -1700,12 +1700,28 @@ static void api_102(asb_script_t *s)   /* [102] FUN_8c022c14 */
 
 static void api_103(asb_script_t *s)   /* [103] FUN_8c0230b4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c03a368, no
+     * return value. Ground-truthed via FUN_8c0230b4. Pop the correct
+     * count (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_104(asb_script_t *s)   /* [104] FUN_8c0230e4 */
+static void api_104(asb_script_t *s)   /* [104] FUN_8c0230e4  register_named_resource */
 {
-    (void)s; /* stub */
+    /* DC: pops (dir_ref, name_ref, slot_index), resolves the named
+     * resource via the already-known FUN_8c0a1914(dir,name), and stores
+     * the result plus a "loaded" flag into two parallel 0x34-byte-stride
+     * tables (DAT_8c148938/DAT_8c148928) indexed by slot_index — a
+     * generic named-resource registration slot (candidates: camera path,
+     * subtitle/dialogue table, named trigger — not resolved). Ground-
+     * truthed via FUN_8c0230e4 (todo.md's "Deep re-pass 6" find). Those
+     * tables aren't modeled on this port, so pop the 3 values to keep
+     * the stack balanced (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+    asb_pop_int(s);
 }
 
 static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_obj_flag */
@@ -1716,17 +1732,32 @@ static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_obj_flag */
 
 static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 2 ints, forwards them to an untraced
+     * FUN_8c03a28a, no return value. Ground-truthed via FUN_8c0231a0.
+     * Pop the correct shape (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_107(asb_script_t *s)   /* [107] FUN_8c0231e0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 1 ref, forwards them to an untraced
+     * FUN_8c03ab34, no return value. Ground-truthed via FUN_8c0231e0.
+     * Pop the correct shape (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_ref(s);
 }
 
 static void api_108(asb_script_t *s)   /* [108] FUN_8c023214 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into FUN_8c049270, which cross-confirms the
+     * already-documented HUD skill-point-counter spawn finding (no new
+     * info). Ground-truthed via FUN_8c023214. Correct empty shape
+     * already. */
+    (void)s;
 }
 
 static void api_109(asb_script_t *s)   /* [109] FUN_8c023228  get_env_value */
@@ -1800,12 +1831,29 @@ static void api_118(asb_script_t *s)   /* [118] FUN_8c022e8c */
 
 static void api_119(asb_script_t *s)   /* [119] FUN_8c022ed0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 floats + 1 object ref; sets a flag at obj+0x78, marks
+     * an entry in an external table indexed via obj+0x338, then appends
+     * the 4 floats into a 16-byte-stride array at obj+0x80 (counter at
+     * obj+0x1c0) — one of two parallel per-object effect-marker queues
+     * (candidates: blood-decal points vs. bullet-impact points; twin
+     * sibling is API[120] below). Ground-truthed via FUN_8c022ed0
+     * (todo.md's "Deep re-pass 6" find). None of those DC-only fields
+     * are modeled on this port's GameObject, so pop the 5 values to keep
+     * the stack balanced (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_120(asb_script_t *s)   /* [120] FUN_8c022f78 */
 {
-    (void)s; /* stub */
+    /* DC: byte-identical to API[119] above except it writes into the
+     * second marker array (obj+0x120, counter at obj+0x1c4) — the twin
+     * sibling of the same effect-marker pair. Ground-truthed via
+     * FUN_8c022f78. Pop the 5 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_121(asb_script_t *s)   /* [121] FUN_8c023020 */

@@ -1263,12 +1263,29 @@ static void api_073(asb_script_t *s)   /* [ 73] FUN_8c02245c */
 
 static void api_074(asb_script_t *s)   /* [ 74] FUN_8c0223f8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, then calls FUN_8c0dc18a(0, popped) — the exact same
+     * call shape as API[76]/`push_null` (FUN_8c022466: `FUN_8c0dc18a(0,
+     * param_1)`), whose already-verified-correct implementation is
+     * `push_int(0)`. FUN_8c0dc18a only has 1 real parameter, so the "0"
+     * is the genuine pushed value and the popped int is discarded — this
+     * corrects an earlier, less rigorous reading (todo.md's "growable
+     * buffer/queue-id" guess for this cluster): `_DAT_8c2cf048` is just
+     * the calling script's own VM stack-top pointer, the same one every
+     * push_int call writes through, not a separate mystery queue.
+     * Ground-truthed via FUN_8c0223f8 cross-checked against FUN_8c022466. */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_075(asb_script_t *s)   /* [ 75] FUN_8c022420 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, then calls FUN_8c0dc1a8(0, popped) — same "(0, X)"
+     * shape as API[74] above. FUN_8c0dc1a8's single-precision (FPSCR_SZ==0)
+     * path pushes only its first argument, i.e. the literal 0, discarding
+     * the popped int — same conclusion as API[74]. Ground-truthed via
+     * FUN_8c022420/FUN_8c0dc1a8. */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_076(asb_script_t *s)   /* [ 76] FUN_8c022466  push_null */
@@ -1291,12 +1308,21 @@ static void api_078(asb_script_t *s)   /* [ 78] FUN_8c0224b0 */
 
 static void api_079(asb_script_t *s)   /* [ 79] FUN_8c0224e0 */
 {
-    (void)s; /* stub */
+    /* DC: pop_float -> FUN_8c124170 -> push_float(result), byte-identical
+     * control-flow shape to the already-implemented API[77]/[78]
+     * (FUN_8c022480/FUN_8c0224b0) — same unresolved sub-call pattern, same
+     * 0.0f placeholder choice for consistency. Ground-truthed via
+     * FUN_8c0224e0. */
+    asb_pop_float(s);
+    asb_push_float(s, 0.0f);
 }
 
 static void api_080(asb_script_t *s)   /* [ 80] FUN_8c022510 */
 {
-    (void)s; /* stub */
+    /* DC: pop_float -> FUN_8c124210 -> push_float(result), same shape as
+     * API[77]/[78]/[79] above. Ground-truthed via FUN_8c022510. */
+    asb_pop_float(s);
+    asb_push_float(s, 0.0f);
 }
 
 static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540 */

@@ -575,6 +575,21 @@ static asb_manager_t *g_asb_manager = NULL;
 void asb_set_manager(asb_manager_t *m) { g_asb_manager = m; }
 asb_manager_t *asb_get_manager(void) { return g_asb_manager; }
 
+/* Reverse lookup: find which slot in g_asb_manager->scripts[] a running
+ * script's own asb_script_t* occupies. Needed by API[15]/link_script,
+ * whose ground truth (FUN_8c021598) stores the DC's own incoming
+ * CALL_API argument (the calling script's pointer — the same value every
+ * one-arg CALL_API target receives, confirmed via FUN_8c0dc278's case 7)
+ * directly into the target object's linked_scripts[] slot, i.e. it
+ * self-links the calling script rather than popping a second operand. */
+static int asb_find_script_slot(const asb_script_t *s)
+{
+    if (!g_asb_manager || !s) return -1;
+    for (int i = 0; i < g_asb_manager->count; i++)
+        if (g_asb_manager->scripts[i] == s) return i;
+    return -1;
+}
+
 /* "Current script" slot globals used by fire_event's -1/-3 special targets
  * (DC: DAT_8c151dec / DAT_8c151de4, ground-truthed via FUN_8c023d80). Stored
  * as an index into g_asb_manager->scripts[] — the same convention already
@@ -807,16 +822,26 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z
 
 static void api_015(asb_script_t *s)   /* [ 15] FUN_8c021598  link_script */
 {
-    /* Pop order: script slot (pushed second), then the object handle. */
-    int script_slot = asb_pop_int(s);
-    int handle       = asb_pop_int(s);
+    /* Corrected via this session's automated pop/push audit
+     * (tools/pop_push_audit.py) plus a direct re-read of FUN_8c021598:
+     * it pops exactly ONE value (the object handle, via FUN_8c0dc150) —
+     * not two. The second field it writes into linked_scripts[] is the
+     * DC's own incoming CALL_API argument, i.e. the CALLING script's own
+     * pointer (every one-arg CALL_API target receives this — confirmed
+     * via FUN_8c0dc278's case 7 dispatch). So link_script self-links the
+     * currently-running script to the target object; it does not take an
+     * explicit second "which script" operand. The previous implementation
+     * popped a second (nonexistent) "script_slot" argument — a real
+     * stack-imbalance bug, not just a semantic one, since it consumed a
+     * value the calling script never pushed. */
+    int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
     if (!obj) return;
     if (obj->linked_script_count >= 5) {
         fprintf(stderr, "[asb] Too many scripts linked to one object\n");
         return;
     }
-    obj->linked_scripts[obj->linked_script_count++] = script_slot;
+    obj->linked_scripts[obj->linked_script_count++] = asb_find_script_slot(s);
     obj->state_machine = 0x35;
 }
 
@@ -1180,8 +1205,13 @@ static void api_044(asb_script_t *s)   /* [ 44] FUN_8c021d38 */
 
 static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c  pause_animated_texture */
 {
-    (void)s; /* stub — see todo.md "animated texture" finding: needs a per-object
-              * animated-surface list this port's AOB/ASW parsers don't build yet. */
+    /* DC: pops 1 int (handle), forwards to FUN_8c112fc4. Ground-truthed
+     * via FUN_8c021d7c. Stack-imbalance fix (previous stub popped
+     * nothing — same bug class as API[397] etc.) — see todo.md "animated
+     * texture" finding for why the actual pause behavior isn't
+     * implemented (needs a per-object animated-surface list this port's
+     * AOB/ASW parsers don't build yet). */
+    asb_pop_int(s);
 }
 
 static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  start_animated_texture(hold_delay) */
@@ -3556,14 +3586,15 @@ static void api_281(asb_script_t *s)   /* [281] FUN_8c026a3c */
 
 static void api_282(asb_script_t *s)   /* [282] FUN_8c0262c4 */
 {
-    /* DC: pops 1 int + 1 ref + 3 ints + 1 ref (7 total), forwards them
-     * to an untraced FUN_8c0e79ba, temporarily zeroing/restoring 2
-     * unrelated globals around the call. Ground-truthed via
-     * FUN_8c0262c4. Pop the correct shape (previous stub popped nothing
-     * — same bug class as API[397] etc.). */
+    /* DC: pops 1 int + 1 ref + 4 ints + 1 ref (7 total — re-counted via
+     * this session's automated pop/push audit, tools/pop_push_audit.py;
+     * the original 6-pop implementation undercounted the middle int
+     * group by one), forwards them to an untraced FUN_8c0e79ba,
+     * temporarily zeroing/restoring 2 unrelated globals around the
+     * call. Ground-truthed via FUN_8c0262c4. */
     asb_pop_int(s);
     asb_pop_ref(s);
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_pop_ref(s);
 }
 
@@ -4235,18 +4266,22 @@ static void api_362(asb_script_t *s)   /* [362] FUN_8c027404 */
 
 static void api_363(asb_script_t *s)   /* [363] FUN_8c027508 */
 {
-    /* DC: pops 1 float, forwards it to FUN_8c02e488 (same VMU save-
-     * state cluster). Ground-truthed via FUN_8c027508. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 float then 1 int (2 total — re-counted via this
+     * session's automated pop/push audit, tools/pop_push_audit.py; the
+     * original implementation only popped the float), forwards both to
+     * FUN_8c02e488 (same VMU save-state cluster). Ground-truthed via
+     * FUN_8c027508. */
     asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_364(asb_script_t *s)   /* [364] FUN_8c02753c */
 {
-    /* DC: pops 1 float, forwards it to FUN_8c02e4f8 (same VMU save-
-     * state cluster). Ground-truthed via FUN_8c02753c. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 float then 1 int (2 total — same undercount fix as
+     * API[363] above), forwards both to FUN_8c02e4f8 (same VMU save-
+     * state cluster). Ground-truthed via FUN_8c02753c. */
     asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_365(asb_script_t *s)   /* [365] FUN_8c027498  push_minus1 */
@@ -5219,7 +5254,14 @@ static void api_445(asb_script_t *s)   /* [445] FUN_8c028640  create_popup */
 
 static void api_446(asb_script_t *s)   /* [446] FUN_8c028654  subtitle_op */
 {
-    asb_pop_float(s);
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c112d44(_DAT_8c2e31c8), neither of which touches the VM
+     * stack. Ground-truthed via FUN_8c028654. Fixed a real stack-imbalance
+     * bug: the previous stub popped 1 float that the real function never
+     * consumes — an over-pop that would have desynced the script's stack
+     * (dangerous, same failure mode as the API[328]/[559] finding in
+     * todo.md, not merely cosmetic like the "pop nothing" class of bug). */
+    (void)s;
 }
 
 static void api_447(asb_script_t *s)   /* [447] FUN_8c028670  show_popup */
@@ -5307,7 +5349,15 @@ static void api_455(asb_script_t *s)   /* [455] FUN_8c0287d0 */
 
 static void api_456(asb_script_t *s)   /* [456] FUN_8c0287ee  menu_get_result */
 {
-    asb_pop_int(s);
+    /* DC: takes no VM operand — calls FUN_8c030b4c() (a genuine void(void)
+     * read of a menu-result global, DAT_8c148840) and pushes its return
+     * value via FUN_8c0dc18a. Ground-truthed via FUN_8c0287ee. Fixed a
+     * real bug: the previous stub had this exactly backwards (popped 1
+     * int, pushed nothing) — should push, not pop. That global isn't
+     * modeled on this port, so push a -1 "no result" sentinel (matches
+     * FUN_8c030b4c's own -1 "not ready" return) instead of the real
+     * value. */
+    asb_push_int(s, -1);
 }
 
 static void api_457(asb_script_t *s)   /* [457] FUN_8c028818 */
@@ -5320,7 +5370,15 @@ static void api_457(asb_script_t *s)   /* [457] FUN_8c028818 */
 
 static void api_458(asb_script_t *s)   /* [458] FUN_8c028834  menu_close */
 {
-    asb_push_int(s, 0);
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c030c0e, which touches a VMU-related global (DAT_8c148840)
+     * directly and never calls a push-helper. Ground-truthed via
+     * FUN_8c028834. Fixed a real stack-imbalance bug: the previous stub
+     * pushed an ungrounded 0 sentinel that the real function never
+     * pushes — an over-push that would desync the next opcode's stack
+     * read (same dangerous class as the API[560]/[446] over-pop fixes
+     * above, mirrored onto pushes). */
+    (void)s;
 }
 
 static void api_459(asb_script_t *s)   /* [459] FUN_8c028854 */
@@ -5334,7 +5392,13 @@ static void api_459(asb_script_t *s)   /* [459] FUN_8c028854 */
 
 static void api_460(asb_script_t *s)   /* [460] FUN_8c028868  screen_effect */
 {
-    asb_push_int(s, 0);
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c0320d8, which is a genuinely empty `{ return; }` (dead
+     * on this build, or its body was optimized away). Ground-truthed via
+     * FUN_8c028868. Fixed a real stack-imbalance bug: the previous
+     * stub's ungrounded 0 push had no basis in the decompile — same
+     * over-push bug class as API[458] above. */
+    (void)s;
 }
 
 /* ------------------------------------------------------------------ */
@@ -5643,7 +5707,13 @@ static void api_475(asb_script_t *s)   /* [475] FUN_8c028480 */
 
 static void api_476(asb_script_t *s)   /* [476] FUN_8c028494  map_op */
 {
-    asb_pop_int(s);
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into an untraced FUN_8c07fabc, which never calls a
+     * pop-helper. Ground-truthed via FUN_8c028494. Fixed a real
+     * over-pop bug: the previous stub popped 1 int the real function
+     * never consumes (same dangerous class as API[560]/[446]/[535]
+     * above). */
+    (void)s;
 }
 
 static void api_477(asb_script_t *s)   /* [477] FUN_8c0284b0 */
@@ -5738,7 +5808,15 @@ static void api_484(asb_script_t *s)   /* [484] FUN_8c028da8 */
 
 static void api_485(asb_script_t *s)   /* [485] FUN_8c028db2  set_position3d */
 {
-    asb_push_int(s, 0);
+    /* DC: pops 3 floats (x,y,z — FUN_8c0dc178 x3), forwards them to an
+     * untraced FUN_8c09b7a4 (a genuine void(void) that just zeroes a
+     * global, DAT_8c15143c — not a real position setter despite this
+     * API's inherited label; label likely stale, not re-verified here).
+     * No push at all. Ground-truthed via FUN_8c028db2. Fixed a real
+     * stack-imbalance bug: the previous stub popped nothing and pushed
+     * an ungrounded 0 — backwards on both counts (same class as the
+     * over/under pop-push fixes above). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
 static void api_486(asb_script_t *s)   /* [486] FUN_8c028c64 */
@@ -5844,7 +5922,15 @@ static void api_493(asb_script_t *s)   /* [493] FUN_8c028dec */
 
 static void api_494(asb_script_t *s)   /* [494] FUN_8c028df6  geometry_op */
 {
-    asb_push_int(s, 0);
+    /* DC: pops 3 floats then 2 ints (5 total: FUN_8c0dc178 x3, then
+     * FUN_8c0dc150 x2), forwards them to an untraced FUN_8c071150 (writes
+     * a fixed record at DAT_8c2371d8..0x1f4 — plausibly a geometry/decal
+     * placement request). No push at all. Ground-truthed via
+     * FUN_8c028df6. Fixed a real stack-imbalance bug: the previous stub
+     * popped nothing and pushed an ungrounded 0 — backwards on both
+     * counts. */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_495(asb_script_t *s)   /* [495] FUN_8c028e54  set_enemy_freeze_frames */
@@ -6140,7 +6226,17 @@ static void api_520(asb_script_t *s)   /* [520] FUN_8c0295ec */
 
 static void api_521(asb_script_t *s)   /* [521] FUN_8c029608  camera_fov_set */
 {
-    asb_push_int(s, 0);
+    /* DC: pops 1 float, forwards it to FUN_8c112676(value, &camera+0xa0),
+     * an FOV-interpolation step (reads/writes cam+0xa0/+0xa4 with a
+     * doubling/clamp pattern — looks like a smoothed "animate toward
+     * target FOV" helper, distinct from API[211]/set_cam_fov's direct
+     * set). No push. Ground-truthed via FUN_8c029608. Fixed a real
+     * stack-imbalance bug: the previous stub popped nothing and pushed
+     * an ungrounded 0 — backwards on both counts. Not behaviorally
+     * implemented (this port's camera doesn't have the two-field
+     * current/target smoothing state FUN_8c112676 operates on beyond
+     * what API[211] already models via Camera.target_fov). */
+    asb_pop_float(s);
 }
 
 static void api_522(asb_script_t *s)   /* [522] FUN_8c02963c */
@@ -6266,8 +6362,16 @@ static void api_534(asb_script_t *s)   /* [534] FUN_8c02994c */
 
 static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  net_op */
 {
-    asb_pop_ref(s);
-    asb_pop_ref(s);
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c016cec, a genuine void(void) that only touches
+     * globals (fog-adjacent floats gated by DAT_8c149f5c, the same
+     * "cutscene playing" flag documented elsewhere) — confirmed zero
+     * pop/push-helper calls anywhere in its body, so "net_op" is
+     * certainly a mislabel too (not re-derived here). Ground-truthed via
+     * FUN_8c029964. Fixed a real over-pop bug: the previous stub popped
+     * 2 refs the real function never consumes — dangerous, same class
+     * as the API[560]/[446]/[476] over-pop fixes above. */
+    (void)s;
 }
 
 static void api_536(asb_script_t *s)   /* [536] FUN_8c029984 */
@@ -6359,7 +6463,13 @@ static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
 
 static void api_543(asb_script_t *s)   /* [543] FUN_8c029aaa  enemy_op */
 {
-    asb_pop_int(s);
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into an untraced FUN_8c0b6a40, confirmed zero pop/push-
+     * helper calls anywhere in its body. Ground-truthed via
+     * FUN_8c029aaa. Fixed a real over-pop bug: the previous stub
+     * popped 1 int the real function never consumes — same class as
+     * the API[560]/[446]/[476]/[535] over-pop fixes above. */
+    (void)s;
 }
 
 static void api_544(asb_script_t *s)   /* [544] FUN_8c029acc  is_spider_part */
@@ -6504,11 +6614,12 @@ static void api_556(asb_script_t *s)   /* [556] FUN_8c029e24 */
 
 static void api_557(asb_script_t *s)   /* [557] FUN_8c029e98 */
 {
-    /* DC: pops 4 floats + 1 int, forwards them to an untraced
-     * FUN_8c0e49b8, no return value. Ground-truthed via FUN_8c029e98.
-     * Pop the correct shape (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    /* DC: pops 5 floats + 1 int (6 total — re-counted via this session's
+     * automated pop/push audit, tools/pop_push_audit.py; the original
+     * implementation undercounted the floats by one), forwards them to
+     * an untraced FUN_8c0e49b8, no return value. Ground-truthed via
+     * FUN_8c029e98. */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s);
 }
 
@@ -6527,8 +6638,21 @@ static void api_559(asb_script_t *s)   /* [559] FUN_8c029f00 */
 
 static void api_560(asb_script_t *s)   /* [560] FUN_8c029f1e  audio_3d_op */
 {
-    asb_pop_float(s); asb_pop_float(s);
-    asb_pop_ref(s);
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c08e970, which loads an "intermission" resource
+     * pair and pokes some UI/state globals (_DAT_8c2461c4 etc.) —
+     * nothing audio-related at all, so "audio_3d_op" is very likely
+     * another mislabel from the same unverified early pass flagged
+     * repeatedly elsewhere in this file (not re-derived here). Zero
+     * pop/push-helper calls in either function. Ground-truthed via
+     * FUN_8c029f1e. Fixed a real, dangerous over-pop bug: the previous
+     * stub popped 3 values (2 floats + 1 ref) that were never pushed by
+     * the calling script — exactly the kind of bug this session's
+     * automated pop/push-count audit (see tools/pop_push_audit.py) was
+     * built to catch systematically, after the debug-overlay script
+     * trace first caught the same bug class live in API[328]/[559]
+     * (todo.md's stack-underflow root-cause finding). */
+    (void)s;
 }
 
 static void api_561(asb_script_t *s)   /* [561] FUN_8c029f40 */
@@ -6967,11 +7091,13 @@ static void api_577(asb_script_t *s)   /* [577] FUN_8c02a284 */
 
 static void api_578(asb_script_t *s)   /* [578] FUN_8c02a2ac */
 {
-    /* DC: pops int, float, float, int (4 total, in that call order),
-     * forwards them to an untraced FUN_8c071e50, no return value.
-     * Ground-truthed via FUN_8c02a2ac. Pop the correct shape (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops int, float, float, float, int (5 total, in that call
+     * order — re-counted via this session's automated pop/push audit,
+     * tools/pop_push_audit.py; the original implementation undercounted
+     * the float run by one), forwards them to an untraced FUN_8c071e50,
+     * no return value. Ground-truthed via FUN_8c02a2ac. */
     asb_pop_int(s);
+    asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);
@@ -6979,12 +7105,14 @@ static void api_578(asb_script_t *s)   /* [578] FUN_8c02a2ac */
 
 static void api_579(asb_script_t *s)   /* [579] FUN_8c02a304 */
 {
-    /* DC: pops 3 floats + 1 int, forwards them to an untraced
-     * FUN_8c071ea4 (sibling of the batch-28 0x8c071xxx cluster,
-     * API[576]-[578]). Ground-truthed via FUN_8c02a304 (todo.md's
-     * "Block 2 deep pass, batch 29" find — final batch, 256/256 Block 2
-     * stubs processed). Pop the correct shape (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
+    /* DC: pops 4 floats + 1 int (5 total — re-counted via this session's
+     * automated pop/push audit, tools/pop_push_audit.py; the original
+     * implementation undercounted the floats by one), forwards them to
+     * an untraced FUN_8c071ea4 (sibling of the batch-28 0x8c071xxx
+     * cluster, API[576]-[578]). Ground-truthed via FUN_8c02a304
+     * (todo.md's "Block 2 deep pass, batch 29" find — final batch,
+     * 256/256 Block 2 stubs processed). */
+    asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
@@ -7024,7 +7152,15 @@ static void api_582(asb_script_t *s)   /* [582] FUN_8c02a3cc */
 
 static void api_583(asb_script_t *s)   /* [583] FUN_8c02a3e0  quest_get */
 {
-    asb_pop_int(s);
+    /* DC: takes no VM operand — calls FUN_8c0c333a() (a genuine
+     * void(void) that pokes some globals and returns 0 or 1 via C
+     * return) and pushes that return value via FUN_8c0dc18a. Ground-
+     * truthed via FUN_8c02a3e0. Fixed a real bug: the previous stub had
+     * this exactly backwards (popped 1 int, pushed nothing) — same
+     * "pop vs. push swapped" class as API[456]/menu_get_result above.
+     * Push a 0 placeholder (real value needs FUN_8c0c333a's untraced
+     * globals, not modeled here). */
+    asb_push_int(s, 0);
 }
 
 static void api_584(asb_script_t *s)   /* [584] FUN_8c02a408 */
@@ -7112,7 +7248,13 @@ static void api_592(asb_script_t *s)   /* [592] FUN_8c02a8ec */
 
 static void api_593(asb_script_t *s)   /* [593] FUN_8c02a90a  trigger_op */
 {
-    asb_pop_int(s);
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into an untraced FUN_8c0f0050, confirmed zero pop/push-
+     * helper calls anywhere in its body. Ground-truthed via
+     * FUN_8c02a90a. Fixed a real over-pop bug: the previous stub
+     * popped 1 int the real function never consumes — same class as
+     * the API[560]/[446]/[476]/[535]/[543] over-pop fixes above. */
+    (void)s;
 }
 
 static void api_594(asb_script_t *s)   /* [594] FUN_8c02a92c */

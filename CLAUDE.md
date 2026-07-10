@@ -55,11 +55,10 @@ Two binaries share most of the source:
 **`aob_viewer`** (`sdk/external/aob_viewer/`) — standalone AOB inspector. Independent of `src/` and `sdk/impl/`. Supports three header formats: no-header (tag stream at byte 0), standard DOWM, and DOWMAP01 (363-entry offset table). Has its own parser (`aob_parser.c`), renderer, and GLSL shaders.
 
 `aob_model_t` (in `aob_parser.h`) carries:
-- `all_vertices[]` / `all_indices[]` — flat merged geometry
-- `draw_verts[]` / `draw_indices[]` — UV-expanded path built from POIN + UVVE via DL_B hints (used for rendering when `n_draw_verts > 0`)
-- `seam_vertex_map[512]` — OOB SIND index → base vertex index (same XYZ, different UV)
-- `seam_hints_dl[]` / `seam_hints_sind[]` / `seam_hints_dlb[]` — working storage for DL parsing; cleared after `build_seam_map()`
+- `all_vertices[]` / `all_indices[]` — flat merged geometry (POIN positions only, UV=0; fallback path used only when a model has no UV data at all)
+- `draw_verts[]` / `draw_indices[]` — UV-expanded geometry built by `build_draw_verts()` directly from each SIND corner's own `(vertex_idx, uv_idx, argb_idx)` triple (used for rendering when `n_draw_verts > 0`; this is the normal path for any textured model)
 - `uv_table[4096][2]` — raw UVVE UV coordinates
+- **Retracted, no longer exists**: `seam_vertex_map[512]`/`seam_hints_dl[]`/`seam_hints_sind[]`/`seam_hints_dlb[]`/`build_seam_map()` — an earlier, more complicated seam-reconstruction approach (OOB SIND index → separate DL-section lookup) that's been fully superseded (see the SIND invariant below) and removed from the source; if you see these names in old session notes, they're stale.
 
 ## Critical Invariants
 
@@ -71,7 +70,7 @@ Two binaries share most of the source:
 
 **TREE tag** — first u16 is the **child count**, not a bone slot. TREE itself does not create a node. The embedded CHLD/3DTM sub-tags are found naturally by the flat parser.
 
-**SIND indices are absolute** — they reference the global vertex buffer across all OBJS in the file, not local to each OBJS group. SIND indices ≥ POIN count are UV-seam duplicates: a DL section after SIND maps them back to a base vertex (same XYZ, different UV). This is resolved by `seam_vertex_map[]` in `aob_model_t` and `build_seam_map()` in the aob_viewer parser.
+**SIND is a triple stream, not a flat index list** — ground truth: decompiled `FUN_8c0b935c` (the real SURF/SIND reader) confirms each SIND "point" (strip corner) is an independent `(vertex_idx, uv_idx, argb_idx)` u16 triple, not a single vertex index. `vertex_idx` is local to the owning object's own POIN range (rebased to a global index in a post-parse pass, since SIND commonly precedes its own object's POIN in the file). This single finding retired the earlier, more complicated "OOB SIND index = UV-seam duplicate, resolved via a separate DL section" model (`seam_vertex_map`/`build_seam_map`, now removed) — a seam vertex just naturally gets its own `(vertex_idx, uv_idx, argb_idx)` triple with a different `uv_idx`, no special-casing needed. Implemented identically in both parsers: `sdk/external/aob_viewer/aob_parser.c`'s `build_draw_verts()` and `src/aob_loader.c` (search either for `FUN_8c0b935c`).
 
 **POIN vertex stride** — always stride 12 (3 floats: x,y,z), unconditionally. Ground truth: decompiled `FUN_8c0b8a06` (the shared reader for POIN/NVER/BPNT/VERT) reads exactly `count * 0xc` bytes with no mode branching at all. The previous claim here (stride 16, "w padding") was itself the bug — retracted after hand-decoding JACKHALFACTION.AOB's body mesh byte-for-byte; see `AGENTS.md`'s "Vertex format (POIN)" section for the full writeup.
 
@@ -85,7 +84,7 @@ Two binaries share most of the source:
 ## Outstanding Work
 
 `todo.md` has full roadmap. Active gaps:
-- UV-seam vertex deduplication: SIND OOB indices → DL section analysis → UV-correct positions (`seam_vertex_map` + DL hints implemented in aob_viewer; `draw_verts` UV-expanded path partially built)
+- ~~UV-seam vertex deduplication~~ **STALE, corrected (2026-07)**: fully resolved, not partial — see the corrected SIND invariant above. `build_draw_verts()` handles every seam case via SIND's own per-corner UV index, no separate DL-section pass needed.
 - ~~UV coordinates not yet wired to GL rendering~~ **STALE, corrected (2026-07)**: this is already fully implemented — `renderer.c`'s fallback draw path uploads `draw_verts`' UV attribute (attrib slot 1) into the VBO, loads a PVR texture per `surf_range`, and sets `uHasTexture` dynamically per draw call based on whether that range has a bound texture ID. Verified visually, not just by reading the wiring: `./aob_viewer assets/HERO/OBJECT/JACK/JACKHALFACTION.AOB --save` produces a real texture-mapped render (fabric/skin patterns visible on the body mesh), not flat colours.
 - ~~BSPG sub-section parser (27-entry dispatch from `FUN_8c0bdd40`...)~~ **STALE, corrected**: the real collision pipeline (`bspg_parse`/`FUN_8c0bbaa0` + BSPT/GBSP) was already implemented and is rendering solid+wireframe collision geometry; `FUN_8c0bdd40`-based `bspg_parse_subobj_stream()` is dead code, never called. The actual remaining collision gap is response/physics (BSP tree queries for gameplay, not parsing) — see `todo.md` Phase 5
 - ASB script VM is implemented and wired into the per-frame loop (33 opcodes, 619 `CALL_API` stubs), but most stubs are no-ops. API[88]/[601]/[41] were previously mislabeled "spawn_object"/anim-play/"play_sound" from their table position alone — ground-truthed via Ghidra and corrected: API[88] is actually an object-*type* animation-clip preloader (now implemented: resolves+parses the referenced `.aoa`/`.aia` from the current AHF, see `asb_api.c`'s `api_088`), API[601] is a HUD/menu index store (unrelated to animation), API[41] cancels entries in a generic job queue (unrelated to audio). API[368] plus siblings 370/371/372 all write into the same fixed-stride record table — traced deep enough (full 619/619 Ghidra coverage, see `scripts/ForceAsbApiFunctions.java`) to find that table is actually a 16-voice priority-based **3D sound-emitter** system feeding a confirmed real `acDigiSetPan`/`acDigiRequestEvent` call, not object spawning — meaning these four are likely the real script→audio bindings, not script→spawn. This isn't yet reconciled with `asb_api.c`'s existing `api_368`/`spawn_npc_at`, which treats it as an NPC spawn and empirically produces sane enemy placement — see `todo.md` Phase 4 before changing that code

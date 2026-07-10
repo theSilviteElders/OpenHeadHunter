@@ -2489,9 +2489,18 @@ static void api_262(asb_script_t *s)   /* [262] FUN_8c025d34 */
     (void)s; /* stub */
 }
 
-static void api_263(asb_script_t *s)   /* [263] FUN_8c025d60 */
+static void api_263(asb_script_t *s)   /* [263] FUN_8c025d60  get_player_lighting_handle */
 {
-    (void)s; /* stub */
+    /* DC: pushes *(int*)(player_obj + 0x1ec), a per-object dynamic-lighting
+     * handle (same field already documented on enemy records). Pops
+     * nothing. Ground-truthed via FUN_8c025d60. This port's renderer has no
+     * per-object dynamic-light concept (kamui2.c only does a single global
+     * directional light, see the `H` key), so there is no real handle to
+     * return — push a sentinel "no handle" value instead of leaving the
+     * stack unbalanced (the previous stub neither popped nor pushed,
+     * corrupting whatever the caller does with the missing return value —
+     * same stack-imbalance bug class as API[397]/[399]/[415]/[444]/[490]). */
+    asb_push_int(s, -1);
 }
 
 static void api_264(asb_script_t *s)   /* [264] FUN_8c025d7c  get_flag_inv */
@@ -2569,19 +2578,38 @@ static void api_275(asb_script_t *s)   /* [275] FUN_8c026218 */
     asb_pop_int(s);
 }
 
-static void api_276(asb_script_t *s)   /* [276] FUN_8c026248 */
+static void api_276(asb_script_t *s)   /* [276] FUN_8c026248  create_script_instance */
 {
-    (void)s; /* stub */
+    /* DC: pops one ref, allocates a fresh 0xf8-byte "script instance" record
+     * (+ a 0x1c-byte sub-record) into the global slot DAT_8c151ddc, and runs
+     * an unidentified init (`FUN_8c0b7ebc`) on it using the popped ref.
+     * Ground-truthed via FUN_8c026248/FUN_8c0dc000. This is a distinct
+     * concept from this port's asb_script_t/asb_manager_t (no allocator,
+     * consumer, or record layout for it has been traced), so a real
+     * implementation isn't scoped here — pop the ref to keep the VM stack
+     * balanced (the previous stub popped nothing, a stack-imbalance bug of
+     * the same class fixed for API[397]/[399]/[415]/[444]/[490]/[263]). */
+    asb_pop_ref(s);
 }
 
-static void api_277(asb_script_t *s)   /* [277] FUN_8c026270 */
+static void api_277(asb_script_t *s)   /* [277] FUN_8c026270  activate_script_instance */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to `FUN_8c0dafb0`, then sets the
+     * activate flag (field 0) of the DAT_8c151ddc record created by
+     * API[276] to 1. Ground-truthed via FUN_8c026270. Same missing-
+     * subsystem situation as API[276] above — pop the 2 ints to keep the
+     * stack balanced without inventing the record/flag state. */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
-static void api_278(asb_script_t *s)   /* [278] FUN_8c0262ac */
+static void api_278(asb_script_t *s)   /* [278] FUN_8c0262ac  deactivate_script_instance */
 {
-    (void)s; /* stub */
+    /* DC: no args, no return — sets the DAT_8c151ddc record's activate flag
+     * to 0 (the API[277] counterpart). Ground-truthed via FUN_8c0262ac.
+     * Correct no-op shape already (nothing to pop/push); label added for
+     * documentation, same missing-subsystem note as API[276]/[277]. */
+    (void)s;
 }
 
 static void api_279(asb_script_t *s)   /* [279] FUN_8c0269c8 */

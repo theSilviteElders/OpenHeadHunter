@@ -5908,7 +5908,12 @@ static void api_527(asb_script_t *s)   /* [527] FUN_8c02982c */
 
 static void api_528(asb_script_t *s)   /* [528] FUN_8c029860 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c04bee8, pushes 1
+     * int result. Ground-truthed via FUN_8c029860 (todo.md's "Block 2
+     * deep pass, batch 27" find). Pop the value and push a 0 sentinel
+     * (previous stub did neither — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_529(asb_script_t *s)   /* [529] FUN_8c029894 */
@@ -5936,7 +5941,12 @@ static void api_533(asb_script_t *s)   /* [533] FUN_8c02991c  bool_notify */
 
 static void api_534(asb_script_t *s)   /* [534] FUN_8c02994c */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — pushes a global (DAT_8c147b40) directly,
+     * a plain getter (global not otherwise identified). Ground-truthed
+     * via FUN_8c02994c. That global isn't modeled on this port, so push
+     * a 0 sentinel (previous stub pushed nothing — same bug class as
+     * API[397] etc.). */
+    asb_push_int(s, 0);
 }
 
 static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  net_op */
@@ -5947,7 +5957,12 @@ static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  net_op */
 
 static void api_536(asb_script_t *s)   /* [536] FUN_8c029984 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 ints, forwards them to an untraced FUN_8c092f88, no
+     * return value. Ground-truthed via FUN_8c029984. Pop the 3 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spiders */
@@ -5966,29 +5981,65 @@ static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spide
     (void)s;
 }
 
-static void api_538(asb_script_t *s)   /* [538] FUN_8c0299d8 */
+static void api_538(asb_script_t *s)   /* [538] FUN_8c0299d8  spawn_spider */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats (vec3 position), forwards them to FUN_8c0b630e
+     * — spawns a "Ramirez's Spiders" mini-boss instance: claims an
+     * empty slot in the fixed 4-slot pool, sets position + HP-like
+     * fields, resolves model/animation, marks both sub-objects (visual
+     * + collision proxy) visible, registers a job (same registry as
+     * API[413]), and dispatches the spider's script with event 0x1e,
+     * value 0. Ground-truthed via FUN_8c0299d8 (todo.md's "Block 2 deep
+     * pass, batch 27" find — the complete spider mini-boss encounter
+     * API surface). No mini-boss subsystem exists on this port, so pop
+     * the 3 values to keep the stack balanced (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
 }
 
-static void api_539(asb_script_t *s)   /* [539] FUN_8c029a14 */
+static void api_539(asb_script_t *s)   /* [539] FUN_8c029a14  reset_spider */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (spider handle), forwards it to FUN_8c0b64cc —
+     * finds the spider by handle and resets/retreats it to idle
+     * (difficulty-scaled timer field + animation-state reset). Ground-
+     * truthed via FUN_8c029a14. Pop the value (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
-static void api_540(asb_script_t *s)   /* [540] FUN_8c029a3c */
+static void api_540(asb_script_t *s)   /* [540] FUN_8c029a3c  enable_spiders */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int; param==0 hides all 8 spider sub-objects (4 slots
+     * x 2 each) and clears the tracked-slot/active-count globals — the
+     * whole-encounter enable/disable toggle. Ground-truthed via
+     * FUN_8c029a3c. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
-static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64 */
+static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64  engage_spider */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (spider handle), forwards it to FUN_8c0b6876 —
+     * marks the slot as the tracked one and switches to modal mode
+     * 0x1d (a 7th confirmed "special mode"), reads as triggering the
+     * boss-fight camera/combat mode when the player engages a spider.
+     * Ground-truthed via FUN_8c029a64. Pop the value (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
-static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c */
+static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (spider handle), forwards it to FUN_8c0b69a4 —
+     * damages/kills the spider; if it was the tracked one, switches to
+     * mode 5 and fires script event 0x1e with value 10 (vs. 0 at
+     * spawn), clearing the tracked slot — the "last spider defeated ->
+     * boss-defeat sequence" trigger. Ground-truthed via FUN_8c029a8c.
+     * Pop the value (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_543(asb_script_t *s)   /* [543] FUN_8c029aaa  enemy_op */
@@ -5996,9 +6047,15 @@ static void api_543(asb_script_t *s)   /* [543] FUN_8c029aaa  enemy_op */
     asb_pop_int(s);
 }
 
-static void api_544(asb_script_t *s)   /* [544] FUN_8c029acc */
+static void api_544(asb_script_t *s)   /* [544] FUN_8c029acc  is_spider_part */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (object handle), forwards it to FUN_8c0b6adc —
+     * a membership-test getter: "is this handle one of the spider's two
+     * sub-objects?", pushes the bool result. Ground-truthed via
+     * FUN_8c029acc. Pop the value and push a 0 sentinel (previous stub
+     * did neither — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_545(asb_script_t *s)   /* [545] FUN_8c029af2  reset_DAT_8c151d78 -- was mislabeled "ai_patrol_op" */
@@ -6017,17 +6074,35 @@ static void api_545(asb_script_t *s)   /* [545] FUN_8c029af2  reset_DAT_8c151d78
 
 static void api_546(asb_script_t *s)   /* [546] FUN_8c029b18 */
 {
-    (void)s; /* stub */
+    /* DC: pops ref, int, float, float, int (5 total, in that call
+     * order), forwards them to an untraced FUN_8c0d1d18, no return
+     * value. Ground-truthed via FUN_8c029b18 (todo.md's "Block 2 deep
+     * pass, batch 27" find). Pop the correct shape (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_547(asb_script_t *s)   /* [547] FUN_8c029b78 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to an untraced FUN_8c0d1adc, no
+     * return value. Ground-truthed via FUN_8c029b78. Pop the 4 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_548(asb_script_t *s)   /* [548] FUN_8c029bbc */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c0d141a. Ground-truthed
+     * via FUN_8c029bbc. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_549(asb_script_t *s)   /* [549] FUN_8c029bd0  ai_alert_op */

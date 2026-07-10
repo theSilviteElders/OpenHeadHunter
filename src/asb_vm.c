@@ -10,6 +10,36 @@ typedef void (*asb_api_fn)(asb_script_t *s);
 extern const asb_api_fn g_asb_api_table[619];
 
 /* ------------------------------------------------------------------ */
+/* Runtime CALL_API trace ring buffer (debug overlay)                  */
+/* ------------------------------------------------------------------ */
+#define ASB_TRACE_RING_CAP 32
+static char s_trace_ring[ASB_TRACE_RING_CAP][96];
+static int  s_trace_head  = 0;  /* next write index */
+static int  s_trace_count = 0;
+static int  g_asb_trace_overlay_enabled = 0;
+
+void asb_set_trace_overlay_enabled(int on) { g_asb_trace_overlay_enabled = on; }
+int  asb_get_trace_overlay_enabled(void)   { return g_asb_trace_overlay_enabled; }
+
+static void asb_trace_push(const char *line)
+{
+    snprintf(s_trace_ring[s_trace_head], sizeof(s_trace_ring[0]), "%s", line);
+    s_trace_head = (s_trace_head + 1) % ASB_TRACE_RING_CAP;
+    if (s_trace_count < ASB_TRACE_RING_CAP) s_trace_count++;
+}
+
+int asb_get_trace_lines(char out[][96], int max_lines)
+{
+    int n = s_trace_count < max_lines ? s_trace_count : max_lines;
+    int first = (s_trace_head - n + ASB_TRACE_RING_CAP) % ASB_TRACE_RING_CAP;
+    for (int i = 0; i < n; i++) {
+        int idx = (first + i) % ASB_TRACE_RING_CAP;
+        snprintf(out[i], 96, "%s", s_trace_ring[idx]);
+    }
+    return n;
+}
+
+/* ------------------------------------------------------------------ */
 /* ASB file constants                                                  */
 /* ------------------------------------------------------------------ */
 #define ASB_MAGIC 0x0244u
@@ -281,6 +311,13 @@ void asb_script_execute(asb_script_t *s)
 
         /* ---- API call ---- */
         case 0x07: { /* CALL_API */
+            if (g_asb_trace_overlay_enabled) {
+                size_t pc_idx = (size_t)(s->pc - s->instr_buf) / 8;
+                char line[96];
+                snprintf(line, sizeof(line), "%-16.16s @%4zu API[%3u] stk=%d",
+                         s->name ? s->name : "?", pc_idx, arg, s->stack_top);
+                asb_trace_push(line);
+            }
 #ifdef ASB_TRACE
             {
                 size_t pc_idx = (size_t)(s->pc - s->instr_buf) / 8;

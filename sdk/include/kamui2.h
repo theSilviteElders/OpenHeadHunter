@@ -161,6 +161,26 @@ void kmySetContextProjection(int ctx, const float *matrix);
 // Post-render hook — called after context flush, before swap (for debug overlays etc.)
 void kmySetPostRenderHook(void (*hook)(void));
 
+// --- Debug / HUD text ---
+// Draws one printf-style line in screen pixels (top-left origin, matches
+// CTX_LIST's ortho convention) using a built-in 5x7 bitmap font. Uppercase
+// letters, digits, and common punctuation only — lowercase input is folded
+// to uppercase for lookup; unsupported glyphs are skipped (cursor still
+// advances). Self-contained: pushes/restores GL matrix + state, safe to
+// call any number of times from a post-render hook.
+void kmyDrawText(float x, float y, float scale,
+                  uint8_t r, uint8_t g, uint8_t b, uint8_t a,
+                  const char *fmt, ...);
+
+// Frame stats, valid for the frame just rendered when read from a
+// post-render hook (reset at the top of the next kmRender call). Counts
+// only strips flushed through the kamui2 render-context pipeline — ad-hoc
+// immediate-mode drawing done directly in game code (markers, bone
+// overlay, this HUD text itself) isn't included.
+int kmyGetFPS(void);
+int kmyGetDrawCallCount(void);
+int kmyGetTriCount(void);
+
 // --- Utility ---
 int  kmuCalculateKamuiWorkareaSize(int mode);
 

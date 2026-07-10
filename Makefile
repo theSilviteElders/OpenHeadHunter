@@ -37,7 +37,8 @@ SRC_OBJS = \
     src/apt_loader.o \
     src/positional_audio.o \
     src/asb_vm.o \
-    src/asb_api.o
+    src/asb_api.o \
+    src/debug_overlay.o
 
 AOB_VIEWER_DIR  := sdk/external/aob_viewer
 AOB_VIEWER_OBJS := \

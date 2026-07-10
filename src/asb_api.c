@@ -3341,6 +3341,15 @@ static void api_298(asb_script_t *s)   /* [298] FUN_8c0268f0 */
 
 static void api_299(asb_script_t *s)   /* [299] FUN_8c026584  trigger_transition */
 {
+    /* DC: takes no VM operand at all — forwards the calling script's own
+     * pointer into an untraced FUN_8c073980, stores the result in a
+     * global (_DAT_8c20cd48), then calls FUN_8c073870(2)/FUN_8c08a434()
+     * as pure side effects. Ground-truthed via FUN_8c026584. No
+     * FUN_8c0dc150/162/178 pop call appears anywhere in this body, so
+     * despite todo.md's "stores a popped value" paraphrase, there's
+     * genuinely nothing on the VM stack to consume here — correct empty
+     * shape already. The "trigger_transition" label itself is still
+     * unconfirmed (per todo.md), left as-is. */
     (void)s;
 }
 
@@ -5008,7 +5017,16 @@ static void api_513(asb_script_t *s)   /* [513] FUN_8c02942c */
 
 static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
 {
-    (void)s;
+    /* DC: pops 1 int (object ref), forwards it to FUN_8c0c989c, which
+     * reads the object's position, spawns a visual effect there, and
+     * fires the same animation-transition helper (target 0) already
+     * found driving the death/dying pipeline — plausibly a hit-reaction/
+     * state-change trigger (per todo.md, lending some support to the
+     * existing label). Ground-truthed via FUN_8c02943c. Neither the
+     * visual-effect spawn nor the animation-transition mechanism is
+     * modeled on this port, so pop the ref to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_515(asb_script_t *s)   /* [515] FUN_8c029468 */

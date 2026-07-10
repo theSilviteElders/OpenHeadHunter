@@ -1751,49 +1751,107 @@ static void api_122(asb_script_t *s)   /* [122] FUN_8c02305c */
 static void api_123(asb_script_t *s)   /* [123] FUN_8c023090 */
 { asb_pop_int(s); }
 
-static void api_124(asb_script_t *s)   /* [124] FUN_8c023250 */
+static void api_124(asb_script_t *s)   /* [124] FUN_8c023250  create_camera */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (mode), calls FUN_8c0326fc(mode, 0xffffffff, mode) —
+     * the 15-mode camera constructor — and pushes the resulting camera
+     * handle. Ground-truthed via FUN_8c023250 (todo.md's "Deep re-pass
+     * 7" find, high-confidence). This port's camera (sdk/impl/camera.c)
+     * is a single global "active camera", not a multi-instance/handle
+     * table, so there's no real handle to return — pop the mode and push
+     * a -1 sentinel instead of leaving the stack unbalanced (previous
+     * stub did neither — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, -1);
 }
 
 static void api_125(asb_script_t *s)   /* [125] FUN_8c023284 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats + 1 int, forwards them to a sibling camera-
+     * parameter setter (FUN_8c032fea) in the same address neighborhood
+     * as the camera constructor — part of the camera parameter-setter
+     * family (target/offset/FOV/transition-speed, individual field not
+     * confirmed). Ground-truthed via FUN_8c023284. No multi-camera-
+     * instance system exists on this port, so pop the 4 values to keep
+     * the stack balanced (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_126(asb_script_t *s)   /* [126] FUN_8c0232d4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to a sibling camera-parameter
+     * setter (FUN_8c03314c). Ground-truthed via FUN_8c0232d4. Same
+     * camera-cluster situation as API[125] above — pop the 4 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_127(asb_script_t *s)   /* [127] FUN_8c023318 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to a sibling camera-parameter
+     * setter (FUN_8c0331f6). Ground-truthed via FUN_8c023318. Same
+     * camera-cluster situation as API[125] above — pop the 4 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_128(asb_script_t *s)   /* [128] FUN_8c02335c */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float (discarded immediately by the DC body itself) +
+     * 2 ints, forwards to a sibling camera-parameter setter
+     * (FUN_8c033660). Ground-truthed via FUN_8c02335c. Same camera-
+     * cluster situation as API[125] above — pop the 3 values (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_129(asb_script_t *s)   /* [129] FUN_8c0233a0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats + 1 int, forwards them to a sibling camera-
+     * parameter setter (FUN_8c0336c4). Ground-truthed via FUN_8c0233a0.
+     * Same camera-cluster situation as API[125] above — pop the 4 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_130(asb_script_t *s)   /* [130] FUN_8c0233e8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints; 3 of them are used as *output* pointers passed to
+     * an untraced FUN_8c033460, then the DC squares whatever that
+     * function wrote through them in place. Ground-truthed via
+     * FUN_8c0233e8 (todo.md's "squared distance/speed threshold" find).
+     * Unlike API[183]'s safe ADDR_A out-parameter write, FUN_8c033460's
+     * own effect on those pointers is completely unresolved, so
+     * attempting the write here would be a guess, not a ground-truthed
+     * port — pop the 4 values only to keep the stack balanced (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_131(asb_script_t *s)   /* [131] FUN_8c023450 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats + 1 int, forwards them (after computed scaling)
+     * to a sibling camera-parameter setter (FUN_8c03335e). Ground-
+     * truthed via FUN_8c023450. Same camera-cluster situation as
+     * API[125] above — pop the 4 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_132(asb_script_t *s)   /* [132] FUN_8c0234bc */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints + 3 floats, forwards them to a sibling camera-
+     * parameter setter (FUN_8c0335a6). Ground-truthed via FUN_8c0234bc.
+     * Same camera-cluster situation as API[125] above — pop the 5 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_133(asb_script_t *s)   /* [133] FUN_8c023518 */
@@ -1803,17 +1861,33 @@ static void api_133(asb_script_t *s)   /* [133] FUN_8c023518 */
 
 static void api_134(asb_script_t *s)   /* [134] FUN_8c0235bc */
 {
-    (void)s; /* stub */
+    /* DC: pops 7 floats + 1 int, forwards them to a sibling camera-
+     * parameter setter (FUN_8c03377c). Ground-truthed via FUN_8c0235bc.
+     * Same camera-cluster situation as API[125] above — pop the 8 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_135(asb_script_t *s)   /* [135] FUN_8c023634 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats + 1 int, forwards them to a sibling camera-
+     * parameter setter (FUN_8c0337e8). Ground-truthed via FUN_8c023634.
+     * Same camera-cluster situation as API[125] above — pop the 4 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_136(asb_script_t *s)   /* [136] FUN_8c023684 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 1 int, forwards them to a sibling camera-
+     * parameter setter (FUN_8c033844). Ground-truthed via FUN_8c023684.
+     * Same camera-cluster situation as API[125] above — pop the 2 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_137(asb_script_t *s)   /* [137] FUN_8c0236b8 */
@@ -1824,7 +1898,11 @@ static void api_137(asb_script_t *s)   /* [137] FUN_8c0236b8 */
 
 static void api_138(asb_script_t *s)   /* [138] FUN_8c023758 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 ints, forwards them to a sibling camera-parameter
+     * setter (FUN_8c0338dc). Ground-truthed via FUN_8c023758. Same
+     * camera-cluster situation as API[125] above — pop the 3 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_139(asb_script_t *s)   /* [139] FUN_8c023794 */
@@ -1837,12 +1915,24 @@ static void api_139(asb_script_t *s)   /* [139] FUN_8c023794 */
 
 static void api_140(asb_script_t *s)   /* [140] FUN_8c0237cc */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints; 2 of them are used as *output* pointers passed to
+     * an untraced FUN_8c0389c4, then the DC squares whatever that
+     * function wrote through them in place — same shape as API[130]
+     * above. Ground-truthed via FUN_8c0237cc. FUN_8c0389c4's own effect
+     * is unresolved, so pop the 4 values only (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_141(asb_script_t *s)   /* [141] FUN_8c023828 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 ints + 3 floats, forwards them to a sibling camera-
+     * parameter setter (FUN_8c033724). Ground-truthed via FUN_8c023828.
+     * Same camera-cluster situation as API[125] above — pop the 6 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_142(asb_script_t *s)   /* [142] FUN_8c023888  get_scene_flag */

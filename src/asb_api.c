@@ -4646,14 +4646,29 @@ static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c */
     asb_pop_int(s);
 }
 
-static void api_410(asb_script_t *s)   /* [410] FUN_8c027df4 */
+static void api_410(asb_script_t *s)   /* [410] FUN_8c027df4  engage_wheel_physics */
 {
-    (void)s; /* stub */
+    /* DC: pops (wheel_index, bike_obj), indexes a 0xa4-byte-stride
+     * per-wheel physics sub-record on the bike object and one-time
+     * inits/engages it (guarded by a +0x14==0 check, computes a
+     * suspension-compression curve). Ground-truthed via FUN_8c027df4
+     * (todo.md's "Block 2 deep pass, batch 22" find). No bike/vehicle
+     * system exists on this port, so pop the 2 values to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
-static void api_411(asb_script_t *s)   /* [411] FUN_8c027e34 */
+static void api_411(asb_script_t *s)   /* [411] FUN_8c027e34  update_wheel_physics */
 {
-    (void)s; /* stub */
+    /* DC: pops (wheel_index, bike_obj), same per-wheel physics slot as
+     * API[410] above but the per-frame update (no init-guard, recomputes
+     * a clamped target every call). Ground-truthed via FUN_8c027e34.
+     * Pop the 2 values (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_412(asb_script_t *s)   /* [412] FUN_8c027e74  init_hud_radar */
@@ -4670,14 +4685,26 @@ static void api_412(asb_script_t *s)   /* [412] FUN_8c027e74  init_hud_radar */
     (void)s;
 }
 
-static void api_413(asb_script_t *s)   /* [413] FUN_8c027e8c */
+static void api_413(asb_script_t *s)   /* [413] FUN_8c027e8c  register_enemy_job */
 {
-    (void)s; /* stub */
+    /* DC: pops (key, value), forwards them to FUN_8c0b110c — registers
+     * a job/timer/event linked to a specific enemy ID (a growable
+     * 40-byte-stride registry, each entry resolved against the enemy
+     * record table). Ground-truthed via FUN_8c027e8c (todo.md's "Block
+     * 2 deep pass, batch 22" find). No per-enemy job registry exists on
+     * this port, so pop the 2 values to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
-static void api_414(asb_script_t *s)   /* [414] FUN_8c027ebc */
+static void api_414(asb_script_t *s)   /* [414] FUN_8c027ebc  unregister_enemy_job */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (job ID), forwards it to FUN_8c0b1388 — unregisters
+     * the API[413] job-registry entry by ID (swap-with-last removal).
+     * Ground-truthed via FUN_8c027ebc. Pop the value (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_415(asb_script_t *s)   /* [415] FUN_8c027eda  reset_DAT_8c25bf48 -- was mislabeled "vehicle_op" */
@@ -4707,7 +4734,13 @@ static void api_417(asb_script_t *s)   /* [417] FUN_8c027f24 */
 
 static void api_418(asb_script_t *s)   /* [418] FUN_8c027f4c */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref, forwards it to FUN_8c0b3786 -> FUN_8c1247d4, which
+     * sets a global string buffer adjacent in memory to the API[413]/
+     * [414] job registry — plausibly a notification-text field for that
+     * system, not confirmed. Ground-truthed via FUN_8c027f4c (todo.md's
+     * "Block 2 deep pass, batch 22" find). Pop the ref (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
 }
 
 static void api_419(asb_script_t *s)   /* [419] FUN_8c027f74 */
@@ -4731,19 +4764,38 @@ static void api_422(asb_script_t *s)   /* [422] FUN_8c028050 */
     asb_pop_float(s); asb_pop_float(s);
 }
 
-static void api_423(asb_script_t *s)   /* [423] FUN_8c0280ac */
+static void api_423(asb_script_t *s)   /* [423] FUN_8c0280ac  activate_trigger */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (trigger_id), forwards it to FUN_8c114abc —
+     * activates a named trigger: sets an enabled-flag array entry and
+     * records a timestamp, broadcasting value 0 to every matching
+     * object via the generic named-trigger broadcast system (scans the
+     * active-object list and a scene-entity list for a matching
+     * +0xec linked-trigger field). Ground-truthed via FUN_8c0280ac
+     * (todo.md's "Block 2 deep pass, batch 22" find). No trigger system
+     * exists on this port, so pop the value to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
-static void api_424(asb_script_t *s)   /* [424] FUN_8c0280d4 */
+static void api_424(asb_script_t *s)   /* [424] FUN_8c0280d4  broadcast_trigger */
 {
-    (void)s; /* stub */
+    /* DC: pops (trigger_id, value), forwards them to FUN_8c114b42 — the
+     * general form of the same named-trigger broadcast as API[423]
+     * above, with a script-supplied value instead of the fixed 0.
+     * Ground-truthed via FUN_8c0280d4. Pop the 2 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
-static void api_425(asb_script_t *s)   /* [425] FUN_8c028104 */
+static void api_425(asb_script_t *s)   /* [425] FUN_8c028104  deactivate_trigger */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (trigger_id), forwards it to FUN_8c05606c then
+     * FUN_8c114af4 — clears the API[423] enabled-flag array entry
+     * (deactivate). Ground-truthed via FUN_8c028104. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_426(asb_script_t *s)   /* [426] FUN_8c028138  sleep_frames */
@@ -4756,17 +4808,41 @@ static void api_426(asb_script_t *s)   /* [426] FUN_8c028138  sleep_frames */
 
 static void api_427(asb_script_t *s)   /* [427] FUN_8c028160 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c09b9fc, which returns `DAT_8c15143c == 0x96f9`
+     * — a composite game-state condition check ("are these N particular
+     * flags/switches simultaneously in their target state", individual
+     * bit meanings not traced), pushes 1 int result. Ground-truthed via
+     * FUN_8c028160 (todo.md's "Block 2 deep pass, batch 22" find). That
+     * flag accumulator isn't modeled on this port, so push a 0 sentinel
+     * (previous stub pushed nothing — same bug class as API[397] etc.). */
+    asb_push_int(s, 0);
 }
 
 static void api_428(asb_script_t *s)   /* [428] FUN_8c028188 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref, forwards it to an untraced FUN_8c1248e0, pushes 1
+     * int result. Ground-truthed via FUN_8c028188. Pop the ref and push
+     * a 0 sentinel (previous stub did neither — same bug class as
+     * API[397] etc.). */
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
-static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0 */
+static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0  show_modal_dialog */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref + 4 ints, forwards them to FUN_8c073a7c — the same
+     * "save mode -> switch mode -> run blocking sub-loop -> restore
+     * mode" shape as the batch-21 puzzle framework, but mode 0x12
+     * instead of 0xc, storing the ref (likely a text/template ID) and 3
+     * ints (plausibly button count/default/timeout) — reads as a modal
+     * dialog/message-box display. Ground-truthed via FUN_8c0281c0
+     * (todo.md's "Block 2 deep pass, batch 22" find). No modal-dialog
+     * subsystem exists on this port, so pop the 5 values to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_430(asb_script_t *s)   /* [430] FUN_8c028218 */
@@ -4796,7 +4872,13 @@ static void api_434(asb_script_t *s)   /* [434] FUN_8c0282c0 */
 
 static void api_435(asb_script_t *s)   /* [435] FUN_8c0282e8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to FUN_8c04be24 — confirmed a genuine
+     * no-op internally (does nothing with the value), but the pop
+     * itself is still real and must happen to keep the VM stack
+     * balanced. Ground-truthed via FUN_8c0282e8 (todo.md's "Block 2
+     * deep pass, batch 22" find). Previous stub popped nothing — same
+     * bug class as API[397] etc. */
+    asb_pop_int(s);
 }
 
 static void api_436(asb_script_t *s)   /* [436] FUN_8c028306  trigger_game_over -- was mislabeled "camera_reset" */

@@ -4064,22 +4064,49 @@ static void api_345(asb_script_t *s)   /* [345] FUN_8c027060 */
 
 static void api_346(asb_script_t *s)   /* [346] FUN_8c0271fc */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to FUN_8c0822cc — the already-
+     * documented HUD text-indicator system (118 IDs, 8 concurrent text-
+     * buffer slots). Ground-truthed via FUN_8c0271fc. No HUD indicator
+     * system exists on this port, so pop the 4 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_347(asb_script_t *s)   /* [347] FUN_8c027248 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c0824d0 (same
+     * HUD indicator cluster as API[346] above). Ground-truthed via
+     * FUN_8c027248. Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_348(asb_script_t *s)   /* [348] FUN_8c0271e4 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c08188c, the already-documented objective/
+     * waypoint indicator-widget spawner (8 IndicatorItem + matching
+     * IndicatorBG icon pairs). Ground-truthed via FUN_8c0271e4. No HUD
+     * system exists on this port, so correct empty shape already. */
+    (void)s;
 }
 
 static void api_349(asb_script_t *s)   /* [349] FUN_8c02727c */
 {
-    (void)s; /* stub */
+    /* DC: pops 5 ints, forwards them to an untraced FUN_8c082588 (same
+     * HUD indicator cluster as API[346] above). Ground-truthed via
+     * FUN_8c02727c. Pop the 5 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_350(asb_script_t *s)   /* [350] FUN_8c0272d0 */
@@ -4402,7 +4429,23 @@ static void api_371(asb_script_t *s)   /* [371] FUN_8c027718 */
 
 static void api_372(asb_script_t *s)   /* [372] FUN_8c027798 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, 3 floats, 2 ints (7 total, in that call order),
+     * forwards them to FUN_8c0d4892 — the third of the sound-emitter
+     * registration family alongside API[370]/[371] (all write into the
+     * same fixed-stride slot table found across the batch-22
+     * investigation; not yet reconciled with API[368]'s existing
+     * spawn_npc_at treatment — see todo.md). Ground-truthed via
+     * FUN_8c027798. Pop the correct shape and push a -1 sentinel,
+     * matching API[371]'s established convention (previous stub did
+     * neither — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, -1);
 }
 
 static void api_373(asb_script_t *s)   /* [373] FUN_8c02785e  pop_int_discard2 */

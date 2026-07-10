@@ -57,18 +57,43 @@ static void draw_entity_list(float x, float y, float y_max)
     }
 }
 
-static void draw_script_trace(float x, float y, float y_max)
+static float draw_script_trace(float x, float y, float y_max)
 {
     y = draw_line(x, y, 255, 220, 80, "-- ASB CALL_API TRACE --");
 
     char lines[16][96];
     int n = asb_get_trace_lines(lines, 16);
     if (n == 0) {
-        draw_line(x, y, 150, 150, 150, "(no CALL_API executed yet)");
-        return;
+        y = draw_line(x, y, 150, 150, 150, "(no CALL_API executed yet)");
+        return y;
     }
     for (int i = 0; i < n && y < y_max; i++)
         y = draw_line(x, y, 180, 220, 255, lines[i]);
+    return y;
+}
+
+static void draw_script_list(float x, float y, float y_max)
+{
+    y = draw_line(x, y, 255, 220, 80, "-- ASB SCRIPTS --");
+
+    asb_manager_t *m = asb_get_manager();
+    if (!m || m->count == 0) {
+        draw_line(x, y, 150, 150, 150, "(none loaded)");
+        return;
+    }
+    for (int i = 0; i < m->count && y < y_max; i++) {
+        asb_script_t *sc = m->scripts[i];
+        if (!sc) continue;
+        char line[96];
+        snprintf(line, sizeof(line),
+                 "%2d %-24.24s %s%s STK%2d EV%u,%u JT%u",
+                 i, sc->name ? sc->name : "?",
+                 sc->active ? "A" : "-", sc->yielded ? "Y" : "-",
+                 sc->stack_top, sc->event_arg0, sc->event_arg1, sc->jumptable_count);
+        uint8_t r = sc->active ? 200 : 120;
+        uint8_t g = sc->active ? 255 : 120;
+        y = draw_line(x, y, r, g, 150, line);
+    }
 }
 
 void debug_overlay_draw(void)
@@ -88,5 +113,6 @@ void debug_overlay_draw(void)
 
     float y_max = (float)h - 8.0f;
     draw_entity_list(8.0f, 24.0f, y_max);
-    draw_script_trace((float)w * 0.55f, 24.0f, y_max);
+    float trace_end_y = draw_script_trace((float)w * 0.55f, 24.0f, y_max);
+    draw_script_list((float)w * 0.55f, trace_end_y + ROW_H, y_max);
 }

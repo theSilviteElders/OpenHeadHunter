@@ -573,6 +573,7 @@ void asb_flags_reset(void) { memset(g_asb_flags, 0, sizeof(g_asb_flags)); }
  * api_162 (inter-script event dispatch) can reach all running scripts. */
 static asb_manager_t *g_asb_manager = NULL;
 void asb_set_manager(asb_manager_t *m) { g_asb_manager = m; }
+asb_manager_t *asb_get_manager(void) { return g_asb_manager; }
 
 /* "Current script" slot globals used by fire_event's -1/-3 special targets
  * (DC: DAT_8c151dec / DAT_8c151de4, ground-truthed via FUN_8c023d80). Stored

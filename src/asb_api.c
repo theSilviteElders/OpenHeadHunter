@@ -4403,8 +4403,17 @@ static void api_435(asb_script_t *s)   /* [435] FUN_8c0282e8 */
     (void)s; /* stub */
 }
 
-static void api_436(asb_script_t *s)   /* [436] FUN_8c028306  camera_reset */
+static void api_436(asb_script_t *s)   /* [436] FUN_8c028306  trigger_game_over -- was mislabeled "camera_reset" */
 {
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c073190(0, self). String-verified via its own
+     * target: sets up state matching the s_GameOverGM_8c138790 string
+     * and touches level-transition-shaped fields (+0x184/+0x194/+0x80/
+     * +0x84) — this is a "trigger Game Over" call, not a camera reset.
+     * Ground-truthed via FUN_8c028306 (todo.md's "Block 2 deep pass,
+     * batch 1" find). No game-over/level-transition flow is wired up on
+     * this port, so there's nothing to trigger — correct empty shape
+     * already. */
     (void)s;
 }
 

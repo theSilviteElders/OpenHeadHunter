@@ -5744,9 +5744,16 @@ static void api_512(asb_script_t *s)   /* [512] FUN_8c0293c4 */
     asb_pop_int(s);
 }
 
-static void api_513(asb_script_t *s)   /* [513] FUN_8c02942c */
+static void api_513(asb_script_t *s)   /* [513] FUN_8c02942c  clear_bike_ik_flag */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — sets DAT_8c151d18 = 0, the confirmed
+     * clear counterpart to the flag set by API[512] (and internally by
+     * FUN_8c0ca04c) — an IK/physics-target "dirty"/"active" flag for
+     * the bike-adjacent transform system. Ground-truthed via
+     * FUN_8c02942c (todo.md's "Block 2 deep pass, batch 26" find). No
+     * bike/vehicle system exists on this port, so correct empty shape
+     * already. */
+    (void)s;
 }
 
 static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
@@ -5765,32 +5772,68 @@ static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
 
 static void api_515(asb_script_t *s)   /* [515] FUN_8c029468 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c0c98f4 (address-
+     * adjacent to the bike vehicle control cluster, see API[516]-[519]
+     * below). Ground-truthed via FUN_8c029468 (todo.md's "Block 2 deep
+     * pass, batch 26" find). Pop the value (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
-static void api_516(asb_script_t *s)   /* [516] FUN_8c029490 */
+static void api_516(asb_script_t *s)   /* [516] FUN_8c029490  bike_control_1 */
 {
-    (void)s; /* stub */
+    /* DC: pops (ref, int, 3 floats, int) — 6 values — forwards them
+     * (after a transform-refresh utility call) to FUN_8c0ca1b8, one of
+     * 4 bike vehicle control entry points (516-519) in the same tight
+     * address cluster as the bike-init (API[215]), wheel-physics
+     * (API[410]/[411]), and IK-flag (API[512]/[513]) APIs — plausibly
+     * steering/throttle/brake/lean, individual roles not distinguished.
+     * Ground-truthed via FUN_8c029490. No bike/vehicle system exists on
+     * this port, so pop the 6 values to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
-static void api_517(asb_script_t *s)   /* [517] FUN_8c029508 */
+static void api_517(asb_script_t *s)   /* [517] FUN_8c029508  bike_control_2 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 floats, forwards them to FUN_8c0ca008 (same bike
+     * vehicle control cluster as API[516] above). Ground-truthed via
+     * FUN_8c029508. Pop the 4 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
-static void api_518(asb_script_t *s)   /* [518] FUN_8c029564 */
+static void api_518(asb_script_t *s)   /* [518] FUN_8c029564  bike_control_get */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to FUN_8c0c9f6c (same bike vehicle
+     * control cluster as API[516] above; the one getter of the four).
+     * Ground-truthed via FUN_8c029564. Pop the 2 values and push a 0
+     * sentinel (previous stub did neither — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
-static void api_519(asb_script_t *s)   /* [519] FUN_8c0295a0 */
+static void api_519(asb_script_t *s)   /* [519] FUN_8c0295a0  bike_control_3 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats, forwards them (after a transform-refresh
+     * utility call) to FUN_8c0ca208 (same bike vehicle control cluster
+     * as API[516] above). Ground-truthed via FUN_8c0295a0. Pop the 3
+     * values (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
 static void api_520(asb_script_t *s)   /* [520] FUN_8c0295ec */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c052d1a, no
+     * return value. Ground-truthed via FUN_8c0295ec. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_521(asb_script_t *s)   /* [521] FUN_8c029608  camera_fov_set */
@@ -5800,27 +5843,61 @@ static void api_521(asb_script_t *s)   /* [521] FUN_8c029608  camera_fov_set */
 
 static void api_522(asb_script_t *s)   /* [522] FUN_8c02963c */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c04cd80. Ground-truthed
+     * via FUN_8c02963c (todo.md's "Block 2 deep pass, batch 26" find).
+     * Correct empty shape already. */
+    (void)s;
 }
 
-static void api_523(asb_script_t *s)   /* [523] FUN_8c0296f4 */
+static void api_523(asb_script_t *s)   /* [523] FUN_8c0296f4  init_active_object_list */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (capacity), forwards it to
+     * FUN_8c0a1060(&DAT_8c2d3030, capacity) — the (re)initializer/
+     * allocator for the active-object list already used by the batch-24
+     * color-flash functions and the batch-26 bike-control sibling
+     * cluster (_DAT_8c2d3030/_DAT_8c2d3034 = array pointer + count); a
+     * one-time setup call (likely at level load), not a per-object add.
+     * Ground-truthed via FUN_8c0296f4. That list isn't modeled on this
+     * port, so pop the value to keep the stack balanced (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
-static void api_524(asb_script_t *s)   /* [524] FUN_8c029724 */
+static void api_524(asb_script_t *s)   /* [524] FUN_8c029724  show_title_card */
 {
-    (void)s; /* stub */
+    /* DC: pops (ref, int, int); hides the player (confirmed player-
+     * object handle _DAT_8c2e1a38+3 = 0) and renders text via the
+     * big-font renderer (s_font_big_8c1330ac) — half of a level-title/
+     * chapter-card display pair with API[525] below (hide player, show
+     * big title card, then bring the player back). Ground-truthed via
+     * FUN_8c029724 (todo.md's "Block 2 deep pass, batch 26" find). No
+     * title-card presentation layer exists on this port, so pop the 3
+     * values to keep the stack balanced (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
-static void api_525(asb_script_t *s)   /* [525] FUN_8c029798 */
+static void api_525(asb_script_t *s)   /* [525] FUN_8c029798  hide_title_card */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int; shows a message via a different renderer then
+     * restores the player (_DAT_8c2e1a38+3 = 1) — the closing half of
+     * the API[524] title-card pair above. Ground-truthed via
+     * FUN_8c029798. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_526(asb_script_t *s)   /* [526] FUN_8c0297f8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c04bf12, pushes 1
+     * int result. Ground-truthed via FUN_8c0297f8. Pop the value and
+     * push a 0 sentinel (previous stub did neither — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_527(asb_script_t *s)   /* [527] FUN_8c02982c */

@@ -4021,17 +4021,27 @@ static void api_361(asb_script_t *s)   /* [361] FUN_8c0274b8 */
 
 static void api_362(asb_script_t *s)   /* [362] FUN_8c027404 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to FUN_8c02e45c (same VMU save-state
+     * cluster as API[353]/[354]/etc.). Ground-truthed via FUN_8c027404
+     * (todo.md's "Block 2 deep pass, batch 19" find). Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_363(asb_script_t *s)   /* [363] FUN_8c027508 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float, forwards it to FUN_8c02e488 (same VMU save-
+     * state cluster). Ground-truthed via FUN_8c027508. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
 }
 
 static void api_364(asb_script_t *s)   /* [364] FUN_8c02753c */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float, forwards it to FUN_8c02e4f8 (same VMU save-
+     * state cluster). Ground-truthed via FUN_8c02753c. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
 }
 
 static void api_365(asb_script_t *s)   /* [365] FUN_8c027498  push_minus1 */
@@ -4241,7 +4251,10 @@ static void api_373(asb_script_t *s)   /* [373] FUN_8c02785e  pop_int_discard2 *
 
 static void api_374(asb_script_t *s)   /* [374] FUN_8c02787c */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c074160. Ground-truthed
+     * via FUN_8c02787c. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_375(asb_script_t *s)   /* [375] FUN_8c027840 */
@@ -4383,17 +4396,35 @@ static void api_388(asb_script_t *s)   /* [388] FUN_8c0279ba  detect_vibration_d
 
 static void api_389(asb_script_t *s)   /* [389] FUN_8c0279d8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c115160 (address-
+     * adjacent to the already-labeled API[388] `detect_vibration_devices`
+     * cluster, plausibly another physics-system setter), pushes 1 int
+     * result. Ground-truthed via FUN_8c0279d8 (todo.md's "Block 2 deep
+     * pass, batch 20" find). Pop the value and push a 0 sentinel
+     * (previous stub did neither — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_390(asb_script_t *s)   /* [390] FUN_8c027a0c */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c115344 (same
+     * physics-adjacent cluster as API[389] above). Ground-truthed via
+     * FUN_8c027a0c. Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_391(asb_script_t *s)   /* [391] FUN_8c027a3c */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 ints, forwards them to an untraced FUN_8c1153a8 (same
+     * physics-adjacent cluster as API[389] above). Ground-truthed via
+     * FUN_8c027a3c. Pop the 3 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_392(asb_script_t *s)   /* [392] FUN_8c027a78  stop_vibration */

@@ -4269,9 +4269,18 @@ static void api_411(asb_script_t *s)   /* [411] FUN_8c027e34 */
     (void)s; /* stub */
 }
 
-static void api_412(asb_script_t *s)   /* [412] FUN_8c027e74 */
+static void api_412(asb_script_t *s)   /* [412] FUN_8c027e74  init_hud_radar */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c0b2310, the full HUD radar initializer: spawns
+     * 6 named UI widgets (radar_jack player blip, hud_radar_jam
+     * jamming/interference indicator, radar_scan sweep effect,
+     * hud_radar_text, radar_target enemy/objective blips,
+     * radar_location marker) via the standard resource+spawn pattern.
+     * Ground-truthed via FUN_8c027e74 (todo.md's "Block 2 deep pass,
+     * batch 2" find). No HUD/radar system exists on this port, so
+     * there's nothing to spawn — correct empty shape already. */
+    (void)s;
 }
 
 static void api_413(asb_script_t *s)   /* [413] FUN_8c027e8c */
@@ -5764,9 +5773,20 @@ static void api_584(asb_script_t *s)   /* [584] FUN_8c02a408 */
     (void)s; /* stub */
 }
 
-static void api_585(asb_script_t *s)   /* [585] FUN_8c02a430 */
+static void api_585(asb_script_t *s)   /* [585] FUN_8c02a430  spawn_fake_soldier */
 {
-    (void)s; /* stub */
+    /* DC: pops 8 floats (position + rotation), forwards them to
+     * FUN_8c07043c — the third lightweight-actor tier's spawner: a fixed
+     * pool of decorative "fake soldiers" (152 bytes/entry, hard-errors
+     * "Too many fake soldiers created!" when full), plausibly garrison/
+     * crowd dressing or a diversion/decoy mechanic. Pushes the new
+     * pool-slot handle. Ground-truthed via FUN_8c02a430 (todo.md's
+     * "Block 2 deep pass, batch 2" find). That pool isn't modeled on
+     * this port, so pop the 8 values and push a -1 "no handle" sentinel
+     * instead of leaving the stack unbalanced (previous stub did
+     * neither — same bug class as API[397] etc.). */
+    for (int i = 0; i < 8; i++) asb_pop_float(s);
+    asb_push_int(s, -1);
 }
 
 static void api_586(asb_script_t *s)   /* [586] FUN_8c02a4c8 */
@@ -5833,9 +5853,18 @@ static void api_599(asb_script_t *s)   /* [599] FUN_8c02aa54  set_mission_flag *
     asb_pop_int(s);
 }
 
-static void api_600(asb_script_t *s)   /* [600] FUN_8c02ab18 */
+static void api_600(asb_script_t *s)   /* [600] FUN_8c02ab18  init_leila_hints */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c094660, which allocates a small table and loops
+     * 6 times formatting LEILA_HELP_%d_TXT (indices 0-5), resolving each
+     * into a hint-text resource — a tutorial/hint-text system tied to a
+     * named character "Leila" (plausibly an AI-headset companion/handler
+     * character). Ground-truthed via FUN_8c02ab18 (todo.md's "Block 2
+     * deep pass, batch 2" find). No hint-text/subtitle system exists on
+     * this port, so there's nothing to load — correct empty shape
+     * already. */
+    (void)s;
 }
 
 static void api_601(asb_script_t *s)   /* [601] FUN_8c02ab2c  NOT anim-related — see below */

@@ -1505,27 +1505,67 @@ static void api_089(asb_script_t *s)   /* [ 89] FUN_8c022860 */
 
 static void api_090(asb_script_t *s)   /* [ 90] FUN_8c0226ac */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints (mode, value); mode==0 forwards to FUN_8c08d59c,
+     * else FUN_8c08d648 — both via the shared manager handle
+     * `_DAT_8c20cd44` (todo.md's "Deep re-pass 5" cluster, manager
+     * identity not resolved: candidates are inventory/HUD-widget/
+     * particle-system) — and pushes 1 int result either way. Ground-
+     * truthed via FUN_8c0226ac. That manager isn't modeled on this port,
+     * so pop the 2 values and push a 0 sentinel instead of leaving the
+     * stack unbalanced (previous stub did neither — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_091(asb_script_t *s)   /* [ 91] FUN_8c022714 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 ints (mode, a, b); mode==0 forwards (manager, b) to
+     * FUN_8c08d496, else forwards (manager, b, a) to FUN_8c08d3f4 — same
+     * `_DAT_8c20cd44` manager cluster as API[90], no return value.
+     * Ground-truthed via FUN_8c022714. Pop the 3 values to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to FUN_8c08d910 via the same
+     * `_DAT_8c20cd44` manager, pushes 1 int result. Ground-truthed via
+     * FUN_8c022770. Pop the value and push a 0 sentinel (previous stub
+     * did neither — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_093(asb_script_t *s)   /* [ 93] FUN_8c0227ac */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to FUN_8c08d890 via the same
+     * `_DAT_8c20cd44` manager, pushes the result as a float (though the
+     * single-precision branch actually discards that computed value and
+     * substitutes an unrelated register — an ambiguous FPU-pairing
+     * pattern, same class as API[77]-[80]/[151], where a 0.0f placeholder
+     * was already chosen for consistency). Ground-truthed via
+     * FUN_8c0227ac. Pop the value and push 0.0f (previous stub did
+     * neither — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_float(s, 0.0f);
 }
 
 static void api_094(asb_script_t *s)   /* [ 94] FUN_8c022970 */
 {
-    (void)s; /* stub */
+    /* DC: a generic 4-stage function-pointer/vtable dispatch chain
+     * (PTR_FUN_8c0229b0/b8/bc/c0, gated by a flag at PTR_DAT_8c0229b4),
+     * likely a resource-cleanup or multi-stage callback mechanism —
+     * takes no VM operand at all (only the implicit self-script pointer)
+     * and pushes nothing. Ground-truthed via FUN_8c022970. Correct empty
+     * shape already; the indirect targets aren't statically resolved so
+     * there's nothing concrete to port. */
+    (void)s;
 }
 
 static void api_095(asb_script_t *s)   /* [ 95] FUN_8c0229c4  set_npc_path */

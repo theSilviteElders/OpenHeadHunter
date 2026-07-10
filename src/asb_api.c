@@ -2159,27 +2159,62 @@ static void api_176(asb_script_t *s)   /* [176] FUN_8c024254 */
     asb_pop_int(s); asb_push_int(s, 0);
 }
 
-static void api_177(asb_script_t *s)   /* [177] FUN_8c02427c */
+static void api_177(asb_script_t *s)   /* [177] FUN_8c02427c  get_enemy_lighting_handle */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (enemy handle) and pushes
+     * *(int*)(*(int*)(enemy+0x1c) + 0x1ec) — the per-enemy AI record's
+     * lighting handle (same field/offset already documented for the
+     * player, API[263]). Ground-truthed via FUN_8c02427c. This port has
+     * no per-enemy AI record or per-object dynamic-lighting subsystem, so
+     * push the same -1 "no handle" sentinel already established for
+     * API[263]'s equivalent. */
+    asb_pop_int(s);
+    asb_push_int(s, -1);
 }
 
 static void api_178(asb_script_t *s)   /* [178] FUN_8c0242a8 */
 { asb_pop_int(s); asb_pop_int(s); }
 
-static void api_179(asb_script_t *s)   /* [179] FUN_8c0242d8 */
+static void api_179(asb_script_t *s)   /* [179] FUN_8c0242d8  register_named_patrol_path */
 {
-    (void)s; /* stub */
+    /* DC: pops (name_ref, slot_index, enemy_ref), resolves the named
+     * patrol-path resource via the already-known FUN_8c0a1c68 (same
+     * "Pathname not found: %s" call used by the enemy-spawn patrol-path
+     * lookup), and stores the resolved pointer into the enemy's own
+     * path-slot array at enemy_ref+0x38+slot_index*4 — a companion
+     * "load/register named patrol path" call sitting next to API[180]
+     * change_enemy_path below. Ground-truthed via FUN_8c0242d8. No enemy
+     * AI/patrol-path system exists on this port, so pop the 3 values to
+     * keep the stack balanced (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
-static void api_180(asb_script_t *s)   /* [180] FUN_8c02432c */
+static void api_180(asb_script_t *s)   /* [180] FUN_8c02432c  change_enemy_path */
 {
-    (void)s; /* stub */
+    /* DC: pops (path_index, enemy_ref); hard-errors if path_index > 2
+     * (max 3 patrol-path slots per enemy), otherwise calls
+     * FUN_8c05b9a8(enemy, path_index) to switch the enemy's active
+     * patrol path. Ground-truthed via FUN_8c02432c — a clean,
+     * high-confidence, string-named find. No enemy AI/patrol-path system
+     * exists on this port, so pop the 2 values to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_181(asb_script_t *s)   /* [181] FUN_8c024374 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints (3 of them numerically converted to float via a
+     * genuine (float)int_value cast in the callee, not a pop_float bit-
+     * reinterpret — the DC pop helper used for all 4 is FUN_8c0dc150,
+     * pop_int), forwards them to an untraced FUN_8c058cfc, no return
+     * value. Ground-truthed via FUN_8c024374. Pop the correct count
+     * (previous stub popped nothing — same bug class as API[397] etc.);
+     * FUN_8c058cfc's effect not implemented. */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_182(asb_script_t *s)   /* [182] FUN_8c0243cc  enemy_subgoal_push(enemy_ref, subgoal_type, arg2..arg9) */
@@ -2209,9 +2244,18 @@ static void api_182(asb_script_t *s)   /* [182] FUN_8c0243cc  enemy_subgoal_push
     for (int i = 0; i < 11; i++) asb_pop_int(s);
 }
 
-static void api_183(asb_script_t *s)   /* [183] FUN_8c024428 */
+static void api_183(asb_script_t *s)   /* [183] FUN_8c024428  store_int_indirect */
 {
-    (void)s; /* stub */
+    /* DC: pops (value, dest_ref) and writes *dest_ref = value — a script
+     * "out parameter" write via an ADDR_A-computed pointer into the
+     * caller's own frame_a — then resets an unrelated global
+     * (_DAT_8c2355a8, purpose untraced, left alone). Ground-truthed via
+     * FUN_8c024428. Safe to implement faithfully: this port's ADDR_A
+     * opcode (asb_vm.c) always pushes a valid frame_a-relative pointer,
+     * and frame_a is sized to fit every ADDR_A offset the script uses. */
+    int32_t value = asb_pop_int(s);
+    void   *dest  = asb_pop_ref(s);
+    if (dest) memcpy(dest, &value, 4);
 }
 
 static void api_184(asb_script_t *s)   /* [184] FUN_8c024458 */
@@ -2222,17 +2266,37 @@ static void api_185(asb_script_t *s)   /* [185] FUN_8c0244a8 */
 
 static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to an untraced FUN_8c05ba96, no
+     * return value. Ground-truthed via FUN_8c02450c. Pop the correct
+     * count (previous stub popped nothing — same bug class as
+     * API[397] etc.); FUN_8c05ba96's effect not implemented. */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_187(asb_script_t *s)   /* [187] FUN_8c024550 */
+static void api_187(asb_script_t *s)   /* [187] FUN_8c024550  set_dynamic_head_mode */
 {
-    (void)s; /* stub */
+    /* DC: pops 5 ints (3 numerically converted to float via a genuine
+     * (float)int cast in the callee, then a mode int, then an object/
+     * ref int — all popped via the DC's pop_int helper, not pop_float);
+     * hard-errors if mode == 2 ("Dynamic Head mode can't be set f[or]..."),
+     * otherwise forwards 3 floats + mode + ref to FUN_8c05d444 — a
+     * procedural head-look/head-tracking system with at least 3 modes
+     * (0-2). Ground-truthed via FUN_8c024550 (todo.md's "Deep re-pass 11"
+     * find, a genuinely new character-animation subsystem). No head-
+     * tracking system exists on this port, so pop the 5 values to keep
+     * the stack balanced (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_188(asb_script_t *s)   /* [188] FUN_8c0245c4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (enemy handle), forwards 2 pointers derived from it
+     * (enemy+0x20+0x1c8, enemy+0x20+0xb0) to an untraced FUN_8c092ce8, no
+     * return value. Ground-truthed via FUN_8c0245c4. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.);
+     * FUN_8c092ce8's effect not implemented. */
+    asb_pop_int(s);
 }
 
 static void api_189(asb_script_t *s)   /* [189] FUN_8c0245ee  get_owner_id */

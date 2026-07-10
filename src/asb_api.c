@@ -1820,47 +1820,90 @@ static void api_144(asb_script_t *s)   /* [144] FUN_8c02392c  set_scene_flag_wit
 
 static void api_145(asb_script_t *s)   /* [145] FUN_8c023998 */
 {
-    (void)s; /* stub */
+    /* DC: pops 5 ints, forwards them to an untraced FUN_8c035844, no
+     * return value. Ground-truthed via FUN_8c023998 (todo.md's "Deep
+     * re-pass 9" thin-wrapper find). Pop the correct count to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.); FUN_8c035844's effect not implemented. */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_146(asb_script_t *s)   /* [146] FUN_8c0239ec */
 {
-    (void)s; /* stub */
+    /* DC: pops 5 ints, forwards them to an untraced FUN_8c035888 — a
+     * near-identical sibling of API[145] above (likely a get/set or
+     * start/stop pair, per todo.md, not confirmed). Ground-truthed via
+     * FUN_8c0239ec. Pop the correct count (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_147(asb_script_t *s)   /* [147] FUN_8c023a40 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * straight into an untraced FUN_8c0375c4, no return value. Ground-
+     * truthed via FUN_8c023a40. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_148(asb_script_t *s)   /* [148] FUN_8c023a58 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 floats then 2 ints (6 total), forwards them to an
+     * untraced FUN_8c037620, no return value. Ground-truthed via
+     * FUN_8c023a58. Pop the correct shape (previous stub popped nothing —
+     * same bug class as API[397] etc.); FUN_8c037620's effect not
+     * implemented. */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_149(asb_script_t *s)   /* [149] FUN_8c023ac0 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * straight into an untraced FUN_8c0377dc, no return value. Ground-
+     * truthed via FUN_8c023ac0. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_150(asb_script_t *s)   /* [150] FUN_8c023ad8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats, forwards them to an untraced FUN_8c037d68, no
+     * return value. Ground-truthed via FUN_8c023ad8. Pop the correct
+     * count (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
 static void api_151(asb_script_t *s)   /* [151] FUN_8c023b18 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float, forwards it (scaled by a fixed constant) to an
+     * untraced FUN_8c0339e4, no return value. Ground-truthed via
+     * FUN_8c023b18. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.); FUN_8c0339e4's effect not
+     * implemented. */
+    asb_pop_float(s);
 }
 
 static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 floats then 1 int (5 total), forwards them to an
+     * untraced FUN_8c03eefc, no return value. Ground-truthed via
+     * FUN_8c023b50. Pop the correct shape (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
-static void api_153(asb_script_t *s)   /* [153] FUN_8c023bb0 */
+static void api_153(asb_script_t *s)   /* [153] FUN_8c023bb0  set_cheap_shadow_mode */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float and forwards a scaled value to the real named SDK
+     * call r10_libkamui2_a__kmSetCheapShadowMode (cheap/simplified shadow
+     * rendering toggle). Ground-truthed via FUN_8c023bb0 (todo.md's "Deep
+     * re-pass 9" find). This port's renderer has no shadow-rendering
+     * system at all (see kamui2.c), so there's nothing to call — pop the
+     * float to keep the stack balanced (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_float(s);
 }
 
 static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4 */
@@ -1868,12 +1911,25 @@ static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4 */
 
 static void api_155(asb_script_t *s)   /* [155] FUN_8c023c1c */
 {
-    (void)s; /* stub */
+    /* DC: pops (byte value, obj handle), and if the object's obj+0x1b8
+     * sub-record pointer is non-null, writes the byte into
+     * sub_record+0xc. Ground-truthed via FUN_8c023c1c. This port's
+     * GameObject doesn't model that DC-only sub-record (same one seen
+     * allocated in FUN_8c09934a, tied to a HUD/marker-adjacent object per
+     * todo.md), so pop the 2 values to keep the stack balanced (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_156(asb_script_t *s)   /* [156] FUN_8c023c54 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, stores it verbatim into a trivial global
+     * (DAT_8c148cb0) with no traced reader. Ground-truthed via
+     * FUN_8c023c54. Pop to keep the stack balanced (previous stub popped
+     * nothing — same bug class as API[397] etc.); nothing to store it
+     * into since no consumer of that global has been found. */
+    asb_pop_int(s);
 }
 
 static void api_157(asb_script_t *s)   /* [157] FUN_8c023c6e  pop_ref_push_null */

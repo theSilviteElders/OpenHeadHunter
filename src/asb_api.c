@@ -2056,7 +2056,23 @@ static void api_132(asb_script_t *s)   /* [132] FUN_8c0234bc */
 
 static void api_133(asb_script_t *s)   /* [133] FUN_8c023518 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 refs (dir, name), loads the type-0x22 named resource
+     * (FUN_8c0bfd46), inits it (FUN_8c099200), loads an animation clip
+     * into the object-type descriptor table (FUN_8c0bcf24 — the same
+     * anim-loading call documented for API[88]), and only then spawns
+     * it via the confirmed generic spawn function FUN_8c09934a — the
+     * result handle is stored into a global (_DAT_8c270e10), not
+     * pushed back to the VM stack. Sits embedded in the camera-
+     * parameter API cluster (API[124]-[141]), so type 0x22 is plausibly
+     * a camera-focus/target dummy object — not confirmed (see AGENTS.md/
+     * todo.md's "Deep re-pass 8" finding). This is a genuinely bigger
+     * subsystem than a simple stack-shape fix (resource+anim loading
+     * into the unparsed object-type descriptor table), deliberately
+     * left unimplemented rather than guessed at — but the pop shape
+     * itself is certain: pop the 2 refs to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_ref(s);
 }
 
 static void api_134(asb_script_t *s)   /* [134] FUN_8c0235bc */
@@ -6201,14 +6217,27 @@ static void api_528(asb_script_t *s)   /* [528] FUN_8c029860 */
     asb_push_int(s, 0);
 }
 
-static void api_529(asb_script_t *s)   /* [529] FUN_8c029894 */
+static void api_529(asb_script_t *s)   /* [529] FUN_8c029894  vrmenu_dispatch */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to FUN_8c118d54 — the confirmed
+     * 6-page VRMenu dispatcher (param_1 = page index 0-5, hard-errors
+     * "Invalid VRMenu command" otherwise; page 1 = the Options-menu
+     * initializer). This is the game's top-level pause/menu system.
+     * Ground-truthed via FUN_8c029894 (todo.md's "Block 2 deep pass,
+     * batch 5" find). No pause-menu UI exists on this port, so pop the
+     * 2 values to keep the stack balanced (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_530(asb_script_t *s)   /* [530] FUN_8c0298c4 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c11e1d0 (address-adjacent
+     * to the VRMenu dispatcher, API[529] above). Ground-truthed via
+     * FUN_8c0298c4. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_531(asb_script_t *s)   /* [531] FUN_8c0298d8  flag_set */
@@ -6503,7 +6532,14 @@ static void api_560(asb_script_t *s)   /* [560] FUN_8c029f1e  audio_3d_op */
 
 static void api_561(asb_script_t *s)   /* [561] FUN_8c029f40 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c09ebc4, the confirmed multi-disc GD-ROM swap
+     * detector (formats DISC_disk_%d_id for discs 1/2, records which is
+     * present). Ground-truthed via FUN_8c029f40 (todo.md's "Block 2
+     * deep pass, batch 6" find). No disc-swap detection is meaningful
+     * on this port (single combined asset tree), so correct empty
+     * shape already. */
+    (void)s;
 }
 
 static void api_562(asb_script_t *s)   /* [562] FUN_8c029f54  set_current_language (was mislabeled "set_timer") */
@@ -6961,12 +6997,28 @@ static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c */
 
 static void api_581(asb_script_t *s)   /* [581] FUN_8c02a37c */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to FUN_8c019c84 — the same
+     * function targeted by the "Dynamic Head mode" API (batch-1's
+     * GASPIPE_100 example object lead), mode 2 called directly here
+     * (the same mode value API[187]/set_dynamic_head_mode specifically
+     * disallows); relationship not fully resolved. Pushes 1 int result.
+     * Ground-truthed via FUN_8c02a37c (todo.md's "Block 2 deep pass,
+     * batch 7" find). No head-tracking system exists on this port, so
+     * pop the 4 values and push a 0 sentinel (previous stub did neither
+     * — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_582(asb_script_t *s)   /* [582] FUN_8c02a3cc */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c0c2cb8. Ground-truthed
+     * via FUN_8c02a3cc. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_583(asb_script_t *s)   /* [583] FUN_8c02a3e0  quest_get */
@@ -7040,7 +7092,12 @@ static void api_588(asb_script_t *s)   /* [588] FUN_8c02a558 */
 
 static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 ints, forwards them to an untraced FUN_8c01c040, no
+     * return value. Ground-truthed via FUN_8c02a828. Pop the 3 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864 */
@@ -7077,7 +7134,14 @@ static void api_595(asb_script_t *s)   /* [595] FUN_8c02a944 */
 
 static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand at all — writes several fixed constants
+     * into globals adjacent to the multi-disc detector (DAT_8c15174c,
+     * same one API[561] reads) and calls 2 untraced utility functions
+     * (FUN_8c123e20/FUN_8c083534) with the calling script's own
+     * pointer. Ground-truthed via FUN_8c02a974. No disc-swap/level-
+     * transition state is modeled on this port, so correct empty shape
+     * already. */
+    (void)s;
 }
 
 static void api_597(asb_script_t *s)   /* [597] FUN_8c02a9ec */

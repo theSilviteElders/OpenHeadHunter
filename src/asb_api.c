@@ -574,6 +574,16 @@ void asb_flags_reset(void) { memset(g_asb_flags, 0, sizeof(g_asb_flags)); }
 static asb_manager_t *g_asb_manager = NULL;
 void asb_set_manager(asb_manager_t *m) { g_asb_manager = m; }
 
+/* "Current script" slot globals used by fire_event's -1/-3 special targets
+ * (DC: DAT_8c151dec / DAT_8c151de4, ground-truthed via FUN_8c023d80). Stored
+ * as an index into g_asb_manager->scripts[] — the same convention already
+ * used by GameObject.linked_scripts[]/API[164] to stand in for the DC's raw
+ * script pointers. -1 = unset. The "-2" slot (DAT_8c151de8) is deliberately
+ * not modeled: its DC setter was never identified, so API[162]'s target=-2
+ * case is a safe no-op here rather than a guess. */
+static int g_asb_current_script_neg1 = -1;  /* set by API[163] set_current_script */
+static int g_asb_current_script_neg3 = -1;  /* set by API[161] */
+
 /* ------------------------------------------------------------------ */
 /* Global entity name→handle registry (DC: shared DAT at fixed addr)  */
 /* API[199] writes; API[366] reads. Both scripts share this table.     */
@@ -1804,29 +1814,76 @@ static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0 */
 
 static void api_161(asb_script_t *s)   /* [161] FUN_8c023d48 */
 {
-    (void)s; /* stub */
+    /* DC: pops a value, stores it into the "-3" current-script slot
+     * (DAT_8c151de4), then immediately self-fires event 4 at that same
+     * slot. Ground-truthed via FUN_8c023d48 while fixing API[162] below —
+     * see the "api_162 over-broadcasts" finding in todo.md. */
+    int slot = asb_pop_int(s);
+    g_asb_current_script_neg3 = slot;
+    if (g_asb_manager && slot >= 0 && slot < g_asb_manager->count)
+        asb_script_dispatch(g_asb_manager->scripts[slot], 4, 0, 0);
 }
 
 static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
 {
-    /* DC: fire_event(target_slot, event_type, arg0, arg1)
-     * target <0 = broadcast to all level scripts; ≥0 = specific script slot.
-     * We use asb_manager_dispatch_all for broadcasts (target=-1/-2) and per-
-     * slot dispatch for specific targets. */
+    /* DC: fire_event(target, event_type, arg0, arg1). target selects the
+     * destination script pointer (ground-truthed via FUN_8c023d80):
+     *   -1  -> the "-1" current-script slot (set by API[163])
+     *   -2  -> a second such slot whose DC setter was never identified —
+     *          intentionally left unset, so this is a safe no-op here
+     *   -3  -> the "-3" current-script slot (set by API[161] above)
+     *    0  -> the calling script itself (self-notify)
+     *   -4  -> the only real broadcast: every running level script
+     *  else -> used directly as a script slot index (matches the
+     *          GameObject.linked_scripts[]/API[164] convention)
+     * Previously every negative target was treated as a broadcast via
+     * asb_manager_dispatch_all — wrong for -1/-2/-3, which should each
+     * notify one specific script, not every running one. */
     int arg1       = asb_pop_int(s);
     int arg0       = asb_pop_int(s);
     int event_type = asb_pop_int(s);
     int target     = asb_pop_int(s);
-    (void)target;   /* TODO: per-slot targeting; broadcast covers observed usage */
 
-    if (g_asb_manager)
+    if (!g_asb_manager) return;
+
+    if (target == -1) {
+        if (g_asb_current_script_neg1 >= 0 && g_asb_current_script_neg1 < g_asb_manager->count)
+            asb_script_dispatch(g_asb_manager->scripts[g_asb_current_script_neg1],
+                                (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+    } else if (target == -2) {
+        /* unset DC slot — no-op */
+    } else if (target == -3) {
+        if (g_asb_current_script_neg3 >= 0 && g_asb_current_script_neg3 < g_asb_manager->count)
+            asb_script_dispatch(g_asb_manager->scripts[g_asb_current_script_neg3],
+                                (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+    } else if (target == 0) {
+        asb_script_dispatch(s, (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+    } else if (target == -4) {
         asb_manager_dispatch_all(g_asb_manager, (uint32_t)event_type,
                                  (uint32_t)arg0, (uint32_t)arg1);
+    } else if (target >= 0 && target < g_asb_manager->count) {
+        asb_script_dispatch(g_asb_manager->scripts[target],
+                            (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+    }
 }
 
 static void api_163(asb_script_t *s)   /* [163] FUN_8c023e74  set_current_script */
 {
-    asb_pop_int(s);
+    /* DC: pops a value; 0 means "register the calling script itself" into
+     * the "-1" current-script slot (the common self-registration case), a
+     * non-zero value is used as an explicit override slot instead.
+     * Ground-truthed via FUN_8c023e74. */
+    int arg = asb_pop_int(s);
+    if (arg != 0) {
+        g_asb_current_script_neg1 = arg;
+    } else if (g_asb_manager) {
+        for (int i = 0; i < g_asb_manager->count; i++) {
+            if (g_asb_manager->scripts[i] == s) {
+                g_asb_current_script_neg1 = i;
+                break;
+            }
+        }
+    }
 }
 
 static void api_164(asb_script_t *s)   /* [164] FUN_8c023ea8  get_first_linked_script */

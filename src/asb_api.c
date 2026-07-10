@@ -4466,7 +4466,14 @@ static void api_394(asb_script_t *s)   /* [394] FUN_8c027abe  init_vmu_save_icon
 
 static void api_395(asb_script_t *s)   /* [395] FUN_8c027ae0 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c116ed8, which iterates 8 controller-port slots
+     * checking two conditions and, if both hold, runs a 3-function
+     * sequence — address-adjacent to the vibration cluster (API[392]/
+     * [393]), plausibly a per-frame "service pending rumble requests"
+     * poll. Ground-truthed via FUN_8c027ae0 (todo.md's "Block 2 deep
+     * pass, batch 21" find). Correct empty shape already. */
+    (void)s;
 }
 
 static void api_396(asb_script_t *s)   /* [396] FUN_8c027af4  launch_colorcode_puzzle(name, param) -- was mislabeled "pickup_check" */
@@ -4503,7 +4510,15 @@ static void api_397(asb_script_t *s)   /* [397] FUN_8c027b54  launch_bankhack_pu
 
 static void api_398(asb_script_t *s)   /* [398] FUN_8c027b70 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand (only the implicit self-script pointer,
+     * needed so FUN_8c0aa138 can register/dispatch its own completion
+     * event) — the same mode-0xc modal-minigame sub-loop shape as
+     * API[400]/[404] below (event ID 0x200 instead of 0x205, no 9-cell
+     * array — likely a different, non-grid puzzle/cutscene type),
+     * pushes 1 int result. Ground-truthed via FUN_8c027b70. No modal-
+     * minigame subsystem exists on this port, so push a 0 sentinel
+     * (previous stub pushed nothing — same bug class as API[397] etc.). */
+    asb_push_int(s, 0);
 }
 
 static void api_399(asb_script_t *s)   /* [399] FUN_8c027b8c  launch_ship_puzzle -- was mislabeled "gadget_op" */
@@ -4524,17 +4539,37 @@ static void api_399(asb_script_t *s)   /* [399] FUN_8c027b8c  launch_ship_puzzle
 
 static void api_400(asb_script_t *s)   /* [400] FUN_8c027bac */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — the same mode-0xc modal-minigame
+     * sub-loop shape as API[398]/[404] (save current mode, switch to
+     * mode 0xc, register event 0x205, run until completion, restore
+     * mode), pushes 1 int result. Ground-truthed via FUN_8c027bac
+     * (todo.md's "Block 2 deep pass, batch 21" find). No modal-minigame
+     * subsystem exists on this port, so push a 0 sentinel (previous
+     * stub pushed nothing — same bug class as API[397] etc.). */
+    asb_push_int(s, 0);
 }
 
 static void api_401(asb_script_t *s)   /* [401] FUN_8c027bd0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints (a value + a live-entity-table index), resets a
+     * 9-element sub-object array by index into the live-entity table
+     * (DAT_8c14b0ac) via FUN_8c0ac5c0 — the same target API[404]'s
+     * puzzle sub-loop calls, together reading as a 3x3-grid puzzle
+     * board reset (API[401]) + interactive run (API[404]). Ground-
+     * truthed via FUN_8c027bd0. No puzzle-board subsystem exists on
+     * this port, so pop the 2 values to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c0ac664 (same puzzle-board
+     * cluster as API[401]/[404]). Ground-truthed via FUN_8c027c18.
+     * Correct empty shape already. */
+    (void)s;
 }
 
 static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  (was mislabeled "get_ammo") */
@@ -4542,29 +4577,61 @@ static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  (was mislabeled "g
     /* Re-read FUN_8c0acb10: it's actually another instance of the modal
      * minigame sub-loop family (mode 0xc, event 0x205 registration, same
      * save/restore-mode shape as batch 21/24's puzzle launchers) that
-     * always returns 1 — nothing to do with ammo. Left as a stub since
-     * this port has no equivalent minigame-mode subsystem; see todo.md. */
-    (void)s;
+     * always returns 1 — nothing to do with ammo. Ground-truthed via
+     * FUN_8c027c2c: takes no VM operand, pushes the confirmed constant
+     * 1 (previous stub pushed nothing — same bug class as API[397] etc.,
+     * fixed here since "always returns 1" is a confirmed fact, not a
+     * guess, even though the minigame subsystem itself isn't modeled). */
+    asb_push_int(s, 1);
 }
 
 static void api_404(asb_script_t *s)   /* [404] FUN_8c027c54 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (the puzzle-board index, same as API[401] above),
+     * forwards it to FUN_8c0ad0d4 — the interactive sub-loop half of
+     * the 3x3-grid puzzle (copies the 9-int board array to/from scratch
+     * space around the same mode-0xc/event-0x205 sub-loop shape as
+     * API[398]/[400]), pushes 1 int result. Ground-truthed via
+     * FUN_8c027c54. No puzzle-board subsystem exists on this port, so
+     * pop the value and push a 0 sentinel (previous stub did neither —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_405(asb_script_t *s)   /* [405] FUN_8c027c88 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats, forwards a computed value to FUN_8c0e724c — a
+     * linked-list cursor-advance primitive (DAT_8c151e70), purpose
+     * unclear without a named caller. Ground-truthed via FUN_8c027c88.
+     * Pop the 3 values (previous stub popped nothing — same bug class
+     * as API[397] etc.); FUN_8c0e724c's effect not implemented. */
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
 }
 
 static void api_406(asb_script_t *s)   /* [406] FUN_8c027cc0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float, forwards it to FUN_8c113154 — one of 2 near-
+     * identical ~900-line siblings (with API[407] below) that iterate
+     * every active object re-blending each vertex's packed ARGB color
+     * toward a target, reading as a global screen/object color-flash
+     * effect (e.g. a damage flash), likely different flash colors/
+     * triggers per sibling. Ground-truthed via FUN_8c027cc0 (todo.md's
+     * "Block 2 deep pass, batch 21" find). No such flash effect exists
+     * on this port, so pop the value to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
 }
 
 static void api_407(asb_script_t *s)   /* [407] FUN_8c027ce8 */
 {
-    (void)s; /* stub */
+    /* DC: byte-identical shape to API[406] above except it forwards to
+     * the sibling FUN_8c113514. Ground-truthed via FUN_8c027ce8. Pop
+     * the value (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s);
 }
 
 static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10 */

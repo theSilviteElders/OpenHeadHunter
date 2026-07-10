@@ -662,7 +662,15 @@ static void api_002(asb_script_t *s)   /* [  2] FUN_8c021e40 */
 
 static void api_003(asb_script_t *s)   /* [  3] FUN_8c021e84 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand at all — zeroes offset +0x28 of the calling
+     * *script instance* itself (param_1 is the implicit self-script
+     * pointer every CALL_API handler receives, not a popped object; no
+     * FUN_8c0dc150/162/178 pop call appears in the body). Ground-truthed
+     * via FUN_8c021e84. This port's `asb_script_t` doesn't mirror the DC's
+     * raw 0xa8-byte struct layout, and no reader of "+0x28" has been
+     * traced, so there's nothing to reset — correct empty shape already
+     * (nothing to pop/push). */
+    (void)s;
 }
 
 static void api_004(asb_script_t *s)   /* [  4] FUN_8c022038 */
@@ -673,22 +681,44 @@ static void api_005(asb_script_t *s)   /* [  5] FUN_8c022070 */
 
 static void api_006(asb_script_t *s)   /* [  6] FUN_8c02119c */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, stores them into a growable-list cursor pair
+     * (DAT_8c147c54/DAT_8c147c50 — "set current pointer" per todo.md,
+     * paired with API[8]'s "advance by 0x10-byte stride, reset sub-index"
+     * below; purpose/consumer not traced). Ground-truthed via
+     * FUN_8c02119c. Pop the 2 values to keep the stack balanced (previous
+     * stub popped nothing — same bug class as API[397] etc.); nothing to
+     * store them into since no consumer of that cursor has been found. */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_007(asb_script_t *s)   /* [  7] FUN_8c0211be */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op (empty function body, no params).
+     * Ground-truthed via FUN_8c0211be — correct shape already. */
+    (void)s;
 }
 
 static void api_008(asb_script_t *s)   /* [  8] FUN_8c0211d4 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — advances the API[6] cursor pair's first
+     * global by a fixed 0x10-byte stride and resets the second to 0
+     * (`DAT_8c147c54 += 0x10; DAT_8c147c50 = 0;`), no stack pops at all.
+     * Ground-truthed via FUN_8c0211d4 — correct empty shape already
+     * (nothing to pop/push); the cursor pair itself isn't modeled here
+     * since its consumer/purpose is still unresolved (see API[6]). */
+    (void)s;
 }
 
 static void api_009(asb_script_t *s)   /* [  9] FUN_8c021210 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float and formats it into a debug/HUD string via
+     * FUN_8c124748 using a fixed template (&DAT_8c13293c), no return
+     * value. Ground-truthed via FUN_8c021210. No debug-string/HUD-text
+     * system exists on this port to format into, so just pop to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s);
 }
 
 static void api_010(asb_script_t *s)   /* [ 10] FUN_8c0211ec  pop_int_discard */
@@ -710,7 +740,10 @@ static void api_012(asb_script_t *s)   /* [ 12] FUN_8c021270  float_to_int */
 
 static void api_013(asb_script_t *s)   /* [ 13] FUN_8c0212a0 */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op (empty function body, no params),
+     * same as API[7]. Ground-truthed via FUN_8c0212a0 — correct shape
+     * already. */
+    (void)s;
 }
 
 static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z,flag_b,flag_a,type) -> handle */

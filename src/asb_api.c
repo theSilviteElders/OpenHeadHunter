@@ -2998,7 +2998,18 @@ static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c */
 
 static void api_240(asb_script_t *s)   /* [240] FUN_8c0251ac */
 {
-    (void)s; /* stub */
+    /* DC: pops 6 floats + 2 ints, forwards them to FUN_8c095a4c — part
+     * of the subtitle/on-screen-dialogue-text rendering cluster (shared
+     * with API[246]/[249] below via the common 0x8c2e1a14 global and
+     * FUN_8c10b000 text-render primitive; this variant's exact
+     * placement/size/duration role not individually distinguished).
+     * Ground-truthed via FUN_8c0251ac (todo.md's "Block 2 deep pass,
+     * batch 9" find). No subtitle system exists on this port, so pop
+     * the 8 values to keep the stack balanced (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_241(asb_script_t *s)   /* [241] FUN_8c025f48 */
@@ -3013,7 +3024,12 @@ static void api_242(asb_script_t *s)   /* [242] FUN_8c025230 */
 
 static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it (plus the shared subtitle-cluster
+     * global 0x8c2e1a14) to an untraced FUN_8c111f5e. Ground-truthed via
+     * FUN_8c02525c. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.); FUN_8c111f5e's effect not
+     * implemented. */
+    asb_pop_int(s);
 }
 
 static void api_244(asb_script_t *s)   /* [244] FUN_8c025288 */
@@ -3023,17 +3039,34 @@ static void api_244(asb_script_t *s)   /* [244] FUN_8c025288 */
 
 static void api_245(asb_script_t *s)   /* [245] FUN_8c025320 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — a trivial one-field flag setter
+     * (_DAT_8c2e1d6c = 1). Ground-truthed via FUN_8c025320. Correct
+     * empty shape already. */
+    (void)s;
 }
 
 static void api_246(asb_script_t *s)   /* [246] FUN_8c02533c */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 1 int, forwards them (after a conditional
+     * squaring step) to FUN_8c10b000 — the subtitle-rendering primitive
+     * shared with API[240]/[249]. Ground-truthed via FUN_8c02533c
+     * (todo.md's "Block 2 deep pass, batch 9" find). No subtitle system
+     * exists on this port, so pop the 2 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_247(asb_script_t *s)   /* [247] FUN_8c0253c0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (font index), resolves the Font_Estile font
+     * resource and a per-index font-table entry via FUN_8c0809ec.
+     * Ground-truthed via FUN_8c0253c0 (todo.md's "Block 2 deep pass,
+     * batch 9" find). No font-resolution system exists on this port, so
+     * pop the value to keep the stack balanced (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c */
@@ -3046,7 +3079,17 @@ static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c */
 
 static void api_249(asb_script_t *s)   /* [249] FUN_8c02573c */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints + 4 floats + 1 int (7 total), forwards them
+     * (after conditional scaling and an animation-frame lookup via
+     * FUN_8c055508) to FUN_8c10b000 — the subtitle-rendering primitive
+     * shared with API[240]/[246]. Ground-truthed via FUN_8c02573c
+     * (todo.md's "Block 2 deep pass, batch 9" find). No subtitle system
+     * exists on this port, so pop the 7 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_250(asb_script_t *s)   /* [250] FUN_8c025850 */
@@ -3357,9 +3400,18 @@ static void api_288(asb_script_t *s)   /* [288] FUN_8c026488 */
 static void api_289(asb_script_t *s)   /* [289] FUN_8c026568 */
 { asb_pop_int(s); }
 
-static void api_290(asb_script_t *s)   /* [290] FUN_8c026734 */
+static void api_290(asb_script_t *s)   /* [290] FUN_8c026734  spawn_minimap_icon */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints + 1 ref, forwards them to FUN_8c08aad0 — the
+     * minimap icon-spawning system: spawns a named IngameMenu_ widget by
+     * the ref's resource name, then also spawns MapIndicatorJack
+     * (Jack's own minimap position marker) if that succeeds. Ground-
+     * truthed via FUN_8c026734 (todo.md's "Block 2 deep pass, batch 8"
+     * find). No HUD/minimap system exists on this port, so pop the 5
+     * values to keep the stack balanced (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_ref(s);
 }
 
 static void api_291(asb_script_t *s)   /* [291] FUN_8c02678c */

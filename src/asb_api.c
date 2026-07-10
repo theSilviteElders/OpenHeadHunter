@@ -3420,17 +3420,35 @@ static void api_285(asb_script_t *s)   /* [285] FUN_8c026430 */
 
 static void api_286(asb_script_t *s)   /* [286] FUN_8c026510 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 3 ints + 1 ref, forwards them to an untraced
+     * FUN_8c0e9a64. Ground-truthed via FUN_8c026510 (todo.md's "Block 2
+     * deep pass, batch 13" low-signal cluster). Pop the correct shape
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_ref(s);
 }
 
 static void api_287(asb_script_t *s)   /* [287] FUN_8c0263c8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 refs + 4 ints, forwards them to an untraced
+     * FUN_8c0e9e74 (same target as API[288] below). Ground-truthed via
+     * FUN_8c0263c8. Pop the correct shape (previous stub popped nothing
+     * — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_ref(s);
 }
 
 static void api_288(asb_script_t *s)   /* [288] FUN_8c026488 */
 {
-    (void)s; /* stub */
+    /* DC: pops 5 ints + 1 ref, formats the first into a string buffer
+     * via FUN_8c124748, then forwards everything to the same untraced
+     * FUN_8c0e9e74 target as API[287] above. Ground-truthed via
+     * FUN_8c026488. Pop the correct shape (previous stub popped nothing
+     * — same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_ref(s);
 }
 
 static void api_289(asb_script_t *s)   /* [289] FUN_8c026568 */
@@ -3452,7 +3470,10 @@ static void api_290(asb_script_t *s)   /* [290] FUN_8c026734  spawn_minimap_icon
 
 static void api_291(asb_script_t *s)   /* [291] FUN_8c02678c */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c08c47c. Ground-truthed via
+     * FUN_8c02678c. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4 */
@@ -3460,12 +3481,20 @@ static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4 */
 
 static void api_293(asb_script_t *s)   /* [293] FUN_8c0267f0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c08cb60, no
+     * return value. Ground-truthed via FUN_8c0267f0. Pop the correct
+     * count (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_294(asb_script_t *s)   /* [294] FUN_8c026820 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c08cbd4, no
+     * return value. Ground-truthed via FUN_8c026820. Pop the correct
+     * count (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_296(asb_script_t *s)   /* [296] FUN_8c026850 */
@@ -3482,7 +3511,10 @@ static void api_297(asb_script_t *s)   /* [297] FUN_8c026874 */
 
 static void api_298(asb_script_t *s)   /* [298] FUN_8c0268f0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c08cb24, no return
+     * value. Ground-truthed via FUN_8c0268f0. Pop the value (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_299(asb_script_t *s)   /* [299] FUN_8c026584  trigger_transition */
@@ -3501,12 +3533,19 @@ static void api_299(asb_script_t *s)   /* [299] FUN_8c026584  trigger_transition
 
 static void api_300(asb_script_t *s)   /* [300] FUN_8c0265c4 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c08cfe0. Ground-truthed via
+     * FUN_8c0265c4. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_301(asb_script_t *s)   /* [301] FUN_8c0265dc */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to 2 untraced functions
+     * (FUN_8c11b82c(value,1), FUN_8c0835e8(value,1)), no return value.
+     * Ground-truthed via FUN_8c0265dc. Pop the value (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_302(asb_script_t *s)   /* [302] FUN_8c026614 */
@@ -3514,12 +3553,20 @@ static void api_302(asb_script_t *s)   /* [302] FUN_8c026614 */
 
 static void api_303(asb_script_t *s)   /* [303] FUN_8c026644 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c083772, no
+     * return value. Ground-truthed via FUN_8c026644. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_304(asb_script_t *s)   /* [304] FUN_8c026668 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int + 2 floats, forwards them to an untraced
+     * FUN_8c08345a, no return value. Ground-truthed via FUN_8c026668.
+     * Pop the correct shape (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_float(s); asb_pop_float(s);
 }
 
 static void api_305(asb_script_t *s)   /* [305] FUN_8c026914 */
@@ -3533,7 +3580,11 @@ static void api_305(asb_script_t *s)   /* [305] FUN_8c026914 */
 
 static void api_306(asb_script_t *s)   /* [306] FUN_8c02696c */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 floats, forwards them (after an FUN_8c123e20 utility
+     * call) to an untraced FUN_8c08b7c8, no return value. Ground-
+     * truthed via FUN_8c02696c. Pop the 4 values (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
 static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c */

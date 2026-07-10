@@ -5058,7 +5058,13 @@ static void api_454(asb_script_t *s)   /* [454] FUN_8c0287b0  menu_op2 */
 
 static void api_455(asb_script_t *s)   /* [455] FUN_8c0287d0 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c030a40 (same menu-item-operation family as
+     * API[449]-[454]), pushes its result + 1. Ground-truthed via
+     * FUN_8c0287d0 (todo.md's "Block 2 deep pass, batch 24" find). No
+     * menu system exists on this port, so push a 0 sentinel (previous
+     * stub pushed nothing — same bug class as API[397] etc.). */
+    asb_push_int(s, 0);
 }
 
 static void api_456(asb_script_t *s)   /* [456] FUN_8c0287ee  menu_get_result */
@@ -5068,7 +5074,10 @@ static void api_456(asb_script_t *s)   /* [456] FUN_8c0287ee  menu_get_result */
 
 static void api_457(asb_script_t *s)   /* [457] FUN_8c028818 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c030b78, no
+     * return value. Ground-truthed via FUN_8c028818. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_458(asb_script_t *s)   /* [458] FUN_8c028834  menu_close */
@@ -5078,7 +5087,11 @@ static void api_458(asb_script_t *s)   /* [458] FUN_8c028834  menu_close */
 
 static void api_459(asb_script_t *s)   /* [459] FUN_8c028854 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c030ca0 (same menu-item-
+     * operation family as API[457] above). Ground-truthed via
+     * FUN_8c028854. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_460(asb_script_t *s)   /* [460] FUN_8c028868  screen_effect */
@@ -5369,7 +5382,11 @@ static void api_474(asb_script_t *s)   /* [474] FUN_8c028430 */
 
 static void api_475(asb_script_t *s)   /* [475] FUN_8c028480 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c081146. Ground-truthed
+     * via FUN_8c028480 (todo.md's "Block 2 deep pass, batch 24" find).
+     * Correct empty shape already. */
+    (void)s;
 }
 
 static void api_476(asb_script_t *s)   /* [476] FUN_8c028494  map_op */
@@ -5379,12 +5396,21 @@ static void api_476(asb_script_t *s)   /* [476] FUN_8c028494  map_op */
 
 static void api_477(asb_script_t *s)   /* [477] FUN_8c0284b0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 refs, forwards them to an untraced FUN_8c07fe70,
+     * pushes 1 int result. Ground-truthed via FUN_8c0284b0. Pop the 2
+     * refs and push a 0 sentinel (previous stub did neither — same bug
+     * class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
 static void api_478(asb_script_t *s)   /* [478] FUN_8c0284ec */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c07ff24. Ground-truthed
+     * via FUN_8c0284ec. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78 */
@@ -5421,14 +5447,31 @@ static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  register_trigger_z
     }
 }
 
-static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80 */
+static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80  spawn_named_decal */
 {
-    (void)s; /* stub */
+    /* DC: pops (vec3 pos, name ref), resolves the name through
+     * FUN_8c0a1c68(&DAT_8c24fa04, ref) — a linear string-compare lookup
+     * table, structurally identical to the object-type/particle-name
+     * tables already found — then calls FUN_8c01f4bc(resource, pos).
+     * Reads as one of a named decal/effect spawn pair (with API[482]
+     * below, e.g. instant vs. persistent variants). Ground-truthed via
+     * FUN_8c028b80 (todo.md's "Block 2 deep pass, batch 24" find). That
+     * table/decal system isn't modeled on this port, so pop the 4
+     * values to keep the stack balanced (previous stub popped nothing
+     * — same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_ref(s);
 }
 
-static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0 */
+static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  spawn_named_decal2 */
 {
-    (void)s; /* stub */
+    /* DC: byte-identical shape to API[481] above (same name-lookup via
+     * FUN_8c0a1c68) except it forwards to the sibling FUN_8c01f530 —
+     * the second of the named decal/effect spawn pair. Ground-truthed
+     * via FUN_8c028be0. Pop the 4 values (previous stub popped nothing
+     * — same bug class as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_ref(s);
 }
 
 static void api_483(asb_script_t *s)   /* [483] FUN_8c028c40 */

@@ -5479,7 +5479,9 @@ static void api_483(asb_script_t *s)   /* [483] FUN_8c028c40 */
 
 static void api_484(asb_script_t *s)   /* [484] FUN_8c028da8 */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op (empty function body, no params).
+     * Ground-truthed via FUN_8c028da8 — correct shape already. */
+    (void)s;
 }
 
 static void api_485(asb_script_t *s)   /* [485] FUN_8c028db2  set_position3d */
@@ -5489,7 +5491,12 @@ static void api_485(asb_script_t *s)   /* [485] FUN_8c028db2  set_position3d */
 
 static void api_486(asb_script_t *s)   /* [486] FUN_8c028c64 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to FUN_8c0b0730(0, value), pushes 1
+     * int result. Ground-truthed via FUN_8c028c64 (todo.md's "Block 2
+     * deep pass, batch 25" find). Pop the value and push a 0 sentinel
+     * (previous stub did neither — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_487(asb_script_t *s)   /* [487] FUN_8c028c98 */
@@ -5504,7 +5511,11 @@ static void api_488(asb_script_t *s)   /* [488] FUN_8c028cf8 */
 
 static void api_489(asb_script_t *s)   /* [489] FUN_8c028d3c */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int and discards it (bare statement, result unused,
+     * effectively a no-op) — no return value. Ground-truthed via
+     * FUN_8c028d3c. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_490(asb_script_t *s)   /* [490] FUN_8c028d52  init_jack_wade_entity -- was mislabeled "animation_op" */
@@ -5545,12 +5556,18 @@ static void api_491(asb_script_t *s)   /* [491] FUN_8c028d70  Race_Setup */
 
 static void api_492(asb_script_t *s)   /* [492] FUN_8c028d8c */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — clears an isolated flag (DAT_8c151b34 =
+     * 0) with no other reader found in the corpus. Ground-truthed via
+     * FUN_8c028d8c (todo.md's "Block 2 deep pass, batch 25" find).
+     * Correct empty shape already. */
+    (void)s;
 }
 
 static void api_493(asb_script_t *s)   /* [493] FUN_8c028dec */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op (empty function body, no params).
+     * Ground-truthed via FUN_8c028dec — correct shape already. */
+    (void)s;
 }
 
 static void api_494(asb_script_t *s)   /* [494] FUN_8c028df6  geometry_op */
@@ -5558,14 +5575,28 @@ static void api_494(asb_script_t *s)   /* [494] FUN_8c028df6  geometry_op */
     asb_push_int(s, 0);
 }
 
-static void api_495(asb_script_t *s)   /* [495] FUN_8c028e54 */
+static void api_495(asb_script_t *s)   /* [495] FUN_8c028e54  set_enemy_freeze_frames */
 {
+    /* DC: pops 1 int (a -1 maps to 99999999, i.e. "freeze indefinitely")
+     * and writes DAT_8c14b0e8 — a confirmed real script-facing hitstop
+     * control (see API[496] clear_enemy_freeze above). Ground-truthed
+     * via FUN_8c028e54 (todo.md's "Block 2 deep pass, batch 25" find).
+     * Pop shape already correct; the -1 sentinel translation and actual
+     * freeze effect aren't implemented since no enemy-AI tick exists on
+     * this port. */
     asb_pop_int(s);
 }
 
-static void api_496(asb_script_t *s)   /* [496] FUN_8c028e76 */
+static void api_496(asb_script_t *s)   /* [496] FUN_8c028e76  clear_enemy_freeze */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — sets DAT_8c14b0e8 = 0, the counterpart
+     * clear to API[495]'s set_enemy_freeze_frames(count). Confirmed
+     * real script-facing hitstop control (traced to the main enemy
+     * tick, FUN_8c0582f4: while DAT_8c14b0e8 > 0 every live enemy gets
+     * a "frozen" flag set each frame). Ground-truthed via FUN_8c028e76
+     * (todo.md's "Block 2 deep pass, batch 25" find). No enemy-AI tick
+     * exists on this port to gate, so correct empty shape already. */
+    (void)s;
 }
 
 static void api_497(asb_script_t *s)   /* [497] FUN_8c028f54 */
@@ -5600,7 +5631,13 @@ static void api_502(asb_script_t *s)   /* [502] FUN_8c028f30 */
 
 static void api_503(asb_script_t *s)   /* [503] FUN_8c028fa8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c11483e
+     * (address-adjacent to the batch-22 trigger-broadcast cluster), no
+     * return value. Ground-truthed via FUN_8c028fa8 (todo.md's "Block 2
+     * deep pass, batch 25" find). Pop the 2 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_504(asb_script_t *s)   /* [504] FUN_8c028fd8 */
@@ -5648,14 +5685,30 @@ static void api_508(asb_script_t *s)   /* [508] FUN_8c0292cc  set_bit */
     asb_push_int(s, (int32_t)(asb_bit_mask(bit_idx) | (uint32_t)value));
 }
 
-static void api_509(asb_script_t *s)   /* [509] FUN_8c029308 */
+static void api_509(asb_script_t *s)   /* [509] FUN_8c029308  test_flag_bit */
 {
-    (void)s; /* stub */
+    /* DC: pops (bit_idx, flag_id), reads the flag's current value via
+     * an untraced FUN_8c07107e (a different, DC-only numbered-flag
+     * storage from this port's g_asb_flags[]/API[272]/[273] — same
+     * unmodeled storage already flagged for API[274]/[275]), bit-tests
+     * it, pushes the bool result. Ground-truthed via FUN_8c029308
+     * (todo.md's "Block 2 deep pass, batch 25" find). Pop the 2 values
+     * and push a 0 sentinel (previous stub did neither — same bug
+     * class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
-static void api_510(asb_script_t *s)   /* [510] FUN_8c02935c */
+static void api_510(asb_script_t *s)   /* [510] FUN_8c02935c  set_flag_bit */
 {
-    (void)s; /* stub */
+    /* DC: pops (bit_idx, flag_id), reads via the same untraced
+     * FUN_8c07107e as API[509] above, ORs the bit in, writes back via
+     * FUN_8c071064 — the write-side counterpart. Ground-truthed via
+     * FUN_8c02935c. Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_511(asb_script_t *s)   /* [511] FUN_8c0293ac  init_race_gate_ui */
@@ -5676,7 +5729,19 @@ static void api_511(asb_script_t *s)   /* [511] FUN_8c0293ac  init_race_gate_ui 
 
 static void api_512(asb_script_t *s)   /* [512] FUN_8c0293c4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats + 1 int, sets flag DAT_8c151d18 = 1 and performs
+     * a transform computation writing into _DAT_8c2e1680 — the same IK/
+     * physics-target vector field already identified at API[210]/
+     * FUN_8c044854, address-adjacent to the bike-vehicle cluster;
+     * plausibly a bike-related IK/position-target setter, not confirmed
+     * further. Ground-truthed via FUN_8c0293c4 (todo.md's "Block 2 deep
+     * pass, batch 25" find). No IK/vehicle system exists on this port,
+     * so pop the 4 values to keep the stack balanced (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_513(asb_script_t *s)   /* [513] FUN_8c02942c */

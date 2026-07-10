@@ -5960,9 +5960,20 @@ static void api_585(asb_script_t *s)   /* [585] FUN_8c02a430  spawn_fake_soldier
     asb_push_int(s, -1);
 }
 
-static void api_586(asb_script_t *s)   /* [586] FUN_8c02a4c8 */
+static void api_586(asb_script_t *s)   /* [586] FUN_8c02a4c8  attach_laser_sight */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 5 ints, forwards them to FUN_8c07053c — the
+     * laser-sight weapon-attachment system: a fixed 72-byte-stride pool
+     * (hard-errors "Too many laser sights" when full) that registers a
+     * laser-sight record onto a weapon/enemy record and initializes its
+     * transform, plausibly a targeting-laser combat-telegraph mechanic
+     * for armed enemies. Ground-truthed via FUN_8c02a4c8 (todo.md's
+     * "Block 2 deep pass, batch 14" find). No weapon-attachment system
+     * exists on this port, so pop the 6 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_587(asb_script_t *s)   /* [587] FUN_8c02a52c */

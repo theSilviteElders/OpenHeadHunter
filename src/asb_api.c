@@ -3768,7 +3768,12 @@ static void api_326(asb_script_t *s)   /* [326] FUN_8c026ea0 */
 
 static void api_327(asb_script_t *s)   /* [327] FUN_8c027094 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref, forwards it to an untraced FUN_8c0c83b8, pushes 1
+     * int result. Ground-truthed via FUN_8c027094. Pop the ref and push
+     * a 0 sentinel (previous stub did neither — same bug class as
+     * API[397] etc.). */
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
 static void api_328(asb_script_t *s)   /* [328] FUN_8c0270c8 */
@@ -3801,17 +3806,30 @@ static void api_332(asb_script_t *s)   /* [332] FUN_8c029f78  get_current_langua
 
 static void api_333(asb_script_t *s)   /* [333] FUN_8c027160 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float, then pops 1 ref and discards it (bare
+     * statement, result unused) — no return value. Confirmed via direct
+     * inspection of FUN_8c0dc150/162/178 (all genuinely void(void), so
+     * every shown call "argument" throughout this codebase is
+     * decompiler noise, not a real parameter — the pop *count* per
+     * distinct call site is always the ground truth). Ground-truthed
+     * via FUN_8c027160. Pop the 2 values (previous stub popped nothing
+     * — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_ref(s);
 }
 
 static void api_334(asb_script_t *s)   /* [334] FUN_8c02717e */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op (empty function body, no params).
+     * Ground-truthed via FUN_8c02717e — correct shape already. */
+    (void)s;
 }
 
 static void api_335(asb_script_t *s)   /* [335] FUN_8c027190 */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op (empty function body, no params).
+     * Ground-truthed via FUN_8c027190 — correct shape already. */
+    (void)s;
 }
 
 static void api_336(asb_script_t *s)   /* [336] FUN_8c02719a  pop_float_discard */
@@ -3821,7 +3839,13 @@ static void api_336(asb_script_t *s)   /* [336] FUN_8c02719a  pop_float_discard 
 
 static void api_337(asb_script_t *s)   /* [337] FUN_8c0271b4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints then 1 float, all discarded (the float pop's
+     * result is never assigned to anything), no return value. Ground-
+     * truthed via FUN_8c0271b4. Pop the 3 values (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
 }
 
 static void api_338(asb_script_t *s)   /* [338] FUN_8c026eb8 */
@@ -3829,7 +3853,13 @@ static void api_338(asb_script_t *s)   /* [338] FUN_8c026eb8 */
 
 static void api_339(asb_script_t *s)   /* [339] FUN_8c026f04 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints (the first numerically scaled via a fixed-
+     * constant multiply/add), forwards them to an untraced FUN_8c0553e4,
+     * no return value. Ground-truthed via FUN_8c026f04. Pop the 2
+     * values (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_340(asb_script_t *s)   /* [340] FUN_8c026f50 */
@@ -3861,7 +3891,14 @@ static void api_344(asb_script_t *s)   /* [344] FUN_8c027030 */
 
 static void api_345(asb_script_t *s)   /* [345] FUN_8c027060 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, resolves it via the same animation-frame lookup
+     * already seen in API[249] (FUN_8c055508), and pushes a field from
+     * the resolved record (+0xc). Ground-truthed via FUN_8c027060. That
+     * lookup table isn't modeled on this port, so pop the value and
+     * push a 0 sentinel (previous stub did neither — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_346(asb_script_t *s)   /* [346] FUN_8c0271fc */

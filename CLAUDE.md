@@ -4,6 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 > **Authoritative reference**: `AGENTS.md` — format specs, AOB tag details, bone/skinning invariants, render architecture. Read it before touching `aob_loader.c` or `asw_loader.c`.
 > **Correction**: the note that used to be here (claiming POIN needs stride 16) was itself wrong and has been retracted — ground truth (decompiled `FUN_8c0b8a06`) confirms POIN/NVER/BPNT/VERT are **always stride 12** (3 floats), with no simple/complex mode branching at all. See `AGENTS.md`'s "Vertex format (POIN)" section and the `aob_viewer` invariants below.
+> **Progress bars**: see the top of `AGENTS.md` for the two maintained completion bars (ASB script-API coverage, game-asset file coverage) — regenerate with `python3 tools/progress_bars.py`.
 
 ## Build & Run
 

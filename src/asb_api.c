@@ -1154,7 +1154,13 @@ static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  start_animated_tex
 
 static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — pushes a fixed singleton global
+     * (DAT_8c14b62c) directly, same call shape as the -1/-2/-3 "current
+     * script slot" globals from the fire_event investigation (possibly a
+     * 4th such slot, not confirmed). Ground-truthed via FUN_8c021fe4.
+     * That global isn't modeled on this port, so push a 0 sentinel
+     * (previous stub pushed nothing — same bug class as API[397] etc.). */
+    asb_push_int(s, 0);
 }
 
 static void api_048(asb_script_t *s)   /* [ 48] FUN_8c022004 */
@@ -1574,14 +1580,31 @@ static void api_095(asb_script_t *s)   /* [ 95] FUN_8c0229c4  set_npc_path */
     asb_pop_ref(s);  /* path name */
 }
 
-static void api_096(asb_script_t *s)   /* [ 96] FUN_8c022abe  update_game */
+static void api_096(asb_script_t *s)   /* [ 96] FUN_8c022abe  push_engine_state_context (NOT update_game) */
 {
+    /* DC: takes no VM operand at all (param_1 is the implicit self-script
+     * pointer, forwarded straight into FUN_8c09baec — no FUN_8c0dc150/
+     * 162/178 pop call anywhere). Ground-truthed via FUN_8c022abe/
+     * FUN_8c09baec: allocates a 0x48-byte record, copies ~18 core
+     * engine-state globals into it, and pushes it onto an internal
+     * linked C-level stack (DAT_8c151440) — a nested context/state-scope
+     * push, plausibly how the engine cleanly enters a scoped memory/state
+     * region (a minigame, a nested menu, a cutscene overlay). This is
+     * *not* the ASB VM's script value stack, so there's genuinely nothing
+     * to pop/push here — correct empty shape already. The previous
+     * "update_game" label was an unverified guess from an earlier, less
+     * rigorous pass; corrected per the ground-truthed finding. */
     (void)s;
 }
 
-static void api_097(asb_script_t *s)   /* [ 97] FUN_8c022af0 */
+static void api_097(asb_script_t *s)   /* [ 97] FUN_8c022af0  pop_engine_state_context */
 {
-    (void)s; /* stub */
+    /* DC: the exact inverse of API[96] above — pops the internal
+     * DAT_8c151440 context stack, restores all ~18 globals from the
+     * popped snapshot, and frees the record back to the memory pool.
+     * Ground-truthed via FUN_8c022af0/FUN_8c09bbfc. Also takes no VM
+     * operand at all — correct empty shape already. */
+    (void)s;
 }
 
 static void api_098(asb_script_t *s)   /* [ 98] FUN_8c022b14 */
@@ -1980,7 +2003,10 @@ static void api_157(asb_script_t *s)   /* [157] FUN_8c023c6e  pop_ref_push_null 
 
 static void api_158(asb_script_t *s)   /* [158] FUN_8c023c9c */
 {
-    (void)s; /* stub */
+    /* DC: near-no-op — pops and discards 1 ref, always pushes 0.
+     * Ground-truthed via FUN_8c023c9c. */
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
 static void api_159(asb_script_t *s)   /* [159] FUN_8c022b04 */
@@ -2108,9 +2134,15 @@ static void api_170(asb_script_t *s)   /* [170] FUN_8c0241aa  scene_advance */
     (void)s;
 }
 
-static void api_171(asb_script_t *s)   /* [171] FUN_8c0241cc */
+static void api_171(asb_script_t *s)   /* [171] FUN_8c0241cc  reset_enemy */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref (enemy_ptr), calls the large enemy-record field-reset
+     * routine (FUN_8c056dd8), then sets a flag byte at enemy_ptr+0
+     * (*enemy_ptr = 1). Ground-truthed via FUN_8c0241cc. No per-enemy AI
+     * record is modeled on this port, so pop the ref to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_ref(s);
 }
 
 static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  find_scene_object */
@@ -2146,9 +2178,19 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4 */
     asb_push_int(s, 0);
 }
 
-static void api_174(asb_script_t *s)   /* [174] FUN_8c024158 */
+static void api_174(asb_script_t *s)   /* [174] FUN_8c024158  trigger_animation_transition */
 {
-    (void)s; /* stub */
+    /* DC: pops (target_state, enemy_ref) and calls
+     * FUN_8c0204e8(*(enemy+0x1c), target_state) — the animation
+     * blend-graph transition helper already found driving the enemy
+     * death/dying pipeline, here exposed as a general-purpose
+     * script-facing wrapper (not death-specific). Ground-truthed via
+     * FUN_8c024158. This port's much simpler obj->anim/anim_clip model
+     * has no equivalent of that per-enemy animation blend graph, so pop
+     * the 2 values to keep the stack balanced (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_175(asb_script_t *s)   /* [175] FUN_8c0241f8 */

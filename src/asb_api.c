@@ -4956,9 +4956,19 @@ static void api_490(asb_script_t *s)   /* [490] FUN_8c028d52  init_jack_wade_ent
     (void)s;
 }
 
-static void api_491(asb_script_t *s)   /* [491] FUN_8c028d70 */
+static void api_491(asb_script_t *s)   /* [491] FUN_8c028d70  Race_Setup */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (race_id), forwards it to FUN_8c0b07b8 —
+     * hard-errors "Race Setup... called with unknown [race_id]",
+     * indexes a table of race definitions, and iterates up to 16
+     * checkpoint/marker entries per race, activating each as a marker
+     * object. A genuine racing/checkpoint minigame subsystem, plausibly
+     * the bike-chase sequences. Ground-truthed via FUN_8c028d70
+     * (todo.md's "Block 2 deep pass, batch 3" find). No racing/
+     * checkpoint subsystem exists on this port, so pop the race_id to
+     * keep the stack balanced (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_492(asb_script_t *s)   /* [492] FUN_8c028d8c */
@@ -5215,9 +5225,20 @@ static void api_536(asb_script_t *s)   /* [536] FUN_8c029984 */
     (void)s; /* stub */
 }
 
-static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0 */
+static void api_537(asb_script_t *s)   /* [537] FUN_8c0299c0  init_ramirez_spiders */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c0b5380, which loads Spider/Spider_Coll/
+     * Spider_Interface resources under Ramirez_Spiders_ and spawns a
+     * fixed pool of exactly 4 spiders (2 sub-objects each: visual model
+     * + collision proxy), following a named patrol path (Spiders_Path) —
+     * the "Ramirez's Spiders" mini-boss encounter's pool initializer,
+     * distinct from API[538]'s later per-spawn call (see the "batch 27"
+     * finding below). Ground-truthed via FUN_8c0299c0 (todo.md's "Block
+     * 2 deep pass, batch 3" find). No mini-boss/spider subsystem exists
+     * on this port, so there's nothing to spawn — correct empty shape
+     * already. */
+    (void)s;
 }
 
 static void api_538(asb_script_t *s)   /* [538] FUN_8c0299d8 */

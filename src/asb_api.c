@@ -6657,7 +6657,16 @@ static void api_578(asb_script_t *s)   /* [578] FUN_8c02a2ac */
 
 static void api_579(asb_script_t *s)   /* [579] FUN_8c02a304 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats + 1 int, forwards them to an untraced
+     * FUN_8c071ea4 (sibling of the batch-28 0x8c071xxx cluster,
+     * API[576]-[578]). Ground-truthed via FUN_8c02a304 (todo.md's
+     * "Block 2 deep pass, batch 29" find — final batch, 256/256 Block 2
+     * stubs processed). Pop the correct shape (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c */
@@ -6682,7 +6691,11 @@ static void api_583(asb_script_t *s)   /* [583] FUN_8c02a3e0  quest_get */
 
 static void api_584(asb_script_t *s)   /* [584] FUN_8c02a408 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c07039c, no
+     * return value. Ground-truthed via FUN_8c02a408 (todo.md's "Block 2
+     * deep pass, batch 29" find). Pop the value (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_585(asb_script_t *s)   /* [585] FUN_8c02a430  spawn_fake_soldier */
@@ -6719,12 +6732,25 @@ static void api_586(asb_script_t *s)   /* [586] FUN_8c02a4c8  attach_laser_sight
 
 static void api_587(asb_script_t *s)   /* [587] FUN_8c02a52c */
 {
-    (void)s; /* stub */
+    /* DC: pops (value, object_ptr), writes value as a float into
+     * object+0x4c — a generic field setter, object type unclear.
+     * Ground-truthed via FUN_8c02a52c (todo.md's "Block 2 deep pass,
+     * batch 29" find). Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_588(asb_script_t *s)   /* [588] FUN_8c02a558 */
 {
-    (void)s; /* stub */
+    /* DC: pops 6 floats, forwards them (via 2 stack buffers) to an
+     * untraced FUN_8c098864, likely vector/quaternion math, pushes 1
+     * int result. Ground-truthed via FUN_8c02a558. Pop the 6 values and
+     * push a 0 sentinel (previous stub did neither — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_push_int(s, 0);
 }
 
 static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828 */
@@ -6748,12 +6774,20 @@ static void api_593(asb_script_t *s)   /* [593] FUN_8c02a90a  trigger_op */
 
 static void api_594(asb_script_t *s)   /* [594] FUN_8c02a92c */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c0f06f8. Ground-truthed
+     * via FUN_8c02a92c (todo.md's "Block 2 deep pass, batch 29" find).
+     * Correct empty shape already. */
+    (void)s;
 }
 
 static void api_595(asb_script_t *s)   /* [595] FUN_8c02a944 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to an untraced FUN_8c11b82c, no
+     * return value. Ground-truthed via FUN_8c02a944. Pop the 2 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974 */
@@ -6806,7 +6840,11 @@ static void api_601(asb_script_t *s)   /* [601] FUN_8c02ab2c  NOT anim-related �
 
 static void api_602(asb_script_t *s)   /* [602] FUN_8c02ab54 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c094700. Ground-truthed
+     * via FUN_8c02ab54 (todo.md's "Block 2 deep pass, batch 29" find).
+     * Correct empty shape already. */
+    (void)s;
 }
 
 static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  level_load_op */
@@ -6816,17 +6854,34 @@ static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  level_load_op */
 
 static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref then 1 int, forwards them to an untraced
+     * FUN_8c061d7e — one of 3 near-identical sibling wrappers with
+     * API[605]/[606] below, family not distinguished. Ground-truthed
+     * via FUN_8c02aa7c (todo.md's "Block 2 deep pass, batch 29" find).
+     * Pop the 2 values (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
 }
 
 static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0 */
 {
-    (void)s; /* stub */
+    /* DC: byte-identical shape to API[604] above except it forwards to
+     * the sibling FUN_8c061ddc. Ground-truthed via FUN_8c02aab0. Pop
+     * the 2 values (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
 }
 
 static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4 */
 {
-    (void)s; /* stub */
+    /* DC: byte-identical shape to API[604]/[605] above except it
+     * forwards to the sibling FUN_8c061e2c. Ground-truthed via
+     * FUN_8c02aae4. Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
 }
 
 static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14 */
@@ -6839,7 +6894,11 @@ static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14 */
 
 static void api_608(asb_script_t *s)   /* [608] FUN_8c02ac64 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float, conditionally forwards it to an untraced
+     * FUN_8c09fe54, no return value. Ground-truthed via FUN_8c02ac64
+     * (todo.md's "Block 2 deep pass, batch 29" find). Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
 }
 
 static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4 */
@@ -6850,7 +6909,10 @@ static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88 */
 
 static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref, forwards it to an untraced FUN_8c09f1a0, no
+     * return value. Ground-truthed via FUN_8c02acb8. Pop the ref
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
 }
 
 static void api_612(asb_script_t *s)   /* [612] FUN_8c02ace0 */
@@ -6887,27 +6949,63 @@ static void api_613(asb_script_t *s)   /* [613] FUN_8c02ad24  set_equipped_weapo
 
 static void api_614(asb_script_t *s)   /* [614] FUN_8c02af00 */
 {
-    (void)s; /* stub */
+    /* DC: pops (value, b, index); if index >= 0, writes the confirmed
+     * visibility-toggle byte pattern (entry+8+3) by index into a
+     * previously-unseen 12-byte-stride table (DAT_8c150dec) — another
+     * trackable-object visibility/registry table in the same family as
+     * the player and spider visibility fields, distinct table not
+     * otherwise identified; if b >= 0, also forwards to
+     * FUN_8c07ba18(b, value, index). Ground-truthed via FUN_8c02af00
+     * (todo.md's "Block 2 deep pass, batch 29" find — final batch,
+     * 256/256 Block 2 stubs processed). That table isn't modeled on
+     * this port, so pop the 3 values to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_615(asb_script_t *s)   /* [615] FUN_8c02af5c */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c103034(0x8c2e1a14, self), a complex function
+     * operating on a fixed address 36 bytes before the confirmed
+     * player-object handle (part of the same player-adjacent data
+     * block) that iterates 7 category slots doing threshold lookups —
+     * reads as a resource/ammo-count recalculation utility, not
+     * confidently named beyond that. Ground-truthed via FUN_8c02af5c.
+     * No such resource system exists on this port, so correct empty
+     * shape already. */
+    (void)s;
 }
 
 static void api_616(asb_script_t *s)   /* [616] FUN_8c02af7c */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — iterates the entire confirmed enemy
+     * table and sets bit 2 in every enemy's state-flags field
+     * level-wide, reading as a genuine global alert/alarm broadcast
+     * ("raise the alarm on all enemies"). Ground-truthed via
+     * FUN_8c02af7c. No enemy table exists on this port, so correct
+     * empty shape already. */
+    (void)s;
 }
 
 static void api_617(asb_script_t *s)   /* [617] FUN_8c02b030 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int and discards it (bare statement, result unused,
+     * effectively a no-op) — no return value. Ground-truthed via
+     * FUN_8c02b030. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_618(asb_script_t *s)   /* [618] FUN_8c02b046 */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op (empty function body, no params).
+     * Ground-truthed via FUN_8c02b046 — correct shape already. This is
+     * the last of the 619 CALL_API entries to be individually
+     * ground-truthed in this "Block 2 deep pass" series. */
+    (void)s;
 }
 
 /* ------------------------------------------------------------------ */

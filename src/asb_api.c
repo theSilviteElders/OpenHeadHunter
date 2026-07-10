@@ -2311,29 +2311,61 @@ static void api_190(asb_script_t *s)   /* [190] FUN_8c02463c */
     asb_pop_int(s);
 }
 
-static void api_191(asb_script_t *s)   /* [191] FUN_8c024694 */
+static void api_191(asb_script_t *s)   /* [191] FUN_8c024694  tick_enemy_ai_now */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (enemy ref), calls FUN_8c0fb6f0(enemy+0x20, enemy) —
+     * the same enemy behavior-class per-frame update dispatcher
+     * ground-truthed elsewhere this session. Reads as a script-facing
+     * "manually tick this enemy's AI update right now" call (e.g. so a
+     * cutscene/trigger script can force an immediate reaction). Ground-
+     * truthed via FUN_8c024694. No enemy AI/behavior-class dispatcher is
+     * modeled on this port, so pop the value to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_192(asb_script_t *s)   /* [192] FUN_8c0246bc */
 {
-    (void)s; /* stub */
+    /* DC: pops 8 values (7 ints + 1 u16), forwards 6 of them plus the
+     * enemy's AI record to an untraced FUN_8c0fb460, and writes the u16
+     * into enemy+0x20+0x114. Ground-truthed via FUN_8c0246bc. No enemy AI
+     * record is modeled on this port, so pop the 8 values to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    for (int i = 0; i < 8; i++) asb_pop_int(s);
 }
 
 static void api_193(asb_script_t *s)   /* [193] FUN_8c024744 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (enemy ref); the 8-byte transform copy (object+0x74
+     * -> enemy+0x4b90) is entirely internal, no further VM operands.
+     * Ground-truthed via FUN_8c024744. No per-enemy AI record is modeled
+     * on this port, so pop the ref to keep the stack balanced (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_194(asb_script_t *s)   /* [194] FUN_8c024788 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c05b990, no return
+     * value. Ground-truthed via FUN_8c024788. Pop the value (previous
+     * stub popped nothing — same bug class as API[397] etc.);
+     * FUN_8c05b990's effect not implemented. */
+    asb_pop_int(s);
 }
 
-static void api_195(asb_script_t *s)   /* [195] FUN_8c0247b0 */
+static void api_195(asb_script_t *s)   /* [195] FUN_8c0247b0  cancel_enemy_attack */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (enemy ref); the 3 field writes (enemy+0x4c40=2,
+     * object+0x330=1, object+0x230=1) are fixed constants, no further VM
+     * operands. The same two object-relative fields are cleared to 0 by
+     * the enemy behavior-class weapon-fire logic when starting an attack
+     * cycle (per todo.md), so this reads as "interrupt/cancel the
+     * enemy's current attack cycle". Ground-truthed via FUN_8c0247b0. No
+     * per-enemy AI record is modeled on this port, so pop the ref to
+     * keep the stack balanced (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_196(asb_script_t *s)   /* [196] FUN_8c0247ec */
@@ -2351,7 +2383,15 @@ static void api_197(asb_script_t *s)   /* [197] FUN_8c024814 */
 
 static void api_198(asb_script_t *s)   /* [198] FUN_8c024878 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints (value, enemy ref), forwards to the already-
+     * documented particle-effect family (FUN_8c0e61c0) applied at
+     * enemy+0x8c — the same field zeroed by several behavior-class setup
+     * functions, likely a particle/visual-effect handle setter. Ground-
+     * truthed via FUN_8c024878. No particle system exists on this port
+     * to drive, so pop the 2 values to keep the stack balanced (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_199(asb_script_t *s)   /* [199] FUN_8c0248b0  register_entity */

@@ -2301,7 +2301,9 @@ static void api_158(asb_script_t *s)   /* [158] FUN_8c023c9c */
 
 static void api_159(asb_script_t *s)   /* [159] FUN_8c022b04 */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op (empty function body, no params).
+     * Ground-truthed via FUN_8c022b04 — correct shape already. */
+    (void)s;
 }
 
 static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0 */
@@ -2408,12 +2410,20 @@ static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04 */
 
 static void api_167(asb_script_t *s)   /* [167] FUN_8c023f9c */
 {
-    (void)s; /* stub */
+    /* DC: pops 9 floats, forwards a computed buffer to an untraced
+     * FUN_8c071af8, pushes 1 int result. Ground-truthed via
+     * FUN_8c023f9c. Pop the 9 values and push a 0 sentinel (previous
+     * stub did neither — same bug class as API[397] etc.). */
+    for (int i = 0; i < 9; i++) asb_pop_float(s);
+    asb_push_int(s, 0);
 }
 
 static void api_168(asb_script_t *s)   /* [168] FUN_8c024038 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c071b78, no
+     * return value. Ground-truthed via FUN_8c024038. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_169(asb_script_t *s)   /* [169] FUN_8c02418c */
@@ -3029,7 +3039,11 @@ static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  object_ref_op */
 
 static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c095274 (address-adjacent
+     * to the ContinueMenu/MAINMENU cluster below). Ground-truthed via
+     * FUN_8c025f94. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_231(asb_script_t *s)   /* [231] FUN_8c025fac */
@@ -3037,22 +3051,45 @@ static void api_231(asb_script_t *s)   /* [231] FUN_8c025fac */
 
 static void api_232(asb_script_t *s)   /* [232] FUN_8c025fdc */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref + 1 int, forwards them to FUN_8c095444
+     * ("ContinueMenu" — compares the current UI-context name before
+     * re-initializing) then calls FUN_8c0954b4(), no return value.
+     * Ground-truthed via FUN_8c025fdc. No menu system exists on this
+     * port, so pop the 2 values to keep the stack balanced (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
 }
 
 static void api_233(asb_script_t *s)   /* [233] FUN_8c026018 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints, forwards them to FUN_8c04f74c ("MAINMENU" — a
+     * scrolling/highlight-position interpolation loop over up to 108
+     * entries), no return value. Ground-truthed via FUN_8c026018. Pop
+     * the 2 values (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_234(asb_script_t *s)   /* [234] FUN_8c026048 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 floats + 1 int, forwards them to an untraced
+     * FUN_8c0957b4 (same ContinueMenu-adjacent cluster as API[232]
+     * above), no return value. Ground-truthed via FUN_8c026048. Pop
+     * the correct shape (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_235(asb_script_t *s)   /* [235] FUN_8c0260b4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref, forwards it to an untraced FUN_8c04f82c (same
+     * MAINMENU-adjacent cluster as API[233] above). Ground-truthed via
+     * FUN_8c0260b4. Pop the ref (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
+    asb_pop_ref(s);
 }
 
 static void api_236(asb_script_t *s)   /* [236] FUN_8c0260d2  script_notify */

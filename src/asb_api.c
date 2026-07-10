@@ -3233,12 +3233,28 @@ static void api_251(asb_script_t *s)   /* [251] FUN_8c025a56  npc_move_to_angle 
 
 static void api_252(asb_script_t *s)   /* [252] FUN_8c025b20 */
 {
-    (void)s; /* stub */
+    /* DC: pops int, float, int (3 total, in that call order), forwards
+     * them to FUN_8c10b000 — the subtitle-rendering primitive shared
+     * with API[240]/[246]/[249]. Ground-truthed via FUN_8c025b20. No
+     * subtitle system exists on this port, so pop the 3 values to keep
+     * the stack balanced (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_253(asb_script_t *s)   /* [253] FUN_8c025bac */
 {
-    (void)s; /* stub */
+    /* DC: pops int, float, int, int (4 total, in that call order),
+     * forwards them to FUN_8c10b000 (same subtitle-rendering primitive
+     * as API[252] above). Ground-truthed via FUN_8c025bac. Pop the
+     * correct shape (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_254(asb_script_t *s)   /* [254] FUN_8c025c40 */
@@ -3250,22 +3266,44 @@ static void api_254(asb_script_t *s)   /* [254] FUN_8c025c40 */
 
 static void api_255(asb_script_t *s)   /* [255] FUN_8c025c80 */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 floats, forwards a computed buffer to
+     * FUN_8c0ffb94(0x8c2e1a14, buffer) — same subtitle-cluster global
+     * as API[240]/[246]/[249]/[252]/[253]. Ground-truthed via
+     * FUN_8c025c80. Pop the 3 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
 }
 
 static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float, scales it and writes into the confirmed
+     * player-object handle's transform sub-struct (_DAT_8c2e1a38 + 8)
+     * via FUN_8c09acc8. Ground-truthed via FUN_8c025cc0. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.);
+     * no equivalent transform write is performed since the exact field
+     * meaning isn't confirmed. */
+    asb_pop_float(s);
 }
 
 static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c */
 {
-    (void)s; /* stub */
+    /* DC: confirmed genuine no-op in terms of VM operands — takes none
+     * (void void) — sets a byte flag on the confirmed player-object
+     * handle (_DAT_8c2e1a38+3 = 1), a clean enable/disable pair with
+     * API[258] below (candidates: "player targetable by AI"/"player
+     * visible on radar", not disambiguated). Ground-truthed via
+     * FUN_8c025d0c. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — sets _DAT_8c2e1a38+3 = 0, the disable
+     * counterpart to API[257] above. Ground-truthed via FUN_8c025d1e.
+     * Correct empty shape already. */
+    (void)s;
 }
 
 static void api_259(asb_script_t *s)   /* [259] FUN_8c025448 */

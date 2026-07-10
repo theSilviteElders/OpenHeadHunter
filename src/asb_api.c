@@ -5058,7 +5058,14 @@ static void api_430(asb_script_t *s)   /* [430] FUN_8c028218 */
 
 static void api_431(asb_script_t *s)   /* [431] FUN_8c028258 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c04a6d4, the confirmed real consumer of the
+     * per-room spawn-request queue (loops every room's queued spawn
+     * requests, resolving each against the player position or a named
+     * object type). Ground-truthed via FUN_8c028258 (todo.md's "Block 2
+     * deep pass, batch 6" find). No room/spawn-queue system exists on
+     * this port, so correct empty shape already. */
+    (void)s;
 }
 
 static void api_432(asb_script_t *s)   /* [432] FUN_8c02826c  env_object_op */
@@ -5113,7 +5120,17 @@ static void api_438(asb_script_t *s)   /* [438] FUN_8c028332  cutscene_op */
 
 static void api_439(asb_script_t *s)   /* [439] FUN_8c028504 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref + 3 ints, forwards them to FUN_8c07cca0 — the
+     * confirmed mode dispatcher (0/1/3) where mode 1 builds out the
+     * main gameplay HUD (IndicatorItem, hud_ammo, hud_ah, infinite-
+     * ammo indicator). Ground-truthed via FUN_8c028504 (todo.md's
+     * "Block 2 deep pass, batch 8" find). No HUD system exists on this
+     * port, so pop the 4 values to keep the stack balanced (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_440(asb_script_t *s)   /* [440] FUN_8c02854c */
@@ -5576,12 +5593,26 @@ static void api_472(asb_script_t *s)   /* [472] FUN_8c0283c4  init_confirm_dialo
 
 static void api_473(asb_script_t *s)   /* [473] FUN_8c028418 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c080d58, part of the ENTER_CODE ten-digit
+     * keypad PIN-entry state machine. Ground-truthed via FUN_8c028418
+     * (todo.md's "Block 2 deep pass, batch 5" find). No keypad UI
+     * exists on this port, so correct empty shape already. */
+    (void)s;
 }
 
 static void api_474(asb_script_t *s)   /* [474] FUN_8c028430 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to FUN_8c080e58 — same ENTER_CODE
+     * PIN-entry state machine as API[473] above (builds a code string
+     * digit-by-digit). Pushes 1 int result. Ground-truthed via
+     * FUN_8c028430. Pop the 4 values and push a 0 sentinel (previous
+     * stub did neither — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_475(asb_script_t *s)   /* [475] FUN_8c028480 */

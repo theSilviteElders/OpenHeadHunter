@@ -1187,22 +1187,44 @@ static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0 */
 
 static void api_052(asb_script_t *s)   /* [ 52] FUN_8c0213d4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 1 int, forwards them to an untraced FUN_8c0a172c,
+     * no return value. Ground-truthed via FUN_8c0213d4 (todo.md's "Deep
+     * re-pass 3" thin-wrapper find). Pop the correct shape (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s);
 }
 
 static void api_053(asb_script_t *s)   /* [ 53] FUN_8c02140c */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 ints, forwards them to an untraced FUN_8c092ba0, no
+     * return value. Ground-truthed via FUN_8c02140c. Pop the correct
+     * count (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 2 ints, forwards them (after a fixed-constant
+     * scale) to an untraced FUN_8c098a04, no return value. Ground-
+     * truthed via FUN_8c021448. Pop the correct shape (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 1 int + 2 refs, forwards them (after a fixed-
+     * constant scale) to an untraced FUN_8c0c066c, no return value; also
+     * temporarily zeroes and restores 2 unrelated globals around the
+     * call. Ground-truthed via FUN_8c021490. Pop the correct shape
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_ref(s);
+    asb_pop_ref(s);
 }
 
 static void api_056(asb_script_t *s)   /* [ 56] FUN_8c0212aa  string_copy */
@@ -1219,7 +1241,11 @@ static void api_057(asb_script_t *s)   /* [ 57] FUN_8c0212dc */
 
 static void api_058(asb_script_t *s)   /* [ 58] FUN_8c02ab84 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c0dc9a8 (not one of the
+     * known stack pop/push helpers), no return value. Ground-truthed via
+     * FUN_8c02ab84. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_059(asb_script_t *s)   /* [ 59] FUN_8c02ab98  set_global_script_id */
@@ -1229,12 +1255,30 @@ static void api_059(asb_script_t *s)   /* [ 59] FUN_8c02ab98  set_global_script_
 
 static void api_060(asb_script_t *s)   /* [ 60] FUN_8c021efc */
 {
-    (void)s; /* stub */
+    /* DC: pops 3 output-pointer slots + 1 ref (a resource name/key),
+     * looks up a record via the already-known FUN_8c0a8448, and — if
+     * found — writes 3 squared components from it into the 3 output
+     * pointers. Ground-truthed via FUN_8c021efc (todo.md's "look up a
+     * named vector/color resource and return its component-wise
+     * squares" find). Same situation as API[130]/[140]'s squared-
+     * magnitude pair: the source record's exact layout isn't confirmed,
+     * so the write isn't attempted — pop the 4 values only (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_ref(s);
 }
 
 static void api_061(asb_script_t *s)   /* [ 61] FUN_8c0220a8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref + 8 ints, the last of which indexes a fixed
+     * 0xc38-byte-stride table (particle-system or trigger-zone
+     * definitions, unconfirmed) before forwarding everything to
+     * FUN_8c047d88. Ground-truthed via FUN_8c0220a8 (todo.md's "Deep
+     * re-pass 3" 0xc38-table cluster). That table isn't parsed on this
+     * port, so pop the 9 values to keep the stack balanced (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    for (int i = 0; i < 8; i++) asb_pop_int(s);
 }
 
 static void api_062(asb_script_t *s)   /* [ 62] FUN_8c022140  hud_set_value */
@@ -1247,27 +1291,49 @@ static void api_062(asb_script_t *s)   /* [ 62] FUN_8c022140  hud_set_value */
 
 static void api_063(asb_script_t *s)   /* [ 63] FUN_8c022194 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints + 1 table-index int, forwards to FUN_8c047c78 on
+     * the same 0xc38-stride table as API[61]. Ground-truthed via
+     * FUN_8c022194. Pop the 3 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_064(asb_script_t *s)   /* [ 64] FUN_8c0221e4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int + 1 table-index int, forwards to FUN_8c047ca8 on
+     * the same 0xc38-stride table as API[61]. Ground-truthed via
+     * FUN_8c0221e4. Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_065(asb_script_t *s)   /* [ 65] FUN_8c022228 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints + 1 table-index int, forwards to FUN_8c047cbc on
+     * the same 0xc38-stride table as API[61]. Ground-truthed via
+     * FUN_8c022228. Pop the 3 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_066(asb_script_t *s)   /* [ 66] FUN_8c022278 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, using it both as the 0xc38-stride table index and
+     * as an arg to FUN_8c047d4e — the sibling already partially traced
+     * as a "count x rate"/"start + duration" computation (todo.md's
+     * "Deep re-pass 3" find). Ground-truthed via FUN_8c022278. Pop the
+     * value (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_067(asb_script_t *s)   /* [ 67] FUN_8c0222ac */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int + 1 table-index int, forwards to FUN_8c048376 on
+     * the same 0xc38-stride table as API[61]. Ground-truthed via
+     * FUN_8c0222ac. Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_068(asb_script_t *s)   /* [ 68] FUN_8c0222f0 */

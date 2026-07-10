@@ -1018,14 +1018,42 @@ static void api_036(asb_script_t *s)   /* [ 36] FUN_8c021b08  play_clip */
     if (obj) obj_blend_to_clip(obj, clip_idx);
 }
 
-static void api_037(asb_script_t *s)   /* [ 37] FUN_8c021b38 */
+static void api_037(asb_script_t *s)   /* [ 37] FUN_8c021b38  get_variant_clip_count */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints (the first genuinely unused by the DC body itself),
+     * indexes the object type's per-variant array via obj+0x1e7
+     * (this port's `outfit_variant`) and returns a u16 field at
+     * variant_entry+10. Ground-truthed via FUN_8c021b38, matches
+     * todo.md's "get_variant_clip_count" finding. This port has no parsed
+     * object-type/variant-array table (see the outfit-variant texture/
+     * mesh-swap decline note in todo.md), so the real lookup can't be
+     * performed — pop the 2 values and push a 0 "no data" sentinel
+     * instead of leaving the stack unbalanced (previous stub did
+     * neither, same bug class as API[397] etc.). 0 is a safe default:
+     * any script loop bounded by this count (e.g. "for i in 0..count:
+     * play_clip(i)") simply never iterates rather than reading garbage
+     * clip indices. */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
-static void api_038(asb_script_t *s)   /* [ 38] FUN_8c021b84 */
+static void api_038(asb_script_t *s)   /* [ 38] FUN_8c021b84  set_variant_clip_index */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 ints (a variant value, or -1 to resolve a per-type
+     * default via the same unavailable lookup as API[37] above), writes
+     * the result into obj+0x1da, always pushes 0. Ground-truthed via
+     * FUN_8c021b84. obj+0x1da is a distinct field from the already-
+     * modeled `outfit_variant` (obj+0x1e7) — previously identified as
+     * tied to a DC-specific animation-frame-reset routine
+     * (`FUN_8c0207f8`) with no equivalent in this port's simpler
+     * obj->anim model (see todo.md's outfit-variant row), so
+     * deliberately not added here. Pop the 2 values and push 0 to match
+     * the DC's stack shape (previous stub did neither, same bug class
+     * as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
 }
 
 static void api_039(asb_script_t *s)   /* [ 39] FUN_8c021be0  set_submeshes_visible_by_tag */

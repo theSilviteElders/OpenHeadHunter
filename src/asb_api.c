@@ -3938,12 +3938,24 @@ static void api_352(asb_script_t *s)   /* [352] FUN_8c027324 */
 
 static void api_353(asb_script_t *s)   /* [353] FUN_8c0273b4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to FUN_8c02e43c — one of a thin-
+     * wrapper cluster (with API[354]/[356]/[359]-[361]) that traces down
+     * to the real VMU save-state/status-tracking logic (fixed-slot save
+     * pool, per-slot status flags, gated by a global VMU-ready flag).
+     * Ground-truthed via FUN_8c0273b4 (todo.md's "Block 2 deep pass,
+     * batch 18" find). No VMU/save-slot system exists on this port, so
+     * pop the value to keep the stack balanced (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_354(asb_script_t *s)   /* [354] FUN_8c0273dc */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to FUN_8c02e400 (same VMU save-state
+     * cluster as API[353] above). Ground-truthed via FUN_8c0273dc. Pop
+     * the value (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_355(asb_script_t *s)   /* [355] FUN_8c027422  (was mislabeled "inventory_op") */
@@ -3958,7 +3970,11 @@ static void api_355(asb_script_t *s)   /* [355] FUN_8c027422  (was mislabeled "i
 
 static void api_356(asb_script_t *s)   /* [356] FUN_8c027444 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float, forwards it to FUN_8c02e4dc (same VMU save-
+     * state cluster as API[353] above). Ground-truthed via FUN_8c027444.
+     * Pop the value (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_float(s);
 }
 
 static void api_357(asb_script_t *s)   /* [357] FUN_8c027462  player_op */
@@ -3968,22 +3984,39 @@ static void api_357(asb_script_t *s)   /* [357] FUN_8c027462  player_op */
 
 static void api_358(asb_script_t *s)   /* [358] FUN_8c02abbc */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int and discards it (bare statement, result unused),
+     * no return value — a pop-and-discard no-op. Ground-truthed via
+     * FUN_8c02abbc. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_359(asb_script_t *s)   /* [359] FUN_8c027380 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref then 1 int, forwards them to FUN_8c02e41c (same
+     * VMU save-state cluster as API[353] above). Ground-truthed via
+     * FUN_8c027380. Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s);
 }
 
 static void api_360(asb_script_t *s)   /* [360] FUN_8c0274e0 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to FUN_8c02e4a8 (same VMU save-state
+     * cluster as API[353] above). Ground-truthed via FUN_8c0274e0. Pop
+     * the value (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_361(asb_script_t *s)   /* [361] FUN_8c0274b8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to FUN_8c02e4be (same VMU save-state
+     * cluster as API[353] above). Ground-truthed via FUN_8c0274b8. Pop
+     * the value (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_362(asb_script_t *s)   /* [362] FUN_8c027404 */

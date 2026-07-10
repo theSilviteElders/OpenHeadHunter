@@ -5086,9 +5086,20 @@ static void api_510(asb_script_t *s)   /* [510] FUN_8c02935c */
     (void)s; /* stub */
 }
 
-static void api_511(asb_script_t *s)   /* [511] FUN_8c0293ac */
+static void api_511(asb_script_t *s)   /* [511] FUN_8c0293ac  init_race_gate_ui */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer into FUN_8c0c96e4 (the "Gate_" resource loader), which
+     * spawns gate_back plus 24 "indicator" UI objects and loads 4
+     * bike-specific checkpoint audio cues (Bike_RSCHECKL_Loop/P/F/B,
+     * "RSCHECK" = Race-Setup-Checkpoint) — the race-gate UI and
+     * checkpoint-audio system for the motorcycle race minigame, tying
+     * Race_Setup's per-race checkpoint data to on-screen markers and
+     * sound cues. Ground-truthed via FUN_8c0293ac (todo.md's "Block 2
+     * deep pass, batch 4" find). No racing minigame UI/audio exists on
+     * this port, so there's nothing to spawn — correct empty shape
+     * already. */
+    (void)s;
 }
 
 static void api_512(asb_script_t *s)   /* [512] FUN_8c0293c4 */

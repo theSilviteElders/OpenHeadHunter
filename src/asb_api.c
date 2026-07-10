@@ -5736,12 +5736,32 @@ static void api_486(asb_script_t *s)   /* [486] FUN_8c028c64 */
 
 static void api_487(asb_script_t *s)   /* [487] FUN_8c028c98 */
 {
-    (void)s; /* stub */
+    /* DC: pops 6 ints, forwards them to FUN_8c0b0bac — the confirmed
+     * "update up to 3 optional lighting/scene parameters" function
+     * (conditionally sets 3 globals when the corresponding arg isn't
+     * -1; string context was "Sunlight", consistent with the enemy/rat
+     * ambient-light system). Ground-truthed via FUN_8c028c98 (todo.md's
+     * "Block 2 deep pass, batch 8" find). No such lighting system
+     * exists on this port, so pop the 6 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_488(asb_script_t *s)   /* [488] FUN_8c028cf8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to an untraced FUN_8c0b09e0, no
+     * return value. Ground-truthed via FUN_8c028cf8. Pop the 4 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_489(asb_script_t *s)   /* [489] FUN_8c028d3c */
@@ -5834,34 +5854,64 @@ static void api_496(asb_script_t *s)   /* [496] FUN_8c028e76  clear_enemy_freeze
     (void)s;
 }
 
-static void api_497(asb_script_t *s)   /* [497] FUN_8c028f54 */
+static void api_497(asb_script_t *s)   /* [497] FUN_8c028f54  load_camera_animation */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref (index/name), forwards it to FUN_8c037828 — the
+     * confirmed "CameraAnimation_N" pre-authored scripted camera-path
+     * loader (hard-errors past index 0x31/49). Pushes 1 int result.
+     * Ground-truthed via FUN_8c028f54 (todo.md's "Block 2 deep pass,
+     * batch 7" find). No scripted-camera-path system exists on this
+     * port, so pop the ref and push a 0 sentinel (previous stub did
+     * neither — same bug class as API[397] etc.). */
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
 static void api_498(asb_script_t *s)   /* [498] FUN_8c028f88 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, stores it into a trivial global (DAT_8c1488d0)
+     * with no traced reader. Ground-truthed via FUN_8c028f88. Pop the
+     * value (previous stub popped nothing — same bug class as
+     * API[397] etc.); nothing to store it into since no consumer of
+     * that global has been found. */
+    asb_pop_int(s);
 }
 
 static void api_499(asb_script_t *s)   /* [499] FUN_8c028ed8 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c0b7080, no
+     * return value. Ground-truthed via FUN_8c028ed8. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_500(asb_script_t *s)   /* [500] FUN_8c028e94 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints, forwards them to an untraced FUN_8c0b7194, no
+     * return value. Ground-truthed via FUN_8c028e94. Pop the 4 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_501(asb_script_t *s)   /* [501] FUN_8c028efc */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 float + 1 ref, forwards them to an untraced
+     * FUN_8c0b7bc4, no return value. Ground-truthed via FUN_8c028efc.
+     * Pop the 2 values (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_float(s);
+    asb_pop_ref(s);
 }
 
 static void api_502(asb_script_t *s)   /* [502] FUN_8c028f30 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c0b7be4, no
+     * return value. Ground-truthed via FUN_8c028f30. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_503(asb_script_t *s)   /* [503] FUN_8c028fa8 */

@@ -2404,17 +2404,39 @@ static void api_199(asb_script_t *s)   /* [199] FUN_8c0248b0  register_entity */
 
 static void api_200(asb_script_t *s)   /* [200] FUN_8c0248e4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int (enemy ref); reads a countdown/timer field at
+     * enemy+0x10, and while it's still active (positive) pushes
+     * enemy+0x4c8c, otherwise pushes -1 — a "get X only while timer Y is
+     * running" pattern. Ground-truthed via FUN_8c0248e4. No per-enemy AI
+     * record is modeled on this port, so pop the ref and push the -1
+     * "timer not running" sentinel (previous stub did neither — same bug
+     * class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_push_int(s, -1);
 }
 
 static void api_201(asb_script_t *s)   /* [201] FUN_8c024928 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand at all — pushes a global (_DAT_8c235594,
+     * address-adjacent to the enemy-type-table base, likely a companion
+     * level-descriptor field) directly. Ground-truthed via FUN_8c024928.
+     * That global isn't modeled on this port, so push a 0 sentinel
+     * (previous stub pushed nothing — same bug class as API[397] etc.). */
+    asb_push_int(s, 0);
 }
 
 static void api_202(asb_script_t *s)   /* [202] FUN_8c024948 */
 {
-    (void)s; /* stub */
+    /* DC: pops (value, slot_index 0-3, enemy_ref) and writes value into
+     * one of 4 consecutive enemy-record slots (enemy+0x4d14/0x4d18/
+     * 0x4d1c/0x4d20) — likely a small per-difficulty or per-faction stat
+     * array. Ground-truthed via FUN_8c024948. No per-enemy AI record is
+     * modeled on this port, so pop the 3 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
 }
 
 static void api_203(asb_script_t *s)   /* [203] FUN_8c0249c0  move_to_target */
@@ -2427,12 +2449,28 @@ static void api_203(asb_script_t *s)   /* [203] FUN_8c0249c0  move_to_target */
 
 static void api_204(asb_script_t *s)   /* [204] FUN_8c024a08 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 ref, forwards it to an untraced FUN_8c05ced6, pushes 1
+     * int result. Ground-truthed via FUN_8c024a08. Pop the ref and push
+     * a 0 sentinel (previous stub did neither — same bug class as
+     * API[397] etc.); FUN_8c05ced6's effect not implemented. */
+    asb_pop_ref(s);
+    asb_push_int(s, 0);
 }
 
-static void api_205(asb_script_t *s)   /* [205] FUN_8c024a3c */
+static void api_205(asb_script_t *s)   /* [205] FUN_8c024a3c  configure_enemy_type_stats */
 {
-    (void)s; /* stub */
+    /* DC: pops 6 ints (5 stat values + an enemy TYPE index, not an
+     * object ref), writes into the enemy type table
+     * (type_idx*0x8644 + _DAT_8c235734) at offsets +0x18 (float),
+     * +0x1c (a computed ratio of 2 of the popped ints, defaulting via a
+     * fixed constant), +0x34 (defaults to 1 if the popped value is 0),
+     * +0x50, and +0x54 — extending the previously-known enemy-type-table
+     * field map (candidates: health, movement-speed multiplier, aggro
+     * range — not individually confirmed). Ground-truthed via
+     * FUN_8c024a3c. This port has no parsed enemy-type-descriptor table,
+     * so pop the 6 values to keep the stack balanced (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    for (int i = 0; i < 6; i++) asb_pop_int(s);
 }
 
 static void api_206(asb_script_t *s)   /* [206] FUN_8c024ad8 */
@@ -2449,12 +2487,23 @@ static void api_206(asb_script_t *s)   /* [206] FUN_8c024ad8 */
 
 static void api_207(asb_script_t *s)   /* [207] FUN_8c024b58 */
 {
-    (void)s; /* stub */
+    /* DC: pops 5 floats then 2 ints (7 total), forwards them (after an
+     * unresolved FUN_8c123e20 utility call) to an untraced FUN_8c0c34f4,
+     * no return value. Ground-truthed via FUN_8c024b58. Pop the correct
+     * shape (previous stub popped nothing — same bug class as
+     * API[397] etc.); the sub-calls' effect not implemented. */
+    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+    asb_pop_float(s); asb_pop_float(s);
+    asb_pop_int(s); asb_pop_int(s);
 }
 
 static void api_208(asb_script_t *s)   /* [208] FUN_8c024bdc */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, forwards it to an untraced FUN_8c0c3624, no return
+     * value. Ground-truthed via FUN_8c024bdc. Pop the value (previous
+     * stub popped nothing — same bug class as API[397] etc.);
+     * FUN_8c0c3624's effect not implemented. */
+    asb_pop_int(s);
 }
 
 static void api_209(asb_script_t *s)   /* [209] FUN_8c024bfa  load_resource */

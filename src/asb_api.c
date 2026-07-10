@@ -3347,39 +3347,75 @@ static void api_278(asb_script_t *s)   /* [278] FUN_8c0262ac  deactivate_script_
     (void)s;
 }
 
-static void api_279(asb_script_t *s)   /* [279] FUN_8c0269c8 */
+static void api_279(asb_script_t *s)   /* [279] FUN_8c0269c8  set_current_ui_object */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int, stores it into a "current object" global
+     * (_DAT_8c18af24) — the first of a small "select a target, then act
+     * on it" cluster with API[280]/[281] below. Ground-truthed via
+     * FUN_8c0269c8 (todo.md's "Block 2 deep pass, batch 12" find). That
+     * global isn't modeled on this port, so pop the value to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s);
 }
 
 static void api_280(asb_script_t *s)   /* [280] FUN_8c0269e8 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — acts on the API[279] "current object"
+     * global via untraced FUN_8c123e20/FUN_8c0c34f4 calls. Ground-
+     * truthed via FUN_8c0269e8. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_281(asb_script_t *s)   /* [281] FUN_8c026a3c */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the API[279] "current object"
+     * global and the calling script's own pointer into an untraced
+     * FUN_8c0c3624. Ground-truthed via FUN_8c026a3c. Correct empty
+     * shape already. */
+    (void)s;
 }
 
 static void api_282(asb_script_t *s)   /* [282] FUN_8c0262c4 */
 {
-    (void)s; /* stub */
+    /* DC: pops 1 int + 1 ref + 3 ints + 1 ref (7 total), forwards them
+     * to an untraced FUN_8c0e79ba, temporarily zeroing/restoring 2
+     * unrelated globals around the call. Ground-truthed via
+     * FUN_8c0262c4. Pop the correct shape (previous stub popped nothing
+     * — same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_ref(s);
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_ref(s);
 }
 
 static void api_283(asb_script_t *s)   /* [283] FUN_8c026358 */
 {
-    (void)s; /* stub */
+    /* DC: takes no VM operand — forwards the calling script's own
+     * pointer straight into an untraced FUN_8c0e8414. Ground-truthed via
+     * FUN_8c026358. Correct empty shape already. */
+    (void)s;
 }
 
 static void api_284(asb_script_t *s)   /* [284] FUN_8c026370 */
 {
-    (void)s; /* stub */
+    /* DC: pops 2 refs + 3 ints, forwards them to an untraced
+     * FUN_8c0e8460. Ground-truthed via FUN_8c026370. Pop the correct
+     * shape (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_ref(s);
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_ref(s);
 }
 
 static void api_285(asb_script_t *s)   /* [285] FUN_8c026430 */
 {
-    (void)s; /* stub */
+    /* DC: pops 4 ints + 1 ref, forwards them to an untraced
+     * FUN_8c0e9a1c. Ground-truthed via FUN_8c026430. Pop the correct
+     * shape (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_ref(s);
 }
 
 static void api_286(asb_script_t *s)   /* [286] FUN_8c026510 */

@@ -63,7 +63,12 @@ def compute_bar1():
         total += 1
         if m.group(4).strip():
             named += 1
-    return named, total
+
+    # Bare-stub count: how many entries still have an un-ground-truthed
+    # "(void)s; /* stub */" placeholder body (distinct from "named" above --
+    # a stack-correct-but-unnamed entry is not a bare stub).
+    bare_stubs = content.count("(void)s; /* stub */")
+    return named, total, bare_stubs
 
 
 def compute_bar2():
@@ -95,7 +100,7 @@ def compute_bar2():
 
 
 def main():
-    named, total_api = compute_bar1()
+    named, total_api, bare_stubs = compute_bar1()
     pct1 = named / total_api * 100
 
     supported, total_files, ext_counts, n_archives = compute_bar2()
@@ -107,6 +112,10 @@ def main():
     print()
     print(f"**1. ASB script-API coverage** — CALL_API entries with a real, ground-truthed name")
     print(f"{bar(pct1)} **{pct1:.1f}%** ({named}/{total_api})")
+    if bare_stubs == 0:
+        print(f"_Milestone: all {total_api} entries have a stack-correct pop/push shape — zero bare `(void)s; /* stub */` placeholders remain._")
+    else:
+        print(f"_{bare_stubs} entries still have an un-ground-truthed bare `(void)s; /* stub */` placeholder (stack shape not yet verified)._")
     print()
     print(f"**2. Game-asset file coverage** — files across {n_archives} AHF archives (both discs) with a working loader")
     print(f"{bar(pct2)} **{pct2:.1f}%** ({supported}/{total_files})")

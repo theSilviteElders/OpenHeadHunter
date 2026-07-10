@@ -5,7 +5,8 @@
 ## Progress
 
 **1. ASB script-API coverage** — CALL_API entries with a real, ground-truthed name
-`▓▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░` **33.9%** (210/619)
+`▓▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░` **34.2%** (212/619)
+_Milestone: all 619 entries have a stack-correct pop/push shape — zero bare `(void)s; /* stub */` placeholders remain._
 
 **2. Game-asset file coverage** — files across 141 AHF archives (both discs) with a working loader
 `▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░` **95.7%** (46013/48067)

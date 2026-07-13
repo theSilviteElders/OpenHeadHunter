@@ -385,8 +385,8 @@ The game is data-driven by `.ASB` bytecode (objects, enemies, puzzles, cutscenes
 
 | Unknown | Why it blocks |
 |---------|--------------|
-| ASB bytecode — opcode table, calling convention, scheduler | Game cannot advance past first frame of logic |
-| DYNA UV-seam position mapping — SIND indices ≥ POIN count | AOB meshes with UV seams have visible holes |
+| ~~ASB bytecode — opcode table, calling convention, scheduler~~ STALE — fully implemented, see Phase 4 | The 33-opcode stack VM + 619-entry `CALL_API` table are ground-truthed and wired into the per-frame loop; most API stubs are still no-ops, but the game does advance past the first frame |
+| ~~DYNA UV-seam position mapping — SIND indices ≥ POIN count~~ STALE — DYNA is an unrelated zero-payload marker tag; the real UV-seam mechanism is SIND's own per-corner `(vertex_idx, uv_idx, argb_idx)` triple (see the SIND invariant in `pc_port/CLAUDE.md`/`AGENTS.md`), fully implemented in `build_draw_verts()` | None — this was a wrong early hypothesis from before the SIND-triple ground truth was found; the fallback `build_merged()` path's own "UV-seam dup (DYNA, not yet parsed)" comment is similarly stale (that whole function is only used for the rare no-UV-data case, not textured models) |
 | ~~BSPG dispatch payloads — 27 sub-section parsers at `FUN_8c0bdd40`~~ STALE — real format found, see Phase 1c | Collision *rendering* is solved (`bspg_parse`/`FUN_8c0bbaa0` + BSPT/GBSP); collision *response* (BSP tree queries for gameplay) is the actual remaining gap, tracked in Phase 5 |
 | Sofdec video — proprietary Sega codec | Cutscenes and intro cannot play |
 | VMU save format — save block structure | Save/load impossible |

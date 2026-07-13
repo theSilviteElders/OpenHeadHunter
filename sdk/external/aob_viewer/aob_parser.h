@@ -216,6 +216,16 @@ typedef struct {
     aob_vertex_t all_vertices[AOB_MAX_VERTICES * 4];
     uint32_t     all_indices [AOB_MAX_INDICES  * 4];  /* 32-bit for GL */
 
+    /* Untouched bind-pose copy of all_vertices[], snapshotted right before
+     * apply_skinning() mutates all_vertices[] in place. A raw POIN vertex
+     * index is commonly reused by multiple surfaces/objects bound to
+     * DIFFERENT rigid bones (e.g. All_Shoe_Left/Right and All_CheapShadow
+     * reuse indices from HalfAction_Body's own POIN range) — build_draw_verts()
+     * needs each surface's own correctly-transformed position derived from
+     * this untouched bind pose, not the single shared (one-owner-wins)
+     * result baked into all_vertices[]. See build_draw_verts()'s comment. */
+    aob_vertex_t bind_vertices[AOB_MAX_VERTICES * 4];
+
 
     /* Bounding box (computed after parse) */
     float        bbox_min[3];

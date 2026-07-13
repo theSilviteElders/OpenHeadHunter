@@ -4751,33 +4751,51 @@ static void api_388(asb_script_t *s)   /* [388] FUN_8c0279ba  detect_vibration_d
     g_asb_vibration_available = kmyControllerHasRumble();
 }
 
-static void api_389(asb_script_t *s)   /* [389] FUN_8c0279d8 */
+static void api_389(asb_script_t *s)   /* [389] has_vibration_device(port) -> bool — FUN_8c0279d8 -> FUN_8c115160 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c115160 (address-
-     * adjacent to the already-labeled API[388] `detect_vibration_devices`
-     * cluster, plausibly another physics-system setter), pushes 1 int
-     * result. Ground-truthed via FUN_8c0279d8 (todo.md's "Block 2 deep
-     * pass, batch 20" find). Pop the value and push a 0 sentinel
-     * (previous stub did neither — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (port 0-3), forwards it to FUN_8c115160, which checks
+     * a set of 5 per-port "Jump Pack ready" globals (cached by API[388]'s
+     * FUN_8c114de4 probe, one global per expansion-slot ID) and returns
+     * 1 if any are set, else 0 — confirmed real member of the rumble
+     * cluster together with API[390]/[391] below, whose target functions
+     * call r11_libshinobi_a__pdVibMxStart/SetStopTime (libshinobi's Jump
+     * Pack / VMU-slot vibration-mixer API). Pushes 1 int result.
+     * Ground-truthed via FUN_8c0279d8 -> FUN_8c115160 (todo.md's "Block 2
+     * deep pass, batch 20" find, label corrected this session). Pop the
+     * value and push a 0 sentinel (previous stub did neither — same bug
+     * class as API[397] etc.; the push stays a conservative 0 rather than
+     * a real port query since this port models one rumble motor via SDL,
+     * not per-slot Jump Pack detection). */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
 
-static void api_390(asb_script_t *s)   /* [390] FUN_8c027a0c */
+static void api_390(asb_script_t *s)   /* [390] start_vibration(port, pattern) — FUN_8c027a0c -> FUN_8c115344 */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c115344 (same
-     * physics-adjacent cluster as API[389] above). Ground-truthed via
-     * FUN_8c027a0c. Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* DC: pops 2 ints (pattern, then port — call order is
+     * FUN_8c115344(port, pattern), see FUN_8c027a3c below for the paired
+     * timed variant), forwards them to FUN_8c115344, which resolves the
+     * port to a controller handle (FUN_8c115104) and calls
+     * r11_libshinobi_a__pdVibMxStart(handle, {1,1,pattern,0x14,0}) in a
+     * retry loop — starts the Jump Pack rumbling with a given pattern
+     * byte until API[392]/stop_vibration is called. Same rumble cluster
+     * as API[388]/[389]/[391]. No return value. Ground-truthed via
+     * FUN_8c027a0c -> FUN_8c115344. Pop the 2 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
 
-static void api_391(asb_script_t *s)   /* [391] FUN_8c027a3c */
+static void api_391(asb_script_t *s)   /* [391] start_vibration_timed(port, pattern, stop_time) — FUN_8c027a3c -> FUN_8c1153a8 */
 {
-    /* DC: pops 3 ints, forwards them to an untraced FUN_8c1153a8 (same
-     * physics-adjacent cluster as API[389] above). Ground-truthed via
-     * FUN_8c027a3c. Pop the 3 values (previous stub popped nothing —
+    /* DC: pops 3 ints (stop_time, pattern, then port — forwarded as
+     * FUN_8c1153a8(port, pattern, stop_time)), which calls
+     * r11_libshinobi_a__pdVibMxSetStopTime(handle, stop_time) followed by
+     * the same pdVibMxStart(handle, {1,1,pattern,0x14,0}) as API[390] —
+     * i.e. this is API[390]'s sibling with an added auto-stop deadline.
+     * Same rumble cluster as API[388]/[389]/[390]/[392]. No return value.
+     * Ground-truthed via FUN_8c027a3c -> FUN_8c1153a8 -> FUN_8c1152b4/
+     * FUN_8c115344. Pop the 3 values (previous stub popped nothing —
      * same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);

@@ -5524,12 +5524,25 @@ static void api_458(asb_script_t *s)   /* [458] FUN_8c028834  menu_close */
     (void)s;
 }
 
-static void api_459(asb_script_t *s)   /* [459] FUN_8c028854 */
+static void api_459(asb_script_t *s)   /* [459] tick_menu_cursor_input — FUN_8c028854 -> FUN_8c030ca0 */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c030ca0 (same menu-item-
-     * operation family as API[457] above). Ground-truthed via
-     * FUN_8c028854. Correct empty shape already. */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c030ca0, same "menu-item-operation family" as API[457]/
+     * set_menu_item_highlight and API[456]/menu_get_result (all sharing
+     * the `DAT_8c148840` menu-state struct). Guarded on a confirmed
+     * button-state check (`FUN_8c07100c(0xbc, 0)`, the bitfield getter
+     * already ground-truthed elsewhere this session), it then reads 3
+     * more input values (`FUN_8c07107e(4)`/`(5)`/`(6)`, an untraced
+     * analog-axis/D-pad reader) into `DAT_8c148840+4` as a combined
+     * 16-bit cursor-delta value, writes `DAT_8c148840[3]` (a byte from a
+     * 4th input read) and sets the struct's leading state byte to `3`
+     * plus a flag byte to `1`, then draws a white-tinted UI element
+     * (`FUN_8c0b12e8`, fixed colour `0xffffff00`). Reads as the **per-
+     * frame input-polling tick for the menu cursor** (reads controller
+     * axes/buttons, updates the cursor-delta and a "just moved" state).
+     * No menu system exists on this port, so this stays a no-op.
+     * Ground-truthed via FUN_8c028854 -> FUN_8c030ca0. Correct empty
+     * shape already. */
     (void)s;
 }
 

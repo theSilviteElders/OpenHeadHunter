@@ -1279,13 +1279,29 @@ static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448 */
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490 */
+static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490  add_object_lod_level */
 {
-    /* DC: pops 1 float + 1 int + 2 refs, forwards them (after a fixed-
-     * constant scale) to an untraced FUN_8c0c066c, no return value; also
-     * temporarily zeroes and restores 2 unrelated globals around the
-     * call. Ground-truthed via FUN_8c021490. Pop the correct shape
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* Completing a trace left "untraced": FUN_8c0c066c looks up an
+     * object-TYPE record in the type-descriptor table `_DAT_8c24dab8`
+     * (the same table FUN_8c0bfd46 -- see below -- populates when it
+     * creates a new type record), walks that type's existing LOD
+     * (level-of-detail) variant chain to find the next free slot,
+     * hard-erroring "Error: Trying to load more LOD levels" past the
+     * type's max, then calls FUN_8c0bfd46 to actually parse a new LOD's
+     * "Object" file data and links the result into the chain.
+     *
+     * FUN_8c0bfd46 itself is a ~250-line "Object" sub-object-stream
+     * parser this session separately found and partially traced (during
+     * the ASW/level-lighting investigation) but never placed in this
+     * table -- it's the per-object-type geometry loader this whole LOD
+     * subsystem is built on, matching `src/aob_loader.c`'s AOB parsing
+     * at a conceptually similar level but for the DC's own runtime
+     * object-record format, not necessarily the same on-disk format.
+     *
+     * Ground-truthed via FUN_8c021490/FUN_8c0c066c. No object-type/LOD
+     * table exists on this port, so pop the correct shape to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.); behavior not implemented. */
     asb_pop_float(s);
     asb_pop_int(s);
     asb_pop_ref(s);
@@ -3642,14 +3658,25 @@ static void api_281(asb_script_t *s)   /* [281] FUN_8c026a3c */
     (void)s;
 }
 
-static void api_282(asb_script_t *s)   /* [282] FUN_8c0262c4 */
+static void api_282(asb_script_t *s)   /* [282] FUN_8c0262c4  draw_formatted_text (tentative) */
 {
-    /* DC: pops 1 int + 1 ref + 4 ints + 1 ref (7 total — re-counted via
-     * this session's automated pop/push audit, tools/pop_push_audit.py;
-     * the original 6-pop implementation undercounted the middle int
-     * group by one), forwards them to an untraced FUN_8c0e79ba,
-     * temporarily zeroing/restoring 2 unrelated globals around the
-     * call. Ground-truthed via FUN_8c0262c4. */
+    /* Partially completing a trace left "untraced": FUN_8c0e79ba is a
+     * large (~250+ line, 8KB+ local stack buffer) function that looks up
+     * a font resource by name in a "Fonts_" directory (via
+     * FUN_8c0c292c(s_Fonts_, name_buf)) and formats an input string
+     * (built via the sprintf-like FUN_8c1247d4, same helper the puzzle-
+     * launcher family uses for widget names) into what is almost
+     * certainly a glyph-layout/text-rendering buffer -- too large to
+     * fully read this session, but the shape (font lookup + string
+     * format + huge scratch buffer) strongly suggests a text-drawing or
+     * text-measurement routine, not confirmed to the same standard as
+     * this session's other renames -- hence "(tentative)". Pop shape (1
+     * int + 1 ref + 4 ints + 1 ref, 7 total) re-counted via this
+     * session's automated pop/push audit (tools/pop_push_audit.py); the
+     * original 6-pop implementation undercounted the middle int group by
+     * one. Ground-truthed via FUN_8c0262c4/FUN_8c0e79ba (partial). No
+     * font/text system exists on this port, so pop the correct shape to
+     * keep the stack balanced; behavior not implemented. */
     asb_pop_int(s);
     asb_pop_ref(s);
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
@@ -6416,12 +6443,16 @@ static void api_529(asb_script_t *s)   /* [529] FUN_8c029894  vrmenu_dispatch */
     asb_pop_int(s);
 }
 
-static void api_530(asb_script_t *s)   /* [530] FUN_8c0298c4 */
+static void api_530(asb_script_t *s)   /* [530] FUN_8c0298c4  init_vrmenu_window_glow */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c11e1d0 (address-adjacent
-     * to the VRMenu dispatcher, API[529] above). Ground-truthed via
-     * FUN_8c0298c4. Correct empty shape already. */
+    /* Completing a trace left "untraced": FUN_8c11e1d0 creates one UI
+     * widget (the confirmed generic widget-creation call FUN_8c09934a)
+     * named "VRMenu_WndMenu_Glow01" -- a window-glow visual effect for
+     * the VRMenu system (address-adjacent to the VRMenu dispatcher,
+     * API[529]). Ground-truthed via FUN_8c0298c4/FUN_8c11e1d0. Takes no
+     * VM operand, forwards the calling script's own pointer. No
+     * menu/HUD widget system exists on this port, so this stays a
+     * no-op (already had the correct empty shape). */
     (void)s;
 }
 

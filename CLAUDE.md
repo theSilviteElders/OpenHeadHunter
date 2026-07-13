@@ -9,11 +9,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Build & Run
 
 ```sh
-make -j$(nproc)          # builds ./headhunter and ./aob_viewer
+make -j$(nproc)          # builds ./headhunter, ./aob_viewer, ./pvr_to_ppm
 ./headhunter             # requires game data (see Data Files below)
 ./aob_viewer "/path/to/file.AOB"             # standalone, no game data needed
 ./aob_viewer "/path/to/file.AOB" --labels    # enable vertex index labels on start
 ./aob_viewer "/path/to/file.AOB" --save out.ppm   # render one frame, save PPM, quit
+./pvr_to_ppm "/path/to/file.PVR" out.ppm     # decode a texture to a viewable image
 ```
 
 Requires `libsdl2-dev`, `libgl-dev` (resolved via pkg-config) and `libopenal-dev` (linked directly, for `positional_audio.c`). C11. **CMake is outdated** — use Make only.
@@ -23,6 +24,8 @@ Build with ASB script VM instruction tracing: `ASB_TRACE=1 make -j$(nproc)`.
 Pre-built reference binaries: `runable/headhunter_v{1,2,4}`
 
 **Extract AHF archive**: `python3 tools/unpack_ahf.py <file.AHF> [outdir]`
+
+**Decode a PVR texture to a viewable image**: `./pvr_to_ppm <file.PVR> out.ppm` — reuses the game's own decoder (`sdk/impl/pvr_texture.c`), so the output always matches what the game/`aob_viewer` actually sample. Useful for telling a UV-mapping bug apart from genuinely corrupt/wrong texture data (compare the raw atlas against the 3D render).
 
 ## Data Files
 

@@ -50,12 +50,15 @@ AOB_VIEWER_OBJS := \
 
 .PHONY: all clean
 
-all: headhunter aob_viewer
+all: headhunter aob_viewer pvr_to_ppm
 
 headhunter: $(SDK_OBJS) $(SRC_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 aob_viewer: $(AOB_VIEWER_OBJS)
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
+pvr_to_ppm: tools/pvr_to_ppm.o sdk/impl/pvr_texture.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 SDK_HEADERS := $(wildcard sdk/include/*.h)
@@ -72,5 +75,8 @@ AOB_VIEWER_HEADERS := $(wildcard $(AOB_VIEWER_DIR)/*.h)
 $(AOB_VIEWER_DIR)/%.o: $(AOB_VIEWER_DIR)/%.c $(AOB_VIEWER_HEADERS)
 	$(CC) $(CFLAGS) -I$(AOB_VIEWER_DIR) -c -o $@ $<
 
+tools/pvr_to_ppm.o: tools/pvr_to_ppm.c $(SDK_HEADERS)
+	$(CC) $(CFLAGS) -Isdk/include -c -o $@ $<
+
 clean:
-	rm -f headhunter aob_viewer $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS)
+	rm -f headhunter aob_viewer pvr_to_ppm $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS) tools/pvr_to_ppm.o

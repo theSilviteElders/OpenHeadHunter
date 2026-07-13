@@ -92,6 +92,28 @@ typedef struct {
     int           vert_count; /* SIND vertex_idx / BWGT's implicit 0..cnt-1 are LOCAL to
                                 * this range — see the rebase pass in aob_load(). */
 
+    /* uv_table[] range added by this object's own UVVE(s) -- same "LOCAL
+     * index, rebase once final" story as vert_base/vert_count above, and
+     * for the same reason (SIND's uv_idx is local to the object's own UVVE
+     * data, and SIND commonly precedes UVVE within an object's tag block).
+     * Ground truth: a file with a single UVVE block total (uv_base==0 for
+     * its only object, e.g. H_ADRENALINE.AOB) renders correctly either way
+     * since local==global there, which is exactly why this bug (uv_idx
+     * treated as a flat global index into the whole file's cumulative
+     * uv_table[]) stayed hidden until a model with multiple per-object UVVE
+     * blocks was checked -- JACKHALFACTION.AOB has 27, and every uv lookup
+     * past the first object came out wrong, landing in a EARLIER, unrelated
+     * object's UV data (confirmed via AOB_DEBUG_UV: adjacent triangle-strip
+     * corners jumping between wildly unrelated (u,v) coordinates, instead
+     * of the smooth small steps a correctly-wound strip should show). */
+    int           uv_base;
+    int           uv_count;
+
+    /* argb_table[] range added by this object's own ARGB tag(s) -- same
+     * local-index/rebase story as uv_base/uv_count. */
+    int           argb_base;
+    int           argb_count;
+
     /* LINK is a run-length-encoded PER-VERTEX bone table, not "one bone per
      * SURF" as earlier sessions assumed — ground truth from the real
      * engine's skin-transform code (FUN_8c0105ac): each raw u32 entry packs

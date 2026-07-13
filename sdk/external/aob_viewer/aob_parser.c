@@ -672,11 +672,17 @@ static void parse_tagstream(aob_model_t *model,
             pos += 6 + (size_t)n * 6;
 
         /* ── UVVE ── u16 count + count×(float u, float v)
-         * Multiple UVVE tags per file; DL_B indices are cumulative across all
-         * tables, so we APPEND each table into uv_table[] rather than overwrite. */
+         * Multiple UVVE tags per file (one or more per object) — each
+         * table is appended into the model-wide uv_table[], but SIND's
+         * uv_idx is LOCAL to the object's own UVVE data (see uv_base's
+         * comment in aob_parser.h), so we also record where in uv_table[]
+         * *this object's* own contribution starts, the first time it
+         * contributes, for the post-parse rebase pass to use. */
         } else if (tag_eq(tag, "UVVE")) {
             if (pos + 6 > file_len) break;
             uint16_t n = r16(data, pos + 4);
+            if (cur_obj && cur_obj->uv_count == 0)
+                cur_obj->uv_base = model->n_uv;
             int space = 4096 - model->n_uv;
             int count = ((int)n < space) ? (int)n : space;
             for (int i = 0; i < count; i++) {
@@ -684,6 +690,7 @@ static void parse_tagstream(aob_model_t *model,
                 model->uv_table[model->n_uv + i][1] = rf(data, pos + 6 + (size_t)i * 8 + 4);
             }
             model->n_uv += count;
+            if (cur_obj) cur_obj->uv_count += count;
             pos += 6 + (size_t)n * 8;
 
         /* ── ARGB ── u16 count + count×u32 colours. Indexed by SIND's
@@ -700,11 +707,14 @@ static void parse_tagstream(aob_model_t *model,
                 model->all_vertices[last_poin_base + i].argb =
                     r32(data, pos + 6 + (size_t)i * 4);
 
+            if (cur_obj && cur_obj->argb_count == 0)
+                cur_obj->argb_base = model->n_argb;
             int space = 4096 - model->n_argb;
             int count = ((int)n < space) ? (int)n : space;
             for (int i = 0; i < count; i++)
                 model->argb_table[model->n_argb + i] = r32(data, pos + 6 + (size_t)i * 4);
             model->n_argb += count;
+            if (cur_obj) cur_obj->argb_count += count;
             pos += 6 + (size_t)n * 4;
 
         /* ── POIN ── append to global vertex buffer (indices are absolute).
@@ -960,10 +970,11 @@ static void parse_tagstream(aob_model_t *model,
         }
     }
 
-    /* ── Post-parse: rebase SIND vertex_idx and finally apply the deferred
-     * BWGT blocks, now that every object's vert_base/vert_count is known.
-     * See the SIND and BWGT tag handlers above for why this can't be done
-     * inline (both commonly appear before their own object's POIN). */
+    /* ── Post-parse: rebase SIND vertex_idx and uv_idx, and finally apply
+     * the deferred BWGT blocks, now that every object's vert_base/
+     * vert_count and uv_base/uv_count are known. See the SIND, UVVE and
+     * BWGT tag handlers above for why this can't be done inline (all
+     * commonly appear before their own object's POIN/UVVE). */
     for (int oi = 0; oi < model->n_objects; oi++) {
         aob_object_t *obj = &model->objects[oi];
         for (int si = 0; si < obj->n_surfaces; si++) {
@@ -973,6 +984,12 @@ static void parse_tagstream(aob_model_t *model,
                 surf->indices[k] = (uint16_t)vi;
                 if (vi >= 0 && vi < AOB_MAX_VERTICES * 4 && model->vert_owner_bone[vi] < 0)
                     model->vert_owner_bone[vi] = surf->bone;
+
+                int ui = (int)surf->uv_indices[k] + obj->uv_base;
+                surf->uv_indices[k] = (uint16_t)((ui >= 0 && ui < model->n_uv) ? ui : 0);
+
+                int ai = (int)surf->argb_indices[k] + obj->argb_base;
+                surf->argb_indices[k] = (uint16_t)((ai >= 0 && ai < model->n_argb) ? ai : 0);
             }
         }
     }

@@ -7106,13 +7106,32 @@ static void api_549(asb_script_t *s)   /* [549] FUN_8c029bd0  ai_alert_op */
     (void)s;
 }
 
-static void api_550(asb_script_t *s)   /* [550] FUN_8c029bec */
+static void api_550(asb_script_t *s)   /* [550] sync_named_records (tentative) — FUN_8c029bec -> FUN_8c0d17f2 */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c0d17f2 (same 0x8c0d1xxx
-     * cluster as batch-27's API[546]-[548]). Ground-truthed via
-     * FUN_8c029bec (todo.md's "Block 2 deep pass, batch 28" find).
-     * Correct empty shape already. */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c0d17f2, a **major find**: this is a delta/diff encoder
+     * for the exact same named-record table `API[546]`-`[548]` register/
+     * lookup/commit (`DAT_8c151d78` count, `0x54` stride). It compares
+     * each *live* record (`-0x73d68980` base) against a *previous-
+     * snapshot* copy of the same fields (`-0x73d5397x` base — the exact
+     * offsets `API[546]`/`FUN_8c0d1d18`'s staging table writes to),
+     * builds a per-field-changed bitmask (id/field2/field3), and for any
+     * record that changed, encodes a compact update into an output
+     * buffer via 3 byte/string-encoding helpers (`FUN_8c0d162c`/
+     * `FUN_8c0d16c2`/`FUN_8c0d164e`) before marking it "synced"
+     * (`-0x73d68930 = 1`). A secondary code path parses a small command
+     * stream (via `FUN_8c0d1520`/`FUN_8c0d15b6`/`FUN_8c0d1542`) to
+     * targeted-update a single named record instead of a full scan. This
+     * diff/delta-encode-changed-records-into-a-buffer shape strongly
+     * suggests the named-record registry is a **network state-
+     * synchronization / replication system**, not a purely local AI
+     * marker table as originally guessed for `API[546]`-`[548]` — plausibly
+     * tied to Headhunter's Dreamcast online co-op mode (broadband
+     * adapter support), syncing per-entity AI/world state between
+     * clients. Not confirmed by any string. No such system exists on
+     * this port, so this stays a no-op. Ground-truthed via FUN_8c029bec
+     * -> FUN_8c0d17f2 (todo.md's "Block 2 deep pass, batch 28" find,
+     * resolved further this session). Correct empty shape already. */
     (void)s;
 }
 

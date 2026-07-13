@@ -7144,12 +7144,19 @@ static void api_550(asb_script_t *s)   /* [550] sync_named_records (tentative) �
     (void)s;
 }
 
-static void api_551(asb_script_t *s)   /* [551] FUN_8c029c04 */
+static void api_551(asb_script_t *s)   /* [551] set_named_record_field(id, value) (tentative) — FUN_8c029c04 -> FUN_8c0d1be4 */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c0d1be4 (same
-     * 0x8c0d1xxx cluster as API[550] above). Ground-truthed via
-     * FUN_8c029c04. Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* DC: pops 2 ints (value, id), forwards them to FUN_8c0d1be4, which
+     * calls the confirmed lookup `FUN_8c0d14d4(id)` against the *live*
+     * named-record table (`API[546]`-`[548]`/`[550]`'s registry, the
+     * one `sync_named_records` diffs for likely network replication)
+     * and, if found, writes `value` into a 4th, parallel per-record
+     * array (`-0x73d69d80` base, distinct from the 3 fields
+     * `register_named_record` already writes) — a field this port's
+     * cluster naming hadn't captured yet. No return value.
+     * Ground-truthed via FUN_8c029c04 -> FUN_8c0d1be4 -> FUN_8c0d14d4.
+     * Pop the 2 values (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -7620,12 +7627,22 @@ void asb_room_check_triggers(const float pos[3])
 static void api_568(asb_script_t *s)   /* [568] FUN_8c02a0d8 */
 { asb_pop_int(s); asb_pop_int(s); }
 
-static void api_569(asb_script_t *s)   /* [569] FUN_8c02a108 */
+static void api_569(asb_script_t *s)   /* [569] configure_room_extra(room_id, val1, val2) (tentative) — FUN_8c02a108 -> FUN_8c06f594 */
 {
-    /* DC: pops 3 ints, forwards them to an untraced FUN_8c06f594, no
-     * return value. Ground-truthed via FUN_8c02a108 (todo.md's "Block 2
-     * deep pass, batch 28" find). Pop the 3 values (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 3 ints (room_id + 2 values), forwards them to
+     * FUN_8c06f594, which calls the confirmed room-lookup
+     * `FUN_8c06e6d4(room_id)` (part of the already fully ground-truthed
+     * room/zone system just above — see its comment block) and, if
+     * found, writes the 2 values into `room+0x474`/`room+0x478` — two
+     * more room-record fields beyond the ones `register_room`/`API[563]`
+     * already models (`room+0x110`/`0x111`/`0x112`, also unmodeled).
+     * `API[571]` targeting the sibling `FUN_8c06ef70` sets a 3rd adjacent
+     * field at `room+0x47c`. Exact semantics of this trio not confirmed
+     * by any string. No return value. Ground-truthed via FUN_8c02a108 ->
+     * FUN_8c06f594 -> FUN_8c06e6d4 (todo.md's "Block 2 deep pass, batch
+     * 28" find). No such room field is modeled on this port, so pop the
+     * 3 values (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -7634,11 +7651,16 @@ static void api_569(asb_script_t *s)   /* [569] FUN_8c02a108 */
 static void api_570(asb_script_t *s)   /* [570] FUN_8c02a144 */
 { asb_pop_int(s); asb_pop_int(s); }
 
-static void api_571(asb_script_t *s)   /* [571] FUN_8c02a174 */
+static void api_571(asb_script_t *s)   /* [571] set_room_extra_field_47c(room_id, value) (tentative) — FUN_8c02a174 -> FUN_8c06ef70 */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c06ef70, no
-     * return value. Ground-truthed via FUN_8c02a174. Pop the 2 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 2 ints (room_id, value), forwards them to FUN_8c06ef70,
+     * the 3rd sibling of `API[569]`/`configure_room_extra` — same
+     * confirmed room-lookup `FUN_8c06e6d4`, writes into `room+0x47c`.
+     * See `API[569]`'s comment for the full room-system ground-truth
+     * trail. No return value. Ground-truthed via FUN_8c02a174 ->
+     * FUN_8c06ef70 -> FUN_8c06e6d4. No such room field is modeled on
+     * this port, so pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
 }

@@ -1300,7 +1300,9 @@ static void build_merged(aob_model_t *model)
                     model->all_indices[model->total_indices++] =
                         (raw < (uint32_t)model->total_vertices)
                         ? raw
-                        : PRIM_RESTART_IDX;  /* UV-seam dup (DYNA, not yet parsed) */
+                        : PRIM_RESTART_IDX;  /* out-of-range index; cut strip cleanly.
+                                               * (Not a UV seam -- see build_draw_verts(),
+                                               * the real path for any textured model.) */
                 }
                 model->all_indices[model->total_indices++] = PRIM_RESTART_IDX;
             }

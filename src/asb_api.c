@@ -3204,12 +3204,30 @@ static void api_234(asb_script_t *s)   /* [234] FUN_8c026048 */
     asb_pop_int(s);
 }
 
-static void api_235(asb_script_t *s)   /* [235] FUN_8c0260b4 */
+static void api_235(asb_script_t *s)   /* [235] focus_mainmenu_item_by_name(name_ref) — FUN_8c0260b4 -> FUN_8c04f82c */
 {
-    /* DC: pops 1 ref, forwards it to an untraced FUN_8c04f82c (same
-     * MAINMENU-adjacent cluster as API[233] above). Ground-truthed via
-     * FUN_8c0260b4. Pop the ref (previous stub popped nothing — same
-     * bug class as API[397] etc.). */
+    /* DC: pops 1 ref (item name), forwards it to FUN_8c04f82c, which
+     * linearly scans the same up-to-108-entry `"MAINMENU"` table
+     * documented for API[233]'s target (0x18-byte stride, name string at
+     * each entry) via a confirmed string-compare helper
+     * (`FUN_8c0dd3a4`), and on a match: computes a scaled position value
+     * from the matched entry's fields and calls **`FUN_8c0957b4`** — the
+     * exact same function API[234] above calls directly with explicit
+     * popped floats — then calls the confirmed **`FUN_8c095444`**
+     * ("ContinueMenu" UI-context setter, already ground-truthed) with the
+     * matched item's own name, switching UI focus to it. On no match,
+     * builds and hard-errors a "no such entry" message. Reads as
+     * **"find a named MAINMENU item and give it UI focus"** — the by-name
+     * counterpart to API[234]'s by-index item setter. (This particular
+     * wrapper passes the same popped ref for what the callee's decompiled
+     * signature treats as 3 separate parameters — likely decompiler
+     * register-aliasing noise around an unused position argument in this
+     * specific call path, not a real 3-argument call; only the name
+     * lookup is confidently modeled here.) No return value.
+     * Ground-truthed via FUN_8c0260b4 -> FUN_8c04f82c -> FUN_8c0957b4/
+     * FUN_8c095444. No MAINMENU system exists on this port, so this stays
+     * a no-op. Pop the ref (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
     asb_pop_ref(s);
 }
 
@@ -6601,11 +6619,24 @@ static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  net_op */
     (void)s;
 }
 
-static void api_536(asb_script_t *s)   /* [536] FUN_8c029984 */
+static void api_536(asb_script_t *s)   /* [536] show_vrmenu_message(mode, arg2, arg3) (tentative) — FUN_8c029984 -> FUN_8c092f88 */
 {
-    /* DC: pops 3 ints, forwards them to an untraced FUN_8c092f88, no
-     * return value. Ground-truthed via FUN_8c029984. Pop the 3 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 3 ints (mode, arg2, arg3), forwards them to FUN_8c092f88,
+     * a 7-way mode dispatcher (0-6) that funnels into a small family of
+     * sibling functions: mode 1 (font_Estile-based, `FUN_8c09403c`) and
+     * mode 3 (`FUN_8c0941d4`, resolving `"Font_Options_small"`/
+     * `"font_message"`/`"font_terminator"` string resources) read as
+     * generic message/text display; mode 4 (`FUN_8c0942e4`) resolves
+     * `"VR_Green"`/`"VR_Red"`/`"VR_Yellow"` — a traffic-light-style status
+     * icon (success/fail/caution). This is very likely part of the
+     * already-documented **VRMenu** pause/notification system
+     * (`FUN_8c118d54`'s 6-page dispatcher, todo.md batch 5) rather than a
+     * new subsystem, though the exact relationship between the two
+     * dispatchers isn't confirmed. No return value. Ground-truthed via
+     * FUN_8c029984 -> FUN_8c092f88 -> FUN_8c0941d4/FUN_8c0942e4/
+     * FUN_8c09403c. No VRMenu system exists on this port, so this stays
+     * a no-op. Pop the 3 values (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -7510,23 +7541,52 @@ static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0 */
 static void api_592(asb_script_t *s)   /* [592] FUN_8c02a8ec */
 { asb_pop_int(s); }
 
-static void api_593(asb_script_t *s)   /* [593] FUN_8c02a90a  trigger_op */
+static void api_593(asb_script_t *s)   /* [593] init_title_screen -- was mislabeled "trigger_op" (was already the right function, just not fully traced) */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer into an untraced FUN_8c0f0050, confirmed zero pop/push-
-     * helper calls anywhere in its body. Ground-truthed via
-     * FUN_8c02a90a. Fixed a real over-pop bug: the previous stub
-     * popped 1 int the real function never consumes — same class as
-     * the API[560]/[446]/[476]/[535]/[543] over-pop fixes above. */
+    /* NOT a generic "trigger_op" -- ground-truthed via FUN_8c0f0050's full
+     * body: allocates a 0x13c-byte state struct and populates a **13-slot
+     * function-pointer dispatch table** at fixed offsets (0x48-0x80,
+     * LAB_8c0ed47c..LAB_8c0ef264) -- the top-level title-screen/attract-
+     * mode state machine. It resolves the resource name literal
+     * `"Scene01_06"` (the string this API slot was originally flagged
+     * for, in an earlier pass, as "no smoking-gun string" -- it just
+     * hadn't been read this deep yet) as the title screen's associated
+     * scene, and unconditionally calls FUN_8c0ef320, which loads the
+     * **Headhunter logo widget in all 5 supported languages**
+     * ("logo_headhunter"/"_german"/"_french"/"_spanish"/"_italian",
+     * selected later via the confirmed `DAT_8c152470` language global) --
+     * unambiguous confirmation this is the title/attract-mode screen.
+     * Takes no VM operand, forwards the calling script's own pointer,
+     * confirmed zero pop/push-helper calls anywhere in its body.
+     * Ground-truthed via FUN_8c02a90a -> FUN_8c0f0050 -> FUN_8c0ef320.
+     * Fixed a real over-pop bug: the previous stub popped 1 int the real
+     * function never consumes — same class as the
+     * API[560]/[446]/[476]/[535]/[543] over-pop fixes above. No title-
+     * screen system exists on this port, so this stays a no-op. */
     (void)s;
 }
 
-static void api_594(asb_script_t *s)   /* [594] FUN_8c02a92c */
+static void api_594(asb_script_t *s)   /* [594] tick_title_screen — FUN_8c02a92c -> FUN_8c0f06f8 */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c0f06f8. Ground-truthed
-     * via FUN_8c02a92c (todo.md's "Block 2 deep pass, batch 29" find).
-     * Correct empty shape already. */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c0f06f8, which operates directly on `DAT_8c151e84` — the
+     * exact 0x13c-byte state struct API[593]/init_title_screen allocates
+     * and populates a 13-slot dispatch table for. This is that state
+     * machine's **per-frame tick**: dispatches to the current state's
+     * handler via the function-pointer table at `+0x88*4 + struct + 0x48`
+     * (indexed by the confirmed state field written by init), advances a
+     * rotating-logo animation angle (`+0x14`, wrapped at 2π), re-selects
+     * the language-specific logo widget each frame
+     * (`*(&DAT_8c2dfd60 + DAT_8c152470*4)`, the exact same array
+     * FUN_8c0ef320/init built), and runs a fade-transition countdown
+     * (`+0x2c`) between states, including a branch at state `5` that
+     * checks an idle/AFK timer (`DAT_8c147b30 - struct+0x40 > 0x2c`) and
+     * a confirmed-elsewhere function `FUN_8c09ec68`, transitioning into
+     * an alert/attract-mode state via `FUN_8c09f010` on timeout. Always
+     * returns 1. No title-screen system exists on this port, so this
+     * stays a no-op. Ground-truthed via FUN_8c02a92c -> FUN_8c0f06f8
+     * (todo.md's "Block 2 deep pass, batch 29" find, resolved further
+     * this session). Correct empty shape already. */
     (void)s;
 }
 

@@ -1265,6 +1265,15 @@ static int level_spawn_jack(void)
     if (jack) {
         jack->flags &= ~OBJ_FLAG_STATIC;
         strncpy(jack->name, "JackHalfAction", sizeof(jack->name)-1);
+        if (jack->aob_model) {
+            /* Same fix as the browser scene's inspection path: JACKHALFACTION.AOB
+             * bundles every weapon Jack can ever carry as submeshes (see AGENTS.md).
+             * The real game hides them via an ASB script call this port doesn't
+             * model, so without this they'd all render at once (the "starburst"
+             * look) instead of only the currently-equipped weapon. */
+            aob_set_surfaces_visible_by_prefix(jack->aob_model, "Wp_", 0);
+            aob_set_surfaces_visible_by_prefix(jack->aob_model, "WP_", 0);
+        }
         obj_play_anim(jack, "OBJECT\\JACK\\STAND.AOA", 0);
         /* Append all remaining OBJECT\JACK\*.AOA from HERO.AHF as named clips */
         {

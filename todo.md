@@ -416,7 +416,7 @@ Phase 3 (audio)                                    ↓
 
 ## Known Issues
 
-- POIN count may appear as 65535 for mode-0-unfriendly headers; subtag parser now handles modes 1-4 but edge cases may remain in rare format variants
+- ~~POIN count may appear as 65535 for mode-0-unfriendly headers; subtag parser now handles modes 1-4 but edge cases may remain in rare format variants~~ STALE — describes the old, fully-retracted `vc_byte`/`cc_byte` "mode header" theory for POIN. Ground truth (`FUN_8c0b8a06`, shared by POIN/NVER/BPNT/VERT) confirms POIN is unconditionally `u16 count + count*12 bytes`, no mode branching at all — see `parse_poin_verts()`'s comment in `src/aob_loader.c` and the "Vertex format (POIN)" section in `AGENTS.md`. The mode-header logic that genuinely exists in the parser (`parse_obli_len()`) is for the unrelated `OBLI` tag, which does have a real mode header (`FUN_8c0b8638`) — not POIN.
 - ~~TEXA texture name atlas implemented: parsed in `parse_surf_subtags` (null-terminated strings), assigned to surfaces inside IND\x04 via `texa_idx` and to main-loop surfaces via post-IND\x04 step~~
 - Animation data parsing done in aoa_loader.c (AOA/AIA/IANI). AOB browser viewer auto-loads matching AOA. Level scene: M toggle, N cycle clips.
 - BONE tag is a section marker (0 bytes payload). BWGT (tag 0x11) is the real per-vertex bone weight data.

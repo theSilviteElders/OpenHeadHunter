@@ -2926,12 +2926,20 @@ static void api_203(asb_script_t *s)   /* [203] FUN_8c0249c0  move_to_target */
     asb_pop_int(s);
 }
 
-static void api_204(asb_script_t *s)   /* [204] FUN_8c024a08 */
+static void api_204(asb_script_t *s)   /* [204] get_enemy_by_name(name_ref) -> enemy_ptr — FUN_8c024a08 -> FUN_8c05ced6 */
 {
-    /* DC: pops 1 ref, forwards it to an untraced FUN_8c05ced6, pushes 1
-     * int result. Ground-truthed via FUN_8c024a08. Pop the ref and push
-     * a 0 sentinel (previous stub did neither — same bug class as
-     * API[397] etc.); FUN_8c05ced6's effect not implemented. */
+    /* DC: pops 1 ref (name_ref), forwards it to FUN_8c05ced6, which
+     * linearly scans the confirmed enemy table (`DAT_8c14b0bc`/
+     * `DAT_8c14b0cc`, `0x4d3c`-byte stride — the exact table
+     * `API[616]`'s global-alert broadcast and the enemy-type-config
+     * cluster already ground-truthed elsewhere iterate), comparing each
+     * enemy's name field (`enemy+0x4c80`) against `name_ref` via the
+     * confirmed string-compare `FUN_8c0dd3a4`. Returns the matching
+     * enemy record pointer, or logs `"Enemy name not found: %s"` and
+     * returns 0 if none match. Pushes 1 int result. Ground-truthed via
+     * FUN_8c024a08 -> FUN_8c05ced6. No per-enemy AI record is modeled on
+     * this port, so push a 0 sentinel (previous stub did neither — same
+     * bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_push_int(s, 0);
 }
@@ -3831,11 +3839,21 @@ static void api_290(asb_script_t *s)   /* [290] FUN_8c026734  spawn_minimap_icon
     asb_pop_ref(s);
 }
 
-static void api_291(asb_script_t *s)   /* [291] FUN_8c02678c */
+static void api_291(asb_script_t *s)   /* [291] reset_object_slot_table (tentative) — FUN_8c02678c -> FUN_8c08c47c */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c08c47c. Ground-truthed via
-     * FUN_8c02678c. Correct empty shape already. */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c08c47c, which zeroes 4 scalar globals plus a 20-entry
+     * object-pointer table (`-0x73dba08c`-based) — the same table
+     * `FUN_8c08cb24`/`60`/`bd4` (untraced siblings, no confirmed
+     * `CALL_API` wrapper found for them yet) index to look up a sub-
+     * object and toggle a per-item byte marker (`0xfe`/`0`) alongside a
+     * generic-bitfield-array flag (via the confirmed `FUN_8c070f98`).
+     * Exact game-content meaning of the 20 slots not confirmed by any
+     * string this pass — reads structurally as an init/reset for a
+     * small per-level object-reference table, hence "tentative". No
+     * return value. Ground-truthed via FUN_8c02678c -> FUN_8c08c47c. No
+     * such table exists on this port, so this stays a no-op. Correct
+     * empty shape already. */
     (void)s;
 }
 
@@ -4012,23 +4030,34 @@ static void api_313(asb_script_t *s)   /* [313] FUN_8c026bdc */
     asb_push_int(s, 0);
 }
 
-static void api_314(asb_script_t *s)   /* [314] FUN_8c026c0c */
+static void api_314(asb_script_t *s)   /* [314] register_object_type_slot(slot, obj_ref) (tentative) — FUN_8c026c0c -> FUN_8c08faf0 */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c08faf0 (same
-     * `0x8c08fxxx` cluster), no return value. Ground-truthed via
-     * FUN_8c026c0c. Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* DC: pops 2 ints (obj_ref, slot), forwards them to FUN_8c08faf0,
+     * which writes `obj_ref`'s type-id field (`*(obj_ref+4)`) into a
+     * 101-entry, 0x80-byte-stride record table (`DAT_8c14db10`, offset
+     * 0xc of each record) at index `slot` — same `0x8c08fxxx` boss-
+     * defeated-banner/credits-sequence-adjacent cluster as `API[307]`/
+     * `[308]`/`[316]`-`[318]` above. `API[315]`/`[326]` below are this
+     * table's membership-test and bulk-reset counterparts. Exact
+     * game-content meaning of the 101 slots (candidates: bosses/special
+     * encounters already triggered, tracked to avoid re-firing) not
+     * confirmed by any string found this pass, hence "tentative" — the
+     * table structure itself is solid. No return value. Ground-truthed
+     * via FUN_8c026c0c -> FUN_8c08faf0. Pop the 2 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
 
-static void api_315(asb_script_t *s)   /* [315] FUN_8c026c3c */
+static void api_315(asb_script_t *s)   /* [315] is_object_type_registered(obj_ref) -> bool (tentative) — FUN_8c026c3c -> FUN_8c08fb0e */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c08fb0e (same
-     * `0x8c08fxxx` cluster as API[307]-[314]), pushes 1 int result.
-     * Ground-truthed via FUN_8c026c3c (todo.md's "Block 2 deep pass,
-     * batch 16" find). Pop the value and push a 0 sentinel (previous
-     * stub did neither — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (obj_ref), forwards it to FUN_8c08fb0e, which
+     * scans the same 101-entry table `API[314]` writes into, checking
+     * whether any slot's stored type-id matches `*(obj_ref+4)`. Pushes
+     * the bool result. Ground-truthed via FUN_8c026c3c -> FUN_8c08fb0e
+     * (todo.md's "Block 2 deep pass, batch 16" find, connected to
+     * API[314]/[326] this session). Pop the value and push a 0 sentinel
+     * (previous stub did neither — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -4133,12 +4162,17 @@ static void api_325(asb_script_t *s)   /* [325] FUN_8c026e6e  set_object_state *
     asb_pop_int(s);
 }
 
-static void api_326(asb_script_t *s)   /* [326] FUN_8c026ea0 */
+static void api_326(asb_script_t *s)   /* [326] reset_object_type_registry (tentative) — FUN_8c026ea0 -> FUN_8c08fa9c */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c08fa9c (same `0x8c08fxxx`
-     * cluster as API[307]-[319]). Ground-truthed via FUN_8c026ea0.
-     * Correct empty shape already. */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c08fa9c, which bulk-sets all 101 entries of the same
+     * table `API[314]`/`[315]` operate on to `1` at record offset 0 (a
+     * separate "valid/available" field 0xc bytes before the type-id
+     * field those two write/read) — reads as initializing the registry
+     * to "all slots available" before the level's boss/credits-adjacent
+     * scripting starts registering type IDs into it. Ground-truthed via
+     * FUN_8c026ea0 -> FUN_8c08fa9c. No such registry exists on this
+     * port, so this stays a no-op. Correct empty shape already. */
     (void)s;
 }
 

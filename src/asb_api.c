@@ -1773,10 +1773,31 @@ static void api_094(asb_script_t *s)   /* [ 94] FUN_8c022970 */
     (void)s;
 }
 
-static void api_095(asb_script_t *s)   /* [ 95] FUN_8c0229c4  set_npc_path */
+static void api_095(asb_script_t *s)   /* [ 95] swap_ahf_archive(mode, name_ref) -- was mislabeled "set_npc_path" */
 {
-    asb_pop_int(s);  /* object */
-    asb_pop_ref(s);  /* path name */
+    /* NOT set_npc_path -- ground-truthed via FUN_8c0229c4's actual body:
+     * mode==0 closes the current archive and reopens the one saved by a
+     * prior mode!=0 call (restoring `DAT_8c147c58`, cleared after);
+     * mode!=0 hard-errors if a swap is already pending
+     * ("Previous AHFSecondFile call has not been closed"), otherwise
+     * remembers the current archive and opens a *named* one via the
+     * literal DC format string `"AHFDATA\%s%s"` + `".AHF"` -- the script
+     * passes the full base name directly (e.g. `"S14_FA"`), not a
+     * computed suffix. Real scripts use this to briefly swap into an
+     * area's asset-supplement archive (props/vehicles not bundled in
+     * the main level archive, e.g. FactoryArea's missing trees/cars
+     * live in S14_FA.AHF/S21_FA.AHF/etc.), spawn from it, then swap
+     * back. Implemented for real via game_ahf_swap_to()/
+     * game_ahf_swap_restore() (src/ahf_manager.c) rather than left as a
+     * stack-shape-only stub, since this directly fixes missing-asset
+     * gaps in level scenes. Ground-truthed via FUN_8c0229c4. */
+    int mode = asb_pop_int(s);
+    const char *name = (const char *)asb_pop_ref(s);
+    if (mode == 0) {
+        game_ahf_swap_restore();
+    } else {
+        game_ahf_swap_to(name);
+    }
 }
 
 static void api_096(asb_script_t *s)   /* [ 96] FUN_8c022abe  push_engine_state_context (NOT update_game) */

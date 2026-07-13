@@ -5491,10 +5491,22 @@ static void api_456(asb_script_t *s)   /* [456] FUN_8c0287ee  menu_get_result */
     asb_push_int(s, -1);
 }
 
-static void api_457(asb_script_t *s)   /* [457] FUN_8c028818 */
+static void api_457(asb_script_t *s)   /* [457] set_menu_item_highlight(state) — FUN_8c028818 -> FUN_8c030b78 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c030b78, no
-     * return value. Ground-truthed via FUN_8c028818. Pop the value
+    /* DC: pops 1 int (state), forwards it to FUN_8c030b78, part of the
+     * same "menu-item-operation family" as API[449]-[456] (API[456] =
+     * confirmed `menu_get_result`, reading the same `DAT_8c148840`
+     * struct). FUN_8c030b78 resolves two object refs (prev-selected and
+     * current-selected menu item, via the confirmed `get_object_ref`/
+     * `FUN_8c0567f8`, indexed off `DAT_8c148840+0x10`/`+0x14`) and sets
+     * their visibility/highlight-toggle byte (offset +3, the same field
+     * used everywhere else this session for hilight/select sprite
+     * variants — see `init_punch_interface`'s `_select`/`_start_hilight`
+     * pattern): if `DAT_8c148840+1 == 0` both are forced off (deselect,
+     * e.g. leaving the menu), otherwise one gets `state` and the other
+     * gets `1-state` — i.e. mutually-exclusive highlight between the
+     * previous and current cursor position. No return value.
+     * Ground-truthed via FUN_8c028818 -> FUN_8c030b78. Pop the value
      * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
@@ -6769,12 +6781,21 @@ static void api_552(asb_script_t *s)   /* [552] FUN_8c029c34  set_goggles_visibl
     }
 }
 
-static void api_553(asb_script_t *s)   /* [553] FUN_8c029d60 */
+static void api_553(asb_script_t *s)   /* [553] init_typed_prop_system(type_name_ref, extra_ref) — FUN_8c029d60 -> FUN_8c0e4208 */
 {
-    /* DC: pops 2 refs, forwards them to an untraced FUN_8c0e4208, no
-     * return value. Ground-truthed via FUN_8c029d60 (todo.md's "Block 2
-     * deep pass, batch 28" find). Pop the 2 refs (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
+    /* DC: pops 2 refs, forwards them to FUN_8c0e4208, which resolves
+     * type_name_ref to a type index under directory `&DAT_8c13f9f4` and
+     * stores it in `_DAT_8c2d39b0` — the exact fixed type-index global
+     * API[554]/spawn_typed_prop (this table's very next entry) reads when
+     * spawning. Also resets the prop live-count (`DAT_8c151e3c = 0`) and
+     * zeroes a 0x30-byte buffer right after it, then resolves extra_ref
+     * via a second, untraced resolver (`FUN_8c095930`) into
+     * `_DAT_8c2d39e4`. Reads as the **init/setup call for the generic
+     * typed-prop/decoration spawner system**, run once before any
+     * `spawn_typed_prop` calls. No return value. Ground-truthed via
+     * FUN_8c029d60 -> FUN_8c0e4208 (todo.md's "Block 2 deep pass, batch
+     * 28" find, connected to API[554] this session). Pop the 2 refs
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_pop_ref(s);
 }

@@ -1258,12 +1258,23 @@ static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0 */
     asb_pop_int(s);
 }
 
-static void api_052(asb_script_t *s)   /* [ 52] FUN_8c0213d4 */
+static void api_052(asb_script_t *s)   /* [ 52] scale_object_type_byte_field(type_id, factor) (tentative) — FUN_8c0213d4 -> FUN_8c0a172c */
 {
-    /* DC: pops 1 float + 1 int, forwards them to an untraced FUN_8c0a172c,
-     * no return value. Ground-truthed via FUN_8c0213d4 (todo.md's "Deep
-     * re-pass 3" thin-wrapper find). Pop the correct shape (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 float (factor) + 1 int (type_id), forwards them to
+     * FUN_8c0a172c, which looks up the type in the confirmed object-
+     * type descriptor table (`_DAT_8c24dab8`, the same one `API[55]`/
+     * `add_object_lod_level` and `API[488]` manage) and walks *every*
+     * currently-loaded sub-object across all of that type's LOD/variant
+     * entries: for each one passing a validity gate (`sub_obj[0x88] !=
+     * 0`), it multiplies an existing byte field (`sub_obj[0x89]`, cast
+     * to float) by `factor` and writes the result back as a byte. Reads
+     * as a **bulk scale of some per-instance byte value (candidates:
+     * alpha/opacity, brightness) across every live instance of an
+     * object type** — not confirmed by any string. No return value.
+     * Ground-truthed via FUN_8c0213d4 -> FUN_8c0a172c (todo.md's "Deep
+     * re-pass 3" thin-wrapper find, resolved further this session). No
+     * such system exists on this port, so pop the correct shape
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_float(s);
     asb_pop_int(s);
 }

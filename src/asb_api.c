@@ -4259,12 +4259,23 @@ static void api_346(asb_script_t *s)   /* [346] FUN_8c0271fc */
     asb_pop_int(s);
 }
 
-static void api_347(asb_script_t *s)   /* [347] FUN_8c027248 */
+static void api_347(asb_script_t *s)   /* [347] set_indicator_visible(id, visible) — FUN_8c027248 -> FUN_8c0824d0 */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c0824d0 (same
-     * HUD indicator cluster as API[346] above). Ground-truthed via
-     * FUN_8c027248. Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* DC: pops 2 ints (visible, then id), forwards them to FUN_8c0824d0
+     * as `FUN_8c0824d0(id, 0xf, visible)` (0xf a fixed constant baked
+     * into this wrapper). FUN_8c0824d0 bounds-checks `id` against the
+     * confirmed 118-slot indicator ID range (0-0x75, hard-errors
+     * `"Indicator was out of range"` — the exact string this cluster was
+     * originally found via), looks up the ID's assigned slot in the
+     * confirmed 8-concurrent-slot pool (`FUN_8c0822cc`'s system,
+     * todo.md batch 6), and either marks it hidden (`visible==0` ->
+     * timer field set to `-1`) or re-arms it with a duration derived
+     * from the fixed magnitude (`visible!=0` -> timer set to `-0xf`).
+     * This is the exact function API[602]/show_menu_message_box's
+     * dismiss path (`FUN_8c094758`) calls to hide indicator `0x6d`,
+     * confirming the show/hide semantics. No return value.
+     * Ground-truthed via FUN_8c027248 -> FUN_8c0824d0. Pop the 2 values
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -4279,12 +4290,26 @@ static void api_348(asb_script_t *s)   /* [348] FUN_8c0271e4 */
     (void)s;
 }
 
-static void api_349(asb_script_t *s)   /* [349] FUN_8c02727c */
+static void api_349(asb_script_t *s)   /* [349] show_indicator(id, x, y, text_id, extra) — FUN_8c02727c -> FUN_8c082588 */
 {
-    /* DC: pops 5 ints, forwards them to an untraced FUN_8c082588 (same
-     * HUD indicator cluster as API[346] above). Ground-truthed via
-     * FUN_8c02727c. Pop the 5 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* DC: pops 5 ints in order (extra, text_id, y, x, id — reverse of the
+     * call's own parameter order), forwards them to FUN_8c082588 as
+     * `FUN_8c082588(id, x, y, text_id, extra)` — the create/activate
+     * counterpart of API[347]/set_indicator_visible, same 118-ID/8-slot
+     * pool and same `"Indicator was out of range"` bounds check (plus a
+     * second hard-error, `"Reached max amount of visible in[dicators]"`,
+     * when all 8 concurrent slots are full). Converts `x`/`y` into
+     * normalized screen-space coordinates (divided by fixed screen-
+     * dimension globals `_DAT_8c23fca0`/`_DAT_8c23fca4`), stores
+     * `text_id` as the slot's text/type reference, and — only for a
+     * freshly-allocated slot — arms its display timer with a squared
+     * duration derived from `DAT_8c147b38`, the **same global**
+     * API[186]/`set_enemy_ai_state`'s `detect_radius` squaring and the
+     * still-unresolved API[535]/`net_op` both use. Reads as **"show a
+     * world-space text/icon indicator (e.g. objective marker, name tag)
+     * at a given screen position"**. No return value. Ground-truthed via
+     * FUN_8c02727c -> FUN_8c082588. Pop the 5 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);

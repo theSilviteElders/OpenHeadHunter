@@ -1862,12 +1862,27 @@ static void api_102(asb_script_t *s)   /* [102] FUN_8c022c14 */
     asb_pop_int(s);
 }
 
-static void api_103(asb_script_t *s)   /* [103] FUN_8c0230b4 */
+static void api_103(asb_script_t *s)   /* [103] init_pedestrian_crowd(count, scale) — FUN_8c0230b4 -> FUN_8c03a368 */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c03a368, no
-     * return value. Ground-truthed via FUN_8c0230b4. Pop the correct
-     * count (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 2 ints, forwards them to FUN_8c03a368 — sits immediately
+     * after `API[98]`-`[102]`'s already fully ground-truthed pedestrian-
+     * path/type-registration system (todo.md's "background-pedestrian/
+     * crowd system" find, `s_Too_many_pedestrian_types` etc.), and turns
+     * out to be its missing **crowd-population/spawn call**: gated on a
+     * master enable flag (`DAT_8c151d14`), it builds a weighted-random
+     * selection table over the (max 17) registered pedestrian types by
+     * checking which are actually loaded in the confirmed object-type
+     * table (`_DAT_8c24dab8`), scans each loaded type's sub-objects for
+     * the most common "state==4" variant, then spawns the requested
+     * count of NPCs via the confirmed lightweight-spawn call
+     * (`FUN_8c0992fc`, the same one used for rats/spiders) into a
+     * `0x128`-byte-stride tracking array, placed along the registered
+     * pedestrian path(s). One popped value is the spawn count
+     * (`_DAT_8c2070c0`), the other a spacing/scale factor (multiplied by
+     * 100 before use). No return value. Ground-truthed via FUN_8c0230b4
+     * -> FUN_8c03a368 -> FUN_8c0992fc/FUN_8c0b6cc4/FUN_8c098d44. No such
+     * crowd system exists on this port, so pop the correct count
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s); asb_pop_int(s);
 }
 

@@ -7304,11 +7304,21 @@ static void api_588(asb_script_t *s)   /* [588] FUN_8c02a558 */
     asb_push_int(s, 0);
 }
 
-static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828 */
+static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828  gladiator_bolt_sequence(mode, ...) */
 {
-    /* DC: pops 3 ints, forwards them to an untraced FUN_8c01c040, no
-     * return value. Ground-truthed via FUN_8c02a828. Pop the 3 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* Completing a trace left "untraced": FUN_8c01c040 is a multi-mode
+     * dispatcher (switch on the first popped int) for the "Gladiator"
+     * boss's electrical bolt attack: mode 0 resets/arms the "Ps_Bolt_01"/
+     * "Ps_Bolt_02" particle-system bolt effects and clears a "Bolt_FX"
+     * flag on a target actor; mode 1 creates a UI widget via the confirmed
+     * generic widget-creation call FUN_8c09934a named
+     * "Aquadome_Gladiator_Bolt" (an Aquadome-level HUD indicator/warning
+     * for the incoming bolt); mode 2 decrements a countdown with a
+     * difficulty-dependent threshold (DAT_8c149f5c gates 0x32 vs 0x3c).
+     * Ground-truthed via FUN_8c02a828/FUN_8c01c040. No boss-attack/HUD
+     * system exists on this port, so pop the 3 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.); behavior not implemented. */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);

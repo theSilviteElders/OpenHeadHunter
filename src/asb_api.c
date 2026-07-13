@@ -7560,12 +7560,30 @@ static void api_601(asb_script_t *s)   /* [601] FUN_8c02ab2c  NOT anim-related �
     asb_pop_int(s);
 }
 
-static void api_602(asb_script_t *s)   /* [602] FUN_8c02ab54 */
+static void api_602(asb_script_t *s)   /* [602] show_menu_message_box — FUN_8c02ab54 -> FUN_8c094700 */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c094700. Ground-truthed
-     * via FUN_8c02ab54 (todo.md's "Block 2 deep pass, batch 29" find).
-     * Correct empty shape already. */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c094700, which: saves the current scene-transition state
+     * (via the confirmed FUN_8c073980 getter, same pattern as the
+     * API[477] enter/exit trio) into DAT_8c150e5c, sets a 10-frame
+     * minimum-display counter (`_DAT_8c2d345c = 10`), registers
+     * FUN_8c0948d2 as a per-frame callback (`FUN_8c073eba(0x207, ...)`),
+     * and shows HUD indicator `0x6d` at a fixed screen position via the
+     * confirmed indicator system (`FUN_8c0822cc`, todo.md batch 6). The
+     * registered callback (FUN_8c0948d2) draws a menu-style message box
+     * using `s_Font_Options_Small`/`s_Font_menu`, indexed by
+     * `DAT_8c150e54` — the exact same "menu message index" API[601]
+     * above sets — and, once the 10-frame counter elapses, dismisses
+     * itself on any of 3 button-press states via FUN_8c094758 (which
+     * restores the saved transition state and hides indicator `0x6d` —
+     * the confirmed exact inverse of this call). Reads as a generic
+     * **"show the currently-selected menu message/dialog box"** call
+     * (candidates seen nearby: "ContinueMenu"), paired with API[601]
+     * setting which message to show. Ground-truthed via FUN_8c02ab54 ->
+     * FUN_8c094700 -> FUN_8c0948d2/FUN_8c094758 (todo.md's "Block 2 deep
+     * pass, batch 29" find, resolved further this session). No menu
+     * system exists on this port, so this stays a no-op — correct empty
+     * shape already. */
     (void)s;
 }
 

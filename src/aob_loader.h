@@ -85,6 +85,16 @@ typedef struct {
     uint32_t surf_argb[AOB_MAX_SURFACES];      /* 0xAARRGGBB, default 0xFFFFFFFF */
     uint8_t  surf_has_alpha[AOB_MAX_SURFACES]; /* 1 = ARGB1555/ARGB4444 texture */
     uint8_t  surf_visible[AOB_MAX_SURFACES];   /* 1 = drawn (default), 0 = hidden by name */
+    /* The OBJS/OBJ_-created node active when this surface's SURF tag was
+     * parsed (i.e. which NAMED sub-object -- "Goggles", "Wp_Grenade", etc.
+     * -- owns it), -1 if none. NOT the same thing as surf_bone[], which is
+     * the surface's rigid SKINNING bone slot from LINK and is frequently 0
+     * (or some other real skeleton slot) for named prop objects that carry
+     * no LINK data of their own -- using surf_bone[]/slot_to_node[] to find
+     * a surface's owning object (as aob_set_surface_visible_by_name() used
+     * to) can never work, since slot_to_node[] is only ever populated for
+     * real CHLD-tag skeleton bones, never for OBJS-created name nodes. */
+    int      surf_obj_node[AOB_MAX_SURFACES];
 
     int node_count;
     AOBNode nodes[AOB_MAX_BONES];
@@ -152,6 +162,13 @@ int  aob_load(const char *path, AOBModel *model);
  * Mirrors the DC original's FUN_8c0ca38c (resolve by name) + FUN_8c0fb3c0
  * (set visibility) pair used for weapon/goggles submesh switching. */
 int  aob_set_surface_visible_by_name(AOBModel *model, const char *name, int visible);
+
+/* Same match/set as aob_set_surface_visible_by_name, but matches every
+ * surface whose owning node name starts with `prefix` (e.g. "Wp_"/"WP_"
+ * catches every weapon submesh JACKHALFACTION.AOB bundles -- see AGENTS.md
+ * -- without needing the exact, incomplete name list the DC original's
+ * own weapon-hide call sites use). Returns the number of surfaces matched. */
+int  aob_set_surfaces_visible_by_prefix(AOBModel *model, const char *prefix, int visible);
 int  aob_bind_textures(AOBModel *model);
 void aob_render(const AOBModel *model);
 void aob_render_with_matrix(const AOBModel *model, const float *m4x4);

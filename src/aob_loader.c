@@ -249,8 +249,10 @@ static int find_known_tag(const uint8_t *data, int offset, int total)
 }
 
 // Parse surface sub-tags from data[offset..end], updating model.
-// Returns the offset after the last consumed sub-tag.
-static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
+// Returns the offset after the last consumed sub-tag. `obj_node` is the
+// OBJS/OBJ_-created node active at the call site (see surf_obj_node[]'s
+// comment in aob_loader.h) -- stamped onto every surface this creates.
+static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel *model, int obj_node)
 {
     int texa_idx = 0;
 
@@ -277,6 +279,7 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
                 model->surf_vert_start[si] = model->vertex_count;
                 model->surf_idx_start[si] = model->index_count;
                 model->surf_bone[si] = model->last_link_bone;
+                model->surf_obj_node[si] = obj_node;
                 if (texa_idx < model->texa_count) {
                     strncpy(model->surf_texture[si], model->texa_names[texa_idx], 63);
                     model->surf_texture[si][63] = '\0';
@@ -535,6 +538,7 @@ int aob_load(const char *path, AOBModel *model)
     for (int i = 0; i < AOB_MAX_SURFACES; i++) {
         model->surf_argb[i] = 0xFFFFFFFF;
         model->surf_visible[i] = 1;
+        model->surf_obj_node[i] = -1;
     }
     for (int i = 0; i < AOB_MAX_VERTICES; i++)
         model->vert_owner_bone[i] = -1;
@@ -563,6 +567,15 @@ int aob_load(const char *path, AOBModel *model)
     }
     AOBParseCtx pc;
     aob_parse_ctx_init(&pc);
+    /* The node OBJS/OBJ_ most recently created+named, independent of pc.cur
+     * (which TREE/CHLD skeleton-bone processing constantly reassigns as it
+     * walks the object's embedded skeleton -- using pc.cur directly at
+     * SURF-time to find "which named object owns this surface" silently
+     * picks up whatever unnamed skeleton bone node the parser last visited
+     * instead, for any object whose NAME is followed by a TREE section
+     * before its SURF tags, which is the common case for skinned bodies).
+     * See surf_obj_node[]'s comment in aob_loader.h. */
+    int cur_obj_node = -1;
     model->last_link_bone = -1;
     model->link_count = 0;
     model->link_index = 0;
@@ -604,6 +617,7 @@ int aob_load(const char *path, AOBModel *model)
             in_skel = 0;
             pc.cur = -1;
             aob_node_enter_child(model, &pc);
+            cur_obj_node = pc.cur;
             break;
         }
 
@@ -797,6 +811,7 @@ int aob_load(const char *path, AOBModel *model)
                 model->surf_vert_start[model->surface_count] = model->vertex_count;
                 model->surf_idx_start[model->surface_count] = model->index_count;
                 model->surf_bone[model->surface_count] = bone;
+                model->surf_obj_node[model->surface_count] = cur_obj_node;
                 model->surface_count++;
             }
             break;
@@ -908,7 +923,7 @@ int aob_load(const char *path, AOBModel *model)
                 }
             }
             if (sub_start < 0) { offset = raw_start; break; }
-            offset = parse_surf_subtags(data, sub_start, file_size, model);
+            offset = parse_surf_subtags(data, sub_start, file_size, model, cur_obj_node);
             // Assign textures from TEXA table to surfaces still missing names
             for (int i = 0; i < model->surface_count && i < model->texa_count; i++) {
                 if (model->surf_texture[i][0] == '\0') {
@@ -1182,10 +1197,23 @@ int aob_set_surface_visible_by_name(AOBModel *model, const char *name, int visib
 {
     int matched = 0;
     for (int si = 0; si < model->surface_count; si++) {
-        int bone = model->surf_bone[si];
-        int ni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
+        int ni = model->surf_obj_node[si];
         if (ni < 0 || ni >= model->node_count) continue;
         if (strcmp(model->nodes[ni].name, name) != 0) continue;
+        model->surf_visible[si] = visible ? 1 : 0;
+        matched++;
+    }
+    return matched;
+}
+
+int aob_set_surfaces_visible_by_prefix(AOBModel *model, const char *prefix, int visible)
+{
+    int matched = 0;
+    size_t plen = strlen(prefix);
+    for (int si = 0; si < model->surface_count; si++) {
+        int ni = model->surf_obj_node[si];
+        if (ni < 0 || ni >= model->node_count) continue;
+        if (strncmp(model->nodes[ni].name, prefix, plen) != 0) continue;
         model->surf_visible[si] = visible ? 1 : 0;
         matched++;
     }
@@ -1222,6 +1250,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
 
     int base_ctx = kmyGetRenderContext();
     for (int si = 0; si < model->surface_count; si++) {
+        if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];
@@ -1319,6 +1348,7 @@ void aob_render_skinned(const AOBModel *model)
 
     int base_ctx2 = kmyGetRenderContext();
     for (int si = 0; si < model->surface_count; si++) {
+        if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];
@@ -1465,6 +1495,7 @@ void aob_render_wireframe_gl(const AOBModel *model)
     float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 
     for (int si = 0; si < model->surface_count; si++) {
+        if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         if (idx_count < 3) continue;

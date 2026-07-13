@@ -3079,8 +3079,21 @@ static void api_228(asb_script_t *s)   /* [228] FUN_8c0250ce  get_frame_count */
     asb_push_int(s, 0);
 }
 
-static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  object_ref_op */
+static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  set_active_menu_name -- was mislabeled "object_ref_op" */
 {
+    /* NOT an object reference op -- ground-truthed via FUN_8c025f66, which
+     * pops a ref and forwards it straight into FUN_8c095444. That target
+     * was already independently ground-truthed for API[232]'s comment
+     * (search "ContinueMenu" in this file): it strcmp()s the popped string
+     * against the current UI-context name buffer and against the literal
+     * "ContinueMenu", strcpy()s it in on a mismatch, clears a 64-byte
+     * buffer, and sets a "menu transition pending" flag (DAT_8c150e64)
+     * that FUN_8c0954b4 later consumes to actually apply the change.
+     * API[229] only does this "request" half (API[232]/FUN_8c025fdc pops
+     * an extra int and also calls FUN_8c0954b4 immediately after, i.e.
+     * request-and-apply in one call). No menu system exists on this port,
+     * so the popped name is discarded -- pop shape (1 ref, no push) was
+     * already correct. */
     asb_pop_ref(s);
 }
 

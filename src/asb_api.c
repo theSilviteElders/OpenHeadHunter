@@ -6046,19 +6046,30 @@ static void api_498(asb_script_t *s)   /* [498] FUN_8c028f88 */
     asb_pop_int(s);
 }
 
-static void api_499(asb_script_t *s)   /* [499] FUN_8c028ed8 */
+static void api_499(asb_script_t *s)   /* [499] FUN_8c028ed8  init_sewer_rats(count) */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c0b7080, no
-     * return value. Ground-truthed via FUN_8c028ed8. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* Completing a trace left "untraced": FUN_8c0b7080 allocates a
+     * count-sized pool of 0x48-byte "Sewer Rat" enemy records and loads
+     * its 4-clip animation table (Sewer_Rat_Walk/Standup/Shot/Dead).
+     * Hard-errors "Only call Rats_Initialize once please" if called
+     * twice -- a one-shot subsystem init. Ground-truthed via
+     * FUN_8c028ed8/FUN_8c0b7080. No enemy-pool system exists on this
+     * port, so pop the value to keep the stack balanced (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 
-static void api_500(asb_script_t *s)   /* [500] FUN_8c028e94 */
+static void api_500(asb_script_t *s)   /* [500] FUN_8c028e94  spawn_sewer_rats(count, x, y, z) */
 {
-    /* DC: pops 4 ints, forwards them to an untraced FUN_8c0b7194, no
-     * return value. Ground-truthed via FUN_8c028e94. Pop the 4 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* Completing a trace left "untraced": FUN_8c0b7194 spawns `count`
+     * rat instances at position (x,y,z) into the pool init_sewer_rats
+     * (API[499]) pre-allocated, hard-erroring "Not enough rats
+     * allocated" if the pool is exhausted -- creates each rat's object/
+     * animation-node via the confirmed generic object-creation call
+     * FUN_8c0992fc and attaches "Sunlight" lighting. Ground-truthed via
+     * FUN_8c028e94/FUN_8c0b7194. No enemy-pool system exists on this
+     * port, so pop the 4 values to keep the stack balanced (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);

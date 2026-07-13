@@ -1190,13 +1190,21 @@ static void api_043(asb_script_t *s)   /* [ 43] FUN_8c021d0c  set_state_machine_
     if (obj) obj->state_machine = (uint8_t)value;
 }
 
-static void api_044(asb_script_t *s)   /* [ 44] FUN_8c021d38 */
+static void api_044(asb_script_t *s)   /* [ 44] broadcast_event_to_linked_scripts(obj, event, arg3, arg4) — FUN_8c021d38 -> FUN_8c0ca93e */
 {
-    /* DC: pops 4 ints, forwards them to an untraced FUN_8c0ca93e
-     * (address-adjacent to the bike-vehicle control cluster, see
-     * API[516]-[519]), no return value. Ground-truthed via
-     * FUN_8c021d38. Pop the 4 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* DC: pops 4 ints (arg4, arg3, event, then obj — reverse of call
+     * order), forwards them to FUN_8c0ca93e, which loops over *every*
+     * script slot in `obj`'s confirmed per-object script-slot array
+     * (`obj+0x18c`, count at `obj+0x1e0` — the same array `link_script`/
+     * `unlink_last_script`/`get_first_linked_script` operate on) and
+     * fires each one via the confirmed script-dispatch primitive
+     * `FUN_8c0dc278(script, event, arg3, arg4)`. This is the "fire to
+     * every linked script" sibling of the existing single-target
+     * `fire_event` — reads as **`broadcast_event_to_linked_scripts`**.
+     * No return value. Ground-truthed via FUN_8c021d38 -> FUN_8c0ca93e
+     * -> FUN_8c0dc278. No script-instance system to broadcast to on this
+     * port, so this stays a no-op. Pop the 4 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -6799,14 +6807,31 @@ static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */
     asb_pop_int(s);
 }
 
-static void api_543(asb_script_t *s)   /* [543] FUN_8c029aaa  enemy_op */
+static void api_543(asb_script_t *s)   /* [543] reset_spider_encounter -- was mislabeled generic "enemy_op" */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer into an untraced FUN_8c0b6a40, confirmed zero pop/push-
-     * helper calls anywhere in its body. Ground-truthed via
-     * FUN_8c029aaa. Fixed a real over-pop bug: the previous stub
-     * popped 1 int the real function never consumes — same class as
-     * the API[560]/[446]/[476]/[535] over-pop fixes above. */
+    /* NOT a generic enemy op -- ground-truthed via FUN_8c0b6a40's full
+     * body: loops the confirmed 4-slot, 0x3c-stride "Ramirez's Spiders"
+     * mini-boss array (`DAT_8c25c108`/`DAT_8c25c140`, the same table
+     * `spawn_spider`/`reset_spider`/`enable_spiders`/`engage_spider`/
+     * `kill_spider` (API[538]-[542]) operate on) and for each spider:
+     * fires script event `0x1e` with value `2` (a *third* distinct value
+     * alongside spawn's `0`/API[538] and kill's `10`/API[542] — reading
+     * as "encounter reset/aborted", not spawned or killed), clears its
+     * active flag, hides both its sub-objects (via the confirmed
+     * visibility-toggle byte at `+3` plus a second byte at `+0x1ea`),
+     * then clears the whole-encounter tracked-slot global `_DAT_8c25c1fc`
+     * and an active-count global `DAT_8c151bf0`. Reads as **"fully tear
+     * down/reset the spider mini-boss encounter"** -- broader than
+     * API[540]/`enable_spiders(0)`'s pure hide-toggle (this also resets
+     * per-spider AI/script state via the event fire), likely used when
+     * the encounter is aborted or the player leaves its trigger area.
+     * Takes no VM operand, forwards the calling script's own pointer,
+     * confirmed zero pop/push-helper calls anywhere in its body.
+     * Ground-truthed via FUN_8c029aaa -> FUN_8c0b6a40 -> FUN_8c0dc278.
+     * Fixed a real over-pop bug: the previous stub popped 1 int the real
+     * function never consumes — same class as the
+     * API[560]/[446]/[476]/[535] over-pop fixes above. No spider
+     * encounter exists on this port, so this stays a no-op. */
     (void)s;
 }
 

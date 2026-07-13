@@ -5952,11 +5952,26 @@ static void api_487(asb_script_t *s)   /* [487] FUN_8c028c98 */
     asb_pop_int(s);
 }
 
-static void api_488(asb_script_t *s)   /* [488] FUN_8c028cf8 */
+static void api_488(asb_script_t *s)   /* [488] init_object_type_label (tentative) — FUN_8c028cf8 -> FUN_8c0b09e0 */
 {
-    /* DC: pops 4 ints, forwards them to an untraced FUN_8c0b09e0, no
-     * return value. Ground-truthed via FUN_8c028cf8. Pop the 4 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: FUN_8c028cf8 is a thin 4-arg forwarder (pop order reversed, i.e.
+     * stack top -> param_4) into FUN_8c0b09e0(obj_type_a, obj_type_b,
+     * widget_tag_c, mirror_flag_d). That function looks up two object-type
+     * IDs in the same object-type descriptor table _DAT_8c24dab8 that
+     * API[55]/add_object_lod_level manages, and:
+     *   - if mirror_flag_d != 0: builds a widget via the confirmed generic
+     *     widget-creation call FUN_8c09934a tagged with mirror_flag_d, then
+     *     loops over some geometry negating Y (a mirrored/flipped variant),
+     *   - unconditionally builds another FUN_8c09934a widget tagged with
+     *     widget_tag_c and attaches it via FUN_8c0c69dc with the literal
+     *     string "Sunlight" (a lighting-attachment widget),
+     *   - finally calls FUN_8c0af034 with the literal string "font_small"
+     *     and fixed screen coordinates (50,180)-(540,200), border 7 —
+     *     i.e. draws a text label, most likely an object name/debug
+     *     nameplate tied to the two object-type IDs.
+     * No return value. Ground-truthed via FUN_8c028cf8 + FUN_8c0b09e0.
+     * Pop the 4 values (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);

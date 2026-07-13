@@ -27,4 +27,18 @@ const char  *game_ahf_entry_path(int index);
 // Return the filename passed to the last successful game_ahf_load()
 const char  *game_ahf_get_name(void);
 
+// Temporarily swap to a named supplemental AHF archive (e.g. "S14_FA"),
+// remembering the currently-open archive so game_ahf_swap_restore() can
+// reopen it later — replaces FUN_8c0229c4's mode!=0 path (ASB API[95]).
+// Real DC scripts use this to briefly open an area's asset-supplement
+// archive (props/vehicles not bundled in the main level archive), spawn
+// from it, then swap back. Returns 1 on success, 0 on failure. Errors
+// (matching the DC hard-error) if a swap is already pending.
+int  game_ahf_swap_to(const char *name);
+
+// Close the swapped-in archive and reopen the one saved by
+// game_ahf_swap_to() — replaces FUN_8c0229c4's mode==0 path.
+// No-op if no swap is pending.
+void game_ahf_swap_restore(void);
+
 #endif

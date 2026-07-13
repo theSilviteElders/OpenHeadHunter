@@ -197,3 +197,41 @@ void game_ahf_close(void)
     _DAT_8c189ae8 = 0;
     _DAT_8c189b20 = 0;
 }
+
+// Reimplementation of FUN_8c0229c4's mode!=0/mode==0 paths (ASB API[95]).
+// DC format string is literally "AHFDATA\%s%s" + ".AHF" — the script
+// passes the full base name (e.g. "S14_FA"), not a computed suffix.
+static char g_ahf_swap_saved_name[256] = {0};
+static int  g_ahf_swap_pending = 0;
+
+int game_ahf_swap_to(const char *name)
+{
+    if (g_ahf_swap_pending) {
+        fprintf(stderr, "[ahf] ERROR: Previous AHFSecondFile call has not been closed\n");
+        return 0;
+    }
+    if (!name || !name[0]) return 0;
+
+    strncpy(g_ahf_swap_saved_name, g_ahf_name, sizeof(g_ahf_swap_saved_name) - 1);
+    g_ahf_swap_saved_name[sizeof(g_ahf_swap_saved_name) - 1] = '\0';
+
+    char req[256];
+    snprintf(req, sizeof(req), "AHFDATA_%s.AHF", name);
+    if (!game_ahf_load(req)) {
+        fprintf(stderr, "[ahf] ERROR: Failed to open AHF file (swap to '%s')\n", name);
+        return 0;
+    }
+    g_ahf_swap_pending = 1;
+    return 1;
+}
+
+void game_ahf_swap_restore(void)
+{
+    if (!g_ahf_swap_pending) return;
+    g_ahf_swap_pending = 0;
+    if (g_ahf_swap_saved_name[0])
+        game_ahf_load(g_ahf_swap_saved_name);
+    else
+        game_ahf_close();
+    g_ahf_swap_saved_name[0] = '\0';
+}

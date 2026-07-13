@@ -7342,12 +7342,19 @@ static void api_583(asb_script_t *s)   /* [583] FUN_8c02a3e0  quest_get */
     asb_push_int(s, 0);
 }
 
-static void api_584(asb_script_t *s)   /* [584] FUN_8c02a408 */
+static void api_584(asb_script_t *s)   /* [584] init_fake_soldier_pool(count) — FUN_8c02a408 -> FUN_8c07039c */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c07039c, no
-     * return value. Ground-truthed via FUN_8c02a408 (todo.md's "Block 2
-     * deep pass, batch 29" find). Pop the value (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (count), forwards it to FUN_8c07039c, the pool-init
+     * counterpart of API[585]/spawn_fake_soldier: arena-allocates
+     * count*0x98 bytes (152 bytes/entry, same stride API[585]'s todo.md
+     * entry documents), resets the live-count DAT_8c14b41c to 0 and
+     * stores the capacity in DAT_8c14b420 — the exact pair spawn_fake_
+     * soldier's FUN_8c07043c later checks against ("Too many fake
+     * soldiers created!"). No return value. Ground-truthed via
+     * FUN_8c02a408 -> FUN_8c07039c -> FUN_8c07043c (todo.md's "Block 2
+     * deep pass, batch 29" find, connected to the API[585] fake-soldier
+     * cluster this session). Pop the value (previous stub popped nothing
+     * — same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 

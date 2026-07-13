@@ -243,6 +243,10 @@ static void transform_point_rigid(const aob_model_t *model, float x, float y, fl
 static void apply_skinning(aob_model_t *model)
 {
     compute_world_matrices(model);
+    /* Snapshot the untouched bind pose before mutating all_vertices[] below —
+     * build_draw_verts() needs it to re-derive each surface's own correct
+     * transform for indices shared across multiple rigid bones. */
+    memcpy(model->bind_vertices, model->all_vertices, sizeof(model->bind_vertices));
     for (int vi = 0; vi < model->total_vertices; vi++) {
         aob_vertex_t *v = &model->all_vertices[vi];
         int bone = model->vert_owner_bone[vi];
@@ -1192,15 +1196,44 @@ static void build_draw_verts(aob_model_t *model)
                         kpoin[dv] = (int16_t)poin_idx;
                         kuv  [dv] = (int16_t)uv_idx;
                         kargb[dv] = (int16_t)argb_idx;
-                        /* all_vertices[] already holds the fully-resolved final
-                         * position by this point (aob_load calls build_draw_verts
-                         * after parse_tagstream, which runs the rigid LINK-based
-                         * transform, the BWGT blend, and the +90° rotation, in
-                         * that order) — no need to recompute anything here. */
-                        const aob_vertex_t *src = &model->all_vertices[poin_idx];
-                        model->draw_verts[dv].x    = src->x;
-                        model->draw_verts[dv].y    = src->y;
-                        model->draw_verts[dv].z    = src->z;
+                        /* A raw POIN vertex index is commonly reused by surfaces
+                         * from DIFFERENT objects bound to different rigid bones
+                         * (e.g. All_Shoe_Left/Right and All_CheapShadow reuse
+                         * index ranges from HalfAction_Body's own POIN data).
+                         * all_vertices[] only holds ONE resolved position per
+                         * index (whichever bone vert_owner_bone[] last claimed
+                         * for it) -- reading it directly here silently gives
+                         * every OTHER surface that shares the index the wrong
+                         * (body's) transform, which is what produced the
+                         * "shattered"/starburst mesh on JACKHALFACTION's shoes
+                         * and shadow decal. Recompute this surface's own
+                         * correct position from the untouched bind pose
+                         * instead, using surf->bone (this surface's own rigid
+                         * bone) with vert_owner_bone[] only as a fallback for
+                         * vertices no LINK run covers. BWGT-blended vertices
+                         * have no single rigid bone (they blend a moving
+                         * weighted average of other points) so reuse the
+                         * already-resolved, already-rotated all_vertices[]
+                         * result for those instead. */
+                        float px, py, pz;
+                        const aob_vertex_bone_t *vb = &model->vert_bones[poin_idx];
+                        if (vb->has_bwgt) {
+                            const aob_vertex_t *src = &model->all_vertices[poin_idx];
+                            px = src->x; py = src->y; pz = src->z;
+                        } else {
+                            int rigid_bone = model->vert_owner_bone[poin_idx];
+                            if (rigid_bone < 0) rigid_bone = surf->bone;
+                            const aob_vertex_t *bp = &model->bind_vertices[poin_idx];
+                            transform_point_rigid(model, bp->x, bp->y, bp->z,
+                                                  rigid_bone, &px, &py, &pz);
+                            if (model->needs_z_rotation) {
+                                float rx = px, ry = py;
+                                px = -ry; py = rx;
+                            }
+                        }
+                        model->draw_verts[dv].x    = px;
+                        model->draw_verts[dv].y    = py;
+                        model->draw_verts[dv].z    = pz;
                         model->draw_verts[dv].u    = model->uv_table[uv_idx][0];
                         model->draw_verts[dv].v    = model->uv_table[uv_idx][1];
                         model->draw_verts[dv].argb = argb;

@@ -5718,14 +5718,21 @@ static void api_475(asb_script_t *s)   /* [475] FUN_8c028480 */
     (void)s;
 }
 
-static void api_476(asb_script_t *s)   /* [476] FUN_8c028494  map_op */
+static void api_476(asb_script_t *s)   /* [476] FUN_8c028494  init_punch_interface -- was mislabeled "map_op" */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer into an untraced FUN_8c07fabc, which never calls a
-     * pop-helper. Ground-truthed via FUN_8c028494. Fixed a real
-     * over-pop bug: the previous stub popped 1 int the real function
-     * never consumes (same dangerous class as API[560]/[446]/[535]
-     * above). */
+    /* NOT a map op -- ground-truthed via FUN_8c07fabc's actual body: it
+     * creates a cluster of UI widgets (via the confirmed generic
+     * widget-creation call FUN_8c09934a, same one used by API[14]/[444])
+     * named "Interface_punch_back"/"_empty"/"_select"/"_start_hilight"
+     * (with German/French/Spanish localized variants of the last one,
+     * selected via the same g_config.language-equivalent global
+     * API[332]/[562] read/write) -- a "punch" HUD/combo-meter widget set,
+     * unrelated to any map. Takes no VM operand, forwards the calling
+     * script's own pointer into FUN_8c07fabc, which never calls a
+     * pop-helper. The previous stub's 1-int pop had no basis in the
+     * decompile (same dangerous over-pop class as API[560]/[446]/[535]),
+     * already fixed to the correct empty shape. No menu/HUD widget system
+     * exists on this port, so this stays a no-op. */
     (void)s;
 }
 
@@ -7352,8 +7359,17 @@ static void api_602(asb_script_t *s)   /* [602] FUN_8c02ab54 */
     (void)s;
 }
 
-static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  level_load_op */
+static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  init_end_picture_menu -- was mislabeled "level_load_op" */
 {
+    /* NOT a level-load op -- ground-truthed via FUN_8c07209c (the real
+     * body FUN_8c02ab68 forwards into): allocates a small record, creates
+     * one UI widget via the confirmed generic widget-creation call
+     * FUN_8c09934a (same one used by API[14]/[444]/[476] above) named via
+     * FUN_8c0a1914(s_menu_, s_end_picture_) -- i.e. sets up the
+     * end-of-level/"end picture" results-screen menu widget, not level
+     * asset loading. Takes no VM operand, forwards the calling script's
+     * own pointer. No menu/HUD widget system exists on this port, so this
+     * stays a no-op. */
     (void)s;
 }
 

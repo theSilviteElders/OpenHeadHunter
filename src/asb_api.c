@@ -4832,12 +4832,24 @@ static void api_401(asb_script_t *s)   /* [401] FUN_8c027bd0 */
     asb_pop_int(s);
 }
 
-static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18 */
+static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18  launch_camera_safe_puzzle */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c0ac664 (same puzzle-board
-     * cluster as API[401]/[404]). Ground-truthed via FUN_8c027c18.
-     * Correct empty shape already. */
+    /* Completing a trace a prior session left as "untraced": FUN_8c0ac664
+     * is a UI widget initializer for TWO puzzle minigames back to back
+     * (same family as the already-found ColorCode/Bankhack/Ship/Elevator/
+     * TenDigit launchers, all via the confirmed generic widget-creation
+     * call FUN_8c09934a) -- first "Puzzle_Camera_camera_interface", then
+     * a large "Puzzle_Safe_*" cluster (safe_back/cancel_on/cancel_off/
+     * ok_on/ok_off/pinne, cancel_on/off localized per DAT_8c152470 across
+     * German/French/Spanish/Italian, plus a 2x9 loop building
+     * "safe_circle_%d"/"safe_select_%d" widget names). This is the combo
+     * lock / security-camera-bypass puzzle's UI setup, NOT necessarily
+     * the same "3x3-grid puzzle board" API[401]/[404]'s comments describe
+     * -- that clustering claim wasn't re-verified here, just this
+     * function's own actual body. Takes no VM operand, forwards the
+     * calling script's own pointer. Correct empty pop/push shape already.
+     * No menu/HUD widget system exists on this port, so this stays a
+     * no-op. */
     (void)s;
 }
 

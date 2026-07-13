@@ -4590,11 +4590,27 @@ static void api_373(asb_script_t *s)   /* [373] FUN_8c02785e  pop_int_discard2 *
     asb_pop_int(s);
 }
 
-static void api_374(asb_script_t *s)   /* [374] FUN_8c02787c */
+static void api_374(asb_script_t *s)   /* [374] init_menu_and_level_sfx_banks — FUN_8c02787c -> FUN_8c074160 */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c074160. Ground-truthed
-     * via FUN_8c02787c. Correct empty shape already. */
+    /* DC: FUN_8c02787c is a thin forwarder into FUN_8c074160(void) — the
+     * "param_1" in the wrapper's decompile is decompiler noise, the real
+     * target takes no argument. FUN_8c074160 first memsets (via
+     * FUN_8c124640, a plain byte-fill loop) two sound-bank slot tables,
+     * then unconditionally calls FUN_8c0741b8(0x26) — a giant
+     * category-indexed dispatcher (1300+ lines) that, per case, allocates
+     * a sound-effect group (FUN_8c0d5118) and registers named sound
+     * events into its slots (FUN_8c02c58e resolves a name string like
+     * "Menu_InputHorizontal"/"Menu_InputOk" to a sound ID, FUN_8c0d5180
+     * stores it at a slot) — case 0x26 is the menu-navigation UI SFX bank
+     * (InputHorizontal/InputVertical/InputOk/InputCancel). If the current
+     * level index DAT_8c150e60 == 5, it additionally calls
+     * FUN_8c0741b8(0x2b), which registers the HQ elevator/access-card
+     * reader SFX bank (AmcoCardInsert/AmcoCardScan/AmcoAccessLight/
+     * AmcoElecBolt2). Net effect: reset + (re)register the always-on menu
+     * SFX bank, plus a level-specific SFX bank when entering level 5 (HQ).
+     * No VM operand, no return value. Ground-truthed via FUN_8c02787c ->
+     * FUN_8c074160 -> FUN_8c124640/FUN_8c0741b8. Correct empty shape
+     * already. */
     (void)s;
 }
 

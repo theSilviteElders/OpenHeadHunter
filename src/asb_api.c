@@ -7175,11 +7175,21 @@ static void api_581(asb_script_t *s)   /* [581] FUN_8c02a37c */
     asb_push_int(s, 0);
 }
 
-static void api_582(asb_script_t *s)   /* [582] FUN_8c02a3cc */
+static void api_582(asb_script_t *s)   /* [582] FUN_8c02a3cc  launch_redwood_qte */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c0c2cb8. Ground-truthed
-     * via FUN_8c02a3cc. Correct empty shape already. */
+    /* Completing a trace a prior session left as "untraced": FUN_8c0c2cb8
+     * loads 3 animation clips (via the same FUN_8c049c4c lookup used
+     * elsewhere for AOA clips) named "Lab_RedFight"/"Lab_RedFightDie"/
+     * "Lab_RedFightWin", then creates 4 UI widgets (the confirmed generic
+     * widget-creation call FUN_8c09934a, same family as the other puzzle
+     * launchers) named "Interface_Redwood_redwood_arrow_down"/"_left"/
+     * "_right"/"_button_a". A directional-arrow + button-A quick-time-
+     * event sequence for a fight/boss animation -- "Redwood" from
+     * todo.md's puzzle-family list (a character named "Hank Redwood" is
+     * separately referenced elsewhere in the corpus, s_Hank_Redwood).
+     * Takes no VM operand, forwards the calling script's own pointer.
+     * Correct empty pop/push shape already. No menu/HUD widget or QTE
+     * system exists on this port, so this stays a no-op. */
     (void)s;
 }
 

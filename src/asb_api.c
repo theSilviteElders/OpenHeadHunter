@@ -1328,12 +1328,24 @@ static void api_057(asb_script_t *s)   /* [ 57] FUN_8c0212dc */
     asb_pop_ref(s);
 }
 
-static void api_058(asb_script_t *s)   /* [ 58] FUN_8c02ab84 */
+static void api_058(asb_script_t *s)   /* [ 58] save_checkpoint_snapshot (tentative) — FUN_8c02ab84 -> FUN_8c0dc9a8 */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c0dc9a8 (not one of the
-     * known stack pop/push helpers), no return value. Ground-truthed via
-     * FUN_8c02ab84. Correct empty shape already. */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c0dc9a8. Gated on a real bitfield-array flag check
+     * (`FUN_8c07100c(0xbc, 0)`, the same confirmed generic-bitfield-array
+     * getter used throughout this session — returns early if already
+     * set, avoiding a redundant snapshot), it then copies a large amount
+     * of engine state into a dedicated save buffer: player position
+     * (`_DAT_8c2e1ab0`/`b4`), camera-adjacent floats, and — via raw
+     * `memcpy` — the *exact* `0x1840`-byte and `0x40`-byte buffers
+     * `FUN_8c070f60`/`API[271]` resets, a `0x1400`-byte block, several
+     * small fixed blocks, and both `0x800`-byte halves of the confirmed
+     * switchable resource-limit table (`_DAT_8c246340`'s two bases,
+     * `API[313]`/`get_resource_limit`'s underlying data). Reads as a
+     * **full engine-state checkpoint/save snapshot** — no return value.
+     * Ground-truthed via FUN_8c02ab84 -> FUN_8c0dc9a8. No save/checkpoint
+     * system exists on this port, so this stays a no-op. Correct empty
+     * shape already. */
     (void)s;
 }
 
@@ -3939,12 +3951,31 @@ static void api_300(asb_script_t *s)   /* [300] FUN_8c0265c4 */
     (void)s;
 }
 
-static void api_301(asb_script_t *s)   /* [301] FUN_8c0265dc */
+static void api_301(asb_script_t *s)   /* [301] activate_waypoint_node(node_id) (tentative) — FUN_8c0265dc -> FUN_8c11b82c(id,1)/FUN_8c0835e8(id,1) */
 {
-    /* DC: pops 1 int, forwards it to 2 untraced functions
-     * (FUN_8c11b82c(value,1), FUN_8c0835e8(value,1)), no return value.
-     * Ground-truthed via FUN_8c0265dc. Pop the value (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (node_id), forwards it (with a fixed `enable=1`) to
+     * 2 functions. `FUN_8c11b82c` maintains a doubly-linked-list-style
+     * "active/connected" bit per node (up to `0x3b`=59 nodes,
+     * `&DAT_8c15473e`, `0x14`-stride) via the confirmed generic bitfield
+     * array (`FUN_8c070f98`, fixed bank `0x87`) — walking backward/
+     * forward from `node_id` to relink the nearest active neighbours and
+     * recomputing an active-node count (`DAT_8c152634`) plus a "path
+     * dirty" flag (`DAT_8c152658 = 1`). `FUN_8c0835e8` sets a *second*
+     * bit-bank flag (`0xc1`) for the same `node_id`, then unconditionally
+     * (since `param_2=1` here) triggers the confirmed scene-transition-
+     * mode dispatcher at **mode 2** (`FUN_8c073870(2)`, the same mode
+     * family as `API[477]`'s special-interaction trio and the RedFight
+     * QTE), saving the prior transition state first. Reads as
+     * **"activate a numbered path/checkpoint waypoint, relinking the
+     * path and firing a transition"** — a plausible match for the
+     * already-documented `Race_Setup` checkpoint system (`todo.md`'s
+     * "Block 2 deep pass, batch 3"), though the node count (59) doesn't
+     * exactly match that system's per-race cap (16), so this may be a
+     * broader waypoint mechanism the racing checkpoints are one use of —
+     * not confirmed. `API[595]` below is the general enable/disable form.
+     * No return value. Ground-truthed via FUN_8c0265dc -> FUN_8c11b82c/
+     * FUN_8c0835e8 -> FUN_8c070f98/FUN_8c073870. Pop the value (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 
@@ -4145,12 +4176,24 @@ static void api_318(asb_script_t *s)   /* [318] test_boss_sequence_flag(index) -
     asb_push_int(s, 0);
 }
 
-static void api_319(asb_script_t *s)   /* [319] FUN_8c026cf4 */
+static void api_319(asb_script_t *s)   /* [319] select_resource_ui_row(resource_id) (tentative) — FUN_8c026cf4 -> FUN_8c08feb4 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c08feb4 (same
-     * `0x8c08fxxx` cluster), no return value. Ground-truthed via
-     * FUN_8c026cf4. Pop the value (previous stub popped nothing — same
-     * bug class as API[397] etc.). */
+    /* DC: pops 1 int (resource_id), forwards it to FUN_8c08feb4. A
+     * special `-1` clears the current selection (`FUN_8c1020b4
+     * (0x8c2e1a14, 0)` — `0x8c2e1a14` is the confirmed shared UI/text-
+     * rendering context already tied to the subtitle-rendering cluster).
+     * Otherwise, after validating `resource_id` (`FUN_8c08fb5a`,
+     * untraced), it finds the ID's slot in the confirmed switchable
+     * 256-entry resource-limit table (`_DAT_8c246340`, same table
+     * `API[313]`/`get_resource_limit` reads) and stores the slot+1 into
+     * `DAT_8c150df8`; if the ID is *also* present in a separate 11-entry
+     * table (`&DAT_8c152140`), it additionally calls `FUN_8c1020b4
+     * (0x8c2e1a14, row_index)`. Reads as **"select/highlight a resource
+     * in an inventory-style UI row list"**, tying the resource-limit
+     * system to a display/selection UI. Discarded return value (the
+     * wrapper never pushes it). Ground-truthed via FUN_8c026cf4 ->
+     * FUN_8c08feb4. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.); no such UI exists on this port. */
     asb_pop_int(s);
 }
 
@@ -7819,11 +7862,18 @@ static void api_594(asb_script_t *s)   /* [594] tick_title_screen — FUN_8c02a9
     (void)s;
 }
 
-static void api_595(asb_script_t *s)   /* [595] FUN_8c02a944 */
+static void api_595(asb_script_t *s)   /* [595] set_waypoint_node_active(node_id, active) (tentative) — FUN_8c02a944 -> FUN_8c11b82c */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c11b82c, no
-     * return value. Ground-truthed via FUN_8c02a944. Pop the 2 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 2 ints (active, node_id), forwards them to FUN_8c11b82c —
+     * the general enable/disable form of `API[301]`/
+     * `activate_waypoint_node` above (see its comment for the full
+     * doubly-linked waypoint-relinking ground truth); here `active` is a
+     * real popped value rather than a fixed `1`, so this can also
+     * *deactivate* a node (`active==0`, clears the confirmed generic-
+     * bitfield-array bit in bank `0x87` without the relink/count-update
+     * side effects). No return value. Ground-truthed via FUN_8c02a944 ->
+     * FUN_8c11b82c. Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
 }

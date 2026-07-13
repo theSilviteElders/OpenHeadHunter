@@ -5827,21 +5827,23 @@ static void api_474(asb_script_t *s)   /* [474] FUN_8c028430 */
     asb_push_int(s, 0);
 }
 
-static void api_475(asb_script_t *s)   /* [475] trigger_scene_transition_b (tentative) — FUN_8c028480 -> FUN_8c081146 -> FUN_8c073870 */
+static void api_475(asb_script_t *s)   /* [475] exit_pin_entry_mode — FUN_8c028480 -> FUN_8c081146 -> FUN_8c073870 */
 {
     /* DC: takes no VM operand — forwards the calling script's own pointer
      * into FUN_8c081146, which calls FUN_8c073870(DAT_8c243ec0) — the
-     * confirmed scene-transition-mode dispatcher documented in todo.md's
-     * "Block 2 deep pass, batch 5/7" rows (same function driving mode 9
-     * for the RedFight QTE and mode 2 elsewhere), here invoked with a
-     * fixed mode constant read from a global rather than a VM operand —
-     * then sets a flag byte (offset +3) on the tracked-player struct
-     * `_DAT_8c2e1a38` (the same struct whose +4 field is the player-
-     * position global used by the spawn-queue system, todo.md batch 6).
-     * The exact numeric mode / how it differs from API[478]'s sibling
-     * below isn't resolved — flagged tentative. Ground-truthed via
-     * FUN_8c028480 (todo.md's "Block 2 deep pass, batch 24" find).
-     * Correct empty shape already. */
+     * confirmed scene-transition-mode dispatcher (same function driving
+     * mode 9 for API[477]/enter_special_interaction_mode and the RedFight
+     * QTE) — restoring the scene-transition mode that was active *before*
+     * entry, saved into that exact global by FUN_8c080e58 (the "ENTER_
+     * CODE_" ten-digit-keypad PIN-entry state machine, todo.md's "Block 2
+     * deep pass, batch 6" find — that function is the sole other writer
+     * of `DAT_8c243ec0`, and isn't itself CALL_API-facing). Then sets the
+     * confirmed player-handle flag `_DAT_8c2e1a38+3 = 1`, re-enabling the
+     * player that entry presumably disabled. Net effect: **close the PIN-
+     * entry keypad UI and return control to the player.** Ground-truthed
+     * via FUN_8c028480 -> FUN_8c081146 -> FUN_8c073870, cross-referenced
+     * against FUN_8c080e58's only other write of DAT_8c243ec0. Correct
+     * empty shape already. */
     (void)s;
 }
 
@@ -5863,27 +5865,45 @@ static void api_476(asb_script_t *s)   /* [476] FUN_8c028494  init_punch_interfa
     (void)s;
 }
 
-static void api_477(asb_script_t *s)   /* [477] FUN_8c0284b0 */
+static void api_477(asb_script_t *s)   /* [477] enter_special_interaction_mode(target_ref, resource_ref) -> 1 — FUN_8c0284b0 -> FUN_8c07fe70 */
 {
-    /* DC: pops 2 refs, forwards them to an untraced FUN_8c07fe70,
-     * pushes 1 int result. Ground-truthed via FUN_8c0284b0. Pop the 2
-     * refs and push a 0 sentinel (previous stub did neither — same bug
-     * class as API[397] etc.). */
+    /* DC: pops 2 refs (target_ref, resource_ref), forwards them to
+     * FUN_8c07fe70, which: saves the *current* scene-transition state
+     * (via the confirmed FUN_8c073980 getter, todo.md's "Deep re-pass
+     * 14" `get_transition_state` find) into DAT_8c243d70 for later
+     * restore, resolves resource_ref plus a second fixed resource via
+     * FUN_8c07b640, disables the player (clears the confirmed player-
+     * handle flag `_DAT_8c2e1a38+3`), and forces the scene-transition-
+     * mode dispatcher FUN_8c073870 to the same **mode 9** already tied to
+     * the RedFight QTE elsewhere — i.e. this is a **generic "enter a
+     * special full-screen interaction" launcher** (QTE/keypad-style),
+     * with API[478] below being its exact restore/exit counterpart
+     * (reads back the same DAT_8c243d70 and re-enables the player). Sole
+     * caller of FUN_8c07fe70 in the whole binary — confirmed 1:1 with
+     * this API slot. Always returns 1. Ground-truthed via FUN_8c0284b0
+     * -> FUN_8c07fe70 -> FUN_8c073980/FUN_8c073870. Pop the 2 refs and
+     * push a 1 (matching the DC's unconditional `return 1`, previous
+     * stub did neither — same bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_pop_ref(s);
-    asb_push_int(s, 0);
+    asb_push_int(s, 1);
 }
 
-static void api_478(asb_script_t *s)   /* [478] trigger_scene_transition_a (tentative) — FUN_8c0284ec -> FUN_8c07ff24 -> FUN_8c073870 */
+static void api_478(asb_script_t *s)   /* [478] exit_special_interaction_mode — FUN_8c0284ec -> FUN_8c07ff24 -> FUN_8c073870 */
 {
     /* DC: takes no VM operand — forwards the calling script's own pointer
-     * into FUN_8c07ff24, which calls FUN_8c073870(DAT_8c243d70) — same
-     * scene-transition-mode dispatcher and same tracked-player-struct
-     * flag write (`_DAT_8c2e1a38+3 = 1`) as API[475]'s sibling above,
-     * just with a different fixed mode constant. See API[475]'s comment
-     * for the full FUN_8c073870 ground-truth trail; exact numeric mode
-     * not resolved, flagged tentative. Ground-truthed via FUN_8c0284ec.
-     * Correct empty shape already. */
+     * into FUN_8c07ff24, which calls FUN_8c073870(DAT_8c243d70), restoring
+     * the scene-transition mode saved by API[477]/enter_special_
+     * interaction_mode (FUN_8c07fe70, the sole other writer of
+     * DAT_8c243d70), then sets `_DAT_8c2e1a38+3 = 1` — the exact
+     * restore/exit counterpart of API[477], same relationship as
+     * API[475]/exit_pin_entry_mode has to FUN_8c080e58. Net effect:
+     * **exit whatever mode-9 interaction API[477] launched and return
+     * control to the player.** See API[477]'s comment for the full
+     * FUN_8c073870/FUN_8c073980 ground-truth trail. Ground-truthed via
+     * FUN_8c0284ec -> FUN_8c07ff24 -> FUN_8c073870, cross-referenced
+     * against FUN_8c07fe70's only other write of DAT_8c243d70. Correct
+     * empty shape already. */
     (void)s;
 }
 

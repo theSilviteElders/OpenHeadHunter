@@ -49,6 +49,7 @@ void kmySetLighting(int enabled);
 int  kmyGetLightingEnabled(void);
 void kmySetLightDir(float x, float y, float z);
 void kmySetLightDiffuse(float r, float g, float b, float a);
+void kmySetLightAmbient(float r, float g, float b, float a);
 void kmyUseAnotherList(int on);
 void kmyUnregisterCallback(int id);
 int  kmyCheckNativeHandle(void);

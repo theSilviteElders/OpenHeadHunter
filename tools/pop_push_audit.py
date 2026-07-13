@@ -28,6 +28,21 @@ bugs found and fixed out of 39 initial candidates -- see todo.md Phase 4):
     once, but this script counts every textual call site. Shows up as a
     "gt" push count roughly double the real one; check the ghidra source
     for an if/else around the calls before concluding anything.
+
+A third false-positive shape found in a later re-run (2026-07, all 18
+flagged candidates checked by hand, zero new real bugs -- the 21-bug fix
+above already covers everything this method can catch):
+  - Branch double-counting on the PORT side: the mirror image of the shape
+    above, but in api_NNN's own C body instead of the ghidra source --
+    e.g. an early-return guard clause that does `asb_push_int(s, -1); return;`
+    followed later by the real success-path push. Only one of them executes
+    per call, but this script counts every `asb_push_*` call-site statement
+    in the port body regardless of control flow, so a "port" count of 2-3
+    against a ground truth of 1 is often this, not an over-push bug. Same
+    fix as always: read the actual api_NNN body and check whether the extra
+    push sites are mutually exclusive with the "real" one before concluding
+    anything -- this script counts textual call sites on BOTH sides, not
+    runtime behavior on either.
 """
 import glob
 import os

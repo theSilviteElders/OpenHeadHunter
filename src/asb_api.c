@@ -6537,11 +6537,22 @@ static void api_521(asb_script_t *s)   /* [521] FUN_8c029608  camera_fov_set */
     asb_pop_float(s);
 }
 
-static void api_522(asb_script_t *s)   /* [522] FUN_8c02963c */
+static void api_522(asb_script_t *s)   /* [522] quit_game — FUN_8c02963c -> FUN_8c04cd80 */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c04cd80. Ground-truthed
-     * via FUN_8c02963c (todo.md's "Block 2 deep pass, batch 26" find).
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c04cd80, which runs a handful of internal cleanup calls
+     * and then FUN_8c0ce0a4 — a genuine **hardware shutdown routine**:
+     * calls the real Dreamcast SDK functions
+     * `r11_libshinobi_a__pdExitPeripheral()` (shuts down the controller/
+     * peripheral bus) and `r10_libshinobi_a__syHwFinish()` (halts the
+     * hardware subsystems), then manipulates SH4 CPU status-register bits
+     * directly (MD/RB/BL/FD/IMASK) — the classic "soft-reset back to the
+     * Dreamcast BIOS" sequence. Unambiguous: this is the **quit-game /
+     * return-to-BIOS call**. No return value. Ground-truthed via
+     * FUN_8c02963c -> FUN_8c04cd80 -> FUN_8c0ce0a4 (todo.md's "Block 2
+     * deep pass, batch 26" find, resolved further this session). No
+     * hardware to shut down on this port, so this stays a no-op (a real
+     * implementation would call e.g. `exit()`/`SDL_Quit()` instead).
      * Correct empty shape already. */
     (void)s;
 }

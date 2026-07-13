@@ -7,6 +7,9 @@
  *   Left-drag          orbit camera
  *   Right-drag / wheel zoom
  *   W                  toggle wireframe overlay
+ *   V                  cycle preset view (front/left/back/right/top/bottom),
+ *                      re-frame on the model, and auto-save a screenshot
+ *                      1s later to /tmp/aob_view_<name>.ppm
  *   R                  reset camera
  *   ESC / Q            quit
  */
@@ -42,6 +45,23 @@
 #define WIN_H  720
 #define WIN_TITLE "AOB Viewer — Headhunter (Dreamcast)"
 
+/* ── View presets (V key) ────────────────────────────────────────────────── *
+ * Six-sided reference sweep for lining up against real screenshots/textures.
+ * yaw=0/pitch=0 puts the eye on +model_X looking toward -model_X; yaw turns
+ * the eye around the vertical (model_Y) axis. pitch is clamped to ±1.5 rad
+ * (not a full ±π/2) to avoid the degenerate up-vector at exactly straight
+ * up/down (mat4_lookat's cross(forward, up) goes to zero there). */
+typedef struct { const char *name; float yaw; float pitch; } view_preset_t;
+static const view_preset_t VIEW_PRESETS[] = {
+    { "front",   0.0f,     0.0f },
+    { "left",    1.5708f,  0.0f },
+    { "back",    3.14159f, 0.0f },
+    { "right",  -1.5708f,  0.0f },
+    { "top",     0.0f,     1.5f },
+    { "bottom",  0.0f,    -1.5f },
+};
+#define N_VIEW_PRESETS (int)(sizeof(VIEW_PRESETS) / sizeof(VIEW_PRESETS[0]))
+
 /* ── State ───────────────────────────────────────────────────────────────── */
 typedef struct {
     aob_model_t  model;
@@ -64,6 +84,11 @@ typedef struct {
     int   mouse_left_down;
     int   mouse_right_down;
     float last_mx, last_my;
+
+    /* V key: preset view sweep + delayed auto-screenshot */
+    int    view_sweep_index;   /* index into VIEW_PRESETS of the last view V set */
+    int    pending_view_shot;  /* 1 = a screenshot is scheduled */
+    Uint32 view_shot_deadline; /* SDL_GetTicks() value to fire at */
 } app_t;
 
 /* ── Resize ──────────────────────────────────────────────────────────────── */
@@ -116,6 +141,21 @@ static void handle_events(app_t *app)
             case SDLK_RIGHTBRACKET:
                 if (app->ring_size < 64) app->ring_size++;
                 break;
+            case SDLK_v: {
+                app->view_sweep_index = (app->view_sweep_index + 1) % N_VIEW_PRESETS;
+                const view_preset_t *vp = &VIEW_PRESETS[app->view_sweep_index];
+                /* Re-frame from scratch (bbox-centred, default distance) so
+                 * every preset shot is consistent regardless of any manual
+                 * orbit/zoom/pan the user did before pressing V. */
+                camera_init(&app->camera, &app->model);
+                app->camera.yaw   = vp->yaw;
+                app->camera.pitch = vp->pitch;
+                app->pending_view_shot  = 1;
+                app->view_shot_deadline = SDL_GetTicks() + 1000;
+                printf("[view] %s (%d/%d) -- screenshot in 1s\n",
+                       vp->name, app->view_sweep_index + 1, N_VIEW_PRESETS);
+                break;
+            }
             case SDLK_r:
                 camera_init(&app->camera, &app->model); break;
             }
@@ -339,6 +379,7 @@ int main(int argc, char *argv[])
     app.win_h     = WIN_H;
     app.view_mode = (force_mode >= 1 && force_mode <= 5) ? force_mode : 3;
     app.ring_size = 8;
+    app.view_sweep_index = -1; /* first V press lands on VIEW_PRESETS[0] ("front") */
 
     /* Load model */
     if (!aob_load(&app.model, argv[1])) {
@@ -406,6 +447,8 @@ int main(int argc, char *argv[])
     printf("  [ / ]       : decrease/increase ring size (currently %d)\n",
            app.ring_size);
     printf("  P           : save screenshot to /tmp/aob_shot.ppm\n");
+    printf("  V           : cycle preset view (front/left/back/right/top/bottom),\n");
+    printf("                re-frame, and auto-save to /tmp/aob_view_<name>.ppm 1s later\n");
     printf("  R           : reset camera\n");
     printf("  ESC / Q     : quit\n\n");
 
@@ -434,6 +477,18 @@ int main(int argc, char *argv[])
                 save_ppm("/tmp/aob_shot.ppm", app.win_w, app.win_h);
                 SDL_Delay(200); /* debounce */
             }
+        }
+        /* V key: fire the scheduled preset-view screenshot once the 1s
+         * delay elapses (gives the just-set camera angle a moment to read
+         * as intentional in a screen recording, and settles any transient
+         * state) -- also reads back before swap, like the P key above. */
+        if (app.pending_view_shot && SDL_GetTicks() >= app.view_shot_deadline) {
+            app.pending_view_shot = 0;
+            char path[256];
+            snprintf(path, sizeof(path), "/tmp/aob_view_%s.ppm",
+                     VIEW_PRESETS[app.view_sweep_index].name);
+            glFinish();
+            save_ppm(path, app.win_w, app.win_h);
         }
         SDL_GL_SwapWindow(win);
     }

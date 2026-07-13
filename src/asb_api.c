@@ -2353,13 +2353,27 @@ static void api_150(asb_script_t *s)   /* [150] FUN_8c023ad8 */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
-static void api_151(asb_script_t *s)   /* [151] FUN_8c023b18 */
+static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (tentative) — FUN_8c023b18 -> FUN_8c0339e4 */
 {
-    /* DC: pops 1 float, forwards it (scaled by a fixed constant) to an
-     * untraced FUN_8c0339e4, no return value. Ground-truthed via
-     * FUN_8c023b18. Pop the value (previous stub popped nothing — same
-     * bug class as API[397] etc.); FUN_8c0339e4's effect not
-     * implemented. */
+    /* DC: pops 1 float (rate), scales it by a fixed constant
+     * (`DAT_8c023b44`), and forwards it plus a fixed global object
+     * `_DAT_8c2051f0` to FUN_8c0339e4. Structural evidence points to a
+     * **camera auto-tracking/aim-toward-player update**: it writes the
+     * confirmed player-object handle (`_DAT_8c2e1a38`) into
+     * `_DAT_8c2051f0+0xac`, references the confirmed camera-parameter-
+     * cluster globals `DAT_8c148860`/`DAT_8c148864`/`DAT_8c148848`
+     * (the latter tied to `FUN_8c032a72`'s active-camera pointer), and
+     * computes a smoothed direction/angle (magnitude-threshold-gated
+     * blend between two branches) written into `_DAT_8c2051f0+0x118`/
+     * `+0x11c`. `_DAT_8c2051f0` itself sits in the same address
+     * neighbourhood as the confirmed camera-transition-queue singleton
+     * (`_DAT_8c2055d4`/`API[147]`) and the mega-init's own camera-
+     * adjacent reset (`_DAT_8c2050e0`), consistent with being a camera
+     * (or camera-target) object. Exact per-field semantics not fully
+     * resolved. No return value. Ground-truthed via FUN_8c023b18 ->
+     * FUN_8c0339e4. No such camera-tracking system exists on this port,
+     * so pop the value (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
     asb_pop_float(s);
 }
 

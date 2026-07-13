@@ -4014,13 +4014,26 @@ static void api_308(asb_script_t *s)   /* [308] FUN_8c026ac0 */
 static void api_309(asb_script_t *s)   /* [309] FUN_8c026af4 */
 { asb_pop_int(s); asb_pop_int(s); asb_push_ref(s, NULL); }
 
-static void api_310(asb_script_t *s)   /* [310] FUN_8c026b30 */
+static void api_310(asb_script_t *s)   /* [310] get_resource_starting_overflow(resource_id) (tentative) — FUN_8c026b30 -> FUN_8c08f886 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c08f886 (same
-     * `0x8c08fxxx` cluster as API[307]/[308]), pushes 1 int result.
-     * Ground-truthed via FUN_8c026b30. Pop the value and push a 0
-     * sentinel (previous stub did neither — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 1 int (resource_id), forwards it to FUN_8c08f886, which
+     * calls FUN_8c08f758 — a difficulty-indexed (`FUN_8c093048`, the
+     * confirmed difficulty getter) table of per-resource starting/
+     * default amounts (e.g. resource `0x52` -> 100 on easy / 200 on
+     * hard) — then looks up the resource's configured *cap* via the same
+     * two-table system `API[313]`/`get_resource_limit` below queries
+     * (a special 5-entry override table plus a general switchable
+     * 256-entry table). If the cap is lower than the difficulty default,
+     * returns the excess (`default - cap`); otherwise `0`. Reads as
+     * **"how much does this resource's difficulty-based starting amount
+     * exceed its configured cap"** — likely used to clamp initial
+     * loadout, part of the confirmed resource/ammo-limit system
+     * (`API[615]`'s "resource/ammo-count recalculation utility", now
+     * fully resolved). Pushes 1 int result. Ground-truthed via
+     * FUN_8c026b30 -> FUN_8c08f886 -> FUN_8c08f758/FUN_8c08fbe6. Pop the
+     * value and push a 0 sentinel (previous stub did neither — same bug
+     * class as API[397] etc.); no resource-inventory system exists on
+     * this port. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -4039,12 +4052,22 @@ static void api_311(asb_script_t *s)   /* [311] FUN_8c026b64 */
 static void api_312(asb_script_t *s)   /* [312] FUN_8c026ba0 */
 { asb_pop_int(s); asb_pop_int(s); asb_push_ref(s, NULL); }
 
-static void api_313(asb_script_t *s)   /* [313] FUN_8c026bdc */
+static void api_313(asb_script_t *s)   /* [313] get_resource_limit(resource_id) -> max_amount — FUN_8c026bdc -> FUN_8c08f608 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c08f608 (same
-     * `0x8c08fxxx` cluster), pushes 1 int result. Ground-truthed via
-     * FUN_8c026bdc. Pop the value and push a 0 sentinel (previous stub
-     * did neither — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (resource_id), forwards it to FUN_8c08f608, which
+     * checks a small 5-entry "special resource" table
+     * (`FUN_8c08fbe6`/`&DAT_8c15229c`, `0x48` stride) first and, if the
+     * ID isn't one of those, falls back to a general switchable 256-
+     * entry table (`_DAT_8c246340`, `0x48`... 8-byte stride, toggled
+     * between two fixed bases by `FUN_8c111f5e`'s `0`/`1` mode). This is
+     * the exact function `API[615]`'s already-documented "resource/ammo-
+     * count recalculation utility" (`FUN_8c103034`, todo.md's "Block 2
+     * deep pass, batch 29" find) calls per-category as "threshold
+     * lookups" — now confirmed as **the resource/ammo cap getter**,
+     * completing that finding. Pushes the cap. Ground-truthed via
+     * FUN_8c026bdc -> FUN_8c08f608 -> FUN_8c08fbe6. Pop the value and
+     * push a 0 sentinel (previous stub did neither — same bug class as
+     * API[397] etc.); no resource-inventory system exists on this port. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -6937,12 +6960,23 @@ static void api_545(asb_script_t *s)   /* [545] FUN_8c029af2  reset_DAT_8c151d78
     (void)s;
 }
 
-static void api_546(asb_script_t *s)   /* [546] FUN_8c029b18 */
+static void api_546(asb_script_t *s)   /* [546] register_named_record(ref, id, f1, f2, extra) (tentative) — FUN_8c029b18 -> FUN_8c0d1d18 */
 {
     /* DC: pops ref, int, float, float, int (5 total, in that call
-     * order), forwards them to an untraced FUN_8c0d1d18, no return
-     * value. Ground-truthed via FUN_8c029b18 (todo.md's "Block 2 deep
-     * pass, batch 27" find). Pop the correct shape (previous stub
+     * order), forwards them to FUN_8c0d1d18, which appends a new 0x54-
+     * byte record to a growing staging table (index = the monotonic
+     * counter `DAT_8c151d78`, incremented after write) and forwards the
+     * last field through the still-untraced `FUN_8c1247d4`. `API[547]`/
+     * `[548]` below are this table's lookup/commit counterparts: the
+     * *live*, searchable copy of this table (base `-0x73d68980`) is what
+     * the confirmed lookup helper `FUN_8c0d14d4` scans by ID — this
+     * staging table only becomes searchable once `API[548]`/
+     * `commit_named_records` copies it over. Sits in the enemy-AI-
+     * adjacent API range (neighbouring the `ai_patrol_op`/`ai_alert_op`
+     * stubs), so plausibly an AI waypoint/marker/cue registry — not
+     * confirmed by any string, hence tentative. No return value.
+     * Ground-truthed via FUN_8c029b18 -> FUN_8c0d1d18 (todo.md's "Block 2
+     * deep pass, batch 27" find). Pop the correct shape (previous stub
      * popped nothing — same bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_pop_int(s);
@@ -6951,10 +6985,17 @@ static void api_546(asb_script_t *s)   /* [546] FUN_8c029b18 */
     asb_pop_int(s);
 }
 
-static void api_547(asb_script_t *s)   /* [547] FUN_8c029b78 */
+static void api_547(asb_script_t *s)   /* [547] lookup_named_record(id, out1, out2, out3) -> bool (tentative) — FUN_8c029b78 -> FUN_8c0d1adc */
 {
-    /* DC: pops 4 ints, forwards them to an untraced FUN_8c0d1adc, no
-     * return value. Ground-truthed via FUN_8c029b78. Pop the 4 values
+    /* DC: pops 4 ints (id + 3 out-pointers), forwards them to
+     * FUN_8c0d1adc, which calls the confirmed lookup helper
+     * `FUN_8c0d14d4(id)` against the *live* copy of `API[546]`'s table
+     * and, if found, writes the record's 3 non-id fields through the 3
+     * out-pointers, returning `1`; else returns `0` without touching
+     * them. No return value modeled on this port (the DC's own return
+     * value is discarded by its caller per the decompile — an
+     * `undefined4` result never assigned anywhere). Ground-truthed via
+     * FUN_8c029b78 -> FUN_8c0d1adc -> FUN_8c0d14d4. Pop the 4 values
      * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
@@ -6962,11 +7003,17 @@ static void api_547(asb_script_t *s)   /* [547] FUN_8c029b78 */
     asb_pop_int(s);
 }
 
-static void api_548(asb_script_t *s)   /* [548] FUN_8c029bbc */
+static void api_548(asb_script_t *s)   /* [548] commit_named_records (tentative) — FUN_8c029bbc -> FUN_8c0d141a */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c0d141a. Ground-truthed
-     * via FUN_8c029bbc. Correct empty shape already. */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c0d141a, which copies every staged record (0-
+     * `DAT_8c151d78`) from the staging table `API[546]` appends to,
+     * into the live table `API[547]`'s lookup scans — making the batch
+     * of newly-registered records searchable — then invalidates a
+     * companion index-cache array (`0x8c296280`, set to `-1` per staged
+     * entry). Reads as a **"finalize/publish this batch of registered
+     * records"** call. Ground-truthed via FUN_8c029bbc -> FUN_8c0d141a.
+     * Correct empty shape already. */
     (void)s;
 }
 

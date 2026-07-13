@@ -61,12 +61,22 @@ with open(os.path.join(ROOT, "src", "asb_api.c")) as f:
     content = f.read()
 
 # Split into per-api_NNN chunks using the header comment as anchor.
+#
+# The FUN_addr used to always appear immediately after "[NNN]" (the original
+# labeling convention), but a later convention -- "descriptive_name -- FUN_a
+# -> FUN_b" -- puts a name *before* the address. Match the header comment as
+# a whole and then pull out the *first* FUN_addr appearing anywhere in it,
+# so both conventions resolve to the same (correct) primary target. Getting
+# this wrong doesn't corrupt asb_api.c itself, just silently drops that
+# entry from this script's ground-truth coverage -- confirmed happened to
+# ~35 entries during a 2026-07 relabeling pass before this fix.
 pattern = re.compile(
     r"static void api_(\d+)\(asb_script_t \*s\)\s*/\*\s*\[\s*(\d+)\]\s*"
-    r"(FUN_[0-9a-fA-F]+)?\s*(.*?)\*/",
+    r"(.*?)\*/",
     re.DOTALL,
 )
 matches = list(pattern.finditer(content))
+FUN_ADDR_RE = re.compile(r"FUN_[0-9a-fA-F]+")
 
 ghidra_cache = {}
 def load_ghidra(fun_addr):
@@ -85,8 +95,10 @@ def load_ghidra(fun_addr):
 results = []
 for i, m in enumerate(matches):
     api_idx = int(m.group(1))
-    fun_addr = m.group(3)
-    label = m.group(4).strip()
+    header = m.group(3).strip()
+    addr_match = FUN_ADDR_RE.search(header)
+    fun_addr = addr_match.group(0) if addr_match else None
+    label = header
     body_start = m.end()
     body_end = matches[i + 1].start() if i + 1 < len(matches) else len(content)
     body = content[body_start:body_end]

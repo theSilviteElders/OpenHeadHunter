@@ -6656,22 +6656,23 @@ static void api_558(asb_script_t *s)   /* [558] FUN_8c029e54 */
 static void api_559(asb_script_t *s)   /* [559] FUN_8c029f00 */
 { asb_pop_int(s); }
 
-static void api_560(asb_script_t *s)   /* [560] FUN_8c029f1e  audio_3d_op */
+static void api_560(asb_script_t *s)   /* [560] FUN_8c029f1e  show_intermission_screen -- was mislabeled "audio_3d_op" */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer into FUN_8c08e970, which loads an "intermission" resource
-     * pair and pokes some UI/state globals (_DAT_8c2461c4 etc.) —
-     * nothing audio-related at all, so "audio_3d_op" is very likely
-     * another mislabel from the same unverified early pass flagged
-     * repeatedly elsewhere in this file (not re-derived here). Zero
-     * pop/push-helper calls in either function. Ground-truthed via
-     * FUN_8c029f1e. Fixed a real, dangerous over-pop bug: the previous
-     * stub popped 3 values (2 floats + 1 ref) that were never pushed by
-     * the calling script — exactly the kind of bug this session's
-     * automated pop/push-count audit (see tools/pop_push_audit.py) was
-     * built to catch systematically, after the debug-overlay script
-     * trace first caught the same bug class live in API[328]/[559]
-     * (todo.md's stack-underflow root-cause finding). */
+    /* NOT audio-related at all -- finishing the trace a prior session
+     * flagged but didn't complete: FUN_8c08e970 resolves a path via
+     * FUN_8c0a1914(s_intermission_, s_intermission) (a folder+file pair
+     * both literally named "intermission"), passes it into FUN_8c0992fc
+     * -- a thin wrapper around the confirmed generic UI widget-creation
+     * call FUN_8c09934a (same one used by API[14]/[444]/[476]/[603]) --
+     * then calls FUN_8c011498(0,0,1.0f,...) on the result (a fade/alpha
+     * set, most likely). This creates/shows the between-level
+     * "intermission" loading-transition screen widget. Takes no VM
+     * operand, forwards the calling script's own pointer. Zero
+     * pop/push-helper calls in either function -- the previous stub's
+     * 3-value pop (2 floats + 1 ref) had no basis in the decompile and
+     * was already fixed to the correct empty shape (dangerous over-pop
+     * class, same as API[328]/[559]'s finding in todo.md). No menu/HUD
+     * widget system exists on this port, so this stays a no-op. */
     (void)s;
 }
 

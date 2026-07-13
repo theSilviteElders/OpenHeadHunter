@@ -7258,11 +7258,28 @@ static void api_555(asb_script_t *s)   /* [555] FUN_8c029df4 */
     asb_pop_int(s);
 }
 
-static void api_556(asb_script_t *s)   /* [556] FUN_8c029e24 */
+static void api_556(asb_script_t *s)   /* [556] update_bone_aim_direction(type_id, obj) (tentative) — FUN_8c029e24 -> FUN_8c0e4584 */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c0e4584, no
-     * return value. Ground-truthed via FUN_8c029e24. Pop the 2 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 2 ints, forwards them to FUN_8c0e4584 (520 dense lines,
+     * heavy SH4 paired-single decompiler noise throughout). Structural
+     * evidence: clears two fields (`+0x44`/`+0x40`) of the confirmed
+     * `0x88`-byte-stride object-type-slot record (`_DAT_8c24dab8`,
+     * same table `API[55]`/`add_object_lod_level` and `FUN_8c0e49b8`
+     * — a sibling function sharing this exact record — operate on);
+     * reads 3 fields at offsets `+0x14`/`+0x24`/`+0x34` of a second
+     * object argument (stride `0x10`, bone/skeleton-shaped, same
+     * `+0x1e7`/`+0x1d8` node-lookup pattern seen in `FUN_8c0ca764`);
+     * and calls the confirmed trig helpers `FUN_8c124120`/`FUN_8c124260`
+     * plus an angle-normalization utility (`FUN_8c0e4450`, wraps a float
+     * into a fixed range via repeated add/subtract). Reads as a
+     * **procedural bone-aim/facing-direction solver** for an object-type
+     * instance — plausibly related to the already-documented "Dynamic
+     * Head" head-tracking system (`FUN_8c05d444`, todo.md's batch-1
+     * find) but not confirmed as the same mechanism. No return value.
+     * Ground-truthed via FUN_8c029e24 -> FUN_8c0e4584 -> FUN_8c0e4450/
+     * FUN_8c124120/FUN_8c124260. No such system exists on this port, so
+     * pop the 2 values (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
 }

@@ -10,6 +10,10 @@ int  game_main_loop(void);  // returns 0 when game exits
 void game_shutdown(void);
 int  game_get_current_ahf(void);
 
+// Screen flash: triggered by state transitions (API[143]/API[144])
+// peak=starting alpha (0..1+), decay=alpha units per second
+void level_trigger_flash(float r, float g, float b, float peak, float decay);
+
 // Forward declarations of decompiled game functions (stubs for now)
 typedef struct GameScene GameScene; // opaque — defined in game_scene.h later
 

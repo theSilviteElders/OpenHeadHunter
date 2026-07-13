@@ -77,6 +77,9 @@ int  aoa_parse_iani(const char *path, AoaClip *out_clip);
 // Parse an AOA file (AOA_ container with ANIM blocks)
 int  aoa_parse(const char *path, AoaAnim *out_anim);
 
+// Append a single AOA/IANI file as a new clip into an existing AoaAnim
+int  aoa_append_clip_from_path(AoaAnim *anim, const char *path);
+
 // Free animation data
 void aoa_clip_free(AoaClip *clip);
 void aoa_anim_free(AoaAnim *anim);

@@ -218,6 +218,16 @@ void obj_play_anim(GameObject *obj, const char *aoa_path, int clip_idx)
     obj->anim_playing = 1;
 }
 
+void obj_append_anim_clip(GameObject *obj, const char *aoa_path)
+{
+    if (!obj || !aoa_path) return;
+    if (!obj->anim) {
+        obj->anim = (AoaAnim *)calloc(1, sizeof(AoaAnim));
+        if (!obj->anim) return;
+    }
+    aoa_append_clip_from_path(obj->anim, aoa_path);
+}
+
 void obj_stop_anim(GameObject *obj)
 {
     if (obj->anim) {
@@ -351,20 +361,20 @@ int obj_update_anim(GameObject *obj, float dt)
     return 1;
 }
 
-// Multiply 3x4 column-major matrices: out = a * b
+// mul_3x4: compose a (parent) × b (child).  See aob_loader.c for derivation.
 static void mul_3x4(float out[12], const float a[12], const float b[12])
 {
-    out[0] = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
-    out[1] = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
-    out[2] = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
-    out[3] = a[0]*b[3] + a[1]*b[7] + a[2]*b[11] + a[3];
-    out[4] = a[4]*b[0] + a[5]*b[4] + a[6]*b[8];
-    out[5] = a[4]*b[1] + a[5]*b[5] + a[6]*b[9];
-    out[6] = a[4]*b[2] + a[5]*b[6] + a[6]*b[10];
-    out[7] = a[4]*b[3] + a[5]*b[7] + a[6]*b[11] + a[7];
+    out[0]  = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
+    out[1]  = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
+    out[2]  = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
+    out[4]  = a[4]*b[0] + a[5]*b[4] + a[6]*b[8];
+    out[5]  = a[4]*b[1] + a[5]*b[5] + a[6]*b[9];
+    out[6]  = a[4]*b[2] + a[5]*b[6] + a[6]*b[10];
     out[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];
     out[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];
     out[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
+    out[3]  = a[0]*b[3] + a[1]*b[7] + a[2]*b[11] + a[3];
+    out[7]  = a[4]*b[3] + a[5]*b[7] + a[6]*b[11] + a[7];
     out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
 }
 
@@ -717,27 +727,16 @@ static void obj_render_opaque_skinned(GameObject *obj)
                 float bx = model->vertices[vi].x;
                 float by = model->vertices[vi].y;
                 float bz = model->vertices[vi].z;
-                float tx, ty, tz;
 
-                const AOBVertexBone *vb = &model->vert_bones[vi];
-                if (vb->count > 0) {
-                    tx = 0; ty = 0; tz = 0;
-                    for (int j = 0; j < vb->count && j < AOB_MAX_BONE_INFLUENCES; j++) {
-                        uint16_t slot = vb->indices[j];
-                        float w = vb->weights[j];
-                        int ni = (slot < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[slot] : -1;
-                        /* Unmapped slot: use surface bone (m) as fallback, not identity */
-                        const float *bm = (ni >= 0 && ni < model->node_count)
-                                        ? model->nodes[ni].world_matrix : m;
-                        tx += w * (bm[0]*bx + bm[4]*by + bm[8]*bz + bm[3]);
-                        ty += w * (bm[1]*bx + bm[5]*by + bm[9]*bz + bm[7]);
-                        tz += w * (bm[2]*bx + bm[6]*by + bm[10]*bz + bm[11]);
-                    }
-                } else {
-                    tx = m[0]*bx + m[4]*by + m[8]*bz + m[3];
-                    ty = m[1]*bx + m[5]*by + m[9]*bz + m[7];
-                    tz = m[2]*bx + m[6]*by + m[10]*bz + m[11];
-                }
+                /* Per-VERTEX bone from LINK's run-length table, not the
+                 * per-surface `m` — see aob_resolve_vertex_matrix's comment
+                 * in aob_loader.c for the full derivation (this used to
+                 * duplicate a since-corrected per-surface/BWGT-blend copy
+                 * of aob_render_skinned's logic; now shares the fix). */
+                const float *bm = aob_resolve_vertex_matrix(model, vi, m);
+                float tx = bm[0]*bx + bm[1]*by + bm[2]*bz  + bm[3];
+                float ty = bm[4]*bx + bm[5]*by + bm[6]*bz  + bm[7];
+                float tz = bm[8]*bx + bm[9]*by + bm[10]*bz + bm[11];
 
                 float u = 0, v = 0;
                 int uv_abs = model->has_explicit_uvs

@@ -14,6 +14,9 @@ extern int          _DAT_8c189ae0;   // handle ID
 
 // Our AHF archive cache
 static ahf_archive_t *g_ahf = NULL;
+static char           g_ahf_name[256] = {0};  /* filename passed to last successful load */
+
+const char *game_ahf_get_name(void) { return g_ahf_name; }
 
 // Reimplementation of FUN_8c019148 — load AHF archive
 int game_ahf_load(const char *filename)
@@ -79,6 +82,9 @@ int game_ahf_load(const char *filename)
         fprintf(stderr, "[ahf] ERROR: Failed to parse %s\n", filepath);
         return 0;
     }
+
+    strncpy(g_ahf_name, filename, sizeof(g_ahf_name) - 1);
+    g_ahf_name[sizeof(g_ahf_name) - 1] = '\0';
 
     int count = ahf_entry_count(g_ahf);
     fprintf(stderr, "[ahf] Loaded %d entries from %s\n", count, filepath);

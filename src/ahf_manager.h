@@ -24,4 +24,7 @@ void game_ahf_close(void);
 int          game_ahf_entry_count(void);
 const char  *game_ahf_entry_path(int index);
 
+// Return the filename passed to the last successful game_ahf_load()
+const char  *game_ahf_get_name(void);
+
 #endif

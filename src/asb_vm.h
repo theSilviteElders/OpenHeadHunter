@@ -52,6 +52,7 @@ typedef struct asb_script {
     uint32_t  event_arg1;    /* EVENT_ARG(1) value */
     int       active;        /* non-zero while script is running */
     int       yielded;       /* set when YIELD encountered; cleared on next dispatch */
+    int32_t   sleep_remaining; /* frames left to skip before resuming (set by API[426]) */
 
     /* Value stack (int/float union — both stored as u32 bits) */
     uint64_t  stack[ASB_STACK_SIZE];  /* 64-bit slots so pointer refs fit on PC */
@@ -101,6 +102,10 @@ void     asb_push_ref(asb_script_t *s, const void *p);  /* push 64-bit pointer *
 
 /* Scene state (maintained by API[143]) */
 int           asb_get_game_state(void);
+
+/* Script manager reference — set by game_main.c so api_162 can dispatch events */
+void          asb_set_manager(asb_manager_t *m);
+asb_manager_t *asb_get_manager(void);  /* for the debug overlay's script list */
 
 /* Player object slot (set by level init, returned by API[14]) */
 void          asb_set_player_slot(int slot);
@@ -165,6 +170,32 @@ typedef struct {
 extern AsbTriggerZone g_asb_trigger_zones[ASB_MAX_TRIGGER_ZONES];
 extern int            g_asb_trigger_zone_count;
 void                  asb_trigger_zones_reset(void);
+
+/* NPC objects spawned by API[368] during action-script execution */
+extern int g_asb_script_spawns;
+
+/* Enemy model registry — populated from ENEMIES.AHF at level init */
+void asb_clear_enemy_models(void);
+void asb_register_enemy_model(const char *path);
+
+/* Global entity name→handle registry (API[199] write / API[366] read) */
+void asb_entity_registry_clear(void);
+
+/* Global bitfield table (API[272] set, API[273] test) — 256 IDs × 32 bits each.
+ * Scripts use this for cross-script persistent flags (e.g., bitfield 134). */
+#define ASB_FLAG_TABLE_SIZE 256
+extern uint32_t g_asb_flags[ASB_FLAG_TABLE_SIZE];
+void asb_flags_reset(void);
+
+/* Runtime CALL_API trace ring buffer for the debug overlay (Phase 9 —
+ * separate from the compile-time ASB_TRACE stderr logging above: this one
+ * is always compiled in, but only populated while enabled, so it costs
+ * nothing when the overlay is closed). */
+void asb_set_trace_overlay_enabled(int on);
+int  asb_get_trace_overlay_enabled(void);
+/* Copies up to max_lines of the most recent trace entries (oldest of the
+ * selected window first) into out[][line_len]; returns the count copied. */
+int  asb_get_trace_lines(char out[][96], int max_lines);
 
 /* Manager */
 void          asb_manager_init(asb_manager_t *m);

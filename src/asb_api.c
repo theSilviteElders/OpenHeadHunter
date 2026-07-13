@@ -3003,24 +3003,37 @@ static void api_206(asb_script_t *s)   /* [206] FUN_8c024ad8 */
     asb_pop_int(s);
 }
 
-static void api_207(asb_script_t *s)   /* [207] FUN_8c024b58 */
+static void api_207(asb_script_t *s)   /* [207] register_ui_object_marker(key, ...) (tentative) — FUN_8c024b58 -> FUN_8c0c34f4 */
 {
-    /* DC: pops 5 floats then 2 ints (7 total), forwards them (after an
-     * unresolved FUN_8c123e20 utility call) to an untraced FUN_8c0c34f4,
-     * no return value. Ground-truthed via FUN_8c024b58. Pop the correct
-     * shape (previous stub popped nothing — same bug class as
-     * API[397] etc.); the sub-calls' effect not implemented. */
+    /* DC: pops 5 floats then 2 ints (7 total), forwards them to
+     * FUN_8c0c34f4 — an **upsert** into a keyed, growable table
+     * (`DAT_8c151c74` count, `0x1c`-byte stride, base `-0x73da0d9c`):
+     * scans for an entry whose key matches, updating 3 fields in place
+     * if found, else appending a new 4-field record. This is the exact
+     * table `API[208]`/`[281]` (`FUN_8c0c3624`, the confirmed remove-by-
+     * key counterpart) removes entries from, and `API[280]` below acts
+     * on using the confirmed "current UI object" global (`_DAT_8c18af24`,
+     * `API[279]`/`set_current_ui_object`) as the key — together reading
+     * as a **UI-selectable-object marker/highlight registry** (candidate:
+     * on-screen 3D position markers for selectable puzzle/interface
+     * objects). No return value. Ground-truthed via FUN_8c024b58 ->
+     * FUN_8c0c34f4. Pop the correct shape (previous stub popped nothing —
+     * same bug class as API[397] etc.); no such registry exists on this
+     * port. */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_208(asb_script_t *s)   /* [208] FUN_8c024bdc */
+static void api_208(asb_script_t *s)   /* [208] unregister_ui_object_marker(key) (tentative) — FUN_8c024bdc -> FUN_8c0c3624 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c0c3624, no return
-     * value. Ground-truthed via FUN_8c024bdc. Pop the value (previous
-     * stub popped nothing — same bug class as API[397] etc.);
-     * FUN_8c0c3624's effect not implemented. */
+    /* DC: pops 1 int (key), forwards it to FUN_8c0c3624 — the remove-by-
+     * key counterpart of `API[207]`/`register_ui_object_marker`'s upsert:
+     * finds the matching entry in the same `0x1c`-stride keyed table and
+     * shifts every later entry down to fill the gap. No return value.
+     * Ground-truthed via FUN_8c024bdc -> FUN_8c0c3624. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.);
+     * no such registry exists on this port. */
     asb_pop_int(s);
 }
 
@@ -3749,19 +3762,25 @@ static void api_279(asb_script_t *s)   /* [279] FUN_8c0269c8  set_current_ui_obj
     asb_pop_int(s);
 }
 
-static void api_280(asb_script_t *s)   /* [280] FUN_8c0269e8 */
+static void api_280(asb_script_t *s)   /* [280] mark_current_ui_object (tentative) — FUN_8c0269e8 -> FUN_8c0c34f4 */
 {
-    /* DC: takes no VM operand — acts on the API[279] "current object"
-     * global via untraced FUN_8c123e20/FUN_8c0c34f4 calls. Ground-
-     * truthed via FUN_8c0269e8. Correct empty shape already. */
+    /* DC: takes no VM operand — acts on the `API[279]`/
+     * `set_current_ui_object` "current object" global (`_DAT_8c18af24`)
+     * via `FUN_8c0c34f4` — the confirmed upsert into the UI-object-
+     * marker registry (`API[207]`'s target), registering/updating the
+     * *currently selected* object as a marker using its own field data
+     * as the record contents. Ground-truthed via FUN_8c0269e8 ->
+     * FUN_8c0c34f4. Correct empty shape already. */
     (void)s;
 }
 
-static void api_281(asb_script_t *s)   /* [281] FUN_8c026a3c */
+static void api_281(asb_script_t *s)   /* [281] unmark_current_ui_object (tentative) — FUN_8c026a3c -> FUN_8c0c3624 */
 {
-    /* DC: takes no VM operand — forwards the API[279] "current object"
-     * global and the calling script's own pointer into an untraced
-     * FUN_8c0c3624. Ground-truthed via FUN_8c026a3c. Correct empty
+    /* DC: takes no VM operand — forwards the `API[279]` "current object"
+     * global and the calling script's own pointer into `FUN_8c0c3624` —
+     * the confirmed remove-by-key call (`API[208]`'s target) — removing
+     * the currently-selected object's marker from the same registry.
+     * Ground-truthed via FUN_8c026a3c -> FUN_8c0c3624. Correct empty
      * shape already. */
     (void)s;
 }
@@ -4069,12 +4088,23 @@ static void api_310(asb_script_t *s)   /* [310] get_resource_starting_overflow(r
     asb_push_int(s, 0);
 }
 
-static void api_311(asb_script_t *s)   /* [311] FUN_8c026b64 */
+static void api_311(asb_script_t *s)   /* [311] add_resource(resource_id, amount) -> success — FUN_8c026b64 -> FUN_8c08f2dc */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c08f2dc (same
-     * `0x8c08fxxx` cluster), pushes 1 int result. Ground-truthed via
-     * FUN_8c026b64. Pop the 2 values and push a 0 sentinel (previous
-     * stub did neither — same bug class as API[397] etc.). */
+    /* DC: pops 2 ints (amount, resource_id), forwards them to
+     * FUN_8c08f2dc, which clamps `amount` against a per-resource-type
+     * single-pickup cap (fixed for a few special IDs, e.g. `0x52`->30,
+     * else the raw `amount`) and the confirmed "available headroom"
+     * helper `API[310]`/`FUN_8c08f886`, then **adds** (`+=`, not
+     * overwrite) the clamped amount into the matching slot of the same
+     * two-table system `API[313]`/`get_resource_limit` reads from —
+     * finding-or-creating a slot in the general 256-entry table, or
+     * updating the 5-entry special table. This is the confirmed **grant/
+     * pickup function** completing the resource/ammo-limit system
+     * (`API[310]`/`[313]`/`[319]`/`[615]`). Pushes 1 int (success).
+     * Ground-truthed via FUN_8c026b64 -> FUN_8c08f2dc -> FUN_8c08f886/
+     * FUN_8c08fbe6. Pop the 2 values and push a 0 sentinel (previous
+     * stub did neither — same bug class as API[397] etc.); no resource-
+     * inventory system exists on this port. */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_push_int(s, 0);

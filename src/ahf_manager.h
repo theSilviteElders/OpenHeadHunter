@@ -27,6 +27,14 @@ const char  *game_ahf_entry_path(int index);
 // Return the filename passed to the last successful game_ahf_load()
 const char  *game_ahf_get_name(void);
 
+// Load a supplemental archive alongside the current primary one (does not
+// close/replace it). game_ahf_find_entry() checks the primary first, then
+// falls back to this one. Some primary archives (e.g. FactoryArea's own
+// AHF, which only bundles in-game-menu widgets) auto-load a known
+// supplement from game_ahf_load() itself; call this directly to load a
+// different/additional one. Returns 1 on success, 0 on failure.
+int game_ahf_load_supplement(const char *filename);
+
 // Temporarily swap to a named supplemental AHF archive (e.g. "S14_FA"),
 // remembering the currently-open archive so game_ahf_swap_restore() can
 // reopen it later — replaces FUN_8c0229c4's mode!=0 path (ASB API[95]).

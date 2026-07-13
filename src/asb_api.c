@@ -5827,11 +5827,20 @@ static void api_474(asb_script_t *s)   /* [474] FUN_8c028430 */
     asb_push_int(s, 0);
 }
 
-static void api_475(asb_script_t *s)   /* [475] FUN_8c028480 */
+static void api_475(asb_script_t *s)   /* [475] trigger_scene_transition_b (tentative) — FUN_8c028480 -> FUN_8c081146 -> FUN_8c073870 */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c081146. Ground-truthed
-     * via FUN_8c028480 (todo.md's "Block 2 deep pass, batch 24" find).
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c081146, which calls FUN_8c073870(DAT_8c243ec0) — the
+     * confirmed scene-transition-mode dispatcher documented in todo.md's
+     * "Block 2 deep pass, batch 5/7" rows (same function driving mode 9
+     * for the RedFight QTE and mode 2 elsewhere), here invoked with a
+     * fixed mode constant read from a global rather than a VM operand —
+     * then sets a flag byte (offset +3) on the tracked-player struct
+     * `_DAT_8c2e1a38` (the same struct whose +4 field is the player-
+     * position global used by the spawn-queue system, todo.md batch 6).
+     * The exact numeric mode / how it differs from API[478]'s sibling
+     * below isn't resolved — flagged tentative. Ground-truthed via
+     * FUN_8c028480 (todo.md's "Block 2 deep pass, batch 24" find).
      * Correct empty shape already. */
     (void)s;
 }
@@ -5865,11 +5874,16 @@ static void api_477(asb_script_t *s)   /* [477] FUN_8c0284b0 */
     asb_push_int(s, 0);
 }
 
-static void api_478(asb_script_t *s)   /* [478] FUN_8c0284ec */
+static void api_478(asb_script_t *s)   /* [478] trigger_scene_transition_a (tentative) — FUN_8c0284ec -> FUN_8c07ff24 -> FUN_8c073870 */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c07ff24. Ground-truthed
-     * via FUN_8c0284ec. Correct empty shape already. */
+    /* DC: takes no VM operand — forwards the calling script's own pointer
+     * into FUN_8c07ff24, which calls FUN_8c073870(DAT_8c243d70) — same
+     * scene-transition-mode dispatcher and same tracked-player-struct
+     * flag write (`_DAT_8c2e1a38+3 = 1`) as API[475]'s sibling above,
+     * just with a different fixed mode constant. See API[475]'s comment
+     * for the full FUN_8c073870 ground-truth trail; exact numeric mode
+     * not resolved, flagged tentative. Ground-truthed via FUN_8c0284ec.
+     * Correct empty shape already. */
     (void)s;
 }
 

@@ -2653,12 +2653,40 @@ static void api_184(asb_script_t *s)   /* [184] FUN_8c024458 */
 static void api_185(asb_script_t *s)   /* [185] FUN_8c0244a8 */
 { asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
 
-static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c */
+static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c  set_enemy_ai_state(enemy, state_id, arg3, detect_radius) */
 {
-    /* DC: pops 4 ints, forwards them to an untraced FUN_8c05ba96, no
-     * return value. Ground-truthed via FUN_8c02450c. Pop the correct
-     * count (previous stub popped nothing — same bug class as
-     * API[397] etc.); FUN_8c05ba96's effect not implemented. */
+    /* Completing a trace left "untraced": FUN_8c05ba96 pops
+     * (enemy_ptr, state_id, arg3, detect_radius) and is the enemy AI's
+     * MASTER STATE-NAME TABLE -- a 54-case switch on state_id (1-0x36)
+     * that writes a human-readable state-name string into enemy+0x120
+     * (almost certainly what the animation/debug system displays or uses
+     * to pick a clip) and a "state category" into enemy+0x4c8c (0/1/2/3,
+     * likely idle/searching/?/combat given which cases set which value).
+     * detect_radius gets squared (avoiding sqrt at compare time, a
+     * classic distance-check optimization) into enemy+0x4b7c using a
+     * global scale factor DAT_8c147b38 -- the same global API[535]
+     * (FUN_8c016cec, a mislabeled "net_op" this session left unfixed for
+     * lack of a confident name) rescales, suggesting that function tunes
+     * a global detection-range multiplier.
+     *
+     * This is the concrete ground truth for todo.md Phase 6's "Enemy
+     * combat FSM (patrol -> alert -> attack)" row -- the full state
+     * vocabulary, generic states: FindHero, Guard, Guard2, Patrol,
+     * Pass_out, Get_Up, Investigate, Investigate_Sighting, Close_Combat,
+     * Shot_Response, Shot_Fight_Object, Stumble, Evade_Friendly_Fire,
+     * Sit_and_Sleep, Avoid_Danger, Find_hero_lose_interest, Alerted,
+     * Wander, GetToLastSeenHeroPosition, Alerted_By_Sound,
+     * Investigate_Enemy_Down; plus per-boss states for three named
+     * bosses: Greywolf (KillHero, FinalPos, WalkToFinalPos,
+     * FinalPos_KillHero, Falldown, GotoActionPoint), Ramirez (Holdground,
+     * Chickenrun, Falldown), and the Adam1/Adam2/Adam3 + Gladiator family
+     * (PrimaryBehavior, Charge, Attack, ShotAt, Stumble, LoseInterest,
+     * Die, FaceHero, FireCannon, FireLaser, RandomTurn,
+     * FireCannonNoTracking, FireWeapon_Random, Wander, HitHero,
+     * HitByHero). Ground-truthed via FUN_8c02450c/FUN_8c05ba96. No enemy
+     * AI/animation-name system exists on this port, so pop the 4 values
+     * to keep the stack balanced (previous stub popped nothing -- same
+     * bug class as API[397] etc.); behavior not implemented. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
@@ -2678,13 +2706,19 @@ static void api_187(asb_script_t *s)   /* [187] FUN_8c024550  set_dynamic_head_m
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_188(asb_script_t *s)   /* [188] FUN_8c0245c4 */
+static void api_188(asb_script_t *s)   /* [188] FUN_8c0245c4  add_laser_sight */
 {
-    /* DC: pops 1 int (enemy handle), forwards 2 pointers derived from it
-     * (enemy+0x20+0x1c8, enemy+0x20+0xb0) to an untraced FUN_8c092ce8, no
-     * return value. Ground-truthed via FUN_8c0245c4. Pop the value
+    /* Completing a trace left "untraced": FUN_8c092ce8 registers a
+     * (origin, target) pointer pair into a fixed 10-slot array
+     * (hard-errors "Too many laser sights" past slot 10, matching
+     * DC-style fixed-pool allocation elsewhere in this codebase), pops 1
+     * int (enemy handle), forwards 2 pointers derived from it
+     * (enemy+0x20+0x1c8, enemy+0x20+0xb0 -- plausibly a weapon-mount
+     * transform and a beam-target point) to the register call. Ground-
+     * truthed via FUN_8c0245c4/FUN_8c092ce8. No laser-sight rendering
+     * exists on this port, so pop the value to keep the stack balanced
      * (previous stub popped nothing — same bug class as API[397] etc.);
-     * FUN_8c092ce8's effect not implemented. */
+     * behavior not implemented. */
     asb_pop_int(s);
 }
 

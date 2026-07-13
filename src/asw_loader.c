@@ -1178,11 +1178,15 @@ int asw_load(const char *path, ObjectManager *mgr)
                 memcpy(&stag, data + sp, 4); sp += 4;
                 if (stag == TAG_LGTS) {
                     if (sp + 28 <= file_size) {
-                        float lr, lg, lb;
+                        float lr, lg, lb, ar, ag, ab;
                         memcpy(&lr, data + sp + 4,  4);
                         memcpy(&lg, data + sp + 8,  4);
                         memcpy(&lb, data + sp + 12, 4);
+                        memcpy(&ar, data + sp + 16, 4);
+                        memcpy(&ag, data + sp + 20, 4);
+                        memcpy(&ab, data + sp + 24, 4);
                         kmySetLightDiffuse(lr, lg, lb, 1.0f);
+                        kmySetLightAmbient(ar, ag, ab, 1.0f);
                         sp += 28;
                     } else break;
                 } else if (stag == TAG_NAME) {

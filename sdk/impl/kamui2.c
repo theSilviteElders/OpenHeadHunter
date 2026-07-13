@@ -995,6 +995,14 @@ void kmySetLightDiffuse(float r, float g, float b, float a)
     g_light_diffuse[3] = a;
 }
 
+void kmySetLightAmbient(float r, float g, float b, float a)
+{
+    g_light_ambient[0] = r;
+    g_light_ambient[1] = g;
+    g_light_ambient[2] = b;
+    g_light_ambient[3] = a;
+}
+
 void kmySetFog(int enabled, float density, float r, float g, float b)
 {
     g_fog_enabled = enabled;

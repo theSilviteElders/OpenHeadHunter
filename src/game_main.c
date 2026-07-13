@@ -14,12 +14,17 @@
 #include "audio64.h"
 #include "positional_audio.h"
 #include "asb_vm.h"
+#include "debug_overlay.h"
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
 #include <string.h>
 #include <strings.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <signal.h>
+
+static volatile int g_save_screenshot_flag = 0;
+static void sig_usr1(int s) { (void)s; g_save_screenshot_flag = 1; }
 
 // Scene context — mirrors the `param_1` layout in FUN_8c11eca4
 typedef struct {
@@ -160,20 +165,20 @@ static void browser_kf_to_matrix(float *m, const AoaBoneKeyframe *kf)
     m[11] = kf->tz;
 }
 
-// Multiply 3x4 column-major matrices: out = a * b (local copy of object.c static)
+// browser_mul_3x4: compose a (parent) × b (child).  See aob_loader.c for derivation.
 static void browser_mul_3x4(float out[12], const float a[12], const float b[12])
 {
-    out[0] = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
-    out[1] = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
-    out[2] = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
-    out[3] = a[0]*b[3] + a[1]*b[7] + a[2]*b[11] + a[3];
-    out[4] = a[4]*b[0] + a[5]*b[4] + a[6]*b[8];
-    out[5] = a[4]*b[1] + a[5]*b[5] + a[6]*b[9];
-    out[6] = a[4]*b[2] + a[5]*b[6] + a[6]*b[10];
-    out[7] = a[4]*b[3] + a[5]*b[7] + a[6]*b[11] + a[7];
+    out[0]  = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
+    out[1]  = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
+    out[2]  = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
+    out[4]  = a[4]*b[0] + a[5]*b[4] + a[6]*b[8];
+    out[5]  = a[4]*b[1] + a[5]*b[5] + a[6]*b[9];
+    out[6]  = a[4]*b[2] + a[5]*b[6] + a[6]*b[10];
     out[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];
     out[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];
     out[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
+    out[3]  = a[0]*b[3] + a[1]*b[7] + a[2]*b[11] + a[3];
+    out[7]  = a[4]*b[3] + a[5]*b[7] + a[6]*b[11] + a[7];
     out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
 }
 
@@ -476,6 +481,7 @@ void FUN_8c11eca4(uint32_t *ctx, void (*callback)(uint32_t*))
 static int browser_prev_tab = 0, browser_prev_left = 0, browser_prev_right = 0;
 static int browser_prev_space = 0, browser_prev_r = 0, browser_prev_l = 0, browser_prev_j = 0, browser_prev_b = 0;
 static int browser_prev_p = 0;
+static int browser_prev_f1 = 0;
 static uint32_t browser_gp_prev_buttons = 0;
 static int browser_cam_inited = 0;
 
@@ -627,7 +633,15 @@ static int browser_scene_update(float dt)
             snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[5]); // HERO.AHF
             if (game_ahf_load(load_name)) {
                 g_current_ahf = 5;
-                browser_get_aob("OBJECT\\JACK\\JACKHALFACTION.AOB");
+                AOBModel *jack_model = browser_get_aob("OBJECT\\JACK\\JACKHALFACTION.AOB");
+                if (jack_model) {
+                    /* JACKHALFACTION.AOB bundles every weapon Jack can ever carry as
+                     * submeshes (see AGENTS.md); the real game hides them all via an
+                     * ASB script call this raw inspection path never runs, so without
+                     * this they'd all render at once (the "starburst" look). */
+                    aob_set_surfaces_visible_by_prefix(jack_model, "Wp_", 0);
+                    aob_set_surfaces_visible_by_prefix(jack_model, "WP_", 0);
+                }
                 snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[saved_ahf]);
                 game_ahf_load(load_name);
                 g_current_ahf = saved_ahf;
@@ -653,7 +667,11 @@ static int browser_scene_update(float dt)
         browser_prev_b = 0;
     }
 
-    // P — save screenshot
+    // P — save screenshot (also SIGUSR1, for scripted testing)
+    if (g_save_screenshot_flag) {
+        g_save_screenshot_flag = 0;
+        kmySaveScreenshot("/tmp/hh_shot.ppm");
+    }
     if (g_input.keys[SDL_SCANCODE_P]) {
         if (!browser_prev_p) {
             kmySaveScreenshot("/tmp/hh_shot.ppm");
@@ -661,6 +679,17 @@ static int browser_scene_update(float dt)
         browser_prev_p = 1;
     } else {
         browser_prev_p = 0;
+    }
+
+    // F1 — toggle debug overlay (entity inspector, script trace, draw-call stats)
+    if (g_input.keys[SDL_SCANCODE_F1]) {
+        if (!browser_prev_f1) {
+            debug_overlay_toggle();
+            fprintf(stderr, "[browser] Debug overlay %s\n", debug_overlay_enabled() ? "ON" : "OFF");
+        }
+        browser_prev_f1 = 1;
+    } else {
+        browser_prev_f1 = 0;
     }
 
     int display_count;
@@ -773,6 +802,8 @@ static void browser_post_render_hook(void)
     // --- Bone hierarchy overlay ---
     if (g_show_bones && g_bone_draw_model)
         aob_draw_bones(g_bone_draw_model);
+
+    debug_overlay_draw();
 
     // --- AOB thumbnails in combined-mode grid ---
     if (g_render_mode != RENDER_COMBINED) return;
@@ -955,6 +986,18 @@ static void browser_scene_shutdown(void)
 
 static int level_inited = 0;
 static asb_manager_t g_level_scripts;
+
+/* Screen flash: set by API[143]/API[144] on state transitions */
+static float g_flash_r = 1.0f, g_flash_g = 1.0f, g_flash_b = 1.0f;
+static float g_flash_alpha = 0.0f;   /* current alpha (decays each frame) */
+static float g_flash_decay = 4.0f;   /* alpha units per second */
+
+void level_trigger_flash(float r, float g, float b, float peak, float decay)
+{
+    g_flash_r = r; g_flash_g = g; g_flash_b = b;
+    g_flash_alpha = peak;
+    g_flash_decay = (decay > 0.0f) ? decay : 4.0f;
+}
 static uint32_t level_gp_prev_buttons = 0;
 static int level_prev_space = 0;
 static int level_prev_a = 0;
@@ -968,6 +1011,7 @@ static int level_prev_o = 0;
 static int level_prev_s = 0;
 static int level_prev_p = 0;
 static int level_prev_5 = 0;
+static int level_prev_f1 = 0;
 static int g_show_markers = 0;
 static int level_sound_ch = -1;
 static int level_sound_index = 0;
@@ -1088,24 +1132,39 @@ static void level_frame_camera(Camera *cam)
     float far_plane = dist * 50.0f;
     if (far_plane < 2000.0f) far_plane = 2000.0f;
 
-    /* CAMERA_FOLLOW at steep pitch — camera sits at top_y + dist*sin(pitch),
-       always above the highest geometry (top_y = maxy), so zooming in can
-       never place the camera inside the scene and clip geometry from behind. */
     camera_set_type(cam, CAMERA_FOLLOW);
     camera_set_perspective(cam, 60.0f * 3.14159f / 180.0f, 640.0f/480.0f, 0.1f, far_plane);
-    cam->pitch    = 1.48f;   /* ~85° — near top-down, avoids gimbal lock at π/2 */
-    cam->yaw      = 0.0f;
-    cam->distance = dist;
-    cam->target[0] = cx;
-    cam->target[1] = top_y;  /* look at scene top so camera is always above all geometry */
-    cam->target[2] = cz;
+
+    int player_slot = asb_get_player_slot();
+    if (player_slot >= 0) {
+        /* Third-person: pitch ~45°, target at player's feet, distance ≈ 1500 units */
+        GameObject *player = objman_get(objman_get_global(), player_slot);
+        cam->pitch    = 0.65f;  /* ~37° — slightly above horizon for third-person */
+        cam->yaw      = 0.0f;
+        cam->distance = 2000.0f;
+        cam->target[0] = player ? player->pos[0] : cx;
+        cam->target[1] = player ? player->pos[1] : miny;
+        cam->target[2] = player ? player->pos[2] : cz;
+    } else {
+        /* No player — near-top-down exploration camera */
+        cam->pitch    = 1.48f;
+        cam->yaw      = 0.0f;
+        cam->distance = dist;
+        cam->target[0] = cx;
+        cam->target[1] = top_y;
+        cam->target[2] = cz;
+    }
 }
 
 static void level_reload_scripts(void)
 {
     asb_manager_clear(&g_level_scripts);
     asb_manager_init(&g_level_scripts);
+    asb_set_manager(&g_level_scripts);
     asb_trigger_zones_reset();
+    asb_entity_registry_clear();
+    asb_flags_reset();
+    g_asb_script_spawns = 0;
     int n = game_ahf_entry_count();
     for (int i = 0; i < n; i++) {
         const char *p = game_ahf_entry_path(i);
@@ -1175,18 +1234,21 @@ static int level_spawn_jack(void)
     g_current_ahf = 5;
 
     ObjectManager *mgr = objman_get_global();
-    /* Compute centroid of non-Jack active objects for a reasonable spawn point */
-    float cx = 0, cy = 0, cz = 0;
+    /* Compute spawn point: XZ centroid of non-Jack active objects,
+     * Y = minimum object Y (floor level) rather than centroid (which overshoots). */
+    float cx = 0, cy = 1e30f, cz = 0;
     int valid = 0;
     int cnt = objman_count(mgr);
     for (int i = 0; i < MAX_OBJECTS && i < cnt; i++) {
         GameObject *o = objman_get(mgr, i);
         if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
         if (strcasecmp(o->name, "JackHalfAction") == 0) continue;
-        cx += o->pos[0]; cy += o->pos[1]; cz += o->pos[2];
+        cx += o->pos[0]; cz += o->pos[2];
+        if (o->pos[1] < cy) cy = o->pos[1];
         valid++;
     }
-    if (valid > 0) { cx /= valid; cy /= valid; cz /= valid; }
+    if (valid > 0) { cx /= valid; cz /= valid; }
+    if (cy > 1e29f) cy = 0.0f;
 
     /* Remove old Jack if present */
     for (int i = 0; i < MAX_OBJECTS && i < cnt; i++) {
@@ -1204,6 +1266,23 @@ static int level_spawn_jack(void)
         jack->flags &= ~OBJ_FLAG_STATIC;
         strncpy(jack->name, "JackHalfAction", sizeof(jack->name)-1);
         obj_play_anim(jack, "OBJECT\\JACK\\STAND.AOA", 0);
+        /* Append all remaining OBJECT\JACK\*.AOA from HERO.AHF as named clips */
+        {
+            int nhero = game_ahf_entry_count();
+            for (int hi = 0; hi < nhero; hi++) {
+                const char *hp = game_ahf_entry_path(hi);
+                if (!hp) continue;
+                int hplen = (int)strlen(hp);
+                if (hplen < 5 || strcasecmp(hp + hplen - 4, ".AOA") != 0) continue;
+                if (strncasecmp(hp, "OBJECT\\JACK\\", 12) != 0) continue;
+                const char *hfn = strrchr(hp, '\\');
+                if (!hfn) hfn = hp; else hfn++;
+                if (strcasecmp(hfn, "STAND.AOA") == 0) continue;
+                obj_append_anim_clip(jack, hp);
+            }
+            fprintf(stderr, "[level] Jack clips=%d\n",
+                    jack->anim ? jack->anim->clip_count : 0);
+        }
         for (int si = 0; si < MAX_OBJECTS; si++) {
             if (objman_get(objman_get_global(), si) == jack) {
                 asb_set_player_slot(si);
@@ -1213,6 +1292,21 @@ static int level_spawn_jack(void)
         fprintf(stderr, "[level] Jack slot=%d at (%.1f,%.1f,%.1f)\n",
                 asb_get_player_slot(), cx, cy, cz - 3.0f);
         ok = 1;
+    }
+
+    /* Scan ENEMIES.AHF to populate the API[368] enemy model registry */
+    asb_clear_enemy_models();
+    if (game_ahf_load("AHFDATA_ENEMIES.AHF")) {
+        int ne = game_ahf_entry_count();
+        for (int ei = 0; ei < ne; ei++) {
+            const char *ep = game_ahf_entry_path(ei);
+            if (!ep) continue;
+            int eplen = (int)strlen(ep);
+            if (eplen < 5 || strcasecmp(ep + eplen - 4, ".AOB") != 0) continue;
+            if (strncasecmp(ep, "OBJECT\\ENEMIES\\", 15) != 0) continue;
+            asb_register_enemy_model(ep);
+        }
+        fprintf(stderr, "[level] Scanned ENEMIES.AHF for enemy models\n");
     }
 
     /* Restore level archive */
@@ -1227,6 +1321,9 @@ static int level_spawn_jack(void)
    script NPC placement (API[368]/[371]) that can't run without DC runtime ptrs. */
 static void level_spawn_enemies(void)
 {
+    /* Skip if the action script already spawned enemies via API[368] */
+    if (g_asb_script_spawns > 0) return;
+
     /* First pass: find character model + animation paths in current AHF */
     char aob_path[256] = {0};
     char aoa_path[256] = {0};
@@ -1294,6 +1391,7 @@ static void level_spawn_enemies(void)
 
 static int level_scene_init(void)
 {
+    fprintf(stderr, "[level_scene] init\n");
     kmySetWindowTitle("Headhunter PC [Level Browser]");
 
     // Search all archives for one that contains a real ASW level file
@@ -1354,12 +1452,12 @@ static int level_scene_init(void)
 
     start_ambient_loops();
 
+    /* Spawn Jack first so API[14] returns a valid slot in the single script run,
+     * and so level_spawn_jack() populates the ENEMIES.AHF model registry before
+     * API[368] NPC spawning executes. */
+    level_spawn_jack();
     level_reload_scripts();
-    level_spawn_enemies();  /* NPC placement fallback (DC action script can't run) */
-
-    /* Auto-spawn Jack; re-run scripts so API[14] captures his slot */
-    if (level_spawn_jack() && asb_get_player_slot() >= 0)
-        level_reload_scripts();
+    level_spawn_enemies();  /* PPF fallback — skipped when scripts already spawned NPCs */
 
     // Compute bounding box and frame camera on loaded objects
     camera_init(&g_cam);
@@ -1368,6 +1466,7 @@ static int level_scene_init(void)
     g_cam.target_fov = g_cam.fov_y;
     level_frame_camera(&g_cam);
 
+    signal(SIGUSR1, sig_usr1);
     level_inited = 1;
     return 1;
 }
@@ -1421,6 +1520,7 @@ static int level_scene_update(float dt)
                 if (n <= 0) continue;
                 fprintf(stderr, "[level] Loaded ASW: %s (%d objects)\n", p, n);
                 start_ambient_loops();
+                level_spawn_jack();
                 level_reload_scripts();
                 level_spawn_enemies();
                 level_frame_camera(&g_cam);
@@ -1532,6 +1632,17 @@ static int level_scene_update(float dt)
         level_prev_o = 0;
     }
 
+    // F1 — toggle debug overlay (entity inspector, script trace, draw-call stats)
+    if (g_input.keys[SDL_SCANCODE_F1]) {
+        if (!level_prev_f1) {
+            debug_overlay_toggle();
+            fprintf(stderr, "[level] Debug overlay %s\n", debug_overlay_enabled() ? "ON" : "OFF");
+        }
+        level_prev_f1 = 1;
+    } else {
+        level_prev_f1 = 0;
+    }
+
     // S — play first ADP in current archive (or cycle archives to find one)
     if (g_input.keys[SDL_SCANCODE_S]) {
         if (!level_prev_s) {
@@ -1613,7 +1724,11 @@ static int level_scene_update(float dt)
         level_prev_5 = 0;
     }
 
-    // P — save screenshot
+    // P — save screenshot (also SIGUSR1)
+    if (g_save_screenshot_flag) {
+        g_save_screenshot_flag = 0;
+        kmySaveScreenshot("/tmp/hh_shot.ppm");
+    }
     if (g_input.keys[SDL_SCANCODE_P]) {
         if (!level_prev_p) {
             kmySaveScreenshot("/tmp/hh_shot.ppm");
@@ -1623,20 +1738,75 @@ static int level_scene_update(float dt)
         level_prev_p = 0;
     }
 
-    // Arrow keys + left stick — pan in screen-space XZ
+    /* Arrow keys / WASD + left stick — move player or pan camera.
+     * If a player object is spawned (Jack), move Jack in XZ and lock the
+     * camera target to follow him.  Without Jack, fall back to camera pan. */
     {
-        float pan_speed = g_cam.distance * 1.5f * dt;
-        float sy = sinf(g_cam.yaw), cy = cosf(g_cam.yaw);
-        float fwd_x = -sy, fwd_z = -cy;
-        float rgt_x =  cy, rgt_z = -sy;
-        if (g_input.keys[SDL_SCANCODE_UP])    camera_pan(&g_cam,  fwd_x * pan_speed,  fwd_z * pan_speed);
-        if (g_input.keys[SDL_SCANCODE_DOWN])  camera_pan(&g_cam, -fwd_x * pan_speed, -fwd_z * pan_speed);
-        if (g_input.keys[SDL_SCANCODE_LEFT])  camera_pan(&g_cam, -rgt_x * pan_speed, -rgt_z * pan_speed);
-        if (g_input.keys[SDL_SCANCODE_RIGHT]) camera_pan(&g_cam,  rgt_x * pan_speed,  rgt_z * pan_speed);
-        float lx = g_input.gp_left_x, ly = -g_input.gp_left_y;
-        if (lx != 0.0f || ly != 0.0f)
-            camera_pan(&g_cam, (rgt_x*lx + fwd_x*ly) * pan_speed,
-                               (rgt_z*lx + fwd_z*ly) * pan_speed);
+        static int jack_was_moving = 0;
+        int    player_slot = asb_get_player_slot();
+        GameObject *player = (player_slot >= 0)
+                             ? objman_get(objman_get_global(), player_slot) : NULL;
+
+        float sy = sinf(g_cam.yaw), cy_yaw = cosf(g_cam.yaw);
+        float fwd_x = -sy, fwd_z = -cy_yaw;
+        float rgt_x =  cy_yaw, rgt_z = -sy;
+
+        if (player) {
+            /* Player mode: move Jack at ~500 units/s in camera-forward/right direction */
+            float speed = 500.0f * dt;
+            float dx = 0.0f, dz = 0.0f;
+
+            /* WASD */
+            if (g_input.keys[SDL_SCANCODE_W] || g_input.keys[SDL_SCANCODE_UP])    { dx += fwd_x; dz += fwd_z; }
+            if (g_input.keys[SDL_SCANCODE_S] || g_input.keys[SDL_SCANCODE_DOWN])  { dx -= fwd_x; dz -= fwd_z; }
+            if (g_input.keys[SDL_SCANCODE_A] || g_input.keys[SDL_SCANCODE_LEFT])  { dx -= rgt_x; dz -= rgt_z; }
+            if (g_input.keys[SDL_SCANCODE_D] || g_input.keys[SDL_SCANCODE_RIGHT]) { dx += rgt_x; dz += rgt_z; }
+            float lx = g_input.gp_left_x, ly = -g_input.gp_left_y;
+            if (lx != 0.0f || ly != 0.0f) { dx += rgt_x*lx + fwd_x*ly; dz += rgt_z*lx + fwd_z*ly; }
+
+            int moving = (dx != 0.0f || dz != 0.0f);
+            if (moving) {
+                /* Normalize diagonal movement */
+                float mag = sqrtf(dx*dx + dz*dz);
+                if (mag > 1.0f) { dx /= mag; dz /= mag; }
+                player->pos[0] += dx * speed;
+                player->pos[2] += dz * speed;
+            }
+
+            /* Lock camera target to Jack's XYZ */
+            g_cam.target[0] = player->pos[0];
+            g_cam.target[1] = player->pos[1];
+            g_cam.target[2] = player->pos[2];
+
+            /* Animation: switch between STAND (clip 0) and RUN when movement changes */
+            if (moving != jack_was_moving && player->anim) {
+                if (moving) {
+                    /* Find a RUN clip */
+                    int run_idx = 0;
+                    for (int ci = 0; ci < player->anim->clip_count; ci++) {
+                        if (strncasecmp(player->anim->clips[ci].name, "RUN", 3) == 0 &&
+                            player->anim->clips[ci].name[3] == '\0') {
+                            run_idx = ci; break;
+                        }
+                    }
+                    obj_blend_to_clip(player, run_idx);
+                } else {
+                    obj_blend_to_clip(player, 0); /* STAND */
+                }
+            }
+            jack_was_moving = moving;
+        } else {
+            /* No player object — fall back to camera pan */
+            float pan_speed = g_cam.distance * 1.5f * dt;
+            if (g_input.keys[SDL_SCANCODE_UP])    camera_pan(&g_cam,  fwd_x * pan_speed,  fwd_z * pan_speed);
+            if (g_input.keys[SDL_SCANCODE_DOWN])  camera_pan(&g_cam, -fwd_x * pan_speed, -fwd_z * pan_speed);
+            if (g_input.keys[SDL_SCANCODE_LEFT])  camera_pan(&g_cam, -rgt_x * pan_speed, -rgt_z * pan_speed);
+            if (g_input.keys[SDL_SCANCODE_RIGHT]) camera_pan(&g_cam,  rgt_x * pan_speed,  rgt_z * pan_speed);
+            float lx = g_input.gp_left_x, ly = -g_input.gp_left_y;
+            if (lx != 0.0f || ly != 0.0f)
+                camera_pan(&g_cam, (rgt_x*lx + fwd_x*ly) * pan_speed,
+                                   (rgt_z*lx + fwd_z*ly) * pan_speed);
+        }
     }
 
     // Left mouse drag + right stick — orbit (yaw + pitch around target)
@@ -1679,27 +1849,49 @@ static int level_scene_update(float dt)
         asb_actionpoint_zone_dispatch_events(room_check_pos);
     }
 
-    /* Fire trigger zone events when camera target enters a zone */
+    /* Fire trigger zone events when camera target enters a zone.
+     * Zones registered by the DC engine may be plane/line zones (zero width in one
+     * dimension).  Expand degenerate dimensions so they can actually be entered.
+     * DC always fires event=9; the arg selects the transition (zone 13=outside,
+     * zone 14=inside for the gas-station door). */
     {
         static int in_zone[ASB_MAX_TRIGGER_ZONES] = {0};
+        static float prev_cx = 0.0f;
         float cx = g_cam.target[0], cy = g_cam.target[1], cz = g_cam.target[2];
         for (int zi = 0; zi < g_asb_trigger_zone_count; zi++) {
             AsbTriggerZone *z = &g_asb_trigger_zones[zi];
-            int inside = (cx >= z->min_x && cx <= z->max_x &&
-                          cy >= z->min_y && cy <= z->max_y &&
-                          cz >= z->min_z && cz <= z->max_z);
+            /* Expand zero-width dimensions; treat y=0 zones as ground-plane (ignore Y) */
+            float xmin = z->min_x, xmax = z->max_x;
+            float ymin = z->min_y, ymax = z->max_y;
+            float zmin = z->min_z, zmax = z->max_z;
+            if (xmax - xmin < 1.0f) { xmin -= 200.0f; xmax += 200.0f; }
+            if (ymax - ymin < 1.0f) { ymin = -1e6f;   ymax = 1e6f; }
+            if (zmax - zmin < 1.0f) { zmin -= 200.0f; zmax += 200.0f; }
+            int inside = (cx >= xmin && cx <= xmax &&
+                          cy >= ymin && cy <= ymax &&
+                          cz >= zmin && cz <= zmax);
             if (inside && !in_zone[zi]) {
-                /* Placeholder: DC engine maps zone→event+arg via an internal table.
-                   Fire event=9/arg0=14 (enter-inside) for testing the dispatch chain. */
-                fprintf(stderr, "[level] entered zone[%d] '%s' → event=9/arg0=14\n", zi,
-                        (z->label && *z->label) ? z->label : "(null)");
-                asb_manager_dispatch_all(&g_level_scripts, 9, 14, 0);
+                /* Determine zone arg from crossing direction:
+                 * For a plane-zone at x=thresh (min_x==max_x), crossing from
+                 * high x to low x enters the interior (arg0=14); the reverse exits (arg0=13). */
+                int arg0 = 14;
+                if (z->max_x - z->min_x < 1.0f) {
+                    float thresh = z->min_x;
+                    if (prev_cx > thresh && cx <= thresh) arg0 = 14;
+                    else if (prev_cx < thresh && cx >= thresh) arg0 = 13;
+                }
+                fprintf(stderr, "[level] entered zone[%d] '%s' → event=9/arg0=%d\n", zi,
+                        (z->label && *z->label) ? z->label : "(null)", arg0);
+                asb_manager_dispatch_all(&g_level_scripts, 9, arg0, 0);
             }
             in_zone[zi] = inside;
         }
+        prev_cx = cx;
     }
 
-    asb_manager_dispatch_all(&g_level_scripts, 0 /* EVENT_UPDATE */, 0, 0);
+    /* zone_state=1 once trigger zones are registered: activates NPC animation block */
+    int zone_state = (g_asb_trigger_zone_count > 0) ? 1 : 0;
+    asb_manager_dispatch_all(&g_level_scripts, 0 /* EVENT_UPDATE */, zone_state, 0);
     asb_manager_execute_all(&g_level_scripts);
     return 1;
 }
@@ -1736,11 +1928,40 @@ static void level_post_render_hook(void)
     render_bspg_geometry();   /* solid level mesh — always visible */
     render_bspg_collision();  /* wireframe overlay — toggle with C key */
     render_object_markers();  /* position dots for non-geometry objects — O key */
+
+    /* Full-screen flash overlay for state transitions (API[143]/[144]) */
+    if (g_flash_alpha > 0.01f) {
+        float a = g_flash_alpha < 1.0f ? g_flash_alpha : 1.0f;
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_LIGHTING);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+        glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+        glDisable(GL_TEXTURE_2D);
+        glBegin(GL_QUADS);
+            glColor4f(g_flash_r, g_flash_g, g_flash_b, a);
+            glVertex2f(-1.0f, -1.0f); glVertex2f(1.0f, -1.0f);
+            glVertex2f( 1.0f,  1.0f); glVertex2f(-1.0f, 1.0f);
+        glEnd();
+        glMatrixMode(GL_PROJECTION); glPopMatrix();
+        glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+        glEnable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+    }
+
+    debug_overlay_draw();
 }
 
 static void level_scene_render(void)
 {
-    camera_update(&g_cam, kmyGetDeltaTime());
+    float dt = kmyGetDeltaTime();
+    if (g_flash_alpha > 0.0f) {
+        g_flash_alpha -= g_flash_decay * dt;
+        if (g_flash_alpha < 0.0f) g_flash_alpha = 0.0f;
+    }
+
+    camera_update(&g_cam, dt);
     camera_apply(&g_cam);
 
     /* Update OpenAL listener — follows the camera by default, or a
@@ -1782,6 +2003,11 @@ int game_main_loop_tick(void)
 {
     // One-time init
     if (!g_scene_inited) {
+        /* Was only registered in level_scene_init(), so SIGUSR1 (the P-key
+         * screenshot's scripted-testing equivalent) fell back to its default
+         * disposition (terminate the process) whenever the browser scene was
+         * active instead of the level scene. Register it once here instead. */
+        signal(SIGUSR1, sig_usr1);
         g_current_ahf = g_config.ahf_index;
         if (g_current_ahf < 0 || g_current_ahf >= g_ahf_count) g_current_ahf = 0;
 
@@ -1804,6 +2030,7 @@ int game_main_loop_tick(void)
         scene_set(g_config.starting_scene == 0 ? SCENE_BROWSER : SCENE_LEVEL);
         g_scene_inited = 1;
         g_running = 1;
+
     }
 
     if (!g_running) return 0;

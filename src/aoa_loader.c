@@ -435,6 +435,23 @@ int aoa_parse(const char *path, AoaAnim *out_anim)
                 }
                 AoaClip *clip = &out_anim->clips[out_anim->clip_count];
                 memset(clip, 0, sizeof(*clip));
+                /* Clip name: basename of path without extension, upper-cased.
+                 * Enables API[25] to find clips by name ("STAND", "CROUCH_WALK", etc.). */
+                {
+                    const char *bn = strrchr(path, '\\');
+                    if (!bn) bn = strrchr(path, '/');
+                    if (!bn) bn = path; else bn++;
+                    int ci = 0;
+                    for (; *bn && *bn != '.' && ci < 63; bn++, ci++)
+                        clip->name[ci] = (*bn >= 'a' && *bn <= 'z') ? *bn - 32 : *bn;
+                    clip->name[ci] = '\0';
+                    /* Disambiguate multiple clips in one AOA by appending index */
+                    if (out_anim->clip_count > 0) {
+                        char suffix[8];
+                        snprintf(suffix, sizeof(suffix), "_%d", out_anim->clip_count);
+                        strncat(clip->name, suffix, 63 - strlen(clip->name));
+                    }
+                }
                 clip->bone_count = bone_count;
                 clip->frame_count = frame_count;
                 clip->fps = fps;
@@ -463,6 +480,60 @@ int aoa_parse(const char *path, AoaAnim *out_anim)
 
 done:
     return out_anim->clip_count > 0 ? 0 : -5;
+}
+
+/* Append a single AOA (or IANI) file as one new clip into an existing AoaAnim.
+ * The clip name is derived from the file basename (uppercase, no extension).
+ * Returns 0 on success, negative on failure. */
+int aoa_append_clip_from_path(AoaAnim *anim, const char *path)
+{
+    if (!anim || !path) return -1;
+
+    /* Parse the file into a temporary AoaAnim */
+    AoaAnim tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    int ret = aoa_parse(path, &tmp);
+    if (ret != 0) {
+        /* Fall back to IANI single-clip format */
+        AoaClip single;
+        memset(&single, 0, sizeof(single));
+        if (aoa_parse_iani(path, &single) != 0)
+            return -2;
+        tmp.clips = (AoaClip *)malloc(sizeof(AoaClip));
+        if (!tmp.clips) {
+            aoa_clip_free(&single);
+            return -3;
+        }
+        memcpy(tmp.clips, &single, sizeof(AoaClip));
+        tmp.clip_count = 1;
+    }
+    if (tmp.clip_count == 0) { free(tmp.clips); return -4; }
+
+    /* Derive clip name from the file path basename for the first (and usually
+     * only) clip added — subsequent clips in a multi-ANIM AOA already carry
+     * their names from aoa_parse(). */
+    {
+        const char *bn = strrchr(path, '\\');
+        if (!bn) bn = strrchr(path, '/');
+        if (!bn) bn = path; else bn++;
+        int ci = 0;
+        for (; *bn && *bn != '.' && ci < 63; bn++, ci++)
+            tmp.clips[0].name[ci] = (*bn >= 'a' && *bn <= 'z') ? *bn - 32 : *bn;
+        tmp.clips[0].name[ci] = '\0';
+    }
+
+    /* Extend anim->clips array and shallow-copy all clips from tmp */
+    AoaClip *nc = (AoaClip *)realloc(anim->clips,
+                      (anim->clip_count + tmp.clip_count) * sizeof(AoaClip));
+    if (!nc) { free(tmp.clips); return -5; }
+    anim->clips = nc;
+    for (int i = 0; i < tmp.clip_count; i++)
+        memcpy(&anim->clips[anim->clip_count + i], &tmp.clips[i], sizeof(AoaClip));
+    anim->clip_count += tmp.clip_count;
+
+    /* Free only the array — clip internals (keyframes, root_pos) now owned by anim */
+    free(tmp.clips);
+    return 0;
 }
 
 // ─── cleanup ────────────────────────────────────────────────────────────

@@ -1170,23 +1170,27 @@ int asw_load(const char *path, ObjectManager *mgr)
 
         case TAG_SUNL: {
             /* Sun lighting section: SUNL(0) LGTS(28) NAME SUN_(0) NOPO(24).
-               LGTS payload: u16+u8+u8 header, float[3] diffuse, float[3] ambient.
-               NOPO payload: float[3] sun direction + float[3] unknown. */
+               LGTS payload: u16+u8+u8 header, float[3] diffuse, float[3] trailing triple.
+               The trailing triple was briefly applied as GL_LIGHT_MODEL_AMBIENT
+               (kmySetLightAmbient) but reads as all-zero on real level data
+               (confirmed via debug instrumentation on S48_HQ_2's LGTS tag: (0,0,0)),
+               which zeroes the previously-safe default ambient
+               ({0.30,0.30,0.33}) and blacks out any surface not directly hit by
+               the single directional diffuse light -- a scene-wide regression.
+               Reverted to only reading diffuse, matching the original, more
+               cautious interpretation; the trailing triple's real meaning
+               (fog colour? unused padding?) is unconfirmed. */
             int sp = offset;
             while (sp + 4 <= file_size) {
                 uint32_t stag;
                 memcpy(&stag, data + sp, 4); sp += 4;
                 if (stag == TAG_LGTS) {
                     if (sp + 28 <= file_size) {
-                        float lr, lg, lb, ar, ag, ab;
+                        float lr, lg, lb;
                         memcpy(&lr, data + sp + 4,  4);
                         memcpy(&lg, data + sp + 8,  4);
                         memcpy(&lb, data + sp + 12, 4);
-                        memcpy(&ar, data + sp + 16, 4);
-                        memcpy(&ag, data + sp + 20, 4);
-                        memcpy(&ab, data + sp + 24, 4);
                         kmySetLightDiffuse(lr, lg, lb, 1.0f);
-                        kmySetLightAmbient(ar, ag, ab, 1.0f);
                         sp += 28;
                     } else break;
                 } else if (stag == TAG_NAME) {

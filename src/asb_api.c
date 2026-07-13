@@ -5485,12 +5485,21 @@ static void api_427(asb_script_t *s)   /* [427] FUN_8c028160 */
     asb_push_int(s, 0);
 }
 
-static void api_428(asb_script_t *s)   /* [428] FUN_8c028188 */
+static void api_428(asb_script_t *s)   /* [428] parse_int_string(str_ref) -> int — FUN_8c028188 -> FUN_8c1248e0 */
 {
-    /* DC: pops 1 ref, forwards it to an untraced FUN_8c1248e0, pushes 1
-     * int result. Ground-truthed via FUN_8c028188. Pop the ref and push
-     * a 0 sentinel (previous stub did neither — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 1 ref (str_ref), forwards it to FUN_8c1248e0 as
+     * `FUN_8c1248e0(str_ref, NULL, 0)` — this is a from-scratch
+     * reimplementation of the C standard library's **`strtol`**: skips
+     * leading whitespace, handles an optional `+`/`-` sign, auto-detects
+     * base from a `0x`/`0` prefix (base argument `0`), accumulates
+     * digits with overflow detection (clamping to `INT_MIN`/`INT_MAX`
+     * and setting an errno-style global, `_DAT_8c30fa50`, on overflow),
+     * and optionally consumes a trailing `u`/`l`/`ul`/`lu` integer-
+     * literal suffix. A generic string-to-integer parser, not a game-
+     * specific system — likely used to parse numeric values out of
+     * script/config text. Pushes 1 int result. Ground-truthed via
+     * FUN_8c028188 -> FUN_8c1248e0. Pop the ref and push a 0 sentinel
+     * (previous stub did neither — same bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_push_int(s, 0);
 }

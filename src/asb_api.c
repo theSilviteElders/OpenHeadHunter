@@ -2511,21 +2511,40 @@ static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04 */
     asb_pop_float(s);
 }
 
-static void api_167(asb_script_t *s)   /* [167] FUN_8c023f9c */
+static void api_167(asb_script_t *s)   /* [167] add_pooled_effect(9 floats) -> handle (tentative) — FUN_8c023f9c -> FUN_8c071af8 */
 {
-    /* DC: pops 9 floats, forwards a computed buffer to an untraced
-     * FUN_8c071af8, pushes 1 int result. Ground-truthed via
-     * FUN_8c023f9c. Pop the 9 values and push a 0 sentinel (previous
-     * stub did neither — same bug class as API[397] etc.). */
+    /* DC: pops 9 floats, packs them into a 0x28-byte record, forwards it
+     * to FUN_8c071af8 — the **add/enqueue** call for a confirmed generic
+     * pooled-record system (max 100 concurrent entries, `DAT_8c14b430`
+     * live count, `DAT_8c14b434` monotonic ID counter returned as the
+     * handle). Sibling functions establish the full picture: `FUN_8c071
+     * c98` inits the pool with a default colour `0xa0a0a0` (light grey)
+     * and 2 auxiliary tables (30 and 129 entries); `FUN_8c071a18` ticks
+     * every live entry per-frame; `FUN_8c071a00` is an "is pool non-
+     * empty" check; `API[168]`/`remove_pooled_effect` below is the
+     * remove call. 9 floats (plausibly 2 points + a colour, or similar)
+     * and a default grey colour read as a generic **line/trail/marker
+     * visual-effect pool** (candidates: bullet tracers, debug/gizmo
+     * lines) — not confirmed by any string, hence tentative. Pushes 1
+     * int result. Ground-truthed via FUN_8c023f9c -> FUN_8c071af8 ->
+     * FUN_8c071c98/FUN_8c071a18/FUN_8c071a00. Pop the 9 values and push
+     * a 0 sentinel (previous stub did neither — same bug class as
+     * API[397] etc.); no such pool exists on this port. */
     for (int i = 0; i < 9; i++) asb_pop_float(s);
     asb_push_int(s, 0);
 }
 
-static void api_168(asb_script_t *s)   /* [168] FUN_8c024038 */
+static void api_168(asb_script_t *s)   /* [168] remove_pooled_effect(handle) (tentative) — FUN_8c024038 -> FUN_8c071b78 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c071b78, no
-     * return value. Ground-truthed via FUN_8c024038. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (handle), forwards it to FUN_8c071b78 — the
+     * **remove** call for the same pooled-record system `API[167]`/
+     * `add_pooled_effect` enqueues into: finds the entry whose stored
+     * handle/ID matches, shifts every later entry down to fill the gap
+     * (compacting both the record array and its parallel ID array), and
+     * decrements the live count. No return value. Ground-truthed via
+     * FUN_8c024038 -> FUN_8c071b78. Pop the value (previous stub popped
+     * nothing — same bug class as API[397] etc.); no such pool exists
+     * on this port. */
     asb_pop_int(s);
 }
 

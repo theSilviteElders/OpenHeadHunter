@@ -4110,12 +4110,24 @@ static void api_326(asb_script_t *s)   /* [326] FUN_8c026ea0 */
     (void)s;
 }
 
-static void api_327(asb_script_t *s)   /* [327] FUN_8c027094 */
+static void api_327(asb_script_t *s)   /* [327] show_multiline_message(text_ref) -> line_count — FUN_8c027094 -> FUN_8c0c83b8 -> FUN_8c0c8130 */
 {
-    /* DC: pops 1 ref, forwards it to an untraced FUN_8c0c83b8, pushes 1
-     * int result. Ground-truthed via FUN_8c027094. Pop the ref and push
-     * a 0 sentinel (previous stub did neither — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 1 ref (text_ref), forwards it to FUN_8c0c8130 (via a thin
+     * wrapper resetting `_DAT_8c270b40 = 0`, likely a "selected line"
+     * index). FUN_8c0c8130 splits `text_ref` on `:` delimiters into up to
+     * 150 (0x96) segments/lines, measures each segment's pixel width via
+     * the confirmed `Font_Estile` font resource (`FUN_8c0e9ab4`), tracks
+     * the max width and total box height for auto-sizing, saves/restores
+     * the scene-transition state around a fixed **mode 8** (via the
+     * confirmed `FUN_8c073870`/`FUN_8c073980` transition dispatcher —
+     * same family as the `API[147]` camera-queue and `API[477]` special-
+     * interaction-mode calls, each with their own fixed mode), and
+     * returns the resulting line count. Reads as **"show a colon-
+     * delimited multi-line message box, auto-sized to its content"**.
+     * Ground-truthed via FUN_8c027094 -> FUN_8c0c83b8 -> FUN_8c0c8130.
+     * No message-box system exists on this port, so this stays a no-op.
+     * Pop the ref and push a 0 sentinel (previous stub did neither —
+     * same bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_push_int(s, 0);
 }

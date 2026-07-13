@@ -3631,24 +3631,35 @@ static void api_273(asb_script_t *s)   /* [273] FUN_8c0261a8  test_flag */
     asb_push_int(s, (g_asb_flags[flag_id] >> bit_idx) & 1);
 }
 
-static void api_274(asb_script_t *s)   /* [274] FUN_8c0261e4 */
+static void api_274(asb_script_t *s)   /* [274] get_numbered_flag(id) -> value — FUN_8c0261e4 -> FUN_8c07107e */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c07107e, pushes the
-     * char result back as an int. Ground-truthed via FUN_8c0261e4. Pop/push
-     * shape already correct (push_ref(NULL) is bit-identical to
-     * push_int(0) on this port's union stack slots); switched to
-     * push_int for type clarity since the real value is an int, not a
-     * pointer. FUN_8c07107e's effect not implemented, so this always
-     * reports 0. */
+    /* DC: pops 1 int (id), forwards it to FUN_8c07107e — a plain byte
+     * read from a fixed-base flag-value table (`id + -0x73dc8e68`),
+     * confirmed as the raw get/set counterpart of `API[275]`/
+     * `set_numbered_flag` below (same table), distinct from the bit-level
+     * `API[509]`/`get_flag_bit`/`API[510]`/`set_flag_bit` pair which
+     * treats each entry as a 32-bit bitmask rather than a scalar value.
+     * Pushes the char result back as an int. Ground-truthed via
+     * FUN_8c0261e4 -> FUN_8c07107e. Pop/push shape already correct
+     * (push_ref(NULL) is bit-identical to push_int(0) on this port's
+     * union stack slots); switched to push_int for type clarity since the
+     * real value is an int, not a pointer. FUN_8c07107e's effect not
+     * implemented, so this always reports 0. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
 
-static void api_275(asb_script_t *s)   /* [275] FUN_8c026218 */
+static void api_275(asb_script_t *s)   /* [275] set_numbered_flag(id, value) — FUN_8c026218 -> FUN_8c071064 */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c071064, no
-     * return value. Ground-truthed via FUN_8c026218. Pop shape already
-     * correct; FUN_8c071064's effect not implemented. */
+    /* DC: pops 2 ints (value, id), forwards them to FUN_8c071064 — a
+     * plain byte write to the same fixed-base flag-value table
+     * `API[274]`/`get_numbered_flag` reads from (`id + -0x73dc8e68`),
+     * confirmed as its raw set counterpart (this table is also read-
+     * modify-written a bit at a time by `API[509]`/`[510]`'s bit-level
+     * pair, so this is a "set the whole byte" operation vs. "set one
+     * bit"). No return value. Ground-truthed via FUN_8c026218 ->
+     * FUN_8c071064. Pop shape already correct; FUN_8c071064's effect not
+     * implemented (this scalar-flag table isn't modeled on this port). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -4022,30 +4033,43 @@ static void api_315(asb_script_t *s)   /* [315] FUN_8c026c3c */
     asb_push_int(s, 0);
 }
 
-static void api_316(asb_script_t *s)   /* [316] FUN_8c026c70 */
+static void api_316(asb_script_t *s)   /* [316] set_boss_sequence_flag(index) — FUN_8c026c70 -> FUN_8c08f1cc -> FUN_8c070f98 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c08f1cc (same
-     * `0x8c08fxxx` cluster), no return value. Ground-truthed via
-     * FUN_8c026c70. Pop the value (previous stub popped nothing — same
-     * bug class as API[397] etc.). */
+    /* DC: pops 1 int (index), forwards it to FUN_8c08f1cc, a thin call
+     * into the confirmed generic bitfield array `FUN_8c070f98(bank,
+     * index, set)` with a fixed bank of `0x80` and `set=1` — same
+     * `0x8c08fxxx` boss-defeated-banner/credits-sequence-adjacent cluster
+     * as API[307]/[308] above. `API[317]`/`[318]` below are this same
+     * bank's clear/test counterparts. No return value. Ground-truthed
+     * via FUN_8c026c70 -> FUN_8c08f1cc -> FUN_8c070f98. Pop the value
+     * (previous stub popped nothing — same bug class as API[397] etc.);
+     * that boss/credits-sequence system isn't modeled on this port. */
     asb_pop_int(s);
 }
 
-static void api_317(asb_script_t *s)   /* [317] FUN_8c026c98 */
+static void api_317(asb_script_t *s)   /* [317] clear_boss_sequence_flag(index) — FUN_8c026c98 -> FUN_8c08f1ee -> FUN_8c070f98 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c08f1ee (same
-     * `0x8c08fxxx` cluster), no return value. Ground-truthed via
-     * FUN_8c026c98. Pop the value (previous stub popped nothing — same
-     * bug class as API[397] etc.). */
+    /* DC: pops 1 int (index), forwards it to FUN_8c08f1ee — the exact
+     * same `FUN_8c070f98(0x80, index, set)` call as API[316] above, but
+     * with `set=0` — its clear counterpart. No return value.
+     * Ground-truthed via FUN_8c026c98 -> FUN_8c08f1ee -> FUN_8c070f98.
+     * Pop the value (previous stub popped nothing — same bug class as
+     * API[397] etc.); that boss/credits-sequence system isn't modeled on
+     * this port. */
     asb_pop_int(s);
 }
 
-static void api_318(asb_script_t *s)   /* [318] FUN_8c026cc0 */
+static void api_318(asb_script_t *s)   /* [318] test_boss_sequence_flag(index) -> bool — FUN_8c026cc0 -> FUN_8c08f218 -> FUN_8c07100c */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c08f218 (same
-     * `0x8c08fxxx` cluster), pushes 1 int result. Ground-truthed via
-     * FUN_8c026cc0. Pop the value and push a 0 sentinel (previous stub
-     * did neither — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (index), forwards it to FUN_8c08f218, a thin call
+     * into the confirmed generic bitfield-array getter `FUN_8c07100c
+     * (0x80, index)` — the read counterpart of `API[316]`/`[317]`'s
+     * same fixed bank `0x80`, same `0x8c08fxxx` boss-defeated-banner/
+     * credits-sequence-adjacent cluster. Pushes the bool result.
+     * Ground-truthed via FUN_8c026cc0 -> FUN_8c08f218 -> FUN_8c07100c.
+     * Pop the value and push a 0 sentinel (previous stub did neither —
+     * same bug class as API[397] etc.); that boss/credits-sequence
+     * system isn't modeled on this port. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }

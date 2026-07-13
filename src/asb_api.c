@@ -3131,12 +3131,23 @@ static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  set_active_menu_na
     asb_pop_ref(s);
 }
 
-static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94 */
+static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94  transition_to_menu */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c095274 (address-adjacent
-     * to the ContinueMenu/MAINMENU cluster below). Ground-truthed via
-     * FUN_8c025f94. Correct empty shape already. */
+    /* Completing a trace left "untraced": FUN_8c095274 is a menu-
+     * transition cleanup/setup routine, branching on the current menu
+     * mode (via the same FUN_8c073980 mode-read helper used by
+     * cutscene_op/API[438]): mode 5 tears down an active-game-session
+     * context, mode 6 does an alternate cleanup path; both then fall
+     * through a shared tail that resets several subsystems and
+     * unconditionally loads "AHFDATA_HighPoly.ahf" (likely menu
+     * character-portrait/background assets) plus a handful of other
+     * calls. Address-adjacent to the already-documented ContinueMenu/
+     * MAINMENU cluster (API[229]/[232]/[233]). Exact DC name not
+     * confirmed, "transition_to_menu" is a functional description, not
+     * asserted verbatim. Ground-truthed via FUN_8c025f94/FUN_8c095274.
+     * Takes no VM operand, forwards the calling script's own pointer.
+     * No menu system exists on this port, so this stays a no-op
+     * (already had the correct empty shape). */
     (void)s;
 }
 

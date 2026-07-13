@@ -2254,30 +2254,62 @@ static void api_146(asb_script_t *s)   /* [146] FUN_8c0239ec */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_147(asb_script_t *s)   /* [147] FUN_8c023a40 */
+static void api_147(asb_script_t *s)   /* [147] init_camera_transition_queue — FUN_8c023a40 -> FUN_8c0375c4 */
 {
     /* DC: takes no VM operand — forwards the calling script's own pointer
-     * straight into an untraced FUN_8c0375c4, no return value. Ground-
-     * truthed via FUN_8c023a40. Correct empty shape already. */
+     * into FUN_8c0375c4, which lazily arena-allocates a singleton 0x244-
+     * byte struct (`_DAT_8c2055d4`) on first call and zeroes its state
+     * fields (active flag, queue head/tail, entry count) on every call.
+     * Ground-truthed this session as the **head of a queued camera-
+     * transition/switch system**: `_DAT_8c2055d4[5..]` holds a FIFO of
+     * 0x1c-byte entries (camera id/mode + optional target vec3 pair +
+     * duration), drained one at a time per-frame by FUN_8c0376d2 (an
+     * internal tick, not itself CALL_API-facing) via either
+     * FUN_8c037520/`activate_camera(id)` (instant switch) or
+     * FUN_8c03745c (switch + set target vectors) — both of which funnel
+     * into FUN_8c032a72, which validates the camera index against a
+     * table and hard-errors `"No such camera %d"` if invalid, then
+     * dispatches to one of several camera-type-specific setup functions
+     * based on flag bits on the camera record. `API[148]`/`[149]` below
+     * are this queue's enqueue/cancel counterparts. No return value.
+     * Ground-truthed via FUN_8c023a40 -> FUN_8c0375c4 -> FUN_8c0376d2/
+     * FUN_8c037520/FUN_8c037620/FUN_8c032a72. No queued-camera-transition
+     * system exists on this port, so this stays a no-op. Correct empty
+     * shape already. */
     (void)s;
 }
 
-static void api_148(asb_script_t *s)   /* [148] FUN_8c023a58 */
+static void api_148(asb_script_t *s)   /* [148] queue_camera_transition(vec_a, vec_b, camera_id, extra) (tentative field mapping) — FUN_8c023a58 -> FUN_8c037620 */
 {
-    /* DC: pops 4 floats then 2 ints (6 total), forwards them to an
-     * untraced FUN_8c037620, no return value. Ground-truthed via
-     * FUN_8c023a58. Pop the correct shape (previous stub popped nothing —
-     * same bug class as API[397] etc.); FUN_8c037620's effect not
-     * implemented. */
+    /* DC: pops 4 floats then 2 ints (6 total), forwards them to
+     * FUN_8c037620 — the **enqueue** call for API[147]'s camera-
+     * transition FIFO: appends a new 0x1c-byte entry (camera id/mode,
+     * a flag distinguishing "instant switch" from "switch + set target"
+     * — set when all 4 popped floats are exactly 0 — and the target
+     * vec3 pair otherwise) to `_DAT_8c2055d4`'s queue, incrementing its
+     * entry count. Exact per-field mapping of the 6 popped values onto
+     * FUN_8c037620's 4-float/1-int/1-float decompiled signature is
+     * uncertain (SH4 paired-single register packing noise), hence
+     * "tentative" — but the queue-append structure itself is solid.
+     * No return value. Ground-truthed via FUN_8c023a58 -> FUN_8c037620.
+     * Pop the correct shape (previous stub popped nothing — same bug
+     * class as API[397] etc.); no queue system exists on this port, so
+     * FUN_8c037620's effect isn't implemented. */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_149(asb_script_t *s)   /* [149] FUN_8c023ac0 */
+static void api_149(asb_script_t *s)   /* [149] cancel_camera_transition_queue — FUN_8c023ac0 -> FUN_8c0377dc */
 {
     /* DC: takes no VM operand — forwards the calling script's own pointer
-     * straight into an untraced FUN_8c0377dc, no return value. Ground-
-     * truthed via FUN_8c023ac0. Correct empty shape already. */
+     * into FUN_8c0377dc, API[147]'s **cancel** counterpart: if the queue
+     * is active (`*_DAT_8c2055d4 != 0`), immediately activates the saved
+     * "default" camera (`FUN_8c037520(_DAT_8c2055d4[3])`) instead of
+     * whatever transition was in flight, then resets the queue's state
+     * fields to empty — same struct/subsystem as API[147]/[148]. No
+     * return value. Ground-truthed via FUN_8c023ac0 -> FUN_8c0377dc.
+     * No queued-camera-transition system exists on this port, so this
+     * stays a no-op. Correct empty shape already. */
     (void)s;
 }
 

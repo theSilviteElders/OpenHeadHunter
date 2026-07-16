@@ -403,7 +403,7 @@ A standalone binary **container** format (own `.agd` extension), loaded from `He
 |-----|-----------|--------|
 | `GADA` | (container magic itself) | n/a |
 | `PATH` | `FUN_8c0c25a8` | **Fully decoded** — patrol-path navigation graph, see below |
-| `CAMS` | `FUN_8c0c2006` | Identified, not traced — almost certainly per-level scripted camera placement data |
+| `CAMS` | `FUN_8c0c2006` | **Traced — structurally decoded, major cross-thread finding, see below** |
 | `DOOR` | `FUN_8c0c1c10` | **Fully decoded** — see below |
 | `ITEM` | `FUN_8c0c19d0` | **Fully decoded** — see below |
 | `LOAT` | `FUN_8c0c1864` | **Fully decoded** — "look-at" points, see below (real tag name confirmed via its own `"ERROR: Version mismatch of lookat format!"` string) |
@@ -541,4 +541,29 @@ point_count × 12-byte record read directly from file, plus per-point load-time 
 
 Real tag name confirmed via its own error string (`"ERROR: Version mismatch of lookat format!"`), not guessed from context. Per-point load-time processing mirrors `ITEM`'s license-check pattern but against different flag-id constants (`0x40` then `0x30`, vs. `ITEM`'s `0x50`) via the same `FUN_8c07100c`/`FUN_8c070f98` check/set primitives — likely marking each look-at point's own unlock or already-seen state rather than gating visibility. Each point is registered into a live per-point table via `FUN_8c07b9e8`, not traced further. Purpose (camera focus targets? NPC gaze cues?) not confirmed.
 
-**Not implemented, not fully decoded**: `CAMS` sub-parser (274 lines, not read this pass) is the only remaining untraced `GADA` sub-tag; `DOOR`'s conditional field and `DYNO`'s two vec3 blocks aren't confirmed byte-for-byte; the `PATH` per-point `link` array's addressing scheme, `ITEM`'s exact `placement_class` semantics, and `LOAT`'s exact purpose are all unconfirmed. No PC-port loader exists yet for any sub-section. Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`, untraced), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`), `FUN_8c0c1864` (`LOAT`), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced), `FUN_8c07100c`/`FUN_8c070f98` (generic unlock-flag check/set primitives) — Ghidra, `1ST_READ.BIN`.
+### `CAMS` — scripted camera placement (`FUN_8c0c2006`) — closes a previously-open mystery from the "Third-person follow camera" investigation
+
+```
+char[4]     "VERS"
+char[4]     "0003"        -- note: version "0003", not "0002" like every other GADA sub-tag
+                              (hard error: "Version mismatch of camera format!")
+uint16 LE   camera_count
+camera_count × 120-byte (30×4) fixed record, read in this exact order:
+  block A: 3× float32 LE   (likely pos, based on being paired with block B into a setter call)
+  block B: 3× float32 LE   (likely target/look-at, same reasoning)
+  int32 LE    mode          -- passed straight into FUN_8c0326fc(slot, mode): the ALREADY-DOCUMENTED
+                                 real camera constructor (`API[124]`/create_camera, 15-mode 0-14
+                                 enum, see todo.md's "Third-person follow camera" row)
+  int32 LE    slot_id       -- read from file, incremented by 1 and passed as FUN_8c0326fc's slot arg
+  22 more int32/float32 LE fields -- read but not decoded; mode-specific parameters consumed by the
+                                 already-documented FUN_8c033xxx mode-handler cluster (FUN_8c033104
+                                 pos/target setter, FUN_8c033244/FUN_8c0336c4/FUN_8c0338dc/FUN_8c033660/
+                                 FUN_8c03377c/FUN_8c0337e8/FUN_8c033844/FUN_8c033724, all already named
+                                 in todo.md's camera Follow-ups 1-3) plus 2 direct writes into the
+                                 camera struct's own FOV-related fields (+0x16c/+0x170/+0x174, matching
+                                 the already-documented active-camera parameter cache block)
+```
+
+**This closes a real, previously-flagged mystery from earlier in this session's camera investigation.** `todo.md`'s "Third-person follow camera" row (Follow-up 1) had established that `API[124]`/`create_camera` (`FUN_8c0326fc`) — a rich 15-mode camera constructor — is **never called by any of the 297 real `.ASB` scripts** in the asset corpus, and concluded the mode system "has no confirmed live user in the available data." **That conclusion was correct but incomplete**: `FUN_8c0326fc` isn't ASB-script-driven at all — it's driven directly by this `CAMS` level-data file, loaded once per room alongside `PATH`/`DOOR`/`ITEM`/`LOAT`/`DYNO`. The mode-branching logic (checks against `slot_id == 2/4/7/8`, gating extra setup including a `"Hero must be created before cameras are loaded!"` hard error for player-relative modes) reuses the exact `FUN_8c033xxx` handler cluster already reverse-engineered in that investigation's Follow-ups. This makes the 15-mode camera system a real, live, data-driven feature after all — just fed by level data rather than scripts, and still not ported (same blocker as before: the big mode handlers are hundreds of lines each of FPU-mangled decompile).
+
+**Not implemented, not fully decoded**: the 22 undecoded per-record fields, `DOOR`'s conditional field and `DYNO`'s two vec3 blocks, the `PATH` per-point `link` array's addressing scheme, `ITEM`'s exact `placement_class` semantics, and `LOAT`'s exact purpose are all unconfirmed. No PC-port loader exists yet for any sub-section. Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`), `FUN_8c0c1864` (`LOAT`), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced), `FUN_8c07100c`/`FUN_8c070f98` (generic unlock-flag check/set primitives) — Ghidra, `1ST_READ.BIN`.

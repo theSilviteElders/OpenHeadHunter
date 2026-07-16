@@ -3063,8 +3063,32 @@ static void api_205(asb_script_t *s)   /* [205] FUN_8c024a3c  configure_enemy_ty
     for (int i = 0; i < 6; i++) asb_pop_int(s);
 }
 
-static void api_206(asb_script_t *s)   /* [206] FUN_8c024ad8 */
+static void api_206(asb_script_t *s)   /* [206] trigger_player_hazard_check(a, b, c, type_mask) (tentative) — FUN_8c024ad8 -> FUN_8c06ffbc */
 {
+    /* DC: pops 1 int, 6 floats, then 1 int (type_mask), forwards them to
+     * FUN_8c06ffbc, which dispatches by bit on type_mask to up to 3
+     * sibling functions: bit 0x1 -> FUN_8c06fb7c (confirmed: raycasts
+     * via FUN_8c046e96 and, on a clear hit, applies damage straight to
+     * the fixed player-context struct 0x8c2e1a14 through FUN_8c10e8b6 —
+     * the same damage/death chain traced this session, see todo.md's HP-
+     * investigation "Follow-up 7"), bit 0x2 -> FUN_8c06f978 (similar
+     * raycast/LOS shape via the same FUN_8c046e96, but its own hit-
+     * resolution wasn't traced to FUN_8c10e8b6 this pass), bit 0x4 ->
+     * FUN_8c06fd20 (a much larger, structurally different function,
+     * not traced). So this API is a **script-callable "check one or
+     * more hazard conditions against the player, apply damage if hit"**
+     * primitive — at minimum bit 0x1's path is a confirmed real player-
+     * damage trigger; the other 2 bits' exact effect is still open.
+     * Ground-truthed via FUN_8c024ad8 -> FUN_8c06ffbc -> FUN_8c06fb7c/
+     * FUN_8c10e8b6/FUN_8c102c98. **Corpus-confirmed real usage**: scanned
+     * every AHF's ASB scripts for `CALL_API 206` (191 hits across the
+     * corpus) — every single call site is in `DSO_GRENADE.ASB` or
+     * `DSO_MINE.ASB`, matching the already-known `h_grenade`/`h_mine`
+     * items exactly — i.e. this is each explosive's real "check blast
+     * radius against the player, apply damage" script call. Not
+     * implemented (no player HP field exists on this port yet). Pop the
+     * correct 8-value shape (previous stub already had this right —
+     * comment/label-only fix). */
     asb_pop_int(s);
     asb_pop_float(s);
     asb_pop_float(s);

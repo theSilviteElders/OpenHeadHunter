@@ -4016,8 +4016,33 @@ static void api_288(asb_script_t *s)   /* [288] FUN_8c026488 */
     asb_pop_ref(s);
 }
 
-static void api_289(asb_script_t *s)   /* [289] FUN_8c026568 */
-{ asb_pop_int(s); }
+static void api_289(asb_script_t *s)   /* [289] init_ingame_menu(full_init) — FUN_8c026568 -> FUN_8c083bcc */
+{
+    /* DC: pops 1 int, forwards it to FUN_8c083bcc — a 972-line function
+     * that builds the entire in-game Pause Menu widget set: 4 tabs
+     * (`IngameMenu_`-prefixed `DATA`/`ITEM`/`MAP`/`STAT` frames, e.g.
+     * `TOP_text_data`/`_item`/`_map`/`_stat` + their `_hi` highlighted
+     * variants), the equipped-weapon display (`EquippedWeapon`), the
+     * license/mission-completion STAT page for both playable characters
+     * (`STAT_license`/`STAT_license_angela` — ties to the already-
+     * confirmed License/mission-log system and the Jack/Angela dual-
+     * inventory finding), and a `savegame_frame`/`savegame_select`/
+     * `savegame_bottom` sub-screen — the exact same save-game UI whose
+     * runtime logic (`FUN_8c0866a4`) was traced earlier this session.
+     * This resolves `todo.md`'s previously-untouched "Pause menu" row:
+     * the pause menu is a real, 4-tab (Data/Item/Map/Stat) interface,
+     * of which the save screen is one piece. **Corpus-confirmed**:
+     * called 113 times across the AHF corpus, once per level's main
+     * script at startup, with a literal `0` or `1` argument (`1` on
+     * each license-chapter's first level, `0` on its sequels) —
+     * consistent with "full init" vs. "already initialized, lightweight
+     * refresh". Ground-truthed via FUN_8c026568 -> FUN_8c083bcc. Not
+     * implemented (no pause-menu UI framework exists on this port —
+     * same blocker as the puzzle-minigame family). Pop the value
+     * (previous stub already did — correct shape, label/comment-only
+     * fix). */
+    asb_pop_int(s);
+}
 
 static void api_290(asb_script_t *s)   /* [290] FUN_8c026734  spawn_minimap_icon */
 {

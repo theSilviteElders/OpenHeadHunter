@@ -3063,7 +3063,7 @@ static void api_205(asb_script_t *s)   /* [205] FUN_8c024a3c  configure_enemy_ty
     for (int i = 0; i < 6; i++) asb_pop_int(s);
 }
 
-static void api_206(asb_script_t *s)   /* [206] trigger_player_hazard_check(a, b, c, type_mask) (tentative) — FUN_8c024ad8 -> FUN_8c06ffbc */
+static void api_206(asb_script_t *s)   /* [206] trigger_area_hazard_check(a, b, c, type_mask) (tentative) — FUN_8c024ad8 -> FUN_8c06ffbc */
 {
     /* DC: pops 1 int, 6 floats, then 1 int (type_mask), forwards them to
      * FUN_8c06ffbc, which dispatches by bit on type_mask to up to 3
@@ -3071,16 +3071,30 @@ static void api_206(asb_script_t *s)   /* [206] trigger_player_hazard_check(a, b
      * via FUN_8c046e96 and, on a clear hit, applies damage straight to
      * the fixed player-context struct 0x8c2e1a14 through FUN_8c10e8b6 —
      * the same damage/death chain traced this session, see todo.md's HP-
-     * investigation "Follow-up 7"), bit 0x2 -> FUN_8c06f978 (similar
-     * raycast/LOS shape via the same FUN_8c046e96, but its own hit-
-     * resolution wasn't traced to FUN_8c10e8b6 this pass), bit 0x4 ->
-     * FUN_8c06fd20 (a much larger, structurally different function,
-     * not traced). So this API is a **script-callable "check one or
-     * more hazard conditions against the player, apply damage if hit"**
-     * primitive — at minimum bit 0x1's path is a confirmed real player-
-     * damage trigger; the other 2 bits' exact effect is still open.
+     * investigation "Follow-up 7"). Follow-up 8 traced the other 2 bits:
+     * bit 0x2 -> FUN_8c06f978 iterates the enemy slot table (the same
+     * one API[173]/spawn_enemy uses), filters to "hittable" enemies in
+     * range/LOS, and — unlike the player path — dispatches script event
+     * 0x1d to each hit enemy's own linked-script array (obj+0x18c/
+     * +0x1e0, the same fields API[15]/link_script already writes) via
+     * the confirmed ASB interpreter FUN_8c0dc278, instead of touching
+     * any numeric HP field. bit 0x4 -> FUN_8c06fd20 does something
+     * structurally similar against a broader object registry (flag bits
+     * 0x1000|0x2000, explicitly excluding the player), applies what
+     * looks like a physics knockback impulse, and also ends in the same
+     * event-0x1d dispatch — likely covers destructible props/dynamic
+     * objects, not just enemies. **Real architectural asymmetry, not an
+     * oversight**: the player takes damage through a direct numeric
+     * primitive, while enemies/props are notified via a generic script
+     * event and decide their own reaction (die/flee/ragdoll/etc.) —
+     * consistent with how much more script-driven enemy behavior is
+     * elsewhere in this codebase. So this API is a **script-callable
+     * "check one or more hazard conditions in an area, hit the player
+     * directly and/or notify nearby enemies/props via script event"**
+     * primitive, called by every grenade/mine in the game.
      * Ground-truthed via FUN_8c024ad8 -> FUN_8c06ffbc -> FUN_8c06fb7c/
-     * FUN_8c10e8b6/FUN_8c102c98. **Corpus-confirmed real usage**: scanned
+     * FUN_8c10e8b6/FUN_8c102c98 (bit 0x1) and FUN_8c06f978/FUN_8c06fd20
+     * -> FUN_8c0dc278 (bits 0x2/0x4). **Corpus-confirmed real usage**: scanned
      * every AHF's ASB scripts for `CALL_API 206` (191 hits across the
      * corpus) — every single call site is in `DSO_GRENADE.ASB` or
      * `DSO_MINE.ASB`, matching the already-known `h_grenade`/`h_mine`

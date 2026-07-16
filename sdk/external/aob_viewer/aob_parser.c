@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <stdint.h>
 #include <math.h>
 
@@ -183,7 +184,7 @@ static int aob_node_push(aob_model_t *model, int node_cur)
 }
 
 /* Multiply 3x4 row-major matrices: out = a * b (a=parent, b=child). */
-static void mul_3x4(float out[12], const float a[12], const float b[12])
+void aob_mul_3x4(float out[12], const float a[12], const float b[12])
 {
     out[0]  = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
     out[1]  = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
@@ -204,14 +205,14 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
  * in traversal order during parsing, so a parent always precedes its
  * children in model->nodes[] and this single forward pass suffices — no
  * separate topological sort needed. */
-static void compute_world_matrices(aob_model_t *model)
+void aob_compute_world_matrices(aob_model_t *model)
 {
     for (int i = 0; i < model->n_nodes; i++) {
         aob_node_t *n = &model->nodes[i];
         if (n->parent < 0) {
             memcpy(n->world_matrix, n->local_matrix, sizeof(n->local_matrix));
         } else {
-            mul_3x4(n->world_matrix, model->nodes[n->parent].world_matrix, n->local_matrix);
+            aob_mul_3x4(n->world_matrix, model->nodes[n->parent].world_matrix, n->local_matrix);
         }
     }
 }
@@ -225,7 +226,7 @@ static const float g_identity_3x4[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
  * transform_bpnt_points(). BWGT blending is a separate pass afterward
  * (apply_bwgt_blend()) since it needs to reference OTHER already-rigidly-
  * transformed vertices/points, not just its own bind-pose coordinates. */
-static void transform_point_rigid(const aob_model_t *model, float x, float y, float z,
+void aob_transform_point_rigid(const aob_model_t *model, float x, float y, float z,
                                   int bone, float *ox, float *oy, float *oz)
 {
     int ni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
@@ -239,30 +240,36 @@ static void transform_point_rigid(const aob_model_t *model, float x, float y, fl
 /* Rigid pass over every POIN vertex, using vert_owner_bone[] (resolved from
  * LINK's run-length bone table — see the LINK tag handler). This is the
  * base position BWGT's "primary" entries blend from (see apply_bwgt_blend,
- * which runs after this and after transform_bpnt_points()). */
-static void apply_skinning(aob_model_t *model)
+ * which runs after this and after transform_bpnt_points()).
+ *
+ * Reads from bind_vertices[] (the untouched rest pose, snapshotted once by
+ * the caller before the first call) and writes into all_vertices[] — safe
+ * to call repeatedly with new world matrices (e.g. once per animated frame
+ * from aob_apply_animation_frame()), unlike an earlier version of this
+ * function that snapshotted bind_vertices from all_vertices on every call:
+ * that corrupted the rest pose the moment it was re-invoked after the first
+ * (now-transformed) all_vertices had already overwritten the raw data it
+ * was about to be "snapshotted" from. */
+void aob_apply_skinning(aob_model_t *model)
 {
-    compute_world_matrices(model);
-    /* Snapshot the untouched bind pose before mutating all_vertices[] below —
-     * build_draw_verts() needs it to re-derive each surface's own correct
-     * transform for indices shared across multiple rigid bones. */
-    memcpy(model->bind_vertices, model->all_vertices, sizeof(model->bind_vertices));
+    aob_compute_world_matrices(model);
     for (int vi = 0; vi < model->total_vertices; vi++) {
-        aob_vertex_t *v = &model->all_vertices[vi];
+        const aob_vertex_t *bv = &model->bind_vertices[vi];
         int bone = model->vert_owner_bone[vi];
         if (bone < 0) continue;
-        transform_point_rigid(model, v->x, v->y, v->z, bone, &v->x, &v->y, &v->z);
+        aob_vertex_t *v = &model->all_vertices[vi];
+        aob_transform_point_rigid(model, bv->x, bv->y, bv->z, bone, &v->x, &v->y, &v->z);
     }
 }
 
 /* Rigid pass over every BPNT point, using bpnt_owner_bone[] (resolved from
  * BLNK's run-length bone table, byte-identical format to LINK). Writes
  * bpnt_bind (untouched) transformed into bpnt_world. */
-static void transform_bpnt_points(aob_model_t *model)
+void aob_transform_bpnt_points(aob_model_t *model)
 {
     for (int i = 0; i < model->total_bpnt; i++) {
         int bone = model->bpnt_owner_bone[i];
-        transform_point_rigid(model, model->bpnt_bind[i][0], model->bpnt_bind[i][1],
+        aob_transform_point_rigid(model, model->bpnt_bind[i][0], model->bpnt_bind[i][1],
                               model->bpnt_bind[i][2], bone,
                               &model->bpnt_world[i][0], &model->bpnt_world[i][1], &model->bpnt_world[i][2]);
     }
@@ -276,7 +283,7 @@ static void transform_bpnt_points(aob_model_t *model)
  * aob_vertex_bone_t's comment. Must run after BOTH apply_skinning() (so
  * primary_idx's own position is already correct) and
  * transform_bpnt_points() (so bpnt_world[] is ready). */
-static void apply_bwgt_blend(aob_model_t *model)
+void aob_apply_bwgt_blend(aob_model_t *model)
 {
     for (int vi = 0; vi < model->total_vertices; vi++) {
         const aob_vertex_bone_t *vb = &model->vert_bones[vi];
@@ -774,8 +781,9 @@ static void parse_tagstream(aob_model_t *model,
                 cur_obj->n_surfaces < AOB_MAX_SURFACES) {
                 cur_surf = &cur_obj->surfaces[cur_obj->n_surfaces++];
                 memset(cur_surf, 0, sizeof(*cur_surf));
-                cur_surf->alpha = cur_obj->alpha;
-                cur_surf->bone  = surf_pending_bone;
+                cur_surf->alpha   = cur_obj->alpha;
+                cur_surf->bone    = surf_pending_bone;
+                cur_surf->visible = 1;
                 surf_n_remaining--;
             }
             pos += 4;
@@ -1038,11 +1046,17 @@ static void parse_tagstream(aob_model_t *model,
                          obj->vert_base, obj->bpnt_base);
     }
 
-    apply_skinning(model);
-    transform_bpnt_points(model);
-    /* NOT applied by default — opt in with AOB_APPLY_BWGT=1 to test.
-     * Empirically, applying this to the static bind pose makes
-     * JACKHALFACTION.AOB's body WORSE, not better: only 44/219 BWGT-
+    /* Snapshot the untouched bind pose ONCE, before any rigid transform runs —
+     * aob_apply_skinning() reads from this and writes into all_vertices[],
+     * so this snapshot must happen exactly once, here, not inside a function
+     * that gets called again per animated frame (see aob_apply_skinning's
+     * doc comment for why re-snapshotting on every call was a real bug). */
+    memcpy(model->bind_vertices, model->all_vertices, sizeof(model->bind_vertices));
+    aob_apply_skinning(model);
+    aob_transform_bpnt_points(model);
+    /* NOT applied by default at the static bind pose — opt in with
+     * AOB_APPLY_BWGT=1 to test. Empirically, applying this to the BIND POSE
+     * makes JACKHALFACTION.AOB's body WORSE, not better: only 44/219 BWGT-
      * weighted vertices on HalfAction_Body reference their own rigid
      * position as the "primary" blend source — the other 175 reference a
      * DIFFERENT, often distant vertex (161/219 shift by >20 units), which
@@ -1054,10 +1068,13 @@ static void parse_tagstream(aob_model_t *model,
      * motion) that's only meant to apply relative to an ANIMATED/bent
      * skeleton, cancelling out at the bind pose in the original tool, not
      * something safe to apply unconditionally to a static rest pose like
-     * this viewer renders. Left wired up (parse_bwgt_block, BPNT/BLNK
-     * storage, transform_bpnt_points, apply_bwgt_blend) for when animation
-     * support exists to test that theory properly — see todo.md. */
-    if (getenv("AOB_APPLY_BWGT")) apply_bwgt_blend(model);
+     * this viewer renders at load time. **Now that animation support
+     * exists** (aob_anim.c's --pose/M-key pipeline), aob_apply_animation_frame()
+     * re-applies this same AOB_APPLY_BWGT-gated blend every frame with the
+     * CURRENT animated world matrices (see its doc comment) — testing that
+     * theory properly, per todo.md's original note, is what motivated
+     * exposing these three functions non-static in the first place. */
+    if (getenv("AOB_APPLY_BWGT")) aob_apply_bwgt_blend(model);
 
     /* ── Post-parse: apply +90° Z rotation if model-X is the dominant axis.
      * Character bodies (e.g. JACKHALFACTION.AOB) store height along model-X.
@@ -1233,15 +1250,29 @@ static void build_draw_verts(aob_model_t *model)
                          * already-resolved, already-rotated all_vertices[]
                          * result for those instead. */
                         float px, py, pz;
+                        /* Resolved regardless of the BWGT branch below -- this
+                         * is also what aob_apply_animation_frame() (aob_anim.c)
+                         * uses to redo this same rigid transform every frame
+                         * with updated bone world matrices, via
+                         * draw_vert_src_poin[]/draw_vert_bone[]. BWGT's blend
+                         * result isn't re-derivable per frame that way (it
+                         * needs OTHER already-transformed points, not just its
+                         * own bind pose), so animated re-skinning always falls
+                         * back to this rigid bone for BWGT-blended vertices
+                         * too -- matching the game's own renderer, which also
+                         * never applies BWGT (see AGENTS.md's BWGT section). */
+                        int rigid_bone = model->vert_owner_bone[poin_idx];
+                        if (rigid_bone < 0) rigid_bone = surf->bone;
+                        model->draw_vert_src_poin[dv] = poin_idx;
+                        model->draw_vert_bone[dv]     = rigid_bone;
+
                         const aob_vertex_bone_t *vb = &model->vert_bones[poin_idx];
                         if (vb->has_bwgt) {
                             const aob_vertex_t *src = &model->all_vertices[poin_idx];
                             px = src->x; py = src->y; pz = src->z;
                         } else {
-                            int rigid_bone = model->vert_owner_bone[poin_idx];
-                            if (rigid_bone < 0) rigid_bone = surf->bone;
                             const aob_vertex_t *bp = &model->bind_vertices[poin_idx];
-                            transform_point_rigid(model, bp->x, bp->y, bp->z,
+                            aob_transform_point_rigid(model, bp->x, bp->y, bp->z,
                                                   rigid_bone, &px, &py, &pz);
                             if (model->needs_z_rotation) {
                                 float rx = px, ry = py;
@@ -2092,14 +2123,38 @@ int aob_load(aob_model_t *model, const char *path)
     build_draw_verts(model);
     build_merged(model);
     compute_bbox(model);
-    build_proximity_edges(model);
-    compute_cylindrical_uvs(model);
+    /* build_proximity_edges/compute_cylindrical_uvs are O(n^2)-ish (kNN +
+     * ring/cone stitching over every vertex) and exist purely to feed mode-5
+     * brute-force debug rendering -- nothing else reads prox_edges/prox_tris
+     * or the recomputed UVs. aob_export_split() (aob_export.c) doesn't touch
+     * them either, so batch --export-split runs can skip this pass entirely
+     * via AOB_SKIP_PROX=1 -- observed ~10x speedup on large multi-object
+     * models during a full-corpus export. */
+    if (!getenv("AOB_SKIP_PROX")) {
+        build_proximity_edges(model);
+        compute_cylindrical_uvs(model);
+    }
     return 1;
 }
 
 void aob_free(aob_model_t *model)
 {
     (void)model; /* fixed-size arrays — nothing to free */
+}
+
+int aob_set_surfaces_visible_by_prefix(aob_model_t *model, const char *prefix, int visible)
+{
+    size_t plen = strlen(prefix);
+    int changed = 0;
+    for (int oi = 0; oi < model->n_objects; oi++) {
+        aob_object_t *obj = &model->objects[oi];
+        if (strncasecmp(obj->name, prefix, plen) != 0) continue;
+        for (int si = 0; si < obj->n_surfaces; si++) {
+            obj->surfaces[si].visible = visible;
+            changed++;
+        }
+    }
+    return changed;
 }
 
 void aob_print_info(const aob_model_t *model)

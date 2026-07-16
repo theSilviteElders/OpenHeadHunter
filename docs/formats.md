@@ -405,8 +405,8 @@ A standalone binary **container** format (own `.agd` extension), loaded from `He
 | `PATH` | `FUN_8c0c25a8` | **Fully decoded** — patrol-path navigation graph, see below |
 | `CAMS` | `FUN_8c0c2006` | Identified, not traced — almost certainly per-level scripted camera placement data |
 | `DOOR` | `FUN_8c0c1c10` | **Fully decoded** — see below |
-| `ITEM` | `FUN_8c0c19d0` | Identified, partially traced (post-loop consumer references an `Object\Items\<name>` resource-path convention and an `.aoa`/`.aob` resolve-and-load, same shape as other resource loaders) — item/pickup placement |
-| `LOAT` | `FUN_8c0c1864` | Identified, not traced — name unclear (possibly a lighting/ambient marker, given the engine's `Sunlight`-style naming elsewhere, or a load-trigger volume) |
+| `ITEM` | `FUN_8c0c19d0` | **Fully decoded** — see below |
+| `LOAT` | `FUN_8c0c1864` | **Fully decoded** — "look-at" points, see below (real tag name confirmed via its own `"ERROR: Version mismatch of lookat format!"` string) |
 | `DYNO` | `FUN_8c0c1de8` | **Fully decoded** — see below |
 | `EOF_` | (loop terminator) | n/a |
 
@@ -500,4 +500,45 @@ Writes into a dedicated global table (`DAT_8c14b0ac`/`_DAT_8c23556c`, stride `0x
 
 **Follow-up (2026-07-16, same pass): consumer-side evidence strengthens the enemy-spawn hypothesis further.** Found 4 more small utility functions over this same table: two id/pointer resolvers (`FUN_8c0567f8`/`FUN_8c0568d8`, straight linear-scan lookups by the group's `field0` id), and critically **`FUN_8c056848`**, which linear-scans every group and, for each, string-compares (`FUN_8c0dd3a4`, the same exact-match helper used for `Path_SearchPoints`) a nested per-group name list against a caller-supplied name — i.e. **DYNO groups are looked up by type name at runtime**, not just by index. An ASB-facing entry point also exists: `FUN_8c027bd0` (API stub shape: pops 2 ints) resolves a specific group record and calls `FUN_8c0ac5c0`, which iterates a fixed 9-slot sub-list off that group, flags each as active, and dispatches a per-slot handler — consistent with "activate/spawn the enemies in this named placement group." Not a byte-for-byte proof, but the name-keyed lookup plus script-triggerable activation is strong, converging evidence for the enemy/NPC-spawn-placement reading.
 
-**Not implemented, not fully decoded**: `CAMS`/`ITEM`/`LOAT` sub-parsers weren't read in detail; `DOOR`'s conditional field and `DYNO`'s two vec3 blocks aren't confirmed byte-for-byte; the `PATH` per-point `link` array's addressing scheme is unconfirmed. No PC-port loader exists yet for any sub-section. Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`, untraced), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`, partially traced), `FUN_8c0c1864` (`LOAT`, untraced), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced) — Ghidra, `1ST_READ.BIN`.
+### `ITEM` — pickup/item placement, license-gated visibility (`FUN_8c0c19d0`)
+
+```
+char[4]     "VERS"
+char[4]     "0002"
+uint16 LE   group_count
+group_count × {
+  uint16 LE   name_len
+  char[name_len]  item_name    -- resolved via FUN_8c070b68 (item resource name)
+  uint16 LE   instance_count
+  instance_count × {
+    // two PARALLEL arrays, same running index, NOT one combined struct:
+    // array A (id/flags), 12-byte (0xc) stride:
+    uint16→u32  item_type_id    (+0x0, widened from a u16 file field)
+    uint16 LE   field1          (+0x4, unidentified)
+    uint8       field2          (+0x6, unidentified)
+    uint8       placement_class (+0x7, NOT read from the file -- computed at load time, see below)
+    // array B (position), 12-byte (0xc) stride, separate allocation:
+    float32 LE[3]  pos
+  }
+}
+```
+
+`placement_class` (values `0`/`3`/`4`/`7`) is derived per-instance via `FUN_8c094db6(index)` → `FUN_8c07100c(0x50, result)` — a **license/progress-flag check** (constant `0x50`), the same generic counter-check primitive (`FUN_8c07100c`) already documented elsewhere this session for achievement-style unlock checks. This strongly suggests item pickups can be conditionally hidden/revealed based on the player's License progression (the already-known, unimplemented "License system (A/B/AA/BB plates)" feature) — the first unlock-eligible instance in a group gets class `7`, subsequent ones `4`, a not-yet-unlocked trailing instance gets `3`, everything else defaults to `0`; the exact meaning of each class value (visible/hidden/highlighted?) isn't confirmed.
+
+### `LOAT` — "look-at" trigger points (`FUN_8c0c1864`)
+
+```
+char[4]     "VERS"
+char[4]     "0002"
+uint16 LE   point_count
+point_count × 12-byte record read directly from file, plus per-point load-time processing {
+  uint16 LE   radius_or_id     -- squared at load time (matches the detect_radius-squaring
+                                   pattern already seen in set_enemy_ai_state)
+  uint8       flag
+  float32 LE[3]  pos
+}
+```
+
+Real tag name confirmed via its own error string (`"ERROR: Version mismatch of lookat format!"`), not guessed from context. Per-point load-time processing mirrors `ITEM`'s license-check pattern but against different flag-id constants (`0x40` then `0x30`, vs. `ITEM`'s `0x50`) via the same `FUN_8c07100c`/`FUN_8c070f98` check/set primitives — likely marking each look-at point's own unlock or already-seen state rather than gating visibility. Each point is registered into a live per-point table via `FUN_8c07b9e8`, not traced further. Purpose (camera focus targets? NPC gaze cues?) not confirmed.
+
+**Not implemented, not fully decoded**: `CAMS` sub-parser (274 lines, not read this pass) is the only remaining untraced `GADA` sub-tag; `DOOR`'s conditional field and `DYNO`'s two vec3 blocks aren't confirmed byte-for-byte; the `PATH` per-point `link` array's addressing scheme, `ITEM`'s exact `placement_class` semantics, and `LOAT`'s exact purpose are all unconfirmed. No PC-port loader exists yet for any sub-section. Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`, untraced), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`), `FUN_8c0c1864` (`LOAT`), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced), `FUN_8c07100c`/`FUN_8c070f98` (generic unlock-flag check/set primitives) — Ghidra, `1ST_READ.BIN`.

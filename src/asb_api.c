@@ -3674,13 +3674,26 @@ static void api_264(asb_script_t *s)   /* [264] FUN_8c025d7c  get_flag_inv */
     asb_push_int(s, 0);
 }
 
-static void api_265(asb_script_t *s)   /* [265] FUN_8c025dac */
+static void api_265(asb_script_t *s)   /* [265] FUN_8c025dac  set_hit_reaction_override (tentative) — FUN_8c025dac -> DAT_8c15211c */
 {
-    /* DC: pops 1 int, stores it verbatim into a trivial global (DAT_8c15211c)
-     * with no other traced reader. Ground-truthed via FUN_8c025dac. Pop to
-     * keep the stack balanced (previous stub popped nothing — same bug
-     * class as API[397] etc.); nothing to store it into since no consumer
-     * of that global has been found. */
+    /* DC: pops 1 int, stores it verbatim into DAT_8c15211c — corrected
+     * from "no other traced reader": it IS read, by FUN_8c10e8b6 (the
+     * central per-object damage-application function, see API[267]'s
+     * corrected finding below), which force-overrides its own hit-type
+     * selector to a fixed "type 2" whenever this flag is set. Type 2
+     * skips the normal knockdown/stagger hit-reaction setup
+     * (FUN_8c0ff4dc + fields +0x2d4/+0x2e8/+0x2e4/+0x2dc) and, if the
+     * target is already in state 0xc/0xd (staggered/dead), returns
+     * before applying the hit at all — but does NOT block HP loss or
+     * death for a target in a normal state, so this is NOT a blanket
+     * invulnerability toggle; better read as "suppress hit-reaction/
+     * stagger replay", exact game-facing purpose still tentative.
+     * Ground-truthed via FUN_8c025dac -> FUN_8c10e8b6 (2026-07-16
+     * damage-system trace, see todo.md's HP-investigation Follow-up 6).
+     * Pop to keep the stack balanced (previous stub popped nothing —
+     * same bug class as API[397] etc.); not implemented since this
+     * port's damage pipeline (FUN_8c10e8b6's port-side equivalent)
+     * doesn't exist yet. */
     asb_pop_int(s);
 }
 
@@ -3689,13 +3702,34 @@ static void api_266(asb_script_t *s)   /* [266] FUN_8c025dc4  set_anim_speed */
     asb_pop_int(s);
 }
 
-static void api_267(asb_script_t *s)   /* [267] FUN_8c025de8 */
+static void api_267(asb_script_t *s)   /* [267] apply_stat_delta_to_current_context(amount) (tentative) — FUN_8c025de8 -> FUN_8c1125b0 */
 {
-    /* DC: pops 1 float, forwards it to the already-documented subtitle-
-     * cluster family (FUN_8c1125b0, shared 0x8c2e1a14 global). Ground-
-     * truthed via FUN_8c025de8. That subtitle system isn't implemented on
-     * this port, so just pop to keep the stack balanced (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 float, forwards it to FUN_8c1125b0 against the fixed
+     * "current context" struct 0x8c2e1a14 — corrected from the earlier
+     * "subtitle-cluster" mislabel (that guess only followed the shared
+     * global address, not what FUN_8c1125b0 actually does). Re-traced
+     * FUN_8c1125b0 in full for the 2026-07-16 HP-investigation pass
+     * (todo.md "Follow-up 6"): it adds its float argument into the
+     * target struct's `+0x9c` field and clamps the result against
+     * `+0x98`, i.e. a generic "adjust a clamped stat, e.g. HP" utility.
+     * The exact same function, called with a real per-object pointer
+     * instead of the fixed 0x8c2e1a14 global, is also the core of
+     * FUN_8c10e8b6 — confirmed to be the central damage-application
+     * function (negative delta = damage; the target's `+0x9c` reaching
+     * 0.0 triggers FUN_8c102c98, confirmed as the death handler: sets
+     * state `+0x198=0xd`, plays a death animation via FUN_8c08e704).
+     * Health's item-use callback (FUN_8c0901d8, found the same pass)
+     * calls this identical FUN_8c1125b0 with a *positive* delta before
+     * consuming the item — strong, now cross-corroborated evidence this
+     * whole family is the real HP apply/heal/damage system, closing
+     * most of the open HP question from six earlier, unrelated
+     * investigation angles. This specific API's 0x8c2e1a14 target means
+     * it affects whatever object is currently the "active context" (the
+     * same struct API[243]'s character-switch and the equip-display
+     * code write into) rather than an explicit object argument. Not
+     * implemented — this port has no HP/stat field on GameObject yet to
+     * wire it into. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
     asb_pop_float(s);
 }
 

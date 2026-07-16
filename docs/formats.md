@@ -491,12 +491,17 @@ char[4]     "0003"        -- note: version "0003", not "0002" like every other G
                               (hard error: "Version mismatch of camera format!")
 uint16 LE   camera_count
 camera_count × 120-byte (30×4) fixed record, read in this exact order:
-  block A: 3× float32 LE   (likely pos, based on being paired with block B into a setter call)
-  block B: 3× float32 LE   (likely target/look-at, same reasoning)
-  int32 LE    mode          -- passed straight into FUN_8c0326fc(slot, mode): the ALREADY-DOCUMENTED
-                                 real camera constructor (`API[124]`/create_camera, 15-mode 0-14
-                                 enum, see todo.md's "Third-person follow camera" row)
+  block A: 3× float32 LE   (CONFIRMED position vec3 -- real sample values match world-coordinate
+                             scale, e.g. (23820.6, 844.9, 15873.0))
+  block B: 3× float32 LE   (contains genuine radian angle values in real samples, e.g. exact -π/4,
+                             -π/2 -- an orientation/rotation component, exact axis order unconfirmed)
+  int32 LE    mode          -- per the decompile, passed into FUN_8c0326fc(slot, mode): the
+                                 ALREADY-DOCUMENTED real camera constructor (`API[124]`/create_camera,
+                                 15-mode 0-14 enum, see todo.md's "Third-person follow camera" row) --
+                                 **this exact field INDEX is unconfirmed against real data** (see the
+                                 observations below the byte layout)
   int32 LE    slot_id       -- read from file, incremented by 1 and passed as FUN_8c0326fc's slot arg
+                                 (same index-uncertainty caveat as `mode`, immediately above)
   22 more int32/float32 LE fields -- read but not decoded; mode-specific parameters consumed by the
                                  already-documented FUN_8c033xxx mode-handler cluster (FUN_8c033104
                                  pos/target setter, FUN_8c033244/FUN_8c0336c4/FUN_8c0338dc/FUN_8c033660/
@@ -505,6 +510,8 @@ camera_count × 120-byte (30×4) fixed record, read in this exact order:
                                  camera struct's own FOV-related fields (+0x16c/+0x170/+0x174, matching
                                  the already-documented active-camera parameter cache block)
 ```
+
+**Preliminary real-data observations (2026-07-16, not a full re-verification)**: read 3 real `CAMS` records from `E2_GASSTATION.AGD` as raw int32/float32 arrays without re-deriving the exact stack-offset-to-read-order mapping via disassembly (the DOOR/ITEM/DYNO section above found that kind of manual mapping is error-prone, so treat this as directional, not confirmed). Field index `[0:3]` is unambiguously a position vec3 (values like `(23820.6, 844.9, 15873.0)`, matching world coordinate scale). Somewhere in `[3:6]` are genuine angle values in radians — exact `-π/4` and `-π/2` appear in real samples, confirming an orientation/rotation component exists (consistent with the documented "block B" hypothesis, though which of the 3 sub-fields is yaw/pitch/roll isn't determined). Field index `[25]` is `1.29`-`1.40` radians (≈74°-80°) across all 3 samples — a very plausible camera FOV angle. Fields `[14,15,16]`=`100,100,100` and `[17]`=`300`, `[18]`=`6`, `[24]`=`300` are constant across all 3 samples (default/shared parameters); fields `[19-23]` and `[26-29]` are all zero in every sample (unused in this mode, or generic zero-default). The `mode`/`slot_id` field-index assignment documented above (index 6/7) could not be confirmed against this real data — real values at those positions (`12/21/22` and `1/0/0`) don't cleanly fit either a 0-14 mode enum or an obviously-sequential slot-id scheme, so that specific mapping should be treated as unconfirmed pending a proper disassembly-based re-derivation, not taken at face value.
 
 **This closes a real, previously-flagged mystery from earlier in this session's camera investigation.** `todo.md`'s "Third-person follow camera" row (Follow-up 1) had established that `API[124]`/`create_camera` (`FUN_8c0326fc`) — a rich 15-mode camera constructor — is **never called by any of the 297 real `.ASB` scripts** in the asset corpus, and concluded the mode system "has no confirmed live user in the available data." **That conclusion was correct but incomplete**: `FUN_8c0326fc` isn't ASB-script-driven at all — it's driven directly by this `CAMS` level-data file, loaded once per room alongside `PATH`/`DOOR`/`ITEM`/`LOAT`/`DYNO`. The mode-branching logic (checks against `slot_id == 2/4/7/8`, gating extra setup including a `"Hero must be created before cameras are loaded!"` hard error for player-relative modes) reuses the exact `FUN_8c033xxx` handler cluster already reverse-engineered in that investigation's Follow-ups. This makes the 15-mode camera system a real, live, data-driven feature after all — just fed by level data rather than scripts, and still not ported (same blocker as before: the big mode handlers are hundreds of lines each of FPU-mangled decompile).
 

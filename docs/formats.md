@@ -327,7 +327,7 @@ A standalone binary **container** format (own `.agd` extension), loaded from `He
 | `DYNO` | `FUN_8c0c1de8` | **Fully decoded** — see below |
 | `EOF_` | (loop terminator) | n/a |
 
-Each of `PATH`/`DOOR`/`DYNO` (and, by the shared shape, likely `CAMS`/`ITEM`/`LOAT` too) starts with its own independent `char[4] "VERS"` + `char[4] "0002"` version pair, hard-erroring (`"Gamedata version mismatch..."` for `DOOR`/`DYNO`, `"Version mismatch of path format!"` for `PATH`) if it doesn't match exactly — each sub-section is independently versioned, not just the container as a whole.
+Each of `PATH`/`CAMS`/`DOOR`/`ITEM`/`LOAT`/`DYNO` starts with its own independent `char[4] "VERS"` + 4-byte version-string pair, hard-erroring if it doesn't match exactly — each sub-section is independently versioned, not just the container as a whole, and **the versions genuinely differ per sub-tag** (byte-verified against a real file, `E2_GASSTATION.AGD`): `PATH`="0002", `CAMS`="0003", `DOOR`/`ITEM`/`LOAT`/`DYNO`="0001" — not a single shared value as an earlier draft of this doc assumed.
 
 ### `PATH` — patrol-path navigation graph
 
@@ -367,96 +367,117 @@ Registered path records are appended to a global named-lookup list (`&DAT_8c24fa
 
 ### `DOOR` — interactive door placement (`FUN_8c0c1c10`)
 
+**Byte-verified against a real file** (`assets/S22_GS/GAMEDATA/GASSTATION/E2_GASSTATION.AGD`, all 7 door groups, parse lands exactly on the following `ITEM` tag with 0 slack). Correcting an earlier draft of this section: the on-disk per-instance record is **variable-length** (18 or 22 bytes depending on the conditional field), NOT a fixed 44-byte block — the `0x2c`/44-byte figure is the *in-memory* struct's array stride (most of those 44 bytes are runtime-only fields never touched by the file parse, e.g. a resolved mesh pointer), not the file's own record size. Also corrected: the version string is **`"0001"`**, not `"0002"` — each `GADA` sub-tag turns out to independently version itself (`PATH`="0002", `CAMS`="0003", `DOOR`="0001"), not a single shared value as originally assumed.
+
 ```
 char[4]     "VERS"
-char[4]     "0002"
+char[4]     "0001"
 uint16 LE   group_count
 group_count × {
   uint16 LE   name_len
-  char[name_len]  mesh_name     -- resolved as a resource name (FUN_8c070b68), likely the door's
-                                    .AOB model
+  char[name_len]  mesh_name     -- resolved as a resource name (FUN_8c070b68); real sample names
+                                    e.g. "DOOR_E2_GASST_06", "Door_E2_GasST_01" -- likely the
+                                    door's .AOB model
   uint16 LE   instance_count
-  instance_count × 44-byte (0x2c) record {
-    +0x0  uint16 LE   field0
-    +0x2  uint8       field1
-    +0x3  uint8       is_first_in_group   -- 1 for the group's first instance, 0 otherwise
-    +0x4  uint8       field3              -- promoted to a uint16 at +0x1e in the live record
-                                              (possibly a linked/paired-door id)
-    +0x6  uint16 LE[2] extra              -- only present if field1 != 1 (conditional field,
-                                              likely a target-room/level transition pair)
-    +0xa  uint16 LE   field5
-    +0x10 float32 LE[3]  pos
+  instance_count × variable-length record (on-disk, sequential, NOT struct-order) {
+    uint8       field2          -- 0 in every real sample seen; gates the conditional field below
+    uint16 LE   field0          -- real samples are 0..6, sequential per group in file order --
+                                    likely a door/group id, not raw file content coincidence
+    uint8       fieldX          -- real samples: mostly 1, occasionally 2
+    if field2 != 1:                -- true for every real sample (field2 is always 0)
+      uint16 LE, uint16 LE  extra  -- real samples: (0, small-to-large ushort e.g. 45/90/100/175/
+                                       65446/65491/65495/65511 -- the large values are consistent
+                                       with negative int16s reinterpreted unsigned, e.g. 65511=-25 --
+                                       meaning unconfirmed, possibly a signed angle/rotation)
+    uint16 LE   field_a          -- real samples: small values (45/64/100) and large/negative-looking
+                                     ones (65491/65495), same ambiguous-sign pattern as `extra`
+    float32 LE[3]  pos           -- real-world coordinates, e.g. (24312.3, 634.8, 15336.5) --
+                                     matches the scale of other in-level positions seen this session
   }
 }
 ```
 
-Confirmed live: the container-level consumer (`FUN_8c0c0d4c`, right after the whole file is parsed) iterates the registered door-record list (`DAT_8c14b0a0`.._DAT_8c233ea8`, stride `0x2c`, matching this layout exactly) and, for each group's first instance, resolves a `"Doors"`-prefixed resource path and spawns a real render object at the stored position via `FUN_8c09934a`.
+Confirmed live: the container-level consumer (`FUN_8c0c0d4c`, right after the whole file is parsed) iterates the registered door-record list (`DAT_8c14b0a0`.._DAT_8c233ea8`, in-memory stride `0x2c` — this is a memory-array stride, not a file-record size, see above) and, for each group's first instance, resolves a `"Doors"`-prefixed resource path and spawns a real render object at the stored position via `FUN_8c09934a`.
 
-### `DYNO` — dynamic-object spawn placement, likely enemy/NPC spawns (`FUN_8c0c1de8`)
+### `DYNO` — dynamic prop/interactive-object placement (`FUN_8c0c1de8`)
+
+**Byte-verified against a real file** (`E2_GASSTATION.AGD`, all 39 named groups / 41 total instances, lands exactly on the following `EOF_` tag with 0 slack). Correcting an earlier draft: same class of error as `DOOR` (in-memory stride conflated with on-disk record size — the real per-instance file record is a fixed **27 bytes**, not 36), plus the outer count field and the "likely enemy/NPC spawn" hypothesis were both wrong — see the retraction below.
 
 ```
 char[4]     "VERS"
-char[4]     "0002"
-uint16 LE   group_count
-group_count × {
+char[4]     "0001"
+uint16 LE   total_instance_count   -- NOT a group count: it's the cumulative instance count across
+                                       all groups, confirmed by a real group with 3 instances under
+                                       one name while every other group has exactly 1 -- the loop
+                                       reads new named groups until this many total instances have
+                                       been consumed, however many distinct names that takes
+(repeat until total_instance_count instances have been read) {
   uint16 LE   name_len
-  char[name_len]  type_name     -- resolved via FUN_8c070b68, same resource-name convention as
-                                    DOOR's mesh_name -- very likely an enemy TYPE / .PPF profile name
-  uint16 LE   instance_count
-  instance_count × 36-byte (0x24) record {
-    +0x0  uint16 LE   field0
-    +0x2  uint8       is_first_in_group   -- same first-in-group convention as DOOR
-    +0xc  float32 LE[3]  block_a          -- transformed via FUN_8c0a79e4 (angle/vector math also
-                                              seen in the boss-melee knockback code this session)
-    +0x18 float32 LE[3]  block_b
+  char[name_len]  object_name   -- resolved via FUN_8c070b68; REAL SAMPLE NAMES (see below)
+  uint16 LE   instance_count    -- this group's own instance count (usually 1)
+  instance_count × 27-byte record {
+    uint16 LE      id            -- real samples: small ints (0-40ish), roughly sequential in file
+                                     order but not a pure per-group counter (repeats, e.g. multiple
+                                     "item_grenade..." siblings in ITEM share the analogous field)
+    uint8          field1        -- real samples: 1, 2, or 3 (small enum, purpose unconfirmed)
+    float32 LE[3]  pos           -- world position, matches other in-level coordinate scales
+    float32 LE[3]  rot           -- CONFIRMED rotation (euler radians): real samples are (0,0,0) for
+                                     the overwhelming majority, but non-zero samples are exactly
+                                     -π (a 180° flip) or other plausible small radian values --
+                                     not a second position/direction vector as first guessed
   }
 }
 ```
 
-Writes into a dedicated global table (`DAT_8c14b0ac`/`_DAT_8c23556c`, stride `0xc` for the group-header array plus a separate `0x18`-stride per-instance array) distinct from both the `DOOR` table and the main enemy-record table (`DAT_8c14b0bc`/`DAT_8c14b0cc`, stride `0x4d3c`, documented in the "Enemy combat FSM" investigation in `todo.md`) — i.e. this is spawn-*placement* data (where/what to spawn), consumed separately from the live enemy-instance table it presumably feeds. The two 12-byte float blocks per instance are unconfirmed but the shape (position + a second vec3, transformed through the same angle/vector helper used elsewhere for orientation) strongly suggests **position + rotation**, matching `APT`'s own unconfirmed `pos`/`dir` split.
+**Retraction (2026-07-16, byte-verification pass): the "likely enemy/NPC spawn placement" hypothesis is WRONG — real data shows this is general dynamic PROP/interactive-scenery placement, not enemy spawning.** A full real sample (`E2_GASSTATION.AGD`'s `DYNO` section, all 39 groups) lists names like `Gasstation\Store_fan01`, `Cranehandler`, `POWERCENTRAL_cord`, `GarageDoor_Part01`-`05`, `DSO_Fuelpump_01`-`04`, `DSO_Woodbox01`-`05`, `Burning_car`, `wooden_plank`, `engine`, `Dummy\ActionObject` (×3 instances) — every single one is a physical prop, breakable/animatable scenery piece, or interaction point (matching the `ActionObject` subgoal name from the `PATH`-adjacent AI vocabulary, `todo.md`'s "Enemy combat FSM" row), not a single enemy-type name (which would look like the real `.PPF` profile names, e.g. `DefaultBiker`/`PUBERTBIKER`). The consumer-side "evidence" from the previous pass (`FUN_8c056848`'s name-keyed lookup, `FUN_8c027bd0`'s ASB-triggered activation) is still accurate as *mechanism* — DYNO groups really are looked up by name and script-activated — just not for enemy spawning specifically; more likely "activate/animate this named interactive prop" (e.g. trigger the crane handler's animation, break the wooden plank, ignite the burning car). The genuine open question of "where do this level's enemy spawns come from on disk" is **still unresolved** — this was the wrong answer to that question, not a partial one.
 
-**Follow-up (2026-07-16, same pass): consumer-side evidence strengthens the enemy-spawn hypothesis further.** Found 4 more small utility functions over this same table: two id/pointer resolvers (`FUN_8c0567f8`/`FUN_8c0568d8`, straight linear-scan lookups by the group's `field0` id), and critically **`FUN_8c056848`**, which linear-scans every group and, for each, string-compares (`FUN_8c0dd3a4`, the same exact-match helper used for `Path_SearchPoints`) a nested per-group name list against a caller-supplied name — i.e. **DYNO groups are looked up by type name at runtime**, not just by index. An ASB-facing entry point also exists: `FUN_8c027bd0` (API stub shape: pops 2 ints) resolves a specific group record and calls `FUN_8c0ac5c0`, which iterates a fixed 9-slot sub-list off that group, flags each as active, and dispatches a per-slot handler — consistent with "activate/spawn the enemies in this named placement group." Not a byte-for-byte proof, but the name-keyed lookup plus script-triggerable activation is strong, converging evidence for the enemy/NPC-spawn-placement reading.
+Writes into a dedicated global table (`DAT_8c14b0ac`/`_DAT_8c23556c`) distinct from the main enemy-record table (`DAT_8c14b0bc`/`DAT_8c14b0cc`, stride `0x4d3c`, documented in the "Enemy combat FSM" investigation in `todo.md`) — confirming structurally, not just by name evidence, that this was never the same system as live enemy instances.
 
 ### `ITEM` — pickup/item placement, license-gated visibility (`FUN_8c0c19d0`)
 
+**Byte-verified against a real file** (`E2_GASSTATION.AGD`, all 15 items, lands exactly on the following `LOAT` tag with 0 slack). Same correction class as `DOOR`/`DYNO`: the real per-instance file record is a fixed **17 bytes** (not two parallel 12-byte arrays), and the outer count is a total-instance count, not a group count (matches every real sample here having `instance_count=1`, so the distinction happens not to matter for this particular file, but the loop shape is confirmed identical to `DOOR`/`DYNO`).
+
 ```
 char[4]     "VERS"
-char[4]     "0002"
-uint16 LE   group_count
-group_count × {
+char[4]     "0001"
+uint16 LE   total_instance_count
+(repeat until total_instance_count instances have been read) {
   uint16 LE   name_len
-  char[name_len]  item_name    -- resolved via FUN_8c070b68 (item resource name)
+  char[name_len]  item_name    -- resolved via FUN_8c070b68; REAL SAMPLE NAMES (see below)
   uint16 LE   instance_count
-  instance_count × {
-    // two PARALLEL arrays, same running index, NOT one combined struct:
-    // array A (id/flags), 12-byte (0xc) stride:
-    uint16→u32  item_type_id    (+0x0, widened from a u16 file field)
-    uint16 LE   field1          (+0x4, unidentified)
-    uint8       field2          (+0x6, unidentified)
-    uint8       placement_class (+0x7, NOT read from the file -- computed at load time, see below)
-    // array B (position), 12-byte (0xc) stride, separate allocation:
-    float32 LE[3]  pos
+  instance_count × 17-byte record {
+    uint16 LE   item_type_id    -- real samples: 7 (repeated for every "item_grenade_gas_NN"), 13
+                                    (med kit), 14 (keycard), 28-33/56 (tools/misc) -- a real
+                                    per-item-name type-id table, not yet cross-referenced
+    uint8       field1          -- 0 in every real sample seen
+    uint16 LE   field2          -- 1 in every real sample seen
+    float32 LE[3]  pos          -- world position
+    uint8       placement_class -- NOT read from the file -- computed at load time, see below
   }
 }
 ```
 
-`placement_class` (values `0`/`3`/`4`/`7`) is derived per-instance via `FUN_8c094db6(index)` → `FUN_8c07100c(0x50, result)` — a **license/progress-flag check** (constant `0x50`), the same generic counter-check primitive (`FUN_8c07100c`) already documented elsewhere this session for achievement-style unlock checks. This strongly suggests item pickups can be conditionally hidden/revealed based on the player's License progression (the already-known, unimplemented "License system (A/B/AA/BB plates)" feature) — the first unlock-eligible instance in a group gets class `7`, subsequent ones `4`, a not-yet-unlocked trailing instance gets `3`, everything else defaults to `0`; the exact meaning of each class value (visible/hidden/highlighted?) isn't confirmed.
+**Real sample item names, confirming this is genuinely pickups/gameplay items, not decoration**: `carwashtoken`, `FIREEXTINGUISHER`, `Spare_Part_Key`, `Battery`, `Electric_cord`, `crowbar`, `Amco_keycard`, `item_grenade_gas_00` through `_05` (six real grenade pickups — direct on-disk confirmation that the already-documented grenade subsystem, `todo.md`'s "Object ↔ object" row, is stocked from world pickups, not infinite), `ITEM_ADRENALINE_GAS_01`, and **`ITEM_MED_KIT_GAS`** — a real, on-disk healing-item name. This is a new, concrete data point for the ongoing "does Headhunter have any health/healing mechanic" investigation (`todo.md`'s HUD/damage-system rows, which found no HP-decrement code anywhere but couldn't fully rule out `hud_ah`'s data source): a med-kit pickup existing on disk doesn't by itself prove a numeric HP system exists, but it's real evidence worth keeping in mind if that investigation resumes.
+
+`placement_class` (values `0`/`3`/`4`/`7`, not present in the byte-verified sample above since it's computed, not stored) is derived per-instance via `FUN_8c094db6(index)` → `FUN_8c07100c(0x50, result)` — a **license/progress-flag check** (constant `0x50`), the same generic counter-check primitive (`FUN_8c07100c`) already documented elsewhere this session for achievement-style unlock checks. This strongly suggests item pickups can be conditionally hidden/revealed based on the player's License progression (the already-known, unimplemented "License system (A/B/AA/BB plates)" feature); the exact meaning of each class value (visible/hidden/highlighted?) isn't confirmed.
 
 ### `LOAT` — "look-at" trigger points (`FUN_8c0c1864`)
 
+**Byte-verified against a real file** (`E2_GASSTATION.AGD`, all 23 points, lands exactly on the following `DYNO` tag with 0 slack) — the per-point record itself was already correctly documented (a flat, non-grouped list, no group/instance nesting to get wrong), just mislabeled as "12-byte" when the true per-point size (including the leading `radius_or_id`/`flag` fields) is 15 bytes:
+
 ```
 char[4]     "VERS"
-char[4]     "0002"
+char[4]     "0001"
 uint16 LE   point_count
-point_count × 12-byte record read directly from file, plus per-point load-time processing {
-  uint16 LE   radius_or_id     -- squared at load time (matches the detect_radius-squaring
-                                   pattern already seen in set_enemy_ai_state)
-  uint8       flag
+point_count × 15-byte record {
+  uint16 LE   radius_or_id     -- real samples: 200/300/500 -- squared at load time (matches the
+                                   detect_radius-squaring pattern already seen in set_enemy_ai_state)
+  uint8       flag             -- 1 in every real sample seen
   float32 LE[3]  pos
 }
 ```
 
-Real tag name confirmed via its own error string (`"ERROR: Version mismatch of lookat format!"`), not guessed from context. Per-point load-time processing mirrors `ITEM`'s license-check pattern but against different flag-id constants (`0x40` then `0x30`, vs. `ITEM`'s `0x50`) via the same `FUN_8c07100c`/`FUN_8c070f98` check/set primitives — likely marking each look-at point's own unlock or already-seen state rather than gating visibility. Each point is registered into a live per-point table via `FUN_8c07b9e8`, not traced further. Purpose (camera focus targets? NPC gaze cues?) not confirmed.
+**Purpose narrowed via cross-referencing real coordinates**: several `LOAT` points in this same file sit at *exactly* the same world position as specific `DYNO`/`ITEM` entries parsed from the same file (`pos[0]` = `Cranehandler`'s `DYNO` position; `pos[1]` = `carlift_controller`'s; `pos[3]` = `FIREEXTINGUISHER`'s `ITEM` position; etc.) — strong evidence `LOAT` points are **camera focus targets tied to specific interactive objects/pickups** (e.g. "look at the crane handler when the player approaches it"), not a generic NPC-gaze system. Real tag name confirmed via its own error string (`"ERROR: Version mismatch of lookat format!"`). Per-point load-time processing (unchanged from the earlier pass) mirrors `ITEM`'s license-check pattern but against different flag-id constants (`0x40` then `0x30`, vs. `ITEM`'s `0x50`) via the same `FUN_8c07100c`/`FUN_8c070f98` check/set primitives. Each point is registered into a live per-point table via `FUN_8c07b9e8`, not traced further.
 
 ### `CAMS` — scripted camera placement (`FUN_8c0c2006`) — closes a previously-open mystery from the "Third-person follow camera" investigation
 
@@ -483,4 +504,4 @@ camera_count × 120-byte (30×4) fixed record, read in this exact order:
 
 **This closes a real, previously-flagged mystery from earlier in this session's camera investigation.** `todo.md`'s "Third-person follow camera" row (Follow-up 1) had established that `API[124]`/`create_camera` (`FUN_8c0326fc`) — a rich 15-mode camera constructor — is **never called by any of the 297 real `.ASB` scripts** in the asset corpus, and concluded the mode system "has no confirmed live user in the available data." **That conclusion was correct but incomplete**: `FUN_8c0326fc` isn't ASB-script-driven at all — it's driven directly by this `CAMS` level-data file, loaded once per room alongside `PATH`/`DOOR`/`ITEM`/`LOAT`/`DYNO`. The mode-branching logic (checks against `slot_id == 2/4/7/8`, gating extra setup including a `"Hero must be created before cameras are loaded!"` hard error for player-relative modes) reuses the exact `FUN_8c033xxx` handler cluster already reverse-engineered in that investigation's Follow-ups. This makes the 15-mode camera system a real, live, data-driven feature after all — just fed by level data rather than scripts, and still not ported (same blocker as before: the big mode handlers are hundreds of lines each of FPU-mangled decompile).
 
-**Not implemented, not fully decoded**: the 22 undecoded per-record fields, `DOOR`'s conditional field and `DYNO`'s two vec3 blocks, the `PATH` per-point `link` array's addressing scheme, `ITEM`'s exact `placement_class` semantics, and `LOAT`'s exact purpose are all unconfirmed. No PC-port loader exists yet for any sub-section. Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`), `FUN_8c0c1864` (`LOAT`), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced), `FUN_8c07100c`/`FUN_8c070f98` (generic unlock-flag check/set primitives) — Ghidra, `1ST_READ.BIN`.
+**Not implemented, not fully decoded**: `CAMS`'s 22 undecoded per-record fields, `DOOR`'s `field2`/`extra`/`field_a` value semantics (byte layout itself now byte-verified), `DYNO`'s `id`/`field1` semantics (byte layout and rotation field now byte-verified; the enemy-spawn hypothesis was tested against real data and retracted, see above), the `PATH` per-point `link` array's addressing scheme, and `ITEM`'s exact `placement_class` semantics are all unconfirmed. No PC-port loader exists yet for any sub-section. Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`), `FUN_8c0c1864` (`LOAT`), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced), `FUN_8c07100c`/`FUN_8c070f98` (generic unlock-flag check/set primitives) — Ghidra, `1ST_READ.BIN`.

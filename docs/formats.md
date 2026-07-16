@@ -354,11 +354,15 @@ entry_count × {
       float32 LE[3]  pos            (+0x0)
       uint32 LE      field          (+0xc, unidentified)
       uint16 LE      link_count     (+0x10)
-      uint16 LE[link_count]  links  (+0x14, own heap allocation -- NOT inline; strongly suspected
-                                      to be indices into this same path's point array, i.e. a real
-                                      navigation GRAPH with branching, not just an ordered polyline,
-                                      but the link target's exact addressing scheme -- same-path
-                                      index vs. global point id -- is not confirmed)
+      uint16 LE[link_count]  links  (+0x14, own heap allocation -- NOT inline; **CONFIRMED** same-path
+                                      point-array indices, byte-verified against a real 198-point path
+                                      (`E4_LAB_CORRIDOR_STRAIGHT.AGD`'s "Path_Search" entry): every
+                                      link value is in range [0, point_count), and the graph is
+                                      mutually consistent -- point A links to B iff B links back to A,
+                                      in every sampled case -- confirming a real, bidirectional
+                                      navigation graph, not just an ordered polyline. `field` was `0`
+                                      for all 198 points in this sample -- real but uninformative data,
+                                      still unidentified)
     }
 }
 ```
@@ -504,4 +508,4 @@ camera_count × 120-byte (30×4) fixed record, read in this exact order:
 
 **This closes a real, previously-flagged mystery from earlier in this session's camera investigation.** `todo.md`'s "Third-person follow camera" row (Follow-up 1) had established that `API[124]`/`create_camera` (`FUN_8c0326fc`) — a rich 15-mode camera constructor — is **never called by any of the 297 real `.ASB` scripts** in the asset corpus, and concluded the mode system "has no confirmed live user in the available data." **That conclusion was correct but incomplete**: `FUN_8c0326fc` isn't ASB-script-driven at all — it's driven directly by this `CAMS` level-data file, loaded once per room alongside `PATH`/`DOOR`/`ITEM`/`LOAT`/`DYNO`. The mode-branching logic (checks against `slot_id == 2/4/7/8`, gating extra setup including a `"Hero must be created before cameras are loaded!"` hard error for player-relative modes) reuses the exact `FUN_8c033xxx` handler cluster already reverse-engineered in that investigation's Follow-ups. This makes the 15-mode camera system a real, live, data-driven feature after all — just fed by level data rather than scripts, and still not ported (same blocker as before: the big mode handlers are hundreds of lines each of FPU-mangled decompile).
 
-**Not implemented, not fully decoded**: `CAMS`'s 22 undecoded per-record fields, `DOOR`'s `field2`/`extra`/`field_a` value semantics (byte layout itself now byte-verified), `DYNO`'s `id`/`field1` semantics (byte layout and rotation field now byte-verified; the enemy-spawn hypothesis was tested against real data and retracted, see above), the `PATH` per-point `link` array's addressing scheme, and `ITEM`'s exact `placement_class` semantics are all unconfirmed. No PC-port loader exists yet for any sub-section. Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`), `FUN_8c0c1864` (`LOAT`), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced), `FUN_8c07100c`/`FUN_8c070f98` (generic unlock-flag check/set primitives) — Ghidra, `1ST_READ.BIN`.
+**Not implemented, not fully decoded**: `CAMS`'s 22 undecoded per-record fields, `DOOR`'s `field2`/`extra`/`field_a` value semantics (byte layout itself now byte-verified), `DYNO`'s `id`/`field1` semantics (byte layout and rotation field now byte-verified; the enemy-spawn hypothesis was tested against real data and retracted, see above), `PATH`'s per-point `field` (confirmed always `0` in the one sampled path but not otherwise decoded), and `ITEM`'s exact `placement_class` semantics are all unconfirmed. (`PATH`'s `link` array addressing scheme, previously listed here as unconfirmed, is now resolved — see above.) No PC-port loader exists yet for any sub-section. Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`), `FUN_8c0c1864` (`LOAT`), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced), `FUN_8c07100c`/`FUN_8c070f98` (generic unlock-flag check/set primitives) — Ghidra, `1ST_READ.BIN`.

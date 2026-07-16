@@ -35,6 +35,7 @@ SRC_OBJS = \
     src/aoa_loader.o \
     src/act_loader.o \
     src/apt_loader.o \
+    src/agd_loader.o \
     src/positional_audio.o \
     src/asb_vm.o \
     src/asb_api.o \

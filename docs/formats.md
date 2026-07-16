@@ -309,3 +309,49 @@ Grammar (parsed by `FUN_8c06c05c`'s tag-dispatch loop):
 **Not implemented**: most flat numeric tags outside the now-fully-mapped `5`/`6`/`7`/`8`/`22` block machinery weren't tied to exact fields this pass. Full writeup: `AGENTS.md`'s "Enemy Profile Format (`.PPF`)" section.
 
 Reference: `FUN_8c06bec8` (pool alloc), `FUN_8c06bf28` (per-profile record init, hardcodes several field defaults e.g. `record+0x34=100`), `FUN_8c06c05c` (path-build + load + tag dispatch), `FUN_8c06c508` (behavior-block header parser), `FUN_8c06c8aa`/`FUN_8c06cb40`/`FUN_8c06c9fc` (instruction-line parsers for tags `7`/`8`/`22`), `FUN_8c054f54` (instruction-record appender), `FUN_8c06c702`/`FUN_8c06c740`/`FUN_8c12435c` (whitespace-skip/tokenizer/number-parse helpers) — Ghidra, `1ST_READ.BIN`. No PC-port loader implemented yet.
+
+## AGD — GameData / Patrol-Path Navigation Graph (newly discovered, 2026-07-16)
+
+A standalone binary format (own `.agd` extension), loaded from `HeadHunter\GameData\<name><suffix>.agd`. Real files exist, pre-extracted, throughout `assets/*/GAMEDATA/*/*.AGD` (e.g. `assets/S05_LAB/GAMEDATA/LAB/E4_LAB_CORRIDOR_STRAIGHT.AGD`) — found via a corpus-wide string search for `Patrol`/`Path`/`Nav` (there's no `"waypoint"` string anywhere in the game at all — this is the real name for what would informally be called a waypoint/patrol-path system).
+
+Byte layout (validated against real files, e.g. `E4_LAB_CORRIDOR_STRAIGHT.AGD` — header confirmed byte-exact):
+```
+char[4]     "GADA"        top-level container magic (consumed by the caller, FUN_8c0c0d4c,
+                            before dispatching to the PATH sub-parser below -- other sibling
+                            tags likely exist in the same .agd container but weren't traced)
+char[4]     "PATH"        sub-resource tag selecting this parser (FUN_8c0c25a8)
+char[4]     "VERS"        (read but not validated)
+char[4]     "0002"        version string -- hard error ("Version mismatch of path format!")
+                            if it doesn't match exactly
+uint16 LE   entry_count
+entry_count × {
+  uint16 LE   name_len
+  char[name_len]   name          (not always null-padded to a fixed width; e.g. "Path_Search\0"
+                                    is 12 bytes for an 11-char name)
+  if name == "Path_SearchPoints" (exact match via FUN_8c0dd3a4):
+    uint16 LE   point_count
+    point_count × {
+      float32 LE[3]  pos
+      uint32 LE      field        (unidentified -- id/flag/radius)
+      uint16 LE      skip_count
+      skip_count × uint16 LE      (read but discarded, not stored -- FUN_8c0a25e4 just seeks
+                                    past skip_count*2 bytes; content unknown)
+    }
+  else (a regular named patrol path):
+    uint16 LE   point_count
+    point_count × 24-byte record {
+      float32 LE[3]  pos            (+0x0)
+      uint32 LE      field          (+0xc, unidentified)
+      uint16 LE      link_count     (+0x10)
+      uint16 LE[link_count]  links  (+0x14, own heap allocation -- NOT inline; strongly suspected
+                                      to be indices into this same path's point array, i.e. a real
+                                      navigation GRAPH with branching, not just an ordered polyline,
+                                      but the link target's exact addressing scheme -- same-path
+                                      index vs. global point id -- is not confirmed)
+    }
+}
+```
+
+Registered path records are appended to a global named-lookup list (`&DAT_8c24fa04`), resolved by name via `FUN_8c0a1c68` — confirmed **live and script-facing**: an ASB API stub (`FUN_8c0242d8`) pops a string, looks it up in this same list, and stores the resolved path pointer into a per-object field — i.e. a real `assign_patrol_path(enemy, "PathName")`-shaped API exists, tying this format directly to the already-documented `Patrol` enemy AI state (`set_enemy_ai_state`/`FUN_8c05ba96`) and real named paths seen in the wild (e.g. `Spiders_Path`, a string found during the initial corpus search). 13 total functions reference the registered-path list, including the already-known enemy-spawn function `FUN_8c0571f4` — a substantial, actively-used system, not a leftover/unused format.
+
+**Not implemented, not fully decoded**: the top-level `GADA` container's other possible sub-tags (only `PATH` was traced), the per-point `field` (+0xc) semantics, and the exact addressing scheme of the per-point `links` array. No PC-port loader exists yet. Reference: `FUN_8c0c0d4c` (container/path-build caller), `FUN_8c0c25a8` (real `PATH` sub-parser), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (search-points variant handlers, not traced) — Ghidra, `1ST_READ.BIN`.

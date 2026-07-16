@@ -74,6 +74,10 @@ typedef struct {
     int          bone;                 /* bone slot from LINK-per-SURF, -1 if none */
     int          draw_idx_start;       /* start offset in model->draw_indices  */
     int          draw_idx_count;       /* number of entries in draw_indices     */
+    int          visible;              /* runtime toggle, default 1 -- set via
+                                         * aob_set_surfaces_visible_by_prefix(),
+                                         * NOT baked into draw_indices so it can
+                                         * be flipped without a re-upload */
 } aob_surface_t;
 
 /* ── Bone transform (3DTM = 3×4 row-major float matrix) ─────────────────── */
@@ -273,6 +277,20 @@ typedef struct {
     int          n_draw_indices;
     int          needs_z_rotation; /* 1 if +90° Z was applied (model-X dominant axis) */
 
+    /* Per-draw-vertex source data for animated re-skinning (aob_anim.c).
+     * draw_verts[] positions are baked to a fixed BIND pose by
+     * build_draw_verts() at load time (it calls transform_point_rigid()
+     * once per vertex and discards the inputs) -- these two parallel
+     * arrays keep those same inputs around so aob_apply_animation_frame()
+     * can redo that exact same call every frame with updated bone world
+     * matrices instead. draw_vert_src_poin[i] is the *global* POIN index
+     * (into bind_vertices[]) draw_verts[i] was built from; draw_vert_bone[i]
+     * is the resolved rigid bone slot (vert_owner_bone[] with the owning
+     * surface's bone as fallback, -1 if neither resolved -- see
+     * build_draw_verts()). Only meaningful for i < n_draw_verts. */
+    int draw_vert_src_poin[24576];
+    int draw_vert_bone[24576];
+
     /* Proximity edges + triangles (k=4 NN, for mode 5 brute-force render).
      * Edges stored as (a,b) with a<b; triangles as (i,j,k) with outward normals. */
     int   prox_edges[AOB_MAX_PROX_EDGES][2];
@@ -294,6 +312,58 @@ int aob_load(aob_model_t *model, const char *path);
  * the model uses fixed-size arrays, but call it for future-proofing).
  */
 void aob_free(aob_model_t *model);
+
+/*
+ * aob_set_surfaces_visible_by_prefix — set surf->visible on every surface
+ * belonging to an object whose name starts with `prefix` (case-insensitive).
+ * Ported from the real game's equip-state visibility mechanism (see
+ * AGENTS.md: API[613] set_equipped_weapon_visible hides all "Wp_"/"WP_"
+ * weapon submeshes on Jack the same way) -- aob_viewer has no equip-state
+ * system, so this is exposed as a manual toggle instead (see main.c's H key).
+ * Returns the number of surfaces whose visible flag was changed.
+ */
+int aob_set_surfaces_visible_by_prefix(aob_model_t *model, const char *prefix, int visible);
+
+/* ── Internal helpers exposed for aob_anim.c ────────────────────────────────
+ * Not part of the "stable" public API -- these are aob_parser.c's own
+ * matrix/skinning primitives (used at load time to bake the bind pose),
+ * exposed so aob_anim.c can redo the same math per-frame with animated
+ * bone matrices instead of re-deriving an equivalent implementation. */
+
+/* out = a * b (3x4 row-major, row-vector convention: v' = v * M). */
+void aob_mul_3x4(float out[12], const float a[12], const float b[12]);
+
+/* Recompute every node's world_matrix from its local_matrix + parent chain.
+ * Call after mutating any node's local_matrix (e.g. from an animation pose)
+ * and before transform_point_rigid()/aob_transform_point_rigid(). */
+void aob_compute_world_matrices(aob_model_t *model);
+
+/* Rigid transform: bind-pose (x,y,z) via `bone`'s resolved node world
+ * matrix (identity if unresolved). Pure -- no BWGT blending. */
+void aob_transform_point_rigid(const aob_model_t *model, float x, float y, float z,
+                               int bone, float *ox, float *oy, float *oz);
+
+/* Re-run the rigid POIN skinning pass (all_vertices[] <- bind_vertices[] via
+ * vert_owner_bone[]) using the CURRENT node world matrices. Call after
+ * aob_compute_world_matrices() to refresh with an animated pose. Exposed
+ * (was static apply_skinning()) so aob_anim.c can redo BWGT's prerequisite
+ * per-frame instead of only at load time -- see the BWGT re-apply note in
+ * aob_apply_animation_frame(). */
+void aob_apply_skinning(aob_model_t *model);
+
+/* Re-run the rigid BPNT transform (bpnt_world[] <- bpnt_bind[] via
+ * bpnt_owner_bone[]) using the CURRENT node world matrices. Call after
+ * aob_apply_skinning() (BWGT blend order requirement, see apply_bwgt_blend's
+ * doc comment) and before aob_apply_bwgt_blend(). */
+void aob_transform_bpnt_points(aob_model_t *model);
+
+/* BWGT blend pass: overwrite all_vertices[] positions for every
+ * BWGT-weighted vertex with a weighted blend of another already-rigidly-
+ * transformed vertex plus 0-3 BPNT points. Must run after
+ * aob_apply_skinning()+aob_transform_bpnt_points() using the SAME pose
+ * (their outputs are this function's inputs). Exposed so aob_anim.c can
+ * redo the blend per-frame with an animated pose, not just once at load. */
+void aob_apply_bwgt_blend(aob_model_t *model);
 
 /*
  * aob_print_info  — dump a human-readable summary to stdout.

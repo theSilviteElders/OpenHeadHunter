@@ -278,6 +278,7 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
                 if (surf->draw_idx_count <= 0) continue;
                 scene->surf_ranges[rn].draw_idx_start = surf->draw_idx_start;
                 scene->surf_ranges[rn].draw_idx_count  = surf->draw_idx_count;
+                scene->surf_ranges[rn].visible          = surf->visible;
 
                 unsigned int tid = 0;
                 int has_alpha = 0;
@@ -463,6 +464,42 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
     return 1;
 }
 
+void renderer_sync_visibility(aob_scene_t *scene, const aob_model_t *model)
+{
+    /* Same object/surface traversal order as the surf_ranges-building loop
+     * in renderer_upload() above -- must stay in lockstep with it, since
+     * this walks index-for-index without re-checking draw_idx_count. */
+    int rn = 0;
+    for (int oi = 0; oi < model->n_objects && rn < MAX_SURF_RANGES; oi++) {
+        const aob_object_t *obj = &model->objects[oi];
+        for (int si = 0; si < obj->n_surfaces && rn < MAX_SURF_RANGES; si++) {
+            const aob_surface_t *surf = &obj->surfaces[si];
+            if (surf->draw_idx_count <= 0) continue;
+            scene->surf_ranges[rn].visible = surf->visible;
+            rn++;
+        }
+    }
+}
+
+void renderer_update_fallback_vertices(aob_scene_t *scene, const aob_model_t *model)
+{
+    if (!scene->has_fallback || !scene->fallback_vbo || model->n_draw_verts <= 0)
+        return;
+
+    gl_vert_t *vbuf = (gl_vert_t *)malloc((size_t)model->n_draw_verts * sizeof(gl_vert_t));
+    if (!vbuf) return;
+    for (int i = 0; i < model->n_draw_verts; i++) {
+        const aob_vertex_t *v = &model->draw_verts[i];
+        vbuf[i].x = v->x; vbuf[i].y = v->y; vbuf[i].z = v->z;
+        vbuf[i].u = v->u; vbuf[i].v = v->v;
+        argb_to_rgba(v->argb, &vbuf[i].r, &vbuf[i].g, &vbuf[i].b, &vbuf[i].a);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, scene->fallback_vbo);
+    glBufferSubData(GL_ARRAY_BUFFER, 0,
+                    (GLsizeiptr)(model->n_draw_verts * sizeof(gl_vert_t)), vbuf);
+    free(vbuf);
+}
+
 void renderer_free(aob_scene_t *scene)
 {
     for (int i = 0; i < scene->n_meshes; i++) {
@@ -602,6 +639,7 @@ void renderer_draw(const aob_scene_t *scene, unsigned int shader,
                 }
                 for (int i = 0; i < scene->n_surf_ranges; i++) {
                     const aob_surf_range_t *r = &scene->surf_ranges[i];
+                    if (!r->visible) continue;
                     if (pass == 0 && r->has_alpha) continue;
                     if (pass == 1 && !r->has_alpha) continue;
                     if (r->texture_id) {

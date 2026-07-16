@@ -17,6 +17,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <math.h>
 
 /* SDL2 + OpenGL */
 #include <SDL2/SDL.h>
@@ -37,8 +39,11 @@
 #endif
 
 #include "aob_parser.h"
+#include "aob_export.h"
+#include "aob_anim.h"
 #include "renderer.h"
 #include "shader.h"
+#include <dirent.h>
 
 /* ── Window ──────────────────────────────────────────────────────────────── */
 #define WIN_W 1280
@@ -89,7 +94,82 @@ typedef struct {
     int    view_sweep_index;   /* index into VIEW_PRESETS of the last view V set */
     int    pending_view_shot;  /* 1 = a screenshot is scheduled */
     Uint32 view_shot_deadline; /* SDL_GetTicks() value to fire at */
+
+    /* H key: hide/show "Wp_"/"WP_"-prefixed weapon+muzzle-flash objects
+     * (see main()'s aob_set_surfaces_visible_by_prefix call for why this
+     * defaults to hidden). */
+    int hide_weapons;
+
+    /* M key: load (on first press) and play/pause an .AOA/.AIA clip found
+     * next to the loaded model, animating the skeleton + re-skinning
+     * draw_verts[] every frame (aob_anim.c). */
+    char           model_path[512]; /* argv[1], kept for sibling-file lookup */
+    aob_aoa_anim_t anim;
+    int            anim_loaded;
+    int            anim_playing;
+    float          anim_time;
+    Uint32         anim_last_ticks;
 } app_t;
+
+/* ── Animation loading (M key) ───────────────────────────────────────────── */
+/* Find and load an .AOA/.AIA clip next to the loaded model. aob_viewer has
+ * no equivalent of objman_create_from_aob()'s same-basename convention to
+ * rely on (most models -- e.g. JACKHALFACTION.AOB -- have no same-named
+ * clip; real gameplay picks a clip by script/state instead), so this tries
+ * a couple of common locomotion clip names first, then falls back to the
+ * first .AOA (or .AIA) file alphabetically in the same directory. */
+static int try_load_animation(app_t *app)
+{
+    if (app->anim_loaded) return 1;
+
+    char dir[512];
+    strncpy(dir, app->model_path, sizeof(dir) - 1);
+    dir[sizeof(dir) - 1] = '\0';
+    char *slash = strrchr(dir, '/');
+    if (!slash) slash = strrchr(dir, '\\');
+    if (slash) *(slash + 1) = '\0'; else dir[0] = '\0';
+
+    static const char *preferred[] = { "WALK.AOA", "STAND.AOA" };
+    for (size_t i = 0; i < sizeof(preferred) / sizeof(preferred[0]); i++) {
+        char path[768];
+        snprintf(path, sizeof(path), "%s%s", dir, preferred[i]);
+        if (aob_aoa_load_any(path, &app->anim) == 0) {
+            app->anim_loaded = 1;
+            printf("[anim] Loaded '%s' (%d clip(s), first: %d frames @ %d fps)\n",
+                   path, app->anim.clip_count,
+                   app->anim.clips[0].frame_count, app->anim.clips[0].fps);
+            return 1;
+        }
+    }
+
+    DIR *dp = opendir(dir[0] ? dir : ".");
+    if (dp) {
+        struct dirent *ent;
+        char best[256] = {0};
+        while ((ent = readdir(dp)) != NULL) {
+            size_t len = strlen(ent->d_name);
+            if (len > 4 && strcasecmp(ent->d_name + len - 4, ".AOA") == 0) {
+                if (!best[0] || strcasecmp(ent->d_name, best) < 0) {
+                    strncpy(best, ent->d_name, sizeof(best) - 1);
+                    best[sizeof(best) - 1] = '\0';
+                }
+            }
+        }
+        closedir(dp);
+        if (best[0]) {
+            char path[768];
+            snprintf(path, sizeof(path), "%s%s", dir, best);
+            if (aob_aoa_load_any(path, &app->anim) == 0) {
+                app->anim_loaded = 1;
+                printf("[anim] Loaded '%s' (%d clip(s))\n", path, app->anim.clip_count);
+                return 1;
+            }
+        }
+    }
+
+    fprintf(stderr, "[anim] No playable .AOA/.AIA clip found next to '%s'\n", app->model_path);
+    return 0;
+}
 
 /* ── Resize ──────────────────────────────────────────────────────────────── */
 static void on_resize(app_t *app, int w, int h)
@@ -135,6 +215,26 @@ static void handle_events(app_t *app)
                 app->show_test_strip = !app->show_test_strip; break;
             case SDLK_g:
                 app->show_ring_loops = !app->show_ring_loops; break;
+            case SDLK_h:
+                app->hide_weapons = !app->hide_weapons;
+                aob_set_surfaces_visible_by_prefix(&app->model, "Wp_", !app->hide_weapons);
+                aob_set_surfaces_visible_by_prefix(&app->model, "WP_", !app->hide_weapons);
+                renderer_sync_visibility(&app->scene, &app->model);
+                printf("[weapons] %s\n", app->hide_weapons ? "hidden" : "visible");
+                break;
+            case SDLK_m:
+                if (!app->anim_loaded) {
+                    if (try_load_animation(app)) {
+                        app->anim_playing = 1;
+                        app->anim_time = 0.0f;
+                        app->anim_last_ticks = SDL_GetTicks();
+                    }
+                } else {
+                    app->anim_playing = !app->anim_playing;
+                    app->anim_last_ticks = SDL_GetTicks();
+                    printf("[anim] %s\n", app->anim_playing ? "playing" : "paused");
+                }
+                break;
             case SDLK_LEFTBRACKET:
                 if (app->ring_size > 2) app->ring_size--;
                 break;
@@ -312,14 +412,21 @@ static void save_ppm(const char *path, int w, int h)
 int main(int argc, char *argv[])
 {
     if (argc < 2) {
-        fprintf(stderr, "Usage: %s <model.AOB> [--save output.ppm]\n", argv[0]);
+        fprintf(stderr, "Usage: %s <model.AOB> [--save output.ppm] [--export-split <outdir>]\n", argv[0]);
         return 1;
     }
 
     /* Optional flags */
     const char *save_path  = NULL;
+    const char *export_split_dir = NULL;
+    const char *anim_test_path = NULL;
+    float       anim_test_time = 0.5f;
+    const char *pose_clip_path = NULL;
+    float       pose_time = 0.0f;
     int         force_labels = 0;
     int force_mode = 0;
+    int         has_cam_override = 0;
+    float       cam_yaw = 0.5f, cam_pitch = -0.3f;
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--save") == 0 && i + 1 < argc)
             save_path = argv[++i];
@@ -327,6 +434,98 @@ int main(int argc, char *argv[])
             force_labels = 1;
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc)
             force_mode = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--export-split") == 0 && i + 1 < argc)
+            export_split_dir = argv[++i];
+        else if (strcmp(argv[i], "--pose") == 0 && i + 1 < argc) {
+            pose_clip_path = argv[++i];
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                pose_time = (float)atof(argv[++i]);
+        }
+        else if (strcmp(argv[i], "--cam") == 0 && i + 2 < argc) {
+            cam_yaw = (float)atof(argv[++i]);
+            cam_pitch = (float)atof(argv[++i]);
+            has_cam_override = 1;
+        }
+        else if (strcmp(argv[i], "--anim-test") == 0 && i + 1 < argc) {
+            anim_test_path = argv[++i];
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                anim_test_time = (float)atof(argv[++i]);
+        }
+    }
+
+    /* ── --export-split mode: pure data export, no window/GL needed at all ── */
+    if (export_split_dir) {
+        static aob_model_t model;
+        memset(&model, 0, sizeof(model));
+        if (!aob_load(&model, argv[1])) {
+            fprintf(stderr, "Failed to load '%s'\n", argv[1]);
+            return 1;
+        }
+        if (!aob_export_split(&model, export_split_dir))
+            return 1;
+        return 0;
+    }
+
+    /* ── --anim-test mode: headless animation-pipeline verification, no
+     * window/GL needed. Loads model + clip, applies one pose, and prints
+     * enough diagnostic data to confirm bones actually moved and draw_verts
+     * were re-skinned sanely (no NaNs, non-trivial delta from bind pose).
+     * Doesn't need a display, unlike interactively pressing M. */
+    if (anim_test_path) {
+        static aob_model_t model;
+        memset(&model, 0, sizeof(model));
+        if (!aob_load(&model, argv[1])) {
+            fprintf(stderr, "Failed to load '%s'\n", argv[1]);
+            return 1;
+        }
+        aob_aoa_anim_t anim;
+        memset(&anim, 0, sizeof(anim));
+        if (aob_aoa_load_any(anim_test_path, &anim) != 0) {
+            fprintf(stderr, "Failed to load animation '%s'\n", anim_test_path);
+            return 1;
+        }
+        printf("[anim-test] clip '%s': %d clip(s), first: %d frames @ %d fps, %d bones\n",
+               anim_test_path, anim.clip_count,
+               anim.clips[0].frame_count, anim.clips[0].fps, anim.clips[0].bone_count);
+
+        /* Snapshot bind pose before posing */
+        float bind_pos[8][3];
+        int n_sample = model.n_draw_verts < 8 ? model.n_draw_verts : 8;
+        for (int i = 0; i < n_sample; i++) {
+            bind_pos[i][0] = model.draw_verts[i].x;
+            bind_pos[i][1] = model.draw_verts[i].y;
+            bind_pos[i][2] = model.draw_verts[i].z;
+        }
+
+        int ok = aob_apply_animation_frame(&model, &anim.clips[0], anim_test_time);
+        printf("[anim-test] aob_apply_animation_frame(t=%.3f) -> %s\n",
+               anim_test_time, ok ? "posed" : "no-op (no bones matched)");
+
+        printf("[anim-test] node[0..%d) local_matrix translation (m3,m7,m11):\n",
+               model.n_nodes < 40 ? model.n_nodes : 40);
+        for (int i = 0; i < model.n_nodes && i < 40; i++) {
+            const aob_node_t *n = &model.nodes[i];
+            printf("  node[%d] slot=%d local=(%.3f, %.3f, %.3f) world=(%.3f, %.3f, %.3f)\n",
+                   i, n->bone_slot, n->local_matrix[3], n->local_matrix[7], n->local_matrix[11],
+                   n->world_matrix[3], n->world_matrix[7], n->world_matrix[11]);
+        }
+
+        printf("[anim-test] draw_verts[0..%d) bind -> posed delta:\n", n_sample);
+        int any_moved = 0;
+        for (int i = 0; i < n_sample; i++) {
+            float dx = model.draw_verts[i].x - bind_pos[i][0];
+            float dy = model.draw_verts[i].y - bind_pos[i][1];
+            float dz = model.draw_verts[i].z - bind_pos[i][2];
+            float d = sqrtf(dx*dx + dy*dy + dz*dz);
+            if (d > 0.01f) any_moved = 1;
+            printf("  v[%d] bone=%d delta=%.3f (bind=%.2f,%.2f,%.2f -> posed=%.2f,%.2f,%.2f)\n",
+                   i, model.draw_vert_bone[i], d,
+                   bind_pos[i][0], bind_pos[i][1], bind_pos[i][2],
+                   model.draw_verts[i].x, model.draw_verts[i].y, model.draw_verts[i].z);
+        }
+        printf("[anim-test] %s\n", any_moved ? "PASS: at least one sampled vertex moved" :
+                                                "WARN: no sampled vertex moved (may be a static bone region)");
+        return 0;
     }
 
     /* ── SDL2 init ── */
@@ -387,6 +586,22 @@ int main(int argc, char *argv[])
         return 1;
     }
     aob_print_info(&app.model);
+    strncpy(app.model_path, argv[1], sizeof(app.model_path) - 1);
+
+    /* Default weapon/muzzle-flash geometry to hidden (H toggles it back on).
+     * Characters like JACKHALFACTION.AOB bundle every equippable weapon +
+     * its "_Flame" muzzle sprite as always-present objects at their bind-
+     * pose attach points -- with no equip-state system (that's driven by
+     * ASB scripts in the real game, which aob_viewer has none of), they'd
+     * otherwise all render simultaneously in a tangle around the body. */
+    {
+        int n = aob_set_surfaces_visible_by_prefix(&app.model, "Wp_", 0);
+        n += aob_set_surfaces_visible_by_prefix(&app.model, "WP_", 0);
+        if (n > 0) {
+            app.hide_weapons = 1;
+            printf("[weapons] hid %d weapon/muzzle-flash surfaces by default (H to toggle)\n", n);
+        }
+    }
 
     if (getenv("DUMP_VERTS")) {
         for (int i = 0; i < app.model.total_vertices; i++) {
@@ -412,6 +627,24 @@ int main(int argc, char *argv[])
     glPrimitiveRestartIndex(0xFFFFFFFFu);
 
     renderer_upload(&app.scene, &app.model);
+
+    /* --pose <clip.AOA> [time]: apply a one-shot static pose before any
+     * render (interactive or --save). Independent of the M key's own
+     * app.anim state -- freed immediately after posing since nothing else
+     * needs it once draw_verts[] is baked. */
+    if (pose_clip_path) {
+        aob_aoa_anim_t pose_anim;
+        memset(&pose_anim, 0, sizeof(pose_anim));
+        if (aob_aoa_load_any(pose_clip_path, &pose_anim) == 0) {
+            int ok = aob_apply_animation_frame(&app.model, &pose_anim.clips[0], pose_time);
+            printf("[pose] '%s' @ t=%.3f -> %s\n", pose_clip_path, pose_time,
+                   ok ? "applied" : "no-op (no bones matched)");
+            if (ok) renderer_update_fallback_vertices(&app.scene, &app.model);
+            aob_aoa_anim_free(&pose_anim);
+        } else {
+            fprintf(stderr, "[pose] failed to load '%s'\n", pose_clip_path);
+        }
+    }
 
     /* Compile shaders */
     app.shader_main  = shader_compile(VERT_SRC,       FRAG_SRC);
@@ -450,6 +683,9 @@ int main(int argc, char *argv[])
     printf("  V           : cycle preset view (front/left/back/right/top/bottom),\n");
     printf("                re-frame, and auto-save to /tmp/aob_view_<name>.ppm 1s later\n");
     printf("  R           : reset camera\n");
+    printf("  H           : toggle weapon/muzzle-flash visibility (%s)\n",
+           app.hide_weapons ? "hidden" : "visible");
+    printf("  M           : load + play/pause a nearby .AOA/.AIA animation clip\n");
     printf("  ESC / Q     : quit\n\n");
 
     if (force_labels) app.show_labels = 1;
@@ -457,8 +693,9 @@ int main(int argc, char *argv[])
     /* ── --save mode: render one frame, write PPM, quit ── */
     if (save_path) {
         if (force_mode >= 1 && force_mode <= 4) app.view_mode = force_mode;
-        app.camera.yaw   =  0.5f; /* 3/4 front view */
-        app.camera.pitch = -0.3f;
+        (void)has_cam_override;
+        app.camera.yaw   = cam_yaw;   /* default 0.5 = 3/4 front view */
+        app.camera.pitch = cam_pitch; /* default -0.3 */
         render(&app);
         glFinish();
         save_ppm(save_path, app.win_w, app.win_h);
@@ -468,6 +705,19 @@ int main(int argc, char *argv[])
     /* ── Main loop ── */
     while (app.running) {
         handle_events(&app);
+
+        /* M key: advance + apply the current animation pose, then push the
+         * re-skinned positions to the GPU. No-op unless a clip is loaded
+         * and playing (see SDLK_m in handle_events / try_load_animation). */
+        if (app.anim_playing && app.anim_loaded) {
+            Uint32 now = SDL_GetTicks();
+            float dt = (float)(now - app.anim_last_ticks) / 1000.0f;
+            app.anim_last_ticks = now;
+            app.anim_time += dt;
+            if (aob_apply_animation_frame(&app.model, &app.anim.clips[0], app.anim_time))
+                renderer_update_fallback_vertices(&app.scene, &app.model);
+        }
+
         render(&app);
         /* P key: save before swap (reads back buffer) */
         {
@@ -502,6 +752,7 @@ int main(int argc, char *argv[])
     glDeleteProgram(app.shader_bone);
     glDeleteProgram(app.shader_label);
     aob_free(&app.model);
+    if (app.anim_loaded) aob_aoa_anim_free(&app.anim);
     SDL_GL_DeleteContext(ctx);
     SDL_DestroyWindow(win);
     SDL_Quit();

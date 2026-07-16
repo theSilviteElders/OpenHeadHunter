@@ -23,6 +23,9 @@ typedef struct {
     int          draw_idx_count;
     unsigned int texture_id;   /* 0 = untextured */
     int          has_alpha;    /* 1 = ARGB1555/ARGB4444 — render with GL_BLEND */
+    int          visible;      /* mirrors the owning surface's aob_surface_t.visible;
+                                 * kept in sync via renderer_sync_visibility() so a
+                                 * toggle doesn't need a full re-upload */
 } aob_surf_range_t;
 
 /* ── Scene ───────────────────────────────────────────────────────────────── */
@@ -76,6 +79,19 @@ typedef struct {
 
 /* Upload model geometry to GPU. Returns 1 on success. */
 int  renderer_upload(aob_scene_t *scene, const aob_model_t *model);
+
+/* Re-sync surf_ranges[].visible from model's current per-surface visible
+ * flags, in the same object/surface traversal order used by renderer_upload
+ * (so ranges line up index-for-index) -- cheap, no GL calls, no re-upload. */
+void renderer_sync_visibility(aob_scene_t *scene, const aob_model_t *model);
+
+/* Re-upload just the fallback VBO's vertex positions (xyz) from model's
+ * CURRENT draw_verts[] -- same vertex count/order as when renderer_upload()
+ * built it, so this is a plain glBufferSubData, no VAO/EBO changes. Used
+ * once per frame while an animation is playing (see aob_apply_animation_frame
+ * in aob_anim.c, which mutates draw_verts[] in place). No-op if there's no
+ * fallback mesh. */
+void renderer_update_fallback_vertices(aob_scene_t *scene, const aob_model_t *model);
 
 /* Free all GL resources */
 void renderer_free(aob_scene_t *scene);

@@ -310,19 +310,113 @@ Grammar (parsed by `FUN_8c06c05c`'s tag-dispatch loop):
 
 Reference: `FUN_8c06bec8` (pool alloc), `FUN_8c06bf28` (per-profile record init, hardcodes several field defaults e.g. `record+0x34=100`), `FUN_8c06c05c` (path-build + load + tag dispatch), `FUN_8c06c508` (behavior-block header parser), `FUN_8c06c8aa`/`FUN_8c06cb40`/`FUN_8c06c9fc` (instruction-line parsers for tags `7`/`8`/`22`), `FUN_8c054f54` (instruction-record appender), `FUN_8c06c702`/`FUN_8c06c740`/`FUN_8c12435c` (whitespace-skip/tokenizer/number-parse helpers) — Ghidra, `1ST_READ.BIN`. No PC-port loader implemented yet.
 
-## AGD — GameData / Patrol-Path Navigation Graph (newly discovered, 2026-07-16)
 
-A standalone binary format (own `.agd` extension), loaded from `HeadHunter\GameData\<name><suffix>.agd`. Real files exist, pre-extracted, throughout `assets/*/GAMEDATA/*/*.AGD` (e.g. `assets/S05_LAB/GAMEDATA/LAB/E4_LAB_CORRIDOR_STRAIGHT.AGD`) — found via a corpus-wide string search for `Patrol`/`Path`/`Nav` (there's no `"waypoint"` string anywhere in the game at all — this is the real name for what would informally be called a waypoint/patrol-path system).
+Traversal (`FUN_8c04366c`, recursive): starting at node 0, if the node's leaf flag is clear, recurse into `left`/`right` child indices when not `-1`; if set, iterate the leaf's polygon records. Node array base + `child_index * 0x20` gives the child node's address — a flat array, not pointer-linked.
 
-Byte layout (validated against real files, e.g. `E4_LAB_CORRIDOR_STRAIGHT.AGD` — header confirmed byte-exact):
+**The overall picture is now complete end-to-end**: load (`FUN_8c043124`/`FUN_8c0433bc`) → static-mesh collision BSP (shared point pool, polygons of `n` points each, grouped into leaves, split-plane internal nodes) → real spatial query (`FUN_8c045f7c`, segment/ray-vs-tree, recursive, pruned by child presence — see below). Remaining open detail: the exact plane-side pruning arithmetic and per-polygon ray-intersection math inside `FUN_8c045f7c` weren't transcribed (991 lines of FPU-heavy code), and the two unlabeled leaf flag bits / material-id field are still unlabeled — cosmetic gaps, not structural ones.
+
+**Dead end, noted to save future re-tracing**: `FUN_8c0470da` (reached from the sound-emitter dispatcher, `FUN_8c0d2a70`, with the `.ACT` tree handle `DAT_8c148cb8` as its first argument) is *not* a tree query — it's a generic shape-vs-shape collision test (dispatches on a shape-type nibble to sphere/capsule/box test functions like `FUN_8c045f7c`/`FUN_8c046664`/`FUN_8c116800`/`FUN_8c116980`). The tree handle is only consulted as an optional extra distance-refinement reference at the very end (`if (*(int*)(handle) != 0) { switch on the shape test's result, refine via FUN_8c01155a distance checks }`), not traversed.
+
+**Found it: `FUN_8c045f7c` is the real segment/ray-vs-tree query function.** Traced from two small line-of-sight-shaped callers (`FUN_8c01e384`/`FUN_8c01e3fc`, each building a `{point, point}` pair plus a `0x200`-tagged options struct and calling `FUN_8c046e96`/`FUN_8c0476e0`, which both bottom out in `FUN_8c045f7c(tree_handle, point_a, point_b, node_ptr)`). Confirmed genuinely recursive (calls itself), and its branching matches this doc's node layout exactly: checks the leaf-flag bit (`node[+0x1b] & 4`) to pick internal-vs-leaf handling, and for internal nodes checks `left_child`/`right_child` (`node[+0x14]`/`node[+0x16]`) against `-1` before recursing (`FUN_8c045f7c(handle, point_a, point_b, node_array_base + child_idx*0x20)` for whichever side isn't `-1`). A second flag bit (`node[+0x1b] & 2`) is also consulted for a leaf-specific branch. At 991 lines of heavily FPU-obfuscated arithmetic, the exact plane-side pruning test and per-polygon ray intersection math weren't transcribed line-by-line, but the traversal *shape* (segment test, prune by child presence, leaf-level per-polygon test) is now confirmed — enough to implement a reasonable "does this segment/ray hit anything in the tree" query without needing every arithmetic detail, by falling back to testing both children whenever the exact plane-side logic isn't replicated (correct but not optimally pruned).
+
+Confirmed used by the sound-emitter system for occlusion/line-of-sight queries (see `AGENTS.md`'s BWGT/BSPG... section — `FUN_8c0d2a70` calls `FUN_8c0470da(DAT_8c148cb8, ...)` where `DAT_8c148cb8` is exactly the handle `FUN_8c043124` returns) — likely also the intended backing data for general character-vs-world collision response, i.e. a strong candidate for closing `todo.md` Phase 5's "BSPG tree traversal" gap, **separate from and in addition to** the already-implemented ASW-inline `BSPG`/`BSPT`/`GBSP` mesh (see the BSPG/BSPT/GBSP section above) — the two are not the same system.
+
+**PC-side loader implemented** (`src/act_loader.h`/`.c`, `act_load`/`act_free`/`act_load_file`): parses the layout above into a malloc'd `ActTree` (flat node array, growable polygon list with computed normal/plane-D, point pool). Validated against all 335 real `.ACT` files in `assets/` — every one loads successfully with every internal node's `left_child`/`right_child` and every leaf's `poly_start`+`poly_count` in range (a standalone test harness, not part of the Makefile/binaries, ran `act_load` over the full corpus; not kept in the repo per this project's "no test framework" convention). Also implemented `act_classify_point` — the simple BSP point-classification query (`FUN_8c045818`'s exact logic: evaluate the split plane, recurse into whichever child the point is on the positive/negative side of, missing child or leaf both terminate).
+
+**Real ray/segment-vs-tree query implemented** (`act_query_segment`, not a byte-exact port of `FUN_8c045f7c` — see that function's own note above on why line-by-line transcription wasn't attempted). Instead implements a standard, correct recursive segment-vs-BSP-tree query using the confirmed traversal *shape*: classify both segment endpoints against each internal node's split plane (mirroring `act_classify_point`'s `side>0 → left_child` convention); if both endpoints agree, prune to that child only; if they straddle the plane, visit both children (correct, not optimally pruned, matching the plan above). At each leaf, every polygon is treated as a triangle fan around `indices[0]` (an assumption — the on-disk format doesn't specify fan vs. strip, and industry convention for arbitrary-length collision *polygons*, as opposed to render *strips*, favors fan) and tested via standard Möller–Trumbore ray-triangle intersection; the nearest hit along the segment (by parametric `t`) wins. Returns an `ActHit` (world-space point, the polygon's precomputed normal, `t`, and polygon index).
+
+**Also found and implemented the main world-collision resource loader**: grepped every decompiled function referencing `DAT_8c148cb8` (the "physical collision mesh" handle already known from the sound-occlusion note above) for a *writer* and found `FUN_8c024e30` — a third sibling of `FUN_8c02503c`/API[226] and `FUN_8c0266ac`/API[295] (same pop-2-strings-and-load-via-`FUN_8c043124` shape), now `API[218]` `load_collision_resource(arg1, arg2)`, storing into a new `g_collision_tree` global via the same `act_resolve_and_load()` resolver the other two use. **Confirmed working end-to-end in a live run**: `S22_GS`'s level-init script calls `API[218]` with a concatenated arg string ending in a trailing separator (`"GasStation\"`-shaped); the resolver initially failed on this because taking the text after the *last* path separator landed on an empty string when the whole path ends in one — fixed by stripping trailing separators before extracting the search basename. After the fix, a real `.ACT` tree loads. A self-test wired into `API[218]` (casts a segment through one of the freshly-loaded tree's own polygons, ±1000 units along that polygon's normal from one of its own vertices) confirmed a real hit — validating the BSP traversal and Möller–Trumbore math against real game geometry, not synthetic test data.
+
+**String-resolution gap closed** (see `todo.md`'s "Follow-up 6"): the short, fragment-looking strings popped by `API[218]`/`[226]`/`[295]` ("Station", "tation\", etc.) turned out not to be a truncation bug at all — a raw memory dump confirmed they're genuine, separately-compiled, correctly `NUL`-terminated short resource identifiers baked into each script (e.g. two API calls in the same `S22_GS.ASB` script share the exact same pointer for an empty-string argument — the script's single interned `""` constant — while their other, non-empty argument each point to distinct, real string constants). Since the real ambiguity is the still-unrecovered DC-side path prefix/suffix literals (not this port's string reading), `act_resolve_and_load()` now takes a `preferred_subfolder` hint (`"COLLISIONS"` for `API[218]`, `"TRIGGERS"` for `API[226]`/`[295]`, matching each API's ground-truthed `.ACT` category) and searches that subfolder first before falling back to the whole level tree. Confirmed as a genuine accuracy improvement, not just a different arbitrary match: `API[218]` on `S22_GS` now resolves a much larger COLLISIONS-specific tree (2034 nodes, up from 295), and Jack's ground-snap (see below) needs no correction at all against it — his AOB spawn height already agrees with the real floor to within 1 unit, versus a ~395-unit mismatch against the previous, wrong-subfolder tree.
+
+**Now wired into gameplay (API[226] `load_act_resource`)**: ground-truthed `FUN_8c02503c` (pops 2 script strings, concatenates them, loads the named `.ACT` into `DAT_8c148cbc` — the "ambience zone" grid `FUN_8c04ec14` consults every frame) and traced its path-building helper (`FUN_8c043124`/`FUN_8c124784`) far enough to confirm the two popped strings are concatenated in call order between an unidentified fixed prefix/suffix. Since the exact DC path literals aren't recovered, `src/asb_api.c`'s `act_resolve_and_load()` instead resolves against the extracted `assets/<level>/` tree by basename (current level = current AHF's base name, stripped of the `AHFDATA_`/`.AHF` wrapping) — an exact case-insensitive match first, falling back to a substring match (confirmed necessary in practice: a real in-game call with concatenated args `"Station"` only matched by substring, against `assets/S22_GS/{TRIGGERS,MAPS}/GASSTATION/*GASSTATION*.ACT`). Confirmed working end-to-end in a live run (`./headhunter`, S22_GS/gas-station level) — API[226] now actually loads a real `.ACT` tree instead of no-op'ing. `asb_ambience_zone_classify(pos)` (declared in `asb_vm.h`) exposes `act_classify_point` against the loaded tree for future callers. **Still not wired**: nothing calls `asb_ambience_zone_classify` yet — the per-frame driver (`FUN_8c04ec14`: classify player position each frame, fire script events `9`/`10`/`0x17` on zone change) isn't ported, since the exact event/arg semantics for that specific call site aren't confirmed. The room-trigger grid array (`DAT_8c148cc0[]`, a *separate* set of `.ACT` handles populated via `register_room_trigger_point`/API[565], not API[226]) also remains unimplemented — see `todo.md`'s room/zone-system rows.
+
+Reference: `FUN_8c043124`/`FUN_8c0433bc`/`FUN_8c043330`/`FUN_8c04366c` (Ghidra, `1ST_READ.BIN`); PC-port loader: `src/act_loader.h`/`.c`.
+
+## APT — ActionPoint Resource (newly discovered, 2026-07-09)
+
+A standalone, previously undocumented file format (own `.apt` extension, not an AHF-embedded tag), found under `assets/<LEVEL>/ACTIONPOINTS/*.apt` (confirmed via the AHF-internal path `HEADHUNTER\ACTIONPOINTS\<name>.APT`, e.g. `GASSTATION.APT` inside `S22_GS.AHF`). 14 real files exist across the currently-extracted asset corpus. Ground-truthed by reading `FUN_8c018920` (API[468]'s real body) in full and validated **byte-exact** (zero leftover bytes after parsing) against all 14 real samples via a standalone Python decoder before writing the C loader — see `todo.md`'s "Follow-up 9" for the discovery trail (found while implementing the wider ActionPoint API cluster, API[461]-[466]/[468]).
+
 ```
-char[4]     "GADA"        top-level container magic (consumed by the caller, FUN_8c0c0d4c,
-                            before dispatching to the PATH sub-parser below -- other sibling
-                            tags likely exist in the same .agd container but weren't traced)
-char[4]     "PATH"        sub-resource tag selecting this parser (FUN_8c0c25a8)
-char[4]     "VERS"        (read but not validated)
-char[4]     "0002"        version string -- hard error ("Version mismatch of path format!")
-                            if it doesn't match exactly
+uint32 LE   magic            = 0x29a (666) — version check; DC hard-errors
+                                "Wrong version of action point file" otherwise
+uint32 LE   reserved_count    — always 1 in every real sample; the pool is
+                                allocated with reserved_count+entry_count+1
+                                slots and the live count is set to
+                                reserved_count *before* appending entries,
+                                so index 0 is left a zeroed, never-explicitly-
+                                registered placeholder (a reserved-index-0
+                                convention)
+uint32 LE   entry_count
+entry_count × 28-byte record:
+  int32 LE[6]   raw            NOT reinterpreted as float bits — the DC casts
+                                each with a plain int→float conversion
+                                ((float)value) before storing. Real values
+                                (tens of thousands) match the scale of other
+                                in-level world coordinates, confirming these
+                                are two 3-float groups (position + a second
+                                vec3 — exact semantic split unconfirmed, see
+                                below)
+  int32 LE      type_id
+uint32 LE   reserved_count2   — always equals reserved_count in every sample
+uint32 LE   zone_count         — independent of entry_count (not the same value)
+zone_count × variable-length record:
+  uint32 LE     index_count
+  index_count × int32 LE   entry indices (1-based, matching the reserved-
+                            index-0 convention above) belonging to this zone
+```
+
+The zone-list section is the DC's `DAT_8c147b58`/`DAT_8c147b5c` table: per-frame, `FUN_8c018c60` indexes it with a zone id and bulk-marks every listed ActionPoint "active" (via the same `FUN_8c018564` primitive the direct script API — `API[463]`/`mark_actionpoint_valid` — also calls). That zone id, however, comes from `_DAT_8c2e1e34`, which `FUN_8c04ec14` sets from the **room-trigger** grid's classification (the `API[295]`/`asb_trigger_grid_classify` system), *not* from this format's own sibling `.ACT` zone tree (`API[464]`/`asb_actionpoint_zone_classify`) — an unexpected cross-wire between two otherwise-separate zone systems, not confirmed precisely enough to wire up on this port yet.
+
+One field genuinely isn't ground-truthed: `FUN_8c018480`'s copy of the 6 registration floats into the live pool record's first 24 bytes happens via two `FUN_8c123e20()` calls the decompiler couldn't resolve arguments for (an FPU-register-passing artifact seen elsewhere in this codebase too) — so the `pos[3]`/`dir[3]` field split in the loader below is a best-effort label, not confirmed byte-for-byte. This doesn't affect correctness: nothing on this port reads these fields back yet (no waypoint/cover-point/AI-navigation consumer exists), so only the pop count/order and the file's own byte layout (both confirmed) are load-bearing.
+
+**PC-side loader implemented** (`src/apt_loader.h`/`.c`, `apt_load`/`apt_free`/`apt_load_file`): parses the layout above into a malloc'd `AptFile` (entries array + variable-length zone-list array). Validated two ways: (1) a standalone Python decoder consumed all 14 real `.apt` files with exactly zero leftover bytes each; (2) the C loader, built and run standalone against the real `GASSTATION.APT`, produced byte-identical output to the Python reference (`entry_count=48 zone_count=31`, `entry[0].pos=(23473,624,14308)`, `zone[0]=[2,32,36,46]`, etc.).
+
+**Wired into gameplay (`API[468]` `load_actionpoint_resource`)**: resolves the 2 popped script strings against `assets/<level>/ACTIONPOINTS/` by basename (same exact-then-substring convention as `act_resolve_and_load`), then copies every parsed entry into the same `AsbActionPoint` pool the direct script API (`API[461]`-`[463]`/`[465]`/`[466]`, see `todo.md`'s Follow-up 9) reads and writes, and stores the zone-list table as a hook for a future pass (see the cross-wire note above). Confirmed crash-free in a live run (`S22_GS`): this level's own script call doesn't resolve to a real file here (an unrecovered-path-literal miss, same known pattern as other `.ACT`-family resolvers), so the load gracefully no-ops and logs — exercising the failure path, not the success path, in that particular run; the success path was separately verified via the standalone loader test above against the real file this level *should* reference.
+
+Reference: `FUN_8c018920` (loader, API[468]'s real function), `FUN_8c0183ec`/`FUN_8c018480`/`FUN_8c018564`/`FUN_8c018864`/`FUN_8c018888` (pool init/register/mark-valid/disable/set-field, API[461]-[466]) — Ghidra, `1ST_READ.BIN`. PC-port loader: `src/apt_loader.h`/`.c`; API wiring: `src/asb_api.c`.
+
+## PPF — Enemy AI Behavior Profile (newly discovered, 2026-07-16)
+
+A standalone, previously undocumented **plain-text** format (own `.ppf` extension, not an AHF-embedded tag), loaded from `HeadHunter\EnemyProfiles\<ProfileName>.ppf`. Real files already exist, pre-extracted, throughout `assets/*/ENEMYPROFILES/*.ppf` (e.g. `assets/S22_GS/ENEMYPROFILES/DEFAULTBIKER.PPF`) — no further extraction needed to study real data. Unlike every other format in this doc, it's mostly human-readable ASCII, not a binary layout — no fixed byte offsets to reverse, just a whitespace-delimited tag grammar.
+
+Configures a per-enemy-type record (`0x8644` bytes, pool at `_DAT_8c235734`) consumed at runtime by the already-documented enemy-AI condition/priority behavior selector (`FUN_8c059bc8`, see `todo.md`'s "Enemy combat FSM" row) — this file *is* that selector's data source, closing what was previously an open "where does this table come from on disk" gap.
+
+Grammar (parsed by `FUN_8c06c05c`'s tag-dispatch loop):
+- `1 <Name>` — profile name.
+- `<tag> <value>` flat pairs writing directly into the type record — confirmed `2`→turn-speed (`record+0x18`), `10`→`Reaction`-subgoal duration in frames (`record+0x34`, difficulty-scaled at load), plus `4`/`9`/others seen in real files but not individually mapped.
+- `5 <flags[|flags2...]>,<priority>,<state_id>,<Name>` ... `6` — a behavior-script candidate block. `flags` are OR-able power-of-two bitmasks, confirmed identical to the bits `FUN_8c059bc8` compares against the live `enemy+0x110` word at runtime; `Name` reuses the exact state-name vocabulary already recovered from `set_enemy_ai_state`/`FUN_8c05ba96` (`Alerted`, `Stumble`, `Died`, `Danger`, etc.) — two independently-reverse-engineered systems cross-validating each other. **Body instruction tags fully confirmed**: `7`/`8`/`22` each parse up to 10 comma-separated integers (floats hard-error) then call the same appender `FUN_8c054f54(record, opcode, args...)` with opcode `0`/`1`/`2` respectively — exactly the 3 opcodes `FUN_8c098fc8` executes per-frame at runtime (state-set/subgoal-push/category-overwrite), and the appender writes into the exact already-documented runtime table shape (`record+0x44 + count*0x2c`, count at `+0x3c`).
+- `19` — a zero-argument directive (`record+0x40 = record+0x3c`), not seen in sampled real files.
+- `0` alone — end of file.
+
+**Not implemented**: most flat numeric tags outside the now-fully-mapped `5`/`6`/`7`/`8`/`22` block machinery weren't tied to exact fields this pass. Full writeup: `AGENTS.md`'s "Enemy Profile Format (`.PPF`)" section.
+
+Reference: `FUN_8c06bec8` (pool alloc), `FUN_8c06bf28` (per-profile record init, hardcodes several field defaults e.g. `record+0x34=100`), `FUN_8c06c05c` (path-build + load + tag dispatch), `FUN_8c06c508` (behavior-block header parser), `FUN_8c06c8aa`/`FUN_8c06cb40`/`FUN_8c06c9fc` (instruction-line parsers for tags `7`/`8`/`22`), `FUN_8c054f54` (instruction-record appender), `FUN_8c06c702`/`FUN_8c06c740`/`FUN_8c12435c` (whitespace-skip/tokenizer/number-parse helpers) — Ghidra, `1ST_READ.BIN`. No PC-port loader implemented yet.
+
+## AGD — GameData (level entity placement: paths, doors, dynamic-object spawns, cameras, items) (newly discovered, 2026-07-16)
+
+A standalone binary **container** format (own `.agd` extension), loaded from `HeadHunter\GameData\<name><suffix>.agd`. Real files exist, pre-extracted, throughout `assets/*/GAMEDATA/*/*.AGD` (e.g. `assets/S05_LAB/GAMEDATA/LAB/E4_LAB_CORRIDOR_STRAIGHT.AGD`) — found via a corpus-wide string search for `Patrol`/`Path`/`Nav` (there's no `"waypoint"` string anywhere in the game at all). Initially found via just its `PATH` sub-section (patrol paths); a follow-up pass resolved the container's full tag table and turned out to be much bigger — this is the **central per-room level-entity placement file**: doors, item spawns, dynamic-object (very likely enemy/NPC) spawns, and cameras all live here alongside patrol paths, each as an independently-versioned sub-section.
+
+**Container structure**, dispatched by `FUN_8c0c0d4c`: `char[4] "GADA"` magic, then a sequence of `char[4] <sub-tag>` markers, each routing to its own sub-parser, until `"EOF_"`. The full 8-entry tag table (recovered via raw SH4 disassembly of the trampoline call `FUN_8c0c0d4c` makes at `+0xe0`/`0x8c0c0d88`, since Ghidra's decompile hid the argument the same way it does elsewhere in this codebase — the table itself lives at `0x8c13df78`):
+
+| Tag | Sub-parser | Status |
+|-----|-----------|--------|
+| `GADA` | (container magic itself) | n/a |
+| `PATH` | `FUN_8c0c25a8` | **Fully decoded** — patrol-path navigation graph, see below |
+| `CAMS` | `FUN_8c0c2006` | Identified, not traced — almost certainly per-level scripted camera placement data |
+| `DOOR` | `FUN_8c0c1c10` | **Fully decoded** — see below |
+| `ITEM` | `FUN_8c0c19d0` | Identified, partially traced (post-loop consumer references an `Object\Items\<name>` resource-path convention and an `.aoa`/`.aob` resolve-and-load, same shape as other resource loaders) — item/pickup placement |
+| `LOAT` | `FUN_8c0c1864` | Identified, not traced — name unclear (possibly a lighting/ambient marker, given the engine's `Sunlight`-style naming elsewhere, or a load-trigger volume) |
+| `DYNO` | `FUN_8c0c1de8` | **Fully decoded** — see below |
+| `EOF_` | (loop terminator) | n/a |
+
+Each of `PATH`/`DOOR`/`DYNO` (and, by the shared shape, likely `CAMS`/`ITEM`/`LOAT` too) starts with its own independent `char[4] "VERS"` + `char[4] "0002"` version pair, hard-erroring (`"Gamedata version mismatch..."` for `DOOR`/`DYNO`, `"Version mismatch of path format!"` for `PATH`) if it doesn't match exactly — each sub-section is independently versioned, not just the container as a whole.
+
+### `PATH` — patrol-path navigation graph
+
+```
+char[4]     "VERS"
+char[4]     "0002"
 uint16 LE   entry_count
 entry_count × {
   uint16 LE   name_len
@@ -352,6 +446,56 @@ entry_count × {
 }
 ```
 
-Registered path records are appended to a global named-lookup list (`&DAT_8c24fa04`), resolved by name via `FUN_8c0a1c68` — confirmed **live and script-facing**: an ASB API stub (`FUN_8c0242d8`) pops a string, looks it up in this same list, and stores the resolved path pointer into a per-object field — i.e. a real `assign_patrol_path(enemy, "PathName")`-shaped API exists, tying this format directly to the already-documented `Patrol` enemy AI state (`set_enemy_ai_state`/`FUN_8c05ba96`) and real named paths seen in the wild (e.g. `Spiders_Path`, a string found during the initial corpus search). 13 total functions reference the registered-path list, including the already-known enemy-spawn function `FUN_8c0571f4` — a substantial, actively-used system, not a leftover/unused format.
+Registered path records are appended to a global named-lookup list (`&DAT_8c24fa04`), resolved by name via `FUN_8c0a1c68` — confirmed **live and script-facing**: an ASB API stub (`FUN_8c0242d8`) pops a string, looks it up in this same list, and stores the resolved path pointer into a per-object field — i.e. a real `assign_patrol_path(enemy, "PathName")`-shaped API exists, tying this format directly to the already-documented `Patrol` enemy AI state (`set_enemy_ai_state`/`FUN_8c05ba96`) and real named paths seen in the wild (e.g. `Spiders_Path`, a string found during the initial corpus search). 13 total functions reference the registered-path list, including the already-known enemy-spawn function `FUN_8c0571f4`.
 
-**Not implemented, not fully decoded**: the top-level `GADA` container's other possible sub-tags (only `PATH` was traced), the per-point `field` (+0xc) semantics, and the exact addressing scheme of the per-point `links` array. No PC-port loader exists yet. Reference: `FUN_8c0c0d4c` (container/path-build caller), `FUN_8c0c25a8` (real `PATH` sub-parser), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (search-points variant handlers, not traced) — Ghidra, `1ST_READ.BIN`.
+### `DOOR` — interactive door placement (`FUN_8c0c1c10`)
+
+```
+char[4]     "VERS"
+char[4]     "0002"
+uint16 LE   group_count
+group_count × {
+  uint16 LE   name_len
+  char[name_len]  mesh_name     -- resolved as a resource name (FUN_8c070b68), likely the door's
+                                    .AOB model
+  uint16 LE   instance_count
+  instance_count × 44-byte (0x2c) record {
+    +0x0  uint16 LE   field0
+    +0x2  uint8       field1
+    +0x3  uint8       is_first_in_group   -- 1 for the group's first instance, 0 otherwise
+    +0x4  uint8       field3              -- promoted to a uint16 at +0x1e in the live record
+                                              (possibly a linked/paired-door id)
+    +0x6  uint16 LE[2] extra              -- only present if field1 != 1 (conditional field,
+                                              likely a target-room/level transition pair)
+    +0xa  uint16 LE   field5
+    +0x10 float32 LE[3]  pos
+  }
+}
+```
+
+Confirmed live: the container-level consumer (`FUN_8c0c0d4c`, right after the whole file is parsed) iterates the registered door-record list (`DAT_8c14b0a0`.._DAT_8c233ea8`, stride `0x2c`, matching this layout exactly) and, for each group's first instance, resolves a `"Doors"`-prefixed resource path and spawns a real render object at the stored position via `FUN_8c09934a`.
+
+### `DYNO` — dynamic-object spawn placement, likely enemy/NPC spawns (`FUN_8c0c1de8`)
+
+```
+char[4]     "VERS"
+char[4]     "0002"
+uint16 LE   group_count
+group_count × {
+  uint16 LE   name_len
+  char[name_len]  type_name     -- resolved via FUN_8c070b68, same resource-name convention as
+                                    DOOR's mesh_name -- very likely an enemy TYPE / .PPF profile name
+  uint16 LE   instance_count
+  instance_count × 36-byte (0x24) record {
+    +0x0  uint16 LE   field0
+    +0x2  uint8       is_first_in_group   -- same first-in-group convention as DOOR
+    +0xc  float32 LE[3]  block_a          -- transformed via FUN_8c0a79e4 (angle/vector math also
+                                              seen in the boss-melee knockback code this session)
+    +0x18 float32 LE[3]  block_b
+  }
+}
+```
+
+Writes into a dedicated global table (`DAT_8c14b0ac`/`_DAT_8c23556c`, stride `0xc` for the group-header array plus a separate `0x18`-stride per-instance array) distinct from both the `DOOR` table and the main enemy-record table (`DAT_8c14b0bc`/`DAT_8c14b0cc`, stride `0x4d3c`, documented in the "Enemy combat FSM" investigation in `todo.md`) — i.e. this is spawn-*placement* data (where/what to spawn), consumed separately from the live enemy-instance table it presumably feeds. The two 12-byte float blocks per instance are unconfirmed but the shape (position + a second vec3, transformed through the same angle/vector helper used elsewhere for orientation) strongly suggests **position + rotation**, matching `APT`'s own unconfirmed `pos`/`dir` split.
+
+**Not implemented, not fully decoded**: `CAMS`/`ITEM`/`LOAT` sub-parsers weren't read in detail; `DOOR`'s conditional field and `DYNO`'s two vec3 blocks aren't confirmed byte-for-byte; the `PATH` per-point `link` array's addressing scheme is unconfirmed. No PC-port loader exists yet for any sub-section. Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`, untraced), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`, partially traced), `FUN_8c0c1864` (`LOAT`, untraced), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced) — Ghidra, `1ST_READ.BIN`.

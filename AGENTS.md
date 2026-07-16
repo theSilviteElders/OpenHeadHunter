@@ -261,7 +261,27 @@ This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`,
 
 **Grammar** (parsed by `FUN_8c06c05c`'s tag-dispatch loop, tag read via `FUN_8c06c740`, numeric tokens converted via `FUN_8c12435c`, whitespace skipped by `FUN_8c06c702`):
 - `1 <Name>` — profile name (e.g. `1 DefaultBiker`).
-- Flat `<tag> <value>` pairs writing directly into TYPE-record fields, confirmed for: `2 <n>` → turn-speed (`record+0x18`, the field already documented from `FUN_8c059384`'s turn-threshold use), `4 <n>` → `record+0x1c` (an averaging/difficulty-scaled ratio field), `9 <n>` → `record+0x8640` (near the very end of the record), `10 <n>` → `record+0x34` (the already-documented `Reaction`-subgoal duration-in-frames field, difficulty-adjusted at load time — default `100` from `FUN_8c06bf28` if the PPF never sets it). Others (`3`, `11`-`15` seen in real files, e.g. `11 1200 12 4000 15 2200 13 200 14 300`) share the same flat-pair shape but weren't individually decoded this pass.
+- Flat `<tag> <value>` pairs writing directly into TYPE-record fields — **all now mapped** (2026-07-16 follow-up):
+
+| Tag | Field | Type | Notes |
+|-----|-------|------|-------|
+| `2` | `record+0x18` | u16→float | turn-speed (already documented via `FUN_8c059384`'s turn-threshold use) |
+| `3` | `record+0x20` | u16 | unconfirmed meaning |
+| `4` | `record+0x1c` | u16→float | averaging/difficulty-scaled ratio field |
+| `9` | `record+0x8640` | u32 | near the very end of the record |
+| `10` | `record+0x34` | int | the already-documented `Reaction`-subgoal duration-in-frames field, difficulty-adjusted at load — default `100` from `FUN_8c06bf28` if never set |
+| `11` | `record+0x28` | u16 | real sample value `1200` |
+| `12` | `record+0x2a` | u16 | real sample value `4000` |
+| `13` | `record+0x2e` | u16 | real sample value `200` |
+| `14` | `record+0x30` | u16 | real sample value `300` |
+| `15` | `record+0x2c` | u16 | real sample value `2200` |
+| `16` | `record+0x38`, `record+0x3c` | float, float | 2 comma-separated floats per tag (tokenizer skip-reads the delimiter) — a range/pair, e.g. min/max |
+| `17` | `record+0x40`, `record+0x44` | float, float | same 2-float-pair shape as `16` |
+| `18` | `record+0x48`, `record+0x4c` | float, float | same 2-float-pair shape as `16` |
+| `20` | `record+0x50` | bool | **not a value tag — just sets the field to `1` if present at all**, no token consumed. Resolves an item flagged unconfirmed in this session's original HP/damage investigation (`FUN_8c024a3c`'s `+0x50`) — it's a plain boolean flag, not a numeric stat |
+| `21` | `record+0x54` | bool | same no-value-consumed boolean-flag shape as `20`; also resolves that investigation's `+0x54` |
+
+Real sample values for `11`-`15` are drawn from `DEFAULTBIKER.PPF`'s own `2 40 10 20 4 50 3 5000 11 1200 12 4000 15 2200 13 200 14 300` line — confirms tags can appear in arbitrary order in the file, not the numeric order of the grammar table.
 - `5 <condition_flags[,|<condition_flags2>...],<priority>,<target_state_id>,<Name>` ... `6` — a **behavior-script candidate block**, parsed by `FUN_8c06c508`. `condition_flags` are OR-able power-of-two bitmasks (e.g. `16777216`=`0x1000000`, `268435456|65536`=`0x10010000`) — confirmed to be the exact same bits `FUN_8c059bc8` compares against the live `enemy+0x110` flags word at runtime, and the block's trailing `Name` uses the exact same state-name vocabulary already recovered independently from `set_enemy_ai_state`/`FUN_8c05ba96` (`Alerted`, `Stumble`, `Died`, `Danger`, `Alerted_By_Sound`, etc.) — strong cross-validation between two independently-reverse-engineered systems. `FUN_8c06c508` itself: reads flags (`FUN_8c06c77e`) and priority (`FUN_8c06c7f4`, whose 2nd output param, if set, writes `record+0x10=1`, likely a wildcard-priority marker), then `target_state_id` and `Name`, and creates the candidate record via `FUN_8c06cc84(owner, flags, priority, state_id, name)`. **Block-body instruction tags now fully confirmed**: `7`, `8`, and `22` (`0x16`) are parsed by three near-identical functions (`FUN_8c06c8aa`/`FUN_8c06cb40`/`FUN_8c06c9fc`) that each read up to 10 comma-separated *integer-only* tokens (hard-erroring with `"Floats are not allowed in an enemy..."`/`"Expected integer token in subgoal..."` if a float sneaks in) into a 10-slot array, then call the **same** appender, `FUN_8c054f54(record, opcode, arg0..arg9)`, with a literal opcode: `7`→opcode `0`, `8`→opcode `1`, `22`→opcode `2` — exactly the 3 opcodes `FUN_8c098fc8` executes at runtime (`0`=`set_enemy_ai_state`, `1`=push-subgoal via `FUN_8c05c234`, `2`=direct `enemy+0x4c8c` category overwrite), confirming the PPF tags map 1:1 onto the runtime bytecode opcodes. `FUN_8c054f54` writes into `record+0x44 + count*0x2c` and bumps a counter at `record+0x3c` (max 17 instructions per block, `"Too many macros in directive"` if exceeded) — **byte-exact match** to the already-documented runtime table shape (`enemy+0x4b70`'s table, count `+0x3c`, records `+0x44`, stride `0x2c`), closing the loop from human-authored text through the loader to the per-frame executor with no remaining ambiguity in the record layout (only individual argument-slot semantics beyond the known `state_id`/`arg3`/`detect_radius` triple for opcode 0 stay unmapped).
 - `19` (`0x13`) — a zero-argument directive, `record+0x40 = record+0x3c` (a plain field copy, no token consumed); not seen in the sampled real files, purpose unconfirmed.
 - `0` alone — end of file.

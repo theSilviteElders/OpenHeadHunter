@@ -4070,14 +4070,37 @@ static void api_301(asb_script_t *s)   /* [301] activate_waypoint_node(node_id) 
     asb_pop_int(s);
 }
 
-static void api_302(asb_script_t *s)   /* [302] FUN_8c026614 */
-{ asb_pop_int(s); asb_pop_int(s); }
-
-static void api_303(asb_script_t *s)   /* [303] FUN_8c026644 */
+static void api_302(asb_script_t *s)   /* [302] FUN_8c026614 -> FUN_8c083658 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c083772, no
-     * return value. Ground-truthed via FUN_8c026644. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: unlock_record(index, reset_all) -- pops 2 ints (index popped
+     * first/last-pushed, reset_all popped second) and forwards to
+     * FUN_8c083658: if reset_all != 0, zeroes all 31 slots of a
+     * condition-flag bank (category 0xc0, FUN_8c070f98) plus a parallel
+     * 31-entry/0x14-byte-stride table (DAT_8c14d7b4) first; then always
+     * sets flag [0xc0, index]=1 and DAT_8c14d7b4[index]=1, updates two
+     * "current/active index" globals, and triggers what looks like an
+     * on-screen unlock popup (FUN_8c082588, screen-rect-shaped args) plus
+     * a jingle/sound cue (FUN_8c0d6a64) -- i.e. a real "achievement/
+     * license-challenge #N unlocked" notification. 16 real `LICENCE_*`
+     * level folders exist in this port's asset corpus (A01-04/AA01-04/
+     * B01-04/C01-04) as a plausible subset of the 31-slot capacity (room
+     * for non-license achievements too; not confirmed this table is
+     * License-specific rather than a general achievement/unlock system).
+     * Ground-truthed via FUN_8c026614 -> FUN_8c083658. Not implemented
+     * (no achievement/notification system exists on this port); pop both
+     * values only, matching the DC's own arg count (already correct). */
+    asb_pop_int(s); asb_pop_int(s);
+}
+
+static void api_303(asb_script_t *s)   /* [303] FUN_8c026644 -> FUN_8c083772 */
+{
+    /* DC: clear_record(index) -- the write-side counterpart of API[302]
+     * above: pops 1 int, forwards to FUN_8c083772, which clears flag
+     * [0xc0, index] and zeroes DAT_8c14d7b4[index] (the same 31-slot
+     * table API[302] sets) -- no popup/sound, a silent revoke.
+     * Ground-truthed via FUN_8c026644 -> FUN_8c083772 (previously listed
+     * here as "untraced"). Pop the value (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 

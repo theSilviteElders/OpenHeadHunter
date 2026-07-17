@@ -8295,8 +8295,31 @@ static void api_589(asb_script_t *s)   /* [589] FUN_8c02a828  gladiator_bolt_seq
     asb_pop_int(s);
 }
 
-static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864 */
-{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  ramirez_spiders_director(sub_cmd, arg2, arg3) */
+{
+    /* DC: pops 3 ints and forwards to FUN_8c0b3f6c(arg3, sub_cmd, arg2) --
+     * NOTE the callee's own C signature has a 4th (float) param this call
+     * site never visibly supplies (same hidden-argument class documented
+     * elsewhere in this project). FUN_8c0b3f6c is a mode-dispatch
+     * "director" for the already-fully-mapped "Ramirez's Spiders"
+     * mini-boss encounter (see todo.md's "Enemy AI navigation" -- err,
+     * the spider-encounter API batch two rows up from the gadget-wheel
+     * row -- for the spawn/reset/enable/engage/kill API surface,
+     * DAT_8c25c108 4-slot array): sub_cmd 0 resolves/positions the
+     * tracked boss object, checks the literal string "Boss_Flag" via
+     * FUN_8c056848, switches to camera mode 0 via FUN_8c03550c(0) (see
+     * todo.md's "Third-person follow camera" row's captured-camera-
+     * sequence Follow-up), and sets up sound emitters; sub_cmd 1/3/4/5
+     * are per-frame/phase-transition steps (sub_cmd 4 does a distance-
+     * vs-threshold check that arms a phase timer); sub_cmd 6 ends the
+     * encounter (clears the active flag); sub_cmd 7 is a boolean toggle;
+     * sub_cmd 8 is a position getter. Ground-truthed via FUN_8c02a864/
+     * FUN_8c0b3f6c. No mini-boss/spider subsystem exists on this port;
+     * correct pop shape already, comment-only. */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
 
 static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0 */
 { asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_push_ref(s, NULL); }

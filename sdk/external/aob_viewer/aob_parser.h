@@ -38,7 +38,13 @@
 #define AOB_MAX_PROX_EDGES 8192  /* k-NN proximity edges for mode 5 */
 #define AOB_MAX_PROX_TRIS 16384  /* triangles found in kNN graph */
 #define AOB_MAX_CHILDREN      8
-#define AOB_MAX_BONE_INFLUENCES 4
+#define AOB_MAX_BONE_INFLUENCES 8 /* real BWGT child count is an unbounded per-vertex
+                                    * u16 in the DC format (ground-truthed via
+                                    * FUN_8c0bdd40 case 0x11); JACKHALFACTION.AOB
+                                    * alone has real entries with 4 children (id
+                                    * would have been silently truncated at the old
+                                    * cap of 4, i.e. 3 children) — sized with margin,
+                                    * not tuned to one observed sample. */
 #define AOB_MAX_BONE_SLOTS  512
 /* BPNT ("bone point") is a small auxiliary vertex-like buffer, separate
  * from POIN, that BWGT blends toward — see aob_vertex_bone_t. */

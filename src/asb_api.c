@@ -2459,12 +2459,31 @@ static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (te
     asb_pop_float(s);
 }
 
-static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50 */
+static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50  init_object_ground_shadow_quad */
 {
-    /* DC: pops 4 floats then 1 int (5 total), forwards them to an
-     * untraced FUN_8c03eefc, no return value. Ground-truthed via
-     * FUN_8c023b50. Pop the correct shape (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* DC: pops 4 floats then 1 int (5 total), forwards to FUN_8c03eefc --
+     * re-traced 2026-07-17 with fresh context (was left "genuinely
+     * murky" in an earlier pass). Given a type index into `_DAT_8c24dab8`,
+     * it: (1) walks the type's own mesh vertex array (via a pointer at
+     * that record's `+8`) to compute its XZ bounding box (min/max x,z);
+     * (2) allocates a new sub-record at the type's `+0x48` offset --
+     * immediately adjacent to the `+0x4c` LOD-chain header `API[54]`/
+     * `init_object_lod_chain` allocates -- holding 4 corner positions
+     * (interleaving the min/max XZ bounds into a rectangle, one of the
+     * popped floats used as a fixed Y height for all 4) plus a small
+     * generated index buffer (24 shorts, built via bit-twiddling that
+     * matches a quad/fan topology); (3) stores the last popped value as
+     * a 16-bit field at the record's `+0x1a` offset (plausibly a color/
+     * alpha). This reads as "auto-fit a flat quad to this object type's
+     * own footprint, at a given height and tint" -- and its immediate
+     * table neighbor, `API[153]`/`set_cheap_shadow_mode` (already
+     * labeled), makes a ground-shadow-decal generator a well-grounded,
+     * not just plausible, reading: this is very likely the actual
+     * "cheap shadow" quad `API[153]`'s mode flag controls. Not confirmed
+     * with total certainty (no string literal directly names it).
+     * Ground-truthed via FUN_8c023b50/FUN_8c03eefc. No object-type/
+     * shadow system exists on this port; pop the correct shape (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s);
 }

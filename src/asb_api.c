@@ -5419,16 +5419,30 @@ static void api_402(asb_script_t *s)   /* [402] FUN_8c027c18  launch_camera_safe
     (void)s;
 }
 
-static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  (was mislabeled "get_ammo") */
+static void api_403(asb_script_t *s)   /* [403] FUN_8c027c2c  capture_bg_snapshot (was mislabeled "get_ammo") */
 {
-    /* Re-read FUN_8c0acb10: it's actually another instance of the modal
-     * minigame sub-loop family (mode 0xc, event 0x205 registration, same
-     * save/restore-mode shape as batch 21/24's puzzle launchers) that
-     * always returns 1 — nothing to do with ammo. Ground-truthed via
-     * FUN_8c027c2c: takes no VM operand, pushes the confirmed constant
-     * 1 (previous stub pushed nothing — same bug class as API[397] etc.,
-     * fixed here since "always returns 1" is a confirmed fact, not a
-     * guess, even though the minigame subsystem itself isn't modeled). */
+    /* Re-read FUN_8c0acb10 in full (2026-07-17, todo.md's "Inventory /
+     * gadget wheel" pass): the "mode 0xc" claim in an older pass here
+     * was wrong — FUN_8c073eba (called with an opaque id, 0x205 in this
+     * case) unconditionally hardcodes FUN_8c073870(0x16) itself; the id
+     * argument (0x205 here, 0x200/0x203/0x207 at 3 sibling call sites)
+     * is stored to DAT_8c14b5b0 as a "waiting reason" tag, not a mode
+     * number, and is unrelated to mode 0xc. What FUN_8c0acb10 actually
+     * does: saves the CURRENT mode (DAT_8c25af30 = FUN_8c073980()),
+     * switches to 0x16, sets a render target (FUN_8c08e704(0xc)), forces
+     * exactly one manual game-tick (FUN_8c04efe0(0)) to render into it,
+     * tears the render target back down, then restores the original
+     * mode (FUN_8c073870(_DAT_8c25af30)) before returning — i.e. it's a
+     * one-frame "capture the current 3D view into an offscreen texture"
+     * utility, most likely for a frozen/blurred background behind a
+     * menu overlay, and it does NOT itself switch into the item wheel's
+     * mode 5 (see the "Inventory / gadget wheel" todo.md entry — mode 5
+     * is switched into elsewhere, by an unrelated object-interaction
+     * code path, and the connection between the two is not resolved).
+     * Ground-truthed via FUN_8c027c2c: takes no VM operand, pushes the
+     * confirmed constant 1 (previous stub pushed nothing — same bug
+     * class as API[397] etc., fixed here since "always returns 1" is a
+     * confirmed fact regardless of the mode-number correction above). */
     asb_push_int(s, 1);
 }
 

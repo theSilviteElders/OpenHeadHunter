@@ -6670,13 +6670,21 @@ static void api_496(asb_script_t *s)   /* [496] FUN_8c028e76  clear_enemy_freeze
 
 static void api_497(asb_script_t *s)   /* [497] FUN_8c028f54  load_camera_animation */
 {
-    /* DC: pops 1 ref (index/name), forwards it to FUN_8c037828 — the
-     * confirmed "CameraAnimation_N" pre-authored scripted camera-path
-     * loader (hard-errors past index 0x31/49). Pushes 1 int result.
-     * Ground-truthed via FUN_8c028f54 (todo.md's "Block 2 deep pass,
-     * batch 7" find). No scripted-camera-path system exists on this
-     * port, so pop the ref and push a 0 sentinel (previous stub did
-     * neither — same bug class as API[397] etc.). */
+    /* DC: pops 1 ref (a NAME string, e.g. "CAM_GAS_CUT11", not a raw
+     * index despite the param name — confirmed by FUN_8c037828 passing
+     * it straight into a path-string builder), forwards it to
+     * FUN_8c037828 — the confirmed "CameraAnimation_N" pre-authored
+     * scripted camera-path loader (hard-errors past 0x31/49 loaded
+     * clips). Pushes 1 int result (a handle: the pre-increment load
+     * count). Ground-truthed via FUN_8c028f54 (todo.md's "Block 2 deep
+     * pass, batch 7" find). Follow-up (2026-07-17, todo.md's "Scripted
+     * cinematic camera paths" resolution): opened the real files —
+     * 45 real `.AOA` assets exist under HEADHUNTER\CAMERAANIMATION\,
+     * but they use a completely different `CANI`-tagged sibling format
+     * from character `.AOA` clips (dense Vec3-pair keyframes, not the
+     * RLE `ANGL` scheme) — see docs/formats.md. No scripted-camera-path
+     * system exists on this port, so pop the ref and push a 0 sentinel
+     * (previous stub did neither — same bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_push_int(s, 0);
 }

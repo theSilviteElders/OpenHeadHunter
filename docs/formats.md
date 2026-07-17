@@ -184,6 +184,122 @@ Reference: `src/aob_loader.c` (`parse_surf_subtags` TEXA handler, post-IND\x04 a
 
 Reference: `src/aob_loader.c`, `src/aob_loader.h`
 
+## AOA / AIA — Skeletal Animation Clips (ground-truthed 2026-07-15)
+
+Two related, separately-loaded formats that supply keyframe data for an `.AOB` model's skeleton (see "Bone hierarchy & Skinning" below): `.AOA` (one or more named clips in a container) and `.AIA` (always exactly one clip, no container). Both were re-derived from scratch this session — the versions of this format previously implemented across this project (a 48-byte-fixed-record `ANGL` layout, and a multi-branch byte-count-guessing `IANI` heuristic) were **never Ghidra-derived** (confirmed via `git log`: their origin commits cite zero `FUN_` addresses) and turned out to be structurally wrong, not just imprecise. Found via the same method that worked for `ACT`/`APT` above — but note *how* it worked here specifically: a first attempt to find the tag constants (`ANGL`, `IANI`, etc.) as literal strings/hex across all 8320 decompiled functions in `ghidra_output/` found **zero hits** (the real loaders were never auto-discovered by Ghidra's analysis, the same class of gap the ASB `CALL_API` table had before it was force-disassembled). The breakthrough was searching for the **file-extension strings** `.aoa`/`.aia` instead (present in the binary next to `"ERROR: Animation file not found"`/`"ERROR: IAnimation file not found"`), then cross-referencing those string addresses to the (Ghidra-undiscovered) functions that reference them.
+
+### `.AOA` — real loader `FUN_8c0bcf24` (@8c0bcf24)
+
+Builds the path `"Object\<name><suffix>.aoa"`, opens it, and dispatches tags via a 23-entry table found as a literal pointer array at vaddr `0x8c13da54` (right next to the `.aoa` extension string) — found by the same "small run of pointers to short strings" search used for `ACT`'s recursive-loader confirmation, then verified by dereferencing each entry: `AOA_ ANIM MANI DYNA RADI EXPL OBJ_ BONE VERS APOS LOOP LOCL NUM_ ALLI ALPA COMP ANGL POSI POS2 HGT_ DATA EOA_ EOF_`.
+
+```
+AOA_          (4-byte magic, optional -- some real files skip it and start directly at ANIM, e.g.
+                CROUCH_STAND_ROTATE.AOA/STRAFE_RIGHT.AOA; a correct reader must tolerate both)
+  uint32 LE   pad (4 bytes, only present when AOA_ magic is)
+ANIM          (bare marker; every real file observed so far has exactly one ANIM block)
+  ... any of MANI/DYNA/EXPL/OBJ_/BONE/COMP  bare markers, no payload
+  ... VERS    char[4]     ASCII version string, e.g. "0201"
+  ... RADI    float32 LE  bounding radius, unused here
+  ... LOCL    uint32 LE   unidentified 4-byte field
+  ... APOS/LOOP  uint32 LE  nested sub-tag marker, e.g. "NO__"/"END_", always 4 bytes
+  ... ALLI    uint16 LE len, then len bytes  (name/alias list, unidentified use)
+  ... ALPA    uint8       single flag byte
+  NUM_
+    uint16 LE   frame_count
+    uint16 LE   bone_count   -- NOT fps; nothing in this format encodes fps at all (defaulted to
+                                a constant 30 by every loader below, playback-speed-only effect)
+  DATA        (bare marker immediately preceding ANGL)
+  ANGL        bone_count × 4 run-length-encoded channels, see below
+  POSI/POS2/HGT_  root motion, see below (not applied by any loader below, byte layout only)
+EOA_ / EOF_   end of clip / end of file
+```
+
+**`ANGL` — per-bone, per-quaternion-component run-length keyframe stream.** Real record reader: `FUN_8c0bcdd0` (@8c0bcdd0), called as `FUN_8c0bcdd0(dest, count, channels, file)` — the SAME function backs `ANGL` (`count=bone_count, channels=4`) and root motion (see below, different `count`/`channels`). For each of `bone_count` bones, exactly 4 channels (quaternion components, order assumed `qx,qy,qz,qw` to match existing struct field order — unverified since normalization holds for any permutation, but confirmed correct visually). **There is no per-bone translation channel at all** — child-bone translation must stay at the AOB's own bind-pose `3DTM` value; a reader that writes decoded "tx/ty/tz" into a bone's local matrix will destroy bone-length offsets (this was the actual root cause of the old 48-byte-record format's catastrophic pose distortion).
+
+Each channel:
+```
+uint32 LE   n_entries
+n_entries × {
+  uint16 LE   header       (bit 15 = mode, bits 0-14 = start_frame)
+  uint16 LE   end_or_unused
+  payload:
+    mode 0 (bit 15 clear, "RANGE"):   (end - start + 1) raw float32 LE values,
+                                       one per frame in [start, end] inclusive
+    mode 1 (bit 15 set, "COMPACT"):   exactly 4 float32 LE cubic-polynomial coefficients
+                                       a0..a3; value(frame) = a0 + a1·dt + a2·dt² + a3·dt³,
+                                       dt = frame - start, valid for frame in [start, end]
+}
+```
+
+Validated byte-exact: decoding all bones × 4 channels of `WALK.AOA`/`STAND.AOA` lands exactly on the next real tag with zero misalignment; reconstructed quaternion `norm² ≈ 1.0000` at every sampled (bone, frame); a boundary-continuity check across ~140 RLE segment pairs matched within 0.05 for 93.5%, the remainder exactly explained by quaternion double-cover sign flips (`q`/`-q`, harmless under standard shortest-path SLERP). Broadened to the entire real corpus via `AOA_DEBUG=1`/`AOB_ANIM_DEBUG=1`: 904 clips parsed live in a real level (Jack + `ENEMIES.AHF` characters), 100% with a consistent `bone_count=23` across every character type — not coincidentally correct for one file.
+
+**Root motion (`POSI`/`POS2`/`HGT_`)** — reading `FUN_8c0bcf24`'s own case bodies for these three tags found each one calls the identical `FUN_8c0bcdd0` decoder as `ANGL`, just with a different `(slot_count, channels)` shape instead of `ANGL`'s `(bone_count, 4)`: `POSI` → `(1, 3)`, `POS2` → `(2, 3)`, `HGT_` → `(1, 1)`. Byte layout confirmed (all 904 clips in the corpus sweep above show `pos_slots=2, height=yes` with zero exceptions); semantic meaning of the data (what `POS2`'s two 3-channel slots represent — world position? heading?) is **not** established, and no loader in this project applies it to gameplay/rendering yet, only parses it correctly enough to keep the tag stream aligned. (One real bug found and fixed in every implementation here: `POSI` — rare, only 2 occurrences project-wide — was originally mis-treated as a bare 0-byte marker, silently desyncing the tag stream in the rare clip that has one.)
+
+### `.AIA` — real loader `FUN_8c0bdaac` (@8c0bdaac)
+
+Single-clip container, format `IANI`. 5-entry tag table found as an isolated literal pointer array at vaddr `0x8c13dba0` (right next to the `.aia` extension string): `IANI VERS NUM_ DATA EOF_`. Unconditional structure, no format branching at all — a much simpler shape than `.AOA`:
+
+```
+IANI          (4-byte magic)
+VERS          char[4]     ASCII version string, e.g. "0100"
+NUM_
+  uint16 LE   bone_count
+DATA
+  float32 LE[3]           world XYZ preamble (clip-level, not per-bone)
+  bone_count × {
+    float32 LE[4]         raw quaternion {qx, qy, qz, qw}, already unit or near-unit
+  }
+EOF_
+```
+
+This supersedes an old multi-branch heuristic (a "Format A" 16-byte-preamble/axis-angle guess, a "Format B" 12-byte-preamble/quaternion guess selected by matching total byte count, plus two more record-size fallbacks) that predates this ground-truthing pass — only "Format B"'s shape turned out to be real; the others never corresponded to an actual `FUN_8c0bdaac` code path. Validated byte-exact on real files (`STRAIGHT.AIA`, `JUMP.AIA`, 23 bones each): parsing lands exactly on `EOF_` with 0 leftover bytes, every quaternion has `norm² ≈ 1.0000`.
+
+### `.AOA` camera-path variant — `CANI` blocks (ground-truthed 2026-07-17)
+
+Files under `HEADHUNTER\CAMERAANIMATION\` (45 real examples in the cd1 corpus, e.g. `CAM_GAS_CUT11.AOA`, `CAM_ANGELAS_BOOK.AOA`, `CAM_E2_HQ_CUT02_01.AOA`) are also `.AOA`-magic files, loaded by a completely different, dedicated reader — **`FUN_8c037828`** (reached from `API[497]`/`load_camera_animation`), *not* `FUN_8c0bcf24` above. They still start with the `AOA_` 4-byte magic, but the block tag right after it is **`CANI`** ("CAMera ANImation"), not `ANIM`, and the 4-byte field between them (always `0` in every character clip observed) is **non-zero** here (`0x982`/2434 in `CAM_GAS_CUT11.AOA`) — meaning a byte-naive reader that assumes the character-clip layout will desync immediately. Confirmed by hand-parsing real file bytes against `FUN_8c037828`'s decompiled read loop:
+
+```
+AOA_          (4-byte magic)
+uint32 LE     non-zero in camera files (meaning not established — possibly a byte length/offset)
+loop:
+  char[4]     tag, compared against (at least) 4 candidates -- exact strings not recovered from the
+              decompile (Ghidra dropped their stack initialization, the same "hidden by FPSCR/
+              register-init noise" class of gap as the `model_instance+0x180` camera-FOV trace
+              above), but behaviorally confirmed via 2 candidate outcomes below
+  candidate "record block" (== CANI's own repeat marker, observed at file offsets 8 and 2442 in
+    CAM_GAS_CUT11.AOA):
+    uint16 LE   record_count
+    record_count × {
+      float32 LE[3]   camera position  (or first track -- see note below)
+      float32 LE[3]   camera target/aim point  (or second track)
+    }
+  candidate "terminator" (== EOA_, observed ending each record block at file offsets 2438/4464):
+    ends this block, loop restarts (a file can contain multiple CANI record blocks back to back --
+    CAM_GAS_CUT11.AOA has exactly 2, meaning + relationship between them not established: candidates
+    are "eye path" + "look-at path" as two independent tracks, or two alternate/backup takes)
+  else: fatal error "ERROR: In Camera Animation file..." -- a strict, validated format
+EOF_          (confirmed at file offset 4468 in CAM_GAS_CUT11.AOA)
+USRN / USRC / FIGG   trailing tags found AFTER EOF_ in the same file -- not yet in any known tag
+                      table, read as literal ASCII bytes at fixed offsets right after EOF_; plausibly
+                      authoring-tool metadata (username/comment) rather than gameplay data, not
+                      traced into any reader function this pass
+```
+
+**Not implemented anywhere in this project** — `src/aoa_loader.c`/`sdk/external/aob_viewer/aob_anim.c` both hardcode the character-clip `AOA_`→`ANIM`→... tag sequence and would silently fail (or desync) on a real `CANI` file; a dedicated reader following `FUN_8c037828`'s loop shape above would be needed. Resolves `todo.md`'s "Scripted cinematic camera paths" row: the pre-authored cutscene camera system is real, has 45 ready-to-use real assets in the corpus, and its file format is now understood at the byte level (aside from the exact 4 candidate tag strings and the 2-block relationship) — closing what was previously just a bare, unstarted row.
+
+### Implementations
+
+Ground-truthed independently three times over in this project, all now consistent:
+- `sdk/external/aob_viewer/aob_anim.c` (`aob_aoa_parse`/`aob_aoa_parse_iani`) — the original ground-truthing pass, standalone `aob_viewer` tool.
+- `src/aoa_loader.c` (`aoa_parse`/`aoa_parse_iani`) + `src/object.c` (`kf_to_matrix`, no longer writes bone translation) — the real game.
+- `tools/blender_import/aoa_reader.py` (pure Python, no `bpy` dependency, reused by `tools/dump_aoa.py`) — the Blender importer.
+
+### Not yet resolved
+
+`fps` is not encoded anywhere in either format (every loader above defaults it to a constant 30 — affects playback speed only, not pose correctness). Root motion's semantic meaning (see `POSI`/`POS2`/`HGT_` above) is parsed but unapplied everywhere. `bone_count` from `NUM_` is always the *complete* skeleton for the bones that get keyframe data — a model's total node count can be larger (e.g. `JACKHALFACTION.AOB` has 56 nodes, `bone_count=23`), but the extra nodes are independent sub-objects (weapon/prop submeshes with `parent=-1` in the node hierarchy), not un-animated skeleton bones; this was briefly misdiagnosed as a coverage gap and corrected the same session.
+
+Reference: `FUN_8c0bcf24`/`FUN_8c0bcdd0`/`FUN_8c0bdaac` (Ghidra, `1ST_READ.BIN`); PC-port loaders as listed above; `AGENTS.md`'s "`aob_viewer`: weapon visibility toggle (H) + live skeletal animation (M)" section for the full investigation narrative.
+
 ## ACT — Collision/Spatial BSP-Tree Resource (newly discovered, 2026-07-06)
 
 A **previously undocumented, standalone file format** — not an AHF-embedded tag, a whole separate resource file with its own `.ACT` extension. Found via Ghidra (`FUN_8c043124` load, `FUN_8c0433bc`/`FUN_8c043330` field readers, `FUN_8c04366c` — a genuinely **recursive** tree-walk, confirming this is a real binary space-partitioning tree, not just a flat list). 340 `.ACT` files exist across the extracted assets, at least a handful per level (`assets/<LEVEL>/{COLLISIONS,MAPS,TRIGGERS,CAM,DEC}/...`), so this is a core, universally-used per-level resource, not a rarity.

@@ -636,3 +636,34 @@ camera_count × 120-byte (30×4) fixed record, read in this exact order:
 **PC-side loader implemented** (`src/agd_loader.h`/`.c`, `agd_load`/`agd_load_file`/`agd_free`): parses `PATH`/`DOOR`/`ITEM`/`LOAT`/`DYNO` per the layouts above into a malloc'd `AgdFile`. `CAMS` is deliberately skipped structurally (header + fixed 120-byte-per-record stride, both confirmed) rather than parsed field-by-field, since its per-record semantics beyond position/rotation remain unconfirmed (see above). Validated against **all 54 real `.AGD` files** currently in `assets/` via a standalone recursive test harness (not part of the Makefile/binaries, per this project's "no test framework" convention) — every file loads successfully with no crashes or leftover-byte errors. Found one harmless surprise along the way: real files carry trailing `USRN`/`USRC` tags *after* `EOF_` (e.g. `"DanielW"`/`"DANIEL_NT4"` in `E2_GASSTATION.AGD`) — level-authoring-tool metadata (developer username/computer name) the game itself never reads (matches the decompiled loop, which just stops at `EOF_`); the loader correctly ignores it by design, not by accident. **Not yet wired into gameplay**: no ASB API integration (e.g. an `assign_patrol_path`-shaped entry point mirroring the real `FUN_8c0242d8`) or object-spawning consumer exists yet — this pass delivers a tested, standalone parser only, matching how `.ACT`/`.APT` were first introduced before later gameplay-wiring passes.
 
 Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`), `FUN_8c0c1864` (`LOAT`), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced), `FUN_8c07100c`/`FUN_8c070f98` (generic unlock-flag check/set primitives) — Ghidra, `1ST_READ.BIN`.
+
+## MOVIES — Cutscene/FMV format is `.4XM`, not Sofdec (ground-truthed 2026-07-17)
+
+`dump_v2/cd{1,2}/MOVIES/*.4XM` (26 files on cd1 alone, ~600 MB, including a stray `UNFINISHED.4XM`) are the game's real cutscenes — `todo.md`'s "Sofdec `.SFD` video+audio demux" row had assumed these were Sega/CRI's proprietary Sofdec codec (there is no `.SFD` file anywhere in the dump; that assumption predates this pass and was never verified against real data). They are not Sofdec at all.
+
+**Real format: RIFF container, `4XMV` FourCC** — the "4X Movie" format (named for its RIFF list tag), a public, long-documented format with existing open-source support:
+
+```
+"RIFF"        (4-byte magic)
+uint32 LE     file size - 8
+"4XMV"        (4-byte form type)
+"LIST" "HEAD" ...   header chunks, including an "HNFO"/"name" sub-chunk carrying a literal
+                    original build-machine path, e.g. "D:\Headhunter\Scene0..." (authoring-tool
+                    metadata, harmless — same class of trailing dev-metadata already seen in this
+                    project's `.AGD` USRN/USRC tags and the `.AOA` CANI variant's USRN/USRC/FIGG tags)
+... standard RIFF video/audio frame chunks (LIST "movi", "ifrm"/"vfrm" video packets using a
+    proprietary 4X DCT-based codec, "snd_" audio packets using 4-bit ADPCM) ...
+```
+
+**Already fully supported by stock FFmpeg** — confirmed directly, no custom decoding needed:
+```
+ffprobe MOVIES/SCENE0.4XM
+  Video: 4xm, rgb565le, 640x480, 30 tbr        Audio: adpcm_4xm, 44100 Hz, 2 channels, s16p
+ffprobe MOVIES/SCENE01_06.4XM   (the game's real intro cutscene, a "Crime Crackdown" news broadcast)
+  Video: 4xm, rgb565le, 640x368, 29.97 tbr     Audio: adpcm_4xm, 44100 Hz, 2 channels, s16p
+```
+`ffmpeg -i ... -vframes 1 out.png` produces a correct, undistorted real frame for both files (visually confirmed, not just probed) — `libavformat/4xm.c` (demuxer) and `libavcodec/4xm.c`/`adpcm_4xm` (decoders) handle the entire format already, since FFmpeg has shipped 4XM support for other games using this format for over two decades.
+
+**What `libsofdec.a` actually contains**: every symbol-matched function under that library name in `ghidra_output/` (`ADXT_*`/`ADXB_*`/`ADXSTM_*`/`ADXF_*`/`ADXSJD_*`, already stubbed in `sdk/impl/sofdec.c`) is CRI's **ADX audio codec** API, not a video decoder — no distinct Sofdec video-decoder symbol group exists anywhere in the corpus. CRI historically bundled ADX (audio) and Sofdec (video) as one "Sofdec" branded AV middleware product, which is almost certainly why this build's audio library retained the `libsofdec.a` archive name even though its actual cutscene video uses the unrelated 4XM format instead.
+
+**Practical result**: FMV/cutscene playback needs no codec reverse-engineering at all — linking `libavformat`/`libavcodec` (or shelling out to `ffmpeg`) is sufficient to decode every real cutscene in this dump today. Not implemented on the PC port yet (no movie-player scaffold exists); `MOVIES/*.4XM` files live directly in the GD-ROM filesystem (like `1ST_READ.BIN`/`AUDIO64.DRV`), not inside an `.AHF` archive, so the PC port's asset loader would need a new direct-filesystem read path for them, distinct from `ahf_manager.c`'s archive-relative lookups.

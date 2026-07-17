@@ -2305,14 +2305,32 @@ static void api_139(asb_script_t *s)   /* [139] FUN_8c023794 */
     asb_pop_float(s);
 }
 
-static void api_140(asb_script_t *s)   /* [140] FUN_8c0237cc */
+static void api_140(asb_script_t *s)   /* [140] FUN_8c0237cc  get_squared_camera_globals */
 {
     /* DC: pops 4 ints; 2 of them are used as *output* pointers passed to
-     * an untraced FUN_8c0389c4, then the DC squares whatever that
-     * function wrote through them in place — same shape as API[130]
-     * above. Ground-truthed via FUN_8c0237cc. FUN_8c0389c4's own effect
-     * is unresolved, so pop the 4 values only (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
+     * FUN_8c0389c4, then the DC squares whatever that function wrote
+     * through them in place — same shape as API[130] above. Re-traced
+     * 2026-07-17: FUN_8c0389c4 itself is a plain 4-way getter, copying 4
+     * FIXED shared globals (`_DAT_8c20596c`/`0x205970`/`0x205974`/
+     * `0x205978`) into its 4 output pointers, unconditionally — no
+     * per-call selection logic at all. These addresses are the exact
+     * continuation of the already-documented shared "no dedicated
+     * camera" global block (`DAT_8c205950`-`968`, written when a camera's
+     * `+0xa8` bit `0x4`/mode `0` is set — see the "Third-person follow
+     * camera" row). **Correction**: this and its neighbors were
+     * previously described as all "forwarding to sibling functions in
+     * the `0x8c0335xx`-`0x8c0338xx` range" (the per-camera-instance
+     * parameter-setter cluster) — `API[140]` does NOT: `FUN_8c0389c4`
+     * lives at `0x8c0389c4`, a different range entirely, and it's a
+     * getter of shared globals, not a setter of a per-instance camera
+     * struct — so this API is better described as reading 2 of the 4
+     * shared "no-camera" fallback values (squared, e.g. for a
+     * distance-squared comparison) rather than a camera-instance
+     * parameter setter. Which 2 of the 4 fields specifically (FOV?
+     * near/far planes? a fog distance?) wasn't identified — no string
+     * literal or other confirming evidence. Ground-truthed via
+     * FUN_8c0237cc/FUN_8c0389c4; pop the 4 values only (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 

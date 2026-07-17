@@ -8432,13 +8432,26 @@ static void api_599(asb_script_t *s)   /* [599] FUN_8c02aa54  set_mission_flag *
 static void api_600(asb_script_t *s)   /* [600] FUN_8c02ab18  init_leila_hints */
 {
     /* DC: takes no VM operand — forwards the calling script's own
-     * pointer into FUN_8c094660, which allocates a small table and loops
-     * 6 times formatting LEILA_HELP_%d_TXT (indices 0-5), resolving each
-     * into a hint-text resource — a tutorial/hint-text system tied to a
-     * named character "Leila" (plausibly an AI-headset companion/handler
-     * character). Ground-truthed via FUN_8c02ab18 (todo.md's "Block 2
-     * deep pass, batch 2" find). No hint-text/subtitle system exists on
-     * this port, so there's nothing to load — correct empty shape
+     * pointer into FUN_8c094660, which sets DAT_8c150e58=1 and loops 6
+     * times loading LEILA_HELP_<N>.TXT (indices 0-5) via FUN_8c094454 --
+     * a real localized text-file loader: builds
+     * "...LEILA_HELP_<lang><N>", resolved through the same language
+     * global (DAT_8c152470) as the CSV localization system, reads up to
+     * 8KB and splits it on newlines into up to 3 separately-stored
+     * display lines per hint. **2026-07-17: found the real trigger this
+     * feeds** -- FUN_8c04ceac (the confirmed real Start-button handler,
+     * see the Pause Menu row) checks DAT_8c150e58 right where it would
+     * normally open the pause menu: if the hints are active, pressing
+     * Start shows a message box (FUN_8c094700/show_menu_message_box)
+     * instead of the pause menu. So `init_leila_hints` doesn't just
+     * preload text -- it repurposes the Start button into a
+     * "show contextual help" button for as long as the hints stay
+     * active, tied to a named character "Leila" (plausibly an AI-
+     * headset companion/tutorial-voice character, matching the
+     * LEILA_OFFICE level). Ground-truthed via FUN_8c02ab18 (todo.md's
+     * "Block 2 deep pass, batch 2" find, extended in the "Pause menu"
+     * row's Leila-hints Follow-up). No hint-text/subtitle system exists
+     * on this port, so there's nothing to load — correct empty shape
      * already. */
     (void)s;
 }

@@ -6485,12 +6485,18 @@ static void api_485(asb_script_t *s)   /* [485] FUN_8c028db2  set_position3d */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
-static void api_486(asb_script_t *s)   /* [486] FUN_8c028c64 */
+static void api_486(asb_script_t *s)   /* [486] FUN_8c028c64  init_race_checkpoint_state */
 {
-    /* DC: pops 1 int, forwards it to FUN_8c0b0730(0, value), pushes 1
-     * int result. Ground-truthed via FUN_8c028c64 (todo.md's "Block 2
-     * deep pass, batch 25" find). Pop the value and push a 0 sentinel
-     * (previous stub did neither — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (race_id, matching the same id API[491]/Race_Setup
+     * just indexed via &DAT_8c25b0c4), forwards it to FUN_8c0b0730(0,
+     * race_id), pushes 1 int result. Ground-truthed further (2026-07-17,
+     * todo.md's "Checkpoint / autosave" resolution): FUN_8c0b0730
+     * allocates the runtime 8-slot (0x8c bytes each) checkpoint-tracking
+     * record for the bike-race minigame used by the "License" driving
+     * tests (LICENCE_A01/AA01/B01/C01.ASB, corpus-confirmed 4/4 real call
+     * sites, always paired with API[490]/API[492] right after). Pop the
+     * value and push a 0 sentinel (previous stub did neither — same bug
+     * class as API[397] etc.). */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -6565,8 +6571,18 @@ static void api_490(asb_script_t *s)   /* [490] FUN_8c028d52  init_jack_wade_ent
      * no parameters and returns nothing; the previous stub's push_int(0)
      * had no basis in the decompile either (the same stack-imbalance bug
      * class already found for API[397]/[399]/[415]/[444]); corrected to
-     * a true no-op. Exact meaning of the two timer fields and the
-     * +0x6c/+0x18 record fields not traced further. */
+     * a true no-op.
+     *
+     * Follow-up (2026-07-17, todo.md's "Checkpoint / autosave"
+     * resolution): the DAT_8c151b34 table this writes into is the same
+     * bike-race checkpoint record API[486] allocates. "JACK_WADE" here
+     * is the player's own reserved checkpoint-0 slot (the race's start
+     * line), and the +5000 field is that checkpoint's own countdown
+     * deadline -- not a generic cooldown. Always called immediately
+     * after API[486]/before API[492] in all 4 corpus hits
+     * (LICENCE_A01/AA01/B01/C01.ASB). The +0x6c/+0x18 per-slot record
+     * fields are shared with the generic slot layout FUN_8c0b0f30
+     * zeroes for every checkpoint, still not traced further. */
     (void)s;
 }
 

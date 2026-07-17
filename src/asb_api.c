@@ -2738,8 +2738,24 @@ static void api_177(asb_script_t *s)   /* [177] FUN_8c02427c  get_enemy_lighting
     asb_push_int(s, -1);
 }
 
-static void api_178(asb_script_t *s)   /* [178] FUN_8c0242a8 */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_178(asb_script_t *s)   /* [178] FUN_8c0242a8  set_enemy_alert_flag */
+{
+    /* DC: pops (flag_bits, enemy_ref) and forwards straight into
+     * FUN_8c05ddcc(enemy_ref, flag_bits) -- the already-ground-truthed
+     * alert-flag setter that ORs a bit into enemy+0x114 (see the "Alert
+     * propagation between enemies" row's Follow-up 2: same primitive
+     * `Alert_others` uses on nearby same-faction enemies). Found while
+     * decoding a real script's event handler (S22_GS.ASB's event-30
+     * handler): called there with literal flag `2` against 2 specific
+     * named-array enemy slots, alongside a whole-roster broadcast
+     * (API[185] below) -- reads as a scripted "sound the alarm" trigger,
+     * not player-initiated alert propagation. Ground-truthed via
+     * FUN_8c0242a8. No AI/alert system exists on this port, so pop the 2
+     * values to keep the stack balanced (previous stub popped nothing --
+     * same bug class as API[397] etc.). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
 
 static void api_179(asb_script_t *s)   /* [179] FUN_8c0242d8  register_named_patrol_path */
 {
@@ -2827,8 +2843,29 @@ static void api_183(asb_script_t *s)   /* [183] FUN_8c024428  store_int_indirect
 static void api_184(asb_script_t *s)   /* [184] FUN_8c024458 */
 { asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
 
-static void api_185(asb_script_t *s)   /* [185] FUN_8c0244a8 */
-{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+static void api_185(asb_script_t *s)   /* [185] FUN_8c0244a8  broadcast_alert_position_to_enemies */
+{
+    /* DC: pops 4 values (a flag/mode int, then 3 floats forming a position
+     * vector) into a stack buffer, then calls FUN_8c05d30c(&vec) -- which
+     * loops `local_c < DAT_8c14b0cc` (the confirmed live enemy count) once
+     * per active enemy. Ghidra could not recover the real per-iteration
+     * call inside that loop (misattributed to the unrelated FPU-mode-setup
+     * helper FUN_8c123e20, the same class of decompiler illegibility
+     * documented elsewhere in this project) -- but the loop shape alone
+     * (iterate every enemy, pass a position vector) reads as a "broadcast
+     * this location to the whole enemy roster" call. Found alongside
+     * API[178] above in S22_GS.ASB's event-30 handler, called right after
+     * 2 specific named enemies get their alert flag set -- together this
+     * looks like a scripted alarm/alert trigger: alert 2 key enemies by
+     * name, then tell every enemy where to converge. Ground-truthed via
+     * FUN_8c0244a8; the inner per-enemy call itself is NOT resolved. No
+     * AI/alert system exists on this port, so pop the 4 values to keep
+     * the stack balanced (previous stub popped nothing). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
 
 static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c  set_enemy_ai_state(enemy, state_id, arg3, detect_radius) */
 {
@@ -2905,8 +2942,22 @@ static void api_189(asb_script_t *s)   /* [189] FUN_8c0245ee  get_owner_id */
     asb_push_int(s, -1);
 }
 
-static void api_190(asb_script_t *s)   /* [190] FUN_8c02463c */
+static void api_190(asb_script_t *s)   /* [190] FUN_8c02463c  set_enemy_detect_stats */
 {
+    /* DC: pops (value, enemy_ref); writes the same popped int into 4
+     * fields on the target's own sub-struct (*(enemy_ref+0x20)):
+     * +0xbc and +0xb0 as floats, +0x324 and +0x320(=800) as ints -- none
+     * of these match the already-catalogued enemy-struct offsets from
+     * this project's other AI investigations (turn-speed +0x18, Reaction
+     * duration +0x34, state name +0x120, state category +0x4c8c), so
+     * these are 4 newly-seen fields, purpose unconfirmed beyond "reset to
+     * this value." Found alongside API[178]/[185] above in S22_GS.ASB's
+     * event-30 alarm-trigger handler, called with literal `1` right after
+     * setting a named enemy's alert flag -- plausibly a detection-state
+     * reset (e.g. "fully alert" sensor values) paired with the alert flag
+     * set just before it, not confirmed further. Ground-truthed via
+     * FUN_8c02463c. No AI/alert system exists on this port; correct pop
+     * shape already, comment-only. */
     asb_pop_int(s);
     asb_pop_int(s);
 }

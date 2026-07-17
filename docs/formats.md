@@ -693,8 +693,15 @@ offset 0x00  uint32 LE    active character selector (Jack/Angela) -- _DAT_8c2e1a
 offset 0x15  char[50]     current/pending scene name (direct copy from 0x8c24766c, the same
                           scene-name buffer FUN_8c095444's real scene-transition-request function
                           reads/clears elsewhere in this codebase)
-offset 0x48  uint32 LE    a single subsystem value (DAT_8c15174c via FUN_8c09ec68) -- not traced
-                          further this pass, low priority (a single 4-byte field)
+offset 0x48  uint32 LE    the current GD-ROM disc number (DAT_8c15174c via FUN_8c09ec68) -- traced
+                          the writer, FUN_8c09ebc4: probes for a "DISCn"-style marker path for
+                          n=1..3 (`FUN_8c124748` builds the path, `FUN_8c0a1ff8` checks existence)
+                          and stores whichever n is found. Makes sense for a 2-disc game (this dump
+                          is cd1+cd2) -- almost certainly here so a save made after the disc-swap
+                          point can prompt "please insert disc 2" on load. Two other writers
+                          (`FUN_8c02a974`, and `FUN_8c0866a4` -- the save menu itself) hardcode `= 2`
+                          in specific contexts (plausibly forcing/confirming a disc-2 state at a
+                          disc-swap trigger), not traced further
 offset 0x4c  char[50(+3)] a second scene-name-like string (staged via 0x8c24d444, itself filled
                           from 0x8c2476ac elsewhere -- a DIFFERENT scene-name global from the one
                           above), with up to 3 extra digit characters appended if a sub-index

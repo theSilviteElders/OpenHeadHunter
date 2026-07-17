@@ -4892,9 +4892,31 @@ static void api_356(asb_script_t *s)   /* [356] FUN_8c027444 */
     asb_pop_float(s);
 }
 
-static void api_357(asb_script_t *s)   /* [357] FUN_8c027462  player_op */
+static void api_357(asb_script_t *s)   /* [357] FUN_8c027462  enter_captured_camera_sequence */
 {
-    (void)s;
+    /* DC: was a bare no-op stub popping nothing despite the real function
+     * taking and using 1 real int -- a genuine stack-imbalance bug (same
+     * class as API[397] etc.), fixed here.
+     *
+     * FUN_8c027462 is a thin wrapper forwarding straight into FUN_8c01afb0,
+     * a real "enter a captured/scripted camera sequence" trigger: hides
+     * all of Jack's weapon submeshes (FUN_8c101f9c, the same hide-all
+     * function the "Gadget / weapon use" row's per-frame tick calls),
+     * defers the current gadget (FUN_8c1020b4), switches the game mode/
+     * input context to 0x11 (FUN_8c08e704 -- "game mode" and "input
+     * context" are the same number, see AGENTS.md), starts the confirmed
+     * AGD `PATH` waypoint pathfinder toward node 0 (FUN_8c0204e8, see
+     * todo.md's "Enemy AI navigation" row), then activates camera slot 0
+     * (FUN_8c032a72) after setting its mode-flags bit `0x1000` via
+     * FUN_8c03550c(1) -- the previously-unresolved "set by some runtime
+     * path outside the ctor, not yet found" gap flagged in the
+     * "Third-person follow camera" row's camera-mode dispatcher writeup.
+     * `param_1` itself (the one real argument) feeds into a position/
+     * vector build via FUN_8c09acc8, not the mode selection. Ground-
+     * truthed via FUN_8c027462/FUN_8c01afb0/FUN_8c03550c. Not implemented
+     * on this port (no cutscene-capture camera system exists); pop the
+     * value to keep the stack balanced. */
+    asb_pop_int(s);
 }
 
 static void api_358(asb_script_t *s)   /* [358] FUN_8c02abbc */

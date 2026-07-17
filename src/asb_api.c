@@ -3678,6 +3678,22 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e */
 
 static void api_259(asb_script_t *s)   /* [259] FUN_8c025448 */
 {
+    /* DC: pops 3 ints and forwards into FUN_8c0a6e7c(item_index, count,
+     * value) -- ground-truthed as a real "item pickup" notification/
+     * cutscene trigger, operating on the confirmed ITEM-placement runtime
+     * table (DAT_8c150dec/DAT_8c150df0, 0xc-byte stride, populated by the
+     * AGD ITEM-tag loader FUN_8c0c19d0 -- see docs/formats.md's AGD
+     * section). Looks up the item's live object (or falls back to the
+     * player's own position if none), copies a focus position, briefly
+     * switches to mode 0xf ("reduced control", the same shared bucket
+     * documented for the gadget wheel/melee hit-reaction) and forces one
+     * extra frame update via FUN_8c04efe0 before restoring the previous
+     * mode -- consistent with a short pickup-notification freeze/cutscene.
+     * The callee's C signature has a 4th (array) parameter this call site
+     * never supplies -- likely just Ghidra over-generalizing a
+     * single-item call, not confirmed with certainty; not implemented on
+     * this port (no ITEM-table loader or pickup-notification UI exists in
+     * src/agd_loader.* yet). Correct pop shape already, comment-only. */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);

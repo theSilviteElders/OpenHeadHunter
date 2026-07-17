@@ -3735,8 +3735,20 @@ static void api_265(asb_script_t *s)   /* [265] FUN_8c025dac  set_hit_reaction_o
     asb_pop_int(s);
 }
 
-static void api_266(asb_script_t *s)   /* [266] FUN_8c025dc4  set_anim_speed */
+static void api_266(asb_script_t *s)   /* [266] FUN_8c025dc4  set_damage_immunity_flag (was mislabeled "set_anim_speed") */
 {
+    /* DC: pops 1 int, stores it straight into DAT_8c14ada4 — one of 3
+     * ANDed gate conditions on FUN_8c10e8b6's whole damage-application
+     * branch (nonzero here suppresses damage globally, regardless of
+     * the other two gates: the target's own obj+0x28 flag and flag
+     * bank 0xbd bit 6, the latter set only by the Extras/gallery
+     * progression-tier advancer's final tier — see todo.md's HP
+     * investigation, Follow-up 9). Corpus-scanned every real .ASB
+     * script for CALL_API 266: zero hits — no script in this build
+     * actually calls it, so this is a real but currently-dead toggle,
+     * not an active gameplay mechanic. "set_anim_speed" had no basis
+     * in the decompile. Correct empty shape already (pop only, no
+     * return), no fix needed there. */
     asb_pop_int(s);
 }
 

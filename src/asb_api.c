@@ -852,8 +852,17 @@ static void api_016(asb_script_t *s)   /* [ 16] FUN_8c021600  unlink_last_script
     if (obj && obj->linked_script_count > 0) obj->linked_script_count--;
 }
 
-static void api_017(asb_script_t *s)   /* [ 17] FUN_8c02169c */
+static void api_017(asb_script_t *s)   /* [ 17] FUN_8c02169c  get_object_position (tentative) */
 {
+    /* DC: pops 3 by-ref output slots + 1 object handle, writes obj+0x14/
+     * +0x24/+0x34 into them respectively (traced 2026-07-21, todo.md's
+     * HP investigation Follow-up 10/13, the destructible-crate handler
+     * chain: API[17] runs right after spawning debris via API[14]).
+     * Those 3 offsets read like a translation column spaced 0x10 apart
+     * — consistent with a per-row-major-4x4-matrix X/Y/Z position triple
+     * — so this is most likely a position getter. Correct pop shape
+     * already (4 refs, no return), no fix needed. Not implemented on
+     * this port (no such matrix layout is read this way here). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -862,6 +871,13 @@ static void api_017(asb_script_t *s)   /* [ 17] FUN_8c02169c */
 
 static void api_018(asb_script_t *s)   /* [ 18] FUN_8c02164c */
 {
+    /* DC: pops 3 floats + 1 by-ref slot; forwards the 3 floats into
+     * FUN_8c011130(obj+8, ..., obj) — an untraced but pervasive vector-
+     * store utility seen throughout this codebase. Part of the same
+     * destructible-crate debris-scatter call chain as API[17]/[19]/[20]
+     * above/below (todo.md HP investigation Follow-up 10/13); exact
+     * role (likely a velocity/direction set) not confirmed further.
+     * Correct pop shape already. */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
@@ -870,6 +886,11 @@ static void api_018(asb_script_t *s)   /* [ 18] FUN_8c02164c */
 
 static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec */
 {
+    /* DC: pops 3 floats + 1 by-ref slot; scales the 3 values (each
+     * multiplied by a shared constant, DAT_8c02174c) and forwards them
+     * to FUN_8c09a69c(...,obj+8) — same debris-scatter call chain as
+     * API[17]/[18]/[20] (todo.md HP investigation Follow-up 10/13), not
+     * traced further. Correct pop shape already. */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
@@ -877,7 +898,15 @@ static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec */
 }
 
 static void api_020(asb_script_t *s)   /* [ 20] FUN_8c021754 */
-{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+{
+    /* DC: pops 4 by-ref slots (3 value refs + 1 object-ish ref);
+     * forwards them to FUN_8c09a43c(...,obj+8,obj) then squares each of
+     * the 3 resulting values in place — reads like a per-axis squared-
+     * distance/offset computation. Same debris-scatter call chain as
+     * API[17]-[19] (todo.md HP investigation Follow-up 10/13), not
+     * traced further. Correct pop shape already. */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+}
 
 static void api_021(asb_script_t *s)   /* [ 21] FUN_8c0217c0  pop_int_discard */
 {

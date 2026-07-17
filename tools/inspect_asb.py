@@ -16,16 +16,22 @@ Options:
 
 ASB format (reverse-engineered from Headhunter DC, confirmed via Ghidra FUN_8c0dc278):
 
-Script file layout (loaded by FUN_8c0ce51a):
+Script file layout (loaded by FUN_8c0ce51a), corrected 2026-07-17 -- fields
+are read SEQUENTIALLY, not as a fixed upfront header; an earlier version of
+this comment (and this file's parser) had data1_size/data2_size as part of
+a 16-byte header before the instructions, which is wrong and shifted every
+script's instruction stream by exactly one instruction. Ground-truthed
+against the real loader and byte-exact-validated (zero leftover bytes)
+against all 297 real .ASB files in the corpus:
     u32  version_magic     (compared against DAT_8c151de0 for version check)
     u32  instr_count       number of 8-byte [opcode, operand] instruction pairs
-    u32  data1_size        size of data section 1 (bytes)
-    u32  data2_size        size of data section 2 (bytes)
-    u8   jumptable_count   number of jump-table entries (each 8 bytes)
     [instr_count × { u32 opcode, u32 operand }]
+    u32  data1_size        size of data section 1 (bytes)
     [data1_size bytes]
+    u32  data2_size        size of data section 2 (bytes)
     [data2_size bytes]
-    [jumptable_count × 8 bytes]
+    u8   jumptable_count   number of jump-table entries (each 8 bytes)
+    [jumptable_count × { u32 event_type, u32 instr_index }]
 
 Note: AHF-embedded ASBs start with what appears to be 0x0244 as the first word.
       This is the raw file version magic (checked against a global constant at load).
@@ -352,30 +358,72 @@ class ASBScript:
         self.ok = False
         self.magic = 0
         self.instr_count = 0
-        self.unk2 = 0
-        self.unk3 = 0
+        self.data1_size = 0
+        self.data2_size = 0
+        self.jumptable_count = 0
         self.instructions = []   # list of (opcode, operand)
-        self.data_section = b''
-        self.strings = []        # null-term strings found in data section
+        self.data1 = b''
+        self.data2 = b''
+        self.jumptable = []      # list of (event_type, instr_index), see FUN_8c0ce44c
+        self.data_section = b''  # data1 + data2, kept for the hex dump / string scan
+        self.strings = []        # null-term strings found in data1+data2
         self._parse()
 
     def _parse(self):
+        # Real sequential file layout, ground-truthed against FUN_8c0ce51a
+        # (the actual DC loader) and byte-exact-validated against all 297
+        # real .ASB files in the corpus (zero leftover bytes on every one):
+        #   u32 magic; u32 instr_count; [instr_count x {u32 op, u32 arg}];
+        #   u32 data1_size; [data1_size bytes];
+        #   u32 data2_size; [data2_size bytes];
+        #   u8  jumptable_count; [jumptable_count x {u32 event_type, u32 instr_index}]
+        # NOTE: an earlier version of this parser treated data1_size/
+        # data2_size as part of a fixed 16-byte header read up front
+        # (before the instructions) -- that shifted the instruction stream
+        # by exactly one 8-byte instruction (dropping real instruction 0
+        # and reading past the real end into data1_size's own bytes as a
+        # bogus trailing instruction). Flat "does CALL_API X ever appear"
+        # scans were mostly unaffected (only instruction 0 of every script
+        # was invisible), but per-instruction-index work (jump tables,
+        # event->handler mapping) was not usable at all under the old model.
         d = self.raw
-        if len(d) < 16:
+        pos = 0
+        if len(d) < 8:
             return
-        self.magic, self.instr_count, self.unk2, self.unk3 = \
-            struct.unpack_from('<4I', d, 0)
+        self.magic, self.instr_count = struct.unpack_from('<2I', d, pos)
+        pos += 8
         if self.magic != ASB_MAGIC:
             return
-        self.ok = True
-        instrs_end = 16 + self.instr_count * 8
         for i in range(self.instr_count):
-            base = 16 + i * 8
-            if base + 8 > len(d):
-                break
-            op, arg = struct.unpack_from('<II', d, base)
+            if pos + 8 > len(d):
+                return
+            op, arg = struct.unpack_from('<II', d, pos)
             self.instructions.append((op, arg))
-        self.data_section = d[instrs_end:] if instrs_end < len(d) else b''
+            pos += 8
+        if pos + 4 > len(d):
+            return
+        self.data1_size, = struct.unpack_from('<I', d, pos)
+        pos += 4
+        self.data1 = d[pos:pos + self.data1_size]
+        pos += self.data1_size
+        if pos + 4 > len(d):
+            return
+        self.data2_size, = struct.unpack_from('<I', d, pos)
+        pos += 4
+        self.data2 = d[pos:pos + self.data2_size]
+        pos += self.data2_size
+        if pos + 1 > len(d):
+            return
+        self.jumptable_count = d[pos]
+        pos += 1
+        for i in range(self.jumptable_count):
+            if pos + 8 > len(d):
+                break
+            event_type, instr_index = struct.unpack_from('<II', d, pos)
+            self.jumptable.append((event_type, instr_index))
+            pos += 8
+        self.ok = True
+        self.data_section = self.data1 + self.data2
         self._extract_strings()
 
     def _extract_strings(self):
@@ -426,7 +474,12 @@ def print_header(s):
     print(f"; script: {s.name}")
     print(f"; size:   {len(s.raw)} bytes")
     print(f"; magic:  0x{s.magic:04x}   instr_count: {s.instr_count}"
-          f"   unk2: {s.unk2}   unk3: {s.unk3}")
+          f"   data1_size: {s.data1_size}   data2_size: {s.data2_size}"
+          f"   jumptable_count: {s.jumptable_count}")
+    if s.jumptable:
+        print(f"; jump table ({len(s.jumptable)} entries, event_type -> instr_index):")
+        for event_type, instr_index in s.jumptable:
+            print(f";   event {event_type:3d} (0x{event_type:x})  -> instr {instr_index}")
     if s.strings:
         print(f"; strings in data section ({len(s.strings)}):")
         for off, st in s.strings:
@@ -478,9 +531,11 @@ def to_json(s):
         'size': len(s.raw),
         'magic': s.magic,
         'instr_count': s.instr_count,
-        'unk2': s.unk2,
-        'unk3': s.unk3,
+        'data1_size': s.data1_size,
+        'data2_size': s.data2_size,
+        'jumptable_count': s.jumptable_count,
         'instructions': [{'op': op, 'arg': arg} for op, arg in s.instructions],
+        'jumptable': [{'event_type': ev, 'instr_index': idx} for ev, idx in s.jumptable],
         'strings': [{'offset': off, 'value': st} for off, st in s.strings],
     }
 
@@ -541,7 +596,7 @@ def main():
         for e in asb_entries:
             s = ASBScript(ahf_get(ahf_data, e), name=e['path'])
             flag = 'OK' if s.ok else f'BAD_MAGIC(0x{s.magic:x})'
-            print(f"  {e['size']:6d} B  ic={s.instr_count:4d}  unk2={s.unk2:3d}  unk3={s.unk3:3d}"
+            print(f"  {e['size']:6d} B  ic={s.instr_count:4d}  jt={s.jumptable_count:3d}"
                   f"  [{flag}]  {e['path']}")
         return 0
 

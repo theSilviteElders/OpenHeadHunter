@@ -681,3 +681,54 @@ ffprobe MOVIES/SCENE01_06.4XM   (the game's real intro cutscene, a "Crime Crackd
 **What `libsofdec.a` actually contains**: every symbol-matched function under that library name in `ghidra_output/` (`ADXT_*`/`ADXB_*`/`ADXSTM_*`/`ADXF_*`/`ADXSJD_*`, already stubbed in `sdk/impl/sofdec.c`) is CRI's **ADX audio codec** API, not a video decoder — no distinct Sofdec video-decoder symbol group exists anywhere in the corpus. CRI historically bundled ADX (audio) and Sofdec (video) as one "Sofdec" branded AV middleware product, which is almost certainly why this build's audio library retained the `libsofdec.a` archive name even though its actual cutscene video uses the unrelated 4XM format instead.
 
 **Practical result**: FMV/cutscene playback needs no codec reverse-engineering at all — linking `libavformat`/`libavcodec` (or shelling out to `ffmpeg`) is sufficient to decode every real cutscene in this dump today. Not implemented on the PC port yet (no movie-player scaffold exists); `MOVIES/*.4XM` files live directly in the GD-ROM filesystem (like `1ST_READ.BIN`/`AUDIO64.DRV`), not inside an `.AHF` archive, so the PC port's asset loader would need a new direct-filesystem read path for them, distinct from `ahf_manager.c`'s archive-relative lookups.
+
+## VMU Save Block — real byte layout (ground-truthed 2026-07-18)
+
+The VMU save *chain* (real `buSaveFile` call, reachable from the in-game Save menu) was already traced in an earlier pass (`todo.md`'s "Parse DC VMU save block format" row). This pass opens the actual **save data buffer** built before that call and identifies what it contains, byte-for-byte, by reading the snapshot builder (`FUN_8c09c5ec`, called from the real save path `FUN_8c1178c0`) and its exact inverse, the load-side restore function (`FUN_8c0dc9a8`/`FUN_8c0dcb04`/`FUN_8c0dcc50` — copy the same addresses in the opposite direction, confirming the boundaries byte-exact).
+
+The buffer is `0x2c68` (11368) bytes total, built at a fixed staging address (`&DAT_8c24a780`):
+
+```
+offset 0x00  uint32 LE    active character selector (Jack/Angela) -- _DAT_8c2e1a3c
+offset 0x15  char[50]     current/pending scene name (direct copy from 0x8c24766c, the same
+                          scene-name buffer FUN_8c095444's real scene-transition-request function
+                          reads/clears elsewhere in this codebase)
+offset 0x48  uint32 LE    a single subsystem value (DAT_8c15174c via FUN_8c09ec68) -- not traced
+                          further this pass, low priority (a single 4-byte field)
+offset 0x4c  char[50(+3)] a second scene-name-like string (staged via 0x8c24d444, itself filled
+                          from 0x8c2476ac elsewhere -- a DIFFERENT scene-name global from the one
+                          above), with up to 3 extra digit characters appended if a sub-index
+                          global (_DAT_8c238738) is nonzero (chapter/sub-level variant?)
+offset 0x80  bytes[0x2be4] the bulk of the save -- a live copy of a second, separate fixed
+                          global staging region (0x8c2cf04c), itself broken into 6 named
+                          sub-blocks (all confirmed via the load-side restore function's own
+                          memcpy address pairs, which are the exact mirror image):
+
+    +0x000  bytes[0x1840] (6208B)  the numbered bank/bit FLAG STORAGE array itself --
+                          confirmed byte-exact: this is literally `FUN_8c07100c`/`FUN_8c070f98`'s
+                          real backing store (their base address, decoded from the two's-complement
+                          literal in the decompile, is exactly this offset's live address,
+                          0x8c235958) -- i.e. this single block IS every numbered unlock/story/
+                          progression flag in the whole game (License unlocks, VRMenu first-boot
+                          gate, pause-menu early-game gate, Extras/gallery tiers, driving-test
+                          progress, etc. -- all confirmed elsewhere in this doc/`todo.md` to go
+                          through this exact primitive)
+    +0x1840 bytes[0x40]   (64B)    the single-ID flag BYTE array -- same technique confirms this
+                          is `FUN_8c07107e`/`FUN_8c071064`'s real backing store (base address
+                          0x8c237198), one byte per numbered ID (e.g. the `0xbd`-ID gate already
+                          ground-truthed for the Pause Menu/VRMenu one-time-substitution mechanic)
+    +0x1880 bytes[0x14]   (20B)    small inventory-adjacent state, reset together with the
+                          inventory banks below by the same function (`FUN_8c08f13c`) -- plausibly
+                          per-character equipped-item-slot selection, not confirmed further
+    +0x1894 bytes[0x318]  (792B)   larger inventory-adjacent state, same reset function --
+                          plausibly per-item extra data (e.g. ammo counts), not confirmed further
+    +0x1bac bytes[0x800]  (2048B)  **Jack's full 256-slot inventory bank**, confirmed identical
+                          to the already-ground-truthed live address `0x8c246344` from the item/
+                          gadget-wheel and HP investigations elsewhere in this doc
+    +0x23ac bytes[0x800]  (2048B)  **Angela's full 256-slot inventory bank**, same confirmation,
+                          live address `0x8c246b44`
+```
+
+**Confidence**: the overall block boundaries and byte counts are exact (confirmed via matching `memcpy`/`memset` sizes between the save-side snapshot builder and the load-side restore function, which must agree byte-for-byte or save/load would desync — they do). The two largest identified sub-blocks (the bank/bit flag array and the two character inventory banks, together `0x1840+0x800+0x800` = 8256 of the 11368 total bytes, ~73%) are **fully confirmed**, not guessed, via literal base-address arithmetic matching already-ground-truthed primitives from unrelated earlier investigations in this project. The remaining ~27% (two scene-name strings, one single subsystem value, and the two small inventory-adjacent blocks) is understood at the "what kind of data, what size" level but not decoded field-by-field.
+
+**Not implemented on the PC port** — no VMU/save-file emulation exists in `sdk/impl/`. If ever implemented, this is now a complete enough spec to build a real save file writer/reader: the flag-storage blocks alone (which cover nearly every "has the player unlocked X" check in the whole game) are the highest-value target, since they're both exactly located and already have working accessor primitives (`FUN_8c07100c`/`FUN_8c070f98`/`FUN_8c07107e`/`FUN_8c071064`) that a PC-side implementation could reuse directly.

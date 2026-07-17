@@ -3890,8 +3890,26 @@ static void api_267(asb_script_t *s)   /* [267] apply_stat_delta_to_current_cont
 static void api_268(asb_script_t *s)   /* [268] FUN_8c025e14 */
 { asb_pop_int(s); }
 
-static void api_269(asb_script_t *s)   /* [269] FUN_8c025e34 */
+static void api_269(asb_script_t *s)   /* [269] FUN_8c025e34  verify_item_table_position */
 {
+    /* DC: pops a lookup index; walks the entire ITEM-placement runtime
+     * table (DAT_8c150dec/DAT_8c150df0, see API[259]/[614] above and
+     * docs/formats.md's AGD section) and, for every live entry, compares
+     * its exact position against a fixed `0x14`-byte-stride (5-field)
+     * static table entry selected by the popped index -- an EXACT float
+     * equality check (not a distance/radius test), so this reads as
+     * "verify/find the item-table slot whose live position matches this
+     * known, pre-baked coordinate," not a proximity/collision check.
+     * Falls through to FUN_8c07ba18(index, 0) (an unresolved "not found"
+     * path) if no entry matches after scanning the whole table. Found
+     * paired with API[259] in real scripts (S22_GS_AS.ASB calls
+     * `CALL_API 259` then immediately `CALL_API 269` with the same small
+     * index) -- likely a companion "focus/notify, then confirm it landed
+     * on the expected spot" pair used for the same broad class of placed
+     * objects API[259] covers (not item-pickup-specific). Ground-truthed
+     * via FUN_8c025e34. Not implemented on this port (no ITEM-table
+     * loader exists in src/agd_loader.* yet). Correct pop shape already,
+     * comment-only. */
     asb_pop_int(s);
 }
 

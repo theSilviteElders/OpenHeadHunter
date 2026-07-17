@@ -1317,12 +1317,29 @@ static void api_053(asb_script_t *s)   /* [ 53] FUN_8c02140c */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448 */
+static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448  init_object_lod_chain */
 {
-    /* DC: pops 1 float + 2 ints, forwards them (after a fixed-constant
-     * scale) to an untraced FUN_8c098a04, no return value. Ground-
-     * truthed via FUN_8c021448. Pop the correct shape (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 float + 2 ints, forwards to FUN_8c098a04 -- re-traced
+     * 2026-07-17 with fresh context from API[55]/add_object_lod_level
+     * just below: given a type index into `_DAT_8c24dab8`, allocates a
+     * new 0x10-byte sub-record at that type's `+0x4c` offset holding TWO
+     * parallel N-element arrays (N from one of the popped ints) --
+     * array 1 is self-seeded with the type record's own address at
+     * index 0 and zeroed elsewhere; array 2's index 0 is seeded from the
+     * other popped values (plausibly the initial LOD distance
+     * threshold, matching the popped float). This is a very close
+     * structural match to `+0x4c` being the LOD-chain header
+     * `add_object_lod_level`/API[55] walks to find "the next free slot"
+     * and hard-errors past "the type's max" on -- i.e. **API[54] is the
+     * LOD chain's own initializer/allocator** (create N empty slots),
+     * and API[55] is what fills each slot in with real geometry
+     * afterward. Not confirmed with total certainty (the count/threshold
+     * argument mapping has the same FPSCR-branch ambiguity seen
+     * elsewhere in this corpus), but a much better-grounded reading than
+     * "murky, no evidence" from the earlier pass. Ground-truthed via
+     * FUN_8c021448/FUN_8c098a04. No object-type/LOD table exists on this
+     * port; pop the correct shape (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
     asb_pop_float(s);
     asb_pop_int(s); asb_pop_int(s);
 }

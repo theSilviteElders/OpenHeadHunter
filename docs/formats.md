@@ -739,3 +739,34 @@ offset 0x80  bytes[0x2be4] the bulk of the save -- a live copy of a second, sepa
 **Confidence**: the overall block boundaries and byte counts are exact (confirmed via matching `memcpy`/`memset` sizes between the save-side snapshot builder and the load-side restore function, which must agree byte-for-byte or save/load would desync — they do). The two largest identified sub-blocks (the bank/bit flag array and the two character inventory banks, together `0x1840+0x800+0x800` = 8256 of the 11368 total bytes, ~73%) are **fully confirmed**, not guessed, via literal base-address arithmetic matching already-ground-truthed primitives from unrelated earlier investigations in this project. The remaining ~27% (two scene-name strings, one single subsystem value, and the two small inventory-adjacent blocks) is understood at the "what kind of data, what size" level but not decoded field-by-field.
 
 **Not implemented on the PC port** — no VMU/save-file emulation exists in `sdk/impl/`. If ever implemented, this is now a complete enough spec to build a real save file writer/reader: the flag-storage blocks alone (which cover nearly every "has the player unlocked X" check in the whole game) are the highest-value target, since they're both exactly located and already have working accessor primitives (`FUN_8c07100c`/`FUN_8c070f98`/`FUN_8c07107e`/`FUN_8c071064`) that a PC-side implementation could reuse directly.
+
+**Correction (2026-07-17): the sub-block ORDER/OFFSETS in the table above were wrong — sizes were right, positions weren't.** The previous pass inferred offsets from a plausible-sounding cumulative story rather than direct address arithmetic. Re-derived the real layout by computing `dest_address - 0x8c2cf04c` for every individual field write in the three functions that actually touch this buffer field-by-field: `FUN_8c0dc9a8` (gathers live state → bulk, called on every scene-transition completion from `FUN_8c0954b4`, *not* only at VMU-save time as previously assumed), `FUN_8c0dcb04` (light restore: bulk → live, ends by requesting a scene transition via `FUN_8c095444`), and `FUN_8c0dcc50` (heavy restore: bulk → live, additionally resets the enemy table and several more subsystems — a previously-undocumented distinction between the two restore paths; which callers pick the light vs. heavy path wasn't traced this pass). Real offsets, confirmed exact because consecutive fields land back-to-back with zero gap:
+
+```
++0x0C  (8B)   position-like pair, source _DAT_8c248364/_DAT_8c248374 -- IDENTIFIED this pass,
+              see below (player's saved world position)
++0x14  (8B)   pair, source _DAT_8c2e1ab0/_DAT_8c2e1ab4/_DAT_8c2e1ab8 (inside the confirmed
+              player-context struct at 0x8c2e1a14, field +0x9c) -- not decoded further
++0x18  (0x14B, 20B)   still unidentified, live address 0x8c247344, reset alongside the
+              inventory banks by FUN_8c08f13c -- no consumer found beyond gather/restore
++0x2C  (0x318B, 792B) still unidentified, live address 0x8c2e1e3c, same reset function --
+              no consumer found beyond gather/restore
++0x344 (0x800B)  Jack's inventory bank (0x8c246344) -- as before
++0xB44 (0x800B)  Angela's inventory bank (0x8c246b44) -- as before
++0x1344 (4B)  equipped weapon/gadget category index, source _DAT_8c2e1bc0 -- confirmed via
+              FUN_8c0dcb04/cc50 both feeding it straight into FUN_8c08feb4 (the equip-weapon
+              primitive) as `&DAT_8c152140 + value*0x1c`, the same 11-entry weapon-category
+              table from the Gadget/weapon-use investigation
++0x1348 (4B)  source DAT_8c15143c -- likely current chapter/scene-group index, not confirmed
++0x134C (0x14B, 20B)  populated by FUN_8c073f28(ptr), not decoded
++0x1360 (0x1840B)  the numbered bank/bit FLAG STORAGE array (0x8c235958) -- as before, just at
+              the correct real offset now
++0x2BA0 (0x40B)    the single-ID flag BYTE array (0x8c237198) -- as before, correct real offset
++0x2BE0 (8B)  final field, source 0x8c149f38/0x8c149f3c cluster, not decoded
+```
+
+This accounts for the full `0x2be4` bulk (`0x2BE0+8 = 0x2BE8`, a few bytes past the nominal end, consistent with double-word alignment padding — not investigated further). **A 5th block exists in the same source functions but is NOT part of the persisted save**: `FUN_8c0dcc50` also memcpy's a `0x1400`-byte block (source `0x8c242200`) to/from staging offset `0x2BE4` — exactly the first byte *after* the `0x2be4`-byte region `FUN_8c09c5ec` actually copies into the save blob. It's real, live, per-scene-transition-synced data sharing the same base staging buffer, but never reaches the VMU file — a trap for anyone re-deriving this layout from the gather/restore functions alone without cross-checking against `FUN_8c09c5ec`'s literal `0x2be4` copy size.
+
+**New identification, this pass**: the `+0x0C` field (`_DAT_8c248364`/`_DAT_8c248374`) is the **player's saved world position**, restored by `FUN_8c09568c` (called right after `FUN_8c0dcb04`/`FUN_8c0dcc50` set the `DAT_8c248360` "restore just happened" flag, from `FUN_8c0954b4`'s post-scene-load handler). Depending on the current game mode (`FUN_8c073980()`, values `5`/`6`), it either repositions the camera (`_DAT_8c2e1570`, mode 6) or the actual player object (`FUN_8c0ff994(0x8c2e1a14, ...)`, mode 5) to this stored position, then calls `FUN_8c037520` (a camera-position setter). This is the concrete mechanism that puts Jack back where a save was made after a VMU load — a real, if minor, piece of evidence for `todo.md`'s "Checkpoint / autosave" row (already resolved as "manual-save-only, no autosave") and "Map VMU state → PC save file" row.
+
+**Still unidentified**: the two original mystery blocks (`+0x18`/20B and `+0x2C`/792B, live addresses `0x8c247344`/`0x8c2e1e3c`) — exhaustively re-checked for any consumer beyond the three gather/restore functions and the reset function; none exists in the statically-reachable corpus. Both remain the sole genuinely open piece of this investigation.

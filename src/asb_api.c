@@ -7024,11 +7024,19 @@ static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
 
 static void api_515(asb_script_t *s)   /* [515] FUN_8c029468 */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c0c98f4 (address-
+    /* DC: pops 1 int (an object ref), forwards to FUN_8c0c98f4 (address-
      * adjacent to the bike vehicle control cluster, see API[516]-[519]
-     * below). Ground-truthed via FUN_8c029468 (todo.md's "Block 2 deep
-     * pass, batch 26" find). Pop the value (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
+     * below, but NOT bike-specific -- traced 2026-07-17: it fetches the
+     * object's live position, plays a positional cue sound/effect there,
+     * then calls FUN_8c0204e8(object, 1) -- a real graph-traversal
+     * function operating on the already-documented AGD `PATH` waypoint-
+     * graph shape (docs/formats.md), building a path toward node 1. Reads
+     * as "play a cue and start this object pathfinding toward waypoint 1"
+     * -- see todo.md's "Enemy AI navigation" row, Follow-up 6. Not fully
+     * enough understood to rename yet (FUN_8c0204e8's own algorithm isn't
+     * traced field-by-field). Ground-truthed via FUN_8c029468 (todo.md's
+     * "Block 2 deep pass, batch 26" find). Pop the value (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 

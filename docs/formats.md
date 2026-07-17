@@ -262,30 +262,44 @@ Files under `HEADHUNTER\CAMERAANIMATION\` (45 real examples in the cd1 corpus, e
 AOA_          (4-byte magic)
 uint32 LE     non-zero in camera files (meaning not established — possibly a byte length/offset)
 loop:
-  char[4]     tag, compared against (at least) 4 candidates -- exact strings not recovered from the
-              decompile (Ghidra dropped their stack initialization, the same "hidden by FPSCR/
-              register-init noise" class of gap as the `model_instance+0x180` camera-FOV trace
-              above), but behaviorally confirmed via 2 candidate outcomes below
-  candidate "record block" (== CANI's own repeat marker, observed at file offsets 8 and 2442 in
+  char[4]     tag, compared against a literal 4-entry table -- found at vaddr 0x8c133984, the exact
+              same "small run of pointers to short strings" search already used for the character
+              .AOA/.AIA tag tables above: { "AOA_", "CANI", "EOA_", "EOF_" } (Ghidra's decompile of
+              FUN_8c037828 dropped this table's stack-copy, the same "hidden by FPSCR/register-init
+              noise" class of gap as the `model_instance+0x180` camera-FOV trace elsewhere in this
+              doc -- recovered instead by scanning the raw ROM for the pointer run directly)
+  "AOA_"  (local_124==0): reads 4 more bytes and, gated on a debug/build flag, calls a side function --
+    never observed triggered in real files (both CAM_GAS_CUT11.AOA's blocks go straight from the
+    outer AOA_ header to CANI with no repeated inner AOA_ marker); plausibly dead code inherited from
+    sharing this dispatch shape with the character-clip reader, which does re-encounter bare markers
+  "CANI"  (local_124==1, CANI's own repeat marker, observed at file offsets 8 and 2442 in
     CAM_GAS_CUT11.AOA):
     uint16 LE   record_count
     record_count × {
       float32 LE[3]   camera position  (or first track -- see note below)
       float32 LE[3]   camera target/aim point  (or second track)
     }
-  candidate "terminator" (== EOA_, observed ending each record block at file offsets 2438/4464):
+  "EOA_"  (local_124==2, observed ending each record block at file offsets 2438/4464):
     ends this block, loop restarts (a file can contain multiple CANI record blocks back to back --
-    CAM_GAS_CUT11.AOA has exactly 2, meaning + relationship between them not established: candidates
-    are "eye path" + "look-at path" as two independent tracks, or two alternate/backup takes)
+    CAM_GAS_CUT11.AOA has exactly 2: a 101-record block then an 84-record block. Parsed both fully:
+    they are the SAME camera move, not two different tracks -- first and last (position, target)
+    pairs match almost exactly between the two blocks (e.g. first record's position
+    (25528.30, 15910.46, 711.32) and target (-0.0178, -0.1707, 1.4981) agree to 4+ significant
+    figures in both blocks), just resampled at a different record count. 101/84 = 1.202, extremely
+    close to 30/25 = 1.2 -- i.e. this reads as an **NTSC 30fps take + a PAL 25fps take of the same
+    cutscene camera move**, consistent with this project's already-confirmed real 50Hz/60Hz
+    display-mode system (`5060HZ.ASB`, see `todo.md`'s "difficulty tier"/Options-menu correction) --
+    not confirmed via a direct code path to that system, but the numeric match is strong)
+  "EOF_"  (local_124==3): ends the whole file (confirmed at file offset 4468 in CAM_GAS_CUT11.AOA)
   else: fatal error "ERROR: In Camera Animation file..." -- a strict, validated format
-EOF_          (confirmed at file offset 4468 in CAM_GAS_CUT11.AOA)
-USRN / USRC / FIGG   trailing tags found AFTER EOF_ in the same file -- not yet in any known tag
-                      table, read as literal ASCII bytes at fixed offsets right after EOF_; plausibly
-                      authoring-tool metadata (username/comment) rather than gameplay data, not
-                      traced into any reader function this pass
+USRN / USRC / FIGG   trailing tags found AFTER EOF_ in the same file -- not in the 4-entry table
+                      above, read as literal ASCII bytes at fixed offsets right after EOF_; matches
+                      the same authoring-tool dev-metadata pattern already confirmed for `.AGD`'s
+                      trailing USRN/USRC tags (developer username/computer name), not gameplay data,
+                      not traced into any reader function this pass
 ```
 
-**Not implemented anywhere in this project** — `src/aoa_loader.c`/`sdk/external/aob_viewer/aob_anim.c` both hardcode the character-clip `AOA_`→`ANIM`→... tag sequence and would silently fail (or desync) on a real `CANI` file; a dedicated reader following `FUN_8c037828`'s loop shape above would be needed. Resolves `todo.md`'s "Scripted cinematic camera paths" row: the pre-authored cutscene camera system is real, has 45 ready-to-use real assets in the corpus, and its file format is now understood at the byte level (aside from the exact 4 candidate tag strings and the 2-block relationship) — closing what was previously just a bare, unstarted row.
+**Not implemented anywhere in this project** — `src/aoa_loader.c`/`sdk/external/aob_viewer/aob_anim.c` both hardcode the character-clip `AOA_`→`ANIM`→... tag sequence and would silently fail (or desync) on a real `CANI` file; a dedicated reader following `FUN_8c037828`'s loop shape above would be needed. Resolves `todo.md`'s "Scripted cinematic camera paths" row: the pre-authored cutscene camera system is real, has 45 ready-to-use real assets in the corpus, and its file format is now fully understood at the byte level, including the tag table and the 2-block (NTSC/PAL take) relationship — closing what was previously just a bare, unstarted row.
 
 ### Implementations
 

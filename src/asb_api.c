@@ -5943,12 +5943,22 @@ static void api_438(asb_script_t *s)   /* [438] FUN_8c028332  cutscene_op */
 static void api_439(asb_script_t *s)   /* [439] FUN_8c028504 */
 {
     /* DC: pops 1 ref + 3 ints, forwards them to FUN_8c07cca0 — the
-     * confirmed mode dispatcher (0/1/3) where mode 1 builds out the
-     * main gameplay HUD (IndicatorItem, hud_ammo, hud_ah, infinite-
-     * ammo indicator). Ground-truthed via FUN_8c028504 (todo.md's
-     * "Block 2 deep pass, batch 8" find). No HUD system exists on this
-     * port, so pop the 4 values to keep the stack balanced (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
+     * confirmed HUD-layout mode dispatcher (0-3). Mode 1 builds the main
+     * gameplay HUD (IndicatorItem, hud_ammo, hud_ah, infinite-ammo
+     * indicator). **Mode 2 is a real, distinct HUD variant** (found
+     * 2026-07-17, see todo.md's "HUD" row): hud_weapon + hud_ammo widgets
+     * PLUS a generic gauge slot 0 activation (FUN_8c07d010) -- notably
+     * NOT hud_ah, i.e. the player's own HP bar is swapped out. Slot 0 is
+     * the same gauge the newly-found "Ramirez's Spiders" boss-encounter
+     * director (FUN_8c0b3f6c/API[590]) drives every frame via
+     * FUN_8c07e598 -- strong evidence mode 2 is a dedicated "boss fight"
+     * HUD layout that shows a boss health bar instead of the player's.
+     * Mode 0/3 just activate gauge slots 0/3 alone (no widget spawn),
+     * slot 3's purpose unidentified. Ground-truthed via FUN_8c028504
+     * (todo.md's "Block 2 deep pass, batch 8" find). No HUD system
+     * exists on this port, so pop the 4 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
     asb_pop_ref(s);
     asb_pop_int(s);
     asb_pop_int(s);

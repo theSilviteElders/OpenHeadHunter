@@ -2203,11 +2203,27 @@ static void api_131(asb_script_t *s)   /* [131] FUN_8c023450 */
     asb_pop_int(s);
 }
 
-static void api_132(asb_script_t *s)   /* [132] FUN_8c0234bc */
+static void api_132(asb_script_t *s)   /* [132] FUN_8c0234bc  set_camera_target_position */
 {
-    /* DC: pops 2 ints + 3 floats, forwards them to a sibling camera-
-     * parameter setter (FUN_8c0335a6). Ground-truthed via FUN_8c0234bc.
-     * Same camera-cluster situation as API[125] above — pop the 5 values
+    /* DC: pops 2 ints + 3 floats, forwards to FUN_8c0335a6 -- re-traced
+     * 2026-07-17: given a camera slot index (into the pool at
+     * &DAT_8c2051d0, the same base the mode-15/0x1000-flag setter
+     * FUN_8c03550c uses -- see the "Third-person follow camera" row),
+     * writes the 3 popped floats as an XYZ position into that camera's
+     * `+0xb0`/`+0xb4`/`+0xb8` fields plus the 5th popped value into
+     * `+0xbc`, then copies that position into EITHER `+0x9c` (the normal
+     * look-at-target field) or `+0xc0` (the alternate slot mode `5`
+     * redirects target storage to, per the same row's mode-flag
+     * writeup) depending on the camera's own `+0xa8` bit `0x8`, and
+     * finally calls `FUN_8c0a7a12` on it -- reads as "set/blend this
+     * camera's look-at target to (x,y,z)," respecting whichever mode
+     * the camera is currently in. This is a genuine, confirmed instance
+     * of the "camera-parameter setter cluster" -- not every sibling in
+     * this range does the same thing (compare `API[135]` below, which
+     * writes 3 non-contiguous scalar fields, not one XYZ vector), so
+     * this finding does NOT generalize to the rest of the cluster
+     * automatically. Ground-truthed via FUN_8c0234bc/FUN_8c0335a6. Same
+     * camera-cluster situation as API[125] above — pop the 5 values
      * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);

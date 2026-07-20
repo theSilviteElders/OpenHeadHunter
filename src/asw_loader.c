@@ -630,6 +630,75 @@ void asw_clear_bspg(void)
     bspg_free(&g_bspg);
 }
 
+// Global pedestrian-path data — filled by TAG_WPED handler, cleared on next asw_load
+WpedData g_wped = {0};
+
+void wped_free(WpedData *wp)
+{
+    if (!wp) return;
+    if (wp->paths) {
+        for (int i = 0; i < wp->path_count; i++)
+            free(wp->paths[i].points);
+        free(wp->paths);
+    }
+    memset(wp, 0, sizeof(*wp));
+}
+
+void asw_clear_wped(void)
+{
+    wped_free(&g_wped);
+}
+
+// Parse a WPED section: u16 path_count, then per path:
+//   u16 type, u16 flag, "POIN" FourCC, u16 point_count, point_count*12 bytes (xyz f32)
+// See asw_loader.h for the ground-truthing note (FUN_8c0ba7ac).
+int wped_parse(const uint8_t *data, int size, WpedData *out)
+{
+    memset(out, 0, sizeof(*out));
+    int pos = 0;
+    if (pos + 2 > size) return -1;
+
+    uint16_t path_count;
+    memcpy(&path_count, data + pos, 2); pos += 2;
+    if (path_count == 0) return pos;
+
+    out->paths = calloc(path_count, sizeof(WpedPath));
+    if (!out->paths) return -1;
+
+    int parsed = 0;
+    for (int i = 0; i < (int)path_count; i++) {
+        if (pos + 2 + 2 + 4 + 2 > size) break; // type + flag + "POIN" + point_count
+
+        uint16_t type, flag, point_count;
+        memcpy(&type, data + pos, 2); pos += 2;
+        memcpy(&flag, data + pos, 2); pos += 2;
+
+        uint32_t marker;
+        memcpy(&marker, data + pos, 4); pos += 4;
+        if (marker != TAG_POIN) {
+            fprintf(stderr, "[asw] WPED: expected POIN marker at path %d, got %08x — aborting\n",
+                    i, marker);
+            break;
+        }
+
+        memcpy(&point_count, data + pos, 2); pos += 2;
+        int point_bytes = (int)point_count * 12;
+        if (point_count == 0 || pos + point_bytes > size) break;
+
+        WpedPath *p = &out->paths[parsed];
+        p->type = type;
+        p->flag = flag;
+        p->point_count = point_count;
+        p->points = malloc((size_t)point_bytes);
+        if (!p->points) break;
+        memcpy(p->points, data + pos, (size_t)point_bytes);
+        pos += point_bytes;
+        parsed++;
+    }
+    out->path_count = parsed;
+    return pos;
+}
+
 // 27 BSPG sub-object tags (from FUN_8c0bdd40 dispatch table)
 const uint32_t bspg_sub_tags[27] = {
     TAG_NAME,  // 0  — object name (string)
@@ -1513,6 +1582,13 @@ gbsp_done:
         case TAG_INOB: {
             /* INOB: u16 byte-count prefix + INMA-style sub-tag entry within that range.
                62% of blocks start with NAME → parse as NAME→RADI(4)→BBOX(24)→ALPA(1)→MATR(48).
+               A separate minority start with LODO(u16+u16 lod_index, 8 bytes total incl. the
+               tag) directly followed by NAME -- ground-truthed 2026-07-15 (see todo.md's
+               "Known Issues" LOD-object investigation): treated the same as the NAME-first case
+               once the LODO tag+payload is skipped, since the following NAME/RADI/BBOX/ALPA/
+               MATR sequence is identical. This does NOT resolve LOD-tier objects that have no
+               own POIN geometry (a separate, harder, still-open question -- see todo.md) --
+               it only stops silently dropping the name/transform data for this block shape.
                LODM/other variants are skipped but still consume byte_count bytes. */
             if (offset + 2 > file_size) break;
             uint16_t inob_size;
@@ -1523,11 +1599,20 @@ gbsp_done:
             if (inob_size >= 4 && offset + 4 <= inob_end) {
                 uint32_t first_tag;
                 memcpy(&first_tag, data + offset, 4);
+                int name_start = -1;
                 if (first_tag == TAG_NAME) {
+                    name_start = offset;
+                } else if (first_tag == TAG_LODO && offset + 8 <= inob_end) {
+                    uint32_t after_lodo;
+                    memcpy(&after_lodo, data + offset + 8, 4);
+                    if (after_lodo == TAG_NAME) name_start = offset + 8;
+                    if (getenv("ASW_INOB_DEBUG")) fprintf(stderr, "[inob-dbg] LODO-first at %d -> name_start=%d\n", offset, name_start);
+                }
+                if (name_start >= 0) {
                     char prop_name[128] = {0};
                     float prop_matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0};
                     int got_matr = 0;
-                    int sp = offset;
+                    int sp = name_start;
 
                     /* read NAME tag + payload */
                     sp += 4;
@@ -1592,13 +1677,37 @@ gbsp_done:
         }
 
         case TAG_WROA:
-        case TAG_WPED:
         case TAG_HPL_:
-            // Each is a 4-byte FourCC followed by a 2-byte u16 (always 0) payload.
-            // Skip the 2-byte payload to land at the next section boundary.
+            // Each is a 4-byte FourCC followed by a 2-byte u16 (always 0 in every
+            // real file checked so far) payload. Skip the 2-byte payload to land
+            // at the next section boundary. Unlike WPED (see below), no real
+            // nonzero payload has been found for either of these yet.
             if (offset + 2 <= file_size)
                 offset += 2;
             break;
+
+        case TAG_WPED: {
+            // WPED: pedestrian-path data (FUN_8c0ba7ac) -- ground-truthed
+            // 2026-07-20, see asw_loader.h's WpedPath/WpedData comment for the
+            // full byte layout. Real, non-trivial payload in at least 7 real
+            // levels (BEACHAREA/FACTORYAREA*) -- previously treated as an
+            // always-empty 2-byte marker, silently dropping this data.
+            asw_clear_wped();
+            int used = wped_parse(data + offset, file_size - offset, &g_wped);
+            if (used > 0) {
+                offset += used;
+                if (g_wped.path_count > 0) {
+                    int total_points = 0;
+                    for (int wi = 0; wi < g_wped.path_count; wi++)
+                        total_points += g_wped.paths[wi].point_count;
+                    fprintf(stderr, "[asw] WPED: %d pedestrian paths, %d total points\n",
+                            g_wped.path_count, total_points);
+                }
+            } else {
+                offset += 2;
+            }
+            break;
+        }
 
         case TAG_GNDO:
             break;

@@ -3103,8 +3103,15 @@ static void api_195(asb_script_t *s)   /* [195] FUN_8c0247b0  cancel_enemy_attac
 static void api_196(asb_script_t *s)   /* [196] FUN_8c0247ec */
 { asb_pop_int(s); }
 
-static void api_197(asb_script_t *s)   /* [197] FUN_8c024814 */
+static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  likely broadcast_alert_at_pos */
 {
+    /* Stack shape and call-site context (DECOY.ASB's event-18 handler,
+     * see todo.md's "Alert propagation between enemies" row Follow-up 5)
+     * strongly suggest broadcast_alert_at_pos(flag, x, y, z, radius,
+     * extra) -- the decoy prop's own distraction call passes a fixed
+     * radius of 2000 here. Not independently confirmed from FUN_8c024814's
+     * own decompiled body yet -- inferred from the pop shape + one real
+     * caller, not ground-truthed line-by-line. Pop order unchanged. */
     asb_pop_int(s);
     asb_pop_float(s);
     asb_pop_float(s);

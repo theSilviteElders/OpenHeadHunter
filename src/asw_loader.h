@@ -117,6 +117,36 @@
 #define TAG_COLO ASW_TAG('C','O','L','O')
 #define TAG_VALP ASW_TAG('V','A','L','P')
 
+// Backdrop (.abd) file tags -- see AGENTS.md's "FUN_8c0bdd40's 27-tag
+// SubObject dispatch" section for the full byte-exact writeup.
+#define TAG_BACK ASW_TAG('B','A','C','K')
+#define TAG_BCOL ASW_TAG('B','C','O','L')
+#define TAG_NFOG ASW_TAG('N','F','O','G')  /* 0-byte marker between TEXT and SURE; likely "no fog" for 2D backdrop objects, unconfirmed */
+#ifndef TAG_USRN
+#define TAG_USRN ASW_TAG('U','S','R','N')  /* artist-credit metadata, u16 len + string */
+#endif
+#ifndef TAG_USRC
+#define TAG_USRC ASW_TAG('U','S','R','C')  /* artist-credit metadata, u16 len + string */
+#endif
+
+// Parsed Backdrop (.abd) file: BACK placement floats, BCOL sky-gradient
+// colors, and one or more SubObject geometry blocks (parsed via the
+// already-implemented bspg_parse_subobj_stream()).
+typedef struct {
+    float    back_floats[3];   // BACK payload, meaning not confirmed (~3072/128/-128 in the one sampled file)
+    int      bcol_count;
+    float    bcol_colors[8][3]; // BCOL sky-gradient RGB triples (count capped at 8)
+    char     name[64];          // OBJS+NAME string, e.g. "Backdrop_Gasstation"
+    int      subobj_count;
+    void    *subobjs;           // BSPGSubObject*, one per parsed geometry block
+} BackdropData;
+
+extern BackdropData g_backdrop;
+
+void asw_clear_backdrop(void);
+void backdrop_free(BackdropData *bd);
+int  abd_parse(const uint8_t *data, int size, BackdropData *out);
+
 // Sub-polygon of a BSPG collision polygon (vertex loop, usually 4 verts)
 typedef struct {
     int    vert_count;

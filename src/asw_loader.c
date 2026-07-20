@@ -1052,14 +1052,61 @@ int bspg_parse_subobj_stream(const uint8_t *data, int size, int *offset,
             out->blnk_data = (uint32_t *)read_alloc_block(data, offset, size, 4, out->blnk_count);
             break;
 
-        case 19: // SURF — surface (16-byte entries)
+        case 19: // SURF — NOT a "count + count*16-byte entries" array (that
+            // was an unconfirmed old guess). Ground truth, confirmed both
+            // against the already-correct sibling handler at this file's
+            // TAG_SURF case (used for ASW inline mesh parsing) and against
+            // real BACKDROP_GASSTATION.ABD bytes (SURF's own payload is
+            // exactly 2 bytes, with SURS immediately following): SURF is
+            // just a plain `u16 surface_count` telling the following loop
+            // how many SURS/SLEN/SIND/.../SURE blocks to expect -- no bulk
+            // per-surface array here at all. `surf_data` is kept (always
+            // NULL now) only so existing readers of this struct don't need
+            // changing.
             out->surf_count = read_u16(data, offset, size);
-            out->surf_data = (uint8_t *)read_alloc_block(data, offset, size, 16, out->surf_count);
             break;
 
-        case 20: // SURS — surface sub-data
+        case 20: // SURS — surface sub-data. Real DC behavior (FUN_8c0b935c,
+            // the shared SURF/SIND reader already ground-truthed for AOB
+            // parsing) reads a whole SLEN/SIND/FILT/BILI/TEXT/NFOG/SURE
+            // sub-stream inline here -- none of those 7 tags are in the
+            // 27-entry bspg_sub_tags[] table, so without consuming them
+            // here the outer loop's "unknown tag" rewind-and-stop would
+            // truncate the parse at the very first SLEN. Byte-exact
+            // formats confirmed against real BACKDROP_GASSTATION.ABD
+            // (see AGENTS.md's Backdrop write-up): SLEN = u16 count + count
+            // bytes; SIND = u16 count + count*6 bytes; TEXT = u16 len +
+            // len bytes; FILT/BILI/NFOG/SURE = 0 bytes each. Discarded for
+            // now (not yet stored/rendered), matching this function's
+            // existing "known but not consumed" pattern for UVAN/MIXS.
             out->surs_count++;
-            // FUN_8c0b935c processes surface; we skip its inline data
+            while (*offset + 4 <= size) {
+                uint32_t sub = read_tag(data, offset);
+                if (sub == TAG_SLEN) {
+                    uint16_t n = read_u16(data, offset, size);
+                    *offset += n;
+                } else if (sub == TAG_SIND) {
+                    uint16_t n = read_u16(data, offset, size);
+                    *offset += (int)n * 6;
+                } else if (sub == TAG_TEXT) {
+                    uint16_t n = read_u16(data, offset, size);
+                    *offset += n;
+                } else if (sub == TAG_FILT || sub == TAG_BILI ||
+                           sub == TAG_NFOG || sub == TAG_SURE ||
+                           sub == TAG_COLO) {
+                    // zero-payload markers (COLO confirmed via
+                    // BACKDROP_LEILA_IN.ABD, which has a real COLO between
+                    // SLEN and SURE -- same already-known 0-byte marker
+                    // documented elsewhere in this file for ASW inline mesh)
+                } else {
+                    // Not part of this sub-stream (e.g. UVVE/ARGB/POIN/OBJE,
+                    // which ARE in the 27-entry table) -- rewind and let the
+                    // outer dispatch loop handle it.
+                    *offset -= 4;
+                    break;
+                }
+                if (*offset > size) { *offset = size; break; }
+            }
             break;
 
         case 21: // MIXS — mix surface
@@ -1122,6 +1169,104 @@ void bspg_subobj_free(BSPGSubObject *so)
     free(so->blnk_data);   so->blnk_data = NULL;
     free(so->surf_data);   so->surf_data = NULL;
     memset(so, 0, sizeof(*so));
+}
+
+BackdropData g_backdrop = {0};
+
+void backdrop_free(BackdropData *bd)
+{
+    if (bd->subobjs) {
+        BSPGSubObject *arr = (BSPGSubObject *)bd->subobjs;
+        for (int i = 0; i < bd->subobj_count; i++)
+            bspg_subobj_free(&arr[i]);
+        free(arr);
+    }
+    memset(bd, 0, sizeof(*bd));
+}
+
+void asw_clear_backdrop(void)
+{
+    backdrop_free(&g_backdrop);
+}
+
+// Parse a Backdrop (.abd) file: BACK -> BCOL -> OBJS+NAME -> one or more
+// SubObject geometry blocks (FUN_8c0bdd40 dispatch, reused via
+// bspg_parse_subobj_stream()) -> EOF_ -> USRN/USRC artist-credit metadata.
+// Byte-exact against real BACKDROP_GASSTATION.ABD (871 bytes) -- see
+// AGENTS.md's Backdrop write-up for the full derivation. Ground truth for
+// FUN_8c0b9a24's exact case-0/1/2/3 boundaries (e.g. whether multiple
+// SubObject blocks can follow one OBJS+NAME, or one OBJS+NAME precedes
+// each) is not confirmed -- this parser loops on SubObject blocks until
+// EOF_ is seen, which matches the one real sample file (a single block).
+int abd_parse(const uint8_t *data, int size, BackdropData *out)
+{
+    memset(out, 0, sizeof(*out));
+    int offset = 0;
+
+    if (offset + 4 > size || read_tag(data, &offset) != TAG_BACK) return -1;
+    for (int i = 0; i < 3; i++)
+        out->back_floats[i] = read_float(data, &offset, size);
+
+    if (offset + 4 > size || read_tag(data, &offset) != TAG_BCOL) return -1;
+    {
+        uint16_t count = read_u16(data, &offset, size);
+        out->bcol_count = count;
+        for (int i = 0; i < count; i++) {
+            float r = read_float(data, &offset, size);
+            float g = read_float(data, &offset, size);
+            float b = read_float(data, &offset, size);
+            if (i < 8) {
+                out->bcol_colors[i][0] = r;
+                out->bcol_colors[i][1] = g;
+                out->bcol_colors[i][2] = b;
+            }
+        }
+    }
+
+    if (offset + 4 > size || read_tag(data, &offset) != TAG_OBJS) return -1;
+    if (offset + 4 > size || read_tag(data, &offset) != TAG_NAME) return -1;
+    {
+        uint16_t len = read_u16(data, &offset, size);
+        int copy = len;
+        if (copy > (int)sizeof(out->name) - 1) copy = sizeof(out->name) - 1;
+        if (offset + copy <= size) memcpy(out->name, data + offset, copy);
+        out->name[copy] = '\0';
+        offset += len;
+    }
+
+    // One or more SubObject geometry blocks, until EOF_ or the stream ends.
+    BSPGSubObject *subobjs = NULL;
+    int subobj_count = 0;
+    while (offset + 4 <= size) {
+        uint32_t peek;
+        memcpy(&peek, data + offset, 4);
+        if (peek == TAG_EOF_) { offset += 4; break; }
+
+        BSPGSubObject so;
+        memset(&so, 0, sizeof(so));
+        int before = offset;
+        bspg_parse_subobj_stream(data, size, &offset, &so);
+        if (offset == before) { bspg_subobj_free(&so); break; } // no progress, avoid infinite loop
+
+        BSPGSubObject *grown = realloc(subobjs, (size_t)(subobj_count + 1) * sizeof(BSPGSubObject));
+        if (!grown) { bspg_subobj_free(&so); break; }
+        subobjs = grown;
+        subobjs[subobj_count++] = so;
+    }
+    out->subobjs = subobjs;
+    out->subobj_count = subobj_count;
+
+    // USRN/USRC artist-credit metadata (optional trailer, u16 len + string each)
+    while (offset + 4 <= size) {
+        uint32_t tag;
+        memcpy(&tag, data + offset, 4);
+        if (tag != TAG_USRN && tag != TAG_USRC) break;
+        offset += 4;
+        uint16_t len = read_u16(data, &offset, size);
+        offset += len;
+    }
+
+    return offset;
 }
 
 int bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo)

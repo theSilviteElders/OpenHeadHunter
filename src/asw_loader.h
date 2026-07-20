@@ -23,6 +23,7 @@
 #define TAG_GBSP ASW_TAG('G','B','S','P')
 #define TAG_HPL_ ASW_TAG('H','P','L','_')
 #define TAG_WROA ASW_TAG('W','R','O','A')
+#define TAG_BSPX ASW_TAG('B','S','P','X')
 #define TAG_WPED ASW_TAG('W','P','E','D')
 #define TAG_EEOF ASW_TAG('E','E','O','F')
 #ifndef TAG_EOF_

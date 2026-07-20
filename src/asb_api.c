@@ -3103,15 +3103,22 @@ static void api_195(asb_script_t *s)   /* [195] FUN_8c0247b0  cancel_enemy_attac
 static void api_196(asb_script_t *s)   /* [196] FUN_8c0247ec */
 { asb_pop_int(s); }
 
-static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  likely broadcast_alert_at_pos */
+static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  alert_nearest_enemy_in_range */
 {
-    /* Stack shape and call-site context (DECOY.ASB's event-18 handler,
-     * see todo.md's "Alert propagation between enemies" row Follow-up 5)
-     * strongly suggest broadcast_alert_at_pos(flag, x, y, z, radius,
-     * extra) -- the decoy prop's own distraction call passes a fixed
-     * radius of 2000 here. Not independently confirmed from FUN_8c024814's
-     * own decompiled body yet -- inferred from the pop shape + one real
-     * caller, not ground-truthed line-by-line. Pop order unchanged. */
+    /* CONFIRMED (todo.md's "Alert propagation between enemies" row,
+     * Follow-up 6): FUN_8c024814 forwards through FUN_8c05ce84 into
+     * FUN_8c05cbbe, which scans every active enemy, computes distance to
+     * a target position, and keeps only the single NEAREST enemy inside
+     * a radius-squared threshold -- optionally LOS-gated via the real
+     * .ACT/BSP segment query (skipped when one flag arg is nonzero).
+     * If any enemy qualified, calls FUN_8c05ddcc(enemy, 0x20) -- the
+     * same alert-flag setter as the direct enemy-to-enemy Alert_others
+     * subgoal, confirming 0x20 is a real distinct bit on that field.
+     * Real signature: alert_nearest_enemy_in_range(pos, radius,
+     * ignore_los) -- exact arg-to-parameter mapping across the
+     * FPU-paired-single wrapper chain not pinned to the letter, but the
+     * algorithm is unambiguous. No enemy-alert system exists on this
+     * port yet; pop order unchanged. */
     asb_pop_int(s);
     asb_pop_float(s);
     asb_pop_float(s);

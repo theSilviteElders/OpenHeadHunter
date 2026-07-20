@@ -341,9 +341,19 @@ void asw_clear_bspg(void);
 // Confirmed against 7 real .ASW files (BEACHAREA/FACTORYAREA/FACTORYAREA_NIGHT/
 // FACTORYAREA_ONLINE_RACE, 22-25 paths each) — exactly the levels whose ASB
 // scripts call API[103]/init_pedestrian_crowd. Every point's Y was 0.0 in the
-// real file decoded (2D ground waypoints); `type` was seen in {1,2,3} and
-// `flag` in {0,1} — plausible path-kind enum + closed-loop/reversible bool,
-// not confirmed by behavior, just by the observed value range.
+// real file decoded (2D ground waypoints).
+//
+// `type` is a CONFIRMED DEAD FIELD: read from the file and passed to
+// FUN_8c0a2ddc (API[100]), whose entire body is `{ return; }` -- a true
+// no-op even with real native args, not just an unused ASB stub. Kept here
+// for fidelity to the on-disk format; has zero runtime effect on the DC.
+//
+// `flag` IS real and consumed: create_pedestrian_path (FUN_8c0a28e4) stores
+// it verbatim at the path record's +4 field, and the per-pedestrian walker
+// stepper (FUN_8c0a2de8) reads it to choose end-of-path behavior --
+// flag==0 reverses direction (ping-pong/bounce along the same points),
+// flag!=0 wraps around to the start (closed loop). Seen in {0,1} in real
+// files, matching this exact boolean role.
 typedef struct {
     uint16_t type;
     uint16_t flag;

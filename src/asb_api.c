@@ -6,6 +6,7 @@
 #include "object.h"
 #include "aoa_loader.h"
 #include "ahf_manager.h"
+#include "asw_loader.h"
 #include "game.h"
 #include "aob_loader.h"
 #include "camera.h"
@@ -1394,8 +1395,24 @@ static void api_057(asb_script_t *s)   /* [ 57] load_backdrop(prefix_ref, name_r
      * hex-dumped BACKDROP_GASSTATION.ABD exactly. No .abd loader exists on
      * this port yet, so this stays a pop-only no-op for now -- not a guess,
      * just unimplemented infrastructure. */
-    asb_pop_ref(s);  /* name_ref, e.g. "Backdrop_Gasstation" (popped first = pushed last) */
-    asb_pop_ref(s);  /* prefix_ref, e.g. "Backdrop\\" */
+    const char *name_ref   = (const char *)asb_pop_ref(s);  /* e.g. "Backdrop_Gasstation" (popped first = pushed last) */
+    const char *prefix_ref = (const char *)asb_pop_ref(s);  /* e.g. "Backdrop\\" -- unused: game_ahf_find_entry()'s
+                                                               * filename-only fallback resolves the real archive
+                                                               * entry (e.g. "OBJECT\BACKDROP\BACKDROP_GASSTATION.ABD")
+                                                               * from just the base name below, so the exact directory
+                                                               * reconstruction FUN_8c0dd362/FUN_8c0dd2f2/FUN_8c0dd390
+                                                               * would do on real DC is unneeded here. */
+    (void)prefix_ref;
+    if (name_ref && name_ref[0]) {
+        char search[300];
+        snprintf(search, sizeof(search), "%s.ABD", name_ref);
+        asw_clear_backdrop();
+        if (game_ahf_find_entry(search)) {
+            int size = game_ahf_entry_size();
+            const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
+            if (data && size > 0) abd_parse(data, size, &g_backdrop);
+        }
+    }
 }
 
 static void api_058(asb_script_t *s)   /* [ 58] save_checkpoint_snapshot (tentative) — FUN_8c02ab84 -> FUN_8c0dc9a8 */

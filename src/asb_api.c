@@ -3670,8 +3670,28 @@ static void api_240(asb_script_t *s)   /* [240] FUN_8c0251ac */
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_241(asb_script_t *s)   /* [241] FUN_8c025f48 */
+static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN_8c025f48 */
 {
+    /* DC: pops one object handle, resolves it (FUN_8c0dc150, the same
+     * generic stack-pop primitive as API[57]'s FUN_8c0dc162), and calls
+     * FUN_8c0caa44(handle, handle), which sets _DAT_8c2e1a38 = handle --
+     * the literal "currently possessed player object" global this port's
+     * own [[project_input_registry_correction]] investigation spent 9
+     * Follow-ups looking for the writer of. Corpus-wide: 154 real call
+     * sites, overwhelmingly right after API[14]/spawn_object -- i.e. the
+     * real DC init sequence for entering on-foot play is "spawn Jack's
+     * GameObject, then possess it," not a discrete "become the player"
+     * state transition on an existing object. FUN_8c0caa44 also
+     * conditionally calls a real (confirmed via manual SH4 prologue
+     * decode: mov.l r8,@-r15 / sts.l pr,@-r15 / add #-24,r15 -- a normal
+     * function entry, not data) but never-auto-analyzed function at
+     * 0x8c100c7c when mode==5 -- not yet force-decompiled. See AGENTS.md's
+     * "Player controller" section for the full writeup, including where
+     * the per-object animation tick (FUN_8c0f1d84) branches on
+     * `object == _DAT_8c2e1a38` for player-specific position logic.
+     * Not implemented -- this port's own player object is spawned
+     * differently (not through the ASB spawn_object path), so wiring this
+     * up would need reconciling the two, not just a straight port. */
     asb_pop_int(s);
 }
 

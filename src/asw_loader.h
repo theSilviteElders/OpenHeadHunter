@@ -65,7 +65,9 @@
 // Environmental lighting tags (appear at ASW top-level before any OBJE)
 #define TAG_SUNL ASW_TAG('S','U','N','L')
 #define TAG_LGTS ASW_TAG('L','G','T','S')
-#define TAG_POSI ASW_TAG('P','O','S','I')  /* position subtag inside OMNI payload */
+#ifndef TAG_POSI
+#define TAG_POSI ASW_TAG('P','O','S','I')  /* position subtag inside OMNI payload; same 4 bytes as aoa_loader.h's TAG_POSI */
+#endif
 
 // Environmental prop placement (29/81 ASW files)
 // INMA: zero payload → NAME → RADI → BBOX → ALPA → MATR(48)
@@ -83,6 +85,7 @@
 #define TAG_CONT ASW_TAG('C','O','N','T')
 #define TAG_FSUR ASW_TAG('F','S','U','R')
 #define TAG_LODM ASW_TAG('L','O','D','M')
+#define TAG_LODO ASW_TAG('L','O','D','O')  /* u16 + u16 lod_index; precedes NAME in some INOB blocks -- see todo.md's LOD-object investigation */
 #define TAG_MATR ASW_TAG('M','A','T','R')
 #define TAG_OMNI ASW_TAG('O','M','N','I')
 
@@ -329,6 +332,40 @@ void bspg_free(BSPGGeometry *geo);
 // Global collision mesh — persists from last asw_load until next load or clear
 extern BSPGGeometry g_bspg;
 void asw_clear_bspg(void);
+
+// WPED — pedestrian path data ("World PEDestrians"), ground-truthed 2026-07-20
+// via the real DC loader (FUN_8c0ba7ac). Real per-level layout:
+//   u16 path_count, then per path:
+//     u16 type, u16 flag, "POIN" FourCC marker (4 bytes), u16 point_count,
+//     point_count × 12 bytes (x,y,z float32)
+// Confirmed against 7 real .ASW files (BEACHAREA/FACTORYAREA/FACTORYAREA_NIGHT/
+// FACTORYAREA_ONLINE_RACE, 22-25 paths each) — exactly the levels whose ASB
+// scripts call API[103]/init_pedestrian_crowd. Every point's Y was 0.0 in the
+// real file decoded (2D ground waypoints); `type` was seen in {1,2,3} and
+// `flag` in {0,1} — plausible path-kind enum + closed-loop/reversible bool,
+// not confirmed by behavior, just by the observed value range.
+typedef struct {
+    uint16_t type;
+    uint16_t flag;
+    int      point_count;
+    float   *points;   // [point_count][3], xyz world-space
+} WpedPath;
+
+typedef struct {
+    int       path_count;
+    WpedPath *paths;
+} WpedData;
+
+// Global pedestrian-path data — filled by TAG_WPED handler, cleared on next asw_load
+extern WpedData g_wped;
+void asw_clear_wped(void);
+
+// Parse a WPED section (data points just past the "WPED" FourCC).
+// Returns bytes consumed, or <0 on error.
+int  wped_parse(const uint8_t *data, int size, WpedData *out);
+
+// Free WpedData's dynamically allocated members
+void wped_free(WpedData *wp);
 
 // Render g_bspg as solid filled triangles (always on in level scene)
 void render_bspg_geometry(void);

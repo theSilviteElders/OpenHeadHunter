@@ -1379,10 +1379,23 @@ static void api_056(asb_script_t *s)   /* [ 56] FUN_8c0212aa  string_copy */
     asb_pop_ref(s);  /* src */
 }
 
-static void api_057(asb_script_t *s)   /* [ 57] FUN_8c0212dc */
+static void api_057(asb_script_t *s)   /* [ 57] load_backdrop(prefix_ref, name_ref) -- FUN_8c0212dc */
 {
-    asb_pop_ref(s);
-    asb_pop_ref(s);
+    /* DC: FUN_8c0212dc pops 2 values off the shared VM stack (FUN_8c0dc162,
+     * the generic stack-pop primitive) and forwards them straight into
+     * FUN_8c0b9a24(prefix, name), the Backdrop (.abd) file loader -- see
+     * AGENTS.md's "FUN_8c0bdd40's 27-tag SubObject dispatch" section for
+     * the full writeup. Confirmed via 44 real corpus call sites; S22_GS.ASB's
+     * own call (instr 162) is immediately preceded by two ADDR_B pushes
+     * (0x84, then 0x90) resolving to the literal strings "Backdrop\\" and
+     * "Backdrop_Gasstation" in that script's own data2 section -- LIFO pop
+     * order confirms FUN_8c0b9a24 receives (prefix="Backdrop\\",
+     * name="Backdrop_Gasstation"), matching this port's own already-
+     * hex-dumped BACKDROP_GASSTATION.ABD exactly. No .abd loader exists on
+     * this port yet, so this stays a pop-only no-op for now -- not a guess,
+     * just unimplemented infrastructure. */
+    asb_pop_ref(s);  /* name_ref, e.g. "Backdrop_Gasstation" (popped first = pushed last) */
+    asb_pop_ref(s);  /* prefix_ref, e.g. "Backdrop\\" */
 }
 
 static void api_058(asb_script_t *s)   /* [ 58] save_checkpoint_snapshot (tentative) — FUN_8c02ab84 -> FUN_8c0dc9a8 */

@@ -5319,9 +5319,16 @@ static void api_375(asb_script_t *s)   /* [375] FUN_8c027840 */
     asb_pop_int(s);
 }
 
-static void api_376(asb_script_t *s)   /* [376] FUN_8c027894  npc_move_to_pos */
+static void api_376(asb_script_t *s)   /* [376] FUN_8c027894 */
 {
-    /* pop int + 6 floats (object, x,y,z, tx,ty,tz) */
+    /* CORRECTED (todo.md's "Alert propagation between enemies" row,
+     * Follow-up 7): "npc_move_to_pos" was wrong -- FUN_8c027894 forwards
+     * into FUN_8c0d6020, a 4th member of the sound-emitter registration
+     * family alongside API[370]/[371]/[372] (a rotating 0x5c-stride slot
+     * pool: position, default volume 1.0, a type/priority byte, and the
+     * material/effect-id param straight through). No movement-target
+     * field exists anywhere in that body. Pop shape (int + 6 floats)
+     * unchanged -- still correct, just not "move to". */
     asb_pop_int(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);

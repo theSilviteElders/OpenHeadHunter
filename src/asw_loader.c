@@ -1799,6 +1799,40 @@ gbsp_done:
             break;
         }
 
+        case TAG_TL2W:
+        case TAG_TL3W:
+        case TAG_TL4W: {
+            // TL2W/TL3W/TL4W: 2/3/4-way junction lane-connectivity records
+            // (FUN_8c0ba718 dispatching to FUN_8c0ba5b8 per lane), ground-
+            // truthed 2026-07-20 alongside ROAS above. Real per-lane payload
+            // is simple and byte-exact: u32 element_count, then
+            // element_count x u16 values (the exact 3-way internal split
+            // FUN_8c0ba5b8's decompile suggests isn't needed to skip
+            // correctly -- the raw u32 count directly gives the total byte
+            // span). CRITICAL: in real files, TL2W/TL3W/TL4W always precede
+            // WROA (confirmed in BEACHAREA/FACTORYAREA*), and WROA is NOT
+            // one of the generic resync scanner's recognized landing tags
+            // either -- meaning before this case existed, an unhandled
+            // TL2W/TL3W/TL4W would silently corrupt/skip the ENTIRE
+            // following WROA/ROAS road-network section too, making the
+            // ROAS fix above unreachable in exactly the files that most
+            // need it. Verified byte-exact against all 14 real occurrences
+            // in the corpus (BEACHAREA/FACTORYAREA*, zero parse failures).
+            int lane_count = (tag == TAG_TL2W) ? 2 : (tag == TAG_TL3W) ? 3 : 4;
+            int pos = offset;
+            int ok = 1;
+            for (int lane = 0; lane < lane_count; lane++) {
+                if (pos + 4 > file_size) { ok = 0; break; }
+                uint32_t elem_count;
+                memcpy(&elem_count, data + pos, 4);
+                int lane_bytes = 4 + (int)elem_count * 2;
+                if (pos + lane_bytes > file_size) { ok = 0; break; }
+                pos += lane_bytes;
+            }
+            offset = ok ? pos : offset;
+            break;
+        }
+
         case TAG_BSPX: {
             // BSPX: a named cross-reference list into the shared static-object
             // array (FUN_8c0bc0f8), ground-truthed 2026-07-20: u16 count, then

@@ -26,6 +26,9 @@
 #define TAG_BSPX ASW_TAG('B','S','P','X')
 #define TAG_ROAS ASW_TAG('R','O','A','S')
 #define TAG_ROAE ASW_TAG('R','O','A','E')
+#define TAG_TL2W ASW_TAG('T','L','2','W')
+#define TAG_TL3W ASW_TAG('T','L','3','W')
+#define TAG_TL4W ASW_TAG('T','L','4','W')
 #define TAG_WPED ASW_TAG('W','P','E','D')
 #define TAG_EEOF ASW_TAG('E','E','O','F')
 #ifndef TAG_EOF_

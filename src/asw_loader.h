@@ -24,6 +24,8 @@
 #define TAG_HPL_ ASW_TAG('H','P','L','_')
 #define TAG_WROA ASW_TAG('W','R','O','A')
 #define TAG_BSPX ASW_TAG('B','S','P','X')
+#define TAG_ROAS ASW_TAG('R','O','A','S')
+#define TAG_ROAE ASW_TAG('R','O','A','E')
 #define TAG_WPED ASW_TAG('W','P','E','D')
 #define TAG_EEOF ASW_TAG('E','E','O','F')
 #ifndef TAG_EOF_
@@ -377,6 +379,65 @@ int  wped_parse(const uint8_t *data, int size, WpedData *out);
 
 // Free WpedData's dynamically allocated members
 void wped_free(WpedData *wp);
+
+// ROAS -- one road-node record, ground-truthed 2026-07-20 via manual SH4
+// disassembly of FUN_8c0ba8d8 (no Capstone available in this environment;
+// register-argument tracing over FUN_8c0a2388's call sites gave the exact
+// per-field sizes without needing to transcribe Ghidra's collapsed
+// condition chain -- see todo.md's road-network Follow-ups 4-10 for the
+// full derivation and self-corrections along the way).
+//
+// Real per-node layout (each ROAS is its own repeated top-level ASW tag,
+// one per node counted by the preceding WROA's u16 count -- NOT nested
+// inside WROA's own bytes):
+//   u16 flag          -- read but confirmed LOCAL-ONLY (never stored into
+//                         the persisted record by FUN_8c0ba8d8); if
+//                         nonzero, the fixed header below follows;
+//                         if zero, no header/sub-tags are read at all
+//                         (not yet seen in real data -- all real nodes
+//                         across the full corpus had a nonzero flag)
+//   [24 fixed header fields, present only when the flag above is nonzero]
+//     u8, u16 x5, u8 x18           -- 29 bytes total (NOT including the
+//                                      2-byte flag above -- the "31 bytes"
+//                                      figure in earlier session notes was
+//                                      the flag+header combined, a bug that
+//                                      briefly made it into a first cut of
+//                                      this parser and was caught by a
+//                                      from-scratch re-verification before
+//                                      landing); individual field semantics
+//                                      not decoded (byte-exact size/order
+//                                      only, no meaning yet)
+//   then a repeating sub-tag loop until "ROAE" (terminator, 0 payload):
+//     "POIN" + u16 point_count + point_count x 12 bytes (xyz float32)
+//     "2BOX" + 4 x float32 (16 bytes) -- a real bounding box
+//     "ROAE" -- ends the loop, no further bytes
+// Verified byte-exact against all 578 real nodes across all 18 real
+// WROA-bearing .ASW files in the corpus (zero parse failures).
+typedef struct {
+    uint8_t  header[29];      // raw header bytes, fields not yet decoded
+    int      point_count;     // 0 if no POIN sub-tag was present
+    float   *points;          // [point_count][3], xyz world-space, or NULL
+    int      has_bbox;
+    float    bbox[4];         // raw 4 floats from a 2BOX sub-tag, if present
+} RoasNode;
+
+typedef struct {
+    int        node_count;
+    RoasNode  *nodes;
+} RoasData;
+
+// Global road-node data -- filled by TAG_ROAS handlers (one call appends
+// one node), cleared by TAG_WROA (the start of a fresh road-network
+// section) and on the next asw_load.
+extern RoasData g_roas;
+void asw_clear_roas(void);
+
+// Parse one ROAS node (data points just past the "ROAS" FourCC) and
+// append it to 'out'. Returns bytes consumed, or <0 on error.
+int  roas_parse_node(const uint8_t *data, int size, RoasData *out);
+
+// Free RoasData's dynamically allocated members
+void roas_free(RoasData *rd);
 
 // Render g_bspg as solid filled triangles (always on in level scene)
 void render_bspg_geometry(void);

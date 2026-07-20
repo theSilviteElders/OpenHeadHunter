@@ -699,6 +699,90 @@ int wped_parse(const uint8_t *data, int size, WpedData *out)
     return pos;
 }
 
+// Global road-node data -- see asw_loader.h's RoasNode/RoasData comment
+// for the full ground-truthing note (FUN_8c0ba8d8).
+RoasData g_roas = {0};
+
+void roas_free(RoasData *rd)
+{
+    if (!rd) return;
+    if (rd->nodes) {
+        for (int i = 0; i < rd->node_count; i++)
+            free(rd->nodes[i].points);
+        free(rd->nodes);
+    }
+    memset(rd, 0, sizeof(*rd));
+}
+
+void asw_clear_roas(void)
+{
+    roas_free(&g_roas);
+}
+
+// Parse one ROAS node and append it to 'out'. See asw_loader.h for the
+// full byte-layout note. Returns bytes consumed (>=2), or <0 on error.
+int roas_parse_node(const uint8_t *data, int size, RoasData *out)
+{
+    int pos = 0;
+    if (pos + 2 > size) return -1;
+
+    uint16_t flag;
+    memcpy(&flag, data + pos, 2); pos += 2;
+
+    RoasNode node;
+    memset(&node, 0, sizeof(node));
+
+    if (flag != 0) {
+        if (pos + 29 > size) return -1;
+        memcpy(node.header, data + pos, 29);
+        pos += 29;
+
+        // Sub-tag loop: POIN (points) / 2BOX (bounding box) / ROAE (terminator)
+        for (int guard = 0; guard < 32; guard++) {
+            if (pos + 4 > size) break;
+            uint32_t tag;
+            memcpy(&tag, data + pos, 4);
+
+            if (tag == TAG_POIN) {
+                if (pos + 4 + 2 > size) break;
+                uint16_t point_count;
+                memcpy(&point_count, data + pos + 4, 2);
+                int point_bytes = (int)point_count * 12;
+                if (pos + 4 + 2 + point_bytes > size) break;
+                free(node.points); // in case of a malformed 2nd POIN sub-tag
+                node.points = malloc((size_t)point_bytes);
+                if (node.points) {
+                    memcpy(node.points, data + pos + 6, (size_t)point_bytes);
+                    node.point_count = point_count;
+                }
+                pos += 4 + 2 + point_bytes;
+            } else if (tag == TAG_2BOX) {
+                if (pos + 4 + 16 > size) break;
+                memcpy(node.bbox, data + pos + 4, 16);
+                node.has_bbox = 1;
+                pos += 4 + 16;
+            } else if (tag == TAG_ROAE) {
+                pos += 4;
+                break;
+            } else {
+                fprintf(stderr, "[asw] ROAS: unexpected sub-tag %08x at node offset %d\n",
+                        tag, pos);
+                break;
+            }
+        }
+    }
+
+    RoasNode *grown = realloc(out->nodes, (size_t)(out->node_count + 1) * sizeof(RoasNode));
+    if (!grown) {
+        free(node.points);
+        return pos;
+    }
+    out->nodes = grown;
+    out->nodes[out->node_count] = node;
+    out->node_count++;
+    return pos;
+}
+
 // 27 BSPG sub-object tags (from FUN_8c0bdd40 dispatch table)
 const uint32_t bspg_sub_tags[27] = {
     TAG_NAME,  // 0  — object name (string)
@@ -1688,16 +1772,32 @@ gbsp_done:
             // FUN_8c0bc854 case 10) -- the real per-node payload arrives as
             // separate, repeated "ROAS" top-level tags immediately following
             // (one per node), NOT nested inside WROA's own bytes. This 2-byte
-            // skip is correct for WROA's own tag. The subsequent ROAS tags are
-            // NOT yet handled (their fixed-field byte layout isn't reliably
-            // decoded -- see todo.md's road-network Follow-ups 4-6) -- real
-            // WROA-bearing files (18 confirmed, e.g. BEACHAREA/FACTORYAREA*)
-            // will fall through to the generic resync scanner when ROAS is
-            // hit next, which does not include ROAS in its target-tag list and
-            // may skip real subsequent data. Flagged, not silently masked.
+            // skip is correct for WROA's own tag. WROA marks the start of a
+            // fresh road-network section, so clear any previous g_roas data
+            // here (mirroring asw_clear_bspg()'s per-section-start pattern).
+            asw_clear_roas();
             if (offset + 2 <= file_size)
                 offset += 2;
             break;
+
+        case TAG_ROAS: {
+            // ROAS: one road-node record (FUN_8c0ba8d8), ground-truthed
+            // 2026-07-20 via manual SH4 register-argument tracing (no
+            // Capstone available) -- see asw_loader.h's RoasNode comment for
+            // the full byte layout and todo.md's road-network Follow-ups
+            // 4-10 for the derivation. Verified byte-exact against all 578
+            // real nodes across all 18 real WROA-bearing files (zero parse
+            // failures). Before this case existed, ROAS fell through to the
+            // generic resync scanner (same failure class BSPX had for WSND
+            // above), silently corrupting/skipping real subsequent data in
+            // every WROA-bearing level.
+            int used = roas_parse_node(data + offset, file_size - offset, &g_roas);
+            if (used > 0)
+                offset += used;
+            else
+                offset += 2;
+            break;
+        }
 
         case TAG_BSPX: {
             // BSPX: a named cross-reference list into the shared static-object

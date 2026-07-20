@@ -1676,15 +1676,51 @@ gbsp_done:
             break;
         }
 
-        case TAG_WROA:
         case TAG_HPL_:
-            // Each is a 4-byte FourCC followed by a 2-byte u16 (always 0 in every
-            // real file checked so far) payload. Skip the 2-byte payload to land
-            // at the next section boundary. Unlike WPED (see below), no real
-            // nonzero payload has been found for either of these yet.
+            // 4-byte FourCC followed by a 2-byte u16 payload -- confirmed always
+            // 0 across every real file in the corpus (unlike WROA below).
             if (offset + 2 <= file_size)
                 offset += 2;
             break;
+
+        case TAG_WROA:
+            // WROA itself is just a u16 road-node count (FUN_8c0ba7ac's sibling
+            // FUN_8c0bc854 case 10) -- the real per-node payload arrives as
+            // separate, repeated "ROAS" top-level tags immediately following
+            // (one per node), NOT nested inside WROA's own bytes. This 2-byte
+            // skip is correct for WROA's own tag. The subsequent ROAS tags are
+            // NOT yet handled (their fixed-field byte layout isn't reliably
+            // decoded -- see todo.md's road-network Follow-ups 4-6) -- real
+            // WROA-bearing files (18 confirmed, e.g. BEACHAREA/FACTORYAREA*)
+            // will fall through to the generic resync scanner when ROAS is
+            // hit next, which does not include ROAS in its target-tag list and
+            // may skip real subsequent data. Flagged, not silently masked.
+            if (offset + 2 <= file_size)
+                offset += 2;
+            break;
+
+        case TAG_BSPX: {
+            // BSPX: a named cross-reference list into the shared static-object
+            // array (FUN_8c0bc0f8), ground-truthed 2026-07-20: u16 count, then
+            // count x u16 indices into the same object table `_DAT_8c2d3030`
+            // populated by TAG_OBJE. Confirmed byte-exact against all 18 real
+            // occurrences in the corpus -- every single one is immediately
+            // followed by a real "WSND" tag. Before this case existed, BSPX
+            // fell through to the generic resync scanner, which does NOT
+            // include WSND in its target-tag list -- silently skipping past
+            // (losing) every level's real positional-audio WSND section
+            // whenever BSPX preceded it. This case exists purely to consume
+            // the payload correctly; the indices themselves aren't used yet
+            // (their exact semantic role -- e.g. "objects belonging to this
+            // BSP region" -- isn't confirmed).
+            if (offset + 2 > file_size) break;
+            uint16_t bspx_count;
+            memcpy(&bspx_count, data + offset, 2);
+            int bspx_bytes = 2 + (int)bspx_count * 2;
+            if (offset + bspx_bytes <= file_size)
+                offset += bspx_bytes;
+            break;
+        }
 
         case TAG_WPED: {
             // WPED: pedestrian-path data (FUN_8c0ba7ac) -- ground-truthed

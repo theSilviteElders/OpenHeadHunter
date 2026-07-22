@@ -5699,16 +5699,43 @@ static void api_340(asb_script_t *s)   /* [340] FUN_8c026f50 */
 static void api_341(asb_script_t *s)   /* [341] FUN_8c026f8c */
 { asb_pop_int(s); }
 
-static void api_342(asb_script_t *s)   /* [342] FUN_8c026fc8 */
+static void api_342(asb_script_t *s)   /* [342] FUN_8c026fc8  get_level_flag_bank0 */
 {
-    /* DC: pop_int → side-effect call (FUN_8c07100c flag=0) → push_int(R0) */
+    /* DC: pops 1 int (a per-level-relative flag index) and forwards
+     * to FUN_8c0555fe -> FUN_8c094d98 -> FUN_8c07100c. Fully traced:
+     * `FUN_8c094d98(index)` computes `level_flag_base[current_level] +
+     * index` -- a per-level BASE offset (`DAT_8c150e60`-selected)
+     * plus the popped index, giving a global flag-bit position -- then
+     * `FUN_8c07100c(bank, bit)` is confirmed as a real generic bitset
+     * checker (`(1 << (bit&0x1f)) & table[bank_word + (bit>>5)]`),
+     * the exact "flag-bank" primitive this project has cited by
+     * address for many sessions (e.g. the VRMenu-substitution flag
+     * `FUN_8c07100c(0xbd,1)`, [[project_pause_menu]]) without ever
+     * finding a script-facing getter for the *per-level* flag space
+     * specifically. **This is that getter** -- `get_level_flag(index)`
+     * on bank `0`, the first of (at least) 2 parallel per-level flag
+     * categories (see `API[343]` below for bank `0x10`). 78 real
+     * corpus call sites across 18 scripts. Ground-truthed via
+     * FUN_8c026fc8/FUN_8c0555fe/FUN_8c094d98/FUN_8c07100c. No such
+     * per-level flag system exists on this port, so pop the value and
+     * push a placeholder (already the correct shape -- label-only
+     * fix). */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
 
-static void api_343(asb_script_t *s)   /* [343] FUN_8c026ffc */
+static void api_343(asb_script_t *s)   /* [343] FUN_8c026ffc  get_level_flag_bank16 */
 {
-    /* DC: pop_int → side-effect call (FUN_8c07100c flag=0x10) → push_int(R0) */
+    /* DC: identical to API[342] above (same FUN_8c094d98 per-level
+     * index computation), but reads bank `0x10` instead of bank `0`
+     * via FUN_8c0555d4 -- a 2nd, parallel per-level flag category.
+     * Exact semantic distinction between the 2 banks (e.g. "story
+     * progress" vs. "collectible found" vs. some other category) not
+     * individually confirmed. Ground-truthed via FUN_8c026ffc/
+     * FUN_8c0555d4/FUN_8c094d98/FUN_8c07100c; see API[342] above for
+     * the shared mechanism writeup. No such per-level flag system
+     * exists on this port, so pop shape was already correct (label-
+     * only fix). */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }

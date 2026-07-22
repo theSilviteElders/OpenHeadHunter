@@ -1273,13 +1273,39 @@ static void api_048(asb_script_t *s)   /* [ 48] FUN_8c022004 */
     asb_push_int(s, 0);
 }
 
-static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330 */
+static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330  resolve_resource_handle */
 {
+    /* DC: pops (name_ref, category_ref), forwards to FUN_8c0a1914(category,
+     * name) -- the confirmed named-resource cache this project's font/2D-
+     * widget investigation already ground-truthed ("looks up an existing
+     * entry by an exact (category-string, name-string) pair... on a cache
+     * miss duplicates both strings and calls FUN_8c0bfd46" -- see
+     * API[50] below, the actual load call this falls back to). Pushes the
+     * resolved handle. **245 real corpus call sites** -- the single
+     * most-used previously-unlabeled stub found this session, more than
+     * API[176]'s 189 -- confirming this is one of the engine's most
+     * fundamental primitives: virtually every named-asset reference
+     * (models, textures, sprites, etc.) funnels through this cached
+     * lookup. No generic resource-cache system exists on this port, so
+     * push a null handle. Ground-truthed via FUN_8c021330/FUN_8c0a1914. */
     asb_pop_ref(s); asb_pop_ref(s); asb_push_int(s, 0);
 }
 
-static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370 */
+static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370  load_named_resource */
 {
+    /* DC: pops (kind_int, name_ref, category_ref), forwards to
+     * FUN_8c0bfd46(category, name, kind) -- the confirmed real asset-file
+     * loader this project independently ground-truthed twice before (the
+     * FactoryArea-LOD investigation: "the real DC function building
+     * 'Object\<name>.aob'"; the font/widget investigation: "presumably
+     * the real texture/sprite-asset loader"). The direct load counterpart
+     * to API[49]/resolve_resource_handle's cache lookup above -- together
+     * these 2 are the engine's central "get me this named asset" pipeline.
+     * **242 real corpus call sites**, the 2nd most-used previously-
+     * unlabeled stub found this session. No asset-loading-by-name/kind
+     * system exists on this port, so pop the 3 values to keep the stack
+     * balanced (previous stub already had the correct shape). Ground-
+     * truthed via FUN_8c021370/FUN_8c0bfd46. */
     asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s);
 }
 
@@ -1659,8 +1685,25 @@ static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540  pathfind_object_to
     asb_pop_int(s);
 }
 
-static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574 */
+static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_lod_subresource (tentative) */
 {
+    /* DC: pops (slot_index, name2_ref, name1_ref, lod_level, object_type),
+     * forwards to FUN_8c0209a8 (195 lines) -- confirmed real, non-trivial
+     * machinery: resolves the object-type descriptor (the same
+     * _DAT_8c24dab8[type] table API[88]/[173]/etc. already use), and if
+     * that type has a LOD-variant array (offset +0x4c, real error string
+     * "Error: Invalid lod level!" confirms this), redirects to the
+     * LOD-specific sub-record for the given lod_level. Opens
+     * "Object\<name2><name1>.???" and parses a further tagged sub-chunk
+     * stream (5-candidate tag dispatch, same idiom as this project's
+     * AGD/ACM investigations) into a per-slot array at the resolved
+     * record's +0x44 field. **200 real corpus call sites** -- among the
+     * most-used previously-unlabeled stubs found this session -- but
+     * the exact real-world purpose (weapon attachment? LOD mesh variant?
+     * accessory slot?) wasn't pinned down with confidence this pass, so
+     * the name is marked tentative rather than asserted. No object-type/
+     * LOD-subresource system exists on this port; pop shape was already
+     * correct. Ground-truthed via FUN_8c022574/FUN_8c0209a8. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s); asb_pop_int(s);
 }
 

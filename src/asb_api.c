@@ -3022,8 +3022,20 @@ static void api_153(asb_script_t *s)   /* [153] FUN_8c023bb0  set_cheap_shadow_m
     asb_pop_float(s);
 }
 
-static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4 */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4  set_hud_subrecord_field_0xe (tentative) */
+{
+    /* DC: pops (short value, obj handle), and if the object's
+     * `obj+0x1b8` sub-record pointer is non-null, writes the popped
+     * `u16` into `sub_record+0xe` -- the sibling field to `API[155]`
+     * below, which writes a byte into `sub_record+0xc` of the exact
+     * same HUD/marker-adjacent sub-record (allocated in `FUN_8c09934a`,
+     * per this project's earlier tracing). 54 real corpus call sites
+     * across 52 different scripts. Ground-truthed via FUN_8c023be4.
+     * This port's `GameObject` doesn't model that DC-only sub-record,
+     * so pop the 2 values to keep the stack balanced (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
+    asb_pop_int(s); asb_pop_int(s);
+}
 
 static void api_155(asb_script_t *s)   /* [155] FUN_8c023c1c */
 {

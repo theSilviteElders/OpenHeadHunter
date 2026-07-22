@@ -4410,8 +4410,36 @@ static void api_249(asb_script_t *s)   /* [249] FUN_8c02573c */
     asb_pop_int(s);
 }
 
-static void api_250(asb_script_t *s)   /* [250] FUN_8c025850 */
+static void api_250(asb_script_t *s)   /* [250] FUN_8c025850 (untraced-consumer nuance -- see comment) */
 {
+    /* DC: pops (int, int, float, int, int) and does substantial dense
+     * FPU-paired-single math (comparing against the confirmed tracked-
+     * hero-position globals `_DAT_8c2e1a64`/`_DAT_8c2e1a68`, and
+     * resolving an object handle via `FUN_8c055508`) before calling
+     * **`FUN_8c10b000`** with a hardcoded type selector `5`.
+     * **Correction/nuance to this file's dozens of existing
+     * "FUN_8c10b000 = the subtitle-rendering primitive" comments**:
+     * `FUN_8c10b000` is a genuinely large (626-line), multi-branch
+     * dispatcher selecting behavior by its own `param_9` (the type
+     * selector) -- e.g. `param_9 == 2 || param_9 == 3` calls
+     * `FUN_8c10bf4c`, the confirmed player spawn/respawn state-reset
+     * routine (`todo.md`'s "Inventory / gadget wheel" Follow-up),
+     * while other branches touch `FUN_8c098d44` (the confirmed path-
+     * point lookup) and `FUN_8c0d6462` (the confirmed effect-spawn
+     * primitive). This API's own call uses type `5`, which does
+     * **not** hit the player-reset branch (`2`/`3`) -- so this specific
+     * call is neither confirmed "subtitle render" nor "player
+     * respawn," just some 3rd/4th behavior of the same shared
+     * dispatcher, not individually traced this pass. The existing
+     * subtitle-cluster characterization elsewhere in this file may
+     * still be correct for *those* specific call sites (which likely
+     * use a different type value) -- flagging this as a genuine open
+     * question rather than asserting either label is wrong, since
+     * fully disentangling all of `FUN_8c10b000`'s branches was beyond
+     * this pass's scope. 85 real corpus call sites across 23 scripts.
+     * Ground-truthed via FUN_8c025850/FUN_8c10b000 (partial). No such
+     * system exists on this port, so pop shape was already correct
+     * (label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_float(s);
@@ -4501,7 +4529,7 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e */
     (void)s;
 }
 
-static void api_259(asb_script_t *s)   /* [259] FUN_8c025448 */
+static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_element (tentative) */
 {
     /* DC: pops 3 ints and forwards into FUN_8c0a6e7c(item_index, count,
      * value) -- ground-truthed as a real notify/focus trigger operating on

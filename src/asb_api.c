@@ -2085,35 +2085,87 @@ static void api_110(asb_script_t *s)   /* [110] FUN_8c022c3c  create_rigid_body_
     asb_push_int(s, 0);
 }
 
-static void api_111(asb_script_t *s)   /* [111] FUN_8c022c98 */
+static void api_111(asb_script_t *s)   /* [111] FUN_8c022c98  set_rigid_body_scale */
 {
+    /* DC: pops (x,y,z,definition_handle), forwards to FUN_8c0c8e56, which
+     * writes struct offsets +0x14/+0x18/+0x1c on the same 0x50-byte-
+     * stride rigid-body-definition record API[110]/create_rigid_body_
+     * definition allocates (see that API's comment) -- those exact
+     * offsets default to (1.0,1.0,1.0) at creation time (confirmed by
+     * directly reading FUN_8c0c8bf8), i.e. a real per-axis scale
+     * vector. Ground-truthed via FUN_8c022c98/FUN_8c0c8e56. No
+     * rigid-body system exists on this port; pop shape was already
+     * correct. */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);
 }
 
-static void api_112(asb_script_t *s)   /* [112] FUN_8c022ce8 */
+static void api_112(asb_script_t *s)   /* [112] FUN_8c022ce8  set_rigid_body_vec_field_0x20 */
 {
+    /* DC: pops (x,y,z,definition_handle), forwards to FUN_8c0c8ea4,
+     * which writes offsets +0x20/+0x24/+0x28 on the definition record
+     * -- defaults to (0,0,0) at creation, exact role (velocity? a
+     * fixed offset? gravity?) not confirmed, no distinguishing string
+     * or consumer read this pass. Ground-truthed via FUN_8c022ce8/
+     * FUN_8c0c8ea4 as a real 2nd Vec3 property setter, sibling to
+     * API[111]/[115]; name deliberately left generic pending more
+     * evidence rather than guessing a specific physics meaning. No
+     * rigid-body system exists on this port; pop shape was already
+     * correct. */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);
 }
 
-static void api_113(asb_script_t *s)   /* [113] FUN_8c022d38 */
+static void api_113(asb_script_t *s)   /* [113] FUN_8c022d38  add_rigid_body_bounding_vertex */
 {
+    /* DC: pops (x,y,z,definition_handle), forwards to FUN_8c0c8ef4 --
+     * confirmed via its own real error string, "Too many bounding
+     * vertices added to rigid body definition.": checks the
+     * definition's live vertex count against the capacity API[110]
+     * allocated (the same `param_3`/vertex_count argument passed to
+     * FUN_8c0c8bf8 at creation), and if there's room, appends the
+     * popped point to the definition's bounding-vertex array (struct
+     * offset +0x10) and increments the count. The real "build up a
+     * rigid-body shape point by point after creating its definition"
+     * call. Ground-truthed via FUN_8c022d38/FUN_8c0c8ef4. No
+     * rigid-body system exists on this port; pop shape was already
+     * correct. */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);
 }
 
-static void api_114(asb_script_t *s)   /* [114] FUN_8c022d88 */
-{ asb_pop_int(s); asb_pop_int(s); asb_push_ref(s, NULL); }
-
-static void api_115(asb_script_t *s)   /* [115] FUN_8c022dc4 */
+static void api_114(asb_script_t *s)   /* [114] FUN_8c022d88  create_simulation_world */
 {
+    /* DC: pops 2 ints, forwards to FUN_8c0a3d48 -- the confirmed
+     * simulation-"world" allocator (real DC source names recovered
+     * this session: "Simulation.h"/"Too many simulation worlds",
+     * max 50 concurrent, DAT_8c151d54-counted), creating a per-object
+     * physics-simulation instance that references a rigid-body
+     * definition (API[110]-[113]/[115] above) by index. Same system
+     * as API[110]'s create_rigid_body_definition -- see that API's
+     * comment for the full architecture writeup, including the
+     * cross-reference to this project's own earlier "generic mover
+     * object" (grenade-flight) finding. Ground-truthed via
+     * FUN_8c022d88/FUN_8c0a3d48. No rigid-body/physics-world system
+     * exists on this port; pop/push shape was already correct. */
+    asb_pop_int(s); asb_pop_int(s); asb_push_ref(s, NULL);
+}
+
+static void api_115(asb_script_t *s)   /* [115] FUN_8c022dc4  set_rigid_body_vec_field_0x2c */
+{
+    /* DC: pops (x,y,z,definition_handle), forwards to FUN_8c0c8fb0,
+     * which writes offsets +0x2c/+0x30/+0x34 on the definition record
+     * -- defaults to (0,0,0) at creation, a 3rd Vec3 property sibling
+     * to API[111]/[112], exact role not confirmed (no distinguishing
+     * string or consumer read this pass). Ground-truthed via
+     * FUN_8c022dc4/FUN_8c0c8fb0. No rigid-body system exists on this
+     * port; pop shape was already correct. */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);

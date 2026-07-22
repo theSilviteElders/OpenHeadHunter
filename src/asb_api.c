@@ -7739,21 +7739,30 @@ static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
     asb_pop_int(s);
 }
 
-static void api_515(asb_script_t *s)   /* [515] FUN_8c029468 */
+static void api_515(asb_script_t *s)   /* [515] FUN_8c029468  play_cue_and_pathfind_to_node1 */
 {
     /* DC: pops 1 int (an object ref), forwards to FUN_8c0c98f4 (address-
      * adjacent to the bike vehicle control cluster, see API[516]-[519]
      * below, but NOT bike-specific -- traced 2026-07-17: it fetches the
      * object's live position, plays a positional cue sound/effect there,
-     * then calls FUN_8c0204e8(object, 1) -- a real graph-traversal
-     * function operating on the already-documented AGD `PATH` waypoint-
-     * graph shape (docs/formats.md), building a path toward node 1. Reads
-     * as "play a cue and start this object pathfinding toward waypoint 1"
-     * -- see todo.md's "Enemy AI navigation" row, Follow-up 6. Not fully
-     * enough understood to rename yet (FUN_8c0204e8's own algorithm isn't
-     * traced field-by-field). Ground-truthed via FUN_8c029468 (todo.md's
-     * "Block 2 deep pass, batch 26" find). Pop the value (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+     * then calls FUN_8c0204e8(object, 1) -- the confirmed real graph-
+     * traversal/pathfinder over the already-documented AGD `PATH`
+     * waypoint-graph shape (docs/formats.md), building a path toward
+     * node 1. As of 2026-07-22, FUN_8c0204e8 itself is now fully
+     * understood: a genuine incremental, stateful pathfinder (resumes
+     * from a per-object path-state struct's last-appended node each
+     * call rather than a fresh search every time; a target-node "list
+     * A" vs. current-node "list B" role split; an inline `0x8002`
+     * sentinel marking non-node special records to skip) -- see
+     * todo.md's "Enemy AI navigation" row, Follow-ups 6/9/10 for the
+     * full algorithm writeup. Now confidently renamed (only the on-
+     * disk-to-runtime record-conversion function remains unfound, not
+     * a blocker for naming this entry point itself). Reads as "play a
+     * cue and start this object pathfinding toward waypoint node 1".
+     * Ground-truthed via FUN_8c029468/FUN_8c0c98f4/FUN_8c0204e8. Pop
+     * the value (previous stub popped nothing — same bug class as
+     * API[397] etc.; already fixed by an earlier pass, this pass is
+     * label-only). */
     asb_pop_int(s);
 }
 

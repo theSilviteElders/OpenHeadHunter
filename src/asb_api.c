@@ -8909,8 +8909,27 @@ static void api_530(asb_script_t *s)   /* [530] FUN_8c0298c4  init_vrmenu_window
 static void api_531(asb_script_t *s)   /* [531] FUN_8c0298d8  flag_set */
 { asb_pop_int(s); }
 
-static void api_532(asb_script_t *s)   /* [532] FUN_8c029900 */
+static void api_532(asb_script_t *s)   /* [532] FUN_8c029900  deactivate_grenade_by_handle (tentative) */
 {
+    /* DC: pops 1 int (a handle) and forwards to FUN_8c077572 --
+     * confirmed operating on the exact 6-slot grenade pool
+     * (`DAT_8c24019c`, `0x30`-byte stride) this project's grenade-
+     * ballistics investigation already ground-truthed (`todo.md`'s
+     * "Object <-> object" row). Scans all 6 slots for one whose own
+     * handle field matches the popped value and, if found, calls
+     * **`FUN_8c0775dc`** on it -- which fires **ASB event `0x1f`**
+     * at the grenade's own linked script (the exact `FUN_8c0dc278`
+     * event-dispatch call this project has confirmed elsewhere) and
+     * resets/reconfigures several per-slot fields (frame-count reset
+     * fps-adjusted via the confirmed cutscene-relax flag,
+     * `DAT_8c149f5c`; a status byte set; a position/scale write). Reads
+     * as "notify this grenade's script of some event and reset/
+     * deactivate its slot" -- plausibly the real explosion/despawn
+     * trigger, complementing the confirmed spawn/hand-off chain
+     * (`FUN_8c07734c`→`API[30]`). 45 real corpus call sites across 45
+     * different scripts (1:1). Ground-truthed via FUN_8c029900/
+     * FUN_8c077572/FUN_8c0775dc. No such grenade-pool system exists on
+     * this port, so pop shape was already correct (label-only fix). */
     asb_pop_int(s);
 }
 

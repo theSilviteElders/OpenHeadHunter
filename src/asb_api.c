@@ -6391,8 +6391,23 @@ static void api_377(asb_script_t *s)   /* [377] FUN_8c02790c  register_sound_emi
     asb_pop_int(s);
 }
 
-static void api_378(asb_script_t *s)   /* [378] FUN_8c0290f4 */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_378(asb_script_t *s)   /* [378] FUN_8c0290f4  set_indexed_slot_value (tentative) */
+{
+    /* DC: pops (value, index) and forwards to FUN_8c076fc4, a trivial
+     * one-line indexed-array setter (`table[index] = value`). Sits
+     * address-adjacent to `API[379]`/`npc_set_anim` below (the
+     * confirmed, already-implemented NPC animation-ID dispatcher), but
+     * no consumer of this specific table was found in the accessible
+     * decompiled corpus to confirm a functional relationship -- table
+     * ordering in the ASB API list doesn't necessarily reflect
+     * grouping elsewhere in this codebase, so the adjacency is a weak
+     * hint at best, not asserted as a real connection. 72 real corpus
+     * call sites across 45 scripts. Ground-truthed via FUN_8c0290f4/
+     * FUN_8c076fc4 (purpose of the target table itself unresolved).
+     * No such indexed table exists on this port, so pop shape was
+     * already correct (label-only fix). */
+    asb_pop_int(s); asb_pop_int(s);
+}
 
 /* Best-effort mapping from DC anim_id integer to FAT_* clip name.
  * The authoritative table is in FUN_8c029124; IDs not in this table fall back
@@ -9871,8 +9886,24 @@ static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4 */
     asb_pop_int(s);
 }
 
-static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14 */
+static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14  set_hud_notification_color (tentative) */
 {
+    /* DC: pops 4 floats and forwards to FUN_8c09ef00 -- confirmed part
+     * of the same HUD-notification system `API[609]`/
+     * `show_hud_notification` above operates on (identical globals,
+     * `0x8c24dxxx` region: `_DAT_8c24d854`/`858`/`85c`/`860`/`864`
+     * here vs. `_DAT_8c24d7cc`-`878` there -- same data area, different
+     * fields). Runs each popped float through `FUN_8c09ecb8(0,
+     * 0x3f800000, &value)` -- a clamp/interpolate-toward-`1.0` utility
+     * -- then stores the 4 results into fixed globals. 4 floats
+     * clamped into a `0.0`-`1.0`-ish range reads as **RGBA color
+     * components** -- plausibly "set the color of the next HUD
+     * notification," complementing `API[609]`'s message/template
+     * selection. 69 real corpus call sites across 65 scripts. Ground-
+     * truthed via FUN_8c02ac14/FUN_8c09ef00/FUN_8c09ecb8 (partial);
+     * see API[609] above for the shared HUD-notification system
+     * writeup. No such HUD-notification system exists on this port,
+     * so pop shape was already correct (label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);

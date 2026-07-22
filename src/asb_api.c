@@ -7486,13 +7486,21 @@ static void api_448(asb_script_t *s)   /* [448] FUN_8c028684  menu_show */
     asb_pop_int(s);
 }
 
-static void api_449(asb_script_t *s)   /* [449] FUN_8c0286ac */
+static void api_449(asb_script_t *s)   /* [449] FUN_8c0286ac  menu_op3 (set_menu_item_colors) */
 {
     /* DC: pops 3 ints (the last a 1-based menu-item index, adjusted
      * via idx-1), forwards them to FUN_8c030898 — one of a cohesive
      * menu-item-operation dispatch family alongside the already-labeled
-     * API[452]/`menu_op1` and API[454]/`menu_op2`. Ground-truthed via
-     * FUN_8c0286ac (todo.md's "Block 2 deep pass, batch 23" find). No
+     * API[452]/`menu_op1` and API[454]/`menu_op2`, all operating on
+     * the confirmed menu-state struct `DAT_8c148840`. Now traced
+     * further: writes the 2 popped `u16` values into per-item arrays
+     * at struct offsets `+0x10`/`+0x14`, indexed by the menu-item
+     * index -- 2 parallel per-item `u16` fields, plausibly a normal-
+     * state/highlighted-state color pair (unconfirmed field-by-field).
+     * 54 real corpus call sites across only 9 scripts (~6/script),
+     * consistent with configuring several menu items in a loop within
+     * specific menu-heavy scripts. Ground-truthed via FUN_8c0286ac/
+     * FUN_8c030898 (todo.md's "Block 2 deep pass, batch 23" find). No
      * menu system exists on this port, so pop the 3 values to keep the
      * stack balanced (previous stub popped nothing — same bug class as
      * API[397] etc.). */
@@ -7501,13 +7509,23 @@ static void api_449(asb_script_t *s)   /* [449] FUN_8c0286ac */
     asb_pop_int(s);
 }
 
-static void api_450(asb_script_t *s)   /* [450] FUN_8c0286e8 */
+static void api_450(asb_script_t *s)   /* [450] FUN_8c0286e8  menu_op4 (set_menu_item_timing) */
 {
     /* DC: pops int, float, int, int (4 total, in that call order),
      * forwards a computed value (a squared duration, difficulty-scaled)
      * to FUN_8c0308c4 — same menu-item-operation family as API[449]
-     * above. Ground-truthed via FUN_8c0286e8. Pop the correct shape
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+     * above, on the same `DAT_8c148840` struct. Now traced further:
+     * writes 3 more per-item fields, indexed by the same menu-item
+     * index -- a `u16` at `+0x18`, a `u32` at `+0x1c` (the computed
+     * squared-duration value), and a `u8` at `+0xc` -- reads as a
+     * per-item animation/transition-timing setup (a squared duration
+     * matches an ease-in/ease-out curve shape, similar to other
+     * interpolation math this project has found elsewhere, e.g. the
+     * item-wheel's radial highlight angle). 54 real corpus call sites
+     * across the same 9 scripts as API[449] (paired usage). Ground-
+     * truthed via FUN_8c0286e8/FUN_8c0308c4. No menu system exists on
+     * this port, so pop the correct shape (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_float(s);
     asb_pop_int(s);

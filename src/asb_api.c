@@ -2928,8 +2928,23 @@ static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  find_scene_object 
     asb_push_int(s, -1);
 }
 
-static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4 */
+static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
 {
+    /* DC: pops 9 args, forwards to FUN_8c0571f4 (497 lines) -- a real,
+     * dedicated enemy-spawning subsystem, separate from the generic
+     * FUN_8c09934a/API[14] object spawner: enemies live in their own
+     * fixed slot table (DAT_8c14b0bc, 0x4d3c-byte stride, allocated by
+     * API[169]/init_enemy_system above), have their own type table
+     * (distinct from the generic object-type table), and one argument
+     * (param_10, values 0-6) selects one of 7 behavior/AI classes, each
+     * wiring up a distinct update/render function pair -- plausibly
+     * the named enemy types (Sewer_Rat, Spider, PUBERTBIKER, etc.).
+     * Also resolves a named patrol path and sets up weapon-effect
+     * particles. See todo.md's "Enemy AI navigation"/"API[173] is the
+     * real spawn_enemy" rows for the full writeup. No enemy-roster
+     * system exists on this port, so pop the 9 values and push a null
+     * handle (already the correct shape -- label-only fix). Ground-
+     * truthed via FUN_8c0240c4/FUN_8c0571f4. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s);
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_push_int(s, 0);
@@ -2950,8 +2965,23 @@ static void api_174(asb_script_t *s)   /* [174] FUN_8c024158  trigger_animation_
     asb_pop_int(s);
 }
 
-static void api_175(asb_script_t *s)   /* [175] FUN_8c0241f8 */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_175(asb_script_t *s)   /* [175] FUN_8c0241f8  set_enemy_facing_angle */
+{
+    /* DC: pops (angle_degrees, enemy_ref); the angle is wrapped to
+     * 0-360 (checked against 0x168) before being scaled and forwarded
+     * to FUN_8c05b8a0, which writes it into 3 fields on the enemy's
+     * linked-model sub-object (enemy+0x20 -> +0x74/+0x318/+0x7c, a
+     * heading/rotation value stored redundantly across a few transform
+     * fields) -- a real "set this enemy's facing direction" call. 42
+     * real corpus call sites across 16 scripts. The 2nd popped value's
+     * exact role (a turn duration/speed, forwarded to FUN_8c05b8a0 as
+     * its own 2nd arg) wasn't individually confirmed this pass. No
+     * enemy-roster system exists on this port, so pop the 2 values to
+     * keep the stack balanced (previous stub already had the correct
+     * shape). Ground-truthed via FUN_8c0241f8/FUN_8c05b8a0. */
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
 
 static void api_176(asb_script_t *s)   /* [176] FUN_8c024254 */
 {

@@ -2265,11 +2265,57 @@ static void api_120(asb_script_t *s)   /* [120] FUN_8c022f78 */
 static void api_121(asb_script_t *s)   /* [121] FUN_8c023020 */
 { asb_pop_int(s); }
 
-static void api_122(asb_script_t *s)   /* [122] FUN_8c02305c */
-{ asb_pop_int(s); }
+static void api_122(asb_script_t *s)   /* [122] FUN_8c02305c  reset_simulation_world_for_object (tentative) */
+{
+    /* DC: pops 1 ref (object handle), forwards to FUN_8c0cfc8c, which
+     * linearly scans the confirmed rigid-body simulation-world pool
+     * (DAT_8c151d54-counted, up to 50 -- the exact pool API[114]/
+     * create_simulation_world above allocates into) for the one entry
+     * whose `entry->field_0x24->field_0x38` matches the popped object
+     * ref, then zeroes that world instance's own first field (offset
+     * 0) if found. Reads as "find this object's physics-simulation
+     * world and clear/detach its lead field" -- plausibly disabling or
+     * resetting that object's rigid-body simulation (e.g. on despawn
+     * or a scripted "stop tumbling/settle" event), though the exact
+     * semantic of offset 0 (an active flag? an assigned rigid-body-
+     * definition index?) isn't individually confirmed, hence
+     * "(tentative)". **225 real corpus call sites across 90 scripts**
+     * -- high usage for a physics-detail call, consistent with this
+     * being routine per-object cleanup rather than a rare edge case.
+     * Ground-truthed via FUN_8c02305c/FUN_8c0cfc8c; see API[110]/[114]
+     * above for the shared rigid-body/simulation-world architecture
+     * writeup. No rigid-body system exists on this port, so pop the 1
+     * ref to keep the stack balanced (previous stub already popped 1
+     * value, just typed as an int -- retyped to a ref, no behavioral
+     * change since both are 4-byte pops in this VM). */
+    asb_pop_ref(s);
+}
 
-static void api_123(asb_script_t *s)   /* [123] FUN_8c023090 */
-{ asb_pop_int(s); }
+static void api_123(asb_script_t *s)   /* [123] FUN_8c023090  finalize_rigid_body_scale_from_vertices (tentative) */
+{
+    /* DC: pops 1 int (rigid-body definition handle), forwards to
+     * FUN_8c0c8d3c, a heavy-float-math pass over the SAME 0x50-byte-
+     * stride rigid-body-definition record API[110]/create_rigid_body_
+     * definition allocates: iterates every bounding vertex the
+     * definition has accumulated via API[113]/add_rigid_body_bounding_
+     * vertex (the exact vertex-array pointer + count fields API[113]
+     * writes to), sums per-axis dot-product-style terms across all of
+     * them, then writes 3 reciprocal results into struct offsets
+     * **+0x14/+0x18/+0x1c -- the identical 3 fields API[111]/
+     * set_rigid_body_scale already ground-truthed as a per-axis scale
+     * vector** (confirmed defaulting to (1.0,1.0,1.0) at creation).
+     * Reads as "auto-derive/recompute this rigid body's scale vector
+     * from its own accumulated bounding-vertex extents" -- a finalize
+     * step run once after all bounding vertices are added, overriding
+     * whatever API[111] set directly (or the (1,1,1) creation
+     * default). Only 2 real corpus call sites across 2 scripts,
+     * consistent with a one-time finalize call rather than a per-frame
+     * or even per-spawn operation. Ground-truthed via FUN_8c023090/
+     * FUN_8c0c8d3c; see API[110]/[111]/[113] above for the shared
+     * rigid-body architecture writeup. No rigid-body system exists on
+     * this port; pop shape was already correct. */
+    asb_pop_int(s);
+}
 
 static void api_124(asb_script_t *s)   /* [124] FUN_8c023250  create_camera */
 {

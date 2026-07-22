@@ -2983,8 +2983,23 @@ static void api_175(asb_script_t *s)   /* [175] FUN_8c0241f8  set_enemy_facing_a
     asb_pop_int(s);
 }
 
-static void api_176(asb_script_t *s)   /* [176] FUN_8c024254 */
+static void api_176(asb_script_t *s)   /* [176] FUN_8c024254  get_object_field_0x1c */
 {
+    /* DC: pops a ref, forwards to FUN_8c024254, which is a trivial
+     * generic getter -- return *(int*)(object + 0x1c), pushed back as
+     * a ref. Extremely widely used (189 real corpus call sites across
+     * 38 different scripts, spanning many unrelated script types, not
+     * just enemy-adjacent ones) -- a fundamental, generic accessor, not
+     * a one-off. Deliberately NOT named for a specific semantic
+     * ("linked target"/"aim reference"/etc.): +0x1c's exact meaning
+     * varies by which object type is passed in (this codebase reuses
+     * offsets across different object "kinds" elsewhere, e.g. the
+     * documented obj+0x1e8 state-byte reuse), and no single consistent
+     * downstream consumer pattern was found across real call sites to
+     * disambiguate it further this pass. No generic object-field
+     * access exists on this port, so pop the ref and push a null
+     * placeholder (already the correct shape -- label-only fix).
+     * Ground-truthed via FUN_8c024254. */
     asb_pop_int(s); asb_push_int(s, 0);
 }
 

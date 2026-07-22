@@ -3970,18 +3970,63 @@ static void api_219(asb_script_t *s)   /* [219] FUN_8c024de8 */
     asb_pop_int(s);
 }
 
-static void api_220(asb_script_t *s)   /* [220] FUN_8c024ea4 */
-{ asb_pop_ref(s); asb_pop_ref(s); }
-
-static void api_221(asb_script_t *s)   /* [221] FUN_8c024f18 */
-{ asb_pop_ref(s); asb_pop_ref(s); }
-
-static void api_222(asb_script_t *s)   /* [222] FUN_8c024fe8 */
+static void api_220(asb_script_t *s)   /* [220] FUN_8c024ea4  load_collision_tree_primary */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c08e704, no
-     * return value. Ground-truthed via FUN_8c024fe8. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.);
-     * FUN_8c08e704's effect not implemented. */
+    /* DC: pops 2 refs, builds a path via FUN_8c124784 into a 256-byte
+     * stack buffer, and calls **FUN_8c043124** -- confirmed via its
+     * own real error string, `"Too many nodes in CollisionTree..."`,
+     * as the actual **`.ACT` collision-tree file loader** (version-
+     * checked against literal `"0002"`) -- storing the resulting tree
+     * handle into `DAT_8c148ce0`. This is the exact global this
+     * session's earlier grenade-ballistics investigation already
+     * treated as ground truth ("queries the level's `.ACT` collision
+     * tree..., tree handle `DAT_8c148ce0`") without ever having found
+     * where that handle gets loaded from. **This is that loader**:
+     * the real ASB-facing "load a named `.ACT` collision file" call.
+     * 66 real corpus call sites across 66 different scripts (1:1),
+     * consistent with a one-time per-level collision-data load. See
+     * API[221] below for the sibling loading into a 2nd, parallel
+     * tree handle. Ground-truthed via FUN_8c024ea4/FUN_8c043124. This
+     * port's own `.ACT` collision system (`src/act_loader.c`) loads
+     * collision data through its own dedicated pipeline, not this ASB
+     * path, so pop the 2 values to keep the stack balanced (previous
+     * stub already did this correctly -- label-only fix). */
+    asb_pop_ref(s); asb_pop_ref(s);
+}
+
+static void api_221(asb_script_t *s)   /* [221] FUN_8c024f18  load_collision_tree_secondary */
+{
+    /* DC: identical to API[220] above (same FUN_8c043124 `.ACT`
+     * collision-tree loader), but stores the result into
+     * `DAT_8c148ce4` -- a 2nd, parallel collision-tree handle distinct
+     * from `API[220]`'s `DAT_8c148ce0` (exact purpose of the 2nd tree
+     * -- a different named file? a secondary/coarser LOD tree? --
+     * not individually confirmed). 66 real corpus call sites across
+     * 66 different scripts (1:1, matching API[220]'s own count,
+     * consistent with both being called together per level). Ground-
+     * truthed via FUN_8c024f18/FUN_8c043124; see API[220] above for
+     * the shared loader writeup. Same port-side note as API[220]
+     * applies, so pop shape was already correct (label-only fix). */
+    asb_pop_ref(s); asb_pop_ref(s);
+}
+
+static void api_222(asb_script_t *s)   /* [222] FUN_8c024fe8  set_input_context (tentative) */
+{
+    /* DC: pops 1 int (mode) and calls **`FUN_8c08e704(mode)`** alone
+     * -- now traced (was "untraced" in an earlier pass): this is the
+     * lower-level half of the mode-switch pair `API[224]`/
+     * `set_game_mode` above calls together with `FUN_8c073870`.
+     * `FUN_8c073870` itself already forwards into `FUN_8c08e704`
+     * internally as its last step (confirmed reading its own body:
+     * updates bookkeeping fields `DAT_8c151478`/`DAT_8c14b498`-`494`
+     * from a per-mode virtual-control table, sets `DAT_8c14b61c`, then
+     * calls `FUN_8c08e704`), so this API is a "raw" input-context
+     * switch that skips that higher-level bookkeeping -- plausibly for
+     * cases that only need the virtual-key/control-set change without
+     * a full mode transition. Ground-truthed via FUN_8c024fe8/
+     * FUN_8c08e704. No such input-context system exists on this port,
+     * so pop the value to keep the stack balanced (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 

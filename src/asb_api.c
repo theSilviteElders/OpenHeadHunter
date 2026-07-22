@@ -4729,15 +4729,48 @@ static void api_291(asb_script_t *s)   /* [291] reset_object_slot_table (tentati
     (void)s;
 }
 
-static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4 */
-{ asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_push_ref(s, NULL); }
-
-static void api_293(asb_script_t *s)   /* [293] FUN_8c0267f0 */
+static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4  create_or_get_radar_map_instance (tentative) */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c08cb60, no
-     * return value. Ground-truthed via FUN_8c0267f0. Pop the correct
-     * count (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops (color_or_type_tag, owner_id, map_name_ref), forwards to
+     * FUN_8c08c52c -- a real, previously-undocumented in-game **radar/
+     * map screen** system (own recovered string evidence:
+     * `"IngameMenu"`/`"MapTargetTriggerDevice"`/`"MapTargetPrimary"`/
+     * `"MapTargetReference"`/`"MapTargetJack"`/`"MapOriginJack"` widget
+     * names, all built via the confirmed generic 2D-widget constructor
+     * `FUN_8c09934a` -- this is a real HUD "blip" system for Jack's
+     * position, target/reference points, and trigger devices on a map,
+     * matching a much older unconfirmed lead in this doc, "a radar_jack
+     * function (player radar blip)"). Resolves a `Maps\<name>` widget
+     * resource for the given map name, finds-or-creates a tracked
+     * instance in a `DAT_8c14d78c`-counted pool keyed by `owner_id`
+     * (linear scan, matching the same idiom as other resource pools
+     * this project has documented), stores the type/color tag, and
+     * returns the pool index. **185 real corpus call sites across 66
+     * scripts** -- real, actively-used machinery. Exact per-argument
+     * roles for `owner_id`/the type tag not individually confirmed.
+     * Ground-truthed via FUN_8c0267a4/FUN_8c08c52c. No radar/map HUD
+     * exists on this port, so pop shape was already correct (label-
+     * only fix). See API[293]/[297] below for 2 more members of this
+     * same cluster. */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_push_ref(s, NULL);
+}
+
+static void api_293(asb_script_t *s)   /* [293] FUN_8c0267f0  set_radar_icon_state (tentative) */
+{
+    /* DC: pops (icon_index, map_index), forwards to FUN_8c08cb60 --
+     * now traced (was "untraced" in an earlier pass): writes a state
+     * byte `0xfe` into the same radar-map instance's `+0x1a4` icon-
+     * state array API[292]'s FUN_8c08c52c above already establishes
+     * (that array is initialized per-icon to `0x7f`/`0`/`0xfe`/`0xff`
+     * depending on context in the creation path), then calls
+     * FUN_8c070f98(map's owner_id, icon_index, 1) -- the same
+     * "refresh/redraw this icon" call the creation path also uses.
+     * Reads as "mark this map icon as highlighted/active" -- part of
+     * the same radar/map HUD cluster as API[292]/[297]. **0 real
+     * corpus call sites** -- present and correctly traced, but no
+     * shipped script exercises it. Ground-truthed via FUN_8c0267f0/
+     * FUN_8c08cb60. No radar/map HUD exists on this port; pop shape
+     * was already correct (label-only fix). */
     asb_pop_int(s); asb_pop_int(s);
 }
 
@@ -4753,9 +4786,28 @@ static void api_294(asb_script_t *s)   /* [294] FUN_8c026820 */
 static void api_296(asb_script_t *s)   /* [296] FUN_8c026850 */
 { asb_pop_int(s); }
 
-static void api_297(asb_script_t *s)   /* [297] FUN_8c026874 */
+static void api_297(asb_script_t *s)   /* [297] FUN_8c026874  update_radar_icon_position (tentative) */
 {
-    /* int(0), float x5, ref — 7 args (context-verified; scanner unreliable here) */
+    /* int(0), float x5, ref — 7 args (context-verified; scanner unreliable here)
+     *
+     * DC: forwards to FUN_8c08cd08, which operates on the same
+     * DAT_8c14d78c-counted radar-map instance pool API[292]/[293]
+     * above already ground-truthed (identical base pointer,
+     * -0x73dba08c). When the map-index argument is -1, it loops every
+     * registered map instance, but only touches ones whose current
+     * game mode (FUN_8c073980) reads 6 -- plausibly "the radar/map
+     * screen is the active UI mode" -- and writes the 5 popped floats
+     * into per-icon position fields (struct offsets +8/+0x1c, the same
+     * icon-array shape API[292]'s creation path already establishes).
+     * Reads as "update a map icon's on-screen position" -- e.g. Jack's
+     * live blip tracking his world position onto the map widget each
+     * frame while the map is open. **185 real corpus call sites across
+     * 66 scripts** -- exactly matching API[292]'s own usage count,
+     * strongly suggesting most maps that get created also get their
+     * icon position updated at least once (a natural create+position
+     * pairing). Ground-truthed via FUN_8c026874/FUN_8c08cd08. No
+     * radar/map HUD exists on this port; pop shape was already correct
+     * (label-only fix). */
     asb_pop_ref(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_float(s); asb_pop_float(s);

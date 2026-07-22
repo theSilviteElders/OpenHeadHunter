@@ -5955,13 +5955,28 @@ static void api_338(asb_script_t *s)   /* [338] FUN_8c026eb8  trigger_flag_gated
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_339(asb_script_t *s)   /* [339] FUN_8c026f04 */
+static void api_339(asb_script_t *s)   /* [339] FUN_8c026f04  trigger_flag_gated_transition_reverse (tentative) */
 {
     /* DC: pops 2 ints (the first numerically scaled via a fixed-
-     * constant multiply/add), forwards them to an untraced FUN_8c0553e4,
-     * no return value. Ground-truthed via FUN_8c026f04. Pop the 2
-     * values (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+     * constant multiply/add), forwards to **FUN_8c0553e4** -- now
+     * traced (was "untraced" in an earlier deep pass). This is the
+     * exact **opposite-direction sibling of `API[338]`/
+     * `trigger_flag_gated_transition`** above: same `FUN_8c055508`/
+     * `FUN_8c094d98`/`FUN_8c07100c` resolve-record/per-level-flag-bank
+     * chain, but where `API[338]` checks if the flag **is set** and
+     * clears it, this checks if the flag **is NOT set** (`!= 1`) and
+     * **sets it** (`FUN_8c070f98(0, bit, 1)`), then arms the identical
+     * kind of animated value transition on the resolved record
+     * (interpolation rate computed from 2 stored fields over the
+     * clamped duration). Reads as a real forward/backward pair for the
+     * same flag-gated UI/counter animation -- `API[338]` = "play it
+     * when the flag was on (and clear it)," `API[339]` = "play it
+     * (the reverse direction) when the flag was off (and set it)."
+     * 45 real corpus call sites across 17 scripts. Ground-truthed via
+     * FUN_8c026f04/FUN_8c0553e4/FUN_8c094d98/FUN_8c07100c; see API[338]
+     * above for the shared mechanism writeup. No such system exists on
+     * this port, so pop the 2 values to keep the stack balanced
+     * (previous stub already did this correctly -- label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
 }

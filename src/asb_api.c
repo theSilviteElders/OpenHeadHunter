@@ -1022,13 +1022,32 @@ static void api_020(asb_script_t *s)   /* [ 20] FUN_8c021754  get_object_transfo
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_021(asb_script_t *s)   /* [ 21] FUN_8c0217c0  pop_int_discard */
+static void api_021(asb_script_t *s)   /* [ 21] hide_object (tentative, corrected) — FUN_8c0217c0 */
 {
+    /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): was
+     * mislabeled a generic "pop_int_discard" — re-traced while tracing
+     * API[27] below and it's a real, meaningful write: pops 1 handle and
+     * sets `*(char*)(handle+3) = 0`. This is the confirmed object-
+     * visibility-toggle byte at `+3` this project already ground-
+     * truthed elsewhere (see `API[543]`/`reset_spider_encounter`'s
+     * comment: "the confirmed visibility-toggle byte at +3 plus a
+     * second byte at +0x1ea"), and `API[22]` immediately below writes
+     * the same byte to `1` — a clean hide(0)/show(1) pair. `API[27]`
+     * below is the getter counterpart, reading this exact byte back.
+     * Ground-truthed via FUN_8c0217c0; see API[27] for the full
+     * cross-reference. No object-visibility system exists on this port,
+     * so the existing single-int-pop shape is already correct (label-
+     * only fix). */
     asb_pop_int(s);
 }
 
-static void api_022(asb_script_t *s)   /* [ 22] FUN_8c0217e4  pop_int_discard */
+static void api_022(asb_script_t *s)   /* [ 22] show_object (tentative, corrected) — FUN_8c0217e4 */
 {
+    /* CORRECTION: sibling of API[21] above, same visibility-toggle byte
+     * at `handle+3`, written `1` instead of `0`. Ground-truthed via
+     * FUN_8c0217e4. No object-visibility system exists on this port, so
+     * the existing single-int-pop shape is already correct (label-only
+     * fix). */
     asb_pop_int(s);
 }
 
@@ -1172,12 +1191,18 @@ static void api_026(asb_script_t *s)   /* [ 26] FUN_8c0218f4  set_enemy_flag_and
     asb_pop_int(s);
 }
 
-static void api_027(asb_script_t *s)   /* [ 27] FUN_8c021970 */
+static void api_027(asb_script_t *s)   /* [ 27] is_object_visible (tentative, closed) — FUN_8c021970 */
 {
-    /* DC: pops 1 int (object ref), pushes the byte at obj+3. Ground-
-     * truthed via FUN_8c021970. Pop the ref and push a 0 sentinel
-     * (previous stub did neither — same bug class as API[397] etc.);
-     * obj+3's meaning on this port's GameObject isn't identified. */
+    /* DC: pops 1 int (object handle), pushes the byte at handle+3.
+     * `obj+3`'s meaning is now identified: it's the confirmed object-
+     * visibility-toggle byte this project already ground-truthed
+     * elsewhere (`API[543]`/`reset_spider_encounter`'s comment), and the
+     * exact field `API[21]`/`hide_object` and `API[22]`/`show_object`
+     * (immediately above, corrected this pass) write `0`/`1` into. This
+     * API is their getter counterpart. Ground-truthed via FUN_8c021970;
+     * see API[21]/[22] above for the paired setters. Pop the handle and
+     * push a 0 sentinel (previous stub did neither — same bug class as
+     * API[397] etc.); no object-visibility system exists on this port. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -5162,8 +5187,32 @@ static void api_267(asb_script_t *s)   /* [267] apply_stat_delta_to_current_cont
     asb_pop_float(s);
 }
 
-static void api_268(asb_script_t *s)   /* [268] FUN_8c025e14 */
-{ asb_pop_int(s); }
+static void api_268(asb_script_t *s)   /* [268] set_item_table_flag (tentative) — FUN_8c025e14 -> FUN_8c07ba18 */
+{
+    /* DC: pops 1 int (item-table-relative index), forwards to
+     * FUN_8c07ba18(index, 1, index) -> resolves the per-level-relative
+     * index via FUN_8c094de2 (structurally identical to the confirmed
+     * FUN_8c094d98 behind API[340]/[341]/[342]'s per-level flag banks,
+     * but against a DIFFERENT base table, `DAT_8c151154` rather than
+     * `DAT_8c150e74` -- a 3rd, parallel per-level flag space, bank
+     * `0x30`), then calls the confirmed generic bitfield primitive
+     * FUN_8c070f98(0x30, bit, 1) (SET). Directly tied to the immediately
+     * -following, already-documented `API[269]`/`verify_item_table_
+     * position`: that function's own comment notes it "falls through to
+     * `FUN_8c07ba18(index, 0)` -- an unresolved 'not found' path" on the
+     * exact same primitive, just with the opposite set/clear flag (0).
+     * Reads as the set-side counterpart to API[269]'s scan-and-clear-on-
+     * failure logic -- i.e. this marks an item-table slot "verified/
+     * found" once its position check passes. 16 real corpus call sites
+     * across 9 scripts, e.g. S22_GS_AS.ASB (the same script API[269]'s
+     * own comment cites for the paired API[259]->[269] call sequence).
+     * Ground-truthed via FUN_8c025e14/FUN_8c07ba18/FUN_8c094de2; see
+     * API[269] below for the shared AGD item-table system. No such
+     * per-level flag bank exists on this port, so pop the value to keep
+     * the stack balanced (previous stub already did this correctly --
+     * label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_269(asb_script_t *s)   /* [269] FUN_8c025e34  verify_item_table_position */
 {
@@ -5620,11 +5669,26 @@ static void api_299(asb_script_t *s)   /* [299] FUN_8c026584  trigger_transition
     (void)s;
 }
 
-static void api_300(asb_script_t *s)   /* [300] FUN_8c0265c4 */
+static void api_300(asb_script_t *s)   /* [300] reset_ingame_ui_state (tentative) — FUN_8c0265c4 -> FUN_8c08cfe0 (now traced) */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c08cfe0. Ground-truthed via
-     * FUN_8c0265c4. Correct empty shape already. */
+    /* DC: takes no VM operand — forwards into FUN_8c08cfe0 (previously
+     * untraced), a 6-statement reset: `FUN_8c08d164(0)`/`(1)` frees map-
+     * marker slots 0/1 of the confirmed radar/map-instance table
+     * (`0x8c245c68`, `API[292]`'s own pool); `DAT_8c14b738=0` +
+     * `FUN_8c0d7918(0)` are the exact 2 statements found verbatim inside
+     * the confirmed pause-menu CLOSE routine (`FUN_8c08a948`) -- forcibly
+     * clears the pause-menu-open flag and resets the sound-emitter
+     * pool's tick counter (`_DAT_8c2ce854`) to 0, just like closing the
+     * menu; `_DAT_8c245f70=1` is the exact one-shot "recompute STAT-page
+     * cache" flag read inside the pause menu's STAT tab (`FUN_8c0866a4`);
+     * `DAT_8c151490=0` clears the confirmed pending toast/flash-message
+     * flag (paired with `FUN_8c071340`, the "filofax"/PDA notification).
+     * Reads as a general "force the in-game HUD/pause-menu overlay back
+     * to a clean state" call -- 16 real corpus call sites across 9
+     * scripts, e.g. S22_GS_AS.ASB, consistent with a level/cutscene-entry
+     * cleanup. Ground-truthed via FUN_8c0265c4/FUN_8c08cfe0/
+     * FUN_8c08d164/FUN_8c08a948/FUN_8c0866a4. Correct empty shape
+     * already (label-only fix). */
     (void)s;
 }
 
@@ -8053,21 +8117,48 @@ static void api_439(asb_script_t *s)   /* [439] FUN_8c028504 */
     asb_pop_int(s);
 }
 
-static void api_440(asb_script_t *s)   /* [440] FUN_8c02854c */
+static void api_440(asb_script_t *s)   /* [440] set_hud_gauge_state_normal (tentative) — FUN_8c02854c -> FUN_8c07cac4 (now traced) */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c07cac4, no
-     * return value. Ground-truthed via FUN_8c02854c (todo.md's "Block 2
-     * deep pass, batch 23" find). Pop the 2 values (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 2 ints (mode, value), forwards to FUN_8c07cac4 (previously
+     * untraced) -- a mode(0/1/2/3)-selected dispatch choosing among
+     * gauge-slot globals `_DAT_8c24378c`/`_DAT_8c2437e0`/`DAT_8c243834`
+     * (or "both" for mode 2), then calling FUN_8c07cb60 on the selected
+     * slot(s): `slot+0x40=2` (a state enum), and when mode==2 additionally
+     * `slot+0x3c=2`, `slot+0xc=1.0f`, `slot+0x10=0`. These slots belong
+     * to the already-confirmed 3-slot HUD-gauge system (`hud_ah`/
+     * `hud_ammo`/`hud_weapon`, `API[439]`/`[443]`, drawn by
+     * `FUN_8c07d808` etc.). API[441] below is the byte-identical sibling
+     * dispatch writing state `3` instead of `2` -- reads as this API
+     * setting a gauge to its "normal" display state (scale field
+     * `+0xc=1.0`), with API[441] flagging a "critical/collapsed" state
+     * (`+0xc=0`) instead. Not confirmed by any string evidence. Ground-
+     * truthed via FUN_8c02854c/FUN_8c07cac4/FUN_8c07cb60; see API[441]
+     * below for the paired sibling. No HUD-gauge-state system exists on
+     * this port, so pop the 2 values to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
 
-static void api_441(asb_script_t *s)   /* [441] FUN_8c02857c */
+static void api_441(asb_script_t *s)   /* [441] set_hud_gauge_state_critical (tentative) — FUN_8c02857c -> FUN_8c07cba8 (now traced) */
 {
-    /* DC: pops 3 ints, forwards them to an untraced FUN_8c07cba8, no
-     * return value. Ground-truthed via FUN_8c02857c. Pop the 3 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 3 ints, forwards to FUN_8c07cba8 (previously untraced) --
+     * byte-identical mode(0/1/2/3)-selected dispatch shape to API[440]'s
+     * FUN_8c07cac4 above (same 3 gauge-slot globals), but calling
+     * FUN_8c07cc50 on the selected slot(s) instead: `slot+0x40=3`, and
+     * when mode==2 additionally `slot+0x3c=3`, `slot+0xc=0`,
+     * `slot+0x10=0` -- the same fields API[440]'s FUN_8c07cb60 writes,
+     * just state `3` (vs `2`) and scale `0` (vs `1.0`). Reads as the
+     * "critical/collapsed" counterpart to API[440]'s "normal" gauge
+     * state, on the same confirmed 3-slot HUD-gauge system (`hud_ah`/
+     * `hud_ammo`/`hud_weapon`). Not confirmed by string evidence; would
+     * need `FUN_8c07d808`'s read side traced further to pin down exactly
+     * which visual state each value produces. 15 real corpus call sites
+     * across 10 scripts, e.g. S27_HQ_1_AS.ASB. Ground-truthed via
+     * FUN_8c02857c/FUN_8c07cba8/FUN_8c07cc50; see API[440] above for the
+     * shared dispatch shape. No such system exists on this port, so pop
+     * the 3 values to keep the stack balanced (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -9055,11 +9146,33 @@ static void api_501(asb_script_t *s)   /* [501] FUN_8c028efc */
     asb_pop_ref(s);
 }
 
-static void api_502(asb_script_t *s)   /* [502] FUN_8c028f30 */
+static void api_502(asb_script_t *s)   /* [502] on_rat_shot (tentative) — FUN_8c028f30 -> FUN_8c0b7be4 (now traced) */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c0b7be4, no
-     * return value. Ground-truthed via FUN_8c028f30. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (rat object handle), forwards to FUN_8c0b7be4
+     * (previously untraced), which operates on the confirmed **Sewer Rat
+     * creature pool** (real strings recovered next to its init function:
+     * "Sewer_Rat", "Sewer_Rat_Walk"/"_Standup"/"_Shot"/"_Dead",
+     * "Not enough rats allocated", "Only call Rats_Initialize once...").
+     * Scans the pool (`_DAT_8c25c210`, 0x48 stride, count `DAT_8c151c30`)
+     * for the entry whose handle field (+4) matches the popped value; if
+     * found and not already in the Shot(2)/Dead(3) state, bumps a global
+     * hit counter (`_DAT_8c2388e4`), sets the rat's state to `2`
+     * ("Shot", matching the confirmed Walk/Standup/Shot/Dead animation
+     * indices 0-3), arms a 21-frame reaction timer, plays the
+     * "Sewer_Rat_Shot" animation via the confirmed anim-state dispatcher
+     * (FUN_8c0ca634), and copies from the confirmed tracked hero-
+     * position globals (`DAT_8c2e1a64`) -- plausibly for a hit-reaction
+     * flee/facing direction. Regardless of whether a match was found,
+     * always does ambient-sound-queue housekeeping via the confirmed
+     * effect-spawn primitive (FUN_8c0d6462). Call-argument note: the
+     * wrapper pops only 1 int but the callee's body actively uses what
+     * Ghidra shows as 2 params -- the same call/formal-param-count
+     * mismatch seen project-wide on this trampoline style; functionally
+     * the popped value clearly drives the "find by handle" match logic.
+     * Concentrated in DSO_RATS.ASB. Ground-truthed via FUN_8c028f30/
+     * FUN_8c0b7be4/FUN_8c0ca634. No Sewer Rat creature system exists on
+     * this port, so pop the value to keep the stack balanced (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 

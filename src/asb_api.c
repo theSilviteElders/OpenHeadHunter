@@ -2058,8 +2058,26 @@ static void api_109(asb_script_t *s)   /* [109] FUN_8c023228  get_env_value */
     asb_push_int(s, 0);
 }
 
-static void api_110(asb_script_t *s)   /* [110] FUN_8c022c3c */
+static void api_110(asb_script_t *s)   /* [110] FUN_8c022c3c  create_rigid_body_definition */
 {
+    /* DC: forwards to FUN_8c0c8bf8 -- a real, if lightweight, rigid-body
+     * physics engine with genuine DC source names recovered this
+     * session ("Simulation.h"/"Too many rigid body definitions"/
+     * "Too many bounding vertices added to rigid body definition"):
+     * up to 6 shared, reusable rigid-body shape "definitions" (each
+     * holding a vertex-count-sized bounding-vertex array), consumed by
+     * up to 50 concurrent per-object simulation "worlds" (see
+     * FUN_8c0a3d48/DAT_8c151d54). This is the SAME system already
+     * documented in todo.md's "Object <-> object (grenades...)" row as
+     * a "generic 10-channel mover object" -- DAT_8c151d54 is the
+     * identical global, just previously under-described; grenade
+     * flight specifically pushes only 2 keyframes into it (a straight
+     * line through the physics world), the underlying engine itself is
+     * more general. Exact per-argument roles not individually
+     * re-derived (Ghidra's hidden-FPU-register-args ambiguity applies
+     * here too, same as elsewhere in this codebase) -- pop shape left
+     * unchanged (already correct), label/comment only. No rigid-body/
+     * physics-world system exists on this port. */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_float(s);

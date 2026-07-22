@@ -5189,8 +5189,25 @@ static void api_294(asb_script_t *s)   /* [294] FUN_8c026820 */
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_296(asb_script_t *s)   /* [296] FUN_8c026850 */
-{ asb_pop_int(s); }
+static void api_296(asb_script_t *s)   /* [296] FUN_8c026850  set_active_radar_map (tentative) */
+{
+    /* DC: pops 1 int (map index) and forwards to FUN_8c08c4d0 --
+     * confirmed via the identical globals (`DAT_8c14d78c`-counted
+     * pool, base `-0x73dba08c`) as another entry point into the same
+     * pause-menu `MAP`-tab cluster `API[292]`/`create_or_get_radar_
+     * map_instance` and `API[297]`/`update_radar_icon_position` above
+     * already ground-truthed. Bounds-checks the index against the
+     * live instance count, then sets `DAT_8c14d790` (a "current active
+     * map" index global) and caches 2 fields from the selected
+     * instance into shortcut globals (`_DAT_8c245f68`/`_6c`) --
+     * reads as "make this map instance the one currently displayed,"
+     * the natural companion to `API[292]`'s create-or-get call. 68
+     * real corpus call sites across 67 scripts. Ground-truthed via
+     * FUN_8c026850/FUN_8c08c4d0; see API[292] above for the full MAP-
+     * tab cluster writeup. No radar/map-tab UI exists on this port,
+     * so pop shape was already correct (label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_297(asb_script_t *s)   /* [297] FUN_8c026874  update_radar_icon_position (tentative) */
 {
@@ -7043,8 +7060,21 @@ static void api_418(asb_script_t *s)   /* [418] FUN_8c027f4c */
     asb_pop_ref(s);
 }
 
-static void api_419(asb_script_t *s)   /* [419] FUN_8c027f74 */
-{ asb_pop_int(s); }
+static void api_419(asb_script_t *s)   /* [419] FUN_8c027f74  set_radar_state_field_0xbf50 (tentative) */
+{
+    /* DC: pops 1 int, forwards to FUN_8c0b1858, a plain setter on
+     * `_DAT_8c25bf50` -- confirmed part of the same `radar_jack` HUD
+     * cluster as `API[416]`/`[417]`/`[420]`/`[421]` above: this exact
+     * field is reset to `0` alongside the radar blip pool and widget
+     * handles in the HUD's own per-level reset function
+     * (`FUN_8c0b1434`). Exact semantic not individually confirmed. 66
+     * real corpus call sites across 66 different scripts (1:1).
+     * Ground-truthed via FUN_8c027f74/FUN_8c0b1858; see API[412]'s
+     * radar-HUD writeup (`todo.md`'s "HUD" row) for the full cluster.
+     * No radar HUD exists on this port, so pop shape was already
+     * correct (label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_420(asb_script_t *s)   /* [420] FUN_8c027f9c  set_radar_colors (tentative) */
 {

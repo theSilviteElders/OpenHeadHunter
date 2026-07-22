@@ -3128,8 +3128,25 @@ static void api_164(asb_script_t *s)   /* [164] FUN_8c023ea8  get_first_linked_s
     asb_push_int(s, (obj && obj->linked_script_count > 0) ? obj->linked_scripts[0] : 0);
 }
 
-static void api_165(asb_script_t *s)   /* [165] FUN_8c023ee4 */
-{ asb_pop_int(s); }
+static void api_165(asb_script_t *s)   /* [165] FUN_8c023ee4  set_pooled_effect_param (tentative) */
+{
+    /* DC: pops 1 int and writes it directly to `DAT_8c14b428` --
+     * confirmed part of the same pooled line/trail/marker effect
+     * system `API[166]`/`[167]`/`[168]` above already ground-truthed:
+     * this exact field is reset to `0` by that pool's own init
+     * function (`FUN_8c071c98`). Also saved/restored across a scene-
+     * transition-like save/restore pair (`FUN_8c08a434`/`FUN_8c08a948`,
+     * swapping with `_DAT_8c24449c`) matching the same "preserve this
+     * system's state across a mode/scene switch" idiom already
+     * confirmed for other systems in this project (e.g. `API[477]`'s
+     * `DAT_8c243d70` save/restore). Exact per-field role within the
+     * pool (a count override? default duration/width?) not confirmed.
+     * 64 real corpus call sites across 62 scripts. Ground-truthed via
+     * FUN_8c023ee4/FUN_8c071c98/FUN_8c08a434/FUN_8c08a948; see API[167]
+     * above for the shared pool writeup. No such effect pool exists on
+     * this port, so pop shape was already correct (label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04  add_pooled_effect_colored (tentative) */
 {

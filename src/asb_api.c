@@ -2039,8 +2039,27 @@ static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  load_object_type_a
     aoa_anim_free(&anim);
 }
 
-static void api_089(asb_script_t *s)   /* [ 89] FUN_8c022860 */
+static void api_089(asb_script_t *s)   /* [ 89] FUN_8c022860  set_item_visibility_state (tentative) */
 {
+    /* DC: pops 3 ints (id, value, mode) and dispatches on `mode`
+     * (`0`/`1`/`2`) to one of `FUN_8c099200(value,id,0)`/
+     * `FUN_8c0991b0(value,id)`/`FUN_8c099160(value,id)`. Two of these
+     * 3 target functions (`FUN_8c099160`/`FUN_8c099200`) are the exact
+     * same calls the confirmed AGD `ITEM`-spawn loop
+     * (`API[225]`/`load_room_gamedata`'s `FUN_8c0c0d4c`) already
+     * makes right after resolving each item's model, gated on whether
+     * a named-resource override lookup succeeds -- i.e. this is a
+     * real, script-facing entry point into the same item-object
+     * visibility/state system. Reads as "set an item's visibility/
+     * state to one of 3 modes" -- plausibly tied to the AGD `ITEM`
+     * format's own documented "license-gated visibility" byte
+     * (`docs/formats.md`'s AGD section). Exact per-mode meaning not
+     * individually confirmed. 44 real corpus call sites across 44
+     * different scripts (1:1). Ground-truthed via FUN_8c022860/
+     * FUN_8c099160/FUN_8c0991b0/FUN_8c099200. No such item-visibility
+     * system exists on this port, so pop the 3 values to keep the
+     * stack balanced (previous stub already did this correctly --
+     * label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -7599,8 +7618,28 @@ static void api_442(asb_script_t *s)   /* [442] FUN_8c0285b8 */
     asb_pop_int(s);
 }
 
-static void api_443(asb_script_t *s)   /* [443] FUN_8c028600 */
-{ asb_pop_ref(s); }
+static void api_443(asb_script_t *s)   /* [443] FUN_8c028600  set_hp_gauge_label */
+{
+    /* DC: pops 1 ref (a string) and forwards to FUN_8c07d1e8, which
+     * `strcpy`s it into a fixed global text buffer, `0x8c2437fc`.
+     * **Confirmed real consumer**: `FUN_8c07d808` -- the exact
+     * `hud_ah` HP-gauge draw function this project's health/damage
+     * investigation already ground-truthed as the real player HP bar
+     * (`project_health_item_investigation`) -- draws this buffer's
+     * contents directly via the confirmed `Font_EstileSmall` text
+     * primitive as part of its own draw call. This is the real
+     * script-facing "set the HP gauge's text label" call -- plausibly
+     * used for the boss-fight HUD variant (mode `2`, already confirmed
+     * to swap `hud_ah` for a distinct gauge slot) to show a boss name
+     * alongside its health bar (e.g. "Ramirez," "Adam," etc.), though
+     * not confirmed by any specific string this pass. 44 real corpus
+     * call sites across 44 different scripts (1:1). Ground-truthed via
+     * FUN_8c028600/FUN_8c07d1e8/FUN_8c07d808. This port's HUD has no
+     * per-gauge text-label concept, so pop the ref to keep the stack
+     * balanced (previous stub already did this correctly -- label-
+     * only fix). */
+    asb_pop_ref(s);
+}
 
 static void api_444(asb_script_t *s)   /* [444] FUN_8c02861e  init_quickselect_menu -- was mislabeled "dialog_op" */
 {

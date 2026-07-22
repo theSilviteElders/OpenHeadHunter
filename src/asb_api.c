@@ -998,14 +998,27 @@ static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec  set_object_orienta
     asb_pop_int(s);
 }
 
-static void api_020(asb_script_t *s)   /* [ 20] FUN_8c021754 */
+static void api_020(asb_script_t *s)   /* [ 20] FUN_8c021754  get_object_transform_squared (tentative) */
 {
-    /* DC: pops 4 by-ref slots (3 value refs + 1 object-ish ref);
-     * forwards them to FUN_8c09a43c(...,obj+8,obj) then squares each of
-     * the 3 resulting values in place — reads like a per-axis squared-
-     * distance/offset computation. Same debris-scatter call chain as
-     * API[17]-[19] (todo.md HP investigation Follow-up 10/13), not
-     * traced further. Correct pop shape already. */
+    /* DC: pops 4 by-ref slots (3 value output refs + 1 object ref);
+     * forwards them to **FUN_8c09a43c(out3,out2,out1,obj+8,obj)** --
+     * the identical `obj+8` transform sub-struct base `API[18]`/
+     * `set_object_position` and `API[19]`/`set_object_orientation_
+     * basis` above already write into -- then squares each of the 3
+     * output values in place. Reads as the **getter counterpart** to
+     * those 2 setters: retrieves 3 values from the object's transform
+     * (position or orientation-basis components, not disambiguated)
+     * and returns their squares -- plausibly for a squared-distance/
+     * squared-offset comparison the caller does without an expensive
+     * sqrt, a pattern already confirmed elsewhere in this corpus (the
+     * danger-marker proximity check, `API[181]`'s writeup). Same
+     * debris-scatter call-site context as `API[17]`-`[19]` (`todo.md`
+     * HP investigation Follow-up 10/13), now framed correctly as a
+     * generic transform getter rather than debris-specific. 36 real
+     * corpus call sites across 36 different scripts (1:1). Ground-
+     * truthed via FUN_8c021754/FUN_8c09a43c (structure, not full
+     * field-by-field math). No such object-transform system exists on
+     * this port, so pop shape was already correct (label-only fix). */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
@@ -7426,8 +7439,23 @@ static void api_421(asb_script_t *s)   /* [421] FUN_8c027ff0  set_radar_display_
     asb_pop_float(s);
 }
 
-static void api_422(asb_script_t *s)   /* [422] FUN_8c028050 */
+static void api_422(asb_script_t *s)   /* [422] FUN_8c028050  add_radar_named_target (tentative) */
 {
+    /* DC: pops (int, ref, int, float, float) and forwards to
+     * **FUN_8c0b12e8** -- confirmed part of the same `radar_jack` HUD
+     * cluster as `API[416]`-`[421]` above: claims a new slot in the
+     * `_DAT_8c25bf48`-counted, `0x28`-byte-stride pool that cluster's
+     * own reset function (`FUN_8c0b1434`) also zeroes, writing the
+     * popped ref/2 ints/2 floats into fields alongside a hardcoded
+     * "active" flag (`=1`). Reads as "register a new named target on
+     * the radar HUD" -- a 2nd registration path alongside `API[417]`/
+     * `add_radar_blip` (which registers by raw object handle rather
+     * than an explicit name+position). 37 real corpus call sites
+     * across 28 scripts. Ground-truthed via FUN_8c028050/FUN_8c0b12e8;
+     * see API[412]'s radar-HUD writeup (`todo.md`'s "HUD" row) for the
+     * full cluster. No radar HUD exists on this port, so pop the 5
+     * values to keep the stack balanced (previous stub already did
+     * this correctly -- label-only fix). */
     asb_pop_int(s); asb_pop_ref(s); asb_pop_int(s);
     asb_pop_float(s); asb_pop_float(s);
 }

@@ -945,15 +945,25 @@ static void api_017(asb_script_t *s)   /* [ 17] FUN_8c02169c  get_object_positio
     asb_pop_int(s);
 }
 
-static void api_018(asb_script_t *s)   /* [ 18] FUN_8c02164c */
+static void api_018(asb_script_t *s)   /* [ 18] FUN_8c02164c  set_object_position */
 {
-    /* DC: pops 3 floats + 1 by-ref slot; forwards the 3 floats into
-     * FUN_8c011130(obj+8, ..., obj) — an untraced but pervasive vector-
-     * store utility seen throughout this codebase. Part of the same
-     * destructible-crate debris-scatter call chain as API[17]/[19]/[20]
-     * above/below (todo.md HP investigation Follow-up 10/13); exact
-     * role (likely a velocity/direction set) not confirmed further.
-     * Correct pop shape already. */
+    /* DC: pops (x, y, z, object_ref); forwards the 3 floats into
+     * **FUN_8c011130** -- now traced (was "untraced" in an earlier
+     * pass): a trivial vector-store utility, `base[0xc]=v[0]`,
+     * `base[0x1c]=v[1]`, `base[0x2c]=v[2]`, called here with
+     * `base=obj+8`. Since `(obj+8)+0xc = obj+0x14`, `(obj+8)+0x1c =
+     * obj+0x24`, `(obj+8)+0x2c = obj+0x34` -- **these are the exact 3
+     * fields `API[17]`/`get_object_position` above reads** -- this is
+     * unambiguously that getter's direct write counterpart,
+     * `set_object_position(x,y,z,obj)`, not merely a debris-scatter
+     * velocity setter as the earlier "destructible-crate" framing
+     * guessed from limited call-site context (that framing isn't
+     * wrong that debris-scatter code is *a* caller, just incomplete
+     * about the function's general purpose). 57 real corpus call
+     * sites across 49 scripts. Ground-truthed via FUN_8c02164c/
+     * FUN_8c011130; see API[17] above for the shared position-field
+     * writeup. No such object-transform system exists on this port,
+     * so pop shape was already correct (label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);

@@ -4012,15 +4012,35 @@ static void api_201(asb_script_t *s)   /* [201] FUN_8c024928 */
     asb_push_int(s, 0);
 }
 
-static void api_202(asb_script_t *s)   /* [202] FUN_8c024948 */
+static void api_202(asb_script_t *s)   /* [202] set_enemy_ai_override_flag (tentative, corrected) — FUN_8c024948 */
 {
-    /* DC: pops (value, slot_index 0-3, enemy_ref) and writes value into
-     * one of 4 consecutive enemy-record slots (enemy+0x4d14/0x4d18/
-     * 0x4d1c/0x4d20) — likely a small per-difficulty or per-faction stat
-     * array. Ground-truthed via FUN_8c024948. No per-enemy AI record is
-     * modeled on this port, so pop the 3 values to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): the
+     * earlier "likely a small per-difficulty or per-faction stat array"
+     * guess is superseded — traced all 4 slot offsets against their real
+     * consumers and they are NOT a parallel stat array, they're 4
+     * independent boolean/override gates each read by a DIFFERENT piece
+     * of per-frame enemy-AI update code (enemy struct stride `0x4d3c`,
+     * confirmed via `FUN_8c067c94` against the confirmed live-enemy
+     * table `DAT_8c14b0bc`): `enemy+0x4d14` is checked at the very top
+     * of the large per-frame combat/targeting updater `FUN_8c05b28c` —
+     * when set, that enemy's ENTIRE update body is skipped this frame
+     * ("AI frozen" flag); `enemy+0x4d18` gates a velocity-decay/reset
+     * step in 2 movement functions (`FUN_8c05b70a`/`FUN_8c05b1f4`,
+     * alongside an unrelated global `DAT_8c14ada8`); `enemy+0x4d1c` and
+     * `enemy+0x4d20` both gate parts of the aim/targeting function
+     * `FUN_8c0ddda4` (a predictive lead-shot calculation using the
+     * confirmed delta-time global `DAT_8c147b38`). Reads as a generic
+     * "set enemy AI override flag #N" setter used to freeze/unfreeze or
+     * restrict enemy behavior during a scripted sequence — fits the
+     * corpus data extremely well: all 13 real call sites are
+     * concentrated in a SINGLE script, `S01_04_MOVIE.ASB` (the confirmed
+     * VR-training/movie level), exactly what a script would do to
+     * freeze then selectively re-enable movement/aim for staged/
+     * choreographed enemies during a cutscene-driven training sequence.
+     * Ground-truthed via FUN_8c024948/FUN_8c05b28c/FUN_8c05b70a/
+     * FUN_8c0ddda4/FUN_8c067c94. No per-enemy AI record is modeled on
+     * this port, so pop the 3 values to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -6801,11 +6821,37 @@ static void api_363(asb_script_t *s)   /* [363] FUN_8c027508 */
     asb_pop_int(s);
 }
 
-static void api_364(asb_script_t *s)   /* [364] FUN_8c02753c */
+static void api_364(asb_script_t *s)   /* [364] set_audio_stream_fade (tentative, corrected) — FUN_8c02753c -> FUN_8c02e4f8 -> FUN_8c02b8b8 -> FUN_8c02b804 */
 {
-    /* DC: pops 1 float then 1 int (2 total — same undercount fix as
-     * API[363] above), forwards both to FUN_8c02e4f8 (same VMU save-
-     * state cluster). Ground-truthed via FUN_8c02753c. */
+    /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3):
+     * resolves the flagged open question from this session's API[353]
+     * cluster correction (todo.md: "API[362]-[364] ... not re-checked
+     * this pass") -- re-traced end to end and API[364] IS part of the
+     * same ADX/ADPCM audio-streaming subsystem, not VMU. Pops 1 float
+     * (target value) then 1 int (channel index), forwards through
+     * FUN_8c02e4f8 -> FUN_8c02b8b8, which writes `value` into a
+     * per-channel fade-target table @ `0x8c1f5284` and calls
+     * FUN_8c02b804(old_value, index) -- the same FUN_8c02b804 already
+     * confirmed this session as part of the API[356] cluster. It
+     * recomputes a crossfade weight against the confirmed per-frame
+     * master-fade double-buffer (`DAT_8c148710`/`DAT_8c14870c`),
+     * converts to an ADX attenuation clamped at the classic CRI-ADX
+     * "silence floor" `-0x3c0` (-960, 0.1dB units), and — only if the
+     * confirmed per-slot decoder-handle table @ `0x8c18af28` has a live
+     * handle for that channel — calls `FUN_8c158f1a(handle, atten)`
+     * (an `0x8c158xxx`/`0x8c159xxx`-range ADXT-library call, the same
+     * numeric cluster as the other confirmed ADXT primitives). The
+     * subsystem's own init function (`FUN_8c02b6a0`) literally calls
+     * `r10_libsofdec_a__ADXT_Init()` and sets the confirmed streaming-
+     * ready flag `DAT_8c148704=1` -- unambiguous confirmation this is
+     * Sega/CRI's libsofdec ADXT streaming middleware. Ground-truthed via
+     * FUN_8c02753c/FUN_8c02e4f8/FUN_8c02b8b8/FUN_8c02b804/FUN_8c02b6a0;
+     * see API[353] above for the wider cluster correction. `API[362]`/
+     * `[363]` were NOT re-checked this pass — still flagged, don't
+     * assume VMU or audio for them without re-tracing. No ADX audio-
+     * streaming system exists on this port, so pop the 2 values to keep
+     * the stack balanced (previous stub already did this correctly —
+     * label-only fix). */
     asb_pop_float(s);
     asb_pop_int(s);
 }
@@ -10405,8 +10451,28 @@ void asb_room_check_triggers(const float pos[3])
     }
 }
 
-static void api_568(asb_script_t *s)   /* [568] FUN_8c02a0d8 */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_568(asb_script_t *s)   /* [568] replace_room(new_room_id, old_room_id) (tentative) — FUN_8c02a0d8 -> FUN_8c06f068 */
+{
+    /* DC: pops 2 ints (A, B — VM order means A=first script-pushed arg,
+     * B=second), forwards to FUN_8c06f068(B, A), which calls
+     * `FUN_8c06f020(A)` ("disable_room": sets the confirmed room
+     * "manually-disabled" bank `0xbe` for room A, and if A is the
+     * current room — `DAT_8c14b40c` — deactivates it via the confirmed
+     * `FUN_8c06ed68(0)`) followed by `FUN_8c06e800(B)` — **the exact
+     * function `API[572]`/`unlock_room` above wraps**. Reads as a paired
+     * room-replacement/transition call: disable room A (kicking the
+     * player out if currently in it), then unlock room B. The "new vs
+     * old" argument-order framing is inference from the disable-then-
+     * unlock sequencing, not confirmed by a string. 13 real corpus call
+     * sites across 6 scripts, e.g. S22_GS_AS.ASB (Gas Station level) —
+     * fits swapping which service-bay/room is active as the level
+     * progresses. Ground-truthed via FUN_8c02a0d8/FUN_8c06f068/
+     * FUN_8c06f020; see API[572] above for the shared unlock half. No
+     * such room system exists on this port, so the existing 2x
+     * asb_pop_int shape is already correct (label-only fix). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
 
 static void api_569(asb_script_t *s)   /* [569] configure_room_extra(room_id, val1, val2) (tentative) — FUN_8c02a108 -> FUN_8c06f594 */
 {
@@ -10446,8 +10512,32 @@ static void api_571(asb_script_t *s)   /* [571] set_room_extra_field_47c(room_id
     asb_pop_int(s);
 }
 
-static void api_572(asb_script_t *s)   /* [572] FUN_8c02a1a4 */
-{ asb_pop_int(s); }
+static void api_572(asb_script_t *s)   /* [572] unlock_room (tentative) — FUN_8c02a1a4 -> FUN_8c06e800 */
+{
+    /* DC: pops 1 int (room_id), forwards to FUN_8c06e800, which closes a
+     * gap this project's own room/zone-system comment block (near
+     * API[563]-[567]) had flagged as "not traced": checks bank `0xbe`
+     * (a room "manually-disabled" override, via the confirmed generic
+     * bitfield getter `FUN_8c07100c`) and, if clear, **sets** bank
+     * `0xbf` (a room "unlocked" latch, via the confirmed generic
+     * bitfield setter `FUN_8c070f98`) for `room_id`, then sets
+     * `DAT_8c14b414 = 0xffffffff`. That global is the confirmed dirty-
+     * check cache the per-frame room-auto-transition scanner
+     * (`FUN_8c06f084`) compares against the player's current grid-cell
+     * classification (`DAT_8c14d794`) to decide whether to re-scan room
+     * trigger points — `0xffffffff` is the same "force a re-scan next
+     * frame" sentinel the confirmed `reset_room_system`/`API[564]`
+     * (`FUN_8c06e844`) also writes. Net effect: unlocking a room
+     * immediately makes the auto-transition system re-check whether the
+     * player is already standing in its trigger zone. 19 real corpus
+     * call sites across 12 scripts, e.g. LICENCE_A03.ASB — fits each
+     * license-test stage unlocking the next. Ground-truthed via
+     * FUN_8c02a1a4/FUN_8c06e800/FUN_8c06f084/FUN_8c06e844. No such room
+     * system exists on this port, so pop the value to keep the stack
+     * balanced (previous stub already did this correctly — label-only
+     * fix). */
+    asb_pop_int(s);
+}
 
 static void api_573(asb_script_t *s)   /* [573] FUN_8c02a1cc */
 { asb_pop_int(s); asb_pop_int(s); }
@@ -10740,11 +10830,71 @@ static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  ramirez_spiders_di
     asb_pop_int(s);
 }
 
-static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0 */
-{ asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_push_ref(s, NULL); }
+static void api_591(asb_script_t *s)   /* [591] create_radio_message (tentative) — FUN_8c02a8a0 -> FUN_8c0b38a4 */
+{
+    /* DC: pops (int, int, ref=text), pushes a ref. MAJOR new finding: a
+     * previously-uncatalogued "radio message" subsystem, tying together
+     * 3 already-confirmed systems. FUN_8c0b38a4 allocates a 20-byte
+     * record from the generic scratch arena (`FUN_8c09bf34`, whose
+     * overflow guard prints the real verbatim string "ERROR: A
+     * 'MemoryBlock' is too small!"), then (one-time lazy init, gated on
+     * dedicated globals, independent of args): resolves and spawns 2
+     * persistent off-world placeholder actors via the confirmed generic
+     * object constructor `FUN_8c09934a` (API[14]'s target) using real
+     * verbatim resource names `"VMSCALL\"+"VM_temp_angela"` and
+     * `"VMSCALL\"+"VM_temp_hawke"`, registering both into the confirmed
+     * global object array (`&DAT_8c270df8`); also caches a "radio link
+     * beep" SFX id via the confirmed menu-SFX resolver `FUN_8c02c58e`
+     * (real string "Menu\RadioLinkBeep") -- no reader of that cached id
+     * was found within this trace's radius, so its actual play-trigger
+     * site is unconfirmed. Then allocates a subtitle-track head node for
+     * the popped text via the confirmed `.TXT` subtitle-track allocator
+     * `FUN_8c0e3d6c` (API[597]'s target) into `record+4`, duplicates the
+     * text itself into `record+8` via the confirmed strcpy helper
+     * (API[418]'s target), and stores the other 2 popped ints at
+     * `record+0xc`/`+0x10`. Pushes the record pointer. Reads as
+     * "queue a one-shot radio message" -- creates the subtitle+text
+     * payload and lazily ensures the Angela/Hawke placeholder speaker
+     * actors exist; `API[592]` below is the play/consume counterpart.
+     * 12 real corpus call sites, e.g. ANGELA_F1_AS.ASB. Ground-truthed
+     * via FUN_8c02a8a0/FUN_8c0b38a4/FUN_8c09bf34/FUN_8c09934a/
+     * FUN_8c0e3d6c/FUN_8c02c58e. No such radio-message system exists on
+     * this port, so the existing pop/push shape is already correct
+     * (label-only fix). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_ref(s);
+    asb_push_ref(s, NULL);
+}
 
-static void api_592(asb_script_t *s)   /* [592] FUN_8c02a8ec */
-{ asb_pop_int(s); }
+static void api_592(asb_script_t *s)   /* [592] play_radio_message (tentative) — FUN_8c02a8ec -> FUN_8c0b3a68 */
+{
+    /* DC: pops 1 int (the record handle API[591] above returns),
+     * forwards to FUN_8c0b3a68, the play/consume counterpart:
+     * `FUN_8c0b3ca4(record+8)` (the message's duplicated text pointer)
+     * hardcodes **channel index 3** of the same confirmed ADX-streaming
+     * `handle_table`/`0x8c18af28` cluster this session already ground-
+     * truthed for `API[364]` above — (re)prepares that channel and sets
+     * its volume to 1.0, strongly suggesting channel 3 of the 4-slot
+     * table is a reserved "voice/dialogue" channel, distinct from
+     * channels 0-2. Then releases the record's subtitle-track node via
+     * the confirmed free routine `FUN_8c0e3dc8` (API[598]'s target), and
+     * runs on-screen text/HUD presentation setup (a fixed font handle,
+     * position/scale from the confirmed per-frame delta-time globals,
+     * a fixed color) followed by a confirmed 30-frame timed-effect
+     * trigger (`FUN_8c073870(0x1e)`). Reads as "display this radio
+     * message's subtitle text for ~30 frames while starting ADX voice
+     * playback on the dedicated channel" -- a scripted "radio chatter"
+     * feature. Which of the 2 lazily-spawned Angela/Hawke actors
+     * "speaks" for a given call wasn't determined within this trace's
+     * radius. 12 real corpus call sites, e.g. ANGELA_F1_AS.ASB. Ground-
+     * truthed via FUN_8c02a8ec/FUN_8c0b3a68/FUN_8c0b3ca4/FUN_8c0e3dc8;
+     * see API[591] above for the create half and API[364] for the
+     * shared ADX-channel cluster. No such system exists on this port,
+     * so pop the value to keep the stack balanced (previous stub
+     * already did this correctly — label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_593(asb_script_t *s)   /* [593] init_title_screen -- was mislabeled "trigger_op" (was already the right function, just not fully traced) */
 {

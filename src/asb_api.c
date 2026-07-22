@@ -4690,7 +4690,7 @@ static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0 */
     asb_pop_float(s);
 }
 
-static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c */
+static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c  set_player_visible_flag (tentative) */
 {
     /* DC: confirmed genuine no-op in terms of VM operands — takes none
      * (void void) — sets a byte flag on the confirmed player-object
@@ -4701,7 +4701,7 @@ static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c */
     (void)s;
 }
 
-static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e */
+static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visible_flag (tentative) */
 {
     /* DC: takes no VM operand — sets _DAT_8c2e1a38+3 = 0, the disable
      * counterpart to API[257] above. Ground-truthed via FUN_8c025d1e.
@@ -5838,8 +5838,35 @@ static void api_337(asb_script_t *s)   /* [337] FUN_8c0271b4 */
     asb_pop_float(s);
 }
 
-static void api_338(asb_script_t *s)   /* [338] FUN_8c026eb8 */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_338(asb_script_t *s)   /* [338] FUN_8c026eb8  trigger_flag_gated_transition (tentative) */
+{
+    /* DC: pops (duration_frames, id), scales `duration_frames` by the
+     * confirmed per-frame delta-time globals (`DAT_8c147b38`/`_3c`,
+     * the exact fields this project's core frame-timing updater,
+     * `FUN_8c016df8`, writes), then forwards `(id, scaled_duration)`
+     * to **FUN_8c0552c0**: resolves `id` to a record via `FUN_8c055508`
+     * (early-out if a byte flag at `+3` is already set -- "already
+     * triggered, skip"), then checks the confirmed **per-level flag-
+     * bank primitive** (`FUN_8c094d98`+`FUN_8c07100c`, bank `0` -- the
+     * exact mechanism `API[342]`/`get_level_flag_bank0` above exposes
+     * to scripts) and, if that flag is set, **clears it** (via the
+     * confirmed flag-clear primitive, `FUN_8c070f98`) and arms a one-
+     * shot animated transition on the record: clamps duration to `>=1`
+     * frame, sets the "in progress" flag (`+3=1`), and (if a 2nd gate
+     * byte at `+2` is clear) computes a per-frame interpolation rate
+     * from the difference of 2 stored `short` fields (`+8`-`+6`)
+     * divided by the duration. Reads as "trigger a one-time, flag-
+     * gated animated value transition for record `id`" -- plausibly a
+     * license/mission-progress counter animation, given the tie to the
+     * same per-level-flag mechanism this project's difficulty-tier/
+     * unlock-progression investigation already connects to story/
+     * unlock state. 58 real corpus call sites across 19 scripts.
+     * Ground-truthed via FUN_8c026eb8/FUN_8c0552c0/FUN_8c094d98/
+     * FUN_8c07100c. No such system exists on this port, so pop the 2
+     * values to keep the stack balanced (previous stub already did
+     * this correctly -- label-only fix). */
+    asb_pop_int(s); asb_pop_int(s);
+}
 
 static void api_339(asb_script_t *s)   /* [339] FUN_8c026f04 */
 {

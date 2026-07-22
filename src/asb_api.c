@@ -2379,12 +2379,29 @@ static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0  set_pedestrian_typ
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_107(asb_script_t *s)   /* [107] FUN_8c0231e0 */
+static void api_107(asb_script_t *s)   /* [107] set_crowd_path (tentative) — FUN_8c0231e0 -> FUN_8c03ab34 (now traced) */
 {
-    /* DC: pops 1 float + 1 ref, forwards them to an untraced
-     * FUN_8c03ab34, no return value. Ground-truthed via FUN_8c0231e0.
-     * Pop the correct shape (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
+    /* DC: pops 1 float + 1 ref, forwards them to FUN_8c03ab34
+     * (previously untraced), which loops every entry of the confirmed
+     * pedestrian-crowd live-NPC table (`_DAT_8c2070c0` count /
+     * `0x128`-byte-stride array @ `0x8c20599c` -- the exact table
+     * API[103]/`init_pedestrian_crowd`'s own comment already documents)
+     * and calls FUN_8c0c69dc on each one. FUN_8c0c69dc itself scans a
+     * SEPARATE named-path table (`DAT_8c151cb4`, `0x7c`-byte stride,
+     * entries keyed by a `char*` name compared via the confirmed
+     * case-insensitive string-compare `FUN_8c0dd3a4`); on a name match,
+     * writes into the NPC struct: `+0x1c4=1.0` (float, plausibly a
+     * speed/scale reset) and re-targets its movement-pointer field
+     * (`+0x1b0`) at the matched path-table entry. Reads as a bulk
+     * "reroute every currently-active pedestrian onto a named path"
+     * call. Exact role of the popped float (destination field
+     * ambiguous under the usual FPSCR-paired-single decompiler noise)
+     * not confidently pinned down -- flagged tentative. 18 real corpus
+     * call sites across 12 scripts, e.g. S14_FA.ASB. Ground-truthed via
+     * FUN_8c0231e0/FUN_8c03ab34/FUN_8c0c69dc; see API[103] above for the
+     * shared crowd-table writeup. No pedestrian-crowd system exists on
+     * this port, so pop the 2 values to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_float(s);
     asb_pop_ref(s);
 }
@@ -3056,12 +3073,29 @@ static void api_149(asb_script_t *s)   /* [149] cancel_camera_transition_queue �
     (void)s;
 }
 
-static void api_150(asb_script_t *s)   /* [150] FUN_8c023ad8 */
+static void api_150(asb_script_t *s)   /* [150] set_camera_track_target (tentative) — FUN_8c023ad8 -> FUN_8c037d68 (now traced) */
 {
-    /* DC: pops 3 floats, forwards them to an untraced FUN_8c037d68, no
-     * return value. Ground-truthed via FUN_8c023ad8. Pop the correct
-     * count (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 3 floats, forwards them to FUN_8c037d68 (previously
+     * untraced) -- a trivial setter: `DAT_8c14885c=x; DAT_8c148860=y;
+     * DAT_8c148864=z;`. These are the exact "camera-parameter-cluster
+     * globals" API[151]/`update_camera_tracking`'s own comment already
+     * cites (`DAT_8c148860`/`DAT_8c148864`/`DAT_8c148848`) -- confirmed
+     * by tracing `FUN_8c0339e4`/`FUN_8c033d9c` (API[151]'s callee and a
+     * related camera-math function), both of which READ this exact
+     * global trio as a 3-float target point, blend it against the
+     * confirmed player-object handle (`_DAT_8c2e1a38`), and write the
+     * smoothed result into the camera's `+0x118`/`+0x11c` fields --
+     * exactly the fields API[151]'s writeup already describes. Reads as
+     * the setter half of the camera auto-tracking pair API[151] already
+     * documents as the updater/blend half: this stashes the raw target
+     * point, API[151] smooths the camera toward it each tick. 12 real
+     * corpus call sites, e.g. LICENCE_A04.ASB (bike-race license test
+     * scripts) -- fits a scripted camera-follow-target setup for a
+     * driving test course. Ground-truthed via FUN_8c023ad8/FUN_8c037d68/
+     * FUN_8c0339e4; see API[151] below for the shared cluster. No such
+     * camera-tracking system exists on this port, so pop the 3 values to
+     * keep the stack balanced (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
@@ -4178,8 +4212,43 @@ static void api_215(asb_script_t *s)   /* [215] FUN_8c024d00  init_bike_vehicle 
     asb_pop_int(s);
 }
 
-static void api_216(asb_script_t *s)   /* [216] FUN_8c024d28 */
+static void api_216(asb_script_t *s)   /* [216] add_track_attach_node_type0 (tentative) — FUN_8c024d28 -> FUN_8c0e6768 -> FUN_8c0e6650 */
 {
+    /* DC: pops (int, int, float, float, float, int) — byte-for-byte
+     * structurally identical wrapper to API[217] below, differing only
+     * in which sibling helper it calls at the end (FUN_8c0e6768 here vs
+     * FUN_8c0e67a8 there). Both forward to FUN_8c0e6650(container_obj),
+     * a fixed 0x24-byte pool-allocator that appends a new node onto an
+     * intrusive linked list rooted at the container object's `+0x1bc`
+     * field; the only difference between the 2 siblings is the node's
+     * leading type tag (`*puVar1 = 0` here, `=1` for API[217]) — 2
+     * distinct attachment-node "kinds" on the same per-object list.
+     * `FUN_8c0e6650`/`_6768`/`_67a8` have NO other callers anywhere in
+     * the binary besides these 2 ASB opcodes — this list system is
+     * exclusively ASB-driven. Confirmed maintenance code
+     * (`FUN_8c0e69a8`) walks the confirmed global object array
+     * (`_DAT_8c270df8`/`_dfc`) and auto-frees every node on a
+     * destroyed/pending-removal object's list — real cleanup-on-despawn
+     * behavior. A 3rd sibling node type (`2`, NOT created by API[216]/
+     * [217]) is created by different, currently-unlabeled functions and
+     * ties into the confirmed live-enemy table via `FUN_8c05b92a`
+     * (API[26]'s target) on removal — evidence the same generic list
+     * machinery is reused for at least one clearly different purpose
+     * elsewhere in the engine, so don't assume type 0/1 share type 2's
+     * semantics. Positionally sits in a tight vehicle/bike cluster
+     * (API[211]-[215] camera-FOV/bike-init, then 216/217, then
+     * API[218]/`load_collision_resource`), and corpus data corroborates
+     * this: API[216] concentrates in `S22_GS_AS.ASB`, API[217] in its
+     * companion `S22_GS.ASB` (Gas Station level) — plausibly course/
+     * checkpoint markers attached to an active vehicle/track object, but
+     * this is INFERENCE, not confirmed by any string literal (none found
+     * in this chain) — the exact destination of the 3 popped floats is
+     * also not confirmed (the node-finalize step calls `FUN_8c123e20`,
+     * an unresolved indirect-jump-table call in the decompile). 16 real
+     * corpus call sites across 4 scripts. Ground-truthed via
+     * FUN_8c024d28/FUN_8c0e6768/FUN_8c0e6650/FUN_8c0e69a8. No such
+     * attachment-node system exists on this port, so the existing pop
+     * shape is already correct (label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_float(s);
@@ -4188,8 +4257,15 @@ static void api_216(asb_script_t *s)   /* [216] FUN_8c024d28 */
     asb_pop_int(s);
 }
 
-static void api_217(asb_script_t *s)   /* [217] FUN_8c024d88 */
+static void api_217(asb_script_t *s)   /* [217] add_track_attach_node_type1 (tentative) — FUN_8c024d88 -> FUN_8c0e67a8 -> FUN_8c0e6650 */
 {
+    /* DC: identical shape/mechanism to API[216] above, just the sibling
+     * node-type-1 variant (`*puVar1 = 1`). 17 real corpus call sites
+     * across 4 scripts, e.g. S22_GS.ASB (Gas Station level). See
+     * API[216] above for the full shared-subsystem writeup. Ground-
+     * truthed via FUN_8c024d88/FUN_8c0e67a8/FUN_8c0e6650. No such
+     * attachment-node system exists on this port, so the existing pop
+     * shape is already correct (label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_float(s);
@@ -5686,8 +5762,30 @@ static void api_308(asb_script_t *s)   /* [308] FUN_8c026ac0 */
     asb_push_int(s, 0);
 }
 
-static void api_309(asb_script_t *s)   /* [309] FUN_8c026af4 */
-{ asb_pop_int(s); asb_pop_int(s); asb_push_ref(s, NULL); }
+static void api_309(asb_script_t *s)   /* [309] check_resource_limit(resource_id, amount) -> bool (tentative) — FUN_8c026af4 -> FUN_8c08f980 */
+{
+    /* DC: pops 2 ints (amount, resource_id — same order convention as
+     * the confirmed siblings API[311]/[312]), forwards to FUN_8c08f980,
+     * which linearly scans the confirmed general 256-entry resource-cap
+     * table (`_DAT_8c246340`, the same table API[311]/`add_resource`,
+     * API[312]/`consume_resource`, and API[313]/`get_resource_limit` all
+     * operate on) for a matching id, returning `1` if `amount <=
+     * entry.cap` (else `0`; also `0` if not found). Positionally sits
+     * immediately before API[310]/`get_resource_starting_overflow` and
+     * the rest of the resource-limit cluster (311-313, 319) in the
+     * dispatch table — strong structural confirmation. Pushes 1 int
+     * (bool), not a ref — the previous stub's `asb_push_ref(s, NULL)`
+     * had no basis in the decompile (same class of bug as the
+     * API[397]/[399] stack-shape fixes), corrected here. 18 real corpus
+     * call sites across 12 scripts, e.g. `ANGELA_F1_AS.ASB`. Ground-
+     * truthed via FUN_8c026af4/FUN_8c08f980; see API[311] above for the
+     * shared table writeup. No resource-inventory system exists on this
+     * port, so pop the 2 values and push a 0 sentinel to match the
+     * corrected shape. */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
+}
 
 static void api_310(asb_script_t *s)   /* [310] get_resource_starting_overflow(resource_id) (tentative) — FUN_8c026b30 -> FUN_8c08f886 */
 {
@@ -6292,14 +6390,29 @@ static void api_345(asb_script_t *s)   /* [345] FUN_8c027060  get_transition_rec
     asb_push_int(s, 0);
 }
 
-static void api_346(asb_script_t *s)   /* [346] FUN_8c0271fc */
+static void api_346(asb_script_t *s)   /* [346] set_indicator_value (tentative) — FUN_8c0271fc -> FUN_8c0822cc */
 {
-    /* DC: pops 4 ints, forwards them to FUN_8c0822cc — the already-
-     * documented HUD text-indicator system (118 IDs, 8 concurrent text-
-     * buffer slots). Ground-truthed via FUN_8c0271fc. No HUD indicator
-     * system exists on this port, so pop the 4 values to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 4 ints (FIFO: id, param2, param3, mode — last-popped
+     * `mode` was the first ASB-pushed arg), forwards to FUN_8c0822cc —
+     * the already-documented HUD text-indicator system (118 IDs, 8
+     * concurrent 0x3c-byte slots, bounds-checked with the real error
+     * string "Indicator was out of range" and slot-overflow string
+     * "Reached max amount of visible in..." — the exact same 2 strings
+     * and slot count already confirmed via sibling API[347]/
+     * set_indicator_visible). New detail this pass: the `mode` argument
+     * selects the indicator's live text SOURCE — mode `0` clears/formats
+     * a fixed static buffer; any other mode indexes a small table at
+     * `DAT_8c2e2f0c` (by `mode`) to pick a dynamic data source/format
+     * template for the slot's text (that table isn't independently
+     * documented elsewhere yet — a lead for a future pass, referenced
+     * from `FUN_8c030e92`/`FUN_8c04da98`/`FUN_8c07b670`/`_75e`/`_7f8`/
+     * `FUN_8c082588`/`FUN_8c09346c`/`FUN_8c118b40`). Reads as the HUD
+     * indicator's content-setter, sibling to API[347]'s show/hide-only
+     * toggle. Ground-truthed via FUN_8c0271fc/FUN_8c0822cc; see API[347]
+     * below for the shared error-string/slot-count confirmation. No HUD
+     * indicator system exists on this port, so pop the 4 values to keep
+     * the stack balanced (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);

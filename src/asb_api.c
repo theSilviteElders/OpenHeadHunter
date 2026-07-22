@@ -660,14 +660,55 @@ void asb_register_enemy_model(const char *path)
 /* API stub implementations                                           */
 /* ------------------------------------------------------------------ */
 
-static void api_000(asb_script_t *s)   /* [  0] FUN_8c021dd0 */
+static void api_000(asb_script_t *s)   /* [  0] FUN_8c021dd0  queue_timed_script_value (tentative) */
 {
+    /* DC: pops 2 ints, forwards (plus the calling script's own context
+     * pointer) to FUN_8c0cee28, which appends a `0xc`-byte record --
+     * `{value, 0, duration}` -- to a small growable queue living
+     * directly on the script's own instance record, at `+0x28`
+     * (count) / `+0x2c` (array). Capacity checks out against the
+     * confirmed `0xf8`-byte script-instance struct size
+     * ([[project-load-script-discovery]]/`todo.md`'s `API[160]`
+     * writeup: `0x2c + 17*0xc = 0xf4`, fits with a few bytes to spare)
+     * -- i.e. a real, small (~17-entry) **per-script scheduled/timed
+     * event queue**, not a generic global list. **151 real corpus call
+     * sites across 66 scripts** -- being `API[0]`, the very first
+     * table entry, this is plausibly one of the most fundamental
+     * script primitives (a "queue this value to happen in N frames"
+     * building block). No consumer of this queue was found in the
+     * decompiled corpus this pass (presumably read by a per-script
+     * tick this project hasn't traced yet) -- labeled tentative on
+     * that basis, though the append-side structure itself is solid.
+     * Ground-truthed via FUN_8c021dd0/FUN_8c0cee28; see API[1] below
+     * for the closely-related float variant. No such per-script queue
+     * exists on this port, so pop the 2 values to keep the stack
+     * balanced (previous stub already did this correctly -- label-
+     * only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
 
-static void api_001(asb_script_t *s)   /* [  1] FUN_8c021e04 */
+static void api_001(asb_script_t *s)   /* [  1] FUN_8c021e04  queue_timed_script_value_scaled (tentative) */
 {
+    /* DC: pops (float, int), forwards to FUN_8c0cee62 -- the float-
+     * flavored sibling of API[0]'s `FUN_8c0cee28` above, appending to
+     * the identical per-script `+0x28`/`+0x2c` timed-queue structure.
+     * Unlike API[0]'s plain passthrough, this variant computes its own
+     * "duration" field rather than taking it as a direct argument: it
+     * picks a base value of `0x32` (50) or `0x3c` (60) depending on
+     * `DAT_8c149f5c` -- the confirmed "cutscene playing" threshold-
+     * relax flag this project's danger-marker/alert-propagation
+     * investigation already ground-truthed (`todo.md`'s "Alert
+     * propagation between enemies" row) -- then scales it by the
+     * popped float. Reads as "queue a timed value whose duration is a
+     * multiple of a cutscene-aware base frame count (50 outside
+     * cutscenes, 60 during one)" -- plausibly a subtitle/notification-
+     * style timing helper. 101 real corpus call sites across 73
+     * scripts. Ground-truthed via FUN_8c021e04/FUN_8c0cee62; see
+     * API[0] above for the shared queue-structure writeup. No such
+     * per-script queue exists on this port, so pop the 2 values to
+     * keep the stack balanced (previous stub already did this
+     * correctly -- label-only fix). */
     asb_pop_float(s);
     asb_pop_int(s);
 }
@@ -699,8 +740,28 @@ static void api_003(asb_script_t *s)   /* [  3] FUN_8c021e84 */
 static void api_004(asb_script_t *s)   /* [  4] FUN_8c022038 */
 { asb_pop_int(s); asb_pop_ref(s); }
 
-static void api_005(asb_script_t *s)   /* [  5] FUN_8c022070 */
-{ asb_pop_int(s); asb_pop_ref(s); }
+static void api_005(asb_script_t *s)   /* [  5] FUN_8c022070  start_screen_fade (tentative) */
+{
+    /* DC: pops (duration, packed_argb_color) and forwards to
+     * FUN_8c070114(color, 1, duration) -- the literal `1` is hardcoded
+     * by this wrapper, not popped, selecting one of 2 internal
+     * interpolation branches. That function extracts an alpha byte
+     * from the color's top byte (`color >> 0x18`, defaulting to `0xff`
+     * if `0`), computes a frame-count ramp from `duration - 3`, and
+     * writes a small transition-state record (`_DAT_8c235928`/`_92c`/
+     * `_930`/`_934`/`_938`) plus a pointer to it (`DAT_8c0701d4`) --
+     * the shape of a real **screen fade/color-transition effect**
+     * (alpha ramp over N frames), though no per-frame consumer of that
+     * state was traced this pass to fully confirm it renders a
+     * full-screen overlay specifically (vs. some other color-ramped
+     * effect). 102 real corpus call sites across 52 scripts, plausible
+     * for a fade-to-color primitive used across many level
+     * transitions/cutscenes. Ground-truthed via FUN_8c022070/
+     * FUN_8c070114. No screen-fade system exists on this port, so pop
+     * the 2 values to keep the stack balanced (previous stub already
+     * did this correctly -- label-only fix). */
+    asb_pop_int(s); asb_pop_ref(s);
+}
 
 static void api_006(asb_script_t *s)   /* [  6] FUN_8c02119c */
 {

@@ -2860,8 +2860,31 @@ static void api_168(asb_script_t *s)   /* [168] remove_pooled_effect(handle) (te
     asb_pop_int(s);
 }
 
-static void api_169(asb_script_t *s)   /* [169] FUN_8c02418c */
-{ asb_pop_int(s); }
+static void api_169(asb_script_t *s)   /* [169] FUN_8c02418c  init_enemy_system */
+{
+    /* DC: pops 1 int (max enemy count), forwards to FUN_8c056c4c --
+     * unambiguously the real "Enemy_InitializeSystem" (matches this
+     * project's own already-recovered DC source error strings, "Too
+     * many enemies! Allocate more enemies with Enemy_InitializeSystem"/
+     * "No free enemy position. Increase number of enemies allocated in
+     * Enemy_InitializeSystem!"). Allocates the confirmed main enemy
+     * table (DAT_8c14b0bc, 0x4d3c-byte stride) plus the per-enemy
+     * "already-claimed-by" array (enemy+0x4bc8, the stun-recovery
+     * arbitration table this project separately ground-truthed) sized
+     * to the same count, sets the confirmed max-capacity global
+     * (DAT_8c14b0c8) and zeroes the live-count global (DAT_8c14b0cc).
+     * Also arms _DAT_8c2355a8 -- the exact one-shot "roster just went
+     * empty" gate this project's adaptive-music investigation already
+     * found (todo.md's "Streaming ambient / music loops" row) -- i.e.
+     * a real, confirmed cross-reference between 2 separate findings,
+     * not a coincidence. 38 real corpus call sites across 38 different
+     * scripts, confirming this is real, central, heavily-used level-
+     * init machinery, not an edge case. No enemy-roster system exists
+     * on this port, so pop the value to keep the stack balanced
+     * (previous stub already had the correct 1-int pop shape). Ground-
+     * truthed via FUN_8c02418c/FUN_8c056c4c. */
+    asb_pop_int(s);
+}
 
 static void api_170(asb_script_t *s)   /* [170] FUN_8c0241aa  scene_advance */
 {

@@ -2389,13 +2389,18 @@ static void api_107(asb_script_t *s)   /* [107] FUN_8c0231e0 */
     asb_pop_ref(s);
 }
 
-static void api_108(asb_script_t *s)   /* [108] FUN_8c023214 */
+static void api_108(asb_script_t *s)   /* [108] FUN_8c023214  spawn_skillpoint_hud_counter */
 {
     /* DC: takes no VM operand — forwards the calling script's own
      * pointer straight into FUN_8c049270, which cross-confirms the
      * already-documented HUD skill-point-counter spawn finding (no new
-     * info). Ground-truthed via FUN_8c023214. Correct empty shape
-     * already. */
+     * info): resolves and spawns the confirmed literal-named widgets
+     * "counter_skillpoint"/"counter_skillpoint_back" (both verbatim
+     * strings recovered from 1ST_READ.BIN's rodata). 17 real corpus call
+     * sites, 17 different scripts (1 per script — a one-time per-level
+     * spawn). Ground-truthed via FUN_8c023214/FUN_8c049270. Correct
+     * empty shape already (header name added for consistency, no
+     * behavior change). */
     (void)s;
 }
 
@@ -4853,8 +4858,27 @@ static void api_253(asb_script_t *s)   /* [253] FUN_8c025bac */
     asb_pop_int(s);
 }
 
-static void api_254(asb_script_t *s)   /* [254] FUN_8c025c40 */
+static void api_254(asb_script_t *s)   /* [254] set_subtitle_box_position (tentative) — FUN_8c025c40 */
 {
+    /* DC: pops 3 floats (x,y, + a 3rd unused/reserved by this variant),
+     * forwards to FUN_8c0ff994(0x8c2e1a14, buffer) — same subtitle-
+     * cluster player-context global as API[240]/[246]/[249]/[252]/[253]/
+     * [255]. Structural sibling of the immediately-following, already-
+     * documented API[255] (`FUN_8c0ffb94`): both mirror the popped (x,y)
+     * into the identical 3 buffered field-pairs on the subtitle-render
+     * struct and both read the same nested render-context chain into the
+     * confirmed text-render primitive `FUN_8c10b000`. The one concrete
+     * difference: API[255]'s callee first *eases* the current position
+     * toward the target via 3 calls to an interpolate-toward helper
+     * (`FUN_8c0a78f0`) before mirroring it; this API's callee
+     * (`FUN_8c0ff994`) mirrors the popped values directly with no easing
+     * step at all — i.e. this is the "snap/reset the subtitle box
+     * position immediately" variant, `API[255]` is the "ease toward a
+     * new position" variant. 13 real corpus call sites, e.g.
+     * `LEILA_OFFICE.ASB`. Ground-truthed via FUN_8c025c40/FUN_8c0ff994;
+     * see API[255] below for the shared cluster context. No subtitle
+     * system exists on this port, so the existing 3x asb_pop_float shape
+     * is already correct (label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
@@ -7786,15 +7810,39 @@ static void api_430(asb_script_t *s)   /* [430] FUN_8c028218  load_cutscene_acm 
     asb_push_ref(s, NULL);
 }
 
-static void api_431(asb_script_t *s)   /* [431] FUN_8c028258 */
+static void api_431(asb_script_t *s)   /* [431] resolve_cutscene_actors (tentative, corrected) — FUN_8c028258 */
 {
-    /* DC: takes no VM operand — forwards the calling script's own
-     * pointer into FUN_8c04a6d4, the confirmed real consumer of the
-     * per-room spawn-request queue (loops every room's queued spawn
-     * requests, resolving each against the player position or a named
-     * object type). Ground-truthed via FUN_8c028258 (todo.md's "Block 2
-     * deep pass, batch 6" find). No room/spawn-queue system exists on
-     * this port, so correct empty shape already. */
+    /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): the
+     * earlier "consumer of the per-room spawn-request queue" framing was
+     * a stale guess predating this project's own `.ACM` cutscene-format
+     * discovery (`API[430]`/`load_cutscene_acm`, `docs/formats.md`'s
+     * "ACM — CutScenes" section) -- re-traced FUN_8c04a6d4 fully and
+     * it's actually the **`.ACM` actor/target-resolution "commit" step**:
+     * `_DAT_8c20c48c` (the loop bound the old guess called a "room
+     * count") is the same loaded-cutscene-definitions counter
+     * `API[430]`'s own loader (`FUN_8c049c4c`) increments per file; the 2
+     * queues this function drains (`_DAT_8c20cc64`/`0x8c20cc68`, via
+     * `FUN_8c070bd0`) are the exact queues that loader pushes each
+     * track's unresolved actor reference into. For each queued entry,
+     * this function resolves a "target selector" tag to a concrete
+     * object pointer: `1`=the confirmed currently-possessed player
+     * object (`_DAT_8c2e1a38`, `API[241]`'s target); `2`=a named live
+     * enemy instance (linear scan of the confirmed enemy table
+     * `DAT_8c14b0bc`, erroring `"Enemy name not found: >"` on a miss);
+     * `3`=a named object *type* (the confirmed `_DAT_8c24dab8`
+     * descriptor table); `4`=a named placed "World Object" instance,
+     * erroring `"Error! World Object doesn't exist in world:"` on a
+     * miss and allocating a per-object animation-clip buffer sized from
+     * the object's own clip count. An unrecognized selector value hits a
+     * 5th, generic error path: `"Error in queue:unsupported object
+     * passed(corrupt file or old headhunter)"` -- confirming the whole
+     * mechanism really is a queue-based deferred resolver (matching the
+     * string's own wording), just for cutscene actors, not room spawns.
+     * 13 real corpus call sites, e.g. `ANGELA_F1_AS.ASB`. Ground-truthed
+     * via FUN_8c028258/FUN_8c04a6d4/FUN_8c049c4c. "No such system exists
+     * on this port" is still accurate (no `.ACM` cutscene sequencer is
+     * wired up here either), so the correct empty shape is unaffected --
+     * only the reasoning is corrected. */
     (void)s;
 }
 
@@ -8607,8 +8655,32 @@ static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  spawn_named_decal2
     asb_pop_ref(s);
 }
 
-static void api_483(asb_script_t *s)   /* [483] FUN_8c028c40 */
-{ asb_pop_ref(s); }
+static void api_483(asb_script_t *s)   /* [483] load_shadow_volumes (tentative) — FUN_8c028c40 */
+{
+    /* DC: pops 1 ref (a name), forwards to FUN_8c0cf654, which builds a
+     * file path via the standard strcpy/strcat path-builder: a shared
+     * root path + the confirmed literal "ShadowVolumes\" + the popped
+     * name + a short trailing literal, then opens the file (same
+     * open-file primitive the .ACM/.SEQ loaders use). On success,
+     * allocates records from the shared scratch heap (the same generic
+     * pool allocator the confirmed .ACM cutscene loader uses) and reads
+     * a header count plus variable-size 0x14-byte sub-records whose 2
+     * signed-byte fields get sign-negated — consistent with mirrored
+     * geometry-offset data for a shadow-volume silhouette edge list.
+     * Distinct from the already-documented cheap ground-shadow-decal
+     * system (API[152]/[153], a KAMUI-SDK hardware decal) -- this is a
+     * separate, file-backed stencil/silhouette shadow-volume geometry
+     * loader. 13 real corpus call sites, e.g. S14_FA.ASB, where the call
+     * sits directly among other already-documented room-init calls
+     * (API[220]/[221] collision trees, API[226] .ACT, API[225] AGD
+     * gamedata) — strong structural evidence this is itself a room-load-
+     * time resource loader. No return value consumed at any real call
+     * site. Ground-truthed via FUN_8c028c40/FUN_8c0cf654. No shadow-
+     * volume system exists on this port, so pop the ref to keep the
+     * stack balanced (previous stub already did this correctly — label-
+     * only fix). */
+    asb_pop_ref(s);
+}
 
 static void api_484(asb_script_t *s)   /* [484] FUN_8c028da8 */
 {
@@ -10837,17 +10909,29 @@ static void api_614(asb_script_t *s)   /* [614] FUN_8c02af00 */
     asb_pop_int(s);
 }
 
-static void api_615(asb_script_t *s)   /* [615] FUN_8c02af5c */
+static void api_615(asb_script_t *s)   /* [615] recalc_resource_caps (tentative, closed) */
 {
     /* DC: takes no VM operand — forwards the calling script's own
-     * pointer into FUN_8c103034(0x8c2e1a14, self), a complex function
-     * operating on a fixed address 36 bytes before the confirmed
-     * player-object handle (part of the same player-adjacent data
-     * block) that iterates 7 category slots doing threshold lookups —
-     * reads as a resource/ammo-count recalculation utility, not
-     * confidently named beyond that. Ground-truthed via FUN_8c02af5c.
-     * No such resource system exists on this port, so correct empty
-     * shape already. */
+     * pointer into FUN_8c103034(0x8c2e1a14, self). Now fully closed:
+     * loops 7 fixed category slots (indices 1,2,3,4,5,6,10) on the
+     * confirmed player-context struct, reading each category's current
+     * count (negative = unmanaged/unlimited) from a table at
+     * `0x8c2e1e3c + slot*0x48`, then for managed categories fetches the
+     * up-to-date cap via **FUN_8c08f608** — confirmed (via API[313]'s
+     * own comment) as the exact resource/ammo-cap getter shared by the
+     * `API[310]/[311]/[312]/[313]/[319]` resource-limit system. If the
+     * stored current count now exceeds the fresh cap, and a global debug
+     * gate (`DAT_8c14addc`) is clear, and special resource id `0x5b`
+     * (plausibly an "infinite ammo" override) currently has cap `0`, it
+     * clamps the stored count down to the cap. Reads as "re-clamp all
+     * ammo/resource categories after a cap change" (e.g. after
+     * equipping a different weapon/gadget shrinks a category's max) —
+     * confirms and completes the earlier "recalculation utility, not
+     * confidently named beyond that" caveat. 12 real corpus call sites,
+     * e.g. LICENCE_A02.ASB. Ground-truthed via FUN_8c02af5c/
+     * FUN_8c103034/FUN_8c08f608; see API[313] above for the shared cap-
+     * table system. No such resource system exists on this port, so
+     * correct empty shape already. */
     (void)s;
 }
 

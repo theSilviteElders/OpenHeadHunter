@@ -7977,8 +7977,37 @@ static void api_505(asb_script_t *s)   /* [505] FUN_8c029000 */
     asb_pop_int(s);
 }
 
-static void api_506(asb_script_t *s)   /* [506] FUN_8c029028 */
+static void api_506(asb_script_t *s)   /* [506] FUN_8c029028  start_camera_shake */
 {
+    /* DC: pops 5 ints (magnitude_x, magnitude_y, ramp_up_frames,
+     * sustain_frames, ramp_down_frames) and forwards to
+     * FUN_8c038ab8, which just stages them into 5 fixed globals
+     * (`DAT_8c1488e0`-`f4`) plus resets a frame counter and arms a
+     * 3-phase state machine (`DAT_8c1488f8 = 1`). The real per-frame
+     * consumer, `FUN_8c038b10` (called unconditionally from the
+     * top-level game loop, confirmed via the same camera-slot-0 base
+     * `&DAT_8c2051d0` this project's captured-camera-sequence
+     * investigation already ground-truthed), is a genuine **camera-
+     * shake effect with a real attack/sustain/release envelope**:
+     * phase 1 ramps the jitter magnitude up linearly as the frame
+     * counter approaches `ramp_up_frames`, phase 2 holds it at full
+     * magnitude until `sustain_frames`, phase 3 ramps it back down to
+     * `0` by `ramp_down_frames` (then disarms, `DAT_8c1488f8 = 0`).
+     * Each frame it subtracts the *previous* jitter offset from the
+     * active camera's position fields, rolls a *new* random offset in
+     * `[0, current_magnitude)` via the confirmed RNG (`FUN_8c0b6cc4`,
+     * see `API[48]`/`random_int` above -- this port's `api_048` now
+     * implements that same primitive for real), and adds the new
+     * offset back in -- i.e. real random camera-position jitter,
+     * amplitude-enveloped over the effect's lifetime. **100 real
+     * corpus call sites across 100 different scripts** -- a striking
+     * 1:1 ratio, consistent with "trigger a camera shake" being a
+     * one-shot per-script effect call (explosions, impacts, etc.), not
+     * a per-frame poll. Ground-truthed via FUN_8c029028/FUN_8c038ab8/
+     * FUN_8c038b10. This port's camera (`sdk/impl/camera.c`) has no
+     * shake/jitter effect, so pop the 5 values to keep the stack
+     * balanced (previous stub already did this correctly -- label-
+     * only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);

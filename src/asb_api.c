@@ -3791,8 +3791,25 @@ static void api_195(asb_script_t *s)   /* [195] FUN_8c0247b0  cancel_enemy_attac
     asb_pop_int(s);
 }
 
-static void api_196(asb_script_t *s)   /* [196] FUN_8c0247ec */
-{ asb_pop_int(s); }
+static void api_196(asb_script_t *s)   /* [196] FUN_8c0247ec  init_enemy_type_table */
+{
+    /* DC: pops 1 int (max type count) and forwards to FUN_8c06bec8,
+     * which allocates `_DAT_8c235734` at `count * 0x8644` bytes --
+     * **the confirmed enemy TYPE table** (`API[173]`/`spawn_enemy`'s
+     * own writeup: "enemies have their own type table, `local_10 *
+     * 0x8644 + _DAT_8c235734`") -- and sets `DAT_8c14b3e4`=max count,
+     * `DAT_8c14b3e8`=0 (current count). This is the sibling init call
+     * to `API[169]`/`init_enemy_system` (which allocates the enemy
+     * *instance* table, `DAT_8c14b0bc`, a completely separate
+     * allocation) -- together the 2 calls set up both halves of the
+     * enemy system: types (this API) and live instances (`API[169]`).
+     * 38 real corpus call sites across 38 different scripts (1:1),
+     * consistent with a one-time per-level init call. Ground-truthed
+     * via FUN_8c0247ec/FUN_8c06bec8. No such enemy-type system exists
+     * on this port, so pop shape was already correct (label-only
+     * fix). */
+    asb_pop_int(s);
+}
 
 static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  alert_nearest_enemy_in_range */
 {
@@ -6415,8 +6432,28 @@ static void api_366(asb_script_t *s)   /* [366] FUN_8c027570  get_id_from_ref */
     asb_push_int(s, -1);
 }
 
-static void api_367(asb_script_t *s)   /* [367] FUN_8c0275a4 */
+static void api_367(asb_script_t *s)   /* [367] FUN_8c0275a4  register_or_get_seq_name_index */
 {
+    /* DC: pops 1 ref (name) and forwards to FUN_8c0d4c06: linearly
+     * scans a `0x40`-byte-stride name table (`_DAT_8c2c1890`-counted)
+     * via the confirmed string-compare helper (`FUN_8c0dd3a4`) and,
+     * if not already present, `strcpy`s the name into a fresh slot and
+     * bumps the count -- a classic "get-or-create string ID" registry,
+     * returning the slot index either way. **Confirmed real consumer**:
+     * `FUN_8c0d5072` (a sound-system reset function) loops `0` to
+     * `_DAT_8c2c1890` calling **`FUN_8c0d4c90(index)`** -- the exact
+     * confirmed `.SEQ` Sound-Sequence loader (`docs/formats.md`'s
+     * "SEQ — Sound Sequences" section) -- for every registered name,
+     * i.e. this API is the real **"register (or look up) a named
+     * `.SEQ` sound sequence, returning its load index"** call. The
+     * same reset function also touches the confirmed sound-emitter
+     * pool (`FUN_8c0d4294`/`FUN_8c0d4b9c`, `API[370]`-family above),
+     * confirming this whole area is one cohesive audio subsystem. 38
+     * real corpus call sites across 27 scripts. Ground-truthed via
+     * FUN_8c0275a4/FUN_8c0d4c06/FUN_8c0d5072/FUN_8c0d4c90. No such
+     * `.SEQ` registry exists on this port, so pop the ref and push a
+     * placeholder index (already the correct shape -- label-only
+     * fix). */
     asb_pop_ref(s);
     asb_push_int(s, 0);
 }
@@ -10397,8 +10434,29 @@ static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4  show_hud_notificat
     asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s);
 }
 
-static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88 */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88  set_hud_notification_slot_color (tentative) */
+{
+    /* DC: pops 2 ints, forwards to FUN_8c09ff64 -> FUN_8c09fe68(0,
+     * param_1, param_2, ...) -- confirmed operating in the same
+     * `0x8c24dxxx` global region as the already-documented HUD-
+     * notification system (`API[609]`/`show_hud_notification`,
+     * `API[607]`/`set_hud_notification_color` above): runs a popped
+     * value through the identical clamp-toward-`1.0` utility
+     * (`FUN_8c09ecb8`) `API[607]` already uses, then, selected by a
+     * slot index (`0`/`1` observed), writes a 3-field group
+     * (`_DAT_8c24d888`-`_8a0`, base/mid/target-shaped) -- reads as
+     * setting one color channel of a specific notification slot,
+     * complementing `API[607]`'s all-4-channels-at-once setter. Exact
+     * argument-to-field mapping not fully unwound (the wrapper's own 2
+     * popped values don't obviously cover the full 4-parameter target
+     * signature -- likely a fixed-index sibling among several such
+     * wrappers). 41 real corpus call sites across 15 scripts. Ground-
+     * truthed via FUN_8c02ac88/FUN_8c09ff64/FUN_8c09fe68/FUN_8c09ecb8
+     * (partial); see API[607]/[609] above for the shared HUD-
+     * notification writeup. No such system exists on this port, so pop
+     * shape was already correct (label-only fix). */
+    asb_pop_int(s); asb_pop_int(s);
+}
 
 static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8 */
 {

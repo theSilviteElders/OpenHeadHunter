@@ -3130,8 +3130,25 @@ static void api_183(asb_script_t *s)   /* [183] FUN_8c024428  store_int_indirect
     if (dest) memcpy(dest, &value, 4);
 }
 
-static void api_184(asb_script_t *s)   /* [184] FUN_8c024458 */
-{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+static void api_184(asb_script_t *s)   /* [184] FUN_8c024458  set_enemy_flags_0x118 */
+{
+    /* DC: pops (enable_bool, mask, enemy_ref); if enable_bool==0 clears
+     * `mask` bits from enemy+0x118, else ORs them in. A 3rd distinct
+     * per-enemy flags word, sitting directly adjacent to the 2 already
+     * ground-truthed ones this project has extensively mapped:
+     * enemy+0x110 (grenade/danger-marker flee reaction, sound-alert
+     * bit 0x80000, etc. -- set via the confirmed FUN_8c05dd9c, OR-only)
+     * and enemy+0x114 (the Alert_others/alarm-trigger flags -- set via
+     * FUN_8c05ddcc, also OR-only). This API is more general than
+     * either of those 2 native helpers: it can both set AND clear bits
+     * on its own word, not just OR. Only 2 real corpus call sites --
+     * a rare, minor API, not individually traced to a specific bit
+     * meaning this pass. No enemy-flags system exists on this port,
+     * so pop the 3 values to keep the stack balanced (previous stub
+     * already had the correct shape). Ground-truthed via
+     * FUN_8c024458. */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+}
 
 static void api_185(asb_script_t *s)   /* [185] FUN_8c0244a8  broadcast_alert_position_to_enemies */
 {

@@ -8117,18 +8117,39 @@ static void api_526(asb_script_t *s)   /* [526] FUN_8c0297f8 */
     asb_push_int(s, 0);
 }
 
-static void api_527(asb_script_t *s)   /* [527] FUN_8c02982c */
+static void api_527(asb_script_t *s)   /* [527] FUN_8c02982c  get_handle_field_0x4 (tentative) */
 {
+    /* DC: pops 1 int (a resolved handle) and pushes
+     * `*(float*)(handle+4)` verbatim via FUN_8c04befc -- a trivial
+     * one-line getter, deliberately generic-named since no struct
+     * constructor for this handle type was found anywhere in the
+     * decompiled corpus (only this API and its sibling API[528] below
+     * reference the underlying function at all) -- consistent with
+     * this codebase's established pattern of reusing small early
+     * struct offsets across different "kinds" of handle (see API[176]/
+     * get_object_field_0x1c above for the same caution). **139 real
+     * corpus call sites across 139 different scripts** -- a striking
+     * 1:1 ratio, suggesting most scripts that use this call it exactly
+     * once, consistent with a one-shot query rather than a per-frame
+     * poll. Ground-truthed via FUN_8c02982c/FUN_8c04befc. No such
+     * handle-field system exists on this port, so pop the value and
+     * push a placeholder float (previous stub already did this
+     * correctly -- label-only fix). */
     asb_pop_int(s);
     asb_push_float(s, 0.0f);
 }
 
-static void api_528(asb_script_t *s)   /* [528] FUN_8c029860 */
+static void api_528(asb_script_t *s)   /* [528] FUN_8c029860  get_handle_field_0x8 (tentative) */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c04bee8, pushes 1
-     * int result. Ground-truthed via FUN_8c029860 (todo.md's "Block 2
-     * deep pass, batch 27" find). Pop the value and push a 0 sentinel
-     * (previous stub did neither — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (a resolved handle) and pushes
+     * `*(int*)(handle+8)` verbatim via FUN_8c04bee8 -- the int-typed
+     * sibling getter immediately adjacent to API[527] above, on the
+     * exact same handle type (`handle+4`=float, `handle+8`=int; no
+     * constructor found for this handle in the decompiled corpus
+     * either, same caution about generic-offset reuse applies).
+     * Ground-truthed via FUN_8c029860. No such handle-field system
+     * exists on this port, so pop the value and push a `0` placeholder
+     * (previous stub already did this correctly -- label-only fix). */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }

@@ -6085,13 +6085,20 @@ static void api_344(asb_script_t *s)   /* [344] FUN_8c027030  find_door_by_objec
     asb_push_int(s, 0);
 }
 
-static void api_345(asb_script_t *s)   /* [345] FUN_8c027060 */
+static void api_345(asb_script_t *s)   /* [345] FUN_8c027060  get_transition_record_field_0xc (tentative) */
 {
-    /* DC: pops 1 int, resolves it via the same animation-frame lookup
-     * already seen in API[249] (FUN_8c055508), and pushes a field from
-     * the resolved record (+0xc). Ground-truthed via FUN_8c027060. That
-     * lookup table isn't modeled on this port, so pop the value and
-     * push a 0 sentinel (previous stub did neither — same bug class as
+    /* DC: pops 1 int (id), resolves it via **`FUN_8c055508`** -- the
+     * same record-resolver used by `API[338]`/`trigger_flag_gated_
+     * transition` and `API[339]`/`..._reverse` above (which operate on
+     * fields `+0x1c`/`+3`/`+2`/`+6`/`+8`/`+0xa`/`+0x10`/`+0x14` of the
+     * same record type) -- and pushes field `+0xc`, a field those 2
+     * APIs don't touch. Reads as a getter for this record type, the
+     * natural counterpart to `API[338]`/`[339]`'s setters, though the
+     * exact meaning of `+0xc` (an id echo? a linked-object handle?)
+     * wasn't confirmed. 49 real corpus call sites across 13 scripts.
+     * Ground-truthed via FUN_8c027060/FUN_8c055508. That record type
+     * isn't modeled on this port, so pop the value and push a `0`
+     * sentinel (previous stub did neither — same bug class as
      * API[397] etc.). */
     asb_pop_int(s);
     asb_push_int(s, 0);

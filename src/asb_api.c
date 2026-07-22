@@ -2763,8 +2763,23 @@ static void api_138(asb_script_t *s)   /* [138] FUN_8c023758 */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_139(asb_script_t *s)   /* [139] FUN_8c023794 */
+static void api_139(asb_script_t *s)   /* [139] FUN_8c023794  set_camera_globals_noop (confirmed genuine no-op) */
 {
+    /* DC: pops 4 floats -- and the real DC function is a confirmed
+     * genuine no-op: each popped value is passed straight through a
+     * chain of 4 nested `FUN_8c0dc178` (pop-float helper) calls with
+     * no store, no side-effect global write, and no other function
+     * call anywhere in the body. Sits directly before `API[140]`/
+     * `get_squared_camera_globals` above (the confirmed 4-way getter
+     * for the shared "no dedicated camera" global block, `_DAT_
+     * 8c20596c`-`0x205978`) -- structurally this reads like it *should*
+     * be that getter's setter counterpart, but the real DC body simply
+     * discards all 4 popped values instead of writing them anywhere.
+     * 55 real corpus call sites across 55 different scripts (1:1) --
+     * real scripts call this expecting an effect that never happens on
+     * the real DC either, not just on this port. Ground-truthed via
+     * FUN_8c023794. Pop the 4 values to match (previous stub already
+     * did this correctly -- label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);

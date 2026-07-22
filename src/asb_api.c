@@ -5776,8 +5776,31 @@ static void api_327(asb_script_t *s)   /* [327] show_multiline_message(text_ref)
 static void api_328(asb_script_t *s)   /* [328] FUN_8c0270c8 */
 { asb_pop_int(s); }
 
-static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0 */
-{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
+static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0  place_object_in_grid_cell (tentative) */
+{
+    /* DC: pops (col_index, row_index, object_ref) and forwards to
+     * FUN_8c048842(object_ref, row_index, col_index): indexes a
+     * `0x6c`-byte-stride row table (`&DAT_8c149290`/`&PTR_DAT_
+     * 8c149284`/`&DAT_8c149288`) by `row_index`, computes a world
+     * position from per-row scale/offset float arrays combined with
+     * `col_index`, and writes the result into the object's position
+     * via **`FUN_8c011130`** -- the exact confirmed position-store
+     * utility `API[18]`/`set_object_position` above already ground-
+     * truthed (called here as `FUN_8c011130(object_ref+8, &computed_
+     * position)`, the identical calling convention). Finally marks a
+     * per-cell occupancy-style flag `=1` in a parallel array. Reads
+     * as "place this object at the world position corresponding to
+     * grid cell (row, col)" -- a 2D-grid-to-world-position placement
+     * primitive, plausibly for a puzzle/inventory-grid or a crowd/
+     * formation placement system (not confirmed by any string). 55
+     * real corpus call sites across 13 scripts (~4/script, consistent
+     * with placing several objects into a grid within specific
+     * scripts). Ground-truthed via FUN_8c0270f0/FUN_8c048842/
+     * FUN_8c011130. No such grid-placement system exists on this
+     * port, so pop the 3 values to keep the stack balanced (previous
+     * stub already did this correctly -- label-only fix). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+}
 
 static void api_330(asb_script_t *s)   /* [330] FUN_8c029654  create_object_light */
 {

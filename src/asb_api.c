@@ -5174,8 +5174,27 @@ static void api_330(asb_script_t *s)   /* [330] FUN_8c029654 */
     asb_pop_int(s);
 }
 
-static void api_331(asb_script_t *s)   /* [331] FUN_8c0296c8 */
+static void api_331(asb_script_t *s)   /* [331] FUN_8c0296c8  set_object_light_field_0x4 (tentative) */
 {
+    /* DC: pops (value, object_ref) and writes
+     * `*(int*)(*(int*)(object+0x1ec) + 4) = value` -- object+0x1ec is
+     * the confirmed per-object dynamic-lighting handle (`API[177]`/
+     * `get_enemy_lighting_handle`, `API[263]`/`get_player_lighting_
+     * handle` above both read this exact field), so this dereferences
+     * that handle and writes into offset +4 of the light record itself
+     * -- a real "set a field on this object's dynamic light" call
+     * (color? intensity? radius? on/off flag? -- not individually
+     * confirmed, since the light record's own creation function/full
+     * field layout wasn't traced this pass). **224 real corpus call
+     * sites** -- high usage for a lighting-detail setter, consistent
+     * with per-object dynamic lights being a routinely-scripted effect
+     * (e.g. muzzle flashes, explosions, alarm lights) rather than a
+     * rare one-off. Ground-truthed via FUN_8c0296c8; see API[177]/
+     * [263] above for the shared lighting-handle field. This port's
+     * renderer has no per-object dynamic-light concept (kamui2.c only
+     * does a single global directional light), so pop both values to
+     * keep the stack balanced (previous stub already did this
+     * correctly -- label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
 }

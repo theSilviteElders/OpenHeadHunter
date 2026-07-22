@@ -9954,16 +9954,30 @@ static void api_572(asb_script_t *s)   /* [572] FUN_8c02a1a4 */
 static void api_573(asb_script_t *s)   /* [573] FUN_8c02a1cc */
 { asb_pop_int(s); asb_pop_int(s); }
 
-static void api_574(asb_script_t *s)   /* [574] FUN_8c02a1fc */
+static void api_574(asb_script_t *s)   /* [574] FUN_8c02a1fc  add_patrol_halt_point */
 {
-    /* DC: pops 3 floats + 1 ref, resolves the ref through the same
-     * named-resource table (FUN_8c0a1c68(&DAT_8c24fa04, ref)) already
-     * found for the batch-24 decal/effect spawn pair (API[481]/[482]) —
-     * a third, undistinguished operation on that table — then forwards
-     * to FUN_8c07ab84, no return value. Ground-truthed via FUN_8c02a1fc
-     * (todo.md's "Block 2 deep pass, batch 28" find). That table isn't
-     * modeled on this port, so pop the 4 values to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
+    /* DC: pops 3 floats + 1 ref (path name); resolves the name via
+     * `FUN_8c0a1c68(&DAT_8c24fa04, name)` -- **`&DAT_8c24fa04` is the
+     * confirmed registered-patrol-path table** this doc's `API[173]`/
+     * `spawn_enemy` writeup already cited by its own "Too many patrol
+     * paths"/"Too many halt points" error strings without having
+     * traced this specific API to them -- **now closed**: `FUN_8c07ab84`
+     * is unmistakably that exact function, confirmed via those 2 real
+     * error strings verbatim (`"Too many halt points in patrol
+     * path..."` at a per-path cap of `0x14`=20, `"Too many patrol
+     * paths. Increase MAX_PATROL_PATHS..."` at a cap of `8`). It
+     * transforms the popped position via `FUN_8c0a1d7c(path, pos)` and
+     * appends it to that path's own halt-point array. This is the
+     * real **"add a halt point (a spot where a patrolling enemy stops)
+     * to a named patrol path"** call -- the concrete authoring-time
+     * counterpart to the already-ground-truthed runtime patrol-path
+     * consumers (`Patrol`/`Guard`/etc. goal handlers). **34 real corpus
+     * call sites concentrated in only 3 scripts** (~11/script,
+     * consistent with authoring many halt points for a few specific
+     * patrol routes). Ground-truthed via FUN_8c02a1fc/FUN_8c0a1c68/
+     * FUN_8c07ab84. That table isn't modeled on this port, so pop the
+     * 4 values to keep the stack balanced (previous stub popped
+     * nothing — same bug class as
      * API[397] etc.). */
     asb_pop_float(s);
     asb_pop_float(s);

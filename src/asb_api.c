@@ -3103,8 +3103,28 @@ static void api_164(asb_script_t *s)   /* [164] FUN_8c023ea8  get_first_linked_s
 static void api_165(asb_script_t *s)   /* [165] FUN_8c023ee4 */
 { asb_pop_int(s); }
 
-static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04 */
+static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04  add_pooled_effect_colored (tentative) */
 {
+    /* DC: pops (r,g,b bytes packed into an RGB int, then 4 floats --
+     * 2 points/vectors) and forwards to **FUN_8c071c24** -- confirmed
+     * as another entry point into the exact same pooled line/trail/
+     * marker visual-effect system `API[167]`/`add_pooled_effect` and
+     * `API[168]`/`remove_pooled_effect` above already ground-truthed
+     * (identical globals: `DAT_8c14b430`/`_434`/`_438`-`_450`). This
+     * variant stages the 2 points + the popped RGB color into fixed
+     * globals, sets a "pending add" flag (`DAT_8c14b450=1`), then
+     * calls `FUN_8c071d88(9)` (expanding the staged fields into the
+     * same 9-float record shape `API[167]` builds directly) followed
+     * by `FUN_8c071a18` (the confirmed per-frame pool tick). Reads as
+     * the **explicit-color** sibling of `API[167]`'s default-grey add
+     * call. Unlike `API[167]`, this wrapper doesn't capture/push a
+     * returned handle -- either the handle isn't exposed on this path,
+     * or it's discarded by design (e.g. a fire-and-forget colored
+     * marker that doesn't need later removal). 76 real corpus call
+     * sites across 63 scripts. Ground-truthed via FUN_8c023f04/
+     * FUN_8c071c24/FUN_8c071d88; see API[167] above for the shared
+     * pool writeup. No such effect pool exists on this port, so pop
+     * shape was already correct (label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);

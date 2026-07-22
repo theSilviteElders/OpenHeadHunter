@@ -6029,8 +6029,23 @@ static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0  show_modal_dialog 
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_430(asb_script_t *s)   /* [430] FUN_8c028218 */
+static void api_430(asb_script_t *s)   /* [430] FUN_8c028218  load_cutscene_acm */
 {
+    /* DC: pops (path_ref, name_ref), calls FUN_8c049c4c(name, path) --
+     * the real loader for a brand-new file format found this session,
+     * "HeadHunter\CutScenes\<name>.acm" (magic "AMCT", chunk-based
+     * container, up to 17 known chunk types, real files confirmed
+     * byte-verified, e.g. assets/S22_GS/CUTSCENES/GAS_CUT03.ACM) --
+     * pushes the resolved handle. See docs/formats.md's new "ACM --
+     * CutScenes" section for the container layout as currently
+     * understood (magic + per-chunk tag/sub-type dispatch; only the
+     * first couple of chunk-record shapes read in any detail so far).
+     * Exactly 36 real corpus call sites match the exactly 36 real
+     * .ACM files in the asset dump, 1:1 -- strong confirmation this is
+     * the real load entry point, not a coincidental match. No in-engine
+     * scripted-cutscene system exists on this port (cutscene playback
+     * here means the separate, unrelated pre-rendered .4XM movies), so
+     * push a null handle. Ground-truthed via FUN_8c028218/FUN_8c049c4c. */
     asb_pop_ref(s);
     asb_pop_ref(s);
     asb_push_ref(s, NULL);

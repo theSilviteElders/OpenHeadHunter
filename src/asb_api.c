@@ -10167,15 +10167,54 @@ static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974 */
     (void)s;
 }
 
-static void api_597(asb_script_t *s)   /* [597] FUN_8c02a9ec */
+static void api_597(asb_script_t *s)   /* [597] FUN_8c02a9ec  load_scene_subtitle_track */
 {
-    /* DC: pop_ref → alloc/init resource (FUN_8c0e3d6c) → push_int(handle) */
+    /* DC: pops 1 ref (scene/cutscene name), builds a path via a real
+     * recovered format string (`"%s%sSubTitle\%s.txt"`-shaped,
+     * `s__s_sSubTitle__s_txt`) combining the generic asset root, the
+     * confirmed language-name table (`&PTR_s_Locale_English`, indexed
+     * by `DAT_8c152470`), and the popped name, then loads and parses
+     * it -- a genuinely new, previously-undocumented **plain-text
+     * subtitle-track format**, confirmed against real files:
+     * `assets/<scene>/LOCALE/<LANG>/SUBTITLE/<name>.TXT`, e.g.
+     * `assets/S22_GS/LOCALE/ENGLISH/SUBTITLE/SCENEGAS_CUT03.TXT` --
+     * `GAS_CUT03` matching this project's already-confirmed `.ACM`
+     * cutscene of the same name, i.e. this is the real subtitle track
+     * synced to that cutscene's playback. **Format, read directly off
+     * a real file**: `;MM:SS;text` entries (timestamp parsed as
+     * `minutes*60+seconds`, scaled `*0x3c`), where `text` can span
+     * multiple physical lines (each `\n` appends to the same timed
+     * entry, closing and starting a fresh output node via
+     * `FUN_8c0e3808`/`FUN_8c0e37bc`), plus a `{a,b,...}` bracket syntax
+     * for inline numeric parameters (not fully decoded this pass --
+     * plausibly per-line duration/position/style overrides). Builds a
+     * linked list of parsed entries (`FUN_8c0e3d6c` allocates the
+     * 0x18-byte head node) and returns a handle. 44 real corpus call
+     * sites across 20 scripts. Ground-truthed via FUN_8c02a9ec/
+     * FUN_8c0e3d6c/FUN_8c0e38a4. Full spec (timestamp scaling, the
+     * `{...}` syntax, and the linked-node layout) not yet written up
+     * in `docs/formats.md` beyond this comment -- see `todo.md`'s new
+     * row for the summary. No such subtitle-track system exists on
+     * this port, so pop the ref and push a placeholder handle
+     * (already the correct shape -- label-only fix). See API[598]
+     * below for the matching unload/free call. */
     asb_pop_ref(s);
     asb_push_int(s, 0);
 }
 
-static void api_598(asb_script_t *s)   /* [598] FUN_8c02aa38 */
-{ asb_pop_int(s); }
+static void api_598(asb_script_t *s)   /* [598] FUN_8c02aa38  free_scene_subtitle_track (tentative) */
+{
+    /* DC: pops 1 int (the handle `API[597]` above returns) and
+     * forwards to FUN_8c0e3dc8 -- the confirmed free/release
+     * counterpart for the same subtitle-track resource. 42 real
+     * corpus call sites across 19 scripts (close to API[597]'s own
+     * count, consistent with a load+free pairing per real usage).
+     * Ground-truthed via FUN_8c02aa38/FUN_8c0e3dc8 (target not read in
+     * full, inferred from address adjacency + naming symmetry with
+     * `FUN_8c0e3d6c`). No such subtitle-track system exists on this
+     * port, so pop shape was already correct (label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_599(asb_script_t *s)   /* [599] FUN_8c02aa54  set_mission_flag */
 {

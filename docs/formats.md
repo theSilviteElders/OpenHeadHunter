@@ -847,3 +847,33 @@ The real texture loader, `FUN_8c091ff6` (`Texture\<name>.???`), turns out to try
 **`.AVQ`**: decoded by `FUN_8c0eb174` (151 lines) — reads only a single `size(u16)` field and treats the texture as **always square** (`width = height = size`, no separate height field at all, unlike `.ATB`/`.PVR`), same 2 flag-bit branch shape but picks different mode constants (`8`/`0xc` vs `9`/`0xd`) than `.ATB`'s (`0`/`4` vs `1`/`5`) — a genuinely different pixel-format family, consistent with "AVQ" meaning **A**lternate/**A**rcade **V**ector-**Q**uantized (the Dreamcast PVR hardware's real native VQ-compressed texture mode, distinct from plain palette-indexed formats). **Exactly 1 real file exists**: `assets/S22_GS/TEXTURE/GASSTATION/FROGGERGAME.AVQ` (6153 bytes, magic `AVQB` confirmed byte-exact) — the texture for an in-level arcade-cabinet "Frogger" minigame screen prop at the gas station, a fittingly minor, decorative use for a format this rare in the shipped data.
 
 **Not implemented on this port** (`sdk/impl/pvr_texture.c` only handles `.PVR`); given the real-file count (0 and 1 respectively), low priority — flagged for completeness of the texture-loading picture, not as a next-step recommendation.
+
+## Scene subtitle track — plain-text cutscene subtitles (`.TXT`, newly discovered 2026-07-22)
+
+Found via the corpus-usage ranking sweep (`API[597]`, 44 real corpus call sites across 20 scripts) while tracing an unlabeled ASB stub. A genuinely new, previously-undocumented file format, distinct from both the 3 global CSVs and the 71 per-level key→text hash-map CSVs already ground-truthed for the localization system.
+
+**Location**: `assets/<scene>/LOCALE/<LANG>/SUBTITLE/<name>.TXT` (real, extant directories confirmed across dozens of scenes, e.g. `LEILA_OFFICE`, `ANGELA_F1`, `MAINMENU`, `S22_GS`, all 4 languages). Loader (`FUN_8c0e38a4`, reached via `FUN_8c0e3d6c`/`API[597]`) builds the path from a real recovered `sprintf`-shaped format string (`"...SubTitle\...txt"`-suffixed) combining the generic asset root, the confirmed language-name table (`&PTR_s_Locale_English`, indexed by `DAT_8c152470` — the same BIOS `syCfgGetLanguage`-derived index used everywhere else in this project's localization work), and the popped scene/cutscene name.
+
+**Real sample** (`assets/S22_GS/LOCALE/ENGLISH/SUBTITLE/SCENEGAS_CUT03.TXT`, 337 bytes) — the filename's `GAS_CUT03` matches this project's already-confirmed `.ACM` cutscene of the same name exactly, i.e. this is that cutscene's real, timed subtitle track:
+
+```
+;00:01;Don't ya love the smell of roast informer?
+;00:06;Yeah.That'll teach people
+to go squealing on the Wolfpack.
+;00:10;What you do with the other one?
+;00:12;He's takin' a lie down in the corridor
+outside the John.
+;00:15;How about we do some target practise -
+starting with those cans, then move onto the squealer.
+;00:21;
+```
+
+**Format, read directly off the real parser** (`FUN_8c0e38a4`):
+- Each entry starts with `;MM:SS;` — a timestamp, parsed digit-by-digit via the confirmed integer-parse helper (`FUN_8c12435c`), computed as `minutes*60 + seconds` then scaled `*0x3c` (60) — plausibly converting seconds into a frame count at 60fps, not yet independently confirmed against a known frame-rate constant.
+- The text following the 2nd `;` runs until the next `;`, `{`, or literal newline. A literal `\n` in the file **appends to the same timed entry** rather than starting a new one — closing the current output node and opening a fresh linked-list node (`FUN_8c0e3808`/`FUN_8c0e37bc`) with a continuation flag (`node+0x14 = 1`) — i.e. multi-physical-line subtitles for one timestamp are real and supported, matching the sample's 2nd/4th/6th entries above.
+- A `{a,b,...}` bracket syntax (comma-separated integers, parsed the same way as the timestamp) also exists in the parser but wasn't observed in this one sample file — plausibly inline per-line style/position/duration overrides, not decoded field-by-field this pass.
+- Building block: a singly-linked list of parsed entries, head node returned as an opaque handle (`API[597]`'s return value) from a `0x18`-byte allocation (`FUN_8c0e3d6c`).
+
+**ASB API**: `API[597]`/`load_scene_subtitle_track(name) -> handle` and `API[598]`/`free_scene_subtitle_track(handle)` (the latter's target, `FUN_8c0e3dc8`, not read in full — inferred as the free/release counterpart from address adjacency and naming symmetry with `FUN_8c0e3d6c`, not independently confirmed).
+
+**Not implemented on this port** (no subtitle-track playback/rendering system exists in `sdk/impl`/`src/`); the `{...}` bracket syntax and the exact frame-rate-scaling constant are the two concrete open details if this thread is resumed.

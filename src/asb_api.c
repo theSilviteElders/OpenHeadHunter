@@ -5111,8 +5111,28 @@ static void api_304(asb_script_t *s)   /* [304] FUN_8c026668 */
     asb_pop_float(s); asb_pop_float(s);
 }
 
-static void api_305(asb_script_t *s)   /* [305] FUN_8c026914 */
+static void api_305(asb_script_t *s)   /* [305] FUN_8c026914  place_map_target_icon (tentative) */
 {
+    /* DC: pops (int, int, int, float, float), forwards to
+     * FUN_8c08d020 -- confirmed part of the same pause-menu **`MAP`
+     * tab** radar/map system `API[292]`/`create_or_get_radar_map_
+     * instance` and `API[297]`/`update_radar_icon_position` above
+     * already ground-truthed (identical globals: `0x8c245c68`, the
+     * same buffer `FUN_8c08c52c` clears; `_DAT_8c245fd0`/`_fd4`/`_fd8`
+     * -- the exact `MapTargetTriggerDevice`/`MapTargetPrimary`/
+     * `MapTargetReference` widget handles that function builds).
+     * Scans a `0x20`-byte-stride array (13 slots, indices `3`-`0xf`)
+     * for one already at the given `(x,y)` float position or the
+     * first inactive one, then dispatches to `FUN_8c08d114` with an
+     * icon-type-selected widget handle (`param_4` picks between the
+     * 3 `MapTarget*` handles, or a special case for `2`) and stores
+     * the type selector into the claimed slot. Reads as "place/update
+     * a map-target icon of a given type at a given map position" --
+     * the icon-placement counterpart to `API[297]`'s per-map Jack-
+     * blip position update. 109 real corpus call sites across 25
+     * scripts. Ground-truthed via FUN_8c026914/FUN_8c08d020/
+     * FUN_8c08d114. No radar/map-tab UI exists on this port, so pop
+     * shape was already correct (label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -6588,14 +6608,51 @@ static void api_407(asb_script_t *s)   /* [407] FUN_8c027ce8 */
     asb_pop_float(s);
 }
 
-static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10 */
+static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  play_named_animation_clip (tentative) */
 {
+    /* DC: pops (name_ref, object_ref); if both are non-null/non-empty,
+     * looks the name up via `FUN_8c0ca314` -- a linear scan over the
+     * object's own per-object animation-clip-slot array (`object+
+     * 0x188`, `0xa4`-byte stride, count from `*(object+4)+0x28`),
+     * comparing each slot's linked `.AIA`-resource name (at
+     * `slot+0x9c+0x134`) via the confirmed string-compare helper
+     * `FUN_8c0dd3a4` -- then calls **`FUN_8c0cace2`** on the matched
+     * slot: if not currently playing (`slot+0x14==0`), initializes
+     * playback state (frame counter `+0x54`=0, an end-frame field
+     * `+0x60` read from the linked resource's own frame-count field
+     * `+0x88` -- matching this session's confirmed `.AIA` loader
+     * struct shape, see `API[242]`'s clip-catalog writeup -- and a
+     * quadratic ease-in blend factor `+0x68`/`+0x6c`), else re-arms a
+     * "started" flag if it had been cleared. This is unmistakably the
+     * real **"play a named animation clip on this object" call** --
+     * the direct script-facing counterpart to `API[242]`'s preloading
+     * work and the confirmed `.AIA` playback format. 104 real corpus
+     * call sites across 36 scripts. Ground-truthed via FUN_8c027d10/
+     * FUN_8c0ca314/FUN_8c0cace2. No such per-object animation-slot
+     * system exists on this port, so pop shape was already correct
+     * (label-only fix). See API[409] below for the matching stop/
+     * blend-out call. */
     asb_pop_ref(s);
     asb_pop_int(s);
 }
 
-static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c */
+static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c  stop_named_animation_clip (tentative) */
 {
+    /* DC: pops (name_ref, object_ref), looks the name up via the
+     * identical `FUN_8c0ca314` slot scan as API[408] above, then calls
+     * **`FUN_8c0cada8`** on the matched slot: reads the linked
+     * `.AIA`-resource's own fields (`+0x7c`/`+0x80`/`+0x120`) to
+     * compute either a direct fade-out start frame or a clamped
+     * "end minus overlap" position, and raises the slot's frame
+     * counter (`+0x54` -- the same field API[408]'s start path
+     * initializes to `0`) to at least that value if it hasn't reached
+     * it yet. Reads as "queue this clip to blend out/stop, honoring
+     * its own overlap/fade-out timing" -- the natural stop counterpart
+     * to API[408]'s play call. 91 real corpus call sites across 31
+     * scripts. Ground-truthed via FUN_8c027d8c/FUN_8c0ca314/
+     * FUN_8c0cada8; see API[408] above for the shared clip-slot-array
+     * writeup. No such per-object animation-slot system exists on
+     * this port, so pop shape was already correct (label-only fix). */
     asb_pop_ref(s);
     asb_pop_int(s);
 }

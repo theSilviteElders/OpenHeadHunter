@@ -1327,11 +1327,35 @@ static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4 */
     asb_push_int(s, 0);
 }
 
-static void api_048(asb_script_t *s)   /* [ 48] FUN_8c022004 */
+static void api_048(asb_script_t *s)   /* [ 48] FUN_8c022004  random_int */
 {
-    /* DC: pop_int → FUN_8c0b6cc4 → push_int(result) */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+    /* DC: pops 1 int (`max`) and forwards to FUN_8c0b6cc4(0, max) --
+     * the engine's real **pseudo-random-integer generator**. Confirmed
+     * via full trace: FUN_8c0b6cc4 early-returns `min` unchanged if
+     * `max <= min` (a real range guard), otherwise calls
+     * `FUN_8c0b6c4c()` -- a classic linear-congruential PRNG step,
+     * `_DAT_8c25c208 = iVar2*0xbc8f + iVar1*-0xb14` (wrapping back
+     * into positive range via `+0x7fffffff` if it goes non-positive)
+     * -- then calls `FUN_8c123c94()`, the confirmed generic SH4/GCC
+     * software-division helper (see this doc's AGD-pathfinder
+     * self-correction Follow-up), to reduce the raw PRNG output into
+     * `[0, max-min)` before adding `min` back -- i.e. the textbook
+     * `min + rand() % (max-min)` range-random pattern. `FUN_8c0b6cc4`
+     * itself has **61 real callers across the whole corpus**,
+     * confirming this is core, foundational engine machinery (weapon
+     * spread, enemy AI variance, loot/spawn randomization, etc. would
+     * all plausibly route through it) -- this ASB entry point is just
+     * one of many native callers, specifically exposing `random_int(0,
+     * max)` to scripts. 143 real `CALL_API 48` sites across 45
+     * scripts. Ground-truthed via FUN_8c022004/FUN_8c0b6cc4/
+     * FUN_8c0b6c4c/FUN_8c123c94. Implemented for real (not just a
+     * stack-shape stub): a plain PRNG has no missing-subsystem
+     * dependency, so this uses the C library `rand()` rather than
+     * porting the exact LCG bit-for-bit -- scripts only observe the
+     * distribution/range, not the specific sequence, so an honest
+     * substitute RNG is a safe, faithful port here. */
+    int32_t max = asb_pop_int(s);
+    asb_push_int(s, max > 0 ? rand() % max : 0);
 }
 
 static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330  resolve_resource_handle */
@@ -4188,8 +4212,29 @@ static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c  set_active_charact
     asb_pop_int(s);
 }
 
-static void api_244(asb_script_t *s)   /* [244] FUN_8c025288 */
+static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  set_player_context_mode (tentative) */
 {
+    /* DC: pops (int, x, y, z, mode) and dispatches into
+     * FUN_8c110804(0x8c2e1a14, mode, data, mode) -- `0x8c2e1a14` is
+     * the same fixed player-context base API[242]/[243] above already
+     * write the confirmed active-character field (`+0x28`) into. The
+     * callee writes `mode` into a dedicated context field (`+0x2a8`)
+     * and stores a companion data value (`+0x2ac`, or clears `+0x2c4`
+     * for mode `4`) -- but only when `mode` actually *changes* from
+     * its current value (a real dedup guard, not a bug), across 4
+     * recognized modes (`1`-`4`; anything else falls through to a
+     * generic `else` branch). Reads as a real player-context state-
+     * mode setter (plausibly gameplay-input-lock/camera-mode/weapon-
+     * mode-adjacent, matching this struct's already-documented `+0x34`
+     * possess flag and `+0x28` character selector), but the exact
+     * meaning of each of the 4 modes and the associated (int, vec3)
+     * payload wasn't individually resolved this pass -- heavy SH4
+     * paired-single float-register noise in the decompile makes the
+     * (int, x,y,z) grouping ambiguous without deeper hand-disassembly.
+     * 145 real corpus call sites across 45 scripts. Ground-truthed via
+     * FUN_8c025288/FUN_8c110804. No such player-context system exists
+     * on this port, so pop shape was already correct (label-only
+     * fix). */
     asb_pop_int(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_int(s);
 }
 

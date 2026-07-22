@@ -5266,14 +5266,68 @@ static void api_349(asb_script_t *s)   /* [349] show_indicator(id, x, y, text_id
 static void api_350(asb_script_t *s)   /* [350] FUN_8c0272d0 */
 { asb_pop_int(s); }
 
-static void api_351(asb_script_t *s)   /* [351] FUN_8c0272f4 */
+static void api_351(asb_script_t *s)   /* [351] FUN_8c0272f4  show_modal_message_box */
 {
+    /* DC: pops 2 refs (2 ADDR_B frame pointers, corpus-consistent 0xc
+     * bytes apart -- almost certainly a 2nd string field/key, e.g. a
+     * speaker-name/portrait id alongside the dialogue text, though the
+     * exact role of the 1st popped value isn't individually confirmed)
+     * and forwards to FUN_8c0a8600(arg_b, arg_a). That function looks
+     * the 2nd arg up as a key in the identical per-level locale CSV
+     * hash table (&DAT_8c14b658) API[237]/show_localized_dialogue_line
+     * already ground-truthed -- confirmed via FUN_8c0260f4 (API[237]'s
+     * own callee) using the exact same table -- falling back to the raw
+     * ref if not found, then expands \n/\t/\\ escape sequences into a
+     * fixed text buffer (something API[237]'s plain subtitle path does
+     * NOT do). Unlike API[237], this does not just stage a buffer for a
+     * passive per-frame subtitle renderer: it switches the game's global
+     * mode to 10 (FUN_8c073870(10), saving the previous mode), runs a
+     * full blocking per-frame loop (FUN_8c04efe0(0) -- pause-menu input,
+     * scene update, the works) until that mode's own registered
+     * exit-callback returns false, then restores the previous mode.
+     * While active, a *different* on-screen font (`Font_Estile`, not
+     * `Font_EstileSmall`) is drawn at a fixed position. This reads as a
+     * genuine 2nd dialogue-display primitive distinct from API[237]: a
+     * blocking, localized modal message/dialog box that pauses normal
+     * script flow until dismissed, vs. API[237]'s fire-and-forget
+     * subtitle line. **278 real corpus call sites across 33 scripts**
+     * -- the single highest-usage previously-unlabeled stub found this
+     * session, confirming this is real, load-bearing dialogue UI, not
+     * an edge case. No modal message-box UI exists on this port, so pop
+     * both refs to keep the stack balanced (previous stub already did
+     * this correctly -- label-only fix). Ground-truthed via
+     * FUN_8c0272f4/FUN_8c0a8600/FUN_8c07afd0/FUN_8c04efe0. */
     asb_pop_ref(s);
     asb_pop_ref(s);
 }
 
-static void api_352(asb_script_t *s)   /* [352] FUN_8c027324 */
+static void api_352(asb_script_t *s)   /* [352] FUN_8c027324  show_modal_message_box_with_panel (tentative) */
 {
+    /* DC: identical pop shape and identical call to FUN_8c0a8600
+     * (API[351]'s target, the localized blocking modal message box) as
+     * a middle step, but bracketed by FUN_8c0822cc(0x73,0x140,0x1cc,
+     * 0xf,0) before and FUN_8c0824d0(0x73,0xf,0) after. Those 2
+     * functions are the real "on-screen Indicator" system (own error
+     * strings recovered: "Indicator was out of range, contact a
+     * programmer" for id > 0x75, "Reached max amount of visible
+     * indicators..." for >8 concurrent) -- normally used for HUD
+     * markers/icons at a world- or screen-space position with a
+     * duration and color/style param. Slot id 0x73 (117, near the very
+     * top of the valid 0-0x75 range) reads as a reserved indicator slot
+     * repurposed as the message box's visible background panel: shown
+     * right before the text call, torn down right after. So this is
+     * API[351]'s same localized modal dialogue, just with a visible
+     * background box drawn behind the text -- plausibly the real
+     * in-game dialogue-box call, with API[351] itself used for a
+     * borderless/overlay variant. Tentative: the exact visual
+     * difference wasn't rendered/screenshotted to confirm, and slot
+     * 0x73's "reserved for dialogue" role is inferred from its value
+     * alone, not an explicit constant/string. 33 real corpus call sites
+     * across 14 scripts. No modal message-box UI exists on this port,
+     * so pop both refs to keep the stack balanced (previous stub
+     * already did this correctly -- label-only fix). Ground-truthed via
+     * FUN_8c027324/FUN_8c0822cc/FUN_8c0824d0; see API[351] above for
+     * the shared FUN_8c0a8600 writeup. */
     asb_pop_ref(s);
     asb_pop_ref(s);
 }

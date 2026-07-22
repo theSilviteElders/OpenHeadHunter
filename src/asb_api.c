@@ -1648,14 +1648,23 @@ static void api_065(asb_script_t *s)   /* [ 65] FUN_8c022228 */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_066(asb_script_t *s)   /* [ 66] FUN_8c022278 */
+static void api_066(asb_script_t *s)   /* [ 66] FUN_8c022278  init_fx_emitter_slot (tentative) */
 {
-    /* DC: pops 1 int, using it both as the 0xc38-stride table index and
-     * as an arg to FUN_8c047d4e — the sibling already partially traced
-     * as a "count x rate"/"start + duration" computation (todo.md's
-     * "Deep re-pass 3" find). Ground-truthed via FUN_8c022278. Pop the
-     * value (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 1 int, using it both as the `0xc38`-stride table index
+     * and as an arg to FUN_8c047d4e — the sibling already partially
+     * traced as a "count x rate"/"start + duration" computation
+     * (`todo.md`'s "Deep re-pass 3" find) -- reads as a generic per-
+     * slot particle/FX-emitter parameter initializer, not text- or
+     * console-specific despite its one real corpus caller. **All 60
+     * real corpus call sites are in a single script, `CONSOLE.ASB`**
+     * -- see `todo.md`'s new "Found a real dev debug-console overlay"
+     * row for that script's own writeup; this API is called in a tight
+     * loop there but its own target table doesn't reference any of the
+     * console's specific debug-stat strings, so the connection is
+     * "called by the console script" not "console-specific machinery."
+     * Ground-truthed via FUN_8c022278/FUN_8c047d4e. Pop the value
+     * (previous stub popped nothing — same bug class as API[397]
+     * etc.). */
     asb_pop_int(s);
 }
 

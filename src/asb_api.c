@@ -2728,8 +2728,28 @@ static void api_136(asb_script_t *s)   /* [136] FUN_8c023684 */
     asb_pop_int(s);
 }
 
-static void api_137(asb_script_t *s)   /* [137] FUN_8c0236b8 */
+static void api_137(asb_script_t *s)   /* [137] FUN_8c0236b8  set_camera_fov_param (tentative) */
 {
+    /* DC: pops (float, camera_slot_index); only acts if the index is
+     * `> 9` (camera slots `0`-`9` are unaffected -- plausibly a
+     * reserved/queue range distinct from this call's target slots,
+     * matching an earlier session's note that a nearby global,
+     * `_DAT_8c2051f0`, "sits in the same address neighbourhood as the
+     * confirmed camera-transition-queue singleton"). Resolves the
+     * slot via the confirmed camera-slot array (`&DAT_8c2051d0`), then
+     * computes `(const1)^2 / (popped_float * const2 -> tan-like math
+     * fn FUN_8c124ba4)` and stores the result into `camera+0x124` --
+     * a classic focal-length/FOV-derived-scale formula shape. If the
+     * resolved slot is the currently *active* camera (`==
+     * DAT_8c148848`), also mirrors the computed value into
+     * `_DAT_8c23fcb0`, a shortcut global for the active camera's own
+     * copy of this parameter. Reads as a real camera FOV/zoom
+     * parameter setter, though the exact constants/`FUN_8c124ba4`
+     * itself weren't traced field-by-field. 56 real corpus call sites
+     * across 56 different scripts (1:1). Ground-truthed via
+     * FUN_8c0236b8/FUN_8c124ba4 (partial). No such camera-parameter
+     * system exists on this port, so pop shape was already correct
+     * (label-only fix). */
     asb_pop_float(s);
     asb_pop_int(s);
 }

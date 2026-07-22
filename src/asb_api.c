@@ -724,7 +724,7 @@ static void api_002(asb_script_t *s)   /* [  2] FUN_8c021e40 */
     asb_pop_int(s);
 }
 
-static void api_003(asb_script_t *s)   /* [  3] FUN_8c021e84 */
+static void api_003(asb_script_t *s)   /* [  3] FUN_8c021e84  reset_script_field_0x28 (tentative) */
 {
     /* DC: takes no VM operand at all — zeroes offset +0x28 of the calling
      * *script instance* itself (param_1 is the implicit self-script
@@ -1209,9 +1209,24 @@ static void api_030(asb_script_t *s)   /* [ 30] FUN_8c021a0c */
     asb_push_int(s, 0);
 }
 
-static void api_031(asb_script_t *s)   /* [ 31] FUN_8c021a34 */
+static void api_031(asb_script_t *s)   /* [ 31] FUN_8c021a34  find_dyno_object_by_handle (tentative) */
 {
-    /* DC: pop_int(id) → table search FUN_8c0568d8 → push_int(result) */
+    /* DC: pops 1 int (object handle) and forwards to FUN_8c0568d8 --
+     * confirmed operating on the **3rd AGD placement table**
+     * (`DAT_8c14b0ac`/`_DAT_8c23556c`, `0xc`-byte stride) `API[225]`/
+     * `load_room_gamedata`'s spawn loop above already populates via
+     * direct name-based spawning -- this project's earlier tracing
+     * flagged it as "plausibly the actual `DYNO` instantiation" (the
+     * generic dynamic-prop/interactive-scenery placement table). This
+     * is the **exact same reverse-lookup shape as `API[344]`/
+     * `find_door_by_object_handle`** (scan for the record whose
+     * `+4`-offset spawned-handle field matches, return the record's
+     * own leading field) -- the `DYNO`-table sibling of that `DOOR`-
+     * table lookup. 36 real corpus call sites across 26 scripts.
+     * Ground-truthed via FUN_8c021a34/FUN_8c0568d8; see API[225]/
+     * `[344]` above for the shared AGD-table writeups. No such table
+     * exists on this port, so pop the value and push a placeholder
+     * (already the correct shape -- label-only fix). */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }

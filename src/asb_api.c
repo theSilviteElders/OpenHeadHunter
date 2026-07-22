@@ -6001,9 +6001,25 @@ static void api_343(asb_script_t *s)   /* [343] FUN_8c026ffc  get_level_flag_ban
     asb_push_int(s, 0);
 }
 
-static void api_344(asb_script_t *s)   /* [344] FUN_8c027030 */
+static void api_344(asb_script_t *s)   /* [344] FUN_8c027030  find_door_by_object_handle (tentative) */
 {
-    /* DC: pop_int(id) → table search FUN_8c055554 → push_int(result) */
+    /* DC: pops 1 int and forwards to FUN_8c055554 -- confirmed
+     * operating on the exact `DOOR` runtime table (`DAT_8c14b0a0`/
+     * `_DAT_8c233ea8`, `0x2c`-byte stride) `API[225]`/
+     * `load_room_gamedata` above already ground-truthed spawning
+     * doors into. Linearly scans for the record whose `+0xc` field
+     * (the exact offset the AGD spawn loop stores each door's live
+     * spawned-object handle into) matches the popped value, returning
+     * that record's own leading field (offset `0`) if found, `-1`
+     * otherwise. Reads as "given a door's spawned object handle, look
+     * up its own door-table entry/id" -- a reverse lookup complementing
+     * the AGD spawn loop's forward name→object direction. Exact
+     * meaning of the returned leading field not confirmed. 55 real
+     * corpus call sites across 30 scripts. Ground-truthed via
+     * FUN_8c027030/FUN_8c055554; see API[225] above for the shared
+     * `DOOR` table writeup. No such door table exists on this port,
+     * so pop the value and push a placeholder (already the correct
+     * shape -- label-only fix). */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }

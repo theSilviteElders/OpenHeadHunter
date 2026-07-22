@@ -4109,8 +4109,40 @@ static void api_224(asb_script_t *s)   /* [224] FUN_8c024fb4  set_game_mode */
     asb_pop_int(s);
 }
 
-static void api_225(asb_script_t *s)   /* [225] FUN_8c02500c */
+static void api_225(asb_script_t *s)   /* [225] FUN_8c02500c  load_room_gamedata */
 {
+    /* DC: pops 2 refs (name1, name2) and forwards to **FUN_8c0c0d4c**
+     * -- the confirmed `.AGD` GameData **container dispatcher**
+     * (`docs/formats.md`'s "AGD" section, already extensively ground-
+     * truthed: `PATH`/`DOOR`/`ITEM`/`LOAT`/`DYNO`/`CAMS` sub-tags).
+     * Builds the real path `HeadHunter\GameData\<name1><name2>.agd`
+     * and dispatches each of the file's tags to its own confirmed
+     * sub-parser, then runs 3 post-parse spawn loops that turn the
+     * parsed placement data into **live spawned objects** via the
+     * confirmed generic object-spawn primitive (`FUN_8c09934a`): (1)
+     * a `0x2c`-byte-stride table (`DAT_8c14b0a0`/`_DAT_8c233ea8`) --
+     * matches the doc's own noted `DOOR` in-memory stride exactly --
+     * resolves each door's `Doors\<name>` model and spawns it; (2) the
+     * confirmed `ITEM` runtime table (`DAT_8c150dec`/`DAT_8c150df0`,
+     * `0xc`-byte stride) resolves `Items\<name>` and spawns each
+     * pickup; (3) a 3rd `0xc`-byte-stride table (`DAT_8c14b0ac`/
+     * `_DAT_8c23556c`) resolves object names directly (no `Doors\`/
+     * `Items\` prefix) and spawns them too -- plausibly the actual
+     * `DYNO` (generic prop/interactive-scenery) instantiation the doc
+     * previously only connected to a name-keyed *lookup*, not a spawn
+     * call. **This closes docs/formats.md's own explicitly-flagged
+     * gap**: "not yet wired into gameplay: no ASB API integration...
+     * exists yet (e.g. an `assign_patrol_path`-shaped entry point)" --
+     * `API[225]` is exactly that entry point, the real "load this
+     * room's GameData and populate it" call triggered once per level/
+     * room. 62 real corpus call sites across 62 different scripts
+     * (1:1, consistent with one call per room). Ground-truthed via
+     * FUN_8c02500c/FUN_8c0c0d4c (cross-referenced against the already-
+     * extensive AGD documentation). This port has its own standalone,
+     * tested `.AGD` parser (`src/agd_loader.c`) but no object-spawning
+     * consumer wired to it yet -- this is the concrete native-code
+     * reference for building that consumer. Pop shape was already
+     * correct (label-only fix). */
     asb_pop_ref(s);
     asb_pop_ref(s);
 }

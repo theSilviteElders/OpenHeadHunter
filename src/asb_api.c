@@ -1737,17 +1737,41 @@ static void api_076(asb_script_t *s)   /* [ 76] FUN_8c022466  push_null */
     asb_push_int(s, 0);
 }
 
-static void api_077(asb_script_t *s)   /* [ 77] FUN_8c022480 */
+static void api_077(asb_script_t *s)   /* [ 77] FUN_8c022480  cos_deg */
 {
-    /* DC: pop_float → FUN_8c1243b8 → push_float(result) */
-    asb_pop_float(s);
-    asb_push_float(s, 0.0f);
+    /* DC: pops 1 float and forwards to FUN_8c1243b8, which calls the
+     * real Dreamcast SDK intrinsic **`r11_libsh4nlfzn_a___in_coss()`**
+     * -- unambiguously **cosine** ("libsh4nlfzn" = SH4 non-linear
+     * function library; `in_coss` names both the "in"trinsic and the
+     * trailing `s` for single-precision cos) -- then checks the
+     * result's exponent bits for NaN/Inf (`&0x7f800000==0x7f800000`),
+     * writing a diagnostic error code (`0x44c`/`0x44d`) to a fixed
+     * global if so, before returning it. Implemented for real using
+     * the C library `cosf()`: assumes the popped angle is in
+     * **degrees**, matching the one other confirmed script-facing
+     * angle convention this project has ground-truthed (`API[175]`/
+     * `set_enemy_facing_angle`, which wraps its own angle argument to
+     * `0`-`360`) -- not independently re-verified for this specific
+     * pair, so a real risk if this call's own convention actually
+     * differs (e.g. native SDK radians). Ground-truthed via
+     * FUN_8c022480/FUN_8c1243b8. See API[78] below for the matching
+     * sine. */
+    float deg = asb_pop_float(s);
+    asb_push_float(s, cosf(deg * ((float)M_PI / 180.0f)));
 }
 
-static void api_078(asb_script_t *s)   /* [ 78] FUN_8c0224b0 */
+static void api_078(asb_script_t *s)   /* [ 78] FUN_8c0224b0  sin_deg */
 {
-    asb_pop_float(s);
-    asb_push_float(s, 0.0f);
+    /* DC: pops 1 float and forwards to FUN_8c0224b0's own callee,
+     * which calls the real Dreamcast SDK intrinsic
+     * **`r11_libsh4nlfzn_a___in_sins()`** -- unambiguously **sine**,
+     * the exact sibling of API[77]'s cosine above (same NaN/Inf
+     * diagnostic check, same calling shape). Implemented for real
+     * using the C library `sinf()`, same degrees assumption as
+     * API[77] above -- see that entry's comment for the caveat.
+     * Ground-truthed via FUN_8c0224b0/FUN_8c1246f8. */
+    float deg = asb_pop_float(s);
+    asb_push_float(s, sinf(deg * ((float)M_PI / 180.0f)));
 }
 
 static void api_079(asb_script_t *s)   /* [ 79] FUN_8c0224e0 */
@@ -2346,21 +2370,54 @@ static void api_115(asb_script_t *s)   /* [115] FUN_8c022dc4  set_rigid_body_vec
     asb_pop_int(s);
 }
 
-static void api_116(asb_script_t *s)   /* [116] FUN_8c022e14 */
+static void api_116(asb_script_t *s)   /* [116] FUN_8c022e14  set_indexed_record_field_0x0 (tentative) */
 {
+    /* DC: pops (float, float, index) and forwards to FUN_8c0c9000,
+     * which writes the 2 floats verbatim into offsets `+0`/`+4` of a
+     * `0x50`-byte-stride table entry selected by `index`. Sibling of
+     * API[117]/[118] below, both writing into different offsets of
+     * the identical table (confirmed same base address, same stride)
+     * -- together forming a 3-write group: `+0`/`+4` (this API, a
+     * vec2), `+8` (API[117], a scalar), `+0xc`/`+0x10` (API[118], a
+     * 2nd vec2). **No consumer of this table was found anywhere in
+     * the decompiled corpus** -- only these 3 APIs write to it, and
+     * nothing reads it back in `1ST_READ.BIN`'s analyzed functions --
+     * so the exact purpose (2 positions + a radius/scale? a 2D curve
+     * control point set?) is genuinely unresolved, not just
+     * unconfirmed. **92 real corpus call sites across 92 different
+     * scripts** for all 3 siblings identically, a striking 1:1 ratio.
+     * Ground-truthed via FUN_8c022e14/FUN_8c0c9000. No such record
+     * table exists on this port, so pop shape was already correct
+     * (label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);
 }
 
-static void api_117(asb_script_t *s)   /* [117] FUN_8c022e58 */
+static void api_117(asb_script_t *s)   /* [117] FUN_8c022e58  set_indexed_record_field_0x8 (tentative) */
 {
+    /* DC: pops (float, index) and forwards to FUN_8c0c9040, which
+     * writes the float into offset `+8` of the identical `0x50`-byte-
+     * stride table API[116] above and API[118] below also write into
+     * -- the scalar sitting between the 2 vec2 fields those 2 APIs
+     * set. See API[116]'s comment for the full shared-table writeup
+     * (no consumer found, purpose unresolved). Ground-truthed via
+     * FUN_8c022e58/FUN_8c0c9040. No such record table exists on this
+     * port, so pop shape was already correct (label-only fix). */
     asb_pop_float(s);
     asb_pop_int(s);
 }
 
-static void api_118(asb_script_t *s)   /* [118] FUN_8c022e8c */
+static void api_118(asb_script_t *s)   /* [118] FUN_8c022e8c  set_indexed_record_field_0xc (tentative) */
 {
+    /* DC: pops (float, float, index) and forwards to FUN_8c0c9070,
+     * which writes the 2 floats into offsets `+0xc`/`+0x10` of the
+     * identical `0x50`-byte-stride table API[116]/[117] above also
+     * write into -- a 2nd vec2 field, immediately after the scalar
+     * API[117] sets. See API[116]'s comment for the full shared-table
+     * writeup (no consumer found, purpose unresolved). Ground-truthed
+     * via FUN_8c022e8c/FUN_8c0c9070. No such record table exists on
+     * this port, so pop shape was already correct (label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);

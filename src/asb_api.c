@@ -3839,13 +3839,42 @@ static void api_233(asb_script_t *s)   /* [233] FUN_8c026018 */
     asb_pop_int(s);
 }
 
-static void api_234(asb_script_t *s)   /* [234] FUN_8c026048 */
+static void api_234(asb_script_t *s)   /* [234] FUN_8c026048  focus_mainmenu_item_by_position (tentative) */
 {
-    /* DC: pops 4 floats + 1 int, forwards them to an untraced
-     * FUN_8c0957b4 (same ContinueMenu-adjacent cluster as API[232]
-     * above), no return value. Ground-truthed via FUN_8c026048. Pop
-     * the correct shape (previous stub popped nothing — same bug class
-     * as API[397] etc.). */
+    /* DC: FUN_8c0957b4, previously flagged as "untraced" in an earlier
+     * pass, is now traced: a plain setter that writes 5 popped values
+     * verbatim into 5 consecutive global fields (0x8c248368/6c/70/74/
+     * 78) and sets DAT_8c248360 = 1 (a "staged/pending" flag) — no
+     * branching, no validation. The very same callee is also reached
+     * from FUN_8c04f82c, the confirmed backing function for API[235]
+     * above ("focus_mainmenu_item_by_name") — that path resolves a
+     * MAINMENU item *by name* from the up-to-108-entry table, computes
+     * "a scaled position value from the matched entry's fields", calls
+     * FUN_8c0957b4 with it, then immediately calls FUN_8c095444 (the
+     * "ContinueMenu" UI-context/focus setter API[232] ground-truthed)
+     * with that item's name to apply UI focus. This API's own caller
+     * (FUN_8c026048) does the same scaled-position math directly
+     * (multiplies one popped float by the identical scale constant,
+     * `_DAT_8c0260ac`) without any by-name table lookup — i.e. this is
+     * the **by-position/by-index counterpart to API[235]'s by-name
+     * lookup**, both funneling through the same FUN_8c0957b4 staging
+     * call. **Byproduct finding**: those same 5 staged globals are also
+     * read by FUN_8c095814 (API[236]/script_notify's callee below),
+     * which forwards the last staged field into FUN_8c095444 too —
+     * consistent with FUN_8c0957b4 being a generic "stage a focus
+     * target" primitive with more than one caller/consumer pair, not
+     * proof of a direct API[234]->API[236] pipeline (API[236] has 0
+     * real corpus call sites, so that specific link is inferred from
+     * shared globals only, not observed in any real script). 231 real
+     * corpus call sites for API[234] itself — a real, heavily-used
+     * call. Exact float layout (likely a 3D position + a duration/
+     * blend-speed scalar, matching the "scaled position" language from
+     * API[235]) not individually confirmed field-by-field, hence
+     * "(tentative)". Ground-truthed via FUN_8c026048/FUN_8c0957b4/
+     * FUN_8c04f82c/FUN_8c095444. No MAINMENU system exists on this
+     * port, so pop the already-correct shape (previous stub popped
+     * nothing — same bug class as API[397] etc.; already fixed by an
+     * earlier pass, this pass is label-only). */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s);
 }
@@ -3879,7 +3908,24 @@ static void api_235(asb_script_t *s)   /* [235] focus_mainmenu_item_by_name(name
 
 static void api_236(asb_script_t *s)   /* [236] FUN_8c0260d2  script_notify */
 {
-    (void)s;
+    /* DC: pops 1 ref and forwards it verbatim to FUN_8c095814 (whose
+     * own decompiled signature shows 0 params -- a register-passed-arg
+     * signature mismatch, same recurring decompiler artifact class as
+     * FUN_8c07afd0 elsewhere in this file). FUN_8c095814 re-asserts the
+     * "staged/pending" flag API[234] above's FUN_8c0957b4 also sets
+     * (DAT_8c248360 = 1) and forwards the LAST of that call's 5 staged
+     * globals (0x8c248378) into FUN_8c095444, the confirmed
+     * "ContinueMenu" UI-context/focus function (see API[232]/[234]/
+     * [235] above). **0 real corpus call sites** -- this API is present
+     * in the table and has a real, traceable DC implementation, but no
+     * shipped script ever calls it, so the exact intended relationship
+     * to API[234]'s staged record couldn't be observed end-to-end.
+     * Ground-truthed via FUN_8c0260d2/FUN_8c095814/FUN_8c095444. No
+     * MAINMENU/focus system exists on this port, so pop the 1 ref to
+     * keep the stack balanced (previous stub popped nothing at all --
+     * same bug class as API[397] etc., latent/harmless in practice
+     * since no real script exercises it, but fixed for correctness). */
+    asb_pop_ref(s);
 }
 
 static void api_237(asb_script_t *s)   /* [237] FUN_8c0260f4  show_localized_dialogue_line */

@@ -2628,9 +2628,32 @@ static void api_159(asb_script_t *s)   /* [159] FUN_8c022b04 */
     (void)s;
 }
 
-static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0 */
+static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0  load_script */
 {
-    /* DC: pop_ref → lookup → push_int(result) */
+    /* DC: pops a name ref, calls FUN_8c0ceab8(name) -- the real "spawn a
+     * new ASB script instance by name" entry point, found this session
+     * while sweeping this project's generic file-open primitive's
+     * callers ("HeadHunter\script\<name>.???"/"ScriptList.c"/
+     * "MAX_SCRIPTS"/"MAX_SCRIPT_TEMPLATES" error strings) -- and pushes
+     * the resulting handle. FUN_8c0ceab8 builds/caches a shared
+     * "template" (compiled-script cache, capped at 0x20/32,
+     * "Too many script templates") and always a fresh per-call
+     * "instance" (capped at 0x80/128, "Too many scripts") which it
+     * appends onto DAT_8c151d3c/&DAT_8c295eac -- the exact global
+     * "every registered script" array this file's own api_162/fire_event
+     * (target -4) and the many "broadcast to every running script"
+     * findings elsewhere in todo.md already treat as ground truth,
+     * without ever having found where an entry in it actually comes
+     * from. Confirmed real, central usage: 30 real corpus call sites
+     * across 28 scripts, including HEADHUNTER.ASB (the master/boot
+     * script) loading "MainMenu"/"NewGame"/"5060hz" by name -- i.e. this
+     * is how the game's own top-level script bootstraps every other
+     * script, closing a real, previously-unexplained gap in this port's
+     * own ASB architecture understanding. No script-template/instance
+     * system exists on this port (this port's own asb_manager_t loads
+     * every script upfront by scanning the level AHF, not on demand by
+     * name), so push a null handle. Ground-truthed via
+     * FUN_8c023cc0/FUN_8c0ceab8/FUN_8c0ce51a. */
     asb_pop_ref(s);
     asb_push_int(s, 0);
 }

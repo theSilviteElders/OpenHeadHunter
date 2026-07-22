@@ -6801,22 +6801,38 @@ static void api_361(asb_script_t *s)   /* [361] FUN_8c0274b8  resume_stream_slot
     asb_pop_int(s);
 }
 
-static void api_362(asb_script_t *s)   /* [362] FUN_8c027404 */
+static void api_362(asb_script_t *s)   /* [362] destroy_stream_slot (tentative, corrected) — FUN_8c027404 -> FUN_8c02e45c -> FUN_8c02b7b8 */
 {
-    /* DC: pops 1 int, forwards it to FUN_8c02e45c (same VMU save-state
-     * cluster as API[353]/[354]/etc.). Ground-truthed via FUN_8c027404
-     * (todo.md's "Block 2 deep pass, batch 19" find). Pop the value
+    /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): this
+     * closes the last 2 unchecked members flagged when the wider
+     * "VMU save-state cluster" (API[353] above) was corrected to ADX
+     * audio-streaming earlier this session — re-traced now and both
+     * ARE part of that same audio-stream system, not VMU. FUN_8c02b7b8
+     * operates on the confirmed per-slot decoder-handle table
+     * (`param_1*4 + 0x8c18af28`): if the slot has a live handle, calls
+     * the confirmed "stop" (`FUN_8c158d50`) then "destroy" (`FUN_8c158a1e`)
+     * primitives — the same pair `API[355]`/`stop_all_stream_slots` uses
+     * in its loop — then zeroes the slot. This is the single-slot
+     * version of API[355]'s stop-all. Pops 1 int (slot). Ground-truthed
+     * via FUN_8c027404/FUN_8c02e45c/FUN_8c02b7b8; see API[353]/[355]
+     * above for the shared cluster. No ADX audio-streaming system exists
+     * on this port, so pop the value to keep the stack balanced
      * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 
-static void api_363(asb_script_t *s)   /* [363] FUN_8c027508 */
+static void api_363(asb_script_t *s)   /* [363] set_stream_pending_value2 (tentative, corrected) — FUN_8c027508 -> FUN_8c02e488 -> FUN_8c02b804 */
 {
-    /* DC: pops 1 float then 1 int (2 total — re-counted via this
+    /* CORRECTION: not VMU (see API[362]/[353] above). FUN_8c02e488
+     * forwards to FUN_8c02b804 — the exact same crossfade/attenuation
+     * function this session already confirmed for `API[356]`'s
+     * `set_stream_pending_value` and `API[364]`'s `set_audio_stream_fade`
+     * chain. Pops 1 float then 1 int (2 total — re-counted via this
      * session's automated pop/push audit, tools/pop_push_audit.py; the
-     * original implementation only popped the float), forwards both to
-     * FUN_8c02e488 (same VMU save-state cluster). Ground-truthed via
-     * FUN_8c027508. */
+     * original implementation only popped the float). Ground-truthed via
+     * FUN_8c027508/FUN_8c02e488/FUN_8c02b804; see API[356]/[364] above
+     * for the shared crossfade primitive. No ADX audio-streaming system
+     * exists on this port. */
     asb_pop_float(s);
     asb_pop_int(s);
 }

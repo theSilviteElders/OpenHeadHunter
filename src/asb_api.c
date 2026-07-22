@@ -4069,18 +4069,61 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
     asb_pop_int(s);
 }
 
-static void api_242(asb_script_t *s)   /* [242] FUN_8c025230 */
+static void api_242(asb_script_t *s)   /* [242] FUN_8c025230  set_active_character_and_preload_animset (tentative) */
 {
+    /* DC: pops 1 int (character selector: 3=Jack, 2=Angela -- any
+     * other value is a silent no-op) and forwards to FUN_8c111f9c,
+     * which does 2 things: (1) calls FUN_8c111f5e(0x8c2e1a14, 0 or 1)
+     * -- see API[243] below, this writes `_DAT_8c2e1a3c` (0=Jack/
+     * 1=Angela), the exact **active-character selector** this doc's
+     * gadget-wheel investigation already ground-truthed independently
+     * (`_DAT_8c2e1a3c = active character`) -- confirming both findings
+     * agree on the same field and encoding. (2) Depending on the
+     * current game mode (`FUN_8c073980()`), preloads a whole named set
+     * of `.AIA` animation clips for that character via `FUN_8c0bdaac`
+     * -- the confirmed real `.AIA`/`IANI` loader this project's
+     * animation-format investigation already ground-truthed -- using a
+     * `"Jack_"`/`"Angela_"` name prefix and real recovered clip-name
+     * suffixes: **mode 6** ("on-foot movement" mode, matching the
+     * radar/map-tab finding above using the same mode value) preloads
+     * 20 locomotion clips (`Straight`, `StraightTurnRight/Left` +4
+     * lean variants, `Forward`, `ForwardTurnRight/Left` +4 lean
+     * variants, `BothFeetOnGround`, etc.); **mode 5** preloads 22
+     * clips instead -- an idle/ready + combat hit-reaction set
+     * (`HeadStraight`, `Ready`, `StandWallLeft/Right` +`HW` variants,
+     * `CrouchStandWallLeft/Right` +`HW` variants, `HitFront1`-`3`
+     * (each with `_1`/`_2`/`_3` sub-poses), `HitBack1`-`3`). Real,
+     * substantial machinery tying this session's `.AIA` format work to
+     * a concrete named clip catalog for the first time. 154 real
+     * corpus call sites across 66 scripts. Ground-truthed via
+     * FUN_8c025230/FUN_8c111f9c/FUN_8c111f5e/FUN_8c0bdaac. Not
+     * implemented on this port (this port's animation system loads
+     * clips on demand by explicit name rather than a mode-gated preload
+     * set), so pop the value to keep the stack balanced (previous stub
+     * already did this correctly -- label-only fix). */
     asb_pop_int(s);
 }
 
-static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c */
+static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c  set_active_character (tentative) */
 {
-    /* DC: pops 1 int, forwards it (plus the shared subtitle-cluster
-     * global 0x8c2e1a14) to an untraced FUN_8c111f5e. Ground-truthed via
-     * FUN_8c02525c. Pop the value (previous stub popped nothing â€” same
-     * bug class as API[397] etc.); FUN_8c111f5e's effect not
-     * implemented. */
+    /* DC: pops 1 int (0=Jack, 1=Angela) and forwards it, plus the
+     * fixed base `0x8c2e1a14`, to FUN_8c111f5e (now traced, was
+     * "untraced" in an earlier pass): writes `*(0x8c2e1a14+0x28)`
+     * -- i.e. `_DAT_8c2e1a3c`, **the exact active-character selector
+     * this doc's gadget-wheel investigation already ground-truthed**
+     * ("`_DAT_8c2e1a3c` = active character (0=Jack/nonzero=Angela)")
+     * -- and also selects one of 2 fixed animation-name-table globals
+     * (`0x8c246344` for Jack, `0x8c246b44` for Angela) into
+     * `_DAT_8c246340`, presumably feeding whatever later resolves a
+     * short logical animation name (e.g. "Ready") into that
+     * character's own full clip-name string. This is the same setter
+     * API[242] above calls as its own first step, before the larger
+     * animation-preload work -- API[243] is the plain, standalone
+     * version. Ground-truthed via FUN_8c02525c/FUN_8c111f5e; see
+     * API[242] above for the shared writeup. Not implemented on this
+     * port (this port's character selection isn't gated through this
+     * exact field), so pop the value to keep the stack balanced
+     * (previous stub already did this correctly -- label-only fix). */
     asb_pop_int(s);
 }
 
@@ -5887,8 +5930,33 @@ static void api_374(asb_script_t *s)   /* [374] init_menu_and_level_sfx_banks â€
     (void)s;
 }
 
-static void api_375(asb_script_t *s)   /* [375] FUN_8c027840 */
+static void api_375(asb_script_t *s)   /* [375] FUN_8c027840  clear_sound_emitter (tentative) */
 {
+    /* DC: pops 1 int (an emitter slot/handle) and forwards it (twice,
+     * to the same param) to FUN_8c0d4b9c, which writes a fixed 3-byte
+     * pattern -- (0,0,1) -- into the identical 0x5c-byte-stride sound-
+     * emitter slot pool the `register_sound_emitter_a`-`_d` family
+     * (API[368]/[370]/[371]/[372]/[376] above) allocates into (same
+     * base, `&DAT_8c2c1969`). Cross-checked against the pool's own
+     * per-frame tick function (`FUN_8c0d4a32`, address-adjacent):
+     * that function only re-initializes a slot when its first byte
+     * (`&DAT_8c2c1969`) is 0, and always clears the *third* byte
+     * (`&DAT_8c2c196b`, the exact one this API sets to `1`) back to
+     * `0` as part of that re-init -- i.e. the 3rd byte reads as a
+     * "needs re-init"/dirty flag, and this API is the one setting it.
+     * A companion query function (`FUN_8c0d4bdc`) treats bytes 0/1 as
+     * an OR'd "is this slot active" pair, both of which this API
+     * zeroes. Reads as **the natural stop/cancel counterpart to the
+     * register_sound_emitter family** -- "deactivate this emitter slot
+     * and flag it for re-initialization" -- rather than a 6th distinct
+     * registration variant. 179 real corpus call sites across 45
+     * scripts, consistent with routine sound-effect cleanup (e.g. an
+     * emitter finishing or being explicitly cancelled). Ground-truthed
+     * via FUN_8c027840/FUN_8c0d4b9c/FUN_8c0d4a32/FUN_8c0d4bdc; see
+     * API[376] above for the shared pool's registration-side writeup.
+     * No sound-emitter system exists on this port, so pop the 1 value
+     * to keep the stack balanced (previous stub already did this
+     * correctly -- label-only fix). */
     asb_pop_int(s);
 }
 

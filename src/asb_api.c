@@ -2667,16 +2667,30 @@ static void api_124(asb_script_t *s)   /* [124] FUN_8c023250  create_camera */
     asb_push_int(s, -1);
 }
 
-static void api_125(asb_script_t *s)   /* [125] FUN_8c023284 */
+static void api_125(asb_script_t *s)   /* [125] set_camera_target_position_ex (tentative) — FUN_8c023284 */
 {
-    /* DC: pops 3 floats + 1 int, forwards them to a sibling camera-
-     * parameter setter (FUN_8c032fea) in the same address neighborhood
-     * as the camera constructor — part of the camera parameter-setter
-     * family (target/offset/FOV/transition-speed, individual field not
-     * confirmed). Ground-truthed via FUN_8c023284. No multi-camera-
-     * instance system exists on this port, so pop the 4 values to keep
-     * the stack balanced (previous stub popped nothing — same bug class
-     * as API[397] etc.). */
+    /* DC: pops 3 floats + 1 int (camera slot), forwards to FUN_8c032fea.
+     * Structurally near-identical to the confirmed API[132]/
+     * set_camera_target_position above: resolves the same camera-slot
+     * pool (`&DAT_8c2051d0[slot]`), and checks the SAME `+0xa8` bit `0x8`
+     * to choose between writing the XYZ into `+0x9c` (normal look-at-
+     * target) or `+0xc0` (alternate slot-mode-5 target) — but this
+     * variant additionally checks `+0xa8` bit `0x4`: when set, it ALSO
+     * mirrors the XYZ into the shared "no dedicated camera"/follow-
+     * camera-mode-0 global block (`_DAT_8c205960`/`_64`/`_5c`/`_68`, see
+     * the "Third-person follow camera" row) before writing `+0x9c` too.
+     * Unconditionally also stamps a 3rd trailing field trio, `+0x148`/
+     * `+0x14c`/`+0x150` (role not confirmed — not touched by API[132]'s
+     * callee at all). Reads as an overload/variant of API[132] that
+     * additionally keeps the shared follow-camera globals in sync. 20
+     * real corpus call sites across 5 scripts, e.g. `5060HZ.ASB` (the
+     * confirmed display/refresh-rate settings screen) — consistent with
+     * positioning a preview/demo camera behind that settings menu.
+     * Ground-truthed via FUN_8c023284/FUN_8c032fea; see API[132] above
+     * for the shared camera-slot-pool writeup. No multi-camera-instance
+     * system exists on this port, so pop the 4 values to keep the stack
+     * balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s);
 }
@@ -4110,16 +4124,25 @@ static void api_212(asb_script_t *s)   /* [212] FUN_8c024c8a  get_cam_fov */
     asb_push_float(s, g_asb_cam_fov_deg);
 }
 
-static void api_213(asb_script_t *s)   /* [213] FUN_8c024cd0 */
+static void api_213(asb_script_t *s)   /* [213] show_bike_speedo_hud (tentative, confirmed) — FUN_8c024cd0 */
 {
     /* DC: pops 1 int, sets DAT_8c14883c (via FUN_8c02fe3c/FUN_8c02fe40),
-     * gating a Counter30-font numeric HUD digit renderer that only draws
-     * when that flag is set *and* the current game mode is 6 — plausibly
-     * a lap-counter/score toggle for the bike minigame. Ground-truthed
-     * via FUN_8c024cd0 (todo.md's "Block 1 tail cleanup" find). No bike-
-     * minigame HUD exists on this port, so pop the value to keep the
-     * stack balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+     * gating a Counter30-font numeric HUD digit renderer (FUN_8c030038)
+     * that only draws when that flag is set *and* the current game mode
+     * (FUN_8c073980()) is 6. Confirmed via string literals embedded
+     * directly next to FUN_8c030038 in 1ST_READ.BIN's rodata:
+     * "Counter30"/"Font_EstileSmall"/"Font_EstileOut" (widget/font
+     * names) plus label strings "GEAR", "KMH", and a "%d" format — i.e.
+     * this literally renders a multi-digit "GEAR"/"KMH" speedometer
+     * readout, confirming the earlier "lap-counter/score toggle" guess
+     * as specifically a bike-race speedometer/gear-indicator HUD
+     * show/hide flag. 21 real corpus call sites, 21 different scripts,
+     * heavily concentrated in the LICENCE_*01-style bike-race license
+     * test scripts — matches perfectly (game mode 6 = the bike-race
+     * minigame, see todo.md's "Checkpoint / autosave" row). Ground-
+     * truthed via FUN_8c024cd0/FUN_8c030038. No bike-minigame HUD exists
+     * on this port, so pop the value to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 
@@ -5688,8 +5711,31 @@ static void api_311(asb_script_t *s)   /* [311] add_resource(resource_id, amount
     asb_push_int(s, 0);
 }
 
-static void api_312(asb_script_t *s)   /* [312] FUN_8c026ba0 */
-{ asb_pop_int(s); asb_pop_int(s); asb_push_ref(s, NULL); }
+static void api_312(asb_script_t *s)   /* [312] consume_resource(resource_id, amount) -> success (tentative) — FUN_8c026ba0 -> FUN_8c08f460 */
+{
+    /* DC: pops 2 ints (amount, resource_id — same pop order as the
+     * confirmed sibling API[311]/add_resource), forwards to FUN_8c08f460,
+     * the direct **removal counterpart** to API[311]'s grant/add: `-=`s
+     * `amount` from the matching slot of the identical two-table system
+     * (5-entry special table @ DAT_8c15229c / amount array @ 0x8c247344;
+     * general 256-entry {id,amount} table @ _DAT_8c246340), deletes the
+     * slot (id=0) if the result drops below 1, then runs a compaction
+     * pass shifting later general-table entries down over any now-empty
+     * slot so downstream linear scans stay dense. `amount == -1` acts as
+     * a "wipe this resource type entirely" sentinel (unconditional
+     * id=0). Pushes 1 int (success), not a ref — the previous stub's
+     * `asb_push_ref(s, NULL)` had no basis in the decompile (same class
+     * of bug as the API[397]/[399] stack-shape fixes), corrected here.
+     * 22 real corpus call sites concentrated in LEILA_OFFICE_AS.ASB (VR
+     * training level) — fits resetting/depleting simulated ammo between
+     * training exercises. Ground-truthed via FUN_8c026ba0/FUN_8c08f460;
+     * see API[311] above for the shared two-table system writeup. No
+     * resource-inventory system exists on this port, so pop the 2 values
+     * and push a 0 sentinel to match the corrected shape. */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_push_int(s, 0);
+}
 
 static void api_313(asb_script_t *s)   /* [313] get_resource_limit(resource_id) -> max_amount — FUN_8c026bdc -> FUN_8c08f608 */
 {
@@ -6363,44 +6409,82 @@ static void api_352(asb_script_t *s)   /* [352] FUN_8c027324  show_modal_message
     asb_pop_ref(s);
 }
 
-static void api_353(asb_script_t *s)   /* [353] FUN_8c0273b4 */
+static void api_353(asb_script_t *s)   /* [353] FUN_8c0273b4  start_stream_slot (tentative) */
 {
-    /* DC: pops 1 int, forwards it to FUN_8c02e43c — one of a thin-
-     * wrapper cluster (with API[354]/[356]/[359]-[361]) that traces down
-     * to the real VMU save-state/status-tracking logic (fixed-slot save
-     * pool, per-slot status flags, gated by a global VMU-ready flag).
-     * Ground-truthed via FUN_8c0273b4 (todo.md's "Block 2 deep pass,
-     * batch 18" find). No VMU/save-slot system exists on this port, so
-     * pop the value to keep the stack balanced (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
+    /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): this
+     * whole cluster (API[353]/[354]/[355]/[356]/[359]-[361]) was labeled
+     * "VMU save-state/status-tracking" in an earlier pass -- traced the
+     * real chain end-to-end this pass and that's wrong. FUN_8c0273b4
+     * forwards to FUN_8c02e43c -> FUN_8c02b210(slot, 0), which operates
+     * on handle_table @ 0x8c18af28 (4-byte-stride per-slot decoder
+     * handle) and the SAME path buffer @ 0x8c1f5068 (0x80 bytes/slot,
+     * holding a "<name>.ADP" string) that API[359]'s confirmed
+     * play_stream() writes into -- i.e. this is the ADX/ADPCM audio-
+     * *streaming* subsystem (audio64.drv, libsofdec/mwa64, ".ADP" files
+     * out of "\Streams\"), not VMU. FUN_8c02b210 issues playback for the
+     * slot's already-loaded path via FUN_8c159536(handle, &path_buf[slot])
+     * bracketed by 2 FUN_8c159170(handle,param2) calls, and stamps
+     * &DAT_8c148814[slot]=2. Gated on the global streaming-ready flag
+     * DAT_8c148704. Pops 1 int (slot). Ground-truthed via FUN_8c0273b4/
+     * FUN_8c02e43c/FUN_8c02b210. See API[359] below for the fuller
+     * writeup of the shared handle_table/path_buf/active_flags system.
+     * No audio-streaming system exists on this port, so pop the value to
+     * keep the stack balanced (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
     asb_pop_int(s);
 }
 
-static void api_354(asb_script_t *s)   /* [354] FUN_8c0273dc */
+static void api_354(asb_script_t *s)   /* [354] FUN_8c0273dc  stop_stream_slot (tentative) */
 {
-    /* DC: pops 1 int, forwards it to FUN_8c02e400 (same VMU save-state
-     * cluster as API[353] above). Ground-truthed via FUN_8c0273dc. Pop
-     * the value (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* CORRECTION: same audio-stream cluster as API[353] above, not VMU
+     * (see that comment for the corrected cluster identification).
+     * FUN_8c0273dc forwards to FUN_8c02e400 -> FUN_8c02b77c(slot): if
+     * handle_table[slot] is non-zero, calls FUN_8c158d50(handle) (the
+     * same "stop" primitive API[355]'s stop-all uses), then stamps
+     * &DAT_8c148814[slot]=3 (a distinct "stopped" state from API[353]'s
+     * 2). Pops 1 int (slot). Ground-truthed via FUN_8c0273dc/
+     * FUN_8c02b77c. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 
-static void api_355(asb_script_t *s)   /* [355] FUN_8c027422  (was mislabeled "inventory_op") */
+static void api_355(asb_script_t *s)   /* [355] FUN_8c027422  stop_all_stream_slots (tentative, corrected) */
 {
-    /* Re-read FUN_8c02b920: closes up to 4 VMU handles with a hardware-
-     * polling delay loop (request-close, spin-wait, confirm-close) --
-     * nothing to do with inventory. No VMU emulation exists on this port
-     * to close, so a no-op is the actually-correct behavior here, not
-     * just an unimplemented stub. */
+    /* CORRECTION (2026-07-22): the previous comment here ("closes up to
+     * 4 VMU handles") was itself wrong about *what* is being closed --
+     * re-traced the full chain (FUN_8c027422 -> FUN_8c02e472 ->
+     * FUN_8c02b920) and it operates on the identical handle_table @
+     * 0x8c18af28 the rest of this cluster uses for audio-stream decoder
+     * handles (see API[353]/[359]), not VMU file handles. FUN_8c02b920
+     * loops all 4 slots calling FUN_8c158d50(handle) ("stop"), busy-
+     * waits ~1,000,000 iterations (a real hardware-drain delay, not a
+     * VMU polling loop), then loops all 4 slots again calling
+     * FUN_8c158a1e(handle) ("destroy") and zeroing the slot. Reads as a
+     * full audio-stream-subsystem shutdown (e.g. on level exit), not an
+     * inventory or VMU operation -- the still-earlier "inventory_op"
+     * guess this row already retracted stays retracted; this just fixes
+     * *what* FUN_8c02b920 actually closes. No audio-streaming system
+     * exists on this port, so a no-op is the actually-correct behavior
+     * here, not just an unimplemented stub. */
     (void)s;
 }
 
-static void api_356(asb_script_t *s)   /* [356] FUN_8c027444 */
+static void api_356(asb_script_t *s)   /* [356] FUN_8c027444  set_stream_pending_value (tentative) */
 {
-    /* DC: pops 1 float, forwards it to FUN_8c02e4dc (same VMU save-
-     * state cluster as API[353] above). Ground-truthed via FUN_8c027444.
-     * Pop the value (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* CORRECTION: same audio-stream cluster as API[353] above, not VMU.
+     * FUN_8c027444 pops 1 float and forwards (through FPU-paired-single
+     * register noise) to FUN_8c02e4dc -> FUN_8c02b9a0. Unlike its
+     * siblings, FUN_8c02b9a0 does NOT index handle_table/active_flags by
+     * slot at all -- it writes into a small 2-value double-buffer
+     * (DAT_8c148710/DAT_8c14870c/_DAT_8c148714, shape ambiguous under
+     * the same FPSCR-paired-single decompiler artifact seen elsewhere in
+     * this project), reading as a single global pending/fade value
+     * (plausibly a master stream volume or crossfade target) rather than
+     * a per-slot field. Not confidently resolved beyond "some kind of
+     * global streaming parameter, distinct from the per-slot handle
+     * cluster." Ground-truthed via FUN_8c027444/FUN_8c02b9a0. Pop the
+     * value (previous stub popped nothing — same bug class as API[397]
+     * etc.). */
     asb_pop_float(s);
 }
 
@@ -6440,31 +6524,59 @@ static void api_358(asb_script_t *s)   /* [358] FUN_8c02abbc */
     asb_pop_int(s);
 }
 
-static void api_359(asb_script_t *s)   /* [359] FUN_8c027380 */
+static void api_359(asb_script_t *s)   /* [359] FUN_8c027380  play_stream (tentative) */
 {
-    /* DC: pops 1 ref then 1 int, forwards them to FUN_8c02e41c (same
-     * VMU save-state cluster as API[353] above). Ground-truthed via
-     * FUN_8c027380. Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): not
+     * VMU (see API[353]'s comment for the cluster-wide correction).
+     * Pops 1 ref (stream name) then 1 int (channel slot), forwards to
+     * FUN_8c02e41c -> FUN_8c02b292(slot, name_ref) -- confirmed real
+     * "load and start a named ADPCM stream" call: gated on the global
+     * DAT_8c148704 streaming-ready flag; if handle_table[slot]
+     * (@0x8c18af28) already holds a handle, stops+destroys it first
+     * (FUN_8c158d50/FUN_8c158a1e); allocates a new ~108KB decoder via
+     * FUN_8c15884c(2, ...) (SJRBF_Create-style ring buffer, per the ADX/
+     * libsofdec string table); sets prep state (FUN_8c159076(handle,2));
+     * sets default volume 1.0; then strcpy's the name into the per-slot
+     * 0x80-byte path buffer @ 0x8c1f5068 and strcat's the literal
+     * ".ADP" extension (both string addresses recovered directly from
+     * 1ST_READ.BIN's rodata, alongside sibling literals "STREAM %d (%s,
+     * %d, %f)", "ACTIVE", "ADXT_STAT_PLAYING" etc. and driver strings
+     * "audio64.drv"/"Driver file missing 'Audio64.drv'"), finally
+     * setting &DAT_8c148814[slot]=1 (active). 21 real corpus call sites
+     * concentrated in LEILA_OFFICE_AS.ASB (VR training level) plus one
+     * other script -- consistent with triggering many distinct voice-
+     * over/dialogue or ambient cues through a scripted sequence rather
+     * than a one-time init. Ground-truthed via FUN_8c027380/FUN_8c02b292.
+     * No ADX audio-streaming system exists on this port (this port's
+     * `audio64.c`/`sofdec.c` are stubs), so pop the 2 values to keep the
+     * stack balanced (previous stub popped nothing — same bug class as
+     * API[397] etc.). */
     asb_pop_ref(s);
     asb_pop_int(s);
 }
 
-static void api_360(asb_script_t *s)   /* [360] FUN_8c0274e0 */
+static void api_360(asb_script_t *s)   /* [360] FUN_8c0274e0  pause_stream_slot (tentative) */
 {
-    /* DC: pops 1 int, forwards it to FUN_8c02e4a8 (same VMU save-state
-     * cluster as API[353] above). Ground-truthed via FUN_8c0274e0. Pop
-     * the value (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* CORRECTION: same audio-stream cluster as API[353]/[359] above, not
+     * VMU. FUN_8c0274e0 forwards to FUN_8c02e4a8 -> FUN_8c02b9c0(slot):
+     * if handle_table[slot] is set, calls FUN_8c1591c8(handle, 1) --
+     * its sibling API[361]/FUN_8c02b9f4 calls the identical primitive
+     * with `0` instead, the classic pause(1)/resume(0) shape. Pops 1 int
+     * (slot). Ground-truthed via FUN_8c0274e0/FUN_8c02b9c0. Pop the
+     * value (previous stub popped nothing — same bug class as API[397]
+     * etc.). */
     asb_pop_int(s);
 }
 
-static void api_361(asb_script_t *s)   /* [361] FUN_8c0274b8 */
+static void api_361(asb_script_t *s)   /* [361] FUN_8c0274b8  resume_stream_slot (tentative) */
 {
-    /* DC: pops 1 int, forwards it to FUN_8c02e4be (same VMU save-state
-     * cluster as API[353] above). Ground-truthed via FUN_8c0274b8. Pop
-     * the value (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* CORRECTION: same audio-stream cluster as API[353]/[359] above, not
+     * VMU. FUN_8c0274b8 forwards to FUN_8c02e4be -> FUN_8c02b9f4(slot):
+     * if handle_table[slot] is set, calls FUN_8c1591c8(handle, 0) -- the
+     * resume counterpart to API[360]'s pause (same primitive, opposite
+     * mode value). Pops 1 int (slot). Ground-truthed via FUN_8c0274b8/
+     * FUN_8c02b9f4. Pop the value (previous stub popped nothing — same
+     * bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 
@@ -7456,14 +7568,28 @@ static void api_417(asb_script_t *s)   /* [417] FUN_8c027f24  add_radar_blip (te
     asb_pop_int(s);
 }
 
-static void api_418(asb_script_t *s)   /* [418] FUN_8c027f4c */
+static void api_418(asb_script_t *s)   /* [418] set_radar_text (tentative, corrected) — FUN_8c027f4c -> FUN_8c0b3786 -> FUN_8c1247d4 (strcpy) */
 {
-    /* DC: pops 1 ref, forwards it to FUN_8c0b3786 -> FUN_8c1247d4, which
-     * sets a global string buffer adjacent in memory to the API[413]/
-     * [414] job registry — plausibly a notification-text field for that
-     * system, not confirmed. Ground-truthed via FUN_8c027f4c (todo.md's
-     * "Block 2 deep pass, batch 22" find). Pop the ref (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+    /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): the
+     * earlier guess here ("notification-text field for the API[413]/
+     * [414] job registry") is superseded — the target buffer,
+     * `0x8c25bf5c`, is actually part of the already-confirmed
+     * `radar_jack` HUD cluster (API[412]/[415]-[417]/[419]-[421]), not
+     * the enemy-job registry: the cluster's own reset function
+     * (`FUN_8c0b1434`) explicitly `memset`s this exact address to 0 for
+     * 10 bytes alongside `_DAT_8c25bf48`/`_DAT_8c25bf50`, and the radar
+     * init call (`API[412]`'s `FUN_8c0b2310`) spawns a widget literally
+     * named `"hud_radar_text"` whose handle is stored at `_DAT_8c25bf78`
+     * — the same cluster. The per-frame radar draw routine
+     * (`FUN_8c0b2758`) confirms it's actually rendered: it only draws
+     * this buffer (via `Font_EstileSmall`, white, near the radar widget)
+     * when `strlen(buf) < 3` — a short (≤2-char) code/number, not a full
+     * name. Pops 1 ref (string), `strcpy`s it into the 10-byte buffer.
+     * 21 real corpus call sites, 21 different scripts (1 per script).
+     * Ground-truthed via FUN_8c027f4c/FUN_8c0b3786/FUN_8c0b1434/
+     * FUN_8c0b2758. No radar HUD exists on this port, so pop the ref to
+     * keep the stack balanced (previous stub popped nothing — same bug
+     * class as API[397] etc.). */
     asb_pop_ref(s);
 }
 

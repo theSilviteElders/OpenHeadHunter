@@ -737,8 +737,22 @@ static void api_003(asb_script_t *s)   /* [  3] FUN_8c021e84 */
     (void)s;
 }
 
-static void api_004(asb_script_t *s)   /* [  4] FUN_8c022038 */
-{ asb_pop_int(s); asb_pop_ref(s); }
+static void api_004(asb_script_t *s)   /* [  4] FUN_8c022038  start_screen_fade_alt (tentative) */
+{
+    /* DC: pops (duration, packed_argb_color) and forwards to the
+     * IDENTICAL FUN_8c070114 API[5]/start_screen_fade below targets --
+     * same 2 arguments, but with the hardcoded selector literal `0`
+     * instead of `1` (see API[5]'s comment: that function branches
+     * internally on this value, picking between 2 different transition
+     * constant sets, `_DAT_8c23592c`-family vs. `DAT_8c0701dc`-family).
+     * Reads as the sibling fade call for the opposite transition
+     * direction/style (fade-in vs. fade-out, exact mapping not
+     * individually confirmed). 91 real corpus call sites across 80
+     * scripts. Ground-truthed via FUN_8c022038/FUN_8c070114. No
+     * screen-fade system exists on this port, so pop shape was already
+     * correct (label-only fix). */
+    asb_pop_int(s); asb_pop_ref(s);
+}
 
 static void api_005(asb_script_t *s)   /* [  5] FUN_8c022070  start_screen_fade (tentative) */
 {
@@ -9729,8 +9743,34 @@ static void api_608(asb_script_t *s)   /* [608] FUN_8c02ac64 */
     asb_pop_float(s);
 }
 
-static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4 */
-{ asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); }
+static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4  show_hud_notification (tentative) */
+{
+    /* DC: pops (int, int, name_ref) and forwards to FUN_8c09f010 -- a
+     * substantial (150+ line) function resetting a 3-slot HUD-message
+     * template system (`FUN_8c02e45c(0)`/`(1)`/`(2)`, plus several
+     * `_DAT_8c24d7xx` state fields), optionally copying the popped
+     * name into a fixed buffer (`0x8c24d7e0`) and randomly picking one
+     * of 2 sub-variants via the confirmed RNG (`FUN_8c0b6cc4(0,1)`,
+     * `API[48]`/`random_int`). One conditional branch (gated on the
+     * 2nd popped int) explicitly sets message-slot `2`'s template to
+     * the real recovered string **`"AlertModePercGML"`** via
+     * `FUN_8c02e41c(2, name)` -- reads as "this slot shows an alert-
+     * level percentage indicator" (`GML` plausibly a UI-template
+     * naming suffix, matching other `Font_*`-style asset names this
+     * project has already found), tying this call into the game's
+     * broader enemy-detection/alert system (already extensively
+     * ground-truthed elsewhere in this doc). Overall behavior reads as
+     * "configure and show a HUD notification/message, optionally an
+     * alert-percentage variant" but the full field-by-field logic
+     * (the `FUN_8c09ed38`/`FUN_8c02e488` scaling math, what the other
+     * 2 message slots show) wasn't traced to completion this pass --
+     * labeled tentative. 91 real corpus call sites across 67 scripts.
+     * Ground-truthed via FUN_8c02abd4/FUN_8c09f010 (partial). No such
+     * HUD-notification system exists on this port, so pop the 3
+     * values to keep the stack balanced (previous stub already did
+     * this correctly -- label-only fix). */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s);
+}
 
 static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88 */
 { asb_pop_int(s); asb_pop_int(s); }

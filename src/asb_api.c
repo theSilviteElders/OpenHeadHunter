@@ -1672,15 +1672,30 @@ static void api_060(asb_script_t *s)   /* [ 60] FUN_8c021efc */
     asb_pop_ref(s);
 }
 
-static void api_061(asb_script_t *s)   /* [ 61] FUN_8c0220a8 */
+static void api_061(asb_script_t *s)   /* [ 61] FUN_8c0220a8  init_counter_widget (tentative) */
 {
     /* DC: pops 1 ref + 8 ints, the last of which indexes a fixed
-     * 0xc38-byte-stride table (particle-system or trigger-zone
-     * definitions, unconfirmed) before forwarding everything to
-     * FUN_8c047d88. Ground-truthed via FUN_8c0220a8 (todo.md's "Deep
-     * re-pass 3" 0xc38-table cluster). That table isn't parsed on this
-     * port, so pop the 9 values to keep the stack balanced (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
+     * 0xc38-byte-stride table at 0x8c209820 before forwarding everything
+     * to FUN_8c047d88 (real base confirmed: iVar9*0xc38 + 0x8c209820,
+     * refining todo.md's "Deep re-pass 3" 0xc38-table cluster guess).
+     * FUN_8c047d88 links the new slot to an object *type* via the
+     * already-confirmed _DAT_8c24dab8 type-descriptor table, resolves a
+     * glyph-metrics sub-table (_DAT_8c238930, same neighborhood as the
+     * Intermission loading-screen font code), stamps a start/end-time
+     * pair off the live game-clock global _DAT_8c23fca4, hardcodes 6/3
+     * decimal-place multipliers (1e5/1e3), and calls FUN_8c047b1c to
+     * build a per-string letter-position lookup table — overall shape
+     * of a timed numeric/text HUD counter (e.g. mission timer or
+     * license-race score/lap counter — 4 of 28 corpus callers are
+     * LICENCE_*01 race scripts; remaining 24 are one-per-level level
+     * scripts, consistent with a one-time per-level widget init). The
+     * record's inner 96-slot sub-array (0..0xc00) is filled via
+     * FUN_8c123c94/FUN_8c123b38 (compiler __divsi3-class runtime
+     * helpers, not sin/cos despite the bare zero-arg call shape) with
+     * illegible per-slot operands — not confidently resolved. Not
+     * implemented (no HUD counter-widget system on this port); pop the
+     * 9 values to keep the stack balanced (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
     asb_pop_ref(s);
     for (int i = 0; i < 8; i++) asb_pop_int(s);
 }
@@ -2122,12 +2137,24 @@ static void api_091(asb_script_t *s)   /* [ 91] FUN_8c022714 */
     asb_pop_int(s);
 }
 
-static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770 */
+static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_registry_item_active (tentative) */
 {
-    /* DC: pops 1 int, forwards it to FUN_8c08d910 via the same
-     * `_DAT_8c20cd44` manager, pushes 1 int result. Ground-truthed via
-     * FUN_8c022770. Pop the value and push a 0 sentinel (previous stub
-     * did neither — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (item id), forwards it to FUN_8c08d910(_DAT_8c20cd44,
+     * id, id), pushes the bool result. FUN_8c08d910 walks the same
+     * hierarchical name->value registry this project already ground-
+     * truthed for the virtual-key/analog-input mapping (32-byte nodes,
+     * FUN_8c08d3f4=add/FUN_8c08d496=remove/FUN_8c08d890=float-lookup),
+     * matching a node whose +4 id field equals the popped int AND whose
+     * +0xc "enabled" flag is non-zero. New finding: on a match it also
+     * has a side effect, DAT_8c151d34 = DAT_8c147b30 — stamping some
+     * other timer/state to the value of the already-documented AFK/
+     * idle-timer global (DAT_8c147b30, see the api_* comment near line
+     * ~10266) — plausibly "record last-active-input timestamp". Given
+     * the shared registry's known re-use for virtual-button state, this
+     * reads as a generic "is virtual key/registry item N active" bool
+     * query (25 corpus calls across 11 scripts, incl. 5060HZ.ASB display-
+     * settings and 6 level *_FA scripts). Push a 0 sentinel — this port
+     * has no equivalent registry-driven virtual-key active state. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -6081,11 +6108,36 @@ static void api_339(asb_script_t *s)   /* [339] FUN_8c026f04  trigger_flag_gated
     asb_pop_int(s);
 }
 
-static void api_340(asb_script_t *s)   /* [340] FUN_8c026f50 */
-{ asb_pop_int(s); }
+static void api_340(asb_script_t *s)   /* [340] FUN_8c026f50  clear_level_flag_bank16 */
+{
+    /* DC: pops 1 int (per-level-relative flag index), forwards to
+     * FUN_8c094d98(index) -> FUN_8c070f98(0x10, bit, 0) -- the exact same
+     * resolve chain as the already-confirmed API[342]/get_level_flag_bank0
+     * just above (per-level base + index -> global flag-bit position via
+     * DAT_8c150e60/DAT_8c150e74), but hardcoded to bank 0x10 (16) and
+     * clear-mode (3rd arg 0) rather than bank 0's read. Its immediate
+     * sibling, FUN_8c026f8c/API[341] below, is identical except the 3rd
+     * arg is 1 (set) -- a clean clear/set pair on flag bank 16, distinct
+     * from bank 0's read-only API[342] and from the flag-gated animated-
+     * transition pair API[338]/[339] above. 30 real corpus call sites
+     * across 14 scripts (LICENCE_*04 race scripts, S01_04_MOVIE, and
+     * several HQ/Mall/Bank *_AS scripts). Ground-truthed via
+     * FUN_8c026f50/FUN_8c094d98/FUN_8c070f98. No such per-level flag-bank
+     * system exists on this port, so pop the 1 value to keep the stack
+     * balanced (previous stub already did this correctly -- label-only
+     * fix). */
+    asb_pop_int(s);
+}
 
-static void api_341(asb_script_t *s)   /* [341] FUN_8c026f8c */
-{ asb_pop_int(s); }
+static void api_341(asb_script_t *s)   /* [341] FUN_8c026f8c  set_level_flag_bank16 */
+{
+    /* DC: identical shape to API[340] above but FUN_8c070f98(0x10, bit, 1)
+     * -- sets rather than clears the same bank-16 flag bit. Ground-
+     * truthed via FUN_8c026f8c. No such system exists on this port, so
+     * pop the 1 value to keep the stack balanced (previous stub already
+     * did this correctly -- label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_342(asb_script_t *s)   /* [342] FUN_8c026fc8  get_level_flag_bank0 */
 {
@@ -8714,8 +8766,30 @@ static void api_503(asb_script_t *s)   /* [503] FUN_8c028fa8 */
 static void api_504(asb_script_t *s)   /* [504] FUN_8c028fd8 */
 { asb_pop_int(s); }
 
-static void api_505(asb_script_t *s)   /* [505] FUN_8c029000 */
+static void api_505(asb_script_t *s)   /* [505] FUN_8c029000  remove_static_light (tentative) */
 {
+    /* DC: pops 1 int (object handle), forwards to FUN_8c055e24(handle,
+     * handle), no return value. FUN_8c055e24 walks a fixed-count array
+     * (count global DAT_8c14b0a8) of two parallel tables -- a 0x7c-byte-
+     * stride record array at 0x8c23404c and an 8-byte-stride "owning
+     * object handle" array at 0x8c233eb8 -- for a slot whose flag word
+     * is 0 and whose handle matches the popped value, then removes it
+     * (shift-down + decrement count), looping to catch duplicates. This
+     * is the engine's static-light registration table: its per-frame
+     * consumer FUN_8c0c7216 (vertex-lighting accumulation) iterates the
+     * same 0x8c23404c/0x8c233eb8 pair and, on overflow, calls an error
+     * function with a literal "ERROR: More then 32 statics lig[ht/s]..."
+     * string -- confirming a hard cap of 32 static lights. Sibling
+     * FUN_8c0559ae is the add/register counterpart (scans a model's
+     * embedded light sub-records); FUN_8c055ad0 is an update-position-by-
+     * handle counterpart. All 30 real corpus call sites (across 10
+     * scripts) are exclusively DSO_* explosive-prop scripts (DSO_BARREL,
+     * DSO_FUELPUMP, DSO_GAS_BIKE/2, DSO_CAR_EXPLOSION1) -- consistent
+     * with "remove this prop's fire/glow static light once destroyed."
+     * Ground-truthed via FUN_8c029000/FUN_8c055e24/FUN_8c0c7216. No
+     * static-light registration system exists on this port, so pop the
+     * 1 value to keep the stack balanced (previous stub already did this
+     * correctly -- label-only fix). */
     asb_pop_int(s);
 }
 
@@ -10047,8 +10121,32 @@ static void api_579(asb_script_t *s)   /* [579] FUN_8c02a304 */
     asb_pop_int(s);
 }
 
-static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c */
+static void api_580(asb_script_t *s)   /* [580] FUN_8c02a35c  set_special_ui_mode (tentative) */
 {
+    /* DC: pops 1 int, writes it directly into the global DAT_8c14a230
+     * (bare flag-setter, no return value). Only 3 functions reference
+     * that global corpus-wide: itself, and 2 readers --
+     * FUN_8c04dc12 (a per-frame subsystem dispatcher: bike controller,
+     * license-race checkpoints, etc.) which runs an extra function
+     * FUN_8c04b9f8 (an FPU-mangled matrix/transform routine, not
+     * further traced) whenever the flag is non-zero; and FUN_8c04ddb4
+     * (a debug-overlay function gated on a separate bitflag,
+     * DAT_8c14b498 & 0x40) which instead SKIPS its whole HUD/gadget-
+     * wheel-tick block (font/digit HUD renderer, the already-traced
+     * ~900-line gadget-wheel handler FUN_8c0ae260, plus 3 others) only
+     * when this flag IS zero. Net effect: setting DAT_8c14a230 suppresses
+     * the normal per-frame HUD/gadget-wheel tick in favor of an
+     * alternate per-frame routine -- plausibly a script-driven "enter
+     * special UI mode" switch (e.g. a scripted terminal/console/hacking
+     * minigame taking over the screen). All 34 real corpus call sites
+     * (across 12 scripts) are Gas Station/HQ/Mall Sewer/Bank level
+     * scripts, levels already known for scripted terminal/console set-
+     * pieces. No dedicated setter-then-clearer pair was found in this
+     * pass, so this may be a general on/off toggle rather than a strict
+     * enter/exit call. Ground-truthed via FUN_8c02a35c/FUN_8c04dc12/
+     * FUN_8c04ddb4. No such UI-mode-suppression system exists on this
+     * port, so pop the 1 value to keep the stack balanced (previous
+     * stub already did this correctly -- label-only fix). */
     asb_pop_int(s);
 }
 

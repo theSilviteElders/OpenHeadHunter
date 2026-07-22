@@ -6977,11 +6977,43 @@ static void api_418(asb_script_t *s)   /* [418] FUN_8c027f4c */
 static void api_419(asb_script_t *s)   /* [419] FUN_8c027f74 */
 { asb_pop_int(s); }
 
-static void api_420(asb_script_t *s)   /* [420] FUN_8c027f9c */
-{ asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
-
-static void api_421(asb_script_t *s)   /* [421] FUN_8c027ff0 */
+static void api_420(asb_script_t *s)   /* [420] FUN_8c027f9c  set_radar_colors (tentative) */
 {
+    /* DC: pops 5 ints, forwards to FUN_8c0b22e0(uVar5,uVar4,uVar3) --
+     * writes `_DAT_8c25ba60`/`_64`/`_78` -- **the exact 3 fields the
+     * `radar_jack` HUD's own reset function (`FUN_8c0b1434`, this
+     * session's `API[416]`/`[417]` writeup) hardcodes to
+     * `0x6030a030`/`0xc0ff9000`/`0xc0a0e8a0` by default** -- unmistakably
+     * the radar's color/style constants. This API lets a script
+     * override those defaults (only 3 of the 5 popped ints are
+     * actually forwarded -- the wrapper pops 5 but the callee only
+     * takes 3, a decompiler arg-count mismatch of the same class seen
+     * elsewhere this session; which 2 of the 5 are unused wasn't
+     * disambiguated). 70 real corpus call sites across 66 scripts.
+     * Ground-truthed via FUN_8c027f9c/FUN_8c0b22e0; see `API[412]`'s
+     * radar-HUD writeup (`todo.md`'s "HUD" row) for the full cluster.
+     * No radar HUD exists on this port, so pop shape was already
+     * correct (label-only fix). See API[421] below for a sibling radar
+     * parameter setter. */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+}
+
+static void api_421(asb_script_t *s)   /* [421] FUN_8c027ff0  set_radar_display_params (tentative) */
+{
+    /* DC: pops 5 floats, forwards to FUN_8c0b1888, which writes
+     * `_DAT_8c25ba7c`/`_80`/`_84`/`_88`/`_94` -- the exact fields the
+     * `radar_jack` HUD's own reset function (`FUN_8c0b1434`) also
+     * initializes (`_DAT_8c25ba80`/`_84`/`_88` from fixed constants
+     * `DAT_8c0b1518`/`DAT_8c0b1520`) -- another entry point into the
+     * same radar HUD cluster as API[420] above, plausibly scale/
+     * rotation/range display parameters (exact per-field roles not
+     * individually confirmed; the function does further dense FPU
+     * math beyond the plain field writes, not fully traced). 70 real
+     * corpus call sites across 66 scripts (identical count to
+     * API[420], consistent with the 2 being called as a pair). Ground-
+     * truthed via FUN_8c027ff0/FUN_8c0b1888; see API[412]'s radar-HUD
+     * writeup for the full cluster. No radar HUD exists on this port,
+     * so pop shape was already correct (label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);

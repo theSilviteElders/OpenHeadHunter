@@ -7625,8 +7625,27 @@ static void api_432(asb_script_t *s)   /* [432] FUN_8c02826c  env_object_op */
     asb_pop_int(s);
 }
 
-static void api_433(asb_script_t *s)   /* [433] FUN_8c028298 */
+static void api_433(asb_script_t *s)   /* [433] FUN_8c028298  enter_room_or_zone (tentative) */
 {
+    /* DC: pops 1 int (a room/zone record pointer) and forwards to
+     * FUN_8c04b1bc: if the record isn't already the current one
+     * (`_DAT_8c20ccd4`), calls `FUN_8c04b310` (an exit/cleanup step on
+     * the previous one, not traced); if a field (`+0x2c`) is unset,
+     * triggers a real screen fade via the confirmed `FUN_8c070114`
+     * (`API[4]`/`[5]`'s target above) with fixed duration constants;
+     * picks a cutscene-aware timing constant (`0x19`=25 vs `0x1e`=30
+     * frames, gated on the confirmed `DAT_8c149f5c` flag); and finally
+     * sets `_DAT_8c20cc60 = record` (a "current room/zone" global) and
+     * resets the record's own leading field. Reads as "enter/activate
+     * this room or zone" -- a scene-transition trigger with a real
+     * fade effect, plausibly the script-facing entry point into the
+     * already-documented room/zone system (`todo.md`'s comment block
+     * above `API[563]`). Exact identity of `param_1`'s record type
+     * (a room? a zone/portal cell?) not independently confirmed this
+     * pass. 37 real corpus call sites across 13 scripts. Ground-
+     * truthed via FUN_8c028298/FUN_8c04b1bc/FUN_8c070114 (partial). No
+     * such room/zone system exists on this port, so pop shape was
+     * already correct (label-only fix). */
     asb_pop_int(s);
 }
 

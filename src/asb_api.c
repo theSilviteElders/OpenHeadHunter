@@ -5864,8 +5864,29 @@ static void api_327(asb_script_t *s)   /* [327] show_multiline_message(text_ref)
     asb_push_int(s, 0);
 }
 
-static void api_328(asb_script_t *s)   /* [328] FUN_8c0270c8 */
-{ asb_pop_int(s); }
+static void api_328(asb_script_t *s)   /* [328] FUN_8c0270c8  activate_grid_row (tentative) */
+{
+    /* DC: pops 1 int (row_index) and forwards to FUN_8c0489e8, which
+     * writes `1` into 2 fields: `&DAT_8c1492ec + row_index*0x6c` --
+     * the identical `0x6c`-byte-stride row table `API[329]`/
+     * `place_object_in_grid_cell` above already ground-truthed -- and
+     * a parallel single-int-per-row array at a 2nd base. Reads as
+     * "mark this grid row active/unlocked," a companion setup call to
+     * the grid-cell placement system. **This is one of the 2 real
+     * DC scripts with a genuine stack-underflow warning on this port**
+     * (`S37_39_MALL_SEWER.ASB`) -- confirmed here that this specific
+     * API's own pop shape (1 int) already exactly matches the real DC
+     * function's single pop call, so the warning isn't caused by a
+     * wrong pop-count for this API specifically; it's the already-
+     * documented architectural gap (this port's per-script VM stack
+     * vs. the DC's single shared global stack, `todo.md`'s "known
+     * issues" list) manifesting in this script, not a new bug found
+     * here. 33 real corpus call sites across 13 scripts. Ground-
+     * truthed via FUN_8c0270c8/FUN_8c0489e8; see API[329] above for
+     * the shared grid-table writeup. No such grid system exists on
+     * this port, so pop shape was already correct (label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0  place_object_in_grid_cell (tentative) */
 {

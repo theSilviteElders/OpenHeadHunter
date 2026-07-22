@@ -4145,37 +4145,48 @@ static void api_275(asb_script_t *s)   /* [275] set_numbered_flag(id, value) —
     asb_pop_int(s);
 }
 
-static void api_276(asb_script_t *s)   /* [276] FUN_8c026248  create_script_instance */
+static void api_276(asb_script_t *s)   /* [276] FUN_8c026248  create_spline_instance */
 {
-    /* DC: pops one ref, allocates a fresh 0xf8-byte "script instance" record
-     * (+ a 0x1c-byte sub-record) into the global slot DAT_8c151ddc, and runs
-     * an unidentified init (`FUN_8c0b7ebc`) on it using the popped ref.
-     * Ground-truthed via FUN_8c026248/FUN_8c0dc000. This is a distinct
-     * concept from this port's asb_script_t/asb_manager_t (no allocator,
-     * consumer, or record layout for it has been traced), so a real
-     * implementation isn't scoped here — pop the ref to keep the VM stack
-     * balanced (the previous stub popped nothing, a stack-imbalance bug of
-     * the same class fixed for API[397]/[399]/[415]/[444]/[490]/[263]). */
+    /* DC: pops one ref (a filename), allocates a fresh 0xf8-byte record
+     * (+ a 0x1c-byte sub-record) into the global slot DAT_8c151ddc, and
+     * calls FUN_8c0b7ebc(name, record) -- NOT a generic "script instance"
+     * as the old label guessed (that guess was never confirmed -- the
+     * callee was simply unread). FUN_8c0b7ebc is a real, cleanly-decoded
+     * file loader for a previously undocumented "Spline" format: loops
+     * reading a 4-byte tag, either a repeatable point-block (count(u16) +
+     * flag(u16) + group_id(u32) + count*Vec3 control points) or an EOF
+     * tag, hard-erroring ("In Spline file format!") on anything else --
+     * see todo.md's "Biggest unknowns" row for the full byte-level
+     * writeup. Checked real corpus usage: 0 of the 297 real .ASB scripts
+     * call this API, so despite being real, complete, traceable code
+     * (not a dead end), nothing in the shipped game actually creates a
+     * spline instance -- no allocator/consumer/record layout is worth
+     * modeling on this port for genuinely unused content. Pop the ref to
+     * keep the VM stack balanced (the previous stub popped nothing, a
+     * stack-imbalance bug of the same class fixed for API[397]/[399]/
+     * [415]/[444]/[490]/[263]). */
     asb_pop_ref(s);
 }
 
-static void api_277(asb_script_t *s)   /* [277] FUN_8c026270  activate_script_instance */
+static void api_277(asb_script_t *s)   /* [277] FUN_8c026270  activate_spline_instance */
 {
     /* DC: pops 2 ints, forwards them to `FUN_8c0dafb0`, then sets the
      * activate flag (field 0) of the DAT_8c151ddc record created by
-     * API[276] to 1. Ground-truthed via FUN_8c026270. Same missing-
-     * subsystem situation as API[276] above — pop the 2 ints to keep the
-     * stack balanced without inventing the record/flag state. */
+     * API[276] to 1. Ground-truthed via FUN_8c026270. Same "real code,
+     * zero real script callers" situation as API[276] above (relabeled
+     * to match) -- pop the 2 ints to keep the stack balanced without
+     * inventing the record/flag state. */
     asb_pop_int(s);
     asb_pop_int(s);
 }
 
-static void api_278(asb_script_t *s)   /* [278] FUN_8c0262ac  deactivate_script_instance */
+static void api_278(asb_script_t *s)   /* [278] FUN_8c0262ac  deactivate_spline_instance */
 {
     /* DC: no args, no return — sets the DAT_8c151ddc record's activate flag
      * to 0 (the API[277] counterpart). Ground-truthed via FUN_8c0262ac.
-     * Correct no-op shape already (nothing to pop/push); label added for
-     * documentation, same missing-subsystem note as API[276]/[277]. */
+     * Correct no-op shape already (nothing to pop/push); relabeled to match
+     * API[276]/[277]'s corrected "Spline instance," not generic "script
+     * instance" (see API[276]'s comment for the full correction). */
     (void)s;
 }
 

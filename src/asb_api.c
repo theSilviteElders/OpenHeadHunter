@@ -970,13 +970,28 @@ static void api_018(asb_script_t *s)   /* [ 18] FUN_8c02164c  set_object_positio
     asb_pop_int(s);
 }
 
-static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec */
+static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec  set_object_orientation_basis (tentative) */
 {
-    /* DC: pops 3 floats + 1 by-ref slot; scales the 3 values (each
-     * multiplied by a shared constant, DAT_8c02174c) and forwards them
-     * to FUN_8c09a69c(...,obj+8) — same debris-scatter call chain as
-     * API[17]/[18]/[20] (todo.md HP investigation Follow-up 10/13), not
-     * traced further. Correct pop shape already. */
+    /* DC: pops 3 floats + 1 object ref; scales the 3 values (each
+     * multiplied by a shared constant, `DAT_8c02174c`) and forwards
+     * them to **FUN_8c09a69c(x,y,z,obj+8)** -- traced further this
+     * pass (was left untraced by the earlier "debris-scatter chain"
+     * pass, todo.md HP investigation Follow-up 10/13): despite being
+     * genuinely dense FPU-paired-single decompiler noise (not fully
+     * unwound field-by-field), it unambiguously calls the confirmed
+     * **sin/cos SDK intrinsics** (`FUN_8c1246f8`/`FUN_8c1243b8`, see
+     * `API[77]`/`[78]` above) on all 3 input values, then builds a
+     * 6-plus-field output structure at `obj+8+0x14` onward from
+     * squared/cross-multiplied sin/cos terms -- the textbook shape of
+     * constructing a **3D rotation/orientation basis from 3 Euler-like
+     * angles**, not a plain vector store. Reads as "set this object's
+     * full orientation from 3 (scaled) angles," a richer sibling to
+     * `API[18]`/`set_object_position`'s plain 3-float position write
+     * on the same `obj+8` transform sub-struct. 49 real corpus call
+     * sites across 45 scripts. Ground-truthed via FUN_8c0216ec/
+     * FUN_8c09a69c/FUN_8c1246f8/FUN_8c1243b8 (structure, not full
+     * field-by-field math). No such object-transform system exists on
+     * this port, so pop shape was already correct (label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);

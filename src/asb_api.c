@@ -3065,15 +3065,27 @@ static void api_180(asb_script_t *s)   /* [180] FUN_8c02432c  change_enemy_path 
     asb_pop_int(s);
 }
 
-static void api_181(asb_script_t *s)   /* [181] FUN_8c024374 */
+static void api_181(asb_script_t *s)   /* [181] FUN_8c024374  warp_enemy_to_nearest_path_point */
 {
-    /* DC: pops 4 ints (3 of them numerically converted to float via a
-     * genuine (float)int_value cast in the callee, not a pop_float bit-
-     * reinterpret — the DC pop helper used for all 4 is FUN_8c0dc150,
-     * pop_int), forwards them to an untraced FUN_8c058cfc, no return
-     * value. Ground-truthed via FUN_8c024374. Pop the correct count
-     * (previous stub popped nothing — same bug class as API[397] etc.);
-     * FUN_8c058cfc's effect not implemented. */
+    /* DC: pops 4 ints -- (x,y,z) numerically converted to float via a
+     * genuine (float)int_value cast in the callee, plus an enemy
+     * handle -- forwards to FUN_8c058cfc, now fully traced. It calls
+     * FUN_8c0a1ce4(enemy's assigned path (enemy+0x24), &position,
+     * out) -- the confirmed "find nearest waypoint" companion to the
+     * named-path-lookup function this project's API[173]/spawn_enemy
+     * investigation already ground-truthed -- and stores the result
+     * into BOTH enemy+0x2c and enemy+0x30, the exact "current tracked
+     * node"/"previous node" fields this session's A*-navigation-
+     * executor investigation (FUN_8c0dd57c/[7f0]/[da44]) already
+     * ground-truthed. It also writes the raw position itself into a
+     * sub-object at enemy+0x1c+8. Reads as a real "snap this enemy
+     * onto the nearest point on its own patrol path, given a world
+     * position" call -- a teleport/re-anchor primitive, not a normal
+     * per-frame movement step. 7 real corpus call sites. No enemy-
+     * roster/pathfinding system exists on this port, so pop the 4
+     * values to keep the stack balanced (previous stub popped nothing
+     * -- same bug class as API[397] etc.). Ground-truthed via
+     * FUN_8c024374/FUN_8c058cfc/FUN_8c0a1ce4. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 

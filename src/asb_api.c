@@ -1394,8 +1394,27 @@ static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370  load_named_resourc
     asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s);
 }
 
-static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0 */
+static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0  set_object_type_subrecord_flags_0x1020 (tentative) */
 {
+    /* DC: pops 1 int (type_id), forwards to FUN_8c0a16b0, a sibling of
+     * API[52]'s `FUN_8c0a172c` above operating on the same confirmed
+     * object-type descriptor table (`_DAT_8c24dab8`). Walks every
+     * currently-loaded LOD/variant sub-object of the type (same
+     * `count`/`array` shape as API[52]'s writeup), and for each one
+     * passing a status-byte gate (`sub_obj[0] == 0`), walks a *nested*
+     * `0x10`-byte-stride array within it (count at `sub_obj+100`,
+     * array at `sub_obj+0x68`) and ORs flag bits `0x1020` into each
+     * entry's `u16` field -- a deeper substructure than API[52]'s
+     * plain byte scale, plausibly per-bone or per-submesh flags rather
+     * than a whole-object field. No string evidence and no other
+     * corpus reference to the `0x1020` bit pattern to disambiguate
+     * further. 127 real corpus call sites across only 19 scripts (a
+     * high ~6.7-hits-per-script average, unlike most single-use APIs
+     * this session), consistent with being called from inside a loop
+     * within those specific scripts. Ground-truthed via FUN_8c0213b0/
+     * FUN_8c0a16b0. No such system exists on this port, so pop the
+     * value to keep the stack balanced (previous stub already did
+     * this correctly -- label-only fix). */
     asb_pop_int(s);
 }
 
@@ -5365,8 +5384,34 @@ static void api_328(asb_script_t *s)   /* [328] FUN_8c0270c8 */
 static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0 */
 { asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); }
 
-static void api_330(asb_script_t *s)   /* [330] FUN_8c029654 */
+static void api_330(asb_script_t *s)   /* [330] FUN_8c029654  create_object_light */
 {
+    /* DC: pops (object_ref, float1, float2, int1, int2, int3),
+     * forwards to **FUN_8c0e6084** -- the exact real light-creation
+     * function this doc already independently identified twice as the
+     * source of `object+0x1ec` (the confirmed per-object dynamic-
+     * lighting handle field `API[177]`/`get_enemy_lighting_handle` and
+     * `API[263]`/`get_player_lighting_handle` above both read, and
+     * `API[331]`/`set_object_light_field_0x4` above writes through)
+     * -- "the lighting handle set up during spawn (`FUN_8c0571f4`'s
+     * `FUN_8c0e6084` call)" per this doc's `API[181]` writeup -- and
+     * stores the returned handle directly into `object+0x1ec`. **This
+     * is the actual creator**, closing the whole per-object dynamic-
+     * lighting cluster end-to-end: `API[330]` creates the light,
+     * `API[331]` sets a field on it, `API[177]`/`[263]` read the
+     * handle back. The 2 floats + 3 ints (color? intensity/radius?
+     * falloff/type?) weren't individually mapped to `FUN_8c0e6084`'s
+     * own parameter roles this pass. 123 real corpus call sites across
+     * **122 different scripts** -- a near-1:1 ratio, consistent with
+     * "each script with a light-emitting effect creates roughly one
+     * light." Ground-truthed via FUN_8c029654/FUN_8c0e6084; also
+     * independently confirmed via `API[181]`'s and `API[177]`'s
+     * existing writeups above, both already citing this exact callee
+     * without it having been an ASB entry point until now. This port's
+     * renderer has no per-object dynamic-light concept (`kamui2.c`
+     * only does a single global directional light), so pop the 6
+     * values to keep the stack balanced (previous stub already did
+     * this correctly -- label-only fix). */
     asb_pop_int(s);
     asb_pop_float(s);
     asb_pop_float(s);

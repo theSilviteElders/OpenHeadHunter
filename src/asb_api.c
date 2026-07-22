@@ -6477,13 +6477,49 @@ static void api_415(asb_script_t *s)   /* [415] FUN_8c027eda  reset_DAT_8c25bf48
     (void)s;
 }
 
-static void api_416(asb_script_t *s)   /* [416] FUN_8c027efc */
+static void api_416(asb_script_t *s)   /* [416] FUN_8c027efc  set_radar_state_field (tentative) */
 {
+    /* DC: pops 1 int, writes it verbatim to `_DAT_8c25ba5c`. Confirmed
+     * part of the already-documented `radar_jack`/HUD-radar system
+     * (`API[412]`, see the "HUD (health, ammo, radar)" row) --
+     * `FUN_8c0b1434`, the radar HUD's own per-level reset function,
+     * resets this exact field to `0` alongside the radar blip pool
+     * (`API[417]` below) and a fixed 4-entry ARGB color palette
+     * (`0xffffff`/`0xffff00`/`0xffff00`/`0xff0000` -- white/yellow/
+     * yellow/red, a plausible "friendly/neutral/caution/hostile" blip-
+     * color scheme). Exact semantic not individually confirmed (a
+     * radar scale/zoom level and a blip-count override are both
+     * plausible reads of "single int, reset alongside the blip list");
+     * flagged tentative rather than guessed further. 150 real corpus
+     * call sites across 78 scripts. Ground-truthed via FUN_8c027efc/
+     * FUN_8c0b1378/FUN_8c0b1434; see API[417] below for the shared
+     * radar-blip-pool writeup. No radar HUD exists on this port, so
+     * pop the value to keep the stack balanced (previous stub already
+     * did this correctly -- label-only fix). */
     asb_pop_int(s);
 }
 
-static void api_417(asb_script_t *s)   /* [417] FUN_8c027f24 */
+static void api_417(asb_script_t *s)   /* [417] FUN_8c027f24  add_radar_blip (tentative) */
 {
+    /* DC: pops 1 int (object ref) and forwards to FUN_8c0b123e, which
+     * appends a new `0x28`-byte record to a `_DAT_8c25bf48`-counted
+     * pool -- confirmed part of the same `radar_jack`/HUD-radar system
+     * as API[416] above (the pool counter is reset to `0` alongside
+     * `_DAT_8c25ba5c` and the radar widget handles in the HUD's own
+     * `FUN_8c0b1434` reset function). Each record stores: `+0`=the
+     * object's own `+0x1c` field (the confirmed generic accessor
+     * `API[176]`/`get_object_field_0x1c` also reads -- plausibly used
+     * here as a team/type tag feeding the 4-entry color palette
+     * reset alongside this pool), `+8`=the object ref itself, `+0xc`=
+     * `1` (an active flag), remaining fields zeroed. Reads as "add
+     * this object as a tracked blip on the radar HUD" -- the natural
+     * registration call behind the already-documented `radar_target`/
+     * `radar_location` widgets. 110 real corpus call sites across 37
+     * scripts. Ground-truthed via FUN_8c027f24/FUN_8c0b123e/
+     * FUN_8c0b1434; see API[412]'s Follow-up (`todo.md`'s "HUD"
+     * row) for the full radar-HUD widget list. No radar HUD exists on
+     * this port, so pop the value to keep the stack balanced (previous
+     * stub already did this correctly -- label-only fix). */
     asb_pop_int(s);
 }
 

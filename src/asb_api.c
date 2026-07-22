@@ -1697,12 +1697,16 @@ static void api_066(asb_script_t *s)   /* [ 66] FUN_8c022278  init_fx_emitter_sl
     asb_pop_int(s);
 }
 
-static void api_067(asb_script_t *s)   /* [ 67] FUN_8c0222ac */
+static void api_067(asb_script_t *s)   /* [ 67] FUN_8c0222ac  set_fx_emitter_slot_int_field (tentative) */
 {
     /* DC: pops 1 int + 1 table-index int, forwards to FUN_8c048376 on
-     * the same 0xc38-stride table as API[61]. Ground-truthed via
-     * FUN_8c0222ac. Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+     * the same `0xc38`-stride FX-emitter-slot table as API[61]-[66]
+     * above (see `API[66]`/`init_fx_emitter_slot`'s writeup). All 47
+     * real corpus call sites are in the single dead-setup path of
+     * `CONSOLE.ASB` (`todo.md`'s "found a real dev debug-console
+     * overlay" row) -- generic table machinery, not console-specific.
+     * Ground-truthed via FUN_8c0222ac. Pop the 2 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s); asb_pop_int(s);
 }
 
@@ -1716,12 +1720,15 @@ static void api_068(asb_script_t *s)   /* [ 68] FUN_8c0222f0 */
     asb_pop_int(s);
 }
 
-static void api_069(asb_script_t *s)   /* [ 69] FUN_8c022334 */
+static void api_069(asb_script_t *s)   /* [ 69] FUN_8c022334  set_fx_emitter_slot_name_field (tentative) */
 {
     /* DC: pops 1 ref + 1 int (table index), forwards them to
-     * FUN_8c04854a on the same 0xc38-stride table as API[68] above.
-     * Ground-truthed via FUN_8c022334. Pop the 2 values (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+     * FUN_8c04854a on the same `0xc38`-stride FX-emitter-slot table as
+     * API[66]-[68] above. Same `CONSOLE.ASB`-dead-code-only usage
+     * pattern as API[67] above (47 real corpus call sites, all in that
+     * one script's unreachable setup path). Ground-truthed via
+     * FUN_8c022334. Pop the 2 values (previous stub popped nothing —
+     * same bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_pop_int(s);
 }
@@ -1757,7 +1764,7 @@ static void api_073(asb_script_t *s)   /* [ 73] FUN_8c02245c */
     (void)s;
 }
 
-static void api_074(asb_script_t *s)   /* [ 74] FUN_8c0223f8 */
+static void api_074(asb_script_t *s)   /* [ 74] FUN_8c0223f8  push_null_variant (confirmed) */
 {
     /* DC: pops 1 int, then calls FUN_8c0dc18a(0, popped) — the exact same
      * call shape as API[76]/`push_null` (FUN_8c022466: `FUN_8c0dc18a(0,

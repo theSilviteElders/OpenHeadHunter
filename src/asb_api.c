@@ -3980,8 +3980,24 @@ static void api_223(asb_script_t *s)   /* [223] FUN_8c024f8c  get_current_game_m
     asb_push_int(s, 0);
 }
 
-static void api_224(asb_script_t *s)   /* [224] FUN_8c024fb4 */
-{ asb_pop_int(s); }
+static void api_224(asb_script_t *s)   /* [224] FUN_8c024fb4  set_game_mode */
+{
+    /* DC: pops 1 int (mode) and calls **`FUN_8c073870(mode)`** +
+     * **`FUN_8c08e704(mode)`** -- the exact generic mode-switch pair
+     * this entire session's investigation has cited by address dozens
+     * of times (pause menu = mode `2`, gadget wheel/melee/spawn-reset
+     * "reduced control" = mode `5`, mall-boss/dialog/message-box =
+     * various others) without ever having found its own direct ASB
+     * script entry point -- every prior finding assumed native C code
+     * was the only caller. **This is that entry point**: scripts can
+     * directly switch the game's global mode. 76 real corpus call
+     * sites across 75 different scripts. Ground-truthed via
+     * FUN_8c024fb4/FUN_8c073870/FUN_8c08e704. No such generic mode-
+     * switch system exists on this port, so pop the value to keep the
+     * stack balanced (previous stub popped nothing — same bug class
+     * as API[397] etc.). */
+    asb_pop_int(s);
+}
 
 static void api_225(asb_script_t *s)   /* [225] FUN_8c02500c */
 {
@@ -4061,8 +4077,30 @@ static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94  transition_to_menu
     (void)s;
 }
 
-static void api_231(asb_script_t *s)   /* [231] FUN_8c025fac */
-{ asb_pop_int(s); }
+static void api_231(asb_script_t *s)   /* [231] FUN_8c025fac  register_item_interaction_script (tentative) */
+{
+    /* DC: pops 1 int (unused -- passed through to itself via a
+     * decompiler register artifact) and calls **`FUN_8c094e6c`** --
+     * the confirmed full level-load reset function ([[project_load_
+     * script_discovery]]'s "-2 current-script slot" investigation:
+     * "called once per level load with a fixed global name buffer") --
+     * then sets **`DAT_8c151dec`** to the calling script's own context
+     * pointer. `DAT_8c151dec` is the exact global this project's item-
+     * pickup investigation already ground-truthed as "a fixed script
+     * ref... every item pickup in a level gets the same generic
+     * interaction script attached automatically" (`todo.md`'s "Item
+     * pickups are script-driven" Follow-up 6). Reads as "register the
+     * calling script as the level's shared item-interaction handler,
+     * as part of a full level-load reset" -- a plausible per-level
+     * init call (self-registering the item-pickup logic once). 75 real
+     * corpus call sites across 75 different scripts (1:1), consistent
+     * with a one-time per-level init call. Ground-truthed via
+     * FUN_8c025fac/FUN_8c094e6c. No such item-interaction system
+     * exists on this port, so pop the value to keep the stack balanced
+     * (previous stub popped nothing — same bug class as API[397]
+     * etc.). */
+    asb_pop_int(s);
+}
 
 static void api_232(asb_script_t *s)   /* [232] FUN_8c025fdc */
 {

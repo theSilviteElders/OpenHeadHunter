@@ -6159,8 +6159,29 @@ static void api_376(asb_script_t *s)   /* [376] FUN_8c027894  register_sound_emi
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
-static void api_377(asb_script_t *s)   /* [377] FUN_8c02790c */
+static void api_377(asb_script_t *s)   /* [377] FUN_8c02790c  register_sound_emitter_e (tentative) */
 {
+    /* DC: pops (float, float, int), forwards to FUN_8c0d6698 -- a 6th
+     * member of the sound-emitter registration family alongside
+     * API[368]/[370]/[371]/[372]/[376] (register_sound_emitter_a-d)
+     * and API[375]/clear_sound_emitter, all operating on the identical
+     * `0x5c`-byte-stride rotating slot pool (`&DAT_8c2c1969`). Unlike
+     * the simpler `_a`-`_d` variants, this one does its own **free-
+     * slot search**: starting from a rotating cursor (`_DAT_8c2c18a0`)
+     * it scans up to 32 slots ahead for one whose first 2 bytes are
+     * both zero, then explicitly calls `FUN_8c0d4b9c` (API[375]'s own
+     * target) to pre-clear that slot before claiming it and writing a
+     * full set of default fields -- position/value (`uStack_10`),
+     * default volume `1.0`, a material/effect-id `short` (from the 3rd
+     * popped value), and a hardcoded type/priority tag `9` -- a more
+     * robust claim path than the other family members, which appear
+     * to write into a caller-specified slot directly rather than
+     * scanning for a free one. 111 real corpus call sites across 30
+     * scripts. Ground-truthed via FUN_8c02790c/FUN_8c0d6698/
+     * FUN_8c0d4b9c; see API[376] above for the shared family writeup.
+     * No sound-emitter system exists on this port, so pop the 3 values
+     * to keep the stack balanced (previous stub already did this
+     * correctly -- label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);

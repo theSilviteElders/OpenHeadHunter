@@ -1639,8 +1639,25 @@ static void api_080(asb_script_t *s)   /* [ 80] FUN_8c022510 */
     asb_push_float(s, 0.0f);
 }
 
-static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540 */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540  pathfind_object_to_node */
+{
+    /* DC: pops (node_id, object_ref), calls FUN_8c0204e8(object_ref,
+     * node_id) directly -- the confirmed AGD PATH runtime pathfinder
+     * (see todo.md's "Enemy AI navigation" row, Follow-up 9/10: an
+     * incremental per-object walk toward a target node in the loaded
+     * PATH graph). A second, real script-facing entry point into the
+     * same system already known via API[515]/FUN_8c0c98f4, which wraps
+     * this identical call with an extra positional sound cue. 23 real
+     * corpus call sites across 8+ scripts (FactoryArea prop/vehicle
+     * scripts S14_FA/S21_FA/S26_FA/S31_FA/S36_FA, ActionPoint scripts
+     * S36_AP_OUT, and ambient _AS scripts LEILA_OFFICE_AS/S22_GS_AS) --
+     * a genuinely used, moderately common call, not a rare edge case.
+     * No AGD PATH runtime pathfinder exists on this port (only the
+     * standalone on-disk parser, src/agd_loader.c), so pop the 2 values
+     * to keep the stack balanced. Ground-truthed via FUN_8c022540. */
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
 
 static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574 */
 {

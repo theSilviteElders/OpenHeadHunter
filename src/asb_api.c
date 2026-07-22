@@ -6766,8 +6766,23 @@ static void api_385(asb_script_t *s)   /* [385] FUN_8c027954  pop_ref */
     asb_pop_ref(s);
 }
 
-static void api_386(asb_script_t *s)   /* [386] FUN_8c027970 */
+static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  start_value_interpolation (tentative) */
 {
+    /* DC: pops (duration_frames, target_value) and forwards to
+     * FUN_8c0c8a78(target_value, 0, duration_frames): if `duration==0`,
+     * snaps a fixed global value record (`_DAT_8c270b50`/`_54`/`_58`/
+     * `fRam8c270b5c` -- current/target/rate/previous-value-shaped
+     * fields) directly to `target_value`; otherwise computes a per-
+     * frame rate `(target - current) / duration` and stores it,
+     * arming a smoothed transition. Reads as a generic "smoothly
+     * interpolate some global value toward a target over N frames (or
+     * snap instantly if `N==0`)" primitive -- exact purpose of the
+     * value itself (a fog distance? a fade level? a generic tween
+     * target?) not confirmed; no consumer of `_DAT_8c270b50` was
+     * checked this pass. 53 real corpus call sites across 45 scripts.
+     * Ground-truthed via FUN_8c027970/FUN_8c0c8a78 (partial). No such
+     * interpolation system exists on this port, so pop shape was
+     * already correct (label-only fix). */
     asb_pop_int(s);
     asb_pop_float(s);
 }

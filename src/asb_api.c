@@ -3690,8 +3690,28 @@ static void api_236(asb_script_t *s)   /* [236] FUN_8c0260d2  script_notify */
     (void)s;
 }
 
-static void api_237(asb_script_t *s)   /* [237] FUN_8c0260f4 */
-{ asb_pop_ref(s); }
+static void api_237(asb_script_t *s)   /* [237] FUN_8c0260f4  show_localized_dialogue_line */
+{
+    /* DC: pops a ref (a symbolic dialogue-line key), looks it up in the
+     * current level's per-level locale CSV hash table (&DAT_8c14b658,
+     * built by FUN_8c07b0a0/FUN_8c07ae5a from "Locale\<level>.csv" --
+     * see todo.md's "Localization / subtitles" row for the full format
+     * writeup) via FUN_8c07afd0, falls back to the raw key string
+     * itself if not found, formats the result into a fixed global text
+     * buffer, and stores that buffer's pointer into _DAT_8c2461c0. A
+     * separate per-frame renderer (FUN_8c08e9b2, gated on the
+     * subtitle-display-enabled flag API[559] below sets) draws whatever
+     * is currently staged there via Font_EstileSmall at a fixed screen
+     * position -- i.e. this is the real "display this dialogue line as
+     * an on-screen subtitle" call. 66 real corpus call sites across 66
+     * different scripts (near-1:1 with the 71 real per-level locale
+     * CSVs found this session), confirming this is a central, heavily-
+     * used API, not an edge case. No subtitle-rendering system exists
+     * on this port, so pop the ref to keep the stack balanced (previous
+     * stub popped nothing -- same bug class as API[397] etc.).
+     * Ground-truthed via FUN_8c0260f4/FUN_8c07afd0/FUN_8c08e9b2. */
+    asb_pop_ref(s);
+}
 
 static void api_238(asb_script_t *s)   /* [238] FUN_8c0250f8 */
 {
@@ -7883,8 +7903,16 @@ static void api_558(asb_script_t *s)   /* [558] FUN_8c029e54 */
     asb_pop_int(s);
 }
 
-static void api_559(asb_script_t *s)   /* [559] FUN_8c029f00 */
-{ asb_pop_int(s); }
+static void api_559(asb_script_t *s)   /* [559] FUN_8c029f00  set_subtitle_display_enabled */
+{
+    /* DC: pops 1 int, forwards it (as a bool) to FUN_8c08ed46, which
+     * sets the master flag FUN_8c08e9b2's per-frame subtitle renderer
+     * gates on -- the enable/disable counterpart to API[237]'s
+     * show_localized_dialogue_line above. Ground-truthed via
+     * FUN_8c029f00/FUN_8c08ed46. No subtitle-rendering system exists on
+     * this port; pop shape was already correct (no bug to fix). */
+    asb_pop_int(s);
+}
 
 static void api_560(asb_script_t *s)   /* [560] FUN_8c029f1e  show_intermission_screen -- was mislabeled "audio_3d_op" */
 {

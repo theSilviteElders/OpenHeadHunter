@@ -2151,14 +2151,22 @@ static void api_104(asb_script_t *s)   /* [104] FUN_8c0230e4  register_named_res
 {
     /* DC: pops (dir_ref, name_ref, slot_index), resolves the named
      * resource via the already-known FUN_8c0a1914(dir,name), and stores
-     * the result plus a "loaded" flag into two parallel 0x34-byte-stride
-     * tables (DAT_8c148938/DAT_8c148928) indexed by slot_index — a
-     * generic named-resource registration slot (candidates: camera path,
-     * subtitle/dialogue table, named trigger — not resolved). Ground-
-     * truthed via FUN_8c0230e4 (todo.md's "Deep re-pass 6" find). Those
-     * tables aren't modeled on this port, so pop the 3 values to keep
-     * the stack balanced (previous stub popped nothing — same bug class
-     * as API[397] etc.). */
+     * the result plus a value into two parallel 0x34-byte-stride tables
+     * (DAT_8c148938/DAT_8c148928) indexed by slot_index. CORRECTED
+     * (this doc's own candidate-guessing here was superseded, not just
+     * unconfirmed): this is the confirmed pedestrian-type registration
+     * table `API[103]`/`init_pedestrian_crowd` and `API[106]`/
+     * `set_pedestrian_type_weight` above also operate on -- not a
+     * camera-path/subtitle/trigger table as this comment originally
+     * speculated, since the earlier pass wrote this before `API[103]`
+     * had been traced to its consumer. `DAT_8c148938` holds the
+     * resolved type/object handle per slot; the 2nd write here
+     * (previously called a "loaded flag") is really the low word of
+     * the per-type spawn-weight double `API[106]` sets the rest of.
+     * Ground-truthed via FUN_8c0230e4 (todo.md's "Deep re-pass 6"
+     * find). Those tables aren't modeled on this port, so pop the 3
+     * values to keep the stack balanced (previous stub popped nothing
+     * — same bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_pop_ref(s);
     asb_pop_int(s);
@@ -2170,12 +2178,31 @@ static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_obj_flag */
     asb_push_int(s, 0);
 }
 
-static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0 */
+static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0  set_pedestrian_type_weight (tentative) */
 {
-    /* DC: pops 1 float + 2 ints, forwards them to an untraced
-     * FUN_8c03a28a, no return value. Ground-truthed via FUN_8c0231a0.
-     * Pop the correct shape (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
+    /* DC: pops (float, int, int), forwards to FUN_8c03a28a -- now
+     * traced (was "untraced" in an earlier pass). It writes into the
+     * SAME `0x34`-byte-stride pedestrian-type table `API[104]`/
+     * `register_named_resource` above already touches (`&DAT_8c148938`
+     * -- confirmed the exact table `API[103]`/`init_pedestrian_crowd`
+     * reads from directly: `DAT_8c148928`/`DAT_8c14892c` (this API's
+     * write target) are read there as an adjacent-field double used in
+     * the crowd spawner's own weighted-random type-selection math, and
+     * `DAT_8c148928 != 0` gates whether a type is eligible to spawn at
+     * all -- i.e. **`API[104]`'s "loaded flag" characterization was an
+     * approximation**: `DAT_8c148928`/`_2c` together are really a
+     * per-type spawn-weight double, and the "!=0" checks elsewhere are
+     * just testing whether that weight was ever set, not a separate
+     * boolean. Gated on the target type actually being loaded
+     * (`_DAT_8c24dab8`-table check), only writing the weight if so.
+     * **120 real corpus call sites concentrated in only 12 scripts**
+     * (~10 hits/script), consistent with a level's crowd-setup script
+     * configuring the spawn weight for each of several pedestrian
+     * types in a loop. Ground-truthed via FUN_8c0231a0/FUN_8c03a28a/
+     * FUN_8c03a368 (cross-referencing `API[103]`'s own consumer code).
+     * No such crowd system exists on this port, so pop the 3 values to
+     * keep the stack balanced (previous stub already did this
+     * correctly -- label-only fix). */
     asb_pop_float(s);
     asb_pop_int(s); asb_pop_int(s);
 }

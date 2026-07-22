@@ -1104,13 +1104,32 @@ static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  play_animation */
     obj_blend_to_clip(obj, found);
 }
 
-static void api_026(asb_script_t *s)   /* [ 26] FUN_8c0218f4 */
+static void api_026(asb_script_t *s)   /* [ 26] FUN_8c0218f4  set_enemy_flag_and_fill_subarray (tentative) */
 {
-    /* DC: pops (value, target ref), resolves the target via FUN_8c05b92a
-     * and conditionally writes into fields at +0x4d30 (enemy-record-
-     * sized offset) and a nested array — purpose not traced further, no
-     * return value. Ground-truthed via FUN_8c0218f4. Pop the 2 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops (value, ref) -- **`FUN_8c05b92a`, now fully traced**
+     * (was untraced in an earlier pass): it linearly scans the
+     * confirmed live-enemy table (`DAT_8c14b0bc`/`DAT_8c14b0cc`,
+     * `0x4d3c`-byte stride) for the record whose own `enemy+0x1c`
+     * object-handle field matches the popped ref, returning that
+     * enemy's full record pointer -- the same "resolve object handle
+     * to owning enemy record" pattern this project has confirmed
+     * elsewhere (e.g. `API[181]`'s writeup). If found, sets a flag at
+     * `enemy+0x4d30 = 1` (near the tail of the `0x4d3c`-byte record,
+     * alongside other end-of-record per-enemy fields this project has
+     * mapped, e.g. the `+0x4cd4` visibility bitmap). **Separately**
+     * (using the raw popped ref directly, not the resolved enemy
+     * record): reads a `{count, array}` pair at `ref+0x1a8` and, if
+     * the popped value doesn't exceed that count, fills every slot of
+     * the array (up to `count` entries) with the popped value as a
+     * `u16` -- a bulk broadcast-fill, not a single indexed write.
+     * Exact purpose of the `+0x1a8` sub-array not identified (no
+     * generic object field at that offset was previously documented).
+     * 64 real corpus call sites concentrated in only 16 scripts
+     * (~4/script), consistent with repeated per-slot/per-enemy calls
+     * within specific scripts. Ground-truthed via FUN_8c0218f4/
+     * FUN_8c05b92a. No such enemy-record/sub-array system exists on
+     * this port, so pop the 2 values to keep the stack balanced
+     * (previous stub already did this correctly -- label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
 }

@@ -5578,8 +5578,19 @@ static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  set_npc_state */
     asb_pop_int(s);
 }
 
-static void api_370(asb_script_t *s)   /* [370] FUN_8c027678 */
+static void api_370(asb_script_t *s)   /* [370] FUN_8c027678  register_sound_emitter_a */
 {
+    /* DC: forwards into the same fixed-stride (0x5c-byte) rotating slot
+     * pool as API[368]/[371]/[372]/[376] -- this whole numbered family is
+     * confirmed sound/particle-effect emitter registration (a 16-voice
+     * priority-based sound-channel allocator feeding the confirmed
+     * FUN_8c02da5c sound-play call), NOT object/NPC spawning as an
+     * earlier, unverified pass's "spawn_npc_at"-style guess for API[368]
+     * assumed -- see todo.md's "Alert propagation between enemies" row,
+     * Follow-ups 6-8, for the full correction history. This entry
+     * point's own argument shape (2 ints, 6 floats, 1 int) isn't
+     * individually distinguished from its siblings' roles. Ground-
+     * truthed via FUN_8c027678. Pop shape/push were already correct. */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_float(s);
@@ -5592,32 +5603,34 @@ static void api_370(asb_script_t *s)   /* [370] FUN_8c027678 */
     asb_push_int(s, 0);
 }
 
-static void api_371(asb_script_t *s)   /* [371] FUN_8c027718 */
+static void api_371(asb_script_t *s)   /* [371] FUN_8c027718  register_sound_emitter_b */
 {
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    /* Return -1: DC runtime would return the entity handle; on PC the source
-     * entities are DC-injected (frame_b low offsets = 0 on PC) so there is
+    /* DC: same sound-emitter-registration family as API[370] above (see
+     * that entry's comment for the full family writeup); this entry's
+     * argument shape is 2 ints + 3 floats + 2 ints. Return -1: DC
+     * runtime would return the entity handle; on PC the source entities
+     * are DC-injected (frame_b low offsets = 0 on PC) so there is
      * nothing to return. -1 prevents callers from using slot 0 (Jack). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_float(s);
+    asb_pop_int(s);
+    asb_pop_int(s);
     asb_push_int(s, -1);
 }
 
-static void api_372(asb_script_t *s)   /* [372] FUN_8c027798 */
+static void api_372(asb_script_t *s)   /* [372] FUN_8c027798  register_sound_emitter_c */
 {
     /* DC: pops 2 ints, 3 floats, 2 ints (7 total, in that call order),
      * forwards them to FUN_8c0d4892 — the third of the sound-emitter
-     * registration family alongside API[370]/[371] (all write into the
-     * same fixed-stride slot table found across the batch-22
-     * investigation; not yet reconciled with API[368]'s existing
-     * spawn_npc_at treatment — see todo.md). Ground-truthed via
-     * FUN_8c027798. Pop the correct shape and push a -1 sentinel,
-     * matching API[371]'s established convention (previous stub did
-     * neither — same bug class as API[397] etc.). */
+     * registration family alongside API[370]/[371] above (all write into
+     * the same fixed-stride slot table found across the batch-22
+     * investigation). Ground-truthed via FUN_8c027798. Pop the correct
+     * shape and push a -1 sentinel, matching API[371]'s established
+     * convention (previous stub did neither — same bug class as
+     * API[397] etc.). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_float(s);
@@ -5662,7 +5675,7 @@ static void api_375(asb_script_t *s)   /* [375] FUN_8c027840 */
     asb_pop_int(s);
 }
 
-static void api_376(asb_script_t *s)   /* [376] FUN_8c027894 */
+static void api_376(asb_script_t *s)   /* [376] FUN_8c027894  register_sound_emitter_d */
 {
     /* CORRECTED (todo.md's "Alert propagation between enemies" row,
      * Follow-up 7): "npc_move_to_pos" was wrong -- FUN_8c027894 forwards
@@ -5670,8 +5683,14 @@ static void api_376(asb_script_t *s)   /* [376] FUN_8c027894 */
      * family alongside API[370]/[371]/[372] (a rotating 0x5c-stride slot
      * pool: position, default volume 1.0, a type/priority byte, and the
      * material/effect-id param straight through). No movement-target
-     * field exists anywhere in that body. Pop shape (int + 6 floats)
-     * unchanged -- still correct, just not "move to". */
+     * field exists anywhere in that body. **527 real corpus call sites**
+     * -- confirmed 2026-07-22 as the single most-used previously-
+     * unlabeled stub in the entire ASB API table, far exceeding even
+     * API[49]/[50]'s already-notable ~245 each -- i.e. this whole sound-
+     * emitter family (368/370/371/372/376) is genuinely core, load-
+     * bearing engine machinery, not a rare or peripheral system. Pop
+     * shape (int + 6 floats) unchanged -- still correct, just not
+     * "move to". */
     asb_pop_int(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);

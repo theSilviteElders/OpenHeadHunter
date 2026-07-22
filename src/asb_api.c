@@ -3713,9 +3713,21 @@ static void api_237(asb_script_t *s)   /* [237] FUN_8c0260f4  show_localized_dia
     asb_pop_ref(s);
 }
 
-static void api_238(asb_script_t *s)   /* [238] FUN_8c0250f8 */
+static void api_238(asb_script_t *s)   /* [238] FUN_8c0250f8  load_lightmap */
 {
-    /* DC: pop_ref → FUN_8c095930 → push_int(result) */
+    /* DC: pops a name ref, forwards to FUN_8c095930 -- a real, previously
+     * unlabeled resource loader: resolves "LightMaps\<name>" via the
+     * confirmed by-name texture-handle resolver (FUN_8c0c292c, the same
+     * one this project's font-loading investigation already
+     * ground-truthed), registers it into a fixed 32-slot table with a
+     * type tag (0x54), and returns the new slot index (or 0 if the
+     * table is full). 10 real corpus call sites, all in "DSO_" (Dynamic
+     * Scripted Object) instance scripts for flammable/explosive props
+     * -- DSO_BARREL, DSO_FUELPUMP, DSO_GAS_BIKE(2), DSO_CAR_EXPLOSION1
+     * -- consistent with loading a temporary fire/explosion-glow
+     * lightmap for these objects when triggered. No lightmap system
+     * exists on this port, so push a null slot index. Ground-truthed
+     * via FUN_8c0250f8/FUN_8c095930. */
     asb_pop_ref(s);
     asb_push_int(s, 0);
 }

@@ -4953,8 +4953,26 @@ static void api_247(asb_script_t *s)   /* [247] FUN_8c0253c0 */
     asb_pop_int(s);
 }
 
-static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c */
+static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c  show_dialogue_text_variant (tentative, low confidence) */
 {
+    /* DC: pops (mode, index, float, ref), resolves the ref via
+     * `FUN_8c055508` (the same animation-frame/asset lookup `API[249]`'s
+     * comment already cites), computes a scaled/toggling float via a
+     * chain of squared-then-add-or-subtract branches (exact formula not
+     * disentangled), then forwards into `FUN_8c10b000` with a literal
+     * type constant `5` — the SAME shared multi-branch text/dialogue
+     * dispatcher `API[240]`/`[246]`/`[249]` (subtitle rendering) and
+     * `API[250]` (also type `5`, see that stub's own honest note that
+     * `FUN_8c10b000`'s branches "are NOT fully disentangled") already
+     * use. Given the shared dispatcher and type constant, this is very
+     * likely another member of the subtitle/dialogue-text cluster, but
+     * — consistent with `API[250]`'s own caveat — the type-5 branch
+     * itself isn't confirmed to be the subtitle path specifically, so
+     * this is flagged low confidence rather than asserted. 6 real
+     * corpus call sites e.g. `ANGELA_F1_AS.ASB`/`S05_LAB_AS.ASB`.
+     * Ground-truthed via FUN_8c02559c/FUN_8c055508/FUN_8c10b000. No
+     * such system exists on this port, so pop the correct shape
+     * (previous stub already did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_float(s);

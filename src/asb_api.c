@@ -11221,29 +11221,52 @@ static void api_575(asb_script_t *s)   /* [575] FUN_8c02a5c0  init_or_update_pla
     asb_pop_int(s);
 }
 
-static void api_576(asb_script_t *s)   /* [576] FUN_8c02a25c  forward_to_0x71d88(a) (tentative, low confidence) */
+static void api_576(asb_script_t *s)   /* [576] FUN_8c02a25c  save_state_to_slot(slot) (tentative) */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c071d88, no
-     * return value. Ground-truthed via FUN_8c02a25c. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (slot index), forwards to FUN_8c071d88 — now
+     * traced: copies 5 fixed globals (`DAT_8c14b438`-`448`) into a
+     * `0x14`-byte-stride slot array indexed by the popped value — a
+     * "save current state into slot N" call. `API[577]` below is the
+     * exact inverse (restore + commit). Ground-truthed via
+     * FUN_8c02a25c/FUN_8c071d88. No such save-slot system exists on
+     * this port, so pop the value (previous stub already did this
+     * correctly — label-only fix). */
     asb_pop_int(s);
 }
 
-static void api_577(asb_script_t *s)   /* [577] FUN_8c02a284  forward_to_0x71de8(a) (tentative, low confidence) */
+static void api_577(asb_script_t *s)   /* [577] FUN_8c02a284  restore_state_from_slot(slot) (tentative) */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c071de8, no
-     * return value. Ground-truthed via FUN_8c02a284. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (slot index), forwards to FUN_8c071de8 — the
+     * exact inverse of `API[576]` above: copies the `0x14`-byte-stride
+     * slot back into the same 5 globals (`DAT_8c14b438`-`448`), then
+     * calls `FUN_8c071618()` to apply/commit the restored state
+     * (untraced this pass). A "restore and apply a previously saved
+     * state" call — plausibly a camera or gameplay-mode preset stack.
+     * Ground-truthed via FUN_8c02a284/FUN_8c071de8. No such save-slot
+     * system exists on this port, so pop the value (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_int(s);
 }
 
-static void api_578(asb_script_t *s)   /* [578] FUN_8c02a2ac  forward_to_0x71e50(a, x,y,z, b) (tentative, low confidence) */
+static void api_578(asb_script_t *s)   /* [578] FUN_8c02a2ac  register_collision_zone_value(mesh_idx, x,y,z, value) (tentative) */
 {
     /* DC: pops int, float, float, float, int (5 total, in that call
      * order — re-counted via this session's automated pop/push audit,
      * tools/pop_push_audit.py; the original implementation undercounted
-     * the float run by one), forwards them to an untraced FUN_8c071e50,
-     * no return value. Ground-truthed via FUN_8c02a2ac. */
+     * the float run by one), forwards to FUN_8c071e50 — now traced:
+     * looks up a position against a collision-mesh handle selected
+     * from an array (`&DAT_8c148cc0`, indexed by the popped mesh
+     * index) via `FUN_8c0457d8` — the confirmed collision/room-lookup
+     * function this session's own `API[245]` writeup already traces to
+     * the per-frame room-membership tracker (`FUN_8c04ec14`) — and, if
+     * a zone match is found, registers `(value, mesh_idx)` into an
+     * 8-byte-stride table at that zone's resolved index. Reads as
+     * "stamp a value onto a specific collision zone of a chosen mesh."
+     * `API[579]` below is a related sibling operating on the same
+     * table family, not individually traced this pass. Ground-truthed
+     * via FUN_8c02a2ac/FUN_8c071e50/FUN_8c0457d8. No such collision-
+     * zone system exists on this port, so pop the correct shape
+     * (previous stub already did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_pop_float(s);
     asb_pop_float(s);
@@ -11251,15 +11274,22 @@ static void api_578(asb_script_t *s)   /* [578] FUN_8c02a2ac  forward_to_0x71e50
     asb_pop_int(s);
 }
 
-static void api_579(asb_script_t *s)   /* [579] FUN_8c02a304  forward_to_0x71ea4(4 floats, idx) (tentative, low confidence) */
+static void api_579(asb_script_t *s)   /* [579] FUN_8c02a304  update_saved_state_vector(x,y,z,w) (tentative) */
 {
     /* DC: pops 4 floats + 1 int (5 total — re-counted via this session's
      * automated pop/push audit, tools/pop_push_audit.py; the original
-     * implementation undercounted the floats by one), forwards them to
-     * an untraced FUN_8c071ea4 (sibling of the batch-28 0x8c071xxx
-     * cluster, API[576]-[578]). Ground-truthed via FUN_8c02a304
-     * (todo.md's "Block 2 deep pass, batch 29" find — final batch,
-     * 256/256 Block 2 stubs processed). */
+     * implementation undercounted the floats by one), forwards to
+     * FUN_8c071ea4 — traced further: NOT the collision-zone table
+     * `API[578]` uses; this one directly reads and rewrites
+     * `DAT_8c14b438` — the SAME 5-field state block `API[576]`/`[577]`'s
+     * save/restore-slot pair operates on — via a chain of squaring/
+     * multiply vector-math steps (heavy FPSCR single/double-precision
+     * branching obscures the exact per-field formula). Reads as "update
+     * the live copy of that saved-state vector in place" rather than a
+     * save or restore. Ground-truthed via FUN_8c02a304/FUN_8c071ea4
+     * (cross-referenced against `API[576]`'s own global). No such state
+     * exists on this port, so pop the correct shape (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);

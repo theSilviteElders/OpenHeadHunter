@@ -6667,8 +6667,27 @@ static void api_349(asb_script_t *s)   /* [349] show_indicator(id, x, y, text_id
     asb_pop_int(s);
 }
 
-static void api_350(asb_script_t *s)   /* [350] FUN_8c0272d0 */
-{ asb_pop_int(s); }
+static void api_350(asb_script_t *s)   /* [350] FUN_8c0272d0  register_target_marker(value) (tentative, low confidence) */
+{
+    /* DC: pops 1 int, forwards to FUN_8c082b48 — allocates a slot in a
+     * small pool (`FUN_8c0817e8` free-slot search, 0x2c-byte stride),
+     * storing the popped value as an id/handle, a fixed 20-frame
+     * duration, a squared radius/size (computed from 2 globals), a
+     * default RGB-looking color triple (3 more globals), and an active
+     * flag. Separately, writes the popped value (as `u16`) into slot
+     * `+8` of a "current target" object's own `+0x1a8` `{count,array}`
+     * sub-array — the SAME generic per-object broadcast array
+     * `API[26]`'s writeup already documented (there filled in bulk;
+     * here written to one specific slot instead). Reads as registering
+     * a timed, colored marker/indicator tied to a specific target
+     * object — plausibly a radar blip, waypoint marker, or floating
+     * damage/status indicator, not disambiguated. 7 real corpus call
+     * sites e.g. `ANGELA_F1_AS.ASB`/`S22_GS_AS.ASB`. Ground-truthed via
+     * FUN_8c0272d0/FUN_8c082b48. No such marker system exists on this
+     * port, so pop the value (previous stub already did this correctly
+     * — label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_351(asb_script_t *s)   /* [351] FUN_8c0272f4  show_modal_message_box */
 {
@@ -8260,7 +8279,7 @@ static void api_438(asb_script_t *s)   /* [438] FUN_8c028332  cutscene_op */
     asb_pop_ref(s);  /* pop_ref (cutscene ptr), no push */
 }
 
-static void api_439(asb_script_t *s)   /* [439] FUN_8c028504 */
+static void api_439(asb_script_t *s)   /* [439] FUN_8c028504  set_hud_layout_mode(mode, ...) (tentative) */
 {
     /* DC: pops 1 ref + 3 ints, forwards them to FUN_8c07cca0 — the
      * confirmed HUD-layout mode dispatcher (0-3). Mode 1 builds the main
@@ -9279,11 +9298,26 @@ static void api_491(asb_script_t *s)   /* [491] FUN_8c028d70  Race_Setup */
     asb_pop_int(s);
 }
 
-static void api_492(asb_script_t *s)   /* [492] FUN_8c028d8c */
+static void api_492(asb_script_t *s)   /* [492] FUN_8c028d8c  free_race_step_array (tentative, corrected) */
 {
-    /* DC: takes no VM operand — clears an isolated flag (DAT_8c151b34 =
-     * 0) with no other reader found in the corpus. Ground-truthed via
-     * FUN_8c028d8c (todo.md's "Block 2 deep pass, batch 25" find).
+    /* DC: takes no VM operand — sets `DAT_8c151b34 = 0`. CORRECTION: a
+     * prior pass called this "an isolated flag ... no other reader
+     * found" — re-checked this round and that's wrong on both counts:
+     * `DAT_8c151b34` is dereferenced as a **pointer** by 10 other
+     * functions (e.g. `FUN_8c0af6dc`: `piVar1 = DAT_8c151b34;
+     * piVar8 = DAT_8c151b34 + param_1*0x23 + 0xb`, a 0x8c-byte-stride
+     * indexed array access), all clustered in the `0x8c0af000`-
+     * `0x8c0b1000` address range alongside the already-confirmed
+     * "Ramirez's Spiders" boss-director/camera-shake functions
+     * (`FUN_8c0b1424`/`FUN_8c0b12e8`/`FUN_8c0b3f6c`). So this is really
+     * "free/null out a pointer to an allocated per-step record array"
+     * — the exact allocator wasn't traced this pass, but given all 4
+     * corpus call sites are `LICENCE_A03`/`LICENCE_AA03.ASB` (the same
+     * bike-race licence-test minigame as the confirmed `CHECKPOINTS`
+     * chain `API[486]`/`[490]`/`[491]`), this is plausibly a "free the
+     * race/step-sequence data" cleanup call — not confirmed. Ground-
+     * truthed via FUN_8c028d8c/FUN_8c0af6dc (todo.md's "Block 2 deep
+     * pass, batch 25" find, correcting its earlier flag framing).
      * Correct empty shape already. */
     (void)s;
 }
@@ -10808,8 +10842,25 @@ static void api_572(asb_script_t *s)   /* [572] unlock_room (tentative) — FUN_
     asb_pop_int(s);
 }
 
-static void api_573(asb_script_t *s)   /* [573] FUN_8c02a1cc */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_573(asb_script_t *s)   /* [573] FUN_8c02a1cc  copy_room_data(dest_room_id, src_room_id) (tentative) */
+{
+    /* DC: pops 2 ints, forwards to FUN_8c06efb0 — a 6th confirmed
+     * member of the room-field cluster alongside `API[568]`/`[569]`/
+     * `[571]`/`[572]`, and unlike `API[570]` (this session's earlier
+     * self-caught correction), this one DOES go through the confirmed
+     * room-id-to-pointer resolver `FUN_8c06e6d4` for BOTH arguments —
+     * confirming both really are room ids. Copies a count-prefixed
+     * array of 0x24-byte (9-int) records from the source room's struct
+     * into the destination room's struct (`memcpy` per record, up to
+     * the source's own stored count), then copies the count itself —
+     * a straightforward "clone this room's record array onto another
+     * room" operation. 7 real corpus call sites e.g. `S22_GS.ASB`/
+     * `S27_HQ_3.ASB`. Ground-truthed via FUN_8c02a1cc/FUN_8c06efb0/
+     * FUN_8c06e6d4. No such room-data-copy system exists on this port,
+     * so pop the 2 values (previous stub already did this correctly —
+     * label-only fix). */
+    asb_pop_int(s); asb_pop_int(s);
+}
 
 static void api_574(asb_script_t *s)   /* [574] FUN_8c02a1fc  add_patrol_halt_point */
 {

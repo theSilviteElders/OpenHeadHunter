@@ -5460,13 +5460,23 @@ static void api_269(asb_script_t *s)   /* [269] FUN_8c025e34  verify_item_table_
     asb_pop_int(s);
 }
 
-static void api_270(asb_script_t *s)   /* [270] FUN_8c025eec  forward_to_0x569ea(a,b,x,y,c) (tentative, low confidence) */
+static void api_270(asb_script_t *s)   /* [270] FUN_8c025eec  register_flag_gated_timer(a,b,x,y,c) (tentative) */
 {
-    /* DC: pops 5 values (int,int,float,float,int in call order) and
-     * forwards them to an untraced FUN_8c0569ea, no return value. Ground-
-     * truthed via FUN_8c025eec. Pop the correct shape to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.); FUN_8c0569ea's effect not implemented. */
+    /* DC: pops 5 values (int,int,float,float,int in call order),
+     * forwards to FUN_8c0569ea — now traced: reads the confirmed per-
+     * level flag-bank primitive (`FUN_8c07100c`, bank `0x82`); if the
+     * stored value differs from the target id, registers a new 20-int-
+     * stride slot in a growable table (`_DAT_8c235570` counter),
+     * storing the target id, the flag key, an object handle, and a
+     * computed countdown-progress ratio derived from a difficulty-
+     * scaled duration constant (`50`/`60`, gated by the same
+     * `DAT_8c149f5c` difficulty flag other timing code in this project
+     * already uses). Reads as "if this flag-bank-82 entry hasn't
+     * reached the target value yet, start a timed transition toward
+     * it" — a flag-gated countdown/transition primitive. Ground-
+     * truthed via FUN_8c025eec/FUN_8c0569ea/FUN_8c07100c. No such
+     * transition system exists on this port, so pop the correct shape
+     * (previous stub already did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_float(s);
@@ -5668,33 +5678,58 @@ static void api_283(asb_script_t *s)   /* [283] FUN_8c026358  clear_checkpoint_b
     (void)s;
 }
 
-static void api_284(asb_script_t *s)   /* [284] FUN_8c026370  forward_to_0xe8460(ref,a,b,c,ref2) (tentative, low confidence) */
+static void api_284(asb_script_t *s)   /* [284] FUN_8c026370  draw_text_immediate(font, color/params, x, y, text) (tentative) */
 {
-    /* DC: pops 2 refs + 3 ints, forwards them to an untraced
-     * FUN_8c0e8460. Ground-truthed via FUN_8c026370. Pop the correct
-     * shape (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 2 refs + 3 ints, forwards to FUN_8c0e8460 — now fully
+     * traced: this IS the confirmed font-draw entry point
+     * `project_font_system.md`'s memory already names by address
+     * (`FUN_8c0e8460`/`FUN_8c0e9168`, alongside the already-confirmed
+     * `FUN_8c0e99c0` font-resource resolver this function calls first).
+     * Walks the popped text string character-by-character, handling
+     * newline/space specially, reading per-glyph advance/kerning from
+     * the resolved font resource, and calls a function pointer
+     * (`_DAT_8c189a3c`, the shared glyph-quad-draw callback) per
+     * character with computed screen-space quad coordinates — a real,
+     * *immediate* (draw-now, not widget-based) text-rendering call,
+     * distinct from the `FUN_8c09934a`-based persistent HUD-widget
+     * system this project has more extensively documented elsewhere.
+     * `API[285]`/`[286]` below are numeric-formatting variants of the
+     * exact same draw call. Ground-truthed via FUN_8c026370/
+     * FUN_8c0e8460/FUN_8c0e99c0. No such immediate text-draw system
+     * exists on this port, so pop the correct shape (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_ref(s);
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_pop_ref(s);
 }
 
-static void api_285(asb_script_t *s)   /* [285] FUN_8c026430  forward_to_0xe9a1c(a,b,c,d,ref) (tentative, low confidence) */
+static void api_285(asb_script_t *s)   /* [285] FUN_8c026430  draw_number_immediate_a(font, x, y, color, value) (tentative) */
 {
-    /* DC: pops 4 ints + 1 ref, forwards them to an untraced
-     * FUN_8c0e9a1c. Ground-truthed via FUN_8c026430. Pop the correct
-     * shape (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 4 ints + 1 ref, forwards to FUN_8c0e9a1c — now traced:
+     * `sprintf`-formats the popped numeric value through a template
+     * string (`&DAT_8c13fa68`) into a stack buffer, then calls the SAME
+     * confirmed immediate text-draw entry point as `API[284]` above
+     * (`FUN_8c0e8460`) with the formatted string. A "draw this number
+     * as text" convenience wrapper. Ground-truthed via FUN_8c026430/
+     * FUN_8c0e9a1c/FUN_8c0e8460. No such system exists on this port, so
+     * pop the correct shape (previous stub already did this correctly
+     * — label-only fix). */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_pop_ref(s);
 }
 
-static void api_286(asb_script_t *s)   /* [286] FUN_8c026510  forward_to_0xe9a64(f,a,b,c,ref) (tentative, low confidence) */
+static void api_286(asb_script_t *s)   /* [286] FUN_8c026510  draw_number_immediate_b(font, x, y, color, value) (tentative) */
 {
-    /* DC: pops 1 float + 3 ints + 1 ref, forwards them to an untraced
-     * FUN_8c0e9a64. Ground-truthed via FUN_8c026510 (todo.md's "Block 2
-     * deep pass, batch 13" low-signal cluster). Pop the correct shape
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 float + 3 ints + 1 ref, forwards to FUN_8c0e9a64 — the
+     * byte-identical sibling of `API[285]` above: `sprintf`-formats the
+     * value through a DIFFERENT template (`&DAT_8c13fa6c`, vs. `285`'s
+     * `&DAT_8c13fa68` — plausibly a different digit-count/decimal-place
+     * format) and forwards to the same confirmed `FUN_8c0e8460`
+     * immediate text-draw entry point `API[284]` uses. Ground-truthed
+     * via FUN_8c026510/FUN_8c0e9a64/FUN_8c0e8460 (todo.md's "Block 2
+     * deep pass, batch 13" low-signal cluster, now fully resolved). Pop
+     * the correct shape (previous stub already did this correctly —
+     * label-only fix). */
     asb_pop_float(s);
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_pop_ref(s);
@@ -5850,12 +5885,23 @@ static void api_293(asb_script_t *s)   /* [293] FUN_8c0267f0  set_radar_icon_sta
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_294(asb_script_t *s)   /* [294] FUN_8c026820  forward_to_0x8cbd4(a,b) (tentative, low confidence) */
+static void api_294(asb_script_t *s)   /* [294] FUN_8c026820  clear_map_target_slot(map_idx, target_idx) (tentative) */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c08cbd4, no
-     * return value. Ground-truthed via FUN_8c026820. Pop the correct
-     * count (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 2 ints, forwards to FUN_8c08cbd4 — traced further: reads
+     * a per-map-instance pointer from a 20-slot table (indexed by the
+     * 1st popped value, reset in bulk by a sibling `FUN_8c08c47c`),
+     * clears a byte at that instance's `+0x1a4` sub-array (indexed by
+     * the 2nd popped value), then forwards to the confirmed per-level
+     * flag-bank write primitive (`FUN_8c070f98`) to clear a matching
+     * flag. Sits directly inside the confirmed pause-menu MAP-tab
+     * cluster (`API[292]`/`[293]`/`[296]`/`[297]`, see
+     * `project_pause_menu_map_tab` doc) both by CALL_API table position
+     * and by table shape — plausibly "clear/hide one target icon on a
+     * given map instance," the reset counterpart to `API[305]`/
+     * `place_map_target_icon`. Not fully confirmed. Ground-truthed via
+     * FUN_8c026820/FUN_8c08cbd4/FUN_8c08c47c. No such map-tab system
+     * exists on this port, so pop the 2 values (previous stub already
+     * did this correctly — label-only fix). */
     asb_pop_int(s); asb_pop_int(s);
 }
 
@@ -5907,11 +5953,18 @@ static void api_297(asb_script_t *s)   /* [297] FUN_8c026874  update_radar_icon_
     asb_pop_int(s);
 }
 
-static void api_298(asb_script_t *s)   /* [298] FUN_8c0268f0  forward_to_0x8cb24(a) (tentative, low confidence) */
+static void api_298(asb_script_t *s)   /* [298] FUN_8c0268f0  set_map_flag_from_instance(map_idx) (tentative) */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c08cb24, no return
-     * value. Ground-truthed via FUN_8c0268f0. Pop the value (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (map instance index into the same 20-slot table
+     * `API[294]` above uses), forwards to FUN_8c08cb24 — reads a `u16`
+     * field from the resolved map instance (`+4`, then `+6` of that)
+     * and forwards it into the confirmed per-level flag-bank primitive
+     * (`FUN_8c070f98`) with mode `1` (vs. `API[294]`'s mode `0`) — the
+     * set-side counterpart. Same confirmed pause-menu MAP-tab cluster
+     * context as `API[294]`. Ground-truthed via FUN_8c0268f0/
+     * FUN_8c08cb24. No such map-tab system exists on this port, so pop
+     * the value (previous stub already did this correctly — label-only
+     * fix). */
     asb_pop_int(s);
 }
 

@@ -3793,12 +3793,31 @@ static void api_182(asb_script_t *s)   /* [182] FUN_8c0243cc  enemy_subgoal_push
      * FUN_8c0e21f0 -- `enemy+0x4b60+queue*4` = count, `enemy+0x160+
      * queue*0x1280+count*0x94` = queue base, `+0` = type byte, `+1` =
      * a `strcpy`'d human-readable name string, `+0x1a` = queue index).
-     * **MAJOR: every single case's real name string extracted this
-     * session** (each push-function `strcpy`s a literal name into the
-     * queued entry via `FUN_8c1247d4` -- confirmed real strcpy per this
+     * **Every single case's real name string extracted this session**
+     * (each push-function `strcpy`s a literal name into the queued
+     * entry via `FUN_8c1247d4` -- confirmed real strcpy per this
      * project's own corpus-wide gotcha note -- letting every case be
-     * identified without needing to understand its full math). Complete
-     * table (case: name -- target function):
+     * identified without needing to understand its full math).
+     * **IMPORTANT CORRECTION/CAVEAT, found immediately after finishing
+     * this table**: this whole dispatcher was already the subject of a
+     * MUCH deeper, 29-follow-up investigation in an earlier session
+     * (see the memory index's `project-enemy-goal-dispatcher` entry
+     * and this project's own `todo.md` "Enemy combat FSM" row,
+     * Follow-up 2 onward) -- most of these names were already
+     * individually ground-truthed there, several with real behavioral
+     * tracing this session's table does NOT add (execution order is a
+     * genuine LIFO stack, not push order; a consume-side executor
+     * exists per case; boss-cluster semantics are traced in depth).
+     * This table's real, non-redundant contribution is narrower than
+     * it first looks: it CORRECTS that earlier investigation's own
+     * Follow-up 2, which explicitly checked ~20 push functions and
+     * concluded "none contain any embedded strings, so the push side
+     * alone can't yield semantic names" -- that conclusion was wrong;
+     * the embedded `FUN_8c1247d4` name-copy call was evidently missed
+     * in that pass. So: a faster, complete, independently-verified
+     * cross-check of names already known via the harder consume-side
+     * route, not a first discovery. See `todo.md`'s row for the fuller
+     * self-correction. Complete table (case: name -- target function):
      * 0x00 Go_To (FUN_8c0e02b0) | 0x01 Get_To (FUN_8c0e03bc) |
      * 0x02 Turn_Towards (FUN_8c0e0ae0) | 0x03/0x04 Quick_Turn_Towards
      * (FUN_8c0e0b7c, 2 call shapes: explicit target vs. a fixed

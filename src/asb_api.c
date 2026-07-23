@@ -10055,11 +10055,18 @@ static void api_519(asb_script_t *s)   /* [519] FUN_8c0295a0  bike_control_3 */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
-static void api_520(asb_script_t *s)   /* [520] FUN_8c0295ec  forward_to_0x52d1a(a) (tentative, low confidence) */
+static void api_520(asb_script_t *s)   /* [520] FUN_8c0295ec  set_extra_update_gate(flag) (tentative) */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c052d1a, no
-     * return value. Ground-truthed via FUN_8c0295ec. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 int, forwards to FUN_8c052d1a — now traced: a trivial
+     * store into a single global (`DAT_8c14adc0`). Its only other
+     * reference in the corpus (`FUN_8c04d830`, an update/tick-shaped
+     * function calling several other subsystems each frame) reads it
+     * as a simple gate: `if (DAT_8c14adc0 != 0) FUN_8c03ae0a();` — an
+     * extra per-frame call conditionally enabled by this flag,
+     * `FUN_8c03ae0a` itself not traced this pass. Ground-truthed via
+     * FUN_8c0295ec/FUN_8c052d1a/FUN_8c04d830. No such gate exists on
+     * this port, so pop the value (previous stub already did this
+     * correctly — label-only fix). */
     asb_pop_int(s);
 }
 
@@ -10138,12 +10145,16 @@ static void api_525(asb_script_t *s)   /* [525] FUN_8c029798  hide_title_card */
     asb_pop_int(s);
 }
 
-static void api_526(asb_script_t *s)   /* [526] FUN_8c0297f8  forward_to_0x4bf12(a) -> result (tentative, low confidence) */
+static void api_526(asb_script_t *s)   /* [526] FUN_8c0297f8  get_object_field0(ptr) -> value (tentative) */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c04bf12, pushes 1
-     * int result. Ground-truthed via FUN_8c0297f8. Pop the value and
-     * push a 0 sentinel (previous stub did neither — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 1 int (a pointer), forwards to FUN_8c04bf12 — now
+     * traced: a trivial 1-line generic getter, `return *param_1;` —
+     * dereferences and returns the pointer's first 4-byte field, no
+     * further context available from the callee alone (type of the
+     * pointed-to struct not identified). Ground-truthed via
+     * FUN_8c0297f8/FUN_8c04bf12. No such generic accessor is modeled
+     * on this port, so pop the value and push a 0 sentinel (previous
+     * stub already did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -11738,34 +11749,49 @@ static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  init_end_picture_m
     (void)s;
 }
 
-static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  forward_sibling_a(ref, a) (tentative, low confidence) */
+static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  register_named_lookup_a(name, value) (tentative) */
 {
-    /* DC: pops 1 ref then 1 int, forwards them to an untraced
-     * FUN_8c061d7e — one of 3 near-identical sibling wrappers with
-     * API[605]/[606] below, family not distinguished. Ground-truthed
-     * via FUN_8c02aa7c (todo.md's "Block 2 deep pass, batch 29" find).
-     * Pop the 2 values (previous stub popped nothing — same bug class
-     * as API[397] etc.). */
+    /* DC: pops 1 ref then 1 int, forwards to FUN_8c061d7e — now traced:
+     * resolves a named-sub-object index (`FUN_8c0ca314`, a linear
+     * string-compare scan) on the object at the confirmed live-enemy
+     * table's own `+0x1c` object-handle field (`DAT_8c14b0bc+0x1c` —
+     * the same enemy-record field `API[26]`'s writeup already
+     * ground-truthed), then registers `(popped_ref, resolved_index)`
+     * as a new entry in a growable table (`_DAT_8c235678` counter).
+     * `API[605]`/`[606]` below are byte-identical siblings registering
+     * into 2 SEPARATE parallel tables instead — 3 independent named-
+     * lookup registries keyed off the same enemy-relative name
+     * resolver. The scanned sub-list itself (`handle+0x188`, `0xa4`-
+     * byte stride) uses the identical offset/stride `API[575]`'s
+     * separate "9-point suspension physics" finding also names — worth
+     * reconciling in a future pass (this session doesn't attempt it).
+     * Ground-truthed via FUN_8c02aa7c/FUN_8c061d7e/FUN_8c0ca314. No
+     * such registry exists on this port, so pop the 2 values (previous
+     * stub already did this correctly — label-only fix). */
     asb_pop_ref(s);
     asb_pop_int(s);
 }
 
-static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0  forward_sibling_b(ref, a) (tentative, low confidence) */
+static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0  register_named_lookup_b(name, value) (tentative) */
 {
     /* DC: byte-identical shape to API[604] above except it forwards to
-     * the sibling FUN_8c061ddc. Ground-truthed via FUN_8c02aab0. Pop
-     * the 2 values (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+     * the sibling FUN_8c061ddc, registering into a separate parallel
+     * table (`_DAT_8c2356fc` counter) — see API[604]'s comment for the
+     * full 3-way family writeup. Ground-truthed via FUN_8c02aab0/
+     * FUN_8c061ddc. Pop the 2 values (previous stub already did this
+     * correctly — label-only fix). */
     asb_pop_ref(s);
     asb_pop_int(s);
 }
 
-static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4  forward_sibling_c(ref, a) (tentative, low confidence) */
+static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4  register_named_lookup_c(name, value) (tentative) */
 {
     /* DC: byte-identical shape to API[604]/[605] above except it
-     * forwards to the sibling FUN_8c061e2c. Ground-truthed via
-     * FUN_8c02aae4. Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+     * forwards to the sibling FUN_8c061e2c, registering into a 3rd
+     * parallel table (`_DAT_8c235720` counter) — see API[604]'s
+     * comment for the full 3-way family writeup. Ground-truthed via
+     * FUN_8c02aae4/FUN_8c061e2c. Pop the 2 values (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_ref(s);
     asb_pop_int(s);
 }
@@ -11794,12 +11820,20 @@ static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14  set_hud_notificati
     asb_pop_float(s);
 }
 
-static void api_608(asb_script_t *s)   /* [608] FUN_8c02ac64  forward_to_0x9fe54(f) (tentative, low confidence) */
+static void api_608(asb_script_t *s)   /* [608] FUN_8c02ac64  set_hud_notification_scale (tentative) */
 {
-    /* DC: pops 1 float, conditionally forwards it to an untraced
-     * FUN_8c09fe54, no return value. Ground-truthed via FUN_8c02ac64
-     * (todo.md's "Block 2 deep pass, batch 29" find). Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 float, conditionally forwards to FUN_8c09fe54 — now
+     * traced: stores the value into `_DAT_8c24d850`, the field
+     * IMMEDIATELY preceding `API[607]`'s own confirmed RGBA-color
+     * quartet (`_DAT_8c24d854`-`864`) in the same struct — i.e. this is
+     * the SAME `show_hud_notification` (`API[609]`) system, one field
+     * earlier than the color block. A single float sitting right before
+     * an RGBA color is plausibly a scale/size or duration parameter for
+     * the HUD-notification message. Ground-truthed via FUN_8c02ac64/
+     * FUN_8c09fe54 (cross-referenced against `API[607]`'s field-offset
+     * writeup). No such HUD-notification system exists on this port,
+     * so pop the value (previous stub already did this correctly —
+     * label-only fix). */
     asb_pop_float(s);
 }
 
@@ -11856,11 +11890,19 @@ static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88  set_hud_notificati
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8  forward_to_0x9f1a0(ref) (tentative, low confidence) */
+static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8  set_hud_notification_name(name) (tentative) */
 {
-    /* DC: pops 1 ref, forwards it to an untraced FUN_8c09f1a0, no
-     * return value. Ground-truthed via FUN_8c02acb8. Pop the ref
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 ref, forwards to FUN_8c09f1a0 — now traced: sets a
+     * "ready" flag (`DAT_8c151750 = 1`) and `strcpy`s the popped name
+     * into `0x8c24d7e0` — the EXACT SAME fixed name buffer `API[609]`/
+     * `show_hud_notification`'s own confirmed writeup already names
+     * (`FUN_8c09f010` optionally copies a popped name into that same
+     * address). This is the direct "pre-set the notification's name
+     * before it's shown" entry point into that confirmed system.
+     * Ground-truthed via FUN_8c02acb8/FUN_8c09f1a0 (cross-referenced
+     * against `API[609]`'s writeup). No such HUD-notification system
+     * exists on this port, so pop the ref (previous stub already did
+     * this correctly — label-only fix). */
     asb_pop_ref(s);
 }
 

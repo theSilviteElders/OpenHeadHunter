@@ -782,7 +782,7 @@ static void api_005(asb_script_t *s)   /* [  5] FUN_8c022070  start_screen_fade 
     asb_pop_int(s); asb_pop_ref(s);
 }
 
-static void api_006(asb_script_t *s)   /* [  6] FUN_8c02119c */
+static void api_006(asb_script_t *s)   /* [  6] FUN_8c02119c  set_cursor_pair_bank (tentative) */
 {
     /* DC: pops 2 ints, stores them into a growable-list cursor pair
      * (DAT_8c147c54/DAT_8c147c50 — "set current pointer" per todo.md,
@@ -795,7 +795,7 @@ static void api_006(asb_script_t *s)   /* [  6] FUN_8c02119c */
     asb_pop_int(s);
 }
 
-static void api_007(asb_script_t *s)   /* [  7] FUN_8c0211be */
+static void api_007(asb_script_t *s)   /* [  7] FUN_8c0211be  noop_007 (confirmed) */
 {
     /* DC: confirmed genuine no-op (empty function body, no params).
      * Ground-truthed via FUN_8c0211be — correct shape already. */
@@ -813,7 +813,7 @@ static void api_008(asb_script_t *s)   /* [  8] FUN_8c0211d4  advance_cursor_pai
     (void)s;
 }
 
-static void api_009(asb_script_t *s)   /* [  9] FUN_8c021210 */
+static void api_009(asb_script_t *s)   /* [  9] FUN_8c021210  format_debug_float_string (tentative) */
 {
     /* DC: pops 1 float and formats it into a debug/HUD string via
      * FUN_8c124748 using a fixed template (&DAT_8c13293c), no return
@@ -1459,7 +1459,7 @@ static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c  pause_animated_tex
 static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  start_animated_texture(hold_delay) */
 { asb_pop_int(s); asb_pop_int(s); /* stub, same blocker as API[45] */ }
 
-static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4 */
+static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4  get_script_slot_4 (tentative, low confidence) */
 {
     /* DC: takes no VM operand — pushes a fixed singleton global
      * (DAT_8c14b62c) directly, same call shape as the -1/-2/-3 "current
@@ -1582,12 +1582,23 @@ static void api_052(asb_script_t *s)   /* [ 52] scale_object_type_byte_field(typ
     asb_pop_int(s);
 }
 
-static void api_053(asb_script_t *s)   /* [ 53] FUN_8c02140c */
+static void api_053(asb_script_t *s)   /* [ 53] FUN_8c02140c  register_and_revive_object_triple (tentative) */
 {
-    /* DC: pops 3 ints, forwards them to an untraced FUN_8c092ba0, no
-     * return value. Ground-truthed via FUN_8c02140c. Pop the correct
-     * count (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 3 ints (object handles), forwards to FUN_8c092ba0 — now
+     * traced: registers the 3 handles into a growable 0xc-byte-stride
+     * table, then calls `FUN_8c0ca764(handle, 1)` on each — which
+     * resets the confirmed death-state field (`handle+0x1e5`, this
+     * project's boss-encounter writeup ground truth) to `2` and zeroes
+     * 2 adjacent u16 fields (`+0x1d8`/`+0x1da`) — reads as "reset to
+     * alive/default combat state," i.e. a revive/reset primitive.
+     * Plausibly a squad-spawn-and-reset call for a group of 3 linked
+     * enemies. **0 real corpus call sites** — never invoked by any of
+     * the 297 scripts in this project's corpus, so this is dead/unused
+     * script surface, not something any real level actually triggers.
+     * Ground-truthed via FUN_8c02140c/FUN_8c092ba0/FUN_8c0ca764. No
+     * such registration/revive system exists on this port, so pop the
+     * 3 values (previous stub already did this correctly — label-only
+     * fix). */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
@@ -1714,7 +1725,7 @@ static void api_059(asb_script_t *s)   /* [ 59] FUN_8c02ab98  set_global_script_
     asb_pop_int(s);
 }
 
-static void api_060(asb_script_t *s)   /* [ 60] FUN_8c021efc */
+static void api_060(asb_script_t *s)   /* [ 60] FUN_8c021efc  get_resource_squared_components (tentative) */
 {
     /* DC: pops 3 output-pointer slots + 1 ref (a resource name/key),
      * looks up a record via the already-known FUN_8c0a8448, and — if
@@ -1765,7 +1776,7 @@ static void api_062(asb_script_t *s)   /* [ 62] FUN_8c022140  hud_set_value */
     asb_pop_int(s);
 }
 
-static void api_063(asb_script_t *s)   /* [ 63] FUN_8c022194 */
+static void api_063(asb_script_t *s)   /* [ 63] FUN_8c022194  set_counter_widget_field_b(slot, a, b) (tentative) */
 {
     /* DC: pops 2 ints + 1 table-index int, forwards to FUN_8c047c78 on
      * the same 0xc38-stride table as API[61]. Ground-truthed via
@@ -1836,7 +1847,7 @@ static void api_067(asb_script_t *s)   /* [ 67] FUN_8c0222ac  set_fx_emitter_slo
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_068(asb_script_t *s)   /* [ 68] FUN_8c0222f0 */
+static void api_068(asb_script_t *s)   /* [ 68] FUN_8c0222f0  set_counter_widget_field_c(value, slot) (tentative) */
 {
     /* DC: pops 1 float + 1 int (table index), forwards them to
      * FUN_8c0484a0 on the same 0xc38-stride table as API[61]-[67].
@@ -1868,7 +1879,7 @@ static void api_070(asb_script_t *s)   /* [ 70] FUN_8c022378  reset_counter_widg
     asb_pop_int(s);
 }
 
-static void api_071(asb_script_t *s)   /* [ 71] FUN_8c0223ac */
+static void api_071(asb_script_t *s)   /* [ 71] FUN_8c0223ac  forward_second_arg_to_0x123eb8 (tentative, low confidence) */
 {
     /* DC: pops 2 ints (the first discarded, the second forwarded to
      * FUN_8c123eb8), no return value. Ground-truthed via FUN_8c0223ac.
@@ -1883,7 +1894,7 @@ static void api_072(asb_script_t *s)   /* [ 72] FUN_8c02243e  pop_discard */
     asb_pop_int(s);
 }
 
-static void api_073(asb_script_t *s)   /* [ 73] FUN_8c02245c */
+static void api_073(asb_script_t *s)   /* [ 73] FUN_8c02245c  noop_073 (confirmed) */
 {
     /* DC: confirmed genuine no-op (empty function body, no params).
      * Ground-truthed via FUN_8c02245c — correct shape already. */
@@ -1906,7 +1917,7 @@ static void api_074(asb_script_t *s)   /* [ 74] FUN_8c0223f8  push_null_variant 
     asb_push_int(s, 0);
 }
 
-static void api_075(asb_script_t *s)   /* [ 75] FUN_8c022420 */
+static void api_075(asb_script_t *s)   /* [ 75] FUN_8c022420  push_zero_discard_int (confirmed) */
 {
     /* DC: pops 1 int, then calls FUN_8c0dc1a8(0, popped) — same "(0, X)"
      * shape as API[74] above. FUN_8c0dc1a8's single-precision (FPSCR_SZ==0)
@@ -1959,7 +1970,7 @@ static void api_078(asb_script_t *s)   /* [ 78] FUN_8c0224b0  sin_deg */
     asb_push_float(s, sinf(deg * ((float)M_PI / 180.0f)));
 }
 
-static void api_079(asb_script_t *s)   /* [ 79] FUN_8c0224e0 */
+static void api_079(asb_script_t *s)   /* [ 79] FUN_8c0224e0  float_transform_0x124170 (tentative) */
 {
     /* DC: pop_float -> FUN_8c124170 -> push_float(result), byte-identical
      * control-flow shape to the already-implemented API[77]/[78]
@@ -1970,7 +1981,7 @@ static void api_079(asb_script_t *s)   /* [ 79] FUN_8c0224e0 */
     asb_push_float(s, 0.0f);
 }
 
-static void api_080(asb_script_t *s)   /* [ 80] FUN_8c022510 */
+static void api_080(asb_script_t *s)   /* [ 80] FUN_8c022510  float_transform_0x124210 (tentative) */
 {
     /* DC: pop_float -> FUN_8c124210 -> push_float(result), same shape as
      * API[77]/[78]/[79] above. Ground-truthed via FUN_8c022510. */
@@ -2176,7 +2187,7 @@ static void api_089(asb_script_t *s)   /* [ 89] FUN_8c022860  set_item_visibilit
     asb_pop_int(s);
 }
 
-static void api_090(asb_script_t *s)   /* [ 90] FUN_8c0226ac */
+static void api_090(asb_script_t *s)   /* [ 90] FUN_8c0226ac  registry_manager_query(mode, value) -> result (tentative) */
 {
     /* DC: pops 2 ints (mode, value); mode==0 forwards to FUN_8c08d59c,
      * else FUN_8c08d648 — both via the shared manager handle
@@ -2192,7 +2203,7 @@ static void api_090(asb_script_t *s)   /* [ 90] FUN_8c0226ac */
     asb_push_int(s, 0);
 }
 
-static void api_091(asb_script_t *s)   /* [ 91] FUN_8c022714 */
+static void api_091(asb_script_t *s)   /* [ 91] FUN_8c022714  registry_manager_command(mode, a, b) (tentative) */
 {
     /* DC: pops 3 ints (mode, a, b); mode==0 forwards (manager, b) to
      * FUN_8c08d496, else forwards (manager, b, a) to FUN_8c08d3f4 — same
@@ -2317,7 +2328,7 @@ static void api_097(asb_script_t *s)   /* [ 97] FUN_8c022af0  pop_engine_state_c
     (void)s;
 }
 
-static void api_098(asb_script_t *s)   /* [ 98] FUN_8c022b14 */
+static void api_098(asb_script_t *s)   /* [ 98] FUN_8c022b14  crowd_system_query(a, b) -> result (tentative) */
 {
     /* DC: pops 2 ints, forwards them to FUN_8c0a28e4 — part of the
      * string-confirmed background-pedestrian/crowd system (APIs
@@ -2330,7 +2341,7 @@ static void api_098(asb_script_t *s)   /* [ 98] FUN_8c022b14 */
     asb_push_int(s, 0);
 }
 
-static void api_099(asb_script_t *s)   /* [ 99] FUN_8c022b50 */
+static void api_099(asb_script_t *s)   /* [ 99] FUN_8c022b50  crowd_system_set_param(x, y, id) (tentative) */
 {
     /* DC: pops 2 floats + 1 int, forwards them to FUN_8c0a29e4 (same
      * pedestrian/crowd system as API[98] above), no return value.
@@ -2341,7 +2352,7 @@ static void api_099(asb_script_t *s)   /* [ 99] FUN_8c022b50 */
     asb_pop_int(s);
 }
 
-static void api_100(asb_script_t *s)   /* [100] FUN_8c022b94 */
+static void api_100(asb_script_t *s)   /* [100] FUN_8c022b94  crowd_system_command(a, b) (tentative) */
 {
     /* DC: pops 2 ints, forwards them to FUN_8c0a2ddc (same pedestrian/
      * crowd system as API[98] above), no return value. Ground-truthed
@@ -2351,7 +2362,7 @@ static void api_100(asb_script_t *s)   /* [100] FUN_8c022b94 */
     asb_pop_int(s);
 }
 
-static void api_101(asb_script_t *s)   /* [101] FUN_8c022bc4 */
+static void api_101(asb_script_t *s)   /* [101] FUN_8c022bc4  crowd_system_query4(a, b, c, d) -> result (tentative) */
 {
     /* DC: pops 4 ints, forwards them to FUN_8c0a2dc4 (same pedestrian/
      * crowd system as API[98] above), pushes 1 int result. Ground-
@@ -2364,7 +2375,7 @@ static void api_101(asb_script_t *s)   /* [101] FUN_8c022bc4 */
     asb_push_int(s, 0);
 }
 
-static void api_102(asb_script_t *s)   /* [102] FUN_8c022c14 */
+static void api_102(asb_script_t *s)   /* [102] FUN_8c022c14  crowd_system_command1(a) (tentative) */
 {
     /* DC: pops 1 int, forwards it to FUN_8c0a2bf8 (same pedestrian/
      * crowd system as API[98] above), no return value. Ground-truthed
@@ -2671,7 +2682,7 @@ static void api_118(asb_script_t *s)   /* [118] FUN_8c022e8c  set_indexed_record
     asb_pop_int(s);
 }
 
-static void api_119(asb_script_t *s)   /* [119] FUN_8c022ed0 */
+static void api_119(asb_script_t *s)   /* [119] FUN_8c022ed0  add_effect_marker_a(x,y,z,w, object) (tentative) */
 {
     /* DC: pops 4 floats + 1 object ref; sets a flag at obj+0x78, marks
      * an entry in an external table indexed via obj+0x338, then appends
@@ -2687,7 +2698,7 @@ static void api_119(asb_script_t *s)   /* [119] FUN_8c022ed0 */
     asb_pop_int(s);
 }
 
-static void api_120(asb_script_t *s)   /* [120] FUN_8c022f78 */
+static void api_120(asb_script_t *s)   /* [120] FUN_8c022f78  add_effect_marker_b(x,y,z,w, object) (tentative) */
 {
     /* DC: byte-identical to API[119] above except it writes into the
      * second marker array (obj+0x120, counter at obj+0x1c4) — the twin
@@ -2830,7 +2841,7 @@ static void api_126(asb_script_t *s)   /* [126] FUN_8c0232d4  get_camera_positio
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_127(asb_script_t *s)   /* [127] FUN_8c023318 */
+static void api_127(asb_script_t *s)   /* [127] FUN_8c023318  set_camera_param_c(a,b,c,d) (tentative) */
 {
     /* DC: pops 4 ints, forwards them to a sibling camera-parameter
      * setter (FUN_8c0331f6). Ground-truthed via FUN_8c023318. Same
@@ -2839,7 +2850,7 @@ static void api_127(asb_script_t *s)   /* [127] FUN_8c023318 */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_128(asb_script_t *s)   /* [128] FUN_8c02335c */
+static void api_128(asb_script_t *s)   /* [128] FUN_8c02335c  set_camera_param_d(f, a, b) (tentative) */
 {
     /* DC: pops 1 float (discarded immediately by the DC body itself) +
      * 2 ints, forwards to a sibling camera-parameter setter
@@ -2916,7 +2927,7 @@ static void api_132(asb_script_t *s)   /* [132] FUN_8c0234bc  set_camera_target_
     asb_pop_int(s);
 }
 
-static void api_133(asb_script_t *s)   /* [133] FUN_8c023518 */
+static void api_133(asb_script_t *s)   /* [133] FUN_8c023518  spawn_camera_focus_dummy(dir, name) (tentative) */
 {
     /* DC: pops 2 refs (dir, name), loads the type-0x22 named resource
      * (FUN_8c0bfd46), inits it (FUN_8c099200), loads an animation clip
@@ -2937,7 +2948,7 @@ static void api_133(asb_script_t *s)   /* [133] FUN_8c023518 */
     asb_pop_ref(s);
 }
 
-static void api_134(asb_script_t *s)   /* [134] FUN_8c0235bc */
+static void api_134(asb_script_t *s)   /* [134] FUN_8c0235bc  set_camera_param_e(7 floats, idx) (tentative) */
 {
     /* DC: pops 7 floats + 1 int, forwards them to a sibling camera-
      * parameter setter (FUN_8c03377c). Ground-truthed via FUN_8c0235bc.
@@ -2948,7 +2959,7 @@ static void api_134(asb_script_t *s)   /* [134] FUN_8c0235bc */
     asb_pop_int(s);
 }
 
-static void api_135(asb_script_t *s)   /* [135] FUN_8c023634 */
+static void api_135(asb_script_t *s)   /* [135] FUN_8c023634  set_camera_param_f(x,y,z,idx) (tentative) */
 {
     /* DC: pops 3 floats + 1 int, forwards them to a sibling camera-
      * parameter setter (FUN_8c0337e8). Ground-truthed via FUN_8c023634.
@@ -2958,7 +2969,7 @@ static void api_135(asb_script_t *s)   /* [135] FUN_8c023634 */
     asb_pop_int(s);
 }
 
-static void api_136(asb_script_t *s)   /* [136] FUN_8c023684 */
+static void api_136(asb_script_t *s)   /* [136] FUN_8c023684  set_camera_param_g(f, idx) (tentative) */
 {
     /* DC: pops 1 float + 1 int, forwards them to a sibling camera-
      * parameter setter (FUN_8c033844). Ground-truthed via FUN_8c023684.
@@ -2994,7 +3005,7 @@ static void api_137(asb_script_t *s)   /* [137] FUN_8c0236b8  set_camera_fov_par
     asb_pop_int(s);
 }
 
-static void api_138(asb_script_t *s)   /* [138] FUN_8c023758 */
+static void api_138(asb_script_t *s)   /* [138] FUN_8c023758  set_camera_param_h(a,b,c) (tentative) */
 {
     /* DC: pops 3 ints, forwards them to a sibling camera-parameter
      * setter (FUN_8c0338dc). Ground-truthed via FUN_8c023758. Same
@@ -3055,7 +3066,7 @@ static void api_140(asb_script_t *s)   /* [140] FUN_8c0237cc  get_squared_camera
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_141(asb_script_t *s)   /* [141] FUN_8c023828 */
+static void api_141(asb_script_t *s)   /* [141] FUN_8c023828  set_camera_param_i(a,b,x,y,z,idx) (tentative) */
 {
     /* DC: pops 3 ints + 3 floats, forwards them to a sibling camera-
      * parameter setter (FUN_8c033724). Ground-truthed via FUN_8c023828.
@@ -3296,7 +3307,7 @@ static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4  set_hud_subrecord_
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_155(asb_script_t *s)   /* [155] FUN_8c023c1c */
+static void api_155(asb_script_t *s)   /* [155] FUN_8c023c1c  set_hud_marker_subrecord_field(value, obj) (tentative) */
 {
     /* DC: pops (byte value, obj handle), and if the object's obj+0x1b8
      * sub-record pointer is non-null, writes the byte into
@@ -3309,7 +3320,7 @@ static void api_155(asb_script_t *s)   /* [155] FUN_8c023c1c */
     asb_pop_int(s);
 }
 
-static void api_156(asb_script_t *s)   /* [156] FUN_8c023c54 */
+static void api_156(asb_script_t *s)   /* [156] FUN_8c023c54  set_global_8c148cb0 (tentative, low confidence) */
 {
     /* DC: pops 1 int, stores it verbatim into a trivial global
      * (DAT_8c148cb0) with no traced reader. Ground-truthed via
@@ -3325,7 +3336,7 @@ static void api_157(asb_script_t *s)   /* [157] FUN_8c023c6e  pop_ref_push_null 
     asb_push_int(s, 0);
 }
 
-static void api_158(asb_script_t *s)   /* [158] FUN_8c023c9c */
+static void api_158(asb_script_t *s)   /* [158] FUN_8c023c9c  pop_ref_push_zero (confirmed) */
 {
     /* DC: near-no-op — pops and discards 1 ref, always pushes 0.
      * Ground-truthed via FUN_8c023c9c. */
@@ -3333,7 +3344,7 @@ static void api_158(asb_script_t *s)   /* [158] FUN_8c023c9c */
     asb_push_int(s, 0);
 }
 
-static void api_159(asb_script_t *s)   /* [159] FUN_8c022b04 */
+static void api_159(asb_script_t *s)   /* [159] FUN_8c022b04  noop_159 (confirmed) */
 {
     /* DC: confirmed genuine no-op (empty function body, no params).
      * Ground-truthed via FUN_8c022b04 — correct shape already. */
@@ -3370,7 +3381,7 @@ static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0  load_script */
     asb_push_int(s, 0);
 }
 
-static void api_161(asb_script_t *s)   /* [161] FUN_8c023d48 */
+static void api_161(asb_script_t *s)   /* [161] FUN_8c023d48  set_script_slot_neg3_and_fire (confirmed) */
 {
     /* DC: pops a value, stores it into the "-3" current-script slot
      * (DAT_8c151de4), then immediately self-fires event 4 at that same
@@ -3983,7 +3994,7 @@ static void api_192(asb_script_t *s)   /* [192] configure_enemy_attack_cycle(ene
     for (int i = 0; i < 8; i++) asb_pop_int(s);
 }
 
-static void api_193(asb_script_t *s)   /* [193] FUN_8c024744 */
+static void api_193(asb_script_t *s)   /* [193] FUN_8c024744  copy_enemy_transform_snapshot(enemy_ref) (tentative) */
 {
     /* DC: pops 1 int (enemy ref); the 8-byte transform copy (object+0x74
      * -> enemy+0x4b90) is entirely internal, no further VM operands.
@@ -3993,12 +4004,20 @@ static void api_193(asb_script_t *s)   /* [193] FUN_8c024744 */
     asb_pop_int(s);
 }
 
-static void api_194(asb_script_t *s)   /* [194] FUN_8c024788 */
+static void api_194(asb_script_t *s)   /* [194] FUN_8c024788  clear_enemy_field_and_hide_linked_object(enemy_ref) (tentative) */
 {
-    /* DC: pops 1 int, forwards it to an untraced FUN_8c05b990, no return
-     * value. Ground-truthed via FUN_8c024788. Pop the value (previous
-     * stub popped nothing — same bug class as API[397] etc.);
-     * FUN_8c05b990's effect not implemented. */
+    /* DC: pops 1 int (enemy record pointer), forwards to FUN_8c05b990 —
+     * now traced: zeroes the record's first field (`*param_1 = 0`) and
+     * clears the confirmed visibility-toggle byte (`+3 = 0`) on an
+     * object handle stored at the record's `+0x1c` slot (`param_1[7]`)
+     * — the same handle-visibility field this project has ground-
+     * truthed repeatedly elsewhere (`API[543]`, `API[21]`/`[22]`).
+     * Sits in the same enemy-record function cluster as the neighboring
+     * `API[195]`/`cancel_enemy_attack`, so plausibly a "detach/hide
+     * this enemy's linked object and clear the reference" cleanup call.
+     * Ground-truthed via FUN_8c024788/FUN_8c05b990. No per-enemy AI
+     * record is modeled on this port, so pop the value (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_int(s);
 }
 
@@ -7891,7 +7910,7 @@ static void api_405(asb_script_t *s)   /* [405] FUN_8c027c88 */
     asb_pop_float(s);
 }
 
-static void api_406(asb_script_t *s)   /* [406] FUN_8c027cc0 */
+static void api_406(asb_script_t *s)   /* [406] FUN_8c027cc0  trigger_vertex_color_flash_a (tentative) */
 {
     /* DC: pops 1 float, forwards it to FUN_8c113154 — one of 2 near-
      * identical ~900-line siblings (with API[407] below) that iterate
@@ -7905,12 +7924,19 @@ static void api_406(asb_script_t *s)   /* [406] FUN_8c027cc0 */
     asb_pop_float(s);
 }
 
-static void api_407(asb_script_t *s)   /* [407] FUN_8c027ce8 */
+static void api_407(asb_script_t *s)   /* [407] FUN_8c027ce8  trigger_vertex_color_flash_b (tentative) */
 {
     /* DC: byte-identical shape to API[406] above except it forwards to
-     * the sibling FUN_8c113514. Ground-truthed via FUN_8c027ce8. Pop
-     * the value (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+     * the sibling FUN_8c113514. Independently re-verified this round
+     * (initial partial read of `FUN_8c113514` looked like a different,
+     * smaller function — confirmed by reading further that it DOES
+     * extract per-vertex packed-ARGB channel bytes (`>>0x18` alpha,
+     * `&0xff0000` red, `&0xff00` green, `&0xff` blue) from the same
+     * kind of object list and blends them toward the popped target
+     * color, matching `API[406]`'s "vertex color flash" framing
+     * exactly — the sibling relationship holds). Ground-truthed via
+     * FUN_8c027ce8/FUN_8c113514. Pop the value (previous stub already
+     * did this correctly — label-only fix). */
     asb_pop_float(s);
 }
 

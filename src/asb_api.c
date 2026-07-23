@@ -11232,19 +11232,30 @@ static void api_574(asb_script_t *s)   /* [574] FUN_8c02a1fc  add_patrol_halt_po
     asb_pop_ref(s);
 }
 
-static void api_575(asb_script_t *s)   /* [575] FUN_8c02a5c0  init_or_update_player_suspension_physics (tentative) */
+static void api_575(asb_script_t *s)   /* [575] FUN_8c02a5c0  init_or_update_player_contact_slots (tentative) */
 {
     /* DC: pops 1 int; if nonzero, either inits (FUN_8c0cace2, API[410]'s
      * target) or per-frame-updates (FUN_8c0cada8, API[411]'s target)
      * all 9 physics slots on the *player object handle* itself
      * (_DAT_8c2e1a38 + 0x188, same 0xa4-byte stride as API[410]/[411]'s
      * bike wheel array) — revises the batch-22 finding from "2 wheels"
-     * to a 9-point suspension/contact-physics model, worth reconciling
-     * before implementing either. Ground-truthed via FUN_8c02a5c0
-     * (todo.md's "Block 2 deep pass, batch 28" find). No such physics
-     * model exists on this port, so pop the value to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+     * to a 9-point suspension/contact-physics model. **RECONCILED**
+     * (post-100%-milestone deep pass): `object+0x188` is confirmed
+     * generic — it's a POINTER (not an inline array) to a separately-
+     * allocated `0xa4`-byte-stride sub-slot table, reused per object
+     * TYPE for different purposes: bike objects use it for per-wheel
+     * physics (`API[410]`/`[411]`, indexed by wheel), the player object
+     * uses it here for 9 simultaneous contact/suspension points, and
+     * (see `API[604]`-`[606]` below) enemy objects use the SAME field
+     * for named sub-slot lookups via a `+0x9c` sub-pointer's `+0x134`
+     * name field — not a coincidence or naming clash, genuine engine-
+     * wide code reuse of one generic "N attached sub-components" slot
+     * mechanism, with slot count/semantics varying by which subsystem
+     * populated it for that object. Ground-truthed via FUN_8c02a5c0/
+     * FUN_8c027df4/FUN_8c0ca314 (todo.md's "Block 2 deep pass, batch
+     * 28" find, now closed). No such physics model exists on this
+     * port, so pop the value to keep the stack balanced (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_int(s);
 }
 
@@ -11818,13 +11829,20 @@ static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  register_named_loo
      * `API[605]`/`[606]` below are byte-identical siblings registering
      * into 2 SEPARATE parallel tables instead — 3 independent named-
      * lookup registries keyed off the same enemy-relative name
-     * resolver. The scanned sub-list itself (`handle+0x188`, `0xa4`-
-     * byte stride) uses the identical offset/stride `API[575]`'s
-     * separate "9-point suspension physics" finding also names — worth
-     * reconciling in a future pass (this session doesn't attempt it).
-     * Ground-truthed via FUN_8c02aa7c/FUN_8c061d7e/FUN_8c0ca314. No
-     * such registry exists on this port, so pop the 2 values (previous
-     * stub already did this correctly — label-only fix). */
+     * resolver. **RECONCILED with `API[575]`**: the scanned sub-list
+     * (`handle+0x188`, `0xa4`-byte stride) is a genuinely generic
+     * "N attached sub-components" pointer field this engine reuses
+     * per object type — bike objects use it for wheel physics
+     * (`API[410]`/`[411]`), the player object for 9 contact points
+     * (`API[575]`), and here an enemy object for named sub-slot lookup
+     * (this record's own `+0x9c` field is itself a pointer whose
+     * `+0x134` holds the name string `FUN_8c0dd3a4` compares against)
+     * — not a coincidence, confirmed intentional code reuse of one
+     * generic slot mechanism. Ground-truthed via FUN_8c02aa7c/
+     * FUN_8c061d7e/FUN_8c0ca314 (cross-referenced against `API[575]`'s
+     * and `API[410]`'s own writeups). No such registry exists on this
+     * port, so pop the 2 values (previous stub already did this
+     * correctly — label-only fix). */
     asb_pop_ref(s);
     asb_pop_int(s);
 }

@@ -4952,11 +4952,21 @@ static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  set_player_context
     asb_pop_int(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_int(s);
 }
 
-static void api_245(asb_script_t *s)   /* [245] FUN_8c025320 */
+static void api_245(asb_script_t *s)   /* [245] FUN_8c025320  force_void_room_state (tentative) */
 {
     /* DC: takes no VM operand — a trivial one-field flag setter
-     * (_DAT_8c2e1d6c = 1). Ground-truthed via FUN_8c025320. Correct
-     * empty shape already. */
+     * (`_DAT_8c2e1d6c = 1`). Traced the flag's own consumer this round
+     * (`FUN_8c04ec14`, the per-frame room-membership tracker): it does
+     * a collision-mesh room lookup every frame and, when the resolved
+     * room id equals the sentinel `0xff` ("outside every defined
+     * room"), sets this exact flag. So this API forces that "not
+     * currently in any room" state directly, without waiting for the
+     * per-frame tracker to detect it naturally — plausibly a scripted
+     * bootstrap/reset call for scenes that haven't loaded real room
+     * geometry yet. 2 real corpus call sites (`5060HZ.ASB`/
+     * `MAINMENU.ASB`, both pre-gameplay/settings-style screens,
+     * consistent with "no real room exists here yet"). Ground-truthed
+     * via FUN_8c025320/FUN_8c04ec14. Correct empty shape already. */
     (void)s;
 }
 
@@ -5205,8 +5215,27 @@ static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_elemen
     asb_pop_int(s);
 }
 
-static void api_260(asb_script_t *s)   /* [260] FUN_8c025484 */
+static void api_260(asb_script_t *s)   /* [260] FUN_8c025484  show_dialogue_choice_menu (tentative, low confidence) */
 {
+    /* DC: pops 6 ints, forwards to FUN_8c0a6fc4 — a genuinely new
+     * dialogue subsystem member: resolves a ref via the confirmed
+     * `FUN_8c055508` asset lookup, builds a positioned array of `N`
+     * option entries (count/duration pair stored per-slot), computes a
+     * world position from either the confirmed player transform
+     * (`_DAT_8c2e1a38+8`) or a named actor's, then forwards into the
+     * SAME shared text/dialogue dispatcher `FUN_8c10b000` (type `5`)
+     * that `API[240]`/`[246]`/`[249]`/`[248]`/`[250]` all use. Unlike
+     * those (single subtitle lines), this one sets up an *array* of
+     * options with a shared camera-relative anchor (`_DAT_8c25ab90 =
+     * _DAT_8c2055d0`, the confirmed camera-slot-0 position) — reads as
+     * a multi-choice dialogue/response-menu setup, distinct from both
+     * the passive subtitle system and the blocking modal message box
+     * (`API[351]`/`[352]`). Exact per-field roles not fully
+     * disentangled — flagged low confidence. 2 real corpus call sites
+     * (`S22_GS_AS.ASB`/`S37_39_MALL_MF.ASB`). Ground-truthed via
+     * FUN_8c025484/FUN_8c0a6fc4/FUN_8c10b000. No such dialogue-choice
+     * system exists on this port, so pop the 6 values (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -8170,16 +8199,27 @@ static void api_426(asb_script_t *s)   /* [426] FUN_8c028138  sleep_frames */
     if (n > 0) s->sleep_remaining = n;
 }
 
-static void api_427(asb_script_t *s)   /* [427] FUN_8c028160 */
+static void api_427(asb_script_t *s)   /* [427] FUN_8c028160  check_toggle_puzzle_solved (tentative) */
 {
     /* DC: takes no VM operand — forwards the calling script's own
      * pointer into FUN_8c09b9fc, which returns `DAT_8c15143c == 0x96f9`
-     * — a composite game-state condition check ("are these N particular
-     * flags/switches simultaneously in their target state", individual
-     * bit meanings not traced), pushes 1 int result. Ground-truthed via
-     * FUN_8c028160 (todo.md's "Block 2 deep pass, batch 22" find). That
-     * flag accumulator isn't modeled on this port, so push a 0 sentinel
-     * (previous stub pushed nothing — same bug class as API[397] etc.). */
+     * — a composite game-state condition check. Traced the accumulator
+     * itself this round (`FUN_8c09b758`, `DAT_8c15143c`'s only `+=`
+     * writer): for a `(x, y)` cell pair it computes a signed power-of-2
+     * bit value (`1 << (y*4+x)`, negated if a per-cell state read via
+     * `FUN_8c09b7ae` is nonzero) and adds it into the running total —
+     * classic bitmask-toggle-puzzle checksum shape (a 4-wide grid of
+     * on/off cells, each contributing ±2^index to a total that must hit
+     * an exact magic value to "solve"). `DAT_8c15143c` is separately
+     * reset to `0` (`FUN_8c09b7a4`) and can be force-set from
+     * `_DAT_8c2d0394` (`FUN_8c0dcb04`, unexamined). Individual cell/
+     * flag meanings not traced — flagged tentative on that basis, but
+     * the checksum-puzzle framing itself is solid. 2 real corpus call
+     * sites (`S27_HQ_2_AS.ASB`/`S27_HQ_3_AS.ASB`). Ground-truthed via
+     * FUN_8c028160/FUN_8c09b9fc/FUN_8c09b758 (todo.md's "Block 2 deep
+     * pass, batch 22" find, extended this round). That flag accumulator
+     * isn't modeled on this port, so push a 0 sentinel (previous stub
+     * already did this correctly — label-only fix). */
     asb_push_int(s, 0);
 }
 
@@ -8305,8 +8345,28 @@ static void api_433(asb_script_t *s)   /* [433] FUN_8c028298  enter_room_or_zone
     asb_pop_int(s);
 }
 
-static void api_434(asb_script_t *s)   /* [434] FUN_8c0282c0 */
-{ asb_pop_int(s); }
+static void api_434(asb_script_t *s)   /* [434] FUN_8c0282c0  resolve_acm_world_object(unused) (tentative) */
+{
+    /* DC: pops 1 int, forwards to FUN_8c04bd68 — a 3rd entry point into
+     * the confirmed `.ACM` cutscene actor-resolution system (`API[430]`/
+     * `[431]`): scans the SAME queue `API[431]`'s comment already
+     * documents (entries whose `+0xc` type field `==4`, the "named
+     * placed world-object instance" branch), resolves the name via
+     * `FUN_8c056848`, and — on lookup failure — emits the exact same
+     * verbatim error string `API[431]`'s writeup already recovered
+     * (`"Error! World Object doesn't exist in world:"`). On success,
+     * clears 2 fields (`+0x1e5`/`+0x1e7`) on the resolved object — the
+     * same byte offsets this project's boss-encounter writeup ground-
+     * truthed as death-state fields (`obj+0x1e5`), here reset to 0 on a
+     * freshly-resolved cutscene actor (plausibly "un-kill" it for the
+     * cutscene, or just a generic state-reset applied to every resolved
+     * actor). 1 real corpus call site (`HIGHPOLY.ASB`). Ground-truthed
+     * via FUN_8c0282c0/FUN_8c04bd68 (cross-referenced against the
+     * already-confirmed `API[431]` writeup). No such cutscene actor
+     * system exists on this port, so pop the value (previous stub
+     * already did this correctly — label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_435(asb_script_t *s)   /* [435] FUN_8c0282e8 */
 {
@@ -8417,12 +8477,21 @@ static void api_441(asb_script_t *s)   /* [441] set_hud_gauge_state_critical (te
     asb_pop_int(s);
 }
 
-static void api_442(asb_script_t *s)   /* [442] FUN_8c0285b8 */
+static void api_442(asb_script_t *s)   /* [442] FUN_8c0285b8  drive_hud_gauge_slot(value, ?, slot) (tentative) */
 {
-    /* DC: pops 2 floats + 1 int, forwards them to an untraced
-     * FUN_8c07e598, no return value. Ground-truthed via FUN_8c0285b8.
-     * Pop the correct shape (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
+    /* DC: pops 2 floats + 1 int, forwards to FUN_8c07e598 — **the exact
+     * per-frame gauge-driver function** this project's boss-encounter
+     * writeup already confirms the "Ramirez's Spiders" director calls
+     * every frame to drive the boss-health gauge slot. This is the
+     * direct script-facing entry point into that same confirmed HUD-
+     * gauge system (`API[439]`/`[440]`/`[441]`/`[443]`) — but used here
+     * OUTSIDE the boss encounter: sole real corpus caller is
+     * `DSO_BANKSAFETYDOOR.ASB`, suggesting the same generic gauge slot
+     * mechanism doubles as a **safe-cracking/lock progress bar** for
+     * that prop script, not just boss health. Ground-truthed via
+     * FUN_8c0285b8/FUN_8c07e598. No such HUD-gauge system exists on
+     * this port, so pop the correct shape (previous stub already did
+     * this correctly — label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);

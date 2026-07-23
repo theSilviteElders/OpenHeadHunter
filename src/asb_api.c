@@ -713,12 +713,17 @@ static void api_001(asb_script_t *s)   /* [  1] FUN_8c021e04  queue_timed_script
     asb_pop_int(s);
 }
 
-static void api_002(asb_script_t *s)   /* [  2] FUN_8c021e40 */
+static void api_002(asb_script_t *s)   /* [  2] FUN_8c021e40  queue_timed_script_value_ex (tentative) */
 {
-    /* DC: pops 1 float + 2 ints, forwards them to an untraced
-     * FUN_8c0ceed0, no return value. Ground-truthed via FUN_8c021e40.
-     * Pop the correct shape (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
+    /* DC: pops 1 float + 2 ints, forwards to FUN_8c0ceed0 — now traced:
+     * appends a `0xc`-byte record to the SAME per-script timed-value
+     * queue `API[0]`/`queue_timed_script_value` and `API[1]`/`_scaled`
+     * already confirmed (`script+0x28` count, `script+0x2c` array) —
+     * a 3rd variant of that same queue primitive, closing the trio.
+     * Ground-truthed via FUN_8c021e40/FUN_8c0ceed0 (cross-checked field
+     * offsets against API[0]'s own writeup — exact match). No such
+     * per-script queue exists on this port, so pop the correct shape
+     * (previous stub already did this correctly — label-only fix). */
     asb_pop_float(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -836,7 +841,7 @@ static void api_012(asb_script_t *s)   /* [ 12] FUN_8c021270  float_to_int */
     asb_push_int(s, v);
 }
 
-static void api_013(asb_script_t *s)   /* [ 13] FUN_8c0212a0 */
+static void api_013(asb_script_t *s)   /* [ 13] FUN_8c0212a0  noop_013 (confirmed) */
 {
     /* DC: confirmed genuine no-op (empty function body, no params),
      * same as API[7]. Ground-truthed via FUN_8c0212a0 — correct shape
@@ -1756,7 +1761,7 @@ static void api_063(asb_script_t *s)   /* [ 63] FUN_8c022194 */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_064(asb_script_t *s)   /* [ 64] FUN_8c0221e4 */
+static void api_064(asb_script_t *s)   /* [ 64] FUN_8c0221e4  set_counter_widget_field(slot, value) (tentative) */
 {
     /* DC: pops 1 int + 1 table-index int, forwards to FUN_8c047ca8 on
      * the same 0xc38-stride table as API[61]. Ground-truthed via
@@ -1765,12 +1770,23 @@ static void api_064(asb_script_t *s)   /* [ 64] FUN_8c0221e4 */
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_065(asb_script_t *s)   /* [ 65] FUN_8c022228 */
+static void api_065(asb_script_t *s)   /* [ 65] FUN_8c022228  set_counter_digit_scale(slot, digits_a, digits_b) (tentative) */
 {
-    /* DC: pops 2 ints + 1 table-index int, forwards to FUN_8c047cbc on
-     * the same 0xc38-stride table as API[61]. Ground-truthed via
-     * FUN_8c022228. Pop the 3 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* DC: pops 2 ints + 1 table-index int, forwards to FUN_8c047cbc —
+     * now traced: on the same `0xc38`-stride table as `API[61]`/
+     * `init_counter_widget` (confirmed base `0x8c209820`), computes 2
+     * power-of-10 place-value multipliers (`slot+0xc18 = 10^(digits_a-1)`,
+     * `slot+0xc1c = 10^(digits_b-1)`) — the exact shape of a decimal-
+     * digit-count-to-max-value conversion for a numeric display (e.g.
+     * "3 digits" -> scale 100). This favors `API[61]`'s "counter widget"
+     * framing over `API[66]`'s neighboring "FX-emitter slot" framing for
+     * this same table — an unresolved tension between the 2 existing
+     * labels this pass doesn't attempt to settle (both may be correct
+     * for different fields of a dual-purpose slot struct). All 1 real
+     * corpus call site is (like `API[66]`) in `CONSOLE.ASB`'s dead debug
+     * overlay setup. Ground-truthed via FUN_8c022228/FUN_8c047cbc. Pop
+     * the 3 values (previous stub already did this correctly — label-
+     * only fix). */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
@@ -1830,7 +1846,7 @@ static void api_069(asb_script_t *s)   /* [ 69] FUN_8c022334  set_fx_emitter_slo
     asb_pop_int(s);
 }
 
-static void api_070(asb_script_t *s)   /* [ 70] FUN_8c022378 */
+static void api_070(asb_script_t *s)   /* [ 70] FUN_8c022378  reset_counter_widget_slot(slot) (tentative) */
 {
     /* DC: pops 1 int (table index), forwards it to FUN_8c047ff0 on the
      * same 0xc38-stride table as API[68]/[69] above. Ground-truthed via
@@ -2222,7 +2238,7 @@ static void api_093(asb_script_t *s)   /* [ 93] FUN_8c0227ac  get_setting_value_
     asb_push_float(s, 0.0f);
 }
 
-static void api_094(asb_script_t *s)   /* [ 94] FUN_8c022970 */
+static void api_094(asb_script_t *s)   /* [ 94] FUN_8c022970  vtable_cleanup_dispatch (tentative) */
 {
     /* DC: a generic 4-stage function-pointer/vtable dispatch chain
      * (PTR_FUN_8c0229b0/b8/bc/c0, gated by a flag at PTR_DAT_8c0229b4),
@@ -2669,8 +2685,23 @@ static void api_120(asb_script_t *s)   /* [120] FUN_8c022f78 */
     asb_pop_int(s);
 }
 
-static void api_121(asb_script_t *s)   /* [121] FUN_8c023020 */
-{ asb_pop_int(s); }
+static void api_121(asb_script_t *s)   /* [121] FUN_8c023020  notify_simulation_world_owner(object_handle) (tentative) */
+{
+    /* DC: pops 1 int (object handle), forwards to FUN_8c0cfc8c — the
+     * EXACT SAME rigid-body simulation-world pool scanner `API[122]`'s
+     * comment already confirms (`DAT_8c151d54`-counted, matches by
+     * `entry->0x24->0x38 == handle`). If a matching entry is found,
+     * calls `FUN_8c0a6b04(*(entry+0x24))` — forwards the entry's own
+     * `+0x24` sub-pointer (the same field the scan itself matches on)
+     * into an unexamined function. Reads as another entry point into
+     * the confirmed rigid-body/simulation-world cluster (`API[111]`-
+     * `[123]`), likely a query/notify on an object's simulation-world
+     * membership. 1 real corpus call site (`S22_GS.ASB`). Ground-
+     * truthed via FUN_8c023020/FUN_8c0cfc8c. No such simulation-world
+     * system exists on this port, so pop the handle (previous stub
+     * already did this correctly — label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_122(asb_script_t *s)   /* [122] FUN_8c02305c  reset_simulation_world_for_object (tentative) */
 {
@@ -4626,7 +4657,7 @@ static void api_232(asb_script_t *s)   /* [232] FUN_8c025fdc */
     asb_pop_int(s);
 }
 
-static void api_233(asb_script_t *s)   /* [233] FUN_8c026018 */
+static void api_233(asb_script_t *s)   /* [233] FUN_8c026018  scroll_mainmenu_items(from_index, to_index) (tentative) */
 {
     /* DC: pops 2 ints, forwards them to FUN_8c04f74c ("MAINMENU" — a
      * scrolling/highlight-position interpolation loop over up to 108
@@ -5367,12 +5398,19 @@ static void api_270(asb_script_t *s)   /* [270] FUN_8c025eec */
     asb_pop_int(s);
 }
 
-static void api_271(asb_script_t *s)   /* [271] FUN_8c026154 */
+static void api_271(asb_script_t *s)   /* [271] FUN_8c026154  reset_large_data_buffer (tentative, low confidence) */
 {
     /* DC: takes no VM operand at all — forwards the calling script's own
-     * pointer straight into an untraced FUN_8c070f60, no return value.
-     * Ground-truthed via FUN_8c026154. Correct empty shape already
-     * (nothing to pop/push); FUN_8c070f60's effect not implemented. */
+     * pointer into FUN_8c070f60, now traced: zeroes 2 large fixed-size
+     * buffers (`0x8c235958`, 0x1840=6208 bytes; `0x8c237198`, 0x40
+     * bytes) and sets a "ready" flag (`DAT_8c14b424 = 1`). Neither
+     * buffer's contents/consumer were identified this pass — flagged
+     * low confidence. Sole real corpus caller `NEWGAME.ASB` (the
+     * confirmed starting-inventory script) is consistent with a one-
+     * time "clear this large table before populating it" init call.
+     * Ground-truthed via FUN_8c026154/FUN_8c070f60. Correct empty shape
+     * already (nothing to pop/push); the target buffers aren't modeled
+     * on this port. */
     (void)s;
 }
 
@@ -5941,7 +5979,7 @@ static void api_306(asb_script_t *s)   /* [306] FUN_8c02696c */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
-static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c */
+static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c  init_boss_defeated_banner (tentative) */
 {
     /* DC: takes no VM operand — writes the same globals referenced by
      * FUN_8c0b4306's singular fixed-actor 3-stage death pipeline
@@ -6228,7 +6266,7 @@ static void api_323(asb_script_t *s)   /* [323] FUN_8c026e2c */
     asb_pop_int(s);
 }
 
-static void api_324(asb_script_t *s)   /* [324] FUN_8c026e64 */
+static void api_324(asb_script_t *s)   /* [324] FUN_8c026e64  noop_324 (confirmed) */
 {
     /* DC: confirmed genuine no-op (empty function body, no params).
      * Ground-truthed via FUN_8c026e64 — correct shape already. */
@@ -6658,7 +6696,7 @@ static void api_347(asb_script_t *s)   /* [347] set_indicator_visible(id, visibl
     asb_pop_int(s);
 }
 
-static void api_348(asb_script_t *s)   /* [348] FUN_8c0271e4 */
+static void api_348(asb_script_t *s)   /* [348] FUN_8c0271e4  init_objective_indicator_widgets (tentative) */
 {
     /* DC: takes no VM operand — forwards the calling script's own
      * pointer into FUN_8c08188c, the already-documented objective/
@@ -10017,7 +10055,7 @@ static void api_533(asb_script_t *s)   /* [533] FUN_8c02991c  bool_notify */
     asb_pop_int(s);
 }
 
-static void api_534(asb_script_t *s)   /* [534] FUN_8c02994c */
+static void api_534(asb_script_t *s)   /* [534] FUN_8c02994c  get_global_8c147b40 (tentative) */
 {
     /* DC: takes no VM operand — pushes a global (DAT_8c147b40) directly,
      * a plain getter (global not otherwise identified). Ground-truthed
@@ -10350,11 +10388,22 @@ static void api_554(asb_script_t *s)   /* [554] FUN_8c029d90  spawn_typed_prop *
     asb_push_int(s, -1);
 }
 
-static void api_555(asb_script_t *s)   /* [555] FUN_8c029df4 */
+static void api_555(asb_script_t *s)   /* [555] FUN_8c029df4  set_bone_aim_target(slot, object_handle) (tentative) */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c0e4512, no
-     * return value. Ground-truthed via FUN_8c029df4. Pop the 2 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 2 ints, forwards to FUN_8c0e4512 — now traced: writes
+     * the value into a slot of a `0x88`-byte-stride table (base
+     * `-0x73d2cb5c`) and, if non-null, resolves an attach point via
+     * `FUN_8c09aeb2` into an adjacent field of the SAME slot (base
+     * `-0x73d2cb68`, `0xc` bytes earlier). **Both of these exact bases
+     * are read by `FUN_8c0e4584`/`FUN_8c0e4ac6`** — the confirmed
+     * bone-aim-direction system `API[556]`/`update_bone_aim_direction`
+     * already documents. This makes `API[555]` the registration/setter
+     * half of that same system: "point this bone-aim slot at this
+     * object handle", closing a sibling pair with `API[556]`. 2 real
+     * corpus call sites. Ground-truthed via FUN_8c029df4/FUN_8c0e4512/
+     * FUN_8c0e4584/FUN_8c0e4ac6. No such bone-aim system exists on this
+     * port, so pop the 2 values (previous stub already did this
+     * correctly — label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -10437,7 +10486,7 @@ static void api_560(asb_script_t *s)   /* [560] FUN_8c029f1e  show_intermission_
     (void)s;
 }
 
-static void api_561(asb_script_t *s)   /* [561] FUN_8c029f40 */
+static void api_561(asb_script_t *s)   /* [561] FUN_8c029f40  detect_current_disc (tentative) */
 {
     /* DC: takes no VM operand — forwards the calling script's own
      * pointer into FUN_8c09ebc4, the confirmed multi-disc GD-ROM swap

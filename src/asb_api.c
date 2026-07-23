@@ -3789,20 +3789,73 @@ static void api_182(asb_script_t *s)   /* [182] FUN_8c0243cc  enemy_subgoal_push
      * genuinely huge dispatch table -- cases 0x0-0x46 (70 entries),
      * confirmed real by reading the full switch, not just a sample. Each
      * case pushes a different typed entry onto a per-enemy "subgoal"
-     * queue (0x94-byte stride, cap 0x20 per enemy, see FUN_8c0e21f0) --
-     * this is the enemy's goal-oriented AI action vocabulary. Confirmed
-     * ground-truthed case: 0x31 = THROW_GRENADE (FUN_8c0e21f0, pushes a
-     * literal "THROW_GRENADE"-tagged subgoal; see todo.md's grenade
-     * subsystem writeup). The other ~69 cases are NOT decoded -- each
-     * would need its own trace of the target FUN_8c0e0xxx/FUN_8c0e1xxx/
-     * FUN_8c0e2xxx push function to identify (patrol? attack? flee?
-     * search? -- unconfirmed). The consumption/execution side of the
-     * subgoal queue (what actually *runs* a queued subgoal, e.g. what
-     * turns a queued THROW_GRENADE into a real grenade-pool spawn) is
-     * also not yet found. Left as a stub: implementing any single
-     * subgoal type meaningfully needs both directions traced, and with
-     * 70 possible types this is squarely a dedicated future project, not
-     * a quick win. */
+     * queue (0x94-byte stride, cap 0x20 per enemy/per-queue -- see
+     * FUN_8c0e21f0 -- `enemy+0x4b60+queue*4` = count, `enemy+0x160+
+     * queue*0x1280+count*0x94` = queue base, `+0` = type byte, `+1` =
+     * a `strcpy`'d human-readable name string, `+0x1a` = queue index).
+     * **MAJOR: every single case's real name string extracted this
+     * session** (each push-function `strcpy`s a literal name into the
+     * queued entry via `FUN_8c1247d4` -- confirmed real strcpy per this
+     * project's own corpus-wide gotcha note -- letting every case be
+     * identified without needing to understand its full math). Complete
+     * table (case: name -- target function):
+     * 0x00 Go_To (FUN_8c0e02b0) | 0x01 Get_To (FUN_8c0e03bc) |
+     * 0x02 Turn_Towards (FUN_8c0e0ae0) | 0x03/0x04 Quick_Turn_Towards
+     * (FUN_8c0e0b7c, 2 call shapes: explicit target vs. a fixed
+     * enemy-relative field) | 0x05 Fire (FUN_8c0e0820) | 0x06 Reload
+     * (FUN_8c0e08a8) | 0x07 UnReady_Weapon (FUN_8c0e06a8) | 0x08
+     * Remove_Aim (FUN_8c0e0764) | 0x09 Get_Within_Firing_Range
+     * (FUN_8c0e04d0) | 0x0b Get_Up (FUN_8c0e0930) | 0x0c Fall_Down
+     * (FUN_8c0e09b8) | 0x0d Halt (FUN_8c0e0a4c) | 0x0e Align_with_dir
+     * (FUN_8c0e0c38) | 0x0f Change_path (FUN_8c0e0cd0) | 0x11
+     * Do_Nothing (FUN_8c0e0e00, also reused by 0x2f with an RNG'd
+     * (FUN_8c0b6cc4) argument) | 0x12 Reaction (FUN_8c0e0eb0) | 0x13
+     * Alert_others (FUN_8c0e0f78) | 0x14 Gun_Attack (FUN_8c0e100c) |
+     * 0x15 Update_Caution (FUN_8c0e1094) | 0x16 Speech (FUN_8c0e1164) |
+     * 0x17 Set_Head_Mode (FUN_8c0e1814) | 0x18 Wait_Other_Anim
+     * (FUN_8c0e1210) | 0x19 Wait_Other_UB_Anim (FUN_8c0e1298) | 0x1a
+     * Dodge (FUN_8c0e1320) | 0x1b Goal_Completed (FUN_8c0e13e4) | 0x1c
+     * Activate_Stimuli (FUN_8c0e146c) | 0x1d Deactivate (FUN_8c0e1500) |
+     * 0x1e Play_Other_Anim (FUN_8c0e15b0) | 0x1f Set_Focus
+     * (FUN_8c0e1756) | 0x20 Wait (FUN_8c0e18d4) | 0x21
+     * Rise_from_Crouch (FUN_8c0e1980) | 0x22 Crouch_if_clear
+     * (FUN_8c0e1a30) | 0x23 Synchronize (FUN_8c0e1ab8) | 0x24 Stand_up
+     * (FUN_8c0e1b58) | 0x25 Sleep (FUN_8c0e1c08) | 0x26 Feel_Door
+     * (FUN_8c0e1c9c) | 0x27 Remove_Previous (FUN_8c0e1d6c) | 0x28
+     * Stumble (FUN_8c0e1df4) | 0x29 Stealth_Attacked (FUN_8c0e1ec0) |
+     * 0x2a Set_Guard_Pos_here (FUN_8c0e1f48) | 0x2b
+     * Get_To_Last_Seen_Hero_Position (FUN_8c0e1fd0) | 0x2c DISSAPEAR
+     * [sic] (FUN_8c0e2058) | 0x2d DIE (FUN_8c0e20e0) | 0x2e
+     * FIRE_FOREVER (FUN_8c0e2168) | 0x2f Do_Nothing+RNG (see 0x11) |
+     * 0x30 genuine no-op (empty case body, no push at all) | 0x31
+     * THROW_GRENADE (FUN_8c0e21f0, previously the only confirmed case)
+     * | 0x32 RESET_GOAL_AGE (FUN_8c0e2278) | 0x33 EMPTY_SUBGOAL_QUES
+     * [sic] (FUN_8c0e2300) | 0x35/0x36/0x37 unnamed (FUN_8c0e247c/
+     * FUN_8c0e2408/FUN_8c0e24f0 -- push a type byte with NO name string
+     * at all, the only 3 "silent" entries in the whole table) | 0x3a
+     * Script_Message (FUN_8c0e2674) | 0x3b All_Search (FUN_8c0e273c) |
+     * 0x3c Start_Other_Anim (FUN_8c0e1682) | 0x3d Adam2_Fire_Grenade
+     * (FUN_8c0e27c4) | 0x3e Adam2_Fire_Laser (FUN_8c0e2858) | 0x40
+     * SetTurnSpeed (FUN_8c0e2974) | 0x42 Adam3_HitHeroOneHand
+     * (FUN_8c0e2ac4) | 0x43 Adam3_HitHeroTwoHands (FUN_8c0e2b54) | 0x44
+     * StopVertexColorAnimation (FUN_8c0e2be4) | 0x45
+     * StartVertexColorAnimation (FUN_8c0e2c78) | 0x46
+     * MaintainPositionXZ (FUN_8c0e2d0c). Cases 0x0a/0x10/0x34/0x39/
+     * 0x3f/0x41 have no case label at all (fall to `default`, which
+     * calls `FUN_8c04ca44(s_Unhandled_Subgoal_in_enemy_c_...)` -- a
+     * real DC runtime-error path, confirming these 6 values are
+     * genuinely unused/reserved, not a decompiler gap). The `Adam2_*`/
+     * `Adam3_*`-named cases are boss-specific (see this project's
+     * confirmed Adam1/2/3 boss-cluster writeup in the enemy-goal-
+     * dispatcher doc) -- concrete evidence this same subgoal-push
+     * mechanism is the boss AI's action vocabulary too, not just
+     * regular enemies. The consumption/execution side of the subgoal
+     * queue (what actually *runs* a queued subgoal once popped) is
+     * still not found -- that remains the natural next step for a
+     * future pass, now that every push-side case has a name to search
+     * for. Left as a stub (pop-only, no behavior) since implementing
+     * any single subgoal type meaningfully still needs the consumer
+     * side traced. */
     for (int i = 0; i < 11; i++) asb_pop_int(s);
 }
 

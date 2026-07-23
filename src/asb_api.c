@@ -6067,12 +6067,26 @@ static void api_303(asb_script_t *s)   /* [303] FUN_8c026644 -> FUN_8c083772 */
     asb_pop_int(s);
 }
 
-static void api_304(asb_script_t *s)   /* [304] FUN_8c026668  forward_to_0x8345a(a,x,y) (tentative, low confidence) */
+static void api_304(asb_script_t *s)   /* [304] FUN_8c026668  update_lockon_reticle_position(target_idx, x, y) (tentative) */
 {
-    /* DC: pops 1 int + 2 floats, forwards them to an untraced
-     * FUN_8c08345a, no return value. Ground-truthed via FUN_8c026668.
-     * Pop the correct shape (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
+    /* DC: pops 1 int + 2 floats, forwards to FUN_8c08345a — traced
+     * further: saves the current game mode (`FUN_8c073980`) and
+     * switches to mode `2` (via the confirmed `API[224]`/`set_game_mode`
+     * primitive), then runs a perspective-divide-style computation
+     * (position / distance) on a target selected from an array at
+     * `param_3*4` to produce normalized screen-space X/Y (`_DAT_8c245f5c`/
+     * `_DAT_8c245f60`); if the target matches the currently-tracked one
+     * (`DAT_8c14d790`), also computes a delta against the previously-
+     * stored screen position for that slot (`DAT_8c14d798`-indexed,
+     * `0xc`-byte stride) — a smoothed reticle-movement delta. Finally
+     * updates the "last target" index and clears a state flag
+     * (`DAT_8c14b730=0`). Reads as a real lock-on/aim-assist reticle-
+     * position updater, plausibly related to this project's already-
+     * confirmed weapon lock-on mechanism (`project_weapon_use`
+     * writeup). Ground-truthed via FUN_8c026668/FUN_8c08345a. No such
+     * targeting-reticle system exists on this port, so pop the correct
+     * shape (previous stub already did this correctly — label-only
+     * fix). */
     asb_pop_int(s);
     asb_pop_float(s); asb_pop_float(s);
 }
@@ -10634,13 +10648,26 @@ static void api_556(asb_script_t *s)   /* [556] update_bone_aim_direction(type_i
     asb_pop_int(s);
 }
 
-static void api_557(asb_script_t *s)   /* [557] FUN_8c029e98  forward_to_0xe49b8(5 floats, idx) (tentative, low confidence) */
+static void api_557(asb_script_t *s)   /* [557] FUN_8c029e98  set_bone_aim_angle_limits(slot, 5 floats) (tentative) */
 {
     /* DC: pops 5 floats + 1 int (6 total — re-counted via this session's
      * automated pop/push audit, tools/pop_push_audit.py; the original
-     * implementation undercounted the floats by one), forwards them to
-     * an untraced FUN_8c0e49b8, no return value. Ground-truthed via
-     * FUN_8c029e98. */
+     * implementation undercounted the floats by one), forwards to
+     * FUN_8c0e49b8 — a pure math function (no global reads at all,
+     * purely parameter/local-driven) that computes a normalized/
+     * wrapped angle value (`FUN_8c124120`) from a ratio of 2 of the
+     * popped floats, then writes 3 output fields into
+     * `iVar1*0x88 + -0x73d2cb48/44/40` — **the EXACT SAME `0x88`-byte-
+     * stride table base** this session's own confirmed bone-aim-
+     * direction system uses (`API[555]`/`set_bone_aim_target`,
+     * `API[556]`/`update_bone_aim_direction`, bases `-0x73d2cb5c`/`68`,
+     * this function's targets sit a few fields further into the same
+     * struct). Reads as configuring angle-limit/clamp parameters for a
+     * bone-aim slot — a 3rd confirmed entry point into that system.
+     * Ground-truthed via FUN_8c029e98/FUN_8c0e49b8 (cross-referenced
+     * against `API[555]`/`[556]`'s own struct-base addresses). No such
+     * bone-aim system exists on this port, so pop the correct shape
+     * (previous stub already did this correctly — label-only fix). */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s);
 }

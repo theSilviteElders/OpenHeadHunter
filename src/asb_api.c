@@ -5017,14 +5017,25 @@ static void api_255(asb_script_t *s)   /* [255] FUN_8c025c80 */
     asb_pop_float(s);
 }
 
-static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0 */
+static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0  set_player_heading(angle) (tentative) */
 {
-    /* DC: pops 1 float, scales it and writes into the confirmed
-     * player-object handle's transform sub-struct (_DAT_8c2e1a38 + 8)
-     * via FUN_8c09acc8. Ground-truthed via FUN_8c025cc0. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.);
-     * no equivalent transform write is performed since the exact field
-     * meaning isn't confirmed. */
+    /* DC: pops 1 float, scales it by a fixed constant (`DAT_8c025cf8`,
+     * plausibly a degrees-to-BAMS conversion factor) and forwards it to
+     * `FUN_8c09acc8`, which now IS fully traced: it treats the value as
+     * a 0..65536 BAMS angle, converts to radians (`* 2*pi / 65536`), and
+     * writes a fresh Y-axis rotation matrix directly into the confirmed
+     * player-object handle's transform sub-struct at `_DAT_8c2e1a38+8`
+     * — `row0=[cos,0,-sin]`, `row1=[0,1,0]`, `row2=[sin,0,cos]`, which
+     * lines up exactly with this project's own ground-truthed 3×4 row-
+     * major matrix convention (`AGENTS.md`): rows 0/1/2 at `m[0..2]`/
+     * `m[4..6]`/`m[8..10]`, translation columns `m[3]`/`m[7]`/`m[11]`
+     * untouched. So this snaps the player's yaw/heading to an absolute
+     * angle without moving or affecting pitch/roll — a scripted "make
+     * the player face this direction" call, plausible for cutscene/
+     * dialogue setup beats. Ground-truthed via FUN_8c025cc0/
+     * FUN_8c09acc8. No player transform exists on this port to write
+     * into, so pop the value to keep the stack balanced (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_float(s);
 }
 
@@ -5483,24 +5494,47 @@ static void api_286(asb_script_t *s)   /* [286] FUN_8c026510 */
     asb_pop_ref(s);
 }
 
-static void api_287(asb_script_t *s)   /* [287] FUN_8c0263c8 */
+static void api_287(asb_script_t *s)   /* [287] FUN_8c0263c8  register_race_checkpoint(name, b, c, d, e, label) (tentative) */
 {
-    /* DC: pops 2 refs + 4 ints, forwards them to an untraced
-     * FUN_8c0e9e74 (same target as API[288] below). Ground-truthed via
-     * FUN_8c0263c8. Pop the correct shape (previous stub popped nothing
-     * — same bug class as API[397] etc.). */
+    /* DC: pops 2 refs + 4 ints, forwards to `FUN_8c0e9e74` — now
+     * traced: a slot allocator over a per-level-bank table (bank index
+     * `DAT_8c151e68`, 64 slots/bank, 0xb8-byte stride), which on the
+     * first free slot sets an active flag, stores the 4 int fields at
+     * `+4/+8/+0xc/+0x10`, a constant `0` at `+0xb4`, and `strcpy`s
+     * (`FUN_8c1247d4`) the 2 name/label ref arguments into `+0x14` and
+     * `+0x34`. 8 real
+     * corpus call sites, exclusively `LICENCE_A01`/`LICENCE_AA01`
+     * (bike-race licence-test scripts — see `[[project_bike_race_checkpoints]]`,
+     * which already ground-truthed the `CHECKPOINTS` HUD chain
+     * `API[486]`/`[490]`/`[491]`/`[492]`). This looks like a *different*,
+     * earlier step in that same minigame: registering a named
+     * checkpoint/marker record (plausibly name + 4 numeric fields, e.g.
+     * position/radius/order) that the confirmed HUD chain later reads
+     * by index. Not yet cross-checked against that chain's own table,
+     * so the exact field semantics are inference, not confirmed.
+     * Ground-truthed via FUN_8c0263c8/FUN_8c0e9e74. No such registry
+     * exists on this port, so pop the correct shape (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_ref(s);
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_pop_ref(s);
 }
 
-static void api_288(asb_script_t *s)   /* [288] FUN_8c026488 */
+static void api_288(asb_script_t *s)   /* [288] FUN_8c026488  register_race_checkpoint_numbered(n, b, c, d, e, label) (tentative) */
 {
-    /* DC: pops 5 ints + 1 ref, formats the first into a string buffer
-     * via FUN_8c124748, then forwards everything to the same untraced
-     * FUN_8c0e9e74 target as API[287] above. Ground-truthed via
-     * FUN_8c026488. Pop the correct shape (previous stub popped nothing
-     * — same bug class as API[397] etc.). */
+    /* DC: pops 5 ints + 1 ref, formats the first int into a string
+     * buffer via FUN_8c124748 (likely `sprintf`-style int-to-string, a
+     * generated numeric name/label), then forwards into the SAME
+     * `FUN_8c0e9e74` 64-slot record allocator as `API[287]` above (see
+     * its comment for the full field-layout trail) — using the
+     * generated numeric string as the record's primary name field
+     * instead of a literal ref string. A natural "auto-numbered"
+     * variant of `API[287]`'s named-checkpoint registration (e.g.
+     * `register_checkpoint("start")` vs. `register_checkpoint_numbered(3)`
+     * for a numbered waypoint sequence). Ground-truthed via
+     * FUN_8c026488/FUN_8c0e9e74. No such registry exists on this port,
+     * so pop the correct shape (previous stub already did this
+     * correctly — label-only fix). */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_pop_ref(s);
 }
@@ -6063,10 +6097,25 @@ static void api_320(asb_script_t *s)   /* [320] FUN_8c026d7e  object_check */
     asb_push_int(s, 0);
 }
 
-static void api_321(asb_script_t *s)   /* [321] FUN_8c026db4 */
+static void api_321(asb_script_t *s)   /* [321] FUN_8c026db4  get_item_flags(item_index) -> flags_word (tentative) */
 {
+    /* DC: pops 1 int (item index), forwards to FUN_8c08ff98, which
+     * reads `*(item_index*0xc + DAT_8c150dec + 8)` — a whole 4-byte
+     * word at offset +8 in a record of the confirmed `ITEM` runtime
+     * table (`DAT_8c150dec`, 0xc-byte stride, ground-truthed via
+     * `API[225]`/`load_room_gamedata`'s AGD-container writeup and
+     * reused by `API[259]`/`API[614]` — the latter confirms `entry+8+3`
+     * specifically is the visibility-toggle byte, meaning this call
+     * reads that same byte *plus 3 sibling bytes* as one packed word),
+     * then pushes the result (`FUN_8c0dc18a`). 12 real corpus call
+     * sites, concentrated in `S22_GS.ASB`/`S22_GS_AS.ASB` (Gas Station
+     * level). Ground-truthed via FUN_8c026db4/FUN_8c08ff98. No ITEM
+     * table exists on this port, so pop the index and push a placeholder
+     * (previous stub pushed a ref/pointer-typed NULL — corrected to an
+     * int placeholder since the real field is a plain 4-byte word, not
+     * a pointer; same bug class as API[309]/[312]). */
     asb_pop_int(s);
-    asb_push_ref(s, NULL);
+    asb_push_int(s, 0);
 }
 
 static void api_322(asb_script_t *s)   /* [322] FUN_8c026de8 */
@@ -9249,8 +9298,31 @@ static void api_503(asb_script_t *s)   /* [503] FUN_8c028fa8 */
     asb_pop_int(s);
 }
 
-static void api_504(asb_script_t *s)   /* [504] FUN_8c028fd8 */
-{ asb_pop_int(s); }
+static void api_504(asb_script_t *s)   /* [504] FUN_8c028fd8  spawn_static_lights_from_object(object_handle) (tentative) */
+{
+    /* DC: pops 1 int (object handle), forwards `(handle,
+     * *(handle+4))` to FUN_8c0559ae — the exact "add/register
+     * counterpart" function `API[505]`/`remove_static_light`'s own
+     * comment already named but left untraced. Now traced: it walks a
+     * name-pointer list at `*(handle+4)` (count `*(ushort*)(handle+6)`
+     * — a model's embedded sub-record list, plausibly light-attachment
+     * markers named with a reserved `\x01` prefix byte used as the
+     * filter test), and for each matching entry registers a new slot in
+     * the SAME confirmed 32-slot static-light table `API[505]` already
+     * ground-truthed (`DAT_8c14b0a8` count, `0x8c233eb8` 8-byte-stride
+     * owning-handle array, `0x8c23404c` 0x7c-byte-stride record array,
+     * `+0xd4` intensity/color field seeded from `DAT_8c14a218`). This
+     * makes `API[504]` the create-side sibling of `API[505]`'s remove:
+     * "spawn this object's attached static lights" / "despawn them".
+     * 10 real corpus call sites across DSO_BARREL/DSO_WOODBOX1/
+     * DSO_WOODBOX2 (same explosive/breakable-prop script family as
+     * API[505]'s 30 sites) — consistent with "light up this prop's fire/
+     * glow points once triggered, remove them once destroyed." Ground-
+     * truthed via FUN_8c028fd8/FUN_8c0559ae. No static-light system
+     * exists on this port, so pop the handle to keep the stack balanced
+     * (previous stub already did this correctly — label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_505(asb_script_t *s)   /* [505] FUN_8c029000  remove_static_light (tentative) */
 {
@@ -10511,8 +10583,35 @@ static void api_569(asb_script_t *s)   /* [569] configure_room_extra(room_id, va
     asb_pop_int(s);
 }
 
-static void api_570(asb_script_t *s)   /* [570] FUN_8c02a144 */
-{ asb_pop_int(s); asb_pop_int(s); }
+static void api_570(asb_script_t *s)   /* [570] FUN_8c02a144  mark_entity_active(ptr, notify_flag) (tentative, low confidence) */
+{
+    /* DC: pops (ptr, notify_flag), forwards to FUN_8c06e948(ptr,
+     * notify_flag). CORRECTION to what its CALL_API-table position
+     * suggests: despite sitting right between the confirmed room-field
+     * cluster `API[568]`/`API[569]`/`API[571]`/`API[572]` (all of which
+     * share the identical 2-int-pop wrapper shape), `FUN_8c06e948` does
+     * NOT call the confirmed room-id-to-pointer resolver `FUN_8c06e6d4`
+     * that every one of those siblings goes through first — it uses its
+     * first argument directly as a struct pointer (`*ptr = 1;` then
+     * doubles a double-precision field at `ptr+0x4bb4`). That rules out
+     * "room_id" as the first argument's type (room_id is a small int
+     * requiring resolution, not a raw pointer) — so this is very likely
+     * a *different* target entirely (an object handle, or a pointer the
+     * script obtained from an earlier call and is passing through
+     * directly), and its table-index adjacency to the room cluster is
+     * coincidental. Also calls `FUN_8c123e20()` (no args, unexamined
+     * global side effect) unconditionally, and conditionally
+     * `FUN_8c05ddcc(ptr, 4)` (an unexamined type-4 notify/event call) if
+     * `notify_flag != 0`. 8 real corpus call sites (S22_GS/S27_HQ_3,
+     * same level cluster as the room-field siblings, which is likely
+     * why it was assumed to be part of that family). Ground-truthed via
+     * FUN_8c02a144/FUN_8c06e948, but the pointer's target struct is NOT
+     * identified — flagged low confidence pending further tracing. No
+     * such struct exists on this port, so pop the 2 values (previous
+     * stub already did this correctly — label-only fix). */
+    asb_pop_int(s);
+    asb_pop_int(s);
+}
 
 static void api_571(asb_script_t *s)   /* [571] set_room_extra_field_47c(room_id, value) (tentative) — FUN_8c02a174 -> FUN_8c06ef70 */
 {

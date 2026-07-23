@@ -8606,9 +8606,24 @@ static void api_437(asb_script_t *s)   /* [437] FUN_8c028328  noop_437 (confirme
     (void)s;
 }
 
-static void api_438(asb_script_t *s)   /* [438] FUN_8c028332  cutscene_op */
+static void api_438(asb_script_t *s)   /* [438] FUN_8c028332  play_cutscene_4xm(name) (corrected from generic "cutscene_op") */
 {
-    asb_pop_ref(s);  /* pop_ref (cutscene ptr), no push */
+    /* DC: pops a name ref, resolves it via FUN_8c0dc162, forwards to the
+     * confirmed native .4XM movie-player entry point FUN_8c09e904 -- builds
+     * "Scene<name>.4xm", sets scene-transition mode 4, locks vsync timing
+     * (kmSetWaitVsyncCount), then drives the real FUN_8c11eXXX decode-loop
+     * cluster (open/setup/per-frame-loop/cleanup/close), including a
+     * confirmed G2-bus audio upload to AICA sound RAM mid-playback
+     * (FUN_8c122784 == the real acG2Write SDK routine, embedded diagnostic
+     * strings match exactly). Ties directly to the already-confirmed
+     * project-wide finding that cutscenes are real RIFF .4XM files,
+     * fully decodable via stock FFmpeg (see docs/formats.md's MOVIES
+     * section) -- this closes the "what native code actually plays them"
+     * half of that investigation. Not implemented here: real .4XM
+     * playback needs a libavformat/libavcodec (or shelled-out ffmpeg)
+     * integration, a bigger feature than a single API stub -- stays a
+     * no-op pop until that lands. */
+    asb_pop_ref(s);  /* pop_ref (cutscene name ptr), no push */
 }
 
 static void api_439(asb_script_t *s)   /* [439] FUN_8c028504  set_hud_layout_mode(mode, ...) (tentative) */

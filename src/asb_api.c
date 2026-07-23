@@ -10351,17 +10351,37 @@ static void api_534(asb_script_t *s)   /* [534] FUN_8c02994c  get_global_8c147b4
     asb_push_int(s, 0);
 }
 
-static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  net_op */
+static void api_535(asb_script_t *s)   /* [535] FUN_8c029964  recalibrate_weapon_timing_for_timescale (tentative, corrected) */
 {
     /* DC: takes no VM operand — forwards the calling script's own
-     * pointer into FUN_8c016cec, a genuine void(void) that only touches
-     * globals (fog-adjacent floats gated by DAT_8c149f5c, the same
-     * "cutscene playing" flag documented elsewhere) — confirmed zero
-     * pop/push-helper calls anywhere in its body, so "net_op" is
-     * certainly a mislabel too (not re-derived here). Ground-truthed via
-     * FUN_8c029964. Fixed a real over-pop bug: the previous stub popped
-     * 2 refs the real function never consumes — dangerous, same class
-     * as the API[560]/[446]/[476] over-pop fixes above. */
+     * pointer into FUN_8c016cec, now fully traced (previous pass only
+     * confirmed "net_op" was a mislabel without deriving a real name).
+     * Picks between 2 candidate frame-rate/timescale constants
+     * (`DAT_8c016d2c`/`_DAT_8c016d34`) gated on `DAT_8c149f5c` — the
+     * confirmed "cutscene playing" flag documented elsewhere in this
+     * file — then recomputes the master timescale-ratio global
+     * `DAT_8c147b38` (cited project-wide by many other findings as a
+     * shared frame-rate scale factor, e.g. `API[186]`'s `detect_radius`
+     * scaling, `FUN_8c030994`'s Counter30 score computation) as
+     * `new_const / old_const`, plus its reciprocal `_DAT_8c147b3c`.
+     * Then rescales a 4-slot, `0x20`-byte-stride table at
+     * `&DAT_8c1523cc` (4 int sub-fields per slot) by dividing every
+     * stored value by the freshly-recomputed ratio. **That exact table
+     * is indexed by weapon-type** in the confirmed weapon lock-on/fire
+     * function (`FUN_8c10ee2c`, `project_weapon_use` writeup) —
+     * `&DAT_8c1523cc + weapon_type*0x20`, compared against a per-weapon
+     * cooldown-remaining field — so this table holds **per-weapon-type
+     * fire-rate/cooldown durations in frame-count units**. Reads as:
+     * "the game just switched its internal timescale (entering/exiting
+     * a cutscene, which likely runs at a different fixed frame rate),
+     * so convert every stored per-weapon cooldown duration from the old
+     * frame-count basis to the new one, keeping real-world cooldown
+     * time consistent." Ground-truthed via FUN_8c029964/FUN_8c016cec/
+     * FUN_8c10ee2c. No such timescale-recalibration system exists on
+     * this port (weapon cooldowns aren't frame-rate-relative here), so
+     * this stays a no-op. Fixed a real over-pop bug: the previous stub
+     * popped 2 refs the real function never consumes — dangerous, same
+     * class as the API[560]/[446]/[476] over-pop fixes above. */
     (void)s;
 }
 

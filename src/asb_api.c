@@ -11564,13 +11564,32 @@ static void api_587(asb_script_t *s)   /* [587] FUN_8c02a52c  set_object_field_0
     asb_pop_int(s);
 }
 
-static void api_588(asb_script_t *s)   /* [588] FUN_8c02a558  vector_math_6float(6 floats) -> result (tentative) */
+static void api_588(asb_script_t *s)   /* [588] FUN_8c02a558  register_tracked_sightline(x1,y1,z1, x2,y2,z2) -> handle (tentative, corrected) */
 {
-    /* DC: pops 6 floats, forwards them (via 2 stack buffers) to an
-     * untraced FUN_8c098864, likely vector/quaternion math, pushes 1
-     * int result. Ground-truthed via FUN_8c02a558. Pop the 6 values and
-     * push a 0 sentinel (previous stub did neither — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 6 floats (2 world-space points — a "from"/"to" pair),
+     * forwards them (via 2 stack buffers) to FUN_8c098864 — now fully
+     * traced (was untraced when this stub was first labeled): appends
+     * `(from, to)` to a growable array (`_DAT_8c24a388` count/index)
+     * via the confirmed `FUN_8c123e20` generic field-copy dispatcher
+     * (this session's own "397-call-site unexamined utility" finding),
+     * and returns the new entry's index, which this API pushes back to
+     * the script as a handle. **The real purpose of this array is now
+     * confirmed too**: `FUN_8c0988c0` iterates every registered pair
+     * once per call, running each `(from, to)` segment through the
+     * newly-found real collision-query engine (`FUN_8c11658c`, this
+     * session's own "MAJOR" BSPT/GBSP-query finding) with a broad
+     * `0xffc0` collision-category mask, and broadcasts ASB script event
+     * `0x12` (with the pair's index as an argument) to every running
+     * script whenever a query comes back positive. So `API[588]` is a
+     * real scripted **"register a persistent line-of-sight/tripwire
+     * sensor between 2 world points, get notified via event 0x12 when
+     * something crosses/blocks it"** primitive — a genuinely new
+     * gameplay-scripting mechanism, distinct from the passive
+     * `.ACT`/BSP raycasts used elsewhere. Ground-truthed via
+     * FUN_8c02a558/FUN_8c098864/FUN_8c0988c0/FUN_8c11658c. No such
+     * sightline-sensor system exists on this port, so pop the 6 values
+     * and push a 0 sentinel (previous stub already did this correctly
+     * — label-only fix). */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_push_int(s, 0);

@@ -2198,16 +2198,26 @@ static void api_092(asb_script_t *s)   /* [ 92] FUN_8c022770  is_registry_item_a
     asb_push_int(s, 0);
 }
 
-static void api_093(asb_script_t *s)   /* [ 93] FUN_8c0227ac */
+static void api_093(asb_script_t *s)   /* [ 93] FUN_8c0227ac  get_setting_value_by_id(id) -> value (tentative) */
 {
-    /* DC: pops 1 int, forwards it to FUN_8c08d890 via the same
-     * `_DAT_8c20cd44` manager, pushes the result as a float (though the
-     * single-precision branch actually discards that computed value and
+    /* DC: pops 1 int (an id), forwards it to FUN_8c08d890 — walks a
+     * linked list (up to `*(_DAT_8c20cd44+8)` entries, `+0x1c` next-
+     * pointer) starting at `*(_DAT_8c20cd44+0xc)` for the entry whose
+     * own `+4` field matches the popped id, and returns a float from
+     * that entry's `+8` field (with a side effect: if nonzero, snapshots
+     * a global `DAT_8c151d34 = DAT_8c147b30`). `FUN_8c0dc1a8` (the
+     * "push" call here) was already confirmed elsewhere in this file
+     * (see API[74]/[75]'s comments) to just be this project's normal
+     * VM-stack push — no separate queue involved. Only real corpus
+     * caller is `5060HZ.ASB`, this project's confirmed display/refresh-
+     * rate settings screen — reads as "look up a named setting's
+     * current value by id", plausibly a settings-menu-item getter. The
+     * single-precision branch discards the computed value and
      * substitutes an unrelated register — an ambiguous FPU-pairing
-     * pattern, same class as API[77]-[80]/[151], where a 0.0f placeholder
-     * was already chosen for consistency). Ground-truthed via
-     * FUN_8c0227ac. Pop the value and push 0.0f (previous stub did
-     * neither — same bug class as API[397] etc.). */
+     * pattern, same class as API[77]-[80]/[151], where a 0.0f
+     * placeholder was already chosen for consistency. Ground-truthed
+     * via FUN_8c0227ac/FUN_8c08d890. Pop the value and push 0.0f
+     * (previous stub already did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_push_float(s, 0.0f);
 }
@@ -4208,7 +4218,7 @@ static void api_209(asb_script_t *s)   /* [209] FUN_8c024bfa  load_resource */
     (void)s;
 }
 
-static void api_210(asb_script_t *s)   /* [210] FUN_8c024c1c */
+static void api_210(asb_script_t *s)   /* [210] FUN_8c024c1c  set_ik_solver_target_override(x,y,z) (tentative) */
 {
     /* DC: pops 3 floats, scales each by a fixed constant, and writes them
      * into _DAT_8c2e167c/1680/1684 — the same 3-vector also written
@@ -9198,17 +9208,35 @@ static void api_486(asb_script_t *s)   /* [486] FUN_8c028c64  init_race_checkpoi
     asb_push_int(s, 0);
 }
 
-static void api_487(asb_script_t *s)   /* [487] FUN_8c028c98 */
+static void api_487(asb_script_t *s)   /* [487] FUN_8c028c98  configure_and_spawn_race_markers (tentative, corrected) */
 {
-    /* DC: pops 6 ints, forwards them to FUN_8c0b0bac — the confirmed
-     * "update up to 3 optional lighting/scene parameters" function
-     * (conditionally sets 3 globals when the corresponding arg isn't
-     * -1; string context was "Sunlight", consistent with the enemy/rat
-     * ambient-light system). Ground-truthed via FUN_8c028c98 (todo.md's
-     * "Block 2 deep pass, batch 8" find). No such lighting system
-     * exists on this port, so pop the 6 values to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 6 ints, forwards them to FUN_8c0b0bac. CORRECTION/
+     * EXTENSION: a prior pass stopped at "update up to 3 optional
+     * lighting/scene parameters" (the 3 `!=-1`-gated writes into
+     * `DAT_8c151b38`/`3c`/`40`) — traced the rest of the function this
+     * round and found it does much more: those 3 globals are object-
+     * TYPE ids, not lighting params, and they're immediately consumed
+     * to **spawn** real objects via the confirmed generic spawner
+     * (`FUN_8c09934a`) — 16 instances of type `DAT_8c151b38` into a
+     * fixed 16-slot array, plus 1 instance each of types `DAT_8c151b3c`
+     * and `DAT_8c151b40` — every spawned instance attached via
+     * `FUN_8c0c69dc` to a bone/attach-point literally named `"Sunlight"`
+     * (the same string this session's `API[501]` finding uses as a
+     * *different* system's default light name — here it's reused as a
+     * generic root/world attach-point name) and immediately hidden
+     * (the confirmed `+3` visibility byte set to `0`). This is the
+     * **allocator counterpart to `API[492]`'s `free_race_step_array`**
+     * (self-caught earlier this round): `DAT_8c151b38`/`3c`/`40` sit
+     * immediately after `DAT_8c151b34`, the very pointer `API[492]`
+     * nulls out — together they read as "configure and spawn a race's
+     * checkpoint/marker objects (16 numbered + 2 special), hidden until
+     * needed." All 4 real corpus call sites are `LICENCE_A01`/`AA01`
+     * (the confirmed bike-race licence-test minigame). Ground-truthed
+     * via FUN_8c028c98/FUN_8c0b0bac/FUN_8c09934a (todo.md's "Block 2
+     * deep pass, batch 8" find, substantially extended this round). No
+     * such race-marker system exists on this port, so pop the 6 values
+     * to keep the stack balanced (previous stub already did this
+     * correctly — label-only/extension fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
@@ -9315,10 +9343,13 @@ static void api_492(asb_script_t *s)   /* [492] FUN_8c028d8c  free_race_step_arr
      * corpus call sites are `LICENCE_A03`/`LICENCE_AA03.ASB` (the same
      * bike-race licence-test minigame as the confirmed `CHECKPOINTS`
      * chain `API[486]`/`[490]`/`[491]`), this is plausibly a "free the
-     * race/step-sequence data" cleanup call — not confirmed. Ground-
-     * truthed via FUN_8c028d8c/FUN_8c0af6dc (todo.md's "Block 2 deep
-     * pass, batch 25" find, correcting its earlier flag framing).
-     * Correct empty shape already. */
+     * race/step-sequence data" cleanup call. **Allocator now found**
+     * (later this same round): `API[487]`/`configure_and_spawn_race_
+     * markers` spawns into `DAT_8c151b38`/`3c`/`40` — the 3 globals
+     * immediately following this one's `DAT_8c151b34` — closing the
+     * alloc/free pair. Ground-truthed via FUN_8c028d8c/FUN_8c0af6dc
+     * (todo.md's "Block 2 deep pass, batch 25" find, correcting its
+     * earlier flag framing). Correct empty shape already. */
     (void)s;
 }
 
@@ -9475,13 +9506,27 @@ static void api_502(asb_script_t *s)   /* [502] on_rat_shot (tentative) — FUN_
     asb_pop_int(s);
 }
 
-static void api_503(asb_script_t *s)   /* [503] FUN_8c028fa8 */
+static void api_503(asb_script_t *s)   /* [503] FUN_8c028fa8  broadcast_blend_frame(unused, frame_value) (tentative) */
 {
-    /* DC: pops 2 ints, forwards them to an untraced FUN_8c11483e
-     * (address-adjacent to the batch-22 trigger-broadcast cluster), no
-     * return value. Ground-truthed via FUN_8c028fa8 (todo.md's "Block 2
-     * deep pass, batch 25" find). Pop the 2 values (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 2 ints, forwards to FUN_8c11483e — now traced: only the
+     * 2nd popped value functionally matters (`frame_index = value-10`,
+     * a magic offset); the 1st is passed through to the callee but
+     * never read there. Walks 2 separate global lists — a generic
+     * `_DAT_8c2d3030`/`_DAT_8c2d3034` object array (entries gated on a
+     * status byte `==0` plus a nonzero `+0x4c` field) and, separately,
+     * every `type==3` entry on the confirmed 2D-widget push-stack
+     * (`DAT_8c270df8`, recursing into each entry's own sub-list) — and
+     * for each match copies one "row" (`frame_index`) of `count` u32s
+     * out of a `{count, data[]}` blend/keyframe-style buffer
+     * (`FUN_8c1147f0`) into the entry's own per-instance buffer. Reads
+     * as a global "broadcast blend/keyframe frame N to every registered
+     * receiver" call, applying to both generic objects and UI widgets
+     * — plausibly a shared palette-swap, morph-target, or animation-
+     * curve-sampling mechanism, not disambiguated. 7 real corpus call
+     * sites e.g. `S27_HQ_1.ASB`/`S27_HQ_2_AS.ASB`. Ground-truthed via
+     * FUN_8c028fa8/FUN_8c11483e/FUN_8c1147f0. No such broadcast system
+     * exists on this port, so pop the 2 values (previous stub already
+     * did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -11081,7 +11126,7 @@ static void api_586(asb_script_t *s)   /* [586] FUN_8c02a4c8  attach_laser_sight
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_587(asb_script_t *s)   /* [587] FUN_8c02a52c */
+static void api_587(asb_script_t *s)   /* [587] FUN_8c02a52c  set_object_field_0x4c(object_ptr, value) (tentative) */
 {
     /* DC: pops (value, object_ptr), writes value as a float into
      * object+0x4c — a generic field setter, object type unclear.
@@ -11555,8 +11600,22 @@ static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8 */
     asb_pop_ref(s);
 }
 
-static void api_612(asb_script_t *s)   /* [612] FUN_8c02ace0 */
+static void api_612(asb_script_t *s)   /* [612] FUN_8c02ace0  set_global_tint_channel(sub_index, value, mode) (tentative, low confidence) */
 {
+    /* DC: pops int + float + int, forwards to FUN_8c09fe68 — now
+     * partially traced: clamps the float value via `FUN_8c09ecb8(0,
+     * 1.0, ...)` (a 0..1 clamp helper), then, gated by a sub-index
+     * (0 or 1) and a mode flag, either flat-fills one of 2 global RGB-
+     * like float triples (`_DAT_8c24d888`/`88c`/`890` for sub-index 0,
+     * `_DAT_8c24d894`/`898`/`89c` for sub-index 1) with the clamped
+     * value, or (mode!=0 branch, not fully traced this pass) blends
+     * toward it instead. Reads as a global tint/color-channel setter
+     * with a set-vs-blend mode, exact semantic role (fog? ambient
+     * light? screen tint?) not identified. 7 real corpus call sites
+     * across 3 scripts e.g. `S22_GS_AS.ASB`/`S37_39_MALL_SF.ASB`.
+     * Ground-truthed via FUN_8c02ace0/FUN_8c09fe68/FUN_8c09ecb8. No
+     * such tint system exists on this port, so pop the correct shape
+     * (previous stub already did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_pop_float(s);
     asb_pop_int(s);
@@ -11631,7 +11690,7 @@ static void api_615(asb_script_t *s)   /* [615] recalc_resource_caps (tentative,
     (void)s;
 }
 
-static void api_616(asb_script_t *s)   /* [616] FUN_8c02af7c */
+static void api_616(asb_script_t *s)   /* [616] FUN_8c02af7c  broadcast_alert_flag_all_enemies (tentative) */
 {
     /* DC: takes no VM operand — iterates the entire confirmed enemy
      * table and sets bit 2 in every enemy's state-flags field

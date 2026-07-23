@@ -1227,9 +1227,23 @@ static void api_029(asb_script_t *s)   /* [ 29] FUN_8c0219d4  get_object_ref */
     asb_push_int(s, 0);
 }
 
-static void api_030(asb_script_t *s)   /* [ 30] FUN_8c021a0c */
+static void api_030(asb_script_t *s)   /* [ 30] FUN_8c021a0c  get_object_transform_ptr(handle) -> ptr (tentative) */
 {
-    /* DC: pop_int → lookup → push_int(result) */
+    /* DC: pops 1 int (object handle) and pushes `handle+8` — the exact
+     * same offset `API[256]`'s newly-traced `FUN_8c09acc8` writes a
+     * rotation matrix into on the player handle specifically, confirming
+     * `handle+8` is this engine's generic per-object transform sub-
+     * struct offset, not player-specific. This is a raw pointer-
+     * arithmetic accessor: "give me a pointer to this object's
+     * transform" for a following call to write/read directly (the
+     * DSO_* explosive-prop scripts that call this also call `API[504]`/
+     * `spawn_static_lights_from_object` and `API[239]` in the same
+     * breath — plausibly fetching the transform to position an attached
+     * light/effect). 10 real corpus call sites across the same 5 DSO_*
+     * scripts as API[504]/[505]/[239]. Ground-truthed via FUN_8c021a0c.
+     * No such transform pointer exists on this port, so pop the handle
+     * and push a placeholder (previous stub already had the correct
+     * shape — label-only fix). */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -3019,23 +3033,32 @@ static void api_144(asb_script_t *s)   /* [144] FUN_8c02392c  set_scene_flag_wit
     level_trigger_flash(1.0f, 1.0f, 0.8f, 0.6f, decay);
 }
 
-static void api_145(asb_script_t *s)   /* [145] FUN_8c023998 */
+static void api_145(asb_script_t *s)   /* [145] FUN_8c023998  set_global_param_block_a(a, b, c, d, e) (tentative, low confidence) */
 {
-    /* DC: pops 5 ints, forwards them to an untraced FUN_8c035844, no
-     * return value. Ground-truthed via FUN_8c023998 (todo.md's "Deep
-     * re-pass 9" thin-wrapper find). Pop the correct count to keep the
-     * stack balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.); FUN_8c035844's effect not implemented. */
+    /* DC: pops 5 ints, forwards them to FUN_8c035844 — now traced: a
+     * trivial unconditional 5-field flat store into 5 adjacent globals
+     * (`DAT_8c148874`/`878`/`87c`/`880`/`884`), no computation, no
+     * consumer traced this pass. `API[146]` below is a near-identical
+     * sibling writing into the very next 5 globals (`DAT_8c148888`
+     * onward) — likely a paired settings block (e.g. 2 related config
+     * sets), but not confirmed. 7 real corpus call sites e.g.
+     * `S01_04_MOVIE.ASB`/`S41_46_BANK.ASB`. Ground-truthed via
+     * FUN_8c023998/FUN_8c035844. Pop the correct count to keep the
+     * stack balanced (previous stub already did this correctly —
+     * label-only fix); the target globals aren't modeled on this port. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_146(asb_script_t *s)   /* [146] FUN_8c0239ec */
+static void api_146(asb_script_t *s)   /* [146] FUN_8c0239ec  set_global_param_block_b(a, b, c, d, e) (tentative, low confidence) */
 {
-    /* DC: pops 5 ints, forwards them to an untraced FUN_8c035888 — a
-     * near-identical sibling of API[145] above (likely a get/set or
-     * start/stop pair, per todo.md, not confirmed). Ground-truthed via
-     * FUN_8c0239ec. Pop the correct count (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* DC: pops 5 ints, forwards them to FUN_8c035888 — now traced: the
+     * exact same shape as `API[145]` above (trivial 5-field flat store,
+     * no computation), writing into the 5 globals immediately following
+     * `API[145]`'s own target (`DAT_8c148888`/`88c`/`890`/`894`/`898`).
+     * See `API[145]`'s comment for the paired-block framing. Ground-
+     * truthed via FUN_8c0239ec/FUN_8c035888. Pop the correct count
+     * (previous stub already did this correctly — label-only fix); the
+     * target globals aren't modeled on this port. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
@@ -4002,13 +4025,21 @@ static void api_200(asb_script_t *s)   /* [200] FUN_8c0248e4 */
     asb_push_int(s, -1);
 }
 
-static void api_201(asb_script_t *s)   /* [201] FUN_8c024928 */
+static void api_201(asb_script_t *s)   /* [201] FUN_8c024928  get_global_state_mode (tentative, low confidence) */
 {
-    /* DC: takes no VM operand at all — pushes a global (_DAT_8c235594,
-     * address-adjacent to the enemy-type-table base, likely a companion
-     * level-descriptor field) directly. Ground-truthed via FUN_8c024928.
-     * That global isn't modeled on this port, so push a 0 sentinel
-     * (previous stub pushed nothing — same bug class as API[397] etc.). */
+    /* DC: takes no VM operand at all — pushes a global (`_DAT_8c235594`)
+     * directly. This global is read/written far more broadly than
+     * expected for an "enemy-type-table companion field" (the previous
+     * guess): 14 different functions across enemy AI, the room-unlock
+     * system (`FUN_8c06ed68`, itself referenced from the confirmed
+     * room-field cluster), and other gameplay systems all branch on it
+     * against small constants (`0`, `1`, `2`, `3`), consistent with a
+     * general small-enum game/world state mode distinct from the
+     * already-confirmed `API[224]`/`set_game_mode`. Exact meaning not
+     * disambiguated this pass — flagged low confidence. 6 real corpus
+     * call sites. Ground-truthed via FUN_8c024928. That global isn't
+     * modeled on this port, so push a 0 sentinel (previous stub already
+     * did this correctly — label-only fix). */
     asb_push_int(s, 0);
 }
 
@@ -4492,8 +4523,18 @@ static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c  load_act_resource(
     }
 }
 
-static void api_227(asb_script_t *s)   /* [227] FUN_8c0250b0 */
-{ asb_pop_int(s); }
+static void api_227(asb_script_t *s)   /* [227] FUN_8c0250b0  set_flag_8c148d2c(is_zero) (tentative, low confidence) */
+{
+    /* DC: pops 1 int, forwards to FUN_8c042f5c, now fully traced: sets
+     * `DAT_8c148d2c = (param == 0)` — a simple boolean-inverted flag
+     * store, no other side effects. The flag's own consumer(s) weren't
+     * traced this pass, so its actual meaning is unconfirmed. All 6
+     * real corpus call sites are in a single script, `S22_GS_AS.ASB`
+     * (Gas Station level). Ground-truthed via FUN_8c0250b0/FUN_8c042f5c.
+     * No such flag exists on this port, so pop the value (previous stub
+     * already did this correctly — label-only fix). */
+    asb_pop_int(s);
+}
 
 static void api_228(asb_script_t *s)   /* [228] FUN_8c0250ce  get_frame_count */
 {
@@ -4717,8 +4758,24 @@ static void api_238(asb_script_t *s)   /* [238] FUN_8c0250f8  load_lightmap */
     asb_push_int(s, 0);
 }
 
-static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c */
+static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c  register_blast_zone(x, y, z, id, radius, ?, ?, ?) (tentative) */
 {
+    /* DC: pops 5 floats + 3 ints, forwards to `FUN_8c0959bc` — a 10-
+     * slot registration table (`&DAT_8c2483ac`, 0x2c-byte stride) whose
+     * per-frame consumer (`FUN_8c095ba8`) computes the distance from a
+     * reference point (a camera-like `param_3+0xc` position) to each
+     * active slot's stored position, compares it against a radius-sum
+     * threshold, and color-codes the result (green `0x8000ff00` vs.
+     * white/gray `0x80ffffff`, gated by a `DAT_8c147b54` debug toggle)
+     * — a real-time debug-visualized proximity/radius check, plausibly
+     * an explosion blast-radius zone given all 10 real corpus call
+     * sites are the same DSO_BARREL/DSO_CAR_EXPLOSION1 explosive-prop
+     * scripts as `API[30]`/`API[504]`/`API[505]`. Exact per-argument
+     * field meaning (which 3 of the 5 floats are xyz vs. radius/extra)
+     * not independently disambiguated — flagged tentative. Ground-
+     * truthed via FUN_8c02512c/FUN_8c0959bc/FUN_8c095ba8. No such zone-
+     * registration system exists on this port, so pop the correct shape
+     * (previous stub already did this correctly — label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
@@ -8368,103 +8425,159 @@ static void api_448(asb_script_t *s)   /* [448] FUN_8c028684  menu_show */
     asb_pop_int(s);
 }
 
-static void api_449(asb_script_t *s)   /* [449] FUN_8c0286ac  menu_op3 (set_menu_item_colors) */
+static void api_449(asb_script_t *s)   /* [449] FUN_8c0286ac  config_seq_step_values(idx, a, b) (tentative, corrected) */
 {
-    /* DC: pops 3 ints (the last a 1-based menu-item index, adjusted
-     * via idx-1), forwards them to FUN_8c030898 — one of a cohesive
-     * menu-item-operation dispatch family alongside the already-labeled
-     * API[452]/`menu_op1` and API[454]/`menu_op2`, all operating on
-     * the confirmed menu-state struct `DAT_8c148840`. Now traced
-     * further: writes the 2 popped `u16` values into per-item arrays
-     * at struct offsets `+0x10`/`+0x14`, indexed by the menu-item
-     * index -- 2 parallel per-item `u16` fields, plausibly a normal-
-     * state/highlighted-state color pair (unconfirmed field-by-field).
-     * 54 real corpus call sites across only 9 scripts (~6/script),
-     * consistent with configuring several menu items in a loop within
-     * specific menu-heavy scripts. Ground-truthed via FUN_8c0286ac/
-     * FUN_8c030898 (todo.md's "Block 2 deep pass, batch 23" find). No
-     * menu system exists on this port, so pop the 3 values to keep the
-     * stack balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 3 ints (the last a 1-based step index, adjusted via
+     * idx-1), forwards them to FUN_8c030898. CORRECTION: the whole
+     * `API[449]`-`[456]` family sharing struct `DAT_8c148840` was
+     * previously framed as a generic "menu-item-operation" cluster
+     * (`menu_op1`-`op4`) — round-4 tracing of the family's remaining
+     * untraced members (`API[452]`/`[454]`, previously empty stubs with
+     * no body comment at all) reveals its real identity: a **step-
+     * sequence/code-entry puzzle widget**, not a menu. The struct
+     * (allocated by an unlabeled constructor tied to a literal
+     * `"Counter30"` HUD-font lookup) holds a fixed-length array of
+     * "expected" values per step (`+0x18`, `u16[]`) plus a current-
+     * step-position byte (`+3`) and a "submitted guess" int (`+8`).
+     * `API[452]`'s target (`FUN_8c030994`) **advances to the next
+     * step**: increments the position byte, accumulates a running
+     * score from a value array, redraws a HUD digit, and on completing
+     * all steps fires script event `6` with sub-code `2`. `API[453]`'s
+     * target (`FUN_8c030a4e`) **submits the player's guess** (writes
+     * `idx-1` into `+8`). `API[454]`'s target (`FUN_8c030a64`) **
+     * validates the guess against the current step position**: guess-
+     * too-low fires event `6`/sub-code `4`, guess-too-high fires event
+     * `6`/sub-code `5`, an exact match clears the confirmed player-
+     * visibility flag (`_DAT_8c2e1a38+3=0`), switches the confirmed
+     * global game mode (`API[224]`'s own `FUN_8c073870`) to mode
+     * `0x13`, and marks the puzzle solved. All 20 real corpus call
+     * sites for this whole family are concentrated in
+     * `S52_BOMB_SEWER_1`/`S52_BOMB_SEWER_2` (this API specifically:
+     * `S22_GS.ASB`/`S27_HQ_1.ASB` — see the sibling comments below for
+     * the family's actual concentration) — the level-name pairing with
+     * "BOMB" plus a step-validated code-entry mechanic strongly
+     * suggests a **bomb-defusal keypad/wire-sequence minigame**. This
+     * specific API (`API[449]`) configures 2 per-step `u16` fields at
+     * `+0x10`/`+0x14` — exact roles (e.g. correct-value vs. display
+     * color) not individually disambiguated. Ground-truthed via
+     * FUN_8c0286ac/FUN_8c030898/FUN_8c030994/FUN_8c030a4e/FUN_8c030a64.
+     * No such puzzle exists on this port, so pop the 3 values to keep
+     * the stack balanced (previous stub already did this correctly —
+     * label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_int(s);
 }
 
-static void api_450(asb_script_t *s)   /* [450] FUN_8c0286e8  menu_op4 (set_menu_item_timing) */
+static void api_450(asb_script_t *s)   /* [450] FUN_8c0286e8  config_seq_step_timing (tentative, corrected) */
 {
     /* DC: pops int, float, int, int (4 total, in that call order),
      * forwards a computed value (a squared duration, difficulty-scaled)
-     * to FUN_8c0308c4 — same menu-item-operation family as API[449]
-     * above, on the same `DAT_8c148840` struct. Now traced further:
-     * writes 3 more per-item fields, indexed by the same menu-item
-     * index -- a `u16` at `+0x18`, a `u32` at `+0x1c` (the computed
-     * squared-duration value), and a `u8` at `+0xc` -- reads as a
-     * per-item animation/transition-timing setup (a squared duration
-     * matches an ease-in/ease-out curve shape, similar to other
-     * interpolation math this project has found elsewhere, e.g. the
-     * item-wheel's radial highlight angle). 54 real corpus call sites
-     * across the same 9 scripts as API[449] (paired usage). Ground-
-     * truthed via FUN_8c0286e8/FUN_8c0308c4. No menu system exists on
-     * this port, so pop the correct shape (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
+     * to FUN_8c0308c4 — same sequence/code-entry puzzle family as
+     * `API[449]` above (see its comment for the full corrected system
+     * identity), on the same `DAT_8c148840` struct. Writes 3 more per-
+     * step fields, indexed by the same step index — a `u16` at `+0x18`,
+     * a `u32` at `+0x1c` (the computed squared-duration value), and a
+     * `u8` at `+0xc` — reads as a per-step timing/animation setup (a
+     * squared duration matches an ease-in/ease-out curve shape, similar
+     * to other interpolation math this project has found elsewhere).
+     * Ground-truthed via FUN_8c0286e8/FUN_8c0308c4. No such puzzle
+     * exists on this port, so pop the correct shape (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_pop_float(s);
     asb_pop_int(s);
     asb_pop_int(s);
 }
 
-static void api_451(asb_script_t *s)   /* [451] FUN_8c028760 */
+static void api_451(asb_script_t *s)   /* [451] FUN_8c028760  reset_seq_puzzle (tentative, corrected) */
 {
     /* DC: takes no VM operand — forwards the calling script's own
-     * pointer straight into FUN_8c030914 (same menu-item-operation
-     * family as API[449] above). Ground-truthed via FUN_8c028760.
-     * Correct empty shape already. */
+     * pointer straight into FUN_8c030914 — same sequence/code-entry
+     * puzzle family as `API[449]` above (see its comment for the full
+     * corrected system identity). Plausibly the puzzle's init/reset
+     * entry point given the empty-operand shape matches a "start over"
+     * call. Ground-truthed via FUN_8c028760. Correct empty shape
+     * already. */
     (void)s;
 }
 
-static void api_452(asb_script_t *s)   /* [452] FUN_8c028774  menu_op1 */
+static void api_452(asb_script_t *s)   /* [452] FUN_8c028774  advance_seq_step (tentative, corrected) */
 {
+    /* DC: takes no VM operand — forwards straight into FUN_8c030994,
+     * now fully traced: the "advance to next step" half of the
+     * `API[449]`-family sequence/code-entry puzzle (see `API[449]`'s
+     * comment for the full corrected system identity). Increments the
+     * current-step-position byte (`DAT_8c148840+3`); if still under the
+     * configured step count (`+2`), accumulates a running score from a
+     * per-step value array (`+0x1c`) and redraws a HUD digit via
+     * `FUN_8c0b12e8`; if the sequence is already complete, resets state
+     * instead (`FUN_8c0308fc`, which the previous empty-body stub gave
+     * no hint of) and fires script event `6`/sub-code `2` via
+     * `FUN_8c0dc278`. Was previously an entirely uncommented stub
+     * despite already having the (accidentally) correct empty shape.
+     * Ground-truthed via FUN_8c028774/FUN_8c030994. */
     (void)s;
 }
 
-static void api_453(asb_script_t *s)   /* [453] FUN_8c028790 */
+static void api_453(asb_script_t *s)   /* [453] FUN_8c028790  submit_seq_guess(step_index) (tentative, corrected) */
 {
-    /* DC: pops 1 int (a 1-based menu-item index, adjusted via idx-1),
-     * forwards it to FUN_8c030a4e (same menu-item-operation family as
-     * API[449]/[452]/[454] above/below). Ground-truthed via
-     * FUN_8c028790 (todo.md's "Block 2 deep pass, batch 23" find). Pop
-     * the value (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 1 int (a 1-based step index, adjusted via idx-1),
+     * forwards it to FUN_8c030a4e — the "submit a guess" half of the
+     * `API[449]`-family sequence/code-entry puzzle (see `API[449]`'s
+     * comment for the full corrected system identity): writes the
+     * adjusted index straight into `DAT_8c148840+8`, the "submitted
+     * guess" field `API[454]`'s validator reads back. Ground-truthed
+     * via FUN_8c028790/FUN_8c030a4e. Pop the value (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_int(s);
 }
 
-static void api_454(asb_script_t *s)   /* [454] FUN_8c0287b0  menu_op2 */
+static void api_454(asb_script_t *s)   /* [454] FUN_8c0287b0  validate_seq_guess (tentative, corrected) */
 {
+    /* DC: takes no VM operand — forwards straight into FUN_8c030a64,
+     * now fully traced: the **puzzle-solving validator** for the
+     * `API[449]`-family sequence/code-entry puzzle (see `API[449]`'s
+     * comment for the full corrected system identity and the exact
+     * 3-way branch: guess-too-low fires event `6`/`4`, guess-too-high
+     * fires event `6`/`5`, an exact match clears the player-visibility
+     * flag, switches game mode to `0x13`, and marks the puzzle solved).
+     * This is the single most important function in the whole family —
+     * the actual win/lose-round check. Was previously an entirely
+     * uncommented stub despite already having the (accidentally)
+     * correct empty shape. Ground-truthed via FUN_8c0287b0/
+     * FUN_8c030a64. */
     (void)s;
 }
 
-static void api_455(asb_script_t *s)   /* [455] FUN_8c0287d0 */
+static void api_455(asb_script_t *s)   /* [455] FUN_8c0287d0  get_seq_step_number (tentative, corrected) */
 {
     /* DC: takes no VM operand — forwards the calling script's own
-     * pointer into FUN_8c030a40 (same menu-item-operation family as
-     * API[449]-[454]), pushes its result + 1. Ground-truthed via
-     * FUN_8c0287d0 (todo.md's "Block 2 deep pass, batch 24" find). No
-     * menu system exists on this port, so push a 0 sentinel (previous
-     * stub pushed nothing — same bug class as API[397] etc.). */
+     * pointer into FUN_8c030a40 (same sequence/code-entry puzzle family
+     * as `API[449]`-`[454]` above, see `API[449]`'s comment for the
+     * full corrected system identity), pushes `current_step_byte + 1`
+     * — a 1-based step number, plausibly for HUD display ("step N of
+     * M"). Ground-truthed via FUN_8c0287d0/FUN_8c030a40. No such puzzle
+     * exists on this port, so push a 0 sentinel (previous stub already
+     * did this correctly — label-only fix). */
     asb_push_int(s, 0);
 }
 
-static void api_456(asb_script_t *s)   /* [456] FUN_8c0287ee  menu_get_result */
+static void api_456(asb_script_t *s)   /* [456] FUN_8c0287ee  get_seq_step_expected_value (tentative, corrected) */
 {
-    /* DC: takes no VM operand — calls FUN_8c030b4c() (a genuine void(void)
-     * read of a menu-result global, DAT_8c148840) and pushes its return
-     * value via FUN_8c0dc18a. Ground-truthed via FUN_8c0287ee. Fixed a
-     * real bug: the previous stub had this exactly backwards (popped 1
-     * int, pushed nothing) — should push, not pop. That global isn't
-     * modeled on this port, so push a -1 "no result" sentinel (matches
-     * FUN_8c030b4c's own -1 "not ready" return) instead of the real
-     * value. */
+    /* DC: takes no VM operand — calls FUN_8c030b4c() and pushes its
+     * return value via FUN_8c0dc18a. CORRECTION: previously labeled
+     * generic `menu_get_result`; now that the whole `API[449]`-family
+     * struct is confirmed to be a sequence/code-entry puzzle (see
+     * `API[449]`'s comment), this is specifically the "what value is
+     * expected at the current step" getter — returns `-1` while the
+     * puzzle is inactive (`DAT_8c148840+1 == 0`), otherwise looks up
+     * the per-step expected-value array (`+0x18`) at the current step
+     * index (`+3`). Ground-truthed via FUN_8c0287ee. A prior pass
+     * already fixed a real bug here (had pop/push backwards); that fix
+     * stands. That global isn't modeled on this port, so push a -1 "no
+     * result" sentinel (matches FUN_8c030b4c's own -1 "not ready"
+     * return) instead of the real value. */
     asb_push_int(s, -1);
 }
 
@@ -8688,8 +8801,20 @@ static void api_466(asb_script_t *s)   /* [466] FUN_8c0289e8  set_actionpoint_fi
     if (!g_actionpoints[index].disabled) g_actionpoints[index].field_2c = value;
 }
 
-static void api_467(asb_script_t *s)   /* [467] FUN_8c028a18 */
+static void api_467(asb_script_t *s)   /* [467] FUN_8c028a18  set_prop_state_field_by_id(id, value) (tentative, low confidence) */
 {
+    /* DC: pops 2 ints, forwards to FUN_8c0188c0 — a linear scan over a
+     * 0x30-byte-stride table (`_DAT_8c189a74`, count `_DAT_8c189a6c`)
+     * for an entry whose `+0x2c` id field matches the first popped
+     * value, writing the 2nd popped value into that entry's `+0x28`
+     * field. The table itself isn't otherwise identified (no
+     * constructor/consumer traced this pass). 6 real corpus call sites
+     * across 3 scripts, all DSO_FUELPUMP/DSO_GAS_BIKE-family explosive/
+     * interactive-prop scripts — plausibly a generic per-prop-instance
+     * state table indexed by a script-assigned id, but not confirmed.
+     * Ground-truthed via FUN_8c028a18/FUN_8c0188c0. No such table
+     * exists on this port, so pop the 2 values (previous stub already
+     * did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -9247,12 +9372,20 @@ static void api_500(asb_script_t *s)   /* [500] FUN_8c028e94  spawn_sewer_rats(c
     asb_pop_int(s);
 }
 
-static void api_501(asb_script_t *s)   /* [501] FUN_8c028efc */
+static void api_501(asb_script_t *s)   /* [501] FUN_8c028efc  set_directional_light(name, value) (tentative) */
 {
-    /* DC: pops 1 float + 1 ref, forwards them to an untraced
-     * FUN_8c0b7bc4, no return value. Ground-truthed via FUN_8c028efc.
-     * Pop the 2 values (previous stub popped nothing — same bug class
-     * as API[397] etc.). */
+    /* DC: pops 1 float + 1 ref, forwards them to FUN_8c0b7bc4 — now
+     * traced: `strcpy`s (`FUN_8c1247d4`) the popped name ref over a
+     * global name buffer whose Ghidra-recovered default content is the
+     * literal string `"Sunlight"` (`s_Sunlight_8c151c38`), then stores
+     * the popped float into an adjacent global (`DAT_8c151c6c`). Reads
+     * as "select/configure the level's directional (sun) light by
+     * name, with an associated float parameter" — plausibly intensity
+     * or a time-of-day-style angle, not disambiguated. 7 real corpus
+     * call sites across 7 different scripts. Ground-truthed via
+     * FUN_8c028efc/FUN_8c0b7bc4. No directional-lighting system exists
+     * on this port, so pop the 2 values (previous stub already did
+     * this correctly — label-only fix). */
     asb_pop_float(s);
     asb_pop_ref(s);
 }

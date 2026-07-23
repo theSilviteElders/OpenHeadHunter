@@ -9034,8 +9034,29 @@ static void api_478(asb_script_t *s)   /* [478] exit_special_interaction_mode �
     (void)s;
 }
 
-static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78 */
+static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78  resolve_nearest_path_segment(name, ax,ay,az, bx,by,bz) (tentative) */
 {
+    /* DC: pops 6 floats (2 vec3-shaped points) + 1 ref (a name),
+     * resolves the name via `FUN_8c0a1c68(&DAT_8c24fa04, name)` — the
+     * same generic named-record registry `FUN_8c0a1c2c`/`FUN_8c0a1bf4`
+     * (20-byte stride) initialize, used widely across the binary for
+     * name→handle lookups — then forwards the resolved record and the
+     * 2 points into `FUN_8c01f048`, now traced: for each of the
+     * record's embedded 0x18-byte-stride sub-points, computes a
+     * squared-distance-in-the-XZ-plane (`FUN_8c01155a`, ignores Y) to
+     * BOTH input points and tracks the 2 closest indices, then
+     * registers that index pair into a per-record segment cache
+     * (`FUN_8c01ec40`, dedups by object pointer, 0x208-byte-stride
+     * table) to avoid re-resolving the same segment repeatedly. Reads
+     * as "find the nearest segment on this named path/curve to these 2
+     * points and cache it" — a plausible object-movement-along-a-path
+     * helper, though which path system (the AGD `PATH` graph, a `.CANI`
+     * camera path, or something else) isn't disambiguated. 11 real
+     * corpus call sites e.g. `S22_GS_AS.ASB`/`S27_HQ_1_AS.ASB`. Ground-
+     * truthed via FUN_8c028a78/FUN_8c0a1c68/FUN_8c01f048/FUN_8c01155a/
+     * FUN_8c01ec40. No such path/segment-cache system exists on this
+     * port, so pop the correct shape (previous stub already did this
+     * correctly — label-only fix). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);

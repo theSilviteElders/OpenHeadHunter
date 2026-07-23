@@ -802,7 +802,7 @@ static void api_007(asb_script_t *s)   /* [  7] FUN_8c0211be */
     (void)s;
 }
 
-static void api_008(asb_script_t *s)   /* [  8] FUN_8c0211d4 */
+static void api_008(asb_script_t *s)   /* [  8] FUN_8c0211d4  advance_cursor_pair_bank (tentative) */
 {
     /* DC: takes no VM operand — advances the API[6] cursor pair's first
      * global by a fixed 0x10-byte stride and resets the second to 0
@@ -1368,7 +1368,7 @@ static void api_039(asb_script_t *s)   /* [ 39] FUN_8c021be0  set_submeshes_visi
         aob_set_surface_visible_by_name(obj->aob_model, tag, visible);
 }
 
-static void api_040(asb_script_t *s)   /* [ 40] FUN_8c021c84 */
+static void api_040(asb_script_t *s)   /* [ 40] FUN_8c021c84  enqueue_struct_copy_job(src) -> job_id (tentative) */
 {
     /* DC: pops 1 int (src), forwards it to FUN_8c0a1278(0x8c24d8a8, src,
      * 0) — enqueues a job onto the same generic deferred struct-copy
@@ -1397,8 +1397,21 @@ static void api_041(asb_script_t *s)   /* [ 41] FUN_8c021cac  NOT play_sound —
     asb_pop_int(s);
 }
 
-static void api_042(asb_script_t *s)   /* [ 42] FUN_8c021cdc */
+static void api_042(asb_script_t *s)   /* [ 42] FUN_8c021cdc  set_broadcast_subarray_flags(object_handle, mode) (tentative) */
 {
+    /* DC: pops (object_handle, mode), forwards to FUN_8c0ecd2c — reads
+     * the confirmed generic per-object `{count, array}` sub-array at
+     * `handle+0x1a8` (the exact same field `API[26]`'s writeup already
+     * ground-truthed — the "broadcast-fill" target) and bulk-writes a
+     * `u16` value into every slot of a 2nd array at that struct's
+     * `+0xc` field: `1` when `mode==0`, and (per the truncated body
+     * this pass saw) a different value on the other branch. Another
+     * entry point into that same confirmed sub-array system, this time
+     * gated by a mode flag rather than an unconditional bulk-fill. 3
+     * real corpus call sites (`DSO_FUELPUMP.ASB`/`DSO_GAS_BIKE.ASB`).
+     * Ground-truthed via FUN_8c021cdc/FUN_8c0ecd2c. No such sub-array
+     * system exists on this port, so pop the 2 values (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -2797,12 +2810,23 @@ static void api_125(asb_script_t *s)   /* [125] set_camera_target_position_ex (t
     asb_pop_int(s);
 }
 
-static void api_126(asb_script_t *s)   /* [126] FUN_8c0232d4 */
+static void api_126(asb_script_t *s)   /* [126] FUN_8c0232d4  get_camera_position_via_outparams (tentative, corrected) */
 {
-    /* DC: pops 4 ints, forwards them to a sibling camera-parameter
-     * setter (FUN_8c03314c). Ground-truthed via FUN_8c0232d4. Same
-     * camera-cluster situation as API[125] above — pop the 4 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 4 ints, forwards them to FUN_8c03314c. CORRECTION: this
+     * is a GETTER, not a "setter" as its neighbor's comment framing
+     * suggested — traced this round: `FUN_8c03314c` treats 3 of the 4
+     * popped values as OUTPUT pointers and WRITES the selected camera
+     * slot's `+0x9c`/`+0xa0`/`+0xa4` position fields (the exact same
+     * fields `API[132]`'s confirmed setter comment already documents
+     * as the "look-at-target" position) through them, gated by the
+     * same `+0xa8` bit `0x4`/`0x8` mode branches the rest of this
+     * camera cluster shares. Same output-pointer ("ADDR_A"-style)
+     * convention `API[130]`'s own comment already flags elsewhere in
+     * this cluster. Ground-truthed via FUN_8c0232d4/FUN_8c03314c. Pop
+     * the 4 values (previous stub already did this correctly — label-
+     * only fix); the out-parameter write itself isn't modeled since it
+     * targets addresses this port doesn't share the DC's memory map
+     * with. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
@@ -2826,17 +2850,21 @@ static void api_128(asb_script_t *s)   /* [128] FUN_8c02335c */
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_129(asb_script_t *s)   /* [129] FUN_8c0233a0 */
+static void api_129(asb_script_t *s)   /* [129] FUN_8c0233a0  reset_camera_blend_weights (tentative) */
 {
-    /* DC: pops 3 floats + 1 int, forwards them to a sibling camera-
-     * parameter setter (FUN_8c0336c4). Ground-truthed via FUN_8c0233a0.
+    /* DC: pops 3 floats + 1 int, forwards to FUN_8c0336c4 — now traced:
+     * on the confirmed camera-slot pool (`&DAT_8c2051d0`), clears
+     * `slot+0xac = 0` and sets `slot+0x174`/`slot+0x170 = 1.0f` — reads
+     * as resetting a pair of blend/interpolation weight fields back to
+     * "fully weighted" defaults, i.e. a "cancel any in-progress camera
+     * transition" call. Ground-truthed via FUN_8c0233a0/FUN_8c0336c4.
      * Same camera-cluster situation as API[125] above — pop the 4 values
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+     * (previous stub already did this correctly — label-only fix). */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s);
 }
 
-static void api_130(asb_script_t *s)   /* [130] FUN_8c0233e8 */
+static void api_130(asb_script_t *s)   /* [130] FUN_8c0233e8  get_camera_squared_outparams (tentative) */
 {
     /* DC: pops 4 ints; 3 of them are used as *output* pointers passed to
      * an untraced FUN_8c033460, then the DC squares whatever that
@@ -2850,7 +2878,7 @@ static void api_130(asb_script_t *s)   /* [130] FUN_8c0233e8 */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_131(asb_script_t *s)   /* [131] FUN_8c023450 */
+static void api_131(asb_script_t *s)   /* [131] FUN_8c023450  set_camera_param_scaled(x,y,z,idx) (tentative) */
 {
     /* DC: pops 3 floats + 1 int, forwards them (after computed scaling)
      * to a sibling camera-parameter setter (FUN_8c03335e). Ground-
@@ -5999,12 +6027,18 @@ static void api_305(asb_script_t *s)   /* [305] FUN_8c026914  place_map_target_i
     asb_pop_float(s);
 }
 
-static void api_306(asb_script_t *s)   /* [306] FUN_8c02696c */
+static void api_306(asb_script_t *s)   /* [306] FUN_8c02696c  set_global_8c24440c (tentative, low confidence) */
 {
     /* DC: pops 4 floats, forwards them (after an FUN_8c123e20 utility
-     * call) to an untraced FUN_8c08b7c8, no return value. Ground-
-     * truthed via FUN_8c02696c. Pop the 4 values (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
+     * call, called elsewhere in this file as a side-effect-only
+     * primitive of still-unresolved purpose) to FUN_8c08b7c8 — now
+     * traced: stores an 8-byte (double-width) value straight into a
+     * single global (`_DAT_8c24440c`), no computation. Only 1 other
+     * reader (`FUN_8c094e6c`) exists in the corpus, not examined this
+     * pass — flagged low confidence on the field's actual meaning. 1
+     * real corpus call site (`S27_HQ_1.ASB`). Ground-truthed via
+     * FUN_8c02696c/FUN_8c08b7c8. Pop the 4 values (previous stub
+     * already did this correctly — label-only fix). */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
@@ -7728,7 +7762,7 @@ static void api_397(asb_script_t *s)   /* [397] FUN_8c027b54  launch_bankhack_pu
     (void)s;
 }
 
-static void api_398(asb_script_t *s)   /* [398] FUN_8c027b70 */
+static void api_398(asb_script_t *s)   /* [398] FUN_8c027b70  run_modal_minigame_sub_c (tentative) */
 {
     /* DC: takes no VM operand (only the implicit self-script pointer,
      * needed so FUN_8c0aa138 can register/dispatch its own completion
@@ -9084,7 +9118,7 @@ static void api_472(asb_script_t *s)   /* [472] FUN_8c0283c4  init_confirm_dialo
     asb_push_int(s, 0);
 }
 
-static void api_473(asb_script_t *s)   /* [473] FUN_8c028418 */
+static void api_473(asb_script_t *s)   /* [473] FUN_8c028418  init_enter_code_keypad_widgets (tentative) */
 {
     /* DC: takes no VM operand — forwards the calling script's own
      * pointer into FUN_8c080d58, part of the ENTER_CODE ten-digit
@@ -9094,7 +9128,7 @@ static void api_473(asb_script_t *s)   /* [473] FUN_8c028418 */
     (void)s;
 }
 
-static void api_474(asb_script_t *s)   /* [474] FUN_8c028430 */
+static void api_474(asb_script_t *s)   /* [474] FUN_8c028430  run_enter_code_keypad(a,b,c,d) (tentative) */
 {
     /* DC: pops 4 ints, forwards them to FUN_8c080e58 — same ENTER_CODE
      * PIN-entry state machine as API[473] above (builds a code string
@@ -11074,7 +11108,7 @@ static void api_574(asb_script_t *s)   /* [574] FUN_8c02a1fc  add_patrol_halt_po
     asb_pop_ref(s);
 }
 
-static void api_575(asb_script_t *s)   /* [575] FUN_8c02a5c0 */
+static void api_575(asb_script_t *s)   /* [575] FUN_8c02a5c0  init_or_update_player_suspension_physics (tentative) */
 {
     /* DC: pops 1 int; if nonzero, either inits (FUN_8c0cace2, API[410]'s
      * target) or per-frame-updates (FUN_8c0cada8, API[411]'s target)
@@ -11462,15 +11496,23 @@ static void api_595(asb_script_t *s)   /* [595] set_waypoint_node_active(node_id
     asb_pop_int(s);
 }
 
-static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974 */
+static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974  force_disc2_state (tentative) */
 {
-    /* DC: takes no VM operand at all — writes several fixed constants
-     * into globals adjacent to the multi-disc detector (DAT_8c15174c,
-     * same one API[561] reads) and calls 2 untraced utility functions
-     * (FUN_8c123e20/FUN_8c083534) with the calling script's own
-     * pointer. Ground-truthed via FUN_8c02a974. No disc-swap/level-
-     * transition state is modeled on this port, so correct empty shape
-     * already. */
+    /* DC: takes no VM operand at all — directly writes `DAT_8c15174c =
+     * 2` — not just "adjacent to" but the EXACT same global `API[561]`/
+     * `detect_current_disc` sets from its own disc-scan loop. This API
+     * skips the scan entirely and force-sets the "current disc" state
+     * to disc 2. Also zeroes/sets several sibling globals and copies a
+     * config-like struct pair (`_DAT_8c2cf058`/`_DAT_8c2cf05c` from
+     * `_DAT_8c248364`/`74`/`78`) before calling 2 untraced utility
+     * functions (`FUN_8c123e20`/`FUN_8c083534`) with the calling
+     * script's own pointer. Sole real corpus caller `S65_MOVIE.ASB` (a
+     * late-game cutscene script) is consistent with "this movie is
+     * disc-2 content, force the disc-2 state/prompt a swap" rather than
+     * waiting for the passive per-frame scan. Ground-truthed via
+     * FUN_8c02a974/FUN_8c029f40 (cross-referenced against `API[561]`'s
+     * own writeup). No disc-swap/level-transition state is modeled on
+     * this port, so correct empty shape already. */
     (void)s;
 }
 

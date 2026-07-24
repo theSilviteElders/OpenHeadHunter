@@ -899,30 +899,41 @@ starting with those cans, then move onto the squealer.
 
 ## AMA — a 3rd, previously-unidentified animation container (newly discovered, first partial byte-level spec)
 
-`API[88]`/`load_object_type_anim`'s real body (`FUN_8c0228d0`, see the `asb_api.c` comment) dispatches on a `kind` argument to one of 3 animation-file parsers: `kind=0` → `.aoa` (`AOA_`, this project's fully-ground-truthed skeletal-clip format), `kind=1` → `.aia` (`IANI`, also fully ground-truthed), `kind=2` → `.ama` — flagged for years only as "a third, still-unidentified animation container, not supported by `aoa_loader.c`". Real `.ama` files exist on disk (`assets/**/OBJECT/RAT/SEWER_RAT_{WALK,STANDUP,SHOT,DEAD}.AMA`, the exact 4 animation clips this session's `Rats_Initialize` finding already ground-truthed as the Sewer_Rat's clip set) — hex-dumped and hand-decoded directly, no prior work to build on.
+`API[88]`/`load_object_type_anim`'s real body (`FUN_8c0228d0`, see the `asb_api.c` comment) dispatches on a `kind` argument to one of 3 animation-file parsers: `kind=0` → `.aoa` (`AOA_`, this project's fully-ground-truthed skeletal-clip format), `kind=1` → `.aia` (`IANI`, also fully ground-truthed), `kind=2` → `.ama` — flagged for years only as "a third, still-unidentified animation container, not supported by `aoa_loader.c`". Real `.ama` files exist on disk (15 distinct names found under `assets/**/*.AMA`: the 4 Sewer_Rat clips this session's `Rats_Initialize` finding already ground-truthed, plus environmental prop sway animations — `PALM`/`PALM2`/`PALM3`/`FLAG_7`/`BANDEROLL01`/`A01_VIMPLAR`/`RNG_BANDANA`/`FILOFAX` — plus 2 boss/FX-adjacent ones, `RAMIREZ_SITTING`/`BEATEN_GREYWOLF_BODY`/`SHOCKWAVE_1`/`SHOCKWAVE_2`) — hex-dumped and hand-decoded directly across all 16 files, no prior work to build on.
 
-**Container structure**, byte-exact confirmed across all 4 sample files:
-```
-"AMA_"                  4-byte magic
-u32 block1_size         byte length of the block below, from "MIXS" through the end of "MIXE" inclusive
-  "MIXS"                4-byte tag, opens an animation block
-  "COMP"                4-byte tag, no payload (purpose unconfirmed — possibly a "compressed" format-variant flag)
-  "NUMN" u16 node_count  node/bone count for this block (always 1 in the 4 rat samples)
-  "NODE" u16 node_index  the node this block animates (always 0)
-  "NUMT" u16 track_count track count (always 8 in the 4 rat samples)
-  "NUMF" u16 frame_count total frame count (varies per clip: 101/84/... — matches each clip's real length)
-  <track_count × 24-byte track records, see below>
-  "MIXE"                4-byte tag, closes the block
-[a 2nd "MIXS"..."MIXE" block follows immediately, same shape, undeclared length — all 4 samples have
- exactly 2 blocks, consistent with "2 animated nodes" for this simple creature, e.g. body + tail]
-"EOF_"                  4-byte end-of-file tag, no payload
-"USRN" u16 len  string   real embedded developer username — **"JuanG"** in all 4 rat samples, byte-identical
-"USRC" u16 len  string   a 2nd real embedded string — **"MOGOMAN"** in all 4 rat samples (workstation/company name,
-                          not confirmed which)
-```
-The block-size field was verified byte-exact by direct offset arithmetic on 2 independent samples (`SEWER_RAT_WALK.AMA`: field=1004, real span=1004 bytes; `SEWER_RAT_DEAD.AMA`: field=228, real span=228 bytes) — not a guess.
+**Correction (same investigation, widened sample set)**: the first pass (4 rat clips only) claimed a universal `"AMA_"`-prefixed magic/size header and a fixed 24-byte per-track record. Neither survives the wider sample — both are corrected below rather than left standing.
 
-**Per-track 24-byte record** (structurally plausible, not fully proven): parses cleanly as 2×`u16` followed by 5×`float32` when the float values are cross-checked against `NUMF` — every observed float value across multiple tracks/records is a "round" number `≤ frame_count` (e.g. `100.0, 84.0, 56.0, 50.0, 25.0, 16.0, 6.0, 0.0` against a `NUMF` of 101), strongly suggesting these are **keyframe-time values in whole frames**, not rotation/position data — but the exact role of the leading 2 `u16` fields (one is usually `0`/`1`, the other varies unpredictably between `0` and large values like `16968`/`17096` that don't obviously fit a frame-time or flag reading) is not resolved, and no rotation/position payload was identified anywhere in the block — meaning either the actual pose data lives in a byte range not yet correctly attributed within this 24-byte record, or (given `Sewer_Rat`'s extreme simplicity — a swarm creature, likely just a translate/bob animation) the pose data is implicit/procedural rather than keyframed at all. **Honest assessment: the container framing (magic, block-size field, tag vocabulary, block count, trailer) is solid and byte-verified; the per-track payload's exact field layout is not.**
+**Container structure, re-verified across all 16 samples**:
+```
+["AMA_" + u32 block1_size]   OPTIONAL 8-byte prefix — present only on files with 2 "MIXS" blocks (the 4 rat
+                               clips + RAMIREZ_SITTING + BEATEN_GREYWOLF_BODY + both SHOCKWAVE files, 8/16
+                               samples); files with exactly 1 block (the 8 prop-sway animations) have NO
+                               magic/size at all and start directly with "MIXS". When present, the u32 gives
+                               the exact byte span from "MIXS" through the end of the first "MIXE" (verified
+                               byte-exact on 2 independent samples) — plausibly there so a reader can skip
+                               straight to block 2 without parsing block 1, which single-block files don't need.
+  "MIXS"                     4-byte tag, opens an animation block
+  ["LOOP"]                   OPTIONAL 4-byte tag, no payload — present on 10/16 samples (all 8 prop-sway
+                               animations plus RAMIREZ_SITTING/BEATEN_GREYWOLF_BODY — the "idle, repeats
+                               forever" clips), absent on the 4 rat clips + both SHOCKWAVE files (one-shot
+                               reaction/FX clips) — reads as a genuine "does this clip loop" flag, independent
+                               of the magic-header/block-count split above
+  "COMP"                     4-byte tag, no payload (purpose still unconfirmed)
+  "NUMN" u16 node_count       node/bone count for this block (1 in every sample seen)
+  "NODE" u16 node_index       the node this block animates (0 in every sample seen)
+  "NUMT" u16 track_count      track count (varies: 1 for PALM, 2 for RAMIREZ_SITTING, 8 for the rat clips/FLAG_7)
+  "NUMF" u16 frame_count      total frame count (varies widely per clip, e.g. 101 for a rat walk cycle vs.
+                               401 for PALM's slow wind-sway loop)
+  <track data, byte layout NOT resolved — see below>
+  "MIXE"                     4-byte tag, closes the block
+[a 2nd "MIXS"..."MIXE" block follows immediately when present, same header shape, own undeclared length]
+"EOF_"                       4-byte end-of-file tag, no payload
+"USRN" u16 len  string        real embedded developer username, present in every sample checked
+"USRC" u16 len  string        a 2nd real embedded string (workstation/company?), present in every sample checked
+```
+Real `USRN`/`USRC` values found: the 4 rat clips carry `"JuanG"`/`"MOGOMAN"` (byte-identical across all 4); other files carry different real name/machine pairs (not individually catalogued this pass) — confirms this is genuine per-export authoring-tool metadata, not a hardcoded constant.
+
+**Per-track record: retracted, genuinely unresolved.** The first-pass claim of a fixed 24-byte-per-track record does not hold up: `SEWER_RAT_WALK.AMA`'s first block has `NUMT=8` over exactly `968` track-region bytes — `968/8=121.0` bytes/track (a clean division, but not `24`, and `121` isn't a multiple of `4` either, ruling out a flat float array too). `PALM.AMA`'s single-track (`NUMT=1`) block has `1420` track-region bytes for `NUMF=401` — nowhere near `24` bytes, and not `NUMF`-proportional in an obvious way either (`1420/401 ≈ 3.54` bytes/frame, not a clean per-frame size). The region does contain long runs of "round," slowly-changing `float32` values in the wind-sway sample (consistent with a smoothed position/height curve) and a leading `u32` per track that doesn't obviously act as a fixed-size keyframe count (too small relative to the following data to be "N keyframes × fixed entry size" in the way that seemed to fit the short rat-clip excerpt originally examined). **Honest assessment: the container framing (optional magic/size header exactly correlated with block count, `LOOP` flag, tag vocabulary, `USRN`/`USRC` trailer) is now solid and byte-verified across 16 independent samples; the per-track payload's byte layout is not resolved and the earlier "24-byte record" claim should be treated as retracted, not as a starting point.** A disassembly-level read of `FUN_8c0bd5f8` (the real DC-side `.ama` parser) is the concrete next step if this is picked up again — pattern-matching alone wasn't enough to pin the per-track format down.
 
 **Fun, confirmed-real side finding**: the embedded `USRN`/`USRC` strings are genuine authoring-tool metadata — a real developer's name (or handle), "JuanG", and a 2nd string, "MOGOMAN" (plausibly a workstation hostname or team/studio tag), stamped into the file by whatever export tool produced it, identical across all 4 independently-exported rat clips.
 

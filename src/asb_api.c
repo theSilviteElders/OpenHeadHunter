@@ -1040,20 +1040,39 @@ static void api_021(asb_script_t *s)   /* [ 21] hide_object (tentative, correcte
      * the same byte to `1` — a clean hide(0)/show(1) pair. `API[27]`
      * below is the getter counterpart, reading this exact byte back.
      * Ground-truthed via FUN_8c0217c0; see API[27] for the full
-     * cross-reference. No object-visibility system exists on this port,
-     * so the existing single-int-pop shape is already correct (label-
-     * only fix). */
-    asb_pop_int(s);
+     * cross-reference.
+     *
+     * 2026-07-24 update: wired to a real effect. This is by far the
+     * single most-called ASB API in the entire corpus (564 real call
+     * sites — more than any other of the 619 entries), yet it was a
+     * pure no-op on this port. `GameObject` already has a dedicated,
+     * independent `OBJ_FLAG_VISIBLE` bit (`object.h`) that `obj_render`
+     * already gates on (`object.c`'s `obj_render`) but that nothing
+     * had ever cleared — i.e. the plumbing for exactly this DC field
+     * already existed, just never connected to a script call. Clearing
+     * it here (rather than reusing `render_mode`, which `API[34]`/
+     * `kill_object` and `API[84]`/`set_render_mode` already own) keeps
+     * this a genuinely separate flag, matching the real DC's own
+     * independent `obj+3` vs `obj+0x1e8` bytes — so a later
+     * `show_object`(API[22]) can't accidentally revive an object a
+     * different mechanism killed, and vice versa. */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) obj->flags &= ~OBJ_FLAG_VISIBLE;
 }
 
 static void api_022(asb_script_t *s)   /* [ 22] show_object (tentative, corrected) — FUN_8c0217e4 */
 {
     /* CORRECTION: sibling of API[21] above, same visibility-toggle byte
      * at `handle+3`, written `1` instead of `0`. Ground-truthed via
-     * FUN_8c0217e4. No object-visibility system exists on this port, so
-     * the existing single-int-pop shape is already correct (label-only
-     * fix). */
-    asb_pop_int(s);
+     * FUN_8c0217e4.
+     *
+     * 2026-07-24 update: wired to `OBJ_FLAG_VISIBLE` (see API[21]'s
+     * comment for the full rationale — 339 real corpus call sites, the
+     * 4th most-called API overall). */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) obj->flags |= OBJ_FLAG_VISIBLE;
 }
 
 static void api_023(asb_script_t *s)   /* [ 23] FUN_8c021802  set_anim_flags */
@@ -1205,11 +1224,14 @@ static void api_027(asb_script_t *s)   /* [ 27] is_object_visible (tentative, cl
      * exact field `API[21]`/`hide_object` and `API[22]`/`show_object`
      * (immediately above, corrected this pass) write `0`/`1` into. This
      * API is their getter counterpart. Ground-truthed via FUN_8c021970;
-     * see API[21]/[22] above for the paired setters. Pop the handle and
-     * push a 0 sentinel (previous stub did neither — same bug class as
-     * API[397] etc.); no object-visibility system exists on this port. */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * see API[21]/[22] above for the paired setters.
+     *
+     * 2026-07-24 update: now reads the real value — API[21]/[22] were
+     * wired to `OBJ_FLAG_VISIBLE` this same pass, so this getter reads
+     * that same flag back instead of a hardcoded 0 sentinel. */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    asb_push_int(s, (obj && (obj->flags & OBJ_FLAG_VISIBLE)) ? 1 : 0);
 }
 
 static void api_028(asb_script_t *s)   /* [ 28] FUN_8c021990  get_object_or_player */

@@ -306,6 +306,8 @@ Not a binary AOB/ASW tag at all — a **plain-text, whitespace-delimited config 
 This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`, one `0x8644`-byte record per profile, pool-allocated by `FUN_8c06bec8`, one record populated per profile by `FUN_8c06bf28`+`FUN_8c06c05c`) — closing the gap flagged in the "Enemy combat FSM" investigation (`todo.md`) where this table's on-disk format was unknown. The already-reverse-engineered runtime consumer of this same table (`FUN_8c059bc8`, the per-frame condition/priority behavior-script selector) is documented in `todo.md`'s "Enemy combat FSM" row.
 
 **Grammar** (parsed by `FUN_8c06c05c`'s tag-dispatch loop, tag read via `FUN_8c06c740`, numeric tokens converted via `FUN_8c12435c`, whitespace skipped by `FUN_8c06c702`):
+
+*Tokenizer, found later (33 real callers): `FUN_8c06c740` is itself a thin wrapper — `FUN_8c06c642(cursor_ptr, out_buf)` extracts the actual token (`FUN_8c06ce04(read_ptr, out_buf)` copies everything up to the next whitespace/newline/tab into `out_buf`, null-terminating and returning the advanced read pointer; `FUN_8c06c702(cursor_ptr)` then skips any further whitespace so the cursor lands exactly on the next token) before `FUN_8c06c740` forwards the raw text into `FUN_8c12435c` for numeric conversion — confirming every block-type tag in this grammar (`1`,`5`,`6`,`7`,`8`,`22`, etc.) is read as a plain integer token via this one generic "extract next whitespace-delimited word" primitive, not a bespoke per-tag reader.*
 - `1 <Name>` — profile name (e.g. `1 DefaultBiker`).
 - Flat `<tag> <value>` pairs writing directly into TYPE-record fields — **all now mapped** (2026-07-16 follow-up):
 

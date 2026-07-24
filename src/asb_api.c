@@ -1924,14 +1924,32 @@ static void api_070(asb_script_t *s)   /* [ 70] FUN_8c022378  reset_counter_widg
 {
     /* DC: pops 1 int (table index), forwards it to FUN_8c047ff0 on the
      * same 0xc38-stride counter-widget table as API[67]-[69] above.
-     * Ground-truthed via FUN_8c022378/FUN_8c047ff0: zeroes the widget's
-     * live glyph/character count (`DAT_8c151c80 = 0`) and rebuilds its
-     * PowerVR2 polygon header (ISP/TSP/TCW control words for the font
-     * material) — i.e. clears the widget's drawn text and re-primes its
-     * hardware draw state, ready for a fresh API[67]/[68]/[69] call.
-     * Un-tentativized (label was already correct). Pop the value
-     * (previous stub popped nothing — same bug class as API[397]
-     * etc.). */
+     * Ground-truthed via FUN_8c022378/FUN_8c047ff0: rebuilds the
+     * widget's PowerVR2 polygon header (ISP/TSP/TCW control words for
+     * the font material), re-priming its hardware draw state ready for
+     * a fresh API[67]/[68]/[69] call. Un-tentativized (label was
+     * already correct). Pop the value (previous stub popped nothing —
+     * same bug class as API[397] etc.).
+     *
+     * 2026-07-24 self-correction: an earlier pass in this same session
+     * described this function as zeroing "the widget's live glyph
+     * count" via `DAT_8c151c80 = 0`. That was wrong — tracing
+     * `DAT_8c151c80` project-wide (19 real references, spanning the
+     * SubObject mesh-renderer family, the Backdrop renderer, the
+     * debug-line utility, the font/glyph-draw entry points, AND the
+     * near-plane clip-interpolation helper `FUN_8c010946`) shows it is
+     * a shared GLOBAL vertex-color-FORMAT flag, not any one widget's
+     * per-instance counter: `FUN_8c0c3fa4` (the ground-truthed
+     * SubObject renderer) sets it to 0 or 1 depending on whether the
+     * mesh has real per-vertex packed-byte color data, and
+     * `FUN_8c010946` branches on it to decide whether a clipped
+     * vertex's color should be reconstructed from 4 interpolated ARGB
+     * bytes (mode 0) or from a single interpolated float
+     * intensity/alpha value (mode 1). This function setting it to 0
+     * before drawing text is just "font glyphs use the packed-ARGB
+     * color path," unrelated to any text/glyph counting. See
+     * `todo.md`'s PowerVR2-TA-vertex-submission thread for the full
+     * writeup. */
     asb_pop_int(s);
 }
 

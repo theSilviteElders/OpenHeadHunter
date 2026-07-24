@@ -61,6 +61,17 @@ typedef struct {
     float   target_fov;
     float   lerp_speed;
 
+    /* PC-port-only camera-shake envelope state, driving shake_intensity/
+     * shake_speed above once per frame (see api_506/start_camera_shake in
+     * asb_api.c). Not part of the real DC Camera struct -- appended after
+     * the DC-mirrored fields, doesn't affect CAMERA_STRUCT_SIZE/_pad. */
+    int32_t shake_active;
+    int32_t shake_elapsed_frames;
+    float   shake_magnitude;
+    int32_t shake_ramp_up_frames;
+    int32_t shake_sustain_frames;
+    int32_t shake_ramp_down_frames;
+
     float   target_pos[3];
     int32_t _pad4;
     float   target_lookat[3];

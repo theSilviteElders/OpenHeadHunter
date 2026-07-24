@@ -163,6 +163,31 @@ void camera_update(Camera *cam, float dt)
     cam->right[1] = cam->view[4];
     cam->right[2] = cam->view[8];
 
+    // Camera-shake envelope (api_506/start_camera_shake): real DC algorithm
+    // is a 3-phase attack/sustain/release magnitude ramp (FUN_8c038b10,
+    // not byte-exact decoded -- heavy FPU-paired-single noise); this is a
+    // close equivalent, not a byte-exact port. shake_speed is a chosen
+    // constant since the DC call doesn't pass a frequency argument.
+    if (cam->shake_active) {
+        int f = cam->shake_elapsed_frames++;
+        float env;
+        if (f < cam->shake_ramp_up_frames) {
+            env = cam->shake_ramp_up_frames > 0
+                ? (float)f / (float)cam->shake_ramp_up_frames : 1.0f;
+        } else if (f < cam->shake_sustain_frames) {
+            env = 1.0f;
+        } else if (f < cam->shake_ramp_down_frames) {
+            int span = cam->shake_ramp_down_frames - cam->shake_sustain_frames;
+            env = span > 0
+                ? 1.0f - (float)(f - cam->shake_sustain_frames) / (float)span : 0.0f;
+        } else {
+            env = 0.0f;
+            cam->shake_active = 0;
+        }
+        cam->shake_intensity = cam->shake_magnitude * env;
+        cam->shake_speed = 25.0f;
+    }
+
     // Camera shake
     if (cam->shake_intensity > 0.001f) {
         float sx = sinf(g_time * cam->shake_speed) * cam->shake_intensity;

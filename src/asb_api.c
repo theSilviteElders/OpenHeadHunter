@@ -10120,15 +10120,47 @@ static void api_506(asb_script_t *s)   /* [506] FUN_8c029028  start_camera_shake
      * 1:1 ratio, consistent with "trigger a camera shake" being a
      * one-shot per-script effect call (explosions, impacts, etc.), not
      * a per-frame poll. Ground-truthed via FUN_8c029028/FUN_8c038ab8/
-     * FUN_8c038b10. This port's camera (`sdk/impl/camera.c`) has no
-     * shake/jitter effect, so pop the 5 values to keep the stack
-     * balanced (previous stub already did this correctly -- label-
-     * only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * FUN_8c038b10.
+     *
+     * 2026-07-24 update: IMPLEMENTED. This port's camera
+     * (`sdk/impl/camera.c`) already had a working sine/cosine jitter
+     * applicator gated on `shake_intensity`/`shake_speed` -- both
+     * fields existed and were checked every frame in `camera_update`,
+     * but nothing anywhere ever wrote to them (dead fields, same class
+     * of gap as `OBJ_FLAG_VISIBLE` was for `hide_object`). Added a
+     * small envelope state to `Camera` (`shake_active`/
+     * `shake_elapsed_frames`/`shake_magnitude`/`shake_ramp_up_frames`/
+     * `shake_sustain_frames`/`shake_ramp_down_frames`) and a matching
+     * attack/sustain/release ramp in `camera_update` that drives
+     * `shake_intensity` each frame from it -- a close equivalent of
+     * the real 3-phase envelope above, not a byte-exact port (
+     * `FUN_8c038b10`'s own per-frame math wasn't hand-decoded, too much
+     * FPU-paired-single noise; `shake_speed` is a chosen constant since
+     * the DC call itself doesn't pass a frequency argument). This API
+     * just stages the request: pops the 5 values (real pop order
+     * confirmed via `FUN_8c029028`/`FUN_8c038ab8`: last-popped is
+     * `magnitude_x`, matching that function's `param_1`/`DAT_8c1488e0`)
+     * and arms the active camera's envelope. `magnitude_x`/`_y` are
+     * averaged into one combined magnitude (the existing jitter
+     * applicator only ever used a single shared intensity for both
+     * axes); the DC-to-world-unit scale for the raw magnitude values
+     * isn't verified, so a conservative fixed divisor is applied --
+     * flagged as a guess, not ground-truthed. */
+    int ramp_down = asb_pop_int(s);
+    int sustain   = asb_pop_int(s);
+    int ramp_up   = asb_pop_int(s);
+    int mag_y     = asb_pop_int(s);
+    int mag_x     = asb_pop_int(s);
+
+    Camera *cam = camera_get_active();
+    if (cam) {
+        cam->shake_active            = 1;
+        cam->shake_elapsed_frames    = 0;
+        cam->shake_magnitude         = ((float)mag_x + (float)mag_y) * 0.5f / 100.0f;
+        cam->shake_ramp_up_frames    = ramp_up;
+        cam->shake_sustain_frames    = sustain;
+        cam->shake_ramp_down_frames  = ramp_down;
+    }
 }
 
 /* Shared by API[507]/[508]: (1 << bit_idx), matching the DC's SH4 `shld`-

@@ -2009,25 +2009,22 @@ static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540  pathfind_object_to
     asb_pop_int(s);
 }
 
-static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_lod_subresource (tentative) */
+static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animation_manifest */
 {
     /* DC: pops (slot_index, name2_ref, name1_ref, lod_level, object_type),
-     * forwards to FUN_8c0209a8 (195 lines) -- confirmed real, non-trivial
-     * machinery: resolves the object-type descriptor (the same
-     * _DAT_8c24dab8[type] table API[88]/[173]/etc. already use), and if
-     * that type has a LOD-variant array (offset +0x4c, real error string
-     * "Error: Invalid lod level!" confirms this), redirects to the
-     * LOD-specific sub-record for the given lod_level. Opens
-     * "Object\<name2><name1>.???" and parses a further tagged sub-chunk
-     * stream (5-candidate tag dispatch, same idiom as this project's
-     * AGD/ACM investigations) into a per-slot array at the resolved
-     * record's +0x44 field. **200 real corpus call sites** -- among the
-     * most-used previously-unlabeled stubs found this session -- but
-     * the exact real-world purpose (weapon attachment? LOD mesh variant?
-     * accessory slot?) wasn't pinned down with confidence this pass, so
-     * the name is marked tentative rather than asserted. No object-type/
-     * LOD-subresource system exists on this port; pop shape was already
-     * correct. Ground-truthed via FUN_8c022574/FUN_8c0209a8. */
+     * forwards to FUN_8c0209a8 (195 lines). Resolved (was "tentative,
+     * exact purpose unknown"): opens "Object\<name2><name1>.aad" -- a
+     * newly-identified format, real magic "ASEQ" (own typo'd error string
+     * "Error: Not an 'Animation Sequnce'" confirms "Animation SEQuence").
+     * See docs/formats.md's new "AAD" section for the full 5-tag spec
+     * (ASEQ/NUMA/STAT/EVNT/END_). NUMA lists named .aoa clips, which this
+     * function then loads one by one via the confirmed FUN_8c0bcf24 .aoa
+     * loader -- i.e. this is the real per-object-type/LOD animation-clip
+     * manifest loader, not a generic "LOD subresource". **200 real corpus
+     * call sites**. No manifest-driven per-object-type clip discovery
+     * exists on this port (aoa_loader.c loads named clips directly by
+     * path); pop shape was already correct. Ground-truthed via
+     * FUN_8c022574/FUN_8c0209a8. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s); asb_pop_int(s);
 }
 

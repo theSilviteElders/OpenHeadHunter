@@ -1063,3 +1063,23 @@ Real list (`FUN_8c0bc488`, own embedded error strings `"Error reading soundsourc
 ### `BSPX` — per-region light-index list
 
 `FUN_8c0bc0f8`: `u16` count, then that many `u16` indices into the same registered-Light array `SUNL` populates, copied into a new per-region array with a duplicated-last-entry sentinel. Reads as a classic light-linking/PVS optimization (which lights affect which BSP region). Not implemented on this port.
+
+## AAD — Animation Sequence manifest (`ASEQ`, newly discovered, resolves a previously "tentative" ASB API)
+
+A previously entirely undocumented, standalone per-object-type file format — real files exist under `assets/**/OBJECT/**/*.AAD` (42 found), named after the object/character they belong to: `ENEMY_FAT.AAD`, `ENEMY_NORMAL.AAD`, `FODDER.AAD`, `DOCKWORKER.AAD`, `BIKE.AAD` (Jack's bike), `GATEBOM_BA.AAD` (a scripted gate/bomb prop), etc. The real loader is `FUN_8c0209a8` (195 lines), confirmed via its own path-building code referencing the real `.aad` extension string and 3 own embedded error strings: `"Error: Invalid lod level!"`, `"Error: Not an 'Animation Sequnce'..."` (a genuine developer typo, "Sequnce" — confirming the magic `ASEQ` really does mean **A**nimation **SEQ**uence), `"Error: Unknown label in 'Animati[on Sequence]'..."`.
+
+**Resolves a previously-tentative ASB API finding.** `API[82]` (`FUN_8c022574`→`FUN_8c0209a8`) was already ground-truthed structurally in an earlier session (200 real corpus call sites — among the most-used previously-unlabeled stubs found) but left labeled `load_object_lod_subresource (tentative)`, with the file extension itself unresolved (`"Object\<name2><name1>.???"` in that entry's own comment) and "the exact real-world purpose... wasn't pinned down with confidence." Both are now closed: the extension is `.aad`, and the real purpose is loading a named **animation-clip manifest** for an object type (optionally LOD-specific, via the object-type descriptor's `+0x4c` LOD-variant array, same mechanism `API[88]` uses) — not a generic "LOD subresource."
+
+**Real 5-entry tag table**, recovered from the ROM literal pool at `0x8c1327dc` (anchored on the confirmed `ASEQ` magic at index 0), matching `FUN_8c0209a8`'s 5-case dispatch exactly:
+
+| Tag | Case body |
+|---|---|
+| `ASEQ` | opens the manifest — initializes a generic name queue (the confirmed generic queue-init primitive, `FUN_8c070b18`) |
+| `NUMA` | **"NUMber of Animations"** — `u16` count, then that many length-prefixed clip-name strings (`u16 len` + `len` raw bytes, null-terminated on read), each pushed onto the queue from `ASEQ`'s case |
+| `STAT` | a `u16`-count array of variable-length per-clip records (2 nested `u16`-length sub-arrays per entry) — structurally read from the case body, not byte-verified against a real file's exact field values; plausibly per-clip playback/blend parameters |
+| `EVNT` | **"EVeNTs"** — a `u16`-count array where each entry reads an index + a variable-length list of 4-byte pairs, terminated by a `0xffff` sentinel per entry — the shape strongly matches a **per-clip transition/event-target list**, plausibly the missing data source for this project's already-documented (but previously "producer not found via file data") in-animation event/transition system and the confirmed animation blend-graph pathfinder (`FUN_8c0204e8`) — not confirmed by cross-referencing actual byte values against that system, but the structural fit (index + sentinel-terminated edge list) is a strong match. Not present in every real file (absent from the one sample hex-dumped, `ENEMY_FAT.AAD`) — optional. |
+| `END_` | terminator |
+
+**Confirms the real end-to-end purpose**: after the tag loop, `FUN_8c0209a8` drains the `NUMA`-populated name queue and calls **`FUN_8c0bcf24`** — the already-confirmed `.AOA` per-object animation loader — once per collected name, for the resolved object-type/LOD record. **This is the real mechanism that tells the game which named `.AOA` clips belong to a given object type** — a manifest-driven animation-loading system, not hardcoded per-character clip lists. Real callers include the already-confirmed level-entity `GameData` loader (`FUN_8c0c0d4c`, twice), the confirmed `"Ramirez_Spiders"` boss-encounter setup (`FUN_8c0b5380`), and the confirmed `"jack_adam_gun"` cutscene-prop setup (`FUN_8c01ae2c`) — real, previously-known systems that all turn out to load their animation sets through this one shared manifest format.
+
+Not implemented on this port (`aoa_loader.c` loads named clips directly by path; no manifest-driven per-object-type clip discovery exists). `asb_api.c`'s `api_082` comment updated to record the resolved extension/purpose (comment-only, no behavior change).

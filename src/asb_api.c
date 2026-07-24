@@ -2529,8 +2529,21 @@ static void api_104(asb_script_t *s)   /* [104] FUN_8c0230e4  register_named_res
     asb_pop_int(s);
 }
 
-static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_obj_flag */
+static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_pedestrian_type_field_0(type_idx) -- was mislabeled "get_obj_flag" */
 {
+    /* 2026-07-24, corpus-usage ranking (480 real call sites -- the 3rd
+     * highest of all 619 APIs): NOT a generic per-object flag getter.
+     * FUN_8c02316c pops 1 int (index) and reads/pushes the u32 field at
+     * offset 0 of `&DAT_8c148938 + index*0x34` -- the exact same
+     * `0x34`-byte-stride pedestrian-type table `API[104]`/
+     * `register_named_resource` and `API[106]`/
+     * `set_pedestrian_type_weight` already operate on (see API[106]'s
+     * comment for the full table writeup). A pure field getter, no
+     * side effects. "get_obj_flag" was never ground-truthed -- an
+     * unverified guess from the name alone. Ground-truthed via
+     * FUN_8c02316c. No pedestrian-crowd system exists on this port
+     * (same as API[104]/[106]), so the existing pop/push shape was
+     * already correct -- label-only fix. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -7579,8 +7592,30 @@ static void api_368(asb_script_t *s)   /* [368] FUN_8c0275d8  spawn_npc_at */
     asb_push_int(s, slot);
 }
 
-static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  set_npc_state */
+static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  reset_sound_emitter_slot -- was mislabeled "set_npc_state" */
 {
+    /* 2026-07-24, corpus-usage ranking (314 real call sites -- the 5th
+     * highest of all 619 APIs): NOT NPC state. FUN_8c027818 pops 1 int
+     * (slot handle) and forwards to FUN_8c0d4a32, which operates on
+     * the exact same `0x5c`-byte-stride table (base neighborhood
+     * `0x8c2c19xx`) API[368]/[370]/[371]/[372]/[376] are already
+     * confirmed to use -- the 16-voice priority-based sound-emitter
+     * pool (see API[370]'s comment for the full family writeup this
+     * project settled on: "confirmed sound/particle-effect emitter
+     * registration, NOT object/NPC spawning"). This function is a
+     * per-slot reset/stop: checks a "not already stopped" flag byte
+     * (`+0x29`), then either marks it pending-stop (`+0x2a`) or, if a
+     * 2nd condition holds, clears 2 fade-related u16 fields and flips
+     * the pending/stopped byte pair the other way; either way clears
+     * an active byte at `+0x2b`, calls a cleanup helper
+     * (`FUN_8c09aeb2`) on the slot's linked handle if set, and zeroes
+     * several more per-slot fields. Reads as "stop/reset this sound-
+     * emitter slot", the natural counterpart to API[368]/[370]-[372]'s
+     * registration calls -- adding this API to that already-documented
+     * family, not a new discovery of the family itself. Ground-truthed
+     * via FUN_8c027818/FUN_8c0d4a32. No such sound-emitter system
+     * exists on this port, so the existing single-int-pop shape was
+     * already correct -- label-only fix. */
     asb_pop_int(s);
 }
 

@@ -4363,8 +4363,19 @@ static void api_208(asb_script_t *s)   /* [208] unregister_ui_object_marker(key)
     asb_pop_int(s);
 }
 
-static void api_209(asb_script_t *s)   /* [209] FUN_8c024bfa  load_resource */
+static void api_209(asb_script_t *s)   /* [209] FUN_8c024bfa  reset_bike_vehicle_singleton (tentative, corrects an earlier unverified "load_resource" guess) */
 {
+    /* DC: thin wrapper into FUN_8c0f963c, a 2-line function that
+     * unconditionally zeroes _DAT_8c2e156c -- already confirmed
+     * elsewhere in this project as the bike-vehicle singleton
+     * config-block pointer. FUN_8c0f963c never uses its passed-through
+     * argument, and its other 2 real callers (the confirmed cold-boot/
+     * heap-init function and the confirmed full game/level-reset
+     * function) both call it with no argument -- confirming the
+     * "argument" Ghidra shows here is a discarded self-script-pointer
+     * artifact, not a real popped VM operand. No pop/push shape change:
+     * the existing empty shape is correct. No bike-vehicle singleton
+     * exists on this port, so this stays a no-op. */
     (void)s;
 }
 

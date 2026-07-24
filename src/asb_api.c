@@ -1814,34 +1814,39 @@ static void api_065(asb_script_t *s)   /* [ 65] FUN_8c022228  set_counter_digit_
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_066(asb_script_t *s)   /* [ 66] FUN_8c022278  init_fx_emitter_slot (tentative) */
+static void api_066(asb_script_t *s)   /* [ 66] FUN_8c022278  counter_widget_newline(slot) */
 {
-    /* DC: pops 1 int, using it both as the `0xc38`-stride table index
-     * and as an arg to FUN_8c047d4e — the sibling already partially
-     * traced as a "count x rate"/"start + duration" computation
-     * (`todo.md`'s "Deep re-pass 3" find) -- reads as a generic per-
-     * slot particle/FX-emitter parameter initializer, not text- or
-     * console-specific despite its one real corpus caller. **All 60
-     * real corpus call sites are in a single script, `CONSOLE.ASB`**
-     * -- see `todo.md`'s new "Found a real dev debug-console overlay"
-     * row for that script's own writeup; this API is called in a tight
-     * loop there but its own target table doesn't reference any of the
-     * console's specific debug-stat strings, so the connection is
-     * "called by the console script" not "console-specific machinery."
-     * Ground-truthed via FUN_8c022278/FUN_8c047d4e. Pop the value
-     * (previous stub popped nothing — same bug class as API[397]
-     * etc.).
+    /* DC: pops 1 int (table-index slot), resolves the `0xc38`-stride
+     * counter-widget struct (base `0x8c209820`, same table as
+     * API[61]/[64]/[67]-[70]) and calls FUN_8c047d4e(widget), which:
+     *   widget->cursor_x (+0xc0c) = widget->column (+0xc14) * widget->glyph_advance (+0xc04)
+     *   widget->cursor_y (+0xc10) = widget->cursor_y (+0xc10) + widget->row_height (+0xc08)
+     * via the tiny 2-field setter FUN_8c047c56. I.e. this resets the
+     * draw cursor's X back to a fixed left-margin column (the value
+     * API[64]/`FUN_8c0221e4` stores at +0xc14) and steps Y down by one
+     * row — a real "move to the next line" primitive for the counter-
+     * widget text system, not a per-slot initializer.
      *
-     * 2026-07-24 update: API[65]'s "unresolved tension" between this
-     * API's own "FX-emitter slot" framing and API[61]'s "counter
-     * widget" framing for the *same* table is now resolved in favor of
-     * "counter widget" — see API[67]-[70] below, whose target functions
-     * are unambiguously glyph/text-draw code (confirmed via
-     * `todo.md`'s 2026-07-24 PowerVR2-TA-vertex-submission follow-up).
-     * This API's own name is left as-is (FUN_8c047d4e itself still not
-     * directly re-examined this pass), but it almost certainly belongs
-     * to the same counter-widget struct, not a separate FX-emitter
-     * concept. */
+     * **Directly confirmed by CONSOLE.ASB's own call sequence**
+     * (`tools/inspect_asb.py` dump), which repeats this exact pattern
+     * once per debug-stat row: `API[69]` (draw the label string) ->
+     * `API[74]`/`push_null_variant` (unrelated VM stack bookkeeping)
+     * -> `API[67]` (draw the int value) -> `API[66]` (this one) ->
+     * next row. That's "draw label, draw value, newline" repeated 50x
+     * for the console overlay's 50 stat rows — leaves no doubt this is
+     * a cursor-advance call, not FX-emitter or particle-system
+     * machinery.
+     *
+     * 2026-07-24: corrects the earlier "init_fx_emitter_slot
+     * (tentative)" label, which was a wrong guess made before
+     * FUN_8c047d4e's own body (writes `+0xc0c`/`+0xc10`, the same
+     * cursor fields FUN_8c048178's glyph-draw reads/advances) was
+     * directly read. This closes API[65]'s previously-flagged
+     * "unresolved tension" for real: every API in the 61-70 range
+     * belongs to one counter-widget text system, no FX-emitter framing
+     * survives anywhere in the cluster. Ground-truthed via
+     * FUN_8c022278/FUN_8c047d4e/FUN_8c047c56. Pop the value (previous
+     * stub popped nothing — same bug class as API[397] etc.). */
     asb_pop_int(s);
 }
 

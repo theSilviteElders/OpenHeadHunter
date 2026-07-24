@@ -2094,8 +2094,11 @@ static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  load_object_type_a
      * with "ERROR: {I}Animation file not found!"/"ERROR: In Animation file format!"
      * on failure — not object-spawn logic). The extension picks the container:
      * kind=0 -> .aoa (AOA_, see aoa_parse), kind=1 -> .aia (IANI, aoa_parse_iani),
-     * kind=2 -> .ama (a third, still-unidentified animation container — not
-     * supported by aoa_loader.c). The parsed clip is stored into object-type
+     * kind=2 -> .ama (a 3rd container format, now partially ground-truthed —
+     * see docs/formats.md's "AMA" section: real files are the Sewer_Rat clips,
+     * container/tag structure fully mapped, per-track payload only partially
+     * decoded — still not supported by aoa_loader.c). The parsed clip is stored
+     * into object-type
      * `type`'s clip-slot array at index `slot` (`_DAT_8c24dab8[type]`, offset
      * 0x20/0x40 depending on kind) — i.e. this preloads a named clip into a
      * shared per-object-type template, not into a live instance. The PC port has

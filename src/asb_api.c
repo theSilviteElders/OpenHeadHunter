@@ -9502,30 +9502,29 @@ static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  spawn_named_decal2
     asb_pop_ref(s);
 }
 
-static void api_483(asb_script_t *s)   /* [483] load_shadow_volumes (tentative) — FUN_8c028c40 */
+static void api_483(asb_script_t *s)   /* [483] load_shadow_volumes — FUN_8c028c40 */
 {
-    /* DC: pops 1 ref (a name), forwards to FUN_8c0cf654, which builds a
-     * file path via the standard strcpy/strcat path-builder: a shared
-     * root path + the confirmed literal "ShadowVolumes\" + the popped
-     * name + a short trailing literal, then opens the file (same
-     * open-file primitive the .ACM/.SEQ loaders use). On success,
-     * allocates records from the shared scratch heap (the same generic
-     * pool allocator the confirmed .ACM cutscene loader uses) and reads
-     * a header count plus variable-size 0x14-byte sub-records whose 2
-     * signed-byte fields get sign-negated — consistent with mirrored
-     * geometry-offset data for a shadow-volume silhouette edge list.
-     * Distinct from the already-documented cheap ground-shadow-decal
-     * system (API[152]/[153], a KAMUI-SDK hardware decal) -- this is a
-     * separate, file-backed stencil/silhouette shadow-volume geometry
-     * loader. 13 real corpus call sites, e.g. S14_FA.ASB, where the call
-     * sits directly among other already-documented room-init calls
-     * (API[220]/[221] collision trees, API[226] .ACT, API[225] AGD
-     * gamedata) — strong structural evidence this is itself a room-load-
-     * time resource loader. No return value consumed at any real call
-     * site. Ground-truthed via FUN_8c028c40/FUN_8c0cf654. No shadow-
-     * volume system exists on this port, so pop the ref to keep the
-     * stack balanced (previous stub already did this correctly — label-
-     * only fix). */
+    /* DC: pops 1 ref (a level name), forwards to FUN_8c0cf654, which opens
+     * the newly-identified format "ShadowVolumes\<name>.avt" (real .avt
+     * extension confirmed; only 5 real files exist, one per level with
+     * cast shadows -- see docs/formats.md's new "AVT" section for the full
+     * spec). Reads a real 2-level structure: a top-level flat array of
+     * u16-count x 20-byte plane-shaped records, then a 2nd array of 8-byte
+     * group headers (u16 sub-count + 2 sign-negated-in-place signed bytes,
+     * plausibly a packed light-relative extrusion direction) each owning
+     * its own sub-count x 20-byte record array (same 20-byte shape as the
+     * top-level one). Distinct from the already-documented cheap
+     * ground-shadow-decal system (API[152]/[153], a KAMUI-SDK hardware
+     * decal) -- this is a separate, file-backed stencil/silhouette
+     * shadow-volume geometry loader. 13 real corpus call sites, e.g.
+     * S14_FA.ASB, where the call sits directly among other already-
+     * documented room-init calls (API[220]/[221] collision trees, API[226]
+     * .ACT, API[225] AGD gamedata) -- strong structural evidence this is
+     * itself a room-load-time resource loader. No return value consumed
+     * at any real call site. Ground-truthed via FUN_8c028c40/FUN_8c0cf654.
+     * No shadow-volume system exists on this port, so pop the ref to keep
+     * the stack balanced (previous stub already did this correctly --
+     * label-only fix, now no longer tentative). */
     asb_pop_ref(s);
 }
 

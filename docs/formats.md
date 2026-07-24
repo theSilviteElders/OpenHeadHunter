@@ -127,7 +127,7 @@ Binary tag‑stream format. Each tag is a 4‑byte FourCC, followed by tag‑spe
 | `RADI` | `float32 LE` | Bounding sphere radius |
 | `2DOB` | `uint32 LE` | 2D object flag |
 | `ALPA` | `uint8` | Alpha mode |
-| `TREE` | `uint32 LE` + `uint32 LE` | Scene‑tree transform |
+| `TREE` | `uint16 LE` slot + 6 bytes padding (8 bytes total) | Creates the skeleton's root node at the given bone slot — **not** a 2-field transform (see `AGENTS.md`'s "Bone hierarchy & Skinning" section; byte count unchanged at 8, but the old "2×uint32 transform" field breakdown was never ground-truthed and doesn't match the real reader) |
 | `3DTM` | 48 bytes | 3D transform matrix (3×4 float32, row-major) |
 | `PSLI` / `COLI` / `LGLI` | `uint16 LE` count + `count` × `uint32 LE` | Point/color/light lists |
 | `LINK` | `uint16 LE` count + `count` × `uint32 LE` | Child links |
@@ -142,18 +142,14 @@ Binary tag‑stream format. Each tag is a 4‑byte FourCC, followed by tag‑spe
 | `TEXT` | `uint16 LE` len + UTF‑8 name | Texture name (without extension) |
 | `TEXA` | `uint16 LE` len + name + (names follow) | Texture atlas — fallback names for surfaces without `TEXT` |
 | `SLEN` | 3 × `uint16 LE` | Strip length info |
-| `SIND` | `uint16 LE` count + `count` × `uint16 LE` | Triangle‑strip indices |
+| `SIND` | `uint16 LE` count + `count` × 3×`uint16 LE` | Triangle‑strip corners — **see correction below**, this is not a flat index array |
 | `UVVE` | `uint16 LE` count + `count` × (`float32 LE` u, `float32 LE` v) | UV coordinates |
 | `ARGB` | `uint16 LE` count + `count` × `uint32 LE` | Per‑vertex color |
-| `POIN` | mode + vertex data | Vertex positions |
+| `POIN` | `uint16 LE` count + `count`×12 bytes | Vertex positions |
 
-**POIN vertex data mode:**
+**CORRECTED (this table used to describe a `vc_byte`/`cc_byte` mode-header scheme requiring stride 16 whenever the vertex count exceeded 255 — that was itself the bug, not a real format variant, and has been retracted.** Ground truth, decompiled from the shared reader `FUN_8c0b8a06` (the exact function `FUN_8c0bdd40`'s `POIN` case calls): **on-disk stride is always 12 bytes (3×`float32` xyz), unconditionally, for every vertex count — no mode branching, no format-flag bytes, no `comp_count` field exist at all.** The 2 bytes immediately after the `POIN` tag are a plain `u16` vertex count, then `count*12` raw bytes follow, full stop. `FUN_8c0b8a06` is reused verbatim for `NVER` (normals), `BPNT` (bone points), and the ASW-side `VERT` (collision-hull vertices) tags — all four share this exact "count + count×12" shape. The old mode-header theory happened to reproduce the right answer for small props (count fits in one byte) but silently corrupted every block with ≥256 vertices by misreading unrelated bytes as a bogus "mode" header — confirmed the root cause of a real shattered/degenerate render bug, byte-verified by hand-decoding `JACKHALFACTION.AOB`'s 491-vertex body block against the file. `src/aob_loader.c`'s `POIN` parser and `sdk/external/aob_viewer/aob_parser.c` both already implement the correct stride-12-always version; this table was simply never updated to match.
 
-| Mode | Header | Vertex format |
-|---|---|---|
-| 0 | (none) | Raw `float xyz` (12 bytes/vert) – used inside `IND\x04` |
-| 1–3 | format-flag bytes + `uint16` vert\_count + `uint16` comp\_count | XYZ floats, `comp_count` components |
-| 4 | byte skip + mode=3 read | Same as mode 3 |
+**CORRECTED: `SIND` is a triple stream, not a flat index list.** Ground truth, decompiled from the real reader `FUN_8c0b935c`: each `SIND` "point" (one triangle-strip corner) is an independent `(vertex_idx, uv_idx, argb_idx)` `u16` triple, not a single vertex index — the tag reads a `u16` count then `count×3` `u16`s, each shifted by the byte-stride of the table it indexes (`POIN`=16→`<<4` at runtime after vertex expansion, `UVVE`=8→`<<3`, `ARGB`=4→`<<2`). `vertex_idx` is **local to the owning object's own `POIN` range**, not a global absolute index — `SIND` (and `BWGT`) commonly appear *before* their own object's `POIN` in the tag stream, so a correct parser must defer resolving these local indices into global ones until each object's vertex range is known (see `sdk/external/aob_viewer/aob_parser.c`'s post-parse rebase pass, or `src/aob_loader.c`'s equivalent). A "UV seam" vertex simply gets its own `SIND` triple with a different `uv_idx` — no separate seam-duplication mechanism exists.
 
 ### IND\x04 — Embedded sub‑tag container
 

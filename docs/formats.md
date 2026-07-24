@@ -1112,24 +1112,10 @@ group_count × 8-byte group header {
 
 Not implemented on this port (no shadow-volume system exists in `sdk/impl`/`src/`; the port's rendering has no stencil-buffer shadow pass). `asb_api.c`'s `api_483` comment updated with the completed structure and confirmed extension/path (comment-only, no behavior change).
 
-## ASE — "Spline" files, real loader code, but genuinely cut content (zero real files, zero callers)
+## ASE — "Spline" files (the `.ase` extension is new; the format itself was already closed in an earlier session)
 
-A previously entirely undocumented format — and this project's strongest example yet of the "pre-release build" pattern: real, functional loader code with **zero real files anywhere in the extracted corpus** (`find assets -iname '*.ase'` returns nothing) **and zero static callers anywhere in the decompiled binary**. Every other "dev leftover" this project has found (`CONSOLE.ASB`, the AI debug menu, the Fishing Controller check, `bpAcSetup`'s `midida_drv` path) had at least one of "reachable" or "real accompanying data"; this one has neither — a genuinely cut feature, not just a disabled or rarely-exercised one.
+**Self-correction, same session**: this was first written up here as "a previously entirely undocumented format... this project's strongest cut-content example yet ([FUN_8c0b8a64] has zero static callers anywhere)." That overclaimed — an earlier session had *already* fully closed this "Spline" format under `todo.md`'s "Biggest unknowns" section, including the tag structure and a real, reachable script API (`API[276]`/`create_spline_instance` → `FUN_8c026248` → `FUN_8c0dc000` → `FUN_8c0b7ebc`, a *sibling* loader to the one found this pass). That earlier work's own conclusion was precise: "real, complete, unused machinery, not literally unreachable code" — `API[276]` is a real, callable ASB script API, just one that **0 of the 297 real shipped scripts happen to call**. That's a different, less extreme claim than "zero reachability anywhere," and this entry's first draft conflated the two. Retained below is the one genuinely new fact this pass added — the earlier write-up never identified the actual `.ase` file extension — plus the observation that a **2nd, independent loader variant** exists with a stronger "unreachable" property than the already-documented one.
 
-**Real loader**: `FUN_8c0b8a64`, confirmed via 2 own embedded error strings — `"ERROR: Spline file not found!"`, `"ERROR: In Spline file format!"` — and its path builder, which resolves the real `.ase` extension string (found immediately after the already-documented `.abd`/palette-adjacent literal-pool cluster at `0x8c13d604`). Path: `"Object\<name2><name1>.ase"`.
+**The real `.ase` extension** (not previously identified): found at `0x8c13d604` in the ROM literal pool, resolved by the path-builder in `FUN_8c0b8a64` — a **second, independent implementation** of the identical Spline-parsing logic already ground-truthed via its sibling `FUN_8c0b7ebc` (same 2 error strings, same record layout: `u16 point_count`, `u16` open/closed-loop flag, `u32` unidentified field, then `point_count×12` bytes of `Vec3` control points). `FUN_8c0b8a64` builds `"Object\<name2><name1>.ase"` and links its result into an object-type descriptor's own `+0x24` array (a per-object-type, named "spline slot" system, the same idiom `.AAD` uses) — architecturally distinct from `FUN_8c0b7ebc`'s path (a raw caller-supplied filename, stored in the singleton `DAT_8c151ddc` global reached from `API[276]`).
 
-**Structure**: allocates a `0x1c`(28)-byte main record, linked into the resolved object-type descriptor's own `+0x24` array (indexed by a caller-supplied slot argument — i.e. a per-object-type, named "spline slot" system, structurally identical in spirit to `.AAD`'s per-object animation manifest). Reads a small 2-candidate tag loop:
-```
-repeat {
-  4-byte tag, matched against 2 candidates
-  candidate 0 (record tag): u16 point_count (@record+8), u16 flag (@+0xa, 0 or 3 depending on a
-                              read boolean — plausibly open/closed loop), u32 field (@+4, unidentified),
-                              then point_count × 12 bytes (a Vec3 array, allocated @+0x10) — one
-                              spline/curve segment
-  candidate 1: terminator, ends the file cleanly
-  anything else: hard error, "ERROR: In Spline file format!"
-}
-```
-The record-tag case loops back to read another record, so a single `.ase` file can hold multiple named point-array segments back to back (mirroring the "repeated block" idiom already seen in `.AMA`/`.ASW`'s `ROAS`).
-
-**Not implemented on this port** — moot, since no real content exists to load. Included for completeness of the file-format picture and because dead-but-real loader code like this is a recurring, deliberate data point for this project's "pre-release build" hypothesis (`todo.md`'s repeated pattern of dev tooling/features compiled in but unreachable). Given the object-type linkage and per-slot naming, the most plausible original intent is a designer-authored spline/path system (camera dollies, moving platforms, or projectile trajectories) that was cut in favor of the simpler systems that did ship (`CANI` camera paths, `.AGD`'s `PATH`/`CAMS` waypoint graphs).
+**`FUN_8c0b8a64` itself has zero static callers anywhere in the decompiled binary** — a genuinely stronger "unreachable" data point than `API[276]`'s already-documented "real API, zero script usage," since this 2nd variant isn't even reachable as a dead script API. Real `.ase` files: `find assets -iname '*.ase'` returns nothing either way. Not implemented on this port (`todo.md`'s existing entry already covers the "not implemented, genuinely unused" conclusion for the format as a whole).

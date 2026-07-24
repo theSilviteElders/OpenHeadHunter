@@ -961,3 +961,31 @@ Real `USRN`/`USRC` values found: the 4 rat clips carry `"JuanG"`/`"MOGOMAN"` (by
 **Fun, confirmed-real side finding**: the embedded `USRN`/`USRC` strings are genuine authoring-tool metadata — a real developer's name (or handle), "JuanG", and a 2nd string, "MOGOMAN" (plausibly a workstation hostname or team/studio tag), stamped into the file by whatever export tool produced it, identical across all 4 independently-exported rat clips.
 
 **Not implemented on this port** (`aoa_loader.c` has no `.ama` support; `sdk/impl` has no consumer for this format). Closes Bar 2's `.AMA` category from "unknown format, 0% understood" to "container fully mapped, payload partially understood" — a good target for a focused follow-up with more sample files (only the 4 Sewer_Rat clips were examined) if the per-track record is ever fully resolved.
+
+## OBJECT — composite prop container (`FUN_8c0bfd46`, tag table recovered from ROM)
+
+Real, umbrella composite-prop file format (own embedded error strings: `"Object_"` path prefix, `"ERROR: Object file not found!"`, `"ERROR: Reading Object file format!"`, `"ERROR: Old Object file format, please reconvert"`) — a single file bundles geometry, an attached light, decorative trees, a particle emitter, and a dynamic sub-object reference, all resolved through the same object-type table every other spawning system in this project already uses. `FUN_8c0bfd46` had previously been cited elsewhere as "the top-level AOB loader"; that framing is imprecise — AOB-based geometry is only one of its sub-blocks (case `0xd`, shared with `.ABD`'s `FUN_8c0bdd40`).
+
+**17-entry tag table recovered directly from ROM** at `0x8c13de50` (same technique used for `.AMA`'s table at `0x8c13db54` and independently re-verified against `.ABD`'s already-published 27-entry SubObject table at `0x8c13dbec`, byte-exact match — validating the technique itself). Index = case number:
+
+| Case | Tag | Sub-block / confidence |
+|---|---|---|
+| 0 | `DYNA` | required leading marker (gates "old format" error) — name not literal, just a chosen marker |
+| 1 | `EXPL` | allocates the main `0x5c`-byte record — 1 of 3 alternate subtype openers, plausibly "Explosive" |
+| 2 | `OBJ_` | same allocation — plausibly the generic "Object" opener |
+| 3 | `BONE` | same allocation — plausibly a bone-attached/skinned opener |
+| 4 | `TREE` | **Tree** sub-block (confirmed, `FUN_8c0bfa3c`) |
+| 5 | `VERS` | small 4-byte field — a version number fits the shape well |
+| 6 | `SUNL` | flag bit — plausibly "sun-linked light" |
+| 7 | `LGTS` | **Light** sub-block (confirmed, `FUN_8c0b9df8`) — "Light Set" |
+| 8 | `RADI` | previously called "4-byte flags word" — reads more like "Radius," a probable earlier mislabel |
+| 9 | `PSLI` | reference-index list — "Particle-System LIst" (corrects an earlier "LOD list" guess) |
+| 10 | `COLI` | reference-index list — "COLlision-Info list" (corrects an earlier "sound list" guess) |
+| 11 | `LGLI` | reference-index list — "LiGht LIst" (corrects an earlier "anim-name list" guess); 9/10/11 together are 3 parallel lists of indices into already-parsed Light/ParticleSystem/Collision-adjacent sub-elements earlier in the same file, not asset-name lists |
+| 12 | `COLS` | **Dynamic-Object reference** sub-block (confirmed, `FUN_8c0bfb48`) — `COLS` doesn't obviously fit; the one genuine unresolved mismatch in this table |
+| 13 | `OBJS` | **SubObject geometry** (confirmed, `FUN_8c0bdd40`, shared with `.ABD`) — "Objects" fits loosely |
+| 14 | `PSYS` | **ParticleSystem** sub-block (confirmed, `FUN_8c0bf76c`) — "Particle SYStem" |
+| 15 | `ASLF` | variable-length string-array read (count, then per-entry a nested variable-length string) — tag name not confidently decoded |
+| 16 | `EOF_` | terminator (confirmed) |
+
+**Not implemented on this port** (`aob_loader.c` parses raw `.AOB` geometry directly, no composite-container concept exists). `FUN_8c0bfa3c`/`FUN_8c0b9df8`/`FUN_8c0bfb48` (Tree/Light/DynamicObject) have their own byte-level field layouts already documented in project memory, not repeated here.

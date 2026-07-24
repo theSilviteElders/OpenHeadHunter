@@ -941,13 +941,35 @@ static void api_017(asb_script_t *s)   /* [ 17] FUN_8c02169c  get_object_positio
      * chain: API[17] runs right after spawning debris via API[14]).
      * Those 3 offsets read like a translation column spaced 0x10 apart
      * — consistent with a per-row-major-4x4-matrix X/Y/Z position triple
-     * — so this is most likely a position getter. Correct pop shape
-     * already (4 refs, no return), no fix needed. Not implemented on
-     * this port (no such matrix layout is read this way here). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * — so this is most likely a position getter.
+     *
+     * 2026-07-24 update: IMPLEMENTED for real. Corpus-usage ranking
+     * found this is the 4th most-called API in the entire game (279
+     * real call sites) and it was popping its 3 output refs and
+     * discarding them without ever writing through them — meaning
+     * every script variable used as an out-param here was silently
+     * staying at its previous/garbage value. Re-read `FUN_8c02169c` to
+     * pin down the exact pop order: 4 sequential pops in the code map
+     * to `*ref_z = obj+0x34`, `*ref_y = obj+0x24`, `*ref_x = obj+0x14`
+     * — i.e. push order (and hence LIFO pop order here) is
+     * `(handle, &out_x, &out_y, &out_z)`, popped last-to-first as
+     * `ref_z, ref_y, ref_x, handle`. This port's ASB VM already
+     * supports exactly this pattern safely: `ADDR_A`/`ADDR_B` push a
+     * real pointer into the script's own local-variable frame, and
+     * `DEREF_FLT` already reads through such a pointer the same way
+     * (`asb_vm.c` case `0x04`) — this API just needs to *write*
+     * instead of read, into the frame slot the script will `DEREF_FLT`
+     * afterward. Ground-truthed via FUN_8c02169c. */
+    void *ref_z = asb_pop_ref(s);
+    void *ref_y = asb_pop_ref(s);
+    void *ref_x = asb_pop_ref(s);
+    int   handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) {
+        if (ref_x) memcpy(ref_x, &obj->pos[0], 4);
+        if (ref_y) memcpy(ref_y, &obj->pos[1], 4);
+        if (ref_z) memcpy(ref_z, &obj->pos[2], 4);
+    }
 }
 
 static void api_018(asb_script_t *s)   /* [ 18] FUN_8c02164c  set_object_position */

@@ -5975,7 +5975,7 @@ static void api_287(asb_script_t *s)   /* [287] FUN_8c0263c8  register_race_chec
     asb_pop_ref(s);
 }
 
-static void api_288(asb_script_t *s)   /* [288] FUN_8c026488  register_race_checkpoint_numbered(n, b, c, d, e, label) (tentative) */
+static void api_288(asb_script_t *s)   /* [288] FUN_8c026488  register_numbered_ui_label(x, y, type, flag, id, label) -- was mislabeled "register_race_checkpoint_numbered" */
 {
     /* DC: pops 5 ints + 1 ref, formats the first int into a string
      * buffer via FUN_8c124748 (likely `sprintf`-style int-to-string, a
@@ -5983,13 +5983,30 @@ static void api_288(asb_script_t *s)   /* [288] FUN_8c026488  register_race_chec
      * `FUN_8c0e9e74` 64-slot record allocator as `API[287]` above (see
      * its comment for the full field-layout trail) — using the
      * generated numeric string as the record's primary name field
-     * instead of a literal ref string. A natural "auto-numbered"
-     * variant of `API[287]`'s named-checkpoint registration (e.g.
-     * `register_checkpoint("start")` vs. `register_checkpoint_numbered(3)`
-     * for a numbered waypoint sequence). Ground-truthed via
-     * FUN_8c026488/FUN_8c0e9e74. No such registry exists on this port,
-     * so pop the correct shape (previous stub already did this
-     * correctly — label-only fix). */
+     * instead of a literal ref string.
+     *
+     * 2026-07-24 correction: the "race checkpoint" framing (assumed by
+     * analogy with API[287], which shares the same underlying
+     * allocator) does not hold for this specific entry point. Corpus-
+     * wide, `API[288]` has exactly **1 real call site total, in
+     * `5060HZ.ASB`** (this project's confirmed display/refresh-rate
+     * settings screen, `todo.md`'s "MAINMENU table" follow-up) — zero
+     * race-script callers at all, unlike `API[287]`'s 8 calls across
+     * 4 `LICENCE_*` scripts. Read that one real call site's own pushed
+     * args: `(ref="no_choice_..." label, x=303, y=360, flags=-1, 1,
+     * counter)` — `303`/`360` are plausible screen-pixel coordinates
+     * (well within NTSC 640x480), not a race-track position/radius —
+     * consistent with this being a generic **numbered UI text-label
+     * registration** (e.g. labeling one of the "50Hz"/"60Hz"/"Test"
+     * menu options with an index), not anything race-specific. The
+     * shared `FUN_8c0e9e74` allocator itself is confirmed generic (used
+     * by both a race-checkpoint registrar and this unrelated menu
+     * screen) — `API[287]`'s own "race checkpoint" label stays correct
+     * for its own real usage, but this sibling was over-narrowly
+     * inferred by analogy rather than checked against its own real
+     * caller. Ground-truthed via FUN_8c026488/FUN_8c0e9e74. No such
+     * registry exists on this port, so pop the correct shape (previous
+     * stub already did this correctly — label-only fix). */
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
     asb_pop_ref(s);
 }

@@ -896,3 +896,34 @@ starting with those cans, then move onto the squealer.
 **ASB API**: `API[597]`/`load_scene_subtitle_track(name) -> handle` and `API[598]`/`free_scene_subtitle_track(handle)` (the latter's target, `FUN_8c0e3dc8`, not read in full — inferred as the free/release counterpart from address adjacency and naming symmetry with `FUN_8c0e3d6c`, not independently confirmed).
 
 **Not implemented on this port** (no subtitle-track playback/rendering system exists in `sdk/impl`/`src/`); the `{...}` bracket syntax and the exact frame-rate-scaling constant are the two concrete open details if this thread is resumed.
+
+## AMA — a 3rd, previously-unidentified animation container (newly discovered, first partial byte-level spec)
+
+`API[88]`/`load_object_type_anim`'s real body (`FUN_8c0228d0`, see the `asb_api.c` comment) dispatches on a `kind` argument to one of 3 animation-file parsers: `kind=0` → `.aoa` (`AOA_`, this project's fully-ground-truthed skeletal-clip format), `kind=1` → `.aia` (`IANI`, also fully ground-truthed), `kind=2` → `.ama` — flagged for years only as "a third, still-unidentified animation container, not supported by `aoa_loader.c`". Real `.ama` files exist on disk (`assets/**/OBJECT/RAT/SEWER_RAT_{WALK,STANDUP,SHOT,DEAD}.AMA`, the exact 4 animation clips this session's `Rats_Initialize` finding already ground-truthed as the Sewer_Rat's clip set) — hex-dumped and hand-decoded directly, no prior work to build on.
+
+**Container structure**, byte-exact confirmed across all 4 sample files:
+```
+"AMA_"                  4-byte magic
+u32 block1_size         byte length of the block below, from "MIXS" through the end of "MIXE" inclusive
+  "MIXS"                4-byte tag, opens an animation block
+  "COMP"                4-byte tag, no payload (purpose unconfirmed — possibly a "compressed" format-variant flag)
+  "NUMN" u16 node_count  node/bone count for this block (always 1 in the 4 rat samples)
+  "NODE" u16 node_index  the node this block animates (always 0)
+  "NUMT" u16 track_count track count (always 8 in the 4 rat samples)
+  "NUMF" u16 frame_count total frame count (varies per clip: 101/84/... — matches each clip's real length)
+  <track_count × 24-byte track records, see below>
+  "MIXE"                4-byte tag, closes the block
+[a 2nd "MIXS"..."MIXE" block follows immediately, same shape, undeclared length — all 4 samples have
+ exactly 2 blocks, consistent with "2 animated nodes" for this simple creature, e.g. body + tail]
+"EOF_"                  4-byte end-of-file tag, no payload
+"USRN" u16 len  string   real embedded developer username — **"JuanG"** in all 4 rat samples, byte-identical
+"USRC" u16 len  string   a 2nd real embedded string — **"MOGOMAN"** in all 4 rat samples (workstation/company name,
+                          not confirmed which)
+```
+The block-size field was verified byte-exact by direct offset arithmetic on 2 independent samples (`SEWER_RAT_WALK.AMA`: field=1004, real span=1004 bytes; `SEWER_RAT_DEAD.AMA`: field=228, real span=228 bytes) — not a guess.
+
+**Per-track 24-byte record** (structurally plausible, not fully proven): parses cleanly as 2×`u16` followed by 5×`float32` when the float values are cross-checked against `NUMF` — every observed float value across multiple tracks/records is a "round" number `≤ frame_count` (e.g. `100.0, 84.0, 56.0, 50.0, 25.0, 16.0, 6.0, 0.0` against a `NUMF` of 101), strongly suggesting these are **keyframe-time values in whole frames**, not rotation/position data — but the exact role of the leading 2 `u16` fields (one is usually `0`/`1`, the other varies unpredictably between `0` and large values like `16968`/`17096` that don't obviously fit a frame-time or flag reading) is not resolved, and no rotation/position payload was identified anywhere in the block — meaning either the actual pose data lives in a byte range not yet correctly attributed within this 24-byte record, or (given `Sewer_Rat`'s extreme simplicity — a swarm creature, likely just a translate/bob animation) the pose data is implicit/procedural rather than keyframed at all. **Honest assessment: the container framing (magic, block-size field, tag vocabulary, block count, trailer) is solid and byte-verified; the per-track payload's exact field layout is not.**
+
+**Fun, confirmed-real side finding**: the embedded `USRN`/`USRC` strings are genuine authoring-tool metadata — a real developer's name (or handle), "JuanG", and a 2nd string, "MOGOMAN" (plausibly a workstation hostname or team/studio tag), stamped into the file by whatever export tool produced it, identical across all 4 independently-exported rat clips.
+
+**Not implemented on this port** (`aoa_loader.c` has no `.ama` support; `sdk/impl` has no consumer for this format). Closes Bar 2's `.AMA` category from "unknown format, 0% understood" to "container fully mapped, payload partially understood" — a good target for a focused follow-up with more sample files (only the 4 Sewer_Rat clips were examined) if the per-track record is ever fully resolved.

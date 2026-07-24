@@ -3845,11 +3845,31 @@ static void api_176(asb_script_t *s)   /* [176] FUN_8c024254  get_object_field_0
      * offsets across different object "kinds" elsewhere, e.g. the
      * documented obj+0x1e8 state-byte reuse), and no single consistent
      * downstream consumer pattern was found across real call sites to
-     * disambiguate it further this pass. No generic object-field
-     * access exists on this port, so pop the ref and push a null
-     * placeholder (already the correct shape -- label-only fix).
-     * Ground-truthed via FUN_8c024254. */
-    asb_pop_int(s); asb_push_int(s, 0);
+     * disambiguate it further this pass. Ground-truthed via
+     * FUN_8c024254.
+     *
+     * 2026-07-24 safety fix: the placeholder return was `0`, and
+     * `S05_LAB.ASB` (a real, reachable level) has 3 real corpus call
+     * sites where this API's result feeds DIRECTLY into `API[21]`/
+     * `hide_object` or `API[22]`/`show_object` with zero intervening
+     * instructions (confirmed via direct disassembly, not just corpus-
+     * usage proximity) -- e.g. instruction 899: `CALL_API 176` then
+     * instruction 900: `CALL_API 21`, popping API[176]'s own pushed
+     * result straight through as the hide-target handle. Since
+     * `API[21]`/`[22]` are now real, implemented effects on this port
+     * (they toggle `OBJ_FLAG_VISIBLE`, see their own comments) rather
+     * than the no-ops they used to be, a `0` placeholder here is a live
+     * hazard: `asb_resolve_obj(0)` resolves to whatever real object
+     * currently occupies objman slot `0` (commonly Jack) -- meaning
+     * this script would have silently hidden/shown the player instead
+     * of safely no-op'ing. Changed the placeholder to `-1`, which
+     * `asb_resolve_obj()`'s own bounds check (`handle < 0`) already
+     * safely rejects, matching this codebase's existing convention
+     * elsewhere for exactly this hazard (see e.g. API[371]'s comment:
+     * "-1 prevents callers from using slot 0 (Jack)"). No behavior
+     * change for any consumer that doesn't specifically special-case
+     * `0` as a handle. */
+    asb_pop_int(s); asb_push_int(s, -1);
 }
 
 static void api_177(asb_script_t *s)   /* [177] FUN_8c02427c  get_enemy_lighting_handle */
@@ -6651,9 +6671,25 @@ static void api_321(asb_script_t *s)   /* [321] FUN_8c026db4  get_item_flags(ite
      * table exists on this port, so pop the index and push a placeholder
      * (previous stub pushed a ref/pointer-typed NULL — corrected to an
      * int placeholder since the real field is a plain 4-byte word, not
-     * a pointer; same bug class as API[309]/[312]). */
+     * a pointer; same bug class as API[309]/[312]).
+     *
+     * 2026-07-24 safety fix: `S27_HQ_3_AS.ASB` has a real call site
+     * (instruction 1416) where this API's result feeds DIRECTLY into
+     * `API[21]`/`hide_object` (instruction 1417, zero intervening
+     * instructions) as the target handle -- regardless of whether the
+     * real DC's packed flags word is really meant to double as an
+     * object handle in that specific script, this port's placeholder
+     * was `0`, and `API[21]` is now a real, implemented effect
+     * (toggles `OBJ_FLAG_VISIBLE`). `asb_resolve_obj(0)` resolves to
+     * whatever object occupies objman slot `0` (commonly Jack), so
+     * this would have silently hidden the player instead of safely
+     * no-op'ing. Changed to `-1`, already safely rejected by
+     * `asb_resolve_obj()`'s `handle < 0` check -- matches this
+     * codebase's established convention for this exact hazard
+     * elsewhere (e.g. API[371]'s comment: "-1 prevents callers from
+     * using slot 0 (Jack)"). */
     asb_pop_int(s);
-    asb_push_int(s, 0);
+    asb_push_int(s, -1);
 }
 
 static void api_322(asb_script_t *s)   /* [322] FUN_8c026de8  get_level_flag_bank50 (tentative) */
@@ -7050,15 +7086,33 @@ static void api_345(asb_script_t *s)   /* [345] FUN_8c027060  get_transition_rec
      * fields `+0x1c`/`+3`/`+2`/`+6`/`+8`/`+0xa`/`+0x10`/`+0x14` of the
      * same record type) -- and pushes field `+0xc`, a field those 2
      * APIs don't touch. Reads as a getter for this record type, the
-     * natural counterpart to `API[338]`/`[339]`'s setters, though the
-     * exact meaning of `+0xc` (an id echo? a linked-object handle?)
-     * wasn't confirmed. 49 real corpus call sites across 13 scripts.
-     * Ground-truthed via FUN_8c027060/FUN_8c055508. That record type
-     * isn't modeled on this port, so pop the value and push a `0`
-     * sentinel (previous stub did neither — same bug class as
-     * API[397] etc.). */
+     * natural counterpart to `API[338]`/`[339]`'s setters. 49 real
+     * corpus call sites across 13 scripts. Ground-truthed via
+     * FUN_8c027060/FUN_8c055508. That record type isn't modeled on
+     * this port, so pop the value and push a sentinel (previous stub
+     * did neither — same bug class as API[397] etc.).
+     *
+     * 2026-07-24: `+0xc`'s meaning ("an id echo? a linked-object
+     * handle?") is now much better evidenced — `S27_HQ_3.ASB` has 2
+     * real call sites where this API's result feeds DIRECTLY into
+     * `API[21]`/`hide_object` and `API[22]`/`show_object` with zero
+     * intervening instructions, and a 3rd where it feeds `API[17]`/
+     * `get_object_position` as the handle argument (confirmed via the
+     * exact pop-order match: 3 `ADDR_A` ref pushes follow this call,
+     * then `CALL_API 17` pops all 4 in the order this API's own
+     * writeup already ground-truthed). This strongly supports "linked-
+     * object handle" over "id echo". **Safety fix**: the placeholder
+     * was `0`, which — now that `API[17]`/`[21]`/`[22]` are real,
+     * implemented effects on this port — would resolve via
+     * `asb_resolve_obj(0)` to whatever real object occupies objman
+     * slot `0` (commonly Jack), silently hiding/showing/repositioning
+     * the player instead of safely no-op'ing. Changed to `-1`, which
+     * `asb_resolve_obj()` already rejects via its `handle < 0` bounds
+     * check, matching this codebase's established convention for this
+     * exact hazard elsewhere (e.g. API[371]'s comment: "-1 prevents
+     * callers from using slot 0 (Jack)"). */
     asb_pop_int(s);
-    asb_push_int(s, 0);
+    asb_push_int(s, -1);
 }
 
 static void api_346(asb_script_t *s)   /* [346] set_indicator_value (tentative) — FUN_8c0271fc -> FUN_8c0822cc */

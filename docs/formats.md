@@ -1111,3 +1111,25 @@ group_count × 8-byte group header {
 **This corrects/completes an earlier session's already-tentatively-ground-truthed `API[483]`** (`FUN_8c028c40`→`FUN_8c0cf654`, already correctly labeled `load_shadow_volumes (tentative)`, 13 real corpus call sites structurally shown to be a room-load-time resource loader alongside the confirmed `.ACT`/`AGD` room-init calls) — that earlier pass's own comment only described the 2nd-level "group + sub-record" structure and never mentioned the top-level flat `plane_count`×20-byte array at all, nor confirmed the `.avt` extension or `"ShadowVolumes\"` path prefix explicitly. Both gaps are closed here. The 2 sign-negated bytes per group are consistent with a packed light-direction-relative offset that gets flipped to derive the actual extrusion push direction at runtime — a classic stencil-shadow-volume precompute technique — but this specific semantic reading isn't disassembly-confirmed beyond the negation operation itself being real.
 
 Not implemented on this port (no shadow-volume system exists in `sdk/impl`/`src/`; the port's rendering has no stencil-buffer shadow pass). `asb_api.c`'s `api_483` comment updated with the completed structure and confirmed extension/path (comment-only, no behavior change).
+
+## ASE — "Spline" files, real loader code, but genuinely cut content (zero real files, zero callers)
+
+A previously entirely undocumented format — and this project's strongest example yet of the "pre-release build" pattern: real, functional loader code with **zero real files anywhere in the extracted corpus** (`find assets -iname '*.ase'` returns nothing) **and zero static callers anywhere in the decompiled binary**. Every other "dev leftover" this project has found (`CONSOLE.ASB`, the AI debug menu, the Fishing Controller check, `bpAcSetup`'s `midida_drv` path) had at least one of "reachable" or "real accompanying data"; this one has neither — a genuinely cut feature, not just a disabled or rarely-exercised one.
+
+**Real loader**: `FUN_8c0b8a64`, confirmed via 2 own embedded error strings — `"ERROR: Spline file not found!"`, `"ERROR: In Spline file format!"` — and its path builder, which resolves the real `.ase` extension string (found immediately after the already-documented `.abd`/palette-adjacent literal-pool cluster at `0x8c13d604`). Path: `"Object\<name2><name1>.ase"`.
+
+**Structure**: allocates a `0x1c`(28)-byte main record, linked into the resolved object-type descriptor's own `+0x24` array (indexed by a caller-supplied slot argument — i.e. a per-object-type, named "spline slot" system, structurally identical in spirit to `.AAD`'s per-object animation manifest). Reads a small 2-candidate tag loop:
+```
+repeat {
+  4-byte tag, matched against 2 candidates
+  candidate 0 (record tag): u16 point_count (@record+8), u16 flag (@+0xa, 0 or 3 depending on a
+                              read boolean — plausibly open/closed loop), u32 field (@+4, unidentified),
+                              then point_count × 12 bytes (a Vec3 array, allocated @+0x10) — one
+                              spline/curve segment
+  candidate 1: terminator, ends the file cleanly
+  anything else: hard error, "ERROR: In Spline file format!"
+}
+```
+The record-tag case loops back to read another record, so a single `.ase` file can hold multiple named point-array segments back to back (mirroring the "repeated block" idiom already seen in `.AMA`/`.ASW`'s `ROAS`).
+
+**Not implemented on this port** — moot, since no real content exists to load. Included for completeness of the file-format picture and because dead-but-real loader code like this is a recurring, deliberate data point for this project's "pre-release build" hypothesis (`todo.md`'s repeated pattern of dev tooling/features compiled in but unreachable). Given the object-type linkage and per-slot naming, the most plausible original intent is a designer-authored spline/path system (camera dollies, moving platforms, or projectile trajectories) that was cut in favor of the simpler systems that did ship (`CANI` camera paths, `.AGD`'s `PATH`/`CAMS` waypoint graphs).

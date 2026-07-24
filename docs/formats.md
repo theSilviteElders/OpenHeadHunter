@@ -1085,3 +1085,29 @@ A previously entirely undocumented, standalone per-object-type file format — r
 **Confirms the real end-to-end purpose**: after the tag loop, `FUN_8c0209a8` drains the `NUMA`-populated name queue and calls **`FUN_8c0bcf24`** — the already-confirmed `.AOA` per-object animation loader — once per collected name, for the resolved object-type/LOD record. **This is the real mechanism that tells the game which named `.AOA` clips belong to a given object type** — a manifest-driven animation-loading system, not hardcoded per-character clip lists. Real callers include the already-confirmed level-entity `GameData` loader (`FUN_8c0c0d4c`, twice), the confirmed `"Ramirez_Spiders"` boss-encounter setup (`FUN_8c0b5380`), and the confirmed `"jack_adam_gun"` cutscene-prop setup (`FUN_8c01ae2c`) — real, previously-known systems that all turn out to load their animation sets through this one shared manifest format.
 
 Not implemented on this port (`aoa_loader.c` loads named clips directly by path; no manifest-driven per-object-type clip discovery exists). `asb_api.c`'s `api_082` comment updated to record the resolved extension/purpose (comment-only, no behavior change).
+
+## AVT — precomputed stencil-shadow-volume geometry (newly discovered, completes a previously-tentative ASB API)
+
+A previously entirely undocumented, standalone per-level file format — only 5 real files exist, one per level with real cast shadows: `assets/{BEACHAREA,FACTORYAREA,S22_GS,S27_HQ_1,S37_39_MALL_SHOP}/SHADOWVOLUMES/<LevelName>.AVT`. The directory name (`SHADOWVOLUMES`, a real embedded string, `s_ShadowVolumes__8c13ef2c`) and this project's own already-confirmed PVR2 hardware modifier-volume/stencil-shadow calls (`kmGenerateStripHead17`/`kmChangeStripModifierInstruction`, found alongside the `All_CheapShadow` blob-shadow submesh) both point the same direction, now confirmed: `.AVT` stores precomputed shadow-volume silhouette/extrusion data.
+
+**Real loader**: `FUN_8c0cf654`, found via the `.avt` extension string in the ROM. Builds `"ShadowVolumes\<name>.avt"`, opens it, and reads a real 2-level structure:
+
+```
+u16       plane_count        (73 in the real GASSTATION.AVT sample)
+plane_count × 20 bytes         flat array of fixed-size records — field layout not decoded byte-exact,
+                                but structurally consistent with a plane-equation-shaped record
+                                (candidate: 4×float32 normal+distance, plus 4 more bytes) given the
+                                confirmed-adjacent PVR2 modifier-volume/plane-clipping hardware context
+u16       group_count
+group_count × 8-byte group header {
+  u16     sub_record_count
+  s8      offset_a            sign-negated in place immediately after reading (byte flipped to -value)
+  s8      offset_b            sign-negated in place immediately after reading
+  u32     sub_record_ptr       allocated + filled below, not itself on-disk
+}
+  each group's sub_record_count × 20 bytes   (same fixed-size record shape as the top-level plane array)
+```
+
+**This corrects/completes an earlier session's already-tentatively-ground-truthed `API[483]`** (`FUN_8c028c40`→`FUN_8c0cf654`, already correctly labeled `load_shadow_volumes (tentative)`, 13 real corpus call sites structurally shown to be a room-load-time resource loader alongside the confirmed `.ACT`/`AGD` room-init calls) — that earlier pass's own comment only described the 2nd-level "group + sub-record" structure and never mentioned the top-level flat `plane_count`×20-byte array at all, nor confirmed the `.avt` extension or `"ShadowVolumes\"` path prefix explicitly. Both gaps are closed here. The 2 sign-negated bytes per group are consistent with a packed light-direction-relative offset that gets flipped to derive the actual extrusion push direction at runtime — a classic stencil-shadow-volume precompute technique — but this specific semantic reading isn't disassembly-confirmed beyond the negation operation itself being real.
+
+Not implemented on this port (no shadow-volume system exists in `sdk/impl`/`src/`; the port's rendering has no stencil-buffer shadow pass). `asb_api.c`'s `api_483` comment updated with the completed structure and confirmed extension/path (comment-only, no behavior change).

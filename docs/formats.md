@@ -989,3 +989,67 @@ Real, umbrella composite-prop file format (own embedded error strings: `"Object_
 | 16 | `EOF_` | terminator (confirmed) |
 
 **Not implemented on this port** (`aob_loader.c` parses raw `.AOB` geometry directly, no composite-container concept exists). `FUN_8c0bfa3c`/`FUN_8c0b9df8`/`FUN_8c0bfb48` (Tree/Light/DynamicObject) have their own byte-level field layouts already documented in project memory, not repeated here.
+
+## ASW — level world file (collision, roads, pedestrians, lights, static geometry, ambient sound)
+
+**This section was missing from this file entirely until now** — the extensive ground truth below already existed scattered across `AGENTS.md`; this consolidates it into one canonical spec entry, with `AGENTS.md` retained as the deeper-dive reference for anything not fully reproduced here. The real DC `.ASW` loader is `FUN_8c0bc854` (confirmed via its own literal `.asw` extension string), reached from the confirmed `.asw`-file-opening chain. Real files are extracted per-level under `assets/*/`, e.g. `assets/BEACHAREA/BEACHAREA.ASW`.
+
+**Top-level 19-entry tag table**, recovered directly from the ROM literal pool at `0x8c13e3e8` (8-byte stride, FourCC + 4 bytes) — index = dispatch case number:
+
+| Idx | Tag | Sub-block |
+|---|---|---|
+| 0 | `VISA` | confirmed genuine no-op (bare `break`, no payload consumed) |
+| 1 | `WRLD` | reads a `u32` version field (own literal version string `"0201"`) |
+| 2 | `VERS` | sets a flag consumed by the very next `SUNL` occurrence (see below) |
+| 3 | `SUNL` | a Light record ("Sun Light") — reuses the Light sub-parser (`FUN_8c0b9df8`, see the `OBJECT` section above), transient or persistent-pool storage depending on the `VERS` flag |
+| 4 | `LGTS` | **not lighting-related despite the name** — an inline static-geometry-with-LOD placement block; see its own recovered 27-entry table below |
+| 5 | `BSPX` | a per-BSP-leaf/region light-index list — `u16` count then that many `u16` indices into the same registered-Light array `SUNL` populates (a classic light-linking/PVS optimization) |
+| 6 | `BSPT` | BSP plane array (see Collision below) |
+| 7 | `BSPG` | BSP polygon/collision geometry (see Collision below) |
+| 8 | `HPL_` | reads a single `u16` — plausibly a "Helper Point Link" count/index into the next tag's list |
+| 9 | `HPS_` | a real, named "Helper Point List" (own embedded string `"ERROR: Reading Helper Point List..."`) — named records each holding up to 5 `Vec3` points, plausibly designer-placed reference/marker points |
+| 10 | `WROA` | road/traffic-network header — `u16` node count |
+| 11 | `TL2W` | 2-lane traffic-junction index list |
+| 12 | `TL3W` | 3-lane traffic-junction index list |
+| 13 | `TL4W` | 4-lane traffic-junction index list |
+| 14 | `ROAS` | one road node's full data (repeated once per `WROA`-declared node) |
+| 15 | `GBSP` | DFS-serialized BSP tree (see Collision below) |
+| 16 | `WPED` | pedestrian patrol-path list |
+| 17 | `WSND` | world ambient/positional sound-source placement list |
+| 18 | `AOA_` | this format's real loop terminator (not `EOF_`) |
+
+### Collision — `BSPG`/`BSPT`/`GBSP` (solved, implemented, rendering)
+
+- **`BSPG`** (`FUN_8c0bbaa0` → `bspg_parse()`): `u16 poly_count`, then per polygon: `u16 n_obj`+refs, `u16 n_shad`+refs, `u16 n_dyn`+refs, `u16 n_sub_polys`, then per sub-polygon `u32 vert_count` + `vert_count×12` bytes (3×`f32` world XYZ), then `n_sub_polys×u16` extra data. Byte-exact on `E1_ANGELA_INDOOR.ASW` (235 polygons, 472 verts, 10134 bytes).
+- **`BSPT`** (`FUN_8c0bc1ac`): `u16 plane_count` then `plane_count×22` bytes (5×`u32`+`u16` on disk). Field meaning of the 5 `u32`s not fully decoded.
+- **`GBSP`** (`FUN_8c0bc3c0`+`FUN_8c0bc294`): a DFS-serialized BSP tree — `u16 node_count`, then depth-first: `u16` flag `0xFFFF`=internal node (3×`u32`+`u16 left`+`u16 right`), anything else=leaf (flag=polygon count, then that many `u16` refs into the `BSPG` polygon array), then a `u16 count2`+`count2×10`-byte tail (purpose undecoded). Byte-exact on `E1_ANGELA_INDOOR.ASW` (1700 nodes, lands exactly on `EOF_`).
+
+Implemented in `asw_loader.c`: `bspg_parse()`, `TAG_BSPT`/`TAG_GBSP` handlers, `render_bspg_geometry()`/`render_bspg_collision()`. Parsing and rendering are solved; collision *response* (character/world queries against the parsed tree) is a separate, later-solved system — see `AGENTS.md`'s BSP collision-query-engine writeup.
+
+### `LGTS` — static-geometry/LOD placement block (real 27-entry tag table, index = case number)
+
+Despite the outer-table name suggesting lighting, this block's own embedded error strings (`"ERROR: In World file!"`, `"In the StaticObject:"`) and its recovered tag table (found at `0x8c13d8c4`, 8 independent case-body cross-checks: `RADI`=a single float, `BBOX`=a 24-byte skip (2×`Vec3` min/max), `ALPA`=1 byte, `MATR`=a real `0x30`-byte 3×4 transform, `POS_`=a `Vec3`, `UVVE`=an 8-byte-per-entry UV array, `UVAN`=the shared `.AOA`/`.AMA` RLE-keyframe decoder called twice per entry, `ARGB`=a raw 4-byte-per-entry color array) confirm it's a **generic inline static-geometry-with-LOD block**, sharing most of the AOB/SubObject 27-tag geometry vocabulary plus a real LOD/instance-specific cluster:
+
+`INMA`, `INOB`, `LODM`, `LODO`, `NAME`, `GNDO`, `RADI`, `BBOX`, `OBLI`, `ALPA`, `2DOB`, `MATR`, `POS_`, `UVVE`, `UVAN`, `ARGB`, `NVER`, `NOLK`, `POIN`, `SURF`, `SURS`, `OBJE`, `LMAP`, `ASLF`, `COLA`, `VALP`, `VISA`
+
+`LODM`/`LODO` match this project's own already-known LOD naming (from the separate FactoryArea LOD investigation); `LMAP` is a real lightmap reference — the likely true source of any "lighting" impression, distinct from `SUNL`'s dynamic Light records. Not implemented on this port; most of the 27 sub-cases beyond the 8 cross-checked above are unread.
+
+### `WROA`/`TL2W`-`TL4W`/`ROAS` — road/traffic-light network (implemented, confirmed end-to-end including runtime effect)
+
+`TL2W`/`TL3W`/`TL4W` immediately precede `WROA` in every real file. `WROA` reads a `u16` node count; `ROAS` (own literal error string, `"ERROR: Reading Roads in Static w..."`) is a separately repeated top-level tag, one per node: `u16` flag, then (if nonzero) a 29-byte fixed header (fields undecoded) followed by a repeating sub-tag loop — `POIN`(points)/`2BOX`(a real bounding box)/`ROAE`(terminator). Verified against all 578 real road nodes across all 18 real `WROA`-bearing `.ASW` files, zero parse failures. `TL2W`/`TL3W`/`TL4W` share one function (`FUN_8c0ba718`, mode 0/1/2) reading 2/3/4 lane-index arrays per junction. **Runtime effect confirmed**: `FUN_8c0f1020` is a real per-frame traffic-light phase controller — 3 independent ~2-second countdown timers advancing per-junction phase, toggling an "open"/"closed" byte per road node. Implemented: `RoasNode`/`RoasData`/`roas_parse_node()` in `asw_loader.c`.
+
+### `WPED` — pedestrian patrol paths
+
+Real, non-trivial payload (`FUN_8c0ba7ac`): `path_count`(`u16`), then per path `type`(`u16`) + a 2nd `u16` + a literal `POIN` marker + `point_count`(`u16`) + `point_count×12` bytes (shared `x,y,z` float reader). Every point has `Y=0.0` exactly — 2D ground-path waypoints, height sampled from collision at runtime. Confirmed real data in 7 real levels (`BEACHAREA`/`FACTORYAREA` variants), matching the only levels that call `API[103]`/`init_pedestrian_crowd` from script. Not yet implemented on this port (currently silently discarded).
+
+### `WSND` — world ambient sound-source placement
+
+Real list (`FUN_8c0bc488`, own embedded error strings `"Error reading soundsource!"`/`"Missing sample in world file!"`): per entry, a name string + 6 more 4-byte fields + a trailing `Vec3` (plausibly world position). Registers each entry directly into this project's already-extensively-documented sound-emitter pool — via `FUN_8c0d468a`/`API[370]`'s target for `.SEQ`-extension names, or `FUN_8c0d4294`/`API[368]`'s target otherwise — closing a real gap: level-placed ambient sounds come from the level's own `.ASW` file at load time, not a separate system. Not implemented on this port.
+
+### `HPL_`/`HPS_` — helper points
+
+`HPS_` (`FUN_8c0ba3ec`) is a real, named "Helper Point List" format (own string `"ERROR: Reading Helper Point List..."`): a nested 7-entry sub-tag loop building named records, each holding a name plus up to 5 `Vec3` points. `HPL_` (its neighbor tag, read first) is a single `u16`, plausibly a link/index into this list. Purpose (camera helpers? AI reference points? level-editor markers?) not determined. Not implemented on this port.
+
+### `BSPX` — per-region light-index list
+
+`FUN_8c0bc0f8`: `u16` count, then that many `u16` indices into the same registered-Light array `SUNL` populates, copied into a new per-region array with a duplicated-last-entry sentinel. Reads as a classic light-linking/PVS optimization (which lights affect which BSP region). Not implemented on this port.

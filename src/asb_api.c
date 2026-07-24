@@ -3506,10 +3506,38 @@ static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0  load_script */
      * own ASB architecture understanding. No script-template/instance
      * system exists on this port (this port's own asb_manager_t loads
      * every script upfront by scanning the level AHF, not on demand by
-     * name), so push a null handle. Ground-truthed via
-     * FUN_8c023cc0/FUN_8c0ceab8/FUN_8c0ce51a. */
+     * name), so push a placeholder handle. Ground-truthed via
+     * FUN_8c023cc0/FUN_8c0ceab8/FUN_8c0ce51a.
+     *
+     * 2026-07-24 correction: the placeholder was `0`, and that's a real
+     * bug, not a harmless "null handle." Corpus-wide, **every single one
+     * of the 30 real call sites** follows the exact same template:
+     * store the returned handle into a local, then immediately call
+     * `API[162]`/`fire_event(handle, 1, ...)` on it -- "load a script,
+     * then fire its init event." But `fire_event`'s own `target==0` case
+     * means "dispatch to the CALLING script itself" (`API[162]`'s
+     * comment above, matching the real DC's `FUN_8c023d80`). Since this
+     * stub always returns `0`, every one of those 30 real
+     * `load_script`-then-`fire_event` sequences -- including
+     * `HEADHUNTER.ASB`, the master boot script itself -- ends up firing
+     * its "init" event on **itself** instead of on the script it just
+     * (failed to) load. Traced this as the root cause of a live,
+     * observable bug: `S37_39_MALL_STAIRS.ASB` has one such call whose
+     * event handler (event 13) loops back into calling `fire_event`
+     * again, producing the `[asb] runaway loop -- forcing yield` this
+     * project's own `todo.md` already root-caused structurally (the
+     * shared `asb_script_t::pc` field getting clobbered by a self-
+     * dispatch, see that row) -- but the reason it's `target==0` (self)
+     * in the first place, rather than a real distinct child-script
+     * handle, is this placeholder value colliding with `fire_event`'s
+     * own sentinel. **Fixed** by returning a value outside every one of
+     * `fire_event`'s special cases (`0`/`-1`/`-2`/`-3`/`-4`) and outside
+     * any valid `[0, script_count)` array index, so the same
+     * unconditional `fire_event(handle, ...)` idiom now safely no-ops
+     * (matches the honest "not implemented" intent) instead of
+     * accidentally self-dispatching. */
     asb_pop_ref(s);
-    asb_push_int(s, 0);
+    asb_push_int(s, -1000);
 }
 
 static void api_161(asb_script_t *s)   /* [161] FUN_8c023d48  set_script_slot_neg3_and_fire (confirmed) */

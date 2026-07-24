@@ -1830,52 +1830,103 @@ static void api_066(asb_script_t *s)   /* [ 66] FUN_8c022278  init_fx_emitter_sl
      * "called by the console script" not "console-specific machinery."
      * Ground-truthed via FUN_8c022278/FUN_8c047d4e. Pop the value
      * (previous stub popped nothing — same bug class as API[397]
-     * etc.). */
+     * etc.).
+     *
+     * 2026-07-24 update: API[65]'s "unresolved tension" between this
+     * API's own "FX-emitter slot" framing and API[61]'s "counter
+     * widget" framing for the *same* table is now resolved in favor of
+     * "counter widget" — see API[67]-[70] below, whose target functions
+     * are unambiguously glyph/text-draw code (confirmed via
+     * `todo.md`'s 2026-07-24 PowerVR2-TA-vertex-submission follow-up).
+     * This API's own name is left as-is (FUN_8c047d4e itself still not
+     * directly re-examined this pass), but it almost certainly belongs
+     * to the same counter-widget struct, not a separate FX-emitter
+     * concept. */
     asb_pop_int(s);
 }
 
-static void api_067(asb_script_t *s)   /* [ 67] FUN_8c0222ac  set_fx_emitter_slot_int_field (tentative) */
+static void api_067(asb_script_t *s)   /* [ 67] FUN_8c0222ac  draw_int_to_counter_widget(value, slot) */
 {
-    /* DC: pops 1 int + 1 table-index int, forwards to FUN_8c048376 on
-     * the same `0xc38`-stride FX-emitter-slot table as API[61]-[66]
-     * above (see `API[66]`/`init_fx_emitter_slot`'s writeup). All 47
-     * real corpus call sites are in the single dead-setup path of
-     * `CONSOLE.ASB` (`todo.md`'s "found a real dev debug-console
-     * overlay" row) -- generic table machinery, not console-specific.
-     * Ground-truthed via FUN_8c0222ac. Pop the 2 values (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 int (value) + 1 int (table-index slot), resolves the
+     * slot's `0xc38`-stride counter-widget struct (base confirmed
+     * `0x8c209820`, same table as API[61]/`init_counter_widget`) and
+     * calls FUN_8c048376(widget, value, 1) — **not a field setter**,
+     * a real draw call: FUN_8c048376 walks `value` digit-by-digit
+     * (handling a leading `-` and fixed-width zero/space padding via
+     * the widget's own `+0xc18`/`+0xc20` fields) and calls
+     * FUN_8c048178(widget, glyph_char) per digit, which builds a
+     * screen-space quad and submits it to real PowerVR2 hardware via
+     * `FUN_8c010744` (the shared TA vertex-submission primitive, see
+     * `todo.md`'s 2026-07-24 follow-up under the Backdrop/`.abd`
+     * thread). I.e. this API renders `value` as on-screen digits into
+     * counter-widget `slot`, immediately, in software — not a data
+     * update consumed later by some other renderer. All 47 real corpus
+     * call sites are in the single dead-setup path of `CONSOLE.ASB`
+     * (`todo.md`'s "found a real dev debug-console overlay" row),
+     * consistent with this being the live-value draw call for that
+     * overlay's 50 numeric stat labels (`DRAWN TRI`, `FPS`, etc.).
+     * Un-tentativized and relabeled from "set_fx_emitter_slot_int_field"
+     * — that framing was a wrong guess (no such field exists; the
+     * callee draws text). Pop the 2 values (previous stub popped
+     * nothing — same bug class as API[397] etc.). */
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_068(asb_script_t *s)   /* [ 68] FUN_8c0222f0  set_counter_widget_field_c(value, slot) (tentative) */
+static void api_068(asb_script_t *s)   /* [ 68] FUN_8c0222f0  draw_float_to_counter_widget(value, slot) */
 {
-    /* DC: pops 1 float + 1 int (table index), forwards them to
-     * FUN_8c0484a0 on the same 0xc38-stride table as API[61]-[67].
-     * Ground-truthed via FUN_8c0222f0. Pop the 2 values (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+    /* DC: pops 1 float (value) + 1 int (table-index slot), forwards
+     * to FUN_8c0484a0(value, widget) on the same 0xc38-stride
+     * counter-widget table as API[61]/[67]. Also a real draw call, not
+     * a field setter: FUN_8c0484a0 splits `value` into integer and
+     * fractional parts (using the widget's own `+0xc1c` decimal-place
+     * count) and calls FUN_8c048376 twice (integer part, then
+     * fractional part) with a literal `.` glyph between them — i.e.
+     * renders `value` as "123.45"-style text via the same glyph-quad/
+     * PowerVR2-TA chain as API[67] above. Relabeled from
+     * "set_counter_widget_field_c" (the "counter widget" half of the
+     * old name was already correct; "field_c" undersold it — it's the
+     * float-draw entry point, sibling to API[67]'s integer-draw).
+     * Ground-truthed via FUN_8c0222f0/FUN_8c0484a0. Pop the 2 values
+     * (previous stub popped nothing — same bug class as API[397]
+     * etc.). */
     asb_pop_float(s);
     asb_pop_int(s);
 }
 
-static void api_069(asb_script_t *s)   /* [ 69] FUN_8c022334  set_fx_emitter_slot_name_field (tentative) */
+static void api_069(asb_script_t *s)   /* [ 69] FUN_8c022334  draw_string_to_counter_widget(text_ref, slot) */
 {
-    /* DC: pops 1 ref + 1 int (table index), forwards them to
-     * FUN_8c04854a on the same `0xc38`-stride FX-emitter-slot table as
-     * API[66]-[68] above. Same `CONSOLE.ASB`-dead-code-only usage
-     * pattern as API[67] above (47 real corpus call sites, all in that
-     * one script's unreachable setup path). Ground-truthed via
-     * FUN_8c022334. Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* DC: pops 1 ref (string) + 1 int (table-index slot), forwards to
+     * FUN_8c04854a(widget, string) on the same `0xc38`-stride counter-
+     * widget table as API[61]/[67]/[68]. A real draw call: FUN_8c04854a
+     * is a plain per-character loop calling FUN_8c048178(widget, *c)
+     * for each byte of the string until the NUL terminator — i.e.
+     * renders arbitrary text (not just numbers) into the widget via
+     * the same glyph-quad/PowerVR2-TA chain as API[67]/[68]. Same
+     * `CONSOLE.ASB`-dead-code-only usage pattern as API[67] above (47
+     * real corpus call sites, all in that one script's unreachable
+     * setup path) — plausibly the draw call for the overlay's non-
+     * numeric labels/units. Relabeled from
+     * "set_fx_emitter_slot_name_field" — that framing was a wrong
+     * guess (no such field exists; the callee draws text, same
+     * correction as API[67]). Ground-truthed via
+     * FUN_8c022334/FUN_8c04854a. Pop the 2 values (previous stub
+     * popped nothing — same bug class as API[397] etc.). */
     asb_pop_ref(s);
     asb_pop_int(s);
 }
 
-static void api_070(asb_script_t *s)   /* [ 70] FUN_8c022378  reset_counter_widget_slot(slot) (tentative) */
+static void api_070(asb_script_t *s)   /* [ 70] FUN_8c022378  reset_counter_widget_slot(slot) */
 {
     /* DC: pops 1 int (table index), forwards it to FUN_8c047ff0 on the
-     * same 0xc38-stride table as API[68]/[69] above. Ground-truthed via
-     * FUN_8c022378. Pop the value (previous stub popped nothing — same
-     * bug class as API[397] etc.). */
+     * same 0xc38-stride counter-widget table as API[67]-[69] above.
+     * Ground-truthed via FUN_8c022378/FUN_8c047ff0: zeroes the widget's
+     * live glyph/character count (`DAT_8c151c80 = 0`) and rebuilds its
+     * PowerVR2 polygon header (ISP/TSP/TCW control words for the font
+     * material) — i.e. clears the widget's drawn text and re-primes its
+     * hardware draw state, ready for a fresh API[67]/[68]/[69] call.
+     * Un-tentativized (label was already correct). Pop the value
+     * (previous stub popped nothing — same bug class as API[397]
+     * etc.). */
     asb_pop_int(s);
 }
 

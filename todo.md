@@ -1424,3 +1424,43 @@ The old label came from the pop shape alone. `FUN_8c0212aa` forwards its 2 refs 
 - **`API[50]` load_named_resource** (66 scripts) — previously did nothing. The role argument tracks *what* is loaded, not where: role 3 is always a Jack body model (154 of 221 calls), 4 the bike, 5/6/93 the racing OSD widgets. Applying a body model to the player is left to `API[24]`/equip_outfit, which already owns it.
 
 Verified in `S22_GS`: resources now resolve across three different archives in one run — `assets/HERO/OBJECT/JACK/JACK.AOB`, `assets/ENEMIES/OBJECT/ENEMIES/BALDBIKER.AOB`, `assets/S22_GS/OBJECT/CRATE/CRATESMALL.AOB`.
+
+---
+
+## 2026-07-25 (4) — Whole-game regression sweep of the VM header fix
+
+The file-layout fix changes the executed instruction stream of **every** script in the game. Five hand-picked archives were not evidence that nothing broke, so this is the proper check: all 32 level archives, 15 s each, against a baseline that is the current tree with **only `src/asb_vm.c` reverted** to `616a62c`. New reusable tooling: `tools/regression_sweep.sh` + `tools/regression_sweep.py`.
+
+**A first attempt at this was invalid and is worth recording.** Building the baseline from a bare `git worktree` at `616a62c` produced a binary that found *no AHF archives at all* — the archive search paths live in `src/ahf_manager.c`, which carries uncommitted user work, so the committed version cannot locate the dump. Every "before" run therefore failed identically, and the comparison showed a fake 63→N regression on every single archive. Reverting one file inside a copy of the working tree is both the valid experiment and the tighter one: it isolates the single change.
+
+### Result
+
+```
+ TOTAL error lines        baseline 5620  ->  current 5456
+ distinct signatures fixed: 128            new: 5
+ fixed, by subsystem: {asb: 88, ahf: 40}
+```
+
+Every level archive (10–30) improved. Indices 0–9 and 31 are unchanged because those archives carry no level scripts. **No archive got worse in signature terms except by newly reaching further into its own script.**
+
+The 40 `ahf` signatures are the clearest illustration of the old bug's shape: the port was trying to *open archives named from corrupted strings* — `AHFDATA_HQ\.AHF`, `AHFDATA_Jack Wade.AHF`, `AHFDATA__AS.AHF`, `AHFDATA_N.AHF`. All gone.
+
+### Stack underflows: 29 distinct sites → 5
+
+This is the most useful single number. Before, underflows were scattered across `_MALL_STAIRS`, `_SHOP`, `_SF`, `_SEWER`, `S48_HQ_*` and most of their `_AS` twins, in three different forms (`API[N]`, `API[-1]`, `INT_SUB`). The pre-existing `S27_HQ_1_AS.ASB` underflow recorded earlier in this file is also gone.
+
+What remains is narrow and named — a concrete follow-up rather than a vague worry:
+
+```
+S37_39_MALL_BAS.ASB   (API[464])
+S37_39_MALL_GAR.ASB   (API[464])
+S37_39_MALL_MF.ASB    (API[464])
+S37_39_MALL_SF.ASB    (API[464])
+S37_39_MALL_SEWER.ASB (API[461])
+```
+
+`API[464]`'s own call site is well-formed (`ADDR_B 'Mall\' ; ADDR_B 'E3_Mall_Garage_AI' ; CALL_API 464`, exactly the 2 refs it pops), so the stack is already short on arrival — something earlier in those scripts over-pops, most likely across the `YIELD` immediately preceding. Not chased further here.
+
+### The 5 new signatures are not regressions
+
+Besides the `API[464]` underflow above: `[asb] registry[N]: 'TerroristN' = N` is a newly-*working* entity registration (the name used to be garbage), and `Shot.PVR` / `Shot_gun.PVR` / `DesertEagle.PVR` appear only in S22_GS — weapon setup that the script never previously reached, now asking for textures that are not in the open archive. Newly-reachable code, not breakage.

@@ -1,0 +1,60 @@
+#!/bin/bash
+# Run every level archive through two builds and record each run's stderr,
+# so a change with a wide blast radius can be checked against the whole game
+# instead of the two or three levels that happen to be convenient.
+#
+# Built for the ASB VM file-layout fix (commit 196aedc), which changed the
+# executed instruction stream of every script in the game -- five hand-picked
+# archives were not enough evidence that nothing had broken.
+#
+# Usage:
+#   tools/regression_sweep.sh <baseline-ref> [outdir]
+#
+# <baseline-ref> is a git ref (or a path to a file) for the ONE file you want
+# reverted in the baseline build. The baseline is otherwise a copy of the
+# current working tree -- including uncommitted work -- because building a
+# bare checkout of an old commit does not necessarily produce a runnable
+# binary here (the archive search paths live in a file that is often dirty).
+# That is also the right experiment: it isolates the single change.
+#
+#   tools/regression_sweep.sh 616a62c:src/asb_vm.c
+#
+# Then compare with tools/regression_sweep.py <outdir>.
+set -e
+
+REVERT="${1:?usage: regression_sweep.sh <ref:path> [outdir]}"
+OUT="${2:-/tmp/hh_sweep}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+FILE="${REVERT#*:}"
+
+rm -rf "$OUT"
+mkdir -p "$OUT/logs" "$OUT/baseline" "$OUT/current"
+
+echo "[sweep] staging baseline (reverting $FILE to ${REVERT%%:*})"
+rsync -a --exclude='.git' --exclude='assets' --exclude='*.o' \
+      --exclude='headhunter' --exclude='aob_viewer' "$ROOT/" "$OUT/baseline/"
+git -C "$ROOT" show "$REVERT" > "$OUT/baseline/$FILE"
+ln -sfn "$ROOT/assets" "$OUT/baseline/assets"
+make -C "$OUT/baseline" -j"$(nproc)" headhunter > "$OUT/baseline_build.log" 2>&1
+
+echo "[sweep] staging current"
+make -C "$ROOT" -j"$(nproc)" headhunter > "$OUT/current_build.log" 2>&1
+cp "$ROOT/headhunter" "$OUT/current/"
+ln -sfn "$ROOT/assets" "$OUT/current/assets"
+
+# ../dump_v2 relative to each run directory, matching ahf_manager.c's search.
+ln -sfn "$(cd "$ROOT/.." && pwd)/dump_v2" "$OUT/dump_v2"
+
+N=$(grep -c '^\s*"[A-Z0-9_]*\.AHF"' "$ROOT/src/game_main.c")
+echo "[sweep] $N archives x 2 builds, 15s each (~$((N * 30 / 60)) min)"
+
+for variant in baseline current; do
+  cd "$OUT/$variant"
+  for i in $(seq 0 $((N - 1))); do
+    printf 'window_width=640\nwindow_height=480\nfov_degrees=60.00\nvsync=0\nahf_index=%d\nstarting_scene=1\nlanguage=0\n' "$i" > headhunter.cfg
+    timeout 15 ./headhunter > "$OUT/logs/${variant}_${i}.log" 2>&1 || true
+  done
+done
+
+echo "[sweep] done -> $OUT/logs"
+echo "[sweep] compare: python3 tools/regression_sweep.py $OUT"

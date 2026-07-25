@@ -1360,3 +1360,34 @@ registry[0]: '\' = 0
 Plus the entire `set_actionpoint_field: invalid index` spam disappeared. Smoke-tested across archives 0/12/18/24/25 — no crashes, no stack over/underflows, no `bad magic`/`truncated`. **Caveat**: this changes the executed instruction stream of every script in the game. Anything previously tuned against the shifted stream may behave differently; nothing regressed in the levels tested, but the blast radius is the whole ASB surface and that is worth knowing.
 
 Also added: a decoded-PCM cache in `positional_audio.c` keyed by ADP path. With 527 `API[376]` call sites and scripts re-arming emitters on every room re-entry, decoding per call would stall frames.
+
+---
+
+## 2026-07-25 (2) — The in-game radar HUD now draws, from the game's own sprites
+
+`API[412]`/`[416]`/`[419]`/`[420]`/`[421]` were the second-widest unwired cluster after the sound emitters: 66–78 corpus scripts each, i.e. essentially every level sets the radar up. All five were no-ops.
+
+**What made this implementable now** is that `FUN_8c0b2310` (behind `API[412]`) is unusually explicit: it builds six 2D sprite widgets through `FUN_8c09934a` — the already-identified 2D widget builder — from the string literals `radar_jack`, `hud_radar_jam`, `radar_scan`, `hud_radar_text`, `radar_target`, `radar_location`. All six ship as real per-level assets under `TEXTURE\HUD\`. So the radar is a composite of shipped sprites, not procedural drawing, and `src/hud_radar.c` uses those same sprites.
+
+The other four APIs supply the rest, and the corpus pins them down exactly. `ANGELA_F1.ASB` calls:
+
+```
+CALL_API 412                              init
+PUSH_INT 4 ; CALL_API 419                 mode
+PUSH_FLT 462 35 128 128 0.05 ; CALL_API 421   rect + world scale
+PUSH_INT 0x60000000 0xC1... (x5) ; CALL_API 420   five ARGB colours
+PUSH_INT 1 ; CALL_API 416                 state
+```
+
+`(462, 35, 128, 128)` is a 128×128 panel at the top right of the DC's 640×480 screen, and `0.05` is world→radar scale (≈2560 world units across, right for a gas-station-sized level). The colours are ARGB — confirmed independently by `FUN_8c0b1434`, the radar's own per-level reset, which hardcodes `0x6030a030`/`0xc0ff9000`/`0xc0a0e8a0` as defaults.
+
+**Two real bugs found while getting it on screen:**
+
+1. **2D sprites come out mirrored.** The shared PVR decoder applies the twiddle/rotation that 3D sampling expects, which leaves a 2D sprite flipped horizontally — `HUD_RADAR_TEXT` rendered as `REGNAD GNINRAW`. `src/font2d.c` already worked around this by flipping decoded pixels; here it is done in the texture coordinates instead, which is equivalent and avoids a second copy of every sprite. **Anything else that draws a PVR as a 2D sprite will hit this too.**
+2. **These sprites need additive blending.** `RADAR_SCAN`, `HUD_RADAR_TEXT` and `RADAR_TARGET` are RGB555 with no alpha channel at all — art on a black field. Blended normally the black is opaque; blended additively it reads as transparent, which is plainly the intent. `RADAR_JACK` is ARGB4444 and blends normally. The per-sprite choice is made from `pvr_has_alpha()` at load time rather than hardcoded.
+
+Also added `kmyAddOverlayHook()` alongside the existing single-slot `kmySetOverlayHook()` — `src/ui_text.c` already held that slot, and a second setter call would have silently displaced it.
+
+**Explicitly approximate, and flagged in-code**: the per-sprite composition rules live in `FUN_8c0b1888`'s neighbours and were not decompiled. Placement here is the obvious reading — scan grain filling the panel, jack blip centred and rotated to the player's heading, non-static objects plotted by world offset, `hud_radar_text` shown under the panel when the script sets a non-zero state. Which state value selects `hud_radar_text` versus `hud_radar_jam` is **not** known; both are drawn together rather than guessing.
+
+Verified by in-game capture in `S22_GS` (4/6 sprites present in that archive — `RADAR_LOCATION` and `HUD_RADAR_JAM` ship only with some levels): dark panel, player blip with its view cone at centre, a live contact blip, and the `DANGER` overlay, all reading right-way-round.

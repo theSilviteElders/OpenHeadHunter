@@ -18,6 +18,7 @@
 #include "ui_text.h"
 #include "locale.h"
 #include "positional_audio.h"
+#include "hud_radar.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8932,6 +8933,14 @@ static void api_412(asb_script_t *s)   /* [412] FUN_8c027e74  init_hud_radar */
      * batch 2" find). No HUD/radar system exists on this port, so
      * there's nothing to spawn — correct empty shape already. */
     (void)s;
+
+    /* 2026-07-25: wired. FUN_8c0b2310 builds its six widgets from the
+     * string literals `radar_jack`/`hud_radar_jam`/`radar_scan`/
+     * `hud_radar_text`/`radar_target`/`radar_location`, all of which ship
+     * as real per-level `TEXTURE\HUD\*.PVR` assets -- so the radar is a
+     * composite of shipped sprites and this port uses the same ones. See
+     * src/hud_radar.c for what is and is not faithful. */
+    hud_radar_init();
 }
 
 static void api_413(asb_script_t *s)   /* [413] FUN_8c027e8c  register_enemy_job */
@@ -8990,7 +8999,7 @@ static void api_416(asb_script_t *s)   /* [416] FUN_8c027efc  set_radar_state_fi
      * radar-blip-pool writeup. No radar HUD exists on this port, so
      * pop the value to keep the stack balanced (previous stub already
      * did this correctly -- label-only fix). */
-    asb_pop_int(s);
+    hud_radar_set_state(asb_pop_int(s));   /* 2026-07-25: wired */
 }
 
 static void api_417(asb_script_t *s)   /* [417] FUN_8c027f24  add_radar_blip (tentative) */
@@ -9055,7 +9064,7 @@ static void api_419(asb_script_t *s)   /* [419] FUN_8c027f74  set_radar_state_fi
      * radar-HUD writeup (`todo.md`'s "HUD" row) for the full cluster.
      * No radar HUD exists on this port, so pop shape was already
      * correct (label-only fix). */
-    asb_pop_int(s);
+    hud_radar_set_mode(asb_pop_int(s));    /* 2026-07-25: wired */
 }
 
 static void api_420(asb_script_t *s)   /* [420] FUN_8c027f9c  set_radar_colors (tentative) */
@@ -9076,7 +9085,14 @@ static void api_420(asb_script_t *s)   /* [420] FUN_8c027f9c  set_radar_colors (
      * No radar HUD exists on this port, so pop shape was already
      * correct (label-only fix). See API[421] below for a sibling radar
      * parameter setter. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* 2026-07-25: wired. Pops are LIFO, so the first pop is the last
+     * pushed. ANGELA_F1.ASB pushes five packed colours. */
+    unsigned int c4 = (unsigned int)asb_pop_int(s);
+    unsigned int c3 = (unsigned int)asb_pop_int(s);
+    unsigned int c2 = (unsigned int)asb_pop_int(s);
+    unsigned int c1 = (unsigned int)asb_pop_int(s);
+    unsigned int c0 = (unsigned int)asb_pop_int(s);
+    hud_radar_set_colors(c0, c1, c2, c3, c4);
 }
 
 static void api_421(asb_script_t *s)   /* [421] FUN_8c027ff0  set_radar_display_params (tentative) */
@@ -9095,11 +9111,16 @@ static void api_421(asb_script_t *s)   /* [421] FUN_8c027ff0  set_radar_display_
      * truthed via FUN_8c027ff0/FUN_8c0b1888; see API[412]'s radar-HUD
      * writeup for the full cluster. No radar HUD exists on this port,
      * so pop shape was already correct (label-only fix). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
+    /* 2026-07-25: wired. ANGELA_F1.ASB calls this as
+     * (462, 35, 128, 128, 0.05) -- a 128x128 panel at the top right of the
+     * DC's 640x480 screen plus a world->radar scale, which is the only
+     * reading of those five numbers that is self-consistent. */
+    float scale = asb_pop_float(s);
+    float h     = asb_pop_float(s);
+    float w     = asb_pop_float(s);
+    float y     = asb_pop_float(s);
+    float x     = asb_pop_float(s);
+    hud_radar_set_params(x, y, w, h, scale);
 }
 
 static void api_422(asb_script_t *s)   /* [422] FUN_8c028050  add_radar_named_target (tentative) */

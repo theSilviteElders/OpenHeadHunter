@@ -742,6 +742,19 @@ void kmySetOverlayHook(void (*hook)(void))
     g_overlay_hook = hook;
 }
 
+#define KMY_MAX_EXTRA_OVERLAYS 8
+static void (*g_extra_overlay_hooks[KMY_MAX_EXTRA_OVERLAYS])(void);
+static int    g_extra_overlay_count = 0;
+
+void kmyAddOverlayHook(void (*hook)(void))
+{
+    if (!hook) return;
+    for (int i = 0; i < g_extra_overlay_count; i++)
+        if (g_extra_overlay_hooks[i] == hook) return;
+    if (g_extra_overlay_count >= KMY_MAX_EXTRA_OVERLAYS) return;
+    g_extra_overlay_hooks[g_extra_overlay_count++] = hook;
+}
+
 int kmyGetFPS(void)            { return fps_current; }
 int kmyGetDrawCallCount(void)  { return g_stat_draw_calls; }
 int kmyGetTriCount(void)       { return g_stat_tri_count; }
@@ -915,6 +928,7 @@ int kmRender(int flip)
     // User-defined post-render hook (e.g. debug overlays)
     if (g_post_render_hook) g_post_render_hook();
     if (g_overlay_hook)     g_overlay_hook();
+    for (int i = 0; i < g_extra_overlay_count; i++) g_extra_overlay_hooks[i]();
 
     SDL_GL_SwapWindow(window);
     frame_count++;

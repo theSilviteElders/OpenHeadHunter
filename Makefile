@@ -34,6 +34,7 @@ SRC_OBJS = \
     src/asw_loader.o \
     src/aoa_loader.o \
     src/cani_loader.o \
+    src/font2d.o \
     src/act_loader.o \
     src/apt_loader.o \
     src/agd_loader.o \
@@ -52,7 +53,7 @@ AOB_VIEWER_OBJS := \
 
 .PHONY: all clean
 
-all: headhunter aob_viewer pvr_to_ppm
+all: headhunter aob_viewer pvr_to_ppm font_preview
 
 headhunter: $(SDK_OBJS) $(SRC_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -61,6 +62,9 @@ aob_viewer: $(AOB_VIEWER_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 pvr_to_ppm: tools/pvr_to_ppm.o sdk/impl/pvr_texture.o
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
+font_preview: tools/font_preview.o src/font2d.o sdk/impl/pvr_texture.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 SDK_HEADERS := $(wildcard sdk/include/*.h)
@@ -80,5 +84,8 @@ $(AOB_VIEWER_DIR)/%.o: $(AOB_VIEWER_DIR)/%.c $(AOB_VIEWER_HEADERS)
 tools/pvr_to_ppm.o: tools/pvr_to_ppm.c $(SDK_HEADERS)
 	$(CC) $(CFLAGS) -Isdk/include -c -o $@ $<
 
+tools/font_preview.o: tools/font_preview.c $(SRC_HEADERS) $(SDK_HEADERS)
+	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
+
 clean:
-	rm -f headhunter aob_viewer pvr_to_ppm $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS) tools/pvr_to_ppm.o
+	rm -f headhunter aob_viewer pvr_to_ppm font_preview $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS) tools/pvr_to_ppm.o tools/font_preview.o

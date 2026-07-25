@@ -1291,3 +1291,72 @@ The first player-visible feature to come out of this project's ASB reverse engin
 **One deliberate divergence, flagged in-code**: `API[351]` is **not modal here**. The DC runs a full blocking mode-10 loop that takes over input until dismissed; this port has no equivalent mode-switch, and inventing one would mean guessing how it interacts with the script VM's yield semantics — a script expecting to resume after the box closes could be left stalled or running. The text is visible and correct, it just does not pause the game.
 
 **Not attributable to this work**: `S27_HQ_1_AS.ASB` reports one `[asb] stack underflow (API[-1])`. Verified pre-existing by extracting all 619 API bodies from `HEAD` and from the working copy and confirming **zero** pop/push count changes — it is the already-documented per-script-stack architectural gap.
+
+---
+
+## 2026-07-25 — The sound-emitter family is real, and it exposed a VM header bug
+
+**Two findings, one dependent on the other.** Started as "wire the biggest unwired subsystem"; `API[376]` alone has 527 corpus call sites across 162 scripts, the widest usage of any unimplemented API in the whole table.
+
+### 1. `API[368]` is NOT `spawn_npc_at` — Phase 4's open conflict is closed
+
+Phase 4 recorded a standoff: the Ghidra trail said "sound emitter", the PC-side code said "spawn an NPC at (x,y,z)", and the spawn code *empirically produced sane enemy placement*, so it was left alone. Four independent lines of evidence now settle it:
+
+1. `FUN_8c0275d8` → `FUN_8c0d4294` writes the identical field set, into the same `0x5c`-stride table, via the same allocation cursor (`_DAT_8c2c1898`) as `API[370]`/`FUN_8c0d468a` — and `API[376]`/`[377]`, already labelled emitters, write the same fields into the same table from a second cursor (`_DAT_8c2c18a0`, a 32-slot scan — not 16 as previously recorded).
+2. The table's type byte (+0x3e) is selected by `(arg6 == 0 && arg7 == 0) ? (arg8 ? 10 : 9) : (arg8 ? 1 : 2)` — two radii deciding 2D vs 3D plus a loop flag. There is no NPC field anywhere in the body.
+3. The corpus argument shapes are unambiguous. `DSO_BARREL.ASB` passes its own object position plus `(1.0, 2000, 5000, 0, 0)`; `LEILA_OFFICE_AS.ASB` passes literal world coordinates plus `(0.35, 200, 500, 1, 0)`. Gain, inner radius, outer radius.
+4. Every call site's first argument comes from `CALL_API 366` applied to a string ref, and the heaviest users are the per-level `*_AS.ASB` — the already-identified "ambient sound" script category.
+
+**Point 3 also explains why the wrong code looked right**: arguments 2/3/4 really are world coordinates. They are where the *sound* is, not where an enemy is — so enemies placed from them landed in sensible spots because those are sensible spots. Removing the spawn path costs nothing visible: enemies in S22_GS still spawn, from the PPF profile path (`3 NPC(s) placed from PPF profiles`).
+
+Full family now wired to OpenAL via new handle-based calls in `src/positional_audio.c`:
+
+| API | Role | Notes |
+|-----|------|-------|
+| 366 / 367 | get-or-create name registry | Both are string registries on DC (`FUN_8c02c58e` 0x84-stride, `FUN_8c0d4c06` 0x40-stride). `API[366]`'s object-lookup path on this port is **kept** and the registry added on its previous `-1` fall-through — other implemented APIs consume its result as an object handle and nothing was ground-truthed about which call sites want which. |
+| 368 / 370 | 3D emitter, returns handle | 370 additionally stores a follow-target pointer at +0x4c; follow behaviour not reproduced (no per-frame emitter tick exists yet). |
+| 371 / 372 | 2D emitter, returns handle | Both radii always 0 in the corpus → DC type bytes 9/10. 371 takes its id from `API[366]`, 372 from `API[367]`. |
+| 376 | 3D one-shot, no handle | **Pop order was wrong**: the DC pops six floats then the int; the old body popped the int first. Stack stayed balanced, every value went to the wrong slot. |
+| 377 | 2D one-shot | Middle float's target field is not distinguished in the decompile — popped and left unused rather than guessed at. |
+| 369 / 375 | stop / free | `FUN_8c0d4a32` vs `FUN_8c0d4b9c` — a real stop-vs-release split. |
+
+Verified end-to-end against `S22_GS_AS.ASB`: `Environment\Coke_Loop` → `(24156, 625, 14925, gain 1.0, ref 150, max 300, loop 1)` in the script disassembly, and byte-identically in the runtime log, with the ADP resolved and playing.
+
+### 2. `src/asb_vm.c` still used the old, wrong 16-byte header — fixed
+
+Wiring the emitters surfaced it: sound names arrived truncated at the front by an arbitrary amount (`Gasstation\CarLift_Loop` as `ation\CarLift_Loop`). Root cause is the *same* file-layout bug `tools/inspect_asb.py` was fixed for and which was never carried over to the C VM. Real layout, re-validated byte-exact against all 297 corpus scripts (zero leftover bytes on every one, max jump-table count 13):
+
+```
+u32 magic; u32 instr_count; [instr_count x {u32 op, u32 arg}]
+u32 data1_size; [data1_size]; u32 data2_size; [data2_size]
+u8  jumptable_count; [jumptable_count x {u32 event_type, u32 instr_index}]
+```
+
+Three consequences, all now gone:
+
+- `instr_buf` started at real instruction **1**, so every script silently skipped its own instruction 0 and read 8 bytes past the end of the instruction array as a bogus trailing instruction.
+- The u32 length prefixes were never skipped and **data2's own prefix was never read at all**, so `frame_b` pointed into the middle of the string block. Every string ref any script pushed came out corrupted.
+- `jtable_count` was read as a u32 from offset 12 (really instruction 0's operand) rather than the **u8** it is. This also corrects the earlier note claiming the count is a u32 with 387–469 entries — that was an artefact of the same bug.
+
+The `- 1` in the jump-target arithmetic was **not** a 1-based-index convention: it exactly cancelled the instruction-0 shift, which is why jumps kept working while instruction 0 was being skipped. Both are removed together.
+
+`script_class` keeps its value (the u32 at offset 8) so `game_main.c`'s `script_class == 36` DSO test is untouched — but it is now documented for what it is: the **opcode of instruction 0**, and 36 is `0x24`/`EVENT_ARG`, which DSO object scripts happen to open with. A working heuristic, not the header field it was thought to be.
+
+**This fix is much wider than the audio work.** Same level, before → after:
+
+```
+register_room_trigger_grid: grid[0] '' not found
+  -> grid[0] <- 'GasStation\GASSTATION_MAP' (295 nodes)
+load_collision_resource: loaded 'tation\'
+  -> loaded 'Gasstation\E2_Gasstation_col'
+load_actionpoint_zone_resource: 'Jack' not found
+  -> loaded 'GasStation\E2_GASSTATION_AI' (450 nodes, 784 polys, 870 points)
+load_actionpoint_resource: 'onJack\' not found
+  -> loaded 'ActionPoints\Gasstation' (48 entries, 31 zone lists)
+registry[0]: '\' = 0
+  -> registry[0]: 'Biker01' = 0
+```
+
+Plus the entire `set_actionpoint_field: invalid index` spam disappeared. Smoke-tested across archives 0/12/18/24/25 — no crashes, no stack over/underflows, no `bad magic`/`truncated`. **Caveat**: this changes the executed instruction stream of every script in the game. Anything previously tuned against the shifted stream may behave differently; nothing regressed in the levels tested, but the blast radius is the whole ASB surface and that is worth knowing.
+
+Also added: a decoded-PCM cache in `positional_audio.c` keyed by ADP path. With 527 `API[376]` call sites and scripts re-arming emitters on every room re-entry, decoding per call would stall frames.

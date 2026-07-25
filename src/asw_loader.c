@@ -2063,11 +2063,25 @@ done:
     return objects_created;
 }
 
+/* Archive entry path of the .ASW most recently loaded, for callers that
+ * need to know which scene is actually up -- see asb_api.c's API[56],
+ * where a script names the .ASW it expects and that has to be compared
+ * against the one the level scene auto-loaded. */
+static char g_asw_current_path[512];
+
+const char *asw_current_path(void)
+{
+    return g_asw_current_path[0] ? g_asw_current_path : NULL;
+}
+
 int asw_load_to_global(const char *path)
 {
     ObjectManager *mgr = objman_get_global();
     if (!mgr) return -1;
-    return asw_load(path, mgr);
+    int n = asw_load(path, mgr);
+    if (n > 0 && path)
+        snprintf(g_asw_current_path, sizeof(g_asw_current_path), "%s", path);
+    return n;
 }
 
 static int g_show_collision = 0;

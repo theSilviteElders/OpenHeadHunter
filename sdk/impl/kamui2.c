@@ -318,6 +318,12 @@ static int g_active_ctx = CTX_LIST;
 // Post-render hook — called after render_contexts() in kmRender, before swap
 static void (*g_post_render_hook)(void) = NULL;
 
+/* Second, independent per-frame hook, drawn right after g_post_render_hook.
+ * Exists because that slot is a single pointer already claimed by
+ * src/game_main.c's browser/level hooks; a UI overlay living in its own
+ * module needs somewhere to draw from without editing that file. */
+static void (*g_overlay_hook)(void) = NULL;
+
 // Depth fog state (matches PVR hardware fog; applied to all 3D contexts)
 static int   g_fog_enabled  = 0;
 static float g_fog_density  = 0.005f;
@@ -731,6 +737,11 @@ void kmySetPostRenderHook(void (*hook)(void))
     g_post_render_hook = hook;
 }
 
+void kmySetOverlayHook(void (*hook)(void))
+{
+    g_overlay_hook = hook;
+}
+
 int kmyGetFPS(void)            { return fps_current; }
 int kmyGetDrawCallCount(void)  { return g_stat_draw_calls; }
 int kmyGetTriCount(void)       { return g_stat_tri_count; }
@@ -903,6 +914,7 @@ int kmRender(int flip)
 
     // User-defined post-render hook (e.g. debug overlays)
     if (g_post_render_hook) g_post_render_hook();
+    if (g_overlay_hook)     g_overlay_hook();
 
     SDL_GL_SwapWindow(window);
     frame_count++;

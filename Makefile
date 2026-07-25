@@ -35,6 +35,8 @@ SRC_OBJS = \
     src/aoa_loader.o \
     src/cani_loader.o \
     src/font2d.o \
+    src/locale.o \
+    src/ui_text.o \
     src/act_loader.o \
     src/apt_loader.o \
     src/agd_loader.o \

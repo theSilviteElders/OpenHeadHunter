@@ -56,6 +56,18 @@ static const char FONT2D_CS_ESTILE[] =
     "abcdefghijklmnopqrstuvwxyz" /* 70-95 */
     ;
 
+/* FONT_ESTILESMALL: 9 columns, and an ALL-CAPS atlas -- it has no lowercase
+ * glyphs at all, which is why anything mixed-case rendered through it comes
+ * out nearly empty. 'A' lands at slot 23. */
+static const char FONT2D_CS_ESTILESMALL[] =
+    "123456789"                  /* 0-8   */
+    "0,.'!`"                     /* 9-14  */
+    A1                           /* 15    currency-like glyph, not ASCII */
+    "\"("                        /* 16-17 */
+    ")?-+:"                      /* 18-22 */
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ" /* 23-48 */
+    ;
+
 /* FONT_MENU: same order as FONT_ESTILE but without the trailing '"', so
  * 'A' lands at slot 28. (Its 11-column grid is unrelated -- column count and
  * charset are independent properties.) */
@@ -94,7 +106,7 @@ static const char FONT2D_CS_BIG[] =
 
 static const struct { const char *name; const char *charset; } FONT2D_TABLE[] = {
     { "FONT_ESTILE",      FONT2D_CS_ESTILE   },
-    { "FONT_ESTILESMALL", FONT2D_CS_ESTILE   },
+    { "FONT_ESTILESMALL", FONT2D_CS_ESTILESMALL },
     { "FONT_MENU",        FONT2D_CS_MENU     },
     { "FONT_LOCATION",    FONT2D_CS_LOCATION },
     { "FONT_BIG",         FONT2D_CS_BIG      },

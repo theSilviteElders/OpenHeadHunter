@@ -15,6 +15,8 @@
 #include "act_loader.h"
 #include "apt_loader.h"
 #include "cani_loader.h"
+#include "ui_text.h"
+#include "locale.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +36,49 @@
 static int g_asb_game_state = 0;
 
 int asb_get_game_state(void) { return g_asb_game_state; }
+
+/* ------------------------------------------------------------------ */
+/* Lazy UI-text / locale bring-up                                      */
+/* ------------------------------------------------------------------ */
+
+/* The natural place to initialise the text overlay and load the level's
+ * locale table is level setup in src/game_main.c -- which carries
+ * long-running uncommitted user changes and must not be modified. Doing it
+ * lazily from the first API that needs text has the same effect and keeps
+ * the whole feature inside files that are safe to touch.
+ *
+ * Re-runs whenever the open archive changes, since the locale table is
+ * per-level (the DC rebuilds &DAT_8c14b658 from "Locale\<level>.csv" on
+ * every level load). Font loading inside ui_text_init() is idempotent. */
+static void asb_ensure_ui_text(void)
+{
+    static char last_archive[128] = "";
+    const char *cur = game_ahf_get_name();
+    if (!cur) return;
+
+    ui_text_init();
+
+    if (strcmp(cur, last_archive) == 0) return;
+    snprintf(last_archive, sizeof(last_archive), "%s", cur);
+
+    /* Try the archive's own name first (the per-level convention), then the
+     * 3 global tables, which is where most shared UI strings live. */
+    char base[128];
+    snprintf(base, sizeof(base), "%s", cur);
+    char *dot = strrchr(base, '.');
+    if (dot) *dot = '\0';
+    const char *slash = strrchr(base, '/');
+    const char *name  = slash ? slash + 1 : base;
+
+    /* Per-level table first so its keys win, then the shared tables. */
+    locale_clear();
+    int loaded = 0;
+    if (locale_load_from_ahf(name) > 0) loaded = 1;
+    if (locale_load_from_ahf("STRING_COLLECTION") > 0) loaded = 1;
+    if (locale_load_from_ahf("INVENTORY") > 0) loaded = 1;
+    if (!loaded)
+        fprintf(stderr, "[asb] no locale table found for archive '%s'\n", cur);
+}
 
 /* ------------------------------------------------------------------ */
 /* Camera auto-tracking target (API[150] sets, API[151] blends)        */
@@ -5265,7 +5310,16 @@ static void api_237(asb_script_t *s)   /* [237] FUN_8c0260f4  show_localized_dia
      * on this port, so pop the ref to keep the stack balanced (previous
      * stub popped nothing -- same bug class as API[397] etc.).
      * Ground-truthed via FUN_8c0260f4/FUN_8c07afd0/FUN_8c08e9b2. */
-    asb_pop_ref(s);
+    /* 2026-07-25: IMPLEMENTED. The per-level locale table is loaded by
+     * `locale_load_from_ahf()` and `ui_text` owns the staged line plus the
+     * per-frame draw, matching the DC's split between this "stage a line"
+     * call and the separate renderer FUN_8c08e9b2 gated on API[559]'s flag.
+     * An unknown key renders as the key itself, exactly as on the DC --
+     * note that looks correct in English, because a locale record's first
+     * field is both its key and its English text. */
+    const char *key = (const char *)asb_pop_ref(s);
+    asb_ensure_ui_text();
+    ui_text_set_subtitle(key);
 }
 
 static void api_238(asb_script_t *s)   /* [238] FUN_8c0250f8  load_lightmap */
@@ -7522,8 +7576,23 @@ static void api_351(asb_script_t *s)   /* [351] FUN_8c0272f4  show_modal_message
      * both refs to keep the stack balanced (previous stub already did
      * this correctly -- label-only fix). Ground-truthed via
      * FUN_8c0272f4/FUN_8c0a8600/FUN_8c07afd0/FUN_8c04efe0. */
-    asb_pop_ref(s);
-    asb_pop_ref(s);
+    /* 2026-07-25: IMPLEMENTED, with one deliberate divergence. The 2nd
+     * popped ref is the key the DC looks up in the locale table (the 1st
+     * value's exact role was never individually confirmed -- it is treated
+     * here as an optional title/speaker key, which is the reading its
+     * corpus-consistent 0xc-byte frame spacing suggests). Escape sequences
+     * (\n, \t, \\) are expanded exactly where the DC expands them.
+     *
+     * NOT MODAL: the DC runs a full blocking mode-10 loop that takes over
+     * input until dismissed. This port has no such mode-switch mechanism,
+     * and inventing one would mean guessing how it interacts with the
+     * script VM's yield semantics -- a script expecting to resume after the
+     * box closes could be left stalled or running. Showing the text
+     * non-blockingly is the honest subset. See ui_text.c. */
+    const char *body  = (const char *)asb_pop_ref(s);
+    const char *title = (const char *)asb_pop_ref(s);
+    asb_ensure_ui_text();
+    ui_text_show_message_box(title, body);
 }
 
 static void api_352(asb_script_t *s)   /* [352] FUN_8c027324  show_modal_message_box_with_panel (tentative) */
@@ -11489,7 +11558,11 @@ static void api_559(asb_script_t *s)   /* [559] FUN_8c029f00  set_subtitle_displ
      * show_localized_dialogue_line above. Ground-truthed via
      * FUN_8c029f00/FUN_8c08ed46. No subtitle-rendering system exists on
      * this port; pop shape was already correct (no bug to fix). */
-    asb_pop_int(s);
+    /* 2026-07-25: IMPLEMENTED -- drives ui_text's subtitle gate, the direct
+     * equivalent of the DC's master flag. The "No subtitle-rendering system
+     * exists on this port" note above is retracted. */
+    asb_ensure_ui_text();
+    ui_text_set_subtitles_enabled(asb_pop_int(s));
 }
 
 static void api_560(asb_script_t *s)   /* [560] FUN_8c029f1e  show_intermission_screen -- was mislabeled "audio_3d_op" */

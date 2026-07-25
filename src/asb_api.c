@@ -36,6 +36,17 @@ static int g_asb_game_state = 0;
 int asb_get_game_state(void) { return g_asb_game_state; }
 
 /* ------------------------------------------------------------------ */
+/* Camera auto-tracking target (API[150] sets, API[151] blends)        */
+/* ------------------------------------------------------------------ */
+
+/* Mirrors the DC's DAT_8c14885c/_860/_864 global trio: API[150] stashes a
+ * world-space point here, API[151] eases the active camera's look-at target
+ * toward it. Kept separate from Camera itself because it is script state,
+ * not camera state -- it outlives any particular camera. */
+static float g_cam_track_target[3] = { 0.0f, 0.0f, 0.0f };
+static int   g_cam_track_valid     = 0;
+
+/* ------------------------------------------------------------------ */
 /* Resource / ammo inventory (API[309]-[313], [615])                   */
 /* ------------------------------------------------------------------ */
 
@@ -3488,11 +3499,21 @@ static void api_150(asb_script_t *s)   /* [150] set_camera_track_target (tentati
      * corpus call sites, e.g. LICENCE_A04.ASB (bike-race license test
      * scripts) -- fits a scripted camera-follow-target setup for a
      * driving test course. Ground-truthed via FUN_8c023ad8/FUN_8c037d68/
-     * FUN_8c0339e4; see API[151] below for the shared cluster. No such
-     * camera-tracking system exists on this port, so pop the 3 values to
-     * keep the stack balanced (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+     * FUN_8c0339e4; see API[151] below for the shared cluster.
+     *
+     * 2026-07-25: IMPLEMENTED, and the previous "No such camera-tracking
+     * system exists on this port" note is retracted -- the port's Camera
+     * has always had a look-at `target[]` for API[151] to ease toward.
+     * Pop order is z, y, x, the LIFO convention every other multi-float
+     * API in this file follows. The point is only stashed here; API[151]
+     * is what actually moves the camera, exactly as on the DC. */
+    float z = asb_pop_float(s);
+    float y = asb_pop_float(s);
+    float x = asb_pop_float(s);
+    g_cam_track_target[0] = x;
+    g_cam_track_target[1] = y;
+    g_cam_track_target[2] = z;
+    g_cam_track_valid     = 1;
 }
 
 static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (tentative) — FUN_8c023b18 -> FUN_8c0339e4 */
@@ -3516,7 +3537,28 @@ static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (te
      * FUN_8c0339e4. No such camera-tracking system exists on this port,
      * so pop the value (previous stub popped nothing — same bug class
      * as API[397] etc.). */
-    asb_pop_float(s);
+    /* 2026-07-25: IMPLEMENTED as the blend half of the pair. The DC
+     * smooths its camera's +0x118/+0x11c toward the target API[150]
+     * stashed; this port's Camera is a plain look-at, so the equivalent
+     * is to ease `target[]` toward the stashed point.
+     *
+     * The DC scales the popped rate by a fixed constant (DAT_8c023b44)
+     * that was not read out, and its blend is magnitude-threshold-gated
+     * across two branches that were not decoded. So the rate is used
+     * directly as a per-call blend factor, clamped to [0,1] -- the same
+     * shape of easing, not a claim to reproduce the DC's exact curve.
+     * Does nothing until API[150] has actually set a target, so a stray
+     * call cannot drag the camera to the origin. */
+    float rate = asb_pop_float(s);
+
+    if (!g_cam_track_valid) return;
+    Camera *cam = camera_get_active();
+    if (!cam) return;
+
+    if (rate < 0.0f) rate = 0.0f;
+    if (rate > 1.0f) rate = 1.0f;
+    for (int i = 0; i < 3; i++)
+        cam->target[i] += (g_cam_track_target[i] - cam->target[i]) * rate;
 }
 
 static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50  init_object_ground_shadow_quad */
@@ -6932,8 +6974,25 @@ static void api_324(asb_script_t *s)   /* [324] FUN_8c026e64  noop_324 (confirme
     (void)s;
 }
 
-static void api_325(asb_script_t *s)   /* [325] FUN_8c026e6e  set_object_state */
+static void api_325(asb_script_t *s)   /* [325] FUN_8c026e6e  set_indexed_record_field_0(index, value) -- was mislabeled "set_object_state" */
 {
+    /* CORRECTED 2026-07-25. The old name "set_object_state" was an
+     * unverified guess and is wrong: this does not touch a GameObject at
+     * all. `FUN_8c026e6e` pops 2 ints and calls `FUN_8c08fad0(value,
+     * index)`, whose entire body is
+     *     *(u32 *)(&DAT_8c14db04 + index * 0x80) = value;
+     * i.e. a store into field 0 of a fixed 0x80-stride record table --
+     * a different table from the object manager, the object-type
+     * descriptor table (`_DAT_8c24dab8`) and the resource tables. What
+     * that table holds was not traced. 60 real corpus call sites across
+     * only 7 scripts, a concentration that fits per-level bookkeeping
+     * rather than a general per-object setter.
+     *
+     * Found while working the `tools/wiring_inventory.py` HAVE list: the
+     * tool had classified this as implementable *because of its wrong
+     * name*, which is a useful reminder that the inventory inherits the
+     * accuracy of the labels it reads. Label-only fix; pop shape was
+     * already correct. Not implementable -- no such table exists here. */
     asb_pop_int(s);
     asb_pop_int(s);
 }

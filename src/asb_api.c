@@ -14,6 +14,7 @@
 #include "kamui2.h"
 #include "act_loader.h"
 #include "apt_loader.h"
+#include "cani_loader.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +34,27 @@
 static int g_asb_game_state = 0;
 
 int asb_get_game_state(void) { return g_asb_game_state; }
+
+/* ------------------------------------------------------------------ */
+/* Scripted camera-path registry (API[497]/load_camera_animation)      */
+/* ------------------------------------------------------------------ */
+
+/* The DC hard-errors past 0x31 loaded camera clips (FUN_8c037828); keeping
+ * the same cap means a script that depends on hitting the limit behaves the
+ * same way here. */
+#define CANI_REGISTRY_MAX 0x31
+
+static CaniPath g_cani_paths[CANI_REGISTRY_MAX];
+static char     g_cani_names[CANI_REGISTRY_MAX][64];
+static int      g_cani_count = 0;
+
+const CaniPath *asb_get_camera_path(int handle)
+{
+    if (handle < 0 || handle >= g_cani_count) return NULL;
+    return &g_cani_paths[handle];
+}
+
+int asb_camera_path_count(void) { return g_cani_count; }
 
 /* ------------------------------------------------------------------ */
 /* Player object tracking (set by level_reload_scripts, read by API[14]) */
@@ -10134,11 +10156,82 @@ static void api_497(asb_script_t *s)   /* [497] FUN_8c028f54  load_camera_animat
      * 45 real `.AOA` assets exist under HEADHUNTER\CAMERAANIMATION\,
      * but they use a completely different `CANI`-tagged sibling format
      * from character `.AOA` clips (dense Vec3-pair keyframes, not the
-     * RLE `ANGL` scheme) — see docs/formats.md. No scripted-camera-path
-     * system exists on this port, so pop the ref and push a 0 sentinel
-     * (previous stub did neither — same bug class as API[397] etc.). */
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+     * RLE `ANGL` scheme) — see docs/formats.md.
+     *
+     * 2026-07-25 update: IMPLEMENTED. The format is now parsed for real by
+     * `src/cani_loader.c` (validated 41/41 byte-exact against every real
+     * `CAMERAANIMATION` asset), so the previous "No scripted-camera-path
+     * system exists on this port" claim no longer holds. This resolves the
+     * path by name out of the current AHF archive — the same suffix-match
+     * lookup `api_088` uses, since the DC's exact on-disc path prefix isn't
+     * confirmed — parses it, and returns a real handle into a small
+     * registry. Playback itself is a separate step (`cani_play_start()`);
+     * the DC's own trigger for it has not been traced, and is most likely
+     * the `.ACM` cutscene sequencer rather than another ASB API, so nothing
+     * here starts a shot on its own.
+     *
+     * Handle convention matches the DC: it pushes the pre-increment load
+     * count, i.e. handles start at 0 and rise. The DC hard-errors past 49
+     * loaded clips; this keeps the same cap so a script that relies on the
+     * limit behaves the same way. */
+    const char *name = (const char *)asb_pop_ref(s);
+
+    if (!name || !*name) { asb_push_int(s, -1); return; }
+    if (g_cani_count >= CANI_REGISTRY_MAX) {
+        fprintf(stderr, "[asb] load_camera_animation: registry full (%d), '%s' dropped\n",
+                CANI_REGISTRY_MAX, name);
+        asb_push_int(s, -1);
+        return;
+    }
+
+    /* Already loaded? Return the existing handle rather than re-parsing —
+     * several scripts load the same establishing shot repeatedly. */
+    for (int i = 0; i < g_cani_count; i++) {
+        if (strcasecmp(g_cani_names[i], name) == 0) { asb_push_int(s, i); return; }
+    }
+
+    char want[256];
+    snprintf(want, sizeof(want), "%s.aoa", name);
+    const char *found = NULL;
+    int n = game_ahf_entry_count();
+    int wlen = (int)strlen(want);
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) { found = p; break; }
+    }
+    if (!found) {
+        fprintf(stderr, "[asb] load_camera_animation: '%s' not in current AHF\n", want);
+        asb_push_int(s, -1);
+        return;
+    }
+
+    if (!game_ahf_find_entry(found)) {
+        fprintf(stderr, "[asb] load_camera_animation: '%s' unreadable\n", found);
+        asb_push_int(s, -1);
+        return;
+    }
+    const void *data = game_ahf_entry_data();
+    int         size = game_ahf_entry_size();
+    if (!data || size <= 0) {
+        fprintf(stderr, "[asb] load_camera_animation: '%s' empty\n", found);
+        asb_push_int(s, -1);
+        return;
+    }
+
+    int handle = g_cani_count;
+    int ret = cani_parse_memory((const uint8_t *)data, size, found, &g_cani_paths[handle]);
+    if (ret != 0) {
+        fprintf(stderr, "[asb] load_camera_animation: parse of '%s' failed (%d)\n", found, ret);
+        asb_push_int(s, -1);
+        return;
+    }
+    snprintf(g_cani_names[handle], sizeof(g_cani_names[handle]), "%s", name);
+    g_cani_count++;
+    fprintf(stderr, "[asb] load_camera_animation: '%s' -> handle %d (%d blocks)\n",
+            name, handle, g_cani_paths[handle].block_count);
+    asb_push_int(s, handle);
 }
 
 static void api_498(asb_script_t *s)   /* [498] FUN_8c028f88  set_global_8c1488d0 (tentative, low confidence) */

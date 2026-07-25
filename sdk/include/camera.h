@@ -90,6 +90,20 @@ void  camera_look_at(Camera *cam, const float pos[3], const float target[3], con
 void  camera_set_perspective(Camera *cam, float fov_y, float aspect, float near_clip, float far_clip);
 void  camera_update(Camera *cam, float dt);
 void  camera_apply(Camera *cam);
+/* Per-frame driver hook for CAMERA_CINEMATIC.
+ *
+ * `camera_update` calls this (when installed) at the start of its
+ * CAMERA_CINEMATIC case; if the hook returns non-zero it has fully placed
+ * the camera and the built-in placeholder orbit is skipped for that frame.
+ *
+ * This exists so a scripted camera-path player can live in src/ (where the
+ * file formats are parsed) and still be driven every frame, without
+ * sdk/impl having to include a src/ header — the dependency would point the
+ * wrong way — and without needing a new call site in the main loop.
+ * `src/cani_loader.c` installs it when a `.AOA`/CANI path starts playing. */
+typedef int (*CameraPathHook)(Camera *cam, float dt);
+void  camera_set_path_hook(CameraPathHook hook);
+
 void  camera_orbit(Camera *cam, float dyaw, float dpitch);
 void  camera_dolly(Camera *cam, float delta);
 void  camera_pan(Camera *cam, float dx, float dz);

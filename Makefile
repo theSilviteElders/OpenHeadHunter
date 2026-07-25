@@ -33,6 +33,7 @@ SRC_OBJS = \
     src/object.o \
     src/asw_loader.o \
     src/aoa_loader.o \
+    src/cani_loader.o \
     src/act_loader.o \
     src/apt_loader.o \
     src/agd_loader.o \

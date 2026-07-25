@@ -989,12 +989,39 @@ static void api_018(asb_script_t *s)   /* [ 18] FUN_8c02164c  set_object_positio
      * about the function's general purpose). 57 real corpus call
      * sites across 49 scripts. Ground-truthed via FUN_8c02164c/
      * FUN_8c011130; see API[17] above for the shared position-field
-     * writeup. No such object-transform system exists on this port,
-     * so pop shape was already correct (label-only fix). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * writeup.
+     *
+     * 2026-07-25 update: IMPLEMENTED, and the previous closing claim
+     * here ("No such object-transform system exists on this port, so
+     * pop shape was already correct (label-only fix)") is RETRACTED —
+     * it was already false when written. `API[17]`/`get_object_position`
+     * directly above reads `obj->pos[0..2]` for these exact same 3 DC
+     * offsets, so the write counterpart was always implementable; this
+     * API just kept discarding all 4 popped values. Found by
+     * `tools/wiring_inventory.py`, which ranks stubs by corpus usage
+     * *filtered to those whose subsystem actually exists here* —
+     * a getter being implemented while its setter twin stays a no-op
+     * is exactly the asymmetry that tool was written to surface.
+     *
+     * Pop order is Z, Y, X, handle, identical to API[17]'s and read
+     * straight off the decompile: `FUN_8c02164c` makes 3 sequential
+     * `FUN_8c0dc178` (pop float) calls filling a 12-byte stack vec3
+     * from its *last* word backwards (`-0xc`, then `-0x10`, then
+     * `-0x14`), then one `FUN_8c0dc150` (pop int) for the handle, and
+     * hands the buffer to `FUN_8c011130` as `param_2[0..2]` = X, Y, Z.
+     * So push order is `(handle, x, y, z)` and LIFO pop order is
+     * `z, y, x, handle`. */
+    float z      = asb_pop_float(s);
+    float y      = asb_pop_float(s);
+    float x      = asb_pop_float(s);
+    int   handle = asb_pop_int(s);
+
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) {
+        obj->pos[0] = x;
+        obj->pos[1] = y;
+        obj->pos[2] = z;
+    }
 }
 
 static void api_019(asb_script_t *s)   /* [ 19] FUN_8c0216ec  set_object_orientation_basis (tentative) */
@@ -5468,10 +5495,38 @@ static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0  set_player_heading
      * angle without moving or affecting pitch/roll — a scripted "make
      * the player face this direction" call, plausible for cutscene/
      * dialogue setup beats. Ground-truthed via FUN_8c025cc0/
-     * FUN_8c09acc8. No player transform exists on this port to write
-     * into, so pop the value to keep the stack balanced (previous stub
-     * already did this correctly — label-only fix). */
-    asb_pop_float(s);
+     * FUN_8c09acc8.
+     *
+     * 2026-07-25 update: IMPLEMENTED, and the previous closing claim
+     * ("No player transform exists on this port to write into") is
+     * RETRACTED — `asb_get_player_slot()` has tracked the player's
+     * objman slot since the API[14]/API[241] possess-as-player work,
+     * and `GameObject.rot[1]` is this port's yaw. Surfaced by
+     * `tools/wiring_inventory.py`.
+     *
+     * Two things had to line up to make this safe, and both check out:
+     *
+     * 1. UNIT. The DC scales by `DAT_8c025cf8` into BAMS and converts
+     *    back to radians inside `FUN_8c09acc8`; the script-visible unit
+     *    is what matters here, and scanning every one of the 12 real
+     *    corpus call sites for the pushed literal gives 270, 97, 71, 0,
+     *    -80 — a clean degrees range, not radians (0..6.28) and not raw
+     *    BAMS (0..65536). So: degrees, converted here directly to
+     *    radians, skipping the DC's BAMS round-trip entirely.
+     *
+     * 2. HANDEDNESS. Substituting rot[0]=rot[2]=0 into `object.c`'s own
+     *    transform build (the `cy`/`sy` block) leaves `row0=[cy,0,-sy]`,
+     *    `row1=[0,1,0]`, `row2=[sy,0,cy]` — matching the DC's
+     *    `row0=[cos,0,-sin]`/`row1=[0,1,0]`/`row2=[sin,0,cos]` term for
+     *    term, so a positive angle turns the same way in both. No sign
+     *    flip needed; had this not matched, the port would have silently
+     *    faced scripted actors backwards. */
+    float angle_deg = asb_pop_float(s);
+
+    GameObject *player = asb_resolve_obj(asb_get_player_slot());
+    if (player) {
+        player->rot[1] = angle_deg * (float)M_PI / 180.0f;
+    }
 }
 
 static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c  set_player_visible_flag (tentative) */
@@ -8369,12 +8424,48 @@ static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  play_named_animati
      * the direct script-facing counterpart to `API[242]`'s preloading
      * work and the confirmed `.AIA` playback format. 104 real corpus
      * call sites across 36 scripts. Ground-truthed via FUN_8c027d10/
-     * FUN_8c0ca314/FUN_8c0cace2. No such per-object animation-slot
-     * system exists on this port, so pop shape was already correct
-     * (label-only fix). See API[409] below for the matching stop/
-     * blend-out call. */
-    asb_pop_ref(s);
-    asb_pop_int(s);
+     * FUN_8c0ca314/FUN_8c0cace2. See API[409] below for the matching
+     * stop/blend-out call.
+     *
+     * 2026-07-25 update: IMPLEMENTED, and the previous closing claim
+     * ("No such per-object animation-slot system exists on this port")
+     * is RETRACTED. It does exist, just in a flattened form: each
+     * `GameObject` carries one `AoaAnim` whose `clips[]` array is
+     * populated by `obj_append_anim_clip()`, and `aoa_append_clip_from_
+     * path()` names each appended clip after its file's basename,
+     * uppercased. That makes the DC's by-name slot scan
+     * (`FUN_8c0ca314`, comparing each slot's linked resource name)
+     * directly expressible as a case-insensitive walk over
+     * `obj->anim->clips[i].name` — the two systems differ in storage
+     * layout, not in the lookup key. Surfaced by
+     * `tools/wiring_inventory.py`.
+     *
+     * Deliberate divergence: the DC additionally sets up a quadratic
+     * ease-in blend factor (`slot+0x68`/`+0x6c`) on start. This port
+     * has its own crossfade path (`obj_blend_to_clip()`,
+     * `blend_prev_clip`/`blend_alpha` in `object.h`), but its exact
+     * curve was never matched against the DC's, so this uses the plain
+     * `obj_play_anim`-style hard start (frame 0, playing) — equivalent
+     * to the DC's `slot+0x54 = 0` init, minus the blend-in. Getting the
+     * clip to actually play is the part 104 call sites were waiting on;
+     * matching the ease-in curve is cosmetic and can follow later. */
+    const char *name   = (const char *)asb_pop_ref(s);
+    int         handle = asb_pop_int(s);
+
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj || !name || !*name || !obj->anim || obj->anim->clip_count <= 0)
+        return;
+
+    for (int i = 0; i < obj->anim->clip_count; i++) {
+        if (strcasecmp(obj->anim->clips[i].name, name) != 0) continue;
+        obj->anim_clip    = i;
+        obj->anim_time    = 0.0f;
+        obj->anim_playing = 1;
+        return;
+    }
+    /* Not an error worth spamming: an object legitimately only carries the
+     * clips its own AHF archive supplied, and scripts are shared across
+     * characters that don't all have the same animation set. */
 }
 
 static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c  stop_named_animation_clip (tentative) */
@@ -8392,10 +8483,34 @@ static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c  stop_named_animati
      * to API[408]'s play call. 91 real corpus call sites across 31
      * scripts. Ground-truthed via FUN_8c027d8c/FUN_8c0ca314/
      * FUN_8c0cada8; see API[408] above for the shared clip-slot-array
-     * writeup. No such per-object animation-slot system exists on
-     * this port, so pop shape was already correct (label-only fix). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
+     * writeup.
+     *
+     * 2026-07-25 update: IMPLEMENTED alongside API[408]; the previous
+     * "no such system exists on this port" claim is RETRACTED for the
+     * same reason given there.
+     *
+     * Deliberate divergence, and a real behavioural difference worth
+     * being explicit about: the DC does NOT hard-stop. It computes a
+     * fade-out start position from the clip's own overlap/fade fields
+     * (`+0x7c`/`+0x80`/`+0x120`) and *advances* the frame counter to at
+     * least that point, letting the clip play out its own tail. This
+     * port's `AoaClip` has no equivalent of those 3 fields parsed (see
+     * `aoa_loader.h` — the format work covered ANGL/POSI/POS2/HGT_, not
+     * a fade-overlap channel), so there is nothing to compute a tail
+     * position from. Stopping playback outright is the closest
+     * available behaviour; it will cut a blend-out short rather than
+     * play it. Guarded to only affect the clip actually named, so a
+     * stop call for some other clip can't halt an unrelated one. */
+    const char *name   = (const char *)asb_pop_ref(s);
+    int         handle = asb_pop_int(s);
+
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj || !name || !*name || !obj->anim || obj->anim->clip_count <= 0)
+        return;
+    if (obj->anim_clip < 0 || obj->anim_clip >= obj->anim->clip_count)
+        return;
+    if (strcasecmp(obj->anim->clips[obj->anim_clip].name, name) == 0)
+        obj->anim_playing = 0;
 }
 
 static void api_410(asb_script_t *s)   /* [410] FUN_8c027df4  engage_wheel_physics */

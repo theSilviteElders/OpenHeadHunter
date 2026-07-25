@@ -168,6 +168,12 @@ void kmySetPostRenderHook(void (*hook)(void));
  * without that file having to know about it. */
 void kmySetOverlayHook(void (*hook)(void));
 
+/* Additional overlay hooks, run in registration order after the one above.
+ * Use this rather than kmySetOverlayHook when a second 2D module needs to
+ * draw -- the setter is a single slot and would silently displace whoever
+ * claimed it first. Registering the same hook twice is a no-op. */
+void kmyAddOverlayHook(void (*hook)(void));
+
 // --- Debug / HUD text ---
 // Draws one printf-style line in screen pixels (top-left origin, matches
 // CTX_LIST's ortho convention) using a built-in 5x7 bitmap font. Uppercase

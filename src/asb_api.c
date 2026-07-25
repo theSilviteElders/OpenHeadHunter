@@ -36,6 +36,94 @@ static int g_asb_game_state = 0;
 int asb_get_game_state(void) { return g_asb_game_state; }
 
 /* ------------------------------------------------------------------ */
+/* Resource / ammo inventory (API[309]-[313], [615])                   */
+/* ------------------------------------------------------------------ */
+
+/* The DC keeps resource counts in two tables that every API in this cluster
+ * shares (see API[311]/[312]/[313]'s writeups):
+ *
+ *   - a 5-entry "special resource" table at &DAT_8c15229c, 0x48 stride
+ *   - a general 256-entry {id, amount} table at _DAT_8c246340, kept DENSE:
+ *     consume_resource deletes an exhausted slot and compacts later entries
+ *     down over it, so linear scans stay contiguous
+ *
+ * This models both as one array plus a set of special IDs, which behaves
+ * identically for every operation the scripts actually perform (add, consume,
+ * query, cap-check) -- the split only matters for the DC's own memory layout.
+ *
+ * The 5 special IDs are ground-truthed: read directly out of 1ST_READ.BIN at
+ * file offset 0x14229c (vaddr 0x8c15229c - 0x8c010000 base), where each
+ * 0x48-byte entry starts with its resource id. They are 0x4F, 0x50, 0x52,
+ * 0x51, 0x53 in table order. Previously only 0x52 was known, from a
+ * single-pickup clamp mentioned in API[311]'s decompile.
+ *
+ * CAPS ARE NOT MODELLED. `get_resource_limit` reads a configured per-resource
+ * cap out of those same tables, but which of each entry's 0x48 bytes holds it
+ * was not established -- the remaining fields decode as floats and packed
+ * flags, and nothing pinned one down as the cap. Rather than invent a number,
+ * caps stay "unset" (ASB_RES_NO_CAP) and cap-dependent calls report no limit.
+ * That is the honest behaviour: it never wrongly blocks a pickup, and every
+ * place it matters says so in its own comment. */
+
+#define ASB_RES_MAX     256
+#define ASB_RES_NO_CAP  (-1)
+
+static const int ASB_RES_SPECIAL_IDS[5] = { 0x4F, 0x50, 0x52, 0x51, 0x53 };
+
+typedef struct {
+    int id;
+    int amount;
+    int cap;        /* ASB_RES_NO_CAP when unknown -- see above */
+} AsbResourceSlot;
+
+static AsbResourceSlot g_res[ASB_RES_MAX];
+static int             g_res_count = 0;
+
+static int asb_res_is_special(int id)
+{
+    for (int i = 0; i < 5; i++) if (ASB_RES_SPECIAL_IDS[i] == id) return 1;
+    return 0;
+}
+
+static AsbResourceSlot *asb_res_find(int id)
+{
+    for (int i = 0; i < g_res_count; i++)
+        if (g_res[i].id == id) return &g_res[i];
+    return NULL;
+}
+
+/* Find, or append a fresh slot. NULL only when the table is full. */
+static AsbResourceSlot *asb_res_find_or_add(int id)
+{
+    AsbResourceSlot *r = asb_res_find(id);
+    if (r) return r;
+    if (g_res_count >= ASB_RES_MAX) return NULL;
+    r = &g_res[g_res_count++];
+    r->id     = id;
+    r->amount = 0;
+    r->cap    = ASB_RES_NO_CAP;
+    return r;
+}
+
+/* Delete a slot and compact, mirroring the DC's own shift-down pass so the
+ * table stays dense for linear scans. */
+static void asb_res_erase(AsbResourceSlot *r)
+{
+    int idx = (int)(r - g_res);
+    if (idx < 0 || idx >= g_res_count) return;
+    for (int i = idx; i + 1 < g_res_count; i++) g_res[i] = g_res[i + 1];
+    g_res_count--;
+}
+
+int asb_resource_amount(int id)
+{
+    const AsbResourceSlot *r = asb_res_find(id);
+    return r ? r->amount : 0;
+}
+
+int asb_resource_count(void) { return g_res_count; }
+
+/* ------------------------------------------------------------------ */
 /* Scripted camera-path registry (API[497]/load_camera_animation)      */
 /* ------------------------------------------------------------------ */
 
@@ -6532,12 +6620,20 @@ static void api_309(asb_script_t *s)   /* [309] check_resource_limit(resource_id
      * API[397]/[399] stack-shape fixes), corrected here. 18 real corpus
      * call sites across 12 scripts, e.g. `ANGELA_F1_AS.ASB`. Ground-
      * truthed via FUN_8c026af4/FUN_8c08f980; see API[311] above for the
-     * shared table writeup. No resource-inventory system exists on this
-     * port, so pop the 2 values and push a 0 sentinel to match the
-     * corrected shape. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * shared table writeup.
+     *
+     * 2026-07-25: IMPLEMENTED. The DC returns `amount <= entry.cap`, and
+     * `0` when the id is not in the table at all. Caps are not modelled
+     * here (see API[313]), so an existing resource with no cap set answers
+     * 1 -- "yes, that amount fits". Note this deliberately differs from the
+     * DC for an ABSENT id, where the DC returns 0: keeping that would make
+     * every first-time pickup fail, since nothing pre-populates the table
+     * on this port the way the DC's ROM data does. */
+    int amount = asb_pop_int(s);
+    int res_id = asb_pop_int(s);
+    const AsbResourceSlot *r = asb_res_find(res_id);
+    if (r && r->cap != ASB_RES_NO_CAP) asb_push_int(s, amount <= r->cap ? 1 : 0);
+    else                               asb_push_int(s, 1);
 }
 
 static void api_310(asb_script_t *s)   /* [310] get_resource_starting_overflow(resource_id) (tentative) — FUN_8c026b30 -> FUN_8c08f886 */
@@ -6579,11 +6675,25 @@ static void api_311(asb_script_t *s)   /* [311] add_resource(resource_id, amount
      * (`API[310]`/`[313]`/`[319]`/`[615]`). Pushes 1 int (success).
      * Ground-truthed via FUN_8c026b64 -> FUN_8c08f2dc -> FUN_8c08f886/
      * FUN_8c08fbe6. Pop the 2 values and push a 0 sentinel (previous
-     * stub did neither — same bug class as API[397] etc.); no resource-
-     * inventory system exists on this port. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * stub did neither — same bug class as API[397] etc.).
+     *
+     * 2026-07-25: IMPLEMENTED against this port's own resource table (see
+     * the AsbResourceSlot block near the top of this file). The "no
+     * resource-inventory system exists on this port" note is retracted.
+     * The DC's single-pickup clamp is honoured only for the one case its
+     * decompile actually names (id 0x52 -> 30); the general per-id clamp
+     * table was not located, so other ids add their full amount. Pushes 1
+     * on success, 0 if the table is full. */
+    int amount = asb_pop_int(s);
+    int res_id = asb_pop_int(s);
+
+    if (res_id == 0x52 && amount > 30) amount = 30;
+
+    AsbResourceSlot *r = asb_res_find_or_add(res_id);
+    if (!r) { asb_push_int(s, 0); return; }
+    r->amount += amount;
+    if (r->cap != ASB_RES_NO_CAP && r->amount > r->cap) r->amount = r->cap;
+    asb_push_int(s, 1);
 }
 
 static void api_312(asb_script_t *s)   /* [312] consume_resource(resource_id, amount) -> success (tentative) — FUN_8c026ba0 -> FUN_8c08f460 */
@@ -6604,12 +6714,25 @@ static void api_312(asb_script_t *s)   /* [312] consume_resource(resource_id, am
      * 22 real corpus call sites concentrated in LEILA_OFFICE_AS.ASB (VR
      * training level) — fits resetting/depleting simulated ammo between
      * training exercises. Ground-truthed via FUN_8c026ba0/FUN_8c08f460;
-     * see API[311] above for the shared two-table system writeup. No
-     * resource-inventory system exists on this port, so pop the 2 values
-     * and push a 0 sentinel to match the corrected shape. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * see API[311] above for the shared two-table system writeup.
+     *
+     * 2026-07-25: IMPLEMENTED. Reproduces all three real behaviours from
+     * the decompile: `-=` the amount, delete the slot once it drops below
+     * 1, and treat `amount == -1` as an unconditional "wipe this resource
+     * type entirely" sentinel. Deletion goes through asb_res_erase(),
+     * which compacts later entries down exactly like the DC's own pass.
+     * Pushes 1 if the resource existed, 0 if there was nothing to take. */
+    int amount = asb_pop_int(s);
+    int res_id = asb_pop_int(s);
+
+    AsbResourceSlot *r = asb_res_find(res_id);
+    if (!r) { asb_push_int(s, 0); return; }
+
+    if (amount == -1) { asb_res_erase(r); asb_push_int(s, 1); return; }
+
+    r->amount -= amount;
+    if (r->amount < 1) asb_res_erase(r);
+    asb_push_int(s, 1);
 }
 
 static void api_313(asb_script_t *s)   /* [313] get_resource_limit(resource_id) -> max_amount — FUN_8c026bdc -> FUN_8c08f608 */
@@ -6625,11 +6748,19 @@ static void api_313(asb_script_t *s)   /* [313] get_resource_limit(resource_id) 
      * deep pass, batch 29" find) calls per-category as "threshold
      * lookups" — now confirmed as **the resource/ammo cap getter**,
      * completing that finding. Pushes the cap. Ground-truthed via
-     * FUN_8c026bdc -> FUN_8c08f608 -> FUN_8c08fbe6. Pop the value and
-     * push a 0 sentinel (previous stub did neither — same bug class as
-     * API[397] etc.); no resource-inventory system exists on this port. */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * FUN_8c026bdc -> FUN_8c08f608 -> FUN_8c08fbe6.
+     *
+     * 2026-07-25: the table now exists here (see AsbResourceSlot), but the
+     * CAP VALUE itself is still unknown -- which of each 0x48-byte entry's
+     * fields holds it was never established, and the surrounding fields
+     * decode as floats and packed flags. So this returns the slot's cap
+     * only when one has actually been set, and 0 otherwise, rather than
+     * inventing a limit. Callers that treat 0 as "no cap" therefore behave
+     * as if resources are unlimited, which is the safe direction: it can
+     * never wrongly refuse a pickup the player earned. */
+    int res_id = asb_pop_int(s);
+    const AsbResourceSlot *r = asb_res_find(res_id);
+    asb_push_int(s, (r && r->cap != ASB_RES_NO_CAP) ? r->cap : 0);
 }
 
 static void api_314(asb_script_t *s)   /* [314] register_object_type_slot(slot, obj_ref) (tentative) — FUN_8c026c0c -> FUN_8c08faf0 */
@@ -12694,9 +12825,17 @@ static void api_615(asb_script_t *s)   /* [615] recalc_resource_caps (tentative,
      * confidently named beyond that" caveat. 12 real corpus call sites,
      * e.g. LICENCE_A02.ASB. Ground-truthed via FUN_8c02af5c/
      * FUN_8c103034/FUN_8c08f608; see API[313] above for the shared cap-
-     * table system. No such resource system exists on this port, so
-     * correct empty shape already. */
+     * table system.
+     *
+     * 2026-07-25: IMPLEMENTED as the re-clamp pass it is: walk every slot
+     * and pull any amount that now exceeds its cap back down. With caps
+     * unmodelled (see API[313]) this is currently a no-op in practice, but
+     * it is the correct behaviour the moment a cap is ever set, and it
+     * takes no VM operands so the stack shape is unchanged. */
     (void)s;
+    for (int i = 0; i < g_res_count; i++)
+        if (g_res[i].cap != ASB_RES_NO_CAP && g_res[i].amount > g_res[i].cap)
+            g_res[i].amount = g_res[i].cap;
 }
 
 static void api_616(asb_script_t *s)   /* [616] FUN_8c02af7c  broadcast_alert_flag_all_enemies (tentative) */

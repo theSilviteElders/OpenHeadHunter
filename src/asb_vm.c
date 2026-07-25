@@ -118,23 +118,80 @@ asb_script_t *asb_script_load(const uint8_t *data, size_t size, const char *name
 {
     if (!data || size < 16) return NULL;
 
-    uint32_t magic, instr_count, data1_size, jtable_count;
-    memcpy(&magic,       data +  0, 4);
-    memcpy(&instr_count, data +  4, 4);
-    memcpy(&data1_size,  data +  8, 4);
-    memcpy(&jtable_count,data + 12, 4);
+    /* FILE LAYOUT -- CORRECTED 2026-07-25.
+     *
+     * The real sequential layout, ground-truthed against FUN_8c0ce51a (the
+     * DC loader) and byte-exact-validated against all 297 corpus scripts
+     * (zero leftover bytes on every one, max jump-table count 13):
+     *
+     *   u32 magic; u32 instr_count;
+     *   [instr_count x {u32 op, u32 arg}]
+     *   u32 data1_size; [data1_size bytes]
+     *   u32 data2_size; [data2_size bytes]
+     *   u8  jumptable_count; [jumptable_count x {u32 event_type, u32 instr_index}]
+     *
+     * This VM previously used a fixed 16-byte header instead -- the same bug
+     * `tools/inspect_asb.py` was fixed for and which was never carried over
+     * here. Consequences, all now gone:
+     *
+     *   - `instr_buf` started at real instruction 1, so every script silently
+     *     skipped its own instruction 0 and read 8 bytes past the end of the
+     *     instruction array as a bogus trailing instruction. (Jumps still
+     *     landed correctly, because the `- 1` in the target arithmetic
+     *     happened to cancel the shift out -- see below, those are now gone
+     *     too.)
+     *   - The u32 length prefixes were never skipped and data2's own prefix
+     *     was never read at all, so `frame_b` pointed into the middle of the
+     *     string block. Every string ref a script pushed came out truncated
+     *     at the front by an arbitrary amount ('Gasstation\CarLift_Loop'
+     *     arriving as 'ation\CarLift_Loop'), which is why resource lookups
+     *     across the whole API surface failed on names that plainly exist.
+     *   - `jtable_count` was read as a u32 from offset 12 (really
+     *     instruction 0's operand) rather than as the u8 it is. */
+    uint32_t magic, instr_count;
+    memcpy(&magic,       data + 0, 4);
+    memcpy(&instr_count, data + 4, 4);
 
     if (magic != ASB_MAGIC) {
         fprintf(stderr, "[asb] bad magic 0x%04x in '%s'\n", magic, name ? name : "?");
         return NULL;
     }
 
-    size_t instrs_sz  = (size_t)instr_count * 8;
-    size_t jtable_sz  = (size_t)jtable_count * 8;
-    size_t header_sz  = 16;
+    size_t header_sz = 8;
+    size_t instrs_sz = (size_t)instr_count * 8;
 
-    if (header_sz + instrs_sz + data1_size + jtable_sz > size) {
+    size_t pos = header_sz + instrs_sz;
+    if (pos + 4 > size) {
         fprintf(stderr, "[asb] truncated file '%s' (size=%zu)\n", name ? name : "?", size);
+        return NULL;
+    }
+    uint32_t data1_size;
+    memcpy(&data1_size, data + pos, 4);
+    pos += 4;
+    size_t data1_off = pos;
+    pos += data1_size;
+
+    if (pos + 4 > size) {
+        fprintf(stderr, "[asb] truncated file '%s' (size=%zu)\n", name ? name : "?", size);
+        return NULL;
+    }
+    uint32_t data2_size;
+    memcpy(&data2_size, data + pos, 4);
+    pos += 4;
+    size_t data2_off = pos;
+    pos += data2_size;
+
+    if (pos + 1 > size) {
+        fprintf(stderr, "[asb] truncated file '%s' (size=%zu)\n", name ? name : "?", size);
+        return NULL;
+    }
+    uint32_t jtable_count = data[pos];
+    pos += 1;
+    size_t jtable_off = pos;
+
+    if (jtable_off + (size_t)jtable_count * 8 > size) {
+        fprintf(stderr, "[asb] truncated jump table in '%s' (size=%zu)\n",
+                name ? name : "?", size);
         return NULL;
     }
 
@@ -148,7 +205,15 @@ asb_script_t *asb_script_load(const uint8_t *data, size_t size, const char *name
     s->raw_size = size;
 
     s->name         = name ? strdup(name) : NULL;
-    s->script_class = data1_size;   /* field2 doubles as script-class tag */
+    /* `script_class` is the u32 at offset 8. Under the old (wrong) header
+     * model that was believed to be a header "field2"; it is really the
+     * opcode of instruction 0. The value is unchanged either way, so the
+     * one consumer -- src/game_main.c's `script_class == 36` DSO test -- keeps
+     * working: 36 is 0x24, EVENT_ARG, and DSO object scripts do open with it.
+     * Kept as-is rather than renamed because game_main.c carries unrelated
+     * uncommitted work; the test is a valid heuristic, just not the field it
+     * was thought to be. */
+    s->script_class = instr_count > 0 ? *(const uint32_t *)(data + 8) : 0;
     s->instr_count  = instr_count;
     s->instr_buf    = s->raw_data + header_sz;
     s->data1_size   = data1_size;
@@ -171,13 +236,12 @@ asb_script_t *asb_script_load(const uint8_t *data, size_t size, const char *name
     s->frame_a = calloc(1, frame_a_sz);
     if (!s->frame_a) { free(s->raw_data); free(s->name); free(s); return NULL; }
     if (data1_size > 0)
-        memcpy(s->frame_a, s->raw_data + header_sz + instrs_sz, data1_size);
+        memcpy(s->frame_a, s->raw_data + data1_off, data1_size);
 
-    /* Frame B: data section starts right after frame_a pre-init block */
-    s->frame_b   = s->raw_data + header_sz + instrs_sz + data1_size;
+    /* Frame B: the data2 block (strings and runtime state). */
+    s->frame_b   = s->raw_data + data2_off;
 
-    /* Jump table: at the very end of the file */
-    s->jumptable = s->raw_data + size - jtable_sz;
+    s->jumptable = s->raw_data + jtable_off;
 
     /* PC starts at first instruction */
     s->pc     = s->instr_buf;
@@ -219,11 +283,15 @@ int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
         memcpy(&ev,  s->jumptable + i * 8,     4);
         memcpy(&idx, s->jumptable + i * 8 + 4, 4);
         if (ev == event_type) {
-            /* Jump table indices are 1-based (same convention as JMP/JMP_IF_Z
-               operands).  Subtract 1 to get 0-based instruction index.
+            /* Jump-table and JMP/JMP_IF_Z operands are 0-based instruction
+               indices. The `- 1` that used to be here was not a 1-based
+               convention -- it cancelled out `instr_buf` pointing at real
+               instruction 1 under the old header model, which is why jumps
+               kept working while instruction 0 was being skipped. Both are
+               fixed now, so the index is used directly.
                Handlers read event args via EVENT_ARG opcode (reads event_arg0
                stored in the script struct), so no pre-push is needed. */
-            s->pc         = s->instr_buf + (idx - 1) * 8;
+            s->pc         = s->instr_buf + idx * 8;
             s->active     = 1;
             s->event_arg1 = arg1;
             s->yielded    = 0;
@@ -310,14 +378,14 @@ void asb_script_execute(asb_script_t *s)
         }
 
         /* ---- Control flow ---- */
-        case 0x05: { /* JMP_IF_Z  (operand = 1-based target instruction index) */
+        case 0x05: { /* JMP_IF_Z  (operand = 0-based target instruction index) */
             int32_t cond = asb_pop_int(s);
             if (cond == 0)
-                s->pc = s->instr_buf + (size_t)(arg - 1) * 8 - 8; /* -8 before advance */
+                s->pc = s->instr_buf + (size_t)arg * 8 - 8; /* -8 before advance */
             break;
         }
-        case 0x06: /* JMP  (operand = 1-based target instruction index) */
-            s->pc = s->instr_buf + (size_t)(arg - 1) * 8 - 8; /* -8 before advance */
+        case 0x06: /* JMP  (operand = 0-based target instruction index) */
+            s->pc = s->instr_buf + (size_t)arg * 8 - 8; /* -8 before advance */
             break;
 
         /* ---- API call ---- */

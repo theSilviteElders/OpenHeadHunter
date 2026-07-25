@@ -17,6 +17,7 @@
 #include "cani_loader.h"
 #include "ui_text.h"
 #include "locale.h"
+#include "positional_audio.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,66 @@
 static int g_asb_game_state = 0;
 
 int asb_get_game_state(void) { return g_asb_game_state; }
+
+/* ------------------------------------------------------------------ */
+/* Named-sound registry (API[366] / API[367])                          */
+/* ------------------------------------------------------------------ */
+
+/* Both API[366] and API[367] are get-or-create string registries on the
+ * DC -- same algorithm, different tables:
+ *
+ *   API[366] -> FUN_8c02c58e: linear scan of a 0x84-stride name table
+ *               (count `DAT_8c14881c`), strcpy + bump on miss.
+ *   API[367] -> FUN_8c0d4c06: identical, over a 0x40-stride table
+ *               (count `_DAT_8c2c1890`), the `.SEQ` sequence registry.
+ *
+ * Both return the slot index either way, and that index is exactly what
+ * the sound-emitter family (API[368]/[370]/[371]/[372]/[376]/[377])
+ * takes as its first argument -- confirmed in the corpus, where every
+ * emitter call site is preceded by `ADDR_B <string> ; CALL_API 366|367`.
+ *
+ * IDs are offset by ASB_SND_ID_BASE so an emitter can tell a real sound
+ * id apart from the object-manager index API[366] also hands out on this
+ * port (see api_366 for why that path is kept). */
+#define ASB_SND_MAX      256
+#define ASB_SND_ID_BASE  0x5000
+
+static char g_snd_names[ASB_SND_MAX][64];
+static int  g_snd_count = 0;
+
+static int asb_sound_name_register(const char *name)
+{
+    if (!name || !*name) return -1;
+    for (int i = 0; i < g_snd_count; i++)
+        if (strcasecmp(g_snd_names[i], name) == 0) return ASB_SND_ID_BASE + i;
+    if (g_snd_count >= ASB_SND_MAX) return -1;
+    snprintf(g_snd_names[g_snd_count], sizeof(g_snd_names[0]), "%s", name);
+    return ASB_SND_ID_BASE + g_snd_count++;
+}
+
+static const char *asb_sound_name(int id)
+{
+    id -= ASB_SND_ID_BASE;
+    if (id < 0 || id >= g_snd_count) return NULL;
+    return g_snd_names[id];
+}
+
+/* Shared body for the six emitter-registration APIs. `world_space` maps
+ * the DC's type byte: both radii zero selects the non-positional modes
+ * (9/10), anything else the 3D modes (1/2). */
+static void asb_emitter_register(asb_script_t *s, int sound_id,
+                                 float x, float y, float z,
+                                 float gain, float ref_dist, float max_dist,
+                                 int loop)
+{
+    const char *name = asb_sound_name(sound_id);
+    if (!name) { asb_push_int(s, -1); return; }
+
+    int world = (ref_dist != 0.0f || max_dist != 0.0f);
+    int h = pos_audio_emitter_start(name, x, y, z, ref_dist, max_dist,
+                                    gain, loop, world);
+    asb_push_int(s, h);
+}
 
 /* ------------------------------------------------------------------ */
 /* Lazy UI-text / locale bring-up                                      */
@@ -7901,6 +7962,25 @@ static void api_366(asb_script_t *s)   /* [366] FUN_8c027570  get_id_from_ref */
             }
         }
     }
+
+    /* CORRECTED 2026-07-25. On the DC this is not an object lookup at all:
+     * FUN_8c027570 forwards straight to FUN_8c02c58e, a get-or-create
+     * string registry (linear scan of a 0x84-stride name table, strcpy +
+     * count bump on miss, slot index returned either way). The corpus
+     * confirms the usage -- `ADDR_B <string> ; CALL_API 366` immediately
+     * before a sound-emitter registration.
+     *
+     * The object-resolution paths above are kept rather than replaced:
+     * other implemented APIs on this port already consume API[366]'s
+     * result as an object handle, and nothing was ground-truthed about
+     * which of the two roles each of its call sites wants. Registering
+     * the name only on the previous fall-through (-1, i.e. "no object of
+     * that name") adds the real behaviour without disturbing any call
+     * site that currently works. */
+    if (valid) {
+        int snd = asb_sound_name_register(name);
+        if (snd >= 0) { asb_push_int(s, snd); return; }
+    }
     asb_push_int(s, -1);
 }
 
@@ -7925,128 +8005,63 @@ static void api_367(asb_script_t *s)   /* [367] FUN_8c0275a4  register_or_get_se
      * FUN_8c0275a4/FUN_8c0d4c06/FUN_8c0d5072/FUN_8c0d4c90. No such
      * `.SEQ` registry exists on this port, so pop the ref and push a
      * placeholder index (already the correct shape -- label-only
-     * fix). */
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+     * fix).
+     *
+     * 2026-07-25: now implemented as a real get-or-create name registry,
+     * shared with API[366] (see there). The `.SEQ` loader still does not
+     * exist, but the registry is what the sound-emitter family actually
+     * needs -- API[372]'s corpus call sites all take their id from here,
+     * and the previous constant `0` made every one of them refer to the
+     * same nonexistent sound. */
+    const char *name = (const char *)asb_pop_ref(s);
+    asb_push_int(s, name ? asb_sound_name_register(name) : -1);
 }
 
-static void api_368(asb_script_t *s)   /* [368] FUN_8c0275d8  spawn_npc_at */
+static void api_368(asb_script_t *s)   /* [368] FUN_8c0275d8  register_sound_emitter_world -- was mislabeled "spawn_npc_at" */
 {
-    /* Args (push order = left-to-right, so top of stack = last pushed):
-     *   npc_type_handle, x, y, z, scale, health, armor, flag1, flag2
-     * Pop LIFO: flag2 first, npc_type_handle last. */
-    int   flag2    = asb_pop_int(s);
-    int   flag1    = asb_pop_int(s);
-    float armor    = asb_pop_float(s);
-    float health   = asb_pop_float(s);
-    float scale    = asb_pop_float(s);
+    /* CORRECTED 2026-07-25 -- this was NOT an NPC spawn.
+     *
+     * todo.md Phase 4 recorded an unresolved conflict: the Ghidra trail
+     * said "sound emitter", the PC-side implementation said "spawn NPC at
+     * (x,y,z)" and empirically produced sane-looking enemy placement. Four
+     * independent lines of evidence now settle it as an emitter:
+     *
+     *  1. FUN_8c0275d8 -> FUN_8c0d4294 writes the identical field set,
+     *     into the same 0x5c-stride table, via the same allocation cursor
+     *     (`_DAT_8c2c1898`) as API[370]/FUN_8c0d468a -- and API[376]/[377]
+     *     (already labelled emitters) write the same fields from a second
+     *     cursor into the same table.
+     *  2. That table's type byte (+0x3e) is chosen by
+     *     `(arg6 == 0 && arg7 == 0) ? (arg8 ? 10 : 9) : (arg8 ? 1 : 2)`,
+     *     i.e. two radii deciding 2D vs 3D playback plus a loop flag --
+     *     an emitter descriptor, with no NPC field anywhere in the body.
+     *  3. The corpus argument shapes are unambiguous. DSO_BARREL.ASB
+     *     passes its own object position plus `(1.0, 2000, 5000, 0, 0)`;
+     *     LEILA_OFFICE_AS.ASB passes literal world coordinates plus
+     *     `(0.35, 200, 500, 1, 0)`. Gain, inner radius, outer radius.
+     *  4. Every call site's first argument comes from `CALL_API 366`
+     *     applied to a string ref, and the heaviest users are the
+     *     per-level `*_AS.ASB` ("ambient sound") scripts.
+     *
+     * Point 3 also explains why the old spawn code looked plausible:
+     * arguments 2/3/4 really are world coordinates -- they are where the
+     * *sound* is, not where an enemy is. Enemies placed from them landed
+     * in sensible spots because those are sensible spots.
+     *
+     * Args (source order): sound_id, x, y, z, gain, ref_dist, max_dist,
+     * loop, flag. Pop LIFO. */
+    int   flag     = asb_pop_int(s);
+    int   loop     = asb_pop_int(s);
+    float max_dist = asb_pop_float(s);
+    float ref_dist = asb_pop_float(s);
+    float gain     = asb_pop_float(s);
     float z        = asb_pop_float(s);
     float y        = asb_pop_float(s);
     float x        = asb_pop_float(s);
-    int   npc_type = asb_pop_int(s);
-    (void)flag2; (void)flag1; (void)armor; (void)health;
+    int   sound_id = asb_pop_int(s);
+    (void)flag;
 
-    int slot = -1;
-    if (npc_type < 0) {
-        /* DC NPC type ref is a null runtime pointer — spawn generic enemy from
-         * the current AHF as a PC-side fallback.
-         * Guards: skip positions clearly outside level bounds (x=237243 is a
-         * distant cinematic object), and dedup when the script runs a second time
-         * (level_reload_scripts re-creates scripts from scratch). */
-        if (fabsf(x) > 50000.0f || fabsf(z) > 50000.0f) {
-            asb_push_int(s, -1);
-            return;
-        }
-        ObjectManager *mgr = objman_get_global();
-        int already = 0;
-        for (int i = 0; i < mgr->count && !already; i++) {
-            if (!mgr->slots[i] || (mgr->slots[i]->flags & OBJ_FLAG_STATIC)) continue;
-            float dx = mgr->slots[i]->pos[0] - x;
-            float dz = mgr->slots[i]->pos[2] - z;
-            if (dx*dx + dz*dz < 100.0f * 100.0f) already = 1;
-        }
-        if (already) { asb_push_int(s, -1); return; }
-
-        /* Pick AOB model: cycle through registered enemy models, or scan level AHF */
-        char aob_path[256] = {0};
-        if (g_enemy_aob_count > 0) {
-            /* Use pre-registered enemy models (from ENEMIES.AHF) in round-robin */
-            strncpy(aob_path, g_enemy_aob_paths[g_asb_script_spawns % g_enemy_aob_count],
-                    sizeof(aob_path) - 1);
-        } else {
-            /* Fallback: scan current AHF for PUBERTBIKER */
-            int n = game_ahf_entry_count();
-            for (int i = 0; i < n && !aob_path[0]; i++) {
-                const char *p = game_ahf_entry_path(i);
-                if (!p) continue;
-                const char *fn = strrchr(p, '\\');
-                if (!fn) fn = p; else fn++;
-                if (strcasecmp(fn, "PUBERTBIKER.AOB") == 0)
-                    strncpy(aob_path, p, sizeof(aob_path) - 1);
-            }
-        }
-
-        /* Collect FAT_*.AOA animation paths from the CURRENT (level) AHF */
-        char aoa_path[256] = {0};
-        char extra_aoa[64][256];
-        int  extra_count = 0;
-        {
-            int n = game_ahf_entry_count();
-            for (int i = 0; i < n; i++) {
-                const char *p = game_ahf_entry_path(i);
-                if (!p) continue;
-                const char *fn = strrchr(p, '\\');
-                if (!fn) fn = p; else fn++;
-                int flen = (int)strlen(fn);
-                if (!aoa_path[0] && strcasecmp(fn, "FAT_STAND.AOA") == 0)
-                    strncpy(aoa_path, p, sizeof(aoa_path) - 1);
-                if (flen > 4 && strncasecmp(fn, "FAT_", 4) == 0 &&
-                    strcasecmp(fn + flen - 4, ".AOA") == 0 &&
-                    strcasecmp(fn, "FAT_STAND.AOA") != 0 &&
-                    extra_count < 64)
-                    strncpy(extra_aoa[extra_count++], p, 255);
-            }
-        }
-
-        if (aob_path[0]) {
-            /* If model is from ENEMIES.AHF, temporarily switch AHF to load it */
-            char saved_ahf[256] = {0};
-            int  need_restore = 0;
-            if (g_enemy_aob_count > 0) {
-                strncpy(saved_ahf, game_ahf_get_name(), sizeof(saved_ahf) - 1);
-                game_ahf_load("AHFDATA_ENEMIES.AHF");
-                need_restore = 1;
-            }
-            GameObject *enemy = objman_create_from_aob(mgr, aob_path, x, y, z, scale);
-            if (need_restore && saved_ahf[0])
-                game_ahf_load(saved_ahf);
-            if (enemy) {
-                enemy->flags &= ~OBJ_FLAG_STATIC;
-                /* Derive a short display name from the model path basename */
-                const char *mfn = strrchr(aob_path, '\\');
-                mfn = mfn ? mfn + 1 : aob_path;
-                snprintf(enemy->name, sizeof(enemy->name),
-                         "%.*s#%d", (int)(strrchr(mfn, '.') ? strrchr(mfn, '.') - mfn : (int)strlen(mfn)),
-                         mfn, g_asb_script_spawns);
-                /* Load FAT_STAND as clip 0, then append all other FAT_*.AOA clips */
-                if (aoa_path[0]) {
-                    obj_play_anim(enemy, aoa_path, 0);
-                    for (int ei = 0; ei < extra_count; ei++)
-                        obj_append_anim_clip(enemy, extra_aoa[ei]);
-                    fprintf(stderr, "[asb] spawned %s at (%.0f,%.0f,%.0f) "
-                            "slot=%d clips=%d\n",
-                            enemy->name, x, y, z, mgr->count - 1,
-                            enemy->anim ? enemy->anim->clip_count : 0);
-                } else {
-                    fprintf(stderr, "[asb] spawned %s at (%.0f,%.0f,%.0f) slot=%d\n",
-                            enemy->name, x, y, z, mgr->count - 1);
-                }
-                slot = mgr->count - 1;
-                g_asb_script_spawns++;
-            }
-        }
-    }
-    asb_push_int(s, slot);
+    asb_emitter_register(s, sound_id, x, y, z, gain, ref_dist, max_dist, loop);
 }
 
 static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  reset_sound_emitter_slot -- was mislabeled "set_npc_state" */
@@ -8072,8 +8087,12 @@ static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  reset_sound_emitte
      * family, not a new discovery of the family itself. Ground-truthed
      * via FUN_8c027818/FUN_8c0d4a32. No such sound-emitter system
      * exists on this port, so the existing single-int-pop shape was
-     * already correct -- label-only fix. */
-    asb_pop_int(s);
+     * already correct -- label-only fix.
+     *
+     * 2026-07-25: wired. The argument is the handle a preceding
+     * registration returned -- LEILA_OFFICE_AS.ASB stores API[368]'s
+     * result and hands the same variable straight back here. */
+    pos_audio_emitter_stop(asb_pop_int(s));
 }
 
 static void api_370(asb_script_t *s)   /* [370] FUN_8c027678  register_sound_emitter_a */
@@ -8088,17 +8107,36 @@ static void api_370(asb_script_t *s)   /* [370] FUN_8c027678  register_sound_emi
      * Follow-ups 6-8, for the full correction history. This entry
      * point's own argument shape (2 ints, 6 floats, 1 int) isn't
      * individually distinguished from its siblings' roles. Ground-
-     * truthed via FUN_8c027678. Pop shape/push were already correct. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * truthed via FUN_8c027678. Pop shape/push were already correct.
+     *
+     * 2026-07-25: role now distinguished and wired. FUN_8c027678 ->
+     * FUN_8c0d468a is byte-for-byte the same emitter registration as
+     * API[368]'s FUN_8c0d4294, with one addition: it also stores a
+     * pointer derived from the *first* argument into +0x4c
+     * (`arg1 * 0xc + 0x8c2cd128`), a 12-byte-stride table API[368]
+     * leaves at zero -- i.e. this is the "emitter follows entity N"
+     * variant. The follow behaviour is not reproduced here (there is no
+     * per-frame emitter tick on this port yet, so the source would never
+     * move); everything else matches API[368], including the corpus
+     * argument shape -- DSO_BARREL.ASB and DSO_FUELPUMP.ASB pass their
+     * own object position plus `(1.0, 0, 1000, 0, 0)`, the same nine-
+     * value layout API[368] gets three instructions earlier in the very
+     * same script.
+     *
+     * Args (source order): sound_id, x, y, z, gain, ref_dist, max_dist,
+     * loop, follow_target. */
+    int   follow   = asb_pop_int(s);
+    int   loop     = asb_pop_int(s);
+    float max_dist = asb_pop_float(s);
+    float ref_dist = asb_pop_float(s);
+    float gain     = asb_pop_float(s);
+    float z        = asb_pop_float(s);
+    float y        = asb_pop_float(s);
+    float x        = asb_pop_float(s);
+    int   sound_id = asb_pop_int(s);
+    (void)follow;
+
+    asb_emitter_register(s, sound_id, x, y, z, gain, ref_dist, max_dist, loop);
 }
 
 static void api_371(asb_script_t *s)   /* [371] FUN_8c027718  register_sound_emitter_b */
@@ -8108,15 +8146,31 @@ static void api_371(asb_script_t *s)   /* [371] FUN_8c027718  register_sound_emi
      * argument shape is 2 ints + 3 floats + 2 ints. Return -1: DC
      * runtime would return the entity handle; on PC the source entities
      * are DC-injected (frame_b low offsets = 0 on PC) so there is
-     * nothing to return. -1 prevents callers from using slot 0 (Jack). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, -1);
+     * nothing to return. -1 prevents callers from using slot 0 (Jack).
+     *
+     * 2026-07-25: wired. Corpus argument order (LICENCE_A01.ASB, the
+     * heaviest user) is `(0, sound_id, gain, 0.0, 0.0, 1, 0)` -- the two
+     * zero floats are the inner/outer radii, and both being zero is
+     * exactly the condition FUN_8c0d44c0's shared type-byte selector
+     * uses to pick the non-positional modes (9/10) over the 3D ones
+     * (1/2). So this is the *2D* emitter of the family: same sound-id
+     * source (API[366]), no position, constant volume. Its id comes from
+     * API[366]; API[372] below is the identical call against API[367]'s
+     * separate `.SEQ` name table.
+     *
+     * Args (source order): flag, sound_id, gain, ref_dist, max_dist,
+     * loop, extra. */
+    int   extra    = asb_pop_int(s);
+    int   loop     = asb_pop_int(s);
+    float max_dist = asb_pop_float(s);
+    float ref_dist = asb_pop_float(s);
+    float gain     = asb_pop_float(s);
+    int   sound_id = asb_pop_int(s);
+    int   flag     = asb_pop_int(s);
+    (void)extra; (void)flag;
+
+    asb_emitter_register(s, sound_id, 0.0f, 0.0f, 0.0f,
+                         gain, ref_dist, max_dist, loop);
 }
 
 static void api_372(asb_script_t *s)   /* [372] FUN_8c027798  register_sound_emitter_c */
@@ -8128,15 +8182,24 @@ static void api_372(asb_script_t *s)   /* [372] FUN_8c027798  register_sound_emi
      * investigation). Ground-truthed via FUN_8c027798. Pop the correct
      * shape and push a -1 sentinel, matching API[371]'s established
      * convention (previous stub did neither — same bug class as
-     * API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, -1);
+     * API[397] etc.).
+     *
+     * 2026-07-25: wired, identically to API[371]. The only difference
+     * the corpus shows is the id source: LICENCE_A02/A03.ASB feed this
+     * one from `CALL_API 367` (the `.SEQ` name table) where API[371]'s
+     * sites use `CALL_API 366`. Both registries share one name pool on
+     * this port, so both resolve the same way. */
+    int   extra    = asb_pop_int(s);
+    int   loop     = asb_pop_int(s);
+    float max_dist = asb_pop_float(s);
+    float ref_dist = asb_pop_float(s);
+    float gain     = asb_pop_float(s);
+    int   sound_id = asb_pop_int(s);
+    int   flag     = asb_pop_int(s);
+    (void)extra; (void)flag;
+
+    asb_emitter_register(s, sound_id, 0.0f, 0.0f, 0.0f,
+                         gain, ref_dist, max_dist, loop);
 }
 
 static void api_373(asb_script_t *s)   /* [373] FUN_8c02785e  pop_int_discard2 */
@@ -8194,8 +8257,10 @@ static void api_375(asb_script_t *s)   /* [375] FUN_8c027840  clear_sound_emitte
      * API[376] above for the shared pool's registration-side writeup.
      * No sound-emitter system exists on this port, so pop the 1 value
      * to keep the stack balanced (previous stub already did this
-     * correctly -- label-only fix). */
-    asb_pop_int(s);
+     * correctly -- label-only fix).
+     *
+     * 2026-07-25: wired as the hard release, versus API[369]'s stop. */
+    pos_audio_emitter_free(asb_pop_int(s));
 }
 
 static void api_376(asb_script_t *s)   /* [376] FUN_8c027894  register_sound_emitter_d */
@@ -8213,10 +8278,31 @@ static void api_376(asb_script_t *s)   /* [376] FUN_8c027894  register_sound_emi
      * emitter family (368/370/371/372/376) is genuinely core, load-
      * bearing engine machinery, not a rare or peripheral system. Pop
      * shape (int + 6 floats) unchanged -- still correct, just not
-     * "move to". */
-    asb_pop_int(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
+     * "move to".
+     *
+     * 2026-07-25: wired, and the pop *order* corrected. FUN_8c027894
+     * pops six floats and only then the int -- the previous body popped
+     * the int first, which balanced the stack but handed every value to
+     * the wrong slot. Corpus (ANGELA_F1_AS.ASB) confirms the source
+     * order is the same seven-value prefix the rest of the family uses:
+     * `(sound_id, x, y, z, 1.0, 0, 5000)`. FUN_8c0d6020 hardcodes type
+     * byte 2 -- 3D, non-looping -- and unlike API[368]/[370] it searches
+     * for a free slot instead of bumping a cursor, which is what makes
+     * it safe as the family's fire-and-forget one-shot.
+     *
+     * Note it does not push a handle: a one-shot has nothing to stop. */
+    float max_dist = asb_pop_float(s);
+    float ref_dist = asb_pop_float(s);
+    float gain     = asb_pop_float(s);
+    float z        = asb_pop_float(s);
+    float y        = asb_pop_float(s);
+    float x        = asb_pop_float(s);
+    int   sound_id = asb_pop_int(s);
+
+    const char *name = asb_sound_name(sound_id);
+    if (name)
+        pos_audio_emitter_start(name, x, y, z, ref_dist, max_dist, gain,
+                                0, (ref_dist != 0.0f || max_dist != 0.0f));
 }
 
 static void api_377(asb_script_t *s)   /* [377] FUN_8c02790c  register_sound_emitter_e (tentative) */
@@ -8241,10 +8327,25 @@ static void api_377(asb_script_t *s)   /* [377] FUN_8c02790c  register_sound_emi
      * FUN_8c0d4b9c; see API[376] above for the shared family writeup.
      * No sound-emitter system exists on this port, so pop the 3 values
      * to keep the stack balanced (previous stub already did this
-     * correctly -- label-only fix). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * correctly -- label-only fix).
+     *
+     * 2026-07-25: wired. FUN_8c0d6698 hardcodes type byte 9 -- the
+     * non-positional mode -- so this is the 2D one-shot. Corpus
+     * (ANGELA_F1_AS.ASB, LICENCE_A01.ASB) always calls it as
+     * `(sound_id, 0.0, 1.0)`; the trailing 1.0 is written to the same
+     * +0x24 field every other family member defaults to 1.0, i.e. gain.
+     * The middle float's target field is not distinguished from its
+     * neighbours in the decompile, so it is popped and left unused
+     * rather than guessed at. */
+    float gain     = asb_pop_float(s);
+    float unknown  = asb_pop_float(s);
+    int   sound_id = asb_pop_int(s);
+    (void)unknown;
+
+    const char *name = asb_sound_name(sound_id);
+    if (name)
+        pos_audio_emitter_start(name, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                gain, 0, 0);
 }
 
 static void api_378(asb_script_t *s)   /* [378] FUN_8c0290f4  set_indexed_slot_value (tentative) */

@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Wiring inventory — which ground-truthed ASB APIs could actually be wired
+to an existing PC-side subsystem, ranked by real corpus usage.
+
+Background: `tools/progress_bars.py`'s Bar 1 reached 100% (all 619 CALL_API
+entries carry a real ground-truthed name), but naming an API is not the same
+as implementing it — the large majority are still stack-balanced no-ops. The
+earlier ranking pass ("corpus usage vs. stub triviality") answered *which
+stubs are most used*; it could not answer *which of those this port is even
+capable of implementing*, which is the question that actually decides what to
+work on next.
+
+This tool answers that second question by cross-referencing three things:
+
+  1. every `api_NNN` body in `src/asb_api.c`, classified IMPL vs STUB by
+     whether the code does anything beyond `asb_pop_*`/`asb_push_*`
+  2. real call-site counts across every `.ASB` in `assets/`
+  3. whether the API's ground-truthed label/doc maps onto a subsystem that
+     actually exists in `src/` or `sdk/impl/` on this port
+
+Category (3) is the point. An API is only "wirable" if this port already has
+somewhere to put the effect. `hide_object` was wirable because `object.c`
+already had `OBJ_FLAG_VISIBLE` with `obj_render()` gating on it; a per-object
+dynamic-light setter is not, because `kamui2.c` has no per-object light
+concept at all. Both are equally well ground-truthed — only one is
+actionable, and that distinction is what this ranks.
+
+Usage:
+    python3 tools/wiring_inventory.py            # ranked wirable candidates
+    python3 tools/wiring_inventory.py --all      # every API, all categories
+    python3 tools/wiring_inventory.py --summary  # counts per category only
+"""
+
+import os
+import re
+import sys
+import glob
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+
+from inspect_asb import ASBScript  # noqa: E402
+
+API_C = os.path.join(ROOT, 'src', 'asb_api.c')
+ASSETS = os.path.join(ROOT, 'assets')
+
+# Calls that do not by themselves constitute a real effect — a body made up
+# only of these is still a pure stack-shape stub.
+NEUTRAL_CALLS = {
+    'asb_pop_int', 'asb_pop_flt', 'asb_pop_float', 'asb_pop_ref',
+    'asb_push_int', 'asb_push_flt', 'asb_push_float',
+    'asb_pop', 'asb_push', 'sizeof', 'memset', 'if', 'for', 'while',
+    'switch', 'return', 'void',
+}
+
+# ---------------------------------------------------------------------------
+# Subsystem capability map.
+#
+# Each entry: (subsystem name, where it lives, regex over the API's label+doc).
+# Order matters — first match wins, so put narrow patterns before broad ones.
+# HAVE = this port has a real place to put the effect.
+# ---------------------------------------------------------------------------
+HAVE = [
+    # NB: `show_*`/`hide_*` alone is NOT enough — far more APIs show/hide a
+    # HUD/menu/subtitle element than a world object, and those belong to
+    # subsystems this port does not have. Require an object noun.
+    ('object.visibility',  'object.c OBJ_FLAG_VISIBLE / render_mode',
+     r'\b(hide|show)_(object|obj|entity|actor|model|mesh)\b'
+     r'|\bvisib\w*_(object|obj)|\b(object|obj)_visib\w*'
+     r'|\brender_mode\b|\bkill_object\b|\bdespawn\w*'),
+    ('object.transform',   'object.c GameObject pos/rot/scale',
+     r'\b(set|get)_(object|obj|player|entity)_(position|pos|rotation|rot|heading|scale|angle)'
+     r'|\bmove_object|\bteleport|\bplace_object'),
+    ('object.anim',        'object.c obj_play_anim / aoa_loader.c',
+     r'\b(play|stop|set|get)_\w*(anim|clip)\w*|\banimation_(play|stop|speed|frame)'),
+    ('object.spawn',       'object.c objman_create_* / asw_loader.c',
+     r'\bspawn_\w+|\bcreate_object\b|\bdestroy_object\b'),
+    ('object.state',       'object.c state / linked_scripts / flags',
+     r'\b(set|get)_obj\w*_(state|flag)|\blink_script|\bunlink_\w*script'),
+    ('camera',             'sdk/impl/camera.c',
+     r'\bcamera\b|\bcam_\w+|\bfov\b|\bview_?point'),
+    ('audio.positional',   'src/positional_audio.c (OpenAL) / audio64.c',
+     r'\b(play|stop)_\w*(sound|sfx|voice)\b|\bsound_emitter\b'),
+    ('scene',              'src/scene_manager.c',
+     r'\bscene_\w+|\bload_level\b|\bchange_room\b'),
+    ('ahf.fileio',         'src/ahf_manager.c / ahf_fileio.c',
+     r'\bahf\b|\b(load|swap)_archive\b'),
+    ('texture',            'sdk/impl/pvr_texture.c',
+     r'\btexture\b|\bpvr\b'),
+    ('script.vm',          'src/asb_vm.c (script pool, events)',
+     r'\b(load|create|kill|stop|start)_script\b|\bfire_event\b|\bscript_slot\b'),
+    ('collision',          'src/asw_loader.c BSP query engine',
+     r'\bcollision\b|\braycast\b|\bground_snap\b|\bbsp\b'),
+    ('rng',                'api_048 rand()',
+     r'\brandom_\w+|\brand_int\b'),
+]
+
+# NONE = ground-truthed, but this port has no subsystem for it at all.
+# These are documented deliberately so the report can say *why* something
+# high-usage is nonetheless not actionable.
+#
+# IMPORTANT: these are matched against an underscore-split haystack (see
+# `_words()`), so they are written as whole words, not snake_case fragments.
+# `\bpedestrian\b` does NOT match inside `get_pedestrian_type_field_0` —
+# `_` is a word character, so there is no word boundary before `pedestrian`.
+# That silently misfiled every snake_case identifier in this table until it
+# was caught by eyeballing the ranked output.
+NONE = [
+    ('ui.hud',        r'\b(hud|widget|counter|gauge|radar|icon|banner|crosshair)\b'),
+    ('ui.menu',       r'\b(menu|tab|pause|savegame|vmu|save)\b'),
+    ('ui.text',       r'\b(subtitle|font|text|label|message box|locale|dialogue)\b'),
+    ('lighting',      r'\b(light|lights|lighting|lightmap|shadow|shadows)\b'),
+    ('crowd',         r'\b(pedestrian|pedestrians|crowd)\b'),
+    ('ai',            r'\b(enemy|enemies|npc|goal|patrol|alert|squad)\b'),
+    ('resource_tbl',  r'\b(resource|inventory|item|ammo|weapon|pickup)\b'),
+    ('physics',       r'\b(rigid|grenade|projectile|explosion|blast|debris)\b'),
+    ('streaming',     r'\b(stream|adx|movie|cutscene|fmv)\b'),
+    ('grid',          r'\b(grid)\b'),
+    ('minigame',      r'\b(bike|race|checkpoint|puzzle|speedo)\b'),
+]
+
+
+def parse_api_c():
+    """-> {index: dict(label, doc, body, impl)}"""
+    src = open(API_C, encoding='utf-8', errors='replace').read()
+    out = {}
+    # Each definition: `static void api_NNN(asb_script_t *s)  /* [ NNN] ... */`
+    # Body is taken as everything up to the next definition rather than up to
+    # the next line-start `}` — a handful of stubs are written entirely on one
+    # line (`{ asb_pop_int(s); ... }`, e.g. api_046), and a `^\}` terminator
+    # silently swallows the *following* function whole for those.
+    pat = re.compile(
+        r'^static void api_(\d+)\s*\([^)]*\)\s*(?:/\*(.*?)\*/)?\s*\n?\{'
+        r'(.*?)(?=^static void api_\d|\Z)',
+        re.S | re.M)
+    for m in pat.finditer(src):
+        idx = int(m.group(1), 10)
+        header = (m.group(2) or '').strip()
+        body = m.group(3)
+        # Trim the trailing close brace (plus anything after it, e.g. blank
+        # lines or a file-level trailing comment before the next definition).
+        cut = body.rfind('}')
+        if cut != -1:
+            body = body[:cut]
+        # Header shape: "[ 17] FUN_8c02169c  get_object_position (tentative)"
+        label = header
+        hm = re.match(r'\[\s*\d+\]\s*(?:FUN_[0-9a-fA-F]+)?\s*(.*)', header, re.S)
+        if hm:
+            label = hm.group(1).strip()
+        label = re.sub(r'\s+', ' ', label)
+        # Several headers carry a trailing correction note ("-- was mislabeled
+        # get_obj_flag", "— FUN_8c0…"). Those quote the *old, wrong* name, which
+        # then classifies the API into the subsystem it was wrongly assigned to.
+        label = re.split(r'\s+(?:--|—)\s+', label)[0].strip()
+
+        # Split the body into doc comments vs. actual code.
+        doc = ' '.join(re.findall(r'/\*(.*?)\*/', body, re.S))
+        doc = re.sub(r'\s+', ' ', doc)
+        code = re.sub(r'/\*.*?\*/', '', body, flags=re.S)
+        code = re.sub(r'//[^\n]*', '', code)
+
+        # Real effect = any called identifier outside the neutral set, or a
+        # write through a struct pointer (obj->x = , cam->x = , g_state.x = ).
+        calls = set(re.findall(r'\b([A-Za-z_]\w*)\s*\(', code))
+        interesting = calls - NEUTRAL_CALLS
+        writes = re.search(r'(->|\bg_\w+\.)\s*\w+\s*(=|\|=|&=|\+=)[^=]', code)
+        impl = bool(interesting) or bool(writes)
+        out[idx] = dict(label=label, doc=doc, code=code.strip(),
+                        impl=impl, calls=sorted(interesting))
+    return out
+
+
+def corpus_counts():
+    """-> {api_index: (call_sites, distinct_scripts)}"""
+    counts = {}
+    scripts = {}
+    files = glob.glob(os.path.join(ASSETS, '**', '*.ASB'), recursive=True)
+    files += glob.glob(os.path.join(ASSETS, '**', '*.asb'), recursive=True)
+    n_ok = 0
+    for path in files:
+        try:
+            data = open(path, 'rb').read()
+        except OSError:
+            continue
+        s = ASBScript(data, name=os.path.basename(path))
+        if not s.ok:
+            continue
+        n_ok += 1
+        seen = set()
+        for op, arg in s.instructions:
+            if op == 0x07:  # CALL_API
+                counts[arg] = counts.get(arg, 0) + 1
+                seen.add(arg)
+        for a in seen:
+            scripts[a] = scripts.get(a, 0) + 1
+    return counts, scripts, n_ok
+
+
+def _words(s):
+    """Underscore-split copy of `s`, so whole-word patterns can match inside
+    snake_case identifiers (`get_pedestrian_type` -> `get pedestrian type`)."""
+    return re.sub(r'[_\d]+', ' ', s)
+
+
+def _first_match(table, hay):
+    for entry in table:
+        if re.search(entry[-1], hay):
+            return entry
+    return None
+
+
+def classify(label, doc):
+    """-> (verdict, subsystem, where)
+
+    verdict: 'HAVE'    port has somewhere to put this effect
+             'NONE'    the subsystem does not exist on this port at all
+             'AMBIG'   label/doc matches both tables — needs a human read
+             'UNKNOWN' no keyword matched either way
+
+    The API's *label* is weighted far above its doc comment: the docs are long
+    and quote DC-side terminology for neighbouring systems, which reliably
+    drags unrelated keywords in. Only if the label alone decides nothing does
+    the doc get consulted.
+
+    Ambiguity is reported rather than resolved by table order. Silently
+    preferring one table would either invent actionable work (false HAVE) or
+    hide it (false NONE); both are worse than saying so.
+    """
+    for hay in (label.lower(), doc[:600].lower()):
+        if not hay.strip():
+            continue
+        # HAVE patterns are snake_case identifiers, matched raw; NONE patterns
+        # are whole-word concepts, matched against an underscore-split copy.
+        h = _first_match(HAVE, hay)
+        n = _first_match(NONE, _words(hay))
+        if h and n:
+            return 'AMBIG', f'{h[0]}?/{n[0]}?', h[1]
+        if h:
+            return 'HAVE', h[0], h[1]
+        if n:
+            return 'NONE', n[0], '-'
+    return 'UNKNOWN', '-', '-'
+
+
+def main():
+    show_all = '--all' in sys.argv
+    summary_only = '--summary' in sys.argv
+
+    apis = parse_api_c()
+    counts, scripts, n_scripts = corpus_counts()
+
+    rows = []
+    for idx in sorted(apis):
+        a = apis[idx]
+        verdict, sub, where = classify(a['label'], a['doc'])
+        rows.append(dict(idx=idx, label=a['label'], impl=a['impl'],
+                         hits=counts.get(idx, 0), used_in=scripts.get(idx, 0),
+                         verdict=verdict, sub=sub, where=where))
+
+    n_impl = sum(1 for r in rows if r['impl'])
+    print(f'# Wiring inventory — {len(rows)} APIs, {n_scripts} real .ASB scripts scanned')
+    print(f'#   implemented (real effect): {n_impl}')
+    print(f'#   stack-shape stub only:     {len(rows) - n_impl}')
+    for v in ('HAVE', 'AMBIG', 'NONE', 'UNKNOWN'):
+        n = sum(1 for r in rows if r['verdict'] == v and not r['impl'])
+        used = sum(r['hits'] for r in rows if r['verdict'] == v and not r['impl'])
+        print(f'#   stubs classified {v:<8}: {n:>3}  ({used} corpus call sites)')
+    print()
+    if summary_only:
+        return
+
+    if show_all:
+        sel = rows
+        title = 'ALL APIs'
+    else:
+        sel = [r for r in rows
+               if not r['impl'] and r['verdict'] == 'HAVE' and r['hits'] > 0]
+        title = 'WIRABLE CANDIDATES (stub + corpus usage + subsystem exists)'
+
+    sel.sort(key=lambda r: (-r['hits'], r['idx']))
+    print(f'## {title} — {len(sel)} entries')
+    print(f'{"API":>5} {"hits":>5} {"scr":>4}  {"verdict":<8} {"subsystem":<20} label')
+    print('-' * 110)
+    for r in sel:
+        flag = 'IMPL' if r['impl'] else r['verdict']
+        print(f'{r["idx"]:>5} {r["hits"]:>5} {r["used_in"]:>4}  {flag:<8} '
+              f'{r["sub"]:<20} {r["label"][:52]}')
+        if not show_all and r['where'] != '-':
+            print(f'{"":>5} {"":>5} {"":>4}  {"":8} -> {r["where"]}')
+
+
+if __name__ == '__main__':
+    main()

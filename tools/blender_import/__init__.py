@@ -88,7 +88,7 @@ def _build_mesh(model, name, use_yup_swap):
             for surf in obj['surfaces']:
                 tris = aob_reader.strips_to_tris(
                     surf['indices'], surf['strip_lens'],
-                    model['seam_map'], len(model['vertices'])
+                    len(model['vertices'])
                 )
                 all_tris.extend(tris)
         faces = all_tris

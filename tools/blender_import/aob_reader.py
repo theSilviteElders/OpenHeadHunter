@@ -8,13 +8,14 @@ Returns a model dict:
   vert_argb  : list of int                  — per-vertex ARGB color (0xFFFFFFFF if absent)
   bones      : list of {'slot':int, 'mat':[f×12], 'parent_slot':int}  — 3DTM entries; parent_slot=-1 for roots
   objects    : list of {'name':str, 'alpha':int, 'surfaces':[...]}
-               surface: {'texture':str, 'indices':[int], 'strip_lens':[int],
-                          'alpha':int, 'n_dl_hints':int}
+               surface: {'texture':str, 'indices':[int], 'uv_indices':[int],
+                          'argb_indices':[int], 'strip_lens':[int], 'alpha':int}
+                        — the three index lists are parallel: SIND stores one
+                          (vertex_idx, uv_idx, argb_idx) triple per strip corner
   vert_weights: dict  vi -> [(bone_slot, weight), ...]    (from BWGT)
   uv_table   : list of (u, v)               — from UVVE
   draw_verts : list of [x,y,z,u,v]          — UV-expanded vertices (may be empty)
   draw_indices: list of int                  — 0xFFFFFFFF = primitive restart
-  seam_map   : dict  oob_idx -> base_idx    — from DL section
   bbox_min   : [x,y,z]
   bbox_max   : [x,y,z]
 """
@@ -64,43 +65,29 @@ def _rf(d, o):
 # ── POIN parser ────────────────────────────────────────────────────────────────
 def _parse_poin(data, pos):
     """Returns ([xyz, ...], end_pos).
-    Simple mode (cc=0, vc<=128): stride 12 (3 floats xyz).
-    Complex mode: stride from data (comp_count * 4 bytes).
+
+    POIN is unconditionally `u16 count` + `count * 12` bytes (3 floats), with
+    no mode/stride branching whatsoever. Ground truth: decompiled
+    FUN_8c0b8a06, the reader shared by POIN/NVER/BPNT/VERT, which reads
+    exactly `count * 0xc` bytes — see AGENTS.md's "Vertex format (POIN)"
+    section and parse_poin() in aob_parser.c.
+
+    This function previously implemented a "simple mode vs complex mode"
+    header scheme with a variable component count. That scheme is real, but
+    it belongs to the unrelated OBLI tag (FUN_8c0b8638) and was copied onto
+    POIN by mistake — the same mix-up aob_parser.c's OBLI comment calls out.
+    On JACKHALFACTION.AOB it recovered 1232 of 3506 vertices.
     """
     n = len(data)
     if pos + 6 > n:
         return [], pos
 
-    vc_byte = _r8(data, pos + 4)
-    cc_byte = _r8(data, pos + 5)
+    vert_count = _r16(data, pos + 4)
     p = pos + 6
-
-    if cc_byte == 0 and 0 < vc_byte <= 128:
-        vert_count = vc_byte
-        comp = 3  # stride 12 — simple mode does NOT store w
-    else:
-        mode = _r16(data, pos + 4)
-        if mode == 4:
-            if p < n:
-                p += 1
-            mode = 3
-        p += mode if 0 < mode < 4 else 0
-        if p + 4 > n:
-            return [], pos + 6
-        vert_count = _r16(data, p); p += 2
-        nc = _r16(data, p); p += 2
-        if nc < 3 or nc > 4:
-            return [], pos + 6
-        comp = nc
-
-    stride = comp * 4
     verts = []
-    while len(verts) < vert_count and p + stride <= n:
-        x = _rf(data, p)
-        y = _rf(data, p + 4)
-        z = _rf(data, p + 8)
-        verts.append([x, y, z])
-        p += stride
+    while len(verts) < vert_count and p + 12 <= n:
+        verts.append([_rf(data, p), _rf(data, p + 4), _rf(data, p + 8)])
+        p += 12
     return verts, p
 
 
@@ -118,44 +105,58 @@ def _find_tagstream_start(data):
     return 0
 
 
-# ── UV-seam map ────────────────────────────────────────────────────────────────
-def _build_seam_map(hints_dl, hints_sind, n_verts):
-    seam = {}
-    for d, s in zip(hints_dl, hints_sind):
-        if d >= n_verts and d < 512 and s < n_verts and d not in seam:
-            seam[d] = s
-        elif s >= n_verts and s < 512 and d < n_verts and s not in seam:
-            seam[s] = d
-    return seam
+# ── Post-parse rebase ──────────────────────────────────────────────────────────
+def _rebase_indices(model):
+    """Turn SIND's per-object-local indices into global ones.
+
+    SIND stores each corner's vertex_idx/uv_idx/argb_idx relative to the
+    owning object's own POIN/UVVE/ARGB range, and commonly appears BEFORE
+    those tags within the object's block, so the bases are only final once
+    the whole stream has been walked. Direct port of the post-parse loop in
+    aob_parser.c's aob_load().
+    """
+    vertices = model['vertices']
+    uv_table = model['uv_table']
+    nv, nuv = len(vertices), len(uv_table)
+
+    for obj in model['objects']:
+        vb, ub, ab = obj['vert_base'], obj['uv_base'], obj['argb_base']
+        for surf in obj['surfaces']:
+            surf['indices'] = [i + vb for i in surf['indices']]
+            surf['uv_indices'] = [(i + ub) if 0 <= i + ub < nuv else 0
+                                  for i in surf['uv_indices']]
+            surf['argb_indices'] = [(i + ab) if 0 <= i + ab < nv else 0
+                                    for i in surf['argb_indices']]
 
 
 # ── UV-expanded draw vertex buffer ─────────────────────────────────────────────
-def _build_draw_verts(vertices, objects, seam_map, uv_table,
-                      hints_dl, hints_sind, hints_dlb):
+def _build_draw_verts(vertices, objects, uv_table):
+    """Expand strips into (position, uv) draw vertices.
+
+    Each SIND corner already carries its own uv_idx, so a UV seam simply
+    produces two corners that share a vertex_idx but differ in uv_idx — no
+    seam reconstruction is needed. The previous implementation here tried to
+    recover seams from an "OOB SIND index -> separate DL section" model that
+    was retracted long ago for the C parsers; that model only ever appeared
+    necessary because SIND was being misparsed (see the SIND handler).
+    """
     if not uv_table:
         return [], []
 
     nv = len(vertices)
-    use_dl = bool(hints_dl)
-
-    kpoin_list = []
-    kuv_list   = []
-    draw_verts   = []
+    key_to_dv = {}
+    draw_verts = []
     draw_indices = []
-    hint_off = 0
-    seq_uv   = 0
 
     for obj in objects:
         for surf in obj['surfaces']:
             sind = surf['indices']
             if not sind:
                 continue
-            n_dl = surf.get('n_dl_hints', 0)
-            if use_dl and n_dl == 0:
-                continue
 
             surf['draw_idx_start'] = len(draw_indices)
-            n_entries = n_dl if use_dl else len(sind)
+            n_entries = len(sind)
+            uvs = surf['uv_indices']
             strip_lens = surf['strip_lens'] or [n_entries]
 
             idx = 0
@@ -163,42 +164,21 @@ def _build_draw_verts(vertices, objects, seam_map, uv_table,
                 for _ in range(slen):
                     if idx >= n_entries:
                         break
-                    raw = sind[idx]
-                    if raw < nv:
-                        poin_idx = raw
-                    elif raw in seam_map:
-                        poin_idx = seam_map[raw]
-                    else:
+                    poin_idx = sind[idx]
+                    if not (0 <= poin_idx < nv):
                         draw_indices.append(PRIM_RESTART)
-                        if not use_dl:
-                            seq_uv += 1
                         idx += 1
                         continue
 
-                    if use_dl:
-                        hi = hint_off + idx
-                        uv_i = hints_dlb[hi] if hi < len(hints_dlb) else 0
-                    else:
-                        uv_i = seq_uv % len(uv_table)
-                        seq_uv += 1
-
-                    if uv_i >= len(uv_table):
+                    uv_i = uvs[idx] if idx < len(uvs) else 0
+                    if not (0 <= uv_i < len(uv_table)):
                         uv_i = 0
 
-                    dv = -1
-                    for k in range(len(kpoin_list)):
-                        if kpoin_list[k] == poin_idx and kuv_list[k] == uv_i:
-                            dv = k
-                            break
-
+                    key = (poin_idx, uv_i)
+                    dv = key_to_dv.get(key, -1)
                     if dv < 0:
-                        if len(draw_verts) >= 8192:
-                            draw_indices.append(PRIM_RESTART)
-                            idx += 1
-                            continue
                         dv = len(draw_verts)
-                        kpoin_list.append(poin_idx)
-                        kuv_list.append(uv_i)
+                        key_to_dv[key] = dv
                         src = vertices[poin_idx]
                         u, v = uv_table[uv_i]
                         draw_verts.append([src[0], src[1], src[2], u, v])
@@ -209,8 +189,6 @@ def _build_draw_verts(vertices, objects, seam_map, uv_table,
                 draw_indices.append(PRIM_RESTART)
 
             surf['draw_idx_count'] = len(draw_indices) - surf['draw_idx_start']
-            if use_dl:
-                hint_off += n_dl
 
     return draw_verts, draw_indices
 
@@ -227,9 +205,7 @@ def _parse_tagstream(data, start):
     vert_weights = {}
 
     uv_table  = []
-    hints_dl   = []
-    hints_sind = []
-    hints_dlb  = []
+    argb_total = 0
 
     cur_obj  = None
     cur_surf = None
@@ -279,7 +255,15 @@ def _parse_tagstream(data, start):
             slen = _r16(data, pos + 4)
             if pos + 6 + slen > n: break
             name = data[pos+6 : pos+6+slen].split(b'\x00')[0].decode('latin-1', errors='replace')
-            cur_obj = {'name': name, 'alpha': 255, 'surfaces': []}
+            # vert_base/uv_base/argb_base: SIND's three per-corner indices are
+            # LOCAL to this object's own POIN/UVVE/ARGB data, and SIND commonly
+            # appears BEFORE them in the file, so the bases can only be filled
+            # in when each table first contributes and applied in a post-parse
+            # rebase pass. Mirrors aob_parser.c's aob_object_t fields exactly.
+            cur_obj = {'name': name, 'alpha': 255, 'surfaces': [],
+                       'vert_base': 0, 'vert_count': 0,
+                       'uv_base': 0,   'uv_count': 0,
+                       'argb_base': 0, 'argb_count': 0}
             objects.append(cur_obj)
             cur_surf = None
             pos += 6 + slen
@@ -363,49 +347,65 @@ def _parse_tagstream(data, start):
             pos += 6 + ns
 
         elif tag == b'SIND':
+            # u16 point-count `n`, then n*3 u16s: every strip "point" (corner)
+            # is an independent (vertex_idx, uv_idx, argb_idx) TRIPLE, not a
+            # flat vertex-index list. Ground truth is the decompiled SURF
+            # reader FUN_8c0b935c, and both C parsers (aob_parser.c's
+            # build_draw_verts, src/aob_loader.c) already implement it this
+            # way. Reading n flat u16s and advancing 6 + n*2 -- as this file
+            # did until 2026-07-25 -- consumed only the first third of the
+            # payload and desynchronized the tag stream after every SIND.
             if pos + 6 > n: break
             cnt = _r16(data, pos + 4)
             if cur_surf:
-                cur_surf['indices'] = [_r16(data, pos + 6 + i * 2) for i in range(cnt)]
-            # DL section detection
-            if cur_surf and cnt > 0:
-                sind_end = pos + 6 + cnt * 2
-                nxt_known = _next_known(data, sind_end)
-                if nxt_known > sind_end and (nxt_known - sind_end) == cnt * 4:
-                    dl_start = len(hints_dl)
-                    for i in range(cnt):
-                        dl_a = _r16(data, sind_end + i * 4)
-                        dl_b = _r16(data, sind_end + i * 4 + 2)
-                        sind_i = cur_surf['indices'][i]
-                        hints_dl.append(dl_a)
-                        hints_sind.append(sind_i)
-                        hints_dlb.append(dl_b)
-                    cur_surf['n_dl_hints'] = cnt
-            pos += 6 + cnt * 2
+                base = pos + 6
+                cur_surf['indices']      = [_r16(data, base + i * 6)     for i in range(cnt)]
+                cur_surf['uv_indices']   = [_r16(data, base + i * 6 + 2) for i in range(cnt)]
+                cur_surf['argb_indices'] = [_r16(data, base + i * 6 + 4) for i in range(cnt)]
+            pos += 6 + cnt * 6
 
         elif tag == b'UVVE':
+            # A file holds one or more UVVE tables (typically one per object);
+            # they are APPENDED into a model-wide table, with each object
+            # recording where its own contribution starts. The previous code
+            # reassigned uv_table = [] here, so only the last object's UVs
+            # survived and every earlier object indexed into the wrong table.
             if pos + 6 > n: break
             cnt = _r16(data, pos + 4)
-            uv_table = []
+            if cur_obj is not None and cur_obj['uv_count'] == 0:
+                cur_obj['uv_base'] = len(uv_table)
+            added = 0
             for i in range(cnt):
                 off = pos + 6 + i * 8
                 if off + 8 > n: break
                 uv_table.append((_rf(data, off), _rf(data, off + 4)))
+                added += 1
+            if cur_obj is not None:
+                cur_obj['uv_count'] += added
             pos += 6 + cnt * 8
 
         elif tag == b'ARGB':
             if pos + 6 > n: break
             cnt = _r16(data, pos + 4)
+            if cur_obj is not None and cur_obj['argb_count'] == 0:
+                cur_obj['argb_base'] = argb_total
             for i in range(min(cnt, last_poin_n)):
                 vert_argb[last_poin_base + i] = _r32(data, pos + 6 + i * 4)
+            if cur_obj is not None:
+                cur_obj['argb_count'] += cnt
+            argb_total += cnt
             pos += 6 + cnt * 4
 
         elif tag == b'POIN':
             verts, end_pos = _parse_poin(data, pos)
             last_poin_base = len(vertices)
             last_poin_n    = len(verts)
+            if cur_obj is not None and cur_obj['vert_count'] == 0:
+                cur_obj['vert_base'] = len(vertices)
             vertices.extend(verts)
             vert_argb.extend([0xFFFFFFFF] * len(verts))
+            if cur_obj is not None:
+                cur_obj['vert_count'] += len(verts)
             pos = end_pos
 
         elif tag == b'BWGT':
@@ -435,8 +435,9 @@ def _parse_tagstream(data, start):
 
         elif tag == b'SURS':
             if surf_remaining > 0 and cur_obj is not None:
-                s = {'texture': '', 'indices': [], 'strip_lens': [],
-                     'alpha': cur_obj['alpha'], 'n_dl_hints': 0}
+                s = {'texture': '', 'indices': [], 'uv_indices': [],
+                     'argb_indices': [], 'strip_lens': [],
+                     'alpha': cur_obj['alpha']}
                 cur_obj['surfaces'].append(s)
                 cur_surf = s
                 surf_remaining -= 1
@@ -455,9 +456,6 @@ def _parse_tagstream(data, start):
         'objects': objects,
         'vert_weights': vert_weights,
         'uv_table': uv_table,
-        '_hints_dl':   hints_dl,
-        '_hints_sind': hints_sind,
-        '_hints_dlb':  hints_dlb,
     }
 
 
@@ -475,14 +473,10 @@ def load(path):
     model = _parse_tagstream(data, start)
     model['path'] = path
 
-    nv = len(model['vertices'])
-    seam = _build_seam_map(model['_hints_dl'], model['_hints_sind'], nv)
-    model['seam_map'] = seam
+    _rebase_indices(model)
 
     dv, di = _build_draw_verts(
-        model['vertices'], model['objects'], seam, model['uv_table'],
-        model['_hints_dl'], model['_hints_sind'], model['_hints_dlb']
-    )
+        model['vertices'], model['objects'], model['uv_table'])
     model['draw_verts']   = dv
     model['draw_indices'] = di
 
@@ -497,15 +491,15 @@ def load(path):
         model['bbox_min'] = [0, 0, 0]
         model['bbox_max'] = [0, 0, 0]
 
-    # Clean up internal hint arrays
-    del model['_hints_dl'], model['_hints_sind'], model['_hints_dlb']
-
     return model
 
 
-def strips_to_tris(indices, strip_lens, seam_map, n_verts):
-    """Convert SIND triangle strips to triangle list.
-    Returns list of (i0, i1, i2) with resolved indices.
+def strips_to_tris(indices, strip_lens, n_verts):
+    """Convert SIND triangle strips to a triangle list.
+
+    `indices` are already global (rebased) vertex indices. The old
+    `seam_map` parameter is gone: with SIND parsed as triples, an index that
+    is genuinely out of range is a real error, not a seam to be remapped.
     """
     tris = []
     idx_pos = 0
@@ -516,12 +510,10 @@ def strips_to_tris(indices, strip_lens, seam_map, n_verts):
         for _ in range(slen):
             if idx_pos >= len(indices): break
             raw = indices[idx_pos]; idx_pos += 1
-            if raw < n_verts:
+            if 0 <= raw < n_verts:
                 strip.append(raw)
-            elif raw in seam_map:
-                strip.append(seam_map[raw])
             else:
-                # OOB without seam mapping — restart strip
+                # Genuinely out of range — flush and restart the strip
                 for j in range(len(strip) - 2):
                     a, b, c = strip[j], strip[j+1], strip[j+2]
                     if j % 2 == 0: tris.append((a, b, c))
@@ -569,6 +561,5 @@ if __name__ == '__main__':
     print(f"  Objects  : {len(m['objects'])}")
     print(f"  UV table : {len(m['uv_table'])}")
     print(f"  Draw verts: {len(m['draw_verts'])}")
-    print(f"  Seam map : {len(m['seam_map'])} entries")
     for o in m['objects']:
         print(f"  Object '{o['name']}': {len(o['surfaces'])} surfaces")

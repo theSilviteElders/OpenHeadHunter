@@ -1391,3 +1391,36 @@ Also added `kmyAddOverlayHook()` alongside the existing single-slot `kmySetOverl
 **Explicitly approximate, and flagged in-code**: the per-sprite composition rules live in `FUN_8c0b1888`'s neighbours and were not decompiled. Placement here is the obvious reading — scan grain filling the panel, jack blip centred and rotated to the player's heading, non-static objects plotted by world offset, `hud_radar_text` shown under the panel when the script sets a non-zero state. Which state value selects `hud_radar_text` versus `hud_radar_jam` is **not** known; both are drawn together rather than guessing.
 
 Verified by in-game capture in `S22_GS` (4/6 sprites present in that archive — `RADAR_LOCATION` and `HUD_RADAR_JAM` ship only with some levels): dark panel, player blip with its view cone at centre, a live contact blip, and the `DANGER` overlay, all reading right-way-round.
+
+---
+
+## 2026-07-25 (3) — The two-string resource convention, resolved exactly
+
+Direct follow-up to the VM header fix. **101 of the 619 APIs take a string/ref argument — 5906 corpus call sites between them** — and every one of them was being handed a pointer into the middle of the string block until commit 196aedc. That whole class became implementable at once.
+
+### The convention
+
+Scripts name resources as a `(directory, name)` pair. Concatenated under the right category folder, that is a real path, verbatim:
+
+```
+'Gasstation\' + 'E2_Gasstation_col'  -> assets/S22_GS/COLLISIONS/GASSTATION/E2_GASSTATION_COL.ACT
+'Jack\'       + 'JackActionOutfit'   -> assets/HERO/OBJECT/JACK/JACKACTIONOUTFIT.AOB
+'5060hz\'     + '50hz_option'        -> assets/5060HZ/OBJECT/5060HZ/50HZ_OPTION.AOB
+```
+
+New `asb_asset_path()` resolves this directly, trying both case spellings of both halves (the extracted tree is upper-case, the scripts and the archive-derived level name are mixed-case — `"AHFDATA_Hero.AHF"` yields `Hero`, the directory is `HERO`), then falling back across other extracted archives, because the DC has every archive resident while this port has one open at a time.
+
+**This retires a wrong rationale.** `act_resolve_and_load()`'s comment argued at length that "the DC's real prefix/suffix path literals are still unrecovered, so these short strings alone are ambiguous", citing `api_226`'s `'Station'` and `api_218`'s `'tation\'` as evidence that the args are deliberately short identifiers. There were never any missing literals — those were the same string read from two wrong offsets. Its basename search is kept as a fallback but is no longer primary, and it was actively harmful: the substring pass matches `E2_GASSTATION.ACT`, `_AI`, `_COL`, `_DEC` and `_CAM` equally well and returned whichever the directory walk reached first.
+
+### `API[56]` is not `string_copy` — it is the `.ASW` level loader
+
+The old label came from the pop shape alone. `FUN_8c0212aa` forwards its 2 refs to `FUN_8c0bc854`, which builds `"Object\"` + arg1 + arg2 + `".asw"` (literals recovered from ROM at `0x8c13d5fc` / `0x8c13d9fc`), opens it `"rb"` — failing with the embedded `"ERROR: Static file not found!"` — and runs a 19-case tag dispatch including `FUN_8c0bbaa0`, the confirmed BSPG collision parser. 73 corpus scripts.
+
+**Deliberately not loading here.** The level scene auto-loads "the first `.ASW` in the archive", which is a guess; this API is the script stating which one it wants. Swapping mid-run needs the scene teardown in `src/game_main.c` (uncommitted user work). So it resolves and compares, which is the information needed to know whether the guess is wrong — and in `S22_GS` it reports `'HEADHUNTER\OBJECT\GASSTATION\E2_GASSTATION.ASW' (already loaded)`, i.e. **the auto-load guess is right there, now confirmed rather than assumed.**
+
+### Also implemented
+
+- **`API[49]` resolve_resource_handle** (125 scripts) — previously pushed a constant `0`. Now resolves the pair against OBJECT/TEXTURE/COLLISIONS/TRIGGERS/MAPS/ACTIONPOINTS in turn and returns a real handle into a 128-entry table.
+- **`API[50]` load_named_resource** (66 scripts) — previously did nothing. The role argument tracks *what* is loaded, not where: role 3 is always a Jack body model (154 of 221 calls), 4 the bike, 5/6/93 the racing OSD widgets. Applying a body model to the player is left to `API[24]`/equip_outfit, which already owns it.
+
+Verified in `S22_GS`: resources now resolve across three different archives in one run — `assets/HERO/OBJECT/JACK/JACK.AOB`, `assets/ENEMIES/OBJECT/ENEMIES/BALDBIKER.AOB`, `assets/S22_GS/OBJECT/CRATE/CRATESMALL.AOB`.

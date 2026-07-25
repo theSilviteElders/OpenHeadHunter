@@ -24,6 +24,7 @@
 #include <string.h>
 #include <strings.h>
 #include <math.h>
+#include <ctype.h>
 #include <dirent.h>
 #include <sys/stat.h>
 
@@ -357,8 +358,9 @@ static int act_find_in_dir(const char *dir, const char *want, int substring_ok,
  * searches that specific subfolder first before falling back to the whole
  * level tree -- meaningfully narrows the match without needing the
  * unrecovered literal path pieces. */
-static int act_resolve_and_load(const char *arg1, const char *arg2,
-                                 const char *preferred_subfolder, ActTree *out)
+/* Current archive name -> its extracted assets/<name>/ directory name.
+ * "AHFDATA_ANGELA_F1.AHF" -> "ANGELA_F1". */
+static int asb_level_base(char *out, size_t out_size)
 {
     const char *ahf_name = game_ahf_get_name();
     if (!ahf_name || !*ahf_name) return 0;
@@ -366,11 +368,194 @@ static int act_resolve_and_load(const char *arg1, const char *arg2,
     if (strncasecmp(base, "AHFDATA_", 8) == 0) base += 8;
     else if (strncasecmp(base, "AHFData_", 8) == 0) base += 8;
 
+    snprintf(out, out_size, "%s", base);
+    size_t llen = strlen(out);
+    if (llen > 4 && strcasecmp(out + llen - 4, ".AHF") == 0) out[llen - 4] = '\0';
+    return out[0] != '\0';
+}
+
+/* THE two-string convention, resolved exactly. CORRECTED 2026-07-25.
+ *
+ * Scripts pass resources as a `(directory, name)` pair -- `'Gasstation\'` +
+ * `'E2_Gasstation_col'`, `'Jack\'` + `'JackActionOutfit'`, `'5060hz\'` +
+ * `'50hz_option'`. Concatenated under the right category folder that is a
+ * real path, verbatim:
+ *
+ *   assets/<LEVEL>/COLLISIONS/GASSTATION/E2_GASSTATION_COL.ACT
+ *   assets/HERO/OBJECT/JACK/JACKACTIONOUTFIT.AOB
+ *   assets/5060HZ/OBJECT/5060HZ/50HZ_OPTION.AOB
+ *
+ * This was not knowable before the VM's file-layout bug was fixed (commit
+ * 196aedc): `frame_b` pointed into the middle of the string block, so the
+ * first argument arrived as `'tation\'` and the second as `'Station'`. The
+ * whole basename-search-with-substring-fallback machinery below exists to
+ * cope with those corrupted fragments, and its comment reasons at length
+ * about "the DC's real path literals being unrecovered" -- there are no
+ * missing literals, the strings were simply being read from the wrong
+ * offset. The search is kept as a fallback (some scripts do pass a bare
+ * name with no directory part) but it is no longer the primary path, and
+ * it was actively harmful: its substring pass matches `E2_GASSTATION.ACT`,
+ * `_AI`, `_COL`, `_DEC` and `_CAM` equally well and returned whichever the
+ * directory walk happened to reach first.
+ *
+ * Case is normalised by trying the path as given and then upper-cased,
+ * since the extracted tree is upper-case but the scripts are mixed-case. */
+static int asb_asset_path(const char *dir, const char *name,
+                          const char *category, const char *ext,
+                          char *out, size_t out_size)
+{
     char level[128];
-    strncpy(level, base, sizeof(level) - 1);
-    level[sizeof(level) - 1] = '\0';
-    size_t llen = strlen(level);
-    if (llen > 4 && strcasecmp(level + llen - 4, ".AHF") == 0) level[llen - 4] = '\0';
+    if (!asb_level_base(level, sizeof(level))) return 0;
+    if ((!dir || !*dir) && (!name || !*name)) return 0;
+
+    char rel[512];
+    snprintf(rel, sizeof(rel), "%s%s", dir ? dir : "", name ? name : "");
+    for (char *p = rel; *p; p++) if (*p == '\\') *p = '/';
+    size_t rlen = strlen(rel);
+    while (rlen > 0 && rel[rlen - 1] == '/') rel[--rlen] = '\0';
+    if (!rel[0]) return 0;
+
+    /* The extracted tree is upper-case throughout; the scripts are mixed
+     * case, and so is the archive name the level directory is derived from
+     * ("AHFDATA_Hero.AHF" -> "Hero", the directory is "HERO"). Try both
+     * spellings of both halves. */
+    char upper_level[128];
+    snprintf(upper_level, sizeof(upper_level), "%s", level);
+    for (char *p = upper_level; *p; p++) *p = (char)toupper((unsigned char)*p);
+
+    char upper_rel[512];
+    snprintf(upper_rel, sizeof(upper_rel), "%s", rel);
+    for (char *p = upper_rel; *p; p++) *p = (char)toupper((unsigned char)*p);
+
+    const char *roots[] = { "assets", "../assets" };
+    const char *levels[] = { level, upper_level };
+    const char *rels[]   = { rel, upper_rel };
+
+    for (int l = 0; l < 2; l++) {
+        for (int r = 0; r < 2; r++) {
+            for (int i = 0; i < 2; i++) {
+                struct stat st;
+                snprintf(out, out_size, "%s/%s/%s/%s.%s",
+                         roots[i], levels[l], category, rels[r], ext);
+                if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) return 1;
+            }
+        }
+    }
+
+    /* Not every resource lives in the level's own archive. Jack's models
+     * are in HERO, menu art in HEADHUNTER, and so on -- the DC has all of
+     * them resident, this port only ever has one archive open. So fall
+     * back to the same relative path under every other extracted archive.
+     * The relative part (`JACK/JACKACTIONOUTFIT`) is specific enough that
+     * a cross-archive hit is the right file, not a coincidence. */
+    for (int i = 0; i < 2; i++) {
+        DIR *d = opendir(roots[i]);
+        if (!d) continue;
+        struct dirent *ent;
+        while ((ent = readdir(d)) != NULL) {
+            if (ent->d_name[0] == '.') continue;
+            for (int r = 0; r < 2; r++) {
+                struct stat st;
+                snprintf(out, out_size, "%s/%s/%s/%s.%s",
+                         roots[i], ent->d_name, category, rels[r], ext);
+                if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) { closedir(d); return 1; }
+            }
+        }
+        closedir(d);
+    }
+
+    out[0] = '\0';
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Named-resource handles (API[49] / API[50])                          */
+/* ------------------------------------------------------------------ */
+
+/* API[49] resolves a (directory, name) pair to a resource and returns a
+ * handle the script stores and passes on; API[50] loads such a pair into a
+ * numbered role slot. Both were dead before 2026-07-25 for the same
+ * reason: the strings they were handed were corrupted (see
+ * asb_asset_path()), so there was nothing to resolve. API[49] pushed a
+ * constant 0 and API[50] did nothing at all.
+ *
+ * The handle is an index into this table plus 1, so 0 keeps its old
+ * meaning of "not resolved" for any caller that tests it. */
+#define ASB_NAMED_RES_MAX 128
+
+typedef struct {
+    char path[512];   /* resolved on-disk path                        */
+    char name[128];   /* the script's own name argument, for logging  */
+    int  slot;        /* API[50]'s role argument, -1 for API[49]      */
+} AsbNamedRes;
+
+static AsbNamedRes g_named_res[ASB_NAMED_RES_MAX];
+static int         g_named_res_count = 0;
+
+static int asb_named_res_register(const char *path, const char *name, int slot)
+{
+    for (int i = 0; i < g_named_res_count; i++)
+        if (strcmp(g_named_res[i].path, path) == 0) {
+            if (slot >= 0) g_named_res[i].slot = slot;
+            return i + 1;
+        }
+    if (g_named_res_count >= ASB_NAMED_RES_MAX) return 0;
+    AsbNamedRes *r = &g_named_res[g_named_res_count];
+    snprintf(r->path, sizeof(r->path), "%s", path);
+    snprintf(r->name, sizeof(r->name), "%s", name ? name : "");
+    r->slot = slot;
+    if (g_named_res_count < 12)
+        fprintf(stderr, "[asb] named_res[%d] role=%d <- %s\n",
+                g_named_res_count, slot, path);
+    return ++g_named_res_count;
+}
+
+const char *asb_named_res_path(int handle)
+{
+    if (handle <= 0 || handle > g_named_res_count) return NULL;
+    return g_named_res[handle - 1].path;
+}
+
+void asb_named_res_reset(void)
+{
+    memset(g_named_res, 0, sizeof(g_named_res));
+    g_named_res_count = 0;
+}
+
+/* The categories a (directory, name) pair can name, most specific first.
+ * A script never says which one it means -- the DC knows from the handle
+ * type it is building -- so resolution tries each in turn. OBJECT first
+ * because every observed API[49]/[50] call site names a model. */
+static int asb_resolve_named(const char *dir, const char *name,
+                             char *out, size_t out_size)
+{
+    static const struct { const char *category, *ext; } CATS[] = {
+        { "OBJECT",       "AOB" },
+        { "OBJECT",       "AOA" },
+        { "TEXTURE",      "PVR" },
+        { "COLLISIONS",   "ACT" },
+        { "TRIGGERS",     "ACT" },
+        { "MAPS",         "ACT" },
+        { "ACTIONPOINTS", "APT" },
+    };
+    for (unsigned i = 0; i < sizeof(CATS) / sizeof(CATS[0]); i++)
+        if (asb_asset_path(dir, name, CATS[i].category, CATS[i].ext, out, out_size))
+            return 1;
+    return 0;
+}
+
+static int act_resolve_and_load(const char *arg1, const char *arg2,
+                                 const char *preferred_subfolder, ActTree *out)
+{
+    char level[128];
+    if (!asb_level_base(level, sizeof(level))) return 0;
+
+    /* Exact path first -- see asb_asset_path(). */
+    if (preferred_subfolder) {
+        char exact[512];
+        if (asb_asset_path(arg1, arg2, preferred_subfolder, "ACT", exact, sizeof(exact)))
+            return act_load_file(out, exact);
+    }
 
     char combined[512];
     snprintf(combined, sizeof(combined), "%s%s", arg1 ? arg1 : "", arg2 ? arg2 : "");
@@ -1815,7 +2000,20 @@ static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330  resolve_resource_h
      * (models, textures, sprites, etc.) funnels through this cached
      * lookup. No generic resource-cache system exists on this port, so
      * push a null handle. Ground-truthed via FUN_8c021330/FUN_8c0a1914. */
-    asb_pop_ref(s); asb_pop_ref(s); asb_push_int(s, 0);
+    /* 2026-07-25: implemented. Args (source order) are (directory, name):
+     * 5060HZ.ASB resolves '5060hz\\' + '50hz_option', ANGELA_F1.ASB
+     * 'Jack\\' + 'JackActionOutfit'. Both are real paths under the level's
+     * OBJECT/ tree once concatenated -- see asb_asset_path(). 125 corpus
+     * scripts, all of which previously received a constant 0. */
+    const char *name = (const char *)asb_pop_ref(s);
+    const char *dir  = (const char *)asb_pop_ref(s);
+
+    char path[512];
+    if (!asb_resolve_named(dir, name, path, sizeof(path))) {
+        asb_push_int(s, 0);
+        return;
+    }
+    asb_push_int(s, asb_named_res_register(path, name, -1));
 }
 
 static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370  load_named_resource */
@@ -1833,7 +2031,35 @@ static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370  load_named_resourc
      * system exists on this port, so pop the 3 values to keep the stack
      * balanced (previous stub already had the correct shape). Ground-
      * truthed via FUN_8c021370/FUN_8c0bfd46. */
-    asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s);
+    /* 2026-07-25: implemented. Args (source order): (directory, name,
+     * role). The role values across the whole corpus are 3 (154 calls),
+     * 4, 5, 6 and 93 -- and they track what is being loaded, not where:
+     * 3 is always a Jack body model ('Jack\\' + 'JackActionOutfit' /
+     * 'JackHalfAction' / 'Jack' / 'JackOnBike'), 4 the bike ('Bike\\' +
+     * 'BikeJack'), 5/6/93 the racing OSD widgets ('OSD\\' + 'SpeedMeter'
+     * / 'Kph' / 'CounterBack'). So it reads as "load this named resource
+     * as role N".
+     *
+     * Applying a loaded body model to the player is NOT done here --
+     * API[24]/equip_outfit already owns that and is implemented. This
+     * resolves and registers the resource against its role so the handle
+     * is real and the asset is known to exist; that is the honest subset
+     * until a role->consumer mapping is ground-truthed for roles 4-93. */
+    int         role = asb_pop_int(s);
+    const char *name = (const char *)asb_pop_ref(s);
+    const char *dir  = (const char *)asb_pop_ref(s);
+
+    char path[512];
+    if (!asb_resolve_named(dir, name, path, sizeof(path))) {
+        static int warned = 0;
+        if (warned < 8) {
+            fprintf(stderr, "[asb] load_named_resource: unresolved '%s%s' (role %d)\n",
+                    dir ? dir : "", name ? name : "", role);
+            warned++;
+        }
+        return;
+    }
+    asb_named_res_register(path, name, role);
 }
 
 static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0  set_object_type_subrecord_flags_0x1020 (tentative) */
@@ -1959,8 +2185,61 @@ static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490  add_object_lod_lev
 
 static void api_056(asb_script_t *s)   /* [ 56] FUN_8c0212aa  string_copy */
 {
-    asb_pop_ref(s);  /* dest */
-    asb_pop_ref(s);  /* src */
+    /* CORRECTED 2026-07-25 -- this is not a string copy.
+     *
+     * FUN_8c0212aa pops 2 refs and forwards them to FUN_8c0bc854, which
+     * builds a path out of the literals `"Object\\"` + arg1 + arg2 +
+     * `".asw"` (recovered from ROM at 0x8c13d5fc and 0x8c13d9fc), opens it
+     * "rb" -- failing with the embedded string "ERROR: Static file not
+     * found!" -- and then runs a 19-case tag dispatch loop that includes
+     * FUN_8c0bbaa0, the confirmed BSPG collision parser. That is the .ASW
+     * level loader, which this port already implements in
+     * src/asw_loader.c. The old "string_copy" label came from the pop
+     * shape alone.
+     *
+     * Args (source order): (directory, name), the same convention as
+     * API[49]/[50] -- ANGELA_F1.ASB asks for 'AngelasPlace\\' +
+     * 'E1_Angela_Indoor'. 73 corpus scripts.
+     *
+     * NOT LOADED HERE, deliberately. The level scene already auto-loads
+     * "the first .ASW in the archive" at startup, which is a guess; this
+     * API is the script saying which one it actually wants. Swapping to a
+     * different one mid-run needs the scene teardown that lives in
+     * src/game_main.c, which carries long-running uncommitted user work.
+     * So this resolves the entry, and reports when the script's choice
+     * disagrees with what was auto-loaded -- which is the information
+     * needed to decide whether the auto-load guess is even wrong. */
+    const char *name = (const char *)asb_pop_ref(s);
+    const char *dir  = (const char *)asb_pop_ref(s);
+    if (!name || !*name) return;
+
+    char want[512];
+    snprintf(want, sizeof(want), "%s%s.ASW", dir ? dir : "", name);
+    for (char *p = want; *p; p++) if (*p == '/') *p = '\\';
+
+    int wlen = (int)strlen(want);
+    const char *entry = NULL;
+    int ec = game_ahf_entry_count();
+    for (int i = 0; i < ec && !entry; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) entry = p;
+    }
+
+    static int logged = 0;
+    if (logged >= 8) return;
+    logged++;
+    if (!entry) {
+        fprintf(stderr, "[asb] load_static_asw: '%s' not in the current archive\n", want);
+        return;
+    }
+    const char *cur = asw_current_path();
+    if (cur && strcasecmp(cur, entry) == 0)
+        fprintf(stderr, "[asb] load_static_asw: '%s' (already loaded)\n", entry);
+    else
+        fprintf(stderr, "[asb] load_static_asw: script wants '%s', loaded is '%s'\n",
+                entry, cur ? cur : "(none)");
 }
 
 static void api_057(asb_script_t *s)   /* [ 57] load_backdrop(prefix_ref, name_ref) -- FUN_8c0212dc */

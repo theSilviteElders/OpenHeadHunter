@@ -9,6 +9,11 @@
 static Camera *g_active_cam = NULL;
 static float g_time = 0;
 
+/* Optional per-frame driver for CAMERA_CINEMATIC — see camera.h. */
+static CameraPathHook g_path_hook = NULL;
+
+void camera_set_path_hook(CameraPathHook hook) { g_path_hook = hook; }
+
 void camera_init(Camera *cam)
 {
     memset(cam, 0, sizeof(Camera));
@@ -124,6 +129,11 @@ void camera_update(Camera *cam, float dt)
     }
 
     case CAMERA_CINEMATIC: {
+        // A scripted camera path (src/cani_loader.c) takes over when one is
+        // playing; the orbit below is only the fallback for when none is.
+        if (g_path_hook && g_path_hook(cam, dt))
+            break;
+
         // Simple orbit around target at varying height
         float radius = cam->distance * (1.0f + 0.3f * sinf(g_time * 0.3f));
         float height = 5.0f + 3.0f * sinf(g_time * 0.5f);

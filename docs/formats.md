@@ -286,8 +286,8 @@ loop:
     CAM_GAS_CUT11.AOA):
     uint16 LE   record_count
     record_count × {
-      float32 LE[3]   camera position  (or first track -- see note below)
-      float32 LE[3]   camera target/aim point  (or second track)
+      float32 LE[3]   camera position, stored (X, Z, Y) -- see correction below
+      float32 LE[3]   camera ROTATION in radians, (roll, pitch, yaw) -- see correction below
     }
   "EOA_"  (local_124==2, observed ending each record block at file offsets 2438/4464):
     ends this block, loop restarts (a file can contain multiple CANI record blocks back to back --
@@ -309,7 +309,23 @@ USRN / USRC / FIGG   trailing tags found AFTER EOF_ in the same file -- not in t
                       not traced into any reader function this pass
 ```
 
-**Not implemented anywhere in this project** — `src/aoa_loader.c`/`sdk/external/aob_viewer/aob_anim.c` both hardcode the character-clip `AOA_`→`ANIM`→... tag sequence and would silently fail (or desync) on a real `CANI` file; a dedicated reader following `FUN_8c037828`'s loop shape above would be needed. Resolves `todo.md`'s "Scripted cinematic camera paths" row: the pre-authored cutscene camera system is real, has 45 ready-to-use real assets in the corpus, and its file format is now fully understood at the byte level, including the tag table and the 2-block (NTSC/PAL take) relationship — closing what was previously just a bare, unstarted row.
+#### Corrections and additions (2026-07-25, from implementing the parser)
+
+Writing `src/cani_loader.c` and validating it against **all 41** real `CAMERAANIMATION` `.AOA` assets under `assets/` (41/41 parse byte-exact, landing on `EOF_` with only the trailing USRN/USRC/FIGG metadata left over) settled three things the writeup above had left open or wrong:
+
+1. **The second Vec3 is a rotation, not an aim point.** The original text read it as "camera target/aim point (or second track)". Measured over all **60483 records** in all 41 files, the three components span `[-0.032, 0.125]`, `[-1.004, 0.550]` and `[-3.140, 3.140]`: roll is exactly `0.0` in 74.5% of records, pitch lies inside `[-π/2, +π/2]` in 100% of them, and yaw lies inside `[-π, +π]` in 100% of them — hitting `±3.140` exactly at the extremes, the signature of an angle wrapped to `[-π, π]`. An aim *point* would share the position's world-unit magnitude; these are four orders of magnitude smaller. So: **`(roll, pitch, yaw)` in radians**.
+
+2. **The position triple is stored `(X, Z, Y)`, not `(X, Y, Z)`** — component 2 is height. Established by cross-referencing a camera file against the level it belongs to: `CAM_GAS_CUT01.AOA` starts at raw `(25867.84, 14348.43, 928.00)`, while live `API[18]`/`set_object_position` calls captured by instrumenting an actual run of that same gas-station level (`S22_GS`) place objects at `x≈24946..24962`, `y≈0..811`, `z≈15461..17732`. Component 1 matches the level's Z range and component 2 its Y range. Independently re-confirmed end-to-end: playing `CAM_GAS_CUT11.AOA` through the finished loader puts the camera at height `711.3`, inside that same measured Y range.
+
+3. **The unknown 4-byte header field is a byte offset.** The original text recorded it as "meaning not established — possibly a byte length/offset". It is the offset of the `EOA_` tag terminating the **first** CANI block, minus 4 — equivalently `10 + first_block_key_count * 24`, a byte count measured from just past the magic. Verified by reading the tag actually sitting at `header_field + 4` in every file: `EOA_` in **41 of 41**.
+
+Also strengthened: the NTSC/PAL two-take reading was originally supported by a single file (`CAM_GAS_CUT11`). It now holds across the whole corpus — **every one of the 41 files carries exactly 2 blocks**, with length ratios clustered tightly on 1.200–1.204 (i.e. 30/25).
+
+**Now implemented** — `src/cani_loader.c` / `src/cani_loader.h`: parser, engine-convention conversion, shortest-arc angle interpolation, and a playback driver that walks the active camera along a path (installed via `camera_set_path_hook()`, so it runs inside `camera_update`'s `CAMERA_CINEMATIC` case without needing a new main-loop call site). `API[497]`/`load_camera_animation` resolves a path by name out of the current AHF into a 0x31-entry registry, matching the DC's own cap.
+
+**Reachability caveat, stated plainly**: a corpus-wide scan found **zero `CALL_API 497` sites in all 297 real `.ASB` scripts**, so nothing in the shipped game currently triggers this through the script VM. That is consistent with — and is fresh evidence for — the existing hypothesis that the real trigger is the `.ACM` cutscene sequencer rather than an ASB call. The loader and playback driver are verified standalone (see above), but are not yet reachable in normal gameplay.
+
+Note the earlier statement that `src/aoa_loader.c`/`sdk/external/aob_viewer/aob_anim.c` would silently fail or desync on a `CANI` file still stands — they are untouched and still assume the character-clip layout; `.AOA` files under `CAMERAANIMATION\` must go through `cani_loader.c` instead. Resolves `todo.md`'s "Scripted cinematic camera paths" row: the pre-authored cutscene camera system is real, has 45 ready-to-use real assets in the corpus, and its file format is now fully understood at the byte level, including the tag table and the 2-block (NTSC/PAL take) relationship — closing what was previously just a bare, unstarted row.
 
 ### Implementations
 

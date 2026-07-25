@@ -162,6 +162,12 @@ void kmySetContextProjection(int ctx, const float *matrix);
 // Post-render hook — called after context flush, before swap (for debug overlays etc.)
 void kmySetPostRenderHook(void (*hook)(void));
 
+/* Second per-frame hook, run immediately after the post-render hook above.
+ * The post-render slot is a single pointer already taken by game_main.c;
+ * this one lets an independent module (src/ui_text.c) draw a 2D overlay
+ * without that file having to know about it. */
+void kmySetOverlayHook(void (*hook)(void));
+
 // --- Debug / HUD text ---
 // Draws one printf-style line in screen pixels (top-left origin, matches
 // CTX_LIST's ortho convention) using a built-in 5x7 bitmap font. Uppercase

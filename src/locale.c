@@ -1,0 +1,172 @@
+/* locale.c — localized string lookup. See locale.h for the format writeup. */
+
+#include "locale.h"
+#include "config.h"
+#include "ahf_manager.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#define LOCALE_MAX_RECORDS 2048
+
+typedef struct {
+    char *fields[LOCALE_FIELDS];   /* into the record's own storage */
+    char *storage;                 /* one allocation per record */
+} LocaleRecord;
+
+static LocaleRecord g_recs[LOCALE_MAX_RECORDS];
+static int          g_rec_count = 0;
+static char         g_table_name[64];
+
+void locale_clear(void)
+{
+    for (int i = 0; i < g_rec_count; i++) {
+        free(g_recs[i].storage);
+        g_recs[i].storage = NULL;
+    }
+    g_rec_count = 0;
+    g_table_name[0] = '\0';
+}
+
+/* Split one already-unquoted record into up to LOCALE_FIELDS `;`-separated
+ * fields, in place. Missing trailing fields stay NULL and fall back to
+ * English at lookup time — several real records genuinely carry fewer than
+ * four (and one, "Unequip", has a trailing `;` producing an empty fifth). */
+static void split_record(LocaleRecord *r)
+{
+    char *p = r->storage;
+    int   f = 0;
+    r->fields[f++] = p;
+    while (*p && f < LOCALE_FIELDS) {
+        if (*p == ';') { *p = '\0'; r->fields[f++] = p + 1; }
+        p++;
+    }
+    /* Any remaining `;` belongs to the last field; leave it intact rather
+     * than truncating text that legitimately contains one. */
+    for (; f < LOCALE_FIELDS; f++) r->fields[f] = NULL;
+}
+
+/* Appends to whatever is already loaded. The DC keeps one per-level table,
+ * but this port needs the shared HEADHUNTER tables at the same time (they
+ * live in a different archive and hold most general UI strings), so tables
+ * merge instead of replacing. Earlier records win on a duplicate key, which
+ * makes the per-level table authoritative as long as it is loaded first. */
+int locale_load_from_memory(const char *data, int len, const char *name)
+{
+    if (!data || len <= 0) return g_rec_count;
+    if (!g_table_name[0]) snprintf(g_table_name, sizeof(g_table_name), "%s", name ? name : "?");
+    int before = g_rec_count;
+
+    int pos = 0;
+    while (pos < len && g_rec_count < LOCALE_MAX_RECORDS) {
+        /* Take one line, tolerating both CRLF and bare LF. */
+        int start = pos;
+        while (pos < len && data[pos] != '\n' && data[pos] != '\r') pos++;
+        int end = pos;
+        while (pos < len && (data[pos] == '\n' || data[pos] == '\r')) pos++;
+
+        /* Records are wrapped in double quotes; strip them plus any stray
+         * surrounding whitespace. A line that isn't quoted is skipped rather
+         * than guessed at. */
+        while (start < end && (data[start] == ' ' || data[start] == '\t')) start++;
+        while (end > start && (data[end - 1] == ' ' || data[end - 1] == '\t')) end--;
+        if (end - start < 2 || data[start] != '"' || data[end - 1] != '"') continue;
+        start++; end--;
+        if (end <= start) continue;
+
+        LocaleRecord *r = &g_recs[g_rec_count];
+        r->storage = (char *)malloc((size_t)(end - start) + 1);
+        if (!r->storage) break;
+        memcpy(r->storage, data + start, (size_t)(end - start));
+        r->storage[end - start] = '\0';
+        split_record(r);
+        g_rec_count++;
+    }
+
+    fprintf(stderr, "[locale] '%s': +%d records (%d total)\n",
+            name ? name : "?", g_rec_count - before, g_rec_count);
+    return g_rec_count;
+}
+
+/* Load a CSV straight off disk. */
+static int locale_load_file(const char *path, const char *name)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
+    long size = ftell(f);
+    if (size <= 0) { fclose(f); return -1; }
+    rewind(f);
+    char *buf = (char *)malloc((size_t)size);
+    if (!buf) { fclose(f); return -1; }
+    size_t got = fread(buf, 1, (size_t)size, f);
+    fclose(f);
+    if (got != (size_t)size) { free(buf); return -1; }
+    int n = locale_load_from_memory(buf, (int)size, name);
+    free(buf);
+    return n;
+}
+
+int locale_load_from_ahf(const char *name)
+{
+    if (!name || !*name) return -1;
+
+    char want[128];
+    snprintf(want, sizeof(want), "%s.csv", name);
+    int wlen = (int)strlen(want);
+
+    const char *found = NULL;
+    int n = game_ahf_entry_count();
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) { found = p; break; }
+    }
+    if (found && game_ahf_find_entry(found)) {
+        const char *data = (const char *)game_ahf_entry_data();
+        int          len = game_ahf_entry_size();
+        if (data && len > 0) return locale_load_from_memory(data, len, found);
+    }
+
+    /* Fall back to the extracted assets tree. Locale tables live under
+     * `assets/<ARCHIVE>/LOCALE/<name>.CSV`, and the 3 shared tables under
+     * `assets/HEADHUNTER/LOCALE/` -- neither of which is inside the level
+     * archive that is open during play, so an AHF-only lookup finds nothing
+     * once a level has loaded. Same reason ui_text.c needs a disk fallback
+     * for the font atlases. */
+    static const char *dirs[] = { "assets", "../assets", NULL };
+    for (int d = 0; dirs[d]; d++) {
+        char path[320];
+        snprintf(path, sizeof(path), "%s/%s/LOCALE/%s.CSV", dirs[d], name, name);
+        int n = locale_load_file(path, name);
+        if (n > 0) return n;
+        snprintf(path, sizeof(path), "%s/HEADHUNTER/LOCALE/%s.CSV", dirs[d], name);
+        n = locale_load_file(path, name);
+        if (n > 0) return n;
+    }
+    return -1;
+}
+
+const char *locale_get(const char *key)
+{
+    if (!key) return "";
+
+    int lang = g_config.language;
+    if (lang < 0 || lang >= LOCALE_FIELDS) lang = LOCALE_EN;
+
+    for (int i = 0; i < g_rec_count; i++) {
+        /* Field 0 is both the key and the English text — see locale.h. */
+        if (g_recs[i].fields[0] && strcasecmp(g_recs[i].fields[0], key) == 0) {
+            const char *t = g_recs[i].fields[lang];
+            if (t && *t) return t;
+            return g_recs[i].fields[0];
+        }
+    }
+    /* Mirrors the DC: an unresolved key renders as the key itself. */
+    return key;
+}
+
+int locale_record_count(void) { return g_rec_count; }

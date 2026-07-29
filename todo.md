@@ -2325,3 +2325,85 @@ A clean one-for-one substitution. Worth noting honestly: the old flash fired onl
 value *changed*, so across the whole sweep it fired 4 times, not 481 — the fabricated effect
 was real but rare. The mislabeling is the larger finding, because it hid the camera selector
 for the entire project.
+
+## 2026-07-29 (10) — the provenance audit gains a ROM-side arity check; API[379] was a third fabrication
+
+Entry (9) built `tools/impl_provenance.py` and used it on three of the 36 uncited handlers.
+This entry works through the rest and extends the tool with the check it was missing.
+
+### New: arity read from the ROM, not from the scripts
+
+Every corpus-side tool compares a handler against what the scripts push. That cannot catch a
+handler popping the wrong *number* of arguments, because the scripts push whatever they push
+either way. The DC handler's own arity is directly readable: count its calls to the VM's
+argument readers (`FUN_8c0dc150`/`_162`/`_178`) and its push helpers.
+
+Result across all 114 implemented handlers: **0 arity disagreements**. A clean negative — the
+port agrees with the ROM on argument counts everywhere, so the remaining risk is purely
+semantic, which is what the provenance ranking is for.
+
+Getting to that clean result took fixing three defects in the new check, all worth recording:
+
+1. **There are two push helpers, not one.** `FUN_8c0dc18a` takes an int/ref, `FUN_8c0dc1a8`
+   takes a float. Knowing only the first made every float-returning handler (`cos_deg`,
+   `sin_deg`) look like the ROM pushed nothing.
+2. **Pops inside a loop are counted once**, the same trap `pop_order_audit.py` already
+   documents. `API[462]` reads as arity 2 against the ROM's 7.
+3. **A handler can delegate its push.** `asb_emitter_register()` does it for
+   `API[368]`/`[370]`/`[371]`/`[372]`, so scanning only the handler body produced four
+   confident "the ROM returns a value and the port drops it" reports — on 329 corpus call
+   sites, complete with a corpus check showing `CALL_API 371` is followed by `ADDR_A`/`STORE`.
+   That was a false alarm and the port is correct. Recorded because the evidence looked strong
+   and was not: a delegating helper is invisible to a body-local regex.
+
+### `API[379]` is not `npc_set_anim`
+
+`FUN_8c029124` multiplies the second popped value by `DAT_8c147b38`, this project's confirmed
+per-frame delta-time global, before using it. That makes it a **duration in frames**. The
+corpus agrees exactly — across all 167 call sites the literal is:
+
+```
+10 x127    0 x22    30 x12    1 x3    5 x3
+```
+
+The port read that value as an animation id and mapped it through a hand-written `FAT_*` table.
+`fat_clip_from_anim_id(10)` returned `"FAT_RUN"`, so **127 of 167 sites put the NPC into a run
+cycle because the blend lasted ten frames**.
+
+The first popped value is a mode, and the corpus confirms that too: **1 ×147, 2 ×20** — exactly
+the pair `FUN_8c029124` compares against. It selects between `FUN_8c0d6eb4` and `FUN_8c0d6f98`,
+which differ only in which field of a `0x5c`-byte-stride record they read; a non-zero duration
+instead routes to `FUN_8c0d7172`, which parks `(record, duration, mode)` in a 64-entry
+transition table.
+
+What that `0x5c` table is remains **open**. No clip name or id reaches it, and one caller
+(`FUN_8c0acb10`) starts an entry, runs the blocking mode loop `FUN_8c04efe0`, then releases
+twice via `FUN_8c0d4b9c` — playback rather than pose selection. Renamed
+`start_timed_channel_transition (tentative)`, left unimplemented rather than guessed at twice.
+The dead `fat_clip_from_anim_id` table went with it.
+
+### Flagged, not changed: `API[34]`/`kill_object`
+
+`FUN_8c021ab4` → `FUN_8c0ca764(object, byte)` writes `obj+0x1e5 = 2`, clears the shorts at
+`+0x1d8`/`+0x1da`, and stores the second argument into a nested sub-record. It touches nothing
+render-related, while the port sets `obj->render_mode = 2`.
+
+`+0x1e5` takes only 0, 2 and 3 across the whole ROM, and the boss-death investigation already
+established **3** as the value that arms death. So 2 is a different state and "kill_object" is
+probably wrong — but "probably" is not enough to change 57 call sites on. Recorded as an open
+candidate rather than replaced on a partial reading.
+
+### Checked and sound
+
+`API[28]`/`get_object_or_player` (718 sites — `FUN_8c021990` really does return the player
+global for -1), `API[426]`/`sleep_frames`, `API[172]`, `API[566]`, `API[463]`. Arity verified
+for all 114.
+
+### Sweep result for entry (10)
+
+Whole-game sweep, `611b8ad:src/asb_api.c` as baseline: **0 new signatures, 0 regressions**,
+identical error-line counts in all 31 archives (5044 both halves), no crash in either half.
+
+Same caveat as entry (9): the removed effect (`obj_blend_to_clip` on NPCs) produced no log line
+either way, so the sweep shows nothing broke, not that the change is visible. The evidence for
+the change is the corpus argument distribution, not the sweep.

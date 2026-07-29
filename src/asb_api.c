@@ -9263,51 +9263,40 @@ static void api_378(asb_script_t *s)   /* [378] FUN_8c0290f4  set_indexed_slot_v
     asb_pop_int(s); asb_pop_int(s);
 }
 
-/* Best-effort mapping from DC anim_id integer to FAT_* clip name.
- * The authoritative table is in FUN_8c029124; IDs not in this table fall back
- * to FAT_STAND. IDs 0,1,2,10 confirmed from call-site context analysis. */
-static const char *fat_clip_from_anim_id(int id)
+
+static void api_379(asb_script_t *s)   /* [379] FUN_8c029124  start_timed_channel_transition (tentative) -- was mislabeled "npc_set_anim" */
 {
-    switch (id) {
-        case  0: return "FAT_STAND";
-        case  1: return "FAT_WALK";
-        case  2: return "FAT_RUN";
-        case  3: return "FAT_CROUCH";
-        case  4: return "FAT_STRAFE_LEFT";
-        case  5: return "FAT_STRAFE_RIGHT";
-        case  6: return "FAT_GUN_ATTACK";
-        case  7: return "FAT_LOOKAROUND";
-        case  8: return "FAT_SCRATCH_HEAD";
-        case  9: return "FAT_STAND_WEAPON";
-        case 10: return "FAT_RUN";
-        case 11: return "FAT_GUN_WIGGLE";
-        default: return "FAT_STAND";
-    }
-}
-
-static void api_379(asb_script_t *s)   /* [379] FUN_8c029124  npc_set_anim */
-{
-    /* Stack (LIFO pop order): flag, anim_id, blend, npc_handle */
-    int   flag       = asb_pop_int(s);
-    int   anim_id    = asb_pop_int(s);
-    float blend      = asb_pop_float(s);
-    int   npc_handle = asb_pop_int(s);
-    (void)flag; (void)blend;
-
-    if (npc_handle < 0) return;
-    ObjectManager *mgr = objman_get_global();
-    if (npc_handle >= mgr->count || !mgr->slots[npc_handle]) return;
-    GameObject *obj = mgr->slots[npc_handle];
-    if (!obj->anim) return;
-
-    const char *clip_name = fat_clip_from_anim_id(anim_id);
-    int clip_idx = 0;
-    for (int i = 0; i < obj->anim->clip_count; i++) {
-        if (strncasecmp(obj->anim->clips[i].name, clip_name, 63) == 0) {
-            clip_idx = i; break;
-        }
-    }
-    obj_blend_to_clip(obj, clip_idx);
+    /* CORRECTED 2026-07-29. "npc_set_anim" was never ground-truthed, and the
+     * port implemented the guess: it read the second argument as an animation
+     * id, mapped it through a hand-written FAT_* table, and blended the NPC to
+     * that clip. The argument is not an animation id.
+     *
+     * FUN_8c029124 multiplies that second popped value by DAT_8c147b38 -- this
+     * project's confirmed per-frame delta-time global -- before use, i.e. it is
+     * a DURATION IN FRAMES. The corpus agrees exactly: across all 167 call
+     * sites the literal is 10 (x127), 0 (x22), 30 (x12), 1 and 5 (x3 each).
+     * `fat_clip_from_anim_id(10)` returned "FAT_RUN", so 127 of 167 sites put
+     * the NPC into a run cycle because the blend lasted ten frames.
+     *
+     * The first popped value is a mode, and the corpus confirms that too: 1
+     * (x147) and 2 (x20), the exact pair FUN_8c029124 compares against. It
+     * selects between two nearly identical targets, FUN_8c0d6eb4 and
+     * FUN_8c0d6f98, which differ only in which field of a 0x5c-byte-stride
+     * record they read; when the duration is non-zero it instead calls
+     * FUN_8c0d7172, which parks (record, duration, mode) in a 64-entry
+     * transition table for something else to step.
+     *
+     * What that 0x5c table IS remains open. It is not an animation table --
+     * no clip name or id reaches it -- and one caller (FUN_8c0acb10) starts an
+     * entry, runs the blocking mode loop FUN_8c04efe0, then releases twice via
+     * FUN_8c0d4b9c, which reads as playback rather than pose selection. Named
+     * tentatively and left unimplemented rather than guessed at a second time.
+     *
+     * Pop shape (LIFO): mode, duration_frames, level, object handle. */
+    (void)asb_pop_int(s);       /* mode: 1 or 2, selects the target function */
+    (void)asb_pop_int(s);       /* duration in frames, scaled by delta-time   */
+    (void)asb_pop_float(s);     /* level/value carried into the record        */
+    (void)asb_pop_int(s);       /* object handle                              */
 }
 
 static void api_380(asb_script_t *s)   /* [380] FUN_8c0291ba  ai_set_goal */

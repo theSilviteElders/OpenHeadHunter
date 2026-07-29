@@ -2407,3 +2407,100 @@ identical error-line counts in all 31 archives (5044 both halves), no crash in e
 Same caveat as entry (9): the removed effect (`obj_blend_to_clip` on NPCs) produced no log line
 either way, so the sweep shows nothing broke, not that the change is visible. The evidence for
 the change is the corpus argument distribution, not the sweep.
+
+## 2026-07-29 (11) — AGD `CAMS` parsed from the loader, not from the bytes; scripted cameras now resolve
+
+Entry (9) identified `API[143]` as the active-camera-slot selector and left a blocker: scripts
+select slots up to 218, but only 1..37 are ever configured through the script API. The rest live
+in each room's AGD `CAMS` block — which `agd_loader.c` deliberately skipped, because its
+per-record field semantics were "unconfirmed even after byte-level real-data inspection".
+
+**The mistake was inspecting the data instead of the code.** The real loader is `FUN_8c0c2006`:
+
+- checks the version literal `"0003"` — the exact value `agd_loader.h` already recorded
+- carries its own error strings, `"ERROR: Version mismatch of camer…"` and
+  `"Hero must be created before came…"`
+- reads a u16 count, then **exactly 30 four-byte fields per record**
+
+Thirty fields is where the confirmed 120-byte stride comes from, and reading them out of the
+loader fixes the field boundaries *by construction* rather than by guessing at real data.
+
+Five of the fields group into contiguous Vec3s in that function's own stack frame — a useful
+self-check that the boundaries are right.
+
+### What each field is, to the degree it is actually known
+
+| fields | label | evidence |
+|---|---|---|
+| 0-2 | look-at target | → `FUN_8c033104` → instance `+0x148`. The activation path `FUN_8c032cbc` feeds *either* the new camera's `+0x148` *or* the previous camera's `+0x9c` into the same call, and `+0x9c` is the already-ground-truthed target. Strong. |
+| 6 | slot index | used directly as `DAT_8c2051d0[…]` throughout — the index `API[143]` selects |
+| 7 | type − 1 | the DC increments it before passing it to the camera constructor |
+| 8-10 | `vec_c` | → `FUN_8c0336c4`, copied through the shared struct-field copier; destination not pinned |
+| 19-21 | `vec_e` | type 7 only |
+| 26-28 | `vec_f` | type 8 only; also paired with the target via `FUN_8c011526` |
+| 3-5, 11-18, 22-25, 29 | recorded raw | DC destination noted per field (`+0x128`, `+0x12c`, `+0x16c`/`+0x170`/`+0x174`, …) |
+
+Also recovered on the way: `FUN_8c0326fc` is the camera constructor. It allocates **0x178
+bytes** — the value already sitting in `camera.h` as `CAMERA_STRUCT_SIZE` — stores the instance
+at `DAT_8c2051d0[slot]`, carries the errors `"There are two cameras with the s…"` and
+`"Can't create any more cameras."`, and maps the type onto the `+0xa8` flag bits that
+`FUN_8c032a72` tests on activation.
+
+### Validation across all real data
+
+```
+54/54 files parse   608 cameras   0 out-of-range slots   0 out-of-range types
+max slot = 255      types: 1 x409, 2 x124, 7 x59, 8 x16
+```
+
+Three independent confirmations in that one line:
+
+- **max slot 255** — entry (9) sized `CAMERA_SLOT_COUNT` to 256 from the script-side argument
+  range alone. The data agrees exactly.
+- **the type histogram is 1/2/7/8**, and 2/4/7/8 are precisely the values `FUN_8c0c2006`
+  special-cases. Only the type-7 and type-8 records use the `vec_e`/`vec_f` branches.
+- **`type_raw + 1` is confirmed by that same histogram** — without the increment the types would
+  read 0/1/6/7 and none of the branches would line up.
+
+### Wiring, and what is deliberately left out
+
+`agd_publish_cameras()` pushes each record's **target** into the camera slot table. That is the
+identified field, and it is exactly what `camera_slot_set_active()` requires before agreeing to
+switch.
+
+The record's camera **type is deliberately not mapped** onto this port's own `Camera` type enum.
+The DC's 0..0xe types index a different set with different semantics, and inventing a
+correspondence is the exact mistake entries (8)-(10) had to undo three times.
+
+Called from `agd_load()` rather than from its caller in `game_main.c`, which carries unrelated
+uncommitted work — the same reason `camera.c`'s FOV replay lives where it does.
+
+### The loop from entry (9) is closed
+
+`S27_HQ_1`, which previously logged `slot 100 selected but never configured -- staying on slot 0`
+on every one of 1461 calls:
+
+```
+[agd] 25 scripted camera(s) published to slots
+[asb] camera slot -> 100  (HEADHUNTER\SCRIPT\S27_HQ_1_AS.ASB)
+```
+
+The camera the script asked for now exists and is selected.
+
+### Sweep result for entry (11)
+
+Whole-game sweep, `7014d9c` as baseline for both changed files: **0 new signatures, 0
+regressions**, identical error-line counts in all 31 archives (5044 both halves), no crash.
+
+Counted directly, since none of these lines match the sweep's error filter:
+
+```
+                          baseline   current
+"never configured"               4         2
+"camera slot -> N"               0         2
+"[agd] N scripted camera(s)"     0        29
+```
+
+29 archives publish cameras, and half the previously-declined selections now resolve. The other
+two still decline, which is expected rather than a gap: a level's cameras are per-room, and an
+idle run only ever loads one room's AGD.

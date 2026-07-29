@@ -1864,68 +1864,52 @@ static void api_023(asb_script_t *s)   /* [ 23] FUN_8c021802  set_anim_flags */
     asb_pop_ref(s);  /* object ptr (DC: pop_int used as ptr) */
 }
 
-static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  equip_outfit */
+static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  bind_object_to_named_light -- was mislabeled "equip_outfit" */
 {
-    /* Stack: PUSH entity_handle / ADDR_B outfit_name / PUSH_FLT blend
-     * Pop order (LIFO): blend, ref outfit_name, int entity_handle */
-    float       blend   = asb_pop_float(s);
-    const char *outfit  = asb_pop_str(s);
-    int         handle  = asb_pop_int(s);
-    (void)blend;
-
-    if (!outfit || !outfit[0] || handle < 0) return;
-    ObjectManager *mgr = objman_get_global();
-    if (handle >= mgr->count || !mgr->slots[handle]) return;
-    GameObject *obj = mgr->slots[handle];
-    if (!obj->aob_model) return;
-
-    /* Temporarily switch to HERO.AHF to search for the matching AOB */
-    char saved_ahf[256] = {0};
-    strncpy(saved_ahf, game_ahf_get_name(), sizeof(saved_ahf) - 1);
-    if (!game_ahf_load("AHFDATA_HERO.AHF")) {
-        if (saved_ahf[0]) game_ahf_load(saved_ahf);
-        return;
-    }
-
-    /* Find the first .AOB whose stem contains the outfit name string */
-    char aob_path[256] = {0};
-    int ne = game_ahf_entry_count();
-    for (int i = 0; i < ne && !aob_path[0]; i++) {
-        const char *p = game_ahf_entry_path(i);
-        if (!p) continue;
-        int plen = (int)strlen(p);
-        if (plen < 5 || strcasecmp(p + plen - 4, ".AOB") != 0) continue;
-        const char *fn = strrchr(p, '\\');
-        fn = fn ? fn + 1 : p;
-        /* stem = filename without extension */
-        const char *dot = strrchr(fn, '.');
-        int slen = dot ? (int)(dot - fn) : (int)strlen(fn);
-        if (slen > 127) slen = 127;
-        char stem[128];
-        memcpy(stem, fn, slen);
-        stem[slen] = '\0';
-        if (strcasestr(stem, outfit))
-            strncpy(aob_path, p, sizeof(aob_path) - 1);
-    }
-
-    if (aob_path[0]) {
-        AOBModel *new_model = (AOBModel *)malloc(sizeof(AOBModel));
-        if (new_model) {
-            memset(new_model, 0, sizeof(*new_model));
-            if (aob_load(aob_path, new_model)) {
-                aob_bind_textures(new_model);
-                free(obj->aob_model);
-                obj->aob_model = new_model;
-                strncpy(obj->aob_path, aob_path, sizeof(obj->aob_path) - 1);
-                fprintf(stderr, "[asb] equip_outfit: slot=%d '%s' → %s\n",
-                        handle, outfit, aob_path);
-            } else {
-                free(new_model);
-            }
-        }
-    }
-
-    if (saved_ahf[0]) game_ahf_load(saved_ahf);
+    /* CORRECTED 2026-07-29, and the previous body was not merely mislabeled:
+     * it was a fabricated effect. The old code swapped the object's AOB for
+     * one found by name-matching filenames inside HERO.AHF, which is nothing
+     * FUN_8c021864 does. It also load-swapped the whole AHF archive on every
+     * call and swapped back -- a real side effect at ~350 corpus call sites.
+     *
+     * Ground truth: FUN_8c021864 pops (float, name_ref, object) and forwards
+     * them to FUN_8c0c69dc, which linear-scans a 0x7c-byte-stride table of
+     * named records (count DAT_8c151cb4, base 0x8c26edc8, name at +0x70,
+     * compared with the confirmed case-insensitive FUN_8c0dd3a4). On a name
+     * match it writes into the *object*:
+     *
+     *     +0x1c4 = 1.0f          blend weight, snapped fully to the new entry
+     *     +0x1c8 = +0x1cc = arg  the popped float
+     *     +0x1b0 = &record       the object's currently bound entry
+     *
+     * FUN_8c0c6a78 is its cross-fading sibling: same match, but sets the
+     * weight to 0, moves the old +0x1c8 into +0x1d0 (the "from" slot) and the
+     * new value into +0x1cc (the "to" slot), and only re-binds when the
+     * record actually differs.
+     *
+     * What the records are: the table is populated by the Object-composite
+     * loader (FUN_8c0bfd46, case 7) via FUN_8c0b9df8, a 19-tag parser whose
+     * record carries a name at +0x70, a 4-way type byte at +0x1c set by four
+     * mutually exclusive tags, and several Vec3/3-float fields -- the shape of
+     * a light definition (type, position, direction, colour).
+     *
+     * The corpus settles it. Resolving the actual string argument at every
+     * call site (ADDR_B operand + data1_size against each script's own string
+     * table) gives 308 of ~350 sites passing one of
+     *
+     *     Sunlight (194)  SunLight (74)  Sunlight_tunnel (20)
+     *     Sunlight01 (16)  Sunlight_inside (4)
+     *
+     * and not one outfit name anywhere. The old label came from the table
+     * position alone.
+     *
+     * Not implemented, deliberately: this port has a single global
+     * directional light in kamui2.c and no per-object light binding to put
+     * this on -- see todo.md's per-object lighting item (API[330]/[331]/[152]).
+     * Inventing an effect here is what produced the bug being removed. */
+    (void)asb_pop_float(s);     /* intensity/blend value -> obj+0x1c8/+0x1cc */
+    (void)asb_pop_str(s);       /* light name, matched against record +0x70  */
+    (void)asb_pop_int(s);       /* object receiving the binding              */
 }
 
 static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  play_animation */

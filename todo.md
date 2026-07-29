@@ -2110,3 +2110,101 @@ an idle run, so the sweep proves nothing broke, not that those paths ran.
 Whole-game sweep, `493b790:src/asb_api.c` as baseline: **0 new signatures, 0 regressions**,
 identical error-line counts in all 31 archives (5044 both halves), no crash marker and no guard
 trip in either half.
+
+## 2026-07-29 (8) — the LIVE column found a fabricated implementation, not an opportunity
+
+Extends entry (7)'s `tools/getter_audit.py` with one more distinction. Not every `ARG` site is
+equal: when a stub's invented value flows into *another stub*, it dies in a second no-op and
+nothing observable happens. When it flows into an **implemented** handler, working code is
+being driven by a number nobody computed. The new `LIVE` column counts exactly that and sorts
+by it.
+
+The top entry was `API[176]` → `API[24]`/`equip_outfit` at 157 sites, `equip_outfit` being
+fully implemented and rejecting every call because the handle it receives is the `-1`
+placeholder `API[176]` pushes. That reads like an obvious unblocking opportunity. It was the
+opposite.
+
+### `API[24]` is not `equip_outfit`, and the port's implementation was invented
+
+`FUN_8c021864` pops (float, name_ref, object) and forwards them to `FUN_8c0c69dc`, which
+linear-scans a `0x7c`-byte-stride table of named records (count `DAT_8c151cb4`, base
+`0x8c26edc8`, name at `+0x70`, compared with the confirmed case-insensitive `FUN_8c0dd3a4`).
+On a name match it writes into the **object**:
+
+```
++0x1c4 = 1.0f            blend weight, snapped fully to the new entry
++0x1c8 = +0x1cc = arg    the popped float
++0x1b0 = &record         the object's currently bound entry
+```
+
+`FUN_8c0c6a78` is its cross-fading sibling: sets the weight to 0, moves the old `+0x1c8` into
+`+0x1d0` (the "from" slot) and the new value into `+0x1cc` (the "to" slot), and re-binds only
+when the record actually differs. A snap/blend pair on the same binding.
+
+The records come from the Object-composite loader (`FUN_8c0bfd46`, case 7) via `FUN_8c0b9df8`,
+a 19-tag parser whose record carries a name at `+0x70`, a **4-way type byte** at `+0x1c` set by
+four mutually exclusive tags, and several Vec3/3-float fields — the shape of a light
+definition (type, position, direction, colour).
+
+The corpus settles it. Resolving the real string argument at every call site (`ADDR_B` operand
+plus `data1_size`, against each script's own string table):
+
+```
+Sunlight 194   SunLight 74   Sunlight_tunnel 20   Sunlight01 16   Sunlight_inside 4
+```
+
+308 of ~350 sites, and **not one outfit name anywhere**. The old label came from the table
+position alone, the same way `API[88]`/`[601]`/`[41]` and `API[368]` did.
+
+**What was actually in the code**: the previous `api_024` body swapped the object's AOB for one
+found by name-matching filenames inside `HERO.AHF` — and to do so it `game_ahf_load()`ed the
+whole HERO archive and swapped back, on every call. That is a real side effect at ~350 corpus
+sites, invented wholesale from a wrong name. It survived because `API[176]`'s `-1` placeholder
+happened to short-circuit the 157 sites that feed it; the remaining sites could reach it.
+
+Replaced with a correct-shape handler that documents the ground truth and does nothing.
+Deliberately: this port has a single global directional light in `kamui2.c` and no per-object
+light binding to put this on. Inventing an effect here is what produced the bug being removed.
+
+### A second defect, this one mine
+
+`wiring_inventory.py`'s `NEUTRAL_CALLS` never learned about `asb_pop_str`/`asb_pop_out`, the
+guarded pop helpers entries (5) and (6) added. Any handler using one counted as having "a real
+effect", which inflated that tool's own implemented count *and* `getter_audit.py`'s brand-new
+LIVE column. Fixed, with a note in the table that future pop helpers belong there too.
+
+### Corrected numbers
+
+```
+                     as first reported    after both fixes
+implemented                    106                 113
+LIVE (stub -> impl)            178                  21
+```
+
+The 178 was mostly artifact: 161 of it was `API[24]` being counted as implemented while
+running fabricated code. **21 is the real figure** — so this vein is close to exhausted, and
+the remaining entries are small (`API[345]` 13, `API[176]` 4, `API[321]` 4). That is a useful
+negative result: the next real work is the blocked subsystems (crowd, per-object lighting,
+rigid bodies), not more stub-level wiring.
+
+### Still open
+
+`obj+0x1c` (what `API[176]` reads) remains unidentified, and the case for chasing it is now
+much weaker — its dominant consumer is a documented no-op. One lead if it is picked up later:
+`FUN_8c04ad62` writes `+0x1c` on a record that has a name at `+0x10`, right after a
+case-insensitive name compare, i.e. a name→live-object resolution cache.
+
+Worth a separate pass sometime: this entry found one fabricated implementation. Nothing
+guarantees it is the only one. Any handler implemented from an early positional guess is a
+candidate, and the tell is the same — check the real string arguments at the call sites before
+trusting the label.
+
+### Sweep result for entry (8)
+
+Whole-game sweep, `0d5c690:src/asb_api.c` as baseline: **0 new signatures, 0 regressions**, no
+crash marker and no guard trip in either half.
+
+Three archives differ in raw line count (S27_HQ_2 59→177, S27_HQ_3 150→300,
+S37_39_MALL_SEWER 54→27). Distinct signatures are identical in all three and the ratios are
+exact integers (3×, 2×, ½×) — the archive was loaded a different number of times, which is
+entry (4)'s known keyboard-focus nondeterminism, not an effect of this change.

@@ -34,11 +34,23 @@ first instruction that consumes it:
            that should take one path always takes the other. This is the
            category worth fixing first, no matter the call count.
   ARG      becomes an argument to another CALL_API -- the lie propagates
-           into a second handler, which may well be one that IS implemented.
+           into a second handler.
   STORE    written into a script variable -- surfaces later, out of sight of
            the call site.
   DROP     consumed by arithmetic and discarded, or lost at a barrier. The
            harmless case.
+
+Not all ARG sites are equal, and the difference is the whole point of the
+LIVE column. When the consumer is another stub, the invented value dies in a
+second no-op and nothing observable happens. When the consumer is
+IMPLEMENTED, the stub is feeding a wrong argument into code that really runs
+-- a working handler is being driven by a number nobody computed. Those are
+the sites where two dead halves are keeping a live feature switched off, and
+they are ranked first.
+
+Found this way: API[176] returns a -1 placeholder into API[24]/equip_outfit
+at 157 sites, and equip_outfit is fully implemented -- it just rejects every
+call because `handle < 0`.
 
 Ranking by BRANCH count rather than by call count is the point: API[105] has
 480 call sites but almost none of them branch, while a handler with a tenth
@@ -215,27 +227,33 @@ def main():
     files = disassemble_corpus(cache)
     sinks, consumers = trace_sinks(cache, getters, arity, pushes_any)
 
+    impl = {n: d['impl'] for n, d in W.parse_api_c().items()}
+
     rows = []
     for n, (label, lit) in getters.items():
         c = sinks.get(n, collections.Counter())
-        rows.append((c['BRANCH'], c['ARG'], c['STORE'], c['DROP'], n, lit, label))
-    rows.sort(key=lambda r: (-r[0], -r[1], -r[2]))
+        live = sum(k for m, k in consumers.get(n, {}).items() if impl.get(m))
+        rows.append((live, c['BRANCH'], c['ARG'], c['STORE'], c['DROP'],
+                     n, lit, label))
+    rows.sort(key=lambda r: (-r[0], -r[1], -r[2], -r[3]))
 
-    tot = [sum(r[i] for r in rows) for i in range(4)]
+    tot = [sum(r[i] for r in rows) for i in range(5)]
     print('# Stub-getter audit — %d handlers invent a return value, %d scripts'
           % (len(getters), len(files)))
-    print('#   reaches a branch   : %4d   <- a stub constant decides control flow'
+    print('#   reaches an IMPLEMENTED handler: %4d   <- a stub drives working code'
           % tot[0])
-    print('#   becomes an argument: %4d   <- propagates into another handler'
+    print('#   reaches a branch   : %4d   <- a stub constant decides control flow'
           % tot[1])
-    print('#   stored in a var    : %4d' % tot[2])
+    print('#   becomes an argument: %4d   <- propagates into another handler'
+          % tot[2])
+    print('#   stored in a var    : %4d' % tot[3])
     print('#   dropped / lost     : %4d   (includes values lost at a barrier)'
-          % tot[3])
+          % tot[4])
     print()
-    print('%-6s %6s %5s %6s %6s  %-10s %s'
-          % ('API', 'BRANCH', 'ARG', 'STORE', 'DROP', 'pushes', 'label'))
-    print('-' * 108)
-    for br, ar, st, dr, n, lit, label in rows:
+    print('%-6s %5s %6s %5s %6s %6s  %-10s %s'
+          % ('API', 'LIVE', 'BRANCH', 'ARG', 'STORE', 'DROP', 'pushes', 'label'))
+    print('-' * 112)
+    for live, br, ar, st, dr, n, lit, label in rows:
         if args.api is not None and n != args.api:
             continue
         if args.sink == 'BRANCH' and not br:
@@ -246,10 +264,11 @@ def main():
             continue
         if br == ar == st == dr == 0:
             continue
-        print('%-6d %6d %5d %6d %6d  %-10s %s'
-              % (n, br, ar, st, dr, lit, label[:52]))
-        if args.api is not None and consumers.get(n):
-            top = ', '.join('API[%d]x%d' % (m, c)
+        print('%-6d %5d %6d %5d %6d %6d  %-10s %s'
+              % (n, live, br, ar, st, dr, lit, label[:52]))
+        if (args.api is not None or live) and consumers.get(n):
+            top = ', '.join('API[%d]x%d%s'
+                            % (m, c, ' IMPL' if impl.get(m) else '')
                             for m, c in consumers[n].most_common(8))
             print('       consumed by: %s' % top)
     return 0

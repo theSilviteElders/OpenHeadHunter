@@ -47,9 +47,15 @@ ASSETS = os.path.join(ROOT, 'assets')
 
 # Calls that do not by themselves constitute a real effect — a body made up
 # only of these is still a pure stack-shape stub.
+# `asb_pop_str`/`asb_pop_out` are guarded pop helpers added 2026-07-29; they
+# range-check the popped reference and return NULL instead of doing anything.
+# Leaving them out of this set silently promoted every handler that uses one
+# to IMPLEMENTED and inflated both this tool's own count and getter_audit.py's
+# LIVE column. Any future pop helper belongs here too.
 NEUTRAL_CALLS = {
     'asb_pop_int', 'asb_pop_flt', 'asb_pop_float', 'asb_pop_ref',
-    'asb_push_int', 'asb_push_flt', 'asb_push_float',
+    'asb_pop_str', 'asb_pop_out',
+    'asb_push_int', 'asb_push_flt', 'asb_push_float', 'asb_push_ref',
     'asb_pop', 'asb_push', 'sizeof', 'memset', 'if', 'for', 'while',
     'switch', 'return', 'void',
 }

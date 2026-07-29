@@ -41,16 +41,38 @@ The shadow stack is an approximation, deliberately a cheap one:
     not invent mismatches.
   * DEREF_INT is always modelled as producing an INT, but a script variable
     can perfectly well hold an object handle that the port then pops as a
-    ref. This is the main FALSE-POSITIVE source, and it is why a REF-vs-INT
-    difference in a single position is much weaker evidence than a
-    same-multiset reordering.
+    ref. This is the main remaining FALSE-POSITIVE source, and it is why a
+    REF-vs-INT difference in a single position is much weaker evidence than
+    a same-multiset reordering.
+  * A handler that pushes conditionally (10 of them have more than one
+    textual asb_push_*, i.e. alternative branches) is modelled as pushing
+    exactly one value. Wrong only if some handler really returns two.
 
 So rank hits by shape, not by call count:
 
-  STRONG  same multiset of kinds, different order  (api_088 is this)
+  STRONG  same multiset of kinds, different order  (api_088 was this)
   WEAK    a REF where the corpus shows an INT, or vice versa
 
 and treat WEAK hits as "read the Ghidra decompile", not "fix it".
+
+TWO BUGS THIS SCRIPT SHIPPED WITH, both found 2026-07-29 by hand-checking
+its own output -- if you extend it, do not reintroduce them:
+
+  1. It did not model API RETURN VALUES. A handler that pops n and pushes 1
+     left the shadow stack short by one at every later call site in the same
+     script, and the stale leftovers silently became somebody else's
+     arguments. This produced the single STRONG hit of the first run,
+     API[55], which is a FALSE POSITIVE: at its real S14_FA.ASB call site an
+     intervening CALL_API 105 pops one int and pushes one back, so the true
+     push order is REF REF INT FLT -- exactly what the port already expects.
+  2. It counted pops TEXTUALLY, so a pop inside a loop counted once. api_462
+     pops six floats in a `for` and one int after it; the script saw arity 2.
+     Seven handlers pop in a loop; they are now excluded and listed as
+     unchecked rather than silently mis-audited.
+
+The lesson worth keeping: a corpus-derived stack shape is only as good as
+the model of what the *handlers* do to that stack. Verify any hit against a
+real disassembled call site before believing it.
 
 Usage:  tools/pop_order_audit.py [--all] [--api N]
         --all   also list the partial-disagreement entries
@@ -69,7 +91,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API_C = os.path.join(ROOT, 'src', 'asb_api.c')
 CORPUS = os.path.join(ROOT, 'assets', '*', 'SCRIPT', '*.ASB')
 
-POP_KIND = {'asb_pop_ref': 'REF', 'asb_pop_str': 'REF',
+POP_KIND = {'asb_pop_ref': 'REF', 'asb_pop_str': 'REF', 'asb_pop_out': 'REF',
             'asb_pop_int': 'INT', 'asb_pop_float': 'FLT'}
 
 # Opcodes that push exactly one value of a known kind.
@@ -87,15 +109,24 @@ BARRIER = {'JMP', 'JMP_IF_Z', 'YIELD', 'SCRIPT_RESTART'}
 
 
 def port_pop_orders():
-    """api index -> list of kinds in POP order (source order)."""
+    """api index -> (pop kinds in source order, pushes, pops_in_loop).
+
+    `pushes` is 0 or 1: a handler returning a value must be modelled or the
+    shadow stack drifts for every later call in the same script (see the
+    API[55] false positive in the header). `pops_in_loop` marks handlers
+    whose textual pop count is not their real arity.
+    """
     src = open(API_C, encoding='utf-8', errors='replace').read()
     out = {}
     for m in re.finditer(r'static void api_(\d+)\(asb_script_t \*s\)(.*?)\n\}\n',
                          src, re.S):
         body = re.sub(r'/\*.*?\*/', '', m.group(2), flags=re.S)
         seq = [POP_KIND['asb_pop_' + k]
-               for k in re.findall(r'asb_pop_(ref|str|int|float)', body)]
-        out[int(m.group(1))] = seq
+               for k in re.findall(r'asb_pop_(ref|str|out|int|float)', body)]
+        pushes = 1 if re.search(r'asb_push_(?:int|float|ref)\s*\(', body) else 0
+        looped = any('asb_pop_' in body[lm.start():lm.start() + 220]
+                     for lm in re.finditer(r'\b(?:for|while)\s*\(', body))
+        out[int(m.group(1))] = (seq, pushes, looped)
     return out
 
 
@@ -118,7 +149,7 @@ def disassemble_corpus(cache_dir):
     return files, cache_dir
 
 
-def corpus_push_shapes(cache_dir, arity):
+def corpus_push_shapes(cache_dir, arity, pushes):
     """api index -> Counter of observed push-order shapes."""
     shapes = collections.defaultdict(collections.Counter)
     for fn in sorted(os.listdir(cache_dir)):
@@ -152,7 +183,18 @@ def corpus_push_shapes(cache_dir, arity):
                     shapes[n][tuple(stack[-k:])] += 1
                     del stack[-k:]
                 else:
+                    # Unknown arity or not enough values: the stack is no
+                    # longer trustworthy, so drop it rather than let stale
+                    # entries become somebody else's arguments.
                     stack = []
+                    if pushes.get(n):
+                        stack.append('INT')
+                    continue
+                # A handler that returns a value leaves it on the stack --
+                # modelling this is what keeps later call sites in the same
+                # script aligned.
+                if pushes.get(n):
+                    stack.append('INT')
             elif op in BARRIER:
                 stack = []
             else:
@@ -172,16 +214,19 @@ def main():
     ap.add_argument('--api', type=int, help='restrict output to one handler')
     args = ap.parse_args()
 
-    pops = port_pop_orders()
-    arity = {n: len(v) for n, v in pops.items()}
+    info = port_pop_orders()
+    pops = {n: v[0] for n, v in info.items()}
+    pushes = {n: v[1] for n, v in info.items()}
+    looped = sorted(n for n, v in info.items() if v[2] and v[0])
+    arity = {n: len(v) for n, v in pops.items() if n not in looped}
 
     cache = os.path.join(tempfile.gettempdir(), 'hh_asb_disasm')
     files, cache = disassemble_corpus(cache)
-    shapes = corpus_push_shapes(cache, arity)
+    shapes = corpus_push_shapes(cache, arity, pushes)
 
     full, partial = [], []
     for n, counter in shapes.items():
-        if not pops.get(n):
+        if not pops.get(n) or n in looped:
             continue
         expected = tuple(reversed(pops[n]))      # LIFO: pop order reversed
         total = sum(counter.values())
@@ -202,6 +247,8 @@ def main():
              sum(1 for r in full if r[5] == 'WEAK')))
     print('#   disagree with SOME call sites : %d  (approximation noise, '
           '--all to list)' % len(partial))
+    print('#   not checkable (pops in a loop): %d  %s'
+          % (len(looped), ' '.join('API[%d]' % n for n in looped)))
     print()
     print('%-6s %5s  %-4s  %-34s %s'
           % ('API', 'sites', 'rank', 'port expects (push order)', 'corpus shows'))

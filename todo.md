@@ -1880,3 +1880,106 @@ That is the known keyboard-focus nondeterminism, not an effect of this change.
 
 `API[55]` is the one remaining strong candidate and has not been touched — it needs its Ghidra
 decompile read before its order is changed, the same discipline this entry's own fix followed.
+
+## 2026-07-29 (6) — correcting entry (5): one claim was wrong, and the tool that made it had two defects
+
+Entry (5) and commit `67cb32e`'s message both state **"None of the 13 dereferences anything"**.
+That is wrong, and the correction matters because it was the reason those 13 were filed as
+latent rather than fatal.
+
+### `api_183` does dereference
+
+```c
+if (dest) memcpy(dest, &value, 4);
+```
+
+Its call sites fetch the destination out of a script array (`PUSH_INT 4 ; INT_MUL ;
+ADDR_A 0x54 ; INT_ADD ; DEREF_INT ; PUSH_INT 0`), i.e. the slot holds a *pointer*. On the
+Dreamcast that is a real 32-bit address; on this port a real pointer is 64 bits and cannot
+survive a 32-bit script slot, so whatever comes back is not an address this process may write
+to. "Latent, not fatal" was the wrong characterisation for this one.
+
+### `asb_pop_out()` — the write-side counterpart of `asb_pop_str()`
+
+Entry (5) added `asb_pop_str()` because a string argument is checkable: a valid one points
+into `frame_a` or `raw_data`. An out-parameter is checkable for exactly the same reason, and
+the failure is worse (a wild *write*, not a wild read). Both guards now share
+`asb_ref_in_script()`; all seven out-parameter writes in the file (`api_017` ×3, `api_126` ×3,
+`api_183`) go through `asb_pop_out()`, which drops the write and names the handler instead.
+
+Still deliberately not applied to `asb_pop_ref()` itself, for entry (5)'s reason: object
+handles are pushed from outside the script buffers, so range-checking there would reject every
+legitimate object argument.
+
+### `API[55]` is a FALSE POSITIVE, and it was the tool's fault
+
+Entry (5) listed `API[55]` as the one remaining STRONG candidate. It does not survive
+checking. At its real call site in `S14_FA.ASB`:
+
+```
+33  ADDR_B 0x40          -> REF
+34  ADDR_B 0x54          -> REF
+35  PUSH_INT 8
+36  CALL_API 105         <- pops 1 int AND pushes 1 back
+37  PUSH_FLT 150
+38  CALL_API 55          -> REF REF INT FLT
+```
+
+`API[105]` returns a value. **`pop_order_audit.py` did not model API return values at all** —
+it removed a handler's arguments and put nothing back, so the shadow stack ran short by one at
+every later call site in the same script and stale leftovers became somebody else's arguments.
+The true push order is `REF REF INT FLT`, exactly what the port already expects. The port was
+right; the tool was wrong.
+
+This also retracts a claim made in conversation that `API[55]` was "verified against Ghidra".
+Ghidra confirms only that the float is popped first, which the port already did.
+`FUN_8c0dc150` vs `FUN_8c0dc162` do not distinguish int from ref — `pop_type_audit.py`'s own
+docstring says so.
+
+### Second tool defect: pops inside a loop counted once
+
+`api_462` pops six floats in a `for` and one int after it; the textual scan saw arity 2. Seven
+handlers pop in a loop (API 61, 167, 182, 192, 205, 462, 585). They are now detected and
+reported as **not checkable** rather than silently mis-audited.
+
+Both defects are written into the script's docstring under "TWO BUGS THIS SCRIPT SHIPPED
+WITH". The transferable lesson: a corpus-derived stack shape is only as good as the model of
+what the *handlers* do to that stack.
+
+### Audit result after both fixes
+
+```
+first run   13 entries   1 strong, 12 weak
+now         10 entries   0 strong, 10 weak   + 7 reported as not checkable
+```
+
+`API[55]`, `API[462]` and `API[20]` all dropped out — two as tool artifacts, one because it
+was fixed.
+
+### `API[20]` — its own comment, the corpus and the disassembly all said the same thing
+
+The handler popped four ints and discarded them, while its header comment read
+"3 value output refs + 1 object ref". The corpus agrees at 36/36 sites, and so does a real
+call site in `DSO_BIGWINDOW.ASB` (instr 55-61):
+
+```
+ADDR_A 0x04 ; DEREF_INT ; ADDR_A 0x08 ; ADDR_A 0x0c ; ADDR_A 0x10 ; CALL_API 20
+```
+
+Three `ADDR_A` slots are handed in and were never written, so every caller read back whatever
+was already in them. Now implemented on `api_017`'s pattern (same call shape), writing through
+`asb_pop_out()`.
+
+**Stated limit**: *which* three scalars is not proven. Position is the better-supported
+reading and is what is implemented; if it turns out to be an orientation basis, three field
+accesses change and nothing else.
+
+### Verification
+
+Whole-game sweep, `67cb32e:src/asb_api.c` as baseline: **0 new signatures, 0 regressions**,
+identical error-line counts in all 31 archives (5044 both halves). No crash marker and no
+guard trip in either half.
+
+Caveat worth recording: `API[20]` and `API[183]` were not demonstrably *reached*. Those DSO
+paths fire on damage events, which do not occur in a 15-second idle run. The sweep proves the
+change broke nothing; it does not prove the new code ran.

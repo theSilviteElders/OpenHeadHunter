@@ -29,44 +29,75 @@
 #include <sys/stat.h>
 
 /* ------------------------------------------------------------------ */
-/* Popping a value that will be dereferenced as a string                */
+/* Popping a value that will be dereferenced                            */
 /* ------------------------------------------------------------------ */
 
 /* Defined in asb_vm.c. Prototyped here rather than in asb_vm.h because that
  * header carries unrelated uncommitted work. */
 int32_t asb_current_api_index(void);
 
-/* A string argument always reaches the VM stack via ADDR_A/ADDR_B, so a
- * valid one points either into the script's own mutable frame_a (heap,
- * data1_size bytes) or somewhere inside raw_data -- which covers frame_b,
- * where every string literal lives, and the jump table behind it.
+/* Every reference a script can construct comes from ADDR_A/ADDR_B, so a valid
+ * one points either into the script's own mutable frame_a (heap, data1_size
+ * bytes) or somewhere inside raw_data -- which covers frame_b, where the
+ * string literals live, and the jump table behind it. `need` is how many
+ * bytes the caller is about to touch there.
  *
- * Anything else means the script pushed an *integer* where this handler
- * expected a reference, i.e. the handler's pop order or arity disagrees
- * with the real calling convention. That used to be a SIGSEGV the moment
- * the value reached strlen/snprintf: api_088 crashed the whole game on
- * S28_30_HQ_4 with name2 = 0x2, a small int popped into a char* slot (the
- * `name2 ? name2 : ""` guard does not help -- the address is not NULL,
- * just invalid).
+ * Anything else means the script pushed an *integer* where the handler
+ * expected a reference, i.e. its pop order or arity disagrees with the real
+ * calling convention. Before this check that was a SIGSEGV the moment the
+ * value reached libc: api_088 crashed the whole game on S28_30_HQ_4 with
+ * name2 = 0x2, a small int popped into a char* slot. A plain `p ? p : ""`
+ * or `if (p)` guard does not help -- the address is not NULL, just invalid.
  *
- * Note deliberately NOT applied to asb_pop_ref() itself: object handles are
- * pushed with asb_push_ref() from outside the script buffers (see api_042),
- * and rejecting those would break every legitimate object argument. Only
- * the string case can be range-checked, so only the string case is. */
+ * Deliberately NOT applied to asb_pop_ref() itself: object handles are pushed
+ * with asb_push_ref() from outside the script buffers (see api_042), and
+ * rejecting those would break every legitimate object argument. Only values
+ * this port actually dereferences can be range-checked, so only those are. */
+static int asb_ref_in_script(const asb_script_t *s, const void *p, size_t need)
+{
+    const char *c = (const char *)p;
+    if (s->frame_a && c >= (const char *)s->frame_a &&
+        c + need <= (const char *)s->frame_a + s->data1_size)
+        return 1;
+    if (s->raw_data && c >= (const char *)s->raw_data &&
+        c + need <= (const char *)s->raw_data + s->raw_size)
+        return 1;
+    return 0;
+}
+
+/* Pop a value about to be read as a NUL-terminated string. */
 static const char *asb_pop_str(asb_script_t *s)
 {
     const char *p = (const char *)asb_pop_ref(s);
     if (!p) return NULL;
-
-    if (s->frame_a && p >= (const char *)s->frame_a &&
-        p < (const char *)s->frame_a + s->data1_size)
-        return p;
-    if (s->raw_data && p >= (const char *)s->raw_data &&
-        p < (const char *)s->raw_data + s->raw_size)
-        return p;
+    if (asb_ref_in_script(s, p, 1)) return p;
 
     fprintf(stderr, "[asb] '%s': argument %p is not a string reference "
             "(API[%d]) -- ignoring\n",
+            s->name ? s->name : "?", (const void *)p, asb_current_api_index());
+    return NULL;
+}
+
+/* Pop a script "out parameter": a 4-byte slot the handler is about to write
+ * back into. Same hazard as the string case, one step worse -- a bad address
+ * here corrupts memory instead of only reading it. Real example, the shape
+ * every API[183] call site in S05_LAB.ASB uses:
+ *
+ *     PUSH_INT 4 ; INT_MUL ; ADDR_A 0x54 ; INT_ADD ; DEREF_INT ; PUSH_INT 0
+ *
+ * i.e. the destination is whatever 32-bit value sits in a script array slot.
+ * On the DC that slot genuinely holds a pointer and the write is correct; on
+ * this port a real pointer is 64-bit and does not survive a 32-bit script
+ * variable, so the same value is meaningless as an address. Rejecting it is
+ * the only safe reading -- see todo.md 2026-07-29 (6). */
+static void *asb_pop_out(asb_script_t *s)
+{
+    void *p = asb_pop_ref(s);
+    if (!p) return NULL;
+    if (asb_ref_in_script(s, p, 4)) return p;
+
+    fprintf(stderr, "[asb] '%s': out-parameter %p is not inside the script "
+            "(API[%d]) -- dropping the write\n",
             s->name ? s->name : "?", p, asb_current_api_index());
     return NULL;
 }
@@ -1519,9 +1550,9 @@ static void api_017(asb_script_t *s)   /* [ 17] FUN_8c02169c  get_object_positio
      * (`asb_vm.c` case `0x04`) — this API just needs to *write*
      * instead of read, into the frame slot the script will `DEREF_FLT`
      * afterward. Ground-truthed via FUN_8c02169c. */
-    void *ref_z = asb_pop_ref(s);
-    void *ref_y = asb_pop_ref(s);
-    void *ref_x = asb_pop_ref(s);
+    void *ref_z = asb_pop_out(s);
+    void *ref_y = asb_pop_out(s);
+    void *ref_x = asb_pop_out(s);
     int   handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
     if (obj) {
@@ -1630,9 +1661,48 @@ static void api_020(asb_script_t *s)   /* [ 20] FUN_8c021754  get_object_transfo
      * generic transform getter rather than debris-specific. 36 real
      * corpus call sites across 36 different scripts (1:1). Ground-
      * truthed via FUN_8c021754/FUN_8c09a43c (structure, not full
-     * field-by-field math). No such object-transform system exists on
-     * this port, so pop shape was already correct (label-only fix). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+     * field-by-field math).
+     *
+     * Pop SHAPE corrected 2026-07-29. The sentence above used to end "no
+     * such object-transform system exists on this port, so pop shape was
+     * already correct (label-only fix)" -- but the shape was NOT correct:
+     * it popped four ints, contradicting this comment's own first line.
+     * Three sources agree it is 3 refs + 1 handle:
+     *
+     *   - this comment ("3 value output refs + 1 object ref")
+     *   - tools/pop_order_audit.py, from the corpus (36/36 sites)
+     *   - the disassembly of a real site, DSO_BIGWINDOW.ASB instr 55-61:
+     *       ADDR_A 0x04 ; DEREF_INT ; ADDR_A 0x08 ; ADDR_A 0x0c ;
+     *       ADDR_A 0x10 ; CALL_API 20
+     *
+     * so the handle is pushed first and the three destinations last. The
+     * old code popped all four as ints and discarded them, meaning the
+     * script's three output slots were never written and every caller read
+     * back whatever was there before.
+     *
+     * Implemented against the same GameObject fields as API[17]/get_object_
+     * position, which shares this exact call shape, with the squaring the
+     * DC applies. WHICH three scalars is still the open part: FUN_8c09a43c
+     * reads them from `obj+8`, the transform sub-struct both API[18] and
+     * API[19] write, so it is either the position or the orientation basis
+     * -- position is the better-supported reading (API[17] takes the same
+     * three from the same place) but is not proven. If it turns out to be
+     * the basis, only the three source fields change; the shape above is
+     * independent of that question. */
+    void *ref_z  = asb_pop_out(s);
+    void *ref_y  = asb_pop_out(s);
+    void *ref_x  = asb_pop_out(s);
+    int   handle = asb_pop_int(s);
+
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj) {
+        float sq[3] = { obj->pos[0] * obj->pos[0],
+                        obj->pos[1] * obj->pos[1],
+                        obj->pos[2] * obj->pos[2] };
+        if (ref_x) memcpy(ref_x, &sq[0], 4);
+        if (ref_y) memcpy(ref_y, &sq[1], 4);
+        if (ref_z) memcpy(ref_z, &sq[2], 4);
+    }
 }
 
 static void api_021(asb_script_t *s)   /* [ 21] hide_object (tentative, corrected) — FUN_8c0217c0 */
@@ -3696,9 +3766,9 @@ static void api_126(asb_script_t *s)   /* [126] FUN_8c0232d4  get_camera_positio
      * as API[17]/get_object_position). Only 1 corpus call site, in
      * 5060HZ.ASB, with slot 10. Leaves the out-params untouched when the
      * slot was never written, rather than answering (0,0,0). */
-    void *ref_z = asb_pop_ref(s);
-    void *ref_y = asb_pop_ref(s);
-    void *ref_x = asb_pop_ref(s);
+    void *ref_z = asb_pop_out(s);
+    void *ref_y = asb_pop_out(s);
+    void *ref_x = asb_pop_out(s);
     int   slot  = asb_pop_int(s);
     float t[3];
     if (camera_slot_get_target(slot, t)) {
@@ -4939,7 +5009,7 @@ static void api_183(asb_script_t *s)   /* [183] FUN_8c024428  store_int_indirect
      * opcode (asb_vm.c) always pushes a valid frame_a-relative pointer,
      * and frame_a is sized to fit every ADDR_A offset the script uses. */
     int32_t value = asb_pop_int(s);
-    void   *dest  = asb_pop_ref(s);
+    void   *dest  = asb_pop_out(s);
     if (dest) memcpy(dest, &value, 4);
 }
 

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include "camera.h"
 
 typedef struct {
     const uint8_t *data;
@@ -295,17 +296,75 @@ static int parse_dyno(AgdReader *r, AgdFile *file, int *ok)
     return 1;
 }
 
-// CAMS's per-record field semantics are unconfirmed even after real-data
-// inspection (see docs/formats.md) -- skip it structurally (header + fixed
-// 120-byte stride, both confirmed) rather than parse fields we can't yet
-// label with confidence.
-static int skip_cams(AgdReader *r, int *ok)
+// CAMS -- scripted camera placement. Ported field-for-field from FUN_8c0c2006,
+// which reads exactly 30 four-byte fields per record; that is where the
+// confirmed 120-byte stride comes from, and reading the loader rather than the
+// bytes is what finally fixed the field boundaries. See agd_loader.h's
+// AgdCamera for what each field is known to feed.
+static int parse_cams(AgdReader *r, AgdFile *file, int *ok)
 {
     if (!agd_tag_is(r, "VERS") || !agd_skip(r, 4)) { *ok = 0; return 0; }
-    uint16_t camera_count;
-    if (!agd_u16(r, &camera_count)) { *ok = 0; return 0; }
-    if (!agd_skip(r, camera_count * 120)) { *ok = 0; return 0; }
+    uint16_t count;
+    if (!agd_u16(r, &count)) { *ok = 0; return 0; }
+    if (count == 0) return 1;
+
+    AgdCamera *cams = (AgdCamera *)calloc(count, sizeof(AgdCamera));
+    if (!cams) { *ok = 0; return 0; }
+
+    for (int i = 0; i < count; i++) {
+        AgdCamera *c = &cams[i];
+        uint32_t slot_bits, type_bits;
+        int good =
+            agd_vec3(r, c->target) &&
+            agd_vec3(r, c->vec_b) &&
+            agd_u32(r, &slot_bits) &&
+            agd_u32(r, &type_bits) &&
+            agd_vec3(r, c->vec_c) &&
+            agd_float(r, &c->f11) && agd_float(r, &c->f12) &&
+            agd_float(r, &c->f13) && agd_float(r, &c->f14) &&
+            agd_float(r, &c->f15) && agd_float(r, &c->f16) &&
+            agd_float(r, &c->f17) && agd_float(r, &c->f18) &&
+            agd_vec3(r, c->vec_e) &&
+            agd_float(r, &c->f22) && agd_float(r, &c->f23) &&
+            agd_float(r, &c->f24) && agd_float(r, &c->f25) &&
+            agd_vec3(r, c->vec_f) &&
+            agd_float(r, &c->f29);
+        if (!good) { free(cams); *ok = 0; return 0; }
+        c->slot     = (int32_t)slot_bits;
+        c->type_raw = (int32_t)type_bits;
+    }
+
+    file->cameras = cams;
+    file->camera_count = count;
     return 1;
+}
+
+/* Publish the parsed CAMS records into the camera-slot table, so the slot
+ * index scripts select through API[143] actually resolves to something.
+ *
+ * Only the look-at target is published. That field is identified (it reaches
+ * instance +0x148, which the activation path feeds into the same call as the
+ * ground-truthed +0x9c target — see agd_loader.h's AgdCamera), and it is
+ * exactly what camera_slot_set_active() checks for before agreeing to switch.
+ *
+ * The record's camera TYPE is deliberately not mapped onto this port's own
+ * Camera type enum. The DC's 0..0xe types index a different set with different
+ * semantics, and inventing a correspondence is the mistake that produced the
+ * fabricated handlers todo.md entries (8)-(10) had to remove.
+ *
+ * Called from agd_load() rather than from the caller in game_main.c, which
+ * carries unrelated uncommitted work — the same reason camera.c's own FOV
+ * replay lives where it does. */
+static void agd_publish_cameras(const AgdFile *file)
+{
+    for (int i = 0; i < file->camera_count; i++) {
+        const AgdCamera *c = &file->cameras[i];
+        if (c->slot < 0 || c->slot >= CAMERA_SLOT_COUNT) continue;
+        camera_slot_set_target(c->slot, c->target[0], c->target[1], c->target[2]);
+    }
+    if (file->camera_count)
+        fprintf(stderr, "[agd] %d scripted camera(s) published to slots\n",
+                file->camera_count);
 }
 
 void agd_free(AgdFile *file)
@@ -316,6 +375,7 @@ void agd_free(AgdFile *file)
     if (file->items) { for (int i = 0; i < file->item_count; i++) free(file->items[i].item_name); free(file->items); }
     free(file->loat_points);
     if (file->dyno_instances) { for (int i = 0; i < file->dyno_count; i++) free(file->dyno_instances[i].object_name); free(file->dyno_instances); }
+    free(file->cameras);
     memset(file, 0, sizeof(*file));
 }
 
@@ -337,11 +397,12 @@ int agd_load(AgdFile *file, const uint8_t *data, size_t size)
         else if (memcmp(tag, "ITEM", 4) == 0) { if (!parse_item(&r, file, &ok)) break; }
         else if (memcmp(tag, "LOAT", 4) == 0) { if (!parse_loat(&r, file, &ok)) break; }
         else if (memcmp(tag, "DYNO", 4) == 0) { if (!parse_dyno(&r, file, &ok)) break; }
-        else if (memcmp(tag, "CAMS", 4) == 0) { if (!skip_cams(&r, &ok)) break; }
+        else if (memcmp(tag, "CAMS", 4) == 0) { if (!parse_cams(&r, file, &ok)) break; }
         else { ok = 0; break; } /* unknown sub-tag */
     }
 
     if (!ok) { agd_free(file); return 0; }
+    agd_publish_cameras(file);
     return 1;
 }
 

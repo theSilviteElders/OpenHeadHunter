@@ -5745,10 +5745,58 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
      * "Player controller" section for the full writeup, including where
      * the per-object animation tick (FUN_8c0f1d84) branches on
      * `object == _DAT_8c2e1a38` for player-specific position logic.
-     * Not implemented -- this port's own player object is spawned
-     * differently (not through the ASB spawn_object path), so wiring this
-     * up would need reconciling the two, not just a straight port. */
-    asb_pop_int(s);
+     *
+     * IMPLEMENTED (2026-07-25) -- the reconciliation the old note deferred.
+     * The two halves that had to be squared:
+     *
+     *   - `level_spawn_jack()` (game_main.c) builds the *real* Jack:
+     *     JACKHALFACTION.AOB, its 124 animation clips, the weapon-submesh
+     *     hiding, and `asb_set_player_slot()`. It runs before
+     *     `level_reload_scripts()`, so by the time a script executes, a
+     *     fully-formed player already exists.
+     *   - `API[14]/spawn_object` allocates a real but *model-less* slot and
+     *     returns its index, which the script stores in a local and then
+     *     hands to this call. Everything the script later does to "the
+     *     player" goes through that handle.
+     *
+     * So the reconciliation is about handle *identity*, not placement:
+     * swap the two slot pointers so the script's handle resolves to the
+     * real Jack, retire the placeholder in the old player slot, and move
+     * the player-slot marker across. Slot indices stay stable for every
+     * other handle the script is holding -- deliberately NOT objman_free(),
+     * which compacts mgr->slots[] and would shift every index above it.
+     *
+     * Explicitly NOT done: adopting the placeholder's position. Corpus
+     * scan of all 154 spawn->possess pairs (every `CALL_API 14` with a
+     * `CALL_API 241` within 10 instructions, across all 297 scripts):
+     * **154 of 154 push (0,0,0)** as the spawn coordinates. Not one site
+     * carries a start position, so taking it would teleport Jack to the
+     * world origin and be strictly worse than the centroid estimate
+     * level_spawn_jack() already makes. Where the DC gets the real start
+     * position from is still open (an actionpoint/start marker is the
+     * obvious candidate) -- see todo.md. */
+    int handle = asb_pop_int(s);
+    GameObject *target = asb_resolve_obj(handle);
+    if (!target) return;
+
+    int         pslot  = asb_get_player_slot();
+    GameObject *player = asb_resolve_obj(pslot);
+    if (target == player) return;   /* already possessed */
+
+    if (player && player->aob_model && !target->aob_model) {
+        ObjectManager *mgr = objman_get_global();
+        mgr->slots[handle] = player;
+        mgr->slots[pslot]  = target;
+        target->flags &= ~(OBJ_FLAG_ACTIVE | OBJ_FLAG_VISIBLE);
+        asb_set_player_slot(handle);
+        fprintf(stderr, "[asb] possess_as_player: handle %d now IS '%s' "
+                        "(placeholder retired into slot %d)\n",
+                handle, player->name[0] ? player->name : "?", pslot);
+    } else {
+        asb_set_player_slot(handle);
+        fprintf(stderr, "[asb] possess_as_player: handle %d ('%s')\n",
+                handle, target->name[0] ? target->name : "?");
+    }
 }
 
 static void api_242(asb_script_t *s)   /* [242] FUN_8c025230  set_active_character_and_preload_animset (tentative) */

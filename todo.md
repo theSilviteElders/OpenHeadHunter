@@ -1464,3 +1464,58 @@ S37_39_MALL_SEWER.ASB (API[461])
 ### The 5 new signatures are not regressions
 
 Besides the `API[464]` underflow above: `[asb] registry[N]: 'TerroristN' = N` is a newly-*working* entity registration (the name used to be garbage), and `Shot.PVR` / `Shot_gun.PVR` / `DesertEagle.PVR` appear only in S22_GS — weapon setup that the script never previously reached, now asking for textures that are not in the open archive. Newly-reachable code, not breakage.
+
+## 2026-07-29 — The `API[464]` underflow was a VM reentrancy bug, and `API[241]` now really possesses
+
+Two things, both closing rows opened by the previous session's whole-game sweep.
+
+### 1. `CALL_API` stepped over the first instruction of any handler an API dispatched to
+
+The five `S37_39_MALL_*` scripts' `[asb] stack underflow ... (API[464]/[461])` had nothing
+to do with those scripts over-popping. The real defect was in `asb_script_execute`'s
+`case 0x07`: an API handler is allowed to re-enter `asb_dispatch()` on the *currently
+executing* script — `API[162]`/fire_event does exactly that — which repoints `s->pc` at the
+target handler's first instruction. The loop's trailing `s->pc += 8` then walked straight
+over it.
+
+Ground-truthed on `S37_39_MALL_SEWER.ASB`: its event-24 handler starts at instr 526 with
+`PUSH_INT 10` feeding `CALL_API 461` (`init_actionpoint_pool`) at 527. Tracing showed
+`dispatch ev=24 -> instr 526 from_api=162` followed immediately by execution resuming at
+**527** with an empty stack — the push was skipped, the pool was built with `cap=0`, and
+every subsequent `register_actionpoint` in that level failed. The other four scripts show
+the same shape one instruction wider (two `ADDR_B` pushes feeding `CALL_API 464`).
+
+Fix: snapshot the PC before the call and honour it verbatim if the handler moved it. This
+also covers any future API that performs a JMP-like redirect.
+
+**Verified by whole-game regression sweep** (`tools/regression_sweep.sh 5a6255b:src/asb_vm.c`,
+31 archives × 2 builds): **5 distinct error signatures fixed, 0 new**, total error lines
+5049 → 5044. The 5 fixed signatures are exactly the 5 MALL scripts. No other archive
+changed at all.
+
+Note for anyone re-running the sweep: two runs die with `Speicherzugriffsfehler` (segfault)
+in *both* halves — it is pre-existing, not caused by either change here, and has not been
+attributed to a specific archive yet.
+
+### 2. `API[241]`/possess_as_player stopped being a no-op
+
+It used to be a bare `asb_pop_int(s);`. It now resolves the handle and, when the target is a
+model-less `API[14]` placeholder while the current player slot holds a real modelled object,
+**swaps the two slot entries** and calls `asb_set_player_slot()`. The swap (rather than
+`objman_free()`) is deliberate: `objman_free()` compacts `mgr->slots[]` and would invalidate
+every higher handle the script still holds.
+
+Payoff, measured: **684 later uses of the possessed handle across 66 scripts**. The
+already-implemented consumers that were previously running against a model-less ghost are
+`API[24]` equip_outfit (187 hits — `api_024` returns early on `!obj->aob_model`),
+`API[25]` play_animation (21), `API[84]` set_render_mode (18), `API[86]` set_obj_state (18),
+`API[17]` get_object_position (9).
+
+**Explicitly NOT done: adopting the placeholder's position.** All 154 `API[241]` call sites
+in the corpus are one idiom —
+`spawn_object(type, 0.0, 0.0, 0.0, flags) -> STORE var -> set_active_character -> possess(var)
+-> set_player_context_mode(type, 0.0, 0.0, 0.0, 0)` — differing only in whether `API[242]`
+comes before (21 sites) or after (133 sites) the spawn. Every one pushes `(0,0,0)`, so
+adopting it would teleport the player to the world origin, strictly worse than
+`level_spawn_jack()`'s current centroid estimate. See the next entry for where the DC
+actually gets the position from.

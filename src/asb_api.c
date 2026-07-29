@@ -526,6 +526,22 @@ void asb_named_res_reset(void)
  * A script never says which one it means -- the DC knows from the handle
  * type it is building -- so resolution tries each in turn. OBJECT first
  * because every observed API[49]/[50] call site names a model. */
+/* Does a loaded script's stored AHF path name the script a script asked for?
+   Scripts pass a bare name ("MainMenu"); asb_manager_load() stores the full
+   archive path ("HEADHUNTER\SCRIPT\MAINMENU.ASB"). Compare basenames, ignoring
+   case and an optional .ASB extension. Used by API[160]/load_script. */
+static int asb_script_name_is(const char *path, const char *name)
+{
+    if (!path || !name || !name[0]) return 0;
+    const char *base = path;
+    for (const char *p = path; *p; p++)
+        if (*p == '\\' || *p == '/') base = p + 1;
+    size_t n = strlen(name);
+    if (strncasecmp(base, name, n) != 0) return 0;
+    const char *rest = base + n;
+    return rest[0] == '\0' || strcasecmp(rest, ".ASB") == 0;
+}
+
 static int asb_resolve_named(const char *dir, const char *name,
                              char *out, size_t out_size)
 {
@@ -830,6 +846,91 @@ int asb_trigger_grid_classify(int grid_index, const float pos[3])
 static ActTree g_collision_tree;
 static int     g_collision_tree_loaded = 0;
 
+/* Put the player on walkable floor once the world-collision mesh exists.
+ *
+ * Why this is needed, and why it lives here. This port has no idea where the
+ * DC starts Jack: every script in the corpus spawns the player with a literal
+ * (0,0,0) and never repositions him, and five separate probes for the real
+ * source came up empty (the possession path only *reads* a position, the
+ * "last spawn position" globals belong to the bike race, the level is not
+ * authored around the origin, actionpoints are almost all driving-test
+ * geometry, and no .ASW node is named like a start marker -- see todo.md).
+ * So game_main.c's level_spawn_jack() estimates: XZ centroid of every
+ * non-Jack object, Y at their minimum. The Y half of that estimate is already
+ * repaired for free, because object.c ground-snaps every dynamic AOB object
+ * against this same tree each frame. The XZ half is not -- a bounding-box
+ * centroid lands wherever it lands, including inside a wall or out over a
+ * void, and no amount of ground-snapping rescues an XZ with no floor under it.
+ *
+ * This runs at the one moment when both facts are known: the tree has just
+ * been parsed, and the player slot is already set. It is deliberately
+ * conservative -- if the player already has floor beneath him, nothing moves.
+ * Only when the downward ray misses entirely does it relocate, to the
+ * upward-facing polygon whose centroid is nearest the current XZ, which keeps
+ * the estimate's intent (roughly the middle of the level) while guaranteeing
+ * the result is standable.
+ *
+ * Stated plainly: this makes the guess valid, not correct. It is a port-side
+ * repair, not a recovery of the original start position. */
+#define ASB_FLOOR_NORMAL_MIN 0.7f   /* cos of the max slope still called "floor" */
+
+static void asb_place_player_on_floor(void)
+{
+    if (!g_collision_tree_loaded || g_collision_tree.poly_count <= 0) return;
+    GameObject *player = asb_resolve_obj(g_asb_player_slot);
+    if (!player) return;
+
+    /* Already standing on something? Then leave it alone. The ray starts far
+       above and ends far below so it works regardless of the estimate's Y. */
+    float a[3] = { player->pos[0], player->pos[1] + 20000.0f, player->pos[2] };
+    float b[3] = { player->pos[0], player->pos[1] - 20000.0f, player->pos[2] };
+    ActHit hit;
+    if (act_query_segment(&g_collision_tree, a, b, &hit)) return;
+
+    int    best = -1;
+    float  best_d2 = 0.0f, best_c[3] = { 0, 0, 0 };
+    for (int i = 0; i < g_collision_tree.poly_count; i++) {
+        const ActPolygon *p = &g_collision_tree.polys[i];
+        if (p->normal[1] < ASB_FLOOR_NORMAL_MIN) continue;   /* not walkable */
+        if (p->vert_count < 3) continue;
+
+        float c[3] = { 0, 0, 0 };
+        int n = 0;
+        for (int v = 0; v < p->vert_count; v++) {
+            if (p->indices[v] >= g_collision_tree.point_count) continue;
+            const float *pt = g_collision_tree.points[p->indices[v]];
+            c[0] += pt[0]; c[1] += pt[1]; c[2] += pt[2];
+            n++;
+        }
+        if (n < 3) continue;
+        c[0] /= (float)n; c[1] /= (float)n; c[2] /= (float)n;
+
+        float dx = c[0] - player->pos[0], dz = c[2] - player->pos[2];
+        float d2 = dx*dx + dz*dz;
+        if (best < 0 || d2 < best_d2) {
+            best = i; best_d2 = d2;
+            best_c[0] = c[0]; best_c[1] = c[1]; best_c[2] = c[2];
+        }
+    }
+
+    if (best < 0) {
+        fprintf(stderr, "[asb] place_player_on_floor: no upward-facing polygon in the "
+                        "collision mesh — leaving the player at the estimated position\n");
+        return;
+    }
+
+    fprintf(stderr, "[asb] place_player_on_floor: estimate (%.0f, %.0f, %.0f) had no floor "
+                    "beneath it; moved %.0f units to poly %d at (%.0f, %.0f, %.0f)\n",
+            player->pos[0], player->pos[1], player->pos[2],
+            sqrtf(best_d2), best, best_c[0], best_c[1], best_c[2]);
+
+    /* Land slightly above the polygon and let the per-frame ground snap in
+       object.c settle the exact height -- it already handles slopes and the
+       model's own foot offset, which this has no business duplicating. */
+    obj_set_pos(player, best_c[0], best_c[1] + 50.0f, best_c[2]);
+    player->phys_last_safe_valid = 0;   /* the old "safe" XZ is meaningless now */
+}
+
 static void api_218(asb_script_t *s)   /* [218] FUN_8c024e30  load_collision_resource(arg1, arg2) */
 {
     const char *arg2 = (const char *)asb_pop_ref(s);
@@ -863,6 +964,8 @@ static void api_218(asb_script_t *s)   /* [218] FUN_8c024e30  load_collision_res
                         ok ? "HIT" : "MISS (unexpected)", ok ? hit.poly_index : -1, ok ? hit.t : 0.0f);
             }
         }
+
+        asb_place_player_on_floor();
     } else {
         fprintf(stderr, "[asb] load_collision_resource: '%s%s' not found under assets/<level>/\n",
                 arg1 ? arg1 : "", arg2 ? arg2 : "");
@@ -4164,9 +4267,81 @@ static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0  load_script */
      * any valid `[0, script_count)` array index, so the same
      * unconditional `fire_event(handle, ...)` idiom now safely no-ops
      * (matches the honest "not implemented" intent) instead of
-     * accidentally self-dispatching. */
-    asb_pop_ref(s);
-    asb_push_int(s, -1000);
+     * accidentally self-dispatching.
+     *
+     * 2026-07-29: IMPLEMENTED. Two things changed to make this safe. The
+     * VM-reentrancy fix in the same day's `asb_vm.c` work means a genuine
+     * self-dispatch no longer skips the target handler's first
+     * instruction, so returning a *real* handle here can no longer
+     * resurrect the runaway-loop class of bug the `-1000` placeholder was
+     * papering over. And `api_162`/fire_event's `target >= 0 && target <
+     * count` case is a plain index into `asb_manager_t::scripts[]`, which
+     * is exactly the handle shape this can now return.
+     *
+     * How resolution works on this port, and how it differs from the DC:
+     * the DC loads a script on demand by name, building a cached template
+     * plus a fresh instance per call. This port's `asb_manager_t` instead
+     * scans the open AHF once and loads *every* `.ASB` in it upfront
+     * (`level_reload_scripts()`), so the overwhelmingly common case is
+     * that the requested script is already loaded and just needs to be
+     * found. Hence: look it up by name first, and only fall back to
+     * loading it from the archive if it isn't there. That also avoids
+     * creating a duplicate instance of a script the global scheduler is
+     * already executing -- which the DC's per-call-instance model wants
+     * but this port's "one manager, all scripts" model does not.
+     *
+     * Known limit, worth stating rather than discovering later: names are
+     * resolved against the *currently open* archive only. `HEADHUNTER.ASB`
+     * asks for "MainMenu"/"NewGame"/"5060hz", which live in other AHFs, so
+     * those specific three still won't resolve until archive switching is
+     * driven from script. The 27 other calling archives ask for scripts
+     * that are far more likely to be siblings in the same AHF. */
+    const char *name = (const char *)asb_pop_ref(s);
+    if (!name || !name[0] || !g_asb_manager) {
+        asb_push_int(s, -1000);
+        return;
+    }
+
+    int idx = -1;
+    for (int i = 0; i < g_asb_manager->count; i++) {
+        asb_script_t *sc = g_asb_manager->scripts[i];
+        if (sc && asb_script_name_is(sc->name, name)) { idx = i; break; }
+    }
+
+    if (idx < 0) {
+        char search[300];
+        snprintf(search, sizeof(search), "%s.ASB", name);
+        if (game_ahf_find_entry(search)) {
+            const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
+            int size = game_ahf_entry_size();
+            if (data && size > 0 &&
+                asb_manager_load(g_asb_manager, data, (size_t)size, search))
+                idx = g_asb_manager->count - 1;
+        }
+    }
+
+    if (idx < 0) {
+        fprintf(stderr, "[asb] load_script: '%s' not found in the open archive\n", name);
+        asb_push_int(s, -1000);
+        return;
+    }
+
+    /* Index 0 is unreachable as a fire_event target -- that value is the
+       "dispatch to the calling script" sentinel. Rather than hand back a
+       handle that would silently self-dispatch (the exact bug the -1000
+       placeholder was introduced to avoid), degrade to the old behaviour
+       and say so. Not seen in practice; the guard is here so that if it
+       ever happens it is loud instead of subtly wrong. */
+    if (idx == 0) {
+        fprintf(stderr, "[asb] load_script: '%s' is at manager index 0, which "
+                        "collides with fire_event's self sentinel — returning -1000\n", name);
+        asb_push_int(s, -1000);
+        return;
+    }
+
+    fprintf(stderr, "[asb] load_script: '%s' -> handle %d ('%s')\n",
+            name, idx, g_asb_manager->scripts[idx]->name);
+    asb_push_int(s, idx);
 }
 
 static void api_161(asb_script_t *s)   /* [161] FUN_8c023d48  set_script_slot_neg3_and_fire (confirmed) */

@@ -1664,3 +1664,124 @@ trade.
 **Reusable lesson**: "the value arrives at the subsystem" is not the same as "the value
 survives the frame". For anything wired into a struct that other code also writes, check the
 call order around it before calling it verified.
+
+## 2026-07-29 (4) — `API[160]`/load_script works, and the player no longer spawns in mid-air
+
+### Five negative probes for Jack's start position
+
+Before the two implementations below, the start-position question from entry (2) got five
+cheap probes. All negative, recorded so nobody repeats them:
+
+| probe | result |
+|---|---|
+| possession path (`FUN_8c100c7c`) | reads a position, never writes one |
+| `_DAT_8c23fec4/8/c` ("last spawn position") | only two users: the spawn constructor itself and `FUN_8c0b07b8`, reached from `API[491]`/Race_Setup — bike-race geometry, not general |
+| "the level is authored around the origin" | **falsified** — in `E1_ANGELA_INDOOR.ASW` the origin is at the level corner; the median object sits at X≈26000, Z≈57600 |
+| actionpoints (usable for the first time after the VM fix) | real world positions, but only 60 registrations corpus-wide and almost all in `LICENCE_*` driving tests |
+| `.ASW` node names (`start`/`spawn`/`player`/`entry`/…) | no matches in three levels |
+
+The remaining angle — what builds the transform matrix at `obj+8` and whether anything snaps
+the player onto collision — is real work, not a probe. Parked deliberately.
+
+### `API[160]`/load_script
+
+Implemented. Two things made it safe that were not true before today: the VM-reentrancy fix
+means a genuine self-dispatch no longer skips the target handler's first instruction, so
+returning a real handle can no longer resurrect the runaway-loop bug the `-1000` placeholder
+was papering over; and `api_162`/fire_event's `target >= 0 && target < count` case is a plain
+index into `asb_manager_t::scripts[]`, which is exactly the handle shape this returns.
+
+Resolution differs from the DC on purpose. The DC loads on demand by name, building a cached
+template plus a fresh instance per call. This port's manager scans the open AHF once and
+loads *every* `.ASB` upfront, so the common case is that the script is already loaded and
+just needs finding — hence look up by name first, fall back to loading from the archive.
+That also avoids a duplicate instance of a script the scheduler is already running.
+
+Guarded: if a name resolves to manager index 0, that collides with fire_event's "dispatch to
+the calling script" sentinel, so it degrades to `-1000` and says so loudly rather than
+silently self-dispatching. Not observed in practice.
+
+Measured across six archives — five resolve, one doesn't:
+
+```
+ANGELA_F1   'ANGELA_F1_AS'  -> handle 1
+S05_LAB     'S05_LAB_AS'    -> handle 1
+S22_GS      'S22_GS_AS'     -> handle 1
+S27_HQ_1    'S27_HQ_1_AS'   -> handle 1
+S48_HQ_2    'S48_HQ_2_AS'   -> handle 1
+HEADHUNTER  (no resolution — see below)
+```
+
+Every hit is the per-level `<LEVEL>_AS.ASB` action-script category. Those calls used to
+return `-1000` and their following `fire_event(handle, 1, ...)` no-oped, so the action script
+never got its init event.
+
+Known limit: names resolve against the **currently open archive only**. `HEADHUNTER.ASB` asks
+for `MainMenu`/`NewGame`/`5060hz`, which live in other AHFs, so those three still don't
+resolve until archive switching can be driven from script.
+
+### The player no longer spawns where there is no floor
+
+`level_spawn_jack()` estimates the start position as the XZ centroid of every non-Jack object
+with Y at their minimum. The Y half of that was already repaired for free — `object.c`
+ground-snaps every dynamic AOB object against the collision tree each frame. The XZ half was
+not, and no amount of ground-snapping rescues an XZ with no floor under it.
+
+`asb_place_player_on_floor()` runs at the one moment when both facts are known: the collision
+tree has just been parsed (`API[218]`) and the player slot is already set. It is deliberately
+conservative — if a downward ray from the player already hits something, nothing moves.
+Otherwise it relocates to the upward-facing polygon (normal.y >= 0.7) whose centroid is
+nearest the current XZ, keeping the estimate's intent while guaranteeing the result is
+standable. Final height is left to `object.c`'s per-frame snap, which already handles slopes
+and the model's foot offset.
+
+Lives in `asb_api.c` rather than `game_main.c` because that file carries unrelated
+uncommitted work.
+
+**The old estimate was genuinely broken, not just theoretically.** Five of six sampled levels
+had no floor beneath it:
+
+```
+ANGELA_F1     estimate (26109, -268, 57616)   moved   434 units
+S05_LAB       estimate (  -186,  -23,  3451)  moved  7868 units
+S22_GS        estimate ( 24471,  526, 15583)  moved   137 units
+MALL_SEWER    estimate ( -2538, -248, 27040)  moved   134 units
+S48_HQ_2      estimate (-10061, -479,  -307)  moved   658 units
+S27_HQ_3      already had floor — untouched
+```
+
+Stated plainly: this makes the guess **valid, not correct**. It is a port-side repair, not a
+recovery of the original start position, which remains unknown.
+
+### Sweep result, and an anomaly that is *not* this change
+
+`tools/regression_sweep.sh 6ea0657:src/asb_api.c`: **0 new signatures**. It also reported
+"23 signatures fixed" (20 `[aob]`, 3 `[tex]`) — that is an artifact, not an achievement, and
+chasing it down is worth recording.
+
+One baseline run, `S48_HQ_2`, produced 6891 log lines instead of the usual ~320, of which
+**6062 were `[asb] enter_room: room N activated`**. That spin dragged in extra object/texture
+loads and hence extra "not found" signatures, which the current run then appeared to "fix".
+Re-ran both builds three times each on that archive under controlled conditions: **320 lines
+(baseline) vs 323 (current), zero `enter_room` in all six runs.** So the spin is a genuine
+latent bug that fired once and is not reproducible on demand — and it was in the *baseline*
+half, so it cannot be caused by this change either way. Left unexplained; noting it here
+because a 6000-iteration `enter_room` loop is worth recognising if it shows up again.
+
+The reproducible delta is exactly three lines, and the third one is the useful confirmation:
+
+```
++ [asb] load_script: 'S48_HQ_2_AS' -> handle 1 (...)
++ [asb] place_player_on_floor: estimate (...) had no floor beneath it; moved N units ...
++ [object] ground-snap: 'JackHalfAction' Y 496.8 -> 706.3 (poly=5532)
+```
+
+The baseline produced **no** ground-snap line for Jack at all — he was nowhere near collision
+geometry, so the per-frame snap had nothing to hit. It fires now, which is the placement fix
+working end to end rather than just logging that it did something.
+
+Method note for future sweeps: `regression_sweep.py` counts error-ish *lines*, so a run that
+does more work looks worse and a run that dies early looks better. When a diff is large,
+check the run's own line count and whether it terminated normally before believing the
+verdict. Exactly one run per half (index 16, `S28_30_HQ_4`) ends without `kdExitSystem` — the
+same index in both halves, so pre-existing.

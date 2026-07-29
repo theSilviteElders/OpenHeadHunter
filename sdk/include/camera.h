@@ -135,18 +135,36 @@ void  camera_pan(Camera *cam, float dx, float dz);
  * the instance it just wrote *is* that active one.
  *
  * This port has a single `Camera`, so the table is mirrored here as plain
- * storage and **slot 0 is treated as the main camera** — justified by the
- * corpus: all 56 API[137] call sites in the game pass index 0, while
- * API[125]'s 20 sites spread over indices 1..37 and never once use 0
- * (scripted/cutscene cameras this port has no equivalent for). Writes to
- * other slots are recorded so API[126]'s getter can answer honestly, but do
- * not move the live camera.
+ * storage and one slot at a time drives it. That used to be **slot 0,
+ * hardcoded** — justified by the corpus at the time: all 56 API[137] call
+ * sites pass index 0, while API[125]'s 20 sites spread over indices 1..37 and
+ * never once use 0.
+ *
+ * CORRECTED 2026-07-29: the DC does have an explicit active-slot selector, it
+ * was simply hiding behind three mislabeled APIs. `_DAT_8c2055d0` is written
+ * by API[143] (and API[144], with blend parameters) and read by API[142], all
+ * three previously filed as "scene flag" accessors; FUN_8c032a72 is the
+ * consumer, and it is unambiguous — it indexes this very table and prints
+ * "%d No such camera!" when the entry is null. 518 corpus call sites select a
+ * camera through it. See `camera_slot_set_active` below.
  *
  * The DC applies no bounds check at all on this table (only API[137] gates,
  * at idx <= 10); CAMERA_SLOT_COUNT is this port's own guard, sized past the
  * highest index the corpus actually uses.
+ *
+ * That highest index is 218, not the ~37 the setter APIs suggested: resolving
+ * the literal argument at all 437 API[143] call sites with a literal operand
+ * gives a range of 0..218 (most common 8 x85 and 0 x83). 64 was too small and
+ * silently rejected two thirds of the selections. Sized to 256 on the same
+ * measurement.
+ *
+ * Worth knowing before reading a refusal as a bug: API[125] only ever writes
+ * slots 1..37, so most of the slots scripts *select* are never configured
+ * through the script API at all — the rest come from each room's AGD `CAMS`
+ * block, which this port does not load yet. Until it does,
+ * camera_slot_set_active() will decline those and keep the current camera.
  * ------------------------------------------------------------------------- */
-#define CAMERA_SLOT_COUNT 64
+#define CAMERA_SLOT_COUNT 256
 
 void camera_slot_set_target(int idx, float x, float y, float z);
 void camera_slot_set_rotation_deg(int idx, float rx_deg, float ry_deg, float rz_deg);
@@ -154,6 +172,13 @@ void camera_slot_set_fov_deg(int idx, float fov_deg);
 /* Fills out[3] and returns 1 if slot `idx` has a known look-at target, else 0.
    Slot 0 falls back to the live active camera's target. */
 int  camera_slot_get_target(int idx, float out[3]);
+
+/* Which slot drives the live camera — the DC's _DAT_8c2055d0, written by
+ * API[143]/[144] and read by API[142]. Setting it refuses slots no script has
+ * ever configured, mirroring FUN_8c032a72's own "%d No such camera!" guard;
+ * returns 1 only if the active slot actually changed. */
+int  camera_slot_set_active(int idx);
+int  camera_slot_get_active(void);
 
 #ifdef __cplusplus
 }

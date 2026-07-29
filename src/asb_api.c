@@ -109,7 +109,14 @@ static void *asb_pop_out(asb_script_t *s)
 /* Current game state set by API[143] (FUN_8c0238a8 on DC). The DC game
  * maintains a state integer per area-script that drives animation state
  * machines and event routing. Scripts read it back via frame_a[8]
- * (their local copy) or via API[342]/[343] flag tests. */
+ * (their local copy) or via API[342]/[343] flag tests.
+ *
+ * VESTIGIAL as of 2026-07-29: its only writers were API[143]/[144], which
+ * turned out to be the active-camera-slot selector, not scene-state setters
+ * (see api_143). Nothing writes this now. The accessor stays because the one
+ * remaining reader is a debug print in game_main.c, a file carrying unrelated
+ * uncommitted work. Whether a per-area state integer exists at all under some
+ * other API is an open question, not a settled one. */
 static int g_asb_game_state = 0;
 
 int asb_get_game_state(void) { return g_asb_game_state; }
@@ -4136,40 +4143,66 @@ static void api_141(asb_script_t *s)   /* [141] FUN_8c023828  set_camera_param_i
     asb_pop_int(s);
 }
 
-static void api_142(asb_script_t *s)   /* [142] FUN_8c023888  get_scene_flag */
+static void api_142(asb_script_t *s)   /* [142] FUN_8c023888  get_active_camera_slot -- was mislabeled "get_scene_flag" */
 {
-    /* DC: returns current scene-flag value (mirrors what API[143] sets).
-     * Scripts save this before changing state and restore it afterwards. */
-    asb_push_int(s, g_asb_game_state);
+    /* CORRECTED 2026-07-29 together with API[143]/[144]; see api_143 below
+     * for the chain that identified all three. FUN_8c023888 is a one-line
+     * read of _DAT_8c2055d0, the slot index API[143] writes. Scripts really
+     * do save it before switching and restore it afterwards -- the old
+     * comment's observation was right, only its subject was wrong: what they
+     * save and restore is which camera is live. */
+    asb_push_int(s, camera_slot_get_active());
 }
 
-static void api_143(asb_script_t *s)   /* [143] FUN_8c0238a8  set_scene_flag */
+static void api_143(asb_script_t *s)   /* [143] FUN_8c0238a8  set_active_camera_slot -- was mislabeled "set_scene_flag" */
 {
-    int32_t st = asb_pop_int(s);
-    if (st != g_asb_game_state) {
-        fprintf(stderr, "[asb] game_state %d → %d  (%s)\n", g_asb_game_state, st,
-                s->name ? s->name : "?");
-        g_asb_game_state = st;
-        /* Brief white flash to mark immediate state transitions */
-        level_trigger_flash(1.0f, 1.0f, 1.0f, 0.5f, 3.0f);
-    }
+    /* CORRECTED 2026-07-29. The old name was a guess, and the port then
+     * implemented the guess: it stored the value in a private
+     * `g_asb_game_state` and fired a white screen flash on every change --
+     * 481 corpus call sites flashing the screen for something the game never
+     * flashes.
+     *
+     * The chain is unambiguous. FUN_8c0238a8 compares the popped int against
+     * DAT_8c14884c, gates on the global mode helper FUN_8c073980 (already
+     * used elsewhere in this file for cutscene mode reads), then calls
+     * FUN_8c037520 -> FUN_8c032a72. That last one indexes
+     * `&DAT_8c2051d0 + slot*4` -- the camera instance table this project
+     * already ground-truthed (see camera.h's block comment) -- and on a null
+     * entry prints the embedded literal "%d No such camera!". It is the
+     * active-camera selector, and _DAT_8c2055d0 is the selected slot.
+     *
+     * That also closes camera.h's own "slot 0 is hardcoded as the main
+     * camera" limitation: the selector existed all along, behind this name.
+     *
+     * Not modeled: FUN_8c037520's extra work for slots 7 and 8, and its
+     * refusal to switch while the global mode is 0xe. Both need subsystems
+     * this port does not have, and guessing at them is what produced the
+     * behaviour being removed here. */
+    int slot = asb_pop_int(s);
+    if (camera_slot_set_active(slot))
+        fprintf(stderr, "[asb] camera slot -> %d  (%s)\n",
+                slot, s->name ? s->name : "?");
 }
 
-static void api_144(asb_script_t *s)   /* [144] FUN_8c02392c  set_scene_flag_with_fade */
+static void api_144(asb_script_t *s)   /* [144] FUN_8c02392c  set_active_camera_slot_blended -- was mislabeled "set_scene_flag_with_fade" */
 {
-    /* Args: int new_state, float×4 blend_speeds (all observed calls use equal values).
-     * Implement as a softer screen fade compared to the API[143] instant flash. */
-    float f0 = asb_pop_float(s);
+    /* Same correction as API[143] above, and the same fabricated screen fade
+     * removed. FUN_8c02392c pops four floats and one int and, only when the
+     * int differs from DAT_8c14884c (the active slot), forwards all five to
+     * FUN_8c03745c -- the blended sibling of API[143]'s immediate switch.
+     * The four floats are its blend parameters, not a fade colour.
+     *
+     * This port has no camera-transition blender, so the switch is applied
+     * immediately and the blend parameters are dropped. That is a visible
+     * simplification (a cut instead of an ease) and is stated rather than
+     * papered over -- but it puts the camera where the script asked for it,
+     * which flashing the screen never did. */
+    float blend = asb_pop_float(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    int32_t st = asb_pop_int(s);
-    if (st != g_asb_game_state) {
-        fprintf(stderr, "[asb] game_state %d → %d (faded, speed=%.2f)  (%s)\n",
-                g_asb_game_state, st, (double)f0, s->name ? s->name : "?");
-        g_asb_game_state = st;
-    }
-    /* f0 is blend speed (0.15–0.2); longer fade = slower decay */
-    float decay = (f0 > 0.0f) ? (1.0f / f0) : 5.0f;
-    level_trigger_flash(1.0f, 1.0f, 0.8f, 0.6f, decay);
+    int slot = asb_pop_int(s);
+    if (camera_slot_set_active(slot))
+        fprintf(stderr, "[asb] camera slot -> %d (blend=%.2f, applied as a cut)"
+                "  (%s)\n", slot, (double)blend, s->name ? s->name : "?");
 }
 
 static void api_145(asb_script_t *s)   /* [145] FUN_8c023998  set_global_param_block_a(a, b, c, d, e) (tentative, low confidence) */
@@ -5817,7 +5850,12 @@ static void api_223(asb_script_t *s)   /* [223] FUN_8c024f8c  get_current_game_m
      * API[142]/[143], a different DC global) and FUN_8c073904's setter
      * isn't wired to any implemented API here, so push a 0 "default
      * mode" sentinel instead of leaving the stack unbalanced (previous
-     * stub pushed nothing — same bug class as API[397] etc.). */
+     * stub pushed nothing — same bug class as API[397] etc.).
+     *
+     * 2026-07-29: the comparison above is stale. `g_asb_game_state` is not a
+     * scene flag written by API[142]/[143] -- those are the active-camera-slot
+     * accessors (see api_143) and no longer touch it. FUN_8c073980's mode
+     * remains unmodeled here either way. */
     asb_push_int(s, 0);
 }
 

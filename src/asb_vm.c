@@ -60,8 +60,9 @@ static int32_t s_asb_current_api_index = -1;
 int32_t asb_pop_int(asb_script_t *s)
 {
     if (s->stack_top <= 0) {
-        fprintf(stderr, "[asb] stack underflow in '%s' (API[%d])\n",
-                s->name ? s->name : "?", s_asb_current_api_index);
+        fprintf(stderr, "[asb] stack underflow in '%s' (API[%d]) @instr %zu\n",
+                s->name ? s->name : "?", s_asb_current_api_index,
+                (size_t)(s->pc - s->instr_buf) / 8);
         return 0;
     }
     return (int32_t)(uint32_t)s->stack[--s->stack_top];
@@ -78,8 +79,9 @@ float asb_pop_float(asb_script_t *s)
 void *asb_pop_ref(asb_script_t *s)
 {
     if (s->stack_top <= 0) {
-        fprintf(stderr, "[asb] stack underflow in '%s' (API[%d])\n",
-                s->name ? s->name : "?", s_asb_current_api_index);
+        fprintf(stderr, "[asb] stack underflow in '%s' (API[%d]) @instr %zu\n",
+                s->name ? s->name : "?", s_asb_current_api_index,
+                (size_t)(s->pc - s->instr_buf) / 8);
         return NULL;
     }
     return (void *)(uintptr_t)s->stack[--s->stack_top];
@@ -415,12 +417,37 @@ void asb_script_execute(asb_script_t *s)
                 fprintf(stderr, " ]\n");
             }
 #endif
+            uint8_t *pc_before = s->pc;
             if (arg < 619 && g_asb_api_table[arg]) {
                 s_asb_current_api_index = (int32_t)arg;
                 g_asb_api_table[arg](s);
                 s_asb_current_api_index = -1;
             } else
                 fprintf(stderr, "[asb] CALL_API %u out of range\n", arg);
+
+            /* An API handler may re-enter asb_dispatch() on *this very script*
+             * — API[162]/fire_event does exactly that — which points the PC at
+             * the target handler's first instruction. The `s->pc += 8` at the
+             * bottom of this loop would then step straight over it.
+             *
+             * Ground-truthed against S37_39_MALL_SEWER.ASB: its event-24
+             * handler starts at instr 526 with `PUSH_INT 10`, feeding
+             * `CALL_API 461` (init_actionpoint_pool) at 527. Tracing showed
+             * `dispatch ev=24 -> instr 526 from_api=162` immediately followed
+             * by execution resuming at 527 with an empty stack — the push was
+             * skipped, the pool was created with capacity 0, and every later
+             * register_actionpoint in that level failed with "pool full or
+             * uninitialized (cap=0)". S37_39_MALL_{BAS,GAR,MF,SF}.ASB show the
+             * same shape one instruction wider (two ADDR_B pushes feeding
+             * CALL_API 464).
+             *
+             * So: if the handler moved the PC, honour it verbatim. This also
+             * covers the JMP-like redirects any future API might perform. */
+            if (s->pc != pc_before) {
+                if (s->sleep_remaining > 0) return;
+                continue;
+            }
+
             /* If the API set sleep_remaining, yield immediately after this instr */
             if (s->sleep_remaining > 0) {
                 s->pc += 8;

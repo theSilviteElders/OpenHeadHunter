@@ -3478,12 +3478,25 @@ static void api_125(asb_script_t *s)   /* [125] set_camera_target_position_ex (t
      * confirmed display/refresh-rate settings screen) — consistent with
      * positioning a preview/demo camera behind that settings menu.
      * Ground-truthed via FUN_8c023284/FUN_8c032fea; see API[132] above
-     * for the shared camera-slot-pool writeup. No multi-camera-instance
-     * system exists on this port, so pop the 4 values to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s);
+     * for the shared camera-slot-pool writeup.
+     *
+     * 2026-07-29: IMPLEMENTED against the new camera-slot table (see
+     * camera.h). Re-disassembled FUN_8c023284 directly this pass to pin
+     * the argument order, which the earlier comment left implicit: it
+     * pops 3 floats then 1 int, so the push order is (slot, x, y, z),
+     * and it calls FUN_8c032fea(slot, fr4=x, fr5=y, fr6=z). Corpus check
+     * of all 20 call sites: the slot is a literal at 19 of them, spread
+     * over {1, 7, 10, 12, 13, 36, 37} and **never 0** -- so on this port
+     * these all land in slot storage and none of them yanks the live
+     * camera. That is the honest outcome, not a workaround: those are
+     * scripted/cutscene camera instances this port has no equivalent
+     * for. The slot-0 write-through exists so the behaviour is right if
+     * a script ever does use it. */
+    float z = asb_pop_float(s);
+    float y = asb_pop_float(s);
+    float x = asb_pop_float(s);
+    int   slot = asb_pop_int(s);
+    camera_slot_set_target(slot, x, y, z);
 }
 
 static void api_126(asb_script_t *s)   /* [126] FUN_8c0232d4  get_camera_position_via_outparams (tentative, corrected) */
@@ -3498,12 +3511,30 @@ static void api_126(asb_script_t *s)   /* [126] FUN_8c0232d4  get_camera_positio
      * same `+0xa8` bit `0x4`/`0x8` mode branches the rest of this
      * camera cluster shares. Same output-pointer ("ADDR_A"-style)
      * convention `API[130]`'s own comment already flags elsewhere in
-     * this cluster. Ground-truthed via FUN_8c0232d4/FUN_8c03314c. Pop
-     * the 4 values (previous stub already did this correctly — label-
-     * only fix); the out-parameter write itself isn't modeled since it
-     * targets addresses this port doesn't share the DC's memory map
-     * with. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+     * this cluster. Ground-truthed via FUN_8c0232d4/FUN_8c03314c.
+     *
+     * 2026-07-29: IMPLEMENTED as the read half of the API[125] pair.
+     * Re-disassembled both this pass: FUN_8c0232d4 pops 4 ints and calls
+     * FUN_8c03314c(r4=4th pop, r5=3rd, r6=2nd, r7=1st), and FUN_8c03314c
+     * writes the slot's target through r5/r6/r7 in x/y/z order -- so the
+     * push order is (slot, &x, &y, &z), the mirror image of API[125]'s.
+     * That the setter and getter touch the identical +0x9c..+0xa4 trio is
+     * what makes the pair mutually confirming; the "targets addresses
+     * this port doesn't share the DC's memory map with" note was wrong,
+     * the popped values are this VM's own by-ref slots (same convention
+     * as API[17]/get_object_position). Only 1 corpus call site, in
+     * 5060HZ.ASB, with slot 10. Leaves the out-params untouched when the
+     * slot was never written, rather than answering (0,0,0). */
+    void *ref_z = asb_pop_ref(s);
+    void *ref_y = asb_pop_ref(s);
+    void *ref_x = asb_pop_ref(s);
+    int   slot  = asb_pop_int(s);
+    float t[3];
+    if (camera_slot_get_target(slot, t)) {
+        if (ref_x) memcpy(ref_x, &t[0], 4);
+        if (ref_y) memcpy(ref_y, &t[1], 4);
+        if (ref_z) memcpy(ref_z, &t[2], 4);
+    }
 }
 
 static void api_127(asb_script_t *s)   /* [127] FUN_8c023318  set_camera_param_c(a,b,c,d) (tentative) */
@@ -3554,15 +3585,34 @@ static void api_130(asb_script_t *s)   /* [130] FUN_8c0233e8  get_camera_squared
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_131(asb_script_t *s)   /* [131] FUN_8c023450  set_camera_param_scaled(x,y,z,idx) (tentative) */
+static void api_131(asb_script_t *s)   /* [131] FUN_8c023450  set_camera_rotation_degrees(slot,rx,ry,rz) */
 {
     /* DC: pops 3 floats + 1 int, forwards them (after computed scaling)
      * to a sibling camera-parameter setter (FUN_8c03335e). Ground-
-     * truthed via FUN_8c023450. Same camera-cluster situation as
-     * API[125] above — pop the 4 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s);
+     * truthed via FUN_8c023450.
+     *
+     * 2026-07-29: the "(after computed scaling)" hand-wave is now
+     * resolved, and it names the API. The scale factor is the literal at
+     * 0x8c0234b0, read out of the ROM this pass: **0.01745329**, i.e.
+     * pi/180 -- so all three floats are **angles in degrees**, converted
+     * to radians before the call. FUN_8c03335e then writes them into the
+     * camera instance's +0x90/+0x94/+0x98, the field trio immediately
+     * below the +0x9c look-at target API[125]/[126] use, and mirrors them
+     * into the globals 0x8c205950/54/58 -- exactly parallel to how
+     * FUN_8c032fea mirrors the target into 0x8c20595c/60/64. Both writes
+     * are gated on the instance's +0xa8 bit 0x4. That makes this the
+     * camera's **rotation**, and "set_camera_param_scaled" was a
+     * placeholder name, not a finding.
+     *
+     * Wired to the camera-slot table. Only 1 corpus call site, and its
+     * slot index is computed rather than literal, so this is
+     * infrastructure for correctness rather than something that visibly
+     * changes the game today. */
+    float rz = asb_pop_float(s);
+    float ry = asb_pop_float(s);
+    float rx = asb_pop_float(s);
+    int   slot = asb_pop_int(s);
+    camera_slot_set_rotation_deg(slot, rx, ry, rz);
 }
 
 static void api_132(asb_script_t *s)   /* [132] FUN_8c0234bc  set_camera_target_position */
@@ -3644,30 +3694,44 @@ static void api_136(asb_script_t *s)   /* [136] FUN_8c023684  set_camera_param_g
     asb_pop_int(s);
 }
 
-static void api_137(asb_script_t *s)   /* [137] FUN_8c0236b8  set_camera_fov_param (tentative) */
+static void api_137(asb_script_t *s)   /* [137] FUN_8c0236b8  set_camera_fov_degrees(slot, fov_deg) */
 {
-    /* DC: pops (float, camera_slot_index); only acts if the index is
-     * `> 9` (camera slots `0`-`9` are unaffected -- plausibly a
-     * reserved/queue range distinct from this call's target slots,
-     * matching an earlier session's note that a nearby global,
-     * `_DAT_8c2051f0`, "sits in the same address neighbourhood as the
-     * confirmed camera-transition-queue singleton"). Resolves the
-     * slot via the confirmed camera-slot array (`&DAT_8c2051d0`), then
-     * computes `(const1)^2 / (popped_float * const2 -> tan-like math
-     * fn FUN_8c124ba4)` and stores the result into `camera+0x124` --
-     * a classic focal-length/FOV-derived-scale formula shape. If the
-     * resolved slot is the currently *active* camera (`==
-     * DAT_8c148848`), also mirrors the computed value into
-     * `_DAT_8c23fcb0`, a shortcut global for the active camera's own
-     * copy of this parameter. Reads as a real camera FOV/zoom
-     * parameter setter, though the exact constants/`FUN_8c124ba4`
-     * itself weren't traced field-by-field. 56 real corpus call sites
-     * across 56 different scripts (1:1). Ground-truthed via
-     * FUN_8c0236b8/FUN_8c124ba4 (partial). No such camera-parameter
-     * system exists on this port, so pop shape was already correct
-     * (label-only fix). */
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* DC: pops (float, camera_slot_index). Resolves the slot via the
+     * confirmed camera-slot array (`&DAT_8c2051d0`) and stores a
+     * FOV-derived scale into `camera+0x124`. If the resolved slot is the
+     * currently *active* camera (`== DAT_8c148848`), also mirrors the
+     * computed value into `_DAT_8c23fcb0`, a shortcut global for the
+     * active camera's own copy of this parameter. 56 real corpus call
+     * sites across 56 different scripts (1:1).
+     *
+     * 2026-07-29: the two constants and FUN_8c124ba4 are now read out,
+     * and they turn the "classic focal-length formula shape" into the
+     * exact formula:
+     *
+     *     camera[0x124] = (0.5 * DAT_8c23fcc4) / tanf(fov * 0.008726646)
+     *
+     * 0.008726646 is **pi/360**, and FUN_8c124ba4 is **tanf** (it opens
+     * with an infinity check against 0x7f800000). pi/360 = (pi/180)/2, so
+     * the popped float is the **full FOV in degrees** and the stored value
+     * is 0.5*screen_dim/tan(half_fov) -- a projection distance in pixels.
+     * DAT_8c23fcc4 traces back to **640, the screen width**, making it a
+     * HORIZONTAL FOV; see camera_slot_set_fov_deg() in sdk/impl/camera.c
+     * for that chain and the one soft spot in it. Every one of the 56
+     * corpus call sites passes **80.0**.
+     *
+     * CORRECTION to the previous comment, which had the slot gate
+     * backwards: it claimed the call "only acts if the index is > 9", but
+     * **all 56 corpus call sites pass slot 0** -- under that reading every
+     * real call in the shipped game would be a no-op. The `cmp/ge` at
+     * 0x8c0236d4 gates the other way: it proceeds for slot <= 10.
+     *
+     * IMPLEMENTED: slot 0 is this port's main camera (see camera.h), and
+     * camera_update() already eases fov_y toward target_fov, so this is a
+     * real, visible effect -- the one member of this cluster that the
+     * shipped scripts actually exercise. */
+    float fov_deg = asb_pop_float(s);
+    int   slot    = asb_pop_int(s);
+    camera_slot_set_fov_deg(slot, fov_deg);
 }
 
 static void api_138(asb_script_t *s)   /* [138] FUN_8c023758  set_camera_param_h(a,b,c) (tentative) */

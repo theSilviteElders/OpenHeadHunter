@@ -1519,3 +1519,148 @@ comes before (21 sites) or after (133 sites) the spawn. Every one pushes `(0,0,0
 adopting it would teleport the player to the world origin, strictly worse than
 `level_spawn_jack()`'s current centroid estimate. See the next entry for where the DC
 actually gets the position from.
+
+## 2026-07-29 (2) — `0x8c100c7c` decompiled: possession is a camera attach, not a placement
+
+The one function `FUN_8c0caa44`'s `mode == 5` branch calls that Ghidra never auto-analysed.
+No headless run was needed in the end — `tools/sh4_disasm.py` (Capstone) reads it directly
+out of `1ST_READ.BIN`, which is worth remembering as the cheaper first move for a single
+address.
+
+**`FUN_8c100c7c(GameObject *obj, PlayerCtx *ctx)`**, with `ctx` = `0x8c2e1a14` (the two
+fields the earlier possession pass already named line up exactly: `ctx+0x20` is
+`_DAT_8c2e1a34`, `ctx+0x24` is `_DAT_8c2e1a38`):
+
+```
+ctx+0x20 = 1                              possession active
+FUN_8c09aeb2(obj+8, ctx+0x50)             extract world position from the object
+ctx+0x24 = obj                            the possessed object
+ctx+0x68 = ctx+0x50   (12-byte copy)      camera look-at target  = player position
+ctx+0x74 = ctx+0x68   (12-byte copy)      previous/smoothed target
+ctx+0x5c = ctx+0x50                       camera eye .x
+ctx+0x64 = ctx+0x58                       camera eye .z
+ctx+0x60 = ctx+0x6c + 180.0               camera eye .y  -- 180 world units up
+ctx+0x34 = ctx+0x50   (12-byte copy)
+ctx+0x80 .. 0xec = 0 / 0.0                whole camera-state block reset
+ctx+0xac = 10 ; FUN_8c0a80c0(ctx+0xcc)
+```
+
+The three 12-byte copies go through `FUN_8c123e20` with `r0 = 12` — the shared field-copy
+dispatcher whose 17-entry jump table an earlier session resolved but could not attribute to
+callers. Case 12 is a plain vec3 copy; that is one caller identified.
+
+**`FUN_8c09aeb2(src, dst)`** reads `src+12`, `src+28`, `src+44`. With `src = obj+8` that is
+`obj+0x14 / obj+0x24 / obj+0x34` — stride 16, i.e. the translation column of a 4x4 row-major
+matrix. So `obj+8` is the object's transform matrix and this is `get_world_position()`.
+
+### The negative result, which is the actually useful part
+
+**Possession never writes a position; it only reads one.** So it is not where Jack's start
+position comes from, and the question this opened stays open — but it is now narrowed by one
+more step: `FUN_8c09934a` (the generic spawn constructor) writes the three floats it is
+passed to `newobj+0x50/0x54/0x58`, *not* into the matrix at `obj+8`, and mirrors them into
+`_DAT_8c23fec4/8/c`. Since every script spawns the player with `(0,0,0)`, both the field trio
+and the matrix start at the origin. Whatever moves Jack to his real start position happens
+somewhere between that spawn and the first frame, and it is not in the possession path.
+
+Ruled out along the way: the AGD `LOAT` points (their `radius_or_id` is squared at load, so
+they read as proximity/streaming triggers, not spawn markers) and `API[244]`, which is also
+called with all-zero coordinates at every one of its 133 sites.
+
+## 2026-07-29 (3) — The camera-slot table, and four APIs that were mislabeled
+
+On hardware the ASB camera APIs do not talk to "the" camera: they index a table of
+camera-instance pointers at `0x8c2051d0`. Disassembling the four entry points pins down
+three fields of an instance and corrects three labels.
+
+| field | meaning | written by |
+|---|---|---|
+| `+0x90 .. 0x98` | rotation, radians | `API[131]` |
+| `+0x9c .. 0xa4` | look-at target | `API[125]`, read back by `API[126]` |
+| `+0x124` | focal length | `API[137]` |
+
+`0x8c148848` points at whichever instance is currently active; `API[137]` mirrors its focal
+length into the renderer's global only when the instance it wrote *is* that one.
+
+### `API[131]` is not "set_camera_param_scaled" — it is rotation in degrees
+
+The scale factor the old comment waved at is the literal at `0x8c0234b0`: **0.01745329 =
+pi/180**. All three floats are degrees, converted to radians before `FUN_8c03335e` writes
+them to `+0x90/+0x94/+0x98` and mirrors them to `0x8c205950/54/58` — exactly parallel to how
+`FUN_8c032fea` mirrors the target to `0x8c20595c/60/64`. Both gated on instance flag bit
+`0x4`.
+
+### `API[137]` is a FOV setter, the gate was documented backwards, and the angle is horizontal
+
+Formula, with both constants and the callee now read out:
+
+```
+camera[0x124] = (0.5 * DAT_8c23fcc4) / tanf(fov * 0.008726646)
+```
+
+`0.008726646` is **pi/360** and `FUN_8c124ba4` is **tanf** (it opens with an infinity check
+against `0x7f800000`). pi/360 halves the angle, so the popped float is the **full** FOV.
+
+The previous comment claimed the call "only acts if the index is > 9". That cannot be right:
+**all 56 corpus call sites pass slot 0**, so under that reading every call in the shipped
+game would be a no-op. The `cmp/ge` at `0x8c0236d4` gates the other way, proceeding for
+slot <= 10.
+
+`DAT_8c23fcc4` traces back as `fcc4 <- fc94 <- fca0`, and the `(fca0, fca4)` pair is
+initialised from a 640.0/480.0 literal pair that appears twice in the ROM at adjacent
+addresses (`0x8c04e9ec`/`0x8c04e9f4`, again at `0x8c0ce1c4`/`0x8c0ce1cc`), lower address
+holding the width — matching `fca0 < fca4`. So it is **640, the width**, and the angle is
+**horizontal**. Soft spot, named honestly: the intermediate assignments come from Ghidra's
+decompilation of SH4 paired-single FP code, which garbles values; what is relied on is only
+which symbol is assigned from which, plus the literal pair's ROM ordering. The sanity check
+agrees — **every one of the 56 sites passes 80.0**, which is 64.4 deg vertical at 4:3, right
+next to this port's own 60 deg default, whereas read as vertical it would be a 96 deg
+horizontal fish-eye.
+
+### Implemented
+
+`sdk/impl/camera.c` gained a `CAMERA_SLOT_COUNT`-entry mirror of the DC table, with **slot 0
+treated as the main camera** — justified by the corpus, since all 56 `API[137]` sites use 0
+while `API[125]`'s 20 sites spread over 1..37 and never use 0. Other slots are recorded so
+`API[126]`'s getter can answer honestly without moving the live camera.
+
+`API[137]` is the one member of the cluster the shipped scripts actually exercise, and it now
+has a visible effect. One real bug surfaced while verifying it: **the level's init script runs
+before `camera_set_active()`**, so the first attempt silently dropped the game's own FOV
+(`g_active_cam` was NULL). Fixed by storing the angle in degrees and replaying it from
+`camera_set_active()`; storing degrees rather than a pre-converted vertical angle also lets
+`camera_apply()` re-derive it on window resize, which is what keeps the *horizontal* angle
+invariant the way it is on hardware.
+
+Verified in a real level (ANGELA_F1): `slot0 fov_x=80.0deg aspect=1.333 -> fov_y=64.37deg`.
+The same run also confirms the previous entry's `API[241]` work firing for real —
+`possess_as_player: handle 307 now IS 'JackHalfAction' (placeholder retired into slot 306)`.
+
+`API[125]`/`[126]` are wired as a matching setter/getter pair on the slot table (the old note
+that the out-params "target addresses this port doesn't share the DC's memory map with" was
+wrong — they are this VM's own by-ref slots, same convention as `API[17]`). `API[131]` is
+wired too, though with 1 corpus call site at a computed slot index it is correctness
+infrastructure rather than anything visible today.
+
+### Follow-up, same session: the FOV was still being undone three lines later
+
+The verification above (`fov_x=80.0deg -> fov_y=64.37deg`) was real but incomplete — it only
+proved the value *reached* the camera. Checking what happened next showed
+`level_scene_init()` calls `camera_set_active(&g_cam)` at `game_main.c:1519` and then
+`level_frame_camera(&g_cam)` at **1522**, which hardcodes `camera_set_perspective(cam, 60 deg,
+...)` alongside its auto-computed far plane. So the script's FOV was reasserted and then
+immediately overwritten, on every single level load.
+
+Fixed inside `camera_set_perspective()` rather than in `game_main.c` — that file carries
+unrelated uncommitted work, so a behavioural fix must not live there. A script-set FOV now
+outranks the port's placeholder defaults. Re-verified across frames: `target_fov` holds at
+64.37 deg for the whole run instead of snapping back to 60.
+
+Known limitation, recorded rather than hidden: `g_cam_slots[0]` is sticky, so once any level
+script has set a FOV it also applies to the browser scene, overriding `headhunter.cfg`'s
+`fov_degrees` there. The browser is a dev asset viewer, so this is the cheaper side of the
+trade.
+
+**Reusable lesson**: "the value arrives at the subsystem" is not the same as "the value
+survives the frame". For anything wired into a struct that other code also writes, check the
+call order around it before calling it verified.

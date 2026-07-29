@@ -1983,3 +1983,130 @@ guard trip in either half.
 Caveat worth recording: `API[20]` and `API[183]` were not demonstrably *reached*. Those DSO
 paths fire on damage events, which do not occur in a 15-second idle run. The sweep proves the
 change broke nothing; it does not prove the new code ran.
+
+## 2026-07-29 (7) — a fourth audit dimension: what scripts do with a stub's invented return value
+
+The three existing audit tools all ask about a handler's *arguments*. None asks about what it
+gives back, and `tools/wiring_inventory.py` treats every unimplemented API alike. They are not
+alike:
+
+- a stub **setter** is inert. The script asked for an effect, got none, nothing downstream can
+  tell.
+- a stub **getter** lies. It pushes a value nobody computed, and the script branches on it,
+  stores it, or hands it to another API.
+
+`tools/getter_audit.py` walks every call site with the same shadow stack `pop_order_audit.py`
+uses, tracks the invented value as a tainted token, and records the first instruction that
+consumes it — `BRANCH` / `ARG` / `STORE` / `DROP`.
+
+```
+75+ handlers invent a return value, 2622 corpus call sites
+reaches a branch    199   <- a stub constant decides control flow
+becomes an argument  783
+stored in a var      651
+```
+
+**Ranking by BRANCH, not by call count, is the whole point.** `API[105]` has 480 call sites and
+almost none of them branch. `API[342]` has 78 and decided 69 branches on its own.
+
+### The single biggest finding: three separate flag spaces, all dead end to end
+
+Of the 199 branches, **100 belonged to two APIs** — `get_level_flag_bank0` (69) and
+`get_level_flag_bank16` (31). Both returned a hardcoded 0.
+
+The important correction is about *what was broken*. 0 is the **correct initial value** of a
+flag; the defect was that nothing could ever change it, because every writer was a stub too.
+A corpus check makes the point sharply:
+
+```
+bank 0    scripts writing: 30   reading: 18   BOTH: 18
+bank 16   scripts writing: 15   reading: 15   BOTH: 14
+```
+
+Every single script that reads bank 0 also writes it. This was not a missing feature — it was a
+closed loop with both ends cut, so no flag-gated progression in any level could advance.
+
+Three distinct flag spaces exist, and only the first was already implemented:
+
+| storage | APIs | state before |
+|---|---|---|
+| `g_asb_flags` bitfield | `[272]`/`[273]` | implemented |
+| condition-flag banks | `[322]`/`[323]`, `[338]`–`[343]` | **all dead** |
+| numbered scalar bytes | `[274]`/`[275]`, `[509]`/`[510]` | **all dead** |
+
+### Condition-flag banks — exact, not approximated
+
+Ground truth `FUN_8c07100c` / `FUN_8c070f98`:
+
+```
+word = (bank + (bit >> 8)) * 8 + ((bit & 0xff) >> 5)
+mask = 1 << (bit & 0x1f)
+```
+
+One flat table of 32-byte (256-bit) records; `bank` is a record index, not a separate array,
+and bits 8+ spill into following records. Three record indices reach scripts: 0, 0x10, 0x50.
+
+`FUN_8c094d98` (banks 0/0x10) and `FUN_8c094db6` (bank 0x50) each add a *different* per-level
+base table. Neither table is dumped. Their only purpose is to give each level a disjoint slice
+of one save-persisted array; this port has no savegame and clears the banks on level load, so
+base 0 is equivalent. Kept as two named functions so a later pass has one place to change.
+
+`API[338]`/`[339]` were implemented **only in their flag half**, deliberately. The animated
+transition record (`FUN_8c055508`'s table) has no equivalent here. That is safe: the decompile
+shows the one-shot behaviour comes from the flag itself — `[338]` clears it, `[339]` sets it —
+not from the record's `+3` "in progress" byte, which is a second guard. Pop order confirmed
+from `FUN_8c026eb8`: duration first, id second.
+
+### `API[228]` is not `get_frame_count`
+
+The old label was never ground-truthed and is wrong. `FUN_8c0250ce` is a one-line read of
+`DAT_8c14a160`, which has exactly one writer in the whole ROM: `FUN_8c04ec14`, the
+ambience-zone dispatcher this port already mirrors. It is assigned the value simultaneously
+broadcast as the event 9/10 argument — a **zone id**.
+
+The write sits inside the `previous != 0 && new != previous` branch, i.e. under precisely the
+condition that fires the zone-*leave* event, so it holds the target of the last zone-to-zone
+transition and is deliberately *not* updated when a zone is entered from zone 0. The port
+reproduces that condition rather than returning the live zone, which would have been the
+easier and slightly wrong answer. Renamed `get_last_zone_transition`.
+
+### Numbered scalar flags — one table, four dead APIs
+
+`FUN_8c07107e`/`FUN_8c071064` are a plain signed-byte array at a third base. Four APIs share
+it: a byte get/set pair and a bit test/set pair, all four no-ops. Two details worth keeping:
+
+- `API[510]` only ever ORs. There is no clear-bit sibling anywhere, so a bit set there stays
+  set until `API[275]` overwrites the whole byte.
+- both bit APIs build their mask as `1 >> ((~n & 0x1f) + 1)` for a negative index, which is 0
+  for every reachable n — a negative bit index selects nothing. Written out explicitly because
+  the decompiled form reads like it might do something else.
+
+Table length is not recoverable from the decompile (nothing bounds the index), so it is sized
+generously and clamped: an out-of-range id reads 0 and drops the write.
+
+### Result
+
+```
+branches decided by a stub constant:  199  ->  68   (-66%)
+```
+
+### Verification
+
+Runtime traces under gdb, breaking on the new accessors:
+
+- `S27_HQ_3`: 9776 bank-16 clears — `API[340]` runs every frame
+- `S48_HQ_2`: one bank-0 read, and 7298 `API[228]` calls (returning 0, correct: no zone
+  transition occurs in an idle run)
+- `ANGELA_F1`: one numbered-flag read, `id=29`
+
+Whole-game sweep, `493b790:src/asb_api.c` as baseline: see the result appended below.
+
+**Not demonstrably reached**: the numbered-flag *setters* (`API[275]`/`[510]`) and bank 0's
+writers (`API[338]`/`[339]`). Their call sites sit behind gameplay events that do not fire in
+an idle run, so the sweep proves nothing broke, not that those paths ran.
+
+### Sweep result for entry (7)
+
+Whole-game sweep, `493b790:src/asb_api.c` as baseline: **0 new signatures, 0 regressions**,
+identical error-line counts in all 31 archives (5044 both halves), no crash marker and no guard
+trip in either half.

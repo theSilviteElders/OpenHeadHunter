@@ -1158,7 +1158,112 @@ int g_asb_script_spawns = 0;
 /* Global bitfield table used by API[272] (set) and API[273] (test).
  * 256 slot IDs, each a 32-bit bitmask. Indexed as g_asb_flags[id][bit]. */
 uint32_t g_asb_flags[ASB_FLAG_TABLE_SIZE];
-void asb_flags_reset(void) { memset(g_asb_flags, 0, sizeof(g_asb_flags)); }
+
+/* ---------------------------------------------------------------------------
+ * Per-level condition-flag banks — API[322]/[323] and API[338]…[343].
+ *
+ * A second, entirely separate flag space from g_asb_flags above, and the one
+ * the shipped scripts actually gate progression on. Ground truth is the pair
+ * FUN_8c07100c (test) / FUN_8c070f98 (set/clear), which address it as
+ *
+ *     word = (bank + (bit >> 8)) * 8 + ((bit & 0xff) >> 5)
+ *     mask = 1 << (bit & 0x1f)
+ *
+ * i.e. one flat table of 32-byte (256-bit) records, `bank` selecting a record
+ * and `bit` a position inside it, with bits 8 and up spilling into the records
+ * that follow. Three record indices reach the scripts: 0, 0x10 and 0x50.
+ *
+ * A script-relative index becomes a bit position through a per-level base:
+ * FUN_8c094d98 adds `DAT_8c150e74[current_level]` (banks 0 and 0x10),
+ * FUN_8c094db6 adds `DAT_8c150fe4[current_level]` (bank 0x50). Neither base
+ * table is dumped, and their only purpose is to give each level a disjoint
+ * slice of one save-persisted array. This port has no savegame and clears
+ * every bank on level load (asb_flags_reset, called from
+ * level_reload_scripts), so a base of 0 is equivalent — noted here so the
+ * missing base tables are not later mistaken for a gap.
+ *
+ * Why this matters more than the usual stub: API[342] alone decides 69 of the
+ * 199 script branches the whole corpus makes on a stub return value, and
+ * API[343] another 31 (tools/getter_audit.py). Returning a constant 0 is the
+ * correct *initial* answer for a flag — the defect was that nothing could ever
+ * change it, so no gated progression in any level could advance. */
+#define ASB_COND_RECORDS 256
+static uint32_t g_asb_cond_flags[ASB_COND_RECORDS][8];
+
+static int asb_cond_flag_get(int bank, int bit)
+{
+    int rec = bank + (bit >> 8);
+    if (rec < 0 || rec >= ASB_COND_RECORDS) return 0;
+    return (int)((g_asb_cond_flags[rec][(bit & 0xff) >> 5] >> (bit & 0x1f)) & 1u);
+}
+
+static void asb_cond_flag_set(int bank, int bit, int value)
+{
+    int rec = bank + (bit >> 8);
+    if (rec < 0 || rec >= ASB_COND_RECORDS) return;
+    uint32_t mask = 1u << (bit & 0x1f);
+    if (value) g_asb_cond_flags[rec][(bit & 0xff) >> 5] |=  mask;
+    else       g_asb_cond_flags[rec][(bit & 0xff) >> 5] &= ~mask;
+}
+
+/* FUN_8c094d98 / FUN_8c094db6 — per-level base + index. Base is 0 here, see
+ * above; kept as named functions so a later pass that recovers the base
+ * tables has exactly one place to change. */
+static int asb_level_flag_bit(int index)     { return index; }
+static int asb_level_flag_bit_alt(int index) { return index; }
+
+/* ---------------------------------------------------------------------------
+ * Numbered scalar flags — API[274]/[275] and API[509]/[510].
+ *
+ * A third and last flag space, and unrelated to both of the above: a plain
+ * byte array at a different base (FUN_8c07107e reads `*(char *)(id +
+ * 0x8c237198)`, FUN_8c071064 writes it). Four APIs share it — a byte
+ * get/set pair and a bit test/set pair — and none of the four did anything,
+ * so it was dead end to end just like the banks above.
+ *
+ * Stored signed because the original reads through `char` and ORs the
+ * sign-extended result before truncating it back into the byte; keeping the
+ * type reproduces that without special-casing.
+ *
+ * The table's real length is not recoverable from the decompile (nothing
+ * bounds the index), so it is sized generously and clamped. An out-of-range
+ * id reads 0 and drops the write rather than corrupting a neighbour. */
+#define ASB_NUMBERED_FLAGS 4096
+static signed char g_asb_numbered_flags[ASB_NUMBERED_FLAGS];
+
+static int asb_numbered_flag_get(int id)
+{
+    if (id < 0 || id >= ASB_NUMBERED_FLAGS) return 0;
+    return g_asb_numbered_flags[id];
+}
+
+static void asb_numbered_flag_set(int id, int value)
+{
+    if (id < 0 || id >= ASB_NUMBERED_FLAGS) return;
+    g_asb_numbered_flags[id] = (signed char)value;
+}
+
+/* Both bit APIs build their mask this way. On SH4 a negative shift count
+ * makes `1 >> ((~n & 0x1f) + 1)`, which is 0 for every reachable n — so a
+ * negative bit index selects nothing at all. Reproduced explicitly because
+ * the decompiled form reads like it might do something else. */
+static uint32_t asb_flag_bit_mask(int bit)
+{
+    return (bit < 0) ? 0u : (1u << (bit & 0x1f));
+}
+
+/* DAT_8c14a160, read by API[228]. Written by FUN_8c04ec14 under exactly the
+ * condition that fires the ambience-zone *leave* event — see
+ * asb_ambience_zone_dispatch_events near the end of this file. */
+static int g_asb_zone_transition = 0;
+
+void asb_flags_reset(void)
+{
+    memset(g_asb_flags, 0, sizeof(g_asb_flags));
+    memset(g_asb_cond_flags, 0, sizeof(g_asb_cond_flags));
+    memset(g_asb_numbered_flags, 0, sizeof(g_asb_numbered_flags));
+    g_asb_zone_transition = 0;
+}
 
 /* Reference to the active level script manager — set by game_main.c so that
  * api_162 (inter-script event dispatch) can reach all running scripts. */
@@ -5828,9 +5933,25 @@ static void api_227(asb_script_t *s)   /* [227] FUN_8c0250b0  set_flag_8c148d2c(
     asb_pop_int(s);
 }
 
-static void api_228(asb_script_t *s)   /* [228] FUN_8c0250ce  get_frame_count */
+static void api_228(asb_script_t *s)   /* [228] FUN_8c0250ce  get_last_zone_transition -- was mislabeled "get_frame_count" */
 {
-    asb_push_int(s, 0);
+    /* CORRECTED 2026-07-29. "get_frame_count" was never ground-truthed and
+     * is wrong. FUN_8c0250ce is a one-line read of DAT_8c14a160, and that
+     * global has exactly one writer in the whole ROM: FUN_8c04ec14, the
+     * ambience-zone dispatcher this file already ports faithfully (see
+     * asb_ambience_zone_dispatch_events). There it is assigned the value
+     * that is simultaneously broadcast as the event 9/10 argument -- a zone
+     * id, not a frame number.
+     *
+     * The write sits *inside* the `previous != 0 && new != previous` branch,
+     * i.e. under precisely the condition that fires the zone-*leave* event,
+     * so it holds the target of the last zone-to-zone transition and is
+     * deliberately NOT updated when a zone is entered from zone 0. The port
+     * mirrors that condition exactly rather than returning the live zone,
+     * which would be the easier and slightly wrong answer.
+     *
+     * 16 corpus call sites, 11 of them feeding a branch directly. */
+    asb_push_int(s, g_asb_zone_transition);
 }
 
 static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  set_active_menu_name -- was mislabeled "object_ref_op" */
@@ -6827,9 +6948,12 @@ static void api_274(asb_script_t *s)   /* [274] get_numbered_flag(id) -> value �
      * (push_ref(NULL) is bit-identical to push_int(0) on this port's
      * union stack slots); switched to push_int for type clarity since the
      * real value is an int, not a pointer. FUN_8c07107e's effect not
-     * implemented, so this always reports 0. */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * implemented, so this always reports 0.
+     *
+     * IMPLEMENTED 2026-07-29 — the table now exists (see the numbered
+     * scalar-flag block near g_asb_flags), shared with API[275]/[509]/
+     * [510]. 20 corpus branches were decided by the old constant. */
+    asb_push_int(s, asb_numbered_flag_get(asb_pop_int(s)));
 }
 
 static void api_275(asb_script_t *s)   /* [275] set_numbered_flag(id, value) — FUN_8c026218 -> FUN_8c071064 */
@@ -6842,9 +6966,12 @@ static void api_275(asb_script_t *s)   /* [275] set_numbered_flag(id, value) —
      * pair, so this is a "set the whole byte" operation vs. "set one
      * bit"). No return value. Ground-truthed via FUN_8c026218 ->
      * FUN_8c071064. Pop shape already correct; FUN_8c071064's effect not
-     * implemented (this scalar-flag table isn't modeled on this port). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * implemented (this scalar-flag table isn't modeled on this port).
+     *
+     * IMPLEMENTED 2026-07-29. Pop order confirmed against FUN_8c026218,
+     * which pops the value first and the id second. */
+    int value = asb_pop_int(s);
+    asb_numbered_flag_set(asb_pop_int(s), value);
 }
 
 static void api_276(asb_script_t *s)   /* [276] FUN_8c026248  create_spline_instance */
@@ -7772,9 +7899,14 @@ static void api_322(asb_script_t *s)   /* [322] FUN_8c026de8  get_level_flag_ban
      * truthed via FUN_8c026de8 (todo.md's "Block 2 deep pass, batch 16"
      * find). Neither FUN_8c094db6 nor that flag table is modeled on
      * this port, so pop the value and push a 0 sentinel (previous stub
-     * did neither — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * did neither — same bug class as API[397] etc.).
+     *
+     * IMPLEMENTED 2026-07-29: the flag table now exists (see the
+     * condition-flag bank block near g_asb_flags). Note the resolver is
+     * FUN_8c094db6, a *different* per-level base table from banks 0/0x10's
+     * FUN_8c094d98 — both bases are 0 here, but bank 0x50 is a distinct
+     * record either way, so they cannot collide. */
+    asb_push_int(s, asb_cond_flag_get(0x50, asb_level_flag_bit_alt(asb_pop_int(s))));
 }
 
 static void api_323(asb_script_t *s)   /* [323] FUN_8c026e2c  set_level_flag_bank50 (tentative) */
@@ -7783,8 +7915,13 @@ static void api_323(asb_script_t *s)   /* [323] FUN_8c026e2c  set_level_flag_ban
      * FUN_8c070f98(0x50, result, 0) — the write-side counterpart of the
      * same flag-ID-0x50 condition-flag primitive as API[322] above, no
      * return value. Ground-truthed via FUN_8c026e2c. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+     * (previous stub popped nothing — same bug class as API[397] etc.).
+     *
+     * IMPLEMENTED 2026-07-29. Label mismatch worth keeping in view: the
+     * name says "set", but the ground truth is FUN_8c070f98(…, 0), which
+     * *clears*. The decompile wins; the name is left alone so it still
+     * matches the table position everything else cites. */
+    asb_cond_flag_set(0x50, asb_level_flag_bit_alt(asb_pop_int(s)), 0);
 }
 
 static void api_324(asb_script_t *s)   /* [324] FUN_8c026e64  noop_324 (confirmed) */
@@ -8040,8 +8177,23 @@ static void api_338(asb_script_t *s)   /* [338] FUN_8c026eb8  trigger_flag_gated
      * Ground-truthed via FUN_8c026eb8/FUN_8c0552c0/FUN_8c094d98/
      * FUN_8c07100c. No such system exists on this port, so pop the 2
      * values to keep the stack balanced (previous stub already did
-     * this correctly -- label-only fix). */
-    asb_pop_int(s); asb_pop_int(s);
+     * this correctly -- label-only fix).
+     *
+     * FLAG HALF IMPLEMENTED 2026-07-29. The animated-transition record
+     * (FUN_8c055508's table) still has no equivalent here, but the flag
+     * half is exact: FUN_8c0552c0's own decompile takes the bit straight
+     * from its first parameter (`FUN_8c094d98((int)param_1)`), and the
+     * wrapper FUN_8c026eb8 pops the duration first (scaling it by the
+     * frame-time globals) and the id second — so first pop = duration.
+     *
+     * Losing the record does NOT make this fire repeatedly: the one-shot
+     * behaviour comes from the flag itself, which this call clears, not
+     * from the record's `+3` "in progress" byte, which is only a second
+     * guard. */
+    (void)asb_pop_int(s);                       /* duration, frame-scaled */
+    int bit = asb_level_flag_bit(asb_pop_int(s));
+    if (asb_cond_flag_get(0, bit))
+        asb_cond_flag_set(0, bit, 0);
 }
 
 static void api_339(asb_script_t *s)   /* [339] FUN_8c026f04  trigger_flag_gated_transition_reverse (tentative) */
@@ -8065,9 +8217,14 @@ static void api_339(asb_script_t *s)   /* [339] FUN_8c026f04  trigger_flag_gated
      * FUN_8c026f04/FUN_8c0553e4/FUN_8c094d98/FUN_8c07100c; see API[338]
      * above for the shared mechanism writeup. No such system exists on
      * this port, so pop the 2 values to keep the stack balanced
-     * (previous stub already did this correctly -- label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * (previous stub already did this correctly -- label-only fix).
+     *
+     * FLAG HALF IMPLEMENTED 2026-07-29, mirroring API[338] — same pop
+     * order, opposite test and opposite write (`!= 1` then set). */
+    (void)asb_pop_int(s);                       /* duration, frame-scaled */
+    int bit = asb_level_flag_bit(asb_pop_int(s));
+    if (!asb_cond_flag_get(0, bit))
+        asb_cond_flag_set(0, bit, 1);
 }
 
 static void api_340(asb_script_t *s)   /* [340] FUN_8c026f50  clear_level_flag_bank16 */
@@ -8087,8 +8244,11 @@ static void api_340(asb_script_t *s)   /* [340] FUN_8c026f50  clear_level_flag_b
      * FUN_8c026f50/FUN_8c094d98/FUN_8c070f98. No such per-level flag-bank
      * system exists on this port, so pop the 1 value to keep the stack
      * balanced (previous stub already did this correctly -- label-only
-     * fix). */
-    asb_pop_int(s);
+     * fix).
+     *
+     * IMPLEMENTED 2026-07-29 — the bank table now exists, see the
+     * condition-flag block near g_asb_flags. */
+    asb_cond_flag_set(0x10, asb_level_flag_bit(asb_pop_int(s)), 0);
 }
 
 static void api_341(asb_script_t *s)   /* [341] FUN_8c026f8c  set_level_flag_bank16 */
@@ -8097,8 +8257,10 @@ static void api_341(asb_script_t *s)   /* [341] FUN_8c026f8c  set_level_flag_ban
      * -- sets rather than clears the same bank-16 flag bit. Ground-
      * truthed via FUN_8c026f8c. No such system exists on this port, so
      * pop the 1 value to keep the stack balanced (previous stub already
-     * did this correctly -- label-only fix). */
-    asb_pop_int(s);
+     * did this correctly -- label-only fix).
+     *
+     * IMPLEMENTED 2026-07-29, the write side of API[340] above. */
+    asb_cond_flag_set(0x10, asb_level_flag_bit(asb_pop_int(s)), 1);
 }
 
 static void api_342(asb_script_t *s)   /* [342] FUN_8c026fc8  get_level_flag_bank0 */
@@ -8121,9 +8283,14 @@ static void api_342(asb_script_t *s)   /* [342] FUN_8c026fc8  get_level_flag_ban
      * FUN_8c026fc8/FUN_8c0555fe/FUN_8c094d98/FUN_8c07100c. No such
      * per-level flag system exists on this port, so pop the value and
      * push a placeholder (already the correct shape -- label-only
-     * fix). */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * fix).
+     *
+     * IMPLEMENTED 2026-07-29. This is the single highest-impact getter in
+     * the file: 69 of the 199 branches the whole script corpus makes on a
+     * stub return value are this one (tools/getter_audit.py). Its writers
+     * are API[338]/[339], now implemented too, so the flag can finally
+     * change during play instead of being pinned at 0. */
+    asb_push_int(s, asb_cond_flag_get(0, asb_level_flag_bit(asb_pop_int(s))));
 }
 
 static void api_343(asb_script_t *s)   /* [343] FUN_8c026ffc  get_level_flag_bank16 */
@@ -8137,9 +8304,12 @@ static void api_343(asb_script_t *s)   /* [343] FUN_8c026ffc  get_level_flag_ban
      * FUN_8c0555d4/FUN_8c094d98/FUN_8c07100c; see API[342] above for
      * the shared mechanism writeup. No such per-level flag system
      * exists on this port, so pop shape was already correct (label-
-     * only fix). */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * only fix).
+     *
+     * IMPLEMENTED 2026-07-29 — 31 further corpus branches, and unlike
+     * bank 0 this one has a direct script-facing set/clear pair
+     * (API[341]/[340]). */
+    asb_push_int(s, asb_cond_flag_get(0x10, asb_level_flag_bit(asb_pop_int(s))));
 }
 
 static void api_344(asb_script_t *s)   /* [344] FUN_8c027030  find_door_by_object_handle (tentative) */
@@ -11592,10 +11762,13 @@ static void api_509(asb_script_t *s)   /* [509] FUN_8c029308  test_flag_bit */
      * it, pushes the bool result. Ground-truthed via FUN_8c029308
      * (todo.md's "Block 2 deep pass, batch 25" find). Pop the 2 values
      * and push a 0 sentinel (previous stub did neither — same bug
-     * class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * class as API[397] etc.).
+     *
+     * IMPLEMENTED 2026-07-29 — FUN_8c07107e is no longer untraced; it is
+     * the numbered scalar-flag table API[274]/[275] share (see the block
+     * near g_asb_flags). First pop is the bit index, second the id. */
+    uint32_t mask = asb_flag_bit_mask(asb_pop_int(s));
+    asb_push_int(s, (mask & (uint32_t)asb_numbered_flag_get(asb_pop_int(s))) != 0);
 }
 
 static void api_510(asb_script_t *s)   /* [510] FUN_8c02935c  set_flag_bit */
@@ -11604,9 +11777,14 @@ static void api_510(asb_script_t *s)   /* [510] FUN_8c02935c  set_flag_bit */
      * FUN_8c07107e as API[509] above, ORs the bit in, writes back via
      * FUN_8c071064 — the write-side counterpart. Ground-truthed via
      * FUN_8c02935c. Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * same bug class as API[397] etc.).
+     *
+     * IMPLEMENTED 2026-07-29. Note it only ever ORs: there is no
+     * clear-bit sibling anywhere in the table, so a bit set here stays
+     * set until API[275] overwrites the whole byte. */
+    uint32_t mask = asb_flag_bit_mask(asb_pop_int(s));
+    int id = asb_pop_int(s);
+    asb_numbered_flag_set(id, asb_numbered_flag_get(id) | (int)mask);
 }
 
 static void api_511(asb_script_t *s)   /* [511] FUN_8c0293ac  init_race_gate_ui */
@@ -12712,6 +12890,10 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
     int zone = act_classify_point(&g_ambience_zone_tree, pos);
 
     if (g_ambience_zone_prev != 0 && zone != g_ambience_zone_prev) {
+        /* DAT_8c14a160, read back by API[228]. The original assigns it here,
+         * inside this same branch, so it tracks zone-to-zone transitions only
+         * and stays put when a zone is entered from zone 0. */
+        g_asb_zone_transition = zone;
         asb_manager_dispatch_all(g_asb_manager, 10, (uint32_t)g_ambience_zone_prev, 0);
     }
     if (zone != 0) {

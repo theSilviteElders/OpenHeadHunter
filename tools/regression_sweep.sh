@@ -8,32 +8,60 @@
 # archives were not enough evidence that nothing had broken.
 #
 # Usage:
-#   tools/regression_sweep.sh <baseline-ref> [outdir]
+#   tools/regression_sweep.sh <ref:path> [<ref:path> ...] [outdir]
 #
-# <baseline-ref> is a git ref (or a path to a file) for the ONE file you want
-# reverted in the baseline build. The baseline is otherwise a copy of the
-# current working tree -- including uncommitted work -- because building a
-# bare checkout of an old commit does not necessarily produce a runnable
-# binary here (the archive search paths live in a file that is often dirty).
-# That is also the right experiment: it isolates the single change.
+# Each <ref:path> names a file to revert in the baseline build. The baseline is
+# otherwise a copy of the current working tree -- including uncommitted work --
+# because building a bare checkout of an old commit does not necessarily
+# produce a runnable binary here (the archive search paths live in a file that
+# is often dirty). That is also the right experiment: it isolates the change.
 #
 #   tools/regression_sweep.sh 616a62c:src/asb_vm.c
+#
+# Several files at once, for a change that spans them -- reverting only one
+# would produce a baseline that is neither the old behaviour nor the new one,
+# and may not even build:
+#
+#   tools/regression_sweep.sh 782c98b:src/asb_api.c 782c98b:sdk/impl/camera.c \
+#                             782c98b:sdk/include/camera.h /tmp/sweep
+#
+# Any argument containing a colon is a revert spec; the first one without is
+# the output directory.
 #
 # Then compare with tools/regression_sweep.py <outdir>.
 set -e
 
-REVERT="${1:?usage: regression_sweep.sh <ref:path> [outdir]}"
-OUT="${2:-/tmp/hh_sweep}"
+REVERTS=()
+OUT=""
+for arg in "$@"; do
+    case "$arg" in
+        *:*) REVERTS+=("$arg") ;;
+        *)   [ -z "$OUT" ] && OUT="$arg" ;;
+    esac
+done
+[ ${#REVERTS[@]} -gt 0 ] || {
+    echo "usage: regression_sweep.sh <ref:path> [<ref:path> ...] [outdir]" >&2
+    exit 1
+}
+OUT="${OUT:-/tmp/hh_sweep}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-FILE="${REVERT#*:}"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/logs" "$OUT/baseline" "$OUT/current"
 
-echo "[sweep] staging baseline (reverting $FILE to ${REVERT%%:*})"
+echo "[sweep] staging baseline (reverting ${#REVERTS[@]} file(s))"
+# `dump`/`dump_v2` are excluded for the same reason as `assets`: the game data
+# is read through the symlinks set up below, so copying 1.8 GB of it per
+# baseline only fills the scratch filesystem. Two sweeps used to be enough to
+# run /tmp out of space, which fails in rsync long before any run starts.
 rsync -a --exclude='.git' --exclude='assets' --exclude='*.o' \
+      --exclude='dump' --exclude='dump_v2' \
       --exclude='headhunter' --exclude='aob_viewer' "$ROOT/" "$OUT/baseline/"
-git -C "$ROOT" show "$REVERT" > "$OUT/baseline/$FILE"
+for spec in "${REVERTS[@]}"; do
+    file="${spec#*:}"
+    echo "[sweep]   $file <- ${spec%%:*}"
+    git -C "$ROOT" show "$spec" > "$OUT/baseline/$file"
+done
 ln -sfn "$ROOT/assets" "$OUT/baseline/assets"
 make -C "$OUT/baseline" -j"$(nproc)" headhunter > "$OUT/baseline_build.log" 2>&1
 

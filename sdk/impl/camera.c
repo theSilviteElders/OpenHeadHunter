@@ -95,7 +95,7 @@ void camera_set_perspective(Camera *cam, float fov_y, float aspect, float near_c
        game_main.c so the fix doesn't sit in a file carrying unrelated
        uncommitted work.
 
-       Known limitation, stated rather than hidden: g_cam_slots[0] is sticky,
+       Known limitation, stated rather than hidden: the active slot is sticky,
        so once any level script has set a FOV it also applies to the browser
        scene, overriding headhunter.cfg's fov_degrees there. The browser is a
        dev asset viewer, so this is the cheaper side of the trade. */
@@ -300,9 +300,20 @@ typedef struct {
     float rot[3];     /* radians, as the DC stores it after its own deg->rad scale */
     float fov_x_deg;  /* stored as the script passed it — see camera_slot_set_fov_deg */
     uint8_t has_target, has_rot, has_fov;
+    uint8_t warned_missing;   /* rate-limits camera_slot_set_active's warning */
 } CameraSlot;
 
 static CameraSlot g_cam_slots[CAMERA_SLOT_COUNT];
+
+/* Which slot currently drives the live camera -- the DC's _DAT_8c2055d0.
+ *
+ * This used to be hardcoded to 0, and camera.h still described that as a
+ * known limitation. It is no longer one: API[143] sets this, API[144] sets it
+ * with blend parameters and API[142] reads it back, all three having been
+ * mislabeled "scene flag" accessors until 2026-07-29 (see asb_api.c's api_143
+ * for the chain that identified them). 518 corpus call sites select a camera
+ * this way. */
+static int g_cam_active_slot = 0;
 
 #define CAM_SLOT_OK(i) ((i) >= 0 && (i) < CAMERA_SLOT_COUNT)
 
@@ -314,16 +325,17 @@ static float cam_fov_x_deg_to_fov_y(float fov_x_deg, float aspect)
     return 2.0f * atanf(tanf(fov_x * 0.5f) / aspect);
 }
 
-/* Push slot 0's script-set FOV onto the live camera, re-deriving the vertical
-   angle from the camera's current aspect. Called both when a script sets the
-   FOV and when a camera becomes active or its aspect changes — the level's
-   init script runs *before* camera_set_active(), so without the replay the
-   game's own 80 deg would be silently dropped on every level load. */
+/* Push the active slot's script-set FOV onto the live camera, re-deriving the
+   vertical angle from the camera's current aspect. Called both when a script
+   sets the FOV and when a camera becomes active or its aspect changes — the
+   level's init script runs *before* camera_set_active(), so without the replay
+   the game's own 80 deg would be silently dropped on every level load. */
 static void cam_apply_slot0_fov(void)
 {
-    if (!g_active_cam || !g_cam_slots[0].has_fov) return;
+    const CameraSlot *sl = &g_cam_slots[g_cam_active_slot];
+    if (!g_active_cam || !sl->has_fov) return;
     g_active_cam->target_fov =
-        cam_fov_x_deg_to_fov_y(g_cam_slots[0].fov_x_deg, g_active_cam->aspect);
+        cam_fov_x_deg_to_fov_y(sl->fov_x_deg, g_active_cam->aspect);
 }
 
 void camera_slot_set_target(int idx, float x, float y, float z)
@@ -336,9 +348,9 @@ void camera_slot_set_target(int idx, float x, float y, float z)
     /* Unlike the rotation setter below, `target` is meaningful for every
        camera type this port has — FOLLOW/CINEMATIC/HELICOPTER all derive
        their eye position from it — so slot 0 writes through unconditionally.
-       In practice no corpus script passes index 0 to API[125], so this path
-       is correctness insurance rather than something the game exercises. */
-    if (idx == 0 && g_active_cam) {
+       In practice no corpus script passes index 0 to API[125], so before the
+       active-slot selector existed this path was never exercised at all. */
+    if (idx == g_cam_active_slot && g_active_cam) {
         g_active_cam->target[0] = x;
         g_active_cam->target[1] = y;
         g_active_cam->target[2] = z;
@@ -361,7 +373,8 @@ void camera_slot_set_rotation_deg(int idx, float rx_deg, float ry_deg, float rz_
        look-at. FOLLOW reads yaw/pitch but recomputes them from user input,
        and the look-at types overwrite the view matrix outright. */
     Camera *cam = g_active_cam;
-    if (idx == 0 && cam && (cam->type == CAMERA_FIXED || cam->type == CAMERA_FREE)) {
+    if (idx == g_cam_active_slot && cam &&
+        (cam->type == CAMERA_FIXED || cam->type == CAMERA_FREE)) {
         cam->pitch = sl->rot[0];
         cam->yaw   = sl->rot[1];
         cam->roll  = sl->rot[2];
@@ -406,7 +419,7 @@ void camera_slot_set_fov_deg(int idx, float fov_deg)
        camera_update() already eases fov_y toward target_fov. If no camera is
        active yet -- which is the normal case, since the level's init script
        runs first -- camera_set_active() replays it. */
-    if (idx == 0)
+    if (idx == g_cam_active_slot)
         cam_apply_slot0_fov();
 }
 
@@ -418,11 +431,67 @@ int camera_slot_get_target(int idx, float out[3])
         out[0] = sl->target[0]; out[1] = sl->target[1]; out[2] = sl->target[2];
         return 1;
     }
-    if (idx == 0 && g_active_cam) {
+    if (idx == g_cam_active_slot && g_active_cam) {
         out[0] = g_active_cam->target[0];
         out[1] = g_active_cam->target[1];
         out[2] = g_active_cam->target[2];
         return 1;
     }
     return 0;
+}
+
+/* Make slot `idx` the one that drives the live camera — the port side of
+ * API[143]/API[144].
+ *
+ * Mirrors the DC's own guard rather than switching blindly: FUN_8c032a72
+ * looks the slot up in its table and, when the entry is null, prints
+ * "%d No such camera!" and changes nothing. A slot here is "null" when no
+ * script has ever written a target, rotation or FOV into it, so an activation
+ * of an unconfigured slot is refused the same way. Without that, a script
+ * selecting a camera this port never received data for would blank the view.
+ *
+ * Returns 1 if the active slot changed. */
+int camera_slot_set_active(int idx)
+{
+    if (!CAM_SLOT_OK(idx) || idx == g_cam_active_slot) return 0;
+
+    CameraSlot *sl = &g_cam_slots[idx];
+    if (!sl->has_target && !sl->has_rot && !sl->has_fov) {
+        /* Once per slot: scripts re-select the same camera every frame, so an
+           unrate-limited warning here is ~1000 identical lines per level. */
+        if (!sl->warned_missing) {
+            sl->warned_missing = 1;
+            fprintf(stderr, "[camera] slot %d selected but never configured "
+                            "-- staying on slot %d\n", idx, g_cam_active_slot);
+        }
+        return 0;
+    }
+
+    g_cam_active_slot = idx;
+
+    /* Replay whatever the slot holds onto the live camera, in the same order
+     * and under the same type conditions the individual setters use. */
+    Camera *cam = g_active_cam;
+    if (cam) {
+        if (sl->has_target) {
+            cam->target[0] = sl->target[0];
+            cam->target[1] = sl->target[1];
+            cam->target[2] = sl->target[2];
+            cam->flags |= CAMERA_FLAG_DIRTY;
+        }
+        if (sl->has_rot &&
+            (cam->type == CAMERA_FIXED || cam->type == CAMERA_FREE)) {
+            cam->pitch = sl->rot[0];
+            cam->yaw   = sl->rot[1];
+            cam->roll  = sl->rot[2];
+            cam->flags |= CAMERA_FLAG_DIRTY;
+        }
+        if (sl->has_fov) cam_apply_slot0_fov();
+    }
+    return 1;
+}
+
+int camera_slot_get_active(void)
+{
+    return g_cam_active_slot;
 }

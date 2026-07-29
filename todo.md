@@ -2208,3 +2208,120 @@ Three archives differ in raw line count (S27_HQ_2 59→177, S27_HQ_3 150→300,
 S37_39_MALL_SEWER 54→27). Distinct signatures are identical in all three and the ratios are
 exact integers (3×, 2×, ½×) — the archive was loaded a different number of times, which is
 entry (4)'s known keyboard-focus nondeterminism, not an effect of this change.
+
+## 2026-07-29 (9) — a fifth audit dimension, and it found the camera selector hiding behind "scene flag"
+
+Entry (8) closed with a standing suspicion: `API[24]` was one fabricated implementation, and
+nothing said it was the only one. `tools/impl_provenance.py` turns that into a measurement.
+
+The four earlier tools all check a handler *against the scripts* — argument count, type, order,
+and where the return value goes. None of them can see the failure that shipped in `api_024`,
+because that handler agreed with the corpus on every one of those axes and still did the wrong
+thing. What was missing was a check of the handler against the **ROM**.
+
+For each of the 113 implemented handlers it records:
+
+- **provenance** — `CITED` (the comment names a `FUN_8c…` address), `CLAIMED` (says
+  "ground-truthed" but names none), `NONE`
+- **risk** — calls that leave the VM: archive loads, file/model parsing, allocation, spawning.
+  A wrong guess there does damage rather than nothing.
+- **hits** — corpus call sites
+
+and prints, per handler, the calls its *real* DC function makes, read from the Ghidra export at
+the address in `inspect_asb.py`'s `API_TABLE`. That is the cross-check: if the port allocates
+and parses a model while the DC function only compares a string and writes three fields, they
+are not the same function, and no amount of corpus agreement will say so.
+
+```
+CITED  77    CLAIMED 0    NONE 36
+```
+
+### What it found: API[142]/[143]/[144] are the camera selector
+
+`API[143]`/`set_scene_flag` sat near the top — 481 call sites, no cited source. The chain:
+
+```
+FUN_8c0238a8  compares the popped int against DAT_8c14884c, gates on FUN_8c073980
+  -> FUN_8c037520   writes _DAT_8c2055d0, refuses while the mode is 0xe
+    -> FUN_8c032a72 indexes &DAT_8c2051d0 + slot*4  and, on a null entry,
+                    prints the embedded literal "%d No such camera!"
+```
+
+`&DAT_8c2051d0` is the camera-instance table this project already ground-truthed (see
+`camera.h`'s block comment). So:
+
+| API | was | is |
+|---|---|---|
+| 142 | `get_scene_flag` | `get_active_camera_slot` (reads `_DAT_8c2055d0`) |
+| 143 | `set_scene_flag` | `set_active_camera_slot` |
+| 144 | `set_scene_flag_with_fade` | `set_active_camera_slot_blended` (4 blend floats) |
+
+**And the port had implemented the guess.** `api_143` stored the value in a private
+`g_asb_game_state` and fired a **white screen flash** on every change; `api_144` fired a softer
+one. 518 corpus call sites flashing the screen for something the game never flashes. Same class
+as entry (8)'s `API[24]`, found by the same kind of check, on a much bigger surface.
+
+`g_asb_game_state` is now vestigial — nothing writes it. The accessor stays because its one
+remaining reader is a debug print in `game_main.c`, which carries unrelated uncommitted work.
+Whether a per-area state integer exists at all under some other API is now an open question,
+not a settled one.
+
+### This also closes `camera.h`'s own stated limitation
+
+That header documented "slot 0 is treated as the main camera" as a known limitation. The
+selector existed all along, behind the wrong name. `camera.c` gains `g_cam_active_slot` plus
+`camera_slot_set_active()`/`camera_slot_get_active()`, and every `idx == 0` write-through now
+follows the active slot.
+
+Two measurements changed the design:
+
+- **`CAMERA_SLOT_COUNT` was too small.** Resolving the literal argument at all 437 `API[143]`
+  sites that have one gives a range of **0..218** (most common: 8 ×85, 0 ×83). At 64, two
+  thirds of the selections were silently out of range. Now 256.
+- **Most selected slots are never configured by any script.** `API[125]` only ever writes slots
+  1..37; the rest come from each room's AGD `CAMS` block, which this port does not load.
+  `camera_slot_set_active()` therefore mirrors `FUN_8c032a72`'s own null check: an unconfigured
+  slot is declined and the current camera kept, rather than switching to nothing. Warned once
+  per slot — scripts re-select the same camera every frame, and unrate-limited that is ~1000
+  identical lines per level.
+
+Deliberately not modeled: `FUN_8c037520`'s extra work for slots 7 and 8, its refusal to switch
+while the global mode is `0xe`, and `API[144]`'s blend (applied as a cut). Each needs a
+subsystem this port does not have, and guessing at them is exactly what produced the behaviour
+being removed.
+
+### Runtime evidence
+
+`S27_HQ_1`: `api_143` reached **1461 times**, every one requesting slot 100 — declined, camera
+held at slot 0, one warning line. The identification is live, and the guard is doing its job:
+before the `CAMS` loader exists, the honest outcome is "keep the current camera", not "switch
+to an empty one".
+
+### Two tool fixes needed along the way
+
+- `regression_sweep.sh` reverted exactly one file. This change spans three, and reverting one
+  of them would produce a baseline that is neither the old behaviour nor the new one — and may
+  not build. It now takes any number of `ref:path` arguments.
+- The same script rsync'd the repo's 1.8 GB `dump/` into every baseline, although the runs read
+  game data through the symlinks it sets up. Two sweeps were enough to fill `/tmp`, which fails
+  inside rsync before any run starts. Excluded, like `assets` already was.
+
+### Sweep result for entry (9)
+
+Whole-game sweep, `782c98b` as baseline for all three changed files (the first use of the
+multi-file form): **0 new signatures, 0 regressions**, identical error-line counts in all 31
+archives (5044 both halves), no crash in either half.
+
+Stated limit on what that proves: `regression_sweep.py`'s `BAD` filter only matches error-ish
+wording, so it saw neither the removed `[asb] game_state …` line nor the added `[camera] slot
+… never configured` one. Counted directly instead:
+
+```
+baseline   4 game_state lines   0 camera lines
+current    0 game_state lines   4 camera lines   (slots 8 x2, 50, 100)
+```
+
+A clean one-for-one substitution. Worth noting honestly: the old flash fired only when the
+value *changed*, so across the whole sweep it fired 4 times, not 481 — the fabricated effect
+was real but rare. The mislabeling is the larger finding, because it hid the camera selector
+for the entire project.

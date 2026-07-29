@@ -57,6 +57,14 @@ int asb_get_trace_lines(char out[][96], int max_lines)
  * and don't go through here). */
 static int32_t s_asb_current_api_index = -1;
 
+/* Read-only accessor so asb_api.c's own argument checks can name the handler
+ * they were called from. Declared locally at that file's use site rather than
+ * in asb_vm.h, which carries unrelated uncommitted work. */
+int32_t asb_current_api_index(void)
+{
+    return s_asb_current_api_index;
+}
+
 int32_t asb_pop_int(asb_script_t *s)
 {
     if (s->stack_top <= 0) {

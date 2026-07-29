@@ -29,6 +29,49 @@
 #include <sys/stat.h>
 
 /* ------------------------------------------------------------------ */
+/* Popping a value that will be dereferenced as a string                */
+/* ------------------------------------------------------------------ */
+
+/* Defined in asb_vm.c. Prototyped here rather than in asb_vm.h because that
+ * header carries unrelated uncommitted work. */
+int32_t asb_current_api_index(void);
+
+/* A string argument always reaches the VM stack via ADDR_A/ADDR_B, so a
+ * valid one points either into the script's own mutable frame_a (heap,
+ * data1_size bytes) or somewhere inside raw_data -- which covers frame_b,
+ * where every string literal lives, and the jump table behind it.
+ *
+ * Anything else means the script pushed an *integer* where this handler
+ * expected a reference, i.e. the handler's pop order or arity disagrees
+ * with the real calling convention. That used to be a SIGSEGV the moment
+ * the value reached strlen/snprintf: api_088 crashed the whole game on
+ * S28_30_HQ_4 with name2 = 0x2, a small int popped into a char* slot (the
+ * `name2 ? name2 : ""` guard does not help -- the address is not NULL,
+ * just invalid).
+ *
+ * Note deliberately NOT applied to asb_pop_ref() itself: object handles are
+ * pushed with asb_push_ref() from outside the script buffers (see api_042),
+ * and rejecting those would break every legitimate object argument. Only
+ * the string case can be range-checked, so only the string case is. */
+static const char *asb_pop_str(asb_script_t *s)
+{
+    const char *p = (const char *)asb_pop_ref(s);
+    if (!p) return NULL;
+
+    if (s->frame_a && p >= (const char *)s->frame_a &&
+        p < (const char *)s->frame_a + s->data1_size)
+        return p;
+    if (s->raw_data && p >= (const char *)s->raw_data &&
+        p < (const char *)s->raw_data + s->raw_size)
+        return p;
+
+    fprintf(stderr, "[asb] '%s': argument %p is not a string reference "
+            "(API[%d]) -- ignoring\n",
+            s->name ? s->name : "?", p, asb_current_api_index());
+    return NULL;
+}
+
+/* ------------------------------------------------------------------ */
 /* Script-driven scene state                                           */
 /* ------------------------------------------------------------------ */
 
@@ -782,8 +825,8 @@ static int     g_trigger_grid_loaded[ASB_MAX_TRIGGER_GRIDS];
 static void api_295(asb_script_t *s)   /* [295] FUN_8c0266ac  register_room_trigger_grid(grid_index, arg1, arg2) */
 {
     int grid_index = asb_pop_int(s);
-    const char *arg2 = (const char *)asb_pop_ref(s);
-    const char *arg1 = (const char *)asb_pop_ref(s);
+    const char *arg2 = asb_pop_str(s);
+    const char *arg1 = asb_pop_str(s);
 
     if (grid_index < 0 || grid_index >= ASB_MAX_TRIGGER_GRIDS) {
         fprintf(stderr, "[asb] register_room_trigger_grid: index %d out of range\n", grid_index);
@@ -933,8 +976,8 @@ static void asb_place_player_on_floor(void)
 
 static void api_218(asb_script_t *s)   /* [218] FUN_8c024e30  load_collision_resource(arg1, arg2) */
 {
-    const char *arg2 = (const char *)asb_pop_ref(s);
-    const char *arg1 = (const char *)asb_pop_ref(s);
+    const char *arg2 = asb_pop_str(s);
+    const char *arg1 = asb_pop_str(s);
 
     if (g_collision_tree_loaded) {
         act_free(&g_collision_tree);
@@ -1651,7 +1694,7 @@ static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  equip_outfit */
     /* Stack: PUSH entity_handle / ADDR_B outfit_name / PUSH_FLT blend
      * Pop order (LIFO): blend, ref outfit_name, int entity_handle */
     float       blend   = asb_pop_float(s);
-    const char *outfit  = (const char *)asb_pop_ref(s);
+    const char *outfit  = asb_pop_str(s);
     int         handle  = asb_pop_int(s);
     (void)blend;
 
@@ -1713,7 +1756,7 @@ static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  equip_outfit */
 static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  play_animation */
 {
     (void)asb_pop_float(s); /* blend — not yet used by host */
-    const char *name   = (const char *)asb_pop_ref(s);
+    const char *name   = asb_pop_str(s);
     int32_t     handle = asb_pop_int(s);
 
     ObjectManager *mgr = objman_get_global();
@@ -1948,7 +1991,7 @@ static void api_039(asb_script_t *s)   /* [ 39] FUN_8c021be0  set_submeshes_visi
      * separate tag field on AOB surfaces, only the node name already used
      * by the goggles/weapon-visibility switches, so that's reused here. */
     int visible      = asb_pop_int(s);
-    const char *tag  = (const char *)asb_pop_ref(s);
+    const char *tag  = asb_pop_str(s);
     int handle       = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
     if (obj && obj->aob_model && tag)
@@ -2108,8 +2151,8 @@ static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330  resolve_resource_h
      * 'Jack\\' + 'JackActionOutfit'. Both are real paths under the level's
      * OBJECT/ tree once concatenated -- see asb_asset_path(). 125 corpus
      * scripts, all of which previously received a constant 0. */
-    const char *name = (const char *)asb_pop_ref(s);
-    const char *dir  = (const char *)asb_pop_ref(s);
+    const char *name = asb_pop_str(s);
+    const char *dir  = asb_pop_str(s);
 
     char path[512];
     if (!asb_resolve_named(dir, name, path, sizeof(path))) {
@@ -2149,8 +2192,8 @@ static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370  load_named_resourc
      * is real and the asset is known to exist; that is the honest subset
      * until a role->consumer mapping is ground-truthed for roles 4-93. */
     int         role = asb_pop_int(s);
-    const char *name = (const char *)asb_pop_ref(s);
-    const char *dir  = (const char *)asb_pop_ref(s);
+    const char *name = asb_pop_str(s);
+    const char *dir  = asb_pop_str(s);
 
     char path[512];
     if (!asb_resolve_named(dir, name, path, sizeof(path))) {
@@ -2312,8 +2355,8 @@ static void api_056(asb_script_t *s)   /* [ 56] FUN_8c0212aa  string_copy */
      * So this resolves the entry, and reports when the script's choice
      * disagrees with what was auto-loaded -- which is the information
      * needed to decide whether the auto-load guess is even wrong. */
-    const char *name = (const char *)asb_pop_ref(s);
-    const char *dir  = (const char *)asb_pop_ref(s);
+    const char *name = asb_pop_str(s);
+    const char *dir  = asb_pop_str(s);
     if (!name || !*name) return;
 
     char want[512];
@@ -2360,8 +2403,8 @@ static void api_057(asb_script_t *s)   /* [ 57] load_backdrop(prefix_ref, name_r
      * hex-dumped BACKDROP_GASSTATION.ABD exactly. No .abd loader exists on
      * this port yet, so this stays a pop-only no-op for now -- not a guess,
      * just unimplemented infrastructure. */
-    const char *name_ref   = (const char *)asb_pop_ref(s);  /* e.g. "Backdrop_Gasstation" (popped first = pushed last) */
-    const char *prefix_ref = (const char *)asb_pop_ref(s);  /* e.g. "Backdrop\\" -- unused: game_ahf_find_entry()'s
+    const char *name_ref   = asb_pop_str(s);  /* e.g. "Backdrop_Gasstation" (popped first = pushed last) */
+    const char *prefix_ref = asb_pop_str(s);  /* e.g. "Backdrop\\" -- unused: game_ahf_find_entry()'s
                                                                * filename-only fallback resolves the real archive
                                                                * entry (e.g. "OBJECT\BACKDROP\BACKDROP_GASSTATION.ABD")
                                                                * from just the base name below, so the exact directory
@@ -2858,12 +2901,37 @@ static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  load_object_type_a
      * here is by AOB path, see objman_create_from_aob/api_368), so there is
      * nothing to store it in yet — this just proves out the real path/parse
      * logic and logs the result. Re-add caching here once type-indexed spawning
-     * exists. */
-    int         kind  = asb_pop_int(s);
-    int         type  = asb_pop_int(s);
-    int         slot  = asb_pop_int(s);
-    const char *name2 = (const char *)asb_pop_ref(s);
-    const char *name1 = (const char *)asb_pop_ref(s);
+     * exists.
+     *
+     * Argument ORDER corrected 2026-07-29 -- this used to pop the three ints
+     * first and crashed the game. Ground truth, DSO_HQ4_WOODENCRATE.ASB
+     * instr 17-23 (the S28_30_HQ_4 crash site):
+     *
+     *     17  PUSH_INT 0          20  PUSH_INT 0
+     *     18  ADDR_B 0x18         21  ADDR_B 0x00   -> "FX\"
+     *     19  DEREF_INT           22  ADDR_B 0x08   -> "FX_Crate_Blast"
+     *                             23  CALL_API 88
+     *
+     * so the push order is (int, int, int, ref, ref) and the two names are
+     * pushed LAST. Popping LIFO therefore yields name2, name1, slot, type,
+     * kind. Under the old order the two ADDR_B pointers landed in kind/type
+     * and the DEREF_INT value (2) landed in name2, where snprintf's %s
+     * dereferenced it: SIGSEGV in libc, reproduced under gdb.
+     *
+     * Not a one-script quirk: all 44 corpus call sites across 44 scripts
+     * have exactly this shape (tools/pop_order_audit.py, which was written
+     * for this bug and now checks the whole table).
+     *
+     * The two strings are a directory prefix and an asset name, in the
+     * project's usual two-string resource convention: the FIRST ref pushed
+     * is the directory, so it is the SECOND one popped (see api_295 and
+     * asb_asset_path(), which concatenates dir then name). Here that is
+     * "FX\" + "FX_Crate_Blast" -> FX\FX_Crate_Blast.aoa. */
+    const char *name = asb_pop_str(s);
+    const char *dir  = asb_pop_str(s);
+    int         slot = asb_pop_int(s);
+    int         type = asb_pop_int(s);
+    int         kind = asb_pop_int(s);
 
     if (kind == 2) {
         fprintf(stderr, "[asb] load_object_type_anim: type=%d slot=%d kind=.ama "
@@ -2872,7 +2940,7 @@ static void api_088(asb_script_t *s)   /* [ 88] FUN_8c0228d0  load_object_type_a
     }
 
     char want[256];
-    snprintf(want, sizeof(want), "%s%s%s", name2 ? name2 : "", name1 ? name1 : "",
+    snprintf(want, sizeof(want), "%s%s%s", dir ? dir : "", name ? name : "",
              kind == 1 ? ".aia" : ".aoa");
 
     const char *found = NULL;
@@ -3048,7 +3116,7 @@ static void api_095(asb_script_t *s)   /* [ 95] swap_ahf_archive(mode, name_ref)
      * stack-shape-only stub, since this directly fixes missing-asset
      * gaps in level scenes. Ground-truthed via FUN_8c0229c4. */
     int mode = asb_pop_int(s);
-    const char *name = (const char *)asb_pop_ref(s);
+    const char *name = asb_pop_str(s);
     if (mode == 0) {
         game_ahf_swap_restore();
     } else {
@@ -4296,7 +4364,7 @@ static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0  load_script */
      * those specific three still won't resolve until archive switching is
      * driven from script. The 27 other calling archives ask for scripts
      * that are far more likely to be siblings in the same AHF. */
-    const char *name = (const char *)asb_pop_ref(s);
+    const char *name = asb_pop_str(s);
     if (!name || !name[0] || !g_asb_manager) {
         asb_push_int(s, -1000);
         return;
@@ -4562,7 +4630,7 @@ static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  find_scene_object 
     int   type  = asb_pop_int(s);
     int   count = asb_pop_int(s);
     int   limit = asb_pop_int(s);
-    const char *name = (const char *)asb_pop_ref(s);
+    const char *name = asb_pop_str(s);
     (void)arg0; (void)type; (void)count; (void)limit;
 
     if (!name || !name[0]) { asb_push_int(s, -1); return; }
@@ -5150,7 +5218,7 @@ static void api_198(asb_script_t *s)   /* [198] FUN_8c024878  set_enemy_effect_h
 static void api_199(asb_script_t *s)   /* [199] FUN_8c0248b0  register_entity */
 {
     /* DC: (ref name, int handle) → no push; registers in global entity table */
-    const char *name = (const char *)asb_pop_ref(s);
+    const char *name = asb_pop_str(s);
     int         handle = asb_pop_int(s);
     asb_entity_registry_set(name, handle);
 }
@@ -5656,8 +5724,8 @@ static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c  load_act_resource(
     /* LIFO pop: 2nd call-site arg comes off the stack first. FUN_8c02503c
      * builds the path in call order (prefix + arg1 + arg2 + suffix), so
      * arg1 is popped second here. */
-    const char *arg2 = (const char *)asb_pop_ref(s);
-    const char *arg1 = (const char *)asb_pop_ref(s);
+    const char *arg2 = asb_pop_str(s);
+    const char *arg1 = asb_pop_str(s);
 
 
     if (g_ambience_zone_loaded) {
@@ -5897,7 +5965,7 @@ static void api_237(asb_script_t *s)   /* [237] FUN_8c0260f4  show_localized_dia
      * An unknown key renders as the key itself, exactly as on the DC --
      * note that looks correct in English, because a locale record's first
      * field is both its key and its English text. */
-    const char *key = (const char *)asb_pop_ref(s);
+    const char *key = asb_pop_str(s);
     asb_ensure_ui_text();
     ui_text_set_subtitle(key);
 }
@@ -8217,8 +8285,8 @@ static void api_351(asb_script_t *s)   /* [351] FUN_8c0272f4  show_modal_message
      * script VM's yield semantics -- a script expecting to resume after the
      * box closes could be left stalled or running. Showing the text
      * non-blockingly is the honest subset. See ui_text.c. */
-    const char *body  = (const char *)asb_pop_ref(s);
-    const char *title = (const char *)asb_pop_ref(s);
+    const char *body  = asb_pop_str(s);
+    const char *title = asb_pop_str(s);
     asb_ensure_ui_text();
     ui_text_show_message_box(title, body);
 }
@@ -8580,7 +8648,7 @@ static void api_367(asb_script_t *s)   /* [367] FUN_8c0275a4  register_or_get_se
      * needs -- API[372]'s corpus call sites all take their id from here,
      * and the previous constant `0` made every one of them refer to the
      * same nonexistent sound. */
-    const char *name = (const char *)asb_pop_ref(s);
+    const char *name = asb_pop_str(s);
     asb_push_int(s, name ? asb_sound_name_register(name) : -1);
 }
 
@@ -9398,7 +9466,7 @@ static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  play_named_animati
      * to the DC's `slot+0x54 = 0` init, minus the blend-in. Getting the
      * clip to actually play is the part 104 call sites were waiting on;
      * matching the ease-in curve is cosmetic and can follow later. */
-    const char *name   = (const char *)asb_pop_ref(s);
+    const char *name   = asb_pop_str(s);
     int         handle = asb_pop_int(s);
 
     GameObject *obj = asb_resolve_obj(handle);
@@ -9450,7 +9518,7 @@ static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c  stop_named_animati
      * available behaviour; it will cut a blend-out short rather than
      * play it. Guarded to only affect the clip actually named, so a
      * stop call for some other clip can't halt an unrelated one. */
-    const char *name   = (const char *)asb_pop_ref(s);
+    const char *name   = asb_pop_str(s);
     int         handle = asb_pop_int(s);
 
     GameObject *obj = asb_resolve_obj(handle);
@@ -10477,8 +10545,8 @@ static void api_464(asb_script_t *s)   /* [464] FUN_8c02894c  load_actionpoint_z
 {
     /* Exact structural sibling of api_226 -- see the
      * asb_actionpoint_zone_classify comment above for the full trace. */
-    const char *arg2 = (const char *)asb_pop_ref(s);
-    const char *arg1 = (const char *)asb_pop_ref(s);
+    const char *arg2 = asb_pop_str(s);
+    const char *arg1 = asb_pop_str(s);
 
     if (g_actionpoint_zone_loaded) {
         act_free(&g_actionpoint_zone_tree);
@@ -10544,8 +10612,8 @@ static void api_467(asb_script_t *s)   /* [467] FUN_8c028a18  set_prop_state_fie
 static void api_468(asb_script_t *s)   /* [468] FUN_8c028a48  load_actionpoint_resource(arg1, arg2) */
 {
     /* LIFO pop, same convention as api_226/api_464. */
-    const char *arg2 = (const char *)asb_pop_ref(s);
-    const char *arg1 = (const char *)asb_pop_ref(s);
+    const char *arg2 = asb_pop_str(s);
+    const char *arg1 = asb_pop_str(s);
 
     AptFile apt;
     if (!apt_resolve_and_load(arg1, arg2, &apt)) {
@@ -10798,7 +10866,7 @@ static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  register_trigger_z
     float min_z = asb_pop_float(s);
     float min_y = asb_pop_float(s);
     float min_x = asb_pop_float(s);
-    const char *label = (const char *)asb_pop_ref(s);
+    const char *label = asb_pop_str(s);
     if (g_asb_trigger_zone_count < ASB_MAX_TRIGGER_ZONES) {
         AsbTriggerZone *z = &g_asb_trigger_zones[g_asb_trigger_zone_count++];
         z->label = label;
@@ -11121,7 +11189,7 @@ static void api_497(asb_script_t *s)   /* [497] FUN_8c028f54  load_camera_animat
      * count, i.e. handles start at 0 and rise. The DC hard-errors past 49
      * loaded clips; this keeps the same cap so a script that relies on the
      * limit behaves the same way. */
-    const char *name = (const char *)asb_pop_ref(s);
+    const char *name = asb_pop_str(s);
 
     if (!name || !*name) { asb_push_int(s, -1); return; }
     if (g_cani_count >= CANI_REGISTRY_MAX) {

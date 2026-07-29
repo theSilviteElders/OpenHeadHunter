@@ -1785,3 +1785,98 @@ does more work looks worse and a run that dies early looks better. When a diff i
 check the run's own line count and whether it terminated normally before believing the
 verdict. Exactly one run per half (index 16, `S28_30_HQ_4`) ends without `kdExitSystem` — the
 same index in both halves, so pre-existing.
+
+## 2026-07-29 (5) — the S28_30_HQ_4 crash was a wrong argument order, and nothing was checking for that
+
+### The crash
+
+`S28_30_HQ_4` was the one archive that never reached `kdExitSystem` in any sweep, in both
+halves — recorded in entry (4) as pre-existing and left there. It is a genuine SIGSEGV, and
+`gdb -batch -ex run -ex bt` names the site immediately:
+
+```
+#4  api_088 (…) at src/asb_api.c:2875     <- snprintf("%s%s%s", …)
+#3  snprintf () from libc
+name1 = 0x0
+name2 = 0x2   <error: Cannot access memory at address 0x2>
+kind  = 1467996456      <- a pointer
+type  = 1467996448      <- a pointer
+```
+
+`api_088` popped its five arguments in the opposite order to the one the scripts push them
+in. Ground truth, `DSO_HQ4_WOODENCRATE.ASB` instr 17-23:
+
+```
+17  PUSH_INT 0        20  PUSH_INT 0
+18  ADDR_B 0x18       21  ADDR_B 0x00   -> "FX\"
+19  DEREF_INT         22  ADDR_B 0x08   -> "FX_Crate_Blast"
+                      23  CALL_API 88
+```
+
+Push order is `(int, int, int, ref, ref)` — the two names go on LAST. The handler popped the
+three ints first, so both `ADDR_B` pointers landed in `kind`/`type` and the `DEREF_INT` value
+(2) landed in `name2`, where `%s` dereferenced it. The `name2 ? name2 : ""` guard is no help:
+the address is not NULL, just invalid.
+
+Not a one-script quirk — **all 44 corpus call sites across 44 scripts** push this exact shape.
+
+### Two fixes were needed, not one
+
+Correcting the pop order alone produced `FX_Crate_BlastFX\.aoa`: the *first* ref pushed is the
+directory, so it is the *second* one popped. Checked against `api_295` and `asb_asset_path()`,
+which already concatenate dir-then-name. With both halves right, the handler does its
+documented job for the first time instead of crashing:
+
+```
+[asb] load_object_type_anim: type=2 slot=0 <- 'HEADHUNTER\OBJECT\FX\FX_CRATE_BLAST.AOA' (1 clip(s))
+[asb] load_object_type_anim: type=3 slot=0 <- 'HEADHUNTER\OBJECT\FX\DSO_PLANKA_BLOW.AOA' (1 clip(s))
+```
+
+### `asb_pop_str()` — the same class of bug can no longer reach libc
+
+A string argument always arrives via `ADDR_A`/`ADDR_B`, so a valid one points into `frame_a`
+or somewhere in `raw_data`. `asb_pop_str()` range-checks that and returns NULL with a named
+warning otherwise; all 35 string pops in `asb_api.c` now go through it.
+
+Deliberately NOT applied to `asb_pop_ref()` itself: object handles are pushed from outside the
+script buffers (`api_042`), and range-checking there would reject every legitimate object
+argument. Only the string case is checkable, so only the string case is checked.
+
+### `tools/pop_order_audit.py` — the dimension neither older tool covers
+
+`pop_push_audit.py` compares pop/push COUNTS; `pop_type_audit.py` compares the float/non-float
+BREAKDOWN. `api_088` agreed with both — same arity, no floats either side — and was still
+wrong, because neither looks at ORDER. The new script reverses each handler's source-order
+pops (LIFO) and compares against the push order observed at every real call site.
+
+First run, after the fix: **13 handlers disagree with 100% of their call sites, 1 strong, 12
+weak.** `api_088` is no longer among them, which is the tool confirming its own find.
+
+- STRONG = same multiset of kinds, merely reordered. The only one left is `API[55]`
+  (20 sites): port expects `REF REF INT FLT`, corpus shows `INT REF REF FLT`.
+- WEAK = a REF where the corpus shows an INT. Largest are `API[122]` (225 sites), `API[5]`
+  (102), `API[4]` (91), `API[259]` (82), `API[516]` (79), `API[462]` (60).
+
+**None of the 13 dereferences anything** — they are pop-and-discard stubs, so they are latent,
+not fatal. They become live the moment someone implements one.
+
+Stated limit, also in the script's docstring: the corpus side uses an approximate shadow stack
+that resets at branches and models `DEREF_INT` as always producing an INT. A script variable
+can hold an object handle, so a single-position REF-vs-INT difference is much weaker evidence
+than a same-multiset reordering. Rank by shape, not by call count.
+
+### Verification
+
+Whole-game sweep, `ebf11d7:src/asb_api.c` as baseline: **0 new signatures, 0 regressions**
+across all 31 archives. Exactly one crash marker in the entire run and it is in the
+*baseline* half (`baseline_16.log`) — the direct proof that the crash is gone.
+
+Read `S37_39_MALL_MF` (baseline 108 error lines vs current 27) with entry (4)'s own caveat in
+mind: distinct signatures are identical, only repetition counts differ. The baseline run
+happened to load the archive 13 times and walk Jack into a wall for 10563 collision lines.
+That is the known keyboard-focus nondeterminism, not an effect of this change.
+
+### Open
+
+`API[55]` is the one remaining strong candidate and has not been touched — it needs its Ghidra
+decompile read before its order is changed, the same discipline this entry's own fix followed.

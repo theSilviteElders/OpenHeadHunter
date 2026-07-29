@@ -69,6 +69,28 @@ RISKY = [
 ]
 
 
+# The VM's own argument readers, as they appear in the Ghidra export. Counting
+# them in the real handler gives its arity straight from the ROM -- a check the
+# corpus-side tools cannot make, because a handler that pops the wrong NUMBER
+# of arguments still agrees with whatever the scripts happen to push.
+DC_POPS = ('FUN_8c0dc150', 'FUN_8c0dc162', 'FUN_8c0dc178')
+# TWO push helpers, not one: FUN_8c0dc18a takes an int/ref, FUN_8c0dc1a8 takes
+# a float. Knowing only the first made every float-returning handler (cos_deg,
+# sin_deg) look like it pushed nothing on the ROM side.
+DC_PUSH = ('FUN_8c0dc18a', 'FUN_8c0dc1a8')
+
+
+def dc_shape(addr):
+    """-> (pop count, pushes) read from the DC function, or None."""
+    path = os.path.join(GHIDRA, 'FUN_%08x.c' % addr)
+    if not os.path.exists(path):
+        return None
+    src = open(path, encoding='utf-8', errors='replace').read()
+    pops = sum(len(re.findall(r'\b%s\s*\(' % f, src)) for f in DC_POPS)
+    push = any(re.search(r'\b%s\s*\(' % f, src) for f in DC_PUSH)
+    return pops, push
+
+
 def dc_callees(addr):
     """-> sorted list of functions the real DC handler calls, or None."""
     path = os.path.join(GHIDRA, 'FUN_%08x.c' % addr)
@@ -80,6 +102,23 @@ def dc_callees(addr):
     names -= {own, 'if', 'for', 'while', 'switch', 'return', 'sizeof',
               'CONCAT44', 'CONCAT17', 'SUB84', 'undefined4', 'undefined8'}
     return sorted(names)
+
+
+def helper_pushes(src):
+    """-> {helper name: True} for file-level statics whose body pushes.
+
+    Needed because a handler can delegate: `asb_emitter_register()` does the
+    push for API[368]/[370]/[371]/[372], so scanning only the handler's own
+    body reports four false "the ROM pushes and the port does not" mismatches.
+    One level of expansion is enough for every case in this file.
+    """
+    out = {}
+    for m in re.finditer(
+            r'^static [\w *]+?\b(\w+)\s*\([^;{]*\)\s*\n?\{(.*?)^\}',
+            src, re.S | re.M):
+        if re.search(r'asb_push_', m.group(2)):
+            out[m.group(1)] = True
+    return out
 
 
 def main():
@@ -95,6 +134,8 @@ def main():
 
     apis = W.parse_api_c()
     counts, _scripts, _n = W.corpus_counts()
+    pushers = helper_pushes(open(W.API_C, encoding='utf-8',
+                                 errors='replace').read())
 
     rows = []
     for n, d in apis.items():
@@ -108,10 +149,32 @@ def main():
         else:
             prov = 'NONE'
         risk = [tag for tag, pat in RISKY if re.search(pat, d['code'])]
-        rows.append((prov, risk, counts.get(n, 0), n, d['label']))
+
+        # Arity, port side vs ROM side. A pop inside a loop is counted once
+        # textually and is not the handler's real arity -- the same trap
+        # pop_order_audit.py documents -- so those are reported as unknown
+        # rather than as a mismatch.
+        looped = any('asb_pop_' in d['code'][m.start():m.start() + 220]
+                     for m in re.finditer(r'\b(?:for|while)\s*\(', d['code']))
+        port_pops = len(re.findall(
+            r'asb_pop_(?:ref|str|out|int|float|flt)', d['code']))
+        port_push = bool(re.search(r'asb_push_', d['code'])) or any(
+            re.search(r'\b%s\s*\(' % h, d['code']) for h in pushers)
+        shape = dc_shape(API_TABLE.get(n, 0))
+        if shape is None:
+            mismatch = '?'
+        elif looped and shape[1] == port_push:
+            mismatch = ''
+        elif shape[0] != port_pops or shape[1] != port_push:
+            mismatch = 'DC %d%s / port %d%s' % (
+                shape[0], '+push' if shape[1] else '',
+                port_pops, '+push' if port_push else '')
+        else:
+            mismatch = ''
+        rows.append((prov, risk, counts.get(n, 0), n, d['label'], mismatch))
 
     order = {'NONE': 0, 'CLAIMED': 1, 'CITED': 2}
-    rows.sort(key=lambda r: (order[r[0]], -len(r[1]), -r[2]))
+    rows.sort(key=lambda r: (not r[5], order[r[0]], -len(r[1]), -r[2]))
 
     by_prov = {}
     for r in rows:
@@ -124,18 +187,22 @@ def main():
     print('# NONE + risky + heavily used is the api_024 shape. Verify before acting:')
     print('# resolve the real string arguments at the call sites, do not trust the label.')
     print()
-    print('%-6s %-8s %-24s %6s  %s'
-          % ('API', 'source', 'reaches outside VM', 'hits', 'label'))
-    print('-' * 108)
-    for prov, risk, hits, n, label in rows:
+    n_mis = sum(1 for r in rows if r[5] and r[5] != '?')
+    print('#   arity disagrees with the ROM: %d' % n_mis)
+    print()
+    print('%-6s %-8s %-20s %6s %-18s %s'
+          % ('API', 'source', 'reaches outside VM', 'hits', 'arity', 'label'))
+    print('-' * 116)
+    for prov, risk, hits, n, label, mismatch in rows:
         if args.api is not None and n != args.api:
             continue
         if hits < args.min_hits:
             continue
-        if prov == 'CITED' and not args.all and args.api is None:
+        if prov == 'CITED' and not mismatch and not args.all and args.api is None:
             continue
-        print('%-6d %-8s %-24s %6d  %s'
-              % (n, prov, ','.join(risk) or '-', hits, label[:46]))
+        print('%-6d %-8s %-20s %6d %-18s %s'
+              % (n, prov, ','.join(risk) or '-', hits,
+                 mismatch if mismatch != '?' else 'no export', label[:40]))
         if (prov != 'CITED' and risk) or args.api is not None:
             callees = dc_callees(API_TABLE.get(n, 0))
             if callees is None:

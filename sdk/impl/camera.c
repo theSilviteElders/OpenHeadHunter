@@ -38,10 +38,17 @@ void camera_init(Camera *cam)
     camera_look_at(cam, cam->pos, cam->target, cam->up);
 }
 
+static void cam_apply_slot0_fov(void);   /* see the camera-slot section below */
+
 void camera_set_active(Camera *cam)
 {
     g_active_cam = cam;
-    if (cam) cam->flags |= CAMERA_FLAG_ACTIVE;
+    if (cam) {
+        cam->flags |= CAMERA_FLAG_ACTIVE;
+        /* A level's init script sets the camera FOV before any camera is
+           active, so replay whatever it asked for onto this one. */
+        cam_apply_slot0_fov();
+    }
     else fprintf(stderr, "[camera] set_active(NULL) — no active camera\n");
 }
 
@@ -79,6 +86,20 @@ void camera_set_perspective(Camera *cam, float fov_y, float aspect, float near_c
     cam->far_clip  = far_clip;
     cam->target_fov = fov_y;
     mat4_perspective(cam->proj, fov_y, aspect, near_clip, far_clip);
+
+    /* A FOV the game's own script asked for outranks this port's placeholder
+       defaults. Without this, level_frame_camera() -- which runs three lines
+       after camera_set_active() in level_scene_init() and hardcodes 60 deg to
+       go with its auto-computed far plane -- silently undid the script's 80
+       deg on every single level load. Handled here rather than in
+       game_main.c so the fix doesn't sit in a file carrying unrelated
+       uncommitted work.
+
+       Known limitation, stated rather than hidden: g_cam_slots[0] is sticky,
+       so once any level script has set a FOV it also applies to the browser
+       scene, overriding headhunter.cfg's fov_degrees there. The browser is a
+       dev asset viewer, so this is the cheaper side of the trade. */
+    if (cam == g_active_cam) cam_apply_slot0_fov();
 }
 
 void camera_update(Camera *cam, float dt)
@@ -218,6 +239,11 @@ void camera_apply(Camera *cam)
         float new_aspect = (float)win_w / (float)win_h;
         if (fabsf(new_aspect - cam->aspect) > 0.0005f) {
             cam->aspect = new_aspect;
+            /* A script-set FOV is a *horizontal* angle (see
+               camera_slot_set_fov_deg), so the vertical one has to be
+               re-derived when the window is resized. No-op if no script has
+               set one. */
+            if (cam == g_active_cam) cam_apply_slot0_fov();
             mat4_perspective(cam->proj, cam->fov_y, cam->aspect, cam->near_clip, cam->far_clip);
         }
     }
@@ -265,4 +291,138 @@ void camera_pan(Camera *cam, float dx, float dz)
     cam->target[0] += dx;
     cam->target[2] += dz;
     cam->flags |= CAMERA_FLAG_DIRTY;
+}
+
+/* --- Camera slots (see camera.h for the DC-side ground truth) ------------- */
+
+typedef struct {
+    float target[3];
+    float rot[3];     /* radians, as the DC stores it after its own deg->rad scale */
+    float fov_x_deg;  /* stored as the script passed it — see camera_slot_set_fov_deg */
+    uint8_t has_target, has_rot, has_fov;
+} CameraSlot;
+
+static CameraSlot g_cam_slots[CAMERA_SLOT_COUNT];
+
+#define CAM_SLOT_OK(i) ((i) >= 0 && (i) < CAMERA_SLOT_COUNT)
+
+/* Horizontal full FOV (degrees) -> vertical full FOV (radians) at `aspect`. */
+static float cam_fov_x_deg_to_fov_y(float fov_x_deg, float aspect)
+{
+    float fov_x = fov_x_deg * 3.14159265f / 180.0f;
+    if (aspect <= 0.0f) aspect = 640.0f / 480.0f;
+    return 2.0f * atanf(tanf(fov_x * 0.5f) / aspect);
+}
+
+/* Push slot 0's script-set FOV onto the live camera, re-deriving the vertical
+   angle from the camera's current aspect. Called both when a script sets the
+   FOV and when a camera becomes active or its aspect changes — the level's
+   init script runs *before* camera_set_active(), so without the replay the
+   game's own 80 deg would be silently dropped on every level load. */
+static void cam_apply_slot0_fov(void)
+{
+    if (!g_active_cam || !g_cam_slots[0].has_fov) return;
+    g_active_cam->target_fov =
+        cam_fov_x_deg_to_fov_y(g_cam_slots[0].fov_x_deg, g_active_cam->aspect);
+}
+
+void camera_slot_set_target(int idx, float x, float y, float z)
+{
+    if (!CAM_SLOT_OK(idx)) return;
+    CameraSlot *sl = &g_cam_slots[idx];
+    sl->target[0] = x; sl->target[1] = y; sl->target[2] = z;
+    sl->has_target = 1;
+
+    /* Unlike the rotation setter below, `target` is meaningful for every
+       camera type this port has — FOLLOW/CINEMATIC/HELICOPTER all derive
+       their eye position from it — so slot 0 writes through unconditionally.
+       In practice no corpus script passes index 0 to API[125], so this path
+       is correctness insurance rather than something the game exercises. */
+    if (idx == 0 && g_active_cam) {
+        g_active_cam->target[0] = x;
+        g_active_cam->target[1] = y;
+        g_active_cam->target[2] = z;
+        g_active_cam->flags |= CAMERA_FLAG_DIRTY;
+    }
+}
+
+void camera_slot_set_rotation_deg(int idx, float rx_deg, float ry_deg, float rz_deg)
+{
+    if (!CAM_SLOT_OK(idx)) return;
+    const float d2r = 3.14159265f / 180.0f;
+    CameraSlot *sl = &g_cam_slots[idx];
+    sl->rot[0] = rx_deg * d2r;
+    sl->rot[1] = ry_deg * d2r;
+    sl->rot[2] = rz_deg * d2r;
+    sl->has_rot = 1;
+
+    /* Narrower than the target setter above: pitch/yaw/roll only survive the
+       frame on the camera types that don't derive orientation from a
+       look-at. FOLLOW reads yaw/pitch but recomputes them from user input,
+       and the look-at types overwrite the view matrix outright. */
+    Camera *cam = g_active_cam;
+    if (idx == 0 && cam && (cam->type == CAMERA_FIXED || cam->type == CAMERA_FREE)) {
+        cam->pitch = sl->rot[0];
+        cam->yaw   = sl->rot[1];
+        cam->roll  = sl->rot[2];
+        cam->flags |= CAMERA_FLAG_DIRTY;
+    }
+}
+
+void camera_slot_set_fov_deg(int idx, float fov_deg)
+{
+    if (!CAM_SLOT_OK(idx)) return;
+    if (fov_deg <= 0.0f || fov_deg >= 180.0f) return;   /* tan() blows up */
+
+    /* The DC never stores an angle -- it stores a focal length:
+     *     0.5 * DAT_8c23fcc4 / tanf(fov_deg * pi/360)
+     * pi/360 halves the angle, so fov_deg is the *full* FOV, and
+     * DAT_8c23fcc4 decides which axis it is on.
+     *
+     * DAT_8c23fcc4 is 640, the screen WIDTH, so this is a HORIZONTAL FOV.
+     * Traced as fcc4 <- fc94 <- fca0, where the (fca0, fca4) pair is
+     * initialised from a literal pair that appears twice in the ROM at
+     * adjacent addresses -- 0x8c04e9ec = 640.0 / 0x8c04e9f4 = 480.0, and
+     * again at 0x8c0ce1c4..0x8c0ce1cc -- lower address holding the width,
+     * matching fca0 < fca4. Soft spot worth naming: the intermediate
+     * assignments were read out of Ghidra's decompilation of SH4 paired-
+     * single FP code, which garbles the *values*; what is relied on here is
+     * only which symbol is assigned from which, plus the literal pair's own
+     * ordering in the ROM.
+     *
+     * Sanity check that agrees: all 56 corpus call sites pass 80.0, which as
+     * a horizontal angle is 64.4 deg vertical at 4:3 -- right next to this
+     * port's own 60 deg default. Read as vertical it would be 96 deg
+     * horizontal, a fish-eye no third-person game ships.
+     *
+     * The angle is stored as-is rather than pre-converted, so the vertical
+     * FOV can be re-derived whenever the window aspect changes -- that is
+     * what keeps the *horizontal* angle the invariant one, as on hardware. */
+    CameraSlot *sl = &g_cam_slots[idx];
+    sl->fov_x_deg = fov_deg;
+    sl->has_fov = 1;
+
+    /* Unlike target/rotation this is valid for every camera type, and
+       camera_update() already eases fov_y toward target_fov. If no camera is
+       active yet -- which is the normal case, since the level's init script
+       runs first -- camera_set_active() replays it. */
+    if (idx == 0)
+        cam_apply_slot0_fov();
+}
+
+int camera_slot_get_target(int idx, float out[3])
+{
+    if (!CAM_SLOT_OK(idx)) return 0;
+    CameraSlot *sl = &g_cam_slots[idx];
+    if (sl->has_target) {
+        out[0] = sl->target[0]; out[1] = sl->target[1]; out[2] = sl->target[2];
+        return 1;
+    }
+    if (idx == 0 && g_active_cam) {
+        out[0] = g_active_cam->target[0];
+        out[1] = g_active_cam->target[1];
+        out[2] = g_active_cam->target[2];
+        return 1;
+    }
+    return 0;
 }

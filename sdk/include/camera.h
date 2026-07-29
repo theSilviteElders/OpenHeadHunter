@@ -108,6 +108,53 @@ void  camera_orbit(Camera *cam, float dyaw, float dpitch);
 void  camera_dolly(Camera *cam, float delta);
 void  camera_pan(Camera *cam, float dx, float dz);
 
+/* ---------------------------------------------------------------------------
+ * Camera slots — the DC's script-facing camera-instance table
+ *
+ * On hardware the ASB camera APIs do not talk to "the" camera; they index a
+ * table of camera-instance pointers at `0x8c2051d0` and write into the
+ * selected instance. Ground-truthed 2026-07-29 by disassembling the four
+ * script entry points (see asb_api.c's api_125/126/131/137 for the full
+ * writeups), which together pin down three fields of that instance:
+ *
+ *     instance + 0x90 .. 0x98   rotation, radians   (API[131] writes; its
+ *                                                    caller scales by pi/180,
+ *                                                    so scripts pass degrees)
+ *     instance + 0x9c .. 0xa4   look-at target      (API[125] writes,
+ *                                                    API[126] reads back;
+ *                                                    identified as the target
+ *                                                    rather than the eye by
+ *                                                    API[132]'s earlier pass)
+ *     instance + 0x124          focal length        (API[137] writes, as
+ *                                                    0.5*screen / tan(fov*pi/360)
+ *                                                    -- so scripts pass the
+ *                                                    full vertical FOV in deg)
+ *
+ * `0x8c148848` holds a pointer to whichever instance is currently active;
+ * API[137] mirrors its focal length into the renderer's own global only when
+ * the instance it just wrote *is* that active one.
+ *
+ * This port has a single `Camera`, so the table is mirrored here as plain
+ * storage and **slot 0 is treated as the main camera** — justified by the
+ * corpus: all 56 API[137] call sites in the game pass index 0, while
+ * API[125]'s 20 sites spread over indices 1..37 and never once use 0
+ * (scripted/cutscene cameras this port has no equivalent for). Writes to
+ * other slots are recorded so API[126]'s getter can answer honestly, but do
+ * not move the live camera.
+ *
+ * The DC applies no bounds check at all on this table (only API[137] gates,
+ * at idx <= 10); CAMERA_SLOT_COUNT is this port's own guard, sized past the
+ * highest index the corpus actually uses.
+ * ------------------------------------------------------------------------- */
+#define CAMERA_SLOT_COUNT 64
+
+void camera_slot_set_target(int idx, float x, float y, float z);
+void camera_slot_set_rotation_deg(int idx, float rx_deg, float ry_deg, float rz_deg);
+void camera_slot_set_fov_deg(int idx, float fov_deg);
+/* Fills out[3] and returns 1 if slot `idx` has a known look-at target, else 0.
+   Slot 0 falls back to the live active camera's target. */
+int  camera_slot_get_target(int idx, float out[3]);
+
 #ifdef __cplusplus
 }
 #endif

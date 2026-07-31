@@ -2684,3 +2684,60 @@ The debug overlay now prints `DM` next to `RM` so the two can be told apart at r
 Sweep against `70aea16` (asb_api.c + object.h reverted): 31 archives x 2 builds, **0 new
 signatures, 0 regressions, identical 5044 error lines on both sides**. The debug-overlay `DM`
 column was added after the sweep started and is display-only, so it is not covered by it.
+
+---
+
+## 2026-07-29 (14) — API[28] returned a pointer where every consumer expects a slot index
+
+The provenance audit's `NONE` column, sorted by usage, puts `API[28]` first: **718 corpus call
+sites**, the most-used implemented handler in the table, with no cited ROM address. Two separate
+problems, one of them invisible to every static check.
+
+**It pushed a raw `GameObject*`.** `asb_push_ref()` puts the pointer on the script stack, but
+every consumer pops an object handle and hands it to `asb_resolve_obj()`, which treats it as an
+objman slot index and rejects anything at or past `mgr->count`. A pointer therefore always
+resolves to NULL. Measured with a gdb breakpoint rather than inferred: in ANGELA_F1, `API[34]`
+receives handle **1461658080** — this function's own pointer.
+
+Where that goes: `API[28]`'s result feeds **`API[21]`/`hide_object` at 170 sites** and
+**`API[22]`/`show_object` at 100**, with 358 more stored in a variable for the same pair to use
+later. Those two are the most-called APIs in the whole game and are properly implemented here
+against `OBJ_FLAG_VISIBLE` — and at every one of those sites they were being handed something
+that resolves to nothing.
+
+**The argument is not a slot index either.** DC `FUN_8c021990`: -1 pushes `_DAT_8c2e1a38`, the
+player; anything else goes through `FUN_8c0567f8`, a linear search of the level's object
+registry — 12-byte records between `DAT_8c14b0ac` and `_DAT_8c23556c`, `+0x00` u16 id, `+0x02`
+flags, `+0x04` object pointer — returning 0 when the id is absent. `FUN_8c0c1de8`, the AGD
+**DYNO** loader, builds that registry from each instance's own u16 id, which this port already
+parses as `AgdDynoInstance.id` but never spawns objects for. Siblings for whoever builds it:
+`FUN_8c0568d8` is the reverse lookup (object → id, behind `API[31]`) and `FUN_8c056848` resolves
+by node name.
+
+**The obvious fix was tried, measured, and reverted — this is the useful part of the entry.**
+Returning the player's real slot for the 35 sites that pass -1 looks free. It regressed
+`S27_HQ_3` badly: the level's setup section ran four times over (4x the `[aob] not found`
+lines), `register_room_trigger_point` overflowed its tables, and `enter_room` thrashed **24888
+times** in a 15 s run. Cause: the DC returns a *pointer*, non-zero for every real object, while
+this port's handles are slot indices where **0 is Jack** — so a script testing the result for
+truthiness reads "no object" for the player and takes the wrong branch. Third time this codebase
+has been bitten by handle 0 (see the `API[160]` self-dispatch loop and the placeholder-0 sweep
+rows above).
+
+So both branches push -1: non-zero exactly as the old pointer was, rejected by
+`asb_resolve_obj` exactly as the old pointer was, so every script's control flow is unchanged.
+What is fixed is the *type*. Re-running S27_HQ_3 against the baseline log after the revert gives
+**237 lines on both sides**, differing only in two heap addresses printed at startup.
+
+**Note for the next sweep reader**: `regression_sweep.py` reported "0 new signatures, 0
+regressions" for the bad version too. `[asb] enter_room: room N activated` is not error-shaped,
+so 24888 extra lines of it are invisible to the filter. The total-error-lines column (5050 vs
+5494) was the only hint. Diff the whole log profile, not just the `BAD` set.
+
+Follow-ups, in order: build the DYNO id → GameObject registry so `API[28]` can resolve for real;
+then give object handles a representation whose "none" value is falsy, which is what blocks the
+player branch today.
+
+Final sweep against `c35e969`: 0 new signatures, 0 regressions, identical 5044 error lines. Raw
+log-line totals differ in exactly one archive, and in the good direction — `S22_GS` drops **428**
+`enter_room` lines, i.e. the old pointer had been satisfying a comparison that made rooms churn.

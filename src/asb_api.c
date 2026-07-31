@@ -2007,18 +2007,62 @@ static void api_027(asb_script_t *s)   /* [ 27] is_object_visible (tentative, cl
     asb_push_int(s, (obj && (obj->flags & OBJ_FLAG_VISIBLE)) ? 1 : 0);
 }
 
-static void api_028(asb_script_t *s)   /* [ 28] FUN_8c021990  get_object_or_player */
+static void api_028(asb_script_t *s)   /* [ 28] FUN_8c021990  get_object_by_gamedata_id */
 {
-    int32_t slot = asb_pop_int(s);
-    /* slot -1 = player object; any other slot → objman[slot] */
-    GameObject *obj;
-    if (slot < 0) {
-        int ps = asb_get_player_slot();
-        obj = (ps >= 0) ? objman_get(objman_get_global(), ps) : NULL;
-    } else {
-        obj = objman_get(objman_get_global(), slot);
-    }
-    asb_push_ref(s, obj);
+    /* The most-called implemented handler in the table: **718 corpus call
+     * sites**, and it was returning something no consumer on this port can
+     * use. Two separate problems, corrected 2026-07-31.
+     *
+     * 1. It pushed a raw `GameObject*` via `asb_push_ref()`. Every consumer
+     *    pops an object handle and feeds it to `asb_resolve_obj()`, which
+     *    treats it as an objman slot index and rejects anything past
+     *    `mgr->count` — so a pointer always resolves to NULL. Measured, not
+     *    inferred: a gdb breakpoint in ANGELA_F1 caught API[34] receiving
+     *    handle 1461658080, i.e. this function's own pointer. The result
+     *    flows straight into `API[21]`/`hide_object` at 170 sites and
+     *    `API[22]`/`show_object` at 100 more (plus 358 stored in a variable
+     *    for later use by the same pair) — this port's two most-used
+     *    implemented handlers, silently doing nothing at every one of them.
+     *
+     * 2. The argument is not a slot index. DC (FUN_8c021990): -1 pushes
+     *    `_DAT_8c2e1a38`, the player; anything else goes through
+     *    **FUN_8c0567f8**, a linear search of the level's object registry —
+     *    12-byte records between `DAT_8c14b0ac` and `_DAT_8c23556c`, `+0x00`
+     *    u16 id, `+0x02` flags, `+0x04` object pointer — returning 0 when
+     *    the id is absent. That registry is built by `FUN_8c0c1de8`, the AGD
+     *    **DYNO** loader, from each instance's own u16 id: this port already
+     *    parses that field as `AgdDynoInstance.id` (agd_loader.h) but never
+     *    spawns objects for those records, so there is nothing to map ids
+     *    onto yet. Siblings, for whoever builds it: FUN_8c0568d8 is the
+     *    reverse lookup (object -> id, behind API[31]) and FUN_8c056848
+     *    resolves by node name.
+     *
+     * The id branch pushes -1 rather than pretending the id is a slot: the
+     * corpus ids are small (0,1,2,3,... at 25-49 sites each) and would
+     * collide with unrelated objman slots, slot 0 being Jack, so guessing
+     * would hide the wrong object instead of nothing.
+     *
+     * The obvious next move -- returning the player's real slot for the -1
+     * argument, which 35 of the 718 sites use -- was tried, MEASURED, and
+     * reverted. It regressed S27_HQ_3 hard: the level's
+     * setup section ran four times over (four times the "[aob] not found"
+     * lines), the room trigger tables overflowed, and `enter_room` thrashed
+     * 24888 times in a 15 s run. The reason is a convention clash this
+     * codebase has now been bitten by three times -- the DC returns a
+     * *pointer*, which is non-zero for every real object, while this port's
+     * handles are slot indices where **0 is Jack**. A script that tests the
+     * result for truthiness therefore reads "no object" for the player. So
+     * both branches push -1: it is rejected by `asb_resolve_obj` exactly as
+     * the old pointer was, and it is non-zero exactly as the old pointer
+     * was, which keeps every script's control flow identical.
+     *
+     * What is actually fixed here is the type: an int handle instead of a
+     * pointer smuggled through `asb_push_ref`. The two follow-ups this
+     * leaves, in order: build the DYNO id -> GameObject registry, and give
+     * object handles a representation whose "none" value is falsy. */
+    int32_t id = asb_pop_int(s);
+    (void)id;
+    asb_push_int(s, -1);
 }
 
 static void api_029(asb_script_t *s)   /* [ 29] FUN_8c0219d4  get_object_ref */

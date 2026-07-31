@@ -185,8 +185,14 @@ def parse_api_c():
         interesting = calls - NEUTRAL_CALLS
         writes = re.search(r'(->|\bg_\w+\.)\s*\w+\s*(=|\|=|&=|\+=)[^=]', code)
         impl = bool(interesting) or bool(writes)
-        out[idx] = dict(label=label, doc=doc, code=code.strip(),
-                        impl=impl, calls=sorted(interesting))
+        # `header` is the raw comment, kept alongside the cleaned `label`
+        # because the FUN_8c… address is stripped out of the latter. A
+        # handler whose only citation is in its header -- which is the
+        # normal case for the older, well-traced ones -- otherwise scores
+        # as uncited in impl_provenance.py.
+        out[idx] = dict(label=label, header=header, doc=doc,
+                        code=code.strip(), impl=impl,
+                        calls=sorted(interesting))
     return out
 
 

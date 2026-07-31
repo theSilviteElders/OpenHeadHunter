@@ -98,8 +98,23 @@ Opcodes (confirmed from FUN_8c0dc278 switch, cases 0..0x24):
   0x1e  INT_EQ     pop b, pop a, push a == b
   0x1f  INT_AND    pop b, pop a, push a != 0 && b != 0
   0x20  INT_OR     pop b, pop a, push a != 0 || b != 0
-  0x22  ADDR_A     push script->frame_a + operand  (address of local var in frame A)
-  0x23  ADDR_B     push script->frame_b + operand  (address of local var in frame B)
+  0x22  ADDR_A     push data1_buf + operand   (operand is an offset into DATA SECTION 1)
+  0x23  ADDR_B     push data2_buf + operand   (operand is an offset into DATA SECTION 2)
+
+        CORRECTED 2026-07-31 from the interpreter itself (FUN_8c0dc278 cases
+        0x22/0x23): both push `instr.operand + *(script + N)`, with N = 0x10 for
+        ADDR_A and 0x18 for ADDR_B -- struct indices [4] data1_buf and [6]
+        data2_buf. The previous description here ("script->frame_a/frame_b")
+        was wrong: [9]/[10] are set to 0 by FUN_8c0ce51a and are not what these
+        opcodes read.
+
+        Consequence, and the reason this mattered: data1 is the zero-initialised
+        read/write variable frame, data2 holds the string/constant pool. So an
+        ADDR_B operand is a *direct offset into data2* and can be looked up in
+        the string listing below -- but only against the `d2+` column, never the
+        combined `+0x....` one. Getting that wrong shifts every lookup by
+        data1_size and silently lands on a neighbouring string rather than
+        failing (see todo.md entry 21).
   0x24  EVENT_ARG  push event_param4 if operand==0, else event_param5
 """
 
@@ -482,8 +497,14 @@ def print_header(s):
             print(f";   event {event_type:3d} (0x{event_type:x})  -> instr {instr_index}")
     if s.strings:
         print(f"; strings in data section ({len(s.strings)}):")
+        print(f";   [combined]  [operand]   -- 'operand' is what ADDR_A/ADDR_B "
+              f"actually push (see header docs)")
         for off, st in s.strings:
-            print(f";   +{off:#06x}: {st!r}")
+            if off >= s.data1_size:
+                who = f"d2+{off - s.data1_size:<6}"   # matches an ADDR_B operand
+            else:
+                who = f"d1+{off:<6}"                  # matches an ADDR_A operand
+            print(f";   +{off:#06x}  {who}: {st!r}")
 
 
 def print_disasm(s, show_data=True):
@@ -536,7 +557,13 @@ def to_json(s):
         'jumptable_count': s.jumptable_count,
         'instructions': [{'op': op, 'arg': arg} for op, arg in s.instructions],
         'jumptable': [{'event_type': ev, 'instr_index': idx} for ev, idx in s.jumptable],
-        'strings': [{'offset': off, 'value': st} for off, st in s.strings],
+        # 'offset' is combined (data1+data2); 'section'/'operand' give the value
+        # an ADDR_A/ADDR_B instruction would actually carry -- use those to
+        # resolve operands, never 'offset' (see the ADDR_A/ADDR_B header docs).
+        'strings': [{'offset': off, 'value': st,
+                     'section': 2 if off >= s.data1_size else 1,
+                     'operand': off - s.data1_size if off >= s.data1_size else off}
+                    for off, st in s.strings],
     }
 
 

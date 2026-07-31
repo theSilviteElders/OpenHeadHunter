@@ -3623,7 +3623,31 @@ static void api_104(asb_script_t *s)   /* [104] FUN_8c0230e4  register_named_res
      * Ground-truthed via FUN_8c0230e4 (todo.md's "Deep re-pass 6"
      * find). Those tables aren't modeled on this port, so pop the 3
      * values to keep the stack balanced (previous stub popped nothing
-     * — same bug class as API[397] etc.). */
+     * — same bug class as API[397] etc.).
+     *
+     * **RESOLVED 2026-07-31 (todo.md entry 21): this is the TRAFFIC-
+     * VEHICLE catalog, not a pedestrian table.** Resolving the operands
+     * of all 156 `API[104]` call sites in the corpus: **every single one
+     * passes dir = "Cars\"**, and the slot -> name map is globally
+     * consistent -- every script that registers a given slot registers
+     * the same vehicle in it:
+     *
+     *   1 DodgeVan     2,3,4,5 Honda (4 variants)   6 Cadillac
+     *   7 ChevyPickup  8 Bigfoot     9 DodgePickup  11 Volvo
+     *   12 Audi        13 Chevrolet  16 MitsubishiJeep
+     *
+     * 13 of the 17 slots are used; 0, 10, 14 and 15 are never
+     * registered by any script. Each model also has a `_low` LOD twin
+     * in the same string tables. Every user is a mode-6 (motorbike /
+     * outdoor) level -- see API[224]/API[242].
+     *
+     * Gotcha that cost two wrong conclusions in a row, worth stating:
+     * `ADDR_B <n>` pushes `frame_b + n` and **frame_b is the data2
+     * pointer**, so the operand is a direct offset into the string
+     * section. `inspect_asb.py`'s header listing prints string offsets
+     * with `data1_size` already added, so comparing a raw ADDR_B
+     * operand against that listing shifts every lookup by 212 bytes and
+     * silently resolves to a neighbouring string. */
     asb_pop_ref(s);
     asb_pop_ref(s);
     asb_pop_int(s);
@@ -3648,8 +3672,11 @@ static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_pedestrian_typ
      * **Corrected 2026-07-31 (todo.md entry 20)**: `&DAT_8c148938` is
      * base + 0x10, not the base (real base 0x8c148928, 17 entries), and
      * the field this pushes is that record's object-TYPE handle. The
-     * "pedestrian" characterisation of the table is unproven -- see
-     * API[106]'s comment for the full correction. */
+     * table is the **traffic-vehicle catalog**, not a pedestrian one --
+     * all 156 API[104] registrations pass dir="Cars\" with a globally
+     * consistent slot -> vehicle map (todo.md entry 21). So this getter
+     * fetches a car model's loaded type handle; the dominant idiom
+     * `API[51](API[105](i))` flags every surface of that car model. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -3693,20 +3720,32 @@ static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0  set_pedestrian_typ
      *    (what API[105] pushes), +0x14 a variant counter that is 0
      *    everywhere except entries 1..4 which read 0,1,2,3, and
      *    +0x18/+0x1c/+0x20 three floats static in the ROM.
-     * 3. **"Pedestrian" is an unproven label.** Those three floats are
-     *    bounding boxes whose height is the *smallest* of the three in
-     *    every entry (353x141x110 = 1:0.40:0.31; a real car is
-     *    1:0.40:0.32) -- wrong for a standing person, who would be
-     *    height-dominant. A vehicle reading was investigated and could
-     *    **not** be substantiated either: API[104]'s registration sites
-     *    pass B-frame variables for most slots but direct string refs
-     *    for others, and those are 'S14_AP_OUT' (a level name, slot 7)
-     *    and 'TimeFont' (a font, slot 11). A table taking a level name
-     *    and a font is neither a pedestrian nor a vehicle catalog --
-     *    API[104]'s own `register_named_resource` label is the correct
-     *    one. What IS real is the weighted-random spawn selection in
-     *    API[103]'s consumer, so treat this as an **unnamed spawner
-     *    system** until some slot-to-name binding is demonstrated. */
+     * 3. **"Pedestrian" is wrong: this is the TRAFFIC-VEHICLE catalog.**
+     *    All 156 API[104] registrations in the corpus pass dir="Cars\",
+     *    with a globally consistent slot -> vehicle map (see API[104]).
+     *    So API[103]'s weighted-random selection is picking which car
+     *    model to spawn into traffic, and this API sets that model's
+     *    spawn weight. Every user is a mode-6 (motorbike) level.
+     *
+     *    Two earlier readings of this table were both wrong and are
+     *    retracted: "pedestrian type" (never evidenced), and my own
+     *    intermediate "not a vehicle catalog either, because slots 7
+     *    and 11 register 'S14_AP_OUT' and 'TimeFont'" -- that came from
+     *    misresolving ADDR_B operands against inspect_asb.py's listing,
+     *    which prints string offsets with data1_size added. See
+     *    API[104]'s comment for the exact gotcha.
+     *
+     *    Still NOT established: the three floats at +0x18/+0x1c/+0x20.
+     *    They are car-sized triples (353x141x110 = 1:0.40:0.31 against a
+     *    real car's 1:0.40:0.32, height smallest in every row), but they
+     *    do not line up with the proven slot map -- slot 16
+     *    (MitsubishiJeep, definitely registered) reads 0/0/1 while slots
+     *    0/10/14/15, which no script ever registers, carry full
+     *    dimensions. A -1 shift makes it fit perfectly (Honda's slots
+     *    2..5 would all read 319x115.5x82 with +0x14 counting 0,1,2,3),
+     *    but nothing in the code justifies that shift, so these are
+     *    probably an adjacent 16-entry array rather than fields of this
+     *    0x34 record. Do not treat them as per-slot dimensions. */
     asb_pop_float(s);
     asb_pop_int(s); asb_pop_int(s);
 }

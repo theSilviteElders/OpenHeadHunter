@@ -2594,3 +2594,93 @@ follow-up rows, and the "per-object lighting" item in the closing backlog note.
 
 Build verified; 12 s smoke run on BEACHAREA clean, 0 errors. No regression sweep — the change
 is comments and labels only, no executable statement was touched.
+
+---
+
+## 2026-07-29 (13) — "kill_object" was hiding 78 script call sites' objects
+
+`API[34]`/`kill_object` was flagged as suspicious in entry (9) and left alone: `FUN_8c0ca764`
+writes `obj+0x1e5 = 2` while the port set `render_mode = 2`, and `+0x1e5` only ever takes
+0/2/3. Following that up: the field is not a visibility flag at all, and the port was making
+objects disappear that the DC renders.
+
+**What `obj+0x1e5` really is.** `FUN_8c0cd668` — the per-object transform/submit function —
+branches on it, and **all four values render**. They differ only in where the transform comes
+from and which per-instance draw routine runs:
+
+| value | transform | draw |
+|-------|-----------|------|
+| 0 | shared global at `_DAT_8c270e54+0x14` | `FUN_8c0cd9de` |
+| 1 | none loaded at all | `FUN_8c0cdbd4` |
+| 2 | the object's own matrix at `+0x174`, plus a one-shot latch (`+0x1e4`) that starts the clip selected by `+0x1e7`/`+0x1d8` | `FUN_8c0cda90` |
+| 3 | same own-matrix path as 2, without the one-shot | `FUN_8c0cda90` |
+
+So mode 2 — the value `API[34]` writes — is the *animated* draw path. Mode 3 is what
+`FUN_8c0b4b60` sets when a pedestrian starts moving, and `FUN_8c0b4306` steps 3 → 2 when it
+stops. It is a draw-path selector, not life and death.
+
+**`obj+0x1e8` is not a "dead" byte either.** `FUN_8c0f2ff4` uses it as an **index**:
+`*(obj+0x1e8) * 0xa4 + base`, handed to `FUN_8c0cace2`. A per-object-type record selector.
+
+**Where the old reading went wrong.** Entry at the "Closed the kill/despawn question" row above
+found two independent sites writing the pair `(0x1e8=5, 0x1e5=2)` and took the agreement as
+confirmation of "dead". The agreement is real — `FUN_8c0208ee` forces exactly that pair for a
+non-base outfit variant, all 28 `API[33]` sites push literal 5, all 18 `API[84]` sites push
+literal 2 — but it only establishes that the pair is the engine's canonical *non-base-variant
+setup*. The step from "canonical pair" to "canonical death" was never evidenced; the same row
+says as much about the third value, in its own words: "a third, previously-unexplained value —
+reads as 'dying/about to die'".
+
+**The call sites say it plainly, and are the cheapest check anyone could have run.**
+
+```
+ANGELA_F1_AS.ASB   set_object_position(obj, 0,0,0)  ->  API[34](obj, 1)  ->  link_script(obj)
+DSO_BARREL.ASB     API[21], API[22]                 ->  API[34](obj, 0)  ->  more setup
+LICENCE_A04.ASB    get_object(2)                    ->  API[34](obj, 1)  ->  API[3]
+```
+
+Nothing positions an object, kills it, and then attaches a script to it. 57 call sites, popped
+byte literal 0 (53x) or 1 (4x).
+
+**Blast radius on this port.** `render_mode == 2` is checked in seven places in `object.c` and
+means "skip update and render". Four handlers wrote it from script data: `API[34]` (57 sites),
+`API[84]`/`set_render_mode` (18 sites, all pushing literal 2), `API[83]`'s non-base outfit
+variant, and `API[35]` writing 0. That is **78 static call sites that hid objects the DC draws**,
+including the spawn-and-set-up sequences above.
+
+**How much of that actually fires today — measured, not assumed.** Breakpointed all three write
+sites and ran every one of the 31 archives for 25 s. Across the whole game these handlers
+resolve a real object exactly **once**: `S27_HQ_3` calls `API[34]` with handle 0, and that
+object (`NGon91`) already had `render_mode == 2` from the port's own room-activation gate, so
+the write changed nothing. Everywhere else the handle does not resolve — e.g. `ANGELA_F1` passes
+`1461658080`, safely rejected by `asb_resolve_obj`'s bounds check. So **the bug was real but
+latent**: it needs script progression that an idle run never reaches. Worth stating plainly
+rather than claiming a visible fix — the justification here is the ground truth, not an
+observed symptom.
+
+There is a second reason to separate the fields regardless of firing rate: `render_mode` is also
+the room-activation gate (`asb_api.c` sets it per room), so a script write and a room write were
+fighting over one byte. After this change they cannot.
+
+**Fix.** `render_mode` stays exactly as it is — it is this port's own visibility gate, `object.c`
+is untouched, and the room-activation code that deliberately reuses it still works. Added
+`GameObject.dc_draw_mode` as the faithful mirror of `obj+0x1e5`, and pointed `API[34]`/`[35]`/
+`[83]`/`[84]`/`[85]` at it. `API[34]` additionally rewinds the animation (`anim_clip = 0`,
+`anim_time = 0`), mirroring the DC's `+0x1d8`/`+0x1da` reset. Labels corrected:
+`start_object_draw_mode_2`, `set_object_draw_mode_0`, `set`/`get_object_draw_mode`.
+
+**No hole is left behind.** The real script-facing hide is `API[21]`/`[22]`
+(`hide_object`/`show_object`, 564 + 339 call sites), already implemented against the separate
+`OBJ_FLAG_VISIBLE` flag — and that implementation had *deliberately* refused to reuse
+`render_mode` "because API[34]/kill_object and API[84]/set_render_mode already own it". That
+instinct was right for the wrong reason: the two mechanisms should never have shared a field
+because one of them was not a visibility mechanism at all.
+
+Also retracts the "Script-driven entity spawn/despawn" row's claim that `API[34]`/`[35]`
+"despawn/respawn via render_mode".
+
+The debug overlay now prints `DM` next to `RM` so the two can be told apart at runtime.
+
+Sweep against `70aea16` (asb_api.c + object.h reverted): 31 archives x 2 builds, **0 new
+signatures, 0 regressions, identical 5044 error lines on both sides**. The debug-overlay `DM`
+column was added after the sweep started and is display-only, so it is not covered by it.

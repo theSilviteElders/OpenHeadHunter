@@ -38,11 +38,14 @@ static void draw_entity_list(float x, float y, float y_max)
         total_active++;
         char line[96];
         int anim_clip = o->anim ? o->anim_clip : -1;
+        /* RM is this port's own visibility gate; DM is the DC's obj+0x1e5
+         * draw-path selector (see object.h). They used to be the same field,
+         * which is how API[34] ended up hiding things. */
         snprintf(line, sizeof(line),
-                 "%3d %-14.14s P%5.0f,%5.0f,%5.0f ST%d RM%d AN%d",
+                 "%3d %-14.14s P%5.0f,%5.0f,%5.0f ST%d RM%d DM%d AN%d",
                  i, o->name[0] ? o->name : "?",
                  o->pos[0], o->pos[1], o->pos[2],
-                 o->state, o->render_mode, anim_clip);
+                 o->state, o->render_mode, o->dc_draw_mode, anim_clip);
         uint8_t r = (o->flags & OBJ_FLAG_ACTIVE) ? 200 : 100;
         uint8_t g = (o->flags & OBJ_FLAG_ACTIVE) ? 255 : 100;
         y = draw_line(x, y, r, g, 200, line);

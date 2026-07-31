@@ -144,9 +144,22 @@ def parse_api_c():
         idx = int(m.group(1), 10)
         header = (m.group(2) or '').strip()
         body = m.group(3)
-        # Trim the trailing close brace (plus anything after it, e.g. blank
-        # lines or a file-level trailing comment before the next definition).
-        cut = body.rfind('}')
+        # Trim the close brace (plus anything after it, e.g. blank lines or a
+        # file-level block comment sitting between two definitions).
+        #
+        # Cut at the FIRST line-start `}`, not the last `}` anywhere: a
+        # free-standing block comment between two handlers is captured as part
+        # of the preceding handler's region, and if that comment contains a
+        # brace -- prose like "the {1,2,3} that FUN_8c0e5fde tests", or
+        # pseudo-code with a switch in it -- `rfind` cuts inside the comment
+        # and leaves the rest of it in the body, which then reads as code and
+        # misclassifies the handler as implemented. Real handler bodies only
+        # ever have a line-start `}` at their own end (nested blocks are
+        # indented); the one-line stubs that motivated the lax terminator
+        # (`{ asb_pop_int(s); ... }`, e.g. api_046) have none at all, so they
+        # fall back to the first `}` rather than the last.
+        m_end = re.search(r'^\}', body, re.M)
+        cut = m_end.start() if m_end else body.find('}')
         if cut != -1:
             body = body[:cut]
         # Header shape: "[ 17] FUN_8c02169c  get_object_position (tentative)"

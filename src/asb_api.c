@@ -2829,7 +2829,7 @@ static void api_060(asb_script_t *s)   /* [ 60] FUN_8c021efc  get_resource_squar
     asb_pop_ref(s);
 }
 
-static void api_061(asb_script_t *s)   /* [ 61] FUN_8c0220a8  init_counter_widget (tentative) */
+static void api_061(asb_script_t *s)   /* [ 61] FUN_8c0220a8  init_counter_widget(charset, ...) */
 {
     /* DC: pops 1 ref + 8 ints, the last of which indexes a fixed
      * 0xc38-byte-stride table at 0x8c209820 before forwarding everything
@@ -2855,6 +2855,14 @@ static void api_061(asb_script_t *s)   /* [ 61] FUN_8c0220a8  init_counter_widge
      * nothing — same bug class as API[397] etc.). */
     asb_pop_ref(s);
     for (int i = 0; i < 8; i++) asb_pop_int(s);
+    /* **Confirmed 2026-07-31 (todo.md entry 23)**, "(tentative)"
+     * dropped: the popped ref is a **glyph charset**. Across the corpus
+     * 27 of 28 sites pass '0123456789:' -- digits plus a colon, i.e. a
+     * clock/timer face -- and the 28th passes the full set
+     * " ABCDEFGHIJKLMNOPQRSTUVWXYZ.-!0123456789=+)=[]'&?:/%#". A widget
+     * told which glyphs it may draw is a counter/timer widget; that is
+     * independent of the field-layout reasoning above and agrees with
+     * it. */
 }
 
 static void api_062(asb_script_t *s)   /* [ 62] FUN_8c022140  hud_set_value */
@@ -6400,7 +6408,7 @@ static void api_228(asb_script_t *s)   /* [228] FUN_8c0250ce  get_last_zone_tran
     asb_push_int(s, g_asb_zone_transition);
 }
 
-static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  set_active_menu_name -- was mislabeled "object_ref_op" */
+static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  request_level_change(name) -- sets the pending destination; "menu name" was too narrow */
 {
     /* NOT an object reference op -- ground-truthed via FUN_8c025f66, which
      * pops a ref and forwards it straight into FUN_8c095444. That target
@@ -6414,7 +6422,34 @@ static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  set_active_menu_na
      * an extra int and also calls FUN_8c0954b4 immediately after, i.e.
      * request-and-apply in one call). No menu system exists on this port,
      * so the popped name is discarded -- pop shape (1 ref, no push) was
-     * already correct. */
+     * already correct.
+     *
+     * **BROADENED 2026-07-31 (todo.md entry 23): this is the game's
+     * LEVEL-CHANGE request, not just a menu one.** The mechanism above
+     * is right; the scope was too small. `tools/api_string_args.py`
+     * shows **all 164 resolved arguments are level/scene names** --
+     * `S37_39_MALL_SHOP` (8), `LEILA_Office` (7), `S37_39_MALL_GAR` (7),
+     * `S52_FA` (7), `S21_FA` (5), ... -- across 64 scripts. `MainMenu`
+     * and `ContinueMenu` are just two more names the same buffer can
+     * hold, which is why they show up as literals in FUN_8c095444.
+     *
+     * Reading FUN_8c0954b4 (the consumer of the DAT_8c150e64 flag) to
+     * the end confirms it: on a pending request it runs a ~10-call
+     * teardown sequence (FUN_8c0d7918/FUN_8c071c98/FUN_8c08ec7a/
+     * FUN_8c09fe1a/FUN_8c0d5bde/FUN_8c02b920/FUN_8c0d7118/FUN_8c0ea6fc/
+     * FUN_8c054214/FUN_8c030c0e), special-cases the two menu names, then
+     * builds **`"AHFDATA\%s%s"` + `".AHF"`** from the name buffer and
+     * loads that archive via FUN_8c019148 -- the exact
+     * `AHFDATA\<Level>.AHF` layout this port's own ahf_manager.c
+     * searches -- and finally dispatches **ASB event 0xe** with the name
+     * (`FUN_8c0dc278(script, 0xe, 0x8c2476ac, 0)`). So event 0xe is the
+     * level-change event, and 0x8c2476ac is the pending-level-name
+     * buffer (also compared against the level name "S69_DN" in
+     * FUN_8c04d58c, further confirming what it holds).
+     *
+     * Label kept descriptive of what the call does rather than renamed
+     * outright: it sets the pending destination and raises the flag;
+     * API[232] is the request-and-apply variant. */
     asb_pop_ref(s);
 }
 
@@ -10175,113 +10210,53 @@ static void api_407(asb_script_t *s)   /* [407] FUN_8c027ce8  trigger_vertex_col
     asb_pop_float(s);
 }
 
-static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  play_named_animation_clip (tentative) */
+static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  start_named_subobject -- was mislabeled "play_named_animation_clip" */
 {
-    /* DC: pops (name_ref, object_ref); if both are non-null/non-empty,
-     * looks the name up via `FUN_8c0ca314` -- a linear scan over the
-     * object's own per-object animation-clip-slot array (`object+
-     * 0x188`, `0xa4`-byte stride, count from `*(object+4)+0x28`),
-     * comparing each slot's linked `.AIA`-resource name (at
-     * `slot+0x9c+0x134`) via the confirmed string-compare helper
-     * `FUN_8c0dd3a4` -- then calls **`FUN_8c0cace2`** on the matched
-     * slot: if not currently playing (`slot+0x14==0`), initializes
-     * playback state (frame counter `+0x54`=0, an end-frame field
-     * `+0x60` read from the linked resource's own frame-count field
-     * `+0x88` -- matching this session's confirmed `.AIA` loader
-     * struct shape, see `API[242]`'s clip-catalog writeup -- and a
-     * quadratic ease-in blend factor `+0x68`/`+0x6c`), else re-arms a
-     * "started" flag if it had been cleared. This is unmistakably the
-     * real **"play a named animation clip on this object" call** --
-     * the direct script-facing counterpart to `API[242]`'s preloading
-     * work and the confirmed `.AIA` playback format. 104 real corpus
-     * call sites across 36 scripts. Ground-truthed via FUN_8c027d10/
-     * FUN_8c0ca314/FUN_8c0cace2. See API[409] below for the matching
-     * stop/blend-out call.
+    /* DC: pops (name_ref, object_handle). FUN_8c0ca314 does a linear
+     * name search over the object's own 0xa4-stride SUB-OBJECT table
+     * (count at `obj[1]+0x28`, array at `obj+0x188`, name compared
+     * against `entry[0x9c]->[0x134]`) and FUN_8c0cace2 starts the entry
+     * it found: sets the running flag `+0x14`, zeroes `+0x18`/`+0x54`/
+     * `+0x58`/`+0x5c`, seeds a counter `+0x60 = descriptor[0x88] - 1`.
+     * That is a sub-object table, NOT the animation-clip list.
      *
-     * 2026-07-25 update: IMPLEMENTED, and the previous closing claim
-     * ("No such per-object animation-slot system exists on this port")
-     * is RETRACTED. It does exist, just in a flattened form: each
-     * `GameObject` carries one `AoaAnim` whose `clips[]` array is
-     * populated by `obj_append_anim_clip()`, and `aoa_append_clip_from_
-     * path()` names each appended clip after its file's basename,
-     * uppercased. That makes the DC's by-name slot scan
-     * (`FUN_8c0ca314`, comparing each slot's linked resource name)
-     * directly expressible as a case-insensitive walk over
-     * `obj->anim->clips[i].name` — the two systems differ in storage
-     * layout, not in the lookup key. Surfaced by
-     * `tools/wiring_inventory.py`.
+     * **CORRECTED 2026-07-31 (todo.md entry 23).** The mechanism is
+     * generic enough that "play a named animation clip" was a plausible
+     * reading, and this port had it implemented that way -- searching
+     * `obj->anim->clips[]` for the name and starting that clip. The new
+     * `tools/api_string_args.py` resolves what scripts actually pass
+     * here: **all 57 distinct names across the whole corpus are
+     * particle/FX emitters** -- PS_Smoke, PS_Sparks, PS_Glass_Break_1,
+     * PS_Acid_Splat_GR, PS_Hitflash_1, DSO_Barrel_Fire_01,
+     * fx_bike_smoke_1, Firesmoke_02, Coinpress_FX01, Padlock_Sparks,
+     * ... -- with not one character animation among them. They are
+     * sub-objects of the composite-object container (FUN_8c0bfd46),
+     * matching the PARTICLESYSTEM asset folder.
      *
-     * Deliberate divergence: the DC additionally sets up a quadratic
-     * ease-in blend factor (`slot+0x68`/`+0x6c`) on start. This port
-     * has its own crossfade path (`obj_blend_to_clip()`,
-     * `blend_prev_clip`/`blend_alpha` in `object.h`), but its exact
-     * curve was never matched against the DC's, so this uses the plain
-     * `obj_play_anim`-style hard start (frame 0, playing) — equivalent
-     * to the DC's `slot+0x54 = 0` init, minus the blend-in. Getting the
-     * clip to actually play is the part 104 call sites were waiting on;
-     * matching the ease-in curve is cosmetic and can follow later. */
-    const char *name   = asb_pop_str(s);
-    int         handle = asb_pop_int(s);
-
-    GameObject *obj = asb_resolve_obj(handle);
-    if (!obj || !name || !*name || !obj->anim || obj->anim->clip_count <= 0)
-        return;
-
-    for (int i = 0; i < obj->anim->clip_count; i++) {
-        if (strcasecmp(obj->anim->clips[i].name, name) != 0) continue;
-        obj->anim_clip    = i;
-        obj->anim_time    = 0.0f;
-        obj->anim_playing = 1;
-        return;
-    }
-    /* Not an error worth spamming: an object legitimately only carries the
-     * clips its own AHF archive supplied, and scripts are shared across
-     * characters that don't all have the same animation set. */
+     * The old implementation was therefore **provably dead**: checked
+     * all 57 names against every `PS_*`/`DSO_*`-named `.AOA`/`.AIA` in
+     * the assets (6 exist: DSO_BARREL_EXPLOSION, DSO_BOX_WEAPON,
+     * DSO_HQ2_WINDOW_EXPLOSION_01, DSO_PLANKA_BLOW, DSO_SHELFBOX,
+     * DSO_SHELFBOX_02) -- **zero collisions**, so the clip search could
+     * never match and the handler could never act. Removed rather than
+     * left in place: it counted as "implemented" in wiring_inventory.py
+     * while being incapable of doing anything, and it pointed a future
+     * reader at the wrong table. This port has no sub-object/particle
+     * emitter system, so pop and return. */
+    asb_pop_str(s);
+    asb_pop_int(s);
 }
 
-static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c  stop_named_animation_clip (tentative) */
+static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c  stop_named_subobject -- was mislabeled "stop_named_animation_clip" */
 {
-    /* DC: pops (name_ref, object_ref), looks the name up via the
-     * identical `FUN_8c0ca314` slot scan as API[408] above, then calls
-     * **`FUN_8c0cada8`** on the matched slot: reads the linked
-     * `.AIA`-resource's own fields (`+0x7c`/`+0x80`/`+0x120`) to
-     * compute either a direct fade-out start frame or a clamped
-     * "end minus overlap" position, and raises the slot's frame
-     * counter (`+0x54` -- the same field API[408]'s start path
-     * initializes to `0`) to at least that value if it hasn't reached
-     * it yet. Reads as "queue this clip to blend out/stop, honoring
-     * its own overlap/fade-out timing" -- the natural stop counterpart
-     * to API[408]'s play call. 91 real corpus call sites across 31
-     * scripts. Ground-truthed via FUN_8c027d8c/FUN_8c0ca314/
-     * FUN_8c0cada8; see API[408] above for the shared clip-slot-array
-     * writeup.
-     *
-     * 2026-07-25 update: IMPLEMENTED alongside API[408]; the previous
-     * "no such system exists on this port" claim is RETRACTED for the
-     * same reason given there.
-     *
-     * Deliberate divergence, and a real behavioural difference worth
-     * being explicit about: the DC does NOT hard-stop. It computes a
-     * fade-out start position from the clip's own overlap/fade fields
-     * (`+0x7c`/`+0x80`/`+0x120`) and *advances* the frame counter to at
-     * least that point, letting the clip play out its own tail. This
-     * port's `AoaClip` has no equivalent of those 3 fields parsed (see
-     * `aoa_loader.h` — the format work covered ANGL/POSI/POS2/HGT_, not
-     * a fade-overlap channel), so there is nothing to compute a tail
-     * position from. Stopping playback outright is the closest
-     * available behaviour; it will cut a blend-out short rather than
-     * play it. Guarded to only affect the clip actually named, so a
-     * stop call for some other clip can't halt an unrelated one. */
-    const char *name   = asb_pop_str(s);
-    int         handle = asb_pop_int(s);
-
-    GameObject *obj = asb_resolve_obj(handle);
-    if (!obj || !name || !*name || !obj->anim || obj->anim->clip_count <= 0)
-        return;
-    if (obj->anim_clip < 0 || obj->anim_clip >= obj->anim->clip_count)
-        return;
-    if (strcasecmp(obj->anim->clips[obj->anim_clip].name, name) == 0)
-        obj->anim_playing = 0;
+    /* DC: the exact sibling of API[408] above -- same object sub-object
+     * table, same name lookup, stopping instead of starting. Same
+     * correction applies in full: every name the corpus passes here is
+     * a particle/FX emitter, and the previous animation-clip
+     * implementation was provably dead (zero name collisions with any
+     * real clip). See API[408] for the evidence. Pop and return. */
+    asb_pop_str(s);
+    asb_pop_int(s);
 }
 
 static void api_410(asb_script_t *s)   /* [410] FUN_8c027df4  engage_wheel_physics */
@@ -10906,7 +10881,7 @@ static void api_442(asb_script_t *s)   /* [442] FUN_8c0285b8  drive_hud_gauge_sl
     asb_pop_int(s);
 }
 
-static void api_443(asb_script_t *s)   /* [443] FUN_8c028600  set_hp_gauge_label */
+static void api_443(asb_script_t *s)   /* [443] FUN_8c028600  set_hp_gauge_label -- the PLAYER's name, not a boss name */
 {
     /* DC: pops 1 ref (a string) and forwards to FUN_8c07d1e8, which
      * `strcpy`s it into a fixed global text buffer, `0x8c2437fc`.
@@ -10927,6 +10902,13 @@ static void api_443(asb_script_t *s)   /* [443] FUN_8c028600  set_hp_gauge_label
      * balanced (previous stub already did this correctly -- label-
      * only fix). */
     asb_pop_ref(s);
+    /* **Corrected 2026-07-31 (todo.md entry 23)**: the guess above that
+     * this shows a *boss* name ("Ramirez", "Adam") is wrong. Resolving
+     * the argument at every call site (`tools/api_string_args.py`):
+     * **all 44 of 44 string arguments are 'Jack Wade'** -- the player's
+     * own name, set once per level (44 sites / 44 scripts, 1:1). So the
+     * HP gauge is labelled with the player character, not an opponent.
+     * Nothing else about the writeup changes. */
 }
 
 static void api_444(asb_script_t *s)   /* [444] FUN_8c02861e  init_quickselect_menu -- was mislabeled "dialog_op" */
@@ -14356,7 +14338,7 @@ static void api_608(asb_script_t *s)   /* [608] FUN_8c02ac64  set_hud_notificati
     asb_pop_float(s);
 }
 
-static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4  show_hud_notification (tentative) */
+static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4  play_music_track -- was mislabeled "show_hud_notification" */
 {
     /* DC: pops (int, int, name_ref) and forwards to FUN_8c09f010 -- a
      * substantial (150+ line) function resetting a 3-slot HUD-message
@@ -14381,7 +14363,34 @@ static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4  show_hud_notificat
      * Ground-truthed via FUN_8c02abd4/FUN_8c09f010 (partial). No such
      * HUD-notification system exists on this port, so pop the 3
      * values to keep the stack balanced (previous stub already did
-     * this correctly -- label-only fix). */
+     * this correctly -- label-only fix).
+     *
+     * **CORRECTED 2026-07-31 (todo.md entry 23): this is MUSIC, not a
+     * HUD notification.** Found with the new `tools/api_string_args.py`,
+     * which resolves what scripts actually name at each call site.
+     * **100% of the 63 resolvable name arguments end in `GML`** --
+     * `JackWalkGML` (13), `LEILA2GML` (8), `JacksThemeGML` (8),
+     * `JacksThemeEdit1GML` (7), `LEILA3GML`, `LEILA1GML` -- which are
+     * the game's music-track names, not UI templates.
+     *
+     * The guess above that "GML plausibly is a UI-template naming
+     * suffix" is exactly what went wrong: `AlertModePercGML` was read
+     * as a HUD string because it was the only such name visible from
+     * the ROM side. There are only 3 `*GML` strings in the entire ROM
+     * (`AlertModeLongGML`, `AlertModeShortGML`, `AlertModePercGML`) --
+     * the adaptive-music alert stingers, stored into `0x8c24d820` /
+     * `0x8c24d838` by FUN_8c09edbe -- while the *scripts* supply the
+     * per-level tracks. Confirming from the ROM side too: `FUN_8c09f010`
+     * lives in the music subsystem (immediately below `FUN_8c09f1dc`,
+     * the already-ground-truthed 21-entry music-track table) and its
+     * siblings `FUN_8c09edbe`/`FUN_8c09f72a` handle the same alert
+     * cues. The `_DAT_8c24d7xx`/`_DAT_8c24d8xx` block it resets is the
+     * music-player state, not a message-slot template.
+     *
+     * So: `play_music_track(name, a, b)` -- 91 sites across 67 scripts,
+     * i.e. very nearly every level sets its music through this. This
+     * port has `audio64`/`positional_audio` but no music playback, so
+     * the pop shape stays as-is. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s);
 }
 

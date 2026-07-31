@@ -3331,3 +3331,77 @@ confident story without ever demonstrating the single binding that mattered — 
 which slot. Three real call sites were printed, as the rule requires, and they were still
 mis-summarised because the operand space (`< 212` = variable, `>= 212` = string) was not checked
 first. Print the call sites *and* resolve what the operands actually point at.
+
+---
+
+## 2026-07-31 (21) — it IS the traffic-vehicle catalog; entry (20)'s retraction was itself wrong
+
+Entry (20) walked a vehicle reading of the `API[104]`/`[105]`/`[106]` table right up to the edge and
+then retracted it, on the grounds that two slots registered `'S14_AP_OUT'` (a level name) and
+`'TimeFont'` (a font). **That observation was an artefact of my own tooling error.** Resolving the
+operands correctly settles the question in the opposite direction, with far better evidence than the
+original hypothesis had.
+
+### The tooling error
+
+`ADDR_B <n>` pushes `frame_b + n`, and **`frame_b` is the data2 pointer** — so the operand is a
+direct byte offset into the string section. `inspect_asb.py`'s header listing prints string offsets
+with `data1_size` **already added** (`+0x00d4` for the string that actually sits at data2+0, because
+data1 is 212 bytes). Comparing a raw `ADDR_B` operand against that listing therefore shifts every
+lookup by 212 bytes, and lands on a plausible neighbouring string instead of failing loudly.
+
+That is what produced 'S14_AP_OUT' and 'TimeFont'. It also produced entry (20)'s other dead end —
+the belief that operands below 212 were "B-frame variables in data1", which was reinforced by
+dumping data1 and finding it all zeros. Data1 being all zeros is true and irrelevant: nothing
+addresses it here.
+
+### The result, corpus-wide
+
+Across **all 156 `API[104]` call sites in all 297 scripts**, the `dir` argument is `"Cars\"` —
+without exception. And the slot -> name map is globally consistent: every script that registers a
+given slot registers the same vehicle into it.
+
+```
+ 1 DodgeVan          2,3,4,5 Honda (four variants)     6 Cadillac
+ 7 ChevyPickup       8 Bigfoot                         9 DodgePickup
+11 Volvo            12 Audi            13 Chevrolet   16 MitsubishiJeep
+```
+
+13 of the 17 slots are used; 0, 10, 14 and 15 are never registered by any script. Each model has a
+`_low` LOD twin in the same string tables. Every user is a mode-6 level (entry 19's motorbike /
+outdoor mode), which is why the `CARS` asset folder only appears there.
+
+So the picture that ties together: `API[104]` registers a car model into a catalog slot, `API[105]`
+fetches that slot's loaded type handle, `API[51]` flags every surface of it, `API[106]` sets its
+spawn weight, and `API[103]`'s already-traced weighted-random selection picks which car to spawn
+into traffic. The long-standing "pedestrian type table" label was never evidenced and is wrong.
+
+### Still not established — kept separate on purpose
+
+The three floats at `+0x18`/`+0x1c`/`+0x20` are car-sized triples (`353 x 141 x 110` is
+`1 : 0.40 : 0.31`; a real car is `1 : 0.40 : 0.32`, and height is the smallest of the three in every
+row). They were the original reason to suspect vehicles, and that suspicion turned out correct —
+**but they still do not line up with the now-proven slot map.** Slot 16 (MitsubishiJeep, definitely
+registered) reads `0 / 0 / 1`, while slots 0, 10, 14 and 15, which no script ever registers, carry
+full dimensions. A `-1` shift makes it fit perfectly — Honda's slots 2..5 would all read
+`319 x 115.5 x 82` with `+0x14` counting 0, 1, 2, 3 — but nothing in the decompiled code justifies
+that shift. Most likely these are an adjacent 16-entry array that a `0x34` stride walks through
+coincidentally, not fields of this record. **Do not treat them as per-slot dimensions.**
+
+Being right about the conclusion is not the same as being right about the reasoning. The dimensions
+argument pointed the correct way and is still unsupported; what actually settled it was the name
+binding.
+
+### Methodological note
+
+Three wrong states in one afternoon on the same table: "pedestrian" (inherited, unevidenced),
+"vehicle catalog" (mine, four correlations and no binding), "not a vehicle catalog" (mine, a
+resolved-operand error). Only the fourth state is backed by 156/156 direct evidence.
+
+The rule from entry (13) — print three real call sites — was followed every time and did not save
+me. What was missing each time was the next step: **verify what the operands actually point at,
+against the format, before reading meaning into them.** A resolver that silently returns a
+neighbouring value instead of failing is worse than no resolver; if a lookup can be off-by-a-
+constant, test it on a case whose answer is already known (here: `API[49]("OSD\", "TimeFont")` at
+instruction 19-21 of `S14_FA` is self-evidently right, and would have exposed the 212-byte shift
+immediately).

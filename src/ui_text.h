@@ -43,4 +43,32 @@ void ui_text_show_message_box(const char *title_key, const char *body_key);
 void ui_text_dismiss_message_box(void);
 int  ui_text_message_box_active(void);
 
+/* ------------------------------------------------------------------ */
+/* Screen-text stack -- API[287]/create_screen_text                     */
+/* ------------------------------------------------------------------ */
+/* The DC's general-purpose on-screen text mechanism, distinct from the
+ * subtitle and message-box paths above. Scripts (and, on the DC, the engine
+ * itself for debug and HUD messages) push a record naming a font, a position,
+ * a colour, a lifetime in frames and a string; a per-frame pass draws every
+ * live record and retires it when its frame counter reaches zero.
+ *
+ * Ground truth: FUN_8c0e9e74 (allocator) + FUN_8c0e9fe0 (drawer). The DC keeps
+ * 4 banks of 64 slots and a push/pop stack discipline over them, and names the
+ * system in its own overflow message, "Text stack overflow, increase st...".
+ * This port keeps the 64 slots but not the 4 banks: nothing reachable here
+ * pushes a bank level (the DC does it from ROM code, not through any API in
+ * the 619-entry table), so a bank index would always read 0.
+ *
+ * `frames <= 0` means the record never expires -- matching the drawer, which
+ * only counts down when the field is strictly positive.
+ *
+ * Coordinates are in the DC's 640x480 space and are scaled to the current
+ * display region. `argb` is 0xAARRGGBB; the corpus and all ten in-ROM callers
+ * pass 0xffffffff. */
+void ui_text_push_screen_text(const char *font, int x, int y,
+                              unsigned int argb, int frames, const char *text);
+
+/* Retire every live record (e.g. on level change). */
+void ui_text_clear_screen_text(void);
+
 #endif /* UI_TEXT_H */

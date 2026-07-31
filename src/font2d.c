@@ -115,12 +115,45 @@ static const struct { const char *name; const char *charset; } FONT2D_TABLE[] = 
  * wired through. */
 #define FONT2D_CHARSET_DEFAULT FONT2D_CS_ESTILE
 
+/* Runtime registrations from API[282]. These are the same declarations the
+ * table above was generated from, so for the shipped fonts they agree by
+ * construction -- the point of accepting them at runtime is the fonts that
+ * are NOT in HEADHUNTER.ASB, like LICENCE_A01.ASB's "font_terminator", which
+ * no generated table can cover. */
+#define FONT2D_REG_MAX 16
+static struct { char name[64]; char charset[256]; } g_reg[FONT2D_REG_MAX];
+static int g_reg_n = 0;
+
+void font2d_register_charset(const char *name, const char *charset)
+{
+    if (!name || !*name || !charset || !*charset) return;
+
+    for (int i = 0; i < g_reg_n; i++) {
+        if (strcasecmp(g_reg[i].name, name) != 0) continue;
+        snprintf(g_reg[i].charset, sizeof(g_reg[i].charset), "%s", charset);
+        return;                                  /* re-registration wins */
+    }
+    if (g_reg_n >= FONT2D_REG_MAX) return;
+    snprintf(g_reg[g_reg_n].name,    sizeof(g_reg[g_reg_n].name),    "%s", name);
+    snprintf(g_reg[g_reg_n].charset, sizeof(g_reg[g_reg_n].charset), "%s", charset);
+    g_reg_n++;
+}
+
 /* Match a font by basename, ignoring any directory prefix and extension. */
 static const char *charset_for(const char *name)
 {
     if (!name) return FONT2D_CHARSET_DEFAULT;
     const char *bn = strrchr(name, '/');
     bn = bn ? bn + 1 : name;
+
+    /* Runtime registrations first -- the game's own word beats the table. */
+    for (int i = 0; i < g_reg_n; i++) {
+        size_t n = strlen(g_reg[i].name);
+        if (strncasecmp(bn, g_reg[i].name, n) == 0 &&
+            (bn[n] == '\0' || bn[n] == '.'))
+            return g_reg[i].charset;
+    }
+
     for (int i = 0; FONT2D_TABLE[i].name; i++) {
         size_t n = strlen(FONT2D_TABLE[i].name);
         if (strncasecmp(bn, FONT2D_TABLE[i].name, n) == 0 &&

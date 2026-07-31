@@ -64,6 +64,17 @@ int  font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
 /* Load a font atlas from a file on disk. Returns 0 on success. */
 int  font2d_load(const char *path, Font2DFont *out);
 
+/* Register a font's cell->character order at runtime, exactly as the game does
+ * itself: HEADHUNTER.ASB declares all eleven shipped fonts through API[282],
+ * and levels may declare their own (LICENCE_A01.ASB registers
+ * "font_terminator"). A registration takes precedence over the built-in table
+ * and both strings are copied, so the caller may free them.
+ *
+ * Registration must precede the font's load to have any effect -- the mapping
+ * is baked when the atlas is decoded. That is the real order in practice: the
+ * declarations run at script start, before anything asks to draw. */
+void font2d_register_charset(const char *name, const char *charset);
+
 void font2d_free(Font2DFont *f);
 
 /* Width of `text` in pixels at the given scale (1.0 = atlas-native size). */

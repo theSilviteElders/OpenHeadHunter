@@ -1993,6 +1993,12 @@ static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  bind_object_to_nam
      * and not one outfit name anywhere. The old label came from the table
      * position alone.
      *
+     * Two siblings share this exact binder, found 2026-07-31 by the same
+     * corpus-name route -- API[107] applies it to the whole pedestrian
+     * crowd at once (it was carrying the wrong label "set_crowd_path"),
+     * and API[501] sets the default light that engine-side spawners bind
+     * new objects to. See both for the writeups.
+     *
      * Not implemented, deliberately: this port has a single global
      * directional light in kamui2.c and no per-object light binding to put
      * this on -- see todo.md's per-object lighting item (API[330]/[331]/[152]).
@@ -3758,31 +3764,42 @@ static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0  set_pedestrian_typ
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_107(asb_script_t *s)   /* [107] set_crowd_path (tentative) — FUN_8c0231e0 -> FUN_8c03ab34 (now traced) */
+static void api_107(asb_script_t *s)   /* [107] FUN_8c0231e0  bind_named_light_to_whole_crowd -- was mislabeled "set_crowd_path" */
 {
-    /* DC: pops 1 float + 1 ref, forwards them to FUN_8c03ab34
-     * (previously untraced), which loops every entry of the confirmed
-     * pedestrian-crowd live-NPC table (`_DAT_8c2070c0` count /
-     * `0x128`-byte-stride array @ `0x8c20599c` -- the exact table
-     * API[103]/`init_pedestrian_crowd`'s own comment already documents)
-     * and calls FUN_8c0c69dc on each one. FUN_8c0c69dc itself scans a
-     * SEPARATE named-path table (`DAT_8c151cb4`, `0x7c`-byte stride,
-     * entries keyed by a `char*` name compared via the confirmed
-     * case-insensitive string-compare `FUN_8c0dd3a4`); on a name match,
-     * writes into the NPC struct: `+0x1c4=1.0` (float, plausibly a
-     * speed/scale reset) and re-targets its movement-pointer field
-     * (`+0x1b0`) at the matched path-table entry. Reads as a bulk
-     * "reroute every currently-active pedestrian onto a named path"
-     * call. Exact role of the popped float (destination field
-     * ambiguous under the usual FPSCR-paired-single decompiler noise)
-     * not confidently pinned down -- flagged tentative. 18 real corpus
-     * call sites across 12 scripts, e.g. S14_FA.ASB. Ground-truthed via
-     * FUN_8c0231e0/FUN_8c03ab34/FUN_8c0c69dc; see API[103] above for the
-     * shared crowd-table writeup. No pedestrian-crowd system exists on
-     * this port, so pop the 2 values to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_float(s);
-    asb_pop_ref(s);
+    /* CORRECTED 2026-07-31. The previous writeup traced the call chain
+     * correctly and then misidentified the table at the end of it. It
+     * called `DAT_8c151cb4`/`0x8c26edc8` "a SEPARATE named-path table"
+     * and read `+0x1b0` as "the NPC's movement-pointer field". It is
+     * neither: that is the **named-light table**, and API[24] one page
+     * up already documents it byte-for-byte -- same count global, same
+     * `0x7c` stride, same base, same name at `+0x70`, same
+     * case-insensitive compare `FUN_8c0dd3a4`, same writes
+     * (`+0x1c4`=1.0 blend weight, `+0x1c8`/`+0x1cc`=the float,
+     * `+0x1b0`=&record). Not a similar function: FUN_8c03ab34 calls
+     * **FUN_8c0c69dc**, the very function API[24] calls. The only
+     * difference is the loop around it.
+     *
+     * So API[107] is the bulk form of API[24]: it walks every entry of
+     * the pedestrian-crowd live-NPC table (`_DAT_8c2070c0` count,
+     * `0x128` stride @ `0x8c20599c`, the table API[103] documents) and
+     * binds all of them to one named light in a single call.
+     *
+     * The corpus is what caught it. All 12 arguments at all 12 call
+     * sites (12 scripts) are `Sunlight` (10) and `SunLight` (2) -- the
+     * same vocabulary API[24] passes 308 times, and not one path name
+     * anywhere. Nothing reroutes pedestrians onto a path called
+     * "Sunlight". Resolved via tools/api_string_args.py.
+     *
+     * Also settles the float the old comment gave up on: it is not a
+     * speed, it is API[24]'s intensity/blend value, landing in the same
+     * `+0x1c8`/`+0x1cc` pair. Ground-truthed via
+     * FUN_8c0231e0/FUN_8c03ab34/FUN_8c0c69dc.
+     *
+     * Not implemented, for API[24]'s reason: this port has one global
+     * directional light in kamui2.c and no per-object light binding.
+     * Popping the 2 values keeps the stack balanced. */
+    asb_pop_float(s);           /* intensity/blend -> npc+0x1c8 / +0x1cc */
+    asb_pop_ref(s);             /* light name, matched against +0x70    */
 }
 
 static void api_108(asb_script_t *s)   /* [108] FUN_8c023214  spawn_skillpoint_hud_counter */
@@ -12080,22 +12097,53 @@ static void api_500(asb_script_t *s)   /* [500] FUN_8c028e94  spawn_sewer_rats(c
     asb_pop_int(s);
 }
 
-static void api_501(asb_script_t *s)   /* [501] FUN_8c028efc  set_directional_light(name, value) (tentative) */
+static void api_501(asb_script_t *s)   /* [501] FUN_8c028efc  set_default_light_for_spawned_objects(name, value) */
 {
-    /* DC: pops 1 float + 1 ref, forwards them to FUN_8c0b7bc4 — now
-     * traced: `strcpy`s (`FUN_8c1247d4`) the popped name ref over a
-     * global name buffer whose Ghidra-recovered default content is the
-     * literal string `"Sunlight"` (`s_Sunlight_8c151c38`), then stores
-     * the popped float into an adjacent global (`DAT_8c151c6c`). Reads
-     * as "select/configure the level's directional (sun) light by
-     * name, with an associated float parameter" — plausibly intensity
-     * or a time-of-day-style angle, not disambiguated. 7 real corpus
-     * call sites across 7 different scripts. Ground-truthed via
-     * FUN_8c028efc/FUN_8c0b7bc4. No directional-lighting system exists
-     * on this port, so pop the 2 values (previous stub already did
-     * this correctly — label-only fix). */
-    asb_pop_float(s);
-    asb_pop_ref(s);
+    /* "(tentative)" dropped 2026-07-31, and the parameter it could not
+     * disambiguate is now settled by a consumer rather than by guessing.
+     *
+     * FUN_8c0b7bc4 does two stores. Disassembled rather than read from
+     * the decompiler, since the FP argument is the usual CONCAT44 noise:
+     *
+     *     mov.l @(4,r15),r5      ; r5 = src = the popped name ref
+     *     mov.l 0x8c0b7bf8,r4    ; r4 = dst = 0x8c151c38
+     *     jsr   FUN_8c1247d4     ; -> FUN_8c124018, the confirmed strcpy
+     *     mov.l 0x8c0b7c00,r3    ; r3 = 0x8c151c6c
+     *     fmov.s fr0,@r3         ; the popped float
+     *
+     * So the name is copied INTO `0x8c151c38` (the buffer's ROM-image
+     * content is the literal "Sunlight", which is its default, not its
+     * only value) and the float into `0x8c151c6c`.
+     *
+     * What reads them settles the meaning: FUN_8c0b7194, the sewer-rat
+     * pool spawner (see API[502]; identified by its own error string
+     * "Not enough rats allocated"), loads exactly these two globals and
+     * calls
+     *
+     *     FUN_8c0c69dc(rat_handle, s_Sunlight_8c151c38, <DAT_8c151c6c>)
+     *
+     * on every rat it creates -- the same named-light binder API[24]
+     * calls per object and API[107] calls per crowd NPC. That makes
+     * this pair the **default light applied to objects the engine
+     * spawns itself**, and the float API[24]'s intensity/blend value,
+     * not a time-of-day angle.
+     *
+     * The corpus agrees: all 7 arguments at 7 sites in 7 scripts are
+     * `SunLight` (3), `Sunlight_inside` (2), `Sunlight` (2) -- names out
+     * of API[24]'s own 0x7c-stride light table, including the
+     * `Sunlight_inside` that only makes sense as a light.
+     *
+     * Three tiers of one system, then: API[24] one object, API[107] the
+     * whole crowd, API[501] the default for anything spawned later.
+     *
+     * Caveat: `DAT_8c151c6c`'s adjacent word (`0x8c151c70`) is set to
+     * 1/0 by FUN_8c0c0d4c, so it is a separate flag rather than the
+     * upper half of a double -- do not fold the two together.
+     *
+     * Not implemented, for API[24]'s reason (no per-object light
+     * binding on this port); popping keeps the stack balanced. */
+    asb_pop_float(s);           /* intensity/blend -> 0x8c151c6c */
+    asb_pop_ref(s);             /* light name      -> 0x8c151c38 */
 }
 
 static void api_502(asb_script_t *s)   /* [502] on_rat_shot (tentative) — FUN_8c028f30 -> FUN_8c0b7be4 (now traced) */

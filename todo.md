@@ -3645,3 +3645,86 @@ Filtering to "(tentative)" was a better second pass than sorting by call count. 
 a handler whose own author wrote down what they could not settle; the name audit answers exactly
 that kind of question, so the hit rate is high — 3 of 13 settled immediately, 5 more with an obvious
 lead, from a filter that took one line of script.
+
+---
+
+## 2026-07-31 (25) — the named-light API family: API[107] was not a crowd-path call
+
+Third pass over the name audit (entry 23's tool), following the leads entry (24) parked. Took the
+one where two entries in the report received the *same* names — `API[107]` (`Sunlight` 10,
+`SunLight` 2) and `API[501]` (`SunLight` 3, `Sunlight_inside` 2, `Sunlight` 2) — because that is the
+pattern the tool exists to resolve.
+
+### `API[107]`: "set_crowd_path" -> `bind_named_light_to_whole_crowd`
+
+The previous writeup traced the chain correctly and then misidentified the table at the end of it.
+It described `DAT_8c151cb4` / base `0x8c26edc8` as "a SEPARATE named-path table" and read the
+`+0x1b0` write as "re-targets its movement-pointer field". Both wrong, and checkably so: `API[24]`,
+one page up in the same file, already documents that table as the **named-light** table — same count
+global, same `0x7c` stride, same base, name at `+0x70`, same case-insensitive compare
+`FUN_8c0dd3a4`, same three writes. And it is not a lookalike function. `FUN_8c03ab34` calls
+**`FUN_8c0c69dc`**, the exact function `API[24]` calls; the only difference is the loop wrapped
+around it, over the pedestrian-crowd table (`_DAT_8c2070c0`, `0x128` stride @ `0x8c20599c`).
+
+So `API[107]` is the bulk form of `API[24]`: bind every live crowd NPC to one named light in one
+call. The float the old comment gave up on ("plausibly a speed/scale reset ... not confidently
+pinned down") is `API[24]`'s intensity/blend value, landing in the same `+0x1c8`/`+0x1cc` pair.
+
+The corpus is what caught it: 12 of 12 arguments at 12 sites are `Sunlight`/`SunLight`, out of the
+same vocabulary `API[24]` passes 308 times, with no path name anywhere. Nothing reroutes pedestrians
+onto a path called "Sunlight".
+
+(Note the old comment's "18 real corpus call sites" — the measured figure is 12 sites / 12 scripts.)
+
+### `API[501]`: "(tentative)" dropped, and its float settled by a consumer
+
+Disassembled rather than decompiled, since the FP argument is the usual `CONCAT44` noise:
+
+    mov.l @(4,r15),r5      ; r5 = src = the popped name ref
+    mov.l 0x8c0b7bf8,r4    ; r4 = dst = 0x8c151c38
+    jsr   FUN_8c1247d4     ; -> FUN_8c124018, the confirmed strcpy
+    mov.l 0x8c0b7c00,r3    ; r3 = 0x8c151c6c
+    fmov.s fr0,@r3         ; the popped float
+
+Name into `0x8c151c38`, float into `0x8c151c6c`. "Sunlight" is that buffer's ROM-image default, not
+its only value. What *reads* the pair gives the meaning: `FUN_8c0b7194`, the sewer-rat pool spawner
+(identified by its own string `"Not enough rats allocated"`, see `API[502]`), loads both globals and
+calls `FUN_8c0c69dc(rat_handle, s_Sunlight_8c151c38, <DAT_8c151c6c>)` on every rat it creates — the
+same binder again. So `API[501]` sets the **default light applied to objects the engine spawns
+itself**, and the float is the same intensity/blend value, not the "time-of-day-style angle" the old
+comment offered as an alternative.
+
+Caveat recorded in the code: `0x8c151c70` is set to 1/0 by `FUN_8c0c0d4c`, so it is a separate flag,
+not the upper half of a double.
+
+### Three tiers of one system
+
+| | scope |
+|---|---|
+| `API[24]` | one object (308 sites) |
+| `API[107]` | the whole pedestrian crowd (12 sites) |
+| `API[501]` | the default for anything spawned later (7 sites) |
+
+All three funnel into `FUN_8c0c69dc`; `FUN_8c0c6a78` is its cross-fading variant. Cross-references
+added to `API[24]`'s comment so the next reader finds the family from any of the three.
+
+### On the method
+
+Entry (24) filtered to "(tentative)". This pass used a sharper signal still: **two different APIs
+receiving the same vocabulary**. That is only visible in the name report, and it points straight at
+a shared subsystem — which is exactly the case shape-based audits are blind to. `API[107]` had a
+confident-sounding, fully-traced comment; what was wrong was one identification in the middle of it,
+and only the strings exposed it.
+
+Worth noting the near-miss: `API[24]`'s own writeup had already resolved these very strings in
+2026-07-29 and named the table correctly. `API[107]`'s author traced into the same table three
+pages later and called it something else. **The finding was already in the file.**
+
+Comment-and-label change only — the pop sequences are byte-identical, so no behavioural risk and no
+sweep run (verified via `git diff`; build clean, smoke test clean).
+
+### Still parked from entry (24)
+
+`API[439]` (`SAFETY DOOR`/`JACK WADE`/`GREYWOLF`), `API[591]` (`Scene*_RL` family), `API[287]`
+(`FONT_OPTIONS_BIG` + checkpoint HUD strings), `API[94]` (`AHFDATA\HeadHunter.AHF`, needs
+disassembly — the ROM function dispatches through unresolved function pointers).

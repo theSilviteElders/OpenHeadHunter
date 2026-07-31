@@ -7787,7 +7787,7 @@ static void api_291(asb_script_t *s)   /* [291] reset_object_slot_table (tentati
     (void)s;
 }
 
-static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4  create_or_get_radar_map_instance (tentative) */
+static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4  create_or_get_radar_map_instance -- confirmed: all args are map ASSET names */
 {
     /* DC: pops (color_or_type_tag, owner_id, map_name_ref), forwards to
      * FUN_8c08c52c -- a real, previously-undocumented in-game **radar/
@@ -7811,6 +7811,13 @@ static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4  create_or_get_rada
      * only fix). See API[293]/[297] below for 2 more members of this
      * same cluster. */
     asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_push_ref(s, NULL);
+    /* **Confirmed 2026-07-31 (todo.md entry 24)**, "(tentative)"
+     * dropped: `tools/api_string_args.py` resolves 165 name arguments
+     * across the corpus and every one is a map ASSET name --
+     * FACTORYAREA_MAP (21), BEACH_AREA_MAP (21), FORTUNE_HILL (21),
+     * BiotechOutdoorMap (21), F1_MAP, F2_MAP, B2_MAP -- matching the
+     * `Maps\<name>` widget path documented above. API[297] at the same
+     * 185 sites takes the human-readable label for the same region. */
 }
 
 static void api_293(asb_script_t *s)   /* [293] FUN_8c0267f0  set_radar_icon_state (tentative) */
@@ -7872,7 +7879,7 @@ static void api_296(asb_script_t *s)   /* [296] FUN_8c026850  set_active_radar_m
     asb_pop_int(s);
 }
 
-static void api_297(asb_script_t *s)   /* [297] FUN_8c026874  update_radar_icon_position (tentative) */
+static void api_297(asb_script_t *s)   /* [297] FUN_8c026874  set_map_region_label(name, x5 floats, idx) -- the ref is a LABEL, not an icon id */
 {
     /* int(0), float x5, ref — 7 args (context-verified; scanner unreliable here)
      *
@@ -7893,7 +7900,26 @@ static void api_297(asb_script_t *s)   /* [297] FUN_8c026874  update_radar_icon_
      * icon position updated at least once (a natural create+position
      * pairing). Ground-truthed via FUN_8c026874/FUN_8c08cd08. No
      * radar/map HUD exists on this port; pop shape was already correct
-     * (label-only fix). */
+     * (label-only fix).
+     *
+     * **Two corrections 2026-07-31 (todo.md entry 24)**, both from
+     * `tools/api_string_args.py`:
+     *
+     * 1. **The ref is a human-readable REGION LABEL, not an icon id.**
+     *    All 167 resolved names are display names: `North District`
+     *    (21), `South District` (21), `Fortune Hills` (21), `Biotech`
+     *    (21), `F1` (21), `F2` (20), `B1` (10), `B2` (10). The matching
+     *    API[292] at the same 185 sites / 66 scripts takes the map
+     *    *asset* name instead (`FACTORYAREA_MAP`, `BEACH_AREA_MAP`,
+     *    `F1_MAP`, `B2_MAP`), so the pair is "load this map asset" plus
+     *    "label this region of it, at these coordinates". Districts are
+     *    the outdoor city areas; F1..F4 / B1..B3 are building floors.
+     * 2. **The mode-6 gate does NOT mean "the map screen is open".**
+     *    That was guessed before the mode space was named. Mode 6 is
+     *    the MOTORBIKE/outdoor mode (see API[224]/API[242]), so the
+     *    loop is restricted to bike levels -- which fits, since the
+     *    district names above are exactly the outdoor riding areas.
+     *    Third place the old mode-6 misreading had propagated to. */
     asb_pop_ref(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_float(s); asb_pop_float(s);
@@ -10389,7 +10415,7 @@ static void api_417(asb_script_t *s)   /* [417] FUN_8c027f24  add_radar_blip (te
     asb_pop_int(s);
 }
 
-static void api_418(asb_script_t *s)   /* [418] set_radar_text (tentative, corrected) — FUN_8c027f4c -> FUN_8c0b3786 -> FUN_8c1247d4 (strcpy) */
+static void api_418(asb_script_t *s)   /* [418] set_radar_floor_indicator -- FUN_8c027f4c -> FUN_8c0b3786 -> FUN_8c1247d4 (strcpy) */
 {
     /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): the
      * earlier guess here ("notification-text field for the API[413]/
@@ -10412,6 +10438,16 @@ static void api_418(asb_script_t *s)   /* [418] set_radar_text (tentative, corre
      * keep the stack balanced (previous stub popped nothing — same bug
      * class as API[397] etc.). */
     asb_pop_ref(s);
+    /* **Confirmed 2026-07-31 (todo.md entry 24)**, "(tentative)"
+     * dropped and now named. The analysis above deduced from
+     * FUN_8c0b2758 that this buffer is only drawn when
+     * `strlen(buf) < 3` -- "a short (<=2-char) code/number, not a full
+     * name". The corpus supplies exactly that: all 21 resolved
+     * arguments are `F2` (8), `F1` (3), `B3` (3), `F3` (2), `F4` (2),
+     * `B2` (2), `B1` (1) -- **two characters every time**. This is the
+     * radar's current-FLOOR indicator, and the same F/B labels appear
+     * as API[297]'s map-region names. An independent confirmation of a
+     * deduction made purely from the draw code. */
 }
 
 static void api_419(asb_script_t *s)   /* [419] FUN_8c027f74  set_radar_state_field_0xbf50 (tentative) */

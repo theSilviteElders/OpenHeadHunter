@@ -10842,9 +10842,53 @@ static void api_438(asb_script_t *s)   /* [438] FUN_8c028332  play_cutscene_4xm(
     asb_pop_ref(s);  /* pop_ref (cutscene name ptr), no push */
 }
 
-static void api_439(asb_script_t *s)   /* [439] FUN_8c028504  set_hud_layout_mode(mode, ...) (tentative) */
+static void api_439(asb_script_t *s)   /* [439] FUN_8c028504  activate_named_hud_gauge(mode, x, y, label) -- was "set_hud_layout_mode" */
 {
-    /* DC: pops 1 ref + 3 ints, forwards them to FUN_8c07cca0 — the
+    /* REFINED 2026-07-31. The mode dispatch below was right; what the
+     * old signature "(mode, ...)" hid is that the popped ref is a
+     * **displayed gauge label** and the two ints are its **screen
+     * coordinates**. Full argument order, from FUN_8c028504's own pop
+     * sequence (ref, then 3 ints) forwarded as FUN_8c07cca0(i3, i2, i1,
+     * ref) -- i.e. scripts push mode, x, y, label in that order.
+     *
+     * All three activators (FUN_8c07d010 / FUN_8c07d138 / FUN_8c07d0a4)
+     * have one shape: enable flag = 1, `(float)x`, `(float)y`, then
+     * `FUN_8c1247d4(<buffer>, label)` -- the confirmed strcpy. Their
+     * targets are a **0x54-stride array of gauge records** at
+     * 0x8c24378c, label buffer at +0x1c:
+     *
+     *     record[0] @ 0x8c24378c   label 0x8c2437a8   <- mode 0, and 2
+     *     record[1] @ 0x8c2437e0   label 0x8c2437fc   <- mode 1, and 2
+     *     record[2] @ 0x8c243834   label 0x8c243850   <- mode 3
+     *
+     * **record[1]'s label buffer is API[443]'s buffer.** API[443]
+     * strcpys into 0x8c2437fc, and FUN_8c07d808 -- the `hud_ah` HP-gauge
+     * draw function -- renders it via Font_EstileSmall. Two independent
+     * APIs writing one buffer, arrived at from opposite directions.
+     *
+     * The corpus supplies all 4 call sites, and they line up:
+     *
+     *     mode 1, (421,403), 'JACK WADE'    HEADHUNTER.ASB
+     *     mode 0, ( 30, 40), 'GREYWOLF'     S28_30_HQ_4_AS.ASB
+     *     mode 0, ( 30, 40), 'SAFETY DOOR'  S41_46_BANK.ASB
+     *     mode 3, ( 30, 40), 'SAFETY DOOR'  S41_46_BANK.ASB
+     *
+     * Mode 1 + 'JACK WADE' lands in exactly the buffer API[443] fills
+     * with 'Jack Wade' at 44/44 sites -- the player HP bar, confirmed
+     * twice over. And 'GREYWOLF' (a character) going to record[0] is
+     * the first *direct* evidence for the boss-gauge reading the note
+     * below could only infer: record[0] is precisely the extra record
+     * mode 2 activates alongside the HP one.
+     *
+     * Stated honestly: record[0] is not exclusively a boss gauge. The
+     * bank level sends the same 'SAFETY DOOR' label to record[0] once
+     * and record[2] once, so these are general named/positioned gauges
+     * -- objective progress as readily as an opponent's health.
+     *
+     * Ground-truthed via FUN_8c028504/FUN_8c07cca0/FUN_8c07d010/
+     * FUN_8c07d138/FUN_8c07d0a4. Original trace, unchanged:
+     *
+     * DC: pops 1 ref + 3 ints, forwards them to FUN_8c07cca0 — the
      * confirmed HUD-layout mode dispatcher (0-3). Mode 1 builds the main
      * gameplay HUD (IndicatorItem, hud_ammo, hud_ah, infinite-ammo
      * indicator). **Mode 2 is a real, distinct HUD variant** (found
@@ -10861,10 +10905,10 @@ static void api_439(asb_script_t *s)   /* [439] FUN_8c028504  set_hud_layout_mod
      * exists on this port, so pop the 4 values to keep the stack
      * balanced (previous stub popped nothing — same bug class as
      * API[397] etc.). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    asb_pop_ref(s);             /* label, strcpy'd into record +0x1c */
+    asb_pop_int(s);             /* y -> record +0x8 (as float)       */
+    asb_pop_int(s);             /* x -> record +0x4 (as float)       */
+    asb_pop_int(s);             /* mode: which record, which widgets */
 }
 
 static void api_440(asb_script_t *s)   /* [440] set_hud_gauge_state_normal (tentative) — FUN_8c02854c -> FUN_8c07cac4 (now traced) */
@@ -14040,9 +14084,50 @@ static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  ramirez_spiders_di
     asb_pop_int(s);
 }
 
-static void api_591(asb_script_t *s)   /* [591] create_radio_message (tentative) — FUN_8c02a8a0 -> FUN_8c0b38a4 */
+static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0  create_radio_message(track_name, a, b) */
 {
-    /* DC: pops (int, int, ref=text), pushes a ref. MAJOR new finding: a
+    /* CONFIRMED 2026-07-31, "(tentative)" dropped -- and for once the
+     * corpus corroborated a trace instead of overturning it. One
+     * refinement: the popped ref is a subtitle-track **asset name**, not
+     * literal display text as the note below says ("duplicates the text
+     * itself"). It is the name handed to the .TXT subtitle allocator.
+     *
+     * Every one of the 12 call sites resolves, and resolves to that
+     * script's *own* level directory -- checked against the files on
+     * disk, not assumed:
+     *
+     *     ANGELA_F1_AS.ASB    Scene32_RL  -> assets/ANGELA_F1/LOCALE/<LANG>/SUBTITLE/SCENE32_RL.TXT
+     *     LEILA_OFFICE.ASB    Scene20A_RL -> assets/LEILA_OFFICE/...
+     *     LEILA_OFFICE.ASB    Scene20B_RL -> assets/LEILA_OFFICE/...
+     *     S22_GS.ASB          Scene104_RL -> assets/S22_GS/...
+     *     S23_MOVIE.ASB       Scene25_RL  -> assets/S23_MOVIE/...
+     *     S31_FA.ASB          Scene27_RL  -> assets/S31_FA/...
+     *     S36_FA.ASB          Scene29_RL  -> assets/S36_FA/...
+     *     S37_39_MALL_GAR.ASB Scene302_RL -> assets/S37_39_MALL_GAR/...
+     *     S41_46_BANK_AS.ASB  Scene37B_RL -> assets/S41_46_BANK/...
+     *     S47_FA.ASB          Scene40A_RL -> assets/S47_FA/...
+     *     S47_FA.ASB          Scene40B_RL -> assets/S47_FA/...
+     *     S50_51_MOVIE.ASB    Scene42_RL  -> assets/S50_51_MOVIE/...
+     *
+     * **12 of 12, no mismatches, no missing files.** The `_RL` suffix is
+     * the tell: "Radio Link", which independently explains the
+     * `"Menu\RadioLinkBeep"` SFX the trace below found cached in the
+     * very same function. A suffix on the script side and a literal in
+     * the ROM agreeing on a name nobody chose to connect them.
+     *
+     * That also cross-confirms the .TXT subtitle system: these files sit
+     * beside the cutscene subtitles under LOCALE/<LANG>/SUBTITLE/, so
+     * radio dialogue is localized through the same pipeline, and the
+     * `_RL` naming is what separates the two uses of it.
+     *
+     * The other two popped ints (record +0xc / +0x10) stay unidentified;
+     * the corpus shows the first as an 0/1 flag and the second ranging
+     * 12..67, plausibly a line count or an actor/voice id. Not claimed.
+     *
+     * Original trace, unchanged apart from the "text" -> "track name"
+     * correction:
+     *
+     * DC: pops (int, int, ref=text), pushes a ref. MAJOR new finding: a
      * previously-uncatalogued "radio message" subsystem, tying together
      * 3 already-confirmed systems. FUN_8c0b38a4 allocates a 20-byte
      * record from the generic scratch arena (`FUN_8c09bf34`, whose

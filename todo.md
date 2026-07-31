@@ -3728,3 +3728,101 @@ sweep run (verified via `git diff`; build clean, smoke test clean).
 `API[439]` (`SAFETY DOOR`/`JACK WADE`/`GREYWOLF`), `API[591]` (`Scene*_RL` family), `API[287]`
 (`FONT_OPTIONS_BIG` + checkpoint HUD strings), `API[94]` (`AHFDATA\HeadHunter.AHF`, needs
 disassembly — the ROM function dispatches through unresolved function pointers).
+
+---
+
+## 2026-07-31 (26) — API[439] and API[591]: the names as a CHECK on an existing trace
+
+Entry (25) used the name report to overturn a wrong identification. This pass is the other outcome,
+and worth recording because it is the less obvious one: both handlers already had long, careful
+traces, and the corpus **confirmed** them while sharpening what the arguments mean. A tool that only
+ever overturns things is not being used as evidence.
+
+### `API[439]`: "set_hud_layout_mode(mode, ...)" -> `activate_named_hud_gauge(mode, x, y, label)`
+
+The mode dispatch was right. What the signature `(mode, ...)` hid is that the ref is a **displayed
+label** and the two ints are **screen coordinates**. `FUN_8c028504` pops (ref, i1, i2, i3) and calls
+`FUN_8c07cca0(i3, i2, i1, ref)`, so scripts push `mode, x, y, label`.
+
+All three activators have one shape — enable flag = 1, `(float)x`, `(float)y`, then the confirmed
+strcpy into a text buffer. Their targets form a **0x54-stride array of gauge records** at
+`0x8c24378c`, label at `+0x1c`:
+
+| record | base | label buffer | reached by |
+|---|---|---|---|
+| 0 | `0x8c24378c` | `0x8c2437a8` | mode 0, mode 2 |
+| 1 | `0x8c2437e0` | `0x8c2437fc` | mode 1, mode 2 |
+| 2 | `0x8c243834` | `0x8c243850` | mode 3 |
+
+**`record[1]`'s label buffer is `API[443]`'s buffer.** `API[443]` strcpys into `0x8c2437fc`, and
+`FUN_8c07d808` (the `hud_ah` HP-gauge draw) renders it via `Font_EstileSmall`. Two APIs, two
+separate investigations, one buffer — reached from opposite directions.
+
+All 4 corpus call sites line up:
+
+    mode 1, (421,403), 'JACK WADE'     HEADHUNTER.ASB
+    mode 0, ( 30, 40), 'GREYWOLF'      S28_30_HQ_4_AS.ASB
+    mode 0, ( 30, 40), 'SAFETY DOOR'   S41_46_BANK.ASB
+    mode 3, ( 30, 40), 'SAFETY DOOR'   S41_46_BANK.ASB
+
+Mode 1 + `'JACK WADE'` targets exactly the buffer `API[443]` fills with `'Jack Wade'` at 44/44 sites.
+And `'GREYWOLF'` (a character) going to `record[0]` is the first **direct** evidence for the
+boss-gauge reading that the 2026-07-17 HUD note could only infer from mode 2's widget set —
+`record[0]` is precisely the extra record mode 2 activates alongside the HP one.
+
+Stated honestly, and against the tidier story: `record[0]` is **not** exclusively a boss gauge. The
+bank level sends the same `'SAFETY DOOR'` label to `record[0]` once and `record[2]` once. These are
+general named, positioned gauges — objective progress as readily as an opponent's health.
+
+### `API[591]`: "(tentative)" dropped, 12/12 against the files on disk
+
+The deep trace (radio-message record, `VM_temp_angela`/`VM_temp_hawke` placeholder actors,
+`"Menu\RadioLinkBeep"`, subtitle-track allocation) stands. One refinement: the popped ref is a
+subtitle-track **asset name**, not literal display text as the comment said.
+
+Checked against the filesystem rather than assumed — every site resolves, and to its *own* level's
+directory:
+
+    ANGELA_F1_AS.ASB    Scene32_RL   -> assets/ANGELA_F1/LOCALE/<LANG>/SUBTITLE/SCENE32_RL.TXT
+    LEILA_OFFICE.ASB    Scene20A_RL  -> assets/LEILA_OFFICE/...
+    LEILA_OFFICE.ASB    Scene20B_RL  -> assets/LEILA_OFFICE/...
+    S22_GS.ASB          Scene104_RL  -> assets/S22_GS/...
+    S23_MOVIE.ASB       Scene25_RL   -> assets/S23_MOVIE/...
+    S31_FA.ASB          Scene27_RL   -> assets/S31_FA/...
+    S36_FA.ASB          Scene29_RL   -> assets/S36_FA/...
+    S37_39_MALL_GAR.ASB Scene302_RL  -> assets/S37_39_MALL_GAR/...
+    S41_46_BANK_AS.ASB  Scene37B_RL  -> assets/S41_46_BANK/...
+    S47_FA.ASB          Scene40A_RL  -> assets/S47_FA/...
+    S47_FA.ASB          Scene40B_RL  -> assets/S47_FA/...
+    S50_51_MOVIE.ASB    Scene42_RL   -> assets/S50_51_MOVIE/...
+
+**12 of 12, no mismatches, no missing files.** The `_RL` suffix is the tell: **Radio Link** — which
+independently explains the `"Menu\RadioLinkBeep"` SFX the original trace found cached in the very
+same ROM function. A script-side naming convention and a ROM literal agreeing on a word that nobody
+had connected them by.
+
+Also cross-confirms the `.TXT` subtitle system: these files sit beside the cutscene subtitles under
+`LOCALE/<LANG>/SUBTITLE/`, so radio dialogue is localized through the same pipeline, with `_RL`
+separating the two uses of it.
+
+Not claimed: the other two ints (record `+0xc`/`+0x10`) stay unidentified. The corpus shows the
+first as an 0/1 flag and the second ranging 12..67 — plausibly a line count or actor/voice id, but
+nothing was traced to say so.
+
+### Two notes on method
+
+**The tool is a check, not just a corrector.** Entry (25) used it to overturn `API[107]`; here it
+confirmed two traces and refined a parameter in each. Both are results.
+
+**A `*/` inside a comment ends the comment.** Writing the asset paths with a `LOCALE/*/SUBTITLE/`
+glob broke the build with ~40 errors. Use `<LANG>` in prose. Cheap to fix, but it is the kind of
+thing that looks alarming in a build log for no reason.
+
+Comment-and-label change only in both — pop sequences byte-identical (verified via `git diff`),
+build clean, smoke test clean, so no sweep.
+
+### Remaining from entry (24)
+
+`API[287]` (`FONT_OPTIONS_BIG` + checkpoint HUD strings) and `API[94]`
+(`AHFDATA\HeadHunter.AHF`, 1 site, needs disassembly — the ROM function dispatches through
+unresolved function pointers).

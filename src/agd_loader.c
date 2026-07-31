@@ -7,6 +7,8 @@
 #include <string.h>
 #include <stdio.h>
 #include "camera.h"
+#include "object.h"
+#include "ahf_manager.h"
 
 typedef struct {
     const uint8_t *data;
@@ -423,4 +425,196 @@ int agd_load_file(AgdFile *file, const char *path)
     int ok = (got == (size_t)size) && agd_load(file, buf, got);
     free(buf);
     return ok;
+}
+
+/* ------------------------------------------------------------------ */
+/* DYNO runtime registry -- FUN_8c0c0d4c's third spawn loop and the    */
+/* three lookups over the table it fills. See agd_loader.h.            */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    uint16_t id;              /* DC record +0x00 */
+    uint8_t  flags;           /* DC record +0x02 */
+    int      handle;          /* DC record +0x04, as an objman slot (-1 = none) */
+    uint8_t  first_of_group;  /* DC record +0x08 */
+    char     name[64];        /* not a DC field -- see dyno_handle_still_valid() */
+} AgdDynoRecord;
+
+static AgdDynoRecord *g_dyno_records = NULL;
+static int            g_dyno_count   = 0;
+
+/* The DC drops this table from level init (FUN_8c094e6c, which zeroes both
+ * bounds), so a lookup can never see the previous room's objects. Here the
+ * table is rebuilt by API[225], and not every level script calls it --
+ * FACTORYAREA is one that does not -- so a stale table can outlive its room
+ * and hand back a slot index that now belongs to something else entirely.
+ *
+ * Rather than reach into the level-teardown path (which lives in a file
+ * carrying unrelated uncommitted work), each record remembers the name of the
+ * object it spawned and a lookup only trusts a handle whose slot still holds
+ * that same object. A rebuilt level fails the check and reads as "no object",
+ * which is what the DC's freshly-zeroed table would report too. */
+static int dyno_handle_still_valid(const AgdDynoRecord *rec)
+{
+    if (rec->handle < 0) return 0;
+    ObjectManager *mgr = objman_get_global();
+    if (rec->handle >= mgr->count) return 0;
+    const GameObject *obj = mgr->slots[rec->handle];
+    return obj && strcmp(obj->name, rec->name) == 0;
+}
+
+void agd_dyno_reset(void)
+{
+    free(g_dyno_records);
+    g_dyno_records = NULL;
+    g_dyno_count   = 0;
+}
+
+int agd_dyno_record_count(void) { return g_dyno_count; }
+
+int agd_dyno_object_from_id(int id)
+{
+    for (int i = 0; i < g_dyno_count; i++) {
+        if (g_dyno_records[i].id != (uint16_t)id) continue;
+        return dyno_handle_still_valid(&g_dyno_records[i]) ? g_dyno_records[i].handle : -1;
+    }
+    return -1;
+}
+
+int agd_dyno_id_from_object(int handle)
+{
+    if (handle < 0) return -1;
+    for (int i = 0; i < g_dyno_count; i++) {
+        if (g_dyno_records[i].handle != handle) continue;
+        if (!dyno_handle_still_valid(&g_dyno_records[i])) continue;
+        return (int)g_dyno_records[i].id;
+    }
+    return -1;
+}
+
+/* Locate this instance's model inside the currently-mounted archive.
+ *
+ * The DC builds "Object\" + <Dir> + "\" + <Base> and hands that to the
+ * generic resource opener (FUN_8c0a1914/FUN_8c0a1ff8 in FUN_8c0c0d4c), which
+ * appends the extension. The archives store exactly that path with an .AOB
+ * extension -- e.g. name "Mall\DSO_Stain01" -> OBJECT\MALL\DSO_STAIN01.AOB.
+ *
+ * That path is exact for the whole shipped data set, measured rather than
+ * assumed: checking every DYNO name against its own level's asset tree,
+ * **all 610 instances across all 54 .AGD files** hit the full path. So the
+ * basename-only second attempt below is a safety net that never currently
+ * fires, not a routine fallback. */
+static int dyno_resolve_model(const char *object_name, char *out, size_t out_size)
+{
+    if (!object_name || !object_name[0]) return 0;
+
+    snprintf(out, out_size, "OBJECT\\%s.AOB", object_name);
+    for (char *p = out; *p; p++) if (*p == '/') *p = '\\';
+    if (game_ahf_find_entry(out)) return 1;
+
+    const char *base = strrchr(object_name, '\\');
+    base = base ? base + 1 : object_name;
+    snprintf(out, out_size, "%s.AOB", base);
+    return game_ahf_find_entry(out);
+}
+
+int agd_dyno_spawn_all(const AgdFile *file)
+{
+    agd_dyno_reset();
+    if (!file || file->dyno_count <= 0) return 0;
+
+    g_dyno_records = calloc((size_t)file->dyno_count, sizeof(AgdDynoRecord));
+    if (!g_dyno_records) return 0;
+
+    ObjectManager *mgr = objman_get_global();
+    const char *prev_name = NULL;
+    int spawned = 0, missing = 0;
+
+    for (int i = 0; i < file->dyno_count; i++) {
+        const AgdDynoInstance *d = &file->dyno_instances[i];
+        AgdDynoRecord *rec = &g_dyno_records[i];
+
+        rec->id     = d->id;
+        rec->flags  = d->field1;
+        rec->handle = -1;
+        /* The DC derives this from the file's group structure (it only pops the
+         * next name off the parsed list when the flag is set); this parser has
+         * already flattened the groups, so recover it by comparing names. Exact
+         * for all shipped data: re-read the raw DYNO sections of all 52 .AGD
+         * files that have one -- 610 records in 357 groups, and **no two
+         * adjacent groups share a name**, so a name change is a group boundary
+         * and vice versa. */
+        rec->first_of_group = (uint8_t)(!prev_name || strcmp(prev_name, d->object_name) != 0);
+        prev_name = d->object_name;
+
+        char path[300];
+        if (!dyno_resolve_model(d->object_name, path, sizeof(path))) {
+            /* Deliberately worded to trip tools/regression_sweep.py's error
+             * filter, unlike the summary line below: all 610 shipped instances
+             * resolve, so this firing at all is a real finding. */
+            fprintf(stderr, "[agd] DYNO model not found: %s\n", d->object_name);
+            missing++;
+            continue;
+        }
+
+        GameObject *obj = objman_create_from_aob(mgr, path,
+                                                 d->pos[0], d->pos[1], d->pos[2], 1.0f);
+        if (!obj) {
+            fprintf(stderr, "[agd] DYNO spawn failed: %s\n", d->object_name);
+            missing++;
+            continue;
+        }
+
+        obj_set_rot(obj, d->rot[0], d->rot[1], d->rot[2]);
+        snprintf(obj->name, sizeof(obj->name), "%s", d->object_name);
+        snprintf(rec->name, sizeof(rec->name), "%s", d->object_name);
+
+        /* objman_create_from_aob() auto-plays clip 0 of any same-named .AOA it
+         * finds. That is right for a character and wrong here: a DYNO prop's
+         * clip is its *reaction* (GATEBOM_BA_OPEN, a barrel bursting), and the
+         * DC's spawn loop starts no animation at all -- it only clears the draw
+         * mode. Keep the clip loaded so a script can play it later, but do not
+         * run it on spawn. */
+        obj->anim_playing = 0;
+        obj->anim_time    = 0.0f;
+
+        /* FUN_8c056770, called on every record right after the spawn, decides
+         * the object's *initial visibility* from flags bit 0:
+         *
+         *     *(byte *)(record->object + 3) = record->flags & 1;
+         *     FUN_8c0c69dc(1.0f, record->object, "SunLight");
+         *
+         * `obj+3` is the already-ground-truthed visibility byte -- the exact
+         * field API[21]/hide_object clears and API[22]/show_object sets, which
+         * this port models as OBJ_FLAG_VISIBLE. FUN_8c09934a leaves it at 1, so
+         * this line only ever *hides* things, and the data agrees: the bit-0-clear
+         * records are the markers (`AngelasPlace\Dummy` x14, `Factoryarea\Dummy`
+         * x4, `Dummy\ActionObject` x6) while every DSO_* prop, PALM and
+         * GATEBOM_BA has it set. Together with bit 1 (link the level script,
+         * FUN_8c056798) that accounts for all four observed values of the byte.
+         *
+         * The second line binds every DYNO object to the named light "SunLight"
+         * at weight 1.0, through the same FUN_8c0c69dc that API[24] uses. Not
+         * modeled: API[24] is a documented no-op here for want of a named-light
+         * system, so there is nothing to bind to. */
+        if (!(d->field1 & 1)) obj->flags &= ~OBJ_FLAG_VISIBLE;
+
+        /* FUN_8c0c0d4c's own tail: `if (type->+0x44 == 0) obj[+0x1e5] = 0`.
+         * The per-type descriptor table that condition reads is not modeled
+         * here, but 0 is the value it writes whenever it fires and is also
+         * this port's default, so setting it explicitly costs nothing and
+         * documents the DC's intent. */
+        obj->dc_draw_mode = 0;
+
+        rec->handle = mgr->count - 1;
+        spawned++;
+    }
+
+    g_dyno_count = file->dyno_count;
+    /* "unresolved", not "not found": this line fires once per room in the normal
+     * case, and tools/regression_sweep.py counts any line matching /not found/
+     * as an error. The genuinely bad cases log their own lines above. */
+    fprintf(stderr, "[agd] DYNO: %d record(s), %d spawned, %d unresolved\n",
+            g_dyno_count, spawned, missing);
+    return g_dyno_count;
 }

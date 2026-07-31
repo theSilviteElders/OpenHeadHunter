@@ -37,9 +37,12 @@ SUPPORTED_EXTS = {
     ".ACT",  # src/act_loader.c — .ACT resource (ActionPoint zones etc.)
     ".ASB",  # src/asb_vm.c + src/asb_api.c — script bytecode VM
     ".APT",  # src/apt_loader.c — .APT resource
+    ".AGD",  # src/agd_loader.c — GameData placement; parsed since 2026-07-22 and
+             #   wired to a consumer since 2026-07-31 (API[225] spawns the DYNO
+             #   table via agd_dyno_spawn_all), same standing as .ACT/.APT
 }
 # Known-but-unsupported / unidentified formats (documented for context,
-# not counted): .TXT .PPF .CSV .SEQ .AGD .ABD .AAD .AMA .ACM .AVT .AVQ
+# not counted): .TXT .PPF .CSV .SEQ .ABD .AAD .AMA .ACM .AVT .AVQ
 
 
 def bar(pct, width=24):
@@ -122,8 +125,9 @@ def main():
     print()
     print("_Methodology: Bar 1 counts `asb_api.c` CALL_API entries whose header comment carries a real semantic"
           " name, not just a bare `FUN_addr` — see `tools/progress_bars.py`. Bar 2 counts files packed into every"
-          " `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port (`.AOB` `.AOA`"
-          " `.AIA` `.ASW` `.PVR` `.ADP` `.ACT` `.ASB` `.APT`); it measures asset-pipeline ingestion, not gameplay/UI/AI"
+          " `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port ("
+          + " ".join("`%s`" % e for e in sorted(SUPPORTED_EXTS)) +
+          "); it measures asset-pipeline ingestion, not gameplay/UI/AI"
           " completeness — that's what Bar 1 (and `todo.md`'s roadmap) tracks. Neither bar implies the game is fully"
           " playable at 100%; both are necessary, neither is sufficient. Regenerate: `python3 tools/progress_bars.py`."
           " Recompute after implementing/relabeling ASB APIs or adding a new file-format loader."

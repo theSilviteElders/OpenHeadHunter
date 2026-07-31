@@ -3578,3 +3578,70 @@ not to "simplify" it away.
 - The `API[408]`/`[409]` label describes the **mechanism** (a named sub-object), with the observed
   FX-only usage stated separately rather than baked into the name. The mechanism is generic; only
   the usage is exclusively particles.
+
+---
+
+## 2026-07-31 (24) — second pass over the name audit: the map/radar cluster, and mode 6 again
+
+Entry (23) followed up six of the 247 APIs that receive strings. This is the next slice, taken by
+filtering the report to handlers still carrying a **"(tentative)"** label — i.e. ones whose own
+comment states an open question that a name might close. 13 such APIs receive resolvable names.
+
+### `API[297]`: two corrections, 185 sites
+
+Labelled `update_radar_icon_position (tentative)`.
+
+**The ref is a region LABEL, not an icon id.** All 167 resolved names are human-readable display
+strings: `North District` (21), `South District` (21), `Fortune Hills` (21), `Biotech` (21), `F1`
+(21), `F2` (20), `B1` (10), `B2` (10). `API[292]` — at the *same* 185 sites across the *same* 66
+scripts — takes the map **asset** name instead (`FACTORYAREA_MAP`, `BEACH_AREA_MAP`, `F1_MAP`,
+`B2_MAP`). So the pair is "load this map asset" plus "label this region of it, at these coordinates"
+(the 5 floats). Districts are the outdoor city areas; `F1..F4`/`B1..B3` are building floors.
+
+**The mode-6 gate does not mean what the comment guessed.** It said the loop "only touches ones whose
+current game mode reads 6 -- plausibly *the radar/map screen is the active UI mode*". Mode 6 is the
+**motorbike/outdoor mode** (entry 19), so the loop is restricted to bike levels. That fits the data
+rather than fighting it: the district names are exactly the outdoor riding areas. This is the
+**third** place the old mode-6 misreading had propagated to, after `API[242]`'s clip-set gating and
+the radar/map-tab cross-reference that `API[242]`'s comment cited as corroboration. Worth noting how
+that spread: one wrong reading became "corroboration" for the next, and none of the three checked
+against the game's own data.
+
+### `API[418]`: a deduction confirmed from the other side
+
+Its comment had already worked out, purely from the draw code (`FUN_8c0b2758`), that the buffer is
+only rendered when `strlen(buf) < 3` — "a short (<=2-char) code/number, not a full name". The corpus
+supplies exactly that and names it: all 21 arguments are `F2` (8), `F1` (3), `B3` (3), `F3` (2),
+`F4` (2), `B2` (2), `B1` (1) — two characters every time, and the same floor labels `API[297]` uses.
+It is the radar's **current-floor indicator**. "(tentative)" dropped.
+
+This is the pleasing case: a careful ROM-side deduction and a corpus-side fact meeting in the
+middle, neither derived from the other.
+
+### `API[292]`: confirmed, "(tentative)" dropped
+
+165 resolved names, every one a map asset name, matching the `Maps\<name>` widget path its comment
+already documented.
+
+### Noted but not followed up
+
+From the same filtered list, worth a look later:
+
+- `API[439]` "set_hud_layout_mode (tentative)" receives `SAFETY DOOR`, `JACK WADE`, `GREYWOLF` — a
+  door and two character names. A layout *mode* does not take names; likely a HUD text.
+- `API[94]` "vtable_cleanup_dispatch (tentative)" receives `AHFDATA\HeadHunter.AHF` — an archive
+  path, not a vtable. Only 1 call site, and the ROM function dispatches through unresolved function
+  pointers, so it needs disassembly rather than decompilation.
+- `API[107]` (10/12 `Sunlight`) and `API[501]` (`SunLight`, `Sunlight_inside`) both take light names,
+  consistent with the `API[24]` named-light system.
+- `API[591]` receives `Scene32_RL`, `Scene20A_RL`, `Scene104_RL` — a `_RL` ("run level"?) scene-name
+  family, matching the literal `RUNLEVELS` that `API[7]` receives.
+- `API[287]` "register_race_checkpoint" receives `FONT_OPTIONS_BIG`, `MISSED CHECKPOINTS!`,
+  `CHECKPOINT` — font plus HUD strings, consistent with the bike-race checkpoint finding.
+
+### On the method
+
+Filtering to "(tentative)" was a better second pass than sorting by call count. A tentative label is
+a handler whose own author wrote down what they could not settle; the name audit answers exactly
+that kind of question, so the hit rate is high — 3 of 13 settled immediately, 5 more with an obvious
+lead, from a filter that took one line of script.

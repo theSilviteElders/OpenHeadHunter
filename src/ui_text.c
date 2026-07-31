@@ -100,6 +100,101 @@ static int load_font(const char *basename, Font2DFont *out)
 }
 
 /* ------------------------------------------------------------------ */
+/* Screen-text stack (API[287]) -- see ui_text.h                        */
+/* ------------------------------------------------------------------ */
+
+#define UI_SCREEN_SLOTS 64          /* the DC's per-bank slot count       */
+#define UI_SCREEN_TEXT  128         /* DC record field is 0x80 bytes      */
+#define UI_SCREEN_FONT  64          /* DC record field is 0x20 bytes      */
+#define UI_FONT_CACHE   8
+
+typedef struct {
+    int          active;
+    char         font[UI_SCREEN_FONT];
+    int          x, y;
+    unsigned int argb;
+    int          frames;            /* <= 0 never expires */
+    char         text[UI_SCREEN_TEXT];
+} UiScreenText;
+
+static UiScreenText g_screen[UI_SCREEN_SLOTS];
+
+/* Fonts arrive by name and vary per record, so they are cached rather than
+ * loaded once at init like the subtitle pair. A failed load is remembered as
+ * a negative entry so a missing atlas is not retried every frame. */
+static struct { char name[UI_SCREEN_FONT]; Font2DFont f; int ok; } g_fc[UI_FONT_CACHE];
+static int g_fc_n = 0;
+
+static const Font2DFont *screen_font(const char *name)
+{
+    if (!name || !*name) return NULL;
+    for (int i = 0; i < g_fc_n; i++)
+        if (strcasecmp(g_fc[i].name, name) == 0)
+            return g_fc[i].ok ? &g_fc[i].f : NULL;
+
+    if (g_fc_n >= UI_FONT_CACHE) return NULL;
+    int i = g_fc_n++;
+    snprintf(g_fc[i].name, sizeof(g_fc[i].name), "%s", name);
+    g_fc[i].ok = (load_font(name, &g_fc[i].f) == 0);
+    if (!g_fc[i].ok)
+        fprintf(stderr, "[ui_text] screen text: no atlas for font '%s'\n", name);
+    return g_fc[i].ok ? &g_fc[i].f : NULL;
+}
+
+void ui_text_push_screen_text(const char *font, int x, int y,
+                              unsigned int argb, int frames, const char *text)
+{
+    if (!text || !*text) return;
+    for (int i = 0; i < UI_SCREEN_SLOTS; i++) {
+        if (g_screen[i].active) continue;
+        g_screen[i].active = 1;
+        g_screen[i].x = x;
+        g_screen[i].y = y;
+        g_screen[i].argb = argb;
+        g_screen[i].frames = frames;
+        snprintf(g_screen[i].font, sizeof(g_screen[i].font), "%s", font ? font : "");
+        snprintf(g_screen[i].text, sizeof(g_screen[i].text), "%s", text);
+        return;
+    }
+    /* The DC silently drops the record when all slots are taken (its
+     * allocator just falls out of the scan loop); same here. */
+}
+
+void ui_text_clear_screen_text(void)
+{
+    for (int i = 0; i < UI_SCREEN_SLOTS; i++) g_screen[i].active = 0;
+}
+
+static void draw_screen_text(int vw, int vh)
+{
+    /* DC coordinates are 640x480 screen pixels. */
+    float sx = (float)vw / 640.0f;
+    float sy = (float)vh / 480.0f;
+
+    for (int i = 0; i < UI_SCREEN_SLOTS; i++) {
+        if (!g_screen[i].active) continue;
+
+        const Font2DFont *f = screen_font(g_screen[i].font);
+        if (f) {
+            unsigned int c = g_screen[i].argb;
+            font2d_draw(f, (float)g_screen[i].x * sx, (float)g_screen[i].y * sy, sy,
+                        (unsigned char)((c >> 16) & 0xff),
+                        (unsigned char)((c >>  8) & 0xff),
+                        (unsigned char)( c        & 0xff),
+                        (unsigned char)((c >> 24) & 0xff),
+                        g_screen[i].text);
+        }
+
+        /* Retire on the same rule as FUN_8c0e9fe0: count down only while the
+         * field is strictly positive, and clear the slot when it hits 0. A
+         * record with a missing font still ages out, so a bad font name
+         * cannot wedge a slot forever. */
+        if (g_screen[i].frames > 0 && --g_screen[i].frames == 0)
+            g_screen[i].active = 0;
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /* Drawing                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -149,6 +244,7 @@ static void ui_text_overlay(void)
         }
     }
 
+    draw_screen_text(vw, vh);
 }
 
 /* ------------------------------------------------------------------ */
@@ -174,6 +270,10 @@ void ui_text_shutdown(void)
     if (g_installed) { kmySetOverlayHook(NULL); g_installed = 0; }
     if (g_small_ok) { font2d_free(&g_font_small); g_small_ok = 0; }
     if (g_msg_ok)   { font2d_free(&g_font_msg);   g_msg_ok   = 0; }
+    for (int i = 0; i < g_fc_n; i++)
+        if (g_fc[i].ok) font2d_free(&g_fc[i].f);
+    g_fc_n = 0;
+    ui_text_clear_screen_text();
     g_subtitle[0] = '\0';
     g_msgbox_active = 0;
 }

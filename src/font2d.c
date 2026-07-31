@@ -11,107 +11,109 @@
 #include <string.h>
 
 /* ------------------------------------------------------------------------
- * Charsets
+ * Charsets -- GROUND-TRUTHED from the game's own data (2026-07-31)
  * ------------------------------------------------------------------------
  * Glyph cells are laid out row-major following a per-font character
- * sequence. There is NO single shared order: an early version of this file
- * assumed one (with a second "variant" for FONT_LOCATION) and it was simply
- * wrong. Reading the decoded atlases cell by cell shows three different
- * orders among just the four fonts examined -- e.g. 'A' lands at slot 29 in
- * FONT_ESTILE, 28 in FONT_LOCATION and 26 in FONT_BIG, and FONT_BIG carries
- * a 'ss' glyph and no '#' where FONT_ESTILE has the reverse.
+ * sequence. There is NO single shared order: 'A' lands at slot 29 in
+ * FONT_ESTILE, 28 in FONT_LOCATION, 26 in FONT_BIG and 0 in
+ * FONT_OPTIONS_BIG.
  *
- * So the charset is an explicit per-font property, not something to derive.
- * The table below covers the fonts whose atlases were actually read; any
- * other font falls back to FONT2D_CHARSET_DEFAULT, which will mis-map it if
- * its order differs -- transcribe its atlas and add a row here rather than
- * assuming. `font2d_load_from_memory()` also accepts an explicit override.
+ * The previous version of this table was EMPIRICALLY DERIVED by reading
+ * decoded atlases cell by cell, and said so: "The DC font loader takes the
+ * charset as a string parameter, and a search of 1ST_READ.BIN turns up
+ * exactly one charset literal [...] so the per-font strings were not
+ * located."
  *
- * These orders are EMPIRICALLY DERIVED, not ground-truthed from the ROM. The
- * DC font loader takes the charset as a string parameter, and a search of
- * 1ST_READ.BIN turns up exactly one charset literal
- * ("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890 .,:%/!?-+_()\\", at 0x124368) whose
- * order matches no atlas examined -- so it belongs to something else and the
- * per-font strings were not located.
+ * They are located now -- not in the ROM, but in the SCRIPTS. `HEADHUNTER.ASB`
+ * registers all eleven shipped fonts through `API[282]`, each call passing the
+ * font name, a 4-int grid descriptor and its charset string. The tables below
+ * are generated verbatim from those registrations, so they are the game's own
+ * declarations rather than anyone's transcription.
  *
- * \x01 is a placeholder for an accented glyph that occupies a real cell but
- * has no ASCII mapping. Keeping them preserves slot numbering for the ASCII
- * glyphs that follow; mapping them properly needs the game's code page,
- * which is not established.
+ * What changed against the hand-derived table, for the record:
+ *
+ *   - All five previously-derived fonts had 'A' in the RIGHT slot. The
+ *     empirical method got the load-bearing alignment right every time.
+ *   - It systematically read the acute accent as a double quote. FONT_ESTILE
+ *     slot 28, FONT_LOCATION slot 14 and FONT_BIG slot 15 are all a real
+ *     accented glyph, not '"'. Understandable -- both are small high marks.
+ *     In FONT_ESTILESMALL the same slot pair was doubly wrong: slot 15 is '#'
+ *     (the old table left it an unmapped placeholder) and slot 16 is the
+ *     accent (the old table had '"'). Its parentheses were right.
+ *   - The derived sets were also truncated, stopping at 'z' or 'Z' where the
+ *     real ones continue into accented lowercase and further punctuation.
+ *   - SIX fonts had no entry at all and silently fell back to FONT_ESTILE:
+ *     FONT_SMALL, FONT_ESTILEOUT, FONT_OPTIONS_BIG, FONT_OPTIONS_SMALL,
+ *     FONT_MESSAGE and COUNTER30. FONT_OPTIONS_BIG is the bad one -- its 'A'
+ *     is at slot 0, so every letter it drew was wrong by 29 cells.
+ *
+ * Only ASCII is mapped (see the loop in font2d_load_from_memory), so \001
+ * stands for any cell whose glyph is outside ASCII. Keeping one \001 per cell
+ * is what preserves slot numbering for the ASCII glyphs after it -- do not
+ * collapse runs of them.
+ *
+ * Regenerate with the API[282] walk in tools/ (see todo.md entry 28) if a
+ * font is ever added; do not hand-edit.
  *
  * There is deliberately NO space glyph in any atlas -- space is a pure
- * advance (see space_advance).
+ * advance (see space_advance). The declarations do list a trailing ' ',
+ * which simply maps to an empty cell and is harmless.
  */
-#define A1  "\x01"
-#define A5  A1 A1 A1 A1 A1
-#define A10 A5 A5
 
-/* FONT_ESTILE / FONT_ESTILESMALL / FONT_MENU family. 'A' at slot 29. */
-static const char FONT2D_CS_ESTILE[] =
-    "1234567890,."               /* 0-11  */
-    "'!`#%()=?/*-"               /* 12-23 */
-    "+;:_\""                     /* 24-28 */
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ" /* 29-54 */
-    A5 A10                       /* 55-69 accented uppercase */
-    "abcdefghijklmnopqrstuvwxyz" /* 70-95 */
-    ;
-
-/* FONT_ESTILESMALL: 9 columns, and an ALL-CAPS atlas -- it has no lowercase
- * glyphs at all, which is why anything mixed-case rendered through it comes
- * out nearly empty. 'A' lands at slot 23. */
-static const char FONT2D_CS_ESTILESMALL[] =
-    "123456789"                  /* 0-8   */
-    "0,.'!`"                     /* 9-14  */
-    A1                           /* 15    currency-like glyph, not ASCII */
-    "\"("                        /* 16-17 */
-    ")?-+:"                      /* 18-22 */
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ" /* 23-48 */
-    ;
-
-/* FONT_MENU: same order as FONT_ESTILE but without the trailing '"', so
- * 'A' lands at slot 28. (Its 11-column grid is unrelated -- column count and
- * charset are independent properties.) */
 static const char FONT2D_CS_MENU[] =
-    "1234567890,."               /* 0-11  */
-    "'!`#%()=?/*-"               /* 12-23 */
-    "+;:_"                       /* 24-27 */
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ" /* 28-53 */
-    A5 A10                       /* 54-68 accented uppercase */
-    "abcdefghijklmnopqrstuvwxyz" /* 69-94 */
-    ;
+    "1234567890,.'!`#%()=\?/*-+;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001abcdefghijklmnopqrstuvwxyz\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001 &\001\001$[]@\001\001\001\001\001\001\001\001\001\001\001\001\001\001";
 
-/* FONT_LOCATION family: '"' sits where FONT_ESTILE has '`', and is not
- * repeated later. 'A' at slot 28. */
-static const char FONT2D_CS_LOCATION[] =
-    "1234567890,."               /* 0-11  */
-    "'!\"#%()=?/*-"              /* 12-23 */
-    "+;:_"                       /* 24-27 */
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ" /* 28-53 */
-    ;
-
-/* FONT_BIG: different punctuation block again -- carries 'ss' (transcribed
- * as a placeholder, it is not ASCII) and no '#', and puts ';' ':' after the
- * brackets rather than before. 'A' at slot 26. */
 static const char FONT2D_CS_BIG[] =
-    "1234567890,."               /* 0-11  */
-    "'!`\"%()?/"                 /* 12-20 */
-    A1                           /* 21    'ss' */
-    "-+;:"                       /* 22-25 */
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ" /* 26-51 */
-    A10 A5                       /* 52-66 accented uppercase */
-    "abcdefghijklmnopqrstuvwxyz" /* 67-92 */
-    ;
+    "1234567890,.'!`\001%()\?/\001-+;:ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001abcdefghijklmnopqrstuvwxyz\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001& ";
 
-#define FONT2D_CHARSET_DEFAULT FONT2D_CS_ESTILE
+static const char FONT2D_CS_ESTILE[] =
+    "1234567890,.'!`#%()=\?/*-+;:_\001ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001abcdefghijklmnopqrstuvwxyz\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001 ";
+
+static const char FONT2D_CS_ESTILESMALL[] =
+    "1234567890,.'!`#\001()\?-+:ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001 ";
+
+static const char FONT2D_CS_SMALL[] =
+    "1234567890,.'!`#%()=\?/*-+;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001abcdefghijklmnopqrstuvwxyz\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001 &\001\001\001\001\001\001\001\001\001\001";
+
+static const char FONT2D_CS_COUNTER30[] =
+    "1234567890: ";
+
+static const char FONT2D_CS_ESTILEOUT[] =
+    "1234567890,.'!`#%()=\?/*-+;:_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz ";
+
+static const char FONT2D_CS_LOCATION[] =
+    "1234567890,.'!`#%()=\?/*-+;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ ";
+
+static const char FONT2D_CS_OPTIONS_BIG[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001.1234567890+-\001\001\001\001\001\001\001 ";
+
+static const char FONT2D_CS_OPTIONS_SMALL[] =
+    "1234567890,.'!`#%()=\?/*+-;:_ABCDEFGHIJKLMNOPQRSTUVWXYZ\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001<>|\001\001\001\001\001\001\001 ";
+
+static const char FONT2D_CS_MESSAGE[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ! ";
 
 static const struct { const char *name; const char *charset; } FONT2D_TABLE[] = {
-    { "FONT_ESTILE",      FONT2D_CS_ESTILE   },
-    { "FONT_ESTILESMALL", FONT2D_CS_ESTILESMALL },
-    { "FONT_MENU",        FONT2D_CS_MENU     },
-    { "FONT_LOCATION",    FONT2D_CS_LOCATION },
-    { "FONT_BIG",         FONT2D_CS_BIG      },
+    { "FONT_ESTILE",        FONT2D_CS_ESTILE        },
+    { "FONT_ESTILESMALL",   FONT2D_CS_ESTILESMALL   },
+    { "FONT_ESTILEOUT",     FONT2D_CS_ESTILEOUT     },
+    { "FONT_MENU",          FONT2D_CS_MENU          },
+    { "FONT_LOCATION",      FONT2D_CS_LOCATION      },
+    { "FONT_BIG",           FONT2D_CS_BIG           },
+    { "FONT_SMALL",         FONT2D_CS_SMALL         },
+    { "FONT_MESSAGE",       FONT2D_CS_MESSAGE       },
+    { "FONT_OPTIONS_BIG",   FONT2D_CS_OPTIONS_BIG   },
+    { "FONT_OPTIONS_SMALL", FONT2D_CS_OPTIONS_SMALL },
+    { "COUNTER30",          FONT2D_CS_COUNTER30     },
     { NULL, NULL }
 };
+
+/* Every shipped font now has a row, so the fallback should never be reached.
+ * It stays for a font this port has not seen (e.g. a level-local one like
+ * LICENCE_A01.ASB's "font_terminator", registered per level rather than in
+ * HEADHUNTER.ASB) -- such a font will mis-map unless its own registration is
+ * wired through. */
+#define FONT2D_CHARSET_DEFAULT FONT2D_CS_ESTILE
 
 /* Match a font by basename, ignoring any directory prefix and extension. */
 static const char *charset_for(const char *name)

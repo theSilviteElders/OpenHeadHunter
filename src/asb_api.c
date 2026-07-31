@@ -3472,16 +3472,71 @@ static void api_093(asb_script_t *s)   /* [ 93] FUN_8c0227ac  get_setting_value_
     asb_push_float(s, 0.0f);
 }
 
-static void api_094(asb_script_t *s)   /* [ 94] FUN_8c022970  vtable_cleanup_dispatch (tentative) */
+static void api_094(asb_script_t *s)   /* [ 94] FUN_8c022970  reload_ahf_archive(path) -- was "vtable_cleanup_dispatch" */
 {
-    /* DC: a generic 4-stage function-pointer/vtable dispatch chain
-     * (PTR_FUN_8c0229b0/b8/bc/c0, gated by a flag at PTR_DAT_8c0229b4),
-     * likely a resource-cleanup or multi-stage callback mechanism —
-     * takes no VM operand at all (only the implicit self-script pointer)
-     * and pushes nothing. Ground-truthed via FUN_8c022970. Correct empty
-     * shape already; the indirect targets aren't statically resolved so
-     * there's nothing concrete to port. */
-    (void)s;
+    /* CORRECTED 2026-07-31, and this one was never a vtable. The old
+     * reading ("a generic 4-stage function-pointer/vtable dispatch
+     * chain", "the indirect targets aren't statically resolved so
+     * there's nothing concrete to port") came entirely from Ghidra not
+     * following five literal-pool loads. They are ordinary constants in
+     * the file; reading them out of 1ST_READ.BIN resolves all five:
+     *
+     *     0x8c0229b0 -> 8c0dc162   the VM's pop_ref helper
+     *     0x8c0229b4 -> 8c14b644   a global gate flag
+     *     0x8c0229b8 -> 8c019370   unload the current archive
+     *     0x8c0229bc -> 8c1247e8   strlen
+     *     0x8c0229c0 -> 8c019148   load an AHF archive
+     *
+     * So the function reads, in full:
+     *
+     *     path = pop_ref(script);
+     *     if (*(int *)0x8c14b644 == 1) {
+     *         unload_current_archive();          // FUN_8c019370
+     *         if (strlen(path) != 0)
+     *             load_ahf_archive(path);        // FUN_8c019148
+     *     }
+     *
+     * `FUN_8c019148` is not a guess: API[229]'s level-change writeup
+     * already ground-truthed it as the archive loader (it strcpys the
+     * path to 0x8c189aec and opens it), and `FUN_8c019370` is its
+     * matching teardown -- both gate on the same `DAT_8c147b6c`. The
+     * flag at 0x8c14b644 is also touched by `FUN_8c0954b4`, API[229]'s
+     * own consumer, so API[94] is the *direct* form of the archive swap
+     * that API[229] reaches indirectly via a pending-name buffer.
+     *
+     * **Behavioural fix, not just a label.** The DC pops a ref; this
+     * stub popped nothing, so it left an operand stranded on the VM
+     * stack -- the same bug class as API[397]. Now popped.
+     *
+     * Corpus: exactly 1 site, `HEADHUNTER.ASB` instruction 4 -- the
+     * fifth instruction of the game's root script -- passing
+     * `AHFDATA\HeadHunter.AHF`, the main archive. That is the game
+     * mounting its own data at boot.
+     *
+     * Worth recording as a near-miss: this argument was flagged by
+     * `tools/api_string_args.py` as a possible over-collection (the
+     * documented API[559] limit), because the decompiled function
+     * appeared to pop nothing. It was a true positive -- the *decompiler*
+     * was wrong, not the tool. When those two disagree, resolve the
+     * pointers before believing either.
+     *
+     * The answer was next door the whole time. **API[95]** below --
+     * FUN_8c0229c4, the very next function in the ROM and the very next
+     * dispatch entry -- was already ground-truthed as `swap_ahf_archive`
+     * and is one of the few APIs this port really implements. It calls
+     * the same FUN_8c019370 + FUN_8c019148 pair, gates on the same
+     * DAT_8c14b644, and carries the verbatim error string
+     * "Failed to open AHFFile". API[94] is its non-restoring form: mount
+     * this archive, no save/restore bracket.
+     *
+     * Not wired, and not for lack of a means -- `game_ahf_swap_to()` is
+     * already exported and called from api_095 just below. The reason is
+     * semantic: API[94] mounts permanently with no restore, and on this
+     * port the archive lifecycle is driven by ahf_manager/game_main, not
+     * by scripts. Mounting HeadHunter.AHF over the level archive from a
+     * single boot-time call site would fight that, so the pop is the
+     * honest stopping point. */
+    asb_pop_ref(s);             /* archive path, e.g. "AHFDATA\HeadHunter.AHF" */
 }
 
 static void api_095(asb_script_t *s)   /* [ 95] swap_ahf_archive(mode, name_ref) -- was mislabeled "set_npc_path" */
@@ -7682,9 +7737,91 @@ static void api_286(asb_script_t *s)   /* [286] FUN_8c026510  draw_number_immedi
     asb_pop_ref(s);
 }
 
-static void api_287(asb_script_t *s)   /* [287] FUN_8c0263c8  register_race_checkpoint(name, b, c, d, e, label) (tentative) */
+static void api_287(asb_script_t *s)   /* [287] FUN_8c0263c8  create_screen_text(font, x, y, colour, frames, text) -- was "register_race_checkpoint" */
 {
-    /* DC: pops 2 refs + 4 ints, forwards to `FUN_8c0e9e74` — now
+    /* CORRECTED 2026-07-31. Not a checkpoint registry: this is the
+     * game's **on-screen text stack**. `CHECKPOINT` and
+     * `MISSED CHECKPOINTS!` are the strings being *displayed*, not the
+     * names of anything being registered -- which is also why one of
+     * them is a sentence ending in an exclamation mark.
+     *
+     * The ROM names the system itself. `FUN_8c0ea65a` pushes a stack
+     * level and panics with the verbatim literal
+     * **"Text stack overflow, increase st..."** (`0x8c13fa70`).
+     *
+     * Argument order, from FUN_8c0263c8's pops forwarded as
+     * FUN_8c0e9e74(ref2, i4, i3, i2, i1, ref1, 0) -- scripts push
+     * `font, x, y, colour, frames, text`. Record layout (stride 0xb8),
+     * in a **4-bank x 64-slot** table at 0x8c2d42dc, bank index
+     * `DAT_8c151e68`, bank stride 0x2e00 (= 64 * 0xb8 exactly):
+     *
+     *     +0x00  active flag (1 = slot in use)
+     *     +0x04  x                     80 / 170 in the corpus
+     *     +0x08  y                     230
+     *     +0x0c  colour (ARGB)         -1 at both sites
+     *     +0x10  lifetime in FRAMES    60
+     *     +0x14  font name  (0x20 b)   'FONT_OPTIONS_BIG'
+     *     +0x34  text       (0x80 b)   'CHECKPOINT' / 'MISSED CHECKPOINTS!'
+     *     +0xb4  renderer selector     always 0 from this API
+     *
+     * None of that rests on inference from the two script sites alone:
+     * FUN_8c0e9e74 has **ten other callers inside the ROM**, all passing
+     * the same shape with literals that name every field. E.g.
+     * FUN_8c04fb24:
+     *
+     *     FUN_8c0e9e74("DebugFont", 0x28, 200, 0xffffffff, 0x1e,
+     *                  "ITEM_ADDED", 0);
+     *
+     * -- a font name, x, y, **0xffffffff** (white, at every one of the
+     * ten sites, which is what settles `+0x0c` as a colour rather than
+     * some attribute word), **0x1e = 30 frames** for a pickup toast, and
+     * a displayed message string exactly parallel to
+     * 'MISSED CHECKPOINTS!'. The engine uses its own text stack for
+     * debug and HUD messages through the same entry point.
+     *
+     * `+0x10` is the field the old writeup guessed at ("plausibly
+     * position/radius/order"). The per-frame drawer `FUN_8c0e9fe0`
+     * settles it: for every active slot it draws
+     * `(font, x, y, colour, text)` via `FUN_8c0e8460` (or `FUN_8c0e9168`
+     * when `+0xb4` is non-zero), then **decrements `+0x10` and clears
+     * the active flag when it reaches 0**. So it is a countdown, and 60
+     * frames is exactly the right dwell for a transient "MISSED
+     * CHECKPOINTS!" banner. A value <= 0 never expires.
+     *
+     * Stack discipline: `FUN_8c0ea6fc` resets all 4 banks,
+     * `FUN_8c0ea65a` pushes a level (max index 3). Both clear only the
+     * **first 8** slots of a bank while the allocator and the drawer
+     * both walk all **64** -- an inconsistency in the original game, not
+     * a transcription error here. Harmless in practice because the
+     * frame countdown frees slots anyway.
+     *
+     * Corpus: 8 sites, all in the bike-licence scripts
+     * (LICENCE_A01/AA01/B01/C01), 2 per script, identical arguments
+     * apart from x. So the connection to
+     * [[project_bike_race_checkpoints]] is real, but incidental -- those
+     * scripts are simply the only ones that put text on screen this way.
+     *
+     * **IMPLEMENTED** (2026-07-31) via `ui_text_push_screen_text()`:
+     * `src/font2d.c` already renders the game's own PVR atlases and
+     * `src/ui_text.c` already owns a per-frame overlay hook, so the
+     * whole record -- font, position, colour, frame countdown, string --
+     * maps onto machinery that existed. The port keeps the 64 slots but
+     * not the DC's 4 banks: nothing reachable here pushes a bank level.
+     *
+     * One prerequisite had to be fixed first. `FONT_OPTIONS_BIG` was not
+     * in font2d.c's charset table and fell back to FONT_ESTILE's order,
+     * which puts 'A' at slot 29 -- but FONT_OPTIONS_BIG is an all-caps
+     * atlas with 'A' at slot **0**, so every letter would have been
+     * wrong by 29 cells. The real charsets turned out to be in the game's
+     * own data all along: `HEADHUNTER.ASB` registers all eleven shipped
+     * fonts through `API[282]`, charset string included. font2d.c's table
+     * is now generated from those registrations. See todo.md entry 28.
+     *
+     * Ground-truthed via FUN_8c0263c8/FUN_8c0e9e74/FUN_8c0e9fe0/
+     * FUN_8c0e8460/FUN_8c0ea65a/FUN_8c0ea6fc. Original trace, kept for
+     * the allocator detail:
+     *
+     * DC: pops 2 refs + 4 ints, forwards to `FUN_8c0e9e74` — now
      * traced: a slot allocator over a per-level-bank table (bank index
      * `DAT_8c151e68`, 64 slots/bank, 0xb8-byte stride), which on the
      * first free slot sets an active flag, stores the 4 int fields at
@@ -7703,9 +7840,17 @@ static void api_287(asb_script_t *s)   /* [287] FUN_8c0263c8  register_race_chec
      * Ground-truthed via FUN_8c0263c8/FUN_8c0e9e74. No such registry
      * exists on this port, so pop the correct shape (previous stub
      * already did this correctly — label-only fix). */
-    asb_pop_ref(s);
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
-    asb_pop_ref(s);
+    const char *text = asb_pop_str(s);              /* -> +0x34 */
+    int frames       = asb_pop_int(s);              /* -> +0x10 */
+    int colour       = asb_pop_int(s);              /* -> +0x0c */
+    int y            = asb_pop_int(s);              /* -> +0x08 */
+    int x            = asb_pop_int(s);              /* -> +0x04 */
+    const char *font = asb_pop_str(s);              /* -> +0x14 */
+
+    /* Same lazy bring-up the other text APIs use -- the overlay hook and the
+     * font atlases are only loaded once something actually asks for text. */
+    asb_ensure_ui_text();
+    ui_text_push_screen_text(font, x, y, (unsigned int)colour, frames, text);
 }
 
 static void api_288(asb_script_t *s)   /* [288] FUN_8c026488  register_numbered_ui_label(x, y, type, flag, id, label) -- was mislabeled "register_race_checkpoint_numbered" */

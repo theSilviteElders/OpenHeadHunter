@@ -3826,3 +3826,188 @@ build clean, smoke test clean, so no sweep.
 `API[287]` (`FONT_OPTIONS_BIG` + checkpoint HUD strings) and `API[94]`
 (`AHFDATA\HeadHunter.AHF`, 1 site, needs disassembly — the ROM function dispatches through
 unresolved function pointers).
+
+---
+
+## 2026-07-31 (27) — the last two parked leads: a text stack and an archive mount
+
+Closes the two items entry (24) parked and entry (26) still listed as open. Both turned out to be
+mislabeled, and in both cases **the correct identification was sitting next to the wrong one**.
+
+### `API[287]`: "register_race_checkpoint" -> `create_screen_text(font, x, y, colour, frames, text)`
+
+Not a checkpoint registry. `CHECKPOINT` and `MISSED CHECKPOINTS!` are the strings being *displayed* —
+which is also why one of them is a sentence ending in an exclamation mark. The ROM names the
+subsystem itself: `FUN_8c0ea65a` panics with the verbatim literal **"Text stack overflow, increase
+st..."** (`0x8c13fa70`).
+
+Argument order, from the wrapper's pops forwarded as `FUN_8c0e9e74(ref2, i4, i3, i2, i1, ref1, 0)`:
+scripts push `font, x, y, colour, frames, text`. Record layout (0xb8 stride) in a **4-bank × 64-slot**
+table at `0x8c2d42dc`, bank index `DAT_8c151e68`, bank stride `0x2e00` (= 64 × 0xb8 exactly):
+
+| off | field | corpus |
+|---|---|---|
+| `+0x00` | active flag | 1 |
+| `+0x04` | x | 80 / 170 |
+| `+0x08` | y | 230 |
+| `+0x0c` | colour (ARGB) | -1 |
+| `+0x10` | **lifetime in frames** | 60 |
+| `+0x14` | font name (0x20 b) | `FONT_OPTIONS_BIG` |
+| `+0x34` | text (0x80 b) | `CHECKPOINT` / `MISSED CHECKPOINTS!` |
+| `+0xb4` | renderer selector | always 0 here |
+
+`+0x10` is exactly the field the old writeup guessed at ("plausibly position/radius/order"). The
+per-frame drawer `FUN_8c0e9fe0` settles it: for each active slot it draws `(font, x, y, colour, text)`
+via `FUN_8c0e8460` (or `FUN_8c0e9168` when `+0xb4` is set), then **decrements `+0x10` and clears the
+active flag at 0**. A countdown — and 60 frames is the right dwell for a transient banner. `<= 0`
+never expires.
+
+And none of this rests on inference from the two script sites. `FUN_8c0e9e74` has **ten other
+callers inside the ROM**, all passing the same shape with literals that name every field —
+e.g. `FUN_8c04fb24`:
+
+    FUN_8c0e9e74("DebugFont", 0x28, 200, 0xffffffff, 0x1e, "ITEM_ADDED", 0);
+
+a font name, x, y, **`0xffffffff`** (white — at every one of the ten sites, which is what settles
+`+0x0c` as a colour rather than some attribute word), **`0x1e` = 30 frames** for a pickup toast, and
+a displayed message string exactly parallel to `MISSED CHECKPOINTS!`. The engine drives its own debug
+and HUD messages through the same entry point the scripts use. That is independent corroboration of
+all six fields, not a second reading of the same evidence.
+
+Observation, not a transcription slip: `FUN_8c0ea6fc` (reset all 4 banks) and `FUN_8c0ea65a` (push a
+level, max index 3) each clear only the **first 8** slots of a bank, while the allocator and the
+drawer both walk all **64**. An inconsistency in the original game, harmless because the frame
+countdown frees slots anyway.
+
+The link to [[project_bike_race_checkpoints]] is real but incidental: all 8 sites are in
+`LICENCE_A01`/`AA01`/`B01`/`C01` simply because those are the only scripts that put text on screen
+this way.
+
+**This one is implementable.** `src/font2d.c` already renders the game's own PVR font atlases and
+`src/ui_text.c` already owns a per-frame overlay hook, so the whole record — font, position, colour,
+frame countdown, string — maps onto machinery that exists. Left unwired here to keep this an
+evidence-only change; recorded as the strongest wiring candidate currently on the list.
+
+### `API[94]`: "vtable_cleanup_dispatch" -> `reload_ahf_archive(path)`
+
+There was never a vtable. The old reading ("the indirect targets aren't statically resolved so
+there's nothing concrete to port") came entirely from Ghidra not following five literal-pool loads.
+They are ordinary constants in the file; reading them out of `1ST_READ.BIN` resolves all five:
+
+    0x8c0229b0 -> 8c0dc162   the VM's pop_ref helper
+    0x8c0229b4 -> 8c14b644   a global gate flag
+    0x8c0229b8 -> 8c019370   unload the current archive
+    0x8c0229bc -> 8c1247e8   strlen
+    0x8c0229c0 -> 8c019148   load an AHF archive
+
+which makes the body:
+
+    path = pop_ref(script);
+    if (*(int *)0x8c14b644 == 1) {
+        unload_current_archive();
+        if (strlen(path) != 0) load_ahf_archive(path);
+    }
+
+**A behavioural fix, not just a label**: the DC pops a ref and this stub popped nothing, leaving an
+operand stranded on the VM stack — the same bug class as `API[397]`. Now popped. One corpus site:
+`HEADHUNTER.ASB` instruction 4, the fifth instruction of the game's root script, passing
+`AHFDATA\HeadHunter.AHF`. The game mounting its own data at boot.
+
+Not wired, and not for lack of a means — `game_ahf_swap_to()` is already exported and called from
+`api_095` just below. The reason is semantic: `API[94]` mounts permanently with no restore bracket,
+and on this port the archive lifecycle belongs to `ahf_manager`/`game_main`, not to scripts.
+
+### Two method notes
+
+**The tool was right and the decompiler was wrong.** `api_string_args.py` reported a string argument
+for `API[94]`; the decompiled function appeared to pop nothing, which is exactly the documented
+`API[559]` over-collection signature. It was a true positive. When the corpus and the decompiler
+disagree, resolve the pointers before believing either — a literal-pool read is cheap and decisive.
+
+**Twice in one day, the answer was adjacent to the question.** `API[107]` (entry 25) was three pages
+from `API[24]`, which already documented its table. `API[94]` is the *immediate* neighbour of
+`API[95]` — next function in the ROM, next dispatch entry — which was already ground-truthed as
+`swap_ahf_archive`, is one of the few APIs this port really implements, calls the same
+`FUN_8c019370` + `FUN_8c019148` pair, gates on the same `DAT_8c14b644`, and carries the verbatim
+string `"Failed to open AHFFile"`. Worth making a habit of: **before tracing a handler, read its
+neighbours in the dispatch table.** Adjacent indices are adjacent ROM functions, and related APIs
+cluster.
+
+Verified with a full regression sweep (`api_094`'s pop is a real behavioural change), build clean.
+
+---
+
+## 2026-07-31 (28) — API[287] WIRED, and the font charsets were in the game's data all along
+
+Entry (27) identified `API[287]` as `create_screen_text` and noted it was implementable. This is that
+implementation — and the prerequisite it turned up, which is the more valuable half.
+
+### The blocker: `FONT_OPTIONS_BIG` had no charset
+
+`src/font2d.c` maps a character to an atlas cell through a per-font charset string. Its table covered
+**five** fonts, hand-transcribed by reading decoded atlases cell by cell, and everything else fell
+back to `FONT_ESTILE`'s order. `FONT_OPTIONS_BIG` — the only font `API[287]` ever asks for — was not
+in the table, and its `'A'` is at slot **0** where `FONT_ESTILE`'s is at **29**. Every letter would
+have been wrong by 29 cells.
+
+The file's own header comment stated the gap precisely: *"The DC font loader takes the charset as a
+string parameter, and a search of `1ST_READ.BIN` turns up exactly one charset literal [...] so the
+per-font strings were not located."*
+
+**They were never in the ROM. They are in the scripts.** `HEADHUNTER.ASB` registers all eleven
+shipped fonts through `API[282]`, each call passing the font name, a 4-int grid descriptor and the
+charset string. `font2d.c`'s table is now generated verbatim from those registrations.
+
+### What that changed
+
+| | |
+|---|---|
+| **'A' slot, all 5 derived fonts** | **agreed exactly** — the empirical method got the load-bearing alignment right every time |
+| acute accent read as `"` | `FONT_ESTILE` slot 28, `FONT_LOCATION` slot 14, `FONT_BIG` slot 15 |
+| `FONT_ESTILESMALL` slots 15/16 | real: `#` and the accent; old table: unmapped placeholder and `"` |
+| truncation | derived sets stopped at `z`/`Z`; the real ones continue into accented lowercase |
+| **six fonts had no row at all** | `FONT_SMALL`, `FONT_ESTILEOUT`, `FONT_OPTIONS_BIG`, `FONT_OPTIONS_SMALL`, `FONT_MESSAGE`, `COUNTER30` |
+
+A free cross-validation fell out of it. `API[282]`'s 4 ints turn out to be **[cols, rows, cell_w,
+cell_h]**: the registration for `Font_Options_Big` reads `[7, 9, 35, 28]`, and font2d's own
+independent atlas analysis prints `cell 35x28, 7 cols`. Same for `Font_Estile`: declared
+`[12, 11, 21, 20]`, measured `cell 21x20, 12 cols`. The empirical grid detection is confirmed by the
+game's own numbers at every value.
+
+### The implementation
+
+`ui_text_push_screen_text()` in `src/ui_text.c`: 64 slots, each holding font name, position, ARGB,
+frame countdown and string; drawn from the existing per-frame overlay hook; retired on the same rule
+as `FUN_8c0e9fe0` (count down only while strictly positive, clear at zero, `<= 0` = permanent). DC
+coordinates are 640x480 and are scaled to the display region. Fonts are cached by name, with failed
+loads remembered so a missing atlas is not retried every frame.
+
+The DC's 4-bank stack is deliberately **not** mirrored: nothing reachable here pushes a bank level
+(the DC does it from ROM code, not through any API in the 619-entry table), so a bank index would
+always read 0. Noted rather than faked.
+
+### Verified visually, not just by wiring
+
+Ran the real binary under GL with a temporary env-gated push, captured a frame through the existing
+`SIGUSR1` screenshot hook, and read it back: **"MISSED CHECKPOINTS" and "CHECKPOINT" render correctly
+in the real `FONT_OPTIONS_BIG` atlas.** With the old fallback charset this would have been visible
+garbage, so the screenshot tests exactly the thing that could have been wrong. Temporary test code
+removed afterwards (`grep` confirms zero occurrences).
+
+One faithful oddity: the `!` in `MISSED CHECKPOINTS!` does **not** draw, because
+`FONT_OPTIONS_BIG`'s own declared charset contains no exclamation mark (`FONT_MESSAGE` does). The
+game ships a string with a glyph its chosen font cannot render. Reproduced rather than papered over.
+
+### Honest limitation
+
+`API[287]`'s only call sites are in `LICENCE_A01/AA01/B01/C01.ASB`, and those archives are **not in
+`game_main.c`'s hardcoded `g_ahf_list`** — so in normal use this path never fires on this port. The
+wiring is correct and proven, but it is currently reachable only by a script the port does not load.
+Adding the LICENCE archives to that list would fix it; `game_main.c` carries uncommitted user work
+and was not touched.
+
+### Follow-up worth having
+
+`API[282]` itself is still a stub. Wiring it would let fonts self-register at runtime with their own
+charsets instead of relying on a generated table — which would also cover level-local fonts like
+`LICENCE_A01.ASB`'s `font_terminator`, the one font not declared in `HEADHUNTER.ASB`.

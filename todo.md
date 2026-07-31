@@ -3124,3 +3124,49 @@ wording is now "unresolved", and the genuinely bad cases (model unresolved, spaw
 their own separate lines that *are* deliberately worded to trip the filter. Worth remembering
 when adding any new per-frame or per-level log line: the sweep's error filter is a plain word
 match, so a routine informational line can quietly manufacture a regression signal.
+
+---
+
+## 2026-07-31 (18) — `spawn_object` now spawns the model, not a placeholder
+
+Entry (17) resolved the object-TYPE index space and then deliberately stopped: "wiring them
+would turn 337 call sites' invisible placeholder objects into real models [...] It is the next
+thing to do, not a rider on the DYNO work." Done here, as its own change.
+
+### The missing conversion step
+
+Both ends were already present, which is why (17) could stop where it did: `API[49]` registers a
+resolved asset and returns a handle, `API[14]` pops that same handle. What was missing is that
+they speak different path languages. `API[49]` stores a **filesystem** path
+(`assets/S27_HQ_3/OBJECT/CRATE/CRATESMALL.AOB`, built by `asb_resolve_named()` walking the asset
+tree), while every loader in this port reads through the mounted archive — `aob_load()` does
+`game_ahf_find_entry()` and nothing else.
+
+`asb_named_res_ahf()` rebuilds the archive-relative form from the script's own `(dir, name)`
+pair (`OBJECT\<dir>\<name>.AOB`) and keeps it only when `game_ahf_find_entry()` confirms the
+entry. That is the same resolution `agd_loader.c`'s `dyno_resolve_model()` already uses for DYNO
+records, so the two spawn paths now agree on how a name becomes an asset.
+
+### Why the fallback is real, not decorative
+
+A handle resolves to no model whenever API[49] has not run yet, the pair names something that is
+not a model (a texture, an `.ACT`), or the asset is not in the archive currently mounted. In all
+three cases `api_014` allocates the same placeholder object it always did, so **no call site
+loses a handle it used to receive** — the change is strictly additive.
+
+### Measured
+
+gdb breakpoint on the spawn, per archive:
+
+```
+ANGELA_F1   type 2 -> OBJECT\Dummy\ActionObject.AOB      x2
+            type 3 -> <none>                             (falls back)
+S27_HQ_3    type 5 -> OBJECT\Misc_Items\DSO_X-mustCan.AOB x10
+            type 6 -> OBJECT\Dummy\ActionObject.AOB
+            type 7 -> OBJECT\Crate\CrateWoodHigh.AOB
+            type 8 -> OBJECT\Crate\CrateSmall.AOB
+            type 3 -> <none>
+```
+
+Cans and crates: the props a level script spawns. The `<none>` rows are the fallback doing its
+job rather than a gap.

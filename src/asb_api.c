@@ -568,13 +568,42 @@ static int asb_asset_path(const char *dir, const char *name,
 typedef struct {
     char path[512];   /* resolved on-disk path                        */
     char name[128];   /* the script's own name argument, for logging  */
+    char ahf[256];    /* the same asset as an ARCHIVE path, or empty  */
     int  slot;        /* API[50]'s role argument, -1 for API[49]      */
 } AsbNamedRes;
 
 static AsbNamedRes g_named_res[ASB_NAMED_RES_MAX];
 static int         g_named_res_count = 0;
 
-static int asb_named_res_register(const char *path, const char *name, int slot)
+/* The on-disk path this cache stores is a filesystem path
+ * (assets/<ARCHIVE>/OBJECT/<dir>/<name>.AOB) but every loader in this port
+ * reads through the mounted archive instead (aob_load -> game_ahf_find_entry),
+ * so a model can only be spawned from an archive-relative path. Rebuild that
+ * from the (dir, name) pair the script gave, exactly the way agd_loader.c's
+ * dyno_resolve_model() does for DYNO records, and keep it only if the entry
+ * really exists. Empty means "no model behind this handle". */
+static void asb_named_res_ahf_build(const char *dir, const char *name,
+                                    char *out, size_t out_size)
+{
+    out[0] = '\0';
+    if (!dir || !name || !name[0]) return;
+
+    char rel[200];
+    size_t dlen = strlen(dir);
+    /* Scripts write the directory with its trailing separator ("Jack\"). */
+    while (dlen && (dir[dlen - 1] == '\\' || dir[dlen - 1] == '/')) dlen--;
+    if (dlen >= sizeof(rel)) return;
+    if (dlen) snprintf(rel, sizeof(rel), "%.*s\\%s", (int)dlen, dir, name);
+    else      snprintf(rel, sizeof(rel), "%s", name);
+
+    snprintf(out, out_size, "OBJECT\\%s.AOB", rel);
+    for (char *p = out; *p; p++) if (*p == '/') *p = '\\';
+    if (game_ahf_find_entry(out)) return;
+    out[0] = '\0';
+}
+
+static int asb_named_res_register(const char *path, const char *dir,
+                                  const char *name, int slot)
 {
     for (int i = 0; i < g_named_res_count; i++)
         if (strcmp(g_named_res[i].path, path) == 0) {
@@ -585,6 +614,7 @@ static int asb_named_res_register(const char *path, const char *name, int slot)
     AsbNamedRes *r = &g_named_res[g_named_res_count];
     snprintf(r->path, sizeof(r->path), "%s", path);
     snprintf(r->name, sizeof(r->name), "%s", name ? name : "");
+    asb_named_res_ahf_build(dir, name, r->ahf, sizeof(r->ahf));
     r->slot = slot;
     if (g_named_res_count < 12)
         fprintf(stderr, "[asb] named_res[%d] role=%d <- %s\n",
@@ -596,6 +626,15 @@ const char *asb_named_res_path(int handle)
 {
     if (handle <= 0 || handle > g_named_res_count) return NULL;
     return g_named_res[handle - 1].path;
+}
+
+/* Archive path for a handle, or NULL when the handle names something that is
+ * not a loadable model (a texture, an .ACT, an unresolved pair). */
+static const char *asb_named_res_ahf(int handle)
+{
+    if (handle <= 0 || handle > g_named_res_count) return NULL;
+    const char *p = g_named_res[handle - 1].ahf;
+    return p[0] ? p : NULL;
 }
 
 void asb_named_res_reset(void)
@@ -1588,16 +1627,29 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z
      * function, already implemented here, already returning an index into
      * this port's equivalent cache. `asb_named_res_path(type_id)` therefore
      * already resolves the asset path for the handle a script passes here.
-     * Connecting the two would give all 337 sites a real model; it is not
-     * done in the same change set that introduced the DYNO spawn, because
-     * it is a wide blast radius over 337 currently-harmless placeholders.
      * See todo.md entry "2026-07-31 (17)".
      *
-     * What *is* implemented: allocate a real, distinct GameObject slot at
-     * the given position (closing the player-aliasing bug) with no AOB
-     * model bound, so it renders/updates as a safe no-op placeholder but is
-     * still a valid, independent handle for subsequent script API calls
-     * (link_script, kill_object, get/set_obj_state, ...).
+     * **2026-07-31, follow-up: the two ends are now connected.** A type
+     * handle that names a real `.AOB` in the mounted archive spawns that
+     * model; anything else keeps the placeholder below. The conversion step
+     * is `asb_named_res_ahf()`: API[49] stores a *filesystem* path, while
+     * every loader here reads through the archive (`aob_load` ->
+     * `game_ahf_find_entry`), so the archive-relative path is rebuilt from
+     * the script's own (dir, name) pair and kept only if the entry exists --
+     * the same resolution `agd_loader.c`'s DYNO spawn uses.
+     *
+     * The fallback is not a formality: this depends on API[49] having run
+     * first, the handle naming a model rather than a texture or an `.ACT`,
+     * and the asset living in the archive currently mounted. When any of
+     * those does not hold the object is still allocated exactly as before,
+     * so no call site loses a handle it used to get.
+     *
+     * What was already implemented, and still is when no model resolves:
+     * allocate a real, distinct GameObject slot at the given position
+     * (closing the player-aliasing bug) with no AOB model bound, so it
+     * renders/updates as a safe no-op placeholder but is still a valid,
+     * independent handle for subsequent script API calls (link_script,
+     * get/set_obj_state, ...).
      *
      * Float push/pop order confirmed x,(y=height),z: cross-checked 307
      * literal-constant call sites, 94% have the middle of the 3 pushed
@@ -1609,15 +1661,29 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z
     float y     = asb_pop_float(s);
     float x     = asb_pop_float(s);
     int type_id = asb_pop_int(s);
-    (void)flag_a; (void)flag_b; (void)type_id;
+    (void)flag_a; (void)flag_b;
 
     ObjectManager *mgr = objman_get_global();
-    GameObject *obj = objman_alloc(mgr);
+    const char *model = asb_named_res_ahf(type_id);
+    GameObject *obj = model
+        ? objman_create_from_aob(mgr, model, x, y, z, 1.0f)
+        : objman_alloc(mgr);
     if (!obj) {
         asb_push_int(s, -1);
         return;
     }
-    obj_set_pos(obj, x, y, z);
+    if (!model) {
+        obj_set_pos(obj, x, y, z);
+    } else {
+        /* Same correction agd_loader.c's DYNO spawn makes, for the same
+         * reason: objman_create_from_aob() auto-plays clip 0 of any
+         * same-named .AOA, which is a port-side convenience and not
+         * something the DC's constructor does. A script-spawned prop's clip
+         * is its *reaction* -- the observed types here are crates and cans
+         * -- so it is loaded but left stopped for a script to trigger. */
+        obj->anim_playing = 0;
+        obj->anim_time    = 0.0f;
+    }
     asb_push_int(s, mgr->count - 1);
 }
 
@@ -2440,7 +2506,7 @@ static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330  resolve_resource_h
         asb_push_int(s, 0);
         return;
     }
-    asb_push_int(s, asb_named_res_register(path, name, -1));
+    asb_push_int(s, asb_named_res_register(path, dir, name, -1));
 }
 
 static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370  load_named_resource */
@@ -2486,7 +2552,7 @@ static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370  load_named_resourc
         }
         return;
     }
-    asb_named_res_register(path, name, role);
+    asb_named_res_register(path, dir, name, role);
 }
 
 static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0  set_object_type_subrecord_flags_0x1020 (tentative) */

@@ -6123,23 +6123,68 @@ static void api_220(asb_script_t *s)   /* [220] FUN_8c024ea4  load_collision_tre
      * port's own `.ACT` collision system (`src/act_loader.c`) loads
      * collision data through its own dedicated pipeline, not this ASB
      * path, so pop the 2 values to keep the stack balanced (previous
-     * stub already did this correctly -- label-only fix). */
+     * stub already did this correctly -- label-only fix).
+     *
+     * **Refined 2026-07-31 (todo.md entry 22)**: this is not "the
+     * primary" tree of a primary/secondary pair -- see API[221] for
+     * the three-layer picture. Its name argument is `"<Level>_dec"`
+     * (52 of 66 sites; 52 matching `*_DEC.ACT` files exist on disk,
+     * an exact match), and the other **14 sites pass an empty string
+     * for both arguments**, i.e. deliberately load nothing.
+     *
+     * Those 14 are exactly `LICENCE_{A,AA,B,C}01`, `S{14,21,26,31,36,
+     * 47,52}_FA` and `S{36,47,52}_BA` -- **every one a mode-6 level**
+     * (the motorbike mode, API[224]), and specifically the pure riding
+     * levels; the 7 mode-6 levels that DO load a `_dec` layer are the
+     * `*_AP_OUT` ones. So the `_dec` layer is absent precisely where
+     * the player never leaves the bike.
+     *
+     * That correlation is exact but it is **only a correlation** --
+     * "_dec is the on-foot/walkable collision layer" is a hypothesis,
+     * not a result, and is deliberately not asserted here. Against it:
+     * `DAT_8c148ce0` has 31 readers, more than `_col`'s 17, which is
+     * a lot for a supplementary layer. Naming it needs a consumer
+     * traced, not another correlation. */
     asb_pop_ref(s); asb_pop_ref(s);
 }
 
-static void api_221(asb_script_t *s)   /* [221] FUN_8c024f18  load_collision_tree_secondary */
+static void api_221(asb_script_t *s)   /* [221] FUN_8c024f18  load_camera_collision -- was "load_collision_tree_secondary" */
 {
     /* DC: identical to API[220] above (same FUN_8c043124 `.ACT`
      * collision-tree loader), but stores the result into
-     * `DAT_8c148ce4` -- a 2nd, parallel collision-tree handle distinct
-     * from `API[220]`'s `DAT_8c148ce0` (exact purpose of the 2nd tree
-     * -- a different named file? a secondary/coarser LOD tree? --
-     * not individually confirmed). 66 real corpus call sites across
-     * 66 different scripts (1:1, matching API[220]'s own count,
-     * consistent with both being called together per level). Ground-
-     * truthed via FUN_8c024f18/FUN_8c043124; see API[220] above for
-     * the shared loader writeup. Same port-side note as API[220]
-     * applies, so pop shape was already correct (label-only fix). */
+     * `DAT_8c148ce4`. 66 real corpus call sites across 66 different
+     * scripts (1:1, matching API[220]'s own count, consistent with
+     * both being called together per level). Ground-truthed via
+     * FUN_8c024f18/FUN_8c043124; see API[220] above for the shared
+     * loader writeup.
+     *
+     * **RESOLVED 2026-07-31 (todo.md entry 22)** -- this comment used
+     * to say the purpose of the 2nd tree was "not individually
+     * confirmed". It is the **camera-collision** mesh, on two
+     * independent axes:
+     *
+     * 1. The name argument is `"<Level>_cam"` at **66 of 66** call
+     *    sites, with no exceptions -- e.g. `E1_Angela_Indoor_cam`,
+     *    `FactoryArea_cam`, `LEILA_OFF_cam`. On disk these are real
+     *    files: 55 `*_CAM.ACT` under each level's `COLLISIONS/`
+     *    folder, and they are substantial (`FACTORYAREA_CAM.ACT` is
+     *    401 KB against `_COL.ACT`'s 600 KB), i.e. their own geometry
+     *    rather than a marker.
+     * 2. `DAT_8c148ce4`'s consumers are camera code -- FUN_8c0339e4
+     *    and FUN_8c035c08, in the same 0x8c033xxx-0x8c035xxx range as
+     *    the already-traced camera-slot machinery (FUN_8c0335a6 =
+     *    API[132]'s parameter setter, FUN_8c03550c = the mode setter).
+     *
+     * So the three sibling loaders are not "resource / primary tree /
+     * secondary tree" but three distinct-purpose collision layers,
+     * each into its own global:
+     *
+     *   API[218] "<Level>_col" -> DAT_8c148cb8   world collision
+     *   API[220] "<Level>_dec" -> DAT_8c148ce0   see API[220]
+     *   API[221] "<Level>_cam" -> DAT_8c148ce4   camera collision
+     *
+     * Same port-side note as API[220] applies, so pop shape was
+     * already correct (label-only fix). */
     asb_pop_ref(s); asb_pop_ref(s);
 }
 

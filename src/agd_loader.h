@@ -80,12 +80,49 @@ typedef struct {
 } AgdLoatPoint;
 
 typedef struct {
+    /* "<Dir>\<Base>", e.g. "Mall\DSO_Stain01" -- the DC splits it on the last
+     * '\' (FUN_8c0c0d4c searches for byte 0x5c) and builds "Object\<Dir>\<Base>".
+     * Every one of the 610 real records across the 54 shipped .AGD files has
+     * exactly that two-component shape, and the resulting path exists in the
+     * matching archive (OBJECT\MALL\DSO_STAIN01.AOB, ...). The name is stored
+     * once per *group* in the file and shared by that group's instances; this
+     * parser copies it into every instance. */
     char    *object_name;
     uint16_t id;
+    /* Record +0x02. A **flags byte**, not a scalar -- ground truth is
+     * FUN_8c056798, which walks the whole runtime registry and, for every
+     * record with `field1 & 2`, appends the level script to that object's
+     * linked-script array and stamps 0x35 into obj+0x1ea. That is byte-for-byte
+     * what API[15]/link_script does. Corpus distribution across all 610 records
+     * is 0/1/2/3 only, consistent with two flag bits and nothing else; the
+     * bit-1 records are the interactive ones (Dummy\ActionObject, LEILA\Checkpoint,
+     * Manhole_lid, Dispenser, DISMOUNT_*), the bit-1-clear ones the inert props
+     * (DSO_* scenery, PALM, GATEBOM_BA).
+     *
+     * NOT acted on by this port: the DC performs that link from level-init
+     * (FUN_8c095274), not from the AGD load, so which script gets linked is a
+     * separate question from who parses the table. See agd_dyno_spawn_all().
+     *
+     * **Bit 0 is the instance's initial visibility**, and this port does act on
+     * it. FUN_8c056770 runs on every record straight after the spawn and does
+     * `*(byte *)(record->object + 3) = record->flags & 1` -- obj+3 being the
+     * visibility byte API[21]/API[22] toggle. The data agrees: the bit-0-clear
+     * records are exactly the markers (`AngelasPlace\Dummy`, `Factoryarea\Dummy`,
+     * `Dummy\ActionObject`), never a real prop. The two bits together account for
+     * all four values the byte takes across the 610 shipped records. */
     uint8_t  field1;
     float    pos[3];
-    float    rot[3];   /* CONFIRMED rotation (radians) via real samples containing exact -pi
-                           and small nonzero values, not a second position vector */
+    /* Rotation, in RADIANS on disk. Originally inferred from real samples holding
+     * exact -pi; now confirmed from the loader itself, which is stronger than a
+     * sample argument: FUN_8c0c1de8 reads the triple and immediately calls
+     * FUN_8c0a79e4 (a scale-vec3-by-scalar helper) with the float literal at
+     * 0x8c0c1fec -- byte value 0x42652ee1, i.e. **57.29578 = 180/pi**. A file
+     * field that is multiplied by 180/pi at load time is radians being converted
+     * to degrees, and nothing else. So the engine's own in-memory rotation unit
+     * is degrees; this port keeps radians (GameObject.rot), so the on-disk values
+     * are used as-is. What is NOT verified either way is whether the port's
+     * obj_set_rot() euler order matches the DC's. */
+    float    rot[3];
 } AgdDynoInstance;
 
 /* One CAMS record: 30 x 4 bytes, in the order FUN_8c0c2006 reads them.
@@ -155,5 +192,54 @@ int  agd_load(AgdFile *file, const uint8_t *data, size_t size);
 int  agd_load_file(AgdFile *file, const char *path);
 
 void agd_free(AgdFile *file);
+
+/* ------------------------------------------------------------------ */
+/* DYNO runtime registry                                              */
+/* ------------------------------------------------------------------ */
+/* The DC keeps the parsed DYNO table alive for the whole room as an array of
+ * 0xc-byte records between `DAT_8c14b0ac` (base) and `_DAT_8c23556c` (end):
+ *
+ *      +0x00  u16  id          straight from the file
+ *      +0x02  u8   flags       straight from the file (see field1 above)
+ *      +0x04  ptr  object      filled in when the instance is spawned
+ *      +0x08  u8   first_of_group   1 for the first instance under each name
+ *
+ * Allocated and filled by FUN_8c0c1de8 (the DYNO sub-parser), completed by
+ * FUN_8c0c0d4c's third spawn loop (which writes +0x04), reset to empty by
+ * FUN_8c094e6c on level teardown, and read back by exactly three lookups:
+ *
+ *      FUN_8c0567f8   id     -> object     (behind API[28])
+ *      FUN_8c0568d8   object -> id         (behind API[31])
+ *      FUN_8c056848   node name -> object
+ *
+ * This is what makes API[28]/get_object_by_gamedata_id resolve: its argument
+ * is a DYNO id, not an objman slot. Before this registry existed the handler
+ * had nothing to map onto and returned "no object" at all 718 corpus sites.
+ *
+ * Handle convention differs from the DC on purpose. FUN_8c0567f8 returns 0
+ * when an id is absent, because on the DC every real object is a non-null
+ * pointer; here handles are objman slot indices and slot 0 is Jack, so 0
+ * would be a valid object. Both lookups return -1 for "not found", matching
+ * the value API[28] already pushed. */
+
+/* Drop every record. FUN_8c094e6c's `DAT_8c14b0ac = 0; _DAT_8c23556c = 0`.
+ * Does NOT destroy the spawned objects -- objman_clear() owns those. */
+void agd_dyno_reset(void);
+
+/* Spawn one GameObject per DYNO instance and register id -> slot.
+ * Port of FUN_8c0c0d4c's third spawn loop. Returns the number of records
+ * registered (spawned or not -- a record whose model is missing is still
+ * registered, with handle -1, exactly as the DC registers the id before the
+ * spawn call decides anything). Replaces any previous contents. */
+int agd_dyno_spawn_all(const AgdFile *file);
+
+/* FUN_8c0567f8: id -> objman slot, or -1. */
+int agd_dyno_object_from_id(int id);
+
+/* FUN_8c0568d8: objman slot -> id, or -1. */
+int agd_dyno_id_from_object(int handle);
+
+/* Number of registered records (0 outside a loaded room). */
+int agd_dyno_record_count(void);
 
 #endif

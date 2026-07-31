@@ -2881,3 +2881,246 @@ because it compares *kinds* of line; the counts are not.
 Verdict for this change set, after that filtering: **no behavioural difference visible in the
 sweep at all** — 0 new signatures, 0 regressions, and every raw-count delta shown to be noise.
 Which is the expected outcome, since all three corrected handlers now do less than they did.
+
+---
+
+## 2026-07-31 (16) — the AGD DYNO registry: API[28] finally has something to resolve
+
+Entry (14) closed with a named follow-up: "build the DYNO id -> GameObject registry". Done.
+
+### What the DC actually does
+
+`FUN_8c0c0d4c` is the `.AGD` room loader behind `API[225]`/`load_room_gamedata`. It reads the
+file through a 7-way tag dispatch and then runs **three spawn loops**, one per placement table.
+The third is the DYNO one, and it is the piece that was missing:
+
+```
+uStack_58 = DAT_8c14b0ac;                       /* registry base            */
+while (uStack_58 < _DAT_8c23556c) {             /* ... end                  */
+    if (record[+8])                             /* first instance of a name */
+        <pop the next name off the parsed list, split on '\', resolve
+         "Object\<Dir>\<Base>", load it, remember the type index>
+    obj = FUN_8c09934a(pos.x,pos.y,pos.z, rot.x,rot.y,rot.z, type, 0,5,-1, ...);
+    *(record + 4) = obj;                        /* <-- the id -> object link */
+    FUN_8c056770(record);
+    if (type->+0x44 == 0) obj[+0x1e5] = 0;      /* draw mode, see entry (13) */
+    uStack_58 += 0xc;
+}
+```
+
+So the record is 12 bytes: `+0x00` u16 id, `+0x02` u8 flags, `+0x04` object pointer,
+`+0x08` u8 "first of group". `FUN_8c0c1de8` allocates and fills all of it except `+0x04`;
+`FUN_8c094e6c` zeroes both bounds on level teardown. Three readers, no more:
+
+| function | direction | exposed as |
+|----------|-----------|------------|
+| `FUN_8c0567f8` | id -> object | `API[28]`/`get_object_by_gamedata_id` |
+| `FUN_8c0568d8` | object -> id | `API[31]` |
+| `FUN_8c056848` | node name -> object | not reached from script |
+
+### The evidence that the argument really is a DYNO id
+
+Not a citation, a prediction that could have failed. Parsed all 54 shipped `.AGD` files with
+this port's own parser (610 DYNO instances, 51 in the largest room) and compared each level's id
+set against the literal ints its own scripts push into `API[28]`:
+
+- **41 levels, zero overflows** — no script ever asks for an id at or above its room's DYNO
+  count. 407 literals matched, and the only 35 that did not are `-1`, the player branch.
+- In **25 of those levels the largest literal is exactly `dyno_count - 1`**: BANK has 51 records
+  and asks for id 50, GASSTATION has 41 and asks for 40, MALL_SHOPPINGAREA has 32 and asks for
+  31. Ids are dense `0..n-1` in all 52 files that have any, so the *match* alone would be weak;
+  the *ceiling* is the real signal, and a slot index or arbitrary handle would not respect it.
+
+### Implemented
+
+`agd_dyno_spawn_all()` in `agd_loader.c` (next to the parser, and next to the existing
+`agd_publish_cameras()` — same "hand the parsed table to the engine" role), called from
+`api_225`, which is the DC's own trigger. Names like `Mall\DSO_Stain01` resolve to real archive
+entries (`OBJECT\MALL\DSO_STAIN01.AOB`); measured in-game: BANK 51/51 spawned 0 missing,
+MALL_MAINFLOOR 21/21, HQ_1 9/9. `API[28]` then returns a real handle — gdb caught id 0 -> slot
+463 in BANK, where it used to return -1 at all 718 corpus sites.
+
+Three deliberate deviations from the DC, each for a stated reason:
+
+- **Miss value is -1, not 0.** `FUN_8c0567f8` returns 0 because every DC object is a non-null
+  pointer; here handles are objman slots and slot 0 is Jack. Same handle-0 collision as the
+  retraction above.
+- **No animation on spawn.** `objman_create_from_aob()` auto-plays clip 0 of a same-named
+  `.AOA`; for a prop that clip is its *reaction* (`GATEBOM_BA_OPEN`, a barrel bursting) and the
+  DC's spawn loop starts nothing. The clip stays loaded, just not running.
+- **A staleness guard the DC does not need.** `FUN_8c094e6c` empties the table from level init,
+  so a lookup can never see the previous room. Here the table is rebuilt by `API[225]`, and not
+  every level script calls it — FACTORYAREA has 42 DYNO records and never loads them — so each
+  record remembers its object's name and a lookup rejects a slot that no longer holds it.
+
+### Found along the way, NOT implemented — the script auto-link
+
+`AgdDynoInstance.field1` is a **flags byte**. `FUN_8c056798` walks the registry and, for every
+record with `field1 & 2`, appends the level script to that object's linked-script array and
+stamps 0x35 into `obj+0x1ea` — byte-for-byte what `API[15]`/`link_script` does. Corpus values
+are 0/1/2/3 only; the bit-1 records are the interactive props (`Dummy\ActionObject`,
+`LEILA\Checkpoint`, `Manhole_lid`, `Dispenser`, `DISMOUNT_*`), the rest inert scenery (`DSO_*`,
+`PALM`, `GATEBOM_BA`). Bit 0 is unidentified.
+
+Its two siblings complete the picture, and all three are called from level init
+(`FUN_8c095274`), not from the AGD load:
+
+- `FUN_8c0558a0` links the level script to **every** DOOR object (table `DAT_8c14b0a0`, stride
+  0x2c, object at +0xc).
+- `FUN_8c090010` links it to every ITEM that got an object (`DAT_8c150dec`, stride 0xc, at +8).
+- `FUN_8c056798` links it to the `& 2` DYNOs only, and is the only one that writes 0x35.
+
+That explains how per-prop scripts reach their object without an explicit `link_script`. Left
+unimplemented on purpose: it would add up to 51 links to one script in a single room, and this
+port dispatches events through `linked_scripts` — the same shape that produced the `API[160]`
+runaway loop. It deserves its own measured change, not a rider on this one.
+
+### Still open in `FUN_8c0c0d4c`
+
+The DOOR and ITEM spawn loops. DOOR needs the `Doors\` prefix and a door-state machine; ITEM
+needs the license/progress gate already noted in `agd_loader.h`'s `AgdItemInstance`.
+
+---
+
+## 2026-07-31 (17) — the object-TYPE index space, found while reading the DYNO spawn loop
+
+`api_014`/`spawn_object` has carried this caveat since it was implemented:
+
+> The DC's type index (uVar3 below, 6th pop) selects a mesh/animation via the object-type
+> descriptor table `_DAT_8c24dab8[type]`, whose on-disk format/index space this port has not
+> reverse-engineered [...] so a real visual spawn (matching mesh, animation, AI class, etc.) is
+> not implemented.
+
+`FUN_8c0c0d4c`'s DYNO loop resolves that, because it builds a type index in plain sight before
+spawning:
+
+```
+local_1c = FUN_8c0a1914(<dir>, <base>);                  /* type index          */
+...
+obj      = FUN_8c09934a(pos, rot, local_1c, 0,5,-1, ...);/* spawn of that type  */
+iStack_d8 = *(int *)(_DAT_8c24dab8 + local_1c * 4);      /* its descriptor      */
+```
+
+**`FUN_8c0a1914(category, name)` is the object-type registry.** It searches a 0x10-stride table
+at `0x8c24dac4` (count `DAT_8c151864`) for an existing `(name, category)` string pair; on a miss
+it takes the next id from `_DAT_8c24dabc`, calls **`FUN_8c0bfd46(category, name, id)`** — the
+already-documented "Object" composite-format loader (docs/formats.md) — and records the pair:
+
+```
++0x00  char*  name
++0x04  char*  category
++0x08  ptr    copy of _DAT_8c24dab8[id]   the loaded descriptor
++0x0c  int    id                          what the function returns
+```
+
+So the type index is **not** a static id baked into the data. It is a load-order position in a
+runtime name cache, assigned first-come-first-served as the level resolves its assets. 189 real
+call sites, all `(category, name)` pairs of exactly the shape the archives lay out: `("Jack",
+"JackFireLight")`, `("Grenades","Grenade")`, `("WeaponFX","Grenade_Explosion")`, `("Menu",
+"gameover")`, `("Doors", <door name>)`.
+
+### Why this matters for the port
+
+`API[49]`/`resolve_resource_handle` **is** `FUN_8c021330 -> FUN_8c0a1914`, already implemented
+here, already pushing an index into this port's own `g_named_res` cache — which is the same
+shape as the DC's table, built the same way, for the same reason. And `API[14]`/`spawn_object`
+already pops that index and throws it away.
+
+The two ends of the DC's chain are therefore both present on this port and simply not connected:
+`asb_named_res_path(type_id)` returns the resolved asset path for exactly the handle a script
+passes to `spawn_object`. Wiring them would turn 337 call sites' invisible placeholder objects
+into real models.
+
+**Deliberately not done in this change set.** It is a wide blast radius (337 sites, every one of
+them currently a safe no-op object), it depends on `API[49]` having run first for the type to
+exist at all, and this session already has one substantial behavioural change in flight. It is
+the next thing to do, not a rider on the DYNO work.
+
+### One correction to an earlier note
+
+`project_font_system`'s write-up calls `FUN_8c09934a` "the real generic widget constructor" for
+2D UI, and flags as unexplained that its handle "apparently shares the same numeric index space
+as object-type IDs". There is no overlap to explain: `FUN_8c09934a` is the engine's single
+generic instance constructor, used identically for 3D world props (this DYNO loop, the DOOR and
+ITEM loops beside it) and 2D UI sprites. One object system, one type-index space, one allocator.
+
+### (16) addendum — model resolution measured offline, not just in the three levels run
+
+Checked every DYNO name against its own level's extracted asset tree: **all 610 instances across
+all 54 `.AGD` files resolve to an exact `OBJECT\<Dir>\<Base>.AOB`**. Zero fall back to
+`game_ahf_find_entry()`'s basename-only match, zero are missing. So the `Object\<Dir>\<Base>`
+path reconstruction taken from `FUN_8c0c0d4c` is not merely adequate for the levels that were
+run — it is exact for the whole shipped data set.
+
+Two smaller things confirmed the same way, both now in the source comments:
+
+- **`rot` is radians on disk, and the engine's own unit is degrees.** Better evidence than the
+  earlier sample argument (real values of exactly -π): `FUN_8c0c1de8` hands the triple straight
+  to `FUN_8c0a79e4` (scale-vec3-by-scalar) with the literal at `0x8c0c1fec`, byte value
+  `0x42652ee1` = **57.29578 = 180/π**. A field multiplied by 180/π at load time is radians being
+  converted to degrees. This port stores radians, so the values are used as-is. Not verified
+  either way: whether `obj_set_rot()`'s euler order matches the DC's.
+- **`first_of_group` reconstruction is exact.** The DC gets it from the file's group structure;
+  this parser has flattened the groups, so it is recovered by comparing consecutive names.
+  Re-read the raw DYNO sections directly: 610 records in 357 groups, and **no two adjacent groups
+  share a name**, so a name change is a group boundary and vice versa.
+
+### (16) addendum 2 — DYNO flags bit 0 identified, and the byte is now fully decoded
+
+`FUN_8c056770`, three lines, called on every record immediately after its spawn:
+
+```c
+*(byte *)(record->object + 3) = record->flags & 1;
+FUN_8c0c69dc(1.0f, record->object, "SunLight");
+```
+
+`obj+3` is the visibility byte this project already ground-truthed twice — `API[21]`/hide_object
+clears it, `API[22]`/show_object sets it, `API[27]` reads it back, and this port models it as
+`OBJ_FLAG_VISIBLE`. So **bit 0 is the instance's initial visibility**. `FUN_8c09934a` leaves the
+byte at 1, so the line only ever hides, and the data agrees exactly: the bit-0-clear records are
+the markers (`AngelasPlace\Dummy` x14, `Factoryarea\Dummy` x4, `Dummy\ActionObject` x6) and never
+a real prop, while every `DSO_*`, `PALM` and `GATEBOM_BA` has it set.
+
+With bit 1 already resolved (link the level script, `FUN_8c056798`), that accounts for **all four
+values the byte takes across the 610 shipped records** — `field1` is fully decoded, and the
+"purpose unconfirmed" note it has carried in `docs/formats.md` since 2026-07-16 is retired.
+Bit 0 is implemented (a DYNO record with it clear now spawns hidden); bit 1 still is not, for the
+reason in (16).
+
+The second line binds every DYNO object to the named light `"SunLight"` at weight 1.0, via the
+same `FUN_8c0c69dc` that `API[24]`/bind_object_to_named_light uses — which incidentally is a
+third independent confirmation of that function's identity. Not modeled: `API[24]` is a
+documented no-op here for want of a named-light system, so there is nothing to bind to.
+
+### (16) addendum 3 — `.AGD` now counts in progress bar 2
+
+`tools/progress_bars.py` listed `.AGD` under "known-but-unsupported / not counted". That was
+correct while the parser had no consumer; it no longer is — `.AGD` has a loader *and* a wired-in
+consumer, the same standing `.ACT` and `.APT` already had when they were counted. Added, and the
+methodology sentence now derives its extension list from `SUPPORTED_EXTS` instead of repeating it
+by hand, so the two cannot drift apart again.
+
+Bar 2: **95.7% → 95.9%** (46013 → 46108 of 48067), i.e. the 95 `.AGD` files across both discs.
+Small on purpose — noting it here because changing what a metric counts in the same change set
+that moves it is exactly how metrics get quietly inflated, so the reason is on the record.
+
+### (16) verification — whole-game sweep
+
+31 archives x 2 builds (baseline = `a1edc3b`, i.e. this change reverted), 15 s each.
+
+| | baseline | current |
+|---|---|---|
+| total error-shaped lines | 5044 | **5044** |
+| distinct signatures introduced | — | **0** |
+| distinct signatures fixed | — | 0 |
+
+Identical per archive, not just in total. Across the 21 archives whose level script actually
+calls `API[225]`: **374 DYNO records, 374 spawned, 0 unresolved.**
+
+One method note. The first pass of this sweep reported exactly one new signature —
+`[agd] DYNO: N record(s), N spawned, N model(s) not found`, my own summary line, matched by
+`regression_sweep.py`'s `/not found/` filter and counted as an error in all 31 archives. The
+wording is now "unresolved", and the genuinely bad cases (model unresolved, spawn failed) log
+their own separate lines that *are* deliberately worded to trip the filter. Worth remembering
+when adding any new per-frame or per-level log line: the sweep's error filter is a plain word
+match, so a routine informational line can quietly manufacture a regression signal.

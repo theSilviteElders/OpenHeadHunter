@@ -14,6 +14,7 @@
 #include "kamui2.h"
 #include "act_loader.h"
 #include "apt_loader.h"
+#include "agd_loader.h"
 #include "cani_loader.h"
 #include "ui_text.h"
 #include "locale.h"
@@ -1575,6 +1576,23 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z
      * on-disk format/index space this port has not reverse-engineered (see
      * the outfit-variant-cluster decline note above) -- so a real visual
      * spawn (matching mesh, animation, AI class, etc.) is not implemented.
+     *
+     * 2026-07-31 -- **that index space is now identified**, though this
+     * handler is deliberately left alone for now. `FUN_8c0c0d4c`'s DYNO
+     * spawn loop (see API[225]) builds a type index right before spawning:
+     * `FUN_8c0a1914(category, name)` searches a 0x10-stride name cache at
+     * 0x8c24dac4 for that string pair and, on a miss, assigns the next id
+     * from `_DAT_8c24dabc` and loads the asset via `FUN_8c0bfd46`. So the
+     * type index is a *load-order position in a runtime name cache*, not a
+     * static id -- and `API[49]`/resolve_resource_handle is that very
+     * function, already implemented here, already returning an index into
+     * this port's equivalent cache. `asb_named_res_path(type_id)` therefore
+     * already resolves the asset path for the handle a script passes here.
+     * Connecting the two would give all 337 sites a real model; it is not
+     * done in the same change set that introduced the DYNO spawn, because
+     * it is a wide blast radius over 337 currently-harmless placeholders.
+     * See todo.md entry "2026-07-31 (17)".
+     *
      * What *is* implemented: allocate a real, distinct GameObject slot at
      * the given position (closing the player-aliasing bug) with no AOB
      * model bound, so it renders/updates as a safe no-op placeholder but is
@@ -2052,10 +2070,21 @@ static void api_028(asb_script_t *s)   /* [ 28] FUN_8c021990  get_object_by_game
      * What is actually fixed here is the type: an int handle instead of a
      * pointer smuggled through `asb_push_ref`. The two follow-ups this
      * leaves, in order: build the DYNO id -> GameObject registry, and give
-     * object handles a representation whose "none" value is falsy. */
+     * object handles a representation whose "none" value is falsy.
+     *
+     * 2026-07-31, same day: the **first of those two is done**. API[225]/
+     * load_room_gamedata now runs the DC's own DYNO spawn loop, so every
+     * `.AGD` DYNO id has a real GameObject behind it and this lookup resolves
+     * for real (agd_dyno_object_from_id, the port of FUN_8c0567f8). What still
+     * pushes -1 is the `id == -1` player branch and any id the current room
+     * does not define -- the latter faithfully (the DC's own lookup misses
+     * too), the former for the falsy-handle reason above, unchanged. */
     int32_t id = asb_pop_int(s);
-    (void)id;
-    asb_push_int(s, -1);
+    if (id == -1) {
+        asb_push_int(s, -1);   /* DC: _DAT_8c2e1a38, the player -- see above */
+        return;
+    }
+    asb_push_int(s, agd_dyno_object_from_id(id));
 }
 
 static void api_029(asb_script_t *s)   /* [ 29] FUN_8c0219d4  get_object_ref */
@@ -2100,11 +2129,17 @@ static void api_031(asb_script_t *s)   /* [ 31] FUN_8c021a34  find_dyno_object_b
      * own leading field) -- the `DYNO`-table sibling of that `DOOR`-
      * table lookup. 36 real corpus call sites across 26 scripts.
      * Ground-truthed via FUN_8c021a34/FUN_8c0568d8; see API[225]/
-     * `[344]` above for the shared AGD-table writeups. No such table
-     * exists on this port, so pop the value and push a placeholder
-     * (already the correct shape -- label-only fix). */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * `[344]` above for the shared AGD-table writeups.
+     *
+     * 2026-07-31: IMPLEMENTED. The table now exists -- API[225] builds it
+     * (agd_dyno_spawn_all) and this is the reverse of API[28]'s lookup.
+     * Two faithful notes: the DC's own miss value is -1 here (unlike
+     * FUN_8c0567f8's 0), so the not-found path needs no port-specific
+     * decision; and "tentative" in the label refers to the *name*, not the
+     * behaviour -- the argument being an object and the result being that
+     * object's own leading table field is confirmed by FUN_8c0568d8. */
+    int handle = asb_pop_int(s);
+    asb_push_int(s, agd_dyno_id_from_object(handle));
 }
 
 static void api_032(asb_script_t *s)   /* [ 32] FUN_8c021a58  get_obj_state (obj+0x1e8) */
@@ -6043,9 +6078,45 @@ static void api_225(asb_script_t *s)   /* [225] FUN_8c02500c  load_room_gamedata
      * tested `.AGD` parser (`src/agd_loader.c`) but no object-spawning
      * consumer wired to it yet -- this is the concrete native-code
      * reference for building that consumer. Pop shape was already
-     * correct (label-only fix). */
+     * correct (label-only fix).
+     *
+     * 2026-07-31: the DYNO third of that spawn work is now implemented, and
+     * this is the call that runs it -- see agd_dyno_spawn_all(). That is what
+     * makes `API[28]`/get_object_by_gamedata_id resolve: its argument is a
+     * DYNO id, and until there was a spawned object behind each id there was
+     * nothing for it to return. 610 DYNO instances exist across the 54 shipped
+     * .AGD files (max 51 in one room), naming models like "Mall\DSO_Stain01"
+     * that resolve to real archive entries (OBJECT\MALL\DSO_STAIN01.AOB).
+     *
+     * The DOOR and ITEM loops are still not implemented -- doors need the
+     * `Doors\` prefix and a door-state machine, items the license/progress
+     * gate noted in agd_loader.h's AgdItemInstance.
+     *
+     * The two popped strings are the room name halves the DC concatenates
+     * into `HeadHunter\GameData\<a><b>.agd`. As with API[57]/load_backdrop,
+     * reconstructing that path byte-for-byte is unnecessary here: the archive
+     * currently mounted holds exactly one .AGD, so it is found by extension.
+     * That equivalence holds for all 54 archives, checked, not assumed. */
     asb_pop_ref(s);
     asb_pop_ref(s);
+
+    int ec = game_ahf_entry_count();
+    for (int i = 0; i < ec; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        size_t len = strlen(p);
+        if (len < 5 || strcasecmp(p + len - 4, ".AGD") != 0) continue;
+        if (!game_ahf_find_entry(p)) continue;
+
+        int size = game_ahf_entry_size();
+        const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
+        AgdFile agd;
+        if (data && size > 0 && agd_load(&agd, data, (size_t)size)) {
+            agd_dyno_spawn_all(&agd);
+            agd_free(&agd);
+        }
+        break;
+    }
 }
 
 static void api_226(asb_script_t *s)   /* [226] FUN_8c02503c  load_act_resource(arg1, arg2) */

@@ -3405,3 +3405,80 @@ neighbouring value instead of failing is worse than no resolver; if a lookup can
 constant, test it on a case whose answer is already known (here: `API[49]("OSD\", "TimeFont")` at
 instruction 19-21 of `S14_FA` is self-evidently right, and would have exposed the 212-byte shift
 immediately).
+
+---
+
+## 2026-07-31 (22) — API[221] is the CAMERA-collision loader; three layers, not a primary/secondary pair
+
+`wiring_inventory.py`'s next tentative candidate was `API[221]` (66 sites / 66 scripts — exactly once
+per script, so a level-init call) with the label `load_collision_tree_secondary`. Its own comment
+admitted the purpose of that "2nd tree" was "not individually confirmed". Closed here.
+
+### Why the old labels drifted
+
+`FUN_8c024e30` (API[218]), `FUN_8c024ea4` (API[220]) and `FUN_8c024f18` (API[221]) are **byte-identical
+apart from the destination global**. Each pops 2 refs, builds a path, calls the same
+`FUN_8c043124` `.ACT` loader, and stores the handle:
+
+```
+API[218] -> DAT_8c148cb8
+API[220] -> DAT_8c148ce0
+API[221] -> DAT_8c148ce4
+```
+
+Nothing in the ROM distinguishes them, so "resource / primary tree / secondary tree" was invented
+from their table order. **All the discriminating information is in the script arguments.**
+
+### What they actually load
+
+Corpus-wide, resolving the name operand at every site:
+
+```
+API[218]   66/66  "<Level>_col"
+API[220]   52/66  "<Level>_dec"   + 14 sites passing an EMPTY string for both args
+API[221]   66/66  "<Level>_cam"
+```
+
+All three are real files: 55 `*_COL.ACT`, 55 `*_CAM.ACT`, 52 `*_DEC.ACT`, all under each level's
+`COLLISIONS/` folder — and the 52 on disk match `API[220]`'s 52 resolved sites exactly. They carry
+real geometry, not markers: `FACTORYAREA_CAM.ACT` is 401 KB against `_COL.ACT`'s 600 KB.
+
+So they are three **distinct-purpose collision layers**, not one tree plus spares. The earlier
+labels were less wrong than they first looked — everything here really is collision — but the
+specific "primary/secondary" reading was never true.
+
+### API[221] = camera collision, on two independent axes
+
+1. The name is `"<Level>_cam"` at 66 of 66 sites, no exceptions.
+2. `DAT_8c148ce4`'s consumers are camera code: `FUN_8c0339e4` and `FUN_8c035c08`, in the same
+   `0x8c033xxx`-`0x8c035xxx` range as the already-traced camera-slot machinery (`FUN_8c0335a6` is
+   `API[132]`'s parameter setter, `FUN_8c03550c` the mode setter, pool at `&DAT_8c2051d0`).
+
+Filename and consumer agree without being derived from each other.
+
+### `_dec`: an exact correlation, deliberately NOT turned into a claim
+
+The 14 sites that load no `_dec` layer at all are exactly:
+
+```
+LICENCE_{A,AA,B,C}01,  S{14,21,26,31,36,47,52}_FA,  S{36,47,52}_BA
+```
+
+Every one is a mode-6 level (entry 19's motorbike mode) — and specifically a *pure riding* level.
+The 7 mode-6 levels that do load a `_dec` layer are the `*_AP_OUT` ones. So `_dec` is missing
+precisely where the player never leaves the bike, which reads as "the on-foot/walkable collision
+layer".
+
+**That is a hypothesis and is not asserted anywhere in the code comments.** Against it:
+`DAT_8c148ce0` has **31** readers, more than `_col`'s 17 — a lot for a supplementary layer. Naming
+`_dec` requires tracing a consumer, and one attempt (`FUN_8c019598`) was not legible enough under
+Ghidra's SH-4 float mangling to settle it. Left open on purpose: entries (20) and (21) were both
+cases of promoting a tidy correlation to a conclusion, twice in one afternoon, and the correlation
+here is exactly as tidy.
+
+### Port relevance
+
+`src/act_loader.c` is a real, working `.ACT` parser with `act_query_segment`/`act_classify_point`,
+and the port already loads collision through its own pipeline rather than this ASB path — so this is
+documentation, not a wiring opportunity. What it does supply, if collision layering is ever wanted:
+the exact per-level filenames of all three layers and which levels have only two.

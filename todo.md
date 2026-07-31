@@ -3170,3 +3170,164 @@ S27_HQ_3    type 5 -> OBJECT\Misc_Items\DSO_X-mustCan.AOB x10
 
 Cans and crates: the props a level script spawns. The `<none>` rows are the fallback doing its
 job rather than a gap.
+
+---
+
+## 2026-07-31 (19) — correction: game mode 6 is the BIKE mode, not "on-foot movement"
+
+`API[242]`'s doc comment (added earlier, ground-truthed via `FUN_8c025230`/`FUN_8c111f9c`) got the
+machinery right and the *reading* of it backwards. It says mode **6** is "on-foot movement mode"
+preloading 20 locomotion clips, and mode **5** preloads the combat set. The gating in
+`FUN_8c111f9c` is quoted correctly; the interpretation of what those two modes *are* is inverted.
+
+Mode 6 is the **motorbike / outdoor riding** mode. Mode 5 is on foot.
+
+### Four independent axes, all agreeing
+
+**1. The clip names themselves.** Mode 6's 20-clip set is `Straight` / `Forward`, each crossed with
+`TurnLeft`/`TurnRight` and `LeanLeft`/`LeanRight`, plus `BothFeetOnGround` and `Jump`. Leaning is a
+motorcycle verb, and "both feet on the ground" is what a rider does when stopped. Mode 5's 22-clip
+set is `HeadStraight`, `Ready`, `StandWallLeft/Right` (+`HW` variants), `CrouchStandWall*`,
+`HitFront1_1`..`HitFront3_3`, `HitBack1`..`3` — wall-cover and hit reactions. Nobody takes cover
+against a wall while riding.
+
+**2. Which scripts select which mode.** `API[224]`/`set_game_mode` across the whole corpus:
+
+```
+mode 5  46 sites, 45 scripts   LICENCE_{A,AA,B,C}02/03/04, S27_HQ_*, S05_LAB,
+                               S37_39_MALL_*, ANGELA_F1, LEILA_OFFICE, ...
+mode 6  21 sites, 21 scripts   LICENCE_{A,AA,B,C}01, S{14,21,26,31,36,47,52}_AP_OUT,
+                               S{14,21,26,31,36,47,52}_FA, S{36,47,52}_BA
+mode 0   6 sites               *_MOVIE, HEADHUNTER, HIGHPOLY   (cutscene)
+mode 1   MAINMENU     mode 3  VRMENU     mode 24  5060HZ
+```
+
+`LICENCE_x01` is the *first* test of each licence — the riding test — and it is the only one of the
+four in mode 6. That alone is close to conclusive.
+
+**3. Asset folders.** `S14_AP_OUT/OBJECT/` has a `BIKE` folder, `S21_FA` has `CARS`. The mode-5
+levels checked (`S27_HQ_1`, `S27_HQ_3`, `S05_LAB`, `S37_39_MALL_MF`, `ANGELA_F1`, `LEILA_OFFICE`)
+have **zero** `BIKE` folders between them; they have `CRATE`, `ENEMIES`, `GRENADES`, `DOORS`.
+
+**4. Where the `.AIA` files physically live.** The mode-6 clips (`STRAIGHT`, `STRAIGHTTURNRIGHT`,
+`BOTHFEETONGROUND`, `JUMP`) exist under `FACTORYAREA/`, `BEACHAREA/` and `HERO/`. The mode-5 clips
+(`HEADSTRAIGHT`, `READY`, `STANDWALLLEFT`, `HITFRONT1_1`, `HITBACK1`) exist under `HERO/` **only**.
+`FA`/`BA` in the level names decode as FactoryArea/BeachArea — exactly the mode-6 set. And
+`BIKEJACK.AOB` is present in precisely `BEACHAREA`, `FACTORYAREA`, `RACE` and all seven `*_AP_OUT`
+levels, and nowhere else.
+
+### Two smaller corrections in the same comment
+
+- The character strings are `"Jack\"` and `"Angela\"` (read from the ROM at `0x8c140980` /
+  `0x8c1409c8`) — **directory prefixes with a trailing backslash**, matching the
+  `OBJECT\<dir>\<name>` convention used everywhere else in this port. The comment calls them a
+  `"Jack_"`/`"Angela_"` *name* prefix. `FUN_8c0bdaac(char_id, slot, "Jack\", "Straight")` therefore
+  builds the path `Jack\Straight`, not the name `Jack_Straight`.
+- Clip index `0x13` of the mode-6 set, left as the unnamed `&DAT_8c140b6c`, is `"Jump"`.
+
+### Scope of the correction — what is NOT claimed
+
+`API[224]`'s own comment additionally asserts "pause menu = mode 2, gadget wheel/melee/spawn-reset
+'reduced control' = mode 5" from earlier findings. **Not verified here** whether those key on this
+same global (`DAT_8c14b61c`, read via `FUN_8c073980`, written only by `FUN_8c073870`/`FUN_8c073904`)
+or on a different mode space — the camera cluster, for one, demonstrably has its own unrelated
+`mode 5`. If they do share the global the readings are compatible (gadgets are an on-foot
+activity), but that is a guess, not a result. Left alone deliberately.
+
+### Why it is worth recording rather than just fixing
+
+Nothing in the port behaves differently — `api_242` pops its int and returns, correctly. The value
+is that the comment is now a usable index: 42 animation clips with their exact on-disk filenames,
+split into the two sets the game itself preloads, plus a named partition of the game's levels into
+on-foot and riding. Both are things a later animation or level-mode task would otherwise have to
+re-derive.
+
+Also a data point for the standing rule: this label was not invented from a dispatch-table position
+— the machinery was correctly decompiled — yet the *meaning* still came out reversed, because the
+mode numbers were matched against another subsystem's mode numbers instead of against the game's own
+data. Checking the call sites (which scripts, which assets) is what settled it, same as always.
+
+---
+
+## 2026-07-31 (20) — the API[104]/[105]/[106] table: real structure found, "pedestrian" label still unproven, and a vehicle hypothesis I could NOT substantiate
+
+Chasing `wiring_inventory.py`'s top tentative label (`API[51]`, 127 sites / 19 scripts) into the
+table its dominant idiom feeds. Recorded mostly for what it *fails* to establish, because I got
+partway to a confident wrong answer before the evidence turned.
+
+### Solid: the table's real address, size and shape
+
+Existing comments on `API[104]`/`[105]`/`[106]` all describe the table as `&DAT_8c148938`,
+stride `0x34`. **`0x8c148938` is not the base** — it is base + `0x10`. `FUN_8c03a28a` writes
+`&DAT_8c148928 + i*0x34` and `&DAT_8c14892c + i*0x34`, both below it, and `FUN_8c03a31c` resets
+`DAT_8c148928` and `DAT_8c148938` together. Real base: **`0x8c148928`**.
+
+**17 entries**, not an open-ended list: `FUN_8c03a31c`'s reset loop is `local_4 < 0x11`.
+
+```
++0x00  runtime; set to 1 by API[104] on registration, written by API[106]
++0x04  runtime; written by API[106]        (+0x00/+0x04 together = the spawn-weight
+                                            double an earlier pass already identified)
++0x10  runtime object-TYPE handle (index into _DAT_8c24dab8) -- this is what
+       existing comments call "the table base"; API[105] pushes exactly this field
++0x14  small variant counter -- 0 everywhere except entries 1..4, which read 0,1,2,3
++0x18 \
++0x1c  > three floats, static in the ROM
++0x20 /
+```
+
+### Solid: API[51] is general, not part of this cluster
+
+`FUN_8c0213b0` -> `FUN_8c0a16b0` takes an object-TYPE index, walks every sub-object, and ORs
+`0x1020` into the first `u16` of each 16-byte record at `sub+0x68` (count at `sub+0x64`). That
+record is a surface/material descriptor: `FUN_8c09934a` (the known 2D sprite builder) and
+`FUN_8c02eaac` (a renderer) read the same array, dereferencing the `u16` at `+0xc` as an index into
+a pointer table -- a texture lookup.
+
+120 of `API[51]`'s 127 sites are the idiom `API[51]( API[105](i) )` followed by `API[106](i, ...)`.
+The other 7 pass a literal slot and sit in mode-5 scripts (`S22_GS`, `S27_HQ_1`, `S28_30_HQ_4`,
+`S41_46_BANK`, `S48_HQ_1`). So `API[51]` is a general "flag every sub-record of this object type"
+primitive; the table is merely its biggest customer. **The existing tentative label
+`set_object_type_subrecord_flags_0x1020` was descriptively accurate all along** — it just never got
+interpreted.
+
+`0x1020` itself is **unresolved**. It is the only occurrence of that constant in the whole ROM
+decompile, so it is two separately-used bits combined. `FUN_8c02e5cc` clears bits 0/1 of the same
+word every frame (`&= 0xfffc`), which says nothing about `0x20`/`0x1000`. No consumer found.
+
+### NOT established: the vehicle reading
+
+The three static floats per entry are vehicle-shaped boxes — `353 x 141 x 110` is `1 : 0.40 : 0.31`
+against a real car's `1 : 0.40 : 0.32`, and **height is the smallest of the three in every entry**,
+which is wrong for a standing person (a pedestrian box would be height-dominant). The mode-6 levels
+carry a `CARS` asset folder. `API[105]`/`[106]` users skew 10-of-12 to mode 6, the bike/outdoor mode
+(entry 19). And `S14_FA.ASB`'s string table holds ten real car models, each with a `_low` LOD twin:
+`Bigfoot`, `DodgePickup`, `DodgeVan`, `Cadillac`, `Honda`, `ChevyPickup`, `Volvo`, `Audi`,
+`Chevrolet`, `MitsubishiJeep`, plus a `Cars\` directory prefix.
+
+That looked conclusive and it is not. Resolving `API[104]`'s actual operands showed the registration
+sites pass `ADDR_B` values that are **variables** (data1, offsets < 212) for most slots, but direct
+string refs for others — and those direct ones are `'S14_AP_OUT'` (a level name, slot 7) and
+`'TimeFont'` (a font, slot 11). **A table that accepts a level name and a font is not a vehicle
+catalog.** `API[104]`'s existing `register_named_resource` label is the right one; the car names in
+that script are real but were never shown to land in *this* table.
+
+### What that leaves
+
+- "Pedestrian-type table" is **equally unproven** as a label. It is not disproven either: an earlier
+  pass did trace `API[103]`'s consumer to genuine weighted-random spawn-selection math over
+  `+0x00`/`+0x04`, so a crowd/traffic spawner of *some* kind is real.
+- The height-smallest dimension triple is concrete evidence *against* pedestrians and worth carrying
+  forward as the next thing to attack. Resolving one slot's variable to its string would settle it.
+- The "pedestrian/crowd system (9 APIs, 624 sites)" backlog item should be treated as **an unnamed
+  spawner system**, not a pedestrian one, until a slot-to-name binding exists.
+
+### The methodological point
+
+This is the standing failure mode arriving from a new direction. The label was not invented from a
+dispatch-table position, and the decompilation was correct; the error was assembling four weak
+correlations (box proportions, an asset folder, a mode skew, strings in the same file) into one
+confident story without ever demonstrating the single binding that mattered — which name goes into
+which slot. Three real call sites were printed, as the rule requires, and they were still
+mis-summarised because the operand space (`< 212` = variable, `>= 212` = string) was not checked
+first. Print the call sites *and* resolve what the operands actually point at.

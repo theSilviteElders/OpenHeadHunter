@@ -2575,7 +2575,25 @@ static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0  set_object_type_su
      * within those specific scripts. Ground-truthed via FUN_8c0213b0/
      * FUN_8c0a16b0. No such system exists on this port, so pop the
      * value to keep the stack balanced (previous stub already did
-     * this correctly -- label-only fix). */
+     * this correctly -- label-only fix).
+     *
+     * **Added 2026-07-31 (todo.md entry 20)**: the nested 0x10-byte
+     * record is a **surface/material descriptor** -- FUN_8c09934a (the
+     * confirmed 2D sprite builder) and FUN_8c02eaac (a renderer) walk
+     * the same `sub+0x68` array and dereference its u16 at +0xc as an
+     * index into a pointer table, i.e. a texture lookup. So this ORs
+     * two render flags onto every surface of every sub-object of a
+     * type. `0x1020` remains **unresolved**: it is the only occurrence
+     * of that constant in the entire ROM decompile, so it is two
+     * separately-used bits combined, and no consumer testing either bit
+     * was found (FUN_8c02e5cc clears bits 0/1 of the same word every
+     * frame via `&= 0xfffc`, which says nothing about 0x20/0x1000).
+     * Usage split: 120 of the 127 sites are the idiom
+     * `API[51](API[105](i))` + `API[106](i, ...)`; the other 7 pass a
+     * literal slot from mode-5 scripts (S22_GS, S27_HQ_1, S28_30_HQ_4,
+     * S41_46_BANK, S48_HQ_1). This API is therefore **general**, not
+     * part of that table's cluster -- the tentative label above was
+     * descriptively accurate all along. */
     asb_pop_int(s);
 }
 
@@ -3625,7 +3643,13 @@ static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_pedestrian_typ
      * unverified guess from the name alone. Ground-truthed via
      * FUN_8c02316c. No pedestrian-crowd system exists on this port
      * (same as API[104]/[106]), so the existing pop/push shape was
-     * already correct -- label-only fix. */
+     * already correct -- label-only fix.
+     *
+     * **Corrected 2026-07-31 (todo.md entry 20)**: `&DAT_8c148938` is
+     * base + 0x10, not the base (real base 0x8c148928, 17 entries), and
+     * the field this pushes is that record's object-TYPE handle. The
+     * "pedestrian" characterisation of the table is unproven -- see
+     * API[106]'s comment for the full correction. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -3654,7 +3678,35 @@ static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0  set_pedestrian_typ
      * FUN_8c03a368 (cross-referencing `API[103]`'s own consumer code).
      * No such crowd system exists on this port, so pop the 3 values to
      * keep the stack balanced (previous stub already did this
-     * correctly -- label-only fix). */
+     * correctly -- label-only fix).
+     *
+     * **CORRECTED 2026-07-31 (todo.md entry 20)** -- three things about
+     * this table, which API[104]/[105]/[106]/[103] comments all share:
+     *
+     * 1. **`0x8c148938` is not the base, it is base + 0x10.** This
+     *    function writes `&DAT_8c148928 + i*0x34` and `&DAT_8c14892c +
+     *    i*0x34`, both below it, and FUN_8c03a31c resets `DAT_8c148928`
+     *    and `DAT_8c148938` together. Real base: **0x8c148928**.
+     * 2. **The table has exactly 17 entries** -- FUN_8c03a31c's reset
+     *    loop runs `local_4 < 0x11`. Per-record: +0x00/+0x04 the weight
+     *    double (this API's write target), +0x10 the object-TYPE handle
+     *    (what API[105] pushes), +0x14 a variant counter that is 0
+     *    everywhere except entries 1..4 which read 0,1,2,3, and
+     *    +0x18/+0x1c/+0x20 three floats static in the ROM.
+     * 3. **"Pedestrian" is an unproven label.** Those three floats are
+     *    bounding boxes whose height is the *smallest* of the three in
+     *    every entry (353x141x110 = 1:0.40:0.31; a real car is
+     *    1:0.40:0.32) -- wrong for a standing person, who would be
+     *    height-dominant. A vehicle reading was investigated and could
+     *    **not** be substantiated either: API[104]'s registration sites
+     *    pass B-frame variables for most slots but direct string refs
+     *    for others, and those are 'S14_AP_OUT' (a level name, slot 7)
+     *    and 'TimeFont' (a font, slot 11). A table taking a level name
+     *    and a font is neither a pedestrian nor a vehicle catalog --
+     *    API[104]'s own `register_named_resource` label is the correct
+     *    one. What IS real is the weighted-random spawn selection in
+     *    API[103]'s consumer, so treat this as an **unnamed spawner
+     *    system** until some slot-to-name binding is demonstrated. */
     asb_pop_float(s);
     asb_pop_int(s); asb_pop_int(s);
 }
@@ -6107,7 +6159,26 @@ static void api_224(asb_script_t *s)   /* [224] FUN_8c024fb4  set_game_mode */
      * FUN_8c024fb4/FUN_8c073870/FUN_8c08e704. No such generic mode-
      * switch system exists on this port, so pop the value to keep the
      * stack balanced (previous stub popped nothing — same bug class
-     * as API[397] etc.). */
+     * as API[397] etc.).
+     *
+     * **Added 2026-07-31 (todo.md entry 19)**: the mode values scripts
+     * actually pass, across the whole corpus, with the two commonest
+     * now identified from the game's own data (see API[242]):
+     *
+     *   mode 5  46 sites / 45 scripts  ON FOOT   LICENCE_x02/03/04,
+     *           S27_HQ_*, S05_LAB, S37_39_MALL_*, ANGELA_F1, ...
+     *   mode 6  21 sites / 21 scripts  MOTORBIKE LICENCE_x01 (the riding
+     *           test), S{14,21,26,31,36,47,52}_AP_OUT, *_FA, *_BA
+     *   mode 0   6 sites               cutscene  *_MOVIE, HEADHUNTER,
+     *                                            HIGHPOLY
+     *   mode 1   MAINMENU   mode 3  VRMENU   mode 24  5060HZ
+     *
+     * Caveat: the "pause menu = 2 / gadget wheel = 5" readings quoted
+     * above come from earlier findings and were NOT re-verified to key
+     * on this same global (DAT_8c14b61c). If they do, they are
+     * compatible (gadgets are an on-foot activity), but that is a guess.
+     * The whole-ROM comparison set against FUN_8c073980() is roughly
+     * 0..0x1d, so this is one wide mode space, not a small enum. */
     asb_pop_int(s);
 }
 
@@ -6588,7 +6659,7 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
     }
 }
 
-static void api_242(asb_script_t *s)   /* [242] FUN_8c025230  set_active_character_and_preload_animset (tentative) */
+static void api_242(asb_script_t *s)   /* [242] FUN_8c025230  set_player_character_and_preload_animset */
 {
     /* DC: pops 1 int (character selector: 3=Jack, 2=Angela -- any
      * other value is a silent no-op) and forwards to FUN_8c111f9c,
@@ -6597,29 +6668,59 @@ static void api_242(asb_script_t *s)   /* [242] FUN_8c025230  set_active_charact
      * 1=Angela), the exact **active-character selector** this doc's
      * gadget-wheel investigation already ground-truthed independently
      * (`_DAT_8c2e1a3c = active character`) -- confirming both findings
-     * agree on the same field and encoding. (2) Depending on the
-     * current game mode (`FUN_8c073980()`), preloads a whole named set
-     * of `.AIA` animation clips for that character via `FUN_8c0bdaac`
-     * -- the confirmed real `.AIA`/`IANI` loader this project's
-     * animation-format investigation already ground-truthed -- using a
-     * `"Jack_"`/`"Angela_"` name prefix and real recovered clip-name
-     * suffixes: **mode 6** ("on-foot movement" mode, matching the
-     * radar/map-tab finding above using the same mode value) preloads
-     * 20 locomotion clips (`Straight`, `StraightTurnRight/Left` +4
-     * lean variants, `Forward`, `ForwardTurnRight/Left` +4 lean
-     * variants, `BothFeetOnGround`, etc.); **mode 5** preloads 22
-     * clips instead -- an idle/ready + combat hit-reaction set
-     * (`HeadStraight`, `Ready`, `StandWallLeft/Right` +`HW` variants,
-     * `CrouchStandWallLeft/Right` +`HW` variants, `HitFront1`-`3`
-     * (each with `_1`/`_2`/`_3` sub-poses), `HitBack1`-`3`). Real,
-     * substantial machinery tying this session's `.AIA` format work to
-     * a concrete named clip catalog for the first time. 154 real
-     * corpus call sites across 66 scripts. Ground-truthed via
-     * FUN_8c025230/FUN_8c111f9c/FUN_8c111f5e/FUN_8c0bdaac. Not
-     * implemented on this port (this port's animation system loads
-     * clips on demand by explicit name rather than a mode-gated preload
-     * set), so pop the value to keep the stack balanced (previous stub
-     * already did this correctly -- label-only fix). */
+     * agree on the same field and encoding, and identifying API[242] as
+     * the writer that investigation never found. (2) Depending on the
+     * current game mode (`FUN_8c073980()` -> `DAT_8c14b61c`, written
+     * only by FUN_8c073870/FUN_8c073904 and set from scripts via
+     * API[224]), preloads a whole named set of `.AIA` animation clips
+     * for that character via `FUN_8c0bdaac` -- the confirmed real
+     * `.AIA`/`IANI` loader this project's animation-format
+     * investigation already ground-truthed.
+     *
+     * The name operands are `"Jack\"` / `"Angela\"` (ROM 0x8c140980 /
+     * 0x8c1409c8, read byte-for-byte) -- **directory** prefixes with a
+     * trailing backslash, matching the `OBJECT\<dir>\<name>` convention
+     * used everywhere else in this port, so FUN_8c0bdaac(char, slot,
+     * "Jack\", "Straight") builds the path `Jack\Straight`.
+     *
+     * **CORRECTED 2026-07-31 (todo.md entry 19)**: an earlier version of
+     * this comment had the two modes' meanings inverted, calling mode 6
+     * the "on-foot movement" mode by matching its number against another
+     * subsystem's mode numbering (the camera cluster demonstrably has
+     * its own unrelated mode 5) instead of against the game's own data.
+     * The gating is:
+     *
+     *   mode 6 = the MOTORBIKE / outdoor riding mode -- preloads 20
+     *     locomotion clips (`Straight`, `StraightTurnRight/Left` +4 lean
+     *     variants, `Forward`, `ForwardTurnRight/Left` +4 lean variants,
+     *     `BothFeetOnGround`, and index 0x13 = `Jump`, previously left
+     *     unnamed as &DAT_8c140b6c).
+     *   mode 5 = the ON-FOOT mode -- preloads 22 clips instead, an
+     *     idle/ready + combat hit-reaction set (`HeadStraight`, `Ready`,
+     *     `StandWallLeft/Right` +`HW` variants, `CrouchStandWallLeft/
+     *     Right` +`HW` variants, `HitFront1`-`3` each with `_1`/`_2`/
+     *     `_3` sub-poses, `HitBack1`-`3`).
+     *
+     * Five independent axes agree: leaning and "both feet on the ground"
+     * are motorcycle verbs while wall-cover and hit reactions are not;
+     * API[224] selects mode 6 in exactly LICENCE_x01 (the riding test of
+     * each licence) plus every *_AP_OUT / *_FA / *_BA level and mode 5
+     * in LICENCE_x02/03/04 plus the HQ/MALL/LAB interiors; only the
+     * mode-6 levels carry a BIKE or CARS asset folder; the mode-6 clips
+     * exist under FACTORYAREA/ and BEACHAREA/ as well as HERO/ while the
+     * mode-5 clips exist under HERO/ only; and BIKEJACK.AOB is present in
+     * precisely BEACHAREA, FACTORYAREA, RACE and the seven *_AP_OUT
+     * levels and nowhere else. S14_FA (mode 6) also carries the strings
+     * 'JackOnBike', 'BikeJack', 'SpeedMeter' and 'Kph'.
+     *
+     * 154 real corpus call sites across 66 scripts, every one of them
+     * passing the literal 3 (Jack). Ground-truthed via FUN_8c025230/
+     * FUN_8c111f9c/FUN_8c111f5e/FUN_8c0bdaac. Not implemented on this
+     * port (this port's animation system loads clips on demand by
+     * explicit name rather than a mode-gated preload set), so pop the
+     * value to keep the stack balanced. The clip list above is kept as a
+     * usable index: 42 clips with their exact on-disk filenames, split
+     * into the two sets the game itself preloads. */
     asb_pop_int(s);
 }
 

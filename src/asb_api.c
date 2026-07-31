@@ -17,6 +17,7 @@
 #include "agd_loader.h"
 #include "cani_loader.h"
 #include "ui_text.h"
+#include "font2d.h"
 #include "locale.h"
 #include "positional_audio.h"
 #include "hud_radar.h"
@@ -7640,9 +7641,56 @@ static void api_281(asb_script_t *s)   /* [281] unmark_current_ui_object (tentat
     (void)s;
 }
 
-static void api_282(asb_script_t *s)   /* [282] FUN_8c0262c4  draw_formatted_text (tentative) */
+static void api_282(asb_script_t *s)   /* [282] FUN_8c0262c4  register_font(name, cols, rows, cell_w, cell_h, charset, flags) -- was "draw_formatted_text" */
 {
-    /* Partially completing a trace left "untraced": FUN_8c0e79ba is a
+    /* CORRECTED + IMPLEMENTED 2026-07-31. It does not draw anything: it
+     * DECLARES a font. The old comment already had the decisive fact in
+     * it -- "FUN_8c0e79ba [...] looks up a font resource by name" -- and
+     * this project's own font work had gone further still, identifying
+     * FUN_8c0e79ba as *the DC font loader* that src/font2d.c mirrors
+     * (see font2d.c's header: the ink-bbox advance derivation is taken
+     * from it). The answer was already in the repository; only the
+     * dispatch-table label was guessed.
+     *
+     * Argument order, straight from the wrapper's forwarding -- it pops
+     * (int, ref, int, int, int, int, ref) and calls
+     * FUN_8c0e79ba(uVar8, uVar7, uVar6, uVar5, uVar4, uVar3, cVar2),
+     * so scripts push:
+     *
+     *     name, cols, rows, cell_w, cell_h, charset, flags
+     *
+     * The corpus confirms every field independently. HEADHUNTER.ASB
+     * registers all eleven shipped fonts; e.g.
+     *
+     *     'Font_Options_Big', 7, 9, 35, 28, "ABCDEFGHIJ...", 2
+     *     'Font_Estile',     12, 11, 21, 20, "1234567890,...", 3
+     *
+     * and font2d.c's own atlas analysis -- which derives the grid
+     * empirically, with no knowledge of these numbers -- measures
+     * "cell 35x28, 7 cols" and "cell 21x20, 12 cols" respectively. Two
+     * independent derivations agreeing on all four values. The cell
+     * counts also bracket the charsets correctly (7*9=63 cells for 62
+     * characters, 12*11=132 for 121).
+     *
+     * `flags` (3 / 2 / 0 across the corpus) is not identified. Not
+     * claimed.
+     *
+     * **Implemented** via font2d_register_charset(). For the eleven
+     * fonts in HEADHUNTER.ASB this is redundant by construction --
+     * font2d.c's built-in table was generated from these very
+     * registrations (todo.md entry 28). The reason to wire it anyway is
+     * the fonts that are NOT declared there: LICENCE_A01.ASB registers
+     * its own "font_terminator" with charset "1234567890:/", and no
+     * generated table can ever cover a level-local font. The grid ints
+     * are deliberately NOT forwarded -- font2d derives them itself and
+     * was just shown to get them right, so overriding a working
+     * derivation with a second source of truth would only add a way for
+     * the two to disagree.
+     *
+     * Ground-truthed via FUN_8c0262c4 + the corpus registrations.
+     * Original partial trace kept below for the FUN_8c0e79ba detail:
+     *
+     * Partially completing a trace left "untraced": FUN_8c0e79ba is a
      * large (~250+ line, 8KB+ local stack buffer) function that looks up
      * a font resource by name in a "Fonts_" directory (via
      * FUN_8c0c292c(s_Fonts_, name_buf)) and formats an input string
@@ -7659,10 +7707,15 @@ static void api_282(asb_script_t *s)   /* [282] FUN_8c0262c4  draw_formatted_tex
      * one. Ground-truthed via FUN_8c0262c4/FUN_8c0e79ba (partial). No
      * font/text system exists on this port, so pop the correct shape to
      * keep the stack balanced; behavior not implemented. */
-    asb_pop_int(s);
-    asb_pop_ref(s);
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
-    asb_pop_ref(s);
+    asb_pop_int(s);                       /* flags  (unidentified) */
+    const char *charset = asb_pop_str(s);
+    asb_pop_int(s);                       /* cell_h -- font2d derives its own */
+    asb_pop_int(s);                       /* cell_w */
+    asb_pop_int(s);                       /* rows   */
+    asb_pop_int(s);                       /* cols   */
+    const char *name = asb_pop_str(s);
+
+    font2d_register_charset(name, charset);
 }
 
 static void api_283(asb_script_t *s)   /* [283] FUN_8c026358  clear_checkpoint_bank (tentative) */

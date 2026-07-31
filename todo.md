@@ -4011,3 +4011,119 @@ and was not touched.
 `API[282]` itself is still a stub. Wiring it would let fonts self-register at runtime with their own
 charsets instead of relying on a generated table — which would also cover level-local fonts like
 `LICENCE_A01.ASB`'s `font_terminator`, the one font not declared in `HEADHUNTER.ASB`.
+
+---
+
+## 2026-07-31 (29) — API[282] is `register_font`, not `draw_formatted_text`
+
+The follow-up entry (28) recorded. It does not draw anything: it **declares** a font.
+
+### The label was guessed while the answer sat in two places in this repo
+
+The old comment already contained the decisive fact — *"FUN_8c0e79ba [...] looks up a font resource
+by name"* — and this project's own font work had gone further still, identifying `FUN_8c0e79ba` as
+**the DC font loader that `src/font2d.c` mirrors** (font2d.c's header credits it by name for the
+ink-bbox advance derivation). Only the dispatch-table label was invented.
+
+That is the **third** time today. Entry (25): `API[107]` three pages from `API[24]`. Entry (27):
+`API[94]` immediately beside `API[95]`. Now `API[282]`, whose callee was already named in a source
+file's header comment. The habit is worth stating plainly: **before tracing a handler, grep the repo
+for the ROM address it calls.**
+
+### Signature, from the wrapper's own forwarding
+
+`FUN_8c0262c4` pops `(int, ref, int, int, int, int, ref)` and calls
+`FUN_8c0e79ba(uVar8, uVar7, uVar6, uVar5, uVar4, uVar3, cVar2)`, so scripts push:
+
+    name, cols, rows, cell_w, cell_h, charset, flags
+
+Two independent derivations agree on all four numbers. `HEADHUNTER.ASB` declares
+`'Font_Options_Big', 7, 9, 35, 28` and `'Font_Estile', 12, 11, 21, 20`; font2d.c's atlas analysis,
+which has no knowledge of those values, measures `cell 35x28, 7 cols` and `cell 21x20, 12 cols`. The
+cell counts also bracket the charsets correctly (7x9 = 63 cells for 62 characters, 12x11 = 132 for
+121). `flags` (3 / 2 / 0) is not identified and not claimed.
+
+### Implemented — and why, given the table already exists
+
+`font2d_register_charset()`, consulted ahead of the built-in table. For the eleven fonts in
+`HEADHUNTER.ASB` this is redundant *by construction*, since entry (28) generated that table from
+these very registrations. The reason to wire it is the fonts that are **not** declared there:
+`LICENCE_*.ASB` and `S01_04_MOVIE.ASB` each register their own `font_terminator` (charset
+`"1234567890:/"`, grid `[3, 4, 35, 27]`), and `FONT_TERMINATOR.PVR` really does ship inside those
+level archives. No generated table can ever cover a level-local font.
+
+The grid ints are deliberately **not** forwarded. font2d derives them itself and was just shown to
+get them right; overriding a working derivation with a second source of truth would only create a
+way for the two to disagree.
+
+### Proven, not assumed
+
+The only new logic is "a runtime registration beats the table", so that is what was tested. A
+deliberately scrambled charset (`"1234567890ABCDEFGHIJ..."`, letters starting at slot 10 instead of
+0) was registered for `FONT_OPTIONS_BIG` before load, and the frame captured through the `SIGUSR1`
+hook renders `MISSED CHECKPOINTS` as **`WSÖÖON MROMUZYSXÄÖ`** — character-for-character what the
+wrong table dictates: `M`->slot 22->`W`, `I`->18->`S`, `S`->28->`Ö`, `E`->14->`O`, `D`->13->`N`.
+
+A test whose wrong output is *predictable in advance* is worth more than one that only checks for a
+crash. Temp code removed; `git diff` shows `ui_text.c` byte-identical to its committed state.
+
+### THE blocker, now hit twice — `g_ahf_list`
+
+Eighteen scripts call `API[282]`: `HEADHUNTER.ASB`, the sixteen `LICENCE_*`, and `S01_04_MOVIE`.
+**None of their archives are in `game_main.c`'s hardcoded `g_ahf_list`**, though all of them exist in
+`dump_v2/cd1/AHFDATA/`. So this wiring, like entry (28)'s `API[287]`, is correct and proven but
+cannot fire in normal use.
+
+That is now the single limiting factor on two consecutive pieces of work, and it is a one-line-per-
+archive change. `game_main.c` carries uncommitted user work and must not be touched, so this is
+flagged rather than fixed — it is the user's call.
+
+---
+
+## >>> NEXT UP <<< — add the missing archives to `game_main.c`'s `g_ahf_list`
+
+**This is the next task.** Recorded 2026-07-31 at the user's request, after it blocked two
+consecutive pieces of finished work.
+
+### What it is
+
+`src/game_main.c` holds a hardcoded array of archive filenames (`g_ahf_list`, around line 42) that
+the port can browse and load. It is missing archives that exist on disk in `dump_v2/cd1/AHFDATA/`:
+
+- `HEADHUNTER.AHF` *(present in the list already — verify)*
+- `LICENCE_A01..A04`, `LICENCE_AA01..AA04`, `LICENCE_B01..B04`, `LICENCE_C01..C04` — 16 archives
+- `S01_04_MOVIE.AHF`
+
+### Why it matters
+
+Two implementations are finished, verified by screenshot, and **cannot fire in normal use** solely
+because of this list:
+
+| entry | what | blocked because |
+|---|---|---|
+| (28) | `API[287]` / `create_screen_text` — the on-screen text stack | only called from `LICENCE_*.ASB` |
+| (29) | `API[282]` / `register_font` — runtime charset registration | only called from `HEADHUNTER.ASB`, `LICENCE_*.ASB`, `S01_04_MOVIE.ASB` |
+
+Both were proven correct against the real binary (see those entries for the screenshots and the
+scrambled-charset test), so this is the last step between "written and verified" and "actually
+running".
+
+It also unlocks the one thing no generated table can cover: the level-local font
+`font_terminator`, whose `FONT_TERMINATOR.PVR` really does ship inside the `LICENCE_*` archives —
+that is precisely the case `API[282]`'s runtime registration exists for, and it needs a
+`LICENCE_*` archive to be loadable before it can be exercised.
+
+### Why it was not just done
+
+`src/game_main.c` carries long-running uncommitted user work and must never be staged or committed
+by me ([[feedback_git_isolation]]). The change itself is one line per archive.
+
+### Care worth taking
+
+- The archives are on disk but their *scripts* pull assets that other levels may not; expect the
+  usual missing-asset noise on first load rather than a clean run.
+- Adding 17 entries shifts every subsequent `ahf_index`, so `headhunter.cfg`'s saved index will
+  point somewhere else after the change. Append rather than insert if that matters.
+- Worth a regression sweep afterwards: it makes previously-unreachable code reachable, which is
+  exactly what the sweep's "NEW signatures" column is for. Expect new signatures here — they would
+  be newly-reachable code, not regressions.

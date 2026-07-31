@@ -3482,3 +3482,99 @@ here is exactly as tidy.
 and the port already loads collision through its own pipeline rather than this ASB path — so this is
 documentation, not a wiring opportunity. What it does supply, if collision layering is ever wanted:
 the exact per-level filenames of all three layers and which levels have only two.
+
+---
+
+## 2026-07-31 (23) — a seventh audit dimension: what scripts NAME (`tools/api_string_args.py`)
+
+Entry (22) settled `API[218]`/`[220]`/`[221]` — three ROM functions byte-identical apart from a
+destination global — purely from their string arguments (`_col`/`_dec`/`_cam`). Entry (21) settled
+the vehicle catalog the same way (`dir="Cars\"`, 156/156). Twice in one day the decisive evidence
+was a literal name, so it is worth having as a tool rather than a one-off script.
+
+`tools/api_string_args.py` resolves the string operand at every `CALL_API` site in all 297 scripts
+and reports, per API index, what names it receives.
+
+### Why it adds something the other six audits cannot
+
+The existing audits (`pop_push`, `pop_type`, `pop_order`, `getter`, `impl_provenance`,
+`wiring_inventory`) all reason about a handler's **shape** — arity, types, pop order, what a caller
+does with the result. That is exactly the information that vanishes when several dispatch entries
+share one implementation. `API[218]`/`[220]`/`[221]` have identical shape *and* identical code; no
+shape-based audit can ever separate them. The names separate them instantly.
+
+Validated against the two answers already derived by hand: it reproduces `API[104]`'s
+`'Cars\'` ×156 and the `_col`/`_dec`/`_cam` split exactly.
+
+### Six results on the first run
+
+**`API[609]`: "show_hud_notification" → `play_music_track`.** 100% of the 63 resolvable names end in
+`GML` — `JackWalkGML` (13), `LEILA2GML` (8), `JacksThemeGML` (8), `JacksThemeEdit1GML` (7),
+`LEILA3GML`, `LEILA1GML`. Those are music tracks. The old comment had *seen* `AlertModePercGML` from
+the ROM side and guessed "GML plausibly is a UI-template naming suffix" — there are only three
+`*GML` strings in the entire ROM (`AlertModeLongGML`, `AlertModeShortGML`, `AlertModePercGML`, the
+adaptive-music alert stingers stored by `FUN_8c09edbe`), because the *scripts* supply the per-level
+tracks. Confirmed from the ROM side too: `FUN_8c09f010` sits in the music subsystem immediately
+below `FUN_8c09f1dc`, the already-ground-truthed 21-entry track table, and its siblings handle the
+same cues. 91 sites across 67 scripts — very nearly every level sets its music here.
+
+**`API[408]`/`[409]`: "play/stop_named_animation_clip" → `start/stop_named_subobject`, and the port's
+implementation was dead code.** `FUN_8c0ca314` searches the object's **0xa4-stride sub-object table**
+(`obj+0x188`, name at `entry[0x9c]->[0x134]`), not its animation clips. All **57 distinct names** the
+corpus passes are particle/FX emitters — `PS_Smoke`, `PS_Sparks`, `PS_Glass_Break_1`,
+`PS_Acid_Splat_GR`, `PS_Hitflash_1`, `DSO_Barrel_Fire_01`, `fx_bike_smoke_1`, `Firesmoke_02`,
+`Coinpress_FX01`, `Padlock_Sparks` — with not one character animation among them.
+
+This port had both implemented as animation-clip play/stop. Checked all 57 names against every
+`PS_*`/`DSO_*`-named `.AOA`/`.AIA` in the assets (6 exist: `DSO_BARREL_EXPLOSION`, `DSO_BOX_WEAPON`,
+`DSO_HQ2_WINDOW_EXPLOSION_01`, `DSO_PLANKA_BLOW`, `DSO_SHELFBOX`, `DSO_SHELFBOX_02`): **zero
+collisions**, so the clip search could never match and neither handler could ever act. Replaced with
+honest pops. `wiring_inventory.py` drops from 111 implemented to **109** — a smaller number that is
+true, where the old one counted two handlers incapable of doing anything.
+
+**`API[443]`**: the writeup speculated the HP-gauge label shows a *boss* name ("Ramirez", "Adam").
+All 44 of 44 string arguments are `'Jack Wade'` — the player's own name, once per level.
+
+**`API[61]`**: "(tentative)" dropped. The popped ref is a **glyph charset** — 27 of 28 sites pass
+`'0123456789:'` (digits plus colon, a clock face), the 28th the full
+`" ABCDEFGHIJKLMNOPQRSTUVWXYZ.-!0123456789=+)=[]'&?:/%#"`. A widget told which glyphs it may draw is
+a counter/timer widget, arrived at independently of the earlier field-layout reasoning and agreeing
+with it.
+
+**`API[229]`: "set_active_menu_name" → the game's LEVEL-CHANGE request.** The mechanism in the old
+comment was right, the scope was far too small. All **164 resolved arguments are level/scene names**
+across 64 scripts (`S37_39_MALL_SHOP`, `LEILA_Office`, `S52_FA`, ...); `MainMenu` and `ContinueMenu`
+are just two more names the same buffer can hold, which is why they appeared as literals from the
+ROM side. Reading `FUN_8c0954b4` (the consumer of the flag `API[229]` raises) to the end settles it:
+on a pending request it runs a ~10-call teardown, special-cases the two menu names, then builds
+**`"AHFDATA\%s%s"` + `".AHF"`** from the buffer and loads that archive via `FUN_8c019148` — the exact
+`AHFDATA\<Level>.AHF` layout this port's own `ahf_manager.c` searches — and dispatches **ASB event
+0xe** with the name. So event `0xe` is the level-change event and `0x8c2476ac` is the pending-level
+buffer (also compared against the level name `"S69_DN"` in `FUN_8c04d58c`).
+
+**`API[559]`: a false positive of the new tool, worth recording.** It showed 15 string arguments,
+but `FUN_8c029f00` pops a **single int**. The walk-back collects every `ADDR_B` between the previous
+`CALL_API` and this one without knowing the handler's arity, so it over-collects when a call takes
+fewer arguments than there are pushes in that run. Now documented at the top of the tool, with
+`API[559]` named as the worked example. The rule that follows: check the ROM's pop sequence before
+reading meaning into a low-share row.
+
+### The 212-byte trap, now guarded in two places
+
+`ADDR_B` pushes `operand + data2_buf`, but `inspect_asb.py`'s string table is keyed by *combined*
+`data1+data2` offsets. Looking an operand up there without subtracting `data1_size` lands on a
+neighbouring string instead of failing — entry (21)'s whole cause. `inspect_asb.py` now prints both
+columns (commit `42eff2c`) and `api_string_args.py` subtracts it explicitly with a comment saying
+not to "simplify" it away.
+
+### Honest limits
+
+- 247 APIs receive at least one string, and only these six were followed up. The report is in the
+  scratchpad; the remaining ~241 are unreviewed. Two of the six followed up here were picked off
+  that list by eye in seconds, so the yield is probably not exhausted.
+- `<var>` entries are `ADDR_A` operands — the data1 variable frame, never strings — so an API whose
+  names arrive via variables is invisible to this tool. `API[408]` is 45% `<var>`, so the 57 names
+  are a lower bound on its vocabulary, not the whole of it.
+- The `API[408]`/`[409]` label describes the **mechanism** (a named sub-object), with the observed
+  FX-only usage stated separately rather than baked into the name. The mechanism is generic; only
+  the usage is exclusively particles.

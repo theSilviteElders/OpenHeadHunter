@@ -2741,3 +2741,143 @@ player branch today.
 Final sweep against `c35e969`: 0 new signatures, 0 regressions, identical 5044 error lines. Raw
 log-line totals differ in exactly one archive, and in the good direction — `S22_GS` drops **428**
 `enter_room` lines, i.e. the old pointer had been satisfying a comparison that made rooms churn.
+
+---
+
+## 2026-07-29 (15) — three more implemented handlers acting on labels nobody had evidenced
+
+Working down the provenance audit's `NONE` list (implemented handler, no cited ROM address),
+sorted by corpus usage. Three of them were doing real work off a guessed name, and three others
+turned out correct and just needed their citation.
+
+### `API[172]` — "find_scene_object" is `create_enemy_profile`. 78 sites.
+
+The port implemented the label: a case-insensitive substring search over every ObjectManager
+slot, returning the first name match (and logging it). `FUN_8c024060` forwards to
+**`FUN_8c06bf28`**, which takes the next slot of a fixed pool — `DAT_8c14b3e8 * 0x8644 +
+_DAT_8c235734`, capacity `DAT_8c14b3e4` — and hard-errors with the embedded literal **"Not
+enough enemy profiles allocated"** when it runs out. It then initialises the record: name via
+`FUN_8c06c05c`, `+0x24` from a popped int, `+0x22`/`+0x58` branching on another (`== 5` special-
+cased), `+0x23` = that minus one, `+0x34` seeded to 100, `+0x28`..`+0x30` zeroed. The record
+pointer goes back to the script.
+
+Its table neighbour settles it: `API[173]` is `spawn_enemy` (`FUN_8c0571f4`). 172 creates the
+profile, 173 spawns from it.
+
+Argument mapping had to come off the SH-4 rather than the decompile: the first popped value is
+pushed on the stack as a fifth argument, which shifts every later `@(disp,r15)` by 4 and makes
+the C read one register out. Correct order is r4 = name (pushed first by the script), r5/r6/r7 =
+the next three pops, stack = the first pop. The corpus matches exactly — `ADDR_B <string>;
+PUSH_INT x4` at all 78 sites, trailing literal 0 at 75.
+
+No enemy-profile pool exists here (`API[173]` is unimplemented for the same reason), so it now
+pops the right shape and returns "no profile".
+
+### `API[25]` — "play_animation" is the named-light *transition*. 7 sites.
+
+The port resolved an object, matched a clip by name with a substring fallback, and started it.
+`FUN_8c0218ac` never touches animation: it forwards to **`FUN_8c0c6a78`**, which walks the same
+`0x7c`-stride named-light table `API[24]`/`bind_object_to_named_light` walks (name at
+`record+0x70`, compared with `FUN_8c0dd3a4`), guards on `object+0x1b0 != that record` (already
+bound → do nothing), then writes `object+0x1c4 = 0`, `object+0x1d0 = object+0x1c8` (save
+current), `object+0x1cc = <the popped float>`.
+
+So it is API[24]'s transition counterpart — same three-argument shape, same table, adjacent table
+slots. The corpus confirms the float is a blend weight: literal **0.1** at 4 of the 7 sites, 1.0
+at one more. No animation call takes 0.1 as its trailing argument. Now a documented no-op, like
+API[24].
+
+### `API[211]` — "set_cam_fov" was steering the camera off an unevidenced name. 6 sites.
+
+`todo.md`'s own deep re-pass 14 filed `FUN_8c024c70` and its sibling `FUN_8c024cb0` as
+"near-identical single-value scene-parameter setters (globals `_DAT_8c2e1584`/`_DAT_8c2e169c`),
+none individually named". The name appeared afterwards anyway, and the port then wrote
+`cam->target_fov = value * pi/180`.
+
+What the global actually looks like, from its readers: `FUN_8c0c9930` and `FUN_8c0b0d28` both
+**reset it to 0** while re-pointing the camera (`FUN_8c032a72(0)`, `_DAT_8c2e1570`,
+`DAT_8c148cf8`), `FUN_8c0a31c8` multiplies it with the adjacent `_DAT_8c2e1544`, and
+`FUN_8c041a5c`/`FUN_8c0ca0d4` clamp it. Camera-adjacent, but not a vertical FOV in degrees — a
+value zeroed on every camera reactivation and then multiplied by a neighbour reads as a
+zoom/offset, and all 24 `API[212]` read sites feed `JMP_IF_Z`, i.e. they only ask whether it is
+zero. Writing the DC's own reset value through the port's conversion would have set
+`target_fov = 0`, a degenerate projection. All 6 write sites pass a computed float, so there is
+not even a literal to sanity-check against.
+
+Now plain storage: `API[212]` still round-trips and its zero-tests stay correct, without
+steering the camera on a guess. The label is marked unevidenced rather than replaced with a
+different guess.
+
+### Three that were right, now cited
+
+- **`API[426]`/`sleep_frames`** (275 sites) — confirmed properly. `FUN_8c073a3a(N)` sets
+  `_DAT_8c238860 = 0` / `_DAT_8c238864 = N`, saves the game mode, switches to mode 0x11, runs
+  `FUN_8c04efe0(0)` (the real main-loop body), restores. Mode 0x11's update hook — from the mode
+  table at `DAT_8c14b4a8`, 12-byte entries {flags, update, render} — is four instructions:
+  increment the counter, return 0 once it reaches the limit. Run the game N frames, then
+  continue. The table lookup checks out against its neighbour: mode 0x12's hook is `0x8c073b10`,
+  exactly the `LAB_8c073b10` the modal message box `FUN_8c073a7c` installs. One faithful
+  difference recorded in the source: the DC blocks inline and freezes every other script; this
+  port yields only the calling one.
+- **`API[566]`/`assign_enemy_to_room`** (137 sites) — `FUN_8c06ecc8` confirms argument order,
+  roles and dormant polarity, including that the enemy's activation writes the same `+3`
+  visibility byte `API[21]` uses, and a final override from condition-flag bank `0xbe` (the
+  confirmed "room manually disabled" bank from `API[568]`).
+- **`API[43]`/`set_state_machine_byte`** (14 sites) — writes `object+0x1ea`, the byte
+  `API[15]`/`link_script` stamps 0x35 into.
+
+### The audit metric itself was wrong, and this pass exposed it
+
+Measured before touching the tool: implemented 112 → 108, CITED 76 → 86, NONE 36 → 22. Then the
+remaining `NONE` rows turned out to be an artefact — `impl_provenance.py` scored provenance from
+`label + doc`, and `parse_api_c` strips the `FUN_8c…` address out of `label`, so a handler whose
+only citation is in its header comment (`[295] FUN_8c0266ac register_room_trigger_grid`) read as
+uncited. That is the normal shape for the older, well-traced ones. Fixed by keeping the raw
+header alongside the cleaned label; **NONE drops to 0 with nothing about those handlers having
+changed**, so the earlier "33 uncited handlers" figure in entries (9)-(12) overstated the gap.
+
+The honest conclusion is that the provenance column has retired, and not only because of the
+bug: API[25], API[172] and API[211] all *did* cite a DC address and were still doing something
+the DC never does. Naming an address was never much of a bar. The tool now says so in its own
+docstring, and the remaining discriminators are `risk` and `hits`. All three of today's finds came
+from reading the DC function and the real call sites, not from the ranking.
+
+### RETRACTION — the sweep has a non-deterministic signature, and entry (14) leaned on it
+
+Sweep for this change set (baseline `0eb5c16`, one file reverted) reported archive 15
+`S27_HQ_3` at **52795 baseline lines vs 237 current**, plus smaller gaps at 14 and 16. That
+looked like a large improvement. It is not a difference at all.
+
+Running the **baseline binary alone**, same directory, same config, five times in a row: 237
+lines, 0 `enter_room`, 150 `[aob] not found` — identical every time. Re-running archives 14 and
+16 twice each on both builds: 127 = 127 and 126 = 126. Every delta the sweep reported for this
+change set disappears on repetition.
+
+Both the thrashing and the quiet runs end with a clean `[shinobi] kdExitSystem`, so it is not a
+truncation artefact — the game really does sometimes fall into an `enter_room` loop alternating
+rooms 7 ↔ 11 forever, and sometimes does not. `asb_room_check_triggers` fires on the player's
+position classifying into a trigger cell, the player is moved by dt-scaled logic, and frame
+timing varies with machine load. Whichever the exact mechanism, **`enter_room` line counts are
+not a comparison signal.**
+
+**This retracts a claim in entry (14) and in commit `0eb5c16`'s message.** That entry attributed
+`S27_HQ_3`'s 24888 `enter_room` lines and its 4x `[aob] not found` count to returning the
+player's real objman slot from `API[28]`. The same thrash occurs with that change reverted, so
+the measurement never showed what it was said to show.
+
+The decision that came out of it still stands, on the argument rather than the measurement: the
+DC returns a pointer, non-zero for every real object, while this port's handles are slot indices
+where **0 is Jack**, so a script testing the result for truthiness reads "no object" for the
+player. That is the same handle-0 collision that produced the `API[160]` self-dispatch loop and
+the placeholder-0 sweep rows above. Pushing -1 from both branches keeps the result non-zero and
+unresolvable, exactly like the old pointer, which is why it is control-flow-neutral. What was
+wrong was calling that conclusion *measured*.
+
+**Method note for the next reader**, alongside the one in entry (14) about non-error-shaped
+lines: a single sweep pair is one sample. Before attributing any line-count delta to a change,
+re-run the two builds in isolation a few times. `regression_sweep.py`'s signature diff is robust
+because it compares *kinds* of line; the counts are not.
+
+Verdict for this change set, after that filtering: **no behavioural difference visible in the
+sweep at all** — 0 new signatures, 0 regressions, and every raw-count delta shown to be noise.
+Which is the expected outcome, since all three corrected handlers now do less than they did.

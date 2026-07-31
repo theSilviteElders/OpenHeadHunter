@@ -1918,44 +1918,37 @@ static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  bind_object_to_nam
     (void)asb_pop_int(s);       /* object receiving the binding              */
 }
 
-static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  play_animation */
+static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  blend_object_to_named_light -- was mislabeled "play_animation" */
 {
-    (void)asb_pop_float(s); /* blend — not yet used by host */
-    const char *name   = asb_pop_str(s);
-    int32_t     handle = asb_pop_int(s);
-
-    ObjectManager *mgr = objman_get_global();
-    GameObject *obj = (handle >= 0) ? objman_get(mgr, handle) : NULL;
-
-    if (!obj) {
-        fprintf(stderr, "[asb] play_anim: no object at handle %d (name='%s')\n",
-                handle, name ? name : "(null)");
-        return;
-    }
-    if (!obj->anim || !name) return;
-
-    /* Find clip: exact match first, then substring match as fallback */
-    int found = -1;
-    for (int i = 0; i < obj->anim->clip_count; i++) {
-        if (strncasecmp(obj->anim->clips[i].name, name, 63) == 0) {
-            found = i; break;
-        }
-    }
-    if (found < 0) {
-        /* Substring match: accept if clip name contains requested name or vice versa */
-        for (int i = 0; i < obj->anim->clip_count; i++) {
-            const char *cn = obj->anim->clips[i].name;
-            if (strcasestr(cn, name) || strcasestr(name, cn)) {
-                found = i; break;
-            }
-        }
-        if (found >= 0)
-            fprintf(stderr, "[asb] play_anim: '%s' → fuzzy match '%s' on obj %d\n",
-                    name, obj->anim->clips[found].name, handle);
-    }
-    if (found < 0)
-        found = 0; /* fallback to idle/stand */
-    obj_blend_to_clip(obj, found);
+    /* CORRECTED 2026-07-31. This used to resolve an object, look up a
+     * clip by name (with a substring fallback) and start it. The DC does
+     * not touch animation at all.
+     *
+     * `FUN_8c0218ac` pops (float, name ref, object) and forwards to
+     * **FUN_8c0c6a78**, which walks the very same 0x7c-stride named-light
+     * table `API[24]`/`bind_object_to_named_light` walks -- name at
+     * record+0x70, base `-0x73d91238`, compared with FUN_8c0dd3a4 -- and,
+     * for the matching light, guards on `object+0x1b0 != that record`
+     * (i.e. do nothing if already bound) before writing
+     *
+     *     object+0x1c4 = 0
+     *     object+0x1d0 = object+0x1c8      (save the current value)
+     *     object+0x1cc = <the popped float>
+     *
+     * So it is the *transition* counterpart of API[24]: start a blend from
+     * the object's current named light to another one. Same three-argument
+     * shape as API[24], same table, adjacent table slots.
+     *
+     * The corpus agrees: the last-pushed float is literal **0.1** at 4 of
+     * the 7 call sites and 1.0 at one more -- a blend weight. No animation
+     * call takes 0.1 as its trailing argument.
+     *
+     * This port has no named-light system (see API[24], which is a
+     * documented no-op for the same reason), so pop the correct shape and
+     * do nothing rather than start an animation the DC never starts. */
+    (void)asb_pop_float(s);   /* blend weight -> object+0x1cc */
+    (void)asb_pop_str(s);     /* light name, matched against record +0x70 */
+    (void)asb_pop_int(s);     /* object receiving the transition           */
 }
 
 static void api_026(asb_script_t *s)   /* [ 26] FUN_8c0218f4  set_enemy_flag_and_fill_subarray (tentative) */
@@ -2297,6 +2290,10 @@ static void api_042(asb_script_t *s)   /* [ 42] FUN_8c021cdc  set_broadcast_suba
 
 static void api_043(asb_script_t *s)   /* [ 43] FUN_8c021d0c  set_state_machine_byte */
 {
+    /* Confirmed 2026-07-31, previously uncited: FUN_8c021d0c pops (value,
+     * object) and writes `object+0x1ea` -- the same byte API[15]/link_script
+     * stamps 0x35 into, which is why this port models it as
+     * GameObject.state_machine. Direct setter, nothing else. */
     int value  = asb_pop_int(s);
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
@@ -4906,29 +4903,40 @@ static void api_171(asb_script_t *s)   /* [171] FUN_8c0241cc  reset_enemy */
     asb_pop_ref(s);
 }
 
-static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  find_scene_object */
+static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  create_enemy_profile -- was mislabeled "find_scene_object" */
 {
-    /* Stack (LIFO): arg0, type, count, limit, name_ref */
-    int   arg0  = asb_pop_int(s);
-    int   type  = asb_pop_int(s);
-    int   count = asb_pop_int(s);
-    int   limit = asb_pop_int(s);
-    const char *name = asb_pop_str(s);
-    (void)arg0; (void)type; (void)count; (void)limit;
-
-    if (!name || !name[0]) { asb_push_int(s, -1); return; }
-
-    /* Substring search across all ObjectManager slots */
-    ObjectManager *mgr = objman_get_global();
-    for (int i = 0; i < mgr->count; i++) {
-        if (!mgr->slots[i]) continue;
-        if (strcasestr(mgr->slots[i]->name, name)) {
-            fprintf(stderr, "[asb] api_172: '%s' → slot %d (%s)\n",
-                    name, i, mgr->slots[i]->name);
-            asb_push_int(s, i);
-            return;
-        }
-    }
+    /* CORRECTED 2026-07-31. This was implemented as a case-insensitive
+     * substring search over every ObjectManager slot, returning the first
+     * name match. Nothing about the DC function supports that.
+     *
+     * `FUN_8c024060` forwards to **FUN_8c06bf28**, which allocates the next
+     * slot of a fixed pool -- `DAT_8c14b3e8 * 0x8644 + _DAT_8c235734`, count
+     * `DAT_8c14b3e8`, capacity `DAT_8c14b3e4` -- and hard-errors through
+     * FUN_8c04ca44 with the embedded literal **"Not enough enemy profiles
+     * allocated"** when the pool is full. It then initialises the record:
+     * the name goes in via FUN_8c06c05c, `+0x24` takes one popped int,
+     * `+0x22`/`+0x58` branch on another (`== 5` is special-cased), `+0x23`
+     * gets that value minus one, `+0x34` is seeded to 100, and a run of
+     * u16 counters at `+0x28`..`+0x30` are zeroed. The record pointer is
+     * pushed back to the script.
+     *
+     * Its own table neighbour settles the reading: `API[173]` is
+     * `spawn_enemy` (FUN_8c0571f4). 172 creates the profile, 173 spawns
+     * from it.
+     *
+     * Argument mapping read off the SH-4, since the stack-push of the first
+     * popped value shifts every later displacement by 4 and the decompiled
+     * form hides it: r4 = the name (pushed first by the script), r5/r6/r7 =
+     * the next three popped values, and the first popped value goes on the
+     * stack as a fifth argument. The corpus shape agrees exactly --
+     * `ADDR_B <string>; PUSH_INT x4; CALL_API 172` at all 78 sites, with the
+     * last-pushed int literal 0 at 75 of them.
+     *
+     * No enemy-profile pool exists on this port (`API[173]`/`spawn_enemy` is
+     * itself unimplemented for the same reason), so the correct thing to
+     * return is "no profile". The pop shape was already right. */
+    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    asb_pop_str(s);
     asb_push_int(s, -1);
 }
 
@@ -5741,15 +5749,39 @@ static void api_210(asb_script_t *s)   /* [210] FUN_8c024c1c  set_ik_solver_targ
  * script that only ever calls get_cam_fov() sees a sane starting value. */
 static float g_asb_cam_fov_deg = 60.0f;
 
-static void api_211(asb_script_t *s)   /* [211] FUN_8c024c70  set_cam_fov */
+static void api_211(asb_script_t *s)   /* [211] FUN_8c024c70  set_scene_scalar_8c2e1584 (label unevidenced) */
 {
+    /* The "set_cam_fov" label was never evidenced -- todo.md's own deep
+     * re-pass 14 filed FUN_8c024c70 and its sibling FUN_8c024cb0 as
+     * "near-identical single-value scene-parameter setters (globals
+     * _DAT_8c2e1584/_DAT_8c2e169c), none individually named", and the name
+     * appeared later anyway. All the DC does is store one popped float into
+     * `_DAT_8c2e1584`. API[212] reads the same global back.
+     *
+     * What that global is used for, from its readers: FUN_8c0c9930 and
+     * FUN_8c0b0d28 both **reset it to 0** while re-pointing the camera
+     * (FUN_8c032a72(0), `_DAT_8c2e1570`, `DAT_8c148cf8`), FUN_8c0a31c8
+     * multiplies it with the adjacent `_DAT_8c2e1544`, and FUN_8c041a5c /
+     * FUN_8c0ca0d4 clamp it against a limit. Camera-adjacent, yes; a
+     * vertical FOV in degrees, no -- a value that is zeroed whenever the
+     * camera is reactivated and then multiplied by a neighbour reads as a
+     * zoom/offset factor, and all 24 API[212] sites feed `JMP_IF_Z`, i.e.
+     * they only ask whether it is zero.
+     *
+     * CORRECTED 2026-07-31: this used to write `cam->target_fov` directly,
+     * converting the value as if it were degrees. With the DC's own reset
+     * value that is `target_fov = 0` -- a degenerate projection -- off a
+     * label nobody had evidence for. All 6 call sites pass a computed float
+     * (`DEREF_FLT`), so there is not even a literal to sanity-check it
+     * against. Now plain storage, so API[212] still round-trips and its
+     * zero-tests stay correct, without steering the camera on a guess. */
     g_asb_cam_fov_deg = asb_pop_float(s);
-    Camera *cam = camera_get_active();
-    if (cam) cam->target_fov = g_asb_cam_fov_deg * 3.14159f / 180.0f;
 }
 
-static void api_212(asb_script_t *s)   /* [212] FUN_8c024c8a  get_cam_fov */
+static void api_212(asb_script_t *s)   /* [212] FUN_8c024c8a  get_scene_scalar_8c2e1584 */
 {
+    /* Reads back what API[211] stored. 24 corpus call sites, every one of
+     * them feeding JMP_IF_Z. Ground-truthed via FUN_8c024c8a. */
     asb_push_float(s, g_asb_cam_fov_deg);
 }
 
@@ -10214,8 +10246,27 @@ static void api_425(asb_script_t *s)   /* [425] FUN_8c028104  deactivate_trigger
 
 static void api_426(asb_script_t *s)   /* [426] FUN_8c028138  sleep_frames */
 {
-    /* DC: pops N (frame count), yields script for N frames before resuming.
-     * Implemented via asb_script_t::sleep_remaining + check in asb_vm.c execute. */
+    /* Confirmed 2026-07-31, previously an uncited assertion. FUN_8c028138
+     * pops N and calls FUN_8c073a3a(N), which sets `_DAT_8c238860 = 0`
+     * (counter) and `_DAT_8c238864 = N` (limit), saves the current game
+     * mode via FUN_8c073980, switches to mode 0x11 with FUN_8c073870, runs
+     * FUN_8c04efe0(0) -- the real main-loop body -- and restores the mode.
+     * Mode 0x11's update hook is 0x8c073a06 in the mode table at
+     * DAT_8c14b4a8 (12-byte entries: flags, update, render), and it is four
+     * instructions long:
+     *
+     *     counter = *0x8c238860 + 1; *0x8c238860 = counter;
+     *     return (counter >= *0x8c238864) ? 0 : 1;     // 0 ends the loop
+     *
+     * So: run the game for N frames, then continue. The table lookup checks
+     * out against its neighbour -- mode 0x12's hook is 0x8c073b10, exactly
+     * the LAB_8c073b10 that FUN_8c073a7c (the modal message box) installs.
+     *
+     * One faithful difference: the DC blocks inline, freezing every other
+     * script for those N frames; this port yields only the calling script
+     * via asb_script_t::sleep_remaining (checked in asb_vm.c). Equivalent
+     * for the calling script, more permissive for the rest. 275 call
+     * sites. */
     int32_t n = asb_pop_int(s);
     if (n > 0) s->sleep_remaining = n;
 }
@@ -12984,6 +13035,18 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
 
 static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_room(room_id, enemy, start_dormant) */
 {
+    /* Confirmed 2026-07-31, previously uncited. FUN_8c02a074 pops 3 ints
+     * and calls FUN_8c06ecc8(pop3, pop2, pop1), which: resolves pop3 to a
+     * room record via FUN_8c06e6d4; sets the enemy's `*enemy` and its
+     * `enemy[7]+3` visibility byte -- the same +3 byte API[21]/hide_object
+     * writes -- to 1 iff that room is the current one (`DAT_8c14b40c`),
+     * else 0; stores `(pop1 == 0)` into `enemy[0x1317]`/`[0x1318]`, i.e.
+     * the third argument is "start dormant"; appends the enemy to the
+     * room's own list at `room+0x450` with the count at `room+0x44c`; and
+     * finally force-sets `enemy[0x1317] = 1` when condition-flag bank 0xbe
+     * is set for that room (the confirmed "room manually disabled" bank,
+     * see API[568]). Argument order, roles and the dormant polarity all
+     * match what this handler already did. */
     int start_dormant = asb_pop_int(s);
     int enemy_handle  = asb_pop_int(s);
     int room_id       = asb_pop_int(s);

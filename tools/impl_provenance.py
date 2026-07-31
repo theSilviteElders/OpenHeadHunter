@@ -44,6 +44,18 @@ Verify before changing anything -- the technique that settled API[24] was
 resolving the real string argument at every call site (ADDR_B operand plus
 the script's own data1_size against its string table), not the ranking.
 
+CAVEAT, 2026-07-31: the provenance column is now saturated -- every
+implemented handler reads as CITED. Two reasons, and neither means the
+handlers are trustworthy. First, this tool used to miss citations that live
+in the *header* comment (`[295] FUN_8c0266ac register_...`), because
+parse_api_c strips the address out of `label`; that is fixed, and it moved a
+large block from NONE to CITED without anything about those handlers
+changing. Second, naming a DC address was never much of a bar: API[25],
+API[172] and API[211] all cited theirs and were still doing something the DC
+never does. So rank by `risk` and `hits` now, and settle questions by reading
+the DC function and the real call sites -- the citation check has done its
+job and retired.
+
 Usage:  tools/impl_provenance.py [--all] [--api N] [--min-hits N]
 """
 
@@ -141,7 +153,9 @@ def main():
     for n, d in apis.items():
         if not d['impl']:
             continue
-        blob = d['label'] + ' ' + d['doc']
+        # Include the raw header: `[295] FUN_8c0266ac register_...` is a
+        # citation, and parse_api_c strips the address out of `label`.
+        blob = d.get('header', '') + ' ' + d['label'] + ' ' + d['doc']
         if re.search(r'FUN_8c[0-9a-f]{4,6}', blob):
             prov = 'CITED'
         elif re.search(r'[Gg]round-?truth', blob):

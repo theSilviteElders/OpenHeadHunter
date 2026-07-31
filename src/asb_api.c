@@ -1840,10 +1840,9 @@ static void api_021(asb_script_t *s)   /* [ 21] hide_object (tentative, correcte
      * already gates on (`object.c`'s `obj_render`) but that nothing
      * had ever cleared — i.e. the plumbing for exactly this DC field
      * already existed, just never connected to a script call. Clearing
-     * it here (rather than reusing `render_mode`, which `API[34]`/
-     * `kill_object` and `API[84]`/`set_render_mode` already own) keeps
-     * this a genuinely separate flag, matching the real DC's own
-     * independent `obj+3` vs `obj+0x1e8` bytes — so a later
+     * it here (rather than reusing `render_mode`) keeps this a genuinely
+     * separate flag, matching the real DC's own independent `obj+3` vs
+     * `obj+0x1e8` bytes — so a later
      * `show_object`(API[22]) can't accidentally revive an object a
      * different mechanism killed, and vice versa. */
     int handle = asb_pop_int(s);
@@ -2071,36 +2070,76 @@ static void api_031(asb_script_t *s)   /* [ 31] FUN_8c021a34  find_dyno_object_b
     asb_push_int(s, 0);
 }
 
-static void api_032(asb_script_t *s)   /* [ 32] FUN_8c021a58  get_obj_state */
+static void api_032(asb_script_t *s)   /* [ 32] FUN_8c021a58  get_obj_state (obj+0x1e8) */
 {
+    /* obj+0x1e8. Not a "dead" flag despite what this doc used to imply
+     * alongside API[34]: FUN_8c0f2ff4 uses it as an **index** into a
+     * 0xa4-stride per-object-type record table (`*(obj+0x1e8) * 0xa4 +
+     * base`, handed to FUN_8c0cace2). Stored and returned faithfully;
+     * this port does not interpret it. Ground-truthed via FUN_8c021a58. */
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
     asb_push_int(s, obj ? obj->state : 0);
 }
 
-static void api_033(asb_script_t *s)   /* [ 33] FUN_8c021a88  set_obj_state */
+static void api_033(asb_script_t *s)   /* [ 33] FUN_8c021a88  set_obj_state (obj+0x1e8) */
 {
     /* Pop order (LIFO, matching API[24]'s documented convention): value,
-     * then the entity handle (pushed first by the script). */
+     * then the entity handle (pushed first by the script). All 28 corpus
+     * call sites push literal 5 — the same value FUN_8c0208ee forces for
+     * a non-base outfit variant, paired with draw mode 2 (see API[84]). */
     int value  = asb_pop_int(s);
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
     if (obj) obj->state = (uint8_t)value;
 }
 
-static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  kill_object */
+static void api_034(asb_script_t *s)   /* [ 34] FUN_8c021ab4  start_object_draw_mode_2 -- was mislabeled "kill_object" */
 {
-    asb_pop_int(s); /* outfit-variant byte — no variant sub-record system on PC yet */
-    int handle = asb_pop_int(s);
-    GameObject *obj = asb_resolve_obj(handle);
-    if (obj) obj->render_mode = 2;
+    /* CORRECTED 2026-07-31. This was `kill_object`, and it set
+     * `render_mode = 2` — this port's "skip update and render" gate. It
+     * made 57 script call sites' objects disappear.
+     *
+     * DC (FUN_8c021ab4 -> FUN_8c0ca764) does not kill anything:
+     *
+     *     obj+0x1e5 = 2;      // draw path: own matrix + one-shot clip start
+     *     obj+0x1d8 = 0;      // clip index -> 0
+     *     obj+0x1da = 0;      // clip cursor -> 0
+     *     **(obj's +0x1e7-selected clip record) + 1 = <popped byte>;
+     *
+     * All four values of +0x1e5 render (see object.h). Mode 2 is the one
+     * that loads the object's own matrix and fires the one-shot latch at
+     * +0x1e4 which starts the clip — so this reads as "put this object on
+     * its own animated draw path, rewound to the start".
+     *
+     * The call sites say the same thing much more plainly than the label
+     * did. ANGELA_F1_AS.ASB: set_object_position(obj, 0,0,0) -> API[34]
+     * -> link_script(obj). DSO_BARREL.ASB: two position/orientation calls
+     * -> API[34] -> more setup. Nothing positions an object, kills it, and
+     * then attaches a script to it. 57 call sites, popped byte literal 0
+     * (53x) or 1 (4x).
+     *
+     * Ported as far as this port has structure for: record the draw mode
+     * and rewind the animation. Visibility is deliberately left alone. */
+    int variant_byte = asb_pop_int(s);  /* -> the selected clip record's +1 */
+    int handle       = asb_pop_int(s);
+    GameObject *obj  = asb_resolve_obj(handle);
+    (void)variant_byte;                 /* no per-clip sub-record on PC yet */
+    if (!obj) return;
+    obj->dc_draw_mode = 2;
+    obj->anim_clip    = 0;              /* DC obj+0x1d8 = 0 */
+    obj->anim_time    = 0.0f;           /* DC obj+0x1da = 0 */
 }
 
-static void api_035(asb_script_t *s)   /* [ 35] FUN_8c021ae4  show_object */
+static void api_035(asb_script_t *s)   /* [ 35] FUN_8c021ae4  set_object_draw_mode_0 -- was mislabeled "show_object" */
 {
+    /* DC: `obj+0x1e5 = 0` — the shared-global-transform draw path, not
+     * "visible". Corrected together with API[34] above; it no longer
+     * writes this port's render_mode gate. 3 corpus call sites.
+     * Ground-truthed via FUN_8c021ae4. */
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
-    if (obj) obj->render_mode = 0;
+    if (obj) obj->dc_draw_mode = 0;
 }
 
 static void api_036(asb_script_t *s)   /* [ 36] FUN_8c021b08  play_clip */
@@ -3002,33 +3041,41 @@ static void api_083(asb_script_t *s)   /* [ 83] FUN_8c0225cc  switch_outfit_vari
 
     obj->outfit_variant = variant;
     if (variant == 0) {
-        /* Back to the base look: restore whatever state/render_mode was
+        /* Back to the base look: restore whatever state/draw mode was
          * active before switching away from it. */
-        obj->state       = obj->saved_state;
-        obj->render_mode = obj->saved_render_mode;
+        obj->state        = obj->saved_state;
+        obj->dc_draw_mode = obj->saved_draw_mode;
     } else {
-        /* DC couples any non-zero variant to its kill/hide pair (state=5,
-         * render_mode=2) — see object.h's outfit_variant comment. */
-        obj->saved_state       = obj->state;
-        obj->saved_render_mode = obj->render_mode;
-        obj->state       = 5;
-        obj->render_mode = 2;
+        /* DC (FUN_8c0208ee) forces exactly (obj+0x1e8=5, obj+0x1e5=2) for
+         * any non-zero variant. CORRECTED 2026-07-31: that pair is the
+         * engine's ordinary non-base-variant setup, not a hide — this used
+         * to write render_mode=2 and make the object vanish. */
+        obj->saved_state     = obj->state;
+        obj->saved_draw_mode = obj->dc_draw_mode;
+        obj->state        = 5;
+        obj->dc_draw_mode = 2;
     }
 }
 
-static void api_084(asb_script_t *s)   /* [ 84] FUN_8c0225fc  set_render_mode */
+static void api_084(asb_script_t *s)   /* [ 84] FUN_8c0225fc  set_object_draw_mode -- was mislabeled "set_render_mode" */
 {
+    /* DC: raw setter for obj+0x1e5, the draw-path selector (see object.h).
+     * All 18 corpus call sites push literal 2. CORRECTED 2026-07-31: this
+     * wrote this port's render_mode gate, so those 18 sites hid their
+     * objects. Ground-truthed via FUN_8c0225fc. */
     int mode   = asb_pop_int(s);
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
-    if (obj) obj->render_mode = (uint8_t)mode;
+    if (obj) obj->dc_draw_mode = (uint8_t)mode;
 }
 
-static void api_085(asb_script_t *s)   /* [ 85] FUN_8c022628  get_render_mode */
+static void api_085(asb_script_t *s)   /* [ 85] FUN_8c022628  get_object_draw_mode -- was mislabeled "get_render_mode" */
 {
+    /* Raw getter for obj+0x1e5, the twin of API[84] above.
+     * Ground-truthed via FUN_8c022628. */
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
-    asb_push_int(s, obj ? obj->render_mode : 0);
+    asb_push_int(s, obj ? obj->dc_draw_mode : 0);
 }
 
 static void api_086(asb_script_t *s)   /* [ 86] FUN_8c022654  set_obj_state (duplicate of API[33]) */

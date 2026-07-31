@@ -41,15 +41,37 @@ typedef struct GameObject {
     uint8_t shadow_flag;
     uint8_t pad;
 
-    /* DC obj+0x1e5 / obj+0x1e8. render_mode==2 means "dead/hidden, skip all
-     * updates" (kill_object/show_object toggle this; set_render_mode/
-     * get_render_mode expose it raw). state is a generic status byte
-     * (5=="dead", written alongside render_mode==2 on the DC — see
-     * pc_port/todo.md's "kill/despawn" finding) read back via
-     * get_obj_state/set_obj_state; this port doesn't yet interpret other
-     * state values, it just stores/returns them faithfully. */
+    /* render_mode is this port's OWN visibility gate: ==2 means "skip update
+     * and render". object.c checks it in seven places and asb_api.c reuses it
+     * for room activation. Nothing on the DC corresponds to it.
+     *
+     * CORRECTED 2026-07-31 — it used to be documented as DC obj+0x1e5 with
+     * "==2 means dead/hidden". Both halves were wrong, and the second one
+     * made API[34] hide 57 script call sites' objects. obj+0x1e5 is a
+     * **draw-path selector**, not a visibility flag: FUN_8c0cd668 branches on
+     * it and *all four* values render, differing only in where the transform
+     * comes from and which per-instance draw routine runs —
+     *
+     *   0  transform from the shared global at _DAT_8c270e54+0x14,  FUN_8c0cd9de
+     *   1  no transform load at all,                                FUN_8c0cdbd4
+     *   2  the object's own matrix at +0x174, plus a one-shot latch
+     *      (+0x1e4) that starts the clip selected by +0x1e7/+0x1d8, FUN_8c0cda90
+     *   3  same own-matrix path as 2 but without the one-shot,      FUN_8c0cda90
+     *
+     * dc_draw_mode below is the faithful mirror of that field. It is
+     * deliberately separate from render_mode so that a script writing it
+     * cannot make anything disappear.
+     *
+     * state is DC obj+0x1e8, and it is not a "dead" flag either: FUN_8c0f2ff4
+     * uses it as an **index** into a 0xa4-stride per-object-type record table
+     * (`*(obj+0x1e8) * 0xa4 + base`, fed to FUN_8c0cace2). Stored and returned
+     * faithfully; this port does not interpret it. The recurring script pair
+     * is (state=5, dc_draw_mode=2) — API[33] pushes 5 at all 28 call sites,
+     * API[84] pushes 2 at all 18, and FUN_8c0208ee forces exactly that pair
+     * for a non-base outfit variant. */
     uint8_t render_mode;
     uint8_t state;
+    uint8_t dc_draw_mode;
 
     /* DC obj+0x18c/obj+0x1e0/obj+0x1ea: up to 5 scripts an object can have
      * linked to it (link_script/unlink_last_script), each an index into
@@ -65,14 +87,16 @@ typedef struct GameObject {
      * FUN_8c0208ee). The DC original also swaps a per-object-TYPE pair of
      * texture/mesh resource arrays here, which this port has no data for
      * (never parsed from the AHF archives) — deliberately not modeled.
-     * What *is* ported faithfully is the state/render_mode coupling: DC
-     * saves the "variant 0" state/render_mode into the (also unmodeled)
-     * per-type descriptor and forces state=5/render_mode=2 for any
-     * non-zero variant, restoring on return to variant 0 — saved_state/
-     * saved_render_mode are this port's per-object stand-in for that. */
+     * What *is* ported faithfully is the state/draw-mode coupling: DC saves
+     * the "variant 0" +0x1e8/+0x1e5 pair into the (also unmodeled) per-type
+     * descriptor and forces state=5/draw_mode=2 for any non-zero variant,
+     * restoring on return to variant 0 — saved_state/saved_draw_mode are this
+     * port's per-object stand-in for that. That pair is the engine's ordinary
+     * "non-base variant" setup, NOT a hide (see the dc_draw_mode note above);
+     * it used to be modeled as one and made the object vanish. */
     int     outfit_variant;
     uint8_t saved_state;
-    uint8_t saved_render_mode;
+    uint8_t saved_draw_mode;
 
     float pos[3];                    // world position
     float rot[3];                    // euler rotation (radians)

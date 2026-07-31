@@ -4936,15 +4936,24 @@ static void api_176(asb_script_t *s)   /* [176] FUN_8c024254  get_object_field_0
     asb_pop_int(s); asb_push_int(s, -1);
 }
 
-static void api_177(asb_script_t *s)   /* [177] FUN_8c02427c  get_enemy_lighting_handle */
+static void api_177(asb_script_t *s)   /* [177] FUN_8c02427c  get_enemy_target_record */
 {
     /* DC: pops 1 int (enemy handle) and pushes
-     * *(int*)(*(int*)(enemy+0x1c) + 0x1ec) — the per-enemy AI record's
-     * lighting handle (same field/offset already documented for the
-     * player, API[263]). Ground-truthed via FUN_8c02427c. This port has
-     * no per-enemy AI record or per-object dynamic-lighting subsystem, so
-     * push the same -1 "no handle" sentinel already established for
-     * API[263]'s equivalent. */
+     * *(int*)(*(int*)(enemy+0x1c) + 0x1ec).
+     *
+     * CORRECTED 2026-07-31 — this used to be called
+     * `get_enemy_lighting_handle`. `object+0x1ec` is NOT a lighting
+     * handle; it is the object's **perception-target record**. See
+     * API[330] below for the full ground truth and the register-exact
+     * field map. Nothing in the chain that creates, dispatches, scores
+     * or consumes that record ever touches a colour, an intensity or
+     * the renderer.
+     *
+     * Ground-truthed via FUN_8c02427c. **0 corpus call sites** — no
+     * script in the 297-script corpus reads a target record back, so
+     * the returned value is unobservable either way; the established
+     * -1 "no record" sentinel is kept rather than changed for its own
+     * sake. This port has no AI perception, so there is no record. */
     asb_pop_int(s);
     asb_push_int(s, -1);
 }
@@ -6752,17 +6761,20 @@ static void api_262(asb_script_t *s)   /* [262] FUN_8c025d34  trigger_global_par
     asb_pop_int(s);
 }
 
-static void api_263(asb_script_t *s)   /* [263] FUN_8c025d60  get_player_lighting_handle */
+static void api_263(asb_script_t *s)   /* [263] FUN_8c025d60  get_player_target_record */
 {
-    /* DC: pushes *(int*)(player_obj + 0x1ec), a per-object dynamic-lighting
-     * handle (same field already documented on enemy records). Pops
-     * nothing. Ground-truthed via FUN_8c025d60. This port's renderer has no
-     * per-object dynamic-light concept (kamui2.c only does a single global
-     * directional light, see the `H` key), so there is no real handle to
-     * return — push a sentinel "no handle" value instead of leaving the
-     * stack unbalanced (the previous stub neither popped nor pushed,
-     * corrupting whatever the caller does with the missing return value —
-     * same stack-imbalance bug class as API[397]/[399]/[415]/[444]/[490]). */
+    /* DC: pushes *(int*)(_DAT_8c2e1a38 + 0x1ec) — the player object's
+     * perception-target record. Pops nothing. Ground-truthed via
+     * FUN_8c025d60.
+     *
+     * CORRECTED 2026-07-31 — was `get_player_lighting_handle`; see
+     * API[177] above and API[330] below. `+0x1ec` is a target record,
+     * not a light. **0 corpus call sites**, so the pushed value is
+     * unobservable; the -1 sentinel is kept. The one part of the old
+     * comment that still holds: pushing *something* is required, since
+     * the original stub neither popped nor pushed and corrupted the
+     * caller's stack (same bug class as API[397]/[399]/[415]/[444]/
+     * [490]). */
     asb_push_int(s, -1);
 }
 
@@ -8062,65 +8074,111 @@ static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0  place_object_in_gr
     asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_330(asb_script_t *s)   /* [330] FUN_8c029654  create_object_light */
+/* ---------------------------------------------------------------------------
+ * API[330]/[331] — the perception-target registry
+ *
+ * CORRECTED 2026-07-31. These two, together with API[177]/[263]/[198]/[262]
+ * above, were filed as a "per-object dynamic lighting" cluster. They are not
+ * lighting. Nothing anywhere in the chain that creates, dispatches, scores or
+ * consumes these records touches a colour, an intensity, a light table or the
+ * renderer. They are the engine's **perception / lock-on target registry**:
+ * the thing that decides what an enemy can notice and what the player can
+ * lock onto.
+ *
+ * The mislabel is the same failure mode as API[24], API[142]/[143]/[144] and
+ * API[379] before it — a name guessed from dispatch-table position, then
+ * treated as established. Here it never reached code (both handlers were
+ * balanced no-ops), but it *was* the top item on todo.md's backlog: "wire up
+ * per-object lighting, ~800 call sites". That subsystem does not exist.
+ *
+ * The record — FUN_8c0e6084, 0x1c bytes, in a level-scoped array at
+ * 0x8c2d3b34 with its live count at 0x8c2d3b30. Field map read off the SH-4,
+ * not the decompiler (Ghidra folds the two FP arguments into a bogus
+ * CONCAT44 of the literal-pool entry that holds FUN_8c0e6084's own address):
+ *
+ *     +0x00  int    class       r4
+ *     +0x04  int    enabled     r5   <- API[331] writes exactly this
+ *     +0x08  int    audience    r6
+ *     +0x0c  int    (list flag) always 0 at creation
+ *     +0x10  int    owner obj   r7
+ *     +0x14  float  range       fr4
+ *     +0x18  float  weight      fr5
+ *
+ * `audience` is a bitmask over who gets to perceive the record, applied
+ * immediately by FUN_8c0e5fde: bit 1 appends it to the player's list at
+ * 0x8c2e1c80, bit 2 to *every* AI record's own list at `+0x8c` (the
+ * 0x4d3c-stride enemy array). That +0x8c offset is independently confirmed:
+ * API[198]/FUN_8c024878 registers into `object+0x8c` through the same
+ * appender FUN_8c0e61c0.
+ *
+ * Scoring and consumption — FUN_8c05cf60, run per enemy over its own +0x8c
+ * list, is the clincher:
+ *
+ *     if (record[+0x04] == 0)  score = 0;             // disabled
+ *     else switch (record[+0x00]) {                   // class
+ *         case 0: score = _DAT_8c235594 ? 100 : 1;    // always noticed
+ *         case 1: score = 0;                          // inert to enemies
+ *         case 2: // world position of record[+0x10]'s owner, then a
+ *                 // line-of-sight/reachability test (FUN_8c01e0c4), a
+ *                 // distance compare, and FUN_8c05d12c for the score
+ *         case 3: score = 0;
+ *     }
+ *
+ * The best-scoring entry (FUN_8c0e6232, max wins) is stored at `enemy+0xb0`
+ * — the enemy's current perception target — and if its class is 2 the enemy
+ * gets alert bit 0x2000000 via FUN_8c05ddcc, the already-ground-truthed
+ * alert-flag setter behind API[178]. `record[+0x10]` being dereferenced there
+ * as the owner object cross-confirms the register map above.
+ *
+ * The player side uses the identical structure at `player+0x26c`/`+0x280`
+ * (FUN_8c10dad4/FUN_8c10e0c0, the 0x8c10xxxx weapon/lock-on module), and the
+ * developer overlay FUN_8c0ff6cc walks that list printing **"Target ID: %i"**
+ * per entry — a string sitting in the literal pool right next to
+ * `TransformHero.c`'s own error text.
+ *
+ * FUN_8c0e5fd4 zeroes the count; its only caller is the level-init function
+ * FUN_8c094e6c, so the array is level-scoped, not per-frame.
+ *
+ * Corpus check across all 123 API[330] sites, which is what turns this from
+ * a reading into a measurement: `enabled` is literal 1 at every single site;
+ * `audience` is only ever 1 or 3, never a value outside the {1,2,3} that
+ * FUN_8c0e5fde tests; `range` takes distance-shaped values (0, 11, 12, 20,
+ * 30, 40, 50, 60) and `weight` takes 0.1/0.3/0.5/1.0.
+ *
+ * Not implemented, deliberately. This port has no AI perception and no
+ * lock-on, and **no script in the 297-script corpus ever reads a target
+ * record back** (API[177]/[263]/[198]/[262] all have 0 call sites), so a
+ * registry here would be storage nothing consumes. Both handlers keep the
+ * DC's exact stack shape.
+ * ------------------------------------------------------------------------- */
+static void api_330(asb_script_t *s)   /* [330] FUN_8c029654  create_target_record */
 {
-    /* DC: pops (object_ref, float1, float2, int1, int2, int3),
-     * forwards to **FUN_8c0e6084** -- the exact real light-creation
-     * function this doc already independently identified twice as the
-     * source of `object+0x1ec` (the confirmed per-object dynamic-
-     * lighting handle field `API[177]`/`get_enemy_lighting_handle` and
-     * `API[263]`/`get_player_lighting_handle` above both read, and
-     * `API[331]`/`set_object_light_field_0x4` above writes through)
-     * -- "the lighting handle set up during spawn (`FUN_8c0571f4`'s
-     * `FUN_8c0e6084` call)" per this doc's `API[181]` writeup -- and
-     * stores the returned handle directly into `object+0x1ec`. **This
-     * is the actual creator**, closing the whole per-object dynamic-
-     * lighting cluster end-to-end: `API[330]` creates the light,
-     * `API[331]` sets a field on it, `API[177]`/`[263]` read the
-     * handle back. The 2 floats + 3 ints (color? intensity/radius?
-     * falloff/type?) weren't individually mapped to `FUN_8c0e6084`'s
-     * own parameter roles this pass. 123 real corpus call sites across
-     * **122 different scripts** -- a near-1:1 ratio, consistent with
-     * "each script with a light-emitting effect creates roughly one
-     * light." Ground-truthed via FUN_8c029654/FUN_8c0e6084; also
-     * independently confirmed via `API[181]`'s and `API[177]`'s
-     * existing writeups above, both already citing this exact callee
-     * without it having been an ASB entry point until now. This port's
-     * renderer has no per-object dynamic-light concept (`kamui2.c`
-     * only does a single global directional light), so pop the 6
-     * values to keep the stack balanced (previous stub already did
-     * this correctly -- label-only fix). */
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* Push order (LIFO, so reverse of the pops below), verified against
+     * DSO_MINE.ASB and 122 other scripts:
+     *   class, enabled, audience, range, weight, object
+     * 123 corpus call sites across 122 different scripts. Ground-truthed
+     * via FUN_8c029654 + FUN_8c0e6084 (disassembled, see above). */
+    asb_pop_int(s);      /* r7  -> +0x10  owning object                  */
+    asb_pop_float(s);    /* fr5 -> +0x18  weight    (0.1 / 0.3 / 0.5 / 1)*/
+    asb_pop_float(s);    /* fr4 -> +0x14  range     (0 .. 60)            */
+    asb_pop_int(s);      /* r6  -> +0x08  audience  (1 = player, 2 = AI) */
+    asb_pop_int(s);      /* r5  -> +0x04  enabled   (always 1 here)      */
+    asb_pop_int(s);      /* r4  -> +0x00  class     (1 / 2 / 4)          */
 }
 
-static void api_331(asb_script_t *s)   /* [331] FUN_8c0296c8  set_object_light_field_0x4 (tentative) */
+static void api_331(asb_script_t *s)   /* [331] FUN_8c0296c8  set_target_enabled */
 {
-    /* DC: pops (value, object_ref) and writes
-     * `*(int*)(*(int*)(object+0x1ec) + 4) = value` -- object+0x1ec is
-     * the confirmed per-object dynamic-lighting handle (`API[177]`/
-     * `get_enemy_lighting_handle`, `API[263]`/`get_player_lighting_
-     * handle` above both read this exact field), so this dereferences
-     * that handle and writes into offset +4 of the light record itself
-     * -- a real "set a field on this object's dynamic light" call
-     * (color? intensity? radius? on/off flag? -- not individually
-     * confirmed, since the light record's own creation function/full
-     * field layout wasn't traced this pass). **224 real corpus call
-     * sites** -- high usage for a lighting-detail setter, consistent
-     * with per-object dynamic lights being a routinely-scripted effect
-     * (e.g. muzzle flashes, explosions, alarm lights) rather than a
-     * rare one-off. Ground-truthed via FUN_8c0296c8; see API[177]/
-     * [263] above for the shared lighting-handle field. This port's
-     * renderer has no per-object dynamic-light concept (kamui2.c only
-     * does a single global directional light), so pop both values to
-     * keep the stack balanced (previous stub already did this
-     * correctly -- label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* DC: `*(int*)(*(int*)(object+0x1ec) + 4) = value` — flips the
+     * `enabled` field of that object's target record, the one
+     * FUN_8c05cf60 tests first and scores 0 on. All **224** corpus call
+     * sites have the identical shape `ADDR_A; DEREF_INT; PUSH_INT <n>`
+     * with n literal 1 (120x) or 0 (104x): an object followed by a
+     * boolean, nothing else. That, not the label, is why this is a
+     * visibility toggle — roughly two toggles per created record, which
+     * is what "make this thing targetable / stop being targetable"
+     * looks like. Ground-truthed via FUN_8c0296c8. */
+    asb_pop_int(s);      /* enabled (0/1) — pushed last                  */
+    asb_pop_int(s);      /* object                                       */
 }
 
 static void api_332(asb_script_t *s)   /* [332] FUN_8c029f78  get_current_language */

@@ -2504,3 +2504,93 @@ Counted directly, since none of these lines match the sweep's error filter:
 29 archives publish cameras, and half the previously-declined selections now resolve. The other
 two still decline, which is expected rather than a gap: a level's cameras are per-room, and an
 idle run only ever loads one room's AGD.
+
+---
+
+## 2026-07-29 (12) — "per-object dynamic lighting" is a perception/lock-on target system
+
+Backlog item #1 was "wire up per-object lighting: `API[330]`/`[331]`/`[152]`/`[24]`/`[177]`,
+~800 call sites, light record format already known". Before building it, I went to check the
+record layout against the ROM. **The subsystem does not exist.** `API[330]`/`[331]`/`[177]`/
+`[263]`/`[198]`/`[262]` are the engine's **perception / lock-on target registry**. Nothing in
+the chain that creates, dispatches, scores or consumes these records touches a colour, an
+intensity, a light table or the renderer.
+
+This is the fourth instance of the same failure mode (after `API[24]`, `API[142]`/`[143]`/
+`[144]`, `API[379]`): a name guessed from dispatch-table position and then treated as
+established. It is the first one that had not yet reached code — both handlers were already
+balanced no-ops, so nothing shipped wrong. What it *had* reached was this file's own backlog,
+as the top-priority item.
+
+**Record — `FUN_8c0e6084`, 0x1c bytes**, level-scoped array at `0x8c2d3b34`, live count at
+`0x8c2d3b30`. Field map read off the SH-4, not the decompiler: Ghidra folds the two FP
+arguments into a bogus `CONCAT44` of the literal-pool entry that holds `FUN_8c0e6084`'s own
+address, which is where the phantom "2 floats + 3 ints, plausibly colour/intensity/falloff"
+reading came from.
+
+| off | reg | meaning |
+|-----|-----|---------|
+| +0x00 | r4 | class |
+| +0x04 | r5 | enabled — **what `API[331]` writes** |
+| +0x08 | r6 | audience mask |
+| +0x0c | — | list flag, always 0 at creation |
+| +0x10 | r7 | owning object |
+| +0x14 | fr4 | range |
+| +0x18 | fr5 | weight |
+
+`audience` is applied immediately by `FUN_8c0e5fde`: bit 1 appends the record to the player's
+list at `0x8c2e1c80`, bit 2 to *every* AI record's list at `+0x8c` (the `0x4d3c`-stride enemy
+array). That `+0x8c` offset is independently confirmed — `API[198]`/`FUN_8c024878` registers
+into `object+0x8c` through the same appender `FUN_8c0e61c0`.
+
+**The clincher is the scorer**, `FUN_8c05cf60`, run per enemy over its own `+0x8c` list:
+
+```
+if (record[+0x04] == 0)  score = 0;              // disabled
+else switch (record[+0x00]) {                    // class
+    case 0: score = _DAT_8c235594 ? 100 : 1;     // always noticed
+    case 1: score = 0;                           // inert to enemies
+    case 2: // world position of record[+0x10]'s owner, then a
+            // line-of-sight/reachability test (FUN_8c01e0c4), a distance
+            // compare, and FUN_8c05d12c for the actual score
+    case 3: score = 0;
+}
+```
+
+Best score (`FUN_8c0e6232`, max wins) goes to `enemy+0xb0` — the enemy's current perception
+target — and if its class is 2 the enemy gets alert bit `0x2000000` via `FUN_8c05ddcc`, the
+alert-flag setter already ground-truthed behind `API[178]`. `record[+0x10]` being dereferenced
+there as the owner object cross-confirms the register map. The player side uses the identical
+structure at `player+0x26c`/`+0x280` (`FUN_8c10dad4`/`FUN_8c10e0c0`, the `0x8c10xxxx`
+weapon/lock-on module), and the developer overlay `FUN_8c0ff6cc` walks that list printing
+**`"Target ID: %i"`** per entry — a string sitting in the literal pool right next to
+`TransformHero.c`'s own error text. `FUN_8c0e5fd4` zeroes the count and its only caller is the
+level-init function `FUN_8c094e6c`, so the array is level-scoped, not per-frame.
+
+**Corpus measurement, which is what turns this from a reading into evidence.** All 123
+`API[330]` sites: `enabled` is literal `1` at *every* site; `audience` is only ever 1 or 3,
+never a value outside the `{1,2,3}` that `FUN_8c0e5fde` tests; `range` takes distance-shaped
+values (0, 11, 12, 20, 30, 40, 50, 60), `weight` takes 0.1/0.3/0.5/1.0. All 224 `API[331]`
+sites have the *identical* shape `ADDR_A; DEREF_INT; PUSH_INT <n>` with n literal 1 (120x) or
+0 (104x) — an object followed by a boolean, roughly two toggles per created record. A
+mislabeled field would not produce a clean 123/123 and 224/224 like that.
+
+**Deliberately not implemented, and not counted as a gap either.** This port has no AI
+perception and no lock-on, and **no script in the corpus ever reads a target record back** —
+`API[177]`/`[263]`/`[198]`/`[262]` all have 0 call sites. A registry here would be storage
+nothing consumes. Both handlers keep the DC's exact stack shape; the change is the
+documentation and the labels.
+
+**Scope of the retraction, precisely.** Only the `object+0x1ec` cluster was mislabeled.
+`API[24]`/`bind_object_to_named_light` really is lighting (`FUN_8c0c69dc` name-matches a
+`0x7c`-stride table with the name at `+0x70` and writes `obj+0x1b0`/`+0x1c4`/`+0x1c8`/`+0x1cc`),
+`API[152]` really is the ground-shadow quad, and `API[505]`'s 32-slot static-light table
+(entry above, with its own `"More then 32 statics lig[hts]"` string) is real. The port's
+lighting gap is genuine — `API[330]`/`[331]` are simply not part of it, and the "~800 call
+sites" figure for a lighting subsystem was 347 sites of targeting counted into it.
+
+Retracts: entries at the `API[331]` and `API[330]` rows above, the `API[177]` and `API[263]`
+follow-up rows, and the "per-object lighting" item in the closing backlog note.
+
+Build verified; 12 s smoke run on BEACHAREA clean, 0 errors. No regression sweep — the change
+is comments and labels only, no executable statement was touched.

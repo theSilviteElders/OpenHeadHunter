@@ -59,8 +59,19 @@ rsync -a --exclude='.git' --exclude='assets' --exclude='*.o' \
       --exclude='headhunter' --exclude='aob_viewer' "$ROOT/" "$OUT/baseline/"
 for spec in "${REVERTS[@]}"; do
     file="${spec#*:}"
-    echo "[sweep]   $file <- ${spec%%:*}"
-    git -C "$ROOT" show "$spec" > "$OUT/baseline/$file"
+    src="${spec%%:*}"
+    # A spec's left side is normally a git ref. It may also be a path to a
+    # local file, for the case a change touches a file that carries unrelated
+    # uncommitted work: no committed revision of it is a valid baseline (it
+    # would revert that unrelated work too and swamp the diff), so the caller
+    # hand-builds the baseline copy and points at it here.
+    if [ -f "$src" ]; then
+        echo "[sweep]   $file <- $src (local file)"
+        cp "$src" "$OUT/baseline/$file"
+    else
+        echo "[sweep]   $file <- $src"
+        git -C "$ROOT" show "$spec" > "$OUT/baseline/$file"
+    fi
 done
 ln -sfn "$ROOT/assets" "$OUT/baseline/assets"
 make -C "$OUT/baseline" -j"$(nproc)" headhunter > "$OUT/baseline_build.log" 2>&1

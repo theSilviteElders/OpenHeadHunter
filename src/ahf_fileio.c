@@ -2,8 +2,10 @@
 #include "game_state.h"
 #include "ahf_manager.h"
 #include <string.h>
+#include <strings.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <dirent.h>
 
 // Handle structure layout (matching Dreamcast offsets):
 // +0x00000: buffer (0x19000 bytes) — AHF mode: first ptr-size bytes hold entry data ptr
@@ -146,4 +148,122 @@ int FUN_8c0a25e4(int handle, int offset, int whence)
         position = file_size;
     *(uint32_t *)(h + HH_FILE_POS) = position;
     return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Archive catalog
+//
+// The browser's archive list used to be a hand-maintained array in
+// game_main.c. It listed 31 names; the extraction actually ships 81, so 50
+// archives were unreachable at runtime -- including every LICENCE_* one, which
+// is where the only ASB call sites of API[287] (create_screen_text) and the
+// only level-local API[282] font registration live. Both handlers were
+// implemented and screenshot-verified against the DC, yet could never fire.
+//
+// So the list is now discovered from disk. The hardcoded names are kept as a
+// *seed* and stay at their original indices: game_main.c hardcodes index 5 for
+// HERO.AHF in two places, and headhunter.cfg persists an ahf_index across
+// runs. Anything found beyond the seed is appended, alphabetically.
+// ---------------------------------------------------------------------------
+
+#define AHF_CATALOG_MAX 256
+
+static char *g_cat[AHF_CATALOG_MAX];
+static int   g_cat_n = 0;
+
+static int cat_add(const char *name)
+{
+    if (g_cat_n >= AHF_CATALOG_MAX)
+        return 0;
+    for (int i = 0; i < g_cat_n; i++)
+        if (strcasecmp(g_cat[i], name) == 0)
+            return 0;                       // seed already covers it
+
+    size_t n = strlen(name);
+    char *dup = (char *)malloc(n + 1);
+    if (!dup)
+        return 0;
+    memcpy(dup, name, n + 1);
+    g_cat[g_cat_n++] = dup;
+    return 1;
+}
+
+static int cat_cmp(const void *a, const void *b)
+{
+    return strcasecmp(*(char *const *)a, *(char *const *)b);
+}
+
+int ahf_catalog_build(const char **seed, int seed_count)
+{
+    ahf_catalog_free();
+
+    for (int i = 0; i < seed_count; i++)
+        cat_add(seed[i]);
+    int seeded = g_cat_n;
+
+    // Same order as ahf_manager.c's ahf_open_from_search_paths(); keep in sync
+    // with it, or the browser would offer archives the loader cannot open.
+    static const char *search_paths[] = {
+        "./dump_v2/cd1/AHFDATA/",
+        "../dump_v2/cd1/AHFDATA/",
+        "./dump/cd1/data/AHFDATA/",
+        "../dump/cd1/data/AHFDATA/",
+        "./AHFDATA/",
+        "./",
+    };
+
+    for (size_t p = 0; p < sizeof(search_paths) / sizeof(search_paths[0]); p++) {
+        DIR *d = opendir(search_paths[p]);
+        if (!d)
+            continue;
+
+        int found = 0;
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            size_t n = strlen(e->d_name);
+            if (n < 5 || strcasecmp(e->d_name + n - 4, ".AHF") != 0)
+                continue;
+            found = 1;
+
+            // The loader tries original case, then upper, then lower; store
+            // upper so the list reads consistently regardless of the dump.
+            char upper[256];
+            size_t k = 0;
+            for (; k < n && k < sizeof(upper) - 1; k++)
+                upper[k] = (e->d_name[k] >= 'a' && e->d_name[k] <= 'z')
+                         ? (char)(e->d_name[k] - 32) : e->d_name[k];
+            upper[k] = '\0';
+            cat_add(upper);
+        }
+        closedir(d);
+
+        // First directory that actually holds archives wins -- the loader does
+        // not fall through to a later path once one hits either.
+        if (found)
+            break;
+    }
+
+    if (g_cat_n > seeded)
+        qsort(&g_cat[seeded], (size_t)(g_cat_n - seeded), sizeof(g_cat[0]), cat_cmp);
+
+    return g_cat_n;
+}
+
+const char **ahf_catalog_entries(void)
+{
+    return (const char **)g_cat;
+}
+
+int ahf_catalog_count(void)
+{
+    return g_cat_n;
+}
+
+void ahf_catalog_free(void)
+{
+    for (int i = 0; i < g_cat_n; i++) {
+        free(g_cat[i]);
+        g_cat[i] = NULL;
+    }
+    g_cat_n = 0;
 }

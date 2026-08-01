@@ -145,6 +145,17 @@ void ui_text_push_screen_text(const char *font, int x, int y,
                               unsigned int argb, int frames, const char *text)
 {
     if (!text || !*text) return;
+
+    /* First few only -- scripts can push per-frame, and this runs under the
+     * whole-archive regression sweep. Enough to tell "the path fired" from
+     * "the path is unreachable", which is what it was added for. */
+    static int logged = 0;
+    if (logged < 8) {
+        logged++;
+        printf("[ui_text] screen text %d: font='%s' at (%d,%d) frames=%d \"%s\"\n",
+               logged, font ? font : "", x, y, frames, text);
+    }
+
     for (int i = 0; i < UI_SCREEN_SLOTS; i++) {
         if (g_screen[i].active) continue;
         g_screen[i].active = 1;

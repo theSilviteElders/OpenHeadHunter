@@ -84,6 +84,26 @@ ln -sfn "$ROOT/assets" "$OUT/current/assets"
 # ../dump_v2 relative to each run directory, matching ahf_manager.c's search.
 ln -sfn "$(cd "$ROOT/.." && pwd)/dump_v2" "$OUT/dump_v2"
 
+# Run headless. A sweep is 62 game launches; each opens a real window and takes
+# keyboard focus, which makes the machine unusable for ~15 minutes. SDL's
+# "offscreen" video driver gives a real GL context with no window and no focus
+# stealing. Verified against a windowed run of the same archive: identical
+# stderr, line for line, except one heap pointer printed in hex (ASLR). That is
+# what this sweep measures, so it is a safe substitute here. NOT verified for
+# pixel output -- a SIGUSR1 screenshot under offscreen came back near-blank, so
+# use SWEEP_WINDOWED=1 for anything visual.
+#
+# Xvfb is deliberately NOT used: this is a Wayland session, so SDL ignores
+# DISPLAY and picks the wayland driver regardless -- a windowed run that only
+# looks headless. (The local Xvfb is also broken: missing libselinux.so.1.)
+# Set SWEEP_WINDOWED=1 to watch the runs instead.
+if [ -z "${SWEEP_WINDOWED:-}" ]; then
+    export SDL_VIDEODRIVER=offscreen
+    echo "[sweep] headless (SDL_VIDEODRIVER=offscreen)"
+else
+    echo "[sweep] windowed -- 62 windows will open and steal focus"
+fi
+
 N=$(grep -c '^\s*"[A-Z0-9_]*\.AHF"' "$ROOT/src/game_main.c")
 echo "[sweep] $N archives x 2 builds, 15s each (~$((N * 30 / 60)) min)"
 

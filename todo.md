@@ -4215,3 +4215,79 @@ they are not mistaken for sweep noise later:
   player position sitting exactly on a room boundary.
 - `LICENCE_B04` (index 44): `DSO_BARREL_BLUE.AOB` is re-loaded **2904 times**, with matching
   ground-snap and line-of-sight spam. Probably one object reloading its model every frame.
+
+---
+
+## (31) FIXED — `act_classify_point` used 0 for "no cell", and cell 0 is a real cell
+
+The `enter_room` runaway that entry (30) recorded (115 604 transitions in 15 s across 4 rooms) is a
+symptom; the cause is a **sentinel collision** in the BSP point classifier.
+
+`act_classify_point()` returned a leaf's id at a leaf, and **0** in all three "no answer" cases:
+empty tree, `child < 0`, `child >= node_count`. A real leaf can also return 0, so "the point is
+outside every leaf" and "the point is in cell 0" were indistinguishable.
+
+Confirmed by instrumenting the three exit paths and re-running `S01_04_MOVIE` (index 49):
+
+```
+[CLS] leaf poly_count=10   -> room 36 <- grid[0] cell=10     (real leaf)
+[CLS] child<0 (-1)         -> room 37 <- grid[0] cell=0      (fell off the tree)
+[CLS] child<0 (-1)         -> room 38 <- grid[0] cell=0
+[CLS] child<0 (-1)         -> room 39 <- grid[0] cell=0
+[CLS] child<0 (-1)         -> room 40 <- grid[0] cell=0
+```
+
+Rooms 37-40 registered trigger points that land in **no leaf of grid[0]**, got stored as "cell 0",
+and from then on matched every query that also fell off the tree — i.e. nearly the whole map. All
+four claimed the player simultaneously, and `asb_room_check_triggers` handed the room from 37 to 38
+to 39 to 40 and back, each transition deactivating every dormant enemy everywhere and reactivating
+one room's. At ~1900 fps (the sweep runs `vsync=0`) that is ~7700 transitions a second.
+
+### The fix
+
+1. **`act_classify_point()` returns `ACT_CELL_NONE` (-1)** for all three no-leaf cases.
+   `asb_trigger_grid_classify()` already returned -1 for "grid not loaded", so the two now agree, and
+   `api_565`'s existing `cell_id < 0` guard refuses these trigger points instead of storing a
+   poisoned one. Its message was reworded — it used to claim "not loaded", which was only half of it.
+2. **The two zone dispatchers normalise -1 back to 0** before their `zone != 0` tests. This is
+   behaviour-preserving by construction: both cases produced 0 before, so both produce 0 now.
+   Without it, "outside" would read as zone -1 and fire events 9/0x17 with `0xFFFFFFFF`.
+3. **`asb_room_check_triggers` gained an incumbent-wins rule** and stops at the first match. The old
+   loop `continue`d past the current room, so any second matching room took over unconditionally.
+   **Not DC-derived** — with well-formed data no two rooms match at once, so this is a defensive
+   tie-break that makes bad data degrade to "stays put" rather than thrash.
+
+### Results
+
+| | before | after |
+|---|---|---|
+| `S01_04_MOVIE` log lines (15 s) | 115 685 | **81** |
+| `enter_room` transitions across all 50 new archives | 115 620 | **8** |
+| all 50 new archives, total log lines | 131 143 | **15 350** |
+
+Regression sweep over the base 31 archives: **5044 vs 5044, 0 new signatures**. All 50 new indices
+still run the full 15 s window; none crash.
+
+The 8 remaining transitions are rooms 14, 35 and 47 in other archives — real single transitions, not
+a loop.
+
+### Honest gap
+
+Rooms 37-40 now register **no** trigger point at all, so their enemies never auto-activate. That is
+correct given the data (those points genuinely are not inside grid[0]), but it means something else
+is off: either the wrong grid is loaded into slot 0, or the DC resolves these through the
+`grid_index == -1` "currently-selected grid" selector this port does not model (see `api_565`'s
+comment). **Not investigated.** Worth a look before trusting room-triggered ambushes in that level.
+
+### Sweep now runs headless
+
+`tools/regression_sweep.sh` exports `SDL_VIDEODRIVER=offscreen`. 62 launches each used to open a
+window and steal keyboard focus for ~15 minutes. Verified against a windowed run of the same archive:
+**identical stderr, line for line, except one heap pointer printed in hex** (ASLR). Pixel output is
+*not* verified under offscreen — a SIGUSR1 screenshot came back near-blank — so `SWEEP_WINDOWED=1`
+restores the old behaviour for anything visual.
+
+Xvfb was tried first and is a dead end here on two counts, recorded so it is not retried: this is a
+**Wayland** session, so SDL ignores `DISPLAY` and picks the wayland driver regardless (a windowed run
+that only looks headless), and the local `Xvfb` binary is broken anyway
+(`libselinux.so.1: cannot open shared object file`).

@@ -78,6 +78,13 @@ void act_free(ActTree *tree);
 // a real polygon count (plausible — a trigger volume has no real geometry —
 // but not confirmed against an actual TRIGGERS .ACT sample; flagged as an
 // inference, not ground truth).
+//
+// Returns ACT_CELL_NONE when `pos` lands in no leaf at all. That is a real,
+// common outcome — these trees only cover the parts of the map that carry
+// trigger volumes — and it must stay distinguishable from a leaf whose id
+// happens to be 0, or two "outside" results compare equal and code that
+// matches a stored cell id against a live one fires everywhere at once.
+#define ACT_CELL_NONE (-1)
 int act_classify_point(const ActTree *tree, const float pos[3]);
 
 // Result of a successful act_query_segment() call.

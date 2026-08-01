@@ -190,16 +190,25 @@ int act_load_file(ActTree *tree, const char *path)
     return ok;
 }
 
+/* Returns the leaf's cell id, or ACT_CELL_NONE if `pos` does not land in any
+ * leaf (empty tree, or the walk ran off a missing/out-of-range child link).
+ *
+ * That distinction is the whole point of the negative sentinel: these three
+ * cases used to return 0, which a real leaf can also return, so "no cell"
+ * and "cell 0" were indistinguishable. Callers comparing a stored cell id
+ * against a live query then matched whenever *both* fell off the tree --
+ * i.e. almost everywhere -- which is what made four rooms of S01_04_MOVIE
+ * all claim the player at once and thrash enter_room ~1900 times a second. */
 int act_classify_point(const ActTree *tree, const float pos[3])
 {
-    if (!tree->nodes || tree->node_count == 0) return 0;
+    if (!tree->nodes || tree->node_count == 0) return ACT_CELL_NONE;
     const ActNode *n = &tree->nodes[0];
     for (;;) {
         if (n->is_leaf) return n->poly_count;
         float side = pos[0]*n->plane[0] + pos[1]*n->plane[1] + pos[2]*n->plane[2] + n->plane[3];
         int16_t child = (side > 0.0f) ? n->left_child : n->right_child;
-        if (child < 0) return 0;
-        if (child >= tree->node_count) return 0;
+        if (child < 0) return ACT_CELL_NONE;
+        if (child >= tree->node_count) return ACT_CELL_NONE;
         n = &tree->nodes[child];
     }
 }

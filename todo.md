@@ -4127,3 +4127,91 @@ by me ([[feedback_git_isolation]]). The change itself is one line per archive.
 - Worth a regression sweep afterwards: it makes previously-unreachable code reachable, which is
   exactly what the sweep's "NEW signatures" column is for. Expect new signatures here — they would
   be newly-reachable code, not regressions.
+
+---
+
+## (30) DONE — the archive list is built from disk now; it was 50 short, not 17
+
+Answers the `>>> NEXT UP <<<` section above. Two corrections to what that section said, both found by
+just listing the directory instead of trusting the earlier count:
+
+- **The list was missing 50 archives, not 17.** It named 31; `dump_v2/cd1/AHFDATA/` ships **81**.
+  Besides the 16 `LICENCE_*` and `S01_04_MOVIE`, the unreachable set included all six `*_MOVIE`
+  archives, the `_AP_OUT`/`_FA`/`_BA` outdoor sets for scenes 14/21/26/31/36/47/52, five more
+  `S52_BOMB_SEWER_*`, the `_B` mall variants, `LEILA_OFFICE`, `5060HZ` and `SXX_MALL_SEWER`.
+- `HEADHUNTER.AHF` was already in the list (the section flagged it "verify" — it is index 0).
+
+### What was built
+
+Not 50 more hardcoded lines: `ahf_catalog_build()` in `src/ahf_fileio.c` enumerates `*.AHF` from the
+same search-path list `ahf_manager.c` uses, and `game_main.c` now calls it via `ensure_ahf_catalog()`.
+
+The old array survives as a **seed** and keeps its exact order, because two things depend on the
+existing indices: `game_main.c` hardcodes `g_ahf_list[5]` for `HERO.AHF` in two places, and
+`headhunter.cfg` persists `ahf_index` across runs. Everything discovered beyond the seed is appended
+in sorted order, so index 0..30 still mean what they meant. Confirmed at runtime:
+`[ahf] catalog: 81 archives (31 seeded, 50 discovered)`.
+
+It lives in `ahf_fileio.c` rather than a new `ahf_catalog.c` on purpose: a new file needs a new
+`SRC_OBJS` line, and the `Makefile` carries unrelated uncommitted work (`aob_export.o`/`aob_anim.o`),
+so that line could not be committed and the commit would not have built from a fresh checkout.
+`ahf_fileio.c` was clean, already in the build, and is the AHF file-I/O module.
+
+### API[282] now really fires — API[287] does not, and the list was never the reason
+
+Running `ahf_index=33` (`LICENCE_A01`) gives:
+
+```
+[font2d] charset registered for 'font_terminator' (12 cells)
+```
+
+12 cells is `"1234567890:/"` — exactly the level-local font entry (29) predicted, the one case the
+generated charset table structurally cannot cover. **Entry (29) is now exercised end to end.**
+
+`API[287]` still does not fire, and this is a **correction to entry (28) and to the section above**,
+which both said the archive list was the only thing in the way. It was necessary but not sufficient.
+All **8 corpus call sites sit inside the `event 5` handler** of four near-identical scripts
+(`LICENCE_A01`/`AA01`/`B01`/`C01`, instr 472 and 519 in each). Event 5 reaches neither of the two
+entry points the port drives — event 1 (init) and event 0 (per-frame). Nor does any script fire it:
+the only `API[162]`/`fire_event` site in those scripts sends event `0x1e`. So event 5 is raised by
+**native code**, and nothing in this port raises it.
+
+Corpus-wide, **only 4 of 297 scripts handle event 5 at all** — the same four. It is not a general
+mechanism worth building; it is the bike-race checkpoint trigger
+([[project_bike_race_checkpoints]]). Reaching `API[287]` therefore means implementing that minigame's
+checkpoint detection, which is a gameplay feature, not a wiring gap. Recorded so the next session
+does not re-derive it.
+
+What the call sites *do* confirm, for free: the two strings are `FONT_OPTIONS_BIG` (font) plus
+`MISSED CHECKPOINTS!` / `CHECKPOINT` (text), matching `api_287`'s documented argument order exactly —
+font pushed first, popped last. Note the font is `FONT_OPTIONS_BIG`, the very font entry (29) found
+the old hand-derived table had wrong by 29 cells. The two fixes are coupled: had `API[287]` fired
+before entry (29), it would have drawn garbage.
+
+### Sweep tooling
+
+`tools/regression_sweep.sh` now accepts a **local file path** on the left of a spec, not only a git
+ref (`/path/to/baseline_game_main.c:src/game_main.c`). Needed here: reverting `game_main.c` to any
+committed revision would also revert the user's unrelated in-progress work and swamp the diff, so the
+baseline copy is hand-built by reversing only this change's hunks. Backwards compatible — a git ref
+is not an existing file.
+
+### Verification, and two things the newly-reachable archives exposed
+
+- Regression sweep over the **original 31 indices** (`/tmp/hh_sweep20`): 5044 vs 5044 error lines,
+  **0 new signatures, 0 fixed**. The seed keeps its indices, as designed. Baseline built with the new
+  local-file revert form so the user's `game_main.c` work stayed in both halves.
+- Separate pass over the **50 newly-reachable indices** with the current build, 15 s each: **all 50
+  exit 124 (timeout, i.e. ran the full window). No segfault, no abort.**
+- **17 `font_terminator` registrations** across those 50 runs — exactly the 16 `LICENCE_*` plus
+  `S01_04_MOVIE`, which is precisely the set entry (29) predicted registers a level-local font.
+
+Two per-frame repetition problems are now visible that simply could not be seen before. Both are in
+newly-reachable code, so neither is a regression, and **neither was investigated** — recorded only so
+they are not mistaken for sweep noise later:
+
+- `S01_04_MOVIE` (index 49): `[asb] enter_room: room N activated` fires **115 604 times in 15 s**
+  across only **4 distinct rooms** (37-40). Looks like a missing "already entered" latch, or the
+  player position sitting exactly on a room boundary.
+- `LICENCE_B04` (index 44): `DSO_BARREL_BLUE.AOB` is re-loaded **2904 times**, with matching
+  ground-snap and line-of-sight spam. Probably one object reloading its model every frame.

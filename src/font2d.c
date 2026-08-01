@@ -137,6 +137,8 @@ void font2d_register_charset(const char *name, const char *charset)
     snprintf(g_reg[g_reg_n].name,    sizeof(g_reg[g_reg_n].name),    "%s", name);
     snprintf(g_reg[g_reg_n].charset, sizeof(g_reg[g_reg_n].charset), "%s", charset);
     g_reg_n++;
+    printf("[font2d] charset registered for '%s' (%d cells)\n",
+           name, (int)strlen(charset));
 }
 
 /* Match a font by basename, ignoring any directory prefix and extension. */

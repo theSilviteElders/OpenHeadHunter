@@ -13649,10 +13649,14 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
 
     int cell_id = asb_trigger_grid_classify(grid_index, point);
     if (cell_id < 0) {
-        /* grid[grid_index] isn't loaded -- don't store a trigger that would
-         * spuriously "match" every frame (asb_trigger_grid_classify also
-         * returns -1 for an unloaded grid at query time). */
-        fprintf(stderr, "[asb] register_room_trigger_point: room %d, grid[%d] not loaded, skipping\n",
+        /* Either grid[grid_index] isn't loaded, or the point lands in no leaf
+         * of it. Both must be refused: storing such a trigger gives it a cell
+         * id that every "outside" query also produces, so the room would claim
+         * the player from anywhere. Real case -- S01_04_MOVIE registers rooms
+         * 37..40 at points outside grid[0], and while these were stored as
+         * cell 0 all four matched at once and cycled enter_room ~1900x/sec. */
+        fprintf(stderr, "[asb] register_room_trigger_point: room %d, grid[%d] gave no cell "
+                "(not loaded, or point outside every leaf) -- skipping\n",
                 room_id, grid_index);
         return;
     }
@@ -13741,6 +13745,10 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
     if (!g_ambience_zone_loaded || !g_asb_manager) return;
 
     int zone = act_classify_point(&g_ambience_zone_tree, pos);
+    if (zone == ACT_CELL_NONE) zone = 0;   /* outside every leaf == no zone,
+                                            * which is the 0 this already used
+                                            * before that case got its own
+                                            * sentinel -- behaviour unchanged */
 
     if (g_ambience_zone_prev != 0 && zone != g_ambience_zone_prev) {
         /* DAT_8c14a160, read back by API[228]. The original assigns it here,
@@ -13771,6 +13779,7 @@ void asb_actionpoint_zone_dispatch_events(const float pos[3])
     if (!g_actionpoint_zone_loaded || !g_asb_manager) return;
 
     int zone = act_classify_point(&g_actionpoint_zone_tree, pos);
+    if (zone == ACT_CELL_NONE) zone = 0;   /* as in the ambience dispatcher */
     if (zone != 0) {
         asb_manager_dispatch_all(g_asb_manager, 0x17, (uint32_t)zone, 0);
     }
@@ -13784,17 +13793,34 @@ void asb_actionpoint_zone_dispatch_events(const float pos[3])
  * player has entered that room's zone -- transition via the same
  * asb_room_enter() core enter_room() uses. Call once per frame with the
  * player/camera position. */
+static int asb_room_matches(const AsbRoom *r, const float pos[3])
+{
+    for (int j = 0; j < r->trigger_count; j++) {
+        const AsbRoomTrigger *t = &r->triggers[j];
+        if (asb_trigger_grid_classify(t->grid_index, pos) == t->cell_id)
+            return 1;
+    }
+    return 0;
+}
+
 void asb_room_check_triggers(const float pos[3])
 {
+    /* Incumbent wins. Without this the current room was skipped outright, so
+     * whenever a second room also matched, that one took over -- and next
+     * frame the first took it back. Not DC-derived: the original's loop shape
+     * is unverified here, and with well-formed data no two rooms match at
+     * once anyway (that only happened via the cell-0 conflation fixed in
+     * act_classify_point). This is a defensive tie-break, cheap enough to
+     * keep so bad data degrades to "stays put" instead of thrashing. */
+    if (g_asb_current_room && asb_room_matches(g_asb_current_room, pos))
+        return;
+
     for (int i = 0; i < g_asb_room_count; i++) {
         AsbRoom *r = &g_asb_rooms[i];
         if (r == g_asb_current_room) continue;
-        for (int j = 0; j < r->trigger_count; j++) {
-            AsbRoomTrigger *t = &r->triggers[j];
-            if (asb_trigger_grid_classify(t->grid_index, pos) == t->cell_id) {
-                asb_room_enter(r->id);
-                break;
-            }
+        if (asb_room_matches(r, pos)) {
+            asb_room_enter(r->id);
+            return;             /* first match wins; don't keep re-entering */
         }
     }
 }

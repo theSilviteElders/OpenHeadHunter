@@ -4291,3 +4291,76 @@ Xvfb was tried first and is a dead end here on two counts, recorded so it is not
 **Wayland** session, so SDL ignores `DISPLAY` and picks the wayland driver regardless (a windowed run
 that only looks headless), and the local `Xvfb` binary is broken anyway
 (`libselinux.so.1: cannot open shared object file`).
+
+---
+
+## (32) FIXED — `API[164]` returned 0 for "no linked script", and 0 means "notify myself"
+
+The second finding from entry (30) — `LICENCE_B04` re-loading `DSO_BARREL_BLUE.AOB` 2832 times in
+15 s — was never a model-loading problem. Reading the *other* repeated lines gave it away: the AGD
+load, the collision load, the action-point load and the camera publish each ran **356 times**, while
+`load_static_asw` ran 8 times and the scene transitioned **once**. The whole room load was repeating,
+and the barrels were just its most visible output.
+
+### How it was found
+
+A gdb breakpoint on `asb_script_dispatch` conditioned on `event_type == 30` gave the caller directly:
+
+```
+#0  asb_script_dispatch (s=0x5555577b9b00, event_type=30, ...)
+#1  api_162 (s=0x5555577b9b00)  at src/asb_api.c:5013     <- the target == 0 branch
+```
+
+Same `s` in both frames: the script was firing event 30 **at itself**, every frame. `asb_script_dispatch`
+sets the PC, so each frame re-entered the event-30 handler from the top and re-ran the room load.
+
+The target came from the script, not from a literal:
+
+```
+601  PUSH_INT 4 ; 602  CALL_API 28    -> AGD DYNO id 4 resolves to an object
+605  DEREF d1+76 ; 607  CALL_API 164  -> that object's first linked script
+610  DEREF d1+80 ; 612  PUSH_INT 30 ; 615  CALL_API 162   -> fire_event(that, 30, ...)
+```
+
+`api_164` returned **0** when the object has no linked script — and 0 is `fire_event`'s "target is the
+calling script" sentinel. Probed at runtime: the object resolves fine (`handle=13`, then 23, 33, 43,
+53 — one fresh decade of objman handles per pass, i.e. the loop was also leaking objects), it simply
+has `linked_script_count == 0`, because **this port does not link scripts to objects yet**.
+
+### Ground truth, and why the fix deviates from it deliberately
+
+`FUN_8c023ea8` pops the handle, pushes 0 if the handle is 0, else pushes `obj+0x18c` verbatim. So the
+DC would self-dispatch here too — it just never gets the chance, because on the DC `obj+0x18c` really
+holds a script. `api_164` now returns **-1000** when there is no linked script, exactly the sentinel
+`api_160` already uses for the same collision (see the 2026-07-24 entry), so `fire_event` no-ops.
+
+Blast radius is one script: **`API[164]` has exactly one call site in all 297 corpus scripts**, and it
+is the looping one.
+
+| | before | after |
+|---|---|---|
+| `LICENCE_B04` log lines (15 s) | 9623 | **1645** |
+| `DSO_BARREL_BLUE.AOB` loads | 2832 | **32** |
+| room loads (AGD/collision/actionpoints/cameras) | 356 each | 1 each |
+
+The remaining bulk is `JackHalfAction` wall-sliding messages, which are unrelated and pre-existing.
+
+### The sweep's "NEW signatures" column was lying, and now there is one that doesn't
+
+Sweep 22 reported **111 fixed, 5 new** and a baseline total of 37 370 error lines against the
+established ~5044. None of it was real:
+
+- Isolated re-runs: MAINMENU gave **445 lines on three runs of each build** — while the sweep recorded
+  27 000 for baseline and 732 for current. Neither sweep number reproduces.
+- All 5 "new" signatures appear in **exactly as many baseline logs as current logs** (2/2, 16/16,
+  11/11, 2/2, 2/2). They were never new; they landed under different archive indices because the two
+  runs of that index got different distances into their level.
+
+That is a defect in the comparison, not just noise: `new_all` was built per index (`current_N` minus
+`baseline_N`), so run-to-run progress differences alone can invent regressions. `regression_sweep.py`
+now also prints **NEW signatures, CORPUS-WIDE** — present in some current log and in *no* baseline log
+anywhere. **That is the column to read.** For this change it is empty, and re-running sweeps 20 and 21
+through it confirms they were clean too.
+
+Offscreen rendering likely amplified the variance (runs are much faster, so 15 s covers far more
+frames). It did not cause it — the nondeterminism was already recorded before the headless switch.

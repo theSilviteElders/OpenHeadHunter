@@ -5043,7 +5043,33 @@ static void api_164(asb_script_t *s)   /* [164] FUN_8c023ea8  get_first_linked_s
 {
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
-    asb_push_int(s, (obj && obj->linked_script_count > 0) ? obj->linked_scripts[0] : 0);
+    if (obj && obj->linked_script_count > 0) {
+        asb_push_int(s, obj->linked_scripts[0]);
+        return;
+    }
+
+    /* No linked script. Returning 0 here -- which is what the DC's
+     * FUN_8c023ea8 does when the popped handle is 0, and what this used to do
+     * unconditionally -- collides with fire_event's "target == 0 means the
+     * calling script" sentinel, so "this object has no script" silently became
+     * "notify myself". Same collision class as api_160's -1000 placeholder;
+     * reuse that value, which is outside every sentinel and every valid script
+     * index, so fire_event no-ops instead.
+     *
+     * The DC never reaches this state: it pushes obj+0x18c verbatim, and there
+     * that field really holds a linked script. This port does not link scripts
+     * to objects yet, so it is 0 for every object.
+     *
+     * Measured cost of getting this wrong: LICENCE_B04's event-30 handler ends
+     * in fire_event(this_result, 30, ...). With 0 it re-dispatched event 30 to
+     * itself every frame, re-running the whole room load ~356 times in 15 s
+     * (AGD, collision, action points, cameras) and spawning a fresh object set
+     * each pass -- the observed 2848 DSO_BARREL_BLUE.AOB reloads, and objman
+     * handles climbing 13, 23, 33, ... one decade per pass.
+     *
+     * API[164] has exactly one call site in the whole 297-script corpus, and it
+     * is that one, so the blast radius of this deviation is a single script. */
+    asb_push_int(s, -1000);
 }
 
 static void api_165(asb_script_t *s)   /* [165] FUN_8c023ee4  set_pooled_effect_param (tentative) */

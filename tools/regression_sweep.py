@@ -75,10 +75,38 @@ def main():
                      for s in fixed_all)
     print("fixed, by subsystem:", dict(by_sub))
 
-    print("\n=== NEW signatures (regressions, or newly-reachable code) ===")
+    # A signature is only genuinely new if the BASELINE never produced it in
+    # ANY archive. The per-archive columns above compare baseline_N against
+    # current_N, so a signature moves into the "new" set merely because that
+    # index's two runs got different distances through their level -- and how
+    # far a 15 s run gets varies a lot between runs of the *same* binary.
+    # One measured case: MAINMENU logged 27000 lines in the sweep's baseline
+    # and 732 in its current, while six isolated re-runs of both binaries gave
+    # 445 lines every time. All five "new" signatures that sweep reported were
+    # present in the baseline too, just under other archive indices.
+    #
+    # So this is the column to read. Anything listed here really was absent
+    # from the entire baseline sweep.
+    everywhere_b, everywhere_c = set(), set()
+    for i in range(len(names)):
+        b = read(os.path.join(LOGS, f'baseline_{i}.log'))
+        c = read(os.path.join(LOGS, f'current_{i}.log'))
+        if b:
+            everywhere_b |= signatures(b)
+        if c:
+            everywhere_c |= signatures(c)
+    corpus_new = everywhere_c - everywhere_b
+
+    print("\n=== NEW signatures, per archive (noisy -- see corpus-wide below) ===")
     for line in sorted(new_all):
         print("  ", line.strip()[:160])
     if not new_all:
+        print("   (none)")
+
+    print("\n=== NEW signatures, CORPUS-WIDE (absent from the whole baseline) ===")
+    for line in sorted(corpus_new):
+        print("  ", line.strip()[:160])
+    if not corpus_new:
         print("   (none)")
 
 

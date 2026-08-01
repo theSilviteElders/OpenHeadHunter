@@ -4364,3 +4364,70 @@ through it confirms they were clean too.
 
 Offscreen rendering likely amplified the variance (runs are much faster, so 15 s covers far more
 frames). It did not cause it — the nondeterminism was already recorded before the headless switch.
+
+---
+
+## (33) The room-trigger gap from (31) is CLOSED — two wrong fields, both now measured
+
+Entry (31) left this open: rooms 37-40 of `S01_04_MOVIE` registered trigger points that classified
+into no leaf, so they were refused and their enemies never auto-activate. Two independent defects,
+each settled against real data rather than against the decompiler.
+
+### Defect 1 — `act_classify_point` read the wrong byte at a leaf
+
+It returned `item_count` (the port's `poly_count`). Dumping the actual TRIGGERS tree settles it:
+
+```
+LEILA_ZERO_MAP, 36 nodes, 6 leaves
+  flag_a=1 flag_b=0 material_id=16256 zone_id=6 item_count=10
+  flag_a=1 flag_b=0 material_id=16256 zone_id=5 item_count=10
+  ... zone_id = 4, 1, 3, 2 ... item_count = 10 for every leaf
+```
+
+**`item_count` is 10 on all six leaves** — every point in the level classified to the same value, so
+no two rooms could ever be distinguished. The neighbouring byte carries 6, 5, 4, 1, 3, 2: six leaves,
+six distinct small ids. Ground truth agrees — `FUN_8c045818` returns `*(byte *)(node + 0x1c)` at a
+leaf, one byte, not the count.
+
+`act_loader.h` had flagged this exact reading as "not confirmed against an actual TRIGGERS .ACT
+sample; flagged as an inference, not ground truth". A sample now exists and refutes it. The field is
+renamed `flag_c` -> `zone_id`; `item_count` really is a polygon count (10 polys per volume).
+
+### Defect 2 — `API[565]`'s float-to-coordinate mapping
+
+The old mapping made the position `(floatC, floatB, floatE)`, which for **every** trigger point in
+the game is `(0, something, 0)` — X and Z pinned to the origin. Settled by classifying all 24
+arrangements of the four floats against each level's own loaded tree:
+
+| sample | result |
+|---|---|
+| `S01_04_MOVIE`, 5 rooms | only **BCD** and **BED** resolve all five, giving cells 2,3,4,5,6 — a 1:1 map onto five of the tree's six leaves. Every other arrangement resolves four or fewer. |
+| `S22_GS`, 12 trigger points | only **BCD** and **BED** resolve *any*, 12/12. The other 22 land outside the tree every time. |
+
+So the three floats are simply pushed in coordinate order and the **fourth** is the leftover scalar —
+not what the FPSCR_SZ-branch reconstruction in `api_565`'s comment had derived. BCD and BED differ
+only in the Y component and agree on every sample, because these `_map` trees appear to split on
+vertical planes only. `floatC` is chosen (keeps the three in push order); **if a tree with a
+horizontal split ever turns up, that is the one assumption here still worth re-testing.**
+
+### Defect 3, exposed by fixing the first two — the trigger table was too small
+
+`ASB_MAX_ROOM_TRIGGERS` was 8. `S22_GS` registers 11 points on room 0 and dropped 3 as "trigger table
+full"; the corpus maximum on a single room is 12 (`LICENCE_B04`, room 28). Raised to 16. This was
+invisible before: while every trigger matched everywhere, losing a few changed nothing.
+
+### Result
+
+```
+S01_04_MOVIE   room 36 -> cell 2   37 -> 3   38 -> 4   39 -> 5   40 -> 6
+S22_GS         room 0 -> cells 1 (x9), 2, 5      room 3 -> cell 6      (0 dropped)
+```
+
+Rooms are now genuinely distinguishable, which is what the whole room system needs to work at all.
+
+### Note on method
+
+The permutation sweep is worth reusing: rather than arguing about an ambiguous decompile, feed every
+candidate arrangement through the game's own loaded data and keep the ones that resolve. Two
+independent levels agreeing on 2 arrangements out of 24, one of which is degenerate, is stronger
+evidence than any amount of re-reading the FPSCR branches.

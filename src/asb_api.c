@@ -13528,7 +13528,12 @@ static void api_562(asb_script_t *s)   /* [562] FUN_8c029f54  set_current_langua
  */
 #define ASB_MAX_ROOMS          64
 #define ASB_MAX_ROOM_ENEMIES   64
-#define ASB_MAX_ROOM_TRIGGERS   8
+/* 8 was too small: S22_GS registers 11 trigger points on room 0 and dropped 3
+ * of them ("trigger table full"), and the corpus maximum on a single room is
+ * 12 (LICENCE_B04, room 28). 16 clears that with margin. Only observable at
+ * all since the cell ids became distinct -- before that every trigger matched
+ * everywhere, so losing a few made no visible difference. */
+#define ASB_MAX_ROOM_TRIGGERS  16
 
 typedef struct {
     int grid_index;
@@ -13645,18 +13650,38 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
      *   selector, so -1 is treated as "skip classification, still
      *   register the room" rather than guessing at a default.
      */
+    /* CORRECTED 2026-08-01. The float-to-field mapping above is the one the
+     * comment itself flags as re-derived from an ambiguous FPSCR_SZ decompile;
+     * measured against real data it is wrong. It made the position
+     * (floatC, floatB, floatE), which for every trigger point in the game is
+     * (0, something, 0) -- X and Z pinned to the origin, only the middle
+     * component varying. The three floats are simply pushed in coordinate
+     * order, and it is the *fourth* that is the leftover scalar.
+     *
+     * Established by classifying all 24 arrangements of the four floats
+     * against the level's own loaded tree:
+     *   S01_04_MOVIE, 5 rooms: only BCD and BED resolve all five, and they
+     *     give cells 2,3,4,5,6 -- a 1:1 mapping onto five of the tree's six
+     *     leaves. Every other arrangement resolves four or fewer.
+     *   S22_GS, 12 trigger points: only BCD and BED resolve *any* of them,
+     *     12/12; the other 22 arrangements land outside the tree every time.
+     * BCD and BED differ only in the middle (Y) component, and they agree on
+     * every sample -- these `_map` trees appear to split on vertical planes
+     * only, so Y does not affect the walk. floatC is chosen because it keeps
+     * the three floats in push order; if a tree with a horizontal split ever
+     * turns up, that is the one assumption here still worth re-testing. */
     int   pop1 = asb_pop_int(s);    /* extra2 */
     int   pop2 = asb_pop_int(s);    /* extra1 */
     int   pop3 = asb_pop_int(s);    /* grid_index */
-    float pop4 = asb_pop_float(s);  /* floatE -> point[2] */
-    float pop5 = asb_pop_float(s);  /* floatD -> unused (radius?) */
-    float pop6 = asb_pop_float(s);  /* floatC -> point[0] */
-    float pop7 = asb_pop_float(s);  /* floatB -> point[1] */
+    float pop4 = asb_pop_float(s);  /* floatE -> the leftover scalar (radius?) */
+    float pop5 = asb_pop_float(s);  /* floatD -> point[2]  (Z) */
+    float pop6 = asb_pop_float(s);  /* floatC -> point[1]  (Y, see above) */
+    float pop7 = asb_pop_float(s);  /* floatB -> point[0]  (X) */
     int   room_id = asb_pop_int(s);
-    (void)pop1; (void)pop2; (void)pop5;
+    (void)pop1; (void)pop2; (void)pop4;
 
     int grid_index = pop3;
-    float point[3] = { pop6, pop7, pop4 };
+    float point[3] = { pop7, pop6, pop5 };
 
     AsbRoom *r = asb_room_find(room_id);
     if (!r) {

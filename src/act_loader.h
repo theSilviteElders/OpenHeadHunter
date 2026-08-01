@@ -15,7 +15,7 @@
 //   node_count records, DFS/file order == flat array order (no relinking needed):
 //     uint8  is_internal             1 = internal, else leaf
 //     internal: int16 LE left_child, int16 LE right_child, float32 LE[4] plane (Nx,Ny,Nz,D)
-//     leaf:     uint8 flag_a, uint8 flag_b, uint16 LE material_id, uint8 flag_c,
+//     leaf:     uint8 flag_a, uint8 flag_b, uint16 LE material_id, uint8 zone_id,
 //               uint8 item_count, then item_count polygons:
 //                 uint8 vert_count (>=3), vert_count x uint16 LE point indices
 //   uint32 LE  point_count           (max 0x10000)
@@ -37,7 +37,8 @@ typedef struct {
     int16_t  right_child;
     float    plane[4];    // Nx, Ny, Nz, D
     // leaf-node fields
-    uint8_t  flag_a, flag_b, flag_c;
+    uint8_t  flag_a, flag_b;
+    uint8_t  zone_id;     // per-leaf zone id, see act_classify_point
     uint16_t material_id;
     int      poly_start;  // index into ActTree.polys
     uint8_t  poly_count;
@@ -69,15 +70,19 @@ void act_free(ActTree *tree);
 // (node 0): at each internal node, evaluates the split plane and recurses
 // into the front or back child (whichever side the point falls on; a
 // missing child on that side returns 0 immediately, matching FUN_8c045818).
-// At a leaf, returns that leaf's on-disk item_count byte (node->poly_count
-// here) — this is a real polygon count for COLLISIONS-folder trees, but the
-// DC's room/zone system (todo.md's "room/zone system" finding) reads this
-// exact same query result from TRIGGERS-folder trees and compares it for
-// equality to detect "player entered a new zone", which only makes sense if
-// TRIGGERS trees repurpose this byte as a small per-leaf zone id instead of
-// a real polygon count (plausible — a trigger volume has no real geometry —
-// but not confirmed against an actual TRIGGERS .ACT sample; flagged as an
-// inference, not ground truth).
+// At a leaf, returns that leaf's `zone_id` byte — the one right before
+// item_count on disk.
+//
+// CORRECTED 2026-08-01. This used to return item_count (node->poly_count),
+// on the reasoning that TRIGGERS trees repurpose the polygon count as a zone
+// id — explicitly flagged back then as an inference, "not confirmed against
+// an actual TRIGGERS .ACT sample". A real sample now exists and refutes it:
+// LEILA_ZERO_MAP has six leaves whose item_count is 10 for every one of them,
+// so every point in the level classified to the same value and no two rooms
+// could ever be told apart. The neighbouring byte carries 6, 5, 4, 1, 3, 2 —
+// six leaves, six distinct small ids. Ground truth agrees: FUN_8c045818
+// returns `*(byte *)(node + 0x1c)` at a leaf, a single byte, not the count.
+// (item_count really is a polygon count; these leaves each hold 10 polygons.)
 //
 // Returns ACT_CELL_NONE when `pos` lands in no leaf at all. That is a real,
 // common outcome — these trees only cover the parts of the map that carry

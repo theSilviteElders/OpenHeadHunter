@@ -13538,6 +13538,7 @@ static void api_562(asb_script_t *s)   /* [562] FUN_8c029f54  set_current_langua
 typedef struct {
     int grid_index;
     int cell_id;     /* act_classify_point() result for this trigger point's own position */
+    float point[3];  /* the position it was registered at -- kept for the self-test below */
 } AsbRoomTrigger;
 
 typedef struct {
@@ -13551,6 +13552,7 @@ typedef struct {
 
 static AsbRoom  g_asb_rooms[ASB_MAX_ROOMS];
 static int      g_asb_room_count = 0;
+static int      g_asb_room_selftest_done = 0;
 /* DC's "current room" (DAT_8c14b40c) is a POINTER, NULL meaning "none" --
  * NOT an ID-based sentinel. This matters: room ID 0 is a real, registered
  * room in the actual game data (confirmed live: S22_GS.ASB's very first
@@ -13714,6 +13716,10 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
     AsbRoomTrigger *t = &r->triggers[r->trigger_count++];
     t->grid_index = grid_index;
     t->cell_id = cell_id;
+    t->point[0] = point[0];
+    t->point[1] = point[1];
+    t->point[2] = point[2];
+    g_asb_room_selftest_done = 0;      /* new data -- re-check on the next frame */
     fprintf(stderr, "[asb] register_room_trigger_point: room %d <- grid[%d] cell=%d\n",
             room_id, grid_index, cell_id);
 }
@@ -13854,8 +13860,59 @@ static int asb_room_matches(const AsbRoom *r, const float pos[3])
     return 0;
 }
 
+/* One-shot check that the registered rooms are actually separable.
+ *
+ * The room system is driven by the camera target (see game_main.c), so in a
+ * short scripted run nothing moves and none of it is ever exercised -- which
+ * is exactly how three defects sat unnoticed in it (todo.md entries 31, 33).
+ * This walks each room's own trigger points back through the same matching
+ * the per-frame check uses and reports whether each one selects the room it
+ * belongs to. Same idiom as load_collision_resource's segment-query self-test.
+ *
+ * A point resolving to a *different* room is not necessarily a bug: rooms may
+ * legitimately share a grid cell, and then the first registered one wins by
+ * the incumbent/first-match rule. It is reported so the case is visible rather
+ * than silently deciding gameplay. */
+static void asb_room_selftest(void)
+{
+    int points = 0, own = 0, other = 0;
+
+    for (int i = 0; i < g_asb_room_count; i++) {
+        AsbRoom *r = &g_asb_rooms[i];
+        for (int j = 0; j < r->trigger_count; j++) {
+            points++;
+
+            AsbRoom *winner = NULL;
+            for (int k = 0; k < g_asb_room_count; k++)
+                if (asb_room_matches(&g_asb_rooms[k], r->triggers[j].point)) {
+                    winner = &g_asb_rooms[k];
+                    break;
+                }
+
+            if (winner == r) {
+                own++;
+            } else {
+                other++;
+                fprintf(stderr, "[asb] room self-test: room %d's trigger %d (cell %d) selects "
+                        "room %d instead\n", r->id, j, r->triggers[j].cell_id,
+                        winner ? winner->id : -1);
+            }
+        }
+    }
+
+    if (points)
+        fprintf(stderr, "[asb] room self-test: %d room(s), %d trigger point(s), "
+                "%d select their own room, %d do not\n",
+                g_asb_room_count, points, own, other);
+}
+
 void asb_room_check_triggers(const float pos[3])
 {
+    if (!g_asb_room_selftest_done) {
+        g_asb_room_selftest_done = 1;
+        asb_room_selftest();
+    }
+
     /* Incumbent wins. Without this the current room was skipped outright, so
      * whenever a second room also matched, that one took over -- and next
      * frame the first took it back. Not DC-derived: the original's loop shape

@@ -4431,3 +4431,53 @@ The permutation sweep is worth reusing: rather than arguing about an ambiguous d
 candidate arrangement through the game's own loaded data and keep the ones that resolve. Two
 independent levels agreeing on 2 arrangements out of 24, one of which is degenerate, is stronger
 evidence than any amount of re-reading the FPSCR branches.
+
+---
+
+## (34) "Bind scripts to objects" was already done — and the room system now proves itself
+
+The next-step list after entry (33) put script→object binding first, on the evidence that
+`linked_script_count == 0` for every object `LICENCE_B04` asked about. **That premise was wrong** and
+is retracted here.
+
+`API[15]`/`link_script` is implemented and works. Probed live in `S27_HQ_2` (index 14): it fires 8
+times from that level's event-1 handler, linking objects 240..247 to script slot 1. What actually
+happens is narrower: only `*_AS.ASB` scripts call `link_script` at all (11 scripts, 34 sites), and
+`LICENCE_B04` has no `_AS` script. So its objects genuinely have no linked script, `api_164`'s -1000
+guard from entry (32) is the correct answer there, and there is nothing to build.
+
+Worth keeping as a habit: "feature X is missing" was inferred from one level's runtime state. One
+probe in a level that *uses* the feature settled it in a minute.
+
+### What was built instead — a room self-test
+
+The room system is driven per frame from the camera target (`game_main.c`), so in a scripted 15 s run
+nothing moves and **none of it is ever exercised**. That is precisely how three defects sat unnoticed
+in it (entries 31 and 33): every one was found by reading log volume, not by the system misbehaving
+visibly.
+
+`asb_room_selftest()` runs once per registration batch and walks each room's own trigger points back
+through the same matching the per-frame check uses, reporting whether each selects the room it
+belongs to. Same idiom as `load_collision_resource`'s segment-query self-test. `AsbRoomTrigger` now
+also stores the registered position (it previously kept only grid + cell).
+
+Result across every base-set level that registers trigger points:
+
+| level | rooms | points | select own room |
+|---|---|---|---|
+| `S01_04_MOVIE` | 5 | 5 | **5** |
+| `S22_GS` | 4 | 12 | **12** |
+| `S27_HQ_1` | 3 | 3 | **3** |
+| `S27_HQ_3` | 6 | 7 | **7** |
+| `S37_39_MALL_BAS` | 2 | 8 | **8** |
+| `S37_39_MALL_GAR` | 2 | 9 | **9** |
+| `S37_39_MALL_SEWER` | 2 | 3 | **3** |
+| | | **47** | **47** |
+
+47 of 47, no ambiguities anywhere. Before entry (33) this number would have been 0 — every point
+resolved to the same cell, so nothing was separable at all.
+
+A point resolving to a *different* room is reported rather than treated as a failure: rooms may
+legitimately share a grid cell, and then the incumbent/first-match rule from entry (31) decides. The
+line exists so that case is visible instead of silently deciding gameplay. One line per run; it
+matches none of the sweep's error keywords, so it does not move the totals.

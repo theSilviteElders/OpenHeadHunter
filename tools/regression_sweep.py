@@ -20,11 +20,11 @@ from collections import Counter
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp/hh_sweep'
 LOGS = os.path.join(OUT, 'logs')
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 BAD = re.compile(r'not found|invalid|failed|error|out of range|overflow|'
                  r'underflow|truncated|bad magic|Segmentation', re.I)
 LOADED = re.compile(r'^\[ahf\] Loaded', re.M)
+CATALOG = re.compile(r'^\[ahf\] catalog\[(\d+)\] = (\S+)', re.M)
 
 
 def read(path):
@@ -40,9 +40,36 @@ def signatures(text):
             for line in text.splitlines() if BAD.search(line)}
 
 
+def archive_names():
+    """Index -> archive name, taken from the run's own logs.
+
+    The game prints its whole catalog as `[ahf] catalog[i] = NAME` lines
+    (ahf_fileio.c), which is the only place that mapping is defined. This used
+    to re-derive it by grepping game_main.c for "*.AHF" literals; that array is
+    now only a *seed* for a disk-discovered catalog, so the grep returned 31
+    names for 81 logs and every archive past the seed was dropped from the
+    report -- silently, since the loop was bounded by the name list.
+    """
+    # Any one log carries the full catalog, but the first few can be truncated
+    # by a crash before it prints, so keep looking for a while.
+    for i in range(16):
+        for variant in ('current', 'baseline'):
+            hits = CATALOG.findall(read(os.path.join(LOGS, f'{variant}_{i}.log')) or '')
+            if not hits:
+                continue
+            names = [f'<{j}>' for j in range(max(int(k) for k, _ in hits) + 1)]
+            for k, name in hits:
+                names[int(k)] = name
+            return names
+    return []
+
+
 def main():
-    src = read(os.path.join(ROOT, 'src', 'game_main.c')) or ''
-    names = re.findall(r'"([A-Z0-9_]+\.AHF)"', src)
+    names = archive_names()
+    if not names:
+        print("no '[ahf] catalog[i] = NAME' lines in the logs -- is this a "
+              "sweep from a build predating that output?", file=sys.stderr)
+        return
 
     print(f"{'idx':>3} {'archive':26} {'baseline':>9} {'current':>8} "
           f"{'fixed':>6} {'new':>5}")

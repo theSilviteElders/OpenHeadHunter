@@ -4481,3 +4481,72 @@ A point resolving to a *different* room is reported rather than treated as a fai
 legitimately share a grid cell, and then the incumbent/first-match rule from entry (31) decides. The
 line exists so that case is visible instead of silently deciding gameplay. One line per run; it
 matches none of the sweep's error keywords, so it does not move the totals.
+
+---
+
+## (35) The regression sweep had been testing 31 of the game's 81 archives since entry (30)
+
+Entry (30) replaced `game_main.c`'s hardcoded 31-name array with a catalog discovered from disk (81
+archives), keeping the array as a *seed*. Two tools still derived the archive list from that array by
+grepping it for `"*.AHF"` literals:
+
+* `tools/regression_sweep.sh` — `N=$(grep -c '^\s*"[A-Z0-9_]*\.AHF"' src/game_main.c)`, the loop
+  bound. It has run indices 0..30 ever since, i.e. **50 archives were never launched**, while still
+  announcing itself as a whole-game sweep. Every sweep from 20 onward carries that caveat.
+* `tools/regression_sweep.py` — the same grep for the report's row labels, and `range(len(names))` as
+  its loop bound, so even a sweep that *had* produced 81 logs would have reported the first 31.
+
+Neither failed loudly; both simply answered 31.
+
+### What the unswept half actually contains
+
+Measured with a one-off headless pass over all 81 archives (8 s each, current build):
+
+| | signatures |
+|---|---|
+| in the 31 swept archives | 511 |
+| in the 50 unswept archives | 149 |
+| **only** in the 50 unswept | **74** |
+
+The 74 are overwhelmingly `[aob] not found: OBJECT\...` — models the unswept levels' `.ASW` files
+reference and nothing else does (`bike_body`, `Checkpoint`, `Music_shop_front*`, `fakehouse*`, the
+`blow_*fire*` cluster, …). A change breaking any of that would have passed a clean sweep.
+
+### Fix — let the code that owns the mapping print it
+
+`ahf_catalog_build()` now emits one `[ahf] catalog[i] = NAME` line per entry. Both tools read that
+instead of re-deriving it:
+
+* `regression_sweep.sh` launches the freshly built binary once and parses the count off its own
+  `[ahf] catalog: N archives` line. One extra launch (~1 s — the game dies on SIGPIPE as soon as
+  `grep -m1` matches), and it cannot drift from what the game offers.
+* `regression_sweep.py` builds its index→name table from the `catalog[i]` lines in the logs, dropping
+  its last dependency on `game_main.c` — which is convenient as well as correct, since that file
+  carries long-running uncommitted work and is not a reliable thing to parse.
+
+Two related bits fell out:
+
+* A baseline that predates entry (30) offers 31 archives and `game_main.c` clamps an out-of-range
+  `ahf_index` to 0, so its runs 31..80 would all be archive 0 and every row there would look like a
+  regression. The script now probes the baseline's count too and warns when the two disagree.
+* `SWEEP_SECS` (default 15) is now settable. A full sweep is 81 × 2 × 15 s ≈ 40 min against the
+  previous ≈ 15; since entry (30) made these runs headless that is background time, not desk time,
+  but a quick plumbing check no longer needs the full duration.
+
+### Aside: the room system is healthy corpus-wide
+
+The same 81-archive pass was also the first whole-game measurement of the room work from entries
+(31)/(33)/(34), which had only ever been checked on the 7 levels that happen to be seeded:
+
+* 61 trigger-point registrations attempted, **59 succeeded**, and every `register_room_trigger_grid`
+  call resolved its `.ACT`.
+* The self-test fired 13 times (7 more levels than entry (34) saw, four of them `LICENCE_*` — i.e.
+  archives the sweep does not visit): **59 of 59 points select their own room, 0 mismatches.**
+* Both drops are the same case: `S48_HQ_3` registers points against `grid[0]` while its own script
+  only loads `grid[2]`/`grid[3]`. Grid slots are never reset (the DC's `FUN_8c094e6c` does, and
+  `API[564]`/`reset_room_system` has zero call sites in the corpus), so in a real playthrough
+  `HQ_1` → `HQ_2` → `HQ_3` leaves `grid[0]` loaded from the earlier level. Jumping straight into
+  `HQ_3` does not. **Not a port defect — an artifact of entering a level out of sequence.**
+
+Worth stating plainly: the static corpus has 79 `CALL_API 565` sites and only 61 fire here, because a
+level's script only runs when that level is entered. The gap is coverage, not dropped registrations.

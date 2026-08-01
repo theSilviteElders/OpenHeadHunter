@@ -1,6 +1,7 @@
 #include "ahf_fileio.h"
 #include "game_state.h"
 #include "ahf_manager.h"
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
 #include <stdint.h>
@@ -245,6 +246,23 @@ int ahf_catalog_build(const char **seed, int seed_count)
 
     if (g_cat_n > seeded)
         qsort(&g_cat[seeded], (size_t)(g_cat_n - seeded), sizeof(g_cat[0]), cat_cmp);
+
+    // Print the whole catalog, one indexed line each, so a log can be mapped
+    // back to the archive it came from without knowing how the list was built.
+    //
+    // This exists because the tooling used to derive that mapping by grepping
+    // game_main.c for "*.AHF" string literals -- which was correct only while
+    // the list *was* those literals. Since it became a seed, that grep answers
+    // 31 for a runtime catalog of 81, and tools/regression_sweep.sh silently
+    // stopped running 50 of the game's archives while still reporting itself as
+    // a whole-game sweep. Measured on a full 81-archive pass: 74 distinct
+    // error signatures occur ONLY in the 50 it had stopped visiting.
+    //
+    // Emitting the mapping from the code that owns it removes the duplicate
+    // definition rather than fixing the grep. stdout, matching the loader's
+    // other progress lines, and matching none of the sweep's error keywords.
+    for (int i = 0; i < g_cat_n; i++)
+        printf("[ahf] catalog[%d] = %s\n", i, g_cat[i]);
 
     return g_cat_n;
 }

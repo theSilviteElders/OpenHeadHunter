@@ -104,14 +104,44 @@ else
     echo "[sweep] windowed -- 62 windows will open and steal focus"
 fi
 
-N=$(grep -c '^\s*"[A-Z0-9_]*\.AHF"' "$ROOT/src/game_main.c")
-echo "[sweep] $N archives x 2 builds, 15s each (~$((N * 30 / 60)) min)"
+# How many archives to run: ask the build, do not re-derive it.
+#
+# This used to be `grep -c '"*.AHF"' src/game_main.c`, which was right only for
+# as long as that array WAS the archive list. It is now a seed -- the real list
+# is discovered from disk by ahf_catalog_build() -- so the grep answered 31 for
+# a catalog of 81 and this sweep quietly stopped visiting 50 archives while
+# still calling itself a whole-game sweep. A full 81-archive pass found 74
+# distinct error signatures that occur ONLY in those 50 (mostly [aob] not found
+# for models the unswept levels' .ASW files reference).
+#
+# So: run the freshly built binary once and read the count it prints. One extra
+# launch, and it cannot drift from whatever the game actually offers.
+CATLINE=$(cd "$OUT/current" && timeout 20 ./headhunter 2>/dev/null | grep -m1 '^\[ahf\] catalog: ' || true)
+N=$(echo "$CATLINE" | sed -n 's/^\[ahf\] catalog: \([0-9]*\) archives.*/\1/p')
+if [ -z "$N" ] || [ "$N" -lt 1 ]; then
+    echo "[sweep] could not read the archive catalog from the build -- aborting." >&2
+    echo "[sweep] (expected an '[ahf] catalog: N archives' line on stdout)" >&2
+    exit 1
+fi
+
+# A baseline that predates the catalog offers fewer archives and clamps any
+# out-of-range ahf_index to 0 (game_main.c), so its extra runs would all be
+# archive 0 rather than the archive the current build ran. That produces
+# spurious "fixed"/"new" rows, so say so rather than let it pass unremarked.
+BN=$(cd "$OUT/baseline" && timeout 20 ./headhunter 2>/dev/null | grep -m1 '^\[ahf\] catalog: ' | sed -n 's/^\[ahf\] catalog: \([0-9]*\) archives.*/\1/p' || true)
+if [ -n "$BN" ] && [ "$BN" != "$N" ]; then
+    echo "[sweep] WARNING: baseline offers $BN archives, current offers $N."
+    echo "[sweep]          indices >= $BN are archive 0 in the baseline -- compare those rows manually."
+fi
+
+SECS="${SWEEP_SECS:-15}"
+echo "[sweep] $N archives x 2 builds, ${SECS}s each (~$((N * SECS * 2 / 60)) min)"
 
 for variant in baseline current; do
   cd "$OUT/$variant"
   for i in $(seq 0 $((N - 1))); do
     printf 'window_width=640\nwindow_height=480\nfov_degrees=60.00\nvsync=0\nahf_index=%d\nstarting_scene=1\nlanguage=0\n' "$i" > headhunter.cfg
-    timeout 15 ./headhunter > "$OUT/logs/${variant}_${i}.log" 2>&1 || true
+    timeout "$SECS" ./headhunter > "$OUT/logs/${variant}_${i}.log" 2>&1 || true
   done
 done
 

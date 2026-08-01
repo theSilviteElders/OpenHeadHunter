@@ -106,7 +106,7 @@ int act_load(ActTree *tree, const uint8_t *data, size_t size)
             n->flag_a    = read_u8(data, &offset, total);
             n->flag_b    = read_u8(data, &offset, total);
             n->material_id = read_u16(data, &offset, total);
-            n->flag_c    = read_u8(data, &offset, total);
+            n->zone_id   = read_u8(data, &offset, total);
             uint8_t item_count = read_u8(data, &offset, total);
             n->poly_count = item_count;
             n->poly_start = polys.count;
@@ -204,7 +204,7 @@ int act_classify_point(const ActTree *tree, const float pos[3])
     if (!tree->nodes || tree->node_count == 0) return ACT_CELL_NONE;
     const ActNode *n = &tree->nodes[0];
     for (;;) {
-        if (n->is_leaf) return n->poly_count;
+        if (n->is_leaf) return n->zone_id;
         float side = pos[0]*n->plane[0] + pos[1]*n->plane[1] + pos[2]*n->plane[2] + n->plane[3];
         int16_t child = (side > 0.0f) ? n->left_child : n->right_child;
         if (child < 0) return ACT_CELL_NONE;

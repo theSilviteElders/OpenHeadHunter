@@ -4840,3 +4840,65 @@ may have changed it on its own.
   game renders him near-uniformly skin-toned. Two different UV/texture paths, so this is a real
   second bug and not a consequence of item 1.
 * Item 3, walk animation — see above; needs re-observation now that the skeleton is upright.
+
+---
+
+## (40) "Läuft rückwärts, bewegt sich aber vorwärts" — a character's forward axis is -Z
+
+Item 3 of `todo_260802.md`, re-observed after (39) put the skeleton upright: pressing W moved Jack
+forward while the model faced backwards.
+
+### Which axis is forward
+
+Read off JACKHALFACTION.AOB's own bind pose in world space (only meaningful now that (39) composes
+it correctly):
+
+* `All_Shades` centres at **z=-6.6**, `Goggles` at **z=-11.6** — both in front of the head joint at
+  z=+1.5. The face points at -Z.
+* `All_CasioWatch` sits at **x=+52..60**: the *left* wrist, matching
+  `original_screenshots/jack_front_1st_mission.png`. With up=+Y and forward=-Z that puts
+  character-left at +X, a consistent right-handed frame.
+
+Feeding forward=-Z through `object.c`'s own root-transform build gives
+
+    facing = (sin(yaw), 0, -cos(yaw))     =>     yaw = atan2(dx, -dz)
+
+verified by composing the real skeleton at yaw = 0/45/90/180/270° and measuring the shades-vs-head
+vector, which tracks that formula through all four quadrants.
+
+### What the code had
+
+Three call sites, spelled **three different ways and not consistent with each other**:
+
+| site | had | |
+|---|---|---|
+| `game_main.c` player facing | `atan2f(dx, dz)` | mirrored |
+| `object.c` enemy look-at-player | `atan2f(dx, dz)` | mirrored |
+| `object.c` `obj_look_at()` | `-atan2f(dx, dz)` | mirrored *and* negated |
+
+All three cite the same comment: *"local +Z maps to world (sin(rot[1]), 0, cos(rot[1]))"*. That is
+wrong twice over — the axis is -Z, and even for +Z the X term is `-sin`, not `+sin`. Also
+`game_main.c`'s no-input "don't walk in place" nudge moved along `(sin, +cos)`, i.e. backwards.
+
+**Why it survived this long:** `atan2f(dx, dz)` mirrors the facing through the X axis. Movement
+along ±X (the A/D keys) comes out *exactly right*; only movement with a Z component is wrong, and
+pure ±Z is wrong by exactly 180°. A bug that is correct on half the inputs reads as "sometimes it
+looks fine", which is not a signature anyone chases.
+
+### Changed
+
+Both formulas now live once, in `object.h`, as `obj_yaw_for_direction()` / `obj_forward_from_yaw()`,
+with the derivation attached; all four sites call them. Same treatment as `aob_xform_point()` in
+(39) — the recurring failure here is not the sign, it is that the sign had four independent homes.
+
+`hud_radar.c` reads `player->rot[1]` for its heading-up rotation and needs no change: it rotates the
+world by `-yaw`, which maps the (corrected) facing onto screen-up either way.
+`asb_api.c:7231` sets `rot[1]` from a script-supplied angle in degrees — a separate, still-unverified
+convention, deliberately not touched here.
+
+### Not verified end-to-end by me
+
+The derivation is checked numerically against `object.c`'s exact root-matrix construction, and the
+build runs clean with Jack spawning normally, but confirming "W now walks him forwards" needs a
+keypress and this port is only driven headless here. Worth a look next time the game is run
+interactively.

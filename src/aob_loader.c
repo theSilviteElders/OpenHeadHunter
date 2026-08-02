@@ -75,11 +75,21 @@ static int parse_sind_points(const uint8_t *data, int offset, int end, AOBModel 
     if (cnt > AOB_MAX_INDICES - model->index_count)
         cnt = (uint16_t)(AOB_MAX_INDICES - model->index_count);
 
+    int idx_start = model->index_count;
     int blk = model->n_sind_blocks;
     int have_block = (blk < AOB_MAX_SIND_BLOCKS);
     if (have_block) {
         model->sind_block_idx_start[blk] = model->index_count;
         model->sind_block_vert_base[blk] = model->vertex_count;
+        /* uv_idx needs exactly the same deferred rebase as vertex_idx, and
+         * for exactly the same reason: it is local to the owning object's
+         * own UVVE block, and SIND precedes that UVVE just as it precedes
+         * its own POIN. Snapshotting uv_count here gives that object's UV
+         * base. Confirmed against aob_viewer's independently-derived
+         * object-level `uv_base` on JACKHALFACTION.AOB: e.g. Wp_Mp5's two
+         * SIND blocks both rebase to 1468..1724, exactly the 257-entry
+         * UVVE range the viewer assigns that object. */
+        model->sind_block_uv_base[blk] = model->uv_count;
     }
 
     int n = 0;
@@ -91,12 +101,33 @@ static int parse_sind_points(const uint8_t *data, int offset, int end, AOBModel 
         model->indices[model->index_count++] = vidx;
         model->uv_indices[model->index_count - 1] = uidx;
     }
+    /* SIND carries a real per-corner UV index, so the renderers must stop
+     * falling back to "walk the UV table sequentially". This flag was
+     * declared, read at all three draw sites, and never assigned by this
+     * loader at any point -- only asw_loader.c ever set it -- so every AOB
+     * model in the game rendered with sequential UVs regardless of what
+     * SIND actually said. That is the user's "die Texture matched nicht
+     * korrekt den Körper" (todo.md (41)). */
+    if (n > 0)
+        model->has_explicit_uvs = 1;
     if (have_block) {
         model->sind_block_count[blk] = n;
         model->n_sind_blocks++;
     }
-    if (model->surface_count > 0)
+    /* Claim this block for the next surface still waiting for one, and give
+     * it the range these indices actually landed in -- not the shared
+     * group-wide offset the SURF tag guessed. See sind_surf_cursor in
+     * aob_loader.h for what the previous "always surface_count - 1" version
+     * threw away. */
+    if (model->surf_fill_cursor >= 0 && model->surf_fill_cursor < model->surface_count) {
+        int si = model->surf_fill_cursor;
+        model->surf_idx_start[si] = idx_start;
+        model->surf_idx_count[si] = n;
+    } else if (model->surface_count > 0) {
+        /* SIND with no surface left to own it (a malformed or not-yet-seen
+         * SURF group) -- keep the old behaviour rather than dropping it. */
         model->surf_idx_count[model->surface_count - 1] = n;
+    }
     return offset;
 }
 
@@ -261,7 +292,16 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
         memcpy(&tag, data + offset, 4);
         offset += 4;
 
-        if (tag == TAG('S','U','R','S') || tag == TAG('S','U','R','E') ||
+        if (tag == TAG('S','U','R','S')) {
+            /* Opens the next surface of the group the last SURF declared --
+             * everything up to the following SURS (TEXT, SLEN, SIND) belongs
+             * to it. See surf_fill_cursor in aob_loader.h. */
+            if (model->surf_fill_next < model->surface_count)
+                model->surf_fill_cursor = model->surf_fill_next++;
+            continue;
+        }
+
+        if (tag == TAG('S','U','R','E') ||
             tag == TAG('F','I','L','T') || tag == TAG('B','I','L','I')) {
             continue;
         }
@@ -274,6 +314,7 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             uint16_t cnt = 0;
             if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
             offset += cnt * 12;
+            model->surf_fill_next = model->surface_count;
             for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
                 int si = model->surface_count;
                 model->surf_vert_start[si] = model->vertex_count;
@@ -293,7 +334,11 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
         if (tag == TAG('T','E','X','T')) {
             uint16_t len = 0;
             if (!buf_read(&len, 2, 1, data, &offset, end)) break;
-            int si = model->surface_count - 1;
+            /* The surface SURS opened, not the last one the group created --
+             * TEXT is per-surface. See surf_fill_cursor in aob_loader.h. */
+            int si = (model->surf_fill_cursor >= 0 &&
+                      model->surf_fill_cursor < model->surface_count)
+                     ? model->surf_fill_cursor : model->surface_count - 1;
             if (si >= 0 && si < AOB_MAX_SURFACES) {
                 int copy = len;
                 if (copy > 63) copy = 63;
@@ -548,6 +593,7 @@ void aob_bone_table_sync(const AOBModel *model)
 int aob_load(const char *path, AOBModel *model)
 {
     memset(model, 0, sizeof(*model));
+    model->surf_fill_cursor = -1;   /* no surface open until the first SURS */
     for (int i = 0; i < AOB_MAX_BONE_SLOTS; i++)
         model->slot_to_node[i] = -1;
     for (int i = 0; i < AOB_MAX_SURFACES; i++) {
@@ -613,8 +659,12 @@ int aob_load(const char *path, AOBModel *model)
         offset += 4;
 
         switch (tag) {
-        case TAG('D','Y','N','A'):
         case TAG('S','U','R','S'):
+            if (model->surf_fill_next < model->surface_count)
+                model->surf_fill_cursor = model->surf_fill_next++;
+            break;
+
+        case TAG('D','Y','N','A'):
         case TAG('S','U','R','E'):
         case TAG('A','D','D','I'):
         case TAG('F','I','L','T'):
@@ -822,6 +872,7 @@ int aob_load(const char *path, AOBModel *model)
                 bone = (int)(model->link_values[model->link_index] & 0xFFFF);
                 model->link_index++;
             }
+            model->surf_fill_next = model->surface_count;
             for (int i = 0; i < cnt && model->surface_count < AOB_MAX_SURFACES; i++) {
                 model->surf_vert_start[model->surface_count] = model->vertex_count;
                 model->surf_idx_start[model->surface_count] = model->index_count;
@@ -856,7 +907,10 @@ int aob_load(const char *path, AOBModel *model)
         case TAG('T','E','X','T'): {
             uint16_t len = 0;
             if (buf_read(&len, 2, 1, data, &offset, file_size)) {
-                int si = model->surface_count - 1;
+                /* See surf_fill_cursor in aob_loader.h. */
+                int si = (model->surf_fill_cursor >= 0 &&
+                          model->surf_fill_cursor < model->surface_count)
+                         ? model->surf_fill_cursor : model->surface_count - 1;
                 if (si >= 0 && si < AOB_MAX_SURFACES) {
                     int copy = len;
                     if (copy > 63) copy = 63;
@@ -1132,13 +1186,19 @@ done:
     // AOBModel.sind_block_*'s comment and parse_sind_points() for why this
     // can't be done inline (SIND commonly precedes its own object's POIN).
     for (int b = 0; b < model->n_sind_blocks; b++) {
-        int start = model->sind_block_idx_start[b];
-        int base  = model->sind_block_vert_base[b];
-        int cnt   = model->sind_block_count[b];
+        int start   = model->sind_block_idx_start[b];
+        int base    = model->sind_block_vert_base[b];
+        int uv_base = model->sind_block_uv_base[b];
+        int cnt     = model->sind_block_count[b];
         for (int k = 0; k < cnt; k++) {
             int ii = start + k;
             if (ii < 0 || ii >= AOB_MAX_INDICES) continue;
             model->indices[ii] = (uint16_t)(model->indices[ii] + base);
+            /* Same rebase for the UV index, clamped rather than trusted --
+             * a stray index would otherwise sample a neighbouring object's
+             * UVs and put a gun texture on someone's face. */
+            int ui = (int)model->uv_indices[ii] + uv_base;
+            model->uv_indices[ii] = (uint16_t)((ui >= 0 && ui < model->uv_count) ? ui : 0);
         }
     }
 
@@ -1307,8 +1367,13 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                 float ty = m[1]*x + m[5]*y + m[9]*z  + m[13];
                 float tz = m[2]*x + m[6]*y + m[10]*z + m[14];
                 float u = 0, v = 0;
+                /* uv_indices[] is already rebased to a global UV index in
+                 * aob_load()'s post-parse pass -- do NOT add
+                 * surf_uv_start[si] on top of it (see sind_block_uv_base's
+                 * comment in aob_loader.h). The sequential fallback still
+                 * needs it, for geometry that carries no SIND UV stream. */
                 int uv_abs = model->has_explicit_uvs
-                    ? model->surf_uv_start[si] + model->uv_indices[idx]
+                    ? model->uv_indices[idx]
                     : model->surf_uv_start[si] + (idx - idx_start);
                 if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
                 uint32_t vcol = (vi < AOB_MAX_VERTICES) ? model->vert_argb[vi] : 0;
@@ -1418,8 +1483,13 @@ void aob_render_skinned(const AOBModel *model)
                 aob_xform_point(bm, bx, by, bz, &tx, &ty, &tz);
 
                 float u = 0, v = 0;
+                /* uv_indices[] is already rebased to a global UV index in
+                 * aob_load()'s post-parse pass -- do NOT add
+                 * surf_uv_start[si] on top of it (see sind_block_uv_base's
+                 * comment in aob_loader.h). The sequential fallback still
+                 * needs it, for geometry that carries no SIND UV stream. */
                 int uv_abs = model->has_explicit_uvs
-                    ? model->surf_uv_start[si] + model->uv_indices[idx]
+                    ? model->uv_indices[idx]
                     : model->surf_uv_start[si] + (idx - idx_start);
                 if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
                 uint32_t vcol2 = (vi < AOB_MAX_VERTICES) ? model->vert_argb[vi] : 0;

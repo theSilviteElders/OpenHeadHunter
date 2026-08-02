@@ -4902,3 +4902,66 @@ The derivation is checked numerically against `object.c`'s exact root-matrix con
 build runs clean with Jack spawning normally, but confirming "W now walks him forwards" needs a
 keypress and this port is only driven headless here. Worth a look next time the game is run
 interactively.
+
+---
+
+## (41) The texture bug was three bugs, and none of them was the UVs themselves
+
+Item 2 of `todo_260802.md`: *"Die Texture 'matched' nicht korrekt den Körper."* The tell was that the
+two binaries disagree about the *same file* — `aob_viewer` gives Jack a black t-shirt and dark jeans
+that broadly match `original_screenshots/`, while `./headhunter` rendered him as a near-uniform
+skin-toned blob. Same asset, same parse rules on paper, two different pictures. So `aob_viewer`'s
+parser is a ready-made oracle: dump both and diff.
+
+### 1. The game never used SIND's UV indices at all
+
+`AOBModel.has_explicit_uvs` was declared, read at all three draw sites, and **never assigned by
+`aob_loader.c`** — only `asw_loader.c` ever set it. So every AOB in the game took the
+`surf_uv_start[si] + (idx - idx_start)` branch: walk the UV table sequentially and hope. The
+per-corner `uv_idx` that `parse_sind_points()` carefully parsed was written into `uv_indices[]` and
+then read by nobody.
+
+### 2. `uv_idx` was rebased against the wrong thing
+
+It is object-local, exactly like `vertex_idx`, and needs the same deferred rebase. The draw sites
+added `surf_uv_start[si]`, which is set at UVVE-parse time on `surface_count - 1` only — so of an
+object's several surfaces sharing one UVVE block, at most one ever got the right base. Now
+snapshotted as `sind_block_uv_base[]` and rebased in the same post-parse pass as the vertex indices.
+
+### 3. A SURF group's surfaces all shared one index range, and only the last one had a count
+
+This was the big one. `SURF` declares *n* surfaces at once; the code gave all *n* the same
+`surf_idx_start` (`index_count` at SURF time), and then each following SIND block overwrote
+`surf_idx_count[surface_count - 1]`. Net effect per group: *n-1* surfaces with a count of 0, and one
+surface claiming only its own final block at the group's shared offset. **Everything in between was
+parsed, stored, and then owned by nobody** — on JACKHALFACTION the 52 surfaces covered a fraction of
+the 10698-entry index stream with large unowned gaps. `TEXT` (a surface's texture *name*) had the
+identical off-by-a-group problem, so half the surfaces ended up with no texture and the rest with a
+neighbour's.
+
+`aob_viewer` gets this right by construction: it creates the surface at **SURS**, not SURF, and
+attaches TEXT/SLEN/SIND to that open surface. Mirrored here with one `surf_fill_cursor` advanced by
+SURS and consulted by TEXT and `parse_sind_points()`, in both of `aob_loader.c`'s two parse paths.
+
+### Verified
+
+Dumped all 52 of JACKHALFACTION's surfaces from the game loader and diffed against `aob_viewer`'s
+`--export-split` manifest on (texture name, index offset, index count): **0 differences in 52**,
+contiguous coverage of 0..10697. UV index ranges match per surface too (0..123, 124..159, 160..343,
+344..390, …). Visually the game now renders a dark shirt, dark jeans and a readable face instead of
+the orange blob. No new error signatures in the log against the pre-change run.
+
+### Worth carrying
+
+Two independently-written parsers for the same format are worth more than one correct parser — the
+disagreement *is* the bug report, and it localises the fault without any ground truth from the ROM.
+Also: `has_explicit_uvs` had been dead for as long as it existed, and nothing noticed, because the
+fallback path produced *plausible* output. A flag that is never set is invisible to every test that
+only asks "does it render".
+
+### Not fixed here
+
+`surf_uv_start[]` still exists and still feeds the sequential fallback for geometry with no SIND UV
+stream. And the port still merges nothing where `aob_viewer` splits by object: the game's flat
+`surf_*` arrays have no object grouping, so `aob_set_surfaces_visible_by_prefix()` and friends keep
+relying on `surf_obj_node[]` rather than a real object list.

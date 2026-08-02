@@ -140,7 +140,46 @@ typedef struct {
     int      sind_block_idx_start[AOB_MAX_SIND_BLOCKS];
     int      sind_block_count[AOB_MAX_SIND_BLOCKS];
     int      sind_block_vert_base[AOB_MAX_SIND_BLOCKS];
+    /* uv_idx is object-local in exactly the same way vertex_idx is, and gets
+     * the same deferred rebase (uv_count snapshotted at SIND-parse time).
+     * The draw sites used to add surf_uv_start[si] instead, which is set at
+     * UVVE-parse time on `surface_count - 1` only -- so of an object's
+     * several surfaces sharing one UVVE block, at most one ever got the
+     * right base. See parse_sind_points(). */
+    int      sind_block_uv_base[AOB_MAX_SIND_BLOCKS];
     int      n_sind_blocks;
+
+    /* Which surface is currently being filled, and which one the next SURS
+     * tag will claim.
+     *
+     *
+     * A single SURF tag declares `cnt` surfaces at once, and each gets its
+     * own SIND block afterwards, in order. The old code gave every surface
+     * in the group the same surf_idx_start (index_count at SURF-parse time)
+     * and then let each SIND block overwrite surf_idx_count of
+     * `surface_count - 1` -- so of a group of n surfaces, n-1 kept a count
+     * of 0 and the last one claimed only its own final block, starting at
+     * the group's shared offset. Everything in between was parsed, stored in
+     * indices[], and then never referenced by any surface: on
+     * JACKHALFACTION.AOB that silently dropped most of the body mesh (the
+     * 52 surfaces covered a fraction of the 10698-entry index stream, with
+     * large unowned gaps) and left the surviving fragments reading the wrong
+     * surface's texture. Advancing a cursor one surface per SIND block
+     * instead reproduces aob_viewer's contiguous 52-surface layout exactly.
+     * The same off-by-a-group problem hit TEXT, which carries a surface's
+     * texture NAME and was likewise applied to `surface_count - 1`: of each
+     * group only the last surface got a name, and it got the *last* name.
+     * That is why JACKHALFACTION's body read as one undifferentiated
+     * skin-toned blob -- half the surfaces had no texture at all and the
+     * rest sampled a neighbour's.
+     *
+     * A single cursor fixes both, because the real tag order per surface is
+     * SURS, then TEXT, then SLEN/SIND -- which is exactly how aob_viewer's
+     * parser is structured (it creates the surface at SURS and assigns
+     * `cur_surf->texture` at TEXT). See parse_sind_points() and the SURS /
+     * TEXT handlers. */
+    int      surf_fill_cursor;  /* -1 = none open */
+    int      surf_fill_next;    /* next surface a SURS will claim */
 
     AOBVertexBone vert_bones[AOB_MAX_VERTICES];
     int slot_to_node[AOB_MAX_BONE_SLOTS];

@@ -152,6 +152,55 @@ int FUN_8c0a25e4(int handle, int offset, int whence)
 }
 
 // ---------------------------------------------------------------------------
+// Archive search paths — the single definition
+//
+// This list used to exist twice: once here for the catalog scan, once in
+// ahf_manager.c's ahf_open_from_search_paths() for actually opening a file.
+// The copy here carried a comment asking the reader to keep the two in sync by
+// hand, which is the part that did not survive contact:
+//
+//   * ahf_open_from_search_paths() walks its array with a literal
+//     `for (s = 0; s < 4; s++)`. That matches the committed array exactly, so
+//     it is not a defect in a clean checkout -- but any edit that appends a
+//     path silently leaves it unreachable, and one such edit was already
+//     sitting in the working tree, disabling the "./AHFDATA/" and
+//     working-directory fallbacks in the binary actually being run.
+//   * Neither list mentioned cd2. The game ships 113 distinct archives across
+//     the two discs (28 appear on both, byte-identical); every path here
+//     pointed at cd1, so the 32 cd2-only ones could not be opened or even
+//     listed. That is the entire back half of the game: SXX_LAB_* (12),
+//     SXX_SHIP_* (9), FACTORYAREA_NIGHT, GAMEEND, S8x/S9x movie scenes.
+//
+// Order matters: earlier entries win, so a shared archive is taken from cd1
+// and cd2 only supplies what cd1 does not have.
+// ---------------------------------------------------------------------------
+
+static const char *const g_search_paths[] = {
+    "./dump_v2/cd1/AHFDATA/",
+    "../dump_v2/cd1/AHFDATA/",
+    "./dump_v2/cd2/AHFDATA/",
+    "../dump_v2/cd2/AHFDATA/",
+    "./dump/cd1/data/AHFDATA/",
+    "../dump/cd1/data/AHFDATA/",
+    "./dump/cd2/data/AHFDATA/",
+    "../dump/cd2/data/AHFDATA/",
+    "./AHFDATA/",
+    "./",
+};
+
+int ahf_search_path_count(void)
+{
+    return (int)(sizeof(g_search_paths) / sizeof(g_search_paths[0]));
+}
+
+const char *ahf_search_path(int i)
+{
+    if (i < 0 || i >= ahf_search_path_count())
+        return NULL;
+    return g_search_paths[i];
+}
+
+// ---------------------------------------------------------------------------
 // Archive catalog
 //
 // The browser's archive list used to be a hand-maintained array in
@@ -200,31 +249,24 @@ int ahf_catalog_build(const char **seed, int seed_count)
 
     for (int i = 0; i < seed_count; i++)
         cat_add(seed[i]);
-    int seeded = g_cat_n;
 
-    // Same order as ahf_manager.c's ahf_open_from_search_paths(); keep in sync
-    // with it, or the browser would offer archives the loader cannot open.
-    static const char *search_paths[] = {
-        "./dump_v2/cd1/AHFDATA/",
-        "../dump_v2/cd1/AHFDATA/",
-        "./dump/cd1/data/AHFDATA/",
-        "../dump/cd1/data/AHFDATA/",
-        "./AHFDATA/",
-        "./",
-    };
-
-    for (size_t p = 0; p < sizeof(search_paths) / sizeof(search_paths[0]); p++) {
-        DIR *d = opendir(search_paths[p]);
+    // Every search path is scanned, in order, and each one's finds are sorted
+    // among themselves before the next path is appended. That keeps a disc's
+    // block of archives contiguous and, more importantly, keeps the indices of
+    // everything found earlier stable when a later path starts contributing —
+    // headhunter.cfg persists ahf_index across runs, and sweeps compare runs by
+    // index, so a global re-sort would silently renumber both.
+    for (int p = 0; p < ahf_search_path_count(); p++) {
+        DIR *d = opendir(ahf_search_path(p));
         if (!d)
             continue;
 
-        int found = 0;
+        int before = g_cat_n;
         struct dirent *e;
         while ((e = readdir(d)) != NULL) {
             size_t n = strlen(e->d_name);
             if (n < 5 || strcasecmp(e->d_name + n - 4, ".AHF") != 0)
                 continue;
-            found = 1;
 
             // The loader tries original case, then upper, then lower; store
             // upper so the list reads consistently regardless of the dump.
@@ -238,14 +280,15 @@ int ahf_catalog_build(const char **seed, int seed_count)
         }
         closedir(d);
 
-        // First directory that actually holds archives wins -- the loader does
-        // not fall through to a later path once one hits either.
-        if (found)
-            break;
+        // This used to `break` on the first directory that held any archive,
+        // on the theory that the loader stops there too. It does not -- it
+        // falls through path by path per *file* -- and the break is what made
+        // a two-disc catalog impossible: cd1 always matched first, so cd2 was
+        // never read. cat_add() already rejects a name an earlier path
+        // supplied, so scanning on costs a readdir and adds nothing twice.
+        if (g_cat_n > before)
+            qsort(&g_cat[before], (size_t)(g_cat_n - before), sizeof(g_cat[0]), cat_cmp);
     }
-
-    if (g_cat_n > seeded)
-        qsort(&g_cat[seeded], (size_t)(g_cat_n - seeded), sizeof(g_cat[0]), cat_cmp);
 
     // Print the whole catalog, one indexed line each, so a log can be mapped
     // back to the archive it came from without knowing how the list was built.

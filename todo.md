@@ -4550,3 +4550,89 @@ The same 81-archive pass was also the first whole-game measurement of the room w
 
 Worth stating plainly: the static corpus has 79 `CALL_API 565` sites and only 61 fire here, because a
 level's script only runs when that level is entered. The gap is coverage, not dropped registrations.
+
+---
+
+## (36) The port could only ever see disc 1 — the game's whole back half was unreachable
+
+Entry (35) fixed a tool that measured 31 of the game's 81 archives. Checking what the newly visible
+50 actually contained turned up the same defect one level up, in the game itself: **the archive
+search paths only ever named `cd1`.** Headhunter ships two GD-ROMs, and the extraction has both:
+
+| | archives |
+|---|---|
+| `dump_v2/cd1/AHFDATA/` | 81 |
+| `dump_v2/cd2/AHFDATA/` | 60 |
+| on both discs (byte-identical, verified with `cmp` on all 28) | 28 |
+| **cd2-only — never openable by the port** | **32** |
+
+Those 32 are not filler. They are the endgame: `SXX_LAB_*` (12 levels), `SXX_SHIP_*` (9),
+`SXX_AQ_MAIN`, `FACTORYAREA_NIGHT`, `SXX_FA_NIGHT`, `S83_*`, `GAMEEND`, and the S81/S92 movie
+scenes. 3790 asset names exist on cd2 and nowhere on cd1.
+
+### Three bugs, one root: the path list was defined twice and walked with hardcoded bounds
+
+* **`ahf_manager.c`'s `ahf_open_from_search_paths()` walked its array with a literal
+  `for (s = 0; s < 4; s++)`.** In the committed tree that is correct — the array holds exactly four
+  entries — so this is *not* a defect in `HEAD`. It is one in the working tree: the uncommitted
+  hunk that prepends the two `dump_v2/cd1/` paths grew the array to six without touching the bound,
+  so in the binary actually being run `"./AHFDATA/"` and the working-directory fallback had stopped
+  being tried. `CLAUDE.md` lists all six as active because it was describing the array, not the
+  loop. Stated plainly so the entry is not read as a bug report against a clean checkout.
+* **`ahf_fileio.c`'s `ahf_catalog_build()` `break`s at the first directory containing any
+  archive.** Whatever the path list said, cd1 always matched first, so a two-disc catalog was
+  impossible by construction. The comment justified the break by claiming the loader "does not fall
+  through to a later path once one hits either" — which was wrong: the loader falls through per
+  *file*, not per directory.
+* **Neither list mentioned cd2 at all.**
+
+### Fix
+
+The path list is now a single definition in `ahf_fileio.c`, exported as
+`ahf_search_path_count()`/`ahf_search_path(i)`, with the cd2 directories added for both dump
+layouts. Both walkers use its real length. The catalog scans every path and sorts each path's finds
+among themselves before appending the next path's — a global re-sort would have renumbered
+everything, and `headhunter.cfg` persists `ahf_index` while sweeps compare runs by index.
+Verified: **indices 0..80 are byte-identical to the previous build's catalog**, cd2 appends at
+81..112. Total 113.
+
+`cat_add()` already rejects a name an earlier path supplied, so a shared archive is still taken from
+cd1 and cd2 only contributes what cd1 lacks.
+
+### Verified end to end, not just in the catalog listing
+
+All 32 cd2-only archives launched. Spot checks:
+
+* `SXX_LAB_ENTRE` (97): 417 entries, ASW parsed, BSPG 19 polys / BSPT 37 planes / GBSP 4029 nodes.
+* `SXX_SHIP_BIOSTORAGE` (103): 404 entries, 131 objects from `E4_SHIP_BIOSTORAGE.ASW`, and its
+  script cross-loads `HERO.AHF` + `ENEMIES.AHF` from cd1 — the supplement path works across discs.
+* `GAMEEND` (82): 126 entries, and its script chain-loads **`S69_DN.AHF`, itself a cd2-only
+  archive**. That is the loader half of the fix proving itself: before this change that
+  `game_ahf_load()` call could not have succeeded from any code path.
+
+### The larger consequence: every static analysis so far ran on 65% of the corpus
+
+`assets/` was an extraction of the 81 cd1 archives. Extracting the 32 cd2-only ones (139 MB) takes
+the ASB script corpus from **297 to 456 files (+54%)**, and the number of distinct APIs with at
+least one observed call site from 406 to **449 of 619**.
+
+**43 APIs have every single one of their call sites inside a cd2-only archive**, so they were
+invisible to every corpus-based audit this project has run — the ranking sweep, the pop-order audit,
+the getter audit, the string-argument audit, the wiring inventory:
+
+```
+10 29 39 44 45 47 53 90 156 171 193 203 204 219 223 249 313 322 357 358 399 400
+401 402 403 404 413 414 481 482 558 581 582 583 588 589 603 604 605 606 611 613 614
+```
+
+Two spot-checked claims that do **not** need retracting: `API[564]`/`reset_room_system` and
+`API[497]` still have zero call sites on the full 456-file corpus, so entry (35)'s room-system
+reasoning and the CANI finding stand.
+
+Not yet re-run against the widened corpus: everything else. That is the obvious next work item, and
+it should be re-run rather than reasoned about — the 43 above are only the APIs that appear
+*exclusively* on cd2; APIs whose call-site counts merely shifted are not in that list.
+
+Full runtime census of the 32, 12 s each, headless: **every one loads its archive, parses its ASW
+and reports a real object count, and none crashes** (0 `Segmentation`/assert hits). Object counts
+range from 12 (`SXX_LAB_DOME_BOSS`) to 3779 (`FACTORYAREA_NIGHT`).

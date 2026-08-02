@@ -21,6 +21,10 @@ static int initialized = 0;
 static uint32_t frame_count = 0;
 static float g_delta_time = 0.016f;
 static int g_vsync_enabled = 1;
+/* Frame-rate cap, 0 = uncapped. Set from headhunter.cfg's max_fps via
+ * kmySetMaxFPS(); see the limiter at the end of kmyEndFrame-equivalent. */
+static int g_max_fps = 0;
+static Uint64 g_frame_deadline = 0;
 static uint64_t g_last_perf = 0;
 
 // FPS tracking
@@ -420,6 +424,11 @@ void kmySetVsync(int enabled)
 {
     g_vsync_enabled = enabled;
     SDL_GL_SetSwapInterval(enabled ? 1 : 0);
+}
+
+void kmySetMaxFPS(int fps)
+{
+    g_max_fps = (fps > 0) ? fps : 0;
 }
 
 uint32_t kmyGetFrameCount(void)
@@ -929,6 +938,47 @@ int kmRender(int flip)
     if (g_post_render_hook) g_post_render_hook();
     if (g_overlay_hook)     g_overlay_hook();
     for (int i = 0; i < g_extra_overlay_count; i++) g_extra_overlay_hooks[i]();
+
+    /* ── Frame-rate limiter ──────────────────────────────────────────────
+     * Paced against an absolute deadline rather than "sleep 1/fps after each
+     * frame", so the render time of the frame just drawn is subtracted
+     * instead of added -- otherwise a 20 ms frame at a 30 fps cap would take
+     * 20 + 33 ms and settle at 18 fps.
+     *
+     * The deadline is only re-based when we are more than a WHOLE period
+     * late (a genuinely slow frame, or the very first one). Being a little
+     * late is normal and must be absorbed by the next frame sleeping less;
+     * re-basing on every small overshoot is what made the first version of
+     * this settle at 27-28 fps instead of 30, because each frame's sleep
+     * error was folded into the next frame's start time and never cancelled.
+     * Re-basing only on a full period behind still avoids banking real debt
+     * and then running a burst of unthrottled frames to pay it back.
+     *
+     * Deliberately wakes ~1 ms EARLY rather than sleeping the full remainder.
+     * SDL_Delay reliably oversleeps by up to a scheduler tick, and an
+     * overshoot trips the "past the deadline" reset above -- so sleeping the
+     * exact remainder makes every frame re-base the deadline on its own
+     * oversleep, and the error compounds instead of cancelling. Measured: a
+     * 30 fps cap settled at 27. Waking early costs at most 1 ms of jitter,
+     * keeps the deadline chain intact, and the next frame simply sleeps 1 ms
+     * longer, so the average lands on the target. No busy-spin -- not worth
+     * burning a core for the last millisecond.
+     *
+     * Note the sleep lands BEFORE the swap and so before the next frame's
+     * g_delta_time is measured, which is what keeps dt honest. */
+    if (g_max_fps > 0) {
+        Uint64 freq   = SDL_GetPerformanceFrequency();
+        Uint64 period = freq / (Uint64)g_max_fps;
+        Uint64 now    = SDL_GetPerformanceCounter();
+        if (g_frame_deadline == 0 || now > g_frame_deadline + period)
+            g_frame_deadline = now;
+        g_frame_deadline += period;
+        now = SDL_GetPerformanceCounter();
+        if (now < g_frame_deadline) {
+            Uint64 remain_ms = ((g_frame_deadline - now) * 1000) / freq;
+            if (remain_ms > 1) SDL_Delay((Uint32)(remain_ms - 1));
+        }
+    }
 
     SDL_GL_SwapWindow(window);
     frame_count++;

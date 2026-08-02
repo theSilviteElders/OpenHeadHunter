@@ -20,6 +20,10 @@ void kmyWaitVBlank(void);
 int  kmRender(int flip);
 float kmyGetDeltaTime(void);
 void kmySetVsync(int enabled);
+/* Cap the frame rate at `fps` frames per second; 0 or negative disables the
+ * limiter. Driven by headhunter.cfg's max_fps (default 30, the Dreamcast's
+ * own rate) -- see the limiter in kamui2.c for the pacing details. */
+void kmySetMaxFPS(int fps);
 uint32_t kmyGetFrameCount(void);
 
 // --- Display ---

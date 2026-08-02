@@ -120,6 +120,7 @@ void game_init(void)
     game_init_system(0, sys_work, sizeof(sys_work));
     game_init_render(0x10000); // 640x480
     kmySetVsync(g_config.vsync);
+    kmySetMaxFPS(g_config.max_fps);
     a64FileInit();             // SDL audio backend
     pos_audio_init();          // OpenAL 3D positional audio
 }

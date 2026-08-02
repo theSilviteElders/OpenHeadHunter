@@ -14744,7 +14744,7 @@ static void api_603(asb_script_t *s)   /* [603] FUN_8c02ab68  init_end_picture_m
     (void)s;
 }
 
-static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  register_named_lookup_a(name, value) (tentative) */
+static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  attach_to_locator_pool_a(name, obj) -- 16-slot named-locator registry */
 {
     /* DC: pops 1 ref then 1 int, forwards to FUN_8c061d7e — now traced:
      * resolves a named-sub-object index (`FUN_8c0ca314`, a linear
@@ -14769,12 +14769,74 @@ static void api_604(asb_script_t *s)   /* [604] FUN_8c02aa7c  register_named_loo
      * FUN_8c061d7e/FUN_8c0ca314 (cross-referenced against `API[575]`'s
      * and `API[410]`'s own writeups). No such registry exists on this
      * port, so pop the 2 values (previous stub already did this
-     * correctly — label-only fix). */
+     * correctly — label-only fix).
+     *
+     * **RESOLVED 2026-08-02 (todo.md entry 37): these attach objects
+     * to named LOCATORS on the boss model, and the a/b/c split is by
+     * attachment transform, not three unrelated "lookups".** The
+     * writeup above was right about the mechanism and could not be
+     * right about the purpose, because until entry (36) made disc 2
+     * readable this family had **zero visible call sites** — every one
+     * of them lives in `SXX_LAB_DOME_BOSS`, the Adam final-boss level.
+     *
+     * Two new pieces of evidence:
+     *
+     * 1. The consumer. `FUN_8c06176c` walks all three tables every
+     *    frame; per entry it skips unless a flag byte at `entry+3` is
+     *    set, indexes the owning model's `handle+0x188` sub-record
+     *    array by the stored resolved index (`* 0xa4`), builds a
+     *    matrix from the entry object's own position/rotation
+     *    (`obj+8` / `obj+0x50`), multiplies in a **per-table constant**
+     *    (`_DAT_8c061924` for A, `_DAT_8c061a54` for B, a third for C
+     *    — these are float-pool loads, which Ghidra renders as a bogus
+     *    `CONCAT44` of the callee's own pool address; disassemble to
+     *    read them), composes with the bone's world matrix and writes
+     *    the result back. That is a parent-to-bone transform with a
+     *    fixed per-pool offset — three pools because three attachment
+     *    conventions, not three registries.
+     *
+     * 2. The corpus. `tools/api_string_args.py` on the widened corpus:
+     *      A: Loc_Armor_Body, _LeftShinBone, _LeftShoulder,
+     *         _RightShinBone, _RightShoulder
+     *      B: Loc_Armor_LeftThigh, _RightThigh
+     *      C: Loc_Armor_Helmet
+     *    All 8 `Loc_Armor_*` names occur exactly once in `ADAM2.AOB`,
+     *    and checking *where* corrects a guess worth recording: each
+     *    is an `OBJ_` sub-object of type `3D_Spark` carrying a `NAME`
+     *    tag — an effect locator, **not** a skeleton bone. That fits
+     *    the resolver the writeup above already traced (it scans the
+     *    `handle+0x188` sub-object list, whose records name themselves
+     *    at `+0x9c → +0x134`), and it is why the first draft of this
+     *    note calling them "bones" was wrong: this port's AOB parser
+     *    surfaces none of the 47 nodes with a name, so the names had
+     *    to come from somewhere else.
+     *
+     *    Each piece has its own script (`ADAM_ARMOR_BODY.ASB`,
+     *    `ADAM_HELMET.ASB`, …, 8 of them + `ADAM_ARMOR.ASB`). The
+     *    matching `Armor_*` names — same list, no `Loc_` prefix — go
+     *    to `API[39]`/`set_submeshes_visible_by_tag`, confirming that
+     *    label at the same time; `ADAM2.AOB` really does carry
+     *    `Armor_Body` / `Armor_LeftShoulder` / `Armor_RightShoulder`
+     *    as named objects. So: destructible armour — a `3D_Spark`
+     *    locator marks where each piece sits, a script instance owns
+     *    it, and the submesh is hidden when the piece is destroyed.
+     *
+     * Capacities, from the contiguous global layout (every boundary
+     * cross-checks against the next table's counter):
+     *      A  count 0x8c235678, arrays 0x8c23567c / 0x8c2356bc  → 16
+     *      B  count 0x8c2356fc, arrays 0x8c235700 / 0x8c235710  →  4
+     *      C  count 0x8c235720, arrays 0x8c235724 / 0x8c23572c  →  2
+     * The corpus uses 5 / 2 / 1 of those — consistent, no overflow.
+     *
+     * Still popping only: this port has bone tables (`aob_loader.c`)
+     * but no concept of one object parented to another object's named
+     * sub-object, so there is nowhere to put the effect yet. See
+     * todo.md (37). */
     asb_pop_ref(s);
     asb_pop_int(s);
 }
 
-static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0  register_named_lookup_b(name, value) (tentative) */
+static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0  attach_to_locator_pool_b(name, obj) -- 4-slot, thigh armour */
 {
     /* DC: byte-identical shape to API[604] above except it forwards to
      * the sibling FUN_8c061ddc, registering into a separate parallel
@@ -14786,7 +14848,7 @@ static void api_605(asb_script_t *s)   /* [605] FUN_8c02aab0  register_named_loo
     asb_pop_int(s);
 }
 
-static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4  register_named_lookup_c(name, value) (tentative) */
+static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4  attach_to_locator_pool_c(name, obj) -- 2-slot, helmet */
 {
     /* DC: byte-identical shape to API[604]/[605] above except it
      * forwards to the sibling FUN_8c061e2c, registering into a 3rd
@@ -14919,7 +14981,7 @@ static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88  set_hud_notificati
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8  set_hud_notification_name(name) (tentative) */
+static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8  queue_music_track(name) -- was mislabeled "set_hud_notification_name" */
 {
     /* DC: pops 1 ref, forwards to FUN_8c09f1a0 — now traced: sets a
      * "ready" flag (`DAT_8c151750 = 1`) and `strcpy`s the popped name
@@ -14931,7 +14993,34 @@ static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8  set_hud_notificati
      * Ground-truthed via FUN_8c02acb8/FUN_8c09f1a0 (cross-referenced
      * against `API[609]`'s writeup). No such HUD-notification system
      * exists on this port, so pop the ref (previous stub already did
-     * this correctly — label-only fix). */
+     * this correctly — label-only fix).
+     *
+     * **CORRECTED 2026-08-02 (todo.md entry 37): this is MUSIC.** The
+     * ROM tracing above is all correct — it really does strcpy into
+     * `0x8c24d7e0` — but that buffer stopped being the HUD name buffer
+     * on 2026-07-31, when entry (23) proved `API[609]` writes music
+     * track names into it. That correction was simply never carried
+     * over to the sibling that shares the buffer. So this handler
+     * inherited a label its own evidence had already retired.
+     *
+     * Three independent confirmations, none of which existed before
+     * entry (36) made disc 2 readable (all 5 call sites are in cd2
+     * archives):
+     *   * corpus — `JackWalkGM` (2), `AngelasWalkGM`, `AngelasWalkGML`
+     *   * filesystem — all three exist as `STREAMS/*.ADP` streamed
+     *     audio, alongside `JacksThemeEdit1GML`, `GreyWolfGML`, … the
+     *     same track vocabulary `API[609]` was corrected to
+     *   * ROM — `FUN_8c09f1a0` sits immediately above `FUN_8c09f1dc`,
+     *     the already-ground-truthed 21-entry music-track table
+     *
+     * `DAT_8c151750 = 1` then reads as "a track change is pending",
+     * i.e. this is the request half and something else consumes it —
+     * consistent with `API[609]` doing the fuller reset itself.
+     *
+     * The port has `audio64`/`positional_audio` but still no music
+     * playback, so the pop shape stays. Worth noting the pattern for
+     * next time: when an API is corrected, grep for other handlers
+     * touching the same address before considering it closed. */
     asb_pop_ref(s);
 }
 

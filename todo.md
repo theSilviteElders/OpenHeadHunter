@@ -4636,3 +4636,103 @@ it should be re-run rather than reasoned about — the 43 above are only the API
 Full runtime census of the 32, 12 s each, headless: **every one loads its archive, parses its ASW
 and reports a real object count, and none crashes** (0 `Segmentation`/assert hits). Object counts
 range from 12 (`SXX_LAB_DOME_BOSS`) to 3779 (`FACTORYAREA_NIGHT`).
+
+---
+
+## (37) What the cd1-only corpus was hiding: the Adam boss fight, and a label that stayed wrong for two days
+
+Entry (36) took the ASB corpus from 297 to 456 scripts and named 43 APIs whose *every* call site sits
+in a cd2-only archive. This is the first pass over them.
+
+### They are not scattered — 40 of the 43 already have real handlers, and they cluster
+
+Only 3 are stubs (`API[10]`/`pop_int_discard`, deliberately; `API[29]`/`get_object_ref`;
+`API[203]`/`move_to_target`). The other 40 were named from Ghidra alone and had **no way to be
+checked against usage**, which is exactly the condition `tools/api_string_args.py` exists for. Running
+it on the widened corpus resolves most of them into one place: `SXX_LAB_DOME_BOSS`, the Adam
+final-boss level.
+
+```
+API[204] get_enemy_by_name       'Adam2'            10/10 resolved sites
+API[481] spawn_named_decal       'Adam2Path'
+API[482] spawn_named_decal2      'Adam2Path'
+API[29]  get_object_ref          'Bio_Laser'
+API[39]  set_submeshes_visible_by_tag
+         Armor_Body, Armor_Left/RightShoulder, Armor_Left/RightShinbone,
+         Armor_Left/RightThigh                     (7 pieces, 2 sites each)
+API[604] Loc_Armor_Body, _Left/RightShoulder, _Left/RightShinBone
+API[605] Loc_Armor_Left/RightThigh
+API[606] Loc_Armor_Helmet
+```
+
+`SXX_LAB_DOME_BOSS/SCRIPT/` holds eight per-piece scripts (`ADAM_ARMOR_BODY.ASB`,
+`ADAM_ARMOR_LEFTSHINBONE.ASB`, … , `ADAM_HELMET.ASB`) plus `ADAM_ARMOR.ASB` and
+`DSO_LAB_CONSOLE.ASB`. **Destructible boss armour, one script instance per piece** — a mechanic no
+audit in this project could previously see at all.
+
+### API[604]/[605]/[606]: "register_named_lookup_a/b/c" resolved
+
+The existing writeup had the mechanism right (resolve a name against the object's `handle+0x188`
+sub-record list, append `(script_obj, resolved_index)` to a table) and could not have the purpose,
+with zero call sites. Two additions:
+
+**The consumer.** `FUN_8c06176c` walks all three tables per frame, skips entries whose `entry+3` flag
+is clear, indexes `handle+0x188` by the stored index (`* 0xa4`), builds a matrix from the entry
+object's own `+8`/`+0x50`, multiplies in a **per-table float constant** (`_DAT_8c061924` for A,
+`_DAT_8c061a54` for B, a third for C — Ghidra renders these as a bogus `CONCAT44` of the callee's own
+pool address, per the note in `project_perception_target_registry`; disassemble to read them),
+composes with the located record's matrix and writes the result back. Three tables because three
+attachment conventions, not three unrelated registries.
+
+**Capacities**, from the contiguous globals — every boundary cross-checks against the next table's
+counter, so this is layout, not inference:
+
+| pool | counter | arrays | slots | corpus uses |
+|---|---|---|---|---|
+| A (604) | `0x8c235678` | `0x8c23567c` / `0x8c2356bc` | 16 | 5 |
+| B (605) | `0x8c2356fc` | `0x8c235700` / `0x8c235710` | 4 | 2 |
+| C (606) | `0x8c235720` | `0x8c235724` / `0x8c23572c` | 2 | 1 |
+
+Relabeled `attach_to_locator_pool_{a,b,c}`.
+
+### A correction I had to make to my own first draft, mid-entry
+
+I first wrote these up as *bone* attachments and started committing that word to the source comment.
+Checking rather than asserting: all 8 `Loc_Armor_*` strings occur exactly once in `ADAM2.AOB`, but
+each is an `OBJ_` sub-object of type **`3D_Spark`** carrying a `NAME` tag — an effect locator, not a
+skeleton bone. That agrees with the resolver (a sub-object list, not the node array) and explains why
+the port's own parser reports **all 47 of ADAM2's nodes with empty names** while listing
+`Armor_Body`/`Armor_LeftShoulder`/`Armor_RightShoulder` as objects. Fixed before it shipped; recorded
+because the mistake is the standing one — a plausible word for an unverified structure.
+
+### API[611] was mislabeled, and the evidence to fix it had existed since 2026-07-31
+
+`API[611]` was `set_hud_notification_name`. Its own comment already traced the ROM correctly:
+`FUN_8c09f1a0` sets `DAT_8c151750 = 1` and `strcpy`s the popped name into `0x8c24d7e0`, "the EXACT
+SAME fixed name buffer `API[609]` writes to". That was true — but entry (23) had already proved
+`API[609]` writes **music track names** into that buffer, and the correction was never carried across
+to the sibling sharing it. The handler kept a label its own evidence had retired.
+
+Three independent confirmations, all of which needed disc 2:
+
+* **corpus** — `JackWalkGM` (2), `AngelasWalkGM`, `AngelasWalkGML`
+* **filesystem** — all three exist as `STREAMS/*.ADP`, alongside `JacksThemeEdit1GML`, `GreyWolfGML`,
+  `AlertModePercGML` … the same vocabulary `API[609]` was corrected to
+* **ROM** — `FUN_8c09f1a0` sits immediately above `FUN_8c09f1dc`, the ground-truthed 21-entry
+  music-track table
+
+Relabeled `queue_music_track`; `DAT_8c151750` reads as "a track change is pending", the request half
+of what `API[609]` completes. Checked for a third handler on that buffer — there is none.
+
+**Rule worth carrying: when an API is corrected, grep for other handlers touching the same address
+before calling it closed.** A shared buffer means a shared conclusion, and this one sat wrong for two
+days purely because nobody looked one entry over.
+
+### Not done here
+
+The remaining ~25 cd2-only APIs whose arguments are all `<var>` (`API[44]` at 42 sites,
+`API[613]` at 12, `API[589]`, `API[581]`, `API[313]`, …) resolve to nothing by name and need the
+shape-based audits re-run, not the string one. `API[589]`/`gladiator_bolt_sequence` and
+`API[582]`/`launch_redwood_qte` are single-script, single-purpose boss mechanics and are the obvious
+next slice. Nothing here is wired to an effect — the port has no object-parented-to-another-object's-
+locator concept, which is what the whole armour system needs.

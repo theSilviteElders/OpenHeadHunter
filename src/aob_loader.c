@@ -471,15 +471,29 @@ static void aob_node_leave(AOBParseCtx *pc)
         pc->cur = -1;
 }
 
-// Multiply 3x4 row-major matrices: out = a * b
-// Layout: 3 rows × 4 cols; translation at indices [3], [7], [11]
+// Compose 3x4 row-major matrices in ROW-VECTOR order: `a` is applied first,
+// `b` second, i.e. out is the matrix for  v' = (v x a) x b.
+// Layout: 3 rows × 4 cols; translation at indices [3], [7], [11].
 // Implicit 4th row = [0,0,0,1].
-// mul_3x4: compose transforms a (parent) × b (child).
-// 3DTM matrices are row-major 3×4; vertex transform is v' = M × v (row formula).
-// Composition rule: M_world = M_parent × M_child (standard row-major product).
+// For the bone hierarchy that means: M_world = M_local (x) M_parent_world.
+//
+// This used to compose the other way round (M_parent x M_local) with a
+// matching column-vector vertex formula (v' = M x v). That pair is
+// self-consistent, so nothing looked numerically broken -- but it is the
+// TRANSPOSE of what 3DTM actually stores, and transposing a chain of
+// rotations tips the whole skeleton over. Ground truth: composing
+// JACKHALFACTION.AOB's 23 bones both ways and reading off joint positions.
+//   column-vector: pelvis (0,99,0), head (-71,101,0), feet (100,113,+-12)
+//                  -- the body lies flat at pelvis height along X.
+//   row-vector:    pelvis (0,99,0), head (0,170,1), feet (10,-0.5,-6),
+//                  hands (+-57,118,-16) -- an upright 192-unit human with his
+//                  feet on the y=0 ground plane.
+// Row-vector is also the invariant AGENTS.md/CLAUDE.md have documented all
+// along; only the code disagreed. See todo.md (39). Kept in sync with the
+// identical copies in object.c and game_main.c (browser_mul_3x4).
 static void mul_3x4(float out[12], const float a[12], const float b[12])
 {
-    // Rotation: a_rot × b_rot (row-major multiply)
+    // Rotation: a_rot × b_rot
     out[0]  = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
     out[1]  = a[0]*b[1] + a[1]*b[5] + a[2]*b[9];
     out[2]  = a[0]*b[2] + a[1]*b[6] + a[2]*b[10];
@@ -489,10 +503,10 @@ static void mul_3x4(float out[12], const float a[12], const float b[12])
     out[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];
     out[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];
     out[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
-    // Translation: a_rot × b_trans + a_trans
-    out[3]  = a[0]*b[3] + a[1]*b[7] + a[2]*b[11] + a[3];
-    out[7]  = a[4]*b[3] + a[5]*b[7] + a[6]*b[11] + a[7];
-    out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
+    // Translation: a_trans (as a row vector) × b_rot + b_trans
+    out[3]  = a[3]*b[0] + a[7]*b[4] + a[11]*b[8]  + b[3];
+    out[7]  = a[3]*b[1] + a[7]*b[5] + a[11]*b[9]  + b[7];
+    out[11] = a[3]*b[2] + a[7]*b[6] + a[11]*b[10] + b[11];
 }
 
 // Compute world transforms for all nodes in the hierarchy.
@@ -512,7 +526,8 @@ static void aob_compute_world(AOBModel *model)
         if (n->parent < 0) {
             memcpy(n->world_matrix, n->local_matrix, sizeof(n->local_matrix));
         } else {
-            mul_3x4(n->world_matrix, model->nodes[n->parent].world_matrix, n->local_matrix);
+            /* Row-vector order: local first, then the parent's world. */
+            mul_3x4(n->world_matrix, n->local_matrix, model->nodes[n->parent].world_matrix);
         }
     }
     aob_bone_table_sync(model);
@@ -1399,9 +1414,8 @@ void aob_render_skinned(const AOBModel *model)
                  * several different LINK runs/bones (e.g. a body mesh's
                  * single skin surface covers the whole skeleton). */
                 const float *bm = aob_resolve_vertex_matrix(model, vi, m);
-                float tx = bm[0]*bx + bm[1]*by + bm[2]*bz  + bm[3];
-                float ty = bm[4]*bx + bm[5]*by + bm[6]*bz  + bm[7];
-                float tz = bm[8]*bx + bm[9]*by + bm[10]*bz + bm[11];
+                float tx, ty, tz;
+                aob_xform_point(bm, bx, by, bz, &tx, &ty, &tz);
 
                 float u = 0, v = 0;
                 int uv_abs = model->has_explicit_uvs
@@ -1531,9 +1545,8 @@ void aob_render_wireframe_gl(const AOBModel *model)
                  * several different LINK runs/bones (e.g. a body mesh's
                  * single skin surface covers the whole skeleton). */
                 const float *bm = aob_resolve_vertex_matrix(model, vi, m);
-                float tx = bm[0]*bx + bm[1]*by + bm[2]*bz  + bm[3];
-                float ty = bm[4]*bx + bm[5]*by + bm[6]*bz  + bm[7];
-                float tz = bm[8]*bx + bm[9]*by + bm[10]*bz + bm[11];
+                float tx, ty, tz;
+                aob_xform_point(bm, bx, by, bz, &tx, &ty, &tz);
                 glVertex3f(tx, ty, tz);
             }
             glEnd();

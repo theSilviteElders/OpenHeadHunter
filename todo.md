@@ -4754,3 +4754,89 @@ What is parked: the Adam boss armour system, the `SXX_LAB_*` / `SXX_SHIP_*` leve
 Noting the reason plainly, because this is the kind of constraint that erodes: cd2 is currently the
 richest unexplored seam in the project, so it is exactly what a "what's most interesting next" search
 will keep rediscovering. Candidates should be filtered by disc **before** being ranked.
+
+---
+
+## (39) Jack was lying on his side because every AOB matrix was transposed
+
+From the user's list of 2026-08-02 (`todo_260802.md`), item 1: *"Das Charakter Model ist 90°
+Horizontal (die Figur steht nicht auf dem Boden)."* Reproduced headless in both binaries — Jack
+renders as a small horizontal figure floating above the floor, in the game and in `aob_viewer`.
+
+### The measurement that settled it
+
+The bind pose is stored as one 3×4 `3DTM` matrix per bone, composed down the `CHLD` hierarchy. Both
+parsers composed it as `world = parent_world × local` and then applied it to vertices as
+`v' = M × v` — a **column-vector** pair. That pair is self-consistent, so nothing ever looked
+numerically wrong: no NaNs, no degenerate matrices, plausible-looking numbers.
+
+Composing JACKHALFACTION.AOB's 23 bones both ways and simply reading off the joint positions:
+
+| | pelvis | head | feet | hands |
+|---|---|---|---|---|
+| column-vector (what the code did) | (0, 99, 0) | (-71, **101**, 0) | (100, **113**, ±12) | (-84, 64, ±58) |
+| row-vector | (0, 99, 0) | (0, **170**, 1) | (10, **-0.5**, -6) | (±57, 118, -16) |
+
+The column-vector reading puts the entire body at pelvis height, spread along X: a man lying down.
+The row-vector reading is an upright 192-unit human whose feet sit on the y=0 ground plane, arms out
+in a T-pose. Cross-checked per mesh: `All_Head` lands at y 165..192, `Action_Belt` at 101..115,
+`All_Shoe_Left` at -0.4..17. There is no ambiguity to weigh here — one reading is anatomy, the other
+is a shape no character rig would ever store.
+
+**Transposing a chain of rotations is not a small error, and it does not announce itself.** Each
+individual bone matrix stays a perfectly valid rotation; only the composition comes out inverted, and
+the visible result (a body at 90°) looks like an axis-convention problem in the *data*, which is
+exactly what the previous fix attempt concluded.
+
+### The previous fix attempt, retracted
+
+`aob_parser.c` carried a post-parse pass that applied a +90° Z rotation "if model-X is the dominant
+axis", on the theory that character bodies store height along model-X and rigid props along model-Y.
+Both halves were wrong. No AOB stores height along X; the skeleton is Y-up in every file, and the
+only reason it ever *looked* X-dominant is the transpose above. The heuristic was a cosmetic patch
+over the real bug — and a fragile one, because it measured a bounding box that includes
+JACKHALFACTION's bundled weapon submeshes (`Wp_MissileLauncher_Flame` alone spans 134 units of X), so
+what it actually keyed on was *how much weaponry a file bundles*. On the fixed code it fires on Jack
+(X=260 vs Y=213, all weapons included) and would tip him straight back over. Removed;
+`needs_z_rotation` is now a hard 0.
+
+Worth noting for its own sake: `AGENTS.md` and both `CLAUDE.md`s have documented "row-vector
+convention, `v' = v × M`" as an invariant the whole time. The docs were right and the code was
+wrong, in four separate copies, and the heuristic sat between them making the discrepancy invisible.
+
+### Changed
+
+* `sdk/external/aob_viewer/aob_parser.c` — `aob_mul_3x4` composes row-vector, its call site passes
+  `(local, parent_world)`, `aob_transform_point_rigid` is `v' = v × M`, `needs_z_rotation` retired.
+* `src/aob_loader.c` — same two changes to `mul_3x4` / `aob_compute_world`.
+* `src/aob_loader.h` — new shared `aob_xform_point()`. The vertex formula was open-coded three times
+  in three files; now there is one definition, so the convention can only be changed in one place.
+* `src/object.c`, `src/game_main.c` — their `mul_3x4` / `browser_mul_3x4` copies (there were
+  **three**, not the two `AGENTS.md` mentions) and their call sites. `object.c`'s per-object root
+  matrix is built by the port rather than read from a file, so its 3×3 is written transposed to keep
+  object placement — position, yaw/pitch/roll sign, scale — bit-identical to before. Column 3 is the
+  translation under both conventions and is untouched.
+
+Verified: Jack stands, feet on the floor, in `./headhunter` (level scene, `STAND.AOA` playing) and in
+`./aob_viewer`. `BALDBIKER.AOB` (spans now X=145 **Y=246** Z=130) and `ANGELAATBAR.AOB` (X=47
+**Y=183** Z=56) likewise — both were X-dominant before and would have been rotated by the old
+heuristic. No new error signatures in the game log versus the pre-change run.
+
+### Checked and deliberately NOT changed
+
+`kf_to_matrix()` (quaternion → bone local matrix, duplicated in `object.c`, `game_main.c` and
+`aob_anim.c`) writes the standard column-vector rotation matrix, which under the new convention reads
+as its own transpose — the obvious follow-on suspect, and the exact shape of the user's item 3
+("die Beine bewegen sich beim laufen rückwärts"). Tested rather than assumed: transposed it, rebuilt,
+and rendered `WALK.AOA` at t=0.0/0.25/0.5. The result is an upside-down, folded figure — decisively
+worse. Reverted. The AOA quaternion convention already matches row-vector as written, so whatever is
+behind item 3 is elsewhere (root motion, facing sign, or clip playback direction) and item 1's fix
+may have changed it on its own.
+
+### Still open from the same list
+
+* Item 2, texture mapping — visibly wrong and *different* between the two binaries: `aob_viewer`
+  gives Jack a black t-shirt and dark jeans that broadly match `original_screenshots/`, while the
+  game renders him near-uniformly skin-toned. Two different UV/texture paths, so this is a real
+  second bug and not a consequence of item 1.
+* Item 3, walk animation — see above; needs re-observation now that the skeleton is upright.

@@ -183,7 +183,25 @@ static int aob_node_push(aob_model_t *model, int node_cur)
     return idx;
 }
 
-/* Multiply 3x4 row-major matrices: out = a * b (a=parent, b=child). */
+/* Compose two 3x4 row-major matrices in ROW-VECTOR order: `a` is applied
+ * first, `b` second, i.e. out is the matrix for  v' = (v x a) x b.
+ * For the scene graph that means out = local (x) parent_world.
+ *
+ * This used to be the column-vector product (out = parent * local, with the
+ * translation carried as a_rot * b_trans + a_trans) paired with a
+ * column-vector aob_transform_point_rigid(). That pair is self-consistent,
+ * so nothing ever looked numerically wrong -- but it is the transpose of
+ * what 3DTM actually stores, and transposing a hierarchy of rotations tips
+ * the whole skeleton over. Ground truth: composing JACKHALFACTION.AOB's 23
+ * bones both ways and reading off the joint positions.
+ *   column-vector: pelvis (0,99,0), head (-71,101,0), feet (100,113,+-12)
+ *                  -- the whole body lies flat at pelvis height along X.
+ *   row-vector:    pelvis (0,99,0), head (0,170,1), feet (10,-0.5,-6),
+ *                  hands (+-57,118,-16) -- an upright 192-unit human whose
+ *                  feet sit on the y=0 ground plane.
+ * The row-vector reading is also what AGENTS.md/CLAUDE.md have documented as
+ * the invariant all along ("row-vector convention, v' = v x M"); only the
+ * code disagreed. See todo.md (39). */
 void aob_mul_3x4(float out[12], const float a[12], const float b[12])
 {
     out[0]  = a[0]*b[0] + a[1]*b[4] + a[2]*b[8];
@@ -195,9 +213,10 @@ void aob_mul_3x4(float out[12], const float a[12], const float b[12])
     out[8]  = a[8]*b[0] + a[9]*b[4] + a[10]*b[8];
     out[9]  = a[8]*b[1] + a[9]*b[5] + a[10]*b[9];
     out[10] = a[8]*b[2] + a[9]*b[6] + a[10]*b[10];
-    out[3]  = a[0]*b[3] + a[1]*b[7] + a[2]*b[11]  + a[3];
-    out[7]  = a[4]*b[3] + a[5]*b[7] + a[6]*b[11]  + a[7];
-    out[11] = a[8]*b[3] + a[9]*b[7] + a[10]*b[11] + a[11];
+    /* translation: a_trans (row vector) x b_rot + b_trans */
+    out[3]  = a[3]*b[0] + a[7]*b[4] + a[11]*b[8]  + b[3];
+    out[7]  = a[3]*b[1] + a[7]*b[5] + a[11]*b[9]  + b[7];
+    out[11] = a[3]*b[2] + a[7]*b[6] + a[11]*b[10] + b[11];
 }
 
 /* Compute world_matrix for every node: root nodes (parent<0) use their local
@@ -212,7 +231,8 @@ void aob_compute_world_matrices(aob_model_t *model)
         if (n->parent < 0) {
             memcpy(n->world_matrix, n->local_matrix, sizeof(n->local_matrix));
         } else {
-            aob_mul_3x4(n->world_matrix, model->nodes[n->parent].world_matrix, n->local_matrix);
+            /* Row-vector order: local first, then the parent's world. */
+            aob_mul_3x4(n->world_matrix, n->local_matrix, model->nodes[n->parent].world_matrix);
         }
     }
 }
@@ -232,9 +252,12 @@ void aob_transform_point_rigid(const aob_model_t *model, float x, float y, float
     int ni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
     const float *m = (ni >= 0 && ni < model->n_nodes)
                    ? model->nodes[ni].world_matrix : g_identity_3x4;
-    *ox = m[0]*x + m[1]*y + m[2]*z  + m[3];
-    *oy = m[4]*x + m[5]*y + m[6]*z  + m[7];
-    *oz = m[8]*x + m[9]*y + m[10]*z + m[11];
+    /* Row-vector: v' = v x M (see aob_mul_3x4's comment for the ground
+     * truth that settled this). The transposed column-vector form that
+     * used to be here is what laid the whole skeleton on its side. */
+    *ox = m[0]*x + m[4]*y + m[8]*z  + m[3];
+    *oy = m[1]*x + m[5]*y + m[9]*z  + m[7];
+    *oz = m[2]*x + m[6]*y + m[10]*z + m[11];
 }
 
 /* Rigid pass over every POIN vertex, using vert_owner_bone[] (resolved from
@@ -1076,10 +1099,25 @@ static void parse_tagstream(aob_model_t *model,
      * exposing these three functions non-static in the first place. */
     if (getenv("AOB_APPLY_BWGT")) aob_apply_bwgt_blend(model);
 
-    /* ── Post-parse: apply +90° Z rotation if model-X is the dominant axis.
-     * Character bodies (e.g. JACKHALFACTION.AOB) store height along model-X.
-     * Rigid props (grenades, weapons) store height along model-Y, so no rotation
-     * is needed for them.  We detect this by comparing bounding-box spans. */
+    /* ── RETRACTED: the "+90° Z rotation if model-X is the dominant axis"
+     * pass that used to live here.
+     *
+     * It claimed character bodies store height along model-X while rigid
+     * props store it along model-Y, and guessed between the two by comparing
+     * bounding-box spans. Both halves were wrong. No AOB stores height along
+     * X: the skeleton is upright Y-up in every file, and the only reason it
+     * ever *looked* X-dominant is that aob_mul_3x4()/aob_transform_point_rigid()
+     * were transposing it (see aob_mul_3x4's comment). The heuristic was a
+     * cosmetic patch over that, and a fragile one -- it fired on a bounding
+     * box that includes JACKHALFACTION's bundled weapon submeshes (the
+     * missile launcher's muzzle flash alone spans 134 units of X), so what it
+     * really measured was "how much weaponry is bundled in this file".
+     *
+     * With the transform fixed, Jack comes out upright with his feet on y=0
+     * and no correction is needed at all. `needs_z_rotation` stays in the
+     * struct as a hard 0 so the exporter's manifest field and the two
+     * remaining read sites keep their shape; nothing sets it any more. */
+    model->needs_z_rotation = 0;
     {
         float xmin=1e9f, xmax=-1e9f, ymin=1e9f, ymax=-1e9f, zmin=1e9f, zmax=-1e9f;
         for (int i = 0; i < model->total_vertices; i++) {
@@ -1093,35 +1131,8 @@ static void parse_tagstream(aob_model_t *model,
             if (z < zmin) zmin = z;
             if (z > zmax) zmax = z;
         }
-        float sx = xmax - xmin, sy = ymax - ymin, sz = zmax - zmin;
-        model->needs_z_rotation = (sx > sy && sx > sz);
-        if (model->needs_z_rotation) {
-            /* +90° Z: display_x = -model_y, display_y = model_x */
-            for (int i = 0; i < model->total_vertices; i++) {
-                float rx = model->all_vertices[i].x;
-                float ry = model->all_vertices[i].y;
-                model->all_vertices[i].x = -ry;
-                model->all_vertices[i].y =  rx;
-            }
-            /* Also rotate bone translation vectors (stored in m[3], m[7], m[11]) */
-            for (int i = 0; i < model->n_bones; i++) {
-                float *m = model->bones[i].m;
-                float bx = m[3], by = m[7];
-                m[3] = -by;
-                m[7] =  bx;
-            }
-            /* ...and scene-graph node world matrices, so the bone-joint
-             * overlay (aob_draw_bones-equivalent) stays aligned with the
-             * now-rotated vertex positions. */
-            for (int i = 0; i < model->n_nodes; i++) {
-                float *m = model->nodes[i].world_matrix;
-                float bx = m[3], by = m[7];
-                m[3] = -by;
-                m[7] =  bx;
-            }
-        }
-        printf("  Model spans: X=%.1f Y=%.1f Z=%.1f → %s\n",
-               sx, sy, sz, model->needs_z_rotation ? "+90°Z rotation applied" : "no rotation");
+        printf("  Model spans: X=%.1f Y=%.1f Z=%.1f (no rotation -- see aob_mul_3x4)\n",
+               xmax - xmin, ymax - ymin, zmax - zmin);
     }
 }
 

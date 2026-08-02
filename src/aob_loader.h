@@ -156,6 +156,20 @@ typedef struct {
 void aob_bone_table_sync(const AOBModel *model);
 int  aob_load(const char *path, AOBModel *model);
 
+/* Apply a 3x4 bone/node matrix to a bind-pose point, ROW-VECTOR: v' = v x M,
+ * translation at m[3]/m[7]/m[11]. Shared by every skinned draw path
+ * (aob_loader.c, object.c, game_main.c's browser scene) so the convention
+ * can only ever be changed in one place -- it used to be open-coded three
+ * times in the transposed column-vector form, which laid every skeleton on
+ * its side. See mul_3x4's derivation comment in aob_loader.c. */
+static inline void aob_xform_point(const float *m, float x, float y, float z,
+                                   float *ox, float *oy, float *oz)
+{
+    *ox = m[0]*x + m[4]*y + m[8]*z  + m[3];
+    *oy = m[1]*x + m[5]*y + m[9]*z  + m[7];
+    *oz = m[2]*x + m[6]*y + m[10]*z + m[11];
+}
+
 /* Find surfaces whose owning named node matches `name` (e.g. "Goggles",
  * "Wp_Gun" — see AGENTS.md for JACKHALFACTION.AOB's known submesh names)
  * and set their surf_visible flag. Returns the number of surfaces matched.

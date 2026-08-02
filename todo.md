@@ -4965,3 +4965,45 @@ only asks "does it render".
 stream. And the port still merges nothing where `aob_viewer` splits by object: the game's flat
 `surf_*` arrays have no object grouping, so `aob_set_surfaces_visible_by_prefix()` and friends keep
 relying on `surf_obj_node[]` rather than a real object list.
+
+---
+
+## (42) Frame-rate cap (`max_fps`, default 30)
+
+The port was free-running at ~500 fps. Added `max_fps` to `headhunter.cfg` (0 = uncapped), defaulting
+to **30** — the Dreamcast's own rate. This is not just about wasted work: every gameplay update is
+dt-scaled, so a frame cadence 16x off the machine this code was derived from changes how animation
+blending and the ground-snap/collision step actually behave.
+
+`kmySetMaxFPS()` in `kamui2.c`, applied from `game_init.c` next to `kmySetVsync()`. The limiter
+sleeps before the swap, so the pause lands *outside* the next frame's `g_delta_time` measurement.
+
+Two pacing bugs found by measuring rather than assuming — the first version settled at **27 fps**
+against a 30 fps target:
+
+1. Sleeping the exact remaining time. `SDL_Delay` reliably oversleeps by up to a scheduler tick, and
+   the overshoot then tripped the "we're past the deadline" reset, folding each frame's sleep error
+   into the next frame's start time. Now wakes ~1 ms early: at most 1 ms of jitter, no busy-spin, and
+   the next frame simply sleeps 1 ms longer, so the average lands on target.
+2. Re-basing the deadline on *any* overshoot. Being slightly late is normal and must be absorbed by
+   the following frame; the deadline is now only re-based when a frame runs a **whole period** late,
+   which still avoids banking real debt and then bursting to pay it back.
+
+Measured after both: 30±1 fps (headless, level scene). Incidentally confirms (41) from another
+angle — `TRIS` in the debug overlay went from **1496 to 5003** on the same scene, which is the
+geometry that the SURF/SIND ownership bug had left owned by no surface.
+
+## (42a) The `[aob] not found` messages are not a regression
+
+Re-checked because they came up alongside the frame-rate report. `BEACHAREA` asks for **281**
+distinct `OBJECT\*.AOB` files it never gets. Resolved by basename against the **entire** extracted
+asset tree — all 113 archives, 10443 `.AOB` files: **0 of 281 found**, under any name, in any
+subdirectory.
+
+This is the condition already investigated at length (see the LOD/prop writeups above and
+`project_lod_object_resolution`): the referenced models are genuinely absent from the dump, not
+mis-resolved by the loader. Worth recording that the earlier "exhaustively searched" verdict was
+reached on the **cd1-only** 81-archive extraction; repeating it against the current 113-archive tree
+(which now includes all of disc 2) still returns 0, so widening the corpus did not rescue any of
+them. Lookups that *do* carry a subdirectory resolve fine in the same run
+(`OBJECT\JACK\JACKHALFACTION.AOB` loads), so the path builder is not at fault either.

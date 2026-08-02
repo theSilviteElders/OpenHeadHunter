@@ -2,6 +2,7 @@
 #define HH_OBJECT_H
 
 #include <stdint.h>
+#include <math.h>
 #include "aob_loader.h"
 #include "aoa_loader.h"
 
@@ -177,6 +178,42 @@ void      objman_render_all(const ObjectManager *mgr);
 // Create an object from an AOB file (loads model + textures)
 GameObject *objman_create_from_aob(ObjectManager *mgr, const char *aob_path,
                                    float x, float y, float z, float scale);
+
+/* Yaw (rot[1]) that makes a character MODEL face world direction (dx, 0, dz).
+ *
+ * A character's forward axis is AOB-space **-Z**, not +Z. Ground truth from
+ * JACKHALFACTION.AOB's own bind pose, in world space after the row-vector fix
+ * (todo.md (39)): All_Shades centres at z=-6.6 and Goggles at z=-11.6, both in
+ * front of the head joint at z=+1.5, and All_CasioWatch sits at x=+52..60 --
+ * the left wrist, exactly as in original_screenshots/jack_front_1st_mission.png.
+ * With up=+Y and forward=-Z that makes character-left = +X, which is a
+ * consistent right-handed frame.
+ *
+ * Feeding that through object.c's own root-transform build gives facing =
+ * (sin(yaw), 0, -cos(yaw)) -- verified by composing the real skeleton at
+ * yaw = 0/45/90/180/270 deg and measuring the shades-vs-head vector, which
+ * tracks that formula through all four quadrants. Inverting it:
+ *
+ *     yaw = atan2(dx, -dz)
+ *
+ * The three call sites this replaces had it as `atan2f(dx, dz)` (twice) and
+ * `-atan2f(dx, dz)` (once) -- not even consistent with each other, and all
+ * three derived from a comment claiming local +Z maps to (sin, 0, cos), which
+ * is wrong in both the axis and the sign of X. The visible symptom was the
+ * user's report: pressing W moved Jack forward while he faced backwards. That
+ * only shows up for movement along Z; `atan2f(dx, dz)` mirrors the facing
+ * through the X axis, so pure-X movement (A/D) happened to look correct. */
+static inline float obj_yaw_for_direction(float dx, float dz)
+{
+    return atan2f(dx, -dz);
+}
+
+/* Unit world-space forward vector for a yaw produced by the above. */
+static inline void obj_forward_from_yaw(float yaw, float *out_x, float *out_z)
+{
+    *out_x =  sinf(yaw);
+    *out_z = -cosf(yaw);
+}
 
 // --- GameObject helpers ---
 void      obj_set_pos(GameObject *obj, float x, float y, float z);

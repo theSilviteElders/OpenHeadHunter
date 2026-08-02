@@ -4736,3 +4736,21 @@ shape-based audits re-run, not the string one. `API[589]`/`gladiator_bolt_sequen
 `API[582]`/`launch_redwood_qte` are single-script, single-purpose boss mechanics and are the obvious
 next slice. Nothing here is wired to an effect — the port has no object-parented-to-another-object's-
 locator concept, which is what the whole armour system needs.
+
+---
+
+## (38) Scope: disc-2 content is parked
+
+Decision, 2026-08-02: **the cd2 material from entries (36)/(37) is not the work focus for now.**
+
+What stays: the two-disc search paths and the 113-archive catalog (`1b8a7e5`), the label corrections
+(`250ac1a`), and the `assets/` extraction at 113 archives / 456 `.ASB`. Disc 2 remains loadable, and
+corpus *measurements* keep using the full 456 scripts — a wider denominator costs nothing and is more
+honest than the old one.
+
+What is parked: the Adam boss armour system, the `SXX_LAB_*` / `SXX_SHIP_*` levels, and the remaining
+~25 cd2-only APIs listed at the end of (37). They are a documented backlog, not the next item.
+
+Noting the reason plainly, because this is the kind of constraint that erodes: cd2 is currently the
+richest unexplored seam in the project, so it is exactly what a "what's most interesting next" search
+will keep rediscovering. Candidates should be filtered by disc **before** being ranked.

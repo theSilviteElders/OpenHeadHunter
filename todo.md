@@ -5963,3 +5963,51 @@ needs the normals. It is the code between the loop head `0x8c0c77d8` and `0x8c0c
 other `fmac` cluster at `0x8c0c7804/7820/783c` (0x1c apart, likely the light-direction vector).
 `FUN_8c011508`/`vec3_normalize` (61) is called in there. Also unattributed: `FUN_8c0c7054` (setup),
 `FUN_8c0cf400`/`FUN_8c0cf582`/`FUN_8c0cd028`, `FUN_8c05617c`.
+
+---
+
+## (63) Lighting part 5: `FUN_8c0c7216` REDUCES the light set -- it is not the per-vertex loop
+
+Read the remaining ~240 bytes (`0x8c0c77d8`-`0x8c0c78c0`). The result corrects the expectation
+(62) ended on: `fr15` is **not** an N-dot-L term, and this function is **not** the per-vertex loop.
+
+Loop body, per light `i`:
+
+```
+fr15 = intensity[i] * scale                      ; [r15+offA][i], one fmul
+sum_dir[0..2] += light_dir[i][0..2] * fr15       ; fmac 0x7804/7820/783c, stride 12
+if (light_ptr[i][0x1d] != 0)                     ; flag byte on the light record
+    sum_rgb[0..2] += light_rgb[i][0..2] * fr15   ; fmac 0x78ca/78dc/78ee, stride 12
+```
+
+**Two accumulators, not one**: a weighted light DIRECTION and a weighted light COLOUR, both scaled
+by the same per-light `fr15` (a precomputed intensity/attenuation, read from an array indexed by
+the light index rather than computed here). A flag byte at `light+0x1d` gates whether a light
+contributes to the colour sum at all, while still contributing to the direction sum.
+
+So `FUN_8c0c7216` **reduces the gathered light list to a single effective direction plus a single
+effective colour**. That is a standard cheap-vertex-lighting move, and it explains the opcode scan
+in (62): there is no `fipr` here because the N-dot-L is not done here -- one dot product per vertex
+against *one* combined direction happens further down, and this function's job is to produce that
+direction. It also explains why the accumulator sits on the object struct (+0x38/+0x3c/+0x40) rather
+than in a per-vertex buffer.
+
+**Correction to (62)**: that entry described the second fmac cluster as "the lighting accumulation
+loop ... per light, form an intensity factor, add the light's colour weighted by it". The shape was
+right but the framing was too narrow -- it is one of two accumulators, and the factor is read, not
+formed, here.
+
+### What this means for the port
+
+The architecture is now clear enough to mirror: gather the cell's lights (58), reduce them to one
+direction + one colour (this entry), then shade each vertex against that pair. The port's viewer
+shader already has exactly that shape -- two hardcoded directional lights -- so wiring this up is
+mostly a matter of feeding it real values instead of invented ones, once the light record layout
+(`+0x1d` flag, colour at +12..20, direction, intensity source) and the per-vertex dot product are
+read.
+
+### Still open
+
+Where the per-vertex N-dot-L runs (candidates: `FUN_8c0cf400`/`FUN_8c0cf582`/`FUN_8c0cd028`,
+`FUN_8c05617c`, or `FUN_8c010744` itself), the full light record layout, and where the per-light
+intensity array is filled -- likely `FUN_8c0c7054`, the 373-line setup that runs before the gather.

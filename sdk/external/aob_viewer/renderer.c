@@ -111,9 +111,13 @@ static unsigned int load_pvr_for_name(const char *name, const char *aob_path,
 /* ── Upload ──────────────────────────────────────────────────────────────── */
 
 /* Interleaved vertex layout sent to GPU:
-   [x,y,z, u,v, r,g,b,a]   (9 × float = 36 bytes)
-*/
-typedef struct { float x,y,z, u,v, r,g,b,a; } gl_vert_t;
+   [x,y,z, u,v, r,g,b,a, nx,ny,nz]   (12 × float = 48 bytes)
+
+   nx/ny/nz come from the AOB's NVER tag. Ground truth (todo.md (57)): the
+   engine skins the normal array with the same routine as the positions --
+   FUN_8c0c3fa4 calls FUN_8c0105ac twice, once with obj+0x50 and once with
+   obj+0x4c. They replace the shader's old screen-space-derivative guess. */
+typedef struct { float x,y,z, u,v, r,g,b,a, nx,ny,nz; } gl_vert_t;
 
 static void argb_to_rgba(uint32_t argb, float *r, float *g, float *b, float *a)
 {
@@ -137,6 +141,7 @@ static void upload_surface(aob_gl_mesh_t *mesh,
         const aob_vertex_t *v = &surf->vertices[i];
         vbuf[i].x = v->x; vbuf[i].y = v->y; vbuf[i].z = v->z;
         vbuf[i].u = v->u; vbuf[i].v = v->v;
+        vbuf[i].nx = 0.0f; vbuf[i].ny = 0.0f; vbuf[i].nz = 0.0f;
         argb_to_rgba(v->argb,
                      &vbuf[i].r, &vbuf[i].g, &vbuf[i].b, &vbuf[i].a);
     }
@@ -171,6 +176,11 @@ static void upload_surface(aob_gl_mesh_t *mesh,
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE,
                           sizeof(gl_vert_t), (void*)(5 * sizeof(float)));
+
+    /* Attribute 3: NVER normal */
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE,
+                          sizeof(gl_vert_t), (void*)(9 * sizeof(float)));
 
     glBindVertexArray(0);
     free(vbuf);
@@ -229,6 +239,10 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
                 const aob_vertex_t *v = &src_verts[i];
                 vbuf[i].x = v->x; vbuf[i].y = v->y; vbuf[i].z = v->z;
                 vbuf[i].u = v->u; vbuf[i].v = v->v;
+                { const float *nn = (src_verts == model->draw_verts)
+                                    ? model->draw_vert_normals[i]
+                                    : model->vert_normals[i];
+                  vbuf[i].nx = nn[0]; vbuf[i].ny = nn[1]; vbuf[i].nz = nn[2]; }
                 argb_to_rgba(v->argb,
                              &vbuf[i].r, &vbuf[i].g,
                              &vbuf[i].b, &vbuf[i].a);
@@ -254,6 +268,9 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
             glEnableVertexAttribArray(2);
             glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE,
                                   sizeof(gl_vert_t), (void*)(5*sizeof(float)));
+            glEnableVertexAttribArray(3);
+            glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE,
+                                  sizeof(gl_vert_t), (void*)(9*sizeof(float)));
             glBindVertexArray(0);
             free(vbuf);
             scene->fallback_n_indices  = n_idx;
@@ -456,6 +473,9 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
             glEnableVertexAttribArray(2);
             glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE,
                                   sizeof(gl_vert_t), (void*)(5*sizeof(float)));
+            glEnableVertexAttribArray(3);
+            glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE,
+                                  sizeof(gl_vert_t), (void*)(9*sizeof(float)));
             glBindVertexArray(0);
             scene->prox_tri_n_verts = nt * 3;
             free(tbuf);
@@ -497,6 +517,7 @@ void renderer_update_fallback_vertices(aob_scene_t *scene, const aob_model_t *mo
         const aob_vertex_t *v = &model->draw_verts[i];
         vbuf[i].x = v->x; vbuf[i].y = v->y; vbuf[i].z = v->z;
         vbuf[i].u = v->u; vbuf[i].v = v->v;
+        vbuf[i].nx = 0.0f; vbuf[i].ny = 0.0f; vbuf[i].nz = 0.0f;
         argb_to_rgba(v->argb, &vbuf[i].r, &vbuf[i].g, &vbuf[i].b, &vbuf[i].a);
     }
     glBindBuffer(GL_ARRAY_BUFFER, scene->fallback_vbo);

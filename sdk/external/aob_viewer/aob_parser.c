@@ -877,14 +877,26 @@ static void parse_tagstream(aob_model_t *model,
         } else if (tag_eq(tag, "OBLI")) {
             pos = parse_obli(data, pos + 4, file_len);
 
-        /* ── NVER ── normal vectors. Ground truth: calls the SAME shared
+        /* ── NVER ── vertex normals. Ground truth: calls the SAME shared
          * vertex-block reader as POIN (FUN_8c0b8a06) — u16 count +
-         * count*12 bytes, always. Not needed for vertex positions, only
-         * need to stay aligned, so parse_poin() (into the shared tmp_verts
-         * scratch buffer, discarded) does the job. */
+         * count*12 bytes, always. These used to be parsed and thrown away;
+         * they are real per-vertex normals that the engine skins alongside
+         * the positions (todo.md (57)), so they are kept now. */
         } else if (tag_eq(tag, "NVER")) {
             size_t end_pos = pos;
-            parse_poin(data, pos + 4, file_len, tmp_verts, AOB_MAX_VERTICES, &end_pos);
+            int n = parse_poin(data, pos + 4, file_len,
+                               tmp_verts, AOB_MAX_VERTICES, &end_pos);
+            /* Written straight onto the vertices of the POIN block just read:
+             * measured over a 400-file sample, 0 of 74 NVER blocks appear
+             * before their own POIN, so no deferral is needed (unlike SIND
+             * and BWGT, which genuinely do come early). */
+            for (int i = 0; i < n && i < last_poin_n; i++) {
+                int vi = last_poin_base + i;
+                if (vi < 0 || vi >= AOB_MAX_VERTICES * 4) break;
+                model->vert_normals[vi][0] = tmp_verts[i][0];
+                model->vert_normals[vi][1] = tmp_verts[i][1];
+                model->vert_normals[vi][2] = tmp_verts[i][2];
+            }
             pos = end_pos;
 
         /* ── BPNT ── bone points: a small auxiliary vertex-like buffer BWGT
@@ -1314,6 +1326,28 @@ static void build_draw_verts(aob_model_t *model)
                         model->draw_verts[dv].u    = model->uv_table[uv_idx][0];
                         model->draw_verts[dv].v    = model->uv_table[uv_idx][1];
                         model->draw_verts[dv].argb = argb;
+                        /* The normal takes the SAME bone transform as the
+                         * position -- ground truth is FUN_8c0c3fa4 calling the
+                         * skin-transform routine FUN_8c0105ac twice, once per
+                         * array (todo.md (57)). A normal is a direction, so
+                         * only the rotation applies: transform it as a point
+                         * and subtract the transformed origin. */
+                        {
+                            const float *nsrc = model->vert_normals[poin_idx];
+                            float ox, oy, oz, tx, ty, tz;
+                            aob_transform_point_rigid(model, 0, 0, 0,
+                                                      rigid_bone, &ox, &oy, &oz);
+                            aob_transform_point_rigid(model, nsrc[0], nsrc[1], nsrc[2],
+                                                      rigid_bone, &tx, &ty, &tz);
+                            tx -= ox; ty -= oy; tz -= oz;
+                            if (model->needs_z_rotation) {
+                                float rx = tx, ry = ty;
+                                tx = -ry; ty = rx;
+                            }
+                            model->draw_vert_normals[dv][0] = tx;
+                            model->draw_vert_normals[dv][1] = ty;
+                            model->draw_vert_normals[dv][2] = tz;
+                        }
                         n_dv++;
                     }
                     model->draw_indices[model->n_draw_indices++] = (uint32_t)dv;

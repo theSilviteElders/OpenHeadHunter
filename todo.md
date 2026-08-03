@@ -5811,3 +5811,49 @@ Ground truth is now sufficient to act on for the static case, which is the commo
 Still to read before implementing dynamic lighting: `FUN_8c0c7216`'s actual per-vertex maths, the
 cell light record layout, `FUN_8c0c7054`, and how a cell is chosen. Nothing implemented this round;
 neither parser reads `NVER` yet and the viewer still invents normals via `dFdx/dFdy`.
+
+---
+
+## (59) NVER normals wired into `aob_viewer` -- real shading replaces the screen-space guess
+
+First implementation step off (57)/(58). The viewer's fragment shader computed its normal as
+`normalize(cross(dFdx(vPos), dFdy(vPos)))` -- a per-triangle FLAT normal invented from screen-space
+derivatives, which is why every model looked facetted. The AOB carries real per-vertex normals in
+`NVER` (650 corpus files; JACKHALFACTION has 19 blocks) and the parser was throwing them away.
+
+Now parsed and carried through to the shader, with the old derivative path kept only as a fallback
+for geometry that genuinely has no `NVER` block. The normal takes the **same** bone transform as its
+position -- ground truth (57): `FUN_8c0c3fa4` calls the skin-transform routine `FUN_8c0105ac` twice,
+once with `obj+0x50` (positions) and once with `obj+0x4c` (normals), each with its own LINK run
+table. A normal is a direction, so only the rotation applies: it is transformed as a point and the
+transformed origin subtracted.
+
+### Two things measurement changed
+
+**No deferral needed.** SIND, UVVE and BWGT all commonly precede their own object's POIN, so the
+parser defers and rebases them. I built NVER the same way -- staging array plus a post-parse copy --
+then checked: over a 400-file sample, **0 of 74 NVER blocks appear before their own POIN**. The
+staging was removed and the normals are written straight onto the POIN block just read. Cheaper and
+simpler, and the measurement is what justified it rather than assuming the hazard applied.
+
+**Normals must NOT live in `aob_vertex_t`.** Adding three floats there overflowed the linker
+(`relocation truncated to fit ... against .bss`), because that type is embedded per-surface:
+`vertices[2048]` x `AOB_MAX_SURFACES 64` x `AOB_MAX_OBJECTS 128` -- three floats cost **over 200 MB**.
+They live in `vert_normals[]`/`draw_vert_normals[]`, parallel arrays alongside `all_vertices[]` and
+`draw_verts[]` (~0.4 MB). A link error was the only reason this got noticed; the struct was already
+that expensive.
+
+### Result -- honest
+
+**5095 of 6092 draw_verts (84%) carry a real normal.** Visually the difference is real but modest:
+confined to Jack, mean abs difference **3.0** inside the changed region (vs 0.08 across the whole
+frame, which is meaningless -- he occupies ~1% of it). Facet edges on the arm and shirt are gone and
+the shading is smoother. It stays subdued because the viewer's own lighting is invented and weak
+(0.30 ambient + two hardcoded lights, see (54)) -- **the payoff is that real data now feeds it,
+which is the prerequisite for the cell-based lighting from (58)**, not the change itself.
+
+### Not done
+
+`src/aob_loader.c` (the game path) still ignores NVER -- only the viewer was converted this round,
+so the two parsers are temporarily out of step on this one field. The game's own lighting
+(`FUN_8c0c7216`, cell-based) is still unimplemented.

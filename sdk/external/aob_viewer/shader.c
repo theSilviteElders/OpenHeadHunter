@@ -14,15 +14,18 @@ const char *VERT_SRC =
     "layout(location=0) in vec3 aPos;\n"
     "layout(location=1) in vec2 aUV;\n"
     "layout(location=2) in vec4 aColour;\n"
+    "layout(location=3) in vec3 aNormal;\n"
     "uniform mat4 uMVP;\n"
     "out vec2  vUV;\n"
     "out vec4  vColour;\n"
     "out vec3  vPos;\n"
+    "out vec3  vNormal;\n"
     "void main() {\n"
     "    gl_Position = uMVP * vec4(aPos, 1.0);\n"
     "    vUV     = aUV;\n"
     "    vColour = aColour;\n"
     "    vPos    = aPos;\n"
+    "    vNormal = aNormal;\n"
     "}\n";
 
 const char *FRAG_SRC =
@@ -30,6 +33,7 @@ const char *FRAG_SRC =
     "in  vec2  vUV;\n"
     "in  vec4  vColour;\n"
     "in  vec3  vPos;\n"
+    "in  vec3  vNormal;\n"
     "out vec4  fragColour;\n"
     "uniform sampler2D uTex;\n"
     "uniform int       uHasTexture;\n"
@@ -38,10 +42,20 @@ const char *FRAG_SRC =
     "    vec4 base = vColour * uColour;\n"
     "    if (uHasTexture != 0)\n"
     "        base *= texture(uTex, vUV);\n"
-    /* flat normal from screen-space derivatives of world pos */
-    "    vec3 dx = dFdx(vPos);\n"
-    "    vec3 dy = dFdy(vPos);\n"
-    "    vec3 N  = normalize(cross(dx, dy));\n"
+    /* Real per-vertex normal from the AOB's NVER tag, which the engine skins
+     * alongside the positions (todo.md (57): FUN_8c0c3fa4 calls the
+     * skin-transform routine FUN_8c0105ac once per array). Falls back to the
+     * old screen-space-derivative guess only for geometry that genuinely
+     * carries no NVER block -- that fallback is FLAT shading, which is what
+     * used to make every model look facetted. */
+    "    vec3 N;\n"
+    "    if (dot(vNormal, vNormal) > 1e-8) {\n"
+    "        N = normalize(vNormal);\n"
+    "    } else {\n"
+    "        vec3 dx = dFdx(vPos);\n"
+    "        vec3 dy = dFdy(vPos);\n"
+    "        N = normalize(cross(dx, dy));\n"
+    "    }\n"
     /* key light from upper-front-right, fill light from behind */
     "    vec3 L1 = normalize(vec3(0.4, 0.8, 0.6));\n"
     "    vec3 L2 = normalize(vec3(-0.2, -0.3, -1.0));\n"

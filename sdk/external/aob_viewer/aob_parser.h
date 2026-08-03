@@ -290,6 +290,18 @@ typedef struct {
      * cutting off geometry before the fix that split objects properly). */
     aob_vertex_t draw_verts  [24576];
     int          n_draw_verts;
+    /* NVER vertex normals, kept in arrays PARALLEL to all_vertices[] and
+     * draw_verts[] rather than as fields of aob_vertex_t -- that type is
+     * embedded per-surface (vertices[2048] x 64 surfaces x 128 objects), so
+     * three extra floats there cost over 200 MB of .bss.
+     * Ground truth (todo.md (57)): NVER uses the same stride-12 reader as
+     * POIN (FUN_8c0b8a06), and FUN_8c0c3fa4's skinned branch runs the normal
+     * array through the same skin-transform routine as the positions --
+     * FUN_8c0105ac called twice, obj+0x50 then obj+0x4c, each with its own
+     * LINK run table. Normals are real, per-vertex and bone-skinned.
+     * (0,0,0) means the object carried no NVER block. */
+    float        vert_normals[AOB_MAX_VERTICES * 4][3];
+    float        draw_vert_normals[24576][3];
     uint32_t     draw_indices[AOB_MAX_INDICES * 4];
     int          n_draw_indices;
     int          needs_z_rotation; /* 1 if +90° Z was applied (model-X dominant axis) */

@@ -5592,3 +5592,106 @@ The brown cast is just the skin texture (mean 167/130/120) darkened by the **vie
 invented lighting** (`0.30` ambient + up to `0.70` diffuse from two hardcoded lights in
 `shader.c`'s `FRAG_SRC`). That lighting is not ROM-derived and makes the viewer a poor colour
 reference. Removing or neutralising it is a design call, not a bug fix -- left alone.
+
+---
+
+## (55) PVR decoder validated against Flycast on COLOUR textures -- and (52)'s method corrected
+
+(54) left this open: (52)'s Flycast validation used `HARIMAP3B`, an essentially monochrome texture
+that could never have detected a red/blue channel swap. The user supplied two savestates (bike
+sequence, Gas Station). Slot 0 (bike/city traffic) dumps 93 textures and contains Jack's body and
+face maps -- real colour data.
+
+### Method correction: compare across all EIGHT orientations, not two
+
+(52) compared only plain vs. horizontally-mirrored and read the ratio. That was too narrow.
+Testing the full dihedral group over the whole `assets/HERO/TEXTURE/JACK` set against the dumps:
+
+| our texture | dump | best | 2nd best | transform |
+|---|---|---|---|---|
+| `ALPHAHAIR3` | `140fdb9a` | **0.00** | 15.44 | flipV |
+| `SHADES_TEXTURE` | `ea71f0e7` | **0.00** | 13.18 | flipV |
+| `TOPHAIR2` | `90002a6b` | 0.32 | 33.69 | flipV |
+| `JACK_BODY_NEW_ACTION` | `33c1e27` | 0.41 | 69.16 | flipV |
+| `JACK_BODY_NEW` | `95b8c34e` | **0.43** | 76.48 | flipV |
+| `FACEMAP_HERO3(J)` | `dc8974f2` | **0.48** | 51.17 | flipV |
+| `EAR_HERO2` | `9b807b1e` | 0.52 | 20.33 | flipV |
+| `HARIMAP3B` | `2ecbc3d2` | 0.54 | 16.95 | flipV |
+
+**8 of 8 win on `flipV`, at 0.00-0.54 against 13-76 for the runner-up** -- a separation of 30x to
+180x, and two are bit-identical. This is a real match, not the ~15-19 noise floor (52) was reading.
+
+### Two conclusions
+
+1. **`rend.DumpTextures` writes its PNGs vertically flipped** (GL bottom-up row order). Proven
+   independently of any scoring: the road-sign atlas `2beb6220.png` dumps with every sign
+   **upside down**; flipped vertically it reads "STOP", "NO PARKING", "DO NOT ENTER", "NO MOTOR
+   VEHICLES", "DANGER", "DEAD END" perfectly. Our decoder's orientation is the correct one, which
+   also agrees with `original_screenshots/game_over.png` from real hardware.
+2. **Our PVR decoder is exact, colour included.** At the correct orientation the residual is
+   0.00-0.54 on colour textures including `JACK_BODY_NEW` and `FACEMAP_HERO3(J)`. There is no
+   red/blue swap. The gap (54) flagged is closed.
+
+### Correcting (52)
+
+(52)'s verdict ("our decoder matches Flycast") was right, but its evidence was not: `plain=16.95`
+was never a match, it was noise that merely beat a worse number. Anything in the 13-20 band in this
+comparison is noise. **A match here means < 1.** Same lesson as (54)'s monochrome-asset caveat: the
+comparison has to be able to express every failure being ruled out -- (52) tested 2 of 8 possible
+orientations and 1 of 2 possible channel orders.
+
+Slot 1 yields only 14 textures (the boot set), so the Gas Station state was not reached in the
+headless run; not pursued, slot 0 already answered the question. Both savestates verified untouched
+(`AutoSaveState=no`).
+
+---
+
+## (56) Full-corpus decoder audit against Flycast -- 85/93 exact, and a real YUV422 bug found
+
+Turned (55)'s calibrated comparison into an audit: every one of the 93 dumps from the bike/city
+savestate matched against **every PVR in `assets/`** whose header dimensions fit (size group by size
+group so neither RAM nor `/tmp` fills). Script: `$CLAUDE_JOB_DIR/tmp/fullmatch.py`.
+
+| | |
+|---|---|
+| dumps | 93 |
+| **exact match (< 1)** | **85** |
+| in between (1..8) | **0** |
+| no match (>= 8) | 8 |
+
+**Perfectly bimodal** -- worst exact match 0.739, next score 17.66. Nothing ambiguous. So the
+decoder is verified against 85 independent real-hardware-equivalent textures spanning 8x8 to
+512x512. By format: PAL4 60 exact / ARGB4444 22 / ARGB1555 3 / **YUV422 zero**.
+
+### The YUV422/VQ chroma bug
+
+Three of the eight misses are `BACKDROP_FACTORYAREA_1234/5678/9101112.PVR` -- all **YUV422/VQ**, and
+we *have* the right files, they just score 24-30. Localised precisely by splitting the comparison
+into YCbCr channels:
+
+| channel | mean abs diff | correlation | our mean/sd | Flycast mean/sd |
+|---|---|---|---|---|
+| Y | **0.54** | **+0.9997** | 164.1 / 31.9 | 164.1 / 31.6 |
+| Cb | 17.50 | -0.086 | 125.1 / 24.6 | 135.4 / 19.5 |
+| Cr | 17.22 | +0.096 | 125.3 / 24.2 | 114.7 / 23.4 |
+
+**Luma is exact; chroma is entirely uncorrelated** -- not mis-scaled, not sign-flipped, not swapped
+(cross-correlations are all < 0.1 too). The Y bytes and the twiddling are therefore correct, and the
+two bytes taken as Cb/Cr do not hold this block's chroma at all. That pattern fits a chroma-plane
+offset (2x2 subsampling across block boundaries) rather than a byte-role error.
+
+Ruled out, recorded so they are not re-tried:
+* wrong candidate file -- luma would not correlate at 0.9997
+* twiddle/Morton mapping -- same reason
+* **all 24 permutations** of the four byte roles in a pair (best 24.40 vs the current 24.43)
+* swapping the 2x2 block's row/column pairing, on the theory that a YUV422 macropixel describes two
+  *horizontally* adjacent pixels while `twiddle_dst_index(x0,y0)`/`(x0+1,y0)` are *vertically*
+  adjacent in this transposed convention -- plausible, but measured 24.99, slightly worse
+
+**Visible effect**: sky and horizon render as green/magenta vertical stripes instead of blue. 239
+corpus files are YUV422/VQ, including every Backdrop. Not fixed; the comment in
+`sdk/impl/pvr_texture.c` records the state. Next step is Flycast's own `rend/TexCache.cpp` YUV path,
+since the dump proves it gets this right.
+
+The other 5 misses look like genuinely absent assets (a HUD radar element, a headlight cone, an
+alpha crate sheet, a fence stick, an 8x8) -- their nearest candidates come from unrelated levels.

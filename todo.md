@@ -5282,3 +5282,62 @@ JACKHALFACTION.AOB's 3344 UVs, **2.1% of U and 2.2% of V fall outside [0,1]** (U
 finding. The polygon header is assembled by game code, not by the SDK (`kmStartStrip` merely copies
 a finished 32/64-byte header into the store queue, and has no direct callers in the decompile), so
 locating the builder is the next step rather than picking a value.
+
+## (50) FOUND the polygon-header builder: FUN_8c0c3fa4 -- and it settles UV clamp
+
+(49) left UV clamp/flip unsourced because `kmStartStrip` has no callers. It has none because the
+model renderer **does not use the SDK for this at all** -- it assembles the polygon header inline.
+
+**How it was located** (reusable): Ghidra's call graph misses these because the calls go through
+literal pools, so scan the binary for the 32-bit *addresses* instead. Referencing functions are
+whichever Ghidra function encloses each literal.
+
+```
+kmStartStrip                 2 refs   -> FMV/streaming path
+kmGenerateStripHead17        2 refs   -> both in FUN_8c03f256
+kmChangeStripTextureSurface  1 ref    -> FUN_8c11eca4
+FUN_8c010744 (strip renderer) 18 refs -> incl. FUN_8c0c3fa4/0x8c0c503c/0x8c0c57ec/0x8c0c5d5a
+```
+
+`FUN_8c03f256` turned out to be the **modifier-volume/shadow** template builder (list types 1 and 3,
+`kmChangeStripModifierInstruction(0x20000000)`, `kmSetCheapShadowMode(0x99)`), and `FUN_8c11eca4`
+the **streaming/FMV** path (its many `0x10000`s are 64 KB ring-buffer bounds, not TSP bits -- a
+near-miss worth recording, since `0x10000` *is* also TSP bit 16). Neither is the model path.
+
+**`FUN_8c0c3fa4` is.** It writes all four header words itself and then calls the strip renderer:
+
+```c
+puVar9[2] = puVar9[2] & puVar3[3]                                /* keep template bits   */
+          | ((uVar6 | ~uVar10 & 3) << 4 | uVar10 & 0xc) << 0xb   /* blend | clamp | filter */
+          | *(uint *)(iVar7 + 0x18) & 0x3f                       /* Usize/Vsize          */
+          | uVar8;                                               /* 0x40 or 0xc0         */
+puVar9[3] = *(uint *)(iVar7 + 0x1c) >> 3 & 0x1fffff
+          | (*(uint *)(iVar7 + 0x18) | *(uint *)(iVar7 + 8)) & 0xffe00000;   /* TCW */
+```
+
+The same `0xffe00000` / `0x1fffff` masks `kmChangeStripTextureSurface` uses, inlined -- which is how
+the function was recognised. Decomposing the shifted term (`X << 4 << 11` = `X << 15`):
+
+* `(~uVar10 & 3) << 15` -> **UV clamp, TSP bits 16-15**
+* `(uVar10 & 0xc) << 11` -> **filter, TSP bits 14-13**
+* `uVar6 << 15` -> lands at bit 29+, i.e. **srcblend/dstblend** (uVar6 is pre-shifted `<<9`)
+
+**And `uVar10 = *puStack_48` is the surface record's first u16 -- the very flag word
+`FUN_8c0b935c` builds.** One call site reads `*puStack_48 >> 7`, which is exactly the `<< 7` that
+parser applies at the end (`*puStack_2c = *puStack_2c << 7 | uStack_26`): the u16 holds **two flag
+sets**, and the renderer selects one by shifting.
+
+### What this answers
+
+* **UV clamp is `~flags & 3`, and the parser initialises the flag word to `3`** (`*puStack_2c = 3`,
+  re-applied on the case-2/3 reset). So `~3 & 3 == 0` -> **no clamp, i.e. wrap/repeat is the normal
+  state**. `pvr_texture.c`'s blanket `GL_REPEAT` is therefore **confirmed correct**, not a lucky
+  guess -- which is the outcome (49) explicitly refused to assume either way. Bits 0/1 are per-axis
+  *wrap enables*; the port has no per-surface wrap state and so cannot express a clamped surface,
+  but that is now a known, bounded gap rather than an unknown.
+* **`FILT`/`BILI` feed the filter field.** `FUN_8c0b8e80` returns **4** for the second of its two
+  tags, `FUN_8c0b935c` ORs it into this same flag word, and bit 2 (value 4) is precisely what
+  `uVar10 & 0xc` picks up for TSP bits 14-13. That closes the loop on (49)'s second gap: the tag the
+  port skips as zero-payload is the per-surface texture-filter selector.
+* **UV flip (bits 18-17) is never set by this builder** -- nothing in the expression reaches those
+  bits. Consistent with (46)'s finding that UVs are handed to the hardware untouched.

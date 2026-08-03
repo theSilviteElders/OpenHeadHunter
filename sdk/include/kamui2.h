@@ -117,6 +117,11 @@ void kmChangeStripModifierInstruction(int mode);
 /* Per-surface texture filtering, from the AOB FILT tag (BILI vs NONE).
  * Point sampling is the DC's default -- see todo.md (51). */
 void kmySetTextureFilter(int bilinear);
+/* Debug A/B override: 0 = per-surface (correct), 1 = force bilinear
+ * (pre-(51) behaviour), 2 = force point sampling. */
+void kmySaveScreenshotNumbered(void);
+void kmySetFilterOverride(int mode);
+int  kmyGetFilterOverride(void);
 int  kmChangeStripTextureSurface(uint32_t *desc, int flag, uint32_t *buf);
 
 // --- Flow control ---

@@ -5451,3 +5451,37 @@ answer, and a single score means nothing.*
 **Workflow for next time**: user plays to an interesting point and closes Flycast (AutoSaveState
 writes the state automatically -- no hotkey needed), then the dump run above loads that state
 headless. Cost: ~60 s per run.
+
+## (53) A/B toggle for the per-surface texture filter
+
+(51) implemented FILT/BILI, but there was no way to judge it: the filter is a **sampling** property,
+so unlike texture *content* it cannot be checked against a Flycast dump (see (52)). The only honest
+test is flipping it live in one scene.
+
+**Controls added**
+
+| Trigger | Effect |
+|---|---|
+| `T` (level scene) | cycles per-surface (correct) -> force bilinear (pre-(51) behaviour) -> force point |
+| `SIGUSR2` | same cycle, for scripted capture -- mirrors how SIGUSR1 mirrors the P key |
+| `HH_FILTER_OVERRIDE=0\|1\|2` | starting value, for one-shot runs |
+| `P` | screenshots are now numbered (`/tmp/hh_shot_001.ppm`, …) so a comparison series isn't lost to overwriting. **SIGUSR1 deliberately keeps the fixed `/tmp/hh_shot.ppm`** so scripted captures stay predictable |
+
+The active override is shown in the debug status line (`FILT:FORCE-BILINEAR` / `FILT:FORCE-POINT`,
+nothing when correct) so an A/B can never be left switched on unnoticed.
+
+**Why SIGUSR2 exists at all.** The first attempt compared three separate processes, one per mode.
+The numbers came out *impossible*: `force-bilinear vs force-point` -- the two extremes -- differed
+**less** (0.062) than adjacent modes (0.120). That is the level scene's known run-to-run camera and
+spawn variance, not the filter. Toggling within one process removes it.
+
+**Verified**: the toggle demonstrably works -- three captures from one run show the status line
+cycling through blank / `FILT:FORCE-BILINEAR` / `FILT:FORCE-POINT` at identical `DRAWCALLS 845 /
+TRIS 5558`.
+
+**Honest limit**: even in one run the three modes are near-identical *pixel-wise* (~0.06-0.12 mean
+abs difference), and that residual is Jack animating between captures, not filtering. The scene
+simply cannot show it: Jack is ~20x60 px and the surroundings are missing (the 281 absent
+`OBJECT\*.AOB`). With mipmapping active, bilinear and point sampling barely differ at that scale.
+**The toggle is therefore a tool for interactive judgement, not for automated measurement** -- get
+close to a textured wall or prop and press `T`.

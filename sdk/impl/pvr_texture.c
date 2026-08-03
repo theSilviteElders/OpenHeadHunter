@@ -286,7 +286,27 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
 
     if (pixfmt == KM_TEXTURE_YUV422) {
         /* YUV422 VQ: codebook entries are 8 bytes each ([Cb Y0 Cr Y1] × 2 rows).
-           Cannot use the uint16_t pixel_fn path — decode byte-by-byte. */
+           Cannot use the uint16_t pixel_fn path — decode byte-by-byte.
+         *
+         * KNOWN BROKEN, precisely localised (2026-08-03, todo.md (56)).
+         * Validated against a headless Flycast texture dump of the real game:
+         * for BACKDROP_FACTORYAREA_1234.PVR our **luma is exact** (per-pixel
+         * correlation +0.9997, identical mean and standard deviation) but the
+         * **chroma is entirely uncorrelated** (Cb -0.086, Cr +0.096, and no
+         * better cross-correlation either). So the Y bytes below are right and
+         * the geometry/twiddling is right; the two bytes we take as Cb/Cr
+         * simply do not hold this block's chroma.
+         *
+         * Already ruled out, do not re-try: wrong candidate file (luma would
+         * not match), the twiddle/Morton mapping (ditto), all 24 permutations
+         * of the four byte roles within a pair (best 24.40 vs 24.43 for the
+         * current one — no permutation helps), and swapping the 2x2 block's
+         * row/column pairing (24.99, slightly worse).
+         *
+         * Visible effect: the sky and horizon render as green/magenta vertical
+         * stripes instead of blue. 239 corpus files are YUV422/VQ, including
+         * every Backdrop. Next step is Flycast's own rend/TexCache.cpp YUV
+         * path, since the dump proves it has this right. */
         const uint8_t *cb_bytes = (const uint8_t *)body;
         for (int i = 0; i < bw * bh; i++) {
             uint32_t bx, by;

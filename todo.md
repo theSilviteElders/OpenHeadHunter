@@ -5108,3 +5108,78 @@ TRIS 5003 unchanged.
 
 **Not committed**: the two `object.c` edits live in the user's long-running WIP copy of that file.
 `object.h`, `asb_api.c` and this entry are committed; `object.c` is not.
+
+## (46) FIXED: the PVR decoder mirrored every texture
+
+The user's read on the texture work was right -- the mapping was plausible but not derived from
+anything. Chasing it found a defect one level below the UV code, in the decoder.
+
+**ROM first, so the UV side could be ruled out.** `FUN_8c010744` is the real strip renderer. With
+`fschg` active (64-bit moves) its inner loop does:
+
+```
+mov.w @r6+,r1 / r2 / r3      ; SIND triple: vertex / uv / argb byte-offsets
+add r11,r1 / r12,r2 / r13,r3 ; + POIN / UVVE / ARGB base pointers
+fmov @r2+,fr4                ; load (u,v) as one 8-byte pair
+...
+fmov fr4,@-r4                ; store (u,v) into the TA vertex, untouched
+```
+
+There is **no** transformation between file and hardware -- no flip, no scale, no bias. UVVE values
+*are* the PowerVR2 texture coordinates. So any mirroring had to come from the texture side.
+
+**The decoder.** `sdk/impl/pvr_texture.c` decoded the twiddle correctly and then wrote the pixel to
+`rot90_cw_index(x,y,w) = x*w + (w-1-y)` -- a transpose *plus* a horizontal mirror, i.e. a 90 deg
+rotation, where PowerVR2 wants the plain transpose. Ground truth for the bit order is Sega's own TA
+sample (`dreamcast-docs/POWERVR/SRCS/tatest/main.c`): it writes
+`tex[twiddletab[i] | (twiddletab[j] >> 1)]` and its comment identifies `j` -- the shifted,
+odd-position half -- as the **horizontally** adjacent axis. Per pixel that is
+`(twiddletab[x] << 1) | twiddletab[y]`: **Y on even bit positions, X on odd**. `decode_morton()`
+names the even half "x", so it actually returns Y, and the correct destination is `even*w + odd`.
+
+Proof needs no disassembly at all: `./pvr_to_ppm assets/5060HZ/TEXTURE/MENU/GAME_OVER.PVR` rendered
+**"3MAG R3VO"** before the fix and **"GAME OVER"** after. One `stride-1-` was mirroring every
+texture in all four decode paths (16-bit, paletted, VQ, VQ/YUV).
+
+**Why it survived so long:** it had been *seen* twice and both times misfiled as a 2D-only quirk.
+`font2d.c` flipped the decoded pixels back; `hud_radar.c` ran its U coordinates right-to-left
+("HUD_RADAR_TEXT read as REGNAD GNINRAW"). Both carried comments asserting the decoder's
+orientation was "correct for its actual callers (models, HUD sprites)". It was not -- models were
+mirror-mapped too, which is exactly what put Jack's texture in plausible-but-wrong places. Both
+compensations are removed; keeping either would now *be* the bug.
+
+Verified: JACKHALFACTION.AOB renders with black shirt, dark jeans, skin-toned arm and face, watch on
+the wrist. Game still runs headless, HUD text legible.
+
+*A mirrored texture is not a "wrong-looking" texture -- it is a plausible one. Symmetric UI art and
+tiling surfaces hide it completely; only glyphs give it away. When something looks subtly off across
+the board, decode an asset that contains text.*
+
+## (47) SIND ground truth: it is a PowerVR triangle-strip stream
+
+Same function, `FUN_8c010744`, answers this end to end.
+
+* **The triple is real and all three parts are used.** `param_5[0..2]` are the POIN / UVVE / ARGB
+  base pointers and `param_5+3` is the SIND stream; the loop reads three u16s per corner and adds
+  each to its own base. Confirms `FUN_8c0b935c`'s reader from the consumer side.
+* **The stored values are byte offsets, not indices.** `FUN_8c0b935c` case 0xd converts them at load
+  time: `<<4` / `<<3` / `<<2`. Note `<<4` = a **16-byte runtime vertex**, which is not a
+  contradiction of POIN's on-disk stride 12 -- the transform routines write x/y/z plus a 4-byte
+  field (see `FUN_8c010080`'s `add #28,r4` after three stores). AGENTS.md's phrasing "the byte-stride
+  of the table it indexes (POIN=16)" reads as if it were the file stride; it is the runtime one.
+* **SLEN is one byte per strip.** `mov.b @r5+,r8` loads the strip length, `dt r8` counts it down.
+  The port already parses SLEN this way.
+* **They are genuine hardware triangle strips.** `r10 = 0xE0000000` (TA vertex) is written into every
+  vertex's control word, and `r9 = 0xF0000000` (vertex + **end of strip**) into the last one of each
+  strip. Built by `mov #-16,r9; shll16; shll8` then `mov r9,r10; shll r10`.
+* **Near-plane clipping is per-strip and generates new vertices.** `fcmp/gt fr0,fr8` (fr8 = 1.0)
+  tests each vertex, and the clipped path at `0x8c010854` calls helpers at `0x8c010946`/`0x8c010924`
+  that interpolate replacement corners rather than dropping the triangle.
+
+**Open, and now precisely stated:** the third element of the triple has no consumer in this port.
+`aob_loader.c`'s own comment says `argb_idx` is "parsed for alignment only, no consumer yet", and
+both draw sites use `model->vert_argb[vi]` -- a colour **per vertex**. The ROM loads it **per strip
+corner** through `argb_idx`, exactly as it does UVs. This is the same shape of defect as the dead
+`has_explicit_uvs` flag in (41): the data is parsed, stored, and read by nobody, while a plausible
+substitute stands in. Fixing it needs an `argb_indices[]` array plus a `sind_block_argb_base[]`
+rebase pass, mirroring what (41) did for UVs.

@@ -314,21 +314,14 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
         return -2;
     }
 
-    /* The shared PVR decoder applies the twiddle/rotation that 3D texture
-     * sampling expects, which leaves a font atlas mirrored horizontally.
-     * Undo it here rather than in the decoder -- the decoder's orientation is
-     * correct for its actual callers (models, HUD sprites), and changing it
-     * there would break them. Verified by decoding FONT_ESTILE.PVR and
-     * reading the glyph rows: they run right-to-left before this flip. */
-    for (int y = 0; y < h; y++) {
-        uint8_t *row = rgba + (size_t)y * w * 4;
-        for (int x = 0; x < w / 2; x++) {
-            uint8_t tmp[4];
-            memcpy(tmp, row + (size_t)x * 4, 4);
-            memcpy(row + (size_t)x * 4, row + (size_t)(w - 1 - x) * 4, 4);
-            memcpy(row + (size_t)(w - 1 - x) * 4, tmp, 4);
-        }
-    }
+    /* REMOVED 2026-08-03 -- the horizontal flip that used to sit here.
+     * The premise ("the decoder's orientation is correct for its actual
+     * callers (models, HUD sprites), and changing it there would break them")
+     * was wrong: the decoder mirrored EVERY texture, models included. Its
+     * twiddle write-back applied a 90 deg rotation where PowerVR2 wants a
+     * plain transpose -- see sdk/impl/pvr_texture.c's twiddle_dst_index().
+     * Fixed at the source, so this compensation would now be the bug.
+     * Right-to-left glyph rows were the symptom, not the format. */
 
     if (detect_grid(rgba, w, h, &out->cell_w, &out->cell_h, &out->cols) != 0) {
         free(rgba);

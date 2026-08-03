@@ -22,18 +22,41 @@ static const uint8_t *pvr_skip_gbix(const uint8_t *data, int data_len, int *out_
     return data + skip;
 }
 
-static void decode_morton(uint32_t code, int bits, uint32_t *x, uint32_t *y)
+/* Splits a twiddled (Morton) address back into its two interleaved halves.
+ *
+ * NOTE THE NAMES: PowerVR2 puts **Y on the even bit positions and X on the
+ * odd ones** -- `twiddle_index = (twiddletab[x] << 1) | twiddletab[y]`, where
+ * twiddletab[] spreads a coordinate's bits onto even positions. Ground truth:
+ * Sega's own TA sample (dreamcast-docs/POWERVR/SRCS/tatest/main.c) writes
+ * `tex[twiddletab[i] | (twiddletab[j] >> 1)]` and its comment identifies `j`
+ * -- the shifted, odd-position half -- as the **horizontally** adjacent axis,
+ * i.e. X. So the value this returns in `*even` is the destination ROW (Y) and
+ * the one in `*odd` is the destination COLUMN (X). */
+static void decode_morton(uint32_t code, int bits, uint32_t *even, uint32_t *odd)
 {
-    *x = 0; *y = 0;
+    *even = 0; *odd = 0;
     for (int i = 0; i < bits; i++) {
-        *x |= ((code >> (2*i)) & 1) << i;
-        *y |= ((code >> (2*i + 1)) & 1) << i;
+        *even |= ((code >> (2*i)) & 1) << i;
+        *odd  |= ((code >> (2*i + 1)) & 1) << i;
     }
 }
 
-static int rot90_cw_index(int x, int y, int stride)
+/* Destination offset for a detwiddled pixel: `even` is the row, `odd` the
+ * column. Straight transpose relative to decode_morton's argument order --
+ * no rotation and no mirroring.
+ *
+ * This used to be `rot90_cw_index()`, returning `even*stride + (stride-1-odd)`
+ * -- one horizontal mirror too many, applied to EVERY texture in every decode
+ * path. It was visible all along and read as a 2D-only quirk: font2d.c flipped
+ * the decoded pixels back and hud_radar.c ran its U coordinates backwards,
+ * both with comments claiming the 3D path wanted the mirrored form. It did
+ * not. Proof needs no disassembly: decoding assets/5060HZ/TEXTURE/MENU/
+ * GAME_OVER.PVR produced "3MAG R3VO". Textured models were mirror-mapped the
+ * same way, which is what made Jack's texture land in plausible-but-wrong
+ * places. */
+static int twiddle_dst_index(int even, int odd, int stride)
 {
-    return x * stride + (stride - 1 - y);
+    return even * stride + odd;
 }
 
 // PVR codebook pixel data may be stored in big-endian byte order.
@@ -182,7 +205,7 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
             uint32_t px, py;
             decode_morton((uint32_t)i, log2_dim, &px, &py);
             uint16_t v; memcpy(&v, body + i * 2, 2);
-            rgba[rot90_cw_index((int)px, (int)py, w)] = pixel_fn(v);
+            rgba[twiddle_dst_index((int)px, (int)py, w)] = pixel_fn(v);
         }
 
         *out_w = w; *out_h = h; *out_rgba = (uint8_t *)rgba;
@@ -216,7 +239,7 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
             else
                 idx = body[i];
             uint8_t v = (uint8_t)((idx * 255) / max_idx);
-            int dst = rot90_cw_index((int)px, (int)py, w);
+            int dst = twiddle_dst_index((int)px, (int)py, w);
             rgba[dst] = (uint32_t)v | ((uint32_t)v << 8) | ((uint32_t)v << 16) | 0xFF000000u;
         }
 
@@ -273,10 +296,10 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
             /* row0: e[0]=Cb, e[1]=Y0, e[2]=Cr, e[3]=Y1
                row1: e[4]=Cb, e[5]=Y2, e[6]=Cr, e[7]=Y3 */
             int x0 = (int)(bx * 2), y0 = (int)(by * 2);
-            rgba[rot90_cw_index(x0,   y0,   w)] = yuv_to_rgba(e[1], e[0], e[2]);
-            rgba[rot90_cw_index(x0+1, y0,   w)] = yuv_to_rgba(e[3], e[0], e[2]);
-            rgba[rot90_cw_index(x0,   y0+1, w)] = yuv_to_rgba(e[5], e[4], e[6]);
-            rgba[rot90_cw_index(x0+1, y0+1, w)] = yuv_to_rgba(e[7], e[4], e[6]);
+            rgba[twiddle_dst_index(x0,   y0,   w)] = yuv_to_rgba(e[1], e[0], e[2]);
+            rgba[twiddle_dst_index(x0+1, y0,   w)] = yuv_to_rgba(e[3], e[0], e[2]);
+            rgba[twiddle_dst_index(x0,   y0+1, w)] = yuv_to_rgba(e[5], e[4], e[6]);
+            rgba[twiddle_dst_index(x0+1, y0+1, w)] = yuv_to_rgba(e[7], e[4], e[6]);
         }
     } else {
         uint32_t (*pixel_fn)(uint16_t);
@@ -315,10 +338,10 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
             int x0 = (int)(bx * 2);
             int y0 = (int)(by * 2);
 
-            rgba[rot90_cw_index(x0, y0, w)]         = pixel_fn(pvr_read_pixel(&entry[0]));
-            rgba[rot90_cw_index(x0 + 1, y0, w)]     = pixel_fn(pvr_read_pixel(&entry[1]));
-            rgba[rot90_cw_index(x0, y0 + 1, w)]     = pixel_fn(pvr_read_pixel(&entry[2]));
-            rgba[rot90_cw_index(x0 + 1, y0 + 1, w)] = pixel_fn(pvr_read_pixel(&entry[3]));
+            rgba[twiddle_dst_index(x0, y0, w)]         = pixel_fn(pvr_read_pixel(&entry[0]));
+            rgba[twiddle_dst_index(x0 + 1, y0, w)]     = pixel_fn(pvr_read_pixel(&entry[1]));
+            rgba[twiddle_dst_index(x0, y0 + 1, w)]     = pixel_fn(pvr_read_pixel(&entry[2]));
+            rgba[twiddle_dst_index(x0 + 1, y0 + 1, w)] = pixel_fn(pvr_read_pixel(&entry[3]));
         }
     }
 

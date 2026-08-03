@@ -5183,3 +5183,48 @@ corner** through `argb_idx`, exactly as it does UVs. This is the same shape of d
 `has_explicit_uvs` flag in (41): the data is parsed, stored, and read by nobody, while a plausible
 substitute stands in. Fixing it needs an `argb_indices[]` array plus a `sind_block_argb_base[]`
 rebase pass, mirroring what (41) did for UVs.
+
+## (48) DONE: argb_idx wired up -- the third SIND index now reaches the renderer
+
+Closes the gap (47) left open. Mirrors what (41) did for UVs, with the same four pieces:
+`argb_table[]` + `argb_count` (flat, file order), `argb_indices[]` (one per strip corner),
+`sind_block_argb_base[]` (deferred rebase), and both draw sites reading the corner's own colour.
+
+**Two real defects surfaced while verifying, and both were caught by measuring rather than by
+looking at the render.**
+
+1. **The ARGB tag handler bailed out when no surface was open yet.** Its old shape was
+   `if (cnt > 0 && si >= 0) { ...fill... } else { offset += cnt*4; }` -- so any ARGB block arriving
+   before the first SURF was skipped without being stored, leaving every later index short by that
+   many entries. The UVVE handler two cases up never had this problem because it fills its table
+   **unconditionally** and only guards the `surf_uv_start[si]` write. Restructured to match. *When
+   two handlers parse parallel streams that a third structure indexes in lockstep, they have to be
+   shaped the same way; the guard belongs on the side-effect, not on the table fill.*
+2. **Out-of-range colour indices must NOT be clamped to 0.** Clamping is right for UVs (a stray UV
+   samples a neighbour's texture) but wrong here: it would paint real geometry a colour the file
+   never specified. Added `AOB_ARGB_NONE`, which routes those corners to the per-surface fallback
+   instead.
+
+**Measured on a real level load**, per model, counting corners whose rebased index has no ARGB entry
+behind it:
+
+```
+All_Coll_RU_Leg        argb_count=10    corners=10698  unbacked=9631
+(unnamed) x7           argb_count=1..130 corners=16..180  unbacked=0
+Angela_coll_RUlegg01   argb_count=1     corners=3482   unbacked=3303
+```
+
+**9 of 11 models resolve with zero unbacked corners** -- every strip corner finds a real entry,
+which is what confirms the rebase base (`argb_count` snapshotted at SIND-parse time) is the right
+one. The only models that miss are collision meshes, which carry `argb_idx` values with a
+near-empty ARGB table; those are placeholder values in geometry that is never shaded, and they now
+take the fallback path cleanly.
+
+*Process note worth keeping: the first measurement said "90% clamped" and looked like a refutation
+of the whole approach. It was an artefact of a cumulative counter -- `CLAMP` jumped on the first
+(collision) model and then stayed flat while the total kept rising, i.e. every ordinary model was
+already perfect. **A global counter across a heterogeneous corpus can invert the conclusion; count
+per item.***
+
+Verified: build clean, game runs headless at 30 fps with TRIS 5414, radar HUD text reads
+"DANGER"/"WARNING" the right way round (the (46) fix holding), no crash.

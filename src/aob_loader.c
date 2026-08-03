@@ -4,7 +4,6 @@
 #include <GL/gl.h>
 #include <stdio.h>
 #include <string.h>
-#include <stdlib.h>
 #include <strings.h>
 
 #define TAG(a,b,c,d) ((uint32_t)((a)|((b)<<8)|((c)<<16)|((d)<<24)))
@@ -58,12 +57,10 @@ static int parse_poin_verts(const uint8_t *data, int offset, int end,
  * range and commonly appears before that POIN in the stream, so it's
  * written raw here and rebased in a post-parse pass — see
  * AOBModel.sind_block_* and the resolve loop in aob_load(). uv_idx is
- * written directly into uv_indices[] at the same slot: no rebase is needed
- * there because the existing renderer already composes
- * surf_uv_start[si] + uv_indices[idx] at draw time (surf_uv_start[si] is
- * itself captured at UVVE-parse-time, already correctly local-to-that-
- * surface). argb_idx has no consumer yet and is only read to keep the
- * stream aligned. Shared by both SIND call sites (top-level and the
+ * written into uv_indices[] and argb_idx into argb_indices[] at the same
+ * slot; all three are object-local and all three get the same deferred
+ * rebase in aob_load()'s post-parse pass. Shared by both SIND call sites
+ * (top-level and the
  * IND\x04 sub-tag parser) to avoid re-diverging, per this file's existing
  * "keep both in sync" convention for duplicated parse logic. */
 static int parse_sind_points(const uint8_t *data, int offset, int end, AOBModel *model)
@@ -90,16 +87,18 @@ static int parse_sind_points(const uint8_t *data, int offset, int end, AOBModel 
          * SIND blocks both rebase to 1468..1724, exactly the 257-entry
          * UVVE range the viewer assigns that object. */
         model->sind_block_uv_base[blk] = model->uv_count;
+        model->sind_block_argb_base[blk] = model->argb_count;
     }
 
     int n = 0;
     for (; n < cnt && offset + 6 <= end; n++, offset += 6) {
-        uint16_t vidx, uidx;
+        uint16_t vidx, uidx, cidx;
         memcpy(&vidx, data + offset, 2);
         memcpy(&uidx, data + offset + 2, 2);
-        /* argb_idx at data+offset+4 — parsed for alignment only, no consumer yet */
+        memcpy(&cidx, data + offset + 4, 2);
         model->indices[model->index_count++] = vidx;
         model->uv_indices[model->index_count - 1] = uidx;
+        model->argb_indices[model->index_count - 1] = cidx;
     }
     /* SIND carries a real per-corner UV index, so the renderers must stop
      * falling back to "walk the UV table sequentially". This flag was
@@ -108,8 +107,14 @@ static int parse_sind_points(const uint8_t *data, int offset, int end, AOBModel 
      * model in the game rendered with sequential UVs regardless of what
      * SIND actually said. That is the user's "die Texture matched nicht
      * korrekt den Körper" (todo.md (41)). */
-    if (n > 0)
+    if (n > 0) {
         model->has_explicit_uvs = 1;
+        /* Same story for the third element -- see argb_table[]'s comment in
+         * aob_loader.h. It used to be read and thrown away ("parsed for
+         * alignment only, no consumer yet") while the draw sites substituted
+         * a per-vertex colour the format does not actually have. */
+        model->has_explicit_argb = 1;
+    }
     if (have_block) {
         model->sind_block_count[blk] = n;
         model->n_sind_blocks++;
@@ -393,18 +398,28 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
         if (tag == TAG('A','R','G','B')) {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, end);
+            /* Structured exactly like the UVVE handler above, and for the
+             * same reason: the colour table must be filled UNCONDITIONALLY,
+             * because SIND's argb_idx indexes it by position in the file.
+             * The earlier shape here bailed out to `offset += cnt*4` when no
+             * surface was open yet, silently dropping whole ARGB blocks and
+             * leaving every later index short by that many entries. */
             int si = model->surface_count - 1;
-            if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES) {
-                int vbase = model->surf_vert_start[si];
-                for (int i = 0; i < cnt && offset + 4 <= end; i++) {
-                    uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
-                    if (i == 0) model->surf_argb[si] = col;
+            int vbase = (si >= 0 && si < AOB_MAX_SURFACES)
+                        ? model->surf_vert_start[si] : -1;
+            for (int i = 0; i < cnt && offset + 4 <= end; i++) {
+                uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
+                if (i == 0 && si >= 0 && si < AOB_MAX_SURFACES)
+                    model->surf_argb[si] = col;
+                if (model->argb_count < AOB_MAX_ARGB)
+                    model->argb_table[model->argb_count++] = col;
+                /* Legacy per-vertex mapping, kept only as the fallback for
+                 * geometry with no SIND ARGB stream. */
+                if (vbase >= 0) {
                     int vi = vbase + i;
                     if (vi >= 0 && vi < AOB_MAX_VERTICES)
                         model->vert_argb[vi] = col;
                 }
-            } else {
-                offset += cnt * 4;
             }
             continue;
         }
@@ -945,18 +960,22 @@ int aob_load(const char *path, AOBModel *model)
         case TAG('A','R','G','B'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
+            /* Keep in sync with the other ARGB handler above -- including
+             * the unconditional table fill; see its comment. */
             int si = model->surface_count - 1;
-            if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES) {
-                int vbase = model->surf_vert_start[si];
-                for (int i = 0; i < cnt && offset + 4 <= file_size; i++) {
-                    uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
-                    if (i == 0) model->surf_argb[si] = col;
+            int vbase = (si >= 0 && si < AOB_MAX_SURFACES)
+                        ? model->surf_vert_start[si] : -1;
+            for (int i = 0; i < cnt && offset + 4 <= file_size; i++) {
+                uint32_t col; memcpy(&col, data + offset, 4); offset += 4;
+                if (i == 0 && si >= 0 && si < AOB_MAX_SURFACES)
+                    model->surf_argb[si] = col;
+                if (model->argb_count < AOB_MAX_ARGB)
+                    model->argb_table[model->argb_count++] = col;
+                if (vbase >= 0) {
                     int vi = vbase + i;
                     if (vi >= 0 && vi < AOB_MAX_VERTICES)
                         model->vert_argb[vi] = col;
                 }
-            } else {
-                offset += cnt * 4;
             }
             break;
         }
@@ -1186,10 +1205,11 @@ done:
     // AOBModel.sind_block_*'s comment and parse_sind_points() for why this
     // can't be done inline (SIND commonly precedes its own object's POIN).
     for (int b = 0; b < model->n_sind_blocks; b++) {
-        int start   = model->sind_block_idx_start[b];
-        int base    = model->sind_block_vert_base[b];
-        int uv_base = model->sind_block_uv_base[b];
-        int cnt     = model->sind_block_count[b];
+        int start     = model->sind_block_idx_start[b];
+        int base      = model->sind_block_vert_base[b];
+        int uv_base   = model->sind_block_uv_base[b];
+        int argb_base = model->sind_block_argb_base[b];
+        int cnt       = model->sind_block_count[b];
         for (int k = 0; k < cnt; k++) {
             int ii = start + k;
             if (ii < 0 || ii >= AOB_MAX_INDICES) continue;
@@ -1199,6 +1219,18 @@ done:
              * UVs and put a gun texture on someone's face. */
             int ui = (int)model->uv_indices[ii] + uv_base;
             model->uv_indices[ii] = (uint16_t)((ui >= 0 && ui < model->uv_count) ? ui : 0);
+            /* ...and the colour index. Unlike the UV case this is NOT
+             * clamped to 0: an out-of-range colour index means the file has
+             * no ARGB data backing that corner (collision meshes such as
+             * All_Coll_* carry argb_idx values with an empty ARGB table),
+             * and inventing argb_table[0] there would paint real geometry a
+             * colour the file never specified. AOB_ARGB_NONE sends the draw
+             * sites to the per-surface fallback instead. Measured on a real
+             * level load: every ordinary model rebases with ZERO
+             * out-of-range corners; only the collision meshes hit this. */
+            int ci = (int)model->argb_indices[ii] + argb_base;
+            model->argb_indices[ii] =
+                (ci >= 0 && ci < model->argb_count) ? (uint16_t)ci : AOB_ARGB_NONE;
         }
     }
 
@@ -1376,7 +1408,18 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                     ? model->uv_indices[idx]
                     : model->surf_uv_start[si] + (idx - idx_start);
                 if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
-                uint32_t vcol = (vi < AOB_MAX_VERTICES) ? model->vert_argb[vi] : 0;
+                /* Colour comes from the strip CORNER via SIND's third index,
+                 * the same way the UV above does -- ground truth
+                 * FUN_8c010744, see argb_table[] in aob_loader.h. The
+                 * per-vertex table is only the fallback for geometry that
+                 * carries no SIND ARGB stream. */
+                uint32_t vcol = 0;
+                int ci = model->has_explicit_argb ? model->argb_indices[idx]
+                                                  : AOB_ARGB_NONE;
+                if (ci != AOB_ARGB_NONE && ci < model->argb_count)
+                    vcol = model->argb_table[ci];
+                else if (vi < AOB_MAX_VERTICES)
+                    vcol = model->vert_argb[vi];
                 if (!vcol) vcol = surf_fallback;
                 kmySubmitVertex(tx, ty, tz, u, v,
                     (vcol >> 16) & 0xFF, (vcol >> 8) & 0xFF, vcol & 0xFF, (vcol >> 24) & 0xFF);
@@ -1492,7 +1535,14 @@ void aob_render_skinned(const AOBModel *model)
                     ? model->uv_indices[idx]
                     : model->surf_uv_start[si] + (idx - idx_start);
                 if (uv_abs < model->uv_count) { u = model->uvs[uv_abs].u; v = model->uvs[uv_abs].v; }
-                uint32_t vcol2 = (vi < AOB_MAX_VERTICES) ? model->vert_argb[vi] : 0;
+                /* Keep in sync with the rigid draw site above. */
+                uint32_t vcol2 = 0;
+                int ci2 = model->has_explicit_argb ? model->argb_indices[idx]
+                                                   : AOB_ARGB_NONE;
+                if (ci2 != AOB_ARGB_NONE && ci2 < model->argb_count)
+                    vcol2 = model->argb_table[ci2];
+                else if (vi < AOB_MAX_VERTICES)
+                    vcol2 = model->vert_argb[vi];
                 if (!vcol2) vcol2 = surf_fallback2;
                 kmySubmitVertex(tx, ty, tz, u, v,
                     (vcol2 >> 16) & 0xFF, (vcol2 >> 8) & 0xFF, vcol2 & 0xFF, (vcol2 >> 24) & 0xFF);

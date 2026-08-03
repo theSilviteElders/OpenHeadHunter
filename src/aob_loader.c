@@ -324,6 +324,17 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             continue;
         }
 
+        if (tag == TAG('A','D','D','I')) {
+            /* Bare marker, no payload -- see surf_additive[] in aob_loader.h.
+             * Targets the same surface FILT does, via surf_fill_cursor. */
+            int si = (model->surf_fill_cursor >= 0 &&
+                      model->surf_fill_cursor < model->surface_count)
+                     ? model->surf_fill_cursor : model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES)
+                model->surf_additive[si] = 1;
+            continue;
+        }
+
         if (tag == TAG('S','U','R','E') || tag == TAG('B','I','L','I') ||
             tag == TAG('N','O','N','E')) {
             continue;
@@ -697,7 +708,6 @@ int aob_load(const char *path, AOBModel *model)
                 model->surf_fill_cursor = model->surf_fill_next++;
             break;
 
-        case TAG('D','Y','N','A'):
         case TAG('F','I','L','T'): {
             /* Keep in sync with the other parse path's FILT handler: peek at
              * the following mode tag (BILI/NONE) without consuming it. */
@@ -712,8 +722,21 @@ int aob_load(const char *path, AOBModel *model)
             break;
         }
 
+        case TAG('A','D','D','I'): {
+            /* Keep in sync with the other parse path's ADDI handler. */
+            int si = (model->surf_fill_cursor >= 0 &&
+                      model->surf_fill_cursor < model->surface_count)
+                     ? model->surf_fill_cursor : model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES)
+                model->surf_additive[si] = 1;
+            break;
+        }
+
         case TAG('S','U','R','E'):
-        case TAG('A','D','D','I'):
+        /* DYNA used to share the FILT case, which made it set the texture
+         * filter. It cannot: FUN_8c0b935c's SURF tag table has no DYNA entry,
+         * and FILT is the only tag that touches the filter bit. Marker only. */
+        case TAG('D','Y','N','A'):
         case TAG('N','O','N','E'):
         case TAG('B','I','L','I'):
         case TAG('U','S','R','C'):
@@ -1393,8 +1416,12 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];
-        /* Surfaces with alpha textures go to CTX_TRANS0 for proper blending */
+        /* Surfaces with alpha textures go to CTX_TRANS0 for proper blending.
+         * ADDI additionally forces the translucent path even for an opaque
+         * texture -- FUN_8c0c3fa4 only takes its opaque branch when the ADDI
+         * bit is clear. See surf_additive[] in aob_loader.h. */
         { int amode = model->surf_has_alpha[si];
+          if (model->surf_additive[si] && amode == 0) amode = 1;
           kmySetRenderContext(amode == 2 ? HH_CTX_PUNCHTHROUGH : amode == 1 ? HH_CTX_TRANS0 : base_ctx); }
         /* Surface-level fallback color — used when no per-vertex baked color is set */
         uint32_t surf_col = model->surf_argb[si];
@@ -1422,6 +1449,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
              * aob_loader.h. Must be set before the strip is recorded, since
              * the deferred renderer snapshots it per strip. */
             kmySetTextureFilter(model->surf_filter[si]);
+            kmySetBlendAdditive(model->surf_additive[si]);
             kmStartStrip(NULL, header);
 
             int submitted = 0;
@@ -1512,6 +1540,7 @@ void aob_render_skinned(const AOBModel *model)
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = model->surf_vram[si];
         { int amode2 = model->surf_has_alpha[si];
+          if (model->surf_additive[si] && amode2 == 0) amode2 = 1;
           kmySetRenderContext(amode2 == 2 ? HH_CTX_PUNCHTHROUGH : amode2 == 1 ? HH_CTX_TRANS0 : base_ctx2); }
         uint32_t surf_col2 = model->surf_argb[si];
         uint32_t surf_fallback2 = vram ? 0xFFFFFFFF : (surf_col2 ? surf_col2 : 0xFFFFFFFF);
@@ -1546,6 +1575,7 @@ void aob_render_skinned(const AOBModel *model)
              * aob_loader.h. Must be set before the strip is recorded, since
              * the deferred renderer snapshots it per strip. */
             kmySetTextureFilter(model->surf_filter[si]);
+            kmySetBlendAdditive(model->surf_additive[si]);
             kmStartStrip(NULL, header);
 
             int submitted = 0;

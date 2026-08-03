@@ -121,6 +121,30 @@ typedef struct {
      * upload time). Measured over 400 asset AOBs: FILT=1212 = BILI(1059) +
      * NONE(153) exactly, against 1340 SURS, i.e. ~79% bilinear. */
     uint8_t  surf_filter[AOB_MAX_SURFACES];
+    /* Additive blending, per surface, from the bare `ADDI` marker tag.
+     *
+     * Ground truth: FUN_8c0b935c dispatches its SURF sub-tags through a
+     * 15-entry pointer table at 0x8c13d6e8 (found via the literal at
+     * 0x8c0b93f8, inside the function itself -- the OTHER 15-entry table at
+     * 0x8c13d674 belongs to a different reader and lists the same strings in
+     * a different ORDER, so reading the strings straight out of the ROM gives
+     * the wrong tag->index mapping). Entry 1 is "ADDI", and its handler is a
+     * bare `flags |= 0x10` with no payload.
+     *
+     * The polygon-header builder FUN_8c0c3fa4 then reads that bit twice:
+     *   - taking the OPAQUE branch requires `(*puStack_48 & 0x10) == 0`, so
+     *     ADDI forces the translucent path regardless of texture format;
+     *   - the TSP DST blend function comes from `~flags & 0x10`, giving
+     *     Inverse Src Alpha (=normal) when clear and One (=additive) when set.
+     *     SRC is Src Alpha in both cases.
+     * Decoded TSP for the three cases: opaque = One/Zero with Use Alpha
+     * clear; normal translucent = 0x94100000 (Src Alpha / Inv Src Alpha,
+     * Use Alpha); additive = 0x84100000 (Src Alpha / One, Use Alpha).
+     *
+     * Measured over the 10443-file asset corpus: ADDI appears in 4118 files
+     * (39%), 5543 occurrences -- not a rare case. JACKHALFACTION.AOB alone
+     * has 14 of its 52 surfaces marked additive. todo.md (54). */
+    uint8_t  surf_additive[AOB_MAX_SURFACES];
     /* The OBJS/OBJ_-created node active when this surface's SURF tag was
      * parsed (i.e. which NAMED sub-object -- "Goggles", "Wp_Grenade", etc.
      * -- owns it), -1 if none. NOT the same thing as surf_bone[], which is

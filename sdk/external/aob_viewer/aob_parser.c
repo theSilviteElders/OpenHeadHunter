@@ -58,7 +58,11 @@ static const char *KNOWN_TAGS[] = {
     "PSLI","COLI","LGLI","LINK","CHLD",
     "SURF","SURS","SURE","TEXT","TEXA","SLEN","SIND","UVVE","ARGB","POIN","BWGT",
     "DYN_","OBJ_","OBJS","3DND","2DND","4OBJ","EOA_","AOA_",
-    "ADDI","FILT","BILI","USRC","EEOF",
+    /* NONE is BILI's opposite number in FUN_8c0b8e80's two-entry mode table
+     * (strings at 0x8c13e1b8/0x8c13e1c0) -- both are zero-payload tags that
+     * follow FILT. It was missing here, so a FILT:NONE surface dropped the
+     * mode tag into the 2-byte fallback scanner. 2512 corpus files use it. */
+    "ADDI","FILT","BILI","NONE","USRC","EEOF",
     /* 27-entry SubObject dispatch additions */
     "OBLI","SHAD","2DPS","NVER","NLNK","NOLK","BPNT","BLNK",
     "MIXS","NUMT","MELE","BMEL","MIXE","C2NI","N2CI","OBJE","VALP",
@@ -829,13 +833,27 @@ static void parse_tagstream(aob_model_t *model,
             else                node_cur = -1;
             pos += 4;
 
+        /* ── FILT ── one-word header + a BILI/NONE mode tag, which the loop's
+         * own dispatch skips on the next iteration (so peek, don't consume).
+         * ── ADDI ── bare marker, sets additive blending on the surface.
+         * Both mirror src/aob_loader.c; see aob_surface_t for the ROM
+         * derivation. */
+        } else if (tag_eq(tag, "FILT")) {
+            if (cur_surf && pos + 8 <= file_len)
+                cur_surf->filter_bilinear = tag_eq(data + pos + 4, "BILI") ? 1 : 0;
+            pos += 4;
+
+        } else if (tag_eq(tag, "ADDI")) {
+            if (cur_surf) cur_surf->additive = 1;
+            pos += 4;
+
         /* ── Section markers (no payload) ── */
         } else if (tag_eq(tag, "BONE") || tag_eq(tag, "SURE") ||
-                   tag_eq(tag, "FILT") || tag_eq(tag, "BILI") ||
+                   tag_eq(tag, "BILI") || tag_eq(tag, "NONE") ||
                    tag_eq(tag, "DYN_") || tag_eq(tag, "OBJ_") ||
                    tag_eq(tag, "4OBJ") ||
                    tag_eq(tag, "EOA_") || tag_eq(tag, "AOA_") ||
-                   tag_eq(tag, "ADDI") || tag_eq(tag, "EEOF") ||
+                   tag_eq(tag, "EEOF") ||
                    tag_eq(tag, "OBJE") || tag_eq(tag, "VALP") ||
                    tag_eq(tag, "C2NI") || tag_eq(tag, "N2CI") ||
                    tag_eq(tag, "PSYS") || tag_eq(tag, "PSYE")) {

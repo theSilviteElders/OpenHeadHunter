@@ -306,7 +306,12 @@ int renderer_upload(aob_scene_t *scene, const aob_model_t *model)
                     }
                 }
                 scene->surf_ranges[rn].texture_id = tid;
-                scene->surf_ranges[rn].has_alpha   = has_alpha;
+                /* ADDI forces the translucent path even for an opaque texture
+                 * -- FUN_8c0c3fa4 only takes its opaque branch when the ADDI
+                 * bit is clear. See aob_surface_t. */
+                scene->surf_ranges[rn].has_alpha   = has_alpha || surf->additive;
+                scene->surf_ranges[rn].additive        = surf->additive;
+                scene->surf_ranges[rn].filter_bilinear = surf->filter_bilinear;
                 rn++;
             }
         }
@@ -642,9 +647,22 @@ void renderer_draw(const aob_scene_t *scene, unsigned int shader,
                     if (!r->visible) continue;
                     if (pass == 0 && r->has_alpha) continue;
                     if (pass == 1 && !r->has_alpha) continue;
+                    /* Blending is per-SURFACE on the DC, so one alpha pass
+                     * legitimately mixes normal and additive strips. */
+                    if (pass == 1)
+                        glBlendFunc(GL_SRC_ALPHA,
+                                    r->additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
                     if (r->texture_id) {
                         glActiveTexture(GL_TEXTURE0);
                         glBindTexture(GL_TEXTURE_2D, r->texture_id);
+                        /* Filter is per-surface too, so it has to be set at
+                         * draw time rather than at upload -- the same PVR can
+                         * legitimately be sampled both ways. */
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                                        r->filter_bilinear ? GL_LINEAR_MIPMAP_LINEAR
+                                                           : GL_NEAREST_MIPMAP_NEAREST);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+                                        r->filter_bilinear ? GL_LINEAR : GL_NEAREST);
                         if (tunit_loc >= 0) glUniform1i(tunit_loc, 0);
                         if (tex_loc >= 0) glUniform1i(tex_loc, 1);
                     } else {

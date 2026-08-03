@@ -95,6 +95,20 @@
 #define TAG_MATR ASW_TAG('M','A','T','R')
 #define TAG_OMNI ASW_TAG('O','M','N','I')
 
+// Remaining LGTS sub-tags. Full set, in the ROM's own table order
+// (0x8c13d7b8, dispatched by the 19-entry braf table at 0x8c0b9ff4):
+//   NAME COLO OMNI SPOT DIRE SUN_ NODE POSI NOPO
+//   HOTS FALL INTE CONT FASR FAER NAER LGTE LGAN ROGR
+#define TAG_SPOT ASW_TAG('S','P','O','T')
+#define TAG_DIRE ASW_TAG('D','I','R','E')
+#define TAG_NODE ASW_TAG('N','O','D','E')
+#define TAG_FASR ASW_TAG('F','A','S','R')
+#define TAG_FAER ASW_TAG('F','A','E','R')
+#define TAG_NAER ASW_TAG('N','A','E','R')
+#define TAG_LGTE ASW_TAG('L','G','T','E')
+#define TAG_LGAN ASW_TAG('L','G','A','N')
+#define TAG_ROGR ASW_TAG('R','O','G','R')
+
 // 27 BSPG sub-object tag constants (from FUN_8c0bdd40 dispatch table)
 #define TAG_OBLI ASW_TAG('O','B','L','I')
 #define TAG_SHAD ASW_TAG('S','H','A','D')
@@ -474,6 +488,60 @@ int  roas_parse_node(const uint8_t *data, int size, RoasData *out);
 
 // Free RoasData's dynamically allocated members
 void roas_free(RoasData *rd);
+
+// ── LGTS lights ──────────────────────────────────────────────────────────────
+//
+// One light source, parsed from an LGTS block. The grammar and every field
+// offset are ROM-derived, not fitted to the data: FUN_8c0b9df8 is the LGTS
+// reader and its 19 sub-tags are listed at 0x8c13d7b8 (todo.md (74)); the
+// semantics of each field come from the attenuation kernel FUN_8c0c6b28
+// (todo.md (73)). The names below are the file format's own.
+//
+// Validated across the ASW corpus: 1385/1385 blocks parse to their terminating
+// LGTE with no unknown sub-tag, and the tag counts cross-check -- exactly one
+// type tag per block (OMNI+SPOT+DIRE+SUN_ == 1385), POSI appears on precisely
+// the OMNI blocks, and NOPO/HOTS/FALL on precisely the other three.
+typedef enum {
+    ASW_LIGHT_OMNI = 0,   // point light, positioned by POSI
+    ASW_LIGHT_SPOT = 1,   // cone; HOTS/FALL are inner/outer angles
+    ASW_LIGHT_DIRE = 2,   // 3ds Max "Direct": parallel beam, HOTS/FALL are radii
+    ASW_LIGHT_SUN  = 3    // infinite directional, no distance attenuation at all
+} AswLightType;
+
+typedef struct {
+    char    name[64];      // NAME
+    int     type;          // AswLightType, from OMNI/SPOT/DIRE/SUN_
+    float   colour[3];     // header colour A  (record +0x20) -- the one the ROM uses
+    float   colour_b[3];   // header colour B  (record +0x2c) -- gathered, never read
+    float   pos[3];        // POSI, or NOPO's second vec3
+    float   dir[3];        // NOPO's first vec3; direction the light travels
+    float   hotspot;       // HOTS
+    float   falloff;       // FALL
+    float   intensity;     // INTE -- 0 means the light is skipped entirely
+    float   contrast;      // CONT -- parsed by the ROM, no known consumer
+    float   far_start;     // FASR -- attenuation begins
+    float   far_end;       // FAER -- hard cutoff
+    float   near_end;      // NAER -- inside this the light fades back toward 0
+    uint8_t flag_1d;       // header byte 1 (record +0x1d)
+    uint8_t flag_1e;       // header byte 2 (record +0x1e)
+    uint8_t rogr;          // ROGR
+    uint8_t has_pos, has_dir, has_anim;   // has_anim: an LGAN block was present
+} AswLight;
+
+typedef struct {
+    int       count;
+    AswLight *lights;
+} AswLightData;
+
+// Every light of the current level, appended in file order by TAG_LGTS.
+// Cleared at the start of each asw_load.
+extern AswLightData g_asw_lights;
+void asw_clear_lights(void);
+
+// Parse one LGTS block. 'offset' points just past the "LGTS" FourCC. Fills
+// *out and returns the offset just past the block's LGTE terminator, or -1 if
+// the block is malformed (in which case *out is undefined).
+int  lgts_parse_block(const uint8_t *data, int offset, int size, AswLight *out);
 
 // Render g_bspg as solid filled triangles (always on in level scene)
 void render_bspg_geometry(void);

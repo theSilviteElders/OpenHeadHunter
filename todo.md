@@ -6351,3 +6351,125 @@ Where the four lights come from -- (63)/(65) reduce the gathered set to *one* we
 published at `0x8c150dfc+0x20`, so the other three rows have another source. Plus the light record
 layout (`+0x1d` flag, colour at `+12..20`) and `FUN_8c0c7054`. The shading maths itself needs
 nothing further.
+
+---
+
+## (71) Where the four lights come from -- the whole gather->pack chain read off the ROM
+
+(70) closed the shading maths but left the sourcing open: (63)/(65) had found a reduction that
+publishes *one* weighted direction, which cannot fill four matrix rows. Resolved by disassembling
+`FUN_8c0c7216` end to end (676 lines) and re-reading `FUN_8c0c6dd8` in full.
+
+**The reduction is a side product, not the source.** The four lights come straight out of the gather
+array; the single reduced direction is written to `obj+56..64` and published to the global at
+`0x8c150dfc+0x20` for something else entirely.
+
+### `FUN_8c0c6dd8(dest, model, node_ctx, dirs[], scalars[], count)`
+
+The two stack arguments were the missing piece -- Ghidra dropped them, so previous rounds only ever
+saw `r4..r7`. Frame maths (`add #-0x98` after 0x2c bytes of pushes) puts them at `old_r15+0` and `+4`:
+
+| arg | meaning |
+|-----|---------|
+| `r4` | destination pointer (per-vertex colour output), reassigned from `FUN_8c01047c`'s return |
+| `r5` | model / render struct |
+| `r6` | node context; `+0x180` -> array of 48-byte (3x4) bone matrices |
+| `r7` | light direction array, stride 12, world space |
+| stack+0 | per-light scalar array (4-byte stride) |
+| stack+4 | light count |
+
+Model fields used:
+
+| offset | contents |
+|--------|----------|
+| `+30` (u16) | number of LINK entries (outer loop bound) |
+| `+40` | LINK array: `(u16 bone_slot, u16 run_count)` |
+| `+44` | run array: `(u16 lightgroup_idx, u16 vertex_count)` -- almost certainly the LGLI index list |
+| `+84` -> `+8` | light-group table base, **16-byte records** (the LGTS side of the LGLI/LGTS pair) |
+| `+96` | NVER normals, advanced by `vertex_count * 12` per run |
+
+Per LINK entry it transforms every light direction into that bone's space (rotation only, columns
+0/1/2 -- i.e. the transpose, which for an orthonormal matrix is the inverse; consistent with (66)),
+into a 4x12 scratch. Then per run it reads the LGTS record and packs the 4x4:
+
+```
+fr15 = lgts[1]   /* direction scale */
+fr14 = lgts[2]   /* intensity scale */
+fr13 = lgts[3]   /* ambient floor -> passed as fr4 */
+
+row k = ( dir_bonespace[k].xyz * fr15 , scalars[k] * fr14 )
+rows count..3 = (0,0,0,0)          /* explicit pad loop, so (70)'s "padding is harmless" holds */
+```
+
+So (70)'s "offset" term is not a free constant -- it is **the light's own intensity**, scaled per
+light-group. The refined model:
+
+```c
+d[k] = lgts[1] * dot(N, L_bone[k]) + lgts[2] * I[k];
+factor = max(d[0..3], lgts[3]);
+```
+
+`lgts[0]` is never read here.
+
+### Where `dirs[]`, `scalars[]` and `count` are built (`FUN_8c0c7216`)
+
+Candidate list (locals at `r15+24`), in order:
+
+1. `obj+0xf8` -- **the object's own light record**, always candidate 0.
+2. The global dynamic lights: array base `0x8c233ff8`, **stride 124**, count at `*(u32*)0x8c14b0a8`.
+   Skipped if a parallel 8-byte-stride table at `0x8c233eb8` marks them disabled (`byte[3]`), or if
+   intensity is 0. A non-null `rec+0x74` means "stale": `FUN_8c05617c(rec)` refreshes it first, then
+   intensity is re-tested.
+3. The cell's static lights: `obj+0x1ac` -> cell, `cell+24` = pointer array, `cell+28` (u16) = count.
+   `count > 32` triggers `FUN_8c04ca44` with the string at `0x8c13e900` -- this is the
+   "32 static lights in a cell" message that identified this function in the first place, now
+   confirmed as a real bound check rather than an inference.
+
+Then per candidate, capped at **4 accepted**:
+
+```
+attenuation = FUN_8c0c6b28(&dirs[i], &obj_world_pos, rec+0x10, rec+0x04, rec);
+scalars[n]  = rec[0x40] * attenuation;          /* rec[0x40] = intensity */
+if (rec[0x1c] == 3 && *(0x8c296130))            /* shadow-casting light type */
+    scalars[n] *= obj[0x1c8] * FUN_8c0cf582();  /* occlusion query */
+FUN_8c0cd028(&dirs[n], *(0x8c148848) + 48);     /* into the space the bone matrices expect */
+if (scalars[n] > 0) { colourA[n] = rec[0x20..0x28]; colourB[n] = rec[0x2c..0x34]; recptr[n] = rec; n++; }
+```
+
+The object's world position comes from `obj+20/+36/+52` -- i.e. `obj+8` is a 4x4 and those are its
+translation column.
+
+### Light record layout (124 bytes)
+
+| offset | contents |
+|--------|----------|
+| `+0x04` | vec3 -- position (also passed to `FUN_8c055f88` when `+0x78` is set) |
+| `+0x10` | vec3 -- second vector (direction / axis) |
+| `+0x1c` | u8 type; `3` = shadow-casting |
+| `+0x1d` | u8 -- include this light in the reduced-direction accumulator |
+| `+0x20` | vec3 colour A |
+| `+0x2c` | vec3 colour B |
+| `+0x40` | float intensity; `0` means "skip entirely" |
+| `+0x74` | ptr -- non-null = needs `FUN_8c05617c` refresh before use |
+| `+0x78` | u8 flag -> `FUN_8c055f88(rec+4, flag)` |
+
+Object fields: `+0xf8` own light, `+0x1ac` cell, `+0x1c8` per-object light scale, `+56..64` reduced
+direction accumulator.
+
+### Honest negative result
+
+Colour B (`rec+0x2c`) is gathered into a per-light array every frame and **never read again** in this
+function. Its published counterpart, the second 4-float block at `0x8c150dfc+0x30`, is initialised to
+`(1,0,0,0)` and nothing writes to it afterwards. Verified by grepping the full disassembly for every
+reference to those frame offsets, not by eyeballing the hot path. Either a second colour channel was
+cut, or it is consumed somewhere I have not found -- I am not claiming which.
+
+Also worth flagging: the reduction loop (0x77d8) weights colour A by `scalars[k]/sum(scalars)` into
+`(1.0, r, g, b)` at `0x8c150dfc+0x20`. That is a genuine output, just not the one feeding the 4x4.
+
+### What this means for the port
+
+Everything needed is now known. Per draw call the port needs, in bone-local space, up to four
+`vec4(dir*s, intensity*t)` plus a floor -- and because the light is transformed instead of the
+normal, `N` stays the unskinned bind-pose normal, so no normal skinning is required on the GPU.
+Nothing above was validated against a running frame; it is disassembly only.

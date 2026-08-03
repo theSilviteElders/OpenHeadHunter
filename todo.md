@@ -6527,3 +6527,97 @@ comparison. Restoring from copies taken beforehand is what saved it -- and the s
 Porting the ROM model there is a different job: the hardware computes per-vertex colours **in
 software** and hands them to the strip renderer, so the port's equivalent belongs in
 `aob_render_skinned`/`obj_render_opaque_skinned`, not in a shader.
+
+---
+
+## (73) `FUN_8c0c6b28` -- the attenuation kernel, and with it the full light-record layout
+
+(71) named `FUN_8c0c6b28` "attenuation" from its position in the gather loop without reading it.
+Read now, because without it real cell light data would still be unusable: it is what turns a light
+record plus an object position into the direction *and* the scalar the whole model consumes.
+
+```
+FUN_8c0c6b28(vec3 *out_dir, const vec3 *obj_pos, vec3 *pos_field, vec3 *dir_field, light_rec *rec)
+    -> returns the attenuation in fr0, and writes out_dir = L_unit * attenuation
+```
+
+Both outputs carry the attenuation: the caller then does `scalars[n] = rec[0x40] * ret`, so it lands
+in the `dot` term *and* the constant term of (70)'s formula. Not a bug -- just worth knowing before
+"simplifying" it in a port.
+
+### Four light types, dispatched on `rec[0x1c]`
+
+| type | meaning | behaviour |
+|------|---------|-----------|
+| 3 | directional / sun | `out_dir = -rec[0x04]`, return **1.0**; no distance maths at all, and `rec+0x04` is assumed unit length |
+| 0 | point | distance falloff only (below) |
+| 1 | spot | distance falloff, then a cone test |
+| 2 | line / tube | distance to a **segment** rather than a point |
+
+### Distance falloff (types 0/1/2)
+
+`d = max(len(light_pos - obj_pos), 1.0)` -- clamped so a light sitting on a vertex cannot blow up.
+Three radii, in order:
+
+```c
+if (d >= rec[0x4c])            return 0;                                  /* hard cutoff       */
+if (d >  rec[0x48])  att = (rec[0x4c] - d) / (rec[0x4c] - rec[0x48]);     /* linear fade out   */
+else if (d < rec[0x50]) att = d / rec[0x50];                              /* ramp UP near core */
+else                 att = 1.0;
+```
+
+The middle case is the ordinary near/far falloff. The third is the surprise: **inside `rec[0x50]`
+the light gets weaker again**, linearly to zero at the light's own position. A hollow core, not a
+hot spot. Guard cases return `1.0` / `0.0` when a divisor would be zero.
+
+### Cone test (type 1)
+
+`out_dir` is normalised by `d`, then dotted against the spot axis `rec+0x04`. `dot > 0` means the
+object is behind the light -> return 0. Otherwise `t = dot + 1.0`, so `t` runs 0 at the cone centre
+to 2 straight behind:
+
+```c
+if (t > rec[0x3c]) return 0;                               /* outside the outer cone */
+if (t > rec[0x38]) att *= (rec[0x3c] - t) / (rec[0x3c] - rec[0x38]);   /* penumbra */
+```
+
+### Line light (type 2)
+
+`FUN_8c097254(rec+0x10, rec+0x10 + rec+0x04, obj_pos)` returns a segment parameter; negative means
+"off the end" -> return 0. The distance is then measured to the closest point on that segment, and
+`rec[0x38]`/`rec[0x3c]` are reused as inner/outer *radii* rather than cone angles.
+
+### Light record -- now essentially complete (124 bytes)
+
+| offset | field |
+|--------|-------|
+| `+0x04` | vec3 direction (type 3), spot axis (type 1), segment vector (type 2) |
+| `+0x10` | vec3 world position |
+| `+0x1c` | u8 type: 0 point, 1 spot, 2 line, 3 directional |
+| `+0x1d` | u8 -- include in the reduced-direction accumulator (71) |
+| `+0x20` | vec3 colour A (weighted into the published colour) |
+| `+0x2c` | vec3 colour B (**gathered every frame, never read** -- see (71)) |
+| `+0x38` | float inner cone / inner line radius |
+| `+0x3c` | float outer cone / outer line radius |
+| `+0x40` | float intensity (0 = skip the light entirely) |
+| `+0x48` | float falloff start radius |
+| `+0x4c` | float cutoff radius |
+| `+0x50` | float inner ramp-in radius (hollow core) |
+| `+0x74` | ptr -- non-null means stale, `FUN_8c05617c` refreshes it |
+| `+0x78` | u8 flag -> `FUN_8c055f88(rec+4, flag)` |
+
+### Vector helpers, verified rather than guessed
+
+`FUN_8c0114c2` is `sqrt(fipr(v,v))` -- **vec3 length**; the `fipr` sits at `0x8c0114ca` as raw bytes
+`ed f0`, which capstone does not decode, so it only shows up if you check the opcode mask by hand
+(`(op & 0xF0FF) == 0xF0ED`, the same mask the scan in (64) used). `FUN_8c0a7a12(v,s)` computes
+`1/s` once and multiplies -- **divide by scalar**. By role in these call sites: `FUN_8c0114ac` = dot,
+`FUN_8c0a79e4` = scale, `FUN_8c0a792c` = subtract, `FUN_8c0a78f0` = add, `FUN_8c097254` = closest
+point on segment. Those five are inferred from usage, not disassembled -- the first two are not.
+
+### Status
+
+The lighting model is now implementable end to end **given light data**: types, falloff, cones,
+intensity, colour, the per-bone packing and the per-vertex kernel are all ROM-derived. What is still
+missing is purely the data path -- where a level's light records are parsed from disk into these
+124-byte structs, and how an object's cell (`obj+0x1ac`) is chosen.

@@ -6096,3 +6096,46 @@ function rather than an open question.
 Read `FUN_8c0c6dd8` -- with a single combined direction in a known global, the dot product there
 should be plain scalar `fmac` code. Then the light record layout (`+0x1d` flag, colour at `+12..20`)
 and `FUN_8c0c7054`. After that the pipeline is implementable.
+
+---
+
+## (66) Lighting part 8: `FUN_8c0c6dd8` transforms the LIGHT into bone space, per bone
+
+Read the per-vertex consumer named in (65). Its opcode profile is exactly what (65) predicted --
+6 `fmac` and 7 `fmul`, no `fipr` -- in three groups of `fmul` + 2x`fmac`, the canonical shape of a
+three-term dot product. Disassembled:
+
+```
+out[0] = m[ 0]*fr15 + m[ 4]*fr14 + m[ 8]*fr13
+out[1] = m[16]*fr15 + m[20]*fr14 + m[24]*fr13
+out[2] = m[32]*fr15 + m[36]*fr14 + m[40]*fr13
+r13 += 12 ; counter++ ; loop
+```
+
+`r14` is a matrix with **row stride 16** (a 4x4 with 4-float rows), `(fr15,fr14,fr13)` is the input
+vector, and the results are written as consecutive vec3s. **This is a 3x3 matrix-vector multiply run
+once per matrix** -- i.e. the reduced light direction from (63)/(65) being transformed into each
+bone's local space.
+
+**So the engine transforms the LIGHT into bone space rather than transforming normals into world
+space.** For Jack that is 23 matrices instead of 3506 vertices -- three orders of magnitude less
+work, and the standard trick for skinned vertex lighting on fixed-point-era hardware. It also
+explains, retroactively, why the earlier `fipr` hunt (64) kept missing: there is no big per-vertex
+dot-product loop to find.
+
+This is the third time in this investigation that the answer was "the data was moved, not
+computed" -- the same shape as the light set being published to a global (65) rather than passed.
+
+### Revised picture
+
+1. `FUN_8c0c7054` -- setup (still unattributed)
+2. gather cell + global lights into a flat list (58/61)
+3. reduce to one weighted direction + one weighted colour (63)
+4. normalise, publish to the global light struct `0x8c150dfc+0x20` (65)
+5. **`FUN_8c0c6dd8`: transform that direction into every bone's local space** (this entry)
+6. the actual N-dot-L per vertex -- against its own bone's pre-transformed light -- and the write
+   into the colour array, still not located
+
+Step 6 is now a much smaller target: it needs only a dot of the vertex normal with an already
+bone-local light vector, so it is likely inside the same loop that walks vertices, near the colour
+array write (the `fmul` cluster at `0x8c0c6f56..0x6f7a`, stride 12, is the next thing to read).

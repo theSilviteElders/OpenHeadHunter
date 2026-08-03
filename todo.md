@@ -6052,3 +6052,47 @@ for `fmac` near the colour-array write rather than for `fipr`.
 `FUN_8c0c7054` (373-line setup, likely fills the per-light intensity array), the light record layout
 (flag at `+0x1d`, colour at `+12..20`), and an `fmac` scan of the colour-array writer rather than a
 `fipr` scan.
+
+---
+
+## (65) Lighting part 7: reduction phase CLOSED, and the per-vertex consumer named
+
+Followed `FUN_8c0c7216` past its reduction loop instead of hunting the dot product by opcode. The
+tail resolves cleanly and finishes the phase:
+
+```c
+float len = call_A(obj + 0x38);                 /* 0x8c0114d2, returns fr0     */
+if (len > 0.001f) vec3_normalize(obj + 0x38);   /* 0x8c011508 -- see (61)      */
+call_C(obj + 0x38);                             /* 0x8c0a7a48, unattributed    */
+/* copy 8 words: dir[4] then colour[4] -> global struct 0x8c150dfc + 0x20 */
+bsr FUN_8c0c6dd8                                /* the per-vertex consumer     */
+```
+
+So the accumulated direction is length-tested against **0.001**, normalised only if significant,
+and the resulting (direction, colour) pair is published into a **global light struct at
+`0x8c150dfc + 0x20`** -- not passed as an argument. Then `FUN_8c0c6dd8` is called, and that is the
+per-vertex shading step (64) failed to find by scanning for `fipr`.
+
+**`FUN_8c011508` = `vec3_normalize` is now confirmed twice**, from two independent call sites: (61)
+identified it from its own body (x*x+y*y+z*z, SQRT, 1/len, three multiplies), and here it is used
+exactly as a normaliser would be -- guarded by a length test. Two independent contexts agreeing is
+what makes the label safe to rely on.
+
+### The architecture, end to end
+
+1. `FUN_8c0c7054` -- setup (373 lines, still unattributed)
+2. gather the cell's static lights + the global set into one flat list (58/61)
+3. reduce that list to **one** weighted direction + **one** weighted colour, with a per-light
+   `+0x1d` flag gating the colour contribution (63)
+4. length-test, normalise, publish to the global light struct `0x8c150dfc+0x20` (this entry)
+5. `FUN_8c0c6dd8` shades the vertices against that single light
+6. the result lands in the per-vertex colour array `FUN_8c0c3fa4`'s branch table selects (58)
+
+That is a complete, ordinary "reduce to one light, then shade" pipeline -- and step 5 is now a named
+function rather than an open question.
+
+### Next
+
+Read `FUN_8c0c6dd8` -- with a single combined direction in a known global, the dot product there
+should be plain scalar `fmac` code. Then the light record layout (`+0x1d` flag, colour at `+12..20`)
+and `FUN_8c0c7054`. After that the pipeline is implementable.

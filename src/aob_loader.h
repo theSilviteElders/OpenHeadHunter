@@ -6,6 +6,12 @@
 #define AOB_MAX_VERTICES 4096
 #define AOB_MAX_INDICES 16384
 #define AOB_MAX_UVS 4096
+/* ARGB entries are indexed per strip corner by SIND's third u16, so the
+ * table is sized like the UV table rather than like the vertex array. */
+#define AOB_MAX_ARGB 4096
+/* Sentinel in argb_indices[]: this corner has no ARGB entry backing it, so
+ * the draw sites must use the per-surface fallback colour instead. */
+#define AOB_ARGB_NONE 0xFFFFu
 #define AOB_MAX_SURFACES 64
 #define AOB_MAX_STRIPS   256
 #define AOB_MAX_TEXTURES 16
@@ -82,6 +88,22 @@ typedef struct {
     int surf_uv_start[AOB_MAX_SURFACES];
     uint16_t uv_indices[AOB_MAX_INDICES];
     uint8_t has_explicit_uvs;
+    /* Per-strip-corner vertex colour, the third element of the SIND triple.
+     *
+     * Ground truth: FUN_8c010744, the real strip renderer, keeps three base
+     * pointers (POIN / UVVE / ARGB) and adds one of the corner's three u16s
+     * to each -- `mov.w @r6+,r3; add r13,r3; mov.l @r3+,r0` loads the colour
+     * and writes it straight into the TA vertex's base-colour field. So a
+     * colour belongs to a strip CORNER, exactly like a UV, and one vertex
+     * referenced from several corners can legitimately carry several
+     * colours. `vert_argb[]` below (colour per *vertex*, filled by walking
+     * the ARGB tag in step with surf_vert_start[]) is a port-side invention
+     * kept only as the fallback for geometry that has no SIND ARGB stream.
+     * See todo.md (47)/(48). */
+    uint32_t argb_table[AOB_MAX_ARGB];   /* 0xAARRGGBB, file order */
+    int      argb_count;
+    uint16_t argb_indices[AOB_MAX_INDICES];
+    uint8_t  has_explicit_argb;
     uint32_t surf_argb[AOB_MAX_SURFACES];      /* 0xAARRGGBB, default 0xFFFFFFFF */
     uint8_t  surf_has_alpha[AOB_MAX_SURFACES]; /* 1 = ARGB1555/ARGB4444 texture */
     uint8_t  surf_visible[AOB_MAX_SURFACES];   /* 1 = drawn (default), 0 = hidden by name */
@@ -147,6 +169,9 @@ typedef struct {
      * several surfaces sharing one UVVE block, at most one ever got the
      * right base. See parse_sind_points(). */
     int      sind_block_uv_base[AOB_MAX_SIND_BLOCKS];
+    /* argb_idx is object-local exactly like vertex_idx and uv_idx, and needs
+     * the same deferred rebase (argb_count snapshotted at SIND-parse time). */
+    int      sind_block_argb_base[AOB_MAX_SIND_BLOCKS];
     int      n_sind_blocks;
 
     /* Which surface is currently being filled, and which one the next SURS

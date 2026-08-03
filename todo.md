@@ -5393,3 +5393,61 @@ game runs headless at 30 fps, TRIS 5015, no crash. **Not** verified: a per-file 
 surface gets which mode against the raw tag order -- the corpus equality above establishes the tag
 grammar, and the flag-word path is straight from the ROM, but the surface *assignment* rests on the
 same `surf_fill_cursor` that (41) introduced rather than on an independent check.
+
+## (52) Headless Flycast as an independent reference channel -- and the PVR decoder validated
+
+The texture work so far rested on ROM derivation plus one in-house test (GAME_OVER.PVR reading
+"3MAG R3VO"). A second, independent opinion was available all along: the emulator.
+
+**Headless Flycast works, on the real GPU:**
+
+```sh
+SDL_VIDEODRIVER=offscreen ~/.local/bin/flycast.appimage \
+  -config config:rend.DumpTextures=yes \
+  -config "config:Dreamcast.TextureDumpPath=<dir>" \
+  -config config:Dreamcast.AutoLoadState=yes \
+  -config config:Dreamcast.AutoSaveState=no \
+  "<image>.chd"
+```
+
+No window, no focus stealing, OpenGL 4.3 on the discrete GPU (not llvmpipe). Two traps: `-config`
+**requires** `section:key=value` (`config:rend.DumpTextures`, not `rend.DumpTextures` -- it warns and
+ignores otherwise), and `Dreamcast.AutoSaveState` defaults to `yes`, so it will overwrite the user's
+savestate on exit unless disabled.
+
+`rend.DumpTextures` writes every texture the game loads as PNG to
+`<path>/<GameID>/<hash>.png` -- **no input needed, fully scriptable**, which screenshots are not
+(they are hotkey-driven, and injecting input into an offscreen SDL window under Wayland is
+unpleasant). Boot alone yields 14 textures; loading a savestate in the first level yielded 38,
+including Jack's skin/hair/face and room geometry.
+
+**Result: our PVR decoder matches Flycast.** Decoded all 50 `assets/HERO` PVRs with `pvr_to_ppm` and
+compared each against every dump of matching size, plain and mirrored:
+
+```
+HARIMAP3B <-> 2ecbc3d2.png (128,128)   plain=16.95   mirrored=187.77
+```
+
+A factor-11 separation, confirmed visually (hair strands and face profile align in the plain
+comparison, clearly not in the mirrored one). The residual 16.95 is colour/precision drift, not
+geometry. Every other pair scored ~15-19 on *both* orientations, i.e. noise, not matches.
+
+Combined with the real-hardware screenshot `original_screenshots/game_over.png` showing "GAME OVER"
+the right way round -- which our decoder reproduces -- the (46) fix is now confirmed from two
+sources that share no assumptions with the ROM analysis.
+
+**Two wrong turns on the way, both instructive.** First I read the boot-screen text dump as
+confirming our orientation, on nothing more than "the lines look left-aligned" -- far too weak.
+Then several level textures showed *genuinely mirrored* lettering ("RELEASING NEMESIS / ACTIVATED /
+SECURITY SYSTEM" reversed) and I concluded the opposite, that Flycast dumps mirrored. Both readings
+were eyeballed. The numeric comparison settled it in one step. **Those reversed strings are real
+file content** -- some textures are stored mirrored because the geometry maps them that way -- which
+is exactly the trap: a mirrored-looking texture is not evidence of a mirroring bug.
+
+*Reusable rule: never judge texture orientation by looking at one image. Decode a known asset and
+diff it numerically against the reference, both ways round; the ratio between the two scores is the
+answer, and a single score means nothing.*
+
+**Workflow for next time**: user plays to an interesting point and closes Flycast (AutoSaveState
+writes the state automatically -- no hotkey needed), then the dump run above loads that state
+headless. Cost: ~60 s per run.

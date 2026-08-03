@@ -6011,3 +6011,44 @@ read.
 Where the per-vertex N-dot-L runs (candidates: `FUN_8c0cf400`/`FUN_8c0cf582`/`FUN_8c0cd028`,
 `FUN_8c05617c`, or `FUN_8c010744` itself), the full light record layout, and where the per-light
 intensity array is filled -- likely `FUN_8c0c7054`, the 373-line setup that runs before the gather.
+
+---
+
+## (64) Lighting part 6: the engine's vector library located; per-vertex N-dot-L still not found
+
+Went after the per-vertex dot product with a whole-binary `fipr` scan (SH-4's 4-component inner
+product -- if a dot product is computed anywhere, this finds it). **39 occurrences**, all clustered
+in the `0x8c010xxx`-`0x8c012xxx` range: `FUN_8c010614` (7), `FUN_8c01139a` (6), `FUN_8c01227a` (4),
+`FUN_8c010e1e` (3), then a long tail of 1-2. That range is the engine's **vector/matrix library** --
+worth knowing as a whole, since it is where any future maths question should be looked up first.
+
+Disassembled the densest cluster (`0x8c0106ac`+, inside `FUN_8c010614`, which `FUN_8c0c3fa4` calls
+on the *unskinned* path). It is **not** an N-dot-L -- it is a 4-way unrolled, software-pipelined
+**vec3 array normaliser**:
+
+```
+fipr fv0,fv0      ; x*x + y*y + z*z   (w forced to 0 by fldi0)
+fsrra fr3         ; 1/sqrt
+fmul fr3,fr0/1/2  ; scale the three components
+fmov fr2/1/0,@-r3 ; store
+```
+
+four independent chains (`fv0`/`fv4`/`fv8`/`fv12`) interleaved, `dt r5` counting down. This is the
+renormalisation a bone-skinned normal array needs after transformation -- consistent with
+`FUN_8c0c3fa4` running positions and normals through `FUN_8c0105ac` and then normalising.
+
+So the hardware `fipr` in this engine is used for **normalisation**, not for shading dot products.
+That is a genuine negative result and it narrows the search: the per-vertex N-dot-L is either scalar
+(`fmac`-based, like `FUN_8c0c7216`'s reduction was) or it does not exist per vertex at all -- with a
+single combined light direction already reduced per object (63), the engine may well fold the dot
+product into the same loop that writes the colour array.
+
+**Honest status: this round did not find the per-vertex shading term.** What it did establish is
+where the maths library lives, that `fipr` is spoken for, and that the remaining search should be
+for `fmac` near the colour-array write rather than for `fipr`.
+
+### Next
+
+`FUN_8c0c7054` (373-line setup, likely fills the per-light intensity array), the light record layout
+(flag at `+0x1d`, colour at `+12..20`), and an `fmac` scan of the colour-array writer rather than a
+`fipr` scan.

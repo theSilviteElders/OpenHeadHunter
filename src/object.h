@@ -189,29 +189,40 @@ GameObject *objman_create_from_aob(ObjectManager *mgr, const char *aob_path,
  * With up=+Y and forward=-Z that makes character-left = +X, which is a
  * consistent right-handed frame.
  *
- * Feeding that through object.c's own root-transform build gives facing =
- * (sin(yaw), 0, -cos(yaw)) -- verified by composing the real skeleton at
- * yaw = 0/45/90/180/270 deg and measuring the shades-vs-head vector, which
- * tracks that formula through all four quadrants. Inverting it:
- *
- *     yaw = atan2(dx, -dz)
- *
  * The three call sites this replaces had it as `atan2f(dx, dz)` (twice) and
  * `-atan2f(dx, dz)` (once) -- not even consistent with each other, and all
  * three derived from a comment claiming local +Z maps to (sin, 0, cos), which
  * is wrong in both the axis and the sign of X. The visible symptom was the
  * user's report: pressing W moved Jack forward while he faced backwards. That
  * only shows up for movement along Z; `atan2f(dx, dz)` mirrors the facing
- * through the X axis, so pure-X movement (A/D) happened to look correct. */
+ * through the X axis, so pure-X movement (A/D) happened to look correct.
+ *
+ * SIGN CORRECTED (ROM ground truth): the previous `atan2(dx, -dz)` /
+ * `(sin, 0, -cos)` pair was derived from object.c's root build at a time when
+ * that build was written TRANSPOSED to keep placement bit-identical through
+ * the row-vector change -- which had silently mirrored every Y rotation. The
+ * DC's own euler->matrix builder (0x8c011434, located via its three `fsca`
+ * instructions) yields, for a pure yaw b, row0=[cb,0,-sb] and row2=[sb,0,cb];
+ * object.c now uses those terms verbatim. Transforming local -Z through them
+ * gives facing = (-sin(yaw), 0, -cos(yaw)), and inverting that:
+ *
+ *     yaw = atan2(-dx, -dz)
+ *
+ * Both forms agree at yaw = 0 and 180 deg and differ everywhere else, which is
+ * why the earlier pair still walked Jack in the direction he faced: it is
+ * self-consistent. The sign only becomes observable once a yaw arrives from
+ * game data instead of from this atan2 -- e.g. API[256], whose own comment in
+ * asb_api.c already quoted the DC as row0=[cos,0,-sin] and then wrongly
+ * claimed object.c matched it term for term. */
 static inline float obj_yaw_for_direction(float dx, float dz)
 {
-    return atan2f(dx, -dz);
+    return atan2f(-dx, -dz);
 }
 
 /* Unit world-space forward vector for a yaw produced by the above. */
 static inline void obj_forward_from_yaw(float yaw, float *out_x, float *out_z)
 {
-    *out_x =  sinf(yaw);
+    *out_x = -sinf(yaw);
     *out_z = -cosf(yaw);
 }
 

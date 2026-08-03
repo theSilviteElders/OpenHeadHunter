@@ -6300,3 +6300,54 @@ same thing, so this becomes "feed it real values and take a max instead of a sum
 
 Remaining before implementation: the light record layout (`+0x1d` flag, colour at `+12..20`),
 `FUN_8c0c7054`, and the four-rows-vs-one-reduced-light question above.
+
+---
+
+## (70) The 4x4 layout resolved -- each light is `(Lx, Ly, Lz, offset)`, and the shading model is complete
+
+(69) left one question: how the four matrix rows relate to the packed data. Resolved by combining
+the load order in `FUN_8c01047c` with the FTRV semantics already established in todo.md (44),
+`out[b] = SUM_a xf[b+4a] * v[a]`.
+
+The load runs `fmov @r7+,fr0 ; @r7+,fr4 ; @r7+,fr8 ; @r7+,fr12` (under `frchg`, so these are
+`xf0/xf4/xf8/xf12`). Those four are exactly the coefficients FTRV multiplies into `out[0]`:
+
+```
+out[0] = xf0*nx + xf4*ny + xf8*nz + xf12*1.0
+       = mem[0]*nx + mem[1]*ny + mem[2]*nz + mem[3]
+```
+
+**So four consecutive floats in memory are one light: `(Lx, Ly, Lz, offset)`** -- precisely what the
+pack loop (67) writes (`dir.xyz * fr15`, then one value `* fr14`, 16 bytes per light). `fr15` scales
+the direction, `fr14` scales the per-light offset. The whole model is therefore:
+
+```c
+for each vertex:
+    for k in 0..3:  d[k] = dot(N, L[k]) + offset[k];   /* one ftrv */
+    factor = max(d[0], d[1], d[2], d[3], floor);       /* four fcmp/gt */
+```
+
+`v[3] = 1.0` (`fldi1 fr7`) is what turns the fourth column into a per-light constant term, and the
+`floor` is the caller's `fr4`. Unused lights are zeroed by the pad loop, and a zero row yields
+`0*nx+0*ny+0*nz+0 = 0`, which the `max` then ignores -- so padding is harmless by construction.
+
+Everything from (67) onward is now self-consistent: four lanes = four lights, the fourth component
+is a constant not an ambient scale, `max` not sum, `ftrv` not `fipr`.
+
+### Ready to implement
+
+```glsl
+float f = ambient_floor;
+for (int k = 0; k < 4; ++k) f = max(f, dot(N, L[k].xyz) + L[k].w);
+```
+
+with `L[k]` in the **bone's local space** (66) and `N` the unskinned bind-pose normal -- that is the
+whole point of transforming the light rather than the normal, and it means a GPU port can skip
+normal skinning entirely and pass bone-local lights per draw.
+
+### Still open before wiring it up
+
+Where the four lights come from -- (63)/(65) reduce the gathered set to *one* weighted direction
+published at `0x8c150dfc+0x20`, so the other three rows have another source. Plus the light record
+layout (`+0x1d` flag, colour at `+12..20`) and `FUN_8c0c7054`. The shading maths itself needs
+nothing further.

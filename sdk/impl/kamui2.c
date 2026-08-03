@@ -296,6 +296,14 @@ typedef struct {
     int      vert_count;
     uint32_t vram_addr;
     int      tex_enabled;
+    /* Per-surface texture filter, from the AOB's FILT tag. Ground truth:
+     * FUN_8c0b8e80 strcmp's the tag following FILT against "NONE" (-> 0) and
+     * "BILI" (-> 4), and FUN_8c0b935c ORs that into the surface flag word,
+     * whose bit 2 the polygon-header builder FUN_8c0c3fa4 shifts into the
+     * TSP filter field (`(flags & 0xc) << 11`). The flag word initialises to
+     * 3, so a surface with no FILT tag has the bit clear: point sampling is
+     * the DEFAULT, bilinear is opt-in. See todo.md (50)/(51). */
+    int      filter_bilinear;
 } RecordedStrip;
 
 typedef struct {
@@ -307,6 +315,7 @@ typedef struct {
     int            strip_ready;
     uint32_t       current_vram;
     int            tex_enabled;
+    int            current_filter;
 
     float          proj[16];
 
@@ -549,6 +558,18 @@ static void context_flush(int ctx)
             if (ct) {
                 glEnable(GL_TEXTURE_2D);
                 glBindTexture(GL_TEXTURE_2D, ct->tex_id);
+                /* Filter is a per-SURFACE property on the DC, not a per-texture
+                 * one, so it has to be applied here rather than at upload --
+                 * the same PVR can legitimately be sampled both ways. */
+                if (rs->filter_bilinear) {
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                                    GL_LINEAR_MIPMAP_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                } else {
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                                    GL_NEAREST_MIPMAP_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                }
             } else {
                 glDisable(GL_TEXTURE_2D);
             }
@@ -633,6 +654,7 @@ static void context_flush(int ctx)
     rc->strip_count = 0;
     rc->strip_ready = 0;
     rc->current_vram = 0;
+    rc->current_filter = 0;
 }
 
 /* Render order matches PowerVR pipeline: opaque → punch-through → translucent.
@@ -720,6 +742,7 @@ void kmContinuePass(int *pass)
         rc->strips[rc->strip_count].vert_count  = count;
         rc->strips[rc->strip_count].vram_addr   = rc->current_vram;
         rc->strips[rc->strip_count].tex_enabled = rc->tex_enabled;
+        rc->strips[rc->strip_count].filter_bilinear = rc->current_filter;
         rc->strip_count++;
     }
 }
@@ -1169,6 +1192,11 @@ void kmChangeStripModifierInstruction(int m)
         break;
     }
 }
+void kmySetTextureFilter(int bilinear)
+{
+    g_ctx[g_active_ctx].current_filter = bilinear ? 1 : 0;
+}
+
 int  kmChangeStripTextureSurface(uint32_t *desc, int flag, uint32_t *buf)
 {
     // desc = PVR texture surface array (scene + 0x7d)

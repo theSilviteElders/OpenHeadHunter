@@ -179,6 +179,7 @@ static int parse_obli_len(const uint8_t *data, int offset, int end)
     (tag) == TAG('S','L','E','N') || \
     (tag) == TAG('F','I','L','T') || \
     (tag) == TAG('B','I','L','I') || \
+    (tag) == TAG('N','O','N','E') || \
     (tag) == TAG('S','U','R','E') || \
     (tag) == TAG('A','R','G','B') || \
     (tag) == TAG('E','E','O','F') || \
@@ -211,6 +212,7 @@ static int find_surf_subtag(const uint8_t *data, int offset, int total)
     (tag) == TAG('A','D','D','I') || \
     (tag) == TAG('F','I','L','T') || \
     (tag) == TAG('B','I','L','I') || \
+    (tag) == TAG('N','O','N','E') || \
     (tag) == TAG('U','S','R','C') || \
     (tag) == TAG('2','D','O','B') || \
     (tag) == TAG('V','E','R','S') || \
@@ -306,8 +308,24 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             continue;
         }
 
-        if (tag == TAG('S','U','R','E') ||
-            tag == TAG('F','I','L','T') || tag == TAG('B','I','L','I')) {
+        if (tag == TAG('F','I','L','T')) {
+            /* FILT is a header followed by a mode tag -- "BILI" or "NONE"
+             * (ground truth FUN_8c0b8e80, which strcmp's exactly those two).
+             * Peek at it without consuming: the loop's own tag dispatch
+             * skips it on the next iteration. */
+            if (offset + 4 <= end) {
+                uint32_t mode; memcpy(&mode, data + offset, 4);
+                int si = (model->surf_fill_cursor >= 0 &&
+                          model->surf_fill_cursor < model->surface_count)
+                         ? model->surf_fill_cursor : model->surface_count - 1;
+                if (si >= 0 && si < AOB_MAX_SURFACES)
+                    model->surf_filter[si] = (mode == TAG('B','I','L','I')) ? 1 : 0;
+            }
+            continue;
+        }
+
+        if (tag == TAG('S','U','R','E') || tag == TAG('B','I','L','I') ||
+            tag == TAG('N','O','N','E')) {
             continue;
         }
 
@@ -680,9 +698,23 @@ int aob_load(const char *path, AOBModel *model)
             break;
 
         case TAG('D','Y','N','A'):
+        case TAG('F','I','L','T'): {
+            /* Keep in sync with the other parse path's FILT handler: peek at
+             * the following mode tag (BILI/NONE) without consuming it. */
+            if (offset + 4 <= file_size) {
+                uint32_t mode; memcpy(&mode, data + offset, 4);
+                int si = (model->surf_fill_cursor >= 0 &&
+                          model->surf_fill_cursor < model->surface_count)
+                         ? model->surf_fill_cursor : model->surface_count - 1;
+                if (si >= 0 && si < AOB_MAX_SURFACES)
+                    model->surf_filter[si] = (mode == TAG('B','I','L','I')) ? 1 : 0;
+            }
+            break;
+        }
+
         case TAG('S','U','R','E'):
         case TAG('A','D','D','I'):
-        case TAG('F','I','L','T'):
+        case TAG('N','O','N','E'):
         case TAG('B','I','L','I'):
         case TAG('U','S','R','C'):
         case TAG('E','O','A','_'):
@@ -1386,6 +1418,10 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
 
             uint32_t header[8] = {0};
             if (vram) header[0] = (1 << 3);
+            /* Per-surface filter, from FILT/BILI -- see surf_filter[] in
+             * aob_loader.h. Must be set before the strip is recorded, since
+             * the deferred renderer snapshots it per strip. */
+            kmySetTextureFilter(model->surf_filter[si]);
             kmStartStrip(NULL, header);
 
             int submitted = 0;
@@ -1506,6 +1542,10 @@ void aob_render_skinned(const AOBModel *model)
 
             uint32_t header[8] = {0};
             if (vram) header[0] = (1 << 3);
+            /* Per-surface filter, from FILT/BILI -- see surf_filter[] in
+             * aob_loader.h. Must be set before the strip is recorded, since
+             * the deferred renderer snapshots it per strip. */
+            kmySetTextureFilter(model->surf_filter[si]);
             kmStartStrip(NULL, header);
 
             int submitted = 0;

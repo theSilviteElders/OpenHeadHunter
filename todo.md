@@ -5879,3 +5879,44 @@ Parsed but not yet consumed on the game side: the port would have to compute the
 itself, because the DC does not hand normals to the hardware -- `FUN_8c0c7216` turns normals plus
 the cell's light set into a colour per vertex (58). That computation is still unread, so the game
 renderer keeps using the existing colour path.
+
+---
+
+## (61) Lighting part 3: `FUN_8c011508` = `vec3_normalize`, and `FUN_8c0c7216`'s two phases
+
+Partial round -- recorded so the next one starts from here rather than re-deriving it.
+
+### `FUN_8c011508` is `vec3_normalize(vec3*)` -- 64 lines, fully readable
+
+Despite Ghidra's usual SH-4 float mangling the shape survives intact: it reads three floats
+(advancing `param_2` by `0xc`), computes `x*x + y*y + z*z`, takes `SQRT`, forms `1.0 / len`,
+multiplies all three components by it, and writes them back to the same place. An in-place vec3
+normalise, called twice from `FUN_8c0c7216`.
+
+Small, but it settles a doubt worth recording: the near-total absence of float operators in Ghidra's
+output for this call tree does **not** mean the maths isn't there. It is there and it is ordinary
+vector arithmetic -- Ghidra just renders SH-4 FPU code as `CONCAT44`/`SUB84` soup. Read the shape,
+not the types.
+
+### `FUN_8c0c7216` has a light-GATHERING phase before any per-vertex work
+
+Lines ~84-165 fill a local pointer array at `puVar6 - 0x220` (4-byte entries, i.e. pointers), from
+several sources in turn:
+* `param_2 + 0xf8` is pushed first, unconditionally -- one always-present light
+* a loop over `DAT_8c14b0a8` further entries (the global/dynamic set)
+* entries taken from `param_2 + 0x1ac` -- the **cell**, static light count at `+0x1c` (bounded at
+  32, hence `ERROR : More then 32 statics lights in a cell.`), array at `+0x18`
+
+At line 165 `puVar6 - 0xfc` is pointed at that gathered list, and everything from there to ~660 is
+the actual computation. `FUN_8c0c7054(param_2)` runs before the gather as setup.
+
+So the shape is: **gather the applicable lights into one flat list, then run the per-vertex loop
+over it.** That is a normal forward vertex-lighting design, and it means the port can mirror it
+directly once the inner maths is read.
+
+### Next
+
+Read the ~500-line computation body. Given how badly Ghidra renders this code, expect to
+disassemble rather than trust the decompile -- the same call that was needed for the matrix
+convention (todo.md (44)). Remaining callees to attribute: `FUN_8c0c7054` (373 lines, setup),
+`FUN_8c0cf400`/`FUN_8c0cf582`/`FUN_8c0cd028`, and `FUN_8c05617c` (called twice).

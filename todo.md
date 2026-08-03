@@ -6182,3 +6182,55 @@ that consumes it per vertex, plus where the result is written into the colour ar
 `FUN_8c010614`'s remaining `fipr` sites (it is called from `FUN_8c0c3fa4` on the unskinned path, and
 its skinned sibling `FUN_8c0105ac` is the one that already handles positions *and* normals). Then
 the light record layout and `FUN_8c0c7054`.
+
+---
+
+## (68) Lighting part 10: the per-vertex shader FOUND -- `FUN_8c01047c` -- and (67)'s fipr guess was wrong
+
+Read the tail of `FUN_8c0c6dd8`. After the fv packing it runs a loop over **bones**, calling one
+function per bone:
+
+```
+r4 = accumulator / destination
+r5 = vertex(normal) pointer   -- advanced by count*12 each iteration
+r6 = count, read as u16 from [bone_ptr + 2]
+r7 = the packed 4-float light vector
+jsr 0x8c01047c
+```
+
+`r6` deserves note: `[bone_ptr+2]` is the **upper half of a LINK entry**, i.e. `run_length` -- which
+independently re-confirms AGENTS.md's LINK format (bone_slot in the low 16 bits, run_length in the
+high 16). The lighting walks the exact same run-length runs the skinning does.
+
+**`FUN_8c01047c` is the per-vertex shading routine.** Signature, from the call site:
+`(dest, normals, count, packed_light_fv)`.
+
+### Correcting (67), which corrected (64) -- (64) was right
+
+(67) hypothesised that the fv packing meant the dot product was a single `fipr` against
+`(nx,ny,nz,1.0)`, and on that basis called (64)'s "fipr is spoken for by normalisation, not shading"
+too strong. **That was wrong.** Scanning `FUN_8c01047c`'s actual extent finds **no `fipr` at all**,
+only `fmul`. The shading is scalar after all, exactly as (64) concluded.
+
+The mistake was mine and it was the same one twice over: I first scanned `0x8c01047c + 0x300`, which
+straddles a function boundary and swept in the normaliser's 7 `fipr` at `0x8c0106ac+`, then read
+that as confirmation of the guess I had just made. **A range scan must be bounded by the real
+function extent** -- there is another function at `0x8c010514`, so `FUN_8c01047c` is only ~0x98
+bytes. This is the third time in this investigation an offset/range has been compared across a
+boundary it does not belong to (see (57)'s `+0x4c` note); the fix is the same each time: establish
+the extent first, then measure inside it.
+
+Why the fv layout then? Presumably just a convenient 16-byte stride for the per-bone table, not an
+`fipr` operand. Worth confirming when the routine body is read.
+
+### Chain status -- complete except one function body
+
+setup -> gather cell + global lights -> reduce to one direction + colour -> normalise + publish to
+`0x8c150dfc+0x20` -> transform into each bone's space -> pack per bone -> **loop over LINK runs
+calling `FUN_8c01047c(dest, normals, count, light)`** -> colour array -> `FUN_8c0c3fa4`'s branch
+table -> strip renderer.
+
+### Next
+
+Read `FUN_8c01047c` itself (~0x98 bytes, scalar, 6 `fmul`). That is the last unread link, and it is
+small.

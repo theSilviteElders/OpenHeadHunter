@@ -6693,3 +6693,75 @@ Model side is closed: `.AOB` `LGTS` -> 124-byte records -> gather -> pack -> `ft
 the **level** side -- an object's cell (`obj+0x1ac`) and the cell's static light array, which is
 where a room's actual lights live, and the global dynamic array at `0x8c233ff8`. Also unread:
 `NAME`, `NODE`, `LGTE`, `LGAN`, `ROGR`, and `CONT` has no known consumer.
+
+---
+
+## (75) `FUN_8c0c7054` is a cross-fade, not a setup -- and `obj+0xf8` is a real light record
+
+(71) listed `FUN_8c0c7054` as "per-object setup, called before the gather" and left it unread.
+Ghidra's C for it is unusable (every line doubled by `in_FPSCR_SZ`/`in_FPSCR_PR` branches), so this
+is from disassembly.
+
+It is a **lighting cross-fade**, and reading it settles what `obj+0xf8` -- the object's own light,
+always candidate 0 in the gather (71) -- actually contains.
+
+```c
+t = obj[0x1c4];
+if (t >= 1.0) return;                    /* fade already finished, nothing to do */
+u = 1.0 - t;
+obj[0x1c8] = obj[0x1cc]*t + obj[0x1d0]*u;              /* the per-object light scale */
+obj[0x118..0x120] = src[0x20..0x28]*t + obj[0x9c..]*u; /* colour A */
+obj[0x124..0x12c] = src[0x2c..0x34]*t + obj[0xac..]*u; /* colour B */
+obj[0xfc..0x104]  = slerp(obj[0x80..0x88], src[0x04..0x0c], t);  /* direction */
+```
+
+where `src = obj[0x1b0]`. Every destination is `0xf8` plus a **light-record offset** from (73)/(74):
+`0xf8+4` = direction, `0xf8+0x20` = colour A, `0xf8+0x2c` = colour B. So `obj+0xf8` is a genuine
+124-byte light record embedded in the object, and this function **fills it by blending the object's
+assigned dominant light against the values it had before the assignment changed**. Direction goes
+through `FUN_8c0ad918` (a slerp, given two vec4s and a factor), colours through plain lerps.
+
+That is why objects do not pop when they cross a lighting boundary -- and why the gather can treat
+`obj+0xf8` as an ordinary light with no special case.
+
+New object fields: `+0x1b0` assigned dominant light, `+0x1c4` fade factor 0..1, `+0x1c8` live light
+scale, `+0x1cc` target scale, `+0x1d0` previous scale, `+0x80`/`+0x9c`/`+0xac` the pre-fade
+direction and two colours.
+
+### Where the assignment comes from: lights are bound **by name**
+
+`FUN_8c0c69dc` and `FUN_8c0c6a78` are the same lookup with opposite fade behaviour:
+
+```c
+for (i = 0; i < DAT_8c151cb4; i++)
+    if (FUN_8c0dd3a4(*(char**)(0x8c26edc8 + i*124 + 0x70), name) == 0) { ... }
+```
+
+Stride **124** again, and `+0x70` is a `char*`. Confirmed from the other end: the `NAME` sub-tag of
+(74) reads a u16 length, allocates that many bytes from the pool descriptor at `0x8c24a50c`, and
+stores the pointer at exactly `rec+0x70`.
+
+- `FUN_8c0c69dc` -- binds immediately: `obj[0x1c4] = 1.0`, `obj[0x1c8] = obj[0x1cc] = scale`.
+- `FUN_8c0c6a78` -- binds only if the light actually changed, and then starts a fade:
+  `obj[0x1c4] = 0`, `obj[0x1d0] = obj[0x1c8]` (keep the old scale to fade *from*).
+
+So a level's lights are addressable by string, which fits the `NAME` tag existing at all, and is the
+mechanism a script or room-load would use to say "this object is lit by SUNLIGHT_MALL".
+
+### Two 124-byte light arrays, relationship unresolved
+
+| base | count | seen in |
+|------|-------|---------|
+| `0x8c233ff8` | `DAT_8c14b0a8` | iterated in the gather (71), with a parallel disable table at `0x8c233eb8` |
+| `0x8c26edc8` | `DAT_8c151cb4` | searched by name here |
+
+Same stride, same record layout, different bases and different counts. I have not established
+whether one is static-and-the-other-dynamic, or whether they are two views of one allocation --
+`0x3add0` apart is too large to be a member offset, so they are at least distinct arrays. Not
+guessing further.
+
+### Still open
+
+`obj+0x1ac` -- the *cell* pointer, whose static light array the gather walks. Every `+0x1ac` write in
+the decompiled corpus belongs to some other struct, so it needs the same disassembly treatment
+rather than a grep. That is now the last unknown in the whole lighting chain.

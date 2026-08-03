@@ -6765,3 +6765,89 @@ guessing further.
 `obj+0x1ac` -- the *cell* pointer, whose static light array the gather walks. Every `+0x1ac` write in
 the decompiled corpus belongs to some other struct, so it needs the same disassembly treatment
 rather than a grep. That is now the last unknown in the whole lighting chain.
+
+---
+
+## (76) The `.ASW` light data path -- LGTS grammar validated 1385/1385 and implemented
+
+(75) left the level side open. It closes here, and it turned out to reach further than expected:
+the port already parsed `SUNL`/`LGTS`, twice, with two **mutually contradictory** hand-fitted
+layouts.
+
+### The level loader
+
+`FUN_8c0bc854` is the `.ASW` world loader; its 19-tag table is
+
+`WRLD VERS SUNL LGTS OBJS BSPX BSPT BSPG HPL_ HPS_ WROA TL2W TL3W TL4W ROAS GBSP WPED WSND EOF_`
+
+`SUNL` is a **zero-payload one-shot flag**: the `LGTS` that follows it is written into the global
+name-addressable pool (`0x8c26edc8`, count `DAT_8c151cb4`, the one (75)'s by-name binder searches);
+every other `LGTS` is allocated standalone and appended to a list at `0x8c2d3030`. `FUN_8c04c00c`
+resets the count on level teardown. `FUN_8c0bfd46` (the composite-object container) does the same
+thing for model files.
+
+That accounts for two of the three 124-byte light arrays. The third, `0x8c233ff8` /`DAT_8c14b0a8` --
+the one the gather actually iterates -- belongs to a **runtime** manager in the `0x8c055xxx` cluster:
+`FUN_8c0559a4` resets it, `FUN_8c055e24` removes an entry and compacts the array down, `FUN_8c055c38`
+updates it, and `FUN_8c05617c`/`FUN_8c055f88` are the refresh hooks the gather calls. So parsed
+lights and live lights are separate populations; how one becomes the other is not yet traced.
+
+### The LGTS grammar
+
+Header is a **budget-driven prefix**, not a fixed record: a u16 that `FUN_8c0b9df8` decrements after
+each of four fixed fields (u8 -> `+0x1d`, u8 -> `+0x1e`, 12 bytes -> `+0x20` colour A, 12 bytes ->
+`+0x2c` colour B), stopping early if it hits zero. Every shipped file carries 10, hence 28 bytes --
+which is why a fixed 28 also "worked". Then a sub-tag stream terminated by **`LGTE`**.
+
+Payloads: `NAME` u16+len, `COLO`/`POSI` 12, `NOPO` 24 (direction *and* position), `NODE` 2,
+`ROGR` 1, `HOTS`/`FALL`/`INTE`/`CONT`/`FASR`/`FAER`/`NAER` 4 each, `OMNI`/`SPOT`/`DIRE`/`SUN_` 0,
+`LGAN` = 5 header dwords (the fifth is a keyframe count, capped at 16) + count x 12.
+
+**`LGAN` also corrects (73)**: `rec+0x74` is not a "stale pointer" -- it is a pointer to a 232-byte
+**light-animation** block that `LGAN` allocates and zeroes. `FUN_8c05617c` is therefore the animation
+update, not a generic refresh.
+
+### Validated before implementing, and it checks itself
+
+All 91 `.ASW` files, every `LGTS` block: **1385/1385** parse to their own `LGTE` with no unknown
+sub-tag. The tag counts then cross-check without being asked to:
+
+- `OMNI 1129 + SPOT 103 + DIRE 49 + SUN_ 104 = 1385` -- exactly one type tag per block
+- `POSI 1129` -- precisely the OMNI blocks
+- `NOPO = HOTS = FALL = 256 = SPOT + DIRE + SUN_` -- precisely the oriented lights
+
+A grammar that merely didn't crash would not produce three independent identities like that.
+
+### What the port had
+
+Two different guesses, in the same file:
+
+- The `SUNL` handler read the colour at a guessed offset, treated `LGTS` as a fixed 28-byte record,
+  and **stopped at `NOPO`** -- leaving `offset` inside the block, so the outer loop resumed on `HOTS`.
+- The object-geometry parser separately skipped `SUN_` as **24 bytes** and `NOPO` as **4** (exactly
+  inverted), and `COLO` as a "zero-byte marker tag" (it is 12).
+
+Both are replaced by one ROM-derived `lgts_parse_block()`. `SUNL` becomes the no-op it is, `LGTS`
+gets a real top-level case, and every light lands in `g_asw_lights` with its type, colours, position,
+direction, cone/beam angles, the three attenuation radii and its name.
+
+The old comment wondering whether the trailing colour triple was "fog colour? unused padding?" is
+answered: it is colour B, which (71) showed the ROM gathers every frame and never reads. Declining to
+apply it as ambient was right, for a reason nobody had.
+
+### Verified in the real binary, not just in Python
+
+`E2_HQ_3.ASW`, the only level using all four types, loaded headless through the game:
+
+```
+[asw] LGTS lights: 55 (omni 12, spot 33, direct 8, sun 2)
+```
+
+against the independent Python parse `{SUN: 2, SPOT: 33, OMNI: 12, DIRE: 8}` = 55. Same numbers from
+two implementations, with the growth path exercised 55 times.
+
+### Not done
+
+The port still only *applies* the first sun, as before -- it now has 55 real lights per level and no
+renderer that consumes them. Wiring them requires the cell association (`obj+0x1ac`), still the one
+unknown left in the chain.

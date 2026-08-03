@@ -719,6 +719,137 @@ void asw_clear_roas(void)
     roas_free(&g_roas);
 }
 
+// ── LGTS lights ──────────────────────────────────────────────────────────────
+
+AswLightData g_asw_lights = {0};
+
+void asw_clear_lights(void)
+{
+    free(g_asw_lights.lights);
+    g_asw_lights.lights = NULL;
+    g_asw_lights.count  = 0;
+}
+
+/* Parse one LGTS block -- see asw_loader.h for the provenance note.
+ *
+ * The header is a forward-compatible prefix: a u16 budget followed by up to
+ * four fixed fields, and the ROM stops early the moment the budget hits zero
+ * (FUN_8c0b9df8 decrements it after each one). Every shipped file carries a
+ * budget of 10 and therefore all four fields -- but the early-out is why files
+ * from an older exporter would still load, so it is reproduced rather than
+ * hardcoded to 26 bytes.
+ *
+ * After the header comes a sub-tag stream terminated by LGTE. */
+int lgts_parse_block(const uint8_t *data, int offset, int size, AswLight *out)
+{
+    if (!data || !out || offset + 2 > size) return -1;
+    memset(out, 0, sizeof(*out));
+    out->intensity = 1.0f;
+
+    uint16_t budget;
+    memcpy(&budget, data + offset, 2);
+    offset += 2;
+
+    /* Fixed prefix, in the ROM's order: two flag bytes then two colours. */
+    if (budget > 0 && offset + 1 <= size) { out->flag_1d = data[offset]; offset += 1; budget--; }
+    if (budget > 0 && offset + 1 <= size) { out->flag_1e = data[offset]; offset += 1; budget--; }
+    if (budget > 0 && offset + 12 <= size) { memcpy(out->colour,   data + offset, 12); offset += 12; budget--; }
+    if (budget > 0 && offset + 12 <= size) { memcpy(out->colour_b, data + offset, 12); offset += 12; budget--; }
+
+    while (offset + 4 <= size) {
+        uint32_t tag;
+        memcpy(&tag, data + offset, 4);
+        offset += 4;
+
+        switch (tag) {
+        case TAG_LGTE:                       /* terminator */
+            return offset;
+
+        case TAG_OMNI: out->type = ASW_LIGHT_OMNI; break;
+        case TAG_SPOT: out->type = ASW_LIGHT_SPOT; break;
+        case TAG_DIRE: out->type = ASW_LIGHT_DIRE; break;
+        case TAG_SUN_: out->type = ASW_LIGHT_SUN;  break;
+
+        case TAG_NAME: {
+            if (offset + 2 > size) return -1;
+            uint16_t len;
+            memcpy(&len, data + offset, 2);
+            offset += 2;
+            if (offset + (int)len > size) return -1;
+            int n = (int)len < (int)sizeof(out->name) ? (int)len : (int)sizeof(out->name) - 1;
+            memcpy(out->name, data + offset, n);
+            out->name[n] = '\0';
+            offset += len;
+            break;
+        }
+
+        case TAG_COLO:
+            if (offset + 12 > size) return -1;
+            memcpy(out->colour, data + offset, 12);
+            offset += 12;
+            break;
+
+        case TAG_POSI:
+            if (offset + 12 > size) return -1;
+            memcpy(out->pos, data + offset, 12);
+            out->has_pos = 1;
+            offset += 12;
+            break;
+
+        case TAG_NOPO:                       /* direction *and* position */
+            if (offset + 24 > size) return -1;
+            memcpy(out->dir, data + offset,      12);
+            memcpy(out->pos, data + offset + 12, 12);
+            out->has_dir = out->has_pos = 1;
+            offset += 24;
+            break;
+
+        case TAG_NODE:  offset += 2; break;  /* bone/node index */
+        case TAG_ROGR:
+            if (offset + 1 > size) return -1;
+            out->rogr = data[offset];
+            offset += 1;
+            break;
+
+        case TAG_HOTS: if (offset+4 > size) return -1; memcpy(&out->hotspot,   data+offset, 4); offset += 4; break;
+        case TAG_FALL: if (offset+4 > size) return -1; memcpy(&out->falloff,   data+offset, 4); offset += 4; break;
+        case TAG_INTE: if (offset+4 > size) return -1; memcpy(&out->intensity, data+offset, 4); offset += 4; break;
+        case TAG_CONT: if (offset+4 > size) return -1; memcpy(&out->contrast,  data+offset, 4); offset += 4; break;
+        case TAG_FASR: if (offset+4 > size) return -1; memcpy(&out->far_start, data+offset, 4); offset += 4; break;
+        case TAG_FAER: if (offset+4 > size) return -1; memcpy(&out->far_end,   data+offset, 4); offset += 4; break;
+        case TAG_NAER: if (offset+4 > size) return -1; memcpy(&out->near_end,  data+offset, 4); offset += 4; break;
+
+        case TAG_LGAN: {
+            /* Light animation: five header dwords (the fifth is the keyframe
+               count, the second lands at anim+0xd0), then count × 12 bytes --
+               a time plus two value channels. The ROM allocates a 232-byte
+               struct for it; we only need to step over it correctly. */
+            if (offset + 20 > size) return -1;
+            int32_t kf;
+            memcpy(&kf, data + offset + 16, 4);
+            if (kf < 0 || kf > 16) return -1;      /* the struct holds 16 at most */
+            offset += 20 + kf * 12;
+            out->has_anim = 1;
+            break;
+        }
+
+        default:
+            return -1;                       /* unknown sub-tag: refuse, don't guess */
+        }
+    }
+    return -1;
+}
+
+/* Append one parsed light to g_asw_lights. */
+static void asw_add_light(const AswLight *l)
+{
+    AswLight *grown = (AswLight *)realloc(g_asw_lights.lights,
+                                          (size_t)(g_asw_lights.count + 1) * sizeof(AswLight));
+    if (!grown) return;
+    g_asw_lights.lights = grown;
+    g_asw_lights.lights[g_asw_lights.count++] = *l;
+}
+
 // Parse one ROAS node and append it to 'out'. See asw_loader.h for the
 // full byte-layout note. Returns bytes consumed (>=2), or <0 on error.
 int roas_parse_node(const uint8_t *data, int size, RoasData *out)
@@ -1448,6 +1579,8 @@ int asw_load(const char *path, ObjectManager *mgr)
         return -2;
     }
 
+    asw_clear_lights();
+
     int offset = 0;
     int objects_created = 0;
     int in_object = 0;
@@ -1466,54 +1599,47 @@ int asw_load(const char *path, ObjectManager *mgr)
         case TAG_VERS:
             break;
 
-        case TAG_SUNL: {
-            /* Sun lighting section: SUNL(0) LGTS(28) NAME SUN_(0) NOPO(24).
-               LGTS payload: u16+u8+u8 header, float[3] diffuse, float[3] trailing triple.
-               The trailing triple was briefly applied as GL_LIGHT_MODEL_AMBIENT
-               (kmySetLightAmbient) but reads as all-zero on real level data
-               (confirmed via debug instrumentation on S48_HQ_2's LGTS tag: (0,0,0)),
-               which zeroes the previously-safe default ambient
-               ({0.30,0.30,0.33}) and blacks out any surface not directly hit by
-               the single directional diffuse light -- a scene-wide regression.
-               Reverted to only reading diffuse, matching the original, more
-               cautious interpretation; the trailing triple's real meaning
-               (fog colour? unused padding?) is unconfirmed. */
-            int sp = offset;
-            while (sp + 4 <= file_size) {
-                uint32_t stag;
-                memcpy(&stag, data + sp, 4); sp += 4;
-                if (stag == TAG_LGTS) {
-                    if (sp + 28 <= file_size) {
-                        float lr, lg, lb;
-                        memcpy(&lr, data + sp + 4,  4);
-                        memcpy(&lg, data + sp + 8,  4);
-                        memcpy(&lb, data + sp + 12, 4);
-                        kmySetLightDiffuse(lr, lg, lb, 1.0f);
-                        sp += 28;
-                    } else break;
-                } else if (stag == TAG_NAME) {
-                    sp = parse_name_tag(data, sp, file_size, NULL, 0);
-                } else if (stag == TAG_SUN_) {
-                    /* zero payload */
-                } else if (stag == TAG_NOPO) {
-                    if (sp + 24 <= file_size) {
-                        float dx, dy, dz;
-                        memcpy(&dx, data + sp + 0, 4);
-                        memcpy(&dy, data + sp + 4, 4);
-                        memcpy(&dz, data + sp + 8, 4);
-                        /* NOPO stores direction light travels (downward); negate for GL_POSITION
-                           (OpenGL directional light expects direction toward the source). */
-                        kmySetLightDir(-dx, -dy, -dz);
-                        kmySetLighting(1);
-                        sp += 24;
-                    }
-                    break;
-                } else {
-                    sp -= 4;
-                    break;
-                }
+        case TAG_SUNL:
+            /* Zero-payload marker. In the ROM (FUN_8c0bc854, the .ASW world
+               loader) SUNL is a one-shot flag: the LGTS that follows it becomes
+               a global, name-addressable light rather than an ordinary one.
+               The distinction only matters to the name-lookup path
+               (FUN_8c0c69dc), which the port does not have yet, so both kinds
+               are parsed identically here. */
+            break;
+
+        case TAG_LGTS: {
+            /* Was: a hand-fitted parse that read the colour at a guessed offset,
+               treated LGTS as a fixed 28-byte record, and stopped at NOPO --
+               leaving 'offset' inside the block's own sub-tag stream, so the
+               outer loop resumed on HOTS. It also left the trailing colour
+               triple documented as "meaning unconfirmed (fog colour? unused
+               padding?)".
+               Both are now answered from the ROM: the header really is 28 bytes
+               on every shipped file, but because it is a budget-driven prefix
+               rather than a fixed record; and the trailing triple is the light's
+               second colour (record +0x2c), which the ROM gathers every frame
+               and never reads (todo.md (71)). So declining to apply it as
+               ambient was the right call for a reason nobody had yet. */
+            AswLight l;
+            int next = lgts_parse_block(data, offset, file_size, &l);
+            if (next < 0) {
+                fprintf(stderr, "[asw] malformed LGTS at %d\n", offset - 4);
+                goto done_lights;
             }
-            offset = sp;
+            offset = next;
+            asw_add_light(&l);
+
+            /* Drive the single GL directional light from the first sun found,
+               matching the previous behaviour now that the bytes are right. */
+            if (l.type == ASW_LIGHT_SUN && l.has_dir) {
+                kmySetLightDiffuse(l.colour[0], l.colour[1], l.colour[2], 1.0f);
+                /* NOPO stores the direction the light travels; GL_POSITION for a
+                   directional light wants the direction toward the source. */
+                kmySetLightDir(-l.dir[0], -l.dir[1], -l.dir[2]);
+                kmySetLighting(1);
+            }
+        done_lights:
             break;
         }
 
@@ -2081,6 +2207,15 @@ int asw_load_to_global(const char *path)
     int n = asw_load(path, mgr);
     if (n > 0 && path)
         snprintf(g_asw_current_path, sizeof(g_asw_current_path), "%s", path);
+    if (g_asw_lights.count > 0) {
+        int by_type[4] = {0,0,0,0};
+        for (int i = 0; i < g_asw_lights.count; i++) {
+            int t = g_asw_lights.lights[i].type;
+            if (t >= 0 && t < 4) by_type[t]++;
+        }
+        fprintf(stderr, "[asw] LGTS lights: %d (omni %d, spot %d, direct %d, sun %d)\n",
+                g_asw_lights.count, by_type[0], by_type[1], by_type[2], by_type[3]);
+    }
     return n;
 }
 

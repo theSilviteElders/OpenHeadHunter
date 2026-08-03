@@ -5857,3 +5857,25 @@ which is the prerequisite for the cell-based lighting from (58)**, not the chang
 `src/aob_loader.c` (the game path) still ignores NVER -- only the viewer was converted this round,
 so the two parsers are temporarily out of step on this one field. The game's own lighting
 (`FUN_8c0c7216`, cell-based) is still unimplemented.
+
+---
+
+## (60) NVER parsed in the game loader too -- parsers back in step
+
+(59) converted only `aob_viewer`, leaving `src/aob_loader.c` ignoring NVER -- the two parsers out of
+step on one field, which violates the rule that the viewer is the oracle the game loader is checked
+against. Closed: `src/aob_loader.c` now stores normals into `AOBModel.vert_normals[]`, parallel to
+`vertices[]`, written onto the POIN block just read via the already-existing `last_vert_start`.
+
+Same layout decision as the viewer (parallel array, not fields on `AOBVertex`) and same no-deferral
+justification (0 of 74 sampled NVER blocks precede their own POIN). `NVER` also had to be split out
+of the `BPNT`/`VERT` case it shared, since those two genuinely are parse-and-discard.
+
+**Verified by cross-checking the two parsers**: both independently report **2727 of 3506** vertices
+with a normal for `JACKHALFACTION.AOB`. Exact agreement between two separately written parsers is
+stronger evidence than either one's own count.
+
+Parsed but not yet consumed on the game side: the port would have to compute the per-vertex colour
+itself, because the DC does not hand normals to the hardware -- `FUN_8c0c7216` turns normals plus
+the cell's light set into a colour per vertex (58). That computation is still unread, so the game
+renderer keeps using the existing colour path.

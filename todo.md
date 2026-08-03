@@ -6621,3 +6621,75 @@ The lighting model is now implementable end to end **given light data**: types, 
 intensity, colour, the per-bone packing and the per-vertex kernel are all ROM-derived. What is still
 missing is purely the data path -- where a level's light records are parsed from disk into these
 124-byte structs, and how an object's cell (`obj+0x1ac`) is chosen.
+
+---
+
+## (74) The `LGTS` tag reader -- the light record's own field names, and two corrections
+
+Chased the data path next: where do the 124-byte records of (73) come from? `FUN_8c0b9df8`, the
+`LGTS` handler from the top-level AOB tag table (57), allocates from a pool with **element size 124**
+(`mov #124,r5` at `0x8c0b9e4e`). So `LGTS` *is* the light source list, parsed straight into the
+struct the shading pipeline consumes -- no conversion layer in between.
+
+### The 19 sub-tags
+
+Pointer table at `0x8c13d7b8`, copied into a local by the same idiom (57) documented:
+
+`NAME COLO OMNI SPOT DIRE SUN_ NODE POSI NOPO HOTS FALL INTE CONT FASR FAER NAER LGTE LGAN ROGR`
+
+Dispatched through a 19-entry `braf` table at `0x8c0b9ff4`, so tag index maps to case position
+directly and there is no ambiguity about which name owns which handler.
+
+### Every offset from (73) confirmed by name
+
+| tag | writes | (73) had derived it as |
+|-----|--------|------------------------|
+| `COLO` | `+0x20`, 12 bytes | colour A ✓ |
+| `POSI` | `+0x10`, 3 floats | world position ✓ |
+| `NOPO` | `+0x04` **and** `+0x10`, then copies them to `+0x58`/`+0x64` | axis + position, with pristine copies |
+| `HOTS` | `+0x38` | inner cone ✓ |
+| `FALL` | `+0x3c` | outer cone ✓ |
+| `INTE` | `+0x40` | intensity ✓ |
+| `CONT` | `+0x44` | *(never read by the attenuation kernel)* |
+| `FASR` | `+0x48` | falloff start ✓ |
+| `FAER` | `+0x4c` | cutoff ✓ |
+| `NAER` | `+0x50` | inner ramp-in ✓ |
+| `OMNI`/`SPOT`/`DIRE`/`SUN_` | `+0x1c` = 0/1/2/3 | the four types ✓ |
+
+The names are 3ds Max's light vocabulary almost verbatim -- **HOT**spot, **FALL**off,
+**FA**r-attenuation **S**tart/**E**nd **R**adius, **N**ear-**A**ttenuation **E**nd **R**adius. Two
+independent derivations, from the arithmetic and from the strings, agreeing field for field.
+
+### Correction to (73): type 2 is not a "line/tube light"
+
+`DIRE` = **Direct** light -- 3ds Max's parallel beam, a cylinder rather than a cone. That is exactly
+what the segment maths implements: distance measured to the light's *axis*, with `HOTS`/`FALL` reused
+as beam **radii** instead of angles. "Line/tube light" described the geometry correctly but named the
+wrong lighting concept, which matters because a tube light is an area light and this is not one.
+
+`SUN_` = 3 is the true infinite directional light: fixed direction, attenuation 1.0, no distance
+maths at all.
+
+### The "hollow core" is Near Attenuation, not a quirk
+
+(73) flagged it as a surprise that a light gets *weaker* inside `rec[0x50]`. `NAER` names it: 3ds
+Max's Near Attenuation, where a light fades in between the near-start and near-end distances. The
+ROM implements the degenerate case with near-start pinned at 0. Worth recording because I nearly
+wrote it up as an engine oddity -- it is a standard DCC feature that survived the export.
+
+### Correction to (71): the 16-byte table is not `LGTS`
+
+(71) called the 16-byte record table at `model+84 -> +8` "the LGTS side of the LGLI/LGTS pair".
+`LGTS` records are 124 bytes, so that identification was wrong. The 16-byte table holds the three
+per-draw scalars the packing loop reads (`lgts[1]` direction scale, `lgts[2]` intensity scale,
+`lgts[3]` ambient floor) -- a *light-group / material* table, whatever its tag turns out to be. The
+`LGLI` index list at `model+44` indexes **that**, not the light list. Renaming the local variable in
+my head after (71) is what produced the error: the pair `LGLI`/`LGTS` co-occurring in exactly 108
+files (57) proves `LGLI` indexes *something*, never that it indexes `LGTS`.
+
+### Data path status
+
+Model side is closed: `.AOB` `LGTS` -> 124-byte records -> gather -> pack -> `ftrv`. Still open is
+the **level** side -- an object's cell (`obj+0x1ac`) and the cell's static light array, which is
+where a room's actual lights live, and the global dynamic array at `0x8c233ff8`. Also unread:
+`NAME`, `NODE`, `LGTE`, `LGAN`, `ROGR`, and `CONT` has no known consumer.

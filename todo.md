@@ -6234,3 +6234,69 @@ table -> strip renderer.
 
 Read `FUN_8c01047c` itself (~0x98 bytes, scalar, 6 `fmul`). That is the last unread link, and it is
 small.
+
+---
+
+## (69) LIGHTING SOLVED: `FUN_8c01047c` is `max(dot(N, L0..L3), ambient)` via `ftrv`
+
+The last unread link, and it closes the chain.
+
+```
+frchg                          ; switch to the background FP bank
+fmov @r7+,fr0 .. @r7+,fr15     ; load 16 floats -> XMTRX
+frchg                          ; back
+                               ; per vertex:
+fr4,fr5,fr6 = normal.xyz ; fldi1 fr7      ; (nx, ny, nz, 1.0)
+ftrv xmtrx, fv4                            ; FOUR dot products in one instruction
+fcmp/gt fr4,fr5 -> fr4 = max(fr4,fr5)
+fcmp/gt fr6,fr7 -> fr6 = max(fr6,fr7)
+fcmp/gt fr4,fr6 -> fr4 = max(fr4,fr6)
+fcmp/gt fr4,fr8 -> fr4 = max(fr4,fr8)      ; fr8 = the caller's fr4 (floor/ambient)
+fmov fr4,@r4 ; add #4,r4                   ; one float per vertex
+```
+
+Two iterations are interleaved (`fv4` and `fv0` alternating) for software pipelining, with `dt r6`
+counting down the LINK run.
+
+**So the `r7` argument is not a packed light direction -- it is a 4x4 matrix holding FOUR lights**,
+one per row, and `ftrv` computes all four `dot(N, L)` at once. The result is the **maximum** of those
+four and a floor value passed in by the caller:
+
+```c
+factor = max(dot(N,L0), dot(N,L1), dot(N,L2), dot(N,L3), ambient);
+```
+
+Output is a single float per vertex -- a shading factor, not a colour.
+
+### This retroactively explains four earlier observations
+
+* the "fv layout" of (67) -- four lanes because there are four **lights**, not a direction plus an
+  ambient term
+* the pad loop at `0x8c0c6f92` running until `r12 >= 4`, filling unused lanes with `fldi0`
+* why no `fipr` ever turned up (64/68): `ftrv` does four dot products in one instruction, so `fipr`
+  would be strictly worse here
+* why `FUN_8c0c6dd8` transforms the light into bone space (66): with the dot done by `ftrv` against
+  a per-bone matrix, the light must already be in that bone's space
+
+**And it revises (63)/(65)'s "reduce to ONE light".** That reduction is real, but the shading stage
+takes up to four. How the reduced (direction, colour) pair from `0x8c150dfc+0x20` relates to the four
+matrix rows is the one thing still unresolved -- most likely it is one of them (a dominant/summed
+light) with the others coming from elsewhere. Worth confirming before implementing.
+
+### Complete chain, ROM-derived end to end
+
+`FUN_8c0c7054` setup -> gather cell + global lights -> reduce to a weighted direction + colour (63)
+-> normalise, publish to `0x8c150dfc+0x20` (65) -> transform into each bone's space (66) -> pack
+four lights per bone into a 4x4 (67) -> walk the LINK runs calling
+`FUN_8c01047c(dest, normals, count, matrix)` (68) -> **`max(dot(N,L0..3), ambient)` per vertex**
+(this entry) -> per-vertex colour array -> `FUN_8c0c3fa4`'s branch table (58) -> strip renderer.
+
+### Implementable now
+
+The port can mirror this directly: up to four directional lights per bone, dot each vertex normal
+against all four, take the max against an ambient floor, use that as the shading factor. The
+viewer's shader already has two hardcoded directional lights and a 0.30 ambient -- structurally the
+same thing, so this becomes "feed it real values and take a max instead of a sum".
+
+Remaining before implementation: the light record layout (`+0x1d` flag, colour at `+12..20`),
+`FUN_8c0c7054`, and the four-rows-vs-one-reduced-light question above.

@@ -107,9 +107,15 @@ void debug_overlay_draw(void)
     if (h <= 0) h = 480;
 
     /* Always-on one-line status strip, top-left. */
-    char status[80];
-    snprintf(status, sizeof(status), "FPS%3d  DRAWCALLS%4d  TRIS%6d  [F1]",
-             kmyGetFPS(), kmyGetDrawCallCount(), kmyGetTriCount());
+    char status[120];
+    /* Only mention the texture filter when it is NOT in the correct
+     * per-surface mode, so the normal status line stays uncluttered but an
+     * A/B override can never be left on unnoticed. */
+    static const char *filt[3] = { "", "  FILT:FORCE-BILINEAR", "  FILT:FORCE-POINT" };
+    int fo = kmyGetFilterOverride();
+    snprintf(status, sizeof(status), "FPS%3d  DRAWCALLS%4d  TRIS%6d  [F1]%s",
+             kmyGetFPS(), kmyGetDrawCallCount(), kmyGetTriCount(),
+             filt[(fo >= 0 && fo <= 2) ? fo : 0]);
     kmyDrawText(8.0f, 6.0f, COL_TEXT_SCALE, 255, 255, 0, 255, "%s", status);
 
     if (!g_enabled) return;

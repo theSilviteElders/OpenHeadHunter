@@ -9,6 +9,7 @@
 #include "ahf_manager.h"
 #include "memory.h"
 #include <string.h>
+#include <stdlib.h>
 
 // ------------------------------------------------------------------
 // Stubs for internal init functions (port progressively)
@@ -121,6 +122,13 @@ void game_init(void)
     game_init_render(0x10000); // 640x480
     kmySetVsync(g_config.vsync);
     kmySetMaxFPS(g_config.max_fps);
+    /* Optional starting value for the texture-filter A/B override, so the
+     * comparison can be driven from a script as well as from the T key
+     * (0 = per-surface/correct, 1 = force bilinear, 2 = force point). */
+    {
+        const char *fo = getenv("HH_FILTER_OVERRIDE");
+        if (fo) kmySetFilterOverride(atoi(fo));
+    }
     a64FileInit();             // SDL audio backend
     pos_audio_init();          // OpenAL 3D positional audio
 }

@@ -291,6 +291,10 @@ typedef struct {
     uint8_t  r, g, b, a;
 } BatchVertex;
 
+/* See kmySetFilterOverride() below. Declared here because the flush loop
+ * reads it long before the accessors are defined. */
+static int g_filter_override = 0;
+
 typedef struct {
     int      start_vert;
     int      vert_count;
@@ -561,7 +565,10 @@ static void context_flush(int ctx)
                 /* Filter is a per-SURFACE property on the DC, not a per-texture
                  * one, so it has to be applied here rather than at upload --
                  * the same PVR can legitimately be sampled both ways. */
-                if (rs->filter_bilinear) {
+                int want_bilinear = rs->filter_bilinear;
+                if (g_filter_override == 1)      want_bilinear = 1;
+                else if (g_filter_override == 2) want_bilinear = 0;
+                if (want_bilinear) {
                     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
                                     GL_LINEAR_MIPMAP_LINEAR);
                     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -1196,6 +1203,27 @@ void kmySetTextureFilter(int bilinear)
 {
     g_ctx[g_active_ctx].current_filter = bilinear ? 1 : 0;
 }
+
+/* Debug A/B for the per-surface filter (todo.md (51)/(53)).
+ *   0 = KMY_FILTER_PER_SURFACE -- honour the AOB's FILT/BILI tag (correct)
+ *   1 = KMY_FILTER_FORCE_BILINEAR -- what the port did before (51)
+ *   2 = KMY_FILTER_FORCE_POINT -- exaggerates the difference for A/B
+ * Exists because the filter is a sampling property: it cannot be checked
+ * against a Flycast texture dump the way texture CONTENT can, so the only
+ * way to judge it is to flip it live in one scene. */
+/* Interactive screenshots get a running number so a comparison series isn't
+ * lost to overwriting; the SIGUSR1 path deliberately keeps the fixed
+ * /tmp/hh_shot.ppm so scripted captures stay predictable. */
+void kmySaveScreenshotNumbered(void)
+{
+    static int seq = 0;
+    char path[64];
+    snprintf(path, sizeof(path), "/tmp/hh_shot_%03d.ppm", ++seq);
+    kmySaveScreenshot(path);
+}
+
+void kmySetFilterOverride(int mode) { g_filter_override = (mode < 0 || mode > 2) ? 0 : mode; }
+int  kmyGetFilterOverride(void)     { return g_filter_override; }
 
 int  kmChangeStripTextureSurface(uint32_t *desc, int flag, uint32_t *buf)
 {

@@ -5341,3 +5341,55 @@ sets**, and the renderer selects one by shifting.
   port skips as zero-payload is the per-surface texture-filter selector.
 * **UV flip (bits 18-17) is never set by this builder** -- nothing in the expression reaches those
   bits. Consistent with (46)'s finding that UVs are handed to the hardware untouched.
+
+## (51) DONE: FILT/BILI implemented as a per-surface texture filter
+
+Closes the second gap from (49), using the ground truth (50) established.
+
+**The tag shape, recovered by disassembly.** Ghidra lost the constants (`aiStack_1c` shows as
+uninitialised), so `FUN_8c0b8e80` had to be disassembled: it copies a 2-entry table from
+`0x8c13d664`, and those entries are **string pointers**, compared with `FUN_8c124068` (a strcmp) --
+not FourCC integers. They resolve to:
+
+| index | string | return | meaning |
+|---|---|---|---|
+| 0 | `NONE` | 0 | point sampling |
+| 1 | `BILI` | 4 | bilinear |
+
+So `FILT` is a **header tag followed by a mode tag**, and `case 4` of `FUN_8c0b935c` is `FILT`.
+`FUN_8c0b935c` ORs the return into the surface flag word; (50) showed `FUN_8c0c3fa4` shifts bit 2 of
+that word into the TSP filter field via `(flags & 0xc) << 11`.
+
+**Point sampling is the DEFAULT.** The flag word initialises to `3`, so bit 2 is clear unless a
+`FILT`+`BILI` pair sets it. This port did the opposite -- `GL_LINEAR_MIPMAP_LINEAR`/`GL_LINEAR` on
+every texture, set once at upload time.
+
+**Corpus check before implementing**, over 400 asset AOBs:
+
+```
+FILT 1212    BILI 1059    NONE 153    SURS 1340
+```
+
+`1059 + 153 == 1212` exactly -- every `FILT` is followed by exactly one mode tag, which independently
+confirms the header+mode reading. ~79% of surfaces are bilinear, so ~21% were being over-filtered.
+
+**Implementation.** Filter is a per-SURFACE property, not a per-texture one -- the same PVR can be
+sampled both ways -- so it cannot live on the GL texture object as it did before. Added:
+
+* `AOBModel.surf_filter[]`, set by both parse paths. `FILT` **peeks** at the following tag without
+  consuming it, letting the normal dispatch skip it next iteration; `NONE` added to both known-tag
+  macro lists so it never falls through to the blind scanner.
+* `kmySetTextureFilter()` + `RenderContext.current_filter` + `RecordedStrip.filter_bilinear`.
+  The renderer is deferred, so the value must be snapshotted per strip at record time and applied
+  after `glBindTexture` in the flush loop -- setting it at bind time would be too late.
+* Both draw sites call `kmySetTextureFilter(model->surf_filter[si])` before `kmStartStrip`.
+
+Point sampling maps to `GL_NEAREST_MIPMAP_NEAREST`/`GL_NEAREST`; the mipmap min-filter is safe
+because `pvr_upload_texture` always calls `glGenerateMipmap`.
+
+**Verification, and its limits.** Instrumented a real level load: values are set and do vary
+(`All_Coll_RU_Leg` 52 surfaces -> 51 bilinear / 1 point; `PS_escape_smoke_06` -> point). Build clean,
+game runs headless at 30 fps, TRIS 5015, no crash. **Not** verified: a per-file diff of which
+surface gets which mode against the raw tag order -- the corpus equality above establishes the tag
+grammar, and the flag-word path is straight from the ROM, but the surface *assignment* rests on the
+same `surf_fill_cursor` that (41) introduced rather than on an independent check.

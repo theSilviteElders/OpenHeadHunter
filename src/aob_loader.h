@@ -107,6 +107,20 @@ typedef struct {
     uint32_t surf_argb[AOB_MAX_SURFACES];      /* 0xAARRGGBB, default 0xFFFFFFFF */
     uint8_t  surf_has_alpha[AOB_MAX_SURFACES]; /* 1 = ARGB1555/ARGB4444 texture */
     uint8_t  surf_visible[AOB_MAX_SURFACES];   /* 1 = drawn (default), 0 = hidden by name */
+    /* Per-surface texture filter: 1 = bilinear, 0 = point sampling.
+     *
+     * Ground truth: the `FILT` tag is a one-word header followed by a mode
+     * tag. FUN_8c0b8e80 strcmp's that mode against exactly two strings --
+     * "NONE" (returns 0) and "BILI" (returns 4) -- and FUN_8c0b935c ORs the
+     * result into the surface flag word, whose bit 2 the polygon-header
+     * builder FUN_8c0c3fa4 shifts into the TSP filter field via
+     * `(flags & 0xc) << 11`. Since that flag word initialises to 3, a
+     * surface carrying no FILT tag has bit 2 clear, so **point sampling is
+     * the default and bilinear is opt-in** -- the reverse of what this port
+     * used to do (GL_LINEAR_MIPMAP_LINEAR unconditionally, set once at
+     * upload time). Measured over 400 asset AOBs: FILT=1212 = BILI(1059) +
+     * NONE(153) exactly, against 1340 SURS, i.e. ~79% bilinear. */
+    uint8_t  surf_filter[AOB_MAX_SURFACES];
     /* The OBJS/OBJ_-created node active when this surface's SURF tag was
      * parsed (i.e. which NAMED sub-object -- "Goggles", "Wp_Grenade", etc.
      * -- owns it), -1 if none. NOT the same thing as surf_bone[], which is

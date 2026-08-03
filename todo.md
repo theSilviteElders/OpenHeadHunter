@@ -5920,3 +5920,46 @@ Read the ~500-line computation body. Given how badly Ghidra renders this code, e
 disassemble rather than trust the decompile -- the same call that was needed for the matrix
 convention (todo.md (44)). Remaining callees to attribute: `FUN_8c0c7054` (373 lines, setup),
 `FUN_8c0cf400`/`FUN_8c0cf582`/`FUN_8c0cd028`, and `FUN_8c05617c` (called twice).
+
+---
+
+## (62) Lighting part 4: the accumulation loop, read from disassembly
+
+Picked up (61)'s open item. Scanning `FUN_8c0c7216`'s body for SH-4 vector opcodes answered the
+first question immediately: **no `fipr`, no `ftrv`** anywhere in it -- so the lighting does *not*
+use the SH-4's vector instructions. It uses **14 `fmac`** (scalar multiply-accumulate) plus 9
+`fldi1`. Worth knowing before reading a line: this is scalar code, so the decompile's shape is
+closer to the truth here than it was for the matrix work.
+
+Three `fmac` sit 0x12 apart at `0x8c0c78ca/78dc/78ee`. Disassembled:
+
+```
+mov #56,r0 ; r1=r15+12 ; fmov @r1,fr0 ; fmov @(r0,r3),fr3 ; fmac fr0,fr15,fr3 ; fmov fr3,@(r0,r3)
+mov #60,r0 ; r1=r15+16 ; fmov @r1,fr0 ; fmov @(r0,r2),fr3 ; fmac fr0,fr15,fr3 ; fmov fr3,@(r0,r2)
+mov #64,r0 ; r1=r15+20 ; fmov @r1,fr0 ; fmov @(r0,r3),fr3 ; fmac fr0,fr15,fr3 ; fmov fr3,@(r0,r3)
+<counter>++ ; cmp/ge ; bra 0x8c0c77d8
+```
+
+Not a dot product -- three components sharing **one** scalar in `fr15`:
+
+```c
+accum[0] += light_rgb[0] * factor;   /* accumulator at struct +0x38/+0x3c/+0x40 */
+accum[1] += light_rgb[1] * factor;   /* light colour at stack +12/+16/+20      */
+accum[2] += light_rgb[2] * factor;   /* factor in fr15                          */
+```
+
+**This is an ordinary forward-lighting accumulation**: per light, form an intensity factor, add the
+light's colour weighted by it into an RGB accumulator. `bra 0x8c0c77d8` is the loop head over the
+flat light list that (61)'s gather phase built.
+
+Confirmed so far, end to end: gather the cell's + global lights into one list (58/61), loop over it,
+accumulate `colour * factor` per component into a per-vertex RGB accumulator, and (54's branch
+table) write the result as the vertex colour array the strip renderer consumes.
+
+### Still open
+
+**How `fr15` is computed** -- the N-dot-L and attenuation term, which is the part that actually
+needs the normals. It is the code between the loop head `0x8c0c77d8` and `0x8c0c78c0`, plus the
+other `fmac` cluster at `0x8c0c7804/7820/783c` (0x1c apart, likely the light-direction vector).
+`FUN_8c011508`/`vec3_normalize` (61) is called in there. Also unattributed: `FUN_8c0c7054` (setup),
+`FUN_8c0cf400`/`FUN_8c0cf582`/`FUN_8c0cd028`, `FUN_8c05617c`.

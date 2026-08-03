@@ -38,6 +38,8 @@ const char *FRAG_SRC =
     "uniform sampler2D uTex;\n"
     "uniform int       uHasTexture;\n"
     "uniform vec4      uColour;\n"
+    "uniform vec4      uLights[4];\n"
+    "uniform float     uLightFloor;\n"
     "void main() {\n"
     "    vec4 base = vColour * uColour;\n"
     "    if (uHasTexture != 0)\n"
@@ -56,12 +58,30 @@ const char *FRAG_SRC =
     "        vec3 dy = dFdy(vPos);\n"
     "        N = normalize(cross(dx, dy));\n"
     "    }\n"
-    /* key light from upper-front-right, fill light from behind */
-    "    vec3 L1 = normalize(vec3(0.4, 0.8, 0.6));\n"
-    "    vec3 L2 = normalize(vec3(-0.2, -0.3, -1.0));\n"
-    "    float diff = 0.55 * max(dot(N, L1), 0.0)\n"
-    "               + 0.15 * max(dot(N, L2), 0.0)\n"
-    "               + 0.30;\n"  /* ambient */
+    /* Shading operator taken from the ROM, not invented -- see todo.md (69)-(71).
+     * `FUN_8c01047c` builds an XMTRX from four consecutive-float light records
+     * and runs one `ftrv` per vertex normal, then folds the four lanes with
+     * `fcmp/gt`:
+     *
+     *     d[k]   = lgts[1]*dot(N, L_bone[k]) + lgts[2]*I[k];
+     *     factor = max(d[0], d[1], d[2], d[3], floor);
+     *
+     * The two things that matter, and that the previous hand-tuned code got
+     * wrong, are that the lights are combined with **max, not a sum**, and that
+     * the per-light constant term rides inside the same dot product (it is the
+     * light's own intensity, scaled per light-group). Summing produced washed-out
+     * over-bright fronts; max gives the flatter, harder terminator the original
+     * has. Unused lights are zero rows, which max ignores -- so the loop below
+     * needs no count.
+     *
+     * uLights[k].xyz is the direction already scaled by lgts[1] and expressed in
+     * the model's space; .w is intensity*lgts[2]. The real game sources these
+     * per bone from the cell's light set (FUN_8c0c7216); a standalone .AOB has no
+     * cell, so the defaults below are stand-ins -- the operator is ROM-exact, the
+     * light values are not. */
+    "    float diff = uLightFloor;\n"
+    "    for (int k = 0; k < 4; ++k)\n"
+    "        diff = max(diff, dot(N, uLights[k].xyz) + uLights[k].w);\n"
     "    fragColour = vec4(base.rgb * diff, base.a);\n"
     "}\n";
 

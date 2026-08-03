@@ -571,6 +571,31 @@ void renderer_free(aob_scene_t *scene)
 
 /* ── Draw ────────────────────────────────────────────────────────────────── */
 
+/* Feed the fragment shader's ROM-shaped light array (todo.md (69)-(71)).
+ *
+ * Layout is the one FUN_8c0c6dd8 packs per bone: xyz = light direction scaled by
+ * the light-group's lgts[1], w = the light's intensity scaled by lgts[2]. The
+ * shader folds them with max() against uLightFloor (= lgts[3]).
+ *
+ * These particular values are NOT from the ROM. The real ones are gathered per
+ * object from the cell it occupies plus the global dynamic light array, and a
+ * standalone .AOB carries no cell -- so a viewer can only ever supply stand-ins.
+ * Two lights are enough to read shape; the remaining rows stay zero, which max()
+ * discards exactly as the hardware pad rows do. */
+static void set_default_lights(unsigned int shader)
+{
+    static const float lights[4][4] = {
+        /* key, upper-front-right */ {  0.359f,  0.717f,  0.538f, 0.20f },
+        /* fill, from behind      */ { -0.065f, -0.098f, -0.327f, 0.20f },
+        { 0.0f, 0.0f, 0.0f, 0.0f },
+        { 0.0f, 0.0f, 0.0f, 0.0f },
+    };
+    int lloc = glGetUniformLocation(shader, "uLights");
+    if (lloc >= 0) glUniform4fv(lloc, 4, &lights[0][0]);
+    int floc = glGetUniformLocation(shader, "uLightFloor");
+    if (floc >= 0) glUniform1f(floc, 0.30f);
+}
+
 void renderer_draw_proximity(const aob_scene_t *scene, unsigned int main_shader,
                              unsigned int flat_shader, const float mvp[16])
 {
@@ -584,6 +609,7 @@ void renderer_draw_proximity(const aob_scene_t *scene, unsigned int main_shader,
         float white[4] = {1,1,1,1};
         int cloc = glGetUniformLocation(main_shader, "uColour");
         if (cloc >= 0) glUniform4fv(cloc, 1, white);
+        set_default_lights(main_shader);
 
         int tex_loc = glGetUniformLocation(main_shader, "uHasTexture");
         int tunit_loc = glGetUniformLocation(main_shader, "uTex");
@@ -631,6 +657,8 @@ void renderer_draw(const aob_scene_t *scene, unsigned int shader,
     /* Default: no texture */
     int tex_loc = glGetUniformLocation(shader, "uHasTexture");
     if (tex_loc >= 0) glUniform1i(tex_loc, 0);
+
+    set_default_lights(shader);
 
     if (scene->n_meshes > 0) {
         for (int i = 0; i < scene->n_meshes; i++) {

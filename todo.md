@@ -6473,3 +6473,57 @@ Everything needed is now known. Per draw call the port needs, in bone-local spac
 `vec4(dir*s, intensity*t)` plus a floor -- and because the light is transformed instead of the
 normal, `N` stays the unskinned bind-pose normal, so no normal skinning is required on the GPU.
 Nothing above was validated against a running frame; it is disassembly only.
+
+---
+
+## (72) The ROM shading operator implemented in `aob_viewer` -- max, not sum
+
+(69)-(71) established the maths; this wires it into the viewer's fragment shader, which until now
+carried a hand-tuned two-light Lambert **sum** plus a flat ambient. Replaced with the shape
+`FUN_8c01047c` actually computes:
+
+```glsl
+float diff = uLightFloor;
+for (int k = 0; k < 4; ++k)
+    diff = max(diff, dot(N, uLights[k].xyz) + uLights[k].w);
+```
+
+`uLights[k].xyz` = direction pre-scaled by the light-group's `lgts[1]`, `.w` = the light's intensity
+scaled by `lgts[2]`, `uLightFloor` = `lgts[3]`. Zero rows fall out of the `max` on their own, so
+there is no count uniform -- the same reason the ROM's pad loop is harmless.
+
+**What is ROM-exact and what is not.** The operator is. The light *values* are not and cannot be:
+they are gathered per object from the cell it occupies plus the global dynamic array (71), and a
+standalone `.AOB` has no cell. `set_default_lights()` in `renderer.c` supplies two stand-ins with
+that fact written next to them, so nobody later mistakes them for recovered data.
+
+### Measured, not asserted
+
+Rendered `JACKHALFACTION.AOB` from the same camera (`--cam 180 -10`) against a rebuild of the
+previous shader, and compared only the pixels that belong to the model:
+
+| | mean luminance |
+|---|---|
+| old (sum of two lights + ambient) | 29.2 |
+| new (max over four + floor) | 34.3 (**+17%**) |
+| largest single-pixel change | 46.7 |
+
+Visually: the lit side gains, the terminator hardens, and the floor is unchanged -- which is the
+expected signature of swapping a sum for a max while keeping the same ambient. Not a dramatic
+change, and it should not be: a single dominant key light makes `max` and `sum` agree everywhere
+except where lights overlap.
+
+### Method note
+
+The A/B nearly went wrong twice, both times through the harness rather than the code. A bash
+`for ... do ... done` loop in a **fish** shell hung until the 2-minute timeout and killed the chain
+midway, leaving the working tree holding the *old* files it had checked out as part of the
+comparison. Restoring from copies taken beforehand is what saved it -- and the second attempt used
+`git stash push -- <paths>` / `git stash pop` instead, which is atomic and cannot half-apply.
+
+### Not done here
+
+`sdk/impl/kamui2.c` still lights the real game with fixed-function `GL_LIGHT0` (per-strip, flat).
+Porting the ROM model there is a different job: the hardware computes per-vertex colours **in
+software** and hands them to the strip renderer, so the port's equivalent belongs in
+`aob_render_skinned`/`obj_render_opaque_skinned`, not in a shader.

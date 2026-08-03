@@ -108,13 +108,12 @@ static void quad(int spr, float cx, float cy, float half_w, float half_h,
     float c = cosf(rot), s = sinf(rot);
     const float ox[4] = { -half_w,  half_w, half_w, -half_w };
     const float oy[4] = { -half_h, -half_h, half_h,  half_h };
-    /* U runs right-to-left: the shared PVR decoder applies the twiddle/
-     * rotation 3D sampling expects, which leaves a 2D sprite mirrored
-     * horizontally. src/font2d.c undoes this by flipping the decoded
-     * pixels; doing it in the texture coordinates is equivalent and
-     * avoids a second copy of every sprite. Confirmed visually --
-     * HUD_RADAR_TEXT read as "REGNAD GNINRAW" before this. */
-    const float u [4] = { 1.0f, 0.0f, 0.0f, 1.0f };
+    /* U ran right-to-left here until 2026-08-03, to cancel a mirror the PVR
+     * decoder applied to every texture (the "REGNAD GNINRAW" symptom). That
+     * mirror is gone -- pvr_texture.c's twiddle write-back did a 90 deg
+     * rotation where PowerVR2 wants a plain transpose -- so U is now normal
+     * left-to-right. See twiddle_dst_index(). */
+    const float u [4] = { 0.0f, 1.0f, 1.0f, 0.0f };
     const float v [4] = { 0.0f, 0.0f, 1.0f, 1.0f };
 
     glBegin(GL_QUADS);

@@ -7217,13 +7217,22 @@ static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0  set_player_heading
      *    BAMS (0..65536). So: degrees, converted here directly to
      *    radians, skipping the DC's BAMS round-trip entirely.
      *
-     * 2. HANDEDNESS. Substituting rot[0]=rot[2]=0 into `object.c`'s own
-     *    transform build (the `cy`/`sy` block) leaves `row0=[cy,0,-sy]`,
-     *    `row1=[0,1,0]`, `row2=[sy,0,cy]` — matching the DC's
-     *    `row0=[cos,0,-sin]`/`row1=[0,1,0]`/`row2=[sin,0,cos]` term for
-     *    term, so a positive angle turns the same way in both. No sign
-     *    flip needed; had this not matched, the port would have silently
-     *    faced scripted actors backwards. */
+     * 2. HANDEDNESS. The DC's rotation is `row0=[cos,0,-sin]`,
+     *    `row1=[0,1,0]`, `row2=[sin,0,cos]` for a positive yaw --
+     *    independently re-derived 2026-08-03 from the euler->3x4 builder
+     *    at 0x8c011434, which agrees with FUN_8c09acc8 term for term.
+     *
+     *    2026-08-03 CORRECTION: this paragraph used to claim `object.c`
+     *    matched that term for term and that no sign flip was needed.
+     *    That was true when written, but the row-vector matrix fix
+     *    (todo.md (39)) deliberately rewrote object.c's root build
+     *    TRANSPOSED to keep placement bit-identical -- which mirrored
+     *    every Y rotation, so `object.c` had since been the DC's
+     *    row0=[cy,0,+sy]/row2=[-sy,0,cy], i.e. Port(+b) == ROM(-b), and
+     *    this call really was facing scripted actors backwards. object.c
+     *    now uses the ROM terms verbatim, so the claim holds again --
+     *    but by repair, not by luck. Degrees->radians below is
+     *    unaffected; only the sign of the resulting yaw was ever wrong. */
     float angle_deg = asb_pop_float(s);
 
     GameObject *player = asb_resolve_obj(asb_get_player_slot());

@@ -5007,3 +5007,104 @@ reached on the **cd1-only** 81-archive extraction; repeating it against the curr
 (which now includes all of disc 2) still returns 0, so widening the corpus did not rescue any of
 them. Lookups that *do* carry a subdirectory resolve fine in the same run
 (`OBJECT\JACK\JACKHALFACTION.AOB` loads), so the path builder is not at fault either.
+
+## (43) The 30 fps cap is ROM ground truth, not a preference
+
+(42) capped the frame rate at 30 because the user asked for it. The ROM says the same thing, so the
+number is no longer a choice:
+
+`r10.libkamui2.a._kmSetWaitVsyncCount(n)` waits *n* vsyncs per frame on a 60 Hz display. Every one
+of the three display-init paths calls `FUN_8c0cdf20(mode, 1, 2)` -> `kmSetWaitVsyncCount(2)`, i.e.
+**60/2 = exactly 30 fps**, for modes 0x38, 0x7a and 0x31 alike (`FUN_8c04e7de`). `FUN_8c04c4d8` is a
+bare `kmSetWaitVsyncCount(2)` reset.
+
+The one exception is worth keeping: the .4XM FMV player (`FUN_8c09e904`, see
+`project_fmv_4xm_discovery`) sets **1** (=60 fps) for the duration of a movie and restores 2
+afterwards. So a faithful port runs the game at 30 and cutscene playback at 60 -- `max_fps` in
+`headhunter.cfg` is currently a single global value and does not yet model that switch.
+
+## (44) Matrix convention: promoted from inference to ROM proof
+
+(39) settled the row-vector convention from joint positions -- real evidence, but empirical. The
+SH-4 code settles it directly, and five independent sites agree.
+
+**How the DC loads a 3x4 into XMTRX** (`0x8c010f70`, the engine's canonical loader; the identical
+sequence is inlined in the AOB skinning path at `0x8c0105c2` / `0x8c010630` inside `FUN_8c0105ac`,
+which the port already cites):
+
+```
+frchg
+fmov @r4+,fr0/fr1/fr2   fldi0 fr3   fmov @r4+,fr12     ; m[0],m[1],m[2] -> xf0,xf1,xf2 ; m[3] -> xf12
+fmov @r4+,fr4/fr5/fr6   fldi0 fr7   fmov @r4+,fr13     ; m[4],m[5],m[6]                ; m[7] -> xf13
+fmov @r4+,fr8/fr9/fr10  fldi0 fr11  fmov @r4+,fr14     ; m[8],m[9],m[10]               ; m[11]-> xf14
+fldi1 fr15
+rts / frchg
+```
+
+The translation is deliberately lifted out of the last *column* into XMTRX's last *row*. Feeding
+that through FTRV's hardware semantics (`out[b] = sum_a xf[b+4a]*v[a]`) gives
+
+```
+out[0] = m[0]*x + m[4]*y + m[8]*z  + m[3]
+out[1] = m[1]*x + m[5]*y + m[9]*z  + m[7]
+out[2] = m[2]*x + m[6]*y + m[10]*z + m[11]
+```
+
+which is `aob_xform_point()` character for character. The pre-(39) form would have read
+`m[0]*x + m[1]*y + m[2]*z`, and the ROM contradicts it outright.
+
+Corroborating sites, all independent:
+* `0x8c010308` / `0x8c01047c` -- same transposing load for a full 4x4 (translation at m[12..14]).
+* Every `fldi1 fr7`/`fldi1 fr3` before an FTRV confirms vertices are **3 floats with w=1**, i.e.
+  POIN stride 12, from a second direction.
+* The engine's whole matrix helper library (`0x8c0110a0`-`0x8c01115e`: negate / zero / copy / add /
+  subtract translation) addresses byte offsets **12, 28, 44** = float indices **3, 7, 11**.
+* The euler builder at `0x8c011434` skips exactly those offsets via two `add #-4,r4`.
+* Real data agrees: over JACKHALFACTION.AOB's 38 `3DTM` tags, m[3]/m[7]/m[11] reach 89.9/99.1/13.2
+  while every other slot is bounded by 1.0.
+
+Incidental find, not ours to fix: `0x8c0110d8` (add translations) and `0x8c011104` (subtract) both
+store `fr0` three times (`07f4 07f4 07f4`) instead of fr0/fr1/fr2 -- a genuine bug in the original
+game, writing the X result into all three components. The sibling at `0x8c01113e` gets it right
+(`07f4 17f4 27f4`). Verified against the raw bytes, not just the disassembler.
+
+## (45) FIXED: the object rotation build was not a rotation matrix
+
+Found while chasing (44) to its conclusion. `object.c`'s hand-rolled euler->matrix block (both
+copies: the skinned root transform and `obj_render`'s 4x4) was wrong in three separate ways.
+
+1. **Not orthonormal.** Over 20000 random angle triples its row norms drifted by up to **0.98** and
+   its rows were up to **0.96** non-orthogonal -- any object rotated about more than one axis was
+   sheared and rescaled. Reachable in practice: `obj_set_rotation` and `obj_look_at` both write
+   non-Y axes. The ROM formula is orthonormal to **1e-16**.
+2. **Mirrored yaw.** (39) rewrote this block *transposed* on purpose, to keep placement
+   bit-identical while `mul_3x4`/`aob_xform_point` flipped convention. For a matrix the port builds
+   itself that is a real semantic change, and it inverted every Y rotation: `Port(+b) == ROM(-b)`.
+   Invisible as long as a yaw both comes from and returns to the port's own atan2 -- and visible the
+   moment one arrives from game data, e.g. API[256] (`set_player_facing`), whose own comment already
+   quoted the correct DC rows and then wrongly asserted object.c matched them. Comment corrected.
+3. **Axis mix-up.** The old block bound `rot[0]` to the *Z* angle while `obj_look_at` writes a
+   **pitch** into it. The DC builder reads angle[0]->X, angle[1]->Y(yaw), angle[2]->Z.
+
+Ground truth is `0x8c011434`, located by searching for three back-to-back `fsca` instructions rather
+than by guessing at names. It scales each input by the float at `0x8c0114a8` = **10430.3779 =
++65536/(2*pi)** -- so the unit is **radians**, positive sign -- and emits
+
+```
+m[0]=cb*cc              m[1]=cb*sc              m[2] =-sb
+m[4]=sa*sb*cc-ca*sc     m[5]=sa*sb*sc+ca*cc     m[6] = sa*cb
+m[8]=ca*sb*cc+sa*sc     m[9]=ca*sb*sc-sa*cc     m[10]= ca*cb
+```
+
+Both `object.c` copies now use these terms verbatim, and `object.h`'s facing helpers follow:
+`yaw = atan2(-dx, -dz)`, `forward = (-sin yaw, 0, -cos yaw)`. The previous
+`atan2(dx,-dz)`/`(sin,0,-cos)` pair was self-consistent (which is why W still walked Jack the way he
+faced) and agrees with the new one at yaw 0 and 180 only.
+
+Verified: helper <-> matrix <-> direction round-trip and `obj_look_at`'s full 3D facing (pitch
+included) both reproduce the target direction to **3e-16** over 50000 random cases -- the old build
+could not do the pitch case at all. Headless run still renders Jack upright and textured at 30 fps,
+TRIS 5003 unchanged.
+
+**Not committed**: the two `object.c` edits live in the user's long-running WIP copy of that file.
+`object.h`, `asb_api.c` and this entry are committed; `object.c` is not.

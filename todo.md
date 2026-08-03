@@ -5695,3 +5695,67 @@ since the dump proves it gets this right.
 
 The other 5 misses look like genuinely absent assets (a HUD radar element, a headlight cone, an
 alpha crate sheet, a fence stick, an 8x8) -- their nearest candidates come from unrelated levels.
+
+---
+
+## (57) Lighting, part 1: the top-level AOB tag table, PSLI/COLI/LGLI, and NVER's real consumer
+
+Chosen next after (54)-(56) because it is both the largest visible gap against
+`original_screenshots/jack_back_1st_mission.png` (ours is flat and dark, the real one is softly
+rounded) and the largest unexplored part of the format.
+
+### Top-level AOB tag table -- recovered
+
+17 pointers at **`0x8c13de50`**, loaded by the literal at `0x8c0bfdf8` inside `FUN_8c0bfd46`:
+
+`DYNA`(0) `EXPL`(1) `OBJ_`(2) `BONE`(3) `TREE`(4) `VERS`(5) `SUNL`(6) `LGTS`(7) `RADI`(8)
+`PSLI`(9) `COLI`(10) `LGLI`(11) `COLS`(12) `OBJS`(13) `PSYS`(14) `ASLF`(15) `EOF_`(16)
+
+Unlike (54)'s SURF table there is only **one** pointer to `PSLI` in the whole binary, so no
+ambiguity this time. Handlers of interest: `LGTS`->`FUN_8c0b9df8` (light reader), `COLS`->
+`FUN_8c0bfb48`, `OBJS`->`FUN_8c0bdd40` (the geometry/SubObject parser), `PSYS`->`FUN_8c0bf76c`.
+
+### PSLI / COLI / LGLI are INDEX LISTS, not lighting data
+
+Cases 9/10/11 are byte-identical in shape: `u16 count`, allocate `count*2`, read `count` u16s.
+They store into `obj+0x28/+0x2c`, `+0x30/+0x34`, `+0x38/+0x3c` (count/pointer pairs). The values
+index the per-object array that `LGTS`/`COLS`/`OBJS`/`PSYS` all append their results into.
+
+Confirmed empirically: **`LGLI` is non-empty in exactly the same 108 files that contain `LGTS`**
+(1% of 10443) -- a perfect 108/108 correlation. So `LGLI` = light index list, and by the identical
+code shape `COLI` = collision list (911 files, 8%) and `PSLI` = particle-system list (606, 5%).
+
+**This rules them out for Jack**: `JACKHALFACTION.AOB` has `PSLI=15`, `COLI=10`, **`LGLI=0`** -- no
+embedded lights. Combined with (54)'s finding that Jack has only 10 ARGB entries of which 9 are
+neutral, **Jack is not pre-lit and must be lit at runtime.**
+
+### NVER's consumer -- found
+
+`FUN_8c0bdd40` case `0x10` (`NVER`, index 16 of the 27-tag SubObject table): `u16 count` ->
+`obj+0x46`, then the shared stride-12 reader `FUN_8c0b8a06` -> array pointer at **`obj+0x4c`**.
+
+The consumer is `FUN_8c0c3fa4`, in its BWGT/skinned branch:
+
+```c
+local_3c = FUN_8c0105ac(&DAT_8c25f3a0, obj+0x50, matrix, obj+0x24, obj+0x1c);  /* positions */
+           FUN_8c0105ac(local_3c,      obj+0x4c, matrix, obj+0x30, obj+0x22);  /* NORMALS   */
+```
+
+`FUN_8c0105ac` is the already-documented skin-transform routine (see AGENTS.md's LINK entry).
+**The normals are skinned by exactly the same routine as the positions**, each with its own LINK
+run-table and count, and the second call's destination is the first call's return value -- so the
+transformed normals sit directly behind the transformed positions in one buffer.
+
+### Method note
+
+`+0x4c` also appears in `FUN_8c0c503c`, and it is **not** the normal array there -- it plays the
+role `+0x98` plays in `FUN_8c0c3fa4` (same `FUN_8c113f14` call, same `+0xdc` test), i.e. a different
+struct. Anchor a struct identity on a field whose meaning is already proven (`+0x42` = POIN count)
+before trusting any offset match across functions.
+
+### Still open
+
+The lighting computation itself. The normals are transformed and available, but what reads them --
+and where the light set comes from for a model with `LGLI=0` -- is not yet traced. `FUN_8c010744`
+(the strip renderer, which receives the base pointers) is the next place to look, along with `SUNL`
+and the ASW-side light records. Neither parser reads NVER yet; nothing implemented this round.

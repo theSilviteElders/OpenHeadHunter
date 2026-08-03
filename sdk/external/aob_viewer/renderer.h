@@ -26,6 +26,10 @@ typedef struct {
     int          visible;      /* mirrors the owning surface's aob_surface_t.visible;
                                  * kept in sync via renderer_sync_visibility() so a
                                  * toggle doesn't need a full re-upload */
+    int          additive;     /* from ADDI — DST blend factor One instead of
+                                * Inverse Src Alpha, and forces the alpha pass
+                                * even for an opaque texture. See aob_surface_t. */
+    int          filter_bilinear; /* from FILT/BILI — point sampling is the default */
 } aob_surf_range_t;
 
 /* ── Scene ───────────────────────────────────────────────────────────────── */

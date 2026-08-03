@@ -55,6 +55,47 @@ Extract AHF: `tools/unpack_ahf.py <file.AHF> [outdir]`
 
 ## AOB Format Notes
 
+### SURF sub-tag table — recovered in full from ROM (2026-08-03, `todo.md` (54))
+
+`FUN_8c0b935c` (the SURF/SIND reader) dispatches on a **15-entry pointer table at `0x8c13d6e8`**.
+Index order, which is what the decompile's `local_38` means:
+
+`MIMA`(0) · `ADDI`(1) · `ENVM`(2) · `ENVS`(3) · `FILT`(4) · `TEXT`(5) · `TEXA`(6) · `IILI`(7) ·
+`CURI`(8) · `IMLI`(9) · `COLO`(10) · `SURE`(11) · `SLEN`(12) · `SIND`(13) · `NFOG`(14)
+
+**Do not read this order out of the tag strings in the ROM.** The strings live at `0x8c13e1c8+` as
+8-byte records, and a *second* 15-pointer table at `0x8c13d674` (belonging to a different reader,
+literal at `0x8c0b8fc8`) lists the same strings in a different order. Identify the right table by
+finding which literal the function itself contains — for this one, `0x8c0b93f8`, inside
+`FUN_8c0b935c`'s own body.
+
+The surface **flag word** is a u16 at the start of each 16-byte surface record, initialised to `3`:
+
+| Bit | Set by | Meaning in the polygon header (`FUN_8c0c3fa4`) |
+|---|---|---|
+| 0,1 | init `3` | UV wrap enables; `~flags & 3` → TSP clamp (16-15), so **wrap is the normal state** |
+| 2 | `FILT`+`BILI` | `(flags & 0xc) << 11` → TSP filter (14-13); **point sampling is the default** |
+| 4 | `ADDI` | forces the translucent path AND swaps the DST blend factor to One (additive) |
+| 6 | `NFOG` | fog control bit 23 → **No Fog** |
+
+`IILI`/`CURI`/`IMLI` are **not supported by the shipping engine** — they fall through to the
+`"ERROR: A Face didn't have a mate..."` handler. `COLO` clears the texture slot (colour-only
+surface). Only when `ENVM`/`ENVS` are present does the reader do its `flags << 7 | saved` shuffle,
+which is why `FUN_8c0c3fa4` can read the word unshifted in the normal case.
+
+**This confirms the `NFOG` guess** recorded in the Backdrop walkthrough below ("a 'no fog' flag is
+the obvious semantic guess ... but this is a guess, not disassembly-confirmed"). It is entry 14,
+its handler is `flags |= 0x40`, and bit 6 lands on fog control. The guess was right.
+
+Blending, decoded: opaque = One/Zero; translucent = Src Alpha / Inv Src Alpha; `ADDI` = Src Alpha /
+One. `ListType` = `texdesc[4]*4 + texdesc[5]*2` → Opaque / Translucent / Punch Through, i.e. the
+port's "choose the context from the PVR pixel format" rule was already ROM-correct.
+
+Implemented as `surf_additive[]` in **both** parsers (see `src/aob_loader.h` for the full
+derivation). Note the null result: all 14 additive surfaces in `JACKHALFACTION.AOB` are muzzle
+flashes and weapon charges (`Wp_*_Flame`, `WP_NeuroCharge_*`), so this does not change how Jack
+himself is drawn.
+
 ### File layout
 - **DOWM header** at file start: first 4 bytes `DOWM`, then null-terminated name string, then (offset,size) uint32LE pairs terminated by (0,0). Tag stream starts after the terminator (scan byte-by-byte for first known top-level tag).
 - **Tag stream** is a flat sequence of 4-byte tag + payload. JACK.AOB tag order: VERS → RADI → PSLI → COLI → LGLI → TREE → 3DTM → 22× (CHLD → 3DTM) → OBJS groups...

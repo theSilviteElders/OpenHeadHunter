@@ -5485,3 +5485,110 @@ simply cannot show it: Jack is ~20x60 px and the surroundings are missing (the 2
 `OBJECT\*.AOB`). With mipmapping active, bilinear and point sampling barely differ at that scale.
 **The toggle is therefore a tool for interactive judgement, not for automated measurement** -- get
 close to a textured wall or prop and press `T`.
+
+---
+
+## (54) The whole SURF sub-tag table, ROM-derived -- and `ADDI` = additive blending
+
+Follow-up to (49)/(50)/(51). Goal was "see Jack exactly as in the game", so the question was what
+the surface reader `FUN_8c0b935c` actually understands, rather than which tags the port happens to
+recognise.
+
+### The trap: there are TWO 15-entry tag tables, listing the same strings in different ORDER
+
+The tag strings sit at `0x8c13e1c8+` as 8-byte records, and reading them in ROM order gives
+`ENVM,ENVS,FILT,MIMA,ADDI,TEXT,...`. That mapping is **wrong**. The reader indexes a table of
+*pointers*, and there are two of them:
+
+| Pointer table | Loaded by | Order |
+|---|---|---|
+| `0x8c13d674` | literal at `0x8c0b8fc8` (a different reader) | ENVM,ENVS,FILT,MIMA,ADDI,... |
+| `0x8c13d6e8` | literal at **`0x8c0b93f8` = inside `FUN_8c0b935c`** | MIMA,ADDI,ENVM,ENVS,FILT,... |
+
+Only the second one is the SURF reader's. Resolve a jump/tag table by finding which literal the
+function *itself* contains -- never by reading the strings out of the ROM in address order.
+
+Verified table (index = `local_38` in the decompile):
+
+| Idx | Tag | Handler |
+|---|---|---|
+| 0 | `MIMA` | reads a u16 |
+| 1 | `ADDI` | `flags \|= 0x10` -- bare marker, no payload |
+| 2 | `ENVM` | `obj+0x88 = 1`, reads an alpha byte into `obj+0x89` |
+| 3 | `ENVS` | `obj+0x88 = 2`, same |
+| 4 | `FILT` | `flags \|= FUN_8c0b8e80()` -- 4 for `BILI`, 0 for `NONE` |
+| 5 | `TEXT` | texture name (`FUN_8c0c073c`) |
+| 6 | `TEXA` | animated texture (`FUN_8c0c098c`) |
+| 7,8,9 | `IILI`,`CURI`,`IMLI` | fall through to the "A Face didn't have a matching..." error -- unsupported |
+| 10 | `COLO` | clears the texture slot (colour-only surface) |
+| 11 | `SURE` | ends the surface record |
+| 12 | `SLEN` | strip lengths |
+| 13 | `SIND` | the `(vertex,uv,argb)` triples, shifted `<<4`/`<<3`/`<<2` |
+| 14 | `NFOG` | `flags \|= 0x40` |
+
+Three tag NAMES independently confirm bit meanings derived from the TSP word alone: `ADDI`->additive,
+`NFOG`->fog control "No Fog", `FILT`/`BILI`->filter. That agreement is the real verification here.
+
+### Blending, fully decoded from `FUN_8c0c3fa4`
+
+The builder picks its opaque branch only when
+`global_alpha == 0xff && (flags & 0x10) == 0 && ...`, so **`ADDI` forces the translucent path even
+for a fully opaque texture**. Then the TSP word:
+
+| Case | SRC | DST | Use Alpha | TSP bits |
+|---|---|---|---|---|
+| opaque | One | Zero | 0 | `0x20000000` |
+| translucent, no `ADDI` | Src Alpha | Inv Src Alpha | 1 | `0x94100000` |
+| translucent, `ADDI` | Src Alpha | **One** | 1 | `0x84100000` |
+
+DST comes from `~flags & 0x10`. `ListType` = `texdesc[4]*4 + texdesc[5]*2` -> 0 Opaque / 2
+Translucent / 4 Punch Through, i.e. the port's existing "pick the context from the PVR pixel format"
+rule was already ROM-correct. `tex.shading` (bits 7-6) is `0x40` Modulate, or `0xc0` Modulate Alpha
+when the texture has alpha -- GL's fixed-function `GL_MODULATE` is equivalent in both cases
+(`tex.a == 1` for an alpha-less texture), so nothing to change there.
+
+### Implemented
+
+`surf_additive[]` in both parsers (`src/aob_loader.c` and the viewer's `aob_parser.c`), routed to
+`GL_SRC_ALPHA, GL_ONE` per strip. Blending is a per-SURFACE property, so a single translucent
+context legitimately mixes normal and additive strips -- same per-strip override shape as the filter.
+
+Three adjacent defects found while wiring it:
+* **`src/object.c` never got the (51) filter fix at all** -- and that is the path the GAME uses for
+  skinned models; `aob_loader.c`'s own two draw sites are the viewer/static paths. Now has both.
+* **`DYNA` shared the `FILT` case**, so it set the texture filter. It cannot: `FUN_8c0b935c`'s table
+  has no `DYNA` entry and `FILT` is the only tag touching that bit. Separated.
+* **The viewer knew neither `FILT` nor `NONE`.** `NONE` was not even in `KNOWN_TAGS`, so a
+  `FILT:NONE` surface dropped its mode tag into the 2-byte fallback scanner. 2512 corpus files
+  use `NONE`.
+
+### Verification, and an honest null result
+
+Parser agreement is exact: an independent Python tag count and the C parser both report **14
+additive surfaces** of Jack's 52. Corpus-wide `ADDI` is in 4118 of 10443 AOBs (39%).
+
+But the before/after render of `JACKHALFACTION.AOB` is **bit-identical, 0 pixels changed**, because
+all 14 additive surfaces are `Wp_Spas_Flame`, `Wp_Mp5_Flame`, `Wp_MissileLauncher_Flame`,
+`Wp_BlackGuardian_Flame`, `Wp_NeuroStunner_Flame` and `WP_NeuroCharge_01..03` -- muzzle flashes and
+weapon charge effects, which the viewer hides by default (H). So: **the fix is correct and
+ROM-derived, but it does not change how Jack himself looks.** It changes muzzle flash, once fired.
+That the 14 are exactly the "Flame"/"Charge" objects is itself strong semantic confirmation.
+
+### Two hypotheses raised and FALSIFIED (recorded so they are not re-tried)
+
+Comparing the render against `original_screenshots/jack_back_1st_mission.png` (real reference: dark
+blue shirt, blue jeans, natural skin) our render looks brown/orange throughout, which looks exactly
+like a swapped red/blue channel. Both candidate causes were measured, and both are clean:
+
+1. **PVR channel order** -- decoding `JACK_BODY_NEW.PVR` shows black jeans, black shirt, correctly
+   skin-coloured arms and hands. No swap. Worth noting: **(52)'s Flycast validation used
+   `HARIMAP3B`, which is essentially monochrome and therefore could never have detected an R/B
+   swap.** A colour texture is needed to close that properly.
+2. **`ARGB` byte order** -- all 10 of Jack's ARGB entries have high byte `0xFF` (consistent with
+   `0xAARRGGBB`); 6 are white, 2 light grey, 1 black, 1 orange. Nine of ten are neutral, so under
+   Modulate they cannot tint anything.
+
+The brown cast is just the skin texture (mean 167/130/120) darkened by the **viewer shader's own
+invented lighting** (`0.30` ambient + up to `0.70` diffuse from two hardcoded lights in
+`shader.c`'s `FRAG_SRC`). That lighting is not ROM-derived and makes the viewer a poor colour
+reference. Removing or neutralising it is a design call, not a bug fix -- left alone.

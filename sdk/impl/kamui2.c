@@ -308,6 +308,14 @@ typedef struct {
      * 3, so a surface with no FILT tag has the bit clear: point sampling is
      * the DEFAULT, bilinear is opt-in. See todo.md (50)/(51). */
     int      filter_bilinear;
+    /* Per-surface additive blending, from the AOB's ADDI tag. Ground truth:
+     * FUN_8c0b935c's tag table (pointer table at 0x8c13d6e8, entry 1) ORs
+     * 0x10 into the surface flag word for ADDI. FUN_8c0c3fa4 then uses that
+     * bit twice: it forces the translucent path (taking the opaque branch
+     * requires `(*puStack_48 & 0x10) == 0`), and it selects the TSP DST blend
+     * function via `~flags & 0x10` -- clear yields Inverse Src Alpha (normal),
+     * set yields One (additive). SRC is Src Alpha either way. todo.md (54). */
+    int      blend_additive;
 } RecordedStrip;
 
 typedef struct {
@@ -320,6 +328,7 @@ typedef struct {
     uint32_t       current_vram;
     int            tex_enabled;
     int            current_filter;
+    int            current_blend_additive;
 
     float          proj[16];
 
@@ -557,6 +566,15 @@ static void context_flush(int ctx)
         RecordedStrip *rs = &rc->strips[s];
         if (rs->vert_count < 3) continue;
 
+        /* Blending is a per-SURFACE property on the DC (the ADDI bit lives in
+         * the surface flag word, not the display list), so a single translucent
+         * context legitimately mixes normal and additive strips. Only override
+         * inside an alpha context -- an opaque list has blending off entirely,
+         * which matches the ROM's One/Zero for the opaque branch. */
+        if (is_alpha_ctx)
+            glBlendFunc(GL_SRC_ALPHA,
+                        rs->blend_additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+
         if (rs->tex_enabled && rs->vram_addr) {
             CachedTexture *ct = texture_cache_lookup(rs->vram_addr);
             if (ct) {
@@ -662,6 +680,7 @@ static void context_flush(int ctx)
     rc->strip_ready = 0;
     rc->current_vram = 0;
     rc->current_filter = 0;
+    rc->current_blend_additive = 0;
 }
 
 /* Render order matches PowerVR pipeline: opaque → punch-through → translucent.
@@ -750,6 +769,7 @@ void kmContinuePass(int *pass)
         rc->strips[rc->strip_count].vram_addr   = rc->current_vram;
         rc->strips[rc->strip_count].tex_enabled = rc->tex_enabled;
         rc->strips[rc->strip_count].filter_bilinear = rc->current_filter;
+        rc->strips[rc->strip_count].blend_additive  = rc->current_blend_additive;
         rc->strip_count++;
     }
 }
@@ -1199,6 +1219,14 @@ void kmChangeStripModifierInstruction(int m)
         break;
     }
 }
+/* Per-surface additive blending, from the AOB's ADDI tag. Like the filter,
+ * this is snapshotted into each RecordedStrip at record time -- see
+ * RecordedStrip.blend_additive for the ROM derivation. */
+void kmySetBlendAdditive(int additive)
+{
+    g_ctx[g_active_ctx].current_blend_additive = additive ? 1 : 0;
+}
+
 void kmySetTextureFilter(int bilinear)
 {
     g_ctx[g_active_ctx].current_filter = bilinear ? 1 : 0;

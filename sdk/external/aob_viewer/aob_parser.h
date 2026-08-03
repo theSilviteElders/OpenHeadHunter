@@ -84,6 +84,17 @@ typedef struct {
                                          * aob_set_surfaces_visible_by_prefix(),
                                          * NOT baked into draw_indices so it can
                                          * be flipped without a re-upload */
+    uint8_t      filter_bilinear;      /* from FILT + its BILI/NONE mode tag  */
+    uint8_t      additive;             /* from the bare ADDI marker tag       */
+    /* filter_bilinear / additive mirror src/aob_loader.h's surf_filter[] and
+     * surf_additive[] -- keep the two parsers in step, the viewer is the
+     * oracle the game loader is checked against. Ground truth in one line:
+     * FUN_8c0b935c's SURF sub-tag table (pointer table at 0x8c13d6e8) maps
+     * ADDI -> `flags |= 0x10` and FILT -> `flags |= FUN_8c0b8e80()` (4 for
+     * BILI, 0 for NONE); FUN_8c0c3fa4 shifts bits 2-3 into the TSP filter
+     * field and reads bit 4 both to force the translucent path and to swap
+     * the DST blend factor from Inverse Src Alpha to One. See
+     * src/aob_loader.h for the full derivation. */
 } aob_surface_t;
 
 /* ── Bone transform (3DTM = 3×4 row-major float matrix) ─────────────────── */

@@ -6139,3 +6139,46 @@ computed" -- the same shape as the light set being published to a global (65) ra
 Step 6 is now a much smaller target: it needs only a dot of the vertex normal with an already
 bone-local light vector, so it is likely inside the same loop that walks vertices, near the colour
 array write (the `fmul` cluster at `0x8c0c6f56..0x6f7a`, stride 12, is the next thing to read).
+
+---
+
+## (67) Lighting part 9: the light is packed into fv form -- the dot product is very likely `fipr` after all
+
+Read the `fmul` cluster (66) pointed at. It is a loop that packs, per bone:
+
+```
+[dst+0]  = bone_local_light_dir[i].x * fr15     /* source stride 12 (vec3)     */
+[dst+4]  = bone_local_light_dir[i].y * fr15
+[dst+8]  = bone_local_light_dir[i].z * fr15
+[dst+12] = other_array[i++] * fr14              /* fourth component, own array */
+dst += 16
+```
+
+So each bone's light becomes a **4-float vector**: a scaled direction plus a separate fourth term.
+That is `fv` layout -- exactly what SH-4's `fipr` consumes.
+
+**Hypothesis (not yet confirmed):** the per-vertex term is a single `fipr` of that packed vector
+against `(nx, ny, nz, 1.0)`, which computes `dot(N, L) + ambient` in one instruction. It would
+explain the fourth component being scaled by a *different* scalar (`fr14`) than the direction
+(`fr15`), and it fits the engine's style -- (64) already found `fipr` used elsewhere with `fldi0`
+zeroing the fourth lane specifically to *suppress* such a term.
+
+**This also revises (64)'s conclusion.** That entry recorded "fipr in this engine is spoken for by
+normalisation, not shading" as a negative result. That now looks too strong: `fipr` is used for
+normalisation *in the vector library*, but the shading dot may well be an `fipr` too -- just inside
+the vertex transform functions (`FUN_8c010614` has 7, `FUN_8c0105ac`'s neighbourhood more), where a
+per-vertex loop already walks the data. The right next move is to read `FUN_8c010614`'s *other*
+`fipr` sites rather than the normaliser cluster I happened to disassemble first.
+
+### State of the chain
+
+Everything up to the per-vertex step is now ROM-derived: setup -> gather cell + global lights ->
+reduce to one direction + one colour -> normalise + publish to `0x8c150dfc+0x20` -> transform into
+each bone's space -> **pack per bone into fv form**. The only unread link is the single instruction
+that consumes it per vertex, plus where the result is written into the colour array.
+
+### Next
+
+`FUN_8c010614`'s remaining `fipr` sites (it is called from `FUN_8c0c3fa4` on the unskinned path, and
+its skinned sibling `FUN_8c0105ac` is the one that already handles positions *and* normals). Then
+the light record layout and `FUN_8c0c7054`.

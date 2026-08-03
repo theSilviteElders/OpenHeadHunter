@@ -5759,3 +5759,55 @@ The lighting computation itself. The normals are transformed and available, but 
 and where the light set comes from for a model with `LGLI=0` -- is not yet traced. `FUN_8c010744`
 (the strip renderer, which receives the base pointers) is the next place to look, along with `SUNL`
 and the ASW-side light records. Neither parser reads NVER yet; nothing implemented this round.
+
+---
+
+## (58) Lighting, part 2: the per-vertex colour path found -- cell-based dynamic lighting
+
+Continues (57), which left "what reads the transformed normals, and where do the lights come from
+for a model with `LGLI=0`" open. Both answered.
+
+### `FUN_8c0c3fa4` has FOUR per-vertex colour branches
+
+Selected by the global `DAT_8c147b54` and the per-object pointer `obj+0x54`:
+
+| `DAT_8c147b54` | `obj+0x54` | behaviour |
+|---|---|---|
+| 0 | 0 | use the **pre-baked** vertex colour array at `obj+0x5c` directly (count `obj+0x40`); on an alpha change, `FUN_8c010514` rewrites alpha across it |
+| 0 | != 0 | call **`FUN_8c0c7216`** -- computes colours into the buffer that sits directly behind the transformed normals |
+| != 0 | 0 | diagnostic: take the green byte of `obj+0x5c`, square it |
+| != 0 | != 0 | diagnostic: fill every vertex with the constant `ff00ff00` |
+
+So **`obj+0x54` is the static/dynamic lighting switch**, and the two `DAT_8c147b54` branches are a
+debug colouring mode, not normal rendering. This also explains the buffer layout from (57): the
+skinned normals are followed by a per-vertex colour array in the same allocation, and
+`puStack_40`/`param_7` of `FUN_8c010744` points at whichever colour array won.
+
+### `FUN_8c0c7216` is the lighting computation -- and lighting is CELL-based
+
+Proof needs no reading of the arithmetic: the function carries the string
+
+```
+ERROR : More then 32 statics lights in a cell.
+```
+
+**"in a cell"** -- the light set comes from the cell the object is standing in, not from the model.
+That is exactly why Jack works with `LGLI=0` (see (57)): character models carry no lights, the
+world hands them the light set of the cell they occupy.
+
+Structure so far: `param_2 + 0x1ac` is the current cell; when non-null its `+0x1c` is the static
+light **count** (bounded at 32, hence the error) and `+0x18` the light **array**. `param_2 + 0xf8` is
+pushed as the first entry of a local light list, then a loop runs over `DAT_8c14b0a8` more entries
+(a global/dynamic light set). `FUN_8c0c7054(param_2)` runs first as setup. 676 lines total; the
+per-vertex arithmetic itself is not yet read.
+
+### Where this leaves the port
+
+Ground truth is now sufficient to act on for the static case, which is the common one:
+* `NVER` normals are real, skinned per bone by the same routine as positions (57)
+* a per-vertex colour array exists per object at `obj+0x5c`
+* `obj+0x54` decides pre-baked vs. computed
+
+Still to read before implementing dynamic lighting: `FUN_8c0c7216`'s actual per-vertex maths, the
+cell light record layout, `FUN_8c0c7054`, and how a cell is chosen. Nothing implemented this round;
+neither parser reads `NVER` yet and the viewer still invents normals via `dFdx/dFdy`.

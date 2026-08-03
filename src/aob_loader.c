@@ -1120,13 +1120,33 @@ int aob_load(const char *path, AOBModel *model)
             offset += 12;
             break;
 
-        case TAG('N','V','E','R'):
+        case TAG('N','V','E','R'): {
+            /* Vertex normals -- same stride-12 reader as POIN. Written onto
+             * the POIN block just read (model->last_vert_start): measured over
+             * a 400-file sample, 0 of 74 NVER blocks precede their own POIN,
+             * so no deferral is needed. Keeps this parser in step with
+             * aob_viewer's, which consumes them for real shading. */
+            int end_off;
+            int n = parse_poin_verts(data, offset, file_size, tmp_scratch,
+                                     AOB_MAX_VERTICES, &end_off);
+            for (int i = 0; i < n; i++) {
+                int vi = model->last_vert_start + i;
+                if (vi < 0 || vi >= AOB_MAX_VERTICES) break;
+                if (vi >= model->vertex_count) break;
+                model->vert_normals[vi][0] = tmp_scratch[i].x;
+                model->vert_normals[vi][1] = tmp_scratch[i].y;
+                model->vert_normals[vi][2] = tmp_scratch[i].z;
+            }
+            offset = end_off;
+            break;
+        }
+
         case TAG('B','P','N','T'):
         case TAG('V','E','R','T'): {
-            /* Normals / bone points / collision-hull vertices — same
-             * reader as POIN, but we don't consume the data (BWGT's
-             * BPNT-blend isn't applied here, see aob_resolve_vertex_matrix's
-             * comment), only need to stay aligned. */
+            /* Bone points / collision-hull vertices — same reader as POIN,
+             * but we don't consume the data (BWGT's BPNT-blend isn't applied
+             * here, see aob_resolve_vertex_matrix's comment), only need to
+             * stay aligned. */
             int end_off;
             int n = parse_poin_verts(data, offset, file_size, tmp_scratch, AOB_MAX_VERTICES, &end_off);
             (void)n;

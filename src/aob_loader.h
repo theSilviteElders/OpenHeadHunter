@@ -67,6 +67,22 @@ typedef struct {
     int uv_count;
 
     AOBVertex vertices[AOB_MAX_VERTICES];
+    /* Per-vertex normals from NVER, parallel to vertices[] -- (0,0,0) when the
+     * object carried no NVER block. Kept as a separate array rather than
+     * fields on AOBVertex to match the viewer's layout (see
+     * sdk/external/aob_viewer/aob_parser.h, where embedding them per-surface
+     * would have cost 200 MB).
+     *
+     * Ground truth (todo.md (57)): NVER uses the same stride-12 reader as POIN
+     * (FUN_8c0b8a06), and the engine skins the normal array with the same
+     * routine as the positions -- FUN_8c0c3fa4 calls FUN_8c0105ac twice, with
+     * obj+0x50 then obj+0x4c, each with its own LINK run table.
+     *
+     * Parsed but not yet consumed by the port's renderer: the game computes a
+     * per-vertex COLOUR from these (FUN_8c0c7216, cell-based lighting, see
+     * todo.md (58)) rather than handing normals to the hardware, and that
+     * computation is not implemented yet. */
+    float     vert_normals[AOB_MAX_VERTICES][3];
     uint16_t indices[AOB_MAX_INDICES];
     AOBUV uvs[AOB_MAX_UVS];
 

@@ -5228,3 +5228,57 @@ per item.***
 
 Verified: build clean, game runs headless at 30 fps with TRIS 5414, radar HUD text reads
 "DANGER"/"WARNING" the right way round (the (46) fix holding), no crash.
+
+## (49) How a texture actually lands on the body -- the full ROM-side chain
+
+Answering "wie werden Texturen richtig platziert" end to end. Every link below is now ROM-derived
+except the two explicitly marked open.
+
+1. **Which texture a surface uses.** `FUN_8c0c073c` is the `TEXT` handler (case 5 of
+   `FUN_8c0b935c`): u16 length, then the name, then **`FUN_8c011fec(name)` -- an in-place
+   a-z -> A-Z uppercase pass** -- then `FUN_8c0ecff8(1, name)`. That is a linear search over a
+   global runtime resource list (`_DAT_8c238930`, count `_DAT_8c238928`) matching on
+   **`(type_mask & desc[0]) != 0`** (a bitmask, not equality) plus a name compare. The **u16 list
+   index** is what gets stored in the surface record -- surfaces reference textures by runtime
+   index, not by name. Port equivalence checked: `kmyTextureLoadFromAhf` resolves through
+   `game_ahf_find_entry` + `strcasecmp`, so the uppercase normalisation is already covered.
+2. **The UV per corner** -- SIND's `uv_idx`, see (41)/(47).
+3. **UVs reach the hardware untouched** -- no flip/scale/bias, see (46). UVVE values *are* the
+   PowerVR2 texture coordinates.
+4. **Texture dimensions** come from the surface descriptor, not from the UVs:
+   `kmChangeStripTextureSurface` writes `desc[0x18] & 0x3f` into the low 6 bits of the TSP word,
+   which per the TA spec is `Usize` (5-3) / `Vsize` (2-0), and builds the Texture Control Word from
+   `(desc[0x18] | desc[0x08]) & 0xffe00000 | (desc[0x1c] >> 3) & 0x1fffff` (format flags + VRAM
+   address >> 3).
+5. **The decoded image must not be mirrored** -- see (46); this was the actual cause of the
+   "plausible but wrong" placement.
+
+**TSP Instruction Word layout** (`dreamcast-docs/POWERVR/DOCS/ta-intro.txt`, word 2 of the polygon
+header), worth recording since several of these are still unmodelled here:
+`text.alpha(19) | UV flip(18-17) | UV clamp(16-15) | filter(14-12) | mipmap(11-8) |
+tex.shading(7-6) | Usize(5-3) | Vsize(2-0)`. Word 1 is ISP/TSP (depth/culling/zwrite) and carries
+no UV bits -- `kmGenerateStripHead17`'s unconditional `| 0x20000` sits in word 1's reserved range,
+so it is *not* a UV flip, despite the bit position matching if you read the wrong word.
+
+### Two gaps this turned up, both real and both measured
+
+* **`TEXA` = animated textures, unsupported here.** `FUN_8c0c098c` is its handler: name, then a u16
+  frame count, then that many entries, resolved with type mask **6** instead of 1 -- a different
+  resource class. This port treats the name as an ordinary PVR. Evidence it matters, and how small
+  the blast radius is: across a whole level load there is exactly **one** texture lookup failure,
+  `[tex] AHF entry not found: HEADHUNTER\TEXTURE\wateranim1.PVR` -- an animated water texture. So
+  ordinary texture assignment resolves 100%, and TEXA is the only hole.
+* **`FILT`/`BILI` are parsed as zero-payload skips and drop their meaning.** `FUN_8c0b8e80` reads
+  one of two tags and returns **4** for the second, which `FUN_8c0b935c` ORs into the surface flag
+  word (`*puVar4 |= uVar1`) -- i.e. a real per-surface filtering flag. `pvr_texture.c` instead
+  applies `GL_LINEAR_MIPMAP_LINEAR`/`GL_LINEAR` to every texture unconditionally.
+
+### Still open, and NOT guessed
+
+**UV clamp/flip (TSP bits 18-15) has no ROM source yet.** It matters: measured over
+JACKHALFACTION.AOB's 3344 UVs, **2.1% of U and 2.2% of V fall outside [0,1]** (U spans
+-0.845..3.027, V -0.863..1.189), so wrap-vs-clamp is visibly different on real geometry.
+`pvr_texture.c` currently sets `GL_REPEAT` for all model textures -- which is a guess, not a
+finding. The polygon header is assembled by game code, not by the SDK (`kmStartStrip` merely copies
+a finished 32/64-byte header into the store queue, and has no direct callers in the decompile), so
+locating the builder is the next step rather than picking a value.

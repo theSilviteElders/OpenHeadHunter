@@ -97,9 +97,13 @@ static int asw_take_texa(const uint8_t *data, int offset, int end, AOBModel *mod
         if (si >= 0 && si < AOB_MAX_SURFACES) {
             model->surf_texa[si] = ai;
             const char *t = aob_texa_current(anim, 0);
-            if (t && model->surf_texture[si][0] == '\0') {
-                strncpy(model->surf_texture[si], t, 63);
-                model->surf_texture[si][63] = '\0';
+            /* Same layer split as TEXT: after ENVM/ENVS this names the
+             * reflection map, not the skin. */
+            char *dst = model->surf_env_mode[si] ? model->surf_env_texture[si]
+                                                 : model->surf_texture[si];
+            if (t && dst[0] == '\0') {
+                strncpy(dst, t, 63);
+                dst[63] = '\0';
             }
         }
     }
@@ -118,6 +122,23 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
         case TAG_FILT: case TAG_BILI:
             continue;
 
+        case TAG_ENVM:
+        case TAG_ENVS: {
+            /* One payload byte: reflection strength. Opens the surface's
+             * second texture layer. */
+            uint8_t strength = 0;
+            if (!buf_read(&strength, 1, 1, data, &offset, end)) goto done;
+            int si = model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) {
+                model->surf_env_mode[si] = (tag == TAG_ENVS) ? 2 : 1;
+                model->surf_env_strength[si] = strength;
+            }
+            model->env_mode = (tag == TAG_ENVS) ? 2 : 1;
+            if (strength > model->env_strength_max)
+                model->env_strength_max = strength;
+            continue;
+        }
+
         case TAG_TEXT: {
             uint16_t len = 0;
             if (!buf_read(&len, 2, 1, data, &offset, end)) goto done;
@@ -126,8 +147,13 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
                 int copy = len;
                 if (copy > 63) copy = 63;
                 if (offset + copy <= end) {
-                    memcpy(model->surf_texture[si], data + offset, copy);
-                    model->surf_texture[si][copy] = '\0';
+                    /* After ENVM/ENVS this is the reflection layer, not the
+                     * skin -- see surf_env_mode[] in aob_loader.h. */
+                    char *dst = model->surf_env_mode[si]
+                              ? model->surf_env_texture[si]
+                              : model->surf_texture[si];
+                    memcpy(dst, data + offset, copy);
+                    dst[copy] = '\0';
                 }
             }
             offset += len;
@@ -399,6 +425,23 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             break;
         }
 
+        case TAG_ENVM:
+        case TAG_ENVS: {
+            /* One payload byte: reflection strength. Opens the surface's
+             * second texture layer. */
+            uint8_t strength = 0;
+            if (!buf_read(&strength, 1, 1, data, &offset, end)) break;
+            int si = model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) {
+                model->surf_env_mode[si] = (tag == TAG_ENVS) ? 2 : 1;
+                model->surf_env_strength[si] = strength;
+            }
+            model->env_mode = (tag == TAG_ENVS) ? 2 : 1;
+            if (strength > model->env_strength_max)
+                model->env_strength_max = strength;
+            break;
+        }
+
         case TAG_TEXT: {
             uint16_t len = 0;
             if (!buf_read(&len, 2, 1, data, &offset, end)) break;
@@ -407,8 +450,13 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                 int copy = len;
                 if (copy > 63) copy = 63;
                 if (offset + copy <= end) {
-                    memcpy(model->surf_texture[si], data + offset, copy);
-                    model->surf_texture[si][copy] = '\0';
+                    /* After ENVM/ENVS this is the reflection layer, not the
+                     * skin -- see surf_env_mode[] in aob_loader.h. */
+                    char *dst = model->surf_env_mode[si]
+                              ? model->surf_env_texture[si]
+                              : model->surf_texture[si];
+                    memcpy(dst, data + offset, copy);
+                    dst[copy] = '\0';
                 }
             }
             offset += len;

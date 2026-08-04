@@ -7753,3 +7753,69 @@ diff of the beach scene changes 51 pixels, and they are Jack, not the sea.
 - **Get the rate from the ROM too.** One entry per frame was the obvious guess and it happens to be
   right, but `FUN_8c0eab7e` says so outright — and reading it also explained the trailing u16 that
   the format alone left as an unexplained constant 0.
+
+---
+
+## (90) ENVM/ENVS are environment mapping — and half of every env-mapped model wore the wrong skin
+
+The pair (89) left open, same 15-entry table, entries 2 and 3. Payload is **one byte**: the
+reflection strength.
+
+### Two texture layers per surface
+
+`FUN_8c0b935c` cases 2/3 set `local_24 = 1`, which redirects every later `TEXT`/`TEXA` in the same
+`SURS` from surface record slot **6** to slot **7**. They also save the flag word, reset it to `3`
+(re-applying `ADDI`), and at `SURE` pack both sets into one u16: `flags = (second << 7) | first`.
+So the `TEXT` *before* the tag is the skin, the one *after* is the reflection map, each with its own
+`FILT`/`BILI`/`ADDI`. `BIKEJACK.AOB` reads exactly that way:
+
+```
+SLEN SIND ADDI FILT BILI TEXT('herobike_main') | ENVS(25) | FILT BILI TEXT('environ') SURE
+```
+
+Two more bits fall out of the same tail: `if (flags & 0x10) flags |= 0x40`, and its layer-2 twin
+`if (flags & 0x800) flags |= 0x2000` — **`ADDI` implies `NFOG`**, for both layers.
+
+### The render side
+
+`FUN_8c0c3fa4` runs a **second full pass over the object** when `obj+0x88 != 0`, drawing only
+surfaces whose slot 7 is non-zero and using `flags >> 7`:
+
+- vertex colour `= (obj[0x89] << 24) | 0xffffff` — the strength byte **is the pass's alpha**;
+- `FUN_8c0c7aa0(dst, obj+0x60, obj+0x42)` transforms each normal by the 4×4 matrix at `0x8c26f2a0`
+  (row-vector, same convention as everything else here), and `FUN_8c0c7bd4`/`FUN_8c0c7ea4` build a
+  fresh UV table **and a rebuilt SIND stream** from it — the env pass cannot reuse the model's own
+  `UVVE`, so it renumbers the corners;
+- **ENVM** loads a matrix and passes `-(cam[0x94] × 360/π)`, i.e. the reflection is offset by the
+  **camera yaw** — a world-locked sphere map. **ENVS** gets the *position* array (`obj+0x50`)
+  instead, so it is view-dependent. The UV maths ends in `× 1/360 + 0.5`, so the intermediate is in
+  degrees.
+
+### It was silently ruining textures
+
+`src/` handled **neither** tag; `aob_viewer` had `ENVM` but not `ENVS` (and no layer split). So the
+second `TEXT` simply overwrote the first, and every env-mapped surface was painted with its
+reflection map.
+
+Measured structurally — `aob_viewer --export-split`, before vs after, over 40 distinct env-mapped
+models: **635 surfaces, 297 env-mapped, 292 with the wrong base texture.** `environ` instead of
+`Mine`, `herobike_main`, `glass`, `herobike_details`. On the bike alone, 11 surfaces.
+
+### Implemented
+
+Parse side in both parsers: `surf_env_mode`/`surf_env_strength`/`surf_env_texture`/`surf_env_vram`
+per surface, plus `env_mode`/`env_strength_max` mirroring `obj+0x88`/`obj+0x89`; `ENVS` added to
+`aob_viewer`'s known-tag list (it was missing outright); `env_texture`/`env_mode`/`env_strength`
+added to the `--export-split` manifest so the two parsers stay diffable. The reflection texture is
+loaded, but **the second pass is not implemented** — no reflection is drawn yet. Fixing the base
+texture was the visible half, and it is done.
+
+### Lesson
+
+- **My first corpus number was from the wrong instrument.** I counted the layer structure with a
+  regex sweep for 4-character tag-shaped byte sequences and got "462 surfaces carry both layers,
+  710 carry only one". Re-measuring with an actual structural parser gave 297 of 297 carrying both
+  — the regex had been finding tag-shaped bytes inside `SIND`/`POIN` payloads and splitting the
+  `SURS` groups at nonsense boundaries. A regex over a binary format is a hypothesis generator, not
+  a measurement; the number that goes in the write-up has to come from something that actually
+  parses. I had already written 462 into a header comment before catching it.

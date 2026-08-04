@@ -64,6 +64,10 @@
 
 // Texture atlas (used in IND\x04 geometry blocks)
 #define TAG_TEXA ASW_TAG('T','E','X','A')
+/* Environment mapping, one payload byte (the reflection strength). Opens the
+ * surface's second texture layer -- see surf_env_mode[] in aob_loader.h. */
+#define TAG_ENVM ASW_TAG('E','N','V','M')
+#define TAG_ENVS ASW_TAG('E','N','V','S')
 
 // IND\x04 container (4th byte = 0x04)
 #define TAG_IND4 ASW_TAG('I','N','D',0x04)

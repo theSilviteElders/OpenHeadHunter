@@ -74,7 +74,11 @@ static const char *KNOWN_TAGS[] = {
     /* Collision hull sub-format */
     "COLS","NODE","VERT","FACE","COLE","COLO",
     /* Particle-effect emitter sub-format */
-    "PSYS","PPAR","POBJ","PSYE","ENVM",
+    /* ENVS was missing: it is ENVM's sibling (entries 2 and 3 of the same
+     * SURF sub-tag table, identical 1-byte payload), and without it here the
+     * 122 ENVS surfaces in the corpus fell through to the fallback scanner
+     * and their reflection texture overwrote their skin. */
+    "PSYS","PPAR","POBJ","PSYE","ENVM","ENVS",
     /* EOF / credits block */
     "USRN","EOF_",
     NULL
@@ -628,11 +632,11 @@ static void parse_tagstream(aob_model_t *model,
             uint16_t n = r16(data, pos + 4);
             if (cur_surf) {
                 size_t copy = (n < AOB_NAME_LEN - 1) ? n : AOB_NAME_LEN - 1;
-                memcpy(cur_surf->texture, data + pos + 6, copy);
-                cur_surf->texture[copy] = '\0';
-                /* Strip null */
-                for (size_t i = 0; i < copy; i++)
-                    if (cur_surf->texture[i] == '\0') break;
+                /* After ENVM/ENVS this names the reflection map, not the skin. */
+                char *dst = cur_surf->env_mode ? cur_surf->env_texture
+                                               : cur_surf->texture;
+                memcpy(dst, data + pos + 6, copy);
+                dst[copy] = '\0';
             }
             pos += 6 + n;
 
@@ -1031,8 +1035,18 @@ static void parse_tagstream(aob_model_t *model,
             uint16_t n = r16(data, pos + 4);
             pos += 6 + n;
 
-        /* ── ENVM ── environment-map flag, 1 byte (mirrors ALPA's shape). */
-        } else if (tag_eq(tag, "ENVM")) {
+        /* ── ENVM / ENVS ── environment mapping, one payload byte (the
+         * reflection strength). ENVS was missing here entirely. The tag opens
+         * the surface's SECOND texture layer: the ROM's SURF reader
+         * (FUN_8c0b935c cases 2/3) sets a flag that redirects every later
+         * TEXT/TEXA in the same SURS from surface record slot 6 to slot 7,
+         * and packs the second layer's own FILT/ADDI flags into the same u16
+         * as `(second << 7) | first`. */
+        } else if (tag_eq(tag, "ENVM") || tag_eq(tag, "ENVS")) {
+            if (cur_surf) {
+                cur_surf->env_mode = tag_eq(tag, "ENVS") ? 2 : 1;
+                if (pos + 5 <= file_len) cur_surf->env_strength = data[pos + 4];
+            }
             pos += 5;
 
         /* ── USRC / USRN ── credits-block name tags (u16 len + string),

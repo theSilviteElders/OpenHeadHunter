@@ -340,6 +340,35 @@ typedef struct {
     AOBTexAnim texa_anims[AOB_MAX_TEXA_ANIMS];
     int        surf_texa[AOB_MAX_SURFACES];   /* index into texa_anims, -1 = none */
 
+    /* ENVM/ENVS environment mapping -- entries 2 and 3 of the same SURF
+     * sub-tag table. A surface carrying one of these has TWO texture layers:
+     * the TEXT/TEXA *before* the tag is the base skin, the one *after* it is
+     * the reflection map. The ROM keeps them in two slots of the 16-byte
+     * surface record (`record[6]` and `record[7]`) and packs two independent
+     * flag sets into one u16 (`flags = (second << 7) | first`).
+     *
+     * Getting this wrong is not cosmetic: with no ENVM handling at all, the
+     * second TEXT simply overwrites the first, so an env-mapped surface gets
+     * painted with its reflection map. Measured structurally (aob_viewer
+     * --export-split, before vs after, over 40 distinct env-mapped models):
+     * 635 surfaces, 297 of them env-mapped, and **292 had the wrong base
+     * texture** -- `environ` instead of `Mine`, `herobike_main`, `glass` and
+     * the rest. Nearly half of every env-mapped model was wearing its own
+     * reflection map.
+     *
+     * Mode: 0 = none, 1 = ENVM, 2 = ENVS. Strength is the single byte that
+     * follows the tag; the ROM shifts it into the env pass's vertex-colour
+     * alpha (`obj[0x89] << 24 | 0xffffff`), and the artists set it in rough
+     * 10% steps of 255 (25/38/50/63/76/101/127 dominate the corpus). */
+    uint8_t  surf_env_mode[AOB_MAX_SURFACES];
+    uint8_t  surf_env_strength[AOB_MAX_SURFACES];
+    char     surf_env_texture[AOB_MAX_SURFACES][64];
+    uint32_t surf_env_vram[AOB_MAX_SURFACES];
+    /* Mirrors the ROM's obj+0x88 / obj+0x89: the object-wide env mode and the
+     * maximum strength over its surfaces. */
+    uint8_t  env_mode;
+    uint8_t  env_strength_max;
+
     uint32_t vert_argb[AOB_MAX_VERTICES]; /* per-vertex baked ARGB (0 = unset, use surf_argb) */
 } AOBModel;
 

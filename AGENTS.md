@@ -204,9 +204,35 @@ without the pass changes 8357/3327/1951/3895 pixels at yaw 0/90/180/270, and the
 difference shows reflection streaks on the frame edges and lens rims **in a different pattern at
 every angle**, which is what an environment map does and a static overlay cannot.
 
-**ENVS (mode 2) is still not drawn**: its generator `FUN_8c0c7ea4` transforms the vertex *position*
-by the same matrix, scales by 1/2000 and mixes in a per-corner term indexed by the SIND triple's
-third u16 — a world-space projection, not a sphere map, and not pinned down well enough to build.
+**ENVS (mode 2), implemented** (2026-08-04, `todo.md` (93)) — the "still not drawn" note that used
+to be here is retracted. Its generator `FUN_8c0c7ea4` is far simpler than the sphere map:
+
+```
+p = positions[sind[0] >> 4]  transformed by the matrix at 0x8c26f2a0, TRANSLATION INCLUDED
+n = normals[sind[2] >> 2]    same matrix, rotation only (FUN_8c0c7aa0)
+u = p.x * 0.0005 + n.x * 0.23
+v = p.z * 0.0005 + n.z * 0.23
+```
+
+A planar projection onto the view-space XZ plane, tiling once every 2000 units, perturbed by the
+normal. Both constants are literals in the function (`0x3a03126f`, `0x3e6b851f`). `u` and `v` take
+the **same** component of position and normal (x with x, z with z) — `y` is never read.
+
+Two details fix the reading. The translation terms are fetched as `A[3]`/`A[11]`, which is the
+port's own 3×4 row-major convention, so no transpose question arises. And the only difference
+between the modes is at the *setup* site: for ENVM the caller runs the matrix through
+`FUN_8c0110c0`, which is three stores (`m[3] = m[7] = m[11] = 0`), and for ENVS it does not — a
+sphere map must not translate, a planar projection must. The matrix space is view space: ENVM
+indexes `FUN_8c0c3fa4`'s `param3`, which is handed straight to `FUN_8c010614`, the producer of the
+screen-space vertices at `0x8c25f3a0`; ENVS's table (`param1+0x184`) feeds the same buffer via
+`FUN_8c0105ac`.
+
+Not yet confirmed on a clean image: `BIKEJACK.AOB` is the only model in the corpus carrying ENVS,
+and it renders as a pile of see-through sheets through the game's loader (correct list assignment —
+see the `ADDI` note below — but the port's translucent contexts disable depth writes, where the
+PowerVR2 sorts translucent polygons per pixel). The pass fires and its output is angle-dependent
+(132010/194495/125044/195393 pixels changed at yaw 0/90/180/270 on `--surf 0`), but that is weaker
+evidence than ENVM and TEXA have.
 
 **Watch out for the two parse loops**: `aob_loader.c` has both `parse_surf_subtags()` and a second
 top-level tag switch. The latter already had an `ENVM` case that consumed the byte and threw the
@@ -215,6 +241,24 @@ value away, which is why adding the handler to only one loop left `env_mode` at 
 Blending, decoded: opaque = One/Zero; translucent = Src Alpha / Inv Src Alpha; `ADDI` = Src Alpha /
 One. `ListType` = `texdesc[4]*4 + texdesc[5]*2` → Opaque / Translucent / Punch Through, i.e. the
 port's "choose the context from the PVR pixel format" rule was already ROM-correct.
+
+**`ADDI` does two independent things, and reading only one of them is a trap** (2026-08-04,
+`todo.md` (93)). Besides selecting `DstAlphaInstr = One` via TSP bit 28 (`~flags & 0x10`), it also
+forces the surface into the **translucent list** even when its texture is opaque. That second effect
+is *not* in the TSP-word block — it is in a guard six instructions earlier, at
+`0x8c0c4520`–`0x8c0c4556`, which takes the opaque branch only when all three of these hold:
+
+```
+param4 == 0xff                              (a per-object alpha; not modelled in the port)
+(surface_flags & 0x10) == 0                 (ADDI -- `tst #16,r0 ; bf` at 0x8c0c4532)
+obj[0x98] == 0 || obj[0x98][0xdc] == 0      (unidentified)
+```
+
+A change removing the port's ADDI-promotes-to-translucent rule was tried and reverted: 89 of 312
+surfaces across 39 models in `RACE.AHF` + `HERO.AHF` change list under it, including the `Halo2`/
+`Halo3` glow surfaces on BIKEJACK's lights and every muzzle flash on all four JACK models. Note the
+trap in the evidence: the wrong version made `BIKEJACK.AOB` look *better* on screen. The corpus
+count is what caught it.
 
 Implemented as `surf_additive[]` in **both** parsers (see `src/aob_loader.h` for the full
 derivation). Note the null result: all 14 additive surfaces in `JACKHALFACTION.AOB` are muzzle
@@ -417,8 +461,13 @@ Verified by independent computation, not by looking at the render: a throwaway P
 ```
 ./aob_preview <ARCHIVE.AHF> <ENTRY.AOB> <out-prefix>
     --frames N  --every N  --spin DEG  --yaw DEG  --pitch DEG  --dist F
-    --size W H  --only NAME  --show-fx  --no-env  --skinned
+    --size W H  --only NAME  --surf N  --show-fx  --no-env  --skinned
 ```
+
+`--only NAME` filters by **node** name and a node routinely owns several surfaces (BIKEJACK's
+`bike_body` owns seven), so use `--surf N` when you need one material on its own. On load it prints
+every surface with its node, texture, index/strip counts and `alpha=`/`add=`/`filt=` flags, plus any
+TEXA animation and ENVM/ENVS layer — that dump is what makes corpus counts a one-liner.
 
 Built on `src/aob_loader.c` + `sdk/impl/kamui2.c`, **not** on `aob_viewer`. The viewer has its own
 independent parser and renderer and answers "what is in the file"; this answers "what does the game
@@ -435,6 +484,12 @@ case, so texture animations were attached only on the `asw_loader.c` inline-mesh
 40 distinct TEXA-bearing models: **0 of 40 got an animation before, 40 of 40 (53 animations) after**.
 `ROCKET.AOB` goes from 1 bound texture to 33. **If you add a SURF sub-tag handler, add it to BOTH
 loops in `aob_loader.c`** — this is the second feature that shipped with only one of them.
+
+**A bug in the tool itself**, found in (93): it never called `kmySetRenderContext()`. The renderers
+take whatever context is active as their opaque list (`base_ctx = kmyGetRenderContext()`), so every
+opaque surface landed in the driver's start-up context and was never flushed. It looked fine only
+because `ADDI` had been pushing most surfaces into the translucent list. It now sets
+`HH_CTX_OPAQUE0` exactly as `game_main.c` does before drawing a scene.
 
 ### 27 Dispatch Tags (FUN_8c0bdd40, used by Backdrop `.ABD` files — see above)
 

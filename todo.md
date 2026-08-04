@@ -7301,3 +7301,68 @@ that would handle them: LGLI (empty in 10335/10443, which killed a wrong index s
 `.ASW` (0/91, which closed this), and the OBLI value distributions themselves (which showed the
 parse was right because every value was a round artist number). The corpus answers "does this ever
 happen" far more cheaply than the disassembly answers "what would happen if it did".
+
+---
+
+## (84) The runtime light array is fed by CHARACTERS, not by the level — the last "gap" was a false premise
+
+(75) recorded, and (77)-(83) kept repeating, one outstanding item: *"how parsed lights become live
+ones is untraced"* — the assumption being that the `.ASW`'s parsed LGTS records must at some point be
+copied into the runtime array at `0x8c233ff8`. **They are not, and there is no such path.**
+
+Tracing the array's only writers:
+
+```c
+FUN_8c0559ae(ptr)   /* register: slot n gets 0x8c233eb8[n] = ptr, then n++ */
+FUN_8c055b78(ptr, h)/* same, into the pair's second field, and rec+0x54 = 1 */
+FUN_8c055e24        /* remove + compact */
+FUN_8c055c38        /* per-frame update over all DAT_8c14b0a8 entries */
+```
+
+and `FUN_8c055b78`'s only caller:
+
+```c
+void FUN_8c0fa8ac(int obj, u32 light_handle, int slot)
+{
+    idx = FUN_8c055b78(obj + (slot == 1 ? 0x1f8 : 0x1c8), light_handle);
+    *(int *)(obj + 0xe0 + slot*4) = idx * 0x7c + 0x8c233ff8;  /* keep the record */
+    *(float *)(that + 0x40) = 0.0f;                            /* intensity starts off */
+}
+```
+
+whose callers are all **character init functions** (`FUN_8c05ef98`, `FUN_8c06205c`, `FUN_8c065d74`,
+`FUN_8c069f84`, `FUN_8c06cf3c`), passing a light resolved by name through the object-type cache —
+`FUN_8c0a1914("Jack_", "JackFireLight")`. The first argument is a **position** inside the owning
+object (`obj+0x1c8` / `obj+0x1f8`), which is what the 8-byte entries at `0x8c233eb8` hold.
+
+So `0x8c233ff8` is the **dynamic, object-attached** light pool: muzzle flashes, effects, lights that
+follow something and start at zero intensity. Nothing static ever enters it.
+
+### The chain was already complete
+
+Part 3 listed the gather's three candidate sources and they turn out to be three genuinely separate
+pipelines, not one pipeline with a missing link:
+
+| source | how it gets there |
+|---|---|
+| `obj+0xf8` — the object's own light | cross-faded from its assigned light, (75) |
+| cell statics — `cell+0x18`/`+0x1c` | `.ASW` LGTS -> tagged object list -> BSPG cell, (77) |
+| `0x8c233ff8` — dynamic lights | character init -> `FUN_8c0fa8ac` -> `FUN_8c055b78`, this entry |
+
+The `.ASW` lights reach the gather through the **cell**, which (77) already established. There was
+never a second route for them to take.
+
+### The lesson
+
+This item survived nine follow-up entries because it was phrased as a task ("trace how X becomes Y")
+rather than as a question ("does X become Y at all?"). A task presupposes its own answer; every time
+I re-read the open list I re-read the presupposition with it and never tested it. The check that
+dissolved it — list the array's writers, look at their callers — took two greps.
+
+**An open item should be written as a question. If it is written as a task, the first thing to
+verify is that the task exists.**
+
+That closes the lighting chain end to end. What the port does not implement is now a clean list of
+*absences* rather than unknowns: dynamic object-attached lights (no muzzle flashes), the occlusion
+query, and the BSPT/BSPG cell association (every level light is a candidate instead, kept honest by
+the attenuation filter).

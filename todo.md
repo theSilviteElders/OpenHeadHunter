@@ -7231,3 +7231,47 @@ where the sun's tint previously flattened everything to one hue. Frame brightnes
 
 `frame[0x138]`, the global weight, is not yet traced; it scales all lights equally so it cannot
 change relative hue, only overall saturation of the accumulator.
+
+---
+
+## (82) `frame[0x138]` is `1 / sum(scalars)` — the accumulation is a weighted MEAN, and the port already had it right for the wrong reason
+
+(81) left the global accumulator weight untraced and noted it "scales all lights equally so it cannot
+change relative hue". True, but it is worth more than that. At `0x8c0c777c`:
+
+```
+frame[0x138] = 0.0                          ; fldi0 at 0x8c0c7752
+for n in 0..count:                          ; loop to 0x8c0c77a8
+    frame[0x138] += scalars[n]              ; fadd, from frame+0x18c
+if (frame[0x138] > 1e-4f)                   ; fcmp/gt against the literal at 0x8c0c77d4
+    frame[0x138] = 1.0f / frame[0x138]      ; fldi1 ; fdiv
+else
+    goto 0x8c0c790c                         ; skip the colour accumulation entirely
+```
+
+So the weight is exactly **`1 / sum(scalars)`**, and `acc += colour[n] * scalars[n] * weight` is a
+**weighted mean** of the lights' colours, not a sum. The two published vec4s therefore hold a
+normalised hue, with the leading `1.0` untouched.
+
+### This corrects (81)'s own porting note
+
+(81) shipped the port dividing by the weight sum and justified it as a deliberate divergence: *"the
+ROM's accumulator is unnormalised and feeds a different consumer, whereas here it multiplies a
+colour the max factor has already scaled"*. The reasoning was sound and the premise was false — the
+ROM normalises, by exactly the same quantity. The code was right; the comment explaining it was
+wrong, which is the more insidious of the two.
+
+I reached the correct implementation by arguing from what the output had to be (a unit-magnitude
+hue, or brightness counts twice). That is the same shape of argument (78) used to justify the
+0.5/0.5 scales, which (79) then disproved. It happened to land right this time. **An argument from
+required output range is a hypothesis whether or not it turns out correct — the fact that it was
+correct here does not retroactively make it a derivation.**
+
+### And it settles (71)'s null result for good
+
+The `else` branch skips the accumulation outright, leaving both vec4s at the `(1.0, 0, 0, 0)` they
+were initialised to at `0x8c0c7710`. (71) observed exactly that and recorded the block as a
+constant. It is the documented behaviour of the no-lights path — the third and last consequence of
+that one session's habit of reading buffers instead of code.
+
+Port updated: comment corrected, and the epsilon aligned to the ROM's `1e-4` (it had been `1e-6`).

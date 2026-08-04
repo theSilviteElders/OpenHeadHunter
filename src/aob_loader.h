@@ -364,6 +364,11 @@ typedef struct {
     uint8_t  surf_env_strength[AOB_MAX_SURFACES];
     char     surf_env_texture[AOB_MAX_SURFACES][64];
     uint32_t surf_env_vram[AOB_MAX_SURFACES];
+    /* The reflection layer's OWN filter/additive flags. The ROM keeps them in
+     * the high half of the same u16 and the env pass reads `flags >> 7`, so
+     * they are genuinely independent of the base layer's. */
+    uint8_t  surf_env_filter[AOB_MAX_SURFACES];
+    uint8_t  surf_env_additive[AOB_MAX_SURFACES];
     /* Mirrors the ROM's obj+0x88 / obj+0x89: the object-wide env mode and the
      * maximum strength over its surfaces. */
     uint8_t  env_mode;
@@ -378,6 +383,12 @@ int  aob_load(const char *path, AOBModel *model);
 /* The texture a surface shows this frame: its TEXA animation's current frame
  * when it has one, otherwise the plain per-surface texture. */
 uint32_t aob_surf_vram_now(const AOBModel *model, int si);
+
+/* The ENVM reflection pass -- a second draw over the same geometry with
+ * generated sphere-map UVs. Called at the end of aob_render_with_matrix();
+ * no-ops unless the model actually carries ENVM surfaces. See its definition
+ * in aob_loader.c for the ROM derivation. */
+void aob_render_env_pass(const AOBModel *model, const float *m, int skinned);
 
 /* Apply a 3x4 bone/node matrix to a bind-pose point, ROW-VECTOR: v' = v x M,
  * translation at m[3]/m[7]/m[11]. Shared by every skinned draw path

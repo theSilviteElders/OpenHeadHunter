@@ -7819,3 +7819,84 @@ texture was the visible half, and it is done.
   `SURS` groups at nonsense boundaries. A regex over a binary format is a hypothesis generator, not
   a measurement; the number that goes in the write-up has to come from something that actually
   parses. I had already written 462 into a header comment before catching it.
+
+---
+
+## (91) The ENVM reflection pass, implemented
+
+(90) closed the format and fixed the base texture but left the second pass unbuilt. It is built now,
+for ENVM only.
+
+### The UV formula, transcribed from FUN_8c0c7bd4
+
+Working in view space, per vertex:
+
+```
+n   = normal transformed by the matrix at 0x8c26f2a0
+e   = the vertex's view-space position, which the ROM reconstructs from the screen
+      vertex it already has:  w = 1/vbuf[3],
+      e.x = (vbuf[1] - cx) * w / (sx * F),   e.y = (cy - vbuf[2]) * w / (sy * F),
+      e.z = w
+n.z -= 1.1 ; normalize(n)
+d   = -(n . e)
+r   = e + 2*d*n ; normalize(r)
+u   = 0.5 + r.x*0.5 + yaw/pi
+v   = 0.5 - r.y*0.5
+```
+
+`cx`/`cy`/`sx`/`sy`/`F` are the projection globals at `0x8c23fcdc/e0/e4/e8/b0` — the same ones the
+Backdrop pass uses, which is a pleasant cross-check on both. The `yaw/pi` comes from the ROM passing
+`-(cam[0x94] * 360/pi)` and multiplying by `1/360`, so **a half turn of the camera scrolls the
+reflection by one full texture width**, which is what makes it world-locked.
+
+Note what the ROM does *not* do: no sphere-map denominator `m = 2*sqrt(rx² + ry² + (rz+1)²)`. It
+normalises `r` and takes x,y directly — the cheap approximation. That is what is reproduced.
+
+### Implemented
+
+`aob_render_env_pass()` in `aob_loader.c`, called at the end of `aob_render_with_matrix()`,
+`aob_render_skinned()` and (working tree only) `obj_render_opaque_skinned()`. Vertex colour is white
+with the strength byte as alpha, drawn into `HH_CTX_TRANS0` with the reflection layer's own
+`FILT`/`ADDI` — which meant splitting those two per layer in the parser as well, since the ROM keeps
+them in the high half of the same u16.
+
+The pass mirrors whichever transform the base pass used, because a reflection computed on the bind
+pose of a posed model is worse than none. The two paths share the rotation indexing (0,4,8 / 1,5,9 /
+2,6,10) and differ only in where the translation lives — `m[12..14]` for the 4x4 column-major static
+path, `m[3]/m[7]/m[11]` for the 3x4 row-major skinned one — so a single `skinned` flag covers both.
+The view basis is rebuilt from the camera's own right/up/forward rather than taken from a view
+matrix, so it cannot pick up a row-vs-column convention error on the way in.
+
+### A second parse loop nobody had told me about
+
+The pass drew nothing at first: `env_mode` was 0 on every model. `aob_loader.c` has **two** tag
+loops, and I had only added `ENVM`/`ENVS` to `parse_surf_subtags`. The other one already had an
+`ENVM` case — `offset += 1; break;` — which consumed the payload byte and discarded its value, with
+no `ENVS` case at all. That is why the tag never desynced anything and why nobody noticed it meant
+something. Both loops now share the handler, and their `FILT`/`ADDI` cases carry the same layer
+split (they were already commented "keep in sync with the other parse path", which is what made this
+findable).
+
+### What is verified, and what is not
+
+- **Formula behaviour**, computed independently: a normal facing the camera samples the texture
+  centre (0.500, 0.500); pointing right/left gives u = 0.998/0.002; up/down gives v = 0.002/0.998;
+  a 180-degree camera turn scrolls exactly one texture width. That is what a sphere map has to do.
+- **Pipeline, live**: Jack parses with two ENVM surfaces (`DesertEagle01` at strength 45,
+  `Jack_environ` at 38) — the same two the independent `aob_viewer` parser reports — both reflection
+  textures load, and the pass submits ~52 strips per model draw.
+- **Not confirmed on screen.** In the gas-station level Jack is a few pixels tall and his sunglasses
+  are sub-pixel; an on/off diff changes 1 pixel by 2 luma levels. The port has no view that shows an
+  env-mapped surface large enough to judge. Same wall as (89)'s TEXA playback, same reason.
+
+ENVS (mode 2) is still not drawn. Its generator `FUN_8c0c7ea4` transforms the vertex *position* by
+the same matrix, scales by 1/2000 and mixes in a per-corner term indexed by the SIND triple's third
+u16 — a world-space projection, not a sphere map. Implementing it on a partial reading would put a
+wrong reflection on 122 surfaces instead of none.
+
+### Lesson
+
+- **"I added the handler" is not "the handler runs."** I added `ENVM`/`ENVS` to one of two parse
+  loops, watched the build go green, and only found out it never fired because I had a live counter
+  in the render path. The counter that says "this code executed on real data" is worth more than
+  re-reading the diff — and the fastest way to that counter was a temporary probe, not reasoning.

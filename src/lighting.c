@@ -253,12 +253,18 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
         sum[2] += tint[k][2] * w;
         wsum   += w;
     }
-    /* The ROM keeps the accumulator unnormalised because it feeds a separate
-     * consumer. Here it multiplies an 8-bit colour that the `max` factor has
-     * already scaled, so it has to be a hue with unit magnitude or the two
-     * terms would multiply brightness in twice. */
+    /* Normalised, and this is ROM too (todo.md (82)) -- an earlier version of
+     * this comment claimed the ROM left the accumulator unnormalised and that
+     * dividing here was the port's own call. It is not. The global weight
+     * `frame[0x138]` the loop above multiplies by is built at 0x8c0c777c as
+     *     frame[0x138] = 0; for n: frame[0x138] += scalars[n];
+     *     if (frame[0x138] > 1e-4f) frame[0x138] = 1.0f / frame[0x138];
+     *     else                      skip the whole colour accumulation
+     * i.e. exactly `1 / sum(scalars)`, making the accumulation a weighted
+     * MEAN. The early-out is also why (71) saw the published block sitting at
+     * its initial `(1,0,0,0)`: with no lights, nothing is ever summed in. */
     float tr = 1.0f, tg = 1.0f, tb = 1.0f;
-    if (wsum > 1e-6f) {
+    if (wsum > 1e-4f) {
         tr = sum[0] / wsum; tg = sum[1] / wsum; tb = sum[2] / wsum;
         /* Lights whose colour never got a COLO sub-tag parse as black. Treating
          * that as "no tint" keeps them lighting rather than erasing geometry. */

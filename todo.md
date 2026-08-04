@@ -6851,3 +6851,103 @@ two implementations, with the growth path exercised 55 times.
 The port still only *applies* the first sun, as before -- it now has 55 real lights per level and no
 renderer that consumes them. Wiring them requires the cell association (`obj+0x1ac`), still the one
 unknown left in the chain.
+
+---
+
+## (77) `obj+0x1ac` SOLVED: the cell is a BSPG leaf, reached by a BSPT tree descent — the lighting chain is closed
+
+The last unknown from (75)/(76). Not found by grepping `+0x1ac` (every hit in the decompiled corpus
+belongs to a different struct — the first five candidates all also write `+0x168`..`+0x174`, which
+would sit *inside* the proven light record at `+0xf8`, so they were ruled out on a field whose
+meaning was already established). Found instead by attacking from the **other end**: what *fills* a
+cell?
+
+### The cell record: 36 bytes, built by the BSPG tag
+
+`FUN_8c0bbaa0` (`.ASW` tag `BSPG`) allocates `_DAT_8c2e3510` records of **`0x24` bytes** at
+`DAT_8c152514`. Its fields, read straight off the allocation loop:
+
+| off | meaning |
+|-----|---------|
+| `+0x00` | u16 visited flag (init 0; `FUN_8c012060` sets 1 on entry, 0 on exit) |
+| `+0x02` / `+0x08` | u16 count / pointer array of objects, **plus one duplicate sentinel entry** |
+| `+0x04` / `+0x0c` | u16 count / array of **portals** |
+| `+0x10` | array of u16 neighbour-cell indices |
+| `+0x18` / `+0x1c` | **static lights**: pointer array / u16 count |
+| `+0x1e` / `+0x20` | u16 count / array of `0x8c2c1928 + i*0x5c` records |
+
+`+0x18`/`+0x1c` are exactly the two fields `FUN_8c0c7216` reads out of `obj+0x1ac` — the array and
+the count it bounds at 32 with `ERROR : More then 32 statics lights in a cell.` That is the match.
+
+`FUN_8c012060` confirms the rest of the shape independently: it is a **portal traversal**, walking
+`+0x04` portals through `+0x0c` geometry into `+0x10` neighbours, using `+0x00` as the recursion
+guard. The "cell" is a room in a portal-rendered world, not an abstract grid.
+
+### How an object finds its cell
+
+`FUN_8c1157e4` (only caller `FUN_8c0f1cc8`):
+
+```c
+obj[0x1ac] = FUN_8c012024(m[0x0c], m[0x1c] + DAT_8c115848, m[0x2c]);
+```
+
+The three floats are `+0x0c`/`+0x1c`/`+0x2c` of a **4x4 matrix** — stride 0x10, i.e. the translation
+column — so it is the object's world position, raised by a constant Y offset.
+
+`FUN_8c012024` is a plain **BSP descent**. Nodes are `0x18` bytes at `DAT_8c152510`: four floats
+(plane), then `+0x10`/`+0x12` front/back child indices, then `+0x14`. It loops while `*(int*)(node
++0x10) != 0` (both child indices zero == leaf), signs the plane against the point, and at the leaf
+returns `node[0x14]`.
+
+`FUN_8c0bc1ac` (`.ASW` tag `BSPT`) builds that tree and **names `+0x14` for us**:
+
+```c
+DAT_8c152510 = alloc(_DAT_8c2e3512 * 0x18);
+for (i ...) {
+    read(node + i*0x18, 5, 4);                    /* 4 plane floats + the 2 packed u16 children */
+    read(&cell_index, 1, 2);
+    *(uint*)(node + i*0x18 + 0x14) = cell_index * 0x24 + DAT_8c152514;   /* -> the BSPG cell */
+}
+```
+
+So the on-disk node is 22 bytes (20 + a u16 cell index) expanded to 24 in memory, with the index
+resolved to a pointer at load time. **`BSPT` is the locator tree, `BSPG` is the cell table** — the
+two adjacent `.ASW` tags whose difference was never pinned down.
+
+Full chain, end to end: object position -> `FUN_8c012024` BSP descent (`BSPT`) -> leaf -> cell record
+(`BSPG`) -> `obj+0x1ac` -> `cell+0x18`/`+0x1c` static lights -> gather `FUN_8c0c7216` (cap 4) ->
+attenuation `FUN_8c0c6b28` -> `ftrv` kernel `FUN_8c01047c` -> per-vertex colour.
+
+**Method note.** Both dead ends and the win came from the same rule: anchor on a field whose meaning
+is already proven. `+0x1ac` alone matched five unrelated structs; `+0x18` *and* `+0x1c` *and* a 32
+bound matched exactly one allocation in the binary. When a single offset is ambiguous, search for the
+**co-occurrence of two of them**.
+
+### Correction to (71)'s null result: colour B *is* read, and so is colour A
+
+(71) recorded "colour B (`rec+0x2c`) is gathered every frame and never read". That is **wrong**, and
+it was wrong because it was established by grepping frame offsets rather than reading the hot path.
+Disassembling the gather's per-light loop (`0x8c0c7628`..`0x8c0c76b8`) shows both colours consumed,
+back to back, into two separate output arrays:
+
+```
+0x8c0c7628  fldi0 fr3            ; 0.0
+0x8c0c762a  fmov  @r2,fr2        ; scalar[n]  (intensity * attenuation)
+0x8c0c762c  fcmp/gt fr3,fr2      ; T = scalar[n] > 0.0
+0x8c0c762e  bf    0x8c0c76c4     ; <= 0 -> skip this light entirely
+0x8c0c7642  mov r14,r12 ; add #44   ; rec+0x2c = colour B -> stack[0x19c + n*12]  (x3, * fr15)
+0x8c0c7680  mov r14,r12 ; add #32   ; rec+0x20 = colour A -> stack[0x1cc + n*12]  (x3, * fr15)
+0x8c0c76b8  mov.l r14,@r3          ; the light record pointer -> stack[0x17c + n*4]
+```
+
+So the model is **two-colour**, not one: every accepted light contributes an A triple and a B triple,
+both scaled by the same `fr15`. `fr15` is the occlusion factor — `fldi1 fr15` (1.0) at `0x8c0c753a`,
+overwritten by `fmov fr0,fr15` at `0x8c0c75aa` with the return of the visibility call, exactly the
+occlusion query (71) already described. The `fcmp/gt` against zero is a **filter**, not a colour
+branch: a light whose scalar has attenuated to zero is dropped and never occupies one of the four
+slots. Ghidra rendered this whole region as an if/else picking one colour or the other; that reading
+does not survive the disassembly.
+
+I first mis-read it the same way Ghidra did, and only the `bf` target — which lands on the loop
+counter increment, not on a second colour block — settled it. **A branch whose "else" turns out to be
+the loop epilogue is a filter, not a choice.**

@@ -511,8 +511,12 @@ typedef enum {
 typedef struct {
     char    name[64];      // NAME
     int     type;          // AswLightType, from OMNI/SPOT/DIRE/SUN_
-    float   colour[3];     // header colour A  (record +0x20) -- the one the ROM uses
-    float   colour_b[3];   // header colour B  (record +0x2c) -- gathered, never read
+    // Both colours ARE consumed -- the gather scales each by the occlusion
+    // factor into its own output array (0x8c0c7642 reads +0x2c, 0x8c0c7680
+    // reads +0x20). Corrects an earlier note here claiming colour B was
+    // gathered but never read; see todo.md (77).
+    float   colour[3];     // header colour A  (record +0x20)
+    float   colour_b[3];   // header colour B  (record +0x2c)
     float   pos[3];        // POSI, or NOPO's second vec3
     float   dir[3];        // NOPO's first vec3; direction the light travels
     float   hotspot;       // HOTS

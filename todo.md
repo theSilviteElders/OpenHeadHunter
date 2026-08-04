@@ -7366,3 +7366,54 @@ That closes the lighting chain end to end. What the port does not implement is n
 *absences* rather than unknowns: dynamic object-attached lights (no muzzle flashes), the occlusion
 query, and the BSPT/BSPG cell association (every level light is a candidate instead, kept honest by
 the attenuation filter).
+
+---
+
+## (85) YUV422/VQ chroma FIXED — the chroma is planar across the codebook entry
+
+(56) localised this precisely (luma exact at +0.9997 correlation, chroma entirely uncorrelated) and
+then stalled, having ruled out all 24 permutations of the four byte roles *within a contiguous
+4-byte pair*. The answer was never a permutation of a pair. The real layout:
+
+```
+e[0]=Cb(top row)  e[1]=Y(0,0)  e[2]=Cb(bottom)  e[3]=Y(1,0)
+e[4]=Cr(top row)  e[5]=Y(0,1)  e[6]=Cr(bottom)  e[7]=Y(1,1)
+```
+
+A row's Cb and Cr sit **four bytes apart** — the chroma is stored planar across the entry (both Cb,
+then both Cr) while the luma stays row-major. The old code read Cb/Cr as adjacent (e0/e2 and e4/e6),
+which pairs the top row's Cb with the *bottom* row's Cb and calls it Cr.
+
+### Solved without a reference texture
+
+The Flycast dumps from (55) were in `/tmp` and are gone. Not needed: in a natural image the chroma
+planes are spatially smooth and a sky must be blue, which gives two criteria that need no external
+data. Over the 239 YUV422/VQ files, with the two axes measured **independently**:
+
+| axis | option | metric |
+|---|---|---|
+| luma | **row-major** (e1,e3,e5,e7) | mean horiz. Δ **3.60** |
+| | Morton (e1,e5,e3,e7) | 3.91 |
+| chroma | adjacent (e0/e2, e4/e6) | mean saturation 3.77 |
+| | **planar** (e0/e4, e2/e6) | **21.02** |
+
+The old chroma pairing averaged the colour almost to neutral — 3.77 out of 255 — which is exactly
+what the green/magenta striping was: no chroma left, just noise around grey.
+`BACKDROP_FACTORYAREA_1234.PVR` now decodes to blue sky, haze, palms and water.
+
+### Two near-misses, same root cause
+
+**I nearly committed a wrong fix.** The first hypothesis moved luma *and* chroma together (a full
+Morton reading). It made the backdrop look perfect, so I almost shipped it — on the evidence of one
+file. A 60-file sample said it lost 58/60. Coupling two independent variables and validating on a
+single sample cannot tell you which one you fixed.
+
+**Then I nearly discarded the right fix.** That 58/60 sample was filtered on `pixfmt == 0x02`, which
+is ARGB4444 — YUV422 is `0x03`. I had measured 60 files of the wrong format, in which YUV byte roles
+are meaningless, and read the noise as a refutation. The tell was there and I walked past it: the
+filter returned 3694 files where the note I was working from said 239. **When a count disagrees with
+what you expected, resolve that before trusting anything downstream of it** — 239 is exactly what the
+corrected filter returns.
+
+Both mistakes are the same one: not checking what was actually being measured. The first time the
+sample was too small to separate two variables; the second time it was the wrong population entirely.

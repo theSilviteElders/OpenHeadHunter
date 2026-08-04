@@ -4,6 +4,7 @@
 #include "kamui2.h"
 #include "object.h"
 #include "positional_audio.h"
+#include "lighting.h"
 #include <GL/gl.h>
 #include <math.h>
 #include <stdio.h>
@@ -2234,7 +2235,10 @@ void render_bspg_geometry(void)
 
     /* GL_LIGHTING is disabled after each deferred context flush.
        Re-enable it here so the H-key toggle applies to level geometry too. */
-    int use_gl_light = kmyGetLightingEnabled();
+    /* Our own model and the fixed-function GL light are mutually exclusive:
+     * GL_LIGHTING would modulate the colours we just computed, shading the
+     * result twice. Ours wins when the level actually has LGTS lights. */
+    int use_gl_light = kmyGetLightingEnabled() && !hh_lighting_active();
     if (use_gl_light) {
         glEnable(GL_LIGHTING);
         glEnable(GL_LIGHT0);
@@ -2256,6 +2260,30 @@ void render_bspg_geometry(void)
             float nlen = sqrtf(nx*nx + ny*ny + nz*nz);
             if (nlen > 1e-6f) { nx /= nlen; ny /= nlen; nz /= nlen; }
             glNormal3f(nx, ny, nz);
+
+            /* The level's real LGTS lights (src/lighting.c, the ROM's own
+             * model). This is where they matter most: a level is mostly BSPG
+             * geometry, and the 89 omni lights of E3_MALL_GARAGE only mean
+             * anything on a path that varies per POSITION -- the two fallbacks
+             * below vary only with the surface's facing, so a room full of
+             * point lights shaded identically everywhere.
+             *
+             * Per-vertex, not per-polygon: the whole point of omni lights is
+             * that a long floor slab is bright under a lamp and dark between
+             * two. The normal is the face normal, which is correct here --
+             * BSPG collision polys are flat by construction. */
+            if (hh_lighting_active()) {
+                float fn[3] = { nx, ny, nz };
+                glBegin(GL_TRIANGLE_FAN);
+                for (int vi = 0; vi < sp->vert_count; vi++) {
+                    const float *vp = sp->verts + vi * 3;
+                    uint32_t c = hh_light_vertex(0xFFB8BDC7u, vp, fn);
+                    glColor4ub((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 0xFF);
+                    glVertex3fv(vp);
+                }
+                glEnd();
+                continue;
+            }
 
             if (use_gl_light) {
                 /* GL lighting modulates glColor; use a neutral base */

@@ -1,5 +1,6 @@
 #include "aob_loader.h"
 #include "ahf_manager.h"
+#include "lighting.h"
 #include "kamui2.h"
 #include <GL/gl.h>
 #include <stdio.h>
@@ -1505,6 +1506,21 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                 else if (vi < AOB_MAX_VERTICES)
                     vcol = model->vert_argb[vi];
                 if (!vcol) vcol = surf_fallback;
+                /* The level's real LGTS lights, via the ROM's own shading model
+                 * (see lighting.h). The normal is rotated by the same matrix as
+                 * the position, minus the translation -- the engine skins NVER
+                 * with the identical routine it skins POIN with (todo.md (57)),
+                 * so they must travel together. */
+                if (hh_lighting_active() && vi < AOB_MAX_VERTICES) {
+                    const float *nrm = model->vert_normals[vi];
+                    float wn[3] = {
+                        m[0]*nrm[0] + m[4]*nrm[1] + m[8]*nrm[2],
+                        m[1]*nrm[0] + m[5]*nrm[1] + m[9]*nrm[2],
+                        m[2]*nrm[0] + m[6]*nrm[1] + m[10]*nrm[2],
+                    };
+                    float wp[3] = { tx, ty, tz };
+                    vcol = hh_light_vertex(vcol, wp, wn);
+                }
                 kmySubmitVertex(tx, ty, tz, u, v,
                     (vcol >> 16) & 0xFF, (vcol >> 8) & 0xFF, vcol & 0xFF, (vcol >> 24) & 0xFF);
                 submitted++;
@@ -1634,6 +1650,24 @@ void aob_render_skinned(const AOBModel *model)
                 else if (vi < AOB_MAX_VERTICES)
                     vcol2 = model->vert_argb[vi];
                 if (!vcol2) vcol2 = surf_fallback2;
+                /* Same lighting as the rigid path, with the vertex's OWN bone
+                 * matrix (`bm`) rotating the normal -- the engine skins the
+                 * normal array with the same per-vertex LINK runs as the
+                 * positions, so using the surface matrix here would light a
+                 * posed limb by its bind-pose facing. */
+                if (hh_lighting_active() && vi < AOB_MAX_VERTICES) {
+                    const float *nrm2 = model->vert_normals[vi];
+                    /* Rotation indices must match aob_xform_point's exactly
+                     * (m[0],m[4],m[8] / ...), NOT the transpose -- getting this
+                     * backwards is the bug that once laid Jack on his side. */
+                    float wn2[3] = {
+                        bm[0]*nrm2[0] + bm[4]*nrm2[1] + bm[8]*nrm2[2],
+                        bm[1]*nrm2[0] + bm[5]*nrm2[1] + bm[9]*nrm2[2],
+                        bm[2]*nrm2[0] + bm[6]*nrm2[1] + bm[10]*nrm2[2],
+                    };
+                    float wp2[3] = { tx, ty, tz };
+                    vcol2 = hh_light_vertex(vcol2, wp2, wn2);
+                }
                 kmySubmitVertex(tx, ty, tz, u, v,
                     (vcol2 >> 16) & 0xFF, (vcol2 >> 8) & 0xFF, vcol2 & 0xFF, (vcol2 >> 24) & 0xFF);
                 submitted++;

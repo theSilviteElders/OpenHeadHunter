@@ -1,0 +1,62 @@
+/* lighting.h -- the Dreamcast ROM's per-vertex lighting model, ported.
+ *
+ * Ground truth chain (todo.md (69)-(77), memory project_aob_lighting):
+ *
+ *   object world position
+ *     -> FUN_8c012024   BSP descent over the .ASW `BSPT` tree
+ *     -> leaf           -> a 36-byte `BSPG` cell record
+ *     -> obj+0x1ac      the cell pointer
+ *     -> cell+0x18/+0x1c  the cell's static lights (count bounded at 32)
+ *     -> FUN_8c0c7216   gather: attenuate, drop non-positive, cap at 4
+ *     -> FUN_8c0c6b28   per-light attenuation, returns a scalar AND a scaled dir
+ *     -> FUN_8c01047c   one ftrv: d[k] = dot(N, L[k]) + I[k], factor = max(d, floor)
+ *
+ * What is ported here and what is not:
+ *
+ *  - PORTED, ROM-exact: the attenuation kernel's four light types and its three
+ *    radii, the `scalar > 0` filter, the four-light cap, and the `max` reduction
+ *    (the engine takes the MAXIMUM over lights, never a sum -- see (72)).
+ *
+ *  - NOT ported: the cell association itself. The port has no BSPT/BSPG runtime,
+ *    so every light in `g_asw_lights` is a candidate for every vertex. That is a
+ *    superset of what the ROM would consider, and it is safe *because* of the
+ *    filter above: a light whose attenuation has reached zero contributes
+ *    nothing and never occupies one of the four slots. It costs speed, not
+ *    correctness -- with one exception, that two cells the ROM would keep apart
+ *    can now compete for the same four slots.
+ *
+ *  - NOT ported: the two colour triples. The gather scales BOTH `rec+0x20`
+ *    (colour A) and `rec+0x2c` (colour B) by the occlusion factor into two
+ *    separate output arrays (todo.md (77)), but the ftrv kernel takes only
+ *    directions and scalars -- where those two arrays are consumed is untraced.
+ *    Here colour A is used as a straight tint, which is the conventional
+ *    reading and visibly right, but it is NOT ground truth.
+ *
+ *  - NOT ported: the occlusion query (`fr15`, default 1.0) and the light
+ *    cross-fade of FUN_8c0c7054.
+ */
+#ifndef HH_LIGHTING_H
+#define HH_LIGHTING_H
+
+#include <stdint.h>
+
+/* Lighting master switch. Off leaves every vertex colour untouched, which is
+ * the pre-(77) behaviour. Toggled at runtime; see game_main.c. */
+extern int g_lighting_enabled;
+
+/* Apply the ROM's lighting model to one vertex colour.
+ *
+ * `argb` is the vertex's own colour (from SIND's argb index or the surface
+ * fallback), `wp` its world position and `wn` its world-space normal. Returns
+ * the lit colour; alpha is passed through untouched.
+ *
+ * A zero-length normal (an object with no NVER block) returns `argb` unchanged
+ * rather than inventing a facing -- the ROM has real normals for everything it
+ * lights this way, and guessing one here would tint geometry by distance alone. */
+uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3]);
+
+/* True when the level actually has lights to apply. Callers use this to skip
+ * the per-vertex work entirely on unlit content (the AHF browser scene). */
+int hh_lighting_active(void);
+
+#endif /* HH_LIGHTING_H */

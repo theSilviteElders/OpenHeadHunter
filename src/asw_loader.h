@@ -176,6 +176,23 @@ typedef struct {
 // Dispatch table for 27 BSPG sub-object types (indexed by case 0..0x1a)
 extern const uint32_t bspg_sub_tags[27];
 
+/* One SURS surface inside a sub-object: a triangle-strip run list plus the
+ * SIND corner stream and the texture name.
+ *
+ * SIND is the same triple stream the AOB parser uses -- each strip corner is
+ * an independent (vertex_idx, uv_idx, argb_idx) u16 triple, hence 6 bytes per
+ * entry (see AGENTS.md's SIND invariant). SLEN gives one byte per strip.
+ * TEXT is a u16-length-prefixed texture name. */
+#define BSPG_MAX_SURS   16
+#define BSPG_MAX_SLEN   256
+typedef struct {
+    char      texture[64];
+    int       n_strips;
+    uint8_t   strip_lens[BSPG_MAX_SLEN];
+    int       n_corners;
+    uint16_t *sind;        /* n_corners * 3 */
+} BSPGSurface;
+
 // Per-sub-object data from the 27-entry FUN_8c0bdd40 dispatch
 typedef struct {
     // NAME (case 0)
@@ -244,8 +261,14 @@ typedef struct {
     uint16_t   surf_count;
     uint8_t   *surf_data;
 
-    // SURS (case 20) — surface sub-data counter
-    int        surs_count;
+    // SURS (case 20) — surface sub-data. Each SURS opens an inline
+    // SLEN/SIND/FILT/BILI/TEXT/NFOG/SURE stream (byte-exact formats confirmed
+    // against real .abd files, see the case-20 handler). These used to be
+    // parsed-and-discarded; they are kept now so Backdrop geometry can be
+    // drawn (todo.md (87)).
+    int          surs_count;
+    int          n_surfaces;
+    BSPGSurface  surfaces[BSPG_MAX_SURS];
 
     // COLA (case 25) — internal counter
     int        terminated; // true when OBJE (case 24) is hit

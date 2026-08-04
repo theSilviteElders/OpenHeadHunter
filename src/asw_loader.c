@@ -1212,16 +1212,37 @@ int bspg_parse_subobj_stream(const uint8_t *data, int size, int *offset,
             // now (not yet stored/rendered), matching this function's
             // existing "known but not consumed" pattern for UVAN/MIXS.
             out->surs_count++;
+            {
+            BSPGSurface *sf = (out->n_surfaces < BSPG_MAX_SURS)
+                            ? &out->surfaces[out->n_surfaces++] : NULL;
             while (*offset + 4 <= size) {
                 uint32_t sub = read_tag(data, offset);
                 if (sub == TAG_SLEN) {
                     uint16_t n = read_u16(data, offset, size);
+                    if (sf && *offset + n <= size) {
+                        int keep = n < BSPG_MAX_SLEN ? n : BSPG_MAX_SLEN;
+                        memcpy(sf->strip_lens, data + *offset, (size_t)keep);
+                        sf->n_strips = keep;
+                    }
                     *offset += n;
                 } else if (sub == TAG_SIND) {
                     uint16_t n = read_u16(data, offset, size);
+                    if (sf && n > 0 && *offset + (int)n * 6 <= size) {
+                        sf->sind = (uint16_t *)malloc((size_t)n * 3 * 2);
+                        if (sf->sind) {
+                            memcpy(sf->sind, data + *offset, (size_t)n * 6);
+                            sf->n_corners = n;
+                        }
+                    }
                     *offset += (int)n * 6;
                 } else if (sub == TAG_TEXT) {
                     uint16_t n = read_u16(data, offset, size);
+                    if (sf && *offset + n <= size) {
+                        int keep = n < (int)sizeof(sf->texture) - 1
+                                 ? n : (int)sizeof(sf->texture) - 1;
+                        memcpy(sf->texture, data + *offset, (size_t)keep);
+                        sf->texture[keep] = 0;
+                    }
                     *offset += n;
                 } else if (sub == TAG_FILT || sub == TAG_BILI ||
                            sub == TAG_NFOG || sub == TAG_SURE ||
@@ -1238,6 +1259,7 @@ int bspg_parse_subobj_stream(const uint8_t *data, int size, int *offset,
                     break;
                 }
                 if (*offset > size) { *offset = size; break; }
+            }
             }
             break;
 
@@ -1290,6 +1312,11 @@ void bspg_subobj_free(BSPGSubObject *so)
 {
     free(so->name_data);   so->name_data = NULL;
     free(so->obli_data);   so->obli_data = NULL;
+    for (int q = 0; q < so->n_surfaces; q++) {
+        free(so->surfaces[q].sind);
+        so->surfaces[q].sind = NULL;
+    }
+    so->n_surfaces = 0;
     free(so->link_data);   so->link_data = NULL;
     free(so->uvve_data);   so->uvve_data = NULL;
     free(so->argb_data);   so->argb_data = NULL;

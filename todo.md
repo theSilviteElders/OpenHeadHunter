@@ -7463,3 +7463,50 @@ back to exactly (43,39,35).
 whether the suspect pixel equals *the background at that position* before theorising about tints.
 And read the name of the hook you are attaching to: "post" was the entire answer, available before
 any of the debugging.
+
+---
+
+## (87) Backdrop geometry: SIND/SLEN/TEXT now stored — and the panorama turns out to be FLAT
+
+(86) drew the sky gradient and named the blocker: `bspg_parse_subobj_stream()` consumed the SURS
+sub-stream without keeping it. That is fixed — `BSPGSurface` now holds each surface's strip-length
+list, its SIND corner stream and its texture name, and `bspg_subobj_free()` releases them.
+
+Everything needed to draw is present and correct:
+
+```
+[bd] Backdrop_Beacharea poin=26 uvve=42 surfaces=3
+[bd]   surf0 strips=3 corners=14 tex='Backdrop_Beacharea1234'
+[bd]   surf1 strips=3 corners=14 tex='Backdrop_Beacharea5678'
+[bd]   surf2 strips=3 corners=14 tex='Backdrop_Beacharea9101112'
+[bd]   UV[0..2] = (0.002 0.002) (0.002 0.495) (0.495 0.002)
+[bd]   tex load 'HEADHUNTER\TEXTURE\Backdrop_Beacharea1234.PVR' -> 8192000
+[bd]   slen = 6 4 4 ; sind[0..2] v=15,2,16
+```
+
+Three surfaces, 6+4+4 = 14 corners each, sane UVs, and the textures load — and they are exactly the
+three YUV422/VQ files (85) fixed, which until that commit decoded to green-magenta stripes.
+
+### Why the geometry still is not drawn
+
+The POIN bounding box answers it:
+
+```
+POIN bbox min=(-1536, -95, 0)  max=(1536, 161, 0)
+BACK    =    3072.0   161.4   -94.6
+```
+
+**Every vertex is at z = 0.** The panorama is a flat quad strip, not a cylinder, and `BACK` is
+literally its extent: width 3072, top 161.4, bottom -94.6. So the "2D sky/billboard" in the format
+notes is precise — it is a 2D object that something has to place, wrap or billboard at runtime.
+
+A first attempt drew it translated to the camera, which puts a z=0 plane exactly at the eye: in or
+behind the near plane, hence invisible. **That attempt has been reverted rather than committed.** A
+renderer that draws nothing is worse than no renderer: it looks wired up, and the next person to
+touch it starts from a false premise about what has been verified.
+
+What is missing is not geometry or textures but the **placement rule** — how the engine maps this
+flat strip onto the view. That needs the Backdrop draw path in the ROM (`FUN_8c0b9a24` is the
+loader; its renderer is not yet identified), not more guessing about cylinders.
+
+Kept: the parser change, which is verified by the dump above and is a prerequisite either way.

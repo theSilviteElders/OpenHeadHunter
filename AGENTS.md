@@ -87,6 +87,64 @@ which is why `FUN_8c0c3fa4` can read the word unshifted in the normal case.
 the obvious semantic guess ... but this is a guess, not disassembly-confirmed"). It is entry 14,
 its handler is `flags |= 0x40`, and bit 6 lands on fog control. The guess was right.
 
+### `TEXA` is a texture ANIMATION (2026-08-04, `todo.md` (89))
+
+Entry 6 of the same table, and the last SURF sub-tag whose *meaning* was open. Its handler is
+`FUN_8c0c098c(file, prefix, slot, 0)` — index 5 (`TEXT`) is `FUN_8c0c073c(file, prefix, slot)`
+writing the **same slot**, so TEXA is the animated alternative to TEXT, not a separate table. On
+disk:
+
+```
+u16 len ; char name[len]                     -- the animation's own name
+u16 frame_count
+frame_count x { u16 len ; char texname[len] }
+u16 seq_len
+u8  flag                                     -- 0 = timed, 1 = index-selected
+seq_len x u16                                -- the playlist: seq[t] = frame index
+u16                                          -- the initial sequence cursor
+```
+
+The ROM's own "already loaded, skip it" branch confirms the trailer independently: it skips
+`frame_count` length-prefixed names, reads `seq_len` and the flag, then skips `(seq_len + 1) * 2`
+bytes. **Verified byte-exact on 786 of 786 blocks in 342 real `.AOB`/`.ASW` files** — every block
+lands on a valid tag, no sequence index is ever out of range, and the trailing u16 is 0 every time.
+
+**Rate**: `FUN_8c0eab7e`, the per-frame stepper in `FUN_8c04dc12`'s call list, sets a record's
+cursor to `global_frame_counter % seq_len` (counter `_DAT_8c14a218`, modulo `FUN_8c123c94`) — one
+sequence entry per rendered frame, looping. It also supports a finite play count at `record+0x12`
+(-1 = forever, N = play N more times, then park on the last entry), but the SURF reader passes
+`param_4 = 0`, the branch that never writes that field, so surface animations always loop.
+
+Real data reads exactly as you would expect: `wateranim1` = 4 frames, 30-entry sequence holding
+each for 5 ticks then ping-ponging; `Day_water` = 15 frames, 2 ticks each; `InvItems` = flag 1, 67
+icon frames, a 117-entry sequence mapping inventory item IDs to icons.
+
+**This retired a real bug, not just a blank.** All four copies in this repo (three in `src/`, one in
+`aob_viewer`) read TEXA as a "texture-name atlas" and guessed at where the block ends. The two
+guesses were different, so they were measured separately against the true format:
+
+- The `src/` scavenger (walk null-terminated strings, stop on a tag-lookalike): **242 of 786 blocks
+  ended at the wrong offset** — `ROCKET.AOB` 466 bytes past, `EQUIPPEDWEAPON.AOB` 285 short — and
+  **625 of 786 picked the animation's own name as the surface texture**, a name that is never a
+  texture. The second one is user-visible in the game's own log as
+  `[tex] AHF entry not found: HEADHUNTER\TEXTURE\wateranim1.PVR`, which the fix removes (the
+  surface now gets `wateranim3`, the frame `seq[0]` actually names).
+- `aob_viewer`'s variant (read length prefixes, guess "4-byte padding after the first entry" — that
+  padding is the frame count): **786 of 786 wrong**, but the offsets are usually off by only a few
+  bytes and its outer "scan for the next known tag" loop re-syncs. Measured null result:
+  `--export-split` over **40 distinct TEXA-bearing models produces byte-identical output before and
+  after**. The viewer fix is reader correctness, not a change in what it parses.
+
+Implemented as `aob_parse_texa()`/`aob_texa_current()`/`aob_surf_vram_now()` in `aob_loader.c`,
+`asw_take_texa()` in `asw_loader.c`, and the same exact consume in `aob_viewer`'s parser.
+Playback uses `kmyGetFrameCount() % seq_len`, matching the ROM. Storage caps come from measured
+corpus maxima; the parse always consumes the whole block regardless of what is stored.
+
+`ENVM`/`ENVS` (entries 2 and 3) remain the open pair: their handler sets `model+0x88` to 1 or 2,
+reads a byte whose maximum it keeps at `model+0x89`, and shifts the surface's texture slot by one
+(so an env-mapped surface has **two** texture slots), but what the renderer does with that is not
+yet traced.
+
 Blending, decoded: opaque = One/Zero; translucent = Src Alpha / Inv Src Alpha; `ADDI` = Src Alpha /
 One. `ListType` = `texdesc[4]*4 + texdesc[5]*2` → Opaque / Translucent / Punch Through, i.e. the
 port's "choose the context from the PVR pixel format" rule was already ROM-correct.

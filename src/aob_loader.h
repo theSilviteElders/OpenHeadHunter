@@ -14,6 +14,29 @@
  * the draw sites must use the per-surface fallback colour instead. */
 #define AOB_ARGB_NONE 0xFFFFu
 #define AOB_MAX_SURFACES 64
+
+/* TEXA texture animations. Caps sized from the real corpus, not guessed:
+ * across 786 blocks in 342 files the maxima are 67 frames, a 1385-entry
+ * sequence and 50 blocks in one file, with the longest name 29 characters.
+ * Frames are covered outright; a longer sequence or a later block is
+ * truncated on STORAGE only -- aob_parse_texa() always consumes the whole
+ * block, which is what keeps the tag stream in sync. */
+#define AOB_MAX_TEXA_ANIMS  12
+#define AOB_MAX_TEXA_FRAMES 72
+#define AOB_MAX_TEXA_SEQ    256
+
+typedef struct {
+    char     name[64];                        /* the animation's own name */
+    int      frame_count;
+    char     frames[AOB_MAX_TEXA_FRAMES][64]; /* one texture name per frame */
+    uint32_t frame_vram[AOB_MAX_TEXA_FRAMES]; /* filled by aob_bind_textures() */
+    int      seq_len;
+    uint16_t seq[AOB_MAX_TEXA_SEQ];           /* playlist: seq[t] = frame index */
+    uint8_t  flag;                            /* 0 = timed, 1 = index-selected */
+} AOBTexAnim;
+
+int         aob_parse_texa(const uint8_t *data, int offset, int end, AOBTexAnim *out);
+const char *aob_texa_current(const AOBTexAnim *a, int tick);
 #define AOB_MAX_STRIPS   256
 #define AOB_MAX_TEXTURES 16
 /* Bumped 32 -> 256: a single complex multi-object file (e.g.
@@ -311,14 +334,21 @@ typedef struct {
 
     float bone_table[AOB_MAX_BONE_SLOTS][12];
 
-    int texa_count;
-    char texa_names[AOB_MAX_SURFACES][64];
+    /* TEXA texture animations. Attached per surface, exactly like TEXT --
+     * see aob_parse_texa() in aob_loader.c for the ROM derivation. */
+    int        texa_anim_count;
+    AOBTexAnim texa_anims[AOB_MAX_TEXA_ANIMS];
+    int        surf_texa[AOB_MAX_SURFACES];   /* index into texa_anims, -1 = none */
 
     uint32_t vert_argb[AOB_MAX_VERTICES]; /* per-vertex baked ARGB (0 = unset, use surf_argb) */
 } AOBModel;
 
 void aob_bone_table_sync(const AOBModel *model);
 int  aob_load(const char *path, AOBModel *model);
+
+/* The texture a surface shows this frame: its TEXA animation's current frame
+ * when it has one, otherwise the plain per-surface texture. */
+uint32_t aob_surf_vram_now(const AOBModel *model, int si);
 
 /* Apply a 3x4 bone/node matrix to a bind-pose point, ROW-VECTOR: v' = v x M,
  * translation at m[3]/m[7]/m[11]. Shared by every skinned draw path

@@ -74,6 +74,38 @@ static int find_mesh_subtag(const uint8_t *data, int offset, int total)
     return -1;
 }
 
+/* Read one TEXA block into the model and attach it to the open surface.
+ *
+ * Both inline-mesh parsers in this file used to scavenge null-terminated
+ * strings out of TEXA until something looked like a tag. `aob_parse_texa()`
+ * (aob_loader.c) reads the real format the ROM's FUN_8c0c098c defines; this
+ * wrapper is only the model-side bookkeeping, shared so the two call sites
+ * cannot drift apart. Returns the offset past the block, or -1.
+ *
+ * `offset` points just past the TEXA tag. */
+static int asw_take_texa(const uint8_t *data, int offset, int end, AOBModel *model)
+{
+    AOBTexAnim *anim = (model->texa_anim_count < AOB_MAX_TEXA_ANIMS)
+                     ? &model->texa_anims[model->texa_anim_count] : NULL;
+    int next = aob_parse_texa(data, offset, end, anim);
+    if (next < 0) return -1;
+    if (anim && anim->frame_count > 0) {
+        int ai = model->texa_anim_count++;
+        int si = (model->surf_fill_cursor >= 0 &&
+                  model->surf_fill_cursor < model->surface_count)
+                 ? model->surf_fill_cursor : model->surface_count - 1;
+        if (si >= 0 && si < AOB_MAX_SURFACES) {
+            model->surf_texa[si] = ai;
+            const char *t = aob_texa_current(anim, 0);
+            if (t && model->surf_texture[si][0] == '\0') {
+                strncpy(model->surf_texture[si], t, 63);
+                model->surf_texture[si][63] = '\0';
+            }
+        }
+    }
+    return next;
+}
+
 static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
 {
     while (offset + 4 <= end) {
@@ -217,30 +249,10 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
         }
 
         case TAG_TEXA: {
-            model->texa_count = 0;
-            offset += 2; // skip ambiguous count/field
-            while (offset < end && model->texa_count < AOB_MAX_SURFACES) {
-                uint32_t probe;
-                if (offset + 4 > end) break;
-                memcpy(&probe, data + offset, 4);
-                // Check if we've hit a known sub-tag
-                if (probe == TAG_FILT || probe == TAG_BILI ||
-                    probe == TAG_TEXT || probe == TAG_SLEN ||
-                    probe == TAG_SIND || probe == TAG_UVVE ||
-                    probe == TAG_ARGB || probe == TAG_POIN ||
-                    probe == TAG_SURS || probe == TAG_SURE ||
-                    probe == TAG_EEOF || probe == TAG_3DTM) {
-                    if (probe != TAG_TEXA) break;
-                }
-                int slen = (int)strnlen((const char *)data + offset, end - offset);
-                if (slen < 3) { offset++; continue; }
-                int copy = slen;
-                if (copy > 63) copy = 63;
-                memcpy(model->texa_names[model->texa_count], data + offset, copy);
-                model->texa_names[model->texa_count][copy] = '\0';
-                model->texa_count++;
-                offset += slen + 1;
-            }
+            /* Exact TEXA read -- see aob_parse_texa() in aob_loader.c. */
+            int next = asw_take_texa(data, offset, end, model);
+            if (next < 0) goto done;
+            offset = next;
             continue;
         }
 
@@ -576,29 +588,10 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             goto done;
 
         case TAG_TEXA: {
-            /* texture name atlas: u16 header + null-terminated strings */
-            model->texa_count = 0;
-            if (offset + 2 <= end) offset += 2;
-            while (offset < end && model->texa_count < AOB_MAX_SURFACES) {
-                uint32_t probe;
-                if (offset + 4 > end) break;
-                memcpy(&probe, data + offset, 4);
-                if (probe == TAG_FILT || probe == TAG_BILI ||
-                    probe == TAG_TEXT || probe == TAG_SLEN ||
-                    probe == TAG_SIND || probe == TAG_UVVE ||
-                    probe == TAG_ARGB || probe == TAG_POIN ||
-                    probe == TAG_SURS || probe == TAG_SURE ||
-                    probe == TAG_EEOF || probe == TAG_3DTM) {
-                    if (probe != TAG_TEXA) break;
-                }
-                int slen = (int)strnlen((const char *)data + offset, end - offset);
-                if (slen < 3) { offset++; continue; }
-                int copy = slen < 63 ? slen : 63;
-                memcpy(model->texa_names[model->texa_count], data + offset, copy);
-                model->texa_names[model->texa_count][copy] = '\0';
-                model->texa_count++;
-                offset += slen + 1;
-            }
+            /* Exact TEXA read -- see aob_parse_texa() in aob_loader.c. */
+            int next = asw_take_texa(data, offset, end, model);
+            if (next < 0) goto done;
+            offset = next;
             break;
         }
 
@@ -608,11 +601,6 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
     }
 
 done:
-    /* Apply TEXA atlas names to unnamed surfaces (assigned in order) */
-    for (int i = 0; i < model->surface_count && i < model->texa_count; i++) {
-        if (model->surf_texture[i][0] == '\0')
-            strncpy(model->surf_texture[i], model->texa_names[i], 63);
-    }
     if (model->vertex_count > 0 && model->index_count == 0) {
         for (int i = 0; i < model->vertex_count; i++)
             model->indices[model->index_count++] = i;

@@ -636,30 +636,52 @@ static void parse_tagstream(aob_model_t *model,
             }
             pos += 6 + n;
 
-        /* ── TEXA ── */
+        /* ── TEXA ── a texture ANIMATION.
+         *
+         * Exact format, from the ROM's own reader FUN_8c0c098c (see
+         * aob_parse_texa() in src/aob_loader.c for the full derivation):
+         *
+         *     u16 len; char name[len]                 -- the animation's name
+         *     u16 frame_count
+         *     frame_count x { u16 len; char texname[len] }
+         *     u16 seq_len; u8 flag; seq_len x u16     -- the playlist
+         *     u16                                     -- initial cursor, always 0
+         *
+         * The names collected here are still unused by the viewer; what
+         * matters is landing on the right byte afterwards. The previous
+         * version stopped on anything that looked like a tag and guessed at
+         * "4-byte padding after the first entry" -- that padding was the frame
+         * count. Measured against the real format, that class of guess ends
+         * the block at the wrong offset on 242 of the 786 TEXA blocks in the
+         * corpus, which silently shifts every tag after it. */
         } else if (tag_eq(tag, "TEXA")) {
             if (pos + 6 > file_len) break;
             size_t p2 = pos + 4;
             texa_count = 0;
-            /* Read names until we hit a known tag or run out */
-            while (p2 + 2 < file_len && texa_count < AOB_MAX_TEXA_NAMES) {
-                /* Peek: if next 4 bytes are a known tag, stop */
-                if (p2 + 4 <= file_len && is_known_tag(data + p2)) break;
-                uint16_t nlen = r16(data, p2); p2 += 2;
-                if (nlen == 0 || p2 + nlen > file_len) break;
-                size_t copy = (nlen < AOB_NAME_LEN) ? nlen : AOB_NAME_LEN - 1;
-                memcpy(texa_names[texa_count], data + p2, copy);
-                texa_names[texa_count][copy] = '\0';
-                texa_count++;
-                p2 += nlen;
-                /* 4-byte padding after first entry in some files */
-                if (texa_count == 1 && p2 + 4 <= file_len &&
-                    !is_known_tag(data + p2)) {
-                    /* skip padding if it doesn't look like a tag length */
-                    uint16_t peek = r16(data, p2);
-                    if (peek == 0 || peek > 128) p2 += 4;
+            uint16_t nlen = r16(data, p2); p2 += 2;
+            if (p2 + nlen > file_len) break;
+            p2 += nlen;                              /* animation name */
+            if (p2 + 2 > file_len) break;
+            uint16_t nframes = r16(data, p2); p2 += 2;
+            for (uint16_t f = 0; f < nframes; f++) {
+                if (p2 + 2 > file_len) { p2 = file_len; break; }
+                nlen = r16(data, p2); p2 += 2;
+                if (p2 + nlen > file_len) { p2 = file_len; break; }
+                if (texa_count < AOB_MAX_TEXA_NAMES) {
+                    size_t copy = (nlen < AOB_NAME_LEN) ? nlen : AOB_NAME_LEN - 1;
+                    memcpy(texa_names[texa_count], data + p2, copy);
+                    texa_names[texa_count][copy] = '\0';
+                    texa_count++;
                 }
+                p2 += nlen;
             }
+            if (p2 + 3 <= file_len) {
+                uint16_t seq_len = r16(data, p2); p2 += 2;
+                p2 += 1;                             /* flag */
+                p2 += (size_t)seq_len * 2;           /* the sequence */
+                p2 += 2;                             /* initial cursor */
+            }
+            if (p2 > file_len) p2 = file_len;
             pos = p2;
 
         /* ── SLEN ── strip count (u16) + count×u8 strip lengths */

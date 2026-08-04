@@ -7631,3 +7631,125 @@ has `SIND` count 48 and `POIN` count **26**.
   plausible in the first textured screenshot and I nearly moved on; it was in fact only the bottom
   quarter of a panel, with the sky part off-screen. Reconstructing the panorama separately is what
   turned "something is drawn" into "the right texels are in the right place".
+
+---
+
+## (89) TEXA is a texture ANIMATION — format closed, and it was silently corrupting the parse
+
+`TEXA` was one of the two SURF sub-tags whose *meaning* was never established (`ENVM`/`ENVS` is the
+other). AGENTS.md had the dispatch table — 15 entries at `0x8c13d6e8`, `TEXA` at index 6 — so the
+handler was directly reachable: `FUN_8c0b935c` case 6 calls `FUN_8c0c098c(file, prefix, slot, 0)`,
+where case 5 (`TEXT`) calls `FUN_8c0c073c(file, prefix, slot)` on the **same slot**. TEXA is the
+animated alternative to TEXT, not a separate table.
+
+### The format
+
+```
+u16 len ; char name[len]                     -- the animation's own name
+u16 frame_count
+frame_count x { u16 len ; char texname[len] }
+u16 seq_len
+u8  flag
+seq_len x u16                                -- the playlist: seq[t] = frame index
+u16                                          -- initial sequence cursor
+```
+
+The ROM's own "already loaded, skip it" branch proves the trailer's shape independently: it skips
+`frame_count` length-prefixed names, reads `seq_len` and the flag, then skips `(seq_len + 1) * 2`
+bytes — the sequence plus one more u16.
+
+`flag` picks what the record becomes: 0 → a timed animation, 1 → an index-selected set whose
+sequence maps an *external* index to a frame rather than a time step. Real data shows both without
+ambiguity: `wateranim1` has 4 frames and a 30-entry sequence holding each for 5 ticks and then
+ping-ponging (0,1,2,3,2,1); `InvItems` has flag 1, 67 icon frames and a 117-entry sequence mapping
+inventory item IDs to icons, with repeated 0s for "no icon".
+
+**Verified byte-exact on 786 of 786 blocks in 342 real `.AOB`/`.ASW` files**: every block lands on a
+valid 4-character tag, no sequence index is ever out of range, and the trailing u16 is 0 every
+single time.
+
+### The rate, also from the ROM
+
+`FUN_8c0eab7e` is the per-frame stepper — it is in `FUN_8c04dc12`'s per-frame call list. Its
+infinite-loop branch (`record+0x12 == -1`) is:
+
+```
+*(u16*)(rec + 0x16) = FUN_8c123c94(seq_len, *_DAT_8c14a218)     /* i.e. counter % seq_len */
+```
+
+`FUN_8c123c94` is the same modulo helper (89)'s sibling entry (88) identified for the Backdrop. So
+it is **one sequence entry per rendered frame**, driven by a global frame counter — and that also
+explains the block's trailing u16: it is the initial cursor, which is why it is 0 everywhere. The
+same function handles a finite play count (`N` = play N more times, then park on the last entry),
+but the SURF reader passes `param_4 = 0`, which takes the branch that never writes that field, so
+every surface animation loops.
+
+### What it was doing to the parse
+
+All four copies in this repo read TEXA as a "texture-name atlas" and guessed at where the block
+ends. The two guesses are different, so they were simulated against the real format **separately** —
+lumping them together would have attributed one's numbers to the other.
+
+The `src/` scavenger (two sites in `asw_loader.c`, one in `aob_loader.c`): skip two bytes, then walk
+null-terminated strings until something looks like a tag.
+
+- **242 of 786 blocks end at the wrong offset.** `ROCKET.AOB` runs 466 bytes *past* the block;
+  `EQUIPPEDWEAPON.AOB` stops 285 bytes *short*. Everything after that block is then read from the
+  wrong place.
+- **625 of 786 pick the wrong texture** — the first name collected is the *animation's* name, which
+  is never a texture.
+
+That second one shows up in the game's own log in one line. Before: `[tex] AHF entry not found:
+HEADHUNTER\TEXTURE\wateranim1.PVR`. After: nothing missing — the surface gets `wateranim3`, the
+real frame `seq[0]` names.
+
+`aob_viewer`'s variant reads the length prefixes but guesses "4-byte padding after the first entry"
+(that padding is the frame count). It is **wrong on all 786 blocks**, but usually by only a few
+bytes, and its outer "scan for the next known tag" loop re-syncs. Measured: `--export-split` over
+**40 distinct TEXA-bearing models is byte-identical before and after** across `manifest.json`,
+`positions.bin`, `surf_indices.bin`, `strip_lens.bin`, `uv.bin` and `colors.bin`. So the viewer
+change is reader correctness with **no observed change in parsed output** — a null result worth
+stating rather than leaving the reader to assume it mattered as much as the `src/` one.
+
+### Implemented
+
+`aob_parse_texa()` + `aob_texa_current()` in `aob_loader.c` (one exact reader, three call sites),
+`asw_take_texa()` as the shared model-side bookkeeping for `asw_loader.c`'s two sites, and the same
+exact consume in `aob_viewer`'s independent parser. Storage caps are sized from the corpus, not
+guessed (max 67 frames, 1385-entry sequence, 50 blocks in one file, longest name 29 chars); a
+longer sequence or a later block is truncated on **storage** only — the parse always consumes the
+whole block, which is the part that keeps the tag stream in sync.
+
+Playback is wired through `aob_surf_vram_now()` at all three draw sites, using
+`kmyGetFrameCount() % seq_len` exactly as the ROM does.
+
+### Honest state of the visual check
+
+The chain parse → texture load → per-frame selection is confirmed by expanding it: for
+`BEACHAREA`'s `Day_water` the surface cycles through 15 distinct texture handles, 2 frames each,
+and for `wateranim1` through 4 handles, 5 frames each, ping-ponging — which is the file's own
+sequence, arithmetic, not a guess.
+
+**It is not confirmed on screen.** In both test levels the TEXA surfaces sit on geometry the port
+does not currently draw: `E1_ANGELA_INDOOR`'s single water surface is not in view, and `BEACHAREA`
+renders essentially black because its inline level geometry is not rendered at all. That is the
+pre-existing gap noted elsewhere in this file, not something this change introduced — a two-frame
+diff of the beach scene changes 51 pixels, and they are Jack, not the sea.
+
+### Lessons
+
+- **A tag whose *meaning* is unknown is not the same as a tag that is handled.** TEXA had been in
+  every parser in this repo for months, in three separate hand-rolled versions, each with its own
+  guess about where the block ends. Nobody had asked the ROM what it was.
+- **Simulate the old heuristic against the new ground truth and count.** "This looks wrong" would
+  have justified the rewrite; "242 of 786 blocks end at the wrong offset, 625 pick a name that is
+  not a texture" says what was actually broken, and gave the one-line log check that confirms the
+  fix on real data.
+- **Two copies of "the same" wrong guess are two different bugs.** I first wrote up the 242/786
+  figure as if it covered `aob_viewer` too. It does not: the viewer's guess is a different one, and
+  measuring it separately gave 786/786 wrong offsets but **zero** change in parsed output over 40
+  models, because its outer loop re-syncs. Same tag, same misreading, opposite conclusions about
+  impact.
+- **Get the rate from the ROM too.** One entry per frame was the obvious guess and it happens to be
+  right, but `FUN_8c0eab7e` says so outright — and reading it also explained the trailing u16 that
+  the format alone left as an unexplained constant 0.

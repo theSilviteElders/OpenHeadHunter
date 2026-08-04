@@ -2,7 +2,9 @@
 #include "ahf_manager.h"
 #include "lighting.h"
 #include "kamui2.h"
+#include "camera.h"
 #include <GL/gl.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -444,8 +446,12 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             int si = (model->surf_fill_cursor >= 0 &&
                       model->surf_fill_cursor < model->surface_count)
                      ? model->surf_fill_cursor : model->surface_count - 1;
-            if (si >= 0 && si < AOB_MAX_SURFACES)
-                model->surf_additive[si] = 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) {
+                /* Same layer split as FILT: after ENVM/ENVS this belongs to
+                 * the reflection layer. */
+                if (model->surf_env_mode[si]) model->surf_env_additive[si] = 1;
+                else                          model->surf_additive[si] = 1;
+            }
             continue;
         }
 
@@ -866,8 +872,11 @@ int aob_load(const char *path, AOBModel *model)
                 int si = (model->surf_fill_cursor >= 0 &&
                           model->surf_fill_cursor < model->surface_count)
                          ? model->surf_fill_cursor : model->surface_count - 1;
-                if (si >= 0 && si < AOB_MAX_SURFACES)
-                    model->surf_filter[si] = (mode == TAG('B','I','L','I')) ? 1 : 0;
+                if (si >= 0 && si < AOB_MAX_SURFACES) {
+                    uint8_t bil = (mode == TAG('B','I','L','I')) ? 1 : 0;
+                    if (model->surf_env_mode[si]) model->surf_env_filter[si] = bil;
+                    else                          model->surf_filter[si] = bil;
+                }
             }
             break;
         }
@@ -877,8 +886,31 @@ int aob_load(const char *path, AOBModel *model)
             int si = (model->surf_fill_cursor >= 0 &&
                       model->surf_fill_cursor < model->surface_count)
                      ? model->surf_fill_cursor : model->surface_count - 1;
-            if (si >= 0 && si < AOB_MAX_SURFACES)
-                model->surf_additive[si] = 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) {
+                if (model->surf_env_mode[si]) model->surf_env_additive[si] = 1;
+                else                          model->surf_additive[si] = 1;
+            }
+            break;
+        }
+
+        case TAG('E','N','V','M'):
+        case TAG('E','N','V','S'): {
+            /* Keep in sync with the other parse path's ENVM/ENVS handler.
+             * One payload byte: the reflection strength. Opens the surface's
+             * second texture layer. */
+            uint8_t strength = 0;
+            if (buf_read(&strength, 1, 1, data, &offset, file_size)) {
+                int si = (model->surf_fill_cursor >= 0 &&
+                          model->surf_fill_cursor < model->surface_count)
+                         ? model->surf_fill_cursor : model->surface_count - 1;
+                if (si >= 0 && si < AOB_MAX_SURFACES) {
+                    model->surf_env_mode[si] = (tag == TAG('E','N','V','S')) ? 2 : 1;
+                    model->surf_env_strength[si] = strength;
+                }
+                model->env_mode = (tag == TAG('E','N','V','S')) ? 2 : 1;
+                if (strength > model->env_strength_max)
+                    model->env_strength_max = strength;
+            }
             break;
         }
 
@@ -1179,8 +1211,13 @@ int aob_load(const char *path, AOBModel *model)
                     int copy = len;
                     if (copy > 63) copy = 63;
                     if (offset + copy <= file_size) {
-                        memcpy(model->surf_texture[si], data + offset, copy);
-                        model->surf_texture[si][copy] = '\0';
+                        /* After ENVM/ENVS this is the reflection layer -- see
+                         * surf_env_mode[] in aob_loader.h. */
+                        char *dst = model->surf_env_mode[si]
+                                  ? model->surf_env_texture[si]
+                                  : model->surf_texture[si];
+                        memcpy(dst, data + offset, copy);
+                        dst[copy] = '\0';
                     }
                 }
                 offset += len;
@@ -1428,9 +1465,8 @@ int aob_load(const char *path, AOBModel *model)
             break;
         }
 
-        case TAG('E','N','V','M'):
-            offset += 1;
-            break;
+        /* The old ENVM case here consumed its byte and threw the value away,
+         * with no ENVS at all -- see the real handler earlier in this switch. */
 
         case TAG('E','O','F','_'):
             break;
@@ -1802,6 +1838,185 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
         }
     }
     kmySetRenderContext(base_ctx);
+
+    aob_render_env_pass(model, m, 0);
+}
+
+/* ---------------------------------------------------------------------------
+ * ENVM environment mapping -- the second pass
+ *
+ * Ground truth: FUN_8c0c3fa4 runs a second, complete pass over the object when
+ * obj+0x88 is non-zero, drawing only the surfaces whose second texture slot is
+ * filled and reading the second flag set (`flags >> 7`). Its vertex colour is
+ * `(obj[0x89] << 24) | 0xffffff` -- white, with the ENVM/ENVS strength byte as
+ * alpha. The UVs are generated, not read: the pass builds a fresh UV table and
+ * renumbers the strip corners, because the model's own UVVE belongs to the
+ * skin.
+ *
+ * The generator is FUN_8c0c7bd4, disassembled at 0x8c0c7bd4. Working in view
+ * space, per vertex:
+ *
+ *     n  = normal transformed by the matrix at 0x8c26f2a0
+ *     e  = the vertex's view-space position, which the ROM reconstructs from
+ *          the screen vertex it already has: w = 1/vbuf[3],
+ *          e.x = (vbuf[1] - cx) * w / (sx * F),  e.y = (cy - vbuf[2]) * w / (sy * F),
+ *          e.z = w   -- cx/cy/sx/sy/F are the projection globals at
+ *          0x8c23fcdc/e0/e4/e8/b0, the same ones the Backdrop uses
+ *     n.z -= 1.1 ; normalize(n)
+ *     d   = -(n . e)
+ *     r   = e + 2*d*n ; normalize(r)            -- the reflection vector
+ *     u   = 0.5 + r.x*0.5 + yaw/pi
+ *     v   = 0.5 - r.y*0.5
+ *
+ * i.e. a sphere map, scrolled horizontally by the camera yaw so the reflection
+ * stays world-locked. (The ROM passes `-(cam[0x94] * 360/pi)` and multiplies by
+ * 1/360, which is where `yaw/pi` comes from -- a half turn of the camera scrolls
+ * the map by one full texture width.) It skips the usual sphere-map denominator
+ * and just normalises r, which is the cheaper approximation; that is what is
+ * reproduced here.
+ *
+ * This port rebuilds the view basis from the camera itself (right/up/forward)
+ * rather than going through a view matrix, so it cannot pick up a
+ * row-vs-column convention error on the way in.
+ *
+ * ENVS (mode 2) is NOT drawn here. Its generator is a different function
+ * (FUN_8c0c7ea4): it transforms the vertex POSITION by the same matrix, scales
+ * by 1/2000 and mixes in a per-corner term indexed by the SIND triple's third
+ * u16 -- a world-space projection rather than a sphere map. That formula is not
+ * pinned down well enough to implement, and guessing it would put a wrong
+ * reflection on 122 surfaces rather than none. */
+void aob_render_env_pass(const AOBModel *model, const float *m, int skinned)
+{
+    if (model->env_mode == 0 || model->vertex_count == 0) return;
+
+    Camera *cam = camera_get_active();
+    if (!cam) return;
+
+    /* View basis, built from the camera directly. */
+    float fwd[3] = { cam->target[0] - cam->pos[0],
+                     cam->target[1] - cam->pos[1],
+                     cam->target[2] - cam->pos[2] };
+    float fl = sqrtf(fwd[0]*fwd[0] + fwd[1]*fwd[1] + fwd[2]*fwd[2]);
+    if (fl < 1e-6f) return;
+    fwd[0] /= fl; fwd[1] /= fl; fwd[2] /= fl;
+
+    float up[3] = { cam->up[0], cam->up[1], cam->up[2] };
+    /* right = up x fwd, then re-orthogonalise up so the basis is exact even
+     * when the camera's stored up drifts. */
+    float right[3] = { up[1]*fwd[2] - up[2]*fwd[1],
+                       up[2]*fwd[0] - up[0]*fwd[2],
+                       up[0]*fwd[1] - up[1]*fwd[0] };
+    float rl = sqrtf(right[0]*right[0] + right[1]*right[1] + right[2]*right[2]);
+    if (rl < 1e-6f) return;
+    right[0] /= rl; right[1] /= rl; right[2] /= rl;
+    up[0] = fwd[1]*right[2] - fwd[2]*right[1];
+    up[1] = fwd[2]*right[0] - fwd[0]*right[2];
+    up[2] = fwd[0]*right[1] - fwd[1]*right[0];
+
+    const float PI = 3.14159265358979f;
+    float yaw = atan2f(fwd[0], -fwd[2]);
+    float u_scroll = yaw / PI;
+
+    int base_ctx = kmyGetRenderContext();
+
+    for (int si = 0; si < model->surface_count; si++) {
+        if (!model->surf_visible[si]) continue;
+        if (model->surf_env_mode[si] != 1) continue;   /* ENVM only, see above */
+        uint32_t vram = model->surf_env_vram[si];
+        if (!vram) continue;
+
+        int idx_start = model->surf_idx_start[si];
+        int idx_count = model->surf_idx_count[si];
+        if (idx_count < 3) continue;
+        int idx_end = idx_start + idx_count;
+        if (idx_end > model->index_count) idx_end = model->index_count;
+
+        /* The reflection is a translucent overlay whatever the texture is:
+         * its alpha comes from the strength byte, not from the image. */
+        kmySetRenderContext(HH_CTX_TRANS0);
+        uint8_t alpha = model->surf_env_strength[si];
+
+        int n_strips = model->surf_strip_count[si];
+        int strip_count_eff = (n_strips > 0) ? n_strips : 1;
+        int idx = idx_start;
+
+        for (int s = 0; s < strip_count_eff && idx < idx_end; s++) {
+            int slen = (n_strips > 0) ? (int)model->surf_strip_lens[si][s] : idx_count;
+
+            uint32_t header[8] = {0};
+            header[0] = (1 << 3);
+            kmySetTextureFilter(model->surf_env_filter[si]);
+            kmySetBlendAdditive(model->surf_env_additive[si]);
+            kmStartStrip(NULL, header);
+
+            int submitted = 0;
+            for (int k = 0; k < slen && idx < idx_end && submitted < 8192; k++, idx++) {
+                int vi = model->indices[idx];
+                if (vi < 0 || vi >= model->vertex_count) continue;
+                float x = model->vertices[vi].x;
+                float y = model->vertices[vi].y;
+                float z = model->vertices[vi].z;
+
+                /* Mirror whichever transform the base pass used, or the
+                 * reflection lands on the bind pose while the skin is posed.
+                 * The two paths share the ROTATION indexing (0,4,8 / 1,5,9 /
+                 * 2,6,10) and differ only in where the translation lives:
+                 * aob_render_with_matrix takes a 4x4 column-major matrix with
+                 * it at 12/13/14, the skinned path a 3x4 row-major one with it
+                 * at 3/7/11. */
+                const float *bm = skinned ? aob_resolve_vertex_matrix(model, vi, m) : m;
+                float t0 = skinned ? bm[3]  : bm[12];
+                float t1 = skinned ? bm[7]  : bm[13];
+                float t2 = skinned ? bm[11] : bm[14];
+                float tx = bm[0]*x + bm[4]*y + bm[8]*z  + t0;
+                float ty = bm[1]*x + bm[5]*y + bm[9]*z  + t1;
+                float tz = bm[2]*x + bm[6]*y + bm[10]*z + t2;
+
+                const float *nrm = model->vert_normals[vi];
+                float wn[3] = {
+                    bm[0]*nrm[0] + bm[4]*nrm[1] + bm[8]*nrm[2],
+                    bm[1]*nrm[0] + bm[5]*nrm[1] + bm[9]*nrm[2],
+                    bm[2]*nrm[0] + bm[6]*nrm[1] + bm[10]*nrm[2],
+                };
+
+                /* Into view space. */
+                float ev[3] = { tx - cam->pos[0], ty - cam->pos[1], tz - cam->pos[2] };
+                float e[3] = { ev[0]*right[0] + ev[1]*right[1] + ev[2]*right[2],
+                               ev[0]*up[0]    + ev[1]*up[1]    + ev[2]*up[2],
+                               ev[0]*fwd[0]   + ev[1]*fwd[1]   + ev[2]*fwd[2] };
+                float n[3] = { wn[0]*right[0] + wn[1]*right[1] + wn[2]*right[2],
+                               wn[0]*up[0]    + wn[1]*up[1]    + wn[2]*up[2],
+                               wn[0]*fwd[0]   + wn[1]*fwd[1]   + wn[2]*fwd[2] };
+
+                n[2] -= 1.1f;
+                float nl = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+                if (nl > 1e-6f) { n[0] /= nl; n[1] /= nl; n[2] /= nl; }
+
+                float d = -(n[0]*e[0] + n[1]*e[1] + n[2]*e[2]);
+                float r[3] = { e[0] + 2.0f*d*n[0],
+                               e[1] + 2.0f*d*n[1],
+                               e[2] + 2.0f*d*n[2] };
+                float rl2 = sqrtf(r[0]*r[0] + r[1]*r[1] + r[2]*r[2]);
+                if (rl2 > 1e-6f) { r[0] /= rl2; r[1] /= rl2; r[2] /= rl2; }
+
+                float u = 0.5f + r[0]*0.5f + u_scroll;
+                float v = 0.5f - r[1]*0.5f;
+
+                kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, alpha);
+                submitted++;
+            }
+
+            if (submitted >= 3) {
+                uint32_t sd[8];
+                memset(sd, 0, sizeof(sd));
+                sd[2] = 0x00200000;
+                sd[7] = vram;
+                kmChangeStripTextureSurface(NULL, 0, sd);
+                kmContinuePass(NULL);
+            }
+        }
+    }
+    kmySetRenderContext(base_ctx);
 }
 
 /* Resolve the world matrix a given vertex should be transformed by: its own
@@ -1950,6 +2165,10 @@ void aob_render_skinned(const AOBModel *model)
         }
     }
     kmySetRenderContext(base_ctx2);
+
+    /* Same identity fallback the skinned loop above uses, in the same 3x4
+     * row-major layout aob_resolve_vertex_matrix expects. */
+    aob_render_env_pass(model, identity, 1);
 }
 
 void aob_render(const AOBModel *model)

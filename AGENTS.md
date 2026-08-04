@@ -176,9 +176,39 @@ base texture** — `environ` instead of `Mine`, `herobike_main`, `glass`, `herob
 half of every env-mapped model was wearing its own reflection map.
 
 Implemented on the parse side in both parsers (`surf_env_mode`/`surf_env_strength`/
-`surf_env_texture`/`surf_env_vram`, plus `env_mode`/`env_strength_max` mirroring `obj+0x88/0x89`);
-the reflection texture is loaded but **the second pass itself is not implemented**, so no reflection
-is drawn yet. Fixing the base texture was the visible half.
+`surf_env_texture`/`surf_env_vram`/`surf_env_filter`/`surf_env_additive`, plus
+`env_mode`/`env_strength_max` mirroring `obj+0x88/0x89`).
+
+**The ENVM pass is implemented** (2026-08-04, `todo.md` (91)) as `aob_render_env_pass()` in
+`aob_loader.c`, called at the end of `aob_render_with_matrix()`, `aob_render_skinned()` and
+`obj_render_opaque_skinned()`. The UV formula is transcribed from `FUN_8c0c7bd4`:
+
+```
+n.z -= 1.1 ; normalize(n)          /* n = view-space normal                    */
+d   = -(n . e)                     /* e = view-space position of the vertex    */
+r   = e + 2*d*n ; normalize(r)
+u   = 0.5 + r.x*0.5 + yaw/pi
+v   = 0.5 - r.y*0.5
+```
+
+— a sphere map scrolled by the camera yaw (a half turn scrolls one full texture width). The ROM
+skips the usual sphere-map denominator and just normalises `r`; so does this. The pass mirrors
+whichever transform the base pass used (a `skinned` flag picks between the 4x4 column-major and 3x4
+row-major layouts, which share rotation indexing and differ only in the translation slot), and
+rebuilds the view basis from the camera's own right/up/forward so no matrix convention can leak in.
+
+Verified: the formula's endpoints behave as a sphere map must (facing normal → texture centre,
+right/left → u = 0.998/0.002, up/down → v = 0.002/0.998, 180° turn → exactly one texture width), and
+the pipeline runs live on Jack's two ENVM surfaces. **Not confirmed on screen** — no view in the
+port shows an env-mapped surface large enough to judge.
+
+**ENVS (mode 2) is still not drawn**: its generator `FUN_8c0c7ea4` transforms the vertex *position*
+by the same matrix, scales by 1/2000 and mixes in a per-corner term indexed by the SIND triple's
+third u16 — a world-space projection, not a sphere map, and not pinned down well enough to build.
+
+**Watch out for the two parse loops**: `aob_loader.c` has both `parse_surf_subtags()` and a second
+top-level tag switch. The latter already had an `ENVM` case that consumed the byte and threw the
+value away, which is why adding the handler to only one loop left `env_mode` at 0 on every model.
 
 Blending, decoded: opaque = One/Zero; translucent = Src Alpha / Inv Src Alpha; `ADDI` = Src Alpha /
 One. `ListType` = `texdesc[4]*4 + texdesc[5]*2` → Opaque / Translucent / Punch Through, i.e. the

@@ -158,6 +158,7 @@ typedef struct {
 extern BackdropData g_backdrop;
 
 void asw_clear_backdrop(void);
+void asw_load_backdrop_fallback(void);
 void backdrop_free(BackdropData *bd);
 int  abd_parse(const uint8_t *data, int size, BackdropData *out);
 
@@ -191,6 +192,8 @@ typedef struct {
     uint8_t   strip_lens[BSPG_MAX_SLEN];
     int       n_corners;
     uint16_t *sind;        /* n_corners * 3 */
+    uint32_t  vram;        /* kamui2 texture handle, 0 = none; filled lazily */
+    int       tex_tried;   /* 1 once the texture load has been attempted */
 } BSPGSurface;
 
 // Per-sub-object data from the 27-entry FUN_8c0bdd40 dispatch

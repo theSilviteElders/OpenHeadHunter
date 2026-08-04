@@ -2,6 +2,7 @@
 #include "ahf_manager.h"
 #include "aob_loader.h"
 #include "kamui2.h"
+#include "camera.h"
 #include "object.h"
 #include "positional_audio.h"
 #include "lighting.h"
@@ -2244,7 +2245,44 @@ int asw_load_to_global(const char *path)
         fprintf(stderr, "[asw] LGTS lights: %d (omni %d, spot %d, direct %d, sun %d)\n",
                 g_asw_lights.count, by_type[0], by_type[1], by_type[2], by_type[3]);
     }
+    if (n > 0) asw_load_backdrop_fallback();
     return n;
+}
+
+/* Load the archive's own Backdrop when no script has.
+ *
+ * On hardware the backdrop is a scripted asset: the level's ASB calls API[57],
+ * which is the port's api_057 -> abd_parse() path. The port's level scene is a
+ * harness -- it loads the first `.ASW` in the archive directly and runs no
+ * level script -- so that call never happens and the sky stays empty. Every
+ * level archive on CD1 that has a backdrop at all has exactly **one** `.ABD`
+ * in it, so "the archive's only backdrop" is unambiguous.
+ *
+ * This never overrides the script: it only fires when nothing is loaded. */
+void asw_load_backdrop_fallback(void)
+{
+    if (g_backdrop.subobj_count > 0 || g_backdrop.bcol_count > 0) return;
+
+    int ec = game_ahf_entry_count();
+    for (int i = 0; i < ec; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int len = (int)strlen(p);
+        if (len < 5 || strcasecmp(p + len - 4, ".ABD") != 0) continue;
+        if (!game_ahf_find_entry(p)) continue;
+        int size = game_ahf_entry_size();
+        const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
+        if (!data || size <= 0) continue;
+        /* abd_parse() returns the byte offset it consumed, negative on a
+         * header mismatch -- not 0 for success. */
+        if (abd_parse(data, size, &g_backdrop) > 0) {
+            fprintf(stderr, "[backdrop] %s -> '%s' (%d BCOL, %d sub-object(s))\n",
+                    p, g_backdrop.name, g_backdrop.bcol_count,
+                    g_backdrop.subobj_count);
+            return;
+        }
+        asw_clear_backdrop();
+    }
 }
 
 static int g_show_collision = 0;
@@ -2259,12 +2297,10 @@ void asw_toggle_collision_render(void) { g_show_collision ^= 1; }
  * BCOL[0] = (0.365, 0.663, 0.929) -- sky blue -- and BCOL[1] =
  * (0.620, 0.671, 0.647), a hazy grey-green horizon.
  *
- * Only the gradient is drawn here, not the backdrop's geometry: the `.abd`
- * sub-object does carry a small panorama mesh (26 verts / 3 surfaces in
- * BEACHAREA), but bspg_parse_subobj_stream() consumes its SIND index stream
- * without storing it, so there are no triangles to draw yet. Storing SIND in
- * BSPGSubObject is the next step; the gradient is correct and useful on its
- * own, and replaces a black background.
+ * This is only the gradient. The panorama mesh the same file carries is drawn
+ * on top of it by render_backdrop_geometry() below, which needs the gradient
+ * underneath: the strip is 256 reference pixels tall and never covers the
+ * whole screen.
  *
  * Drawn first, with depth test and depth write off, so everything else covers
  * it -- this is the background, not geometry at a distance. */
@@ -2316,10 +2352,218 @@ static void render_backdrop_gradient(void)
     glPopAttrib();
 }
 
+/* ---------------------------------------------------------------------------
+ * Backdrop panorama placement -- ROM-derived, FUN_8c02eaac
+ *
+ * The `.abd` panorama mesh is flat: every POIN vertex sits at z = 0, and the
+ * file's own BACK triple is literally that extent (3072 wide, top, bottom --
+ * BACK.x is exactly 3072.0 in all 63 `.abd` files on CD1). It is not a
+ * cylinder and not world geometry; it is a 2D strip the engine scrolls across
+ * the screen. The rule was read out of the ROM, not guessed:
+ *
+ *   FUN_8c0b9a24 (loader)  stores the parsed object in _DAT_8c2050e0 and the
+ *                          BACK floats in _DAT_8c2050c0/c4/c8, then calls
+ *   FUN_8c02e5cc (setup)   which pre-scales the vertices to the live viewport
+ *                          and precomputes pixels-per-radian, and
+ *   FUN_8c04dc12 (frame)   which calls
+ *   FUN_8c02eaac (draw)    -- this function's model -- when a backdrop is
+ *                          loaded, and clears to a flat colour when not.
+ *
+ * FUN_8c02e5cc, disassembled at 0x8c02e5cc:
+ *     ppr    = viewport_w * 6.0 / 2pi        -> _DAT_8c2050e4
+ *     poin.x *= viewport_w / 512.0
+ *     poin.y *= viewport_h / 384.0
+ * so the artwork is authored against a 512x384 reference screen, the strip is
+ * 3072 = 6 x 512 wide, and 6 screens make one full turn -- i.e. exactly 2pi of
+ * yaw maps onto exactly the strip's width, and the reference horizontal FOV is
+ * 60 degrees. The viewport width cancels out of the angle mapping entirely,
+ * which is why this port can work in the 512x384 reference space and stay
+ * resolution-independent.
+ *
+ * FUN_8c02eaac, disassembled at 0x8c02eaac:
+ *     pitch = -cam[0x90]; yaw = -cam[0x94]; roll = -cam[0x98]
+ *     if (pitch >  pi/2) { pitch =  pi - pitch; roll += pi; }
+ *     if (pitch < -pi/2) { pitch = -pi - pitch; roll += pi; }
+ *     s = sinf(roll); c = cosf(roll)
+ *     hoff = (int)(ppr * (2pi + yaw)) % (int)strip_width      [truncated ints]
+ *     voff = sinf(pitch) * C*F/(C+F)
+ *     per vertex:  X = poin.x + hoff;  Y = voff - poin.y
+ *                  screen = center + (X*c + Y*s, Y*c - X*s)
+ * and the whole loop runs twice, the second pass shifted one strip width, so
+ * the panorama wraps seamlessly.
+ *
+ * The two trig helpers were identified from their kernels, not assumed:
+ * 0x8c1246f8 and 0x8c1243b8 both reduce to an octant dispatch over the two
+ * polynomial kernels at 0x8c128990 (even, returns the Horner sum -> cos) and
+ * 0x8c1289b0 (odd, multiplies the sum by r -> sin); the octant table of
+ * 0x8c1243b8 is cos's. Neither contains an fdiv, so neither is tan.
+ * FUN_8c123c94 returns r3 after the div1 chain, i.e. the remainder, not the
+ * quotient -- the horizontal offset really is a modulo.
+ *
+ * C = 8000.0 (0x8c04d5f8, one of two constants FUN_8c04d58c picks between; the
+ * other is 20000.0) is the backdrop's constant W -- FUN_8c02eaac writes C into
+ * each output vertex and 1/C as its inverse-w. F = *0x8c23fcb0 is the camera's
+ * focal length in pixels: FUN_8c04d58c computes the frustum from it as
+ * 2*atan(0.5*viewport / F), so F = (h/2) / tan(fov_y/2). The C/(C+F) factor is
+ * a ~5% shrink of the vertical shift; it is kept because it is what the ROM
+ * does, not because the difference is visible. */
+static void backdrop_bind_textures(BSPGSubObject *so)
+{
+    for (int i = 0; i < so->n_surfaces; i++) {
+        BSPGSurface *sf = &so->surfaces[i];
+        if (sf->tex_tried || sf->texture[0] == '\0') continue;
+        sf->tex_tried = 1;
+        char path[256];
+        snprintf(path, sizeof(path), "HEADHUNTER\\TEXTURE\\%s.PVR", sf->texture);
+        sf->vram = kmyTextureLoadFromAhf(path);
+    }
+}
+
+static void render_backdrop_geometry(void)
+{
+    if (g_backdrop.subobj_count < 1 || !g_backdrop.subobjs) return;
+
+    Camera *cam = camera_get_active();
+    if (!cam) return;
+
+    int win_w = 0, win_h = 0;
+    kmyGetDisplayRegionSize(&win_w, &win_h);
+    if (win_w <= 0 || win_h <= 0) return;
+
+    const float PI     = 3.14159265358979f;
+    const float TWO_PI = 6.28318530717959f;
+    const float REF_W  = 512.0f;   /* 0x8c02e658 */
+    const float REF_H  = 384.0f;   /* 0x8c02e65c */
+    const float SCREENS_PER_TURN = 6.0f;  /* 0x8c02e648 */
+    const float BACKDROP_W = 8000.0f;     /* 0x8c04d5f8 */
+
+    /* The ROM reads the three camera-instance rotation floats at +0x90/94/98
+     * directly. The port's Camera keeps yaw/pitch as separate state that not
+     * every camera mode writes, so derive them from the view direction, which
+     * every mode does maintain. Forward is -Z (see AGENTS.md). */
+    float fx = cam->target[0] - cam->pos[0];
+    float fy = cam->target[1] - cam->pos[1];
+    float fz = cam->target[2] - cam->pos[2];
+    float flen = sqrtf(fx * fx + fy * fy + fz * fz);
+    if (flen < 1e-6f) return;
+    fx /= flen; fy /= flen; fz /= flen;
+
+    float yaw   = atan2f(fx, -fz);
+    float pitch = asinf(fy < -1.0f ? -1.0f : (fy > 1.0f ? 1.0f : fy));
+    float roll  = cam->roll;
+
+    /* The ROM's gimbal fix-up, verbatim. */
+    if (pitch >  PI * 0.5f) { pitch =  PI - pitch; roll += PI; }
+    if (pitch < -PI * 0.5f) { pitch = -PI - pitch; roll += PI; }
+
+    float sn = sinf(roll), cs = cosf(roll);
+
+    float sx = (float)win_w / REF_W;          /* FUN_8c02e5cc's POIN pre-scale */
+    float sy = (float)win_h / REF_H;
+    float ppr = (float)win_w * SCREENS_PER_TURN / TWO_PI;
+    float strip_w = g_backdrop.back_floats[0] * sx;   /* = 6 * win_w */
+    if (strip_w < 1.0f) return;
+
+    /* Turning right must scroll the panorama left. The ROM gets that from the
+     * sign of its own camera-rotation field (it negates cam[0x94]); here yaw
+     * grows when the camera turns right, so the offset has to shrink. */
+    int istrip = (int)strip_w;
+    int ioff   = (int)(ppr * (TWO_PI - yaw));
+    if (istrip <= 0) return;
+    float hoff = (float)(ioff % istrip);
+
+    float focal = ((float)win_h * 0.5f) / tanf(cam->fov_y * 0.5f);
+    float voff  = sinf(pitch) * (BACKDROP_W * focal) / (BACKDROP_W + focal);
+
+    float cx = (float)win_w * 0.5f, cy = (float)win_h * 0.5f;
+    float half_w = cx, half_h = cy;
+
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT |
+                 GL_TEXTURE_BIT);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_TEXTURE_2D);
+
+    /* Same depth discipline as the gradient: at the far plane, depth test on,
+     * depth writes off, so nothing already drawn is overpainted. */
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+
+    BSPGSubObject *sos = (BSPGSubObject *)g_backdrop.subobjs;
+    for (int oi = 0; oi < g_backdrop.subobj_count; oi++) {
+        BSPGSubObject *so = &sos[oi];
+        if (so->poin_count == 0 || !so->poin_data) continue;
+        backdrop_bind_textures(so);
+
+        const float *uv = (const float *)so->uvve_data;
+        int uv_count = so->uvve_count;
+
+        for (int si = 0; si < so->n_surfaces; si++) {
+            BSPGSurface *sf = &so->surfaces[si];
+            if (!sf->sind || sf->n_corners == 0 || sf->n_strips == 0) continue;
+
+            if (sf->vram) kmyBindTextureVRAM(sf->vram);
+            else          glBindTexture(GL_TEXTURE_2D, 0);
+
+            /* Pass 0 draws the strip where the offset puts it, pass 1 the
+             * wrapped copy one strip width to the left -- the ROM runs its
+             * whole vertex loop twice for exactly this reason. */
+            for (int pass = 0; pass < 2; pass++) {
+                float ho = hoff - (pass ? strip_w : 0.0f);
+                int corner = 0;
+                for (int st = 0; st < sf->n_strips; st++) {
+                    int len = sf->strip_lens[st];
+                    if (len < 3 || corner + len > sf->n_corners) {
+                        corner += len;
+                        continue;
+                    }
+                    glBegin(GL_TRIANGLE_STRIP);
+                    for (int k = 0; k < len; k++) {
+                        const uint16_t *t = &sf->sind[(corner + k) * 3];
+                        int vi = t[0], ui = t[1];
+                        if (vi >= so->poin_count) vi = 0;
+
+                        float px = so->poin_data[vi * 3 + 0] * sx;
+                        float py = so->poin_data[vi * 3 + 1] * sy;
+
+                        float X = px + ho;
+                        float Y = voff - py;
+                        float rx = X * cs + Y * sn;
+                        float ry = Y * cs - X * sn;
+
+                        if (uv && ui < uv_count)
+                            glTexCoord2f(uv[ui * 2 + 0], uv[ui * 2 + 1]);
+                        else
+                            glTexCoord2f(0.0f, 0.0f);
+
+                        glVertex3f((cx + rx) / half_w - 1.0f,
+                                   1.0f - (cy + ry) / half_h,
+                                   1.0f);
+                    }
+                    glEnd();
+                    corner += len;
+                }
+            }
+        }
+    }
+
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glPopAttrib();
+}
+
 void render_bspg_geometry(void)
 {
-    /* The sky goes down first, behind everything else. */
+    /* The sky goes down first, behind everything else: the BCOL gradient
+     * fills the frame, then the panorama strip lands on top of it. */
     render_backdrop_gradient();
+    render_backdrop_geometry();
 
     if (g_bspg.coll_poly_count <= 0 || !g_bspg.coll_polys) return;
 

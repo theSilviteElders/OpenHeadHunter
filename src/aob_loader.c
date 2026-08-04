@@ -449,6 +449,25 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             continue;
         }
 
+        if (tag == TAG('E','N','V','M') || tag == TAG('E','N','V','S')) {
+            /* One payload byte: the reflection strength. Everything after
+             * this tag in the same SURS belongs to the surface's SECOND
+             * texture layer -- see surf_env_mode[] in aob_loader.h. */
+            uint8_t strength = 0;
+            if (!buf_read(&strength, 1, 1, data, &offset, end)) break;
+            int si = (model->surf_fill_cursor >= 0 &&
+                      model->surf_fill_cursor < model->surface_count)
+                     ? model->surf_fill_cursor : model->surface_count - 1;
+            if (si >= 0 && si < AOB_MAX_SURFACES) {
+                model->surf_env_mode[si] = (tag == TAG('E','N','V','S')) ? 2 : 1;
+                model->surf_env_strength[si] = strength;
+            }
+            model->env_mode = (tag == TAG('E','N','V','S')) ? 2 : 1;
+            if (strength > model->env_strength_max)
+                model->env_strength_max = strength;
+            continue;
+        }
+
         if (tag == TAG('S','U','R','E') || tag == TAG('B','I','L','I') ||
             tag == TAG('N','O','N','E')) {
             continue;
@@ -490,8 +509,14 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
                 int copy = len;
                 if (copy > 63) copy = 63;
                 if (offset + copy <= end) {
-                    memcpy(model->surf_texture[si], data + offset, copy);
-                    model->surf_texture[si][copy] = '\0';
+                    /* After ENVM/ENVS this is the reflection layer, not the
+                     * skin -- the ROM writes surface record slot 7 instead of
+                     * slot 6. Without the split the reflection map overwrites
+                     * the base texture. */
+                    char *dst = model->surf_env_mode[si] ? model->surf_env_texture[si]
+                                                         : model->surf_texture[si];
+                    memcpy(dst, data + offset, copy);
+                    dst[copy] = '\0';
                 }
             }
             offset += len;
@@ -605,9 +630,13 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
                 if (si >= 0 && si < AOB_MAX_SURFACES) {
                     model->surf_texa[si] = ai;
                     const char *t = aob_texa_current(anim, 0);
-                    if (t && model->surf_texture[si][0] == '\0') {
-                        strncpy(model->surf_texture[si], t, 63);
-                        model->surf_texture[si][63] = '\0';
+                    /* Same layer split as TEXT: after ENVM/ENVS this names the
+                     * reflection map, not the skin. */
+                    char *dst = model->surf_env_mode[si] ? model->surf_env_texture[si]
+                                                         : model->surf_texture[si];
+                    if (t && dst[0] == '\0') {
+                        strncpy(dst, t, 63);
+                        dst[63] = '\0';
                     }
                 }
             }
@@ -1587,20 +1616,31 @@ int aob_bind_textures(AOBModel *model)
 {
     int loaded = 0;
     for (int si = 0; si < model->surface_count; si++) {
-        if (model->surf_texture[si][0] == '\0') continue;
-        if (model->surf_vram[si] != 0) continue;
-
         char tex_path[256];
-        snprintf(tex_path, sizeof(tex_path), "HEADHUNTER\\TEXTURE\\%s.PVR",
-                 model->surf_texture[si]);
 
-        uint32_t vram = kmyTextureLoadFromAhf(tex_path);
-        if (vram) {
-            model->surf_vram[si] = vram;
-            /* 0=opaque, 1=blend (ARGB4444), 2=punch-through (ARGB1555) */
-            model->surf_has_alpha[si] = kmyTextureHasAlpha(vram)
-                ? (kmyTextureIsPunchThrough(vram) ? 2 : 1) : 0;
-            loaded++;
+        if (model->surf_texture[si][0] != '\0' && model->surf_vram[si] == 0) {
+            snprintf(tex_path, sizeof(tex_path), "HEADHUNTER\\TEXTURE\\%s.PVR",
+                     model->surf_texture[si]);
+            uint32_t vram = kmyTextureLoadFromAhf(tex_path);
+            if (vram) {
+                model->surf_vram[si] = vram;
+                /* 0=opaque, 1=blend (ARGB4444), 2=punch-through (ARGB1555) */
+                model->surf_has_alpha[si] = kmyTextureHasAlpha(vram)
+                    ? (kmyTextureIsPunchThrough(vram) ? 2 : 1) : 0;
+                loaded++;
+            }
+        }
+
+        /* The ENVM/ENVS reflection layer. Loaded so the second pass has its
+         * texture the moment that pass exists; nothing samples it yet.
+         *
+         * Deliberately not behind the base-texture guards above: a surface
+         * whose skin is already resident, or which has no skin at all, still
+         * needs its reflection map. */
+        if (model->surf_env_texture[si][0] != '\0' && model->surf_env_vram[si] == 0) {
+            snprintf(tex_path, sizeof(tex_path), "HEADHUNTER\\TEXTURE\\%s.PVR",
+                     model->surf_env_texture[si]);
+            model->surf_env_vram[si] = kmyTextureLoadFromAhf(tex_path);
         }
     }
 

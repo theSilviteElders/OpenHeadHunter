@@ -140,10 +140,45 @@ Implemented as `aob_parse_texa()`/`aob_texa_current()`/`aob_surf_vram_now()` in 
 Playback uses `kmyGetFrameCount() % seq_len`, matching the ROM. Storage caps come from measured
 corpus maxima; the parse always consumes the whole block regardless of what is stored.
 
-`ENVM`/`ENVS` (entries 2 and 3) remain the open pair: their handler sets `model+0x88` to 1 or 2,
-reads a byte whose maximum it keeps at `model+0x89`, and shifts the surface's texture slot by one
-(so an env-mapped surface has **two** texture slots), but what the renderer does with that is not
-yet traced.
+### `ENVM`/`ENVS` are environment mapping — a second pass (2026-08-04, `todo.md` (90))
+
+Entries 2 and 3 of the same table, and the last pair whose meaning was open. Payload is **one byte**:
+the reflection strength.
+
+**Two texture layers per surface.** The reader (`FUN_8c0b935c` cases 2/3) sets `local_24 = 1`, which
+redirects every later `TEXT`/`TEXA` in the same `SURS` from surface record slot **6** to slot **7**;
+it also saves the flag word, resets it to `3` (re-applying `ADDI`), and at the end packs both sets
+into one u16 as `flags = (second << 7) | first`. So the `TEXT` *before* the tag is the skin and the
+one *after* it is the reflection map, each with its own `FILT`/`BILI`/`ADDI`. Real data reads
+exactly that way — `BIKEJACK.AOB`: `SLEN SIND ADDI FILT BILI TEXT('herobike_main') | ENVS(25) |
+FILT BILI TEXT('environ') SURE`.
+
+Two more bits fall out of the same tail: `if (flags & 0x10) flags |= 0x40` and its layer-2 twin
+`if (flags & 0x800) flags |= 0x2000` — i.e. **`ADDI` implies `NFOG`**, for both layers.
+
+**The render side is a second full pass over the object**, gated on `obj+0x88 != 0`
+(`FUN_8c0c3fa4`), drawing only surfaces whose slot 7 is non-zero and using `flags >> 7`:
+
+- The vertex colour is `(obj[0x89] << 24) | 0xffffff` — the strength byte **is the pass's alpha**.
+  Artists set it in rough 10% steps of 255 (25/38/50/63/76/101/127 dominate).
+- `FUN_8c0c7aa0(dst, obj+0x60, obj+0x42)` transforms each normal by the 4×4 matrix at `0x8c26f2a0`
+  (row-vector, `v' = v × M`), and `FUN_8c0c7bd4`/`FUN_8c0c7ea4` turn the result into a fresh UV
+  table plus a rebuilt SIND stream — the env pass cannot reuse the model's own `UVVE`.
+- **ENVM (mode 1)** loads a matrix (`FUN_8c0110c0(0x8c23fd2c)`) and passes
+  `-(cam[0x94] × 360/π)`, i.e. the reflection is offset by the **camera yaw** — a world-locked
+  sphere map. **ENVS (mode 2)** gets the *position* array (`obj+0x50`) instead, so it is
+  view-dependent. The UV maths ends in `× 1/360 + 0.5`, so the intermediate is in degrees.
+
+**Parsing it was not optional.** `src/` handled neither tag and `aob_viewer` had `ENVM` but not
+`ENVS`, so the second `TEXT` simply overwrote the first. Measured structurally (`--export-split`,
+before vs after, 40 distinct env-mapped models): **635 surfaces, 297 env-mapped, 292 with the wrong
+base texture** — `environ` instead of `Mine`, `herobike_main`, `glass`, `herobike_details`. Nearly
+half of every env-mapped model was wearing its own reflection map.
+
+Implemented on the parse side in both parsers (`surf_env_mode`/`surf_env_strength`/
+`surf_env_texture`/`surf_env_vram`, plus `env_mode`/`env_strength_max` mirroring `obj+0x88/0x89`);
+the reflection texture is loaded but **the second pass itself is not implemented**, so no reflection
+is drawn yet. Fixing the base texture was the visible half.
 
 Blending, decoded: opaque = One/Zero; translucent = Src Alpha / Inv Src Alpha; `ADDI` = Src Alpha /
 One. `ListType` = `texdesc[4]*4 + texdesc[5]*2` → Opaque / Translucent / Punch Through, i.e. the

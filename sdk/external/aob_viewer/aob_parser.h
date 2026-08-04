@@ -68,6 +68,13 @@ typedef struct {
  * indexes (POIN=16, UVVE=8, ARGB=4) to turn it into a byte offset. */
 typedef struct {
     char        texture[AOB_NAME_LEN]; /* texture name without extension      */
+    /* ENVM/ENVS second texture layer. A surface carrying one of these has two
+     * textures: the TEXT before the tag is the skin, the one after it is the
+     * reflection map. Without the split the second overwrites the first -- 11
+     * of BIKEJACK.AOB's surfaces used to come out textured `environ`. */
+    char        env_texture[AOB_NAME_LEN];
+    uint8_t     env_mode;              /* 0 = none, 1 = ENVM, 2 = ENVS        */
+    uint8_t     env_strength;          /* the tag's one payload byte          */
     int         n_vertices;
     int         n_indices;
     aob_vertex_t vertices[AOB_MAX_VERTICES];

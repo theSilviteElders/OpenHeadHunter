@@ -247,7 +247,12 @@ int aob_export_split(const aob_model_t *model, const char *out_dir)
             const aob_surface_t *surf = &obj->surfaces[si];
             fprintf(fm, "        { \"texture\": \"");
             json_escape_fputs(surf->texture, fm);
-            fprintf(fm, "\", \"alpha\": %d, \"bone\": %d, "
+            /* The ENVM/ENVS reflection layer, when the surface has one. */
+            fprintf(fm, "\", \"env_texture\": \"");
+            json_escape_fputs(surf->env_texture, fm);
+            fprintf(fm, "\", \"env_mode\": %d, \"env_strength\": %d",
+                    surf->env_mode, surf->env_strength);
+            fprintf(fm, ", \"alpha\": %d, \"bone\": %d, "
                     "\"index_offset\": %d, \"index_count\": %d, "
                     "\"strip_offset\": %d, \"strip_count\": %d }%s\n",
                     surf->alpha, surf->bone,

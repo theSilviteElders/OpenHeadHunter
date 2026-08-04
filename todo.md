@@ -7983,3 +7983,116 @@ texture when a frame has no handle, so it degrades quietly. Object counts are un
   depends on that structure, not just the one that exposed it.
 - **Build the instrument.** Two features shipped "unconfirmed" for want of a way to look at a model.
   The tool took less time than either investigation and found a bug in the first five minutes.
+
+## (93) ENVS closed from the ROM — and a correction I had to make to myself mid-session
+
+(91) shipped the ENVM reflection pass and explicitly refused to build ENVS, on the grounds that
+`FUN_8c0c7ea4` was "not pinned down well enough". This session read it end to end.
+
+### The generator
+
+`FUN_8c0c7ea4(out, uv_stream, positions, normals, sind, count)`. Per strip corner it copies the
+SIND triple through with a fresh UV index, then:
+
+```
+p = positions[sind[0] >> 4]   transformed by the matrix at 0x8c26f2a0, TRANSLATION INCLUDED
+n = normals[sind[2] >> 2]     (already rotated by the same matrix, no translation, FUN_8c0c7aa0)
+u = p.x * 0.0005 + n.x * 0.23
+v = p.z * 0.0005 + n.z * 0.23
+```
+
+A planar projection onto the view-space XZ plane, tiling once every 2000 units, perturbed by the
+normal. Both constants are literals in the function (`0x3a03126f` = 0.0005, `0x3e6b851f` = 0.23).
+`u` and `v` take the SAME component of position and normal (x with x, z with z); `y` is never read.
+
+Two things fix the reading rather than leaving it a guess:
+
+- The translation terms are fetched as `A[3]` and `A[11]`, i.e. from the 4th column of rows 0 and 2
+  of a 3x4 row-major matrix. That is exactly the port's own `mul_3x4` convention, so no transpose
+  question arises. `FUN_8c0c7aa0`, the normal transformer, uses the same matrix with the same
+  indexing minus the translation.
+- The one real difference between the two modes is at the SETUP site, not the generator: for ENVM
+  the caller runs the matrix through `FUN_8c0110c0`, which is three stores — `m[3] = m[7] = m[11] =
+  0` — and for ENVS it does not. A sphere map must not translate; a planar world projection must.
+
+The matrix space question ("is A model→view or model→world?") was settled by following the table:
+ENVM indexes `param3` of `FUN_8c0c3fa4`, and `param3` is handed straight to `FUN_8c010614`, the
+function that produces the SCREEN-space vertices at `0x8c25f3a0`. ENVS indexes a second table off
+`param1+0x184`, which `FUN_8c0105ac` feeds into the same screen-vertex buffer. Both tables therefore
+live in the same space, and ENVM's sphere map plus its screen-space position reconstruction pin that
+space down as view space.
+
+Implemented in `aob_render_env_pass()` as a second branch — the pass, its strength-as-alpha, its
+second-layer texture and its flags are shared, only the UV formula differs.
+
+### The correction: I removed a correct rule and had to put it back
+
+While checking why `BIKEJACK.AOB` renders as a pile of blown-out translucent sheets through the
+game's loader while `aob_viewer` draws a clean motorbike, I found that all 11 of its env-mapped
+surfaces carry `ADDI FILT BILI TEXT(skin) ENVS FILT BILI TEXT(environ)` — an ADDI on the OPAQUE skin
+layer. I read `FUN_8c0c3fa4`'s TSP-word block, saw the list-type field built from the texture's
+alpha bytes with no ADDI term in it, concluded the port's "ADDI promotes an opaque surface into the
+translucent list" rule was invented, and removed it from all three draw sites.
+
+That was wrong. There is a guard EARLIER in the same function, at 0x8c0c4520-0x8c0c4556, that feeds
+the same field:
+
+```
+if (param4 != 0xff)                       -> translucent   (a per-object alpha)
+if (surface_flags & 0x10)  /* ADDI */     -> translucent   (tst #16,r0 ; bf, at 0x8c0c4532)
+if (obj[0x98] && obj[0x98][0xdc])         -> translucent
+else                                      -> opaque
+```
+
+So ADDI does force the translucent list, exactly as the port already had it, AND separately selects
+`DstAlphaInstr = One` via TSP bit 28 (`~flags & 0x10`). Two independent effects of one bit; I had
+found the second and mistaken it for the whole story. Reverted.
+
+Two things about how the error was caught are worth keeping:
+
+- **The wrong version looked BETTER.** BIKEJACK went from a translucent mess to a recognisable solid
+  motorbike. A screenshot that improves is not evidence of a correct rule.
+- **A corpus count is what actually caught it.** Scanning RACE.AHF and HERO.AHF: 89 of 312 surfaces
+  across 39 models change list under the new rule, and the list included `Halo2`/`Halo3` on the
+  bike's brake and head lights and the muzzle-flash surfaces on all four JACK models. A rule that
+  turns a halo opaque is wrong regardless of what one model looks like. That sent me back to the
+  disassembly, where the guard was sitting six instructions above where I had stopped reading.
+
+Two new open items fall out of the corrected reading:
+- `param4 != 0xff` is a per-object alpha the port has no equivalent for.
+- `obj[0x98][0xdc]` is unidentified.
+
+### Still open: BIKEJACK's real defect
+
+With the ADDI rule restored, the list assignment is ROM-correct and the model still renders as a
+pile of see-through sheets in the game path while the independent `aob_viewer` renders it correctly.
+So the fault is NOT list assignment. The remaining suspect is depth handling inside the translucent
+context: the PowerVR2 sorts translucent polygons per pixel, so a solid additive object still reads as
+solid on hardware, whereas `kamui2.c`'s translucent contexts disable depth writes outright and let
+back faces bleed through. Not changed here — that is a renderer-architecture decision, not a
+ground-truth one, and it needs its own investigation.
+
+### aob_preview
+
+Two additions, both found by using it:
+- It never called `kmySetRenderContext()`. The renderers take whatever context is active as their
+  opaque list, so every opaque surface landed in the driver's start-up context and was never
+  flushed. It only ever looked right because ADDI had been pushing most surfaces into the
+  translucent list. Now sets `HH_CTX_OPAQUE0` like `game_main.c` does.
+- `--surf N` draws one surface by index. `--only` filters by NODE name and a node routinely owns
+  several surfaces (BIKEJACK's `bike_body` owns seven), so it cannot isolate a single material.
+- The per-surface load dump now prints every surface with `alpha=`/`add=`/`filt=` and its index and
+  strip counts, which is what made the 89/312 count a one-liner.
+
+### Measurement
+
+`--surf 0` (BIKEJACK's `herobike_main` panel, ENVS strength 25 over `environ`), pass on vs off, at
+four yaws: 132010 / 194495 / 125044 / 195393 pixels change, mean |delta| 7.4 / 12.4 / 5.9 / 14.0.
+Angle-dependent, as a projection that follows the view must be.
+
+Honest limit on this one: the on-screen READING of that difference is poor, because the surface
+underneath is part of the translucent-sheet defect above. The clean, obviously-planar difference
+image I have was produced by the incorrect build and has been discarded with it. ENVS is
+ROM-derived and demonstrably firing with angle-dependent output; it is not yet confirmed on a clean
+image the way ENVM and TEXA were in (92). That wants the BIKEJACK translucency defect fixed first --
+it is the only model in the corpus that carries ENVS.

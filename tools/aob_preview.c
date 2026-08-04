@@ -83,6 +83,7 @@ int main(int argc, char **argv)
     const char *prefix  = argv[3];
 
     int   frames = 1, every = 1, w = 640, h = 640, no_env = 0, skinned = 0, show_fx = 0;
+    int   one_surf = -1;
     const char *only = NULL;
     float spin = 0.0f, yaw0 = 0.0f, pitch = 10.0f, dist_mul = 2.4f;
     for (int i = 4; i < argc; i++) {
@@ -94,6 +95,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--dist")   && i + 1 < argc) dist_mul = (float)atof(argv[++i]);
         else if (!strcmp(argv[i], "--size")   && i + 2 < argc) { w = atoi(argv[++i]); h = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--only") && i + 1 < argc) only = argv[++i];
+        else if (!strcmp(argv[i], "--surf") && i + 1 < argc) one_surf = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--show-fx")) show_fx = 1;
         else if (!strcmp(argv[i], "--no-env")) no_env  = 1;
         else if (!strcmp(argv[i], "--skinned")) skinned = 1;
@@ -119,8 +121,11 @@ int main(int argc, char **argv)
     for (int si = 0; si < model.surface_count; si++) {
         int node = model.surf_obj_node[si];
         const char *nm = (node >= 0 && node < model.node_count) ? model.nodes[node].name : "";
-        if (model.surf_texa[si] >= 0 || model.surf_env_mode[si])
-            printf("  surf%-2d node '%s' tex '%s'\n", si, nm, model.surf_texture[si]);
+        printf("  surf%-2d node '%-16s' tex '%-16s' idx %4d strips %2d "
+               "alpha=%d add=%d filt=%d\n",
+               si, nm, model.surf_texture[si], model.surf_idx_count[si],
+               model.surf_strip_count[si], model.surf_has_alpha[si],
+               model.surf_additive[si], model.surf_filter[si]);
         if (model.surf_texa[si] >= 0) {
             const AOBTexAnim *a = &model.texa_anims[model.surf_texa[si]];
             printf("  surf%-2d TEXA '%s': %d frames, %d-step sequence, flag %d\n",
@@ -148,6 +153,14 @@ int main(int argc, char **argv)
             else                   model.surf_visible[si] = 0;
         }
         printf("  --only '%s': %d surface(s) visible\n", only, kept);
+    }
+    if (one_surf >= 0) {
+        /* A single surface, by index. `--only` filters by NODE name, and a
+         * node routinely owns several surfaces (BIKEJACK's `bike_body` owns
+         * seven), so it cannot isolate one material on its own. */
+        for (int si = 0; si < model.surface_count; si++)
+            model.surf_visible[si] = (si == one_surf);
+        printf("  --surf %d: one surface visible\n", one_surf);
     }
 
     /* Frame from the actual vertex bounds, not from the file's RADI/centre --
@@ -220,6 +233,13 @@ int main(int argc, char **argv)
 
         float m[16];
         model_matrix(m, yaw, centre);
+
+        /* The renderers take whatever context is active as their opaque list
+         * (`base_ctx = kmyGetRenderContext()`), so it has to be set here just
+         * as game_main.c does before drawing the scene -- otherwise every
+         * opaque surface lands in the driver's start-up context and is never
+         * flushed. */
+        kmySetRenderContext(HH_CTX_OPAQUE0);
 
         if (skinned) {
             aob_bone_table_sync(&model);

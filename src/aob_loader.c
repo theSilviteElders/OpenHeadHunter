@@ -1767,10 +1767,33 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = aob_surf_vram_now(model, si);
-        /* Surfaces with alpha textures go to CTX_TRANS0 for proper blending.
-         * ADDI additionally forces the translucent path even for an opaque
-         * texture -- FUN_8c0c3fa4 only takes its opaque branch when the ADDI
-         * bit is clear. See surf_additive[] in aob_loader.h. */
+        /* Alpha textures go to CTX_TRANS0; ADDI additionally forces the
+         * translucent path even for an opaque texture.
+         *
+         * Ground truth, now read in full: FUN_8c0c3fa4 decides its
+         * force-translucent input (`local_64`, which becomes bit 25 of the TA
+         * global word's list-type field) at 0x8c0c4520-0x8c0c4556, and takes
+         * the opaque branch only when ALL THREE of these hold:
+         *
+         *   param4 == 0xff                     (the caller's object alpha)
+         *   (surface flags & 0x10) == 0        (the ADDI bit)
+         *   obj[0x98] == 0 || obj[0x98][0xdc] == 0
+         *
+         * `tst #16,r0 ; bf` at 0x8c0c4532 is the ADDI test, and it jumps
+         * straight to the local_64 = 1 block. Separately, TSP bit 28 is
+         * `~flags & 0x10`, so ADDI also selects DstAlphaInstr = One (additive)
+         * rather than Inverse SRC Alpha -- that is what kmySetBlendAdditive()
+         * below reproduces. The two effects are independent.
+         *
+         * Not modelled: the `param4 != 0xff` term is a per-object alpha the
+         * port has no equivalent for, and obj[0x98][0xdc] is unidentified.
+         *
+         * (A change removing the ADDI term here was tried and reverted: it
+         * came from reading only the TSP-word block and missing the guard
+         * above. It turned the Halo2/Halo3 glow surfaces on BIKEJACK.AOB and
+         * the muzzle-flash surfaces on all four JACK models opaque -- 89 of
+         * 312 surfaces across RACE.AHF and HERO.AHF change list under that
+         * rule.) */
         { int amode = model->surf_has_alpha[si];
           if (model->surf_additive[si] && amode == 0) amode = 1;
           kmySetRenderContext(amode == 2 ? HH_CTX_PUNCHTHROUGH : amode == 1 ? HH_CTX_TRANS0 : base_ctx); }
@@ -1909,12 +1932,33 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
  * rather than going through a view matrix, so it cannot pick up a
  * row-vs-column convention error on the way in.
  *
- * ENVS (mode 2) is NOT drawn here. Its generator is a different function
- * (FUN_8c0c7ea4): it transforms the vertex POSITION by the same matrix, scales
- * by 1/2000 and mixes in a per-corner term indexed by the SIND triple's third
- * u16 -- a world-space projection rather than a sphere map. That formula is not
- * pinned down well enough to implement, and guessing it would put a wrong
- * reflection on 122 surfaces rather than none. */
+ * ENVS (mode 2) shares this pass but has its own generator, FUN_8c0c7ea4,
+ * disassembled at 0x8c0c7ea4. It is far simpler than the sphere map -- no
+ * reflection vector at all:
+ *
+ *     p = the vertex POSITION transformed by the matrix at 0x8c26f2a0,
+ *         translation INCLUDED
+ *     n = the vertex normal through the same matrix, rotation only
+ *     u = p.x * 0.0005 + n.x * 0.23
+ *     v = p.z * 0.0005 + n.z * 0.23
+ *
+ * i.e. a planar projection onto the view-space XZ plane, tiling once every
+ * 2000 units, perturbed by the normal. The two constants are literals in the
+ * function (0x3e6b851f = 0.23, 0x3a03126f = 0.0005); the translation terms are
+ * read straight out of the matrix as A[3] and A[11], which is what fixes the
+ * layout as the port's own 3x4 row-major convention rather than a transpose of
+ * it. Note u and v take the SAME component of position and normal (x with x,
+ * z with z) -- y is never read.
+ *
+ * The translation is the one real difference between the two modes at the
+ * setup site: for ENVM the caller runs the matrix through FUN_8c0110c0, which
+ * zeroes m[3]/m[7]/m[11] (a sphere map must not translate), and for ENVS it
+ * does not. Both then go through the same second pass, so ENVS gets the same
+ * strength-as-alpha and the same second-layer texture and flags. */
+/* Literals inside FUN_8c0c7ea4: 0x3a03126f and 0x3e6b851f. */
+#define ENVS_POS_SCALE 0.0005f
+#define ENVS_NRM_SCALE 0.23f
+
 void aob_render_env_pass(const AOBModel *model, const float *m, int skinned)
 {
     if (model->env_mode == 0 || model->vertex_count == 0) return;
@@ -1951,7 +1995,8 @@ void aob_render_env_pass(const AOBModel *model, const float *m, int skinned)
 
     for (int si = 0; si < model->surface_count; si++) {
         if (!model->surf_visible[si]) continue;
-        if (model->surf_env_mode[si] != 1) continue;   /* ENVM only, see above */
+        int env_mode = model->surf_env_mode[si];
+        if (env_mode != 1 && env_mode != 2) continue;
         uint32_t vram = model->surf_env_vram[si];
         if (!vram) continue;
 
@@ -2018,19 +2063,26 @@ void aob_render_env_pass(const AOBModel *model, const float *m, int skinned)
                                wn[0]*up[0]    + wn[1]*up[1]    + wn[2]*up[2],
                                wn[0]*fwd[0]   + wn[1]*fwd[1]   + wn[2]*fwd[2] };
 
-                n[2] -= 1.1f;
-                float nl = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
-                if (nl > 1e-6f) { n[0] /= nl; n[1] /= nl; n[2] /= nl; }
+                float u, v;
+                if (env_mode == 2) {
+                    /* FUN_8c0c7ea4 -- planar view-space XZ projection. */
+                    u = e[0] * ENVS_POS_SCALE + n[0] * ENVS_NRM_SCALE;
+                    v = e[2] * ENVS_POS_SCALE + n[2] * ENVS_NRM_SCALE;
+                } else {
+                    n[2] -= 1.1f;
+                    float nl = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+                    if (nl > 1e-6f) { n[0] /= nl; n[1] /= nl; n[2] /= nl; }
 
-                float d = -(n[0]*e[0] + n[1]*e[1] + n[2]*e[2]);
-                float r[3] = { e[0] + 2.0f*d*n[0],
-                               e[1] + 2.0f*d*n[1],
-                               e[2] + 2.0f*d*n[2] };
-                float rl2 = sqrtf(r[0]*r[0] + r[1]*r[1] + r[2]*r[2]);
-                if (rl2 > 1e-6f) { r[0] /= rl2; r[1] /= rl2; r[2] /= rl2; }
+                    float d = -(n[0]*e[0] + n[1]*e[1] + n[2]*e[2]);
+                    float r[3] = { e[0] + 2.0f*d*n[0],
+                                   e[1] + 2.0f*d*n[1],
+                                   e[2] + 2.0f*d*n[2] };
+                    float rl2 = sqrtf(r[0]*r[0] + r[1]*r[1] + r[2]*r[2]);
+                    if (rl2 > 1e-6f) { r[0] /= rl2; r[1] /= rl2; r[2] /= rl2; }
 
-                float u = 0.5f + r[0]*0.5f + u_scroll;
-                float v = 0.5f - r[1]*0.5f;
+                    u = 0.5f + r[0]*0.5f + u_scroll;
+                    v = 0.5f - r[1]*0.5f;
+                }
 
                 kmySubmitVertex(tx, ty, tz, u, v, 255, 255, 255, alpha);
                 submitted++;
@@ -2085,6 +2137,7 @@ void aob_render_skinned(const AOBModel *model)
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
         uint32_t vram = aob_surf_vram_now(model, si);
+        /* Same list rule as the static path -- see the derivation there. */
         { int amode2 = model->surf_has_alpha[si];
           if (model->surf_additive[si] && amode2 == 0) amode2 = 1;
           kmySetRenderContext(amode2 == 2 ? HH_CTX_PUNCHTHROUGH : amode2 == 1 ? HH_CTX_TRANS0 : base_ctx2); }

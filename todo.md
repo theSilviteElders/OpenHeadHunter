@@ -7176,3 +7176,58 @@ own notes: "(= LGLI)", written once as a plausible reading and thereafter quoted
 **A note that records a conclusion should record how it was reached, or the next reader — including
 me — cannot tell a derivation from a guess.** The corpus histogram that killed it took one command;
 what it needed was the suspicion to run it.
+
+---
+
+## (81) Where the two colour arrays go: a weighted SUM, published as two global light colours
+
+The last untraced piece of the lighting model. (77) found the gather writing colour A and colour B
+into two separate stack arrays but could not find a consumer, because the ftrv kernel
+(`FUN_8c0c6dd8` -> `FUN_8c01047c`) takes only directions and scalars. Resolving the kernel call's
+arguments shows why: `r7 = frame+0x154` (directions), pushed `frame+0x190` (scalars) and
+`frame[0x140]` (count). The colour arrays at `frame+0x19c` and `frame+0x1cc` are simply not passed.
+
+They are consumed by a **second loop** in the gather itself, at `0x8c0c77d8`:
+
+```
+0x8c0c77e8  fmov @r1,fr15 ; fmul fr3,fr15    ; w = scalars[n] * frame[0x138]
+0x8c0c77fe  fmov @r2,fr0                     ; colourA[n].r      (frame+0x1cc)
+0x8c0c7804  fmac fr0,fr15,fr3                ; accA.r += colourA[n].r * w
+0x8c0c781a  ...                              ; accA.g   -> frame+0x214
+0x8c0c7836  ...                              ; accA.b   -> frame+0x218
+```
+
+with the colour-B array driving the parallel accumulator at `frame+0x200..0x208`. Both are
+initialised at `0x8c0c7710` as **`(1.0, 0.0, 0.0, 0.0)`** — one `fldi1` then three `fldi0` — and
+both are copied out at `0x8c0c7938` to `[0x8c150dfc]+0x20` and `+0x30`.
+
+### The model splits cleanly
+
+| quantity | operator | scope |
+|---|---|---|
+| brightness | `max` over lights, floored | **per vertex**, monochrome |
+| colour | weighted `sum` over lights | **global**, published once per gather |
+
+That is why the kernel is monochrome and why nobody could find a per-vertex colour path: there
+isn't one. A vertex gets a single scalar; the hue comes from an accumulator shared by everything
+the gather covered.
+
+### It also corrects (71) a second time
+
+(71) recorded the block at `0x8c150dfc+0x30` as staying `(1,0,0,0)` and treated that as a null
+result — a value computed and never varied. It is the accumulator's **initial** value. The
+observation was accurate and the interpretation was not: measuring a buffer without knowing whether
+anything had been written into it yet cannot distinguish "constant" from "not yet accumulated".
+Combined with (77)'s correction of the same note, (71)'s two null results were both artefacts of
+reading state instead of reading code.
+
+Ported: `lighting.c` now tints by the weighted sum instead of the winning light's colour, which was
+the last thing in that file still marked STAND-IN. Normalised by the weight sum, because the ROM's
+accumulator is unnormalised and feeds a different consumer, whereas here it multiplies a colour the
+`max` factor has already scaled — leaving it unnormalised would count brightness twice.
+
+Visible effect in `E3_MALL_GARAGE`: local lamp colour now comes through on the right-hand wall,
+where the sun's tint previously flattened everything to one hue. Frame brightness 78.7 -> 64.4.
+
+`frame[0x138]`, the global weight, is not yet traced; it scales all lights equally so it cannot
+change relative hue, only overall saturation of the accumulator.

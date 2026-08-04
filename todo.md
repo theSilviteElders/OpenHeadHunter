@@ -7275,3 +7275,29 @@ constant. It is the documented behaviour of the no-lights path — the third and
 that one session's habit of reading buffers instead of code.
 
 Port updated: comment corrected, and the epsilon aligned to the ROM's `1e-4` (it had been `1e-6`).
+
+---
+
+## (83) Level geometry has no OBLI at all — the corpus modes are correct there, not a fallback
+
+(80)/(81) both listed "BSPG level geometry still uses the corpus modes" as an outstanding gap.
+It is not a gap. Counted across the corpus:
+
+```
+.ASW files: 91, with OBLI: 0
+```
+
+Not one level file carries the tag. Level geometry has no per-model shading constants to read, so
+`HH_SHADE_DEFAULT` is the only value that exists for it — the right answer rather than a stand-in
+waiting to be replaced.
+
+The BSPG sub-object parser does have an OBLI case (`asw_loader.c`, case 1), which is what made the
+gap look real. That case exists because `.ASW` sub-objects and `.AOB` objects are parsed through the
+**same** 27-tag dispatch (`FUN_8c0bdd40`); the tag is reachable in the code and unused by the data.
+
+**A parser having a case for a tag is not evidence that the tag occurs.** Three open items across
+(80)-(82) were closed by counting occurrences in the corpus rather than reasoning about the code
+that would handle them: LGLI (empty in 10335/10443, which killed a wrong index source), OBLI in
+`.ASW` (0/91, which closed this), and the OBLI value distributions themselves (which showed the
+parse was right because every value was a round artist number). The corpus answers "does this ever
+happen" far more cheaply than the disassembly answers "what would happen if it did".

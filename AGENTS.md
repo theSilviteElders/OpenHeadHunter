@@ -199,8 +199,10 @@ rebuilds the view basis from the camera's own right/up/forward so no matrix conv
 
 Verified: the formula's endpoints behave as a sphere map must (facing normal → texture centre,
 right/left → u = 0.998/0.002, up/down → v = 0.002/0.998, 180° turn → exactly one texture width), and
-the pipeline runs live on Jack's two ENVM surfaces. **Not confirmed on screen** — no view in the
-port shows an env-mapped surface large enough to judge.
+**confirmed on screen** with `aob_preview` (see below) — `--only All_Shades` on `JACK.AOB` with and
+without the pass changes 8357/3327/1951/3895 pixels at yaw 0/90/180/270, and the amplified
+difference shows reflection streaks on the frame edges and lens rims **in a different pattern at
+every angle**, which is what an environment map does and a static overlay cannot.
 
 **ENVS (mode 2) is still not drawn**: its generator `FUN_8c0c7ea4` transforms the vertex *position*
 by the same matrix, scales by 1/2000 and mixes in a per-corner term indexed by the SIND triple's
@@ -409,6 +411,30 @@ Implemented as `render_backdrop_geometry()` in `asw_loader.c`, drawn right after
 Real-data shape, from `BACKDROP_ANGELAS.ABD`: 3 × `SURS`, each `SLEN`(3 strips, 6+4+4 = 14 corners) + `SIND`(14 triples) + `TEXT`, then **one** shared `UVVE`(42) — the uv indices are **global** across all three surfaces (0..41), no per-surface rebasing. Each texture is a 2×2 atlas of four 252×252 panorama panels with a 2-pixel gutter, so the `1234`/`5678`/`9101112` in the texture names are literally panel numbers. `BACKDROP_GASSTATION` is the degenerate case: one surface, 12 quads, and an **8×8** texture.
 
 Verified by independent computation, not by looking at the render: a throwaway Python script rebuilt the whole 3072-wide panorama from the file's own POIN x-ranges and UVVE rects (seamless landscape across all 12 panels and all three atlases — that is what proves panel order, atlas layout and V orientation), and a second script predicted exactly which texels should be on screen for one frame and diffed them against the framebuffer (mean absolute luma difference 4.06/255).
+
+### `aob_preview` — render one model through the GAME's renderer (2026-08-04, `todo.md` (92))
+
+```
+./aob_preview <ARCHIVE.AHF> <ENTRY.AOB> <out-prefix>
+    --frames N  --every N  --spin DEG  --yaw DEG  --pitch DEG  --dist F
+    --size W H  --only NAME  --show-fx  --no-env  --skinned
+```
+
+Built on `src/aob_loader.c` + `sdk/impl/kamui2.c`, **not** on `aob_viewer`. The viewer has its own
+independent parser and renderer and answers "what is in the file"; this answers "what does the game
+draw". Keeping the two separate is the point — conflating them is how a parser bug hides.
+
+Notes for anyone extending it: `camera_apply()` uploads the *built* `cam.proj`/`cam.view`, so use
+`camera_set_perspective()`/`camera_look_at()` rather than setting the fields; frame from the vertex
+bounds of the **visible** surfaces (the file's `RADI`/centre puts the camera inside `JACK.AOB`, and
+28 of that model's 49 surfaces are muzzle-flash geometry larger than the model itself); and the
+model spins rather than the camera, because moving the camera also moves the ENVM yaw scroll.
+
+**It found a real bug in its first run**: `aob_loader.c`'s second, top-level tag loop had no `TEXA`
+case, so texture animations were attached only on the `asw_loader.c` inline-mesh path. Measured over
+40 distinct TEXA-bearing models: **0 of 40 got an animation before, 40 of 40 (53 animations) after**.
+`ROCKET.AOB` goes from 1 bound texture to 33. **If you add a SURF sub-tag handler, add it to BOTH
+loops in `aob_loader.c`** — this is the second feature that shipped with only one of them.
 
 ### 27 Dispatch Tags (FUN_8c0bdd40, used by Backdrop `.ABD` files — see above)
 

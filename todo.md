@@ -7900,3 +7900,86 @@ wrong reflection on 122 surfaces instead of none.
   loops, watched the build go green, and only found out it never fired because I had a live counter
   in the render path. The counter that says "this code executed on real data" is worth more than
   re-reading the diff — and the fastest way to that counter was a temporary probe, not reasoning.
+
+---
+
+## (92) A way to look at one model — and it immediately found that TEXA reached nothing
+
+(89) and (91) both ended the same way: "pipeline confirmed by counters, not confirmed on screen,
+because no view in the port shows the surface large enough". That is a tooling gap, so this closes
+it.
+
+### `aob_preview`
+
+`tools/aob_preview.c` renders **one `.AOB` through the game's own loader and renderer**, headless,
+and writes PPM frames:
+
+```
+./aob_preview <ARCHIVE.AHF> <ENTRY.AOB> <out-prefix>
+    --frames N  --every N  --spin DEG  --yaw DEG  --pitch DEG  --dist F
+    --size W H  --only NAME  --show-fx  --no-env  --skinned
+```
+
+Deliberately built on `src/aob_loader.c` + `sdk/impl/kamui2.c`, not on `aob_viewer` — the viewer has
+its own independent parser and renderer, so it answers "what is in the file"; this answers "what
+does the game draw". Both are needed; conflating them is how a parser bug hides.
+
+Three things it needed before it was usable, each a small trap:
+
+- `camera_apply()` uploads `cam.proj`/`cam.view`, the *built* matrices. Setting `fov_y`/`near`/`far`
+  by hand leaves them at whatever `camera_init()` produced — the first render was a full-frame
+  close-up. Use `camera_set_perspective()` + `camera_look_at()`.
+- Frame from the **vertex bounds**, not the file's `RADI`/centre. On `JACK.AOB` those put the camera
+  inside the model.
+- Frame from the **visible** surfaces only, after hiding the `Wp_`/`WP_` submeshes. `JACK.AOB`'s
+  muzzle flash is larger than the model and covers everything behind it; 28 of its 49 surfaces are
+  weapon FX.
+
+The model spins, not the camera — a moving camera would also move the ENVM yaw scroll, which is the
+thing under test.
+
+### ENVM: confirmed on screen
+
+`--only All_Shades` on `JACK.AOB` (Jack's sunglasses, `Jack_environ` at strength 38 over
+`shades_texture`), rendered with and without the pass at four yaws. The reflection changes
+**8357 / 3327 / 1951 / 3895** pixels at yaw 0/90/180/270, and an amplified difference shows bright
+streaks along the frame edges and lens rims **in a different pattern at every angle**. A highlight
+that moves with orientation relative to the eye, rather than sitting still on the surface, is the
+defining behaviour of an environment map. (91)'s "not confirmed on screen" is now retracted.
+
+### TEXA: confirmed on screen — after finding it never ran
+
+`ROCKET.AOB`'s `Firetrail` (15 frames) rendered over nine frames gives nine visibly different flame
+shapes, ~14000 pixels changing per frame.
+
+But the first run printed **no** TEXA at all, and bound 1 texture out of 3 surfaces. Cause:
+`aob_loader.c`'s second, top-level tag loop had **no `TEXA` case** — exactly the trap (91) had just
+documented for `ENVM`. TEXA fell through to the unknown-tag scan, so the animation was parsed and
+attached only on the `asw_loader.c` inline-mesh path.
+
+Measured with the new tool over the 40 distinct TEXA-bearing models, before and after adding the
+case:
+
+| | models loaded | with a TEXA animation | animations attached |
+|---|---|---|---|
+| before | 40 | **0** | **0** |
+| after  | 40 | **40** | **53** |
+
+So (89)'s TEXA work reached **zero** models through the game's main AOB path. The one place it did
+work was the ASW inline mesh, which is why `wateranim1` resolved in a level and made the feature
+look wired up. `ROCKET.AOB` alone goes from 1 bound texture to 33.
+
+One consequence in-game: one new missing texture, `Lightmap.PVR` — a frame some animation names that
+the gas-station archive does not contain. `aob_surf_vram_now()` falls back to the surface's own
+texture when a frame has no handle, so it degrades quietly. Object counts are unchanged.
+
+### Lesson
+
+- **The same bug twice, because I only fixed the instance I could see.** (91) found `ENVM` missing
+  from the second parse loop and I wrote the lesson down — then shipped (89)'s `TEXA` with the
+  identical hole still in it, and did not notice, because the only evidence I had was a counter on
+  a path that happened to work. A lesson recorded is not a lesson applied: when a structural defect
+  turns up ("this file has two parse loops"), the next move is to re-check **every** feature that
+  depends on that structure, not just the one that exposed it.
+- **Build the instrument.** Two features shipped "unconfirmed" for want of a way to look at a model.
+  The tool took less time than either investigation and found a bug in the first five minutes.

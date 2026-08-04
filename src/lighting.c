@@ -16,9 +16,9 @@ int g_lighting_enabled = 1;
  * path this model exists to reproduce. */
 #define HH_MAX_ACTIVE_LIGHTS 4
 
-/* The three shading constants. These are NOT globals and NOT guesses -- they
- * are stored per model, in the AOB's own `OBLI` tag, and the ROM reads them
- * straight into the kernel's registers (todo.md (79)):
+/* The three shading constants are NOT globals and NOT guesses -- they are
+ * stored per model in the AOB's own `OBLI` tag, and the ROM reads them straight
+ * into the kernel's registers (todo.md (79)):
  *
  *   FUN_8c0c6dd8, building one ftrv row per light k:
  *     row[0..2] = dirs[k].xyz * fr15        <- OBLI record +0x04
@@ -26,26 +26,20 @@ int g_lighting_enabled = 1;
  *   FUN_8c01047c, after max(d0..d3):
  *     factor    = max(factor, fr13)         <- OBLI record +0x0c
  *
- * All three come from ONE 16-byte record picked by a u16 index (that index is
- * what `LGLI` supplies), out of the table at `obj+0x54 -> +8`. `obj+0x54` being
- * both "the light-group table pointer" and "the static/dynamic switch" earlier
- * sessions saw is the same fact: no table, no runtime lighting.
+ * All three come from ONE 16-byte record picked by a u16 index that `LGLI`
+ * supplies, out of the table at `obj+0x54 -> +8`. `obj+0x54` being both "the
+ * light-group table pointer" and "the static/dynamic switch" earlier sessions
+ * saw is one fact: no table, no runtime lighting.
  *
- * Correcting the earlier reading of this kernel: there is no `lgts[1]`/`lgts[2]`
- * pair of GLOBAL scales, and no separate constant term. The kernel is exactly
+ * Correcting the earlier reading of the kernel: there is no `lgts[1]`/`lgts[2]`
+ * pair of GLOBAL scales and no separate constant term. The kernel is exactly
  *   d[k] = Lx*nx + Ly*ny + Lz*nz + I    (one ftrv, `fldi1 fr7` supplying w=1)
  * with the scaling already folded into the rows by the caller above.
  *
- * The values below are the corpus modes over all 2806 OBLI records in 650 files
- * -- diffuse 1.0 (37%, then 0.5 and 1.5), intensity 0.5 (84%), floor 0.5 (61%).
- * Every value in the corpus is a round artist number (0.0/0.1/…/1.0/1.5) and
- * record +0x00 is 0.0 in all 2806, which is what says the parse is right rather
- * than merely non-crashing. Using the modes is still an approximation: the
- * correct implementation reads each model's own OBLI record via its LGLI index,
- * which this port does not yet do. */
-#define HH_LIGHT_SCALE_DIFFUSE   1.0f
-#define HH_LIGHT_SCALE_INTENSITY 0.5f
-#define HH_LIGHT_FLOOR           0.5f
+ * These defaults are the corpus modes, used only for geometry with no OBLI
+ * record of its own; models that have one now get their real values through
+ * hh_shade_const_for_vertex(). */
+const HhShadeConst HH_SHADE_DEFAULT = { 1.0f, 0.5f, 0.5f };
 
 static float dot3(const float a[3], const float b[3])
 {
@@ -164,7 +158,8 @@ int hh_lighting_active(void)
     return g_lighting_enabled && g_asw_lights.count > 0;
 }
 
-uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3])
+uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
+                         const HhShadeConst *sc)
 {
     if (!hh_lighting_active()) return argb;
 
@@ -223,11 +218,11 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3])
      * the single most consequential fact about the model; summing four lights
      * blows out to white everywhere they overlap, which is exactly what the
      * port used to do with its two hand-placed lights. */
-    float best     = HH_LIGHT_FLOOR;
+    float best     = sc->floor;
     int   best_idx = -1;
     for (int k = 0; k < n_active; k++) {
-        float d = HH_LIGHT_SCALE_DIFFUSE * dot3(n, dirs[k])
-                + HH_LIGHT_SCALE_INTENSITY * scal[k];
+        float d = sc->diffuse * dot3(n, dirs[k])
+                + sc->intensity * scal[k];
         if (d > best) { best = d; best_idx = k; }
     }
 

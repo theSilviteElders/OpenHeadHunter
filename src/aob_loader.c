@@ -142,10 +142,13 @@ static int parse_sind_points(const uint8_t *data, int offset, int end, AOBModel 
  * mode that (mode==4) consumes one extra byte and is then treated as 3,
  * then for any mode in (0,4) consumes that many further single-byte
  * fields. After the header: u16 entry count, u16 comp (0-4 floats per
- * entry), then count entries of comp floats each. Data unused (oblique/
- * skew transforms) — only the byte length matters, to keep the tag stream
- * aligned. */
-static int parse_obli_len(const uint8_t *data, int offset, int end)
+ * entry), then count entries of comp floats each.
+ *
+ * The data is NOT "oblique/skew transforms" — that was a guess this comment
+ * used to state as fact. Each 16-byte record holds the three constants the
+ * shading kernel needs (see AOBModel.obli_records, todo.md (79)). When `out`
+ * is non-NULL they are stored; when it is NULL only the length matters. */
+static int parse_obli_len(const uint8_t *data, int offset, int end, AOBModel *out)
 {
     if (offset + 2 > end) return offset;
     uint16_t mode;
@@ -166,7 +169,25 @@ static int parse_obli_len(const uint8_t *data, int offset, int end)
     uint16_t count, comp;
     memcpy(&count, data + p, 2); p += 2;
     memcpy(&comp,  data + p, 2); p += 2;
-    p += (int)count * comp * 4;
+
+    /* `comp` is the ROM's per-record field budget: it reads at most 4 floats
+     * and stops early when the budget runs out, leaving the rest of the
+     * 16-byte record at whatever the allocator left. It is 4 in all 2187
+     * corpus blocks, but honour it rather than assume it -- fields the file
+     * does not carry keep the neutral defaults below. */
+    if (out) out->last_obli_base = out->n_obli;
+    int nf = comp < 4 ? (int)comp : 4;
+    for (int i = 0; i < (int)count; i++) {
+        if (p + nf * 4 > end) break;
+        if (out && out->n_obli < AOB_MAX_OBLI) {
+            float *rec = out->obli_records[out->n_obli];
+            rec[0] = 0.0f; rec[1] = 1.0f; rec[2] = 1.0f; rec[3] = 0.0f;
+            for (int k = 0; k < nf; k++)
+                memcpy(&rec[k], data + p + k * 4, 4);
+            out->n_obli++;
+        }
+        p += nf * 4;
+    }
     return p;
 }
 
@@ -646,8 +667,10 @@ int aob_load(const char *path, AOBModel *model)
         model->surf_visible[i] = 1;
         model->surf_obj_node[i] = -1;
     }
-    for (int i = 0; i < AOB_MAX_VERTICES; i++)
+    for (int i = 0; i < AOB_MAX_VERTICES; i++) {
         model->vert_owner_bone[i] = -1;
+        model->vert_obli[i]       = -1;
+    }
 
     if (!game_ahf_find_entry(path)) {
         fprintf(stderr, "[aob] not found: %s\n", path);
@@ -784,6 +807,50 @@ int aob_load(const char *path, AOBModel *model)
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
             offset += cnt * 2;
+            break;
+        }
+
+        case TAG('N','O','L','K'): {
+            /* NOLK ("normal lookup") is what assigns each vertex its OBLI
+             * shading record. Ground truth: case 14 of FUN_8c0bdd40 allocates
+             * `count << 2` bytes -- 4 per entry, i.e. `(u16, u16)` pairs -- and
+             * stores the pointer at model+44, which FUN_8c0c6dd8 walks taking
+             * the first u16 as the OBLI index and the second as the vertex
+             * count for that run (`mov.w @(2,r6),r0` at 0x8c0c6fba).
+             *
+             * This corrects an earlier note that had model+44 as LGLI. LGLI is
+             * empty in 10335 of the 10443 corpus files, so it cannot be
+             * carrying per-vertex data; NOLK is non-empty wherever OBLI is.
+             *
+             * Base is derived as `vertex_count - sum(counts)` rather than read
+             * off the cursor: unlike LINK, NOLK appears AFTER its object's POIN
+             * blocks (measured: OBJS -> OBLI -> POIN -> NOLK), so the running
+             * vertex count has already advanced past the range it describes. */
+            uint16_t cnt = 0;
+            buf_read(&cnt, 2, 1, data, &offset, file_size);
+            int blk = model->n_nolk_blocks;
+            int keep = (blk < AOB_MAX_LINK_BLOCKS)
+                    && (offset + (int)cnt * 4 <= file_size);
+            int np = 0, total = 0;
+            for (int i = 0; keep && i < (int)cnt; i++) {
+                uint16_t a = 0, b = 0;
+                memcpy(&a, data + offset + i * 4,     2);
+                memcpy(&b, data + offset + i * 4 + 2, 2);
+                if (np < AOB_MAX_NOLK_PAIRS) {
+                    model->nolk_block_pairs[blk][np][0] = a;
+                    model->nolk_block_pairs[blk][np][1] = b;
+                    np++; total += (int)b;
+                }
+            }
+            if (keep && np > 0) {
+                int base = model->vertex_count - total;
+                if (base < 0) base = 0;
+                model->nolk_block_base[blk]      = base;
+                model->nolk_block_obli_base[blk] = model->last_obli_base;
+                model->nolk_block_n_pairs[blk]   = np;
+                model->n_nolk_blocks++;
+            }
+            offset += cnt * 4;
             break;
         }
 
@@ -1107,7 +1174,7 @@ int aob_load(const char *path, AOBModel *model)
         /* ── 27-entry SubObject dispatch additions ── ground truth citations
          * match aob_viewer's aob_parser.c (same tags, same byte formats). */
         case TAG('O','B','L','I'):
-            offset = parse_obli_len(data, offset, file_size);
+            offset = parse_obli_len(data, offset, file_size, model);
             break;
 
         case TAG('S','H','A','D'): {
@@ -1155,8 +1222,9 @@ int aob_load(const char *path, AOBModel *model)
             break;
         }
 
+        /* NOLK is handled separately above -- it is the OBLI assignment, not
+         * a skip. NLNK/BLNK keep the same 4-bytes-per-entry shape. */
         case TAG('N','L','N','K'):
-        case TAG('N','O','L','K'):
         case TAG('B','L','N','K'): {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, file_size);
@@ -1324,6 +1392,28 @@ done:
                 int vi = base + cursor;
                 if (vi >= 0 && vi < AOB_MAX_VERTICES)
                     model->vert_owner_bone[vi] = slot;
+            }
+        }
+    }
+
+    /* Resolve NOLK's (obli_idx, vertex_count) pairs into per-vertex
+     * vert_obli[], the same way and for the same reason as the LINK pass
+     * above. The index is LOCAL to the OBLI block of the same sub-object, so
+     * it is rebased by the block's own obli_base -- a model with several
+     * OBJS sub-objects accumulates all their records into one array here,
+     * while the file numbers each from zero. */
+    for (int b = 0; b < model->n_nolk_blocks; b++) {
+        int cursor = 0;
+        int base = model->nolk_block_base[b];
+        int obase = model->nolk_block_obli_base[b];
+        for (int i = 0; i < model->nolk_block_n_pairs[b]; i++) {
+            int idx = obase + (int)model->nolk_block_pairs[b][i][0];
+            int n   = (int)model->nolk_block_pairs[b][i][1];
+            if (idx < 0 || idx >= model->n_obli) idx = -1;
+            for (int j = 0; j < n; j++, cursor++) {
+                int vi = base + cursor;
+                if (vi >= 0 && vi < AOB_MAX_VERTICES)
+                    model->vert_obli[vi] = (int16_t)idx;
             }
         }
     }
@@ -1512,6 +1602,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                  * with the identical routine it skins POIN with (todo.md (57)),
                  * so they must travel together. */
                 if (hh_lighting_active() && vi < AOB_MAX_VERTICES) {
+                    HhShadeConst sc; hh_shade_const_for_vertex(model, vi, &sc);
                     const float *nrm = model->vert_normals[vi];
                     float wn[3] = {
                         m[0]*nrm[0] + m[4]*nrm[1] + m[8]*nrm[2],
@@ -1519,7 +1610,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                         m[2]*nrm[0] + m[6]*nrm[1] + m[10]*nrm[2],
                     };
                     float wp[3] = { tx, ty, tz };
-                    vcol = hh_light_vertex(vcol, wp, wn);
+                    vcol = hh_light_vertex(vcol, wp, wn, &sc);
                 }
                 kmySubmitVertex(tx, ty, tz, u, v,
                     (vcol >> 16) & 0xFF, (vcol >> 8) & 0xFF, vcol & 0xFF, (vcol >> 24) & 0xFF);
@@ -1656,6 +1747,7 @@ void aob_render_skinned(const AOBModel *model)
                  * positions, so using the surface matrix here would light a
                  * posed limb by its bind-pose facing. */
                 if (hh_lighting_active() && vi < AOB_MAX_VERTICES) {
+                    HhShadeConst sc2; hh_shade_const_for_vertex(model, vi, &sc2);
                     const float *nrm2 = model->vert_normals[vi];
                     /* Rotation indices must match aob_xform_point's exactly
                      * (m[0],m[4],m[8] / ...), NOT the transpose -- getting this
@@ -1666,7 +1758,7 @@ void aob_render_skinned(const AOBModel *model)
                         bm[2]*nrm2[0] + bm[6]*nrm2[1] + bm[10]*nrm2[2],
                     };
                     float wp2[3] = { tx, ty, tz };
-                    vcol2 = hh_light_vertex(vcol2, wp2, wn2);
+                    vcol2 = hh_light_vertex(vcol2, wp2, wn2, &sc2);
                 }
                 kmySubmitVertex(tx, ty, tz, u, v,
                     (vcol2 >> 16) & 0xFF, (vcol2 >> 8) & 0xFF, vcol2 & 0xFF, (vcol2 >> 24) & 0xFF);
@@ -1807,4 +1899,24 @@ int aob_render_named(const char *path)
     aob_bind_textures(&model);
     aob_render_skinned(&model);
     return 1;
+}
+
+/* Resolve a vertex's own shading constants: its LGLI-assigned OBLI record, or
+ * the corpus modes when the model carries no OBLI table (9793 of the 10443
+ * corpus files) or when no LGLI pair covered this vertex.
+ *
+ * Declared in lighting.h but defined here, where AOBModel is complete. */
+void hh_shade_const_for_vertex(const AOBModel *model, int vi, HhShadeConst *out)
+{
+    *out = HH_SHADE_DEFAULT;
+    if (!model || model->n_obli <= 0) return;
+    if (vi < 0 || vi >= AOB_MAX_VERTICES) return;
+    int idx = model->vert_obli[vi];
+    if (idx < 0 || idx >= model->n_obli) return;
+    const float *r = model->obli_records[idx];
+    /* Record order is (unused, diffuse, intensity, floor) -- see
+     * AOBModel.obli_records. r[0] is 0.0 in every corpus record. */
+    out->diffuse   = r[1];
+    out->intensity = r[2];
+    out->floor     = r[3];
 }

@@ -2,6 +2,7 @@
 #define HH_AOB_LOADER_H
 
 #include <stdint.h>
+#include "lighting.h"   /* HhShadeConst, for hh_shade_const_for_vertex below */
 
 #define AOB_MAX_VERTICES 4096
 #define AOB_MAX_INDICES 16384
@@ -31,6 +32,13 @@
  * handler in aob_loader.c. */
 #define AOB_MAX_LINK_BLOCKS 128
 #define AOB_MAX_LINK_RUNS   128
+/* OBLI shading-constant records and LGLI (obli_idx, vertex_count) pairs.
+ * Measured corpus maxima across all 10443 .AOB files: 10 OBLI records per
+ * block, NOLK entry counts topping out around 24. Sized well above that.
+ * A NOLK index means nothing without an OBLI table to index, so consumers
+ * must check n_obli first. */
+#define AOB_MAX_OBLI        256
+#define AOB_MAX_NOLK_PAIRS  128
 /* Max number of separate SIND tags whose raw (object-local) vertex indices
  * we must defer-rebase into global model->indices[] slots once the whole
  * file is parsed — see AOBModel.sind_block_* and the SIND tag handler. */
@@ -203,6 +211,44 @@ typedef struct {
     int      n_link_blocks;
     int      vert_owner_bone[AOB_MAX_VERTICES]; /* -1 = unresolved, fall back to surf_bone */
 
+    /* OBLI -- the model's own shading constants, and LGLI, which says which
+     * of them applies to which vertices. Ground truth: todo.md (79).
+     *
+     * The ROM reads all three constants the shading kernel needs out of ONE
+     * 16-byte OBLI record (FUN_8c0c6dd8: `+0x04` -> fr15 scales the light
+     * directions, `+0x08` -> fr14 scales the intensities, `+0x0c` -> fr13 is
+     * the floor `max` is taken against; `+0x00` is 0.0 in all 2806 records of
+     * the corpus and is never read). The record is picked per NOLK entry.
+     *
+     * `NOLK` ("normal lookup") is what assigns records to vertices: a list of
+     * `(obli_idx, vertex_count)` u16 pairs partitioning the object's vertices
+     * in order. Ground truth: case 14 of FUN_8c0bdd40 allocates `count << 2`
+     * (4 bytes per entry) into model+44, and FUN_8c0c6dd8 takes the pair's
+     * second u16 as the kernel's vertex count (`mov.w @(2,r6),r0` at
+     * 0x8c0c6fba).
+     *
+     * NOT LGLI, which an earlier note claimed: LGLI's u16 count is 0 in 10335
+     * of the 10443 corpus files, so it carries no per-vertex data at all.
+     *
+     * `obli_base` rebases the file's block-local index into obli_records[],
+     * which accumulates every OBJS sub-object's table while the file numbers
+     * each from zero; `base` is derived as `vertex_count - sum(counts)`
+     * because NOLK FOLLOWS its object's POIN blocks (measured order: OBJS ->
+     * OBLI -> POIN -> NOLK), unlike LINK which precedes them. */
+    int      n_obli;
+    float    obli_records[AOB_MAX_OBLI][4];
+
+    int      n_nolk_blocks;
+    int      nolk_block_base[AOB_MAX_LINK_BLOCKS];
+    int      nolk_block_obli_base[AOB_MAX_LINK_BLOCKS];
+    uint16_t nolk_block_pairs[AOB_MAX_LINK_BLOCKS][AOB_MAX_NOLK_PAIRS][2];
+    int      nolk_block_n_pairs[AOB_MAX_LINK_BLOCKS];
+
+    /* First record index of the most recent OBLI block, for NOLK to rebase by. */
+    int      last_obli_base;
+
+    int16_t  vert_obli[AOB_MAX_VERTICES];  /* -1 = no NOLK covered this vertex */
+
     /* SIND vertex_idx is LOCAL to the owning object's own POIN range (same
      * local-vs-global caveat as LINK above, and SIND commonly precedes its
      * own object's POIN too) — ground-truthed in sdk/external/aob_viewer's
@@ -308,6 +354,13 @@ int  aob_render_named(const char *path);
 void aob_render_skinned(const AOBModel *model);
 void aob_draw_bones(const AOBModel *model);
 void aob_render_wireframe_gl(const AOBModel *model);
+
+/* Resolve a vertex's own shading constants: the OBLI record its LGLI pair
+ * assigns it, or the corpus modes when the model has no OBLI table. Defined in
+ * aob_loader.c; declared here rather than in lighting.h because AOBModel is an
+ * anonymous typedef and cannot be forward-declared there. */
+void hh_shade_const_for_vertex(const AOBModel *model, int vi,
+                               HhShadeConst *out);
 
 /* Resolve the world matrix vertex `vi` should be transformed by: its own
  * LINK-run-derived bone (model->vert_owner_bone[]) if resolved, else

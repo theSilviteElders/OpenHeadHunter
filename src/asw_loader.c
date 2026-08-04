@@ -2277,7 +2277,7 @@ void render_bspg_geometry(void)
                 glBegin(GL_TRIANGLE_FAN);
                 for (int vi = 0; vi < sp->vert_count; vi++) {
                     const float *vp = sp->verts + vi * 3;
-                    uint32_t c = hh_light_vertex(0xFFB8BDC7u, vp, fn);
+                    uint32_t c = hh_light_vertex(0xFFB8BDC7u, vp, fn, &HH_SHADE_DEFAULT);
                     glColor4ub((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 0xFF);
                     glVertex3fv(vp);
                 }

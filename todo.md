@@ -7106,3 +7106,73 @@ measured factors spanned 0..1.996 and a factor multiplying an 8-bit colour has t
 range observation was real; the inference was not. The true diffuse scale is 1.0, and the model
 simply does clamp sometimes. **An argument from "what the output range must be" is a hypothesis, not
 a derivation — and I labelled it a calibration while reasoning about it as though it were a fact.**
+
+---
+
+## (80) OBLI is now read per model — and `model+44` is `NOLK`, not `LGLI`
+
+(79) established that the three shading constants live in a 16-byte OBLI record
+picked by a u16 index, and shipped the corpus modes as a stand-in. This wires the
+real per-model values through, and in doing so corrects where the index comes from.
+
+### The index is in `NOLK`
+
+(79) said "that index is what `LGLI` supplies", carried over from an older note reading
+`model+44` as LGLI. That note was an assumption, never derived, and it is wrong. Implementing it
+produced `covered=0` — not one vertex got an index — because **LGLI's u16 count is 0 in 10335 of the
+10443 corpus files** (1 in 107, 8 in exactly one). A tag that is empty in 99% of files cannot be
+carrying per-vertex data.
+
+Reading the dispatch instead of guessing:
+
+```c
+case 0xd:  /* NLNK */  count -> +0x1e, alloc count<<2, ptr -> +0x28  == model+40
+case 0xe:  /* NOLK */  count -> +0x20, alloc count<<2, ptr -> +0x2c  == model+44
+```
+
+`count << 2` is 4 bytes per entry, i.e. `(u16, u16)` pairs — exactly the shape `FUN_8c0c6dd8` walks.
+So **`model+40` is `NLNK` and `model+44` is `NOLK`**, the normals' own link tables, which is
+consistent with (57)'s finding that the engine skins normals with a *separate* run table from the
+positions. The port had already been skipping NOLK as `cnt * 4` for other reasons — an independent
+confirmation of the stride that was sitting in the tree the whole time.
+
+Corpus samples make the meaning unambiguous:
+
+```
+ANGELAATBAR.AOB  NOLK n=2   (0, 402), (1, 92)
+                 NOLK n=24  (0, 48), (0, 21), (0, 46), (0, 37), ...
+```
+
+Small indices, vertex-sized counts.
+
+### Two rebasing traps, both caught by measurement
+
+**Indices are block-local.** A model accumulates every OBJS sub-object's OBLI records into one array
+(`All_Coll_RU_Leg` has 37 across 19 blocks) while the file numbers each block from zero. NOLK entries
+are therefore rebased by the first record index of the OBLI block belonging to the same sub-object.
+
+**NOLK follows its object's vertices, LINK precedes them.** Measured tag order is
+`OBJS -> OBLI -> POIN -> NOLK`, so the running vertex count has already advanced past the range NOLK
+describes and the LINK handler's `base = vertex_count` idiom would be wrong here. Base is derived as
+`vertex_count - sum(counts)` instead, which needs no assumption about ordering at all.
+
+### Result
+
+```
+Coll_DSO_Car_Player   recs=5   nolk=1    verts=196   covered=196  (100%)
+All_Coll_RU_Leg       recs=37  nolk=19   verts=3506  covered=2935 (84%)
+```
+
+The 84% is expected, not a shortfall: not every OBJS sub-object carries OBLI (verified directly —
+`ANGELAATBAR.AOB`'s third OBJS has none), and vertices no NOLK pair covers keep the corpus modes.
+BSPG level geometry has no AOB model at all and still uses `HH_SHADE_DEFAULT`; visually this changes
+little in a garage that is mostly BSPG, so the win here is correctness per model, not a new look.
+
+### The lesson
+
+The failure was silent and total — `covered=0` — and it came from a single unexamined clause in my
+own notes: "(= LGLI)", written once as a plausible reading and thereafter quoted as established.
+(79) then repeated it verbatim while its surrounding claims were being carefully disassembled.
+**A note that records a conclusion should record how it was reached, or the next reader — including
+me — cannot tell a derivation from a guess.** The corpus histogram that killed it took one command;
+what it needed was the suspicion to run it.

@@ -44,16 +44,36 @@
  * the pre-(77) behaviour. Toggled at runtime; see game_main.c. */
 extern int g_lighting_enabled;
 
+/* The model's three shading constants, straight out of one 16-byte OBLI record
+ * (todo.md (79)). Fields are in record order; `+0x00` is omitted because it is
+ * 0.0 in all 2806 corpus records and the ROM never reads it. */
+typedef struct {
+    float diffuse;    /* OBLI +0x04 -- scales the light directions  (fr15) */
+    float intensity;  /* OBLI +0x08 -- scales the light scalars     (fr14) */
+    float floor;      /* OBLI +0x0c -- the value `max` bottoms out at (fr13) */
+} HhShadeConst;
+
+/* The corpus modes, for geometry that carries no OBLI record of its own.
+ * Diffuse 1.0 (37%), intensity 0.5 (84%), floor 0.5 (61%) over all 2806
+ * records in the 650 .AOB files that have the tag. */
+extern const HhShadeConst HH_SHADE_DEFAULT;
+
 /* Apply the ROM's lighting model to one vertex colour.
  *
  * `argb` is the vertex's own colour (from SIND's argb index or the surface
- * fallback), `wp` its world position and `wn` its world-space normal. Returns
- * the lit colour; alpha is passed through untouched.
+ * fallback), `wp` its world position, `wn` its world-space normal, and `sc`
+ * the model's own shading constants -- pass &HH_SHADE_DEFAULT when the
+ * geometry has no OBLI table. Returns the lit colour; alpha passes through.
  *
  * A zero-length normal (an object with no NVER block) returns `argb` unchanged
  * rather than inventing a facing -- the ROM has real normals for everything it
  * lights this way, and guessing one here would tint geometry by distance alone. */
-uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3]);
+uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
+                         const HhShadeConst *sc);
+
+/* Resolving a vertex's own OBLI record through its LGLI index needs the model
+ * type, so hh_shade_const_for_vertex() is declared in aob_loader.h instead --
+ * AOBModel is an anonymous typedef and cannot be forward-declared here. */
 
 /* True when the level actually has lights to apply. Callers use this to skip
  * the per-vertex work entirely on unlit content (the AHF browser scene). */

@@ -7012,3 +7012,97 @@ the only measurement that tests it is the pixels.
 
 Second, smaller: the magenta probe found in one run what staring at factor histograms would not have
 found at all. **When output is suspect, make it impossible to miss before making it correct.**
+
+---
+
+## (79) The three shading constants are ground truth after all — they live in the AOB's `OBLI` tag
+
+(77)/(78) shipped the lighting model with three numbers marked STAND-IN, described as living "in a
+global lighting struct that has never been dumped". That description was wrong on both counts: they
+are not global, and they were never undumpable. They are **per model, in the file**.
+
+### The kernel has no global scales at all
+
+Disassembling `FUN_8c01047c` (76 instructions) instead of trusting the earlier reading:
+
+```
+0x8c01047c  frchg ; 16x fmov @r7+ ; frchg    ; load xmtrx = the 4 light rows
+0x8c0104a0  fmov fr4,fr8                     ; fr8 = the floor (4th arg, in fr4)
+0x8c0104a2  fmov @r5+,fr4 / fr5 / fr6        ; the normal
+0x8c0104a8  fldi1 fr7                        ; w = 1.0
+0x8c0104aa  ftrv xmtrx,fv4                   ; d[k] = Lx*nx + Ly*ny + Lz*nz + I*1
+0x8c0104ba  fcmp/gt fr4,fr5 / fr6,fr7 / fr4,fr6   ; max(d0..d3)
+0x8c0104cc  fcmp/gt fr4,fr8                  ; ...then against the floor
+0x8c0104d2  fmov fr4,@r4                     ; one float per vertex
+```
+
+There is **no `lgts[1]`/`lgts[2]` pair of global scales** — the earlier note describing the kernel as
+`lgts[1]*dot + lgts[2]*I` was reading a scaling that happens one level up, in the caller. The kernel
+itself is a bare `ftrv` plus a max chain. It is also 2x unrolled (`fv4` and `fv0` alternating).
+
+### The caller folds the scales in, from three registers
+
+`FUN_8c0c6dd8`, building one matrix row per light k:
+
+```
+0x8c0c6f56  fmul fr15,fr3   -> row[0] = dirs[k].x * fr15
+0x8c0c6f62  fmul fr15,fr3   -> row[1] = dirs[k].y * fr15
+0x8c0c6f6e  fmul fr15,fr3   -> row[2] = dirs[k].z * fr15
+0x8c0c6f7a  fmul fr3,fr2    -> row[3] = scalars[k] * fr14
+0x8c0c6f92  fldi0 fr12      -> rows k..3 zeroed (why padding is harmless)
+0x8c0c6fb4  fmov fr13,fr4   -> the floor, passed to the kernel
+```
+
+and all three are loaded from one 16-byte record, indexed by a u16:
+
+```
+0x8c0c6f24  mov.l @(4,r15),r11 ; mov.w @r11,r11 ; shll2 ; shll2 ; add base
+0x8c0c6f34  fmov @(4,r11),fr15     ; +0x04  diffuse scale
+0x8c0c6f38  fmov @(8,r11),fr14     ; +0x08  intensity scale
+0x8c0c6f3c  fmov @(12,r11),fr13    ; +0x0c  floor
+```
+
+### The table is `OBLI`, and it resolves an old apparent contradiction
+
+Case 1 of `FUN_8c0bdd40`'s 27-tag dispatch — **`OBLI`** — writes `obj+0x54` from `FUN_8c0b8638`,
+which allocates a 12-byte header, reads `+6` = count and a per-record field budget, then allocates
+`count << 4` and reads up to 4 floats per record. So `obj+0x54 -> +8` is exactly the 16-byte table
+above, and `LGLI` supplies the index into it.
+
+This dissolves a contradiction sitting in the notes since (58): `obj+0x54` was recorded as "the
+static/dynamic lighting switch" in one place and as the light-group table pointer in another. Both
+are true and they are the same field — **no OBLI table means no runtime lighting**, so testing the
+pointer *is* the switch.
+
+`FUN_8c0b8638` uses the same **budget-driven header** as the LGTS reader (76): a u16 decremented
+past each optional field. That is this exporter's signature, and seeing it twice is what makes it a
+format convention rather than a coincidence.
+
+### The values, from the corpus
+
+All 2806 OBLI records in all 650 AOB files that have the tag:
+
+| field | distribution |
+|---|---|
+| `+0x00` | **0.0 in all 2806** |
+| `+0x04` diffuse | 1.0 (37%), 0.5 (33%), 1.5 (27%), 0.1 (2%) |
+| `+0x08` intensity | **0.5 (84%)**, 0.6, 0.0, 0.2 |
+| `+0x0c` floor | **0.5 (61%)**, 0.2 (27%), 0.4, 0.0 |
+
+Field budget is 4 in all 2187 blocks. Every value is a round artist number (0.0/0.1/…/1.0/1.5) and
+`+0x00` never varies — **that** is what says the parse is right, not that it failed to crash.
+
+Independent confirmation by corpus co-occurrence, the same technique that proved LGLI indexes a
+container: **OBLI and NVER appear in exactly the same 650 files, 650/650, zero exceptions.** Normals
+and lighting parameters exist only for models lit at runtime, so neither can appear without the
+other. A wrong identification of OBLI would not produce a perfect partition of a 10443-file corpus.
+
+`lighting.c` now uses the modes (1.0 / 0.5 / 0.5) instead of the invented 0.5 / 0.5 / 0.30. Frame
+brightness on `E3_MALL_GARAGE` goes 46.4 -> 78.7; the ceiling stops being crushed to black. Still an
+approximation — the correct implementation reads each model's own record through its LGLI index.
+
+**What (78) got wrong and why it looked right.** (78) argued the scales "must" be 0.5/0.5 because
+measured factors spanned 0..1.996 and a factor multiplying an 8-bit colour has to land in 0..1. The
+range observation was real; the inference was not. The true diffuse scale is 1.0, and the model
+simply does clamp sometimes. **An argument from "what the output range must be" is a hypothesis, not
+a derivation — and I labelled it a calibration while reasoning about it as though it were a fact.**

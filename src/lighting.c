@@ -16,28 +16,36 @@ int g_lighting_enabled = 1;
  * path this model exists to reproduce. */
 #define HH_MAX_ACTIVE_LIGHTS 4
 
-/* The reduction's floor -- `lgts[3]` in FUN_8c01047c, the value `max` is taken
- * against so an unlit vertex never goes fully black. STAND-IN: the ROM reads it
- * from a global lighting struct whose contents are not dumped, so the number
- * itself is chosen to match the reference screenshots, not derived. The
- * *operator* it feeds is ROM-exact. */
-#define HH_LIGHT_FLOOR 0.30f
-
-/* The kernel's two global scales -- `lgts[1]` and `lgts[2]` in
- *     d[k] = lgts[1]*dot(N, L[k]) + lgts[2]*I[k]
- * (FUN_8c01047c). That both terms are separately scaled is ROM; the VALUES are
- * not, they live in a global lighting struct that has never been dumped.
+/* The three shading constants. These are NOT globals and NOT guesses -- they
+ * are stored per model, in the AOB's own `OBLI` tag, and the ROM reads them
+ * straight into the kernel's registers (todo.md (79)):
  *
- * 0.5/0.5 is not a guess pulled from nowhere -- it is what the measured output
- * demands. Running the model with both at 1.0 over a real level gave a factor
- * distribution spanning 0.0..1.996 with a mean of 1.045, i.e. the classic
- * `dot + 1` range of 0..2. A factor multiplying an 8-bit vertex colour has to
- * land in 0..1 or everything above mid-grey clamps to white, so the pair has to
- * halve the sum. That makes this a calibration against observed range, not
- * ground truth, and it is the one number in this file most likely to be wrong
- * in its detail while still being right in its magnitude. */
-#define HH_LIGHT_SCALE_DIFFUSE   0.5f
+ *   FUN_8c0c6dd8, building one ftrv row per light k:
+ *     row[0..2] = dirs[k].xyz * fr15        <- OBLI record +0x04
+ *     row[3]    = scalars[k]  * fr14        <- OBLI record +0x08
+ *   FUN_8c01047c, after max(d0..d3):
+ *     factor    = max(factor, fr13)         <- OBLI record +0x0c
+ *
+ * All three come from ONE 16-byte record picked by a u16 index (that index is
+ * what `LGLI` supplies), out of the table at `obj+0x54 -> +8`. `obj+0x54` being
+ * both "the light-group table pointer" and "the static/dynamic switch" earlier
+ * sessions saw is the same fact: no table, no runtime lighting.
+ *
+ * Correcting the earlier reading of this kernel: there is no `lgts[1]`/`lgts[2]`
+ * pair of GLOBAL scales, and no separate constant term. The kernel is exactly
+ *   d[k] = Lx*nx + Ly*ny + Lz*nz + I    (one ftrv, `fldi1 fr7` supplying w=1)
+ * with the scaling already folded into the rows by the caller above.
+ *
+ * The values below are the corpus modes over all 2806 OBLI records in 650 files
+ * -- diffuse 1.0 (37%, then 0.5 and 1.5), intensity 0.5 (84%), floor 0.5 (61%).
+ * Every value in the corpus is a round artist number (0.0/0.1/…/1.0/1.5) and
+ * record +0x00 is 0.0 in all 2806, which is what says the parse is right rather
+ * than merely non-crashing. Using the modes is still an approximation: the
+ * correct implementation reads each model's own OBLI record via its LGLI index,
+ * which this port does not yet do. */
+#define HH_LIGHT_SCALE_DIFFUSE   1.0f
 #define HH_LIGHT_SCALE_INTENSITY 0.5f
+#define HH_LIGHT_FLOOR           0.5f
 
 static float dot3(const float a[3], const float b[3])
 {

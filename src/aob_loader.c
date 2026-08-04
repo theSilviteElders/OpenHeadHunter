@@ -893,6 +893,36 @@ int aob_load(const char *path, AOBModel *model)
             break;
         }
 
+        case TAG('T','E','X','A'): {
+            /* Keep in sync with the other parse path's TEXA handler. This
+             * case was missing entirely: TEXA fell through to the unknown-tag
+             * scan, so no model loaded through THIS loop ever got a texture
+             * animation -- which is why ROCKET.AOB's `Firetrail` never
+             * animated even after (89) landed. */
+            AOBTexAnim *anim = (model->texa_anim_count < AOB_MAX_TEXA_ANIMS)
+                             ? &model->texa_anims[model->texa_anim_count] : NULL;
+            int next = aob_parse_texa(data, offset, file_size, anim);
+            if (next < 0) break;
+            offset = next;
+            if (anim && anim->frame_count > 0) {
+                int ai = model->texa_anim_count++;
+                int si = (model->surf_fill_cursor >= 0 &&
+                          model->surf_fill_cursor < model->surface_count)
+                         ? model->surf_fill_cursor : model->surface_count - 1;
+                if (si >= 0 && si < AOB_MAX_SURFACES) {
+                    model->surf_texa[si] = ai;
+                    const char *t = aob_texa_current(anim, 0);
+                    char *dst = model->surf_env_mode[si] ? model->surf_env_texture[si]
+                                                         : model->surf_texture[si];
+                    if (t && dst[0] == '\0') {
+                        strncpy(dst, t, 63);
+                        dst[63] = '\0';
+                    }
+                }
+            }
+            break;
+        }
+
         case TAG('E','N','V','M'):
         case TAG('E','N','V','S'): {
             /* Keep in sync with the other parse path's ENVM/ENVS handler.

@@ -7510,3 +7510,124 @@ flat strip onto the view. That needs the Backdrop draw path in the ROM (`FUN_8c0
 loader; its renderer is not yet identified), not more guessing about cylinders.
 
 Kept: the parser change, which is verified by the dump above and is a prerequisite either way.
+
+---
+
+## (88) Backdrop placement rule found and implemented — the panorama is drawn in screen space
+
+(87) ended with the flat z=0 strip and one open question: *how does the engine map it onto the
+view?* The answer is in the ROM, and the chain that leads to it starts from the globals the loader
+writes, not from the loader itself.
+
+### Finding the draw path
+
+`FUN_8c0b9a24` (the `.abd` loader) writes four globals: `_DAT_8c2050c0/c4/c8` (the three `BACK`
+floats), `_DAT_8c2050d0`/`d4` (the two `BCOL` colours, packed to ARGB), and — the useful one —
+`_DAT_8c2050e0 = FUN_8c0bdd40(0, file, ...)`, the parsed sub-object. Grepping the decompiled corpus
+for readers of that address gives five functions, and one of them is three lines long:
+
+```c
+void FUN_8c04dc12(void) {            /* per-frame */
+    ...
+    if ((_DAT_8c2050e0 == 0) || (_DAT_8c230554 == 0)) { (*_DAT_8c1899f8)(3); }
+    else                                              { FUN_8c02eaac(); }
+```
+
+So `FUN_8c02eaac` is the backdrop renderer and `FUN_8c02e5cc` (the loader's own second call) is its
+one-time setup. Ghidra's output for both is unreadable FPSCR_SZ/PR noise; both were disassembled.
+
+### The rule
+
+`FUN_8c02e5cc` @ 0x8c02e5cc, after load:
+
+```
+ppr     = viewport_w * 6.0 / 2pi      -> _DAT_8c2050e4
+poin.x *= viewport_w / 512.0
+poin.y *= viewport_h / 384.0
+```
+
+**The reference screen is 512x384, not 640x480.** That one constant decides everything: the strip is
+3072 = 6 x 512 wide (checked: `BACK.x == 3072.0` in **63 of 63** `.abd` files on CD1), six screens
+make one turn, so the strip covers exactly 2pi and the reference horizontal FOV is exactly 60
+degrees. I first misread the literal from a byte dump as 640.0, which made the panorama cover 288
+degrees and left a 72-degree hole I was ready to write up as a quirk of the artwork. Reading the
+four bytes as a float instead of eyeballing the disassembler's `.byte` fallback killed that.
+
+`FUN_8c02eaac` @ 0x8c02eaac, per frame:
+
+```
+pitch = -cam[0x90];  yaw = -cam[0x94];  roll = -cam[0x98]
+if (pitch >  pi/2) { pitch =  pi - pitch; roll += pi; }
+if (pitch < -pi/2) { pitch = -pi - pitch; roll += pi; }
+hoff = (int)(ppr * (2pi + yaw)) % (int)strip_width
+voff = sinf(pitch) * C*F/(C+F)
+per vertex:  X = poin.x + hoff;  Y = voff - poin.y
+             screen = center + (X*cos(roll) + Y*sin(roll), Y*cos(roll) - X*sin(roll))
+```
+
+and the whole vertex loop runs **twice**, the second pass one strip width over — that is the wrap.
+`C` = 8000.0 (`0x8c04d5f8`) is the constant W the function writes into every output vertex, with
+`1/C` as its inverse-w; `F` = `*0x8c23fcb0` is the camera's focal length in pixels, which
+`FUN_8c04d58c` turns into the frustum as `2*atan(0.5*viewport / F)`.
+
+Three sub-results that were checked rather than assumed:
+
+- `0x8c1246f8`/`0x8c1243b8` both reduce to an octant dispatch over two polynomial kernels:
+  `0x8c128990` returns the Horner sum (even -> cos), `0x8c1289b0` multiplies it by r (odd -> sin).
+  Neither contains an `fdiv`, so neither is `tan` — the vertical shift really is `sin(pitch)`, an
+  approximation of the exact `tan`, not the exact thing.
+- `FUN_8c123c94` returns **r3** after its `div1` chain, i.e. the remainder. The horizontal offset is
+  a modulo, which is what makes the panorama periodic.
+- `_DAT_8c23fcc4/c8` are assigned from the viewport right/bottom (`FUN_8c04c00c`), so
+  `_DAT_8c23fce4/e8` are 1.0 and everything above is in pixels, not in some projection unit.
+
+### Implemented
+
+`render_backdrop_geometry()` in `asw_loader.c`, drawn straight after the BCOL gradient at the far
+plane with depth test on and depth writes off — same discipline as the gradient, for the same
+reason. The viewport width cancels out of the angle mapping, so the port is resolution-independent
+without needing the DC's 512x384.
+
+`asw_load_backdrop_fallback()` loads the archive's own `.ABD` when no script has. On hardware the
+backdrop is scripted (API[57] -> `api_057` -> `abd_parse`); the port's level scene loads the first
+`.ASW` directly and runs no level script, so that call never happens. Every CD1 archive that has a
+backdrop has exactly **one** `.ABD`, so "the archive's only backdrop" is unambiguous. It never
+overrides the script path — it only fires when nothing is loaded.
+
+### Verified against an independent computation, not against a screenshot
+
+Two checks, because a screenshot of a textured band only proves *something* is drawn:
+
+1. **Panorama reconstruction.** A throwaway Python script rebuilt the full 3072-wide strip from the
+   file's own POIN x-ranges and UVVE rects, cropping each of the 12 quads out of the three atlas
+   textures. The result is a seamless landscape — one continuous mountain ridge and hillside of
+   houses running across all 12 panels and all three textures. That is what proves the panel order,
+   the atlas quadrant layout and the V orientation, none of which a screenshot can distinguish.
+2. **Expected-crop diff.** For one frame I computed, in Python, exactly which texels should be on
+   screen (`ang5678`, top-right quadrant, bottom 23% — from the ROM formula and the measured band
+   height) and diffed that against the framebuffer. Mean absolute luma difference **4.06/255**.
+
+Structure of the real data, from `BACKDROP_ANGELAS.ABD` (1256 bytes): 3 x SURS, each `SLEN`(3
+strips, 6+4+4=14 corners) + `SIND`(14 triples) + `TEXT`, then **one** shared `UVVE`(42) — the uv
+indices are global across all three surfaces, 0..41, no per-surface rebasing. Each texture is a 2x2
+atlas of four 252x252 panorama panels with a 2-pixel gutter, so "1234"/"5678"/"9101112" in the
+texture names are literally panel numbers. `BACKDROP_GASSTATION` is the degenerate case: one
+surface, 12 quads, and an **8x8** texture.
+
+Also corrected: AGENTS.md's `BACKDROP_GASSTATION.ABD` walkthrough says "POIN(48 verts)". The file
+has `SIND` count 48 and `POIN` count **26**.
+
+### Lessons
+
+- **A byte dump is not a float.** The disassembler prints unrecognised data as `.byte 0x00, 0x00`
+  plus a bogus instruction for the other half; reading 512.0 as 640.0 out of that produced a
+  self-consistent 288-degree story that survived several minutes of reasoning. Constants that decide
+  a formula get unpacked with `struct.unpack`, not read off a hex column.
+- **Identify library functions from their kernels.** "It is called twice on the same angle, so it is
+  sin and cos" is a guess. The polynomial kernels — even vs. odd, and the absence of an `fdiv` —
+  are the proof, and they also ruled out `tan`, which was the plausible alternative for the pitch
+  term.
+- **A renderer is verified when an independent computation predicts its pixels.** The band looked
+  plausible in the first textured screenshot and I nearly moved on; it was in fact only the bottom
+  quarter of a panel, with the sky part off-screen. Reconstructing the panorama separately is what
+  turned "something is drawn" into "the right texels are in the right place".

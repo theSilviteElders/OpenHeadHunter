@@ -1,0 +1,248 @@
+/* lighting.c -- the Dreamcast ROM's per-vertex lighting model.
+ * See lighting.h for the full provenance chain and for what is deliberately
+ * NOT ported. Everything below that is marked "ROM" is traced to a specific
+ * function in 1ST_READ.BIN; everything marked "stand-in" is not. */
+
+#include "lighting.h"
+#include "asw_loader.h"
+
+#include <math.h>
+
+int g_lighting_enabled = 1;
+
+/* The ROM's gather keeps at most four lights per object -- FUN_8c0c7216 fills a
+ * fixed four-slot array and the ftrv kernel consumes exactly four rows in one
+ * instruction. Not a tunable: five lights cannot be expressed by the hardware
+ * path this model exists to reproduce. */
+#define HH_MAX_ACTIVE_LIGHTS 4
+
+/* The reduction's floor -- `lgts[3]` in FUN_8c01047c, the value `max` is taken
+ * against so an unlit vertex never goes fully black. STAND-IN: the ROM reads it
+ * from a global lighting struct whose contents are not dumped, so the number
+ * itself is chosen to match the reference screenshots, not derived. The
+ * *operator* it feeds is ROM-exact. */
+#define HH_LIGHT_FLOOR 0.30f
+
+/* The kernel's two global scales -- `lgts[1]` and `lgts[2]` in
+ *     d[k] = lgts[1]*dot(N, L[k]) + lgts[2]*I[k]
+ * (FUN_8c01047c). That both terms are separately scaled is ROM; the VALUES are
+ * not, they live in a global lighting struct that has never been dumped.
+ *
+ * 0.5/0.5 is not a guess pulled from nowhere -- it is what the measured output
+ * demands. Running the model with both at 1.0 over a real level gave a factor
+ * distribution spanning 0.0..1.996 with a mean of 1.045, i.e. the classic
+ * `dot + 1` range of 0..2. A factor multiplying an 8-bit vertex colour has to
+ * land in 0..1 or everything above mid-grey clamps to white, so the pair has to
+ * halve the sum. That makes this a calibration against observed range, not
+ * ground truth, and it is the one number in this file most likely to be wrong
+ * in its detail while still being right in its magnitude. */
+#define HH_LIGHT_SCALE_DIFFUSE   0.5f
+#define HH_LIGHT_SCALE_INTENSITY 0.5f
+
+static float dot3(const float a[3], const float b[3])
+{
+    return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+}
+
+/* Distance attenuation, ROM: FUN_8c0c6b28's tail. Three radii, in the order the
+ * kernel tests them. NAER is 3ds Max "Near Attenuation" -- inside it the light
+ * ramps back DOWN toward its own centre, which reads as a bug until you know
+ * the DCC feature it implements. */
+static float distance_atten(const AswLight *l, float d)
+{
+    /* ROM: d = max(len, 1.0) before any of this, so a vertex sitting exactly on
+     * a light never divides by zero and never blows up. */
+    if (d < 1.0f) d = 1.0f;
+
+    if (l->far_end > 0.0f && d >= l->far_end) return 0.0f;
+
+    float att = 1.0f;
+    if (l->far_end > l->far_start && d > l->far_start)
+        att = (l->far_end - d) / (l->far_end - l->far_start);
+
+    if (l->near_end > 0.0f && d < l->near_end)
+        att *= d / l->near_end;
+
+    return att;
+}
+
+/* One light against one world-space point. Returns the scalar (0 = does not
+ * contribute) and writes the unit direction TOWARD the light, scaled by the
+ * attenuation -- the ROM folds the attenuation into both terms, which is why
+ * the direction is not normalised on the way out. */
+static float light_at(const AswLight *l, const float wp[3], float out_dir[3])
+{
+    float to_light[3];
+    float att;
+
+    switch (l->type) {
+    case ASW_LIGHT_SUN:
+        /* ROM: `-rec[0x04]`, attenuation fixed at 1.0, no distance maths at
+         * all. NOPO stores the direction the light TRAVELS, so the direction
+         * toward the source is its negation. */
+        out_dir[0] = -l->dir[0];
+        out_dir[1] = -l->dir[1];
+        out_dir[2] = -l->dir[2];
+        att = 1.0f;
+        break;
+
+    case ASW_LIGHT_DIRE: {
+        /* 3ds Max "Direct": a parallel beam of finite cross-section. ROM takes
+         * the closest point on the segment (pos .. pos + axis) and reuses
+         * HOTS/FALL as the inner/outer beam RADII -- not as cone angles, which
+         * is the correction (74) made to (73). */
+        float seg[3] = { l->dir[0], l->dir[1], l->dir[2] };
+        float rel[3] = { wp[0]-l->pos[0], wp[1]-l->pos[1], wp[2]-l->pos[2] };
+        float seg_len2 = dot3(seg, seg);
+        float t = (seg_len2 > 1e-6f) ? dot3(rel, seg) / seg_len2 : 0.0f;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        float closest[3] = { l->pos[0] + seg[0]*t,
+                             l->pos[1] + seg[1]*t,
+                             l->pos[2] + seg[2]*t };
+        to_light[0] = closest[0] - wp[0];
+        to_light[1] = closest[1] - wp[1];
+        to_light[2] = closest[2] - wp[2];
+        float r = sqrtf(dot3(to_light, to_light));
+        if (l->falloff > 0.0f && r >= l->falloff) return 0.0f;
+        att = 1.0f;
+        if (l->falloff > l->hotspot && r > l->hotspot)
+            att = (l->falloff - r) / (l->falloff - l->hotspot);
+        if (r > 1e-4f) {
+            out_dir[0] = to_light[0]/r; out_dir[1] = to_light[1]/r; out_dir[2] = to_light[2]/r;
+        } else {
+            out_dir[0] = 0.0f; out_dir[1] = 1.0f; out_dir[2] = 0.0f;
+        }
+        break;
+    }
+
+    case ASW_LIGHT_SPOT:
+    case ASW_LIGHT_OMNI:
+    default: {
+        to_light[0] = l->pos[0] - wp[0];
+        to_light[1] = l->pos[1] - wp[1];
+        to_light[2] = l->pos[2] - wp[2];
+        float d = sqrtf(dot3(to_light, to_light));
+        att = distance_atten(l, d);
+        if (att <= 0.0f) return 0.0f;
+        if (d > 1e-4f) {
+            out_dir[0] = to_light[0]/d; out_dir[1] = to_light[1]/d; out_dir[2] = to_light[2]/d;
+        } else {
+            out_dir[0] = 0.0f; out_dir[1] = 1.0f; out_dir[2] = 0.0f;
+        }
+
+        if (l->type == ASW_LIGHT_SPOT) {
+            /* ROM: the cone test is on `t = dot + 1` against HOTS/FALL, i.e.
+             * the comparison runs on a value biased into 0..2 rather than on
+             * the raw -1..1 cosine. Reproduced literally rather than
+             * "simplified" to a cosine compare -- the bias is what makes the
+             * stored HOTS/FALL numbers mean what they mean. */
+            float axis_dot = -(l->dir[0]*out_dir[0] + l->dir[1]*out_dir[1] + l->dir[2]*out_dir[2]);
+            float t = axis_dot + 1.0f;
+            if (t <= l->falloff) return 0.0f;
+            if (l->hotspot > l->falloff && t < l->hotspot)
+                att *= (t - l->falloff) / (l->hotspot - l->falloff);
+        }
+        break;
+    }
+    }
+
+    out_dir[0] *= att; out_dir[1] *= att; out_dir[2] *= att;
+    return l->intensity * att;
+}
+
+int hh_lighting_active(void)
+{
+    return g_lighting_enabled && g_asw_lights.count > 0;
+}
+
+uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3])
+{
+    if (!hh_lighting_active()) return argb;
+
+    /* No normal means no NVER block on this object. Returning the colour
+     * unchanged is deliberate: inventing a facing here would shade geometry by
+     * distance alone, which looks like lighting but is not. */
+    float nlen2 = dot3(wn, wn);
+    if (nlen2 < 1e-8f) return argb;
+    float inv = 1.0f / sqrtf(nlen2);
+    float n[3] = { wn[0]*inv, wn[1]*inv, wn[2]*inv };
+
+    /* Gather, ROM FUN_8c0c7216: attenuate every candidate, DROP the ones whose
+     * scalar is not strictly positive (the `fcmp/gt fr3,fr2` + `bf` at
+     * 0x8c0c762c -- a filter, not a colour branch, see todo.md (77)), and keep
+     * at most four. The ROM's candidates come from the object's cell; the port
+     * has no cell runtime, so every level light is offered and the filter above
+     * is what keeps that honest -- see lighting.h. */
+    float dirs[HH_MAX_ACTIVE_LIGHTS][3];
+    float scal[HH_MAX_ACTIVE_LIGHTS];
+    float tint[HH_MAX_ACTIVE_LIGHTS][3];
+    int   n_active = 0;
+
+    for (int i = 0; i < g_asw_lights.count; i++) {
+        const AswLight *l = &g_asw_lights.lights[i];
+        if (l->intensity <= 0.0f) continue;
+
+        float d[3];
+        float s = light_at(l, wp, d);
+        if (s <= 0.0f) continue;
+
+        int slot = n_active;
+        if (n_active >= HH_MAX_ACTIVE_LIGHTS) {
+            /* Full. The ROM keeps the first four its cell walk offers, which is
+             * meaningful only because a cell's light set is already the
+             * spatially relevant one. Without cells, "first four in file order"
+             * would be arbitrary, so the weakest is evicted instead -- a
+             * deliberate divergence, and the only one in this function. */
+            int weakest = 0;
+            for (int k = 1; k < HH_MAX_ACTIVE_LIGHTS; k++)
+                if (scal[k] < scal[weakest]) weakest = k;
+            if (scal[weakest] >= s) continue;
+            slot = weakest;
+        } else {
+            n_active++;
+        }
+
+        dirs[slot][0] = d[0]; dirs[slot][1] = d[1]; dirs[slot][2] = d[2];
+        scal[slot]    = s;
+        tint[slot][0] = l->colour[0];
+        tint[slot][1] = l->colour[1];
+        tint[slot][2] = l->colour[2];
+    }
+
+    /* The reduction, ROM FUN_8c01047c: one ftrv computes all four lanes, then
+     * the result is the MAXIMUM over them and the floor -- never a sum. This is
+     * the single most consequential fact about the model; summing four lights
+     * blows out to white everywhere they overlap, which is exactly what the
+     * port used to do with its two hand-placed lights. */
+    float best     = HH_LIGHT_FLOOR;
+    int   best_idx = -1;
+    for (int k = 0; k < n_active; k++) {
+        float d = HH_LIGHT_SCALE_DIFFUSE * dot3(n, dirs[k])
+                + HH_LIGHT_SCALE_INTENSITY * scal[k];
+        if (d > best) { best = d; best_idx = k; }
+    }
+
+    /* Colour. STAND-IN, not ROM: the gather scales colour A and colour B into
+     * two separate arrays but the ftrv kernel takes only directions and
+     * scalars, so where those arrays are consumed is still untraced (todo.md
+     * (77)). Tinting by the winning light's colour A is the conventional
+     * reading. When the floor wins, no light won, so no tint is applied. */
+    float tr = 1.0f, tg = 1.0f, tb = 1.0f;
+    if (best_idx >= 0) {
+        tr = tint[best_idx][0]; tg = tint[best_idx][1]; tb = tint[best_idx][2];
+        /* Lights whose colour never got a COLO sub-tag parse as black. Treating
+         * that as "no tint" keeps them lighting rather than erasing geometry. */
+        if (tr <= 0.0f && tg <= 0.0f && tb <= 0.0f) { tr = tg = tb = 1.0f; }
+    }
+
+    float r = (float)((argb >> 16) & 0xFF) * best * tr;
+    float g = (float)((argb >>  8) & 0xFF) * best * tg;
+    float b = (float)((argb      ) & 0xFF) * best * tb;
+
+    int ri = (int)(r + 0.5f); if (ri > 255) ri = 255; if (ri < 0) ri = 0;
+    int gi = (int)(g + 0.5f); if (gi > 255) gi = 255; if (gi < 0) gi = 0;
+    int bi = (int)(b + 0.5f); if (bi > 255) bi = 255; if (bi < 0) bi = 0;
+
+    return (argb & 0xFF000000u) | ((uint32_t)ri << 16) | ((uint32_t)gi << 8) | (uint32_t)bi;
+}

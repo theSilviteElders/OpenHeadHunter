@@ -2224,8 +2224,76 @@ static int g_show_collision = 0;
 
 void asw_toggle_collision_render(void) { g_show_collision ^= 1; }
 
+/* Draw the level's sky gradient from the loaded Backdrop's BCOL colours.
+ *
+ * `.abd` files carry a `BCOL` block of plain RGB float triples described as
+ * sky-gradient colours (format closed and verified 41/41 byte-exact, see
+ * AGENTS.md). Real data backs the reading: BACKDROP_BEACHAREA has exactly two,
+ * BCOL[0] = (0.365, 0.663, 0.929) -- sky blue -- and BCOL[1] =
+ * (0.620, 0.671, 0.647), a hazy grey-green horizon.
+ *
+ * Only the gradient is drawn here, not the backdrop's geometry: the `.abd`
+ * sub-object does carry a small panorama mesh (26 verts / 3 surfaces in
+ * BEACHAREA), but bspg_parse_subobj_stream() consumes its SIND index stream
+ * without storing it, so there are no triangles to draw yet. Storing SIND in
+ * BSPGSubObject is the next step; the gradient is correct and useful on its
+ * own, and replaces a black background.
+ *
+ * Drawn first, with depth test and depth write off, so everything else covers
+ * it -- this is the background, not geometry at a distance. */
+static void render_backdrop_gradient(void)
+{
+    if (g_backdrop.bcol_count < 1) return;
+
+    const float *top = g_backdrop.bcol_colors[0];
+    const float *bot = g_backdrop.bcol_colors[g_backdrop.bcol_count > 1 ? 1 : 0];
+
+    /* Save and restore the whole enable/colour/depth state rather than
+     * undoing changes by hand. Doing it by hand is what broke the first
+     * version of this: GL_LIGHTING and GL_BLEND were disabled and never
+     * re-enabled, and the last glColor leaked, which tinted Jack sky-blue. */
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
+
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_BLEND);
+
+    /* Drawn at the far plane (z = 1.0 in NDC) with the depth test ON and depth
+     * writes OFF, so it fills only pixels nothing has claimed yet.
+     *
+     * This is what makes it safe to run from level_post_render_hook(), which --
+     * as the name says -- fires AFTER the objects are drawn. The first version
+     * disabled the depth test and painted a full-screen quad, which overwrote
+     * Jack: his silhouette then showed as a hole in the floor, because he had
+     * already written depth so the floor was not drawn over him, and the
+     * gradient was what remained. Sky-blue Jack, from a background. */
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+
+    glBegin(GL_QUADS);
+        glColor4f(bot[0], bot[1], bot[2], 1.0f);
+        glVertex3f(-1.0f, -1.0f, 1.0f);
+        glVertex3f( 1.0f, -1.0f, 1.0f);
+        glColor4f(top[0], top[1], top[2], 1.0f);
+        glVertex3f( 1.0f,  1.0f, 1.0f);
+        glVertex3f(-1.0f,  1.0f, 1.0f);
+    glEnd();
+
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+
+    glPopAttrib();
+}
+
 void render_bspg_geometry(void)
 {
+    /* The sky goes down first, behind everything else. */
+    render_backdrop_gradient();
+
     if (g_bspg.coll_poly_count <= 0 || !g_bspg.coll_polys) return;
 
     glEnable(GL_DEPTH_TEST);

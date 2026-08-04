@@ -226,18 +226,45 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
         if (d > best) { best = d; best_idx = k; }
     }
 
-    /* Colour. STAND-IN, not ROM: the gather scales colour A and colour B into
-     * two separate arrays but the ftrv kernel takes only directions and
-     * scalars, so where those arrays are consumed is still untraced (todo.md
-     * (77)). Tinting by the winning light's colour A is the conventional
-     * reading. When the floor wins, no light won, so no tint is applied. */
+    /* Colour: a WEIGHTED SUM over the accepted lights, not the winner's tint.
+     *
+     * ROM (todo.md (81)), the gather's second loop at 0x8c0c77d8:
+     *     w        = scalars[n] * <a global factor at frame+0x138>
+     *     accA.rgb += colourA[n].rgb * w        -> frame+0x210..0x218
+     *     accB.rgb += colourB[n].rgb * w        -> frame+0x200..0x208
+     * Both accumulators start as `(1.0, 0, 0, 0)` -- `fldi1` then three
+     * `fldi0` at 0x8c0c7710 -- and are published to `[0x8c150dfc]+0x20`
+     * and `+0x30`.
+     *
+     * So the model splits cleanly: `max` decides how BRIGHT a vertex is
+     * (per vertex, monochrome, the ftrv kernel), `sum` decides what COLOUR
+     * the lighting has. The previous code tinted by the winning light alone,
+     * which was flagged as a stand-in and is now replaced.
+     *
+     * That `(1.0, 0, 0, 0)` also corrects (71)'s reading of this block as a
+     * constant: it is the accumulator's INITIAL value, observed before
+     * anything had been summed into it. */
+    float sum[3] = { 0.0f, 0.0f, 0.0f };
+    float wsum = 0.0f;
+    for (int k = 0; k < n_active; k++) {
+        float w = scal[k];
+        sum[0] += tint[k][0] * w;
+        sum[1] += tint[k][1] * w;
+        sum[2] += tint[k][2] * w;
+        wsum   += w;
+    }
+    /* The ROM keeps the accumulator unnormalised because it feeds a separate
+     * consumer. Here it multiplies an 8-bit colour that the `max` factor has
+     * already scaled, so it has to be a hue with unit magnitude or the two
+     * terms would multiply brightness in twice. */
     float tr = 1.0f, tg = 1.0f, tb = 1.0f;
-    if (best_idx >= 0) {
-        tr = tint[best_idx][0]; tg = tint[best_idx][1]; tb = tint[best_idx][2];
+    if (wsum > 1e-6f) {
+        tr = sum[0] / wsum; tg = sum[1] / wsum; tb = sum[2] / wsum;
         /* Lights whose colour never got a COLO sub-tag parse as black. Treating
          * that as "no tint" keeps them lighting rather than erasing geometry. */
         if (tr <= 0.0f && tg <= 0.0f && tb <= 0.0f) { tr = tg = tb = 1.0f; }
     }
+    (void)best_idx;
 
     float r = (float)((argb >> 16) & 0xFF) * best * tr;
     float g = (float)((argb >>  8) & 0xFF) * best * tg;

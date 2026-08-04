@@ -2277,6 +2277,12 @@ void render_bspg_geometry(void)
                 glBegin(GL_TRIANGLE_FAN);
                 for (int vi = 0; vi < sp->vert_count; vi++) {
                     const float *vp = sp->verts + vi * 3;
+                    /* HH_SHADE_DEFAULT is correct here, not a fallback: OBLI
+                     * appears in 0 of the 91 .ASW files. Level geometry has no
+                     * per-model shading constants to read, so the corpus modes
+                     * are the only values that exist for it. (The 27-tag
+                     * dispatch is shared with .AOB, which is why the BSPG
+                     * sub-object parser has an OBLI case that never fires.) */
                     uint32_t c = hh_light_vertex(0xFFB8BDC7u, vp, fn, &HH_SHADE_DEFAULT);
                     glColor4ub((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 0xFF);
                     glVertex3fv(vp);

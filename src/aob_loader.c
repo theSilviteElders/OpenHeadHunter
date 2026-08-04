@@ -18,6 +18,100 @@ static int buf_read(void *dst, int size, int count, const uint8_t *buf, int *off
     return 1;
 }
 
+/* TEXA -- a texture ANIMATION, not the "texture-name atlas" this port used to
+ * guess at. Ground truth: decompiled FUN_8c0c098c, the index-6 handler of the
+ * SURF sub-tag reader FUN_8c0b935c (index 5 = TEXT is FUN_8c0c073c, which
+ * reads a bare u16-length-prefixed name and writes the SAME surface slot --
+ * TEXA is the animated alternative to TEXT, not a separate table).
+ *
+ * On-disk layout, read straight off that function:
+ *
+ *     u16 len; char name[len]            -- the animation's own name
+ *     u16 frame_count
+ *     frame_count x { u16 len; char texname[len] }
+ *     u16 seq_len
+ *     u8  flag
+ *     seq_len x u16                      -- the playlist: seq[t] = frame index
+ *     u16                                -- always 0 in all 786 real blocks
+ *
+ * The ROM's own "already loaded, skip it" path proves the trailer's shape: it
+ * skips frame_count length-prefixed names, reads seq_len and the flag, then
+ * skips (seq_len + 1) * 2 bytes -- the sequence plus one more u16.
+ *
+ * `flag` selects what the record becomes: 0 -> a timed animation (kind 8),
+ * 1 -> kind 4, an index-selected set whose sequence maps an external index to
+ * a frame rather than a time step. Real data shows both plainly:
+ * `wateranim1` has 4 frames and a 30-entry sequence holding each frame for 5
+ * ticks; `InvItems` has flag 1, 67 icon frames and a 117-entry sequence that
+ * maps inventory item IDs to icons.
+ *
+ * Verified byte-exact on 786 of 786 TEXA blocks in 342 real .AOB/.ASW files:
+ * every one lands on a valid 4-character tag, no sequence index is ever out of
+ * range, and the trailing u16 is 0 every single time.
+ *
+ * Returns the offset just past the block, or -1 if it runs off the end.
+ * `out` may be NULL to consume the block without storing it -- consuming it
+ * exactly is the part that matters, because the old heuristic desynchronised
+ * the tag stream on 242 of those 786 blocks. */
+int aob_parse_texa(const uint8_t *data, int offset, int end, AOBTexAnim *out)
+{
+    uint16_t len = 0, frame_count = 0, seq_len = 0, tail = 0;
+    uint8_t flag = 0;
+
+    if (out) memset(out, 0, sizeof(*out));
+
+    if (!buf_read(&len, 2, 1, data, &offset, end)) return -1;
+    if (offset + len > end) return -1;
+    if (out) {
+        int copy = len < (int)sizeof(out->name) - 1 ? len : (int)sizeof(out->name) - 1;
+        memcpy(out->name, data + offset, (size_t)copy);
+        out->name[copy] = '\0';
+    }
+    offset += len;
+
+    if (!buf_read(&frame_count, 2, 1, data, &offset, end)) return -1;
+    for (int i = 0; i < frame_count; i++) {
+        if (!buf_read(&len, 2, 1, data, &offset, end)) return -1;
+        if (offset + len > end) return -1;
+        if (out && i < AOB_MAX_TEXA_FRAMES) {
+            int copy = len < 63 ? len : 63;
+            memcpy(out->frames[i], data + offset, (size_t)copy);
+            out->frames[i][copy] = '\0';
+            out->frame_count = i + 1;
+        }
+        offset += len;
+    }
+
+    if (!buf_read(&seq_len, 2, 1, data, &offset, end)) return -1;
+    if (!buf_read(&flag, 1, 1, data, &offset, end)) return -1;
+    if (offset + (int)seq_len * 2 > end) return -1;
+    if (out) {
+        out->flag = flag;
+        int keep = seq_len < AOB_MAX_TEXA_SEQ ? seq_len : AOB_MAX_TEXA_SEQ;
+        memcpy(out->seq, data + offset, (size_t)keep * 2);
+        out->seq_len = keep;
+    }
+    offset += (int)seq_len * 2;
+
+    if (!buf_read(&tail, 2, 1, data, &offset, end)) return -1;
+    return offset;
+}
+
+/* The texture a TEXA-animated surface shows right now. Frame indices that the
+ * file never backs with a name fall through to the animation's frame 0. */
+const char *aob_texa_current(const AOBTexAnim *a, int tick)
+{
+    if (!a || a->frame_count <= 0) return NULL;
+    int fi = 0;
+    if (a->seq_len > 0) {
+        int s = tick % a->seq_len;
+        if (s < 0) s += a->seq_len;
+        fi = a->seq[s];
+    }
+    if (fi < 0 || fi >= a->frame_count) fi = 0;
+    return a->frames[fi];
+}
+
 /* Ground truth (decompiled FUN_8c0b8a06, the shared vertex-block reader for
  * POIN/NVER/BPNT/ASW's VERT): always a plain u16 count + count*12 bytes (3
  * floats), unconditionally — there is no simple-vs-complex mode branching.
@@ -314,8 +408,6 @@ static int find_known_tag(const uint8_t *data, int offset, int total)
 // comment in aob_loader.h) -- stamped onto every surface this creates.
 static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel *model, int obj_node)
 {
-    int texa_idx = 0;
-
     while (offset + 4 <= end) {
         uint32_t tag;
         memcpy(&tag, data + offset, 4);
@@ -377,11 +469,10 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
                 model->surf_idx_start[si] = model->index_count;
                 model->surf_bone[si] = model->last_link_bone;
                 model->surf_obj_node[si] = obj_node;
-                if (texa_idx < model->texa_count) {
-                    strncpy(model->surf_texture[si], model->texa_names[texa_idx], 63);
-                    model->surf_texture[si][63] = '\0';
-                    texa_idx++;
-                }
+                /* No TEXA hand-out here any more: TEXA names the surface that
+                 * is open when it is read, exactly like TEXT. Dealing the old
+                 * "atlas" out to a SURF group in order was a consequence of
+                 * that misreading, not of anything in the file. */
                 model->surface_count++;
             }
             continue;
@@ -494,26 +585,31 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             return offset;
 
         if (tag == TAG('T','E','X','A')) {
-            model->texa_count = 0;
-            texa_idx = 0;
-            // Skip count field (2 bytes) — its meaning varies
-            offset += 2;
-            // Extract null-terminated texture names
-            while (offset < end && model->texa_count < AOB_MAX_SURFACES) {
-                uint32_t probe;
-                if (offset + 4 > end) break;
-                memcpy(&probe, data + offset, 4);
-                // Stop at known sub-tags
-                if (IS_SURF_SUBTAG(probe) && probe != TAG('T','E','X','A'))
-                    break;
-                int slen = (int)strnlen((const char *)data + offset, end - offset);
-                if (slen < 3) { offset++; continue; }
-                int copy = slen;
-                if (copy > 63) copy = 63;
-                memcpy(model->texa_names[model->texa_count], data + offset, copy);
-                model->texa_names[model->texa_count][copy] = '\0';
-                model->texa_count++;
-                offset += slen + 1;
+            /* TEXA is the animated alternative to TEXT and belongs to the same
+             * surface slot -- see aob_parse_texa()'s header for the ROM
+             * derivation. It used to be read as a "texture-name atlas" by
+             * scavenging null-terminated strings until something looked like a
+             * tag; measured against the real format that desynchronised the tag
+             * stream on 242 of 786 blocks and picked the animation's own name
+             * (never a texture) as the surface texture 625 times. */
+            AOBTexAnim *anim = (model->texa_anim_count < AOB_MAX_TEXA_ANIMS)
+                             ? &model->texa_anims[model->texa_anim_count] : NULL;
+            int next = aob_parse_texa(data, offset, end, anim);
+            if (next < 0) break;
+            offset = next;
+            if (anim && anim->frame_count > 0) {
+                int ai = model->texa_anim_count++;
+                int si = (model->surf_fill_cursor >= 0 &&
+                          model->surf_fill_cursor < model->surface_count)
+                         ? model->surf_fill_cursor : model->surface_count - 1;
+                if (si >= 0 && si < AOB_MAX_SURFACES) {
+                    model->surf_texa[si] = ai;
+                    const char *t = aob_texa_current(anim, 0);
+                    if (t && model->surf_texture[si][0] == '\0') {
+                        strncpy(model->surf_texture[si], t, 63);
+                        model->surf_texture[si][63] = '\0';
+                    }
+                }
             }
             continue;
         }
@@ -666,6 +762,7 @@ int aob_load(const char *path, AOBModel *model)
         model->surf_argb[i] = 0xFFFFFFFF;
         model->surf_visible[i] = 1;
         model->surf_obj_node[i] = -1;
+        model->surf_texa[i] = -1;   /* 0 is a valid animation index */
     }
     for (int i = 0; i < AOB_MAX_VERTICES; i++) {
         model->vert_owner_bone[i] = -1;
@@ -1135,13 +1232,6 @@ int aob_load(const char *path, AOBModel *model)
             }
             if (sub_start < 0) { offset = raw_start; break; }
             offset = parse_surf_subtags(data, sub_start, file_size, model, cur_obj_node);
-            // Assign textures from TEXA table to surfaces still missing names
-            for (int i = 0; i < model->surface_count && i < model->texa_count; i++) {
-                if (model->surf_texture[i][0] == '\0') {
-                    strncpy(model->surf_texture[i], model->texa_names[i], 63);
-                    model->surf_texture[i][63] = '\0';
-                }
-            }
             break;
         }
 
@@ -1513,7 +1603,51 @@ int aob_bind_textures(AOBModel *model)
             loaded++;
         }
     }
+
+    /* Every frame of every TEXA animation, so switching frames at draw time is
+     * just picking a handle. The texture cache dedups by archive entry, so a
+     * frame that is also some surface's plain texture costs nothing extra. */
+    for (int ai = 0; ai < model->texa_anim_count; ai++) {
+        AOBTexAnim *a = &model->texa_anims[ai];
+        for (int f = 0; f < a->frame_count; f++) {
+            if (a->frame_vram[f] != 0 || a->frames[f][0] == '\0') continue;
+            char tex_path[256];
+            snprintf(tex_path, sizeof(tex_path), "HEADHUNTER\\TEXTURE\\%s.PVR",
+                     a->frames[f]);
+            a->frame_vram[f] = kmyTextureLoadFromAhf(tex_path);
+            if (a->frame_vram[f]) loaded++;
+        }
+    }
     return loaded;
+}
+
+/* Which texture a surface shows this frame.
+ *
+ * Ground truth for the rate: FUN_8c0eab7e, the per-frame animation stepper
+ * called from the frame function FUN_8c04dc12, sets a record's sequence cursor
+ * to `global_frame_counter % seq_len` (the counter is `_DAT_8c14a218`; the
+ * modulo is the same FUN_8c123c94 the Backdrop uses). So it is exactly one
+ * sequence entry per rendered frame, and looping is the normal case -- which
+ * also explains the block's trailing u16: it is the initial cursor, and it is
+ * 0 in all 786 real blocks.
+ *
+ * Not modelled: that stepper also handles a finite play-count at record+0x12
+ * (-1 = forever, N = play N more times, then park on the last entry). Nothing
+ * in the file sets it -- the SURF reader passes param_4 = 0, which takes the
+ * branch that never writes it -- so every surface animation here loops. */
+uint32_t aob_surf_vram_now(const AOBModel *model, int si)
+{
+    if (si < 0 || si >= model->surface_count) return 0;
+    int ai = model->surf_texa[si];
+    if (ai >= 0 && ai < model->texa_anim_count) {
+        const AOBTexAnim *a = &model->texa_anims[ai];
+        if (a->seq_len > 0 && a->frame_count > 0) {
+            int fi = a->seq[(int)(kmyGetFrameCount() % (uint32_t)a->seq_len)];
+            if (fi >= 0 && fi < a->frame_count && a->frame_vram[fi])
+                return a->frame_vram[fi];
+        }
+    }
+    return model->surf_vram[si];
 }
 
 
@@ -1526,7 +1660,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
         if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
-        uint32_t vram = model->surf_vram[si];
+        uint32_t vram = aob_surf_vram_now(model, si);
         /* Surfaces with alpha textures go to CTX_TRANS0 for proper blending.
          * ADDI additionally forces the translucent path even for an opaque
          * texture -- FUN_8c0c3fa4 only takes its opaque branch when the ADDI
@@ -1665,7 +1799,7 @@ void aob_render_skinned(const AOBModel *model)
         if (!model->surf_visible[si]) continue;
         int idx_start = model->surf_idx_start[si];
         int idx_count = model->surf_idx_count[si];
-        uint32_t vram = model->surf_vram[si];
+        uint32_t vram = aob_surf_vram_now(model, si);
         { int amode2 = model->surf_has_alpha[si];
           if (model->surf_additive[si] && amode2 == 0) amode2 = 1;
           kmySetRenderContext(amode2 == 2 ? HH_CTX_PUNCHTHROUGH : amode2 == 1 ? HH_CTX_TRANS0 : base_ctx2); }

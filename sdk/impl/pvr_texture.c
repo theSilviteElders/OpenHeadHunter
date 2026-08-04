@@ -285,41 +285,41 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
     while (tmp > 1) { tmp >>= 1; log2_bw++; }
 
     if (pixfmt == KM_TEXTURE_YUV422) {
-        /* YUV422 VQ: codebook entries are 8 bytes each ([Cb Y0 Cr Y1] × 2 rows).
-           Cannot use the uint16_t pixel_fn path — decode byte-by-byte.
+        /* YUV422 VQ. A codebook entry is 8 bytes covering the 2x2 block, and
+         * the CHROMA is stored planar across it while the luma is not:
          *
-         * KNOWN BROKEN, precisely localised (2026-08-03, todo.md (56)).
-         * Validated against a headless Flycast texture dump of the real game:
-         * for BACKDROP_FACTORYAREA_1234.PVR our **luma is exact** (per-pixel
-         * correlation +0.9997, identical mean and standard deviation) but the
-         * **chroma is entirely uncorrelated** (Cb -0.086, Cr +0.096, and no
-         * better cross-correlation either). So the Y bytes below are right and
-         * the geometry/twiddling is right; the two bytes we take as Cb/Cr
-         * simply do not hold this block's chroma.
+         *     e[0]=Cb(top)  e[1]=Y(0,0)  e[2]=Cb(bot)  e[3]=Y(1,0)
+         *     e[4]=Cr(top)  e[5]=Y(0,1)  e[6]=Cr(bot)  e[7]=Y(1,1)
          *
-         * Already ruled out, do not re-try: wrong candidate file (luma would
-         * not match), the twiddle/Morton mapping (ditto), all 24 permutations
-         * of the four byte roles within a pair (best 24.40 vs 24.43 for the
-         * current one — no permutation helps), and swapping the 2x2 block's
-         * row/column pairing (24.99, slightly worse).
+         * So a row's Cb and Cr sit FOUR bytes apart (e0/e4 and e2/e6), not
+         * adjacent. The luma assignment is the straightforward row-major one
+         * and was never wrong.
          *
-         * Visible effect: the sky and horizon render as green/magenta vertical
-         * stripes instead of blue. 239 corpus files are YUV422/VQ, including
-         * every Backdrop. Next step is Flycast's own rend/TexCache.cpp YUV
-         * path, since the dump proves it has this right. */
+         * That distance is why the earlier hunt (todo.md (56)) failed: it
+         * tried all 24 permutations of the four byte roles *within a
+         * contiguous 4-byte pair*, and the correct pairing spans the entry's
+         * two halves. It is not reachable by permuting a pair.
+         *
+         * Established without a reference texture (todo.md (85)) on two
+         * independent criteria, measured over the 239 YUV422/VQ files:
+         *   - chroma saturation (mean |Cb-128| + |Cr-128|): 21.02 for this
+         *     pairing vs 3.77 for the old adjacent one, which averaged the
+         *     chroma almost to neutral -- precisely what produced the green
+         *     and magenta striping.
+         *   - horizontal luma smoothness, as a control on the OTHER axis:
+         *     3.60 for row-major vs 3.91 for the Morton alternative, i.e. the
+         *     luma really was already right. */
         const uint8_t *cb_bytes = (const uint8_t *)body;
         for (int i = 0; i < bw * bh; i++) {
             uint32_t bx, by;
             decode_morton((uint32_t)i, log2_bw, &bx, &by);
             int idx = indices[i]; if (idx > 255) idx = 0;
             const uint8_t *e = cb_bytes + idx * 8;
-            /* row0: e[0]=Cb, e[1]=Y0, e[2]=Cr, e[3]=Y1
-               row1: e[4]=Cb, e[5]=Y2, e[6]=Cr, e[7]=Y3 */
             int x0 = (int)(bx * 2), y0 = (int)(by * 2);
-            rgba[twiddle_dst_index(x0,   y0,   w)] = yuv_to_rgba(e[1], e[0], e[2]);
-            rgba[twiddle_dst_index(x0+1, y0,   w)] = yuv_to_rgba(e[3], e[0], e[2]);
-            rgba[twiddle_dst_index(x0,   y0+1, w)] = yuv_to_rgba(e[5], e[4], e[6]);
-            rgba[twiddle_dst_index(x0+1, y0+1, w)] = yuv_to_rgba(e[7], e[4], e[6]);
+            rgba[twiddle_dst_index(x0,   y0,   w)] = yuv_to_rgba(e[1], e[0], e[4]);
+            rgba[twiddle_dst_index(x0+1, y0,   w)] = yuv_to_rgba(e[3], e[0], e[4]);
+            rgba[twiddle_dst_index(x0,   y0+1, w)] = yuv_to_rgba(e[5], e[2], e[6]);
+            rgba[twiddle_dst_index(x0+1, y0+1, w)] = yuv_to_rgba(e[7], e[2], e[6]);
         }
     } else {
         uint32_t (*pixel_fn)(uint16_t);

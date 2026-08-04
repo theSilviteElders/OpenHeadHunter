@@ -6951,3 +6951,64 @@ does not survive the disassembly.
 I first mis-read it the same way Ghidra did, and only the `bf` target — which lands on the loop
 counter increment, not on a second colour block — settled it. **A branch whose "else" turns out to be
 the loop epilogue is a filter, not a choice.**
+
+---
+
+## (78) The lighting port was silently doing nothing to the picture — found by looking at it
+
+(77) landed the ROM lighting model, verified by instrumenting the factor distribution over a real
+level: 400k calls/frame, factors spanning 0.30..0.998, mean 0.549, 26% on the floor. Healthy numbers.
+
+**The numbers were all true and the conclusion drawn from them was wrong.** An A/B screenshot pair
+captured in ONE process (the level scene's camera and spawn vary per run, so cross-process compares
+measure that variance instead) showed **0.1% of pixels differing** between lighting on and off.
+
+Made unambiguous with a one-line probe — `return argb | 0x00FF00FF` at the top of the colour write,
+i.e. paint every lit vertex magenta. Result: **0 magenta pixels in the frame**. Not "subtle", not
+"miscalibrated": the code never touched anything visible.
+
+### Why
+
+A level is almost entirely **BSPG geometry**, and `render_bspg_geometry()` (`asw_loader.c`) draws it
+through immediate-mode OpenGL — `glBegin`/`glColor4f`/`glVertex3fv` — not through `kmySubmitVertex`.
+(77) wired the model into all three `kmySubmitVertex` sites, which cover AOB models: characters and
+props. In `E3_MALL_GARAGE` those are one distant figure out of 7636 triangles.
+
+Its two existing paths were a fixed `glColor4f(0.72, 0.74, 0.78)` modulated either by `GL_LIGHT0` or
+by a hand-written hemisphere term — **both vary only with the surface's facing**, so a room holding
+89 omni lights shaded identically in every corner of it. That is precisely the thing point lights
+exist to not do.
+
+Now lit per vertex with the real model. `use_gl_light` gains `&& !hh_lighting_active()` so the
+fixed-function light cannot modulate colours that were already shaded.
+
+Re-measured, same one-process A/B: **82.9% of pixels differ**, mean brightness 46.4 lit vs 80.8
+unlit.
+
+### The lights are physically tiny, and that is the data, not a bug
+
+The lit frame shows a warm floor and a near-black ceiling but **no visible pools of light** under the
+89 lamps. Dumping the parsed records against the geometry's own bounding box explains it:
+
+```
+[lgts] Sunlight  t=3 pos=(4922 4616 21013) I=1.00 FASR=1000 FAER=5000 col=(0.42 0.39 0.34)
+[lgts] Light     t=0 pos=(1459   81 25334) I=1.00 FASR=276  FAER=532  col=(1.00 1.00 1.00)
+[geom] bbox min=(-17181 -2116 13388) max=(8268 6183 34837)
+```
+
+The level is ~25000 units across; a lamp's hard cutoff (`FAER`) is **532**. Each pool is ~2% of the
+level's width — real, but small enough to be a speck at this camera distance. And the warm cast is
+not an artefact either: the sun's own colour is literally `(0.42, 0.39, 0.34)`. The renderer is
+reproducing the file.
+
+### The lesson, which I had already written down and still fell for
+
+The memory note on this project says *"a screenshot is not a proof"*. The inverse is just as sharp
+and is what bit here: **a measurement is not a proof either.** Every number I collected was correct
+— they described a function that was genuinely being called with genuinely sane inputs. What none of
+them could show is whether its output reached the screen, because I measured *inside* the function
+instead of at the thing I actually cared about. When the claim is "this changes what the user sees",
+the only measurement that tests it is the pixels.
+
+Second, smaller: the magenta probe found in one run what staring at factor histograms would not have
+found at all. **When output is suspect, make it impossible to miss before making it correct.**

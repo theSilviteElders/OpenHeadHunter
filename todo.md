@@ -7417,3 +7417,49 @@ corrected filter returns.
 
 Both mistakes are the same one: not checking what was actually being measured. The first time the
 sample was too small to separate two variables; the second time it was the wrong population entirely.
+
+---
+
+## (86) The level has a sky: Backdrop BCOL gradient rendered — and a depth-order trap
+
+`abd_parse()` has been verified 41/41 byte-exact since 2026-07-20 and `api_057` already loads the
+right file from the AHF, but nothing consumed the result, so levels rendered against black. With
+(85)'s YUV fix in place the backdrop textures finally decode correctly too, which made this the
+natural next step.
+
+Real data for `BACKDROP_BEACHAREA.ABD`, confirming BCOL is what the notes called it:
+
+```
+[bd] Backdrop_Beacharea.ABD -> 1260, subobjs=1 bcol=2
+[bd]   BCOL[0] = 0.365 0.663 0.929     <- sky blue
+[bd]   BCOL[1] = 0.620 0.671 0.647     <- hazy grey-green horizon
+[bd]   BACK    = 3072.0 161.4 -94.6
+[bd]   sub0: poin=26 uvve=42 surf=3 surs=3 argb=1 link=1
+```
+
+`render_backdrop_gradient()` draws BCOL[0] to BCOL[1] top-to-bottom. Only the gradient: the
+sub-object does carry a small panorama mesh (26 verts / 3 surfaces), but
+`bspg_parse_subobj_stream()` consumes its SIND index stream without storing it, so there are no
+triangles to draw. Storing SIND is the next step.
+
+### The trap: a background drawn from a POST-render hook
+
+First version disabled the depth test and drew a full-screen quad. The sky appeared — and **Jack
+turned sky-blue**.
+
+Not a state leak, though that was my first theory and `glPushAttrib`/`glPopAttrib` did not fix it.
+The real cause is in the name of the function the level calls: `level_post_render_hook()` runs
+**after** the objects are drawn. A depth-test-off full-screen quad therefore paints over them. What
+made it look like a tint rather than an erasure is that Jack had already written depth, so the floor
+was not drawn over him either; his silhouette was a *hole* in the floor with the gradient showing
+through. The measured colour is the giveaway: (119,150,170), which is the gradient at that screen
+position, not a shaded version of his own (43,39,35).
+
+Fixed by drawing at the far plane (z = 1.0 NDC) with the depth test **on** and depth writes off, so
+it fills only pixels nothing has claimed. Verified by measuring the same screen box across runs:
+back to exactly (43,39,35).
+
+**Two things worth keeping.** A regression that looks like a colour bug can be a Z-order bug — check
+whether the suspect pixel equals *the background at that position* before theorising about tints.
+And read the name of the hook you are attaching to: "post" was the entire answer, available before
+any of the debugging.

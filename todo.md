@@ -8293,3 +8293,77 @@ had already been rewritten once, at 09:30 during this session, by a clean `game_
 was not one of my runs -- I had reported it as untouched shortly before, which was true when I
 said it and stopped being true afterwards. Backup of the pre-suite original:
 `scratchpad/headhunter.cfg.bak`.
+
+---
+
+## (95) The radar's "DANGER/WARNING" pile: not a text bug, an unloaded model
+
+Reported as a text-wrapping bug after a screenshot showed "DANG/ER/WARN/ING" stacked on top of
+each other next to the radar. **Nothing there renders text**, so the first diagnosis was wrong.
+
+`HUD_RADAR_TEXT.PVR` is an **atlas**: a 64x64 sheet of four 12-pixel rows -- `DANG`, `ER`, `WARN`,
+`ING`. A word wider than 64 texels is stored split across two rows. `HUD_RADAR_TEXT.AOB`, in the
+same `OBJECT/HUD/` directory and never loaded by this port, is what puts it back together side by
+side via UVs. Drawing the atlas as a single full-texture quad shows all four rows at once, which
+is exactly the pile.
+
+### Why the previous pass missed it
+
+`hud_radar.c`'s comment recorded: *"HUD_RADAR_TEXT is not a frame -- decoding it shows the words
+DANGER and WARNING stacked, i.e. a state overlay."* The texture **had** been decoded and the
+stacking **had** been seen -- and read as the intended artwork rather than as a storage layout.
+The check that would have settled it was `ls` in the directory the texture came from: the `.AOB`
+sits right next to the `.PVR`, and so does one for every other radar sprite.
+
+**Lesson: an atlas cannot be interpreted from its own pixels.** The layout only means something
+together with the geometry that samples it. Seeing "the art looks stacked" and stopping there is
+the same mistake as reading a vertex buffer without its index buffer.
+
+### The model
+
+Three objects of two quads each:
+
+| Object | Quad 1 | Quad 2 | ARGB |
+|---|---|---|---|
+| `warning_yellow` | X -48..13, UV row 2, 61 px = `WARN` | X 13..48, UV row 3, 35 px = `ING` | 0xFFFFF900 |
+| `danger_yellow`  | X -45..16, UV row 0, 61 px = `DANG` | X 16..45, UV row 1, 29 px = `ER`  | 0xFFFFF300 |
+| `danger_red`     | identical geometry and UVs to danger_yellow | | 0xFFFF0700 |
+
+**Every quad's width in model units equals its UV width in texels exactly.** That is what makes
+the pairing a reading rather than a guess -- and the three ARGB values (yellow, yellow, red) match
+the object names, independently confirming the same grouping.
+
+### Fix
+
+Load the model at init; keep each surface's strip corners exactly as the parser produced them
+(position from `indices`, UV from `uv_indices` -- SIND's own per-corner pairing, see the SIND
+invariant); draw **one** state. Aspect now comes from the model (96x12) rather than the 2:1 box
+the old quad used, which squashed the lettering independently of the UV problem. A missing model
+falls back to the old quad.
+
+### A wrong turn, and what it cost
+
+First version modulated the model ARGB by the script's `g_colors[4]`, on the reasoning that
+API[420] should keep having an effect. The result rendered yellow as **green** -- destroying the
+only difference between `danger_yellow` and `danger_red`. `g_colors[4]` had no claim on it in the
+first place: `api_420`'s own writeup, already in this tree, records the DC forwarding only THREE
+of the five ints it pops, so slots 3 and 4 are port-side inventions. Colour is now the surface
+ARGB alone, alpha still from the caller so a script fade works.
+
+Cheap to catch because the asset states its own intent twice, in the names and in the colours.
+Worth remembering: **when a wired-up value makes real asset data worse, suspect the wiring, not
+the data.**
+
+### Verified
+
+In-game, headless, SXX_SHIP_MAIN_F3: `[radar] HUD_RADAR_TEXT model: 3 states (96x12 units)
+'warning_yellow' 'danger_yellow' 'danger_red'`, and a screenshot showing **WARNING on one line, in
+yellow**.
+
+### Still open
+
+Which `g_state` value selects which of the three states is **not** ground-truthed -- unchanged
+from before, model order is used. Also unexamined: the other five radar sprites (`RADAR_JACK`,
+`RADAR_SCAN`, `RADAR_TARGET`, `RADAR_LOCATION`, `HUD_RADAR_JAM`) each have an `.AOB` beside their
+`.PVR` too, and all are still drawn as full-texture quads. Whether any of those atlases also needs
+its model is untested -- `RADAR_SCAN`'s at 902 bytes is the largest and the likeliest candidate.

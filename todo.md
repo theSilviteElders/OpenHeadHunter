@@ -9167,3 +9167,36 @@ glDepthMask" had sat in the notes long enough to read as the answer. Testing it 
 and one image, and it was wrong — as was my own follow-up guess. What actually found the bug was
 the technique the notes *also* record: run both parsers on the same file and diff the numbers.
 **Reach for the measurement that discriminates, not the hypothesis that is already written down.**
+
+#### (105a) Follow-up: the two parsers now agree 31/32 — the remaining BIKEJACK gap is in the RENDERER
+
+After the SLEN fix, diffed the full surface tables of both parsers (node name, texture, index
+count, strip count) for all 32 surfaces:
+
+```
+Viewer: 32 surfaces | game: 32 surfaces
+differing: 1 of 32
+  surf30  V DashBoard  (no texture)  idx=42 str=10 | G DashBoard  noise01  idx=42 str=10
+```
+
+The single difference is a texture *name*, and it is the game being **more** correct: `noise01` is
+the TEXA texture-animation target the game loader resolves and `aob_viewer` does not. Geometry is
+identical everywhere.
+
+**So the parser is retired as a suspect.** BIKEJACK still does not match the viewer visually, and
+that difference now has to live in the render path — not in what was read from the file. Worth
+stating because the whole thread so far assumed a loader defect, and after (105) that assumption is
+no longer available.
+
+**A measurement error worth recording, because it nearly produced a fake catastrophe.** The first
+run of this comparison reported *"22 surfaces, 22 of 22 differing"* — which reads as "the parsers
+disagree about everything". It was pure misalignment: `aob_preview` formats with `surf%-2d`, so
+single-digit surfaces print `surf0<2 spaces>node` while double-digit ones print `surf10<1
+space>node`. My regex required exactly one space, silently captured only surfaces 10-31, and then
+zipped that 22-element list against the viewer's 32-element one from index 0.
+
+The tell was in the output the whole time: the header line says `32 surfaces` and my own summary
+said `22`. **When a comparison reports that everything differs, suspect the comparison first** --
+and check that both sides have the length they are supposed to have before reading any row of it.
+Same family as the `r >= 12` threshold error in (101): a filter that quietly drops part of the data
+does not fail, it produces a confident wrong answer.

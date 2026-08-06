@@ -9242,3 +9242,50 @@ Also worth noting against my own earlier suspicion: the four-view sheet rules ou
 illusion. The stray slabs sit outside the bodywork in **all four** orientations, so they are real
 geometry, not a viewpoint artefact — a check this project's notes already prescribe ("verify from a
 second angle first") and which I should have run before, not after, forming a theory.
+
+### (106) BIKEJACK SOLVED: the "stack of transparent surfaces" was a shadow cutout drawn as bodywork
+
+(105b) had eliminated everything by comparison. Isolating surfaces one at a time with the
+undocumented `aob_preview --surf N` found it in one shot: **surf31, node `CHEAPSHADOW_BIKE`,
+renders as a flat bike-shaped ORANGE SILHOUETTE** laid over the model. That single surface is what
+this defect has been described as — "a stack of transparent surfaces" — since (93).
+
+The ROM states what these surfaces are for:
+
+```
+0x8c13dd06  "vertices in cheap shadow point buffer > CHEAPSHADOW_POINT_BUFFER_SIZE"
+0x8c13681c  "MISC OPTIONS MENU:CHEAPSHADOW SEGMENTS; 2:"
+```
+
+A dedicated point buffer the engine gathers them into, and a debug-menu tunable for its segment
+count. **Shadow projector input, not geometry to draw in place.** 22 models carry one
+(`CheapShadow`, `CHEAPSHADOW_BIKE`, `CHEAPSHADOW_Angela`, `CHEAPSHADOW_GREYWOLF`) — never
+bike-specific.
+
+Hidden, not deleted, and hidden at **load** time: there are three render loops, and putting a rule
+in one of them is exactly how SLEN ended up half-applied in (105). A real projector will want the
+geometry.
+
+Verified across four orientations: recognisable bike from every angle — headlights, tail lights,
+fairing, wheels, exhaust — instead of an orange cutout.
+
+### How elimination actually paid off
+
+Every comparison in (105a)/(105b) came back "identical", which felt like wasted effort at the time.
+It was the opposite: each one removed a place the bug could be hiding, and the last thing standing
+was "then it must be one specific surface drawn wrongly" — which is a question `--surf N` answers in
+one command. **A run of negative results is not a run of failures if each one is exclusive.**
+
+New tooling, so the next such diff is cheap:
+- `aob_preview --dump-indices <file>` writes the SIND triple stream in `--export-split`'s exact
+  6-byte layout. The two parsers agree on **vertex and uv indices for all 2936 corners**; the only
+  differences are in `argb_indices`, where the game writes its documented `0xFFFF` "no ARGB entry"
+  sentinel and the viewer writes 0 — the game being the more correct of the two.
+- the per-surface log line now prints the strip-length **sum** next to the index count, flagging
+  `MISMATCH` when strips do not partition the range. BIKEJACK: 0 mismatches.
+
+### Still open
+
+The bike's colours now differ from `aob_viewer`'s render (dark bodywork vs the viewer's copper),
+which is a *new* and much smaller discrepancy than the one just closed — likely lighting or env
+layering, not geometry. Not chased.

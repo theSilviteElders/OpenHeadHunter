@@ -775,10 +775,31 @@ void hud_radar_init(void)
      * anyone having to notice it.
      *
      * RADAR_LOCATION is also misnamed by its widget: "radar_target_off" says
-     * it is the INACTIVE state of a contact blip, not a place marker. It is
-     * still not drawn -- what selects on/off per contact is not ground-truthed
-     * -- but it now has a texture, so whoever finds that selector will not
-     * also have to debug a silently empty sprite.
+     * it is the INACTIVE state of a contact blip, not a place marker.
+     *
+     * The selector is now ground-truthed too, and it says the off-blip is
+     * DEAD CONTENT -- which is why this port is right not to draw it.
+     *
+     * The DC keeps a real radar-contact table at 0x8c25ba98, stride 0x28,
+     * count at _DAT_8c25bf48, appended by FUN_8c0b12e8:
+     *
+     *     +0x00 / +0x08   x / z          +0x1c   active flag, set to 1
+     *     +0x0c           colour/tag     +0x20   BLIP KIND
+     *
+     * FUN_8c0b1aac then plots one contact, and picks its sprite with the same
+     * 1-based idiom the alert text uses: `*(&_DAT_8c25bf7c + (kind - 1) * 4)`,
+     * indexing the widget pointers built by FUN_8c0b2310 --
+     * 1 -> radar_target, 2 -> radar_location. (Read from the disassembly at
+     * 0x8c0b1d40; Ghidra merges this function's two float args into one
+     * `undefined8`, so its parameter numbering cannot be trusted here. The
+     * prologue spills r5 to r15+64, which is the slot the selection reads.)
+     *
+     * Nothing ever passes 2. All five native callers of FUN_8c0b12e8
+     * hardcode `mov #1,r6`, and the script path -- API[422], whose FIRST
+     * popped int is the kind -- passes 1 at every one of its 44 corpus call
+     * sites, each with a literal PUSH_INT immediately before the call, so
+     * there are no unaccounted-for sites. Built, wired, never selected: the
+     * same shape as the fifth alert channel in the enemy-AI notes.
      *
      * Ids are shared, not owned: hud_radar_shutdown() only zeroes them. */
     for (int i = 0; i < SPR_COUNT; i++) {

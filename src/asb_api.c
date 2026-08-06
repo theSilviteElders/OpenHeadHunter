@@ -5854,10 +5854,20 @@ static void api_201(asb_script_t *s)   /* [201] FUN_8c024928  get_global_state_m
      * general small-enum game/world state mode distinct from the
      * already-confirmed `API[224]`/`set_game_mode`. Exact meaning not
      * disambiguated this pass — flagged low confidence. 6 real corpus
-     * call sites. Ground-truthed via FUN_8c024928. That global isn't
-     * modeled on this port, so push a 0 sentinel (previous stub already
-     * did this correctly — label-only fix). */
-    asb_push_int(s, 0);
+     * call sites. Ground-truthed via FUN_8c024928.
+     *
+     * IDENTIFIED 2026-08-06: it is the **global alert level**, 0..3.
+     * FUN_8c0591ac recomputes it every frame as the max of each active
+     * enemy's own alert field (enemy+0x48c8) and dispatches on
+     * cmp/eq #1/#2/#3 immediately after storing it; the same number drives
+     * the adaptive combat music and the radar's WARNING/DANGER overlay,
+     * which indexes its three-object model as `(value - 1) * 4`. See
+     * hud_radar.c's g_alert and todo.md (96).
+     *
+     * Nothing in this port raises it yet — the per-enemy field is not
+     * modelled — but reading it through the radar's accessor at least makes
+     * script and HUD agree on one value instead of a hardcoded 0. */
+    asb_push_int(s, hud_radar_get_alert());
 }
 
 static void api_202(asb_script_t *s)   /* [202] set_enemy_ai_override_flag (tentative, corrected) — FUN_8c024948 */

@@ -9116,3 +9116,54 @@ committed without re-reading the diff. Removed in `ad5f850`; no behavioural effe
 noise. The cleanup step printed `TEMP-Reste: 1` in the same command that committed, so the evidence
 was on screen and I read past it. **Put the residue check in its own step before `git add`, not in
 the same line as the commit.**
+
+### (105) BIKEJACK's see-through tangle: SLEN wrote to the wrong surface — and two recorded suspicions were wrong
+
+`project_addi_translucent_rule`'s open item said BIKEJACK renders as a stack of transparent
+surfaces in the game path while `aob_viewer` draws a clean motorbike, and suspected
+`glDepthMask`. Closed (`5f4caf2`) — the suspicion was wrong, and so was my own second guess.
+
+**The real cause.** `SURF` declares a whole GROUP of surfaces at once (`cnt` in one go); `SURS`
+then opens them one at a time, which is what `surf_fill_cursor` exists for, and FILT/BILI/TEXT/TEXA
+all target it. **Both `SLEN` handlers still used the bare `surface_count - 1`** — the *last*
+surface of the group — so every SLEN in a group overwrote the same entry and left the rest at zero.
+
+The draw path's fallback then does the worst possible thing with a zero:
+
+```c
+int slen = (n_strips > 0) ? surf_strip_lens[si][s] : idx_count;
+```
+
+Zero strips means *"draw this surface's whole index range as ONE triangle strip"*, stitching
+unrelated parts of the mesh together with long stretched triangles. Those were the big flat slabs.
+
+**Measured**: 18 of 32 surfaces had 0 strips; now 0 do.
+
+**The evidence is not the picture.** `aob_viewer` has an independently written parser. Its counts
+for the first nine surfaces are `31 7 75 54 24 8 10 34 4` — and that is now exactly what the game
+loader reports, having previously said 0 for six of the nine. Two independent parsers agreeing
+byte-for-byte is the check; the render is corroboration. This matters because (93) established on
+this very model that a better-looking image can mean two bugs, one masking the other.
+
+**Scope, honestly**: the bike is visibly more solid but still not the clean model the viewer draws.
+One defect among several, same pattern as the three independent bugs in Jack's render list.
+
+### Two falsified hypotheses
+
+- **`glDepthMask(GL_FALSE)` for translucent contexts** (the recorded suspicion, and the comment in
+  `kamui2.c` does state a false premise — *"don't write to depth buffer so back-to-front order is
+  irrelevant"*; disabling depth writes does not make order irrelevant, it makes occlusion
+  impossible). Tested behind a temporary env var: enabling depth writes changes the image **almost
+  not at all**. Not the cause here. The misleading comment is still worth fixing separately.
+- **The ENVM pass.** `--no-env` changes it almost not at all.
+
+Also re-derived from the ROM that the port's ADDI polarity is correct: `~flags & 0x10` reaches TSP
+bit 28 via `<<1, <<8, <<4, <<11`, so ADDI set → bit 28 = 0 → DST = One → additive. Never the bug.
+
+### Lesson
+
+**A recorded suspicion is a lead, not a finding, and it decays.** "Suspicion: kamui2.c disables
+glDepthMask" had sat in the notes long enough to read as the answer. Testing it took one env var
+and one image, and it was wrong — as was my own follow-up guess. What actually found the bug was
+the technique the notes *also* record: run both parsers on the same file and diff the numbers.
+**Reach for the measurement that discriminates, not the hypothesis that is already written down.**

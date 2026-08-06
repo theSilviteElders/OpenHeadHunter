@@ -8597,3 +8597,58 @@ works per-archive, so that is a corpus scan rather than a one-liner.
 "not scannable as a literal" — was a claim about the instruction set, and it took one look at the
 displacement width to see it was false. The transposed digit then fell out immediately. Two
 searches had accepted the framing instead of the premise.
+
+### (97a) Follow-up: the alert wiring cannot fire — API[186] has zero call sites
+
+(97) shipped the table wired through API[186] and flagged that it had never been seen firing.
+Chased down (`0a67ecf`): **it cannot fire.**
+
+A scan of all 456 corpus scripts for `CALL_API 186` — the 8-byte pair `u32 opcode 0x07` +
+`u32 186` — finds **zero** call sites.
+
+**The method is validated, not assumed.** The same scan reproduces:
+
+| API | measured | recorded in `asb_api.c` |
+|---|---|---|
+| 416 | 215 sites / 113 scripts | 150 / 78 |
+| 420 | 98 / 94 | 70 / 66 |
+| 201 | 8 / 7 | 6 |
+| 173 | 236 / 55 | — |
+| **186** | **0 / 0** | — |
+
+Every known figure comes back ~43% high, which is exactly the ratio expected: those counts were
+taken when the corpus was 297 scripts and it is now 456 (the cd2 archives, see the earlier
+"disc 2 was invisible" finding). A method that reproduces four known numbers at one consistent
+scale factor and returns zero for a fifth is measuring, not failing.
+
+### Where states really come from
+
+`FUN_8c05ba96` has exactly two callers: `api_186`'s wrapper, and **`FUN_8c098fc8`** — a
+subgoal-stack worker reached through a function pointer:
+
+```
+r2 = obj[0x4b70]            ; stack base
+r3 = obj[0x4b74]++          ; push index
+entry = r2 + 68 + (r3 * 0x2c)
+switch (*entry) { case 0 / case 1 -> the state table / case 2 }
+```
+
+0x2c-stride entries on a per-object stack — the LIFO subgoal stack this todo already documents
+under the enemy goal dispatcher. **Enemy states are set engine-internally, never from a script.**
+
+The port has neither enemy AI nor `spawn_enemy` (API[173] is also unimplemented), so the wiring is
+doubly unreachable. Kept: the table is the ground truth a future AI port needs, and the code is
+correct the moment either path exists. But the comment now says so plainly rather than leaving a
+reader to assume a live feature.
+
+### Lesson
+
+**"Implemented and unit-tested, not observed" was the right thing to write, and the right thing to
+then go check.** The unit test proved my reduction correct and proved nothing about whether
+anything calls it. One corpus scan turned "not yet verified" into "structurally cannot happen" —
+a much more useful statement, and one that stops the next person wiring more code to the same dead
+entry point.
+
+Concretely, for whoever ports the enemy AI: the alert level is not a thing to implement
+separately. It falls out of the subgoal stack (`obj+0x4b70`/`+0x4b74`, 0x2c stride) driving
+`FUN_8c05ba96`, whose table is now in `asb_api.c`.

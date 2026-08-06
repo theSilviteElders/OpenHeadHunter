@@ -563,8 +563,22 @@ static void hud_radar_draw(void)
     float cx = rx + rw * 0.5f, cy = ry + rh * 0.5f;
     float radius = (rw < rh ? rw : rh) * 0.5f;
 
-    g_sweep += 0.03f;
-    if (g_sweep > 6.2831853f) g_sweep -= 6.2831853f;
+    /* Sweep rotation. GROUND-TRUTHED 2026-08-06, todo.md (104): the DC's own
+     * accumulator is _DAT_8c25bf74 -- the gap in the widget-pointer block,
+     * which is not a widget at all -- advanced at 0x8c0b328c by the constant
+     * at 0x8c0b334c and wrapped at 0x8c0b3350:
+     *
+     *     inc  = 0.05          (this port had a guessed 0.03, 40% too slow)
+     *     wrap = 6.283185482   (2*pi to float precision)
+     *
+     * Scaled by dt so the rate survives a changed max_fps: the DC ran at 30,
+     * which is also this port's default cap, so `dt * 30` is 1.0 in the
+     * matching case and the constant transfers unchanged. */
+    g_sweep += 0.05f * (kmyGetDeltaTime() * 30.0f);
+    { static int f; static float acc; acc+=kmyGetDeltaTime(); if((f++%150)==0) fprintf(stderr,
+      "[sweep-dbg] frame=%d dt=%.5f dcf=%.3f sweep=%.3f t=%.1fs\n",
+      f,kmyGetDeltaTime(),kmyGetDeltaTime()*30.0f,g_sweep,acc); } /*TEMP*/
+    while (g_sweep > 6.283185482f) g_sweep -= 6.283185482f;
 
     /* Radar is heading-up: rotate the world into the player's frame. */
     float yaw = player->rot[1];
@@ -681,8 +695,9 @@ static void hud_radar_draw(void)
      * (0x8c0b3644), then the text overlay (0x8c0b3692) -- so the text
      * draws over the static, not under it. See g_jam's header for the
      * ground truth; the arithmetic below is that condition verbatim. */
-    if (g_alert == 3 && !g_jam_suppress) g_jam -= 0.01f;
-    else                                 g_jam += 0.01f;
+    float dcf = kmyGetDeltaTime() * 30.0f;   /* elapsed DC frames, see g_sweep */
+    if (g_alert == 3 && !g_jam_suppress) g_jam -= 0.01f * dcf;
+    else                                 g_jam += 0.01f * dcf;
     if (g_jam < 0.0f) g_jam = 0.0f;
     if (g_jam > 1.0f) g_jam = 1.0f;
 

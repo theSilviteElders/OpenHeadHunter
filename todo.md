@@ -8652,3 +8652,80 @@ entry point.
 Concretely, for whoever ports the enemy AI: the alert level is not a thing to implement
 separately. It falls out of the subgoal stack (`obj+0x4b70`/`+0x4b74`, 0x2c stride) driving
 `FUN_8c05ba96`, whose table is now in `asb_api.c`.
+
+### (98) Radar jamming SOLVED and implemented — and a retired guess was retired for the wrong reason
+
+(95a) left two radar questions open: what `HUD_RADAR_JAM` really reacts to, and what drives the
+fade float. Both closed (`36f966a`).
+
+| Symbol | Meaning |
+|---|---|
+| `_DAT_8c25bf54` | fade level, `1.0` = clear, `0.0` = fully jammed |
+| `_DAT_8c25bfb8` | **suppression** flag, `0` = jamming allowed, `1` = off |
+
+Per frame in the radar draw routine `FUN_8c0b2758` (at `0x8c0b3560`), which Ghidra renders
+verbatim at `FUN_8c0b2758.c:1760`:
+
+```c
+if ((_DAT_8c235594 == 3) && (_DAT_8c25bfb8 == 0)) v -= 0.01f;
+else                                              v += 0.01f;
+clamp(v, 0.0f, 1.0f);
+```
+
+Both step constants (`0x8c0b35c0`, `0x8c0b36fc`) hold `0.01f`, so a full transition takes 100
+frames in either direction. Alpha at `0x8c0b3644` is `(1.0 - v) * 255`, and both writers of the
+fade store `fldi1` — so `1.0` is the resting state, and that is why the DC can draw the sprite
+unconditionally every frame and have it be invisible.
+
+**So the radar degrades to static whenever the global alert level reaches 3.** It is a combat
+effect, tied to the same `_DAT_8c235594` that (96) identified, not an equipment or level-scripted
+one. Suppression has exactly one setter (`FUN_8c0b37c4`, a one-line function) with exactly one
+caller: `FUN_8c01c040`, the Aquadome Gladiator boss director (`Aquadome_`, `Gladiator_Bolt`,
+`Bolt_FX`). That fight turns jamming off deliberately. No ASB API reaches any of this — no entry
+in the 619-table points into the radar module's address range at all.
+
+### The correction that matters
+
+(95a) retired the `HUD_RADAR_JAM` guess with this reasoning: *"no interference overlay makes the
+instrument unreadable during a proximity warning."* **That argument was wrong.** At sustained
+alert 3 the fade bottoms out at `0.0`, alpha `255`, and the radar *is* completely covered — which
+is exactly what the retired guess had produced on screen. The guess was wrong about the **trigger**
+(it fired on any radar-on state instead of alert 3, with no fade), not about the appearance.
+
+Retiring it was still the right call, but for the reason I listed second — it was unproven — not
+the plausibility argument I led with. **A plausibility argument about design intent is weak
+evidence, and here ground truth contradicted mine.** Worth remembering: "a real game would never
+do that" is a hypothesis, not a filter.
+
+### Verified on screen, not just wired
+
+(97a)'s lesson applied on the spot. Two headless captures from **one** build differing only in a
+forced alert level:
+
+| Region | clear (alert 0) | jammed (alert 3) | delta |
+|---|---|---|---|
+| radar rect | (79.4, 80.9, 85.8) | (95.0, 43.3, 45.4) | R +15.6 **G −37.6 B −40.4** |
+| control TL | (105.9, 108.9, 110.6) | (105.9, 108.9, 110.6) | 0.0 / 0.0 / 0.0 |
+| control BL | (104.1, 107.1, 112.1) | (104.0, 107.0, 112.0) | −0.1 uniform |
+| control mid | (101.9, 104.7, 109.8) | (104.0, 107.0, 112.0) | +2.2 uniform |
+
+The controls matter: a raw whole-frame diff reported **23% of pixels differing** with a bounding
+box covering the entire screen, which looks like the change is everywhere. It isn't — that is ±1
+quantization noise over large flat areas. The controls show the scene is effectively identical
+between runs, and the radar rect is the only place with a large *colour-selective* shift.
+**A diff without a control region cannot tell a real change from run-to-run noise.**
+
+The crop confirms real turbulent red noise (genuine texture content, not a flat fill), and the
+`DANGER` text renders below it and stays readable — independently confirming the DC draw order
+(fade `0x8c0b3560` → jam `0x8c0b3644` → text `0x8c0b3692`) is what keeps the threat warning legible
+while the tactical map is lost. Coherent design, and a second consumer of the same `g_alert`.
+
+### Also this pass
+
+- Aliased `HUD_RADAR_JAM`'s texture to `radar_scan` — it ships no `.PVR` of its own, which is what
+  made the sprite silently draw nothing and hid the old guess for so long.
+- Corrected a stale `enemy+0x48c8` left in a comment to the real `0x4c8c`.
+- **Did not** re-derive `FUN_8c098fc8`. (97a) named it as the next target; checking first showed
+  it is already fully documented in this file's own Follow-up 3 (2026-07-16) *and* Follow-up 34,
+  with Follow-up 35 being a self-correction that 34 duplicated 3. That would have been the
+  **third** derivation. The check cost one grep.

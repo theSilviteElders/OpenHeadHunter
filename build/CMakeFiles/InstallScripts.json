@@ -1,8 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"<Home-Dir>/Coding/Reverse Engineering/Headhunter/pc_port/build/cmake_install.cmake",
-		"<Home-Dir>/Coding/Reverse Engineering/Headhunter/pc_port/build/sdk/cmake_install.cmake"
-	],
-	"Parallel" : false
-}

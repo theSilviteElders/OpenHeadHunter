@@ -11,8 +11,17 @@ original_screenshots/
 *.o
 *.o.d
 
-# Note: the built binaries (headhunter, aob_viewer, pvr_to_ppm, build/) are
-# still tracked, so listing them here would have no effect -- .gitignore does
-# not apply to files already in the index. Untracking those is a separate
+# The CMake build directory: 44 files of pure generated output (CMakeCache,
+# CMakeFiles, generated Makefiles, the built headhunter and libhh_sdk.a).
+# It went in with the init commit on 2026-06-03 and was never regenerated
+# after it, so it described a two-month-stale tree, and CMakeCache.txt hard
+# codes six absolute paths from one machine. The CMake *sources*
+# (CMakeLists.txt, sdk/CMakeLists.txt) stay tracked -- though note they are
+# documented as outdated: build with make.
+/build/
+
+# Note: the built binaries (headhunter, aob_viewer, pvr_to_ppm) are still
+# tracked, so listing them here would have no effect -- .gitignore does not
+# apply to files already in the index. Untracking those is a separate
 # decision; runable/headhunter_v{1,2,4} in particular are deliberately
 # committed reference builds and must stay.

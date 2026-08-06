@@ -408,8 +408,12 @@ static void quad(int spr, float cx, float cy, float half_w, float half_h,
  *
  * Returns 0 if there is no model for this sprite, so the caller can fall
  * back to the quad. */
+/* `tint`: 0 = take RGB from the model (the normal case -- see the colour
+ * comment in the strip loop), non-zero = take RGB from `rgba` instead.
+ * Only the contact blips pass 1: their model carries 0xFF000000, and the DC
+ * does not modulate by it either -- it looks the colour up per contact. */
 static int draw_mesh(int spr, int state, float cx, float cy, float half_w,
-                     float rot, const float rgba[4])
+                     float rot, const float rgba[4], int tint)
 {
     const SpriteModel *sm = &g_model[spr];
     if (sm->count <= 0 || sm->hw <= 0.0f) return 0;
@@ -452,10 +456,13 @@ static int draw_mesh(int spr, int state, float cx, float cy, float half_w,
              * only three of the five ints it pops. Alpha still comes from
              * the caller so a script fade works. */
             uint32_t a = st->argb[c];
-            glColor4f((float)((a >> 16) & 0xff) / 255.0f,
-                      (float)((a >>  8) & 0xff) / 255.0f,
-                      (float)( a        & 0xff) / 255.0f,
-                      rgba[3]);
+            if (tint)
+                glColor4f(rgba[0], rgba[1], rgba[2], rgba[3]);
+            else
+                glColor4f((float)((a >> 16) & 0xff) / 255.0f,
+                          (float)((a >>  8) & 0xff) / 255.0f,
+                          (float)( a        & 0xff) / 255.0f,
+                          rgba[3]);
             if (tex) glTexCoord2f(st->u[c], st->v[c]);
             float mx = st->x[c] * s, my = st->y[c] * s;
             /* Model +Y is up, the overlay's ortho has +Y down. */
@@ -572,11 +579,41 @@ static void hud_radar_draw(void)
     glEnable(GL_TEXTURE_2D);
 
     col[3] = 0.35f;   /* the grain is texture, not signal -- keep it faint */
-    if (!draw_mesh(SPR_SCAN, 0, cx, cy, radius, g_sweep, col))
+    if (!draw_mesh(SPR_SCAN, 0, cx, cy, radius, g_sweep, col, 0))
         quad(SPR_SCAN, cx, cy, radius, radius, g_sweep, col);
 
-    unpack_color(g_colors[2] ? g_colors[2] : 0xffff4040u, col);
-    if (col[3] <= 0.0f) col[3] = 1.0f;
+    /* Contact blips. GROUND-TRUTHED 2026-08-06, and this was a real defect:
+     * the port drew every contact with the model's own colour, and
+     * RADAR_TARGET's model carries 0xFF000000 -- RGB zero -- under additive
+     * blending. Black added to anything is nothing, so contacts rendered
+     * literally invisible. Measured, not eyeballed: with two contacts
+     * confirmed in range at mx=-58/mz=-12 and mx=+12/mz=-51, the brightest
+     * pixel in a 9x9 window at each was (65,67,70) and (57,59,62), both
+     * DARKER than an empty patch of the same panel (82,86,92), while the
+     * player blip read (161,200,164).
+     *
+     * The DC does not modulate by the model colour here either. It looks the
+     * colour up per contact, from a four-entry table indexed by *that
+     * contact's own* alert level -- FUN_8c0b2758.c:937:
+     *
+     *     FUN_8c0b1eec(w, alpha << 0x18 |
+     *                     *(uint *)(&DAT_8c25ba68 + *(int *)(enemy + 0x4c8c) * 4), 1, 0)
+     *
+     * `enemy + 0x4c8c` is the same per-enemy alert field recovered in (97).
+     * The table's defaults come from the radar reset FUN_8c0b1434:98-101.
+     * Note the progression is white/yellow/yellow/red -- the same shape as
+     * HUD_RADAR_TEXT's three states, which corroborates the 0..3 alert scale
+     * from a second, independent table.
+     *
+     * So a contact is coloured by how alert IT is, not by one global colour:
+     * g_colors[2] is not the contact colour at all. (The DC's own default for
+     * that colour is 0xc0a0e8a0, and the ROM uses it in a different branch.) */
+    static const uint32_t BLIP_RGB[4] = {
+        0xffffffu,   /* 0 unaware    white  */
+        0xffff00u,   /* 1 suspicious yellow */
+        0xffff00u,   /* 2 searching  yellow */
+        0xff0000u    /* 3 combat     red    */
+    };
     for (int i = 0; i < mgr->count; i++) {
         GameObject *o = mgr->slots[i];
         if (!o || o == player) continue;
@@ -588,13 +625,29 @@ static void hud_radar_draw(void)
         float mz = (dx * sy_ + dz * cy_) * g_scale * sy;
         if (mx * mx + mz * mz > radius * radius) continue;   /* out of range */
 
-        if (!draw_mesh(SPR_TARGET, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col))
+        /* Level 0 for every contact, deliberately, and NOT a placeholder
+         * that pretends to look anything up: the DC keys this on the
+         * enemy's own +0x4c8c, and this port has no mapping from a
+         * GameObject back to the ASB object reference that
+         * hud_radar_set_enemy_alert() is keyed by -- plus that setter's only
+         * caller, API[186], has zero call sites in the whole corpus (see
+         * (97a)). Two things are missing, not one. Writing a lookup against
+         * a key the objects do not carry would just be plumbing that always
+         * misses. White is the DC's own unaware colour, so the result is
+         * correct today rather than merely visible. */
+        uint32_t rgb = BLIP_RGB[0];
+        col[0] = (float)((rgb >> 16) & 0xff) / 255.0f;
+        col[1] = (float)((rgb >>  8) & 0xff) / 255.0f;
+        col[2] = (float)( rgb        & 0xff) / 255.0f;
+        col[3] = 1.0f;
+
+        if (!draw_mesh(SPR_TARGET, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
             quad(SPR_TARGET, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
     }
 
     unpack_color(g_colors[3] ? g_colors[3] : 0xff40ff40u, col);
     if (col[3] <= 0.0f) col[3] = 1.0f;
-    if (!draw_mesh(SPR_JACK, 0, cx, cy, 8.0f * sx, 0.0f, col))
+    if (!draw_mesh(SPR_JACK, 0, cx, cy, 8.0f * sx, 0.0f, col, 0))
         quad(SPR_JACK, cx, cy, 8.0f * sx, 8.0f * sy, 0.0f, col);
 
     /* Jamming. The DC order is fade update (0x8c0b3560), jam sprite
@@ -612,7 +665,7 @@ static void hud_radar_draw(void)
          * makes, which only ever writes the alpha byte into the widget. */
         col[0] = col[1] = col[2] = 1.0f;
         col[3] = 1.0f - g_jam;
-        if (!draw_mesh(SPR_JAM, 0, cx, cy, radius, 0.0f, col))
+        if (!draw_mesh(SPR_JAM, 0, cx, cy, radius, 0.0f, col, 0))
             quad(SPR_JAM, cx, cy, radius, radius, 0.0f, col);
     }
 
@@ -624,7 +677,7 @@ static void hud_radar_draw(void)
         unpack_color(g_colors[4] ? g_colors[4] : 0xffffffffu, col);
         if (col[3] <= 0.0f) col[3] = 1.0f;
         if (!draw_mesh(SPR_TEXT, g_alert - 1, cx, ry + rh + radius * 0.45f,
-                       radius * 0.8f, 0.0f, col))
+                       radius * 0.8f, 0.0f, col, 0))
             quad(SPR_TEXT, cx, ry + rh + radius * 0.45f, radius * 0.8f, radius * 0.4f, 0.0f, col);
     }
 

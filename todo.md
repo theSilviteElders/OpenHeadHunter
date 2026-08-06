@@ -8231,3 +8231,28 @@ it has no effect on files already in the index and listing them would imply a pr
 does not exist. `runable/headhunter_v{1,2,4}` are intentional committed reference builds and must
 stay tracked in any case. Untracking the rest -- especially the dead `build/` tree, given CMake is
 documented as outdated and unused -- is a separate call.
+
+### (94c) Follow-up: the generated CMake build/ tree is untracked too
+
+`461997b`. 44 files: `CMakeCache.txt`, `CMakeFiles/`, the generated Makefiles, a built
+`headhunter` and `libhh_sdk.a`. `.gitignore` gained `/build/`.
+
+Worth recording *why* this was more than tidying. `git log -- build/CMakeCache.txt` returns a
+single commit: the init (`53152f0`, 2026-06-03). The tree was checked in once and never
+regenerated, so for the project's whole life it has described a source tree two months stale --
+and `CMakeCache.txt` hardcodes six absolute paths from one machine, so it could never have been
+usable by anyone else anyway. Committed build output does not just take space, it makes confident
+false claims about the tree, which is the same failure mode as the `.o` files in (94b).
+
+The CMake *sources* (`CMakeLists.txt`, `sdk/CMakeLists.txt`) remain tracked. Both are documented
+as outdated relative to the Makefile.
+
+`git rm -r --cached` only -- `build/` is untouched on disk and can be deleted safely at any time.
+
+Verified: an export of the tree has no `build/`, still carries both `CMakeLists.txt`, and builds
+all five binaries.
+
+**Repo state after (94a)-(94c)**: a clean export builds with no manual preparation. Still tracked
+and left alone deliberately: `headhunter`, `aob_viewer`, `pvr_to_ppm` (listing them in
+`.gitignore` would do nothing -- it does not apply to indexed files) and
+`runable/headhunter_v{1,2,4}`, which are intentional reference builds.

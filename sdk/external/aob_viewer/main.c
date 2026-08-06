@@ -615,6 +615,30 @@ int main(int argc, char *argv[])
         }
     }
 
+    /* CHEAPSHADOW surfaces are shadow-projector INPUT, not geometry.
+     *
+     * The ROM says so directly: "vertices in cheap shadow point buffer >
+     * CHEAPSHADOW_POINT_BUFFER_SIZE" (0x8c13dd06) and a debug-menu entry
+     * "MISC OPTIONS MENU:CHEAPSHADOW SEGMENTS; 2:" (0x8c13681c). See
+     * src/aob_loader.c, which hides them for the same reason.
+     *
+     * This viewer was drawing them too, and that is worth spelling out
+     * because this tool is used as the ORACLE for the game loader: on
+     * BIKEJACK.AOB, CHEAPSHADOW_BIKE is a bike-shaped silhouette carrying
+     * its own vertex colour 0xFFA75B31, and from the default camera it lines
+     * up with the bodywork closely enough to read as a plausible copper
+     * motorbike. Every copper tone in that render is that one colour scaled
+     * by the greyscale texture (93,51,27 / 123,67,36 / 50,27,15 -- all the
+     * same 167:91:49 ratio), while HEROBIKE_MAIN.PVR is neutral grey,
+     * mean (87,85,88). So the oracle was showing the same defect as the
+     * subject, hidden by viewpoint. todo.md (106a). */
+    {
+        int n = aob_set_surfaces_visible_by_prefix(&app.model, "CHEAPSHADOW", 0);
+        n += aob_set_surfaces_visible_by_prefix(&app.model, "CheapShadow", 0);
+        if (n > 0)
+            printf("[shadow] hid %d cheap-shadow surface(s) -- projector input, not geometry\n", n);
+    }
+
     if (getenv("DUMP_VERTS")) {
         for (int i = 0; i < app.model.total_vertices; i++) {
             const aob_vertex_t *v = &app.model.all_vertices[i];

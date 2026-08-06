@@ -106,7 +106,39 @@ static float g_scale = 0.05f;
 
 static unsigned int g_colors[5];
 static int          g_mode  = 1;
+/* API[416] / _DAT_8c25ba5c. GROUND-TRUTHED 2026-08-06: this is the radar's
+ * MASTER ENABLE, not a text selector. The DC draw routine's first act is
+ * `tst r3,r3 ; bt` on it, branching over the entire radar. The port had it
+ * gating only the text/jam overlay, which is why those appeared whenever a
+ * level switched the radar on. */
 static int          g_state = 0;
+
+/* The state overlay's selector: the GLOBAL ALERT LEVEL, _DAT_8c235594.
+ *
+ * Ground truth (0x8c0b3692..0x8c36de in the draw routine): the value is
+ * copied to a scratch global and used as `(value - 1) * 4` -- a 1-based
+ * index into the model's object array -- with 0 meaning "draw nothing".
+ * Three active values, and the model has exactly three objects:
+ *
+ *     1 -> warning_yellow   WARNING, yellow
+ *     2 -> danger_yellow    DANGER,  yellow
+ *     3 -> danger_red       DANGER,  red
+ *
+ * That 1/2/3 range is confirmed independently at the writer: FUN_8c0591ac
+ * stores the value and immediately dispatches on cmp/eq #1 / #2 / #3.
+ *
+ * _DAT_8c235594 is NOT a radar variable -- 22 readers across the ROM.
+ * FUN_8c0591ac recomputes it every frame as the MAX of each active enemy's
+ * own alert field (enemy+0x48c8), falling back to a base level, and the same
+ * number drives the adaptive combat-music crossfades and event 0x16
+ * ("alert level changed"). See todo.md's adaptive-music row, which had
+ * documented that writer without connecting it to this HUD.
+ *
+ * This port has no enemy alert field and so never raises the level; the
+ * overlay is therefore correctly silent rather than showing on every radar
+ * switch-on as it used to. hud_radar_set_alert() is the hook for whoever
+ * implements the roster scan. */
+static int          g_alert = 0;
 
 static float g_sweep = 0.0f;   /* radar_scan rotation, radians */
 
@@ -355,7 +387,9 @@ static int draw_mesh(int spr, int state, float cx, float cy, float half_w,
 
 static void hud_radar_draw(void)
 {
-    if (!g_loaded || g_mode == 0) return;
+    /* Master enable, ground-truthed: the DC's draw routine tests
+     * _DAT_8c25ba5c first and branches over everything. */
+    if (!g_loaded || g_mode == 0 || g_state == 0) return;
 
     ObjectManager *mgr = objman_get_global();
     if (!mgr) return;
@@ -443,46 +477,35 @@ static void hud_radar_draw(void)
     if (!draw_mesh(SPR_JACK, 0, cx, cy, 8.0f * sx, 0.0f, col))
         quad(SPR_JACK, cx, cy, 8.0f * sx, 8.0f * sy, 0.0f, col);
 
-    /* HUD_RADAR_TEXT is not a frame -- decoding it shows the words
-     * "DANGER" and "WARNING" stacked, i.e. a state overlay. It and the
-     * jam sprite are therefore drawn only when the script has set a
-     * non-zero state, under the radar rather than across it. Which of the
-     * two belongs to which state value is NOT ground-truthed; both are
-     * shown together, which is honest about that gap and still surfaces
-     * real shipped art the port has never displayed. */
-    if (g_state) {
+    /* The state overlay, driven by the global alert level -- see g_alert.
+     * 0 draws nothing; 1/2/3 pick warning_yellow / danger_yellow /
+     * danger_red, the model's own object order, which matches the DC's
+     * `(value - 1) * 4` index arithmetic exactly. */
+    if (g_alert > 0) {
         unpack_color(g_colors[4] ? g_colors[4] : 0xffffffffu, col);
         if (col[3] <= 0.0f) col[3] = 1.0f;
-        /* One state, not the whole atlas. Which g_state value selects which
-         * of the three objects is still NOT ground-truthed -- the model's
-         * own order (danger_yellow, warning_yellow, danger_red) is used, so
-         * a non-zero state at least shows one legible word instead of four
-         * fragments piled up. If the model is missing, fall back to the old
-         * full-texture quad rather than showing nothing. */
-        if (!draw_mesh(SPR_TEXT, g_state - 1, cx, ry + rh + radius * 0.45f,
+        if (!draw_mesh(SPR_TEXT, g_alert - 1, cx, ry + rh + radius * 0.45f,
                        radius * 0.8f, 0.0f, col))
             quad(SPR_TEXT, cx, ry + rh + radius * 0.45f, radius * 0.8f, radius * 0.4f, 0.0f, col);
-
-        /* HUD_RADAR_JAM is deliberately NOT drawn here.
-         *
-         * Its model is understood -- one 126x126 quad sampling u 0..0.180 of
-         * the *radar_scan* sheet (it has no .PVR of its own, which is why
-         * the old texture-only path silently drew nothing), tinted 0xFFFF0000
-         * -- but what turns it ON is not. Drawing it on `g_state != 0`, which
-         * is what this code did, was only ever a guess that cost nothing
-         * while the texture lookup was failing.
-         *
-         * Wiring the texture through and letting that guess run disproved it
-         * immediately: a red noise band covers the entire radar, hiding the
-         * blips, the sweep and the player. No jamming overlay is meant to
-         * make the instrument unreadable whenever a proximity warning shows.
-         * So the guess is retired rather than kept working-but-wrong; the
-         * trigger is a separate ground-truth question (which script API sets
-         * it, if any).
-         *
-         * Everything needed to draw it is in place -- borrow g_tex[SPR_SCAN]
-         * and call draw_mesh(SPR_JAM, ...) -- once that condition is known. */
     }
+
+    /* HUD_RADAR_JAM is deliberately NOT drawn.
+     *
+     * Its model is understood -- one 126x126 quad sampling u 0..0.180 of the
+     * *radar_scan* sheet (it has no .PVR of its own, which is why the old
+     * texture-only path silently drew nothing), tinted 0xFFFF0000.
+     *
+     * And it is NOT an on/off sprite. Ground truth at 0x8c0b3644: the DC
+     * draws it unconditionally, every frame, computing a byte alpha as
+     * `(1.0 - *0x8c25bf54) * 255` and storing it into the widget before the
+     * draw call. So it is a continuously faded interference overlay whose
+     * strength lives in a float this port does not model -- at rest that
+     * float is 1.0, giving alpha 0, i.e. invisible.
+     *
+     * The earlier `g_state != 0` trigger was a guess, and wiring the texture
+     * through disproved it on sight: a red noise band covered the whole
+     * radar, hiding blips, sweep and player. Retired rather than kept
+     * working-but-wrong. Drawing it needs the fade float, not a boolean. */
 
     glBindTexture(GL_TEXTURE_2D, 0);
     glColor4f(1, 1, 1, 1);
@@ -555,4 +578,16 @@ void hud_radar_set_colors(unsigned int c0, unsigned int c1, unsigned int c2,
 
 void hud_radar_set_mode(int mode)   { g_mode  = mode;  }
 void hud_radar_set_state(int state) { g_state = state; }
+
+/* The global alert level (0..3) that selects the state overlay. Nothing in
+ * this port computes it yet -- the DC derives it from a per-enemy field the
+ * port does not model (see g_alert) -- so this exists as the wiring point. */
+void hud_radar_set_alert(int level)
+{
+    if (level < 0) level = 0;
+    if (level > 3) level = 3;
+    g_alert = level;
+}
+
+int hud_radar_get_alert(void) { return g_alert; }
 int  hud_radar_active(void)         { return g_loaded; }

@@ -53,6 +53,12 @@ void hud_radar_set_colors(unsigned int c0, unsigned int c1, unsigned int c2,
 void hud_radar_set_mode(int mode);
 void hud_radar_set_state(int state);
 
+/* Global alert level 0..3 (_DAT_8c235594): 0 = none, 1 = WARNING yellow,
+ * 2 = DANGER yellow, 3 = DANGER red. Selects the radar's state overlay and,
+ * on the DC, also drives the adaptive combat music. */
+void hud_radar_set_alert(int level);
+int  hud_radar_get_alert(void);
+
 /* Non-zero once init succeeded and at least one sprite loaded. */
 int  hud_radar_active(void);
 

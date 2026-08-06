@@ -1,0 +1,39 @@
+/* game_mode.h -- the global game-mode register (DC: DAT_8c14b61c).
+ *
+ * One wide mode space, not a small enum: the ROM's own comparisons against
+ * FUN_8c073980() run from 0 to 30. Scripts reach it through API[224]
+ * (set) / API[223] (get); the port had neither wired, so a script that set
+ * mode 5 and read it straight back got 0.
+ *
+ * Values scripts actually pass, from the corpus (todo.md entry 19):
+ *
+ *    5  on foot        6  motorbike      0  cutscene
+ *    1  MAINMENU       3  VRMENU        24  5060HZ
+ *
+ * But those six are only the script-visible half. Sweeping every caller of
+ * the DC's two writers (FUN_8c073870 / FUN_8c073904) turns up 35 call sites
+ * with a resolvable constant, covering modes 2, 4, 5, 8..13, 15..19, 21..23,
+ * 26..30 -- most of which no script ever sets, because they are entered from
+ * engine C code only. See todo.md (99) for what those are.
+ *
+ * DEFERRAL, ground-truthed but deliberately NOT modelled here: the DC's
+ * FUN_8c073870 begins `if (current == 13) { *0x8c30e9dc = new; return; }`
+ * -- while mode 13 is active, mode changes are parked instead of applied.
+ * The parked value is committed later at 0x8c116dc2, which loads 0x8c30e9dc
+ * and calls the *other* writer, FUN_8c073904 (which also raises a flag at
+ * 0x8c151478). Implementing half of that -- parking without a commit
+ * trigger -- would be worse than not modelling it, so game_mode_set() is a
+ * plain store. Both addresses are recorded here so the next pass does not
+ * have to re-find them.
+ */
+
+#ifndef GAME_MODE_H
+#define GAME_MODE_H
+
+/* API[224] / FUN_8c073870. */
+void game_mode_set(int mode);
+
+/* API[223] / FUN_8c073980. Defaults to 0 (cutscene), the DC's zero-init. */
+int  game_mode_get(void);
+
+#endif /* GAME_MODE_H */

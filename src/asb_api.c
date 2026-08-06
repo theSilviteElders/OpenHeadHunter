@@ -22,6 +22,7 @@
 #include "locale.h"
 #include "positional_audio.h"
 #include "hud_radar.h"
+#include "game_mode.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6441,6 +6442,12 @@ static void api_222(asb_script_t *s)   /* [222] FUN_8c024fe8  set_input_context 
     asb_pop_int(s);
 }
 
+/* The global game-mode register, DC DAT_8c14b61c. See game_mode.h for the
+ * mode space and for the mode-13 deferral that is deliberately not modelled. */
+static int g_game_mode = 0;
+void game_mode_set(int mode) { g_game_mode = mode; }
+int  game_mode_get(void)     { return g_game_mode; }
+
 static void api_223(asb_script_t *s)   /* [223] FUN_8c024f8c  get_current_game_mode */
 {
     /* DC: takes no VM operand — forwards the calling script's own
@@ -6457,8 +6464,12 @@ static void api_223(asb_script_t *s)   /* [223] FUN_8c024f8c  get_current_game_m
      * 2026-07-29: the comparison above is stale. `g_asb_game_state` is not a
      * scene flag written by API[142]/[143] -- those are the active-camera-slot
      * accessors (see api_143) and no longer touch it. FUN_8c073980's mode
-     * remains unmodeled here either way. */
-    asb_push_int(s, 0);
+     * remains unmodeled here either way.
+     *
+     * 2026-08-06: NOW MODELLED. API[224] stores into g_game_mode and this
+     * pushes it back, so the set/get round-trip a script performs actually
+     * works -- it used to set mode 5 and read back a hardcoded 0. */
+    asb_push_int(s, game_mode_get());
 }
 
 static void api_224(asb_script_t *s)   /* [224] FUN_8c024fb4  set_game_mode */
@@ -6495,8 +6506,21 @@ static void api_224(asb_script_t *s)   /* [224] FUN_8c024fb4  set_game_mode */
      * on this same global (DAT_8c14b61c). If they do, they are
      * compatible (gadgets are an on-foot activity), but that is a guess.
      * The whole-ROM comparison set against FUN_8c073980() is roughly
-     * 0..0x1d, so this is one wide mode space, not a small enum. */
-    asb_pop_int(s);
+     * 0..0x1d, so this is one wide mode space, not a small enum.
+     *
+     * **2026-08-06 (todo.md (99))**: the value is now actually stored, so
+     * API[223] can read it back. Also: the comparison set is 0..**0x1e**,
+     * and the script-visible half above is only a third of the space.
+     * Sweeping all 72 callers of FUN_8c073870 yields 35 sites with a
+     * resolvable constant, including modes 2/4/8..13/15..19/21..23/26..30
+     * that no script ever passes -- they are set from engine C code. Four
+     * of them (10, 15, 21, 23) are the modes the radar suppresses on, and
+     * all four turn out to be the same construct: a wrapper that saves the
+     * current mode, sets a transient one, calls FUN_8c04efe0 -- the main
+     * frame loop -- and restores. They are nested-modal-loop states, not
+     * places the player "is". Mode 10 is the blocking modal message box
+     * (API[351]/[352]/[524] all route through FUN_8c0a8600). */
+    game_mode_set(asb_pop_int(s));
 }
 
 static void api_225(asb_script_t *s)   /* [225] FUN_8c02500c  load_room_gamedata */

@@ -65,6 +65,16 @@ int  hud_radar_get_alert(void);
 void hud_radar_set_enemy_alert(int ref, int level);
 void hud_radar_clear_enemy_alerts(void);
 
+/* Radar jamming (_DAT_8c25bf54 / _DAT_8c25bfb8). The radar fades to static
+ * whenever the global alert level is 3, at 0.01 per frame, and recovers the
+ * same way -- a combat effect, driven entirely by hud_radar_set_alert().
+ * There is nothing to switch it on. What CAN be switched is suppression:
+ * FUN_8c01c040, the Aquadome Gladiator boss director, is the ROM's only
+ * caller of the suppress setter. hud_radar_get_jam() returns the raw fade
+ * level, 1.0 = clear, 0.0 = fully jammed. */
+void  hud_radar_set_jam_suppressed(int suppressed);
+float hud_radar_get_jam(void);
+
 /* Non-zero once init succeeded and at least one sprite loaded. */
 int  hud_radar_active(void);
 

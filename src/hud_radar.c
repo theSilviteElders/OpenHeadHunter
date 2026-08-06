@@ -129,7 +129,7 @@ static int          g_state = 0;
  *
  * _DAT_8c235594 is NOT a radar variable -- 22 readers across the ROM.
  * FUN_8c0591ac recomputes it every frame as the MAX of each active enemy's
- * own alert field (enemy+0x48c8), falling back to a base level, and the same
+ * own alert field (enemy+0x4c8c), falling back to a base level, and the same
  * number drives the adaptive combat-music crossfades and event 0x16
  * ("alert level changed"). See todo.md's adaptive-music row, which had
  * documented that writer without connecting it to this HUD.
@@ -174,6 +174,54 @@ reduce:
 }
 
 void hud_radar_clear_enemy_alerts(void) { g_enemy_alert_n = 0; g_alert = 0; }
+
+/* ---- Radar jamming (_DAT_8c25bf54 / _DAT_8c25bfb8) -----------------
+ *
+ * GROUND-TRUTHED 2026-08-06 by literal-scanning both addresses and
+ * classifying every pool load by its following instruction. This replaces
+ * the note that used to sit at the draw site saying only "it needs a fade
+ * float, not a boolean" -- true, but it never said what drives the float.
+ *
+ *   _DAT_8c25bf54  the fade level. 1.0 = clear, 0.0 = fully jammed.
+ *   _DAT_8c25bfb8  a SUPPRESSION flag: 0 = jamming allowed, 1 = off.
+ *
+ * Per frame, inside the draw routine FUN_8c0b2758 (0x8c0b3560):
+ *
+ *     if (alert_level == 3 && suppress == 0) v -= 0.01f;
+ *     else                                   v += 0.01f;
+ *     clamp(v, 0.0f, 1.0f);
+ *
+ * Both branches are literally `fsub`/`fadd` against the same constant
+ * (0x8c0b35c0 and 0x8c0b36fc both hold 0.01f) followed by a clamp against
+ * `fldi0` / `fldi1` -- so a full transition takes 100 frames either way.
+ * Ghidra renders the condition verbatim at FUN_8c0b2758.c:1760:
+ *
+ *     if ((_DAT_8c235594 == 3) && (_DAT_8c25bfb8 == 0)) {
+ *
+ * So the radar degrades to static whenever the GLOBAL ALERT LEVEL reaches
+ * 3 -- full combat -- and recovers smoothly when it drops. It is a combat
+ * effect, not an equipment or level-scripted one.
+ *
+ * Both writers of the fade store `fldi1` (1.0) -- FUN_8c0b136a is a
+ * four-instruction "clear the jamming" reset, and the radar setup
+ * FUN_8c0b1434 does the same plus `suppress = 0` -- confirming 1.0 is the
+ * resting state and matching the alpha formula at 0x8c0b3644,
+ * `alpha = (1.0 - v) * 255`, which is why the DC can draw the sprite
+ * unconditionally every frame and have it be invisible at rest.
+ *
+ * Suppression has exactly one setter, FUN_8c0b37c4 (`_DAT_8c25bfb8 = 1;`
+ * and nothing else), with exactly one caller: FUN_8c01c040, the Aquadome
+ * Gladiator boss director (its own string literals are `Aquadome_`,
+ * `Gladiator_Bolt`, `Ps_Bolt_01/02`, `Bolt_FX`). That fight turns the
+ * jamming off deliberately -- so hud_radar_set_jam_suppressed() is the
+ * hook for a boss-encounter port, not a general toggle. No ASB API
+ * reaches any of this: a scan of all 619 table entries finds none
+ * pointing into the radar module's address range at all. */
+static float g_jam          = 1.0f;   /* _DAT_8c25bf54 */
+static int   g_jam_suppress = 0;      /* _DAT_8c25bfb8 */
+
+void hud_radar_set_jam_suppressed(int suppressed) { g_jam_suppress = !!suppressed; }
+float hud_radar_get_jam(void) { return g_jam; }
 
 static float g_sweep = 0.0f;   /* radar_scan rotation, radians */
 
@@ -512,6 +560,25 @@ static void hud_radar_draw(void)
     if (!draw_mesh(SPR_JACK, 0, cx, cy, 8.0f * sx, 0.0f, col))
         quad(SPR_JACK, cx, cy, 8.0f * sx, 8.0f * sy, 0.0f, col);
 
+    /* Jamming. The DC order is fade update (0x8c0b3560), jam sprite
+     * (0x8c0b3644), then the text overlay (0x8c0b3692) -- so the text
+     * draws over the static, not under it. See g_jam's header for the
+     * ground truth; the arithmetic below is that condition verbatim. */
+    if (g_alert == 3 && !g_jam_suppress) g_jam -= 0.01f;
+    else                                 g_jam += 0.01f;
+    if (g_jam < 0.0f) g_jam = 0.0f;
+    if (g_jam > 1.0f) g_jam = 1.0f;
+
+    if (g_jam < 1.0f) {
+        /* alpha = (1.0 - v) * 255 at 0x8c0b3644, and draw_mesh takes RGB
+         * from the model but alpha from here -- the same split the DC
+         * makes, which only ever writes the alpha byte into the widget. */
+        col[0] = col[1] = col[2] = 1.0f;
+        col[3] = 1.0f - g_jam;
+        if (!draw_mesh(SPR_JAM, 0, cx, cy, radius, 0.0f, col))
+            quad(SPR_JAM, cx, cy, radius, radius, 0.0f, col);
+    }
+
     /* The state overlay, driven by the global alert level -- see g_alert.
      * 0 draws nothing; 1/2/3 pick warning_yellow / danger_yellow /
      * danger_red, the model's own object order, which matches the DC's
@@ -565,6 +632,17 @@ void hud_radar_init(void)
         if (g_tex[i]) found++;
     }
     g_loaded = (found > 0);
+
+    /* HUD_RADAR_JAM ships no .PVR of its own -- its model samples u 0..0.180
+     * of the *radar_scan* sheet, so point it at that texture. Without this
+     * the sprite silently draws nothing, which is what hid the old
+     * `g_state != 0` guess for so long. Ids are shared, not owned:
+     * hud_radar_shutdown() only zeroes them, it never deletes. */
+    if (!g_tex[SPR_JAM] && g_tex[SPR_SCAN]) g_tex[SPR_JAM] = g_tex[SPR_SCAN];
+
+    /* FUN_8c0b1434, the DC's radar setup, resets both jamming fields. */
+    g_jam = 1.0f;
+    g_jam_suppress = 0;
 
     /* Every sprite's geometry, not just its texture -- four of the six are
      * drawn wrong without it. See load_sprite_model()'s header. */

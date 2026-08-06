@@ -8810,3 +8810,70 @@ The mode-13 **deferral** is ground-truthed and deliberately not modelled: `FUN_8
 `0x8c116dc2` via the other writer `FUN_8c073904`. Implementing parking without a commit trigger
 would be worse than a plain store; both addresses are in `game_mode.h` so the next pass need not
 re-find them.
+
+### (100) Contact blips rendered NOTHING — the one sprite (95a) never looked at
+
+(95a) reworked all six radar sprites and recorded, for `RADAR_TARGET`, that "old and new path are
+arithmetically identical, so risk-free." It was the only one of the six justified by arithmetic
+alone and never seen on screen. It was broken (`876ebcd`).
+
+**Measured, not eyeballed.** Two contacts confirmed in range at `mx=-58/mz=-12` and
+`mx=+12/mz=-51`, both well inside the panel:
+
+| point | before | after |
+|---|---|---|
+| contact 1 | (65, 67, 70) | **(255, 186, 70)** |
+| contact 2 | (57, 59, 62) | **(255, 178, 62)** |
+| player blip *(control)* | (161, 200, 164) | (161, 200, 164) — byte-identical |
+| empty panel *(control)* | (82, 86, 92) | (82, 86, 92) — byte-identical |
+
+Brightest pixel in a 9×9 window at each. Before the fix both contacts were **darker than an empty
+patch of the same panel** — they drew nothing at all.
+
+**Cause**: `draw_mesh` takes RGB from the model, and `RADAR_TARGET`'s model carries `0xFF000000` —
+RGB zero — under additive blending. Black added to anything is nothing. The (95a) rule ("colour is
+the model's own, not the script's") is correct for `HUD_RADAR_TEXT` and `RADAR_SCAN` and wrong here.
+
+### What the DC actually does
+
+It does not modulate by the model colour either. `FUN_8c0b2758.c:937`:
+
+```c
+FUN_8c0b1eec(w, alpha << 0x18 | *(uint *)(&DAT_8c25ba68 + *(int *)(enemy + 0x4c8c) * 4), 1, 0)
+```
+
+`enemy + 0x4c8c` is the per-enemy alert field from (97). So **each contact is coloured by how alert
+IT is**, from a four-entry table whose defaults come from the radar reset `FUN_8c0b1434:98-101`:
+
+```
+0 unaware  white   1 suspicious yellow   2 searching yellow   3 combat red
+```
+
+White/yellow/yellow/red — the same progression as `HUD_RADAR_TEXT`'s three states. **A second,
+independent table corroborating the 0..3 alert scale** from (96)/(97). `g_colors[2]` is not the
+contact colour at all.
+
+Level is hardcoded 0, deliberately: the port has no `GameObject`→ASB-reference mapping to key
+`hud_radar_set_enemy_alert()` by, *and* that setter's only caller has zero call sites (97a). Two
+things missing, not one — a lookup against a key the objects do not carry is plumbing that always
+misses. White is the DC's unaware colour, so the output is correct today, not merely visible.
+
+### Correction to (95a), found in my own verification screenshot
+
+The player blip has a magenta square around it. (95a) justified `RADAR_JACK`'s UV change partly as
+removing "the magenta overspill around it". Decoding the sheet and measuring inside the model's own
+UV window (0.219..0.750 of 32×32, i.e. pixels 7..24) gives **169 of 289 pixels magenta — 58.5%**.
+
+**So the UV change could never have removed the magenta; it is inside the window.** The change
+itself was still right (it is the model's own data), but that part of its stated rationale was
+wrong. The magenta is opaque asset content — consistent with the font work's note that "the magenta
+halo is real asset content" — most likely a transparency key the DC's widget draw path discards.
+Not chased: proving that needs the widget blend path, a separate investigation. Recorded as a
+measured observation with a hypothesis, not a claim.
+
+### Lesson
+
+**"Arithmetically identical, therefore risk-free" is a statement about two expressions, not about
+two images.** It was true here — the geometry maths really was equivalent — and the sprite still
+rendered nothing, because the defect was in a term the comparison never covered. When a change is
+waved through on an equivalence argument, note *what the argument does not span*.

@@ -575,9 +575,6 @@ static void hud_radar_draw(void)
      * which is also this port's default cap, so `dt * 30` is 1.0 in the
      * matching case and the constant transfers unchanged. */
     g_sweep += 0.05f * (kmyGetDeltaTime() * 30.0f);
-    { static int f; static float acc; acc+=kmyGetDeltaTime(); if((f++%150)==0) fprintf(stderr,
-      "[sweep-dbg] frame=%d dt=%.5f dcf=%.3f sweep=%.3f t=%.1fs\n",
-      f,kmyGetDeltaTime(),kmyGetDeltaTime()*30.0f,g_sweep,acc); } /*TEMP*/
     while (g_sweep > 6.283185482f) g_sweep -= 6.283185482f;
 
     /* Radar is heading-up: rotate the world into the player's frame. */

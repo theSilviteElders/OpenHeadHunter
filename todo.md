@@ -8522,3 +8522,78 @@ overlay previously appeared on every radar switch-on. `hud_radar_set_alert()` is
 Still open: who writes `enemy+0x48c8` to raise an individual enemy above 0. This todo's
 adaptive-music row already parked that exact sub-question after two searches; it is now blocking
 two visible systems (music and HUD) instead of one, which makes it a better target than it looked.
+
+---
+
+## (97) The per-enemy alert level: a transposed offset had parked this question twice
+
+(96) named `enemy+0x48c8` as the one blocker between the alert level and two visible systems.
+This todo's adaptive-music row had already searched for its writer twice and given up, recording
+that a literal scan "isn't applicable here (this is a per-instance struct-field offset added to a
+variable enemy-array base, not a fixed global address, so the offset alone isn't reliably
+scannable as a 4-byte literal)".
+
+**Both halves of that were wrong** (`be25af3`).
+
+### The offset was a typo
+
+The field is `enemy+`**`0x4c8c`**, not `0x48c8` — two digits transposed. `api_186`'s comment in
+`asb_api.c` has carried the correct value since July; the adaptive-music row has the transposed
+one, and that is the one both searches used. Nothing was hiding — the searches were looking for a
+number that does not occur.
+
+### And the scan does apply
+
+SH-4's `mov.l @(disp,Rn)` has **4 bits** of displacement. An offset of 0x4c8c therefore *cannot*
+be encoded inline; it must materialise as a literal, and here it is a 16-bit one loaded by `mov.w`.
+Scan for that, then classify each use by the following indexed access —
+`mov.l @(R0,Rm),Rn` = read, `mov.l Rm,@(R0,Rn)` = write — and **50 accesses** appear where the
+previous passes found one (the spawn-time zeroing).
+
+**Trap, recorded because it produced three wrong rows before it was caught**: the first classifier
+accepted any indexed write after the literal load. Neighbouring fields `0x4c84` and `0x4bac` are
+written the same way a few instructions later, so it has to verify R0 still holds the offset.
+Caught by a case whose "level 0" contradicted its own state name.
+
+### The complete table
+
+The writers concentrate in `FUN_8c05ba96`, already documented here as the 54-case state-name
+table. Its jump table at `0x8c05bb4c` (54 × u16, target = `0x8c05bb2e + entry`) gives the full
+`state_id` → level mapping — a clean stealth escalation, and it fills in the `?` that comment left
+in "0/1/2/3, likely idle/searching/?/combat":
+
+| level | meaning | states |
+|---|---|---|
+| 0 | idle | Guard, Guard2, Patrol, Sit and Sleep, Stun, Die, Find hero lose interest, all `Adam1_*`, all `Gladiator_*` |
+| 1 | **suspicious** | Get Up, Investigate, Investigate Sighting — **raise-only** (`mov #1`, `cmp/ge`, skip if already ≥ 1) |
+| 2 | searching | FindHero, Investigate Enemy Down |
+| 3 | combat | Alerted, Alerted By Sound, Close Combat, Shot Response, Shot Fight Object, Avoid Danger, Stumble, Pass out, Evade Friendly Fire, GetToLastSeenHeroPosition, Wander, all `Greywolf_*`, all `Ramirez_*` |
+| — | unchanged | the ten `Adam2_*`/`Adam3_*` states write nothing at all |
+
+Worth noting: `Adam1_*` and `Gladiator_*` force **0**, and `Adam2_*`/`Adam3_*` write nothing. The
+bosses deliberately do not drive the radar alarm — sensible, since a boss arena is not a stealth
+failure.
+
+### Wired
+
+`api_186` now carries that table verbatim and feeds `hud_radar_set_enemy_alert()`;
+`hud_radar.c` reduces the per-enemy values with a max, mirroring `FUN_8c0591ac`'s roster scan.
+Keyed by object reference rather than an enemy array, since this port has no 0x4d3c-stride roster.
+The raise-only behaviour of states 8/9/10 is mirrored rather than flattened.
+
+### Verification, and its limit
+
+The max reduction has assertions: raise, hold, **fall back to the next-highest when the loudest
+enemy calms**, and clamping — all pass.
+
+**Not verified end to end.** No level reached in testing calls API[186], so the overlay has never
+been seen lighting up from real script traffic. Implemented and unit-tested, not observed. Finding
+a level whose scripts drive enemy states is the obvious next check, and `tools/inspect_asb.py`
+works per-archive, so that is a corpus scan rather than a one-liner.
+
+### Lesson
+
+**A parked question is worth re-opening when its stated reason is checkable.** The reason here —
+"not scannable as a literal" — was a claim about the instruction set, and it took one look at the
+displacement width to see it was false. The transposed digit then fell out immediately. Two
+searches had accepted the framing instead of the premise.

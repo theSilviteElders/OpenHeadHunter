@@ -1,8 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"/home/robino/Coding/Reverse Engineering/Headhunter/pc_port/build/cmake_install.cmake",
-		"/home/robino/Coding/Reverse Engineering/Headhunter/pc_port/build/sdk/cmake_install.cmake"
-	],
-	"Parallel" : false
-}

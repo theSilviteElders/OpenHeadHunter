@@ -8188,3 +8188,29 @@ check that settled it took one grep (`fopen` inside the resolver) and one A/B ru
   possible latent dead path.
 - No environment-variable layer (`HH_*`). `HH_FILTER_OVERRIDE` in `game_init.c` remains the one
   ad-hoc env var, unmoved.
+
+### (94a) Follow-up: the Makefile is committed, HEAD builds again
+
+(94)'s "the Makefile change is uncommitted" is resolved (`7141175`). It turned out not to be a
+WIP-isolation question at all: **every** missing hunk was a build rule for source that had already
+been committed without one. `src/lighting.c`, `sdk/external/aob_viewer/aob_export.c`/`aob_anim.c`
+and `tools/aob_preview.c` are all tracked; only their object entries were absent. So HEAD had not
+been buildable for some time, independently of the config suite.
+
+Proof, rather than inspection: export HEAD to a clean tree, build, read the linker.
+
+    paths_*                                          src/paths.o missing        (mine)
+    hh_lighting_active / hh_light_vertex / HH_SHADE_ src/lighting.o missing     (pre-existing)
+    config.h not found in aob_viewer/main.o          -Isrc missing              (mine)
+
+With the full Makefile the same clean export builds all five binaries, and `headhunter --check`
+and `aob_viewer` both run from it.
+
+**Trap worth remembering: 51 `.o` files are tracked in this repo.** My first clean-export build
+inherited them, and because their checkout timestamps read as newer than the sources, `make`
+linked the stale objects instead of rebuilding. That produced a convincing spray of undefined
+references -- `kmySetOverlayHook`, `camera_set_path_hook`, `game_ahf_swap_to` -- none of which
+were real, and all of which pointed at WIP files rather than at the actual one-line cause. I
+briefly reported HEAD as broken "in four ways" on the strength of it. Delete the `.o` files before
+any clean-checkout build test. Untracking them (`git rm --cached` + `.gitignore`) would remove the
+hazard permanently, but that is 51 files and the user's call, so it is not done here.

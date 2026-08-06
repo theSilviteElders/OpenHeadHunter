@@ -1664,6 +1664,32 @@ done:
         if (model->bbox_extent < 0.001f) model->bbox_extent = 1.0f;
     }
 
+    /* CHEAPSHADOW surfaces are shadow INPUT, not geometry to draw.
+     *
+     * Ground truth, the ROM's own strings: "vertices in cheap shadow point
+     * buffer > CHEAPSHADOW_POINT_BUFFER_SIZE" (0x8c13dd06) shows the engine
+     * gathers these vertices into a dedicated buffer to project them, and
+     * "MISC OPTIONS MENU:CHEAPSHADOW SEGMENTS; 2:" (0x8c13681c) gives the
+     * subsystem a debug-menu tunable. Nothing draws them in place.
+     *
+     * This port drew them as ordinary opaque bodywork, which is what put a
+     * flat bike-shaped orange silhouette through the middle of BIKEJACK.AOB
+     * from every angle -- isolated with `aob_preview --surf 31`. 22 models
+     * carry such a surface (CheapShadow, CHEAPSHADOW_BIKE,
+     * CHEAPSHADOW_Angela, CHEAPSHADOW_GREYWOLF), so this was never
+     * bike-specific.
+     *
+     * Hidden rather than deleted, and hidden HERE rather than in the render
+     * loops: there are three of those, and putting a rule in one of them is
+     * exactly how SLEN ended up half-applied (todo.md (105)). When a real
+     * shadow projector exists it wants this geometry, so it stays parsed. */
+    for (int si = 0; si < model->surface_count; si++) {
+        int ni = model->surf_obj_node[si];
+        if (ni < 0 || ni >= model->node_count) continue;
+        if (strncasecmp(model->nodes[ni].name, "CHEAPSHADOW", 11) == 0)
+            model->surf_visible[si] = 0;
+    }
+
     const char *slash = strrchr(path, '\\');
     const char *fname = slash ? slash + 1 : path;
     fprintf(stderr, "[aob] loaded %s vc=%d ic=%d uv=%d sc=%d bc=%d\n",

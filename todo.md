@@ -9075,3 +9075,44 @@ confirms the port is right not to draw it, and replaces (102)'s "not ground-trut
 field) and `r6` (a literal `1`) were live at that call site, and the decompiler's parameter numbering
 pointed at the wrong one. What settled it was four instructions of prologue — where each argument
 register gets spilled — matched against the stack slot the consumer actually reads.
+
+### (104) The gap in the widget block is the sweep angle — the port's rate was 40% too slow
+
+Chasing the one loose end from (103): `_DAT_8c25bf74` sits in the middle of the radar's
+widget-pointer block (`bf68` jack, `bf6c` jam, `bf70` scan, **`bf74` ???**, `bf78` text, `bf7c`
+target, `bf80` location), and `FUN_8c0b2310` never builds anything there — yet five sites load it.
+
+It is not a widget. It is the **sweep angle** (`ef7c730`→`6ad2e2c`). At `0x8c0b328c`: load, add the
+constant at `0x8c0b334c`, store back; compare against `0x8c0b3350` and subtract on overflow; then
+feed the `radar_scan` widget.
+
+```
+inc  = 0.05           the port used a guessed 0.03
+wrap = 6.283185482    2*pi to float precision
+```
+
+A full revolution is **4.19 s** at 30 fps, not the **6.98 s** the port produced.
+
+Scaled by `dt * 30` so the rate survives a changed `max_fps` instead of being silently tied to the
+default. The DC ran at 30 and this port's default cap is already 30 (`config.c`: *"30 matches the
+Dreamcast"*), so the factor is 1.0 in the matching case and the ROM constant transfers unchanged.
+Applied the same scaling to the jam fade from (98), which had the same per-frame assumption baked in.
+
+**Verified by instrumentation, and deliberately NOT by screenshot.** (102) had already established
+that the sweep phase differs between runs — that was the whole explanation for its 714-pixel
+"difference". So an image cannot separate this change from run-to-run variance, and taking one
+would have been theatre. What can check it is the rate: instrumented headless run gives
+`dt = 0.0332`, factor `0.996`, and over 150 frames / 5.0 s the angle advances 7.47 rad *including
+one wrap* — 1.19 revolutions, i.e. 4.2 s per revolution, matching the ROM arithmetic.
+
+**A gap in an otherwise regular block is worth one look.** Six widgets, seven slots. The odd slot
+out was a different kind of variable entirely, and it happened to hold a constant the port had been
+guessing since the radar was written.
+
+#### Self-correction, same pass
+
+`6ad2e2c` shipped with the debug print still in it — my cleanup regex did not match the block and I
+committed without re-reading the diff. Removed in `ad5f850`; no behavioural effect, just stderr
+noise. The cleanup step printed `TEMP-Reste: 1` in the same command that committed, so the evidence
+was on screen and I read past it. **Put the residue check in its own step before `git add`, not in
+the same line as the commit.**

@@ -8729,3 +8729,84 @@ while the tactical map is lost. Coherent design, and a second consumer of the sa
   it is already fully documented in this file's own Follow-up 3 (2026-07-16) *and* Follow-up 34,
   with Follow-up 35 being a self-correction that 34 duplicated 3. That would have been the
   **third** derivation. The check cost one grep.
+
+### (99) The four radar-suppressing game modes are NESTED MODAL LOOPS — and the mode space is twice as big as recorded
+
+(96) noted that the radar's master gate has four comparisons against `FUN_8c073980()` — **23, 10,
+21, 15** — and that *none* of them appear in any known mode table. Closed (`17a35a0`).
+
+First re-verified the four rather than trusting the note: `FUN_8c0b2758.c:85` reads
+`iVar3 != 0x17 && != 10 && != 0x15 && != 0xf`. Correct.
+
+**The mode space is bigger than entry 19 recorded.** A literal scan of `DAT_8c14b61c` gives exactly
+2 writers (`FUN_8c073870`, `FUN_8c073904`), and sweeping all **72** callers of the first yields 35
+sites with a resolvable `r4` constant:
+
+```
+2, 4, 5, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 21, 22, 23, 26, 27, 28, 29, 30
+```
+
+Scripts (`API[224]`, 108 sites) only ever pass **0, 1, 3, 5, 6, 24**. So the engine-internal half is
+larger than the script-visible half, and the range tops out at **0x1e**, not `0x1d`.
+
+### What the four actually are
+
+Every one of them is set by a wrapper of exactly one shape — `FUN_8c053d2c` is 21 instructions and
+contains nothing else:
+
+```c
+saved = FUN_8c073980();   /* save the current mode      */
+FUN_8c073870(MODE);       /* set the transient one      */
+FUN_8c04efe0(0);          /* <-- the MAIN FRAME LOOP    */
+FUN_8c073870(saved);      /* restore                    */
+```
+
+`FUN_8c04efe0` is the game's main loop: `do { update; render; } while(...)`, with hooks
+(`DAT_8c14b490`/`DAT_8c14b494`) that can terminate it and a `param_1 != 0` single-frame mode.
+
+**So these are not states the player is in — they are nested modal loops.** The game re-enters its
+own frame loop with a different mode while a modal screen owns the frame, then restores. That
+explains both open ends at once: no script sets them because they begin and end inside one C call,
+and the radar is gated off because the world HUD has no business drawing over a modal screen.
+
+| mode | wrapper | reached from |
+|---|---|---|
+| 10 | `FUN_8c0a8600` | `API[351]` show_modal_message_box, `API[352]` …with_panel, `API[524]` show_title_card, and a native caller passing `Font_Big` + `"I must slow him down near the pipes"` |
+| 15 | `FUN_8c0a6e7c` / `FUN_8c0a6fc4` | `API[259]`, `API[260]` |
+| 23 | `FUN_8c04b1bc` | `API[433]` |
+| 21 | `FUN_8c053d2c` | one caller, enclosing function undiscovered — the one of the four still unnamed |
+
+Mode 10 independently corroborates the existing "API[351]/[352] = blocking modal message box"
+finding, and now says *why* it blocks. Mode 12 (`FUN_8c0a8b7a`) is the **ColorCode puzzle**
+(`AHFDATA_PuzzleColorCode.ahf`) — same construct, not in the radar's suppress list.
+
+### The method error, caught by validation
+
+Mapping a call site to its enclosing function as *"greatest discovered function start ≤ address"*
+was **wrong for 4 of 13 cases**. Ghidra missed several functions in this region, and when it does,
+that formula does not fail — it silently returns an earlier, unrelated neighbour. It claimed mode
+21 lived in `FUN_8c052d1a`, a 10-line function that writes a different global and calls nothing,
+and it claimed mode 21's wrapper was called *from the main loop itself* — a striking recursive
+reading built on nothing.
+
+The check that caught all four costs one grep: **does the candidate function's decompiled body
+actually contain the call?** Everything in the table above passed it.
+
+**A lookup that cannot fail is not a lookup, it is a guess with good manners.** `bisect` always
+returns *something*; the burden is on the caller to prove the answer is in range.
+
+### Also this pass: a real round-trip defect
+
+`API[224]` popped the mode and threw it away; `API[223]` pushed a hardcoded `0`. A script that set
+mode 5 and read it straight back got 0. Both now use a real register (`src/game_mode.h`).
+
+**Stated rather than glossed:** `API[223]` has exactly **one** call site in all 456 scripts, in
+`SXX_SHIP_MAIN_F1` — **cd2-only**, so out of scope and not observable in cd1 content. The fix is
+correct and the register has a second consumer (the radar gate), but nothing exercises the getter
+today. Same discipline as (97a): measure reachability, do not assume it.
+
+The mode-13 **deferral** is ground-truthed and deliberately not modelled: `FUN_8c073870` begins
+`if (current == 13) { *0x8c30e9dc = new; return; }`, and the parked value is committed later at
+`0x8c116dc2` via the other writer `FUN_8c073904`. Implementing parking without a commit trigger
+would be worse than a plain store; both addresses are in `game_mode.h` so the next pass need not
+re-find them.

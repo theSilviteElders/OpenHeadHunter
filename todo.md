@@ -9200,3 +9200,45 @@ said `22`. **When a comparison reports that everything differs, suspect the comp
 and check that both sides have the length they are supposed to have before reading any row of it.
 Same family as the `r >= 12` threshold error in (101): a filter that quietly drops part of the data
 does not fail, it produces a confident wrong answer.
+
+#### (105b) Renderer ruled out too — the remaining BIKEJACK defect is index VALUES
+
+Followed (105a)'s pointer into the render path and eliminated it as well. Everything the two
+renderers could plausibly differ on, checked:
+
+| checked | game | viewer | verdict |
+|---|---|---|---|
+| context routing | alpha→PUNCHTHROUGH, alpha/ADDI→TRANS0, else base | same rule | same |
+| flush order | `LIST, OPAQUE0-2, PUNCHTHROUGH, TRANS0-2, SHADOW` | opaque pass then alpha pass | same |
+| blend for ADDI | `GL_SRC_ALPHA, GL_ONE` | `GL_SRC_ALPHA, GL_ONE` | same |
+| depth mask in alpha pass | `GL_FALSE` | `GL_FALSE` | same |
+| vertex count | 1064 | 1064 | same |
+| **transformed bounds** | `(-74.4 -25.4 -105.0)..(38.0 110.8 110.0)` | identical to 0.1 | **same** |
+| per-surface idx/strip counts | — | — | 31 of 32 identical (105a) |
+
+**So it is not the parse, not the transform, and not the render state.** The stray slabs are made
+of vertices that are provably in the right places, in surfaces with provably the right index
+*counts* — which leaves the index **values**: connectivity joining vertices that should not be
+joined. That is the next thing to compare, and `--export-split` already dumps the viewer's side
+(`surf_indices.bin`); the game loader has no equivalent dump yet.
+
+#### A falsification that had never tested anything
+
+(105) recorded the ENVM pass as falsified because `--no-env` "changes the image almost not at all".
+The switch was broken: the env pass is driven by `surf_env_mode[]` **per surface**, and `--no-env`
+cleared only the model-level `env_mode`. It printed *"(ENVM pass disabled)"* and then drew every
+layer anyway. Fixed (`1806cca`); re-measured, disabling the passes really changes **8.6%** of
+pixels.
+
+The conclusion survives — the structural difference is still there with the env passes off — but it
+was reached from a measurement of nothing.
+
+**Lesson: when a switch is the instrument of a falsification, verify the switch did something.**
+A one-line check would have caught it: the tool prints a confirmation message, and a confirmation
+message is not evidence that anything changed. The fix now prints the surface count it cleared,
+which is at least a quantity rather than a claim.
+
+Also worth noting against my own earlier suspicion: the four-view sheet rules out a camera
+illusion. The stray slabs sit outside the bodywork in **all four** orientations, so they are real
+geometry, not a viewpoint artefact — a check this project's notes already prescribe ("verify from a
+second angle first") and which I should have run before, not after, forming a theory.

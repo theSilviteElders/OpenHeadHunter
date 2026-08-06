@@ -140,6 +140,41 @@ static int          g_state = 0;
  * implements the roster scan. */
 static int          g_alert = 0;
 
+/* Per-enemy alert levels, and the max-reduction that produces g_alert.
+ *
+ * FUN_8c0591ac does exactly this on the DC: walk the enemy roster
+ * (DAT_8c14b0bc, stride 0x4d3c, count at DAT_8c14b0cc), take the max of each
+ * one's enemy+0x4c8c, fall back to a base level when nobody raises it. This
+ * port has no enemy array with that field, so entries are registered by
+ * object reference from API[186] instead -- same reduction, different
+ * container. */
+#define ALERT_MAX_ENEMIES 128
+static struct { int ref; int level; } g_enemy_alert[ALERT_MAX_ENEMIES];
+static int g_enemy_alert_n = 0;
+
+void hud_radar_set_enemy_alert(int ref, int level)
+{
+    if (level < 0) level = 0;
+    if (level > 3) level = 3;
+    for (int i = 0; i < g_enemy_alert_n; i++) {
+        if (g_enemy_alert[i].ref == ref) { g_enemy_alert[i].level = level; goto reduce; }
+    }
+    if (g_enemy_alert_n < ALERT_MAX_ENEMIES) {
+        g_enemy_alert[g_enemy_alert_n].ref = ref;
+        g_enemy_alert[g_enemy_alert_n].level = level;
+        g_enemy_alert_n++;
+    }
+reduce:
+    {
+        int m = 0;
+        for (int i = 0; i < g_enemy_alert_n; i++)
+            if (g_enemy_alert[i].level > m) m = g_enemy_alert[i].level;
+        g_alert = m;
+    }
+}
+
+void hud_radar_clear_enemy_alerts(void) { g_enemy_alert_n = 0; g_alert = 0; }
+
 static float g_sweep = 0.0f;   /* radar_scan rotation, radians */
 
 /* ------------------------------------------------------------------ */

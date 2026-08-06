@@ -59,6 +59,12 @@ void hud_radar_set_state(int state);
 void hud_radar_set_alert(int level);
 int  hud_radar_get_alert(void);
 
+/* Per-enemy alert level (0..3) keyed by object reference; the global level is
+ * the max across all registered enemies, mirroring FUN_8c0591ac's roster
+ * scan. API[186]/set_enemy_ai_state feeds this from its state table. */
+void hud_radar_set_enemy_alert(int ref, int level);
+void hud_radar_clear_enemy_alerts(void);
+
 /* Non-zero once init succeeded and at least one sprite loaded. */
 int  hud_radar_active(void);
 

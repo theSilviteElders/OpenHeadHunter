@@ -5626,8 +5626,98 @@ static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c  set_enemy_ai_state
      * HitByHero). Ground-truthed via FUN_8c02450c/FUN_8c05ba96. No enemy
      * AI/animation-name system exists on this port, so pop the 4 values
      * to keep the stack balanced (previous stub popped nothing -- same
-     * bug class as API[397] etc.); behavior not implemented. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+     * bug class as API[397] etc.).
+     *
+     * WIRED 2026-08-06 (todo.md (97)): the `enemy+0x4c8c` "state category"
+     * this comment already guessed at ("0/1/2/3, likely idle/searching/?/
+     * combat") is the per-enemy ALERT LEVEL, and the global level that both
+     * the radar's WARNING/DANGER overlay and the adaptive combat music read
+     * is the MAX of it across the roster (FUN_8c0591ac). The full 54-case
+     * mapping was recovered from the jump table at 0x8c05bb4c; the array
+     * below is that table verbatim, and it fills in the "?": 1 = a suspicion
+     * (Investigate / Get Up), 2 = actively searching, 3 = combat.
+     *
+     * -1 marks the ten Adam2_/Adam3_ boss states, which write no value at
+     * all and so leave the previous level standing. */
+    static const signed char ALERT_BY_STATE[55] = {
+        /* 0 unused */ -1,
+        /*  1 FindHero                  */ 2,
+        /*  2 (shares Avoid Danger)     */ 3,
+        /*  3 Guard                     */ 0,
+        /*  4 Guard2                    */ 0,
+        /*  5 Patrol                    */ 0,
+        /*  6 Die                       */ 0,
+        /*  7 Pass out                  */ 3,
+        /*  8 Get Up                    */ 1,
+        /*  9 Investigate               */ 1,
+        /* 10 Investigate Sighting      */ 1,
+        /* 11 Close Combat              */ 3,
+        /* 12 Shot Response             */ 3,
+        /* 13 Shot Fight Object         */ 3,
+        /* 14 Stumble                   */ 3,
+        /* 15 Evade Friendly Fire       */ 3,
+        /* 16 Sit and Sleep             */ 0,
+        /* 17 Avoid Danger              */ 3,
+        /* 18 Find hero, lose interest  */ 0,
+        /* 19 Alerted                   */ 3,
+        /* 20 Wander                    */ 3,
+        /* 21 GetToLastSeenHeroPosition */ 3,
+        /* 22 Greywolf_KillHero         */ 3,
+        /* 23 Greywolf_FinalPos         */ 3,
+        /* 24 Greywolf_WalkToFinalPos   */ 3,
+        /* 25 Greywolf_FinalPosKillHero */ 3,
+        /* 26 Greywolf_Falldown         */ 3,
+        /* 27 Greywolf_GotoActionPoint  */ 3,
+        /* 28 Ramirez_Holdground        */ 3,
+        /* 29 Ramirez_Chickenrun        */ 3,
+        /* 30 Ramirez_Falldown          */ 3,
+        /* 31 Adam1_PrimaryBehavior     */ 0,
+        /* 32 Adam1_Charge              */ 0,
+        /* 33 Adam1_Attack              */ 0,
+        /* 34 Adam1_ShotAt              */ 0,
+        /* 35 Adam1_Stumble             */ 0,
+        /* 36 Adam1_LoseInterest        */ 0,
+        /* 37 Adam1_Die                 */ 0,
+        /* 38 Gladiator PrimaryBehavior */ 0,
+        /* 39 Gladiator Charge          */ 0,
+        /* 40 Gladiator Attack          */ 0,
+        /* 41 Gladiator Stumble         */ 0,
+        /* 42 Alerted By Sound          */ 3,
+        /* 43 Stun                      */ 0,
+        /* 44 Investigate Enemy Down    */ 2,
+        /* 45 Adam2_Die                 */ -1,
+        /* 46 Adam3_Wander              */ -1,
+        /* 47 Adam3_HitHero             */ -1,
+        /* 48 Adam3_HitByHero           */ -1,
+        /* 49 Adam2_FaceHero            */ -1,
+        /* 50 Adam2_FireCannon          */ -1,
+        /* 51 Adam2_FireLaser           */ -1,
+        /* 52 Adam2_RandomTurn          */ -1,
+        /* 53 Adam2_FireCannonNoTrack   */ -1,
+        /* 54 Adam2_FireWeapon_Random   */ -1,
+    };
+
+    /* LIFO: the last value pushed pops first. */
+    int detect_radius = asb_pop_int(s);
+    int arg3          = asb_pop_int(s);
+    int state_id      = asb_pop_int(s);
+    int enemy_ref     = asb_pop_int(s);
+    (void)detect_radius; (void)arg3;
+
+    if (state_id >= 1 && state_id <= 54) {
+        int lvl = ALERT_BY_STATE[state_id];
+        if (lvl >= 0) {
+            /* States 8/9/10 only ever RAISE the level on the DC (`mov #1`,
+             * `cmp/ge`, skip if already >= 1), so an Investigate must not
+             * demote an enemy that is already in combat. */
+            if (state_id >= 8 && state_id <= 10) {
+                if (lvl > hud_radar_get_alert())
+                    hud_radar_set_enemy_alert(enemy_ref, lvl);
+            } else {
+                hud_radar_set_enemy_alert(enemy_ref, lvl);
+            }
+        }
+    }
 }
 
 static void api_187(asb_script_t *s)   /* [187] FUN_8c024550  set_dynamic_head_mode */

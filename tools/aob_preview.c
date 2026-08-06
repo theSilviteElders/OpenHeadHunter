@@ -97,6 +97,7 @@ int main(int argc, char **argv)
     }
 
     int   frames = 1, every = 1, w = 640, h = 640, no_env = 0, skinned = 0, show_fx = 0;
+    const char *dump_idx = NULL;
     int   one_surf = -1;
     const char *only = NULL;
     float spin = 0.0f, yaw0 = 0.0f, pitch = 10.0f, dist_mul = 2.4f;
@@ -112,6 +113,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--surf") && i + 1 < argc) one_surf = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--show-fx")) show_fx = 1;
         else if (!strcmp(argv[i], "--no-env")) no_env  = 1;
+        else if (!strcmp(argv[i], "--dump-indices") && i + 1 < argc) dump_idx = argv[++i];
         else if (!strcmp(argv[i], "--skinned")) skinned = 1;
         else { fprintf(stderr, "unknown option: %s\n", argv[i]); return 1; }
     }
@@ -135,10 +137,18 @@ int main(int argc, char **argv)
     for (int si = 0; si < model.surface_count; si++) {
         int node = model.surf_obj_node[si];
         const char *nm = (node >= 0 && node < model.node_count) ? model.nodes[node].name : "";
-        printf("  surf%-2d node '%-16s' tex '%-16s' idx %4d strips %2d "
+        /* Strip lengths must partition the surface's index range exactly --
+         * sum != idx_count means the draw path will either drop corners or
+         * run past the end, so print the sum next to the count. */
+        int slsum = 0;
+        for (int k = 0; k < model.surf_strip_count[si]; k++)
+            slsum += model.surf_strip_lens[si][k];
+        printf("  surf%-2d node '%-16s' tex '%-16s' idx %4d strips %2d sum %4d%s "
                "alpha=%d add=%d filt=%d\n",
                si, nm, model.surf_texture[si], model.surf_idx_count[si],
-               model.surf_strip_count[si], model.surf_has_alpha[si],
+               model.surf_strip_count[si], slsum,
+               (slsum == model.surf_idx_count[si]) ? "" : " MISMATCH",
+               model.surf_has_alpha[si],
                model.surf_additive[si], model.surf_filter[si]);
         if (model.surf_texa[si] >= 0) {
             const AOBTexAnim *a = &model.texa_anims[model.surf_texa[si]];
@@ -151,6 +161,26 @@ int main(int argc, char **argv)
                    model.surf_env_texture[si], model.surf_env_strength[si],
                    model.surf_texture[si]);
     }
+    /* Dump the SIND triple stream in aob_viewer --export-split's exact layout
+     * (3 x u16 per corner: vertex, uv, argb) so the two independently written
+     * parsers can be diffed byte-for-byte. That diff is what found the SLEN
+     * bug in todo.md (105); this makes the index side of it repeatable. */
+    if (dump_idx) {
+        FILE *f = fopen(dump_idx, "wb");
+        if (!f) { fprintf(stderr, "cannot write %s\n", dump_idx); return 1; }
+        for (int si = 0; si < model.surface_count; si++) {
+            int st = model.surf_idx_start[si], n = model.surf_idx_count[si];
+            for (int k = 0; k < n; k++) {
+                uint16_t t[3] = { model.indices[st + k],
+                                  model.uv_indices[st + k],
+                                  model.argb_indices[st + k] };
+                fwrite(t, 2, 3, f);
+            }
+        }
+        fclose(f);
+        printf("  wrote %s\n", dump_idx);
+    }
+
     if (no_env) {
         /* The env pass is driven PER SURFACE (surf_env_mode[]), not by the
          * model-level env_mode alone -- clearing only the latter left every

@@ -270,6 +270,44 @@ void paths_output_file(const char *kind, const char *name,
 }
 
 /* ---------------------------------------------------------------------------
+ * What an empty config value stands for
+ * ------------------------------------------------------------------------ */
+
+const char *paths_default_text(const char *cfg_key)
+{
+    static char buf[HH_CFG_STR];
+
+    if (!cfg_key) return NULL;
+
+    if (strcmp(cfg_key, "ahf_roots") == 0) {
+        buf[0] = '\0';
+        for (int i = 0; i < DEFAULT_AHF_ROOT_N; i++) {
+            size_t n = strlen(buf);
+            snprintf(buf + n, sizeof(buf) - n, "%s%s",
+                     i ? ";" : "", DEFAULT_AHF_ROOTS[i]);
+        }
+        return buf;
+    }
+    if (strcmp(cfg_key, "asset_roots") == 0) {
+        buf[0] = '\0';
+        for (int i = 0; i < DEFAULT_ASSET_ROOT_N; i++) {
+            size_t n = strlen(buf);
+            snprintf(buf + n, sizeof(buf) - n, "%s%s",
+                     i ? ";" : "", DEFAULT_ASSET_ROOTS[i]);
+        }
+        return buf;
+    }
+    if (strcmp(cfg_key, "font_subdir") == 0)  return DEFAULT_FONT_SUBDIR;
+    if (strcmp(cfg_key, "locale_subdir") == 0) return DEFAULT_LOCALE_SUBDIR;
+    if (strcmp(cfg_key, "locale_shared_archive") == 0) return DEFAULT_LOCALE_ARCHIVE;
+    if (strcmp(cfg_key, "screenshot_dir") == 0 ||
+        strcmp(cfg_key, "export_dir") == 0 ||
+        strcmp(cfg_key, "log_dir") == 0) return DEFAULT_OUTPUT_DIR;
+
+    return NULL;
+}
+
+/* ---------------------------------------------------------------------------
  * Diagnostics
  * ------------------------------------------------------------------------ */
 

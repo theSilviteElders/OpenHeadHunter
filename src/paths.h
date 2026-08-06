@@ -89,6 +89,15 @@ void paths_output_file(const char *kind, const char *name,
  * archive one that only exists on an excluded disc", for the catalog scan. */
 int paths_disc_enabled(int disc);          /* disc is 1 or 2 */
 
+/* What an EMPTY value for a given path config key actually resolves to, as a
+ * printable string (lists rendered ';'-separated, exactly as the key would
+ * accept them back). Returns NULL for a key with no path default.
+ *
+ * This exists so config_save() can annotate the written file without a second
+ * copy of the default strings: the values live here, next to the code that
+ * uses them, and config.c only ever asks. */
+const char *paths_default_text(const char *cfg_key);
+
 /* ---- Diagnostics -------------------------------------------------------- */
 
 /* One-line-per-root report of what was configured and which roots actually

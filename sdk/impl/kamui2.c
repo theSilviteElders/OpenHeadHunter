@@ -1,6 +1,7 @@
 #include "kamui2.h"
 #include "pvr_texture.h"
 #include "ahf_manager.h"
+#include "paths.h"
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
 #include <stdio.h>
@@ -1241,12 +1242,15 @@ void kmySetTextureFilter(int bilinear)
  * way to judge it is to flip it live in one scene. */
 /* Interactive screenshots get a running number so a comparison series isn't
  * lost to overwriting; the SIGUSR1 path deliberately keeps the fixed
- * /tmp/hh_shot.ppm so scripted captures stay predictable. */
+ * hh_shot.ppm so scripted captures stay predictable. The directory is
+ * headhunter.cfg's `screenshot_dir` (default /tmp, the previous hardcoded
+ * location). */
 void kmySaveScreenshotNumbered(void)
 {
     static int seq = 0;
-    char path[64];
-    snprintf(path, sizeof(path), "/tmp/hh_shot_%03d.ppm", ++seq);
+    char name[64], path[512];
+    snprintf(name, sizeof(name), "hh_shot_%03d.ppm", ++seq);
+    paths_output_file("screenshot", name, path, sizeof(path));
     kmySaveScreenshot(path);
 }
 

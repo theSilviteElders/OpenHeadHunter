@@ -1,6 +1,7 @@
 #include "game.h"
 #include "kamui2.h"
 #include "config.h"
+#include "paths.h"
 #include "shinobi.h"
 #include "audio64.h"
 #include "positional_audio.h"
@@ -112,7 +113,23 @@ void game_init(void)
 {
     static uint8_t sys_work[4 * 1024 * 1024]; // 4MB pool for allocator + AOB models
 
-    config_load("headhunter.cfg");
+    // Config file first, then any --key overrides staged from the command
+    // line on top of it (see config_parse_args() in main.c), then the path
+    // layer, which every asset lookup from here on resolves through.
+    config_load(config_path());
+    config_apply_args();
+    paths_init();
+
+    if (g_config.verbose_paths)
+        paths_report();
+
+    // Cheap, and the failures it catches are otherwise near-invisible: a
+    // missing archive root means no models and no textures, a missing asset
+    // root means no collision and no text -- both of which the game starts up
+    // and runs through without ever saying so. Reporting only; the port never
+    // writes into the data set itself.
+    if (g_config.check_assets)
+        paths_check();
 
     // Apply config before driver init so window opens at the right size
     kmySetInitialWindowSize(g_config.window_width, g_config.window_height);
@@ -138,7 +155,7 @@ void game_shutdown(void)
     // Persist window size and current archive index before exit
     kmyGetDisplayRegionSize(&g_config.window_width, &g_config.window_height);
     g_config.ahf_index = game_get_current_ahf();
-    config_save("headhunter.cfg");
+    config_save(config_path());
 
     game_ahf_close();
     kdExitSystem();

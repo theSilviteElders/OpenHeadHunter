@@ -2,6 +2,7 @@
 
 #include "locale.h"
 #include "config.h"
+#include "paths.h"
 #include "ahf_manager.h"
 
 #include <stdio.h>
@@ -137,13 +138,15 @@ int locale_load_from_ahf(const char *name)
      * archive that is open during play, so an AHF-only lookup finds nothing
      * once a level has loaded. Same reason ui_text.c needs a disk fallback
      * for the font atlases. */
-    static const char *dirs[] = { "assets", "../assets", NULL };
-    for (int d = 0; dirs[d]; d++) {
-        char path[320];
-        snprintf(path, sizeof(path), "%s/%s/LOCALE/%s.CSV", dirs[d], name, name);
+    const char *sub    = paths_locale_subdir();
+    const char *shared = paths_locale_shared_archive();
+    for (int d = 0; d < paths_asset_root_count(); d++) {
+        const char *root = paths_asset_root(d);
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s/%s/%s.CSV", root, name, sub, name);
         int n = locale_load_file(path, name);
         if (n > 0) return n;
-        snprintf(path, sizeof(path), "%s/HEADHUNTER/LOCALE/%s.CSV", dirs[d], name);
+        snprintf(path, sizeof(path), "%s/%s/%s/%s.CSV", root, shared, sub, name);
         n = locale_load_file(path, name);
         if (n > 0) return n;
     }

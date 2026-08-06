@@ -8430,3 +8430,95 @@ throwaway file, and the two writes at 09:30 and 10:29 fall in gaps where only ed
 happened (my runs are timestamped 10:06, 10:37, 10:39, 10:42). Both look like the game being
 started and cleanly exited from another terminal, which writes `ahf_index` back by design. Left as
 found rather than "restored", since 12 is then a real choice, not a side effect.
+
+---
+
+## (96) The radar's two "state" fields are different things — and one of them is the combat-music level
+
+(95)/(95a) left two questions open. Both are now answered from the ROM, and both correct the
+port (`c19ac24`).
+
+### 1. API[416] is the radar's master enable, not a text selector
+
+The draw routine's first act:
+
+```
+mov.l 0x8c25ba5c,r2 ; mov.l @r2,r3 ; tst r3,r3 ; bt -> 0x8c0b3770   (skip everything)
+jsr FUN_8c073980 ; cmp/eq #23 -> skip
+jsr FUN_8c073980 ; cmp/eq #10 -> skip
+jsr FUN_8c073980 ; cmp/eq #21 -> skip
+jsr FUN_8c073980 ; cmp/eq #15 -> skip
+```
+
+`FUN_8c073980` is the already-confirmed global game-mode getter (`DAT_8c14b61c`). So `_DAT_8c25ba5c`
+(written by API[416]) enables the whole radar, and four game modes suppress it. **New, small**:
+modes 23, 10, 21 and 15 hide the radar — none of them appear in the mode table catalogued at
+API[224] (which has 0, 1, 3, 5, 6, 24), so those four are unidentified members of the 0..0x1d space.
+
+The port had this field gating only the text/jam overlay, which is why the overlay appeared
+whenever a level switched the radar on.
+
+### 2. The text selector is the global ALERT LEVEL
+
+At `0x8c0b3692` the routine copies `_DAT_8c235594` into a scratch global and indexes with
+`add #-1 ; shll2` — `(value - 1) * 4`, 1-based, 0 = draw nothing:
+
+| value | object | shown |
+|---|---|---|
+| 0 | — | nothing |
+| 1 | `warning_yellow` | WARNING, yellow |
+| 2 | `danger_yellow` | DANGER, yellow |
+| 3 | `danger_red` | DANGER, red |
+
+The 1/2/3 range is confirmed *independently at the writer*: `FUN_8c0591ac` stores the value and
+immediately dispatches `cmp/eq #1 / #2 / #3`. Three values, three objects, and the object order
+gives a sensible escalation.
+
+### The connection nobody had made
+
+`_DAT_8c235594` is not a radar variable. A literal scan finds **22 readers and 3 writers**, and
+splitting them by the instruction that follows the pool load (`mov.l @Rn,Rm` = read vs
+`mov.l Rm,@Rn` = write) shows two of the three writers only store `0` — they are reset blocks. The
+single real writer is `FUN_8c0591ac`, **which this todo already documents at length**: the
+adaptive-combat-music driver, recomputing the level every frame as the max of each active enemy's
+own alert field (`enemy+0x48c8`), firing event `0x16` on change and crossfading the "AlertModePerc"
+music layers on 1/2/3.
+
+So the radar's WARNING/DANGER overlay and the combat music are **the same number**. The earlier
+writeup had traced that writer thoroughly and never connected it to the HUD; this pass came at it
+from the other end and met it in the middle.
+
+It also settles `api_201`/`get_global_state_mode`, flagged "tentative, low confidence" since July
+with the note that the global is "read/written far more broadly than expected": it is the alert
+level. Now labelled, and reading through the radar's accessor rather than pushing a hardcoded 0.
+
+### 3. HUD_RADAR_JAM is not a boolean
+
+At `0x8c0b3644` the DC draws it **unconditionally, every frame**, first computing a byte alpha:
+
+```
+fmov @(0x8c25bf54),fr3 ; fneg fr3 ; fldi1 fr2 ; fadd fr2,fr3      ; 1.0 - x
+fmul (255.0 literal at 0x8c0b3704) ; ftrc ; mov.b r0,@(4,r3)      ; -> byte alpha
+```
+
+A continuously faded interference overlay, invisible at rest (x = 1.0 → alpha 0). (95a) had
+retired the boolean trigger as disproved; this says what should replace it — a float, not a
+condition.
+
+### Technique note
+
+The whole thing came from **one literal scan plus a read/write split**. Searching the ROM for the
+4-byte address and keeping 4-aligned hits gives every pool entry; classifying each by the
+instruction *after* the pool load separates writers from readers mechanically. That turned "23
+scattered references" into "1 real writer" in one step, and the writer was already documented.
+
+### Consequence in the port, and what is still missing
+
+Verified with `--ahf-index 12` (S22_GS): panel, sweep wedge and blip draw as before; the state
+overlay is now **silent**, because nothing in this port raises the alert level — the per-enemy
+`enemy+0x48c8` field is not modelled. That is correct behaviour rather than a regression: the
+overlay previously appeared on every radar switch-on. `hud_radar_set_alert()` is the wiring point.
+
+Still open: who writes `enemy+0x48c8` to raise an individual enemy above 0. This todo's
+adaptive-music row already parked that exact sub-question after two searches; it is now blocking
+two visible systems (music and HUD) instead of one, which makes it a better target than it looked.

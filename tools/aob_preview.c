@@ -151,7 +151,17 @@ int main(int argc, char **argv)
                    model.surf_env_texture[si], model.surf_env_strength[si],
                    model.surf_texture[si]);
     }
-    if (no_env) { model.env_mode = 0; printf("  (ENVM pass disabled)\n"); }
+    if (no_env) {
+        /* The env pass is driven PER SURFACE (surf_env_mode[]), not by the
+         * model-level env_mode alone -- clearing only the latter left every
+         * ENVS/ENVM layer still drawing, which made this switch useless as a
+         * diagnostic and briefly "falsified" a hypothesis it had never
+         * actually tested. See todo.md (105b). */
+        model.env_mode = 0;
+        for (int i = 0; i < model.surface_count; i++) model.surf_env_mode[i] = 0;
+        printf("  (ENVM/ENVS passes disabled, model + all %d surfaces)\n",
+               model.surface_count);
+    }
     if (!show_fx) {
         int n = aob_set_surfaces_visible_by_prefix(&model, "Wp_", 0)
               + aob_set_surfaces_visible_by_prefix(&model, "WP_", 0);

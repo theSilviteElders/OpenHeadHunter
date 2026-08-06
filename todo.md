@@ -9027,3 +9027,51 @@ would be spread over a sprite's area, not confined to two thin angular bands.
 **Third time this session that a raw changed-pixel count looked like a finding and wasn't.** The
 count alone is never the measurement; what settles it is a control, or a structural property of
 where the differences fall.
+
+### (103) The radar's off-blip is dead content — and the DC has a real contact registry
+
+(102) opened one question: what switches a contact between `radar_target` and `radar_target_off`?
+Closed (`ef7c730`). Two findings, one of them useful beyond this sprite.
+
+**The DC does not iterate objects — it keeps a contact table.** At `0x8c25ba98`, stride `0x28`,
+count at `_DAT_8c25bf48`, appended by `FUN_8c0b12e8`:
+
+| offset | field |
+|---|---|
+| `+0x00` / `+0x08` | x / z |
+| `+0x0c` | colour / tag |
+| `+0x1c` | active flag, set to `1` on append |
+| `+0x20` | **blip kind** |
+
+`FUN_8c0b1aac` plots one contact and selects its sprite with the same 1-based idiom the alert text
+uses: `*(&_DAT_8c25bf7c + (kind - 1) * 4)` over the widget pointers `FUN_8c0b2310` builds —
+`1 → radar_target`, `2 → radar_location`. The port's "walk every object, skip statics" is a
+simplification of a real registry; worth knowing if contacts are revisited.
+
+**Read from disassembly, not the decompile.** Ghidra merges `FUN_8c0b1aac`'s two float arguments
+into one `undefined8`, so its parameter numbering is unusable — the known SH-4 float-argument
+fakery. The prologue spills `r5` to `r15+64` and the selection at `0x8c0b1d40` reads exactly that
+slot, which is what pins the kind to `r5` rather than to the hardcoded `r6` sitting right next to
+it at the call site. (`r6` is a visibility flag, tested at `0x8c0b1acc`.) Taking Ghidra's
+`param_3` at face value would have picked the constant `1` and produced "the kind is always 1" —
+the right answer for the wrong reason, and it would have hidden the registry field entirely.
+
+**Nothing ever passes 2.**
+
+- All five native callers of `FUN_8c0b12e8` hardcode `mov #1,r6`.
+- The script path is `API[422]`, whose **first popped int** is the kind (pop order resolved from
+  the handler's own disassembly: `r6, r5, r4, fr5, fr4`). It passes **1 at all 44 corpus call
+  sites**.
+
+The scan accounts for every site rather than only the readable ones: each of the 44 has a literal
+`PUSH_INT` (opcode `0x00`) immediately before the `CALL_API`, **0 exceptions**. Had some sites
+computed the argument instead, the count would have been a lower bound and would need saying so.
+
+So `radar_target_off` is built, textured, wired to a selector — and never selected. The same shape
+as the fifth alert channel (`DAT_8c14b0f0`, Follow-up 10 in the alert row). No code change: this
+confirms the port is right not to draw it, and replaces (102)'s "not ground-truthed" with a reason.
+
+**Lesson: a hardcoded constant next to the call is the tempting answer.** Both `r5` (a struct
+field) and `r6` (a literal `1`) were live at that call site, and the decompiler's parameter numbering
+pointed at the wrong one. What settled it was four instructions of prologue — where each argument
+register gets spilled — matched against the stack slot the consumer actually reads.

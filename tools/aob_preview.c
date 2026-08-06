@@ -36,6 +36,8 @@
 #include "ahf_manager.h"
 #include "kamui2.h"
 #include "camera.h"
+#include "config.h"
+#include "paths.h"
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
 #include <math.h>
@@ -80,7 +82,19 @@ int main(int argc, char **argv)
     }
     const char *archive = argv[1];
     const char *entry   = argv[2];
-    const char *prefix  = argv[3];
+
+    /* A prefix carrying any path component ("./shot", "/tmp/x") is taken
+     * verbatim; a bare one ("shot") lands in the configured export_dir
+     * instead of wherever the tool happened to be invoked from. */
+    config_load("headhunter.cfg");
+    paths_init();
+    char prefix_buf[512];
+    const char *prefix = argv[3];
+    if (!strchr(prefix, '/')) {
+        snprintf(prefix_buf, sizeof(prefix_buf), "%s/%s",
+                 paths_export_dir(), prefix);
+        prefix = prefix_buf;
+    }
 
     int   frames = 1, every = 1, w = 640, h = 640, no_env = 0, skinned = 0, show_fx = 0;
     int   one_surf = -1;

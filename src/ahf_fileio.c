@@ -1,6 +1,7 @@
 #include "ahf_fileio.h"
 #include "game_state.h"
 #include "ahf_manager.h"
+#include "paths.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -175,29 +176,22 @@ int FUN_8c0a25e4(int handle, int offset, int whence)
 // and cd2 only supplies what cd1 does not have.
 // ---------------------------------------------------------------------------
 
-static const char *const g_search_paths[] = {
-    "./dump_v2/cd1/AHFDATA/",
-    "../dump_v2/cd1/AHFDATA/",
-    "./dump_v2/cd2/AHFDATA/",
-    "../dump_v2/cd2/AHFDATA/",
-    "./dump/cd1/data/AHFDATA/",
-    "../dump/cd1/data/AHFDATA/",
-    "./dump/cd2/data/AHFDATA/",
-    "../dump/cd2/data/AHFDATA/",
-    "./AHFDATA/",
-    "./",
-};
+// The list itself now lives in paths.c, where it is one of several defaults
+// that headhunter.cfg's `ahf_roots` (or --ahf-root) can replace, and where the
+// cd1/cd2 disc filter is applied before anything sees it. These two functions
+// stay as the interface because ahf_manager.c walks them; they just forward.
+//
+// The ordering guarantee documented above is preserved by paths.c: it filters
+// and normalises the list but never reorders it.
 
 int ahf_search_path_count(void)
 {
-    return (int)(sizeof(g_search_paths) / sizeof(g_search_paths[0]));
+    return paths_ahf_root_count();
 }
 
 const char *ahf_search_path(int i)
 {
-    if (i < 0 || i >= ahf_search_path_count())
-        return NULL;
-    return g_search_paths[i];
+    return paths_ahf_root(i);
 }
 
 // ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@
 
 #include "ui_text.h"
 #include "font2d.h"
+#include "paths.h"
 #include "locale.h"
 #include "ahf_manager.h"
 #include "kamui2.h"
@@ -55,16 +56,14 @@ static void expand_escapes(const char *in, char *out, int out_size)
     out[o] = '\0';
 }
 
-/* Where the shipped font atlases live on disk, relative to the working
- * directory. The fonts are NOT bundled into per-level archives -- they sit in
- * HEADHUNTER.AHF, which is not the archive open during a level -- so an
- * AHF-only lookup finds nothing once a level is loaded. Mirrors the same
- * ./ and ../ pair ahf_manager.c already searches. */
-static const char *FONT_DIRS[] = {
-    "assets/HEADHUNTER/TEXTURE/FONTS",
-    "../assets/HEADHUNTER/TEXTURE/FONTS",
-    NULL
-};
+/* Where the shipped font atlases live on disk. The fonts are NOT bundled into
+ * per-level archives -- they sit in HEADHUNTER.AHF, which is not the archive
+ * open during a level -- so an AHF-only lookup finds nothing once a level is
+ * loaded.
+ *
+ * The two hardcoded directories that used to be here are now the asset roots
+ * crossed with `font_subdir` (paths.c), so a relocated data set only has to be
+ * configured once instead of once per consumer. */
 
 /* Resolve a font by basename: the current AHF first (so a level that does
  * bundle its own font wins), then the extracted assets tree. */
@@ -91,9 +90,9 @@ static int load_font(const char *basename, Font2DFont *out)
             return 0;
     }
 
-    for (int i = 0; FONT_DIRS[i]; i++) {
-        char path[256];
-        snprintf(path, sizeof(path), "%s/%s.PVR", FONT_DIRS[i], basename);
+    for (int i = 0; i < paths_font_dir_count(); i++) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s.PVR", paths_font_dir(i), basename);
         if (font2d_load(path, out) == 0) return 0;
     }
     return -1;

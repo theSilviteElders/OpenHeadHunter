@@ -42,6 +42,12 @@
 #include "aob_export.h"
 #include "aob_anim.h"
 #include "renderer.h"
+/* The viewer stays independent of src/ and sdk/impl/ where it matters -- its
+ * own parser and renderer are the point, since diffing them against the
+ * game's is how bugs in either get found. Sharing the *path* layer does not
+ * touch that: it only decides which directory a screenshot lands in. */
+#include "paths.h"
+#include "config.h"
 #include "shader.h"
 #include <dirent.h>
 
@@ -416,6 +422,12 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    /* Pick up headhunter.cfg if there is one next to us, purely so that
+     * screenshot_dir applies here too; every path the viewer takes as an
+     * explicit argument (--save, --export-split) still wins outright. */
+    config_load("headhunter.cfg");
+    paths_init();
+
     /* Optional flags */
     const char *save_path  = NULL;
     const char *export_split_dir = NULL;
@@ -724,7 +736,9 @@ int main(int argc, char *argv[])
             const Uint8 *ks = SDL_GetKeyboardState(NULL);
             if (ks[SDL_SCANCODE_P]) {
                 glFinish();
-                save_ppm("/tmp/aob_shot.ppm", app.win_w, app.win_h);
+                char shot[512];
+                paths_output_file("screenshot", "aob_shot.ppm", shot, sizeof(shot));
+                save_ppm(shot, app.win_w, app.win_h);
                 SDL_Delay(200); /* debounce */
             }
         }
@@ -734,9 +748,10 @@ int main(int argc, char *argv[])
          * state) -- also reads back before swap, like the P key above. */
         if (app.pending_view_shot && SDL_GetTicks() >= app.view_shot_deadline) {
             app.pending_view_shot = 0;
-            char path[256];
-            snprintf(path, sizeof(path), "/tmp/aob_view_%s.ppm",
+            char name[128], path[512];
+            snprintf(name, sizeof(name), "aob_view_%s.ppm",
                      VIEW_PRESETS[app.view_sweep_index].name);
+            paths_output_file("screenshot", name, path, sizeof(path));
             glFinish();
             save_ppm(path, app.win_w, app.win_h);
         }

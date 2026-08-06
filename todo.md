@@ -8096,3 +8096,95 @@ image I have was produced by the incorrect build and has been discarded with it.
 ROM-derived and demonstrably firing with angle-dependent output; it is not yet confirmed on a clean
 image the way ENVM and TEXA were in (92). That wants the BIKEJACK translucency defect fixed first --
 it is the only model in the corpus that carries ENVS.
+
+---
+
+## (94) Configuration suite: every path configurable, plus a correction I had to make to myself
+
+Requested work, not a ROM hunt: "eine komplette Konfig-Suite" covering all relevant paths, whether
+AOBs are unpacked, and all asset paths.
+
+### What existed
+
+Five independent hardcoded path-resolution sites, four of them copies of each other:
+
+| Site | What |
+|---|---|
+| `ahf_fileio.c:178` | 10 archive search roots -- the only one already shared (via `ahf_search_path*`) |
+| `asb_api.c:513/722/808` | `{"assets","../assets"}`, **three separate copies** |
+| `locale.c:140` | a fourth copy of the same pair |
+| `ui_text.c:64` | a fixed `assets/HEADHUNTER/TEXTURE/FONTS` |
+| `kamui2.c:1249`, `game_main.c:721/1877` | fixed `/tmp/hh_shot*.ppm` |
+
+`main.c` discarded `argc`/`argv` outright, so nothing was overridable at run time.
+
+### What it is now
+
+`src/paths.c` + `src/paths.h` is the single resolver; all five sites forward to it.
+`src/config.c` grew a key table (one description now drives file parsing, file writing,
+`--print-config` and `--help`, so those four cannot drift apart), string keys, provenance
+tracking, and a CLI. `main.c` parses `argv` and stages overrides; `game_init()` applies them
+after `config_load()` and then calls `paths_init()`.
+
+New keys, every one defaulting to the exact previous hardcoded value: `ahf_roots`, `asset_roots`,
+`font_subdir`, `locale_subdir`, `locale_shared_archive`, `screenshot_dir`, `export_dir`,
+`log_dir`, `discs`, `verbose_paths`, `check_assets`. An **empty** path value means "use the
+built-in default", which is exactly the state an older `headhunter.cfg` leaves them in.
+
+`--check` cross-checks the two sources and, for anything missing, prints the exact
+`unpack_ahf.py` command. It only reads and reports -- the port never writes into the data set.
+
+### The correction
+
+I told the user, from reading `aob_load()`'s signature (it takes a `const char *path`) plus the
+`assets/` machinery in `asb_api.c`, that **.AOB models always come from the extracted tree and
+there is no in-archive model loader**. That is backwards. `aob_loader.c:807` resolves through
+`game_ahf_find_entry()`, which searches the open archive and its supplement and has no `fopen`
+anywhere in it; every call site passes a backslash archive path. The real split is:
+
+- **archive only**: `.AOB`, `.PVR`
+- **disk only**: `.ACT` collision, `.APT` action points
+- **archive then disk**: fonts, locale `.CSV` (both live in `HEADHUNTER.AHF`, not open in a level)
+
+Measured rather than re-read, because I had already convinced myself once from reading. Same
+headless run, `ahf_index=110`, three variants:
+
+| Run | `[aob] not found` | `font2d` | `[locale]` | catalog |
+|---|---|---|---|---|
+| normal | 33 | 2 | 2 | 113 |
+| `--assets-root /nonexistent` | **33** | 0 | 0 | 113 |
+| `--ahf-root /nonexistent` | 0 (nothing tried) | 0 | 0 | **31** (seed only) |
+
+The AOB count being *unchanged* with the asset tree gone is the whole proof. If models came from
+disk it would have exploded.
+
+**Lesson: a function taking `const char *path` says nothing about where it reads from.** I
+inferred a data source from a *signature* and from neighbouring code that resolves a different
+file type, and wrote it into four files' comments plus the `--help` text before checking. The
+check that settled it took one grep (`fopen` inside the resolver) and one A/B run.
+
+### Verification
+
+- Resolved archive list diffed against the literal in `git show HEAD:src/ahf_fileio.c`:
+  byte-identical, same order.
+- `--discs 1` -> 81 archives, `--discs 2` -> 60, `--discs 3` -> 113. Matches the documented split.
+- Config round-trip (load -> save -> load, struct compared with `memcmp`): equal, both for the
+  shipped `headhunter.cfg` and for one setting every new key. This mattered: a broken
+  `config_save()` would corrupt the user's config at the next normal exit.
+- `--config PATH` does not write back to `headhunter.cfg`; verified `headhunter.cfg` byte-identical
+  after every test in this session.
+- Headless run with the full suite active: fonts, locale and models all still load.
+
+### Open / deliberately not done
+
+- **The `Makefile` change is uncommitted** -- it needs `src/paths.o` in `SRC_OBJS`, `config.o`+
+  `paths.o` in `AOB_VIEWER_OBJS` and `-Isrc` on the viewer's compile rule, but the file carries
+  the user's own WIP lines, so it is edited in the working tree and left unstaged. **A fresh
+  checkout of this commit will not build until those three hunks are applied.** Same for
+  `src/game_main.c`'s two screenshot call sites.
+- `asb_resolve_named()` (`asb_api.c:669`) lists `OBJECT`/`AOB` and `TEXTURE`/`PVR` among its
+  categories and resolves them to *filesystem* paths. Given the finding above, whatever consumes
+  that handle cannot be feeding it to `aob_load()` and getting a hit. Not chased -- noted as a
+  possible latent dead path.
+- No environment-variable layer (`HH_*`). `HH_FILTER_OVERRIDE` in `game_init.c` remains the one
+  ad-hoc env var, unmoved.

@@ -30,11 +30,83 @@ Pre-built test binaries: `runable/headhunter_v4`
 
 ## Data Files
 
-Game needs dumped Dreamcast CD1 AHF archives. Search paths (`src/ahf_manager.c:86-91`):
-`./dump_v2/cd1/AHFDATA/` → `../dump_v2/cd1/AHFDATA/` → `./dump/cd1/data/AHFDATA/` → `../dump/cd1/data/AHFDATA/` → `./AHFDATA/` → CWD
+### Two data sources, and which files come from which
 
-Case-insensitive matching; `AHFDATA_` / `AHFData_` prefix stripped.
-Extract AHF: `tools/unpack_ahf.py <file.AHF> [outdir]`
+**Both are required, for different file types.** This was never written down and
+is easy to get backwards — an earlier version of this section had the `.AOB` case
+inverted. Verified per loader:
+
+| File type | Source | Evidence |
+|---|---|---|
+| `.AOB` models | **archive only** | `aob_loader.c:807` goes through `game_ahf_find_entry()`, which searches the open archive + its supplement and nothing else — **no filesystem fallback exists**. Every `aob_load()` call site passes a backslash archive path (`OBJECT\FOO.AOB`). |
+| `.PVR` textures | archive | `HEADHUNTER\TEXTURE\%s.PVR` in `aob_loader.c:1688` / `asw_loader.c:2453` |
+| font `.PVR` | archive, then disk | `ui_text.c` — fonts live in `HEADHUNTER.AHF`, which is *not* open during a level |
+| `.ACT` collision | **disk only** | `act_loader.c:176` `fopen()`, never consults an archive |
+| `.APT` action points | **disk only** | `apt_loader.c:88` `fopen()` |
+| locale `.CSV` | archive, then disk | `locale.c`, same reason as fonts |
+
+Measured both ways (`--check-assets 0`, headless, `ahf_index=110`): removing the
+extracted tree leaves the `[aob] not found` count **unchanged at 33** while
+`font2d`/`[locale]` lines drop 2→0; removing the archive roots drops the archive
+catalog 113→31 (the hardcoded seed) and nothing loads at all. If models came from
+disk the first number would have exploded — it didn't.
+
+So: **drop the archives → no geometry, no textures. Drop `assets/` → no collision,
+no action points, no fonts, no text.** Neither is optional, and neither failure
+announces itself; `./headhunter --check` reports on both.
+
+Extract an archive: `tools/unpack_ahf.py <file.AHF> [outdir]`
+
+### Configuration suite
+
+Every path is configurable; nothing is hardcoded at a call site any more. See
+`src/paths.h` for the full contract and `src/config.h` for the key list.
+
+```sh
+./headhunter --help            # every flag, each mirroring a headhunter.cfg key
+./headhunter --print-config    # every key + whether it came from default/config/cli
+./headhunter --check           # cross-check archives against the extracted tree
+```
+
+`src/paths.c` is the single resolver. Before it, five independent hardcoded sites
+did this job: `ahf_fileio.c:178` (10 archive roots — the only one already shared),
+`asb_api.c:513/722/808` (`{"assets","../assets"}`, **three** copies), `locale.c:140`
+(a fourth copy), `ui_text.c:64` (a fixed font dir), `kamui2.c:1249` (a fixed
+`/tmp/hh_shot_%03d.ppm`).
+
+Config keys, all with the previous hardcoded values as defaults:
+
+| Key | Default | Notes |
+|---|---|---|
+| `ahf_roots` | the 10-entry list | `;`-separated; order preserved (cd1 wins over cd2) |
+| `asset_roots` | `assets;../assets` | `;`-separated |
+| `font_subdir` | `HEADHUNTER/TEXTURE/FONTS` | joined onto each asset root |
+| `locale_subdir` / `locale_shared_archive` | `LOCALE` / `HEADHUNTER` | |
+| `screenshot_dir` / `export_dir` / `log_dir` | `/tmp` | created on demand |
+| `discs` | `3` | bitmask 1=cd1, 2=cd2, 3=both |
+| `verbose_paths` / `check_assets` | `0` / `1` | startup report / startup warning |
+
+**An empty path value means "use the built-in default"**, which is the state an
+older `headhunter.cfg` leaves them in — so upgrading changes nothing until a key
+is actually set. Verified: the resolved archive list is byte-identical, in the
+same order, to the literal that used to live in `ahf_fileio.c`.
+
+The disc filter drops roots for a disabled disc inside `paths_init()`, so nothing
+downstream knows it exists: `--discs 1` yields 81 archives, `--discs 2` 60,
+`--discs 3` 113. Roots with no `cd1`/`cd2` component (`./AHFDATA/`, `./`) are
+neutral and always kept.
+
+CLI beats config file beats default; `--ahf-root`/`--assets-root` may be repeated
+and append. `--config PATH` round-trips — `config_save()` writes back to *that*
+file, not to `headhunter.cfg` (tested; a load→save→load cycle compares equal on
+both the shipped config and one setting every new key).
+
+`aob_viewer` and `aob_preview` link `config.o`+`paths.o` too, so `screenshot_dir` /
+`export_dir` apply there as well. This does **not** compromise the viewer's
+independence — that property is about its *parser and renderer* being a separate
+implementation to diff the game's against, which is untouched. An explicit
+`--save`/`--export-split` argument still wins outright; `aob_preview` only
+redirects an out-prefix that has no path component of its own.
 
 ## Architecture
 

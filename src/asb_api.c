@@ -11,6 +11,7 @@
 #include "aob_loader.h"
 #include "camera.h"
 #include "config.h"
+#include "paths.h"
 #include "kamui2.h"
 #include "act_loader.h"
 #include "apt_loader.h"
@@ -510,16 +511,19 @@ static int asb_asset_path(const char *dir, const char *name,
     snprintf(upper_rel, sizeof(upper_rel), "%s", rel);
     for (char *p = upper_rel; *p; p++) *p = (char)toupper((unsigned char)*p);
 
-    const char *roots[] = { "assets", "../assets" };
+    /* Roots come from paths.c now (config key `asset_roots`); the count is no
+     * longer a literal 2, so relocating the data set does not need an edit
+     * here. */
+    const int   nroots   = paths_asset_root_count();
     const char *levels[] = { level, upper_level };
     const char *rels[]   = { rel, upper_rel };
 
     for (int l = 0; l < 2; l++) {
         for (int r = 0; r < 2; r++) {
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < nroots; i++) {
                 struct stat st;
                 snprintf(out, out_size, "%s/%s/%s/%s.%s",
-                         roots[i], levels[l], category, rels[r], ext);
+                         paths_asset_root(i), levels[l], category, rels[r], ext);
                 if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) return 1;
             }
         }
@@ -531,8 +535,9 @@ static int asb_asset_path(const char *dir, const char *name,
      * back to the same relative path under every other extracted archive.
      * The relative part (`JACK/JACKACTIONOUTFIT`) is specific enough that
      * a cross-archive hit is the right file, not a coincidence. */
-    for (int i = 0; i < 2; i++) {
-        DIR *d = opendir(roots[i]);
+    for (int i = 0; i < nroots; i++) {
+        const char *root = paths_asset_root(i);
+        DIR *d = opendir(root);
         if (!d) continue;
         struct dirent *ent;
         while ((ent = readdir(d)) != NULL) {
@@ -540,7 +545,7 @@ static int asb_asset_path(const char *dir, const char *name,
             for (int r = 0; r < 2; r++) {
                 struct stat st;
                 snprintf(out, out_size, "%s/%s/%s/%s.%s",
-                         roots[i], ent->d_name, category, rels[r], ext);
+                         root, ent->d_name, category, rels[r], ext);
                 if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) { closedir(d); return 1; }
             }
         }
@@ -709,7 +714,7 @@ static int act_resolve_and_load(const char *arg1, const char *arg2,
     if (slash) want = slash + 1;
     if (!*want) return 0;
 
-    const char *roots[] = { "assets", "../assets" };
+    const int nroots = paths_asset_root_count();
     char found_path[1024];
 
     /* Pass 0: preferred subfolder only (exact, then substring). Pass 1:
@@ -717,18 +722,20 @@ static int act_resolve_and_load(const char *arg1, const char *arg2,
      * unbiased fallback behavior. */
     if (preferred_subfolder) {
         for (int pass = 0; pass < 2; pass++) {
-            for (int i = 0; i < 2; i++) {
-                char sub_dir[300];
-                snprintf(sub_dir, sizeof(sub_dir), "%s/%s/%s", roots[i], level, preferred_subfolder);
+            for (int i = 0; i < nroots; i++) {
+                char sub_dir[512];
+                snprintf(sub_dir, sizeof(sub_dir), "%s/%s/%s",
+                         paths_asset_root(i), level, preferred_subfolder);
                 if (act_find_in_dir(sub_dir, want, pass, found_path, sizeof(found_path)))
                     return act_load_file(out, found_path);
             }
         }
     }
     for (int pass = 0; pass < 2; pass++) {           /* 0 = exact, 1 = substring fallback */
-        for (int i = 0; i < 2; i++) {
-            char level_dir[256];
-            snprintf(level_dir, sizeof(level_dir), "%s/%s", roots[i], level);
+        for (int i = 0; i < nroots; i++) {
+            char level_dir[512];
+            snprintf(level_dir, sizeof(level_dir), "%s/%s",
+                     paths_asset_root(i), level);
             if (act_find_in_dir(level_dir, want, pass, found_path, sizeof(found_path)))
                 return act_load_file(out, found_path);
         }
@@ -805,12 +812,12 @@ static int apt_resolve_and_load(const char *arg1, const char *arg2, AptFile *out
     if (slash) want = slash + 1;
     if (!*want) return 0;
 
-    const char *roots[] = { "assets", "../assets" };
     char found_path[1024];
     for (int pass = 0; pass < 2; pass++) {           /* 0 = exact, 1 = substring fallback */
-        for (int i = 0; i < 2; i++) {
-            char sub_dir[300];
-            snprintf(sub_dir, sizeof(sub_dir), "%s/%s/ACTIONPOINTS", roots[i], level);
+        for (int i = 0; i < paths_asset_root_count(); i++) {
+            char sub_dir[512];
+            snprintf(sub_dir, sizeof(sub_dir), "%s/%s/ACTIONPOINTS",
+                     paths_asset_root(i), level);
             if (apt_find_in_dir(sub_dir, want, pass, found_path, sizeof(found_path)))
                 return apt_load_file(out, found_path);
         }

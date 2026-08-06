@@ -7,6 +7,7 @@
 #include "kamui2.h"
 #include "pvr_texture.h"
 #include "aob_loader.h"
+#include "game_mode.h"
 
 #include <GL/gl.h>
 #include <math.h>
@@ -473,6 +474,42 @@ static void hud_radar_draw(void)
     /* Master enable, ground-truthed: the DC's draw routine tests
      * _DAT_8c25ba5c first and branches over everything. */
     if (!g_loaded || g_mode == 0 || g_state == 0) return;
+
+    /* Four game modes also suppress the radar. GROUND-TRUTHED 2026-08-06;
+     * the DC's own gate, FUN_8c0b2758.c:85, is four inequalities against
+     * FUN_8c073980() -- 0x17, 10, 0x15, 0xf.
+     *
+     * These four appear in NO script: API[224]'s corpus only ever passes
+     * 0/1/3/5/6/24. Sweeping all 72 callers of the mode writer explains
+     * why. Each of the four is set by a wrapper of exactly one shape:
+     *
+     *     saved = FUN_8c073980();     // save
+     *     FUN_8c073870(MODE);         // transient mode
+     *     FUN_8c04efe0(0);            // <-- the MAIN FRAME LOOP, nested
+     *     FUN_8c073870(saved);        // restore
+     *
+     * So they are not states the player is in -- they are nested modal
+     * loops. The game re-enters its own frame loop with a different mode
+     * while a modal screen owns the frame, and the radar (like the rest
+     * of the world HUD) is gated off for exactly that span.
+     *
+     *   10  FUN_8c0a8600  the blocking modal message box -- API[351]
+     *       show_modal_message_box, API[352] ...with_panel, API[524]
+     *       show_title_card, plus a native caller passing `Font_Big` and
+     *       "I must slow him down near the pipes"
+     *   15  FUN_8c0a6e7c / FUN_8c0a6fc4 -- API[259], API[260]
+     *   23  FUN_8c04b1bc -- API[433]
+     *   21  FUN_8c053d2c, a 21-instruction wrapper Ghidra never discovered
+     *       as a function; its one caller's enclosing function is likewise
+     *       undiscovered, so 21 is the one of the four still unnamed.
+     *
+     * Nothing in this port opens a modal loop yet, so this gate cannot
+     * fire today -- game_mode_get() only ever sees what API[224] passes.
+     * It is here because it is the DC's own condition and it costs one
+     * comparison; whoever implements a modal message box gets the radar
+     * suppression for free rather than having to rediscover it. */
+    int gm = game_mode_get();
+    if (gm == 23 || gm == 10 || gm == 21 || gm == 15) return;
 
     ObjectManager *mgr = objman_get_global();
     if (!mgr) return;

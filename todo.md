@@ -9289,3 +9289,45 @@ New tooling, so the next such diff is cheap:
 The bike's colours now differ from `aob_viewer`'s render (dark bodywork vs the viewer's copper),
 which is a *new* and much smaller discrepancy than the one just closed — likely lighting or env
 layering, not geometry. Not chased.
+
+#### (106a) The oracle had the same defect — aob_viewer was drawing the cheap shadow too
+
+(106) closed with "the bike's colours now differ from `aob_viewer` (dark vs copper)" flagged as a
+new, smaller discrepancy. It was not new. **The viewer was drawing the cheap shadow as well**
+(`c4926da`).
+
+**Proof is arithmetic, not visual.** `CHEAPSHADOW_BIKE` carries vertex colour `0xFFA75B31` =
+(167, 91, 49). Every copper tone in the viewer's render is that one colour scaled:
+
+| tone | factor |
+|---|---|
+| (93, 51, 27) | ×0.56 |
+| (123, 67, 36) | ×0.74 |
+| (50, 27, 15) | ×0.30 |
+| (107, 59, 32) | ×0.64 |
+
+all holding the 167:91:49 ratio to within a unit — one colour modulated by a greyscale texture. And
+`HEROBIKE_MAIN.PVR` *is* greyscale: mean (87, 85, 88), dominant colours black, near-black, white,
+no orange anywhere. **The game was faithful to the asset; the reference was not.**
+
+From the viewer's default camera the bike-shaped silhouette overlays the bodywork closely enough to
+read as a plausible copper motorbike, with wheels and forks showing around it. That is why it
+served as a "clean reference render" for so long. Copper pixels after the fix: **1874 → 3**, and it
+now shows the same dark silver/black bike the game renderer does.
+
+### The lesson, and it is uncomfortable
+
+`aob_viewer` is this project's **oracle** for the game loader — the documented technique is "the
+divergence IS the bug report". Here the oracle carried the same defect, and only the camera angle
+made one of the two look right. Every conclusion drawn from "the viewer shows a clean bike" was
+built on that.
+
+**An oracle is a second implementation, not a source of truth.** When two implementations disagree,
+the divergence localises a bug but says nothing about which side has it — and when they *agree*,
+they can still both be wrong. What settled it here was neither renderer: it was the asset. The
+texture is grey, the colour table has exactly one copper entry, and that entry belongs to the
+shadow surface.
+
+**And: I ran the four-orientation check on the subject and not on the reference.** That check is
+already written down in these notes as the fix for viewpoint illusions. Applying it to only one
+side of a comparison defeats its purpose.

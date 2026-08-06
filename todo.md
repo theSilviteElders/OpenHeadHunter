@@ -9331,3 +9331,59 @@ shadow surface.
 **And: I ran the four-orientation check on the subject and not on the reference.** That check is
 already written down in these notes as the fix for viewpoint illusions. Applying it to only one
 side of a comparison defeats its purpose.
+
+### (107) The cheap-shadow subsystem: first ground truth, and FUN_8c0bdd40 is not dead
+
+(106) established that `CHEAPSHADOW*` surfaces are shadow-projector **input** and stopped drawing
+them. Followed the two ROM strings to find the projector itself. No code change — this is a feature
+the port lacks, not a defect — but the entry points are now known.
+
+**The two strings, exact addresses:**
+
+```
+0x8c13dcd4  "Number of vertices in cheap shadow point buffer > CHEAPSHADOW_POINT_BUFFER_SIZE"
+0x8c13680a  "MISC OPTIONS MENU:CHEAPSHADOW SEGMENTS; 2:"
+```
+
+Each has exactly one literal-pool reference: the error at **`0x8c0beda2`** (inside the builder) and
+the menu string at **`0x8c05170e`** (the debug-menu registration, which fits the already-documented
+developer debug-menu system).
+
+**The capacity constant, read straight off the check** at `0x8c0bed90`:
+
+```
+r2 = *(u16)(obj + 60)     ; element count
+r2 <<= 1                  ; x2
+r3 = 0x7d0                ; 2000
+cmp/gt r3, r2             ; count * 2 > 2000  ->  error
+```
+
+So **`CHEAPSHADOW_POINT_BUFFER_SIZE` = 2000 points**, and each element contributes **2** — the shape
+of a silhouette extrusion (near + far point per edge), which is consistent with the "SEGMENTS"
+tunable defaulting to 2.
+
+### FUN_8c0bdd40 is reachable
+
+Ghidra never discovered a function containing `0x8c0beda2`, so the corpus has no file for it. Found
+the start by scanning for prologues: exactly **one** `sts.l pr,@-r15` in the whole preceding range,
+at `0x8c0bdd42` → the function begins at **`0x8c0bdd40`**, and there is no `rts` between
+`0x8c0bdd24` and `0x8c0bf1a2`, i.e. one large single-exit function.
+
+`--find-calls` gives it **two** call sites, both validated (the candidate's decompiled body really
+does contain the call):
+
+| site | in | note |
+|---|---|---|
+| `0x8c0b9d56` | `FUN_8c0b9a24` | |
+| `0x8c0c0366` | `FUN_8c0bfd46` | the already-documented 17-tag "Object" composite container |
+
+**A note needs narrowing, not correcting.** This row records `FUN_8c0bdd40`-based
+`bspg_parse_subobj_stream()` as "dead code, never called". That is true of the **port's** function —
+nothing in `src/` calls it — but it reads as if the ROM function were dead, and it is not: it is
+reachable from two loaders and one of its branches builds the cheap-shadow point buffer. Its
+characterisation as "the BSPG sub-section parser" is also too narrow for a ~0x1460-byte tag-stream
+sub-parser that does at least this as well.
+
+**Lesson: "dead code" is a claim about a call graph, and it needs saying which one.** Port or ROM
+are different graphs, and a note that does not say which invites the reader to assume the stronger
+statement.

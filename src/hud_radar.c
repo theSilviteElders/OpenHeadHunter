@@ -60,7 +60,13 @@ static const char *SPRITE_NAMES[SPR_COUNT] = {
 /*   HUD_RADAR_TEXT  a 4-row atlas whose two-row-split words the model  */
 /*                   reassembles side by side (see below).              */
 /*   RADAR_TARGET    UV 0.0005..0.9995 -- full sheet, the old quad was  */
-/*   RADAR_LOCATION  already correct for these two.                     */
+/*                   geometrically correct for this one. Its COLOUR was */
+/*                   not: see the contact loop, it drew nothing at all. */
+/*   RADAR_LOCATION  same UVs, but it has no .PVR under its own name in */
+/*                   any of the 94 archives -- its model names          */
+/*                   `radar_target_off`, i.e. it is the INACTIVE state  */
+/*                   of a contact blip, not a place marker. Resolved by */
+/*                   the model-named-texture fallback in init.          */
 /*                                                                      */
 /* For HUD_RADAR_TEXT specifically: the sheet holds four 12-pixel rows, */
 /* "DANG", "ER", "WARN", "ING". A word too wide for 64 texels is stored */
@@ -94,6 +100,9 @@ typedef struct {
     SpriteMesh state[SPR_MAX_STATES];
     int        count;
     float      hw, hh;                /* half-extent in model units */
+    /* The texture the model's own SURF/TEXT tag names, which is NOT always
+     * "<sprite>.pvr" -- see the fallback in hud_radar_init(). */
+    char       texname[64];
 } SpriteModel;
 
 static SpriteModel  g_model[SPR_COUNT];
@@ -285,6 +294,7 @@ static void load_sprite_model(int spr, const char *basename)
     SpriteModel *sm = &g_model[spr];
     sm->count = 0;
     sm->hw = sm->hh = 0.0f;
+    sm->texname[0] = 0;
 
     char want[128];
     snprintf(want, sizeof(want), "%s.aob", basename);
@@ -306,6 +316,15 @@ static void load_sprite_model(int spr, const char *basename)
     if (!aob_load(found, m)) { free(m); return; }
 
     float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f;
+
+    /* First surface that names a texture wins; all six radar models use a
+     * single sheet each. */
+    for (int si = 0; si < m->surface_count; si++) {
+        if (m->surf_texture[si][0]) {
+            snprintf(sm->texname, sizeof(sm->texname), "%s", m->surf_texture[si]);
+            break;
+        }
+    }
 
     for (int si = 0; si < m->surface_count && sm->count < SPR_MAX_STATES; si++) {
         int corners = m->surf_idx_count[si];
@@ -731,13 +750,6 @@ void hud_radar_init(void)
     }
     g_loaded = (found > 0);
 
-    /* HUD_RADAR_JAM ships no .PVR of its own -- its model samples u 0..0.180
-     * of the *radar_scan* sheet, so point it at that texture. Without this
-     * the sprite silently draws nothing, which is what hid the old
-     * `g_state != 0` guess for so long. Ids are shared, not owned:
-     * hud_radar_shutdown() only zeroes them, it never deletes. */
-    if (!g_tex[SPR_JAM] && g_tex[SPR_SCAN]) g_tex[SPR_JAM] = g_tex[SPR_SCAN];
-
     /* FUN_8c0b1434, the DC's radar setup, resets both jamming fields. */
     g_jam = 1.0f;
     g_jam_suppress = 0;
@@ -749,6 +761,40 @@ void hud_radar_init(void)
         load_sprite_model(i, SPRITE_NAMES[i]);
         if (g_model[i].count > 0) with_model++;
     }
+    /* A sprite's texture is NOT reliably "<sprite>.pvr". Two of the six name
+     * a different sheet in their own SURF/TEXT tag, and neither has a .PVR
+     * under its own name in ANY of the 94 archives that carry the radar:
+     *
+     *     HUD_RADAR_JAM  -> radar_scan        (u 0..0.180 of the noise sheet)
+     *     RADAR_LOCATION -> radar_target_off
+     *
+     * Both used to load nothing at all, so both drew nothing. (98) papered
+     * over the first with a hardcoded JAM -> SCAN alias; this replaces that
+     * with the general rule -- ask the model which texture it wants -- which
+     * covers RADAR_LOCATION for free and would have covered the first without
+     * anyone having to notice it.
+     *
+     * RADAR_LOCATION is also misnamed by its widget: "radar_target_off" says
+     * it is the INACTIVE state of a contact blip, not a place marker. It is
+     * still not drawn -- what selects on/off per contact is not ground-truthed
+     * -- but it now has a texture, so whoever finds that selector will not
+     * also have to debug a silently empty sprite.
+     *
+     * Ids are shared, not owned: hud_radar_shutdown() only zeroes them. */
+    for (int i = 0; i < SPR_COUNT; i++) {
+        if (g_tex[i] || !g_model[i].texname[0]) continue;
+        int add = 0;
+        unsigned int t = load_sprite(g_model[i].texname, &add);
+        if (t) {
+            g_tex[i] = t;
+            g_additive[i] = add;
+            found++;
+            fprintf(stderr, "[radar] %s has no .PVR of its own; its model names '%s'\n",
+                    SPRITE_NAMES[i], g_model[i].texname);
+        }
+    }
+    g_loaded = (found > 0);
+
     fprintf(stderr, "[radar] models: %d/%d", with_model, SPR_COUNT);
     for (int i = 0; i < SPR_COUNT; i++) {
         if (!g_model[i].count) continue;

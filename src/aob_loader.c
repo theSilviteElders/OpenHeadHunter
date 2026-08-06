@@ -533,7 +533,18 @@ static int parse_surf_subtags(const uint8_t *data, int offset, int end, AOBModel
             uint16_t strip_count = 0;
             if (!buf_read(&strip_count, 2, 1, data, &offset, end)) break;
             int slen_start = offset;
-            int si = model->surface_count - 1;
+            /* The OPEN surface, not the last one created. SURF declares a
+             * whole group at once (`cnt` surfaces in one go), so
+             * `surface_count - 1` is the LAST of the group and every SLEN in
+             * that group overwrote it -- leaving all the others at 0 strips,
+             * which the draw path then renders as one giant strip spanning
+             * the surface's entire index range. That is what made BIKEJACK a
+             * see-through tangle. FILT/BILI/TEXT already target
+             * surf_fill_cursor; SLEN was never converted with them.
+             * todo.md (105). */
+            int si = (model->surf_fill_cursor >= 0 &&
+                      model->surf_fill_cursor < model->surface_count)
+                     ? model->surf_fill_cursor : model->surface_count - 1;
             if (si >= 0 && si < AOB_MAX_SURFACES) {
                 int cnt = (strip_count < AOB_MAX_STRIPS) ? (int)strip_count : AOB_MAX_STRIPS;
                 model->surf_strip_count[si] = cnt;
@@ -1213,7 +1224,18 @@ int aob_load(const char *path, AOBModel *model)
             uint16_t strip_count = 0;
             if (!buf_read(&strip_count, 2, 1, data, &offset, file_size)) break;
             int slen_start = offset;
-            int si = model->surface_count - 1;
+            /* The OPEN surface, not the last one created. SURF declares a
+             * whole group at once (`cnt` surfaces in one go), so
+             * `surface_count - 1` is the LAST of the group and every SLEN in
+             * that group overwrote it -- leaving all the others at 0 strips,
+             * which the draw path then renders as one giant strip spanning
+             * the surface's entire index range. That is what made BIKEJACK a
+             * see-through tangle. FILT/BILI/TEXT already target
+             * surf_fill_cursor; SLEN was never converted with them.
+             * todo.md (105). */
+            int si = (model->surf_fill_cursor >= 0 &&
+                      model->surf_fill_cursor < model->surface_count)
+                     ? model->surf_fill_cursor : model->surface_count - 1;
             if (si >= 0 && si < AOB_MAX_SURFACES) {
                 int cnt = (strip_count < AOB_MAX_STRIPS) ? (int)strip_count : AOB_MAX_STRIPS;
                 model->surf_strip_count[si] = cnt;

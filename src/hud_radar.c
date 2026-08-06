@@ -6,10 +6,12 @@
 #include "asb_vm.h"
 #include "kamui2.h"
 #include "pvr_texture.h"
+#include "aob_loader.h"
 
 #include <GL/gl.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* The six sprites FUN_8c0b2310 builds, in its own order. */
@@ -27,6 +29,48 @@ static const char *SPRITE_NAMES[SPR_COUNT] = {
     "RADAR_JACK", "HUD_RADAR_JAM", "RADAR_SCAN",
     "HUD_RADAR_TEXT", "RADAR_TARGET", "RADAR_LOCATION"
 };
+
+/* ------------------------------------------------------------------ */
+/* HUD_RADAR_TEXT is a MODEL, not a plain sprite                        */
+/*                                                                      */
+/* The .PVR next to it is an ATLAS: a 64x64 sheet holding four 12-pixel */
+/* rows -- "DANG", "ER", "WARN", "ING". A long word is stored split     */
+/* across two rows to fit the width, and HUD_RADAR_TEXT.AOB is what     */
+/* puts it back together, side by side, via UVs.                        */
+/*                                                                      */
+/* Drawing the atlas as one full-texture quad, which is what this file  */
+/* did, therefore stacks all four fragments on top of each other -- the */
+/* "DANG/ER/WARN/ING" pile visible in any screenshot with the state     */
+/* overlay up. The old comment here read that pile as the art itself    */
+/* ("decoding it shows the words DANGER and WARNING stacked") and never */
+/* looked for a model beside the texture.                               */
+/*                                                                      */
+/* The model carries three objects -- `danger_yellow`, `warning_yellow` */
+/* and `danger_red` -- of two quads each. Each quad's width in model    */
+/* units equals its UV width in texels exactly (61/29 for DANG+ER,      */
+/* 61/35 for WARN+ING), which is what confirms the pairing rather than  */
+/* it being a guess.                                                    */
+/* ------------------------------------------------------------------ */
+
+#define HUD_TEXT_MAX_STATES  6
+#define HUD_TEXT_MAX_CORNERS 32
+#define HUD_TEXT_MAX_STRIPS  8
+
+typedef struct {
+    char     name[64];
+    uint32_t argb;
+    int      corner_count;
+    float    x[HUD_TEXT_MAX_CORNERS], y[HUD_TEXT_MAX_CORNERS];
+    float    u[HUD_TEXT_MAX_CORNERS], v[HUD_TEXT_MAX_CORNERS];
+    int      strip_count;
+    uint8_t  strip_len[HUD_TEXT_MAX_STRIPS];
+} HudTextState;
+
+static HudTextState g_text[HUD_TEXT_MAX_STATES];
+static int          g_text_count = 0;
+/* Half-extent of the model in its own units, for scaling into the overlay.
+ * Falls back to the measured 96x12 if the model cannot be loaded. */
+static float        g_text_hw = 48.0f, g_text_hh = 6.0f;
 
 static unsigned int g_tex[SPR_COUNT];
 /* Sprites without an alpha channel are RGB555 art on a black field --
@@ -83,6 +127,90 @@ static unsigned int load_sprite(const char *basename, int *out_additive)
     return 0;
 }
 
+/* Pull the state overlay's real geometry out of HUD_RADAR_TEXT.AOB.
+ *
+ * One HudTextState per surface, keeping the strip corners exactly as the
+ * parser produced them: position from `indices`, UV from `uv_indices`, which
+ * is the SIND triple's own pairing (see aob_loader.h's SIND invariant) and
+ * the whole reason the split words line up.
+ *
+ * Failure is not fatal -- g_text_count stays 0 and the caller falls back to
+ * the single-quad path, which is wrong but no worse than before. */
+static void load_text_model(void)
+{
+    g_text_count = 0;
+
+    AOBModel *m = (AOBModel *)malloc(sizeof(AOBModel));
+    if (!m) return;
+
+    /* Same basename-matching as load_sprite(): the level prefix varies. */
+    const char *found = NULL;
+    int n = game_ahf_entry_count();
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen < 19) continue;
+        if (strcasecmp(p + plen - 19, "HUD_RADAR_TEXT.AOB") == 0 ||
+            strcasecmp(p + plen - 18, "HUD_RADAR_TEXT.AOB") == 0) { found = p; break; }
+    }
+    if (!found || !aob_load(found, m)) { free(m); return; }
+
+    float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f;
+
+    for (int si = 0; si < m->surface_count && g_text_count < HUD_TEXT_MAX_STATES; si++) {
+        int corners = m->surf_idx_count[si];
+        if (corners <= 0 || corners > HUD_TEXT_MAX_CORNERS) continue;
+
+        HudTextState *st = &g_text[g_text_count];
+        memset(st, 0, sizeof(*st));
+
+        int node = m->surf_obj_node[si];
+        if (node >= 0 && node < m->node_count)
+            snprintf(st->name, sizeof(st->name), "%s", m->nodes[node].name);
+        st->argb = m->surf_argb[si];
+
+        int base = m->surf_idx_start[si];
+        for (int c = 0; c < corners; c++) {
+            int vi = m->indices[base + c];
+            int ui = m->uv_indices[base + c];
+            if (vi < 0 || vi >= m->vertex_count) { corners = 0; break; }
+            st->x[c] = m->vertices[vi].x;
+            st->y[c] = m->vertices[vi].y;
+            if (ui >= 0 && ui < m->uv_count) {
+                st->u[c] = m->uvs[ui].u;
+                st->v[c] = m->uvs[ui].v;
+            }
+            if (st->x[c] < minx) minx = st->x[c];
+            if (st->x[c] > maxx) maxx = st->x[c];
+            if (st->y[c] < miny) miny = st->y[c];
+            if (st->y[c] > maxy) maxy = st->y[c];
+        }
+        if (corners <= 0) continue;
+
+        st->corner_count = corners;
+        st->strip_count  = m->surf_strip_count[si];
+        if (st->strip_count > HUD_TEXT_MAX_STRIPS) st->strip_count = HUD_TEXT_MAX_STRIPS;
+        for (int k = 0; k < st->strip_count; k++)
+            st->strip_len[k] = m->surf_strip_lens[si][k];
+
+        g_text_count++;
+    }
+
+    if (g_text_count > 0 && maxx > minx && maxy > miny) {
+        g_text_hw = (maxx - minx) * 0.5f;
+        g_text_hh = (maxy - miny) * 0.5f;
+    }
+
+    fprintf(stderr, "[radar] HUD_RADAR_TEXT model: %d states (%.0fx%.0f units)",
+            g_text_count, g_text_hw * 2.0f, g_text_hh * 2.0f);
+    for (int i = 0; i < g_text_count; i++)
+        fprintf(stderr, " '%s'", g_text[i].name);
+    fprintf(stderr, "\n");
+
+    free(m);
+}
+
 /* ------------------------------------------------------------------ */
 /* Drawing                                                             */
 /* ------------------------------------------------------------------ */
@@ -123,6 +251,55 @@ static void quad(int spr, float cx, float cy, float half_w, float half_h,
                    cy + ox[i] * s + oy[i] * c);
     }
     glEnd();
+}
+
+/* Draw one state overlay: the model's strips, scaled so the whole word spans
+ * 2*half_w and centred on (cx,cy). Aspect comes from the model (96x12, so
+ * very wide and thin) instead of the 2:1 box the single quad used, which
+ * squashed the lettering even before the UVs were wrong. */
+static void draw_text_state(int idx, float cx, float cy, float half_w,
+                            const float rgba[4])
+{
+    if (idx < 0 || idx >= g_text_count) return;
+    const HudTextState *st = &g_text[idx];
+    unsigned int tex = g_tex[SPR_TEXT];
+    if (!tex || g_text_hw <= 0.0f) return;
+
+    float s = half_w / g_text_hw;
+
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glBlendFunc(GL_SRC_ALPHA, g_additive[SPR_TEXT] ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+
+    /* Colour comes from the surface's own ARGB, NOT from the script's radar
+     * colours. The model's three ARGB entries are 0xFFFFF900, 0xFFFFF300 and
+     * 0xFFFF0700 -- yellow, yellow, red -- matching the object names
+     * `warning_yellow` / `danger_yellow` / `danger_red` exactly, so the
+     * artist's intent is unambiguous and it is the ONLY thing distinguishing
+     * danger_yellow from danger_red, which share geometry and UVs.
+     *
+     * Modulating that by g_colors[4] (tried first) turned the yellow green,
+     * destroying the very distinction the asset encodes. And g_colors[4] has
+     * no claim on it: api_420's own writeup records that the DC forwards
+     * only THREE of the five ints it pops, so slots 3 and 4 are port-side
+     * inventions with no known ROM meaning. Alpha still comes from the
+     * caller, so a script fade keeps working. */
+    float r = (float)((st->argb >> 16) & 0xff) / 255.0f;
+    float g = (float)((st->argb >>  8) & 0xff) / 255.0f;
+    float b = (float)( st->argb        & 0xff) / 255.0f;
+    glColor4f(r, g, b, rgba[3]);
+
+    int c = 0;
+    for (int k = 0; k < st->strip_count; k++) {
+        int len = st->strip_len[k];
+        if (len < 3 || c + len > st->corner_count) break;
+        glBegin(GL_TRIANGLE_STRIP);
+        for (int i = 0; i < len; i++, c++) {
+            glTexCoord2f(st->u[c], st->v[c]);
+            /* Model +Y is up, the overlay's ortho has +Y down. */
+            glVertex2f(cx + st->x[c] * s, cy - st->y[c] * s);
+        }
+        glEnd();
+    }
 }
 
 static void hud_radar_draw(void)
@@ -222,7 +399,20 @@ static void hud_radar_draw(void)
     if (g_state) {
         unpack_color(g_colors[4] ? g_colors[4] : 0xffffffffu, col);
         if (col[3] <= 0.0f) col[3] = 1.0f;
-        quad(SPR_TEXT, cx, ry + rh + radius * 0.45f, radius * 0.8f, radius * 0.4f, 0.0f, col);
+        /* One state, not the whole atlas. Which g_state value selects which
+         * of the three objects is still NOT ground-truthed -- the model's
+         * own order (danger_yellow, warning_yellow, danger_red) is used, so
+         * a non-zero state at least shows one legible word instead of four
+         * fragments piled up. If the model is missing, fall back to the old
+         * full-texture quad rather than showing nothing. */
+        if (g_text_count > 0) {
+            int idx = g_state - 1;
+            if (idx < 0) idx = 0;
+            if (idx >= g_text_count) idx = g_text_count - 1;
+            draw_text_state(idx, cx, ry + rh + radius * 0.45f, radius * 0.8f, col);
+        } else {
+            quad(SPR_TEXT, cx, ry + rh + radius * 0.45f, radius * 0.8f, radius * 0.4f, 0.0f, col);
+        }
         quad(SPR_JAM,  cx, cy, radius, radius, 0.0f, col);
     }
 
@@ -249,6 +439,10 @@ void hud_radar_init(void)
         if (g_tex[i]) found++;
     }
     g_loaded = (found > 0);
+
+    /* The state overlay needs its model as well as its atlas -- see
+     * load_text_model()'s header for why the atlas alone is unusable. */
+    if (g_tex[SPR_TEXT]) load_text_model();
 
     if (!g_hooked) {
         kmyAddOverlayHook(hud_radar_draw);

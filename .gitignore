@@ -2,3 +2,17 @@
 /src/ANGELA_F1
 /assets/
 original_screenshots/
+
+# Build objects. These used to be tracked (51 .o plus 14 CMake .o.d), which
+# made a fresh checkout actively hazardous: the objects arrive with checkout
+# timestamps that can read as newer than their sources, so make links the
+# stale ones instead of rebuilding and the link fails with undefined
+# references that have nothing to do with the real state of the tree.
+*.o
+*.o.d
+
+# Note: the built binaries (headhunter, aob_viewer, pvr_to_ppm, build/) are
+# still tracked, so listing them here would have no effect -- .gitignore does
+# not apply to files already in the index. Untracking those is a separate
+# decision; runable/headhunter_v{1,2,4} in particular are deliberately
+# committed reference builds and must stay.

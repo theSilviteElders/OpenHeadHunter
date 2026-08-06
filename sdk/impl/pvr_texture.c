@@ -59,16 +59,40 @@ static int twiddle_dst_index(int even, int odd, int stride)
     return even * stride + odd;
 }
 
-// PVR codebook pixel data may be stored in big-endian byte order.
-// Use this flag to toggle byte swapping on codebook 16-bit entries.
-static int g_pvr_swap_endian = 0; // 0 = little-endian (native), 1 = big-endian (byteswap)
-
+/* Codebook entries are plain little-endian u16, like every other PVR field.
+ *
+ * There used to be a byte-swap here, enabled by a heuristic that counted how
+ * often bit 15 was set across the first 16 codebook entries and swapped if the
+ * swapped reading "won". REMOVED 2026-08-06, todo.md (101) -- it was wrong,
+ * and it fired on 722 of the 3825 VQ textures with an alpha format.
+ *
+ * Bit 15 is ARGB1555's alpha bit, but for ARGB4444 it is only the top bit of
+ * the alpha *nibble*, i.e. "alpha >= 8". So the test read as "assume textures
+ * are mostly opaque" -- false for exactly the HUD sprites, menu icons and text
+ * overlays that are mostly transparent. RADAR_JACK is 86% alpha 0; its grey
+ * 0x0BBB texels swapped to 0xBB0B and decoded as opaque MAGENTA (187,0,187),
+ * which is where the radar blip's magenta square and the "magenta halo" seen
+ * around font glyphs both came from. Not asset content: a decode bug.
+ *
+ * Two independent reasons it could never have been right, both visible in this
+ * file: PVR is a little-endian format on a little-endian console, and the
+ * twiddled (non-VQ) path a hundred lines up decodes the very same pixel formats
+ * with no swap at all.
+ *
+ * And measured over the corpus, with a control group -- fraction of codebook
+ * pixels at a fully-transparent or fully-opaque alpha, which is what a sprite
+ * palette should look like:
+ *
+ *     2985 files the heuristic never touched          0.502
+ *      709 files it swapped, WITH the swap            0.158
+ *      the same 709,          WITHOUT the swap        0.566
+ *
+ * Removing it moves precisely the affected files from far below the untouched
+ * population to slightly above it. */
 static uint16_t pvr_read_pixel(const uint16_t *p)
 {
     uint16_t v;
     memcpy(&v, p, 2);
-    if (g_pvr_swap_endian)
-        v = ((v >> 8) & 0xFF) | ((v & 0xFF) << 8);
     return v;
 }
 
@@ -331,20 +355,6 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
             pixel_fn = argb4444_to_rgba;
         else
             pixel_fn = argb1555_to_rgba;
-
-        // Auto-detect codebook endianness: check first 16 entries' alpha bit
-        g_pvr_swap_endian = 0;
-        {
-            int le_opaque = 0, be_opaque = 0;
-            for (int e = 0; e < 16 && e < 256; e++) {
-                uint16_t le_v = codebook[e * 4];
-                uint16_t be_v = ((le_v >> 8) & 0xFF) | ((le_v & 0xFF) << 8);
-                if (le_v & 0x8000) le_opaque++;
-                if (be_v & 0x8000) be_opaque++;
-            }
-            if (be_opaque > le_opaque && be_opaque > 8)
-                g_pvr_swap_endian = 1;
-        }
 
         for (int i = 0; i < bw * bh; i++) {
             uint32_t bx, by;

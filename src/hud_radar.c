@@ -40,8 +40,16 @@ static const char *SPRITE_NAMES[SPR_COUNT] = {
 /* six models, that is wrong for four of them:                          */
 /*                                                                      */
 /*   RADAR_JACK      UV 0.219..0.750 -- the blip art occupies just the  */
-/*                   middle of a 32x32 sheet; drawing 0..1 also shows   */
-/*                   the magenta overspill around it.                   */
+/*                   middle of a 32x32 sheet, so drawing 0..1 wastes    */
+/*                   most of the quad on empty texels.                  */
+/*                   CORRECTED 2026-08-06: this used to say the 0..1    */
+/*                   quad "also shows the magenta overspill around it". */
+/*                   There is no magenta in the asset at all -- 86% of  */
+/*                   the sheet is alpha 0 over plain grey. The magenta  */
+/*                   square that really was on screen came from the PVR */
+/*                   decoder's codebook byte-swap, removed in (101).    */
+/*                   The UV range here is still right (it is the        */
+/*                   model's own data); only that rationale was wrong.  */
 /*   HUD_RADAR_JAM   UV u 0..0.180 of the *radar_scan* texture (it has  */
 /*                   no .PVR of its own, which is why the port drew     */
 /*                   nothing at all), tinted red, stretched over        */

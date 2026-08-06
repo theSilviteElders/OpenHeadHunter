@@ -23,6 +23,7 @@ SDK_OBJS = \
 SRC_OBJS = \
     src/main.o \
     src/config.o \
+    src/paths.o \
     src/game_init.o \
     src/game_main.o \
     src/game_state.o \
@@ -32,6 +33,7 @@ SRC_OBJS = \
     src/scene_manager.o \
     src/object.o \
     src/asw_loader.o \
+    src/lighting.o \
     src/aoa_loader.o \
     src/cani_loader.o \
     src/font2d.o \
@@ -50,13 +52,17 @@ AOB_VIEWER_DIR  := sdk/external/aob_viewer
 AOB_VIEWER_OBJS := \
     $(AOB_VIEWER_DIR)/main.o \
     $(AOB_VIEWER_DIR)/aob_parser.o \
+    $(AOB_VIEWER_DIR)/aob_export.o \
+    $(AOB_VIEWER_DIR)/aob_anim.o \
     $(AOB_VIEWER_DIR)/renderer.o \
     $(AOB_VIEWER_DIR)/shader.o \
-    sdk/impl/pvr_texture.o
+    sdk/impl/pvr_texture.o \
+    src/config.o \
+    src/paths.o
 
 .PHONY: all clean
 
-all: headhunter aob_viewer pvr_to_ppm font_preview
+all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview
 
 headhunter: $(SDK_OBJS) $(SRC_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -70,6 +76,11 @@ pvr_to_ppm: tools/pvr_to_ppm.o sdk/impl/pvr_texture.o
 font_preview: tools/font_preview.o src/font2d.o sdk/impl/pvr_texture.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
+# Renders one .AOB through the GAME's loader and renderer (not aob_viewer's
+# independent pair), so it needs the same object set the game does.
+aob_preview: tools/aob_preview.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS))
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
 SDK_HEADERS := $(wildcard sdk/include/*.h)
 SRC_HEADERS := $(wildcard src/*.h)
 
@@ -81,8 +92,10 @@ src/%.o: src/%.c $(SRC_HEADERS) $(SDK_HEADERS)
 
 AOB_VIEWER_HEADERS := $(wildcard $(AOB_VIEWER_DIR)/*.h)
 
+# -Isrc is only for config.h/paths.h (the shared output-path layer); the
+# viewer's parser and renderer stay its own.
 $(AOB_VIEWER_DIR)/%.o: $(AOB_VIEWER_DIR)/%.c $(AOB_VIEWER_HEADERS)
-	$(CC) $(CFLAGS) -I$(AOB_VIEWER_DIR) -c -o $@ $<
+	$(CC) $(CFLAGS) -I$(AOB_VIEWER_DIR) -Isrc -c -o $@ $<
 
 tools/pvr_to_ppm.o: tools/pvr_to_ppm.c $(SDK_HEADERS)
 	$(CC) $(CFLAGS) -Isdk/include -c -o $@ $<
@@ -90,5 +103,8 @@ tools/pvr_to_ppm.o: tools/pvr_to_ppm.c $(SDK_HEADERS)
 tools/font_preview.o: tools/font_preview.c $(SRC_HEADERS) $(SDK_HEADERS)
 	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
 
+tools/aob_preview.o: tools/aob_preview.c $(SRC_HEADERS) $(SDK_HEADERS)
+	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
+
 clean:
-	rm -f headhunter aob_viewer pvr_to_ppm font_preview $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS) tools/pvr_to_ppm.o tools/font_preview.o
+	rm -f headhunter aob_viewer pvr_to_ppm font_preview aob_preview $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS) tools/pvr_to_ppm.o tools/font_preview.o tools/aob_preview.o

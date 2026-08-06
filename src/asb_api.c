@@ -5638,7 +5638,26 @@ static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c  set_enemy_ai_state
      * (Investigate / Get Up), 2 = actively searching, 3 = combat.
      *
      * -1 marks the ten Adam2_/Adam3_ boss states, which write no value at
-     * all and so leave the previous level standing. */
+     * all and so leave the previous level standing.
+     *
+     * MEASURED 2026-08-06, and it changes what this wiring is worth: a scan
+     * of the whole 456-script corpus for `CALL_API 186` (the 8-byte pair
+     * u32 opcode 0x07 + u32 186) finds **zero** call sites. The method is
+     * sound -- the same scan reproduces API[416] at 215 sites, API[420] at
+     * 98, API[201] at 8, all ~43% above the counts recorded here, exactly
+     * the ratio expected since the corpus grew 297 -> 456 scripts.
+     *
+     * So API[186] is script-side dead. FUN_8c05ba96 has two callers: this
+     * API wrapper, and FUN_8c098fc8 -- a subgoal-stack worker (counter at
+     * obj+0x4b74, 0x2c-stride entries, switch on the entry type, case 1
+     * calling the state table) reached through a function pointer, i.e.
+     * the enemy AI's own goal dispatcher. That is how states are really
+     * set: engine-internal, never from a script.
+     *
+     * This port has no enemy AI and no spawn_enemy, so the code below can
+     * never run today. It is kept because the table is the ground truth a
+     * future AI port needs, and because it is correct the moment either
+     * path exists -- but do not read it as a live feature. */
     static const signed char ALERT_BY_STATE[55] = {
         /* 0 unused */ -1,
         /*  1 FindHero                  */ 2,

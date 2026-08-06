@@ -8877,3 +8877,82 @@ measured observation with a hypothesis, not a claim.
 two images.** It was true here — the geometry maths really was equivalent — and the sprite still
 rendered nothing, because the defect was in a term the comparison never covered. When a change is
 waved through on an equivalence argument, note *what the argument does not span*.
+
+### (101) The magenta was a DECODER bug — and it corrects (100), written an hour earlier
+
+(100) ended by reporting the radar blip's magenta square as opaque asset content, measured from a
+decoded PPM. **That was wrong**, and wrong in an avoidable way: I measured the output of a decoder
+without checking the decoder. Fixed (`19281ff`).
+
+`pvr_read_pixel()` byte-swapped VQ codebook entries whenever a heuristic decided the codebook was
+big-endian:
+
+```c
+for (e = 0; e < 16; e++) { if (le_v & 0x8000) le_opaque++; if (be_v & 0x8000) be_opaque++; }
+if (be_opaque > le_opaque && be_opaque > 8) g_pvr_swap_endian = 1;
+```
+
+Bit 15 is ARGB1555's alpha bit — but for **ARGB4444 it is only the top bit of the alpha nibble**,
+so the test reduces to *"assume textures are mostly opaque."* That is false for exactly the HUD
+sprites, menu icons and text overlays that are mostly transparent. It fired on **722 of the 3825**
+VQ textures with an alpha format.
+
+`RADAR_JACK` is 86% alpha 0. Three colours predicted from the swap and all three confirmed in the
+decoded sheet, counts included:
+
+| codebook | swapped | decodes as | count |
+|---|---|---|---|
+| `0x0BBB` | `0xBB0B` | (187, **0**, 187) | 176 |
+| `0x8BBB` | `0xBB8B` | (187, **136**, 187) | 18 |
+| `0xFBBB` | `0xBBFB` | (187, **255**, 187) | 35 |
+
+Green carried the alpha value. Grey texels became magenta.
+
+### It could never have been right, and this file said so twice
+
+PVR is a little-endian format on a little-endian console; and the **twiddled path a hundred lines
+up decodes the very same pixel formats with no swap at all**. Two contradictions sitting in the
+same file. `git log -S` shows it dates from the initial commit — scaffolding, never the product of
+any investigation.
+
+### Measured, with a control group
+
+Fraction of codebook pixels at fully-transparent or fully-opaque alpha, which is what a sprite
+palette should look like:
+
+| | ratio |
+|---|---|
+| 2985 files the heuristic never touched | 0.502 |
+| 709 files it swapped, **with** the swap | **0.158** |
+| the same 709, **without** the swap | **0.566** |
+
+Removing it moves precisely the affected files from far below the untouched population to slightly
+above it. On screen, with controls: magenta pixels in the radar rect **598 → 0**, while the contact
+blip stays (255,186,70) and an empty panel patch stays (82,86,92) — both byte-identical.
+
+### Retires a second recorded "fact"
+
+The font work recorded *"the magenta halo is real asset content."* Six fonts were affected
+(`FONT_ESTILE`, `FONT_MENU`, `FONT_MESSAGE`, `FONT_OPTIONS_BIG`, `FONT_OPTIONS_SMALL`,
+`FONT_SMALL`). Magenta codebook pixels with the swap: **336 / 197 / 7 / 330 / 328 / 369**. Without
+it: **zero, in all six.**
+
+### Lessons
+
+**A decoded image is not evidence about an asset — it is evidence about the decoder plus the
+asset.** (100) treated `pvr_to_ppm` output as ground truth for what the file contains. The check
+that broke it open was reading the *raw* codebook and comparing it against the decoded output; they
+disagreed, and the disagreement was the bug.
+
+**A threshold chosen without looking at the data can manufacture a confident zero.** My first raw
+read tested `r >= 12 && b >= 12` for "magenta". The real values are 11 (187/17), so it reported
+*zero magenta* — which briefly looked like it confirmed the opposite conclusion. Only the fact that
+the pixel *counts* matched the PPM exactly (648, 176, 57, 35, 18) showed the format model was right
+and the predicate was wrong.
+
+**This is the third bug in this decoder** — after the universal mirror and the YUV422 chroma
+pairing — and the second found by noticing that something downstream was compensating for it. The
+mirror bug's own lesson was "two local workarounds for the same harmless quirk mean one shared bug
+upstream." Here there were no workarounds, just two *notes in two different files* recording the
+same artifact as intended behaviour. **A quirk recorded as an asset property in more than one place
+deserves the same suspicion as a workaround written in more than one place.**

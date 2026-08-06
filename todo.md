@@ -8256,3 +8256,40 @@ all five binaries.
 and left alone deliberately: `headhunter`, `aob_viewer`, `pvr_to_ppm` (listing them in
 `.gitignore` would do nothing -- it does not apply to indexed files) and
 `runable/headhunter_v{1,2,4}`, which are intentional reference builds.
+
+### (94d) Follow-up: the written config annotates itself
+
+`972207e`. `config_save()` now writes each key preceded by its description and its default. The
+path keys are the reason: their stored value is empty, so `ahf_roots=` on its own told a reader
+nothing about what would actually be searched.
+
+No value is written out twice. Int/float defaults come from a frozen copy of the same
+`HH_CONFIG_DEFAULTS` macro that initialises `g_config`; path defaults come from `paths.c` via a
+new `paths_default_text()`. A comment asserting a default the program does not have is therefore
+not expressible -- same reasoning as the key table itself.
+
+Triggered by the user reading the file and saying they did not understand "behaviour > discs".
+Two real defects behind that, both fixed:
+
+- **`discs` was in the wrong section.** It sat under a vague "behaviour" heading, three blocks
+  away from `ahf_roots` -- the list it filters. Nothing connected them. It now sits directly under
+  the roots it acts on; the leftover block is "diagnostics".
+- **Its description was jargon.** "disc bitmask: 1=cd1, 2=cd2, 3=both" became "which discs to
+  search: 1 = cd1 only, 2 = cd2 only, 3 = both".
+
+New optional `note` field for keys whose *values* are obvious but whose *purpose* is not. Written
+to the config file only (`--help` has no room, and the terse line suffices there). Used for two:
+`discs`, and `ahf_index` -- where a bare `110` never said it was an index into a catalog built by
+scanning `ahf_roots`, so the same number can mean a different archive when the roots or the disc
+filter change.
+
+Every figure in the `discs` note is measured, including the one I would otherwise have copied from
+an existing comment: cd1 81 archives, cd2 60, 113 distinct, 28 on both -- and those 28 confirmed
+byte-identical by md5 rather than taken on the comment's word.
+
+**Note on the user's own headhunter.cfg**: it is now in the annotated format. All previous values
+are preserved unchanged (verified key by key); only the new keys and the comments were added. It
+had already been rewritten once, at 09:30 during this session, by a clean `game_shutdown()` that
+was not one of my runs -- I had reported it as untouched shortly before, which was true when I
+said it and stopped being true afterwards. Backup of the pre-suite original:
+`scratchpad/headhunter.cfg.bak`.

@@ -4,25 +4,35 @@
 #include <string.h>
 #include <stdlib.h>
 
-HHConfig g_config = {
-    .window_width   = 1280,
-    .window_height  =  720,
-    .fov_degrees    =  60.0f,
-    .vsync          =    1,
-    .max_fps        =   30,   /* 0 = uncapped; 30 matches the Dreamcast */
-    .ahf_index      =    0,
-    .starting_scene =    1,   /* default: level scene */
-    .language       =    0,   /* default: English */
+/* The defaults exist twice at runtime -- once as the live g_config, once as a
+ * frozen copy config_save() annotates the written file with. Spelling them out
+ * twice would be exactly the drift this file's key table is built to prevent,
+ * so both come from one macro. */
+#define HH_CONFIG_DEFAULTS {                                                  \
+    .window_width   = 1280,                                                   \
+    .window_height  =  720,                                                   \
+    .fov_degrees    =  60.0f,                                                 \
+    .vsync          =    1,                                                   \
+    .max_fps        =   30,   /* 0 = uncapped; 30 matches the Dreamcast */    \
+    .ahf_index      =    0,                                                   \
+    .starting_scene =    1,   /* level scene */                               \
+    .language       =    0,   /* English */                                   \
+                                                                              \
+    /* Path keys default to "" = "use the built-in default" (see config.h).   \
+     * They are left zeroed rather than filled with the default strings so    \
+     * that config_save() writes the empty value back out and a config file   \
+     * stays portable between machines with different layouts. The strings    \
+     * those empty values stand for live in paths.c and are reported here     \
+     * through paths_default_text(). */                                       \
+                                                                              \
+    .discs          =    3,   /* both discs, matching the previous behaviour */ \
+    .verbose_paths  =    0,                                                   \
+    .check_assets   =    1,                                                   \
+}
 
-    /* Path keys default to "" = "use the built-in default" (see config.h).
-     * They are left zeroed here rather than filled with the default strings
-     * so that config_save() can write the empty value back out and a config
-     * file stays portable between machines with different layouts. */
+HHConfig g_config = HH_CONFIG_DEFAULTS;
 
-    .discs          =    3,   /* both discs, matching the previous behaviour */
-    .verbose_paths  =    0,
-    .check_assets   =    1,
-};
+static const HHConfig g_defaults = HH_CONFIG_DEFAULTS;
 
 /* ---------------------------------------------------------------------------
  * Provenance tracking
@@ -40,10 +50,10 @@ static const char *SRC_NAME[] = { "default", "config", "cli" };
 typedef enum {
     K_window_width, K_window_height, K_fov_degrees, K_vsync, K_max_fps,
     K_ahf_index, K_starting_scene, K_language,
-    K_ahf_roots, K_asset_roots, K_font_subdir,
+    K_ahf_roots, K_asset_roots, K_discs, K_font_subdir,
     K_locale_subdir, K_locale_shared_archive,
     K_screenshot_dir, K_export_dir, K_log_dir,
-    K_discs, K_verbose_paths, K_check_assets,
+    K_verbose_paths, K_check_assets,
     K_COUNT
 } CfgKey;
 
@@ -67,6 +77,10 @@ typedef struct {
     const char *help;
     /* CLI flag, without the leading "--"; NULL if the key is file-only. */
     const char *flag;
+    /* Optional extra context, written into the config file only -- --help has
+     * no room for it and the terse `help` line above is enough there. Use it
+     * where a key's VALUES are obvious but its PURPOSE is not. */
+    const char *note;
 } CfgEntry;
 
 static const CfgEntry TABLE[K_COUNT] = {
@@ -81,18 +95,36 @@ static const CfgEntry TABLE[K_COUNT] = {
 [K_max_fps]       = { "max_fps",       T_INT,   &g_config.max_fps,
                       "frame cap, 0 = uncapped (30 = Dreamcast)", "max-fps" },
 [K_ahf_index]     = { "ahf_index",     T_INT,   &g_config.ahf_index,
-                      "archive to open at startup", "ahf-index" },
+                      "archive to open at startup", "ahf-index",
+                      "An index into the archive catalog, not a fixed ID: the "
+                      "list is built by\nscanning ahf_roots, so the same number "
+                      "can mean a different archive if\nthe roots or the disc "
+                      "filter change. Written back on exit, so it\nremembers "
+                      "whichever archive you were last browsing." },
 [K_starting_scene]= { "starting_scene",T_INT,   &g_config.starting_scene,
                       "0 = browser, 1 = level", "scene" },
 [K_language]      = { "language",      T_INT,   &g_config.language,
                       "0=EN 1=DE 2=FR 3=ES 4=IT", "language" },
 
 [K_ahf_roots]     = { "ahf_roots",     T_STR,   g_config.ahf_roots,
-                      "';'-separated .AHF directories (empty = built-in list)",
+                      "';'-separated .AHF directories",
                       "ahf-root" },
 [K_asset_roots]   = { "asset_roots",   T_STR,   g_config.asset_roots,
-                      "';'-separated extracted-asset roots (empty = assets;../assets)",
+                      "';'-separated extracted-asset roots",
                       "assets-root" },
+/* Not a path itself, but it decides which of the ahf_roots survive, so it
+ * belongs with them rather than off in a "behaviour" block where a reader
+ * would never connect it to the archive list above. */
+[K_discs]         = { "discs",         T_INT,   &g_config.discs,
+                      "which discs to search: 1 = cd1 only, 2 = cd2 only, 3 = both",
+                      "discs",
+                      "The game shipped on two GD-ROMs, so the extraction has "
+                      "cd1/ and cd2/\ndirectories and the ahf_roots list above "
+                      "covers both. This drops the\nroots of a disc you exclude, "
+                      "before anything else sees them: 81\narchives on cd1, 60 on "
+                      "cd2, 113 together (28 are on both, identical).\nSet it to 1 "
+                      "to be certain no second-disc content can load." },
+
 [K_font_subdir]   = { "font_subdir",   T_STR,   g_config.font_subdir,
                       "font atlases below an asset root", "font-subdir" },
 [K_locale_subdir] = { "locale_subdir", T_STR,   g_config.locale_subdir,
@@ -102,15 +134,13 @@ static const CfgEntry TABLE[K_COUNT] = {
                       "archive holding the shared locale tables", NULL },
 
 [K_screenshot_dir]= { "screenshot_dir",T_STR,   g_config.screenshot_dir,
-                      "where P / SIGUSR1 screenshots go (empty = /tmp)",
+                      "where P / SIGUSR1 screenshots go",
                       "screenshot-dir" },
 [K_export_dir]    = { "export_dir",    T_STR,   g_config.export_dir,
-                      "where asset exports go (empty = /tmp)", "export-dir" },
+                      "where asset exports go", "export-dir" },
 [K_log_dir]       = { "log_dir",       T_STR,   g_config.log_dir,
-                      "where debug logs go (empty = /tmp)", "log-dir" },
+                      "where debug logs go", "log-dir" },
 
-[K_discs]         = { "discs",         T_INT,   &g_config.discs,
-                      "disc bitmask: 1=cd1, 2=cd2, 3=both", "discs" },
 [K_verbose_paths] = { "verbose_paths", T_INT,   &g_config.verbose_paths,
                       "print the resolved path report at startup", "verbose-paths" },
 [K_check_assets]  = { "check_assets",  T_INT,   &g_config.check_assets,
@@ -211,22 +241,85 @@ void config_load(const char *path)
     clamp_config();
 }
 
+/* Emit `text` as one or more `# ` comment lines, wrapping a long value at
+ * ';' boundaries so the ten-entry archive list stays readable instead of
+ * running off the right edge as a single 250-character line. */
+static void write_comment_wrapped(FILE *f, const char *lead, const char *text)
+{
+    const int WIDTH = 74;
+    int col = fprintf(f, "#   %s", lead);
+
+    const char *p = text;
+    while (*p) {
+        const char *sep = strchr(p, ';');
+        int len = sep ? (int)(sep - p) + 1 : (int)strlen(p);
+        if (col > 4 && col + len > WIDTH) {
+            fprintf(f, "\n#     ");
+            col = 6;
+        }
+        col += fprintf(f, "%.*s", len, p);
+        p += len;
+    }
+    fputc('\n', f);
+}
+
+/* Writes the file with each key preceded by its one-line description and the
+ * value it falls back to when unset. Everything printed comes from the same
+ * key table and default macro the running program uses -- the comments cannot
+ * describe a default the code does not actually have.
+ *
+ * Path keys are the reason this matters: their stored value is empty, so
+ * without the annotation the file gives a reader no way to tell what
+ * `ahf_roots=` is actually going to search. */
 void config_save(const char *path)
 {
     FILE *f = fopen(path, "w");
     if (!f) return;
 
-    fprintf(f, "# headhunter.cfg -- written by config_save() on exit.\n"
-               "# Empty path values mean \"use the built-in default\";\n"
-               "# run ./headhunter --print-config to see what that resolves to.\n");
+    fprintf(f,
+        "# headhunter.cfg -- rewritten by config_save() on every clean exit.\n"
+        "# Comments and blank lines are ignored on load; anything you add here\n"
+        "# is lost on the next write, so treat the annotations as generated.\n"
+        "#\n"
+        "# An EMPTY path value means \"use the built-in default\" shown below it,\n"
+        "# not \"search nothing\". Both *_roots keys are ';'-separated lists tried\n"
+        "# in order. Every key can also be given on the command line as --<key>\n"
+        "# with '_' written as '-'; see ./headhunter --help and --print-config.\n");
 
     for (int i = 0; i < K_COUNT; i++) {
         const CfgEntry *e = &TABLE[i];
         if (!e->name) continue;
-        /* Group separator before the path block and the behaviour block. */
+
+        /* Group separator before the path, output and behaviour blocks. */
         if (i == K_ahf_roots)      fprintf(f, "\n# --- paths ---\n");
         if (i == K_screenshot_dir) fprintf(f, "\n# --- output ---\n");
-        if (i == K_discs)          fprintf(f, "\n# --- behaviour ---\n");
+        if (i == K_verbose_paths)  fprintf(f, "\n# --- diagnostics ---\n");
+
+        fprintf(f, "\n# %s\n", e->help);
+        if (e->note) {
+            /* Embedded newlines start a fresh comment line. */
+            fprintf(f, "#   ");
+            for (const char *q = e->note; *q; q++) {
+                fputc(*q, f);
+                if (*q == '\n') fprintf(f, "#   ");
+            }
+            fputc('\n', f);
+        }
+
+        /* The default: for path keys the string an empty value stands for
+         * (owned by paths.c), otherwise the frozen copy of the initial
+         * g_config. Never a literal typed out a second time. */
+        if (e->type == T_STR) {
+            const char *d = paths_default_text(e->name);
+            if (d) write_comment_wrapped(f, "default: ", d);
+        } else {
+            const void *slot = (const char *)&g_defaults
+                             + ((const char *)e->slot - (const char *)&g_config);
+            if (e->type == T_INT)
+                fprintf(f, "#   default: %d\n", *(const int *)slot);
+            else
+                fprintf(f, "#   default: %.2f\n", *(const float *)slot);
+        }
 
         switch (e->type) {
         case T_INT:   fprintf(f, "%s=%d\n",   e->name, *(int *)e->slot);        break;
@@ -251,8 +344,16 @@ void config_print(void)
         case T_INT:   snprintf(val, sizeof(val), "%d",   *(int *)e->slot);   break;
         case T_FLOAT: snprintf(val, sizeof(val), "%.2f", *(float *)e->slot); break;
         case T_STR: {
+            /* An empty value is not "nothing", it is the built-in default --
+             * and printing "(default)" next to a source column reading
+             * "config" reads like a contradiction. Show what it stands for. */
             const char *s = (const char *)e->slot;
-            snprintf(val, sizeof(val), "%s", s[0] ? s : "(default)");
+            if (s[0]) {
+                snprintf(val, sizeof(val), "%s", s);
+            } else {
+                const char *d = paths_default_text(e->name);
+                snprintf(val, sizeof(val), "(built-in) %s", d ? d : "");
+            }
             break;
         }
         }
@@ -322,7 +423,23 @@ void config_print_usage(const char *argv0)
         char lhs[64];
         snprintf(lhs, sizeof(lhs), "--%s %s", e->flag,
                  e->type == T_STR ? "PATH" : "N");
-        printf("  %-22s %s\n", lhs, e->help);
+
+        /* Same defaults the written config file is annotated with, from the
+         * same two sources -- paths.c for path keys, the frozen g_defaults
+         * for the rest. The long archive list is elided here; --print-config
+         * spells it out. */
+        char def[96] = "";
+        if (e->type == T_STR) {
+            const char *d = paths_default_text(e->name);
+            if (d && strlen(d) > 48) snprintf(def, sizeof(def), "  [default: see --print-config]");
+            else if (d)              snprintf(def, sizeof(def), "  [default: %s]", d);
+        } else {
+            const void *slot = (const char *)&g_defaults
+                             + ((const char *)e->slot - (const char *)&g_config);
+            if (e->type == T_INT) snprintf(def, sizeof(def), "  [default: %d]", *(const int *)slot);
+            else                  snprintf(def, sizeof(def), "  [default: %.0f]", *(const float *)slot);
+        }
+        printf("  %-22s %s%s\n", lhs, e->help, def);
     }
     printf("\n  --ahf-root and --assets-root may be repeated; each use appends\n"
            "  another directory to the search list.\n");

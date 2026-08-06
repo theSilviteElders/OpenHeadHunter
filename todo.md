@@ -8981,3 +8981,49 @@ artifact the font notes had recorded as "a baked semi-transparent outline, real 
 Scope stated plainly: this is one scene in one archive. The corpus-wide evidence for the change is
 the statistical one in (101) (0.158 → 0.566 against a 0.502 control); this adds two visual
 confirmations on top. A visual check across many levels would be a sweep, and I have not started one.
+
+### (102) RADAR_LOCATION never loaded — and it is not a location marker
+
+Measured while instrumenting (100): `g_tex[SPR_LOCATION]` was 0, i.e. a sixth sprite that could
+never draw. Same cause as `HUD_RADAR_JAM` in (98), and fixing it generally retires the hardcoded
+alias (98) introduced (`2c79de0`).
+
+**A sprite's texture is not reliably `<sprite>.pvr`.** Two of the six name a different sheet in
+their own `SURF`/`TEXT` tag, and neither ships a `.PVR` under its own name in **any** of the 94
+archives that carry the radar:
+
+| sprite | own `.PVR` | texture its model names |
+|---|---|---|
+| `HUD_RADAR_JAM` | 0 of 94 | `radar_scan` |
+| `RADAR_LOCATION` | 0 of 94 | **`radar_target_off`** |
+| `RADAR_TARGET` *(control)* | 94 of 94 | `radar_target` |
+
+Read straight out of the AOB: the `TEXT` tag is the 4-byte tag, a u16 length, then the name
+(`0x11 "radar_target_off"`, `0x0d "radar_target"`, `0x0b "radar_scan"`).
+
+(98) fixed the first with a `JAM -> SCAN` alias. That was a patch for one symptom of a general
+rule: **ask the model which texture it wants.** The parser already exposed it in `surf_texture[]`;
+this module simply never read it. The general form covers `RADAR_LOCATION` for free — and would
+have covered `HUD_RADAR_JAM` without anyone having to notice it in the first place.
+
+### The name is itself the finding
+
+`radar_target_off` says `RADAR_LOCATION` is the **inactive state of a contact blip**, not a place
+marker as the widget name suggests. So the DC's radar has two contact states, on and off. Still not
+drawn — what selects between them per contact is not ground-truthed — but the sprite now has a
+texture, so whoever finds that selector will not also have to debug a silently empty sprite.
+
+### Verification, and a measurement that needed a second look
+
+Init goes from `4/6 sprites` to `6/6`, both fallbacks named in the log. No visual change expected,
+since neither sprite is drawn at rest.
+
+The first check said **714 pixels changed** in the radar rect, which looked like a regression. It
+is not: the radar-rect mean delta is `+0.1/+0.0/+0.1` with three control regions at exactly `0.0`,
+and binning the differing pixels by angle around the radar centre puts them in **2 of 24 bins**
+(30°, −15°) — the two edges of the rotating sweep wedge at a different phase. A texture change
+would be spread over a sprite's area, not confined to two thin angular bands.
+
+**Third time this session that a raw changed-pixel count looked like a finding and wasn't.** The
+count alone is never the measurement; what settles it is a control, or a structural property of
+where the differences fall.

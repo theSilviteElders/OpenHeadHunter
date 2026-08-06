@@ -8956,3 +8956,28 @@ mirror bug's own lesson was "two local workarounds for the same harmless quirk m
 upstream." Here there were no workarounds, just two *notes in two different files* recording the
 same artifact as intended behaviour. **A quirk recorded as an asset property in more than one place
 deserves the same suspicion as a workaround written in more than one place.**
+
+#### (101a) Regression check on the decoder change, and a second visual confirmation
+
+722 affected textures is a wide blast radius, and the list includes level textures
+(`LIGHTBULB_WHITER`, `SPORTROOM_WINDOW_BLINDS256`), whose alpha was previously wrong in the
+*opaque* direction — so the risk was holes appearing in world geometry.
+
+Compared the same ANGELA_F1 scene before and after, **excluding the radar rect**:
+
+```
+pixels outside the radar          862475
+changed by more than 12 (sum)       2705   0.314%
+bounding box                      x 536..741   y 651..671
+```
+
+A single 206×21 strip at the bottom of the screen, and nothing else. No world geometry changed.
+
+That strip is the location caption **"Stern Mansion"** — before, every glyph carried a heavy magenta
+outline and the letters were magenta-tinted; after, clean white text. **A second, independent visual
+confirmation of the same fix, in a different subsystem from the one that found it**, and exactly the
+artifact the font notes had recorded as "a baked semi-transparent outline, real asset content."
+
+Scope stated plainly: this is one scene in one archive. The corpus-wide evidence for the change is
+the statistical one in (101) (0.158 → 0.566 against a 0.502 control); this adds two visual
+confirmations on top. A visual check across many levels would be a sweep, and I have not started one.

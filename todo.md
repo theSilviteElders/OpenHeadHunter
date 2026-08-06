@@ -8367,3 +8367,66 @@ from before, model order is used. Also unexamined: the other five radar sprites 
 `RADAR_SCAN`, `RADAR_TARGET`, `RADAR_LOCATION`, `HUD_RADAR_JAM`) each have an `.AOB` beside their
 `.PVR` too, and all are still drawn as full-texture quads. Whether any of those atlases also needs
 its model is untested -- `RADAR_SCAN`'s at 902 bytes is the largest and the likeliest candidate.
+
+### (95a) Follow-up: the other five radar sprites -- two more of the same bug, and a third kind
+
+Checked all six after (95), by exporting every model and comparing UV spans (`7204769`):
+
+| Sprite | UV span | Verdict |
+|---|---|---|
+| `RADAR_JACK` | u,v 0.219..0.750 | **wrong** -- blip art is the middle of a 32x32 sheet; 0..1 also drew the magenta overspill around it |
+| `HUD_RADAR_JAM` | u 0..0.180 of *radar_scan* | **wrong** -- and it has no `.PVR` of its own, so the texture-only path drew nothing at all |
+| `RADAR_SCAN` | none: no texture, 17 vertex colours, 12 strips | **wrong, differently** -- a shaded quarter-sector sweep wedge, not a textured disc |
+| `HUD_RADAR_TEXT` | 4-row atlas | fixed in (95) |
+| `RADAR_TARGET` | 0.0005..0.9995 | correct already |
+| `RADAR_LOCATION` | 0.0005..0.9995 | correct already |
+
+So four of six were drawn wrong, and the per-sprite special case from (95) is generalised:
+`load_sprite_model()` + `draw_mesh()` handle any of them, with the quad kept as fallback. Scale is
+now uniform from the model's own half-width, preserving aspect; the old path took independent
+`half_w`/`half_h`. For `RADAR_TARGET` the two paths are arithmetically identical
+(21 * 5*sx/10.5 = 10*sx = 2*5*sx), so switching it over carries no regression risk.
+
+**`RADAR_SCAN` is the interesting one**: it is not a sprite at all. No texture name, 17 distinct
+dark vertex colours across 12 strips, spanning X -71..0 / Y 0..91 -- a quarter sector. The port
+had been stretching the `RADAR_SCAN.PVR` noise sheet over the whole radar instead. The noise sheet
+does get used, just by a different model: `HUD_RADAR_JAM.AOB` samples an 18%-wide band of it.
+
+### A guess disproved by finally letting it run
+
+`HUD_RADAR_JAM` was drawn on `g_state != 0` -- a guess the previous pass had already flagged as
+not ground-truthed. It cost nothing while the texture lookup was silently failing. Wiring the
+texture through (its model names `radar_scan`, so the mapping is asset data, not invention) and
+letting the guess run answered it in one frame: **a red noise band covered the entire radar**,
+hiding blips, sweep and player. No jamming overlay is meant to make the instrument unreadable
+during a proximity warning.
+
+So the sprite is now deliberately NOT drawn, with everything needed to draw it left in place. That
+is a better state than before: previously it was off by accident (missing texture) and the wrong
+trigger was still in the code looking plausible. Now it is off on purpose and the trigger is
+recorded as an open question.
+
+**Lesson, the mirror of (95)'s**: there the wiring was wrong and the data right. Here the data was
+right, the wiring I added was right, and the pre-existing *trigger* was wrong -- and it could only
+be caught once the other two were fixed. **A guess protected by a second bug is invisible; fixing
+the second bug is what makes it testable.**
+
+### Verified
+
+`[radar] models: 6/6  RADAR_JACK(1 st, 17x17)  HUD_RADAR_JAM(1 st, 126x126)  RADAR_SCAN(1 st,
+72x92, untextured)  HUD_RADAR_TEXT(3 st, 96x12)  RADAR_TARGET(1 st, 21x21)  RADAR_LOCATION(1 st,
+9x9)`, plus a three-frame series showing the sweep wedge pointing down-left, right and up as it
+rotates -- previously a flat noise field whose rotation was invisible.
+
+**Not exercised**: contact blips. The level these runs reached (`S22_GS`) had no non-static
+objects in radar range, so `RADAR_TARGET`'s path is verified by arithmetic (identical to the old
+quad) rather than by pixels.
+
+### Note on headhunter.cfg
+
+`ahf_index` moved 110 -> 12 during this session, and separately the file was rewritten into the
+annotated format at 09:30. Neither was one of my runs: every run here used `--config` on a
+throwaway file, and the two writes at 09:30 and 10:29 fall in gaps where only editing and building
+happened (my runs are timestamped 10:06, 10:37, 10:39, 10:42). Both look like the game being
+started and cleanly exited from another terminal, which writes `ahf_index` back by design. Left as
+found rather than "restored", since 12 is then a real choice, not a side effect.

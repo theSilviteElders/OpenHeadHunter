@@ -8214,3 +8214,20 @@ were real, and all of which pointed at WIP files rather than at the actual one-l
 briefly reported HEAD as broken "in four ways" on the strength of it. Delete the `.o` files before
 any clean-checkout build test. Untracking them (`git rm --cached` + `.gitignore`) would remove the
 hazard permanently, but that is 51 files and the user's call, so it is not done here.
+
+### (94b) Follow-up: the tracked .o files are gone
+
+(94a)'s parting note is acted on (`f8d2e85`). 51 `.o` plus the 14 CMake `.o.d` dependency files
+are out of the index; `.gitignore` grew `*.o` / `*.o.d`. `git rm --cached` only, so every object
+stays on disk and no rebuild is forced (`make` after the commit: "nothing to be done").
+
+Verified the hazard is actually gone, not just relabelled: an export of the new tree contains
+**zero** `.o`/`.o.d` and builds all five binaries **directly**, with no manual `find -name '*.o'
+-delete` step first -- which is what (94a) had to do by hand.
+
+Deliberately left alone: the built binaries (`headhunter`, `aob_viewer`, `pvr_to_ppm`, the whole
+72-file `build/` CMake tree) are still tracked. They are **not** listed in `.gitignore`, because
+it has no effect on files already in the index and listing them would imply a protection that
+does not exist. `runable/headhunter_v{1,2,4}` are intentional committed reference builds and must
+stay tracked in any case. Untracking the rest -- especially the dead `build/` tree, given CMake is
+documented as outdated and unused -- is a separate call.

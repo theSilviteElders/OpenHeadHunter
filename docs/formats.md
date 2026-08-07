@@ -443,6 +443,49 @@ Bits 14 and 15 are **not** in the menu's list and are set on only 444 / 391 leav
 unexplained. `0x4000` gates the flagged-geometry event-`0x12` broadcast in
 `FUN_8c116800`/`FUN_8c116980`, which is a use but not a name.
 
+#### There are FIVE `.ACT` trees per level, not three
+
+`todo.md` entry 22 documented three (`_col`/`_dec`/`_cam`). Two more are loaded from a different
+directory, and the debug menu names all the kinds — `Render Triggers`, `Render AI Triggers`,
+`Render Map Triggers` (`TRIGGER MENU`, `0x8c135304`) next to `Render Static Collisions` /
+`Render Dynamic Collisions` (`COLLISION OPTIONS MENU`).
+
+| API | path prefix | handle | on disc | script args |
+|---|---|---|---|---|
+| 218 | `Collisions\` | `DAT_8c148cb8` | `COLLISIONS/*_COL.ACT` | `"<Level>_col"` |
+| 220 | `Collisions\` | `DAT_8c148ce0` | `COLLISIONS/*_DEC.ACT` | `"<Level>_dec"` |
+| 221 | `Collisions\` | `DAT_8c148ce4` | `COLLISIONS/*_CAM.ACT` | `"<Level>_cam"` |
+| **226** | `Triggers\` | `DAT_8c148cbc` | `TRIGGERS/*.ACT` (73 files) | 83 sites, plain names |
+| **464** | `Triggers\` | `DAT_8c148ce8` | `TRIGGERS/*_AI.ACT` (37 files) | 38 sites, **every resolved name ends `_AI`** |
+
+The `Collisions\` prefix appears three times in the ROM and `Triggers\` twice — one literal per
+loader, which is how the pair was found. Both trigger loaders pass `1` as `FUN_8c043124`'s third
+argument where the collision loaders pass `0`. A sixth kind, the per-floor **map** trees under
+`MAPS/*.ACT`, is an *array* — `(&DAT_8c148cc0)[DAT_8c14d790]`, loaded by API[295]/API[565].
+
+#### The trigger driver `FUN_8c04ec14` and its six events
+
+Called once per frame from the main loop `FUN_8c04efe0`, this is the whole trigger system. Every
+event goes to every script in the global broadcast array (`DAT_8c295eac`, count `DAT_8c151d3c`) via
+`FUN_8c0dc278(script, event, arg0, arg1)`.
+
+| event | fires | arg0 | arg1 |
+|---|---|---|---|
+| `9` | player's zone in the **trigger** tree is non-zero — **every frame** | zone id | 0 |
+| `10` | player's trigger zone changed away from a non-zero one | *old* zone id | 0 |
+| `0x17` (23) | player's zone in the **AI trigger** tree is non-zero, every frame, gated on `DAT_8c14b498 & 0x20` | zone id | 0 |
+| `0x1a` (26) | an **enemy** is in a non-zero trigger zone — every frame, per enemy | zone id | enemy record |
+| `0x1b` (27) | an enemy left its trigger zone | *old* zone id | 0 |
+| `0x23` (35) | the active **map** tree's zone changed | zone id | 0 — sent to broadcast target `-4`, not the array |
+
+The enemy half walks all `DAT_8c14b0cc` slots of the `0x4d3c`-stride enemy array at `DAT_8c14b0bc`,
+classifies each live one's position (`enemy + 0x5c`) against the **same** tree the player uses, and
+keeps the previous zone per slot in a parallel array at `_DAT_8c23054c`. Zone id `0xff` is reserved:
+the player entering it sets `_DAT_8c2e1d6c`, the same flag API[245] sets directly.
+
+**Not ported**: events `0x1a`/`0x1b`. The port dispatches 9/10/0x17 but has no enemy-side trigger
+pass at all, so scripts that react to an enemy walking into a zone never fire.
+
 #### Cross-check: the assignment predicts each layer's contents
 
 The three `.ACT` layers are queried by disjoint mask sets — `_col` only ever with `0x40`/`0x100`/

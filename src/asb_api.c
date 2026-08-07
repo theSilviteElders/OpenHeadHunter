@@ -837,7 +837,25 @@ int asb_ambience_zone_classify(const float pos[3])
 
 /* Per-frame ambience-zone event dispatcher (asb_ambience_zone_dispatch_events)
  * is defined further below, once g_asb_manager exists -- see the "ambience
- * zone -> event 9/10 dispatch" block near asb_room_check_triggers. */
+ * zone -> event 9/10 dispatch" block near asb_room_check_triggers.
+ *
+ * NAMING, 2026-08-07: "ambience zone" was this port's own guess ("likely
+ * reverb/music zones"). It is the level's TRIGGER tree: the files are
+ * TRIGGERS/<Level>/<Name>.ACT (73 on disc), the ROM path prefix is
+ * "Triggers\", and the developers' debug menu calls the three kinds
+ * "Render Triggers" / "Render AI Triggers" / "Render Map Triggers"
+ * (0x8c13550c..0x8c135534). API[464]'s tree below is the AI one -- every
+ * resolved script argument at its 38 call sites ends in "_AI", matching the
+ * 37 TRIGGERS/*_AI.ACT files. The symbols are left as-is to avoid churn.
+ *
+ * GAP: FUN_8c04ec14 also runs the same classification over EVERY enemy
+ * (DAT_8c14b0cc slots of the 0x4d3c-stride array at DAT_8c14b0bc, position
+ * at enemy+0x5c, previous zone per slot at _DAT_8c23054c) against this same
+ * tree, dispatching event 0x1a (26) every frame an enemy is in a non-zero
+ * zone -- with the enemy record as arg1 -- and event 0x1b (27) with the old
+ * zone id when it leaves. Neither is dispatched anywhere on this port, so a
+ * script reacting to an enemy entering a zone never fires. See
+ * docs/formats.md, "The trigger driver FUN_8c04ec14 and its six events". */
 
 /* A 4th .ACT tree handle, DAT_8c148ce8, loaded by API[464] (FUN_8c02894c --
  * an exact structural sibling of API[226]/FUN_8c02503c: same 2-popped-

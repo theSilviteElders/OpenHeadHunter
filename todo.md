@@ -10179,3 +10179,89 @@ das falsche Ergebnis ist genau das, das man gern glaubt.
 
 Nebenbei: direkt in `S05_LAB` zu starten löst nichts aus, über `ANGELA_F1` dorthin zu wechseln
 schon. **In einem Level zu starten ist nicht dasselbe wie in ihm anzukommen.**
+
+### (120) Event `0x13` ist die Fortschrittsmeldung — und die Event-Bilanz ist jetzt lückenlos
+
+(116)/(117) hatten den Dispatcher-Katalog geschlossen, aber mehrere Events blieben ohne Namen. Diese
+Runde nimmt die drei mit der besten Beleglage und stellt danach die Gesamtbilanz auf.
+
+#### `0x13` — „ein Fortschrittspunkt ist erreicht", vom Logikskript an das Levelskript
+
+56 Aufrufstellen in 34 Skripten, und das Entscheidende: **das Ziel ist an allen 56 Stellen `-2`.**
+Kein einziger Ausreißer. Die Sender sehen ausnahmslos so aus:
+
+```
+CALL_API 273  test_flag(N)        /  CALL_API 274  get_numbered_flag(id)
+NOT / INT_EQ
+JMP_IF_Z      <überspringen, wenn schon gesetzt>
+CALL_API 272  set_flag(96, N, 1)  /  CALL_API 275  set_numbered_flag(id, 3)
+PUSH_INT -2 / PUSH_INT 19 / PUSH_INT <id> / PUSH_INT 0
+CALL_API 162  fire_event
+```
+
+Die Handler beginnen ausnahmslos mit `EVENT_ARG 0; PUSH_INT <id>; INT_EQ; JMP_IF_Z` — eine
+Verzweigung über genau die ID, die der Sender mitgeschickt hat (16↔16, 9↔9, 0↔0, paarweise geprüft).
+Was dann folgt, ist immer dasselbe Vokabular: `set_active_camera_slot`, `set_enemy_freeze_frames`,
+`enter_room_or_zone`, `free_scene_subtitle_track`, `set_special_ui_mode` — **Zwischensequenzen und
+Story-Beats**.
+
+**Architektur, die dabei herausfällt:** 19 der 34 Sender heißen `<LEVEL>_AS.ASB` und der zugehörige
+Handler `<LEVEL>.ASB`. Jedes Level hat ein Paar — ein Logikskript und ein Regieskript — und `-2` ist
+per Definition das Regieskript. Der `-2`-Slot ist damit nicht irgendein Broadcast-Ziel, sondern die
+Adresse *einer festen Rolle*.
+
+**Und: alle 56 waren bis (116) tote Aufrufe.** Der `-2`-Zweig war ein No-Op. Ohne diese Verdrahtung
+konnte kein einziger Story-Beat in diesem Port je gemeldet werden — die vermutlich größte einzelne
+Funktionslücke, die dieser Slot verdeckt hat.
+
+#### `0x22` — „eine Gegnergruppe ist ausgelöscht"
+
+`FUN_8c06f084`: `DAT_8c14b40c` ist eine Gruppenstruktur — Mitgliederzahl `[0x113]`, Mitglieder
+`[0x114+i]`, Gruppen-ID `[0x10f]`. Sobald **jedes** Mitglied `+0x4c5c == 0` hat und eine
+Einmal-Flagge (`FUN_8c07100c(0xbe, id)` prüfen, `FUN_8c070f98(0xbe, id, 1)` setzen) noch nicht
+gesetzt ist, geht ein Broadcast `(-4, 0x22, gruppen_id, 0)` raus. 8 Handler, überwiegend die
+`LICENCE_*`-Reihe — also die Bewertungslevel, wo „alle erledigt" die natürliche Abbruchbedingung ist.
+
+#### `0x21` — „ein noch lebender Gegner wurde getroffen"
+
+`FUN_8c05b28c`, aufgerufen aus `FUN_8c0d8410` — dem schon bekannten Projektil-Einschlag/Decal-Pfad
+aus der `surface_mask`-Arbeit. Broadcast `(-4, 0x21, gegner, variante)`, wobei `variante` (0/1) aus
+zwei Zweigen des Einschlaghandlers stammt. Vorgeschaltet ist `FUN_8c05d57c(gegner) == 0`, also der
+Zustandsbyte-Test `+0xd ∉ {4, 5, 0x18}` — und `+0xd == 5` ist genau der „tot"-Zustand, den die
+Event-`0x10`-Arbeit dieser Session benannt hat. Bei `variante == 0` wird zusätzlich Statusbit
+`0x4000000` gesetzt. Nur **1** Handler im Korpus; das ist eine Meldung, die fast niemand abonniert.
+
+#### Die Gesamtbilanz, alle Zeilen belegt
+
+Beide Dispatcher-Einstiege gescannt (`FUN_8c0dc278`: 104 Stellen, `FUN_8c0dc7e4`: 14), gegen die
+korpusweite Zählung gehalten:
+
+* **ROM-Quelle vorhanden:** `0x00`, `0x01`, `0x04`–`0x0c`, `0x0e`–`0x12`, `0x14`, `0x16`–`0x1e`,
+  `0x1f`–`0x23`.
+* **Nur aus Skripten:** `0x0d` (10 Stellen), `0x13` (56).
+* **Gar keine Quelle, aber 123 Handler:** `0x03` — bestätigt (117)s Befund, dass es tot ist.
+* **ROM-Quelle, aber null Handler:** `0x04`, `0x19`, `0x1c` — die Engine funkt ins Leere.
+* **Existieren überhaupt nicht:** `0x02` und `0x15`. Weder Quelle noch Handler, im ganzen Korpus
+  nicht ein Vorkommen. Der Eventraum ist also `0x00`–`0x23` **mit zwei Löchern**, nicht dicht.
+
+#### Ehrlich unfertig
+
+`0x1f`, `0x20`, `0x11` haben identifizierte Erzeuger, aber keinen belastbaren Namen. `0x1f`:
+zwei Erzeuger (`FUN_8c0775dc`, `FUN_8c09d6b0`), beide an die Skriptliste des Objekts selbst
+(`obj+0x18c`); der erste setzt danach einen Timer auf 50 oder 60 Frames je nach `DAT_8c149f5c` —
+**das ist die PAL/NTSC-Flagge**, ein brauchbarer Nebenbefund. `0x20`: `FUN_8c0f1d84`, nach einem
+Countdown, an den `-1`-Slot falls gesetzt, sonst an `-2`. `0x11`: drei Erzeuger, einer davon
+(`FUN_8c090262`) hat **keinen Aufrufer** — seine Adresse steht bei `0x8c150d98` in einer
+`(Funktion, ID)`-Tabelle. Zwei weitere `0x14`-Stellen und eine `0x11`-Stelle liegen wieder in
+Ghidra-Blindflecken; nicht zugeordnet statt falsch zugeordnet.
+
+**Zwei Duplikate vermieden, weil ich vorher nachgesehen habe.** `0x23` sah nach einem Fund aus und
+steht wörtlich in (113). `.PPF`/`MAX_DIRECTIVES` sah nach einer unberührten Textsprache aus und ist
+seit (Follow-up 7/8) bis zum Tokenizer geschlossen; auch die 12 Original-Quelldateinamen stehen schon
+in der Tabelle bei Zeile 9488. **Merksatz: die Trefferquote der Vorab-Prüfung war heute 2 von 5** —
+das ist keine Formalie, das ist der halbe Arbeitstag.
+
+**Laufzeit: nicht belegt.** Drei Level headless, `api_162` wird **kein einziges Mal** mit Ziel `-2`
+aufgerufen — die 56 Stellen liegen in Regionen, die ein Leerlauf ohne Spielerfortschritt nie
+erreicht. Die Verdrahtung aus (116) ist damit weiter *unbewiesen*, nicht widerlegt. Das ist der
+Unterschied zur Helden-Aktion aus (119), die sich am Beispiel `S05_LAB` wirklich zeigen ließ.

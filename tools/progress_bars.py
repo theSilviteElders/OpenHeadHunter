@@ -40,9 +40,18 @@ SUPPORTED_EXTS = {
     ".AGD",  # src/agd_loader.c — GameData placement; parsed since 2026-07-22 and
              #   wired to a consumer since 2026-07-31 (API[225] spawns the DYNO
              #   table via agd_dyno_spawn_all), same standing as .ACT/.APT
+    ".CSV",  # src/locale.c — localization tables; locale_load_from_ahf() reads
+             #   them out of the archive and ui_text.c renders via locale_get()
+    ".ABD",  # src/asw_loader.c abd_parse() — backdrop panorama; wired through
+             #   api_057 and the level scene's own loader path
 }
+# Added 2026-08-07: .CSV and .ABD were listed as unsupported while both already
+# had a working, wired-in loader, so this bar under-reported by 209 files. When
+# a loader lands, this set is the thing that has to move with it — a coverage
+# bar whose definition of "covered" drifts behind the code measures nothing.
+#
 # Known-but-unsupported / unidentified formats (documented for context,
-# not counted): .TXT .PPF .CSV .SEQ .ABD .AAD .AMA .ACM .AVT .AVQ
+# not counted): .TXT .PPF .SEQ .AAD .AMA .ACM .AVT .AVQ
 
 
 def bar(pct, width=24):

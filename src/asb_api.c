@@ -11259,8 +11259,36 @@ static void api_428(asb_script_t *s)   /* [428] parse_int_string(str_ref) -> int
     asb_push_int(s, 0);
 }
 
-static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0  show_modal_dialog */
+static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0  play_placeholder_cutscene(name, id, frames, ...) */
 {
+    /* CORRECTED 2026-08-07: was "show_modal_dialog". It is a modal mode
+     * switch, but what it shows is a DEVELOPER STAND-IN FOR A CUTSCENE
+     * THAT WAS NEVER PRODUCED. FUN_8c073bf6 (the mode-0x12 per-frame
+     * handler) draws exactly five centred lines via
+     * FUN_8c0e9168(font="Font_EstileSmall", x=320, y, colour, text):
+     *
+     *      y=110  *UNFINISHED CUTSCENE*        colour 0xff3f8bc9
+     *      y=170  <the name this API was given>
+     *      y=240  PUSH CANCEL TO ABORT
+     *      y=260  OR
+     *      y=280  WAIT!!!
+     *
+     * FUN_8c073a7c is the setup: sprintf the name into 0x8c23875c via
+     * "%s", reset the step counter DAT_8c238860, register FUN_8c073b10
+     * as the per-frame callback (DAT_8c14b490), enter game mode 0x12.
+     * The callback increments the counter, fires ASB event 0x14 at BOTH
+     * the -2 (director) and -1 (logic) slot, then polls virtual key 6 —
+     * the cancel button — to abort early.
+     *
+     * Three real corpus call sites, all in shipped scripts, with their
+     * placeholder captions: S48_HQ_1 "Fuse box", S48_HQ_2 "JACK PULL THE
+     * SWITCH" and "YOU TURN ON THE POWER".
+     *
+     * The placeholder deliberately mirrors the real cutscene player
+     * (API[433], game mode 0x17) — same event 0x14, same step counter —
+     * so a script cannot tell the stand-in from the real thing.
+     *
+     * Retained for the record: */
     /* DC: pops 1 ref + 4 ints, forwards them to FUN_8c073a7c — the same
      * "save mode -> switch mode -> run blocking sub-loop -> restore
      * mode" shape as the batch-21 puzzle framework, but mode 0x12
@@ -11333,13 +11361,43 @@ static void api_431(asb_script_t *s)   /* [431] resolve_cutscene_actors (tentati
     (void)s;
 }
 
-static void api_432(asb_script_t *s)   /* [432] FUN_8c02826c  env_object_op */
+static void api_432(asb_script_t *s)   /* [432] FUN_8c02826c  cutscene_prepare(handle) */
 {
+    /* CORRECTED 2026-08-07: was "env_object_op", a name with no stated
+     * evidence. It pops one handle and calls FUN_8c04b310 — the exact
+     * call API[433]'s FUN_8c04b1bc makes on its own argument whenever
+     * the handle differs from the one currently installed. So this is
+     * the bind/rewind step of the cutscene trio, and the corpus agrees:
+     * handlers call 432(handle) immediately followed by 433(handle).
+     * FUN_8c04b310's body is not traced, so "prepare" names a role, not
+     * what it does inside. */
     asb_pop_int(s);
 }
 
-static void api_433(asb_script_t *s)   /* [433] FUN_8c028298  enter_room_or_zone (tentative) */
+static void api_433(asb_script_t *s)   /* [433] FUN_8c028298  play_cutscene(handle) — blocking */
 {
+    /* CORRECTED 2026-08-07: was "enter_room_or_zone (tentative)". The
+     * comment below was right to hedge, and it even spotted the 25/30
+     * constant as "cutscene-aware timing" — that instinct was correct
+     * and the label was not. FUN_8c04b1bc enters game mode 0x17 and
+     * runs FUN_8c04efe0(0), i.e. a blocking modal loop, after storing
+     * the record as _DAT_8c20cc60. The mode-0x17 loop — FUN_8c04b51c, a
+     * function Ghidra never created, found by prologue scan — fires ASB
+     * event 0x14 every step at BOTH the -2 and -1 slot, with the step
+     * counter DAT_8c238860 as arg1.
+     *
+     * That is the same event and the same counter API[429]'s
+     * "*UNFINISHED CUTSCENE*" placeholder emits from mode 0x12; the
+     * stand-in was built to be indistinguishable from this. The trio:
+     * API[430] loads a cutscene by prefix+name (FUN_8c049c4c, the known
+     * .ACM entry point) and pushes the handle, API[432] binds it,
+     * API[433] plays it.
+     *
+     * The 25 vs 30 constant is the PAL/NTSC flag DAT_8c149f5c — the same
+     * flag that picks 50 vs 60 frames elsewhere, a second independent
+     * confirmation of its meaning.
+     *
+     * Retained for the record: */
     /* DC: pops 1 int (a room/zone record pointer) and forwards to
      * FUN_8c04b1bc: if the record isn't already the current one
      * (`_DAT_8c20ccd4`), calls `FUN_8c04b310` (an exit/cleanup step on

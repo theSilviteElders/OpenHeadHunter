@@ -10525,3 +10525,90 @@ Es gibt keinen Unterschied. Mein Fenster begann **zwei Bytes hinter** dem ersten
 gibt.** Bei Sprungzielen immer am Sprungziel selbst anfangen, nicht an einer runden Adresse. Dieselbe
 Klasse wie die `mov.l Rn,@-r15`-Verschiebung aus (108) — beide Male hat nicht die Analyse gelogen,
 sondern der Ausschnitt.
+
+### (124) Event `0x14` ist der Cutscene-Takt — und der Retail-Build zeigt „*UNFINISHED CUTSCENE*"
+
+`0x14` hatte vier ROM-Stellen, zwei davon nach (116) unzugeordnet. Beide Bisect-Zuordnungen waren
+wieder falsch; der Prolog-Rückwärtsscan liefert die echten Anfänge **`0x8c04b51c`** und
+**`0x8c073b10`** — beides Funktionen, die Ghidra nie angelegt hat. Damit fällt eine ganze
+Cutscene-Kette auf einmal.
+
+#### Zwei Erzeuger, ein Zähler, ein Event
+
+Beide feuern `0x14` **doppelt**: einmal an `DAT_8c151de8` (den `-2`-Slot, Regie) und unmittelbar
+danach an `DAT_8c151dec` (den `-1`-Slot, Logik). `arg1` ist derselbe Schrittzähler `DAT_8c238860`.
+
+| Erzeuger | Spielmodus | Einstieg |
+|---|---|---|
+| `FUN_8c04b51c` | `0x17` | `API[433]` → `FUN_8c04b1bc` |
+| `FUN_8c073b10` | `0x12` | `API[429]` → `FUN_8c073a7c` |
+
+**Event `0x14` = „Cutscene-Schritt N".**
+
+#### `API[429]` heißt nicht `show_modal_dialog`
+
+Es ist ein Modus-Wechsel, ja — aber was er anzeigt, ist ein **Entwickler-Platzhalter für eine
+Zwischensequenz, die nie produziert wurde**. `FUN_8c073bf6` zeichnet über
+`FUN_8c0e9168(font, x, y, farbe, text)` genau fünf zentrierte Zeilen (x = 320):
+
+```
+y=110   *UNFINISHED CUTSCENE*        Farbe 0xff3f8bc9
+y=170   <der vom Skript übergebene Name>
+y=240   PUSH CANCEL TO ABORT
+y=260   OR
+y=280   WAIT!!!
+```
+
+`FUN_8c073a7c` richtet es ein: den Namen per `"%s"` nach `0x8c23875c` formatieren, Zähler nullen,
+`FUN_8c073b10` als Frame-Callback in `DAT_8c14b490` eintragen, Modus `0x12`. Der Callback pollt
+virtuelle Taste **6** — die Abbruchtaste — passend zum Text.
+
+#### Drei Aufrufstellen, alle im ausgelieferten Spiel
+
+| Skript | Beschriftung |
+|---|---|
+| `S48_HQ_1.ASB` | `Fuse box` |
+| `S48_HQ_2.ASB` | `JACK PULL THE SWITCH` |
+| `S48_HQ_2.ASB` | `YOU TURN ON THE POWER` |
+
+Das sind keine Debug-Level. In den `S48_HQ`-Abschnitten sieht ein Spieler des fertigen Spiels an
+diesen Stellen einen Textbildschirm, der ihm mitteilt, dass die Zwischensequenz fehlt, und ihn
+bittet, abzubrechen **oder** zu warten.
+
+#### `API[433]` heißt nicht `enter_room_or_zone`
+
+Der alte Kommentar war vorsichtig formuliert und hatte die Konstante 25/30 sogar richtig als
+„cutscene-aware timing" erkannt — die Intuition stimmte, das Label nicht. `FUN_8c04b1bc` legt den
+Datensatz in `_DAT_8c20cc60` ab, setzt Spielmodus `0x17` und ruft `FUN_8c04efe0(0)`: eine
+blockierende modale Schleife. Genau diese Schleife ist `FUN_8c04b51c`, der andere `0x14`-Erzeuger.
+**`API[433]` ist `play_cutscene(handle)`.**
+
+Damit steht die Trias, und die Skripte benutzen sie genau so:
+
+```
+API[430]  load_cutscene(prefix, name) -> handle      FUN_8c049c4c, der .ACM-Einstieg
+API[432]  cutscene_prepare(handle)                   FUN_8c04b310
+API[433]  play_cutscene(handle)                      blockierend, Modus 0x17
+```
+
+`API[432]` hieß bisher `env_object_op` — ein Name ohne angegebenen Beleg. Es ruft `FUN_8c04b310`,
+also exakt den Aufruf, den `FUN_8c04b1bc` selbst macht, wenn sich das Handle ändert. Im Korpus steht
+`432(handle)` immer unmittelbar vor `433(handle)`.
+
+#### Der Platzhalter ist absichtlich ununterscheidbar
+
+Beide Modi feuern dasselbe Event mit demselben Zähler an dieselben zwei Slots. Ein Skript kann die
+Attrappe nicht von der echten Sequenz unterscheiden — deshalb konnte die fehlende Sequenz in einem
+ausgelieferten Level stehenbleiben, ohne die Skriptlogik zu brechen. Das ist keine Nachlässigkeit,
+sondern eine bewusst gebaute Rückfallebene.
+
+#### Nebenbefund, zweite unabhängige Bestätigung
+
+`DAT_8c149f5c` wählt hier 25 gegen 30 (`_DAT_8c20cc74`), in (120) wählte dieselbe Flagge 50 gegen 60.
+25/50 und 30/60 — **PAL gegen NTSC**, jetzt aus zwei unabhängigen Verwendungen belegt statt aus einer
+plausiblen Zahl.
+
+**Merksatz: ein vorsichtig formuliertes Label ist trotzdem ein Label.** `API[433]`s Kommentar
+hedgte korrekt, nannte die entscheidende Konstante beim Namen — und trug oben trotzdem
+`enter_room_or_zone`. Gelesen wird die Überschrift, nicht der Vorbehalt. Wer hedgt, sollte im *Namen*
+hedgen, nicht nur im Fließtext.

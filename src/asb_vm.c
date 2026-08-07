@@ -690,14 +690,31 @@ void asb_manager_dispatch_all(asb_manager_t *m, uint32_t event_type,
         asb_script_dispatch(m->scripts[i], event_type, arg0, arg1);
 }
 
+/* Implemented in asb_api.c. Declared here rather than in asb_vm.h so the
+ * header stays untouched. Drains the hero-scripted-action queue, firing
+ * ASB event 0x0f ("your hero action finished") at whichever script asked
+ * for it — see the hero-action block above api_162 in asb_api.c. */
+void asb_hero_action_tick(void);
+
 void asb_manager_execute_all(asb_manager_t *m)
 {
+    /* Before the scripts run, so a handler woken by event 0x0f gets its
+     * first slice in the same frame the completion lands. */
+    asb_hero_action_tick();
+
     for (int i = 0; i < m->count; i++)
         asb_script_execute(m->scripts[i]);
 }
 
+void asb_hero_action_reset(void);
+
 void asb_manager_clear(asb_manager_t *m)
 {
+    /* The pending-action queue holds asb_script_t pointers; dropping them
+     * before the scripts are freed is what keeps them from dangling into
+     * the next level. */
+    asb_hero_action_reset();
+
     for (int i = 0; i < m->count; i++) {
         asb_script_destroy(m->scripts[i]);
         m->scripts[i] = NULL;

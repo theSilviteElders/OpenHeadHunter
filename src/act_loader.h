@@ -48,7 +48,11 @@ typedef struct {
                           //   0x0040 Sound   0x0100 Hero     0x0400 Visibility  0x1000 Shot
                           //   0x0080 Camera  0x0200 Enemies  0x0800 Ground(*)   0x2000 Decal
                           // (*) Ground is by elimination, no direct call site.
-                          // Bits 14/15 are outside the menu's list and unexplained.
+                          // 0x4000 is not a category but a callback flag: set in BOTH the query
+                          // and the surface mask, a hit dispatches script event 0x12 to the hit
+                          // object's own script list, with the material index as arg1.
+                          // Material 6 = Wood, 7 = Metal (named from DECOY.ASB's impact sounds);
+                          // 0x8000 is still unexplained.
                           // See docs/formats.md, "The leaf surface_mask".
     int      poly_start;  // index into ActTree.polys
     uint8_t  poly_count;

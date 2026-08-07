@@ -10708,3 +10708,69 @@ offen. **Der Rest ist benannt.**
 Handler schreibt `"MISSED CHECKPOINTS!"` auf den Bildschirm. Bei `0x11` war es dieselbe Richtung
 (die Item-IDs), bei `0x13` auch (die Kamera- und Cutscene-Aufrufe). Wo ein Skriptkorpus vorliegt,
 zuerst die Empfängerseite lesen; die Engine sagt *dass* etwas passiert, das Skript sagt *was*.
+
+### (126) 326 aufgerufene Funktionen fehlen im Dekompilat — jetzt messbar statt einzeln entdeckt
+
+Diese Session bin ich fünfmal in denselben Graben gelaufen: Ghidra hat für eine Codestelle keine
+Funktion, der Bisect über `ghidra_output/`s Dateinamen zeigt auf die falsche, und der echte Anfang
+muss von Hand per Prolog-Rückwärtsscan gesucht werden (`0x8c103168` in (119), `0x8c09e400` in (121),
+`0x8c04b51a` und `0x8c073b10` in (124)). Statt ein sechstes Mal zu suchen: **`tools/find_missing_functions.py`**.
+
+#### Verfahren
+
+1. Nach `sts.l pr,@-r15` (`0x4f22`) suchen — der PR-Sicherung, die jede Nicht-Blattfunktion macht.
+2. Verlangen, dass die **nächste** Instruktion ein echter Frame-Aufbau ist (`add #-imm,r15`,
+   `mov.l Rm,@(disp,r15)`, `mov.l Rm,@-r15`, `mov r15,Rn`, PC-relative Ladung). Das wirft
+   `0x4f22`-Bytes aus Datenbereichen weg.
+3. Über die vorangehenden Registerpushes **rückwärts** zum echten Einstieg laufen.
+4. Alles verwerfen, was Ghidra schon kennt.
+5. Optional nur behalten, was irgendwo als 4-alignt es Literal im Image steht — also
+   **nachweislich aufgerufen** wird, denn so erreicht SH-4 ein entferntes Ziel.
+
+#### Ergebnis
+
+```
+Ghidra kennt                     3981 Funktionen
+Prologe ohne Ghidra-Funktion      709
+davon nachweislich aufgerufen     326   in 186 Lücken
+```
+
+Die dichtesten Löcher: `FUN_8c0ed42c..FUN_8c0eecea` (10 fehlende), `FUN_8c15be28..FUN_8c15c794` (9),
+`FUN_8c01b224..FUN_8c01bc60` (7) — letzteres ist genau der Bereich, den die Gegner-KI-Arbeit dreimal
+für einzelne `&LAB_8c01b*`-Callbacks aufbohren musste, ohne je zu wissen, dass dort sieben Funktionen
+liegen.
+
+Die Ausgabe ist eine Adresse pro Zeile — **exakt das Format, das `scripts/ForceAsbApiFunctions.java`
+erwartet**. Die Liste lässt sich an die anhängen, die `force_asb_functions.sh` ohnehin baut, und wird
+wie jene bei jedem Lauf neu abgeleitet statt eingecheckt.
+
+#### Validierung — und das Werkzeug hat mich korrigiert
+
+Alle vier heute von Hand gefundenen Funktionen stehen in der Liste. Bei einer davon war **meine**
+Handanalyse falsch: ich hatte `0x8c04b51c` notiert, der echte Einstieg ist `0x8c04b51a` — ein
+`fmov fr12,@-r15` davor, das ich übersehen hatte. Direkt davor steht `rts; nop`, die Grenze ist also
+eindeutig. Stichprobe von vier zufälligen Treffern: 4/4 saubere Funktionsanfänge, einer davon
+ebenfalls mit sichtbarem `rts` der Vorgängerfunktion.
+
+#### Zwei Fehler auf dem Weg, beide lehrreich
+
+**Bitmasken am falschen Nibble verankert.** `mov.l Rm,@-r15` ist `0010nnnnmmmm0110` mit `n=15`. Ich
+hatte `(x & 0xf0ff)==0x2f06` geschrieben statt `(x & 0xff0f)==0x2f06` — das prüft das *Quell*-
+statt des Zielregisters und trifft nur für `m=0`. Zwei von drei Masken hatten denselben Fehler,
+also fiel er nicht durch Inkonsistenz auf: der Rückwärtslauf lief einfach nie los, und jede Funktion
+wurde bei ihrer PR-Sicherung statt an ihrem Anfang gemeldet. Aufgefallen ist es nur, weil der
+Master-Player-Tick — dessen Anfang ich kannte — nicht in der eigenen Liste stand.
+**Merksatz: eine Prüfliste, die den bekannten Fall nicht enthält, ist widerlegt, egal wie plausibel
+ihre Zahl aussieht.**
+
+**Ein Konfidenzfilter, der die Wirklichkeit nicht kannte.** Mein erster Versuch verlangte direkt vor
+dem Funktionsanfang ein `rts` — und ließ nur 99 von 707 übrig. Zwischen SH-4-Funktionen steht aber
+meist ein **Literal-Pool**, kein `rts`. Der Filter maß die Abwesenheit von Literal-Pools, nicht die
+Anwesenheit von Funktionen. Ersetzt durch „wird die Adresse irgendwo als Literal geladen" — eine
+Eigenschaft der *Aufrufer* statt der Nachbarschaft, und damit unabhängig vom Layout.
+
+#### Ehrliche Grenzen
+
+Blattfunktionen ohne PR-Sicherung sind unsichtbar. Wer nur per `bsr` oder über einen zur Laufzeit
+berechneten Zeiger erreicht wird, überlebt Schritt 5 nicht — `0x8c04b51a` ist genau so ein Fall und
+taucht erst mit `--all` auf. **326 ist eine Untergrenze, keine Zählung.**

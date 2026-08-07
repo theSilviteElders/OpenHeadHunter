@@ -10360,3 +10360,79 @@ standen indirekt schon in den eigenen Notizen. Die Verbindung fehlte, nicht der 
 
 **Nicht umgesetzt.** Der Port hat weder Inventar noch Benutzen-Taste; `arg0` bräuchte zusätzlich die
 Radiussuche `FUN_8c116018`. Dokumentiert, nicht verdrahtet.
+
+### (122) Event `0x0d` ist die Abbau-Kaskade — 107 Handler, und die Kette hängt an Event `0x0e`
+
+`0x0d` war das größte unbenannte Event: 107 Handler, aber nur 10 Sender, alle mit **variablem** Ziel.
+Genau diese Schieflage ist die Erklärung.
+
+#### Das Ziel ist immer ein `load_script`-Handle
+
+Die zehn Sender lesen ihr Ziel aus einer lokalen Variablen (`ADDR_A n; DEREF_INT`). Wer die füllt,
+ist in allen geprüften Fällen dieselbe Stelle:
+
+```
+CALL_API 160  load_script(<name>)
+ADDR_A   n
+STORE
+```
+
+`API[160]` ist der schon belegte „Skriptinstanz nach Namen erzeugen"-Aufruf. Das Ziel von `0x0d` ist
+also immer **das Kindskript, das dieser Sender selbst geladen hat**.
+
+#### Der Sender sitzt im eigenen `0x0d`-Handler
+
+Das ist der Punkt, an dem sich das Bild dreht. In `S37_39_MALL_BAS` steht der `fire_event` bei
+Instruktion 364 — und der Sprungtabelleneintrag für Event `0x0d` liegt bei 359. Der Handler lautet
+vollständig:
+
+```
+359  ADDR_A 0 / DEREF_INT
+361  PUSH_INT 13 / 0 / 0
+364  CALL_API 162  fire_event        <- an das eigene Kindskript weiterreichen
+365  PUSH_INT 0
+366  CALL_API 559  set_subtitle_display_enabled(0)
+367  YIELD
+```
+
+Erst weiterreichen, dann selbst aufräumen. Dasselbe in `S37_39_MALL_GAR` (Einstieg 410, Sender 413).
+**Das Event pflanzt sich die `load_script`-Kette hinunter fort.**
+
+#### Und der Anfang der Kette ist Event `0x0e`
+
+Der einzige Sender, der *nicht* in einem `0x0d`-Handler sitzt, ist `HEADHUNTER.ASB` — dort liegt er
+im Handler für Event **`0x0e`**. (116) hatte `0x0e` bereits benannt: `FUN_8c0954b4` feuert es direkt
+an den `-3`-Slot, nach einem AHF-Ladevorgang, „genau **ein** Handler im Korpus". Gegenprobe: dieser
+eine Handler **ist** `HEADHUNTER.ASB`. Damit schließt sich die Kette:
+
+```
+Engine: AHF geladen (FUN_8c0954b4)
+  → 0x0e an Slot -3 ........... HEADHUNTER.ASB, das globale Startskript
+      → 0x0d an das zuvor geladene Levelskript
+          → dessen 0x0d-Handler: 0x0d an sein eigenes Kindskript … (Kaskade)
+          → dann eigene Aufräumarbeit
+      → dann load_script(<neues Level>)
+```
+
+**Event `0x0d` = „fahre herunter, du wirst ersetzt".**
+
+#### Die Handler bestätigen es einstimmig
+
+58 der 107 beginnen mit `set_subtitle_display_enabled(0)`. `GAMEEND.ASB`s Handler ist zwei
+Instruktionen lang: `pop_engine_state_context`, `YIELD`. `LICENCE_A01` gibt das Race-Step-Array frei
+und setzt Abschlussflaggen. Kein einziger geprüfter Handler startet etwas.
+
+**Eine Fast-Fehldeutung, die die Handlerlänge verhindert hat.** `ANGELA_F1.ASB`s `0x0d`-Handler sah
+aus, als prüfe er `EVENT_ARG 0 == 65` — ein Argument, das die Sender nie schicken (sie pushen immer
+`0, 0`). Der Handler ist aber nur **drei** Instruktionen lang; ab 306 beginnt der nächste
+Sprungtabelleneintrag. **Merksatz: ein Handler endet am nächsten Sprungtabellenziel, nicht dort, wo
+der Code aufhört zu passen.** Ohne diese Grenze liest man Nachbarhandler mit und erfindet Argumente.
+
+#### Nicht verdrahtet, mit Begründung
+
+Der Port könnte die Kaskade anstoßen — der `-2`-Slot liefert das Levelskript, und
+`asb_manager_clear()` wäre der Ort. Ich lasse es: die Handler räumen Engine-Zustand ab, den dieser
+Port gar nicht hat (Untertitelanzeige, Kontextstapel, Race-Arrays), und `asb_manager_clear()`
+zerstört die Skripte sofort, sodass ein Dispatch ohne anschließenden Lauf ohnehin wirkungslos bliebe.
+Sie *doch* laufen zu lassen hieße, Skripte während des Abbaus auszuführen — Wiedereintritt in den VM
+an der heikelsten Stelle, für null sichtbaren Gewinn. Dokumentiert statt verdrahtet.

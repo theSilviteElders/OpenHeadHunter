@@ -10051,3 +10051,131 @@ acht APIs, die Feldlage und sogar die Untersuchung der Submesh-Helfer in dieser 
 Wort darüber, wie das Rätsel dem Skript sein Ergebnis mitteilt. **Bei einer Schnittstelle immer
 beide Richtungen abhaken**, sonst bleibt die Hälfte unsichtbar, gerade weil der Rest so vollständig
 aussieht.
+
+### (119) Event `0x0f` gelöst — und sechs „Untertitel"-APIs sind in Wahrheit Helden-Kommandos
+
+(116) ließ zwei Event-Zuordnungen offen und nannte den Grund: lieber unbenannt als falsch
+zugeordnet. Beide sind jetzt geschlossen, und die erste hat eine ganze API-Familie mitgerissen.
+
+**Warum die Bisect-Zuordnung damals scheitern musste.** Die `0x0f`-Stelle liegt bei `0x8c108b70`.
+Ghidras nächstliegender Funktionsanfang davor ist `FUN_8c103034` — aber dessen Rumpf endet schon bei
+`0x8c10315a`. Dazwischen liegen **31 KB Code, für die Ghidra überhaupt keine Funktion angelegt hat**.
+Ein Rückwärtsscan über die Prologe findet im ganzen Bereich genau **einen** Einstieg und genau
+**einen** `rts`: die Funktion beginnt bei `0x8c103168` (`mov.l r9,@-r15` … `sts.l pr,@-r15`,
+`add r0,r15` mit `r0 = 0xd9f0` = −0x2610, dann `*(r15+0x260c) = r4`) und endet bei `0x8c10afe8`.
+`FUN_8c103168` ist kein Unbekannter — [[project_weapon_use]] hat ihn als **Master-Tick des Spielers**
+identifiziert und denselben Blindfleck schon zweimal beklagt. Er war nur nie mit dem Event-Katalog
+verbunden.
+
+**Merksatz: ein Bisect über Funktionsanfänge setzt voraus, dass die Liste vollständig ist.** Sie ist
+es hier nachweislich nicht. Der Prolog-Scan kostet einen Befehl und beantwortet dieselbe Frage
+belastbar — ein `sts.l pr,@-r15` ohne `rts` davor ist ein Funktionsanfang, egal was Ghidra meint.
+
+#### Event `0x0f` = „die Helden-Aktion, die du bestellt hast, ist fertig"
+
+Bei `0x8c108b70`, im Zustand `ctx+0x80 == 6` und sobald `ctx+0x18c` den Zielwert `ctx+0x2fc` erreicht:
+
+```c
+if (ctx[0x36c]) FUN_8c0dc278(ctx[0x36c], 0x0f, ctx[0x35c], 0);
+FUN_8c08e704(ctx[0x370]);      // Steuerung zurückgeben
+ctx[0x35c] = 0;
+```
+
+Kein Broadcast — die Meldung geht **nur an das anfordernde Skript**, `arg0` ist das Zielobjekt.
+**54 Handler in 50 verschiedenen Skripten** warten darauf.
+
+#### Die Gegenseite: `FUN_8c10b000`
+
+```
+FUN_8c10b000(ctx=0x8c2e1a14, pos_a, pos_b|0, obj, angle_rad, script, scheme, mode, duration)
+  +0x35c = obj      +0x36c = anforderndes Skript   +0x370 = Steuerungsschema danach
+  +0x2f8 = mode     +0x378 = duration              +0x194 = 0x31..0x36 je nach mode
+  +0x198 = 6
+```
+
+Zu Beginn `FUN_8c08e704(0)` — Schema 0 bindet nichts, die Steuerung ist gesperrt. Sechs Modi:
+`0`→0x33, `1`→0x32/0x33/0x34, `2`/`3`→0x35 (rufen `FUN_8c10bf4c`), `4`→0x36, `5`→0x31.
+
+#### Sieben ASB-APIs, sechs davon falsch benannt
+
+| API | war | ist | Aufrufstellen |
+|---|---|---|---|
+| 246 | show_subtitle_variant_b | `hero_move_to_object` | 0 |
+| 248 | show_dialogue_text_variant | `hero_move_to_object_mode` | 16 |
+| 249 | show_subtitle_variant_c | `hero_move_to_point_mode` | 8 |
+| 250 | (offene Frage) | `hero_move_beside_object` | **114** |
+| 251 | npc_move_to_angle | `hero_use_ladder` | 16 |
+| 252 | show_subtitle_variant_d | `hero_move_to_object_scheme` | 0 |
+| 253 | show_subtitle_variant_e | dito, ein Argument mehr | 0 |
+
+`API[250]` ist das Arbeitspferd: Objekt auflösen, Weltposition nehmen, Y auf die aktuelle Höhe des
+Helden zwingen, dann um 64.0 entlang einer objekteigenen Achse und um weitere ±10.0 versetzen — die
+Richtung entschieden durch Vergleich mit `_DAT_8c2e1a64/68/6c`, also **die nähere Seite**. Genau das,
+was ein „geh zur Konsole und benutz sie" braucht.
+
+`API[251]` benennt sich selbst: die Fehlermeldung bei `0x8c132e60` steht in seinem Rumpf —
+**„You cannot use HERO_ANGLE_ANY on ladders, please use a valid angle."**
+
+#### `HERO_ANGLE_ANY = -99999.0f`, Winkel in Grad
+
+Drei Literale im ROM (`0x8c0253a8`, `0x8c025a8c`, `0x8c025b98`) tragen −99999.0, jeweils direkt vor
+einer `fcmp/eq`; der Nichttreffer wird mit 0.017453292 (π/180) multipliziert. Und das **Skriptkorpus
+pusht denselben Wert** (`0xc7c34f80`) an diesen Aufrufstellen. Beide Seiten unabhängig belegt.
+
+**Merksatz: eine Fehlermeldung ist der billigste Ground Truth im ganzen Binary.** Ein einziger
+String hat hier die Familie benannt, den Modus 5 benannt, die Konstante benannt und die Einheit
+verraten. Der reguläre Weg — Tabelle, Aufrufer, Argumente — hätte dasselbe gebraucht, nur langsamer.
+Danebenliegend gefunden: `Invalid ActionPoint index in ActionPoint_SetValid()`, also ein weiterer
+Originalname im Stil von `Path_SearchPoints` und `Race_Setup()`.
+
+#### Nebenbefund: das komplette Steuerungsschema-System
+
+`+0x370` ist kein Typ-Code, sondern ein **Schema-Index**. `FUN_8c08e704(n)` → `FUN_8c08dce8(gerät, n)`
+baut die Tastenbelegung neu auf: `FUN_8c08d544` löscht die Liste, dann bindet
+`FUN_8c08d3f4(gerät, aktion, physcode)` Paare in eine einfach verkettete Liste (Knoten 0x20 Byte,
+`[0]`=physcode, `[1]`=aktion, `[0xc]`=gedrückt, `[0x1c]`=next). Gelesen wird sie von
+`FUN_8c08d910(gerät, aktion)` — dem schon bekannten „ist Taste X gedrückt". `FUN_8c09155c` ist eine
+Weißliste von genau **18 gültigen Hardware-Codes** (0x64–0x6b, 0x78/0x79, 0x82–0x85, 0x8c–0x8f).
+Der `switch` deckt die Schemata 0–0x1c ab: `4`/`0x12`/`0x17` binden nur Aktion 6, `0x11` bindet gar
+nichts (Steuerung tot), `5`/`0xe` und `6` sind die vollen Fußgänger-Sätze. 21 Aufrufstellen.
+
+#### Event `0x10`: Zuordnung geschlossen, zweite Quelle neu
+
+Beide Stellen existieren doch im Dekompilat — meine damalige Aussage „Ghidra hat für `0x8c0648a4`
+gar keine Funktion" war schlicht falsch. `FUN_8c0648a4` ist Goal `6` = **`Die`**, was
+[[project_enemy_goal_dispatcher]] Follow-up 23 bereits wusste; nur war es nie mit (116) verknüpft.
+**Neu:** eine zweite Quelle, `FUN_8c0df116` (Subgoal-Fall `0x29`), feuert dasselbe Event mit
+`arg1 = 1` statt `0` — `arg1` unterscheidet also zwei Todeswege. Und der „vermutliche Kill-Zähler"
+`_DAT_8c2388e0` ist belegbar ein echtes Statistikfeld: `FUN_8c073ee4` setzt ihn zurück,
+`FUN_8c073f28` addiert ihn beim Level-Teardown in einen 5-Feld-Block bei `0x8c2d0398` — direkt
+gefolgt vom `memcpy` nach `0x8c2d03ac`, also **der Kopf des Speicherstand-Schnappschusses**.
+
+#### Im Port umgesetzt
+
+Sieben Labels korrigiert (Pop-Formen waren alle schon richtig, nur `API[251]` pushte eine erfundene
+`-1` statt `FUN_8c10b000`s echtem Erfolgs-Flag). Neu: eine Warteschlange in `asb_api.c`
+(`asb_hero_action_begin`/`_tick`/`_reset`), geleert von `asb_manager_execute_all()` **vor** den
+Skripten, geräumt von `asb_manager_clear()` — sonst zeigen die Einträge nach dem Levelwechsel auf
+freigegebene Skripte. Die Bewegung selbst wird nicht ausgeführt; nur die Rückmeldung, denn die ist
+es, die die 50 wartenden Skripte blockiert. Sie kommt nach der vom Skript angegebenen Dauer, sonst
+nach einem Frame — die Verzögerung um mindestens einen Frame ist zugleich der Schutz gegen einen
+Handler, der sofort die nächste Aktion startet und den VM im selben Frame erneut betritt.
+
+**Offen und ausdrücklich nicht behauptet:** welcher Modus welche Bewegungsart ist, außer Modus 5
+(Leiter, per Fehlermeldung); ob die 18 Hardware-Codes wirklich Knöpfe/Steuerkreuz/Stick sind (die
+Vierergruppen legen es nahe, belegt ist es nicht); das Verhältnis von `ctx+0x80` zu `ctx+0x198`.
+
+**Verifiziert, und ein Messfehler auf dem Weg dahin.** Neun Level headless, 20 s je Level: sechs
+Rückmeldungen in `S05_LAB` (vom Skript selbst behandelt, kein „no handler"), null Stack-Underflow,
+null Abstürze. Der erste Anlauf dieser Messung meldete überall **0** — und war wertlos:
+`subprocess.run(timeout=…)` beendet mit SIGKILL, der gepufferte stdout des Kindes ist dann weg.
+Aufgefallen ist es nur, weil auch die Kontrollzeile `[level] N ASB script(s) loaded` fehlte.
+Richtig ist `timeout 20 stdbuf -oL ./headhunter > datei`.
+
+**Merksatz: ein Nullergebnis muss eine Kontrollzeile mitliefern, die beweist, dass gemessen wurde.**
+„0 Treffer" und „nichts gemessen" sehen in der Ausgabe identisch aus. Ohne einen zweiten Zähler, der
+bei funktionierender Messung garantiert ungleich null ist, kann man die beiden nicht trennen — und
+das falsche Ergebnis ist genau das, das man gern glaubt.
+
+Nebenbei: direkt in `S05_LAB` zu starten löst nichts aus, über `ANGELA_F1` dorthin zu wechseln
+schon. **In einem Level zu starten ist nicht dasselbe wie in ihm anzukommen.**

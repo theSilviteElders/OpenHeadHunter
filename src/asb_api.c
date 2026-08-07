@@ -5042,6 +5042,105 @@ static int asb_level_script_slot(void)
     return cached_slot;
 }
 
+/* ------------------------------------------------------------------ */
+/* Hero scripted actions and their completion event (ASB event 0x0f)   */
+/* ------------------------------------------------------------------ */
+/* Ground truth (2026-08-07). Seven API handlers — [246] [248] [249] [250]
+ * [251] [252] [253] — are not subtitle variants (the label they carried
+ * here until now, see each stub's own corrected comment). They all call
+ * FUN_8c10b000(ctx, pos_a, pos_b, obj, angle_rad, script, scheme, mode,
+ * duration) with ctx = 0x8c2e1a14, the confirmed player context. That
+ * function takes the hero away from player control and drives a canned
+ * move, recording on the context:
+ *
+ *   +0x35c = the target object handle      +0x36c = the CALLING SCRIPT
+ *   +0x370 = the input scheme to restore   +0x2f8 = mode (0..5)
+ *   +0x378 = duration                      +0x194 = 0x31..0x36 per mode
+ *   +0x198 = 6                             (the "engine drives the hero" state)
+ *
+ * Input is locked for the duration by FUN_8c08e704(0) (scheme 0 = nothing
+ * bound). When the move finishes, the master per-frame player tick
+ * FUN_8c103168 — a ~31 KB function Ghidra never turned into a Function, so
+ * it is absent from ghidra_output/ entirely — runs, at 0x8c108b70:
+ *
+ *   if (ctx[0x36c]) FUN_8c0dc278(ctx[0x36c], 0x0f, ctx[0x35c], 0);
+ *   FUN_8c08e704(ctx[0x370]);          // hand control back
+ *   ctx[0x35c] = 0;
+ *
+ * i.e. ASB event 0x0f = "the hero action you asked for has finished",
+ * delivered to the requesting script alone (not broadcast), arg0 = the
+ * object the hero was sent to. 54 handlers across 50 unique corpus
+ * scripts wait on it; without it they wait forever.
+ *
+ * The angle argument is in DEGREES (multiplied by 0.017453292 = pi/180
+ * before use) and -99999.0f is the sentinel HERO_ANGLE_ANY — a name the
+ * ROM states outright in the error string at 0x8c132e60, "You cannot use
+ * HERO_ANGLE_ANY on ladders, please use a valid angle." The script corpus
+ * pushes the very same literal (0xc7c34f80) at these call sites, so the
+ * constant is confirmed from both sides.
+ *
+ * PORT APPROXIMATION, deliberately not a claim of fidelity: this port has
+ * no hero action state machine, so the move itself is not performed. What
+ * is reproduced is the completion callback, because that is what unblocks
+ * the waiting scripts. It fires after `frames` frames — the script's own
+ * duration argument where one is passed, otherwise 1 — rather than when a
+ * real animation reaches its target frame. Deferring by at least one frame
+ * is also the safeguard against a handler that immediately starts the next
+ * action re-entering the VM within the same frame (see todo.md's
+ * MALL_STAIRS runaway-loop entry). */
+#define ASB_HERO_ACTION_MAX 16
+
+typedef struct {
+    asb_script_t *script;
+    int32_t       obj;
+    int           frames;
+} asb_hero_action_t;
+
+static asb_hero_action_t g_hero_actions[ASB_HERO_ACTION_MAX];
+
+/* Registers a pending completion. A second action from the same script
+ * replaces the first, mirroring the DC's single ctx+0x36c slot: there is
+ * exactly one hero, so there can be exactly one action in flight per
+ * requester. */
+static void asb_hero_action_begin(asb_script_t *s, int32_t obj, int frames)
+{
+    if (!s) return;
+    if (frames < 1) frames = 1;
+
+    int free_slot = -1;
+    for (int i = 0; i < ASB_HERO_ACTION_MAX; i++) {
+        if (g_hero_actions[i].script == s) { free_slot = i; break; }
+        if (!g_hero_actions[i].script && free_slot < 0) free_slot = i;
+    }
+    if (free_slot < 0) return;   /* table full: drop, never overwrite a stranger */
+
+    g_hero_actions[free_slot].script = s;
+    g_hero_actions[free_slot].obj    = obj;
+    g_hero_actions[free_slot].frames = frames;
+}
+
+/* Drained once per frame from asb_manager_execute_all(), before the scripts
+ * run, so a handler started by event 0x0f gets to execute the same frame. */
+void asb_hero_action_tick(void)
+{
+    for (int i = 0; i < ASB_HERO_ACTION_MAX; i++) {
+        asb_hero_action_t *a = &g_hero_actions[i];
+        if (!a->script) continue;
+        if (--a->frames > 0) continue;
+        asb_script_t *s = a->script;
+        int32_t obj = a->obj;
+        a->script = NULL;
+        int handled = asb_script_dispatch(s, 0x0f, (uint32_t)obj, 0);
+        printf("[asb] hero_action done: event 0x0f -> '%s' obj=%d%s\n",
+               s->name ? s->name : "?", obj, handled ? "" : " (no handler)");
+    }
+}
+
+void asb_hero_action_reset(void)
+{
+    memset(g_hero_actions, 0, sizeof(g_hero_actions));
+}
+
 static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
 {
     /* DC: fire_event(target, event_type, arg0, arg1). target selects the
@@ -7220,17 +7319,20 @@ static void api_245(asb_script_t *s)   /* [245] FUN_8c025320  force_void_room_st
     (void)s;
 }
 
-static void api_246(asb_script_t *s)   /* [246] FUN_8c02533c  show_subtitle_variant_b (tentative) */
+static void api_246(asb_script_t *s)   /* [246] FUN_8c02533c  hero_move_to_object(obj, angle) */
 {
-    /* DC: pops 1 float + 1 int, forwards them (after a conditional
-     * squaring step) to FUN_8c10b000 — the subtitle-rendering primitive
-     * shared with API[240]/[249]. Ground-truthed via FUN_8c02533c
-     * (todo.md's "Block 2 deep pass, batch 9" find). No subtitle system
-     * exists on this port, so pop the 2 values to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* CORRECTED 2026-08-07: was "show_subtitle_variant_b". FUN_8c10b000 is
+     * not a subtitle primitive — see the hero-action block above for the
+     * full ground truth. This is the simplest member of the family:
+     * pop angle (degrees, HERO_ANGLE_ANY = -99999.0f) and an object,
+     * take the object's world position via FUN_8c09aeb2, and start
+     * mode 1 with no second position (r6 = 0), scheme 5, duration 0.
+     * 0 corpus call sites, so this correction is a documentation fix
+     * with no runtime effect — kept wired anyway for consistency with
+     * its six used siblings. */
     asb_pop_float(s);
-    asb_pop_int(s);
+    int32_t obj = asb_pop_int(s);
+    asb_hero_action_begin(s, obj, 1);
 }
 
 static void api_247(asb_script_t *s)   /* [247] FUN_8c0253c0  resolve_estile_font_entry(index) (tentative) */
@@ -7244,9 +7346,16 @@ static void api_247(asb_script_t *s)   /* [247] FUN_8c0253c0  resolve_estile_fon
     asb_pop_int(s);
 }
 
-static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c  show_dialogue_text_variant (tentative, low confidence) */
+static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c  hero_move_to_object_mode(...) */
 {
-    /* DC: pops (mode, index, float, ref), resolves the ref via
+    /* CORRECTED 2026-08-07: was "show_dialogue_text_variant". The stub's
+     * own note below was right to flag low confidence — the type-5
+     * constant it worried about is the input SCHEME to restore, not a
+     * text type, and FUN_8c10b000 is the hero scripted-action starter
+     * (see the block above api_162). Mode is the last-popped int + 2.
+     * 16 corpus call sites. Retained verbatim for the record:
+     *
+     * DC: pops (mode, index, float, ref), resolves the ref via
      * `FUN_8c055508` (the same animation-frame/asset lookup `API[249]`'s
      * comment already cites), computes a scaled/toggling float via a
      * chain of squared-then-add-or-subtract branches (exact formula not
@@ -7267,27 +7376,49 @@ static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c  show_dialogue_text
     asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_float(s);
-    asb_pop_int(s);
+    int32_t obj = asb_pop_int(s);
+    asb_hero_action_begin(s, obj, 1);
 }
 
-static void api_249(asb_script_t *s)   /* [249] FUN_8c02573c  show_subtitle_variant_c (tentative) */
+static void api_249(asb_script_t *s)   /* [249] FUN_8c02573c  hero_move_to_point_mode(...) */
 {
-    /* DC: pops 2 ints + 4 floats + 1 int (7 total), forwards them
-     * (after conditional scaling and an animation-frame lookup via
-     * FUN_8c055508) to FUN_8c10b000 — the subtitle-rendering primitive
-     * shared with API[240]/[246]. Ground-truthed via FUN_8c02573c
-     * (todo.md's "Block 2 deep pass, batch 9" find). No subtitle system
-     * exists on this port, so pop the 7 values to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* CORRECTED 2026-08-07: was "show_subtitle_variant_c". Same family
+     * as API[246]/[248]/[250] — see the hero-action block above api_162.
+     * The widest member: 4 floats, so it takes an explicit destination
+     * rather than only an object handle. Mode is the last-popped int + 2,
+     * scheme 5. 8 corpus call sites. Pop shape below was already right
+     * and is unchanged; only the label and the completion callback are
+     * new. */
     asb_pop_int(s); asb_pop_int(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s);
+    int32_t obj = asb_pop_int(s);
+    asb_hero_action_begin(s, obj, 1);
 }
 
-static void api_250(asb_script_t *s)   /* [250] FUN_8c025850 (untraced-consumer nuance -- see comment) */
+static void api_250(asb_script_t *s)   /* [250] FUN_8c025850  hero_move_beside_object(obj, dist, angle, ...) */
 {
-    /* DC: pops (int, int, float, int, int) and does substantial dense
+    /* CORRECTED 2026-08-07 — and the open question this stub honestly
+     * raised is now answered, in the direction it suspected: FUN_8c10b000
+     * is NOT the subtitle primitive, for ANY of its callers. It is the
+     * hero scripted-action starter; see the block above api_162. The
+     * "type selector" this comment calls param_9 is the mode (0..5) and
+     * the literal 5 it saw is the input scheme to restore, a different
+     * argument entirely. The FUN_8c10bf4c branch it spotted at modes 2/3
+     * fits: this API uses exactly those modes, and it really does touch
+     * the player-reset routine, because the hero is what moves.
+     *
+     * This is the family's workhorse — 114 of the 154 corpus call sites.
+     * The script pushes (object, standoff_distance, angle, 0, timed):
+     * the handler resolves the object via FUN_8c055508, takes its world
+     * position, forces the hero's own current Y so the move stays level,
+     * then offsets by 64.0 along whichever axis a per-object byte selects
+     * and by a further +-10.0 chosen by comparing against the tracked
+     * hero position (_DAT_8c2e1a64/68/6c) — i.e. approach the NEAR side.
+     * `timed` picks mode 3 (duration 12 frames) over mode 2 (untimed).
+     *
+     * Retained for the record, including its own correct doubt:
+     *
+     * DC: pops (int, int, float, int, int) and does substantial dense
      * FPU-paired-single math (comparing against the confirmed tracked-
      * hero-position globals `_DAT_8c2e1a64`/`_DAT_8c2e1a68`, and
      * resolving an object handle via `FUN_8c055508`) before calling
@@ -7315,44 +7446,64 @@ static void api_250(asb_script_t *s)   /* [250] FUN_8c025850 (untraced-consumer 
      * Ground-truthed via FUN_8c025850/FUN_8c10b000 (partial). No such
      * system exists on this port, so pop shape was already correct
      * (label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-}
-
-static void api_251(asb_script_t *s)   /* [251] FUN_8c025a56  npc_move_to_angle */
-{
-    asb_pop_float(s);  /* angle */
-    asb_pop_ref(s);    /* object ptr (DC: pop_int used as ptr at +8) */
-    asb_push_int(s, -1);
-}
-
-static void api_252(asb_script_t *s)   /* [252] FUN_8c025b20  show_subtitle_variant_d (tentative) */
-{
-    /* DC: pops int, float, int (3 total, in that call order), forwards
-     * them to FUN_8c10b000 — the subtitle-rendering primitive shared
-     * with API[240]/[246]/[249]. Ground-truthed via FUN_8c025b20. No
-     * subtitle system exists on this port, so pop the 3 values to keep
-     * the stack balanced (previous stub popped nothing — same bug
-     * class as API[397] etc.). */
+    int32_t timed = asb_pop_int(s);
     asb_pop_int(s);
     asb_pop_float(s);
-    asb_pop_int(s);
+    asb_pop_int(s);                       /* standoff distance */
+    int32_t obj = asb_pop_int(s);
+    asb_hero_action_begin(s, obj, timed ? 12 : 1);   /* DC mode 3 = 12 frames */
 }
 
-static void api_253(asb_script_t *s)   /* [253] FUN_8c025bac  show_subtitle_variant_e (tentative) */
+static void api_251(asb_script_t *s)   /* [251] FUN_8c025a56  hero_use_ladder(ladder_obj, angle) */
 {
-    /* DC: pops int, float, int, int (4 total, in that call order),
-     * forwards them to FUN_8c10b000 (same subtitle-rendering primitive
-     * as API[252] above). Ground-truthed via FUN_8c025bac. Pop the
-     * correct shape (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_int(s);
+    /* CORRECTED 2026-08-07: was "npc_move_to_angle" — it is the HERO,
+     * not an NPC, and this specific member is the ladder command. It is
+     * the one API in the family that names itself: FUN_8c025a56 is where
+     * the string at 0x8c132e60 lives, "You cannot use HERO_ANGLE_ANY on
+     * ladders, please use a valid angle." — printed via FUN_8c04ca44 when
+     * the popped angle equals the -99999.0f sentinel. Mode 5 (state 0x31),
+     * scheme 5, duration from a float->int conversion. 16 corpus sites.
+     *
+     * It is also the only member of the seven that returns anything: at
+     * 0x8c025ae6 it pushes FUN_8c10b000's own return value, which is 1
+     * when the action was accepted and 0 when an early gate rejected it.
+     * The `-1` this stub used to push was invented alongside the NPC
+     * label; it happened to read as truthy, so the arity was right and
+     * the value wrong. Pushing 1 here because this port accepts every
+     * request — it has none of the gates that can return 0. */
+    asb_pop_float(s);            /* angle, degrees; -99999.0f = HERO_ANGLE_ANY */
+    int32_t obj = asb_pop_int(s);
+    asb_hero_action_begin(s, obj, 1);
+    asb_push_int(s, 1);
+}
+
+static void api_252(asb_script_t *s)   /* [252] FUN_8c025b20  hero_move_to_object_scheme(obj, angle, scheme) */
+{
+    /* CORRECTED 2026-08-07: was "show_subtitle_variant_d". Same family
+     * (see the block above api_162). What sets this member and API[253]
+     * apart from the other five is that the FIRST popped int is not a
+     * mode — it is written straight to ctx+0x370, the INPUT SCHEME the
+     * engine installs when the action completes. Everywhere else that
+     * argument is the literal 5; here the script chooses it, out of the
+     * ~24 schemes FUN_8c08dce8 can build. Mode is fixed at 0.
+     * 0 corpus call sites, so this is documentation plus consistency. */
+    asb_pop_int(s);              /* input scheme to restore afterwards */
+    asb_pop_float(s);
+    int32_t obj = asb_pop_int(s);
+    asb_hero_action_begin(s, obj, 1);
+}
+
+static void api_253(asb_script_t *s)   /* [253] FUN_8c025bac  hero_move_to_object_scheme + 1 arg */
+{
+    /* CORRECTED 2026-08-07: was "show_subtitle_variant_e". API[252]'s
+     * four-argument sibling, identical shape down to the script-chosen
+     * input scheme in the first popped int; the extra int is consumed by
+     * FUN_8c025bac before the shared call. 0 corpus call sites. */
+    asb_pop_int(s);              /* input scheme to restore afterwards */
     asb_pop_float(s);
     asb_pop_int(s);
-    asb_pop_int(s);
+    int32_t obj = asb_pop_int(s);
+    asb_hero_action_begin(s, obj, 1);
 }
 
 static void api_254(asb_script_t *s)   /* [254] set_subtitle_box_position (tentative) — FUN_8c025c40 */

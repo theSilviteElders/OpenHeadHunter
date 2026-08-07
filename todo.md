@@ -11445,3 +11445,64 @@ Index 4 ist im Code voll erreichbar, fände aber in 34 von 37 Archiven nichts. D
 einzige ausgelieferte Datei ihrer Art, die nicht zu ihrem eigenen Leser passt.
 
 Nicht implementiert: der Port lädt keine der fünf `.TXT`-Familien.
+
+---
+
+## (135) `{P}`/`{R}` belegt statt beschrieben — und ein eigener Zählfehler aus (134)
+
+**2026-08-07.** Nachfassen auf zwei Punkte, die ich in (134) ausdrücklich offen gelassen bzw.
+falsch hingeschrieben habe.
+
+### Zuerst der eigene Fehler
+
+Die Familientabelle in (134) führt `Objective_*.txt` mit „**35** Namen, in diesem Durchgang nicht
+gelesen". Beide Hälften sind falsch: es sind **31**, und die Tabelle ist seit dem 16./23.07.
+dokumentiert (`todo.md`, STAT-Reiter des Pausenmenüs) — die 31 Namen sind die kanonische
+Missionsreihenfolge, Lader `FUN_8c08608c`.
+
+> **Merksatz: eine Zahl aus einem `strings`-Dump ist keine Tabellenlänge.** Ich habe die
+> Vorkommen der Zeichenketten gezählt statt die Sätze abzulaufen. Bei allen anderen Familien in
+> derselben Tabelle bin ich die Sätze abgelaufen — die eine Ausnahme war genau die falsche Zahl.
+
+Nachtrag zum Lader, der noch nirgends stand: er liest über einen festen 0x2000-Puffer
+(`DAT_8c14b750`), eine Zieldatei über 8 KB würde also stillschweigend abgeschnitten.
+
+### `{P}` und `{R}`
+
+In (134) hatte ich beide nur über ihre **Position** beschrieben und ausdrücklich keine Wirkung
+behauptet. Der Verbraucher ist nicht der Untertitelparser, sondern `FUN_8c0e8854`, der
+Rich-Text-/Umbruchrenderer:
+
+- **`{R}` = harter Zeilenumbruch.** Es setzt dieselbe `force_break`-Flagge, die wenige Zeilen
+  weiter ein literales `\n` setzt, und beide landen im selben „neue Zeile"-Zweig. `{R}{R}` vor
+  einem Titel sind schlicht zwei Leerzeilen.
+- **`{P}` = Seitenumbruch.** Der Renderer kehrt zurück und liefert den Offset dahinter; der
+  Aufrufer `FUN_8c11c090` setzt dort über `DAT_8c151e74` auf der nächsten Seite wieder auf. Das
+  folgende Zeilenende wird mitverschluckt (5 Bytes bei `\r`, sonst 4).
+
+Zwei Dinge, die der Korpus nicht zeigen konnte:
+
+- **Die Farbe wird festbreit gelesen.** Drei Gruppen zu genau drei Ziffern, der Zeiger rückt pro
+  Komponente hart um 4 Bytes vor. `{255,255,255}` geht, `{0,0,0}` würde **nicht** parsen. Alle
+  1109 realen Klammern sind dreistellig aufgefüllt — aber erst der Code macht daraus eine
+  Anforderung statt einer Gewohnheit.
+- **Alpha ist hartkodiert.** Der Akkumulator startet auf `0xff` und wird dreimal geschoben, das
+  Ergebnis ist immer `0xFFRRGGBB`. Durchsichtiger Text ist im Format nicht ausdrückbar.
+
+### Der Datenbankbildschirm
+
+`FUN_8c11c090` liest drei Felder je Satz (relativ zum Dateinamenzeiger): `+8` s16
+Asset-Index (`-1` = keiner), `+10` u16 Flags (Bit 0 = Abschnittstrenner, Bit 3 = Auswahlcursor,
+der innerhalb der von Bit-0-Sätzen begrenzten Gruppe wandert), `+12` u32 eigener Index.
+
+Ist der Asset-Index gesetzt, holt die Engine das Asset **und verschiebt den Text-X-Start von 250
+auf 340**. Die beiden Bossdossiers sind also die einzigen mit Bild, und ihr Text rückt dafür ein.
+Damit ist das in (134) als „nur bei Greywolf (7) und Ramirez (8) belegt" notierte Feld erklärt.
+
+### Nebenbefund: Font-Laufzeitsatz ist 0x2130 Bytes
+
+Der Renderer nimmt Wortbreiten aus einer **gespeicherten** 256-Byte-Tabelle bei `font+0x202a` und
+die Zeilenhöhe bei `font+0x212a`. Das widerspricht dem alten Befund „keine Breiten im Asset"
+nicht — sie werden beim Laden per Pixelabtastung berechnet und hier abgelegt. Aber die notierte
+Satzgröße „~0x2010, Name auf +0x200a" ist zu klein: `FUN_8c0e79ba` nutzt dreimal die Konstante
+**`0x2130`**. Bei 0x2010 läge die Breitentabelle außerhalb des Satzes.

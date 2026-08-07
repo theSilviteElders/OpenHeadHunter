@@ -12059,29 +12059,36 @@ static void api_478(asb_script_t *s)   /* [478] exit_special_interaction_mode �
     (void)s;
 }
 
-static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78  resolve_nearest_path_segment(name, ax,ay,az, bx,by,bz) (tentative) */
+static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78  break_path_edge(name, ax,ay,az, bx,by,bz) */
 {
-    /* DC: pops 6 floats (2 vec3-shaped points) + 1 ref (a name),
-     * resolves the name via `FUN_8c0a1c68(&DAT_8c24fa04, name)` — the
-     * same generic named-record registry `FUN_8c0a1c2c`/`FUN_8c0a1bf4`
-     * (20-byte stride) initialize, used widely across the binary for
-     * name→handle lookups — then forwards the resolved record and the
-     * 2 points into `FUN_8c01f048`, now traced: for each of the
-     * record's embedded 0x18-byte-stride sub-points, computes a
-     * squared-distance-in-the-XZ-plane (`FUN_8c01155a`, ignores Y) to
-     * BOTH input points and tracks the 2 closest indices, then
-     * registers that index pair into a per-record segment cache
-     * (`FUN_8c01ec40`, dedups by object pointer, 0x208-byte-stride
-     * table) to avoid re-resolving the same segment repeatedly. Reads
-     * as "find the nearest segment on this named path/curve to these 2
-     * points and cache it" — a plausible object-movement-along-a-path
-     * helper, though which path system (the AGD `PATH` graph, a `.CANI`
-     * camera path, or something else) isn't disambiguated. 11 real
-     * corpus call sites e.g. `S22_GS_AS.ASB`/`S27_HQ_1_AS.ASB`. Ground-
-     * truthed via FUN_8c028a78/FUN_8c0a1c68/FUN_8c01f048/FUN_8c01155a/
-     * FUN_8c01ec40. No such path/segment-cache system exists on this
-     * port, so pop the correct shape (previous stub already did this
-     * correctly — label-only fix). */
+    /* CORRECTED 2026-08-07 — was "resolve_nearest_path_segment", read as
+     * a caching helper. It is not a cache: it is one of a four-call
+     * family that BREAKS and REPAIRS edges of the .AGD PATH navigation
+     * graph at runtime. The developers' own name for the mechanism is on
+     * screen in their debug menu: "RENDER BROKEN PATHS" (0x8c1367d0, in
+     * ENEMY OPTIONS MENU).
+     *
+     *   [479] FUN_8c028a78 -> FUN_8c01f048 -> FUN_8c01ec40   break  edge
+     *   [480] FUN_8c028afc -> FUN_8c01f3fe -> FUN_8c01f100   repair edge
+     *   [481] FUN_8c028b80 -> FUN_8c01f4bc -> FUN_8c01eddc   break  node
+     *   [482] FUN_8c028be0 -> FUN_8c01f530 -> FUN_8c01ef14   repair node
+     *
+     * DAT_8c24fa04 is the global PATH registry (docs/formats.md, "PATH —
+     * patrol-path navigation graph"), NOT a generic named-record table.
+     * This call resolves the path by name, finds the node nearest each of
+     * the 2 points (XZ distance via FUN_8c01155a), and registers that
+     * index pair as broken in a per-path 0x208-byte record (table
+     * 0x8c189ed8, count DAT_8c147c44, 128 pair slots). FUN_8c01ec40
+     * dedups in BOTH orderings — the edge is undirected.
+     *
+     * The break really is honoured by the AI: FUN_8c0658e0 expands the
+     * current node's neighbours and calls FUN_8c01f2ba(enemy+0x24 path,
+     * enemy+0x2c current node, link), skipping every link it reports as
+     * broken; FUN_8c01e5d2, the reachability query behind the search-point
+     * allocator, reads the same table.
+     *
+     * No navigation graph exists on this port, so pop the correct shape
+     * (unchanged — the fix is the label and the reasoning). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
@@ -12091,9 +12098,24 @@ static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78  resolve_nearest_pa
     asb_pop_ref(s);
 }
 
-static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  register_trigger_zone */
+static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  repair_path_edge — see WARNING */
 {
-    /* Stack (push order): ref label, min_x, min_y, min_z, max_x, max_y, max_z
+    /* WARNING, 2026-08-07: the body below is a PORT-LOCAL INVENTION, not
+     * DC behaviour. The ROM's FUN_8c028afc pops the same 6 floats + name
+     * ref, but resolves the name in the PATH registry DAT_8c24fa04 and
+     * calls FUN_8c01f3fe -> FUN_8c01f100, i.e. it REPAIRS the previously
+     * broken graph edge between the nodes nearest those 2 points — the
+     * exact inverse of API[479]. There is no trigger zone, no AABB and no
+     * label storage anywhere in it. See api_479's comment for the full
+     * four-call family and the ROM evidence.
+     *
+     * The zone table this fills (g_asb_trigger_zones) is consumed by
+     * game_main.c's per-frame loop, so it is deliberately left in place
+     * rather than deleted — removing it would silently disable that
+     * feature. It should either be renamed to something that does not
+     * claim to be API[480], or moved out of the API table entirely.
+     *
+     * Stack (push order): ref label, min_x, min_y, min_z, max_x, max_y, max_z
      * Pop LIFO: max_z first, label last. */
     float max_z = asb_pop_float(s);
     float max_y = asb_pop_float(s);
@@ -12114,7 +12136,7 @@ static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  register_trigger_z
     }
 }
 
-static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80  block_path_node */
+static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80  break_path_node */
 {
     /* CORRECTED 2026-08-07 — was "spawn_named_decal". There is no decal
      * here at all. DAT_8c24fa04 is the global .AGD PATH registry (see
@@ -12135,7 +12157,7 @@ static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80  block_path_node */
     asb_pop_ref(s);
 }
 
-static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  unblock_path_node */
+static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  repair_path_node */
 {
     /* CORRECTED 2026-08-07 — was "spawn_named_decal2". Same shape as
      * API[481], but forwards to FUN_8c01f530 → FUN_8c01ef14, which

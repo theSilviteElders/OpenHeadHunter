@@ -9502,3 +9502,50 @@ Die Fehlermeldungen nennen Datei *und* Konstante des Originalprojekts:
 **Merksatz: Assert-Strings sind die Modulgliederung des Originalprojekts.** Sie nennen die
 Übersetzungseinheit, in der ein System wohnt — eine Gruppierung, die aus Adressen allein nicht
 ableitbar ist, weil der Linker sie nicht erhält.
+
+### (110) Es sind vier APIs, nicht zwei: „Broken Paths" ist ein eigenes Subsystem
+
+(109) korrigierte `API[481]`/`[482]`. Der Blick auf die Tabellennachbarn zeigt, dass sie zu einer
+Vierergruppe gehören, und das Debug-Menü liefert den Namen, den die Entwickler selbst benutzt haben:
+**`RENDER BROKEN PATHS`** (`0x8c1367d0`, im `ENEMY OPTIONS MENU`).
+
+| API | Kette | Wirkung |
+|---|---|---|
+| `[479]` | `FUN_8c028a78` → `FUN_8c01f048` → `FUN_8c01ec40` | **Kante brechen** (2 Positionen → 2 Knoten) |
+| `[480]` | `FUN_8c028afc` → `FUN_8c01f3fe` → `FUN_8c01f100` | **Kante reparieren** |
+| `[481]` | `FUN_8c028b80` → `FUN_8c01f4bc` → `FUN_8c01eddc` | **Knoten brechen** (alle seine Kanten) |
+| `[482]` | `FUN_8c028be0` → `FUN_8c01f530` → `FUN_8c01ef14` | **Knoten reparieren** |
+
+Prädikat `FUN_8c01f2ba(path, a, b)` → „ist diese Kante gebrochen?". Kanten sind ungerichtet:
+`FUN_8c01ec40` dedupliziert in **beiden** Reihenfolgen.
+
+**Die Sperre wirkt nachweislich**, an zwei unabhängigen Stellen:
+
+* `FUN_8c0658e0` (Gegner-KI) expandiert die Nachbarn des aktuellen Knotens und ruft
+  `FUN_8c01f2ba(gegner+0x24, gegner+0x2c, link)`; nur bei Rückgabe `0` wird der Nachbar überhaupt
+  betrachtet. Nebenbei belegt das `gegner+0x24` = zugewiesener Pfad und `gegner+0x2c` = aktueller
+  Knoten — dieselben Felder, die (108)s `FUN_8c0cf210` und die Hauptschleife benutzen.
+* `FUN_8c01e5d2`, die Erreichbarkeitsabfrage hinter der Suchpunkt-Vergabe, lädt dieselbe Tabelle.
+
+### `api_480` ist eine erfundene Implementierung mit echter Wirkung — bewusst stehen gelassen
+
+`api_479`/`[481]`/`[482]` waren nur Labels an leeren Rümpfen. **`api_480` nicht**: es war als
+`register_trigger_zone` implementiert, füllt `g_asb_trigger_zones` mit einer AABB und einem Label,
+und `game_main.c` wertet diese Tabelle jeden Frame aus. Die ROM-Funktion tut nichts davon.
+
+Nicht entfernt, sondern mit einer `WARNING` versehen. Zwei Gründe: das Löschen würde eine Funktion,
+die im Port sichtbar etwas tut, still abschalten, und der Verbraucher liegt in `game_main.c` — einer
+Datei mit laufenden, nicht committeten Änderungen des Nutzers. **Die Verkleinerung des
+Funktionsumfangs ist nicht meine Entscheidung.** Vorschlag im Kommentar: umbenennen oder ganz aus
+der API-Tabelle nehmen.
+
+**Merksatz: eine erfundene Bezeichnung ist harmlos, eine erfundene Implementierung nicht.** Der
+Sweep in (5 Handlern) prüfte Labels. Hier lief seit Monaten eine ganze Triggerzonen-Mechanik unter
+einem API-Index, dessen ROM-Gegenstück eine Graphkante repariert. Ein Handler, der **Zustand
+schreibt**, gehört auf die Belegkette geprüft, bevor ein Handler, der nur popt.
+
+**Merksatz: die Tabellennachbarn eines korrigierten Handlers mitkorrigieren.** Das steht schon in
+den Notizen zum Adam-Bosskampf („wenn eine API korrigiert wird, nach anderen Handlern auf derselben
+Adresse greppen"). Hier war es nicht dieselbe Adresse, sondern derselbe *Aufrufkettentyp* — vier
+aufeinanderfolgende Indizes mit derselben Signatur und demselben Registry-Lookup. Nach der ersten
+Korrektur die Nachbarn ±3 anzusehen, kostet eine Minute.

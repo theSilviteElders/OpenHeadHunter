@@ -9738,3 +9738,75 @@ also eine Aussage über die Zahl der Aufrufstellen, nicht über den Zufall.
 Der Fehler stand seit Monaten da; aufgefallen ist er, weil ich diesmal die Funktion vollständig
 gelesen habe statt nur den Teil, der zur gesuchten Frage gehörte. Der übersehene Teil war die Hälfte
 des Systems.
+
+### (114) Korpusweite Zählung aller ASB-Event-Typen — und (113)s Lücke ist belegt
+
+(113) fand die Events `0x1a`/`0x1b` im ROM und notierte sie als Portlücke. Die Gegenprobe im Korpus:
+**es gibt echte Handler dafür.** Nebenbei fällt dabei die erste vollständige Aufstellung des
+Event-Raums ab — 456 Skripte, alle 456 fehlerfrei geparst, jede Sprungtabelle ausgezählt.
+
+| Event | Handler | Skripte | bekannt als |
+|---|---|---|---|
+| `0x00` | 197 | 118 | Frame-Tick |
+| `0x01` | 454 | 215 | Init |
+| `0x03` | 127 | 123 | |
+| `0x05` | 4 | 4 | blockierte API[287] (Archivlisten-Eintrag) |
+| `0x06` | 70 | 66 | |
+| `0x07` | 239 | 144 | |
+| `0x08` | 5 | 5 | |
+| `0x09` | 87 | 87 | **Spieler in Triggerzone** |
+| `0x0a` | 31 | 31 | **Spieler hat Triggerzone verlassen** |
+| `0x0b` | 26 | 26 | |
+| `0x0c` | 21 | 21 | |
+| `0x0d` | 108 | 107 | |
+| `0x0e` | 1 | 1 | |
+| `0x0f` | 54 | 50 | |
+| `0x10` | 31 | 31 | |
+| `0x11` | 21 | 20 | |
+| `0x12` | 140 | 5 | markierte Geometrie getroffen (`FUN_8c116800`/`FUN_8c116980`) |
+| `0x13` | 24 | 24 | |
+| `0x14` | 6 | 6 | |
+| `0x16` | 11 | 11 | |
+| `0x17` | 11 | 11 | **Spieler in AI-Triggerzone** |
+| `0x18` | 27 | 27 | |
+| `0x1a` | 5 | 5 | **Gegner in Triggerzone** — im Port nicht verschickt |
+| `0x1b` | 2 | 2 | **Gegner hat Triggerzone verlassen** — im Port nicht verschickt |
+| `0x1d` | 233 | 66 | Explosions-/Trefferschaden an Gegner |
+| `0x1e` | 285 | 73 | Alarmauslöser |
+| `0x1f` | 136 | 2 | |
+| `0x20` | 3 | 3 | |
+| `0x21` | 1 | 1 | |
+| `0x22` | 8 | 8 | |
+| `0x23` | 12 | 12 | **Karten-Zone gewechselt** |
+
+Der Raum ist **beschränkt**: die höchste behandelte ID ist `0x23`, also genau die aus (113). Ohne
+einen einzigen Handler im ganzen Korpus: `0x02`, `0x04`, `0x15`, `0x19`, `0x1c`.
+
+### Die Lücke ist konkret, nicht theoretisch
+
+`0x1a` haben `S27_HQ_1`, `SXX_AQ_MAIN`, `SXX_LAB_BOSSROOM`, `SXX_LAB_ELEVATOR`, `SXX_SHIP_CARGO`;
+`0x1b` haben `SXX_AQ_MAIN` und `SXX_LAB_BOSSROOM`. Also Bossräume und der Aquadome — Arenaskripte.
+
+`SXX_LAB_BOSSROOM`s Handler bestätigt die Argumentbelegung aus (113) unabhängig:
+
+```
+event 0x1a @1306:  if (100 <= EVENT_ARG(0) && EVENT_ARG(0) < 103)
+                       API[581](3, EVENT_ARG(0) - 100, 0, 0)
+event 0x1b @1323:  if (100 <= EVENT_ARG(0) && EVENT_ARG(0) < 103)
+                       API[581](4, 0, 0, 0)
+```
+
+`arg0` wird als **Zonen-ID** in einem 100er-Band behandelt und um 100 auf einen 0-basierten Index
+reduziert; Eintritt und Austritt gehen als Unterbefehl 3 bzw. 4 in dieselbe API. Genau die Form, die
+der ROM-Treiber liefert. `API[581]`s eigenes Label (`dynamic_head_mode2_direct`) ist weiterhin als
+„tentative" markiert und passt schlecht zu diesem Aufrufmuster — nicht angefasst, aber vermerkt.
+
+**Merksatz: eine gemeldete Lücke wird erst durch ihre Nutzer zu einem Befund.** (113) konnte sagen
+„der Port verschickt diese zwei Events nicht". Erst die Zählung sagt, ob das jemanden stört — fünf
+Skripte, darunter zwei Bossräume. Das ist der Unterschied zwischen einer Vollständigkeitsnotiz und
+einer Priorität.
+
+**Merksatz: wenn ein Werkzeug für die eigentliche Frage sowieso läuft, das ganze Feld mitnehmen.**
+Die Frage war „gibt es Handler für 0x1a?". Dieselbe Schleife über dieselben 456 Dateien liefert die
+vollständige Tabelle oben, inklusive der Obergrenze `0x23` und der fünf ungenutzten IDs — Fakten,
+die vorher nirgends standen und die jede spätere Event-Untersuchung eingrenzen.

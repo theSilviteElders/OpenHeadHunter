@@ -9935,3 +9935,70 @@ ein solches Argument gibt, ist die Aufrufstellen-Liste wertvoller als der Rumpf.
 Monate da. Gefunden wurde der Setzer nicht durch Suchen nach ihm, sondern beiläufig, beim
 Durchgehen der Leser einer Nachbaradresse. Solche Notizen gehören mit der Adresse versehen, damit
 sie beim nächsten Streifzug durch die Gegend auffallen.
+
+### (117) Der Dispatcher-Katalog ist beweisbar vollständig — und Event `0x03` feuert niemand
+
+(116) listete alle ROM-Quellen. Offen blieb, warum `0x03` (123 Handler) und `0x0d` (107) keine
+haben. Beide Fragen sind beantwortet, eine davon korrigiert (116).
+
+**Die Aufzählung ist vollständig, nicht nur umfangreich.** `FUN_8c0ce44c(script, event)` ist die
+einzige Sprungtabellensuche im ganzen Binary und hat **genau einen Aufrufer**: `FUN_8c0dc278`.
+
+```c
+FUN_8c0ce44c: for (i = 0; i < (s8)script[0xa4]; i++)
+                  if (*(int*)(script[0x1c] + i*8) == event) break;
+              ...  script[0x20] = script[4] + jt[i].instr_index * 8;   // aufgelöster PC
+```
+
+Damit ist „alle 104 Aufrufstellen von `FUN_8c0dc278` gescannt" gleichbedeutend mit „jede Event-Quelle
+im Spiel gesehen". Nebenbei: `FUN_8c0dc278(0, …)` ist selbst schon ein Broadcast — ein Nullzeiger
+als Skript bedeutet „an alle", unabhängig vom `-4`-Sentinel in `FUN_8c0dc7e4`.
+
+**Korrektur zu (116): `0x0d` hat sehr wohl eine Quelle** — zehn `fire_event`-Stellen, alle mit einem
+**variablen** Ziel (`ADDR_A`/`DEREF_INT`, ein Skript-Handle aus einer lokalen Variable). Mein erster
+Extraktor verlangte vier aufeinanderfolgende `PUSH_INT` vor dem Aufruf und hat damit still 73 der
+255 Stellen weggeworfen — genau die mit variablem Ziel.
+
+### Die Skriptseite von `fire_event`, vollständig
+
+255 Aufrufstellen (nur eindeutige Skriptinhalte), 238 davon mit literaler Event-ID (93 %).
+
+| Ziel | Stellen |
+|---|---|
+| literal | 182, davon **116× `-2`** (das Levelskript) |
+| Variable (`DEREF_INT`) | 55 |
+| Rückgabewert einer API | 1 |
+
+**Fast zwei Drittel aller literalen Ziele sind `-2`** — der Slot, den (116) verdrahtet hat. Das war
+also nicht irgendeine Lücke, sondern der Hauptpfad dieser API.
+
+| Event | Stellen | typische Sender |
+|---|---|---|
+| `0x1e` | 87 | `S27_HQ_3`, `LICENCE_B04`, `SXX_SHIP_CARGO_AS` — Alarm, auch skriptseitig auslösbar |
+| `0x13` | 56 | `SXX_LAB_ZWEIBERGS_AS`, `S69_DN` — das größte reine Skript-zu-Skript-Event |
+| `0x01` | 39 | fast immer `fire_event(var, 1, var, 0)` — ein Skript initialisiert ein anderes, dessen Handle es hält |
+| `0x18` | 25 | die `LICENCE_*`-Reihe |
+| `0x08` | 16 | `S27_HQ_1_AS`, `S22_GS_AS` |
+| `0x0d` | 10 | immer mit variablem Ziel |
+| `0x07`, `0x0f` | 3, 2 | |
+
+### Event `0x03` ist tot
+
+**Keine ROM-Quelle** (alle 104 Stellen aufgezählt, keine feuert 3) und **keine Skriptquelle** (alle
+255 `fire_event`-Stellen geprüft, auch die 17 mit berechneter ID — keine ergibt 3). Trotzdem
+deklarieren **123 Skripte** einen Handler dafür, und **55 % davon sind ein nacktes `YIELD`**.
+
+Das liest sich als Überbleibsel: eine Event-Sorte, die die Skriptsprache noch kennt und für die der
+Compiler einen Block anlegt, die der ausgelieferte Motor aber nicht mehr verschickt. Der Port muss
+sie nie implementieren. Zum Vergleich die Leerlaufquote der anderen: `0x10` 41 %, `0x17` 36 %,
+`0x0a` 22 %, alles andere unter 20 %, `0x01` und `0x07` bei 2 %.
+
+**Merksatz: ein Filter, den man aus Bequemlichkeit wählt, wird zur Behauptung über die Daten.**
+„Vier `PUSH_INT` direkt davor" war nur die einfachste Extraktionsregel. Sie hat 29 % der Aufrufe
+unsichtbar gemacht und in (116) zu der falschen Aussage geführt, `0x0d` habe keine Quelle. Die
+Regel gehört zusammen mit ihrer **Abdeckung** berichtet — 182/255 hätte sofort gezeigt, dass ein
+Drittel fehlt.
+
+**Merksatz: „nichts gefunden" wird erst zur Aussage, wenn der Suchraum geschlossen ist.** Bei
+`0x03` ist er es: eine einzige Suchfunktion mit einem einzigen Aufrufer, dessen Aufrufstellen alle
+aufgezählt sind, plus jede Skriptstelle. Deshalb ist „tot" hier ein Befund und keine Kapitulation.

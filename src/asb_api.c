@@ -1364,9 +1364,18 @@ static int asb_find_script_slot(const asb_script_t *s)
  * (DC: DAT_8c151dec / DAT_8c151de4, ground-truthed via FUN_8c023d80). Stored
  * as an index into g_asb_manager->scripts[] — the same convention already
  * used by GameObject.linked_scripts[]/API[164] to stand in for the DC's raw
- * script pointers. -1 = unset. The "-2" slot (DAT_8c151de8) is deliberately
- * not modeled: its DC setter was never identified, so API[162]'s target=-2
- * case is a safe no-op here rather than a guess. */
+ * script pointers. -1 = unset.
+ *
+ * The "-2" slot (DAT_8c151de8) used to be listed here as "setter never
+ * identified". FOUND 2026-08-07: FUN_8c0cec74(level_name), called once per
+ * level from FUN_8c094e6c, builds "<prefix>script\<level_name>.asb" and scans
+ * the global script array (DAT_8c295eac, count DAT_8c151d3c) for the script
+ * whose own path string (+8) matches, storing it in DAT_8c151de8. So -2 is
+ * the LEVEL'S OWN MAIN SCRIPT -- which is why its readers are engine
+ * subsystems rather than scripts: the camera cluster (0x8c030xx-0x8c031xx),
+ * FUN_8c0988c0, FUN_8c060018, FUN_8c0af6dc all notify the level script
+ * directly. Resolved lazily below by matching the level base name, since
+ * this port loads scripts by file rather than by the DC's path string. */
 static int g_asb_current_script_neg1 = -1;  /* set by API[163] set_current_script */
 static int g_asb_current_script_neg3 = -1;  /* set by API[161] */
 
@@ -5003,13 +5012,44 @@ static void api_161(asb_script_t *s)   /* [161] FUN_8c023d48  set_script_slot_ne
         asb_script_dispatch(g_asb_manager->scripts[slot], 4, 0, 0);
 }
 
+/* The "-2" dispatch slot: the level's own main script. See the comment at
+ * g_asb_current_script_neg1 for the DC ground truth (FUN_8c0cec74). The DC
+ * matches a full path string it built itself; this port has no such string,
+ * so it matches the script whose name is the level base name, with or
+ * without a ".ASB" suffix. Re-resolved whenever the level changes, cached
+ * otherwise. Returns -1 when no such script is loaded. */
+static int asb_level_script_slot(void)
+{
+    static char cached_level[128] = "";
+    static int  cached_slot       = -1;
+
+    char level[128];
+    if (!g_asb_manager || !asb_level_base(level, sizeof(level))) return -1;
+    if (cached_slot >= 0 && strcasecmp(cached_level, level) == 0 &&
+        cached_slot < g_asb_manager->count)
+        return cached_slot;
+
+    cached_slot = -1;
+    snprintf(cached_level, sizeof(cached_level), "%s", level);
+    for (int i = 0; i < g_asb_manager->count; i++) {
+        const char *n = g_asb_manager->scripts[i] ? g_asb_manager->scripts[i]->name : NULL;
+        if (!n) continue;
+        if (strcasecmp(n, level) == 0) { cached_slot = i; break; }
+        size_t nl = strlen(n), ll = strlen(level);
+        if (nl == ll + 4 && strncasecmp(n, level, ll) == 0 &&
+            strcasecmp(n + ll, ".ASB") == 0) { cached_slot = i; break; }
+    }
+    return cached_slot;
+}
+
 static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
 {
     /* DC: fire_event(target, event_type, arg0, arg1). target selects the
      * destination script pointer (ground-truthed via FUN_8c023d80):
      *   -1  -> the "-1" current-script slot (set by API[163])
-     *   -2  -> a second such slot whose DC setter was never identified —
-     *          intentionally left unset, so this is a safe no-op here
+     *   -2  -> the LEVEL'S OWN MAIN SCRIPT (DAT_8c151de8, set once per
+     *          level by FUN_8c0cec74 — found 2026-08-07, previously
+     *          recorded here as "setter never identified")
      *   -3  -> the "-3" current-script slot (set by API[161] above)
      *    0  -> the calling script itself (self-notify)
      *   -4  -> the only real broadcast: every running level script
@@ -5030,7 +5070,10 @@ static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
             asb_script_dispatch(g_asb_manager->scripts[g_asb_current_script_neg1],
                                 (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
     } else if (target == -2) {
-        /* unset DC slot — no-op */
+        int slot = asb_level_script_slot();
+        if (slot >= 0)
+            asb_script_dispatch(g_asb_manager->scripts[slot],
+                                (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
     } else if (target == -3) {
         if (g_asb_current_script_neg3 >= 0 && g_asb_current_script_neg3 < g_asb_manager->count)
             asb_script_dispatch(g_asb_manager->scripts[g_asb_current_script_neg3],

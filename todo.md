@@ -9870,3 +9870,68 @@ Korpus, dessen Duplikatsfaktor 2,1 ist, verschiebt die Verwechslung jede Häufig
 Skripten" sah nach einem Messproblem aus. Es war die Signatur eines Systems: wenige, überall
 ausgelieferte Objektskripte. Wer die Zeile als Ausreißer wegerklärt hätte, hätte Bit 14 nicht
 gefunden.
+
+### (116) Jede Event-Quelle im ROM auf einmal — und der `-2`-Slot ist gefunden
+
+Dieselbe Technik wie bei den Kollisionsmasken, auf die Events angewandt: **die Argumentkonstante am
+Aufrufort**. `FUN_8c0dc278(script, event, a0, a1)` hat 104 Aufrufstellen, `FUN_8c0dc7e4(target,
+event, a0, a1)` weitere 14. `sh4_disasm --find-calls` löst `r5` an jeder auf, also fällt der
+komplette Dispatcher-Katalog in einem Lauf an.
+
+**Struktureller Befund aus dem Abgleich mit der Handler-Zählung (114):**
+
+* Handler, aber **keine** ROM-Quelle: `0x03`, `0x0d`, `0x13` → reine **Skript-zu-Skript-Events**
+  (nur über `API[162]`/`fire_event` ausgelöst).
+* ROM-Quelle, aber **kein einziger Handler** im Korpus: `0x04`, `0x19`, `0x1c`. `0x04` verschickt
+  `API[161]` an den eigenen Slot — die Engine feuert, niemand hört zu.
+
+**Neu benannte Events, jeweils über ihren Erzeuger:**
+
+| Event | Erzeuger | Bedeutung |
+|---|---|---|
+| `0x0b` / `0x0c` | `FUN_8c04ef1c` | Betreten/Verlassen einer Zone des **Karten**-Baums — eine zweite Kopie der Kartenhälfte von `FUN_8c04ec14`, aber für `&DAT_8c2c1684` statt den Spieler |
+| `0x16` | `FUN_8c0591ac` | höchste Gegner-Alarmstufe (`gegner+0x4c8c`) hat sich geändert |
+| `0x1c` | `FUN_8c0591ac` | alle Gegner beruhigt (`_DAT_8c2355a8 == 0`) — kein Skript hört zu |
+| `0x0e` | `FUN_8c0954b4` | direkt an den `-3`-Slot, nach einem AHF-Ladevorgang; genau **ein** Handler im Korpus |
+| `0x07` | `FUN_8c0954b4`, `FUN_8c0dcc50` | an **alle** (`-4`), nach einer Kette von Subsystem-Rücksetzern — Level-Teardown/Reset; 144 verschiedene Skripte hören zu, nach `0x01` das häufigste |
+
+Zwei Zuordnungen bleiben offen: die Stelle für `0x0f` liegt nicht in `FUN_8c103034` (Grep im
+Rumpf: null Treffer), und für die `0x10`-Stelle bei `0x8c0648a4` hat Ghidra gar keine Funktion — in
+beiden Fällen lieber unbenannt als falsch zugeordnet.
+
+### `FUN_8c0dc7e4` ist die Zieltabelle, und `-2` war die letzte Unbekannte
+
+```
+-1 -> DAT_8c151dec     -2 -> DAT_8c151de8     -3 -> DAT_8c151de4     -4 -> alle
+```
+
+`asb_api.c` führte `-2` seit Langem als „a second such slot whose DC setter was never identified —
+intentionally left unset, so this is a safe no-op here". **Gefunden:** `FUN_8c0cec74(name)`, einmal
+pro Level aus `FUN_8c094e6c` gerufen, baut `"<Präfix>script\<name>.asb"` und sucht im globalen
+Skript-Array das Skript, dessen eigener Pfad (`+8`) dazu passt. **`-2` ist das Hauptskript des
+Levels.**
+
+Das erklärt auch, warum ausgerechnet dieser Slot fast nur von der Engine gelesen wird und nicht von
+Skripten: der Kamera-Cluster (`0x8c030xx`–`0x8c031xx`), `FUN_8c0988c0`, `FUN_8c060018` und
+`FUN_8c0af6dc` benachrichtigen darüber direkt das Levelskript.
+
+**Implementiert** (`asb_level_script_slot()` in `asb_api.c`): löst den Slot faul über den
+Level-Basisnamen auf, mit und ohne `.ASB`-Endung, und cached ihn bis zum Levelwechsel. Der DC
+vergleicht einen selbst gebauten Pfadstring, den dieser Port nicht hat — daher der Namensvergleich.
+
+**Umfang der Lücke:** ein Rückwärtsscan über das Korpus findet **120 Aufrufstellen**, an denen ein
+literales `-2` das vierte Push vor `CALL_API 162` ist, verteilt über 40+ Skripte
+(`SXX_LAB_ZWEIBERGS_AS`, die `LICENCE_*`-Reihe, `S22_GS_AS`, `S69_DN` …). Alle waren bisher
+stille No-Ops. Der Scan ist eine Heuristik (Pushes können verschachtelt sein), die Größenordnung
+nicht. Build sauber, Headless-Lauf ohne Stack-Underflow, `headhunter.cfg` gesichert und
+zurückgespielt.
+
+**Merksatz: dieselbe Technik zweimal am selben Tag.** Die Kollisionskategorien und der
+Event-Katalog sind derselbe Griff — eine Funktion mit einem konstanten Auswahlargument, alle
+Aufrufstellen scannen, die Konstante gegen die schon bekannte Identität des Aufrufers halten. Wo es
+ein solches Argument gibt, ist die Aufrufstellen-Liste wertvoller als der Rumpf.
+
+**Merksatz: „Setzer nie gefunden" ist eine Suchanfrage, keine Eigenschaft.** Der Kommentar stand
+Monate da. Gefunden wurde der Setzer nicht durch Suchen nach ihm, sondern beiläufig, beim
+Durchgehen der Leser einer Nachbaradresse. Solche Notizen gehören mit der Adresse versehen, damit
+sie beim nächsten Streifzug durch die Gegend auffallen.

@@ -10002,3 +10002,52 @@ Drittel fehlt.
 **Merksatz: „nichts gefunden" wird erst zur Aussage, wenn der Suchraum geschlossen ist.** Bei
 `0x03` ist er es: eine einzige Suchfunktion mit einem einzigen Aufrufer, dessen Aufrufstellen alle
 aufgezählt sind, plus jede Skriptstelle. Deshalb ist „tot" hier ein Befund und keine Kapitulation.
+
+### (118) Event `6` ist ein geteilter Meldekanal — und das Bombenrätsel meldet endlich zurück
+
+Weiter mit den unbenannten Events aus (114). `0x06` hat **66** Handler; die Erzeugerseite zeigt,
+dass es **kein einzelnes Ereignis** ist, sondern ein Kanal: „ein Engine-Subsystem meldet einem
+Skript einen Zustandswechsel", wobei **`arg1` ein senderabhängiger Untercode** ist. Drei Sender:
+
+| Sender | Ziel | arg0 | arg1 |
+|---|---|---|---|
+| Bombenrätsel (`0x8c0307b0`–`0x8c0313xx`) | `DAT_8c151de8` = **Levelskript** | 0 | 1..5, siehe unten |
+| `FUN_8c0afa84` | Levelskript | ein Index (`DAT_8c151b68`) | 0 |
+| `FUN_8c09e114` | `DAT_8c151480` = **ein am Objekt hängendes Skript** (aus `obj+0x18c`) | Ergebniswert oder `-1` | 0 |
+
+Dass es geteilt ist, sieht man auch am Korpus: 66 Skripte hören auf `6`, davon sind **sechs** die
+`S52_BOMB_SEWER_*`-Level. Ein einheitlicher Name wäre also falsch.
+
+### Die Rückmeldeseite des Bombenrätsels — in den Notizen bisher gar nicht vorhanden
+
+`API[449]`–`[456]` und die Struktur `DAT_8c148840` sind seit (1005) gut dokumentiert, aber nur die
+Richtung *Skript → Rätsel*. Die Gegenrichtung ist:
+
+| `arg1` | ausgelöst von | Bedeutung |
+|---|---|---|
+| `1` | `FUN_8c0311b8`, Zustandsbyte `[0x30] == 6` | letzter Schritt erreicht |
+| `2` | `FUN_8c030994` (else-Zweig), nach `FUN_8c0308fc()` | Rätsel geschlossen/abgebrochen |
+| `3` | `FUN_8c030d58`, wenn der Countdown `[+4]` auf 0 fällt | **Zeit abgelaufen** |
+| `4` | `FUN_8c030a64`, `guess[+8] < erwartet[+3]` | Eingabe zu **niedrig** |
+| `5` | `FUN_8c030a64`, `guess[+8] > erwartet[+3]` | Eingabe zu **hoch** |
+| — | Treffer | **kein Event**: setzt Spieler unsichtbar (`_DAT_8c2e1a38+3 = 0`), Spielmodus `0x13`, Zustand 4 |
+
+Damit ist auch das Feld `[+4]` benannt: die **Restzeit**, heruntergezählt über `FUN_8c030e92`.
+Bekannt waren `[+3]` Sollwert, `[+8]` Eingabe, `[0x30]` Zustandsbyte.
+
+Die Bedienoberfläche des Panels steht als Namensliste im ROM bei `0x8c133740`–`0x8c133890`:
+`D_title`, `D_butt_r1c01`/`D_butt_r1c11` (ein Tastenraster `D_butt_r<Zeile>c<Spalte>`),
+`D_timer01`–`D_timer05`, `D_error01`–`03`, `D_cleared01`–`03`, `D_disarmed`, `D_dummy`/`_x`/`_y`,
+dazu das Zähler-Widget `Counter30`, die Vorlage `00:00:00` und `@Font_EstileSmall`.
+
+**Merksatz: bevor man ein Event benennt, zählen, wie viele Sender es hat.** Nach dem ersten Sender
+(dem Bombenrätsel, mit fünf sauber unterscheidbaren Untercodes) war die Versuchung groß, `0x06`
+„Rätselergebnis" zu nennen. 66 Handler gegenüber 6 Bombenleveln haben das verhindert. Dieselbe Falle
+wie bei den `Collisions\`-Ladern: **ein Mechanismus, der von mehreren Systemen benutzt wird, darf
+nicht nach dem erstbesten Benutzer heißen.**
+
+**Merksatz: eine gut dokumentierte Zeile kann trotzdem einseitig sein.** Zum Bombenrätsel standen
+acht APIs, die Feldlage und sogar die Untersuchung der Submesh-Helfer in dieser Datei — aber kein
+Wort darüber, wie das Rätsel dem Skript sein Ergebnis mitteilt. **Bei einer Schnittstelle immer
+beide Richtungen abhaken**, sonst bleibt die Hälfte unsichtbar, gerade weil der Rest so vollständig
+aussieht.

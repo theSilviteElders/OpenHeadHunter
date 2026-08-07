@@ -10436,3 +10436,92 @@ Port gar nicht hat (Untertitelanzeige, Kontextstapel, Race-Arrays), und `asb_man
 zerstört die Skripte sofort, sodass ein Dispatch ohne anschließenden Lauf ohnehin wirkungslos bliebe.
 Sie *doch* laufen zu lassen hieße, Skripte während des Abbaus auszuführen — Wiedereintritt in den VM
 an der heikelsten Stelle, für null sichtbaren Gewinn. Dokumentiert statt verdrahtet.
+
+### (123) Der `-1`-Slot ist das Logikskript — damit steht das ganze Skriptgerüst
+
+(116) fand `-2` (das Regieskript, von der Engine gesetzt). `-1` galt seither als „von `API[163]`
+gesetzt, Inhalt unklar". Jetzt belegt, und zwar über eine Verteilung ohne Ausnahme.
+
+#### `API[163]` steht genau einmal in jedem Regieskript — und in keinem `_AS`
+
+47 Skripte rufen es auf, alle vom Typ `<LEVEL>.ASB`. Kein einziges `<LEVEL>_AS.ASB`. Die Stelle
+sieht überall gleich aus:
+
+```
+CALL_API 160  load_script("<LEVEL>_AS")   -> slot
+ADDR_A slot / STORE
+ADDR_A slot / DEREF_INT / PUSH_INT 1 / 0 / 0
+CALL_API 162  fire_event                   <- Event 1 = „lauf los"
+ADDR_A slot / DEREF_INT
+CALL_API 163  set_current_script           <- genau dieses Handle wird der -1-Slot
+```
+
+Namen aus der `data2`-Sektion aufgelöst: `S22_GS` lädt `S22_GS_AS`, `S27_HQ_1` lädt `S27_HQ_1_AS`,
+`SXX_LAB_DOME_BOSS` lädt `SXX_LAB_DOME_BOSS_AS`. **`-1` ist das Logikskript des Levels.**
+
+#### Das Gerüst, vollständig
+
+```
+HEADHUNTER.ASB ................. globales Startskript, einziger 0x0e-Handler
+   └─ load_script → <LEVEL>.ASB ..... Regie,  adressierbar als -2  (Engine, FUN_8c0cec74)
+         └─ load_script → <LEVEL>_AS.ASB ... Logik, adressierbar als -1  (Regie, API[163])
+
+0x0e   Engine → HEADHUNTER      AHF geladen                        (116)
+0x0d   Eltern → Kind            „fahre herunter", Kaskade          (122)
+0x01   Regie  → Logik           „lauf los"
+0x18   Regie  → sich selbst     Phase 2 der Initialisierung        neu
+0x08   meist Logik → sich selbst, sonst Regie → Logik              neu
+0x13   Logik  → Regie (-2)      „Fortschrittspunkt N erreicht"     (120)
+```
+
+#### `0x18` ist keine Nachricht, sondern ein Phasensprung
+
+Meine Erwartung war „Regie meldet der Logik, dass die Bühne steht". **Falsch.** Alle 27 Handler sind
+Regieskripte, kein einziges `_AS` — und jeder Handler steht in demselben Skript wie sein Sender.
+Sender und Empfänger sind dieselbe Datei.
+
+Der Sender feuert am Ende des Präsentationsblocks (`set_radar_colors`, `set_radar_state_field`,
+`load_backdrop`, `place_map_target_icon`, `bind_object_to_named_light`). Der Handler beginnt mit
+`init_enemy_system(N)`, wechselt per `swap_ahf_archive` ins Gegnerarchiv, lädt Animationsmanifeste
+und ruft `init_enemy_type_table(M)`; zwölf weitere beginnen stattdessen mit
+`load_actionpoint_zone_resource` und `init_actionpoint_pool`. Diese Handler sind 227 bis 492
+Instruktionen lang — die größten zusammenhängenden Blöcke in diesen Skripten.
+
+**Levelinitialisierung ist also zweiphasig, und die Naht ist eine Selbstzustellung:** Phase 1 Welt
+und HUD, dann `fire_event` an sich selbst, Phase 2 Akteure. Der Umweg über die Sprungtabelle ist
+kein Zufall — er verschiebt den zweiten Teil hinter den nächsten `YIELD`.
+
+`0x08` ist dieselbe Redewendung eine Ebene tiefer: 13 der 16 Stellen sind `_AS`-Skripte, die an `-1`
+feuern — also an sich selbst. Nur 3 sind echte Regie→Logik-Stichworte. `arg0` ist eine Nachrichten-ID
+(gesehen: 0, 3, 20, 100, 111).
+
+#### `fire_event(0, …)` ist Selbstzustellung — jetzt am ROM geprüft
+
+Der Port hat dafür seit dem MALL_STAIRS-Bug einen Zweig, aber als *Sentinel* eingeführt, nie
+verifiziert. `FUN_8c023d80` (die ROM-Seite von `API[162]`) entscheidet:
+
+```
+0x8c023e00  tst r0,r0            ; target == 0 ?
+0x8c023e0a  mov.l @(24,r15),r4   ; r4 = das eigene param_1 = das AUFRUFENDE Skript
+0x8c023e0e  jsr @FUN_8c0dc278
+```
+
+`@(24,r15)` ist die Ablage von `r4` aus dem Prolog. **Der Port liegt richtig**, und 15 der 25
+`0x18`-Stellen hängen genau daran.
+
+#### Beinahe-Falschmeldung, selbst gefangen
+
+Ghidra zeigt `FUN_8c0dc278` mit **fünf** Parametern, und `FUN_8c023d80` übergibt in allen sechs
+Zweigen als fünftes Argument exakt den Zielcode (`-1`/`-2`/`-3`/`0`/`-4`/Handle). Das sah nach einem
+echten Befund aus: „der Dispatcher erfährt, über welchen Slot er gerufen wurde." Mein erster
+Disassemblat-Ausschnitt schien es zu stützen, weil der `-3`-Zweig `r7` lädt und der `-2`-Zweig
+angeblich nicht — ein Unterschied, der nach Bedeutung roch.
+
+Es gibt keinen Unterschied. Mein Fenster begann **zwei Bytes hinter** dem ersten Befehl des
+`-2`-Zweigs und hat dessen `r7`-Ladung abgeschnitten. Alle Zweige übergeben genau vier Argumente
+(`r4`–`r7`); Ghidras `param_5` ist ein stehengebliebenes Register.
+
+**Merksatz: ein Ausschnitt, der mitten in einem Zweig beginnt, erzeugt Unterschiede, die es nicht
+gibt.** Bei Sprungzielen immer am Sprungziel selbst anfangen, nicht an einer runden Adresse. Dieselbe
+Klasse wie die `mov.l Rn,@-r15`-Verschiebung aus (108) — beide Male hat nicht die Analyse gelogen,
+sondern der Ausschnitt.

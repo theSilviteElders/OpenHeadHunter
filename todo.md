@@ -10612,3 +10612,99 @@ plausiblen Zahl.
 hedgte korrekt, nannte die entscheidende Konstante beim Namen — und trug oben trotzdem
 `enter_room_or_zone`. Gelesen wird die Überschrift, nicht der Vorbehalt. Wer hedgt, sollte im *Namen*
 hedgen, nicht nur im Fließtext.
+
+### (125) `0x05` und `0x1f` benannt — der Event-Katalog ist bis auf eine Zeile vollständig
+
+#### `0x05` — Kontrollpunkt im Motorrad-Lizenztest
+
+Drei ROM-Stellen, alle in `FUN_8c0af6dc`, alle an den `-2`-Slot:
+
+```c
+FUN_8c0dc278(DAT_8c151de8, 5, -1, 0);
+FUN_8c0dc278(DAT_8c151de8, 5, 15, 0);
+FUN_8c0dc278(DAT_8c151de8, 5, i, DAT_8c25b0dc[i]);
+```
+
+`FUN_8c0af6dc(i)` indiziert `DAT_8c151b34` mit Schrittweite `0x8c` und bildet aus zwei Vec3 des
+Datensatzes eine Differenz — ein Durchtritts-Test. Das Array ist das schon benannte
+**Race-Step-Array** (`API[492]` gibt es frei), `DAT_8c25b0dc` die parallele Objektliste.
+
+Die vier Handler sind `LICENCE_A01`, `LICENCE_AA01`, `LICENCE_B01`, `LICENCE_C01` — je der **erste**
+Test jeder der vier Lizenzreihen. Und sie sagen es im Klartext:
+
+| `arg0` | Handler |
+|---|---|
+| `-1` | `create_screen_text(FONT_OPTIONS_BIG, 80, 230, …, "MISSED CHECKPOINTS!")` |
+| `15` | Motorgeräusche aus, Musik an, `show_vrmenu_message` — Lauf beendet |
+| sonst | `create_screen_text(FONT_OPTIONS_BIG, 170, 230, …, "CHECKPOINT")` |
+
+`arg1` ist bei der dritten Variante das Kontrollpunkt-Objekt. Ergänzt
+[[project_bike_race_checkpoints]], das bisher nur festhielt, *dass* es ein Rennminispiel ist.
+
+#### `0x1f` — das geworfene Gerät ist hochgegangen
+
+Zwei Erzeuger, beide an die Skriptliste des betroffenen Objekts (`obj+0x18c`), nicht an einen Slot:
+`FUN_8c0775dc` (im Umfeld des 6-Slot-Granatenpools) und `FUN_8c09d6b0` (Gefahrenmarker-Pool).
+Genau zwei Handler im Korpus: **`DSO_GRENADE.ASB`** und **`DSO_MINE.ASB`**. Beide beginnen mit
+`set_target_enabled(self, 0)` — das Gerät nimmt sich selbst aus der Ziel­erfassung, bevor es seine
+Sprenglogik ausführt. `DSO_GRENADE` setzt zusätzlich eine Einmal-Sperre.
+
+`FUN_8c0775dc` setzt danach einen Timer auf 50 oder 60 Frames, wieder über `DAT_8c149f5c` — die
+PAL/NTSC-Flagge, jetzt aus drei unabhängigen Verwendungen belegt.
+
+#### `0x20` bleibt charakterisiert, nicht benannt
+
+Erzeuger `FUN_8c0f1d84`: feuert nach Ablauf eines Zählers an den `-1`-Slot, falls gesetzt, sonst an
+`-2`; `arg0` ist ein Objekt, `arg1` ein kleiner Untercode. Drei Handler
+(`LEILA_OFFICE_AS`, `S41_46_BANK_AS`, `SXX_SHIP_DECK_BOSS`), alle verzweigen über `arg1` (0 bzw. 2).
+Die Funktion benutzt `DAT_8c2e1a38` (aktive Spielfigur) und `FUN_8c09aeb2` (Positionsauslese) und
+hat vier Aufrufer. Für einen Namen reicht das nicht — **lieber charakterisiert als geraten.**
+
+#### Der vollständige Katalog
+
+Alles, was `FUN_8c0ce44c` je nachschlagen kann. Die Klammer nennt den Eintrag mit dem Beleg.
+
+| Event | Bedeutung | Beleg |
+|---|---|---|
+| `0x00` | Per-Frame-Tick | früher |
+| `0x01` | „lauf los", Regie → Logik | (123) |
+| `0x02` | **existiert nicht** — keine Quelle, kein Handler | (120) |
+| `0x03` | **tot** — 123 Handler, keine Quelle | (117) |
+| `0x04` | Engine funkt ins Leere (0 Handler) | (116) |
+| `0x05` | Kontrollpunkt im Lizenztest | (125) |
+| `0x06` | geteilter Meldekanal (u. a. Bombenrätsel) | (118) |
+| `0x07` | Level-Teardown/Reset, an alle | (116) |
+| `0x08` | meist Selbstzustellung im Logikskript | (123) |
+| `0x09` / `0x0a` | Ambientezone betreten / verlassen | (113) |
+| `0x0b` / `0x0c` | Kartenzone betreten / verlassen | (116) |
+| `0x0d` | Abbau-Kaskade die `load_script`-Kette hinunter | (122) |
+| `0x0e` | AHF geladen → `HEADHUNTER.ASB` | (116) |
+| `0x0f` | Helden-Aktion abgeschlossen | (119) |
+| `0x10` | Gegner gestorben, zwei Wege über `arg1` | (120) |
+| `0x11` | Gegenstand benutzt, `arg1` = Item-ID | (121) |
+| `0x12` | Kollisions-Rückruf, `surface_mask` Bit 14 | (115) |
+| `0x13` | Fortschrittspunkt erreicht, Logik → Regie | (120) |
+| `0x14` | Cutscene-Schritt (echt **und** Platzhalter) | (124) |
+| `0x15` | **existiert nicht** | (120) |
+| `0x16` | höchste Gegner-Alarmstufe geändert | (116) |
+| `0x17` | Spielerzone im AI-Trigger-Baum | (113) |
+| `0x18` | Init-Phase 2, Selbstzustellung im Regieskript | (123) |
+| `0x19` | Engine funkt ins Leere (0 Handler) | (116) |
+| `0x1a` / `0x1b` | Gegner in Triggerzone — **im Port nicht umgesetzt** | (113) |
+| `0x1c` | alle Gegner beruhigt (0 Handler) | (116) |
+| `0x1d` | Gegner nimmt Schaden | früher |
+| `0x1e` | Alarm ausgelöst | früher |
+| `0x1f` | Wurfgerät detoniert | (125) |
+| `0x20` | **offen** — Objekt-Countdown, Untercode in `arg1` | (125) |
+| `0x21` | lebender Gegner getroffen | (120) |
+| `0x22` | Gegnergruppe ausgelöscht | (120) |
+| `0x23` | Zonenwechsel im Kartenbaum | (113) |
+
+34 mögliche Werte, zwei davon existieren nicht, einer ist tot, drei laufen ins Leere, einer ist
+offen. **Der Rest ist benannt.**
+
+**Merksatz zum Abschluss der Serie: die Handler waren durchweg die bessere Quelle als die Erzeuger.**
+`0x05` hat drei ROM-Stellen mit nackten Konstanten `-1`/`15`/`i` — daraus wird nie ein Name. Der
+Handler schreibt `"MISSED CHECKPOINTS!"` auf den Bildschirm. Bei `0x11` war es dieselbe Richtung
+(die Item-IDs), bei `0x13` auch (die Kamera- und Cutscene-Aufrufe). Wo ein Skriptkorpus vorliegt,
+zuerst die Empfängerseite lesen; die Engine sagt *dass* etwas passiert, das Skript sagt *was*.

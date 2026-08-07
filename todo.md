@@ -10265,3 +10265,98 @@ das ist keine Formalie, das ist der halbe Arbeitstag.
 aufgerufen — die 56 Stellen liegen in Regionen, die ein Leerlauf ohne Spielerfortschritt nie
 erreicht. Die Verdrahtung aus (116) ist damit weiter *unbewiesen*, nicht widerlegt. Das ist der
 Unterschied zur Helden-Aktion aus (119), die sich am Beispiel `S05_LAB` wirklich zeigen ließ.
+
+### (121) Event `0x11` ist „Gegenstand benutzt" — und der Item-Katalog ist wieder lesbar
+
+(120) ließ `0x11` als „drei Erzeuger, 20 Handler, kein Name" liegen. Aufgelöst, und zwar so
+eindeutig, dass die Zuordnung 18 Vorhersagen am Stück trägt.
+
+#### Der Einstieg lag schon in den Notizen
+
+`FUN_8c090262` — einer der drei Erzeuger, ohne Aufrufer im Dekompilat — steht bei `0x8c150d98` in
+einer `(ID, Funktion)`-Tabelle. Diese Tabelle ist die **Benutz-Callback-Tabelle der fünf tragbaren
+Gegenstände** aus der Gadget-Rad-Untersuchung: `0xd` Health, `0x18` Filofax, `0x32` h_goggles,
+`0x38` h_adrenaline, `0x5a` h_shades. `FUN_8c090262` ist also der **Callback der Nachtsichtbrille**,
+und er verschickt `(-4, 0x11, 0, 0x32)` — `arg1` ist die **ID der Brille selbst**.
+
+Der zweite Erzeuger liegt wieder in einem Ghidra-Blindfleck: Prolog-Scan ergibt `FUN_8c09e400`,
+Beginn `0x8c09e400`, ein einziger Aufrufer. Der lädt sein Argument so:
+
+```
+r4 = *(u32*)( *(u32*)0x8c246340 + 32 * DAT_8c2443f8[DAT_8c14da5c] )
+```
+
+`0x8c246340` ist die schon belegte **Besitzliste**, `DAT_8c14da5c` der ausgewählte Platz — `r4` ist
+die **ID des ausgewählten Gegenstands**. `FUN_8c09e400` setzt dann `DAT_8c151490 = 1`, sucht per
+`FUN_8c116018` im Radius um die Heldenposition (`0x8c2e1a64`), markiert Kandidaten über
+`obj+0x1e9` und meldet `(script, 0x11, gefundenes_objekt_oder_-1, item_id)`.
+
+**Event `0x11` = „der Spieler hat Gegenstand N benutzt", `arg1` = Item-ID, `arg0` = das Objekt in
+Reichweite, auf das er benutzt wurde, oder `-1`.**
+
+#### Der Item-Katalog, wieder adressierbar
+
+Die 45-Einträge-Tabelle war in den Notizen nur über fünf Beispiel-IDs greifbar. Die Nachschlagformel
+ist gefunden und an genau diesen fünf validiert:
+
+```c
+name(id) = *(const char **)(0x8c14dafc + (id - 1) * 0x80 + 0x7c)
+```
+
+Ein Indexversatz von **−1**; mit 0 oder −2 fällt jede der fünf bekannten IDs auf einen falschen
+Namen. 53 belegte Einträge zwischen ID 1 und 90 (darüber liest man UI-Sprite-Namen, die Tabelle ist
+dort zu Ende):
+
+```
+ 1 h_decoy            2 h_blackguardian   3 h_blackguardian_upgrade   4 h_neurostunner
+ 5 h_missile_launcher 6 h_mine            7 h_grenade                 8 h_spas
+ 9 h_mp5             12 h_gun_silencer   13 Health                   14 Amoco_Keycard
+19 InjectionNeedle   22 Medallion        23 Emblem_broken            24 Filofax
+25 Padlock_key       26 LockerKey        28 h_battery                29 h_crowbar
+30 Carwashtoken      31 Electric_cord    32 fire_extinguisher        33 locker_key
+43 walkie            48 Codebreaker      49 lockpick                 50 h_goggles
+51 h_securitycontrolcard  52 h_dictaphone  55 h_small_box            56 h_adrenaline
+58 h_alpha           59 h_beta           60 h_gamma                  61 h_masterdisk
+64 h_explosive       66 h_captain_id_card 67 h_ship_keycard          68 h_reception_key
+69 h_serpentkey_gold 70 h_serpentkey_silver 71 h_serpentkey_bronze   72 h_silent
+73 h_teasing         74 h_eve_key        75 h_adam_key               77 h_antidote
+78 h_saline          84 h_stern_mansion_keycard  85 h_dna            86 h_docks_keycard
+90 h_shades
+```
+
+#### Die Probe: 18 Vorhersagen, 18 Treffer
+
+Jeder `0x11`-Handler beginnt mit `EVENT_ARG 1; PUSH_INT <id>; INT_EQ`. Diese IDs durch die Formel
+geschickt, ohne vorher hineinzusehen:
+
+| Level | ID | Gegenstand |
+|---|---|---|
+| `S41_46_BANK_AS` | 19 | InjectionNeedle |
+| `S27_HQ_1_AS` | 14 | Amoco_Keycard |
+| `S27_HQ_2_AS`, `S27_HQ_3_AS` | 22 | Medallion |
+| `S48_HQ_3_AS` | 48 | Codebreaker |
+| `SXX_LAB_CORRIDOR_AS`, `SXX_LAB_ZWEIBERGS_AS`, `SXX_SHIP_MAIN_F4_AS` | 49 | lockpick |
+| `S37_39_MALL_SEWER_AS` | 51 | h_securitycontrolcard |
+| `SXX_LAB_FOYER_AS` | 68 | h_reception_key |
+| `SXX_LAB_DOME_AS` | 77 | h_antidote |
+| `S69_DN_AS` | 86 | h_docks_keycard |
+| `SXX_SHIP_CARGO_AS` | 52 | h_dictaphone |
+| `SXX_SHIP_MAIN_F2_AS` | 64 | h_explosive |
+| `S22_GS_AS` | 32 | fire_extinguisher |
+| `S37_39_MALL_SHOP_AS`, `SXX_LAB_CATHEDRAL_AS`, `SXX_LAB_UGROUND_AS` | 50 | h_goggles |
+
+Jede Zeile ist ein plausibles Rätsel an genau dem Ort, an dem es steht — Dietrich im Korridor,
+Spritze in der Bank, Feuerlöscher in der Tankstelle. Und die drei `h_goggles`-Handler tun als
+einzige **nicht** dasselbe wie die anderen: sie ignorieren `arg0` und rufen
+`API[552] set_goggles_visible(0/1)`. Genau richtig — eine Brille benutzt man auf nichts.
+
+**Merksatz: dieselbe Trennung wie bei den Kollisionsbits.** Die fünf bekannten IDs waren die Belege,
+die 18 anderen die Vorhersage. Eine geratene Formel hätte hier 18-mal Unsinn produziert; die
+Reihenfolge — erst validieren, dann vorhersagen — ist der ganze Unterschied.
+
+**Merksatz: „ohne Aufrufer" heißt oft „in einer Tabelle, die schon jemand gefunden hat".** Beide
+Erzeuger waren unsichtbar (einer in einer Datentabelle, einer in einem Ghidra-Blindfleck), und beide
+standen indirekt schon in den eigenen Notizen. Die Verbindung fehlte, nicht der Befund.
+
+**Nicht umgesetzt.** Der Port hat weder Inventar noch Benutzen-Taste; `arg0` bräuchte zusätzlich die
+Radiussuche `FUN_8c116018`. Dokumentiert, nicht verdrahtet.

@@ -504,7 +504,10 @@ entry_count × {
       uint32 LE      field        (unidentified -- id/flag/radius)
       uint16 LE      skip_count
       skip_count × uint16 LE      (read but discarded, not stored -- FUN_8c0a25e4 just seeks
-                                    past skip_count*2 bytes; content unknown)
+                                    past skip_count*2 bytes; content unknown. Almost certainly the
+                                    same link array a regular path point carries: search points are
+                                    authored as an ordinary path in the level tool and the engine
+                                    simply strips the graph edges, keeping only the positions)
     }
   else (a regular named patrol path):
     uint16 LE   point_count
@@ -526,6 +529,56 @@ entry_count × {
 ```
 
 Registered path records are appended to a global named-lookup list (`&DAT_8c24fa04`), resolved by name via `FUN_8c0a1c68` — confirmed **live and script-facing**: an ASB API stub (`FUN_8c0242d8`) pops a string, looks it up in this same list, and stores the resolved path pointer into a per-object field — i.e. a real `assign_patrol_path(enemy, "PathName")`-shaped API exists, tying this format directly to the already-documented `Patrol` enemy AI state (`set_enemy_ai_state`/`FUN_8c05ba96`) and real named paths seen in the wild (e.g. `Spiders_Path`, a string found during the initial corpus search). 13 total functions reference the registered-path list, including the already-known enemy-spawn function `FUN_8c0571f4`.
+
+#### Runtime side of `Path_SearchPoints` — the AI search-point pool
+
+Previously listed below as "variant handlers, untraced". `Path_SearchPoints` is **not** a path at all;
+it is the level's set of *places an enemy goes to look when it has lost the player*. The whole module
+is four functions plus three globals, `1ST_READ.BIN`:
+
+| | |
+|---|---|
+| `FUN_8c0cf0b0(n)` | allocate `n × 0x18` from pool `DAT_8c24a50c`; `DAT_8c151d44`=array, `DAT_8c151d48`=capacity, `DAT_8c151d4c`=fill cursor. Called once per `Path_SearchPoints` section by `FUN_8c0c25a8`. |
+| `FUN_8c0cf10e(kind, pos)` | append one point; hard error `"Not enough AI points allocated"` on overflow. `FUN_8c0c25a8` always passes `kind = 1`. |
+| `FUN_8c0cf1b2()` | clear `+0x10`/`+0x14` on every point — "start a fresh search round". |
+| `FUN_8c0cf0f8()` | zero all three globals (level teardown). |
+
+Runtime record, `0x18` bytes:
+
+```
++0x00  float32[3]  pos          (copied verbatim from the file)
++0x0c  uint32      kind/flags   (bit 0 = usable; the file loader always writes 1)
++0x10  uint32      visited      (runtime, 0 at load)
++0x14  uint32      claimed      (runtime, 0 at load)
+```
+
+`FUN_8c0cf210(enemy)` is the allocator: it walks the pool, keeps only points with `bit0 && !visited
+&& !claimed`, scores each with `FUN_8c01e5d2(nav, nearest_node, enemy+0x4bb0, point, 1)` (a graph
+distance that returns `-1` for *unreachable*, so unreachable points are skipped rather than merely
+ranked last), starts the running minimum at `1e10` (`0x8c0cf28c`), then sets `claimed = 1` on the
+winner and returns its address — or `0` if nothing qualifies. `FUN_8c0a1d7c(container, pos)` (nearest
+node by index, used both here and once every 8 frames in the enemy master loop to refresh
+`enemy+0x2c`) reads the same `{u16 count @ +4, array @ +8}` shape a registered `PATH` record has.
+
+**The consumer is enemy Goal 1, `FindHero`** (`FUN_8c064938`, dispatched from `FUN_8c059f84` on
+`enemy+0x11c`), and it has two phases:
+
+1. If `enemy+0x4bd8 == 0` **and** the hero's last-known position is valid, push the subgoal chain
+   that walks there and set `enemy+0x4bd8 = 1` — the "go to where I last saw him" move, once.
+   Validity is a **`-666.0f` sentinel** in `_DAT_8c14b0d4` (compared with `fcmp/eq`, same literal in
+   `FUN_8c064938`, `FUN_8c0571f4`'s neighbourhood and `0x8c06f43c`/`0x8c06f504`) sitting inside the
+   last-seen-position vector at `0x8c14b0d0`.
+2. Otherwise claim a search point via `FUN_8c0cf210` into `enemy+0x58` and walk to that instead.
+
+If nothing can be claimed, `FUN_8c064938` rewinds `enemy+0x4b78` and raises the global flag
+`DAT_8c14b0ec`; the enemy master loop `FUN_8c0582f4` tests that flag at the top of the next frame and
+calls `FUN_8c0cf1b2`, releasing every claim. So the search never terminates by exhaustion — it
+**cycles**, and `claimed` is a per-round mutual exclusion between enemies (one point, one searcher)
+rather than a permanent consumption.
+
+The pool is also why the developer debug menu has a `RENDER PATHS MENU` (`0x8c135c76`, built at
+`0x8c0509e6`): it enumerates `DAT_8c24fa04` by name with a per-entry checkbox whose state array is
+`0x8c14ad58`, i.e. a live per-path draw toggle for exactly the graph described above.
 
 ### `DOOR` — interactive door placement (`FUN_8c0c1c10`)
 
@@ -708,7 +761,7 @@ camera_count × 120-byte (30×4) fixed record, read in this exact order:
 
 **Follow-up (2026-07-31): the DYNO third of that spawn work is implemented on this port.** `api_225` now finds the mounted archive's `.AGD`, parses it, and calls `agd_dyno_spawn_all()` (`src/agd_loader.c`), which spawns one `GameObject` per DYNO instance and keeps the id → object registry the three lookups above read. Measured in-game: BANK 51/51 instances spawned with 0 models missing, MALL_MAINFLOOR 21/21, HQ_1 9/9; `API[28]` returns a real handle where it previously returned "no object" at all 718 corpus sites. Three deliberate deviations, each for a stated reason: the miss value is `-1` rather than `FUN_8c0567f8`'s `0` (handles here are objman slots and slot 0 is Jack); no animation is started on spawn (`objman_create_from_aob()` would auto-play clip 0, but a prop's clip is its *reaction* — `GATEBOM_BA_OPEN`, a barrel bursting — and the DC's spawn loop starts nothing); and each record remembers its object's name so a lookup can reject a stale slot, which the DC does not need because `FUN_8c094e6c` empties the table from level init and not every level script here calls `API[225]` (FACTORYAREA has 42 DYNO records and never loads them). **Still not implemented: the DOOR and ITEM spawn loops**, and the `flags & 2` script auto-link described in the DYNO section above.
 
-Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`), `FUN_8c0c1864` (`LOAT`), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e` (`Path_SearchPoints` variant handlers, untraced), `FUN_8c07100c`/`FUN_8c070f98` (generic unlock-flag check/set primitives) — Ghidra, `1ST_READ.BIN`.
+Reference: `FUN_8c0c0d4c` (container dispatch + `DOOR`/`ITEM` post-parse consumers), `FUN_8c0c25a8` (`PATH`), `FUN_8c0c2006` (`CAMS`), `FUN_8c0c1c10` (`DOOR`), `FUN_8c0c19d0` (`ITEM`), `FUN_8c0c1864` (`LOAT`), `FUN_8c0c1de8` (`DYNO`), `FUN_8c0242d8` (ASB API path-assignment stub), `FUN_8c0a1c68` (name-lookup), `FUN_8c0cf0b0`/`FUN_8c0cf10e`/`FUN_8c0cf1b2`/`FUN_8c0cf0f8`/`FUN_8c0cf210` (`Path_SearchPoints` runtime module — **traced**, see the subsection above), `FUN_8c07100c`/`FUN_8c070f98` (generic unlock-flag check/set primitives) — Ghidra, `1ST_READ.BIN`.
 
 ## MOVIES — Cutscene/FMV format is `.4XM`, not Sofdec (ground-truthed 2026-07-17)
 

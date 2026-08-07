@@ -42,7 +42,11 @@ typedef struct {
 
 typedef struct {
     char  *name;
-    int    is_search_points;      /* true for the special "Path_SearchPoints" entry */
+    int    is_search_points;      /* true for the special "Path_SearchPoints" entry — not a path
+                                       at all, but the level's pool of "places to look when the
+                                       player is lost", consumed by enemy Goal 1 (FindHero,
+                                       FUN_8c064938) via FUN_8c0cf210. See docs/formats.md,
+                                       "Runtime side of Path_SearchPoints". */
     int    point_count;
     AgdPathPoint *points;          /* valid when !is_search_points */
     float (*search_pos)[3];        /* valid when is_search_points; the DC also reads a

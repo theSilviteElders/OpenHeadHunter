@@ -1113,7 +1113,35 @@ A previously completely undocumented file format, own `.acm` extension, loaded f
 | `0xf` | `9` | 2×`uint32`, then an **unusual embedded loop**: reads a 4-byte token from the file and compares it via a confirmed real `strcmp` (`FUN_8c1247c0`→`FUN_8c124068`, hand-verified as a textbook optimized `strcmp`) against 3 stack-held candidate keyword strings, repeating until a token matches the *3rd* candidate (a terminator keyword) | A variable-length list of 4-character keyword tokens — structurally unlike every other keyframe type's fixed-field records |
 | `0x10` | `8` | Allocates 8 bytes, reads one label Pascal string (`FUN_8c049bdc`), then waits for keyframe children | Shaped identically to the other minimal "track wrapper" chunks (`CTST`, `CTFX`) — a genuine 5th track category |
 
-**Not resolved**: the literal 4-byte tag strings for either new type (same "Ghidra-dropped stack literal" class of gap as the original tag-compare table itself), and the 3 candidate keyword strings inside case `0xf`'s inner loop. **Critically, no real file in the 36-file corpus appears to use either new type** — the earlier raw-byte 4-uppercase-letter regex scan that successfully found `CTFX`/`FXFK` would very plausibly have caught these too if any real `.ACM` exercised them — so this may be genuinely unused/leftover engine capability rather than shipped content, consistent with this project's recurring "pre-release-era code nothing real exercises" pattern (`CONSOLE.ASB`, the unused Spline loader, etc.). If resumed, the concrete next step is a targeted raw-byte scan of `1ST_READ.BIN` for the tag-table's actual constant-fill instructions (the same by-hand technique that recovered `FUN_8c123e20`'s jump table).
+#### Tag table recovered, and the 5th track category closed (2026-08-07)
+
+The "concrete next step" this section recorded — a raw-byte scan for the tag table — was run, and generalized into `tools/find_tag_tables.py`. Every one of this game's tag-dispatch tables is a run of consecutive 4-aligned pointers to NUL-terminated 4-character strings, so one scan of the whole image recovers all 21 of them at once instead of one per format per session.
+
+**`.ACM`'s table is at `0x8c133e1c`, 17 entries in dispatch order:**
+
+```
+[ 0] AMCT  [ 1] CTCH  [ 2] CHCK  [ 3] CHEN  [ 4] CTEN  [ 5] CTCA
+[ 6] CAEN  [ 7] CACK  [ 8] CTST  [ 9] STCK  [10] CTFX  [11] FXFK
+[12] FXEN  [13] STEN  [14] RTEN  [15] RTRK  [16] CTRT
+```
+
+So the two previously-unnamed cases are **`RTRK` (case `0xf`)** and **`CTRT` (case `0x10`)**, and with `RTEN` at `[14]` the naming completes the format's own pattern: `CT<xx>` opens a track, `<xx>EN` ends it, and a third tag carries the per-keyframe record. `CTRT`/`RTRK`/`RTEN` is a genuine 5th track category alongside character (`CTCH`), camera (`CTCA`), `CTST` and FX (`CTFX`).
+
+**The 3 candidate keywords inside case `0xf`'s inner loop are `RLSN`, `RLTX`, `RLEN`**, a 3-entry table at `0x8c133f14` immediately after the main one — short enough that a search tuned for "a tag table" would skip it, which is why the whole-image sweep found it and the per-format hunt had not. The loop reads a 4-byte token, compares it against all three, and stops when the match index is `2`, i.e. on **`RLEN`**.
+
+**The category is not merely unused content — the code path is itself unfinished.** `RTRK` allocates a 28-byte node (type `9`) and stores two `uint32`s, but its token loop **stores nothing at all**: `RLSN` and `RLTX` are recognized and then discarded, with no payload read for either. A shipped format whose parser throws away everything between its opening and closing tags has not been finished. Combined with the corpus count below, that upgrades this section's earlier "may be leftover engine capability" from a guess to a well-supported reading.
+
+**Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
+
+| Tag group | Files |
+|---|---|
+| `AMCT` / `CTCH` / `CHCK` / `CHEN` / `CTEN` | 60 of 60 |
+| `CTCA` / `CAEN` / `CACK` | 60 of 60 |
+| `CTST` / `STCK` / `STEN` | 50 of 60 |
+| `CTFX` / `FXFK` / `FXEN` | **1** of 60 |
+| `CTRT` / `RTRK` / `RTEN` | **0** of 60 |
+
+**Correction to the "1:1" claim above**: this section states that "exactly 36 real `CALL_API 430` sites exist across the whole 297-script corpus, matching the 36 real `.ACM` files 1:1". Both numbers were measured on a smaller corpus. On the current one (456 `.ASB`, 217 unique; 60 `.ACM`) `tools/api_string_args.py 430` reports **57 sites across 22 scripts** — near-parity, but not the exact 1:1 the wording promises, and 40 of the 57 pass a runtime variable rather than a literal name, so an exact file↔site correspondence was never something this measurement could establish. The identification of `API[430]` as the load entry point rests on the path strings and the loader itself and is unaffected.
 
 ## SEQ — Sound Sequences (newly discovered 2026-07-22)
 

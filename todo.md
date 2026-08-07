@@ -9387,3 +9387,53 @@ sub-parser that does at least this as well.
 **Lesson: "dead code" is a claim about a call graph, and it needs saying which one.** Port or ROM
 are different graphs, and a note that does not say which invites the reader to assume the stronger
 statement.
+
+### (108) `Path_SearchPoints` ist der KI-Suchpunkt-Pool — Goal 1 `FindHero` komplett
+
+Zwei getrennt geparkte Punkte, ein Fund. `docs/formats.md` führte `FUN_8c0cf0b0`/`FUN_8c0cf10e` als
+„`Path_SearchPoints` variant handlers, **untraced**", und die Notizen zum Gegner-Goal-Dispatcher
+führten `case 1 = FindHero (FUN_8c064938)` als „rich, multi-subgoal handler … **not traced further,
+a good next target**". Es ist dieselbe Sache von beiden Enden.
+
+`Path_SearchPoints` ist **kein Pfad**, sondern die Menge der Orte, an denen ein Gegner nachsieht,
+wenn er den Spieler verloren hat. Das Modul sind vier Funktionen und drei Globals; der Verbraucher
+ist Goal 1. Vollständige Beschreibung inklusive Satzlayout in `docs/formats.md`, neuer Abschnitt
+„Runtime side of `Path_SearchPoints` — the AI search-point pool". Kurzfassung:
+
+* Satz `0x18` Bytes: `pos[3]`, `kind` (Bit 0 = benutzbar, Loader schreibt immer 1), `visited`,
+  `claimed`.
+* `FUN_8c0cf210(gegner)` liefert den **nächstgelegenen erreichbaren, unbeanspruchten** Punkt und
+  markiert ihn `claimed`. Erreichbarkeit ist echt: `FUN_8c01e5d2` gibt `-1` für „nicht erreichbar",
+  solche Punkte fallen raus statt nur schlecht bewertet zu werden.
+* `FindHero` läuft zweiphasig: erst **einmal** zur letzten bekannten Spielerposition (Torwächter
+  `gegner+0x4bd8`), danach dauerhaft Suchpunkt für Suchpunkt.
+* Findet keiner mehr einen Punkt, setzt `FUN_8c064938` das globale `DAT_8c14b0ec`; die
+  Gegner-Hauptschleife `FUN_8c0582f4` prüft das im nächsten Frame und ruft `FUN_8c0cf1b2`, das alle
+  Ansprüche löscht. Die Suche endet also nie durch Erschöpfung, sie **zykliert** — `claimed` ist
+  wechselseitiger Ausschluss zwischen Gegnern pro Runde, kein Verbrauch.
+
+**`-666.0f` ist das Sentinel für „Spielerposition unbekannt"**, in `_DAT_8c14b0d4`, mitten im
+Vektor bei `0x8c14b0d0`. Der Wert steht als initialisierte Konstante genau dort im Datensegment und
+an vier Stellen als Literal im Code — das ist der Grund, warum `FindHero` überhaupt einen
+Suchpunkt-Fallback braucht.
+
+### Wie es gefunden wurde, und was daran verallgemeinerbar ist
+
+Nicht über die AI, sondern über die **Debug-Menü-Strings**. Das Top-Level-Menü bei `0x8c134400` ist
+eine doppelpunktseparierte Liste von 16 Untermenüs; die Untermenüs selbst bauen ihre Einträge zur
+Laufzeit, also steht dort, wo eine Konstante wäre, ein `strcat`-Loop über eine echte Laufzeit-
+Registry. `RENDER PATHS MENU` (`0x8c135c76`) erwies sich beim Lesen dieses Loops als Enumeration von
+`DAT_8c24fa04` — der bereits dokumentierten globalen Pfad-Registry — mit Sichtbarkeitsflags in
+`0x8c14ad58`. Von dort war der Weg zum Loader `FUN_8c0c25a8` und zum `Path_SearchPoints`-Zweig kurz.
+
+**Merksatz: das Debug-Menü eines Spiels ist ein von den Entwicklern geschriebenes Inventar seiner
+Subsysteme.** Sechzehn Untermenüs, jedes mit einem Namen, der ein System benennt, das jemand für
+wichtig genug hielt, es zur Laufzeit umschaltbar zu machen — das ist eine bessere Prioritätenliste
+als jede, die ich mir selbst ausdenke. Ein Menüeintrag, der eine Registry aufzählt, führt außerdem
+direkt zu deren Basisadresse und Satzform, ohne dass man den Erzeuger finden muss.
+
+**Merksatz: bei Argument-Setup mit `mov.l Rn,@-r15` verschieben sich alle `@(disp,r15)`.**
+In `FUN_8c0cf210` wird das fünfte Argument vor den anderen auf den Stack gelegt; ich las die
+folgenden Offsets zunächst gegen den alten `r15` und bekam „`best_index` wird dereferenziert",
+also Unsinn. Das falsche Ergebnis war hier auffällig (Index als Zeiger), aber wenn zwei benachbarte
+Locals denselben Typ haben, ist es das nicht.

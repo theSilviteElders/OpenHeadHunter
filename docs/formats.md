@@ -296,10 +296,11 @@ loop:
     pairs match almost exactly between the two blocks (e.g. first record's position
     (25528.30, 15910.46, 711.32) and target (-0.0178, -0.1707, 1.4981) agree to 4+ significant
     figures in both blocks), just resampled at a different record count. 101/84 = 1.202, extremely
-    close to 30/25 = 1.2 -- i.e. this reads as an **NTSC 30fps take + a PAL 25fps take of the same
-    cutscene camera move**, consistent with this project's already-confirmed real 50Hz/60Hz
-    display-mode system (`5060HZ.ASB`, see `todo.md`'s "difficulty tier"/Options-menu correction) --
-    not confirmed via a direct code path to that system, but the numeric match is strong)
+    close to 30/25 = 1.2 -- i.e. this reads as an NTSC take + a PAL take of the same cutscene
+    camera move. **CONFIRMED and refined 2026-08-07: the rates are 60/50, not 30/25, and the
+    selection code path is now known -- see the "Region selection" subsection below.** The
+    "30fps/25fps" wording here is retained only to show what the ratio alone could and could not
+    settle: 101/84 is equally consistent with 60/50, and the corpus cannot tell the two apart)
   "EOF_"  (local_124==3): ends the whole file (confirmed at file offset 4468 in CAM_GAS_CUT11.AOA)
   else: fatal error "ERROR: In Camera Animation file..." -- a strict, validated format
 USRN / USRC / FIGG   trailing tags found AFTER EOF_ in the same file -- not in the 4-entry table
@@ -308,6 +309,31 @@ USRN / USRC / FIGG   trailing tags found AFTER EOF_ in the same file -- not in t
                       trailing USRN/USRC tags (developer username/computer name), not gameplay data,
                       not traced into any reader function this pass
 ```
+
+#### Region selection — the header `uint32` decoded, and the rates corrected (2026-08-07)
+
+The outer header's `uint32` at offset 4 was documented above as "meaning not established — possibly a byte length/offset". It is the **PAL skip distance**, and it has exactly one use in the whole engine. `FUN_8c037828`'s `AOA_` case reads it and then:
+
+```c
+if (DAT_8c149f5c == 0)                       /* 0 == 50 Hz */
+    FUN_8c0a25e4(file, header_u32, 1);       /* whence 1 == relative seek */
+```
+
+`FUN_8c0a25e4` with `whence == 1` is a relative seek over the engine's 100 KB sliding read window. So on a 50 Hz console the loader skips the first `CANI` block outright and parses the second; on 60 Hz it reads the first and the following `EOA_` terminates the loop. **Exactly one block ever reaches memory** — this is not an optimization but the selection mechanism itself, since the runtime record at `0x8c205618` (stride `0x10`: `count`@0, positions@4, rotations@8, cursor@0xc) is overwritten by each `CANI` tag.
+
+Verified byte-exact against the corpus: **in all 64 files, `8 + header_u32` lands precisely on the second `CANI` tag**, and every file has exactly 2 blocks with a length ratio between 1.2002 and 1.2143.
+
+**The flag's polarity is settled three independent ways**, which matters because everything above hangs on it:
+
+1. `FUN_8c04e7de` and `FUN_8c0cde44` both set `DAT_8c149f5c` from the Katana SDK's `syCblCheckBroadcast()`: return values `{0 NTSC, 2 PAL-M}` → `1`, `{1 PAL, 3 PAL-N}` → `0`. That grouping is exactly the 60 Hz / 50 Hz split of the four broadcast constants — PAL-M (Brazil) is 60 Hz and lands with NTSC, PAL-N (Argentina) is 50 Hz and lands with PAL. `FUN_8c15df68() == 0` (VGA) also forces `1`.
+2. The `.SEQ` sound-sequence ticker reloads its countdown as `duration × 5` when the same flag is `0` and `× 6` otherwise (see this document's SEQ section) — 50 ÷ 5 = 60 ÷ 6 = 10 steps/second.
+3. Here: `0` selects the *shorter* of the two takes, which is what a lower field rate needs.
+
+**The rates are 60/50, not 30/25.** The player `FUN_8c037afc` consumes exactly **one record per call** — no interpolation, no time parameter, just `cursor++` and an end check against `count - 1`. Its only caller is `FUN_8c036950` (the camera-mode driver, which short-circuits its entire normal logic when `DAT_8c1488d0 != -1`), whose caller `FUN_8c04dc12` is the once-per-frame body — a flat list of subsystem ticks ending in a frame-counter increment. One record per displayed frame. Across the corpus the two takes then agree on duration to within a single frame (worst case 20 ms): `301 @ 60 Hz = 5.017 s` against `250 @ 50 Hz = 5.000 s`, `691` against `575` = 11.5 s.
+
+Worth being precise about what proved what: the **corpus cannot distinguish 60/50 from 30/25** — the ratio is scale-invariant, and reading the same files as 30/25 gives matching durations too, just doubled. Only the code settles it. A "the numbers fit" argument that fits two hypotheses equally well has not chosen between them.
+
+**Port impact (fixed the same day)**: `src/cani_loader.c` divided the chosen block's key count by 30 or 25 to get the playback length, which would have run every cutscene camera move at exactly half speed. Now 60/50, and `cani_pick_block`/`cani_play_start`'s parameter is renamed `fps` → `hz` to match what it actually means. Latent rather than visible — nothing calls `cani_play_start()` yet.
 
 #### Corrections and additions (2026-07-25, from implementing the parser)
 

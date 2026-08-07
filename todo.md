@@ -11319,3 +11319,59 @@ Pausen — ihr einziger Inhalt ist die Dauer, und genau die machten die Einheit 
 mehr als eine Datei im Blick war.
 
 Nicht portiert: der Port hat kein Sequenzsystem.
+
+---
+
+## (133) Das CANI-Kopffeld ist die PAL-Sprungweite — und der Port lief jede Kamerafahrt halb so schnell
+
+**2026-08-07.** Direkt aus (132) hervorgegangen: dort wurde `DAT_8c151d7c` (= `DAT_8c149f5c`) als
+50/60-Hz-Flag geeicht. Diese Eichung macht anderswo einen Zweig lesbar, der vorher nur „irgendein
+Flag" war.
+
+Ausgangspunkt war eine Selbstmarkierung in `docs/formats.md`: `.AOA`-Kameradateien enthalten zwei
+`CANI`-Blöcke, 101 vs. 84 Datensätze, „liest sich als NTSC- und PAL-Fassung — **nicht über einen
+direkten Codepfad bestätigt**, aber die Zahlen passen".
+
+### Der Codepfad
+
+`FUN_8c037828`, Zweig für das äußere `AOA_`:
+
+```c
+if (DAT_8c149f5c == 0)                    /* 0 == 50 Hz */
+    FUN_8c0a25e4(file, header_u32, 1);    /* whence 1 == relatives Seek */
+```
+
+Das bislang unerklärte Kopf-`uint32` bei Offset 4 ist die **PAL-Sprungweite**. Bei 50 Hz wird der
+erste Block komplett übersprungen, bei 60 Hz gelesen und danach vom `EOA_` die Schleife beendet.
+**Es erreicht immer genau ein Block den Speicher** — keine Optimierung, sondern der Auswahl-
+mechanismus selbst, denn der Laufzeitsatz bei `0x8c205618` wird von jedem `CANI` überschrieben.
+
+Korpusprüfung: in **64/64 Dateien** trifft `8 + header_u32` exakt den zweiten `CANI`-Tag.
+
+### Die Polarität, dreifach
+
+1. `FUN_8c04e7de`/`FUN_8c0cde44` setzen das Flag aus `syCblCheckBroadcast()`: `{0 NTSC, 2 PAL-M}`
+   → 1, `{1 PAL, 3 PAL-N}` → 0. Das ist genau die 60-/50-Hz-Trennung der vier Katana-Konstanten —
+   PAL-M (Brasilien) ist 60 Hz und landet bei NTSC, PAL-N (Argentinien) ist 50 Hz und bei PAL.
+2. Der `.SEQ`-Ticker aus (132): Flag 0 → `×5`, sonst `×6`.
+3. Hier: Flag 0 wählt die *kürzere* Fassung.
+
+### 60/50, nicht 30/25 — und warum der Korpus das nicht entscheiden konnte
+
+`FUN_8c037afc` verbraucht **einen Datensatz pro Aufruf**, ohne Interpolation. Aufruferkette:
+`FUN_8c036950` (Kameratreiber, überspringt bei aktiver Fahrt seine gesamte normale Logik) ←
+`FUN_8c04dc12`, der Pro-Frame-Rumpf, der mit einem Framezähler endet. Also ein Datensatz pro Bild.
+
+Die Dauern stimmen dann bis auf **ein Bild**: `301 @ 60 Hz = 5,017 s` gegen `250 @ 50 Hz = 5,000 s`.
+
+> **Merksatz: eine Zahlenübereinstimmung, die zu zwei Hypothesen gleich gut passt, hat zwischen
+> ihnen nicht entschieden.** Das Verhältnis 1,2 ist skaleninvariant — bei 30/25 gelesen stimmen
+> dieselben Dauern genauso, nur verdoppelt. Ich habe die Kontrolle mit ausgerechnet, statt sie
+> wegzulassen. Entschieden hat allein der Code.
+
+### Portfehler
+
+`src/cani_loader.c` teilte die Datensatzzahl durch 30 bzw. 25 — **jede Kamerafahrt wäre halb so
+schnell gelaufen**. Korrigiert auf 60/50, Parameter `fps` → `hz` umbenannt, weil er nie eine
+Bildrate war, sondern die Bildwiederholfrequenz. Latent, nicht sichtbar: `cani_play_start()` hat
+bisher keinen Aufrufer.

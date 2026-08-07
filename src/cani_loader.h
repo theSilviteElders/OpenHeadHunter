@@ -76,10 +76,14 @@ int  cani_parse(const char *path, CaniPath *out);
 
 void cani_free(CaniPath *out);
 
-/* Pick the block matching a target frame rate. Real files store the same
- * camera move twice, resampled: a longer 30fps take and a shorter 25fps one
- * (NTSC/PAL). Returns a block index, or -1 if the path holds no blocks. */
-int  cani_pick_block(const CaniPath *p, int fps);
+/* Pick the block matching a display refresh rate. Real files store the same
+ * camera move twice: a longer 60 Hz take and a shorter 50 Hz one (NTSC/PAL),
+ * one record per displayed frame. `hz` is 60 or 50. Returns a block index,
+ * or -1 if the path holds no blocks.
+ *
+ * The DC makes this same choice at load time by seeking past the unwanted
+ * block; see the implementation comment and docs/formats.md's CANI section. */
+int  cani_pick_block(const CaniPath *p, int hz);
 
 /* Sample a block at normalized time `t` (0..1), linearly interpolating
  * between adjacent keys. Outputs are in ENGINE convention: `out_pos` is
@@ -104,12 +108,12 @@ void cani_key_to_engine(const CaniKey *k, float out_pos[3], float out_rot[3]);
  * caller must keep it alive until playback stops (`cani_play_stop()`, or the
  * path running out with `loop == 0`).
  *
- * `fps` selects which stored take to use (see cani_pick_block); pass 0 for
- * the 30fps default. `loop` restarts at the beginning instead of stopping.
+ * `hz` selects which stored take to use (see cani_pick_block); pass 0 for
+ * the 60 Hz default. `loop` restarts at the beginning instead of stopping.
  *
  * Switches the active camera to CAMERA_CINEMATIC and installs the per-frame
  * hook, so no main-loop change is needed. Returns 0 on success. */
-int  cani_play_start(const CaniPath *p, int fps, int loop);
+int  cani_play_start(const CaniPath *p, int hz, int loop);
 
 /* Stop playback and restore the camera type that was active before it
  * started. Safe to call when nothing is playing. */

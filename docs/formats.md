@@ -1242,15 +1242,53 @@ Everything above describes `assets/<scene>/LOCALE/<LANG>/SUBTITLE/<name>.TXT`. C
 |---|---|---|---|
 | `SubTitle\<name>.txt` | 335 | (built from the popped script argument) | `FUN_8c0e38a4`, `API[597]` |
 | `File_*.txt` + `DBF_*.txt` | 60 names | one 60-record table at `0x8c154720` | see below |
-| `Objective_*.txt` | 35 names | `0x8c14d7bc` | not read this pass |
+| `Objective_*.txt` | **31** names | `0x8c14d7bc` | `FUN_8c08608c`, already documented — see below |
 | `LicenceCaptions.txt` / `LicenceBriefings.txt` | 2 | `0x8c142574` / `0x8c14258c` | `FUN_8c1194a8` |
 | `Credits.txt` | 1 | `0x8c1386d8`, with its own lowercase `locale\` prefix | `FUN_8c071fd4` |
 
-**The `{...}` syntax is a colour directive.** Across the 467 non-subtitle files there are 1109 three-number brackets taking **exactly two distinct values**: `{255,255,255}` (627×) and `{160,200,240}` (482×) — white body text and a pale-blue heading/label colour. Every value is in 0..255. Two non-numeric single-token forms also occur: `{P}` (26×), always at the end of a paragraph immediately before a colour change, and `{R}` (22×), always doubled at the very start of a document before its title. Their exact effect is *not* claimed here — the numeric reading is what the corpus proves; `{P}`/`{R}` are described by position only, and the subtitle parser's integer-only bracket handling cannot be the code that consumes them.
+**The `{...}` syntax is a colour directive.** Across the 467 non-subtitle files there are 1109 three-number brackets taking **exactly two distinct values**: `{255,255,255}` (627×) and `{160,200,240}` (482×) — white body text and a pale-blue heading/label colour. Every value is in 0..255. Two non-numeric single-token forms also occur: `{P}` (26×) and `{R}` (22×). **Decoded from the real renderer the following day** — the consumer is not the subtitle parser at all but `FUN_8c0e8854`, the engine's rich-text/word-wrap renderer:
+
+```c
+if (*p == '{') {
+    if (!isdigit(p[1])) {
+        if (p[1] == 'P') {                       /* page break */
+            resume = i + (p[3] == '\r' ? 5 : 4); /* also swallows the newline after it */
+            return resume;                       /* renderer stops here */
+        }
+        if (p[1] == 'R') { force_break = 1; p += 3; }   /* hard line break */
+    } else {
+        colour = 0xff;                           /* alpha forced opaque */
+        for (k = 0; k < 3; k++) {                /* EXACTLY 3 groups of EXACTLY 3 digits */
+            colour = colour * 0x100 + (p[0]-'0')*100 + (p[1]-'0')*10 + (p[2]-'0');
+            p += 4;                              /* 3 digits + 1 separator */
+        }
+    }
+}
+```
+
+Three things this settles that the corpus alone could not:
+
+- **The colour parse is fixed-width.** Each component must be exactly three digits, so `{255,255,255}` parses and `{0,0,0}` would not — the loop advances by a hardcoded 4 bytes per component regardless of content. Every one of the 1109 real brackets is zero-padded to three digits, which is consistent, but it is the code that makes this a requirement rather than a habit.
+- **Alpha is hardcoded.** The accumulator starts at `0xff` and is shifted left three times, so the result is always `0xFFRRGGBB` — a document cannot request transparent text.
+- **`{R}` is a hard line break, not a paragraph or reset marker.** It sets the same `force_break` flag that a literal `\n` sets a few lines further down (`if (*p == '\n') force_break = 1;`), and the flag is consumed by the identical "start a new line" branch. So `{R}{R}` before a document title is simply two blank lines. **`{P}` is a page break**: the renderer returns the offset just past it, and the caller (`FUN_8c11c090`) resumes from there on the next page via `DAT_8c151e74`.
+
+**The database screen itself** (`FUN_8c11c090`) reads three fields out of each 20-byte record, relative to the record's filename pointer:
+
+| Offset | Field | Meaning |
+|---|---|---|
+| `+8` | `s16` | associated-asset index, `-1` = none. Only `DBF_Greywolf` (7) and `DBF_Ramirez` (8) set it |
+| `+10` | `u16` flags | bit 0 = section separator, bit 3 = the selection cursor (moved within the current group, bounded by the bit-0 records) |
+| `+12` | `u32` | the record's own index, `-1` on the last record |
+
+When the asset index is set, the engine both fetches that asset (`FUN_8c0c3c04`) **and shifts the body text's X origin from 250 to 340** — i.e. the two boss dossiers are the only ones that display a picture, and their text indents to make room for it. Body text is drawn with `Font_menu` into a 0x23a×0x160 box; the two column headings use `Font_EstileSmall`.
+
+**Font runtime record, corrected**: the renderer takes each word's width from a **stored 256-byte table at font+`0x202a`** and the line height from font+`0x212a`. That does not contradict this project's earlier finding that the *asset* carries no width metadata — the widths are pixel-sampled at load time by `FUN_8c0e79ba` and cached here — but the record is **`0x2130` bytes** (`FUN_8c0e79ba`'s own `memset`/`malloc`/`memcpy` all use that constant), not the "~0x2010" previously recorded, which was too small to contain either table.
 
 **The database-document table** at `0x8c154720` is 60 records of **stride 20**: `{const char *filename, u32 0, u16 0xffff, u16 group, u32 index, u32 0}`. The `index` field counts 0…59 and the last record carries `-1` as its terminator. Six records have a NULL filename and `group == 1` — they are **section separators**, and they fall exactly where the content groups do (indices 1, 24, 32, 37, 44, 57: the case files, Leila's help topics, the character dossiers, the faction dossiers, the weapon/equipment entries). The `0xffff` field is a not-yet-loaded handle sentinel in every record **except two**: `DBF_Greywolf.txt` carries `7` and `DBF_Ramirez.txt` carries `8` — the game's two named bosses, and the only two dossiers tied to something else by id. There is **no 4-aligned literal anywhere in the image pointing at `0x8c154720`**, so the consumer reaches it by offset from a neighbouring base — the same access pattern that hid the `.SEQ` ticker (see the SEQ section).
 
 **`LicenceCaptions.txt` / `LicenceBriefings.txt` are fixed 16-line files.** `FUN_8c1194a8` reads exactly 16 newline-terminated lines from each into two 16-pointer arrays, and it NUL-overwrites the byte *before* the `\n` — so the format **requires CRLF**, and a bare-LF file would silently lose each line's last character. Every shipped file is CRLF. The 16 captions are 4 licence grades × 4 test types (`C.1 Motorcycle control test` … `AAA.4 Combat technique test`), which matches the licence-progression system documented in `todo.md`.
+
+**`Objective_*.txt` was already ground-truthed** — `todo.md`'s 2026-07-16/23 entries on the pause menu's STAT tab cover it: the 31 names are the game's canonical story/mission order, and `FUN_8c08608c` lazily loads slot `i`'s text on first display into the record's `+4` field, reading up to `0x2000` bytes through the fixed scratch buffer `DAT_8c14b750` before copying to a right-sized allocation. So an objective text file over 8 KB would be silently truncated. *(This row said "35 names, not read this pass" when first written on 2026-08-07 — both halves were wrong: it is 31, and it was already documented. The count came from eyeballing a `strings` dump instead of walking the table.)*
 
 **A fifth language is wired but only partly shipped.** The language table at `0x8c152474` has five entries — `Locale\English\`, `German\`, `French\`, `Spanish\`, **`Italian\`** — indexed by `DAT_8c152470`. English/German/French/Spanish each have 177 files across 37 archives; **Italian has 93 files across 3**. So selecting index 4 is fully reachable in code but would miss localized content in 34 of 37 archives. Consistent with that, `HIGHPOLY/LOCALE/ITALIAN/LICENCEBRIEFINGS.TXT` has **25 lines** where the loader reads exactly 16 — the only shipped file of its kind that does not fit its own reader.
 

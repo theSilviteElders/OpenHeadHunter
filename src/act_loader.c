@@ -105,7 +105,7 @@ int act_load(ActTree *tree, const uint8_t *data, size_t size)
             n->is_leaf   = 1;
             n->flag_a    = read_u8(data, &offset, total);
             n->flag_b    = read_u8(data, &offset, total);
-            n->material_id = read_u16(data, &offset, total);
+            n->surface_mask = read_u16(data, &offset, total);
             n->zone_id   = read_u8(data, &offset, total);
             uint8_t item_count = read_u8(data, &offset, total);
             n->poly_count = item_count;

@@ -9676,3 +9676,65 @@ ist nicht die Sorgfalt, sondern die Richtung: erst Belege, dann Vorhersage.**
 Keine dieser acht Kategorien steht als Name im ROM. Was sie benennt, ist die Kombination aus „welche
 Konstante schiebt der Aufrufer in die Maske" und „was ist dieser Aufrufer bereits" — eine Ernte aus
 lauter schon geleisteter Arbeit, eingesammelt mit einem 20-Zeilen-Skript über das Dekompilat.
+
+### (113) Fünf `.ACT`-Bäume, nicht drei — und das Triggersystem hat sechs Events, nicht drei
+
+Eintrag (22) dokumentierte drei Kollisionsebenen (`_col`/`_dec`/`_cam`). Es sind fünf: zwei weitere
+werden aus einem anderen Verzeichnis geladen, und das Debug-Menü benennt alle Sorten —
+`Render Triggers`, `Render AI Triggers`, `Render Map Triggers` (`TRIGGER MENU`, `0x8c135304`).
+
+| API | Präfix | Handle | Auf der Disc | Skriptargumente |
+|---|---|---|---|---|
+| 218 | `Collisions\` | `DAT_8c148cb8` | `COLLISIONS/*_COL.ACT` | `"<Level>_col"` |
+| 220 | `Collisions\` | `DAT_8c148ce0` | `COLLISIONS/*_DEC.ACT` | `"<Level>_dec"` |
+| 221 | `Collisions\` | `DAT_8c148ce4` | `COLLISIONS/*_CAM.ACT` | `"<Level>_cam"` |
+| **226** | `Triggers\` | `DAT_8c148cbc` | `TRIGGERS/*.ACT` (73 Dateien) | 83 Stellen, Namen ohne Suffix |
+| **464** | `Triggers\` | `DAT_8c148ce8` | `TRIGGERS/*_AI.ACT` (37 Dateien) | 38 Stellen, **jeder aufgelöste Name endet auf `_AI`** |
+
+Gefunden wurde das Paar über die Pfadpräfixe: `Collisions\` steht dreimal im ROM, `Triggers\`
+**zweimal** — ein Literal pro Lader. Beide Triggerlader übergeben `FUN_8c043124` als dritten
+Parameter `1`, die Kollisionslader `0`. Die Karten-Bäume unter `MAPS/*.ACT` sind ein *Array*,
+`(&DAT_8c148cc0)[DAT_8c14d790]`, über API[295]/API[565].
+
+### `FUN_8c04ec14` ist das ganze Triggersystem — inklusive einer Hälfte, die der Port nicht hat
+
+Einmal pro Frame aus `FUN_8c04efe0`. Alle Events gehen über `FUN_8c0dc278(script, event, a0, a1)` an
+jedes Skript im globalen Broadcast-Array `DAT_8c295eac`.
+
+| Event | Auslöser | arg0 | arg1 |
+|---|---|---|---|
+| `9` | Spielerzone im **Trigger**-Baum ≠ 0 — **jeden Frame** | Zonen-ID | 0 |
+| `10` | Spielerzone hat sich von ≠ 0 weg geändert | *alte* Zonen-ID | 0 |
+| `0x17` (23) | Spielerzone im **AI-Trigger**-Baum ≠ 0, jeden Frame, gated auf `DAT_8c14b498 & 0x20` | Zonen-ID | 0 |
+| `0x1a` (26) | **ein Gegner** ist in einer Zone ≠ 0 — jeden Frame, pro Gegner | Zonen-ID | Gegnersatz |
+| `0x1b` (27) | ein Gegner hat seine Zone verlassen | *alte* Zonen-ID | 0 |
+| `0x23` (35) | Zone des aktiven **Karten**-Baums hat gewechselt | Zonen-ID | 0 — an Broadcast-Ziel `-4` |
+
+Die Gegnerhälfte läuft über alle `DAT_8c14b0cc` Slots des `0x4d3c`-Arrays bei `DAT_8c14b0bc`,
+klassifiziert die Position jedes lebenden Gegners (`gegner+0x5c`) gegen **denselben** Baum wie den
+Spieler und merkt sich die vorige Zone pro Slot in einem Parallelarray bei `_DAT_8c23054c`.
+
+**Zwei Korrekturen an früheren Einträgen dieser Datei:**
+
+* „queries **two separate grids**" — es sind drei Bäume plus das Kartenarray.
+* Der Baum von API[226] hieß hier „ambience zone grid … likely reverb/music zones". Das war eine
+  Vermutung des Ports. Die Dateien liegen in `TRIGGERS/`, das ROM-Präfix ist `Triggers\`, und die
+  Entwickler nennen sie im eigenen Menü `Render Triggers`. Die Symbole in `asb_api.c` bleiben
+  unverändert (sie liegen teils in fremdem WIP), der Kommentar ist korrigiert.
+
+**Nicht portiert: `0x1a`/`0x1b`.** Der Port verschickt 9/10/0x17, hat aber überhaupt keinen
+Gegner-Durchlauf — ein Skript, das auf „ein Gegner betritt Zone N" reagiert, feuert nie. Nicht
+implementiert, weil der Port keine Gegnerliste in dieser Form führt; als Lücke notiert, nicht
+geraten.
+
+### Methodisch
+
+**Merksatz: ein Pfadpräfix im ROM ist ein Zähler für Lader.** `Collisions\` dreimal, `Triggers\`
+zweimal — bevor irgendeine Funktion gelesen war, stand damit fest, dass es fünf Lader gibt und wie
+sie sich gruppieren. Ein Präfix wird pro Übersetzungseinheit einmal interniert; die Vielfachheit ist
+also eine Aussage über die Zahl der Aufrufstellen, nicht über den Zufall.
+
+**Merksatz: „two grids" in einer eigenen Notiz ist eine Zählung, und Zählungen kann man nachprüfen.**
+Der Fehler stand seit Monaten da; aufgefallen ist er, weil ich diesmal die Funktion vollständig
+gelesen habe statt nur den Teil, der zur gesuchten Frage gehörte. Der übersehene Teil war die Hälfte
+des Systems.

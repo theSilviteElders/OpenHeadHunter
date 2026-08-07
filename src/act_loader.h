@@ -43,10 +43,12 @@ typedef struct {
                           // 0 of 239684 real leaves, so it is effectively a nibble), bits 6..15 =
                           // collision category mask. Queries intersect:
                           //   (surface_mask & query_mask & 0xffc0) != 0
-                          // Category names come from the developers' own COLLISION OPTIONS MENU:
-                          // Hero, Enemies, Sound, Shot, Visibility, Decal, Camera, Ground.
-                          // Confirmed bits: 0x2000 gates decal placement, 0x1000 the impact
-                          // response, 0x4000 the flagged-geometry event broadcast.
+                          // Categories (names from the developers' COLLISION OPTIONS MENU, bits
+                          // assigned from each raycast site's own query mask):
+                          //   0x0040 Sound   0x0100 Hero     0x0400 Visibility  0x1000 Shot
+                          //   0x0080 Camera  0x0200 Enemies  0x0800 Ground(*)   0x2000 Decal
+                          // (*) Ground is by elimination, no direct call site.
+                          // Bits 14/15 are outside the menu's list and unexplained.
                           // See docs/formats.md, "The leaf surface_mask".
     int      poly_start;  // index into ActTree.polys
     uint8_t  poly_count;

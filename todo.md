@@ -9611,3 +9611,68 @@ ein „meistens" wäre keins gewesen.
 Kategorien gibt und wie sie heißen — welches Bit welche ist, muss weiter aus dem Code kommen. Die
 Versuchung, die Menü-Reihenfolge einfach auf Bit 6..13 zu legen, war groß; ein Gegentest über die
 `_cam`-/`_dec`-Ebenen passte auf keine der beiden Reihenfolgen, also bleibt es offen.
+
+### (112) Alle acht Kollisionskategorien zugeordnet — und damit ist `_dec` benannt
+
+(111) fand die Maske, ließ aber offen, welches Bit welche Kategorie ist, und notierte ausdrücklich,
+dass die Menü-Reihenfolge nicht als Zuordnung taugt. Die Zuordnung kommt aus den **Abfragemasken**:
+jede Raycast-Stelle legt ihre Maske wenige Befehle vor dem Aufruf fest, und die Aufrufer sind
+größtenteils schon identifizierte Arbeit.
+
+| Bit | Maske | Kategorie | Beleg |
+|---|---|---|---|
+| 6 | `0x40` | **Sound** | `FUN_8c0d5c20` im Positionsaudio-Emitterpool `0x8c2c1928` (Abstand + Verdeckungsstrahl + Radius); dazu `FUN_8c05cbbe`/`FUN_8c05cd38` — ein Gegner fragt, ob er etwas *hören* kann |
+| 7 | `0x80` | **Camera** | in **allen 81 `_cam`-Dateien auf 100 %** der Blätter, Minimum 1.00 — kein anderes Bit ist in irgendeiner Ebene universell |
+| 8 | `0x100` | **Hero** | `FUN_8c1114dc` (Spieler-Controller-Bereich) gegen `_col` |
+| 9 | `0x200` | **Enemies** | `FUN_8c01e384` gegen `_col`, gerufen aus `FUN_8c059384` im Gegner-Manager |
+| 10 | `0x400` | **Visibility** | sechs Sichtprüfungen der Gegner gegen `_dec` |
+| 11 | `0x800` | **Ground** | **durch Ausschluss** — letztes Bit, letzter Name, keine Fundstelle |
+| 12 | `0x1000` | **Shot** | acht Stellen, alle Projektil: Waffenfeuer `FUN_8c10ee2c`, Explosionsschaden `FUN_8c06f978`/`FUN_8c06fb7c` |
+| 13 | `0x2000` | **Decal** | `FUN_8c0d8410` setzt nur damit ein Einschussloch; `FUN_8c10ee2c` fragt `0x3000` = Shot\|Decal in einem |
+
+Bits 14/15 stehen nicht in der Menüliste und sind auf nur 444/391 Blättern gesetzt — ungeklärt.
+
+### Die Vorhersage, die es entschieden hat
+
+Die drei Ebenen werden mit **disjunkten** Maskenmengen abgefragt: `_col` nur mit
+`0x40`/`0x100`/`0x200`, `_dec` nur mit `0x400`/`0x1000`/`0x3000`, nie gemischt. Wenn die Zuordnung
+stimmt, muss jede Ebene genau die Bits tragen, nach denen sie gefragt wird. Median-Anteil pro Datei:
+
+| Bit | Kategorie | `_col` | `_dec` | `_cam` |
+|---|---|---|---|---|
+| 7 | Camera | 0.79 | 0.40 | **1.00** |
+| 8 | Hero | **1.00** | 0.55 | 0.82 |
+| 9 | Enemies | **0.99** | 0.54 | 0.77 |
+| 10 | Visibility | 0.44 | **0.83** | 0.25 |
+| 12 | Shot | 0.62 | **0.95** | 0.34 |
+| 13 | Decal | 0.28 | **0.94** | 0.22 |
+
+Jede Zeile trifft zu.
+
+### Damit ist `_dec` benannt — die Notiz forderte genau das
+
+Eintrag (22) ließ `_dec` **bewusst unbenannt**: „Naming it needs a traced consumer" — und begründete
+die Zurückhaltung damit, dass am selben Tag zweimal eine hübsche Korrelation zur Schlussfolgerung
+befördert worden war. Der geforderte Beleg liegt jetzt vor, mehrfach: `_dec` ist der
+**Sicht-/Schuss-/Decal-Flächenbaum** — die feine, renderteue Geometrie, gegen die ein Strahl testet,
+im Gegensatz zu `_col`s grober Bewegungshülle.
+
+Vier unabhängige Achsen, keine aus einer anderen abgeleitet:
+
+1. Die Abfragemasken gegen `DAT_8c148ce0` sind ausschließlich Visibility/Shot/Decal.
+2. Die Blätter der `_dec`-Dateien tragen genau diese drei Bits mit Median 0.83/0.95/0.94.
+3. `_dec` hat im Median das **1.49-fache** der Polygonzahl von `_col` (bis zum 10.6-fachen).
+4. Die 14 Level ohne `_dec` sind exakt die reinen Motorradlevel — kein Schießen, keine Sichtkegel,
+   keine Einschusslöcher.
+
+**Merksatz: eine Zuordnung, die man aus Belegen gewinnt, kann man an unabhängigen Daten
+vorhersagen — eine geratene nicht.** Der Ebenen-Kreuztest oben war die eigentliche Prüfung: er hätte
+scheitern können und tat es nicht. In (111) hatte ich versucht, die Menü-Reihenfolge direkt auf die
+Bits zu legen, und der Test schlug fehl — richtigerweise, denn die Reihenfolge stimmt nicht. Derselbe
+Test, auf die belegte Zuordnung angewandt, geht durch. **Der Unterschied zwischen den beiden Runden
+ist nicht die Sorgfalt, sondern die Richtung: erst Belege, dann Vorhersage.**
+
+**Merksatz: die Argumentkonstante am Aufrufort ist oft aussagekräftiger als die Funktion selbst.**
+Keine dieser acht Kategorien steht als Name im ROM. Was sie benennt, ist die Kombination aus „welche
+Konstante schiebt der Aufrufer in die Maske" und „was ist dieser Aufrufer bereits" — eine Ernte aus
+lauter schon geleisteter Arbeit, eingesammelt mit einem 20-Zeilen-Skript über das Dekompilat.

@@ -37,6 +37,14 @@ typedef struct {
     int16_t  right_child;
     float    plane[4];    // Nx, Ny, Nz, D
     // leaf-node fields
+    // flag_a/flag_b: still unnamed, but measured over all 239684 real leaves (2026-08-07).
+    //   flag_a is 1 on 239288 of them and 0 on 396 — effectively a constant. The zeros are
+    //     scattered over many _dec/_cam files, are NOT the 391 bit-15 leaves (overlap is exactly
+    //     0, which is also what chance predicts at these counts — the near-equal totals 396 vs
+    //     391 are a coincidence, checked rather than assumed), and never coincide with flag_b==1.
+    //   flag_b is 1 on 6807. Present in all three geometry layers (_col 3.9%, _dec 2.6%,
+    //     _cam 2.6%) and in ZERO trigger-tree leaves. Strongly material-dependent: 31.4% of
+    //     material-11 leaves carry it versus 0.4% of material-2 leaves.
     uint8_t  flag_a, flag_b;
     uint8_t  zone_id;     // per-leaf zone id, see act_classify_point
     uint16_t surface_mask;// NOT an id: bits 0..5 = material index (& 0x3f; bits 4/5 are set in
@@ -51,8 +59,17 @@ typedef struct {
                           // 0x4000 is not a category but a callback flag: set in BOTH the query
                           // and the surface mask, a hit dispatches script event 0x12 to the hit
                           // object's own script list, with the material index as arg1.
-                          // Material 6 = Wood, 7 = Metal (named from DECOY.ASB's impact sounds);
-                          // 0x8000 is still unexplained.
+                          // Material 6 = Wood, 7 = Metal (named from DECOY.ASB's impact sounds).
+                          // 0x8000 is INERT, measured 2026-08-07: it is set on 391 of 239684 real
+                          // leaves, and on every single one of those another category bit (6..14)
+                          // is set too — 0 exceptions. Since a query is the intersection
+                          // (surface & query & 0xffc0), masking bit 15 off can therefore never
+                          // change any outcome. 388 of the 391 sit in the two mall-basement _dec
+                          // trees and are all material 6; the other 3 are in BEACHAREA. Do not
+                          // confuse it with FUN_8c046e96's `param_4 & 0x8000`, which is a flag on
+                          // that function's MODE argument (it does `param_4 & 0xffff7fff` to get
+                          // the mode 1/2/3, and bit 15 picks FUN_8c1166ac over FUN_8c11658c) — a
+                          // different word entirely, nothing to do with a surface.
                           // See docs/formats.md, "The leaf surface_mask".
     int      poly_start;  // index into ActTree.polys
     uint8_t  poly_count;

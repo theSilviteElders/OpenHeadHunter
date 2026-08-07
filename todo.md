@@ -9810,3 +9810,63 @@ einer Priorität.
 Die Frage war „gibt es Handler für 0x1a?". Dieselbe Schleife über dieselben 456 Dateien liefert die
 vollständige Tabelle oben, inklusive der Obergrenze `0x23` und der fünf ungenutzten IDs — Fakten,
 die vorher nirgends standen und die jede spätere Event-Untersuchung eingrenzen.
+
+### (115) Bit 14 ist kein Kategoriebit, sondern ein Rückruf — und zwei Materialien haben Namen
+
+Die zwei Auffälligkeiten aus (114) — `0x12` mit 140 Handlern in nur 5 verschiedenen Skripten,
+`0x1f` in nur 2 — waren keine Messfehler, sondern der Zugang.
+
+**`0x1f`** haben genau `DSO_GRENADE.ASB` und `DSO_MINE.ASB`, sonst niemand: ein
+sprengstoffspezifisches Event.
+
+**`0x12`** haben `DECOY.ASB` und `DSO_GRENADE.ASB` (je in 68 Leveln), dazu `DSO_XMUSTCAN`,
+`DSO_BOX_01`, `SXX_LAB_ELEVATOR` — also geworfene Objekte. Damit ist `surface_mask` Bit 14 erklärt,
+das (112) ausdrücklich offengelassen hatte:
+
+**Bit 14 (`0x4000`) ist keine der acht Kategorien, sondern eine Rückruf-Flagge.**
+`FUN_8c116800`/`FUN_8c116980` verlangen sie in **beiden** Masken — Abfrage *und* getroffene Fläche —
+und verschicken dann Event `0x12` **nicht** über das globale Broadcast-Array, sondern an die
+Skriptliste des **getroffenen Objekts** (`obj+0x18c`, Anzahl `obj+0x1e0` — das per-Objekt-Array aus
+`Script.h`s `MAX_SCRIPTS`). `arg0` ist das Objekt, `arg1` sein Materialindex. 444 Blätter im ganzen
+Korpus tragen das Bit — die richtige Größenordnung für eine Handvoll skriptbarer Flächen pro Level.
+
+Bit 15 (`0x8000`, 391 Blätter) bleibt ungeklärt.
+
+### Material 6 = Wood, 7 = Metal — aus echten Skriptdaten
+
+`DECOY.ASB` löst beim Init drei Klänge auf — `Weapons\ShellWood` → Slot 68,
+`Weapons\ShellConcrete` → 72, `Weapons\ShellMetal` → 76 — und sein `0x12`-Handler wählt allein nach
+dem Material:
+
+```
+if (speed(arg0) > 5.5) {
+    if      (arg1 == 6)  Slot 68   /* ShellWood     */
+    else if (arg1 == 7)  Slot 76   /* ShellMetal    */
+    else                 Slot 72   /* ShellConcrete */
+}
+```
+
+`DSO_GRENADE.ASB` prüft dieselben zwei Werte. Von der anderen Seite bestätigt: der Decal-Wähler in
+`FUN_8c0d8410` gibt 7 und 11 dasselbe Decal (Metall und eine Metallvariante), während 6 ein eigenes
+bekommt. Material 2 ist der zweithäufigste Wert im Korpus (69 255 Blätter, knapp hinter 0 mit
+69 095) und teilt sein Decal mit 12 — passt auf Concrete, nicht bestätigt.
+
+**Damit ist die Kette durchgehend belegt:** `.ACT`-Blatt `surface_mask` Bits 0..3 → `arg1` von Event
+`0x12` → der materialabhängige Aufprallklang, den das Skript spielt. Drei Befunde aus drei Runden,
+die sich erst zusammen als eine Mechanik lesen.
+
+### Das ASB-Korpus ist halb so groß, wie es aussieht
+
+Nebenbefund mit Folgen für jede Zählung in dieser Datei: **456 `.ASB`-Dateien, aber nur 217
+inhaltlich verschiedene Skripte.** `DECOY.ASB`, `DSO_GRENADE.ASB` und `DSO_MINE.ASB` liegen je
+68-mal auf der Disc, byte-identisch, einmal pro Level, das sie braucht.
+
+**Merksatz: „N Skripte" braucht die Angabe, ob N Dateien oder N Inhalte gemeint sind.** Die Tabelle
+in (114) hat beide Spalten, weil ich beim Nachrechnen zuerst über genau diese Doppeldeutigkeit
+gestolpert bin (Basisnamen statt Pfade gezählt und kurz für einen Parserfehler gehalten). Bei einem
+Korpus, dessen Duplikatsfaktor 2,1 ist, verschiebt die Verwechslung jede Häufigkeitsaussage.
+
+**Merksatz: eine Auffälligkeit im Zahlenbild ist ein Fundort, kein Fehler.** „140 Handler in 5
+Skripten" sah nach einem Messproblem aus. Es war die Signatur eines Systems: wenige, überall
+ausgelieferte Objektskripte. Wer die Zeile als Ausreißer wegerklärt hätte, hätte Bit 14 nicht
+gefunden.

@@ -439,9 +439,41 @@ work — that is what names the bits:
 | 12 | `0x1000` | **Shot** | eight sites, all projectile: weapon fire `FUN_8c10ee2c` (the confirmed fire-button path) and both blast-damage probes `FUN_8c06f978`/`FUN_8c06fb7c`. |
 | 13 | `0x2000` | **Decal** | `FUN_8c0d8410` (projectile impact) only spawns a bullet hole when it is set, and picks the decal type from `surface_mask & 0xf` (material 2/12 → `_DAT_8c2ce9a4`, 9 → `_DAT_8c2ce99c`, 7/11 → `_DAT_8c2ce9a0`, 6 → `_DAT_8c2ce9a8`, 8 → `_DAT_8c2ce9ac`, else no decal). `FUN_8c10ee2c`'s second query asks for `0x3000` = Shot|Decal in one go. |
 
-Bits 14 and 15 are **not** in the menu's list and are set on only 444 / 391 leaves corpus-wide —
-unexplained. `0x4000` gates the flagged-geometry event-`0x12` broadcast in
-`FUN_8c116800`/`FUN_8c116980`, which is a use but not a name.
+**Bit 14 (`0x4000`) = "notify my scripts when something hits me".** It is not one of the menu's eight
+categories, it is a callback flag, and it is set on only 444 leaves corpus-wide — the right order of
+magnitude for a handful of scriptable surfaces per level. `FUN_8c116800`/`FUN_8c116980` require it in
+**both** the query mask and the hit surface's mask, and then dispatch script event `0x12` — not to
+the global broadcast array, but to the script list attached to the **hit object** (`obj + 0x18c`,
+count `obj + 0x1e0`, the per-object `MAX_SCRIPTS` array from `Script.h`). `arg0` is the hit object,
+`arg1` is the surface's own material index (0 when the object has no material record).
+
+Bit 15 (`0x8000`, 391 leaves) is still unexplained.
+
+#### The material index, partly named
+
+The low nibble reaches script code as event `0x12`'s `arg1`, and two real scripts switch on it.
+`DECOY.ASB` (the thrown decoy, shipped into 68 level directories) resolves three sounds at init —
+`Weapons\ShellWood` → slot 68, `Weapons\ShellConcrete` → 72, `Weapons\ShellMetal` → 76 — and its
+`0x12` handler picks between them purely by material:
+
+```
+if (speed(arg0) > 5.5) {
+    if      (arg1 == 6)  play slot 68   /* ShellWood     */
+    else if (arg1 == 7)  play slot 76   /* ShellMetal    */
+    else                 play slot 72   /* ShellConcrete */
+}
+```
+
+So **material 6 = Wood, material 7 = Metal**, and Concrete is the catch-all. `DSO_GRENADE.ASB` tests
+the same two values. This is corroborated from a second direction by the bullet-decal selector in
+`FUN_8c0d8410`, which gives 7 and 11 the same decal (a metal and a metal variant) while 6 gets its
+own. Material 2 is the second most common value in the whole corpus (69 255 leaves, just behind 0's
+69 095) and shares its decal with 12 — consistent with Concrete, not confirmed. The menu lists five
+materials (`No Material`, `Concrete`, `Wood`, `Metal`, `Glass`); as with the category bits, the menu
+order is **not** the enum order.
+
+This closes the chain end to end: `.ACT` leaf `surface_mask` bits 0..3 → event `0x12` `arg1` → the
+per-material impact sound the script plays.
 
 #### There are FIVE `.ACT` trees per level, not three
 

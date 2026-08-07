@@ -420,16 +420,52 @@ mode both blast-damage line-of-sight probes use (`FUN_8c06f978`, `FUN_8c06fb7c`)
 Eight commonly-used bits is exactly the number of **collision categories the developers' own debug
 menu lists** (`COLLISION OPTIONS MENU`, `0x8c13595d`): `Hero`, `Enemies`, `Sound`, `Shot`,
 `Visibility`, `Decal`, `Camera`, `Ground` (plus a `Mute Sound` row that is a global, not a
-category). The per-bit assignment is **not** settled; two bits have direct evidence:
+category).
 
-* **`0x2000` gates decal placement.** `FUN_8c0d8410` (projectile impact) only spawns a bullet-hole
-  decal when `surface_mask & 0x2000`, and picks the decal type from `surface_mask & 0xf`
-  (material 2/12 → `_DAT_8c2ce9a4`, 9 → `_DAT_8c2ce99c`, 7/11 → `_DAT_8c2ce9a0`, 6 →
-  `_DAT_8c2ce9a8`, 8 → `_DAT_8c2ce9ac`, anything else → no decal). Matches the menu's `Decal`.
-* **`0x100`** is the mask blast line-of-sight forces (above) — one of `Shot`/`Visibility`, not
-  distinguished.
-* `0x1000` gates the damage/impact-response branch in the same function; `0x4000` gates the
-  flagged-geometry event-`0x12` broadcast in `FUN_8c116800`/`FUN_8c116980`.
+#### The eight category bits, assigned
+
+Every raycast site fixes its query mask a few instructions before the call. Collecting all of them
+across the decompiled corpus gives one constant per caller, and the callers are already identified
+work — that is what names the bits:
+
+| bit | mask | category | evidence |
+|---|---|---|---|
+| 6 | `0x40` | **Sound** | `FUN_8c0d5c20`, inside the 0x5c-stride positional-audio emitter pool at `0x8c2c1928` (the pool `FUN_8c0d5de8` plays from): distance + occlusion raycast + radius compare. Also `FUN_8c05cbbe`/`FUN_8c05cd38`, i.e. an enemy asking whether it can *hear* something. |
+| 7 | `0x80` | **Camera** | set on **100 % of the leaves in all 81 `_cam` files**, minimum 1.00 — no other bit is universal in any layer. |
+| 8 | `0x100` | **Hero** | `FUN_8c1114dc` (player-controller range) queries `_col` with it. Also what raycast mode 5 falls back to for blast line-of-sight. |
+| 9 | `0x200` | **Enemies** | `FUN_8c01e384` queries `_col` with it and is called from `FUN_8c059384`, in the enemy-manager module. |
+| 10 | `0x400` | **Visibility** | six enemy sight checks against `_dec` (`FUN_8c019598`, `8c01bce0`, `8c01dfe8`, `8c01f6b8`, `8c07ba44`, `8c0b4d9c`). |
+| 11 | `0x800` | **Ground** | **by elimination** — the only unclaimed bit and the only unclaimed name. No direct call site found. |
+| 12 | `0x1000` | **Shot** | eight sites, all projectile: weapon fire `FUN_8c10ee2c` (the confirmed fire-button path) and both blast-damage probes `FUN_8c06f978`/`FUN_8c06fb7c`. |
+| 13 | `0x2000` | **Decal** | `FUN_8c0d8410` (projectile impact) only spawns a bullet hole when it is set, and picks the decal type from `surface_mask & 0xf` (material 2/12 → `_DAT_8c2ce9a4`, 9 → `_DAT_8c2ce99c`, 7/11 → `_DAT_8c2ce9a0`, 6 → `_DAT_8c2ce9a8`, 8 → `_DAT_8c2ce9ac`, else no decal). `FUN_8c10ee2c`'s second query asks for `0x3000` = Shot|Decal in one go. |
+
+Bits 14 and 15 are **not** in the menu's list and are set on only 444 / 391 leaves corpus-wide —
+unexplained. `0x4000` gates the flagged-geometry event-`0x12` broadcast in
+`FUN_8c116800`/`FUN_8c116980`, which is a use but not a name.
+
+#### Cross-check: the assignment predicts each layer's contents
+
+The three `.ACT` layers are queried by disjoint mask sets — `_col` only ever with `0x40`/`0x100`/
+`0x200`, `_dec` only ever with `0x400`/`0x1000`/`0x3000`, never mixed. If the bits above are right,
+each layer's leaves should carry the bits its own queries ask for. Median share per file:
+
+| bit | category | `_col` | `_dec` | `_cam` |
+|---|---|---|---|---|
+| 7 | Camera | 0.79 | 0.40 | **1.00** (min 1.00) |
+| 8 | Hero | **1.00** | 0.55 | 0.82 |
+| 9 | Enemies | **0.99** | 0.54 | 0.77 |
+| 10 | Visibility | 0.44 | **0.83** | 0.25 |
+| 12 | Shot | 0.62 | **0.95** | 0.34 |
+| 13 | Decal | 0.28 | **0.94** | 0.22 |
+
+The prediction holds on every row. **This also names `_dec`**, which
+`todo.md` entry 22 deliberately left unnamed for want of a traced consumer: it is the
+**visibility / shot / decal surface tree** — the fine, render-accurate geometry a ray tests against —
+as opposed to `_col`'s coarse character-movement hull. Three further facts agree without being
+derived from this one: `_dec` has 1.49× `_col`'s polygon count at the median (up to 10.6×), its
+handle `DAT_8c148ce0` is the tree 16 of 22 raycast sites use, and the 14 levels that load no `_dec`
+at all are exactly the pure bike-riding levels — the ones with no shooting, no enemy sight cones and
+no bullet holes.
 
 Open question, deliberately left as a question: `flag_a` is `1` on all but a handful of leaves
 per level (a few dozen across a whole corpus) and `flag_b` is set on 0–10 % of leaves depending on

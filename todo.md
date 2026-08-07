@@ -10837,3 +10837,74 @@ notiert, nicht ausgeführt.
 ein unbekanntes Subsystem gehofft und ein bekanntes mit ungelesenem Inneren bekommen. Das ist der
 häufigere Fall und der nützlichere Maßstab: **die Lücke war nie „was gibt es hier", sondern „was
 davon steht als Text da".**
+
+### (128) `surface_mask` Bit 15 geschlossen — nicht benannt, sondern als wirkungslos bewiesen
+
+(111)/(112) ließen Bit 15 (`0x8000`, 391 Blätter) offen. Es bekommt keinen Namen, weil es keinen
+verdient: **es kann kein Abfrageergebnis beeinflussen.**
+
+#### Der Beweis
+
+Über alle 564 `.ACT`-Dateien und 239 684 Blätter gemessen:
+
+```
+Bit 15 gesetzt                                     391
+davon OHNE jedes andere Kategoriebit (6..14)         0
+```
+
+Null Ausnahmen. Die Abfrage ist die Schnittmenge `(surface & query & 0xffc0) != 0`; wenn jedes
+Blatt mit Bit 15 zusätzlich mindestens ein anderes Kategoriebit trägt, ändert das Ausmaskieren von
+Bit 15 an keinem einzigen Ergebnis etwas. Die Verteilung passt dazu: 388 der 391 liegen in genau
+zwei Bäumen (`E3_MALL_BASEMENT_DEC`, `E3_MALL_BASEMENT_B_DEC`) und sind **alle Material 6**, die
+restlichen 3 in `BEACHAREA`.
+
+**Merksatz: „unerklärt" und „ohne Wirkung" sind verschiedene Ergebnisse, und das zweite ist
+abschließend.** Ich habe monatelang nach der Bedeutung gesucht; die beantwortbare Frage war, ob es
+überhaupt eine geben *kann*.
+
+#### Die Beinahe-Antwort, die keine war
+
+Ein Grep nach `0x8000` in den Kollisionsfunktionen liefert vier Treffer in `FUN_8c046e96` — dem
+Abfrage-Wrapper. Das sah nach der Lösung aus: `if ((param_4 & 0x8000) == 0)` wählt zwischen
+`FUN_8c11658c` und `FUN_8c1166ac`.
+
+Es ist ein anderes Wort. Zwei Zeilen darüber steht `uVar1 = param_4 & 0xffff7fff;`, und `uVar1`
+wird gegen `1`, `2`, `3` verglichen — **`param_4` ist eine Modusnummer**, Bit 15 eine Zusatzflagge
+darauf, die die Objekt-gegen-Objekt-Variante der Abfrage umschaltet. Mit dem `surface_mask` eines
+`.ACT`-Blatts hat das nichts zu tun.
+
+**Merksatz: derselbe Bitwert an zwei Stellen ist kein Zusammenhang.** Der Grep suchte nach einer
+Konstante, nicht nach einem Feld — und Konstanten wiederholen sich.
+
+#### `flag_a` / `flag_b` — gemessen, weiter unbenannt
+
+| Feld | Verteilung | Auffällig |
+|---|---|---|
+| `flag_a` | 239 288 × `1`, 396 × `0` | praktisch konstant; die Nullen streuen über viele `_dec`/`_cam`-Dateien |
+| `flag_b` | 232 877 × `0`, 6 807 × `1` | in allen drei Geometrieebenen (`_col` 3,9 %, `_dec` 2,6 %, `_cam` 2,6 %), **in null Trigger-Blättern** |
+
+`flag_b` hängt stark am Material: **31,4 % aller Material-11-Blätter** tragen es, gegenüber 0,4 %
+der Material-2-Blätter, 4,9 % bei Metall und 4,2 % bei Holz. Ein echtes Signal, aber ohne einen
+Leser im ROM kein Name.
+
+**Eine Korrelation geprüft und verworfen:** 396 gegen 391 sah nach demselben Phänomen aus, und die
+Überlappung ist exakt 0 — perfekt disjunkt. Nur ist genau das der Zufallserwartungswert (0,65) bei
+diesen Größen. **Zwei fast gleiche Zahlen sind kein Befund, und perfekte Disjunktheit bei 0,2 %
+Grundrate erst recht nicht.**
+
+#### Nebenbefund: `E1_`–`E4_` sind Meilenstein-Präfixe
+
+Meine erste Deutung — „E3 sind Demo-Überreste" — war falsch. Die Präfixe stehen auf den
+*ausgelieferten* Dateien und teilen sich sauber nach Spielabschnitt auf:
+
+```
+E1_  4 Dateien   ANGELA_F1
+E2_ 23 Dateien   die HQ-Level
+E3_ 84 Dateien   das Einkaufszentrum
+E4_ 108 Dateien  Labor, Schiff, Spätlevel
+ohne 345 Dateien
+```
+
+Vier Meilenstein-Builds, jeder mit den damals fertigen Levels, und die Namen sind hängengeblieben —
+ein Fossil der Produktionsgeschichte im Assetbaum. `src/act_loader.h` trägt beide Messungen jetzt am
+Feld selbst.

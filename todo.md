@@ -10774,3 +10774,66 @@ Eigenschaft der *Aufrufer* statt der Nachbarschaft, und damit unabhängig vom La
 Blattfunktionen ohne PR-Sicherung sind unsichtbar. Wer nur per `bsr` oder über einen zur Laufzeit
 berechneten Zeiger erreicht wird, überlebt Schritt 5 nicht — `0x8c04b51a` ist genau so ein Fall und
 taucht erst mit `--all` auf. **326 ist eine Untergrenze, keine Zählung.**
+
+### (127) Erste Anwendung des Lückenscanners — und eine Korrektur an der Titelbild-Notiz
+
+`tools/find_missing_functions.py` aus (126) gleich benutzt: von den 326 fehlenden Funktionen liegen
+**83 im Spielcode** (`< 0x8c120000`), der Rest im SDK-Bereich. Nach Dichte sortiert ist das größte
+Loch `FUN_8c0ed42c .. FUN_8c0eecea`, 6334 Byte mit zehn unerkannten Funktionen.
+
+#### Was dort liegt
+
+Alle zwölf Kandidaten dieses Lochs werden von **derselben** Funktion referenziert, `FUN_8c0f0050` —
+also eine Zeigertabelle, genau das Muster, an dem Ghidras Auto-Analyse scheitert. Und `FUN_8c0f0050`
+ist nicht unbekannt: es ist `API[593]`, die schon dokumentierte **Titelbild-/Attract-Mode-Maschine**.
+
+Die Vorab-Prüfung hat also wieder eine Rahmung korrigiert — das Subsystem ist bekannt. Neu ist, dass
+**13 seiner 14 Zustandshandler nie dekompiliert wurden.** Nur `+0x74` (`FUN_8c0eecea`) existiert im
+Korpus; die anderen dreizehn sind blinde Flecken.
+
+#### Korrektur: die Tabelle hat 14 Einträge, nicht 13
+
+Die bestehende Notiz spricht von einer „13-slot function-pointer state-machine dispatch table".
+`FUN_8c0f0050` schreibt vierzehn Zeiger:
+
+```
++0x48 +0x50 +0x54 +0x58 +0x5c +0x60 +0x64 +0x68 +0x6c +0x70 +0x74 +0x78 +0x7c +0x80
+```
+
+`+0x4c` bleibt frei — die Tabelle hat ein Loch, was das Abzählen erklärt. Der Kontext selbst ist
+`0x13c` Byte groß (`FUN_8c09bf34(&DAT_8c24a50c, 0x13c)`), Zustandsfelder bei `+0x88`/`+0x8c`.
+
+#### Formkarte der 14 Zustände
+
+| Slot | Adresse | Größe | Auffällig |
+|---|---|---|---|
+| `+0x48` … `+0x5c` | `8c0ed47c`–`8c0ed654` | 104–132 B | fünf winzige Übergangszustände, keine Strings |
+| `+0x60` | `8c0ed6c0` | 788 B | der einzige mit **`VRMENU`** |
+| `+0x80` | `8c0ed9d4` | 860 B | `FONT_OPTIONS_SMALL` |
+| `+0x64` | `8c0edd30` | 1936 B | der größte Zustand |
+| `+0x68` | `8c0ee4c0` | 852 B | |
+| `+0x6c` | `8c0ee814` | 524 B | |
+| `+0x70` | `8c0eea20` | 714 B | |
+| `+0x74` | `8c0eecea` | 1038 B | **einziger im Korpus** |
+| `+0x78` | `8c0ef0f8` | 364 B | |
+| `+0x7c` | `8c0ef264` | 188 B | `logo_headhunter`, `Menu\` — der Titelbildschirm |
+
+Alle vierzehn beginnen mit demselben Aufruf `FUN_8c0c3c04` (61 Referenzen in der Region) — ein
+gemeinsamer Zustands-Prolog.
+
+Der Nachbar `FUN_8c0f0af4` spielt über den bekannten FMV-Player `FUN_8c09e904` das Intro `01_06` und
+springt danach auf Zustand 5.
+
+#### Warum hier Schluss ist, und was der nächste Schritt wäre
+
+Die Zustände lassen sich nicht einzeln benennen: ihre Beschriftungen kommen nicht aus Literalen,
+sondern aus den Lokalisierungstabellen — sichtbar ist nur der Font. Weiterzukommen heißt, die
+dreizehn Adressen durch `ForceAsbApiFunctions.java` zu jagen und neu zu dekompilieren. Das ist genau
+der Zweck der Liste aus (126), aber ein voller Ghidra-Headless-Lauf, und `force_asb_functions.sh`
+macht vorher `rm -rf` auf `ghidra_output/cd1` — also nichts, was nebenbei passiert. Als Vorschlag
+notiert, nicht ausgeführt.
+
+**Merksatz: der Scanner hat sich sofort bezahlt gemacht, aber nicht so, wie erwartet.** Ich hatte auf
+ein unbekanntes Subsystem gehofft und ein bekanntes mit ungelesenem Inneren bekommen. Das ist der
+häufigere Fall und der nützlichere Maßstab: **die Lücke war nie „was gibt es hier", sondern „was
+davon steht als Text da".**

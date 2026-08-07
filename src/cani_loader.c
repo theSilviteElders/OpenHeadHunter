@@ -150,22 +150,34 @@ void cani_free(CaniPath *out)
     out->block_count = 0;
 }
 
-int cani_pick_block(const CaniPath *p, int fps)
+int cani_pick_block(const CaniPath *p, int hz)
 {
     if (!p || p->block_count <= 0) return -1;
     if (p->block_count == 1) return 0;
 
-    /* Real files store the same move twice at different sample rates: a
-     * longer take and a shorter one, with a length ratio of ~1.2 across all
-     * 41 corpus files — 30/25, i.e. an NTSC take and a PAL take. Rather than
-     * hardcoding "block 0 is 30fps", pick by length so the mapping still
-     * holds if a file ever stores them the other way round. */
+    /* Real files store the same move twice: a longer take and a shorter one,
+     * length ratio 1.2002–1.2143 across all 64 corpus files. `hz` is the
+     * display refresh rate — 60 picks the long take, 50 the short one.
+     *
+     * Ground truth (2026-08-07): the DC does exactly this selection at LOAD
+     * time, in FUN_8c037828 — on the outer `AOA_` header it reads the u32 at
+     * offset 4 and, iff the video-standard flag DAT_8c149f5c is 0 (= 50 Hz),
+     * seeks forward by that many bytes, skipping the whole first block. So
+     * only ever ONE block reaches memory. See docs/formats.md's CANI section.
+     *
+     * The rates are 60/50, not the 30/25 this comment used to claim: the DC
+     * player FUN_8c037afc consumes exactly ONE record per call with no
+     * interpolation, and its caller chain ends in the once-per-frame body
+     * FUN_8c04dc12. 301 records @ 60 Hz = 5.017 s matches 250 @ 50 Hz = 5.000 s.
+     *
+     * Pick by length rather than by index, so the mapping still holds if a
+     * file ever stores the two takes the other way round. */
     int longest = 0, shortest = 0;
     for (int i = 1; i < p->block_count; i++) {
         if (p->blocks[i].key_count > p->blocks[longest].key_count)  longest = i;
         if (p->blocks[i].key_count < p->blocks[shortest].key_count) shortest = i;
     }
-    return (fps <= 25) ? shortest : longest;
+    return (hz <= 50) ? shortest : longest;
 }
 
 void cani_key_to_engine(const CaniKey *k, float out_pos[3], float out_rot[3])
@@ -298,14 +310,14 @@ static int cani_camera_hook(Camera *cam, float dt)
     return 1;   /* camera fully placed — skip the fallback orbit */
 }
 
-int cani_play_start(const CaniPath *p, int fps, int loop)
+int cani_play_start(const CaniPath *p, int hz, int loop)
 {
     if (!p || p->block_count <= 0) return -1;
     Camera *cam = camera_get_active();
     if (!cam) return -2;
 
-    if (fps <= 0) fps = 30;
-    int block = cani_pick_block(p, fps);
+    if (hz <= 0) hz = 60;
+    int block = cani_pick_block(p, hz);
     if (block < 0) return -3;
 
     int keys = p->blocks[block].key_count;
@@ -315,12 +327,17 @@ int cani_play_start(const CaniPath *p, int fps, int loop)
     g_play_block  = block;
     g_play_loop   = loop;
     g_play_time   = 0.0f;
-    /* The format encodes no duration or frame rate of its own (the same gap
-     * `AoaClip.fps` documents for character clips), but the block's identity
-     * IS its rate: the two stored takes are the same move resampled at 30 and
-     * 25 fps, so the block chosen above fixes the intended playback rate and
-     * the length follows from its key count. */
-    g_play_length = (float)keys / (float)((block == cani_pick_block(p, 25)) ? 25 : 30);
+    /* The format encodes no duration of its own, but the block's identity IS
+     * its rate: the two stored takes are the same move sampled one record per
+     * displayed frame at 60 and at 50 Hz, so the block chosen above fixes the
+     * playback rate and the length follows from its key count.
+     *
+     * This used to divide by 30/25, which ran every cutscene camera move at
+     * exactly half speed. Corrected 2026-08-07 against the DC player (one
+     * record per per-frame call — see cani_pick_block's comment); across the
+     * 64-file corpus the two takes then agree on duration to within a single
+     * frame (worst case 20 ms), which they would not under any other pairing. */
+    g_play_length = (float)keys / ((block == cani_pick_block(p, 50)) ? 50.0f : 60.0f);
 
     if (g_play_prev_type < 0) g_play_prev_type = cam->type;
     camera_set_type(cam, CAMERA_CINEMATIC);

@@ -1227,12 +1227,32 @@ starting with those cans, then move onto the squealer.
 **Format, read directly off the real parser** (`FUN_8c0e38a4`):
 - Each entry starts with `;MM:SS;` — a timestamp, parsed digit-by-digit via the confirmed integer-parse helper (`FUN_8c12435c`), computed as `minutes*60 + seconds` then scaled `*0x3c` (60) — plausibly converting seconds into a frame count at 60fps, not yet independently confirmed against a known frame-rate constant.
 - The text following the 2nd `;` runs until the next `;`, `{`, or literal newline. A literal `\n` in the file **appends to the same timed entry** rather than starting a new one — closing the current output node and opening a fresh linked-list node (`FUN_8c0e3808`/`FUN_8c0e37bc`) with a continuation flag (`node+0x14 = 1`) — i.e. multi-physical-line subtitles for one timestamp are real and supported, matching the sample's 2nd/4th/6th entries above.
-- A `{a,b,...}` bracket syntax (comma-separated integers, parsed the same way as the timestamp) also exists in the parser but wasn't observed in this one sample file — plausibly inline per-line style/position/duration overrides, not decoded field-by-field this pass.
+- A `{a,b,...}` bracket syntax (comma-separated integers, parsed the same way as the timestamp) also exists in the parser. **Decoded 2026-08-07: it is an inline RGB text colour** — see the "`.TXT` is five formats" subsection below. It genuinely never appears in a subtitle file (0 occurrences across all 335), which is why the original pass, looking only at subtitles, could not see it.
 - Building block: a singly-linked list of parsed entries, head node returned as an opaque handle (`API[597]`'s return value) from a `0x18`-byte allocation (`FUN_8c0e3d6c`).
 
 **ASB API**: `API[597]`/`load_scene_subtitle_track(name) -> handle` and `API[598]`/`free_scene_subtitle_track(handle)` (the latter's target, `FUN_8c0e3dc8`, not read in full — inferred as the free/release counterpart from address adjacency and naming symmetry with `FUN_8c0e3d6c`, not independently confirmed).
 
-**Not implemented on this port** (no subtitle-track playback/rendering system exists in `sdk/impl`/`src/`); the `{...}` bracket syntax and the exact frame-rate-scaling constant are the two concrete open details if this thread is resumed.
+**Not implemented on this port** (no subtitle-track playback/rendering system exists in `sdk/impl`/`src/`); the exact frame-rate-scaling constant is still open.
+
+### `.TXT` is five formats, not one — and the subtitle track is the smallest of them (2026-08-07)
+
+Everything above describes `assets/<scene>/LOCALE/<LANG>/SUBTITLE/<name>.TXT`. Counting the corpus shows that is **335 of 802** `.TXT` files. The remaining 467 sit one directory up, in `LOCALE/<LANG>/`, and belong to four further families — each with its own ROM name table, and none previously documented:
+
+| Family | Count | ROM name table | Loader |
+|---|---|---|---|
+| `SubTitle\<name>.txt` | 335 | (built from the popped script argument) | `FUN_8c0e38a4`, `API[597]` |
+| `File_*.txt` + `DBF_*.txt` | 60 names | one 60-record table at `0x8c154720` | see below |
+| `Objective_*.txt` | 35 names | `0x8c14d7bc` | not read this pass |
+| `LicenceCaptions.txt` / `LicenceBriefings.txt` | 2 | `0x8c142574` / `0x8c14258c` | `FUN_8c1194a8` |
+| `Credits.txt` | 1 | `0x8c1386d8`, with its own lowercase `locale\` prefix | `FUN_8c071fd4` |
+
+**The `{...}` syntax is a colour directive.** Across the 467 non-subtitle files there are 1109 three-number brackets taking **exactly two distinct values**: `{255,255,255}` (627×) and `{160,200,240}` (482×) — white body text and a pale-blue heading/label colour. Every value is in 0..255. Two non-numeric single-token forms also occur: `{P}` (26×), always at the end of a paragraph immediately before a colour change, and `{R}` (22×), always doubled at the very start of a document before its title. Their exact effect is *not* claimed here — the numeric reading is what the corpus proves; `{P}`/`{R}` are described by position only, and the subtitle parser's integer-only bracket handling cannot be the code that consumes them.
+
+**The database-document table** at `0x8c154720` is 60 records of **stride 20**: `{const char *filename, u32 0, u16 0xffff, u16 group, u32 index, u32 0}`. The `index` field counts 0…59 and the last record carries `-1` as its terminator. Six records have a NULL filename and `group == 1` — they are **section separators**, and they fall exactly where the content groups do (indices 1, 24, 32, 37, 44, 57: the case files, Leila's help topics, the character dossiers, the faction dossiers, the weapon/equipment entries). The `0xffff` field is a not-yet-loaded handle sentinel in every record **except two**: `DBF_Greywolf.txt` carries `7` and `DBF_Ramirez.txt` carries `8` — the game's two named bosses, and the only two dossiers tied to something else by id. There is **no 4-aligned literal anywhere in the image pointing at `0x8c154720`**, so the consumer reaches it by offset from a neighbouring base — the same access pattern that hid the `.SEQ` ticker (see the SEQ section).
+
+**`LicenceCaptions.txt` / `LicenceBriefings.txt` are fixed 16-line files.** `FUN_8c1194a8` reads exactly 16 newline-terminated lines from each into two 16-pointer arrays, and it NUL-overwrites the byte *before* the `\n` — so the format **requires CRLF**, and a bare-LF file would silently lose each line's last character. Every shipped file is CRLF. The 16 captions are 4 licence grades × 4 test types (`C.1 Motorcycle control test` … `AAA.4 Combat technique test`), which matches the licence-progression system documented in `todo.md`.
+
+**A fifth language is wired but only partly shipped.** The language table at `0x8c152474` has five entries — `Locale\English\`, `German\`, `French\`, `Spanish\`, **`Italian\`** — indexed by `DAT_8c152470`. English/German/French/Spanish each have 177 files across 37 archives; **Italian has 93 files across 3**. So selecting index 4 is fully reachable in code but would miss localized content in 34 of 37 archives. Consistent with that, `HIGHPOLY/LOCALE/ITALIAN/LICENCEBRIEFINGS.TXT` has **25 lines** where the loader reads exactly 16 — the only shipped file of its kind that does not fit its own reader.
 
 ## AMA — a 3rd, previously-unidentified animation container (newly discovered, first partial byte-level spec)
 

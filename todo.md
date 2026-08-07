@@ -11375,3 +11375,73 @@ Die Dauern stimmen dann bis auf **ein Bild**: `301 @ 60 Hz = 5,017 s` gegen `250
 schnell gelaufen**. Korrigiert auf 60/50, Parameter `fps` → `hz` umbenannt, weil er nie eine
 Bildrate war, sondern die Bildwiederholfrequenz. Latent, nicht sichtbar: `cani_play_start()` hat
 bisher keinen Aufrufer.
+
+---
+
+## (134) `.TXT` ist fünf Formate — und die Abdeckungsanzeige maß seit Monaten zu wenig
+
+**2026-08-07.** Diesmal kein Verdacht, sondern eine Messung als Einstieg: Bar 2 aus
+`tools/progress_bars.py` sagte 95,9 %. Die Aufschlüsselung nach Endung und **nach Disc** (cd2 ist
+außerhalb) zeigte 1106 ungedeckte Dateien auf cd1, davon `.TXT` allein **700**.
+
+### Zuerst: die Anzeige war falsch
+
+`.CSV` und `.ABD` standen in `SUPPORTED_EXTS` als *nicht* unterstützt, obwohl beide längst einen
+verdrahteten Lader haben — `src/locale.c` (`locale_load_from_ahf`) und `abd_parse()` in
+`src/asw_loader.c` (über `api_057`). 209 Dateien, 95,9 % → **96,4 %**.
+
+> **Merksatz: eine Abdeckungsanzeige, deren Definition von „abgedeckt" hinter dem Code
+> herhinkt, misst nichts.** Die Menge muss mitwandern, wenn ein Lader landet. Steht jetzt als
+> Kommentar an der Menge selbst, nicht in einer Doku, die niemand beim Ergänzen liest.
+
+### Dann: `.TXT` ist nicht ein Format
+
+Dokumentiert war nur die Untertitelspur. Das sind **335 von 802** Dateien. Die übrigen 467 liegen
+ein Verzeichnis höher und zerfallen in vier weitere Familien mit je eigener ROM-Namenstabelle:
+`File_*`/`DBF_*` (60 Namen, Tabelle `0x8c154720`), `Objective_*` (35, `0x8c14d7bc`),
+`LicenceCaptions`/`LicenceBriefings` (`0x8c142574`), `Credits.txt` (`0x8c1386d8`, eigenes
+kleingeschriebenes `locale\`).
+
+### Die offene Klammersyntax — in der falschen Population gesucht
+
+Die Spezifikation ließ `{a,b,...}` offen: „im einen Muster nicht beobachtet, plausibel Stil-/
+Positions-/Dauerangaben". In den 335 Untertiteldateien kommt `{` tatsächlich **null Mal** vor.
+In den anderen 467 kommt es 1109-mal vor — mit **genau zwei Werten**: `{255,255,255}` (627×) und
+`{160,200,240}` (482×). Es ist eine **RGB-Textfarbe**, Weiß für Fließtext, Blassblau für
+Überschriften.
+
+> **Merksatz: „im Korpus nicht vorhanden" ist eine Aussage über die durchsuchte Teilmenge.**
+> Hier war die Teilmenge eine Datei, später alle Untertitel — und die Syntax lebte die ganze Zeit
+> in der Nachbarfamilie derselben Endung.
+
+Zusätzlich zwei nicht-numerische Formen: `{P}` (26×, immer am Absatzende vor einem Farbwechsel)
+und `{R}` (22×, immer verdoppelt vor dem Titel). Deren Wirkung behaupte ich **nicht** — belegt ist
+die Position, nicht die Semantik, und der Untertitelparser liest Klammerinhalte als Ganzzahlen,
+kann sie also nicht verarbeiten.
+
+### Die Datenbanktabelle
+
+`0x8c154720`, 60 Sätze, Stride **20**: `{Dateiname, 0, u16 0xffff, u16 group, u32 index, 0}`.
+Sechs Sätze haben einen NULL-Namen und `group == 1` — **Abschnittstrenner**, und sie liegen genau
+an den Gruppengrenzen (Fallakten, Leilas Hilfethemen, Personendossiers, Fraktionen, Ausrüstung).
+Das `0xffff` ist überall ein „noch nicht geladen"-Sentinel — **außer bei zweien**:
+`DBF_Greywolf.txt` trägt 7, `DBF_Ramirez.txt` trägt 8. Die beiden Bosse.
+
+Auf die Tabellenbasis gibt es **keinen** 4-alignten Literalverweis im ganzen Image — derselbe
+Zugriff über einen Nachbarn, der in (132) den `.SEQ`-Ticker verborgen hat.
+
+### Lizenztexte und eine fünfte Sprache
+
+`FUN_8c1194a8` liest aus `LicenceCaptions.txt` und `LicenceBriefings.txt` je **exakt 16** Zeilen
+und überschreibt dabei das Byte **vor** dem `\n` mit NUL — das Format **setzt CRLF voraus**, eine
+reine LF-Datei verlöre je Zeile das letzte Zeichen. Alle ausgelieferten Dateien sind CRLF.
+Die 16 Überschriften sind 4 Lizenzstufen × 4 Prüfungen (`C.1 Motorcycle control test` …
+`AAA.4 Combat technique test`).
+
+Die Sprachtabelle `0x8c152474` hat **fünf** Einträge — Englisch, Deutsch, Französisch, Spanisch,
+**Italienisch**. Die ersten vier haben je 177 Dateien in 37 Archiven, Italienisch **93 in 3**.
+Index 4 ist im Code voll erreichbar, fände aber in 34 von 37 Archiven nichts. Dazu passend:
+`HIGHPOLY/LOCALE/ITALIAN/LICENCEBRIEFINGS.TXT` hat **25 Zeilen**, wo der Lader 16 liest — die
+einzige ausgelieferte Datei ihrer Art, die nicht zu ihrem eigenen Leser passt.
+
+Nicht implementiert: der Port lädt keine der fünf `.TXT`-Familien.

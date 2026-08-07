@@ -11115,3 +11115,131 @@ Vermutung, die ich hier als Ergebnis verkaufe.**
 
 Nach [[project_dev_debug_menu_system]] und [[project_console_asb_discovery]] ist das der dritte
 größere Fund, der im Retail-Build statisch nicht erreichbar ist.
+
+### (131) Event `0x20` ist der Animations-Ereignismarker — der Katalog ist damit lückenlos, und eine eigene Doku-Retraktion war falsch
+
+(125) ließ genau eine Zeile offen: „`0x20` — **offen**, Objekt-Countdown, Untercode in `arg1`".
+Die Zeile ist geschlossen, und zwar bis zum Asset-Byte.
+
+#### Der Sender
+
+`FUN_8c0f1d84(obj)` — der Pro-Frame-Treiber, den der Lückenscanner aus (126) über seine
+Referenz auf den Master-Player-Tick sichtbar gemacht hatte:
+
+```c
+state = *(u16 **)(obj + 0x1a0);
+if (state[3] >= 0 && *(u32 *)(state + 0xc) != 0) {
+    if (state[4] == 0) {                            // Countdown abgelaufen
+        id = **(s16 **)(state + 0xc);               // marker_id am Cursor
+        if (*(u32 *)(state + 0xe))
+            (**(code **)(state + 0xe))(obj, id);    // optionaler C-Callback
+        *(u32 *)(state + 0xc) += 4;                 // ein Paar weiter
+        if (**(s16 **)(state + 0xc) < 0) { ...Liste zu Ende... }
+        else state[4] = fps * naechstes_frame - obj[0x1da] - 1;
+        s = DAT_8c151de8; if (DAT_8c151dec) s = DAT_8c151dec;   // -1 bevorzugt, sonst -2
+        FUN_8c0dc278(s, 0x20, obj, id);
+    } else if (state[4] > 0) state[4]--;
+}
+```
+
+Also: **`arg0` = das Objekt, `arg1` = eine Markerkennung**, zugestellt an das Logikskript (`-1`),
+ersatzweise an den Director (`-2`) — genau die Slot-Vorrangregel aus (123).
+
+#### Die Datenquelle: `.AAD`s `EVNT`-Block
+
+Der Cursor zeigt in den `EVNT`-Block der `.AAD`-Datei des Objekttyps. Beleg über den
+Initialisierer `FUN_8c0207f8`, der denselben Zustand bei `obj+0x1a0` zurücksetzt und den Cursor
+aus `objtype->[0x44]+4` — dem `EVNT`-Zeigerfeld, das der Lader `FUN_8c0209a8` beschreibt — seedet.
+
+Dafür habe ich `tools/inspect_aad.py` gebaut (Layout direkt aus `FUN_8c0209a8`s Tag-Dispatch
+abgeschrieben). **Alle 56 Korpusdateien parsen mit null Restbytes.** Sechs tragen einen
+`EVNT`-Block:
+
+```
+BIKE.AAD              BIKE_MOUNT     [(0,-1)]   BIKE_DISMOUNT [(1,-1)]   BIKE_DEFUSE [(2,-1)]
+DISPENSER.AAD         _OPEN          [(0,0),(1,-1)]        _CLOSE        [(2,0),(3,-1)]
+RAMIREZ_SPIDERS.AAD   JUMP           [(0,0),(1,-1)]        ACTIVATE      [(2,-1)]
+BOMBCASE_HIGH_01.AAD  _OPEN  [(0,1),(1,21),(2,30),(3,-1)]  _CLOSE  [(4,1),(5,37),(6,40)]
+JACK_ADAM_GUN.AAD     JACK_ADAM_GUN  [(0,94),(1,-1)]
+RAMIREZSHIP.AAD       _CANNON_GRENADE [(0,24),(1,-1)]      _CANNON_DIE   [(2,-1)]
+```
+
+#### Die Korrektur: `EVNT` ist keine Übergangstabelle
+
+`docs/formats.md` beschrieb `EVNT` bislang als „per-clip transition/blend-graph edge list" aus
+`(target_clip_index, transition_frame)`-Paaren. Das ist falsch, und zwei unabhängige Prüfungen
+erledigen es:
+
+1. **Der Lader benutzt Feld 0 nie als Index.** Die Nachbearbeitung ersetzt ein negatives Frame
+   aus `clipset->clips[clip] + 10` — indiziert mit dem **besitzenden** Clip, nicht mit Feld 0.
+   Die alte Behauptung „aus der Länge des *Ziel*clips" war eine Fehllesung derselben Zeile.
+   Feld 0 wird ausschließlich auf `>= 0` als Listenende geprüft.
+2. **Die Dateien widerlegen es direkt.** Feld 0 läuft **dateiweit fortlaufend ab 0**, quer über
+   Clipgrenzen: `BOMBCASE_HIGH_01.AAD` hat **zwei Clips und die Kennungen 0…6**, `DISPENSER.AAD`
+   zwei Clips und 0…3. Als Clipindex unmöglich.
+
+Damit ist `EVNT` genau das, was ein früherer Durchgang zuerst vermutet und dann **zu Unrecht
+zurückgezogen** hatte: datengetriebene In-Animation-Ereignismarker. Die Retraktion („that system
+is confirmed hardcoded in code, no data table involved") beschrieb einen *anderen* Mechanismus.
+Beide existieren nebeneinander.
+
+**Merksatz: eine Retraktion ist eine Behauptung wie jede andere und altert genauso.** Der Satz
+„das wurde schon widerlegt" hat mich hier zweimal fast von der richtigen Spur weggeführt; was ihn
+kippte, war nicht besseres Nachdenken, sondern ein Zähler über die echten Dateien.
+
+Nebenbei zwei Off-by-ones in derselben Doku-Passage: `FUN_8c0207f8` indiziert das `EVNT`-Feld bei
+Element **0**, nicht „clip index 1", und liest das Frame von **Paar 0**, nicht „des 2. Paares".
+
+#### Die Gegenprobe: wer hört zu
+
+Genau **drei** der 217 eindeutigen Skripte haben einen `0x20`-Handler — und alle drei liegen in
+Levels, deren Objekte einen `EVNT`-Block tragen:
+
+| Skript | passendes Asset | Level |
+|---|---|---|
+| `LEILA_OFFICE_AS.ASB` | `DISPENSER.AAD` | LEILA_OFFICE |
+| `S41_46_BANK_AS.ASB` | `RAMIREZ_SPIDERS.AAD` | S41_46_BANK |
+| `SXX_SHIP_DECK_BOSS.ASB` | `RAMIREZSHIP.AAD` | SXX_SHIP_DECK_BOSS |
+
+Kein vierter Handler, keine Fehlzuordnung. Der Handler im Schiffsboss ist der sauberste Beleg:
+
+```
+EVENT_ARG 0 | ADDR_A 12 | DEREF_INT | INT_EQ      ; arg0 == das gemerkte Kanonenobjekt
+EVENT_ARG 1 | PUSH_INT 2 | INT_EQ | INT_AND       ; UND marker_id == 2
+JMP_IF_Z ...
+  PUSH_INT 2 | CALL_API 28 | PUSH_INT 0 | CALL_API 331
+```
+
+`RAMIREZSHIP.AAD` vergibt die `2` an `RAMIREZ_CANNON_DIE`, Frame `-1` = letztes Bild. `API[331]`
+gehört zur Lock-on-Zielregistrierung ([[project_perception_target_registry]]) — „wenn die
+Sterbeanimation der Kanone durchgelaufen ist, nimm sie aus der Zielliste". Asset, Treiber und
+Skript sagen unabhängig dasselbe.
+
+`S41_46_BANK_AS.ASB` reagiert auf `marker_id 0` mit `CALL_API 377` — dem Sound-Emitter aus
+[[project_sound_emitter_family]]. `RAMIREZ_SPIDERS.AAD` setzt die `0` auf `JUMP`, Frame 0.
+Ein Sprunggeräusch am Sprungbild. Lehrbuch.
+
+#### Der zweite Kanal: ein C-Callback pro Objekt
+
+`state+0x1c` ist ein Funktionszeiger `(obj, marker_id)`, gesetzt vom Einzeiler
+`FUN_8c0207e0(obj, fn)` und an drei Stellen belegt: `FUN_8c01ae2c` (die `jack_adam_gun`-Requisite),
+`FUN_8c0b5380` (`Ramirez_Spiders`), `FUN_8c030d58`. Das erklärt die drei `EVNT`-Assets **ohne**
+Skripthandler — sie laufen über C, nicht über das Skript.
+
+`LAB_8c01ab5c`, Jacks Callback (auch er fehlt Ghidra, auch er stand auf der Liste aus (126)):
+
+```c
+switch (marker_id) {
+  case 0: pos = world_pos(obj);  FUN_8c0d6462(*0x8c240150, 21, &pos, 1.0f, …);  break;  // FX 21
+  case 1: FUN_8c0dc7e4(-2, 8, -1, -1);                                           break;  // Event 8 an -2
+}
+```
+
+`JACK_ADAM_GUN.AAD` gibt `0` bei **Frame 94** und `1` am Ende. Also: Mündungsfeuer bei Bild 94,
+und am Schluss die Fertigmeldung an den Director. Die Datei erzählt die Szene.
+
+#### Stand
+
+Der Ereigniskatalog aus (125) hat keine offene Zeile mehr. Nicht portiert: `src/aoa_loader.c` lädt
+Clips direkt über den Pfad, es gibt weder eine `.AAD`-Manifestschicht noch Marker.
+`tools/inspect_aad.py` ist der Einstieg, falls das jemand aufgreift.

@@ -10908,3 +10908,76 @@ ohne 345 Dateien
 Vier Meilenstein-Builds, jeder mit den damals fertigen Levels, und die Namen sind hängengeblieben —
 ein Fossil der Produktionsgeschichte im Assetbaum. `src/act_loader.h` trägt beide Messungen jetzt am
 Feld selbst.
+
+### (129) Die Material-Einschlagkette: Decal-Gruppen vollständig, Vokabular bestätigt, Zuordnung nicht
+
+Materialien 6 und 7 sind seit (115) benannt, der Rest nicht. Zwei Wege probiert, einer trägt.
+
+#### Weg 1: mehr Event-`0x12`-Handler — Fehlschlag, mit selbst gefangenem Lesefehler
+
+Korpusweit gibt es **nur fünf** Handler für Event `0x12` (den Kollisions-Rückruf). Zwei davon
+(`DECOY.ASB`, `DSO_GRENADE.ASB`) unterscheiden Materialien, beide nur `{6, 7}`. Zwei weitere
+unterscheiden gar keine.
+
+Der fünfte, `SXX_LAB_ELEVATOR.ASB`, hat einen **615 Instruktionen** langen Handler, und mein
+Extraktor meldete die Materialwerte `0,1,2,3,4,5` — eine viel reichere Tabelle als DECOYs zwei.
+Beim Nachlesen: er vergleicht gar nicht. Er rechnet
+
+```
+EVENT_ARG 1 | PUSH_INT n | PUSH_INT 4 | INT_MUL | ADDR_A 8 | INT_ADD | DEREF_INT | INT_EQ
+```
+
+— `arg1` wird gegen `lokales_array[n]` gehalten, die Zahlen `0..5` sind **Array-Indizes**, nicht
+Materialien. Der Handler fragt „welches meiner sechs registrierten Objekte wurde getroffen".
+
+**Merksatz: ein Muster, das `EVENT_ARG 1` gefolgt von `PUSH_INT` sucht, findet Vergleiche *und*
+Indexrechnung.** Der Unterschied steht in den drei Instruktionen dazwischen, die der Extraktor
+übersprungen hat.
+
+#### Weg 2: der Decal-Wähler — vollständig dekodiert
+
+`FUN_8c0d8410` entscheidet, welches Einschlagsdecal eine getroffene Fläche bekommt. Der Code ist eine
+vom Compiler flachgeklopfte Kette mit Zuweisungen als Seiteneffekt; ausgeschrieben:
+
+| Decal-Slot | Materialien |
+|---|---|
+| `_DAT_8c2ce9a4` | **2, 12** |
+| `_DAT_8c2ce99c` | **9** |
+| `_DAT_8c2ce9a0` | **7, 11** |
+| `_DAT_8c2ce9a8` | **6** |
+| `_DAT_8c2ce9ac` | **8** |
+| — | **0, 1, 3, 5 bekommen gar kein Einschlagsdecal** |
+
+Das ganze Stück läuft nur, wenn `surface_mask` Bit 13 (Decal) gesetzt ist — passt zu (112).
+(115) kannte davon die Paare `7/11`, `2/12` und das eigene Decal für `6`; neu sind die eigenen Slots
+für `8` und `9` und vor allem die **Leermenge**: Material `0` ist mit 69 095 Blättern das häufigste
+im ganzen Korpus und bekommt trotzdem keins.
+
+#### Das Vokabular, unabhängig bestätigt — und Glas ist neu
+
+Derselbe Lader `FUN_8c0d7d3c` löst fünf benannte Partikeleffekte auf, in fünf aufeinanderfolgenden
+Slots ab `0x8c2ce85c`:
+
+```
+ParticleSystem\Metal_Hit_FX      ParticleSystem\Concrete_Hit_FX
+ParticleSystem\Wood_Hit_FX       ParticleSystem\Glass_Hit_FX
+ParticleSystem\SmokeBurst
+```
+
+Das ist eine **zweite, unabhängige Quelle** für die Materialsprache der Engine — bisher hing sie
+allein an `DECOY.ASB`s Klangnamen. Metall, Beton und Holz bestätigen sich gegenseitig, **Glas** ist
+neu.
+
+**Was ausdrücklich nicht folgt: eine Nummer für Glas oder Beton.** Ich habe die Stelle, die diese
+Tabelle nach Material indiziert, nicht gefunden — die Slots werden nur vom Lader unter ihren eigenen
+Namen angefasst, jeder Leser greift über eine Basis plus Index zu, den Ghidra anders darstellt. Das
+Vokabular ist belegt, die Zuordnung nicht. Nach (128) wäre es leicht gewesen, aus „fünf Effekte, fünf
+Decal-Slots" eine Paarung zu basteln; die Reihenfolgen stimmen nicht überein und es gibt keinen
+Beleg dafür.
+
+#### Nebenbefund zu Event `0x1d`
+
+`FUN_8c0d8410` verschickt am Ende `0x1d` an die Skriptliste des **getroffenen Objekts** und zusätzlich
+an `-2`, bei jedem Treffer mit Bit 12 (Shot) oder Bit 13 (Decal). Die Notizen führen `0x1d` als
+„Gegner nimmt Schaden" — das ist nicht falsch, aber zu eng: der Erzeuger ist der allgemeine
+Projektil-Einschlagpfad, und `arg0` ist irgendein getroffenes Objekt.

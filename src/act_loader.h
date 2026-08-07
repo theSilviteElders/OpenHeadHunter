@@ -60,6 +60,18 @@ typedef struct {
                           // and the surface mask, a hit dispatches script event 0x12 to the hit
                           // object's own script list, with the material index as arg1.
                           // Material 6 = Wood, 7 = Metal (named from DECOY.ASB's impact sounds).
+                          // Bullet-decal grouping, decoded 2026-08-07 from FUN_8c0d8410's
+                          // flattened if-chain (only runs when bit 13 / Decal is set):
+                          //   materials 2 and 12 -> one decal      material 9  -> its own
+                          //   materials 7 and 11 -> one decal      material 6  -> its own
+                          //   material  8        -> its own
+                          //   materials 0, 1, 3, 5 -> NO bullet decal at all, and 0 is the
+                          //     single most common material in the corpus (69095 leaves).
+                          // The same loader (FUN_8c0d7d3c) also resolves five named impact
+                          // effects — ParticleSystem\{Metal,Concrete,Wood,Glass}_Hit_FX and
+                          // SmokeBurst — which independently confirms the engine's material
+                          // vocabulary (and adds Glass). The code that indexes that FX table by
+                          // material was NOT found, so no further numeric assignment is implied.
                           // 0x8000 is INERT, measured 2026-08-07: it is set on 391 of 239684 real
                           // leaves, and on every single one of those another category bit (6..14)
                           // is set too — 0 exceptions. Since a query is the intersection

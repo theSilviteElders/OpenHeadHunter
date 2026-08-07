@@ -10981,3 +10981,137 @@ Beleg dafür.
 an `-2`, bei jedem Treffer mit Bit 12 (Shot) oder Bit 13 (Decal). Die Notizen führen `0x1d` als
 „Gegner nimmt Schaden" — das ist nicht falsch, aber zu eng: der Erzeuger ist der allgemeine
 Projektil-Einschlagpfad, und `arg0` ist irgendein getroffenes Objekt.
+
+### (130) Der CheapShadow-Projektor: gefunden, vermessen — und im Retail-Build unerreichbar
+
+[[project_cheapshadow_system]] führte seit (106) einen offenen Punkt: „Der Projektor selbst
+(Projektion, Ebene, Blending) ist nicht getracet — nur Einstieg, Puffergröße und Eingabeform stehen
+fest." Der Projektor existiert. Er steht in drei Funktionen, die Ghidra nie angelegt hat, und
+**nichts im ganzen Image ruft ihn auf.**
+
+#### Der Faden: ein Ressourcenname statt eines Tag-Konstants
+
+Im ROM gibt es genau vier Zeichenketten mit „shadow"/„cheap":
+
+```
+8c13680a  "MISC OPTIONS MENU:CHEAPSHADOW SEGMENTS; 2:"   (Debug-Menü)
+8c13dcd4  "Number of vertices in cheap shadow point buffer > CHEAPSHADOW_POINT_BUFFER_SIZE"
+8c13e89c  "ShadowMap01"
+8c13ef2c  "ShadowVolumes\"                                (die .AVT-Seite, s. (…AVT))
+```
+
+`"ShadowMap01"` und das Präfix `"LightMaps\"` (`0x8c13e890`) haben **je genau eine**
+Literal-Pool-Referenz im gesamten Binary, beide in derselben Funktion:
+
+```
+8c0c6328:  mov.l  0x8c0c6360,r5   ; "ShadowMap01"
+8c0c632a:  mov.l  0x8c0c6364,r4   ; "LightMaps\"
+8c0c632e:  jsr    @r3             ; FUN_8c0c292c(präfix, name) -> u16 Texturhandle
+8c0c6332:  mov.w  r0,@r8          ; -> 0x8c26edac
+```
+
+#### Zwei Funktionen, die Ghidra fehlen
+
+Beide über den Prolog-Scan aus (126) gefunden, nicht von Hand:
+
+**`FUN_8c0c62b0` — Initialisierung.** Setzt den kompletten Globalblock `0x8c26eda0..0x8c26edc4`
+und holt die Textur. Der Strip-Kontext liegt bei `0x8c26edb2`, ein Zeiger darauf bei `0x8c26eda8`;
+neun u16-Felder werden geschrieben (`+0`=0, `+2`=0, `+4`=0, `+6`=16, `+8`=8, `+10`=0, `+12`=32,
+`+14`=16, `+16`=0), dahinter `0x8c26edc4 = *0x8c151ca4`. Ein zweiter Kontext bei `0x8c26edb0`
+(Zeiger `0x8c26eda4`, erstes Byte 3). `0x8c26eda0` = 4, `0x8c26eda2` = 1.
+
+**`FUN_8c0c636c(int n, Vec3 *poly, const float m[12])` — der Rasterizer.** 1648 Bytes, 6572 Bytes
+Stack-Frame. Fünf Durchgänge:
+
+1. **Transformation, in place.** Für jeden der `n` Punkte `poly[i] = poly[i] × m`, ausgeschrieben
+   `out.x = m0·x + m4·y + m8·z + m3` usw. Also **3×4 row-major mit Translation bei m[3]/m[7]/m[11],
+   Zeilenvektor** — exakt die Konvention, die dieses Projekt dokumentiert. Das ist eine unabhängige
+   ROM-Bestätigung für [[project_aob_matrix_transpose]]; der Rückschreiber ist `FUN_8c123e20`
+   mit Länge 12.
+2. **Polygonclip.** Kantenweise über das geschlossene n-Eck (`prev = i-1`, mit `i-1 = n-1` beim
+   Start), `FUN_8c07a85c(*0x8c2402dc, &poly[i], &poly[prev], desc)`. `desc` liegt bei `r15+0x1910`
+   und ist `{ count = 0, capacity = 100, buffer = r15+0xb00, scratch = r15+16 }`. Fällt `count`
+   danach auf 0, springt die Funktion direkt zum Ende — nichts wird gezeichnet.
+3. **Projektion.** `FUN_8c01135e(matbuf, m)` + `FUN_8c010f96(matbuf)` laden die Matrix in den
+   KAMUI2-Stack, dann `FUN_8c010080(0x8c25f3a0, clipbuffer, 3·count)` — Ausgabe 16 Bytes pro Vertex.
+4. **UV-Berechnung, planar.** Aus zwei `mova`-Konstanten `0.5` und `0.01`:
+
+   ```
+   uv[i].u = 0.5 + 0.01 · v[i].y
+   uv[i].v = 0.5 + 0.01 · v[i].x
+   ```
+
+   Keine Division, kein Bezug auf die Objektposition — eine reine Achsenprojektion mit fester Skala.
+5. **Abgabe.** `(*0x8c189a0c)(0x8c26eda0, 0)`, dann `FUN_8c12453c(matbuf, *0x8c148848 + 48, 48)`
+   (48 Bytes = die 3×4-Matrix zurückschreiben), dann pro Vertex `FUN_8c010744(0x8c240048,
+   *0x8c26eda4)` — das ist die in [[project_pvr2_ta_vertex_submission]] belegte TA-Abgabe.
+
+#### Die Textur ist ein weicher Fleck — und sie liegt im Alphakanal
+
+`SHADOWMAP01.PVR`: 32×32, ARGB4444, VQ-komprimiert, in **14** cd1-Archiven, alle 14 byte-identisch.
+`pvr_to_ppm` zeigt ein schwarzes Bild — RGB ist überall 0. Der Inhalt steht im Alpha:
+
+```
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@      @  Alpha 15
+@                              @      +  Alpha ~7
+@          .-=+++==-.          @      .  Alpha ~1
+@       -++++++++++++++-       @         Alpha 0
+@   ++++++++++++++++++++++++   @
+@       -=+++++++++++++-       @
+@                              @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+```
+
+Eine weiche runde Scheibe mit Alpha ≈ 7/15 in einem Feld mit Alpha 0, umgeben von einem
+**ein Pixel breiten, voll deckenden Rahmen**. Der Rahmen ist nur erklärbar, wenn der Sampler klemmt
+statt zu wiederholen — welchen Modus die neun u16-Felder des Strip-Kontexts setzen, ist offen.
+
+**Nebenbefund zum Dekoder:** die VQ-Untertwiddelung habe ich nicht geraten, sondern über alle vier
+plausiblen Anordnungen eine Rauheitsmetrik laufen lassen. Drei davon liefern ein Schachbrett, das
+sich noch als „Textur mit Dithering" lesen ließe. **Ein Bild, das man erklären kann, ist kein Beleg
+dafür, dass man es richtig dekodiert hat** — die Kontrolle war, dass eine der vier Varianten
+*deutlich* glatter ist als die anderen.
+
+#### Der eigentliche Befund: null Referenzen
+
+Auf `FUN_8c0c62b0` und `FUN_8c0c636c` zeigt nichts. Geprüft wurden alle drei Wege, auf denen SH-4
+eine Funktion erreicht: 4-alignte u32-Literale, `bsr` und `bra` (±4 KB). Zusammen mit dem kleinen
+`FUN_8c0c6254` davor ist das ein zusammenhängender Block von **1928 Bytes ohne einen einzigen
+Einsprung**.
+
+Die Kontrolle lief in derselben Tabelle mit, statt hinterher behauptet zu werden:
+
+```
+ 8c0c57ec   1272 B   Literale=38  bsr/bra=2
+ 8c0c5d5a   1274 B   Literale=7   bsr/bra=1
+*8c0c6254     92 B   Literale=0   bsr/bra=0   <== keine
+*8c0c62b0    188 B   Literale=0   bsr/bra=0   <== keine
+*8c0c636c   1648 B   Literale=0   bsr/bra=0   <== keine
+ 8c0c69dc    156 B   Literale=11  bsr/bra=0
+ 8c0c6b28    688 B   Literale=0   bsr/bra=1
+```
+
+Jeder Nachbar hat mindestens eine Referenz; die drei haben keine. Ein einzelner Treffer bei
+`0x8c12c595` erwies sich als Byteüberlappung mitten in einer Instruktion (Alignment 1).
+
+**Merksatz: „unerreichbar" braucht dieselbe Messung auf einem Fall, von dem man weiß, dass er
+erreichbar ist — im selben Lauf, in derselben Tabelle.** Ohne die Nachbarzeilen misst man vielleicht
+nur, dass der Scanner nichts findet.
+
+#### Was daraus folgt und was nicht
+
+`SHADOWMAP01.PVR` wird von **keiner** Asset-Datei beim Namen genannt (nur `LIGHTMAP_SEARCH` und
+`SCANCAM_LIGHTMAP_02` aus demselben Ordner werden von Modellen referenziert). Die einzige Stelle im
+Spiel, die die Textur überhaupt anfasst, ist toter Code. Das Asset wurde in 14 Archive mitgeliefert,
+ohne dass es je gesampelt werden kann.
+
+**Was nicht folgt: dass CheapShadow im Spiel nicht sichtbar ist.** Der Erbauer `FUN_8c0bdd40` ist
+nachweislich lebendig (zwei validierte Aufrufer, (106)), er füllt den 2000-Punkte-Puffer weiter, und
+das Debug-Menü hat einen Eintrag dafür. Entweder gibt es einen zweiten, nicht texturierten
+Verbraucher dieses Puffers, oder das Feature ist bis auf den Erbauer herausgefallen. Den Verbraucher
+habe ich nicht gefunden — der Deskriptor hängt bei `obj+72` (28 Bytes, `+24` Byte-Flag, `+26` u16),
+und wer diesen Offset liest, ist noch offen. **Das ist die nächste konkrete Frage, nicht eine
+Vermutung, die ich hier als Ergebnis verkaufe.**
+
+Nach [[project_dev_debug_menu_system]] und [[project_console_asb_discovery]] ist das der dritte
+größere Fund, der im Retail-Build statisch nicht erreichbar ist.

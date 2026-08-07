@@ -1374,6 +1374,33 @@ group_count × 8-byte group header {
 
 Not implemented on this port (no shadow-volume system exists in `sdk/impl`/`src/`; the port's rendering has no stencil-buffer shadow pass). `asb_api.c`'s `api_483` comment updated with the completed structure and confirmed extension/path (comment-only, no behavior change).
 
+### The other shadow path — `LightMaps\ShadowMap01`, the CheapShadow blob projector (2026-08-07)
+
+`.AVT` is the *stencil* shadow system. The blob-shadow system it sits next to has its own texture and
+its own renderer, both found this pass and both documented in `todo.md` (130):
+
+- **Texture**: `LightMaps\ShadowMap01` → `assets/<LEVEL>/TEXTURE/LIGHTMAPS/SHADOWMAP01.PVR`, in 14
+  cd1 archives, all byte-identical. 32×32, ARGB4444, VQ-compressed. **RGB is 0 in every texel — the
+  entire content is in the alpha channel**: a soft disc at alpha ≈ 7/15 on an alpha-0 field, ringed
+  by a one-pixel fully-opaque border. `./pvr_to_ppm` therefore renders it as a black square; use
+  `--alpha` (the tool now also prints an alpha summary and warns on all-black RGB). An independent
+  hand-written Python VQ decode reproduces the game decoder's output pixel-for-pixel.
+- **Renderer**: `FUN_8c0c636c(int n, Vec3 *poly, const float m[12])`, initialised by
+  `FUN_8c0c62b0`. Transforms the n-gon in place, clips it edge-by-edge into a 100-vertex buffer
+  (`FUN_8c07a85c`), projects via `FUN_8c010080` into the `DAT_8c25f3a0` scratch area, assigns
+  **planar UVs `u = 0.5 + 0.01·y`, `v = 0.5 + 0.01·x`**, and submits through `FUN_8c010744`.
+  The in-place transform reads `out.x = m0·x + m4·y + m8·z + m3`, an independent ROM confirmation of
+  this project's documented 3×4 row-major / row-vector matrix convention.
+- **Neither function is reachable in the retail build.** Together with the small `FUN_8c0c6254` in
+  front of them they form 1928 contiguous bytes with no incoming 4-aligned literal, `bsr` or `bra`,
+  while every neighbouring function in the same measurement has at least one. `ShadowMap01` and the
+  `LightMaps\` prefix each have exactly one literal reference in the whole image, both inside that
+  dead block — so the shipped texture can never be sampled.
+- What that does **not** show: the CheapShadow *builder* (`FUN_8c0bdd40`) is alive and keeps filling
+  its 2000-point buffer. Either a second, untextured consumer exists or the feature was cut down to
+  its producer. The descriptor lives at `obj+72` (28 bytes, `+24` byte flag, `+26` u16); its reader
+  is unidentified.
+
 ## ASE — "Spline" files (the `.ase` extension is new; the format itself was already closed in an earlier session)
 
 **Self-correction, same session**: this was first written up here as "a previously entirely undocumented format... this project's strongest cut-content example yet ([FUN_8c0b8a64] has zero static callers anywhere)." That overclaimed — an earlier session had *already* fully closed this "Spline" format under `todo.md`'s "Biggest unknowns" section, including the tag structure and a real, reachable script API (`API[276]`/`create_spline_instance` → `FUN_8c026248` → `FUN_8c0dc000` → `FUN_8c0b7ebc`, a *sibling* loader to the one found this pass). That earlier work's own conclusion was precise: "real, complete, unused machinery, not literally unreachable code" — `API[276]` is a real, callable ASB script API, just one that **0 of the 297 real shipped scripts happen to call**. That's a different, less extreme claim than "zero reachability anywhere," and this entry's first draft conflated the two. Retained below is the one genuinely new fact this pass added — the earlier write-up never identified the actual `.ase` file extension — plus the observation that a **2nd, independent loader variant** exists with a stronger "unreachable" property than the already-documented one.

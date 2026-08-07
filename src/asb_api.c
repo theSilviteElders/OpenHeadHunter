@@ -12114,29 +12114,34 @@ static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  register_trigger_z
     }
 }
 
-static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80  spawn_named_decal */
+static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80  block_path_node */
 {
-    /* DC: pops (vec3 pos, name ref), resolves the name through
-     * FUN_8c0a1c68(&DAT_8c24fa04, ref) — a linear string-compare lookup
-     * table, structurally identical to the object-type/particle-name
-     * tables already found — then calls FUN_8c01f4bc(resource, pos).
-     * Reads as one of a named decal/effect spawn pair (with API[482]
-     * below, e.g. instant vs. persistent variants). Ground-truthed via
-     * FUN_8c028b80 (todo.md's "Block 2 deep pass, batch 24" find). That
-     * table/decal system isn't modeled on this port, so pop the 4
-     * values to keep the stack balanced (previous stub popped nothing
-     * — same bug class as API[397] etc.). */
+    /* CORRECTED 2026-08-07 — was "spawn_named_decal". There is no decal
+     * here at all. DAT_8c24fa04 is the global .AGD PATH registry (see
+     * docs/formats.md, "PATH — patrol-path navigation graph"), so
+     * FUN_8c0a1c68(&DAT_8c24fa04, ref) resolves a PATH BY NAME, and
+     * FUN_8c01f4bc(path, pos) finds the path node nearest pos, then
+     * FUN_8c01eddc(path, node) appends every one of that node's edges
+     * (node, neighbour) to a per-path 0x208-byte blocked-edge record
+     * (table 0x8c189ed8, count DAT_8c147c44, 128 pair slots).
+     * FUN_8c01e5d2 — the graph distance/reachability query the enemy AI
+     * uses — reads that same table (loads at 0x8c01e71a/0x8c01e734), so
+     * this really does close off part of the navigation graph.
+     * The corpus settles it: the ONLY caller is DSO_LAB_CONSOLE.ASB (the
+     * Adam boss console) and the only string in that file is
+     * "Adam2Path" — a path name, in an arena that opens up in stages.
+     * Not modeled on this port; pop the 4 values to stay balanced. */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_ref(s);
 }
 
-static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  spawn_named_decal2 */
+static void api_482(asb_script_t *s)   /* [482] FUN_8c028be0  unblock_path_node */
 {
-    /* DC: byte-identical shape to API[481] above (same name-lookup via
-     * FUN_8c0a1c68) except it forwards to the sibling FUN_8c01f530 —
-     * the second of the named decal/effect spawn pair. Ground-truthed
-     * via FUN_8c028be0. Pop the 4 values (previous stub popped nothing
-     * — same bug class as API[397] etc.). */
+    /* CORRECTED 2026-08-07 — was "spawn_named_decal2". Same shape as
+     * API[481], but forwards to FUN_8c01f530 → FUN_8c01ef14, which
+     * REMOVES every blocked-edge pair mentioning that node (matching in
+     * either slot). It is the exact inverse of API[481], not a second
+     * decal variant. Not modeled on this port. */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_ref(s);
 }

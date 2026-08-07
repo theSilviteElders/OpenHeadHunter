@@ -9437,3 +9437,68 @@ In `FUN_8c0cf210` wird das fünfte Argument vor den anderen auf den Stack gelegt
 folgenden Offsets zunächst gegen den alten `r15` und bekam „`best_index` wird dereferenziert",
 also Unsinn. Das falsche Ergebnis war hier auffällig (Index als Zeiger), aber wenn zwei benachbarte
 Locals denselben Typ haben, ist es das nicht.
+
+### (109) API[481]/[482] sind keine Decals — sie sperren Kanten im Navigationsgraphen
+
+`spawn_named_decal` / `spawn_named_decal2` waren erfunden. Es gibt in beiden Handlern kein Decal,
+keine Textur und kein Partikelsystem. Korrigiert in `src/asb_api.c`.
+
+Beide lösen einen Namen über `FUN_8c0a1c68(&DAT_8c24fa04, ref)` auf, und **`DAT_8c24fa04` ist die
+globale `.AGD`-`PATH`-Registry** — genau die, die `docs/formats.md` seit Langem beschreibt. Danach:
+
+| | |
+|---|---|
+| `API[481]` | `FUN_8c01f4bc(path, pos)` sucht den zu `pos` nächstliegenden Pfadknoten, dann trägt `FUN_8c01eddc(path, knoten)` **jede Kante dieses Knotens** als `(knoten, nachbar)`-Paar in einen pfadeigenen 0x208-Byte-Satz ein (Tabelle `0x8c189ed8`, Zähler `DAT_8c147c44`, 128 Paarplätze). |
+| `API[482]` | dasselbe bis zum Knoten, dann `FUN_8c01ef14(path, knoten)`, das **jedes Paar mit diesem Knoten entfernt** — die exakte Umkehrung, kein zweiter Decal-Typ. |
+
+Die Sperrtabelle wird gelesen: `FUN_8c01e5d2`, die Graph-Distanz-/Erreichbarkeitsabfrage der
+Gegner-KI (dieselbe, die (108)s Suchpunkt-Vergabe benutzt), lädt `0x8c189ed8` und `DAT_8c147c44` bei
+`0x8c01e71a`/`0x8c01e734`/`0x8c01e74e`. Die Sperre wirkt also wirklich auf die Wegfindung.
+
+Das Korpus entscheidet: einziger Aufrufer von `API[481]` ist `DSO_LAB_CONSOLE.ASB` — die Konsole des
+Adam-Bosskampfs —, und der einzige String in dieser Datei ist **`Adam2Path`**. Eine Arena, die sich
+in Stufen öffnet. `API[574]` (`add_patrol_halt_point`) benutzt dieselbe Registry und bekommt in
+`S69_DN.ASB` Namen wie `Path_Patrol_01` / `Path_Search_02`.
+
+### Der Widerspruch stand seit Monaten in derselben Datei
+
+`api_574`s Kommentar sagt wörtlich „**`&DAT_8c24fa04` is the confirmed registered-patrol-path
+table**". Vierzig Zeilen weiter oben sagte `api_481`s Kommentar „that table/decal system", und
+`todo.md` (415) sagte „table `DAT_8c24fa04` not otherwise identified". Drei Aussagen über **eine
+Adresse**, zwei davon falsch, alle drei in Dateien, die ich regelmäßig lese.
+
+**Merksatz: eine Adresse ist ein exakter Suchbegriff, ein Systemname nicht.** Der Weg, der das hier
+gefunden hat, war ein `grep` nach `8c24fa04`, nicht nach „decal" oder „path". Vor dem Benennen eines
+Handlers alle Globals, die er anfasst, korpusweit greppen — das ist billiger als jede der fünf
+Nachkontrollen, die dieses Projekt schon wegen erfundener Labels fahren musste.
+
+**Merksatz: ein Stringargument mit sprechendem Suffix schlägt jede Strukturähnlichkeit.**
+`'Adam2Path'` steht seit dem String-Argument-Audit in `todo.md` **direkt neben** dem Label
+`spawn_named_decal`. Ein Name, der auf `Path` endet, an einem angeblichen Decal-Spawner, hätte
+allein gereicht.
+
+### Zwölf Original-Quelldateinamen aus den Assert-Strings
+
+Die Fehlermeldungen nennen Datei *und* Konstante des Originalprojekts:
+
+| Datei | Konstante / Meldung |
+|---|---|
+| `Camera.c` | `MAX_CAMERAANIMATIONS` |
+| `CollisionTree.c` | „Too many nodes", „Too many points … Increase size of IndexNgon->n datatype" |
+| `EnemyProfile.h` | `MAX_DIRECTIVES` |
+| `HaltPoint.c` | `MAX_HALT_POINTS` (20), `MAX_PATROL_PATHS` (8) |
+| `Pedestrian.c` | `MAX_PEDESTRIAN_IDS` |
+| `Script.h` | `MAX_SCRIPTS` („scripts linked to one object") |
+| `ScriptList.c` | `MAX_SCRIPTS` |
+| `Scriptlist.c` | `MAX_SCRIPT_TEMPLATES` (andere Schreibweise, eigene Datei) |
+| `Simulation.h` | `MAX_WORLDS` |
+| `TransformHero.c` | `MAX_NUM_RENDERLINES` (`renderLineList`) |
+| `debug.c` | `DI_MAX_DEBUG_POSTS` |
+| `enemy.c` | „Unhandled goal '%s' … Goalid: %d", „Unhandled Subgoal" |
+
+`enemy.c` bestätigt die bereits dokumentierte Goal/Subgoal-Zweiteilung namentlich. `Simulation.h`s
+`MAX_WORLDS` ist neu und bisher nirgends notiert.
+
+**Merksatz: Assert-Strings sind die Modulgliederung des Originalprojekts.** Sie nennen die
+Übersetzungseinheit, in der ein System wohnt — eine Gruppierung, die aus Adressen allein nicht
+ableitbar ist, weil der Linker sie nicht erhält.

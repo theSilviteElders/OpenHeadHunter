@@ -1091,16 +1091,16 @@ A previously completely undocumented file format, own `.acm` extension, loaded f
 
 ## SEQ — Sound Sequences (newly discovered 2026-07-22)
 
-A previously undocumented file format, own `.seq` extension, loaded from `HeadHunter\Samples\<name>.seq` (all 3 relevant literal strings recovered directly from the ROM's literal pool, including a genuine engine-internal source-file/function name — real error strings: `"Missing sequence file.\r\n"` and `"[SoundEngine_SequenceLoad] Sequence file is corrupt."`). Real files exist, pre-extracted, throughout `assets/*/SAMPLES/*/*.SEQ` — **78 files total** across the corpus (e.g. `assets/LEILA_OFFICE/SAMPLES/LEILA/LOPHONE.SEQ`). Found via the same "sweep this project's generic file-open primitive's callers" technique that found `.ACM` earlier the same session.
+A previously undocumented file format, own `.seq` extension, loaded from `HeadHunter\Samples\<name>.seq` (all 3 relevant literal strings recovered directly from the ROM's literal pool, including a genuine engine-internal source-file/function name — real error strings: `"Missing sequence file.\r\n"` and `"[SoundEngine_SequenceLoad] Sequence file is corrupt."`). Real files exist, pre-extracted, throughout `assets/*/SAMPLES/*/*.SEQ` — **92 files across the corpus, 25 of them unique** (e.g. `assets/LEILA_OFFICE/SAMPLES/LEILA/LOPHONE.SEQ`) — the "78 files" this line originally claimed was a count taken before the corpus was complete. Found via the same "sweep this project's generic file-open primitive's callers" technique that found `.ACM` earlier the same session.
 
 **Loader**: `FUN_8c0d4c90(index)` — takes a plain integer *index*, not a name ref, into a fixed table of up to `_DAT_8c2c1890` sequence names (stride `0x40`/64 bytes each). `FUN_8c0d5072`, a startup/init routine, loads every registered sequence in one pass by index, then separately pre-warms 32 sound-emitter slots via the already-confirmed `FUN_8c0d4294` (the real body behind the `register_sound_emitter_a`-`e` family above) — i.e. `.SEQ` loading and the sound-emitter pool are initialized together at boot, though checked and found **not otherwise directly cross-referenced** with the separately-documented adaptive combat-music engine (`FUN_8c09f72a`, `todo.md`'s "Streaming ambient / music loops" row) — a plausible but unconfirmed relationship, not asserted. **Follow-up (2026-07-22, closes the "populator not traced" gap): `API[367]`/`register_or_get_seq_name_index` (`FUN_8c0275a4`→`FUN_8c0d4c06`, 38 real corpus call sites across 27 scripts) is the real ASB-facing populator** — a "get-or-create string ID" registry: pops a name ref, linearly scans the same `0x40`-stride table for a match, and either returns the existing slot index or `strcpy`s the name into a fresh slot (bumping `_DAT_8c2c1890`) and returns that. So the table isn't a static compile-time array after all — it's built up at runtime by real ASB scripts registering named sequences, later loaded by index via `FUN_8c0d4c90`/`FUN_8c0d5072`.
 
 **Byte format**, verified against a real file (`LEILA_OFFICE/SAMPLES/LEILA/LOPHONE.SEQ`, 104 bytes — decoded byte-for-byte, not guessed):
 ```
 uint16 LE   entry_count
-uint16 LE   loop_flag        -- 0 in the sample; if >0, 2 extra fields are written
-                                 elsewhere in the record (not traced, gated on this
-                                 flag being nonzero, never observed set)
+uint16 LE   loop_restart     -- 0-based entry index the sequence restarts at when it
+                                loops. NOT a boolean (see the 2026-08-07 follow-up).
+                                0 in all 25 unique real files.
 entry_count × {
   uint8       name_len          -- length INCLUDES a trailing embedded null byte
                                     (a length-prefixed string that is ALSO
@@ -1109,25 +1109,64 @@ entry_count × {
   char[name_len]  sample_name    -- resolved as a sound-ID via the already-confirmed
                                     FUN_8c02c58e resource-name resolver (the same
                                     one the 55-named-sound-group cache uses); a
-                                    trailing ".wav" is appended automatically if
-                                    the name isn't already ≥4 chars matching one
-  uint16 LE   field_a            -- `15` in every entry of the one sample read; role
-                                    unidentified (constant within this file, not
-                                    cross-checked against a 2nd file)
-  float32 LE  volume             -- `1.0` in every entry of the sample (confirmed via
-                                    the raw bytes `00 00 80 3F`, not guessed from the
-                                    decompile's `undefined4` typing alone)
-  uint16 LE   field_b            -- `0` in the sample
-  uint16 LE   field_c            -- `0` in the sample
+                                    trailing ".wav" is stripped if present (see the
+                                    2026-07-23 follow-up — the docs originally
+                                    guessed "appended", it is a truncation)
+  uint16 LE   duration           -- step length in TENTHS OF A SECOND
+  float32 LE  volume             -- confirmed via the raw bytes `00 00 80 3F`, not
+                                    guessed from the decompile's `undefined4` typing
+  uint16 LE   sample_loop        -- nonzero ⇒ the sample loops for this whole step
+  uint16 LE   pitch              -- pitch offset added to the instance's base pitch
 }
 ```
-The one real file read (`LOPHONE.SEQ`) has `entry_count=4`, all 4 entries identical (same name, same fields) — reads as "play the phone-ring sample 4 times," consistent with the filename (Leila's office phone ringing). **Not yet decoded**: `field_a`/`field_b`/`field_c`'s exact roles (only ever seen as constants in the one file read — a 2nd, more varied sample, e.g. one of the 77 other real `.SEQ` files, would be needed to disambiguate), and the fixed name-index table `FUN_8c0d4c90` reads from (its own populator/contents not traced). **Not implemented anywhere** (no `.SEQ`/sound-sequence system exists on this port).
+The one real file read (`LOPHONE.SEQ`) has `entry_count=4`, all 4 entries identical (same name, same fields) — reads as "play the phone-ring sample 4 times," consistent with the filename (Leila's office phone ringing). *(2026-08-07: with the field names decoded, this file reads exactly as written — four 1.5-second rings, 6 seconds of phone.)* **Not implemented anywhere** (no `.SEQ`/sound-sequence system exists on this port).
 
 **Follow-up (2026-07-23, new session): read `FUN_8c0d4c90` (the loader) fully — confirms the on-disk field order against the runtime layout, and traced the surrounding play-instance system, though the actual per-frame "advance a sequence" consumer wasn't found.** The loader's read order exactly matches the documented on-disk layout (`namelen+name`, `field_a` u16, `volume` f32, `field_b` u16, `field_c` u16), and it builds a runtime array (12 bytes/entry: `resolved_sound_id`@0, `field_a`@2, `field_b`@4, `field_c`@6, `volume`@8) via the confirmed generic resource-name resolver (`FUN_8c02c58e`). Also newly noticed: the loader checks each raw name for a trailing extension match (`FUN_8c0dd3a4` against `&DAT_8c13f364`) and **truncates** the string if it matches — i.e. strips a redundant extension before resolution, not appends one as the docs previously guessed (the resolver itself likely handles extension normalization).
 
 Found a whole **family of ~10 near-identical "start playing a sequence" constructor functions** (`FUN_8c0d468a`/`FUN_8c0d4892`/`FUN_8c0d44c0`/`FUN_8c0d5de8`/`FUN_8c0d6020`/`FUN_8c0d6462`/`FUN_8c0d6698`/`FUN_8c0d686c`/`FUN_8c0d6eb4`/`FUN_8c0d6f98`/`FUN_8c0d7740`), each a variant for a different playback context (fixed world position vs. attached moving object vs. no position at all; looping vs. one-shot) — all writing into one shared, 32+-slot, `0x5c`-byte-stride play-instance pool (fields include a state byte taking values `1`/`2`/`5`/`6`/`9`/`10` depending on the position/attach/loop combination, a volume float defaulting to `1.0`, a position, and a pointer to the sequence's current entry). This is a real, sizeable playback-instance system, but the actual **per-frame "advance to the next sequence entry" ticker** — the function that would read `field_a`/`field_b`/`field_c` off the sequence definition during playback and thus resolve their meaning — wasn't identified this pass despite checking every function referencing the shared entry-pointer field (`DAT_8c2c1974`).
 
 **Found a related-but-distinct sibling system instead**: `FUN_8c0d6228` (89 lines) doesn't consume the `.SEQ` sequence-definition format at all — it's a **random sound-variant picker** operating on a completely different data shape (an 8-byte-stride "sound group" table, `param_5*8`-indexed, holding an entry count; sub-entries are 12-byte records with volume@0, a pitch/rate-ish u16@4, and a pan-ish u16@6) — picks a uniformly-random sub-entry via the confirmed RNG (`FUN_8c0b6cc4`) and starts it through the same shared `0x5c`-stride play-instance pool. This is very likely the already-referenced "55-named-sound-group cache" system this section's own text mentions in passing (a group of interchangeable variant samples, e.g. footstep or impact sounds, played randomly) — a separate, sibling mechanism to `.SEQ`, not a rename of it. Its 12-byte-record shape (`volume`/`rate`/`pan`) is a plausible analogy for what `.SEQ`'s own still-unidentified `field_a`/`field_b`/`field_c` triple might represent, though this isn't proof — the 2 systems are confirmed distinct, not confirmed identical in field semantics.
+
+### Follow-up (2026-08-07) — the per-frame ticker found, and every remaining field decoded
+
+The two previous passes left three fields unnamed and the "advance a sequence" consumer unfound. Both are now closed, and two earlier statements in this section are corrected.
+
+**The ticker is the tail of `FUN_8c0d3798`** (`0x8c0d4120`–`0x8c0d4278`), the sound engine's per-frame task body — invoked as task type `4` from the task dispatcher `FUN_8c04ad62`. The previous pass missed it for a structural reason worth remembering: it walks the play-instance pool with a **register-held cursor** (`inst += 0x5c` per iteration), so it accesses `+0x46`/`+0x48`/`+0x4c` as register displacements and **never emits a literal for any of those field addresses**. Grepping the decompiled corpus for `DAT_8c2c1974`/`DAT_8c2c196e`/`DAT_8c2c1970` — which is what the previous pass did — finds only the three constructors and the reset routine, all of which address the pool by absolute slot. A raw 4-aligned literal scan of the whole ROM confirms the same four functions and no others, i.e. the ticker was never a "function Ghidra missed"; it was a function no address-literal search can reach.
+
+Per frame, for each active instance:
+
+```c
+if (inst->desc) {                                  /* +0x4c */
+    if (inst->timer == 0) {                        /* +0x48 */
+        if (++inst->cursor > desc->entry_count) {  /* +0x46, 1-based */
+            if (!inst->repeat) { stop(); continue; }   /* +0x44 */
+            inst->cursor = desc->loop_restart + 1;     /* desc+4 */
+        }
+        e = &desc->entries[inst->cursor - 1];      /* desc+8, 12B stride */
+        inst->sound_id = e->sound_id;              /* +0x38 <- e+0  */
+        inst->volume   = e->volume;                /* +0x24 <- e+8  */
+        inst->timer    = e->duration * (DAT_8c151d7c ? 6 : 5);   /* e+2 */
+        inst->state    = state_variant(inst->state, e->sample_loop); /* e+4 */
+        inst->pitch_ofs = e->pitch;                /* +0x3a <- e+6  */
+    }
+    if (inst->timer != -1) inst->timer--;
+}
+```
+
+- **`duration` (was `field_a`) is in tenths of a second.** The `× 5` / `× 6` branch is on the video-standard flag `DAT_8c151d7c` (set from `DAT_8c149f5c` in the sound-engine init `FUN_8c0d2814`), and 50 Hz ÷ 5 = 60 Hz ÷ 6 = 10 steps per second in both regions. Verified at byte level rather than trusting the decompiler — the two branches are literally shift-and-add:
+
+  ```
+  0x8c0d415a  mov r0,r3 ; shll r0 ; shll2 r3 ; add r3,r0    -> ×2 + ×4 = ×6
+  0x8c0d4184  mov r0,r3 ; shll2 r0 ;           add r3,r0    -> ×4 + ×1 = ×5
+  ```
+- **`sample_loop` (was `field_b`) is a per-step "this sample loops" flag.** It re-picks the odd/even variant of the instance's playback state (`1↔2`, `5↔6`, `9↔10`), and states `1`/`5`/`10` are exactly the ones whose playback position gets wrapped modulo the sample length earlier in the same function. Corpus cross-check: of the 85 steps in the 25 unique files, **every one whose sample name contains "loop" has the flag set (3/3), and none of the other 81 do** — `Explosions\Carfire_loop`, `gasstation\garage_door_loop`, `Lab\LBCold2_Loop`, plus `Environment\NeonHum2`.
+- **`pitch` (was `field_c`) is a pitch offset.** It lands at instance `+0x3a` and is summed with the instance's base pitch at `+0x3c`; the engine's own debug HUD (`FUN_8c0d3540`) formats that sum with the literal `" PIT %.3d"` at `0x8c13f28c` — the engine names the field itself. Nonzero in only 3 of 85 steps (`Leila\LETHROB` +1, `Mall\drip04` +3, `Mall\drip03` +2), i.e. subtle variation on repeated ambience, which is why the single-file pass never saw it.
+
+**Correction 1 — the header's second `uint16` is not a boolean.** It was documented as `loop_flag` with "2 extra fields written elsewhere, not traced". The loader stores it at `desc+4` and sets a separate marker at `desc+2`; the ticker then uses `desc+4` as `cursor = desc->loop_restart + 1`, i.e. **the entry index a looping sequence restarts at**. Whether a sequence loops at all is the *caller's* repeat flag (`inst+0x44`, the constructors' `param_8`), not this field. `desc+2` is written by the loader and read by nothing — no literal reader exists, and the only pointer-based reader (the ticker) touches `desc+0`, `+4` and `+8` only. Both points are moot for shipped content anyway: the field is `0` in all 25 unique files.
+
+**Correction 2 — the play-instance pool is 512 slots, not "32+".** `FUN_8c0d2814` clears it with `memset(0x8c2c1928, 0, 0xb800)`, and `0xb800 / 0x5c = 512` exactly, with `0x8c2c1928 + 0xb800 = 0x8c2cd128` landing precisely on the sequence-descriptor table base — the memset length independently confirms both the stride and where the pool ends. The "32" in the earlier note is just how many emitters `FUN_8c0d5072` pre-warms at boot. The descriptor table itself is 64 entries (`0x8c2cd128`, stride `0xc`: `entry_count`@0, restart-marker@2, `loop_restart`@4, entries pointer@8), and the name table is at `0x8c2cd768`, stride `0x40`.
+
+**Tool**: `python3 tools/inspect_seq.py --corpus` — parses all 92 files (25 unique) with **zero leftover bytes** and prints each sequence as a timeline. Example, `S28_30_HQ_4/SAMPLES/HQ/THUNDERROOF2.SEQ`, 18.5 s total: distant thunder 4.0 s → rest 2.0 s → encroaching thunder 4.5 s → rest 1.5 s → distant 2.5 s → rest 1.5 s → distant 2.5 s. A step whose sample is `Misc\EmptySample` is a pure rest — its only content is its duration, which is what made the unit obvious once more than one file was in view.
 
 ## ATB / AVQ — 2 more texture formats sitting alongside PVR (newly discovered 2026-07-22)
 

@@ -9549,3 +9549,65 @@ den Notizen zum Adam-Bosskampf („wenn eine API korrigiert wird, nach anderen H
 Adresse greppen"). Hier war es nicht dieselbe Adresse, sondern derselbe *Aufrufkettentyp* — vier
 aufeinanderfolgende Indizes mit derselben Signatur und demselben Registry-Lookup. Nach der ersten
 Korrektur die Nachbarn ±3 anzusehen, kostet eine Minute.
+
+### (111) `.ACT`s `material_id` ist gar keine ID — Materialindex plus Kollisionskategorie-Maske
+
+Die `.ACT`-Spezifikation führte das u16 im Blattknoten als `material_id?` mit dem Zusatz
+„unlabeled". Es sind zwei Felder in einem Wort. Umbenannt zu `surface_mask` in
+`docs/formats.md`, `src/act_loader.h` und `src/act_loader.c`; vollständige Beschreibung in
+`docs/formats.md`, neuer Abschnitt „The leaf `surface_mask`".
+
+```
+Bits 0..5    Materialindex        (Leser benutzen & 0x3f, eine Schreibstelle & 0xf)
+Bits 6..15   Kollisionskategorie  (& 0xffc0, überall)
+```
+
+Das ROM schreibt genau diese Form: `FUN_8c07a23c` meldet die Kollisionsdaten eines dynamischen
+Objekts mit `*(u16*)(rec+0x2a) = material & 0xf | 0xffc0` an — Material im Nibble, alle Kategorien
+an. Und die Abfrage ist eine **Maskenschnittmenge**, kein Vergleich:
+`(surface_mask & query_mask & 0xffc0) != 0`, an sechs Stellen identisch. Die Abfragemaske steht im
+Ergebnis-Struct des Aufrufers bei `+0x28`; `FUN_8c0988c0` übergibt `0xffc0` („triff alles"), und der
+Raycast-Dispatcher `FUN_8c046e96` erzwingt für seinen Modus 5 hart `0x100` — den Modus, den beide
+Sichtlinienproben der Explosionsschaden-Pipeline benutzen.
+
+**Korpusmessung, 564 `.ACT`-Dateien, 239 684 Blätter:**
+
+| | |
+|---|---|
+| Bits 4 und 5 | in **0** Blättern gesetzt — eine harte Grenze, das Material ist wirklich ein kleines Enum |
+| Materialwerte | 0, 1, 2, 3, 5, 6, 7, 8, 9, 11, 12 (0 und 2 dominieren mit je ~69 000) |
+| Bits 6..13 | je 34 000 – 164 000 Blätter — alle acht im normalen Gebrauch |
+| Bits 14, 15 | 444 bzw. 391 Blätter — real, aber selten |
+
+Acht gebräuchliche Bits ist genau die Zahl der Kategorien, die das **Debug-Menü der Entwickler**
+auflistet (`COLLISION OPTIONS MENU`, `0x8c13595d`): `Hero`, `Enemies`, `Sound`, `Shot`,
+`Visibility`, `Decal`, `Camera`, `Ground`. Die Bitzuordnung ist **nicht** entschieden; zwei Bits
+haben direkte Belege:
+
+* **`0x2000` schaltet die Decal-Platzierung.** `FUN_8c0d8410` (Projektileinschlag) setzt nur dann
+  ein Einschussloch, wenn `surface_mask & 0x2000`, und wählt den Decal-Typ über
+  `surface_mask & 0xf`. Passt auf `Decal`.
+* `0x1000` schaltet den Schadens-/Trefferzweig derselben Funktion, `0x4000` die
+  Event-`0x12`-Meldung markierter Geometrie in `FUN_8c116800`/`FUN_8c116980`.
+
+**Offen, bewusst als Frage notiert:** `flag_a` ist auf allen bis auf eine Handvoll Blätter pro Level
+`1`, `flag_b` je nach Level auf 0–10 %. Keines korreliert erkennbar mit der Ebene (`_col`/`_dec`/
+`_cam`). Nicht benannt.
+
+### Was die Messung getragen hat
+
+**Merksatz: ein Feld, dessen Werte weder klein noch fortlaufend sind, ist keine ID.** Die
+beobachteten Werte waren 384, 896, 3968, 12295, 16256, 16263 — für ein Materialenum offensichtlich
+unsinnig, und das stand schon seit der ersten Analyse in den Daten. Ein Histogramm über das
+gesamte Korpus hätte das jederzeit gezeigt; die Frage wurde nur nie gestellt, weil das Feld einen
+Namen hatte, der plausibel klang.
+
+**Merksatz: nach Bits suchen, die NIE gesetzt sind.** Bits 4 und 5 in 239 684 Blättern nicht ein
+einziges Mal — das trennt die beiden Teilfelder schärfer als jede Interpretation der gesetzten Bits
+und war unabhängig vom ROM messbar. Ein „nie" über ein großes Korpus ist ein starkes Signal;
+ein „meistens" wäre keins gewesen.
+
+**Merksatz: ein Debug-Menü liefert die Vokabelliste, nicht die Zuordnung.** Es sagt, dass es acht
+Kategorien gibt und wie sie heißen — welches Bit welche ist, muss weiter aus dem Code kommen. Die
+Versuchung, die Menü-Reihenfolge einfach auf Bit 6..13 zu legen, war groß; ein Gegentest über die
+`_cam`-/`_dec`-Ebenen passte auf keine der beiden Reihenfolgen, also bleibt es offen.

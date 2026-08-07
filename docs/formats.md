@@ -365,7 +365,9 @@ resulting flat 32-byte-stride node array (no relinking needed, unlike GBSP's imp
   --- leaf node (is_internal != 1) ---
   uint8       flag_a         if non-zero, sets node flag bit 1 (`|2`) — meaning unknown
   uint8       flag_b         if non-zero, sets node flag bit 0 (`|1`) — meaning unknown
-  uint16 LE   material_id?   unlabeled — offset +0x18 in the runtime record
+  uint16 LE   surface_mask   NOT an id — a packed word, see "The leaf surface_mask" below.
+                              Lands at offset +0x18 in the runtime record (and +0x2a in the
+                              projectile-impact record, same layout).
   uint8       flag_c         combined with a caller-supplied "force" parameter (always 0 from the
                               one traced call site, `FUN_8c024e30`/API[218]) to set flag bit 3 (`|8`)
   uint8       item_count     leaf polygon count; 0 = no items, array below omitted
@@ -381,6 +383,57 @@ uint32 LE     point_count     (max 0x10000, else "Too many points in CollisionTr
 point_count × 12 bytes         (3 × float32 LE — a shared XYZ vertex/point pool, indexed by the
                                 per-polygon vert_count/index lists above)
 ```
+
+#### The leaf `surface_mask` — material index + collision category mask
+
+The field this doc used to call `material_id?` is two fields in one u16:
+
+```
+bits 0..5    material index      (reads use & 0x3f; one write site uses & 0xf)
+bits 4,5     never set in any real file — see the measurement below
+bits 6..15   collision category mask  (& 0xffc0 everywhere)
+```
+
+**The ROM writes it in exactly that shape.** `FUN_8c07a23c` registers a dynamic object's collision
+record with `*(u16*)(rec + 0x2a) = source_material & 0xf | 0xffc0` — material in the low nibble,
+*every* category enabled. And the query is a mask intersection, not an equality:
+
+```c
+(surface_mask & query_mask & 0xffc0) != 0      /* FUN_8c11658c, FUN_8c1166ac,
+                                                  FUN_8c116800, FUN_8c116980,
+                                                  FUN_8c042304, FUN_8c0428c4 */
+```
+
+The caller supplies `query_mask` in its result struct at **+0x28**; `FUN_8c0988c0` passes `0xffc0`
+("hit anything"), and the raycast dispatcher `FUN_8c046e96` **forces `0x100`** for its mode 5, the
+mode both blast-damage line-of-sight probes use (`FUN_8c06f978`, `FUN_8c06fb7c`).
+
+**Corpus measurement**, 564 `.ACT` files, 239 684 leaves:
+
+| | |
+|---|---|
+| bits 4 and 5 | set in **0** leaves — a hard boundary, so the material really is a small enum |
+| material values seen | 0, 1, 2, 3, 5, 6, 7, 8, 9, 11, 12 (0 and 2 dominate, ~69 k each) |
+| bits 6..13 | 34 k – 164 k leaves each — all eight in normal use |
+| bits 14, 15 | 444 and 391 leaves — real but rare |
+
+Eight commonly-used bits is exactly the number of **collision categories the developers' own debug
+menu lists** (`COLLISION OPTIONS MENU`, `0x8c13595d`): `Hero`, `Enemies`, `Sound`, `Shot`,
+`Visibility`, `Decal`, `Camera`, `Ground` (plus a `Mute Sound` row that is a global, not a
+category). The per-bit assignment is **not** settled; two bits have direct evidence:
+
+* **`0x2000` gates decal placement.** `FUN_8c0d8410` (projectile impact) only spawns a bullet-hole
+  decal when `surface_mask & 0x2000`, and picks the decal type from `surface_mask & 0xf`
+  (material 2/12 → `_DAT_8c2ce9a4`, 9 → `_DAT_8c2ce99c`, 7/11 → `_DAT_8c2ce9a0`, 6 →
+  `_DAT_8c2ce9a8`, 8 → `_DAT_8c2ce9ac`, anything else → no decal). Matches the menu's `Decal`.
+* **`0x100`** is the mask blast line-of-sight forces (above) — one of `Shot`/`Visibility`, not
+  distinguished.
+* `0x1000` gates the damage/impact-response branch in the same function; `0x4000` gates the
+  flagged-geometry event-`0x12` broadcast in `FUN_8c116800`/`FUN_8c116980`.
+
+Open question, deliberately left as a question: `flag_a` is `1` on all but a handful of leaves
+per level (a few dozen across a whole corpus) and `flag_b` is set on 0–10 % of leaves depending on
+the level. Neither correlates obviously with the layer. Not named.
 
 Post-load, each polygon additionally gets a **computed** (not stored) normal + plane distance written into its runtime record (`FUN_8c04370c`): scans vertex triples for the first non-degenerate cross product (`FUN_8c0a7968` = cross product, `FUN_8c011508` = normalize) to get the normal, then derives `D` from the normal and the polygon's first vertex.
 

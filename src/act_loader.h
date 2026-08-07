@@ -15,7 +15,7 @@
 //   node_count records, DFS/file order == flat array order (no relinking needed):
 //     uint8  is_internal             1 = internal, else leaf
 //     internal: int16 LE left_child, int16 LE right_child, float32 LE[4] plane (Nx,Ny,Nz,D)
-//     leaf:     uint8 flag_a, uint8 flag_b, uint16 LE material_id, uint8 zone_id,
+//     leaf:     uint8 flag_a, uint8 flag_b, uint16 LE surface_mask, uint8 zone_id,
 //               uint8 item_count, then item_count polygons:
 //                 uint8 vert_count (>=3), vert_count x uint16 LE point indices
 //   uint32 LE  point_count           (max 0x10000)
@@ -39,7 +39,15 @@ typedef struct {
     // leaf-node fields
     uint8_t  flag_a, flag_b;
     uint8_t  zone_id;     // per-leaf zone id, see act_classify_point
-    uint16_t material_id;
+    uint16_t surface_mask;// NOT an id: bits 0..5 = material index (& 0x3f; bits 4/5 are set in
+                          // 0 of 239684 real leaves, so it is effectively a nibble), bits 6..15 =
+                          // collision category mask. Queries intersect:
+                          //   (surface_mask & query_mask & 0xffc0) != 0
+                          // Category names come from the developers' own COLLISION OPTIONS MENU:
+                          // Hero, Enemies, Sound, Shot, Visibility, Decal, Camera, Ground.
+                          // Confirmed bits: 0x2000 gates decal placement, 0x1000 the impact
+                          // response, 0x4000 the flagged-geometry event broadcast.
+                          // See docs/formats.md, "The leaf surface_mask".
     int      poly_start;  // index into ActTree.polys
     uint8_t  poly_count;
 } ActNode;

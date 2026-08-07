@@ -11243,3 +11243,79 @@ und am Schluss die Fertigmeldung an den Director. Die Datei erzählt die Szene.
 Der Ereigniskatalog aus (125) hat keine offene Zeile mehr. Nicht portiert: `src/aoa_loader.c` lädt
 Clips direkt über den Pfad, es gibt weder eine `.AAD`-Manifestschicht noch Marker.
 `tools/inspect_aad.py` ist der Einstieg, falls das jemand aufgreift.
+
+---
+
+## (132) `.SEQ` komplett entschlüsselt: der Ticker war nie eine fehlende Funktion — er war unauffindbar
+
+**2026-08-07.** Ausgangspunkt war keine Vermutung, sondern eine Zeile in der eigenen Doku:
+`.SEQ` war „verifiziert gegen eine reale Datei", und deren Ergebnis lautete *„alle 4 Einträge
+identisch"*. Genau das erzeugt auch ein falscher Stride. Im Korpus liegen 92 Dateien.
+
+Vorher geprüft, ob das Feld überhaupt offen ist: `.PPF`, `.APT` und `.AVQ` — die anderen drei
+Endungen ohne Memory-Eintrag — sind alle längst dokumentiert. Nur `.SEQ` hatte echte Lücken.
+
+### Der Korpus zuerst
+
+25 eindeutige Dateien (von 92), alle mit **null Restbytes** nach dem dokumentierten Layout. Das
+Layout hielt also. Aber mit 25 statt 1 Datei wurden die drei namenlosen Felder überhaupt erst
+variabel — Voraussetzung dafür, dass ein ROM-Befund sich an Daten prüfen lässt.
+
+### Warum der Ticker zweimal nicht gefunden wurde
+
+Die vorige Sitzung suchte im Dekompilat nach Lesern von `DAT_8c2c1974`/`196e`/`1970` und fand nur
+die drei Konstruktoren und eine Reset-Routine. Ein 4-alignter Literalscan über das ganze ROM
+bestätigt dieselben vier Funktionen und keine weitere — der Ticker gehört also **nicht** zu den 326
+Funktionen, die Ghidra fehlen.
+
+Er läuft den Pool mit einem **Registerzeiger** ab (`inst += 0x5c`), greift auf `+0x46`/`+0x48`/`+0x4c`
+als Displacement zu und erzeugt für diese Feldadressen nie ein Literal.
+
+> **Merksatz: eine Literalsuche findet nur, was absolut adressiert wird.** Wer einen Pool
+> slotweise durchläuft, ist für sie unsichtbar. Der Fehlschlag misst die Zugriffsart, nicht die
+> Existenz — und „Ghidra kennt die Funktion nicht" war hier die falsche Erklärung, obwohl 326
+> fehlende Funktionen sie plausibel machten.
+
+Gefunden über den **größten Poolkonsumenten**: `FUN_8c0d3798` (664 Zeilen), Task-Typ 4 im
+Dispatcher `FUN_8c04ad62`. Der Ticker ist sein Schwanz, `0x8c0d4120`–`0x8c0d4278`.
+
+### Die drei Felder
+
+| war | ist | Beleg |
+|-----|-----|-------|
+| `field_a` | **`duration`, Zehntelsekunden** | `timer = duration * (flag ? 6 : 5)` — 50 Hz ÷ 5 = 60 Hz ÷ 6 = 10 Schritte/s |
+| `field_b` | **`sample_loop`** | wählt die Statusvariante 1/5/10, und genau die wrappen die Abspielposition modulo Samplelänge |
+| `field_c` | **`pitch`** | landet auf `+0x3a`, wird mit `+0x3c` summiert und vom Debug-HUD als `" PIT %.3d"` gedruckt |
+
+Der ×5/×6-Zweig ist byte-geprüft, nicht dem Dekompilat geglaubt:
+
+```
+0x8c0d415a  mov r0,r3 ; shll r0 ; shll2 r3 ; add r3,r0    -> ×2 + ×4 = ×6
+0x8c0d4184  mov r0,r3 ; shll2 r0 ;           add r3,r0    -> ×4 + ×1 = ×5
+```
+
+Die Gegenprobe für `sample_loop` kam aus den Assets: von 85 Schritten tragen **alle drei**, deren
+Samplename „loop" enthält, das Flag — und **keiner** der übrigen 81. Namen und ROM sagen unabhängig
+dasselbe.
+
+### Zwei Korrekturen an dieser Doku
+
+1. **Das zweite Kopf-`u16` ist kein Flag.** Dokumentiert war `loop_flag` mit „2 weitere Felder,
+   nicht verfolgt". Der Ticker rechnet `cursor = desc->loop_restart + 1` — es ist der
+   **Eintragsindex, bei dem eine Schleife neu ansetzt**. Ob überhaupt geschleift wird, entscheidet
+   das Repeat-Flag des Aufrufers (`inst+0x44`). Der Marker bei `desc+2` wird geschrieben und
+   nirgends gelesen. In allen 25 Dateien ohnehin 0.
+2. **Der Play-Instance-Pool hat 512 Slots, nicht „32+".** `memset(0x8c2c1928, 0, 0xb800)`,
+   `0xb800 / 0x5c = 512` glatt, und `0x8c2c1928 + 0xb800 = 0x8c2cd128` trifft exakt die
+   Deskriptorbasis. Die Memset-Länge belegt Stride und Poolende in einem. Die „32" waren nur die
+   beim Boot vorgewärmten Emitter.
+
+### Werkzeug
+
+`python3 tools/inspect_seq.py --corpus` — 92/92 Dateien, null Restbytes, Ausgabe als Zeitleiste.
+`THUNDERROOF2.SEQ`, 18,5 s: Donner fern 4,0 s → Pause 2,0 s → Donner nah 4,5 s → Pause 1,5 s →
+fern 2,5 s → Pause 1,5 s → fern 2,5 s. Schritte mit dem Sample `Misc\EmptySample` sind reine
+Pausen — ihr einziger Inhalt ist die Dauer, und genau die machten die Einheit sichtbar, sobald
+mehr als eine Datei im Blick war.
+
+Nicht portiert: der Port hat kein Sequenzsystem.

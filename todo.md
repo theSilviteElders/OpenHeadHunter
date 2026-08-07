@@ -11506,3 +11506,67 @@ die Zeilenhöhe bei `font+0x212a`. Das widerspricht dem alten Befund „keine Br
 nicht — sie werden beim Laden per Pixelabtastung berechnet und hier abgelegt. Aber die notierte
 Satzgröße „~0x2010, Name auf +0x200a" ist zu klein: `FUN_8c0e79ba` nutzt dreimal die Konstante
 **`0x2130`**. Bei 0x2010 läge die Breitentabelle außerhalb des Satzes.
+
+---
+
+## (136) Alle 21 Tag-Tabellen auf einen Schlag — und `.ACM`s fünfte Spur ist unfertiger Code
+
+**2026-08-07.** Die `.ACM`-Doku enthielt seit dem 22.07. einen ausdrücklich notierten nächsten
+Schritt: „ein gezielter Rohbyte-Scan nach den Konstanten-Füllbefehlen der Tag-Tabelle". Der ist
+jetzt gegangen — und dabei fiel auf, dass die Aufgabe nie formatweise gelöst werden musste.
+
+### Eine Suche statt vieler
+
+Jede Tag-Tabelle dieses Spiels hat dieselbe Gestalt: ein Lauf aufeinanderfolgender 4-alignter
+Zeiger auf NUL-terminierte Vierzeichen-Strings aus `[0-9A-Z_]`. Ghidra faltet diese Tabellen weg,
+weil sie als stacklokales Zeiger-Array gebaut werden — deshalb wurde bisher jede einzeln von Hand
+zurückgeholt, meist über eine Pfad- oder Endungszeichenkette.
+
+Ein Scan über das ganze Image liefert **alle 21** auf einmal. Als `tools/find_tag_tables.py`
+abgelegt.
+
+> **Merksatz: wenn dieselbe Handarbeit zum vierten Mal anfällt, ist nicht die Instanz das
+> Problem, sondern dass niemand nach der gemeinsamen Gestalt gesucht hat.** Die Tabellen waren
+> nie schwer zu finden — es hat nur nie jemand alle gleichzeitig gesucht.
+
+### `.ACM`, Tabelle bei `0x8c133e1c`, 17 Einträge
+
+```
+AMCT CTCH CHCK CHEN CTEN CTCA CAEN CACK CTST STCK CTFX FXFK FXEN STEN RTEN RTRK CTRT
+```
+
+Die beiden unbenannten Fälle sind damit **`RTRK`** (0xf) und **`CTRT`** (0x10). Mit `RTEN` auf
+[14] schließt sich das Namensschema des Formats: `CT<xx>` öffnet eine Spur, `<xx>EN` schließt sie,
+ein drittes Tag trägt den Keyframe.
+
+Die drei Kandidaten der inneren Schleife stehen bei **`0x8c133f14`: `RLSN`, `RLTX`, `RLEN`** —
+direkt hinter der Haupttabelle, aber nur drei Einträge lang. Eine Suche, die auf „eine Tabelle"
+geeicht ist, überspringt so etwas; der Rundumscan nicht.
+
+### Der Befund: unfertig, nicht bloß ungenutzt
+
+`RTRK` legt einen 28-Byte-Knoten (Typ 9) an und liest zwei `uint32`. Danach liest die Schleife
+4-Byte-Token und **wirft sie weg** — für `RLSN` und `RLTX` wird keinerlei Nutzlast gelesen, es
+wird nur bis `RLEN` übersprungen. Ein Format, dessen Parser alles zwischen Öffnungs- und
+Schlusstag verwirft, ist nicht fertiggestellt.
+
+Zusammen mit der Korpuszählung macht das aus dem bisherigen „möglicherweise Restfähigkeit" eine
+gut gestützte Lesart statt einer Vermutung.
+
+### Korpus neu gezählt: 60 statt 36
+
+| Tag-Gruppe | Dateien |
+|---|---|
+| `AMCT`/`CTCH`/`CHCK`/`CHEN`/`CTEN`, `CTCA`/`CAEN`/`CACK` | 60 von 60 |
+| `CTST`/`STCK`/`STEN` | 50 von 60 |
+| `CTFX`/`FXFK`/`FXEN` | **1** von 60 |
+| `CTRT`/`RTRK`/`RTEN` | **0** von 60 |
+
+### Und eine Korrektur an der eigenen Doku
+
+Der Abschnitt behauptet „exakt 36 `CALL_API 430`-Aufrufstellen über 297 Skripte, 1:1 passend zu
+den 36 `.ACM`-Dateien". Beide Zahlen stammen aus einem kleineren Korpus. Aktuell:
+**57 Stellen in 22 Skripten** gegen 60 Dateien. Zudem übergeben 40 der 57 eine Laufzeitvariable
+statt eines Literals — eine exakte Datei↔Stelle-Zuordnung konnte diese Messung also nie belegen.
+Die Identifikation von `API[430]` als Ladeeinstieg hängt an den Pfadstrings und am Lader und
+bleibt unberührt.

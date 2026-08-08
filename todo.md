@@ -11819,3 +11819,60 @@ Er hieß nie `LGTS`. Der Tag ist `OBJS`, der String sagt `StaticObject`, und der
 Vier Untertags (`OBLI`, `NVER`, `NOLK`, `ASLF`) nimmt der Dispatch an, sie kommen im Korpus aber
 nicht vor — `OBLI`/`NOLK` sind die `.AOB`-Vertexlicht-Tags, der geteilte Dispatch duldet sie hier
 nur mit.
+
+---
+
+## (140) Korrektur an (139) — die 27er-Tabelle war längst geborgen; neu ist nur die Zuordnung
+
+**2026-08-08, direkt nach (139).** Zwei Sätze in (139) sind falsch und werden hier richtiggestellt.
+
+**Falsch: „die 27er-Tabelle, die seit (1220) offen war".** Sie war offen, als (1220) geschrieben
+wurde — und ein späterer Durchgang hat sie längst geborgen: `AGENTS.md`s „Follow-up 3" nennt
+`0x8c13d8c4` samt acht Fall-Kreuzproben, und `docs/formats.md` trug seither einen eigenen
+Abschnitt dazu. Ich habe den älteren Eintrag gelesen und den neueren nicht.
+
+**Falsch: „die Tabelle beglaubigt sich selbst gegen zwei frühere Blindmessungen" als eigener
+Fund.** `MATR` (Index 11) und `UVAN` (Index 14) stehen in genau diesen acht Kreuzproben bereits
+drin. Die Beobachtung stimmt, sie ist nur nicht von mir.
+
+> **Merksatz: dieselbe Schwäche wie in (139) selbst, eine Ebene tiefer.** Dort hatte ich eine
+> Trefferzahl für einen gelesenen Eintrag gehalten; hier habe ich einen alten Eintrag für den
+> Stand gehalten. Ein `todo.md`, das nur wächst, hat zu jedem Thema **mehrere** Einträge, und der
+> älteste ist systematisch der falsche. Bei einem Treffer immer bis zum jüngsten weiterlesen.
+
+**Was aus (139) stehen bleibt** — und es ist der eigentliche Punkt: die **Zuordnung**.
+`AGENTS.md`s Follow-up 3 kam über dieselbe falsche Außentabelle zu `FUN_8c0bade4` und nennt den
+Block deshalb `LGTS`. Die Überschrift dort lautet „**MAJOR CORRECTION: `LGTS` is not
+lighting-related at all**" — und dreht die Wahrheit gleich zweimal um: `LGTS` **ist** der
+Licht-Tag (Fall 3, 1242/1242 echte Blöcke parsen als Lichtsatz), und der Geometrieblock ist
+**`OBJS`** (Fall 4, 47 018 Blöcke mit `OBJE` als Abschluss). Alles, was Follow-up 3 über den
+*Block* sagt, stimmt; nur sein Name stimmte nicht. Mit dem richtigen Tag fällt sogar die
+Verrenkung weg: der eingebettete String sagt `StaticObject`, und `OBJS` widerspricht dem nicht
+mehr, sondern bestätigt es. In `AGENTS.md` als Teilretraktion eingetragen, der Doku-Abschnitt von
+`### LGTS` auf `### OBJS` umbenannt.
+
+### Und tatsächlich neu: die restlichen 19 Nutzlasten
+
+Der Doku-Abschnitt endete mit „most of the 27 sub-cases beyond the 8 cross-checked above are
+unread". Sie sind jetzt gelesen; die vollständige Tabelle steht in `docs/formats.md`. Das
+Bemerkenswerte daran:
+
+- **`LODM`** ist die **Umschaltdistanz-Tabelle**: `u16 count` + `count` Floats, jeder beim Laden
+  **quadriert** (Vergleich gegen quadrierte Abstände, spart die Wurzel), und jede `0.0` wird
+  vorher durch `0.001` ersetzt — eine Stufe mit Distanz null würde sonst nie greifen. Dazu ein
+  paralleles Zeigerfeld, dessen Platz 0 das Objekt selbst ist.
+- **`LODO`** ist `u16 registry_index` + `u16 lod_level`: der Verweis läuft über **dieselbe globale
+  Objektregistrierung `&DAT_8c2d3030`**, die auch die Lichter führt, und kopiert das `ALPA`-Byte
+  des verwiesenen Objekts mit.
+- **`NAME` wird gelesen und weggeworfen.** Ein platziertes statisches Objekt hat zur Laufzeit
+  keinen Namen; der Puffer dient nur dazu, es in der Fehlermeldung zu benennen.
+- **`BBOX` wird per relativem Seek von 24 Byte übersprungen** — gelesen, nie gespeichert.
+- **`ASLF` hat gar keinen Fall.** Index `0x17` fällt in den `default`-Zweig, also in den fatalen
+  `"ERROR: In World file! … In the StaticObject:"`-Handler. Ein toter Eintrag in der
+  Stringtabelle — und passend dazu kommt `ASLF` im Korpus **null**-mal vor. Ein Tag, dessen
+  Vorkommen das Laden abbrechen würde, ist keine ungenutzte Fähigkeit, sondern ein Überbleibsel.
+
+Drei Nutzlasten (`2DOB`, `SURS`, `LMAP`) hängen an ungelesenen Unterlesern, und `UVAN` ist
+RLE-variabel — ein byte-exakter Korpuslauf über ganze `OBJS`-Blöcke ist deshalb **nicht** möglich,
+anders als bei `PSYS`/`COLS`/`MIXS` in (138). Das ist ausdrücklich vermerkt, statt die Lücke mit
+einer Schätzung zu füllen.

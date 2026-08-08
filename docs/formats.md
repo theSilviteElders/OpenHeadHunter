@@ -1562,8 +1562,14 @@ Three claims that rested on it are withdrawn:
 
 #### `OBJS` — the 27-entry static-object sub-table (`0x8c13d8c4`, reader `FUN_8c0bade4`)
 
-Recorded as "own literal table not recovered this pass" since the reader was first read; the
-whole-image scan supplies it. Index = dispatch case; counts are over the 72 unique `.ASW` files:
+**Provenance correction (same day):** this table was *not* newly recovered here. It had already
+been found at `0x8c13d8c4` with eight case-body cross-checks, and written up below under the
+heading `### OBJS` (which until today read `### LGTS`). What this round changes is only the
+**attribution** — the block is case 4, `OBJS`, not case 4 of the wrong table, `LGTS`. An earlier
+`todo.md` entry did record the table as unrecovered; a later pass recovered it, and reading the
+older entry without the newer one is what produced the false "newly recovered" claim.
+
+Index = dispatch case; counts are over the 72 unique `.ASW` files:
 
 | Idx | Tag | Count | Idx | Tag | Count | Idx | Tag | Count |
 |---|---|---|---|---|---|---|---|---|
@@ -1609,13 +1615,59 @@ wrong, which is why the mistake survived: nothing misbehaved.
 
 Implemented in `asw_loader.c`: `bspg_parse()`, `TAG_BSPT`/`TAG_GBSP` handlers, `render_bspg_geometry()`/`render_bspg_collision()`. Parsing and rendering are solved; collision *response* (character/world queries against the parsed tree) is a separate, later-solved system — see `AGENTS.md`'s BSP collision-query-engine writeup.
 
-### `LGTS` — static-geometry/LOD placement block (real 27-entry tag table, index = case number)
+### `OBJS` — static-geometry/LOD placement block (real 27-entry tag table, index = case number)
 
-Despite the outer-table name suggesting lighting, this block's own embedded error strings (`"ERROR: In World file!"`, `"In the StaticObject:"`) and its recovered tag table (found at `0x8c13d8c4`, 8 independent case-body cross-checks: `RADI`=a single float, `BBOX`=a 24-byte skip (2×`Vec3` min/max), `ALPA`=1 byte, `MATR`=a real `0x30`-byte 3×4 transform, `POS_`=a `Vec3`, `UVVE`=an 8-byte-per-entry UV array, `UVAN`=the shared `.AOA`/`.AMA` RLE-keyframe decoder called twice per entry, `ARGB`=a raw 4-byte-per-entry color array) confirm it's a **generic inline static-geometry-with-LOD block**, sharing most of the AOB/SubObject 27-tag geometry vocabulary plus a real LOD/instance-specific cluster:
+**Renamed 2026-08-08: this section was headed `LGTS`.** That came from the wrong outer tag table
+(see the correction under the ASW table above) — `FUN_8c0bade4` is case **4**, `OBJS`, and `LGTS`
+is case 3, the genuine Light record. The block's own embedded string always said `StaticObject`,
+and with the right outer tag the name now agrees with it instead of contradicting it: `OBJS` =
+objects. Everything else in this section stands as written.
+
+This block's own embedded error strings (`"ERROR: In World file!"`, `"In the StaticObject:"`) and its recovered tag table (found at `0x8c13d8c4`, 8 independent case-body cross-checks: `RADI`=a single float, `BBOX`=a 24-byte skip (2×`Vec3` min/max), `ALPA`=1 byte, `MATR`=a real `0x30`-byte 3×4 transform, `POS_`=a `Vec3`, `UVVE`=an 8-byte-per-entry UV array, `UVAN`=the shared `.AOA`/`.AMA` RLE-keyframe decoder called twice per entry, `ARGB`=a raw 4-byte-per-entry color array) confirm it's a **generic inline static-geometry-with-LOD block**, sharing most of the AOB/SubObject 27-tag geometry vocabulary plus a real LOD/instance-specific cluster:
 
 `INMA`, `INOB`, `LODM`, `LODO`, `NAME`, `GNDO`, `RADI`, `BBOX`, `OBLI`, `ALPA`, `2DOB`, `MATR`, `POS_`, `UVVE`, `UVAN`, `ARGB`, `NVER`, `NOLK`, `POIN`, `SURF`, `SURS`, `OBJE`, `LMAP`, `ASLF`, `COLA`, `VALP`, `VISA`
 
-`LODM`/`LODO` match this project's own already-known LOD naming (from the separate FactoryArea LOD investigation); `LMAP` is a real lightmap reference — the likely true source of any "lighting" impression, distinct from `SUNL`'s dynamic Light records. Not implemented on this port; most of the 27 sub-cases beyond the 8 cross-checked above are unread.
+`LODM`/`LODO` match this project's own already-known LOD naming (from the separate FactoryArea LOD investigation); `LMAP` is a real lightmap reference — the likely true source of any "lighting" impression, distinct from `LGTS`'s dynamic Light records.
+
+#### All 27 payloads (2026-08-08) — the remaining 19 cases read
+
+The sentence above used to end "most of the 27 sub-cases beyond the 8 cross-checked above are
+unread". They have now been read off `FUN_8c0bade4` directly. The runtime record is `0x54` bytes
+and is registered into the shared `&DAT_8c2d3030` object array.
+
+| # | Tag | On-disk payload |
+|---|---|---|
+| 0 | `INMA` | **none** — sets the record's mode byte to 1 |
+| 1 | `INOB` | `u16` — sets the mode byte to 2 |
+| 2 | `LODM` | `u16 count` + `count × f32` — the LOD **switch-distance table**; each value is **squared at load**, and any `0.0` is first replaced by `0.001` (avoiding a zero-distance tier). Allocates a parallel `count`-entry pointer array whose slot 0 is the object itself |
+| 3 | `LODO` | `u16 registry_index` + `u16 lod_level` — resolves `registry_index` against the same `&DAT_8c2d3030` array and copies that object's `+3` byte (its `ALPA` value) |
+| 4 | `NAME` | `u16 len` + bytes — read into a stack scratch and **discarded**; a placed static object keeps no name at runtime (the scratch is reused only to name the object in the error message) |
+| 5 | `GNDO` | **none** — a flag |
+| 6 | `RADI` | 4 bytes (bounding-sphere radius) |
+| 7 | `BBOX` | 24 bytes, **skipped** by a relative seek — read past, never stored |
+| 8 | `OBLI` | none (accepted, no body) |
+| 9 | `ALPA` | 1 byte |
+| 10 | `2DOB` | sub-reader `FUN_8c0b880c` |
+| 11 | `MATR` | 48 bytes (3×4 matrix); the position is extracted out of it into `+0xc` |
+| 12 | `POS_` | 12 bytes (3 floats) |
+| 13 | `UVVE` | `u16 count` + `count × 8` bytes (2 floats per UV) |
+| 14 | `UVAN` | a `0x18` record: `u16 count`, `u16`, then per entry **two** RLE keyframe streams via the shared `FUN_8c0bcdd0` — the U and V channels |
+| 15 | `ARGB` | `u16 count` + `count × 4` bytes |
+| 16 | `NVER` | none (accepted, no body) |
+| 17 | `NOLK` | none (accepted, no body) |
+| 18 | `POIN` | `u16 count` + the shared `FUN_8c0b8a06` reader → `count × 12` |
+| 19 | `SURF` | `u16 count`; allocates `count << 4` and resets the surface-slot counter |
+| 20 | `SURS` | sub-reader `FUN_8c0b8f2e(record, slot++, …)` — one surface per occurrence |
+| 21 | `OBJE` | terminator |
+| 22 | `LMAP` | sub-reader `FUN_8c0b9790` |
+| 23 | `ASLF` | **no case exists** — index `0x17` falls through to `default`, the fatal `"ERROR: In World file! … In the StaticObject:"` handler. A dead entry in the string table; consistent with its **0** occurrences in the corpus |
+| 24 | `COLA` | a `0xf8` record: 7 `u16` header fields plus one more `u16`, then `count` (from the record's own first field) × 3 parallel `u16` arrays capped at 16 entries each, then a `(count+1) × field₁` array of `u32` |
+| 25 | `VALP` | none (accepted, no body) |
+| 26 | `VISA` | a `0x10` record: `u16 len` + `len` bytes |
+
+Three payloads are still gated behind unread sub-readers (`2DOB`, `SURS`, `LMAP`), and `UVAN`'s
+length is RLE-variable, so a byte-exact whole-block corpus walk is not yet possible — unlike the
+`PSYS`/`COLS`/`MIXS` sub-formats, which have no such gaps. Not implemented on this port.
 
 ### `WROA`/`TL2W`-`TL4W`/`ROAS` — road/traffic-light network (implemented, confirmed end-to-end including runtime effect)
 

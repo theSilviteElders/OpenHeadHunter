@@ -1405,13 +1405,104 @@ Real, umbrella composite-prop file format (own embedded error strings: `"Object_
 | 9 | `PSLI` | reference-index list — "Particle-System LIst" (corrects an earlier "LOD list" guess) |
 | 10 | `COLI` | reference-index list — "COLlision-Info list" (corrects an earlier "sound list" guess) |
 | 11 | `LGLI` | reference-index list — "LiGht LIst" (corrects an earlier "anim-name list" guess); 9/10/11 together are 3 parallel lists of indices into already-parsed Light/ParticleSystem/Collision-adjacent sub-elements earlier in the same file, not asset-name lists |
-| 12 | `COLS` | **Dynamic-Object reference** sub-block (confirmed, `FUN_8c0bfb48`) — `COLS` doesn't obviously fit; the one genuine unresolved mismatch in this table |
+| 12 | `COLS` | **Dynamic collision mesh** (confirmed, `FUN_8c0bfb48`) — `COLS` = "COLlision Set"; see the sub-format section below |
 | 13 | `OBJS` | **SubObject geometry** (confirmed, `FUN_8c0bdd40`, shared with `.ABD`) — "Objects" fits loosely |
 | 14 | `PSYS` | **ParticleSystem** sub-block (confirmed, `FUN_8c0bf76c`) — "Particle SYStem" |
 | 15 | `ASLF` | variable-length string-array read (count, then per-entry a nested variable-length string) — tag name not confidently decoded |
 | 16 | `EOF_` | terminator (confirmed) |
 
-**Not implemented on this port** (`aob_loader.c` parses raw `.AOB` geometry directly, no composite-container concept exists). `FUN_8c0bfa3c`/`FUN_8c0b9df8`/`FUN_8c0bfb48` (Tree/Light/DynamicObject) have their own byte-level field layouts already documented in project memory, not repeated here.
+**Not implemented on this port** (`aob_loader.c` parses raw `.AOB` geometry directly, no composite-container concept exists). `FUN_8c0bfa3c`/`FUN_8c0b9df8` (Tree/Light) have their own byte-level field layouts already documented in project memory, not repeated here.
+
+#### The three embedded sub-formats, ground-truthed from their own tag tables (2026-08-08)
+
+Cases 12/14 and the `MIXS` tag inside case 13's geometry each own a **separate 4-char tag
+table**, recovered by `tools/find_tag_tables.py` and tied to a reader by a literal-pool search
+for the table address:
+
+| Table | Tags | Reader | Identified by |
+|---|---|---|---|
+| `0x8c13de08` | `NAME NODE VERT FACE COLE` | `FUN_8c0bfb48` | its own string `"ERROR: In Object file in ReadDynamicCollision!"` |
+| `0x8c13dd70` | `NAME PPAR POBJ NODE 3DTM PSYE` | `FUN_8c0bf76c` | its own strings `"...in SubObject!"` / `"\nIn the SubParticleSystem: "` |
+| `0x8c13dd2c` | `NUMT MELE BMEL MIXE` | `FUN_8c0bf1bc` | its own string `"Unknown ID to MIXS!"` |
+
+**Correction — `COLS` was never a name mismatch.** The table row above used to read "Dynamic-Object
+reference … the one genuine unresolved mismatch in this table". The reader's own embedded error
+string names it: **`ReadDynamicCollision`**. `COLS` is a collision mesh, the tag fits, and the
+entry that this file singled out as its only unresolved naming conflict is closed.
+
+**`COLS` — dynamic collision mesh** (runtime record `0x28` bytes, type byte `2`). The `u16`
+immediately after the `COLS` tag is read *before* the sub-tag loop starts.
+
+| Tag | Payload |
+|---|---|
+| — | `u16` (leading, pre-loop) → `+2` |
+| `NAME` | `u16` len + that many bytes |
+| `NODE` | `u16` → `+4` |
+| `VERT` | `u16 count`, then the shared `FUN_8c0b8a06` reader → `count × 12` bytes (xyz floats) |
+| `FACE` | `u16 count`, then `count × 3` `u16` — a plain **triangle list**, `count × 6` bytes |
+| `COLE` | terminator, no payload |
+
+**`PSYS` — particle emitter** (runtime record `0x138` bytes, type byte `3`).
+
+| Tag | Payload |
+|---|---|
+| `NAME` | `u16` len + bytes |
+| `PPAR` | **fixed 188 bytes** — see below |
+| `POBJ` | `u16` len + bytes; the name is registered against a global counter (`FUN_8c070df8`), and exceeding 256 raises `"ERROR: Filename too long in SubObject!"` |
+| `NODE` | `u16` → `+0x50` |
+| `3DTM` | `0x30` bytes → `+8` (a 3×4 matrix); if absent, `FUN_8c011216` initialises `+8` instead |
+| `PSYE` | terminator |
+
+`PPAR` (`FUN_8c0b8214`) is **47 consecutive `u32` reads, 188 bytes, no count field** — and the
+on-disk order is *not* the struct order. The port only ever needed the total size, but the
+sequence is what a real emitter implementation would need, so it is recorded here as
+`file index → struct offset`:
+
+```
+0x7c 0x80 0x8c 0x84 0x88 [bool→0x3c] 0x90 0x94 0x98 0x9c 0xa0 0xa4 0xa8 0xac
+0xb8 0xb0 0xbc 0xb4 0xc0 [bool→0x4c] 0xc4 0xc8 0xcc 0xd0 0xd4 0xd8 0xdc 0xe0
+0xe4 0xe8 0xec 0xf0 0xf4 0xf8 0xfc 0x100 0x104 0x108 0x10c
+[bool→0x110] [bool→0x114] [bool→0x118] 0x11c 0x120 0x124 0x128 0x40
+```
+
+Five of the 47 are read into a scratch and stored as `(value != 0)` booleans. Note the three
+transposed pairs (`0x8c` before `0x84`/`0x88`; `0xb8` before `0xb0`; `0xbc` before `0xb4`) — a
+reader that assumed ascending struct order would silently swap those fields.
+
+**`MIXS` — vertex morph / blend shapes.**
+
+| Tag | Payload |
+|---|---|
+| `NUMT` | `u16` → allocates a zeroed `count × 4` runtime **weight** array; nothing else on disk |
+| `MELE` | `u16 count`, then per element: `u16`, **3 floats that are read into a stack temp and discarded**, `u16 vert_count`, then `vert_count × (u16 index + 3 floats)` |
+| `BMEL` | byte-identical shape to `MELE`, stored in a parallel second array |
+| `MIXE` | terminator |
+
+`MELE`/`BMEL` are two independent morph-target sets; the runtime allocates `(vert_count + 1) × 12`
+for the deltas and writes from element `1`, leaving a spare leading slot. The 30 files carrying
+`MIXS` are exactly the ones you would expect for blend shapes: character bodies (`JACK*`,
+`ANGELA*`, `GREYWOLF_BODY`, `RAMIREZ_SITTING`), cloth/foliage (`FLAG_7`, `BOSS_FLAG`,
+`RNG_BANDANA`, `PALM`/`PALM2`/`PALM3`) and expanding effects (`SHOCKWAVE_1`/`_2`).
+
+**Corpus validation.** Each layout above was re-implemented in Python and run over every `.AOB`
+on disk, requiring the walk to land exactly on the terminator tag:
+
+| Sub-format | Blocks parsed | Failures | Files |
+|---|---|---|---|
+| `PSYS` | 1993 | 0 | 606 |
+| `COLS` | 1267 | 0 | 919 |
+| `MIXS` | 31 | 0 | 30 |
+
+`PSYS`/`PPAR`/`POBJ`/`PSYE` each occur exactly 1993 times, confirming one `PPAR` and one `POBJ`
+per emitter. The 1267 collision hulls hold 14 254 vertices and 22 073 triangles in total — ~11
+vertices and ~17 triangles each, i.e. genuine low-poly hulls, not render meshes.
+
+> **The hand-decode held up.** `aob_loader.c` and `aob_parser.c` implement all three of these
+> from a 2026-07 byte-level hand-decode of `JACKHALFACTION.AOB` alone, before any of these
+> readers had been found. Every size in the port (`PPAR` 188, `FACE` `count*6`, `COLS` `+2`,
+> the whole `MELE`/`BMEL` walk) matches the ROM. This is the outcome worth recording: the check
+> was still worth running, and its value was a *confirmation* plus the field-level structure the
+> hand-decode could not have seen.
 
 ## ASW — level world file (collision, roads, pedestrians, lights, static geometry, ambient sound)
 
@@ -1459,7 +1550,47 @@ Despite the outer-table name suggesting lighting, this block's own embedded erro
 
 ### `WROA`/`TL2W`-`TL4W`/`ROAS` — road/traffic-light network (implemented, confirmed end-to-end including runtime effect)
 
-`TL2W`/`TL3W`/`TL4W` immediately precede `WROA` in every real file. `WROA` reads a `u16` node count; `ROAS` (own literal error string, `"ERROR: Reading Roads in Static w..."`) is a separately repeated top-level tag, one per node: `u16` flag, then (if nonzero) a 29-byte fixed header (fields undecoded) followed by a repeating sub-tag loop — `POIN`(points)/`2BOX`(a real bounding box)/`ROAE`(terminator). Verified against all 578 real road nodes across all 18 real `WROA`-bearing `.ASW` files, zero parse failures. `TL2W`/`TL3W`/`TL4W` share one function (`FUN_8c0ba718`, mode 0/1/2) reading 2/3/4 lane-index arrays per junction. **Runtime effect confirmed**: `FUN_8c0f1020` is a real per-frame traffic-light phase controller — 3 independent ~2-second countdown timers advancing per-junction phase, toggling an "open"/"closed" byte per road node. Implemented: `RoasNode`/`RoasData`/`roas_parse_node()` in `asw_loader.c`.
+`TL2W`/`TL3W`/`TL4W` immediately precede `WROA` in every real file. `WROA` reads a `u16` node count; `ROAS` (own literal error string, `"ERROR: Reading Roads in Static w..."`) is a separately repeated top-level tag, one per node: `u16` flag, then (if nonzero) a 29-byte fixed header (fields undecoded) followed by a repeating sub-tag loop — `POIN`(points)/`2BOX`(a real bounding box)/`ROAE`(terminator). Verified against all 578 real road nodes across all 18 real `WROA`-bearing `.ASW` files, zero parse failures (**that count does not reproduce — see the follow-up below; the layout does**). `TL2W`/`TL3W`/`TL4W` share one function (`FUN_8c0ba718`, mode 0/1/2) reading 2/3/4 lane-index arrays per junction. **Runtime effect confirmed**: `FUN_8c0f1020` is a real per-frame traffic-light phase controller — 3 independent ~2-second countdown timers advancing per-junction phase, toggling an "open"/"closed" byte per road node. Implemented: `RoasNode`/`RoasData`/`roas_parse_node()` in `asw_loader.c`.
+
+#### Follow-up (2026-08-08) — the 29-byte header decoded, and two numbers corrected
+
+`WROA`'s handler (`FUN_8c0bc854` case 10) allocates `count × 0x6c`, so a runtime road node is
+**108 bytes**; `ROAS` (case 14) hands slot `n × 0x6c` to the reader and increments `n`.
+
+`ROAS` owns a **3-entry tag table at `0x8c13d888`** (`POIN 2BOX ROAE`), which is how
+`FUN_8c0ba8d8` was tied to it (`tools/find_tag_tables.py`, then a literal-pool search for the
+table address). The header is not opaque; the reader's field-by-field destinations give it:
+
+| On-disk | Size | Runtime offset | Meaning |
+|---|---|---|---|
+| leading | `u16` | — | gates the rest of the read; **constant `24` in all 335 real nodes** |
+| 1 | `u8` | `+0x24` | bounds the post-read summary loop; only `1` (62×) and `2` (273×) occur |
+| 2–6 | 5 × `u16` | `+0x26`…`+0x2e` | undecoded |
+| 7–9 | 3 × `u8` | `+0x30`…`+0x32` | undecoded |
+| 10–24 | 15 × `u8` | `+0x5c`…`+0x6a` | **5 slots × 3 bytes**, each slot written back-to-front (`+2`, `+1`, `+0`) |
+
+After the read, the ROM loops `i < header[0]` over those slots and ORs each of the three bytes
+into three separate node-level flags (`+0x33`, `+0x1a`, `+0x35`), then stores how many of the
+three ended up set at `+0x1b`. So the 15 bytes are 5 slots of 3 independent per-slot categories,
+and `header[0]` is how many slots participate in the summary — **not** how many carry data: the
+slots past `header[0]` are non-zero in 893 cases across the corpus, so all 5 are always written.
+
+Two corrections to the paragraph above:
+
+- **The leading `u16` is not a boolean.** It is `24` in every one of the 335 nodes. The port's
+  `roas_parse_node()` treats it as a "has data" flag and skips the whole record when it is `0` —
+  behaviourally identical on all real data, but that branch has never once been taken, so it is
+  untested rather than confirmed. Left as is; noting it so nobody reads the branch as evidence.
+- **"578 nodes across 18 files" does not reproduce.** Counting `WROA`'s own `u16` gives **349**
+  nodes in **15** `.ASW` files as they sit on disk, and **335** in **8** after deduplicating by
+  SHA-1 (the same level ships in several archives). Cross-check: `WROA`'s declared count equals
+  the number of following `ROAS` blocks in **all 91** files, with zero mismatches, and the counts
+  sum to exactly 349 — so 349/335 is what this corpus contains. The *layout* is unaffected and is
+  independently re-confirmed here: a 31-byte preamble parses 349/349 blocks byte-exactly, while
+  29, 30 and 32 each fail all 349.
+
+_Corpus note: "the corpus" here is every `.ASW` on disk under `assets/`, which is the union of
+both discs (72 unique names = 47 cd1 + 40 cd2 − 15 shared), not cd1 alone._
 
 ### `WPED` — pedestrian patrol paths
 

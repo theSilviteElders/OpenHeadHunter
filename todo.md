@@ -11636,3 +11636,99 @@ keinen einzigen tragen.
 **Für den Port**: nichts zu implementieren. Der Wert liegt darin, dass zwei Zeilen der ASW-
 Tag-Tabelle jetzt belegt statt geraten sind und dass niemand mehr Zeit in einen Lader steckt,
 der auf null Daten liefe.
+
+---
+
+## (138) Vier Untertabellen, vier Leser — und der Handdekode von damals hat gehalten
+
+**2026-08-08.** Dieselbe Methode wie in (137), einmal weitergedreht: alle 21 Tabellen aus
+`tools/find_tag_tables.py` gegen die Doku gehalten. Nach `HPS_` blieben vier Tabellen, deren Tags
+in `docs/formats.md` **beschrieben, aber nie aus dem ROM belegt** waren:
+
+| Tabelle | Tags | Leser | woran erkannt |
+|---|---|---|---|
+| `0x8c13de08` | `NAME NODE VERT FACE COLE` | `FUN_8c0bfb48` | `"ERROR: In Object file in ReadDynamicCollision!"` |
+| `0x8c13dd70` | `NAME PPAR POBJ NODE 3DTM PSYE` | `FUN_8c0bf76c` | `"\nIn the SubParticleSystem: "` |
+| `0x8c13dd2c` | `NUMT MELE BMEL MIXE` | `FUN_8c0bf1bc` | `"Unknown ID to MIXS!"` |
+| `0x8c13d888` | `POIN 2BOX ROAE` | `FUN_8c0ba8d8` | `"ERROR: Reading Roads in Static w..."` |
+
+Der Weg von Tabelle zu Leser ist jedes Mal derselbe: die Tabellenadresse als u32-Literal im Abbild
+suchen; der Treffer liegt im Literal-Pool genau der Funktion, die die Tabelle benutzt.
+
+### `COLS` war nie ein Namenskonflikt
+
+`docs/formats.md` führte Fall 12 des Object-Containers als **„die eine echte ungelöste
+Unstimmigkeit dieser Tabelle"**: `COLS` passe nicht zu „Dynamic-Object reference". Der Fehlerstring
+im Leser selbst heißt `ReadDynamicCollision`. Es ist ein Kollisionsnetz, der Tag passt, und die
+Zeile ist erledigt. Die Bezeichnung war das Problem, nicht der Tag.
+
+### Was neu dazukommt
+
+- **`COLS`**: Laufzeitsatz 0x28 Byte, Typbyte 2. Ein `u16` **vor** der Tag-Schleife, dann
+  `NAME`/`NODE`/`VERT` (gemeinsamer 12-Byte-Leser) / `FACE` (`count × 3` u16, also eine schlichte
+  Dreiecksliste) / `COLE`.
+- **`PSYS`**: Laufzeitsatz 0x138 Byte, Typbyte 3. `PPAR` ist ein **fester 188-Byte-Block aus 47
+  aufeinanderfolgenden u32** — und die Dateireihenfolge ist **nicht** die Strukturreihenfolge.
+  Drei Paare sind vertauscht (`0x8c` vor `0x84`/`0x88`, `0xb8` vor `0xb0`, `0xbc` vor `0xb4`),
+  fünf Werte werden als `(x != 0)` gespeichert. Die volle Abbildung steht in `docs/formats.md`.
+  Wer den Emitter je implementiert, hätte diese drei Felder sonst still vertauscht.
+- **`MIXS`** = Vertex-Morph. `NUMT` legt nur ein Gewichtsarray an (nichts auf der Platte),
+  `MELE`/`BMEL` sind zwei unabhängige Morph-Ziel-Sätze gleicher Gestalt, mit **drei floats je
+  Element, die gelesen und weggeworfen werden**. Die 30 Träger sind genau die erwartbaren:
+  Figurenkörper, Fahnen, Palmen, Bandana, Schockwellen.
+
+### Korpusprüfung: 3291 Blöcke, null Fehlschläge
+
+Jedes Layout in Python nachgebaut und über alle `.AOB` auf der Platte laufen lassen, mit der
+Bedingung, exakt auf dem Abschlusstag zu landen:
+
+| Unterformat | Blöcke | Fehlschläge | Dateien |
+|---|---|---|---|
+| `PSYS` | 1993 | 0 | 606 |
+| `COLS` | 1267 | 0 | 919 |
+| `MIXS` | 31 | 0 | 30 |
+
+`PSYS`/`PPAR`/`POBJ`/`PSYE` kommen je exakt 1993-mal vor — ein `PPAR` und ein `POBJ` pro Emitter.
+Die 1267 Hüllen enthalten zusammen 14 254 Vertices und 22 073 Dreiecke, also ~11/~17 pro Hülle:
+echte Low-Poly-Hüllen.
+
+### Der eigentliche Befund: der Handdekode hat gehalten
+
+`aob_loader.c` und `aob_parser.c` implementieren alle drei Unterformate aus einem Byte-Handdekode
+von **`JACKHALFACTION.AOB` allein** (Juli 2026), lange bevor einer dieser Leser gefunden war. Jede
+Größe im Port stimmt mit dem ROM überein: `PPAR` 188, `FACE` `count*6`, `COLS` `+2`, der ganze
+`MELE`/`BMEL`-Durchlauf. **Nichts zu reparieren.**
+
+> **Merksatz: eine Prüfung, die nichts findet, ist kein verschwendeter Lauf — sie wandelt
+> „funktioniert bei den Dateien, die wir angefasst haben" in „stimmt mit dem ROM überein".**
+> Der Gewinn liegt hier nicht in einem Fix, sondern darin, dass eine begründete Vermutung jetzt
+> ein Beleg ist — plus die Feldstruktur (`PPAR`s Reihenfolge), die ein Handdekode nie sehen konnte.
+
+### `ROAS`: der 29-Byte-Kopf ist entschlüsselt, zwei Zahlen sind falsch
+
+Der Kopf galt als „fields undecoded". Aus den Zieladressen des Lesers:
+`u8` Zähler (`+0x24`), 5 × `u16`, 3 × `u8`, dann **5 Steckplätze zu je 3 Byte** (`+0x5c`…`+0x6a`),
+jeder Steckplatz rückwärts geschrieben. Danach ODER-t das ROM über `i < header[0]` die drei Bytes
+je Steckplatz in drei Knotenflaggen und legt deren Anzahl bei `+0x1b` ab. `header[0]` ist also
+**nicht** die Belegung: Steckplätze jenseits davon sind in 893 Fällen ungleich 0.
+
+Zwei Korrekturen:
+
+1. **Das führende `u16` ist keine Flagge.** Es ist in allen 335 Knoten **konstant 24**. Der Port
+   liest es als „hat Daten"-Schalter und überspringt den Satz bei 0 — auf echten Daten identisch,
+   aber dieser Zweig wurde **nie** betreten. Ungetestet, nicht bestätigt. So belassen, nur notiert.
+2. **„578 Knoten in 18 Dateien" reproduziert nicht.** `WROA`s eigener Zähler ergibt **349** Knoten
+   in **15** Dateien, wie sie auf der Platte liegen, und **335** in **8** nach SHA-1-Deduplikation
+   (dasselbe Level liegt in mehreren Archiven). Gegenprobe: `WROA`s Zähler stimmt in **allen 91**
+   `.ASW` mit der Anzahl folgender `ROAS`-Blöcke überein, null Abweichungen, Summe genau 349. Das
+   Layout ist davon unberührt und hier unabhängig neu belegt: 31 Byte Präambel parst 349/349
+   byte-exakt, während 29, 30 und 32 je alle 349 scheitern.
+
+Dazu: `WROA`s Handler alloziert `count × 0x6c` — ein Straßenknoten ist zur Laufzeit **108 Byte**.
+
+### Und eine Prüfung der eigenen Messgrundlage
+
+Beim Nachzählen fiel auf, dass `assets/` **die Vereinigung beider Discs** ist: 72 eindeutige
+`.ASW`-Namen = 47 cd1 + 40 cd2 − 15 gemeinsame, und 10 443 `.AOB` gegenüber 7821 in den cd1-
+Archiven. Alle Korpuszahlen oben sind entsprechend zu lesen. Das ist dieselbe Falle wie beim
+Sweep-Abdeckungsloch: eine Zahl ohne die Angabe, worüber sie gemessen wurde, ist keine Aussage.

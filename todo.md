@@ -11570,3 +11570,69 @@ den 36 `.ACM`-Dateien". Beide Zahlen stammen aus einem kleineren Korpus. Aktuell
 statt eines Literals — eine exakte Datei↔Stelle-Zuordnung konnte diese Messung also nie belegen.
 Die Identifikation von `API[430]` als Ladeeinstieg hängt an den Pfadstrings und am Lader und
 bleibt unberührt.
+
+---
+
+## (137) `HPS_` sind benannte orientierte Anker — und der ganze Teilbereich ist in den Leveln leer
+
+**2026-08-08.** Ziel diesmal nicht selbst gewählt, sondern aus dem Ergebnis von (136) abgeleitet:
+alle 21 gefundenen Tag-Tabellen gegen `docs/formats.md`, `AGENTS.md` und dieses `todo.md`
+gegengeprüft. Genau eine Tabelle hatte Tags, die **nirgends** erwähnt sind:
+
+```
+0x8c13d828:  NAME  XVEC  YVEC  ZVEC  POSI  ANGL  HPE_
+```
+
+Das ist die Nutzungsregel, die in `reference_find_tag_tables` steht, einmal angewendet: Tabellen
+im Scan, deren Tags zu keinem dokumentierten Format gehören, sind Kandidaten für unentdeckte
+Formate. Hier führte sie direkt zu `FUN_8c0ba3ec` — dem `HPS_`-Leser, kenntlich an seinem eigenen
+eingebetteten String `"ERROR: Reading Helper Point List..."`.
+
+### Der Satz ist ein benannter orientierter Transform, keine Punktwolke
+
+Direkt aus dem Dispatch abgelesen (`NAME` liest `u16`-Länge + Bytes, alle anderen je 12 Byte):
+
+```c
+struct HelperPoint {          /* 64 Byte */
+    char *name;               /* +0   NAME */
+    float x_axis[3];          /* +4   XVEC \                      */
+    float y_axis[3];          /* +16  YVEC  >  Orientierungsbasis  */
+    float z_axis[3];          /* +28  ZVEC /                       */
+    float position[3];        /* +40  POSI */
+    float angles[3];          /* +52  ANGL  (Euler, redundant zur Basis) */
+};                            /*      HPE_ schließt den Satz ab */
+```
+
+Die bisherige Doku las „bis zu 5 `Vec3`-Punkte". Die Anzahl der 12-Byte-Felder stimmte, die
+Deutung aller fünf nicht: drei sind Basisvektoren, einer ist eine Position, einer ein Eulertripel.
+`HPS_` ist damit eine Liste **benannter orientierter Anker** — die Form, in der ein Leveleditor
+Dummy-/Hilfsobjekte exportiert.
+
+### Die Größe ist unabhängig vom Feld-Durchlauf bestätigt
+
+`HPL_` ruft `FUN_8c0a8380(count)` auf, das `count << 6` alloziert; jeder Satz kommt aus dem
+Bump-Allokator `FUN_8c0a8368()`, der um exakt `0x40` weiterrückt. `4 + 5*12 = 64`. Allokatorschritt
+und Feldlayout stimmen überein, ohne dass eines aus dem anderen abgeleitet wäre — dieselbe
+Kreuzprobe wie beim `.SEQ`-Pool (`0xb800/0x5c = 512`, (132)).
+
+### Korrektur: `HPL_` ist die Satzanzahl
+
+Die Doku nannte es „vermutlich ein Link/Index". Es ist der Vorabzähler für den Pool oben; die
+folgenden `HPS_`-Blöcke füllen ihn, ein Block pro Satz.
+
+### Korpus: vollständig implementiert, vollständig leer
+
+| Tag | Vorkommen in 91 `.ASW` |
+|---|---|
+| `HPL_` | **91 von 91** — `u16` ist in **allen 91** `0` |
+| `HPS_`, `XVEC`, `YVEC`, `ZVEC`, `HPE_` | **0 von 91** |
+
+`FUN_8c0a8380(0)` alloziert also null Bytes, und kein Satz wird je gebaut. Das ist der dritte Fall
+desselben Musters in kurzer Folge: `.ACM`s `CTRT`/`RTRK`-Spur (136) und der CheapShadow-Projektor
+(23). Zugleich beantwortet es die offene Frage des Abschnitts („Kamerahelfer? KI-Referenzpunkte?
+Editor-Marker?") negativ — aus ausgeliefertem Inhalt ist sie nicht beantwortbar, weil die Level
+keinen einzigen tragen.
+
+**Für den Port**: nichts zu implementieren. Der Wert liegt darin, dass zwei Zeilen der ASW-
+Tag-Tabelle jetzt belegt statt geraten sind und dass niemand mehr Zeit in einen Lader steckt,
+der auf null Daten liefe.

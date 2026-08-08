@@ -1222,13 +1222,81 @@ if (inst->desc) {                                  /* +0x4c */
 
 **Tool**: `python3 tools/inspect_seq.py --corpus` — parses all 92 files (25 unique) with **zero leftover bytes** and prints each sequence as a timeline. Example, `S28_30_HQ_4/SAMPLES/HQ/THUNDERROOF2.SEQ`, 18.5 s total: distant thunder 4.0 s → rest 2.0 s → encroaching thunder 4.5 s → rest 1.5 s → distant 2.5 s → rest 1.5 s → distant 2.5 s. A step whose sample is `Misc\EmptySample` is a pure rest — its only content is its duration, which is what made the unit obvious once more than one file was in view.
 
+## FOB / FPB — the AICA DSP reverb banks (new 2026-08-08)
+
+Two formats that had **zero mentions anywhere in this project** until now, because they are not
+packed into any AHF archive — they sit loose on the GD-ROM at `data/REVERB/HHREV.FOB` and
+`data/REVERB/HHREV.FPB` (identical on both discs).
+
+**They are real Sega Katana `libaudio64` DSP data, and the game loads them at audio-init time.**
+The chain, all ROM-confirmed:
+
+```
+FUN_8c02c3d0                      audio system init (sets up 16 streaming voices first)
+  └─ FUN_8c02e2a4("Reverb\HHrev")
+       ├─ append ".fpb" (0x8c1334b8) → load → FUN_8c1215c4(addr, size)
+       └─ append ".fob" (0x8c1334c0) → load → acDspInstallOutputMixer(addr, size)
+```
+
+`FUN_8c1215c4` names itself: its own assertion strings are
+`"acDspLoadPrograms - address is NULL"` and `"acDspLoadPrograms - sizeInBytes is 0"`. So:
+
+- **`.FPB` = the DSP *program* bank**, installed via `acDspLoadPrograms` — the AICA DSP's effect
+  program (this game's reverb).
+- **`.FOB` = the DSP *output mixer* configuration**, installed via `acDspInstallOutputMixer`.
+
+### Container
+
+Both share one header, and both end with an `ENDB` marker:
+
+| Offset | Type | `HHREV.FOB` | `HHREV.FPB` |
+|---|---|---|---|
+| 0 | magic | `SFOB` | `SFPB` |
+| 4 | `u32` version | 1 | 1 |
+| 8 | `u32` body size | `0x3c` | `0xc58` |
+| 12 | `u32` count | 1 | 1 |
+| 16 | `u32` data offset | `0x18` | `0x14` |
+| … | body | 32 bytes | 3136 bytes |
+| body_size−4 | marker | `ENDB` @`0x38` | `ENDB` @`0xc54` |
+
+The body-size field equals the `ENDB` offset + 4 in both files. `.FPB`'s body starts with the
+name of the authoring source file — **`newfx.FPD`** — so `.FPD` is the (not shipped) editor-side
+DSP program document these banks were compiled from.
+
+### The driver ships its own defaults, and they confirm the layout
+
+`AUDIO64.DRV` (the ARM7/AICA sound driver) **contains a complete built-in `.FOB` at `0x0a64` and
+a complete built-in `.FPB` at `0x237c`** — with byte-identical header shapes to the game's files:
+same version, same `0x3c`/`0xc58` sizes, same count, same data offset, `ENDB` at the same relative
+position. Its `.FPB` names a different source document, `furutest2.FPD` — evidently the middleware
+vendor's own test bank. `HHREV.FPB` is therefore a **drop-in replacement of exactly the same size**,
+differing only in coefficients. The driver also carries the two magic/terminator constant pairs
+(`SFOB`+`ENDB` at `0x3618`, `SFPB`+`ENDB` at `0x37bc`) that its parser compares against.
+
+That the same header parses two independently-produced files — one authored for this game, one
+shipped inside the middleware — is what makes the layout above safe rather than a one-file fit.
+
+### The `.FOB` body reads as 16 (level, pan) pairs — inferred, not proven
+
+The 32-byte body is 16 two-byte slots. In `HHREV.FOB` the first four are `(15,31) (15,15) (15,0)
+(15,0)` and the rest zero; the driver's default has a single `(15,16)`. The first byte is always
+`15` where used and the second ranges `0…31` — exactly the field widths of the AICA's `EFSDL`
+(4-bit effect send level) and `EFPAN` (5-bit effect pan), and 16 slots matches the AICA's DSP
+effect-out slots. Together with the SDK call literally being named *output mixer*, that reading is
+well-supported — but it is an inference from value ranges, **not** traced through the driver:
+`AUDIO64.DRV` reaches the AICA registers through a base register, so no literal register address
+appears in its decompile to confirm it (the same literal-search blind spot documented for the
+`.SEQ` ticker). Proving it needs the ARM7 write site, not another byte count.
+
+Not implemented on this port (`sdk/impl/audio64.c` is a stub; there is no DSP reverb).
+
 ## ATB / AVQ — 2 more texture formats sitting alongside PVR (newly discovered 2026-07-22)
 
 The real texture loader, `FUN_8c091ff6` (`Texture\<name>.???`), turns out to try **3 different extensions/magics** in sequence, not just `.PVR`: `.AVQ` (magic `AVQB`) first, then `.PVR` (magic `PVRT`, this port's already-fully-implemented format), then `.ATB` (magic `ATBF`) — "Texture not found" only if all 3 fail. A separate flag (`_DAT_8c23ff38`) can force an **`.AVQ`-only** load with no fallback chain at all (no real trigger for this flag traced this pass).
 
 **`.ATB`**: decoded by `FUN_8c0eafa2` (68 lines) — reads `width(u16)`/`height(u16)`/`flags(u16)`/`mip_levels(s8)`, computes total texel count including the full mipmap pyramid (`w·h + (w/2)(h/2) + ...`), and picks a pixel-format mode from 2 flag bits: `flags & 0xf000 == 0x8000` → 4bpp-palette-shaped mode (mode `4` with mips / `0` without), `flags & 0xf000 == 0` → 8bpp-palette-shaped mode (mode `5` with mips / `1` without) — structurally the same palette-indexed shape as standard PVR twiddled/palette formats, just under a different container extension. **Zero real `.ATB` files exist anywhere in the extracted asset corpus** — real, working, non-dead loader code (unlike the earlier Palette-format investigation, this one has a live 3-way fallback chain genuinely reachable from real texture loads, it's just that no real file in this dump happens to need the 3rd fallback), but with nothing this dump exercises to test it.
 
-**`.AVQ`**: decoded by `FUN_8c0eb174` (151 lines) — reads only a single `size(u16)` field and treats the texture as **always square** (`width = height = size`, no separate height field at all, unlike `.ATB`/`.PVR`), same 2 flag-bit branch shape but picks different mode constants (`8`/`0xc` vs `9`/`0xd`) than `.ATB`'s (`0`/`4` vs `1`/`5`) — a genuinely different pixel-format family, consistent with "AVQ" meaning **A**lternate/**A**rcade **V**ector-**Q**uantized (the Dreamcast PVR hardware's real native VQ-compressed texture mode, distinct from plain palette-indexed formats). **Exactly 1 real file exists**: `assets/S22_GS/TEXTURE/GASSTATION/FROGGERGAME.AVQ` (6153 bytes, magic `AVQB` confirmed byte-exact) — the texture for an in-level arcade-cabinet "Frogger" minigame screen prop at the gas station, a fittingly minor, decorative use for a format this rare in the shipped data.
+**`.AVQ`**: decoded by `FUN_8c0eb174` (151 lines) — reads only a single `size(u16)` field and treats the texture as **always square** (`width = height = size`, no separate height field at all, unlike `.ATB`/`.PVR`), same 2 flag-bit branch shape but picks different mode constants (`8`/`0xc` vs `9`/`0xd`) than `.ATB`'s (`0`/`4` vs `1`/`5`) — a genuinely different pixel-format family, consistent with "AVQ" meaning **A**lternate/**A**rcade **V**ector-**Q**uantized (the Dreamcast PVR hardware's real native VQ-compressed texture mode, distinct from plain palette-indexed formats). **CORRECTED 2026-08-08 — there are three, not one.** The "exactly 1" below counted only files packed into AHF archives. Two more sit **loose on the GD-ROM** at `data/ICONS/` on both discs: `ICONJACK.AVQ` (3081 bytes) and `ICONAMUZE.AVQ` (18441 bytes), both magic `AVQB` verified. Given the directory and the names (the player character and the publisher, Amuze), these are the game's icon art — a far less marginal use than the arcade-cabinet prop, and they were invisible to every corpus count this project has run, all of which walk AHF archives only. Original text, otherwise unchanged: **1 real file in the archives**: `assets/S22_GS/TEXTURE/GASSTATION/FROGGERGAME.AVQ` (6153 bytes, magic `AVQB` confirmed byte-exact) — the texture for an in-level arcade-cabinet "Frogger" minigame screen prop at the gas station, a fittingly minor, decorative use for a format this rare in the shipped data.
 
 **Not implemented on this port** (`sdk/impl/pvr_texture.c` only handles `.PVR`); given the real-file count (0 and 1 respectively), low priority — flagged for completeness of the texture-loading picture, not as a next-step recommendation.
 

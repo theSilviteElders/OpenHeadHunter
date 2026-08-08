@@ -11937,3 +11937,89 @@ RLE-Schleife ein `count × u16`-Indexfeld übersehen. Ergänzt, zweiter Lauf sau
 
 `UVAN` vollständig: `u16 count`, `u16`, `count × u16`, dann je Eintrag **zwei** RLE-Ströme über den
 geteilten Dekoder `FUN_8c0bcdd0` — die U- und die V-Spur.
+
+---
+
+## (142) Neues Formatpaar `.FOB`/`.FPB` — und ein blinder Fleck in jeder bisherigen Korpuszählung
+
+**2026-08-08.** Der Einstieg war eine Randnotiz: `docs/formats.md` behauptet zu `.AVQ` „**Exactly 1
+real file exists**". Ein `find` über die ganze Platte zeigte mehr. Der Grund ist strukturell und
+größer als die eine Zahl.
+
+### Jede Korpuszählung dieses Projekts läuft nur über AHF-Archive
+
+`tools/progress_bars.py` und jedes Zählskript, das ich in dieser Sitzung geschrieben habe, laufen
+über `dump/**/*.AHF`. Auf der GD-ROM liegen daneben aber **lose Dateien**, die in keinem Archiv
+stecken:
+
+| Disc | lose Dateien außerhalb `AHFDATA/` |
+|---|---|
+| cd1 | **132** — 95 `.ADP`, 26 `.4XM`, 3 `.CSV`, 2 `.AVQ`, je 1 `.BIN`/`.DRV`/`.ID`/`.PVR`/`.FOB`/`.FPB` |
+| cd2 | **101** — 61 `.ADP`, 29 `.4XM`, 3 `.CSV`, 2 `.AVQ`, je 1 der übrigen |
+
+Verzeichnisse: `STREAMS/` (Streaming-Audio), `MOVIES/`, `LOCALE/`, `ICONS/`, `FONTS/`, `REVERB/`,
+`DISC/`. Drei Endungen kommen **ausschließlich** lose vor: `.4XM`, `.ID` — und `.FOB`/`.FPB`, die
+im ganzen Projekt bis heute **null Erwähnungen** hatten.
+
+`.AVQ` korrigiert: 1 im Archiv **plus 2 lose je Disc** — `ICONJACK.AVQ` und `ICONAMUZE.AVQ` in
+`ICONS/`, beide Magic `AVQB` geprüft. Nach Verzeichnis und Namen (Spielfigur bzw. Publisher Amuze)
+ist das die Icon-Grafik des Spiels, also eine deutlich weniger randständige Verwendung als der
+Spielautomaten-Prop, mit dem der Abschnitt das Format bisher abtat.
+
+> **Merksatz: „im Korpus" heißt bei diesem Projekt bisher immer „in den AHF-Archiven".** Das ist
+> keine falsche Messung, aber eine unausgesprochene Einschränkung — und sie hat ein ganzes
+> Formatpaar unsichtbar gemacht. Wer eine Vollständigkeitsaussage trifft, muss die Ausdehnung
+> mitnennen. Dritter Fall desselben Musters (nach cd2 und dem Sweep-Abdeckungsloch).
+
+### `.FOB`/`.FPB` sind die AICA-DSP-Hallbänke
+
+`data/REVERB/HHREV.FOB` und `.FPB`, auf beiden Discs identisch. Echte Sega-Katana-`libaudio64`-
+Daten, und das Spiel lädt sie beim Audio-Start:
+
+```
+FUN_8c02c3d0                        Audio-Init (richtet zuvor 16 Streaming-Stimmen ein)
+  └─ FUN_8c02e2a4("Reverb\HHrev")
+       ├─ ".fpb" anhaengen -> laden -> FUN_8c1215c4(addr, size)
+       └─ ".fob" anhaengen -> laden -> acDspInstallOutputMixer(addr, size)
+```
+
+`FUN_8c1215c4` benennt sich selbst über seine eigenen Assertions: `"acDspLoadPrograms - address is
+NULL"` / `"... sizeInBytes is 0"`. Also **`.FPB` = DSP-Programmbank** (der Hall selbst),
+**`.FOB` = Ausgangsmischer-Konfiguration**.
+
+Gemeinsamer Kopf, beide mit `ENDB`-Marke: `magic`, `u32 version=1`, `u32 body_size`, `u32 count=1`,
+`u32 data_offset`. `body_size` ist in beiden Dateien genau `ENDB`-Offset + 4. Der `.FPB`-Körper
+beginnt mit dem Namen des Ursprungsdokuments — **`newfx.FPD`**; `.FPD` ist also das
+(nicht ausgelieferte) Editor-Format, aus dem die Bänke übersetzt wurden.
+
+### Der Treiber liefert eigene Standardbänke mit — und die beglaubigen das Layout
+
+`AUDIO64.DRV` enthält eine **vollständige eingebaute `.FOB` bei `0x0a64` und eine `.FPB` bei
+`0x237c`**, mit bit-identischer Kopfform: gleiche Version, gleiche Größen `0x3c`/`0xc58`, gleicher
+Zähler, gleicher Datenversatz, `ENDB` an derselben relativen Stelle. Ihr Ursprungsdokument heißt
+anders: **`furutest2.FPD`** — offenbar die Testbank des Middleware-Herstellers. `HHREV.FPB` ist
+damit ein **größengleicher Drop-in-Ersatz**, der sich nur in den Koeffizienten unterscheidet.
+
+Dass derselbe Kopf zwei unabhängig entstandene Dateien parst — eine für dieses Spiel, eine aus der
+Middleware —, ist der Grund, warum das Layout keine Ein-Datei-Anpassung ist.
+
+### Was ich *nicht* belegen konnte, und warum das dasteht
+
+Der 32-Byte-`.FOB`-Körper sind 16 Zweibyte-Plätze; die Spieldatei belegt vier davon mit
+`(15,31) (15,15) (15,0) (15,0)`, die Treiberbank einen mit `(15,16)`. Erstes Byte immer 15, zweites
+0…31 — exakt die Feldbreiten von AICA `EFSDL` (4 Bit Send-Pegel) und `EFPAN` (5 Bit Pan), und 16
+Plätze passen zu den DSP-Ausgangsplätzen der AICA. Zusammen damit, dass der SDK-Aufruf wörtlich
+*output mixer* heißt, ist die Lesart gut gestützt — aber sie ist **aus Wertebereichen erschlossen,
+nicht durch den Treiber verfolgt**: `AUDIO64.DRV` erreicht die AICA-Register über einen
+Basisregister-Zeiger, also steht im Dekompilat keine Registeradresse als Literal (derselbe blinde
+Fleck wie beim `.SEQ`-Ticker in (132)). Belegen würde es die ARM7-Schreibstelle — keine weitere
+Byte-Zählung.
+
+Nicht implementiert: `sdk/impl/audio64.c` ist ein Stub, es gibt keinen DSP-Hall im Port.
+
+### Offen gelassen, weil es eine Entscheidung ist
+
+Ob Balken 2 künftig auch die losen Disc-Dateien zählen soll, ist eine Definitionsfrage (233 Dateien
+über beide Discs, davon 156 `.ADP` und 55 `.4XM`, beide mit vorhandenem Lader). Die Methodikzeile
+des Balkens sagt bereits ausdrücklich „files packed into every `dump/**/*.AHF` archive", ist also
+nicht falsch — nur enger, als der Name „Game-asset file coverage" vermuten lässt. Nicht angefasst.

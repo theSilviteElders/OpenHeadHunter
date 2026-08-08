@@ -1665,9 +1665,63 @@ and is registered into the shared `&DAT_8c2d3030` object array.
 | 25 | `VALP` | none (accepted, no body) |
 | 26 | `VISA` | a `0x10` record: `u16 len` + `len` bytes |
 
-Three payloads are still gated behind unread sub-readers (`2DOB`, `SURS`, `LMAP`), and `UVAN`'s
-length is RLE-variable, so a byte-exact whole-block corpus walk is not yet possible — unlike the
-`PSYS`/`COLS`/`MIXS` sub-formats, which have no such gaps. Not implemented on this port.
+#### CLOSED — the three sub-readers read, and the whole format walks byte-exactly
+
+The paragraph that stood here said a byte-exact whole-block walk was not yet possible because
+`2DOB`, `SURS` and `LMAP` were gated behind unread sub-readers. All three have now been read, and
+with them the format is complete: **47 017 of 47 017 real `OBJS` blocks parse to their own `OBJE`
+terminator with zero failures** across the 72 unique `.ASW` files. (`OBJS` matches 47 018 times as
+a byte string; the extra one is a coincidental hit inside float data in `BEACHAREA.ASW` at
+`0x3e46cd`, not tag-aligned.)
+
+**`2DOB`** (`FUN_8c0b880c`) — `u16`; if it is non-zero, one more `u16` whose low byte is kept.
+2 or 4 bytes.
+
+**`SURS`** (`FUN_8c0b8f2e`) — one surface, with its **own 15-entry tag table at `0x8c13d674`**:
+
+| Tag | Payload |
+|---|---|
+| `ENVM` / `ENVS` | 1 byte; sets the object's env-map mode to 1 (sphere) or 2 (planar) |
+| `FILT` | one nested FourCC (4 bytes), matched against a 2-entry table; contributes a flag bit |
+| `MIMA` | 2 bytes |
+| `ADDI` | none — sets flag `0x10` |
+| `TEXT` | `u16 len` + name |
+| `TEXA` | `u16 len` + name, `u16 frame_count`, then per frame `u16 len` + name, then `u16 k` + 1 byte + `(k+1)×2` skipped |
+| `IILI`, `CURI`, `IMLI` | **no case exists** — they fall into the fatal `"ERROR: A Face didn't have a material in object: "` handler; absent from the corpus |
+| `COLO` | none |
+| `SURE` | terminator — 49 302 of them, exactly one per `SURS` |
+| `SLEN` | `u16 count` + `count` bytes (one byte per strip) |
+| `SIND` | `u16 count` + `count×3` `u16` |
+| `NFOG` | none — sets flag `0x40` |
+
+This is the **same surface grammar as `.AOB`'s `SURF`** — same tags, same payloads, same helper
+calls — read by a near-duplicate function with different struct offsets.
+
+**`LMAP`** (`FUN_8c0b9790`) — a real lightmap block. `u16 count`, then per entry:
+4 floats, 2 × `Vec3`, `u16 n_strips` + `n_strips` bytes (per-strip lengths), then
+`sum(strip_lengths) × 3` `u16`, then `u16 n_idx` + `n_idx` `u16`. At load the three `u16` of each
+vertex triple are shifted `<<4`, `<<3`, `<<2` and the index array is multiplied by 12 — the same
+"index × element stride = byte offset" convention `SIND` uses, so lightmap geometry is encoded
+exactly like ordinary geometry.
+
+#### The `SURF` two-table ambiguity is now settled on both sides
+
+`0x8c13d674` and `0x8c13d6e8` hold the same 15 tag strings in **different order**, and this doc
+has carried a standing warning to pick the right one via the literal inside the using function.
+Both are now attributed, so there is nothing left to pick:
+
+| Table | Order of the first five | Used by | Literal at |
+|---|---|---|---|
+| `0x8c13d674` | `ENVM ENVS FILT MIMA ADDI` | `FUN_8c0b8f2e` — `.ASW` `OBJS`/`SURS` | `0x8c0b8fc8` |
+| `0x8c13d6e8` | `MIMA ADDI ENVM ENVS FILT` | `FUN_8c0b935c` — `.AOB` `SURF` | `0x8c0b93f8` |
+
+Entries 5–14 are identical; only the first five are permuted. Each function's case bodies match
+its own table and contradict the other: in `FUN_8c0b8f2e` case 0 reads a byte and sets env-map
+mode 1 (`ENVM`), while in `FUN_8c0b935c` case 0 reads two bytes (`MIMA`) and cases 2/3 are the
+env-map pair. Reading either switch against the wrong table renames the five most common surface
+tags — silently, and plausibly.
+
+Not implemented on this port.
 
 ### `WROA`/`TL2W`-`TL4W`/`ROAS` — road/traffic-light network (implemented, confirmed end-to-end including runtime effect)
 

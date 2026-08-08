@@ -1429,8 +1429,8 @@ Real, umbrella composite-prop file format (own embedded error strings: `"Object_
 | 5 | `BSPX` | a per-BSP-leaf/region light-index list — `u16` count then that many `u16` indices into the same registered-Light array `SUNL` populates (a classic light-linking/PVS optimization) |
 | 6 | `BSPT` | BSP plane array (see Collision below) |
 | 7 | `BSPG` | BSP polygon/collision geometry (see Collision below) |
-| 8 | `HPL_` | reads a single `u16` — plausibly a "Helper Point Link" count/index into the next tag's list |
-| 9 | `HPS_` | a real, named "Helper Point List" (own embedded string `"ERROR: Reading Helper Point List..."`) — named records each holding up to 5 `Vec3` points, plausibly designer-placed reference/marker points |
+| 8 | `HPL_` | reads a single `u16` = the **record count**, passed to the pool allocator (`FUN_8c0a8380`, `count << 6`). `0` in all 91 real levels — see the `HPL_`/`HPS_` section |
+| 9 | `HPS_` | a real, named "Helper Point List" (own embedded string `"ERROR: Reading Helper Point List..."`) — one 64-byte **named oriented transform** per chunk (`NAME`/`XVEC`/`YVEC`/`ZVEC`/`POSI`/`ANGL`/`HPE_`), *not* 5 points. Absent from every real level — see the `HPL_`/`HPS_` section |
 | 10 | `WROA` | road/traffic-network header — `u16` node count |
 | 11 | `TL2W` | 2-lane traffic-junction index list |
 | 12 | `TL3W` | 3-lane traffic-junction index list |
@@ -1471,7 +1471,34 @@ Real list (`FUN_8c0bc488`, own embedded error strings `"Error reading soundsourc
 
 ### `HPL_`/`HPS_` — helper points
 
-`HPS_` (`FUN_8c0ba3ec`) is a real, named "Helper Point List" format (own string `"ERROR: Reading Helper Point List..."`): a nested 7-entry sub-tag loop building named records, each holding a name plus up to 5 `Vec3` points. `HPL_` (its neighbor tag, read first) is a single `u16`, plausibly a link/index into this list. Purpose (camera helpers? AI reference points? level-editor markers?) not determined. Not implemented on this port.
+`HPS_` (`FUN_8c0ba3ec`) is a real, named "Helper Point List" format (own string `"ERROR: Reading Helper Point List..."`): a nested 7-entry sub-tag loop building named records. Not implemented on this port.
+
+**Sub-tag names recovered 2026-08-07** via `tools/find_tag_tables.py` — the 7-entry table is at `0x8c13d828`:
+
+```
+NAME  XVEC  YVEC  ZVEC  POSI  ANGL  HPE_
+```
+
+**Correction — the record is a named oriented transform, not "up to 5 `Vec3` points".** The five 12-byte reads land at fixed offsets and the names say what they are:
+
+```c
+struct HelperPoint {          /* 64 bytes */
+    char *name;               /* +0   NAME: u16 len + that many bytes  */
+    float x_axis[3];          /* +4   XVEC \                           */
+    float y_axis[3];          /* +16  YVEC  >  orientation basis       */
+    float z_axis[3];          /* +28  ZVEC /                           */
+    float position[3];        /* +40  POSI                             */
+    float angles[3];          /* +52  ANGL  (Euler, redundant with the basis) */
+};                            /*      HPE_  ends the record            */
+```
+
+The earlier "5 `Vec3` points" reading counted the right number of 12-byte fields and guessed wrong about all of them: three are basis vectors, one is a position, one is an Euler triple. That makes `HPS_` a list of **named oriented anchors** — the shape a level editor exports for dummy/helper objects — rather than a point cloud.
+
+**The 64-byte size is confirmed independently of the field walk.** `HPL_`'s handler calls `FUN_8c0a8380(count)`, which allocates `count << 6`, and each record comes from the bump allocator `FUN_8c0a8368()`, which advances by exactly `0x40`. `4 + 5*12 = 64` — the allocator stride and the field layout agree without either being derived from the other.
+
+**Correction — `HPL_` is the record count, not "plausibly a link/index".** It pre-sizes the pool above; the `HPS_` chunks that follow fill it, one chunk per record.
+
+**Corpus: the entire system is inert in shipped content.** `HPL_` is present in **91 of 91** `.ASW` files and its `u16` is **`0` in all 91**. `HPS_`, `XVEC`, `YVEC`, `ZVEC` and `HPE_` appear in **no** level file at all. So `FUN_8c0a8380(0)` allocates zero bytes and no record is ever built — a complete, working subsystem with no data behind it, the same pattern as `.ACM`'s `CTRT`/`RTRK` track and the CheapShadow projector. That also retires the section's open question ("camera helpers? AI reference points? level-editor markers?") as unanswerable from shipped data: whatever they were for, the levels carry none.
 
 ### `BSPX` — per-region light-index list
 

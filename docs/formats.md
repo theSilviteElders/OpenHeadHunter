@@ -1290,6 +1290,49 @@ appears in its decompile to confirm it (the same literal-search blind spot docum
 
 Not implemented on this port (`sdk/impl/audio64.c` is a stub; there is no DSP reverb).
 
+### Audio init in SDK terms — 23 more `libaudio64` functions named (2026-08-08)
+
+The reverb load above sits inside `FUN_8c02c3d0`, the audio-system init. Most of what it calls
+was anonymous `FUN_8c12xxxx`, because Ghidra's SDK matcher identifies library functions by CRC32
+over their bytes and this game was linked against a build that does not match. **The functions
+name themselves anyway**: Sega's `libaudio64` builds its error paths around literals that begin
+with the function's own name (`"acDigiOpen - port is out of range"`). Scanning for those and
+asking Ghidra's decompiled output which function references each one names 23 of them —
+`tools/find_sdk_names.py`.
+
+**All 23 are functions the CRC matcher had not named**; it had named 22 others, and the two sets
+are **disjoint**. Run both. Named this way: `acDigiOpen`, `acDigiPlay`, `acDigiPlayWithParameters`,
+`acDigiMultiPlay`/`MultiStop`, `acDigiGetCurrentReadPosition`, `acDigiSetSampleRate`/`SetVolume`/
+`Stop`, `acDspSetMixerChannel`, `acG2Fill`/`Read`/`Write`, `acCdInit`, `acIntInit`, `acMidiClose`/
+`Pause`/`Reset`, `acSystemInit`/`InstallDriver`/`CheckDriverRevision`/`GetIntArrayStartOffset`,
+`acTransfer`.
+
+With those names, the init reads directly:
+
+```c
+acSetTransferMode(0);
+acSystemGetIntArrayStartOffset(&scratch);
+base = align32(acSystemGetFirstFreeSoundMemory());
+for (i = 0; i < 16; i++) {                 /* slot table at 0x8c2046d8, stride 0x14 */
+    slot[i].buffer = base;  slot[i].rate = 0x5622;   /* 22050 Hz */
+    acG2Fill(base, 0x80, 0x1000);          /* prefill 4 KB with 0x80 */
+    acDigiOpen(i + 0x10, base, 0x2000, 3, 0x5622);
+    base += 0x2000;
+}
+load "Reverb\HHrev" .fpb + .fob          /* the DSP banks above */
+```
+
+So the engine reserves **16 streaming voices on AICA channels `0x10`–`0x1f`**, each with an 8 KB
+buffer carved out of the free sound RAM, opened at 22050 Hz with format code `3`. The `0x80` fill
+is the mid-point of unsigned 8-bit PCM, i.e. silence — an inference from the constant, not traced.
+This is the sink the loose `data/STREAMS/*.ADP` files (95 on cd1, 61 on cd2) play through.
+
+**A caveat the method carries**: a function can hold a *callee's* message as well as its own —
+`acDspLoadPrograms` also carries `"acDspInstallProgram - can't send ..."`. The rule that separates
+them: an **argument-validation** message ("is NULL", "out of range") names the function you are
+looking at; a "can't send" message names the operation it delegates to. Three functions here have
+two names each and are reported separately rather than guessed at.
+
 ## ATB / AVQ — 2 more texture formats sitting alongside PVR (newly discovered 2026-07-22)
 
 The real texture loader, `FUN_8c091ff6` (`Texture\<name>.???`), turns out to try **3 different extensions/magics** in sequence, not just `.PVR`: `.AVQ` (magic `AVQB`) first, then `.PVR` (magic `PVRT`, this port's already-fully-implemented format), then `.ATB` (magic `ATBF`) — "Texture not found" only if all 3 fail. A separate flag (`_DAT_8c23ff38`) can force an **`.AVQ`-only** load with no fallback chain at all (no real trigger for this flag traced this pass).

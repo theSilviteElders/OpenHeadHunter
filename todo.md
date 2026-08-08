@@ -12023,3 +12023,78 @@ Ob Balken 2 künftig auch die losen Disc-Dateien zählen soll, ist eine Definiti
 über beide Discs, davon 156 `.ADP` und 55 `.4XM`, beide mit vorhandenem Lader). Die Methodikzeile
 des Balkens sagt bereits ausdrücklich „files packed into every `dump/**/*.AHF` archive", ist also
 nicht falsch — nur enger, als der Name „Game-asset file coverage" vermuten lässt. Nicht angefasst.
+
+---
+
+## (143) 23 SDK-Funktionen benennen sich selbst — und Ghidras CRC-Abgleich findet eine *disjunkte* Menge
+
+**2026-08-08, Fortsetzung von (142).** Der lose `STREAMS/`-Ordner führte zurück in `FUN_8c02c3d0`,
+die Audio-Init. Fast alles, was sie aufruft, war anonymes `FUN_8c12xxxx`. Ghidras SDK-Abgleich
+(`DreamcastRE.java`) erkennt Bibliotheksfunktionen per CRC32 über ihre Bytes — das trifft nur bei
+exaktem Byte-Match gegen ein bekanntes SDK-Objekt, und dieses Spiel ist gegen einen anderen Build
+gelinkt.
+
+**Die Funktionen benennen sich trotzdem selbst.** Segas `libaudio64` baut seine Fehlerpfade um
+Literale, die mit dem eigenen Funktionsnamen beginnen:
+
+```
+"acDspLoadPrograms - address is NULL"
+"acDigiOpen - port is out of range"
+```
+
+Im Abbild stehen **64 verschiedene solcher Namen**. Fragt man Ghidras eigene Dekompilate, welche
+Funktion welche Meldung referenziert, sind **26 Funktionen** Träger und **23 davon eindeutig**.
+Werkzeug: `tools/find_sdk_names.py`.
+
+### Der eigentliche Befund: die beiden Verfahren überschneiden sich nicht
+
+Ghidras CRC-Abgleich hatte 22 `ac*`-Funktionen benannt. Von meinen 23 ist **keine einzige** dabei —
+die Schnittmenge ist **leer**. Zusammen 45. Das ist kein Zufall, sondern folgt aus den Verfahren:
+CRC trifft genau die byte-identischen, die Meldungssuche genau die, die überhaupt Fehlerpfade
+haben. Wer nur eines laufen lässt, bekommt systematisch die Hälfte.
+
+> **Merksatz: zwei Erkennungsverfahren, die dasselbe Ziel haben, können disjunkte Mengen liefern.**
+> „Ghidra hat es nicht erkannt" ist kein Argument dafür, dass es nicht erkennbar ist — es ist ein
+> Argument dafür, ein zweites Verfahren zu versuchen.
+
+Bemerkenswert an der Ausbeute: Ghidra hatte `acDspInstallOutputMixer` benannt (was (142) belegt
+hat), aber **nicht** `acDigiOpen`, `acDigiPlay`, `acTransfer`, `acSystemInit`,
+`acSystemInstallDriver` — also die Kernfunktionen.
+
+### Damit liest sich die Audio-Init im Klartext
+
+```c
+acSetTransferMode(0);
+acSystemGetIntArrayStartOffset(&scratch);
+base = align32(acSystemGetFirstFreeSoundMemory());
+for (i = 0; i < 16; i++) {                  /* Slot-Tabelle 0x8c2046d8, Schritt 0x14 */
+    slot[i].buffer = base;  slot[i].rate = 0x5622;
+    acG2Fill(base, 0x80, 0x1000);
+    acDigiOpen(i + 0x10, base, 0x2000, 3, 0x5622);
+    base += 0x2000;
+}
+"Reverb\HHrev" .fpb + .fob laden            /* die DSP-Bänke aus (142) */
+```
+
+**16 Streaming-Stimmen auf AICA-Kanälen `0x10`–`0x1f`**, je 8 KB Puffer aus dem freien Sound-RAM,
+22050 Hz, Formatcode `3`. Das ist die Senke, durch die die losen `data/STREAMS/*.ADP` laufen
+(95 auf cd1, 61 auf cd2). Der `0x80`-Vorfüllwert ist der Mittelpunkt von vorzeichenlosem 8-Bit-PCM,
+also Stille — das ist aus der Konstante geschlossen, nicht verfolgt.
+
+### Eine Regel, die die Methode braucht
+
+Eine Funktion kann die Meldung ihres *Aufgerufenen* mittragen: `acDspLoadPrograms` enthält auch
+`"acDspInstallProgram - can't send ..."`. Was sie trennt: eine **Argumentprüfungs**-Meldung
+(„is NULL", „out of range") benennt die Funktion, die man vor sich hat; eine „can't send"-Meldung
+benennt die Operation, an die sie delegiert. Drei Funktionen haben je zwei Namen und werden vom
+Werkzeug getrennt ausgewiesen statt geraten.
+
+Das berührt (142) nicht: die dortige Zuordnung `FUN_8c1215c4` = `acDspLoadPrograms` stützt sich auf
+genau die beiden Argumentprüfungs-Meldungen, und `acDspInstallOutputMixer` stand ohnehin als
+Ghidra-Symbol am Aufrufort.
+
+### Was das Werkzeug offen ausweist
+
+35 der 64 Namen bleiben unzugeordnet, weil Ghidra ihre Funktion gar nicht als Funktion erkannt hat.
+Das steht in der Ausgabe (`--all` listet sie), statt weggelassen zu werden — die Lücke ist ein
+Hinweis darauf, wo `scripts/ForceAsbApiFunctions.java` sinnvoll angewendet werden könnte.

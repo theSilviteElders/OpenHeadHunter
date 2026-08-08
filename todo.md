@@ -11876,3 +11876,64 @@ Drei Nutzlasten (`2DOB`, `SURS`, `LMAP`) hängen an ungelesenen Unterlesern, und
 RLE-variabel — ein byte-exakter Korpuslauf über ganze `OBJS`-Blöcke ist deshalb **nicht** möglich,
 anders als bei `PSYS`/`COLS`/`MIXS` in (138). Das ist ausdrücklich vermerkt, statt die Lücke mit
 einer Schätzung zu füllen.
+
+---
+
+## (141) `OBJS` komplett: 47 017/47 017 byte-exakt — und die SURF-Doppeltabelle ist beidseitig geklärt
+
+**2026-08-08, Fortsetzung von (140).** Dort stand als ausdrückliche Lücke: `2DOB`, `SURS` und
+`LMAP` hängen an ungelesenen Unterlesern, deshalb ist kein byte-exakter Lauf über ganze
+`OBJS`-Blöcke möglich. Die drei sind jetzt gelesen, und damit ist das Format zu.
+
+**Ergebnis: 47 017 von 47 017 echten `OBJS`-Blöcken laufen auf ihr eigenes `OBJE`.** Null
+Fehlschläge über die 72 eindeutigen `.ASW`. (`OBJS` trifft 47 018-mal als Bytefolge; der
+Überzählige liegt in `BEACHAREA.ASW` bei `0x3e46cd` mitten in Gleitkommadaten und ist nicht
+tag-ausgerichtet — nachgesehen, nicht weggerechnet.)
+
+### Die drei Unterleser
+
+- **`2DOB`** (`FUN_8c0b880c`): `u16`; ist er ungleich null, folgt ein weiterer `u16`. 2 oder 4 Byte.
+- **`SURS`** (`FUN_8c0b8f2e`): eine Fläche, mit **eigener 15er-Tabelle bei `0x8c13d674`**. Es ist
+  **dieselbe Flächengrammatik wie `.AOB`s `SURF`** — gleiche Tags, gleiche Nutzlasten, gleiche
+  Hilfsaufrufe —, gelesen von einer nahezu identischen Funktion mit anderen Strukturversätzen.
+  `SURE` kommt 49 302-mal vor, exakt einmal je `SURS`. `IILI`/`CURI`/`IMLI` haben **keinen Fall**
+  und fallen in den fatalen `"ERROR: A Face didn't have a material in object: "`-Handler — im
+  Korpus folgerichtig nicht vorhanden. Zweiter Fall desselben Musters wie `ASLF` in (140).
+- **`LMAP`** (`FUN_8c0b9790`): ein echter Lightmap-Block. Je Eintrag 4 Floats, 2 `Vec3`, dann eine
+  **`SLEN`-förmige Streifenstruktur** (ein Byte je Streifen, aufsummiert ergibt die Vertexzahl),
+  dann 3 `u16` je Vertex, dann ein `u16`-Indexfeld. Beim Laden werden die drei `u16` je Vertex
+  `<<4`, `<<3`, `<<2` verschoben und das Indexfeld mit 12 multipliziert — dieselbe Konvention
+  „Index × Elementbreite = Byte-Offset", die `SIND` benutzt. Lightmap-Geometrie ist also
+  **genauso kodiert wie gewöhnliche Geometrie**.
+
+### Die `SURF`-Doppeltabelle ist beidseitig zugeordnet
+
+`0x8c13d674` und `0x8c13d6e8` tragen dieselben 15 Strings in **anderer Reihenfolge**, und dazu
+stand seit dem ersten Fund eine Warnung: die richtige über das Literal *in* der nutzenden Funktion
+bestimmen. Jetzt sind beide zugeordnet, es gibt nichts mehr zu wählen:
+
+| Tabelle | erste fünf | Nutzer | Literal |
+|---|---|---|---|
+| `0x8c13d674` | `ENVM ENVS FILT MIMA ADDI` | `FUN_8c0b8f2e` — `.ASW` `OBJS`/`SURS` | `0x8c0b8fc8` |
+| `0x8c13d6e8` | `MIMA ADDI ENVM ENVS FILT` | `FUN_8c0b935c` — `.AOB` `SURF` | `0x8c0b93f8` |
+
+Einträge 5–14 sind identisch, nur die ersten fünf sind vertauscht. Jede Funktion widerspricht der
+je anderen Tabelle: in `FUN_8c0b8f2e` liest Fall 0 ein Byte und setzt Env-Map-Modus 1 (`ENVM`), in
+`FUN_8c0b935c` liest Fall 0 zwei Bytes (`MIMA`) und die Fälle 2/3 sind das Env-Map-Paar. Wer den
+einen Switch gegen die andere Tabelle liest, benennt die **fünf häufigsten Flächentags** um —
+lautlos und plausibel. Genau das ist bei der ASW-Außentabelle in (139) passiert.
+
+### Wie der eine Fehler gefunden wurde
+
+Der erste Lauf ergab 46 539 sauber, **478 gescheitert — alle mit derselben Meldung**. Und `UVAN`
+kommt im Korpus **478-mal** vor. Die Fehlerzahl war identisch mit der Vorkommenszahl genau eines
+Tags, also lag der Fehler in genau diesem Tag und nirgends sonst: ich hatte zwischen Kopf und
+RLE-Schleife ein `count × u16`-Indexfeld übersehen. Ergänzt, zweiter Lauf sauber.
+
+> **Merksatz: wenn die Fehlerzahl eines Korpuslaufs exakt der Vorkommenszahl eines einzelnen Tags
+> entspricht, ist der Fehler in diesem Tag — die Zählung lokalisiert ihn, ohne dass man ein
+> einziges Byte ansehen muss.** Ein Lauf über den ganzen Korpus ist deshalb einem Test an einer
+> Datei nicht nur an Abdeckung überlegen, sondern auch an Diagnosekraft.
+
+`UVAN` vollständig: `u16 count`, `u16`, `count × u16`, dann je Eintrag **zwei** RLE-Ströme über den
+geteilten Dekoder `FUN_8c0bcdd0` — die U- und die V-Spur.

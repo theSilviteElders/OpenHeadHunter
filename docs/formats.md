@@ -1512,12 +1512,12 @@ vertices and ~17 triangles each, i.e. genuine low-poly hulls, not render meshes.
 
 | Idx | Tag | Sub-block |
 |---|---|---|
-| 0 | `VISA` | confirmed genuine no-op (bare `break`, no payload consumed) |
-| 1 | `WRLD` | reads a `u32` version field (own literal version string `"0201"`) |
-| 2 | `VERS` | sets a flag consumed by the very next `SUNL` occurrence (see below) |
-| 3 | `SUNL` | a Light record ("Sun Light") — reuses the Light sub-parser (`FUN_8c0b9df8`, see the `OBJECT` section above), transient or persistent-pool storage depending on the `VERS` flag |
-| 4 | `LGTS` | **not lighting-related despite the name** — an inline static-geometry-with-LOD placement block; see its own recovered 27-entry table below |
-| 5 | `BSPX` | a per-BSP-leaf/region light-index list — `u16` count then that many `u16` indices into the same registered-Light array `SUNL` populates (a classic light-linking/PVS optimization) |
+| 0 | `WRLD` | bare marker, no payload — the format header |
+| 1 | `VERS` | reads a `u32` version field (own literal version string `"0201"`) |
+| 2 | `SUNL` | zero-payload one-shot flag consumed by the very next `LGTS` — followed immediately by `LGTS` in all 87 real occurrences |
+| 3 | `LGTS` | a **Light** record (`FUN_8c0b9df8`) — transient, or into the persistent pool when the `SUNL` flag is set. 1242/1242 parse as light records |
+| 4 | `OBJS` | inline **static-object** placement with instancing, LOD and lightmaps (`FUN_8c0bade4`); see its own 27-entry table below. 47 018 blocks — the bulk of the format |
+| 5 | `BSPX` | a per-BSP-leaf/region light-index list — `u16` count then that many `u16` indices into the same registered-Light array `LGTS` populates (a classic light-linking/PVS optimization) |
 | 6 | `BSPT` | BSP plane array (see Collision below) |
 | 7 | `BSPG` | BSP polygon/collision geometry (see Collision below) |
 | 8 | `HPL_` | reads a single `u16` = the **record count**, passed to the pool allocator (`FUN_8c0a8380`, `count << 6`). `0` in all 91 real levels — see the `HPL_`/`HPS_` section |
@@ -1530,7 +1530,76 @@ vertices and ~17 triangles each, i.e. genuine low-poly hulls, not render meshes.
 | 15 | `GBSP` | DFS-serialized BSP tree (see Collision below) |
 | 16 | `WPED` | pedestrian patrol-path list |
 | 17 | `WSND` | world ambient/positional sound-source placement list |
-| 18 | `AOA_` | this format's real loop terminator (not `EOF_`) |
+| 18 | `EOF_` | terminator |
+
+#### CORRECTED 2026-08-08 — this table was built from the wrong table
+
+The rows above used to read `VISA WRLD VERS SUNL LGTS BSPX … WSND AOA_`, taken from an inline
+FourCC array at `0x8c13e3e8`. **`FUN_8c0bc854` does not index that array.** Its own literal pool,
+at `0x8c0bc920`, holds `0x8c13d9b0` — the pointer table listed above. The two differ: the inline
+one lacks `OBJS` entirely and carries `VISA` and `AOA_` at the ends instead of `WRLD` and `EOF_`,
+which shifted rows 0–4 by one and mislabelled row 18. Rows 5–17 happened to realign and were
+always right.
+
+Three claims that rested on it are withdrawn:
+
+- **"`VISA` (case 0) is a confirmed genuine no-op."** Case 0 is `WRLD`. It *is* a bare `break` —
+  but that is the format header marker, which is unremarkable, not a curiosity. `VISA` occurs
+  **twice in the whole corpus**, and both are `OBJS` sub-tags (it is the last entry of the
+  `0x8c13d8c4` table); `WRLD` occurs exactly **once per file, in all 72**.
+- **"`SUNL` (case 3) is a Light record."** Case 3 is `LGTS`. `SUNL` is the flag (case 2) and
+  carries no payload: it is followed immediately by `LGTS` in **all 87** occurrences, and `LGTS`
+  parses as a complete light record **1242/1242**.
+- **"`AOA_` (case 0x12) is this format's real loop terminator, an unusual but real choice of
+  name."** Case 0x12 is `EOF_`. The string `AOA_` does **not occur in a single `.ASW` file**;
+  `EOF_` occurs exactly once per file in all 72.
+
+> **This is the second time two tables with overlapping strings but different order have been
+> found for one format** (the first was `SURF`'s pair). The rule that settles it is the same both
+> times, and it is cheap: take the table address out of the **literal pool of the function that
+> uses it**, never from a nearby array that merely looks right. What made this one costly is that
+> the wrong table was internally plausible — it produced three confident, quotable findings.
+
+#### `OBJS` — the 27-entry static-object sub-table (`0x8c13d8c4`, reader `FUN_8c0bade4`)
+
+Recorded as "own literal table not recovered this pass" since the reader was first read; the
+whole-image scan supplies it. Index = dispatch case; counts are over the 72 unique `.ASW` files:
+
+| Idx | Tag | Count | Idx | Tag | Count | Idx | Tag | Count |
+|---|---|---|---|---|---|---|---|---|
+| 0 | `INMA` | 1 014 | 9 | `ALPA` | 46 945 | 18 | `POIN` | 39 022 |
+| 1 | `INOB` | 8 421 | 10 | `2DOB` | 5 535 | 19 | `SURF` | 38 524 |
+| 2 | `LODM` | 1 983 | 11 | `MATR` | 9 435 | 20 | `SURS` | 49 302 |
+| 3 | `LODO` | 4 163 | 12 | `POS_` | 37 510 | 21 | `OBJE` | 47 018 |
+| 4 | `NAME` | 48 259 | 13 | `UVVE` | 38 298 | 22 | `LMAP` | 5 043 |
+| 5 | `GNDO` | 72 | 14 | `UVAN` | 478 | 23 | `ASLF` | 0 |
+| 6 | `RADI` | 46 946 | 15 | `ARGB` | 38 524 | 24 | `COLA` | 1 335 |
+| 7 | `BBOX` | 46 945 | 16 | `NVER` | 0 | 25 | `VALP` | 6 |
+| 8 | `OBLI` | 0 | 17 | `NOLK` | 0 | 26 | `VISA` | 2 |
+
+`OBJE` (47 018) matches the `OBJS` count exactly — one terminator per object. `GNDO` appears
+exactly once per file. `OBLI`/`NVER`/`NOLK`/`ASLF` are accepted by the dispatch but occur nowhere
+in the corpus (`OBLI`/`NOLK` are the `.AOB` vertex-lighting tags, so the shared dispatch simply
+tolerates them here).
+
+**The table verifies itself against two earlier blind reads.** Before it was recovered, this
+reader's case `0xb` had been read as "a full `0x30`-byte 3×4 transform matrix", and case `0xe` as
+"a `count`-sized pair of sub-arrays, each decoded by the shared RLE keyframe decoder
+`FUN_8c0bcdd0`, called twice — a 2-channel animated curve, flicker/intensity or something more
+generic". Index 11 is **`MATR`** and index 14 is **`UVAN`**. The matrix lands on the tag named for
+it, and the two channels are **U and V**: it is texture-scroll animation, which also answers that
+entry's own open question. Two independent derivations meeting is what makes the alignment safe.
+
+**Also resolved: this block is `OBJS`, not `LGTS`.** The reader was catalogued under `LGTS` with
+the standing doubt "whether `LGTS`'s literal name ('Light Set'?) is accurate given the embedded
+string calls these `StaticObject`". It was never `LGTS`. The tag is `OBJS`, the embedded string
+says `StaticObject`, and the name fits.
+
+**The port was already right.** `asw_loader.c` routes `TAG_LGTS` to the light parser and treats
+`TAG_SUNL` as a zero-payload marker, with a comment describing `SUNL` as the one-shot flag that
+promotes the following `LGTS` — matching the correct table exactly. Only the documentation was
+wrong, which is why the mistake survived: nothing misbehaved.
+
 
 ### Collision — `BSPG`/`BSPT`/`GBSP` (solved, implemented, rendering)
 

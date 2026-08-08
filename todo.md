@@ -11732,3 +11732,90 @@ Beim Nachzählen fiel auf, dass `assets/` **die Vereinigung beider Discs** ist: 
 `.ASW`-Namen = 47 cd1 + 40 cd2 − 15 gemeinsame, und 10 443 `.AOB` gegenüber 7821 in den cd1-
 Archiven. Alle Korpuszahlen oben sind entsprechend zu lesen. Das ist dieselbe Falle wie beim
 Sweep-Abdeckungsloch: eine Zahl ohne die Angabe, worüber sie gemessen wurde, ist keine Aussage.
+
+---
+
+## (139) Die ASW-Tabelle in der Doku war die falsche Tabelle — und `LGTS` ist doch das Licht
+
+**2026-08-08.** Der Einstieg war ein Fehlschlag, der erwähnt gehört: Ich hatte mir die Lichttabelle
+`0x8c13d7b8` als Ziel genommen, weil `todo.md` (1154)/(1156) die vier Lichttypen als „not confirmed
+by name" und die sieben Floats als „not individually named" führt. Alles nachgemessen — 1262 Sätze,
+`FALL >= HOTS` in allen 241 Kegel-Lichtern, `NAER <= FASR <= FAER` in allen 1262, `LGAN` mit
+höchstens 16 Schlüsseln genau an der Array-Obergrenze — und dann festgestellt, dass **(73) und (74)
+das alles bereits enthalten**, samt Tabellenadresse, und `asw_loader.h` es implementiert. Ich habe
+vorhandene Arbeit nachgebaut.
+
+> **Merksatz: eine Tag-Zählung in der Doku („kommt 6-mal vor") beantwortet nicht, ob ein Fund neu
+> ist.** Ich hatte die Tags gezählt und die Zahlen als „dokumentiert" gelesen, ohne die Einträge zu
+> lesen, in denen sie stehen. Der Beleg für „schon erledigt" ist der Eintrag, nicht die Trefferzahl.
+
+Beim Nachziehen der Aufrufkette fiel dann aber das Eigentliche auf.
+
+### Zwei Tabellen, und die Doku hat die falsche
+
+`docs/formats.md` leitete die 19 ASW-Top-Level-Fälle aus einem Inline-FourCC-Feld bei `0x8c13e3e8`
+her. **`FUN_8c0bc854` indiziert das nicht.** Im eigenen Literal-Pool der Funktion, bei `0x8c0bc920`,
+steht `0x8c13d9b0` — eine Zeigertabelle mit anderem Inhalt:
+
+```
+richtig (0x8c13d9b0):  WRLD VERS SUNL LGTS OBJS BSPX ... WSND EOF_
+falsch  (0x8c13e3e8):  VISA WRLD VERS SUNL LGTS BSPX ... WSND AOA_
+```
+
+Dem falschen Feld fehlt **`OBJS`** ganz, und es trägt `VISA`/`AOA_` an den Enden. Dadurch sind die
+Zeilen 0–4 um eins verschoben und Zeile 18 falsch. Die Zeilen 5–17 fielen zufällig wieder zusammen
+und waren immer richtig — was erklärt, warum es so lange stehen blieb.
+
+### Drei Aussagen fallen weg
+
+`AGENTS.md` hatte auf der falschen Tabelle drei Befunde formuliert. Korpuszahlen über 72 eindeutige
+`.ASW`:
+
+| Behauptung | Wirklich |
+|---|---|
+| „`VISA` (Fall 0) ist ein bestätigter echter No-op" | Fall 0 ist `WRLD`, der Formatkopf. `VISA` kommt im **ganzen Korpus zweimal** vor, beide Male als `OBJS`-Untertag. `WRLD`: genau einmal je Datei, in allen 72 |
+| „`SUNL` (Fall 3) ist ein Lichtsatz" | Fall 3 ist **`LGTS`** — 1242/1242 parsen als vollständiger Lichtsatz. `SUNL` ist die Flagge (Fall 2), ohne Nutzlast, und wird in **allen 87** Vorkommen direkt von `LGTS` gefolgt |
+| „`AOA_` (Fall 0x12) ist der echte Schleifenabschluss, ein ungewöhnlicher, aber echter Name" | Fall 0x12 ist `EOF_`. `AOA_` kommt in **keiner einzigen** `.ASW` vor; `EOF_` genau einmal je Datei in allen 72 |
+
+Die Aussagen zu `BSPX` und `HPS_` im selben Absatz sind unberührt.
+
+> **Merksatz: die Adresse einer Tag-Tabelle kommt aus dem Literal-Pool der Funktion, die sie
+> benutzt — nie aus einem danebenliegenden Feld, das richtig aussieht.** Zweites Format mit zwei
+> solchen Tabellen (`SURF` war das erste). Teuer war dieser Fall, weil die falsche Tabelle in sich
+> plausibel war: sie hat drei selbstsichere, zitierfähige Befunde erzeugt.
+
+**Der Port war die ganze Zeit richtig.** `asw_loader.c` schickt `TAG_LGTS` an den Lichtparser und
+behandelt `TAG_SUNL` als nutzlastfreien Marker, mit einem Kommentar, der `SUNL` korrekt als
+Einmalflagge beschreibt. Nur die Doku war falsch — deshalb ist es niemandem aufgefallen: es hat
+nichts fehlverhalten.
+
+### Und damit fällt die 27er-Tabelle heraus, die seit (1220) offen war
+
+Fall 4 ist `OBJS` → `FUN_8c0bade4`, und dessen Untertabelle steht bei **`0x8c13d8c4`** (Literal bei
+`0x8c0baea0`) — in (1220) als „own literal table not recovered this pass" notiert:
+
+```
+INMA INOB LODM LODO NAME GNDO RADI BBOX OBLI ALPA 2DOB MATR POS_
+UVVE UVAN ARGB NVER NOLK POIN SURF SURS OBJE LMAP ASLF COLA VALP VISA
+```
+
+Es ist der Platzierungsstrom für statische Objekte mit Instanzierung (`INMA`/`INOB`, 39 Dateien),
+LOD (`LODM`/`LODO`, 8 Dateien) und Lightmaps (`LMAP`, 5043 in 66 Dateien). `OBJE` kommt 47 018-mal
+vor — exakt so oft wie `OBJS`, ein Abschluss je Objekt. `GNDO` genau einmal je Datei.
+
+**Die Tabelle beglaubigt sich selbst gegen zwei frühere Blindmessungen.** (1220) las an derselben
+Funktion, ohne die Namen zu kennen, Fall `0xb` als „vollständige 0x30-Byte-3×4-Transformationsmatrix"
+und Fall `0xe` als „zwei Unterfelder, je über den geteilten RLE-Keyframe-Dekoder `FUN_8c0bcdd0`,
+zweimal aufgerufen — eine 2-kanalige animierte Kurve, Flackern oder etwas Allgemeineres".
+Index 11 ist **`MATR`**, Index 14 ist **`UVAN`**. Die Matrix landet auf dem Tag, das nach ihr heißt,
+und die zwei Kanäle sind **U und V** — Textur-Scroll-Animation, womit auch die offene Frage aus
+(1220) beantwortet ist. Zwei unabhängige Herleitungen, die sich treffen, sind der Grund, warum die
+Ausrichtung diesmal sicher ist.
+
+Nebenbei erledigt: (1220) führte diesen Leser unter `LGTS` mit dem stehenden Zweifel, „ob `LGTS`'
+wörtlicher Name ('Light Set'?) zutrifft, wo der eingebettete String von `StaticObject` spricht".
+Er hieß nie `LGTS`. Der Tag ist `OBJS`, der String sagt `StaticObject`, und der Name passt.
+
+Vier Untertags (`OBLI`, `NVER`, `NOLK`, `ASLF`) nimmt der Dispatch an, sie kommen im Korpus aber
+nicht vor — `OBLI`/`NOLK` sind die `.AOB`-Vertexlicht-Tags, der geteilte Dispatch duldet sie hier
+nur mit.

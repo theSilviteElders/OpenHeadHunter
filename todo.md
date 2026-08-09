@@ -12098,3 +12098,106 @@ Ghidra-Symbol am Aufrufort.
 35 der 64 Namen bleiben unzugeordnet, weil Ghidra ihre Funktion gar nicht als Funktion erkannt hat.
 Das steht in der Ausgabe (`--all` listet sie), statt weggelassen zu werden — die Lücke ist ein
 Hinweis darauf, wo `scripts/ForceAsbApiFunctions.java` sinnvoll angewendet werden könnte.
+
+---
+
+## (144) `libaudio64` komplett kartiert — 62 statt 23 Namen; zwei eigene Fehler dabei gefunden (2026-08-09)
+
+Fortsetzung von (143). Dort stand als bekannte Grenze: „35 der 64 Namen bleiben unzugeordnet, weil
+Ghidra ihre Funktion gar nicht als Funktion erkannt hat." Diese Grenze war eine Grenze der
+**Implementierung**, nicht des Verfahrens — und ein Teil davon war schlicht ein blinder Fleck.
+
+### Der blinde Fleck zuerst
+
+`tools/find_sdk_names.py` las `FUN_*.c`. Die Funktionen, die Ghidras CRC-Abgleich **benannt hat**,
+schreibt Ghidra unter einem völlig anderen Muster heraus: `r10.libaudio64.a._acDigiClose.c`. Das
+Werkzeug konnte also gar keine CRC-benannte Funktion sehen.
+
+Damit fällt eine Behauptung aus (143): „alle 23 sind Funktionen, die der CRC-Abgleich **nicht**
+benannt hatte, die Mengen sind **disjunkt**." Das war kein Befund, sondern eine Tautologie — dem
+Werkzeug war nur das Komplement vorgelegt worden. Auch die Zahl 35 war zu hoch: rund 20 dieser
+Namen lagen im selben Verzeichnis unter der anderen Dateinamensform, längst benannt.
+
+> **Merksatz: ein Glob-Muster definiert stillschweigend den Korpus.** `FUN_*.c` heißt nicht
+> „Ghidras Funktionen", sondern „die, die Ghidra nicht benennen konnte" — und genau darüber lautete
+> die Schlussfolgerung. Vierter Fall desselben Musters nach cd2, dem Sweep-Deckungsloch und den
+> losen GD-ROM-Dateien aus (142).
+
+### Das Verfahren braucht Ghidra gar nicht
+
+Werkzeug neu geschrieben, Zuordnung läuft jetzt vollständig über das ROM-Abbild:
+
+```
+Meldungs-VA -> das 4-ausgerichtete Literal-Pool-Wort, das sie hält
+            -> das mov.l @(disp,PC) in den 1020 Bytes davor, das es lädt
+            -> die umgebende Funktion
+```
+
+Die Funktionsgrenzen kommen ebenfalls aus dem ROM. Jedes `rts` (`0x000b`) beendet eine Funktion;
+danach folgen Verzögerungsschlitz, ein `mov.w`-Pool mit Fehlercodes, ein `mov.l`-Pool mit
+Meldungszeigern, dann der Prolog der nächsten Funktion (`sts.l pr,@-r15` = `0x4f22` oder
+`mov.l rN,@-r15` = `0x2fN6`). Vorwärtssuchen ab jedem `rts` bis zum ersten Prolog-Opcode
+partitioniert den Block.
+
+Ghidras Funktionsanfänge, als Literal genommene Adressen und `bsr`-Ziele dienen nur noch als
+**Kreuzprobe** dieser Partition (Spalten `G`/`P`/`B`). Alle liegen auf einer Grenze oder höchstens
+4 Byte daneben — 13 Blattfunktionen beginnen mit einem PC-relativen Laden *vor* dem Prolog, die
+weist das Werkzeug einzeln aus.
+
+**Ergebnis: 76 Funktionen in `0x8c1204e0`–`0x8c123420`, 62 davon benannt** (vorher 23). Gegen
+Ghidras CRC gemessen: CRC benennt 23 im Block, das Meldungsverfahren 62, Überschneidung 19, davon
+**17 identisch**. 43 Namen hat nur das Meldungsverfahren, 4 nur CRC (Funktionen ganz ohne Assertion:
+`acErrorSet` `0x8c1222bc`, `acG2ClearDspRegisters` `0x8c12234c`, `_acG2SetHostCommand` `0x8c122440`,
+`acG2FifoCheck` `0x8c1224ec`). Bleiben 2 echte Namenskonflikte.
+
+### Korrektur 1: eine selbstbenennende Assertion kann eine veraltete Kopie sein
+
+Fünf **verschiedene** Funktionen (`0x8c122bd0`, `0x8c122c08`, `0x8c122c46`, `0x8c122cb6`,
+`0x8c122cf2`) geben alle `"acSystemGetIntArrayStartOffset - ..."` aus. Gleiche Gestalt
+(NULL-Prüfung → Treiber-installiert-Prüfung → `*out = <Global>`), unterschiedlich ist nur der im
+Text genannte **Parameter** — Sega hat die Assertion kopiert und den Parameter angepasst, den
+Funktionsnamen nicht.
+
+Ghidras CRC entscheidet das unabhängig: es vergibt für drei dieser fünf Zeilen drei
+*verschiedene* echte Namen (`acSystemGetIntArrayStartPtr`, `acSystemGetIntArray`,
+`acSystemGetIntArrayLength`). Damit ist `FUN_8c122c46` — die eine, die Ghidra als `FUN_` gefunden
+hatte und die (143) benannt hat — **nicht** `acSystemGetIntArrayStartOffset`; die übrigen vier
+Zeilen belegen die `IntArray*`-Familie bereits. Ihr eigener Parameter heißt `baseOfSoundMemory`,
+sie liefert `_DAT_8c30f864`.
+
+Unabhängig bestätigt durch Rechnen statt durch eine weitere Zeichenkette: die Init bildet
+`frei = (basis - alloc_zeiger) + 0x1eff00`. `0x1eff00` sind die 2 MB AICA-Klang-RAM minus `0x100`,
+die Differenz ist also *RAM-Ende minus Zuteilungszeiger* = freie Bytes. Diese Subtraktion ergibt nur
+Sinn, wenn der Wert eine **Speicherbasisadresse** ist; für einen „interrupt array start offset"
+ergibt sie keinen. Die 16 Stimmen nehmen danach je `0x2000` vom Zeiger und geben es vom Zähler
+zurück — ein Bump-Allokator über den Klangspeicher, genau wie die Basisadress-Lesart vorhersagt.
+
+> **Merksatz: der im Text genannte Parameter ist der verlässliche Unterscheider, der Funktionsname
+> nicht** — das Gegenteil dessen, was das Verfahren annimmt.
+
+### Korrektur 2: an mir selbst, von der Kreuzprobe abgefangen
+
+Jede Funktion ist als heißer Körper **plus ausgelagerter kalter Schwanz hinter dem eigenen `rts`**
+übersetzt. Das erklärt „zwei Namen" mechanisch statt heuristisch.
+
+Drei Hüllkurvensetzer (`0x8c120884`, `0x8c1209de`, `0x8c120a58`) drucken im Körper alle
+`"acDigiSetFilterEnvelope - port is out of range"`, ihre Schwänze aber
+`acDigiSetFilterEnvelope` / `acDigiSetAmplitudeEnvelope` / `acDigiSetLfoRegisters`. Hier trägt der
+**Schwanz** den echten Namen — CRC bestätigt das für `0x8c1209de`.
+
+Dieselbe Logik auf `0x8c121672` angewandt ergibt `acDspLoadOutputMixer`, und **so hatte ich es
+bereits aufgeschrieben**. CRC benennt die Adresse byte-exakt `acDspInstallOutputMixer`. Also:
+**(142) war richtig, meine „Korrektur" ist zurückgezogen** — sie stand rund zehn Minuten in
+`docs/formats.md`, bevor die Kreuzprobe sie kassiert hat. Zweiter Konflikt derselben Art bei
+`0x8c121108`: Assertion sagt `acSetMultiPlayMask`, CRC sagt `acDigiMultiSetMask`.
+
+> **Merksatz: in dieser Bibliothek kann JEDE der beiden Hälften die veraltete Kopie sein.** Die
+> Regel aus (143) („Argumentprüfung benennt die Funktion, ‚can't send' benennt den Delegaten") gilt
+> nicht. Wo CRC ebenfalls greift, gewinnt CRC; sonst ist es eine begründete Wette. Das Werkzeug
+> **markiert** deshalb jeden Namen, der an mehr als einem Einstieg auftaucht, statt zu wählen.
+
+Ungelöst und als Paar ausgewiesen, nicht geraten: `acDigiSetPitch`/`acDigiSetCurrentPitch`
+(`0x8c1217d4`) und `acSystemGetCommandFlag`/`acSystemResetArmInterrupt` (`0x8c12304a`) — dort liegt
+zwischen den beiden Meldungen kein `rts`.
+
+Nichts am Port geändert; `sdk/impl/audio64.c` bleibt ein Stub.

@@ -1006,6 +1006,10 @@ offset 0x48  uint32 LE    the current GD-ROM disc number (DAT_8c15174c via FUN_8
                           (`FUN_8c02a974`, and `FUN_8c0866a4` -- the save menu itself) hardcode `= 2`
                           in specific contexts (plausibly forcing/confirming a disc-2 state at a
                           disc-swap trigger), not traced further
+                          -- TRACED 2026-08-09, see "The INSERT DISC 2 prompt" below; the guess in
+                          this entry ("so a save made after the disc-swap point can prompt on load")
+                          is confirmed by the shipped localization, which carries "Load from Disc 1"
+                          and "Load from Disc 2" as load-menu entries
 offset 0x4c  char[50(+3)] a second scene-name-like string (staged via 0x8c24d444, itself filled
                           from 0x8c2476ac elsewhere -- a DIFFERENT scene-name global from the one
                           above), with up to 3 extra digit characters appended if a sub-index
@@ -1076,6 +1080,53 @@ This accounts for the full `0x2be4` bulk (`0x2BE0+8 = 0x2BE8`, a few bytes past 
 **`+0x2C`/792B block IDENTIFIED (2026-07-17, same day, second pass)**: it's the per-weapon-type submesh-visibility/foley-keyframe table, an 11-entry array (one record per weapon/gadget type) with `0x48`-byte stride — `11 × 0x48 = 0x318`, matching the block size exactly. The table's real base (`0x8c2e1e40`, per its consumer `FUN_8c101f9c`) sits 4 bytes inside the block's own base (`0x8c2e1e3c`); the 4-byte lead-in wasn't resolved further, but the size/consumer match is otherwise exact. Each entry holds (at least) 7 submesh-index fields (entry offsets `+0x00`/`+0x08`/`+0x0c`/`+0x14`/`+0x18`/`+0x1c`/`+0x20`, consumed by a one-line visibility setter `FUN_8c0ffe74`) plus 2 more fields (`+0x24`/`+0x28`) that seed the frame-accurate weapon-foley keyframe array documented in `todo.md`'s "Gadget / weapon use" row. Full writeup: that row's Follow-up. Being part of the save blob means per-weapon submesh/foley config is per-save-file — plausibly because it also encodes which submesh indices are valid for gadget types the player hasn't unlocked yet.
 
 **`+0x18`/20B block IDENTIFIED (2026-07-17, third pass)**: it's the player's **current-ammo-count array**, one `int` per ammo category, 5 categories total (`20 / 4 = 5`). Found via `FUN_8c08f608` (the already-ground-truthed ammo/availability check called throughout the weapon-use system): given an `item_id`, it first checks whether that id matches one of 5 entries in a parallel, fixed const table at `&DAT_8c15229c` (stride `0x48`, via `FUN_8c08fbe6`) — if so, the id names an *ammo category* rather than a regular inventory item, and the matching slot's current count is read straight from this block (`*(int*)(slot*4 + 0x8c247344)`). If the id does *not* match (a regular item), it falls back to the normal 256-slot per-item inventory array (`_DAT_8c246340`) instead. So Headhunter tracks ammo two ways: individual pickup items in the normal inventory bank, and pooled ammo counts (shared across every weapon that consumes the same ammo type) in this separate 5-slot array — confirming the "handgun ammo shared between the pistol and silenced pistol" style design hinted at by the weapon-category table's own structure. Found while reading `FUN_8c07d808` (`hud_ah`)'s full body for an unrelated reason (checking gauge slots 0/3) — the ammo-HUD-number-drawing code there also reads this same block via `_DAT_8c2e1c0c*4 + 0x8c247344` (an ammo-category index selected elsewhere, not traced this pass) minus a per-weapon-type value from the neighboring weapon-submesh table, to compute the displayed "remaining ammo" figure. **This closes the VMU save investigation completely — both of the last 2 unidentified blocks are now identified.**
+
+### The "INSERT DISC 2" prompt — both hardcoded disc writers traced (2026-08-09)
+
+The `offset 0x48` entry above left the two writers that hardcode `DAT_8c15174c = 2` as "not traced
+further". Both are now traced, and the first turns out not to set a flag but to **put the prompt on
+screen**.
+
+**`FUN_8c02a974` is `API[596]`** — `(0x8c1486a8 − 0x8c147d58) / 4 = 596`, i.e. it sits in the ASB
+`CALL_API` dispatch table, and `asb_api.c` already carried it as `force_disc2_state (tentative)`
+with `S65_MOVIE.ASB` as its only corpus caller. That entry described `FUN_8c123e20` and
+`FUN_8c083534` as "2 untraced utility functions". They are not:
+
+* `FUN_8c123e20` is the already-documented 17-entry jump table into one shared fallthrough chain.
+* **`FUN_8c083534` builds the screen**: `FUN_8c073980()` / `FUN_8c073870(2)` / `FUN_8c08a434()`,
+  then **two** text lines via `FUN_8c0e9e74(Font_menu, x=0x208, y=0x2f and y=0x3e, white,
+  width 0x168)`, then `DAT_8c14da20 = 2` (a screen index) and `DAT_8c14b730 = 1`.
+
+**Confirmed against the shipped assets, independently of the ROM.**
+`assets/HEADHUNTER/LOCALE/STRING_COLLECTION.CSV` carries exactly one two-line disc-swap body under
+its own heading:
+
+```
+"INSERT DISC 2;DISC 2 EINLEGEN;INSÉRER LE DISQUE 2;INSERTA EL DISCO 2;"
+"and change the disc. After replacing Disc 1;…"
+"with Disc 2, close the disc door.;…"
+```
+
+Two strings in the asset, two draw calls in the code. The **line count** is the check here, not the
+wording.
+
+**`FUN_8c0866a4`** (285 lines; `Font_menu` / `Font_Estile` / `font_small` / `font_options_big`)
+drives that screen. In its confirm branch — after `FUN_8c09c34c(slot + 1)` — it sets
+`DAT_8c15174c = 2`, starts a 20-frame counter and then calls `FUN_8c095444("MainMenu")`. So **the
+disc-2 handover returns to the main menu rather than loading a level.** (One branch of a large menu
+function was read, not the whole function — that is the reach of the claim.)
+
+The same CSV also carries `"Load from Disc 1"` / `"Load from Disc 2"` as load-menu entries, which
+turns the `offset 0x48` entry's guess about *why* the save records a disc number into a confirmed
+fact.
+
+**The `.ID` files.** `DISC/DISK1.ID` (cd1), `DISC/DISK2.ID` (cd2); the ROM's path pattern is
+`DISC\disk%d.id` at `0x8c13c4e8`, and `FUN_8c09ebc4` probes **n = 1, 2, 3** — built for up to three
+discs, two shipped. The probe is a pure existence check: `FUN_8c0a1ff8(path, …)` immediately
+followed by `FUN_8c0a22ec(handle)`, with no read in between. The contents are therefore never
+parsed — and they are an easter egg: cd1 holds Swedish song lyrics ("Vi äro musikanter ifrån
+skaraborg"), cd2 a Swedish joke. Amuze was a Swedish studio. Worth recording only to close the
+question of whether there is a format inside: there is not.
 
 ## ACM — CutScenes (in-engine scripted cutscene sequencer, newly discovered 2026-07-22)
 

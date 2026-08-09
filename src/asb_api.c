@@ -15044,7 +15044,7 @@ static void api_595(asb_script_t *s)   /* [595] set_waypoint_node_active(node_id
     asb_pop_int(s);
 }
 
-static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974  force_disc2_state (tentative) */
+static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974  show_insert_disc2_prompt */
 {
     /* DC: takes no VM operand at all — directly writes `DAT_8c15174c =
      * 2` — not just "adjacent to" but the EXACT same global `API[561]`/
@@ -15052,15 +15052,31 @@ static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974  force_disc2_state 
      * skips the scan entirely and force-sets the "current disc" state
      * to disc 2. Also zeroes/sets several sibling globals and copies a
      * config-like struct pair (`_DAT_8c2cf058`/`_DAT_8c2cf05c` from
-     * `_DAT_8c248364`/`74`/`78`) before calling 2 untraced utility
-     * functions (`FUN_8c123e20`/`FUN_8c083534`) with the calling
-     * script's own pointer. Sole real corpus caller `S65_MOVIE.ASB` (a
-     * late-game cutscene script) is consistent with "this movie is
-     * disc-2 content, force the disc-2 state/prompt a swap" rather than
-     * waiting for the passive per-frame scan. Ground-truthed via
-     * FUN_8c02a974/FUN_8c029f40 (cross-referenced against `API[561]`'s
-     * own writeup). No disc-swap/level-transition state is modeled on
-     * this port, so correct empty shape already. */
+     * `_DAT_8c248364`/`74`/`78`) before calling 2 further functions with
+     * the calling script's own pointer. Sole real corpus caller
+     * `S65_MOVIE.ASB` (a late-game cutscene script) is consistent with
+     * "this movie is disc-2 content, force the disc-2 state/prompt a
+     * swap" rather than waiting for the passive per-frame scan.
+     * Ground-truthed via FUN_8c02a974/FUN_8c029f40 (cross-referenced
+     * against `API[561]`'s own writeup).
+     *
+     * 2026-08-09, the two "untraced utility functions" resolved — this
+     * API does not merely set a flag, it PUTS THE PROMPT ON SCREEN:
+     *   - FUN_8c123e20 is not untraced; it is the documented 17-entry
+     *     jump table into one shared fallthrough chain.
+     *   - FUN_8c083534 builds the "INSERT DISC 2" screen: two text lines
+     *     via FUN_8c0e9e74(Font_menu, x=0x208, y=0x2f and 0x3e, white,
+     *     width 0x168), then DAT_8c14da20 = 2 (screen index) and
+     *     DAT_8c14b730 = 1. Confirmed against the shipped localization:
+     *     STRING_COLLECTION.CSV carries exactly one two-line disc-swap
+     *     body ("and change the disc. After replacing Disc 1" / "with
+     *     Disc 2, close the disc door.") under an "INSERT DISC 2"
+     *     heading -- two strings, two draw calls.
+     * FUN_8c0866a4 drives that screen; on confirm it sets DAT_8c15174c
+     * = 2 and, 20 frames later, requests scene "MainMenu" -- so the
+     * handover returns to the main menu rather than loading a level.
+     * Still no disc-swap/level-transition state on this port, so the
+     * empty shape stays correct. */
     (void)s;
 }
 

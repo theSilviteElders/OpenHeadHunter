@@ -1459,6 +1459,84 @@ at `0x8c12304a`, each of which has no `rts` between the two names' messages.
 A by-product worth keeping: `acErrorSet` is `0x8c1222bc` — every assert in the block loads it from
 its own literal pool, which is why it shows up in all five accessors above.
 
+### Sega's Audio Manager middleware is linked and completely unused (2026-08-09)
+
+The same ROM-side technique on the second self-naming prefix. The image has exactly three:
+`ac` (63 names), `am` (60) and a single `bp`.
+
+`tools/find_sdk_names.py --prefix am --range 0x8c128000-0x8c132000` names **64 functions between
+`0x8c128880` and `0x8c1310e0`** — Sega's **Audio Manager**, the layer above `libaudio64`:
+`amInit`, `amHeap*` (Init/Alloc/Free/Purge/Check/GetInfo/GetFree/GetMaxPurgable), `amSound*`
+(Play/PlayRaw/Stop/IsPlaying/IsLooping/SetVolume/SetPan/SetCallback/Allocate+ReleaseVoiceChannel/
+FetchSample/SetEffectsBuss/SetQChannels), `amVoice*` (Allocate/Free/SetStreamIsr/
+InstallUserCallback), `amBank*` (Load/Transfer/GetSize/GetHeaderSize/GetNumberOfAssets/
+GetAssetSize/FetchAsset/AssetTypeIs/FetchWave{SampleRate,BitDepth,LoopFlag,RandomPitch}/
+FetchMidi{Ppqn,Volume,GmModeFlag}), `amUtil*` (unit conversion).
+
+**None of them is called.** Reference scan over the whole image, two ways — 4-aligned `u32` literals
+equal to the address (the `jsr @rN` case) and decoded `bsr` displacements (the PC-relative case):
+
+* **0 of 64** are referenced from anywhere *outside* `0x8c128880`–`0x8c132000`
+* **46 of 64** have no reference anywhere in the image at all
+* 0 references from game code
+
+*The call graph that holds over*: literal references plus `bsr` targets across the whole
+`1ST_READ.BIN`. Addresses computed at runtime would escape it, but on SH-4 a function address comes
+from a literal pool or a `bsr` displacement in practice. One nuance belongs with it: `amErrorSet`
+(`0x8c1255b0`, below the mapped range) **is** live, 40 references including from `a64File*` — the
+middleware's error sink is shared, its functional core is not.
+
+This explains the shape of the audio code already documented elsewhere: the game links the
+middleware and drives the AICA through `libaudio64` directly anyway. The 16-voice slot table at
+`0x8c2046d8`, the `.SEQ` sequencer, the music-track table, the positional-audio layer — `amSound` /
+`amVoice` / `amBank` would have done all of it. And it **closes a format question negatively**: the
+`amBank*` API describes a complete bank-asset container (header size, asset count, asset type, wave
+sample rate / bit depth / loop flag / random pitch, MIDI PPQN / volume / GM mode), and there is no
+reader for it in this game. Nothing in the corpus to look for.
+
+**`bpAcSetup` = `FUN_8c0320dc`** — the single `bp` message (`"bpAcSetup - driverType is invalid"`)
+names Sega's textbook driver bootstrap: `a64FileInit` → `acIntInstallCallbackHandler` → `acIntInit`
+→ pick `"audio64.drv"` (type 1) or `"midida.drv"` (type 2) → size, round up to 2 KB, malloc, read →
+`acSystemInit(type, buf, size, cb)` → free. It has **no caller**, and `a64FileInit` is referenced
+only from it, so the whole `a64File` layer hangs off one dead function. `midida.drv` appears twice
+in the image but **is not on the disc** — only `AUDIO64.DRV` ships, so `driverType 2` is
+unreachable in the shipped game.
+
+**The real bootstrap is `FUN_8c02c20a`** (called from `FUN_8c04e7de`), which does the same job
+through the game's *own* file I/O instead of `a64File*`:
+
+```c
+acIntInstallCallbackHandler(&LAB_8c02badc);
+acIntInit();
+h    = FUN_8c0a1ff8("audio64.drv", &len);   /* else "Driver file missing 'Audio64.drv" */
+size = FUN_8c0a27e4(h);  buf = FUN_8c0a1ec0(size);
+FUN_8c0a2388(buf, size, 1, h);  FUN_8c0a22ec(h);
+acSystemInit(1, buf, size, 0);
+FUN_8c0a1ef4(buf);                          /* driver now lives in AICA RAM only */
+```
+
+That closes **how `AUDIO64.DRV` gets into the AICA** — the driver itself was decompiled long ago,
+its load path was not.
+
+**A 256-entry volume table at `0x8c204be4`** is built by the same function. ROM constants:
+`255.0` (`0x8c02c3b8`), `1e-05` (`0x8c02c3bc`), `53.3333` (`0x8c02c3c8`), and the table address
+itself at `0x8c02c3c0`. Reconstructed:
+
+```c
+table[i] = max(0, (int)(53.3333f * log10f(max(i / 255.0f, 1e-5f)) + 255.0f));
+```
+
+`53.3333 = 20 / 0.375`, i.e. **decibels expressed in the AICA attenuation register's 0.375 dB
+steps**, offset by 255 because that attenuation is inverted (255 = full volume). So it maps a
+linear 0…255 volume onto the hardware's logarithmic scale. `FUN_8c02ccbc` and `FUN_8c02d0ce` read
+it and then write into the *same* 16-slot voice table at `0x8c2046d8` and call
+`acDigiStop(slot + 0x10)` — the very voices the audio init opens.
+
+*Hedge*: Ghidra renders SH-4 float arguments as `CONCAT44` pairs, so the expression is
+**reconstructed** from the ROM constants and the table's use, not read off the decompile. The
+constants are byte-exact; the formula is the only one consistent with all three and with the AICA
+register scale.
+
 ## ATB / AVQ — 2 more texture formats sitting alongside PVR (newly discovered 2026-07-22)
 
 The real texture loader, `FUN_8c091ff6` (`Texture\<name>.???`), turns out to try **3 different extensions/magics** in sequence, not just `.PVR`: `.AVQ` (magic `AVQB`) first, then `.PVR` (magic `PVRT`, this port's already-fully-implemented format), then `.ATB` (magic `ATBF`) — "Texture not found" only if all 3 fail. A separate flag (`_DAT_8c23ff38`) can force an **`.AVQ`-only** load with no fallback chain at all (no real trigger for this flag traced this pass).

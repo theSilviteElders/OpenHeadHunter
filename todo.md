@@ -12201,3 +12201,112 @@ Ungelöst und als Paar ausgewiesen, nicht geraten: `acDigiSetPitch`/`acDigiSetCu
 zwischen den beiden Meldungen kein `rts`.
 
 Nichts am Port geändert; `sdk/impl/audio64.c` bleibt ein Stub.
+
+---
+
+## (145) Segas Audio-Manager-Middleware ist komplett tot; der echte Treiber-Bootstrap gefunden (2026-08-09)
+
+Anwendung des ROM-seitigen Verfahrens aus (144) auf das zweite selbstbenennende Präfix. Im ganzen
+Abbild gibt es genau drei: `ac` (63 Namen), `am` (60) und ein einzelnes `bp`. Kein viertes.
+
+### `am*` — 64 Funktionen benannt
+
+`python3 tools/find_sdk_names.py --prefix am --range 0x8c128000-0x8c132000` benennt **64 Funktionen
+zwischen `0x8c128880` und `0x8c1310e0`**: `amInit`, `amHeap*` (Init/Alloc/Free/Purge/Check/Clear/
+GetInfo/GetFree/GetMaxPurgable), `amSound*` (Play/PlayRaw/Stop/IsPlaying/IsLooping/SetVolume/SetPan/
+SetCallback/AllocateVoiceChannel/ReleaseVoiceChannel/FetchSample/SetEffectsBuss/SetQChannels/…),
+`amVoice*` (Allocate/Free/SetStreamIsr/InstallUserCallback), `amBank*` (Load/Transfer/GetSize/
+GetHeaderSize/GetNumberOfAssets/GetAssetSize/FetchAsset/AssetTypeIs/FetchWaveSampleRate/BitDepth/
+LoopFlag/RandomPitch/FetchMidiPpqn/Volume/GmModeFlag/…), `amUtil*` (SampleRate/LengthInFrames/
+LengthInMs/MsPerIrq/NibblesPerFrame/AicaVolume/AicaSampleType/AlignNumber/…).
+
+Das ist Segas **Audio Manager**, die Mittelschicht über `libaudio64` — Halde, Stimmenverwaltung,
+Bankformat, Einheitenrechnung.
+
+### Und keine einzige davon wird benutzt
+
+Referenzsuche über das **ganze** Abbild, zwei Wege: 4-ausgerichtete `u32`-Literale gleich der
+Adresse (der `jsr @rN`-Fall) und dekodierte `bsr`-Verschiebungen (der PC-relative Fall).
+
+- **0 von 64** werden von irgendwo **außerhalb** `0x8c128880`–`0x8c132000` referenziert.
+- **46 von 64** haben im ganzen Abbild **überhaupt keine** Referenz.
+- 0 Referenzen aus dem Spielcode.
+
+> **Der Aufrufgraph, über den das gilt**: Literal-Referenzen + `bsr`-Ziele über das komplette
+> `1ST_READ.BIN`. Nicht erfasst wären Adressen, die zur Laufzeit gerechnet werden — bei SH-4 kommt
+> eine Funktionsadresse aber praktisch immer aus einem Literal-Pool oder einer `bsr`-Verschiebung.
+> (Formulierung nach der Lehre aus dem CheapShadow-Fall: „toter Code" braucht die Angabe, über
+> welchen Graphen.)
+
+Nuance, die dazugehört: `amErrorSet` (`0x8c1255b0`, unterhalb meines Bereichs) **ist** lebendig —
+40 Referenzen, u. a. aus `a64File*`. Die Fehlersenke der Middleware wird geteilt, ihr funktionaler
+Kern nicht.
+
+**Was das erklärt:** Headhunter linkt die Middleware und fährt die AICA trotzdem direkt über
+`libaudio64`. Die 16-Stimmen-Tabelle bei `0x8c2046d8`, der eigene `.SEQ`-Sequenzer, die
+Musiktiteltabelle, die Positionsaudio-Schicht — das alles hätten `amSound`/`amVoice`/`amBank`
+erledigt. Das Spiel hat sie nachgebaut.
+
+**Was das schließt:** die `amBank*`-API beschreibt ein vollständiges Bank-Asset-Format
+(Kopfgröße, Asset-Anzahl, Asset-Typ, Wave-Abtastrate/Bittiefe/Schleifenflagge/Zufallstonhöhe,
+MIDI-PPQN/Lautstärke/GM-Modus). Im Korpus ist danach **nicht** zu suchen — es gibt keinen Leser.
+`amBankLoad` nennt in seiner Assertion sogar `gdfs`, den GD-ROM-Dateisystemweg.
+
+### `bpAcSetup` — Segas Beispiel-Bootstrap, ebenfalls tot
+
+Die einzige `bp`-Meldung im Abbild (`"bpAcSetup - driverType is invalid"`) benennt
+**`FUN_8c0320dc` = `bpAcSetup`**. Der Ablauf ist der lehrbuchmäßige AICA-Treiberstart:
+`FUN_8c12230a(0)` → `a64FileInit()` → `acIntInstallCallbackHandler(cb)` → `acIntInit()` →
+Treibername nach `driverType` (1 = `"audio64.drv"`, 2 = `"midida.drv"`) → Größe holen, auf 2 KB
+aufrunden, `malloc`, lesen → `acSystemInit(type, buf, size, cb)` → `free`.
+
+`bpAcSetup` hat **keinen Aufrufer**, und `a64FileInit` wird **nur** von ihm referenziert — die
+ganze a64File-Schicht hängt an dieser einen toten Funktion.
+
+`midida.drv` steht zweimal im Abbild (in `bpAcSetup` und in `libaudio64`s eigener Namenstabelle bei
+`0x8c144d54`), liegt aber **nicht auf der Disc** — nur `AUDIO64.DRV`. `driverType 2` ist im
+ausgelieferten Spiel unerreichbar.
+
+### Der echte Bootstrap: `FUN_8c02c20a`
+
+Aufgerufen aus `FUN_8c04e7de`. Gleiche Aufgabe, aber über die **spieleigene** Datei-I/O statt über
+`a64File*`:
+
+```c
+acIntInstallCallbackHandler(&LAB_8c02badc);   /* sonst "Initialization of audio driver f..." */
+acIntInit();
+h    = FUN_8c0a1ff8("audio64.drv", &len);     /* sonst "Driver file missing 'Audio64.drv" */
+size = FUN_8c0a27e4(h);  buf = FUN_8c0a1ec0(size);
+FUN_8c0a2388(buf, size, 1, h);  FUN_8c0a22ec(h);
+acSystemInit(1, buf, size, 0);                /* 0x8c122e78 */
+FUN_8c0a1ef4(buf);
+```
+
+Damit ist geschlossen, **wie `AUDIO64.DRV` überhaupt in die AICA kommt** — der Treiber selbst war
+längst dekompiliert, sein Ladeweg nicht. Der Puffer wird nach `acSystemInit` sofort wieder
+freigegeben, der Treiber liegt also anschließend nur noch im AICA-RAM.
+
+### 256-Einträge-Lautstärketabelle bei `0x8c204be4`
+
+Dieselbe Funktion baut danach eine Tabelle mit 256 `int`-Einträgen. Konstanten aus dem ROM:
+`255.0` (`0x8c02c3b8`), `1e-05` (`0x8c02c3bc`), `53.3333` (`0x8c02c3c8`), Tabellenadresse
+`0x8c204be4` (`0x8c02c3c0`). Rekonstruiert:
+
+```c
+table[i] = max(0, (int)(53.3333f * log10f(max(i/255.0f, 1e-5f)) + 255.0f));
+```
+
+`53.3333 = 20 / 0.375` — also **Dezibel, umgerechnet in die 0,375-dB-Schritte des
+AICA-Dämpfungsregisters**, plus 255, weil die AICA-Dämpfung invertiert ist (255 = volle
+Lautstärke). Eine lineare Lautstärke 0…255 wird so auf die logarithmische Registerskala abgebildet.
+
+Verbraucht von `FUN_8c02ccbc` und `FUN_8c02d0ce`, die den Tabellenwert holen und danach in
+**dieselbe 16-Slot-Stimmentabelle bei `0x8c2046d8`** schreiben und `acDigiStop(slot + 0x10)`
+(`0x8c121a82`) rufen — dieselben Stimmen, die (143) in der Audio-Init geöffnet sieht.
+
+> **Hedge:** Ghidra stellt SH-4-Fließkommaargumente als `CONCAT44`-Paare dar
+> ([[project_perception_target_registry]]), der Ausdruck ist deshalb aus den ROM-Konstanten und der
+> Verwendung der Tabelle **rekonstruiert**, nicht aus dem Dekompilat abgelesen. Die Konstanten sind
+> byte-genau, die Formel ist die einzige, die zu allen dreien und zur AICA-Registerskala passt.
+
+Nichts am Port geändert.

@@ -1311,7 +1311,8 @@ With those names, the init reads directly:
 
 ```c
 acSetTransferMode(0);
-acSystemGetIntArrayStartOffset(&scratch);
+acSystemGetIntArrayStartOffset(&scratch);  /* WRONG, see the 2026-08-09 section below:
+                                              this is a sound-memory-base getter */
 base = align32(acSystemGetFirstFreeSoundMemory());
 for (i = 0; i < 16; i++) {                 /* slot table at 0x8c2046d8, stride 0x14 */
     slot[i].buffer = base;  slot[i].rate = 0x5622;   /* 22050 Hz */
@@ -1332,6 +1333,131 @@ This is the sink the loose `data/STREAMS/*.ADP` files (95 on cd1, 61 on cd2) pla
 them: an **argument-validation** message ("is NULL", "out of range") names the function you are
 looking at; a "can't send" message names the operation it delegates to. Three functions here have
 two names each and are reported separately rather than guessed at.
+
+### The whole `libaudio64` block mapped — and two names from the section above corrected (2026-08-09)
+
+> **Two claims above are wrong.** `acSystemGetIntArrayStartOffset` in the pseudo-code is the wrong
+> function, corrected below. And "**all 23 are functions the CRC matcher had not named**; the two
+> sets are **disjoint**" was an artifact of how the tool read Ghidra's output, not a finding — see
+> the glob note immediately below. The `.fob` loader named `acDspInstallOutputMixer` in the reverb
+> section is **right** and stays.
+
+**First, a self-inflicted blind spot.** The previous tool globbed `FUN_*.c`. Ghidra writes the
+functions its CRC matcher *did* name under a completely different pattern —
+`r10.libaudio64.a._acDigiClose.c` and so on. So the tool was structurally incapable of seeing any
+CRC-named function, which is precisely why the two sets came out disjoint: it had been handed only
+the complement. The "35 unattributed" figure was inflated the same way; roughly 20 of those 35 were
+sitting in the same directory under the other filename shape, already named.
+
+*A glob pattern silently defines the corpus.* `FUN_*.c` does not mean "Ghidra's functions", it
+means "the ones Ghidra could not name" — and here that was exactly the set the conclusion was about.
+
+The real limit reported above — "35 names stay unattributed because Ghidra never discovered their
+function" — was still a limit of the *implementation*, not of the technique. Attribution does not
+need Ghidra at all. `tools/find_sdk_names.py` was rewritten to work straight off the ROM image:
+
+```
+message VA -> the 4-aligned literal-pool word holding it
+           -> the mov.l @(disp,PC) within 1020 bytes that loads it
+           -> the enclosing function
+```
+
+and the function boundaries come from the ROM too. Every `rts` (`0x000b`) ends a function; what
+follows is the delay slot, then a `mov.w` pool of error codes, then a `mov.l` pool of message
+pointers, and then the next function's prologue — `sts.l pr,@-r15` (`0x4f22`) or `mov.l rN,@-r15`
+(`0x2fN6`). Scanning forward from each `rts` to the first prologue opcode partitions the block.
+
+Ghidra's function starts, addresses taken as literals, and `bsr` targets are now used only to
+**cross-check** that partition; the tool prints them as `G`/`P`/`B` flags per row. Every one of them
+lands on a partition boundary (or within 4 bytes of one — 13 leaf getters open with a PC-relative
+load *before* the prologue, which the scan steps past; the tool lists those explicitly).
+
+Result: **76 functions in `0x8c1204e0`–`0x8c123420`, 62 of them named**, up from 23. The whole
+`libaudio64` link block is now a readable map — `acDigi*` play/open/close/pan/pitch/volume/envelope,
+`acMidi*`, `acCd*`, `acG2*`, `acInt*`, `acSystem*`, `acDsp*`, `acTransfer`.
+
+**Scored against Ghidra's CRC matcher**, which is now visible as an independent source: it names 23
+functions in this block, the message method names 62. Where both fire — 19 addresses — **17 agree
+exactly**. The message method adds **43 names CRC does not have**; CRC adds 4 the message method
+cannot see, because those functions carry no assert at all (`acErrorSet` `0x8c1222bc`,
+`acG2ClearDspRegisters` `0x8c12234c`, `_acG2SetHostCommand` `0x8c122440`, `acG2FifoCheck`
+`0x8c1224ec`). The remaining 2 are genuine name conflicts, both discussed below. So the two
+techniques really are worth running together — but as *complements with an overlap that checks
+each other*, which is a stronger statement than the retracted "disjoint".
+
+**Correction 1 — a self-naming assert can be a stale copy.** Five *different* functions at
+`0x8c122bd0`, `0x8c122c08`, `0x8c122c46`, `0x8c122cb6` and `0x8c122cf2` all print
+`"acSystemGetIntArrayStartOffset - ..."`. They are byte-for-byte the same accessor shape (NULL
+check → driver-installed check → `*out = <global>`), and only the *parameter* named in the message
+differs, because Sega copy-pasted the assert and updated the parameter but not the function name:
+
+| entry | parameter in the message | returns | real name | from |
+|---|---|---|---|---|
+| `0x8c122bd0` | `interruptArrayStartOffset` | `_DAT_8c30f884` | `acSystemGetIntArrayStartOffset` | parameter matches |
+| `0x8c122c08` | `intArrayStartPointer` | `_DAT_8c30f880` | `acSystemGetIntArrayStartPtr` | **Ghidra CRC** |
+| `0x8c122c46` | `baseOfSoundMemory` | `_DAT_8c30f864` | **not `…StartOffset`** — a sound-memory-base getter | by elimination |
+| `0x8c122cb6` | `interruptArray` | `_DAT_8c30f888` | `acSystemGetIntArray` | **Ghidra CRC** |
+| `0x8c122cf2` | `interruptArrayLength` | (u16 immediate) | `acSystemGetIntArrayLength` | **Ghidra CRC** |
+
+So **the parameter name is the reliable discriminator and the function name is not** — the
+opposite of what the technique assumes. Ghidra's CRC matcher settles it independently: it gives
+three of these five rows three *different* real names, while all five print the same one.
+
+`FUN_8c122c46`, the one Ghidra had discovered as a `FUN_` and the one the section above named, is
+therefore **not** `acSystemGetIntArrayStartOffset` — the other four rows already account for the
+`IntArray*` family. Its own parameter says `baseOfSoundMemory`; CRC does not name it, so the exact
+spelling stays an inference, but the negative is solid.
+
+That is confirmed independently by arithmetic rather than by another string. The init does:
+
+```c
+acSetTransferMode(0);
+acSystemGetBaseOfSoundMemory(&sndmem);           /* not GetIntArrayStartOffset */
+g_alloc = (acSystemGetFirstFreeSoundMemory() + 31) & ~31;   /* 0x8c204bdc */
+g_free  = (sndmem - g_alloc) + 0x1eff00;                    /* 0x8c204be0 */
+```
+
+`0x1eff00` is the AICA's 2 MB of sound RAM less `0x100`, so `g_free` is *end-of-RAM minus
+allocation pointer* — free bytes. That subtraction is only meaningful if `sndmem` is a **memory
+base address**; it is meaningless for an "interrupt array start offset". Each of the 16 voices then
+takes `0x2000` from `g_alloc` and returns it from `g_free`, which is a bump allocator over sound
+RAM, exactly as the base-address reading predicts.
+
+**Why "two names" happens at all** is now mechanical rather than a heuristic: each function is
+compiled as a hot body plus an **out-of-line cold tail placed after its own `rts`**. The `rts`
+partition therefore splits one function in two, and the tail is merged back by name.
+
+**Correction 2 — the rule "the body's argument check names the function" does not hold either,
+and the tail is not always a delegate.** Three envelope setters — `0x8c120884`, `0x8c1209de`,
+`0x8c120a58` — all print `"acDigiSetFilterEnvelope - port is out of range"` in their bodies (the
+same copy-paste as the `acSystemGet*` family), but their tails say `acDigiSetFilterEnvelope`,
+`acDigiSetAmplitudeEnvelope` and `acDigiSetLfoRegisters`. Here the *tail* carries the true name and
+the body's is the stale copy — and Ghidra's CRC matcher confirms it independently, naming
+`0x8c1209de` `acDigiSetAmplitudeEnvelope`, which is the tail's name and not the body's.
+
+*A correction of my own that CRC caught before it shipped:* applying that same logic to
+`0x8c121672` gives `acDspLoadOutputMixer` (body) over `acDspInstallOutputMixer` (tail), and I had
+written it up that way. CRC names that address `acDspInstallOutputMixer` — a byte-exact match
+against a known SDK object — so **the reverb section above is right and the "correction" is
+withdrawn**. The same conflict appears once more, at `0x8c121108`: the assert says
+`acSetMultiPlayMask`, CRC says `acDigiMultiSetMask`.
+
+So the honest statement is the weaker one: in this library **either half of a self-naming pair can
+be a stale copy**, and the message alone cannot always say which. Where CRC also fires, CRC wins;
+where it does not, a name with a matching parameter or a name unique to its entry is the better
+bet, and it is a bet. That is why the tool flags every name it sees at more than one entry instead
+of picking.
+
+The `.fpb`/`.fob` and QSound pairs are the same wrapper shape: `acDspLoadPrograms` body at
+`0x8c1215c4` with an `acDspInstallProgram` tail, and `acDigiSetQSoundAngle` /
+`acDspSetQSoundAngle` at `0x8c12155a`.
+
+Two pairs stay genuinely unresolved and are reported as pairs, not guessed: `acDigiSetPitch` /
+`acDigiSetCurrentPitch` at `0x8c1217d4` and `acSystemGetCommandFlag` / `acSystemResetArmInterrupt`
+at `0x8c12304a`, each of which has no `rts` between the two names' messages.
+
+A by-product worth keeping: `acErrorSet` is `0x8c1222bc` — every assert in the block loads it from
+its own literal pool, which is why it shows up in all five accessors above.
 
 ## ATB / AVQ — 2 more texture formats sitting alongside PVR (newly discovered 2026-07-22)
 

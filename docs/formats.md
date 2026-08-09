@@ -1327,7 +1327,7 @@ differing only in coefficients. The driver also carries the two magic/terminator
 That the same header parses two independently-produced files — one authored for this game, one
 shipped inside the middleware — is what makes the layout above safe rather than a one-file fit.
 
-### The `.FOB` body reads as 16 (level, pan) pairs — inferred, not proven
+### The `.FOB` body reads as 16 (level, pan) pairs — inferred, not proven *(PROVEN 2026-08-09, see below)*
 
 The 32-byte body is 16 two-byte slots. In `HHREV.FOB` the first four are `(15,31) (15,15) (15,0)
 (15,0)` and the rest zero; the driver's default has a single `(15,16)`. The first byte is always
@@ -1338,6 +1338,79 @@ well-supported — but it is an inference from value ranges, **not** traced thro
 `AUDIO64.DRV` reaches the AICA registers through a base register, so no literal register address
 appears in its decompile to confirm it (the same literal-search blind spot documented for the
 `.SEQ` ticker). Proving it needs the ARM7 write site, not another byte count.
+
+### PROVEN — the ARM7 write site, and what the driver does on top (2026-08-09)
+
+The write site was found by going through the **command code** instead of searching for a register
+literal. `acDspInstallOutputMixer` (`0x8c121672`) builds a 16-byte host-command packet
+`{ cmd = 0x9b, aica_addr & 0x1fffff, size }` and hands it to `_acG2SetHostCommand`, which drops it
+into a **32-slot × 16-byte ring in AICA RAM** (`_DAT_8c30f870`, write cursor `_DAT_8c30f874 & 0x1f`;
+a slot counts as free when its low 16 bits are zero). On the ARM7 side `FUN_00002fe4` polls that
+same ring at `0xb200`–`0xb3ff`, reads **byte 0 as the command**, calls the dispatcher, then clears
+bytes 0–1 to release the slot.
+
+**The dispatcher has two jump tables, and Ghidra shows only the first.** In `FUN_00003048`:
+
+```arm
+30b4  ands  r0, r0, #0xff
+30b8  lsl   r0, r0, #2
+30bc  cmp   r0, #0x200
+30c0  bhs   #0x30d8        ; cmd >= 0x80 -> SECOND table
+30c8  cmp   r0, #0x100
+30cc  movhs pc, lr         ; 0x40..0x7f -> unhandled, return
+...
+30d8  and   r0, r0, #0x1ff ; second table at 0x31f4, 48 entries = cmd 0x80..0xaf
+```
+
+Ghidra renders the `bhs #0x30d8` path as falling out of its `switch` into `return pcVar5`, which
+reads as *"this command is silently ignored"*. **I drew exactly that conclusion, and a control
+group caught it**: `acDigiOpen` and `acDigiPlay` send command `0x9a`, which under that reading
+would also be ignored — yet the game demonstrably plays sound. `0x9a → 0x4264`, `0x9b → 0x42ac`.
+
+*Never conclude "unhandled" from a decompiled dispatcher without running a command known to work
+through the same path.*
+
+Handler `0x9b` (`0x42ac`) takes `(addr, size)` from the packet — substituting a built-in default
+bank when `addr == 0` — stores them and calls `FUN_00003500(0)`. That installer has exactly two
+callers: this handler, and `0x650` in the driver's own init (which installs the `.FOB` embedded at
+`0x0a64`).
+
+**`FUN_00003500(index)`** validates and then writes:
+
+1. `magic == 'SFOB'` (constant at `0x3618`)
+2. `version == 1`
+3. the word at `body_size - 4` is `'ENDB'` (constant at `0x361c`) — an independent confirmation of
+   the header note above that `body_size` is the `ENDB` offset plus 4
+4. `index < count` (header word 3)
+5. entry = `bank + data_offset (header word 4) + index * 0x20` — **each mixer set is 32 bytes**
+6. then **exactly 16 iterations**, two bytes consumed per iteration:
+
+```c
+efsdl = clamp_0_7f(trim[i].a + (body[2*i    ] & 0x0f) * 8);
+efpan = clamp_0_7f(trim[i].b + (body[2*i + 1] & 0x1f) * 4);
+*(uint32*)(0x00802000 + i*4) = (efpan >> 2) & 0x1f | (efsdl & 0x78) << 5;
+```
+
+`0x00802000` is the AICA register block immediately after the 64 channel register sets
+(64 × 0x80 = 0x2000) — the DSP output mixer. The written word carries a **5-bit field in bits 0–4**
+and a **4-bit field in bits 8–11**, which are `EFPAN` and `EFSDL` exactly as the inference above
+predicted from the value ranges alone. Hypothesis confirmed.
+
+Three things the inference did not have:
+
+* **A `.FOB` can hold several mixer sets.** `count` is a real field and the command selects one by
+  index; Headhunter's file has `count = 1` and the game passes index 0.
+* **The values are not written raw.** A signed per-slot trim table in ARM7 RAM (`0xb450`, 32 bytes)
+  is added first and the result clamped to `0…0x7f`. That is what the `× 8` and `× 4` scaling is
+  for — it buys the trim 3 extra bits of resolution below one `EFSDL` step and 2 below one `EFPAN`
+  step. With the trim at zero the round trip is exact.
+* **The four non-zero pairs are slots 2–5, not the first four** (correcting the paragraph above):
+  slots 0 and 1 are `(0,0)`. `HHREV.FOB` decodes, at zero trim, to registers `0x0F1F`, `0x0F0F`,
+  `0x0F00`, `0x0F00` on slots 2–5 and zero elsewhere — full send level on all four. Reading
+  `EFPAN` under the AICA's pan encoding (bit 4 selects the side, bits 0–3 the amount), `0x1f` and
+  `0x0f` are the two extremes, so slots 2 and 3 are hard-panned opposite ways and 4 and 5 are
+  centred — a stereo reverb return. That last sentence is an interpretation of the pan encoding;
+  the register values themselves are measured.
 
 Not implemented on this port (`sdk/impl/audio64.c` is a stub; there is no DSP reverb).
 

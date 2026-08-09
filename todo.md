@@ -12385,3 +12385,84 @@ ifrån skaraborg"), cd2 einen schwedischen Witz. Amuze war ein schwedisches Stud
 irrelevant, aber es beantwortet die Frage, ob in den Dateien ein Format steckt: nein.
 
 Nichts am Port geändert außer dem korrigierten `api_596`-Kommentar.
+
+---
+
+## (147) `.FOB` bewiesen — die ARM7-Schreibstelle gefunden; AUDIO64.DRV hat ZWEI Sprungtabellen (2026-08-09)
+
+(142) hatte den `.FOB`-Körper als 16 `(EFSDL, EFPAN)`-Paare gelesen und ausdrücklich als
+**„aus Wertebereichen erschlossen, nicht im Treiber verfolgt"** markiert, mit dem Vermerk: belegen
+würde es die ARM7-Schreibstelle. Die ist jetzt da.
+
+### Der Weg dorthin: über den Befehlscode, nicht über die Registeradresse
+
+Die Literalsuche war der falsche Zugang — der ARM7 adressiert die AICA über ein Basisregister, es
+gibt kein Literal. Stattdessen über die Kommandokette:
+
+`acDspInstallOutputMixer` (`0x8c121672`) baut ein 16-Byte-Paket `{ cmd = 0x9b, aica_addr & 0x1fffff,
+size }` und übergibt es `_acG2SetHostCommand`, das es in einen **32-Slot-Ring à 16 Byte im AICA-RAM**
+legt (`_DAT_8c30f870`, Schreibzeiger `_DAT_8c30f874 & 0x1f`; frei ist ein Slot, wenn seine unteren
+16 Bit null sind). ARM7-seitig pollt `FUN_00002fe4` denselben Ring bei `0xb200`–`0xb3ff`, liest
+**Byte 0 als Befehl**, ruft den Verteiler und löscht danach Byte 0 und 1.
+
+### Der Fehlschluss, den die Kontrolle abgefangen hat
+
+`FUN_00003048` hat **zwei** Sprungtabellen, Ghidra zeigt nur die erste:
+
+```arm
+30bc  cmp   r0, #0x200
+30c0  bhs   #0x30d8        ; cmd >= 0x80 -> ZWEITE Tabelle
+30c8  cmp   r0, #0x100
+30cc  movhs pc, lr         ; 0x40..0x7f -> unbehandelt
+30d8  and   r0, r0, #0x1ff ; zweite Tabelle @0x31f4, 48 Eintraege = cmd 0x80..0xaf
+```
+
+Ghidra stellt den `bhs`-Pfad als Herausfallen aus dem `switch` in ein `return pcVar5` dar. Das liest
+sich als „dieser Befehl wird stillschweigend ignoriert" — **und genau das hatte ich geschlossen**.
+
+> **Merksatz: aus einem dekompilierten Verteiler nie „unbehandelt" folgern, ohne einen Befehl
+> mitzumessen, von dem man WEISS, dass er funktioniert.** Die Kontrolle war `acDigiOpen`/`acDigiPlay`:
+> die senden `0x9a`, das nach derselben Lesart ebenfalls ignoriert würde — und das Spiel gibt
+> nachweislich Ton aus. `0x9a → 0x4264`, `0x9b → 0x42ac`. Vierter Fall der Regel „Kontrolle im
+> selben Lauf mitmessen" nach dem CheapShadow-Projektor und den zwei Sweep-Fällen.
+
+### `FUN_00003500` — der Installierer
+
+Handler `0x9b` (`0x42ac`) nimmt `(addr, size)` aus dem Paket (bei `addr == 0` die eingebaute
+Standardbank) und ruft `FUN_00003500(0)`. Genau zwei Aufrufer: dieser Handler und `0x650` in der
+Treiber-Init, die die bei `0x0a64` eingebettete `.FOB` installiert.
+
+Prüfungen: `magic == 'SFOB'` (`0x3618`), `version == 1`, das Wort bei `body_size - 4` ist `'ENDB'`
+(`0x361c`) — **unabhängige Bestätigung der Kopfnotiz aus (142)**, dass `body_size` der
+`ENDB`-Offset plus 4 ist —, `index < count` (Kopfwort 3), Eintrag bei
+`bank + data_offset (Kopfwort 4) + index * 0x20`.
+
+Dann **exakt 16 Durchläufe**, zwei Bytes je Durchlauf:
+
+```c
+efsdl = clamp_0_7f(trim[i].a + (body[2*i    ] & 0x0f) * 8);
+efpan = clamp_0_7f(trim[i].b + (body[2*i + 1] & 0x1f) * 4);
+*(uint32*)(0x00802000 + i*4) = (efpan >> 2) & 0x1f | (efsdl & 0x78) << 5;
+```
+
+`0x00802000` liegt unmittelbar hinter den 64 Kanalregistersätzen (64 × 0x80 = 0x2000) — der
+DSP-Ausgangsmischer. Das geschriebene Wort trägt ein **5-Bit-Feld in Bit 0–4** und ein
+**4-Bit-Feld in Bit 8–11**, also `EFPAN` und `EFSDL` genau so, wie (142) es allein aus den
+Wertebereichen erschlossen hatte. **Hypothese bestätigt.**
+
+### Drei Dinge, die die Erschließung nicht hatte
+
+1. **Eine `.FOB` kann mehrere Mischersätze enthalten.** `count` ist ein echtes Feld, der Befehl
+   wählt per Index; Headhunters Datei hat `count = 1`, das Spiel übergibt 0.
+2. **Die Werte werden nicht roh geschrieben.** Eine vorzeichenbehaftete Trimm-Tabelle im ARM7-RAM
+   (`0xb450`, 32 Byte) wird addiert, danach auf `0…0x7f` geklemmt. Dafür sind die Faktoren `×8`
+   und `×4` da: sie geben dem Trimm 3 Bit Auflösung unterhalb eines `EFSDL`-Schritts und 2
+   unterhalb eines `EFPAN`-Schritts. Bei Trimm 0 ist der Rundlauf exakt.
+3. **Korrektur an (142): die vier belegten Paare sind Slot 2–5, nicht die ersten vier.** Slot 0 und
+   1 sind `(0,0)`. `HHREV.FOB` ergibt bei Trimm 0 die Register `0x0F1F`, `0x0F0F`, `0x0F00`,
+   `0x0F00` auf Slot 2–5, sonst null — volle Sendestärke auf allen vieren. Unter der AICA-
+   Pan-Kodierung (Bit 4 wählt die Seite, Bit 0–3 die Stärke) sind `0x1f` und `0x0f` die beiden
+   Extreme, Slot 2 und 3 also gegenläufig hart gepannt, 4 und 5 mittig — ein Stereo-Hallrückweg.
+   Der letzte Satz ist Deutung der Pan-Kodierung; die Registerwerte selbst sind gemessen.
+
+Nicht implementiert (`sdk/impl/audio64.c` bleibt ein Stub).

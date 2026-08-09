@@ -12310,3 +12310,78 @@ Verbraucht von `FUN_8c02ccbc` und `FUN_8c02d0ce`, die den Tabellenwert holen und
 > byte-genau, die Formel ist die einzige, die zu allen dreien und zur AICA-Registerskala passt.
 
 Nichts am Port geändert.
+
+---
+
+## (146) Disc-Wechsel-Bildschirm geschlossen — und eine Runde, die überwiegend Wiederherleitung war (2026-08-09)
+
+**Vorbemerkung, weil sie zum Ergebnis gehört:** Diese Runde begann mit der Frage, was Balken 2 noch
+offen lässt, und lief dann durch `.PPF` (145 Dateien), die `.ID`-Dateien, die Disc-Nummer im
+Savegame und eine vermeintlich neue 114-Einträge-Sprungtabelle. **Alles vier war bereits
+dokumentiert** — `.PPF` steht komplett in `AGENTS.md`, das Disc-Nummer-Feld samt `FUN_8c09ebc4`
+und der 1..3-Sonde steht in `docs/formats.md`s VMU-Abschnitt, und die „neue" Tabelle war ein
+Ausschnitt der ASB-`CALL_API`-Tabelle bei `0x8c147d58`, die in `CLAUDE.md` auf der ersten Seite
+steht. Netto neu ist der unten stehende Bildschirm.
+
+> **Merksatz: der Balkenrest ist eine Implementierungs-, keine Wissenslücke.** Die 3,6 % von
+> Balken 2 sind `.TXT`/`.PPF`/`.SEQ`/`.AAD`/`.AMA`/`.ACM`/`.AVT`/`.AVQ` — **alle acht Formate sind
+> geschlossen**, sie sind nur nicht im Port verdrahtet. „Was fehlt dem Balken" ist deshalb die
+> falsche Frage, wenn man Ground Truth sucht.
+
+> **Merksatz: eine Zeigertabelle im Bereich `0x8c147d58`–`0x8c148704` ist die ASB-API-Tabelle.**
+> Ich habe ihre Untergrenze durch Rückwärtssuche selbst gefunden und erst dann wiedererkannt.
+> Bei jeder gefundenen Funktionszeigertabelle zuerst `(addr - 0x8c147d58)/4` rechnen.
+
+### Was tatsächlich neu ist: der „INSERT DISC 2"-Bildschirm
+
+`docs/formats.md`s VMU-Abschnitt hielt zum Disc-Nummer-Feld ausdrücklich fest, die beiden
+Schreiber, die hart `= 2` setzen, seien „not traced further". Beide sind jetzt verfolgt.
+
+**`FUN_8c02a974` ist `API[596]`** (`(0x8c1486a8 - 0x8c147d58)/4 = 596`) — im Port bereits als
+`force_disc2_state (tentative)` geführt, mit `S65_MOVIE.ASB` als einzigem Korpusaufrufer. Der
+Kommentar dort nannte `FUN_8c123e20`/`FUN_8c083534` „2 untraced utility functions". Beide aufgelöst:
+
+- `FUN_8c123e20` ist **nicht** ungetract — es ist der dokumentierte 17-Einträge-Sprungtisch in eine
+  gemeinsame Durchfallkette (todo (1180er-Reihe)).
+- **`FUN_8c083534` baut den Bildschirm**: `FUN_8c073980()`/`FUN_8c073870(2)`/`FUN_8c08a434()`, dann
+  **zwei** Textzeilen über `FUN_8c0e9e74(Font_menu, x=0x208, y=0x2f bzw. 0x3e, weiss, Breite 0x168)`,
+  dann `DAT_8c14da20 = 2` (Bildschirmindex) und `DAT_8c14b730 = 1`.
+
+Damit ist `API[596]` nicht „setzt ein Flag", sondern **zeigt die Aufforderung an**.
+
+**Gegenprobe im Assetkorpus, unabhängig vom ROM**: `assets/HEADHUNTER/LOCALE/STRING_COLLECTION.CSV`
+enthält genau einen zweizeiligen Disc-Wechsel-Text unter einer eigenen Überschrift:
+
+```
+"INSERT DISC 2;DISC 2 EINLEGEN;INSÉRER LE DISQUE 2;INSERTA EL DISCO 2;"
+"and change the disc. After replacing Disc 1;…"
+"with Disc 2, close the disc door.;…"
+```
+
+**Zwei Textzeilen im Asset, zwei Zeichenaufrufe im Code.** Die Zeilenzahl ist die Prüfgröße, nicht
+die Wortwahl.
+
+**`FUN_8c0866a4`** (285 Zeilen, Font_menu/Font_Estile/font_small/font_options_big) treibt den
+Bildschirm. Im Bestätigungszweig — nach `FUN_8c09c34c(slot+1)` — setzt es `DAT_8c15174c = 2`,
+startet einen 20-Bilder-Zähler und ruft danach `FUN_8c095444("MainMenu")`. **Die Übergabe an Disc 2
+kehrt also ins Hauptmenü zurück und lädt kein Level.** (Gelesen ist ein Zweig einer großen
+Menüfunktion, nicht die ganze Funktion — das ist die Reichweite der Aussage.)
+
+**Nebenbei bestätigt statt vermutet**: derselbe CSV enthält `"Load from Disc 1"` / `"Load from Disc
+2"` als Ladefeld-Einträge. Die VMU-Doku vermutete zum Disc-Feld „almost certainly here so a save
+made after the disc-swap point can prompt 'please insert disc 2' on load" — die Zeichenketten
+belegen genau das.
+
+### Die `.ID`-Dateien
+
+`DISC/DISK1.ID` (cd1) und `DISC/DISK2.ID` (cd2), Pfadmuster im ROM: `DISC\disk%d.id`
+(`0x8c13c4e8`). `FUN_8c09ebc4` probiert **n = 1, 2, 3** — gebaut für bis zu drei Discs, ausgeliefert
+wurden zwei.
+
+Die Prüfung ist **reine Existenzprüfung**: `FUN_8c0a1ff8(pfad, …)` und unmittelbar danach
+`FUN_8c0a22ec(handle)`, ohne einen einzigen Lesevorgang dazwischen. Der Inhalt wird also nie
+gelesen — und der Inhalt ist ein Osterei: cd1 enthält schwedischen Liedtext („Vi äro musikanter
+ifrån skaraborg"), cd2 einen schwedischen Witz. Amuze war ein schwedisches Studio. Für den Port
+irrelevant, aber es beantwortet die Frage, ob in den Dateien ein Format steckt: nein.
+
+Nichts am Port geändert außer dem korrigierten `api_596`-Kommentar.

@@ -1298,6 +1298,12 @@ FUN_8c02c3d0                      audio system init (sets up 16 streaming voices
 
 ### Container
 
+> **Superseded 2026-08-09** — see "PROVEN — `.FPB` is a verbatim AICA DSP register image" below.
+> The parser reads `version` and `count` as **bytes**, and `data offset` is really `offsets[0]` of a
+> `count`-long `u32` array. The values in this table are right for `count == 1`; the types are not.
+> `FUN_8c1215c4` is `acDspInstallProgram`, not `acDspLoadPrograms` (same body/tail split as its
+> neighbour, where CRC settles it in favour of the tail).
+
 Both share one header, and both end with an `ENDB` marker:
 
 | Offset | Type | `HHREV.FOB` | `HHREV.FPB` |
@@ -1364,8 +1370,13 @@ bytes 0–1 to release the slot.
 
 Ghidra renders the `bhs #0x30d8` path as falling out of its `switch` into `return pcVar5`, which
 reads as *"this command is silently ignored"*. **I drew exactly that conclusion, and a control
-group caught it**: `acDigiOpen` and `acDigiPlay` send command `0x9a`, which under that reading
-would also be ignored — yet the game demonstrably plays sound. `0x9a → 0x4264`, `0x9b → 0x42ac`.
+group caught it**: `acDigiOpen` and `acDigiPlay` send commands in the same `≥ 0x80` range, which
+under that reading would also be ignored — yet the game demonstrably plays sound.
+`0x9a → 0x4264`, `0x9b → 0x42ac`.
+
+*(Corrected 2026-08-09: this paragraph originally gave `acDigiOpen`/`acDigiPlay` the command byte
+`0x9a`. They send `0x90` and `0x93`; `0x9a` is `.FPB`'s. The control group holds, the number was
+wrong — full map in the section below.)*
 
 *Never conclude "unhandled" from a decompiled dispatcher without running a command known to work
 through the same path.*
@@ -1413,6 +1424,150 @@ Three things the inference did not have:
   the register values themselves are measured.
 
 Not implemented on this port (`sdk/impl/audio64.c` is a stub; there is no DSP reverb).
+
+### PROVEN — `.FPB` is a verbatim AICA DSP register image, and the whole host-command ABI (2026-08-09)
+
+The sibling format. `.FOB` was closed above by following its command byte into the ARM7; the same
+route closes `.FPB`, and doing it once for every command produces the complete SH-4 ↔ ARM7
+protocol table rather than a single entry.
+
+**Two corrections to the section above first.**
+
+1. The control-group sentence claimed `acDigiOpen`/`acDigiPlay` send `0x9a`. **They do not** —
+   `acDigiOpen` sends `0x90` and `acDigiPlay` sends `0x93`. The *argument* survives unchanged
+   (both are ≥ `0x80`, so the misreading of the dispatcher would have discarded them too, and the
+   game demonstrably plays sound), but the number was wrong. `0x9a` is `.FPB`'s command.
+2. "The command selects a mixer set by index" overstates it. `FUN_00003500` does take an index and
+   does bounds-check it against `count`, but **both of its callers hardcode `0`** (`0x42dc`, the
+   `0x9b` handler, and `0x650`, the driver's own boot). There is no index field in the host-command
+   packet. A multi-set `.FOB` is parseable but unreachable.
+
+**The dispatcher has two tables, and this is their exact geometry.** `FUN_00003048` computes
+`r0 = (cmd & 0xff) * 4`, then:
+
+| condition | table base | guard | commands covered |
+|-----------|-----------|-------|------------------|
+| `r0 < 0x200` | `0x30f4` | `r0 < 0x100` else return | `0x00`–`0x3f` (64 entries) |
+| `r0 ≥ 0x200` | `0x31f4` | `(r0 & 0x1ff) < 0xc0` else return | `0x80`–`0xaf` (48 entries) |
+
+The two tables are contiguous (`0x30f4 + 64*4 = 0x31f4`), which is why a decompiler that only
+recovers the first one reports the second as unreachable padding. Unhandled slots all branch to
+`0x32c4`, a bare `mov pc, lr`.
+
+**The complete command map.** Left half from the SH-4 side (scanning every `libaudio64` function
+for the `mov.w @(disp,PC)` that feeds the packet's command word), right half from the tables above:
+
+| cmd | SH-4 sender | ARM7 handler | | cmd | SH-4 sender | ARM7 handler |
+|-----|-------------|--------------|-|-----|-------------|--------------|
+| `0x80` | `acSystemInit` | `0x336c` | | `0x99` | `acDspSetQSoundAngle` | `0x42e8` |
+| `0x81` | `acSystemSetMasterVolume` | `0x34e4` | | `0x9a` | `acDspInstallProgram` (`.FPB`) | `0x4264` |
+| `0x82` | — | `0x34fc` | | `0x9b` | `acDspInstallOutputMixer` (`.FOB`) | `0x42ac` |
+| `0x83` | — | `0x3620` | | `0x9c` | `acDigiMultiPlay` | `0x3cd4` |
+| `0x84` | — | `0x36b4` | | `0x9d` | `acDigiMultiStop` | `0x3da0` |
+| `0x85` | — | `0x3874` | | `0x9e` | `acSystemRequestArmInterrupt` | `0x435c` |
+| `0x89` | — | `0x39f4` | | `0x9f` | — | `0x43a4` |
+| `0x8a` | `acSystemSetStereoOrMono` | `0x39f8` | | `0xa0`–`0xab` | `acMidi*` (12 functions) | **none** |
+| `0x8f` | — | `0x3a24` | | `0xac` | `acDigiSetSampleRate` | `0x3f94` |
+| `0x90` | `acDigiOpen` | `0x3a90` | | `0xad` | `acDigiPlayWithParameters` | `0x4024` |
+| `0x91` | `acDigiClose` | `0x3b1c` | | `0xae` | `acDigiSetFilterEnvelope` | `0x411c` |
+| `0x92` | `acDigiRequestEvent` | `0x3b4c` | | `0xaf` | `acDigiDolbySurround` | `0x4208` |
+| `0x93` | `acDigiPlay` | `0x3b8c` | | `0x30`,`0x31`,`0x32` | — | `0x33d0`,`0x3400`,`0x3478` |
+| `0x94` | `acDigiStop` | `0x3e24` | | `0x35`,`0x36` | — | `0x32c8`,`0x32f8` |
+| `0x95` | `acDspSetMixerChannel` | `0x3e78` | | `0x3e` | — | `0x3340` |
+| `0x96` | `acDigiSetVolume` | `0x3ee0` | | `0x86`–`0x88`, `0x8b`–`0x8e` | — | none |
+| `0x97` | `acDigiSetPan` | `0x3f24` | | | | |
+| `0x98` | `acDigiSetPitch` | `0x3f84` | | | | |
+
+Two things fall out of the table that are worth more than the table:
+
+**MIDI does not exist in this game, twice over.** The twelve `acMidi*` entry points send commands
+`0xa0`–`0xab`, and **every one of those slots in the shipped `AUDIO64.DRV` is the do-nothing
+default**. Independently, nothing in the game calls them: a full image scan (4-aligned `u32`
+literals plus decoded `bsr` displacements) finds three references total, at `0x8c12fa80`,
+`0x8c12fa88` and `0x8c12fae8` — all three inside the `am*` Audio Manager block, which is itself
+entirely dead (see the Audio Manager section below). So the sequencer path is absent on both sides
+of the link, which is the mechanical reason Headhunter's music is streamed ADPCM.
+
+**The six low commands `0x30`–`0x3e` have no sender in `libaudio64`.** A scan of the whole SH-4
+block for command constants below `0x80` finds none. Whatever drives them, it is not the host
+audio API; not traced.
+
+#### `.FPB` — command `0x9a` → `0x4264` → `FUN_000036b8`
+
+The `0x9a` handler is the mirror of `0x9b`: take `(addr, size)` from the packet, substitute the
+built-in bank at `0x237c` (size from `[0x2fdc]`) when `addr == 0`, stash the pair at `0xc200`, then
+
+```
+bl 0x47fc                 /* DSP off  */
+bl 0x3894                 /* clear    */
+bl 0x47c0                 /* DSP on   */
+r0 = 0; bl 0x36b8         /* install  */
+```
+
+`FUN_00003894` is not a parser — it is the **pre-clear**, and its five loops name the AICA memory
+map by themselves: one word per channel at `chan + 0x20` for all 64 channels (each channel's DSP
+send), then `0x803400` × `0x200` words (MPRO, the 128-step microprogram), `0x803000` × `0x80`
+(COEF), `0x803200` × `0x40` (MADRS), `0x804000` × `0x100` (TEMP).
+
+`FUN_000036b8` is the installer. Header validation, with the error code it returns:
+
+| check | on failure |
+|-------|-----------|
+| `magic == 'SFPB'` (constant at `0x37bc`) | `2` |
+| `u8 version == 1` at `+0x04` | `8` |
+| `u32 body_size` at `+0x08`; `[body_size - 4] == 'ENDB'` (constant at `0x37c0`) | `4` |
+| `index < u8 count` at `+0x0c` | `0x10` |
+
+So the header is not the flat five-`u32` shape the 2026-08-08 table guessed. `version` and `count`
+are **bytes**, and what that table called `data_offset` is `offsets[0]` of a `count`-long `u32`
+array at `+0x10`:
+
+```
++0x00  char  magic[4]      'SFPB'
++0x04  u8    version       == 1
++0x08  u32   body_size     'ENDB' sits at body_size - 4
++0x0c  u8    count
++0x10  u32   offsets[count]   byte offsets from the start of the file
+```
+
+Each entry is a 0x40-byte descriptor followed by the payload:
+
+```
++0x00  char  name[0x20]    source document, NUL-padded  ("newfx.FPD")
++0x20  u8    rbl           DSP delay ring-buffer size code
++0x22  u8    (unknown)     staged to ARM7 0xbf1c
++0x23  u8    flags         bits 4/5 set → skip the sound-RAM size check
++0x24  u8    coef_slot     staged to ARM7 0xbf1e
++0x40        payload
+```
+
+**The payload is a verbatim image of the AICA DSP register block.** The install copies
+`min(body_size, 0xC00)` bytes from `entry + 0x40` straight to AICA `0x803000` — that is
+`COEF` (`0x3000`, 0x200) + `MADRS` (`0x3200`, 0x100) + a 0x100 hole + `MPRO` (`0x3400`, 0x800),
+0xC00 bytes end to end. No decoding of any kind; the file *is* the register contents.
+
+`HHREV.FPB` confirms it byte for byte: `body_size = 0xC58`, entry at `0x14`, payload at `0x54`,
+`ENDB` at `0xC54` — payload length exactly `0xC54 - 0x54 = 0xC00`. The clamp and the file agree to
+the byte.
+
+`rbl` at `+0x20` indexes a size table at `0x37c4` (`0x3fff`, `0x7fff`, `0xffff`, `0x1ffff`), which
+is checked against the driver's free DSP RAM at `[0xc288]` unless `flags & 0x30`. It is then packed
+as `(aica_addr >> 11) & 0xfff | (rbl & 3) << 13` and, at the next driver tick, written to
+**`0x00802804`** — the AICA common register holding `RBP`/`RBL`, the DSP delay line's base and
+length. `HHREV.FPB` uses `rbl = 2` (64 KB) with `flags = 0x20`, i.e. it deliberately skips the RAM
+check; the vendor's `furutest2.FPD` bank uses `flags = 0` and does check.
+
+Both banks are installed once at driver boot (`0x648`/`0x650`, both with `addr == 0` → the built-in
+copies), then replaced by the game's pair during `FUN_8c02c3d0`. Still not implemented on this port.
+
+#### One more name correction
+
+`0x8c1215c4` is **`acDspInstallProgram`**, not `acDspLoadPrograms`. Its body asserts say
+`acDspLoadPrograms` and its cold tail says `acDspInstallProgram` — the same split as its neighbour
+`0x8c121672`, where Ghidra's CRC matcher settles it byte-exactly in favour of the **tail**
+(`acDspInstallOutputMixer` over the body's `acDspLoadOutputMixer`). Same wrapper shape, same
+compiler, adjacent addresses: the tail wins here too. Sega evidently renamed this pair
+`acDspLoad*` → `acDspInstall*` and updated only some of the assert strings.
 
 ### Audio init in SDK terms — 23 more `libaudio64` functions named (2026-08-08)
 

@@ -12466,3 +12466,164 @@ Wertebereichen erschlossen hatte. **Hypothese bestätigt.**
    Der letzte Satz ist Deutung der Pan-Kodierung; die Registerwerte selbst sind gemessen.
 
 Nicht implementiert (`sdk/impl/audio64.c` bleibt ein Stub).
+
+---
+
+## (148) `.FPB` BEWIESEN — ein wortwörtliches AICA-DSP-Registerabbild; dazu die komplette Host-Befehls-ABI, „kein MIDI" doppelt geschlossen und zwei Korrekturen an (147) (2026-08-09)
+
+Das Schwesterformat. (147) hat `.FOB` über seinen Befehlscode in den ARM7 verfolgt; derselbe Weg
+schließt `.FPB`. Ihn **einmal für jeden Befehl** zu gehen liefert statt eines Eintrags die ganze
+Tabelle.
+
+### Zwei Korrekturen an (147)
+
+1. **Falsche Zahl in der Kontrollgruppe.** (147) schrieb, `acDigiOpen`/`acDigiPlay` sendeten `0x9a`.
+   Sie senden `0x90` bzw. `0x93`. Das **Argument** bleibt gültig — beide liegen ≥ `0x80`, die
+   Fehllesart des Verteilers hätte auch sie verworfen, und das Spiel gibt hörbar Ton aus —, aber
+   die Zahl war falsch. `0x9a` ist `.FPB`s Befehl.
+2. **„Der Befehl wählt den Mischersatz per Index" ist zu stark.** `FUN_00003500` nimmt einen Index
+   und prüft ihn gegen `count`, aber **beide Aufrufer setzen ihn hart auf 0** (`0x42dc` = der
+   `0x9b`-Handler, `0x650` = der Treiber-Boot). Im Host-Befehlspaket gibt es kein Indexfeld. Eine
+   `.FOB` mit mehreren Sätzen ist parsebar, aber unerreichbar.
+
+### Die Geometrie der zwei Sprungtabellen, exakt
+
+`FUN_00003048` rechnet `r0 = (cmd & 0xff) * 4`, dann:
+
+| Bedingung | Tabellenbasis | Wächter | Befehle |
+|---|---|---|---|
+| `r0 < 0x200` | `0x30f4` | `r0 < 0x100`, sonst return | `0x00`–`0x3f` (64 Einträge) |
+| `r0 >= 0x200` | `0x31f4` | `(r0 & 0x1ff) < 0xc0`, sonst return | `0x80`–`0xaf` (48 Einträge) |
+
+Die Tabellen liegen **direkt hintereinander** (`0x30f4 + 64*4 = 0x31f4`) — genau deshalb liest ein
+Dekompilat, das nur die erste rekonstruiert, die zweite als unerreichbare Füllung. Unbelegte Slots
+zeigen alle auf `0x32c4`, ein nacktes `mov pc, lr`.
+
+### Die vollständige Befehlskarte
+
+Linke Hälfte SH-4-seitig (jede `libaudio64`-Funktion nach dem `mov.w @(disp,PC)` abgesucht, das
+das Befehlswort des Pakets füllt), rechte Hälfte aus den Tabellen:
+
+| Befehl | SH-4-Sender | ARM7-Handler |
+|---|---|---|
+| `0x80` | `acSystemInit` | `0x336c` |
+| `0x81` | `acSystemSetMasterVolume` | `0x34e4` |
+| `0x82`–`0x85`, `0x89`, `0x8f`, `0x9f` | — | `0x34fc`,`0x3620`,`0x36b4`,`0x3874`,`0x39f4`,`0x3a24`,`0x43a4` |
+| `0x8a` | `acSystemSetStereoOrMono` | `0x39f8` |
+| `0x90` | `acDigiOpen` | `0x3a90` |
+| `0x91` | `acDigiClose` | `0x3b1c` |
+| `0x92` | `acDigiRequestEvent` | `0x3b4c` |
+| `0x93` | `acDigiPlay` | `0x3b8c` |
+| `0x94` | `acDigiStop` | `0x3e24` |
+| `0x95` | `acDspSetMixerChannel` | `0x3e78` |
+| `0x96` | `acDigiSetVolume` | `0x3ee0` |
+| `0x97` | `acDigiSetPan` | `0x3f24` |
+| `0x98` | `acDigiSetPitch` | `0x3f84` |
+| `0x99` | `acDspSetQSoundAngle` | `0x42e8` |
+| `0x9a` | `acDspInstallProgram` (`.FPB`) | `0x4264` |
+| `0x9b` | `acDspInstallOutputMixer` (`.FOB`) | `0x42ac` |
+| `0x9c` | `acDigiMultiPlay` | `0x3cd4` |
+| `0x9d` | `acDigiMultiStop` | `0x3da0` |
+| `0x9e` | `acSystemRequestArmInterrupt` | `0x435c` |
+| `0xa0`–`0xab` | `acMidi*` (12 Funktionen) | **keiner** |
+| `0xac` | `acDigiSetSampleRate` | `0x3f94` |
+| `0xad` | `acDigiPlayWithParameters` | `0x4024` |
+| `0xae` | `acDigiSetFilterEnvelope` | `0x411c` |
+| `0xaf` | `acDigiDolbySurround` | `0x4208` |
+| `0x30`,`0x31`,`0x32`,`0x35`,`0x36`,`0x3e` | **kein Sender gefunden** | `0x33d0`,`0x3400`,`0x3478`,`0x32c8`,`0x32f8`,`0x3340` |
+| `0x86`–`0x88`, `0x8b`–`0x8e` | — | keiner |
+
+### Zwei Folgerungen, die mehr wert sind als die Tabelle
+
+**MIDI gibt es in diesem Spiel nicht — auf beiden Seiten der Verbindung nicht.** Die zwölf
+`acMidi*`-Einsprünge senden `0xa0`–`0xab`, und **jeder dieser Slots ist im ausgelieferten
+`AUDIO64.DRV` der Nichtstu-Standard**. Unabhängig davon ruft sie niemand: ein voller Bildscan
+(4-ausgerichtete `u32`-Literale plus dekodierte `bsr`-Verschiebungen) findet insgesamt drei
+Referenzen — `0x8c12fa80`, `0x8c12fa88`, `0x8c12fae8` —, alle drei **innerhalb des `am*`-Blocks**,
+der laut (145) selbst komplett tot ist. Das ist der mechanische Grund, warum Headhunters Musik
+gestreamtes ADPCM ist und kein Sequenzer-Material. Verschärft (145): die Middleware ist nicht nur
+unbenutzt, ihre einzige Ausgabestufe wäre gegen diesen Treiber ohnehin wirkungslos.
+
+**Die sechs niedrigen Befehle `0x30`–`0x3e` haben keinen Sender in `libaudio64`.** Ein Scan des
+ganzen SH-4-Blocks nach Befehlskonstanten unter `0x80` findet keine. Was sie treibt, ist nicht die
+Host-Audio-API; nicht verfolgt — als offene Frage notiert, nicht als Nebensache.
+
+### `.FPB`: Befehl `0x9a` → `0x4264` → `FUN_000036b8`
+
+Der `0x9a`-Handler spiegelt `0x9b`: `(addr, size)` aus dem Paket, bei `addr == 0` die eingebaute
+Bank bei `0x237c` (Größe aus `[0x2fdc]`), Paar nach `0xc200`, dann
+
+```
+bl 0x47fc                 /* DSP aus     */
+bl 0x3894                 /* löschen     */
+bl 0x47c0                 /* DSP an      */
+r0 = 0; bl 0x36b8         /* installieren*/
+```
+
+`FUN_00003894` ist **kein Parser**, sondern das Vorlöschen — und seine fünf Schleifen benennen die
+AICA-Speicherkarte von selbst: je ein Wort bei `Kanal + 0x20` für alle 64 Kanäle (deren
+DSP-Sendepegel), dann `0x803400` × `0x200` Worte (MPRO, das 128-Schritt-Mikroprogramm),
+`0x803000` × `0x80` (COEF), `0x803200` × `0x40` (MADRS), `0x804000` × `0x100` (TEMP).
+
+`FUN_000036b8` installiert. Kopfprüfung mit dem jeweils zurückgegebenen Fehlercode:
+
+| Prüfung | bei Fehlschlag |
+|---|---|
+| `magic == 'SFPB'` (Konstante `0x37bc`) | `2` |
+| `u8 version == 1` bei `+0x04` | `8` |
+| `u32 body_size` bei `+0x08`; `[body_size-4] == 'ENDB'` (Konstante `0x37c0`) | `4` |
+| `index < u8 count` bei `+0x0c` | `0x10` |
+
+**Der Kopf ist also nicht die flache Fünf-`u32`-Form aus (142).** `version` und `count` sind
+**Bytes**, und was dort „data offset" hieß, ist `offsets[0]` eines `count` langen `u32`-Feldes
+bei `+0x10`:
+
+```
++0x00  char  magic[4]      'SFPB'
++0x04  u8    version       == 1
++0x08  u32   body_size     'ENDB' bei body_size - 4
++0x0c  u8    count
++0x10  u32   offsets[count]   Byteversätze ab Dateianfang
+```
+
+Jeder Eintrag ist ein 0x40-Byte-Deskriptor mit anschließender Nutzlast:
+
+```
++0x00  char  name[0x20]    Quelldokument, NUL-aufgefüllt  ("newfx.FPD")
++0x20  u8    rbl           Größencode des DSP-Verzögerungsringpuffers
++0x22  u8    (unbekannt)   nach ARM7 0xbf1c
++0x23  u8    flags         Bit 4/5 gesetzt -> Klangspeicher-Größenprüfung überspringen
++0x24  u8    coef_slot     nach ARM7 0xbf1e
++0x40        Nutzlast
+```
+
+**Die Nutzlast ist ein wortwörtliches Abbild des AICA-DSP-Registerblocks.** Die Installation
+kopiert `min(body_size, 0xC00)` Bytes von `Eintrag + 0x40` direkt nach AICA `0x803000` — das ist
+`COEF` (`0x3000`, 0x200) + `MADRS` (`0x3200`, 0x100) + 0x100 Lücke + `MPRO` (`0x3400`, 0x800),
+zusammen genau 0xC00. Keinerlei Dekodierung; die Datei **ist** der Registerinhalt.
+
+`HHREV.FPB` bestätigt das byteweise: `body_size = 0xC58`, Eintrag bei `0x14`, Nutzlast bei `0x54`,
+`ENDB` bei `0xC54` — Nutzlastlänge exakt `0xC54 - 0x54 = 0xC00`. Klemmung und Datei stimmen aufs
+Byte überein.
+
+`rbl` bei `+0x20` indiziert eine Größentabelle bei `0x37c4` (`0x3fff`, `0x7fff`, `0xffff`,
+`0x1ffff`), die gegen den freien DSP-Speicher des Treibers (`[0xc288]`) geprüft wird, sofern nicht
+`flags & 0x30`. Danach wird `(aica_addr >> 11) & 0xfff | (rbl & 3) << 13` gepackt und beim nächsten
+Treibertakt nach **`0x00802804`** geschrieben — dem AICA-Gemeinschaftsregister mit `RBP`/`RBL`,
+Basis und Länge der DSP-Verzögerungsleitung. `HHREV.FPB` nutzt `rbl = 2` (64 KB) mit `flags = 0x20`,
+überspringt die RAM-Prüfung also absichtlich; die Herstellerbank `furutest2.FPD` hat `flags = 0`
+und prüft.
+
+Beide Bänke werden einmal beim Treiber-Boot installiert (`0x648`/`0x650`, beide mit `addr == 0`,
+also die eingebauten Kopien) und während `FUN_8c02c3d0` durch das Spielpaar ersetzt.
+
+### Namenskorrektur
+
+`0x8c1215c4` ist **`acDspInstallProgram`**, nicht `acDspLoadPrograms`. Der Rumpf behauptet
+`acDspLoadPrograms`, der kalte Schwanz `acDspInstallProgram` — dieselbe Spaltung wie beim Nachbarn
+`0x8c121672`, wo Ghidras CRC-Abgleich sie byte-exakt zugunsten des **Schwanzes** entscheidet
+(`acDspInstallOutputMixer` gegen den Rumpf-`acDspLoadOutputMixer`). Gleiche Hüllenform, gleicher
+Übersetzer, benachbarte Adressen: hier gewinnt der Schwanz ebenfalls. Sega hat das Paar offenbar
+von `acDspLoad*` auf `acDspInstall*` umbenannt und nur einen Teil der Assertionstexte nachgezogen.
+
+Nicht implementiert (`sdk/impl/audio64.c` bleibt ein Stub).

@@ -13268,3 +13268,85 @@ dafür müsste die Registrierungsfunktion gelesen werden, die virtuelle Keys auf
 abbildet.
 
 Nichts implementiert; alles Analyse.
+
+---
+
+## (155) Werkzeug-Audit mit Handfunden als Kontrollpunkten: zwei Filterfehler, und die Genauigkeit ist ein Drittel schlechter als die Vollständigkeit
+
+`reference_find_missing_functions` schreibt vor, **immer einen Handfund als Kontrollpunkt
+mitlaufen zu lassen** — die Regel entstand, weil beim Bau des Werkzeugs zwei Bitmasken denselben
+Fehler hatten und nur auffielen, weil eine von Hand gefundene Funktion in der eigenen Liste fehlte.
+(153) lieferte fünf frische Handfunde. Der Test war fällig.
+
+**Drei von fünf gefunden, zwei nicht** — `0x8c0531ac` und `0x8c053866`. Beide Ausfälle haben
+verschiedene Ursachen, beide sind echt.
+
+### Fehler 1: eine Funktion ohne Stackrahmen ist trotzdem eine Funktion
+
+Der Filter verlangte nach dem PR-Save eine von sechs Rahmenaufbau-Formen. `0x8c053866` beginnt
+
+```asm
+sts.l pr,@-r15
+mov   #2,r5
+```
+
+— PR sichern, Argument bauen, aufrufen. **Eine Funktion, die nur andere Funktionen aufruft, braucht
+gar keinen Rahmen.** `mov #imm,Rn` fehlte in der Liste, also fiel jede solche Funktion still durch.
+Behoben; die Zahlen steigen von **326/709 auf 328/720** (187 statt 186 Lücken). Kein großer Sprung,
+aber die Fehlerklasse war systematisch, nicht zufällig.
+
+### Fehler 2: der Rückwärtslauf kennt den Unterschied zwischen Code und Daten nicht
+
+Vor `0x8c053866` liegt ein **Literalpool**, und drei seiner Wörter sehen wie Register-Pushes aus:
+
+```
+0x8c053860 = 0x2fe6   -> maskiert zu  mov.l  r14,@-r15
+0x8c053862 = 0xfffb   -> maskiert zu  fmov.s fr15,@-r15
+0x8c053864 = 0xffcb   -> maskiert zu  fmov.s fr12,@-r15
+```
+
+Der Lauf hat kein Abbruchkriterium, läuft 6 Bytes in die Daten und meldet `0x8c053860`. Bei
+float-lastigem Code ist das strukturell, weil Float-Bitmuster genau die `0xFF?B`-Form treffen.
+
+**Gemildert, nicht gelöst — und die Messung sagt, warum das reicht.** Ich habe den Lauf gegen die
+**2991 Ghidra-bekannten Funktionen mit PR-Save** nachgespielt: das Kettenende liegt dort **kein
+einziges Mal** zu früh. Die Fehlerklasse ist belegt, aber selten. Der Lauf sammelt jetzt die ganze
+Kette und bevorzugt ein Glied, auf das Aufrufer tatsächlich zeigen; ohne Literalbeleg bleibt das alte
+Verhalten. Auf den 2991 Kontrollfällen sind beide identisch — **eine Härtung ohne messbare
+Korpuswirkung**, behalten, weil der belegte Fall sonst still eine Adresse im Literalpool ausgibt.
+
+**Zwei Alternativen wurden durch dieselbe Messung verworfen**, nicht durch Geschmack:
+
+| Auswahlregel | richtig von 2991 | zu früh |
+|---|---|---|
+| Kettenende (Ist-Verhalten) | 2012 (**67,3 %**) | 0 |
+| immer der PR-Save | 2012 (67,3 %) | 0 |
+| Literalfenster 8 / 16 / 24 B | 2008 / 2004 / 1998 (67,1 / 67,0 / **66,8 %**) | 4 / 11 / 24 |
+
+Das Literalfenster war meine eigene Idee und ist **schlechter** als das, was schon da war.
+
+### Der eigentliche Befund: die Notiz dokumentiert die falsche Grenze
+
+Bekannt und notiert war die **Vollständigkeits**grenze („326 ist eine Untergrenze, keine Zählung").
+Die Messung legt eine **Genauigkeits**grenze daneben, die nirgends stand:
+
+> **Nur 67,3 % der gemeldeten Adressen sind der echte Funktionsanfang.** Das übrige Drittel ist
+> **zu spät** — der Lauf hält beim PR-Save, weil davor gewöhnliche Arbeit steht statt Pushes.
+> 67,3 % aller Funktionen haben `sts.l pr` als erste Instruktion, der Rest verteilt sich bis +22.
+> `0x8c0531ac` macht zwei Global-Stores, bevor es PR sichert, und kommt 0x2c Bytes zu spät heraus.
+
+Für den Zweck ist das verkraftbar: Ghidra disassembliert von der übergebenen Adresse vorwärts, eine
+Adresse mitten in der Funktion holt also den Großteil des Rumpfs. Zu früh wäre schlimmer — dann
+entsteht Müll-Disassemblat aus einem Literalpool. **Aber die Ausgabe ist keine Liste von
+Funktionsanfängen.** Sie ist eine Liste von „hier oder kurz davor liegt nicht disassemblierter Code".
+Beides steht jetzt im Docstring des Werkzeugs.
+
+> **Merksatz: ein Werkzeug hat zwei Fehlerarten, und die Notiz zu einem Werkzeug beschreibt meistens
+> nur die, die beim Bau aufgefallen ist.** Vollständigkeit („was fehlt in der Liste") wurde gemessen
+> und dokumentiert. Genauigkeit („ist der Eintrag richtig") wurde nie gemessen, obwohl es dafür 2991
+> Kontrollfälle gratis im Repository gibt — Ghidras eigene Funktionsanfänge. Die Kalibrierung eines
+> Heuristik-Werkzeugs gegen den bekannten Teil des Korpus kostete hier zehn Minuten und korrigierte
+> eine Zahl um ein Drittel.
+
+Geändert: `tools/find_missing_functions.py` (Rahmenfilter, Kettenauswahl, Docstring). Keine
+Verhaltensänderung im Spiel.

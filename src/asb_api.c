@@ -8646,31 +8646,52 @@ static void api_300(asb_script_t *s)   /* [300] reset_ingame_ui_state (tentative
     (void)s;
 }
 
-static void api_301(asb_script_t *s)   /* [301] activate_waypoint_node(node_id) (tentative) — FUN_8c0265dc -> FUN_8c11b82c(id,1)/FUN_8c0835e8(id,1) */
+static void api_301(asb_script_t *s)   /* [301] unlock_database_document(doc_id) — FUN_8c0265dc -> FUN_8c11b82c(id,1)/FUN_8c0835e8(id,1) */
 {
-    /* DC: pops 1 int (node_id), forwards it (with a fixed `enable=1`) to
-     * 2 functions. `FUN_8c11b82c` maintains a doubly-linked-list-style
-     * "active/connected" bit per node (up to `0x3b`=59 nodes,
-     * `&DAT_8c15473e`, `0x14`-stride) via the confirmed generic bitfield
-     * array (`FUN_8c070f98`, fixed bank `0x87`) — walking backward/
-     * forward from `node_id` to relink the nearest active neighbours and
-     * recomputing an active-node count (`DAT_8c152634`) plus a "path
-     * dirty" flag (`DAT_8c152658 = 1`). `FUN_8c0835e8` sets a *second*
-     * bit-bank flag (`0xc1`) for the same `node_id`, then unconditionally
-     * (since `param_2=1` here) triggers the confirmed scene-transition-
-     * mode dispatcher at **mode 2** (`FUN_8c073870(2)`, the same mode
-     * family as `API[477]`'s special-interaction trio and the RedFight
-     * QTE), saving the prior transition state first. Reads as
-     * **"activate a numbered path/checkpoint waypoint, relinking the
-     * path and firing a transition"** — a plausible match for the
-     * already-documented `Race_Setup` checkpoint system (`todo.md`'s
-     * "Block 2 deep pass, batch 3"), though the node count (59) doesn't
-     * exactly match that system's per-race cap (16), so this may be a
-     * broader waypoint mechanism the racing checkpoints are one use of —
-     * not confirmed. `API[595]` below is the general enable/disable form.
-     * No return value. Ground-truthed via FUN_8c0265dc -> FUN_8c11b82c/
-     * FUN_8c0835e8 -> FUN_8c070f98/FUN_8c073870. Pop the value (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
+    /* CORRECTED 2026-08-10 — the "waypoint node" reading below was wrong,
+     * and it was wrong in a way this codebase had already flagged without
+     * placing: the old comment noted "the node count (59) doesn't exactly
+     * match that system's per-race cap (16)". 59 was not a near-miss
+     * against the race checkpoints. It is the size of the **in-game
+     * document database** table at `0x8c154720` (60 records, stride 20,
+     * `File_*.txt` + `DBF_*.txt`), already fully documented in
+     * docs/formats.md. `FUN_8c11b82c` writes *that* table, so this API
+     * means "the player has found document `doc_id`", not "waypoint N is
+     * active". See docs/formats.md's "The offset base is +0x1e" section.
+     *
+     * `FUN_8c11b82c` reaches the table via `&DAT_8c15473e` =
+     * `0x8c154720 + 0x1e`, which is **record 1's flags word** — so an
+     * argument `n` addresses **record `n+1`**, and the `< 0x3b` bound
+     * covers records 1..59. Flags: bit 0 = section separator (static),
+     * bit 1 = unlocked (mirrored to persistent bit-bank `0x87` via
+     * `FUN_8c070f98`), bit 2 = visible in the rendered list, bit 3 =
+     * selection cursor. The two loops are not neighbour relinking: they
+     * walk back to the enclosing section header (stop on bit 0, mark it
+     * `| 0xc`) and forward to the next one, setting bit 2 on already-
+     * unlocked siblings — i.e. a heading shows only once something under
+     * it is unlocked. `DAT_8c152634` is then the new document's **row
+     * position** in that list and `DAT_8c152658` the screen's dirty flag,
+     * which together scroll it into view.
+     *
+     * Evidence, three independent checks: (1) `API[595]`'s 58 call sites
+     * are all in `LEILA_OFFICE.ASB` with arguments 1,2,3…58 unbroken — a
+     * reveal-everything pass over the table; (2) this API's 8 sites match
+     * their levels — `LEILA_OFFICE` unlocks 32-35 = exactly one category
+     * group (`DBF_CaseNotes`/`Queen`/`Phoenix`/`Biotech`), `S27_HQ_3`
+     * unlocks 3 = `File_CodeLockInfo.txt` and is the only level in the
+     * corpus using the code-keypad APIs 473/474, the document's own text
+     * describing that very puzzle; (3) all four callers of
+     * `FUN_8c11b82c` are UI (these two APIs plus the two progression-tier
+     * advancers), none in AI or pathfinding.
+     *
+     * `FUN_8c0835e8` remains as previously traced: sets a second bit-bank
+     * flag (`0xc1`) for the same id, then fires the scene-transition-mode
+     * dispatcher at mode 2 (`FUN_8c073870(2)`) — presumably the "new
+     * document received" notification. `API[595]` is the general
+     * enable/disable form.
+     *
+     * No database screen exists on this port, so pop the value to keep
+     * the stack balanced. */
     asb_pop_int(s);
 }
 
@@ -15084,18 +15105,23 @@ static void api_594(asb_script_t *s)   /* [594] tick_title_screen — FUN_8c02a9
     (void)s;
 }
 
-static void api_595(asb_script_t *s)   /* [595] set_waypoint_node_active(node_id, active) (tentative) — FUN_8c02a944 -> FUN_8c11b82c */
+static void api_595(asb_script_t *s)   /* [595] set_database_document_unlocked(doc_id, unlocked) — FUN_8c02a944 -> FUN_8c11b82c */
 {
-    /* DC: pops 2 ints (active, node_id), forwards them to FUN_8c11b82c —
-     * the general enable/disable form of `API[301]`/
-     * `activate_waypoint_node` above (see its comment for the full
-     * doubly-linked waypoint-relinking ground truth); here `active` is a
-     * real popped value rather than a fixed `1`, so this can also
-     * *deactivate* a node (`active==0`, clears the confirmed generic-
-     * bitfield-array bit in bank `0x87` without the relink/count-update
-     * side effects). No return value. Ground-truthed via FUN_8c02a944 ->
-     * FUN_8c11b82c. Pop the 2 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+    /* CORRECTED 2026-08-10 alongside `API[301]` — see that comment for the
+     * full ground truth. This is the general set/clear form of the same
+     * document-unlock write: `unlocked` is a real popped value rather than
+     * a fixed `1`, so it can also re-lock a document (clears flag bit 1
+     * and the persistent bank-`0x87` bit, skipping the list-rebuild and
+     * row-position side effects).
+     *
+     * This API is what settled the correction. Its **58 call sites are
+     * every one of them in `LEILA_OFFICE.ASB`**, with arguments 1, 2, 3 …
+     * 58 in an unbroken run and `unlocked = 1` throughout — records 2..59,
+     * i.e. the entire document table bar record 0. A waypoint graph is not
+     * populated by 58 consecutive integer literals in a single script;
+     * a "reveal every entry" pass over a fixed 60-record table is.
+     *
+     * No database screen exists on this port, so pop both values. */
     asb_pop_int(s);
     asb_pop_int(s);
 }

@@ -12966,3 +12966,111 @@ gescriptete Punkt liegt dort, wo Boden ist, die Schätzung nicht.
 Jack. Das tauscht ein geometrisches Raten gegen einen gescripteten Anker — belegbar näher an der
 Handlung, aber keine Wiederherstellung der Originalposition. `S05_LAB` zeigt außerdem, wie weit das
 Verfahren ohne Anker noch danebenliegt (8000 Einheiten).
+
+---
+
+## (152) `API[301]`/`API[595]` sind keine Wegpunkte — sie schalten die Dokumentendatenbank frei; und die als „nicht per Literal findbar" notierten Konsumenten der Tabelle sind gefunden
+
+Ausgangspunkt war ein **Widerspruch innerhalb dieses Projekts**. Zwei Einträge beschreiben dieselbe
+Funktion `FUN_8c11b82c` unvereinbar:
+
+- Zeile 422/424 (Main-Menu-Analyse): baut „a doubly-linked visibility chain over a 59-entry item
+  table at `DAT_8c15473e`", persistiert unter Bank `0x87` → Extras-/Bonusgalerie, Inhalt
+  „concept art / bios / unlockable codes — **exact content unconfirmed**".
+- Zeile 468 (API-Sweep): `API[301]`/`API[595]` → dieselbe Funktion → „maintains a doubly-linked-list-
+  style active bit across up to 59 **path nodes**", `activate_waypoint_node`.
+
+Identische Mechanik, zwei Bedeutungen. Beide waren falsch.
+
+### Was die Tabelle ist
+
+`FUN_8c11b82c` schreibt die **Dokumentendatenbank** des Spiels — die 60-Record-Tabelle bei
+`0x8c154720`, Stride 20, `File_*.txt` + `DBF_*.txt`, die in `docs/formats.md` längst vollständig
+beschrieben ist. 53 Dokumente plus 6 Abschnittstrenner plus Record 0. 22 `File_*` (Story-Dokumente),
+31 `DBF_*` (Leilas Datenbank: Fallnotizen, Personen, Fraktionen, Waffen, Ausrüstung).
+
+Die Doku notierte: *„There is **no 4-aligned literal anywhere in the image pointing at
+`0x8c154720`**, so the consumer reaches it by offset from a neighbouring base."* Genau das ist jetzt
+konkret. Ein Scan nach **`0x8c15473e`** = `0x8c154720 + 0x1e` = **dem Flagwort von Record 1** findet
+**9 Literale in 5 Funktionen**, alle im Fenster `0x8c1199xx`–`0x8c11c4xx`: `FUN_8c11b972`,
+`FUN_8c11b9d6`, `FUN_8c11bba8`, `FUN_8c11c090` (der bereits dokumentierte Datenbankbildschirm),
+`FUN_8c11c4e8`. Die zwei Begleitglobals genauso: `DAT_8c152634` (7 Literale, 5 Funktionen),
+`DAT_8c152658` (6, 5) — überlappend, plus `FUN_8c11a6f2`, den Hauptmenü-Einstieg. **Nichts außerhalb
+dieses Fensters berührt die Tabelle.**
+
+Weil die Basis Record 1 statt Record 0 ist, ist jeder Zugriff **um eins gegen das `index`-Feld
+verschoben**: Argument `n` adressiert **Record `n+1`**. Die Schranke `< 0x3b` deckt damit Records
+1…59 ab; Record 0 liegt außerhalb.
+
+### Warum es die Dokumentfreischaltung ist, drei unabhängige Prüfungen
+
+1. **`API[595]` hat 58 Aufrufstellen, alle in `LEILA_OFFICE.ASB`, mit den Argumenten 1, 2, 3 … 58
+   lückenlos** und zweitem Argument `1`. Das ist ein „alles aufdecken"-Durchgang über Records 2…59.
+   Ein Wegpunktgraph wird nicht von 58 aufeinanderfolgenden Literalen in einem Skript gefüllt.
+2. **`API[301]`s 8 Stellen passen inhaltlich zu ihren Leveln:**
+
+   | Skript | Argument | Record | Dokument |
+   |---|---|---|---|
+   | `LEILA_OFFICE.ASB` | 32, 33, 34, 35 | 33–36 | `DBF_CaseNotes` / `Queen` / `Phoenix` / `Biotech` |
+   | `S27_HQ_3_AS.ASB` | 3 | 4 | **`File_CodeLockInfo.txt`** |
+   | `S27_HQ_3_AS.ASB` | 2 | 3 | `File_InterReport.txt` |
+   | `S37_39_MALL_MF_AS.ASB` | 13 | 14 | `File_Proj_Millenium.txt` |
+   | `S48_HQ_3_AS.ASB` | 5 | 6 | `File_Bombchase.txt` |
+
+   Die vier `LEILA_OFFICE`-Werte sind **genau eine Kategoriegruppe** (Records 33–36, begrenzt vom
+   Trenner bei 32). Und `S27_HQ_3` ist das **einzige Level im ganzen Korpus**, das die
+   Codeschloss-APIs `473`/`474` benutzt — genau dort wird `File_CodeLockInfo.txt` freigeschaltet,
+   dessen englischer Text mit *„Memo to all Wolfpack members: Weapons Store Security … the weapons
+   storage room on the roof is protected by a codelock mechanism"* beginnt. Inhalt, Skript und Rätsel
+   sagen dasselbe.
+3. **Alle vier Aufrufer von `FUN_8c11b82c` sind UI**: die beiden APIs plus `FUN_8c11aeda` und
+   `FUN_8c11b1bc`, die zwei bereits dokumentierten Fortschritts-Tier-Advancer. Keiner in der
+   Gegner-KI oder Wegfindung.
+
+Damit ist auch Zeile 422s offener Punkt geschlossen: der „Galerie"-Inhalt ist **bestätigt** — es ist
+die Dokumentendatenbank, und die dort notierten freigeschalteten IDs `0x18`–`0x3a` (24–58) sind
+genau die `DBF_`-Einträge.
+
+### Die Flagbits, und was die zwei Schleifen wirklich tun
+
+| Bit | gesetzt durch | Bedeutung |
+|---|---|---|
+| 0 | statisch im ROM-Abbild | Abschnittstrenner (die 6 Records mit NULL-Namen) |
+| 1 | `\| 0xe`, gelöscht per `& 0xfffd` | **freigeschaltet**; gespiegelt in Bank `0x87` per `FUN_8c070f98(0x87, n, 0/1)` |
+| 2 | `\| 0xe`, `\| 4`, `\| 0xc`; bei jedem Eintritt per `& 0xfffb` gelöscht | **in der gezeichneten Liste sichtbar** |
+| 3 | `\| 0xe` auf dem Dokument, `\| 0xc` auf seiner Überschrift | Auswahlcursor |
+
+Die zwei Schleifen sind **kein Neuverknüpfen von Nachbarn**. Sie laufen rückwärts **bis zur
+umgebenden Abschnittsüberschrift** (Abbruch auf Bit 0, diese wird `| 0xc` markiert) und vorwärts bis
+zur nächsten, und setzen Bit 2 auf jedem schon freigeschalteten Geschwister. Also: eine Überschrift
+erscheint erst, wenn darunter etwas freigeschaltet ist. `DAT_8c152634` ist danach die Anzahl der
+Records *oberhalb* mit `(flags & 5) != 0`, also die **Zeilenposition** des neuen Dokuments, und
+`DAT_8c152658` das Dirty-Flag des Bildschirms. Zusammen mit Bit 3 scrollt das den neuen Fund in den
+Blick.
+
+### Alle 53 Dokumente liegen auf der Disc
+
+`HIGHPOLY.AHF` enthält `HEADHUNTER\LOCALE\<SPRACHE>\<name>.TXT` für **jeden** der 53 Namen, in
+**genau 5 Sprachen** (Englisch, Deutsch, Französisch, Spanisch, Italienisch) — 430 `.TXT`-Einträge
+allein in diesem Archiv, 53/53 vorhanden, keiner fehlt. Das Hintergrundmodell des Bildschirms liegt
+daneben als `HEADHUNTER\OBJECT\VRMENU\LEILA_DATA_FILE_BG.AOB`. Die Kette ist damit von Ende zu Ende
+geschlossen: ROM-Tabelle → Skriptfreischaltung → lokalisierter Text → Hintergrund-Asset.
+
+> **Merksatz: eine Zahl, die nicht passt, ist ein Hinweis — kein Restfehler.** Zeile 468 hat den
+> Widerspruch selbst notiert (*„the node cap (59) doesn't exactly match that system's per-race limit
+> (16), so flagged tentative"*) und ihn als Ungenauigkeit der eigenen Zuordnung abgelegt. Die 59 war
+> aber nicht ein Beinahe-Treffer gegen das Rennsystem, sondern ein exakter Treffer gegen eine ganz
+> andere, im selben Repository schon vollständig dokumentierte Tabelle. Verwandt mit dem Merksatz aus
+> (CANI): eine Zahl, die zu zwei Hypothesen passt, entscheidet nichts — hier passte sie zu *einer*,
+> nur nicht zu der, die geprüft wurde.
+
+> **Merksatz zur Suchtechnik: nach `Basis + Feldoffset` scannen, nicht nur nach `Basis`.** Ein
+> Compiler legt die Adresse ab, die der Code tatsächlich braucht. Greift die Funktion auf ein Feld
+> in der Mitte des ersten Records zu, steht im Literalpool nie die Tabellenbasis. Dieselbe Blindheit
+> wie beim `.SEQ`-Ticker — und in beiden Fällen stand der Verdacht schon in der Doku, ohne dass der
+> Scan angepasst wurde.
+
+Nicht implementiert — dieser Port hat keinen Datenbankbildschirm. Es fehlt aber nichts, um einen zu
+bauen: Tabelle, Freischaltlogik, Texte in fünf Sprachen, Rich-Text-Renderer (`{...}`-Farben, `{P}`
+Seitenumbruch, `{R}` Zeilenumbruch) und Hintergrundmodell sind alle belegt. Codeseitig geändert:
+`src/asb_api.c`s Labels für `API[301]`/`API[595]` und ihre Kommentare.

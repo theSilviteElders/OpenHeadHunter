@@ -485,6 +485,18 @@ static void parse_tagstream(aob_model_t *model,
                 /* Strip null terminator if present */
                 for (size_t i = 0; i < copy; i++)
                     if (cur_obj->name[i] == '\0') { cur_obj->name[i] = '\0'; break; }
+
+                /* Mirror the name onto the scene-graph node this object owns.
+                 * `aob_node_t` has always had a `name` field and the exporter
+                 * has always written it, but nothing ever filled it, so every
+                 * node came out unnamed -- which made it impossible to ask
+                 * "where is Wp_Mp5_P?" from a --export-split dump.  The
+                 * association is not a guess: OBJS opens exactly one node and
+                 * sets node_cur, the NAME that follows names that object, and
+                 * the 3DTM that follows fills the same node's matrix.  Only
+                 * fill it once, so a nested NAME cannot rename an outer node. */
+                if (node_cur >= 0 && model->nodes[node_cur].name[0] == '\0')
+                    memcpy(model->nodes[node_cur].name, cur_obj->name, AOB_NAME_LEN);
             }
             pos += 6 + n;
 

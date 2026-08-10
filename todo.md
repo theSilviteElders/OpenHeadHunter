@@ -13588,3 +13588,61 @@ deshalb richtig.
 
 Geändert: `sdk/external/aob_viewer/aob_parser.c`. Der Hauptport (`src/aob_loader.c`) ist **nicht**
 angepasst — dort gibt es kein Namensfeld am Knoten, und ohne einen Verbraucher wäre das Zusatzballast.
+
+---
+
+## (159) Die `_P`-Marker sind Partikel-Emitter — die Antwort stand schon im Projekt, die Brücke fehlte
+
+(158) ließ eine Frage offen: **was nützt dem Spiel ein Marker ohne eigene Matrix?** Die Antwort ist
+vollständig, und sie war zu drei Vierteln schon da.
+
+### Der Ladepfad (neu)
+
+Bei `0x8c1017f8`ff steht eine feste Auflösekette. Für jeden Namen aus (157)s Liste wird **einmal beim
+Laden** ein Index in einen Cache bei `0x8c2e1f5c` geschrieben (Offsets 36, 40, 44, …), nicht pro Frame
+gesucht:
+
+```asm
+r8 = 0x8c2e1f5c + 36 ; r5 = "Wp_Mp5_Flame"   ; r0 = FUN_8c0ca38c(model, name) ; *r8 = r0
+r8 = 0x8c2e1f5c + 40 ; r5 = "Wp_Mp5_P"       ; r0 = FUN_8c0ca314(model, name) ; *r8 = r0
+r8 = 0x8c2e1f5c + 44 ; r5 = "Wp_Mp5_Shell_P" ; r0 = FUN_8c0ca314(model, name) ; *r8 = r0
+```
+
+**Zwei verschiedene Sucher, und die Zuordnung steht fest im Code:**
+
+| Funktion | durchsucht | Namensfeld | benutzt für |
+|---|---|---|---|
+| `FUN_8c0ca38c` | Objektliste, Zählung `*(model+4)+6`, Zeigerarray `*(model+4)+8`, **Typbyte** am Element | Typ `0` → `+0x90`, Typ `3` → `+0x134` | Geometrie (`Wp_Mp5`, `_Flame`) |
+| `FUN_8c0ca314` | **nur** die `0xa4`-Stride-Liste bei `model+0x188`, Zählung `*(model+4)+0x28` | `entry[0x9c]->[0x134]` | die Marker (`_P`, `_Shell_P`) |
+
+Beide liefern einen **Index** oder `-1`. Der Compiler weiß also schon, welcher Name welche Art ist —
+die Unterscheidung ist nicht zur Laufzeit erraten.
+
+### Und damit ist es beantwortet — von einem Eintrag, der seit 2026-07-31 existiert
+
+Die `0xa4`-Stride-Tabelle bei `obj+0x188` mit Namen unter `entry[0x9c]->[0x134]` ist **genau** die
+Tabelle, die `API[408]`/`API[409]` (`start_named_subobject`/`stop_named_subobject`) benutzen — und die
+sind vollständig ground-truthed: **alle 57 Namen, die der Korpus dorthin übergibt, sind
+Partikel-/FX-Emitter** (`PS_Smoke`, `PS_Sparks`, `PS_Glass_Break_1`, `DSO_Barrel_Fire_01`, …), keine
+einzige Zeichenanimation. Beide APIs waren früher als „play/stop_named_animation_clip" fehlbenannt.
+
+**Die `_P`-Marker sind Einträge dieser Emitter-Tabelle.** Das schließt (158)s Frage: sie brauchen im
+statischen AOB keine eigene Matrix, weil ihre Position aus der **Emitter-Struktur zur Laufzeit** kommt
+(Startflag `+0x14`, Zähler `+0x60` aus `descriptor[0x88]`, gesetzt von `FUN_8c0cace2`). Die zwei
+Ausnahmen aus (158), `Wp_BlackGuardian_P` und `Wp_Mp5_Shell_P`, sind genau die, die **zusätzlich** ein
+eigenes `OBJS` haben und daher auch als Szenengraph-Knoten auftauchen.
+
+> **Was hier tatsächlich neu ist, ist schmal, und das ist der Punkt.** Der Ladepfad und die
+> Zwei-Sucher-Aufteilung waren nicht dokumentiert. Die Bedeutung war es — nur an einer anderen Stelle,
+> unter einem anderen Namen (`API[408]`, „sub-object table"), beschrieben aus der **Skript**seite
+> heraus mit `PS_*`/`DSO_*`-Namen. Dass Jacks Modell dieselbe Tabelle mit `Wp_*_P`-Markern füllt,
+> stand nirgends. Die Frage war also nie „was ist das", sondern „**ist das dasselbe wie jenes**" — und
+> die verbindende Größe war ein Strukturoffset (`0xa4` + `+0x9c` + `+0x134`), kein Name.
+
+> **Merksatz: zwei Befunde über dasselbe Feldlayout sind ein Befund.** Dieses Projekt hat für die
+> Emitter-Tabelle einen Eintrag von der Skriptseite und jetzt einen vom Modellnamensraum. Beide nennen
+> `0xa4`/`+0x9c`/`+0x134`, keiner nannte den anderen. Beim Notieren einer Struktur lohnt der
+> Rückwärtsblick: **wer nennt diese Offsets schon?**
+
+Nichts implementiert — der Port hat kein Subobjekt-/Emittersystem, wie `api_408`s Kommentar
+ausdrücklich festhält.

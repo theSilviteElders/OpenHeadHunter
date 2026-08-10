@@ -13441,3 +13441,97 @@ schwedisch. Passt zu `DISC/DISK1.ID`, das einen schwedischen Kinderreim enthält
 Headhunter beim schwedischen Studio Amuze entstand.
 
 Neu: `tools/name_code_gaps.py`. Nichts implementiert.
+
+---
+
+## (157) Jacks vollständige Oberflächen-Namensliste aus dem ROM — und das `_P`-Suffix sind Knoten ohne Geometrie
+
+Der Lückenscanner aus (156) zeigte bei `0x8c100c68..0x8c101f9c` (4916 B) 45 Strings, die den
+Namensraum von Jacks Modell aufspannen. Der Port kannte diese Liste nicht — er rät sie über das
+Präfix `Wp_`/`WP_`, und eine frühere Runde hat schon einmal eine unvollständige Ausblendliste
+korrigiert. Hier ist sie vollständig.
+
+### Vier Körpervarianten, je in eigener Datei
+
+| Datei | Körper-Objekt |
+|---|---|
+| `JACK.AOB` | `Normal_Body` |
+| `JACKACTIONOUTFIT.AOB` | `Action_Body` |
+| `JACKHALFACTION.AOB` | `HalfAction_Body` |
+| `JACK_WET.AOB` | `Wet_Body` + `Wet_Raindrops_Head`/`_Shoulder_Left`/`_Shoulder_Right` |
+| `ANGELA.AOB` | `Body_Angela` |
+
+> **Selbstkorrektur, gleiche Sitzung.** Mein erster Test war ein Byte-Substring-Test über die
+> Archive, und der meldete `Action_Body` **auch** in `JACKHALFACTION.AOB` — also scheinbar zwei
+> Körper in einer Datei. Falsch: `Action_Body` ist ein Teilstring von `HalfAction_Body`. Der Parser-
+> Export zeigt genau ein Körperobjekt pro Datei. **Ein Substring-Treffer ist kein Namenstreffer**,
+> wenn die Namen einander enthalten können — und in einem Namensraum mit gemeinsamen Wortstämmen
+> können sie das fast immer.
+
+### Das Suffixsystem der Waffen
+
+Sieben Waffen, jede mit einem festen Satz Zusatzobjekte:
+
+```
+Wp_BlackGuardian    _Flame  _P  _Shell_P  _Upgrade
+Wp_NeuroStunner     _Flame  _P            + WP_NeuroCharge_01/02/03
+Wp_Mp5              _Flame  _P  _Shell_P
+Wp_Spas             _Flame  _P  _Shell_P  _Second
+Wp_MissileLauncher  _Flame  _P
+Wp_Gun              _Flame  _P  _Shell_P
+Wp_Grenade / Wp_Mine  (kein Zubehör)
+```
+
+**`_Flame` trägt Geometrie, `_P` und `_Shell_P` nicht.** Aus dem `--export-split`-Manifest von
+`JACKHALFACTION.AOB`: `Wp_Mp5` 239 Vertices / 2 Oberflächen, `Wp_Mp5_Flame` 29 / 2,
+`Wp_MissileLauncher_Flame` 124 / 3 — aber **jedes** `_P` und `_Shell_P` hat `vert_count = 0` und
+**null** Oberflächen. Dasselbe gilt für alle sechs `All_Water_Splash_Left/Right/Left_Low/Right_Low/
+Neck/Stomach`.
+
+**Gedeutet, nicht belegt**: dass diese leeren Einträge **benannte Anker** sind, deren Nutzen allein
+in ihrer Transformation liegt — Mündungsposition, Hülsenauswurfpunkt, Wasserspritzer-Ansatz. Dafür
+sprechen die Namen und die Parallele zu `.ASW`s `HPS_`-Helferpunkten („benannte orientierte Anker",
+im Code vollständig implementiert). **Nicht** dafür gelesen habe ich den Code, der sie benutzt, und
+der Beleg über die Matrix fehlt aus einem technischen Grund: `aob_viewer --export-split` schreibt
+`nodes[].local_matrix`, lässt aber `nodes[].name` bei **allen 56** Knoten leer — die Namen hängen am
+`objects`-Array. Name → Knotenmatrix ist über den Export also gar nicht verknüpfbar. Das ist eine
+kleine, konkrete Lücke im Exporter, falls dieser Faden aufgenommen wird.
+
+### Und wieder eine unabhängige Bestätigung von (154)
+
+Die Waffennamen im Modell decken sich mit der Lizenzstufen-Progression: `Wp_Gun` (Stufe C, Handgun),
+`Wp_Spas` (B, Shotgun), `Wp_Mp5` (A, SubMachineGun), `Wp_MissileLauncher` (AA). `Wp_BlackGuardian`
+ist Jacks Hauptwaffe und entspricht dem bereits katalogisierten Item `h_blackguardian`, das Stufe C
+gewährt. Dritte unabhängige Quelle für dieselbe Tabelle, nach den Dossiers und der Sprungtabelle.
+
+### Ein vermuteter Portdefekt, der keiner ist
+
+Ich hatte erwartet, hier einen Fehler zu finden: der Port blendet nur `Wp_`/`WP_` aus, nicht aber
+`Wet_Raindrops_*` oder `All_Water_Splash_*`, die genauso bedingt aussehen — also müsste er Jack
+permanent mit Wasserspritzern zeichnen. **Stimmt nicht.** Die Wasser-Knoten haben keine Geometrie;
+es gibt nichts auszublenden. `Wet_Raindrops_*` liegt außerdem ausschließlich in `JACK_WET.AOB`, das
+der Port gar nicht lädt. Kein Defekt, keine Änderung.
+
+### Negativergebnis, damit es niemand wiederholt: virtuelle Input-ID → Taste
+
+(156) ließ offen, welche physische Taste hinter den IDs `40`/`15`/`27`/`28`/`30` steckt. **Vier
+Sonden, alle negativ:**
+
+| Sonde | Ergebnis |
+|---|---|
+| `FUN_8c091640` (Per-Knoten-Refresh) auf Paarung lesen | liefert nur die **physischen** Codes (Knoten `+0`), nicht die Zuordnung; virtuelle ID liegt bei `+4` |
+| Erzeuger über den Registry-Kopf `0x8c20cd44` suchen | **74** Funktionen referenzieren ihn, überwiegend Nutzer; kein Erzeuger erkennbar |
+| `FUN_8c04da98` (aus dem Leer-Zweig des Iterators) | ist der **„Controller neu verbinden"-Warteschirm**, nicht die Registrierung |
+| Registrar über `jsr` mit Immediates `(0x64..0x6b, 40)` in 24 B davor | **0 Kandidaten** |
+
+Nebenbefund der ersten Sonde, und er wiederholt den Merksatz aus (149): `FUN_8c091640` prüft per
+`cmp/eq #imm` nur die Codes `0x64`–`0x6b` und `0x78`/`0x79`. Die in der Doku genannten D-Pad-Codes
+`0x8c`–`0x8f` **können dort nicht auftauchen** — `cmp/eq #imm` ist wie `mov #imm` 8-bit
+vorzeichenerweitert. Wer die Codeliste aus dieser Funktion abliest, erhält systematisch nur die
+Hälfte.
+
+Plausibelste Erklärung für die vier Fehlschläge: die virtuellen IDs werden nicht aus einer zentralen
+(Code, ID)-Tabelle registriert, sondern von jeder nutzenden Stelle selbst — bei 74 Referenzen auf den
+Registry-Kopf und einem Großteil davon ohne Ghidra-Abdeckung ist das kein Nebenbei-Ziel mehr.
+
+Nichts implementiert.

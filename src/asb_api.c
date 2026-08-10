@@ -1022,18 +1022,51 @@ static int     g_collision_tree_loaded = 0;
  * repair, not a recovery of the original start position. */
 #define ASB_FLOOR_NORMAL_MIN 0.7f   /* cos of the max slope still called "floor" */
 
+/* Set once per level by api_014 the first time a script spawns an actor at
+ * real world coordinates, and used as the search centre below instead of the
+ * geometric estimate.
+ *
+ * Why this is better than the centroid guess, and why it is still a guess:
+ * a corpus scan of all 337 `API[14]`/spawn_object call sites (2026-08-10)
+ * found 78 that pass non-zero literal coordinates -- 48 of them resolvable to
+ * concrete XYZ, spread over 13 levels, almost all in the first two dozen
+ * instructions of a `<LEVEL>_AS.ASB` logic script. Those are the actors the
+ * level's own opening beat places, so they sit *where the action starts*.
+ * ANGELA_F1_AS.ASB spawns at (25240, 664, 57354) and (25568, 661, 57680),
+ * which independently matches that level's median-object position (X~26000,
+ * Z~57600) measured earlier from its `.ASW` -- two unrelated sources agreeing.
+ *
+ * It is still not Jack's recorded start position: no scripted call places the
+ * *player*, which six separate probes have now established (see todo.md
+ * (151)). This trades a geometric guess for a scripted anchor, nothing more. */
+static float g_asb_scripted_anchor[3];
+static int   g_asb_scripted_anchor_valid = 0;
+/* 0 while the player still sits wherever the estimate/spawn left him, so a
+ * scripted anchor is allowed to overrule it exactly once. */
+static int   g_asb_player_anchored = 0;
+
 static void asb_place_player_on_floor(void)
 {
     if (!g_collision_tree_loaded || g_collision_tree.poly_count <= 0) return;
     GameObject *player = asb_resolve_obj(g_asb_player_slot);
     if (!player) return;
 
-    /* Already standing on something? Then leave it alone. The ray starts far
-       above and ends far below so it works regardless of the estimate's Y. */
-    float a[3] = { player->pos[0], player->pos[1] + 20000.0f, player->pos[2] };
-    float b[3] = { player->pos[0], player->pos[1] - 20000.0f, player->pos[2] };
-    ActHit hit;
-    if (act_query_segment(&g_collision_tree, a, b, &hit)) return;
+    /* Search around the scripted anchor when there is one; otherwise around
+       wherever the player currently is (the old behaviour). */
+    float cx = g_asb_scripted_anchor_valid ? g_asb_scripted_anchor[0] : player->pos[0];
+    float cz = g_asb_scripted_anchor_valid ? g_asb_scripted_anchor[2] : player->pos[2];
+
+    /* Already standing on something? Then leave it alone -- unless a scripted
+       anchor has arrived that the player has not been moved to yet, in which
+       case the floor he is on is the one the *estimate* found, not the one the
+       level's own script points at. The ray starts far above and ends far
+       below so it works regardless of the estimate's Y. */
+    if (!(g_asb_scripted_anchor_valid && !g_asb_player_anchored)) {
+        float a[3] = { player->pos[0], player->pos[1] + 20000.0f, player->pos[2] };
+        float b[3] = { player->pos[0], player->pos[1] - 20000.0f, player->pos[2] };
+        ActHit hit;
+        if (act_query_segment(&g_collision_tree, a, b, &hit)) return;
+    }
 
     int    best = -1;
     float  best_d2 = 0.0f, best_c[3] = { 0, 0, 0 };
@@ -1053,7 +1086,7 @@ static void asb_place_player_on_floor(void)
         if (n < 3) continue;
         c[0] /= (float)n; c[1] /= (float)n; c[2] /= (float)n;
 
-        float dx = c[0] - player->pos[0], dz = c[2] - player->pos[2];
+        float dx = c[0] - cx, dz = c[2] - cz;
         float d2 = dx*dx + dz*dz;
         if (best < 0 || d2 < best_d2) {
             best = i; best_d2 = d2;
@@ -1067,10 +1100,12 @@ static void asb_place_player_on_floor(void)
         return;
     }
 
-    fprintf(stderr, "[asb] place_player_on_floor: estimate (%.0f, %.0f, %.0f) had no floor "
-                    "beneath it; moved %.0f units to poly %d at (%.0f, %.0f, %.0f)\n",
-            player->pos[0], player->pos[1], player->pos[2],
-            sqrtf(best_d2), best, best_c[0], best_c[1], best_c[2]);
+    fprintf(stderr, "[asb] place_player_on_floor: %s (%.0f, %.0f, %.0f) -> poly %d at "
+                    "(%.0f, %.0f, %.0f), %.0f units away\n",
+            g_asb_scripted_anchor_valid ? "scripted anchor" : "estimate",
+            cx, player->pos[1], cz,
+            best, best_c[0], best_c[1], best_c[2], sqrtf(best_d2));
+    if (g_asb_scripted_anchor_valid) g_asb_player_anchored = 1;
 
     /* Land slightly above the polygon and let the per-frame ground snap in
        object.c settle the exact height -- it already handles slopes and the
@@ -1720,6 +1755,27 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z
         obj->anim_playing = 0;
         obj->anim_time    = 0.0f;
     }
+
+    /* First actor this level places at real world coordinates becomes the
+     * player-placement anchor (see g_asb_scripted_anchor above for why, and
+     * for what it does and does not prove). The 1.0 threshold rejects the
+     * `(0,0,0)` of the 259 call sites that spawn at the origin -- the player
+     * idiom among them -- without needing an exact float compare. */
+    if (!g_asb_scripted_anchor_valid &&
+        (fabsf(x) > 1.0f || fabsf(y) > 1.0f || fabsf(z) > 1.0f)) {
+        g_asb_scripted_anchor[0] = x;
+        g_asb_scripted_anchor[1] = y;
+        g_asb_scripted_anchor[2] = z;
+        g_asb_scripted_anchor_valid = 1;
+        fprintf(stderr, "[asb] spawn_object: scripted anchor set to (%.0f, %.0f, %.0f)\n",
+                x, y, z);
+        /* The collision tree is loaded by the director script *before* the
+         * `_AS` logic script runs, so api_218's placement pass has already
+         * been and gone by the time this fires. Re-run it now that there is
+         * something better than the estimate to aim at. */
+        asb_place_player_on_floor();
+    }
+
     asb_push_int(s, mgr->count - 1);
 }
 

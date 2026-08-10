@@ -12882,3 +12882,87 @@ Für `src/object.c` ist die Vorzeichen- und Einheitenfrage relevant (siehe
 `project_object_rotation_rom_fix`), aber die ASB-Ebene übergibt gar keine Winkel — der
 10-Parameter-Aufruf ist die interne Form, `API[14]` hat weniger. Nicht überinterpretieren, bevor
 ein Aufrufer mit echten Winkeln gefunden ist.
+
+---
+
+## (151) „Jeder Spawn im Korpus ist (0,0,0)" ist widerlegt — 78 Aufrufstellen mit echten Weltkoordinaten; sechste negative Sonde; gescripteter Anker implementiert und verifiziert (2026-08-10)
+
+(150) hat den Spawnpfad geschlossen: die Argumente von `spawn_object` landen unmittelbar in der
+Objektmatrix, es gibt keinen versteckten Positionierungsschritt. Damit stand die Frage, ob Jack
+wirklich am Ursprung bleibt. Die Untersuchung stützte sich dabei auf einen Satz, der so nicht
+stimmt.
+
+### Die widerlegte Behauptung
+
+Die Startpositions-Notiz eröffnete mit: *„**every** script in the corpus spawns the player with a
+literal `(0,0,0)` and never repositions him — 154 call sites, all one idiom."*
+
+Ein Korpus-Scan über alle 81 cd1-Archive und 297 `.ASB`-Dateien zählt **337** `API[14]`-Aufrufe in
+**77** verschiedenen Argumentmustern. 259 spawnen bei `(0,0,0)` — darunter die ~150 des
+Spieler-Idioms, für die der Satz richtig war. **78 tun es nicht**, und 48 davon lassen sich zu
+konkreten XYZ auflösen, verteilt über **13 Level**:
+
+```
+ANGELA_F1_AS.ASB       @130  ( 25240,  664,  57354)   @144  ( 25568,  661,  57680)
+LEILA_OFFICE_AS.ASB    @15   ( 18820, -255, -42115)   … 4 Stellen
+S22_GS_AS.ASB          @466  ( 24946.5,  0,  17732.8)
+S27_HQ_1_AS.ASB        @15   (-11100,  209,   -780)   … 4 Stellen
+S27_HQ_2_AS.ASB        @12   (-11633,  600,   -292)   … 8 Stellen
+S27_HQ_3.ASB           @1056 ( -9806, 1152,    -56)   … 11 Stellen
+S37_39_MALL_SF_AS.ASB  @12   (  2152.9, 1566.3, 21061.8) … 4 Stellen
+S41_46_BANK_AS.ASB     @43   ( -3346,  925,   1461)   … 3 Stellen
+S48_HQ_2_AS.ASB        @15   (-13869,   95,   -605)   … 3 Stellen
+(dazu S28_30_HQ_4, S37_39_MALL_GAR, SXX_MALL_SEWER)
+```
+
+Fast alle liegen in den **ersten zwei Dutzend Instruktionen eines `<LEVEL>_AS.ASB`-Logikskripts** —
+also in der Eröffnung, in der ein Level seine Akteure setzt. `ANGELA_F1`s Paar `(25240, 664, 57354)`
+/ `(25568, 661, 57680)` deckt sich mit der früher aus dem `.ASW` gemessenen Median-Objektposition
+(X≈26000, Z≈57600): **zwei unabhängige Quellen, die dasselbe sagen.**
+
+> **Merksatz: eine Aussage über ein Idiom ist keine Aussage über den Korpus.** „Alle 154 Stellen
+> übergeben (0,0,0)" war über das *possess*-Idiom richtig und wurde als Aussage über *alle* Spawns
+> formuliert. Der Unterschied kostete den Zugang zu 78 Stellen mit echten Koordinaten — genau der
+> Datensatz, den die Untersuchung suchte. **Wenn man ein Muster zählt, muss die Zahl das Muster
+> nennen, nicht die Grundmenge.** Verwandt: `project_sweep_coverage_gap` („ein Werkzeug, das alles
+> messen will, muss das System nach seinem Umfang fragen").
+
+### Sonde 6, negativ und breit gemessen
+
+Über alle **66** Skripte mit `CALL_API 241`/`possess_as_player`: in den **40** Instruktionen nach
+dem `possess` steht **kein einziges** `set_object_position`. Der Katalog dessen, was dort steht,
+ist ganz Ladelogik — `swap_ahf_archive` (95×), `load_named_resource` (50×),
+`set_player_context_mode` (133×), `load_collision_resource` (50×), `load_room_gamedata` (29×).
+Zusätzlich geprüft: `API[244]`/`set_player_context_mode` hat **12** Aufrufmuster über 145 Stellen und
+übergibt seine drei Floats an **141** davon als `0,0,0`; die vier Ausnahmen sind Reste vorheriger
+Aufrufe im Fenster, keine eigenen Argumente. `API[242]` hat **null** Nicht-Null-Floats über 154
+Stellen.
+
+**Also bleibt es dabei: kein Skript platziert den Spieler.** Das ist jetzt aber ein *breit*
+gemessenes Nullergebnis statt eines punktuellen — mit Kontrollzahlen, die belegen, dass gemessen
+wurde.
+
+### Was daraus im Port wurde (verifiziert, nicht nur verdrahtet)
+
+`asb_place_player_on_floor()` suchte bisher den bodennächsten Punkt um die **geometrische
+Schätzung**. Es sucht nun um den **ersten gescripteten Spawn des Levels**, sobald einer auftaucht,
+und darf die Schätzung dafür genau einmal überstimmen — auch wenn der Spieler schon auf *irgend*
+einem Boden steht, denn das ist der Boden, den die Schätzung gefunden hat, nicht der, auf den das
+Level zeigt. Ohne Anker bleibt das alte Verhalten unverändert.
+
+Drei Läufe headless (`SDL_VIDEODRIVER=offscreen`), alle drei mit Kontrollzeilen:
+
+| Level | Schätzung | gescripteter Anker | Abstand zum Boden |
+|-------|-----------|--------------------|-------------------|
+| `ANGELA_F1` | `(26106, -268, 57614)` → 437 Einheiten | `(25240, 664, 57354)` | **25** |
+| `S27_HQ_2` | `(-9849, -507, -1258)` → 984 Einheiten | `(-11633, 600, -292)` | **238** |
+| `S05_LAB` | `(-308, -23, 3399)` → 8000 Einheiten | *keiner* → altes Verhalten | — |
+
+Die Anker, die der Lauf meldet, sind byte-identisch mit denen des Korpus-Scans — Werkzeug und Spiel
+sagen dasselbe. Und der Abstand zum nächsten Boden fällt von 437 auf 25 bzw. von 984 auf 238: der
+gescriptete Punkt liegt dort, wo Boden ist, die Schätzung nicht.
+
+**Ausdrücklich weiterhin ein Rateverfahren.** Die 48 Koordinaten platzieren *andere* Akteure, nicht
+Jack. Das tauscht ein geometrisches Raten gegen einen gescripteten Anker — belegbar näher an der
+Handlung, aber keine Wiederherstellung der Originalposition. `S05_LAB` zeigt außerdem, wie weit das
+Verfahren ohne Anker noch danebenliegt (8000 Einheiten).

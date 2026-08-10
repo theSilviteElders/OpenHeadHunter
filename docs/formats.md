@@ -1457,9 +1457,18 @@ recovers the first one reports the second as unreachable padding. Unhandled slot
 **The complete command map.** Left half from the SH-4 side (scanning every `libaudio64` function
 for the `mov.w @(disp,PC)` that feeds the packet's command word), right half from the tables above:
 
+*(Sender column completed 2026-08-10 — the six low commands were `—` here on first pass; see
+"Every low command has a sender after all" below for the six that were missing and why.)*
+
 | cmd | SH-4 sender | ARM7 handler | | cmd | SH-4 sender | ARM7 handler |
 |-----|-------------|--------------|-|-----|-------------|--------------|
-| `0x80` | `acSystemInit` | `0x336c` | | `0x99` | `acDspSetQSoundAngle` | `0x42e8` |
+| `0x30` | `acDigiSetLoopPoints` | `0x33d0` | | `0x93` | `acDigiPlay` | `0x3b8c` |
+| `0x31` | `acDigiSetAmplitudeEnvelope` | `0x3400` | | `0x94` | `acDigiStop` | `0x3e24` |
+| `0x32` | `acDigiSetLfoRegisters` | `0x3478` | | `0x95` | `acDspSetMixerChannel` | `0x3e78` |
+| `0x35` | `acCdSetVolume` | `0x32c8` | | `0x96` | `acDigiSetVolume` | `0x3ee0` |
+| `0x36` | `acCdSetPan` | `0x32f8` | | `0x97` | `acDigiSetPan` | `0x3f24` |
+| `0x3e` | `acCdInit` | `0x3340` | | `0x98` | `acDigiSetPitch` | `0x3f84` |
+| `0x80` | — | `0x336c` | | `0x99` | `acDspSetQSoundAngle` | `0x42e8` |
 | `0x81` | `acSystemSetMasterVolume` | `0x34e4` | | `0x9a` | `acDspInstallProgram` (`.FPB`) | `0x4264` |
 | `0x82` | — | `0x34fc` | | `0x9b` | `acDspInstallOutputMixer` (`.FOB`) | `0x42ac` |
 | `0x83` | — | `0x3620` | | `0x9c` | `acDigiMultiPlay` | `0x3cd4` |
@@ -1471,12 +1480,12 @@ for the `mov.w @(disp,PC)` that feeds the packet's command word), right half fro
 | `0x90` | `acDigiOpen` | `0x3a90` | | `0xad` | `acDigiPlayWithParameters` | `0x4024` |
 | `0x91` | `acDigiClose` | `0x3b1c` | | `0xae` | `acDigiSetFilterEnvelope` | `0x411c` |
 | `0x92` | `acDigiRequestEvent` | `0x3b4c` | | `0xaf` | `acDigiDolbySurround` | `0x4208` |
-| `0x93` | `acDigiPlay` | `0x3b8c` | | `0x30`,`0x31`,`0x32` | — | `0x33d0`,`0x3400`,`0x3478` |
-| `0x94` | `acDigiStop` | `0x3e24` | | `0x35`,`0x36` | — | `0x32c8`,`0x32f8` |
-| `0x95` | `acDspSetMixerChannel` | `0x3e78` | | `0x3e` | — | `0x3340` |
-| `0x96` | `acDigiSetVolume` | `0x3ee0` | | `0x86`–`0x88`, `0x8b`–`0x8e` | — | none |
-| `0x97` | `acDigiSetPan` | `0x3f24` | | | | |
-| `0x98` | `acDigiSetPitch` | `0x3f84` | | | | |
+| | | | | `0x86`–`0x88`, `0x8b`–`0x8e` | — | none |
+
+36 handlers, 28 of them with a proven SH-4 sender. The eight without one (`0x80`, `0x82`–`0x85`,
+`0x89`, `0x8f`, `0x9f`) are almost all the *explicit* DSP-configuration commands — the ones that
+take a bank index, a trim pair, or a reset selector in the packet. Headhunter reaches the DSP only
+through the two convenience wrappers `0x9a`/`0x9b`.
 
 Two things fall out of the table that are worth more than the table:
 
@@ -1488,9 +1497,12 @@ literals plus decoded `bsr` displacements) finds three references total, at `0x8
 entirely dead (see the Audio Manager section below). So the sequencer path is absent on both sides
 of the link, which is the mechanical reason Headhunter's music is streamed ADPCM.
 
-**The six low commands `0x30`–`0x3e` have no sender in `libaudio64`.** A scan of the whole SH-4
+~~**The six low commands `0x30`–`0x3e` have no sender in `libaudio64`.** A scan of the whole SH-4
 block for command constants below `0x80` finds none. Whatever drives them, it is not the host
-audio API; not traced.
+audio API; not traced.~~
+
+*(**Retracted 2026-08-10.** All six do have senders, and they are ordinary `libaudio64` functions —
+the scan was blind, not the code. See the next section.)*
 
 #### `.FPB` — command `0x9a` → `0x4264` → `FUN_000036b8`
 
@@ -1568,6 +1580,102 @@ copies), then replaced by the game's pair during `FUN_8c02c3d0`. Still not imple
 (`acDspInstallOutputMixer` over the body's `acDspLoadOutputMixer`). Same wrapper shape, same
 compiler, adjacent addresses: the tail wins here too. Sega evidently renamed this pair
 `acDspLoad*` → `acDspInstall*` and updated only some of the assert strings.
+
+### Every low command has a sender after all — and the driver's handlers name the AICA register map (2026-08-10)
+
+The section above closed with "the six low commands `0x30`–`0x3e` have no sender in `libaudio64`".
+That was wrong, and the reason it was wrong is worth more than the six names it cost.
+
+#### Why the scan was blind
+
+SH-4's `mov #imm,Rn` is an **8-bit sign-extended** immediate. A command byte below `0x80` fits in
+it; a command byte of `0x80` or above does not, so those have to come out of the literal pool via
+`mov.w @(disp,PC),Rn`. The previous scan looked only for the literal-pool form — so it found, by
+construction, exactly the commands `≥ 0x80` and structurally could not see any command below it.
+The gap in the table was an artefact of the instruction encoding, not of the code.
+
+A second blind spot compounded it: the 16-byte packet is not always at `@r15`. Functions with a
+frame pointer write the command word with `mov.w R0,@(disp,Rn)` (`0x81nd`), which the
+`mov.w Rm,@Rn` (`0x2nm1`) pattern misses. `acDigiSetLoopPoints` uses exactly that form —
+`mov #48,r0` … `mov.w r0,@(4,r15)`.
+
+> **Rule of thumb**: when scanning SH-4 for a constant that reaches a fixed field, enumerate *both*
+> immediate forms. A scan built around one of them silently partitions the answer by magnitude, and
+> the resulting hole looks like a finding.
+
+Rescanning with both forms and both store shapes fills the table above: **28 of the 36 handlers now
+have a proven sender**, up from 22.
+
+#### The handlers decode straight onto the AICA channel registers
+
+Each handler indexes two parallel per-channel tables: a software shadow at `0x117c`, stride `0x48`
+(64 entries — the shadow ends at `0x237c`, exactly where the built-in `.FPB` bank begins, which is
+its own confirmation of the count), and the hardware registers via the base pointer at `[0x0aa8]`,
+stride `0x80`. Most handlers write the identical word to both. What they write matches the
+published AICA channel-register layout field for field:
+
+| cmd | sender | channel offset | fields written |
+|-----|--------|----------------|----------------|
+| `0x30` | `acDigiSetLoopPoints` | `+0x08`, `+0x0c` | `LSA`, `LEA` — loop start / end address |
+| `0x31` | `acDigiSetAmplitudeEnvelope` | `+0x10`, `+0x14` | `AR \| D1R<<6 \| D2R<<11`; `RR \| DL<<5 \| KRS<<10 \| LPSLNK<<14` |
+| `0x32` | `acDigiSetLfoRegisters` | `+0x1c` | `ALFOS \| ALFOWS<<3 \| PLFOS<<5 \| PLFOWS<<8 \| LFOF<<10 \| LFORE<<15` |
+| `0x95` | `acDspSetMixerChannel` | `+0x20`, `+0x24` | `ISEL \| IMXL<<4`; `DISDL` (bits 8–11) |
+| `0x96` | `acDigiSetVolume` | `+0x28` | `TL` (bits 8–15) |
+| `0x97` | `acDigiSetPan` | `+0x24` | `DIPAN` (bits 0–4), with the sign-fold at 0x10 |
+
+Every shift and mask lines up with the hardware documentation, which makes the mapping
+self-verifying: three independently-written handlers, three exact matches.
+
+> **Correction to the 2026-07-23 driver survey.** It recorded `FUN_00003e88`/`FUN_00003ee8` as
+> writing "packed ADSR-envelope fields into channel offsets `+0x20`/`+0x24`/`+0x28`". The offsets
+> were right and the reading was wrong: `+0x20`/`+0x24`/`+0x28` are the DSP send, the direct output
+> level/pan and the total level. The real ADSR envelope is `+0x10`/`+0x14`, written by command
+> `0x31` at `0x3400` — a handler that survey never reached, because the low half of the jump field
+> was the half a decompiler recovers as unreachable padding (see `0x30f4`/`0x31f4` above).
+
+#### CD audio rides in on DSP output slots 16 and 17
+
+`acCdSetVolume` (`0x35`) and `acCdSetPan` (`0x36`) do not touch a channel at all. They write
+`0x802040`/`0x802044` and `0x802041`/`0x802045` — that is `EFSDL`/`EFPAN` for DSP output slots 16
+and 17, i.e. the two AICA inputs the GD-ROM drive's CDDA stream is wired into. `acCdInit` (`0x3e`)
+zeroes the `EFSDL` nibble in both, muting them. So CD audio is mixed by the same 18-slot output
+mixer the `.FOB` file configures for slots 0–15; the `.FOB` simply never covers the last two,
+because the host API owns them.
+
+`acSystemSetMasterVolume` (`0x81`) is the third non-channel handler: `byte2 & 0xf` stored to
+`0x00802800`, the `MVOL` nibble of the AICA common register.
+
+#### The `.FOB` trim table: writer found, and it is unreachable
+
+The signed trim table at `0xb450` — the one that offsets every `.FOB` value before the clamp — has
+exactly two users in the whole driver. `0x3580` reads it, inside the `.FOB` parser. `0x3630` writes
+it, and that write site is the handler for **command `0x83`**: `slot = byte2`,
+`trim.a = byte3 - 0x80`, `trim.b = byte4 - 0x80`, followed by an immediate recombination of that
+one slot with the cached `.FOB` body (the parser stashes the body pointer at `0xb008`) and a single
+register write.
+
+Command `0x83` has no sender. So on this game the trim table is never written and every `.FOB`
+value passes through with a zero offset — the runtime-tweak mechanism exists and is dormant, the
+same shape as the `.FOB` bank index.
+
+*Hedge, and it is a real one*: the `0x83` handler addresses the output mixer as
+`0x802000 + slot * 0x20`, while the `.FOB` parser's own 16-iteration loop walks it as
+`0x802000 + slot * 4`. The loop is certainly right (16 consecutive `EFSDL`/`EFPAN` registers,
+`0x2000`–`0x203f`), which makes the `0x20` stride look like a driver bug. Since nothing sends
+`0x83`, nothing would ever have caught it — but "unreachable code contains a bug" is a weaker claim
+than a reachable one, and it is recorded here as an observation, not a proof.
+
+#### Two precisions on the 2026-08-09 section
+
+**They are jump fields, not pointer tables.** `0x30f4` and `0x31f4` hold ARM `b` instructions, not
+addresses: the handler is `entry_addr + 8 + (disp24 << 2)`. The command map above is unchanged (the
+targets were resolved correctly), but anyone re-deriving it from the bytes needs the decode.
+
+**"The host packet has no index field" was true of the path in use, not of the protocol.** Command
+`0x9b` (`acDspInstallOutputMixer`) indeed carries only `(addr, size)` and calls the parser with
+index 0. But command `0x82` is the same parser entered directly, and it *does* take the entry index
+from `byte2`. The multi-entry `.FOB` is reachable in principle — just not by anything that sends
+commands in this game.
 
 ### Audio init in SDK terms — 23 more `libaudio64` functions named (2026-08-08)
 

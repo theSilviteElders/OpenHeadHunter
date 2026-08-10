@@ -13184,3 +13184,87 @@ Nichts implementiert; alles Analyse. `FUN_8c04f2c4` hat **null Referenzen** im g
 weder ein 4-aligned Literal noch ein `bsr`/`bra` — die Wurzel selbst ist also tatsächlich nur per
 Debugger oder Patch erreichbar. Das bestätigt die alte Aussage „none reachable" und verschiebt sie
 eine Ebene nach oben: nicht die Seiten sind abgeschnitten, sondern der Einstieg.
+
+---
+
+## (154) Flag `0xc` heißt „LICENCE LEVEL" — das Spiel benennt es selbst; komplette Stufentabelle, und ein unabhängiger Beleg für (152)
+
+(153) ließ zwei Punkte ausdrücklich offen. Der erste ist geschlossen.
+
+### Die Sprungtabelle, und damit welcher Menüeintrag es ist
+
+`FUN_8c051704` verteilt über ein klassisches SH-4-`braf`-Muster:
+
+```asm
+0x8c051bea  jsr   FUN_8c0c840c        ; Menüauswahl, 1-basiert
+0x8c051bf0  add   #-1,r0              ; 0-basiert
+0x8c051bf8  mov   #29,r1
+0x8c051bfa  cmp/hs r1,r0
+0x8c051bfe  bra   0x8c051ed2          ; >= 29 -> Ausgang (return 1)
+0x8c051c02  shll  r0                  ; *2, u16-Einträge
+0x8c051c06  mova  0x8c051c24,r0       ; Tabellenbasis
+0x8c051c08  mov.w @(r0,r1),r0
+0x8c051c0a  braf  r0                  ; Ziel = 0x8c051c0e + offset
+```
+
+**29 `u16`-Einträge bei `0x8c051c24`.** Der `jsr` auf `FUN_8c11b1bc` bei `0x8c051ebe` ist **Fall 27**
+(Tabellenoffset `0x02b0`), also **Menüeintrag 28**. In der Eintragsliste aus (153) ist das
+**`NEXT LICENCE LEVEL`**.
+
+Unabhängig bestätigt durch den Nachbarn: **Fall 26** (`0x8c051eb2`) ist ein reines Inkrement
+(`*(0x8c238738) += 1`), und Eintrag 27 ist der einzige der Liste mit einem `%d`:
+`"INCREASE NUMBER OF GAMES CLEARED - %d:"`. Zwei Fälle, zwei Einträge, beide passen — die Zuordnung
+Fall `n` → Eintrag `n+1` steht damit nicht auf einer einzelnen Beobachtung.
+
+### Damit hat Flag `0xc` einen Namen aus dem ROM
+
+`FUN_8c11b1bc` liest `FUN_8c07107e(0xc)`, verzweigt über die Werte `-1`/`0`/`1`/`2` und schreibt
+`FUN_8c071064(0xc, n+1)` — es erhöht die Stufe um genau eins. Der Menüeintrag, der es aufruft, heißt
+wörtlich `NEXT LICENCE LEVEL`. **Flag `0xc` ist die Lizenzstufe des Spielers**: `-1` = keine, `0`…`3`
+= die vier Lizenzgrade. Das passt zu den bereits dokumentierten 6 `LEILA_*`-Lizenzprüfungen im
+31-Slot-Missionsprotokoll (`LEILA_C`, `LEILA_B_1/2`, `LEILA_A`, `LEILA_AA_1/2` — vier Grade C/B/A/AA)
+und zur „16-license completion-status page" in Leilas Büro.
+
+Das ist keine neue Korrektur, sondern die **Benennung** einer bereits korrigierten Größe. Die frühere
+Runde hatte „difficulty tier" richtigerweise zu „story/unlock progression counter" verworfen, konnte
+aber keinen Namen belegen. Jetzt liefert das Spiel ihn selbst. Wo in älteren Einträgen
+„difficulty-scaled" oder „progression-tier-`0xc`-scaled" steht, ist **„lizenzstufen-skaliert"**
+gemeint — insbesondere bei der Tragekapazität (`FUN_8c093048`).
+
+### Die komplette Stufentabelle
+
+| Übergang | Stufe | Items (`add_item(id, qty)`) | freigeschaltete Dokumente |
+|---|---|---|---|
+| `-1` → `0` | **C** | 1, 2, 4, `0x50`×5 | Leilas 7 Hilfethemen, `CaseNotes`, `Greywolf`, `Wolfpack`, `Syndicate`, `EnpWeapons`/`Ammo`/`Effects`/`Tagging`, **`Handgun`, `Grenade`, `Neurostunner`, `DecoyShells`** |
+| `0` → `1` | **B** | 3, 8, `0x58`, `0x50`×5, `0x51`×20 | `Queen`, `FulciBasic`, `Ramirez`, **`Shotgun`, `ProximityMine`**, `CombatBelt` |
+| `1` → `2` | **A** | 9, `0x30`, `0x52`×90 | `Phoenix`, `FulciRestrict`, **`SubMachineGun`** |
+| `2` → `3` | **AA** | 5, `0x32`, `0x57`, `0x53`×5 | `Biotech`, **`MissileLauncher`**, `CombatSuit` |
+
+`FUN_8c08f2dc` (`add_item`) kappt die IDs `0x50`/`0x51`/`0x52`/`0x53` auf feste Höchstmengen
+(5/12/30/5) und verwirft `0x59` ganz — das sind also die **Munitionstypen** mit ihren Stackgrenzen,
+die übrigen IDs Ausrüstung. Bemerkenswert: der Cheat gibt mehr, als die Kappung zulässt (20 > 12,
+90 > 30). **Nicht aufgelöst**: die Zuordnung Item-ID → Katalogname. Die `h_*`-Namen liegen bei
+`0x8c13b7f4`–`0x8c13b85c`, aber der Index-Bezug ist ungeklärt, und die in älteren Notizen genannte
+Tabelle `0x8c14db04`/`0x8c14db14` mit Stride `0x80` liefert an dieser Stelle leere Strings — hier
+wird nicht geraten.
+
+### Und ein unabhängiger Beleg für (152)s Off-by-one
+
+Die Waffendossiers, die eine Stufe freischaltet, passen **genau** zu den Waffen, die dieselbe Stufe
+gewährt: Pistole/Granate/Neurostunner bei C, Schrotflinte/Mine bei B, MP bei A, Raketenwerfer bei AA.
+Diese Reihung entsteht nur, wenn `FUN_8c11b82c(n)` tatsächlich Record `n+1` adressiert. Wäre die
+Verschiebung falsch, wären Dossier und Item um eine Position gegeneinander verrutscht — man bekäme
+die Pistole und läse das Granaten-Dossier. Das ist eine vierfache Kreuzprüfung von (152)s
+Kernrechnung, die dort nicht zur Verfügung stand.
+
+### Der zweite Punkt bleibt offen, ist aber eingegrenzt
+
+Eingabe-ID `40` wird im gesamten Abbild an **genau zwei** Stellen abgefragt: `FUN_8c04f2c4` (der
+Debugmenü-Dispatcher) und `FUN_8c053866` — beide im Debug-Adressbereich. Also ein **dedizierter
+Debug-Key**, kein wiederverwendeter Spielknopf. `FUN_8c08d910` selbst ist dagegen allgemein: 64
+Referenzabstellen im ganzen Spiel, mit kleinen IDs (0, 1, 3, 4, 6, 11, 30, 40 dort, wo das Argument
+als `mov #imm` sichtbar ist). Welcher physische Knopf hinter `40` steckt, ist **nicht** aufgelöst —
+dafür müsste die Registrierungsfunktion gelesen werden, die virtuelle Keys auf `CONT_*`-Codes
+abbildet.
+
+Nichts implementiert; alles Analyse.

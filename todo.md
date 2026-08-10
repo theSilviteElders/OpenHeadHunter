@@ -12754,3 +12754,43 @@ von irgendetwas, das in diesem Spiel Befehle sendet. Die Korrektur aus (148) (�
 den Index hart 0") bleibt in ihrer Substanz richtig, war in ihrer Begründung aber zu weit gefasst.
 
 Nicht implementiert (`sdk/impl/audio64.c` bleibt ein Stub).
+
+### Nachtrag zu (149), gleiche Sitzung: `acSystemInit` sendet gar keinen Befehl — und ein senderloser Handler heißt nicht immer toter Code
+
+Beim Nachprüfen der acht senderlosen Handler ist ein **eigener Fehler aus (148)** aufgefallen:
+dort stand `0x80 | acSystemInit | 0x336c`. **`acSystemInit` sendet überhaupt keinen Host-Befehl.**
+Die `0x80`, die ich für sein Befehlswort gelesen hatte, ist `mov.w 0x8c122ff4,r3` — ein
+**Strukturoffset**: `r3 = 0x80 + r14` mit `r14 = 0x8c30f860`, Ziel einer 12-Byte-Stringkopie, die
+je nach `driverType` `"audio64.drv"` (Typ 1) oder `"midida.drv"` (Typ 2) nach `[global + 0x80]`
+legt. Dieselbe Fehlerklasse wie die `0x9a`-Verwechslung aus (147): eine plausible Konstante in der
+richtigen Funktion, nie gegen ihre Verwendung geprüft.
+
+Bestätigt nebenbei `project_audio_manager_dead`s `driverType 2 = midida.drv` von der anderen Seite.
+
+Vier der acht sind jetzt einzeln geklärt:
+
+- **`0x89` und `0x8f` sind absichtlich leer** — ein eigenes `mov pc, lr`, *nicht* der gemeinsame
+  Default bei `0x32c4`. Reservierte Slots, im Sprungfeld vorhanden, ohne Wirkung.
+- **`0x80` (`0x336c`) ist ein flaggengesteuerter Sammel-Reset**: `byte5` schaltet die zwei
+  CDDA-Slots stumm, `byte6` ruft die DSP-Reset-Kette `0x3874`, `byte7` nullt alle 16
+  Ausgangsmischer-Slots. Wird nie gesendet.
+- **`0x9f` hat keinen Absender, weil der SH-4 die Warteschlange umgeht.**
+  `acSystemResetArmInterrupt` (`0x8c12306c`) ruft direkt `acG2WriteLong` mit dem Wert `0x20` und
+  schreibt das AICA-Interruptregister über den G2-Bus, statt einen Befehl einzureihen.
+
+> **Merksatz: „Handler ohne Absender" ist kein Synonym für „toter Code".** Es kann auch bedeuten,
+> dass es zwei Wege zum selben Register gibt und das Spiel den kurzen nimmt. Der Unterschied ist
+> nur an der Zielhardware zu sehen, nicht am Verteiler. Verwandt mit dem Merksatz aus
+> `project_cheapshadow_system` („,toter Code' ist eine Aussage über EINEN Aufrufgraphen").
+
+Dieses letzte Paar dekodiert sauber gegen die AICA-Interruptregister, was die Lesung absichert:
+Befehl `0x9e` (`acSystemRequestArmInterrupt`, Handler `0x435c`) hängt sein `byte2` an den
+64-Byte-Ereignisring ARM7→SH-4 bei `0xaec` und schreibt dann `0x20` nach `0x008028b8` (`MCIPD`,
+Main-CPU-Interrupt-Pending), um den Interrupt auszulösen; Befehl `0x9f` schreibt dieselbe `0x20`
+nach `0x008028bc` (`MCIRE`, Reset), um ihn zu quittieren. Anfordern und Bestätigen, ein Register
+auseinander. Ebenso schreibt `acSystemSetStereoOrMono` (`0x8a`) Bit 7 von `0x00802801` — das
+`MONO`-Bit des AICA-Gemeinschaftsregisters — und bestätigt damit seinen Namen von der Hardwareseite.
+
+Damit ist die Befehlsfläche von `AUDIO64.DRV` vollständig: 36 Handler, 28 mit Paketabsender, 2
+absichtlich leer, 6 ohne Absender (davon `0x9f` erklärt, `0x82`–`0x85` die schlafenden
+DSP-Konfigurationswege, `0x80` der Sammel-Reset).

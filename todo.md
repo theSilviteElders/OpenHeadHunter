@@ -12794,3 +12794,91 @@ auseinander. Ebenso schreibt `acSystemSetStereoOrMono` (`0x8a`) Bit 7 von `0x008
 Damit ist die Befehlsfläche von `AUDIO64.DRV` vollständig: 36 Handler, 28 mit Paketabsender, 2
 absichtlich leer, 6 ohne Absender (davon `0x9f` erklärt, `0x82`–`0x85` die schlafenden
 DSP-Konfigurationswege, `0x80` der Sammel-Reset).
+
+---
+
+## (150) Der geparkte Faden bei Jacks Startposition ist geschlossen — negativ, aber beweiskräftig; und `_DAT_8c23fec4` war falsch gedeutet (2026-08-10)
+
+Die Startpositions-Untersuchung hatte fünf negative Sonden dokumentiert und einen Winkel bewusst
+offen gelassen: *„trace what builds the matrix at `obj+8` from `obj+0x50` and whether the per-frame
+object update snaps the player anywhere."* Der ist jetzt abgearbeitet.
+
+### Was der Spawn-Konstruktor wirklich tut
+
+`FUN_8c09934a` schreibt jede der drei Positionskomponenten **zweimal aus demselben
+Fließkommaregister** — einmal in das Objekt und einmal in eine globale Staging-Struktur, die
+unmittelbar danach an den Matrixaufbau übergeben wird:
+
+```
+8c0993de  fmov @(60,r15),fr2      ; X-Argument
+8c0993e2  fmov fr2,@(80,r1)       ; obj+0x50 = X
+8c099410  fmov fr2,@r1            ; [0x8c23fec4] = X      <- dasselbe fr2
+8c099416  fmov @(52,r15),fr2      ; Y
+8c09941a  fmov fr2,@(84,r3)       ; obj+0x54 = Y
+8c09941e  fmov fr2,@r3            ; [0x8c23fec8] = Y
+8c099424  fmov @(56,r15),fr2      ; Z
+8c099428  fmov fr2,@(88,r2)       ; obj+0x58 = Z
+8c09942c  fmov fr2,@r2            ; [0x8c23fecc] = Z
+8c09942e  mov.l #0x8c23feb8,r5    ; Staging-Struktur
+8c099432  add   #8,r4             ; Ziel = obj+8, die Objektmatrix
+8c099436  jsr   FUN_8c09a1a0      ; Matrix aus der Struktur bauen
+```
+
+Davor stehen drei baugleiche Blöcke, die je einen Winkel aus dem Stack holen, mit der Konstante bei
+`0x8c0993fc` multiplizieren, **negieren** und in die ersten drei Slots legen. Die Konstante ist
+`0.017453292` = π/180. Damit ist die Struktur vollständig:
+
+```
+0x8c23feb8  float  -rx    = -(rx_grad * pi/180)
+0x8c23febc  float  -ry
+0x8c23fec0  float  -rz
+0x8c23fec4  float   x
+0x8c23fec8  float   y
+0x8c23fecc  float   z
+```
+
+`obj+0x50/0x54/0x58` ist also **keine** von der Matrix getrennte Merkposition, sondern eine parallele
+Kopie derselben Werte, die im gleichen Atemzug in die Matrix wandern.
+
+### Das Ergebnis ist negativ — und deshalb belastbar
+
+**Es gibt keinen versteckten Positionierungsschritt zwischen Spawn und erstem Frame.** Die
+Argumente von `spawn_object` landen unmittelbar in der Translation der Objektmatrix. Wenn alle 154
+Aufrufstellen im Skriptkorpus `(0,0,0)` übergeben — und das war der Befund, der die Untersuchung
+überhaupt eröffnet hat —, dann steht Jack auf dem Dreamcast an diesem Punkt **wirklich am Ursprung**.
+Was ihn danach an seinen Platz bringt, muss von *außerhalb* des Spawnpfads kommen.
+
+Das schließt den geparkten Winkel und verkleinert den Suchraum: nicht mehr „irgendwo zwischen Spawn
+und Frame 1", sondern „ein Aufrufer, der die Matrix oder `obj+0x50` nach dem Spawn überschreibt".
+
+### Korrektur: `_DAT_8c23fec4/8/c` war mit dem falschen Kriterium verworfen worden
+
+Die Sondentabelle führte `_DAT_8c23fec4/8/c` als *„last spawn position", written by the spawn
+constructor* und verwarf sie mit der Begründung: **genau zwei Nutzer im ganzen ROM** —
+`FUN_8c09934a` selbst und `FUN_8c0b07b8` (Motorrad-`Race_Setup`).
+
+Die Adresse war richtig, das Kriterium falsch. Es ist keine Merkposition zum Nachschlagen, sondern
+der **Eingabepuffer der Matrixerzeugung** — und für einen Staging-Puffer sind zwei Nutzer genau die
+erwartete Zahl: der allgemeine Spawner und die eine Sonderroutine, die zwei Fahrzeuge von Hand
+platziert (`FUN_8c0b07b8` füllt dieselbe Struktur und ruft `FUN_8c09a1a0(_DAT_8c25b11c + 8, …)`
+bzw. `+ 8` für den zweiten Slot).
+
+> **Merksatz: die Zahl der Nutzer einer globalen Variablen sagt nichts über ihre Rolle.** Ein
+> Staging-Puffer hat per Konstruktion so viele Nutzer wie es Erzeuger gibt — bei einem zentralen
+> Konstruktor also fast immer *einen*. „Nur zwei Referenzen, also eine Nebensache" hat hier genau
+> die Struktur ausgeschlossen, die die Antwort trug. Die belastbare Frage ist nicht *wie viele*
+> lesen, sondern *was* mit dem Gelesenen passiert — hier ein `jsr` drei Instruktionen später.
+> Verwandt mit der Lehre aus `project_cheapshadow_system` (Aussagen über Erreichbarkeit brauchen
+> den Aufrufgraphen dazu) und `project_asw_wrong_tag_table` („der älteste Eintrag zu einem Thema ist
+> systematisch der falsche").
+
+### Nebenbefund, portrelevant
+
+`FUN_8c09934a` nimmt neben der Position **drei Euler-Winkel in Grad**, die negiert und nach Radiant
+umgerechnet werden. `FUN_8c09a1a0` enthält kein `fsca` und kein `ftrv`, sondern `fmac`-Paare — die
+Matrix wird also nicht über die SH-4-Sinustabelle gebaut, sondern aus vorberechneten Termen. Die
+Umrechnung selbst ist damit **noch nicht** ausgelesen; hier steht nur, was hineingeht.
+Für `src/object.c` ist die Vorzeichen- und Einheitenfrage relevant (siehe
+`project_object_rotation_rom_fix`), aber die ASB-Ebene übergibt gar keine Winkel — der
+10-Parameter-Aufruf ist die interne Form, `API[14]` hat weniger. Nicht überinterpretieren, bevor
+ein Aufrufer mit echten Winkeln gefunden ist.

@@ -13074,3 +13074,113 @@ Nicht implementiert — dieser Port hat keinen Datenbankbildschirm. Es fehlt abe
 bauen: Tabelle, Freischaltlogik, Texte in fünf Sprachen, Rich-Text-Renderer (`{...}`-Farben, `{P}`
 Seitenumbruch, `{R}` Zeilenumbruch) und Hintergrundmodell sind alle belegt. Codeseitig geändert:
 `src/asb_api.c`s Labels für `API[301]`/`API[595]` und ihre Kommentare.
+
+---
+
+## (153) Der Root-Dispatcher des Entwickler-Debugmenüs ist gefunden — und er war unfindbar, weil er selbst keine Ghidra-Funktion ist
+
+Die Notiz zum Debugmenü-System hielt drei Seiten fest (`FUN_8c05118a` KI/Gegner, `FUN_8c051f4e`
+Speicherpools, `FUN_8c04fb24` Item-Cheat) und dazu ausdrücklich: *„None of the 3 top-level entry
+points has a found static caller"*, mit dem Vorschlag, *„the still-unfound root dispatcher that ties
+[them] together … would be worth a dedicated raw-byte-scan pass"*. Dieser Durchgang ist gemacht.
+
+### Der Dispatcher
+
+**`FUN_8c04f2c4`.** Alle drei bekannten Seiten hängen daran, jede genau einmal:
+
+| Ziel | erreicht per | von |
+|---|---|---|
+| `FUN_8c051704` | Literal `0x8c04f46c` | `FUN_8c04f2c4` |
+| `FUN_8c051f4e` | Literal `0x8c04f50c` | `FUN_8c04f2c4` |
+| `FUN_8c05118a` | Literal `0x8c04f520` | `FUN_8c04f2c4` |
+| `FUN_8c04fb24` | `bsr` `0x8c04f3e0` | `FUN_8c04f2c4` |
+
+Er ist eine **eigenständige Funktion**, kein Anhängsel der per-Frame-Schleife davor: bei
+`0x8c04f2b2` steht ein `rts`, danach ein Literalpool, und bei `0x8c04f2c4` der eigene Prolog
+`sts.l pr,@-r15`. Kein Fallthrough.
+
+Seine Eintrittsbedingung ist konkret und in dieser Reihenfolge:
+
+```c
+if (*(int*)0x8c14adb0 == 0)  return;   /* Gate 1 muss gesetzt sein   */
+if (*(int*)0x8c151d64 != 0)  return;   /* Gate 2 muss frei sein      */
+if (!FUN_8c08d910(*(int*)0x8c20cd44, 40)) ...  /* Eingabe-ID 40      */
+```
+
+`FUN_8c08d910(list, id)` läuft eine verkettete Liste ab (Knoten: `+4` = ID, `+0xc` = Wert,
+`+0x1c` = next) und liefert 1, wenn der Knoten mit `id` einen Wert ungleich 0 hat; dabei setzt er
+`DAT_8c151d34 = DAT_8c147b30` — Zeitstempel, also Entprellung. Das ist eine Abfrage der bereits
+dokumentierten Eingabe-Registry. **Offen und ausdrücklich nicht geraten**: `40` ist eine *virtuelle*
+Registry-Key-ID, nicht einer der physischen `CONT_*`-Codes (`0x64` START, `0x65` A …), die dieses
+Projekt schon kartiert hat. Welche Taste bzw. Kombination dahintersteht, ist nicht aufgelöst — dafür
+müsste die Aufbaufunktion der Registry gelesen werden.
+
+### Warum es vorher nicht gefunden wurde
+
+**`FUN_8c04f2c4` ist keine Ghidra-Funktion.** Es gibt keine `ghidra_output/cd1/1ST_READ.BIN/
+FUN_8c04f2c4.c`. Genauso fehlen drei der vier neuen Unterseiten (siehe unten). Der Aufrufer von
+`FUN_8c11b1bc` liegt in einem **0xdc4 Byte großen Loch** zwischen `FUN_8c05118a` und `FUN_8c051f4e`,
+das Ghidras Auto-Analyse gar nicht als Code erfasst hat.
+
+> **Merksatz: eine Suche über Dekompilate kann nur finden, was im Dekompilat steht.** Die Notiz hat
+> das Symptom richtig beschrieben („no text-searchable caller") und die richtige Gegenmaßnahme
+> vorgeschlagen, aber die Ursache anders vermutet — „reached via an indirect table". Es war keine
+> indirekte Tabelle, sondern ein gewöhnliches `jsr`-Literal in Code, den Ghidra nie disassembliert
+> hat. Dieselbe Klasse wie die 326 aufgerufenen, aber fehlenden Funktionen: solange die Frage über
+> `ghidra_output/` gestellt wird, ist ein Aufrufer außerhalb der Abdeckung **prinzipiell** unsichtbar,
+> egal wie gut man sucht.
+
+### Vier weitere Seiten, also mindestens sieben statt drei
+
+Die Zeigerliste des Dispatchers (`0x8c04f368`–`0x8c04f528`) nennt neben den drei bekannten:
+
+| Funktion | Ghidra? | Was |
+|---|---|---|
+| `FUN_8c051704` | **nein** | **„MISC OPTIONS MENU"**, ~30 Einträge |
+| `FUN_8c05209a` | ja | **„VERTEX BUFFER MENU:"**, 4 Puffer + `ENABLE ALL`/`DISABLE ALL`/`BACK` |
+| `FUN_8c0531ac` | **nein** | Sound-Sampletest: `NAME`, `VOLUME`, `PITCH` |
+| `FUN_8c053d2c` | **nein** | Decal-Debug (`decals\`) |
+| `FUN_8c0d1db8` / `FUN_8c0d1dbc` | **nein** | Paar, nicht weiter verfolgt |
+
+Dazu `FUN_8c0c840c` (das schon bestätigte Textmenü-Primitiv), `FUN_8c0c8924`, `FUN_8c0e9e74`,
+`FUN_8c08d910` und die Strings `"DebugFont"` sowie `"NO VISUAL MEMORY CONNECTED."` (VMU-Prüfung).
+
+`FUN_8c05209a` enthält dreimal **`"Increase DI_MAX_DEBUG_POSTS in debug.c"`** — ein echter
+Quelldateiname aus dem Originalbaum, `debug.c`, mit einer Konstante in Sega-typischer
+`DI_`-Schreibweise. Bisher kannte dieses Projekt Dateinamen nur aus Assertions.
+
+Die Einträge des **MISC OPTIONS MENU**, in Zeigerreihenfolge:
+
+```
+CHEAPSHADOW SEGMENTS; 2   COLLISIONS                RENDER HERO COLLISION
+RENDER HERO TARGETS       RENDER COLLISION INTERSECTIONS   DIGITAL INPUT
+SOUND                     HERO IMMORTAL             ENEMIES IMMORTAL
+SHOW STREAM DEBUG         SHOW AI DEBUG             BIKE TURBO DEBUG
+RENDER PERFORMACTION AREA SOUND DEBUGINFO           ANTIALIASING
+CHECKDISC                 CHECKDISC REINIT          RUN GAMELOOP
+HERO INVURNERABLE         UNLIMITED AMMO            RENDER VISTREE
+RENDER DISPLAY AREA       Dithering                 Render Game Statistics
+RESTART FROM LAST SAVE    GET CREDITS               INCREASE NUMBER OF GAMES CLEARED - %d
+NEXT LICENCE LEVEL        KILL HERO                 CANCEL
+```
+
+(Zwei Tippfehler sind die der Entwickler, nicht meine: `PERFORMACTION`, `INVURNERABLE`.)
+
+### Nebenkorrektur: `FUN_8c11b1bc` ist ein Debug-Cheat, kein Story-Event
+
+Zeile 424 hielt für `FUN_8c11b1bc` — den Fortschritts-Tier-Advancer, der echte Ausrüstung *und*
+(siehe (152)) Datenbankdokumente freischaltet — fest: *„caller not found … presumably event-gated"*.
+Er ist nicht event-gesteuert. Sein einziger Aufrufer im ganzen Abbild ist **ein Fall der Fallkette
+des MISC OPTIONS MENU** (`jsr` bei `0x8c051ec0`, parameterlos, danach `bra` zum gemeinsamen Ausgang
+`0x8c051f30`), mit hoher Wahrscheinlichkeit der Eintrag `NEXT LICENCE LEVEL` oder `INCREASE NUMBER OF
+GAMES CLEARED` — die genaue Zuordnung Eintrag→Fall habe ich **nicht** aufgelöst, weil die Fallkette
+über eine Sprungtabelle betreten wird, die ich nicht gelesen habe. Dass es ein Debugmenü-Eintrag ist,
+steht damit fest; *welcher*, ist eine Vermutung und hier als solche notiert.
+
+Das heißt zugleich: die Tier-Progression hat im ausgelieferten Spiel **nur einen** erreichbaren
+Auslöser, nämlich den bedingungsgesteuerten `FUN_8c11aeda`. Der zweite Weg war ein Testschalter.
+
+Nichts implementiert; alles Analyse. `FUN_8c04f2c4` hat **null Referenzen** im gesamten Abbild —
+weder ein 4-aligned Literal noch ein `bsr`/`bra` — die Wurzel selbst ist also tatsächlich nur per
+Debugger oder Patch erreichbar. Das bestätigt die alte Aussage „none reachable" und verschiebt sie
+eine Ebene nach oben: nicht die Seiten sind abgeschnitten, sondern der Einstieg.

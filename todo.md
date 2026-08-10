@@ -12627,3 +12627,130 @@ also die eingebauten Kopien) und während `FUN_8c02c3d0` durch das Spielpaar ers
 von `acDspLoad*` auf `acDspInstall*` umbenannt und nur einen Teil der Assertionstexte nachgezogen.
 
 Nicht implementiert (`sdk/impl/audio64.c` bleibt ein Stub).
+
+---
+
+## (149) Alle sechs „senderlosen" Befehle haben doch Sender — der Scan war blind, nicht der Code; dazu die AICA-Registerkarte des Treibers und eine Korrektur an der Treiber-Übersicht von 2026-07-23 (2026-08-10)
+
+(148) hat die Host-Befehls-ABI kartiert und dabei eine Lücke ehrlich stehen lassen: sechs Befehle
+(`0x30`, `0x31`, `0x32`, `0x35`, `0x36`, `0x3e`) haben im ARM7-Treiber einen Handler, aber ein Scan
+über den ganzen SH-4-Block fand keinen Absender. Die Schlussfolgerung war „was auch immer sie
+treibt, es ist nicht die Host-Audio-API".
+
+**Das war falsch, und der Grund dafür ist der eigentliche Ertrag dieser Runde.**
+
+### Warum der Scan genau diese sechs verfehlen *musste*
+
+SH-4s `mov #imm,Rn` trägt einen **vorzeichenerweiterten 8-Bit-Direktwert**. Ein Befehlsbyte unter
+`0x80` passt hinein; `0x80` und darüber passt nicht und muss über `mov.w @(disp,PC),Rn` aus dem
+Literalpool kommen. Mein Scan suchte nur die Literalpool-Form — er konnte also **konstruktions-
+bedingt** ausschließlich Befehle `≥ 0x80` finden. Die „Lücke" war ein Abdruck der Befehlskodierung,
+kein Befund über das Spiel.
+
+Ein zweiter blinder Fleck kam dazu: das 16-Byte-Paket liegt nicht immer bei `@r15`. Funktionen mit
+Rahmenzeiger schreiben das Befehlswort per `mov.w R0,@(disp,Rn)` (`0x81nd`), was das Muster
+`mov.w Rm,@Rn` (`0x2nm1`) nicht sieht. `acDigiSetLoopPoints` macht genau das:
+`mov #48,r0` … `mov.w r0,@(4,r15)`.
+
+> **Merksatz: wenn man SH-4 nach einer Konstante absucht, die in ein festes Feld wandert, beide
+> Direktwertformen aufzählen.** Ein Scan, der nur eine kennt, teilt die Antwort still nach
+> Größenordnung — und das entstehende Loch sieht aus wie ein Ergebnis. Verwandt mit der Lehre aus
+> `project_seq_sound_sequence` („eine Literalsuche findet nur absolut Adressiertes"): dort war das
+> Register unsichtbar, hier der Direktwert.
+
+Mit beiden Formen und beiden Speicherformen nachgescannt: **28 der 36 Handler haben jetzt einen
+belegten Absender** (vorher 22).
+
+| Befehl | Absender |
+|--------|----------|
+| `0x30` | `acDigiSetLoopPoints` (`0x8c120b38`) |
+| `0x31` | `acDigiSetAmplitudeEnvelope` (`0x8c1209de`) |
+| `0x32` | `acDigiSetLfoRegisters` (`0x8c120a58`) |
+| `0x35` | `acCdSetVolume` (`0x8c1221c0`) |
+| `0x36` | `acCdSetPan` (`0x8c122212`) |
+| `0x3e` | `acCdInit` (`0x8c122264`) |
+
+Neu dazu, ebenfalls vorher `—`: `0x96` `acDigiSetVolume`, `0x97` `acDigiSetPan`, `0x98`
+`acDigiSetPitch`, `0x99` `acDspSetQSoundAngle`, `0xa6` `acMidiPlay`, `0xa8` `acMidiSetVolume`,
+`0xac` `acDigiSetSampleRate`, `0xad` `acDigiPlayWithParameters`, `0xae` `acDigiSetFilterEnvelope`.
+
+Übrig ohne Absender: `0x80`, `0x82`–`0x85`, `0x89`, `0x8f`, `0x9f` — und das ist eine *kohärente*
+Restmenge, keine zufällige: es sind fast durchweg die **expliziten** DSP-Konfigurationsbefehle, die
+einen Bankindex, ein Trimmpaar oder einen Reset-Selektor im Paket tragen. Headhunter erreicht den
+DSP ausschließlich über die zwei bequemen Hüllen `0x9a`/`0x9b`.
+
+### Die Handler dekodieren direkt auf die AICA-Kanalregister
+
+Jeder Handler indiziert zwei parallele Tabellen: einen Software-Schatten bei `0x117c`, Schrittweite
+`0x48`, und die echten Register über den Basiszeiger in `[0x0aa8]`, Schrittweite `0x80`. Die
+meisten schreiben dasselbe Wort in beide. Der Schatten endet bei `0x117c + 64*0x48 = 0x237c` —
+**exakt dort, wo die eingebaute `.FPB`-Bank beginnt**, was die Kanalzahl 64 nebenbei bestätigt.
+
+| Befehl | Kanaloffset | geschriebene Felder |
+|--------|-------------|---------------------|
+| `0x30` | `+0x08`, `+0x0c` | `LSA`, `LEA` (Schleifenanfang/-ende) |
+| `0x31` | `+0x10`, `+0x14` | `AR \| D1R<<6 \| D2R<<11`; `RR \| DL<<5 \| KRS<<10 \| LPSLNK<<14` |
+| `0x32` | `+0x1c` | `ALFOS \| ALFOWS<<3 \| PLFOS<<5 \| PLFOWS<<8 \| LFOF<<10 \| LFORE<<15` |
+| `0x95` | `+0x20`, `+0x24` | `ISEL \| IMXL<<4`; `DISDL` (Bit 8–11) |
+| `0x96` | `+0x28` | `TL` (Bit 8–15) |
+| `0x97` | `+0x24` | `DIPAN` (Bit 0–4), mit der Vorzeichenfaltung bei 0x10 |
+
+Jede Verschiebung und jede Maske deckt sich mit dem dokumentierten AICA-Registerlayout. Damit prüft
+sich die Zuordnung selbst: drei unabhängig geschriebene Handler, drei exakte Treffer.
+
+### Korrektur an der Treiber-Übersicht vom 2026-07-23
+
+Jene Übersicht notierte `FUN_00003e88`/`FUN_00003ee8` als „schreiben gepackte ADSR-Hüllkurvenfelder
+in die Kanaloffsets `+0x20`/`+0x24`/`+0x28`". **Die Offsets stimmten, die Deutung nicht.**
+`+0x20`/`+0x24`/`+0x28` sind DSP-Send, Direktausgangspegel/-panorama und Total Level. Die echte
+ADSR-Hüllkurve liegt bei `+0x10`/`+0x14` und wird von Befehl `0x31` bei `0x3400` geschrieben — von
+einem Handler also, den jene Übersicht nie erreicht hat, weil er in der unteren Sprungtabelle liegt,
+und die ist genau die Hälfte, die ein Dekompilat als unerreichbare Füllung liest ((147)).
+
+### CD-Audio läuft über DSP-Ausgangsslot 16 und 17
+
+`acCdSetVolume` (`0x35`) und `acCdSetPan` (`0x36`) fassen gar keinen Kanal an. Sie schreiben
+`0x802040`/`0x802044` bzw. `0x802041`/`0x802045` — das sind `EFSDL`/`EFPAN` der DSP-Ausgangsslots
+**16 und 17**, also der beiden AICA-Eingänge, auf denen der CDDA-Strom des GD-ROM-Laufwerks liegt.
+`acCdInit` (`0x3e`) nullt in beiden das `EFSDL`-Nibble und schaltet sie damit stumm.
+
+CD-Audio wird also von genau demselben 18-Slot-Ausgangsmischer gemischt, den die `.FOB`-Datei für
+Slot 0–15 konfiguriert — die `.FOB` deckt die letzten beiden nur deshalb nie ab, weil die Host-API
+sie besitzt. Dritter Nicht-Kanal-Handler: `acSystemSetMasterVolume` (`0x81`) schreibt `byte2 & 0xf`
+nach `0x00802800`, das `MVOL`-Nibble des AICA-Gemeinschaftsregisters.
+
+### Die `.FOB`-Trimmtabelle: Schreiber gefunden, und er ist unerreichbar
+
+Die vorzeichenbehaftete Trimmtabelle bei `0xb450` aus (147) hat im ganzen Treiber genau zwei
+Nutzer. `0x3580` liest sie (im `.FOB`-Parser). `0x3630` schreibt sie — und diese Schreibstelle ist
+der Handler für **Befehl `0x83`**: `slot = byte2`, `trim.a = byte3 - 0x80`, `trim.b = byte4 - 0x80`,
+danach sofortige Neukombination genau dieses einen Slots mit dem zwischengespeicherten `.FOB`-Körper
+(der Parser legt den Zeiger bei `0xb008` ab) und ein einzelner Registerschreibzugriff.
+
+`0x83` hat keinen Absender. Auf diesem Spiel wird die Trimmtabelle also **nie** beschrieben, und
+jeder `.FOB`-Wert läuft mit Offset 0 durch. Der Laufzeit-Feinabgleich existiert und schläft —
+dieselbe Gestalt wie der `.FOB`-Bankindex.
+
+*Belastbarer Vorbehalt*: der `0x83`-Handler adressiert den Ausgangsmischer als
+`0x802000 + slot * 0x20`, während die 16er-Schleife des `.FOB`-Parsers ihn als
+`0x802000 + slot * 4` durchläuft. Die Schleife ist sicher richtig (16 aufeinanderfolgende
+`EFSDL`/`EFPAN`-Register, `0x2000`–`0x203f`), was die Schrittweite `0x20` wie einen Treiberfehler
+aussehen lässt. Da niemand `0x83` sendet, hätte ihn auch nie jemand bemerkt — aber „unerreichbarer
+Code enthält einen Fehler" ist eine schwächere Behauptung als dieselbe über erreichbaren Code, und
+sie steht hier als Beobachtung, nicht als Beleg.
+
+### Zwei Präzisierungen an (147)/(148)
+
+**Es sind Sprungfelder, keine Zeigertabellen.** `0x30f4` und `0x31f4` enthalten ARM-`b`-Befehle,
+keine Adressen: der Handler ist `Eintragsadresse + 8 + (disp24 << 2)`. Die Befehlskarte aus (148)
+bleibt unverändert (die Ziele waren richtig aufgelöst) — wer sie aus den Bytes nachbaut, braucht
+aber die Dekodierung.
+
+**„Das Host-Paket hat gar kein Indexfeld" galt für den benutzten Weg, nicht für das Protokoll.**
+Befehl `0x9b` (`acDspInstallOutputMixer`) trägt tatsächlich nur `(addr, size)` und ruft den Parser
+mit Index 0. Befehl `0x82` ist aber derselbe Parser, direkt betreten — und der nimmt den
+Eintragsindex sehr wohl aus `byte2`. Ein mehrteiliges `.FOB` ist im Prinzip erreichbar, nur nicht
+von irgendetwas, das in diesem Spiel Befehle sendet. Die Korrektur aus (148) („beide Aufrufer setzen
+den Index hart 0") bleibt in ihrer Substanz richtig, war in ihrer Begründung aber zu weit gefasst.
+
+Nicht implementiert (`sdk/impl/audio64.c` bleibt ein Stub).

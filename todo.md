@@ -13350,3 +13350,94 @@ Beides steht jetzt im Docstring des Werkzeugs.
 
 Geändert: `tools/find_missing_functions.py` (Rahmenfilter, Kettenauswahl, Docstring). Keine
 Verhaltensänderung im Spiel.
+
+---
+
+## (156) Das Debugmenü hat 15 Seiten, nicht sieben — und (153)s Eintrittsbedingung war falsch gelesen
+
+(155) machte das Lückenwerkzeug genauer, sagte aber nichts darüber, *was* in den Lücken liegt. Der
+naheliegende nächste Schritt kostet keinen Ghidra-Lauf: für jede Lücke die 4-alignten Wörter
+auflösen, die auf Strings zeigen. Als `tools/name_code_gaps.py` abgelegt.
+
+**203 von 644 Spielcode-Lücken benennen sich selbst.** Die dichtesten:
+
+| Lücke | Bytes | Was die Strings sagen |
+|---|---|---|
+| `0x8c0741b8..0x8c076fc4` | 11788 | 238 Waffen-Sounds (`Weapons\ShellWood`, `Weapons\Phat4_Shot`) |
+| `0x8c083bcc..0x8c084c88` | 4284 | Ingame-Menü-Sprites (`IngameMenu\`, `BACK_Beehive`, `TOP_submenu`) |
+| `0x8c05ba96..0x8c05c234` | 1950 | die 54 KI-Zustandsnamen |
+| `0x8c100c68..0x8c101f9c` | 4916 | Jacks Körpervarianten (`Normal_Body`, `HalfAction_Body`, `Wet_Body`, `Body_Angela`) |
+| `0x8c111f9c..0x8c112378` | 988 | Motorrad-Animationszustände (`StraightTurnRightLeanRight` …) |
+
+Die KI-Zustandslücke habe ich **geprüft und verworfen**: die 54 Goals sind längst vollständig
+benannt, und die Memory-Notiz warnt ausdrücklich davor, das erneut zu untersuchen — eine frühere
+Sitzung hat genau das redundant getan. Der Scanner findet hier also, was die Notiz zu ihm schon sagt:
+meist ein bekanntes System mit ungelesenem Inneren, nicht ein unbekanntes.
+
+### Das Wurzelmenü, vollständig
+
+Zwei Lücken zeigten dagegen `LOAD/SAVE MENU:…` und `DECALTREE FLAGS MENU:` — Seiten, die **meine
+eigene Liste in (153) nicht hat**. Eine Suche nach `MENU:`-Strings findet 14 Titel, und darunter den
+Wurzeltext bei **`0x8c134400`**, 238 Bytes, `:`-getrennt:
+
+```
+DEBUG MENU · SCENE MENU · ITEMS MENU · FILES/DB/OBJ MENU · LOAD/SAVE MENU ·
+MISC OPTIONS MENU · DEBUG INFO · VERTEX BUFFER MENU · MOVIE MENU · SOUND MENU ·
+ENEMY MENU · SOUND DATABASE MENU · COLLISION MENU · TRIGGER MENU ·
+RT-CUTSCENE MENU · STREAM VOLUME MENU · CANCEL
+```
+
+Der erste Eintrag ist der Titel, es folgen **15 Seiten**. (153) schrieb „mindestens sieben statt
+drei" — das „mindestens" war berechtigt, die Zahl mehr als halb zu klein. Die Vorgehensweise war
+schuld: ich hatte die Zeigerliste des Dispatchers gelesen, nicht seinen Menütext, und eine
+Zeigerliste enthält nur, was per Literal erreicht wird.
+
+Bemerkenswert ist Eintrag 3, **`FILES/DB/OBJ MENU`**: die Dokumentendatenbank aus (152) hat ihre
+eigene Debugseite. Und `MOVIE MENU` ist der bereits dokumentierte `.4XM`-Entwickler-Filmbrowser,
+`ENEMY MENU` die bekannte KI-Seite (`FUN_8c05118a`, Eigentitel `ENEMY OPTIONS MENU:`), `SOUND MENU`
+mein `FUN_8c0531ac` mit `NAME`/`VOLUME`/`PITCH`.
+
+### Die Tastenkombination — und eine Korrektur an (153)
+
+Der Dispatcher prüft nicht eine Taste, sondern **fünf**, mit Ausschlussbedingungen:
+
+```c
+if (*(int*)0x8c14adb0 != 0) return;          /* Menü schon offen         */
+if (*(int*)0x8c151d64 != 0) return;
+if (!pressed(40)) return;                    /* beide müssen gedrückt    */
+if (!pressed(15)) return;
+if ( pressed(27)) return;                    /* diese drei NICHT         */
+if ( pressed(28)) return;
+if ( pressed(30)) return;
+*(int*)0x8c14adb0 = 1;                       /* ab hier: Menü ist offen  */
+FUN_8c0c8924("DebugFont");
+```
+
+> **Korrektur zu (153).** Dort steht „`*(0x8c14adb0) != 0` … Gate 1 muss gesetzt sein". **Falsch —
+> es muss frei sein.** Ich hatte `bf` als „branch if set" gelesen; `tst r3,r3` setzt T auf
+> *r3 == 0*, also springt `bf` gerade dann, wenn der Wert **ungleich** 0 ist — und das Sprungziel
+> `0x8c04f2d8` ist der `rts`. Die Bedingung für `0x8c151d64` war richtig, die für `0x8c14adb0`
+> genau verkehrt.
+>
+> Und der Fehler verdeckte die Bedeutung: `0x8c14adb0` wird bei `0x8c04f344` vom Menü **selbst** auf
+> 1 gesetzt. Es ist kein von außen zu setzender Freischaltschalter, sondern das **Reentranz-Flag**
+> („Menü ist offen"), das genau verhindert, dass die Tastenkombination das Menü ein zweites Mal
+> aufmacht. Vier Nutzer im Abbild: der Dispatcher, `FUN_8c04f41c` (vermutlich das Schließen),
+> `FUN_8c05222e`, `FUN_8c095274`.
+
+> **Merksatz: bei SH-4 immer die Sprungrichtung mitprüfen, nicht nur die Vergleichsoperation.**
+> `tst` prüft auf *null*, nicht auf *wahr*, und `bf`/`bt` invertieren einander — eine Verwechslung
+> dreht die Bedingung um, ohne dass irgendetwas unplausibel aussieht. Hier machte sie aus einem
+> Reentranz-Schutz einen Freischaltschalter, was zur Debugmenü-Erzählung sogar besser passte.
+
+Damit ist der zweite in (153)/(154) offen gelassene Punkt so weit geschlossen, wie er ohne die
+Registrierungsfunktion gehen kann: **die Kombination** ist bekannt (zwei Tasten gedrückt, drei
+nicht), die Abbildung der virtuellen IDs `40`/`15`/`27`/`28`/`30` auf physische `CONT_*`-Codes
+weiterhin **nicht**. Die drei Ausschluss-IDs sind ein Hinweis darauf, dass sie anderswo im
+Debugwerkzeug belegt sind — der Zugang vermeidet Kollisionen.
+
+Nebenbei, ohne Beweiskraft, aber hübsch: das Item-Cheat-Menü enthält den String `"Tomte` —
+schwedisch. Passt zu `DISC/DISK1.ID`, das einen schwedischen Kinderreim enthält, und dazu, dass
+Headhunter beim schwedischen Studio Amuze entstand.
+
+Neu: `tools/name_code_gaps.py`. Nichts implementiert.

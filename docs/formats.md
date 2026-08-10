@@ -1487,6 +1487,33 @@ for the `mov.w @(disp,PC)` that feeds the packet's command word), right half fro
 take a bank index, a trim pair, or a reset selector in the packet. Headhunter reaches the DSP only
 through the two convenience wrappers `0x9a`/`0x9b`.
 
+*(`0x80` was `acSystemInit` in this table on first pass. **Retracted 2026-08-10**: `acSystemInit`
+sends no command at all. The `0x80` I read as its command word is `mov.w 0x8c122ff4,r3` = a
+**struct offset** — `r3 = 0x80 + r14` with `r14 = 0x8c30f860`, the destination of a 12-byte string
+copy that stores `"audio64.drv"` or `"midida.drv"` at `[global + 0x80]` depending on `driverType`.
+Same class of mistake as the `0x9a` mix-up in (147): a plausible constant in the right function,
+never checked against its use.)*
+
+Four of the remaining eight are now accounted for individually:
+
+- **`0x89` and `0x8f` are deliberately empty** — a bare `mov pc, lr` of their own, *not* the shared
+  default at `0x32c4`. Reserved slots, present in the jump field, doing nothing.
+- **`0x80` (`0x336c`) is a flag-selected bulk reset**: `byte5` mutes the two CDDA slots, `byte6`
+  calls the DSP reset chain at `0x3874`, `byte7` zeroes all 16 output-mixer slots. Never sent.
+- **`0x9f` has no sender because the SH-4 bypasses the queue.**
+  `acSystemResetArmInterrupt` (`0x8c12306c`) calls `acG2WriteLong` directly with the value `0x20`,
+  writing the AICA interrupt register straight over the G2 bus instead of enqueueing a command. So
+  a handler with no sender does not always mean dead code — sometimes it means there are two paths
+  to the same register and the game takes the short one.
+
+That last pair also decodes cleanly against the AICA interrupt registers, which is what makes the
+reading safe: command `0x9e` (`acSystemRequestArmInterrupt`, handler `0x435c`) appends its
+`byte2` to the 64-byte ARM7→SH-4 event ring at `0xaec` and then writes `0x20` to `0x008028b8`
+(`MCIPD`, main-CPU interrupt pending) to raise the interrupt; command `0x9f` writes the same `0x20`
+to `0x008028bc` (`MCIRE`, the reset register) to clear it. Request and acknowledge, one register
+apart. Likewise `acSystemSetStereoOrMono` (`0x8a`) writes bit 7 of `0x00802801` — the `MONO` bit of
+the AICA common register — confirming its name from the hardware side.
+
 Two things fall out of the table that are worth more than the table:
 
 **MIDI does not exist in this game, twice over.** The twelve `acMidi*` entry points send commands

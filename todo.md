@@ -13535,3 +13535,56 @@ Plausibelste Erklärung für die vier Fehlschläge: die virtuellen IDs werden ni
 Registry-Kopf und einem Großteil davon ohne Ghidra-Abdeckung ist das kein Nebenbei-Ziel mehr.
 
 Nichts implementiert.
+
+---
+
+## (158) `nodes[].name` wurde nie gefüllt — repariert; und die pauschale Anker-Deutung aus (157) ist widerlegt
+
+(157) konnte die Anker-Hypothese für die `_P`-Objekte nicht belegen, weil im
+`--export-split`-Manifest **alle 56 Knotennamen leer** waren, und schrieb das dem Exporter zu.
+
+> **Korrektur: der Exporter war nie schuld.** `aob_export.c` ruft seit immer
+> `json_escape_fputs(n->name, fm)`, und `aob_node_t` hat ein `name[AOB_NAME_LEN]`-Feld. **Der Parser
+> hat es nur nie beschrieben.** Feld vorhanden, Ausgabe vorhanden, Zuweisung fehlt — die Sorte
+> Lücke, die man nur bemerkt, wenn man das Ergebnis benutzt statt den Code zu lesen.
+
+Die Zuordnung ist keine Vermutung: **`OBJS` legt genau einen Knoten an** und setzt `node_cur`, das
+folgende `NAME` benennt das Objekt in diesem Scope, und das folgende `3DTM` füllt die Matrix
+desselben Knotens. Also spiegelt der `NAME`-Zweig den Namen jetzt auf `nodes[node_cur]` — **nur, wenn
+der Knoten noch keinen trägt**, damit ein verschachteltes `NAME` keinen äußeren Knoten umbenennt.
+Ergebnis: **30 von 56 Knoten benannt** (vorher 0).
+
+### Was das über die `_P`-Objekte sagt — und was es widerlegt
+
+Genau **zwei** benannte Knoten haben keine Geometrie *und* eine Translation ungleich Null:
+
+| Knoten | Translation |
+|---|---|
+| `Wp_BlackGuardian_P` | `(64.2, -5.7, -3.7)` |
+| `Wp_Mp5_Shell_P` | `(14.2, 7.4, 2.3)` |
+
+`Wp_BlackGuardian` ist Jacks Pistole, und ihre Geometrie liegt bei X≈55–57 (gemessen an den ersten
+POIN-Punkten der Waffenobjekte). **X = 64.2 liegt davor** — genau dort, wo eine Mündung sitzt. Für
+diese zwei ist „benannter Anker, dessen Nutzen in seiner Transformation liegt" damit belegt, nicht
+mehr nur gedeutet.
+
+**Für die anderen sieben ist es widerlegt.** `Wp_Mp5_P`, `Wp_Spas_P`, `Wp_Spas_Shell_P`,
+`Wp_NeuroStunner_P`, `Wp_MissileLauncher_P`, `Wp_BlackGuardian_Shell_P` sowie alle sechs
+`All_Water_Splash_*` und die zehn `All_Coll_*` bekamen **keinen** Knotennamen — sie haben kein eigenes
+`OBJS`, teilen den Knoten also mit einem Geschwisterobjekt und tragen **keine eigene Matrix**. Ohne
+eigene Matrix können sie keine eigene Position liefern.
+
+> **Also gilt (157)s naheliegende Deutung nicht einheitlich.** „Alle `_P` sind Anker" war zu
+> pauschal: dieselbe Namenskonvention wird für zwei verschiedene Dinge benutzt — echte
+> Transformationsknoten (zwei Fälle) und bloße Marker ohne eigene Transformation (sieben). Was ein
+> Marker ohne Matrix dem Spiel nützt, ist offen; plausibel ist ein Verweis, den der Code über die
+> **Objekt**liste findet, nicht über den Szenengraphen. **Eine Namenskonvention ist kein Beweis für
+> eine gemeinsame Implementierung** — vermutlich der wichtigste Satz dieser beiden Einträge, und er
+> gilt rückwirkend für jede „alle `X_*` sind Y"-Aussage in diesen Notizen.
+
+23 von 53 Objekten bleiben ohne Knotennamen. Das ist **Formatrealität, kein Fehler der Änderung**:
+mehrere Objekte pro Knoten sind erlaubt, und die konservative „nur einmal füllen"-Regel ist genau
+deshalb richtig.
+
+Geändert: `sdk/external/aob_viewer/aob_parser.c`. Der Hauptport (`src/aob_loader.c`) ist **nicht**
+angepasst — dort gibt es kein Namensfeld am Knoten, und ohne einen Verbraucher wäre das Zusatzballast.

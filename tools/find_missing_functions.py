@@ -16,9 +16,14 @@ Method
 ------
 1.  Scan the image for `sts.l pr,@-r15` (0x4f22), the PR save that every
     non-leaf SH-4 function performs.
-2.  Require the *next* instruction to be a real frame setup (`add #-imm,r15`,
-    `mov.l Rm,@(disp,r15)`, `mov.l Rm,@-r15`, `mov r15,Rn`, or a PC-relative
-    load).  This throws away stray 0x4f22 bytes sitting in data.
+2.  Require the *next* instruction to plausibly open a function body
+    (`add #-imm,r15`, `mov.l Rm,@(disp,r15)`, `mov.l Rm,@-r15`, `mov r15,Rn`,
+    a PC-relative load, or `mov #imm,Rn`).  This throws away stray 0x4f22
+    bytes sitting in data.  `mov #imm,Rn` was missing until 2026-08-10, which
+    silently dropped every function that saves PR and goes straight to
+    building a call argument without allocating a frame at all -- the
+    debug-menu page at 0x8c053866 (`sts.l pr,@-r15; mov #2,r5`) is the case
+    that exposed it.  Adding it raised the counts from 326/709 to 328/720.
 3.  Walk backwards over the callee-saved register pushes that precede the PR
     save (`mov.l Rm,@-r15`, `fmov.s FRm,@-r15`) to get the *real* entry
     point.  The player tick starts six instructions before its own `sts.l pr`.
@@ -39,6 +44,20 @@ Known limits, stated rather than hidden
     after the PR save is a plain PC-relative load into r3 -- covered by the
     0xDnnn case now, but the filter is deliberately conservative and will
     keep producing false negatives.  It is a floor on the gap, not a census.
+*   **Accuracy, not just completeness (measured 2026-08-10).**  Replaying
+    step 3 against the 2991 Ghidra-known functions that do have a PR save,
+    the reported address equals the real entry point in only **67.3%** of
+    cases.  The other third are *too late*: the walk stops at the PR save
+    because the bytes in front of it are ordinary work rather than register
+    pushes (67.3% of all functions have `sts.l pr` as their very first
+    instruction; the rest spread out to +22).  Real case: the debug-menu page
+    at 0x8c0531ac does two global stores before saving PR, and comes out as
+    0x8c0531d8, 0x2c bytes late.
+    Being late is far less harmful than being early -- Ghidra disassembles
+    forward from whatever address it is given, so a mid-function address still
+    recovers most of the body, while an address inside a literal pool yields
+    garbage.  But do not read the output as a list of entry points; read it as
+    "there is undisassembled code at or just before this address".
 
 Usage
 -----
@@ -92,6 +111,13 @@ def scan(data, known, require_called):
         )
 
     def is_frame_setup(x):
+        # What may legitimately follow the PR save.  The name is historical:
+        # this is really "does the next word look like the start of a function
+        # body", and a function that only calls others needs no frame at all --
+        # it saves PR and goes straight to building an argument.  Leaving
+        # `mov #imm,Rn` out of this list silently dropped every such function
+        # (real case: the debug-menu page at 0x8c053866, whose second word is
+        # `mov #2,r5`).
         return x is not None and (
             (x & 0xFF80) == 0x7F80  # add    #-imm,r15
             or (x & 0xF00F) == 0x1F02  # mov.l  Rm,@(disp,r15)
@@ -99,12 +125,14 @@ def scan(data, known, require_called):
             or (x & 0xF0FF) == 0x6F03  # mov    r15,Rn
             or (x & 0xFF00) == 0x9000  # mov.w  @(disp,pc),r0
             or (x & 0xF000) == 0xD000  # mov.l  @(disp,pc),Rn
+            or (x & 0xF000) == 0xE000  # mov    #imm,Rn
         )
 
+    # Counted unconditionally: --all skips the *filter* below, but the entry-
+    # point disambiguation in the backward walk needs this table in both modes.
     literals = collections.Counter()
-    if require_called:
-        for off in range(0, len(data) - 3, 4):
-            literals[struct.unpack_from("<I", data, off)[0]] += 1
+    for off in range(0, len(data) - 3, 4):
+        literals[struct.unpack_from("<I", data, off)[0]] += 1
 
     lo, hi = min(known), max(known)
     found = set()
@@ -115,9 +143,36 @@ def scan(data, known, require_called):
             continue
         if not is_frame_setup(word(addr + 2)):
             continue
+        # Walk back over the register pushes that precede the PR save.  The
+        # walk cannot tell code from data, and SH-4 puts a literal pool between
+        # functions -- float literals alias the push encodings (0x2FE6 masks to
+        # `mov.l r14,@-r15`, any 0xFF?B word to `fmov.s FRm,@-r15`), so it can
+        # run into the preceding pool and report an entry point a few bytes too
+        # low.  Real case: the debug-menu page at 0x8c053866 has
+        # 0x2FE6/0xFFFB/0xFFCB in front of it and came out as 0x8c053860.
+        #
+        # Measured against the 2991 Ghidra-known functions that have a PR save,
+        # though, that failure does not occur once -- so it is a real but rare
+        # hazard, not a systematic one.  Prefer a chain member that callers
+        # actually point at, and fall back to the far end (the old behaviour)
+        # otherwise; on those 2991 controls the two agree exactly, so this is
+        # a hardening with no measured effect on the corpus, kept because the
+        # 0x8c053866 case is documented and the alternative silently emits an
+        # address inside a literal pool.
+        #
+        # Two other pickers were tried and rejected by the same measurement:
+        # always taking the PR save (identical, 67.3%) and searching a 8/16/24-
+        # byte literal window below it (worse -- 67.1/67.0/66.8% -- and it
+        # introduces too-low answers where the far end had none).
+        chain = [addr]
         start = addr
         while is_push(word(start - 2)) and (start - 2) not in known:
             start -= 2
+            chain.append(start)
+            if len(chain) > 12:  # no real prologue pushes this many registers
+                break
+        referenced = [c for c in chain if literals[c]]
+        start = referenced[-1] if referenced else chain[-1]
         if require_called and not literals[start]:
             continue
         found.add(start)

@@ -14100,3 +14100,61 @@ zweiter Schreiber", nicht „kein Verbraucher". Der Nebenbefund, dass mein Umsch
 Fenster war zwei Bytes zu kurz), betrifft nur die Beschriftung, nicht die Zählung.
 
 Nur Dokumentation.
+
+---
+
+## (167) `--census`: die Umkehrung des Schreibersuchens funktioniert hier NICHT — mit Messung (2026-08-11)
+
+(165)/(166) fanden Schreiber, indem sie die Suchform korrigierten. Naheliegende Umkehrung: **welche
+Globals werden gelesen, aber nie geschrieben?** Ein Torwächter, den nichts setzt, bewacht einen Zweig,
+der nicht feuern kann — genau so fiel `DAT_8c14b0f0` in (165). Als `--census`-Modus in einem
+Durchlauf über das ganze Abbild implementiert. **Ergebnis: die Technik trägt in diesem Codebestand
+nicht.** Der Modus bleibt nur erhalten, damit das nicht noch einmal herausgefunden wird.
+
+**Erste Fassung: 107 Kandidaten, davon null brauchbar.** Der Spitzencluster
+`0x8c2e2fd0`/`8c2e3008`/`8c2e301c`/`8c2e3020`/`8c2e3014` (je 2–9 Lesestellen, kein Schreiber, keine
+Argumentübergabe, keine Bulk-Init im Bereich) sah stark aus. **Alle 15 Lesestellen im Dekompilat
+übergeben den Wert nur als Argument an Textzeichenfunktionen (`FUN_8c0e8460("Font_estile", …)`), keine
+einzige verzweigt darauf.** Ein immer-null-Handle heißt „Standard", nicht toter Code.
+
+> **Merksatz: „nie geschrieben" ist nur dann ein Befund, wenn der Wert eine Verzweigung steuert.**
+> Für Daten, die bloß weitergegeben werden, folgt daraus **nichts** — und die überwiegende Mehrheit
+> ungeschriebener Globals ist genau das. Ohne diese Unterscheidung ist die Ausgabe eine Liste
+> gewöhnlicher Daten mit einer suggestiven Überschrift.
+
+Also einen Torwächter-Filter eingebaut: eine Lesestelle zählt nur, wenn innerhalb der nächsten sechs
+Halbwörter ein `tst`/`cmp` auf dem geladenen Register steht, gefolgt von `bt`/`bf`. **107 → 26.**
+
+**Und die 26 sind auch keine toten Zweige.** Die sechs stärksten von Hand geprüft:
+
+| Kandidat | Lese/Tore | was es wirklich ist |
+|---|---|---|
+| `8c240170/180/184` | 6/6 | die **Materialflags aus (161)** — Schreiber bewiesen: `FUN_8c076fc4` per indiziertem Store |
+| `8c2e1570` | 51/5 | Feld des Bike-Konfigurationsblocks `0x8c2e156c` |
+| `8c2051dc` | 10/5 | Kamera-Slottabelle (`project_camera_slot_table`), indiziert |
+| `8c2e1a3c` | 5/4 | Spielerkontext `+0x28`, geschrieben über den Kontextzeiger |
+| `8c1874d8` | 3/3 | liegt im Konstantenbereich — „nie geschrieben" ist dort erwartbar |
+| `8c2e1ba8` | 4/4 | wird gegen `0x4d` und `0x4e` verglichen |
+
+Der letzte ist die klarste Widerlegung, und sie kommt **aus der Ausgabe selbst**: ein Vergleich gegen
+zwei spezifische Magiewerte ist sinnlos, wenn nichts diese Werte schreibt. Der Schreiber existiert
+also und ist bloß unauflösbar.
+
+**Damit ist eine vierte Schreibgestalt dokumentiert**, die (165) noch nicht kannte:
+**indizierter Store** `*(base + index*4) = v` mit `index` als Laufzeitwert. Kein Element bekommt eine
+Literalreferenz, und ohne Emulation ist das nicht auflösbar. Genau diese Gestalt versteckte die
+Materialflags — und sie **dominiert** die Zensusausgabe. Ein Totzweigsuchlauf hier bräuchte also
+Emulation, keinen besseren statischen Tracker.
+
+> **Merksatz: ein Werkzeug, das gegen die eigenen Altbefunde läuft, prüft sich selbst.** Drei der
+> ersten vier Zensustreffer waren Globals, deren Schreiber ich in **dieser Session** bewiesen hatte.
+> Das ist kein Ärgernis, sondern die billigste verfügbare Kalibrierung — hätte die Liste sie *nicht*
+> enthalten, wäre der Filter falsch. Dieselbe Regel wie bei `find_missing_functions.py`s
+> Kontrollpunkten.
+
+Nebenbefund für eine spätere Fassung: die Untergrenze `0x8c140000` schließt den Konstantenbereich mit
+ein (`0x8c1874d8`), sie sollte höher liegen. Nicht geändert, weil der Modus ohnehin keine Befunde
+liefert.
+
+Geändert: `tools/find_writers.py` (Modus `--census` + Torwächterfilter + vierte Schreibgestalt und das
+Messergebnis im Docstring). Keine Portänderung.

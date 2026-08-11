@@ -116,7 +116,7 @@ fi
 #
 # So: run the freshly built binary once and read the count it prints. One extra
 # launch, and it cannot drift from whatever the game actually offers.
-CATLINE=$(cd "$OUT/current" && timeout 20 ./headhunter 2>/dev/null | grep -m1 '^\[ahf\] catalog: ' || true)
+CATLINE=$(cd "$OUT/current" && timeout 20 ./headhunter --gamepad 0 2>/dev/null | grep -m1 '^\[ahf\] catalog: ' || true)
 N=$(echo "$CATLINE" | sed -n 's/^\[ahf\] catalog: \([0-9]*\) archives.*/\1/p')
 if [ -z "$N" ] || [ "$N" -lt 1 ]; then
     echo "[sweep] could not read the archive catalog from the build -- aborting." >&2
@@ -128,7 +128,7 @@ fi
 # out-of-range ahf_index to 0 (game_main.c), so its extra runs would all be
 # archive 0 rather than the archive the current build ran. That produces
 # spurious "fixed"/"new" rows, so say so rather than let it pass unremarked.
-BN=$(cd "$OUT/baseline" && timeout 20 ./headhunter 2>/dev/null | grep -m1 '^\[ahf\] catalog: ' | sed -n 's/^\[ahf\] catalog: \([0-9]*\) archives.*/\1/p' || true)
+BN=$(cd "$OUT/baseline" && timeout 20 ./headhunter --gamepad 0 2>/dev/null | grep -m1 '^\[ahf\] catalog: ' | sed -n 's/^\[ahf\] catalog: \([0-9]*\) archives.*/\1/p' || true)
 if [ -n "$BN" ] && [ "$BN" != "$N" ]; then
     echo "[sweep] WARNING: baseline offers $BN archives, current offers $N."
     echo "[sweep]          indices >= $BN are archive 0 in the baseline -- compare those rows manually."
@@ -140,7 +140,12 @@ echo "[sweep] $N archives x 2 builds, ${SECS}s each (~$((N * SECS * 2 / 60)) min
 for variant in baseline current; do
   cd "$OUT/$variant"
   for i in $(seq 0 $((N - 1))); do
-    printf 'window_width=640\nwindow_height=480\nfov_degrees=60.00\nvsync=0\nahf_index=%d\nstarting_scene=1\nlanguage=0\n' "$i" > headhunter.cfg
+    # gamepad=0 is not cosmetic: SDL_VIDEODRIVER=offscreen disables video
+    # only, so an attached controller keeps delivering button events into the
+    # level scene's key bindings (SPACE cycles the archive, A reloads the
+    # level) while the sweep runs. That made repeated runs of one unchanged
+    # build disagree -- see todo.md (172).
+    printf 'window_width=640\nwindow_height=480\nfov_degrees=60.00\nvsync=0\nahf_index=%d\nstarting_scene=1\nlanguage=0\ngamepad=0\n' "$i" > headhunter.cfg
     timeout "$SECS" ./headhunter > "$OUT/logs/${variant}_${i}.log" 2>&1 || true
   done
 done

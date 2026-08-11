@@ -28,6 +28,7 @@
     .discs          =    3,   /* both discs, matching the previous behaviour */ \
     .verbose_paths  =    0,                                                   \
     .check_assets   =    1,                                                   \
+    .gamepad        =    1,                                                   \
 }
 
 HHConfig g_config = HH_CONFIG_DEFAULTS;
@@ -53,7 +54,7 @@ typedef enum {
     K_ahf_roots, K_asset_roots, K_discs, K_font_subdir,
     K_locale_subdir, K_locale_shared_archive,
     K_screenshot_dir, K_export_dir, K_log_dir,
-    K_verbose_paths, K_check_assets,
+    K_verbose_paths, K_check_assets, K_gamepad,
     K_COUNT
 } CfgKey;
 
@@ -145,6 +146,14 @@ static const CfgEntry TABLE[K_COUNT] = {
                       "print the resolved path report at startup", "verbose-paths" },
 [K_check_assets]  = { "check_assets",  T_INT,   &g_config.check_assets,
                       "warn about archives with no extracted directory", "check-assets" },
+[K_gamepad]       = { "gamepad",       T_INT,   &g_config.gamepad,
+                      "open an attached game controller (0 for headless runs)",
+                      "gamepad",
+                      "SDL_VIDEODRIVER=offscreen disables video only -- joystick\nand "
+                      "game-controller enumeration keep running, so a real\ncontroller "
+                      "on the desk still presses the level scene's\nbindings during an "
+                      "unattended measurement. Pass --gamepad 0\nfor reproducible "
+                      "headless runs." },
 };
 
 static void entry_set(const CfgEntry *e, const char *val)

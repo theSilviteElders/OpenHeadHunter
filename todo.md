@@ -13907,3 +13907,78 @@ Einstiegspunkte in **ein** Format, nicht zwei Formate.
 nie nach einem ROM-Tabellenindex. Keine der beiden Reihenfolgen kann dort falsch angewandt werden.
 
 Nur Dokumentation: `AGENTS.md`, Abschnitt „SURF sub-tag table".
+
+---
+
+## (164) Der Schreiber der Heldenposition — ein vierfach gemeldetes „no writer found" war ein Suchmusterfehler (2026-08-11)
+
+Ziel diesmal absichtlich nicht aus dem Disassemblat gewählt, sondern aus den **ausdrücklich als offen
+markierten** Stellen der eigenen Doku (`AGENTS.md`s „Still unresolved" bei der Eingabe-Registry). Der
+Faden „Player controller" ist als **harte blinde Stelle** notiert, mit der Anweisung, ihn ohne eine
+wirklich neue Technik nicht wieder zu öffnen. Es gab eine.
+
+**Der Widerspruch stand in der Notiz selbst.** `project_input_registry_correction` meldet in
+Follow-up 14 und 15 „zero writes found" für `_DAT_8c2e1a64` — einmal per Namensgrep, einmal per
+registergenauem Store-Scan über das ganze Abbild, plus einmal über den Kameracluster. Dieselbe Datei
+nennt aber an zwei anderen Stellen zwei Schreibvorgänge: `FUN_8c09aeb2(obj+8, ctx+0x50)` und
+`FUN_8c0a78f0(&DAT_8c2e1a64, delta)`. Und `0x8c2e1a14 + 0x50 == 0x8c2e1a64`.
+
+> **Merksatz: wer nach `mov.l Rm,@Rn` sucht, findet keine Schreibvorgänge, die über ein
+> Zeigerargument laufen.** Auf SH-4 schreibt ein Vec3-Update fast nie inline — es ruft
+> `helper(&dst, &src)`. Im Aufrufer steht dann `mov.l #addr,r4 ; jsr`, und **kein** Store. Drei
+> Scan-Generationen suchten das Falsche, jede sorgfältiger als die vorige. Die richtige Frage ist
+> nicht „wer speichert dorthin", sondern **„wer übergibt die Adresse als Argument, und schreibt der
+> Aufgerufene durch dieses Argument"**.
+
+Also umgedreht gescannt (Registerverfolgung über das ganze Abbild, Literal- *und*
+Basis+Offset-Form, `r4`–`r7` nach jedem Aufruf invalidiert — ohne diese Invalidierung meldet der
+Scanner 278 statt 86 Stellen, weil ein altes `r6` überall klebt). `FUN_8c0a78f0` aus seinem eigenen
+Rumpf als `dst += src` bestätigt, **`r4` ist das Ziel**. Ergebnis: genau **zwei** Schreiber.
+
+| Stelle | Funktion | Bedeutung |
+|---|---|---|
+| `0x8c0f2482` | `FUN_8c0f1d84` | die schon dokumentierte Bike-Synchronisation (Modus 6) |
+| `0x8c03fac4` | `FUN_8c03f7ac` | der als „strongest new player-movement candidate" markierte Kandidat |
+
+**Und der Kandidat ist es nicht.** `FUN_8c03f7ac(obj)` wird von `FUN_8c03fb08` je Frame auf jeden
+aktiven Gegner und auf den besessenen Spieler gerufen. Sein **ganzer Rumpf liegt in einer Schleife**
+über `DAT_8c148cb4` (Zeile 55 öffnet, Zeile 429 schließt, `return` in 430) — bei leerer Registry tut
+er also **nichts**. Die Registry wird nur von `FUN_8c03f760` gefüllt, dessen einziger Aufrufer
+`API[219]` ist, und das kommt im ganzen 456-Dateien-Korpus **dreimal** vor, alle in
+`SXX_LAB_ELEVATOR`:
+
+```
+API[219](get_object_by_gamedata_id(42|43|44), 200.0, 480.0)
+```
+
+Drei AGD-DYNO-Objekte, ein Radius, eine Höhe. Je Eintrag berechnet der Verbraucher ein Delta, dreht es
+per `FUN_8c09aee0` in den Weltraum und addiert es auf die Objektmatrix (`FUN_8c01113e` auf `obj+8`),
+das Positionsfeld (`obj+0x50`) und dann entweder die drei Heldenspiegel (`&DAT_8c2e1a64`,
+`_DAT_8c2e1a38+0x50`, `0x8c2e1a48`) — wenn `FUN_8c05b92a` „kein Gegner" sagt — oder die
+Positionsfelder des Gegnerdatensatzes. **Dieses Spiegeltripel ist genau das Idiom der bestätigten
+Bike-Synchronisation**, also die Signatur von „etwas anderes hat die Figur bewegt".
+
+**`FUN_8c03f7ac` ist damit ein Mitfahr-Volumen für Aufzüge/bewegte Plattformen und in 84 von 85 Leveln
+komplett inert.** `api_219` von `register_point_marker(x, y, id) (tentative)` auf
+`register_carrier_volume(object, radius, height)` umbenannt — die alte Argumentdeutung war zusätzlich
+falsch, der Int ist ein Objekthandle und landet im **ersten** Array, nicht eine Y-Koordinate.
+
+**Was NICHT gelesen wurde**, ausdrücklich: die innere `while`-Schleife des Verbrauchers, die das Delta
+aus der Geometrie des registrierten Objekts ableitet (baut vorher per `FUN_8c0cd668` einen
+Vertex-Cache). „Radius, Höhe" ist die *Gestalt* der zwei Floats, keine verifizierte Bedeutung.
+
+> **Merksatz: eine Notiz, die viermal „nicht gefunden" sagt und an zwei anderen Stellen den Fund
+> enthält, ist kein Widerspruch im Korpus, sondern einer im Register.** Beide Aussagen waren wahr —
+> „kein Store" und „hier wird geschrieben" — weil sie verschiedene Dinge messen. Bei einem mehrfach
+> gescheiterten Faden lohnt es, die **eigenen Negativbefunde nebeneinanderzulegen und zu fragen, was
+> genau jeder gemessen hat**, bevor man eine fünfte Technik ansetzt.
+
+Der Kernmechanismus des Fadens bleibt, wie 2026-07-20 geschlossen: Besitznahme statt eigener
+Bewegungsfunktion. Neu ist, dass der letzte offene Nebenpunkt („wer schreibt die Positionsspiegel")
+beantwortet und der stärkste Kandidat als etwas anderes identifiziert ist. Damit ist auch
+`AGENTS.md`s „Still unresolved"-Absatz zur Eingabe-Registry insofern erledigt, als der dort
+vorgeschlagene Verdacht (ein verpasster Grep) bestätigt ist — nur nicht beim Stick, sondern bei den
+Schreibvorgängen.
+
+Geändert: `src/asb_api.c`s `api_219` (Label + Kommentar, Rumpf unverändert, Popreihenfolge war schon
+richtig). Build sauber.

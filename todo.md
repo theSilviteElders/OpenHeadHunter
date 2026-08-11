@@ -14048,3 +14048,55 @@ eine schmale Restlücke, aber keine leere.
 > Kanal", sondern „kann er überhaupt feuern".
 
 Neu: `tools/find_writers.py`. Keine Codeänderung am Port.
+
+---
+
+## (166) 14 von 16 Debugmenü-Schaltern sind im ausgelieferten Spiel wirkungslos — quantifiziert (2026-08-11)
+
+Zweite Anwendung von `tools/find_writers.py` aus (165), diesmal mit einer **falsifizierbaren
+Vorhersage vorweg**. (125)/(151) ließen `DAT_8c14addc` offen: das „unendliche Munition"-Flag, „no
+writer found this pass, just the 5 readers". `project_dev_debug_menu_system` kennt aber einen
+Menüeintrag **`UNLIMITED AMMO`**. Vorhersage: der Schreiber liegt im MISC-OPTIONS-Menü
+(`FUN_8c051704`).
+
+**Bestätigt, ein einziger Schreiber bei `0x8c051e42`** — und zwar im kanonischen Umschalt-Idiom, nicht
+bloß im richtigen Adressbereich:
+
+```
+mov.l  0x8c14addc,r3 ; mov.l @r3,r0 ; tst r0,r0 ; movt r0 ; mov.l 0x8c14addc,r2 ; mov.l r0,@r2
+                                     ^^^^^^^^^^^^^^^^^^^^ r0 = (flag == 0), also flag = !flag
+```
+
+**Daraus die systematische Frage.** Das Menü schaltet insgesamt **16 verschiedene Globals** (aus
+`0x8c051704`–`0x8c051f4e` extrahiert). Für wie viele davon gibt es einen Schreiber *außerhalb* des
+Menüs — also einen Weg, dieselbe Wirkung im normalen Spiel zu erreichen?
+
+```
+16 Flags, 18 Stores insgesamt
+14 Flags:  genau ein Schreiber, und der ist das Menue selbst
+ 2 Flags:  ein zweiter, echter Schreiber
+   0x8c14ada4  <- 0x8c025dd2, in API[266]/set_damage_immunity_flag (schon dokumentiert)
+   0x8c14adac  <- 0x8c0b42c0, in FUN_8c0b3f6c -- die Funktion mit dem String "Boss_Flag",
+                  Zeile 193: DAT_8c14adac = (uint)(param_3 != 0)
+```
+
+Das **schärft** die bestehende Aussage „none of the entry points has a found static caller" von einer
+Aussage über *Einstiegspunkte* zu einer über *Wirkungen*: `FUN_8c04f2c4` hat null Referenzen im
+Abbild, und für 14 der 16 Schalter gibt es auch keinen zweiten Weg. Diese vierzehn
+Debug-/Cheat-Verhalten sind im ausgelieferten Spiel **nicht aktivierbar**. Die zwei Ausnahmen sind
+keine Menüfunktionen, sondern Globals, die das Menü mit lebenden Systemen **teilt** — globale
+Schadensimmunität (Skript-API) und ein Bossflag.
+
+> **Merksatz: „unerreichbar" braucht die Angabe, ob Einstiegspunkt oder Wirkung gemeint ist.** Die
+> alte Notiz sagte das Richtige über den Einstieg und ließ offen, ob die Schalter anderswo dieselbe
+> Wirkung haben. Erst die Schreiberzählung pro Flag macht daraus eine Aussage über das Spiel statt
+> über den Aufrufgraphen. Verwandt mit (128) („unerklärt" vs. „ohne Wirkung") und (165) (der tote
+> Alarmkanal).
+
+Grenze, ausdrücklich: `find_writers.py` sieht keinen Store durch ein aus dem Speicher geladenes
+Register, und die 14 Flags wurden **nicht** einzeln auf Leser geprüft — die Aussage ist „kein
+zweiter Schreiber", nicht „kein Verbraucher". Der Nebenbefund, dass mein Umschalt-Idiom-Erkenner alle
+16 als „set" statt „toggle" markierte (der Literal-Ladebefehl steht zwischen `movt` und dem Store, mein
+Fenster war zwei Bytes zu kurz), betrifft nur die Beschriftung, nicht die Zählung.
+
+Nur Dokumentation.

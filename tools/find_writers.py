@@ -25,9 +25,17 @@ in three shapes, and a search for one shape is blind to the other two:
     `FUN_8c0a78f0(&DAT_8c2e1a64, delta)` (`dst += src`) from exactly two sites,
     while three separate store-scan generations reported zero writers.
 
-This script covers all three.  For shape 3 it can only report "the address is
+4.  **Indexed store.**  `*(base + index*4) = v`, where `index` is a runtime
+    value.  Nothing in the instruction stream names the element, and no
+    tracker without emulation can resolve it.  Real case: the per-material
+    sound flags at `0x8c240168`, written only by `FUN_8c076fc4` on behalf of
+    `API[378]`; each individual slot (`0x8c240170`, `0x8c240180`, ...) has no
+    literal reference anywhere in the image.
+
+This script covers shapes 1-3.  For shape 3 it can only report "the address is
 passed as argument N to F" -- whether F writes through it is a question about
-F's own body, so check the callee before calling it a writer.
+F's own body, so check the callee before calling it a writer.  **Shape 4 is out
+of reach**, and it is common: it dominates `--census`'s output (see below).
 
 Method and its limits
 ---------------------
@@ -55,7 +63,20 @@ Usage
 `--selftest` runs the three real cases above, whose answers are known
 independently, and reports whether each is found.  Run it after any change --
 a scan that cannot find the documented cases is refuted regardless of how
-plausible its output looks.
+plausible its output looks.  Note what it cannot do: it checks only for false
+*negatives*.  The first version passed it while reporting two invented writers.
+
+`--census` inverts the question: which globals are read but never written, i.e.
+which gate a branch that cannot fire?  **Measured verdict (2026-08-11): this
+does not work on this codebase, and the mode is kept only so the result is not
+re-discovered.**  107 globals are read and never written; filtering to the 26
+that are actually *branched on* and hand-checking the top six found zero dead
+branches -- every one is shape 4 (the material flags, the camera slot table, the
+bike config block, the player context) or read-only data.  The clearest
+disproof comes from inside the output: `_DAT_8c2e1ba8` is compared against
+`0x4d` and `0x4e`, and a comparison against two specific magic values is
+meaningless unless something writes them.  Finding dead branches here therefore
+requires resolving indexed writes, i.e. emulation.
 """
 
 import struct
@@ -214,12 +235,157 @@ def selftest(d):
     return 0 if ok else 1
 
 
+def census(d, base=BASE, lo=0x8C140000, hi=0x8C300000, min_reads=2):
+    """List globals that are READ but never written -- candidate dead branches.
+
+    Same tracker, run once over the whole image, tallying loads and stores per
+    resolved address instead of matching a target.  A gate global that nothing
+    ever sets means the branch behind it cannot fire; that is how the dead
+    fourth-alert-channel (`DAT_8c14b0f0`) was found, and this asks the question
+    corpus-wide instead of one address at a time.
+
+    Read the output as candidates, not findings.  Two systematic sources of
+    false positives:
+    *   **Bulk initialisation.**  A `memset`/struct-copy over a whole block
+        writes every member without a single per-address store -- the sound
+        group cache (`0x8c240084`, cleared with one `memset(.., -1, 0xe0)`) is
+        exactly this shape.
+    *   **Const data read through a computed index.**  A table read as
+        `base + i*4` resolves only when `i` happens to be tracked.
+    Both are usually obvious from the neighbourhood: check whether an adjacent
+    address is bulk-written, and disassemble the reader.
+    """
+    def u16(a):
+        o = a - base
+        return struct.unpack_from("<H", d, o)[0] if 0 <= o < len(d) - 1 else None
+
+    def u32(a):
+        o = a - base
+        return struct.unpack_from("<I", d, o)[0] if 0 <= o < len(d) - 3 else None
+
+    def is_gate_read(at, rn):
+        """Is the value loaded into `rn` at `at` used as a branch condition?
+
+        This is the distinction that makes the census mean anything.  A global
+        that is never written and is *branched on* gates a branch that cannot
+        fire -- that is a dead-code finding.  A global that is never written and
+        is merely *passed by value* says nothing at all: an always-zero handle
+        just means "default", and the read sites behave normally.  The first
+        run of this census reported a 5-address cluster at 0x8c2e2fd0-0x8c2e3020
+        with 2-9 reads each and no writer anywhere; all 15 read sites pass the
+        value straight to a text-draw call and not one branches on it, so
+        nothing followed from it.  Without this filter the output is a list of
+        ordinary data.
+        """
+        for k in range(1, 7):
+            x = u16(at + 2 * k)
+            if x is None:
+                return False
+            # tst Rn,Rn  /  cmp/eq Rm,Rn  /  cmp/xx Rm,Rn on the loaded register
+            touches = (((x & 0xF00F) == 0x2008 and ((x >> 8) & 0xF) == rn)
+                       or ((x & 0xF000) == 0x3000 and (x & 0xF) in (0x0, 0x2, 0x3, 0x6, 0x7)
+                           and (((x >> 8) & 0xF) == rn or ((x >> 4) & 0xF) == rn))
+                       or ((x & 0xFF00) == 0x8800 and rn == 0))     # cmp/eq #imm,r0
+            if touches:
+                nxt = u16(at + 2 * (k + 1))
+                if nxt is not None and (nxt & 0xFF00) in (0x8900, 0x8B00, 0x8D00, 0x8F00):
+                    return True
+        return False
+
+    reads, writes, passes, gates = {}, {}, {}, {}
+    regs = {}
+    a, end = base, base + len(d)
+    while a < end - 1:
+        w = u16(a)
+        if w is None:
+            break
+        hi_n = w & 0xF000
+        # --- reads whose effective address we can resolve --------------------
+        t = None
+        if (w & 0xF00F) == 0x6002:                        # mov.l @Rm,Rn
+            t = regs.get((w >> 4) & 0xF)
+        elif hi_n == 0x5000:                              # mov.l @(disp,Rm),Rn
+            b = regs.get((w >> 4) & 0xF)
+            t = b + (w & 0xF) * 4 if isinstance(b, int) else None
+        if isinstance(t, int) and lo <= t < hi:
+            reads[t] = reads.get(t, 0) + 1
+            if is_gate_read(a, (w >> 8) & 0xF):
+                gates[t] = gates.get(t, 0) + 1
+        # --- writes ----------------------------------------------------------
+        if (w & 0xF00C) == 0x2000 and (w & 3) != 3:       # mov.b/w/l Rm,@Rn
+            t = regs.get((w >> 8) & 0xF)
+            if isinstance(t, int) and lo <= t < hi:
+                writes[t] = writes.get(t, 0) + 1
+        elif hi_n == 0x1000:                              # mov.l Rm,@(disp,Rn)
+            b = regs.get((w >> 8) & 0xF)
+            if isinstance(b, int):
+                t = b + (w & 0xF) * 4
+                if lo <= t < hi:
+                    writes[t] = writes.get(t, 0) + 1
+
+        dead = None
+        # reuse the shared invalidation logic by re-deriving it here
+        n = (w >> 8) & 0xF
+        low = w & 0xF
+        if (hi_n == 0x6000 and low != 3) or hi_n == 0x5000 or hi_n == 0x4000 \
+           or hi_n == 0x9000 or (hi_n == 0x0000 and low in (0x9, 0xA, 0xC, 0xD, 0xE)) \
+           or (hi_n == 0x3000 and low not in (0x0, 0x2, 0x3, 0x5, 0x6)) \
+           or (hi_n == 0x2000 and low in (0x9, 0xA, 0xB, 0xD, 0xE)):
+            dead = n
+        if dead is not None:
+            regs.pop(dead, None)
+
+        if hi_n == 0xD000:
+            regs[n] = u32(((a + 4) & ~3) + (w & 0xFF) * 4)
+        elif hi_n == 0xE000:
+            i = w & 0xFF
+            regs[n] = i - 256 if i >= 128 else i
+        elif (w & 0xF00F) == 0x6003:
+            regs[n] = regs.get((w >> 4) & 0xF)
+        elif hi_n == 0x7000:
+            i = w & 0xFF
+            if isinstance(regs.get(n), int):
+                regs[n] = regs[n] + (i - 256 if i >= 128 else i)
+        elif (w & 0xFF00) == 0xC700:
+            regs[0] = ((a + 4) & ~3) + (w & 0xFF) * 4
+
+        if (w & 0xF0FF) == 0x400B or hi_n == 0xB000:
+            for argno in (4, 5, 6, 7):
+                v = regs.get(argno)
+                if isinstance(v, int) and lo <= v < hi:
+                    passes[v] = passes.get(v, 0) + 1
+            for r in range(8):
+                regs.pop(r, None)
+        elif w == 0x000B:
+            regs.clear()
+        a += 2
+
+    cand = [(gates.get(t, 0), n, t) for t, n in reads.items()
+            if n >= min_reads and not writes.get(t) and not passes.get(t)]
+    cand.sort(reverse=True)
+    gated = [c for c in cand if c[0]]
+    print("never written, never passed as an argument, read >= %d times: %d globals"
+          % (min_reads, len(cand)))
+    print("of those, %d are BRANCHED ON somewhere -- only those imply a dead branch\n"
+          % len(gated))
+    print("  %-10s %6s %6s   %s" % ("address", "reads", "gates", "note"))
+    for g, n, t in cand:
+        near = [t + o for o in (-8, -4, 4, 8) if writes.get(t + o)]
+        print("  %08x   %5d  %5d   %s" % (t, n, g,
+              "neighbour written: " + " ".join("%08x" % x for x in near) if near
+              else "no written neighbour within +/-8"))
+    return cand
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     d = load(sys.argv[1])
     if sys.argv[2] == "--selftest":
         sys.exit(selftest(d))
+    if sys.argv[2] == "--census":
+        census(d)
+        return
     report(d, {int(x, 16) for x in sys.argv[2:]})
 
 

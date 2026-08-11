@@ -524,11 +524,53 @@ Slot 4 (`FleshImpact1`) is played from two other sites in the same function, gat
 test rather than on the material — bodies are not surfaces.
 
 So **material 2 = Concrete** is now named by the engine, not inferred, and **material 9 = Glass** has
-a number. The earlier note that the `ParticleSystem\{Metal,Concrete,Wood,Glass}_Hit_FX` set proved
-the *vocabulary* but not the *numbering* still stands for those effects — the site that indexes the
-five FX pools by material was not found, and the five 15-instance pools (`0x8c2ce870`, `+0x3c` each)
-have exactly one accessor, a round-robin cursor bump (`FUN_8c123c94(cursor, 15)`), which selects
-nothing.
+a number.
+
+**Direction 1b — and the hit-FX selector does exist after all.** `FUN_8c0d82ee(obj, material)` is a
+plain if-chain returning one instance out of the five 15-slot pools the same loader preallocates
+(`FUN_8c0d7d3c`), advancing that pool's own round-robin cursor via `FUN_8c123c94(cursor, 15)`:
+
+| material | pool | asset |
+|---|---|---|
+| `7` | `0x8c2ce870` | `ParticleSystem\Metal_Hit_FX` |
+| `2` | `0x8c2ce8ac` | `ParticleSystem\Concrete_Hit_FX` |
+| `6` | `0x8c2ce8e8` | `ParticleSystem\Wood_Hit_FX` |
+| `9` | `0x8c2ce924` | `ParticleSystem\Glass_Hit_FX` |
+| `11` | `0x8c2ce960` | `ParticleSystem\SmokeBurst` |
+
+This is the strongest of the three sources, because it names the material with an **asset name**
+rather than a slot number: `9` → `Glass_Hit_FX` directly. It also separates `11` from `7` for the
+first time — they share a decal and an impact sound, but `11` emits smoke rather than sparks, which
+together with its `Lab\LBCold2` loop and its lab/ship/sewer-corridor distribution reads as venting or
+cold pipework rather than plain metal.
+
+> **Retracting a claim made in this same section earlier the same day.** It said the site indexing
+> the five FX pools "was not found" and that the pools "have exactly one accessor, a round-robin
+> cursor bump, which selects nothing". That accessor *is* the selector. The mistake was mechanical:
+> the pools' only non-init reference is a literal pool at `0x8c0d83ec`, so the window disassembled
+> started at `0x8c0d8340` and showed only the chain's tail — the `cmp/eq #7` / `#2` / `#6` / `#9` /
+> `#0xb` tests all sit before it, and the function actually begins at `0x8c0d82ee`, which Ghidra had
+> decompiled and named all along. **Pick the disassembly window from the function start, not from the
+> literal that led you there** — a literal pool sits *after* the code that uses it, so working
+> backwards from a literal lands mid-function by construction.
+
+**A systematic sweep for further material dispatches came up empty, and that is a result.** Scanning
+the whole image for a compact window containing `cmp/eq #imm,r0` against ≥3 of the *distinctive*
+material values `{6,7,9,11,12}` (the low values 0-3 are the commonest integers in any code and swamp
+the signal) gives 15 candidates in game code. Three are the real ones — `FUN_8c0d82ee` and the two
+chains inside `FUN_8c0d8410`. The other twelve were each identified and rejected by name: camera
+creation (`FUN_8c0326fc`, its own "Can't create any more cameras" error), the disc-check screen
+(`FUN_8c04e48a`), animation registration (`FUN_8c0bd5f8`, "Unknown ID"), the AOB face-tag parser
+(`FUN_8c0b8f2e` — a 15-entry tag table, the compared value is a tag index), weapon ID at
+`obj + 0x1ac` (`FUN_8c1022c8`, `FUN_8c10ee2c`, both grouping `{5,6}` and `{7,8,9}`), a state byte
+(`FUN_8c030d58`) and the transition mode (`FUN_8c0b5738`, via the confirmed `FUN_8c073980` getter).
+So materials `1`, `3` and `8` are not distinguished anywhere in the engine — `8` gets a decal and
+nothing else, `1` and `3` get nothing — which is why no behaviour can name them.
+
+> The `and #0xf`-nearby test that suggested itself as a filter is worthless: **all three known
+> dispatches fail it**, because they receive the material as a parameter that the caller has already
+> masked. Worth stating because the failure was caught only by keeping the known cases in the
+> candidate list.
 
 **Direction 2 — the enum has a writer, and it is an ASB API.** The footstep banks are gated by a
 13-slot `uint32` block at `0x8c240168`, cleared per level by `FUN_8c074160` (`API[374]`) with
@@ -574,8 +616,8 @@ The enum as it now stands:
 | `6` | 27 123 | **Wood** | `DECOY.ASB`; `API[378](6,2)` ×16; own decal |
 | `7` | 64 628 | **Metal** | `DECOY.ASB`; `API[378](7,·)` ×29; `MetalImpact1`; own decal |
 | `8` | 4 218 | — | own decal, no sound |
-| `9` | 2 059 | **Glass** | `GlassImpact1`; corpus distribution (see below) |
-| `11` | 2 992 | metal variant, cold | shares 7's decal + impact; `Lab\LBCold2` loop in 3 levels |
+| `9` | 2 059 | **Glass** | `ParticleSystem\Glass_Hit_FX` by name; `GlassImpact1`; corpus distribution |
+| `11` | 2 992 | metal variant, venting | shares 7's decal + impact but emits `SmokeBurst`, not `Metal_Hit_FX`; `Lab\LBCold2` loop in 3 levels |
 | `12` | 2 | concrete variant | shares 2's decal, no sound |
 
 **Glass corroborated a third way, from geometry.** Counting leaves per level over all 564 `.ACT`

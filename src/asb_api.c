@@ -1499,86 +1499,104 @@ void asb_register_enemy_model(const char *path)
 /* API stub implementations                                           */
 /* ------------------------------------------------------------------ */
 
-static void api_000(asb_script_t *s)   /* [  0] FUN_8c021dd0  queue_timed_script_value (tentative) */
+/* Scheduled-event queue (ASB event 0x00). Implemented in asb_vm.c and
+ * declared here rather than in asb_vm.h, which carries unrelated uncommitted
+ * work -- same pattern as asb_current_api_index()/asb_hero_action_tick().
+ * Delays are counted in the DC's game-logic ticks; see asb_vm.c. */
+#define ASB_TIMER_TICKS_PER_SECOND 30
+int  asb_script_schedule_event(asb_script_t *s, uint32_t arg0, uint32_t arg1,
+                               int32_t ticks);
+void asb_script_cancel_scheduled(asb_script_t *s);
+
+static void api_000(asb_script_t *s)   /* [  0] FUN_8c021dd0  schedule_event(arg0, delay_ticks) */
 {
-    /* DC: pops 2 ints, forwards (plus the calling script's own context
-     * pointer) to FUN_8c0cee28, which appends a `0xc`-byte record --
-     * `{value, 0, duration}` -- to a small growable queue living
-     * directly on the script's own instance record, at `+0x28`
-     * (count) / `+0x2c` (array). Capacity checks out against the
-     * confirmed `0xf8`-byte script-instance struct size
-     * ([[project-load-script-discovery]]/`todo.md`'s `API[160]`
-     * writeup: `0x2c + 17*0xc = 0xf4`, fits with a few bytes to spare)
-     * -- i.e. a real, small (~17-entry) **per-script scheduled/timed
-     * event queue**, not a generic global list. **151 real corpus call
-     * sites across 66 scripts** -- being `API[0]`, the very first
-     * table entry, this is plausibly one of the most fundamental
-     * script primitives (a "queue this value to happen in N frames"
-     * building block). No consumer of this queue was found in the
-     * decompiled corpus this pass (presumably read by a per-script
-     * tick this project hasn't traced yet) -- labeled tentative on
-     * that basis, though the append-side structure itself is solid.
-     * Ground-truthed via FUN_8c021dd0/FUN_8c0cee28; see API[1] below
-     * for the closely-related float variant. No such per-script queue
-     * exists on this port, so pop the 2 values to keep the stack
-     * balanced (previous stub already did this correctly -- label-
-     * only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* CORRECTED 2026-08-11. This was `queue_timed_script_value (tentative)`,
+     * and the reason it was tentative is now gone: the comment said "No
+     * consumer of this queue was found in the decompiled corpus this pass
+     * (presumably read by a per-script tick this project hasn't traced yet)".
+     * That tick is **FUN_8c0cef40**, called once per logic tick from
+     * 0x8c04f054 (gated on bit 3 of the DAT_8c14b498 mode flags). It walks
+     * every running script in the DAT_8c295eac array, counts every queue
+     * entry down, and on reaching zero calls
+     *     FUN_8c0dc278(script, 0, entry[0], entry[1])
+     * -- i.e. it dispatches **ASB event 0x00** to the owning script with the
+     * queued pair as EVENT_ARG(0)/EVENT_ARG(1), then removes the entry by
+     * copying the current last one over it (FUN_8c123e20, 0xc bytes).
+     *
+     * So event 0x00 is a **scheduled-timer expiry**, not a per-frame update
+     * tick -- with 197 handlers across 118 corpus scripts it is one of the
+     * most-used events in the game, and it was missing entirely from the
+     * event catalogue in todo.md (125). It has no `fire_event` sender, which
+     * is why every constant-argument sender scan came up empty: the sender is
+     * a service, not a script.
+     *
+     * Shape (FUN_8c021dd0 -> FUN_8c0cee28): pops delay first, arg0 second,
+     * so the script pushes `arg0, delay_ticks`. arg1 is hardwired to 0 here;
+     * API[2] is the variant that sets both. 151 corpus call sites over 66
+     * scripts, delays 1..360 ticks (the single most common call is delay=1,
+     * "wake me next tick"). */
+    int32_t  ticks = asb_pop_int(s);
+    uint32_t arg0  = (uint32_t)asb_pop_int(s);
+    asb_script_schedule_event(s, arg0, 0, ticks);
 }
 
-static void api_001(asb_script_t *s)   /* [  1] FUN_8c021e04  queue_timed_script_value_scaled (tentative) */
+static void api_001(asb_script_t *s)   /* [  1] FUN_8c021e04  schedule_event_seconds(arg0, delay_seconds) */
 {
-    /* DC: pops (float, int), forwards to FUN_8c0cee62 -- the float-
-     * flavored sibling of API[0]'s `FUN_8c0cee28` above, appending to
-     * the identical per-script `+0x28`/`+0x2c` timed-queue structure.
-     * Unlike API[0]'s plain passthrough, this variant computes its own
-     * "duration" field rather than taking it as a direct argument: it
-     * picks a base value of `0x32` (50) or `0x3c` (60) depending on
-     * `DAT_8c149f5c` -- the confirmed "cutscene playing" threshold-
-     * relax flag this project's danger-marker/alert-propagation
-     * investigation already ground-truthed (`todo.md`'s "Alert
-     * propagation between enemies" row) -- then scales it by the
-     * popped float. Reads as "queue a timed value whose duration is a
-     * multiple of a cutscene-aware base frame count (50 outside
-     * cutscenes, 60 during one)" -- plausibly a subtitle/notification-
-     * style timing helper. 101 real corpus call sites across 73
-     * scripts. Ground-truthed via FUN_8c021e04/FUN_8c0cee62; see
-     * API[0] above for the shared queue-structure writeup. No such
-     * per-script queue exists on this port, so pop the 2 values to
-     * keep the stack balanced (previous stub already did this
-     * correctly -- label-only fix). */
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* CORRECTED 2026-08-11 together with API[0] above -- see there for the
+     * consumer (FUN_8c0cef40) and for what event 0x00 actually means.
+     *
+     * The previous label, `queue_timed_script_value_scaled`, read the
+     * `0x32`/`0x3c` pair as "the confirmed cutscene playing threshold-relax
+     * flag". It is not: DAT_8c149f5c is the **PAL/NTSC flag** (50 vs 60),
+     * already established from three independent uses elsewhere in the ROM.
+     * FUN_8c0cee62 computes
+     *     ticks = (int)(seconds * (float)(fps >> 1) + 0.5f)
+     * with the 0.5f rounding term read straight out of the ROM at
+     * 0x8c0ceecc. `fps >> 1` is 30/25 -- the game-logic rate, half the video
+     * rate -- so the popped float really is **seconds**, not a multiplier.
+     * The corpus agrees: 101 sites, delays 0.1 .. 82.93 s, dominated by
+     * round 1.0 and 3.0 with plenty of authored values like 13.2 and 0.7.
+     *
+     * Shape: pops the float first, arg0 second, so the script pushes
+     * `arg0, delay_seconds`. arg1 is hardwired to 0. */
+    float    seconds = asb_pop_float(s);
+    uint32_t arg0    = (uint32_t)asb_pop_int(s);
+
+    float ticks_f = seconds * (float)ASB_TIMER_TICKS_PER_SECOND + 0.5f;
+    asb_script_schedule_event(s, arg0, 0, (int32_t)ticks_f);
 }
 
-static void api_002(asb_script_t *s)   /* [  2] FUN_8c021e40  queue_timed_script_value_ex (tentative) */
+static void api_002(asb_script_t *s)   /* [  2] FUN_8c021e40  schedule_event2_seconds(arg0, arg1, delay_seconds) */
 {
-    /* DC: pops 1 float + 2 ints, forwards to FUN_8c0ceed0 — now traced:
-     * appends a `0xc`-byte record to the SAME per-script timed-value
-     * queue `API[0]`/`queue_timed_script_value` and `API[1]`/`_scaled`
-     * already confirmed (`script+0x28` count, `script+0x2c` array) —
-     * a 3rd variant of that same queue primitive, closing the trio.
-     * Ground-truthed via FUN_8c021e40/FUN_8c0ceed0 (cross-checked field
-     * offsets against API[0]'s own writeup — exact match). No such
-     * per-script queue exists on this port, so pop the correct shape
-     * (previous stub already did this correctly — label-only fix). */
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* CORRECTED 2026-08-11 -- see API[0] for the consumer and API[1] for the
+     * seconds->ticks conversion, both shared with this one.
+     *
+     * The only difference to API[1] is that FUN_8c0ceed0 stores a caller-
+     * supplied arg1 instead of a hardwired 0, so the handler can read both
+     * EVENT_ARG(0) and EVENT_ARG(1). Register mapping taken from the
+     * instruction stream rather than Ghidra's parameter numbering (which
+     * misorders SH-4 mixed int/float arguments): FUN_8c0ceed0's r5 becomes
+     * entry[0] and r6 becomes entry[1], and API[2] loads r5 from its *third*
+     * pop and r6 from its second -- so the script pushes
+     * `arg0, arg1, delay_seconds`, matching the pop order below. */
+    float    seconds = asb_pop_float(s);
+    uint32_t arg1    = (uint32_t)asb_pop_int(s);
+    uint32_t arg0    = (uint32_t)asb_pop_int(s);
+
+    float ticks_f = seconds * (float)ASB_TIMER_TICKS_PER_SECOND + 0.5f;
+    asb_script_schedule_event(s, arg0, arg1, (int32_t)ticks_f);
 }
 
-static void api_003(asb_script_t *s)   /* [  3] FUN_8c021e84  reset_script_field_0x28 (tentative) */
+static void api_003(asb_script_t *s)   /* [  3] FUN_8c021e84  cancel_scheduled_events() */
 {
-    /* DC: takes no VM operand at all — zeroes offset +0x28 of the calling
-     * *script instance* itself (param_1 is the implicit self-script
-     * pointer every CALL_API handler receives, not a popped object; no
-     * FUN_8c0dc150/162/178 pop call appears in the body). Ground-truthed
-     * via FUN_8c021e84. This port's `asb_script_t` doesn't mirror the DC's
-     * raw 0xa8-byte struct layout, and no reader of "+0x28" has been
-     * traced, so there's nothing to reset — correct empty shape already
-     * (nothing to pop/push). */
-    (void)s;
+    /* CORRECTED 2026-08-11. Previously `reset_script_field_0x28 (tentative)`
+     * with the honest note "no reader of +0x28 has been traced, so there's
+     * nothing to reset". +0x28 is the scheduled-event queue's entry count
+     * (API[0]/[1]/[2] append there, FUN_8c0cef40 drains it), so zeroing it is
+     * exactly "forget every pending timer of this script". The DC body is
+     * three instructions and takes no VM operand -- it acts on the implicit
+     * self-script pointer every CALL_API handler receives. */
+    asb_script_cancel_scheduled(s);
 }
 
 static void api_004(asb_script_t *s)   /* [  4] FUN_8c022038  start_screen_fade_alt (tentative) */
@@ -7044,42 +7062,48 @@ static void api_233(asb_script_t *s)   /* [233] FUN_8c026018  scroll_mainmenu_it
     asb_pop_int(s);
 }
 
-static void api_234(asb_script_t *s)   /* [234] FUN_8c026048  focus_mainmenu_item_by_position (tentative) */
+static void api_234(asb_script_t *s)   /* [234] FUN_8c026048  set_next_level_spawn(camera_slot, x, y, z, yaw_deg) */
 {
-    /* DC: FUN_8c0957b4, previously flagged as "untraced" in an earlier
-     * pass, is now traced: a plain setter that writes 5 popped values
-     * verbatim into 5 consecutive global fields (0x8c248368/6c/70/74/
-     * 78) and sets DAT_8c248360 = 1 (a "staged/pending" flag) — no
-     * branching, no validation. The very same callee is also reached
-     * from FUN_8c04f82c, the confirmed backing function for API[235]
-     * above ("focus_mainmenu_item_by_name") — that path resolves a
-     * MAINMENU item *by name* from the up-to-108-entry table, computes
-     * "a scaled position value from the matched entry's fields", calls
-     * FUN_8c0957b4 with it, then immediately calls FUN_8c095444 (the
-     * "ContinueMenu" UI-context/focus setter API[232] ground-truthed)
-     * with that item's name to apply UI focus. This API's own caller
-     * (FUN_8c026048) does the same scaled-position math directly
-     * (multiplies one popped float by the identical scale constant,
-     * `_DAT_8c0260ac`) without any by-name table lookup — i.e. this is
-     * the **by-position/by-index counterpart to API[235]'s by-name
-     * lookup**, both funneling through the same FUN_8c0957b4 staging
-     * call. **Byproduct finding**: those same 5 staged globals are also
-     * read by FUN_8c095814 (API[236]/script_notify's callee below),
-     * which forwards the last staged field into FUN_8c095444 too —
-     * consistent with FUN_8c0957b4 being a generic "stage a focus
-     * target" primitive with more than one caller/consumer pair, not
-     * proof of a direct API[234]->API[236] pipeline (API[236] has 0
-     * real corpus call sites, so that specific link is inferred from
-     * shared globals only, not observed in any real script). 231 real
-     * corpus call sites for API[234] itself — a real, heavily-used
-     * call. Exact float layout (likely a 3D position + a duration/
-     * blend-speed scalar, matching the "scaled position" language from
-     * API[235]) not individually confirmed field-by-field, hence
-     * "(tentative)". Ground-truthed via FUN_8c026048/FUN_8c0957b4/
-     * FUN_8c04f82c/FUN_8c095444. No MAINMENU system exists on this
-     * port, so pop the already-correct shape (previous stub popped
-     * nothing — same bug class as API[397] etc.; already fixed by an
-     * earlier pass, this pass is label-only). */
+    /* CORRECTED 2026-08-11. This was `focus_mainmenu_item_by_position
+     * (tentative)`, inherited from API[235]'s by-name MAINMENU lookup because
+     * both funnel through the same staging setter FUN_8c0957b4. The staging
+     * setter is generic; its *consumer* is not, and the consumer is what
+     * names this call.
+     *
+     * Register mapping read out of the instruction stream, not from Ghidra's
+     * parameter numbering (which misorders SH-4 mixed int/float arguments) --
+     * FUN_8c0957b4 stores r4 -> 0x8c248364, fr4..fr7 -> 0x8c248368/6c/70/74,
+     * then sets the pending flag DAT_8c248360 = 1. FUN_8c026048 multiplies
+     * the first-popped float by the literal at 0x8c0260ac, which reads out of
+     * the ROM as 0.017453292 = pi/180, so that argument is an angle in
+     * DEGREES. The corpus agrees at every one of its 313 fully-constant call
+     * sites: the last argument is a whole number inside [-360, 360].
+     *
+     * Consumer: FUN_8c09568c, called from FUN_8c0954b4 right after a level's
+     * AHF load fires event 0x0e, and gated on exactly that pending flag:
+     *     if (DAT_8c248360 != '\0') FUN_8c09568c();
+     * It branches on the game mode (FUN_8c073980): mode 5 (on foot) copies
+     * the staged Vec3 into the player context via
+     * FUN_8c0ff994(0x8c2e1a14, &DAT_8c248368) and the angle into
+     * _DAT_8c2e1a9c/_DAT_8c2e1aa0; mode 6 (motorbike) puts it on the bike
+     * object instead (FUN_8c011130(_DAT_8c2e1570 + 8, ...)). It then clears
+     * the flag and calls FUN_8c037520(_DAT_8c248364) -- the confirmed active-
+     * camera-slot setter behind API[142]/[143]/[144], which indexes
+     * &DAT_8c2051d0 + slot*4 and prints "%d No such camera!" on a miss. So
+     * the int is a CAMERA SLOT, not a menu index.
+     *
+     * In other words this is the first half of the level-transition idiom:
+     *     API[5] fade -> API[426] sleep -> API[234] stage -> API[229] change
+     * 197 of the 313 sites are immediately followed by API[229]. Three other
+     * call sites of FUN_8c09568c apply the same staged transform right before
+     * firing event 0x01 at the level's director script, and one more sits in
+     * the post-death continue path, so this is also where the player's start
+     * position and respawn point come from.
+     *
+     * The port has no level-to-level transition, so the staged values have
+     * nowhere to be applied yet; pop the (already correct) shape. What this
+     * finding is really worth is the corpus table it makes readable -- 82
+     * destination levels with real entry transforms, see todo.md (169). */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s);
 }

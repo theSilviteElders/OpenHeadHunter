@@ -141,6 +141,38 @@ literal at `0x8c0b8fc8`) lists the same strings in a different order. Identify t
 finding which literal the function itself contains — for this one, `0x8c0b93f8`, inside
 `FUN_8c0b935c`'s own body.
 
+**The second reader is `FUN_8c0b8f2e`, and its order is different in the first five entries**
+(added 2026-08-11, `todo.md` (163) — the paragraph above flagged the table's existence but never said
+who owns it, which is enough to misread that reader's decompile by one or two slots):
+
+`ENVM`(0) · `ENVS`(1) · `FILT`(2) · `MIMA`(3) · `ADDI`(4) · `TEXT`(5) · `TEXA`(6) · `IILI`(7) ·
+`CURI`(8) · `IMLI`(9) · `COLO`(10) · `SURE`(11) · `SLEN`(12) · `SIND`(13) · `NFOG`(14)
+
+Entries 5-14 coincide with `FUN_8c0b935c`'s; only the first five are permuted (`MIMA`/`ADDI` move from
+0/1 to 3/4, `ENVM`/`ENVS`/`FILT` from 2/3/4 to 0/1/2). Verified branch by branch rather than read off
+the pointer table: 0/1 do the `flags << 7` save-restore shuffle that only `ENVM`/`ENVS` do, 2 ORs in
+`FUN_8c0b8e80`'s nested-FourCC bit (`FILT`), 3 reads one extra `u16` (`MIMA`), 4 sets `0x10` (`ADDI`),
+5 calls `FUN_8c0c073c` (`TEXT`), 6 calls `FUN_8c0c098c(…,1)` (`TEXA`), 10 clears the texture slot
+(`COLO`), 11 breaks (`SURE`), 12 reads a `u16` count then that many bytes (`SLEN`), 13 reads
+`count*3` `u16`s and applies the `<<4`/`<<3`/`<<2` stride shifts (`SIND`), 14 sets `0x40` (`NFOG`),
+and 7/8/9 fall through to the `"A Face didn't have a mate…"` error — all thirteen match handler
+semantics that were already established independently.
+
+Both readers are live and each has exactly one caller:
+`FUN_8c0bcac8` → `FUN_8c0bade4` → `FUN_8c0b8f2e` (table `0x8c13d674`), and
+`{FUN_8c0b9d56, FUN_8c0c0366}` → `FUN_8c0bdd40` → `FUN_8c0b935c` (table `0x8c13d6e8`).
+Both write the same 16-byte surface record (`*(base + 0x34) + index*0x10`), so this is two entry
+points into one format, not two formats. **No port impact**: `aob_loader.c`, `aob_parser.c` and
+`asw_loader.c` all dispatch on the tag *string*, never on a ROM table index, so neither order can be
+applied wrongly there.
+
+> A caution worth recording, because the bit values invite it: `FUN_8c0b8f2e` contains
+> `if (flags & 0x800) flags |= 0x2000`, and `0x800`/`0x2000` are also the `.ACT` `surface_mask`
+> Ground and Decal category bits. That is a coincidence. `0x10 << 7 == 0x800` and `0x40 << 7 ==
+> 0x2000`, so this line is just `ADDI` implies `NFOG` (see below) expressed after the `<< 7` shuffle —
+> it has nothing to do with collision categories, and there is no render-material → collision-mask
+> derivation here.
+
 The surface **flag word** is a u16 at the start of each 16-byte surface record, initialised to `3`:
 
 | Bit | Set by | Meaning in the polygon header (`FUN_8c0c3fa4`) |

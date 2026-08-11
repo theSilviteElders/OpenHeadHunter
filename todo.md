@@ -14423,3 +14423,50 @@ keinen Anwendungsort. `api_234` ist umbenannt und vollständig dokumentiert, die
 richtig. Offen und ausdrücklich als nächster Schritt notiert: eine aus dem Korpus **erzeugte**
 Tabelle Ziellevel → Einstiegstransformation, mit der `asb_place_player_on_floor()` seinen Anker aus
 echten Daten statt aus dem ersten gescripteten Spawn ziehen könnte.
+
+---
+
+## (172) RETRAKTION zu (170): kein Speicherfehler — ein **echter Controller**, und headless heißt nicht eingabefrei
+
+(170) schrieb, `g_input.gp_buttons` werde von irgendetwas quergeschrieben, „**kein Gamepad
+verbunden** (`[input] Gamepad connected` fehlt im Log)". **Das ist falsch.** An dieser Maschine
+hängt ein „8BitDo Ultimate 2 Wireless Controller" (`/dev/input/js1`), SDL öffnet ihn beim Start, und
+er schickt während der Läufe echte `SDL_CONTROLLERBUTTONDOWN`-Ereignisse. Belegt im instrumentierten
+Lauf: `BUTTONDOWN 0` ×2 und `BUTTONDOWN 2` ×6 in 20 Sekunden, gefolgt von `keys=0 gp=1` im
+A-Tastenzweig von `level_scene_update()`.
+
+**Warum die Prüfung danebenging: `kamui2.c` meldet dasselbe Ereignis unter zwei verschiedenen
+Namen.** Der Hotplug-Zweig schreibt `[input] Gamepad connected: …`, der Startscan schrieb
+`[kamui2] Gamepad: …`. Ich habe nach dem ersten gegrept, das Log enthielt das zweite.
+
+> **Merksatz: eine Abwesenheitsprüfung ist nur so gut wie die Vollständigkeit der Meldungen, nach
+> denen sie sucht.** Ein `grep`, das nichts findet, belegt nicht die Abwesenheit der Sache, sondern
+> die Abwesenheit **einer Formulierung**. Nächste Stufe zu „ein Nullergebnis braucht eine
+> Kontrollzeile" ((119)): hier *gab* es eine Kontrollzeile — sie hieß nur anders. Beide Meldungen
+> heißen jetzt gleich.
+
+### Der eigentliche Befund, und er ist größer als der vermutete Bug
+
+**`SDL_VIDEODRIVER=offscreen` schaltet nur das *Video* ab.** Joystick- und
+GameController-Untersystem zählen weiter echte Hardware auf und stellen weiter Ereignisse zu. Jeder
+unbeaufsichtigte Lauf auf dieser Maschine nahm also Eingaben entgegen — und im Levelscene bedeutet
+Knopf A „lade das Level neu", Knopf LB „nächstes Archiv". **Das erklärt die Streuung 26/5/9 aus
+(170) vollständig** und stellt rückwirkend jede headless-Messung dieses Projekts unter Vorbehalt,
+bei der der Controller wach war.
+
+### Behoben, mit Kontrollmessung
+
+Neuer Konfigschlüssel `gamepad` (Standard 1) plus `--gamepad 0`:
+
+* `SDL_Init` bekommt `SDL_INIT_JOYSTICK|SDL_INIT_GAMECONTROLLER` gar nicht erst,
+* beide `SDL_GameControllerOpen()`-Stellen sind gattert — **der erste Anlauf gatterte nur den
+  Startscan und wirkte nicht**, weil SDL für bereits angesteckte Geräte ein
+  `SDL_CONTROLLERDEVICEADDED` nachschiebt und der Hotplug-Zweig den Controller sofort wieder öffnete.
+  Die Fehlmessung („mit `--gamepad 0` kommen trotzdem Knopfereignisse") war der Hinweis.
+* `tools/regression_sweep.sh` schreibt `gamepad=0` in seine erzeugte `headhunter.cfg`.
+
+Vier Läufe `S05_LAB` mit `--gamepad 0`: **1, 1, 1, 1** Levelladungen. Vorher 26, 5, 9.
+
+**Was (170) richtig behauptet hat, bleibt stehen:** die Zeile in `game_main.c`, die Event `0x00`
+jeden Frame mit erfundenem `arg0` sendet, ist unabhängig davon falsch — das folgt aus (169) und
+nicht aus dieser Messung.

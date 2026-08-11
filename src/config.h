@@ -69,6 +69,17 @@ typedef struct {
      * (missing assets/, so every model silently fails to load) is otherwise
      * very hard to recognise. */
     int   check_assets;
+
+    /* Open the first attached SDL game controller at startup. Default 1.
+     *
+     * Set it to 0 for any unattended/headless run. SDL_VIDEODRIVER=offscreen
+     * turns off *video* only -- the joystick and game-controller subsystems
+     * keep enumerating real hardware and keep delivering button events, so a
+     * controller lying on the desk drives the level scene's key bindings
+     * (SPACE cycles the archive, A reloads the level) while a measurement is
+     * running. That is what made repeated headless runs of the same build
+     * disagree with each other; see todo.md (172). */
+    int   gamepad;
 } HHConfig;
 
 extern HHConfig g_config;

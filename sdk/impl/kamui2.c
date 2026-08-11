@@ -2,6 +2,7 @@
 #include "pvr_texture.h"
 #include "ahf_manager.h"
 #include "paths.h"
+#include "config.h"
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
 #include <stdio.h>
@@ -95,7 +96,11 @@ static void input_poll(void)
             }
             break;
         case SDL_CONTROLLERDEVICEADDED:
-            if (!g_controller) {
+            /* Also gated: SDL posts an ADDED event for every device that was
+             * already attached at SDL_Init time, so leaving this ungated
+             * re-opened the very controller the startup scan had just been
+             * told to skip. */
+            if (!g_controller && g_config.gamepad) {
                 g_controller = SDL_GameControllerOpen(ev.cdevice.which);
                 if (g_controller) {
                     g_input.gp_connected = 1;
@@ -393,7 +398,15 @@ void kmySetInitialWindowSize(int w, int h)
 int kmyInitializeDriver(void)
 {
     if (initialized) return 0;
-    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER);
+    /* The joystick/game-controller subsystems are left out entirely when
+     * gamepad support is off, so no device is enumerated and no button event
+     * is ever queued -- gating only the two SDL_GameControllerOpen() calls is
+     * not enough on its own, but both are gated too so that the intent is
+     * readable at each site. */
+    Uint32 sdl_subsystems = SDL_INIT_VIDEO | SDL_INIT_AUDIO;
+    if (g_config.gamepad)
+        sdl_subsystems |= SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER;
+    SDL_Init(sdl_subsystems);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     window = SDL_CreateWindow("Headhunter PC",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
@@ -406,16 +419,31 @@ int kmyInitializeDriver(void)
     initialized = 1;
     fps_last_time = SDL_GetTicks();
     init_context_defaults();
-    /* Open first available gamepad */
-    for (int i = 0; i < SDL_NumJoysticks(); i++) {
-        if (SDL_IsGameController(i)) {
-            g_controller = SDL_GameControllerOpen(i);
-            if (g_controller) {
-                g_input.gp_connected = 1;
-                fprintf(stderr, "[kamui2] Gamepad: %s\n", SDL_GameControllerName(g_controller));
-                break;
+    /* Open first available gamepad -- unless the run asked not to.
+     *
+     * `--gamepad 0` (config key `gamepad`) exists because SDL_VIDEODRIVER=
+     * offscreen only disables *video*: the joystick/game-controller
+     * subsystems keep enumerating real hardware and keep delivering button
+     * events, so a controller attached to the machine keeps pressing the
+     * level scene's bindings during an unattended run. See todo.md (172) --
+     * that is what made repeated headless runs of one unchanged build report
+     * 26, 5 and 9 level reloads. */
+    if (!g_config.gamepad) {
+        fprintf(stderr, "[kamui2] Gamepad: disabled (--gamepad 0)\n");
+    } else {
+        for (int i = 0; i < SDL_NumJoysticks(); i++) {
+            if (SDL_IsGameController(i)) {
+                g_controller = SDL_GameControllerOpen(i);
+                if (g_controller) {
+                    g_input.gp_connected = 1;
+                    fprintf(stderr, "[kamui2] Gamepad connected: %s\n",
+                            SDL_GameControllerName(g_controller));
+                    break;
+                }
             }
         }
+        if (!g_controller)
+            fprintf(stderr, "[kamui2] Gamepad: none attached\n");
     }
     fprintf(stderr, "[kamui2] kmyInitializeDriver: SDL+GL window created (%d render contexts)\n", CTX_COUNT);
     return 0;

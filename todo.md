@@ -14532,3 +14532,72 @@ Antwort, und die Logzeile nennt den Grund samt Abstand.
 **Nebenfund beim Generator:** die erste Fassung erzeugte eine nicht übersetzbare Datei, weil im
 Kopfkommentar `SXX_*/S6x` stand — das `*/` schloss den Kommentar. Der Generator prüft das jetzt
 selbst und bricht ab, statt kaputtes C zu schreiben.
+
+---
+
+## (174) Event `0x20` benannt: eine **Cue-Spur am Objekt** — der Eventkatalog ist damit vollständig
+
+(125) ließ `0x20` als letztes Feld offen: „charakterisiert, nicht benannt — `FUN_8c0f1d84`, Countdown,
+an `-1` sonst `-2`, `arg1` ein Untercode; drei Handler. Lieber charakterisiert als geraten."
+
+`FUN_8c0f1d84` ist der **Objekt-Update-Tick**, und sein Kopf (`0x8c0f1dae`) ist eine 7-fache
+`cmp/eq #0..#6` auf `obj+0x1e8` — dem Feld, das `API[32]`/`[33]` als `get`/`set_obj_state` lesen und
+schreiben. Zustand `1` kehrt sofort zurück (= „hör auf, dieses Objekt zu aktualisieren"), `5` und `6`
+teilen sich einen Rumpf, alles über 6 fällt auf denselben Rumpf wie `0`. Die Eventstelle liegt im
+`0`-Pfad.
+
+### Der Sequenzer, aus dem Disassemblat
+
+```c
+seq = *(void**)(obj + 0x1a0);
+if (*(s16*)(seq + 6) < 0)     return;   // Spur abgeschaltet
+if (*(void**)(seq + 0x18) == 0) return; // keine Cue-Liste
+if (*(u16*)(seq + 8) != 0)    goto tick;// wartet noch
+
+code = *(s16*)*(void**)(seq + 0x18);            // Cue-Code -> arg1
+if (*(void**)(seq + 0x1c))                      // optionaler Rückruf
+    (*(void(**)(void*,int))(seq + 0x1c))(obj, code);
+
+*(char**)(seq + 0x18) += 4;                     // nächster Datensatz
+next = *(s16*)*(void**)(seq + 0x18);
+if (next < 0) *(void**)(seq + 0x18) = 0;        // negativ = Ende
+else *(u16*)(seq + 8) =
+        (int)((float)*(u16*)(*(void**)(seq+0x18) + 2) * 1.0f + 0.5f)
+        - *(u16*)(obj + 0x1da) - 1;
+
+fire_event(DAT_8c151dec ? -1 : -2, 0x20, obj, code);
+```
+
+**Die Cue-Liste ist ein Array aus 4-Byte-Datensätzen `{ s16 code, u16 frames }`, ein negativer
+`code` beendet sie.** `arg0` ist das Objekt, `arg1` der Cue-Code. Die Wartezeit bis zum nächsten Cue
+ist die Bildzahl des Datensatzes **minus dem aktuellen Animationsbild des Objekts** — die Spur läuft
+also synchron zur laufenden Animation, nicht auf einer eigenen Uhr.
+
+**Damit ist `0x20` = „die Cue-Spur des Objekts hat den nächsten Cue erreicht".** Die beiden
+cd1-Handler stützen das: `S41_46_BANK_AS` ruft bei Code 0 `API[377]` (Klangemitter-Familie 366–377),
+`LEILA_OFFICE_AS` bei Code 0 `API[369]` (Emitter-Slot zurücksetzen) und dann `API[142]`
+(aktiver Kameraslot). **Skripte hängen Klang und Kamera an markierte Punkte einer Objektanimation.**
+
+Der Kontext bei `obj+0x1a0` wird im Objektkonstruktor `FUN_8c09934a` angelegt (0x20 Bytes, plus ein
+200-Byte-Puffer bei `+0x14`) — **aber nur, wenn der Typdeskriptor bei `+0x44` etwas stehen hat**. Die
+Cue-Liste gehört also dem Objekt**typ**, nicht der Instanz.
+
+**Offen und ausdrücklich so notiert:** wer `seq+0x18` auf eine echte Liste setzt, habe ich nicht
+gefunden — der Konstruktor setzt den Zeiger auf 0. Das Format hinter `Typdeskriptor+0x44` ist damit
+ungeöffnet. Nicht im Port umgesetzt: eine Cue-Spur ohne bekanntes Quellformat wäre erfunden.
+
+### Retraktion zu (265): `obj+0x1da` ist **kein** Outfit-/Skin-Index
+
+(265) listete „`+0x1da` = outfit/skin variant index" — und in derselben Zeile „`+0x1e7` = outfit-variant
+index". Zwei Felder mit demselben Namen war der Hinweis. Die Rechnung oben zieht `obj+0x1da` von einer
+**Bildzahl** ab; ein Outfit-Index an dieser Stelle ergibt nichts. `+0x1da` ist der **Cursor der
+laufenden Animation**, was (25) („zeroed as part of a DC-specific animation-frame-reset routine")
+schon nahelegte.
+
+**Der Portcode war bereits richtig** — `asb_api.c` führt `obj+0x1da` seit Langem als „clip cursor"
+und setzt `obj->anim_time = 0` dafür. Falsch war nur die alte Notiz. Keine Codeänderung nötig,
+nur diese Korrektur und ein erweiterter Kommentar an `API[32]`.
+
+**Bilanz:** der Eventraum aus (125) hat jetzt kein unbenanntes Feld mehr. Offen bleiben nur die
+beiden Anomalien: `0x02`/`0x15` existieren nicht, `0x03` hat 127 Handler und keinen Erzeuger,
+`0x04`/`0x19`/`0x1c` haben Erzeuger und keinen Handler.

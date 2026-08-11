@@ -2498,7 +2498,15 @@ static void api_032(asb_script_t *s)   /* [ 32] FUN_8c021a58  get_obj_state (obj
      * alongside API[34]: FUN_8c0f2ff4 uses it as an **index** into a
      * 0xa4-stride per-object-type record table (`*(obj+0x1e8) * 0xa4 +
      * base`, handed to FUN_8c0cace2). Stored and returned faithfully;
-     * this port does not interpret it. Ground-truthed via FUN_8c021a58. */
+     * this port does not interpret it. Ground-truthed via FUN_8c021a58.
+     *
+     * It is also what selects the object's whole per-frame update: the
+     * dispatch at the head of FUN_8c0f1d84 (0x8c0f1dae) is a 7-way
+     * `cmp/eq #0..#6` on this byte, with 5 and 6 sharing a body and 1
+     * returning immediately -- so `set_obj_state(o, 1)` is "stop updating
+     * this object" and every other value picks a behaviour. The cue-track
+     * sequencer behind ASB event 0x20 (todo.md (174)) sits in the state-0
+     * path. Anything above 6 falls through to the same body as 0. */
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
     asb_push_int(s, obj ? obj->state : 0);

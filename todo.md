@@ -14211,3 +14211,215 @@ fehlte, war der **Zugang** zum Material, und der ist jetzt da.
 
 Geändert: `src/act_loader.h`, `src/act_loader.c`, `src/asb_api.c`. Build sauber, `headhunter.cfg` vor
 dem Lauf gesichert und danach wiederhergestellt.
+
+---
+
+## (169) Event `0x00` ist ein **Zeitgeber**, kein Frame-Tick — und damit sind API[0]–[3] geschlossen
+
+Der Eventkatalog in (125) beginnt bei `0x01`. Übersehen wurde `0x00`: **197 Handler in 118 der 456
+Skripte**, mehr als jedes andere Event außer `0x01` und `0x07`. Es fehlte, weil jede bisherige Suche
+nach Erzeugern nach `fire_event`-Aufrufstellen gesucht hat — und `0x00` hat keinen.
+
+**Der Erzeuger ist ein Dienst, kein Skript.** `FUN_8c0cef40`, einmal pro Logiktick aus `0x8c04f054`
+gerufen (gattert auf Bit 3 der Modusflags `DAT_8c14b498`), läuft über alle laufenden Skripte
+(`DAT_8c295eac`, Anzahl `DAT_8c151d3c`) und über deren eigene Warteschlange:
+
+```
+script+0x28   int    Anzahl der Einträge
+script+0x2c   [0xc]  { u32 arg0, u32 arg1, s32 ticks }   je Eintrag
+```
+
+Jeder Tick zählt jeden Eintrag herunter; bei `== 0`:
+
+```c
+FUN_8c0dc278(script, 0, eintrag[0], eintrag[1]);   /* Event 0x00 an den Besitzer */
+script[0x28]--;
+FUN_8c123e20(r0=12, r1=&eintrag, r2=&letzter);     /* der letzte Eintrag rückt nach */
+```
+
+**Also: `arg0`/`arg1` des Events sind genau das, was das Skript selbst vorher eingereiht hat.** Die
+Rückwärtsschleife plus „letzten nachrücken lassen" ist kein Zufall — so verschiebt das Entfernen nie
+einen Eintrag, den die Schleife noch besuchen muss.
+
+### Die vier Einreiher sind API[0], [1], [2], [3]
+
+| API | ROM | Form | Verzögerung |
+|---|---|---|---|
+| `[0]` | `FUN_8c021dd0` → `FUN_8c0cee28` | `schedule_event(arg0, ticks)`, `arg1` fest 0 | ganze Ticks, 1..360 im Korpus |
+| `[1]` | `FUN_8c021e04` → `FUN_8c0cee62` | `schedule_event_seconds(arg0, s)`, `arg1` fest 0 | `(int)(s * (fps>>1) + 0.5)` |
+| `[2]` | `FUN_8c021e40` → `FUN_8c0ceed0` | `schedule_event2_seconds(arg0, arg1, s)` | dito |
+| `[3]` | `FUN_8c021e84` | `cancel_scheduled_events()` | setzt `+0x28` auf 0 |
+
+Die `0.5f`-Rundung steht als Literal bei `0x8c0ceecc`, `fps` ist 60/50 über `DAT_8c149f5c` — die
+**PAL/NTSC-Flagge**, nicht die „Cutscene-Schwellwertlockerung", als die API[1]s alter Kommentar sie
+las. `fps >> 1` = 30/25 ist die **Logiktickrate**, halb so schnell wie das Bild; die gepoppte Zahl
+ist damit wirklich in **Sekunden**. Der Korpus stützt das: 101 Stellen, 0,1 s bis 82,93 s, gehäuft
+auf runde 1,0 und 3,0, dazwischen handgeschriebene Werte wie 13,2 und 0,7.
+
+> **Der eigene Kommentar von API[0] hatte die Lücke wörtlich benannt**: „No consumer of this queue
+> was found in the decompiled corpus this pass (presumably read by a per-script tick this project
+> hasn't traced yet) — labeled tentative on that basis." Genau dieser Tick ist `FUN_8c0cef40`.
+> **Merksatz: eine als offen markierte Frage ist ein Suchauftrag mit Adresse.** Diese Runde begann
+> damit, die eigenen Notizen nach solchen Sätzen abzusuchen, statt nach einem neuen Thema.
+
+### Im Port umgesetzt (`src/asb_vm.c`, `src/asb_api.c`)
+
+`asb_script_schedule_event()` / `asb_script_cancel_scheduled()` / `asb_manager_tick_timers()`, die
+Warteschlange 1:1 mit 17 Plätzen (`0x2c + 17*0xc = 0xf4` passt in den belegten `0xf8`-Datensatz), das
+Entfernen per „letzten nachrücken lassen" wie im ROM, Tick aus `asb_manager_execute_all()` **vor**
+den Skripten — dieselbe Reihenfolge wie die DC-Hauptschleife. Die Warteschlange liegt in einer
+**Seitentabelle** in `asb_vm.c` statt in `asb_script_t`, weil `asb_vm.h` fremde unversionierte Arbeit
+trägt; dasselbe Muster wie `asb_current_api_index()`.
+
+Gemessen in `S05_LAB` (headless): `S05_LAB.ASB` reiht beim Start drei Zeitgeber ein — `(arg0=0, 30
+Ticks)`, `(arg0=3, 1)`, `(arg0=2, 3)` — und der Handler ist eine Zustandsmaschine über `EVENT_ARG 0`,
+die sich selbst neu bewaffnet. **Vorher bekam er an jedem Frame dieselbe erfundene `arg0`** (siehe
+(170)) und nahm deshalb immer denselben Zweig.
+
+### Unabhängige Gegenprobe, die zufällig (171) bestätigt
+
+Der `arg0 == 3`-Zweig von `S05_LAB.ASB` ruft
+`API[254](-8851.0, 0.0, 385.0)` und `API[256](-80.0)`. Genau dieses Tripel und genau diesen Winkel
+staged `MAINMENU.ASB` per `API[234]` als Einstiegstransformation für `S05_LAB` — siehe (171). **Zwei
+völlig getrennte Herleitungen, dieselben fünf Zahlen.**
+
+---
+
+## (170) `game_main.c` sendet Event `0x00` jeden Frame an alle — und ein Messfehler von mir dazu
+
+`src/game_main.c` hatte (und hat weiterhin) am Ende von `level_scene_update()`:
+
+```c
+int zone_state = (g_asb_trigger_zone_count > 0) ? 1 : 0;
+asb_manager_dispatch_all(&g_level_scripts, 0 /* EVENT_UPDATE */, zone_state, 0);
+```
+
+Nach (169) ist das zweifach falsch: `0x00` ist kein Update-Tick, und `arg0` ist nicht „zone_state",
+sondern der vom Skript selbst eingereihte Wert. Die Folge ist messbar: ein Handler, der sich selbst
+neu bewaffnet, tut das dann **jeden Frame statt alle N Ticks** und füllt die 17-Platz-Warteschlange
+in 17 Frames. Gemessen in `S05_LAB`: **425 Einreihungen, davon 316 verworfen, in 20 Sekunden.** Auf
+der echten Hardware gibt es keine Prüfung — dort liefe der 18. Eintrag über das Ende des
+`0xf8`-Byte-Datensatzes hinaus.
+
+**Die Zeile bleibt vorerst stehen.** `game_main.c` trägt fremde unversionierte Arbeit, und die
+Änderung ist genau eine Zeile — die gehört dem Eigentümer der Datei, nicht mir. Die Warnung im Port
+ist deshalb auf **eine Zeile je Skript** gedrosselt, mit Verweis auf diesen Eintrag.
+
+### Der Messfehler, ausdrücklich
+
+Ich hatte die Zeile testweise entfernt, den Lauf mit dem vorherigen verglichen und geschlossen, meine
+Änderung löse eine Endlosschleife aus (das Level lud sich alle zwei Sekunden neu, 11-mal statt 1-mal).
+**Das war falsch.** Der Vergleich lief gegen *einen* Lauf eines *anderen* Builds. Drei Läufe desselben
+unveränderten Baselinebuilds ergaben **26, 5 und 9** Neuladungen in 15 Sekunden; drei Läufe mit dem
+Zeitgebercode **4, 6 und 5**.
+
+> **Merksatz, zum wiederholten Mal derselbe: ein Diff ohne Kontrollfläche ist kein Beleg.** Bei einem
+> nichtdeterministischen Programm ist die erste Frage nicht „was hat sich geändert", sondern „wie
+> groß ist die Streuung, wenn sich *nichts* ändert". Ohne diese Messung hätte ich einen korrekten,
+> ROM-belegten Befund als Regression verworfen. Siehe (128) und den Alarmlevel-Eintrag.
+
+### Der dabei gefundene, echte und **ältere** Defekt
+
+Das Neuladen kommt aus `level_scene_update()`s A-Tastenzweig, und der feuert **ohne Eingabe**:
+`g_input.keys[SDL_SCANCODE_A] == 0`, aber `gp_pressed == 1`, also Bit 0 von `g_input.gp_buttons` —
+`SDL_CONTROLLER_BUTTON_A`. Es ist **kein Gamepad verbunden** (`[input] Gamepad connected` fehlt im
+Log), und `sdk/impl/kamui2.c` schreibt `gp_buttons` ausschließlich in den beiden
+`SDL_CONTROLLERBUTTON*`-Zweigen. Ausgeschlossen wurden: Stapelunterlauf (0 Meldungen),
+`frame_a`-Überlauf (`data1_size = 212`, höchster `ADDR_A`-Versatz 208), Sprünge nach Instruktion 0
+(keine im ganzen Skript), Opcode `0x6c`/`SCRIPT_RESTART` (kommt in `S05_LAB.ASB` nicht vor),
+`keys[]`-Überlauf (512 Plätze, `SDL_NUM_SCANCODES` = 512).
+
+Bleibt: **irgendetwas schreibt quer in `g_input`.** Das ist ein Speicherfehler im Port, unabhängig von
+dieser Runde, und der nächste Ansatzpunkt ist ein Watchpoint auf `g_input.gp_buttons`. Nicht behoben,
+nur eingekreist — und benannt, damit es nicht ein viertes Mal als „Rauschen" durchgeht.
+
+---
+
+## (171) `API[234]` ist der **Levelübergang**, nicht das Hauptmenü — und damit steht die Startposition
+
+`asb_api.c` führte `API[234]` als `focus_mainmenu_item_by_position (tentative)`. Das Label kam aus
+`API[235]` (Menüeintrag über Namen), weil beide durch denselben Staging-Setter `FUN_8c0957b4` laufen.
+**Der Setter ist allgemein, sein Verbraucher ist es nicht — und der Verbraucher benennt den Aufruf.**
+
+### Die Kette, Register für Register aus dem Befehlsstrom
+
+```
+FUN_8c026048  (API[234])
+  pop_float x4, pop_int x1;  fr7 = erster pop * [0x8c0260ac]
+                                        = 0.017453292 = pi/180  -> GRAD
+FUN_8c0957b4(r4, fr4..fr7)
+  r4  -> 0x8c248364   Kameraslot
+  fr4 -> 0x8c248368 \
+  fr5 -> 0x8c24836c  > Weltposition
+  fr6 -> 0x8c248370 /
+  fr7 -> 0x8c248374   Gierwinkel, Radiant
+  DAT_8c248360 = 1    „steht bereit"
+```
+
+Ghidras Parameternummerierung ist hier unbrauchbar (SH-4-Misch-Argumente); die Zuordnung stammt aus
+`0x8c0957b4`–`0x8c0957ee` direkt.
+
+**Verbraucher: `FUN_8c09568c`**, in `FUN_8c0954b4` genau hinter dem Event `0x0e` an `HEADHUNTER.ASB`
+und auf die Flagge gattert:
+
+```c
+if (DAT_8c248360 != '\0') FUN_8c09568c();
+```
+
+Es verzweigt über den Spielmodus (`FUN_8c073980`): Modus **5** (zu Fuß) schiebt den Vec3 per
+`FUN_8c0ff994(0x8c2e1a14, &DAT_8c248368)` in den Spielerkontext und den Winkel nach
+`_DAT_8c2e1a9c`/`_DAT_8c2e1aa0`; Modus **6** (Motorrad) legt beides auf das Fahrzeugobjekt
+(`FUN_8c011130(_DAT_8c2e1570 + 8, …)`). Danach Flagge löschen und
+`FUN_8c037520(_DAT_8c248364)` — der schon belegte Setter des **aktiven Kameraslots** hinter
+`API[142]`/`[143]`/`[144]`, der `&DAT_8c2051d0 + slot*4` indiziert und bei einem Fehlgriff
+`"%d No such camera!"` ausgibt. Der int ist also ein **Kameraslot**. Die Ausreißer 205 und 128 im
+Korpus sind deshalb **keine Bugs**: die Slottabelle hat 256 Plätze, unabhängig aus dem `CAMS`-Lader
+belegt.
+
+`FUN_8c09568c` hat sechs Aufrufstellen, alle echte `jsr`. Drei davon (`0x8c0931bc`, `0x8c093e12`,
+`0x8c094124`) stehen unmittelbar vor `FUN_8c0dc278(DAT_8c151de8, 1, 0, 0)` — Event `0x01` an das
+Regieskript. **Erst setzen, dann „lauf los".** Eine weitere sitzt in `FUN_8c07330c` (Ghidra kennt die
+Funktion nicht, per Prologscan gefunden), dem Weiterspielen-Pfad nach dem Tod, hinter
+`FUN_8c073870(_DAT_8c238748)` und dem `"GameOverGM"`-Musikaufruf: **die gestagte Transformation ist
+auch der Wiedereinstiegspunkt nach dem Tod**, und ein Zweig davor lädt bei gesetzter Flagge `0xbc`
+stattdessen den fest verdrahteten Levelnamen `"S52_FA"` (`0x8c1387c8`).
+
+### Was das freilegt: die Übergangskarte des ganzen Spiels
+
+Redewendung im Korpus: `API[5]` blenden → `API[426]` warten → `API[234]` staged → `API[229]`
+`request_level_change(name)`. **313 vollständig konstante `API[234]`-Stellen, 209 mit folgendem
+`API[229]`, 82 verschiedene Ziellevel** mit echter Einstiegsposition und -blickrichtung. Beispiele:
+
+```
+S05_LAB          <- MAINMENU.ASB          Slot 8   (  -8851,    0,    385)  yaw  -80
+ANGELA_F1        <- S36_AP_OUT/S36_FA…    Slot 8   (  25741,  588,  57380)  yaw  120
+S22_GS           <- S21_FA.ASB            Slot 8   (  25424,  626,  13757)  yaw  160
+SXX_LAB_ELEVATOR <- SXX_LAB_BOSSROOM      Slot 8   ( -16166, -10200, -8551) yaw    0
+```
+
+Drei Plausibilitätsproben, die alle halten: die fünf `*_FA`-Level bekommen von `LEILA_OFFICE_AS` alle
+**dieselben** Koordinaten `(18250, -349, -43000)` — sie teilen sich also wirklich einen
+Koordinatenrahmen; `SXX_SHIP_MAIN_STAIRS` bekommt je nach Herkunftsstockwerk die Slots 11/12/13/15,
+also **pro Etage eine andere Kamera** in einem Treppenhaus; und der Aufzugsschacht ist der einzige
+Eintrag mit `y = -10200`.
+
+### Das schließt eine seit dem 29.07. offene Frage
+
+`project_player_start_position` (sechs negative Proben) endete mit: *„Whatever places Jack happens
+between that spawn and the first frame."* **Es ist `FUN_8c09568c`.** Alle sechs Proben suchten im
+Spawn- und Besitzergreifungspfad des *eigenen* Levels; die Platzierung kommt aber aus dem Skript des
+**vorherigen** Levels, einen Ladevorgang früher, über einen globalen Staging-Block.
+
+> **Merksatz: „kein Skript platziert den Spieler" stimmte — für die durchsuchte Menge.** Die
+> Frage war nie, ob *dieses* Level ihn setzt, sondern wer ihn gesetzt hat, bevor es lud. Dieselbe
+> Gestalt wie Schreiberform 3 in `tools/find_writers.py`: der Schreiber steht woanders.
+
+Und eine Gegenprobe aus einer völlig anderen Richtung (siehe (169)): der `arg0 == 3`-Zweig des
+Event-`0x00`-Handlers von `S05_LAB.ASB` ruft `API[254](-8851, 0, 385)` und `API[256](-80)` — dieselben
+fünf Zahlen, die `MAINMENU.ASB` staged.
+
+**Nicht umgesetzt:** der Port kennt keinen Levelwechsel, also hat die gestagte Transformation noch
+keinen Anwendungsort. `api_234` ist umbenannt und vollständig dokumentiert, die Pop-Form war schon
+richtig. Offen und ausdrücklich als nächster Schritt notiert: eine aus dem Korpus **erzeugte**
+Tabelle Ziellevel → Einstiegstransformation, mit der `asb_place_player_on_floor()` seinen Anker aus
+echten Daten statt aus dem ersten gescripteten Spawn ziehen könnte.

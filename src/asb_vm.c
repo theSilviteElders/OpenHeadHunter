@@ -260,9 +260,12 @@ asb_script_t *asb_script_load(const uint8_t *data, size_t size, const char *name
     return s;
 }
 
+static void asb_timer_slot_release(asb_script_t *s);
+
 void asb_script_destroy(asb_script_t *s)
 {
     if (!s) return;
+    asb_timer_slot_release(s);
     free(s->frame_a);
     free(s->raw_data);
     free(s->name);
@@ -318,6 +321,7 @@ int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
 void asb_script_execute(asb_script_t *s)
 {
     if (!s || !s->active) return;
+
 
     /* API[426] sleep: count down one frame, skip execution while sleeping */
     if (s->sleep_remaining > 0) {
@@ -696,11 +700,155 @@ void asb_manager_dispatch_all(asb_manager_t *m, uint32_t event_type,
  * for it — see the hero-action block above api_162 in asb_api.c. */
 void asb_hero_action_tick(void);
 
+/* ------------------------------------------------------------------ */
+/* Scheduled events -- ASB event 0x00 (mirrors FUN_8c0cef40)           */
+/* ------------------------------------------------------------------ */
+/*
+ * Ground truth: FUN_8c0cee28 / FUN_8c0cee62 / FUN_8c0ceed0 append a 0xc-byte
+ * record {arg0, arg1, ticks} to a queue that lives on the DC's own script
+ * instance (count at +0x28, array at +0x2c). FUN_8c0cef40 -- reached once per
+ * game-logic tick from 0x8c04f054 -- walks every running script, counts every
+ * record down, and on reaching zero calls
+ *     FUN_8c0dc278(script, 0, record[0], record[1])
+ * then removes the record by copying the current last one over it
+ * (FUN_8c123e20, 12 bytes).
+ *
+ * That dispatcher is the consumer this file's API[0] writeup used to list as
+ * "not found", and it is what makes **ASB event 0x00 a scheduled-timer
+ * expiry, not a per-frame update tick** -- 197 handlers across 118 corpus
+ * scripts, and no `fire_event` sender anywhere, because the sender is a
+ * service rather than a script.
+ *
+ * The queue lives in a side table here instead of in `asb_script_t` because
+ * asb_vm.h carries unrelated uncommitted work -- same reason
+ * asb_current_api_index() and asb_hero_action_tick() are declared at their
+ * use sites rather than in the header.
+ */
+
+/* 17 entries is the DC's own capacity, derived from the confirmed 0xf8-byte
+ * script-instance record: 0x2c + 17*0xc = 0xf4. The DC never bounds-checks
+ * the append. */
+#define ASB_MAX_TIMERS 17
+
+/* Delay unit for API[1]/API[2], which take seconds rather than ticks.
+ * DC: ticks = (int)(seconds * (fps >> 1) + 0.5f), fps = 60 (NTSC) / 50 (PAL)
+ * selected by DAT_8c149f5c -- i.e. the service counts *game-logic* ticks at
+ * half the video rate, 30 or 25 Hz, not video frames. This port ticks once
+ * per rendered frame, exactly as it already does for API[426]'s
+ * sleep_remaining, so the same caveat applies: above 30 fps scripted delays
+ * elapse proportionally faster. */
+#define ASB_TIMER_TICKS_PER_SECOND 30
+
+typedef struct {
+    asb_script_t *owner;                  /* NULL = free slot */
+    struct { uint32_t arg0, arg1; int32_t ticks; } q[ASB_MAX_TIMERS];
+    int count;
+    int overflow_warned;
+} asb_timer_slot_t;
+
+static asb_timer_slot_t s_timer_slots[ASB_MAX_SCRIPTS];
+
+static asb_timer_slot_t *asb_timer_slot_for(asb_script_t *s, int create)
+{
+    asb_timer_slot_t *free_slot = NULL;
+    for (int i = 0; i < ASB_MAX_SCRIPTS; i++) {
+        if (s_timer_slots[i].owner == s) return &s_timer_slots[i];
+        if (!free_slot && !s_timer_slots[i].owner) free_slot = &s_timer_slots[i];
+    }
+    if (!create || !free_slot) return NULL;
+    memset(free_slot, 0, sizeof(*free_slot));
+    free_slot->owner = s;
+    return free_slot;
+}
+
+/* Called from asb_script_destroy() so a freed script cannot be matched by a
+ * later allocation that happens to reuse its address. */
+static void asb_timer_slot_release(asb_script_t *s)
+{
+    asb_timer_slot_t *slot = asb_timer_slot_for(s, 0);
+    if (slot) memset(slot, 0, sizeof(*slot));
+}
+
+int asb_script_schedule_event(asb_script_t *s, uint32_t arg0, uint32_t arg1,
+                              int32_t ticks)
+{
+    if (!s) return 0;
+    asb_timer_slot_t *slot = asb_timer_slot_for(s, 1);
+    if (!slot) return 0;
+
+    if (slot->count >= ASB_MAX_TIMERS) {
+        /* The DC appends unconditionally and would run off the end of its own
+         * 0xf8-byte record here. Declining is the safe divergence.
+         *
+         * This *will* fire for as long as game_main.c still broadcasts event
+         * 0x00 to every script once per frame: a handler that re-arms its own
+         * timer then re-arms it every frame instead of every N ticks, and
+         * saturates the queue within 17 frames (measured: 316 drops in 20 s
+         * of S05_LAB). Warn once per script -- the condition is worth seeing,
+         * the repetition is not. See todo.md (170). */
+        if (!slot->overflow_warned) {
+            slot->overflow_warned = 1;
+            fprintf(stderr, "[asb] %s: scheduled-event queue full (%d) -- "
+                            "further drops silent\n",
+                    s->name ? s->name : "?", ASB_MAX_TIMERS);
+        }
+        return 0;
+    }
+    /* A zero/negative delay would never reach the `== 0` test below (the DC
+     * decrements first and compares against zero exactly), so it would sit in
+     * the queue forever. One tick is the shortest delay the DC can express. */
+    if (ticks < 1) ticks = 1;
+
+    slot->q[slot->count].arg0  = arg0;
+    slot->q[slot->count].arg1  = arg1;
+    slot->q[slot->count].ticks = ticks;
+    slot->count++;
+    return 1;
+}
+
+void asb_script_cancel_scheduled(asb_script_t *s)
+{
+    asb_timer_slot_t *slot = asb_timer_slot_for(s, 0);
+    if (slot) slot->count = 0;
+}
+
+void asb_manager_tick_timers(asb_manager_t *m)
+{
+    if (!m) return;
+
+    for (int i = 0; i < m->count; i++) {
+        asb_script_t *s = m->scripts[i];
+        if (!s) continue;
+        asb_timer_slot_t *slot = asb_timer_slot_for(s, 0);
+        if (!slot || slot->count == 0) continue;
+
+        /* Walk backwards, exactly as the DC does: an expiring entry is
+         * replaced by the current last one (FUN_8c123e20 block copy of the
+         * 0xc-byte record, after the count has already been decremented), so
+         * removal never shifts an entry the loop has yet to visit. */
+        for (int k = slot->count - 1; k >= 0; k--) {
+            if (--slot->q[k].ticks != 0) continue;
+
+            uint32_t arg0 = slot->q[k].arg0;
+            uint32_t arg1 = slot->q[k].arg1;
+
+            slot->count--;
+            if (k != slot->count) slot->q[k] = slot->q[slot->count];
+
+            asb_script_dispatch(s, 0, arg0, arg1);
+        }
+    }
+}
+
 void asb_manager_execute_all(asb_manager_t *m)
 {
     /* Before the scripts run, so a handler woken by event 0x0f gets its
      * first slice in the same frame the completion lands. */
     asb_hero_action_tick();
+
+    /* Same reason, and the same order as the DC's main loop, which runs the
+     * timer service (FUN_8c0cef40) ahead of the script executor. */
+    asb_manager_tick_timers(m);
 
     for (int i = 0; i < m->count; i++)
         asb_script_execute(m->scripts[i]);

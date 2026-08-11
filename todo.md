@@ -13982,3 +13982,69 @@ Schreibvorgängen.
 
 Geändert: `src/asb_api.c`s `api_219` (Label + Kommentar, Rumpf unverändert, Popreihenfolge war schon
 richtig). Build sauber.
+
+---
+
+## (165) `tools/find_writers.py` — und der vierte Alarmmechanismus hat einen zweiten, toten Kanal (2026-08-11)
+
+(164) fand einen Schreiber, den vier Suchläufe verpasst hatten, weil sie nach der falschen Form
+suchten. „Kein Schreiber gefunden" steht in diesem Dokument aber **mindestens fünfmal**. Also aus der
+Einsicht ein Werkzeug gemacht statt eines weiteren Einzelfundes.
+
+**`tools/find_writers.py <rom> <addr>...`** meldet für ein Global alle drei Schreibgestalten:
+direkter Store, **Basis+Offset** (der Compiler lädt ein *benachbartes* Literal — die Zieladresse
+kommt im Befehlsstrom nie vor; so versteckte sich `_DAT_8c2e1a34` zehn Follow-ups lang), und
+**Übergabe als Zeigerargument** (der Aufrufer enthält gar keinen Store; so versteckten sich die zwei
+Schreiber von `_DAT_8c2e1a64`). `--selftest` fährt genau diese drei realen Fälle, deren Antworten
+unabhängig bekannt sind.
+
+> **Merksatz: ein Selbsttest, der nur „findet er die bekannte Antwort" prüft, kann Überberichten nicht
+> entdecken.** Der Test war grün, während das Werkzeug **zwei erfundene Schreiber** meldete. Ursache
+> beide Male dieselbe: bei `mov.l @(r0,r3),r2` lädt der Code aus dem **Speicher**, mein Tracker
+> modellierte diese Form nicht und behielt den **veralteten** Literalwert in `r2`; ein späterer
+> `mov.l r1,@(16,r2)` löste dann auf `0x8c14b0e0 + 0x10 = 0x8c14b0f0` auf — eine Adresse, die genau
+> mein Suchziel war. **Ein Registertracker muss jede Form, die er nicht modelliert, als
+> Registerlöschung behandeln**; sonst erzeugt er Treffer bevorzugt dort, wo man sucht. Aufgefallen nur,
+> weil ich jeden Treffer disassembliert habe, statt die Zahl zu glauben — dasselbe Muster wie der
+> `and #0xf`-Diskriminator in (162), nur umgekehrt: dort scheiterten die Kontrollfälle, hier bestanden
+> sie und die Positiven waren falsch.
+
+Behoben, und die Store-Formen zugleich vervollständigt (`mov.b/w/l Rm,@Rn`, `@(disp,Rn)`,
+`@(R0,Rn)`, `mov.b/w R0,@(disp,Rn)`). Kontrollfälle bestehen weiter, der Fehlalarm auf `0x8c2e1a64`
+verschwindet (0 Stores, 86 Argumentübergaben — genau das erwartete Bild).
+
+**Angewandt auf den ältesten offenen Punkt dieser Klasse.** (Follow-up 9 vom 2026-07-22, vierter
+Alarmmechanismus): `DAT_8c14b0f0` — „no writer found anywhere in the fully-decompiled corpus this pass
+(a real open end … possibly a visual-sighting channel)". Ergebnis:
+
+```
+DAT_8c14b0f0   3 Literalstellen im ganzen Abbild
+               1 Leser   0x8c0581f0   tst/bt -- Torwächter des Zweigs
+               2 Stores  0x8c057114   FUN_8c0570b4, Systemreset      -> 0
+                         0x8c058264   im Verbraucher selbst          -> 0
+               0 Argumentübergaben
+```
+
+**Beide Schreiber schreiben null; nichts setzt das Flag.** Der Zweig, den es bewacht, läuft also nie.
+Zum Vergleich das Schwesterflag `DAT_8c14b0f4`, das denselben Mechanismus für den Klangkanal steuert:
+vier Literalstellen, darunter der echte Setzer `= 1` bei `0x8c05969c` in `FUN_8c059384`. **Zwei
+parallele Kanäle, einer verdrahtet, einer nicht.**
+
+Der tote Zweig hätte das Flag gelöscht und `FUN_8c058044(0x20, 0x8c23559c)` gerufen — der Wähler, der
+über alle Gegner läuft, nach zwei Flagworten (`enemy+0x110`/`+0x114`) gegen die Maske filtert und den
+mit dem kleinsten Wert bei `enemy+0xd4` nimmt. Passend dazu hat **`0x8c23559c` genau eine
+Literalstelle im ganzen Abbild**, nämlich die im unerreichbaren Zweig — das Global ist ebenfalls tot.
+Der Nachbar `0x8c235588` hat 15 Stellen und lebt.
+
+Damit ist die Frage von 2026-07-22 beantwortet, und zwar negativ und abschließend: es gibt keinen
+zweiten (Sicht-)Kanal im ausgelieferten Spiel, sondern eine **unfertig gebliebene Kopie** des
+Klangkanals. Zwei unabhängige Methoden stimmen überein — die Literalzählung und der
+Registerscan. Verbleibende Grenze, ausdrücklich: ein Store durch ein Register, das aus dem Speicher
+geladen wurde, ist statisch nicht auflösbar; für ein per Literal adressiertes Flag mit `= 1` ist das
+eine schmale Restlücke, aber keine leere.
+
+> **Merksatz: „unerreichbar" ist ein stärkeres Ergebnis als „unerklärt", und billiger zu belegen.**
+> Wie bei Bit 15 der `surface_mask` in (128) war die beantwortbare Frage nicht „was bedeutet dieser
+> Kanal", sondern „kann er überhaupt feuern".
+
+Neu: `tools/find_writers.py`. Keine Codeänderung am Port.

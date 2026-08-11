@@ -14601,3 +14601,109 @@ nur diese Korrektur und ein erweiterter Kommentar an `API[32]`.
 **Bilanz:** der Eventraum aus (125) hat jetzt kein unbenanntes Feld mehr. Offen bleiben nur die
 beiden Anomalien: `0x02`/`0x15` existieren nicht, `0x03` hat 127 Handler und keinen Erzeuger,
 `0x04`/`0x19`/`0x1c` haben Erzeuger und keinen Handler.
+
+## (175) Event `0x03` benannt: „Kapitel überspringen" — ein Auslöser ohne Erzeuger, **jetzt bewiesen** statt bloß nicht gefunden
+
+(174) schloss den Eventkatalog und ließ drei Anomalien offen. Die stärkste war `0x03`: **127 Handler
+in 123 Skripten**, und nach damaliger Messung kein einziger Erzeuger. Diese Runde hat zuerst die
+*Messung* geprüft, nicht die Behauptung — und die Messung war schlechter als ihr Ergebnis.
+
+### Der Erzeugerraum ist größer als gedacht
+
+Der frühere Scan sah **einen** Verteiler (`FUN_8c0dc278`). Es gibt fünf Wege dorthin:
+
+| Weg | Stellen | Eventnummern |
+|---|---|---|
+| `FUN_8c0dc278` direkt (ROM) | 104 | 26 verschiedene, **keine `3`** |
+| `FUN_8c0dc7e4(target,ev,a0,a1)` — Zielwahl `-1..-4` | 14 | 0x7,0x8,0x11,0x18,0x1d,0x1e,0x21,0x22,0x23 |
+| `FUN_8c0ca93e` — Broadcast an `obj+0x18c[]`, Anzahl `obj+0x1e0` | 4 | 0x1d, 0x1e |
+| `FUN_8c0df55c` — Argumentschieber, ein Aufrufer | 1 | datengetrieben |
+| Skriptseitig: **`API[162]`** (`fire_event`) und **`API[44]`** | 301 | 0x1,0x7,0x8,0xd,0xf,0x13,0x18,0x1d,0x1e |
+
+Alle 12 Stellen, an denen der Registerverfolger `r5=?` meldete, sind einzeln gelesen: neun sind die
+Weiterleiter selbst, drei sind `API[161]`/`API[162]` — und **`API[161]` feuert fest Event `0x04`**,
+was die zweite Anomalie („`0x04` hat einen Erzeuger und keinen Handler") erklärt.
+
+Zusätzlich ein Gegentest gegen indirekte Aufrufe: alle **97** Wortreferenzen auf die vier Adressen im
+ROM sind Literalpool-Einträge einer Aufrufstelle. Es gibt **keine Funktionszeigertabelle**, über die
+der Verteiler noch anders erreichbar wäre.
+
+### Der datengetriebene Weg — und wo er endet
+
+`FUN_8c0df55c`s einziger Aufrufer ist `FUN_8c05a510` Fall `0x3a`, der bereits geschlossene
+**Subgoal-LIFO-Stepper**. Subgoaltyp `0x3a` heißt `Script_Message`; seine Eventnummer steht im
+Datensatz (`entry+0x6c`), gesetzt beim Schieben aus `plan+0x44 + i*0x2c`, Feld `+0x10`. Diese Pläne
+werden aus den `.PPF`-Profilen geladen — Tag `8` = Subgoal-Push. Also der Korpusscan über alle 100
+`.PPF`: **6494 Push-Zeilen, davon genau eine** `Script_Message`, in `GLADIATOR.PPF`, mit Event
+`0x1e`. Nicht `3`.
+
+### Ergebnis
+
+**Event `0x03` hat nirgends einen Erzeuger** — nicht im ROM, nicht im Skriptkorpus, nicht in den
+Profildaten. Das ist jetzt eine geschlossene Zählung über vier Populationen und nicht mehr die
+Abwesenheit eines Treffers in einer Population.
+
+### Was `0x03` ist
+
+Die 37 Handler mit Levelwechsel springen nicht zu einem *Nachbarausgang*, sondern zum
+**Story-Nachfolger** des Levels: `S01_04_MOVIE`→`S05_LAB`→`S06_13_MOVIE`, `S21_FA`→`S22_GS`,
+`S26_FA`→`S27_HQ_1`, `S27_HQ_2`→`S27_HQ_3`, `S48_HQ_4`→`S48_HQ_3`, `SXX_MALL_SEWER`→`S41_46_BANK`
+usw. — genau ein Ziel je Level. `LEILA_OFFICE`s Handler schaltet stattdessen die Dokumente `1..n`
+über `API[595]` frei. **Event `0x03` ist der „Kapitel überspringen"-Entwicklerauslöser**, dessen
+Handler ausgeliefert wurden und dessen Erzeuger nicht. Passt zum Muster: bei `0x8c04ebaa`–`0x8c04efb8`
+liegt eine Reihe kleiner „notify"-Funktionen mit je einem festen Event (0x1,0x9,0xa,0xb,0xc,0x17,
+0x1a,0x1b,0x23) — für `0x03` fehlt eine, direkt neben dem Debugmenü-Verteiler `FUN_8c04f2c4` aus (153).
+
+Nebenprodukt: die 37 Handler sind die **lineare Kapitelfolge des Spiels**, aus dem Korpus statt aus
+einer Anleitung.
+
+### METHODENKORREKTUR — der frühere Scan hat 63 von 259 Stellen stillschweigend verloren
+
+Der Positionsscan („die fünf Anweisungen vor dem Aufruf sind die Argumente") verlangte, dass *alle*
+Argumente Literale sind. Bei `API[162]` traf das auf 188 von 259 Stellen zu; die anderen 71 fielen
+raus, und **eine wurde falsch gelesen** (als Event `0x00` gezählt). `tools/asb_stack_sim.py`
+simuliert stattdessen den VM-Stapel (Opcode-Effekte + Pop-/Push-Zahlen je API aus dem dekompilierten
+C, Stapel an jedem Sprungziel vergiftet) und löst **259 von 259** auf, unaufgelöst: 0. Ergebnis:
+Event `0x1` mit **53 Stellen** und `0xd` mit 10 fehlten im alten Bild vollständig.
+
+> **Ein Nullergebnis ist so viel wert wie der Anteil der Population, den die Methode überhaupt
+> ansieht.** Der Schluss („kein Erzeuger für `0x03`") hat überlebt, die Methode nicht. Das Werkzeug
+> meldet darum jetzt selbst, wenn es einer API nicht traut: `API[182]` popt elfmal in einer
+> `for`-Schleife, eine Textzählung sieht zwei — und eine falsche Stapelwirkung verfälscht *alle*
+> danach gelesenen Argumente. Es prüft, ob so eine API im gescannten Korpus vorkommt (hier: keine),
+> statt stillschweigend weiterzurechnen. Vgl. (170)s „ein Diff ohne Kontrollfläche ist kein Beleg".
+
+### Folge für `src/level_spawns.h` aus (173)
+
+Die Debug-Handler stagen Position **und** Levelwechsel genau wie ein echter Ausgang — sie landeten
+also ungekennzeichnet in der Tabelle: **40 von 209 Paaren (19 %)**. Ein Debug-Absprungpunkt ist aber
+„setz mich zum Testen irgendwo in dieses Level", nicht der gestaltete Eingang. `gen_level_spawns.py`
+markiert sie jetzt (`debug_skip`), und `level_spawn_pick()` läuft zweimal: erst Spielausgänge, die
+Debugzeilen nur, wenn keine Spielzeile die Abstandsschranke schafft.
+
+Zwei Zahlen dazu, beide messend und nicht behauptend:
+
+* Nach Deduplizierung tragen nur **14** Zeilen die Marke, weil **26 der 40** eine Transformation
+  stagen, die byteweise identisch mit einem echten Ausgang ist — **der Debugsprung *ist* meist der
+  echte Eingang**. Nur drei Level (`S36_BA`, `S37_39_MALL_BAS`, `SXX_LAB_OUTDOOR`) haben nichts
+  anderes, deshalb bleiben die Zeilen drin statt wegzufallen.
+* Von den 11 Leveln mit beiden Sorten ändert sich die Auswahl bei **3** — und alle drei tauschen
+  ≤90 Einheiten Bodennähe gegen belegte Herkunft (`S52_BOMB_SEWER_1` sogar bei identischem Abstand
+  41). **Das ist kein sichtbarer Fix und wird auch nicht als einer verkauft**: der Abstand ist ein
+  Gültigkeitstest, keine Qualitätsrangfolge (Korpusmedian 160), und in allen drei Fällen liegen beide
+  Kandidaten in demselben Raum. Der Wert liegt darin, dass die Tabelle ihre Herkunft jetzt selbst
+  ausweist.
+
+Außerdem verwirft der Generator **7 reine Platzhalterzeilen** (Kameraslot 0, Transformation ganz
+null) — alle stagen ein `*_MOVIE`-Ziel, wo nie ein Spieler platziert wird. Sonst hätte die Auswahl
+Kandidaten im Weltursprung angeboten. Tabelle: 150 → **145 Einstiege über 77 Level**.
+
+### Offen
+
+* Die verbleibenden Anomalien des Katalogs: `0x02`/`0x15` existieren weiterhin gar nicht (kein
+  Erzeuger, kein Handler), `0x19`/`0x1c` haben Erzeuger und keinen Handler. `0x04` ist erledigt
+  (`API[161]`).
+* **Nicht** im Port erzeugt: einen Auslöser für `0x03` einzubauen wäre eine Erfindung, kein Port. Die
+  Kapitelfolge liegt jetzt aber als Datum vor, falls je eine Debugtaste dafür gewollt ist.
+* 72 der 127 `0x03`-Handler sind leer (nur `YIELD`) — der Haken wurde flächendeckend angelegt und nur
+  dort gefüllt, wo ein Sprungziel Sinn hatte.

@@ -1153,17 +1153,31 @@ static const LevelSpawn *level_spawn_pick(const char *level)
     float best_d = 0.0f, best_floor_y = 0.0f;
     int candidates = 0;
 
-    for (int i = 0; i < HH_LEVEL_SPAWN_COUNT; i++) {
-        const LevelSpawn *e = &g_level_spawns[i];
-        if (strcmp(e->level, level) != 0) continue;
-        candidates++;
+    /* Two passes over the same proximity test, gameplay exits first: an
+     * event-3 row is where the developer's "skip to the next chapter" trigger
+     * would have dropped them to test the level, which is not necessarily the
+     * level's authored entrance. Only three levels have nothing else, so this
+     * costs no coverage. Note the marks are rare on purpose -- 26 of the 40
+     * dev-skip pairs stage a transform identical to a real exit and were
+     * folded into it by the generator, so those are not marked at all. */
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < HH_LEVEL_SPAWN_COUNT; i++) {
+            const LevelSpawn *e = &g_level_spawns[i];
+            if (strcmp(e->level, level) != 0) continue;
+            if (e->debug_skip != pass) continue;
+            candidates++;
 
-        float c[3];
-        float d2 = nearest_walkable_centroid(e->x, e->z, c);
-        if (d2 < 0.0f) continue;
+            float c[3];
+            float d2 = nearest_walkable_centroid(e->x, e->z, c);
+            if (d2 < 0.0f) continue;
 
-        float d = sqrtf(d2);
-        if (!best || d < best_d) { best = e; best_d = d; best_floor_y = c[1]; }
+            float d = sqrtf(d2);
+            if (!best || d < best_d) { best = e; best_d = d; best_floor_y = c[1]; }
+        }
+        /* Stop before the dev-skip rows only once a gameplay row has actually
+         * cleared the distance gate -- a pass-0 winner that is still 5000 units
+         * from any floor is no reason to leave a usable pass-1 row unexamined. */
+        if (best && best_d <= LEVEL_SPAWN_MAX_FLOOR_DIST) break;
     }
 
     if (best && best_d <= LEVEL_SPAWN_MAX_FLOOR_DIST) {

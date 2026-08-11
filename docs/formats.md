@@ -1273,6 +1273,182 @@ if (inst->desc) {                                  /* +0x4c */
 
 **Tool**: `python3 tools/inspect_seq.py --corpus` — parses all 92 files (25 unique) with **zero leftover bytes** and prints each sequence as a timeline. Example, `S28_30_HQ_4/SAMPLES/HQ/THUNDERROOF2.SEQ`, 18.5 s total: distant thunder 4.0 s → rest 2.0 s → encroaching thunder 4.5 s → rest 1.5 s → distant 2.5 s → rest 1.5 s → distant 2.5 s. A step whose sample is `Misc\EmptySample` is a pure rest — its only content is its duration, which is what made the unit obvious once more than one file was in view.
 
+## The named sound-group cache, indexed in full (2026-08-11)
+
+**Not a new system** — `FUN_8c0741b8` is documented in `todo.md`'s own "Found the real sound-group
+cache (55 named groups)" entry, and `FUN_8c0d6228` (its random-variant picker) in this document's
+`SEQ` section above. What was missing is the **index**: the old write-up lists the names in prose but
+never says which `group_id` holds which bank, so a call `FUN_8c0741b8(0x2b)` found anywhere in the
+ROM could not be read. This section closes that.
+
+### The mechanism, re-derived from bytes
+
+```
+FUN_8c0741b8(group_id):
+    if (cache[group_id] != -1) return;          /* cache = 0x8c240084, u32[55]  */
+    if (group_id >= 55)  goto epilogue;         /* cmp/hs #55  -- 8-bit imm, fits */
+    braf  jumptable[group_id]                   /* u16 table at 0x8c0741fc       */
+```
+
+Each reached case does, per bank: `FUN_8c0d5118(n)` (allocate an `n`-slot group, handle → its cache
+slot), then `n` × `FUN_8c02c58e(name)` (resolve a name to a sound ID) + `FUN_8c0d5180(group, slot,
+id, loop)` (insert). Playback is `FUN_8c0d6228`/`FUN_8c0d5640(emitter, group, volume)` — pick a
+uniformly-random member and start it in the 512-slot play-instance pool.
+
+`cache[group_id]` sits at `0x8c240084 + group_id*4`, so **every one of these globals names its own
+group ID by its address** — that is what makes the table below checkable rather than inferred from
+registration order.
+
+### The separator is a real directory path
+
+The old write-up transcribes the names with underscores (`Weapons_Phat4_Shot`). The ROM byte is a
+**backslash**: `Weapons\Phat4_Shot`. It is a path into the level's own sample tree, and the extracted
+corpus mirrors it exactly — `WalkSounds\Jack\JackFootsWalkConcrete1` resolves to
+`assets/<level>/SAMPLES/WALKSOUNDS/JACK/JACKFOOTSWALKCONCRETE1.ADP`, a real file. Every directory
+component that appears in a name exists on disk (`WEAPONS`, `HERO`, `EXPLOSIONS`, `MENU`, `MISC`,
+`BIKE`, `HQ`, `ENEMIES/ADAM`, `ENEMIES/GLADIATOR`, `ENEMIES/RAMIREZ`,
+`PUZZLES/{BANK,CAMERA,CHEMICALS}`), so the chain name → group → file is complete end to end.
+
+237 distinct names across 264 resolve calls (some names are registered into two banks).
+
+### 20 of the 55 group IDs are inert
+
+Their jump-table entries all point at `0x8c076f78` — the *same* address the out-of-range check jumps
+to, and it is nothing but `add #4,r15; lds.l @r15+,pr; mov.l @r15+,r14; rts`. So `0x0d`-`0x1c`,
+`0x20` and `0x2c`-`0x2e` cannot be loaded by calling `FUN_8c0741b8` with them.
+
+Sixteen of them are nonetheless real, populated banks — the **character** cases fill them as a side
+effect. Group `0x1d` (Jack) and `0x1e` (Angela) each register the whole footstep set in one pass,
+writing 15-16 *other* groups' cache slots directly. So the footstep material banks are addressable
+data with no addressable loader; the character bank is the only entry point. Five slots (`0x12`,
+`0x13`, `0x2c`-`0x2e`) are never written by anything.
+
+The material sub-banks are laid out as three parallel four-slot runs in one order —
+Concrete, Wood, Metal, Water:
+
+| | Concrete | Wood | Metal | Water |
+|---|---|---|---|---|
+| walk | `0x0d` | `0x0e` | `0x0f` | `0x10` |
+| jump | `0x15` | `0x16` | `0x17` | `0x18` |
+| crouch/stand | `0x19` | `0x1a` | `0x1b` | `0x1c` |
+
+plus `0x11` = SCUFF (Concrete only) and `0x14` = a second Water crouch/stand pair, duplicating
+`0x1c`'s two names.
+
+> **This does *not* name the `.ACT` `surface_mask` material values.** That was the question this
+> round set out to answer — eleven material values occur in the corpus and only two are named
+> (`6` = Wood, `7` = Metal, see this document's shell-sound section). The answer is negative: no code
+> anywhere indexes the contiguous pool block. Every consumer loads one slot by literal address, so
+> nothing here maps a `.ACT` material number onto a bank. A 4-aligned literal scan of the whole image
+> confirms it (7 references to the Concrete walk slot, 4 to Wood, 5 to Metal, 2 to Water — and all
+> but four of those are inside the registration code itself).
+>
+> The likely reason the selector is invisible is a blind spot this project has now hit three times:
+> code that walks a contiguous block with a **register-held cursor** emits no literal for any element
+> (see the `.SEQ` ticker note above, which was missed for exactly this reason). Stated as the
+> plausible explanation, not as a finding — the selector was not located.
+
+### Named content the earlier prose does not have
+
+- `0x23` `Weapons\GreywolfCannon_Shot`/`_Charge` and `0x24` `Weapons\RamirezGun` — two per-character
+  boss weapons. `Greywolf` is an already-documented character; `RamirezGun` appears nowhere else in
+  this project's notes, and `assets/*/SAMPLES/ENEMIES/RAMIREZ/` exists to match.
+- `0x22` `Enemies\Hit{1..5}` and `0x20` `Hero\{Jack,Angela}Hit{1..5}` are **two separate banks**; the
+  earlier prose lists only the enemy one.
+- `0x33` holds **15** Adam vocals, not 17: `Adam1`-`Adam12`, `Adam15`, `Adam16`, `Adam17`.
+  `Adam13`/`Adam14` occur nowhere in the image (checked as raw byte counts).
+- `0x31` `Misc\CRATEWOOD_LOOP`/`CRATEWOODEND`, `0x2a` `Cars\CarEngine`/`CarHorn`, `0x27`
+  `Misc\PickupItem`, `0x26` the four `Menu\Input*` entries.
+- The footstep variant numbering skips 4 throughout: `1,2,3,5,6,7,8`.
+
+### The two "quality tiers" are per-level shipped subsets — measured
+
+Each material's walk bank is registered either as 7 samples or as a cheap 2-sample set, chosen by a
+per-material global (`0x8c240180` is the Wood one; confirmed by disassembling the gate that precedes
+its `FUN_8c0d5118` call, `cmp/eq #2` → the 2-sample path). Counting what the 68 levels with a
+`SAMPLES/WALKSOUNDS/JACK/` directory actually ship:
+
+| Concrete, Wood, Metal, Water | levels |
+|---|---|
+| 7, 0, 0, 0 | 24 |
+| 7, 0, 2, 0 | 24 |
+| 7, 2, 0, 0 | 15 |
+| 7, 0, 2, 4 | 3 |
+| 7, 2, 2, 0 | 1 |
+| 0, 0, 7, 0 | 1 |
+
+Concrete always ships its full 7. **Wood's 7-sample tier ships in no level at all**, and Metal's in
+exactly one. Water only ever ships 4 — exactly the count its `FUN_8c0d5118(4)` allocates, i.e. Water
+has no tier split in the code either. The outliers are narratively consistent: the only three levels
+with water footsteps are `S37_39_MALL_SEWER`, `S37_39_MALL_SEWER_B` and `SXX_MALL_SEWER`, and the one
+level with a full metal set and **no concrete at all** is `SXX_LAB_DOME_BOSS` — a metal-floored boss
+arena.
+
+### The complete table
+
+`n` counts distinct names; `gefuellt von` is the group whose case body actually registers the bank.
+
+| Gruppe | Cache-Slot | eigener Case | gefuellt von | n | Namen |
+|---|---|---|---|---|---|
+| `0x00` | `8c240084` | `8c07426a` | `0x00` | 7 | `Weapons\EmptyFire`, `Weapons\CockHammer`, `Weapons\RemoveClip`, `Weapons\InsertClip`, `Weapons\ShellWood`, `Weapons\ShellConcrete`, `Weapons\ShellMetal` |
+| `0x01` | `8c240088` | `8c07435e` | `0x01` | 1 | `Weapons\Phat4_Shot` |
+| `0x02` | `8c24008c` | `8c0743c6` | `0x02` | 4 | `Weapons\NeuroStunner_Shot`, `Weapons\NeuroStunner_Charge`, `Weapons\NeuroStunner_ChargeEnd`, `Weapons\NeuroStunner_Charged_Loop` |
+| `0x03` | `8c240090` | `8c074458` | `0x03` | 3 | `Weapons\Mp5_Shot`, `Weapons\Mp5_Shot_Mec`, `Weapons\Mp5_Reload` |
+| `0x04` | `8c240094` | `8c0744cc` | `0x04` | 2 | `Weapons\UziShot`, `Weapons\UziEndRingOutShot` |
+| `0x05` | `8c240098` | `8c074590` | `0x05` | 2 | `Weapons\ShotGunShot`, `Weapons\ShotgunReload` |
+| `0x06` | `8c24009c` | `8c0745e4` | `0x06` | 1 | `Weapons\MissileLauncherFire` |
+| `0x07` | `8c2400a0` | `8c074618` | `0x07` | 2 | `Weapons\BombTick`, `Weapons\mine_adapt` |
+| `0x08` | `8c2400a4` | `8c07466c` | `0x08` | 1 | `Explosions\ExplosionDynamiteFull` |
+| `0x09` | `8c2400a8` | `8c074392` | `0x09` | 1 | `Weapons\GunSilenced_Shot` |
+| `0x0a` | `8c2400ac` | `8c0746a0` | `0x0a` | 8 | `Weapons\BulletRicohet{1,2,3,4,5,6,7,8}` |
+| `0x0b` | `8c2400b0` | `8c0747b4` | `0x0b` | 6 | `Weapons\BulletBy{1,2,3,4,5,6}` |
+| `0x0c` | `8c2400b4` | `8c074900` | `0x0c` | 8 | `Weapons\EmptyShells{1,2,3,4,5,6,7,8}` |
+| `0x0d` | `8c2400b8` | *default* | `0x1d`,`0x1e` | 14 | `WalkSounds\Jack\JackFootsWalkConcrete{1,2,3,5,6,7,8}`, `WalkSounds\Angela\AngelaFootsWalkConcrete{1,2,3,5,6,7,8}` |
+| `0x0e` | `8c2400bc` | *default* | `0x1d`,`0x1e` | 14 | `WalkSounds\Jack\JackFootsWalkWOOD{1,2,3,5,6,7,8}`, `WalkSounds\Angela\AngelaFootsWalkWOOD{1,2,3,5,6,7,8}` |
+| `0x0f` | `8c2400c0` | *default* | `0x1d`,`0x1e` | 14 | `WalkSounds\Jack\JackFootsWalkMETAL{1,2,3,5,6,7,8}`, `WalkSounds\Angela\AngelaFootsWalkMETAL{1,2,3,5,6,7,8}` |
+| `0x10` | `8c2400c4` | *default* | `0x1d`,`0x1e` | 4 | `WalkSounds\Jack\JackFootsWalkWater{1,2,3,4}` |
+| `0x11` | `8c2400c8` | *default* | `0x1d`,`0x1e` | 4 | `WalkSounds\Jack\JackFootsSCUFFConcrete{3,4}`, `WalkSounds\Angela\AngelaFootsSCUFFConcrete{1,2}` |
+| `0x12` | `8c2400cc` | *default* | -- | 0 | **nie gefuellt** |
+| `0x13` | `8c2400d0` | *default* | -- | 0 | **nie gefuellt** |
+| `0x14` | `8c2400d4` | *default* | `0x1d` | 2 | `WalkSounds\Jack\JackWaterStandUp`, `WalkSounds\Jack\JackWaterCrouchDown` |
+| `0x15` | `8c2400d8` | *default* | `0x1d`,`0x1e` | 2 | `WalkSounds\Jack\JackFootsJUMPConcrete1`, `WalkSounds\Angela\AngelaFootsJUMPConcrete1` |
+| `0x16` | `8c2400dc` | *default* | `0x1d`,`0x1e` | 2 | `WalkSounds\Jack\JackFootsJUMPWOOD2`, `WalkSounds\Angela\AngelaFootsJUMPWOOD2` |
+| `0x17` | `8c2400e0` | *default* | `0x1d`,`0x1e` | 2 | `WalkSounds\Jack\JackFootsJUMPMETAL2`, `WalkSounds\Angela\AngelaFootsJUMPMETAL1` |
+| `0x18` | `8c2400e4` | *default* | `0x1d`,`0x1e` | 1 | `WalkSounds\Jack\JackFootsJumpWater1` |
+| `0x19` | `8c2400e8` | *default* | `0x1d`,`0x1e` | 2 | `WalkSounds\Jack\JackConcreteCrouchDown`, `WalkSounds\Jack\JackConcreteStandUp` |
+| `0x1a` | `8c2400ec` | *default* | `0x1d`,`0x1e` | 2 | `WalkSounds\Jack\JackWOODCrouchDown`, `WalkSounds\Jack\JackWOODStandUp` |
+| `0x1b` | `8c2400f0` | *default* | `0x1d`,`0x1e` | 2 | `WalkSounds\Jack\JackMETALCrouchDown`, `WalkSounds\Jack\JackMETALStandUp` |
+| `0x1c` | `8c2400f4` | *default* | `0x1d`,`0x1e` | 2 | `WalkSounds\Jack\JackWaterCrouchDown`, `WalkSounds\Jack\JackWaterStandUp` |
+| `0x1d` | `8c2400f8` | `8c074a14` | -- | 0 | **nie gefuellt** |
+| `0x1e` | `8c2400fc` | `8c075404` | -- | 0 | **nie gefuellt** |
+| `0x1f` | `8c240100` | `8c075d5c` | `0x1f` | 5 | `WalkSounds\Jack\ArmWoosh`, `WalkSounds\BodyFall2`, `Menu\QuickMenuOpen`, `Menu\QuickMenuClose`, `Menu\QuickMenuScroll` |
+| `0x20` | `8c240104` | *default* | `0x1d`,`0x1e` | 10 | `Hero\JackHit{1,2,3,4,5}`, `Hero\AngelaHit{1,2,3,4,5}` |
+| `0x21` | `8c240108` | `8c0762de` | `0x21` | 6 | `Misc\PunchGun`, `Misc\PunchGun2`, `Weapons\ConcreteImpact1`, `Weapons\MetalImpact1`, `Weapons\FleshImpact1`, `Weapons\GlassImpact1` |
+| `0x22` | `8c24010c` | `8c076420` | `0x22` | 5 | `Enemies\Hit{1,2,3,4,5}` |
+| `0x23` | `8c240110` | `8c0764d2` | `0x23` | 2 | `Weapons\GreywolfCannon_Shot`, `Weapons\GreywolfCannon_Charge` |
+| `0x24` | `8c240114` | `8c076524` | `0x24` | 1 | `Weapons\RamirezGun` |
+| `0x25` | `8c240118` | `8c075e10` | `0x25` | 2 | `Menu\OptionAtmos_Loop`, `Menu\LR_Scroll_2` |
+| `0x26` | `8c24011c` | `8c0766c8` | `0x26` | 4 | `Menu\InputHorizontal`, `Menu\InputVertical`, `Menu\InputOk`, `Menu\InputCancel` |
+| `0x27` | `8c240120` | `8c076556` | `0x27` | 1 | `Misc\PickupItem` |
+| `0x28` | `8c240124` | `8c075e60` | `0x28` | 15 | `Bike\Bike_Engine_1000_Loop`, `Bike\Bike_Engine_2000_Loop`, `Bike\Bike_Engine_4000_Loop`, `Bike\Bike_Engine_6000_Loop`, `Bike\Bike_Engine_8000_Loop`, `Bike\Bike_Engine_10000_Loop`, `Bike\Bike_Throttle_2000_Loop`, `Bike\Bike_Throttle_4000_Loop`, `Bike\Bike_Throttle_6000_Loop`, `Bike\Bike_Throttle_8000_Loop`, `Bike\Bike_Throttle_10000_Loop`, `Bike\Bike_Skid_Loop`, `Bike\Bike_Crash_1`, `Bike\Bike_Scrape_Loop`, `Bike\Bike_Land` |
+| `0x29` | `8c240128` | `8c0760ac` | `0x29` | 17 | `Enemies\Anybody_There`, `Enemies\Hey`, `Enemies\Hey_There`, `Enemies\Hmmm`, `Enemies\Hmmm2`, `Enemies\Host1`, `Enemies\Huh`, `Enemies\Ill_Cover_You`, `Enemies\Lost_Him`, `Enemies\Over_Here`, `Enemies\Someone_There`, `Enemies\There_He_Is`, `Enemies\Uuh{1,2,3}`, `Enemies\Well_Get_Him_Later`, `Enemies\Whats_That` |
+| `0x2a` | `8c24012c` | `8c07658a` | `0x2a` | 2 | `Cars\CarEngine`, `Cars\CarHorn` |
+| `0x2b` | `8c240130` | `8c0765da` | `0x2b` | 4 | `HQ\AmcoCardInsert`, `HQ\AmcoCardScan`, `HQ\AmcoAccessLight`, `HQ\AmcoElecBolt2` |
+| `0x2c` | `8c240134` | *default* | -- | 0 | **nie gefuellt** |
+| `0x2d` | `8c240138` | *default* | -- | 0 | **nie gefuellt** |
+| `0x2e` | `8c24013c` | *default* | -- | 0 | **nie gefuellt** |
+| `0x2f` | `8c240140` | `8c076762` | `0x2f` | 2 | `Enemies\BodyFall4`, `Enemies\AirLossAndSnapNeck` |
+| `0x30` | `8c240144` | `8c0767b4` | `0x30` | 13 | `Enemies\Gladiator\AQCry1`, `Enemies\Gladiator\AQGLACRY`, `Enemies\Gladiator\AQGLMOAN`, `Enemies\Gladiator\AQIMPACT`, `Enemies\Gladiator\AQGOAL`, `Enemies\Gladiator\AQBeem`, `Enemies\Gladiator\AQBeem2`, `Enemies\Gladiator\AQSWIPE{1,2}`, `Enemies\Gladiator\AQFOOT{1,2,3}`, `Enemies\Gladiator\AQCHEER2` |
+| `0x31` | `8c240148` | `8c076966` | `0x31` | 2 | `Misc\CRATEWOOD_LOOP`, `Misc\CRATEWOODEND` |
+| `0x32` | `8c24014c` | `8c076a3c` | `0x32` | 4 | `Misc\RATSWILD{1,2,3,4}` |
+| `0x33` | `8c240150` | `8c076af0` | `0x33` | 21 | `Enemies\Adam\Adam{1,2,3,4,5,6,7,8,9,10,11,12,15,16,17}`, `Weapons\Adamcannon_charge`, `Weapons\JCANON`, `Explosions\ExplosionMineFull`, `Explosions\kablam1`, `Weapons\charge`, `Weapons\fire` |
+| `0x34` | `8c240154` | `8c076e08` | `0x34` | 7 | `Puzzles\Bank\denied`, `Puzzles\Bank\granted`, `Puzzles\Bank\drone_loop`, `Puzzles\Bank\swoosh`, `Puzzles\Bank\zoom`, `Puzzles\Bank\bankatmos`, `Puzzles\Bank\Tick` |
+| `0x35` | `8c240158` | `8c076ef8` | `0x35` | 2 | `Puzzles\Camera\drone_Loop`, `Puzzles\Camera\Move_Camera_Loop` |
+| `0x36` | `8c24015c` | `8c076f46` | `0x36` | 1 | `Puzzles\Chemicals\bubble` |
+
+Nothing implemented on this port: `src/positional_audio.c` plays `.ADP` files found in the current
+AHF directly and has no notion of named groups, random variant pools, or material-selected banks.
+
 ## FOB / FPB — the AICA DSP reverb banks (new 2026-08-08)
 
 Two formats that had **zero mentions anywhere in this project** until now, because they are not

@@ -6538,16 +6538,48 @@ static void api_217(asb_script_t *s)   /* [217] add_track_attach_node_type1 (ten
     asb_pop_int(s);
 }
 
-static void api_219(asb_script_t *s)   /* [219] FUN_8c024de8  register_point_marker(x, y, id) (tentative) */
+static void api_219(asb_script_t *s)   /* [219] FUN_8c024de8  register_carrier_volume(object, radius, height) */
 {
-    /* DC: pops 2 floats + 1 int, appends an (x, y, id) triple to
-     * parallel global arrays via a running counter (DAT_8c148cb4) —
-     * generic point-registration primitive (candidate: waypoint/marker
-     * registration, purpose unclear). Ground-truthed via FUN_8c024de8
-     * (todo.md's "Block 1 tail cleanup" find). That registry isn't
-     * modeled on this port, so pop the 3 values to keep the stack
-     * balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+    /* DC: pops 2 floats + 1 int and appends them to three parallel global
+     * arrays (0x8c2079e0 / 0x8c207a08 / 0x8c207a30) via a running counter
+     * (DAT_8c148cb4), through the registrar FUN_8c03f760. The counter is
+     * reset by the per-level full-reset FUN_8c094e6c, so the registry is
+     * per level and holds at most 10 entries.
+     *
+     * RESOLVED 2026-08-11 (todo.md (164)) -- the previous comment had the
+     * argument order wrong (it is *not* (x, y, id): the int is an object
+     * handle, and it lands in the *first* array) and called the purpose
+     * "unclear". The consumer is FUN_8c03f7ac, run once per active enemy
+     * and once on the possessed player every frame by FUN_8c03fb08. Its
+     * entire body sits inside a loop over this registry, so it does
+     * nothing at all when the registry is empty -- and the registry is
+     * filled from exactly 3 call sites in the whole 456-file .ASB corpus,
+     * all in SXX_LAB_ELEVATOR:
+     *
+     *     API[219](get_object_by_gamedata_id(42|43|44), 200.0, 480.0)
+     *
+     * i.e. three AGD DYNO objects plus a radius and a height. For each
+     * registered volume the consumer computes a delta, rotates it into
+     * world space (FUN_8c09aee0) and adds it to the character's matrix
+     * (FUN_8c01113e on obj+8), its position field (obj+0x50) and then
+     * either the three hero-position mirrors (&DAT_8c2e1a64,
+     * _DAT_8c2e1a38+0x50, 0x8c2e1a48) when FUN_8c05b92a says "not an
+     * enemy", or the enemy record's own position fields. That mirror
+     * triple is the exact same idiom the confirmed bike-to-hero sync
+     * uses -- the signature of "something other than the character moved
+     * it". So this is an elevator / moving-platform carry volume.
+     *
+     * Proven: the registry, its single registrar, its single consumer,
+     * the consumer's call domain, the 3 corpus call sites and their
+     * literal arguments, and that the whole consumer body is inside the
+     * loop. NOT read: the consumer's inner while-loop, which is what
+     * actually derives the delta from the registered object's geometry
+     * (it lazily builds a vertex cache via FUN_8c0cd668 first) -- so
+     * "radius, height" is the shape of the two floats, not a verified
+     * meaning.
+     *
+     * Not modelled on this port; pop the 3 values to keep the stack
+     * balanced (pop order was already correct). */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_int(s);

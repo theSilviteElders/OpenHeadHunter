@@ -13858,3 +13858,52 @@ sucht ROM-residente Tabellen. Ob das die Autorenkette „Rendermaterial → Koll
 
 Nur Dokumentation: `docs/formats.md`, Abschnitt „The material index, now five values named"
 (Retraktion im Text, plus die FX-Tabelle und der Sweep).
+
+---
+
+## (163) Der zweite SURF-Leser hat einen Namen — und (162)s Nebenfaden war eine Fehldeutung (2026-08-11)
+
+(162) notierte als offenen Faden: `FUN_8c0b8f2e` baue aus dem Materialnamen einer AOB-Fläche ein
+Bitfeld und setze dabei Bits, die den `.ACT`-Kategoriebits gleichen (`& 0x800` → `| 0x2000`) —
+vielleicht die Autorenkette „Rendermaterial → Kollisionsmaske". **Ist es nicht.**
+
+`0x10 << 7 == 0x800` und `0x40 << 7 == 0x2000`. Die Zeile ist das schon seit 2026-08-03 in `AGENTS.md`
+stehende **„`ADDI` implies `NFOG`"**, nur in Nachschiebe-Form, weil `ENVM`/`ENVS` das Flagwort um 7
+verschieben. Die Übereinstimmung mit Ground/Decal ist ein Zufall zweier Bitwerte.
+
+> **Merksatz: derselbe Bitwert an zwei Stellen ist kein Zusammenhang — und diese Notiz enthält den
+> Fall schon.** In (128) steht wortgleich: „Beinahe-Falschmeldung: derselbe Bitwert an zwei Stellen
+> ist kein Zusammenhang", damals über `param_4 & 0x8000`. Ich habe denselben Fehler zwei Runden nach
+> dem Lesen derselben Notiz wiederholt. Die Gegenprobe kostet eine Zeile Arithmetik: **prüfe, ob der
+> verdächtige Wert eine Verschiebung eines Werts ist, den die Funktion selbst schon benutzt.**
+
+Ebenso war die „15-Einträge-Tagtabelle" nichts Neues: es ist die **SURF-Sub-Tag-Tabelle**, seit (54)
+dokumentiert. `AGENTS.md` warnt dort sogar **wörtlich** vor genau meinem Weg — „a *second*
+15-pointer table at `0x8c13d674` (belonging to a different reader, literal at `0x8c0b8fc8`) lists the
+same strings in a different order" — und nennt Tabelle und Literal, die ich gerade ausgelesen hatte.
+Sie ist auch **keine** stacklokale Tabelle, wie ich in (162) schrieb; stacklokal ist nur die Kopie.
+
+**Was wirklich fehlte, war der Besitzer.** Die Warnung sagt „a different reader", aber nicht welcher —
+und das reicht, um dessen Dekompilat um ein bis zwei Slots falsch zu lesen. `FUN_8c0b8f2e` ist es, und
+seine Reihenfolge ist:
+
+`ENVM`(0) · `ENVS`(1) · `FILT`(2) · `MIMA`(3) · `ADDI`(4) · dann identisch mit `FUN_8c0b935c`
+(`TEXT`(5) … `NFOG`(14)).
+
+Nur die ersten fünf sind permutiert. **Zweigweise verifiziert statt aus der Zeigertabelle abgelesen**:
+0/1 machen die `flags << 7`-Rettung, die nur `ENVM`/`ENVS` machen; 2 ODERt `FUN_8c0b8e80`s
+verschachteltes-FourCC-Bit (`FILT`); 3 liest ein zusätzliches `u16` (`MIMA`); 4 setzt `0x10` (`ADDI`);
+5/6 rufen `FUN_8c0c073c`/`FUN_8c0c098c(…,1)` (`TEXT`/`TEXA`); 10 löscht den Texturslot (`COLO`);
+11 bricht ab (`SURE`); 12 liest Zähler + Bytes (`SLEN`); 13 liest `count*3` `u16` und wendet die
+`<<4`/`<<3`/`<<2`-Stride-Schübe an (`SIND`); 14 setzt `0x40` (`NFOG`); 7/8/9 fallen in den
+`"A Face didn't have a mate…"`-Fehler. Dreizehn Zweige, dreizehn unabhängig vorher belegte Semantiken.
+
+**Beide Leser leben, je genau ein Aufrufer**: `FUN_8c0bcac8` → `FUN_8c0bade4` → `FUN_8c0b8f2e`
+(Tabelle `0x8c13d674`) und `{FUN_8c0b9d56, FUN_8c0c0366}` → `FUN_8c0bdd40` → `FUN_8c0b935c` (Tabelle
+`0x8c13d6e8`). Beide schreiben denselben 16-Byte-Flächendatensatz (`*(base+0x34) + index*0x10`) — zwei
+Einstiegspunkte in **ein** Format, nicht zwei Formate.
+
+**Kein Portproblem**: `aob_loader.c`, `aob_parser.c` und `asw_loader.c` verteilen nach dem Tag-**String**,
+nie nach einem ROM-Tabellenindex. Keine der beiden Reihenfolgen kann dort falsch angewandt werden.
+
+Nur Dokumentation: `AGENTS.md`, Abschnitt „SURF sub-tag table".

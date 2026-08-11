@@ -13712,3 +13712,84 @@ ist `SXX_LAB_DOME_BOSS` — eine Bossarena mit Metallboden.
 
 Nichts implementiert: `src/positional_audio.c` spielt `.ADP` aus dem aktuellen AHF direkt und kennt
 weder benannte Gruppen noch Zufallspools noch materialgewählte Banken. Nur Dokumentation.
+
+---
+
+## (161) Das `.ACT`-Materialenum hat einen Schreiber — und es ist eine Skript-API (2026-08-11)
+
+Direkte Fortsetzung von (160), das mit einem Negativergebnis endete: „kein Code indiziert den
+Materialblock, also benennt das die `.ACT`-Werte nicht." **Das war richtig für den Block, den ich
+angesehen hatte, und falsch für die Frage.** Es gibt einen zweiten Block, der genau das tut.
+
+**Zwei Richtungen, beide geschlossen.**
+
+**1. Der Aufprallklang, aus der Engine.** `FUN_8c0d8410` wählt nicht nur ein Decal — weiter unten
+spielt derselbe Rumpf einen **expliziten** Slot der Gruppe `0x21` über `FUN_8c0d6462`
+(nicht den Zufallsgriff `FUN_8c0d6228`): Material `2` → `Weapons\ConcreteImpact1`, `7` und `11` →
+`MetalImpact1`, `9` → `GlassImpact1`, jeweils mit 5-Frame-Sperre. Slot 4 (`FleshImpact1`) hängt an
+einem Trefferobjekt-Test, nicht am Material — Körper sind keine Oberflächen. Damit ist **Material 2 =
+Beton** von der Engine benannt statt erschlossen, und **Material 9 = Glas** hat eine Nummer. Genau
+das hatte `project_act_surface_mask` in (129) als offen notiert: *„Eine Nummer folgt daraus nicht."*
+
+**2. Der Schreiber des Enums ist `API[378]`.** Die Schrittbanken hängen an einem 13-Slot-Block bei
+`0x8c240168`, den `FUN_8c074160` (`API[374]`) pro Level mit `memset(…, 0, 0x34)` löscht — **13 Slots
+sind genau der beobachtete Materialbereich 0..12**. Einziger Schreiber ist `FUN_8c076fc4(index,
+value)`, vier Instruktionen, `*(0x8c240168 + index*4) = value`; einziger Aufrufer ist `API[378]`. Das
+Level**skript** erklärt also, welche Materialien es gibt, und der zweite Parameter ist die
+Sampleklasse (1 = voller 7er-Satz, 2 = billiger 2er-Satz).
+
+Korpusscan über die 456 ausgelieferten `.ASB` (Duplikate enthalten, ein Levelaufruf zählt einmal pro
+Level): 119 Aufrufstellen, und **jede Zahl deckt sich exakt mit den Dateien, die das Level
+ausliefert** — unabhängig in (160) am Assetbaum gemessen:
+
+| Aufruf | Stellen | passende Assets |
+|---|---|---|
+| `(2, 1)` | 68 | alle 68 Level mit `SAMPLES/WALKSOUNDS/JACK/` liefern 7 Betonsamples |
+| `(7, 2)` | 28 | 28 Level liefern 2 Metallsamples |
+| `(6, 2)` | 16 | 16 Level liefern 2 Holzsamples |
+| `(5, 1)` | 3 | `S37_39_MALL_SEWER`, `S37_39_MALL_SEWER_B`, `SXX_MALL_SEWER` — die einzigen 3 mit Wassersamples |
+| `(7, 1)` | 1 | `SXX_LAB_DOME_BOSS` — das einzige Level mit 7 Metallsamples und ohne Beton |
+| `(11, 1)` | 3 | `S27_HQ_3`, `S48_HQ_3`, `SXX_LAB_FOYER` — registriert `Lab\LBCold2` |
+
+Fünf unabhängige exakte Übereinstimmungen zwischen Skriptargument und ausgeliefertem Asset.
+**Material 5 = Wasser.** Und weil die Slotpositionen der drei schon bekannten Flags (Beton 2, Holz 6,
+Metall 7) ihre eigenen Materialwerte sind, ist der Block materialindiziert, nicht bloß parallel.
+Damit sind **fünf** Werte benannt statt zwei; Volltabelle in `docs/formats.md`.
+
+> **Merksatz: (160)s Negativergebnis war korrekt formuliert und trotzdem irreführend.** Ich schrieb
+> „kein Code indiziert den zusammenhängenden Block" und belegte es mit einem Literalscan. Das stimmt
+> — für den Block der **Pool-Handles** (`0x8c2400b8`…). Der materialindizierte Block ist ein
+> **anderer** (`0x8c240168`…), liegt 0xb0 Bytes weiter und wurde von meinem Scan nie angesehen, weil
+> ich nach Lesern der Handles gesucht hatte, nicht nach der Gattungsfrage „gibt es hier irgendeine
+> materialindizierte Tabelle". **Eine Aussage über ein Objekt als Antwort auf eine Frage über ein
+> System zu lesen, ist die Fehlerart, die am plausibelsten aussieht** — nichts an (160) war falsch,
+> nur der Schluss war zu breit.
+
+> **Merksatz, und diesmal habe ich es selbst gebaut: die blinde Stelle, die man gerade dokumentiert
+> hat, erkennt man beim nächsten Mal trotzdem nicht.** In (160) steht als Hypothese, ein
+> registergehaltener Cursor erzeuge für kein Element ein Literal. Eine Runde später notierte ich
+> „`0x8c240194` hat genau eine Referenz im Abbild, wird also nie beschrieben" — und leitete daraus
+> ab, `Lab\LBCold2` sei toter Inhalt. **Falsch, aus genau diesem Grund**: der Schreiber ist
+> `FUN_8c076fc4`s indizierter Store, drei Level rufen ihn auf. Für ein Feld, das per Index
+> beschrieben werden *könnte*, ist „keine Literalreferenz" kein Beleg für „kein Schreiber", sondern
+> die Aufforderung, die **Tabellenbasis** zu suchen. Der Basiszeiger hatte zwei Referenzen: das
+> `memset` und den Setter.
+
+**Glas ein drittes Mal belegt, aus der Geometrie.** Blattzählung über alle 564 `.ACT`: Material 9
+liegt vorn in `SXX_LAB_FOYER` (281), `SXX_LAB_CORRIDOR` (171), `SXX_LAB_DOME` (168), `S41_46_BANK`
+(168), `S37_39_MALL_SHOP` (141) — verglaste Foyers, eine Bank, ein Schaufenster. Material 11 in
+`SXX_LAB_CORRIDOR` (864), `SXX_SHIP_MAIN_F4` (733), `SXX_LAB_FOYER` (290), `SXX_LAB_ELEVATOR` (289)
+und den zwei Kanälen — passend zu `Lab\LBCold2` und zur alten Messung, dass 31,4 % der
+Material-11-Blätter `flag_b` tragen.
+
+**Wasser ist der aufschlussreiche Ausreißer**: nur 143 Blätter korpusweit, 142 davon in
+`S28_30_HQ_4`, **null** in den drei Kanallevel, die die Wasserbank einschalten. Ein Level bezieht
+seinen Materialsatz also **nicht** aus seiner Kollisionsgeometrie — das Skript erklärt ihn. Genau
+deshalb braucht Wasser, eine Fläche, durch die man geht statt gegen sie, keine `_col`-Blätter, um
+Schritte zu haben. Hätte ich die Vorhersage nur an der Geometrie geprüft, wäre sie als widerlegt
+durchgefallen.
+
+Geändert: `src/asb_api.c`s `api_378` von `set_indexed_slot_value (tentative)` auf
+`enable_material_sound_set(material, tier)`, Rumpf unverändert (Popform war korrekt) — der Port hat
+kein materialabhängiges Schrittsystem. `docs/formats.md`: neuer Abschnitt „The material index, now
+five values named".

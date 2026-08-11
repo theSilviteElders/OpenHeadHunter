@@ -13646,3 +13646,69 @@ eigenes `OBJS` haben und daher auch als Szenengraph-Knoten auftauchen.
 
 Nichts implementiert — der Port hat kein Subobjekt-/Emittersystem, wie `api_408`s Kommentar
 ausdrücklich festhält.
+
+---
+
+## (160) Der Sound-Gruppen-Cache, vollständig indiziert — und was er *nicht* beantwortet (2026-08-11)
+
+Angefangen als Verfolgung der größten unerforschten Lücke aus `tools/name_code_gaps.py`
+(`0x8c0741b8..0x8c076fc4`, 11788 B, 238 Strings). **Das ist kein neues System.** `FUN_8c0741b8` steht
+seit langem in diesem Dokument („Found the real sound-group cache, 55 named groups"), der
+Zufallsvarianten-Picker `FUN_8c0d6228` in `docs/formats.md`s `SEQ`-Abschnitt. Ich habe rund vierzig
+Minuten damit verbracht, es zu wiederentdecken, bevor ich nachgesehen habe.
+
+> **Merksatz, zum wiederholten Mal und diesmal mit Preisschild: der Nachschlag gehört VOR die Arbeit,
+> nicht danach.** Der Auslöser war ein Werkzeug, das „unerforschte Lücke" meldet — und *für Ghidra*
+> ist die Lücke echt: `FUN_8c0741b8` ist keine Ghidra-Funktion. Aber „nicht disassembliert" und
+> „nicht dokumentiert" sind zwei verschiedene Aussagen, und mein Werkzeug kann nur die erste treffen.
+> Ein Lückenfinder, der gegen `ghidra_output/` arbeitet, muss gegen `todo.md` gegengeprüft werden,
+> bevor irgendetwas disassembliert wird. Siehe `feedback_check_before_claiming_new`.
+
+**Was tatsächlich fehlte, ist der Index.** Die alte Notiz zählt die Namen in Prosa auf, sagt aber nie,
+welche `group_id` welche Bank trägt — ein irgendwo im ROM gefundener Aufruf `FUN_8c0741b8(0x2b)` war
+damit nicht lesbar. Vollständige 55-Zeilen-Tabelle jetzt in `docs/formats.md`, Abschnitt „The named
+sound-group cache, indexed in full", abgeleitet aus der `braf`-Sprungtabelle bei `0x8c0741fc`.
+Prüfbar statt geraten, weil `cache[group_id] == 0x8c240084 + group_id*4` ist: **jedes dieser Globals
+nennt seine eigene Gruppen-ID über seine Adresse.**
+
+**Vier Korrekturen an der alten Prosa.**
+1. Der Namensseparator ist ein **Backslash**, kein Unterstrich (`Weapons\Phat4_Shot`), und damit ein
+   echter Verzeichnispfad: `WalkSounds\Jack\JackFootsWalkConcrete1` →
+   `assets/<level>/SAMPLES/WALKSOUNDS/JACK/JACKFOOTSWALKCONCRETE1.ADP`, eine reale Datei. Jede
+   Pfadkomponente, die in einem Namen vorkommt, existiert auf der Platte. Kette Name → Gruppe → Datei
+   damit durchgehend geschlossen.
+2. **20 der 55 Gruppen-IDs sind inert** — ihre Sprungtabelleneinträge zeigen alle auf `0x8c076f78`,
+   dieselbe Adresse wie der Bereichsprüfungs-Fehlzweig, und dort steht nur der Epilog. Sechzehn davon
+   sind trotzdem echte, gefüllte Banken: die **Charakter**-Fälle `0x1d` (Jack) und `0x1e` (Angela)
+   schreiben die Cache-Slots von 15-16 *anderen* Gruppen direkt mit. Die Material-Schrittbanken sind
+   also adressierbare Daten ohne adressierbaren Lader. Fünf Slots (`0x12`, `0x13`, `0x2c`-`0x2e`)
+   werden von niemandem beschrieben.
+3. `0x33` hat **15** Adam-Vokale, nicht 17 — `Adam13`/`Adam14` kommen im ganzen Abbild nicht vor.
+4. Neu benannt: `0x23` `Weapons\GreywolfCannon_Shot`/`_Charge`, `0x24` `Weapons\RamirezGun` (dazu
+   passend existiert `assets/*/SAMPLES/ENEMIES/RAMIREZ/`), und `0x20` `Hero\{Jack,Angela}Hit1-5` als
+   von `0x22` `Enemies\Hit1-5` **getrennte** Bank.
+
+**Die Ausgangsfrage ist negativ beantwortet.** Ich wollte die `.ACT`-`surface_mask`-Materialwerte
+benennen (elf im Korpus, nur zwei benannt). Die vier Material-Slots liegen zwar zusammenhängend und in
+einer Reihenfolge — Beton, Holz, Metall, Wasser, dreimal parallel für Gehen/Springen/Ducken —, aber
+**kein Code indiziert diesen Block**. Jeder Verbraucher lädt genau einen Slot per Literaladresse; ein
+4-alignter Literalscan über das ganze Abbild bestätigt das (7/4/5/2 Referenzen, vier davon außerhalb
+des Registrierungscodes). Nichts hier bildet eine `.ACT`-Materialnummer auf eine Bank ab.
+
+> Wahrscheinliche Ursache, ausdrücklich als Vermutung: Code, der einen zusammenhängenden Block mit
+> einem **registergehaltenen Cursor** abläuft, erzeugt für kein Element ein Literal. Dieselbe blinde
+> Stelle hat in diesem Projekt schon den `.SEQ`-Ticker versteckt. Der Selektor wurde **nicht**
+> gefunden — das ist keine Erklärung, sondern eine Hypothese mit Vorgeschichte.
+
+**Ein echter Meßbefund zum Schluß.** Jede Material-Gehbank wird entweder als 7er- oder als billiger
+2er-Satz registriert, gesteuert von einem Global pro Material (`0x8c240180` ist das für Holz; die
+`cmp/eq #2`-Schranke direkt vor dessen `FUN_8c0d5118`-Aufruf disassembliert). Zählt man, was die 68
+Level mit `SAMPLES/WALKSOUNDS/JACK/` tatsächlich ausliefern, ist die 7er-Stufe für **Holz in keinem
+einzigen Level** vorhanden und für Metall in genau einem. Wasser liefert immer 4 — genau die Zahl, die
+sein `FUN_8c0d5118(4)` reserviert, dort gibt es also auch im Code keine Stufenteilung. Die Ausreißer
+passen zur Erzählung: Wasserschritte nur in den drei Kanallevel `S37_39_MALL_SEWER`,
+`S37_39_MALL_SEWER_B`, `SXX_MALL_SEWER`, und das einzige Level mit vollem Metallsatz und **ohne Beton**
+ist `SXX_LAB_DOME_BOSS` — eine Bossarena mit Metallboden.
+
+Nichts implementiert: `src/positional_audio.c` spielt `.ADP` aus dem aktuellen AHF direkt und kennt
+weder benannte Gruppen noch Zufallspools noch materialgewählte Banken. Nur Dokumentation.

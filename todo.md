@@ -14470,3 +14470,65 @@ Vier Läufe `S05_LAB` mit `--gamepad 0`: **1, 1, 1, 1** Levelladungen. Vorher 26
 **Was (170) richtig behauptet hat, bleibt stehen:** die Zeile in `game_main.c`, die Event `0x00`
 jeden Frame mit erfundenem `arg0` sendet, ist unabhängig davon falsch — das folgt aus (169) und
 nicht aus dieser Messung.
+
+---
+
+## (173) Die Einstiegstransformationen im Port: `src/level_spawns.h`, 32 von 39 cd1-Leveln
+
+Fortsetzung von (171), dort ausdrücklich als nächster Schritt notiert. Neu:
+`tools/gen_level_spawns.py` erzeugt `src/level_spawns.h` aus dem Skriptkorpus — **150 Einstiege über
+82 Level aus 456 Skripten**, je ein Datensatz `{level, camera_slot, x, y, z, yaw_deg, source}`. Die
+Datei ist eingecheckt, damit ein Build nie von vorhandenen Assets abhängt.
+
+`asb_api.c` schlägt beim Laden des Kollisionsnetzes (`api_218`) den Levelnamen nach — **aus dem
+Namen des aufrufenden Skripts**, `HEADHUNTER\SCRIPT\S05_LAB.ASB` → `S05_LAB`, angehängtes `_AS`
+abgeschnitten. Keine neue Verdrahtung nötig: das Regieskript ist genau die Stelle, die das Netz lädt.
+Der gefundene Einstieg ersetzt den bisherigen Anker („der erste Akteur, den das Level auf echte
+Koordinaten setzt") — eine gemessene Größe statt einer Ableitung über Dritte.
+
+### Wie zwischen mehreren Einstiegen entschieden wird — und zwei verworfene Anläufe
+
+Ein Level hat einen Einstieg je Nachbarlevel; `S37_39_MALL_SHOP` hat fünf, `SXX_SHIP_MAIN_STAIRS`
+vier (einen je Deck). Sie sind **nicht austauschbar**.
+
+**Anlauf 1 — Strahl nach unten, erster Treffer.** Fand auf vier von vier geprüften Leveln gar
+nichts, weil die aufgezeichnete Einstiegshöhe oft *unter* dem zugehörigen Boden liegt.
+
+**Anlauf 2 — symmetrisches Fenster ±1200.** Meldete für einen bei Y 540 aufgezeichneten Einstieg
+„floor at 1615": der Strahl begann oberhalb und traf zuerst die **Decke**. Der Fix (begehbare Normale
+verlangen, unterhalb jedes Nichttreffers neu ansetzen) funktionierte — und brachte die dritte
+Konstante ins Spiel.
+
+> **Merksatz: wenn ein Kriterium eine dritte Konstante braucht, ist es das falsche Kriterium.** Ich
+> war dabei, an Fensterhöhen zu drehen, bis die Trefferzahl gefällig aussah. Das ist genau der
+> Fehler, vor dem (128) warnt: eine Zahl, die zu zwei Hypothesen passt, entscheidet nichts.
+
+**Anlauf 3, geliefert — Abstand zum nächsten begehbaren Polygon.** Eine Konstante, und der Korpus
+sagt, wo sie liegt. Alle 150 Zeilen mit einem **unabhängigen Python-Parser** gegen die extrahierten
+Netze gemessen: Median **160 Einheiten**, 101 von 118 messbaren Zeilen unter 500 — und dann eine
+Lücke: 1723, 2552, 5255 … 132978. Die Schranke steht bei **1500**, mitten in der Lücke. Nebenbei
+räumte das eine Duplizierung ab: `nearest_walkable_centroid()` bedient jetzt Auswahl *und*
+Platzierung, die vorher dieselbe Schleife zweimal enthielten.
+
+### Ergebnis, offline mit demselben Kriterium gezählt (kein Sweep)
+
+| | |
+|---|---|
+| Level mit Tabelleneintrag **und** extrahiertem Kollisionsnetz | 64 |
+| davon aufgelöst | **56** |
+| davon auf cd1 | **32 von 39** |
+
+Beispiel `ANGELA_F1`: `place_player_on_floor: scripted anchor (25741, -268, 57380) -> (25488, 342,
+57376), 253 units away`. Vorher war der Anker `(25240, 664, 57354)` — der Spawn eines **NPC** aus
+`ANGELA_F1_AS.ASB`.
+
+**Die acht Ablehnungen sind keine Streuung, sondern eine Gruppe:** `S05_LAB` (17053) und **sechs
+`*_AP_OUT`-Level** (5255 bis 132978), die sich alle dasselbe `F_HILLS_COL.ACT` teilen, während ihre
+Einstiege ganz woanders liegen. Ein Headhunter-Level besteht aus mehreren gestreamten Räumen
+(`FileQueue`, siehe die entsprechende Notiz), dieser Port lädt **eine** `.ASW` je Archiv — diese
+Einstiege führen also in einen Raum, den er gar nicht geladen hat. Die Ablehnung ist die richtige
+Antwort, und die Logzeile nennt den Grund samt Abstand.
+
+**Nebenfund beim Generator:** die erste Fassung erzeugte eine nicht übersetzbare Datei, weil im
+Kopfkommentar `SXX_*/S6x` stand — das `*/` schloss den Kommentar. Der Generator prüft das jetzt
+selbst und bricht ab, statt kaputtes C zu schreiben.

@@ -250,7 +250,7 @@ static int ray_triangle(const float orig[3], const float dir[3],
 // -- an assumption, not confirmed ground truth). Updates *best_t/*out/*found
 // if a nearer hit (t <= 1.0, i.e. within the segment) is found.
 static void act_test_polygon(const ActTree *tree, int poly_idx, const float a[3], const float dir[3],
-                              float *best_t, ActHit *out, int *found)
+                              const ActNode *leaf, float *best_t, ActHit *out, int *found)
 {
     const ActPolygon *poly = &tree->polys[poly_idx];
     if (poly->vert_count < 3) return;
@@ -266,6 +266,14 @@ static void act_test_polygon(const ActTree *tree, int poly_idx, const float a[3]
         *found = 1;
         out->t = t;
         out->poly_index = poly_idx;
+        // The material belongs to the *leaf*, not the polygon -- one leaf's
+        // whole polygon set shares one surface_mask. Recording it here is free
+        // (the leaf is already in hand) and it is the only way a caller can
+        // reach it: ActHit carries no node index, and poly_index does not lead
+        // back to an owner. See ActMaterial in act_loader.h for what the values
+        // mean; act_material_name() turns one into a label.
+        out->surface_mask = leaf->surface_mask;
+        out->material = (unsigned)(leaf->surface_mask & 0x3fu);
         for (int k = 0; k < 3; k++) out->point[k] = a[k] + dir[k]*t;
         out->normal[0] = poly->normal[0];
         out->normal[1] = poly->normal[1];
@@ -280,7 +288,7 @@ static void act_query_node(const ActTree *tree, int node_idx, const float a[3], 
     const ActNode *n = &tree->nodes[node_idx];
     if (n->is_leaf) {
         for (int i = 0; i < n->poly_count; i++)
-            act_test_polygon(tree, n->poly_start + i, a, dir, best_t, out, found);
+            act_test_polygon(tree, n->poly_start + i, a, dir, n, best_t, out, found);
         return;
     }
     float b[3] = { a[0]+dir[0], a[1]+dir[1], a[2]+dir[2] };
@@ -308,4 +316,40 @@ int act_query_segment(const ActTree *tree, const float a[3], const float b[3], A
     int found = 0;
     act_query_node(tree, 0, a, dir, &best_t, out, &found);
     return found;
+}
+
+const char *act_material_name(unsigned material)
+{
+    // Only values with evidence from at least two independent directions get a
+    // name; see the ActMaterial table in act_loader.h for what each rests on.
+    // Everything else returns NULL rather than an invented label -- 0, 1, 3 and
+    // 8 really do occur in the corpus (69095 / 161 / 8 / 4218 leaves) and no
+    // engine code distinguishes them, so there is nothing to name.
+    switch (material & 0x3fu) {
+    case ACT_MAT_CONCRETE:         return "Concrete";
+    case ACT_MAT_WATER:            return "Water";
+    case ACT_MAT_WOOD:             return "Wood";
+    case ACT_MAT_METAL:            return "Metal";
+    case ACT_MAT_GLASS:            return "Glass";
+    case ACT_MAT_METAL_VENTING:    return "Metal (venting)";
+    case ACT_MAT_CONCRETE_VARIANT: return "Concrete (variant)";
+    default:                       return NULL;
+    }
+}
+
+int act_material_histogram(const ActTree *tree, unsigned counts[64])
+{
+    // Per-leaf, not per-polygon: the material belongs to the leaf. Returns the
+    // number of leaves counted. Cheap enough to call on load; useful as a
+    // cross-check, since the same numbers can be produced independently from
+    // the raw .ACT files (see docs/formats.md's material table).
+    for (int i = 0; i < 64; i++) counts[i] = 0;
+    int leaves = 0;
+    for (int i = 0; i < tree->node_count; i++) {
+        const ActNode *n = &tree->nodes[i];
+        if (!n->is_leaf) continue;
+        counts[n->surface_mask & 0x3fu]++;
+        leaves++;
+    }
+    return leaves;
 }

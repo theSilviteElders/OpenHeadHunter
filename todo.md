@@ -14158,3 +14158,56 @@ liefert.
 
 Geändert: `tools/find_writers.py` (Modus `--census` + Torwächterfilter + vierte Schreibgestalt und das
 Messergebnis im Docstring). Keine Portänderung.
+
+---
+
+## (168) Die Materialbefunde im Port verankert — und `act_loader.h` trug eine widerlegte Aussage (2026-08-11)
+
+Sechs Runden Ground Truth ohne eine Zeile Portcode. Diese Runde bringt die Materialergebnisse dorthin,
+wo der Port sie benutzen kann, und räumt dabei eine eigene veraltete Behauptung weg.
+
+**Die Retraktion.** `src/act_loader.h` endete den `surface_mask`-Block mit: die fünf benannten
+Aufpralleffekte bestätigten das Materialvokabular, aber „the code that indexes that FX table by
+material was NOT found, so no further numeric assignment is implied". Das war 2026-08-07 richtig
+gehandelt (die Paarung *nicht* zu raten) und ist seit (162) sachlich falsch: der Verteiler ist
+`FUN_8c0d82ee`, und er liefert die Nummern. Kommentar korrigiert, mit dem Grund, warum er so lange
+falsch blieb — die Verzweigungskette liegt `0x4e` Bytes **vor** der Adresse, zu der ein Literalpoolscan
+führt.
+
+**Neu im Port**, drei kleine Dinge, die zusammen erst etwas ergeben:
+
+1. `ActMaterial` in `act_loader.h` — die Aufzählung mit allen elf im Korpus vorkommenden Werten, je
+   mit Blattzahl und **Beleg** pro Zeile. `0`, `1`, `3`, `8` bleiben ausdrücklich ohne Namen: sie
+   kommen real vor (69095 / 161 / 8 / 4218 Blätter), aber kein Enginecode unterscheidet sie, also gibt
+   es nichts zu benennen. Ein erfundenes Label wäre hier schlimmer als keins.
+2. `ActHit` trägt jetzt `surface_mask` und `material`. Das Material gehört dem **Blatt**, nicht dem
+   Polygon, und die Abfrage hat das Blatt ohnehin in der Hand — bisher war es von außen
+   **unerreichbar**, weil `ActHit` keinen Knotenindex führt und `poly_index` nicht zum Besitzer
+   zurückführt. Ein Feld, das die ganze Materialarbeit dieser Session für den Port erst nutzbar macht.
+3. `act_material_name()` und `act_material_histogram()`.
+
+**Und es läuft, gegengerechnet.** `API[218]`s bestehender Selbsttest gibt jetzt das Material des
+Treffers aus, plus eine Zeile mit dem Materialgemisch des geladenen Baums. Headless-Lauf gegen
+`ANGELA_F1`:
+
+```
+[asb] load_collision_resource: loaded 'AngelasPlace\F_HILLS_col' (1477 nodes, 2785 polys, 3758 points)
+[asb] load_collision_resource: self-test segment query HIT (poly=220 t=0.900 material=0)
+[asb] load_collision_resource: 446 leaves, materials 0=391 2:Concrete=55
+```
+
+Unabhängig mit einem eigenen Python-Parser direkt aus
+`assets/S14_AP_OUT/COLLISIONS/ANGELASPLACE/F_HILLS_COL.ACT` nachgerechnet:
+**1477 Knoten, 446 Blätter, `{0: 391, 2: 55}` — Ziffer für Ziffer gleich.**
+
+> **Merksatz: eine Zahl, die zwei unabhängige Implementierungen gleich ausgeben, ist geprüft; eine, die
+> nur kompiliert, ist es nicht.** Der Treffer selbst lieferte `material=0` — korrekt namenlos, aber als
+> Beleg schwach, weil 0 der häufigste Wert ist und ein Fehler in der Blattzuordnung genau so aussähe.
+> Erst das Histogramm gegen den Rohparser macht daraus eine Aussage.
+
+Der Port hat weiterhin kein materialabhängiges Verhalten (keine Schrittklänge, keine Dekale, keine
+Aufpralleffekte) — das ist Absicht, nicht Versehen: `positional_audio.c` spielt `.ADP` direkt. Was
+fehlte, war der **Zugang** zum Material, und der ist jetzt da.
+
+Geändert: `src/act_loader.h`, `src/act_loader.c`, `src/asb_api.c`. Build sauber, `headhunter.cfg` vor
+dem Lauf gesichert und danach wiederhergestellt.

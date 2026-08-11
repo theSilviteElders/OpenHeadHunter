@@ -1143,9 +1143,35 @@ static void api_218(asb_script_t *s)   /* [218] FUN_8c024e30  load_collision_res
                 float b[3] = { v[0] - p0->normal[0]*1000.0f, v[1] - p0->normal[1]*1000.0f, v[2] - p0->normal[2]*1000.0f };
                 ActHit hit;
                 int ok = act_query_segment(&g_collision_tree, a, b, &hit);
-                fprintf(stderr, "[asb] load_collision_resource: self-test segment query %s (poly=%d t=%.3f)\n",
-                        ok ? "HIT" : "MISS (unexpected)", ok ? hit.poly_index : -1, ok ? hit.t : 0.0f);
+                /* The material comes along on the hit since 2026-08-11 (see
+                 * ActMaterial in act_loader.h). Printing it here makes the
+                 * self-test cover the new plumbing too, and it is the only
+                 * place in this port that reads a surface material at all. */
+                const char *matname = ok ? act_material_name(hit.material) : NULL;
+                fprintf(stderr, "[asb] load_collision_resource: self-test segment query %s "
+                        "(poly=%d t=%.3f material=%u%s%s)\n",
+                        ok ? "HIT" : "MISS (unexpected)", ok ? hit.poly_index : -1, ok ? hit.t : 0.0f,
+                        ok ? hit.material : 0u,
+                        matname ? " = " : "", matname ? matname : "");
             }
+        }
+
+        /* One line naming the level's material mix. The same numbers can be
+         * produced independently from the raw .ACT file, so a mismatch here
+         * would mean the loader disagrees with the format documentation. */
+        {
+            unsigned counts[64];
+            int leaves = act_material_histogram(&g_collision_tree, counts);
+            char line[256];
+            int off = 0;
+            for (unsigned m = 0; m < 64 && off < (int)sizeof(line) - 32; m++) {
+                if (!counts[m]) continue;
+                const char *nm = act_material_name(m);
+                off += snprintf(line + off, sizeof(line) - off, " %u%s%s=%u",
+                                m, nm ? ":" : "", nm ? nm : "", counts[m]);
+            }
+            fprintf(stderr, "[asb] load_collision_resource: %d leaves, materials%s\n",
+                    leaves, off ? line : " (none)");
         }
 
         asb_place_player_on_floor();

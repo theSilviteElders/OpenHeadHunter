@@ -59,7 +59,7 @@ typedef struct {
                           // 0x4000 is not a category but a callback flag: set in BOTH the query
                           // and the surface mask, a hit dispatches script event 0x12 to the hit
                           // object's own script list, with the material index as arg1.
-                          // Material 6 = Wood, 7 = Metal (named from DECOY.ASB's impact sounds).
+                          // Material values, five of them named (see ActMaterial below).
                           // Bullet-decal grouping, decoded 2026-08-07 from FUN_8c0d8410's
                           // flattened if-chain (only runs when bit 13 / Decal is set):
                           //   materials 2 and 12 -> one decal      material 9  -> its own
@@ -67,11 +67,13 @@ typedef struct {
                           //   material  8        -> its own
                           //   materials 0, 1, 3, 5 -> NO bullet decal at all, and 0 is the
                           //     single most common material in the corpus (69095 leaves).
-                          // The same loader (FUN_8c0d7d3c) also resolves five named impact
-                          // effects — ParticleSystem\{Metal,Concrete,Wood,Glass}_Hit_FX and
-                          // SmokeBurst — which independently confirms the engine's material
-                          // vocabulary (and adds Glass). The code that indexes that FX table by
-                          // material was NOT found, so no further numeric assignment is implied.
+                          // CORRECTION 2026-08-11: this comment used to end by saying the code
+                          // that indexes the five named impact effects by material "was NOT
+                          // found, so no further numeric assignment is implied". It is
+                          // FUN_8c0d82ee, and it does assign numbers — see ActMaterial. The
+                          // earlier note was right to refuse the guess and wrong about the
+                          // premise: the dispatch sits 0x4e bytes before the address that a
+                          // literal-pool search leads you to.
                           // 0x8000 is INERT, measured 2026-08-07: it is set on 391 of 239684 real
                           // leaves, and on every single one of those another category bit (6..14)
                           // is set too — 0 exceptions. Since a query is the intersection
@@ -86,6 +88,60 @@ typedef struct {
     int      poly_start;  // index into ActTree.polys
     uint8_t  poly_count;
 } ActNode;
+
+// Material index = surface_mask & 0x3f. Five values are named, each from at least
+// two independent directions; the rest occur in real leaves but no engine code
+// distinguishes them, so they have no name to find. Corpus counts are over all
+// 564 .ACT files / 239684 leaves.
+//
+//   value  leaves  name              evidence
+//   -----  ------  ----------------  --------------------------------------------
+//     0    69095   (none)            most common value; no decal, no sound, no FX
+//     1      161   --                no decal, no sound, no FX
+//     2    69255   CONCRETE          API[378](2,1) in all 68 levels with footstep
+//                                    samples; Weapons\ConcreteImpact1; decal
+//                                    shared with 12; ParticleSystem\Concrete_Hit_FX
+//     3        8   --                nothing
+//     5      143   WATER             API[378](5,1) in exactly the 3 levels that
+//                                    ship water footstep samples (the sewers).
+//                                    Note it barely occurs in collision geometry
+//                                    at all -- a level declares its material set
+//                                    by script, not from its .ACT trees, which is
+//                                    why water (you walk *through* it) needs no
+//                                    leaves to have footsteps.
+//     6    27123   WOOD              DECOY.ASB's ShellWood; API[378](6,2) x16;
+//                                    own decal; ParticleSystem\Wood_Hit_FX
+//     7    64628   METAL             DECOY.ASB's ShellMetal; API[378](7,*) x29;
+//                                    Weapons\MetalImpact1; ParticleSystem\Metal_Hit_FX
+//     8     4218   --                own decal, nothing else
+//     9     2059   GLASS             ParticleSystem\Glass_Hit_FX by name;
+//                                    Weapons\GlassImpact1; and the corpus puts it
+//                                    in glazed foyers, a bank and a shop window
+//    11     2992   metal, venting    shares 7's decal and impact sound but emits
+//                                    SmokeBurst, not Metal_Hit_FX; API[378](11,1)
+//                                    registers a Lab\LBCold2 loop in 3 levels;
+//                                    concentrated in lab corridors and ship decks
+//    12        2   concrete variant  shares 2's decal, no sound of its own
+//
+// Sources, all ROM: FUN_8c0d82ee (material -> hit FX, the strongest one because it
+// names by asset), FUN_8c0d8410 (material -> decal, and -> impact sound slot),
+// API[378]/FUN_8c076fc4 (the level script declaring its material set). A
+// whole-image scan for further material dispatches found only those two functions;
+// see docs/formats.md, "The material index, now five values named".
+typedef enum {
+    ACT_MAT_NONE     = 0,
+    ACT_MAT_CONCRETE = 2,
+    ACT_MAT_WATER    = 5,
+    ACT_MAT_WOOD     = 6,
+    ACT_MAT_METAL    = 7,
+    ACT_MAT_GLASS    = 9,
+    ACT_MAT_METAL_VENTING = 11,
+    ACT_MAT_CONCRETE_VARIANT = 12,
+} ActMaterial;
+
+// Name for a material index, or NULL when the value has no evidenced name.
+const char *act_material_name(unsigned material);
+
 
 typedef struct {
     ActNode    *nodes;
@@ -134,6 +190,9 @@ void act_free(ActTree *tree);
 // matches a stored cell id against a live one fires everywhere at once.
 #define ACT_CELL_NONE (-1)
 int act_classify_point(const ActTree *tree, const float pos[3]);
+// Count leaves per material value in a loaded tree; returns the leaf count.
+// `counts` must have 64 entries (the material field is 6 bits wide).
+int act_material_histogram(const ActTree *tree, unsigned counts[64]);
 
 // Result of a successful act_query_segment() call.
 typedef struct {
@@ -141,6 +200,8 @@ typedef struct {
     float normal[3];  // hit polygon's precomputed normal
     float t;           // parametric position along the segment, [0,1]
     int   poly_index;  // index into ActTree.polys
+    uint16_t surface_mask; // the owning leaf's whole packed word
+    unsigned material;     // surface_mask & 0x3f, i.e. an ActMaterial value
 } ActHit;
 
 // Real ray/segment-vs-tree collision query: does the segment a->b hit any

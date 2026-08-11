@@ -13793,3 +13793,68 @@ Geändert: `src/asb_api.c`s `api_378` von `set_indexed_slot_value (tentative)` a
 `enable_material_sound_set(material, tier)`, Rumpf unverändert (Popform war korrekt) — der Port hat
 kein materialabhängiges Schrittsystem. `docs/formats.md`: neuer Abschnitt „The material index, now
 five values named".
+
+---
+
+## (162) Der Hit-FX-Wähler existiert doch — und ich hatte ihn eine Stunde vorher als nicht existent dokumentiert (2026-08-11)
+
+**`FUN_8c0d82ee(obj, material)`** ist eine schlichte If-Kette, die eine Instanz aus den fünf
+15er-Pools zurückgibt, die `FUN_8c0d7d3c` vorallokiert:
+
+| Material | Pool | Asset |
+|---|---|---|
+| `7` | `0x8c2ce870` | `ParticleSystem\Metal_Hit_FX` |
+| `2` | `0x8c2ce8ac` | `ParticleSystem\Concrete_Hit_FX` |
+| `6` | `0x8c2ce8e8` | `ParticleSystem\Wood_Hit_FX` |
+| `9` | `0x8c2ce924` | `ParticleSystem\Glass_Hit_FX` |
+| `11` | `0x8c2ce960` | `ParticleSystem\SmokeBurst` |
+
+Das ist die **stärkste** der drei Quellen, weil sie das Material mit einem **Assetnamen** benennt
+statt mit einer Slotnummer: `9` → `Glass_Hit_FX`, direkt. Und sie trennt `11` erstmals von `7` — beide
+teilen Decal und Aufprallklang, aber `11` raucht statt zu funken, was zusammen mit `Lab\LBCold2` und
+der Verteilung (Laborkorridor 864, `SXX_SHIP_MAIN_F4` 733, Laborfoyer, Aufzug, zwei Kanäle) auf
+entlüftende oder kalte Rohrleitung deutet, nicht auf glattes Metall.
+
+> **RETRAKTION von (161), am selben Tag geschrieben.** Dort stand, die Stelle, die die fünf FX-Pools
+> nach Material indiziert, sei „nicht gefunden", und die Pools hätten „genau einen Zugreifer, eine
+> Round-Robin-Cursorerhöhung, die nichts auswählt". Dieser Zugreifer **ist** der Wähler.
+>
+> **Merksatz: das Disassemblierfenster gehört an den Funktionsanfang, nicht an das Literal, das dich
+> hergeführt hat.** Ich hatte die Pools über einen Literalscan gefunden, deren einzige Nicht-Init-
+> Referenz bei `0x8c0d83ec` liegt, und daraufhin ab `0x8c0d8340` disassembliert. Ein Literalpool steht
+> **hinter** dem Code, der ihn benutzt — rückwärts von einem Literal zu starten landet also
+> konstruktionsbedingt mitten in der Funktion. Alle `cmp/eq`-Tests lagen davor. Die Funktion beginnt
+> bei `0x8c0d82ee`, **Ghidra hatte sie dekompiliert**, und ich hatte `FUN_8c0d82ee.c` im allerersten
+> `ls` dieser Runde gesehen und nicht geöffnet, weil sie „nur 31 Zeilen" hat. Eine kurze Funktion ist
+> kein Argument gegen das Lesen, sondern eines dafür.
+
+**Systematischer Nachlauf, Ergebnis negativ — und das ist ein Ergebnis.** Bildweite Suche nach einem
+kompakten Fenster mit `cmp/eq #imm,r0` gegen ≥3 der **unterscheidenden** Materialwerte `{6,7,9,11,12}`
+(0–3 sind die häufigsten Ganzzahlen in jedem Code und ersäufen das Signal — mit ihnen: 293 Treffer,
+ohne: 15). Drei sind echt, nämlich `FUN_8c0d82ee` und die zwei Ketten in `FUN_8c0d8410`. Die anderen
+zwölf sind einzeln benannt und verworfen: Kameraerzeugung (`FUN_8c0326fc`, eigener Fehlertext „Can't
+create any more cameras"), Disc-Prüfschirm (`FUN_8c04e48a`), Animationsregistrierung (`FUN_8c0bd5f8`,
+„Unknown ID"), AOB-Flächentag-Parser (`FUN_8c0b8f2e`, 15-Einträge-Tagtabelle, der Vergleichswert ist
+ein Tagindex), Waffen-ID bei `obj+0x1ac` (`FUN_8c1022c8`, `FUN_8c10ee2c`, beide mit den Gruppen
+`{5,6}` und `{7,8,9}`), ein Zustandsbyte (`FUN_8c030d58`) und der Transition-Mode (`FUN_8c0b5738`
+über den bestätigten Getter `FUN_8c073980`).
+
+**Damit sind Materialien `1`, `3`, `8` nirgends in der Engine unterschieden** — `8` bekommt ein Decal
+und sonst nichts, `1` und `3` gar nichts. Kein Verhalten kann sie benennen; die Frage ist beantwortet,
+nicht offen.
+
+> **Merksatz: ein Filter, den die bekannten Fälle nicht überleben, ist widerlegt — auch wenn er klug
+> aussieht.** „Steht ein `and #0xf`/`#0x3f` kurz vor der Kette" bot sich als Diskriminator an und
+> liefert **null** Treffer, auch für alle drei echten Verteiler: die bekommen das Material als
+> Parameter, den der Aufrufer schon maskiert hat. Gefunden nur, weil die bekannten Fälle in der
+> Kandidatenliste mitlaufen — dieselbe Regel wie bei `find_missing_functions.py`.
+
+**Offener Nebenfaden, nicht verfolgt:** `FUN_8c0b8f2e` baut aus dem Materialnamen einer AOB-Fläche ein
+Bitfeld und setzt dabei Bits, die den `.ACT`-Kategoriebits gleichen (`& 0x10` → `| 0x40`, `& 0x800` →
+`| 0x2000`, dazu ein `<< 7`). Die 15 Tags liegen als **stacklokale Kopie** (`auStack_74[15]`, gefüllt
+per `memcpy`-Intrinsic), weshalb ein Tagtabellenscan sie plausibel verpasst hat — `find_tag_tables.py`
+sucht ROM-residente Tabellen. Ob das die Autorenkette „Rendermaterial → Kollisionsmaske" ist, wurde
+**nicht** geprüft.
+
+Nur Dokumentation: `docs/formats.md`, Abschnitt „The material index, now five values named"
+(Retraktion im Text, plus die FX-Tabelle und der Sweep).

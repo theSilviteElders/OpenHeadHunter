@@ -501,6 +501,95 @@ order is **not** the enum order.
 This closes the chain end to end: `.ACT` leaf `surface_mask` bits 0..3 → event `0x12` `arg1` → the
 per-material impact sound the script plays.
 
+#### The material index, now five values named and the enum's own writer found (2026-08-11)
+
+The paragraph above closed at "material 6 = Wood, 7 = Metal, Concrete is the catch-all", with
+material 2 "consistent with Concrete, not confirmed". Two more directions closed it further.
+
+**Direction 1 — the engine's own per-material impact sound.** `FUN_8c0d8410` does not only pick a
+decal; further down the same body it plays a specific slot of sound group `0x21`
+(`0x8c240108`, registered as `Misc\PunchGun`, `PunchGun2`, `Weapons\ConcreteImpact1`,
+`MetalImpact1`, `FleshImpact1`, `GlassImpact1` — see this document's sound-group-cache section),
+through `FUN_8c0d6462(pool, slot, …)`, which takes an **explicit** slot rather than the random pick
+`FUN_8c0d6228` does:
+
+| material | slot | sample | extra |
+|---|---|---|---|
+| `2` | 2 | `Weapons\ConcreteImpact1` | cooldown +5 frames |
+| `7` | 3 | `Weapons\MetalImpact1` | cooldown +5 |
+| `11` | 3 | `Weapons\MetalImpact1` | **plus** a looping `.SEQ` from `_DAT_8c240164`, if set |
+| `9` | 5 | `Weapons\GlassImpact1` | cooldown +5 |
+
+Slot 4 (`FleshImpact1`) is played from two other sites in the same function, gated on a hit-object
+test rather than on the material — bodies are not surfaces.
+
+So **material 2 = Concrete** is now named by the engine, not inferred, and **material 9 = Glass** has
+a number. The earlier note that the `ParticleSystem\{Metal,Concrete,Wood,Glass}_Hit_FX` set proved
+the *vocabulary* but not the *numbering* still stands for those effects — the site that indexes the
+five FX pools by material was not found, and the five 15-instance pools (`0x8c2ce870`, `+0x3c` each)
+have exactly one accessor, a round-robin cursor bump (`FUN_8c123c94(cursor, 15)`), which selects
+nothing.
+
+**Direction 2 — the enum has a writer, and it is an ASB API.** The footstep banks are gated by a
+13-slot `uint32` block at `0x8c240168`, cleared per level by `FUN_8c074160` (`API[374]`) with
+`memset(0x8c240168, 0, 0x34)`. **13 slots is exactly the observed material range 0..12.** Its only
+writer is `FUN_8c076fc4(index, value)` — four instructions, `*(0x8c240168 + index*4) = value` — whose
+only caller is `API[378]`, i.e. **level scripts choose which materials this level has**:
+
+```
+API[378](material, tier)     tier 1 = the full 7-variant sample set
+                             tier 2 = the cheap 2-variant set
+```
+
+Because the store is indexed, **no individual slot has a literal reference anywhere in the image**,
+which is why earlier passes that grepped for consumers of `_DAT_8c240170`/`0x8c240180`/… found only
+the readers and concluded the flags were never written.
+
+Scanning the 456 shipped `.ASB` files (duplicates included, so a level's call appears once per
+level) gives 119 call sites, and **every count matches the sample files that level actually ships**,
+measured independently from the asset tree:
+
+| call | sites | matching shipped assets |
+|---|---|---|
+| `(2, 1)` | 68 | all 68 levels with a `SAMPLES/WALKSOUNDS/JACK/` dir ship 7 concrete samples |
+| `(7, 2)` | 28 | 28 levels ship 2 metal samples |
+| `(6, 2)` | 16 | 16 levels ship 2 wood samples |
+| `(5, 1)` | 3 | `S37_39_MALL_SEWER`, `S37_39_MALL_SEWER_B`, `SXX_MALL_SEWER` — the only 3 levels with water samples, 4 each |
+| `(7, 1)` | 1 | `SXX_LAB_DOME_BOSS` — the only level with 7 metal samples and no concrete |
+| `(11, 1)` | 3 | `S27_HQ_3`, `S48_HQ_3`, `SXX_LAB_FOYER` — registers `Lab\LBCold2` |
+
+Five independent exact agreements between script argument and shipped asset. **Material 5 = Water**,
+and the slot positions of the already-known concrete/wood/metal flags (2, 6, 7) are their own
+material values, so the block is material-indexed rather than merely parallel.
+
+The enum as it now stands:
+
+| value | leaves | name | evidence |
+|---|---|---|---|
+| `0` | 69 095 | No Material | most common value; no decal, no sound |
+| `1` | 161 | — | no decal, no sound |
+| `2` | 69 255 | **Concrete** | `API[378](2,1)` in all 68 levels; `ConcreteImpact1`; decal shared with 12 |
+| `3` | 8 | — | no decal, no sound |
+| `5` | 143 | **Water** | `API[378](5,1)` in exactly the 3 levels with water footsteps |
+| `6` | 27 123 | **Wood** | `DECOY.ASB`; `API[378](6,2)` ×16; own decal |
+| `7` | 64 628 | **Metal** | `DECOY.ASB`; `API[378](7,·)` ×29; `MetalImpact1`; own decal |
+| `8` | 4 218 | — | own decal, no sound |
+| `9` | 2 059 | **Glass** | `GlassImpact1`; corpus distribution (see below) |
+| `11` | 2 992 | metal variant, cold | shares 7's decal + impact; `Lab\LBCold2` loop in 3 levels |
+| `12` | 2 | concrete variant | shares 2's decal, no sound |
+
+**Glass corroborated a third way, from geometry.** Counting leaves per level over all 564 `.ACT`
+files, material 9's top levels are `SXX_LAB_FOYER` (281), `SXX_LAB_CORRIDOR` (171), `SXX_LAB_DOME`
+(168), `S41_46_BANK` (168), `SXX_LAB_OUTDOOR` (167), `S37_39_MALL_SHOP` (141) — glazed foyers, a
+bank, a shop window. Material 11's are `SXX_LAB_CORRIDOR` (864), `SXX_SHIP_MAIN_F4` (733),
+`SXX_LAB_FOYER` (290), `SXX_LAB_ELEVATOR` (289) and the two sewers, consistent with `Lab\LBCold2`'s
+own name and with the earlier measurement that 31.4 % of material-11 leaves carry `flag_b`.
+
+Water is the interesting outlier: only 143 leaves corpus-wide, 142 of them in `S28_30_HQ_4` and none
+at all in the three sewer levels that enable the water footstep bank. So a level's material set is
+**not** derived from its collision geometry — the script declares it, which is exactly why water,
+a surface you walk through rather than into, needs no `_col` leaves to have footsteps.
+
 #### There are FIVE `.ACT` trees per level, not three
 
 `todo.md` entry 22 documented three (`_col`/`_dec`/`_cam`). Two more are loaded from a different

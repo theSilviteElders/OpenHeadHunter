@@ -10498,21 +10498,38 @@ static void api_377(asb_script_t *s)   /* [377] FUN_8c02790c  register_sound_emi
                                 gain, 0, 0);
 }
 
-static void api_378(asb_script_t *s)   /* [378] FUN_8c0290f4  set_indexed_slot_value (tentative) */
+static void api_378(asb_script_t *s)   /* [378] FUN_8c0290f4  enable_material_sound_set(material, tier) */
 {
-    /* DC: pops (value, index) and forwards to FUN_8c076fc4, a trivial
-     * one-line indexed-array setter (`table[index] = value`). Sits
-     * address-adjacent to `API[379]`/`npc_set_anim` below (the
-     * confirmed, already-implemented NPC animation-ID dispatcher), but
-     * no consumer of this specific table was found in the accessible
-     * decompiled corpus to confirm a functional relationship -- table
-     * ordering in the ASB API list doesn't necessarily reflect
-     * grouping elsewhere in this codebase, so the adjacency is a weak
-     * hint at best, not asserted as a real connection. 72 real corpus
-     * call sites across 45 scripts. Ground-truthed via FUN_8c0290f4/
-     * FUN_8c076fc4 (purpose of the target table itself unresolved).
-     * No such indexed table exists on this port, so pop shape was
-     * already correct (label-only fix). */
+    /* DC: pops (tier, material) and forwards to FUN_8c076fc4, a trivial
+     * one-line indexed-array setter (`table[index] = value`) writing the
+     * 13-slot block at 0x8c240168 (memset to 0 by FUN_8c074160/API[374],
+     * i.e. cleared per level).
+     *
+     * RESOLVED 2026-08-11 (todo.md (161)) -- the table this writes is
+     * **indexed by the `.ACT` surface material value**, and the readers
+     * are the character footstep-bank cases of the sound-group cache
+     * (FUN_8c0741b8 group 0x1d = Jack, 0x1e = Angela): each material's
+     * walk/jump/crouch sub-banks are registered only if its slot is
+     * non-zero, and the value selects the sample tier (1 = the full
+     * 7-variant set, 2 = the cheap 2-variant set).
+     *
+     * The previous comment was right that the adjacency to API[379] is
+     * meaningless, and right to leave the table unresolved rather than
+     * guess -- FUN_8c076fc4 is the *only* writer, and because the store
+     * is indexed, no individual slot has a literal reference anywhere in
+     * the image, which is why grepping for consumers found nothing.
+     *
+     * Corpus (the 456 shipped .ASB files, duplicates included, so one
+     * level's call appears once per level): 119 call sites, and every
+     * count matches the shipped .ADP files exactly --
+     *   (2,1) x68  concrete, full set, every level
+     *   (7,2) x28  metal, cheap set        (7,1) x1  metal, full set
+     *   (6,2) x16  wood, cheap set         (5,1) x3  water, full set
+     *   (11,1) x3  registers the `Lab\LBCold2` looping .SEQ
+     *
+     * Not wired: this port has no material-keyed footstep system at all
+     * (positional_audio.c plays .ADP files directly), so the pop shape
+     * was and remains the whole implementation. */
     asb_pop_int(s); asb_pop_int(s);
 }
 

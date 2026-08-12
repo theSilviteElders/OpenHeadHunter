@@ -74,7 +74,7 @@ BANK_NAMES = {
     0x85: 'script-only',
     0x86: 'mixed engine + script',
     0x87: 'VMU/menu',
-    0xbc: 'single global flag, always bit 0',
+    0xbc: 'S52 bomb countdown running (bit 0 only)',
     0xbd: 'general-purpose engine flags (bits 1..6, 9)',
     0xbe: 'room cleared',
     0xbf: 'room armed',
@@ -212,6 +212,43 @@ def bank_detail(assets, bank):
     print('%d bit(s) in use' % len(set(sets) | set(tests)))
 
 
+def shared_bits(assets):
+    """(bank, bit) pairs written by more than one script.
+
+    The integrity question behind this: the flags are global and survive a
+    level change, so a bit two unrelated levels both write would let one level
+    trip the other's state. Answering it needs the setter sets, not counts --
+    every bank-0x86 bit turning out to have exactly one owner is what makes the
+    per-level one-shot latches safe to persist (todo.md (180)).
+    """
+    from asb_stack_sim import api_stack_effects, simulate, UNKNOWN
+    eff, _suspect = api_stack_effects()
+    setters = collections.defaultdict(set)
+    for dirpath, _dirs, names in os.walk(assets):
+        for name in sorted(names):
+            if not name.lower().endswith('.asb'):
+                continue
+            with open(os.path.join(dirpath, name), 'rb') as fh:
+                script = ASBScript(fh.read(), name)
+            if not script.ok:
+                continue
+            for _i, v in simulate(script, eff, 272):
+                if len(v) == 3 and UNKNOWN not in v:
+                    setters[(v[0], v[1])].add(name)
+    multi = {k: v for k, v in setters.items() if len(v) > 1}
+    print('%d (bank, bit) pair(s) written; %d have more than one writer'
+          % (len(setters), len(multi)))
+    for (bank, bit) in sorted(multi):
+        owners = sorted(multi[(bank, bit)])
+        print('  0x%02x/0x%02x  %d writer(s): %s'
+              % (bank, bit, len(owners), ', '.join(owners[:6])
+                 + (' ...' if len(owners) > 6 else '')))
+    for bank in sorted({b for b, _ in setters}):
+        n = sum(1 for (bk, bt) in multi if bk == bank)
+        if n == 0:
+            print('  bank 0x%02x: every bit has exactly one writer' % bank)
+
+
 def numbered_flags(assets):
     """The separate byte table at 0x8c237198 (64 bytes, FUN_8c070f60)."""
     from asb_stack_sim import api_stack_effects, simulate, UNKNOWN
@@ -252,6 +289,10 @@ def main():
     if '--numbered' in args:
         args.remove('--numbered')
         numbered_flags(args[0] if args else 'assets')
+        return
+    if '--shared' in args:
+        args.remove('--shared')
+        shared_bits(args[0] if args else 'assets')
         return
     assets = args[0] if args else 'assets'
     rom, nonconst = rom_census()

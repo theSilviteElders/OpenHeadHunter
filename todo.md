@@ -15218,3 +15218,94 @@ gesichert und zurückgespielt.
   Flaggenverkehr.
 * Was Bank `0x60`s Bits **inhaltlich** bedeuten (welches Rätsel, welches Ziel), steht nicht in den
   Flaggen, sondern im umgebenden Skriptcode. Pro Bit lesbar, aber 65 Mal Handarbeit.
+
+---
+
+## 2026-08-12 (180) — Bank `0xbc` ist der Bombenzeitgeber, und (179)s ungeprüfte Stelle ist geprüft
+
+Zwei Sachen: die letzte unbenannte Bank aus (178)s Tabelle, und die Stelle, die ich in (179) selbst als
+ungeprüft notiert habe. Diesmal in dieser Reihenfolge, weil die zweite meine Schuld war.
+
+### Bank `0xbc` Bit 0 = „im S52-Bombenkapitel läuft der Zeitgeber"
+
+Neun Skriptstellen, und **alle neun liegen in einem Kapitel**:
+
+```
+S52_FA            @851 test  @858 set = 1     <- betreten: Zeitgeber an
+S52_BOMB_SEWER_1..5     test
+S52_BOMB_SEWER_6  @535 test  @596 set = 0     <- letzter Abschnitt: aus
+```
+
+Dazu drei ROM-Leser, und alle drei tun etwas, das nur unter dieser Lesart Sinn ergibt:
+
+| Leser | Bei gesetzter Flagge |
+|---|---|
+| `FUN_8c0dc9a8` (`API[58]`, Kontrollpunkt-Schnappschuss) | **kehrt sofort um** — kein Kontrollpunkt, solange die Uhr läuft |
+| `FUN_8c030c0e` | rettet den laufenden Zähler in die Zahlenflaggen **4/5/6** und löscht den Live-Datensatz |
+| `FUN_8c030ca0` | liest ihn zurück, setzt `*rec = 3`, zeigt die Anzeige wieder |
+| (`FUN_8c07330c`, Weiterspielen nach dem Tod) | lädt fest `"S52_FA"` |
+
+Vier Verhaltensweisen, eine Entscheidung: **ein Zeitablauf über sieben Level.** Der Zähler darf einen
+Levelwechsel überleben, also wird er in die save-persistenten Flaggenbytes geparkt; ein Kontrollpunkt
+würde ihn zurückdrehen, also ist er verboten; und stirbt man, landet man wieder in der Stadt, in der
+die Bombe tickt.
+
+Die Zahlenflaggen **4/5/6 hatten in (179)s Tabelle keinen einzigen Skriptschreiber** — jetzt ist
+klar warum: sie sind engine-eigen. `FUN_8c030c0e` zerlegt den 16-Bit-Zähler in Hoch- (ID 4) und
+Niederbyte (ID 5) und legt ein weiteres Byte in ID 6.
+
+**Der Datensatz `DAT_8c148840` ist das schon dokumentierte Bombenrätsel** aus (118)
+(`0x8c0307b0`–`0x8c0313xx`). Neu ist die Flagge, ihre vier Verbraucher und die Zählerablage. Der
+Datenbereich, den `FUN_8c030ca0` zeichnet, benennt das Ganze selbst — bei `0x8c133740` liegen
+hintereinander `Counter30`, `00:00:00`, `@Font_EstileSmall`, `D_title`, `D_butt_r1c01`,
+`D_butt_r1c11`, `D_timer01`–`D_timer05`, `D_error01`/`D_error02`, `D_disarmed`, `D_cleared01`: Titel,
+Tastengitter, fünf Zifferstellen, Fehler-, Entschärft- und Erledigt-Zustand.
+
+**Korrektur an `api_058`s Kommentar.** Dort stand, die Flagge sei ein „returns early if already set,
+avoiding a redundant snapshot" — eine plausible Vermutung, die aus der Aufrufstelle allein nicht zu
+prüfen war. Es ist kein Redundanzschutz, sondern ein Verbot.
+
+> **Merksatz: ein Wächter, dessen Flagge man nicht kennt, wird als Optimierung gelesen.** „Schon
+> gemacht, spar dir den Aufruf" ist die naheliegendste Erklärung für ein frühes `return` — und
+> deshalb die, die man hinschreibt, wenn man die Flagge nicht benannt hat. Die Flagge zu benennen war
+> billiger als die Vermutung zu prüfen.
+
+### (179)s ungeprüfte Stelle: geprüft, und die Antwort ist gut
+
+(179) hat aufgehört, die Flaggen bei jedem Levelladen zu löschen, und ich habe notiert, es sei
+ungeprüft, ob das im Port stört — er lädt Level auch beim Durchblättern der Archive neu.
+
+Vier Aufrufer von `level_reload_scripts()`: der echte Leveleinstieg, **Leertaste** (Archiv wechseln),
+**A** (`.ASW` laden) und **J** (Jack neu setzen). Die Gefahr wäre, dass ein Bit, das zwei
+zusammenhanglose Level beide schreiben, das eine in den Zustand des anderen kippt. Also gezählt statt
+vermutet:
+
+**190 `(Bank, Bit)`-Paare, 19 mit mehr als einem Schreiber — und Bank `0x86` ist nicht darunter. Jedes
+ihrer 51 Bits hat genau einen Schreiber**, ebenso `0x70` und `0x83`. Die Erstbetreten-Riegel können
+also gar nicht falsch auslösen. Die 19 geteilten Bits sind alle absichtlich geteilt: `0x60/0x20` von
+fünf Räumen desselben Einkaufszentrums, `0x84/0xff` und `0xbd/0x01` von allen 16 `LICENCE_*`,
+`0xbe/0x23` von den vier `*_03`-Lizenztests (dieselbe Raum-ID `0x23`, genau das Bit aus (178)s
+Laufprotokoll).
+
+Was sich wirklich ändert, ist die **J-Taste**: sie führt die Skripte im selben Level erneut aus, und
+vorher setzte das die Einmal-Riegel mit zurück. Jetzt nicht mehr — die Erstbetreten-Initialisierung
+läuft beim zweiten J nicht wieder. Das ist die treuere Variante (ein Skript-Neustart ist kein neues
+Spiel), aber es ist eine Verhaltensänderung an einer Debugtaste, und sie steht hier, statt sie zu
+verschweigen. Eine „Flaggen zurücksetzen"-Taste wäre die saubere Ergänzung; sie bräuchte
+`game_main.c`.
+
+`tools/flag_bank_census.py --shared` macht diese Integritätsprüfung dauerhaft nachvollziehbar.
+
+### Kein Portfix diesmal
+
+`API[58]` ist ein No-Op, weil der Port kein Kontrollpunktsystem hat, und das Bombenrätsel ist nicht
+nachgebaut. Diese Runde ist Grundwahrheit und eine Korrektur, kein Verhaltensfix — außer der Bank- und
+ID-Benennung in `asb_api.c` ändert sich am Programm nichts. Build sauber.
+
+### Offen
+
+* Damit sind alle 22 Bänke aus (178)s Tabelle benannt. Was bleibt, ist die Ebene darunter: was Bank
+  `0x60`s 65 Bits **inhaltlich** bedeuten. Das steht nicht in den Flaggen, sondern im umgebenden
+  Skriptcode, und ist 65 Mal Handarbeit mit geringem Ertrag je Einheit.
+* Bank `0x85`s vier Stellen mit berechnetem Bitindex (`LEILA_OFFICE_AS`) sind weiterhin die einzigen
+  unaufgelösten im ganzen Flaggenverkehr.

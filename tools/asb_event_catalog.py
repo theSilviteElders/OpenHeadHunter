@@ -201,10 +201,15 @@ NAMES = {
     0x1e: 'object-to-object message',
     0x1f: 'thrown device detonated',
     0x20: 'object cue track marker',
-    0x21: 'unnamed',
-    0x22: 'unnamed',
-    0x23: 'unnamed',
+    0x21: 'living enemy was hit',
+    0x22: 'current room cleared',
+    0x23: 'map region changed',
 }
+
+# Every name above is sourced from a todo.md entry, so a blank here means "no
+# entry names it" and not "nobody has looked". Getting that backwards once cost
+# a wrong "still unnamed" claim in (176) for 0x21/0x22/0x23, all three of which
+# had been named in (117) -- see (177).
 
 
 def main():

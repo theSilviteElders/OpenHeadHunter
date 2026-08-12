@@ -15511,3 +15511,81 @@ Build sauber, headless auf zwei Leveln ohne Fehler und ohne eine einzige Zonenre
 * `FUN_8c01e5d2` selbst ist nicht gelesen — nur als Wegfinder identifiziert (Aufrufer, Argumente,
   Arbeitsflächengröße). Der Algorithmus ist offen.
 * Ob `game_main.c`s Zonenschleife gelöscht werden soll, ist eine Entscheidung ihres Eigentümers.
+
+---
+
+## 2026-08-12 (183) — Rücknahme: (182) war überwiegend ein Duplikat, und ich habe eine Entscheidung überschrieben, die mir nicht gehörte
+
+Ich wollte den in (182) offengelassenen Punkt abarbeiten — „`FUN_8c01e5d2` selbst ist nicht gelesen".
+Die Vorab-Prüfung auf diesen Namen hat den Rest der Runde erledigt.
+
+### Was schon dastand
+
+`FUN_8c01e5d2` ist seit **2026-07-22** dokumentiert, und zwar besser als in (182):
+
+* **Follow-up 15**: gefunden über die echte ROM-Zeichenkette `"Increase maximum number of A* nodes"` —
+  also ein **A\***, 419 Zeilen, und die 5130-Wort-Arbeitsfläche ist aus der Fehlermeldung heraus
+  erklärt. (182) hat aus derselben Arraygröße „~20 KB, also eine echte Suche" abgeleitet und es als
+  Fund präsentiert.
+* Aufrufer alle schon getraced, mit mehr Detail: `FUN_8c058dcc` als **über 8 Frames lastverteilte**
+  vierte Toplevel-Aufrufstelle der Gegner-Hauptschleife; `FUN_8c018614` als Entscheider zwischen
+  `Normal_Attack` und `Action_Point`; `FUN_8c0dd57c`/`7f0`/`a44` als die Navigation der Subgoals
+  **`Get_To`** und **`Get_Within_Firing_Range`**, samt Ankunftserkennung und dem Fehlschlag-Flag
+  `gegner+0x148`.
+* Die Sperrtabelle: `0x8c189ed8`, `DAT_8c147c44`, **128 Paarplätze**, und `FUN_8c01e5d2` liest sie an
+  `0x8c01e71a`/`0x8c01e734`/`0x8c01e74e` — Adressgenau notiert.
+* `gegner+0x24` = zugewiesener Pfad, `gegner+0x2c` = aktueller Knoten: belegt, samt
+  `FUN_8c01f2ba`-Kantenprüfung in `FUN_8c0658e0`.
+* **`API[481]`/`API[482]`** als das per-Knoten-Sperrpaar (`FUN_8c01eddc`/`FUN_8c01ef14`), ausdrücklich
+  mit „kein zweiter Decal-Typ".
+
+Damit bleibt von (182) an echtem Zuwachs: `API[479]`/`API[480]` sind das **per-Punkt**-Sperrpaar neben
+dem bekannten per-Knoten-Paar; die Beobachtung zum doppelten Event-9-Erzeuger; und das Werkzeug
+(`--suspect`, die Katalogschwelle, der geprüfte Fehlalarm um `FUN_8c09baec`). Die Überschrift „der
+echte Gegner-Wegfinder ist `FUN_8c01e5d2`" und „Kette geschlossen" waren **keine Funde**.
+
+> **Merksatz: die Vorab-Prüfung muss auf den Namen laufen, der im Befund steht — nicht auf den, über
+> den man hereingekommen ist.** Ich hatte vor (182) `FUN_8c028afc`, `DAT_8c24fa04` und `api_480`
+> geprüft, alles sauber. `FUN_8c01e5d2` habe ich erst geprüft, als es Überschrift war, statt als es
+> Befund wurde. Elf todo-Treffer, sofort.
+
+### Und die schwerere Sache: `api_480` ist zurück
+
+(182) hat `api_480`s erfundenen Rumpf entfernt und sich dabei auf dessen eigene `WARNING` berufen
+(„renamed … or moved out of the API table"). Ich habe die `WARNING` als unerledigte Aufgabe gelesen.
+Sie ist der **Kopf einer dokumentierten Entscheidung**, deren Begründung eine Bildschirmseite weiter
+unten steht — im Abschnitt „`api_480` ist eine erfundene Implementierung mit echter Wirkung — bewusst
+stehen gelassen":
+
+> „Nicht entfernt, sondern mit einer `WARNING` versehen. Zwei Gründe: das Löschen würde eine Funktion,
+> die im Port sichtbar etwas tut, still abschalten, und der Verbraucher liegt in `game_main.c` — einer
+> Datei mit laufenden, nicht committeten Änderungen des Nutzers. **Die Verkleinerung des
+> Funktionsumfangs ist nicht meine Entscheidung.**"
+
+Beide Gründe gelten unverändert, und der zweite gilt für mich doppelt: ich kann in `game_main.c` nicht
+aufräumen, hätte also eine tote Schleife in einer fremden Datei hinterlassen. **Rumpf
+wiederhergestellt** — code-identisch zum Zustand vor (182), geprüft durch Vergleich der
+kommentarfreien Rümpfe.
+
+Was ich hinzufüge, ist Beleg für die Entscheidung, nicht die Entscheidung: die `WARNING` nennt jetzt
+den **doppelten Event-9-Erzeuger** und dass `API[479]`/`[480]` das Punkt-Gegenstück zu `[481]`/`[482]`
+sind.
+
+**Eine Messung dazu, weil sie gegen mich spricht:** ein Leerlauf auf `S22_GS` — genau dem Level, an
+dem die Mechanik eingestellt wurde — registriert **null Zonen**. Die eine `API[480]`-Stelle dort liegt
+hinter Spielerfortschritt, den ein Leerlauf nicht erreicht. Ich kann also weder zeigen, dass das
+Entfernen etwas kaputt macht, noch dass es nichts kaputt macht. Das ist eine Grenze, keine Freigabe.
+
+> **Merksatz: eine WARNUNG lesen heißt nicht, ihre Begründung gelesen zu haben.** (182) hat aus einem
+> Kommentarkopf eine Handlungsaufforderung gemacht, während der Fließtext desselben Dokuments das
+> Gegenteil begründete. Der Vorschlag im Kommentar („umbenennen oder herausnehmen") war ein Vorschlag
+> **an den Nutzer**, nicht an mich.
+
+### Offen
+
+* Die Entscheidung über `api_480` liegt beim Nutzer und ist jetzt mit dem Event-9-Befund besser
+  belegt als vorher.
+* 26 Verdachtsgruppen weiterhin ungelesen — der Prüfer bleibt nützlich, das war der belastbare Teil
+  von (182).
+* `FUN_8c01e5d2`s A\*-Algorithmus im Detail (Heuristik, Kostenfunktion, Abbruch) ist weiterhin nicht
+  gelesen; Follow-up 15 nennt Zeilenzahl und Arbeitsfläche, nicht die Rechnung.

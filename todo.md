@@ -15413,3 +15413,101 @@ headless ohne Fehler, `headhunter.cfg` gesichert und zurückgespielt.
   Bestandsaufnahme, keine Bereinigung — und der ehrliche Zustand ist: es kann dort mehr davon geben.
 * `EVNT`s Kennungen und `STAT`s Kanten sind beschrieben, aber das Blendverhalten selbst
   (`FUN_8c0207f8`s Rücksetzung, die Übergangsdauer) ist nicht nachgebaut.
+
+---
+
+## 2026-08-12 (182) — Der echte Gegner-Wegfinder, und eine Erfindung fliegt aus der API-Tabelle
+
+(181) hat 226 Gruppen im lesbaren Band des neuen Prüfers hinterlassen und ehrlich vermerkt, sie seien
+nicht durchgesehen. Diese Runde hat sie handhabbar gemacht und die erste davon abgearbeitet.
+
+### Verdachtsranking statt Durchlesen
+
+`tools/api_doc_crosscheck.py --suspect` klassifiziert jedes Etikett grob nach Sachgebiet
+(`anim`/`camera`/`audio`/`nav`/`ui`/`enemy`/`item`/`phys`/`level`/`flag`) und meldet nur die Gruppen,
+deren Etiketten **kein einziges Gebiet teilen**. Das ist die Gestalt, die `api_081`/`api_515` gegen
+`api_174` in (181) hatten. Von 226 bleiben **27**.
+
+**Ein Artefakt, im ersten Lauf gefunden und behoben:** `api_218` tauchte in fast jeder Gruppe auf, weil
+sein Kommentar 32 DC-Funktionen nennt — und `api_182` gar 65. Das sind **Bestandsaufnahmen, keine
+Behauptungen**: sie nennen eine Funktion, ohne etwas über sie zu sagen. Der Korpusmedian liegt bei 2
+Funktionen je Eintrag, also trennt eine Schwelle von 8 Anspruch von Katalog, ohne dass man sie
+einstellen muss. Nebenwirkung, die ich in Kauf nehme: `api_479` (16 Funktionen) fällt damit auch
+heraus.
+
+**Und eine der 27 ist ein Fehlalarm, gleich geprüft:** `FUN_8c09baec`/`FUN_8c09bbfc` erscheinen mit
+`api_96`/`api_97` („push/pop_engine_state_context") gegen `api_545` („reset_DAT_8c151d78"). Beide
+stimmen. Das Paar sichert **18 Globale** in einen 0x48-Byte-Datensatz und verkettet ihn zu einem
+Stapel bei `DAT_8c151440`, samt Allokator-Höchststand (`_DAT_8c24a510`), und beim Auftauchen wird der
+Heap oberhalb davon genullt — ein echter Bereichskontext. `DAT_8c151d78` ist einfach **Feld 0xf von
+18**. Der Prüfer rankt, er urteilt nicht.
+
+### Der echte Gegner-Wegfinder ist `FUN_8c01e5d2`
+
+Die Gruppe, die ich gezogen habe, war `api_479`/`api_480` — „break/repair_path_edge". Sie hängt an
+derselben Pfadliste `DAT_8c24fa04` wie (181)s Befund, und dahinter liegt eine ganze Ebene:
+
+| Funktion | Rolle |
+|---|---|
+| `FUN_8c01ec40(path, a, b)` | **sperrt** eine Kante: dedupliziert, hängt das Paar an |
+| `FUN_8c01f100(path, a, b)` | **entsperrt** sie: findet das Paar in beliebiger Reihenfolge, zählt herunter, verdichtet |
+| Tabelle | `0x8c189ed8`, Schrittweite `0x208`, Anzahl `DAT_8c147c44`; je Pfad Paarliste bei `+4`, deren Anzahl bei `+0x1204` |
+| `FUN_8c01e5d2(path, start, …)` | **der Wegfinder** — ~20 KB Stapelarbeitsfläche, also eine echte Suche |
+
+Und die Aufrufer von `FUN_8c01e5d2` sind genau die Gegnerbewegung: `FUN_8c058dcc` (Pro-Frame-Update
+der Gegner), `FUN_8c0cf210` (das `Path_SearchPoints`-Modul aus [[project_ai_search_points]]),
+`FUN_8c0dd57c`/`FUN_8c0dd7f0`/`FUN_8c0dda44` (elf Stellen zusammen) und `FUN_8c018614` — **immer mit
+`enemy+0x24`**, also genau dem Feld, in das `spawn_enemy` den aufgelösten Patrouillenpfad legt.
+
+**Damit ist die Kette Ende zu Ende geschlossen:**
+
+```
+AGD PATH (Platte)  ->  FUN_8c0c25a8  ->  benannte Liste DAT_8c24fa04
+   ->  API[173]/spawn_enemy, Argument 7 und 8  ->  enemy+0x24 / +0x3c
+   ->  FUN_8c01e5d2 (Suche), gefiltert über die Sperrliste je Pfad
+   ->  API[479] sperrt / API[480] entsperrt eine Kante zur Laufzeit
+```
+
+Wozu die beiden APIs da sind, sagt ihre Verteilung: 27 `API[480]`- und 15 `API[479]`-Stellen in
+`S22_GS(_AS)`, `S27_HQ_3(_AS)`, `SXX_SHIP_MAIN_F2/F3_AS` — türlastige Level. **Eine Tür schließt sich,
+die Kante durch sie wird gesperrt; sie öffnet sich, die Kante kommt zurück.** Und es ist keine
+Graphänderung, sondern eine Sperrliste daneben — der geladene Graph bleibt unangetastet.
+
+(181) sagte „AGD `PATH`s Verbraucher ist `spawn_enemy`". Das war richtig, aber nur der Anfang: der
+Verbraucher ist die komplette Gegnernavigation, und `FUN_8c0204e8` — jahrelang als dieser Wegfinder
+geführt — hat mit ihr nichts zu tun.
+
+### Eine Erfindung fliegt aus der API-Tabelle
+
+`api_480` trug seit dem 2026-08-07 eine selbst gesetzte WARNUNG: der Rumpf sei „a PORT-LOCAL
+INVENTION, not DC behaviour" — er las die 6 Floats als AABB und registrierte eine benannte
+Triggerzone. Die Warnung nannte auch die Abhilfe: umbenennen oder aus der Tabelle nehmen. Erledigt:
+`api_480` popt jetzt 7 Werte und tut nichts, mit dem ROM-Beleg im Kommentar.
+
+**Die Folge steht im Kommentar, statt versteckt zu werden.** `g_asb_trigger_zones` hat damit keinen
+Erzeuger mehr, also läuft `game_main.c`s AABB-Zonenschleife bei ~2067 über nichts. Diese Schleife war
+Gerüst auf der Erfindung — sie dehnte „entartete" Dimensionen um ±200 und riet die Zonen-ID aus der
+Durchtrittsrichtung — und sie feuerte **Event 9 ein zweites Mal**, eine Zeile nachdem der echte,
+`.ACT`-gestützte `asb_ambience_zone_dispatch_events` es schon getan hatte. Der Port hatte also zwei
+Erzeuger für dasselbe Event, einen belegten und einen erfundenen.
+
+Dass dabei ein am Tankstellenlevel eingestelltes Verhalten verschwindet, ist möglich und wird nicht
+schöngeredet: die Zonen entstanden aus Patrouillenkanten-Endpunkten, das „Funktionieren" war Geometrie
+per Zufall. Die Schleife selbst zu löschen ist eine `game_main.c`-Änderung und bleibt ihrem Eigentümer.
+
+> **Merksatz: eine selbst gesetzte WARNUNG ist eine Aufgabe mit Ablaufdatum.** Sie stand fünf Tage da,
+> vollständig formuliert, mit der Lösung im Text. Was fehlte, war nicht Wissen, sondern ein Anlass,
+> wieder hinzusehen — und den hat ein Werkzeug geliefert, das die Datei mechanisch nach Widersprüchen
+> fragt, nicht mein Gedächtnis.
+
+Build sauber, headless auf zwei Leveln ohne Fehler und ohne eine einzige Zonenregistrierung,
+`headhunter.cfg` gesichert und zurückgespielt.
+
+### Offen
+
+* 26 der 27 Verdachtsgruppen sind weiterhin ungelesen. Das bleibt eine Bestandsaufnahme; die eine
+  bearbeitete Gruppe hat einen echten Defekt und eine echte Kette geliefert, also lohnt der Rest
+  vermutlich auch.
+* `FUN_8c01e5d2` selbst ist nicht gelesen — nur als Wegfinder identifiziert (Aufrufer, Argumente,
+  Arbeitsflächengröße). Der Algorithmus ist offen.
+* Ob `game_main.c`s Zonenschleife gelöscht werden soll, ist eine Entscheidung ihres Eigentümers.

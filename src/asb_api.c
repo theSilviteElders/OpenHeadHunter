@@ -12853,42 +12853,44 @@ static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78  break_path_edge(na
     asb_pop_ref(s);
 }
 
-static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  repair_path_edge — see WARNING */
+static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  unblock_path_edge(name, ax,ay,az, bx,by,bz) */
 {
-    /* WARNING, 2026-08-07: the body below is a PORT-LOCAL INVENTION, not
-     * DC behaviour. The ROM's FUN_8c028afc pops the same 6 floats + name
-     * ref, but resolves the name in the PATH registry DAT_8c24fa04 and
-     * calls FUN_8c01f3fe -> FUN_8c01f100, i.e. it REPAIRS the previously
-     * broken graph edge between the nodes nearest those 2 points — the
-     * exact inverse of API[479]. There is no trigger zone, no AABB and no
-     * label storage anywhere in it. See api_479's comment for the full
-     * four-call family and the ROM evidence.
+    /* FABRICATED BODY REMOVED 2026-08-12 (todo.md (182)). What stood here was
+     * a port-local invention -- it read the 6 floats as an AABB and registered
+     * a labelled trigger zone -- under the name of a real API. The WARNING that
+     * flagged it (2026-08-07) asked for exactly this: "renamed to something
+     * that does not claim to be API[480], or moved out of the API table".
      *
-     * The zone table this fills (g_asb_trigger_zones) is consumed by
-     * game_main.c's per-frame loop, so it is deliberately left in place
-     * rather than deleted — removing it would silently disable that
-     * feature. It should either be renamed to something that does not
-     * claim to be API[480], or moved out of the API table entirely.
+     * What the ROM does, traced end to end this pass:
+     *   FUN_8c028afc pops the same 7 values, resolves the name in the AGD PATH
+     *   registry DAT_8c24fa04, and calls FUN_8c01f048 -> FUN_8c01f100(path,
+     *   node_a, node_b), which REMOVES the pair (a,b) from that path's
+     *   blocked-edge list -- a table at 0x8c189ed8, stride 0x208, count
+     *   DAT_8c147c44, per-path pair list at +4 with its own count at +0x1204.
+     *   API[479] (FUN_8c01f048 -> FUN_8c01ec40) is the exact inverse: it
+     *   appends the pair. So the pair is block/unblock a patrol-graph edge at
+     *   runtime -- the mechanism a script uses when a door shuts or opens.
+     *   Consistent with where they are called from: 27 API[480] and 15 API[479]
+     *   sites across S22_GS(_AS), S27_HQ_3(_AS), SXX_SHIP_MAIN_F2/F3_AS.
      *
-     * Stack (push order): ref label, min_x, min_y, min_z, max_x, max_y, max_z
-     * Pop LIFO: max_z first, label last. */
-    float max_z = asb_pop_float(s);
-    float max_y = asb_pop_float(s);
-    float max_x = asb_pop_float(s);
-    float min_z = asb_pop_float(s);
-    float min_y = asb_pop_float(s);
-    float min_x = asb_pop_float(s);
-    const char *label = asb_pop_str(s);
-    if (g_asb_trigger_zone_count < ASB_MAX_TRIGGER_ZONES) {
-        AsbTriggerZone *z = &g_asb_trigger_zones[g_asb_trigger_zone_count++];
-        z->label = label;
-        z->min_x = min_x; z->min_y = min_y; z->min_z = min_z;
-        z->max_x = max_x; z->max_y = max_y; z->max_z = max_z;
-        fprintf(stderr, "[asb] zone[%d] '%s'  x=[%.0f,%.0f] z=[%.0f,%.0f]\n",
-                g_asb_trigger_zone_count - 1,
-                (label && *label) ? label : "(null)",
-                min_x, max_x, min_z, max_z);
-    }
+     * The blocked-edge list is honoured by FUN_8c01e5d2, the real enemy
+     * navigation pathfinder (a ~20KB-stack search, called from the per-frame
+     * enemy update FUN_8c058dcc, the Path_SearchPoints module FUN_8c0cf210,
+     * and the FUN_8c0dd57c/7f0/a44 movement cluster) -- always with the
+     * enemy's own resolved patrol path at enemy+0x24, which is where
+     * API[173]/spawn_enemy put it. NOT FUN_8c0204e8, which is the .AAD STAT
+     * animation blend graph (see api_081).
+     *
+     * Nothing of that exists on this port, so this is now a faithful no-op.
+     * Consequence, stated rather than hidden: g_asb_trigger_zones is left with
+     * no producer, so game_main.c's AABB zone loop at ~line 2067 iterates
+     * nothing. That loop was scaffolding on top of the invention (it expanded
+     * "degenerate" dimensions by +-200 and guessed a zone id from crossing
+     * direction) and it fired event 9 a second time, one line after the real
+     * .ACT-based asb_ambience_zone_dispatch_events already did. Removing that
+     * dead loop is a game_main.c edit, left to its owner. */
+    for (int i = 0; i < 6; i++) asb_pop_float(s);
+    asb_pop_str(s);
 }
 
 static void api_481(asb_script_t *s)   /* [481] FUN_8c028b80  break_path_node */

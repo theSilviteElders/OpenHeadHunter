@@ -15096,3 +15096,125 @@ Build sauber, headless geprüft, Instrumentierung restlos entfernt (auf 0 Vorkom
 * Die Level-Basistabellen `DAT_8c150e74`/`DAT_8c150fe4` (Bänke `0x00`/`0x10` bzw. `0x50`) liegen im
   BSS, sind also im ROM-Abbild nicht enthalten. Ohne sie bleibt Basis 0 die richtige Wahl.
 * Die Bank-Tabelle bei `0x8c245038` (Karte → Bank) liegt ebenfalls im BSS.
+
+---
+
+## 2026-08-12 (179) — Die fünf skriptseitigen Bänke benannt, und der Fortschritt wurde bei jedem Levelwechsel weggeworfen
+
+(178)s Offen-Liste: die Bänke `0x60`, `0x70`, `0x83`, `0x85`, `0x86` nennt kein ROM-Code, sie sind nur
+aus den Skripten deutbar. Das ist jetzt gemacht — und es hat zwei Bugs freigelegt, von denen der
+zweite schwerer wiegt als der aus (178).
+
+### Zuerst eine Korrektur an (178)
+
+Ich habe die beiden `memset`-Größen aus `FUN_8c070f60` als Fund aufgeschrieben. Sie standen längst in
+`asb_api.c` — im Kommentar von **`api_271`**, wörtlich „*zeroes 2 large fixed-size buffers
+(`0x8c235958`, 0x1840=6208 bytes; `0x8c237198`, 0x40 bytes)*". Zwei Kommentare in derselben Datei
+widersprachen sich (`api_274`: „real length is not recoverable"), und ich hatte nur den einen gelesen.
+
+Was tatsächlich fehlte, sagt `api_271` selbst: „*Neither buffer's contents/consumer were identified*".
+**Der Zuwachs ist die Zuordnung, nicht die Zahl.** Diese zwei Puffer *sind* die beiden Flaggenräume.
+
+> **Merksatz: dieselbe Datei zweimal fragen.** `grep` gegen die Doku hatte ich gemacht — aber nach
+> `FUN_8c070f98`/`FUN_8c07100c`, nicht nach `FUN_8c070f60`. Eine Vorab-Prüfung deckt nur die Namen ab,
+> die man in sie hineinschreibt.
+
+### `API[271]` ist `reset_all_flags`, und damit ist der Riegel platziert
+
+`FUN_8c070f60` hat genau zwei Aufrufer (Literalscan **und** `bsr`-Scan): `FUN_8c04c00c`, die
+Boot-Initialisierung der Engine, und `API[271]`. Und `API[271]` hat im ganzen Korpus **genau einen
+Aufrufer: `NEWGAME.ASB`**.
+
+**Nichts im ROM löscht diese Flaggen je bei einem Levelwechsel.** Sie werden beim Booten und bei
+„Neues Spiel" geleert, sonst nie — das ist genau ihr Zweck.
+
+Der Port rief `asb_flags_reset()` aus `level_reload_scripts`, also **bei jedem Levelladen**, und
+löschte dabei alle drei Flaggenräume. Zusammen mit (178) war das System doppelt kaputt: was die
+32-Bit-Abschneidung durchließ, wurde beim nächsten Levelwechsel weggeworfen.
+
+Gefixt ohne `game_main.c` anzufassen: `asb_flags_reset()` behält Namen und Signatur, macht aber nur
+noch das, was wirklich levelgebunden ist (die Zonen-Übergangs-ID). Neu daneben
+`asb_flags_reset_all()` — die echte `FUN_8c070f60` —, und `api_271` ist von `(void)s;` auf einen
+echten Aufruf umgestellt. Der Boot-Fall ist gratis, weil die Arrays statisch sind.
+
+### Was der Riegel konkret kaputt machte: die Stadt hatte nur einen Zustand
+
+Die Zahlenbyte-Tabelle hält drei lebende Skalare, und **ID `0x1d` ist der Stadtzustands-Index**. Die
+Schreiber sind über 17 Skripte verteilt und in sich widerspruchsfrei:
+
+| `0x1d` | gesetzt von | Rückweg aus `LEILA_OFFICE_AS` |
+|---|---|---|
+| 0 | `S14_AP_OUT`, `S14_FA` | `S14_FA` |
+| 1 | `S21_AP_OUT`, `S21_FA` | `S21_FA` |
+| 2 | `S26_FA` | `S26_FA` |
+| 3 | `S31_AP_OUT`, `S31_FA` | `S31_FA` |
+| 4 | `S36_AP_OUT`, `S36_BA`, `S36_FA` | `S36_FA` |
+| 5 | `S47_BA`, `S47_FA` | `S47_FA` |
+| 6 | `S83_BA`, `S83_FA` | `S83_FA` |
+| 7 | `LEILA_OFFICE`, `SXX_FA_NIGHT`, `SXX_LAB_OUTDOOR` | `SXX_FA_NIGHT` |
+
+Die rechte Spalte ist keine Vermutung, sondern eine achtstufige Leiter in `LEILA_OFFICE_AS` bei
+Befehl 535–648: je `get_numbered_flag(0x1d)` → `INT_EQ n` → `set_next_level_spawn(...)` →
+`request_level_change("<Ziel>")`. Beide Richtungen stimmen überein, ohne dass eine aus der anderen
+abgeleitet wäre.
+
+**Die `*_FA`-Level sind also dieselbe Stadt in acht Zuständen**, und `0x1d` sagt, welcher gilt. Das
+erklärt nachträglich einen Befund aus (171): „alle `*_FA` bekommen von `LEILA_OFFICE_AS` dieselben
+Koordinaten" — natürlich, es ist dieselbe Karte. Wird `0x1d` bei jedem Levelwechsel genullt, nimmt die
+Leiter immer Zweig 0 und schickt den Spieler auf ewig nach `S14_FA`.
+
+`0x01` ist ein lokaler Zustand von `S22_GS_AS` (Werte 1 und 3), `0x0c` die schon bekannte
+Fortschrittsstufe aus [[project_difficulty_tier_correction]] — `NEWGAME` setzt sie auf **−1**.
+
+### Bank `0x86` — Einmal-Riegel, eine Gestalt auf fünf unabhängigen Bits
+
+51 Bits, fast alle von genau einem Skript gesetzt. Die Gestalt ist immer dieselbe:
+
+```
+if (!test_condition_flag(0x86, bit)) {
+    API[0](…)                        ; Zeitgeber armieren
+    set_condition_flag(0x86, bit, 1)
+    set_numbered_flag(0x1d, n)       ; bei den *_FA-Leveln
+}
+```
+
+Auf fünf voneinander unabhängigen Bits geprüft (`S26_FA` 0x1a, `S21_FA` 0x32, `S31_FA` 0x1c,
+`S47_FA` 0x34, `SXX_FA_NIGHT` 0x35) — überall `API[273]` → `API[0]` → `API[272]`. Das ist der
+**Erstbetreten-Riegel** eines Levels. Wo ein Level mehr als einen braucht, bekommt es einen Block:
+`ANGELA_F1_AS` 0x00–0x09, `LEILA_OFFICE_AS` 0x0a–0x0e, `S22_GS_AS` 0x0f–0x16.
+
+### Bänke `0x60` und `0x70` — Kapitelfortschritt, in Kapitelreihenfolge vergeben
+
+65 bzw. 32 Bits, und die Vergabe läuft mit der Story mit: `0x08` `S22_GS` → `0x0c`–`0x11` `S27_HQ_*`
+→ `0x13`–`0x1d` `S37_39_MALL_*` → `0x22`–`0x29` `S48_HQ_*` → `0x2a` `S41_46_BANK` → `0x39`–`0x42`
+`SXX_SHIP_*` → `0x43`–`0x5d` `SXX_LAB_*`. Jedes Bit gehört einem Kapitel; gelesen wird es von den
+Räumen desselben Kapitels.
+
+Beispiel `0x60`/`0x20`, das meistgeteilte Bit (7 Setzer, 25 Tests in 8 Skripten): alle Setzer liegen
+im `S37_39_MALL_SF*`/`SHOP`/`STAIRS_B`-Verbund, im Umfeld von `API[351]`/`[352]` (der blockierenden
+Meldebox) und `API[234]`/`[229]` (Levelwechsel) — ein kapitelweiter Rätsel-/Zielzustand.
+
+`0x70` ist dieselbe Sorte für Kapitel, denen ein paar Bits nicht reichen: `S27_HQ_3` allein besitzt
+`0x01`–`0x08`, `S69_DN` `0x2c`–`0x32`, `SXX_LAB_*` `0x44`–`0x55`.
+
+`0x83` hat **ein** Bit (`0x30`, `DSO_BANKSAFETYDOOR`), `0x85` hat keines mit auflösbarem Bitindex —
+seine 4 Stellen in `LEILA_OFFICE_AS` berechnen den Index.
+
+### Werkzeug
+
+`tools/flag_bank_census.py --bank 0x86` gibt die Bit-für-Bit-Eigentümerkarte, `--numbered` die
+Bytetabelle mit allen Werten. Ohne Argument weiterhin die Bankübersicht aus (178).
+
+Build sauber, headless auf zwei Leveln ohne Fehler oder Stack-Underflow geprüft, `headhunter.cfg`
+gesichert und zurückgespielt.
+
+### Offen
+
+* Ob das Nicht-mehr-Löschen bei Levelwechsel im Port irgendwo *stört*, ist nicht geprüft — der Port
+  lädt Level auch beim Durchblättern der Archive neu, was im Spiel kein Levelwechsel ist. Auf dem DC
+  sind die Flaggen global, also ist Behalten die treue Variante; ein Seiteneffekt wäre trotzdem hier
+  zu suchen.
+* Bank `0x85`s vier Stellen mit berechnetem Bitindex sind die einzigen unaufgelösten im ganzen
+  Flaggenverkehr.
+* Was Bank `0x60`s Bits **inhaltlich** bedeuten (welches Rätsel, welches Ziel), steht nicht in den
+  Flaggen, sondern im umgebenden Skriptcode. Pro Bit lesbar, aber 65 Mal Handarbeit.

@@ -14330,17 +14330,28 @@ static void api_562(asb_script_t *s)   /* [562] FUN_8c029f54  set_current_langua
  *   the current room. room_id==-1 is a special early-out that force-sets
  *   "no current room" WITHOUT touching any enemy (matches DC exactly —
  *   FUN_8c06ed68, the real activation function, isn't even called for
- *   -1). Otherwise FUN_8c06ed68 deactivates every dormant-marked enemy in
- *   every room, then — if the target room exists — activates only that
- *   room's dormant-marked enemies. An unregistered/zero room_id behaves
- *   like "enter no room" (deactivate-all only).
+ *   -1). Otherwise FUN_8c06ed68 deactivates **every** enemy assigned to
+ *   **any** room — no marker test on that side, ROM-verified — then, if the
+ *   target room exists and is armed-but-not-cleared, activates only that
+ *   room's members that are still in play. An unregistered/zero room_id
+ *   behaves like "enter no room" (deactivate-all only).
  *
  *   Not ported: FUN_8c06e728/FUN_8c06ed68 also consult FUN_8c07100c(0xbe/
  *   0xbf,...), a generic numbered-flag store distinct from this port's
- *   existing g_asb_flags/API[272]/[273] bitfield, gating a "room manually
- *   disabled" override and a "room already unlocked" latch. Not traced —
- *   skipped, so rooms here are never blocked (a reasonable simplification;
- *   most rooms won't set the override). register_room's other 2 popped
+ *   existing g_asb_flags/API[272]/[273] bitfield. **Traced 2026-08-12**
+ *   (todo.md (177)) — the earlier guess ("room manually disabled" override
+ *   plus "room already unlocked" latch) had the polarity of one of them
+ *   backwards:
+ *     0xbf = "room armed"   — an ENABLE. FUN_8c06ed68 refuses to activate a
+ *            room without it; set by enter_room (FUN_8c06ef30) and by
+ *            API[572]/FUN_8c06e800, both gated on 0xbe being clear.
+ *     0xbe = "room cleared" — set by FUN_8c06f020 and by FUN_8c06f084 at the
+ *            moment the room's last member goes out of play (the same moment
+ *            it broadcasts event 0x22). Blocks re-arming, blocks activation,
+ *            and force-marks any enemy later assigned to that room as spent.
+ *   Both banks are persistent (the store the VMU save writes), so room-clear
+ *   state survives a save/load. Still not modelled here — see api_566 for why
+ *   the cleared latch has no producer on this port. register_room's other 2 popped
  *   values (an int + a float, feeding DC room+0x110/+0x111/+0x112) are
  *   also unmodeled — their exact field roles are ambiguous in the
  *   decompile (FPSCR_SZ-branch-dependent, i.e. Ghidra couldn't resolve
@@ -14395,10 +14406,18 @@ static AsbRoom *asb_room_find(int id)
     return NULL;
 }
 
+/* NOTE the asymmetry -- it is the ROM's, verified instruction by instruction
+ * (2026-08-12, todo.md (177)). FUN_8c06ed68's deactivate loop
+ * (0x8c06eda0-0x8c06edce) walks every room's whole member list and stores 0
+ * unconditionally; only the activate loop (0x8c06ee46-0x8c06ee72) gates on the
+ * per-member "out of play" field, skipping any member whose field is non-zero.
+ * This function used to apply the gate in both directions, which kept enemies
+ * assigned with start_dormant == 0 alive across a room transition that the DC
+ * switches off for good (23 of 212 API[566] sites in 13 scripts). */
 static void asb_room_set_enemies_active(AsbRoom *room, int active)
 {
     for (int i = 0; i < room->enemy_count; i++) {
-        if (!room->enemy_dormant[i]) continue;   /* not room-managed, leave alone */
+        if (active && !room->enemy_dormant[i]) continue;   /* out of play: never re-activated */
         GameObject *obj = asb_resolve_obj(room->enemy_slot[i]);
         if (obj) obj->render_mode = active ? 0 : 2;
     }
@@ -14408,7 +14427,8 @@ static void asb_room_set_enemies_active(AsbRoom *room, int active)
  * trigger-point detector below (asb_room_check_triggers) can transition
  * rooms exactly the same way a scripted enter_room() call does. Mirrors
  * FUN_8c06ed68: no-op if target is already current, deactivate every
- * dormant-marked enemy everywhere, then activate only the target room's.
+ * room-assigned enemy everywhere, then activate only the target room's
+ * members that are still in play (see asb_room_set_enemies_active).
  * Unlike API[567], this has no -1 special case -- callers pass a real
  * room_id or don't call it at all. */
 static void asb_room_enter(int room_id)
@@ -14562,9 +14582,28 @@ static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_ro
      * the third argument is "start dormant"; appends the enemy to the
      * room's own list at `room+0x450` with the count at `room+0x44c`; and
      * finally force-sets `enemy[0x1317] = 1` when condition-flag bank 0xbe
-     * is set for that room (the confirmed "room manually disabled" bank,
-     * see API[568]). Argument order, roles and the dormant polarity all
-     * match what this handler already did. */
+     * is set for that room.
+     *
+     * Corrected 2026-08-12 (todo.md (177)) on two points:
+     *
+     *  - `enemy[0x1317]` is not a separate "dormant marker": 0x1317 * 4 ==
+     *    0x4c5c, i.e. it IS `enemy+0x4c5c`, the field the room-clear check
+     *    (FUN_8c06f084) counts and that FUN_8c0e66c4 sets to 1 when a member
+     *    is removed. One field, one meaning: **"this member is out of play"**.
+     *    So `start_dormant == 0` does not mean "unmanaged", it means "assign
+     *    it already spent".
+     *  - bank 0xbe is not "room manually disabled" but **"room cleared"** --
+     *    set by FUN_8c06f020 and by the event-0x22 producer the moment the
+     *    last member goes down; bank 0xbf is the matching **"room armed"**
+     *    latch, an enable rather than a disable, set by enter_room
+     *    (FUN_8c06ef30) and API[572] (FUN_8c06e800), both only when 0xbe is
+     *    clear. Both live in the persistent flag store (FUN_8c070f98 /
+     *    FUN_8c07100c), so a cleared room stays cleared across a save.
+     *
+     * Not modelled here: the cleared latch itself. Nothing on this port ever
+     * sets a member "out of play" (no enemy AI record, so no +0x4c5c), so a
+     * cleared flag would have no producer and the assign-time force-set below
+     * would be dead code. Left out rather than faked. */
     int start_dormant = asb_pop_int(s);
     int enemy_handle  = asb_pop_int(s);
     int room_id       = asb_pop_int(s);
@@ -14580,10 +14619,11 @@ static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_ro
     r->enemy_slot[idx]    = enemy_handle;
     r->enemy_dormant[idx] = (start_dormant != 0);
 
-    if (start_dormant != 0) {
-        GameObject *obj = asb_resolve_obj(enemy_handle);
-        if (obj) obj->render_mode = (r == g_asb_current_room) ? 0 : 2;
-    }
+    /* The DC deactivates unconditionally here too and only switches the enemy
+     * back on when the room it was assigned to is already the current one --
+     * the start_dormant value plays no part in that decision. */
+    GameObject *obj = asb_resolve_obj(enemy_handle);
+    if (obj) obj->render_mode = (r == g_asb_current_room) ? 0 : 2;
 }
 
 static void api_567(asb_script_t *s)   /* [567] FUN_8c02a0b0  enter_room(room_id) — explicit scripted room transition */

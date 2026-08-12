@@ -14864,3 +14864,108 @@ Nullergebnis war in dieser Runde genau die Sorte Aussage, um die es geht.
   nachgebaut; `font2d.c`/`ui_text.c` hätten die Bausteine dafür.
 * Ungeprüft geblieben: ob Feld 0 der Gegnerliste noch einen vierten Schreiber über einen Zeiger hat
   (siehe oben).
+
+---
+
+## 2026-08-12 (177) — Zwei Korrekturen an (176), und die beiden Raum-Flaggenbänke sind benannt
+
+Ich wollte `0x21`/`0x22`/`0x23` benennen, die (176) als „gezählt, aber unbenannt" hinterließ. **Alle
+drei stehen namentlich in (117)** — samt der dortigen Selbstnotiz, dass `0x23` schon in (113) stand.
+
+### Korrektur 1: (176)s „Offen"-Liste war falsch
+
+Ich habe die leeren Zeilen in der `NAMES`-Tabelle meines *eigenen, an dem Tag geschriebenen*
+Werkzeugs für eine Projektlücke gelesen. Das ist die Lektion aus (176) selbst, einen Tag später, an
+einer Stelle, an der ich sie nicht vermutet habe: nicht die Doku gegen ein Werkzeug prüfen, sondern
+das Werkzeug gegen die Doku befüllen. `asb_event_catalog.py` trägt die drei Namen jetzt und einen
+Kommentar, der sagt, wo sie herkommen — eine leere Zeile heißt dort ab jetzt „keine todo-Zeile
+benennt es", nicht „niemand hat nachgesehen".
+
+Aus (117) übernommen und beim Nachlesen bestätigt: `0x21` = „ein noch lebender Gegner wurde
+getroffen" (`FUN_8c05b28c` aus dem Einschlagpfad `FUN_8c0d8410`), `0x22` = „der aktuelle Raum ist
+leergeräumt" (`FUN_8c06f084`), `0x23` = „der Spieler hat eine andere Kartenregion betreten"
+(`FUN_8c04ec14`, Begleitwirkung: `FUN_8c08cb60` markiert die Region über die `"Map%d"`-Suche als
+besucht — nur `*_AP_OUT`/`*_BA`-Level haben Handler, also die Außengebiete).
+
+**Ein Vorzeichenfehler in (117) korrigiert:** dort steht, `0x22` feuere, „sobald jedes Mitglied
+`+0x4c5c == 0` hat". Umgekehrt. `local_1c` zählt die Mitglieder mit `== 0`, und die Bedingung ist
+`local_1c == 0` — also **kein** Mitglied mehr mit `== 0`, alle `!= 0`.
+
+### Korrektur 2: die Gegnerliste ist doch kein Höchststand
+
+(176) schrieb „`DAT_8c14b0cc` ist ein Höchststand und sinkt nie" und listete als ungeprüft, ob Feld 0
+noch einen Schreiber über einen Zeiger hat. Einen Schritt weiter lag er: **`FUN_8c06ed68`**, die
+Raumaktivierung. Sie schreibt Feld 0 gleich massenhaft, in beide Richtungen.
+
+Damit ist `0x1c`s „praktisch unerreichbar" **zu stark formuliert**: ein Raumwechsel in einen Raum
+ohne spielbereite Mitglieder schaltet erst alle Raumgegner ab und aktiviert dann keinen — die Liste
+ist leer, und wenn der Riegel offen ist, feuert `0x1c`. Was von (176) bleibt: kein Skript hört zu,
+und `API[194]` ist tot. Was fällt: die Behauptung, die Bedingung könne nur über die Cutscene-Bahn
+eintreten.
+
+> **Merksatz: „ungeprüft" in einer Offen-Liste ist eine Schuld, nicht eine Fußnote.** Der fehlende
+> Schreiber lag einen Aufruf neben dem, was ich schon gelesen hatte. Eine Runde später gefunden, weil
+> ich aus einem anderen Grund in dieselbe Gegend kam — nicht, weil ich die Notiz abgearbeitet hätte.
+
+### Neu: `0xbe` und `0xbf` sind benannt
+
+Der Raumsystem-Kommentar in `asb_api.c` führte beide Bänke des Flaggenspeichers
+(`FUN_8c070f98`/`FUN_8c07100c`) als „Not traced" und riet auf „room manually disabled" plus „room
+already unlocked". Eine der beiden Vermutungen hatte die Polarität verkehrt. Fünf Fundstellen ergeben
+ein widerspruchsfreies Bild:
+
+| Bank | Bedeutung | Setzer | Wirkung |
+|---|---|---|---|
+| `0xbf` | **Raum bewaffnet** (ein *Enable*, kein Disable) | `FUN_8c06ef30`/`enter_room`, `API[572]`/`FUN_8c06e800` — beide nur, wenn `0xbe` frei ist | `FUN_8c06ed68` aktiviert einen Raum ohne diese Flagge nicht |
+| `0xbe` | **Raum leergeräumt** | `FUN_8c06f020`, und `FUN_8c06f084` genau in dem Moment, in dem es `0x22` funkt | sperrt Bewaffnen, sperrt Aktivieren, und markiert jeden *später* zugewiesenen Gegner sofort als verbraucht |
+
+Beide Bänke liegen im **persistenten** Speicher, den der VMU-Spielstand schreibt — ein leergeräumter
+Raum bleibt über Speichern/Laden leergeräumt. Ergänzt [[project_vmu_save_investigation]].
+
+### Und `enemy+0x1317` war nie ein eigenes Feld
+
+`0x1317 * 4 == `**`0x4c5c`** — nicht zu verwechseln mit dem Alarmfeld `0x4c8c` (Wortindex `0x1323`),
+das 48 Bytes weiter liegt. Es ist dasselbe Feld, das die Leergeräumt-Prüfung zählt
+und das `FUN_8c0e66c4` auf 1 setzt, wenn ein Mitglied abgeräumt wird. Ein Feld, eine Bedeutung:
+**„dieses Mitglied ist aus dem Spiel"**. `assign_enemy_to_room(raum, gegner, start_dormant)` schreibt
+`(start_dormant == 0)` hinein — `start_dormant == 0` heißt also nicht „nicht vom Raumsystem
+verwaltet", sondern **„gleich als verbraucht eintragen"**.
+
+Der Port führte es als getrennten „dormant marker". Der Name im Code bleibt (`enemy_dormant[]`), der
+Kommentar sagt jetzt, was das Feld wirklich ist.
+
+### Im Port korrigiert: die Deaktivierung war zu eng
+
+`FUN_8c06ed68` hat **zwei** Schleifen, und nur die zweite prüft das Feld. Byte-weise nachgelesen:
+
+```
+0x8c06eda0-0x8c06edce   Deaktivieren: über ALLE Räume, ALLE Mitglieder,
+                        mov #0 / mov.l r2,@r3       -- kein Test
+0x8c06ee46-0x8c06ee72   Aktivieren:   mov.w 0x4c5c / tst / bf
+                        -- überspringt jedes Mitglied mit != 0
+```
+
+`asb_room_set_enemies_active()` legte den Filter in beide Richtungen. Folge auf diesem Port: ein mit
+`start_dormant == 0` zugewiesener Gegner überlebte einen Raumwechsel, den der DC endgültig abschaltet.
+**23 von 212 `API[566]`-Stellen in 13 Skripten** übergeben `0`, das trifft also eine echte, wenn
+auch kleine Population. Gefixt; dazu übernimmt `api_566` jetzt auch das unbedingte Abschalten bei der
+Zuweisung (der DC schaltet dort immer ab und nur dann wieder ein, wenn der Raum schon der aktuelle
+ist — `start_dormant` spielt bei *dieser* Entscheidung gar keine Rolle).
+
+**Nicht nachgebaut**: der Leergeräumt-Riegel selbst. Auf diesem Port setzt nichts ein Mitglied „aus
+dem Spiel" (kein Gegner-KI-Datensatz, also kein `+0x4c5c`), ein `cleared`-Flag hätte keinen Erzeuger
+und die Zuweisungsregel wäre toter Code. Weggelassen statt vorgetäuscht.
+
+Build sauber. Headless geprüft (`--gamepad 0 --discs 1`, `--ahf-index 13` und `35`/`LICENCE_A03`, das
+Level mit `start_dormant == 0`): je ein `enter_room`, keine Fehler, kein Stack-Underflow.
+`headhunter.cfg` gesichert und zurückgespielt.
+
+### Offen
+
+* Der Eventkatalog ist damit vollständig **und** vollständig benannt. `0x21` hat genau einen Handler
+  (`S01_04_MOVIE`), `0x04`/`0x19`/`0x1c` haben keinen.
+* Ob Feld 0 der Gegnerliste noch einen **fünften** Schreiber hat, ist weiter offen — diesmal mit der
+  Erfahrung, dass die bisherigen vier alle in Funktionen lagen, die ich aus anderen Gründen
+  aufgemacht habe, nicht in einem gezielten Scan.
+* `FUN_8c06f068(a, b)` (`mark_cleared(b); arm(a)`) hat keinen gefundenen Aufrufer — vermutlich ein
+  `API`-Rumpf, den Ghidra nicht als Funktion kennt.

@@ -16793,3 +16793,101 @@ Segmentenden. Drei bewusste Abweichungen des Ports stehen jetzt in `src/act_load
 * Der Rest der Kette-A-Rechnung, `FUN_8c097ffc`s ~600 Zeilen (`FUN_8c042304` ist dagegen weit gelesen).
 * Was `FUN_8c07a23c`s Geometriequelle `_DAT_8c2402dc` eigentlich ist — nur Modus 3 fragt sie ab.
 * Der Port kennt weder Modus, noch Kategoriemaske, noch Ausschlussfeld.
+
+## 2026-08-12 (195) — BSPT ist der Raumindex des Levels; und eine Selbstkorrektur an (194)
+
+### Selbstkorrektur: (194)s Bit-15-Abschnitt war zur Hälfte schon bekannt
+
+(194) präsentierte „Modusbit 15 benennt sich selbst" als Fund. `todo.md` Zeile 1031 (2026-07) hielt
+bereits fest, `FUN_8c1166ac` sei „nearly identical to `FUN_8c11658c` except it supports a
+null-terminated exclusion list (`filter_object+0x20`)", und [[project_act_surface_mask]] notierte, Bit 15
+„wählt `FUN_8c1166ac` statt `FUN_8c11658c`". Neu waren nur drei Dinge, und die stehen jetzt richtig
+eingeordnet da:
+
+* `FUN_8c11658c` schließt **auch** aus, nur eben ein einzelnes Objekt am **gleichen** Feld `+0x20`. Bit 15
+  fügt also kein Ausschlussmerkmal hinzu, es schaltet **eins gegen Liste** — das ist erst die Aussage,
+  die dem Bit einen Namen gibt.
+* `+0x20` ist **auch Ausgabe**: `FUN_8c01e0c4` liest es nach dem Aufruf als getroffenes Objekt zurück.
+* Daraus die Falle: die Ausgabe überschreibt die Eingabe.
+
+> **Merksatz: „ich habe die Doku geprüft" muss heißen, dass ich nach den Wörtern des BEFUNDS gesucht
+> habe, nicht nach den Funktionsnamen.** Ich hatte `docs/formats.md` und `AGENTS.md` nach
+> `FUN_8c1166ac` gegriffen — und die Trefferzeile dort (die Maskenschnittmengen-Liste) sagte nichts über
+> Ausschlusslisten. Der Beleg lag in `todo.md`, das ich bei der Prüfung gar nicht durchsucht hatte, weil
+> es „das Journal" ist. Ein Journal, das eine Zeile mit `| ℹ️ |` und 700 Wörtern hat, ist trotzdem eine
+> Wissensquelle. Gegenprobe kostet einen `grep -n "exclusion" todo.md`.
+
+Die restlichen Befunde aus (194) — Rahmenlayout, die Retraktion der Division, `FUN_8c0470da` als
+zweiter Verteiler, `FUN_8c123e20` als Blockkopie — sind davon unberührt.
+
+Ebenfalls falsch in (194)s Offen-Liste: `_DAT_8c2402dc` ist **nicht** unbekannt, es ist der
+**GBSP**-Baum (`FUN_8c0bc3c0`/`FUN_8c0bc294`), also die dritte Geometriequelle, die nur Modus 3 abfragt.
+
+### Was `FUN_8c11658c`s Broadphase wirklich abfragt
+
+Zeile 1031 nannte `FUN_8c11658c` „the new BSPT/GBSP query engine". Halb richtig, und die Hälfte ist
+wichtig: **BSPT ist beteiligt, GBSP nicht.** `FUN_8c1162e8(DAT_8c152510, start, end)` ist ein
+rekursiver Baumlauf über den **`BSPT`**-Baum; GBSP hängt an einer ganz anderen Stelle (Modus 3,
+`FUN_8c07a23c`). Die beiden in einen Namen zu ziehen verdeckt, dass es **drei** Geometriequellen sind.
+
+### Die 5 u32 von BSPT — die Doku sagte „not fully decoded"
+
+`docs/formats.md` und `AGENTS.md` führten `BSPT` beide als „`u16 plane_count` then `plane_count × 22`
+bytes (5×`u32` + `u16` on disk). Exact field meaning of the 5 `u32`s (normal? distance? child refs?) not
+fully decoded." Aus `FUN_8c0bc1ac` plus den Opcodes von `FUN_8c1162e8`:
+
+```
++0x00 float  Ebene n.x        \
++0x04 float        n.y         |  die ersten 4 der 5 u32
++0x08 float        n.z         |
++0x0c float  Ebene D          /
++0x10 uint16 Kind A            }  das 5. u32 -- 0 = kein Kind
++0x12 uint16 Kind B            }
++0x14 (Platte: uint16 Regionsindex) -> Zeiger DAT_8c152514 + index*0x24
+```
+
+Alle drei Kandidaten der Doku-Frage waren richtig — „normal? distance? child refs?" ist zusammen die
+Antwort. Und der letzte On-Disk-`u16` ist der Grund für 22 gegen 24 Bytes.
+
+Klassifikation byteweise geprüft (`0x8c116336`–`0x8c116398`), identisches Idiom wie die `.ACT`-Läufe:
+`d = n·p + D` für beide Segmentenden, `side`-Bits 1/2, `side == 3` → nur Kind A, `side == 0` → nur
+Kind B, sonst an der Ebene klippen (eine `fdiv`). Schrittweite `0x18` steht als
+`shll; add; shll2; shll` = `idx*3*8` im Code. **`childA == 0 || childB == 0` ist der Blatttest.**
+
+### BSPT ist ein Raumindex mit ZWEI Verbrauchern
+
+Die Regionen (`DAT_8c152514`, Stride `0x24`, angelegt vom **`BSPG`**-Handler `FUN_8c0bbaa0`):
+
+```
++0x02 uint16  Lichtanzahl
++0x08 ptr     -> (Anzahl+1) Lichtzeiger      <- BSPX fuellt das
++0x14 ptr     -> Kopf einer {Objekt, next}-Liste der GameObjects in dieser Region
+```
+
+* `+0x08` ist die **Lichtverknüpfung**, die `BSPX` (`FUN_8c0bc0f8`) schon 2026-07 als „per-BSP-region
+  which-Lights-affect-this-area index list" beschrieben hatte — jetzt mit der Region als konkretem Ort.
+* `+0x14` ist die **Kollisions-Broadphase**. `FUN_8c1162e8` hängt an jedem Blatt jedes gelistete Objekt
+  an das Kandidatenfeld `DAT_8c2e3518` (Anzahl `DAT_8c15251c`), wenn
+  `obj[0] == 3 && obj[3] != 0 && *(s16*)(*(int*)(obj+4) + 0x30) != 0`, und setzt `obj[0x1e9] = 1`, damit
+  ein Objekt über mehrere Regionen nur einmal gesammelt wird. Genau dieses Feld ist die Eingabe der
+  Dynamikphase aus (194).
+
+> **Merksatz: dass zwei Systeme dieselbe Datenstruktur benutzen, ist eine Aussage über die
+> Datenstruktur — nicht über eines der beiden Systeme.** BSPT stand hier seit Juni als
+> „Kollisionsformat" in der Doku und BSPX seit Juli als „Lichtverknüpfung", zwei Abschnitte
+> auseinander. Es ist **ein** Index; wer ihn im Port nur für Kollision baut, verliert die Beleuchtung
+> mit und merkt es nicht, weil beide Notizen für sich stimmen.
+
+**Level ohne `BSPT` bekommen einen Ersatz, keine Abschaltung**: `FUN_8c115eba` (aus `FUN_8c095274`, dem
+Spieleinstiegs-Verteiler) legt einen Knoten mit beiden Kindern `0` und eine Region mit allen Lichtern an,
+deren erstes Byte `0` ist — ein einziges Blatt über die ganze Welt. `FUN_8c115658` (aus `FUN_8c0bc854`)
+ist der zugehörige Reset.
+
+### Offen
+
+* Regionsfelder `+0x00`, `+0x04`, `+0x06`, `+0x18`, `+0x1c` — im Ersatzpfad genullt, Bedeutung offen.
+* **Wer** Objekte in `region+0x14` einhängt und aushängt, also der Schreiber der Verkettung. Weder
+  `FUN_8c0bbaa0` noch `FUN_8c115eba` tun das; es muss ein Bewegungs-/Registrierpfad sein. **Nicht
+  gesucht** — ohne ihn ist die Broadphase im Port nicht nachbaubar.
+* `obj[0] == 3`: der Typbyte-Wert, den die Broadphase verlangt. Nicht gegen die Objekttabelle geprüft.
+* `FUN_8c097ffc`s ~600 Zeilen (Kette A) weiterhin ungelesen.

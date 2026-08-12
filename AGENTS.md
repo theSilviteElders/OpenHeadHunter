@@ -213,6 +213,46 @@ The ROM's own "already loaded, skip it" branch confirms the trailer independentl
 bytes. **Verified byte-exact on 786 of 786 blocks in 342 real `.AOB`/`.ASW` files** — every block
 lands on a valid tag, no sequence index is ever out of range, and the trailing u16 is 0 every time.
 
+### The resource cache's lifetime layer (2026-08-12, `todo.md` (187))
+
+`TEXT`/`TEXA` above are the *registration* side. What happens to a resource afterwards:
+
+`0x8c238928` is a `{count, capacity, data}` pointer list (created by the boot init with capacity
+**`0x400`**, cleared per level by `FUN_8c04cdc0`; `FUN_8c0ece44`/`FUN_8c0ece98` are its create/append,
+and append does **not** bounds-check). Its elements are 0x24-byte **group** records — `+0` category
+mask (`1` = `TEXT`, `2`/`4`/`8` = the three `TEXA` variants), `+4` name, `+8` `u8` child count, `+0xc`
+child pointer array, `+0x20` `u8` index of the **source archive** in the 0x40-stride name table at
+`0x8c2dfb50`. Children are **resource** records: `+0x11` `u8` refcount, `+0x14` the loaded Kamui
+texture object (0 = not resident), `+0x1c` name, `+0x20` the prefix it was loaded with.
+
+Group and resource are deliberately separate: `FUN_8c0c073c` (`TEXT`) calls
+`FUN_8c0ed062(6, name)` first, so a plain texture reuses a resource already resident as part of an
+animation — new group, `refcount++`, no second load. Names are **upper-cased on entry** by
+`FUN_8c011fec`, on top of `FUN_8c0dd3a4`'s case-insensitive compare when searching.
+
+```
+FUN_8c0ed314(i)       release one group: each child refcount--, free at 0
+FUN_8c0ed0fc(nbytes)  evict from the top until nbytes are free; DAT_8c151e80 is the watermark
+FUN_8c0ed1d0()        restore from the watermark up: mount each group's own source archive,
+                      re-upload every child whose refcount is 0 via FUN_8c092318 (the FileQueue's
+                      texture-DMA consumer, called SYNCHRONOUSLY here), refcount++, then re-mount
+                      whatever archive was mounted before, watermark = -1
+```
+
+Hooks installed at startup into `0x8c1899d0`–`0x8c189a68`: `_DAT_8c189a34` = the free path
+(`0x8c090ad2` → `0x8c15ad60(res+0x14)` → `0x8c167680`/`0x8c167820`), `_DAT_8c189a68` = the free-memory
+query (`0x8c090af4` → `0x8c15adc0(&a,&b)`, returns `b`).
+
+`FUN_8c0ed0fc`/`FUN_8c0ed1d0` have exactly one caller each: the `.4XM` player `FUN_8c09e904`, which
+brackets the video with `FUN_8c09baec` / `FUN_8c0ed0fc(0x200000)` … `FUN_8c0ed1d0()` /
+`FUN_8c09bbfc` — i.e. it frees **2 MB** on an 8 MB machine and rebuilds the cache tail afterwards.
+
+**Not ported, deliberately**: this port loads synchronously and has no memory pressure. One related
+check was worth making, though: `sdk/impl/kamui2.c`'s texture cache keys on the archive entry path and
+is never invalidated on archive switch. Measured over every `.PVR` in `assets/` — 6228 distinct
+archive-relative paths, 1562 of them present in more than one archive, **0** with differing content —
+so that cache is safe by measurement, not by assumption.
+
 **Rate**: `FUN_8c0eab7e`, the per-frame stepper in `FUN_8c04dc12`'s call list, sets a record's
 cursor to `global_frame_counter % seq_len` (counter `_DAT_8c14a218`, modulo `FUN_8c123c94`) — one
 sequence entry per rendered frame, looping. It also supports a finite play count at `record+0x12`

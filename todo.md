@@ -16125,3 +16125,113 @@ belegt statt angenommen.
   aus `FUN_8c0c098c`s Verzweigung und ist hier **nicht** aufgelöst.
 * `0x8c167680`/`0x8c167820` (die eigentlichen Kamui-Freigaben) und `0x8c15adc0`
   (Speicherabfrage) sind nicht benannt — sie tragen keine Assertion-Zeichenketten.
+
+---
+
+## 2026-08-12 (188) — Erreichbarkeit auf Byteebene: 75 tote Funktionen, ein geschlossenes ❌, und mein eigener Selbsttest hat mich erwischt
+
+Ziel war eine offene ❌-Zeile: das *floating banner*-System (`FUN_8c02f670`, „structure fully mapped,
+**trigger not located**"), mit dem selbst notierten nächsten Schritt „force-disassemble the address
+range". Die Antwort ist einfacher und stärker, als ein Disassemblerlauf sie geben könnte.
+
+### Die Frage ist byteweise entscheidbar
+
+Auf SH-4 gibt es genau zwei Wege zu einer Funktion: `bsr`/`bra` mit 12-Bit-Verschiebung, oder ihre
+32-Bit-Adresse in einem Literalpool. Ein 32-Bit-Konstante hat **nirgends sonst Platz** — kein
+SH-4-Befehl trägt sie inline. Also ist „kein `bsr` und kein Adresswort" ein *vollständiger*
+Unerreichbarkeitsbeweis für gewöhnlichen Code, keine Heuristik. Neues Werkzeug:
+`tools/find_dead_functions.py`.
+
+`FUN_8c02f670`: **kein** `bsr`, **kein** Adresswort irgendwo im Image, und die vorangehende Instruktion
+ist ein `rts` (also ein echter Funktionsanfang, keine von Ghidra durchgeschnittene Funktion).
+**Es gibt keinen Auslöser, weil die Funktion unerreichbar ist.** Die Zeile war nicht „noch nicht
+gefunden", sie war geschnittener Inhalt. 20 Bannerplätze, zwei `Vec3` je Slot, eine eigene
+Kapazitätsfehlermeldung — und nichts ruft es auf.
+
+### Der Selbsttest hat eine Verschlimmerung als solche erkannt
+
+Erste Fassung: „Adresse kommt als 4-ausgerichtetes Wort vor". Das ist unscharf — jedes Datenwort kann
+zufällig passen. Also verschärft auf „die Adresse steht in einem Poolwort, das ein
+`mov.l @(disp,PC),Rn` **nachweislich liest**" (35 593 solche Poolwörter im Image). Klingt strikt besser.
+
+Der Kontrollsatz sagte sofort etwas anderes:
+
+```
+self-test: 4/5 control function(s) correctly seen as reachable
+  BROKEN: 0x8c021be0 (API[39], reached through the CALL_API table) reported dead
+```
+
+Und die Totenzahl sprang von 75 auf 698. **Ein Tabelleneintrag wird als `Basis + Index*4` geholt; kein
+Befehl nennt ihn.** Die Verschärfung hatte genau den Weg verloren, den diese Engine am häufigsten
+benutzt. Also drei Stufen, getrennt berichtet:
+
+| Stufe | Bedeutung |
+|---|---|
+| `bsr` | direkter Zweig — Beweis |
+| `pool` | Poolwort, das ein Befehl nachweislich liest — Fastbeweis, und man findet damit den `jsr` |
+| `word` | die Adresse kommt als 4-ausgerichtetes Wort vor — schwach, aber die **einzige** Spur, die ein Dispatch-Tabelleneintrag hinterlässt |
+
+Tot = keine der drei. **Dieser Befund ist stark; „erreichbar" allein über `word` ist es nicht** — die
+Asymmetrie steht im Werkzeug und in seiner Ausgabe.
+
+Dass die Stufen richtig geschnitten sind, zeigen die Daten selbst: die schwache Stufe umfasst **623**
+Funktionen, und **607** davon sind Einträge der `CALL_API`-Tabelle. Die schwache Stufe *ist* im
+Wesentlichen die Sprungtabelle, keine Ansammlung von Zufällen.
+
+> **Merksatz: ein Selbsttest, der nur auf falsch-negative prüft, merkt nicht, dass er überberichtet —
+> und einer, der nur auf falsch-positive prüft, merkt nicht, dass er unterberichtet.** Der Kontrollsatz
+> hier deckt bewusst alle drei Wege ab (ein `bsr`-Ziel, ein Tabelleneintrag, ein Hakenplatz). Ohne den
+> Tabelleneintrag darin hätte ich eine 9-fach schlechtere Fassung für einen Fortschritt gehalten.
+
+### 75 von 3981 sind unerreichbar (1,9 %) — zehn davon dokumentiert
+
+Alle 75 haben ein `rts` davor, also ist keiner ein Ghidra-Schnittartefakt. Zehn stehen in
+`todo.md`/`docs/formats.md`, und drei davon wussten es schon (`FUN_8c0320dc` „zero found callers",
+`FUN_8c0b8a64`, `FUN_8c0b8cd0` „zero callers anywhere"). Die anderen sieben sind neu:
+
+* **`FUN_8c02f670`** — das Banner-System. Zeile oben.
+* **`FUN_8c0eba8e`** — der **partielle TIFF-Lader**, 480 Zeilen, per eigener Fehlermeldungen belegt.
+  Unerreichbar: TIFF-Unterstützung ist geschnitten.
+* **`FUN_8c04e48a`** — die GD-ROM-Laufwerksstatus-Debugüberlagerung. Die Doku schreibt „draws exactly
+  3 lines … every time **it's called**" — jetzt belegbar: nie.
+* **`FUN_8c1174b4`** — die Doku sagt „`FUN_8c1173f0`/`FUN_8c1174b4` … the real VMU-LCD status-icon
+  display shown during save/load". `FUN_8c1173f0` ist erreichbar, **`FUN_8c1174b4` nicht.** Von dem
+  Paar kann nur eine Hälfte laufen; „shown during save/load" gilt so nicht.
+* **`FUN_8c040d62`** — als „matched pair" mit `FUN_8c040e18` dokumentiert (Hüllflächen-Auswertung).
+  `FUN_8c040e18` ist per `bsr` von `0x8c041712` erreichbar, `FUN_8c040d62` gar nicht. **Ein Paar, von
+  dem eine Hälfte tot ist, ist kein Paar.**
+* **`FUN_8c01e3fc`** — die BSP-Sichtlinienabfrage `FUN_8c045f7c` gilt als „confirmed via **two**
+  line-of-sight-shaped callers, `FUN_8c01e384`/`FUN_8c01e3fc`". `FUN_8c01e384` ist erreichbar,
+  `FUN_8c01e3fc` nicht. Die Bestimmung bleibt richtig, ihre Begründung schrumpft auf **einen** lebenden
+  Zeugen.
+* **`FUN_8c15dd66`** — eine kleine Tabellensuche in der SDK-Ecke, ohnehin unzugeordnet.
+
+### `FUN_8c0bdd40`: nichts Neues, aber ein Warnschild
+
+Der Scan meldete `FUN_8c0bdd40` als erreichbar, obwohl `pc_port/CLAUDE.md` schreibt, es sei „**dead
+code, never called**". Nachgesehen: zwei echte `jsr` bei `0x8c0b9d56` (im `.ABD`-Lader `FUN_8c0b9a24`)
+und `0x8c0c0366` (im Object-Composite-Lader `FUN_8c0bfd46`), beide Aufrufer selbst erreichbar. Der Port
+ruft sein `bspg_parse_subobj_stream()` ebenfalls auf — aus `abd_parse()`, und das läuft nachweislich:
+`[backdrop] … BACKDROP_FACTORYAREA.ABD -> 'Backdrop_FactoryArea' (2 BCOL, 1 sub-object(s))`.
+
+**Das ist kein neuer Fund.** `AGENTS.md` hat es am 2026-07-20 korrigiert, mit Überschrift („NOT dead
+code: it's the real Backdrop (`.ABD`) geometry parser") und mit genau den zwei Aufrufstellen, die ich
+hier unabhängig wiedergefunden habe. Wert dieser Runde an der Stelle: eine byteweise Bestätigung einer
+Textkorrektur — und der Hinweis darauf, **wo die falsche Fassung noch steht**.
+
+> **Eine zurückgezogene Behauptung überlebt in der Datei, die am zuverlässigsten gelesen wird.**
+> `pc_port/CLAUDE.md` ist im Arbeitsbereich ausdrücklich als „stale duplicate of AGENTS.md; ignore"
+> markiert — wird aber als Projektanweisung in **jede** Sitzung geladen, unaufgefordert und vor allem
+> anderen. Eine Korrektur in `AGENTS.md` schlägt sie im Zweifel nicht, weil sie erst gelesen wird, wenn
+> jemand danach sucht. Diese Datei trägt fremde unversionierte Änderungen, deshalb habe ich sie **nicht
+> angefasst**; die Zeile 93 zu berichtigen ist Sache des Eigentümers.
+
+### Offen
+
+* Die 65 nicht dokumentierten toten Funktionen habe ich **nicht** einzeln angesehen. Darunter können
+  weitere geschnittene Systeme stecken; die Liste steht im Werkzeug und ist billig zu erzeugen.
+* Die 16 Funktionen der schwachen Stufe **außerhalb** der `CALL_API`-Tabelle (`0x8c071340`,
+  `0x8c090262`, `0x8c0902ae`, `0x8c092726`, `0x8c0f0af4`, fünf im `0x8c127xxx`-Bereich, `0x8c15b9f8`,
+  vier im `0x8c16exxx`-Bereich, `0x8c17693c`) sind vermutlich Einträge anderer Sprungtabellen — die 21
+  bekannten Tag-Tabellen oder SDK-Vtables. Nicht nachgeprüft.
+* Der Scan läuft nur gegen cd1. cd2 ist außerhalb des Umfangs.

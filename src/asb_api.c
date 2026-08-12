@@ -1570,7 +1570,25 @@ static int asb_level_flag_bit_alt(int index) { return index; }
  * reason ASB_COND_RECORDS stays at 256 -- the ROM bounds-checks nothing, so
  * matching 64 exactly would only trade one wrong behaviour for another. An
  * out-of-range id reads 0 and drops the write rather than corrupting a
- * neighbour. */
+ * neighbour.
+ *
+ * Which ids are live (todo.md (179)/(180)):
+ *
+ *   0x01        a local state of S22_GS_AS (values 1 and 3)
+ *   0x04/05/06  ENGINE ONLY, no script touches them: the S52 bomb countdown,
+ *               parked across a level load. FUN_8c030c0e splits the live
+ *               record's 16-bit timer into id 4 (high byte) and id 5 (low
+ *               byte) plus a byte into id 6, then clears the record;
+ *               FUN_8c030ca0 reads all three back and re-shows the HUD. Both
+ *               run only while bank 0xbc bit 0 is set.
+ *   0x0c        the progression/unlock tier FUN_8c093048 reads; NEWGAME sets
+ *               it to -1
+ *   0x1d        which of the eight city iterations is current. LEILA_OFFICE_AS
+ *               routes the player back through an eight-way ladder on it:
+ *               0 S14_FA, 1 S21_FA, 2 S26_FA, 3 S31_FA, 4 S36_FA, 5 S47_FA,
+ *               6 S83_FA, 7 SXX_FA_NIGHT. The *_FA levels are one city in
+ *               eight states, which is why they all share entry coordinates.
+ */
 #define ASB_NUMBERED_FLAGS 4096
 #define ASB_NUMBERED_FLAGS_DC 64       /* from FUN_8c070f60's memset */
 static signed char g_asb_numbered_flags[ASB_NUMBERED_FLAGS];
@@ -3170,9 +3188,20 @@ static void api_058(asb_script_t *s)   /* [ 58] save_checkpoint_snapshot (tentat
 {
     /* DC: takes no VM operand — forwards the calling script's own pointer
      * into FUN_8c0dc9a8. Gated on a real bitfield-array flag check
-     * (`FUN_8c07100c(0xbc, 0)`, the same confirmed generic-bitfield-array
-     * getter used throughout this session — returns early if already
-     * set, avoiding a redundant snapshot), it then copies a large amount
+     * (`FUN_8c07100c(0xbc, 0)`): returns early when set.
+     *
+     * CORRECTED 2026-08-12 (todo.md (180)): that early return is not
+     * "avoiding a redundant snapshot". Bank 0xbc bit 0 is now named — it is
+     * the S52 bomb-countdown flag, set by S52_FA.ASB and cleared by
+     * S52_BOMB_SEWER_6.ASB, and every one of its 9 corpus sites is in that
+     * one chapter. So this is a deliberate ban: while a bomb is ticking,
+     * checkpointing is refused, because restoring a checkpoint would rewind
+     * the timer. Three more behaviours hang off the same flag — see the
+     * numbered-flag block for ids 4/5/6, which carry the live countdown
+     * across a level load, and the hardcoded "S52_FA" respawn branch in
+     * FUN_8c07330c.
+     *
+     * It then copies a large amount
      * of engine state into a dedicated save buffer: player position
      * (`_DAT_8c2e1ab0`/`b4`), camera-adjacent floats, and — via raw
      * `memcpy` — the *exact* `0x1840`-byte and `0x40`-byte buffers

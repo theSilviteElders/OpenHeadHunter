@@ -2882,17 +2882,18 @@ wrong, which is why the mistake survived: nothing misbehaved.
 
   The 6th on-disk `u16` is the region index; expanding it into a pointer is exactly why the record is 22 bytes on disk and 24 at runtime. **`childA == 0 || childB == 0` is the leaf test** — the tree is walked by `FUN_8c1162e8` with the same classification idiom the `.ACT` walkers use (`d = n·p + D` for both segment endpoints, `side` bits 1/2, `side == 3` → child A only, `side == 0` → child B only, straddle → clip at the plane and recurse both; verified from the opcodes at `0x8c116336`-`0x8c116398`, including `idx*0x18` as `shll; add; shll2; shll`).
 
-  Its **regions** (`DAT_8c152514`, stride `0x24`, allocated by the `BSPG` handler `FUN_8c0bbaa0`) are what makes this a spatial index, and they have **two independent consumers**:
+  The node's `+0x14` region pointer aims at the **cell** records the `BSPG` handler (`FUN_8c0bbaa0`) allocates — `DAT_8c152514`, stride `0x24`. Their field table is in `todo.md` (77) and is not repeated here; the two fields that matter for a query are:
 
   ```
-  +0x02 uint16  light count
-  +0x08 ptr     -> (count+1) Light pointers    <- BSPX fills this; "which Lights affect this region"
-  +0x14 ptr     -> head of a {object, next} linked list of the GameObjects currently in this region
+  +0x02 / +0x08   uint16 count / (count+1) entity pointers, last entry duplicated as a sentinel
+  +0x14           head of a {object, next} linked list — the cell's live collidables
   ```
 
-  `region+0x08` is the light-linking list already described under `BSPX` above. `region+0x14` is the **collision broad phase**: `FUN_8c1162e8` walks the tree along the query segment, and at every leaf appends each listed object to the candidate array at `DAT_8c2e3518` (count `DAT_8c15251c`) if `obj[0] == 3 && obj[3] != 0 && *(s16*)(*(int*)(obj+4) + 0x30) != 0`, marking `obj[0x1e9] = 1` so an object spanning several regions is collected once (the flag is cleared again as `FUN_8c11658c`/`FUN_8c1166ac` pop the array). That candidate array is precisely the input to the dynamic phase described under "The two query dispatchers" above.
+  Both `+0x08` and the separate static-light array at `+0x18`/`+0x1c` are filled from **the same** global entity-pointer array `_DAT_8c2d3030`, by index, from the file; they differ only in which indices the file lists and in the sentinel (`+0x08` has one, `+0x18` does not).
 
-  **Levels without a `BSPT` tag get a degenerate substitute**, not a disabled system: `FUN_8c115eba` (called from `FUN_8c095274`, the gameplay-entry dispatcher) allocates one node with both children `0` and one region holding every Light whose first byte is `0`, i.e. a single leaf covering the whole world. `FUN_8c115658` (from `FUN_8c0bc854`) is the corresponding reset.
+  `region+0x14` is the **collision broad phase**: `FUN_8c1162e8` walks the tree along the query segment, and at every leaf appends each listed object to the candidate array at `DAT_8c2e3518` (count `DAT_8c15251c`) if `obj[0] == 3 && obj[3] != 0 && *(s16*)(*(int*)(obj+4) + 0x30) != 0`, marking `obj[0x1e9] = 1` so an object spanning several cells is collected once (the flag is cleared again as `FUN_8c11658c`/`FUN_8c1166ac` pop the array). That candidate array is precisely the input to the dynamic phase described under "The two query dispatchers" above.
+
+  **Levels without a `BSPT` tag get a degenerate substitute**, not a disabled system: `FUN_8c115eba` (called from `FUN_8c095274`, the gameplay-entry dispatcher) allocates one node with both children `0` and one cell whose `+0x02`/`+0x08` pair lists every `_DAT_8c2d3030` entity whose type byte is `0` — a single leaf covering the whole world. `FUN_8c115658` (from `FUN_8c0bc854`) is the corresponding reset.
 - **`GBSP`** (`FUN_8c0bc3c0`+`FUN_8c0bc294`): a DFS-serialized BSP tree — `u16 node_count`, then depth-first: `u16` flag `0xFFFF`=internal node (3×`u32`+`u16 left`+`u16 right`), anything else=leaf (flag=polygon count, then that many `u16` refs into the `BSPG` polygon array), then a `u16 count2`+`count2×10`-byte tail (purpose undecoded). Byte-exact on `E1_ANGELA_INDOOR.ASW` (1700 nodes, lands exactly on `EOF_`).
 
 Implemented in `asw_loader.c`: `bspg_parse()`, `TAG_BSPT`/`TAG_GBSP` handlers, `render_bspg_geometry()`/`render_bspg_collision()`. Parsing and rendering are solved; collision *response* (character/world queries against the parsed tree) is a separate, later-solved system — see `AGENTS.md`'s BSP collision-query-engine writeup.

@@ -16891,3 +16891,79 @@ ist der zugehörige Reset.
   gesucht** — ohne ihn ist die Broadphase im Port nicht nachbaubar.
 * `obj[0] == 3`: der Typbyte-Wert, den die Broadphase verlangt. Nicht gegen die Objekttabelle geprüft.
 * `FUN_8c097ffc`s ~600 Zeilen (Kette A) weiterhin ungelesen.
+
+## 2026-08-12 (196) — Zwei eigene Felder verdreht, und eine echte Falschaussage in AGENTS.md
+
+Diese Runde ist überwiegend Korrektur. (195) ging in dieselbe Falle, die (195) selbst als Merksatz
+formuliert hatte — nur eine Ebene tiefer.
+
+### KORREKTUR an (195): die BSPT-Knotenform war nicht neu
+
+(195) verkaufte „die 5 u32 von BSPT decodiert" als Fund, weil `docs/formats.md` **und** `AGENTS.md`
+beide „not fully decoded" sagten. **`todo.md` (77) hatte es längst**, aus `FUN_8c012024`: „Nodes are
+`0x18` bytes at `DAT_8c152510`: four floats (plane), then `+0x10`/`+0x12` front/back child indices, then
+`+0x14`. Es loopt, während beide Kindindizes null sind == Blatt." Wort für Wort das, was (195) meldete.
+
+Was (195) tatsächlich geleistet hat, ist kleiner und soll so dastehen: **die kanonischen Spec-Dateien
+waren gegenüber dem Journal veraltet**, und der Eintrag hat sie nachgezogen plus die Klassifikation
+byteweise verifiziert. Das ist Pflege, kein Befund.
+
+> **Merksatz: „die Doku sagt, es ist unbekannt" ist kein Beleg dafür, dass es unbekannt ist.** Ich hatte
+> in (195) sogar den richtigen Merksatz aufgeschrieben („nach den Wörtern des Befunds suchen, nicht nach
+> Funktionsnamen") — und ihn dann auf den Bit-15-Abschnitt angewandt, nicht auf den Hauptbefund
+> derselben Runde. Ein Merksatz, der nur auf den Absatz wirkt, in dem er steht, hat nichts bewirkt.
+> Die Gegenprobe kostete `grep -n "0x152510" todo.md`.
+
+### KORREKTUR an (195): die Zellfelder waren verdreht
+
+(195) schrieb `+0x02`/`+0x08` = Lichtanzahl/Lichtfeld. **Falsch.** Aus `FUN_8c0bbaa0`s
+Allokationsschleife, Feld für Feld gelesen:
+
+```
++0x02 u16 Anzahl -> alloc (Anzahl+1)*4 nach +0x08, gefüllt mit _DAT_8c2d3030[idx],
+                    letzter Eintrag als Wächter DUPLIZIERT
++0x1c u16 Anzahl -> alloc  Anzahl*4    nach +0x18, gefüllt mit _DAT_8c2d3030[idx],
+                    KEIN Wächter
+```
+
+Also genau die Aufteilung, die (77) schon hatte: `+0x02`/`+0x08` sind **Objekte** (mit Wächter),
+`+0x18`/`+0x1c` die **statischen Lichter** — belegt dort zusätzlich durch die Fehlermeldung
+`ERROR : More then 32 statics lights in a cell.` Mein Gegenbeleg war die Annahme, `_DAT_8c2d3030` sei
+das Lichtfeld. Es ist ein **gemeinsames Zeigerfeld aller Weltentitäten**; das Typbyte bei `+0` trennt
+sie (`FUN_8c1162e8` will Typ `3`, `FUN_8c115eba` sammelt Typ `0`). Beide Zellfelder speisen sich aus
+derselben Quelle, sie unterscheiden sich nur in den Indizes, die die Datei nennt, und im Wächter.
+
+Folgefehler ebenfalls korrigiert: (195) beschrieb den Ersatzpfad `FUN_8c115eba` als „eine Region mit
+allen Lichtern". Er füllt `+0x02`/`+0x08`, also die **Objektliste**, mit allen Entitäten vom Typ `0`.
+
+> **Merksatz: zwei Felder desselben Datentyps aus derselben Quelle trennt nur der Aufrufer, nie der
+> Wert.** Beide Arrays sind `u32`-Zeiger aus `_DAT_8c2d3030`. Kein Blick auf Inhalt oder Schreibcode
+> konnte sie unterscheiden — nur die **Anzahl** der Verbraucher und der Wächter. Wo zwei Felder
+> strukturgleich sind, ist die Zuordnung eine Aussage über die Leser, und sie braucht einen Leser als
+> Beleg. (77) hatte einen (`FUN_8c0c7216` plus die 32er-Fehlermeldung), ich hatte keinen.
+
+### Echter Fund: `BSPX` schreibt NICHT pro Region
+
+`AGENTS.md` sagte seit Juli, `FUN_8c0bc0f8` (`BSPX`) kopiere Lichtzeiger „into a new **per-BSP-region**
+array" — „a classic light-linking/PVS optimization". Aus dem Rumpf: es schreibt nach
+`&DAT_8c2e34ec + 8`, ein **einzelnes globales** Record mit der Anzahl in `DAT_8c2e34ee`. Nirgends
+`DAT_8c152514 + idx*0x24`, und es gibt keine Schleife über Regionen — die einzige Schleife läuft über
+die Indizes **einer** Liste.
+
+Bemerkenswert ist die Form: `u16` Anzahl bei `+0x02`, `(Anzahl+1)`-Feld bei `+0x08`, letzter Eintrag
+dupliziert — **byte-identisch zum `+0x02`/`+0x08`-Paar einer `BSPG`-Zelle.** `DAT_8c2e34ec` liest sich
+damit als **globale Pseudo-Zelle** („die ganze Welt"), nicht als Lichtverknüpfungstabelle. Beides
+korrigiert in `AGENTS.md`.
+
+> **Merksatz: „per-X" ist eine Behauptung über eine Schleife.** Wer „per-Region" schreibt, behauptet
+> eine Iteration über Regionen. Die billigste Gegenprobe einer solchen Aussage ist, die Schleifen der
+> Funktion zu zählen — `FUN_8c0bc0f8` hat genau eine, und die läuft über etwas anderes.
+
+### Offen (unverändert aus (195), plus einer)
+
+* Wer Objekte in `cell+0x14` ein- und aushängt. `todo.md` (1038) nennt „the confirmed per-frame
+  `FUN_8c1156cc` insertion pass", aber (1079) belegt `FUN_8c1156cc` als **Kugel-gegen-Baum-Abfrage** —
+  die beiden Einträge widersprechen sich, und keiner von beiden ist hier nachgeprüft. Das bleibt offen,
+  jetzt mit benanntem Widerspruch statt mit einer Antwort, die es nicht ist.
+* Was `DAT_8c2e34ec` als globale Pseudo-Zelle im Spiel tut — wer sie liest, ist nicht gesucht.
+* `FUN_8c097ffc`s ~600 Zeilen (Kette A).

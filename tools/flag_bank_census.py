@@ -175,8 +175,85 @@ def script_census(assets):
     return banks, wide, tot, unres, maxbit
 
 
+def bank_detail(assets, bank):
+    """Per-bit setter/tester map for one bank.
+
+    This is what actually names a script-only bank: no ROM code mentions
+    0x60/0x70/0x83/0x85/0x86, so the only evidence is which script owns which
+    bit. The ownership pattern is the finding -- see todo.md (179).
+    """
+    from asb_stack_sim import api_stack_effects, simulate, UNKNOWN
+    eff, _suspect = api_stack_effects()
+    sets = collections.defaultdict(list)
+    tests = collections.defaultdict(list)
+    for dirpath, _dirs, names in os.walk(assets):
+        for name in sorted(names):
+            if not name.lower().endswith('.asb'):
+                continue
+            with open(os.path.join(dirpath, name), 'rb') as fh:
+                script = ASBScript(fh.read(), name)
+            if not script.ok:
+                continue
+            for _i, v in simulate(script, eff, 272):
+                if len(v) == 3 and UNKNOWN not in v and v[0] == bank:
+                    sets[v[1]].append((name, v[2]))
+            for _i, v in simulate(script, eff, 273):
+                if len(v) == 2 and UNKNOWN not in v and v[0] == bank:
+                    tests[v[1]].append(name)
+    print('bank 0x%02x -- %s' % (bank, BANK_NAMES.get(bank, '?')))
+    print('%-6s %-5s %-6s %-38s %s'
+          % ('bit', 'sets', 'tests', 'set by', 'values'))
+    for bit in sorted(set(sets) | set(tests)):
+        st, te = sets.get(bit, []), tests.get(bit, [])
+        owners = sorted({n for n, _v in st})
+        vals = sorted({v for _n, v in st})
+        print('  0x%02x %5d %6d %-38s %s'
+              % (bit, len(st), len(te), ', '.join(owners[:2])[:38], vals or ''))
+    print('%d bit(s) in use' % len(set(sets) | set(tests)))
+
+
+def numbered_flags(assets):
+    """The separate byte table at 0x8c237198 (64 bytes, FUN_8c070f60)."""
+    from asb_stack_sim import api_stack_effects, simulate, UNKNOWN
+    eff, _suspect = api_stack_effects()
+    writes = collections.defaultdict(list)
+    reads = collections.Counter()
+    for dirpath, _dirs, names in os.walk(assets):
+        for name in sorted(names):
+            if not name.lower().endswith('.asb'):
+                continue
+            with open(os.path.join(dirpath, name), 'rb') as fh:
+                script = ASBScript(fh.read(), name)
+            if not script.ok:
+                continue
+            for _i, v in simulate(script, eff, 275):
+                if len(v) == 2 and UNKNOWN not in v:
+                    writes[v[0]].append((name, v[1]))
+            for _i, v in simulate(script, eff, 274):
+                if v and v[0] is not UNKNOWN:
+                    reads[v[0]] += 1
+    print('numbered byte table at 0x8c237198, 64 entries')
+    for fid in sorted(set(writes) | set(reads)):
+        print('  id 0x%02x  %d write(s), %d read(s)'
+              % (fid, len(writes.get(fid, [])), reads.get(fid, 0)))
+        for name, val in sorted(writes.get(fid, []), key=lambda t: (t[1], t[0])):
+            sval = val if val < 0x80000000 else val - 0x100000000
+            print('      = %-4d  %s' % (sval, name))
+
+
 def main():
-    assets = sys.argv[1] if len(sys.argv) > 1 else 'assets'
+    args = sys.argv[1:]
+    if '--bank' in args:
+        i = args.index('--bank')
+        bank = int(args[i + 1], 0)
+        del args[i:i + 2]
+        bank_detail(args[0] if args else 'assets', bank)
+        return
+    if '--numbered' in args:
+        args.remove('--numbered')
+        numbered_flags(args[0] if args else 'assets')
+        return
+    assets = args[0] if args else 'assets'
     rom, nonconst = rom_census()
     scr, wide, tot, unres, maxbit = script_census(assets)
 

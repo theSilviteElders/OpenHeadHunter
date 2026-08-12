@@ -1601,11 +1601,30 @@ static uint32_t asb_flag_bit_mask(int bit)
  * asb_ambience_zone_dispatch_events near the end of this file. */
 static int g_asb_zone_transition = 0;
 
-void asb_flags_reset(void)
+/* FUN_8c070f60 -- the real reset, and the only thing in the ROM that clears
+ * either flag space. It has exactly two callers: FUN_8c04c00c (boot-time engine
+ * init) and API[271], whose sole corpus caller is NEWGAME.ASB. So these flags
+ * are cleared at boot and on New Game, never on a level change. Both static
+ * arrays are already zero at program start, which covers the boot case. */
+void asb_flags_reset_all(void)
 {
-    memset(g_asb_flags, 0, sizeof(g_asb_flags));
     memset(g_asb_cond_flags, 0, sizeof(g_asb_cond_flags));
     memset(g_asb_numbered_flags, 0, sizeof(g_asb_numbered_flags));
+    g_asb_zone_transition = 0;
+}
+
+/* Called from game_main.c's level_reload_scripts, i.e. once per level load.
+ * CORRECTED 2026-08-12 (todo.md (179)): it used to clear all three flag spaces
+ * here, which threw away the entire progression state on every level change --
+ * the flags exist precisely to survive one. Numbered flag 0x1d, for one,
+ * carries which of the eight city iterations is current, and LEILA_OFFICE_AS
+ * routes the player back through an eight-way ladder on it; wiped per level,
+ * that ladder always took branch 0 and sent the player to S14_FA forever.
+ *
+ * What legitimately is per-level is the zone-transition id (DAT_8c14a160, a
+ * zone id the ambience dispatcher rewrites every frame anyway). */
+void asb_flags_reset(void)
+{
     g_asb_zone_transition = 0;
 }
 
@@ -8251,20 +8270,25 @@ static void api_270(asb_script_t *s)   /* [270] FUN_8c025eec  register_flag_gate
     asb_pop_int(s);
 }
 
-static void api_271(asb_script_t *s)   /* [271] FUN_8c026154  reset_large_data_buffer (tentative, low confidence) */
+static void api_271(asb_script_t *s)   /* [271] FUN_8c026154  reset_all_flags() */
 {
     /* DC: takes no VM operand at all — forwards the calling script's own
-     * pointer into FUN_8c070f60, now traced: zeroes 2 large fixed-size
-     * buffers (`0x8c235958`, 0x1840=6208 bytes; `0x8c237198`, 0x40
-     * bytes) and sets a "ready" flag (`DAT_8c14b424 = 1`). Neither
-     * buffer's contents/consumer were identified this pass — flagged
-     * low confidence. Sole real corpus caller `NEWGAME.ASB` (the
-     * confirmed starting-inventory script) is consistent with a one-
-     * time "clear this large table before populating it" init call.
-     * Ground-truthed via FUN_8c026154/FUN_8c070f60. Correct empty shape
-     * already (nothing to pop/push); the target buffers aren't modeled
-     * on this port. */
+     * pointer into FUN_8c070f60, which zeroes 2 large fixed-size buffers
+     * (`0x8c235958`, 0x1840=6208 bytes; `0x8c237198`, 0x40 bytes) and sets
+     * a "ready" flag (`DAT_8c14b424 = 1`).
+     *
+     * IDENTIFIED 2026-08-12 (todo.md (179)) — the "tentative, low confidence /
+     * neither buffer's contents were identified" label is retired. Those two
+     * buffers are the condition-flag banks and the numbered-byte table, i.e.
+     * both of the flag spaces documented at g_asb_cond_flags. The sizes were
+     * already right here; what was missing was that they name the array.
+     *
+     * That makes this the game's **New Game** reset: FUN_8c070f60's only other
+     * caller is the boot-time engine init FUN_8c04c00c, and API[271]'s only
+     * corpus caller is NEWGAME.ASB. Nothing in the ROM clears these flags per
+     * level -- see asb_flags_reset. Now implemented rather than a no-op. */
     (void)s;
+    asb_flags_reset_all();
 }
 
 /* API[272]/[273] are set_condition_flag/test_condition_flag on the SAME array

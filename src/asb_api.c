@@ -3567,22 +3567,32 @@ static void api_080(asb_script_t *s)   /* [ 80] FUN_8c022510  float_transform_0x
     asb_push_float(s, 0.0f);
 }
 
-static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540  pathfind_object_to_node */
+static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540  trigger_animation_transition(object, target_clip) */
 {
-    /* DC: pops (node_id, object_ref), calls FUN_8c0204e8(object_ref,
-     * node_id) directly -- the confirmed AGD PATH runtime pathfinder
-     * (see todo.md's "Enemy AI navigation" row, Follow-up 9/10: an
-     * incremental per-object walk toward a target node in the loaded
-     * PATH graph). A second, real script-facing entry point into the
-     * same system already known via API[515]/FUN_8c0c98f4, which wraps
-     * this identical call with an extra positional sound cue. 23 real
-     * corpus call sites across 8+ scripts (FactoryArea prop/vehicle
-     * scripts S14_FA/S21_FA/S26_FA/S31_FA/S36_FA, ActionPoint scripts
-     * S36_AP_OUT, and ambient _AS scripts LEILA_OFFICE_AS/S22_GS_AS) --
-     * a genuinely used, moderately common call, not a rare edge case.
-     * No AGD PATH runtime pathfinder exists on this port (only the
-     * standalone on-disk parser, src/agd_loader.c), so pop the 2 values
-     * to keep the stack balanced. Ground-truthed via FUN_8c022540. */
+    /* DC: pops (target_clip, object_ref), calls FUN_8c0204e8(object_ref,
+     * target_clip) directly.
+     *
+     * RELABELLED 2026-08-12 (todo.md (181)). This was "pathfind_object_to_node"
+     * over "the confirmed AGD PATH runtime pathfinder", and so was API[515].
+     * Both were wrong, and the file already contained the right answer twelve
+     * hundred lines away: api_174 calls the very same FUN_8c0204e8 "the
+     * animation blend-graph transition helper", which is what it is.
+     *
+     * FUN_8c0204e8 walks `**(int**)(obj_type_desc + 0x44)` at a 16-byte stride.
+     * That is the `.AAD` manifest's `STAT` array -- see api_082 one entry below,
+     * the .AAD loader, whose STAT case allocates `count << 4` and fills exactly
+     * these fields (flags u16 at +0, count/pointer pairs at +4/+8 and +6/+0xc).
+     * STAT is a per-clip adjacency graph, so a "node" is an animation clip and
+     * the walk finds a transition route between clips. It has nothing to do
+     * with the AGD `PATH` waypoint graph, whose runtime records are 24 bytes
+     * with a single link list and which is consumed by API[173] instead.
+     *
+     * 23 real corpus call sites across 8+ scripts (S14_FA/S21_FA/S26_FA/S31_FA/
+     * S36_FA, S36_AP_OUT, LEILA_OFFICE_AS/S22_GS_AS) -- consistent with prop
+     * and vehicle animation, which is how those sites read.
+     *
+     * This port's obj->anim/anim_clip model has no blend graph, so pop the 2
+     * values to keep the stack balanced. Ground-truthed via FUN_8c022540. */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -5783,9 +5793,20 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
      * (param_10, values 0-6) selects one of 7 behavior/AI classes, each
      * wiring up a distinct update/render function pair -- plausibly
      * the named enemy types (Sewer_Rat, Spider, PUBERTBIKER, etc.).
-     * Also resolves a named patrol path and sets up weapon-effect
-     * particles. See todo.md's "Enemy AI navigation"/"API[173] is the
-     * real spawn_enemy" rows for the full writeup. No enemy-roster
+     * Two of the 9 arguments are **patrol-path names**, and this is the
+     * AGD `PATH` waypoint graph's real gameplay consumer (todo.md (181) --
+     * the docs used to say it had none). FUN_8c0571f4 resolves each name in
+     * the registry at DAT_8c24fa04 that FUN_8c0c25a8 (the AGD PATH loader)
+     * fills, hard-erroring with "Pathname not found: '%s'" on a miss; the
+     * first name also gets its first node resolved immediately
+     * (FUN_8c0a1ce4) into enemy+0x24/+0x28, the second is optional
+     * (strlen-checked) and lands at enemy+0x3c. Real corpus names make the
+     * split obvious: Path_Patrol_01..06 and Patrol_Path_06 for the first,
+     * Path_Search_01..06 / Path_Search / Path_Alert / Path_Gladiator for
+     * the second -- a patrol route plus a search/alert route per enemy.
+     *
+     * Also sets up weapon-effect particles. See todo.md's "Enemy AI
+     * navigation"/"API[173] is the real spawn_enemy" rows. No enemy-roster
      * system exists on this port, so pop the 9 values and push a null
      * handle (already the correct shape -- label-only fix). Ground-
      * truthed via FUN_8c0240c4/FUN_8c0571f4. */
@@ -13633,30 +13654,26 @@ static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
     asb_pop_int(s);
 }
 
-static void api_515(asb_script_t *s)   /* [515] FUN_8c029468  play_cue_and_pathfind_to_node1 */
+static void api_515(asb_script_t *s)   /* [515] FUN_8c029468  play_cue_and_transition_animation(object) */
 {
-    /* DC: pops 1 int (an object ref), forwards to FUN_8c0c98f4 (address-
-     * adjacent to the bike vehicle control cluster, see API[516]-[519]
-     * below, but NOT bike-specific -- traced 2026-07-17: it fetches the
-     * object's live position, plays a positional cue sound/effect there,
-     * then calls FUN_8c0204e8(object, 1) -- the confirmed real graph-
-     * traversal/pathfinder over the already-documented AGD `PATH`
-     * waypoint-graph shape (docs/formats.md), building a path toward
-     * node 1. As of 2026-07-22, FUN_8c0204e8 itself is now fully
-     * understood: a genuine incremental, stateful pathfinder (resumes
-     * from a per-object path-state struct's last-appended node each
-     * call rather than a fresh search every time; a target-node "list
-     * A" vs. current-node "list B" role split; an inline `0x8002`
-     * sentinel marking non-node special records to skip) -- see
-     * todo.md's "Enemy AI navigation" row, Follow-ups 6/9/10 for the
-     * full algorithm writeup. Now confidently renamed (only the on-
-     * disk-to-runtime record-conversion function remains unfound, not
-     * a blocker for naming this entry point itself). Reads as "play a
-     * cue and start this object pathfinding toward waypoint node 1".
-     * Ground-truthed via FUN_8c029468/FUN_8c0c98f4/FUN_8c0204e8. Pop
-     * the value (previous stub popped nothing — same bug class as
-     * API[397] etc.; already fixed by an earlier pass, this pass is
-     * label-only). */
+    /* DC: pops 1 int (an object ref), forwards to FUN_8c0c98f4, which fetches
+     * the object's live position (FUN_8c09aeb2), plays a positional cue
+     * sound/effect there (FUN_8c0d5de8), then calls FUN_8c0204e8(object, 1).
+     *
+     * RELABELLED 2026-08-12 (todo.md (181)) -- was
+     * "play_cue_and_pathfind_to_node1", asserting FUN_8c0204e8 to be "the
+     * confirmed real graph-traversal/pathfinder over the already-documented AGD
+     * PATH waypoint-graph shape". It is not: FUN_8c0204e8 walks the `.AAD`
+     * manifest's `STAT` per-clip adjacency graph at obj_type_desc+0x44, i.e. it
+     * routes an animation blend between clips. See api_081 for the full
+     * argument, and api_174, which had the correct reading all along.
+     *
+     * So this reads as "play a cue at this object and start transitioning its
+     * animation toward clip 1" -- consistent with the ActionPoint-gated prop
+     * sequences it is called from.
+     *
+     * This port has no blend graph, so pop the value and do nothing.
+     * Ground-truthed via FUN_8c029468/FUN_8c0c98f4/FUN_8c0204e8. */
     asb_pop_int(s);
 }
 

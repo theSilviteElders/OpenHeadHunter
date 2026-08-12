@@ -15596,3 +15596,108 @@ Entfernen etwas kaputt macht, noch dass es nichts kaputt macht. Das ist eine Gre
 getragener Zustand — **nicht erneut aufmachen**, weder als „Erfindung in der API-Tabelle" noch als
 „doppelter Event-9-Erzeuger". Beides ist bekannt, belegt und abgewogen. Wer es doch ändern will,
 braucht eine neue Ansage des Nutzers, nicht ein neues Argument.
+
+---
+
+## 2026-08-12 (184) — Die A\*-Rechnung: 2D-Kosten, 3D-Heuristik, und eine Wurzel zu viel
+
+(183)s letzter offener Punkt: „`FUN_8c01e5d2`s A\*-Algorithmus im Detail (Heuristik, Kostenfunktion,
+Abbruch) ist weiterhin nicht gelesen". Follow-up 15 hatte Zeilenzahl, Arbeitsfläche und Aufrufer, nicht
+die Rechnung. Vorab geprüft auf die Namen, die im Befund stehen würden — `Kostenfunktion`, `heuristic`,
+`Manhattan`, `open list`, `0x8c01e5` —, alles frei.
+
+Ghidras Dekompilat ist hier FPU-verrauscht (`in_dr2`/`in_xd2`/`in_FPSCR_SZ`), also stammt jede Zahl
+unten aus dem Opcode, nicht aus dem C.
+
+### Zwei Metriken, und sie messen Verschiedenes
+
+| Funktion | Opcodes | Ergebnis |
+|---|---|---|
+| `FUN_8c01e580(a, b)` | drei `fsub`, `fmul` + zwei `fmac`, **`fsqrt`** | **3D**-Euklid, Wurzel schon gezogen |
+| `FUN_8c011542(a, b)` | zwei `fsub`, zwei `fmul`, **`fsqrt`** | **2D** (XZ), Wurzel schon gezogen |
+
+`FUN_8c011542` ist die **Kantenkostenfunktion**: bei `0x8c01ebe8` wird ihr Ergebnis mit
+`fadd fr0,fr12` in einen Akkumulator summiert. **Die Wegkosten ignorieren also die Höhe** — für einen
+Laufgraphen die richtige Wahl, und jetzt belegt statt vermutet. `FUN_8c01e580` dagegen ist voll-3D und
+wird für die Startknotensuche benutzt.
+
+### Aufbau und Abbruch
+
+```
+FUN_8c01e5d2(pfad, zielknoten, ?, position)
+  pfad == 0                    -> -1
+  pfad->knotenzahl(u16 @+4) >= 0x400  -> Abbruch (Kappe 1024, passend zur
+                                        ROM-Meldung "Increase maximum number of A* nodes")
+  Phase 1: LINEARER Scan über ALLE Knoten, nächster zu `position`
+           (Schrittweite 0x18 = der Plattensatz aus FUN_8c0c25a8)
+  ist der nächste Knoten == zielknoten -> Kurzschluss, fertig
+  sonst: Sperrsatz dieses Pfades suchen (0x8c189ed8, Schrittweite 0x208)
+         und die eigentliche Suche laufen lassen
+```
+
+Phase 1 ist also **O(n) linear**, keine Beschleunigungsstruktur — bei bis zu 1024 Knoten pro Pfad und
+lastverteilt über 8 Frames (Follow-up 15) offenbar bezahlbar.
+
+### Der Ausgabevertrag — und er ist inkonsistent
+
+`_DAT_8c189ed4` ist der Rückgabekanal für die Entfernung. Alle fünf Schreibstellen im ROM:
+
+| Adresse | gespeichert | Rückgabe |
+|---|---|---|
+| `0x8c01e6d4` | **`fsqrt`** auf `FUN_8c01e580`s Ergebnis | Kurzschluss: der Zielknoten |
+| `0x8c01e8d2` | `fldi0` → **0.0** | `-1` |
+| `0x8c01eb64` | `fldi0` → **0.0** | `-1` |
+| `0x8c01ebec` | `fr12`, die Summe der 2D-Kantenlängen | Erfolg |
+| `0x8c01ec06` | ein Kostenfeld aus der Arbeitsfläche | Erfolg |
+
+Die beiden Erfolgszweige liefern eine **Länge**. Der Kurzschlusszweig liefert **die Wurzel aus einer
+Länge** — `FUN_8c01e580` hat bei `0x8c01e5be` schon `fsqrt` gerechnet, und `0x8c01e6d0` zieht sie ein
+zweites Mal. Byte-exakt:
+
+```
+0x8c01e6cc  mov.w  0x5010,r0
+0x8c01e6ce  fmov   @(r0,r15),fr3     ; die in Phase 1 gefundene Entfernung
+0x8c01e6d0  fsqrt  fr3               ; <- zweite Wurzel
+0x8c01e6d2  mov.l  0x8c189ed4,r3
+0x8c01e6d4  fmov   fr3,@r3
+```
+
+Zwei Zweige einer Funktion legen also **verschiedene physikalische Größen** in dasselbe Globale.
+
+### Ob das auffällt — und warum wohl nicht
+
+Der Wert landet in `gegner+0x4b8c` (drei Bewegungsfunktionen) und `gegner+0xd4`. Verbraucher:
+
+* `FUN_8c0cf210` (Suchpunktvergabe) vergleicht **zwei** Ergebnisse gegeneinander. Die Wurzel ist
+  monoton, also folgenlos.
+* `FUN_8c0de67c` (aus dem Subgoal-Ausführer `FUN_8c05a510`) vergleicht `gegner+0x4b8c` gegen eine
+  **vom Subgoal gelieferte Schwelle** und setzt bei Unterschreitung `obj+0x320 = 1` — ein
+  „nah genug"-Test im Weltmaß. **Hier wäre die falsche Größe wirksam**: 400 Einheiten werden als 20
+  gemeldet, also praktisch jede Schwelle unterschritten.
+
+**Aber genau auf diesem Zweig ist die Bedingung ohnehin erfüllt**: der Kurzschluss bedeutet „der mir
+nächste Knoten *ist* mein Zielknoten", der Gegner steht also schon in dessen Zelle. Die doppelte Wurzel
+macht ein bereits wahres „nah genug" robuster wahr. Das ist die plausibelste Erklärung, warum der
+Fehler seit 2001 unbemerkt trägt.
+
+> **Merksatz: monoton falsch fällt nicht auf.** Vier der fünf Verwendungen sind Rangfolgen oder
+> Vergleiche gegen Werte derselben Herkunft, und dort ist jede monotone Verzerrung unsichtbar. Nur die
+> eine Stelle mit einer *absoluten* Schwelle könnte es zeigen — und die liegt auf dem Zweig, der die
+> Schwelle sowieso unterschreitet. Ein Fehler wird nicht dadurch harmlos, dass er harmlos aussieht;
+> aber er wird dadurch unauffindbar, wenn man nur nach Symptomen sucht.
+
+### Kein Portfix, und ausdrücklich nichts nachbauen
+
+Der Port hat keinen Wegfinder und keine Gegner-KI. Und selbst wenn: **die doppelte Wurzel würde man
+nicht mitportieren** — sie ist kein Verhalten, auf das Spiellogik aufbaut, sondern ein Rechenfehler auf
+einem Zweig, dessen Bedingung anderweitig erfüllt ist. Das ist der Unterschied zu Fällen wie der
+unbedingten Raumdeaktivierung aus (177), wo die Merkwürdigkeit *das* Verhalten war. Falls hier je etwas
+nachgebaut wird: eine Wurzel, 2D für Kanten, 3D für die Startknotensuche.
+
+### Offen
+
+* Die **Suchmechanik selbst** — Offen-/Geschlossen-Verwaltung, Expansionsreihenfolge, ob überhaupt eine
+  Heuristik im A\*-Sinn addiert wird oder es effektiv Dijkstra ist — habe ich **nicht** gelesen. Die
+  Arbeitsfläche liegt bei `r15+0x1004` aufwärts, die Kostenfelder bei `+4` je Eintrag. Das ist der
+  nächste Schritt, und er ist größer als diese Runde.
+* Der dritte Parameter von `FUN_8c01e5d2` ist unbenannt.

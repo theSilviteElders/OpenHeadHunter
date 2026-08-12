@@ -16594,3 +16594,81 @@ haben die honette Form erwischt. Die anderen fünf sind meine aus (189)/(190) un
   dekompiliert, 15 Selbstaufrufe per `bsr`) — dort liegt auch der `fdiv` bei `0x8c046830`, den ich in
   (189) fälschlich `FUN_8c046660` zugeschrieben habe. Ungelesen.
 * Die ~600 Zeilen in `FUN_8c097ffc` (Kette A) ebenfalls.
+
+---
+
+## 2026-08-12 (193) — `FUN_8c046664` gelesen: der echte Strahl-gegen-BSP-Durchlauf, mit ungeschützter Division
+
+Der offene Punkt aus (192). Erste Amtshandlung: der **korrigierte** grep aus (192) auf dieselbe Datei,
+und er liefert sofort eine brauchbare Antwort statt vier Phantome:
+
+```
+grep -oE "(^|[^_])FUN_8c[0-9a-f]{6}"  ->  FUN_8c046664  FUN_8c0a06f4  FUN_8c123e20
+grep -oE "PTR_FUN_8c[0-9a-f]{6}"      ->  8c046bb0  8c046cac  8c046dc4  8c046e60
+```
+
+Und die vier `PTR_`-Wörter enthalten **alle wieder `0x8c0a06f4`** — dasselbe Muster wie in (192), diesmal
+mit vier Poolkopien in einer 1049-Instruktionen-Funktion. Aus 1298 Zeilen verrauschtem C werden damit
+drei echte Aufgerufene: sich selbst, `FUN_8c0a06f4`, und der bekannte gemeinsame Verteiler
+`FUN_8c123e20`.
+
+### Was die Funktion tut
+
+Ausdehnung `0x8c046664`–`0x8c046e96` (nächste Ghidra-Funktion), 1049 Instruktionen. Zwei Zeiger im
+Rahmen: `r15+76` → **Ebenensatz** (dieselbe `0x18`-Form: `+0`/`+4`/`+8` Normale, `+0xc` `d`),
+`r15+32` → **Strahlursprung** als `Vec3`.
+
+```
+0x8c0467ee..804   fr3 = n·o                       drei fmul/fmac über o.x/o.y/o.z
+0x8c04680c/810    fr15 = (n·o) + plane.d          vorzeichenbehafteter Abstand des Ursprungs
+0x8c046814/816    fr1  = -fr15                    Zähler
+0x8c04681c..82c   fr2  = n·dir                    Nenner
+0x8c046830        fr14 = fr1 / fr2                t
+0x8c046834..84e   hit  = o + dir·t                der Schnittpunkt
+0x8c046860/862    fldi0 fr3 ; fcmp/gt fr15,fr3    auf welcher SEITE liegt der Ursprung?
+0x8c0468ac        bsr 0x8c046664                  Abstieg
+```
+
+Also die klassische **Strahl-BSP-Traversierung**: Vorzeichen des Ursprungsabstands entscheidet, welches
+Kind zuerst besucht wird, `t` liefert den Teilungspunkt, und am Blatt prüft `FUN_8c0a06f4` das Polygon.
+**10 Selbstaufrufe** per `bsr`, **4** Aufrufstellen von `FUN_8c0a06f4`. Die sieben `fldi0` sind diese
+Seitenvergleiche an den verschiedenen Knoten.
+
+### Damit ist der Modus-Split von `FUN_8c046e96` erklärt
+
+| | `FUN_8c045f7c` (Modus 1) | `FUN_8c046664` (Modi 2/5) |
+|---|---|---|
+| Prüfgröße | ein **Punkt** | ein **Strahl/Segment** |
+| Ebenentest | `d² < 0.01f`, „liegt praktisch auf der Ebene" | `t = -(n·o+d)/(n·dir)`, echter Schnittpunkt |
+| Division | keine | genau **eine** |
+| `fsqrt`/`fabs` | keine | keine |
+| Blatttest | `FUN_8c0a06f4` | `FUN_8c0a06f4` |
+
+Beide teilen also denselben Containment-Test aus (191); der Unterschied liegt vollständig darin, *was*
+gegen die Ebene gehalten wird. Das bestätigt die Doku-Aussage „mode 1 tests via `FUN_8c045f7c`,
+mode 2/5 via `FUN_8c046664`" von der Innenseite und macht sie erstmals konkret.
+
+### Die ungeschützte Division
+
+Zwischen dem Nennerprodukt (`0x8c04682c`) und der Division (`0x8c046830`) liegt **kein einziges `fcmp`**
+— nachgezählt. Und es gibt in der ganzen Funktion nur diese eine Division. Ein Strahl, der **parallel**
+zu einer Teilungsebene läuft, hat `n·dir == 0` und teilt hier durch Null.
+
+Auf der SH-4-FPU ohne freigeschaltete Ausnahmen ergibt das still `±inf`, der Schnittpunkt wird
+`o + dir·inf` = `inf`, und `FUN_8c0a06f4` verwirft ihn (die Kreuzprodukte werden `inf`/`NaN`, das
+Skalarprodukt fällt unter `-0.001f`). Der Fehler ist also **selbstheilend, nicht harmlos**: er
+funktioniert nur, weil der nachgelagerte Test alles Unsinnige ohnehin ablehnt.
+
+> **Merksatz: „es stürzt nicht ab" ist kein Beleg für einen Schutz, sondern manchmal für einen
+> nachgelagerten Filter.** Wer diesen Durchlauf nachbaut und den Containment-Test durch einen
+> toleranteren ersetzt, erbt eine Division durch Null ohne den Auffangnetz-Effekt. Beim Portieren gehört
+> hier ein `if (|n·dir| < eps) -> Ebene überspringen` hin, obwohl das Original keines hat — dieselbe
+> Abgrenzung wie bei der doppelten Wurzel aus (184): **einen Rechenfehler nicht mitportieren, wenn keine
+> Spiellogik auf ihm aufbaut.**
+
+### Offen
+
+* Der Rest der Kette-A-Rechnung, `FUN_8c097ffc`s ~600 Zeilen.
+* Wo `FUN_8c046664` seinen Trefferabstand hinterlegt (der Schnittpunkt landet im Rahmen, aber welches
+  Ausgabefeld die Aufrufer lesen, habe ich **nicht** verfolgt).
+* Nichts davon ist im Port implementiert.

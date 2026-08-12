@@ -434,6 +434,11 @@ The caller supplies `query_mask` in its result struct at **+0x28**; `FUN_8c0988c
 ("hit anything"), and the raycast dispatcher `FUN_8c046e96` **forces `0x100`** for its mode 5, the
 mode both blast-damage line-of-sight probes use (`FUN_8c06f978`, `FUN_8c06fb7c`).
 
+> **Narrowed (2026-08-12, `todo.md` (194))**: that `0x100` store is on mode 5's **miss** path only —
+> the static tree is queried with the caller's own mask first, and only the dynamic-object fallback
+> runs with `Hero` alone. The whole `+0x28`/`+0x2a` pair, and the rest of the `0x2c`-byte hit record
+> they live in, is laid out under "The two query dispatchers, and the 0x2c-byte hit record" below.
+
 **Corpus measurement**, 564 `.ACT` files, 239 684 leaves:
 
 | | |
@@ -712,6 +717,140 @@ Traversal (`FUN_8c04366c`, recursive): starting at node 0, if the node's leaf fl
 **The overall picture is now complete end-to-end**: load (`FUN_8c043124`/`FUN_8c0433bc`) → static-mesh collision BSP (shared point pool, polygons of `n` points each, grouped into leaves, split-plane internal nodes) → real spatial query (`FUN_8c045f7c`, segment/ray-vs-tree, recursive, pruned by child presence — see below). Remaining open detail: the exact plane-side pruning arithmetic and per-polygon ray-intersection math inside `FUN_8c045f7c` weren't transcribed (991 lines of FPU-heavy code), and the two unlabeled leaf flag bits / material-id field are still unlabeled — cosmetic gaps, not structural ones.
 
 **Dead end, noted to save future re-tracing**: `FUN_8c0470da` (reached from the sound-emitter dispatcher, `FUN_8c0d2a70`, with the `.ACT` tree handle `DAT_8c148cb8` as its first argument) is *not* a tree query — it's a generic shape-vs-shape collision test (dispatches on a shape-type nibble to sphere/capsule/box test functions like `FUN_8c045f7c`/`FUN_8c046664`/`FUN_8c116800`/`FUN_8c116980`). The tree handle is only consulted as an optional extra distance-refinement reference at the very end (`if (*(int*)(handle) != 0) { switch on the shape test's result, refine via FUN_8c01155a distance checks }`), not traversed.
+
+> **RETRACTED in full (2026-08-12, `todo.md` (194)).** Every clause of that paragraph is wrong.
+> `FUN_8c0470da` **is** a tree query — the *second* query dispatcher, sibling of `FUN_8c046e96`,
+> with the identical signature `(tree, start, end, mode, out_record)` and the identical mode word
+> (`mode & 0xffff7fff`, bit 15 as a separate flag). It passes its `tree` argument straight into
+> `FUN_8c045f7c`/`FUN_8c046664` as *their* tree argument, together with `*(u32*)(tree + 0xc)` as
+> the stack-passed root node — exactly as `FUN_8c046e96` does, two paragraphs below. There is no
+> "shape-type nibble": that was the mode word. `FUN_8c045f7c`/`FUN_8c046664` are not
+> "sphere/capsule/box test functions": they are the two tree walkers this very page documents.
+> The `FUN_8c01155a` distance work at the end is real, but it is the **nearest-hit arbitration**
+> (see below), not a refinement of a shape test; and `if (*(int *)(puVar4 + 0xc) == 0)` tests the
+> **out-record pointer** for `NULL`, not a dereference of the tree handle. The whole reading came
+> from mistaking a stack-passed 5th argument for `param_1`.
+
+#### The two query dispatchers, and the 0x2c-byte hit record
+
+Both dispatchers take `(tree, start, end, mode, out_record)` — five arguments, the fifth
+stack-passed, which is why Ghidra shows only four. `mode & 0xffff7fff` selects a geometry source
+combination; bit 15 is an independent flag (see below). Any other mode value returns 0 without
+touching anything.
+
+| | `FUN_8c046e96` (24 call sites) | `FUN_8c0470da` (8 call sites) |
+|---|---|---|
+| policy | **first hit wins** — short-circuits | **nearest hit wins** — runs every phase, then arbitrates |
+| return | `0`/`1` | a **bitmask**: `1` = static, `2` = dynamic, `4` = `FUN_8c07a23c` source, so `3`/`5`/`6`/`7` are multi-source hits |
+| modes handled | 1, 2, 3, 5 | 1, 2, 3, 4 |
+| static phase | mode 1 → `FUN_8c045f7c`; modes 2/3/5 → `FUN_8c046664` | mode 1/3 → `FUN_8c045f7c`; modes 2/4 → `FUN_8c046664` |
+| dynamic phase | `FUN_8c11658c` (bit 15 clear) / `FUN_8c1166ac` (set) | `FUN_8c116800` / `FUN_8c116980` — the pair that also **fires event `0x12`** at the hit object's own script list |
+| record use | writes the caller's record **directly** in every phase | gives each phase its **own** stack record (`-0x44`, `-0x70`), then block-copies the winner out |
+
+`FUN_8c0470da`'s arbitration is the part worth having: with `hits == 3`/`5`/`6`/`7` it measures each
+candidate's hit point against the segment **start** via `FUN_8c01155a` (point distance) and copies
+the closest into `out_record`. With `out_record == NULL` it skips all of that and just returns the
+raw bitmask — i.e. it doubles as a cheap "which categories of thing are in the way" probe.
+
+**The hit record is `0x2c` bytes.** Confirmed by size (`FUN_8c0470da`'s two local records sit at
+`-0x70` and `-0x44`, exactly `0x2c` apart) and by four independent writers agreeing on the offsets
+while writing them in **different orders** — which is what rules out a coincidence of offset
+arithmetic:
+
+```
++0x00  float[3]  hit point            (written by a 12-byte block copy, FUN_8c123e20)
++0x0c  float     hit normal x
++0x10  float     hit normal y
++0x14  float     hit normal z
++0x18  float     the hit plane's D  (FUN_8c045f7c) / a distance (FUN_8c042304, FUN_8c07a23c)
++0x1c  int32     1 = geometry hit; 0 = object hit, in which case +0x20/+0x24 are meaningful
++0x20  ptr       IN: what to exclude (see bit 15)  ·  OUT: the object that was hit
++0x24  ptr       OUT: the hit object's collision sub-record (its +2 is that record's surface mask)
++0x28  uint16    IN: the caller's query category mask, tested as (leaf & query & 0xffc0) != 0
++0x2a  uint16    OUT: the hit surface's whole packed surface_mask (material + categories)
+```
+
+Writers: `FUN_8c045f7c` (`+0x00`,`+0x0c`..`+0x18`,`+0x1c`=1,`+0x2a`), `FUN_8c042304`
+(`+0x1c`=0,`+0x20`,`+0x24`,`+0x2a`, then `+0x18`,`+0x0c`..`+0x14`), `FUN_8c07a23c`
+(`+0x1c`=1, `+0x00`, `+0x18`, `+0x0c`, `+0x2a`).
+
+**Mode bit 15 (`0x8000`) names itself in the dynamic phase.** `FUN_8c11658c` and `FUN_8c1166ac` are
+otherwise line-for-line the same function — same broad phase (`FUN_8c1162e8` fills the candidate
+array at `DAT_8c2e3518`, count in `DAT_8c15251c`), same `FUN_8c042304` narrow phase, same mask
+intersection, same block copy out. The single difference is how they read `record + 0x20`:
+
+```c
+/* FUN_8c11658c, bit 15 clear: ONE object to skip          */  if (candidate != *(int*)(rec+0x20))
+/* FUN_8c1166ac, bit 15 set:  a NULL-TERMINATED LIST       */  for (i = 0; list[i] != 0; i++)
+                                                                   if (list[i] == candidate) skip;
+```
+
+So bit 15 = "**the exclusion field at `+0x20` is a list, not a single object**". `FUN_8c0470da`'s
+`FUN_8c116800`/`FUN_8c116980` pair splits on the same bit the same way.
+
+Both directions of `+0x20` are visible in one real caller. `FUN_8c01e0c4` (enemy line-of-fire) sets
+`rec+0x28 = 0x1000` (the `Shot` category), sets `rec+0x20` to the address of a local array, calls
+`FUN_8c046e96(tree, a, b, 0x8001, rec)` — mode 1 with bit 15 — and then reads `rec+0x20` **back** and
+passes it to `FUN_8c05b92a` as the object that was hit. **Portability trap**: the output overwrites
+the input, so a record cannot be reused for a second bit-15 query without re-seeding `+0x20`.
+
+**Mode 5's `0x100` is narrower than this doc used to say** (see "The leaf `surface_mask`" above,
+which claimed `FUN_8c046e96` "forces `0x100` for its mode 5"). The store
+`*(u16*)(rec + 0x28) = 0x100` sits on the **miss** path only, after `FUN_8c046664` has already run
+the static query with whatever mask the caller supplied, and immediately before the dynamic
+fallback. So mode 5 queries static geometry with the caller's mask and dynamic objects with the
+`Hero` category alone.
+
+#### `FUN_8c045f7c` and `FUN_8c046664`: the arithmetic, transcribed
+
+The note above said the plane-side pruning and per-polygon math "weren't transcribed (991 lines of
+FPU-heavy code)". Read from the opcodes instead of the decompile, both walkers are short and share
+one shape. Frame layout for `FUN_8c045f7c`: `r15+40` record, `r15+36` start, `r15+32` end, `r15+28`
+tree, `r15+72` the stack-passed current node.
+
+```
+d_s = n·start + node.d ;  if (d_s >= 0) side |= 1        0x8c045fce..8c045fe8
+d_e = n·end   + node.d ;  if (d_e >= 0) side |= 2        0x8c045ff2..8c04600c
+side == 3  -> descend only into u16 @ node+0x14  (0xffff = none)   the POSITIVE-side child
+side == 0  -> descend only into u16 @ node+0x16                    the NEGATIVE-side child
+otherwise  -> STRADDLE: clip the segment at the plane, then descend both, with sub-segments
+                t = -(n·start + node.d) / (n·(start - end))        0x8c046138, the only fdiv
+                split = start + (start - end)·t                    0x8c046140..8c046166
+```
+
+That settles which child is which — the on-disk field this page calls `left_child` (`+0x14`) is the
+**positive** side of the split plane, `right_child` (`+0x16`) the negative side.
+
+At a leaf: `r13 = *(u32*)(node + 0x10)` is the polygon array, stride `0x18`, count `u8 @ node+0x1a`.
+Before the loop, one gate: `((u16 @ node+0x18) & (u16 @ rec+0x28) & 0xffc0) == 0` → **return 0
+immediately**, the leaf-level category filter. Then per polygon, for the sub-segment's start point
+and (if that misses) its end point:
+
+```
+d = poly.n · p + poly.d          poly+0x00..0x08 normal, poly+0x0c plane D
+if (d * d < 0.01f)               0x3c23d70a — i.e. |d| < 0.1 world units
+    if (FUN_8c0a06f4(tree, poly, p))   -> fill the record, return 1 (FIRST hit, not nearest)
+```
+
+Three consequences a port has to decide about deliberately:
+
+* The leaf test is **not** a ray-triangle intersection. It is "is this endpoint within 0.1 units of
+  the polygon's plane, and inside the polygon" — a 0.1-unit-thick skin, applied to the endpoints of
+  the segment *as clipped to that leaf's cell*. It works because the clip makes those endpoints the
+  cell entry/exit points, but its tolerance is a tuning constant, not geometry.
+* `FUN_8c045f7c` returns the **first** qualifying polygon in leaf order. `FUN_8c042304` (dynamic
+  objects) keeps the **nearest** instead, and `FUN_8c0470da` arbitrates *between* sources by
+  distance. So "nearest hit" is a property of the dispatcher, not of the tree walk.
+* `FUN_8c046664` (the ray/`t`-based walker) has the same `side` classification and the same single
+  division, at `0x8c046830`.
+
+**`FUN_8c123e20` is the compiler's block-copy helper, not game logic.** Relevant here because four
+of the record's fields are written through it. Body at `0x8c123e30`-`0x8c123e72`: a jump table at
+`0x8c123e74` indexed by the **byte count in `r0`** dispatches into one descending fall-through chain
+of `mov.l` pairs copying `r2` → `r1` a longword at a time, ending in `rts`. Non-standard ABI —
+`r1` = dst, `r2` = src, `r0` = count — which is why Ghidra renders every call site as
+`FUN_8c123e20()` with no arguments. `FUN_8c123e14` is the same entry with the delay-slot preload
+going to `r0` instead of `r3`.
 
 **Found it: `FUN_8c045f7c` is the real segment/ray-vs-tree query function.** Traced from two small line-of-sight-shaped callers (`FUN_8c01e384`/`FUN_8c01e3fc`, each building a `{point, point}` pair plus a `0x200`-tagged options struct and calling `FUN_8c046e96`/`FUN_8c0476e0`, which both bottom out in `FUN_8c045f7c(tree_handle, point_a, point_b, node_ptr)`). Confirmed genuinely recursive (calls itself), and its branching matches this doc's node layout exactly: checks the leaf-flag bit (`node[+0x1b] & 4`) to pick internal-vs-leaf handling, and for internal nodes checks `left_child`/`right_child` (`node[+0x14]`/`node[+0x16]`) against `-1` before recursing (`FUN_8c045f7c(handle, point_a, point_b, node_array_base + child_idx*0x20)` for whichever side isn't `-1`). A second flag bit (`node[+0x1b] & 2`) is also consulted for a leaf-specific branch. At 991 lines of heavily FPU-obfuscated arithmetic, the exact plane-side pruning test and per-polygon ray intersection math weren't transcribed line-by-line, but the traversal *shape* (segment test, prune by child presence, leaf-level per-polygon test) is now confirmed — enough to implement a reasonable "does this segment/ray hit anything in the tree" query without needing every arithmetic detail, by falling back to testing both children whenever the exact plane-side logic isn't replicated (correct but not optimally pruned).
 

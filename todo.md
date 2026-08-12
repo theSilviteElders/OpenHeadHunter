@@ -16672,3 +16672,124 @@ funktioniert nur, weil der nachgelagerte Test alles Unsinnige ohnehin ablehnt.
 * Wo `FUN_8c046664` seinen Trefferabstand hinterlegt (der Schnittpunkt landet im Rahmen, aber welches
   Ausgabefeld die Aufrufer lesen, habe ich **nicht** verfolgt).
 * Nichts davon ist im Port implementiert.
+
+## 2026-08-12 (194) — Der Trefferrahmen: 0x2c Bytes, vier Schreiber, und eine Retraktion aus (193)
+
+Die offene Frage aus (193) war: „wo hinterlegt `FUN_8c046664` seinen Trefferabstand". Die Antwort ist
+ein vollständig belegtes 44-Byte-Struct — und auf dem Weg dorthin fiel (193)s Hauptbehauptung.
+
+### RETRAKTION: die Division in `FUN_8c046664` ist NICHT ungeschützt
+
+(193) behauptete, ein Strahl parallel zur Teilungsebene teile bei `0x8c046830` durch Null, der Fehler sei
+„selbstheilend", und ein Port solle einen `|n·dir| < eps`-Wächter ergänzen. **Alles drei ist falsch.**
+
+Die Division ist nur über **einen** Pfad erreichbar:
+
+```
+0x8c0466ca   fldi0 fr2 ; fcmp/gt fr3,fr2   ->  if (d_start >= 0) side |= 1
+0x8c0466ee   fldi0 fr2 ; fcmp/gt fr3,fr2   ->  if (d_end   >= 0) side |= 2
+0x8c0466f8   cmp/eq #3,r0 ; bf  ...            side == 3 -> nur das Kind bei node+0x14
+0x8c04674c   tst r14,r14  ; bf 0x8c04679c      side == 0 -> nur das Kind bei node+0x16
+                                               sonst    -> 0x8c04679c ... 0x8c046830
+```
+
+Der Nenner ist `n·(start − end) = d_start − d_end`. Die Division läuft ausschließlich im
+Straddle-Fall, also wenn `d_start` und `d_end` **strikt verschiedene Vorzeichen** haben — dann ist die
+Differenz konstruktionsbedingt von Null verschieden. `FUN_8c045f7c` hat dieselbe Struktur und dieselbe
+einzige Division (`0x8c046138`) mit derselben Absicherung. Es gibt hier keinen Rechenfehler, und die
+Portierungsempfehlung aus (193) hätte einen Nicht-Fehler zugedeckt.
+
+> **Merksatz: „kein `fcmp` neben der Division" ist der falsche Test für „ungeschützt".** Ich habe im
+> Befehlsfenster unmittelbar vor der Division gesucht. Der Wächter eines BSP-Durchlaufs steht dort
+> architektonisch nie — er ist die **Klassifikation**, 0x150 Bytes davor und in einem anderen
+> Grundblock. Die beantwortbare Frage ist nicht „steht ein Vergleich daneben", sondern „ist dieser
+> Grundblock mit einem Nenner von Null erreichbar" — und die braucht den Vorgänger im
+> Kontrollfluss, kein Fenster. Dieselbe Klasse Fehler wie (184)s Kantenkostenbehauptung: eine
+> **lokale** Suche als Beleg über eine **globale** Eigenschaft genommen.
+
+### Der Trefferrahmen, 0x2c Bytes
+
+Größe doppelt belegt: `FUN_8c0470da`s zwei lokale Rahmen liegen bei `-0x70` und `-0x44`, exakt 0x2c
+auseinander. Und **vier Schreiber stimmen in den Offsets überein, schreiben sie aber in
+unterschiedlicher Reihenfolge** — das schließt einen Zufall meiner Offsetrechnung aus.
+
+```
++0x00 float[3]  Trefferpunkt        (12-Byte-Blockkopie über FUN_8c123e20)
++0x0c float[3]  Trefferpunkt-Normale
++0x18 float     Ebenen-D (FUN_8c045f7c) bzw. ein Abstand (FUN_8c042304, FUN_8c07a23c)
++0x1c int32     1 = Geometrietreffer; 0 = Objekttreffer, dann gelten +0x20/+0x24
++0x20 ptr       EIN: was auszuschliessen ist  ·  AUS: das getroffene Objekt
++0x24 ptr       AUS: der Kollisions-Unterdatensatz des Objekts (dessen +2 ist die Flaechenmaske)
++0x28 uint16    EIN: Abfrage-Kategoriemaske, geprueft als (leaf & query & 0xffc0) != 0
++0x2a uint16    AUS: surface_mask der getroffenen Flaeche (Material + Kategorien)
+```
+
+### Bit 15 des Modusworts benennt sich selbst
+
+`FUN_8c11658c` und `FUN_8c1166ac` sind Zeile für Zeile dieselbe Funktion — gleiche Broadphase
+(`FUN_8c1162e8`, Kandidatenfeld `DAT_8c2e3518`, Anzahl `DAT_8c15251c`), gleiche Narrowphase
+(`FUN_8c042304`), gleiche Maskenschnittmenge, gleiche Blockkopie. Der **einzige** Unterschied ist, wie
+sie `rec+0x20` lesen: als **ein** Objekt (Bit 15 aus) oder als **nullterminierte Liste** (Bit 15 an).
+Bit 15 heißt also „das Ausschlussfeld ist eine Liste". `FUN_8c116800`/`FUN_8c116980` spalten identisch.
+
+Beide Richtungen von `+0x20` in einem echten Aufrufer: `FUN_8c01e0c4` (Gegner-Schusslinie) setzt
+`rec+0x28 = 0x1000` (`Shot`), `rec+0x20 = &lokales_feld`, ruft mit Modus `0x8001`, und liest `rec+0x20`
+danach **zurück** als getroffenes Objekt für `FUN_8c05b92a`. **Falle: die Ausgabe überschreibt die
+Eingabe** — ein Rahmen ist für eine zweite Bit-15-Abfrage nicht ohne Neusetzen wiederverwendbar.
+
+### `FUN_8c0470da` ist der zweite Verteiler, nicht „ein Formtest" — Retraktion in `docs/formats.md`
+
+`docs/formats.md` führte `FUN_8c0470da` als „dead end, *not* a tree query — a generic shape-vs-shape
+collision test (dispatches on a shape-type nibble to sphere/capsule/box test functions like
+`FUN_8c045f7c`/`FUN_8c046664`)". Jede Teilaussage ist falsch. Es ist der **Nächster-Treffer-Verteiler**,
+gleiche Signatur `(tree, start, end, mode, out_record)` wie `FUN_8c046e96`, gleiches Moduswort. Er gibt
+`tree` unverändert als Baumargument an `FUN_8c045f7c`/`FUN_8c046664` weiter, samt `*(u32*)(tree+0xc)`
+als stackübergebenen Wurzelknoten. Es gibt kein „shape-type nibble" — das war das Moduswort. Und
+`if (*(int *)(puVar4 + 0xc) == 0)` prüft den **Ausgaberahmen** auf `NULL`, nicht den Baumzeiger.
+
+| | `FUN_8c046e96` (24 Stellen) | `FUN_8c0470da` (8 Stellen) |
+|---|---|---|
+| Politik | **erster** Treffer, Kurzschluss | **nächster** Treffer, alle Phasen + Schiedsspruch |
+| Rückgabe | `0`/`1` | **Bitmaske** `1`=statisch, `2`=dynamisch, `4`=`FUN_8c07a23c` |
+| Dynamikphase | `FUN_8c11658c`/`FUN_8c1166ac` | `FUN_8c116800`/`FUN_8c116980` (feuern Event `0x12`) |
+| Rahmen | schreibt den des Aufrufers direkt | eigener Rahmen je Phase, Sieger wird herauskopiert |
+
+> **Merksatz: ein stackübergebenes fünftes Argument sieht im Dekompilat wie `param_1` aus.** Die ganze
+> Fehldeutung von 2026-07 hängt daran, dass Ghidra nur vier Parameter zeigt und `*(int*)(puVar4+0xc)`
+> — das fünfte — nach einem Feld des ersten aussieht. Gegenprobe, die es sofort auffliegen lässt:
+> **die Aufrufstellen zählen.** `FUN_8c0470da(DAT_8c148ce4, …, 2, auStack_50)` hat fünf Argumente.
+
+### Nebenbefund: `FUN_8c123e20` ist die Blockkopie des Compilers
+
+Vier Felder des Rahmens werden darüber geschrieben, also musste es geklärt werden. Rumpf
+`0x8c123e30`–`0x8c123e72`: eine Sprungtabelle bei `0x8c123e74`, indiziert über die **Bytezahl in `r0`**,
+springt in **eine** absteigende Fallthrough-Kette von `mov.l`-Paaren, die `r2` → `r1` longwortweise
+kopieren, bis `rts`. Nichtstandard-ABI `r1`=Ziel, `r2`=Quelle, `r0`=Anzahl — daher zeigt Ghidra jede
+der 397 Aufrufstellen als `FUN_8c123e20()` ohne Argumente. Das bestätigt die Formbeschreibung aus dem
+Juli („17 Einträge, eine Fallthrough-Kette") und **benennt** sie erstmals: es ist `memcpy` für feste
+kleine Größen, kein „Batch von Feldoperationen".
+
+### Die Blattarithmetik, jetzt ausgeschrieben
+
+`docs/formats.md` sagte, die Ebenenauswahl und die Polygonrechnung in `FUN_8c045f7c` seien „nicht
+transkribiert (991 Zeilen FPU-lastiger Code)". Aus den Opcodes sind es wenige Zeilen:
+
+```
+side  == 3 -> Kind u16 @ node+0x14   (die POSITIVE Seite der Ebene)
+side  == 0 -> Kind u16 @ node+0x16   (die negative)
+sonst      -> Segment an der Ebene teilen, beide Kinder mit Teilsegmenten
+Blatt:  Polygonfeld *(u32*)(node+0x10), Stride 0x18, Anzahl u8 @ node+0x1a
+        Vorfilter:  (u16@node+0x18 & u16@rec+0x28 & 0xffc0) == 0  ->  sofort 0
+        je Polygon:  d = poly.n·p + poly.d ;  wenn d*d < 0.01f  ->  FUN_8c0a06f4
+```
+
+Damit ist auch benannt, welches Kind welches ist: das Feld, das diese Doku `left_child` (`+0x14`) nennt,
+ist die **positive** Seite. Und der Blatttest ist **kein** Strahl-Dreieck-Schnitt, sondern eine
+0,1-Einheiten dicke Haut um die Polygonebene, angewandt auf die **auf die Zelle geklippten**
+Segmentenden. Drei bewusste Abweichungen des Ports stehen jetzt in `src/act_loader.h`.
+
+### Offen
+
+* Der Rest der Kette-A-Rechnung, `FUN_8c097ffc`s ~600 Zeilen (`FUN_8c042304` ist dagegen weit gelesen).
+* Was `FUN_8c07a23c`s Geometriequelle `_DAT_8c2402dc` eigentlich ist — nur Modus 3 fragt sie ab.
+* Der Port kennt weder Modus, noch Kategoriemaske, noch Ausschlussfeld.

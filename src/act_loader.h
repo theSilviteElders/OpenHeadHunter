@@ -222,6 +222,40 @@ typedef struct {
 // planning). Every polygon is treated as a triangle fan (indices[0] as
 // the fan's shared vertex), matching how POIN/SIND triangle-fan geometry
 // is already handled elsewhere in this codebase (aob_loader.c).
+//
+// CORRECTED 2026-08-12 (todo.md (194)): FUN_8c045f7c HAS since been
+// transcribed from the opcodes (it is short; the 991 lines were FPU
+// decompile noise), so the paragraph above no longer describes a gap —
+// it describes a deliberate DIVERGENCE, and these are the three places
+// this function knowingly differs from the DC. Full writeup in
+// docs/formats.md, "FUN_8c045f7c and FUN_8c046664: the arithmetic,
+// transcribed".
+//   1. Straddle handling. The DC does not visit both children with the
+//      whole segment; it CLIPS the segment at the split plane
+//      (t = -(n.start + d) / (n.(start-end)), the function's only fdiv)
+//      and recurses with the two sub-segments. That division is safe by
+//      construction — it only runs when the endpoints classify to
+//      strictly opposite sides, which makes the denominator the nonzero
+//      difference of their signed distances.
+//   2. The leaf test is not Möller–Trumbore. The DC tests each
+//      sub-segment ENDPOINT against each leaf polygon's plane with
+//      d*d < 0.01f (i.e. |d| < 0.1 world units) and then the polygon
+//      containment test FUN_8c0a06f4. That is a 0.1-unit-thick skin, and
+//      it is sound only because the clip in (1) makes those endpoints the
+//      leaf cell's entry/exit points. This port's exact intersection has
+//      no such skin, so the player can approach a wall ~0.1 units closer
+//      here than on hardware.
+//   3. Nearest vs. first. The DC's tree walk returns the FIRST qualifying
+//      polygon in leaf order and stops; "nearest" is a property of the
+//      DISPATCHER above it (FUN_8c0470da arbitrates between geometry
+//      sources by distance, FUN_8c046e96 does not arbitrate at all).
+//      This function returns the nearest by parametric t, which is the
+//      more useful contract but is not what FUN_8c045f7c does.
+//   Also not modelled here: the leaf-level category gate
+//   ((leaf_mask & query_mask & 0xffc0) == 0 -> miss, checked BEFORE any
+//   polygon), the query mode word, and the hit record's exclude-object
+//   field. ActHit carries surface_mask/material but no query mask, so
+//   callers currently get hits from every collision category at once.
 int act_query_segment(const ActTree *tree, const float a[3], const float b[3], ActHit *out);
 
 #endif

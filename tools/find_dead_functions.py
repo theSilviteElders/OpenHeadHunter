@@ -160,12 +160,60 @@ def prev_is_return(rom, addr):
     return w in (0x000B, 0x002B)             # rts, rte  (delay slot follows)
 
 
+def phantoms(rom, out_dir, have, words, reads, branches):
+    r"""Literal-pool words that a bare `FUN_8c......` grep will mistake for
+    functions.
+
+    Ghidra is not at fault here and the name "phantom" is about the reader, not
+    the tool: when a pool word holds a code address, Ghidra labels it
+    **`PTR_FUN_8c......`** -- pointer, explicitly. All 511 such words in this
+    image are named that way and not one is ever emitted as a bare call. But
+    the idiom this project reaches for, `grep -o "FUN_8c[0-9a-f]\{6\}"`, matches
+    *inside* `PTR_FUN_8c046660` and hands back a function name with Ghidra's
+    warning label stripped off.
+
+    That is exactly how `FUN_8c046460`/`8c046530`/`8c0465cc`/`8c046660` became
+    "four .ACT leaf helpers missing from Ghidra" for three rounds (todo.md
+    (189)-(191), retracted in (192)). All four hold the identical word
+    `0x8c0a06f4`, each read by exactly one `mov.l @(disp,PC)`: one real
+    function -- `FUN_8c045f7c`, which Ghidra decompiled all along -- calling
+    `FUN_8c0a06f4` from four sites, each with its own pool copy of the address.
+
+    So: grep for `(?<!PTR_)FUN_8c`, or check candidates against this list.
+    Reachability tells the two cases apart, since a pool word is not code:
+      * reachable (bsr, or a pool word an instruction reads) -> a REAL function
+        Ghidra failed to decompile; tools/find_missing_functions.py's territory.
+      * unreachable by every route -> a pool word. Not a function.
+    """
+    named = set()
+    for p in glob.glob(os.path.join(out_dir, '*.c')):
+        with open(p, encoding='utf-8', errors='replace') as fh:
+            for m in re.finditer(r'FUN_(8c[0-9a-f]{6})', fh.read()):
+                named.add(int(m.group(1), 16))
+    missing = sorted(named - have)
+    real, fake = [], []
+    for a in missing:
+        if a in branches or a in reads or a in words:
+            real.append(a)
+        else:
+            fake.append(a)
+    print('%d FUN_-shaped name(s) in the decompiled C with no .c file of their '
+          'own.' % len(missing))
+    print('  %d are reachable -> real functions Ghidra did not decompile.' % len(real))
+    print('  %d are unreachable by every route -> literal-pool words. Ghidra '
+          'names these PTR_FUN_; a bare-FUN_ grep strips that and invents a '
+          'function:' % len(fake))
+    for a in fake:
+        print('    %x' % a)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('rom')
     ap.add_argument('ghidra_out')
     ap.add_argument('--verify', action='store_true')
     ap.add_argument('--one')
+    ap.add_argument('--phantoms', action='store_true')
     args = ap.parse_args()
 
     rom = load(args.rom)
@@ -195,6 +243,10 @@ def main():
             funcs.append(int(m.group(1), 16))
     if not funcs:
         sys.exit('no FUN_8c*.c files under %s' % args.ghidra_out)
+
+    if args.phantoms:
+        phantoms(rom, args.ghidra_out, set(funcs), words, reads, branches)
+        return
 
     dead = [a for a in funcs
             if a not in words and a not in reads and a not in branches]

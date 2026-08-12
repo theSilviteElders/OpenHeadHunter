@@ -16506,3 +16506,91 @@ das das Original nicht hat.
   steckt die eigentliche Strahl/Ebene-Schnittrechnung von Kette B.
 * Die ~600 Zeilen Plane-/Baryzentrik-Rechnung in `FUN_8c097ffc` (Kette A) ebenfalls.
 * Nichts davon ist im Port implementiert; der Port hat weiterhin keine Kollisionsantwort.
+
+---
+
+## 2026-08-12 (192) — Ursachenretraktion für (189)–(191): die „vier Helfer" sind vier Literalpool-Wörter, und mein grep hat Ghidras Warnung abgeschnitten
+
+Die Vorab-Prüfung dieser Runde begann mit `ls` und war nach einer Zeile fertig: **`FUN_8c046664` hat
+eine `.c`-Datei** — vier Bytes hinter der Adresse, die ich seit (189) für eine Funktion hielt.
+
+### Der Beweis
+
+```
+Wortinhalt:                          gelesen von:
+  0x8c046460 = 0x8c0a06f4              0x8c046400  mov.l @(disp,PC)
+  0x8c046530 = 0x8c0a06f4              0x8c0464d0
+  0x8c0465cc = 0x8c0a06f4              0x8c04659a
+  0x8c046660 = 0x8c0a06f4              0x8c04661a
+```
+
+Alle vier enthalten **dasselbe Wort**, und jedes wird von genau einem `mov.l @(disp,PC)` gelesen. Es
+gibt keine vier Helfer. Es gibt **eine** reale Funktion, die `FUN_8c0a06f4` von vier Stellen aufruft,
+jede mit ihrer eigenen Poolkopie der Adresse.
+
+Diese Funktion ist **`FUN_8c045f7c`** — sie beginnt bei `0x8c045f7c`, die nächste Ghidra-Funktion ist
+`0x8c046664`, also gehört der ganze Bereich ihr. Und Ghidra hat sie die ganze Zeit dekompiliert; die
+Doku nennt sie seit Monaten „the real segment/ray-vs-tree query function".
+
+### Was damit fällt
+
+* **(189): „der ausgelieferte Test steht in vier Helfern, alle fehlen in Ghidras Ausgabe"** — falsch in
+  jedem Teil. Er steht in `FUN_8c045f7c` und `FUN_8c0a06f4`, beide dekompiliert. Nichts fehlte.
+* **(190): „drei Einsprungpunkte teilen einen Epilog, nur der letzte trägt das `rts`"** — falsch. Eine
+  Funktion mit internen Sprüngen; `0x8c046526 bra 0x8c046648` ist ein Sprung zu ihrem *eigenen* Epilog.
+  Die Erklärung „deshalb hat Ghidra keine Funktionen daraus gemacht" war eine Erklärung für ein
+  Phänomen, das es nicht gab.
+* **(189): `FUN_8c0457a0`, „der einzige Helfer" des toten `FUN_8c04534e`** — ebenfalls ein Poolwort. Der
+  „tote Teilbaum aus zwei Funktionen" ist eine tote Funktion und ein Zeigerplatz.
+
+### Was stehen bleibt
+
+Der **Code**, den ich gelesen habe, ist richtig — nur die Zuordnung war falsch. Ebenensatz Schrittweite
+`0x18` (Normale `+0`, `d` `+0xc`), Anzahl `u8` bei `+0x1a`, Toleranz `d² < 0.01f`, dann `FUN_8c0a06f4`:
+das ist `FUN_8c045f7c`s eigene Blattbehandlung. Und (191) ist **unberührt** — `FUN_8c096814` und
+`FUN_8c0a06f4` sind beide reale, dekompilierte Funktionen, und ihre Decodierung stand nie auf einem
+Phantom. Ebenso die Korrektur an `FUN_8c0a7968`.
+
+### Die Ursache: mein grep, nicht Ghidra
+
+Ghidra benennt ein Poolwort, das eine Codeadresse enthält, **`PTR_FUN_8c......`** — ausdrücklich als
+Zeiger. Nachgezählt: **alle 511** solcher Wörter in diesem Image sind so benannt, und **kein einziges**
+wird je als barer Aufruf ausgegeben. Ghidra hat mich nicht getäuscht.
+
+Getäuscht hat mich das Idiom, das dieses Projekt überall benutzt:
+
+```
+grep -o "FUN_8c[0-9a-f]\{6\}" FUN_8c045f7c.c
+```
+
+Das trifft **innerhalb** von `PTR_FUN_8c046660` und liefert einen Funktionsnamen mit abgeschnittener
+Warnung zurück.
+
+> **Merksatz: ein grep, der ein Präfix mitten in einem Token ignoriert, löscht genau die Information,
+> die davor warnt.** Das Werkzeug hatte `PTR_` geschrieben, weil `PTR_` der Befund war. Richtig ist
+> `grep -oE "(^|[^_])FUN_8c[0-9a-f]{6}"` oder eine Prüfung gegen die Liste unten. Und die
+> Erkennungsprobe ist trivial: **ein Poolwort enthält eine Adresse.** `511 von 511` enthalten einen
+> `0x8c......`-Wert. Ich hatte den Beleg schon in (190) auf dem Schirm — der Dump zeigte
+> `0x8c0465cc: mov.b r15,@(r0,r6)` und `0x8c0465ce: .byte 0x0a, 0x8c` — und habe die zwei Zeilen
+> übersprungen, um bei `0x8c0465d0` „richtig" anzufangen. **Wenn der Disassembler am angeblichen
+> Funktionsanfang Datenbytes zeigt, ist das der Befund und nicht das Rauschen.**
+
+### Werkzeug
+
+`tools/find_dead_functions.py --phantoms` listet alle `FUN_`-förmigen Namen in der dekompilierten
+Ausgabe, die keine eigene `.c`-Datei haben, und trennt sie über die Erreichbarkeit:
+
+* **6 sind erreichbar** → reale Funktionen, die Ghidra nicht dekompiliert hat (Sache von
+  `tools/find_missing_functions.py`)
+* **511 sind über keinen Weg erreichbar** → Literalpool-Wörter
+
+Gegen die Projektdoku geprüft: 8 der 511 werden irgendwo genannt. Drei (`FUN_8c0229b0`,
+`FUN_8c035db0`, `FUN_8c0dbd90`) stehen dort korrekt als `PTR_FUN_`-Zeigerplätze — die älteren Notizen
+haben die honette Form erwischt. Die anderen fünf sind meine aus (189)/(190) und alle fünf falsch.
+
+### Offen
+
+* Die eigentliche Strahl/Ebene-Schnittrechnung von Kette B: sie steckt in **`FUN_8c046664`** (real,
+  dekompiliert, 15 Selbstaufrufe per `bsr`) — dort liegt auch der `fdiv` bei `0x8c046830`, den ich in
+  (189) fälschlich `FUN_8c046660` zugeschrieben habe. Ungelesen.
+* Die ~600 Zeilen in `FUN_8c097ffc` (Kette A) ebenfalls.

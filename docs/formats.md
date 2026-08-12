@@ -818,7 +818,11 @@ entry_count × {
   uint16 LE   name_len
   char[name_len]   name          (not always null-padded to a fixed width; e.g. "Path_Search\0"
                                     is 12 bytes for an 11-char name)
-  if name == "Path_SearchPoints" (exact match via FUN_8c0dd3a4):
+  if name == "Path_SearchPoints" (CASE-INSENSITIVE match via FUN_8c0dd3a4 -- corrected 2026-08-12,
+                                    todo.md (185); this line previously said "exact match", and
+                                    src/agd_loader.c implemented that description with strcmp(),
+                                    which silently emptied the search-point pool of the seven levels
+                                    that spell the group "Path_Searchpoints"):
     uint16 LE   point_count
     point_count × {
       float32 LE[3]  pos
@@ -842,9 +846,12 @@ entry_count × {
                                       link value is in range [0, point_count), and the graph is
                                       mutually consistent -- point A links to B iff B links back to A,
                                       in every sampled case -- confirming a real, bidirectional
-                                      navigation graph, not just an ordered polyline. `field` was `0`
-                                      for all 198 points in this sample -- real but uninformative data,
-                                      still unidentified)
+                                      navigation graph, not just an ordered polyline. `field` is `0` in
+                                      **all 6615 points of all 66 distinct .AGD files** in assets/,
+                                      not just in the 198-point sample this line used to cite
+                                      (counted 2026-08-12, todo.md (185)) -- real but uninformative
+                                      data, still unidentified, and at 6615/6615 more likely an
+                                      authoring-tool leftover than a runtime value)
     }
 }
 ```
@@ -900,6 +907,47 @@ rather than a permanent consumption.
 The pool is also why the developer debug menu has a `RENDER PATHS MENU` (`0x8c135c76`, built at
 `0x8c0509e6`): it enumerates `DAT_8c24fa04` by name with a per-entry checkbox whose state array is
 `0x8c14ad58`, i.e. a live per-path draw toggle for exactly the graph described above.
+
+#### The A\* that consumes these graphs — `FUN_8c01e5d2`
+
+Read from the opcodes (Ghidra's decompile of this function is FPU-mangled and loses both the frame
+layout and the 5th argument); full writeup in `todo.md` (184)/(185).
+
+```
+int FUN_8c01e5d2(PathRecord *graph,      /* {u16 node_count @ +4, node array @ +8}, stride 0x18   */
+                 int   start_node,       /* index into that array (enemy+0x2c or +0x30)          */
+                 vec3 *fine_pos,         /* the actor's real position, off-graph (enemy+0x5c)    */
+                 vec3 *goal_pos,         /* target; the nearest node to it becomes the goal node */
+                 int   add_first_leg)    /* 5th arg, STACK-passed -- all 14 ROM call sites pass 1 */
+```
+
+Returns the **next waypoint index** (not a path), or `-1`. Total length lands in the global
+`_DAT_8c189ed4`. Frame is ~20 KB: open list at `r15+4` (flat `u32[0x400]`), node records at
+`r15+0x1004` (`0x400 × 0x10`). Node record: `+0` f, `+4` g, `+8` h, `+0xc` `u16` parent+1,
+`+0xe` `u8` state (0 unvisited / 1 open / 2 closed).
+
+Genuine A\*: `f = g + h` (`0x8c01eade`), with `g` accumulating **3D** edge lengths (`FUN_8c01e580`,
+one caller only — this function's private metric) and `h` the 3D straight line to the goal *node*, so
+`h` is admissible and consistent. Closed nodes are reopened on a better `g`. Two per-edge filters: no
+step back to `parent`, and the blocked-edge pair list (`0x8c189ed8`, stride `0x208`) matched with an
+unordered-pair trick — `(a==cur)+(a==nb)+(b==cur)+(b==nb) == 2`.
+
+Three implementation properties worth knowing before porting it:
+
+* **No early exit.** Popping the goal only sets a flag and closes it (`0x8c01e922` branches to the
+  loop condition, not out of it); the loop drains the whole open list, so every call expands the
+  entire reachable component regardless of how short the answer is.
+* **Min-extraction is a linear scan** over the open array, not a heap — so cost is ~O(n²) in the
+  graph's node count. Measured against real data: `Path_Patrol_*` graphs have a median of 3 nodes,
+  but the `Path_Search*` graphs that actually feed this are median 63 / max 300 nodes, and the
+  function is called per enemy for a single step at a time.
+* The `0x400` node cap (error string `"Increase maximum number of A* nodes"`) is never approached —
+  3.4× headroom over the biggest shipped graph.
+
+`FUN_8c011542` is **not** part of the cost model (an earlier note claimed it was): it is a general 2D
+XZ distance helper with 14 unrelated callers, used here exactly once, after the search, to add the
+off-graph first leg `dist2D(node[start_node], fine_pos)` onto the reported total when
+`add_first_leg != 0`.
 
 ### `DOOR` — interactive door placement (`FUN_8c0c1c10`)
 

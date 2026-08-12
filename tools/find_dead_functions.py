@@ -200,6 +200,18 @@ def main():
 
     print('%d decompiled function(s); %d with no incoming reference (%.1f%%)'
           % (len(funcs), len(dead), 100.0 * len(dead) / len(funcs)))
+    # Splitting by address matters more than it looks: everything from about
+    # 0x8c110000 up is linked-in SDK/library code (libaudio64, libshinobi,
+    # libkamui2, the SH-4 math library), where an unreferenced function is the
+    # normal state of a static library and says nothing about the game. Four of
+    # them even name themselves through their own assertion strings
+    # (acDigiSetLfoRegisters, acMidiPause, acMidiReset, acCdInit). Only the
+    # lower range is evidence about what the game shipped.
+    SDK_FROM = 0x8C110000
+    print('  %d of those are in game code (below 0x%x); %d are SDK/library '
+          'leftovers, where unreferenced is unremarkable.'
+          % (len([a for a in dead if a < SDK_FROM]),
+             SDK_FROM, len([a for a in dead if a >= SDK_FROM])))
     if args.verify:
         weak = [a for a in funcs
                 if a not in branches and a not in reads and a in words]

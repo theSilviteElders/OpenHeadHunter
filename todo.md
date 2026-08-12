@@ -16316,7 +16316,7 @@ Existenz des lebenden Pfades.
 
 ---
 
-## 2026-08-190 (190) — Retraktion: der lebende Punkt-in-Polygon-Test IST lesbar. Und drei Funktionen teilen einen Epilog
+## 2026-08-12 (190) — Retraktion: der lebende Punkt-in-Polygon-Test IST lesbar. Und drei Funktionen teilen einen Epilog
 
 Die Vorab-Prüfung dieser Runde — `barycentr`, `point-in-poly`, die vier Helferadressen — hat sofort eine
 Behauptung aus (189) umgeworfen. Retraktion zuerst.

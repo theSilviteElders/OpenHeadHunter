@@ -15589,3 +15589,10 @@ Entfernen etwas kaputt macht, noch dass es nichts kaputt macht. Das ist eine Gre
   von (182).
 * `FUN_8c01e5d2`s A\*-Algorithmus im Detail (Heuristik, Kostenfunktion, Abbruch) ist weiterhin nicht
   gelesen; Follow-up 15 nennt Zeilenzahl und Arbeitsfläche, nicht die Rechnung.
+
+**Nachtrag zu (183), Entscheidung des Nutzers (2026-08-12):** auf Nachfrage **„stehen lassen"**.
+`api_480` behält seinen portlokalen Rumpf und seine ergänzte `WARNING`; die Zonenmechanik in
+`game_main.c` bleibt in Betrieb. Damit ist das keine offene Aufgabe mehr, sondern ein bewusst
+getragener Zustand — **nicht erneut aufmachen**, weder als „Erfindung in der API-Tabelle" noch als
+„doppelter Event-9-Erzeuger". Beides ist bekannt, belegt und abgewogen. Wer es doch ändern will,
+braucht eine neue Ansage des Nutzers, nicht ein neues Argument.

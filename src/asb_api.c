@@ -5964,9 +5964,15 @@ static void api_183(asb_script_t *s)   /* [183] FUN_8c024428  store_int_indirect
 {
     /* DC: pops (value, dest_ref) and writes *dest_ref = value — a script
      * "out parameter" write via an ADDR_A-computed pointer into the
-     * caller's own frame_a — then resets an unrelated global
-     * (_DAT_8c2355a8, purpose untraced, left alone). Ground-truthed via
-     * FUN_8c024428. Safe to implement faithfully: this port's ADDR_A
+     * caller's own frame_a — then clears _DAT_8c2355a8. That global is
+     * no longer untraced: it is the one-shot latch on event 0x1c
+     * ("the enemy roster is empty"), armed to 1 by the enemy-pool
+     * allocator FUN_8c056c4c so the trivially-true empty roster at level
+     * start cannot fire it, and tested each frame by FUN_8c0591ac. So
+     * this API re-arms that broadcast as a side effect of an unrelated
+     * variable store — odd, but it is what the ROM does. Nothing to do
+     * here: no script in the corpus handles 0x1c (todo.md (176)).
+     * Ground-truthed via FUN_8c024428. Safe to implement faithfully: this port's ADDR_A
      * opcode (asb_vm.c) always pushes a valid frame_a-relative pointer,
      * and frame_a is sized to fit every ADDR_A offset the script uses. */
     int32_t value = asb_pop_int(s);
@@ -6267,20 +6273,32 @@ static void api_193(asb_script_t *s)   /* [193] FUN_8c024744  copy_enemy_transfo
     asb_pop_int(s);
 }
 
-static void api_194(asb_script_t *s)   /* [194] FUN_8c024788  clear_enemy_field_and_hide_linked_object(enemy_ref) (tentative) */
+static void api_194(asb_script_t *s)   /* [194] FUN_8c024788  despawn_enemy(enemy_ref) */
 {
     /* DC: pops 1 int (enemy record pointer), forwards to FUN_8c05b990 —
-     * now traced: zeroes the record's first field (`*param_1 = 0`) and
-     * clears the confirmed visibility-toggle byte (`+3 = 0`) on an
-     * object handle stored at the record's `+0x1c` slot (`param_1[7]`)
-     * — the same handle-visibility field this project has ground-
-     * truthed repeatedly elsewhere (`API[543]`, `API[21]`/`[22]`).
-     * Sits in the same enemy-record function cluster as the neighboring
-     * `API[195]`/`cancel_enemy_attack`, so plausibly a "detach/hide
-     * this enemy's linked object and clear the reference" cleanup call.
-     * Ground-truthed via FUN_8c024788/FUN_8c05b990. No per-enemy AI
-     * record is modeled on this port, so pop the value (previous stub
-     * already did this correctly — label-only fix). */
+     * zeroes the record's first field (`*param_1 = 0`) and clears the
+     * confirmed visibility-toggle byte (`+3 = 0`) on the object handle at
+     * `+0x1c` (`param_1[7]`) — the same handle-visibility field this
+     * project has ground-truthed elsewhere (`API[543]`, `API[21]`/`[22]`).
+     *
+     * The tentative "clear_enemy_field_and_hide_linked_object" label is
+     * retired: field 0 is not an arbitrary field but the enemy roster's
+     * *liveness* flag. FUN_8c0571f4 (API[173]/spawn_enemy) sets it to 1
+     * when it hands out a slot, and both the per-frame enemy loop
+     * (FUN_8c0582f4) and the alert-level scan (FUN_8c0591ac) gate on
+     * `*rec != 0` to decide whether a slot counts at all. Clearing it is
+     * a despawn.
+     *
+     * Corpus fact worth keeping: API[173] has 236 call sites in 55
+     * scripts, API[194] has **zero**. The roster only ever grows during
+     * play; the only other writer of field 0 anywhere in the ROM is
+     * FUN_8c04ad62 (the .ACM cutscene enter/leave path), which saves the
+     * flag, deactivates the participating enemies, and restores it on the
+     * way out. Verified in both call shapes — a whole-ROM 4-byte-aligned
+     * literal scan and a PC-relative bsr/bra scan — so FUN_8c05b990 has
+     * exactly one caller. See todo.md (176).
+     *
+     * No per-enemy AI record is modeled on this port, so pop the value. */
     asb_pop_int(s);
 }
 
@@ -13843,7 +13861,20 @@ static void api_536(asb_script_t *s)   /* [536] show_vrmenu_message(mode, arg2, 
      * new subsystem, though the exact relationship between the two
      * dispatchers isn't confirmed. No return value. Ground-truthed via
      * FUN_8c029984 -> FUN_8c092f88 -> FUN_8c0941d4/FUN_8c0942e4/
-     * FUN_8c09403c. No VRMenu system exists on this port, so this stays
+     * FUN_8c09403c.
+     *
+     * Now also the confirmed source of **script event 0x19**: modes 0/1/3
+     * drive the engine's generic menu widget (`FUN_8c11d350` create,
+     * `FUN_8c11d458` add item, `FUN_8c11d62c` show, `FUN_8c11dca0` tick),
+     * whose tick fires 0x19 to *every* registered script when the player
+     * commits a choice — arg0 = item index, arg1 = that item's chosen
+     * option (or, on the cancel button, the last item's last option).
+     * The corpus has zero handlers for 0x19: the shipped dialogs read the
+     * answer through the widget's C callback (`menu+0x64`) instead. All
+     * 111 API[536] sites are LICENCE_* scripts, so in practice this is
+     * the bike-licence test's retry prompt. See todo.md (176).
+     *
+     * No VRMenu system exists on this port, so this stays
      * a no-op. Pop the 3 values (previous stub popped nothing — same bug
      * class as API[397] etc.). */
     asb_pop_int(s);

@@ -16418,3 +16418,91 @@ Damit ist auch klar, dass es **zwei** Abfrageketten gibt, was (189) implizit ver
   gelesen.
 * Ob `0x8c046460` und `0x8c046530` wirklich 1/2/3 Punkte behandeln, habe ich **nicht** belegt — das war
   eine Vermutung aus den (kontaminierten) Operationszählungen. Sie ist plausibel, aber ungeprüft.
+
+---
+
+## 2026-08-12 (191) — Der lebende Containment-Test vollständig decodiert, und ein Kreuzprodukt, das keines ist
+
+Der offene Punkt aus (190): `FUN_8c096814`, „in beiden Kollisionsketten der Schlüssel und in keiner
+gelesen". 77 Instruktionen, aus den Opcodes gelesen — Ghidras 222 Zeilen C und seine
+Fünf-Parameter-Signatur mit führendem `double` sind beides FPU-Rauschartefakte, es sind **vier Zeiger**.
+
+### `FUN_8c096814(a, b, c, out)`
+
+```
+u = a - b            fr15/fr14/fr13
+v = c - b            fr12/fr11/fr10
+out.x = u.z*v.y - u.y*v.z
+out.y = u.x*v.z - u.z*v.x
+out.z = u.y*v.x - u.x*v.y
+```
+
+Das ist **`out = (c − b) × (a − b)`** — ein Dreipunkt-Kreuzprodukt mit **`b` als Scheitel**, und in der
+Reihenfolge `v × u`, nicht `u × v`. Die Vorzeichenkonvention ist damit festgenagelt.
+
+### `FUN_8c0a06f4(mesh, poly, P)` — der Test, den (189) für unlesbar erklärt hatte
+
+| | |
+|---|---|
+| `poly+0x10` | `u16`-Eckenindexfeld |
+| `poly+0x14` | `u8` Eckenanzahl |
+| `mesh+4` | Vertexfeld, Schrittweite 12 |
+
+```
+ref = (P - v[0]) × (v[n-1] - v[0])        // Referenzkante (v[n-1], v[0])
+wenn ref == (0,0,0): return 0              // P liegt auf der Kantengeraden -> raus
+normalisiere ref                           // FUN_8c011508
+
+für j = 1 .. n-1,  i = j-1:
+    cur = (P - v[j]) × (v[i] - v[j])
+    wenn cur == (0,0,0): ... Sonderfall
+    normalisiere cur
+    d = dot(ref, cur)                      // FUN_8c0114ac, per SH-4 fipr, Ergebnis in fr7
+    wenn d < -0.001f: return 0             // Umlauf kippt -> außerhalb
+return 1
+```
+
+Also ein **Test auf gleichbleibenden Umlaufsinn über normalisierte Kantenkreuzprodukte**, mit einer
+Toleranz von **−0,001** auf das Skalarprodukt — knapp negativ, damit ein Punkt exakt auf einer Kante,
+wo das normalisierte Kreuzprodukt zappelt, noch als innen gilt. Kein Baryzentrik-, kein
+dominante-Achse-Verfahren; beides hatte ich in (189)/(190) offengelassen bzw. nur ausgeschlossen.
+
+Damit ist die Kette B vollständig: `FUN_8c045f7c` (Baumlauf) → `FUN_8c0465cc` & Geschwister
+(Ebenen-Vorauswahl, `d² < 0.01f`) → `FUN_8c0a06f4` (Containment) → `FUN_8c096814` (Kantenkreuz) +
+`FUN_8c011508` (Normalisieren) + `FUN_8c0114ac` (`fipr`-Skalarprodukt).
+
+### Korrektur: `FUN_8c0a7968` ist kein Kreuzprodukt
+
+`docs/formats.md` Zeile 706 schrieb, `FUN_8c04370c` (die Ebenen-Vorberechnung je Polygon) hole seine
+Normale über „`FUN_8c0a7968` = cross product". Aus den Opcodes: **39 Instruktionen, null `fmul`, drei
+`fsub`-Paare** — das ist ein **Vec3-Subtrahieren an Ort und Stelle** (`dst -= src`), das Geschwister des
+längst dokumentierten `FUN_8c0a78f0` (`dst += src`). Ein Kreuzprodukt ohne eine einzige Multiplikation
+gibt es nicht.
+
+Das echte Kreuzprodukt dort ist **`FUN_8c0a7a78(out, a, b)`**, und es rechnet `out = a × b` in
+**Standardreihenfolge** — nachgerechnet: `out.x = a.y*b.z − a.z*b.y`.
+
+> **Merksatz: eine Funktion, die eine Rechnung tun soll, muss die passenden Rechenbefehle enthalten.**
+> Die Prüfung kostet einen Befehlszähler: `fmul=0` schließt jedes Kreuzprodukt aus, ohne dass man eine
+> Zeile verstehen muss. Dieselbe Klasse von Gegenprobe wie das `fabs`-Zählen in (189) — nur diesmal
+> über eine ganze, sauber begrenzte Funktion statt über einen überlaufenden Dump.
+
+### Zwei Konventionen, die sich nicht in die Quere kommen
+
+Die Engine trägt also **zwei** Kreuzprodukt-Helfer mit **verschiedenen** Konventionen:
+`FUN_8c0a7a78` als klassisches `a × b` auf zwei Vektoren, `FUN_8c096814` als Scheitelform
+`(c − b) × (a − b)`. Ebenennormalen kommen vom ersten, der Kantentest vom zweiten.
+
+Das wäre die klassische Stelle für einen Vorzeichenfehler — ist hier aber keiner:
+`FUN_8c0a06f4` vergleicht ausschließlich **seine eigenen** Ergebnisse gegeneinander (`ref` gegen `cur`),
+nie gegen die Ebenennormale aus `FUN_8c04370c`. Die Konventionen treffen sich nirgends. Das ist eine
+Feststellung, keine Vermutung, und sie ist der Grund, warum es sich lohnt sie aufzuschreiben: wer den
+Test nachbaut und dabei die Ebenennormale zur Referenz macht, bekommt genau hier ein Vorzeichenproblem,
+das das Original nicht hat.
+
+### Offen
+
+* `FUN_8c046660` (die einzige der vier Vorauswahl-Funktionen mit einem `fdiv`) bleibt ungelesen — dort
+  steckt die eigentliche Strahl/Ebene-Schnittrechnung von Kette B.
+* Die ~600 Zeilen Plane-/Baryzentrik-Rechnung in `FUN_8c097ffc` (Kette A) ebenfalls.
+* Nichts davon ist im Port implementiert; der Port hat weiterhin keine Kollisionsantwort.

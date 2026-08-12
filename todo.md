@@ -14707,3 +14707,160 @@ Kandidaten im Weltursprung angeboten. Tabelle: 150 → **145 Einstiege über 77 
   Kapitelfolge liegt jetzt aber als Datum vor, falls je eine Debugtaste dafür gewollt ist.
 * 72 der 127 `0x03`-Handler sind leer (nur `YIELD`) — der Haken wurde flächendeckend angelegt und nur
   dort gefüllt, wo ein Sprungziel Sinn hatte.
+
+---
+
+## 2026-08-12 (176) — `0x19` benannt: der Eventkatalog ist lückenlos, und `0x1c` kann praktisch gar nicht feuern
+
+Fortsetzung von (175), das drei Anomalien offen ließ. Zwei davon sind erledigt, eine bleibt eine
+Lücke in der Nummerierung.
+
+### Zuerst: das meiste davon war schon da
+
+Ich bin über `FUN_8c0591ac` gestolpert und hielt drei Dinge für Funde. Sie stehen alle längst hier:
+`0x1c` ist seit (116) benannt („alle Gegner beruhigt"), `FUN_8c0dc278(0, …)` ist seit (117) als
+Broadcast belegt, Ghidras `param_5` ist seit (123) als stehengebliebenes Register entlarvt, und
+`FUN_8c05ba96`/`set_enemy_ai_state` samt aller 54 Zustände steht in AGENTS.md.
+
+Am knappsten war es beim Gegner-Alarmfeld: (96) notierte `gegner+0x48c8` und ein Nullergebnis für die
+Schreibersuche, (97) hat die Ziffernverdrehung zu `0x4c8c` bereits korrigiert und die Schreiber
+gefunden. Ich war dabei, dieselbe Korrektur ein zweites Mal als Fund aufzuschreiben.
+
+> **Merksatz: `grep` gegen die eigene Doku ist billiger als jeder Disassembler-Lauf.** Vier von fünf
+> „Funden" dieser Runde sind an dieser Prüfung gestorben, nicht an der Grundwahrheit. Vgl. den
+> Merksatz aus Follow-up 35 zur Gegner-FSM — dort war es dieselbe Zeile, zwei Tage später.
+
+### Was wirklich neu ist: Event `0x19`
+
+Zwei Erzeuger, beide in `FUN_8c11dca0` (`0x8c11dd52`, `0x8c11ddfc`), beide mit `r4 = 0`, also an
+**alle** registrierten Skripte. Das ist der Tick eines **generischen Menü-Widgets**, das das Spiel
+zweimal instanziiert:
+
+| Funktion | Rolle |
+|---|---|
+| `FUN_8c11d350(x,y,w,h,?,max)` | erzeugen |
+| `FUN_8c11d708(menu, font, farbe, …)` | Schriftart setzen (`"Font_Options_small"`) |
+| `FUN_8c11d41c` / `FUN_8c11d444` | Geometrie / **C-Rückruf** (`menu+0x64`) |
+| `FUN_8c11d660` / `FUN_8c11d458(menu, typ, text, flags)` | leeren / Eintrag anhängen |
+| `FUN_8c11d62c(menu, an)` / `FUN_8c11d774` | ein-/ausblenden / freigeben |
+| `FUN_8c11d814` / `FUN_8c11dca0` | zeichnen / **Eingabe-Tick** |
+
+Ein Eintrag ist 0x18 Bytes: `+0` Typ (1 = Schaltfläche, 2 = Auswahl), `+4` Optionsfeld, `+0x14`
+Optionsanzahl, `+0x15` gewählte Option. Bei Typ 2 zerlegt `FUN_8c11d458` den Text an `&` (0x26) in
+die Optionen — `+0x14` zählt beim Zerlegen hoch, `+0x15` startet bei 0; bei Typ 1 bleibt `+0x15` auf
+`-1`.
+
+Damit sind die Argumente eindeutig:
+
+```
+Bestätigen:  fire_event(alle, 0x19, aktueller_index, eintrag->+0x15)
+Abbrechen:   fire_event(alle, 0x19, anzahl-1,        letzter->+0x14 - 1)
+```
+
+also **arg0 = gewählter Eintrag, arg1 = dessen gewählte Option**; Abbrechen meldet den letzten
+Eintrag mit seiner letzten Option. Beides erst nach `FUN_8c11d310`, einem Flankenfilter
+(`DAT_8c151468` gegen `DAT_8c151464` plus Wiederholzähler `DAT_8c151460`) — es feuert auf frischen
+Tastendruck, nicht pro Frame.
+
+**Wer das Menü baut:** `API[536]`/`show_vrmenu_message` → `FUN_8c092f88`, ein 7-Wege-Verteiler.
+Modus 0 (`FUN_8c093e8c`) und 1 (`FUN_8c09403c`) bauen die eigentlichen Ja/Nein-Dialoge, 3
+(`FUN_8c0941d4`) legt das Widget an, 5/6 blenden aus und geben frei. `API[536]` hat **111
+Aufrufstellen, alle in `LICENCE_*`-Skripten** — in der Praxis ist `0x19` also die Antwort auf die
+Wiederholungsabfrage des Motorrad-Lizenztests. Ergänzt [[project_bike_race_checkpoints]].
+
+**Null Handler im Korpus**, und das ist kein Versehen: die ausgelieferten Dialoge lesen die Antwort
+über den C-Rückruf `menu+0x64` (`&LAB_8c093db4` u. a.), nicht über das Event. `0x19` ist ein
+Skript-Haken, den die Engine anbietet und den das Spiel selbst nicht benutzt.
+
+### `0x1c`: nicht nur ungehört, sondern praktisch unerreichbar
+
+(116) nannte es „alle Gegner beruhigt — kein Skript hört zu". Die Bedingung ist jetzt bis auf die
+Aufrufzahlen ausgemessen, und sie ist enger als der Name klingt.
+
+`FUN_8c0591ac` (byte-exakt bei `0x8c0591ba`–`0x8c059222` nachgelesen) setzt ein Flag auf 1, läuft über
+`i < DAT_8c14b0cc`, löscht das Flag bei jedem Datensatz mit `*rec != 0`, und feuert nach der Schleife
+`0x1c`, falls das Flag steht **und** `_DAT_8c2355a8 == 0`.
+
+Feld 0 ist die **Belegungsmarke** der Gegnerliste. Damit hängt alles an ihren Schreibern:
+
+| Schreiber | Wirkung | Aufrufe |
+|---|---|---|
+| `FUN_8c0571f4` (`API[173]`/`spawn_enemy`) | `= 1` | **236** Stellen in 55 Skripten |
+| `FUN_8c05b990` (`API[194]`) | `= 0` | **0** Stellen |
+| `FUN_8c04ad62` (`.ACM`-Cutscene rein/raus) | sichert, `= 0`, stellt wieder her | C-seitig |
+
+`DAT_8c14b0cc` ist ein Höchststand und sinkt nie. Die Liste leert sich im ausgelieferten Spiel also
+**nur** während einer Cutscene, die zufällig jeden aktiven Gegner beteiligt — oder in einem Level,
+das nie einen spawnt.
+
+Und der Riegel passt dazu: `FUN_8c056c4c` (Poolzuteilung) setzt `_DAT_8c2355a8 = 1`, damit die beim
+Levelstart trivial wahre Bedingung nicht sofort feuert. Zurückgesetzt wird er vom Auftauen des
+Gegnersystems (`FUN_8c0582f4`), von `FUN_8c04ad62` — und von `API[183]`. Dessen 6 Skripte spawnen
+**alle** selbst Gegner, können also mit dem Zurücksetzen nichts auslösen.
+
+> **Merksatz: ein „feuert nie"-Befund braucht zwei Zählungen, nicht eine.** „Kein Handler" sagt, dass
+> niemand zuhört. Erst „Erzeugerbedingung praktisch unerreichbar" sagt, dass auch niemand ruft. Die
+> zweite Zählung war hier billiger als die erste und aussagekräftiger.
+
+### Zwei Suchformen statt einer
+
+Dass `FUN_8c05b990` nur einen Aufrufer hat, ist über **beide** Aufrufgestalten geprüft: ein
+wortausgerichteter Literalscan über das ganze ROM (`0x8c0247ac`, im Rumpf von `API[194]`) und ein
+`bsr`/`bra`-Scan über den ±4-KB-Bereich, den ein PC-relativer Sprung erreicht (nichts). Dasselbe für
+`FUN_8c0571f4` (nur `0x8c024150`, im Rumpf von `API[173]`). Genau die Lücke, vor der
+[[reference_find_writers]] warnt — ein Literalscan allein hätte einen `bsr`-Aufrufer nicht gesehen.
+
+Was diese Prüfung **nicht** abdeckt: ein Schreibvorgang auf Feld 0 über einen Zeiger, der weder aus
+`0x4d3c` in derselben Funktion noch aus `FUN_8c05ced6` (Gegnersuche über den Namen) stammt.
+`FUN_8c04ad62` war genau so ein Fall und ist mir beim ersten Durchgang durchgerutscht.
+
+### `API[194]` heißt jetzt `despawn_enemy`
+
+`asb_api.c` führte es als „clear_enemy_field_and_hide_linked_object (tentative)" — „löscht ein Feld
+und versteckt ein Objekt". Feld 0 ist aber kein beliebiges Feld, sondern die Belegungsmarke, auf die
+sowohl die Frameschleife (`FUN_8c0582f4`) als auch der Alarmscan gattern. Etikett ersetzt, Beleg im
+Kommentar. `API[183]`s „unrelated global (purpose untraced)" ist ebenfalls aufgelöst: es ist der
+`0x1c`-Riegel.
+
+### `tools/asb_event_catalog.py` — der Katalog als Lauf statt als Prosa
+
+Der Eventkatalog ist über (114), (116), (117), (125), (175) und jetzt (176) von Hand gewachsen,
+jedes Mal mit einer etwas anderen Methode. Das ist die Bauweise, in der eine veraltete Zeile
+überlebt. Das Werkzeug erzeugt die ganze Tabelle in einem Lauf aus ROM und Korpus:
+
+* ROM-Erzeuger: Registerverfolgung an allen Aufrufstellen der vier Verteiler.
+* Skript-Erzeuger: `asb_stack_sim` über `API[162]` und `API[44]`.
+* Datenerzeuger: `.PPF`-Zeilen mit Subgoal `58` (`Script_Message`).
+* Handler: Sprungtabellenzählung über alle `.ASB`.
+
+**Aufrufstellen innerhalb der Verteiler selbst werden als Weiterleiter gemeldet, nicht als
+ungelöst.** Das ist der Unterschied zwischen „11 Stellen konnte ich nicht auflösen" und „11 Stellen
+können gar keine Konstante tragen": alle 14 nicht auflösbaren Stellen liegen in `FUN_8c0dc278`,
+`FUN_8c0dc7e4`, `FUN_8c0ca93e`, `FUN_8c0df55c`, `API[162]`, `API[44]` oder dem Subgoal-Pusher. Der
+Erzeugerkatalog ist damit **durch Konstruktion** vollständig, nicht durch Handarbeit.
+
+Ausgabe: 456 Skripte, 14 Weiterleiter, **0 ungelöste Stellen auf beiden Seiten**. Jedes Event von
+`0x00` bis `0x23` hat jetzt beide Spalten. Nur drei Zeilen sind keine gewöhnlichen Events:
+
+| | |
+|---|---|
+| `0x02`, `0x15` | existieren gar nicht — weder Erzeuger noch Handler; Löcher in der Nummerierung |
+| `0x03` | 127 Handler, kein Erzeuger (Entwicklerauslöser, (175)) |
+| `0x04`, `0x19`, `0x1c` | Erzeuger, kein Handler |
+
+**Ein Fehler des Werkzeugs, selbst gefangen:** der erste `.PPF`-Leser fand null `Script_Message`,
+obwohl (175) genau eine kennt. Die Zeile lautet `8 58 , 0 , -2 , 30 , 0 , 0` — Leerzeichen *um* die
+Kommas. Ein `split()` auf Leerzeichen zerlegt die Argumentliste in Einzeltokens und findet nie ein
+Komma. Ohne die bekannte Sollzahl aus (175) wäre das ein stilles Nullergebnis geblieben — und ein
+Nullergebnis war in dieser Runde genau die Sorte Aussage, um die es geht.
+
+### Offen
+
+* `0x21`/`0x22`/`0x23` haben je einen Erzeuger und Handler, sind aber nur gezählt, nicht benannt.
+  Der Katalog ist vollständig im Sinne von „beide Seiten überall belegt", nicht im Sinne von „jede
+  Zeile trägt eine Bedeutung".
+* Nichts davon im Port erzeugt: `0x19` und `0x1c` haben keinen Empfänger im Korpus, ein Erzeuger
+  wäre folgenlos. Der Menü-Widget-Stapel (`FUN_8c11d350`…`FUN_8c11dca0`) ist im Port nicht
+  nachgebaut; `font2d.c`/`ui_text.c` hätten die Bausteine dafür.
+* Ungeprüft geblieben: ob Feld 0 der Gegnerliste noch einen vierten Schreiber über einen Zeiger hat
+  (siehe oben).

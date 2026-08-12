@@ -360,6 +360,12 @@ void aob_free(aob_model_t *model);
  */
 int aob_set_surfaces_visible_by_prefix(aob_model_t *model, const char *prefix, int visible);
 
+/* Same, matching `token` anywhere in the object name rather than only at the
+ * start. Use this for markers that are not guaranteed to lead the name --
+ * `CHEAPSHADOW` is the live case, since Jack's models spell it
+ * `All_CheapShadow`. See todo.md (186). */
+int aob_set_surfaces_visible_by_substr(aob_model_t *model, const char *token, int visible);
+
 /* ── Internal helpers exposed for aob_anim.c ────────────────────────────────
  * Not part of the "stable" public API -- these are aob_parser.c's own
  * matrix/skinning primitives (used at load time to bake the bind pose),

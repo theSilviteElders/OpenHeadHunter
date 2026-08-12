@@ -15875,3 +15875,128 @@ Locale — `tolower()` wäre es nicht). Verifiziert mit einer Wegwerf-Sonde, die
 * Ob andere `strcmp()`-Stellen im Port ROM-Vergleiche nachbilden, die eigentlich
   groß-/kleinschreibungsunabhängig sind, habe ich **nicht** geprüft. `FUN_8c0dd3a4` und
   `FUN_8c0a1c68` sind die beiden Kandidaten, an denen es sich lohnen würde.
+
+---
+
+## 2026-08-12 (186) — Die Namensvergleiche des Ports gegen die des ROMs geprüft: eine Divergenz, zwei tote Zeilen, ein sichtbarer Fehler
+
+Der offene Punkt aus (185): ob weitere `strcmp()`-Stellen im Port ROM-Vergleiche nachbilden, die
+eigentlich groß-/kleinschreibungsunabhängig sind.
+
+### Der Umfang der ROM-Regel, und ob sie tragend ist
+
+`FUN_8c0dd3a4` (Längenprüfung, dann `'A'..'Z'` beidseitig `+0x20`) hat **27 direkte Aufrufer**, plus
+`FUN_8c0a1c68` — die generische Namenslisten-Suche, die selbst 9 Aufrufer hat und über `FUN_8c0dd3a4`
+auflöst. **Im gesamten Datenpfad der Engine gibt es keinen groß-/kleinschreibungsabhängigen
+Namensvergleich.**
+
+Bleibt die Frage, ob das defensiv ist oder tragend. Gemessen, neues Werkzeug
+`tools/name_case_audit.py`: pro Archiv die Zeichenketten, die die eigenen `.ASB`-Skripte übergeben,
+gegen die Namen, die die eigenen Binärassets deklarieren.
+
+**Filenamen sind dafür unbrauchbar** und werden ausgeschlossen: ISO9660 hat auf der GD-ROM jeden Pfad
+großgeschrieben, also „passt" jede gemischt geschriebene Skriptzeichenkette bauartbedingt nicht zu ihrer
+Datei — ein Extraktionsartefakt, keine Aussage über das Spiel. Namen *innerhalb* von `.AGD`/`.ASW`
+behalten die Schreibweise ihres Autors, und genau die vergleicht eine Namensregistrierung.
+
+| Namensraum | exakt | nur ohne Fallunterscheidung | Anteil |
+|---|---|---|---|
+| `AGD PATH` (nur `API[173]`) | 314 | **158** | **33,5 %** |
+| `AGD PATH` (alle APIs) | 406 | 158 | 28,0 % |
+| `ASW NAME` | 267 | 103 | 27,8 % |
+
+Und: **0 unauflösbar.** Jede der 472 Pfadnamen-Übergaben von `API[173]`/`spawn_enemy` findet ihr Ziel —
+aber nur zwei Drittel buchstabengleich. `Path_Patrol_01` existiert in den ausgelieferten `.AGD` in
+**vier** Schreibweisen (`Path_Patrol_01`, `Path_patrol_01`, `path_Patrol_01`, `path_patrol_01`).
+`FUN_8c0571f4` bricht bei einem Fehlschlag *hart* ab (`"Pathname not found: '%s'"`) — eine
+fallunterscheidende Engine hätte ein Drittel aller Gegner-Spawns getötet. Die Regel ist tragend, nicht
+defensiv. `--variants` zählt es von der anderen Seite: 13 Namen in `AGD PATH`, 3 in `AGD DYNO` und 281
+in `ASW NAME` werden im Korpus mehr als einmal verschieden geschrieben.
+
+Damit ist auch nachträglich klar, dass (185)s `Path_Searchpoints`-Fund kein Einzelfall war, sondern die
+Regel.
+
+### Zwei Portstellen geprüft und für sauber erklärt
+
+* **Levelnamen** (`asb_api.c:1166`, `strcmp(e->level, level)`): beide Seiten sind großgeschrieben —
+  `level_name_from_script()` per `toupper()`, `tools/gen_level_spawns.py` per `dest.upper()`. Kein
+  Fehler.
+* **Die zwei `strcmp()` in `agd_loader.c`** (DYNO-Handle-Gültigkeit, Gruppengrenze): beide vergleichen
+  Zeichenketten *derselben* Herkunft, die Schreibweise kann nicht abweichen. Kein Fehler.
+* **AHF-Einträge** (`ahf_archive.c`): hat längst einen Rückfall auf `strcasecmp`. Kein Fehler.
+
+### Die echte Divergenz: `aob_set_surface_visible_by_name`
+
+`API[39]`/`set_submeshes_visible_by_tag` ist `FUN_8c021be0`, und es steht **in der Liste der 27**: es
+läuft die Unterobjekte des Modells ab und vergleicht das Skript-Tag gegen den Namen bei `+0x90` mit
+`FUN_8c0dd3a4`. Der Port verglich mit `strcmp`/`strncmp`. Auf `strcasecmp`/`strncasecmp` umgestellt.
+
+Die Divergenz hatte im Repo längst Spuren hinterlassen: `game_main.c`, `aob_viewer/main.c` und
+`tools/aob_preview.c` rufen den Präfix-Matcher **zweimal je Begriff** auf — einmal `"Wp_"`, einmal
+`"WP_"`; einmal `"CheapShadow"`, einmal `"CHEAPSHADOW"`. Über alle **10 443** ausgelieferten `.AOB`
+gezählt:
+
+| Schreibweise | Treffer |
+|---|---|
+| `Wp_` | 322 |
+| `WP_` | 14 |
+| `CHEAPSHADOW` | 18 |
+| `CheapShadow` | **0** |
+| `Flame` | **0** (gegen `flame` 18×) |
+
+**Zwei der Aufrufe im Port trafen also nie etwas.** `aob_viewer` benutzte übrigens von Anfang an
+`strncasecmp` — das Orakel dieses Projekts hatte recht und das Spiel unrecht, die umgekehrte Richtung
+zur gewohnten. Nebenwirkung der Doppelaufrufe: die gemeldeten Zahlen waren doppelt (DOCKWORKER1 „hid
+20" bei 16 Oberflächen). Redundante Aufrufe entfernt, Zahlen wieder ehrlich (10 bzw. 8, deckungsgleich
+mit der Kontrollmessung vor der Änderung).
+
+**Was diese Umstellung ausdrücklich *nicht* tut**: mehr verstecken. Jede abweichend geschriebene
+Oberfläche liegt auf einem *Gegner*-Modell (`flame` bei allen zehn Bikern, `Black_guardian` bei den
+DOCKWORKERn), und die Aufrufer übergeben nur Jacks Modell. Für `API[39]` selbst lässt sich keine
+ausgelieferte Fallabweichung zeigen: seine Korpus-Tags sind Adams `Armor_*`-Untermeshes, und das
+Bossmodell liegt nicht im extrahierten Assetbaum. Also: eine beseitigte Divergenz und zwei tote
+Zeilen, kein Bildfehler.
+
+### Der Bildfehler steckte nebenan: `All_CheapShadow`
+
+Beim Zählen fiel auf, dass der CHEAPSHADOW-Filter ein **Präfix**-Test ist
+(`strncasecmp(name, "CHEAPSHADOW", 11)`). Jacks Modelle nennen das Objekt aber `All_CheapShadow` —
+`All_` ist sein eigener Oberflächen-Namensraum. Also greift der Filter dort **nicht**, und
+`JACK.AOB`, `JACKACTIONOUTFIT.AOB`, `JACKHALFACTION.AOB`, `JACK_WET.AOB` zeichneten ihre
+Schattensilhouette weiter als feste Geometrie — genau der Defekt, für den dieser Block einst gegen
+BIKEJACK geschrieben wurde.
+
+18 Präfixtreffer + 4 Nicht-Präfixtreffer = **22** — die Zahl, die der Kommentar über dem Filter
+bereits behauptete. Der Kommentar zählte 22 Modelle und nannte `CheapShadow` sogar als Schreibweise;
+gefixt wurden 18. Auf Teilstring umgestellt (`strcasestr`, und im Viewer ein neues
+`aob_set_surfaces_visible_by_substr`). Teilstring ist hier sicher: die vier Namen
+(`CHEAPSHADOW_BIKE`, `CHEAPSHADOW_Angela`, `CHEAPSHADOW_GREYWOLF`, `All_CheapShadow`) sind der
+vollständige Satz im Korpus.
+
+Verifiziert mit Bildvergleich durch den **Spiel**-Renderer, zwei Blickwinkel (die Lehre aus der
+Kamera-Pitch-Illusion): JACKHALFACTION vorher/nachher unterscheidet sich in **230** Pixeln von vorn und
+**382** von oben. Klein, weil es eine flache Fläche an den Füßen ist und nicht wie bei BIKEJACK eine
+körpergroße Silhouette — aber messbar und in beiden Ansichten vorhanden. Der Viewer meldet jetzt
+`[shadow] hid 1 cheap-shadow surface(s)`, vorher gar nichts.
+
+> **Merksatz: der Gegenbeleg lag im eigenen Repo, in DREI Dateien verteilt.** `AGENTS.md` listet
+> `All_CheapShadow` namentlich in JACKHALFACTIONs Objektliste. `aob_loader.c`s Kommentar nannte
+> `CheapShadow` als Schreibweise und die Zahl 22. Der Filter daneben deckte 18 ab. Keine der drei
+> Stellen ist falsch — sie wurden nur nie gegeneinander gelesen. (185) lernte „eine Doku-Formulierung
+> ist eine Behauptung, kein Zitat"; hier ist die Doku **richtig** und wird trotzdem nicht befolgt. Der
+> billige Test ist derselbe: **die Zahl im Kommentar nachzählen.** 22 gegen 18 hätte es sofort gezeigt.
+
+### Offen
+
+* `game_main.c` hat dieselben redundanten Doppelaufrufe und die beiden nie greifenden Zeilen
+  (`"Flame"`, `"Black_Guardian"` — auf Jacks Modell hat keine der beiden ein Ziel, seine Mündungsfeuer
+  heißen `Wp_*_Flame` und werden vom `Wp_`-Präfix erfasst). Die Datei trägt fremde unversionierte
+  Arbeit, deshalb **nicht angefasst**; das Aufräumen ist die Entscheidung des Eigentümers. Funktional
+  schadet keine der Zeilen.
+* `asb_api.c:617` (`strcmp(g_named_res[i].path, path)`) ist der letzte verbliebene
+  fallunterscheidende Namensvergleich. Er vergleicht selbst erzeugte Pfade gegen selbst erzeugte
+  Pfade, also derselbe Fall wie `agd_loader.c` — geprüft, nicht geändert.
+* `ASW NAME` wird von `name_case_audit.py` per flachem Tag-Scan gelesen, nicht strukturell geparst.
+  Deshalb steht es als eigener Namensraum in der Ausgabe: ein erfundener Name darf die
+  strukturell geparsten `AGD`-Zahlen nicht verunreinigen. Die 27,8 % sind daher eine Größenordnung,
+  keine belegte Zahl — anders als die 33,5 % bei `AGD PATH`.

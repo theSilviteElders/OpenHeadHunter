@@ -142,7 +142,17 @@ def reachability(rom):
 
 def prev_is_return(rom, addr):
     """Is the instruction 4 bytes before addr an rts/rte? (i.e. is this a real
-    function start rather than a point Ghidra cut a function at)"""
+    function start rather than a point Ghidra cut a function at)
+
+    Advisory only, and it has a known blind spot worth naming: this binary
+    contains code blocks with SEVERAL entry points and ONE shared epilogue. The
+    `.ACT` BSP leaf tests are the confirmed case -- 0x8c046460, 0x8c046530 and
+    0x8c0465cc all `bra 0x8c046648` and only the last carries an `rts`, so two
+    of the three are real, `jsr`-reached entry points that no `rts` precedes
+    (todo.md (190)). That is also why Ghidra never made functions of them: its
+    partitioner leans on return boundaries. The dead/alive verdict itself does
+    not use this check, so the blind spot cannot produce a wrong verdict -- it
+    only makes the printed hint misleading for such entries."""
     off = addr - BASE - 4
     if off < 0 or off + 2 > len(rom):
         return None

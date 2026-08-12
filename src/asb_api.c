@@ -12880,6 +12880,10 @@ static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  repair_path_edge â
      * one works on boxes spanned by two patrol-graph node positions (with the
      * loop expanding "degenerate" dimensions by +-200 to make them enterable).
      *
+     * DECIDED 2026-08-12: asked, and the answer was "leave it". This is a
+     * carried state, not an open task -- do not reopen it on the strength of
+     * either argument below; both are known and were weighed.
+     *
      * I removed this body once and put it back: the earlier pass had already
      * decided to keep it, on the recorded grounds that deleting it would
      * silently drop a visible feature and that its consumer lives in a file

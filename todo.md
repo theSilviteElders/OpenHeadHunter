@@ -15309,3 +15309,107 @@ ID-Benennung in `asb_api.c` ändert sich am Programm nichts. Build sauber.
   Skriptcode, und ist 65 Mal Handarbeit mit geringem Ertrag je Einheit.
 * Bank `0x85`s vier Stellen mit berechnetem Bitindex (`LEILA_OFFICE_AS`) sind weiterhin die einzigen
   unaufgelösten im ganzen Flaggenverkehr.
+
+---
+
+## 2026-08-12 (181) — `FUN_8c0204e8` ist kein Wegfinder, und AGD `PATH`s Verbraucher stand die ganze Zeit da
+
+Ziel war der in [[project_agd_path_consumer]] notierte nächste Schritt: „finde die Umwandlungsfunktion,
+die aus den 24-Byte-Plattenrecords die 16-Byte-Laufzeitform mit zwei Nachbarlisten baut". Die gibt es
+nicht. Zwei Formate, nicht eine Umwandlung.
+
+### Die 16-Byte-Doppelliste ist ein eigenes Dateiformat
+
+`FUN_8c0209a8` — gefunden über den Store nach `+0x44`, nicht gesucht — ist der **`.aad`-Lader**
+(Pfad `"Object\" + <a> + <b> + ".aad"`, Fehlerstrings `Error: Not an "Animation Sequnce" file:` samt
+Entwicklertippfehler). Sein Label-Fall 2 (`STAT`) tut genau das:
+
+```
+u16 count;  alloc(count << 4)
+je Eintrag:  2B -> +0 (Flags)   2B -> +4 (countA)   alloc+read -> +8  (Liste A)
+                                2B -> +6 (countB)   alloc+read -> +0xc (Liste B)
+```
+
+Das ist Feld für Feld, was `FUN_8c0204e8` liest — **beide Nachbarlisten stehen so auf der Platte**.
+Die vermutete Umwandlung war ein Phantom, entstanden aus der Annahme, die Laufzeitform müsse von der
+AGD-`PATH`-Form abstammen.
+
+**Und das war seit dem 2026-08-07 schon geklärt.** [[project_aad_animation_manifest]] sagt es
+wörtlich: „`STAT` is confirmed, not speculated, as the blend-graph pathfinder's real data source".
+`FUN_8c0204e8` ist ein **Animations-Blendgraph**-Wegfinder: Knoten sind Clips, die zwei Listen sind
+Übergangskanten. Die ältere Notiz stand daneben und behauptete weiter, es sei ein Wegpunkt-Wegfinder
+über AGD `PATH`.
+
+### Zwei APIs trugen das falsche Etikett — gefunden von einem neuen Prüfer
+
+`api_174` nennt `FUN_8c0204e8` seit Langem korrekt „the animation blend-graph transition helper".
+Zwölfhundert Zeilen entfernt nannten **`api_081`** („`pathfind_object_to_node`") und **`api_515`**
+(„`play_cue_and_pathfind_to_node1`") dieselbe Funktion „the confirmed AGD PATH runtime pathfinder".
+Drei Aussagen in **einer Datei**, zwei davon falsch.
+
+Das ist das dritte Mal in dieser Sitzung, dass eine falsche Behauptung eine Vorab-Prüfung überlebt hat,
+weil die widersprechende Aussage in derselben Datei unter einem anderen Eintrag stand — nach (179)
+(`api_271` gegen `api_274`) und (180) (`api_058`s Wächter). Also diesmal ein Werkzeug dafür:
+
+**`tools/api_doc_crosscheck.py`** listet jede DC-Funktion, über die `asb_api.c` von mehr als einer
+Stelle spricht, mit den Etiketten aller nennenden Einträge. Eine Funktion, die viele Einträge nennen,
+ist geteilte Infrastruktur (`spawn_object`, `get_game_mode`) — dort weichen die Etiketten ab, weil die
+*Aufrufer* abweichen, und das ist kein Widerspruch. Eine Fehlzuschreibung sitzt dort, wo **zwei bis
+vier** Einträge eine Funktion beanspruchen. Ausgabe: 619 Einträge, 1418 genannte Funktionen, 247 von
+mehr als einem Eintrag, **226 im lesbaren Band**. `FUN_8c0204e8` steht mit vier Einträgen darin, und
+die Etiketten widersprechen sich beim Draufsehen.
+
+Relabelt: `api_081` → `trigger_animation_transition(object, target_clip)`, `api_515` →
+`play_cue_and_transition_animation(object)`. Beide mit dem Beleg im Kommentar und mit einem Verweis auf
+`api_082` — den `.AAD`-Lader, der **einen Eintrag später** in derselben Datei steht.
+
+> **Merksatz: der Widerspruch ist mechanisch findbar, auch wenn die Auflösung es nicht ist.** Ich kann
+> nicht automatisch entscheiden, welches von zwei Etiketten stimmt. Aber „welche Funktion wird von
+> mehreren Stellen beansprucht" ist eine reine Textfrage, und sie hätte alle drei Fälle dieser Sitzung
+> vorgelegt.
+
+### Damit geht eine Frage wieder auf — und ist sofort beantwortet
+
+Wenn `FUN_8c0204e8` nicht AGD `PATH` liest, hat der Wegpunktgraph wieder keinen bekannten Verbraucher.
+`docs/formats.md` sagte ohnehin „Not yet wired into gameplay: no ASB API integration or
+object-spawning consumer exists yet". Gemessen statt vermutet:
+
+`FUN_8c0c25a8` (der `PATH`-Lader) hängt jede Gruppe, die nicht `Path_SearchPoints` heißt, an eine
+**benannte Liste bei `DAT_8c24fa04`** (angelegt mit Kapazität `0x14` von der Boot-Initialisierung
+`FUN_8c04c00c`, geleert von `FUN_8c04cdc0`). **Neun Funktionen lesen sie** über
+`FUN_8c0a1c68(&DAT_8c24fa04, name)` — und die entscheidende ist **`FUN_8c0571f4`, also
+`API[173]`/`spawn_enemy`**.
+
+Zwei der neun Argumente sind Pfadnamen. Fehlt einer, bricht das Spiel mit
+`"Pathname not found: '%s'"` ab. Der erste bekommt sofort seinen ersten Knoten aufgelöst
+(`FUN_8c0a1ce4` → `enemy+0x24`/`+0x28`), der zweite ist optional (`strlen`-geprüft, `enemy+0x3c`).
+Die Namen im Korpus trennen sich von selbst:
+
+| Erstes Argument | Zweites Argument |
+|---|---|
+| `Path_Patrol_01`…`06`, `Patrol_Path_06` | `Path_Search_01`…`06`, `Path_Search`, `Path_Alert`, `Path_Gladiator` |
+
+**Eine Patrouillenroute plus eine Such-/Alarmroute pro Gegner** — genau die Zweiteilung, die die
+Alarmstufen aus [[project_global_alert_level]] erwarten lassen. Weitere Leser: `FUN_8c0b5380`
+(`"Spiders_Path"`), `FUN_8c0242d8` und fünf weitere ASB-Einstiege, und `FUN_8c09baec`/`FUN_8c09bbfc`,
+die den Listenzähler im Kontrollpunkt-Schnappschuss sichern und zurückholen.
+
+> **Merksatz: „kein Verbraucher gefunden" und „falschen Verbraucher gefunden" verstärken sich.** Der
+> erste Befund machte die Frage offen, der zweite machte sie scheinbar zu — und weil der zweite falsch
+> war, blieb der echte Verbraucher zehn Monate unerkannt, obwohl er in der schon vollständig gelesenen
+> `spawn_enemy` steht. Vgl. den Merksatz aus (180).
+
+### Kein Portfix
+
+Ein Patrouillenpfad-Verbraucher wäre auf diesem Port ein Feature ohne Antrieb: es gibt keine
+Gegner-KI, die patrouillieren würde. `src/agd_loader.c` parst `PATH` weiterhin und niemand liest es —
+das bleibt bewusst so, aus demselben Grund, aus dem (177) den Leergeräumt-Riegel weggelassen hat.
+Geändert sind zwei Etiketten, drei Kommentare und `docs/formats.md`s Verbrauchersatz. Build sauber,
+headless ohne Fehler, `headhunter.cfg` gesichert und zurückgespielt.
+
+### Offen
+
+* Die 226 Funktionen im lesbaren Band des neuen Prüfers sind **nicht** durchgesehen. Das ist eine
+  Bestandsaufnahme, keine Bereinigung — und der ehrliche Zustand ist: es kann dort mehr davon geben.
+* `EVNT`s Kennungen und `STAT`s Kanten sind beschrieben, aber das Blendverhalten selbst
+  (`FUN_8c0207f8`s Rücksetzung, die Übergangsdauer) ist nicht nachgebaut.

@@ -99,6 +99,36 @@ static char *agd_name(AgdReader *r)
 
 static const char SEARCH_POINTS_NAME[] = "Path_SearchPoints";
 
+/* The DC compares this name with FUN_8c0dd3a4, which is a CASE-INSENSITIVE
+ * strcmp: it length-checks first, then folds 'A'-'Z' by +0x20 on both sides
+ * before every character compare. docs/formats.md called it an "exact match",
+ * and this loader took that literally with strcmp().
+ *
+ * The corpus depends on the difference. Seven of the 66 distinct .AGD files in
+ * assets/ author the group as "Path_Searchpoints" (lowercase p), 102 search
+ * points in total: E2_HQ_2 (14), E3_HQ_2 (20), E3_MALL_BASEMENT (8),
+ * E3_MALL_GARAGE (18), E3_MALL_MAINFLOOR (7), E3_MALL_SECONDFLOOR (8),
+ * E3_MALL_SHOPPINGAREA (27) -- i.e. the whole HQ/MALL block, plausibly one
+ * level author's habit. Under strcmp() each was misclassified twice over: the
+ * level's AI search-point pool came out empty, and a bogus entry appeared in
+ * the named-path registry that the DC never puts there. Both layouts parse
+ * identically (pos + field + u16 count + count u16s), so nothing crashed --
+ * those levels just quietly had nowhere to search. Folding only 'A'-'Z'
+ * instead of calling tolower() keeps this locale-independent, exactly as the
+ * ROM's own loop is. */
+static int agd_name_eq_ci(const char *a, const char *b)
+{
+    size_t la = strlen(a), lb = strlen(b);
+    if (la != lb) return 0;
+    for (size_t i = 0; i < la; i++) {
+        int ca = a[i], cb = b[i];
+        if (ca >= 'A' && ca <= 'Z') ca += 0x20;
+        if (cb >= 'A' && cb <= 'Z') cb += 0x20;
+        if (ca != cb) return 0;
+    }
+    return 1;
+}
+
 static void free_paths(AgdPath *paths, int count)
 {
     if (!paths) return;
@@ -130,7 +160,7 @@ static int parse_path(AgdReader *r, AgdFile *file, int *ok)
         p->name = agd_name(r);
         if (!p->name) { free_paths(paths, i); *ok = 0; return 0; }
 
-        if (strcmp(p->name, SEARCH_POINTS_NAME) == 0) {
+        if (agd_name_eq_ci(p->name, SEARCH_POINTS_NAME)) {
             p->is_search_points = 1;
             uint16_t point_count;
             if (!agd_u16(r, &point_count)) { free_paths(paths, i + 1); *ok = 0; return 0; }

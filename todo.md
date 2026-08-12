@@ -15701,3 +15701,177 @@ nachgebaut wird: eine Wurzel, 2D für Kanten, 3D für die Startknotensuche.
   Arbeitsfläche liegt bei `r15+0x1004` aufwärts, die Kostenfelder bei `+4` je Eintrag. Das ist der
   nächste Schritt, und er ist größer als diese Runde.
 * Der dritte Parameter von `FUN_8c01e5d2` ist unbenannt.
+
+---
+
+## 2026-08-12 (185) — Der A\*-Kern gelesen: echtes A\*, aber ohne Abbruch am Ziel — und (184)s Kantenkosten waren falsch
+
+Die in (184) als „nächster Schritt" notierte Suchmechanik von `FUN_8c01e5d2`. Beim Lesen der Opcodes
+stellte sich zuerst heraus, dass **(184) die Kantenkostenfunktion falsch benannt hat**. Retraktion
+zuerst, Fund danach.
+
+### Retraktion: die Wegkosten ignorieren die Höhe NICHT
+
+(184) schrieb: „`FUN_8c011542` ist die **Kantenkostenfunktion**, summiert von `fadd fr0,fr12` bei
+`0x8c01ebe8`. Die Wegkosten ignorieren die Höhe." Beides falsch.
+
+```
+0x8c01ea20  bsr   0x8c01e580      ; 3D-Euklid, Nachbar <-> aktueller Knoten
+0x8c01ea24  fadd  fr0,fr12        ; <- HIER wird g akkumuliert
+0x8c01ea28  fmov  fr12,@(r0,r15)  ; r0 = 0x5008, das g_neu-Temporär
+
+0x8c01ebe4  jsr   @r2  (0x8c011542) ; 2D-XZ, EINMAL, nach der Schleife
+0x8c01ebe8  fadd  fr0,fr12          ; <- was ich für die Akkumulation hielt
+0x8c01ebec  fmov  fr12,@r3          ; r3 = 0x8c189ed4, die Ausgabe
+```
+
+Ich hatte den **einen** `fadd` hinter dem `FUN_8c011542`-Aufruf gefunden und daraus geschlossen, das sei
+die Kantensumme — ohne den Aufruf bei `0x8c01ea20` überhaupt zu sehen, weil ich nur nach `8c011542`
+gefiltert hatte. Die Kantenkosten sind **3D** (`FUN_8c01e580`), Höhe zählt voll mit.
+`FUN_8c011542` ist gar keine Navigationsfunktion: **14 Aufrufer** im ROM, eine allgemeine
+XZ-Abstandshilfe. `FUN_8c01e580` hat genau **einen** Aufrufer — es ist die private Metrik des A\*.
+
+> **Merksatz: ein Filter beweist nichts über das, was er wegfiltert.** `grep -E "8c011542"` fand jede
+> Stelle, an der diese Funktion vorkommt, und keine einzige, an der sie *nicht* vorkommt. Die
+> Kantenkosten standen 450 Byte vorher, im selben Register, mit demselben Befehl. Wer eine Rolle
+> („Kantenkosten") an das erste Fundstück heftet, das an die Rolle passt, hat nicht die Rolle belegt,
+> sondern nur den Filter.
+
+### Der Rahmen ist vollständig aufgelöst
+
+`r15`-relativ, Rahmengröße `0x502c` (~20 KB Stack für einen Aufruf):
+
+| Bereich | Inhalt |
+|---|---|
+| `+0` | `found`-Flagge |
+| `+4 .. +0x1000` | **offene Liste**, flaches `u32`-Feld, `0x400` Plätze, Zähler in `r14` |
+| `+0x1004 .. +0x5004` | **Knotensätze**, `0x400` × `0x10` Byte |
+| `+0x5004` | Zeiger auf den gesperrten-Kanten-Satz (oder 0) |
+| `+0x5008` | `g_neu`-Temporär · `+0x5010` bester Startabstand · `+0x5014` **Zielknoten** · `+0x5018` Schleifenindex |
+| `+0x501c .. +0x5028` | die vier Registerargumente, gespiegelt |
+| `+0x5050` | **fünftes Argument, über den Stack übergeben** |
+
+Knotensatz, 16 Byte — Ghidra zeigt hier nur `UNK_ffffbfXX`-Konstanten:
+
+| Offset | Feld |
+|---|---|
+| `+0` | **f** = g + h (nur hierüber wird das Minimum gewählt) |
+| `+4` | **g**, aufsummierte 3D-Kantenlängen |
+| `+8` | **h** = 3D-Luftlinie zum *Zielknoten* |
+| `+0xc` | `u16` Vorgänger **+1** (0 = keiner, deshalb die +1) |
+| `+0xe` | `u8` Zustand: 0 unbesucht, 1 offen, 2 geschlossen |
+
+### Es ist echtes A\*, kein Dijkstra
+
+`0x8c01ead8`–`0x8c01eae0`: `fmov @(r0+8),fr3` (h) · `fmov @(r0+4),fr2` (g) · `fadd fr3,fr2` ·
+`fmov fr2,@r3` (f). Die Heuristik ist die 3D-Luftlinie zum Zielknoten, die Kantenkosten sind dieselbe
+3D-Metrik — **h ist damit zulässig und konsistent**, das Verfahren also optimal. Und mit
+Wiedereröffnung: ein geschlossener Knoten mit besserem `g` bekommt Zustand 1 zurück und wird neu
+eingereiht (`cmp/eq #1,r0; bt` bei `0x8c01eaf0` prüft nur auf „schon offen", nicht auf „schon
+besucht").
+
+Zwei Kanten-Filter vor jeder Relaxation:
+
+1. `parent[cur]-1 == nachbar` → überspringen (kein Rückschritt zum Vorgänger)
+2. der Sperrsatz (Tabelle `0x8c189ed8`, aus (182)): lineare Suche über `r15+0x5004`s Paarliste mit
+   einem hübschen Trick — `(a==cur)+(a==nb)+(b==cur)+(b==nb) != 2` läuft weiter. Zwei Treffer über
+   beide Felder heißt „genau dieses ungeordnete Paar", ohne Sortierung oder zwei Vergleiche.
+
+### Der eigentliche Fund: kein Abbruch beim Ziel
+
+```
+0x8c01e90a  cmp/eq r3,r13          ; entnommener Knoten == Zielknoten?
+0x8c01e90e  mov #1,r1; mov.l r1,@r15   ; found = 1
+0x8c01e920  mov.b r0,@(14,r3)          ; state[ziel] = 2
+0x8c01e922  bra 0x8c01eb52             ; -> cmp/pl r14: WEITER, solange offen nicht leer
+```
+
+Das Erreichen des Ziels setzt nur die Flagge und schließt den Zielknoten. Die Hauptschleife läuft
+**bis die offene Liste leer ist**. Der Suchlauf expandiert also immer die *ganze* erreichbare
+Komponente. Zusammen mit der Minimumsuche, die eine **lineare Suche über die offene Liste** ist
+(`0x8c01e842` ff., kein Heap), ist der Aufwand pro Aufruf ~O(n²) in der Knotenzahl des Graphen —
+**unabhängig davon, wie kurz der gefundene Weg ist**. Die Heuristik verkürzt damit gar nichts; sie
+ändert nur die Reihenfolge, und der einzige Effekt der Reihenfolge ist die Zahl der Wiedereröffnungen.
+
+Was das kostet, hängt an den echten Daten, also gemessen — alle `.AGD` in `assets/`, 66 nach Inhalt
+verschiedene Dateien, 213 begehbare `PATH`-Gruppen:
+
+| Klasse | n | Median | Mittel | Max | Kanten/Knoten |
+|---|---|---|---|---|---|
+| `Path_Patrol_*` u. a. | 157 | **3** | 6,8 | 137 | 2,42 |
+| `Path_Search*`/`Path_Alert` | 73 | **63** | 75,5 | **300** | 3,16 |
+| `Path_SearchPoints` | 51 | 7 | 9,0 | 30 | 0,48 (verworfen) |
+
+Die Patrouillenrouten sind kleine Polylinien, die **Suchrouten sind das eigentliche Navigationsnetz** —
+und genau sie gehen in den A\* ein. Auf `E4_LAB_DOME`s `Path_Search` (300 Knoten) heißt „kein Abbruch +
+lineare Minimumsuche" grob 45 000 Float-Vergleiche pro Wegfindung, bei Medianroute 63 Knoten etwa
+2 000. Für die ausgelieferten Daten tragbar; die Knotenkappe `0x400` (passend zur ROM-Meldung
+`"Increase maximum number of A* nodes"`) wird von **keiner** Route erreicht — 3,4× Luft über dem
+größten Graphen.
+
+### Das fünfte Argument, und ein toter Zweig
+
+Ghidra verlor es an allen Aufrufstellen (es erschien als `*(int *)(puVar4 + 0x20)`), weil SH-4 ab dem
+fünften Integerargument über den Stack übergibt. Es steuert die Ausgabe `_DAT_8c189ed4`:
+
+* `!= 0`: `g[ziel] + FUN_8c011542(knoten[start], param_3)` — die **2D-Reststrecke** von der echten
+  Position des Gegners (`param_3`, meist `gegner+0x5c`) zum Startknoten. Deshalb existiert der
+  2D-Aufruf überhaupt: das erste Teilstück liegt nicht auf dem Graphen.
+* `== 0`: nur `g[ziel]`.
+
+**Alle 14 Aufrufstellen im ROM übergeben 1.** Der `== 0`-Zweig (`0x8c01ebf2`–`0x8c01ec06`) ist im
+ausgelieferten Spiel unerreichbar. Damit reduzieren sich (184)s fünf Schreibstellen von
+`_DAT_8c189ed4` faktisch auf **drei**: zwei Fehlschläge (0.0) und der Erfolgsfall mit Reststrecke —
+plus der Kurzschluss mit der doppelten Wurzel, der weiterhin gilt.
+
+Rückgabewert ist nicht der Weg, sondern **der nächste Wegpunkt**: `0x8c01eb7c` ff. läuft die
+Vorgängerkette vom Ziel zurück, bis `parent == 0`, und gibt den *letzten* Knoten davor zurück. Der
+A\* wird also pro Gegner immer wieder für einen einzigen Schritt aufgerufen — was den fehlenden Abbruch
+teurer macht, als er auf dem Papier aussieht.
+
+Damit ist auch `FUN_8c018614` erklärt: es iteriert den `Path_SearchPoints`-Pool aus (168), ruft für
+jeden unbeanspruchten Punkt (`+0x18 == -1`) den A\* und wählt über `_DAT_8c189ed4` den nach **Weglänge**
+nächsten — nicht nach Luftlinie. Der dritte Parameter von `FUN_8c01e5d2` ist damit ebenfalls benannt
+(die Feinposition), die offene Frage aus (184) ist geschlossen.
+
+### Portfix, aus dem Nebenweg: `Path_Searchpoints` mit kleinem p
+
+Beim Zählen der `PATH`-Gruppen fiel eine Namensvariante auf. `docs/formats.md` schrieb, der Pool werde
+über einen „exact match via `FUN_8c0dd3a4`" erkannt. `FUN_8c0dd3a4` ist aber ein **Vergleich ohne
+Rücksicht auf Groß-/Kleinschreibung**: Längenprüfung, dann `'A'..'Z'` beidseitig um `0x20` gefaltet.
+
+`src/agd_loader.c` nahm die Doku wörtlich und verglich mit `strcmp()`. **Sieben der 66 Dateien
+schreiben die Gruppe `Path_Searchpoints`** (kleines p), zusammen 102 Suchpunkte: `E2_HQ_2` (14),
+`E3_HQ_2` (20), `E3_MALL_BASEMENT` (8), `E3_MALL_GARAGE` (18), `E3_MALL_MAINFLOOR` (7),
+`E3_MALL_SECONDFLOOR` (8), `E3_MALL_SHOPPINGAREA` (27) — der ganze HQ/MALL-Block, vermutlich die
+Angewohnheit eines Level-Autors. Jede dieser Gruppen wurde **doppelt falsch** eingeordnet: der
+Suchpunkt-Pool des Levels blieb leer, *und* es erschien ein Eintrag in der Namensregistrierung der
+begehbaren Pfade, den das ROM dort nie ablegt. Beide Satzformen parsen byteidentisch
+(`pos` + `field` + `u16` Anzahl + Anzahl × `u16`), deshalb ist nie etwas abgestürzt — die Level hatten
+nur still keine Orte zum Absuchen. Bei `E2_HQ_2` war der Pool sogar die *einzige* `PATH`-Gruppe: aus
+„0 Pfade, 1 Pool" wurde „1 Pfad, 0 Pool".
+
+Gefixt mit `agd_name_eq_ci()`, das nur `'A'..'Z'` faltet (wie das ROM, und damit unabhängig von der
+Locale — `tolower()` wäre es nicht). Verifiziert mit einer Wegwerf-Sonde, die den **echten**
+`agd_loader.o` linkt, über alle `.AGD` in `assets/`:
+
+* vorher: 41 Dateien mit Pool, 335 Suchpunkte
+* nachher: **48 Dateien mit Pool, 437 Suchpunkte**, 213 begehbare Pfade
+* Kontrolle: `E2_GASSTATION` (kanonische Schreibweise) unverändert 6 Pfade / 10 Punkte
+
+> **Merksatz: eine Doku-Formulierung ist eine Behauptung, kein Zitat.** „Exact match via
+> `FUN_8c0dd3a4`" nannte die richtige Funktion und beschrieb sie falsch — und der Port hat die
+> Beschreibung implementiert, nicht die Funktion. Wo die Doku eine ROM-Adresse *mitliefert*, ist das
+> Nachlesen dieser Adresse fast kostenlos; genau dort lohnt es sich am meisten.
+
+### Offen
+
+* Der `param_5 == 0`-Zweig ist im Korpus tot, aber vorhanden — er könnte ein Überrest aus einer
+  früheren Fassung sein. Nicht weiter verfolgt.
+* Das `field` bei `+0xc` je `PATH`-Punkt ist **in allen 6615 Punkten** der 66 Dateien 0 — nachgezählt,
+  nicht angenommen. `docs/formats.md` belegte das bisher an einer Stichprobe von 198 Punkten. Damit ist
+  es weiterhin unbenannt, aber „real but uninformative" gilt jetzt korpusweit. Ein Feld, das in 6615
+  von 6615 Fällen 0 ist, ist im Zweifel ein Autorenwerkzeug-Rest, kein Laufzeitdatum.
+* Ob andere `strcmp()`-Stellen im Port ROM-Vergleiche nachbilden, die eigentlich
+  groß-/kleinschreibungsunabhängig sind, habe ich **nicht** geprüft. `FUN_8c0dd3a4` und
+  `FUN_8c0a1c68` sind die beiden Kandidaten, an denen es sich lohnen würde.

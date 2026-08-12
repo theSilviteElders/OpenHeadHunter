@@ -2868,7 +2868,31 @@ wrong, which is why the mistake survived: nothing misbehaved.
 ### Collision — `BSPG`/`BSPT`/`GBSP` (solved, implemented, rendering)
 
 - **`BSPG`** (`FUN_8c0bbaa0` → `bspg_parse()`): `u16 poly_count`, then per polygon: `u16 n_obj`+refs, `u16 n_shad`+refs, `u16 n_dyn`+refs, `u16 n_sub_polys`, then per sub-polygon `u32 vert_count` + `vert_count×12` bytes (3×`f32` world XYZ), then `n_sub_polys×u16` extra data. Byte-exact on `E1_ANGELA_INDOOR.ASW` (235 polygons, 472 verts, 10134 bytes).
-- **`BSPT`** (`FUN_8c0bc1ac`): `u16 plane_count` then `plane_count×22` bytes (5×`u32`+`u16` on disk). Field meaning of the 5 `u32`s not fully decoded.
+- **`BSPT`** (`FUN_8c0bc1ac`): `u16 node_count` then `node_count×22` bytes (5×`u32`+`u16` on disk, expanded to a 24-byte runtime node at `DAT_8c152510`). **The 5 `u32`s are decoded** (2026-08-12, `todo.md` (195)) — this is not a flat "plane array", it is a real BSP tree and the level's runtime spatial index:
+
+  ```
+  +0x00 float  split plane n.x        \
+  +0x04 float                   n.y   |  read as the first 4 of the 5 u32s
+  +0x08 float                   n.z   |
+  +0x0c float  split plane D         /
+  +0x10 uint16 child A index          }  the 5th u32 — 0 = no child on that side
+  +0x12 uint16 child B index          }
+  +0x14 (disk: uint16 region index) → runtime pointer DAT_8c152514 + index*0x24
+  ```
+
+  The 6th on-disk `u16` is the region index; expanding it into a pointer is exactly why the record is 22 bytes on disk and 24 at runtime. **`childA == 0 || childB == 0` is the leaf test** — the tree is walked by `FUN_8c1162e8` with the same classification idiom the `.ACT` walkers use (`d = n·p + D` for both segment endpoints, `side` bits 1/2, `side == 3` → child A only, `side == 0` → child B only, straddle → clip at the plane and recurse both; verified from the opcodes at `0x8c116336`-`0x8c116398`, including `idx*0x18` as `shll; add; shll2; shll`).
+
+  Its **regions** (`DAT_8c152514`, stride `0x24`, allocated by the `BSPG` handler `FUN_8c0bbaa0`) are what makes this a spatial index, and they have **two independent consumers**:
+
+  ```
+  +0x02 uint16  light count
+  +0x08 ptr     -> (count+1) Light pointers    <- BSPX fills this; "which Lights affect this region"
+  +0x14 ptr     -> head of a {object, next} linked list of the GameObjects currently in this region
+  ```
+
+  `region+0x08` is the light-linking list already described under `BSPX` above. `region+0x14` is the **collision broad phase**: `FUN_8c1162e8` walks the tree along the query segment, and at every leaf appends each listed object to the candidate array at `DAT_8c2e3518` (count `DAT_8c15251c`) if `obj[0] == 3 && obj[3] != 0 && *(s16*)(*(int*)(obj+4) + 0x30) != 0`, marking `obj[0x1e9] = 1` so an object spanning several regions is collected once (the flag is cleared again as `FUN_8c11658c`/`FUN_8c1166ac` pop the array). That candidate array is precisely the input to the dynamic phase described under "The two query dispatchers" above.
+
+  **Levels without a `BSPT` tag get a degenerate substitute**, not a disabled system: `FUN_8c115eba` (called from `FUN_8c095274`, the gameplay-entry dispatcher) allocates one node with both children `0` and one region holding every Light whose first byte is `0`, i.e. a single leaf covering the whole world. `FUN_8c115658` (from `FUN_8c0bc854`) is the corresponding reset.
 - **`GBSP`** (`FUN_8c0bc3c0`+`FUN_8c0bc294`): a DFS-serialized BSP tree — `u16 node_count`, then depth-first: `u16` flag `0xFFFF`=internal node (3×`u32`+`u16 left`+`u16 right`), anything else=leaf (flag=polygon count, then that many `u16` refs into the `BSPG` polygon array), then a `u16 count2`+`count2×10`-byte tail (purpose undecoded). Byte-exact on `E1_ANGELA_INDOOR.ASW` (1700 nodes, lands exactly on `EOF_`).
 
 Implemented in `asw_loader.c`: `bspg_parse()`, `TAG_BSPT`/`TAG_GBSP` handlers, `render_bspg_geometry()`/`render_bspg_collision()`. Parsing and rendering are solved; collision *response* (character/world queries against the parsed tree) is a separate, later-solved system — see `AGENTS.md`'s BSP collision-query-engine writeup.

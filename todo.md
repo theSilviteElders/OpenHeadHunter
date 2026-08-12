@@ -16313,3 +16313,108 @@ Existenz des lebenden Pfades.
 * Die übrigen 47 toten Spielfunktionen sind grob nach Größe und Zeichenketten sortiert, aber nicht
   einzeln gelesen. Die nächstgrößten ohne Zeichenketten: `FUN_8c096034` (287), `FUN_8c0d9f20` (232),
   `FUN_8c096f48` (149), `FUN_8c0a7d54` (95), `FUN_8c0a7c70` (90).
+
+---
+
+## 2026-08-190 (190) — Retraktion: der lebende Punkt-in-Polygon-Test IST lesbar. Und drei Funktionen teilen einen Epilog
+
+Die Vorab-Prüfung dieser Runde — `barycentr`, `point-in-poly`, die vier Helferadressen — hat sofort eine
+Behauptung aus (189) umgeworfen. Retraktion zuerst.
+
+### Was (189) falsch gesagt hat
+
+> „Im dekompilierten Korpus existiert genau ein lesbarer Punkt-in-Polygon-Test, und das ist der
+> unerreichbare."
+
+Falsch. **`FUN_8c0a06f4`** ist ein lesbarer *und* erreichbarer Punkt-in-Polygon-Test: 121 dekompilierte
+Zeilen, vier Aufrufer (`FUN_8c045900`, `FUN_8c045f7c`, `FUN_8c046664` und die Helferfamilie). Und
+`FUN_8c097ffc` (680 Zeilen, der Pro-Dreieck-Test der *anderen* Kollisionskette) steht seit Monaten in
+todo (1037)/(1041) beschrieben.
+
+Der Fehlschluss ist präzise benennbar: ich habe festgestellt, dass die vier Helfer
+`FUN_8c046460`/`8c046530`/`8c0465cc`/`8c046660` in Ghidras Ausgabe fehlen, und daraus geschlossen, das
+*Verfahren* fehle im Korpus. Aber die vier Helfer **sind** das Verfahren nicht — sie sind die
+Ebenen-Vorauswahl davor, und das eigentliche Verfahren liegt eine Ebene tiefer, in einer Funktion, die
+Ghidra sehr wohl hat.
+
+> **Merksatz: eine fehlende Funktion sagt nichts über ihre Aufgerufenen.** „Diese vier Funktionen sind
+> nicht im Korpus" ist eine Aussage über vier Funktionen, nicht über den Algorithmus, den sie
+> aufrufen. Ich hätte eine Zeile weiter fragen müssen: *was rufen die vier?* Zusätzlich hat meine
+> Vorab-Prüfung in (189) nur die vier Adressen abgefragt und nicht die Sache — `point-in-poly` und
+> `barycentr` hätten (1037) sofort geliefert. Dasselbe Muster wie in (179): **eine Vorab-Prüfung deckt
+> nur die Namen ab, die man in sie hineinschreibt.**
+
+### Die Kette, jetzt aufgelöst
+
+`FUN_8c0465cc` habe ich Zeile für Zeile von seinem Anfang bis zum `rts` bei `0x8c046658` gelesen:
+
+```
+für jede Ebene des Blattes:            Schrittweite 0x18, Anzahl u8 bei blatt+0x1a
+    d = n·p + plane.d                  fmul + 2x fmac (n bei +0, +4, +8), fadd (d bei +0xc)
+    wenn d*d < 0.01f:                  fcmp/gt gegen ein Literal im Pool, KEIN Parameter
+        FUN_8c0a06f4(mesh, poly, ...)  -> bei Erfolg sofort 1 zurück
+sonst 0
+```
+
+`0.01f` auf `d²` heißt **|d| < 0,1 Welteinheiten** — eine „der Punkt liegt praktisch AUF dieser Ebene"-
+Toleranz, kein Radius. Dieselbe Konstante steht fünfmal im Bereich (`0x8c04652c`, `0x8c0465c8`,
+`0x8c04665c`, `0x8c046bac`, `0x8c046ca8`), je eine Pool-Kopie pro Funktion — die Toleranz ist also
+familienweit einheitlich und nirgends einstellbar.
+
+`FUN_8c0a06f4(mesh, poly, f)` ist der Containment-Test und arbeitet über die Kanten:
+
+| | |
+|---|---|
+| `poly+0x10` | Zeiger auf das `u16`-Eckenindexfeld |
+| `poly+0x14` | `u8` Eckenanzahl |
+| `mesh+4` | Vertexfeld, Schrittweite **12** (dieselbe Stride-12-Regel wie POIN/VERT) |
+
+Erster Schritt ist `FUN_8c096814(letzte_Ecke, erste_Ecke, f, &out)` — dieselbe Hilfsfunktion, die
+todo (1041) schon als „computes a raw 3-vector from the triangle's data" für `FUN_8c097ffc` benannt
+hat. Beide Kollisionsketten teilen sie also. Es ist ein **n-Eck-Kantendurchgang**, nicht die
+dominante-Achse-Projektion des toten `FUN_8c04534e` — die beiden Verfahren sind wirklich verschieden,
+das war in (189) richtig.
+
+`FUN_8c046660` ist die große Variante und die **einzige** der vier mit einem `fdiv`
+(`0x8c046830`, direkt nach einem `fmac` — die Form eines Strahl/Ebene-Parameters `t`). Nicht gelesen.
+
+### Warum Ghidra die Helfer nicht hat — und was ich selbst falsch gemessen habe
+
+`0x8c046526: bra 0x8c046648`. Die Funktion bei `0x8c046460` springt in den **Epilog** von
+`FUN_8c0465cc`. Alle drei kleinen Helfer teilen einen einzigen Ausgang bei `0x8c046648`, und nur der
+letzte trägt das `rts`.
+
+Das erklärt zwei Dinge auf einen Schlag:
+
+1. **Warum Ghidra keine Funktionen daraus gemacht hat**: der Partitionierer stützt sich auf
+   Rücksprunggrenzen, und zwei der drei Einsprungpunkte haben keine.
+2. **Warum meine Messung in (189) unbrauchbar war**: `--until-rts` läuft bis zum *ersten* `rts` — und
+   das ist hier für alle drei dasselbe, bei `0x8c046658`. Mein Dump für `0x8c046460` war 254
+   Instruktionen lang und enthielt die beiden folgenden Funktionen mit. **Die Tabelle in (189) mit
+   „`fabs=0` in den ersten 200 Instruktionen" war also über überlappende Dumps gezählt.** Die Aussage
+   hält zufällig für `FUN_8c0465cc`, das ich jetzt vollständig gelesen habe, aber als
+   Pro-Funktion-Statistik stand sie auf Sand.
+
+`tools/find_dead_functions.py` hat den Hinweis „preceded by rts/rte" bekommen — der ist bei
+Mehrfach-Einsprung-Blöcken irreführend, und das steht jetzt im Werkzeug. **Auf das Tot/Lebend-Urteil
+wirkt es nicht**, weil das Urteil den Test nicht benutzt; nur der ausgedruckte Hinweis kann täuschen.
+
+### Zwei Kollisionsketten, nebeneinander
+
+Damit ist auch klar, dass es **zwei** Abfrageketten gibt, was (189) implizit vermischt hat:
+
+| | Kette A (todo 1037/1041) | Kette B (diese Runde) |
+|---|---|---|
+| Grobphase | `FUN_8c11658c`/`FUN_8c1162e8` | `FUN_8c046e96`/`FUN_8c0476e0` |
+| Feinphase | `FUN_8c042304`/`FUN_8c0428c4` | `FUN_8c045f7c` (rekursiver Baumlauf) |
+| Blatttest | `FUN_8c097ffc` (Dreieck) | die vier Helfer → `FUN_8c0a06f4` (n-Eck) |
+| gemeinsam | `FUN_8c096814`, `FUN_8c011508` | `FUN_8c096814` |
+
+### Offen
+
+* `FUN_8c046660` (die `fdiv`-Variante) und die restlichen ~600 Zeilen von `FUN_8c097ffc` — in beiden
+  Ketten steckt die eigentliche Schnittpunktrechnung noch ungelesen.
+* Was `FUN_8c096814` (222 Zeilen) genau liefert, ist in beiden Ketten der Schlüssel und in keiner
+  gelesen.
+* Ob `0x8c046460` und `0x8c046530` wirklich 1/2/3 Punkte behandeln, habe ich **nicht** belegt — das war
+  eine Vermutung aus den (kontaminierten) Operationszählungen. Sie ist plausibel, aber ungeprüft.

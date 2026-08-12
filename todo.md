@@ -14969,3 +14969,130 @@ Level mit `start_dormant == 0`): je ein `enter_room`, keine Fehler, kein Stack-U
   aufgemacht habe, nicht in einem gezielten Scan.
 * `FUN_8c06f068(a, b)` (`mark_cleared(b); arm(a)`) hat keinen gefundenen Aufrufer — vermutlich ein
   `API`-Rumpf, den Ghidra nicht als Funktion kennt.
+
+---
+
+## 2026-08-12 (178) — Der Flaggenspeicher: ein Array, nicht zwei — und die Hälfte aller Skriptflaggen fiel unter den Tisch
+
+Diesmal keine Suche nach etwas Neuem, sondern eine ausdrücklich geparkte Aufgabe abgearbeitet. Zeile
+1081 dieses Dokuments, eigene Worte: *„The array's total size and every other bank/bit combination's
+meaning weren't surveyed this pass (would need a corpus-wide call-site scan of `FUN_8c07100c`, a good
+next step)."* Genau das, plus zwei Befunde, die dabei herausfielen.
+
+### Der Umfang ist nicht geschätzt, er steht als Literal im ROM
+
+`FUN_8c070f60` ist die Rücksetzfunktion und nennt beide Größen:
+
+```
+memset(0x8c235958, 0, 0x1840)   ; Bitbänke: 0x1840/0x20 = 194 Bänke, also 0x00..0xc1
+memset(0x8c237198, 0, 64)       ; die separate Zahlenbyte-Tabelle
+DAT_8c14b424 = 1
+```
+
+`0x8c237198` steht in den Literalpools **beider** Primitive — es ist gleichzeitig das Ende des
+Bitarrays und die Basis der Bytetabelle. Und der Zensus über alle konstanten `bank`-Argumente im ROM
+endet bei **`0xc1`**, dem letzten Datensatz. Zwei unabhängige Richtungen, dasselbe Ergebnis.
+
+Damit ist auch ein alter Kommentar überholt: die Bytetabelle war als „real length is not recoverable
+from the decompile" geführt. Sie ist **64 Bytes**, und der Korpus bestätigt es unaufgefordert — jede
+von `API[274]`/`[275]` benutzte ID ist `1`, `0xc`, `0x1d` oder `0x1e`; `API[509]`/`[510]` haben null
+Aufrufstellen. (ID `0xc` ist die Freischaltungsflagge aus
+[[project_difficulty_tier_correction]] — sie liegt also hier.)
+
+### 22 Bänke, und die zwei Nutzergruppen überlappen kaum
+
+`tools/flag_bank_census.py` zählt beide Seiten, weil eine allein das Bild verzerrt:
+
+| Bank | ROM | Skript | Bedeutung |
+|---|---|---|---|
+| `0x00`/`0x10`/`0x20`/`0x50` | 18 | 0 | Level-Skriptflaggen über `FUN_8c094d98`/`FUN_8c094db6` |
+| `0x30`/`0x40` | 6 | 0 | Fahrzeug-/Motorrad-Audiozustand |
+| `0x60` | 0 | **328** | nur Skripte — die mit Abstand meistgenutzte Bank |
+| `0x70`/`0x83`/`0x85` | 0 | 92 | nur Skripte |
+| `0x80`/`0x82`/`0x87` | 10 | 0 | Engine |
+| `0x84` | 13 | 63 | Extras-/Bonusgalerie-Freischaltungen, drei Unterbereiche bei `+0`/`+0x10`/`+0x20` |
+| `0x86` | 0 | 139 | gemischt |
+| `0xbc` | 3 | 9 | eine einzige globale Flagge, immer Bit 0 |
+| `0xbd` | 15 | 187 | allgemeine Engineflaggen, Bits 1–6 und 9 |
+| `0xbe`/`0xbf` | 15 | 41 | Raum leergeräumt / Raum bewaffnet, siehe (177) |
+| `0xc0`/`0xc1` | 6 | 0 | Missionsziel-/Journalzustand |
+
+Dazu 10 ROM-Stellen, die die Bank aus einer Variablen nehmen — `FUN_8c08cb60` und Geschwister holen
+sie aus einer Tabelle bei `0x8c245038`, indiziert nach Karte. Die „Kartenregion besucht"-Bits aus
+(177)s Event `0x23` liegen also in einer zur Laufzeit gewählten Bank.
+
+### Der eigentliche Befund: `API[272]`/`[273]` sind dieselbe Tabelle
+
+`asb_api.c` führte zwei Flaggenräume und schrieb ausdrücklich, der eine sei „**a second, entirely
+separate flag space**" vom anderen. Das ROM sagt etwas anderes: `FUN_8c02616c` und `FUN_8c0261a8` —
+die ROM-Seite von `API[272]`/`[273]` — poppen drei bzw. zwei Werte und geben sie **unverändert** an
+`FUN_8c070f98`/`FUN_8c07100c`. Es gibt einen Flaggenraum, und `API[272]`/`[273]` sind mit **308 + 551
+Aufrufstellen** seine mit Abstand größten Nutzer.
+
+Die Folge war ein stiller Datenverlust. Der Port hielt für sie eine eigene Tabelle mit **32 Bit pro
+ID** und verwarf jeden Bitindex `>= 32`. Eine Bank hat **256 Bit**, und der Korpus nutzt die ganze
+Breite bis `0xff`:
+
+* **162 von 308** `API[272]`-Stellen (53 %) setzten ins Leere.
+* **286 von 551** `API[273]`-Stellen (52 %) lasen konstant `false`.
+
+Das ist über die Hälfte des Verkehrs auf dem Paar, das im ganzen Spiel den Fortschritt torwacht.
+Gefixt: `api_272`/`api_273` laufen jetzt durch `asb_cond_flag_get/set`, die die ROM-Adressierung samt
+`bit >> 8`-Bankübertrag schon exakt umsetzten und nur nicht benutzt wurden. `g_asb_flags` ist an
+seiner Stelle als überholt vermerkt (die Deklaration in `asb_vm.h` bleibt unangetastet).
+
+**Laufzeitbeleg, kurz instrumentiert und wieder entfernt.** Ein Leerlauf auf `LICENCE_A03`, headless,
+ohne Eingabe, erzeugt sofort:
+
+```
+test bank 0x84 bit 0xff -> 0      <- Galerie-Freischaltung abgefragt
+set  bank 0x84 bit 0xff = 1       <- und gesetzt
+set  bank 0xbe bit 0x23 = 0
+set  bank 0xbe bit 0x23 = 0
+```
+
+Vier Zugriffe in einer halben Minute Nichtstun, alle vier vorher verworfen.
+
+### Und damit ist (177) an einer Stelle widerlegt
+
+(177) hat den Leergeräumt-Riegel bewusst nicht nachgebaut, mit der Begründung, er habe auf diesem Port
+keinen Erzeuger. Falsch: sein Erzeuger ist `API[272]` auf Bank `0xbe`, **28 Stellen in 12 Skripten**,
+und die dritte Zeile des Laufprotokolls oben ist genau so ein Aufruf. Er sah nur erzeugerlos aus,
+weil jede Raum-ID ein Bitindex `>= 32` ist und damit unter die Abschneidung fiel.
+
+> **Merksatz: „hat keinen Erzeuger" kann heißen, dass der Erzeuger kaputt ist.** Ich habe aus dem
+> Fehlen einer Wirkung auf das Fehlen einer Ursache geschlossen, während dazwischen ein Bug lag. Die
+> Prüfung, die es aufgedeckt hätte, war ein Einzeiler: den Erzeuger im Korpus zählen, bevor man ihn
+> für nicht existent erklärt.
+
+Jetzt verdrahtet, genau wie das ROM: `asb_room_enter` setzt `0xbf` (bewaffnet) und aktiviert nicht,
+wenn `0xbe` steht; `api_566` markiert einen Gegner, der einem schon leergeräumten Raum zugewiesen
+wird, sofort als verbraucht (`FUN_8c06ecc8`s letzte zwei Zeilen). Ohne Erzeuger bleibt nur der
+*Engine*-seitige Setzer aus Event `0x22`, der den Gegnerdatensatz bräuchte.
+
+### Zwei Größen absichtlich nicht auf DC-Maß gebracht
+
+`ASB_COND_RECORDS` bleibt 256 statt 194, `ASB_NUMBERED_FLAGS` bleibt 4096 statt 64. Die ROM-Primitive
+prüfen **gar keine** Grenze — eine Bank über 193 würde dort ins Nachbararray schreiben, hier würde sie
+abgelehnt. Keine der beiden Varianten ist „richtig", und der Korpus geht nie über `0xbe` bzw. `0x1e`
+hinaus. Die echten Maße stehen jetzt als `*_DC`-Konstanten daneben, damit die Zahl nicht verloren geht.
+
+### Ein Fehler im neuen Werkzeug, selbst gefunden
+
+Der erste Zensus verlangte Bank **und** Bit als aufgelöst und ließ deshalb Bank `0x85` komplett aus
+der Tabelle fallen — 4 Stellen, deren Bitindex berechnet wird. Eine Bestandsaufnahme, die eine ganze
+Bank verschweigt, weil eines von zwei Argumenten variabel ist, ist schlimmer als keine. Gefixt: die
+Bank wird gezählt, sobald sie konstant ist, und das Bit separat als unaufgelöst gemeldet.
+
+Build sauber, headless geprüft, Instrumentierung restlos entfernt (auf 0 Vorkommen geprüft),
+`headhunter.cfg` gesichert und zurückgespielt.
+
+### Offen
+
+* Die Bänke `0x60` (328 Stellen), `0x70`, `0x83`, `0x85`, `0x86` (139) sind **rein skriptseitig** —
+  kein ROM-Code nennt sie. Ihre Bedeutung lässt sich deshalb nur aus den Skripten erschließen, die sie
+  benutzen; das ist die natürliche nächste Etappe und braucht `tools/api_string_args.py`-Arbeit, nicht
+  Ghidra.
+* Die Level-Basistabellen `DAT_8c150e74`/`DAT_8c150fe4` (Bänke `0x00`/`0x10` bzw. `0x50`) liegen im
+  BSS, sind also im ROM-Abbild nicht enthalten. Ohne sie bleibt Basis 0 die richtige Wahl.
+* Die Bank-Tabelle bei `0x8c245038` (Karte → Bank) liegt ebenfalls im BSS.

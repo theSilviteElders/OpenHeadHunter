@@ -1446,23 +1446,64 @@ int            g_asb_trigger_zone_count = 0;
  * game_main.c checks this to skip PPF-based fallback spawning. */
 int g_asb_script_spawns = 0;
 
-/* Global bitfield table used by API[272] (set) and API[273] (test).
- * 256 slot IDs, each a 32-bit bitmask. Indexed as g_asb_flags[id][bit]. */
+/* RETIRED 2026-08-12 (todo.md (178)) — kept only because asb_vm.h still
+ * declares it. API[272]/[273] no longer use this table: they are not a
+ * separate flag space at all, they are the *same* FUN_8c070f98/FUN_8c07100c
+ * pair as the condition-flag banks below, and 32 bits per id was one eighth of
+ * the real 256-bit bank, so 162 of 308 set sites and 286 of 551 test sites in
+ * the corpus were silently dropped. Storage moved to g_asb_cond_flags. */
 uint32_t g_asb_flags[ASB_FLAG_TABLE_SIZE];
 
 /* ---------------------------------------------------------------------------
- * Per-level condition-flag banks — API[322]/[323] and API[338]…[343].
+ * Condition-flag banks — API[272]/[273], API[322]/[323] and API[338]…[343].
  *
- * A second, entirely separate flag space from g_asb_flags above, and the one
- * the shipped scripts actually gate progression on. Ground truth is the pair
- * FUN_8c07100c (test) / FUN_8c070f98 (set/clear), which address it as
+ * CORRECTED 2026-08-12 (todo.md (178)): this was described as "a second,
+ * entirely separate flag space from g_asb_flags above". It is not separate.
+ * FUN_8c02616c/FUN_8c0261a8 — the ROM side of API[272]/[273] — pop three and
+ * two values and hand them straight to FUN_8c070f98/FUN_8c07100c, the same
+ * primitives documented here. There is one flag space, and API[272]/[273] are
+ * its busiest users by a wide margin (308 + 551 corpus sites).
+ *
+ * Ground truth is the pair FUN_8c07100c (test) / FUN_8c070f98 (set/clear),
+ * which address it as
  *
  *     word = (bank + (bit >> 8)) * 8 + ((bit & 0xff) >> 5)
  *     mask = 1 << (bit & 0x1f)
  *
  * i.e. one flat table of 32-byte (256-bit) records, `bank` selecting a record
  * and `bit` a position inside it, with bits 8 and up spilling into the records
- * that follow. Three record indices reach the scripts: 0, 0x10 and 0x50.
+ * that follow.
+ *
+ * The table's exact extent is no longer a guess. FUN_8c070f60 is its reset
+ * function and states both sizes as literals:
+ *
+ *     memset(0x8c235958, 0, 0x1840);   <- the bit banks: 0x1840/0x20 = 194
+ *     memset(0x8c237198, 0, 64);       <- the numbered-byte table below
+ *
+ * so the banks are exactly 0x00..0xc1, and 0x8c237198 (referenced from both
+ * primitives' own literal pools) is the array's end. Independent cross-check:
+ * a census of every constant `bank` argument across the decompiled ROM tops
+ * out at 0xc1, the last record — see tools/flag_bank_census.py.
+ *
+ * Which banks exist, and who uses them (ROM census + corpus simulation):
+ *
+ *   0x00/0x10/0x20/0x50  per-level script flags, via FUN_8c094d98/FUN_8c094db6
+ *   0x30/0x40            bike/vehicle audio state (FUN_8c07ba18, FUN_8c082e68)
+ *   0x60/0x70/0x83/0x85  script-only banks: no ROM site names them, 93+31+1+2
+ *                        API[272] sites do (0x60 is the single busiest bank)
+ *   0x80/0x82/0x86/0x87  mixed engine + script use
+ *   0x84                 Extras/bonus-gallery unlocks, three sub-ranges at
+ *                        +0, +0x10, +0x20 (FUN_8c11acb4); licence scripts set it
+ *   0xbc                 one single global flag, always bit 0
+ *   0xbd                 general-purpose engine flags, bits 1..6 and 9
+ *   0xbe/0xbf            room cleared / room armed (see the room block below)
+ *   0xc0/0xc1            mission-objective / journal log state (FUN_8c083658)
+ *   per-map              FUN_8c08cb60 and siblings take the bank from a table
+ *                        at 0x8c245038 indexed by map, so map-region "visited"
+ *                        bits live in a bank chosen at runtime
+ *
+ * Three record indices reach the scripts through the per-level base helpers:
+ * 0, 0x10 and 0x50.
  *
  * A script-relative index becomes a bit position through a per-level base:
  * FUN_8c094d98 adds `DAT_8c150e74[current_level]` (banks 0 and 0x10),
@@ -1478,7 +1519,12 @@ uint32_t g_asb_flags[ASB_FLAG_TABLE_SIZE];
  * API[343] another 31 (tools/getter_audit.py). Returning a constant 0 is the
  * correct *initial* answer for a flag — the defect was that nothing could ever
  * change it, so no gated progression in any level could advance. */
+/* The DC array is 194 records. 256 is kept deliberately: the ROM primitives
+ * bounds-check nothing, so a bank above 193 would run off the end there, while
+ * this port would reject it -- neither is "correct", and the corpus never goes
+ * past 0xbe, so the wider array is the harmless choice. */
 #define ASB_COND_RECORDS 256
+#define ASB_COND_RECORDS_DC 194        /* 0x1840 / 0x20, from FUN_8c070f60 */
 static uint32_t g_asb_cond_flags[ASB_COND_RECORDS][8];
 
 static int asb_cond_flag_get(int bank, int bit)
@@ -1516,10 +1562,17 @@ static int asb_level_flag_bit_alt(int index) { return index; }
  * sign-extended result before truncating it back into the byte; keeping the
  * type reproduces that without special-casing.
  *
- * The table's real length is not recoverable from the decompile (nothing
- * bounds the index), so it is sized generously and clamped. An out-of-range
- * id reads 0 and drops the write rather than corrupting a neighbour. */
+ * The table's real length IS recoverable after all (2026-08-12, todo.md
+ * (178)): FUN_8c070f60 resets both flag spaces with literal sizes, and for
+ * this one it is `memset(0x8c237198, 0, 64)` -- **64 bytes**. The corpus agrees
+ * without being asked: every id API[274]/[275] passes is 1, 0xc, 0x1d or 0x1e,
+ * and API[509]/[510] have no call sites at all. 4096 is kept for the same
+ * reason ASB_COND_RECORDS stays at 256 -- the ROM bounds-checks nothing, so
+ * matching 64 exactly would only trade one wrong behaviour for another. An
+ * out-of-range id reads 0 and drops the write rather than corrupting a
+ * neighbour. */
 #define ASB_NUMBERED_FLAGS 4096
+#define ASB_NUMBERED_FLAGS_DC 64       /* from FUN_8c070f60's memset */
 static signed char g_asb_numbered_flags[ASB_NUMBERED_FLAGS];
 
 static int asb_numbered_flag_get(int id)
@@ -8214,29 +8267,29 @@ static void api_271(asb_script_t *s)   /* [271] FUN_8c026154  reset_large_data_b
     (void)s;
 }
 
-static void api_272(asb_script_t *s)   /* [272] FUN_8c02616c  set_flag */
+/* API[272]/[273] are set_condition_flag/test_condition_flag on the SAME array
+ * as API[322]/[323] and API[338]..[343] -- FUN_8c02616c and FUN_8c0261a8 do
+ * nothing but pop and forward to FUN_8c070f98/FUN_8c07100c. See the corrected
+ * block comment at g_asb_cond_flags.
+ *
+ * The old implementation kept its own uint32_t-per-id table and rejected any
+ * bit index >= 32. A bank is 256 bits, and the corpus uses the whole width:
+ * 162 of 308 set sites and 286 of 551 test sites pass a bit >= 32, up to 0xff.
+ * Every one of those was a silent no-op (set) or a constant false (test) --
+ * over half of the game's single busiest progression-gating API pair. */
+static void api_272(asb_script_t *s)   /* [272] FUN_8c02616c  set_condition_flag(bank, bit, value) */
 {
-    /* set_flag(flag_id, bit_index, value): g_asb_flags[id] bit = value */
-    int value   = asb_pop_int(s);
-    int bit_idx = asb_pop_int(s);
-    int flag_id = asb_pop_int(s);
-    if (flag_id < 0 || flag_id >= ASB_FLAG_TABLE_SIZE) return;
-    if (bit_idx < 0 || bit_idx >= 32) return;
-    if (value)
-        g_asb_flags[flag_id] |=  (1u << bit_idx);
-    else
-        g_asb_flags[flag_id] &= ~(1u << bit_idx);
+    int value = asb_pop_int(s);
+    int bit   = asb_pop_int(s);
+    int bank  = asb_pop_int(s);
+    asb_cond_flag_set(bank, bit, value);
 }
 
-static void api_273(asb_script_t *s)   /* [273] FUN_8c0261a8  test_flag */
+static void api_273(asb_script_t *s)   /* [273] FUN_8c0261a8  test_condition_flag(bank, bit) */
 {
-    /* test_flag(flag_id, bit_index): returns 1 if bit set, 0 otherwise */
-    int bit_idx = asb_pop_int(s);
-    int flag_id = asb_pop_int(s);
-    if (flag_id < 0 || flag_id >= ASB_FLAG_TABLE_SIZE || bit_idx < 0 || bit_idx >= 32) {
-        asb_push_int(s, 0); return;
-    }
-    asb_push_int(s, (g_asb_flags[flag_id] >> bit_idx) & 1);
+    int bit  = asb_pop_int(s);
+    int bank = asb_pop_int(s);
+    asb_push_int(s, asb_cond_flag_get(bank, bit));
 }
 
 static void api_274(asb_script_t *s)   /* [274] get_numbered_flag(id) -> value — FUN_8c0261e4 -> FUN_8c07107e */
@@ -14431,6 +14484,16 @@ static void asb_room_set_enemies_active(AsbRoom *room, int active)
  * members that are still in play (see asb_room_set_enemies_active).
  * Unlike API[567], this has no -1 special case -- callers pass a real
  * room_id or don't call it at all. */
+/* Flag banks 0xbe ("room cleared") and 0xbf ("room armed"), indexed by room id
+ * -- the two latches FUN_8c06ed68 gates activation on. Wired 2026-08-12
+ * (todo.md (178)): (177) recorded these as unmodelled "because the cleared
+ * latch has no producer on this port", which was wrong. Its producer is
+ * API[272] on bank 0xbe, and a real headless run on LICENCE_A03 makes exactly
+ * that call ("set bank 0xbe bit 0x23 = 0"). It only looked producerless
+ * because API[272] dropped every bit index >= 32, and every room id is one. */
+#define ASB_BANK_ROOM_CLEARED 0xbe
+#define ASB_BANK_ROOM_ARMED   0xbf
+
 static void asb_room_enter(int room_id)
 {
     AsbRoom *target = asb_room_find(room_id);
@@ -14439,9 +14502,16 @@ static void asb_room_enter(int room_id)
     for (int i = 0; i < g_asb_room_count; i++)
         asb_room_set_enemies_active(&g_asb_rooms[i], 0);
 
+    /* FUN_8c06ef30 arms the room before handing over to FUN_8c06ed68. */
+    asb_cond_flag_set(ASB_BANK_ROOM_ARMED, room_id, 1);
+
     g_asb_current_room = target;
     if (!target) {
         fprintf(stderr, "[asb] enter_room: unknown room id=%d (treated as none)\n", room_id);
+        return;
+    }
+    if (asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room_id)) {
+        fprintf(stderr, "[asb] enter_room: room %d already cleared, no activation\n", room_id);
         return;
     }
     asb_room_set_enemies_active(target, 1);
@@ -14600,10 +14670,13 @@ static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_ro
      *    clear. Both live in the persistent flag store (FUN_8c070f98 /
      *    FUN_8c07100c), so a cleared room stays cleared across a save.
      *
-     * Not modelled here: the cleared latch itself. Nothing on this port ever
-     * sets a member "out of play" (no enemy AI record, so no +0x4c5c), so a
-     * cleared flag would have no producer and the assign-time force-set below
-     * would be dead code. Left out rather than faked. */
+     * Wired 2026-08-12 (todo.md (178)) -- (177) claimed the cleared latch had
+     * no producer on this port and left it out. That was wrong: its producer is
+     * API[272] writing bank 0xbe, which was being dropped because every room id
+     * is a bit index >= 32. The assign-time force-set below is live now. What
+     * still has no producer is the *engine-side* clear (event 0x22's, which
+     * needs the enemy +0x4c5c field) -- scripts set it themselves at 28 sites
+     * in 12 scripts, so the latch is fed either way. */
     int start_dormant = asb_pop_int(s);
     int enemy_handle  = asb_pop_int(s);
     int room_id       = asb_pop_int(s);
@@ -14618,6 +14691,11 @@ static void api_566(asb_script_t *s)   /* [566] FUN_8c02a074  assign_enemy_to_ro
     int idx = r->enemy_count++;
     r->enemy_slot[idx]    = enemy_handle;
     r->enemy_dormant[idx] = (start_dormant != 0);
+
+    /* FUN_8c06ecc8's last two lines: an enemy assigned to an already-cleared
+     * room is force-marked spent, so re-entering that room never revives it. */
+    if (asb_cond_flag_get(ASB_BANK_ROOM_CLEARED, room_id))
+        r->enemy_dormant[idx] = 0;
 
     /* The DC deactivates unconditionally here too and only switches the enemy
      * back on when the room it was assigned to is already the current one --

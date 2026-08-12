@@ -16235,3 +16235,81 @@ Textkorrektur — und der Hinweis darauf, **wo die falsche Fassung noch steht**.
   vier im `0x8c16exxx`-Bereich, `0x8c17693c`) sind vermutlich Einträge anderer Sprungtabellen — die 21
   bekannten Tag-Tabellen oder SDK-Vtables. Nicht nachgeprüft.
 * Der Scan läuft nur gegen cd1. cd2 ist außerhalb des Umfangs.
+
+---
+
+## 2026-08-12 (189) — Die 50 toten Spielfunktionen durchgesehen: der einzige lesbare Punkt-in-Polygon-Test ist der geschnittene
+
+Fortsetzung von (188)s offenem Punkt („die 65 nicht dokumentierten toten Funktionen habe ich nicht
+einzeln angesehen").
+
+### Erst die Zahl korrigieren: 75 sind nicht 75
+
+Ab etwa `0x8c110000` liegt eingebundener SDK-/Bibliothekscode (`libaudio64`, `libshinobi`,
+`libkamui2`, die SH-4-Mathebibliothek). Dort ist eine unreferenzierte Funktion der **Normalzustand**
+einer statischen Bibliothek und sagt nichts darüber, was das Spiel ausliefert. **25 der 75 liegen
+dort**, vier davon benennen sich über ihre eigenen Assertion-Zeichenketten selbst:
+`acDigiSetLfoRegisters`, `acMidiPause`, `acMidiReset`, `acCdInit` — passt genau zum schon
+dokumentierten Befund, dass Segas Audio-Middleware tot ist.
+
+**Die aussagekräftige Zahl ist 50, nicht 75.** Das Werkzeug meldet die Aufteilung jetzt selbst.
+
+### Der Fund: eine 391-zeilige tote Kollisionsabfrage
+
+`FUN_8c04534e` liegt mitten in der `.ACT`-Kollisions-/BSP-Engine, zwischen `FUN_8c045288` und
+`FUN_8c0457d8` und in Sichtweite der dokumentierten „real spatial query" `FUN_8c045f7c`. Sie ist
+**unerreichbar** und dabei das größte tote Stück Spielcode überhaupt.
+
+Was sie tut, ist aus dem Aufbau eindeutig: sie vergleicht `|n.x|`, `|n.y|`, `|n.z|` der Flächennormale
+und setzt daraus einen Selektor 1/2/3, dann laufen drei Zweige über die Eckenliste des Polygons
+(`u16`-Indizes bei `poly[4]`, Schrittweite 12 im Vertexfeld — dieselbe Stride-12-Regel wie POIN/VERT).
+Das ist der Lehrbuch-**Punkt-in-Polygon-Test mit Projektion auf die Achsenebene, in der das Polygon
+die größte Fläche hat** (dominante Achse fallen lassen, dann 2D-Kantendurchgang).
+
+Ihr einziger Helfer `FUN_8c0457a0` fehlt in Ghidras Ausgabe **und** hat keinen anderen Aufrufer — ein
+toter Teilbaum aus zwei Funktionen.
+
+### Und jetzt die Falle
+
+Der **ausgelieferte** Test steht woanders. `FUN_8c045f7c` ruft vier Helfer: `FUN_8c046460`,
+`FUN_8c046530`, `FUN_8c0465cc`, `FUN_8c046660` — und **alle vier fehlen in Ghidras Ausgabe
+vollständig**. Sie gehören zu den 328 aufgerufenen Funktionen, die die Auto-Analyse nie als
+Funktionsanfänge erkannt hat.
+
+Und sie machen etwas anderes: in den ersten 200 Instruktionen jeder der vier steht **kein einziges
+`fabs`**. Kein `fabs` heißt keine dominante-Achse-Auswahl, also ein anderes Verfahren (Kantenkreuz-
+oder Baryzentrik-Form), nicht dieselbe Routine in anderer Gestalt.
+
+Zusammen ergibt das eine unangenehme Lage: **im dekompilierten Korpus existiert genau ein lesbarer
+Punkt-in-Polygon-Test, und das ist der unerreichbare.** Wer im Korpus nachsieht, „wie prüft Headhunter
+einen Punkt gegen ein Kollisionspolygon", findet zwangsläufig die geschnittene Fassung und keinen
+Hinweis darauf, dass sie es ist. Das erklärt nachträglich, warum Phase 5 (Kollisionsantwort) so schwer
+zu belegen war: die vier Funktionen, die man dafür bräuchte, sind gar nicht im Textkorpus.
+
+> **Merksatz: „im dekompilierten Korpus nicht vorhanden" und „im Spiel nicht vorhanden" sind
+> gegenläufige Fehler, und sie treten hier am *selben* Algorithmus auf.** Der tote Test ist vollständig
+> lesbar und läuft nie; der laufende Test ist gar nicht lesbar. Ein Korpus-Grep allein kann diese Lage
+> nicht auflösen — es braucht beide Werkzeuge zusammen,
+> `tools/find_dead_functions.py` und `tools/find_missing_functions.py`, und zwar in dieser Reihenfolge:
+> erst fragen, ob das Gefundene überhaupt läuft, dann fragen, was stattdessen läuft.
+
+### Bewusst nicht behauptet
+
+Ich habe die vier lebenden Helfer **nicht** decodiert — nur festgestellt, dass sie existieren, aufgerufen
+werden, in Ghidra fehlen und kein `fabs` benutzen. Welches Verfahren sie tatsächlich verwenden, ist
+offen. Zwei von ihnen haben meine 200-Instruktionen-Grenze erreicht, sind also länger als gemessen; die
+`fabs`-Aussage gilt streng nur für die ersten 200 Instruktionen.
+
+Ebenso nicht behauptet: dass `FUN_8c04534e` „geschnittener Inhalt" im Sinne eines fehlenden *Features*
+ist. Anders als beim Banner-Pool aus (188), wo es gar keinen zweiten Erzeuger gibt, existiert hier eine
+lebende Alternative — das liest sich als **überholte Implementierung**, nicht als gestrichene Funktion.
+Die Unterscheidung ist wichtig und ich habe sie nicht durch Datum oder Kommentar belegt, nur durch die
+Existenz des lebenden Pfades.
+
+### Offen
+
+* Die vier lebenden Helfer decodieren. Das ist der eigentliche Gewinn für Phase 5 und die
+  natürliche nächste Runde.
+* Die übrigen 47 toten Spielfunktionen sind grob nach Größe und Zeichenketten sortiert, aber nicht
+  einzeln gelesen. Die nächstgrößten ohne Zeichenketten: `FUN_8c096034` (287), `FUN_8c0d9f20` (232),
+  `FUN_8c096f48` (149), `FUN_8c0a7d54` (95), `FUN_8c0a7c70` (90).

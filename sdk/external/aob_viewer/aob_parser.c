@@ -2268,6 +2268,25 @@ int aob_set_surfaces_visible_by_prefix(aob_model_t *model, const char *prefix, i
     return changed;
 }
 
+/* Same, but the token may sit anywhere in the object name. Needed because the
+ * marker this is used for is not always leading: Jack's models spell the
+ * shadow object `All_CheapShadow`, with his own `All_` namespace prefix in
+ * front of it, so a prefix test silently skipped four of the 22 models that
+ * carry one. See main.c's CHEAPSHADOW block and todo.md (186). */
+int aob_set_surfaces_visible_by_substr(aob_model_t *model, const char *token, int visible)
+{
+    int changed = 0;
+    for (int oi = 0; oi < model->n_objects; oi++) {
+        aob_object_t *obj = &model->objects[oi];
+        if (strcasestr(obj->name, token) == NULL) continue;
+        for (int si = 0; si < obj->n_surfaces; si++) {
+            obj->surfaces[si].visible = visible;
+            changed++;
+        }
+    }
+    return changed;
+}
+
 void aob_print_info(const aob_model_t *model)
 {
     printf("=== AOB: %s ===\n", model->filename);

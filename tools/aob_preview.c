@@ -193,8 +193,10 @@ int main(int argc, char **argv)
                model.surface_count);
     }
     if (!show_fx) {
-        int n = aob_set_surfaces_visible_by_prefix(&model, "Wp_", 0)
-              + aob_set_surfaces_visible_by_prefix(&model, "WP_", 0);
+        /* One call: the matcher is case-insensitive (like the engine's own
+         * FUN_8c0dd3a4), so the second "WP_" pass only re-hid the same
+         * surfaces and doubled this number. todo.md (186). */
+        int n = aob_set_surfaces_visible_by_prefix(&model, "Wp_", 0);
         if (n) printf("  hid %d weapon/muzzle-flash surface(s) (--show-fx keeps them)\n", n);
     }
     if (only) {

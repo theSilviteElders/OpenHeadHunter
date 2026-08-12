@@ -224,7 +224,6 @@ static void handle_events(app_t *app)
             case SDLK_h:
                 app->hide_weapons = !app->hide_weapons;
                 aob_set_surfaces_visible_by_prefix(&app->model, "Wp_", !app->hide_weapons);
-                aob_set_surfaces_visible_by_prefix(&app->model, "WP_", !app->hide_weapons);
                 renderer_sync_visibility(&app->scene, &app->model);
                 printf("[weapons] %s\n", app->hide_weapons ? "hidden" : "visible");
                 break;
@@ -607,8 +606,12 @@ int main(int argc, char *argv[])
      * ASB scripts in the real game, which aob_viewer has none of), they'd
      * otherwise all render simultaneously in a tangle around the body. */
     {
+        /* One call, not two. aob_set_surfaces_visible_by_prefix matches
+         * case-insensitively (as the engine's own FUN_8c0dd3a4 does), so the
+         * second "WP_" pass this used to make matched the same surfaces again
+         * and doubled the reported count -- e.g. DOCKWORKER1's 10 surfaces
+         * were announced as 20. todo.md (186). */
         int n = aob_set_surfaces_visible_by_prefix(&app.model, "Wp_", 0);
-        n += aob_set_surfaces_visible_by_prefix(&app.model, "WP_", 0);
         if (n > 0) {
             app.hide_weapons = 1;
             printf("[weapons] hid %d weapon/muzzle-flash surfaces by default (H to toggle)\n", n);
@@ -633,8 +636,13 @@ int main(int argc, char *argv[])
      * mean (87,85,88). So the oracle was showing the same defect as the
      * subject, hidden by viewpoint. todo.md (106a). */
     {
-        int n = aob_set_surfaces_visible_by_prefix(&app.model, "CHEAPSHADOW", 0);
-        n += aob_set_surfaces_visible_by_prefix(&app.model, "CheapShadow", 0);
+        /* SUBSTRING, not prefix -- see src/aob_loader.c's matching block and
+         * todo.md (186). Jack's four models call the object `All_CheapShadow`,
+         * so a prefix test missed it on exactly the models this viewer is used
+         * to inspect most; the oracle was showing the defect again. Counted
+         * over all 10443 .AOB files: 18 prefix + 4 non-prefix = 22, which is
+         * the number the old comment already claimed. */
+        int n = aob_set_surfaces_visible_by_substr(&app.model, "CHEAPSHADOW", 0);
         if (n > 0)
             printf("[shadow] hid %d cheap-shadow surface(s) -- projector input, not geometry\n", n);
     }

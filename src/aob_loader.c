@@ -1682,11 +1682,25 @@ done:
      * Hidden rather than deleted, and hidden HERE rather than in the render
      * loops: there are three of those, and putting a rule in one of them is
      * exactly how SLEN ended up half-applied (todo.md (105)). When a real
-     * shadow projector exists it wants this geometry, so it stays parsed. */
+     * shadow projector exists it wants this geometry, so it stays parsed.
+     *
+     * SUBSTRING, not prefix -- corrected 2026-08-12, todo.md (186). The
+     * comment above already counted 22 models and already listed
+     * "CheapShadow" among the spellings, but the test was
+     * strncasecmp(..., "CHEAPSHADOW", 11), which only catches a name that
+     * *starts* with it. The real name on Jack is `All_CheapShadow` ("All_" is
+     * his own surface-namespace prefix), so the four models the player looks
+     * at most -- JACK, JACKACTIONOUTFIT, JACKHALFACTION, JACK_WET -- kept
+     * drawing their shadow silhouette as solid geometry, the exact defect this
+     * block was written to fix on BIKEJACK. Counted over all 10443 .AOB files:
+     * 18 prefix hits (CHEAPSHADOW_BIKE/_Angela/_GREYWOLF) plus 4 non-prefix
+     * (All_CheapShadow) = the 22 the comment claimed. Substring is safe here
+     * because those four names are the complete set: every name containing
+     * "cheapshadow" in the whole corpus is a shadow object. */
     for (int si = 0; si < model->surface_count; si++) {
         int ni = model->surf_obj_node[si];
         if (ni < 0 || ni >= model->node_count) continue;
-        if (strncasecmp(model->nodes[ni].name, "CHEAPSHADOW", 11) == 0)
+        if (strcasestr(model->nodes[ni].name, "CHEAPSHADOW") != NULL)
             model->surf_visible[si] = 0;
     }
 
@@ -1699,13 +1713,43 @@ done:
     return model->vertex_count > 0;
 }
 
+/* Both matchers below compare CASE-INSENSITIVELY, and that is ground truth,
+ * not convenience. `API[39]`/`set_submeshes_visible_by_tag` is `FUN_8c021be0`,
+ * which walks the model's sub-object list and compares the script's tag against
+ * each sub-object's name at `+0x90` using `FUN_8c0dd3a4` -- the engine's
+ * case-insensitive strcmp (length check, then `'A'-'Z'` folded by `0x20` on
+ * both sides). There is no case-sensitive name compare anywhere in the engine's
+ * data path: 27 functions call `FUN_8c0dd3a4` directly, plus the generic
+ * named-list lookup `FUN_8c0a1c68`.
+ *
+ * These two used `strcmp`/`strncmp` until 2026-08-12 (todo.md (186)), and the
+ * divergence had already left marks in this repo: `game_main.c` and
+ * `aob_viewer/main.c` each call the prefix matcher *twice per concept*, once
+ * for `"Wp_"` and once for `"WP_"`, once for `"CheapShadow"` and once for
+ * `"CHEAPSHADOW"` -- local workarounds for a comparison that should never have
+ * cared. Counted over all 10443 shipped `.AOB` files: `Wp_` 322x, `WP_` 14x,
+ * `CHEAPSHADOW` 18x, `CheapShadow` **0x**, `Flame` **0x** against `flame` 18x.
+ * So two of those call sites were matching nothing at all.
+ *
+ * What this does NOT do is change what the game currently hides: every surface
+ * whose spelling differs lives on an *enemy* model (the bikers' `flame`,
+ * `DOCKWORKER*`'s `Black_guardian`), and the callers only ever pass Jack's
+ * model. This is a divergence-and-dead-code fix, not a visual one -- the live
+ * hazard is `api_039`, which feeds a *script-supplied* tag straight in, where a
+ * case difference would silently no-op. (No shipped mismatch is demonstrable
+ * there: API[39]'s real corpus tags are Adam's `Armor_*` submeshes and the
+ * boss's model is not in the extracted asset tree.)
+ *
+ * Note `sdk/external/aob_viewer/aob_parser.c` already used `strncasecmp` here,
+ * so the viewer -- this project's rendering oracle -- was right and the game
+ * was wrong, which is the reverse of the usual direction. */
 int aob_set_surface_visible_by_name(AOBModel *model, const char *name, int visible)
 {
     int matched = 0;
     for (int si = 0; si < model->surface_count; si++) {
         int ni = model->surf_obj_node[si];
         if (ni < 0 || ni >= model->node_count) continue;
-        if (strcmp(model->nodes[ni].name, name) != 0) continue;
+        if (strcasecmp(model->nodes[ni].name, name) != 0) continue;
         model->surf_visible[si] = visible ? 1 : 0;
         matched++;
     }
@@ -1719,7 +1763,7 @@ int aob_set_surfaces_visible_by_prefix(AOBModel *model, const char *prefix, int 
     for (int si = 0; si < model->surface_count; si++) {
         int ni = model->surf_obj_node[si];
         if (ni < 0 || ni >= model->node_count) continue;
-        if (strncmp(model->nodes[ni].name, prefix, plen) != 0) continue;
+        if (strncasecmp(model->nodes[ni].name, prefix, plen) != 0) continue;
         model->surf_visible[si] = visible ? 1 : 0;
         matched++;
     }

@@ -16000,3 +16000,128 @@ körpergroße Silhouette — aber messbar und in beiden Ansichten vorhanden. Der
   Deshalb steht es als eigener Namensraum in der Ausgabe: ein erfundener Name darf die
   strukturell geparsten `AGD`-Zahlen nicht verunreinigen. Die 27,8 % sind daher eine Größenordnung,
   keine belegte Zahl — anders als die 33,5 % bei `AGD PATH`.
+
+---
+
+## 2026-08-12 (187) — Die Lebensdauer-Schicht des Ressourcencaches: Referenzzähler, Verdrängungsmarke, Archiv-Neumontage
+
+Ausgehend von den unbenannten `FUN_8c0dd3a4`-Aufrufern aus (186). Vier davon
+(`FUN_8c0ecf6c`/`FUN_8c0ecff8`/`FUN_8c0ed062`/`FUN_8c0ed1d0`) hängen an derselben Struktur, und die
+**Registrierung** war längst dokumentiert (todo (5237): `FUN_8c0c073c` = `TEXT`, `FUN_8c0c098c` = `TEXA`,
+`_DAT_8c238930` „global runtime resource list", `FUN_8c0ecf6c` = find-or-register). **Nicht**
+dokumentiert war, was mit diesen Ressourcen danach passiert.
+
+### Der Container ist eine gewöhnliche Zeigerliste
+
+`0x8c238928` ist keine Zählvariable, sondern ein `{count @0, capacity @4, data @8}`-Objekt — dieselbe
+Gestalt, die `FUN_8c0a1c68` (die generische Namenssuche aus (186)) erwartet. Erzeugt von der
+Boot-Initialisierung `FUN_8c04c00c` mit `FUN_8c0ece44(&list, 0x400)` — **1024 Gruppenplätze** —, geleert
+von `FUN_8c04cdc0`. `FUN_8c0ece98(list, ptr)` hängt an; **ohne Grenzprüfung**.
+
+### Gruppensatz (0x24 Byte) und Ressourcensatz
+
+| Offset | Gruppe |
+|---|---|
+| `+0x00` | `u32` Kategoriemaske — `1` = `TEXT`, `2`/`4`/`8` = die drei `TEXA`-Varianten |
+| `+0x04` | Zeiger auf den Namen (zeigt in den *Ressourcen*satz, `res+0x1c`) |
+| `+0x08` | `u8` Kindanzahl |
+| `+0x0c` | Zeiger auf ein Feld von Kindzeigern |
+| `+0x14` | `u16` (bei `TEXA` die Bildzahl) |
+| `+0x1c` | Zeiger auf ein `u16`-Feld |
+| `+0x20` | `u8` **Index des Quellarchivs** in der 0x40-Schrittweiten-Namenstabelle `0x8c2dfb50` |
+
+| Offset | Ressource |
+|---|---|
+| `+0x11` | `u8` **Referenzzähler** |
+| `+0x14` | Zeiger auf das geladene Kamui-Texturobjekt (0 = nicht geladen) |
+| `+0x1c` | Name (großgeschrieben) |
+| `+0x20` | zweiter Name (das Präfix/Verzeichnis, mit dem sie geladen wurde) |
+
+Zwei Trennungen, die sich lohnen zu merken: eine **Gruppe** ist eine Kategorie+Name-Bindung, eine
+**Ressource** ist das geladene Objekt. Deshalb kann `FUN_8c0c073c` (`TEXT`) mit
+`FUN_8c0ed062(6, name)` eine Ressource wiederverwenden, die schon als Teil einer Animation geladen ist:
+neue Gruppe mit Maske 1, Referenzzähler der bestehenden Ressource `+1`, kein zweiter Ladevorgang.
+
+**Namen werden großgeschrieben, nicht nur fallunempfindlich verglichen**: `FUN_8c011fec` (in-place
+`'a'..'z' -0x20`) läuft über jeden Namen, bevor er in den Cache geht. Also **zwei** Mechanismen für
+dieselbe Sache — Normalisierung beim Eintritt *und* fallunempfindlicher Vergleich beim Suchen. Das
+stützt (186) von einer zweiten Seite.
+
+### Die Verdrängung, und wie sie zurückgenommen wird
+
+Die Haken hängen in einer Tabelle bei `0x8c1899d0`–`0x8c189a68`, die `FUN_8c016fXX` beim Start füllt:
+
+* `_DAT_8c189a34` = `0x8c090ad2(res)` → `0x8c15ad60(res+0x14)`: gibt das Kamui-Texturobjekt frei
+  (verzweigt auf `handle+0` `== 3` und ruft `0x8c167820` bzw. `0x8c167680` mit `handle+0x1c`)
+* `_DAT_8c189a68` = `0x8c090af4()` → `0x8c15adc0(&a, &b)`, gibt `b` zurück: die **Freispeicherabfrage**
+
+Damit:
+
+```
+FUN_8c0ed314(i)        eine Gruppe freigeben: jedes Kind refcount--, bei 0 freigeben
+FUN_8c0ed0fc(nbytes)   verdrängen, bis nbytes frei sind:
+                         marke = count (falls -1), dann von oben nach unten
+                         Gruppe für Gruppe freigeben, marke--
+FUN_8c0ed1d0()         wiederherstellen: von marke aufwärts,
+                         Quellarchiv je Gruppe montieren (falls nicht das aktuelle),
+                         jedes Kind mit refcount 0 per FUN_8c092318 neu hochladen, refcount++,
+                         am Ende das ursprüngliche Archiv wieder montieren, marke = -1
+```
+
+`DAT_8c151e80` ist eine **Marke, keine Liste** — das macht das Ganze zu einer Stapeldisziplin: alles
+oberhalb der Marke ist „vorübergehend weggeworfen, aber rekonstruierbar", weil jede Gruppe ihr
+Quellarchiv (`+0x20`) kennt. Der Neuaufbau geht **synchron** über `FUN_8c092318`, den
+Textur-DMA-Verbraucher der FileQueue — nicht über die Queue selbst.
+
+`FUN_8c019148(name)` ist die Archivmontage (`0x8c189aec` ist der 64-Byte-Puffer mit dem Namen des
+aktuell montierten Archivs), `FUN_8c019370` das Schließen. Beide liegen in derselben Datei-E/A-Ecke wie
+`FUN_8c0193c4`, das der Port als AHF-Eintragssuche nachbildet.
+
+### Der einzige Nutzer ist der Videoabspieler
+
+`FUN_8c0ed0fc` und `FUN_8c0ed1d0` haben je genau **einen** Aufrufer: `FUN_8c09e904`, den
+`.4XM`-Abspieler (`"Scene\%s.4xm"`). Die Reihenfolge dort ist die ganze Geschichte:
+
+```
+FUN_8c09baec()        Engine-Zustand auf den Kontextstapel
+FUN_8c0ed0fc(0x200000)   verdrängen, bis 2 MB frei sind
+   ... Video ...
+FUN_8c0ed1d0()        Cache-Schwanz wiederherstellen
+FUN_8c09bbfc()        Engine-Zustand zurück
+```
+
+**2 MB** ist eine harte Zahl für eine Maschine mit 8 MB Hauptspeicher. Und es erklärt nachträglich,
+warum `FUN_8c09baec`/`FUN_8c09bbfc` die Hochwassermarke des Allokators (`_DAT_8c24a510`) mitsichern:
+Kontextstapel und Verdrängungsmarke sind dasselbe Muster, einmal für Globale und einmal für den
+Ressourcencache.
+
+`FUN_8c0ed314` (Einzelgruppe) hat ebenfalls genau einen Aufrufer, `FUN_8c09bd84`, in der
+Abbau-Nachbarschaft derselben Kontextverwaltung.
+
+### Portseitig: geprüft, nichts zu ändern — aber die Prüfung war der Punkt
+
+Der Port lädt synchron und kennt keinen Speicherdruck; eine Verdrängung nachzubauen wäre Arbeit ohne
+Anlass. Eine Sache war aber prüfbedürftig: `sdk/impl/kamui2.c`s Texturcache schlüsselt über den
+**Archiv-Eintragspfad** (`strcasecmp`, also schon fallunempfindlich) und wird beim Archivwechsel
+**nie** verworfen. Wenn zwei Archive denselben Eintragspfad mit *anderem* Inhalt führen, gäbe der Cache
+die falsche Textur zurück.
+
+Gemessen über alle `.PVR` in `assets/`: **6228** verschiedene archivrelative Pfade, **1562** davon in
+mehr als einem Archiv — und **0** davon mit abweichendem Inhalt. Der Cache ist also sicher, und zwar
+belegt statt angenommen.
+
+> **Merksatz: „das Format ist dokumentiert" ist keine Aussage über die Lebensdauer.** Die
+> Registrierungsseite dieses Caches steht seit Monaten in `todo.md` und `AGENTS.md` — mit Funktionsname,
+> Tag-Nummer und Globalen. Referenzzähler, Verdrängung und Archiv-Neumontage waren nie erwähnt, obwohl
+> sie in denselben Funktionen anfassbar sind. Ein Lader zu kennen heißt zu wissen, wie etwas *entsteht*;
+> die interessanten Fehler stehen bei dem, was danach passiert.
+
+### Offen
+
+* `FUN_8c0ece98` prüft die Kapazität `0x400` nicht. Ob ein echtes Level je 1024 Gruppen anlegt, habe
+  ich **nicht** gezählt — die Liste wird pro Level geleert (`FUN_8c04cdc0`), also ist es plausibel weit
+  darunter, aber das ist eine Vermutung und keine Messung.
+* Die drei `TEXA`-Masken (`2`/`4`/`8`) unterscheiden drei Animationsvarianten; welche welche ist, folgt
+  aus `FUN_8c0c098c`s Verzweigung und ist hier **nicht** aufgelöst.
+* `0x8c167680`/`0x8c167820` (die eigentlichen Kamui-Freigaben) und `0x8c15adc0`
+  (Speicherabfrage) sind nicht benannt — sie tragen keine Assertion-Zeichenketten.

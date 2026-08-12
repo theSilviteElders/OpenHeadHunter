@@ -26,6 +26,10 @@ Usage:
     python3 tools/api_doc_crosscheck.py [src/asb_api.c]
         every DC function referenced by 2+ API entries, with each entry's label
 
+    python3 tools/api_doc_crosscheck.py --suspect
+        only the groups whose labels share no subject-matter domain at all,
+        i.e. the shape a misattribution has -- read these first
+
     python3 tools/api_doc_crosscheck.py --func FUN_8c0204e8
         the referencing entries' full comment text, for reading side by side
 """
@@ -56,6 +60,32 @@ BORING = {
 }
 
 
+# Crude domain vocabulary. The point is not to classify correctly -- it is to
+# rank 226 groups so the incompatible ones get read first. A group whose labels
+# land in disjoint domains is the shape of a misattribution: "pathfind" next to
+# "animation" was exactly how api_081/api_515 vs api_174 looked (todo.md (181)).
+DOMAINS = {
+    'anim':    ('anim', 'clip', 'blend', 'pose', 'skelet', 'bone', 'frame'),
+    'camera':  ('camera', 'cam_', 'fov', 'lookat', 'viewport'),
+    'audio':   ('sound', 'audio', 'music', 'voice', 'cue', 'sfx', 'digi',
+                'reverb', 'track', 'speech'),
+    'nav':     ('path', 'waypoint', 'patrol', 'route', 'node', 'search'),
+    'ui':      ('hud', 'menu', 'text', 'font', 'widget', 'icon', 'screen',
+                'radar', 'message', 'subtitle', 'dialog'),
+    'enemy':   ('enemy', 'ai_', 'goal', 'subgoal', 'alert', 'npc', 'spawn_enemy'),
+    'item':    ('item', 'inventory', 'weapon', 'ammo', 'gadget', 'pickup',
+                'resource'),
+    'phys':    ('collision', 'collide', 'physic', 'bsp', 'raycast', 'surface'),
+    'level':   ('level', 'room', 'zone', 'scene', 'ahf', 'load', 'trigger'),
+    'flag':    ('flag', 'bank', 'counter', 'checkpoint', 'save'),
+}
+
+
+def domains_of(label):
+    low = label.lower()
+    return {d for d, words in DOMAINS.items() if any(w in low for w in words)}
+
+
 def entries(path):
     """-> [(api_index, label, body_text)] in file order."""
     with open(path, encoding='utf-8', errors='replace') as fh:
@@ -72,6 +102,9 @@ def entries(path):
 def main():
     args = sys.argv[1:]
     want = None
+    suspect = '--suspect' in args
+    if suspect:
+        args.remove('--suspect')
     if '--func' in args:
         i = args.index('--func')
         want = args[i + 1]
@@ -81,9 +114,21 @@ def main():
     rows = entries(path)
     if not rows:
         sys.exit('no api_N handlers found in %s -- has the file changed shape?' % path)
+    # A handful of entries are inventories rather than claims: api_182 lists all
+    # 65 subgoal-push targets, api_218 32 collision helpers. They name a function
+    # without asserting anything about it, so counting them as a second opinion
+    # buries the real disagreements -- api_218 alone showed up in most groups of
+    # the first --suspect run. The corpus median is 2 functions per entry, so a
+    # cutoff of 8 separates claims from catalogues without tuning.
+    CATALOGUE = 8
     refs = collections.defaultdict(list)
+    catalogues = []
     for idx, label, body in rows:
-        for fn in sorted(set(FUNC.findall(body)) | set(FUNC.findall(label))):
+        found = sorted(set(FUNC.findall(body)) | set(FUNC.findall(label)))
+        if len(found) > CATALOGUE:
+            catalogues.append((idx, len(found)))
+            continue
+        for fn in found:
             if fn in BORING:
                 continue
             refs[fn].append((idx, label, body))
@@ -112,6 +157,30 @@ def main():
     PLUMBING = 5
     shared = {k: v for k, v in refs.items() if len(v) > 1}
     narrow = {k: v for k, v in shared.items() if len(v) < PLUMBING}
+
+    if suspect:
+        # Rank by disjointness: groups where no two labels share a domain, and
+        # at least two labels are classifiable at all, come first.
+        scored = []
+        for fn, group in narrow.items():
+            doms = [domains_of(label) for _i, label, _b in group]
+            known = [d for d in doms if d]
+            if len(known) < 2:
+                continue
+            union = set().union(*known)
+            inter = set(known[0]).intersection(*known[1:]) if len(known) > 1 else set()
+            if inter:
+                continue                     # they agree on something
+            scored.append((len(union), fn, group, known))
+        scored.sort(key=lambda t: (-t[0], t[1]))
+        print('%d group(s) in the reviewable band whose labels share no domain '
+              'at all -- read these first:' % len(scored))
+        print()
+        for _n, fn, group, known in scored:
+            print('%s  domains: %s' % (fn, ' vs '.join(sorted(','.join(sorted(d)) for d in known))))
+            for idx, label, _b in group:
+                print('    api_%-4d %s' % (idx, label[:92] or '(no label)'))
+        return
     print('%d API entr(ies) parsed, %d distinct DC function(s) referenced.'
           % (len(rows), len(refs)))
     print('%d function(s) named by 2+ entries; %d of those by fewer than %d '

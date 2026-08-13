@@ -7540,17 +7540,25 @@ static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c  register_blast_zon
     asb_pop_int(s);
 }
 
-static void api_240(asb_script_t *s)   /* [240] FUN_8c0251ac  show_subtitle_variant_a (tentative) */
+static void api_240(asb_script_t *s)   /* [240] FUN_8c0251ac  register_marker_variant_b */
 {
-    /* DC: pops 6 floats + 2 ints, forwards them to FUN_8c095a4c — part
-     * of the subtitle/on-screen-dialogue-text rendering cluster (shared
-     * with API[246]/[249] below via the common 0x8c2e1a14 global and
-     * FUN_8c10b000 text-render primitive; this variant's exact
-     * placement/size/duration role not individually distinguished).
-     * Ground-truthed via FUN_8c0251ac (todo.md's "Block 2 deep pass,
-     * batch 9" find). No subtitle system exists on this port, so pop
-     * the 8 values to keep the stack balanced (previous stub popped
-     * nothing — same bug class as API[397] etc.). */
+    /* CORRECTED 2026-08-13 (todo.md (209)): this is NOT a subtitle call.
+     * The old label ("show_subtitle_variant_a", filed under the
+     * API[246]/[249] text cluster via "the common 0x8c2e1a14 global and
+     * FUN_8c10b000 text-render primitive") is contradicted by the code:
+     * FUN_8c0251ac forwards to FUN_8c095a4c, which touches neither of
+     * those and instead stores into 0x8c2483ac / +0x04 / +0x20 / +0x24 /
+     * +0x28 -- byte-for-byte the same fields FUN_8c0959bc writes for
+     * API[239] one handler above. API[240] is a second spawner into the
+     * very same 10-slot pool, not a different subsystem.
+     * That pool (0x8c2483ac, 0x2c stride, 10 slots): +0x00 active,
+     * +0x02 type, +0x04 the tracked object, +0x08..+0x10 its position
+     * re-copied every frame, +0x1c a value integrated by +0x24 which is
+     * itself integrated by +0x28 and clamped at 0, +0x20/+0x22
+     * duration/frame counter. Tick: FUN_8c095b08 (per frame via
+     * FUN_8c0c3b20); draw: FUN_8c095ba8; reset: FUN_8c0958e4.
+     * Stack shape unchanged -- 6 floats + 2 ints; label + comment only.
+     * Still no such system on this port. */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s); asb_pop_int(s);

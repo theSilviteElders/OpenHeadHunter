@@ -14302,7 +14302,27 @@ static void api_552(asb_script_t *s)   /* [552] FUN_8c029c34  set_goggles_visibl
     }
 }
 
-static void api_553(asb_script_t *s)   /* [553] init_typed_prop_system(type_name_ref, extra_ref) — FUN_8c029d60 -> FUN_8c0e4208 */
+static void api_553(asb_script_t *s)   /* [553] init_searchlight(fx_name, lightmap_name) — FUN_8c029d60 -> FUN_8c0e4208 
+     *
+     * SHARPENED 2026-08-14 (todo.md (215)): the scripts name this
+     * outright. All 4 corpus call sites pass one of two string PAIRS --
+     * ("ScanCam", "ScanCam_Lightmap_02") and ("Searchlight",
+     * "Lightmap_Search") -- in LICENCE_A04, SXX_LAB_CORRIDOR,
+     * SXX_SHIP_DECK_WATER and SXX_SHIP_MAIN_F3. The first argument is
+     * resolved under the fixed prefix at 0x8c13f9f4, which is "FX\\";
+     * the second, previously called "extra_ref", goes to FUN_8c095930 --
+     * the SAME load_lightmap API[238] forwards to -- and its returned
+     * slot index is cached in _DAT_8c2d39e4 for the rest of the level.
+     * So this is a searchlight / scanning-camera system, and API[555]/
+     * API[556]'s "bone-aim direction" is its BEAM aiming. Per frame,
+     * FUN_8c0e4ac6 raycasts the beam against the world .ACT layer
+     * (FUN_8c0470da(DAT_8c148ce0, ...)), registers a projected lightmap
+     * into the 10-slot glow pool at 0x8c2483ac (intensity 70.8, lifetime
+     * 3 frames, re-armed every frame -> a continuous beam), and on
+     * catching the player fires ASB event 0x1e -- the confirmed scripted
+     * alarm. That makes the searchlight a non-scripted producer of 0x1e,
+     * alongside API[178]/[185]/[190].
+     */
 {
     /* DC: pops 2 refs, forwards them to FUN_8c0e4208, which resolves
      * type_name_ref to a type index under directory `&DAT_8c13f9f4` and

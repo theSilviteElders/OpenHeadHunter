@@ -852,6 +852,66 @@ of `mov.l` pairs copying `r2` → `r1` a longword at a time, ending in `rts`. No
 `FUN_8c123e20()` with no arguments. `FUN_8c123e14` is the same entry with the delay-slot preload
 going to `r0` instead of `r3`.
 
+#### `FUN_8c097ffc`: the other chain's leaf primitive, transcribed (and a dead quad twin)
+
+The `.ACT` walkers above are "chain B". **Chain A** — the `BSPT`/`BSPG` object query
+(`FUN_8c1162e8` → `FUN_8c042304`/`FUN_8c0428c4`) — ends in a different leaf test, and this is it.
+`0x8c097ffc`-`0x8c098346`, read from the opcodes.
+
+**Signature, corrected.** Ghidra shows four arguments at all three call sites. There are **six**:
+
+```c
+int FUN_8c097ffc(float *out_hit, const float *seg_start, const float *seg_end,
+                 const float *v0, const float *v1, const float *v2);
+```
+
+At `FUN_8c042304`'s call site (`0x8c0426bc`-`0x8c0426de`) two pointers are pushed with
+`mov.l rX,@-r15` before the `jsr` and cleaned up with `add #8,r15` after it; the callee reads them
+back at `r15+100`/`r15+104`. All six point at 12-byte `vec3`s, 12 bytes apart in the caller's frame.
+The first argument is the **hit-point output**, not the "plane-normal buffer" this project's journal
+recorded — the normal is a pure local at `r15+48` and is never returned.
+
+```
+n     = FUN_8c096814(v0, v1, v2, &n) ; FUN_8c011508(&n)     normal, then normalize
+D     = -(n · v0)                                            0x8c09803c..8c098064
+dir   = seg_end - seg_start                                  0x8c098066..8c0980a8
+denom = n · dir                                              0x8c0980ae..8c0980c8
+if (fabs(denom) < 1e-4f) return 0;                           0x8c0980cc, literal @0x8c098124
+t     = -(n · seg_start + D) / denom                         0x8c098110, the only fdiv
+if (t < 0 || t > 1) return 0;                                0x8c098112..8c09811c
+*out_hit = seg_start + dir * t                               0x8c098128..8c098162
+drop the axis with the largest |n| component, keep the other two
+  as (+0, +8) of three 12-byte slots: v0@r15+24, v1@r15+12, v2@r15+0, P@r15+36
+s = FUN_8c0977c2(v0, v1, P)
+return (FUN_8c0977c2(v1, v2, P) == s && FUN_8c0977c2(v2, v0, P) == s)
+```
+
+Two details that matter for a port:
+
+* **The parallel guard is explicit here**, `|n·dir| < 1e-4f` → reject, unlike chain B where the
+  division is protected by the straddle classification instead (see the retraction under
+  `FUN_8c046664` above). Two chains, two different idioms for the same hazard.
+* **`*out_hit` is written before the containment test**, so it is clobbered with the
+  ray/plane intersection point even on the `return 0` path. Only the epsilon and `t`-range rejects
+  return without touching it.
+
+**A dead segment-vs-quad twin sits immediately after it**, `0x8c098348`-`0x8c098756`, ~410
+instructions. Ghidra never made it a function, and it is unreferenced: its address appears as a
+32-bit literal **nowhere** in `1ST_READ.BIN`, and no `bsr`/`bra` anywhere within ±32 KB targets it
+(`bsr`'s reach is ±4 KB). Same prologue, same `FUN_8c096814`+`FUN_8c011508`, same epsilon, same
+`t` range, same dominant-axis projection — but seven arguments (`out, start, end, v0, v1, v2, v3`)
+and **five** `FUN_8c0977c2` calls, because it splits the quad on the diagonal `v0`-`v2` and tests
+only the half the point falls in:
+
+```
+s = FUN_8c0977c2(v0, v2, P)                       /* which side of the diagonal */
+if (s != 0) inside = (edge(v2,v1,P) == s && edge(v1,v0,P) == s)   /* triangle v0,v2,v1 */
+else        inside = (edge(v2,v3,P) == s && edge(v3,v0,P) == s)   /* triangle v0,v2,v3 */
+```
+
+So the engine once had a quad collision primitive and it was compiled but never called — consistent
+with every shipped `.ACT`/`BSPG` leaf being triangles.
+
 **Found it: `FUN_8c045f7c` is the real segment/ray-vs-tree query function.** Traced from two small line-of-sight-shaped callers (`FUN_8c01e384`/`FUN_8c01e3fc`, each building a `{point, point}` pair plus a `0x200`-tagged options struct and calling `FUN_8c046e96`/`FUN_8c0476e0`, which both bottom out in `FUN_8c045f7c(tree_handle, point_a, point_b, node_ptr)`). Confirmed genuinely recursive (calls itself), and its branching matches this doc's node layout exactly: checks the leaf-flag bit (`node[+0x1b] & 4`) to pick internal-vs-leaf handling, and for internal nodes checks `left_child`/`right_child` (`node[+0x14]`/`node[+0x16]`) against `-1` before recursing (`FUN_8c045f7c(handle, point_a, point_b, node_array_base + child_idx*0x20)` for whichever side isn't `-1`). A second flag bit (`node[+0x1b] & 2`) is also consulted for a leaf-specific branch. At 991 lines of heavily FPU-obfuscated arithmetic, the exact plane-side pruning test and per-polygon ray intersection math weren't transcribed line-by-line, but the traversal *shape* (segment test, prune by child presence, leaf-level per-polygon test) is now confirmed — enough to implement a reasonable "does this segment/ray hit anything in the tree" query without needing every arithmetic detail, by falling back to testing both children whenever the exact plane-side logic isn't replicated (correct but not optimally pruned).
 
 Confirmed used by the sound-emitter system for occlusion/line-of-sight queries (see `AGENTS.md`'s BWGT/BSPG... section — `FUN_8c0d2a70` calls `FUN_8c0470da(DAT_8c148cb8, ...)` where `DAT_8c148cb8` is exactly the handle `FUN_8c043124` returns) — likely also the intended backing data for general character-vs-world collision response, i.e. a strong candidate for closing `todo.md` Phase 5's "BSPG tree traversal" gap, **separate from and in addition to** the already-implemented ASW-inline `BSPG`/`BSPT`/`GBSP` mesh (see the BSPG/BSPT/GBSP section above) — the two are not the same system.

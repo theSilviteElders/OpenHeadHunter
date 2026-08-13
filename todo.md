@@ -19142,3 +19142,68 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 * `FUN_8c0e4584` (520 Zeilen, die Richtungslösung) — der letzte große Teil des Scheinwerfers.
 * Die Unterstruktur bei `+0x70`.
 * Aus (216)/(217): Wert 2 gegen Wert 4 in `enemy+0x114`.
+
+## 2026-08-14 (221) — `FUN_8c0e4450` vollständig: der Scheinwerfer rechnet in Radiant; `FUN_8c0e4584` strukturell
+
+Letzter großer offener Teil des Scheinwerfers aus (215). **Nicht** Zeile für Zeile gelesen — 520 Zeilen
+mit schwerem FPU-Rauschen —, aber die kleine Hilfsfunktion darunter ist jetzt Grundwahrheit, und die
+legt mehr fest als ein Überfliegen des Großen ergeben hätte.
+
+### `FUN_8c0e4450(a, b)` — Winkeldifferenz, gewickelt
+
+30 Instruktionen, drei Literale, vollständig:
+
+```
+d = a - b
+solange d >  +π :  d -= 2π       Literal @0x8c0e44b8 = 3,1415927
+solange d <  -π :  d += 2π       Literale @0x8c0e44b4 = 6,2831855 und @0x8c0e44bc = -3,1415927
+return d
+```
+
+Also die vorzeichenbehaftete Winkeldifferenz, in `(-π, +π]` gewickelt. **Damit steht die Einheit des
+ganzen Systems fest: Radiant**, nicht Grad und nicht BAMS. Das ist für einen Nachbau die eine Zahl, die
+man braucht — und sie steht in drei Poolwörtern, nicht in den 520 Zeilen darüber.
+
+> **Merksatz: eine kleine Hilfsfunktion ganz zu lesen ist mehr wert als eine große halb.** Die
+> Einheitenfrage entscheidet sich in `FUN_8c0e4450`s drei Literalen, nicht im Löser. Beim Überfliegen
+> von `FUN_8c0e4584` hätte ich sie nie gesehen; das Rauschen dort verdeckt genau solche Konstanten.
+
+### `FUN_8c0e4584(platz, objekt)` — was sich sicher sagen lässt
+
+`--signature`: zwei Ganzzahlargumente, keine Floats, Rahmen `0x50`, `skipped=0`.
+
+Ein Opcode-Zählwerk über `0x8c0e4584`–`0x8c0e49b8`:
+
+```
+bsr FUN_8c0e4450        6×      die gewickelte Winkeldifferenz
+FUN_8c124120 / 124260           zwei Trigonometriehelfer (libm-Umhüllungen mit
+                                Unendlichkeitsprüfung gegen 0x7f800000)
+FUN_8c0a78f0                    dst += src
+FUN_8c0a7ae8                    quadrierter Abstand
+24 fadd/fsub/fmul/fdiv/fcmp/fmac, 2 fabs, KEIN fipr
+```
+
+Sechs gewickelte Differenzen bei zwei Achsen (Gier und Neigung) liest sich als „Sollwinkel bestimmen,
+Differenz bilden, begrenzen" je Achse — **aber das ist eine Lesart der Zählung, keine Transkription**,
+und ich schreibe sie nicht als Befund auf.
+
+### Korrektur an `api_556`s Strukturnotiz
+
+Der Kommentar sagt, `FUN_8c0e4584` lese „3 fields at offsets `+0x14`/`+0x24`/`+0x34` of a second object
+argument (stride `0x10`, **bone/skeleton-shaped**)". Diese drei Offsets sind in diesem Projekt seit
+`API[17]`/`API[18]` belegt als die **Positionsspalte** der 3×4-Matrix eines Objekts (`obj+8` mit
+`+0xc`/`+0x1c`/`+0x2c`). Es liest also schlicht die **Position des Zielobjekts** — passend dazu, dass
+`API[555]` genau diese Position nach `+0x38` auflöst (219).
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* Die eigentliche Regelung in `FUN_8c0e4584` (Begrenzung, Sweep, Rückkehr in die Ruhelage) ist nicht
+  transkribiert.
+* Was `FUN_8c124120`/`FUN_8c124260` genau sind (`atan2`? `sin`/`cos`?) — beide gehen über
+  `0x8c126014` bzw. Nachbarn und sind nicht gelesen.
+* Die Unterstruktur bei `+0x70` (aus (220)).
+* Aus (216)/(217): Wert 2 gegen Wert 4 in `enemy+0x114`.

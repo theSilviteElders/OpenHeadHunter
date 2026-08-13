@@ -912,6 +912,35 @@ else        inside = (edge(v2,v3,P) == s && edge(v3,v0,P) == s)   /* triangle v0
 So the engine once had a quad collision primitive and it was compiled but never called — consistent
 with every shipped `.ACT`/`BSPG` leaf being triangles.
 
+**And it is not alone.** `tools/find_hidden_functions.py` turns up five more never-called leaf helpers
+in the game region that Ghidra never made functions of. Read from the opcodes, they are all collision
+math, and four of the five work in **two dimensions**:
+
+| address | what it computes | its live relative |
+|---|---|---|
+| `0x8c096ba8` | XZ ray-vs-circle: `A=\|u\|²`, `B=2·u·(P−C)`, `C=\|P−C\|²−r²`, `t=(−B−√(B²−4AC))/(2A)`, then moves `P` onto the near root. Early-out `0` unless the segment's far end is inside `r²` | — |
+| `0x8c097b0c` | closest point on the line `A→B` to `P`, **XY** plane, written back into `A` | `FUN_8c097a9a` returns the same `t` for **XZ** and writes nothing |
+| `0x8c097c40` | the same, **XZ** plane, third argument a 3×4 **matrix** (`+0x0c`/`+0x2c`) | as above |
+| `0x8c09b38c` | squared distance between a matrix's translation and a point | `FUN_8c09b338` is instruction-identical **plus one `fsqrt`** |
+| `0x8c03061c` | intersection test between two bitsets | `FUN_8c0305e6` is `bitset_test(set, index)` and names the struct `{u8 *bytes; u32 count;}` |
+
+`0x8c096ba8`'s shape — "the end of this step is inside the circle, so back the start up to where it
+crossed the boundary" — is character-vs-cylinder collision *response*, and a projection-onto-line
+helper is what you pair with it to slide along a wall. The shipped collision system is 3D
+triangle-based throughout; this reads as an abandoned 2D character-controller layer. That last step is
+an inference from shape and adjacency, not from a caller — there are none.
+
+Two details worth carrying into a port: none of these divisions is guarded (`2A` and `|d|²` can both
+be zero), and `0x8c03061c` guards `a->count == b->count` but then reads `b->bytes[2]` with a constant
+index while indexing `a->bytes[i]` — the length guard only makes sense if both sides are indexed
+together, which is evidence, though not proof, of an index typo in the original source. It never
+shipped as behaviour, because nothing calls it.
+
+One more duplicate, found the same way: **`0x8c097cb4`-`0x8c097ffa` is a second compilation of
+`FUN_8c097ffc`** — same call sequence, same `1e-4f` epsilon at its own pool copy `0x8c097d88`, same
+three `FUN_8c0977c2` edge tests, identical `fsub`/`fmul`/`fmac`/`fdiv`/`fabs`/`fcmp` counts, differing
+only in register allocation and one extra `bra`/`nop`. Also uncalled.
+
 **Found it: `FUN_8c045f7c` is the real segment/ray-vs-tree query function.** Traced from two small line-of-sight-shaped callers (`FUN_8c01e384`/`FUN_8c01e3fc`, each building a `{point, point}` pair plus a `0x200`-tagged options struct and calling `FUN_8c046e96`/`FUN_8c0476e0`, which both bottom out in `FUN_8c045f7c(tree_handle, point_a, point_b, node_ptr)`). Confirmed genuinely recursive (calls itself), and its branching matches this doc's node layout exactly: checks the leaf-flag bit (`node[+0x1b] & 4`) to pick internal-vs-leaf handling, and for internal nodes checks `left_child`/`right_child` (`node[+0x14]`/`node[+0x16]`) against `-1` before recursing (`FUN_8c045f7c(handle, point_a, point_b, node_array_base + child_idx*0x20)` for whichever side isn't `-1`). A second flag bit (`node[+0x1b] & 2`) is also consulted for a leaf-specific branch. At 991 lines of heavily FPU-obfuscated arithmetic, the exact plane-side pruning test and per-polygon ray intersection math weren't transcribed line-by-line, but the traversal *shape* (segment test, prune by child presence, leaf-level per-polygon test) is now confirmed — enough to implement a reasonable "does this segment/ray hit anything in the tree" query without needing every arithmetic detail, by falling back to testing both children whenever the exact plane-side logic isn't replicated (correct but not optimally pruned).
 
 Confirmed used by the sound-emitter system for occlusion/line-of-sight queries (see `AGENTS.md`'s BWGT/BSPG... section — `FUN_8c0d2a70` calls `FUN_8c0470da(DAT_8c148cb8, ...)` where `DAT_8c148cb8` is exactly the handle `FUN_8c043124` returns) — likely also the intended backing data for general character-vs-world collision response, i.e. a strong candidate for closing `todo.md` Phase 5's "BSPG tree traversal" gap, **separate from and in addition to** the already-implemented ASW-inline `BSPG`/`BSPT`/`GBSP` mesh (see the BSPG/BSPT/GBSP section above) — the two are not the same system.

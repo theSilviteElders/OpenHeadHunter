@@ -18996,3 +18996,89 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
   nicht nachgemessen.
 * Aus (216)/(217): Wert 2 gegen Wert 4 in `enemy+0x114`; die Trennung der 13 `0x8c235588`-Berührer.
 * Aus (215): `FUN_8c0e4584` und `entity+0x64`.
+
+## 2026-08-14 (219) — `API[554]` = `spawn_searchlight`; `entity+0x64` beantwortet; und die falsche Frage ans Werkzeug
+
+### Erst die Nullergebnisse, sauber verbucht
+
+Die restlichen „kein Schreiber"-Stellen des Journals mit dem reparierten Werkzeug nachgemessen:
+`0x8c2e2fd0`, `0x8c2e3008`, `0x8c2e3014`, `0x8c2e301c`, `0x8c2e3020` (todo Zeile 14115) und der
+Registrierungskopf `0x8c20cd44` (Zeile 13523) — **weiterhin null Schreiber**, jetzt registerverifiziert
+statt per `grep`. Zusätzlich geprüft, ob eine Bulk-Initialisierung sie deckt: `FUN_8c124640` ist
+byteweises `memset(dst, val, n)` (aus den Opcodes), es hat **251 Aufrufstellen**, und **keine** davon
+umfasst eine dieser Adressen. Die Notizen bleiben also stehen.
+
+### Und dann die falsche Frage
+
+Für `entity+0x64` habe ich `find_writers.py` nach `0x8c2d34c4` gefragt — der Adresse dieses Feldes in
+**Platz 0**. Antwort: null Schreiber. Das war meine Schuld, nicht die des Werkzeugs: jede Schreibstelle
+lautet `base + slot*0x88 + 0x64` mit laufendem `slot`, also **Gestalt 4**, die der Kopfkommentar
+ausdrücklich als unerreichbar führt.
+
+> **Merksatz: bei einer Tabelle mit Schrittweite ist die Feldadresse in Platz 0 die falsche Frage.**
+> Der Schreiber indiziert, das Werkzeug kann Indizes nicht auflösen — und sagt das seit Monaten in
+> seinem eigenen Kopf. Die richtige Frage ist ein **Literalscan nach genau dieser Basisadresse**: er
+> nannte `FUN_8c0e4264` in einer Sekunde.
+
+### `API[554]` = `spawn_searchlight(typ, &pos, scale) -> Platz`
+
+`FUN_8c029d90`, aus den Opcodes:
+
+```
+pop float -> r15+0     (letzter Push)
+pop float -> r15+16
+pop float -> r15+12
+pop float -> r15+8
+pop int   -> r15+4
+fr4 = *(r15+0)         der Skalar
+r5  = r15+8            Zeiger auf die drei Floats = ein vec3
+r4  = *(r15+4)         die Ganzzahl
+FUN_8c0e4264(r4, r5, fr4)
+push FUN_8c0dc18a(Rückgabe)      -> der Platzindex geht ans Skript zurück
+```
+
+Und `FUN_8c0e4264` legt ab: `+0x30` = die Ganzzahl, `+0x64` = **der Skalar**, `+0x6c` = `fldi1` = **1,0f**.
+Die Schrittweite ist arithmetisch bestätigt: `slot<<2<<2 + slot` = `slot*17`, dann `<<2<<1` → `slot*0x88`.
+
+Alle zehn Aufrufstellen im Korpus:
+
+```
+LICENCE_A04          1 | 3534f | 915f | -2848f | 0.6f
+SXX_LAB_CORRIDOR     1 | 3534f | 915f | -2848f | 1.5f   (6×)
+SXX_SHIP_DECK_WATER  9 | 3534f | 915f | -2848f | 0.6f   (2×)
+SXX_SHIP_MAIN_F3     1 | 3534f | 915f | -2848f | 0.6f
+```
+
+### Damit ist (215)s offener Punkt beantwortet
+
+`entity+0x64` ist ein **vom Designer gesetzter Skalar**, im ganzen Korpus `0,6` oder `1,5`. Der
+Leuchtradius aus (214) ist `skalar² · 1150,0`:
+
+```
+0,6² · 1150 = 414      Welteinheiten
+1,5² · 1150 = 2587,5
+```
+
+Der enge Wert steht im Laborkorridor, der weite auf dem Schiffsdeck und in `LICENCE_A04` — plausibel,
+und vor allem eine Zahl statt einer Formel.
+
+`API[555]`/`FUN_8c0e4512` schreibt dazu `+0x44` = **Zielobjekt-Handle** und, wenn dieses nicht null ist,
+`+0x38` = **der aufgelöste Zielpunkt** — genau das Feld, das `FUN_8c0e4ac6` als Strahlanfang und für den
+Spielerabstand benutzt (215).
+
+### Was ich nicht erkläre
+
+Die drei Floats `3534, 915, -2848` sind in **allen zehn** Aufrufstellen identisch — über vier
+verschiedene Level hinweg. Für eine Weltposition ist das unplausibel. Entweder wird sie zur Laufzeit vom
+angehefteten Objekt überschrieben, oder die Skripte tragen einen kopierten Vorgabewert. **Nicht
+untersucht**, und ich lasse es als Auffälligkeit stehen statt es zu erklären.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* Die identische Vorgabeposition in allen zehn `API[554]`-Aufrufen.
+* `FUN_8c0e4584` (520 Zeilen, die Richtungslösung) — der letzte große Teil des Scheinwerfers.
+* Aus (216)/(217): Wert 2 gegen Wert 4 in `enemy+0x114`.

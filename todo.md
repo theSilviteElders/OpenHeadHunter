@@ -17925,3 +17925,75 @@ Nachgeprüft ist das nicht.
   ist nicht gelesen.
 * `tools/sh4_disasm.py` kennt `fipr` nicht. Ein Kern-Opcode dieser Engine als `.byte` auszugeben ist
   eine Falle für jeden weiteren Lauf.
+
+## 2026-08-13 (206) — `fipr` in `sh4_disasm.py`: ein Opcode, drei sofort lesbare Rechenkerne
+
+Aus (205)s Offen-Liste. Capstones SH-Modul kennt `fipr` nicht, und das Werkzeug fällt bei allem, was
+Capstone nicht kennt, auf `skipdata` zurück — also auf `.byte`.
+
+### Erst geprüft, was wirklich fehlt
+
+Bevor ich eine Tabelle geschrieben habe, jede in Frage kommende FPU-Vektor-/Systeminstruktion einzeln
+durch Capstone geschickt:
+
+```
+fipr   0xf4ed -> NICHT DEKODIERT        ftrv  0xf5fd -> ftrv xmtrx,fv4
+fsca   0xf0fd -> fsca fpul,dr0          fsrra 0xf37d -> fsrra fr3
+frchg  0xfbfd -> frchg                  fschg 0xf3fd -> fschg
+fldi0/1, fmac, fabs                     -> alle in Ordnung
+```
+
+**Genau eine** fehlt. Damit bleibt der Eingriff ein Ein-Opcode-Flicken statt einer auf Verdacht
+geschriebenen Tabelle.
+
+> **Merksatz: „das Werkzeug kennt X nicht" ist eine Messung, keine Vermutung.** Sie kostet zwölf Zeilen
+> Python und entscheidet, ob man eine Zeile ändert oder eine Tabelle pflegt.
+
+### Der Flicken
+
+`_decode_capstone_gap()` greift **nur** dort, wo Capstone `skipdata` ausgegeben hat, kann also nie eine
+echte Dekodierung überschreiben. `FIPR FVm,FVn` = `1111 nnmm 1110 1101`, `n`/`m` sind Vektornummern
+(`fv0`/`fv4`/`fv8`/`fv12`), das Ergebnis landet in `FR[n*4+3]`. Ausgegeben mit dem Zusatz
+„ergaenzt, capstone kennt fipr nicht", damit niemand die Zeile für Capstone-Ausgabe hält.
+
+### Wie groß die Fehlgriffgefahr ist, gemessen
+
+Im ganzen Abbild passen **39** Halbwörter auf `(w & 0xf0ff) == 0xf0ed`. Alle 39 liegen zwischen
+`0x8c0106ac` und `0x8c0123b4` — dem Vektormathematik-Block am Anfang des Abbilds —, und alle 39 kamen
+bisher als `.byte` heraus. Kein einziger Treffer in einem Datenbereich sonstwo. Ein Literalpoolwort
+könnte den Muster natürlich zufällig treffen; es stünde dann statt `.byte` als `fipr` da, also gleich
+uninformativ.
+
+### Die Gegenprobe kam von einem alten Befund
+
+`FUN_8c0114ac` ist in diesem Projekt seit Monaten als „Skalarprodukt per SH-4 `fipr`, Ergebnis in
+`fr7`" notiert — **von Hand** hergeleitet. Der Flicken zeigt jetzt genau das:
+
+```
+0x8c0114ac  fmov @r4+,fr0 / fr1 / fr2 ; fldi0 fr3      <- 4. Spur 0 => reines 3er-Skalarprodukt
+0x8c0114b4  fmov @r5+,fr4 / fr5 / fr6 ; fldi0 fr7
+0x8c0114bc  fipr fv0,fv4
+0x8c0114be  rts ; fmov fr7,fr0
+```
+
+Und gleich drei Kerne wurden nebenbei lesbar:
+
+* `0x8c0114c2` — dieselbe Form mit `fipr fv0,fv0`, Ergebnis in `fr3`: **quadrierte Länge**. Bisher
+  unbenannt.
+* `0x8c0106ac` — `fipr fv0,fv0 ; fsrra fr3 ; fmul fr3,fr0/1/2`, also `1/√(|v|²)` und skalieren:
+  **Normalisieren**, dreimal hintereinander für `fv0`, `fv4`, `fv8` — eine 3×3-Basis auf einmal.
+* `FUN_8c0121d8` selbst, der Anlass aus (205).
+
+### Geändert
+
+`tools/sh4_disasm.py` (`_decode_capstone_gap`, in `format_instr` vorgeschaltet). `--until-rts`,
+`--trace-calls` und `--find-calls` gegengeprüft, unverändert (500 Aufrufstellen für `FUN_8c123e20` wie
+zuvor). Kein Spielcode berührt.
+
+### Offen
+
+* Der Eingriff sitzt in der **Anzeigeschicht**. Wer `disasm_range()`/`disasm_function()` als
+  Bibliothek benutzt, bekommt weiterhin Capstones `.byte` — für den Registerverfolger belanglos
+  (`fipr` fasst kein Ganzzahlregister an), für jeden künftigen Mnemonik-Filter aber nicht.
+* `FUN_8c01220e`, der Portalzuschnitt (aus (205)).
+* `FUN_8c095b08` (aus (204)).

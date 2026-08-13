@@ -37,6 +37,23 @@ Usage (CLI):
         This is the direct replacement for the old by-hand
         "grep raw bytes for a literal function-pointer address" technique.
 
+    sh4_disasm.py <rom_file> --signature <func_addr_hex>
+        Recover the function's REAL parameter list from its own prologue:
+        integer args (r4-r7), float args (fr4-fr11, a separate bank Ghidra
+        interleaves), stack args (which Ghidra never shows at all), and any
+        argument passed in a callee-saved register by hand-written code.
+
+    sh4_disasm.py <rom_file> --callargs <call_addr_hex>
+        The mirror image: which argument registers a given call site last
+        wrote, how many words it pushed, and the `add #N,r15` cleanup that
+        states how many stack arguments it really passed.
+
+    sh4_disasm.py <rom_file> --selftest-args
+        Nine control functions whose signatures were each derived by hand
+        first (todo.md (194)/(197)/(205)/(207)/(208)/(209)). Run it after any
+        change: two of the nine were added later and immediately exposed two
+        real bugs the first seven could not see.
+
 Library usage (import from another script):
     from sh4_disasm import Rom, disasm_range, disasm_function, trace_registers, find_call_sites
 
@@ -397,6 +414,456 @@ def find_call_sites(rom: Rom, target_addr, scan_start=None, scan_end=None, max_h
     return results
 
 
+# ---- argument recovery (opcode level, independent of capstone) -------------
+#
+# Why this exists, and why it is not built on the tracker above: Ghidra's SH4
+# parameter recovery is wrong often enough that five separate rounds of this
+# project's journal were spent hand-decoding argument lists (todo.md (194),
+# (205), (207), (208), (210)).  The cause is structural, not a Ghidra bug you
+# can work around by squinting:
+#
+#   * The SH4 ABI has **two independent argument banks** -- integers/pointers
+#     in r4-r7, floats in fr4-fr11, each counted on its own.  Ghidra numbers
+#     `param_N` across both and additionally inserts phantom leading `double`
+#     parameters out of its FPSCR modelling, so `param_3` may be the third
+#     integer, the first float, or nothing at all.
+#   * Arguments beyond the fourth go on the stack (`mov.l rN,@-r15` before the
+#     call, `add #N,r15` after).  Ghidra shows none of them.  `FUN_8c097ffc`
+#     takes six and displays four.
+#   * Hand-written code passes arguments in callee-saved registers.
+#     `FUN_8c01220e` takes its output buffer in **r8**.
+#
+# Two functions, deliberately kept apart:
+#
+#   callee_signature(rom, addr)  -- what the function READS before writing,
+#                                   i.e. its real parameter list.
+#   call_site_args(rom, addr)    -- what a given call site SETS UP.
+#
+# Both decode 16-bit opcodes directly rather than parsing capstone operand
+# strings, so they also see the instructions capstone does not know (`fipr`).
+#
+# **The bias is deliberate.**  An unrecognised opcode contributes neither a
+# read nor a write, and the count of skipped words is reported.  Missing a
+# *write* would turn a later ordinary read into a phantom argument -- the
+# dangerous direction -- so nothing is guessed; missing a *read* only loses an
+# argument, and the skip count tells you when to distrust the answer.  For the
+# prologues this is aimed at, the skip count is normally zero.
+#
+# Known limit, stated rather than hidden: `fmov` moves 4 or 8 bytes depending
+# on FPSCR.SZ, and `fschg`/`frchg` flip the bank.  The mode is not modelled;
+# every float is treated as single.  That is correct for every function this
+# was checked against, but a double-precision routine would be misread.
+
+# How much to trust each field, measured over all 3981 Ghidra-known functions:
+#   * `skipped == 0` for 3785 of them (95.1%).  A non-zero count means data was
+#     decoded as instructions somewhere on the walk; treat that answer as a
+#     lead, not a result.
+#   * 228 functions take stack arguments and 363 take float arguments -- both
+#     invisible in Ghidra's parameter lists, which is the whole point.
+#   * `odd_args` needs a rule: only **one** entry with `skipped == 0` is a real
+#     signal.  Corpus-wide just 4 functions report a single odd register (one is
+#     the known FUN_8c01220e/r8); the other 41 report runs of two to seven,
+#     which is what a mis-decoded prologue or unreachable pool data looks like,
+#     never a calling convention.
+
+INT_ARG_REGS = ["r4", "r5", "r6", "r7"]
+FLT_ARG_REGS = ["fr%d" % i for i in range(4, 12)]
+CALLEE_SAVED_INT = ["r%d" % i for i in range(8, 15)]
+
+
+def _hw(rom, addr):
+    return struct.unpack_from("<H", rom.data, rom.off(addr))[0]
+
+
+def _rw_sets(w):
+    """(reads, writes, recognised) for one 16-bit opcode.
+
+    Register names are "rN" / "frN".  `recognised` is False for opcodes this
+    table does not model, in which case both sets are empty by design.
+    """
+    n, m = (w >> 8) & 0xF, (w >> 4) & 0xF
+    rn, rm, fn, fm = "r%d" % n, "r%d" % m, "fr%d" % n, "fr%d" % m
+    hi, lo = w >> 12, w & 0xF
+    R, W = set(), set()
+
+    if hi == 0x6:                                   # mov / loads / unary
+        R.add(rm); W.add(rn)
+        if lo in (0x4, 0x5, 0x6):                   # @Rm+ post-increment
+            W.add(rm)
+        return R, W, True
+    if hi == 0x2:
+        if lo in (0x0, 0x1, 0x2):                   # mov.b/w/l Rm,@Rn (store)
+            return {rn, rm}, set(), True
+        if lo in (0x4, 0x5, 0x6):                   # mov.b/w/l Rm,@-Rn (push)
+            return {rn, rm}, {rn}, True
+        if lo in (0x7, 0x8, 0xC):                   # div0s / tst / cmp/str
+            return {rn, rm}, set(), True
+        return {rn, rm}, {rn}, True                 # and/xor/or/xtrct/mulu/muls
+    if hi == 0x5:                                   # mov.l @(disp,Rm),Rn
+        return {rm}, {rn}, True
+    if hi == 0x1:                                   # mov.l Rm,@(disp,Rn)
+        return {rn, rm}, set(), True
+    if hi == 0xD or hi == 0x9:                      # mov.l/w @(disp,PC),Rn
+        return set(), {rn}, True
+    if hi == 0xE:                                   # mov #imm,Rn
+        return set(), {rn}, True
+    if hi == 0x7:                                   # add #imm,Rn
+        return {rn}, {rn}, True
+    if hi == 0x3:
+        if lo in (0x0, 0x2, 0x3, 0x5, 0x6, 0x7):    # cmp/* -- T only
+            return {rn, rm}, set(), True
+        return {rn, rm}, {rn}, True                 # sub/add/dmul/...
+    if hi == 0x0:
+        if lo in (0x4, 0x5, 0x6):                   # mov.b/w/l Rm,@(R0,Rn)
+            return {rn, rm, "r0"}, set(), True
+        if lo in (0xC, 0xD, 0xE):                   # mov.b/w/l @(R0,Rm),Rn
+            return {rm, "r0"}, {rn}, True
+        if lo == 0x7:                               # mul.l
+            return {rn, rm}, set(), True
+        if lo == 0xA:                               # sts MACH/MACL/PR,Rn
+            return set(), {rn}, True
+        if w == 0x000B or w == 0x0009:              # rts / nop
+            return set(), set(), True
+        return set(), set(), False
+    if hi == 0x4:
+        if w & 0xFF == 0x22:                        # sts.l PR,@-Rn
+            return {rn}, {rn}, True
+        if w & 0xFF == 0x26:                        # lds.l @Rn+,PR
+            return {rn}, {rn}, True
+        if w & 0xFF in (0x0B, 0x2B):                # jsr/jmp @Rn
+            return {rn}, set(), True
+        if w & 0xFF == 0x10:                        # dt Rn
+            return {rn}, {rn}, True
+        return {rn}, {rn}, True                     # shifts/rotates/tas/...
+    if hi == 0x8:
+        if (w >> 8) == 0x80 or (w >> 8) == 0x81:    # mov.b/w R0,@(disp,Rn)
+            return {rm, "r0"}, set(), True
+        if (w >> 8) == 0x84 or (w >> 8) == 0x85:    # mov.b/w @(disp,Rm),R0
+            return {rm}, {"r0"}, True
+        return set(), set(), True                   # branches / cmp/eq #imm,R0
+    if hi == 0xA or hi == 0xB:                      # bra / bsr
+        return set(), set(), True
+    if hi == 0xC:
+        if (w >> 8) == 0xC7:                        # mova @(disp,PC),R0
+            return set(), {"r0"}, True
+        return set(), set(), True
+    if hi == 0xF:
+        if lo in (0x0, 0x1, 0x2, 0x3):              # fadd/fsub/fmul/fdiv
+            return {fn, fm}, {fn}, True
+        if lo in (0x4, 0x5):                        # fcmp/eq, fcmp/gt
+            return {fn, fm}, set(), True
+        if lo == 0x6:                               # fmov @(R0,Rm),FRn
+            return {rm, "r0"}, {fn}, True
+        if lo == 0x7:                               # fmov FRm,@(R0,Rn)
+            return {fm, rn, "r0"}, set(), True
+        if lo == 0x8:                               # fmov @Rm,FRn
+            return {rm}, {fn}, True
+        if lo == 0x9:                               # fmov @Rm+,FRn
+            return {rm}, {fn, rm}, True
+        if lo == 0xA:                               # fmov FRm,@Rn
+            return {fm, rn}, set(), True
+        if lo == 0xB:                               # fmov FRm,@-Rn
+            return {fm, rn}, {rn}, True
+        if lo == 0xC:                               # fmov FRm,FRn
+            return {fm}, {fn}, True
+        if lo == 0xE:                               # fmac FR0,FRm,FRn
+            return {"fr0", fm, fn}, {fn}, True
+        if lo == 0xD:
+            sub = w & 0xFF
+            if sub in (0x0D, 0x2D, 0x8D, 0x9D):     # fsts/float/fldi0/fldi1
+                return set(), {fn}, True
+            if sub in (0x1D, 0x3D):                 # flds/ftrc -> FPUL
+                return {fn}, set(), True
+            if sub in (0x4D, 0x5D, 0x6D, 0x7D):     # fneg/fabs/fsqrt/fsrra
+                return {fn}, {fn}, True
+            if sub == 0xED:                         # fipr FVm,FVn
+                nn, mm = ((w >> 10) & 3) * 4, ((w >> 8) & 3) * 4
+                rd = {"fr%d" % (nn + k) for k in range(4)}
+                rd |= {"fr%d" % (mm + k) for k in range(4)}
+                return rd, {"fr%d" % (nn + 3)}, True
+            return set(), set(), False
+        return set(), set(), False
+    return set(), set(), False
+
+
+def callee_signature(rom: Rom, func_addr, max_instrs=400):
+    """Recover a function's real parameter list from its own prologue.
+
+    Returns a dict with `int_args`, `flt_args`, `odd_args` (arguments passed
+    in callee-saved registers -- hand-written code only), `stack_args`
+    (byte offsets above the frame), `frame` and `skipped`.
+
+    Method: a small work-list walk of the function's control flow, recording
+    which registers are read before they are written.  It is a *flow* walk,
+    not a linear one, and that is not polish -- a linear walk decodes inline
+    literal pools as instructions, and two of the seven control cases below
+    fail that way.  FUN_8c097ffc's `1e-4f` epsilon sits at 0x8c098124, whose
+    upper half-word `0x38d1` decodes as `subc r13,r8` and invents two
+    arguments in callee-saved registers.  Following `bra` instead of walking
+    through them keeps data out of the decode by construction; a distance
+    heuristic was tried first and broke FUN_8c0470da, whose switch cases
+    branch far forward.
+
+    Register *saves* (`... ,@-r15`) are excluded for the callee-saved set,
+    since every function pushes those and pushing is a read -- without that
+    exclusion r8-r14 would look like arguments everywhere.  For r4-r7 and
+    fr4-fr11 a push IS meaningful: that is a caller forwarding an argument
+    onto the stack.
+    """
+    written, read_first = set(), []
+    stack_args = []
+    skipped = 0
+    frame = 0
+
+    # frame size comes from the prologue alone, walked linearly -- it is by
+    # definition straight-line code before the first branch.
+    a = func_addr
+    for _ in range(24):
+        if not rom.contains(a):
+            break
+        w = _hw(rom, a)
+        if ((w & 0xF00F) == 0x2006 and ((w >> 8) & 0xF) == 0xF) or \
+           ((w & 0xF00F) == 0xF00B and ((w >> 8) & 0xF) == 0xF) or w == 0x4F22:
+            frame += 4
+        elif (w & 0xFF00) == 0x7F00 and (w & 0x80):
+            frame += 256 - (w & 0xFF)
+            break
+        else:
+            break
+        a += 2
+
+    todo, visited = [func_addr], set()
+    budget = max_instrs
+    while todo and budget > 0:
+        addr = min(todo)
+        todo.remove(addr)
+        r0 = None
+        sp_delta = 0      # wie weit r15 unter seinem Stand nach dem Prolog liegt
+        while budget > 0:
+            if addr in visited or not rom.contains(addr):
+                break
+            visited.add(addr)
+            budget -= 1
+            w = _hw(rom, addr)
+            R, W, ok = _rw_sets(w)
+            if not ok:
+                skipped += 1
+
+            is_save = False
+            if (w & 0xF00F) == 0x2006 and ((w >> 8) & 0xF) == 0xF:
+                if ("r%d" % ((w >> 4) & 0xF)) in CALLEE_SAVED_INT:
+                    is_save = True
+            elif (w & 0xF00F) == 0xF00B and ((w >> 8) & 0xF) == 0xF:
+                if ((w >> 4) & 0xF) >= 12:
+                    is_save = True
+            elif w == 0x4F22:
+                is_save = True
+
+            # r15 wandert im Rumpf: jedes @-r15 fuer ein Argument verschiebt
+            # ALLE folgenden @(disp,r15)-Offsets. FUN_8c046e96 liest sein
+            # einziges Stapelargument als @(24,r15) -- vier Byte hoeher, weil
+            # eine Zeile davor ein Argument geschoben wurde. Ohne diese
+            # Nachfuehrung meldet das Werkzeug drei Stapelargumente statt
+            # einem und widerspricht damit todo.md (194) zu Unrecht.
+            if ((w & 0xF00F) == 0x2006 or (w & 0xF00F) == 0xF00B) and ((w >> 8) & 0xF) == 0xF:
+                sp_delta += 4
+            elif w == 0x4F22:
+                sp_delta += 4
+            elif (w & 0xFF00) == 0x7F00 and not (w & 0x80):   # add #+imm,r15
+                sp_delta -= (w & 0xFF)
+            elif (w & 0xF0FF) == 0x4F26:                      # lds.l @r15+,pr
+                sp_delta -= 4
+            elif (w & 0xF00F) == 0x6006 and ((w >> 4) & 0xF) == 0xF:   # mov.l @r15+,Rn
+                sp_delta -= 4
+            elif (w & 0xF00F) == 0xF009 and ((w >> 4) & 0xF) == 0xF:   # fmov @r15+,FRn
+                sp_delta -= 4
+
+            if (w & 0xFF00) == 0xE000:                       # mov #imm,r0
+                v = w & 0xFF
+                r0 = v - 256 if v >= 128 else v
+            elif (w & 0xFF00) == 0x9000:                     # mov.w @(disp,PC),r0
+                # `mov #imm` is 8-bit signed, so any frame offset >= 128 --
+                # i.e. every stack argument of a function with a frame that
+                # big -- can only be built this way. FUN_8c0470da's stack
+                # arguments sit at r15+0x88 upwards and are invisible without
+                # this case.
+                lit = addr + 4 + (w & 0xFF) * 2
+                if rom.contains(lit):
+                    v = _hw(rom, lit)
+                    r0 = v - 0x10000 if v >= 0x8000 else v
+                else:
+                    r0 = None
+            elif "r0" in W:
+                r0 = None
+
+            # NB: in `mov.l @(disp,Rm),Rn` the displacement occupies the LOW
+            # nibble, so the opcode must be masked with 0xF000 and not
+            # 0xF00F. The first version of this line used 0xF00F and
+            # therefore only ever matched disp == 0, which silently reported
+            # "no stack arguments" for FUN_8c046e96 -- a function that reads
+            # three of them. Caught by cross-checking the tool's answer
+            # against todo.md (194)'s hand-derived signature.
+            if (w >> 12) == 0x5 and ((w >> 4) & 0xF) == 0xF:
+                off = (w & 0xF) * 4 - sp_delta - frame
+                if off >= 0:
+                    stack_args.append(off)
+            if (w & 0xF00F) == 0x000E and ((w >> 4) & 0xF) == 0xF and r0 is not None:
+                off = r0 - sp_delta - frame
+                if off >= 0:
+                    stack_args.append(off)
+
+            if not is_save:
+                for r in sorted(R):
+                    if r not in written and r not in read_first and r != "r15":
+                        read_first.append(r)
+            written |= W
+
+            if w == 0x000B:                                  # rts
+                break
+            hi = w >> 12
+            if hi == 0xA or (hi == 0x8 and (w >> 8) in (0x89, 0x8B, 0x8D, 0x8F)) \
+               or (w & 0xF0FF) in (0x402B, 0x4023):
+                # bra / bt / bf / bt.s / bf.s / jmp @Rn / braf
+                if hi == 0xA:                                # bra: nur der Zweig
+                    disp = w & 0xFFF
+                    if disp & 0x800:
+                        disp -= 0x1000
+                    tgt = addr + 4 + disp * 2
+                    addr += 2                                # Verzögerungsschlitz
+                    continue_at = tgt
+                elif hi == 0x8:                              # bedingt: beide Wege
+                    disp = w & 0xFF
+                    if disp & 0x80:
+                        disp -= 0x100
+                    tgt = addr + 4 + disp * 2
+                    if tgt not in visited:
+                        todo.append(tgt)
+                    addr += 2
+                    continue
+                else:                                        # jmp @Rn / braf: Ziel unbekannt
+                    break
+                # `bra`: Verzögerungsschlitz noch auswerten, dann springen
+                if rom.contains(addr):
+                    dR, dW, dok = _rw_sets(_hw(rom, addr))
+                    if not dok:
+                        skipped += 1
+                    for r in sorted(dR):
+                        if r not in written and r not in read_first and r != "r15":
+                            read_first.append(r)
+                    written |= dW
+                    visited.add(addr)
+                    budget -= 1
+                addr = continue_at
+                continue
+            addr += 2
+
+    return {
+        "int_args":   [r for r in INT_ARG_REGS if r in read_first],
+        "flt_args":   [r for r in FLT_ARG_REGS if r in read_first],
+        "odd_args":   [r for r in CALLEE_SAVED_INT if r in read_first],
+        "stack_args": sorted(set(stack_args)),
+        "frame":      frame,
+        "skipped":    skipped,
+    }
+
+
+def call_site_args(rom: Rom, call_addr, lookback=48):
+    """What a call site sets up: which argument registers it last wrote, how
+    many words it pushed onto the stack, and (for integers) the resolved
+    values from the existing tracker.
+
+    The stack-argument count is taken from the `add #N,r15` that follows the
+    call -- the caller's own cleanup, and the only unambiguous statement of
+    how many words it pushed for this call."""
+    start = call_addr - lookback * 2
+    if start < rom.base:
+        start = rom.base
+    touched_i, touched_f, pushes = [], [], 0
+    addr = start
+    while addr < call_addr:
+        w = _hw(rom, addr)
+        _R, W, _ok = _rw_sets(w)
+        for r in sorted(W):
+            if r in INT_ARG_REGS and r not in touched_i:
+                touched_i.append(r)
+            if r in FLT_ARG_REGS and r not in touched_f:
+                touched_f.append(r)
+        if (w & 0xF00F) == 0x2006 and ((w >> 8) & 0xF) == 0xF:
+            pushes += 1
+        addr += 2
+    cleanup = 0
+    for k in (2, 4, 6):                       # the jsr's delay slot, then a word or two
+        a = call_addr + k
+        if rom.contains(a):
+            w = _hw(rom, a)
+            if (w & 0xFF00) == 0x7F00 and not (w & 0x80):
+                cleanup = w & 0xFF
+                break
+    regs = trace_registers(rom, start, call_addr)
+    return {
+        "int_regs":  [r for r in INT_ARG_REGS if r in touched_i],
+        "flt_regs":  [r for r in FLT_ARG_REGS if r in touched_f],
+        "pushes":    pushes,
+        "cleanup":   cleanup,
+        "stack_args": cleanup // 4,
+        "values":    {r: regs[r] for r in INT_ARG_REGS if r in regs},
+    }
+
+
+# Every expectation below was established independently, by hand, from the
+# opcodes -- see the todo.md entry named next to it.  Two are float cases, two
+# are stack-argument cases, one passes an argument in a callee-saved register:
+# exactly the case variety whose absence let find_writers.py's self-test run
+# green for months while the tool was blind to float stores (todo.md (205)).
+ARG_CONTROLS = [
+    (0x8C097FFC, dict(int_args=["r4", "r5", "r6", "r7"], flt_args=[], odd_args=[],
+                      stack_args=[0, 4]),  "(205) out,start,end,v0 + v1,v2 auf dem Stapel"),
+    (0x8C01220E, dict(int_args=["r4", "r5", "r6", "r7"], flt_args=[], odd_args=["r8"],
+                      stack_args=[]),      "(207) Ausgabepuffer in r8"),
+    (0x8C0121D8, dict(int_args=["r4", "r5", "r6"], flt_args=["fr4"], odd_args=[],
+                      stack_args=[]),      "(205) Anzahl,Ebenen,Mittelpunkt + Radius in fr4"),
+    (0x8C012348, dict(int_args=["r4", "r5", "r6"], flt_args=[], odd_args=[],
+                      stack_args=[]),      "(208) Anzahl,Punkte,Ausgabe"),
+    (0x8C1157E4, dict(int_args=["r4", "r5"], flt_args=["fr4"], odd_args=[],
+                      stack_args=[]),      "(197) obj,obj+8 + Radius in fr4"),
+    (0x8C1156CC, dict(int_args=["r4", "r5"], flt_args=["fr4", "fr5", "fr6", "fr7"],
+                      odd_args=[], stack_args=[]),
+                                           "(197) Knoten,Objekt + x,y,z,r"),
+    (0x8C095B08, dict(int_args=[], flt_args=[], odd_args=[], stack_args=[]),
+                                           "(209) void, der Takt"),
+    # Beide Verteiler kamen erst NACH den ersten sechs Kontrollen dazu -- und
+    # genau sie haben zwei Fehler aufgedeckt, die die anderen nicht sahen: eine
+    # falsche Opcode-Maske (`mov.l @(disp,Rm),Rn` hat das Displacement im
+    # NIEDERen Nibble) und die fehlende r15-Nachfuehrung durch Argument-Pushes
+    # im Rumpf. Ein Kontrollfall mit genau EINEM Stapelargument war der
+    # Unterschied.
+    (0x8C046E96, dict(int_args=["r4", "r5", "r6", "r7"], flt_args=[], odd_args=[],
+                      stack_args=[0]),     "(194) tree,start,end,mode + out_record"),
+    (0x8C0470DA, dict(int_args=["r4", "r5", "r6", "r7"], flt_args=[], odd_args=[],
+                      stack_args=[0]),     "(194) derselbe Zuschnitt, zweiter Verteiler"),
+]
+
+
+def _selftest_args(rom: Rom):
+    bad = 0
+    for addr, want, note in ARG_CONTROLS:
+        got = callee_signature(rom, addr)
+        ok = all(got[k] == v for k, v in want.items())
+        bad += 0 if ok else 1
+        print("%-10s %08x  int=%-22s flt=%-26s odd=%-6s stack=%-8s skip=%d   %s"
+              % ("OK" if ok else "FEHLER", addr,
+                 ",".join(got["int_args"]) or "-",
+                 ",".join(got["flt_args"]) or "-",
+                 ",".join(got["odd_args"]) or "-",
+                 ",".join(str(x) for x in got["stack_args"]) or "-",
+                 got["skipped"], note))
+        if not ok:
+            print("           erwartet:", want)
+    print("\nselftest %s (%d/%d)" % ("PASSED" if bad == 0 else "FAILED",
+                                     len(ARG_CONTROLS) - bad, len(ARG_CONTROLS)))
+    return bad == 0
+
+
 # ---- CLI --------------------------------------------------------------
 
 def _main():
@@ -407,6 +874,29 @@ def _main():
 
     rom_path = args[0]
     rom = Rom(rom_path)
+
+    if "--selftest-args" in args:
+        sys.exit(0 if _selftest_args(rom) else 1)
+
+    if "--signature" in args:
+        a = int(args[args.index("--signature") + 1], 16)
+        sig = callee_signature(rom, a)
+        print("FUN_%08x  int=%s  flt=%s  odd=%s  stack@%s  frame=%#x  skipped=%d"
+              % (a, ",".join(sig["int_args"]) or "-", ",".join(sig["flt_args"]) or "-",
+                 ",".join(sig["odd_args"]) or "-",
+                 ",".join(str(x) for x in sig["stack_args"]) or "-",
+                 sig["frame"], sig["skipped"]))
+        return
+
+    if "--callargs" in args:
+        a = int(args[args.index("--callargs") + 1], 16)
+        got = call_site_args(rom, a)
+        print("call @%08x  int=%s  flt=%s  pushes=%d  cleanup=%#x -> %d Stapelargumente"
+              % (a, ",".join(got["int_regs"]) or "-", ",".join(got["flt_regs"]) or "-",
+                 got["pushes"], got["cleanup"], got["stack_args"]))
+        for r, v in got["values"].items():
+            print("    %s = %s" % (r, v))
+        return
 
     if "--find-calls" in args:
         i = args.index("--find-calls")

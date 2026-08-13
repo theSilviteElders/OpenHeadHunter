@@ -19267,3 +19267,64 @@ Spielcode berührt.
   ihren Polynomkoeffizienten nachgerechnet.
 * Die eigentliche Regelung in `FUN_8c0e4584` (aus (221)).
 * Die Unterstruktur bei `+0x70` (aus (220)); Wert 2 gegen Wert 4 in `enemy+0x114` (aus (216)).
+
+## 2026-08-14 (223) — Der Arkustangens-Kern arithmetisch belegt: `atan(¼)`, `atan(½)`, `atan(¾)` stehen wörtlich im ROM
+
+(222) hat `FUN_8c124260` als `atan2f` an der **Struktur** erkannt (Division, Kern, Quadrantenkorrektur).
+Der Kern selbst war nur „an der Form erkannt". Das ist jetzt Arithmetik.
+
+### Die Bereichszerlegungstabelle
+
+Die Poolwörter von `0x8c126124` sind **Zeiger**, nicht Zahlen — die Konstanten liegen in der
+libm-Tabelle bei `0x8c1452xx`:
+
+| Adresse | im ROM | erwartet | Δ |
+|---|---|---|---|
+| `0x8c145218` | 0,244978681 | `atan(1/4)` = 0,244978663 | 1,8·10⁻⁸ |
+| `0x8c14521c` | 0,463647604 | `atan(1/2)` = 0,463647609 | 5,0·10⁻⁹ |
+| `0x8c145220` | 0,643501103 | `atan(3/4)` = 0,643501109 | 5,9·10⁻⁹ |
+| `0x8c14545c` | 0,785398185 | `π/4` | 2,2·10⁻⁸ |
+| `0x8c145458` | 1,57079637 | `π/2` | 4,4·10⁻⁸ |
+
+Alle fünf stimmen bis auf die letzte Stelle eines `float32`. Daneben stehen die Bruchstellen
+`0,75`, `−0,75`, `0,125` — die Schwellen, an denen die Zerlegung umschaltet.
+
+**Damit ist `0x8c126124` der Arkustangens, und (222)s `atan2f` ruht nicht mehr auf Ähnlichkeit,
+sondern auf drei Konstanten, die wortwörtlich Arkustangenswerte sind.**
+
+> **Merksatz: eine Konstante, die eine Funktion ihres eigenen Namens ist, ist der beste Beleg, den es
+> gibt.** `atan(1/4)` im Poolwort schlägt jede Strukturähnlichkeit, und die Prüfung ist eine Zeile
+> Python. Wo so eine Tabelle fehlt, bleibt die Einordnung schwächer — und das gehört dazugeschrieben,
+> statt sie stillschweigend gleich stark zu behandeln.
+
+### `acosf` bleibt schwächer belegt — ausdrücklich
+
+Die Konstanten des `asin`-Kerns (`0x8c126030`) sind `0,5`, `1`, `−1`, `−0,5`, `−0,25`, `π/2` — reine
+Bereichsbehandlung, **nicht kennzeichnend**. `FUN_8c124120 = acosf` steht also weiterhin nur auf
+Struktur plus der Identität `acos = π/2 − asin`, und das ist eine Stufe schwächer als `atan2f`.
+
+### Nebenbefund: dort steht die libm-Konstantentabelle
+
+Direkt hinter der Arkustangens-Tabelle:
+
+```
+0x8c145230  0,434294492      = log10(e)
+0x8c145234  -36,20613
+0x8c145238  6942,333
+0x8c14523c  -270371,69
+0x8c145240  2027025          = 15!! (1·3·5·7·9·11·13·15)
+```
+
+`log10(e)` gehört zu `log10`, und die Doppelfakultät ist die Nennerfolge des klassischen
+Tangens-Kettenbruchs. Da liegen also die Koeffizienten weiterer libm-Funktionen beieinander — **nicht
+verfolgt**, aber als Fundstelle notiert, falls später eine davon gebraucht wird.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* Welche Funktionen zu `−36,206 / 6942,33 / −270371,69 / 2027025` gehören.
+* Die eigentliche Regelung in `FUN_8c0e4584` (aus (221)).
+* Die Unterstruktur bei `+0x70` (aus (220)); Wert 2 gegen Wert 4 in `enemy+0x114` (aus (216)).

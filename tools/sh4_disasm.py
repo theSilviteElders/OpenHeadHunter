@@ -449,6 +449,13 @@ def find_call_sites(rom: Rom, target_addr, scan_start=None, scan_end=None, max_h
 # argument, and the skip count tells you when to distrust the answer.  For the
 # prologues this is aimed at, the skip count is normally zero.
 #
+# Second known limit: a function that only FORWARDS its arguments reads none of
+# them, and "reads nothing" is indistinguishable from "takes nothing" under a
+# read-before-written rule.  Both libm wrappers `FUN_8c124120`/`FUN_8c124260`
+# report `flt=-` for exactly that reason -- they hand `fr4` (and `fr5`)
+# straight to the callee.  When a signature comes back empty for a function
+# that plainly computes something, ask one level down (todo.md (222)).
+#
 # Known limit, stated rather than hidden: `fmov` moves 4 or 8 bytes depending
 # on FPSCR.SZ, and `fschg`/`frchg` flip the bank.  The mode is not modelled;
 # every float is treated as single.  That is correct for every function this

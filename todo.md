@@ -19207,3 +19207,63 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
   `0x8c126014` bzw. Nachbarn und sind nicht gelesen.
 * Die Unterstruktur bei `+0x70` (aus (220)).
 * Aus (216)/(217): Wert 2 gegen Wert 4 in `enemy+0x114`.
+
+## 2026-08-14 (222) — Die zwei Trigonometriehelfer benannt: `atan2f` und `acosf`
+
+Aus (221)s Offen-Liste. Beide sind libm-Einstiege, und sie machen (215)s Konstanten lesbar.
+
+### `FUN_8c124260` = `atan2f(y, x)` — belegt
+
+Die öffentliche Umhüllung reicht an `0x8c126308` weiter, und das ist eindeutig:
+
+```
+0x8c126308:  zwei Float-Argumente (fr4, fr5)
+             fdiv fr3,fr4                       ; y / x
+             jsr 0x8c126124                     ; der atan-Kern
+             Vorzeichenbit von x prüfen (0x80000000), dann von y
+             Korrektur mit dem Literal @0x8c145480 = -3,1415927
+```
+
+Division, `atan`-Kern, Quadrantenkorrektur über **beide** Vorzeichenbits mit ±π — das ist `atan2`.
+
+### `FUN_8c124120` = `acosf(x)` — belegt über die Identität
+
+`0x8c126014` rechnet `*(0x8c145458) − f(x)` mit `0x8c145458 = 1,570796371 = π/2`, und `f` ist
+`0x8c126030`: **ein** Float-Argument, IEEE-Sonderfallklassifikation über `0x7fffffff`/`0x7f800000`.
+Also `π/2 − asin(x)` = `acos(x)`.
+
+**Etwas schwächer als atan2**, und ich sage warum: formal passte auch `π/2 − atan(x)` = `acot(x)`. Dass
+es `acos` ist, stützt sich darauf, dass `acot` keine libm-Einstiegsfunktion ist und die acht Aufrufer
+Spielcode sind. Kein Beweis, aber die Alternative ist unplausibel.
+
+### Damit wird (215) konkret
+
+Der Scheinwerfer rechnet durchgehend in Radiant (221), und jetzt weiß man womit:
+
+* `acosf` macht aus einem **Skalarprodukt** einen Winkel — womit die Konstanten aus (215)
+  `0,3f` / `0,5f` / `−0,6f` **Kosinuswerte** sind: rund **72,5°**, **60°** und **127°**. Der Alarmzweig
+  hängt belegt an `cos > 0,3`, also einem Kegel von etwa 72,5° Halbwinkel.
+* `atan2f` liefert die Gierrichtung zum Ziel.
+* `FUN_8c0e4450` wickelt die Differenz in `(−π, +π]`.
+
+### Werkzeuggrenze, konkret geworden
+
+`--signature` meldete für **beide** öffentlichen Umhüllungen `flt=-`. Der Grund ist kein Fehler: sie
+reichen `fr4` (und `fr5`) **unangetastet** weiter, lesen sie also nie — und unter der Regel „gelesen,
+bevor geschrieben" ist „liest nichts" nicht von „nimmt nichts" zu unterscheiden.
+
+> **Merksatz: eine reine Weiterleitung hat keine erkennbare Signatur.** Kommt für eine Funktion, die
+> offensichtlich rechnet, eine leere Argumentliste zurück, ist die Frage eine Ebene tiefer zu stellen.
+> Steht jetzt im Kopfkommentar des Werkzeugs, neben der `FPSCR.SZ`-Grenze.
+
+### Geändert
+
+`tools/sh4_disasm.py` (die Grenze im Kopfkommentar; Selbsttest weiterhin 10/10), `todo.md`. Kein
+Spielcode berührt.
+
+### Offen
+
+* `0x8c126124` (der `atan`-Kern) und `0x8c126030` (`asin`) sind nur an ihrer Form erkannt, nicht an
+  ihren Polynomkoeffizienten nachgerechnet.
+* Die eigentliche Regelung in `FUN_8c0e4584` (aus (221)).
+* Die Unterstruktur bei `+0x70` (aus (220)); Wert 2 gegen Wert 4 in `enemy+0x114` (aus (216)).

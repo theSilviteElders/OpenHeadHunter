@@ -19512,3 +19512,58 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 
 * Was `FUN_8c05cd38` ist (der zweite Schreiber der toten Nachricht).
 * Aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.
+
+## 2026-08-14 (227) — `API[197]` hat zwei Scans, und ein anderes Argument wählt aus
+
+Vorabprüfung wieder zuerst: `FUN_8c05cd38` hat fünf Journaltreffer — Zeile 769 nennt es als
+Geschwister von `FUN_8c05cbbe` hinter `FUN_8c05ce84`, Zeile 9624 ordnet beide dem **Klangkanal**
+(Flagbit `0x40`) zu: „ein Gegner fragt, ob er etwas *hören* kann". Also wieder nichts neu herzuleiten.
+
+### Wer wählt
+
+```
+FUN_8c024814 (API[197]) pops: int, float, float, float, float, int
+  r4  = *(r15+20)   der ZUERST gepushte Int
+  r5  = r15+8       Zeiger auf die drei Positionsfloats
+  r6  = *(r15+0)    der ZULETZT gepushte Int
+  fr4 = *(r15+4)    der Radius
+  -> FUN_8c05ce84(r4, r5, r6, fr4)
+
+FUN_8c05ce84:  wenn r4 == 0 -> FUN_8c05cd38   sonst -> FUN_8c05cbbe
+```
+
+Beide Zweige bekommen dieselben vier Werte; **der erste Int entscheidet nur, welcher Scan läuft.**
+
+### Was die Skripte einsetzen
+
+```
+DECOY.ASB        1 | Position | 2000f | 0     -> FUN_8c05cbbe  (nächster Gegner, Flag 0x20)
+DSO_GRENADE.ASB  0 | Position | 5000f | 1     -> FUN_8c05cd38
+DSO_GRENADE.ASB  0 | Position | 2500f | 1     -> FUN_8c05cd38
+DSO_MINE.ASB     0 | Position | 5000f | 1     -> FUN_8c05cd38
+```
+
+Der **Köder** weckt also genau **einen** Gegner, den nächsten, mit dem Klangbit `0x20` und Radius 2000.
+**Granate und Mine** nehmen den anderen Weg: `FUN_8c05cd38` schreibt je Gegner `4` oder — bei fehlender
+Zustandskategorie — die in (226) als tot belegte `0x8000000`, und kopiert die Position nach
+`enemy+0x4bb0`. Radius 5000 beim Werfen, 2500 an der zweiten Granatenstelle.
+
+`api_197`s Kommentar beschreibt nur `FUN_8c05cbbe` und nennt das dritte Argument `ignore_los`. Was `r6`
+tut, habe ich **nicht** geprüft und behaupte nichts darüber — belegt ist nur, dass es **nicht** das
+auswählende Argument ist. Der Kommentar ist entsprechend ergänzt, die Stapelform bleibt.
+
+### Und wer sonst noch hier hereinkommt
+
+`FUN_8c05ce84`s Aufrufer sind `FUN_8c024814` (`API[197]`), `FUN_8c11cd6c` — und **zweimal
+`FUN_8c1000c8`**, der belegte Pro-Schuss-Ausführer der Waffe. **Ein Schuss löst denselben
+Hör-Scan aus wie eine Granate.** Welchen der beiden Zweige die Waffe nimmt, ist nicht nachgesehen.
+
+### Geändert
+
+`src/asb_api.c` (Ergänzung an `api_197`, Stapelform unverändert, Bau geprüft), `todo.md`.
+
+### Offen
+
+* Welchen Zweig `FUN_8c1000c8` wählt.
+* Die Rolle von `r6` (dem zuletzt gepushten Int).
+* Aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.

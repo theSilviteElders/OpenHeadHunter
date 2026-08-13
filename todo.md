@@ -18171,3 +18171,93 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 * Woher die vier Anfangspunkte kommen: `_DAT_8c23fccc`/`_DAT_8c23fcd0`/`_DAT_8c23fcd4`/`_DAT_8c23fcb0`
   sind der Form nach die Bildschirmgrenzen, aber ihre Schreiber sind nicht gesucht.
 * Das Dateiformat der Portalpolygone im `.ASW`-Lader (`zelle+0x0c`).
+
+## 2026-08-13 (209) — `FUN_8c095b08` ist der Takt eines 10-Platz-Markerpools; und `API[240]` ist kein Untertitel
+
+Der letzte offene Punkt aus (204). `FUN_8c0c3b20` ruft zwei Dinge: die Sichtbarkeitsberechnung (204–208)
+und `FUN_8c095b08`. Das zweite hat mit dem ersten nichts zu tun.
+
+### Der Datensatz, 0x2c Byte, zehn Plätze bei `0x8c2483ac`
+
+```
++0x00  s16    aktiv
++0x02  s16    Art (wählt beim Zeichnen über _DAT_8c247358[4] ein Bild aus)
++0x04  ptr    verfolgtes Objekt
++0x08  float  x  }  jedes Bild aus obj[0x0c]/[0x1c]/[0x2c] neu kopiert
++0x0c  float  y  }
++0x10  float  z  }
++0x14/+0x18   vom Erzeuger gesetzt, vom Takt nicht angefasst
++0x1c  float  Wert
++0x20  u16    Dauer in Bildern
++0x22  u16    Zähler
++0x24  float  Rate
++0x28  float  Beschleunigung
+```
+
+`FUN_8c095b08`, je Bild, über alle zehn:
+
+```
+wenn !aktiv -> weiter
+wenn Zähler >= Dauer -> aktiv = 0
+sonst:
+    wenn Objekt != 0:  Position aus dem Objekt nachziehen
+                       Wert += Rate ; Rate += Beschleunigung
+                       wenn Wert < 0 -> Wert = 0        fldi0 + fcmp/gt, 0x8c095b70
+    Zähler++
+```
+
+Der Marker **folgt** also seinem Objekt, statt an einer festen Weltstelle zu kleben, und sein Wert ist
+eine gedämpfte, bei Null endende Größe (Wert/Rate/Beschleunigung, zwei Integrationsschritte je Bild).
+
+### Die Besetzung
+
+| | |
+|---|---|
+| `FUN_8c0959bc` | Erzeuger, **13 Aufrufer** — darunter `FUN_8c1000c8`, der belegte Pro-Schuss-Ausführer der Waffe, und `FUN_8c0d8fd4`/`FUN_8c0d92e0` aus dem Klangquellenbündel |
+| `FUN_8c095a4c` | zweiter Erzeuger, ein Aufrufer: `FUN_8c0251ac` = **`API[240]`** |
+| `FUN_8c095b08` | der Takt (dieser Eintrag) |
+| `FUN_8c095ba8` | das Zeichnen, aus `FUN_8c0c503c`: Abstand zur Kamera, ARGB `0x80ffffff` bzw. `0x8000ff00` je nach `DAT_8c147b54`, Bild je Art |
+| `FUN_8c0958e4` | Rücksetzer, u. a. aus dem Levelabbau `FUN_8c094e6c` |
+| `FUN_8c0e4ac6` | schreibt je Bild (aus `FUN_8c04d830`) einen Platz je Gegnerdatensatz `0x8c2d3460 + i*0x88`, Dauer **3** |
+
+### KORREKTUR: `API[240]` ist kein Untertitel
+
+`src/asb_api.c` führte `API[240]` als `show_subtitle_variant_a (tentative)`, begründet mit
+„part of the subtitle/on-screen-dialogue-text rendering cluster (shared with API[246]/[249] **via the
+common 0x8c2e1a14 global and FUN_8c10b000 text-render primitive**)". Beides kommt in der Kette nicht
+vor. `FUN_8c0251ac` reicht an `FUN_8c095a4c` weiter, und dessen Speicherbefehle treffen
+`0x8c2483ac`/`+0x04`/`+0x20`/`+0x24`/`+0x28` — **byte-für-byte dieselben Felder, die `FUN_8c0959bc`
+für `API[239]` beschreibt, einen Handler weiter oben in derselben Datei.**
+
+Zwei benachbarte Handler, dieselbe Tabelle, und einer davon lag unter „Untertitel". Bezeichnung und
+Kommentar korrigiert; die Stapelform (6 Floats + 2 Ints) bleibt, es ändert sich kein Verhalten.
+`API[239]`s „register_blast_zone (tentative)" bleibt stehen — es passt zu einem verblassenden,
+farbcodierten Kreis an einer Weltstelle, ist aber weiterhin nicht unabhängig belegt.
+
+### Was ich hätte billiger haben können
+
+`api_239`s Kommentar beschreibt die Tabelle, den Zeichner, die beiden Farben und den `DAT_8c147b54`-
+Schalter bereits vollständig. Ich habe das alles aus dem ROM neu hergeleitet, **weil ich `asb_api.c`
+nicht durchsucht habe, bevor ich anfing.**
+
+> **Merksatz: `src/asb_api.c` ist eine Wissensquelle, kein Stubfeld.** 619 Handler, viele mit
+> mehrzeiligen Ground-Truth-Kommentaren, und die Datei steht im selben Verzeichnisbaum wie `todo.md`.
+> Dieselbe Klasse wie (197)s Journalfehler und (199)s `--help`: **eine vorhandene Quelle nicht gelesen,
+> weil sie nach etwas anderem aussah.**
+
+Neu gegenüber jenem Kommentar ist der **Takt** — er beschreibt nur den Zeichner: das Nachziehen der
+Objektposition, die zwei Integrationsschritte, die Klemmung bei Null, der Zähler gegen die Dauer, der
+Zeiger bei `+0x04`, die 13 Erzeugerstellen und `FUN_8c0e4ac6`s Pro-Gegner-Auffrischung.
+
+### Geändert
+
+`src/asb_api.c` (nur Bezeichnung und Kommentar von `api_240`, Stapelform unverändert, Bau geprüft),
+`todo.md`. Keine WIP-Datei berührt.
+
+### Offen
+
+* Wie der Marker wirklich heißt. Erzeugt aus Waffenfeuer, aus dem Klangquellenbündel, aus der KI je
+  Gegner für drei Bilder, und aus drei Skript-APIs — das ist zu breit für einen Namen aus der Form.
+  Der nächste billige Schritt wären die zehn Skript-Aufrufstellen von `API[240]` (`tools/api_string_args.py`).
+* `_DAT_8c247358[4]` und die Art-zu-Bild-Tabelle bei `0x8c248570`.
+* Die Schreiber der vier Bildschirmgrenzen `_DAT_8c23fccc` ff. (aus (208)).

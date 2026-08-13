@@ -17246,3 +17246,89 @@ bisher überhaupt vor. Kein Spielcode berührt.
   den Bereich bis zur *nächsten Ghidra-Funktion* disassembliert habe statt bis zum ersten `rts`.
   Dieselbe Methode systematisch über den Korpus wäre ein eigenes Werkzeug — die Lücke zwischen dem
   `rts` einer Funktion und dem Anfang der nächsten bekannten ist der Suchraum.
+
+## 2026-08-13 (199) — RETRAKTION an (198): die „dritte Kategorie" gibt es nicht. Was bleibt, sind 18 Blattfunktionen
+
+(198) schloss mit der Vermutung, die Methode „bis zur nächsten Ghidra-Funktion disassemblieren statt bis
+zum ersten `rts`" könnte systematisch weitere versteckte Funktionen finden. Ich habe sie gebaut
+(`tools/find_hidden_functions.py`), und das Erste, was sie geliefert hat, war eine Retraktion.
+
+### Was (198) falsch behauptet hat
+
+> „Sie ist damit weder in `tools/find_dead_functions.py` (das setzt eine Ghidra-Funktion voraus) noch in
+> `tools/find_missing_functions.py` (das setzt einen Aufrufer voraus) sichtbar — eine dritte Kategorie:
+> **fehlend UND ungerufen**."
+
+Der zweite Halbsatz ist falsch, und die Gegenprobe ist ein einziger Aufruf:
+
+```
+$ python3 tools/find_missing_functions.py <rom> <ghidra_output> --all | grep 8c098348
+8c098348
+```
+
+`find_missing_functions.py` hat einen `--all`-Schalter, der genau die Aufrufer-Prüfung abschaltet — sie
+ist Schritt 5 von 5, nicht die Voraussetzung. Das steht in dessen eigenem Kopfkommentar unter „Known
+limits", zwei Bildschirmseiten über der Stelle, die ich zitiert habe.
+
+> **Merksatz: „Werkzeug X kann das nicht" ist eine Behauptung über X, und X liegt im Repository.**
+> Ich habe die Aussage aus der Beschreibung des Werkzeugs abgeleitet („finds real, *called* code") statt
+> aus seinen Schaltern. Der Unterschied zwischen dem, wofür ein Werkzeug gebaut wurde, und dem, was es
+> kann, ist genau ein `--help`. Dieselbe Klasse wie (197)s Journalfehler: beide Male habe ich eine
+> vorhandene Quelle nach dem Titel beurteilt statt nach dem Inhalt.
+
+Der Fund selbst — der tote Vierecks-Zwilling bei `0x8c098348` — steht. Falsch war nur, wie neu die
+*Methode* ist.
+
+### Was übrig bleibt, gemessen
+
+`tools/find_hidden_functions.py` (neu) findet 298 Kandidaten in 144 Lücken. Abgeglichen gegen die 720
+Adressen von `find_missing_functions.py --all`:
+
+| | |
+|---|---|
+| Kandidaten gesamt | 298 |
+| davon schon in `--all` | **280** |
+| **neu** | **18** |
+| davon ohne jeden Aufrufer | 10 |
+| davon im Spielbereich (`< 0x8c11f000`) | 5 — alle fünf tot |
+
+Die 18 sind genau die Klasse, die das andere Werkzeug in seinem eigenen Kopfkommentar als Grenze nennt:
+*„Leaf functions that never touch PR are invisible to step 1."* Sie sichern `pr` nicht, weil sie nichts
+aufrufen. Der Ansatz hier hängt stattdessen am `rts` des Vorgängers und braucht keinen PR-Zugriff.
+
+Die fünf im Spielbereich:
+
+```
+0x8c03061c   tot
+0x8c096ba8   tot   Prolog geprüft: (r4,r5,r6, fr4) -> 2D-Differenzen auf +0/+8, fmac
+0x8c097b0c   tot   Prolog byte-gleich mit 0x8c097c40
+0x8c097c40   tot
+0x8c09b38c   tot
+```
+
+Drei der fünf liegen im 2D-Helfernest um `FUN_8c0977c2` (dem Kantenvorzeichentest aus (198)), und
+`0x8c097b0c`/`0x8c097c40` haben **identische** Prologe und identische erste sechs Instruktionen —
+Geschwister derselben Familie, alle auf der XZ-Ebene (`+0` und `+8`), alle ungerufen. Zusammen mit dem
+Vierecks-Zwilling ergibt das ein Bild: die Kollisionsmathematik dieser Engine hatte mehr Primitive, als
+ausgeliefert benutzt werden.
+
+### Grenzen, die im Werkzeug stehen
+
+* Die Größenangabe ist der Abstand zur **nächsten Ghidra-Funktion**, nicht die Länge des Kandidaten.
+  `0x8c097c40` meldet `0x3bc` Byte, obwohl `0x8c097cb4` schon der nächste Kandidat ist.
+* Lücken über `0x1000` Byte werden übersprungen — dort steht unpartitionierter Daten-/Bibliothekscode,
+  und die Trefferzahl wäre Rauschen (ohne die Grenze: 1037 statt 298).
+* Ein `rts`-Halbwort im Literalpool kann einen Kandidaten erfinden. Geprüft habe ich drei per
+  Disassemblat; die übrigen sind eine Liste, kein Befund.
+
+### Geändert
+
+`tools/find_hidden_functions.py` (neu, mit der Abgrenzung im Kopfkommentar statt in einer Fußnote).
+Kein Spielcode berührt. `docs/formats.md` bleibt wie in (198) — dort stand die falsche Behauptung nicht.
+
+### Offen
+
+* Was `DAT_8c2e34ec` als globale Pseudo-Zelle im Spiel tut (aus (196)).
+* Die 13 neuen Kandidaten außerhalb des Spielbereichs sind nicht angesehen.
+* Die drei geprüften Blatthelfer sind nur an ihrem Prolog erkannt, nicht gelesen. Was `0x8c096ba8`
+  mit seinem Float-Argument `fr4` tut, ist offen.

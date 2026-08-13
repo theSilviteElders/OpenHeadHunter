@@ -17527,3 +17527,93 @@ berührt.
   gibt, ist nicht geprüft — der Rohscan fand 39 Meldungen, alle in diesem Bereich.
 * `0x8c1236fc`s drei Aufrufer sind Spielcode. Was das Kernelprimitiv tut (Warteschlange? Semaphor?),
   ist an der Form allein nicht entschieden.
+
+## 2026-08-13 (202) — `0x8c1236fc` ist die Freispeicherabfrage einer K&R-`malloc`
+
+(201) ließ die Funktion als „Kernelprimitiv (Warteschlange? Semaphor?), an der Form allein nicht
+entschieden" stehen. Sie ist entschieden, und zwar über die Nachbarn.
+
+### Die Funktion selbst
+
+```c
+void f_1236fc(uint32_t *out_total, uint32_t *out_largest)   /* r4, r5 */
+{
+    save = (SR >> 4) & 0xF;  SR = (SR & 0xff0f) | 0xF0;     /* IMASK = 15 */
+    total = largest = 0;
+    head = *(Header**)0x8c30fa40;                            /* der Wanderzeiger */
+    for (p = *head; ; p = p->next) {
+        if (p->size > 0) {
+            total += p->size - 1;
+            if (p->size - 1 > largest) largest = p->size - 1;
+        }
+        if (p == head) break;
+    }
+    *out_total   = total   * 32;                             /* shll2; shll2; shll */
+    *out_largest = largest * 32;
+    SR = (SR & 0xff0f) | (save << 4);
+}
+```
+
+### Warum das eine Freiliste ist: die Nachbarn sind `malloc` und `free`, wörtlich nach K&R
+
+`0x8c30fa40` wird von fünf Stellen geladen. Zwei davon entscheiden die Sache:
+
+**`0x8c123780`** — `nunits = (nbytes + 31)/32 + 1` (`add #31`, `shlr2; shlr2; shlr`, `add #1`), dann
+ein First-Fit-Lauf ab dem Wanderzeiger, bei `p->size == nunits` aushängen, sonst teilen. Das ist
+`malloc` aus K&R §8.7, mit `sizeof(Header) == 32` statt 8.
+
+**`0x8c12384c`** — `p = ptr - 32`, Einfügestelle in der **adressgeordneten** Ringliste suchen
+(einschließlich des Umbruchfalls `q >= q->next && (p > q || p < q->next)`), mit dem oberen Nachbarn
+verschmelzen wenn `p + p->size*32 == q->next`, mit dem unteren wenn `q + q->size*32 == p`, dann
+`freep = q`. Das ist `free` aus K&R §8.7, Zeile für Zeile.
+
+**`0x8c123920`** nimmt `r4` und `r5` — `realloc`.
+
+Damit ist der Kopf `{Header *next; uint32_t size;}`, die Größe zählt in **32-Byte-Einheiten**, und das
+`-1` in der Abfrage ist genau dieser Kopf: die gemeldeten Zahlen sind **nutzbare** Bytes, also das, was
+`malloc` tatsächlich herausgeben könnte.
+
+### Ghidra hat die Trampoline angelegt und jeden Rumpf übersehen
+
+Der Zugriff läuft über eine Sprungtabelle bei `_DAT_8c30fa1c`:
+
+| Ghidra-Funktion | Größe | Inhalt | dahinter, ohne Ghidra-Funktion |
+|---|---|---|---|
+| `FUN_8c12376c` | 5 Befehle | `jmp @vtable[0]` | `0x8c123780` = `malloc` |
+| `FUN_8c123838` | 5 Befehle | `jmp @vtable[+4]` | `0x8c12384c` = `free` |
+| `FUN_8c12390c` | 5 Befehle | `jmp @vtable[+0xc]` | `0x8c123920` = `realloc` |
+| `FUN_8c1236f8` | **4 Byte** | `rts; nop` | `0x8c1236fc` = diese Abfrage |
+
+Vier Ghidra-Funktionen, vier Fehlgriffe: dreimal der Weiterleiter statt des Rumpfs, einmal eine leere
+Funktion statt der echten dahinter. Die Abfrage ist als einzige **nicht** indirekt — sie liest `freep`
+direkt, deshalb rufen die drei Spielstellen sie über ein Literal.
+
+> **Merksatz: ein Werkzeug, das Funktionsanfänge findet, findet die Anfänge, die man ihm zeigt.** Ein
+> `jmp @Rn` beendet für Ghidra die Funktion, und der Rumpf dahinter hat keinen Aufrufer, weil er nur
+> über eine zur Laufzeit gefüllte Tabelle erreichbar ist. Dieselbe Ursache wie bei den Trampolinen in
+> (201) (`0x8c159220`) — dort `jmp` statt `jsr`, hier `jmp` durch eine Tabelle.
+
+Nebenbei: Ghidras eigener SDK-Abgleich benennt in diesem Band `r11.libaudio64.a._acCkset_imask` — die
+**Funktionsform** derselben Maskierung, die der Allokator hier **eingebettet** ausführt.
+
+### Die drei Aufrufstellen, alle mit derselben Form
+
+Alle drei rufen `f(&a, &b)` auf zwei benachbarte Stapelwörter und lesen danach das **erste** Ergebnis:
+
+* `FUN_8c04ca44` @`0x8c04ca94` — direkt davor `*(0x8c24a510) − *(0x8c24a50c)`, also der Verbrauch der
+  Spielarena, ins selbe Rahmenwort. Ein Speicherbericht.
+* `FUN_8c04e090` @`0x8c04e33a` — wandelt die Summe in Float um, mit der **vorzeichenlosen** Korrektur
+  (`cmp/pz` + `0x4f800000` = 2³²). Eine angezeigte oder gemessene Größe.
+* `FUN_8c0a1ff8` @`0x8c0a20a8` — fragt ab und versucht danach eine Belegung von `0x19020` Byte
+  (102 432, gut 100 KB) über `0x8c0a1ec0`, mit NULL-Prüfung. Eine Vorratsprüfung vor einem großen Laden.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* Was `DAT_8c2e34ec` als globale Pseudo-Zelle im Spiel tut (aus (196)).
+* `vtable[+8]` ist nicht belegt — nur die Slots 0, 4 und 0xc haben hier einen Weiterleiter.
+* Wer `_DAT_8c30fa1c` füllt, also welche Implementierung zur Laufzeit wirklich hängt. Die Rümpfe
+  hinter den Trampolinen sind die naheliegenden Kandidaten, nachgewiesen ist es nicht.

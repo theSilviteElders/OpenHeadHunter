@@ -40,7 +40,17 @@ in three shapes, and a search for one shape is blind to the other two:
     vector, a matrix or a plane is written this way, so this was not a corner
     case; it was a blind spot over a whole data type.
 
-This script covers shapes 1-3 and 5.  For shape 3 it can only report "the
+6.  **Block copy with the destination in r1.**  Every vec3 and every matrix
+    in this game is written by calling `FUN_8c123e20`/`FUN_8c123e14` with
+    `r1` = destination -- a non-standard ABI, so the destination is not in
+    any argument register and shape 3's r4-r7 check never sees it.  Added
+    2026-08-14 after `0x8c235588` and `0x8c14b0d0` -- the alarm position
+    and the last-known-hero position, both hand-verified as written by
+    `FUN_8c02af7c` and `FUN_8c05da66` -- came back as "0 writers"
+    (`todo.md` (217)).  Not a corner case either: it is how this whole
+    codebase writes anything vector-shaped.
+
+This script covers shapes 1-3, 5 and 6.  For shape 3 it can only report "the
 address is passed as argument N to F" -- whether F writes through it is a
 question about F's own body, so check the callee before calling it a writer.
 **Shape 4 is out of reach**, and it is common: it dominates `--census`'s output
@@ -95,6 +105,25 @@ import sys
 
 BASE = 0x8C010000
 
+# The compiler's block-copy helpers, and the reason shape 6 in the header
+# exists. Their ABI is non-standard -- r1 = destination, r2 = source,
+# r0 = byte count -- which is why Ghidra renders all ~500 call sites as
+# `FUN_8c123e20()` with no arguments at all (established in todo.md (194)).
+BLOCK_COPY = {0x8C123E20, 0x8C123E14}
+
+# 0x4nXX forms that do NOT write Rn. This list exists because of a real,
+# long-standing bug: the 0x4000 family was killed wholesale, which meant
+# `jsr @Rn` (0x4n0B) cleared the very register holding the callee address
+# BEFORE the callee was read out of it. Every `jsr` call site therefore
+# reported its callee as `???`, and shape 6 could never fire at all --
+# the symptom was sitting in the tool's own output as a wall of question
+# marks (todo.md (217)).
+NO_WRITE_4XXX = {0x0B,   # jsr @Rn
+                 0x2B,   # jmp @Rn
+                 0x03,   # bsrf Rn
+                 0x23,   # braf Rn
+                 0x1B}   # tas.b @Rn -- writes T, not Rn
+
 
 def load(path):
     return open(path, "rb").read()
@@ -124,6 +153,7 @@ def scan(d, targets, base=BASE):
         hi = w & 0xF000
         n = (w >> 8) & 0xF
         lo = w & 0xF
+        lo_byte = w & 0xFF
         if hi == 0x6000 and lo != 0x3:      # mov.b/w/l loads, post-inc, exts, neg, not, swap
             return n
         if hi == 0x5000:                    # mov.l @(disp,Rm),Rn
@@ -136,8 +166,9 @@ def scan(d, targets, base=BASE):
             return n                        # add/sub/addc/subc/addv/div/cmp-family writing Rn
         if hi == 0x2000 and lo in (0x9, 0xA, 0xB, 0xD, 0xE):
             return n                        # and/xor/or/xtrct/mulu writing Rn
-        if hi == 0x4000:                    # shifts, rotates, sts, cmp/pz -- all write Rn
-            return n
+        if hi == 0x4000 and lo_byte not in NO_WRITE_4XXX:
+            return n                        # shifts, rotates, sts, cmp/pz write Rn
+
         if hi == 0x9000:                    # mov.w @(disp,pc),Rn (sign-extended u16, unmodelled)
             return n
         if (w & 0xFF00) in (0x8400, 0x8500, 0xC400, 0xC500, 0xC600, 0xC900, 0xCA00, 0xCB00):
@@ -209,11 +240,24 @@ def scan(d, targets, base=BASE):
         elif (w & 0xF000) == 0xB000:                      # bsr disp
             disp = w & 0xFFF
             callee = a + 4 + (disp - 0x1000 if disp >= 0x800 else disp) * 2
+        if callee in BLOCK_COPY and regs.get(1) in targets:
+            n = regs.get(0)
+            stores.append((a, regs[1], 0,
+                           "block copy via FUN_%08x (r1=dst%s)"
+                           % (callee, ", r0=%d bytes" % n if isinstance(n, int) else "")))
         if callee is not None or (w & 0xF0FF) == 0x400B:
             for argno in (4, 5, 6, 7):
                 if regs.get(argno) in targets:
                     args.append((a, callee, argno, regs[argno]))
-            for r in range(8):
+            # The block-copy helpers are the one callee whose clobber set is
+            # known exactly (read in todo.md (194)): they touch r0, r1 and r2
+            # and nothing else. That matters here, not as a nicety: the
+            # compiler loads the helper's address into r3 ONCE and reuses it
+            # for a whole run of copies, so clearing r3 after the first call
+            # makes every later `jsr @r3` resolve to an unknown callee -- and
+            # shape 6 then never fires. FUN_8c05da66 does exactly that three
+            # times in a row.
+            for r in ((0, 1, 2) if callee in BLOCK_COPY else range(8)):
                 regs.pop(r, None)
         elif w == 0x000B:                                 # rts
             regs.clear()
@@ -239,6 +283,8 @@ CONTROLS = [
     (0x8C2E1A64, "arg",   "FUN_8c0a78f0(&dst, src) from FUN_8c03f7ac and FUN_8c0f1d84"),
     (0x8C14B0F4, "store", "DAT_8c14b0f4 = 1 in FUN_8c059384"),
     (0x8C01241C, "store", "float store: fmov fr3,@r2 in FUN_8c1158ec (the shared frustum plane)"),
+    (0x8C235588, "store", "block copy: r1 = &alarm position in FUN_8c02af7c/FUN_8c05da66"),
+    (0x8C14B0D0, "store", "block copy: r1 = &last-known hero position, same two functions"),
 ]
 
 

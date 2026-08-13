@@ -17332,3 +17332,101 @@ Kein Spielcode berührt. `docs/formats.md` bleibt wie in (198) — dort stand di
 * Die 13 neuen Kandidaten außerhalb des Spielbereichs sind nicht angesehen.
 * Die drei geprüften Blatthelfer sind nur an ihrem Prolog erkannt, nicht gelesen. Was `0x8c096ba8`
   mit seinem Float-Argument `fr4` tut, ist offen.
+
+## 2026-08-13 (200) — Die fünf toten Blatthelfer gelesen: eine nie ausgelieferte 2D-Kollisionsschicht
+
+(199) ließ fünf Adressen als „nur am Prolog erkannt" stehen. Alle fünf sind jetzt aus den Opcodes
+gelesen. Sie gehören zusammen.
+
+| Adresse | Was sie rechnet | Lebender Verwandter |
+|---|---|---|
+| `0x8c096ba8` | XZ-Strahl gegen Kreis, volle Quadratik | — |
+| `0x8c097b0c` | Fußpunkt auf der Geraden `A→B` zu `P`, **XY**, Ergebnis nach `A` zurück | `FUN_8c097a9a` (gibt dasselbe `t` für **XZ** zurück, schreibt nichts) |
+| `0x8c097c40` | dasselbe, **XZ**, drittes Argument eine 3×4-**Matrix** | dito |
+| `0x8c09b38c` | quadrierter Abstand Matrixposition ↔ Punkt | `FUN_8c09b338`, instruktionsgleich **plus ein `fsqrt`** |
+| `0x8c03061c` | Schnitttest zweier Bitmengen | `FUN_8c0305e6` = `bitset_test(set, index)`, benennt die Struktur |
+
+### `0x8c096ba8` — Strahl gegen Kreis, mit Antwort
+
+`f(P /*ein und aus*/, Q, C, r²)`, Radius als Float in `fr4`:
+
+```
+u  = Q - P            (nur +0 und +8, also X und Z)
+wenn |Q-C|²(XZ) > r²  -> 0        Vorabbruch, 0x8c096be8
+A  = |u|²
+B  = 2 * dot(u, P-C)
+C_ = |P-C|² - r²                  über |P|²+|C|²-2·P·C aufgebaut
+t  = (-B - sqrt(B*B - 4*A*C_)) / (2*A)      4.0 als Literal @0x8c096d20
+P += u * t                        P wandert auf die NAHE Wurzel
+return 1
+```
+
+Der Vorabbruch ist die Aussage: *das Ende des Schrittes liegt im Kreis.* Was die Funktion dann tut, ist
+den Anfang auf den Durchtrittspunkt zu ziehen. Das ist **Kollisionsantwort gegen einen Zylinder**
+(ein Kreis in XZ ist ein stehender Zylinder — die Standard-Figurenform), nicht eine Abfrage.
+
+### Die Geradenprojektion gibt es dreimal, in drei Achsen-/Argumentformen
+
+`FUN_8c097a9a(A,B,P)` lebt und **gibt `t` zurück**, XZ. Die beiden toten schreiben stattdessen den
+Fußpunkt nach `A` zurück und unterscheiden sich in dem, was sie lesen: `0x8c097b0c` in **XY** mit
+`P` als Punkt, `0x8c097c40` in **XZ** mit einer **Matrix** als drittem Argument (`+0x0c`/`+0x2c` — die
+bekannte 3×4-Translationsspalte). Fußpunkt auf einer Geraden ist genau der Partner zum Kreisdurchtritt:
+das eine schiebt aus der Wand heraus, das andere gleitet an ihr entlang.
+
+**Das liest sich als eine abgebrochene 2D-Figurenkollisionsschicht.** Ausgeliefert ist überall
+3D-Dreiecksgeometrie. Der Schluss kommt aus Form und Nachbarschaft, nicht aus einer Aufrufstelle — es
+gibt keine.
+
+### `0x8c09b38c` ist kein Duplikat, sondern das Quadrat
+
+Der Diff gegen `FUN_8c09b338` ist **eine Zeile**: dem lebenden fehlt nichts, dem toten fehlt `fsqrt`.
+Also Abstand gegen quadrierten Abstand, dieselbe Matrix-gegen-Punkt-Form. Wer die eine implementiert,
+hat die andere geschenkt.
+
+### `0x8c03061c` und ein wahrscheinlicher Tippfehler im Original
+
+`FUN_8c0305e6` (lebend, direkt davor) ist `*(u8*)(set->bytes + (i>>3)) & (1 << (i&7))` — damit ist die
+Struktur `{u8 *bytes; u32 count;}` benannt. Der tote Nachbar:
+
+```
+wenn a->count != b->count -> 0
+für i = 0 .. a->count-1:
+    wenn a->bytes[i] & b->bytes[2] -> 1       /* b mit KONSTANTEM Index */
+return 0
+```
+
+`b` wird mit festem Index 2 gelesen, `a` mit der Schleifenvariablen. **Der Längenwächter ergibt nur
+Sinn, wenn beide Seiten parallel indiziert werden** — das ist ein Beleg, kein Beweis, für einen
+Indextippfehler in der Quelle. Ausgewirkt hat er sich nie: die Funktion wird nicht gerufen.
+
+### Nebenbefund: `0x8c097cb4` ist eine zweite Übersetzung von `FUN_8c097ffc`
+
+Aufgefallen beim Nachzählen der `rts` im selben Bereich. Gleiche Aufruffolge
+(`FUN_8c096814`→`FUN_8c011508`), **eigene Poolkopie desselben Epsilons** `1e-4f` bei `0x8c097d88`,
+dieselben drei `FUN_8c0977c2`-Kantentests, identische Zählungen von `fsub`/`fmul`/`fmac`/`fdiv`/`fabs`/
+`fcmp/gt`. Unterschied: Registerbelegung und ein zusätzliches `bra`/`nop`. Ebenfalls ungerufen.
+
+> **Ein Opcode-Histogramm ist ein billiger Identitätstest.** Zwei Funktionen mit gleichen Zählungen
+> aller Rechenbefehle und unterschiedlichen `mov`-Zählungen sind dieselbe Quelle, zweimal übersetzt.
+> Das braucht keine Zeile Verständnis und ist gegen Registerumbenennung unempfindlich.
+
+### Methodische Korrektur an (199)
+
+`0x8c096ba8`s erstes `rts` bei `0x8c096bf2` ist **kein Funktionsende**, sondern ein früher Ausstieg —
+mit vollständigem Epilog davor und einem Vorwärtssprung darüber hinweg. Die Annahme „hinter einem `rts`
+beginnt eine neue Funktion" hat damit eine systematische Fehlerquelle, die im Werkzeug jetzt nicht
+steht: **frühe Rückgaben**. Auf die fünf Befunde wirkt das nicht (alle fünf sind an ihrem Prolog
+erkannt, nicht an ihrem Ende), aber die Größenangaben des Werkzeugs sind noch weniger wert als in
+(199) notiert.
+
+### Geändert
+
+`docs/formats.md` (Tabelle der fünf plus die Duplikatnotiz, im Abschnitt aus (198)). Kein Spielcode
+berührt.
+
+### Offen
+
+* Was `DAT_8c2e34ec` als globale Pseudo-Zelle im Spiel tut (aus (196)).
+* Die 13 neuen Kandidaten außerhalb des Spielbereichs (aus (199)).
+* Ob es zur 2D-Schicht noch mehr gibt — gesucht wurde nur unter den *ungerufenen* Blattfunktionen, nicht
+  unter denen mit `sts.l pr`.

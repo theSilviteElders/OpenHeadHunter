@@ -18933,3 +18933,66 @@ Selbsttest 6/6. `todo.md`. Kein Spielcode berührt.
 * Die 13 Funktionen, die `0x8c235588` anfassen, sind nicht in Schreiber und Leser getrennt — jetzt
   aber mit einem Werkzeug, das es könnte.
 * `FUN_8c0e4584` und `entity+0x64` aus (215).
+
+## 2026-08-14 (218) — Zwei alte „kein Schreiber"-Notizen nachgeprüft: eine widerlegt, eine verstärkt
+
+Mit dem in (217) reparierten Werkzeug die beiden konkretesten „no writer found"-Stellen dieses Journals
+nachgemessen. Ergebnis: verschieden, und der Unterschied ist der Punkt.
+
+### `DAT_8c14addc` — widerlegt: es ist der Debugmenü-Schalter „HERO INVURNERABLE"
+
+todo Zeile 651: *„Not confirmed which in-game mechanism (if any) ever sets `DAT_8c14addc` itself — no
+writer found this pass, just the 5 readers."*
+
+Es gibt einen Schreiber, `0x8c051e38`–`0x8c051e42` in `FUN_8c05118a`:
+
+```
+r0 = DAT_8c14addc
+tst r0,r0 ; movt r0        ; r0 = (DAT_8c14addc == 0)
+DAT_8c14addc = r0          ; ein Umschalter, x = !x
+```
+
+Und die Eintragung des Menüpunkts bei `0x8c051a3c` paart genau dieses Global mit dem Etikett
+**`HERO INVURNERABLE:`** (Schreibfehler des Spiels). Der Nachbar `DAT_8c14adac`, dieselbe Umschaltform,
+gehört zu **`RUN GAMELOOP:`**.
+
+Damit ist auch die eigentliche Frage von (651) beantwortet: **kein Spielmechanismus setzt es** — es ist
+ein Entwicklerschalter. Und die Leser lesen sich jetzt richtig: `FUN_8c102ef8`/`FUN_8c07d808` prüfen
+`(DAT_8c14addc != 0) || FUN_8c08f608(0x5b)`, also „unverwundbar **oder** freigeschaltet".
+
+`FUN_8c05118a` enthält zwei Menüs — `ENEMY OPTIONS MENU:` und `MISC OPTIONS MENU:` — mit u. a.
+`RENDER SEARCHPOINTS:`, `RENDER VIEW CIRCLE:`, `RENDER HERO VISIBLE LINE:`, `DISABLE ALL ENEMIES:`,
+`KILL ENEMIES:`, `RENDER COLLISION INTERSECTIONS:`, `CHEAPSHADOW SEGMENTS`. Keine Aufrufer im Korpus,
+also Tabellenversand — genau die Form, die für das Debugmenü schon dokumentiert ist.
+
+### `DAT_8c14b0f0` — hält, und wird stärker
+
+todo Zeile 775: *„gated by its own separate pending flag `DAT_8c14b0f0`, structurally identical but with
+no writer found anywhere in the fully-decompiled corpus this pass."*
+
+Das Werkzeug findet **zwei** Schreibvorgänge — und **beide schreiben `0`**:
+
+```
+0x8c057114  in FUN_8c0570b4:  mov #0,r3 ; mov.l r3,@r1      (unmittelbar nach 0x8c235594 = Alarmlevel)
+0x8c058264  in FUN_8c05813a:  mov #0,r1 ; mov.l r1,@r0
+```
+
+Es wird also **nur genullt, nie gesetzt**. Damit ist (775)s Befund nicht widerlegt, sondern geschärft:
+der `0x20`-Flagzweig, den dieses Bereitschaftsflag bewacht, **kann nie feuern** — und das ist jetzt
+registerverifiziert und korpusweit, nicht „nicht gefunden".
+
+> **Merksatz: „kein Schreiber" und „nur Löschungen" sind verschiedene Befunde, und der Unterschied ist
+> der interessante.** Ein Werkzeug, das Schreibvorgänge *zählt*, beantwortet die erste Frage; die zweite
+> braucht den **Wert**. Bei einem Ja/Nein-Flag ist „wird ausschließlich genullt" die stärkere Aussage:
+> aus „ich habe nichts gefunden" wird „der Zweig ist tot". Beide Male stand vorher dasselbe im Journal.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* Die drei weiteren „kein Erzeuger/Schreiber"-Stellen im Journal (Zeilen 14017, 14115, 14956, 15059) sind
+  nicht nachgemessen.
+* Aus (216)/(217): Wert 2 gegen Wert 4 in `enemy+0x114`; die Trennung der 13 `0x8c235588`-Berührer.
+* Aus (215): `FUN_8c0e4584` und `entity+0x64`.

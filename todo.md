@@ -19451,3 +19451,64 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 
 * Was `enemy+0x4c8c` unterscheidet (Wert 4 gegen `0x8000000`).
 * Aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.
+
+## 2026-08-14 (226) — `enemy+0x4c8c` war dokumentiert; und die zweite Alarmnachricht ist tot
+
+Diesmal die Vorabprüfung **zuerst**, wie in (225) notiert — und sie hat sofort getragen.
+
+### `enemy+0x4c8c` steht seit Juli im Journal
+
+15 Treffer, u. a. Zeile 682: die Zustandsnamenstabelle des Gegner-KI (`FUN_8c05ba96`, 54-Fall-Schalter)
+schreibt den Klartextnamen nach `enemy+0x120` und eine **Zustandskategorie** nach `enemy+0x4c8c`; Zeile
+688 nennt `FUN_8c05d4f8` als direkten Überschreiber derselben Kategorie. Kein Nachlesen nötig.
+
+Damit liest sich `FUN_8c0de4aa`s Zweig aus (225) von selbst:
+
+```
+wenn Nachbar[0x4c8c] > 0:   Postfach |= 4            "alarmiert"
+sonst:                      Postfach |= 0x8000000
+```
+
+**Gegner in einem kategorisierten Zustand bekommen die gewöhnliche Alarmnachricht, die übrigen eine
+andere.**
+
+### Und die andere wird nie gelesen
+
+`0x08000000` hat im ganzen Abbild **drei** Ladestellen:
+
+```
+0x8c05ce4c  FUN_8c05cd38   -> FUN_8c05ddcc(enemy, 0x8000000)      Schreiber
+0x8c0de54a  FUN_8c0de4aa   -> FUN_8c05ddcc(o,     0x8000000)      Schreiber
+0x8c16d640  FUN_8c16d54c   im SDK-Band, unbeteiligt
+```
+
+Beide Gegnerstellen **schreiben**. Und weil SH-4s `tst #imm` nur acht Bit kann, **muss** jeder Test von
+Bit 27 die Konstante laden — es gibt also keinen versteckten Leser mit einem kurzen Immediate.
+
+Bleibt die Möglichkeit, dass jemand eine **Maske** testet, die Bit 27 enthält. Gegenprobe: alle
+4-ausgerichteten Literale mit gesetztem Bit 27 und höchstens sechs gesetzten Bits, geladen in einer der
+62 Funktionen, die die Gegnertabelle indizieren. Genau zwei Treffer — `0x3e800000` und `0x3f000000` —
+und das sind **0,25f und 0,5f**, Fließkommakonstanten, keine Masken.
+
+**Also: `0x8000000` ist eine schreibbare, nie gelesene Nachricht.** Ein Gegner ohne Zustandskategorie
+ist durch Weitergabe praktisch nicht alarmierbar — die Nachricht landet in `+0x110` und bleibt liegen.
+
+> **Merksatz: ein Nullergebnis über eine Konstante braucht die Gegenprobe über die Masken, die sie
+> enthalten.** „Niemand lädt genau `0x8000000`" ist schwächer als „niemand lädt irgendetwas mit Bit 27".
+> Die zweite Frage kostet zehn Zeilen und macht aus einem Verdacht einen Befund. Das ist die
+> Gegenrichtung zu (224)s Merksatz: dort war das Nullergebnis die Antwort, hier muss es erst
+> vervollständigt werden, bevor es eine sein darf.
+
+### Nebenbei
+
+`FUN_8c05cd38` kopiert unmittelbar vor seinem `0x8000000` zwölf Byte nach `enemy+0x4bb0` — dasselbe
+Zielpositionsfeld, das die Broadcast-Familie aus (216) beschreibt.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* Was `FUN_8c05cd38` ist (der zweite Schreiber der toten Nachricht).
+* Aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.

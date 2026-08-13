@@ -17120,3 +17120,129 @@ ab; auseinanderhalten kann sie nur ein von Hand gebauter oder gefuzzter Baum.
 * `FUN_8c097ffc`s ~600 Zeilen (Kette A).
 * `FUN_8c115854` schreibt außerdem `&DAT_8c01496c` und `&DAT_8c012a2c` in zwei Zeigerplätze bei
   `0x8c0123e8`/`0x8c0123ec`. Beide Ziele sind Ghidra keine Funktionen — nicht verfolgt.
+
+## 2026-08-13 (198) — `FUN_8c097ffc` gelesen: (1062) hält, die Signatur nicht — und ein toter Vierecks-Zwilling
+
+Die „~600 Zeilen Kette-A-Rechnung" standen seit (192) in jeder Offen-Liste. Sie standen dort zu
+Unrecht: **todo (1062) hat die Funktion längst beschrieben**, und die Beschreibung stimmt. Ich habe
+sechs Runden lang eine Offen-Liste fortgeschrieben, ohne sie gegen den eigenen Tabellenteil zu prüfen —
+dieselbe Klasse wie der „Widerspruch" aus (196), nur andersherum: dort las ich eine überholte Zeile als
+gültig, hier eine gültige gar nicht.
+
+> **Merksatz: eine Offen-Liste altert wie jede Behauptung.** Sie wird von Runde zu Runde kopiert und
+> nie nachgeprüft. Der Preis der Gegenprobe ist ein `grep` nach dem Funktionsnamen in der eigenen
+> Datei — hier hätte er vier Treffer geliefert, davon einen mit „fully decoded" in der Überschrift.
+
+Gelesen habe ich sie trotzdem, aus den Opcodes, und das hat sich gelohnt.
+
+### Was (1062) richtig hat — byteweise bestätigt
+
+`0x8c097ffc`–`0x8c098346`, Rahmen `-76`, Argumente bei `r15+72/68/64/60` und `r15+100/104`:
+
+```
+n     = FUN_8c096814(v0, v1, v2, &n) ; FUN_8c011508(&n)    Normale, dann normalisieren
+D     = -(n · v0)                                          0x8c09803c..8c098064
+dir   = end - start                                        0x8c098066..8c0980a8
+denom = n · dir                                            0x8c0980ae..8c0980c8
+t     = -(n · start + D) / denom                           0x8c098110, die einzige fdiv
+wenn t < 0 oder t > 1 -> 0                                 fldi0/fcmp/gt, fldi1/fcmp/gt
+*out = start + dir·t                                       0x8c098128..8c098162
+dominante Achse fallen lassen (3x fabs-Paar + fcmp/gt), Rest als (+0,+8) dreier 12-Byte-Plätze
+s = FUN_8c0977c2(v0,v1,P) ; return (edge(v1,v2,P)==s && edge(v2,v0,P)==s)
+```
+
+Ebene schneiden, dominante Achse fallen lassen, drei Kantenvorzeichen vergleichen. Genau das.
+
+### Was (1062) falsch hat: vier Argumente sind sechs
+
+(1062) schreibt `FUN_8c097ffc(planeNormalBuf, triV0, triV1, triV2)`. Ghidra zeigt an allen drei
+Aufrufstellen vier Argumente. Es sind **sechs**:
+
+```c
+int FUN_8c097ffc(float *out_hit, const float *start, const float *end,
+                 const float *v0, const float *v1, const float *v2);
+```
+
+Beleg an der Aufrufstelle in `FUN_8c042304`, `0x8c0426bc`–`0x8c0426de`:
+
+```
+mov r15,r3 ; add #24,r3 ; mov.l r3,@-r15     <- zwei Argumente auf den Stapel
+mov r15,r2 ; add #40,r2 ; mov.l r2,@-r15
+... r7/r6/r5/r4 ...
+jsr @r3                                       ; = FUN_8c097ffc
+add #8,r15                                    <- Stapel aufräumen
+```
+
+Die Callee-Seite liest sie bei `r15+100`/`r15+104` und reicht sie als 2. und 3. Argument an
+`FUN_8c096814` weiter. Alle sechs Zeiger stehen 12 Byte auseinander im Rahmen des Aufrufers.
+
+Und das erste Argument ist **nicht** ein „planeNormalBuf": die Normale ist eine reine lokale Größe bei
+`r15+48` und verlässt die Funktion nie. `r4` ist der **Ausgabepunkt** — bei `0x8c098136`/`0x8c09814c`/
+`0x8c098162` schreibt die Funktion `start + dir·t` genau dorthin.
+
+> Exakt die Falle aus (194) (`FUN_8c0470da`s fünftes, stackübergebenes Argument), zwei Runden später,
+> in derselben Funktionsfamilie. **Die Gegenprobe bleibt dieselbe: die Argumente an den Aufrufstellen
+> zählen** — und zwar in den Opcodes, weil Ghidra Stapelargumente nicht anzeigt.
+
+### Neu: Kette A hat einen expliziten Parallelitätswächter
+
+`0x8c0980cc`: `fabs fr3` auf `n·dir`, `mova 0x8c098124,r0`, `fcmp/gt fr3,fr1` → ist das Literal größer
+als `|n·dir|`, wird sofort `0` zurückgegeben. Das Literal bei `0x8c098124` ist `17 b7 d1 38` =
+**1e-4f**.
+
+Das ist bemerkenswert im Licht von (193)/(194): dort hatte ich für **Kette B** einen fehlenden Wächter
+behauptet und ihn retrahieren müssen, weil die Absicherung dort die **Klassifikation** ist. Beide
+Ketten sind also sauber — mit zwei verschiedenen Idiomen. Wer das nachbaut, sollte wissen, welches er
+kopiert.
+
+### Neu: `*out_hit` wird auch bei Rückgabe 0 geschrieben
+
+Die Schreibvorgänge stehen **vor** dem Containment-Test. Nur die beiden frühen Ablehnungen (Epsilon,
+`t`-Bereich) kehren zurück, ohne den Puffer anzufassen; fällt der Punkt aus dem Dreieck, steht der
+Ebenenschnittpunkt trotzdem drin. Ein Port, der den Puffer als „nur bei Treffer gültig" behandelt,
+weicht ab.
+
+### MAJOR neu: ein toter Segment-gegen-VIERECK-Zwilling bei `0x8c098348`
+
+Der Bereich `0x8c097ffc`–`0x8c098758` enthält **zwei** `rts`. Die zweite Funktion, `0x8c098348`–
+`0x8c098756`, ~410 Instruktionen, hat Ghidra nie angelegt — sie steht in keiner
+`ghidra_output`-Datei. Und sie ist **tot**:
+
+* ihre Adresse kommt als 32-Bit-Literal **nirgends** in `1ST_READ.BIN` vor (Rohscan über alle
+  Byteversätze, 0 Treffer);
+* kein `bsr`/`bra` im Fenster `0x8c090000`–`0x8c0a0000` zielt darauf (`bsr` reicht ±4 KB, das Fenster
+  ist ±32 KB).
+
+Sie ist damit weder in `tools/find_dead_functions.py` (das setzt eine Ghidra-Funktion voraus) noch in
+`tools/find_missing_functions.py` (das setzt einen Aufrufer voraus) sichtbar — eine dritte Kategorie:
+**fehlend UND ungerufen**.
+
+Inhaltlich ist sie derselbe Algorithmus mit **sieben** Argumenten (`out, start, end, v0, v1, v2, v3`)
+und **fünf** `FUN_8c0977c2`-Aufrufen. Die Zuordnung der projizierten Plätze (aus dem X-dominanten
+Zweig, `0x8c0984e0`–`0x8c09854a`): `v0`→`r15+40`, `v1`→`r15+28`, `v2`→`r15+16`, `v3`→`r15+4`,
+Trefferpunkt→`r15+52`. Damit lesen sich die fünf Aufrufe als:
+
+```
+s = edge(v0, v2, P)                               /* die DIAGONALE */
+wenn s != 0: edge(v2,v1,P) und edge(v1,v0,P)      /* Dreieck v0,v2,v1 */
+sonst:       edge(v2,v3,P) und edge(v3,v0,P)      /* Dreieck v0,v2,v3 */
+```
+
+Ein **Viereck, an der Diagonale v0–v2 geteilt**, getestet wird nur die Hälfte, in die der Punkt fällt.
+1 + 2 + 2 = die fünf Aufrufe. Die Engine hatte also einmal ein Vierecks-Kollisionsprimitiv; es wurde
+übersetzt und nie gerufen — konsistent damit, dass jedes ausgelieferte `.ACT`/`BSPG`-Blatt aus
+Dreiecken besteht.
+
+### Geändert
+
+`docs/formats.md` — neuer Abschnitt „`FUN_8c097ffc`: the other chain's leaf primitive, transcribed
+(and a dead quad twin)". Weder `FUN_8c097ffc` noch `FUN_8c0977c2` kamen dort oder in `AGENTS.md`
+bisher überhaupt vor. Kein Spielcode berührt.
+
+### Offen
+
+* Was `DAT_8c2e34ec` als globale Pseudo-Zelle im Spiel tut (aus (196)).
+* Ob es weitere „fehlend und ungerufen"-Funktionen gibt. Der Fund war ein Nebenprodukt davon, dass ich
+  den Bereich bis zur *nächsten Ghidra-Funktion* disassembliert habe statt bis zum ersten `rts`.
+  Dieselbe Methode systematisch über den Korpus wäre ein eigenes Werkzeug — die Lücke zwischen dem
+  `rts` einer Funktion und dem Anfang der nächsten bekannten ist der Suchraum.

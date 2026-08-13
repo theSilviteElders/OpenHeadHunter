@@ -17839,3 +17839,89 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 * Was `_DAT_8c23fccc`/`_DAT_8c23fcd0`/`_DAT_8c23fcd4`/`_DAT_8c23fcb0` sind — der Form nach die
   Sichtvolumengrenzen, aber nicht nachgeprüft.
 * `FUN_8c095b08`, der zweite Aufruf in `FUN_8c0c3b20`, ist nicht angesehen.
+
+## 2026-08-13 (205) — `FUN_8c0121d8` ist ein `fipr`-Kugel-gegen-Ebenen-Test; und es sind Ebenen, keine Eckpunkte
+
+Aus (204). 26 Instruktionen, `0x8c0121d8`–`0x8c01220c`, und der ganze Kern ist **ein** Opcode, den
+`tools/sh4_disasm.py` nicht kennt und als `.byte 0xed, 0xf4` ausgibt: `fipr fv0,fv4`, das
+4-Komponenten-Skalarprodukt der SH-4.
+
+```
+fr8 = -fr4                                  /* fr4 = Radius vom Aufrufer */
+fv0 = (fr0,fr1,fr2,fr3) = @r6++ ×3, dann fldi1 fr3    /* Mittelpunkt, w = 1.0 */
+r4-mal:
+    fv4 = (fr4,fr5,fr6,fr7) = @r5++ ×4      /* eine Ebene: n.xyz und D */
+    fipr fv0,fv4            -> fr7 = n·P + D
+    fcmp/gt fr8,fr7 ; bf    -> wenn nicht (n·P + D > -r): return 0
+    dt r4 ; bf Schleife
+/* danach EINE feste, globale Ebene bei 0x8c01241c, derselbe Test */
+return 1
+```
+
+Also `int f(float radius /*fr4*/, int n_planes /*r4*/, const float *planes /*r5*/,
+const float *centre /*r6*/)` — **Kugel gegen Ebenenmenge**. Die `1.0` in `fr3` liefert den
+D-Term, damit erledigt ein einziges `fipr` die ganze Ebenengleichung; im Skalarprodukt steht kein
+Sprung.
+
+Zwei weitere Objektfelder sind damit benannt: **`obj+0x0c` = Mittelpunkt der Hüllkugel**,
+**`obj+0x18` = ihr Radius** (die Aufrufstelle in `FUN_8c012104` reicht genau diese beiden durch).
+
+### KORREKTUR an (204) und (1038): das sind Ebenen, keine Eckpunkte
+
+todo (1038) beschrieb `FUN_8c012060`s zweites Argument als „the current point list", (204) habe ich
+mit „vier Eckpunkte" nachgeschrieben. Beides falsch. `auStack_6c` ist **64 Byte = vier Ebenen**
+`(n.x, n.y, n.z, D)`, und `FUN_8c0121d8` beweist es: `fipr` gegen einen Vektor mit `w = 1.0` ist eine
+Ebenengleichung, gegen einen Punkt wäre sie sinnlos. Ein Portalverfahren **verengt die Ebenen** bei
+jedem Durchtritt — die Punktlesart hätte nie funktioniert.
+
+> **Merksatz: `fipr` mit `1.0` in der vierten Spur sagt „Ebene", nicht „Punkt".** Das Format eines
+> Puffers steht nicht in seinem Namen und nicht in seiner Größe, sondern in dem Befehl, der ihn liest.
+> Hier waren es zwei Runden Nachschreiben, bis der Befehl gelesen wurde.
+
+### Eine fünfte, geteilte Ebene — und eine Lücke im Werkzeug
+
+Nach der Schleife wird zusätzlich immer die Ebene bei `0x8c01241c`–`0x8c012428` geprüft. Im Abbild
+steht dort **Null** (eine Nullebene bestünde jeden Test), sie wird also zur Laufzeit gefüllt. Sie liegt
+mitten im Literalpoolbereich des Codeabschnitts — derselbe Kniff wie bei `PTR_DAT_8c0123e8`/`ec` aus
+(204).
+
+`tools/find_writers.py` meldete darauf **null Schreiber.** Der Grund:
+
+```
+0x8c115a70  mov.l 0x8c115aa8,r2   ; r2 = 0x8c01241c
+0x8c115a76  fmov  fr3,@r2                    <- fmov, nicht mov.l
+```
+
+Das Werkzeug kannte nur Ganzzahlspeicherbefehle. Sein eigener Kopfkommentar zählt vier „Gestalten"
+auf — aber das war eine Aufzählung der **Adressierungsarten**, unter der stillschweigenden Annahme,
+das Datum sei eine Ganzzahl. **Alles, was wie ein Vektor, eine Matrix oder eine Ebene aussieht, wird
+mit `fmov` geschrieben**; das ist kein Randfall, sondern ein blinder Fleck über einen ganzen Datentyp.
+
+Ergänzt: `fmov FRm,@Rn` und `fmov FRm,@(R0,Rn)` (Gestalt 5), plus ein vierter Selbsttestfall. Danach
+findet das Werkzeug alle **acht** Speicherbefehle — vier in `FUN_8c1158ec`, vier im Debug-Zwilling
+`FUN_8c115c40` —, und der Selbsttest läuft weiterhin durch. `fmov FRm,@-Rn` ist bewusst **nicht**
+aufgenommen: das ist fast immer ein Registerkeller auf `r15`, und `r15` ist nie ein verfolgter Wert.
+
+> **Merksatz: ein Selbsttest ist nur so breit wie die Vielfalt seiner Kontrollfälle.** Alle drei
+> Kontrollen waren Ganzzahlspeicherungen. Der Test lief seit Monaten grün, während das Werkzeug für
+> jede Fließkommagröße blind war. Das ergänzt die schon notierte Regel, dass ein Selbsttest gegen
+> falsch-negative kein Überberichten findet: er findet auch **falsch-negative außerhalb seiner eigenen
+> Fallvielfalt** nicht.
+
+Warum die fünfte Ebene global ist, liest sich aus dem Verfahren: der Portaldurchlauf **verengt** die
+vier Seitenebenen bei jedem Durchtritt, diese eine bleibt gleich — der Form nach die Nahebene.
+Nachgeprüft ist das nicht.
+
+### Geändert
+
+`tools/find_writers.py` (Gestalt 5 plus Selbsttestfall), `AGENTS.md` (die (204)-Stelle sagte
+„frustum_corners"), `todo.md`. Kein Spielcode berührt.
+
+### Offen
+
+* `FUN_8c01220e`, der eigentliche Portalzuschnitt.
+* `FUN_8c095b08`, der zweite Aufruf in `FUN_8c0c3b20`.
+* Ob die fünfte Ebene wirklich die Nahebene ist — der Rechenweg in `FUN_8c1158ec` (`r15+0x84`…`+0x90`)
+  ist nicht gelesen.
+* `tools/sh4_disasm.py` kennt `fipr` nicht. Ein Kern-Opcode dieser Engine als `.byte` auszugeben ist
+  eine Falle für jeden weiteren Lauf.

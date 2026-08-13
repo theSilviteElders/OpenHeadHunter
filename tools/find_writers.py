@@ -32,10 +32,21 @@ in three shapes, and a search for one shape is blind to the other two:
     `API[378]`; each individual slot (`0x8c240170`, `0x8c240180`, ...) has no
     literal reference anywhere in the image.
 
-This script covers shapes 1-3.  For shape 3 it can only report "the address is
-passed as argument N to F" -- whether F writes through it is a question about
-F's own body, so check the callee before calling it a writer.  **Shape 4 is out
-of reach**, and it is common: it dominates `--census`'s output (see below).
+5.  **Float store.**  `fmov FRm,@Rn` / `fmov FRm,@(R0,Rn)`.  Structurally this
+    is shape 1, but the opcode is in the `F` group and an integer-store scanner
+    matches none of it.  Added 2026-08-13 after the shared frustum plane at
+    `0x8c01241c` -- written four floats at a time by `FUN_8c1158ec` every frame
+    -- came back as "0 writers" (`todo.md` (205)).  Anything shaped like a
+    vector, a matrix or a plane is written this way, so this was not a corner
+    case; it was a blind spot over a whole data type.
+
+This script covers shapes 1-3 and 5.  For shape 3 it can only report "the
+address is passed as argument N to F" -- whether F writes through it is a
+question about F's own body, so check the callee before calling it a writer.
+**Shape 4 is out of reach**, and it is common: it dominates `--census`'s output
+(see below).  `fmov FRm,@-Rn` is deliberately *not* matched: it is almost always
+a register push onto `r15`, which is never a tracked constant, so it would only
+add noise.
 
 Method and its limits
 ---------------------
@@ -180,6 +191,14 @@ def scan(d, targets, base=BASE):
             if isinstance(b, int) and b + disp in targets:
                 stores.append((a, b + disp, disp,
                                "mov.%s R0,@(%#x,Rn)" % ("b" if sz == 1 else "w", disp)))
+        elif (w & 0xF00F) == 0xF00A:                      # fmov FRm,@Rn
+            t = regs.get((w >> 8) & 0xF)
+            if t in targets:
+                stores.append((a, t, 0, "fmov FRm,@Rn"))
+        elif (w & 0xF00F) == 0xF007:                      # fmov FRm,@(R0,Rn)
+            b, i = regs.get((w >> 8) & 0xF), regs.get(0)
+            if isinstance(b, int) and isinstance(i, int) and b + i in targets:
+                stores.append((a, b + i, i, "fmov FRm,@(R0,Rn)"))
         elif (w & 0xFF00) == 0xC700:                      # mova @(disp,pc),r0
             regs[0] = ((a + 4) & ~3) + (w & 0xFF) * 4
 
@@ -219,6 +238,7 @@ CONTROLS = [
     (0x8C2E1A34, "store", "base+disp: *(0x8c2e1a14+0x20)=1 in FUN_8c100c7c"),
     (0x8C2E1A64, "arg",   "FUN_8c0a78f0(&dst, src) from FUN_8c03f7ac and FUN_8c0f1d84"),
     (0x8C14B0F4, "store", "DAT_8c14b0f4 = 1 in FUN_8c059384"),
+    (0x8C01241C, "store", "float store: fmov fr3,@r2 in FUN_8c1158ec (the shared frustum plane)"),
 ]
 
 

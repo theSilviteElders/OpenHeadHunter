@@ -197,7 +197,40 @@ def _resolve_pcrel_literal(rom: Rom, insn):
         return lit_addr, val
 
 
+def _decode_capstone_gap(rom: Rom, insn):
+    """Decode the SH4 opcodes capstone's SH module does not know.
+
+    Empirically (capstone as installed here) that is exactly one: **FIPR**,
+    the 4-component dot product, `1111 nnmm 1110 1101`.  Every other FPU
+    vector/system opcode this ROM uses decodes fine -- `ftrv`, `fsca`,
+    `fsrra`, `frchg`, `fschg`, `fldi0/1`, `fmac`, `fabs` were all checked
+    individually before adding anything, so this stays a one-opcode patch
+    rather than a speculative table.
+
+    FIPR is not exotic here: it is how this engine evaluates a plane equation
+    (`fipr` of `(n.xyz, D)` against `(P.xyz, 1.0)`), so the whole per-frame
+    visibility test `FUN_8c0121d8` came out as `.byte 0xed, 0xf4` and was
+    read wrong twice before the bytes were decoded by hand (`todo.md` (205)).
+
+    Returns `(mnemonic, op_str)` or `None`.  Applied only where capstone
+    emitted skipdata, so it can never override a real decode.
+    """
+    if insn.mnemonic != ".byte" or insn.size != 2 or not rom.contains(insn.address):
+        return None
+    w = struct.unpack_from("<H", rom.data, rom.off(insn.address))[0]
+    if (w & 0xF0FF) == 0xF0ED:                    # fipr FVm,FVn
+        n = ((w >> 10) & 3) * 4
+        m = ((w >> 8) & 3) * 4
+        return "fipr", f"fv{m},fv{n}"
+    return None
+
+
 def format_instr(rom: Rom, insn, annotate=True):
+    extra = _decode_capstone_gap(rom, insn)
+    if extra is not None:
+        mnem, ops = extra
+        note = "\t; ergaenzt, capstone kennt fipr nicht" if mnem == "fipr" else ""
+        return f"0x{insn.address:08x}:\t{mnem}\t{ops}{note}"
     line = f"0x{insn.address:08x}:\t{insn.mnemonic}\t{insn.op_str}"
     if annotate:
         lit = _resolve_pcrel_literal(rom, insn)

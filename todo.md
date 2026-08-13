@@ -18427,3 +18427,113 @@ Aufrufstellen für `FUN_8c123e20`, `--trace-calls` unverändert. Kein Spielcode 
   `?`. Die **Form** stimmt, die Werte nicht immer.
 * Die 196 Funktionen mit `skipped > 0` sind nicht angesehen.
 * `0x8c16e532` meldet `r13` als Argument bei `skipped == 0` — der einzige unerklärte Einzelfall.
+
+## 2026-08-13 (212) — Die Passung aus (210) ist ein Beweis; und `FUN_8c095ba8` wendet Licht auf Objekte an
+
+Erste Anwendung des Werkzeugs aus (211), und sie schließt (210).
+
+### Die Kette, ganz durchgerechnet
+
+**Skriptseite** (`DSO_BARREL.ASB`, die letzten acht Netto-Pushes vor `CALL_API 239`):
+
+```
+1. deref(<var>)     2. deref(d2+200)   3. 900f      4. 0.00075f
+5. 15               6. 255f            7. -23f      8. 1f
+```
+
+**`FUN_8c02512c`** (der API-Rumpf) holt achtmal ab — `FUN_8c0dc178` = Float, `FUN_8c0dc150` = Int —
+und legt jedes Ergebnis in einen Rahmenplatz, bevor es die Register belegt:
+
+| Abholung | Art | Platz | Register |
+|---|---|---|---|
+| 1 | float | `r15+0` | `fr8` |
+| 2 | float | `r15+4` | `fr7` |
+| 3 | float | `r15+8` | `fr6` |
+| 4 | **int** | `r15+20` | `r6` |
+| 5 | float | `r15+12` | `fr5` |
+| 6 | float | `r15+16` | `fr4` |
+| 7 | **int** | `r15+24` | `r5` |
+| 8 | **int** | `r15+28` | `r4` |
+
+Ein Stapel gibt zuletzt Gelegtes zuerst, also ist Abholung *k* der Push *9−k*. **Die Arten stimmen an
+allen acht Stellen**: die drei Int-Abholungen treffen genau die drei Ganzzahl-Pushes (15 und die zwei
+`deref`s), die fünf Float-Abholungen genau die fünf Float-Literale. Das ist eine unabhängige Kontrolle
+über die ganze Kette, nicht bloß über ein Glied.
+
+**`FUN_8c0959bc`** legt den Prolog ab und schreibt dann in den ersten freien Platz:
+
+```
+slot+0x14 <- fr4    slot+0x1c <- fr6    slot+0x20 <- r6 (mov.w)   slot+0x28 <- fr8
+slot+0x18 <- fr5    slot+0x02 <- r5 (mov.w)   slot+0x24 <- fr7    slot+0x04 <- r4
+```
+
+### Das Ergebnis — jede Vorhersage aus (210) bestätigt
+
+| Feld | Wert | (210) sagte |
+|---|---|---|
+| `+0x02` Lightmap-Index | `API[238]`s Rückgabewert | ✓ |
+| `+0x04` Objekt | `deref(<var>)` | ✓ |
+| `+0x14` | **900f** | „Radius" ✓ |
+| `+0x18` | **0.00075f** | „Abfall" ✓ (Feld richtig, Bedeutung weiter offen) |
+| `+0x1c` Wert | **255f** | ✓ |
+| `+0x20` Dauer | **15** | ✓ |
+| `+0x24` Rate | **−23f** | ✓ |
+| `+0x28` Beschleunigung | **+1f** | ✓ |
+
+Aus (210): *„Das ist eine Passung, kein Beweis. Ich habe die SH-4-Argumentregister nicht abgebildet."*
+Jetzt sind sie abgebildet, und die Passung hält in jedem Feld.
+
+### Drei Dinge, die jetzt aus dem Code kommen statt aus der Form
+
+* **Satzgröße 44** (`add #44,r13`) und **zehn Plätze** (`mov #10,r2; cmp/ge r2,r14`) — vorher aus dem
+  Datenlayout erschlossen, jetzt aus der Schleife gelesen.
+* **Ist kein Platz frei, tut der Aufruf nichts.** Die Suchschleife endet einfach; es gibt keinen
+  Verdrängungspfad. Das elfte gleichzeitige Leuchten fällt aus.
+* `+0x02` und `+0x20` werden mit **`mov.w`** aus Ganzzahlregistern geschrieben, sind also `u16`-Kürzungen
+  ihrer Argumente.
+
+### `FUN_8c095ba8` zeichnet keine Scheibe — es wendet Licht auf ein Objekt an
+
+```
+r5 = slot + 0x08                       /* Position des Leuchtens */
+r4 = objekt + 0x0c                     /* Position des Objekts */
+fr0 = FUN_8c011526(r4, r5)             /* echter Abstand */
+fr3 = *(float*)(slot + 0x14)           /* 900f -- Radius des Leuchtens */
+fr2 = *(float*)(objekt + 24)           /* Radius des OBJEKTS */
+wenn !(fr3 + fr2 > fr0) -> Platz überspringen
+```
+
+Das Argument ist ein **Objekt** (Position bei `+0x0c`, eigener Radius bei `+24`), und die Funktion läuft
+alle zehn Plätze ab und behält die, deren Kugel das Objekt erreicht — ein **Kugelüberlappungstest**.
+`FUN_8c095ba8(objekt)` ist damit „welche Leuchten treffen dieses Objekt", ein Pro-Objekt-Lichtdurchgang
+aus dem Zeichenpfad `FUN_8c0c503c`, keine Effektdarstellung. Das passt zu `API[238]`s Namen
+`LightMaps\<Name>` und macht `+0x14 = 900` zu einem echten Weltradius **mit Leser**.
+
+`FUN_8c011526` selbst ist eine Perle: `fv0 = a − b`, `fldi0 fr3`, `fipr fv0,fv0`, `rts` mit `fsqrt fr0`
+**im Verzögerungsschlitz** — echter 3D-Abstand in sieben Befehlen. Lesbar erst seit dem
+`fipr`-Flicken aus (206).
+
+### Offen — und dieses Mal ein echtes Loch
+
+Ein Literalscan über **alle elf Feldversätze** ergibt, wer sie absolut adressiert:
+
+```
++0x00  Ruecksetzer, beide Erzeuger, Takt, Zeichner, FUN_8c0e4ac6
++0x02  Zeichner, FUN_8c0e4ac6
++0x08  Zeichner
++0x14  Zeichner, FUN_8c0e4ac6
++0x18 +0x1c +0x20 +0x22 +0x24 +0x28   NUR FUN_8c0e4ac6 -- und das SCHREIBT sie
+```
+
+`FUN_8c095ba8` greift jeden seiner Plätze über ein absolutes Literal plus `i*44` zu, die Aufzählung ist
+für ihn also vollständig: er liest **`+0x00`, `+0x02`, `+0x08`, `+0x14`** und sonst nichts.
+
+**Damit hat der abklingende Wert bei `+0x1c` einen Erzeuger, einen Integrierer — und keinen gefundenen
+Leser.** Entweder liest ihn ein Verbraucher über einen Basiszeiger, den ein Literalscan nicht sehen kann
+(genau die Gestalt 2 aus `find_writers.py`s eigener Aufzählung), oder das Abklingen ist Bauschutt.
+Dasselbe für `+0x18`. Das ist offen und wird hier nicht weggeredet: 255 in fünfzehn Bildern auf Null zu
+rechnen und das Ergebnis nie zu lesen wäre merkwürdig.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.

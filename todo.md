@@ -19082,3 +19082,63 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 * Die identische Vorgabeposition in allen zehn `API[554]`-Aufrufen.
 * `FUN_8c0e4584` (520 Zeilen, die Richtungslösung) — der letzte große Teil des Scheinwerfers.
 * Aus (216)/(217): Wert 2 gegen Wert 4 in `enemy+0x114`.
+
+## 2026-08-14 (220) — Die identische Vorgabeposition aus (219) erklärt: sie überlebt nie
+
+(219) ließ als Auffälligkeit stehen, dass `API[554]` in allen zehn Aufrufstellen über vier Level dieselbe
+Position `3534 / 915 / −2848` übergibt. Erklärt, und die Erklärung korrigiert eine Auslassung von (219).
+
+### Der vec3 wird doch abgelegt — ich hatte die Stelle nicht angesehen
+
+(219) listete `FUN_8c0e4264`s Ablagen als `+0x30` (Ganzzahl), `+0x64` (Skalar), `+0x6c` (`1,0f`). Der
+vec3 fehlte, weil ich nur den Schwanz ab `0x8c0e4320` gelesen hatte. Bei `0x8c0e42a4` steht er:
+
+```
+r1 = 0x8c2d3498 + slot*0x88        ; = +0x38
+r2 = der vec3-Zeiger
+r0 = 12
+jsr FUN_8c123e20                   ; Blockkopie
+```
+
+**`+0x38` ist der Anfangs-Zielpunkt.** Und `+0x38` ist genau das Feld, das `API[555]`/`FUN_8c0e4512`
+unmittelbar danach mit dem aus dem Zielobjekt aufgelösten Punkt **überschreibt** (215).
+
+### Warum der Wert nie auffiel
+
+In **allen zehn** Fällen folgt auf `API[554]` binnen etwa fünfzehn Instruktionen ein `API[555]` und ein
+`API[556]`:
+
+```
+LICENCE_A04        554 @593   555 @608   556 @617
+SXX_LAB_CORRIDOR   554 @414   555 @429   556 @438      (sechsmal, im selben Muster)
+```
+
+Der kopierte Vorgabewert wird also **immer** überschrieben, bevor ihn jemand liest. Deshalb konnte er
+unbemerkt durch vier Level wandern.
+
+> **Merksatz: ein Wert, der nie überlebt, wird nie korrigiert.** Die Auffälligkeit war echt, aber sie
+> zeigte auf die Skripte, nicht auf die Engine — die richtige Frage war nicht „was bedeutet diese
+> Position", sondern „wird sie je gelesen".
+>
+> Und die zweite Hälfte: **eine Blockkopie sieht im Dekompilat wie nichts aus.** `FUN_8c123e20()`, ohne
+> Argumente, ohne Ziel. Dieselbe Falle wie in (217), nur diesmal beim Lesen statt im Werkzeug — und ich
+> bin ihr eine Runde nach der Reparatur wieder aufgesessen.
+
+### Nebenbei bestätigt
+
+`_DAT_8c151e3c` ist der **Platzzähler** des Scheinwerferpools: `FUN_8c0e4264` nimmt ihn als Index,
+`memset(0x8c2d3460 + i*0x88, 0, 0x88)` und füllt dann die Felder. `api_553`s Kommentar führte ihn schon
+als „prop live-count", beim Init auf 0 gesetzt — das passt zusammen und ist damit belegt.
+
+`+0x70` (`0x8c2d34d0 + slot*0x88`) bekommt einen eigenen Initialisierungsblock (sechs genullte
+Stapelwörter, `mov #-1,r7`, vier `fldi0`) — eine Unterstruktur, nicht gelesen.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* `FUN_8c0e4584` (520 Zeilen, die Richtungslösung) — der letzte große Teil des Scheinwerfers.
+* Die Unterstruktur bei `+0x70`.
+* Aus (216)/(217): Wert 2 gegen Wert 4 in `enemy+0x114`.

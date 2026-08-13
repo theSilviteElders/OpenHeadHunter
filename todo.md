@@ -18261,3 +18261,76 @@ Zeiger bei `+0x04`, die 13 Erzeugerstellen und `FUN_8c0e4ac6`s Pro-Gegner-Auffri
   Der nächste billige Schritt wären die zehn Skript-Aufrufstellen von `API[240]` (`tools/api_string_args.py`).
 * `_DAT_8c247358[4]` und die Art-zu-Bild-Tabelle bei `0x8c248570`.
 * Die Schreiber der vier Bildschirmgrenzen `_DAT_8c23fccc` ff. (aus (208)).
+
+## 2026-08-13 (210) — `API[240]` hat NULL Aufrufstellen; und der Markerpool ist ein Explosionsleuchten
+
+Aus (209). Die Skriptseite beantwortet beides auf einmal.
+
+### `API[240]` wird im ganzen cd1-Korpus nie gerufen
+
+Ein Scanner über alle `.ASB` unter `assets/` (dieselbe `parse_asb`-Zerlegung, die
+`tools/api_string_args.py` benutzt), der je `CALL_API` bis zum vorigen `CALL_API` zurückläuft und die
+Literale ausdruckt:
+
+```
+API[240]   0 Aufrufstellen
+API[239]  16 Aufrufstellen        <- Kontrollzeile
+API[238]  17 Aufrufstellen        <- Kontrollzeile, deckt sich mit api_string_args.py
+```
+
+Die beiden Kontrollen laufen durch, das Nullergebnis ist also eine Aussage über den Korpus und nicht
+über den Scanner. `API[240]` ist damit **ausgelieferter, aber ungenutzter Code** — was auch erklärt,
+warum seine Bezeichnung so lange falsch stehen konnte: es gab nie eine Aufrufstelle, die widersprochen
+hätte. (Nur cd1; cd2 ist außerhalb.)
+
+### `API[239]`: 16 Aufrufstellen, überall dieselben Literale
+
+```
+900f | 0.00075f | 15 | 255f | -23f | 1f
+```
+
+Wortgleich in allen 16 — `DSO_BARREL` (7×), `DSO_SHIP_BARREL`, `DSO_LAB_BARREL_1`, `DSO_CAR_EXPLOSION1`,
+`DSO_GAS_BIKE2` … lauter Explosivrequisiten.
+
+### Die Kette schließt sich mit `API[238]`
+
+In `DSO_BARREL.ASB`:
+
+```
+ 28  CALL_API 238            ; load_lightmap(<Name @d2+32>)
+ 29  ADDR_B 0xc8             ; -> d2+200
+ 30  STORE                   ;    Rückgabewert (der Lightmap-Platzindex) gemerkt
+...
+254  CALL_API 239            ; unter den Argumenten: <d2+200>
+```
+
+Der **Rückgabewert von `API[238]`** ist eines von `API[239]`s Argumenten. Er landet im `+0x02` des
+Poolsatzes aus (209), und der Zeichner `FUN_8c095ba8` benutzt genau ihn, um in die
+32-Platz-Lightmap-Tabelle zu greifen, die `API[238]` füllt (`_DAT_8c247358[4] + idx*0x10`).
+
+Damit ist der Pool benannt: **ein Explosionsleuchten**, kein „blast zone" und schon gar kein
+Untertitel. Lightmap laden → Leuchten am Objekt anmelden → 15 Bilder lang mitziehen und ausblenden →
+zeichnen.
+
+Die Zahlen passen dazu arithmetisch: der Takt aus (209) rechnet `Wert += Rate; Rate += Beschl.;
+Wert bei 0 klemmen`. Mit Wert 255, Rate −23 und Beschleunigung +1 sind nach 15 Bildern
+`255 − (23+22+…+9) = 15` übrig, und die Dauer ist genau **15**. `900f` liest sich als Radius,
+`0.00075f` als Abfall — beides sind die zwei Felder (`+0x14`/`+0x18`), die der Takt nie anfasst.
+
+> **Das ist eine Passung, kein Beweis.** Ich habe die SH-4-Argumentregister nicht abgebildet, also
+> steht nicht fest, welches Literal in welches Feld geht — nur, dass es eine Belegung gibt, unter der
+> alle sechs Zahlen und die Taktarithmetik zusammenpassen. Im Kommentar steht es genauso.
+
+### Geändert
+
+`src/asb_api.c`: `api_239` von `register_blast_zone (tentative)` auf `register_glow` geschärft, mit
+der Belegkette im Kommentar; die Stapelform (5 Floats + 3 Ints) bleibt unverändert, Bau geprüft.
+`api_240` war schon in (209) korrigiert. `todo.md`. Keine WIP-Datei berührt.
+
+### Offen
+
+* Ob das Leuchten eine projizierte Lightmap oder ein Billboard ist — `FUN_8c095ba8` zeichnet, aber die
+  Art der Grundfläche ist nicht gelesen.
+* Warum `API[240]` überhaupt existiert: andere Argumentform (6 Floats + 2 Ints statt 5+3), zweiter
+  Erzeuger `FUN_8c095a4c`. Was er anders macht als `FUN_8c0959bc`, ist nicht verglichen.
+* Die Schreiber der vier Bildschirmgrenzen `_DAT_8c23fccc` ff. (aus (208)).

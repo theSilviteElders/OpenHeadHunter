@@ -6458,7 +6458,23 @@ static void api_196(asb_script_t *s)   /* [196] FUN_8c0247ec  init_enemy_type_ta
     asb_pop_int(s);
 }
 
-static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  alert_nearest_enemy_in_range */
+static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  alert_nearest_enemy_in_range 
+     *
+     * SHARPENED 2026-08-14 (todo.md (227)) -- there are TWO scans, and a
+     * separate argument picks between them. FUN_8c024814 pops
+     * int, float, float, float, float, int and calls
+     * FUN_8c05ce84(r4 = the FIRST-pushed int, r5 = &pos, r6 = the
+     * LAST-pushed int, fr4 = radius). FUN_8c05ce84 branches on r4:
+     *     r4 != 0 -> FUN_8c05cbbe   nearest enemy, sets flag 0x20
+     *     r4 == 0 -> FUN_8c05cd38   sets 4 or 0x8000000 depending on the
+     *                               target's state category (enemy+0x4c8c),
+     *                               and copies the position to enemy+0x4bb0
+     * In the corpus: DECOY.ASB passes 1 (radius 2000) and therefore takes
+     * the nearest-enemy path; DSO_GRENADE.ASB (5000/2500) and DSO_MINE.ASB
+     * (5000) pass 0 and take the other one. The note above describes only
+     * FUN_8c05cbbe and treats the flag as `ignore_los`; whatever r6 does,
+     * it is not the argument that selects the implementation.
+     */
 {
     /* CONFIRMED (todo.md's "Alert propagation between enemies" row,
      * Follow-up 6): FUN_8c024814 forwards through FUN_8c05ce84 into

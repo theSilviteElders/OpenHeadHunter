@@ -18787,3 +18787,62 @@ geprüft. `todo.md`. Keine WIP-Datei berührt.
 * Was `entity+0x64` ist, aus dem Radius und Maßstab entstehen — vermutlich die Strahllänge, unbelegt.
 * Die Rollen von `0.5f` und `-0.6f`.
 * `FUN_8c05da66`, das unmittelbar vor dem Alarm läuft.
+
+## 2026-08-14 (216) — `FUN_8c05da66` verteilt die Spielerposition; und `API[616]` ist sein Zwilling bis auf ein Bit
+
+Aus (215): was unmittelbar vor dem Alarm des Scheinwerfers läuft.
+
+### Die Verteilung, ganz gelesen
+
+`FUN_8c05da66()`, ohne Argumente:
+
+```
+p = *(vec3*)0x8c2e1a64            die Spielerposition
+p.y += 80.0f                      Literal @0x8c05daac
+*(vec3*)0x8c14b0d0 = p            die belegte "letzte bekannte Heldenposition" (todo (726))
+*(vec3*)0x8c235588 = p            12 Byte vor dem belegten globalen Alarmlevel 0x8c235594
+je Gegner (0x8c14b0bc + i*0x4d3c, Anzahl 0x8c14b0cc):
+    FUN_8c05ddcc(e, 4)            -> e[0x114] |= 4
+    *(vec3*)(e + 0x4bb0) = p      das Zielfeld, das Alerted / Investigate_Enemy_Down lesen
+```
+
+Damit ist die Kette vom Scheinwerfer bis zum Gegnerverhalten geschlossen: sehen → Position (+80 in Y)
+an das globale Merkfeld, an den Alarmblock und in **jeden** Gegner → Alarmflag setzen → Event `0x1e`.
+Die Gegner laufen danach über `GetToLastSeenHeroPosition` / `Alerted` genau dorthin.
+
+`enemy+0x114` war bereits als „`Alert_others`/alarm-trigger flags, gesetzt über `FUN_8c05ddcc`"
+dokumentiert (todo Zeile 282) — vor dem Schreiben geprüft, also ist der Setzer nicht neu. Neu sind die
+**80,0f-Anhebung**, die **drei** Ziele und der Zwilling.
+
+### Der Zwilling: `API[616]`, Befehl für Befehl gleich — bis auf einen Wert
+
+| | `API[616]` / `FUN_8c02af7c` | `FUN_8c05da66` |
+|---|---|---|
+| Quelle | `0x8c2e1a64` | dieselbe |
+| Y-Anhebung | **80,0f** (`@0x8c02afc4`) | **80,0f** (`@0x8c05daac`) |
+| Ziel 1 | `0x8c14b0d0` | dasselbe |
+| Ziel 2 | `0x8c235588` | dasselbe |
+| Schleife | `0x8c14b0bc + i*0x4d3c`, Anzahl `0x8c14b0cc` | dieselbe |
+| je Gegner | `e + 0x4bb0 = p` | dasselbe |
+| **Flagwert** | `FUN_8c05ddcc(e, **2**)` | `FUN_8c05ddcc(e, **4**)` |
+
+Es gibt also **zwei Alarmgeschmacksrichtungen**, unterschieden durch genau ein Bit: das Skript-API setzt
+Wert 2, der Scheinwerfer (und `FUN_8c0705a0` aus dem Weltschritt) setzt Wert 4.
+
+> **Merksatz: „Bit 2" ist zweideutig, und bei Zwillingen, die sich genau darin unterscheiden, wird die
+> Zweideutigkeit teuer.** `api_616`s Notiz sagte „sets bit 2" und meinte den **Wert** 2, also Bitindex 1.
+> Beim Nachlesen war das genau die Stelle, an der ich fast den Zwilling für dieselbe Funktion gehalten
+> hätte. Immer den Wert schreiben (`|= 4`), nie die Ordnungszahl.
+
+### Geändert
+
+`src/asb_api.c`: `api_616` von `broadcast_alert_flag_all_enemies (tentative)` auf
+`broadcast_player_position_to_all_enemies(flag 2)` umbenannt, mit der vollen Rechnung und dem Zwilling
+im Kommentar. Kein Verhalten geändert (die API nimmt keinen Operanden), Bau geprüft. `todo.md`.
+
+### Offen
+
+* Was Wert 2 gegenüber Wert 4 im Gegnerverhalten unterscheidet — die Leser von `enemy+0x114` sind nicht
+  aufgezählt.
+* `FUN_8c0705a0`s Bedingung (`local_80+0x48`/`+0x50`/`+0x54`), der zweite nicht-skriptgesteuerte Auslöser.
+* Weiterhin `FUN_8c0e4584` (520 Zeilen) und `entity+0x64` aus (215).

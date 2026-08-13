@@ -16225,14 +16225,32 @@ static void api_615(asb_script_t *s)   /* [615] recalc_resource_caps (tentative,
             g_res[i].amount = g_res[i].cap;
 }
 
-static void api_616(asb_script_t *s)   /* [616] FUN_8c02af7c  broadcast_alert_flag_all_enemies (tentative) */
+static void api_616(asb_script_t *s)   /* [616] FUN_8c02af7c  broadcast_player_position_to_all_enemies(flag 2) */
 {
     /* DC: takes no VM operand — iterates the entire confirmed enemy
      * table and sets bit 2 in every enemy's state-flags field
      * level-wide, reading as a genuine global alert/alarm broadcast
      * ("raise the alarm on all enemies"). Ground-truthed via
      * FUN_8c02af7c. No enemy table exists on this port, so correct
-     * empty shape already. */
+     * empty shape already.
+     *
+     * SHARPENED 2026-08-14 (todo.md (216)) -- it broadcasts a POSITION, not
+     * just a flag, and it has a byte-identical twin that differs in exactly
+     * one value. Read from the opcodes, FUN_8c02af7c does:
+     *     p = *(vec3*)0x8c2e1a64 (the player position); p.y += 80.0f
+     *     *(vec3*)0x8c14b0d0 = p     the confirmed "hero's last known position"
+     *     *(vec3*)0x8c235588 = p     12 bytes before the confirmed global alert
+     *                                level at 0x8c235594
+     *     for every enemy (0x8c14b0bc + i*0x4d3c, count 0x8c14b0cc):
+     *         FUN_8c05ddcc(e, 2)     -> e[0x114] |= 2   (the Alert_others flags)
+     *         *(vec3*)(e + 0x4bb0) = p   the cached-target field Alerted /
+     *                                    Investigate_Enemy_Down already read
+     * FUN_8c05da66 is the same routine instruction for instruction -- same
+     * source, same 80.0f, same two globals, same loop, same +0x4bb0 -- except
+     * it ORs **4**. It is what the searchlight (API[553], todo.md (215)) and
+     * FUN_8c0705a0 call. So there are two alert flavours distinguished by one
+     * bit, and the note above saying "sets bit 2" means the VALUE 2, i.e. bit
+     * index 1. With twins that differ in precisely that, write the value. */
     (void)s;
 }
 

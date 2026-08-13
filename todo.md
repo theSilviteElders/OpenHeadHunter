@@ -17617,3 +17617,104 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 * `vtable[+8]` ist nicht belegt — nur die Slots 0, 4 und 0xc haben hier einen Weiterleiter.
 * Wer `_DAT_8c30fa1c` füllt, also welche Implementierung zur Laufzeit wirklich hängt. Die Rümpfe
   hinter den Trampolinen sind die naheliegenden Kandidaten, nachgewiesen ist es nicht.
+
+## 2026-08-13 (203) — `_DAT_8c30fa1c`: ein Schreiber, ein Aufrufer, und der Allokator heißt `syMalloc`
+
+Offene Frage aus (202). `tools/find_writers.py` liefert **zwei** Speicherbefehle, und beide liegen in
+derselben Funktion — es sind die zwei Zweige einer Verzweigung, keine zwei Schreiber:
+
+```
+0x8c1236e4  mov.l 0x8c1237d8,r5     ; r5 = &_DAT_8c30fa1c
+0x8c1236e6  tst r4,r4
+0x8c1236e8  bf/s 0x8c1236f2
+0x8c1236ea    mov.l @r5,r6          ; Verzögerungsschlitz: alter Wert -> Rückgabe
+0x8c1236ec  mov.l 0x8c1237dc,r2     ; r2 = 0x8c145060, die Vorgabetabelle
+0x8c1236ee  bra 0x8c1236f4
+0x8c1236f0    mov.l r2,@r5          ; Zweig A: Vorgabe
+0x8c1236f2  mov.l r4,@r5            ; Zweig B: das Argument
+0x8c1236f4  rts
+0x8c1236f6    mov r6,r0
+```
+
+Also `void **set_alloc_table(void **t) { old = table; table = t ? t : &default; return old; }` —
+ein Einhängepunkt mit Vorgabe.
+
+### Der einzige Aufrufer übergibt `0`
+
+`FUN_8c1236e4`s einziger Aufrufer im Korpus ist `r10.libshinobi.a._syMallocInit` — eine Funktion, die
+**Ghidras eigener SDK-Abgleich benannt hat**, und der Aufruf lautet `FUN_8c1236e4(0)`. **Die Vorgabe ist
+also immer das, was hängt.** Der Einhängepunkt existiert, das Spiel benutzt ihn nicht.
+
+### Die Vorgabetabelle bestätigt alle vier Rümpfe aus (202) — und korrigiert einen Punkt
+
+```
+0x8c145060  +00  0x8c123780   malloc
+            +04  0x8c12384c   free
+            +08  0x8c123a94   calloc     <- mul.l r4,r14 : nmemb * size
+            +0c  0x8c123920   realloc
+```
+
+Vier unabhängig aus den Opcodes gelesene Rümpfe, vier Tabelleneinträge, gleiche Reihenfolge. **Aber
+(202) sagte „`vtable[+8]` ist nicht belegt" — das war falsch.** Belegt ist er sehr wohl; ich hatte nur
+die Trampoline in einem zu engen Fenster gesucht, und das für Slot `+8` steht bei `0x8c123a8a`, hinter
+meinem Abbruch.
+
+> **Merksatz: „nicht belegt" ist eine Aussage über den durchsuchten Bereich.** Die Tabelle selbst hätte
+> die Frage in vier Wörtern beantwortet — ich habe stattdessen nach ihren Benutzern gesucht. Wenn eine
+> Datenstruktur da ist, ist sie die billigere Quelle als der Code, der sie liest.
+
+### Und direkt hinter der Tabelle steht der Name
+
+```
+0x8c145070  "\nsyMalloc Ver 2.01 Build:Apr 27 2000 11:36:06\n"
+```
+
+Der Allokator ist Segas **libshinobi `syMalloc`**, Version 2.01. **Korrektur an (202)**: dort hatte ich
+das Band über den Nachbarn `r11.libaudio64.a._acCkset_imask` als libaudio64 eingeordnet. Das Band ist
+gemischt — `acCkset_imask` ist ein Nachbar, nicht der Eigentümer. Die Funktionen heißen damit:
+
+| | |
+|---|---|
+| `0x8c123780` / Stub `FUN_8c12376c` | `syMalloc` |
+| `0x8c12384c` / Stub `FUN_8c123838` | `syFree` |
+| `0x8c123a94` / Stub `0x8c123a8a` | `syCalloc` |
+| `0x8c123920` / Stub `FUN_8c12390c` | `syRealloc` |
+| `0x8c1236fc` | die Freispeicherabfrage aus (202), nicht indirekt |
+| `FUN_8c1236e4` | der Tabellen-Einhängepunkt |
+| `r10..._syMallocInit` @ `0x8c12369c` | die Initialisierung |
+
+### `syMallocInit` ist das K&R-Initialisierungsidiom, wörtlich
+
+```c
+void syMallocInit(int base, uint size) {
+    arena      = (base + 0x1f) & ~0x1f;        /* 0x8c30fa44 */
+    arena_size = size & ~0x1f;                 /* 0x8c30fa48 */
+    freep      = &base_hdr;                    /* 0x8c30fa40 -> 0x8c30fa20 */
+    base_hdr.next = &base_hdr;                 /* Ring der Länge 1 */
+    base_hdr.size = 0;                         /* also „leer" */
+    ...
+    set_alloc_table(0);                        /* Vorgabe einhängen */
+    arena->size = size >> 5;                   /* Größe in 32-Byte-Einheiten */
+    table->free(arena + 0x20);                 /* die ganze Arena freigeben */
+}
+```
+
+Das ist `base.s.ptr = freep = &base; base.s.size = 0;` aus K&R §8.7, gefolgt davon, die Arena einmal
+durch `free` zu schicken, damit sie ein einziger großer Block wird. Damit ist die Lesart aus (202)
+nicht mehr nur aus den Opcodes erschlossen, sondern von einer **benannten** SDK-Funktion bestätigt —
+einschließlich der 32-Byte-Einheit (`size >> 5`) und des 32-Byte-Kopfes (`arena + 0x20`).
+
+Neu benannte Globale: `0x8c30fa20`/`0x8c30fa24` = der `base`-Wächterkopf `{next, size}`,
+`0x8c30fa40` = `freep`, `0x8c30fa44` = Arenaanfang, `0x8c30fa48` = Arenagröße, `0x8c30fa4c` = eine
+Kopie des Arenaanfangs.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* Was `DAT_8c2e34ec` als globale Pseudo-Zelle im Spiel tut (aus (196)).
+* Wer `syMallocInit` mit welcher Arena aufruft — damit wäre auch die Frage aus (202) beantwortet, ob
+  der Pool im Haupt- oder im Klangspeicher liegt. Nicht gesucht.
+* Wofür `0x8c30fa4c` (die Kopie des Arenaanfangs) da ist.

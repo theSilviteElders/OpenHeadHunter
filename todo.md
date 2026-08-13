@@ -18846,3 +18846,90 @@ im Kommentar. Kein Verhalten geändert (die API nimmt keinen Operanden), Bau gep
   aufgezählt.
 * `FUN_8c0705a0`s Bedingung (`local_80+0x48`/`+0x50`/`+0x54`), der zweite nicht-skriptgesteuerte Auslöser.
 * Weiterhin `FUN_8c0e4584` (520 Zeilen) und `entity+0x64` aus (215).
+
+## 2026-08-14 (217) — Zwei Fehler in `find_writers.py`, gefunden beim Benutzen; die Ausgangsfrage bleibt offen
+
+Ausgangsfrage aus (216): was unterscheidet Flagwert 2 von Wert 4 in `enemy+0x114`. **Nicht beantwortet**,
+und der Weg dorthin hat zwei Werkzeugfehler aufgedeckt, von denen einer seit Monaten sichtbar war.
+
+### Die Ausgangsfrage, und warum sie so nicht geht
+
+Ein Bittest auf `enemy+0x114` kommt im dekompilierten Korpus **nicht vor**: `grep` über alle
+`+ 0x114) & …` findet genau einen Treffer, und der ist ein Löschen (`& 0xfffeffff`). Ein blanker
+Offset-`grep` ist hier ohnehin wertlos — `+0x114` trifft 36 Dateien über lauter unverwandte Strukturen,
+dieselbe Falle wie damals bei `+0x1ac`. Die Leser sind also entweder in Funktionen, die Ghidra nicht
+hat, oder sie vergleichen das ganze Wort. **Bleibt offen.**
+
+### Was unterwegs herauskam
+
+`--find-calls 0x8c05ddcc` über die 30 Aufrufstellen des Flagsetzers gibt die **Wertevorrat** von
+`enemy+0x114`: `2`, `4`, `8`, `0x20`, `0x40`, `0x10000`, `0x400000`, `0x1000000`, `0x2000000`,
+`0x4000000`, `0x8000000`, `0x10000000`, `0x20000000` — ein breites 32-Bit-Zustandswort, überwiegend
+hohe Bits.
+
+Und der Verteilungsidiom aus (216) ist **keine Zwillingspaarung, sondern eine Familie**: zwei weitere
+Stellen (`0x8c06e98a`, `0x8c06ec52`) zeigen `r5=4` zusammen mit `r1=0x42a00000` (= 80,0f) und
+`r2=0x8c235588` — dieselbe Routine noch zweimal.
+
+### Fehler 1: `find_writers.py` sah keine Blockkopie (Gestalt 6)
+
+Jede Vec3 und jede Matrix in diesem Spiel wird über `FUN_8c123e20`/`FUN_8c123e14` geschrieben, mit dem
+**Ziel in `r1`** — eine ABI ohne Argumentregister, und Gestalt 3 prüft nur `r4`–`r7`. Ergebnis: die zwei
+Globalen, die ich in (216) von Hand als beschrieben belegt hatte, kamen als **„0 stores"** zurück.
+
+Das ist dieselbe Klasse wie die `fmov`-Lücke aus (205) und trifft **noch mehr**: so schreibt diese
+Codebasis alles, was vektorförmig ist.
+
+### Fehler 2, der eigentliche: `jsr @Rn` löschte sein eigenes Ziel
+
+Gestalt 6 wollte trotzdem nicht feuern. Grund:
+
+```python
+if hi == 0x4000:      # shifts, rotates, sts, cmp/pz -- all write Rn
+    return n
+```
+
+`jsr @Rn` ist `0x4n0B`, also `hi == 0x4000`. Der Registerkiller läuft **am Anfang** der Schleife — er
+löschte damit genau das Register, aus dem zwei Zeilen später das Aufrufziel gelesen wird. **`callee` war
+an jeder `jsr`-Stelle immer `None`**, seit es das Werkzeug gibt.
+
+Und das Symptom stand die ganze Zeit in seiner eigenen Ausgabe:
+
+```
+8c01d134  ->  ??? in r5   (8c14b0d0)
+8c01d2f2  ->  ??? in r5   (8c14b0d0)
+...
+```
+
+27 von 28 Aufrufstellen mit `???` in einer Spalte, deren einzige Aufgabe es ist, den Aufgerufenen zu
+nennen — und ich habe sie mehrfach gelesen und als Grenze der Methode verbucht.
+
+> **Merksatz: ein Werkzeug, das „???" ausgibt, meldet einen Fehler — nur nicht als Fehler.** Ein Feld,
+> das systematisch leer bleibt, ist kein Rauschen. Die Gegenprobe ist, die eigene Ausgabe **zu zählen**:
+> „wie oft ist diese Spalte leer, und ist das plausibel?" Bei 27 von 28 ist es das nicht.
+
+Behoben durch eine Ausnahmeliste `NO_WRITE_4XXX` = `jsr`/`jmp`/`bsrf`/`braf`/`tas.b` — die fünf
+`0x4nXX`-Formen, die `Rn` nicht schreiben. Danach:
+
+```
+0x8c235588  8 Schreiber   (vorher 0)      ??? in der Argumentspalte: 0 (vorher 27 von 28)
+0x8c14b0d0  7 Schreiber   (vorher 0)
+```
+
+Nebenbei ein dritter, kleinerer Punkt: der Übersetzer lädt die Blockkopie-Adresse **einmal** nach `r3`
+und benutzt sie für eine ganze Reihe Kopien, also darf das Registerlöschen nach dem Aufruf `r3` nicht
+mitnehmen. Das ist keine Vermutung — `FUN_8c123e20`s Clobberliste ist aus (194) exakt bekannt (`r0`,
+`r1`, `r2`), und nur deshalb ist die Ausnahme zulässig.
+
+### Geändert
+
+`tools/find_writers.py`: Gestalt 6 (Blockkopie mit Ziel in `r1`), `NO_WRITE_4XXX`, die
+Blockkopie-Ausnahme beim Registerlöschen, zwei neue Selbsttestfälle (`0x8c235588`, `0x8c14b0d0`).
+Selbsttest 6/6. `todo.md`. Kein Spielcode berührt.
+
+### Offen
+
+* Die Ausgangsfrage: Wert 2 gegen Wert 4 in `enemy+0x114`.
+* Die 13 Funktionen, die `0x8c235588` anfassen, sind nicht in Schreiber und Leser getrennt — jetzt
+  aber mit einem Werkzeug, das es könnte.
+* `FUN_8c0e4584` und `entity+0x64` aus (215).

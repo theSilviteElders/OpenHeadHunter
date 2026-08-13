@@ -18537,3 +18537,85 @@ rechnen und das Ergebnis nie zu lesen wäre merkwürdig.
 ### Geändert
 
 Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+## 2026-08-13 (213) — RETRAKTION an (212): der abklingende Wert hat einen Leser, und das Leuchten ist eine projizierte Lightmap
+
+(212) schloss mit „ein echtes Loch": `+0x1c` habe einen Erzeuger, einen Integrierer und keinen
+gefundenen Leser, entweder liest ihn jemand über einen Basiszeiger „oder das Abklingen ist Bauschutt".
+Die erste Möglichkeit war die richtige, und der Leser stand eine Aufrufstelle weiter.
+
+### Wo ich nicht hingesehen habe
+
+`FUN_8c095ba8` übergibt `slot+0x08` — die Leuchtposition — als **viertes Argument** an
+`FUN_8c010e1e`. Damit entkommt ein Zeiger auf den Datensatz, und alle Felder ab `+0x08` sind im
+Aufgerufenen über kleine Verschiebungen erreichbar: `r13+12` ist `slot+0x14`, `r13+16` ist `slot+0x18`,
+`r13+20` ist `slot+0x1c`. Genau diese drei liest `FUN_8c010e1e`.
+
+Die Aufrufstelle stand seit (209) in meinen eigenen Notizen (`FUN_8c010e1e(param_2, *(param_3+0x24),
+*(param_3+0x38), iVar12*0x2c + -0x73db7c4c, …)` — das vierte Argument *ist* `slot+0x08`).
+
+> **Merksatz: die Leserfrage muss dem Zeiger folgen.** Ein Literalscan über Feldadressen beantwortet
+> sie nur für Verbraucher, die die Adresse selbst bilden. Sobald ein Zeiger auf den Satz als Argument
+> entkommt, verschiebt sich die Frage in den Aufgerufenen. `find_writers.py` führt genau diese Gestalt
+> („through a pointer argument") seit Monaten in seiner eigenen Aufzählung — **für Schreiber**. Ich habe
+> sie auf Leser nicht angewandt und daraus fast „Bauschutt" geschlossen.
+
+### Die Rechnung, aus den Opcodes
+
+`FUN_8c010e1e(?, ?, beschreibung /*r6*/, slot+0x08 /*r7 -> r13*/)`:
+
+```
+fv12 = (slot+0x08, +0x0c, +0x10, 1.0)      Leuchtposition als PUNKT (w = 1)
+r9, r10 = zwei Zeiger aus der Beschreibung bei r6
+fv0  = vier Floats ab r9                    eine EBENE der Fläche
+fipr fv12,fv0 -> fr3 = n·P + D              vorzeichenbehafteter Abstand des Leuchtens zur Fläche
+
+wenn fr3 > 0:   Grenze = -200.0f  (Literal @0x8c010f6c)   sonst raus ; t = fr3 / -200
+sonst:          Grenze = slot+0x14 (900f, der Radius)     sonst raus ; t = fr3 / Radius
+
+a  = slot+0x1c                              die abklingende Intensität (255 -> 0)
+a  = a - a*t                                linear über die Entfernung abgeschwächt
+*(u8*)(DAT_8c151434 + 3) = (int)a           <- das ALPHA-Byte
+
+frchg                                       zweite FP-Bank
+fv8  = (r10[0..2], 0)  ; fv12 = (r10[12..14], 0)
+fipr fv0,fv8 ; fipr fv0,fv12                zwei Projektionen
+*= slot+0x18  (0.00075f)                    -> Texturkoordinaten der Lightmap
+```
+
+### `DAT_8c151434 + 3` ist das Alpha — und das schließt einen Kreis
+
+`0x8c010f64` enthält `0x8c151434`, und **genau dieses Wort setzt `FUN_8c095ba8` auf `0x80ffffff`
+bzw. `0x8000ff00`** (weiß bzw. grün, je nach `DAT_8c147b54`). `+3` ist bei Little-Endian das oberste
+Byte eines `u32`, also **A in ARGB**. Aufgeteilt heißt das:
+
+* `FUN_8c095ba8` setzt die **Farbe** (RGB) und wählt die Plätze aus, deren Kugel das Objekt erreicht,
+* `FUN_8c010e1e` schreibt je Auswertung das **Alpha** aus Intensität × Abstandsabschwächung.
+
+Das `0x80` in beiden Konstanten ist damit nur eine Vorbesetzung, kein fester Wert.
+
+### Alle drei offenen Felder aus (209)/(212) sind damit belegt
+
+| Feld | Wert im Korpus | Bedeutung, mit Leser |
+|---|---|---|
+| `+0x14` | 900f | Radius: Vorauswahl in `FUN_8c095ba8`, Abschwächungsnenner in `FUN_8c010e1e` |
+| `+0x18` | 0.00075f | Maßstab der projizierten Lightmap-Texturkoordinaten (1/0,00075 ≈ 1333) |
+| `+0x1c` | 255f | Intensität → Alphabyte, über die Entfernung abgeschwächt |
+
+Und `-200.0f` ist ein **festes Rückseitengefälle**: ein Leuchten hinter der Fläche trägt noch bei, über
+200 Einheiten abgeschwächt, darüber hinaus nicht. Ein eigener Zweig, keine Abkürzung.
+
+Damit ist das System vollständig und nichts daran Bauschutt: eine **projizierte, abstandsabgeschwächte
+dynamische Lightmap** mit Alpha aus der abklingenden Intensität. `FUN_8c010e1e` hat genau einen
+Aufrufer, gehört also ausschließlich dazu.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* `FUN_8c010e1e`s erste beiden Argumente und die Beschreibung bei `r6` (`u16` + zwei Zeiger) sind nicht
+  aufgelöst; `skipped=3` bei `--signature`, also ist auch dort Vorsicht angebracht.
+* Warum `FUN_8c0e4ac6` je Gegner ein Leuchten mit Dauer 3 anmeldet — ein Mündungsfeuer wäre die
+  naheliegende Lesart, belegt ist sie nicht.

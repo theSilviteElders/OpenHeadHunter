@@ -19328,3 +19328,67 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 * Welche Funktionen zu `−36,206 / 6942,33 / −270371,69 / 2027025` gehören.
 * Die eigentliche Regelung in `FUN_8c0e4584` (aus (221)).
 * Die Unterstruktur bei `+0x70` (aus (220)); Wert 2 gegen Wert 4 in `enemy+0x114` (aus (216)).
+
+## 2026-08-14 (224) — `enemy+0x114` ist ein Postfach, kein Zustandswort; das Nullergebnis aus (217) war die Antwort
+
+Die Frage aus (216)/(217) — was unterscheidet Flagwert 2 von Wert 4 — ist falsch gestellt gewesen.
+
+### Der Mechanismus
+
+`FUN_8c05813a`, je Bild und je Gegner (`0x8c05819e`–`0x8c0581dc`):
+
+```
+enemy[0x110] &= ~enemy[0x118]           ; Unterdrückungsmaske je Gegner
+wenn enemy[0x114] != 0:
+    FUN_8c05dd9c(enemy, enemy[0x114])   ; und das ist: enemy[0x110] |= enemy[0x114]
+enemy[0x114] = 0                        ; Postfach geleert
+enemy[0x110] |= 1
+```
+
+Die drei benachbarten Wörter sind **ein** Mechanismus, kein Trio verwandter Flagwörter:
+
+| | |
+|---|---|
+| `+0x114` | **Postfach**: hier oderen die Erzeuger (`FUN_8c05ddcc`, 30 Aufrufstellen) ihre Nachricht hinein |
+| `+0x110` | die **lebenden** Flags: bekommt das Postfach je Bild ungeteilt dazu |
+| `+0x118` | **Unterdrückungsmaske**, je Bild von `+0x110` abgezogen — genau das Feld, das `API[184]` setzt |
+
+### Warum (217) nichts fand — und warum das die Antwort war
+
+(217) suchte Bittests auf `+0x114` und fand im ganzen Korpus **einen** Treffer, ein Löschen. Ich habe
+das als Lücke der Methode verbucht („die Leser sind wohl in Funktionen, die Ghidra nicht hat"). Es war
+keine Lücke: **auf `+0x114` wird wirklich nie bitweise geprüft, weil es kein Flagwort ist.** Geprüft
+wird `+0x110`.
+
+> **Merksatz: ein Nullergebnis kann die Antwort sein, nicht die Lücke.** „Kein Bittest auf diesem Feld"
+> heißt bei einem vermeintlichen Flagwort nicht „nicht gefunden", sondern „es ist keins". Die Gegenprobe
+> ist billig und hätte in (217) danebengestanden: **dieselbe Frage am Nachbarfeld stellen.** `+0x110`
+> hat den Bittest, `+0x114` nicht — und genau dieser Unterschied *ist* der Befund.
+
+### Und ein Leser für Wert 2
+
+`FUN_8c0582f4` (eine der 62 Funktionen, die die Gegnertabelle indizieren):
+
+```c
+if (((enemy[0x110] & 2) != 0) && (enemy[0xd] != 0x16) && (enemy[0x4cf0] == 0))
+    FUN_8c0de4aa(enemy, 0);
+```
+
+Damit hat die `API[616]`-Geschmacksrichtung (Wert 2, (216)) einen belegten Verbraucher. Wert 4 — die
+Scheinwerfer-Richtung — hat noch keinen; die Suche muss jetzt aber auf `+0x110` gehen, nicht auf `+0x114`.
+
+### Ein Fehlalarm unterwegs
+
+`FUN_8c0571f4` kam durch den Filter „Funktion indiziert die Gegnertabelle **und** benutzt das
+`mov.w 0x114`-Idiom". Sein `0x114` ist aber ein **Stapelversatz** (`@(r0,r15)`), kein Gegnerfeld. Der
+Filter reicht nicht — man muss das **Basisregister** ansehen, nicht nur den Versatz.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* Ein Verbraucher für Wert 4 in `+0x110`.
+* Was `FUN_8c0de4aa(enemy, 0)` tut.
+* Aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.

@@ -16967,3 +16967,156 @@ korrigiert in `AGENTS.md`.
   jetzt mit benanntem Widerspruch statt mit einer Antwort, die es nicht ist.
 * Was `DAT_8c2e34ec` als globale Pseudo-Zelle im Spiel tut — wer sie liest, ist nicht gesucht.
 * `FUN_8c097ffc`s ~600 Zeilen (Kette A).
+
+## 2026-08-13 (197) — Wer die Zellliste füllt und leert; und eine Retraktion des „Widerspruchs" aus (196)
+
+(196) schloss mit einem offenen Punkt: *„Wer Objekte in `cell+0x14` ein- und aushängt. `todo.md` (1038)
+nennt „the confirmed per-frame `FUN_8c1156cc` insertion pass", aber (1079) belegt `FUN_8c1156cc` als
+**Kugel-gegen-Baum-Abfrage** — die beiden Einträge widersprechen sich."* Das ist jetzt geklärt, und
+zwar zuerst gegen mich selbst.
+
+### RETRAKTION: es gab keinen Widerspruch
+
+Die Zeile, die ich als „(1079)" zitierte, ist die **ältere** der beiden. Das Journal hatte sich längst
+selbst korrigiert, in zwei Stufen, und ich habe die erste Stufe gegen die dritte gehalten:
+
+| Zeile | Aussage über `FUN_8c1156cc` | Status |
+|---|---|---|
+| 1035 | „confirmed as a real SPHERE-vs-tree query" | **überholt** |
+| 1036 | „NOT a query at all — the dynamic-object BSP-leaf REGISTRATION primitive" | Selbstkorrektur von 1035 |
+| 1039 | bestätigt 1036 und benennt `FUN_8c116018` als die echte Kugelabfrage | steht |
+
+> **Merksatz: ein Journal ist keine Menge gleichwertiger Aussagen, sondern eine Folge.** Ich habe in
+> `todo.md` nach dem Funktionsnamen gegriffen, zwei Treffer bekommen und sie als gleichrangig gelesen.
+> Die Gegenprobe kostet nichts: bei zwei widersprüchlichen Treffern in derselben Datei ist die
+> **Zeilennummer** die erste Information — die spätere Zeile ist die spätere Aussage. Genau die Sorte
+> Fehler, die (195)/(196) mir schon einmal in der anderen Richtung vorgeführt haben.
+
+Nachgeprüft habe ich das diesmal nicht am Journal, sondern am Dekompilat: `FUN_8c1156cc` ist `void`,
+gibt nichts zurück, und sein Blattzweig ist reines Ganzzahlcode ohne FPU-Rauschen — er hängt ein.
+
+### Die Lebensdauer von `cell+0x14`, vollständig
+
+```
+FUN_8c04d830 (Weltschritt je Bild)
+  └─ FUN_8c0f1cc8
+       ├─ FUN_8c115870()                     /* Wisch */
+       └─ über die Objektregistrierung _DAT_8c270df8 / _DAT_8c270dfc:
+            Typ 3, sichtbar (obj[3] != 0):
+               FUN_8c1157e4(obj, obj+8, Radius in fr4)
+                 ├─ p = (m[0x0c], m[0x1c] + 10.0f, m[0x2c])
+                 ├─ obj[0x1ac] = FUN_8c012024(p)
+                 └─ FUN_8c1156cc(Wurzel, obj, p.x, p.y, p.z, r)
+            Typ 4 mit obj[0x18] == 1:
+               FUN_8c1156cc(Wurzel, obj, obj[0x04], obj[0x08], obj[0x0c], obj[0x10])
+```
+
+Aus den Opcodes `0x8c1157e4`–`0x8c115842`: `fmov fr4,@r15` sichert ein **eingehendes Float-Argument**,
+das später als `fmov @r15,fr7` unmittelbar vor dem `bsr 0x8c1156cc` wieder geladen wird — der Radius.
+`DAT_8c115848` ist byteweise `00 00 20 41` = **10.0f**. Die Signatur ist damit
+`FUN_8c1156cc(node, object, x, y, z, r)`, Ganzzahlargumente in `r4`/`r5`, vier Floats in `fr4`–`fr7`;
+Ghidras `(param_1..param_4)` verschiebt das um zwei Phantom-`double`s.
+
+Der Blattzweig:
+
+```
+cell = *(u32*)(node + 0x14)
+slot = 0x8c2e945c + _DAT_8c2e9458 * 8       /* Stapelallokator, 8-Byte-{object,next} */
+_DAT_8c2e9458++
+if (*(u16*)(cell + 0x06) == 0) { *(u16*)(cell + 0x06) = 1; *DAT_8c152518++ = cell; }
+slot[0] = object ; slot[1] = *(u32*)(cell + 0x14) ; *(u32*)(cell + 0x14) = slot
+```
+
+**Ausgehängt wird nie einzeln.** `FUN_8c115870` setzt `_DAT_8c2e9458 = 0` (der ganze Satzpool ist in
+einem Schlag frei), läuft die Schmutzliste `&DAT_8c2e7518 .. DAT_8c152518` ab, nullt je Zelle `+0x14`
+und `+0x06`, und spult `DAT_8c152518` zurück. `FUN_8c115854` (aus `FUN_8c0954b4`) ist die einmalige
+Initialisierung derselben zwei Globalen; `FUN_8c04e448` ist ein aufruferloser Einzeiler um den Wisch.
+
+**Damit ist `cell+0x06` benannt** — in (195) noch als offenes Feld geführt. Es ist die Marke „steht
+schon auf der Schmutzliste dieses Bildes", ein `u16`, und es sitzt auf der **Zelle**, nicht auf dem
+Knoten. (1036) schrieb beides, Marke und Listenkopf, dem „leaf" zu, also dem Knoten.
+
+### Der Radius kommt aus `obj+4`, und `obj+4` ist der Kollisionsbeschreiber des Objekts
+
+Im Dekompilat von `FUN_8c0f1cc8` ist das Float-Argument unsichtbar. Aus den Opcodes bei `0x8c0f1cf8`:
+
+```
+mov.l @(8,r15),r1        ; r1 = obj
+mov.l @(4,r1),r2         ; r2 = *(u32*)(obj + 4)
+mov   #12,r0
+fmov  @(r0,r2),fr4       ; fr4 = *(float*)(sub + 0x0c)
+```
+
+Damit ist der Radius nicht konstant, sondern **je Objekt** — und die Struktur bei `obj+4` bekommt
+nebenbei drei belegte Felder, alle aus schon gelesenen Funktionen:
+
+```
+sub+0x0c  float   Hüllkugelradius   -- hier, und FUN_8c042304 Zeile 62/65 liest dasselbe Feld
+sub+0x30  uint16  muss != 0 sein, sonst nimmt FUN_8c1162e8 das Objekt gar nicht erst auf
+```
+
+Die vierte Zulassungsprüfung der Breitphase (`*(s16*)(*(int*)(obj+4) + 0x30) != 0`, in
+`docs/formats.md` schon notiert) greift also auf **denselben** Beschreiber wie der Radius und wie die
+Engphase. Ein Objekt ohne diesen Beschreiber ist für die Kollision unsichtbar.
+
+Fürs Portieren: `cell+0x14` ist **bildlokaler Kladdespeicher**. Der statische Inhalt der Zelle
+(`+0x02`/`+0x08`, `+0x18`/`+0x1c`) kommt aus der Datei und bleibt; die dynamische Liste nicht. Derselbe
+Durchlauf schreibt außerdem `obj+0x1ac`, das die Lichtsammlung (`FUN_8c0c7216`, (77)) liest — **eine**
+Zellsuche je Bild versorgt Beleuchtung *und* Kollision.
+
+### `node+0x14` gegen `cell+0x14`: (1038)s „unresolved tension" war ein Offsetzufall
+
+(1038) notierte als echtes Problem: `FUN_8c012024` gibt `node[0x14]` zurück, das anderswo als
+„Kopf der Kollisionsliste" geführt wird — ein Wert, der als `NULL` startet —, und `FUN_8c012060`
+dereferenziert ihn ohne Nullprüfung. Es sind zwei verschiedene Felder in zwei verschiedenen Strukturen:
+
+* `node+0x14` = **Zellzeiger**, von `FUN_8c0bc1ac` beim Laden bedingungslos auf
+  `DAT_8c152514 + idx*0x24` gesetzt, also nie null.
+* `cell+0x14` = **Listenkopf**.
+
+`FUN_8c1162e8` macht beide Sprünge sichtbar hintereinander: `cell = *(u32*)(node+0x14)`, dann
+`for (p = *(u32**)(cell+0x14); p; p = p[1])`. Kein Widerspruch, keine fehlende Prüfung.
+
+### Vier Baumläufer, zwei verschiedene Blatttests — und die Daten entscheiden
+
+Beim Nachlesen aller vier Läufer fiel eine Unstimmigkeit auf, die in `docs/formats.md` als eine
+einzige Regel stand:
+
+| Funktion | Rolle | Blatttest |
+|---|---|---|
+| `FUN_8c1162e8` | Segment | `childA == 0 \|\| childB == 0` |
+| `FUN_8c1156cc` | Kugel, einfügen | dasselbe |
+| `FUN_8c116018` | Kugel, abfragen | dasselbe |
+| `FUN_8c012024` | Einzelpunkt | `*(u32*)(node+0x10) == 0`, also **beide** |
+
+Die Tests unterscheiden sich genau bei Knoten mit **einem** Kind. Ob das je vorkommt, ist keine Frage
+an den Code, sondern an die Daten. `tools/bspt_leaf_census.py` (neu) über alle 91 `.ASW` mit
+`BSPT`-Sektion:
+
+```
+Knoten gesamt    : 18381
+  beide Kinder 0 : 9236
+  genau EIN Kind : 0
+  zwei Kinder    : 9145
+  Blätter − innere Knoten = 91  (= Zahl der Bäume)
+```
+
+Null Ausnahmen, und `Blätter == innere + 1` in **jedem einzelnen** Baum, alle Kindindizes im Bereich:
+die `BSPT`-Bäume sind **streng binär**. Beide Tests bilden das Original auf echten Daten also identisch
+ab; auseinanderhalten kann sie nur ein von Hand gebauter oder gefuzzter Baum.
+
+> **Merksatz: wo zwei Implementierungen desselben Prädikats sich unterscheiden, ist die Frage an die
+> Daten gerichtet, nicht an den Code.** Beide Lesarten sind „richtig" — die eine ist nur toleranter.
+> Welche man portiert, entscheidet erst ein Korpuszähler, und der kostete hier zwanzig Zeilen Python.
+
+### Geändert
+
+`docs/formats.md` (Blatttest-Nuance, `node+0x14`/`cell+0x14`, die Registrierungskette, `cell+0x06`),
+`tools/bspt_leaf_census.py` (neu). Kein Spielcode berührt.
+
+### Offen
+
+* Was `DAT_8c2e34ec` als globale Pseudo-Zelle im Spiel tut (aus (196)).
+* `FUN_8c097ffc`s ~600 Zeilen (Kette A).
+* `FUN_8c115854` schreibt außerdem `&DAT_8c01496c` und `&DAT_8c012a2c` in zwei Zeigerplätze bei
+  `0x8c0123e8`/`0x8c0123ec`. Beide Ziele sind Ghidra keine Funktionen — nicht verfolgt.

@@ -2894,6 +2894,49 @@ wrong, which is why the mistake survived: nothing misbehaved.
   `region+0x14` is the **collision broad phase**: `FUN_8c1162e8` walks the tree along the query segment, and at every leaf appends each listed object to the candidate array at `DAT_8c2e3518` (count `DAT_8c15251c`) if `obj[0] == 3 && obj[3] != 0 && *(s16*)(*(int*)(obj+4) + 0x30) != 0`, marking `obj[0x1e9] = 1` so an object spanning several cells is collected once (the flag is cleared again as `FUN_8c11658c`/`FUN_8c1166ac` pop the array). That candidate array is precisely the input to the dynamic phase described under "The two query dispatchers" above.
 
   **Levels without a `BSPT` tag get a degenerate substitute**, not a disabled system: `FUN_8c115eba` (called from `FUN_8c095274`, the gameplay-entry dispatcher) allocates one node with both children `0` and one cell whose `+0x02`/`+0x08` pair lists every `_DAT_8c2d3030` entity whose type byte is `0` — a single leaf covering the whole world. `FUN_8c115658` (from `FUN_8c0bc854`) is the corresponding reset.
+
+  **Nuance on the leaf test (2026-08-13, `todo.md` (197)).** Three of the four tree walkers — `FUN_8c1162e8` (segment), `FUN_8c1156cc` (sphere insert), `FUN_8c116018` (sphere query) — use `childA == 0 || childB == 0`. The fourth, `FUN_8c012024` (single-point descent), instead loops on `*(u32*)(node + 0x10) != 0`, i.e. it treats a node as a leaf only when **both** children are zero. The two tests differ exactly on nodes with one child, so they are equivalent only if the exporter never emits one. **Measured against the corpus, it never does**: `tools/bspt_leaf_census.py` over all 91 `.ASW` files with a `BSPT` section finds 18381 nodes, **0** with exactly one child, 9236 leaves against 9145 internal nodes — a difference of exactly 91, i.e. `leaves == internal + 1` in *every single tree*, and every child index `< node_count`. The `BSPT` trees are strictly binary. Port note: either test reproduces the original on real data; only hand-authored or fuzzed trees can tell them apart.
+
+  **`node+0x14` and `cell+0x14` are two different fields, and conflating them was a real open question.** `todo.md` (1038) flagged an "unresolved tension": `FUN_8c012024` returns `node[0x14]`, which was described elsewhere as "the leaf's collidable-list head" — a value that starts `NULL` — yet `FUN_8c012060` dereferences it with no null check. There is no tension. `node+0x14` is the **cell pointer** (`DAT_8c152514 + idx*0x24`, written unconditionally at load time by `FUN_8c0bc1ac`, therefore never null); `cell+0x14` is the **list head**. `FUN_8c1162e8` does both hops explicitly: `cell = *(u32*)(node + 0x14)` and then `for (p = *(u32**)(cell + 0x14); p; p = p[1])`. The offset collision is a coincidence of two unrelated structs.
+
+  **Who fills `cell+0x14`, and who empties it.** The whole list is rebuilt from scratch every frame; nothing is ever unlinked individually.
+
+  ```
+  FUN_8c04d830 (per-frame world update)
+    └─ FUN_8c0f1cc8
+         ├─ FUN_8c115870()                      /* wipe: see below */
+         └─ for each entry of the object registry _DAT_8c270df8 / _DAT_8c270dfc:
+              type 3 and visible (obj[3] != 0):
+                 FUN_8c1157e4(obj, obj+8, radius in fr4)
+                   ├─ p = (m[0x0c], m[0x1c] + 10.0f, m[0x2c])     /* eye height DAT_8c115848 = 10.0f */
+                   ├─ obj[0x1ac] = FUN_8c012024(p)                /* cache the containing cell */
+                   └─ FUN_8c1156cc(root, obj, p.x, p.y, p.z, r)
+              type 4 with obj[0x18] == 1:
+                 FUN_8c1156cc(root, obj, obj[0x04], obj[0x08], obj[0x0c], obj[0x10])
+  ```
+
+  The radius is invisible in the decompile (it is a float argument) but explicit in the opcodes at `0x8c0f1cf8`: `mov.l @(4,r1),r2` / `fmov @(r0,r2),fr4` with `r0 = 12`, i.e. **`r = *(float*)(*(u32*)(obj + 4) + 0x0c)`** — per object, not a constant. That same descriptor at `obj+4` is what the broad phase's fourth admission test reads (`*(s16*)(sub + 0x30) != 0`) and what the narrow phase `FUN_8c042304` reads its own radius from (`sub + 0x0c`, its line 62). An object without this descriptor is invisible to collision entirely.
+
+  `FUN_8c1156cc(node, object, x, y, z, r)` — integer args `r4`/`r5`, four floats in `fr4`-`fr7` — is a `void` sphere descent that recurses into whichever child(ren) the sphere overlaps (`-d < r` on one side, `d < r` on the other) and, at a leaf, **prepends** onto the cell's list:
+
+  ```
+  cell = *(u32*)(node + 0x14)
+  slot = 0x8c2e945c + _DAT_8c2e9458 * 8      /* bump allocator, 8-byte {object, next} records */
+  _DAT_8c2e9458++
+  if (*(u16*)(cell + 0x06) == 0) {           /* not yet dirty this frame */
+      *(u16*)(cell + 0x06) = 1
+      *DAT_8c152518++ = cell                 /* dirty list, base &DAT_8c2e7518 */
+  }
+  slot[0] = object
+  slot[1] = *(u32*)(cell + 0x14)
+  *(u32*)(cell + 0x14) = slot
+  ```
+
+  This **names `cell+0x06`**, which `todo.md` (195) left open: it is the "already on this frame's dirty list" flag, not a traversal marker. It is a `u16`, and it lives on the cell, not on the node — `todo.md` (1036) attributed both it and the list head to "the leaf", i.e. to the node.
+
+  `FUN_8c115870` is the wipe, and it is a bulk operation: `_DAT_8c2e9458 = 0` (the whole record pool is reclaimed at once), then for every cell on the dirty list `&DAT_8c2e7518 .. DAT_8c152518` clear `cell+0x14` and `cell+0x06`, then rewind `DAT_8c152518` to the base. `FUN_8c115854` (from `FUN_8c0954b4`) is the one-time init of the same two globals. `FUN_8c04e448` is a caller-less one-line wrapper around the wipe.
+
+  Consequence for a port: `cell+0x14` is **frame-local scratch**, valid only between `FUN_8c0f1cc8`'s registration pass and the next frame's wipe. The cell's *static* contents (`+0x02`/`+0x08`, `+0x18`/`+0x1c`) come from the file and persist; the dynamic list does not. The same pass also writes `obj+0x1ac`, which the lighting gather (`FUN_8c0c7216`, `todo.md` (77)) reads — one per-frame cell lookup feeds both lighting and collision.
 - **`GBSP`** (`FUN_8c0bc3c0`+`FUN_8c0bc294`): a DFS-serialized BSP tree — `u16 node_count`, then depth-first: `u16` flag `0xFFFF`=internal node (3×`u32`+`u16 left`+`u16 right`), anything else=leaf (flag=polygon count, then that many `u16` refs into the `BSPG` polygon array), then a `u16 count2`+`count2×10`-byte tail (purpose undecoded). Byte-exact on `E1_ANGELA_INDOOR.ASW` (1700 nodes, lands exactly on `EOF_`).
 
 Implemented in `asw_loader.c`: `bspg_parse()`, `TAG_BSPT`/`TAG_GBSP` handlers, `render_bspg_geometry()`/`render_bspg_collision()`. Parsing and rendering are solved; collision *response* (character/world queries against the parsed tree) is a separate, later-solved system — see `AGENTS.md`'s BSP collision-query-engine writeup.

@@ -19392,3 +19392,62 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 * Ein Verbraucher für Wert 4 in `+0x110`.
 * Was `FUN_8c0de4aa(enemy, 0)` tut.
 * Aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.
+
+## 2026-08-14 (225) — Korrektur an (224)s Offen-Liste; und die Stufenkette 2 → 4 ist geschlossen
+
+### Erst die Korrektur
+
+(224) notierte als offen: *„Was `FUN_8c0de4aa(enemy, 0)` tut."* Das steht seit Juli im Journal.
+`grep -c FUN_8c0de4aa todo.md` → **5 Treffer**, darunter Zeile 779:
+
+> *„found the real, direct enemy-to-enemy alert mechanism … Identified via the AI subgoal vocabulary's
+> own string labels (`s_Alert_others_8c13f6b0`, subgoal type `0x13`) … loops **every other active
+> enemy**, and for each one within a distance threshold (`DAT_8c0de574`) **and matching the calling
+> enemy's own faction/team ID** (`enemy+0xc0`)"*
+
+Und `FUN_8c0582f4` — von dem aus ich dorthin kam — hat **zwölf** Erwähnungen als „master per-frame
+enemy-update loop". Ich habe die Frage aufgeschrieben, ohne zu suchen, und die Suche erst *nach* dem
+Lesen gemacht.
+
+> **Merksatz, zum dritten Mal in dieser Sitzung: bevor etwas als offen notiert wird, die Wörter des
+> Befundes in `todo.md` suchen — nicht nur die Adresse.** In (197) war es eine überholte Zeile, in (209)
+> `src/asb_api.c`, hier eine seit Juli belegte Funktion. Der Test kostet einen `grep -c` und gehört
+> **vor** die Offen-Liste, nicht danach.
+
+### Was übrig bleibt, und es ist die Antwort auf (216)
+
+Drei Dinge, die in Zeile 779 nicht stehen:
+
+**Der Radius ist 2000.** `DAT_8c0de574` = **4 000 000,0f** — und das ist `2000²`, denn verglichen wird
+gegen `FUN_8c01155a` (quadrierter Abstand). Zeile 779 nennt die Schwelle nur beim Namen. Der Wert
+bestätigt unabhängig die „Alarm-Broadcast Radius 2000" aus dem Decoy-Befund: **dieselbe Reichweite.**
+
+**Der Zweig.** `Alert_others` schickt nicht immer dieselbe Nachricht:
+
+```
+wenn o[0x4c8c] > 0:  FUN_8c05ddcc(o, 4)
+sonst:               FUN_8c05ddcc(o, 0x8000000)      ; _DAT_8c0de578 = 134217728
+```
+
+**Und damit die Stufenkette.** Zusammen mit (224):
+
+```
+API[616]            -> Postfach aller Gegner |= 2
+FUN_8c0582f4        prüft enemy[0x110] & 2  -> FUN_8c0de4aa   (Alert_others)
+FUN_8c0de4aa        -> Nachbarn, gleiche Fraktion (+0xc0), < 2000 Einheiten: Postfach |= 4
+Scheinwerfer        -> Postfach aller Gegner |= 4   (direkt, FUN_8c05da66)
+```
+
+**Wert 2 und Wert 4 sind keine zwei Sorten, sondern zwei Stufen derselben Kette**: 2 heißt „alarmiere
+und gib weiter", 4 heißt „alarmiert" — der Zustand, in dem die Weitergabe schon geschehen ist. Der
+Scheinwerfer setzt gleich 4, alarmiert also auf der propagierten Stufe und löst keine zweite Welle aus.
+Das beantwortet die Frage aus (216)/(217).
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* Was `enemy+0x4c8c` unterscheidet (Wert 4 gegen `0x8000000`).
+* Aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.

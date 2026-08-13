@@ -17997,3 +17997,103 @@ zuvor). Kein Spielcode berührt.
   (`fipr` fasst kein Ganzzahlregister an), für jeden künftigen Mnemonik-Filter aber nicht.
 * `FUN_8c01220e`, der Portalzuschnitt (aus (205)).
 * `FUN_8c095b08` (aus (204)).
+
+## 2026-08-13 (207) — `FUN_8c01220e` ist Sutherland–Hodgman; damit steht der Portal-Renderer ganz da
+
+Aus (205)/(206). Mit `fipr` im Disassemblat ist der Rest in einem Zug lesbar.
+
+### `FUN_8c01220e` — Zuschnitt gegen N+1 Ebenen, mit Kladden-Pingpong
+
+**Fünf Argumente, das fünfte in `r8`** — einem aufgerufenengesicherten Register, das keine C-Aufrufkonvention
+für Argumente benutzt. Die Aufrufstelle belegt es eigens (`mov.l 0x8c012408,r8` → `0x8c01282c`) und
+sichert ihr eigenes `r8` drumherum. Handgeschriebener oder handnachgebesserter Assembler.
+
+```c
+int FUN_8c01220e(int n_planes /*r4*/, const float *planes /*r5*/,
+                 int count /*r6*/, const float *poly /*r7*/, float *out /*r8*/);
+```
+
+```
+Kladde A = 0x8c01242c, Kladde B = 0x8c01262c
+zuschneiden(poly, count, -> A) gegen Ebene 0            ; r0 = neue Anzahl, 0 => sofort raus
+(n_planes - 1)-mal:  zuschneiden(A, r0, -> B) gegen die nächste Ebene ; A <-> B tauschen
+zuschneiden(A, r0, -> out) gegen die GETEILTE 5. Ebene bei 0x8c01241c
+```
+
+Also **Sutherland–Hodgman**, ein Puffer je Ebene, und dieselbe geteilte fünfte Ebene, die auch
+`FUN_8c0121d8` immer zusätzlich prüft (205).
+
+### `0x8c01227a` — der Schritt gegen eine Ebene, und wozu die vierte Spur da ist
+
+```
+r7 = quelle + (anzahl-1)*12          /* der LETZTE Punkt als Vorgänger, Umlaufschluss */
+fr9 = +0.01f, fr8 = -0.01f           /* Literal @0x8c012418 */
+je Punkt:
+    fv0  = (vorg.xyz, 1.0) ; fipr fv4,fv0  -> fr3  = n·vorg + D
+    fv12 = (akt.xyz,  1.0) ; fipr fv4,fv12 -> fr15 = n·akt  + D
+    Vorzeichen von fr3/fr15 gegen ±0.01 => behalten / verwerfen / schneiden
+Schnitt:
+    fldi0 fr15 ; fv12 = akt - vorg          /* w = 0 => eine RICHTUNG */
+    fipr fv4,fv12 -> fr15 = n·delta         /* D fällt weg, weil w = 0 */
+    t = -(n·vorg + D) / (n·delta)  ; P = vorg + delta·t
+am Ende: weniger als 3 Punkte übrig -> return 0
+```
+
+> **Die vierte `fipr`-Spur ist der ganze Trick.** Derselbe Befehl rechnet `n·P + D` für einen **Punkt**
+> (`w = 1`) und `n·dir` für eine **Richtung** (`w = 0`) — homogene Koordinaten, wie sie im Lehrbuch
+> stehen, hier als ein Opcode je Auswertung. Ohne (206) stand genau das als `.byte` da.
+
+Punkte sind hier **12 Byte** (`add #12`/`add #-12`), die Toleranz ist ein direktes ±0.01 auf den
+vorzeichenbehafteten Abstand (nicht das `d² < 0.01` der `.ACT`-Kette).
+
+### `FUN_8c012060` — der rekursive Portaldurchlauf, und die Zellfelder aus (196) bekommen ihren Leser
+
+```c
+zelle[0x00] = 1;                                  /* Besuchsmarke */
+FUN_8c012104(n_planes, planes, zelle);            /* Objekte dieser Zelle keulen (205) */
+für i in 0 .. *(u16*)(zelle+0x04):                /* Portalanzahl */
+    nachbar = DAT_8c152514 + neighbour_idx[i]*0x24;      /* Feld bei zelle+0x10 */
+    wenn nachbar[0x00] == 0:                              /* noch nicht besucht */
+        m = FUN_8c01220e(n, planes, portal[i].count, portal[i].pts, 0x8c01282c);
+        wenn m != 0:
+            alloca(m * 0x10);
+            FUN_8c012348(0x8c01282c, puffer);      /* Punkte -> m ENGERE Ebenen */
+            FUN_8c012060(m, puffer, nachbar);      /* rekursiv mit dem engeren Stumpf */
+zelle[0x00] = 0;
+```
+
+**Damit haben die Portalfelder der `BSPG`-Zelle aus (196) endlich einen Leser**: `+0x00` Besuchsmarke,
+`+0x04` Portalanzahl, `+0x0c` Portalpolygonfeld, `+0x10` Nachbarindexfeld — bis hierhin waren sie nur
+aus dem Schreiber (`FUN_8c0bbaa0`) benannt.
+
+Und (205)s Ebenen-gegen-Punkte-Frage ist damit vollends geklärt: **es sind beide, hintereinander.**
+Der Zuschnitt liefert **Punkte** zu 12 Byte, `FUN_8c012348` macht daraus **Ebenen** zu 16 Byte — je
+eine durch eine Polygonkante und das Auge. Der `alloca` reserviert deshalb 16 Byte je überlebendem
+Punkt, nicht 12.
+
+### Die Speicherkarte des Zuschnitts, vollständig
+
+Alles im Literalpoolbereich des Codeabschnitts, im Abbild genullt, zusammenhängend:
+
+```
+0x8c01241c    16 B   die geteilte fünfte Ebene            (205)
+0x8c01242c   512 B   Kladde A                             = 42 Punkte
+0x8c01262c   512 B   Kladde B
+0x8c01282c   512 B   Ergebnispuffer des Zuschnitts
+0x8c012a2c  8000 B   Sichtbarkeitsliste A (2000 Zeiger)   (204)
+0x8c01496c  8000 B   Sichtbarkeitsliste B (2000 Zeiger)   (204)
+0x8c0168ac          Ende
+```
+
+512 / 12 = **42 Punkte** ist damit die Obergrenze für ein Portalpolygon nach dem Zuschnitt.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* `FUN_8c012348` (Punkte + Auge → Ebenen) ist aus der Aufrufstelle erschlossen, nicht gelesen.
+* `FUN_8c095b08`, der zweite Aufruf in `FUN_8c0c3b20` (aus (204)).
+* Wo die Portalpolygone der Zelle herkommen — im `.ASW`-Ladeteil ist `zelle+0x0c` bisher nur als
+  „portal count/array" benannt, ohne Format.

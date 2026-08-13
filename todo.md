@@ -18713,3 +18713,77 @@ Kein Spielcode berührt.
 * Was `entity+0x64` ist — die Größe, aus der Radius und Maßstab entstehen.
 * Die 132 unplausiblen Funktionen brauchen für ihre Signatur eine Rahmenverfolgung, die auch
   `alloca`-artige Bewegungen aushält. Nicht gebaut.
+
+## 2026-08-14 (215) — `API[553]` ist `init_searchlight`: die Skripte nennen es, und der Scheinwerfer löst Alarm 0x1e aus
+
+Aus (214)s Offen-Liste: was das „Bone-Aim-System" eigentlich tut. Die Antwort steht in vier Skripten.
+
+### Vier Aufrufstellen, zwei Namenspaare
+
+`API[553]` (`FUN_8c029d60` → `FUN_8c0e4208`) nimmt zwei Zeichenketten, und `tools/api_string_args.py`
+liefert alle acht:
+
+```
+LICENCE_A04           ("ScanCam",     "ScanCam_Lightmap_02")
+SXX_LAB_CORRIDOR      ("ScanCam",     "ScanCam_Lightmap_02")
+SXX_SHIP_DECK_WATER   ("Searchlight", "Lightmap_Search")
+SXX_SHIP_MAIN_F3      ("Searchlight", "Lightmap_Search")
+```
+
+Das erste Argument wird unter dem festen Präfix bei `0x8c13f9f4` aufgelöst — und das ist **`FX\`**. Das
+zweite geht an `FUN_8c095930`, also an **dasselbe `load_lightmap`**, an das `API[238]` weiterreicht; der
+zurückgegebene Platzindex wird in `_DAT_8c2d39e4` für den Rest des Levels gemerkt (siehe (214)).
+
+**Ein Scheinwerfer bzw. eine Überwachungskamera.** Damit ist auch (1010)s „Bone-Aim-Richtungssystem"
+(`API[555]` setzt das Ziel, `API[556]` aktualisiert die Richtung) benannt: es ist die **Strahlrichtung**.
+
+`src/asb_api.c` führte `API[553]` als `init_typed_prop_system(type_name_ref, extra_ref)`. Das erste
+Argument war richtig beschrieben, das zweite hieß „extra_ref" — es ist ein **Lightmap-Name**, und die
+ganze Kette ist der Pool aus (209)–(213).
+
+### Was `FUN_8c0e4ac6` je Bild und je Scheinwerfer tut
+
+```
+1. Strahl gegen die Welt: FUN_8c0470da(DAT_8c148ce0, slot+0x38, …)     zweimal, Zeilen 696 und 789
+                          — der .ACT-Verteiler aus (194), Ebene DAT_8c148ce0
+2. Leuchten anmelden:     Intensität 70,8f, Dauer 3 (jedes Bild neu),
+                          Radius (entity+0x64)² · 1150,0 ; UV-Maßstab 1/(… x²)
+3. Spieler prüfen:        d = FUN_8c0a7ae8(slot+0x38, &DAT_8c2e1a64)
+                          — quadratischer Abstand des Zielpunkts zur SPIELERposition
+                          wenn d < Schwelle und ein Wert > 0.3f (@0x8c0e5588):
+                              FUN_8c05da66()
+                              FUN_8c0dc7e4(-2, 0x1e, -1, -1)
+```
+
+`FUN_8c0dc7e4(-2, …)` reicht an den ASB-Verteiler `FUN_8c0dc278(DAT_8c151de8, …)` weiter, und **`0x1e`
+ist das belegte Skript-Alarmereignis** (aus dem Alarmauslöser-Befund: bisher `API[178]`/`[185]`/`[190]`
+als Erzeuger). **Der Scheinwerfer ist damit ein nicht-skriptgesteuerter Erzeuger von `0x1e`.**
+
+`0.3f` neben `0.5f` (`0x8c0e5594`) und `-0.6f` (`0x8c0e5598`) liest sich als Kegeltest über
+Skalarprodukte — `cos > 0,3` sind rund 72°. Welcher der drei Werte welche Rolle hat, ist **nicht**
+auseinandergehalten; der Alarmzweig hängt belegt an `0.3f`.
+
+### Eine kleinere Korrektur an `api_556`s Strukturnotiz
+
+`api_556` verortete die `0x88`-Schrittweiten-Tabelle bei `_DAT_8c24dab8`, der Objekt**typ**-Tabelle.
+Die private Tabelle dieses Moduls liegt absolut bei **`0x8c2d3460`** und wird von genau fünf Funktionen
+benutzt — `FUN_8c0e4264`, `FUN_8c0e4512`, `FUN_8c0e4584`, `FUN_8c0e49b8`, `FUN_8c0e4ac6`, alle im Modul.
+`_DAT_8c24dab8` hat dagegen **47** Benutzer; das Modul ist nur einer davon. Zwei verschiedene Tabellen,
+und die Notiz hat die eine mit der anderen erklärt.
+
+> **Merksatz: ein geteiltes Global ist kein Hinweis auf Zugehörigkeit.** Bei 47 Benutzern sagt „diese
+> Funktion liest `_DAT_8c24dab8`" über ihre Aufgabe nichts. Der Unterschied ist billig zu messen —
+> Benutzer zählen —, und er trennt die private Tabelle eines Moduls von der Allmende.
+
+### Geändert
+
+`src/asb_api.c`: `api_553` von `init_typed_prop_system` auf **`init_searchlight(fx_name,
+lightmap_name)`** umbenannt, mit der Belegkette im Kommentar. Stapelform unverändert (2 Refs), Bau
+geprüft. `todo.md`. Keine WIP-Datei berührt.
+
+### Offen
+
+* `FUN_8c0e4584` (520 Zeilen, die Richtungslösung) ist weiterhin ungelesen.
+* Was `entity+0x64` ist, aus dem Radius und Maßstab entstehen — vermutlich die Strahllänge, unbelegt.
+* Die Rollen von `0.5f` und `-0.6f`.
+* `FUN_8c05da66`, das unmittelbar vor dem Alarm läuft.

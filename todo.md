@@ -18097,3 +18097,77 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 * `FUN_8c095b08`, der zweite Aufruf in `FUN_8c0c3b20` (aus (204)).
 * Wo die Portalpolygone der Zelle herkommen — im `.ASW`-Ladeteil ist `zelle+0x0c` bisher nur als
   „portal count/array" benannt, ohne Format.
+
+## 2026-08-13 (208) — `FUN_8c012348`: eine Ebene je Kante durch das Auge — und die Ebenen/Punkte-Frage löst sich in beide auf
+
+Aus (207). 34 Instruktionen, keine Schleifenverschachtelung, komplett lesbar.
+
+```c
+void FUN_8c012348(int count /*r4*/, const float *points /*r5*/, float *out_planes /*r6*/);
+```
+
+```
+auge = (kam[0x0c], kam[0x1c], kam[0x2c])       kam = *(0x8c148848)   -> fv12, fr15 = 0
+vorg = points[count-1]                         Umlaufschluss
+je Punkt:
+    a = vorg - auge ; b = akt - auge
+    n = b × a                                  von Hand ausgeschrieben, 6 fmul + 3 fsub
+    fipr fv8,fv8 -> |n|²  ; fsrra -> 1/|n| ; n *= 1/|n|
+    fipr fv12,fv8 -> n·auge ; D = -(n·auge)
+    schreibe (n.x, n.y, n.z, D)                16 Byte, r6 wächst um 16
+```
+
+Also **je Polygonkante eine Ebene durch den Augpunkt** — genau der Sichtstumpf, den ein Portal
+aufspannt. Dieselbe Funktion baut den **Anfangsstumpf** (aus `FUN_8c1158ec`, vier Bildschirmecken) und
+jeden **verengten** (aus `FUN_8c012060`, das zugeschnittene Portalpolygon). Deshalb darf ein
+Portalstumpf beliebig viele Ebenen haben.
+
+### Zwei Fallen für einen Nachbau
+
+**Das Kreuzprodukt steht umgekehrt.** `fr8 = a.z*b.y − a.y*b.z`, das ist `−(a×b).x`; entsprechend die
+anderen beiden. Also `n = b × a = (akt−auge) × (vorg−auge)`. Wer die naive Reihenfolge schreibt,
+bekommt **jede** Ebene invertiert, und der Stumpf keult danach entweder alles oder nichts. Dieselbe
+Fallenklasse wie `FUN_8c096814`s Scheitelform in der `.ACT`-Kette.
+
+**`fldi0 fr15` steht vor der Schleife und wird nie wieder angefasst.** Genau dadurch rechnet
+`fipr fv12,fv8` exakt `n·auge` und nicht `n·auge + irgendwas·(1/|n|)` — die vierte Spur des
+*Augvektors* ist die Null. Das ist die dritte Stelle in diesem Bündel, an der die vierte `fipr`-Spur
+die Bedeutung bestimmt: `w = 1` → Punkt (`n·P + D`), `w = 0` → Richtung bzw. „ohne D".
+
+Normalisieren ist `fipr fv8,fv8` + `fsrra` + drei `fmul` — dasselbe Dreibefehlsidiom, das (206) bei
+`0x8c0106ac` sichtbar gemacht hat.
+
+### Die Ebenen/Punkte-Frage aus (204)/(205), vollständig aufgelöst
+
+Es gibt **beide** Puffer, sie liegen nebeneinander im Rahmen von `FUN_8c1158ec`, und `FUN_8c012348`
+wandelt den einen in den anderen:
+
+```
+0x8c1159ae   r6 = r15+56          <- Ausgabe: 4 Ebenen  (4 × 16 = 64 Byte)
+0x8c1159b2   r5 = r15+4           <- Eingabe: 4 Punkte  (4 × 12 = 48 Byte)
+0x8c1159b6   r4 = 4
+0x8c1159b8   jsr FUN_8c012348
+...
+0x8c115b0a   r5 = r15+56 ; r4 = 4 ; jsr FUN_8c012104     <- nur die EBENEN gehen weiter
+```
+
+todo (1038) beschrieb „the current point list" — das ist `r15+4`. (205) korrigierte auf „vier Ebenen"
+— das ist `r15+56`, und Ghidras `auStack_6c`. **Beide Beschreibungen stimmen, sie meinten verschiedene
+Variablen.** (204) hat den Fehler dazwischen gemacht: die Punktbeschreibung übernommen und dem
+Argument zugeordnet, das die Ebenen bekommt.
+
+> **Merksatz: bevor man eine ältere Beschreibung für falsch erklärt, prüfen, ob sie von einer anderen
+> Variablen spricht.** Beide Puffer liegen im selben Rahmen, sechs Instruktionen auseinander, und
+> beide sind „vier Dinge" — nur einmal 48 und einmal 64 Byte. Die Unterscheidung liegt im
+> **Stapelversatz an der Aufrufstelle**, nicht im Typ.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* `FUN_8c095b08`, der zweite Aufruf in `FUN_8c0c3b20` (aus (204)).
+* Woher die vier Anfangspunkte kommen: `_DAT_8c23fccc`/`_DAT_8c23fcd0`/`_DAT_8c23fcd4`/`_DAT_8c23fcb0`
+  sind der Form nach die Bildschirmgrenzen, aber ihre Schreiber sind nicht gesucht.
+* Das Dateiformat der Portalpolygone im `.ASW`-Lader (`zelle+0x0c`).

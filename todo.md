@@ -18619,3 +18619,97 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
   aufgelöst; `skipped=3` bei `--signature`, also ist auch dort Vorsicht angebracht.
 * Warum `FUN_8c0e4ac6` je Gegner ein Leuchten mit Dauer 3 anmeldet — ein Mündungsfeuer wäre die
   naheliegende Lesart, belegt ist sie nicht.
+
+## 2026-08-14 (214) — Eine Plausibilitätsprüfung fürs Werkzeug (und (211)s Zahl 228 war 96); das Bone-Aim-Modul führt eine Lightmap mit
+
+Aus (213)s Offen-Liste: warum `FUN_8c0e4ac6` je Gegner ein Leuchten mit Dauer 3 anmeldet. Der erste
+Griff nach `--signature` hat gleich das Werkzeug korrigiert.
+
+### `--signature` hat sich für zuständig erklärt, wo es nicht zuständig ist
+
+```
+FUN_8c0e4ac6  int=-  flt=-  odd=-  stack@8,20  frame=0xc  skipped=0
+```
+
+Keine Registerargumente, aber zwei Stapelargumente — und die Funktion wird aus `FUN_8c04d830`
+**ohne Argumente** gerufen. Die SH-4-ABI legt erst auf den Stapel, wenn eine Bank voll ist; ein
+Stapelargument setzt also alle vier von `r4`–`r7` **oder** alle acht von `fr4`–`fr11` voraus. Das ist
+eine Prüfung, die das Werkzeug an sich selbst vornehmen kann, und sie kostet nichts.
+
+Ursache: `FUN_8c0e4ac6` adressiert über einen **wandernden** Rahmen (im Dekompilat als
+`*(int*)((int)puVar2 + -200)` sichtbar), und die geradlinige Rahmenrechnung kann dem nicht folgen.
+
+Ergänzt als `implausible`, mit Warnzeile in der CLI und als **Negativkontrolle** im Selbsttest — der
+erste Fall, in dem das Werkzeug sich selbst für unzuständig erklären *muss*. Selbsttest 10/10.
+
+### KORREKTUR an (211): 96, nicht 228
+
+(211) meldete „228 Funktionen mit Stapelargumenten" als Ausweis dafür, was Ghidra nicht zeigt. Mit der
+Prüfung:
+
+```
+brauchbar                             3849
+unplausibel                            132   (davon 185 … s. u.)
+mit ECHTEN Stapelargumenten             96   -- (211) sagte 228
+```
+
+**132 der 228 waren Phantome.** Die Zahl war also um mehr als das Doppelte zu hoch, und ich habe sie
+veröffentlicht, ohne die Prüfung anzuwenden, die drei Zeilen weiter unten möglich war.
+
+> **Merksatz: eine Kennzahl über ein Werkzeug braucht eine Prüfung, die das Werkzeug selbst vornehmen
+> kann.** Ich habe `skipped == 0` als Güteschranke benutzt und daraus geschlossen, der Rest sei
+> belastbar. `skipped` misst aber nur, ob **Bytes** dekodierbar waren — nicht, ob das **Ergebnis** der
+> ABI genügt. Zwei verschiedene Fragen, und nur die zweite hätte die 228 halbiert.
+
+### Und die Sachfrage: das Modul führt eine eigene Lightmap mit
+
+`_DAT_8c2d39e4` — der Lightmap-Index, den `FUN_8c0e4ac6` in jeden Platz schreibt — hat **genau einen**
+Schreiber, `0x8c0e423a` in `FUN_8c0e4208`:
+
+```
+*(0x8c151e3c) = r3
+memset(0x8c2d39b4, 0, 48)
+_DAT_8c2d39e4 = FUN_8c095930(name)      <- und FUN_8c095930 IST load_lightmap
+```
+
+`FUN_8c095930` ist genau die Funktion, an die `API[238]` weiterreicht (so steht es in `api_238`s eigenem
+Kommentar: löst `LightMaps\<Name>` auf, trägt in eine 32-Platz-Tabelle ein, gibt den Index zurück). Das
+Modul lädt seine Lightmap also **einmal beim Init** und benutzt den Index von da an für jede
+Anmeldung — im Gegensatz zu den Explosionsskripten, die ihn je Requisit laden.
+
+`FUN_8c0e4ac6` gehört laut todo (1010) zum **Bone-Aim-Richtungssystem** (`API[555]` setzt, `API[556]`
+liest, `FUN_8c0e4584`/`FUN_8c0e4ac6` verarbeiten, Tabelle mit Schrittweite `0x88` ab `0x8c2d3460`).
+
+### Warum Dauer 3: es ist kein Blitz, sondern ein dauerhaftes Licht
+
+Die Anmeldung läuft **jedes Bild** aus dem Weltschritt. Eine Lebensdauer von 3 Bildern bei
+bildweiser Auffrischung ist ein Licht, das **drei Bilder nach dem Aufhören seiner Quelle** ausgeht —
+das Gegenteil eines einmaligen Blitzes.
+
+Derselbe Pool, zwei grundverschiedene Nutzungsarten:
+
+| Feld | Explosion (`API[239]`) | Bone-Aim (`FUN_8c0e4ac6`) |
+|---|---|---|
+| `+0x1c` Intensität | 255f, Rate −23f, Beschl. +1f | **70,8f** konstant, ohne Rate |
+| `+0x20` Dauer | 15, einmal | **3**, jedes Bild neu |
+| `+0x14` Radius | 900f fest | `(entity+0x64)² · **1150,0**` |
+| `+0x18` UV-Maßstab | 0,00075f fest | `1 / (… · x²)`, also ausgerechnet |
+| `+0x02` Lightmap | je Skript geladen | **ein** Index, beim Init geladen |
+
+Ein mitgeführtes Licht, dessen Radius quadratisch mit einer Größe am Datensatz wächst und dessen
+Texturmaßstab passend als Kehrwert mitberechnet wird. Zusammen mit „Bone-Aim" liest sich das als
+Scheinwerfer oder Zielhilfe — **belegt ist der Name nicht**, und ich lasse ihn offen, statt ihn aus der
+Form zu erfinden.
+
+### Geändert
+
+`tools/sh4_disasm.py` (`implausible`, CLI-Warnung, Negativkontrolle; Selbsttest 10/10), `todo.md`.
+Kein Spielcode berührt.
+
+### Offen
+
+* Was das Bone-Aim-System eigentlich tut. todo (1010) hat `API[555]`/`API[556]` benannt, aber nicht den
+  Zweck; `FUN_8c0e4584` ist ungelesen.
+* Was `entity+0x64` ist — die Größe, aus der Radius und Maßstab entstehen.
+* Die 132 unplausiblen Funktionen brauchen für ihre Signatur eine Rahmenverfolgung, die auch
+  `alloca`-artige Bewegungen aushält. Nicht gebaut.

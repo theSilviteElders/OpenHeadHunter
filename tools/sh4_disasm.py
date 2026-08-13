@@ -757,13 +757,25 @@ def callee_signature(rom: Rom, func_addr, max_instrs=400):
                 continue
             addr += 2
 
+    ints = [r for r in INT_ARG_REGS if r in read_first]
+    flts = [r for r in FLT_ARG_REGS if r in read_first]
+    stk = sorted(set(stack_args))
+    # Free internal consistency check, and it earns its keep: the ABI only
+    # spills to the stack once a bank is full, so a stack argument implies all
+    # four of r4-r7 (or all eight of fr4-fr11) are in use. Anything else means
+    # the frame model lost track -- typically a function that moves r15 around
+    # dynamically, which this straight-line accounting cannot follow.
+    # FUN_8c0e4ac6 is the worked example: no register arguments at all, yet
+    # "stack@8,20", because its 1360 lines address a moving stack.
+    implausible = bool(stk) and not (len(ints) == 4 or len(flts) == 8)
     return {
-        "int_args":   [r for r in INT_ARG_REGS if r in read_first],
-        "flt_args":   [r for r in FLT_ARG_REGS if r in read_first],
+        "int_args":   ints,
+        "flt_args":   flts,
         "odd_args":   [r for r in CALLEE_SAVED_INT if r in read_first],
-        "stack_args": sorted(set(stack_args)),
+        "stack_args": stk,
         "frame":      frame,
         "skipped":    skipped,
+        "implausible": implausible,
     }
 
 
@@ -841,6 +853,10 @@ ARG_CONTROLS = [
                       stack_args=[0]),     "(194) tree,start,end,mode + out_record"),
     (0x8C0470DA, dict(int_args=["r4", "r5", "r6", "r7"], flt_args=[], odd_args=[],
                       stack_args=[0]),     "(194) derselbe Zuschnitt, zweiter Verteiler"),
+    # NEGATIVkontrolle: hier MUSS das Werkzeug sich selbst fuer unzustaendig
+    # erklaeren. Ohne sie liefert es "stack@8,20" fuer eine Funktion, die
+    # ueberhaupt keine Argumente nimmt (todo.md (214)).
+    (0x8C0E4AC6, dict(implausible=True),   "(214) wandernder Rahmen -- muss als unplausibel auffallen"),
 ]
 
 
@@ -885,7 +901,9 @@ def _main():
               % (a, ",".join(sig["int_args"]) or "-", ",".join(sig["flt_args"]) or "-",
                  ",".join(sig["odd_args"]) or "-",
                  ",".join(str(x) for x in sig["stack_args"]) or "-",
-                 sig["frame"], sig["skipped"]))
+                 sig["frame"], sig["skipped"])
+              + ("   *** UNPLAUSIBEL: Stapelargumente ohne volle Registerbank"
+                 " -- der Rahmen wandert, Ergebnis nicht verwendbar" if sig["implausible"] else ""))
         return
 
     if "--callargs" in args:

@@ -29,6 +29,20 @@ starts, addresses taken as literals, and `bsr` targets are then used only to
     tools/find_sdk_names.py                  # the function map
     tools/find_sdk_names.py --messages       # every message under its function
     tools/find_sdk_names.py --prefix sd --range 0x8c0f0000-0x8c100000
+    tools/find_sdk_names.py --errcode --range 0x8c15f000-0x8c186000
+
+`--errcode` swaps the message grammar for the numbered form Sega's Sofdec /
+MultiWare library uses, where the name is *not* at the start of the string:
+
+    "E1250:mwSetupAudio64 Illigal parameter sound_ram_ptr=0x%x"
+    "E1228:acDigiMultiPlay fail in mwSndPlay"
+
+The second form names two functions -- the callee that failed and the frame it
+failed in -- and only the trailing one is the enclosing function, so "... in Y"
+is matched before "Ennnn: X". A third form, "... (LSC_Create)", is deliberately
+*not* matched: the same parentheses also hold plain parameter names
+("(MAXNCH)", "(FXCH)", "(MWRNA)"), and nothing in the string tells the two
+apart.
 
 Three things this ROM taught the method, all of which it now reports rather
 than hides:
@@ -91,6 +105,7 @@ def main():
     argv = sys.argv[1:]
     prefix = argv[argv.index("--prefix") + 1] if "--prefix" in argv else "ac"
     show_msgs = "--messages" in argv
+    errcode = "--errcode" in argv
     if "--range" in argv:
         lo, hi = (int(x, 16) for x in argv[argv.index("--range") + 1].split("-"))
     else:
@@ -102,11 +117,29 @@ def main():
 
     # 1. self-naming messages, each at the start of a NUL-terminated string
     msgs = []
-    pat = re.compile((r"(%s[A-Z][A-Za-z0-9]{2,40}) [-:] [^\x00]*" % prefix).encode())
-    for m in pat.finditer(rom):
-        s = m.start()
-        if s == 0 or rom[s - 1] in (0, 0xff):
-            msgs.append((BASE + s, m.group(1).decode(), m.group(0).decode("latin1")))
+    if errcode:
+        # `Ennnn:`-numbered messages (Sofdec/MultiWare `mw*`, `lsc_*`).  Here the
+        # name is NOT at the start -- it follows the error number, or, when the
+        # message reports a failed callee, sits at the very end after "in".
+        # "E1228:acDigiMultiPlay fail in mwSndPlay" names TWO functions and only
+        # the second one is the enclosing frame, so that form is checked first.
+        noun = r"[A-Za-z_][A-Za-z0-9_]{3,40}"
+        for m in re.finditer(rb"E\d{3,4}:[ -~]{4,90}", rom):
+            text = m.group().decode("latin1")
+            g = (re.search(r" in (%s)$" % noun, text)
+                 or re.match(r"E\d+:\s*(%s) " % noun, text))
+            if not g:
+                continue
+            name = g.group(1)
+            if name in ("Illigal", "Illegal", "Not", "Can", "Cannot", "Could"):
+                continue
+            msgs.append((BASE + m.start(), name, text))
+    else:
+        pat = re.compile((r"(%s[A-Z][A-Za-z0-9]{2,40}) [-:] [^\x00]*" % prefix).encode())
+        for m in pat.finditer(rom):
+            s = m.start()
+            if s == 0 or rom[s - 1] in (0, 0xff):
+                msgs.append((BASE + s, m.group(1).decode(), m.group(0).decode("latin1")))
 
     # 2. literal-pool words, and which of them are plausible code pointers
     pool = collections.defaultdict(list)

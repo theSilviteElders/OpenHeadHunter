@@ -17430,3 +17430,100 @@ berührt.
 * Die 13 neuen Kandidaten außerhalb des Spielbereichs (aus (199)).
 * Ob es zur 2D-Schicht noch mehr gibt — gesucht wurde nur unter den *ungerufenen* Blattfunktionen, nicht
   unter denen mit `sts.l pr`.
+
+## 2026-08-13 (201) — Die 13 Kandidaten außerhalb des Spielbereichs: alle SDK, einer benannt
+
+Aus (199). Keiner der 13 ist Spielcode. Drei liegen in der C-Laufzeit (`0x8c12xxxx`), zehn im
+Katana-SDK bzw. in Segas Sofdec-/MultiWare-Mittelschicht (`0x8c15xxxx`–`0x8c18xxxx`).
+
+### Der Fund: `0x8c1833ac` ist `mwSetupAudio64`
+
+Die Funktion nennt sich selbst, dreimal:
+
+```
+E1250:mwSetupAudio64 Illigal parameter sound_ram_ptr=0x%x    geladen @0x8c1833c6
+E1251:mwSetupAudio64 Illigal parameter nport=%d              geladen @0x8c1833d6
+E1252:mwSetupAudio64 Illigal parameter sound_ram_size=%d     geladen @0x8c1833f2
+```
+
+Alle drei Ladestellen liegen in derselben Funktion, und die drei Parameternamen entsprechen genau ihren
+drei geprüften Argumenten (`r4`, `r5`, `r6`). Ghidra kennt sie nicht, ihre Adresse steht in keinem
+Literal, kein `bsr` zielt darauf — **eine benannte, tote SDK-Funktion**.
+
+### Warum `tools/find_sdk_names.py` sie nicht hatte
+
+Das Werkzeug sucht `<Präfix><Name> [-:] …`, also den Namen **am Anfang** der Meldung
+(`acDigiOpen - port is out of range`). Diese Bibliothek nummeriert ihre Meldungen und stellt den Namen
+dahinter — oder ganz ans **Ende**:
+
+```
+E1250:mwSetupAudio64 Illigal parameter …          Name nach der Nummer
+E1228:acDigiMultiPlay fail in mwSndPlay           Name am Ende
+```
+
+Die zweite Form nennt **zwei** Funktionen: den gescheiterten Aufgerufenen und den Rahmen, in dem er
+scheiterte. Nur die hintere ist die umgebende Funktion, deshalb wird `… in Y` vor `Ennnn: X` geprüft.
+Das Werkzeug hat dafür jetzt `--errcode` (kein Verhaltensunterschied im Standardmodus, gegengeprüft:
+weiterhin 76 Einträge / 62 mit Meldung im Vorgabebereich).
+
+Ausbeute im Bereich `0x8c15f000`–`0x8c186000`: **19 Einträge, 18 Namen** —
+`mwRnaCreate`, `mwRnaSetNumChan`, `mwRnaSetFx`, `mwlRnaAddWrPos`, `mwlRnaStartTrans`, `mwSndOpenPort`,
+`mwSndPlay`, `mwSndStop`, `mwSndSetNumChan`, `mwSndGetPlayPos`, `mwSndSetBitPerSmpl`, `mwSndSetVol`,
+`mwSndSetPan`, `mwSndTransDat`, `mwSndTransEx`, `mwlAcCopySndToWrk`, `mwSetupAudio64`, `lsc_StatRead`.
+`SDK_DEPENDENCIES.md` führt die `mw*`-Namen bereits als Aufrufliste; neu ist, dass jetzt **Adressen**
+daran hängen — und `mwSetupAudio64`/`mwSnd*` standen dort nicht.
+
+**Eine dritte Grammatik habe ich bewusst nicht aufgenommen.** `E0001: Illigal parameter=sj (LSC_Create)`
+sieht aus wie „Name in Klammern am Ende", aber dieselbe Klammer trägt auch `(MAXNCH)`, `(FXCH)`,
+`(MWRNA)` — reine Parameternamen. Nichts in der Zeichenkette unterscheidet die beiden Fälle. Mein
+erster Entwurf hat genau deshalb `MAXNCH`, `MWRNA` und `FXCH` als „Funktionsnamen" ausgegeben.
+
+> **Merksatz: eine Grammatik, die zwei Dinge gleich schreibt, kann sie nicht trennen.** Die Versuchung
+> war, `LSC_Create` mitzunehmen und die drei Fehltreffer als Rauschen zu verbuchen. Ein Werkzeug, das
+> Namen erfindet, ist aber schlimmer als eines, das drei ausläßt — dieselbe Asymmetrie wie bei den
+> „erfundenen Funktionen" aus [[reference_find_dead_functions]].
+
+### Warum diese Klasse überhaupt hier auftaucht: `0x8c159220`
+
+Der Kandidat ist keine Funktion, sondern eine **Reihe von Sprungtrampolinen**, je fünf Instruktionen:
+
+```
+mov.l r4,@-r15 ; mov.l <ziel>,r3 ; mov.l @(12,r4),r4 ; jmp @r3 ; add #4,r15
+```
+
+Sie holen `arg->+0xc` heraus und springen per **`jmp`** (nicht `jsr`) ins `mwRna*`-Modul (`0x8c165478`,
+`0x8c1655d4`, `0x8c16539c`, `0x8c165554`, …). Ein Endsprung sichert `pr` nicht — und genau darauf
+stützt sich `find_missing_functions.py` in Schritt 1. **Das ist der mechanische Grund, warum die 18
+neuen Adressen aus (199) fast alle hier liegen.**
+
+### Die übrigen elf, kurz
+
+| | | |
+|---|---|---|
+| `0x8c1236fc` | gerufen aus `FUN_8c04ca44`, `FUN_8c04e090`, `FUN_8c0a1ff8` | maskiert Interrupts (`stc sr` / `and 0xff0f` / `or #240` / `ldc sr`, IMASK 15) und läuft eine Liste ab `*(0x8c30fa40)` — ein Kernelprimitiv. `FUN_8c1236f8` davor ist **vier Byte groß und besteht aus `rts; nop`**: Ghidra hat den leeren Vorgänger und nicht die Funktion. |
+| `0x8c12b614` | gerufen aus einer Tabelle bei `0x8c12c7c8` | 7 gesicherte Register, C-Laufzeit |
+| `0x8c12d79c` | tot | `h = f(pfad); wenn h >= 0: g(pfad, h, 1); return h` — die Form von `creat` |
+| `0x8c15d500` | tot | drei Aufrufe in `0x8c15d4xx`, Tabellenzugriff mit Stride 8 |
+| `0x8c15e6b8` | gerufen, Literal in `FUN_8c07b670` | nullt `*r4`, ruft `0x8c170bdc(0)`, gibt `-1` im Fehlerfall |
+| `0x8c164618` | gerufen (PC-relativ, dreimal) | lädt E1205 `Illigal parameter (MWRNA=NULL)` — gehört ins `mwRna*`-Modul, aber die Meldung hat **36 Ladestellen** und benennt nur den Parametertyp |
+| `0x8c167466` | tot | prüft `r4` gegen 4 Einträge à 52 Byte ab `0x8c32a888` — Handle-Gültigkeit |
+| `0x8c16e25a` | gerufen aus einer Datentabelle bei `0x8c187354` | baut ein 20-Byte-Paket `(r4,r5,r6,0)` und ruft `0x8c16df18(20, &paket)` |
+| `0x8c180f6c` | gerufen | **SH-4-MMU**: liest MMUCR (`0xff000010`), nimmt Bits 18–23 (`URB`), läuft die UTLB-Adressmatrix `0xf6000000 + n*0x100` ab und prüft das V-Bit (`0x100`) |
+| `0x8c1819b8` | gerufen (`bsr` aus `FUN_8c18194c`) | setzt aus `@r4[0..3]` einen 32-Bit-Wert zusammen — Big-Endian-Dekodierer |
+| `0x8c1856dc` | gerufen, Literal in der Datenzone bei `0x8c183320` | `mov.w @r7,r3; shll16; lds r3,fpul; float fpul,fr3` — `u16` → Float mit Skalierung aus dem Pool |
+
+Nichts davon berührt den Port: die drei C-Laufzeitfunktionen haben Ersatz in libc, und die
+`mw*`-Schicht ist auf diesem Port ohnehin `sdk/impl/sg_mwa.c` (Stub).
+
+### Geändert
+
+`tools/find_sdk_names.py` (`--errcode`-Modus plus Erläuterung im Kopfkommentar). Kein Spielcode
+berührt.
+
+### Offen
+
+* Was `DAT_8c2e34ec` als globale Pseudo-Zelle im Spiel tut (aus (196)).
+* `--errcode` ist nur auf `0x8c15f000`–`0x8c186000` gelaufen. Ob es außerhalb weitere `Ennnn:`-Familien
+  gibt, ist nicht geprüft — der Rohscan fand 39 Meldungen, alle in diesem Bereich.
+* `0x8c1236fc`s drei Aufrufer sind Spielcode. Was das Kernelprimitiv tut (Warteschlange? Semaphor?),
+  ist an der Form allein nicht entschieden.

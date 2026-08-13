@@ -18334,3 +18334,96 @@ der Belegkette im Kommentar; die Stapelform (5 Floats + 3 Ints) bleibt unveränd
 * Warum `API[240]` überhaupt existiert: andere Argumentform (6 Floats + 2 Ints statt 5+3), zweiter
   Erzeuger `FUN_8c095a4c`. Was er anders macht als `FUN_8c0959bc`, ist nicht verglichen.
 * Die Schreiber der vier Bildschirmgrenzen `_DAT_8c23fccc` ff. (aus (208)).
+
+## 2026-08-13 (211) — Argumentwiederherstellung in `sh4_disasm.py`: `--signature`, `--callargs`, neun Kontrollen
+
+Fünf Runden dieser Sitzung hingen an der Argumentzuordnung: (194) ein stackübergebenes fünftes Argument,
+das wie `param_1` aussah und eine falsche Retraktion kostete; (205) sechs Argumente, von denen Ghidra
+vier zeigt; (207) fünf, das fünfte in `r8`; (208) alles von Hand; (210) welches Literal in welches Feld
+— bis heute nur eine Passung. Das ist jetzt Werkzeugarbeit.
+
+### Warum Ghidra hier strukturell danebengreift
+
+Die SH-4-ABI hat **zwei unabhängige Argumentbänke** — Ganzzahlen in `r4`–`r7`, Fließkomma in
+`fr4`–`fr11`, jede für sich gezählt. Ghidra nummeriert `param_N` quer über beide und schiebt zusätzlich
+Phantom-`double`s aus seiner FPSCR-Modellierung ein. Argumente ab dem fünften stehen auf dem Stapel und
+kommen in Ghidras Parameterliste **überhaupt nicht** vor. Und handgeschriebener Code übergibt in
+aufgerufenengesicherten Registern.
+
+### Zwei Funktionen, bewusst getrennt
+
+`callee_signature(rom, addr)` — was die Funktion liest, **bevor** sie es schreibt, also ihre echte
+Parameterliste. `call_site_args(rom, addr)` — was eine Aufrufstelle aufbaut, samt der `add #N,r15`-
+Aufräumung, die als einzige unzweideutig sagt, wie viele Stapelwörter wirklich übergeben wurden.
+
+Beide dekodieren 16-Bit-Opcodes direkt statt Capstones Operandentexte zu zerlegen — dieselbe Bauart wie
+`find_writers.py`, und sie sehen damit auch `fipr`.
+
+**Die Schieflage ist Absicht**: ein unbekannter Opcode liefert weder Lese- noch Schreibzugriff, und die
+Zahl der übersprungenen Wörter wird gemeldet. Ein verpasster **Schreib**zugriff würde einen späteren
+gewöhnlichen Lesezugriff in ein Phantomargument verwandeln — die gefährliche Richtung —, ein verpasster
+Lesezugriff kostet nur ein Argument.
+
+### Drei Fehler, die erst die späteren Kontrollen zeigten
+
+Die ersten sechs Kontrollfälle liefen früh grün. Dann kamen die zwei `.ACT`-Verteiler aus (194) dazu,
+und mit ihnen drei Fehler:
+
+1. **Ein linearer Lauf dekodiert Literalpools.** `FUN_8c097ffc`s Epsilon `1e-4f` bei `0x8c098124` hat
+   das obere Halbwort `0x38d1`, und das ist `subc r13,r8` — zwei erfundene Argumente in
+   aufgerufenengesicherten Registern. Ein Abstandsheuristik („kurzer `bra` = Sprung über einen Pool")
+   hat das behoben und dafür `FUN_8c0470da` zerbrochen, dessen Sprungverteiler weit nach vorn springt.
+   Richtig ist ein kleiner **Ablaufgraph-Lauf**: `bra` folgen, bedingte Sprünge auf eine Arbeitsliste,
+   `jmp @Rn` beendet den Pfad. Dann ist Daten-als-Code konstruktiv ausgeschlossen.
+2. **Eine falsche Opcode-Maske.** In `mov.l @(disp,Rm),Rn` steht das Displacement im **niederen**
+   Nibble; ich hatte mit `0xF00F` maskiert, was nur `disp == 0` trifft. `FUN_8c046e96` liest sein
+   Stapelargument als `@(20,r15)` und wurde deshalb als „keine Stapelargumente" gemeldet.
+3. **`r15` wandert im Rumpf.** Jedes `@-r15` für ein Argument verschiebt alle folgenden
+   `@(disp,r15)`-Offsets. `FUN_8c046e96` liest sein einziges Stapelargument als `@(24,r15)`, vier Byte
+   höher, weil eine Zeile davor geschoben wurde. Ohne Nachführung meldete das Werkzeug **drei**
+   Stapelargumente und widersprach (194) zu Unrecht.
+
+> **Merksatz: der Kontrollfall, der einen Fehler findet, ist der, den man zuletzt hinzufügt.** Sechs
+> Fälle, alle grün, und der siebte und achte deckten drei Fehler auf — weil sie die erste Kontrolle mit
+> **genau einem** Stapelargument waren. Genau die Lücke, die in (205) `find_writers.py`s Selbsttest
+> monatelang grün laufen ließ. Die Regel daraus: **Kontrollfälle nach der Vielfalt der Fälle wählen,
+> nicht nach der Zahl.**
+
+### Was es kann, gemessen über alle 3981 Ghidra-Funktionen
+
+| | |
+|---|---|
+| `skipped == 0` | **3785** (95,1 %) — der Rest ist ein Hinweis, kein Ergebnis |
+| mit Stapelargumenten | **228** — in Ghidras Parameterlisten unsichtbar |
+| mit Float-Argumenten | **363** |
+| `odd_args` mit **genau einem** Register und `skipped == 0` | **2** (darunter das bekannte `FUN_8c01220e`/`r8`) |
+
+Der letzte Punkt ist die Vertrauensregel für dieses Feld: **ein** Register ist ein Signal, eine Reihe
+von zwei bis sieben ist ein Dekodierartefakt (41 Fälle). Steht so im Kopfkommentar.
+
+### Und (210) ist damit sofort einen Schritt weiter
+
+```
+FUN_8c0959bc  int=r4,r5,r6  flt=fr4..fr8      -> 3 Ganzzahlen + 5 Floats
+FUN_8c095a4c  int=r4,r5     flt=fr4..fr9      -> 2 Ganzzahlen + 6 Floats
+```
+
+Das deckt sich **genau** mit den Stapelformen, die `src/asb_api.c` für `API[239]` (5 Floats + 3 Ints)
+und `API[240]` (6 Floats + 2 Ints) schon hatte — zwei unabhängig hergeleitete Formen, die
+übereinstimmen. Die Zuordnung Literal → Feld braucht jetzt nur noch `FUN_8c02512c`s Rumpf.
+
+### Geändert
+
+`tools/sh4_disasm.py`: `callee_signature()`, `call_site_args()`, `_rw_sets()` (Lese-/Schreibmodell für
+die SH-4-Opcodes), CLI `--signature` / `--callargs` / `--selftest-args`, neun Kontrollfälle. Die
+vorhandenen Betriebsarten gegengeprüft: Disassemblat unverändert, `--find-calls` weiterhin 500
+Aufrufstellen für `FUN_8c123e20`, `--trace-calls` unverändert. Kein Spielcode berührt.
+
+### Offen
+
+* Die Modusbits **`FPSCR.SZ`/`PR`** sind nicht modelliert; jeder Float gilt als einfach genau. Für alle
+  neun Kontrollen richtig, für eine doppelt genaue Routine falsch.
+* `call_site_args` löst Ganzzahlwerte nur so weit auf wie der vorhandene Verfolger — bei `r15+N` bleibt
+  `?`. Die **Form** stimmt, die Werte nicht immer.
+* Die 196 Funktionen mit `skipped > 0` sind nicht angesehen.
+* `0x8c16e532` meldet `r13` als Argument bei `skipped == 0` — der einzige unerklärte Einzelfall.

@@ -7512,7 +7512,7 @@ static void api_238(asb_script_t *s)   /* [238] FUN_8c0250f8  load_lightmap */
     asb_push_int(s, 0);
 }
 
-static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c  register_blast_zone(x, y, z, id, radius, ?, ?, ?) (tentative) */
+static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c  register_glow(lightmap_slot, object, ...) -- was register_blast_zone, see below */
 {
     /* DC: pops 5 floats + 3 ints, forwards to `FUN_8c0959bc` — a 10-
      * slot registration table (`&DAT_8c2483ac`, 0x2c-byte stride) whose
@@ -7529,7 +7529,23 @@ static void api_239(asb_script_t *s)   /* [239] FUN_8c02512c  register_blast_zon
      * not independently disambiguated — flagged tentative. Ground-
      * truthed via FUN_8c02512c/FUN_8c0959bc/FUN_8c095ba8. No such zone-
      * registration system exists on this port, so pop the correct shape
-     * (previous stub already did this correctly — label-only fix). */
+     * (previous stub already did this correctly — label-only fix). 
+     *
+     * SHARPENED 2026-08-13 (todo.md (210)) -- it is a GLOW, not a damage
+     * zone. All 16 corpus call sites push the identical literals
+     * `900f, 0.00075f, 15, 255f, -23f, 1f`, and one of the other pushes
+     * is the variable holding API[238]'s RETURN VALUE: DSO_BARREL calls
+     * API[238] (load_lightmap) at instruction 28 and STOREs the slot
+     * index to d2+200, then hands d2+200 to API[239] at instruction
+     * 254. That index lands in the pool record's +0x02, which the
+     * renderer FUN_8c095ba8 uses to index the very 32-slot lightmap
+     * table API[238] fills (_DAT_8c247358[4] + idx*0x10). The per-frame
+     * tick FUN_8c095b08 then runs 255 down by 23/frame (clamped at 0)
+     * over the 15-frame lifetime -- an explosion glow that follows its
+     * object, not a blast radius. Damage is API[206]. Which literal is
+     * which field is a fit, not a proof: the SH-4 argument registers
+     * were not mapped.
+     */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);

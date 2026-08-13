@@ -17718,3 +17718,124 @@ Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
 * Wer `syMallocInit` mit welcher Arena aufruft — damit wäre auch die Frage aus (202) beantwortet, ob
   der Pool im Haupt- oder im Klangspeicher liegt. Nicht gesucht.
 * Wofür `0x8c30fa4c` (die Kopie des Arenaanfangs) da ist.
+
+## 2026-08-13 (204) — `DAT_8c2e34ec` gelöst: die Portalsichtbarkeit läuft, und (1038)s „provably dead" fällt
+
+Der Punkt stand seit (196) in jeder Offen-Liste. Er ist beantwortet, und mit ihm fällt eine
+Totcode-Behauptung, die seit Monaten steht.
+
+### Vier Benutzer, einer davon nie angesehen
+
+`0x8c2e34ec` wird an vier Stellen geladen: `FUN_8c0bc0f8` (der `BSPX`-Schreiber aus (196)),
+`FUN_8c115658` (der Nullsetzer), `FUN_8c115c40` (die Debug-Darstellung aus (1038)) — und
+**`FUN_8c1158ec`**, 283 Zeilen, in diesem Journal noch nie erwähnt.
+
+### `DAT_8c2e34ec` ist eine echte Zelle, und `FUN_8c012104` liest sie als solche
+
+`FUN_8c1158ec` baut aus `_DAT_8c23fccc`/`_DAT_8c23fcd0`/`_DAT_8c23fcd4`/`_DAT_8c23fcb0` vier
+Eckpunkte (dieselbe Form wie `FUN_8c115c40`s Debug-Frustum) und ruft dann:
+
+```c
+FUN_8c012104(4, ecken, &DAT_8c2e34ec);      /* gegen die globale Pseudo-Zelle keulen */
+blatt = FUN_8c012024(kamera_pos);           /* welche BSPT-Zelle enthält die Kamera */
+FUN_8c012060(4, ecken, blatt);              /* rekursiver Portaldurchlauf ab dort */
+...
+FUN_8c0c4ff0((int)cursor >> 2, &DAT_8c012a2c);
+FUN_8c0c3b34((int)cursor >> 2, &DAT_8c01496c);
+```
+
+Und `FUN_8c012104(…, zelle)` liest sein letztes Argument **exakt in der Zellform** aus (196):
+
+```c
+arr = *(int**)(zelle + 0x08);                  /* das Objektfeld */
+for (i = *(s16*)(zelle + 0x02); i != 0; i--)   /* die Anzahl daneben */
+    { obj = *arr++; if (obj[4] == 0 && FUN_8c0121d8(obj+0x18, …)) { obj[4] = 1; *out++ = obj; } }
+liste = *(u32**)(zelle + 0x14);                /* und die dynamische Liste */
+while (liste) { knoten = *liste; liste = liste[1]; … }
+```
+
+**Damit ist die Frage aus (196) beantwortet**: `DAT_8c2e34ec` ist die **Eingabe** der
+Frustumkeulung — die „immer betrachteten" Weltobjekte, die `BSPX` beim Laden hineinschreibt, und die
+jedes Bild gegen das Sichtvolumen geprüft werden, bevor der Portaldurchlauf ab der Kamerazelle
+beginnt. Kein Lichtverknüpfungsindex, keine Kuriosität: **die Pseudo-Zelle ist die Wurzel der
+Sichtbarkeitsberechnung.**
+
+### RETRAKTION von todo (1038): der Portalpfad ist nicht tot
+
+(1038) schrieb:
+
+> „`FUN_8c115c40`'s only caller anywhere in the corpus is `FUN_8c094e6c` … so at its one confirmed
+> call site, the `if (DAT_8c152510 != 0)` branch … is **always false**, meaning `FUN_8c012104` /
+> `FUN_8c012024` / `FUN_8c012060` / `FUN_8c01220e` are provably dead code along this path."
+
+Der Nachsatz „along this path" war die richtige Vorsicht, aber die Zeile wurde seither als
+„Portalcode ist tot" weitergetragen. Sie ist widerlegt: `FUN_8c1158ec` ruft dieselben drei Funktionen,
+und seine Kette ist **pro Bild**:
+
+```
+FUN_8c04efe0 (Modusschleife)
+  └─ FUN_8c04dc12 (Weltschritt, 51 Zeilen: FUN_8c036950, Kamera FUN_8c036f40(DAT_8c148848), …)
+       └─ FUN_8c0c3b20
+            ├─ FUN_8c095b08()
+            └─ FUN_8c1158ec()      <- hier
+```
+
+`FUN_8c115c40` und `FUN_8c1158ec` verhalten sich zueinander wie in dieser Codebasis schon mehrfach
+gesehen: **eine Debug-Zwillingsfunktion mit `kmSetBorderColor`-Rahmen, und die echte daneben.** (1038)
+hat den Zwilling gefunden und daraus auf das Original geschlossen.
+
+> **Merksatz: „tot" ist eine Aussage über die Aufrufer, die man gefunden hat.** Die Gegenprobe ist
+> nicht, den einen Aufrufer genauer anzusehen, sondern **alle Lader der beteiligten Globalen
+> aufzuzählen** — hier hätte `0x8c2e34ec` sofort einen vierten Benutzer geliefert. Dieselbe Klasse wie
+> [[project_cheapshadow_system]]s „toter Code ist eine Aussage über EINEN Aufrufgraphen".
+
+### `PTR_DAT_8c0123e8`/`PTR_DAT_8c0123ec` sind Schreibzeiger auf zwei Felder — kein Code
+
+(197) endete mit: *„`FUN_8c115854` schreibt außerdem `&DAT_8c01496c` und `&DAT_8c012a2c` in zwei
+Zeigerplätze bei `0x8c0123e8`/`0x8c0123ec`. Beide Ziele sind Ghidra keine Funktionen — nicht
+verfolgt."* Sie sind Ghidra keine Funktionen, weil sie **kein Code sind**:
+
+```
+0x8c012a2c  16000 Byte Null  = 4000 Zeiger, Ende 0x8c0168ac
+0x8c01496c   8000 Byte Null  = 2000 Zeiger, Ende 0x8c0168ac   (genau die zweite Hälfte)
+```
+
+Zwei je 2000 Einträge lange, im Abbild genullte Zeigerfelder, direkt hintereinander, zusammen 16 KB.
+`0x8c0123e8`/`0x8c0123ec` tragen im Abbild bereits ihre Anfangsadressen und sind die **wandernden
+Schreibzeiger** darauf; `FUN_8c115854` setzt sie zurück. `FUN_8c012104` schiebt sie vor, `FUN_8c1158ec`
+rechnet die Anzahl als `(zeiger − basis) >> 2` aus und übergibt beide Listen an `FUN_8c0c4ff0` bzw.
+`FUN_8c0c3b34`, die je Eintrag arbeiten **und die Besuchsmarke (`obj[4]` bzw. `obj[1]`) wieder
+löschen** — der Rücksetzer, ohne den die Keulung im nächsten Bild nichts mehr fände.
+
+### Nebenher geschlossen: die Arena aus (203)
+
+`syMallocInit`s einziger Aufrufer ist `FUN_8c0cdf20`:
+
+```c
+syMallocInit((DAT_8c185a24 & ~0x1f | 0x80000000) + 0x20,
+             ((DAT_8c185a24 & 0xe0000000 | 0x0d000000) - (DAT_8c185a24 & ~0x1f | 0x80000000)) - 0x20);
+```
+
+`DAT_8c185a24` steht im Abbild und ist `0x8c32ef60`. Damit:
+
+```
+Abbild   0x8c010000 .. 0x8c189340
+BSS      bis         0x8c32ef60
+Halde    0x8c32ef80 .. 0x8d000000   = 0xcd1080 = 12,82 MiB
+```
+
+`0x8d000000` ist das Ende der 16 MB Hauptspeicher in P1. **Die Halde liegt also im Hauptspeicher, nicht
+im Klangspeicher** — die offene Frage aus (202)/(203). Direkt danach holt sich `FUN_8c0cdf20` mit
+`FUN_8c12376c(0x10000)` gleich 64 KB.
+
+### Geändert
+
+Nur `todo.md`. Kein Spielcode, kein Werkzeug berührt.
+
+### Offen
+
+* `FUN_8c0121d8` (der eigentliche Sichtbarkeitstest je Objekt) und `FUN_8c01220e` (der Portalzuschnitt)
+  sind weiterhin ungelesen.
+* Was `_DAT_8c23fccc`/`_DAT_8c23fcd0`/`_DAT_8c23fcd4`/`_DAT_8c23fcb0` sind — der Form nach die
+  Sichtvolumengrenzen, aber nicht nachgeprüft.
+* `FUN_8c095b08`, der zweite Aufruf in `FUN_8c0c3b20`, ist nicht angesehen.

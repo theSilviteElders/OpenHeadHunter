@@ -19882,3 +19882,130 @@ Maße für „wo ist Jack" — Peilung, Sichtabstand, Gehabstand.
 > aussah. Beantwortet hat sie **eine** Suche: der Schreiberzensus über die Globale zeigte den A\*,
 > und der Schreiberzensus über das Feld zeigte, dass es aus derselben Globale kommt. Wenn zwei
 > Fragen im selben Ausdruck stehen, zuerst prüfen, ob sie eine sind.
+
+---
+
+## (230) `gegner+0x20` ist ein **eigenes 836-Byte-KI-Objekt** — und dreimal wird auf `== 0` geprüft, ohne dass die Prüfung je beide Wege gehen kann
+
+Anlass war eine seit Juli in diesem Journal stehende, ausdrücklich als **Wand** notierte Frage
+(Zeile 1211): welcher Zeiger die `+0x2c`-Prüfung in `FUN_8c0fb6f0` trägt. Die Notiz schrieb, das
+brauche „Capstone-level register tracing at the 2 call sites" — genau das Werkzeug, das seit
+(214) existiert. Es hat zehn Minuten gedauert.
+
+### 1. `FUN_8c0fb6f0` hat **ein** Argument, nicht drei
+
+```
+0x8c0fb6f0  mov.l r8,@-r15 ; sts.l pr,@-r15
+0x8c0fb6f6  add #-0xda54,r15          ; 9644 Byte Rahmen
+0x8c0fb6fc  mov.l r4,@(0x25a8,r15)    ; und NUR r4 wird abgelegt
+```
+
+`r5`/`r6`/`r7` werden nie gelesen; Ghidras `param_2`/`param_3` sind Rahmenplätze. Beide
+Aufrufstellen laden nur `r4`:
+
+```
+0x8c0246a2   mov.l @(32,r0),r4   ; r0 = FUN_8c0dc150(ref)   -> API[191]
+0x8c0586e8   mov.l @(32,r4),r4   ; r4 = gegner              -> Bildschleife FUN_8c058dcc
+```
+
+Beide übergeben also **`gegner[0x20]`**. Die `+0x2c`-Prüfung sitzt damit **im KI-Objekt**, nicht im
+Gegnersatz und nicht im GameObject — die dritte Möglichkeit, die die alte Notiz gar nicht auf dem
+Zettel hatte. Das Tor selbst:
+
+```
+aiobj[0x2c] -> obj ;  obj[0x1e5] == 2  -> return
+                      obj[0x1e2] != 0  -> return
+```
+
+`+0x1e5` ist der bereits belegte Zeichenpfad-Wähler, `+0x1e3` der Nachbar aus (229).
+
+### 2. Das KI-Objekt: 836 Byte, **ein** Konstruktor, die Klasse ist ein Argument
+
+`FUN_8c0fab50(gameobject, klasse)`, `0x8c0fab50`–`0x8c0fabd0`:
+
+```
+aiobj = FUN_8c09bfa0(&halde 0x8c24a50c, 0x344)   ; 836 Byte
+aiobj[0x28] = klasse                              ; das 2. Argument
+aiobj[0x20] = 1
+FUN_8c09aeb2(obj+8, aiobj+0x34)                   ; Translation der Objektmatrix
+aiobj+0x40 <- aiobj+0x34 (12 B) ; aiobj+0x4c <- aiobj+0x34 (12 B)
+aiobj[0x2c] = gameobject                          ; @0x8c0fabc4  <-- der Ruecksprung
+aiobj[0x70] = 0
+```
+
+**Korrektur an Zeile 1211**: dort steht „each calling a different `FUN_8c0fabXX`-family
+constructor per class 0-6". Falsch — es ist **siebenmal dieselbe Funktion**:
+
+```
+FUN_8c0fab50(local_2c[7], 0) … FUN_8c0fab50(local_2c[7], 6)
+```
+
+Die Verhaltensklasse ist kein eigener Konstruktor, sondern das zweite Argument, und sie landet bei
+`aiobj+0x28`. Unabhängig gestützt: drei Kommentare in `src/asb_api.c`, die lange vor dieser Runde
+geschrieben wurden, nennen Felder `aiobj+0xb0`, `+0xbc`, `+0x114`, `+0x230`, `+0x320`, `+0x324`,
+`+0x330` — **alle** unter `0x344`, keines darüber.
+
+### 3. `gegner+0x8` ist ein Rundlaufplatz, kein Index
+
+Aus dem Spawner, `0x8c057ee0`-Gegend:
+
+```
+gegner[0x8] = DAT_8c14b0b0 & 7 ;  DAT_8c14b0b0++
+```
+
+Ein **beim Spawn vergebener Staffelplatz 0–7**, kein Tabellenindex (der steht bei `+0x4d38`).
+Damit ist (229)s Tor `((gegner[0x8]+4) mod 8) == (*0x8c14b62c & 7)` sauber belegt: die Gegner
+verteilen sich reihum auf die acht Bilder. Dieselbe Klammer steht bei `0x8c05943c` vor
+`FUN_8c01f5a4` — auch das läuft je Gegner nur jedes achte Bild.
+
+### 4. Der Fund: dreimal `gegner[0x20] == 0`, dreimal ohne Gegenzweig
+
+| Stelle | Prüfung | Was danach kommt |
+|---|---|---|
+| `FUN_8c0571f4` Zeile 72 | `== 0` → `FUN_8c078758(&pos)` (Bodenfang) | steht **vor** der Klassenkette; der Satz ist frisch genullt und `DAT_8c14b0cc` wird nur **angehängt**, nie recycelt → **immer wahr**, der `else`-Zweig ist tot |
+| `FUN_8c0571f4` `0x8c057e66` | `== 0` → Ersatzpartikel `Particle_System01` nach `gegner+0x4bdc` | `0x8c057ea6`: `mov.l r1,@(0x288,r2)` mit `r2 = gegner[0x20]` — **unbedingt**, 64 Byte später |
+| `FUN_8c058dcc` `0x8c058e9e` | `== 0` → Höhenblock (`FUN_8c077d9c`) | `0x8c058f2e`: `mov.l @(32,r1),r1` und sofort `@(0x284,·)` — **unbedingt**, 200 Byte später |
+
+Zweimal dieselbe Gestalt: ein abgesicherter „kein KI-Objekt"-Ersatzweg, unmittelbar gefolgt von
+einer **ungeprüften** Dereferenzierung genau des Zeigers, dessen Nullheit gerade behandelt wurde.
+Das ist der Rest einer Zeit, in der `gegner[0x20]` optional war. Heute setzen **alle sieben**
+Klassenzweige es, und kein überlebensfähiger Zustand erreicht die Ersatzwege.
+
+Damit ist auch (229)s offener Punkt beantwortet — aber **anders als vermutet**: nicht „toter Code",
+sondern eine Absicherung, die ihre eigene Voraussetzung 60 bzw. 200 Byte später widerruft.
+
+### 5. Nebenbefund: die Gegner-Paarmatrix `gegner+0x4bc8`
+
+`FUN_8c056c4c(n)` legt den Gegnerpool an: `n × 0x4d3c` Sätze, drei `n`-Wort-Felder — und **je
+Gegner ein weiteres `n`-Wort-Feld bei `+0x4bc8`**, also eine `n × n`-Matrix. Ihre Benutzer:
+
+```
+FUN_8c01f5a4(ich)   ; Rundlauf, ein Gegner je 8 Bilder, aufgerufen @0x8c05944a
+  je anderer lebender Gegner mit gegner[0x4cf0] != 0 und paar[ich][anderer] == 0:
+      FUN_8c01f6b8(ich, anderer, &d)   ; d = FUN_8c011526 = 3D-Abstand der beiden
+  gefunden?  d > 250.0f  -> gegner[0x110] |= 0x200000
+                            (ausser gegner[0x15c] != 0 und gegner[0x11c] == 10: nichts)
+             d <= 250.0f -> gegner[0x110] |= 0x20000000  UND  paar[ich][anderer] = 1
+FUN_8c05d66e(gegner) ; loescht die ganze SPALTE dieses Gegners in ALLEN Paarfeldern
+```
+
+Also eine **Einmal-Sperre je Gegnerpaar**: die Nahfall-Nachricht (`0x20000000`) feuert je Paar
+genau einmal, die Fernfall-Nachricht (`0x200000`) hat keine Sperre. `0x200000` ist neu im
+Wertevorrat von `+0x110` aus (224). Schwelle: `250.0f` (Literal `0x8c01f660`), Wächter ist
+`-1.0f`.
+
+### Offen
+
+* Was `FUN_8c01f6b8` neben dem Abstand noch entscheidet (es gibt ein `bool` zurück, das aus
+  weiteren Rechnungen kommt) — und ob `0x200000`/`0x20000000` „Kollege im Weg" heissen.
+* Ob `aiobj+0x28` (die Klasse 0–6) irgendwo gelesen wird, oder ob nur die beim Spawn gewählten
+  Funktionszeiger zählen.
+* Weiter offen aus (228): welche Waffen die Typen 3 und 10 sind.
+* Weiter offen aus (221)/(220): die Regelung in `FUN_8c0e4584`.
+
+> **Eine als „Wand" notierte Frage ist eine Frage mit Verfallsdatum.** Zeile 1211 hat im Juli
+> genau aufgeschrieben, *welches* Werkzeug fehlt („Capstone-level register tracing at the 2 call
+> sites"). Dieses Werkzeug ist seit (214) da; die Frage stand trotzdem noch acht Runden herum,
+> weil niemand die Liste der Wände gegen die Liste der neuen Werkzeuge gehalten hat. Wer eine
+> Blockade notiert, notiert damit auch einen **Auslöser** — und der gehört geprüft, sobald sich
+> das Werkzeugkästchen ändert.

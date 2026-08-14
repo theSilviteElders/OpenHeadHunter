@@ -6466,14 +6466,37 @@ static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  alert_nearest_enem
      * FUN_8c05ce84(r4 = the FIRST-pushed int, r5 = &pos, r6 = the
      * LAST-pushed int, fr4 = radius). FUN_8c05ce84 branches on r4:
      *     r4 != 0 -> FUN_8c05cbbe   nearest enemy, sets flag 0x20
-     *     r4 == 0 -> FUN_8c05cd38   sets 4 or 0x8000000 depending on the
-     *                               target's state category (enemy+0x4c8c),
+     *     r4 == 0 -> FUN_8c05cd38   sets 0x8000000 on EVERY enemy in range
      *                               and copies the position to enemy+0x4bb0
      * In the corpus: DECOY.ASB passes 1 (radius 2000) and therefore takes
      * the nearest-enemy path; DSO_GRENADE.ASB (5000/2500) and DSO_MINE.ASB
-     * (5000) pass 0 and take the other one. The note above describes only
-     * FUN_8c05cbbe and treats the flag as `ignore_los`; whatever r6 does,
-     * it is not the argument that selects the implementation.
+     * (5000) pass 0 and take the other one.
+     *
+     * CORRECTION 2026-08-14 (todo.md (228)): the line above used to read
+     * "sets 4 or 0x8000000 depending on the target's state category
+     * (enemy+0x4c8c)". That was wrong -- FUN_8c05cd38 is now read in full
+     * (0x8c05cd38-0x8c05ce70) and has exactly ONE FUN_8c05ddcc call, at
+     * 0x8c05ce52, with an unconditional r5 = 0x08000000. The 4/0x8000000
+     * branch belongs to FUN_8c0de4aa; the two got conflated in prose.
+     *
+     * r6 IS `ignore_los`, now proven rather than guessed: both scans carry
+     * the identical `tst r6,r6 ; bf <past the ray>` gate around the
+     * FUN_8c046e96 .ACT segment query (0x8c05cc56 / 0x8c05cdb0). Nonzero
+     * skips the line-of-sight check. FUN_8c05cd38 has a second bypass:
+     * the ray only runs when enemy+0xd4 >= 700.0f.
+     *
+     * FUN_8c05cbbe's query record asks for category mask 0x40 ("Sound")
+     * at rec+0x28, uses SQUARED distance (FUN_8c01155a, fipr fv0,fv0 with
+     * w=0) against radius*radius, and after picking the winner snaps the
+     * stored target Y to enemy_y + 80 when the noise is within +/-100 of
+     * the enemy's own height -- the same +80 chest-height convention as
+     * FUN_8c05da66/API[616].
+     *
+     * The 0x20 flag is CONSUMED (todo.md (228)): FUN_8c058044(mask, pos)
+     * tests (enemy[0x110] | enemy[0x114]) & mask against a caller-supplied
+     * mask register, and one of its two call sites (0x8c05826a) passes
+     * exactly 0x20. It elects a single enemy and then clears the mask bits
+     * from every OTHER enemy -- only one guard reacts per noise.
      */
 {
     /* CONFIRMED (todo.md's "Alert propagation between enemies" row,

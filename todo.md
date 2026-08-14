@@ -19567,3 +19567,171 @@ Hör-Scan aus wie eine Granate.** Welchen der beiden Zweige die Waffe nimmt, ist
 * Welchen Zweig `FUN_8c1000c8` wählt.
 * Die Rolle von `r6` (dem zuletzt gepushten Int).
 * Aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.
+
+## (228) Der Lärm-Alarm komplett: Waffentyp-Lautstärketabelle, `ignore_los` belegt, und eine WAHL mit Stimmentzug
+
+Beide offenen Punkte aus (227) sind geschlossen, und die Suche danach hat den fehlenden Verbraucher
+der Alarmflags gefunden.
+
+### 1. Welchen Zweig die Waffe nimmt
+
+`--find-calls 0x8c05ce84` gibt alle vier Aufrufstellen mit aufgelösten Registern:
+
+```
+0x8c024860   API[197]        r4=?    (aus dem Skript)
+0x8c1004c6   FUN_8c1000c8    r4=1  r6=0
+0x8c10053e   FUN_8c1000c8    r4=1  r6=0
+0x8c11cdf8   FUN_8c11cd6c    r4=0  r6=1
+```
+
+**Der Schuss nimmt denselben Zweig wie der Köder**: `FUN_8c05cbbe`, nächster Gegner, Flagwert `0x20`,
+Sichtprüfung eingeschaltet.
+
+### 2. Eine Lautstärketabelle nach Waffentyp
+
+Um die zwei Aufrufstellen herum steht eine Kette von Vergleichen auf `ctx+0x1ac` (das belegte
+Waffentypfeld). Vollständig, aus den Opcodes bei `0x8c1004ac`–`0x8c100540`:
+
+```
+typ == 10                  -> FUN_8c05ce84(1, pos, 0, 500.0f)
+typ == 3, 7, 8 oder 9      -> gar kein Aufruf
+sonst                      -> FUN_8c05ce84(1, pos, 0, 2500.0f)
+```
+
+Literale byteweise geprüft: `0x8c1004f8` = `500.0f`, `0x8c100550` = `2500.0f`. Zum Vergleich aus (227):
+Köder `2000f`, Granate `5000f`/`2500f`, Mine `5000f`.
+
+Der Klangursprung ist **die Waffenmatrix**, nicht Jacks Wurzel: `pos` ist `r15+60`, gefüllt von
+`FUN_8c09aeb2(ctx+0x1c8, …)` — dem belegten „Übersetzungsspalte einer 3×4-Matrix als Vec3"-Helfer.
+
+Die Typen 7/8/9 führt Zeile 639 seit Juli als „drei bestimmte Gadget-Plätze". Was Typ 3 und Typ 10
+sind, ist **nicht** nachgesehen; die naheliegende Lesart „3 = schallgedämpft" (das ROM hat eine Bank
+`Weapons\GunSilenced_Shot`) ist eine **Vermutung**, kein Befund. Der Versuch, die Typen über die
+Pro-Typ-Tabelle zu benennen, scheiterte an einer eigenen Fehlannahme: `_DAT_8c10f828` ist **kein**
+11-Einträge-Feld, sondern ein Literalpoolwort, das den Zeiger `0x8c2e1e3c` enthält — die echte Tabelle
+liegt im Speicherabbild des Spielstands und ist statisch nicht lesbar.
+
+### 3. `r6` ist `ignore_los` — belegt, nicht mehr geraten
+
+In **beiden** Scans dieselben vier Befehle, an denselben relativen Stellen
+(`0x8c05cc56` bzw. `0x8c05cdb0`):
+
+```
+r2 = arg3 ; tst r2,r2 ; bf <hinter den Strahl>
+    FUN_8c046e96(*0x8c148cb8, klangpos, gegner+0x5c, 1, &rahmen)
+    != 0 -> Gegner überspringen
+```
+
+Ungleich null überspringt also genau den `.ACT`-Sichtstrahl. Die Bezeichnung `ignore_los`, die
+`asb_api.c` seit Juli **vermutete**, ist damit aus den Opcodes bestätigt.
+
+`FUN_8c05cd38` hat einen **zweiten** Umgehungsweg: der Strahl läuft nur, wenn `gegner+0xd4 >= 700.0f`
+(`0x8c05cda4`–`0x8c05cdae`, Literal `0x8c05ce24` = `700.0f`).
+
+### 4. `FUN_8c05cbbe` vollständig transkribiert
+
+```
+bester = 0 ; bester_abstand = 1e9   (Literal 0x8c05cbfc = 9999999.0f)
+je Gegner (0x8c14b0bc + i*0x4d3c, Anzahl 0x8c14b0cc):
+    Platz leer -> weiter
+    d = FUN_8c01155a(gegner+0x5c, klangpos)        QUADRIERTER Abstand
+    radius*radius > d ?  sonst weiter              deshalb wird der Radius quadriert
+    bester_abstand > d ? sonst weiter
+    rahmen+0x28 = 0x40 ; rahmen+0x20 = 0           Abfragemaske = Kategorie "Sound"
+    wenn arg3 == 0 und der Sichtstrahl trifft -> weiter
+    bester = gegner ; bester_abstand = d
+wenn bester:
+    FUN_8c05ddcc(bester, 0x20)                     Postfach
+    memcpy(bester+0x4bb0, klangpos, 12)            das Zielfeld
+    wenn  gegner_y - 100 < klang_y < gegner_y + 100:
+        bester[0x4bb4] = gegner_y + 80             Ziel-Y auf Brusthöhe rasten
+```
+
+`FUN_8c01155a` ist damit benannt: **quadrierter 3D-Abstand**, `fipr fv0,fv0` mit `fldi0 fr3`, also
+`w = 0` (Richtung, kein Punkt). Der Nachbar bei `0x8c011574` ist der **2D**-Zwilling (Komponenten 0
+und 2, also XZ). Ohne die `fipr`-Ergänzung am Zerleger wäre die Zeile leer geblieben.
+
+Die `80,0f` sind dieselben wie in `FUN_8c05da66`/`API[616]` (Merksatz aus (216)). Die Rasterung heißt:
+liegt der Lärm ungefähr auf Augenhöhe, schaut der Gegner geradeaus statt auf den Boden.
+
+`rahmen+0x28 = 0x40` bestätigt aus den Opcodes, was `docs/formats.md` Zeile 9624 bisher aus dem
+Verhalten ableitete: dieser Scan fragt die Kategorie **Sound** ab.
+
+### 5. KORREKTUR an meinem eigenen (227)-Kommentar
+
+`src/asb_api.c` sagte nach (227): `FUN_8c05cd38` „sets 4 or 0x8000000 depending on the target's state
+category (enemy+0x4c8c)". **Das ist falsch.** Die Funktion ist jetzt ganz gelesen
+(`0x8c05cd38`–`0x8c05ce70`), sie hat genau **einen** `FUN_8c05ddcc`-Aufruf, bei `0x8c05ce52`, mit
+unbedingtem `r5 = 0x08000000`. Kein `4`, kein Zweig auf `+0x4c8c`. Das gehört `FUN_8c0de4aa`, mit dem
+ich es beim Zusammenfassen verwechselt habe.
+
+**Zeile 19480 dieses Journals hatte es eine Runde vorher richtig** (`FUN_8c05cd38 -> FUN_8c05ddcc(enemy,
+0x8000000)`). Die Prosa, die ich danach in den Quelltext schrieb, war schlechter als die Notiz, aus der
+sie stammte.
+
+> **Eine Zusammenfassung altert schneller als die Notiz, die sie zusammenfasst.** Der Fehler entstand
+> nicht beim Lesen des ROMs, sondern beim Umformulieren zweier benachbarter Befunde in einen Satz.
+> Beim Übertragen einer Journalzeile in den Quelltext die **Zeile** danebenlegen, nicht die Erinnerung.
+
+### 6. Und was daraus folgte: die Alarmflags werden per MASKE abgefragt
+
+Aus 5 ergab sich die Frage, ob der Granatenzweig überhaupt etwas bewirkt — `0x8000000` ist seit (226)
+die tote Nachricht. Also die Gegenfrage: wird `0x20` denn geprüft?
+
+Erster Anlauf, **und er war falsch**: `tst #0x20,r0` findet 17 Stellen im ganzen Abbild, keine im
+Gegnerband; das Registeridiom `mov #0x20,Rn` + `tst` findet 49, keine im Gegnerband. Kontrolle sitzt
+(`tst #0x02` — der belegte `& 2`-Test — sowie `#0x08`/`#0x10` stehen sehr wohl dort). Das sah nach
+„auch `0x20` ist tot" aus.
+
+Es ist nicht tot. Die 18 `0x110`-Zugriffe im Gegnerband einzeln angesehen, und bei `0x8c05807a` steht:
+
+```
+r3 = gegner[0x110] ; r1 = *(r15+20) ; tst r3,r1 ; bf …
+r3 = gegner[0x114] ; r2 = *(r15+20) ; tst r3,r2 ; bf …
+```
+
+**Die Maske kommt aus einem Argument.** Eine Zählung über Immediate-Werte kann diesen Verbraucher
+grundsätzlich nicht sehen. `FUN_8c058044(maske, pos)` hat genau zwei Aufrufstellen:
+
+```
+0x8c05826a   r4 = 0x20      r5 = 0x8c23559c
+0x8c0582e8   r4 = 0x80000   r5 = 0x8c235588
+```
+
+`0x20` ist der Wert, den `FUN_8c05cbbe` setzt. **Der Schuss-/Köderalarm wird gelesen.**
+
+### 7. Was `FUN_8c058044` tut: eine Wahl mit Stimmentzug
+
+Ganz gelesen, `0x8c058044`–`0x8c058138`:
+
+```
+Schleife 1: unter allen Gegnern mit (gegner[0x110] | gegner[0x114]) & maske
+            den ersten mit gegner[0xd4] unter der Schwelle wählen
+            (Anfangsschwelle 1e9 @0x8c05809c, danach die RAM-Globale 0x8c189ed4)
+Schleife 2: je Gegner AUSSER dem Gewinner:
+            gegner[0x110] &= ~maske
+            gegner[0x114] &= ~maske
+```
+
+**Genau ein Gegner behält das Bit, allen anderen wird es entzogen.** Das ist die Mechanik hinter
+„nur eine Wache sagt *Was war das?*". Beide Wahlgänge laufen aus einer Funktion, die bei `0x8c0582f2`
+endet, und **nur dann**, wenn kein Gegner bereits im zugehörigen Zustand ist (Wahlgang 2 prüft
+`gegner+0x11c == 9 || == 10`). Die Ergebnisglobalen sind `0x8c14b0f0` und `0x8c14b0f4`, direkt neben
+der Gegnertabelle.
+
+Nebenbefund: `r5` (die Position) wird in `FUN_8c058044` **nie gelesen** — `@(16,r15)` kommt im ganzen
+Rumpf nicht vor, und der Rahmen wandert nicht. Ein totes Argument.
+
+> **Ein Nullergebnis über Immediates ist kein Nullergebnis über Tests.** (226) hat gelernt, dass eine
+> Konstantensuche die Masken mitprüfen muss, die sie enthalten. Hier war die Lücke eine Ebene tiefer:
+> der Test benutzt überhaupt kein Immediate. Die tragfähige Frage war nie „wer testet Bit 5", sondern
+> „wer liest `+0x110`" — 18 Stellen im Band, in zehn Minuten von Hand durchgesehen, und die dritte war
+> die Antwort.
+
+### Offen
+
+* Welche Waffen die Typen 3 und 10 sind (die Tabelle liegt im Spielstandsabbild).
+* Der Wert der RAM-Globalen `0x8c189ed4` (die Wahlschwelle) und die Bedeutung von `gegner+0xd4`.
+* Ob `0x8000000` irgendwo als **Maske** an `FUN_8c058044`-artige Abfragen geht — die zwei bekannten
+  Aufrufstellen nehmen es nicht.
+* Aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.

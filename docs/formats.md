@@ -461,7 +461,7 @@ work — that is what names the bits:
 
 | bit | mask | category | evidence |
 |---|---|---|---|
-| 6 | `0x40` | **Sound** | `FUN_8c0d5c20`, inside the 0x5c-stride positional-audio emitter pool at `0x8c2c1928` (the pool `FUN_8c0d5de8` plays from): distance + occlusion raycast + radius compare. Also `FUN_8c05cbbe`/`FUN_8c05cd38`, i.e. an enemy asking whether it can *hear* something. |
+| 6 | `0x40` | **Sound** | `FUN_8c0d5c20`, inside the 0x5c-stride positional-audio emitter pool at `0x8c2c1928` (the pool `FUN_8c0d5de8` plays from): distance + occlusion raycast + radius compare. Also `FUN_8c05cbbe`/`FUN_8c05cd38`, i.e. an enemy asking whether it can *hear* something — **byte-confirmed 2026-08-14** (`todo.md` (228)): both write the literal `0x40` into their query record at `+0x28` (`0x8c05cc4c`, `0x8c05cd98`) right before calling `FUN_8c046e96`, so this row no longer rests on behaviour alone. |
 | 7 | `0x80` | **Camera** | set on **100 % of the leaves in all 81 `_cam` files**, minimum 1.00 — no other bit is universal in any layer. |
 | 8 | `0x100` | **Hero** | `FUN_8c1114dc` (player-controller range) queries `_col` with it. Also what raycast mode 5 falls back to for blast line-of-sight. |
 | 9 | `0x200` | **Enemies** | `FUN_8c01e384` queries `_col` with it and is called from `FUN_8c059384`, in the enemy-manager module. |

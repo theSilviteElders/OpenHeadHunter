@@ -6497,6 +6497,26 @@ static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  alert_nearest_enem
      * mask register, and one of its two call sites (0x8c05826a) passes
      * exactly 0x20. It elects a single enemy and then clears the mask bits
      * from every OTHER enemy -- only one guard reacts per noise.
+     *
+     * WHICH guard, exactly (todo.md (229)): the election ranks candidates by
+     * enemy+0xd4, which is now identified rather than guessed -- it is the
+     * A* WALKING distance from that enemy to the hero, written in exactly
+     * one place (FUN_8c058dcc @0x8c058fb4) from the A*'s own output global
+     * _DAT_8c189ed4, and refreshed round-robin once every 8 frames per
+     * enemy (gate: ((enemy[0x8]+4) mod 8) == (*0x8c14b62c & 7)). No path ->
+     * 9999999.0f. So the intended rule is "the guard who can actually WALK
+     * to Jack fastest investigates", not "the nearest by line of sight",
+     * and FUN_8c058044's r5 (the noise position) is dead because the metric
+     * never needed it.
+     *
+     * ...except the loop does not implement that rule. The comparison reads
+     * enemy[0xd4], but the running best is assigned from *0x8c189ed4 -- the
+     * A*'s scratch global, i.e. whichever enemy the round-robin happened to
+     * re-path this frame. Confirmed in both the opcodes (0x8c0580aa-
+     * 0x8c0580bc) and Ghidra's C ("uStack_14 = _DAT_8c189ed4;" against
+     * "piVar1[0x35]"). Net effect: not an argmin. This is an original-game
+     * defect, recorded here so the port does not "faithfully" reproduce a
+     * typo -- if this is ever wired up, implement the argmin.
      */
 {
     /* CONFIRMED (todo.md's "Alert propagation between enemies" row,

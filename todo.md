@@ -19735,3 +19735,150 @@ Rumpf nicht vor, und der Rahmen wandert nicht. Ein totes Argument.
 * Ob `0x8000000` irgendwo als **Maske** an `FUN_8c058044`-artige Abfragen geht — die zwei bekannten
   Aufrufstellen nehmen es nicht.
 * Aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.
+
+---
+
+## (229) `gegner+0xd4` ist der **A\*-Laufweg zum Helden** — und die Wahl aus (228) vergleicht ihn mit der falschen Zahl
+
+Zwei der drei offenen Punkte aus (228) sind damit geschlossen, und zwar gemeinsam: es waren
+dieselbe Frage. Alles unten steht in Opcodes, nicht in Prosa.
+
+### 1. `_DAT_8c189ed4` ist keine „Wahlschwelle", sondern das Ausgabefach des A\*
+
+`tools/find_writers.py` findet **fünf** Schreibstellen, alle `fmov FRm,@Rn`, alle zwischen
+`0x8c01e6d4` und `0x8c01ec06` — also alle **innerhalb einer einzigen Funktion**, `FUN_8c01e5d2`.
+Das ist der Gegner-A\* aus (184)/(185) (er trägt selbst den Beleg: `FUN_8c04ca44` mit
+`"Increase maximum number of A* no…"`). `0x8c189ed4` ist die **Gesamtlänge des zuletzt
+gelaufenen Weges** — genau das, was (185) schon notiert hatte; ich hatte es in (228) nur nicht
+wiedererkannt, weil ich die Globale dort zum ersten Mal in einem anderen Kontext sah.
+
+Das Abbild endet bei `0x8c189340`, die Globale liegt also im BSS und ist statisch nicht lesbar —
+aber danach zu fragen war ohnehin die falsche Frage.
+
+### 2. `gegner+0xd4` — genau ein Schreiber, und der klärt alles
+
+Der Offsetzensus über `mov.w #0xd4 -> r0` (111 Stellen bildweit, nach Band gefiltert) lässt im
+Gegnerband genau zwei Fließkomma-**Schreibstellen** übrig, beide in `FUN_8c058dcc`:
+
+```
+0x8c058f68   r1 = (*0x8c14b62c) & 7                  ; Bildzaehler
+0x8c058f70   r0 = (gegner[0x8] + 4)  mod(vorzeichen) 8
+0x8c058f8a   cmp/eq r0,r1  ; bf -> ueberspringen      ; Rundlauf: 1 Gegner je 8 Bilder
+0x8c058f90   push 1                                   ; 5. Argument (Stapel) = add_first_leg
+0x8c058f92   r7 = 0x8c2e1a64                          ; HELDENPOSITION (belegt, siehe todo Z.520)
+0x8c058f94   r6 = gegner + 0x5c                       ; eigene Position
+0x8c058f98   r5 = gegner[0x2c]                        ; Startknoten
+0x8c058f9c   r4 = gegner[0x24]                        ; Wegegraph
+0x8c058fa2   jsr FUN_8c01e5d2                         ; A*
+0x8c058fa8   Ergebnis == -1 ?
+   ja  -> 0x8c058fec  gegner[0xd4] = 9999999.0f       ; Literal @0x8c059080
+   nein-> 0x8c058fb4  gegner[0xd4] = *0x8c189ed4      ; die Weglaenge
+```
+
+Also: **`gegner+0xd4` ist die A\*-Laufweglänge vom Gegner zum Helden**, alle acht Bilder je Gegner
+aufgefrischt, mit `9999999.0f` als „unerreichbar". Kein „Prioritäts-/Punktewert", wie (224)–(228)
+vorsichtshalber schrieben.
+
+Der Zähler `0x8c14b62c` ist belegt: `= 0` bei `0x8c04c2f8` (Levelstart), `+= 1` bei `0x8c0f1c78`
+(Bildende). Zwei Schreiber, sonst keiner.
+
+Damit erklärt sich auch das **tote `r5`** aus (228): die Wahl misst gar nicht den Abstand zum
+Lärm, sondern zum Spieler. Die Position wurde nie gebraucht. Die gemeinte Regel lautet
+**„der Wachmann, der Jack am schnellsten zu Fuß erreichen kann, geht nachsehen"**.
+
+### 3. Der Fehler: die Schleife setzt das laufende Minimum aus der falschen Quelle
+
+```
+0x8c05804e   fr3 = 1.0e9                       ; bestes = 1e9  (Literal @0x8c05809c)
+   je Gegner mit (gegner[0x110] | gegner[0x114]) & maske:
+0x8c0580ac   fr2 = gegner[0xd4]
+0x8c0580ae   fcmp/gt fr2,fr3                   ; T = (bestes > gegner[0xd4])
+0x8c0580b0   bf -> weiter
+0x8c0580b2   r3 = 0x8c189ed4
+0x8c0580b4   fr2 = *r3
+0x8c0580b8   bestes = fr2                      ; <-- NICHT gegner[0xd4]
+0x8c0580bc   gewinner = gegner
+```
+
+**Verglichen wird `gegner[0xd4]`, zugewiesen wird die A\*-Kladde `*0x8c189ed4`.** Ghidra sagt
+dasselbe, ohne dass ich es ihm nahelege:
+
+```c
+if (in_FPSCR_PR == '\0' && (float)((ulonglong)uVar2 >> 0x20) < (float)uVar2) {
+  uStack_14 = _DAT_8c189ed4;      /* piVar1[0x35] waere richtig */
+  local_10  = piVar1;
+}
+```
+
+Damit ist es **kein Minimum**. `*0x8c189ed4` ist während der Schleife konstant (in
+`FUN_8c058044` läuft kein A\*) und enthält die Weglänge desjenigen Gegners, den der Rundlauf in
+diesem Bild zufällig aufgefrischt hat. Der Ablauf ist also:
+
+* der erste markierte Gegner mit `d < 1e9` wird Gewinner — und weil `9999999 < 1e9` gilt, ist das
+  **auch ein unerreichbarer Gegner**;
+* danach steht `bestes` fest auf dem Fremdwert `S`, und **jeder spätere** Gegner mit `d < S`
+  überschreibt den Gewinner;
+* effektiv gewinnt der **letzte** markierte Gegner mit `d < S`.
+
+Das ist ein Tippfehler im Originalspiel, kein Entwurf. Im Port als solcher vermerkt
+(`src/asb_api.c`, `api_197`), damit niemand ihn „originalgetreu" nachbaut.
+
+### 4. Nebenbefund: die Abstandsfamilie ist vollständig, vier Blätter nebeneinander
+
+(228) hatte zwei davon. Es sind vier, lückenlos hintereinander im Abbild:
+
+| Adresse | Rechnung | Wurzel? |
+|---|---|---|
+| `0x8c011526` | 3D, `fipr fv0,fv0` mit `fldi0 fr3` | **ja** (`rts`-Verzögerungsschlitz `fsqrt`) |
+| `0x8c011542` | 2D (XZ), `fmul`/`fadd` | **ja** |
+| `0x8c01155a` | 3D, `fipr` | nein — quadriert |
+| `0x8c011574` | 2D (XZ) | nein — quadriert |
+
+Ebenso doppelt vorhanden: die Winkelnormierung auf `(-π, π]` liegt **zweimal** im Abbild,
+`FUN_8c056bfc` und `FUN_8c06f62c`, Befehl für Befehl gleich (Literale `2π` / `-π` / `+π`,
+`while (x < -π) x += 2π; while (x > π) x -= 2π;`, in-place, `void`).
+
+### 5. Der Wahrnehmungsblock `gegner+0xc8 … +0xdc`
+
+`FUN_8c058dcc` läuft je Bild über alle Gegner und füllt einen zusammenhängenden Satz „wo ist
+Jack"-Felder. Aus den Opcodes `0x8c058dcc`–`0x8c058fee`:
+
+```
++0x1e3 am Objekt gegner[0x1c]  = 0 wenn tot oder gegner[0xd]==22, sonst 1   (Zeichenpfad)
++0x4bd0                        Abwaertszaehler, je Bild -1 solange != 0
++0x4c38                        Aufwaertszaehler, je Bild +1
++0x6c = +0x60                  ; Y gleichsetzen, VOR der Wegmessung
++0x74 = dist2(+0x68, +0x5c)    ; also WAAGERECHTER Bildschritt, quadriert
++0x68 <- +0x5c (12 B)          ; +0x68 = Position des letzten Bildes
++0x5c <- Translation aus der Matrix des Objekts gegner[0x1c]  (FUN_8c09aeb2)
++0xd8 = Eulerwinkel der Richtung GEGNER -> HELD   (FUN_8c01de1c)
++0xc8 = +0xdc - obj[0x284] - obj[0x74],  auf (-π,π] normiert   (obj = gegner[0x20])
++0xd0 = 3D-Luftlinie zum Helden      (FUN_8c011526, mit Wurzel)
++0xd4 = A*-Laufweg zum Helden        (alle 8 Bilder, siehe oben)
+```
+
+`FUN_8c01de1c(a, b, out)` ist dabei `FUN_8c098b88(&tmp, a, b)` — Differenz `b - a`, dann
+`atan2` über den belegten libm-Kern `FUN_8c1242b0` — gefolgt von `FUN_8c06f842(&tmp)`, das die
+Winkelnormierung auf alle drei Komponenten anwendet, und einer 12-Byte-Kopie via `FUN_8c123e20`.
+Die Richtung ist **vom Gegner zum Helden** (`fsub fr3,fr2` mit `fr2 = held`, `fr3 = gegner`).
+
+`+0xc8` ist damit die **relative Peilung**: Blickrichtung des Gegners abgezogen, auf ±π gefaltet.
+Zusammen mit `+0xd0` (Luftlinie) und `+0xd4` (Laufweg) hat jeder Gegner je Bild drei verschiedene
+Maße für „wo ist Jack" — Peilung, Sichtabstand, Gehabstand.
+
+### Offen
+
+* Bei `0x8c058ea2` steht ein Block, der `gegner[0x60]` (das Y der Position) aus
+  `FUN_8c077d9c(gegner+0x5c)` neu setzt und um `(gegner[0x1c])[0x1c0]` verschiebt — Gestalt einer
+  Bodenhöhen-Abfrage. Er läuft **nur wenn `gegner[0x20] == 0`**; 60 Byte später wird `gegner[0x20]`
+  bei `0x8c058f2e` **unbedingt** dereferenziert. Entweder ist der Block tot oder der Code liefe
+  auf eine Nulldereferenzierung. Statisch nicht entscheidbar — offen.
+* Weiter offen aus (228): welche Waffen die Typen 3 und 10 sind (Tabelle im Spielstandsabbild).
+* Weiter offen aus (221)/(220): die Regelung in `FUN_8c0e4584`, die Unterstruktur bei `+0x70`.
+
+> **Zwei offene Punkte einer Liste können derselbe Punkt sein.** (228) hat „was ist
+> `0x8c189ed4`" und „was ist `gegner+0xd4`" als zwei Fragen notiert und beide als schwer
+> eingestuft — die eine, weil die Globale im BSS liegt, die andere, weil das Feld nach nichts
+> aussah. Beantwortet hat sie **eine** Suche: der Schreiberzensus über die Globale zeigte den A\*,
+> und der Schreiberzensus über das Feld zeigte, dass es aus derselben Globale kommt. Wenn zwei
+> Fragen im selben Ausdruck stehen, zuerst prüfen, ob sie eine sind.

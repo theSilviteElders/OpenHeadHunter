@@ -1179,6 +1179,32 @@ XZ distance helper with 14 unrelated callers, used here exactly once, after the 
 off-graph first leg `dist2D(node[start_node], fine_pos)` onto the reported total when
 `add_first_leg != 0`.
 
+**Who consumes the reported total** (2026-08-14, `todo.md` (229)). The total length lands in the
+scratch global `_DAT_8c189ed4` — five `fmov` writers image-wide, *all* inside `FUN_8c01e5d2`
+itself, so nothing else produces it. Its main consumer is the per-frame enemy update
+`FUN_8c058dcc`, which round-robins one enemy per 8 frames (gate: `((enemy[0x8] + 4) mod 8) ==
+(*0x8c14b62c & 7)`; the counter is zeroed at `0x8c04c2f8` and incremented at `0x8c0f1c78`), calls
+`FUN_8c01e5d2(enemy[0x24], enemy[0x2c], enemy+0x5c, &_DAT_8c2e1a64 /* hero position */, 1)` and
+stores the result into **`enemy+0xd4`** — `9999999.0f` when the A\* returns `-1`. So `enemy+0xd4`
+is the enemy's **walking distance to the player**, refreshed 8× less often than the frame rate.
+
+Caveat for anyone porting the alert election `FUN_8c058044`: it compares `enemy[0xd4]` but assigns
+its running minimum from `*0x8c189ed4` (opcodes `0x8c0580aa`–`0x8c0580bc`; Ghidra prints
+`uStack_14 = _DAT_8c189ed4;` where `piVar1[0x35]` was meant). That is an original-game defect —
+the election is not an argmin. Implement the argmin, not the ROM.
+
+The distance primitives this AI code draws on are four adjacent leaves, easy to confuse:
+
+| Address | Metric | Square-rooted |
+|---|---|---|
+| `FUN_8c011526` | 3D (`fipr fv0,fv0` with `fldi0 fr3`, i.e. `w = 0`) | yes (`fsqrt` in the `rts` delay slot) |
+| `FUN_8c011542` | 2D, XZ only | yes |
+| `FUN_8c01155a` | 3D | **no** — squared |
+| `FUN_8c011574` | 2D, XZ only | **no** — squared |
+
+Likewise, the angle normalisation to `(-π, π]` exists **twice**, instruction for instruction:
+`FUN_8c056bfc` and `FUN_8c06f62c` (in-place, `void`, literals `2π` / `-π` / `+π`).
+
 ### `DOOR` — interactive door placement (`FUN_8c0c1c10`)
 
 **Byte-verified against a real file** (`assets/S22_GS/GAMEDATA/GASSTATION/E2_GASSTATION.AGD`, all 7 door groups, parse lands exactly on the following `ITEM` tag with 0 slack). Correcting an earlier draft of this section: the on-disk per-instance record is **variable-length** (18 or 22 bytes depending on the conditional field), NOT a fixed 44-byte block — the `0x2c`/44-byte figure is the *in-memory* struct's array stride (most of those 44 bytes are runtime-only fields never touched by the file parse, e.g. a resolved mesh pointer), not the file's own record size. Also corrected: the version string is **`"0001"`**, not `"0002"` — each `GADA` sub-tag turns out to independently version itself (`PATH`="0002", `CAMS`="0003", `DOOR`="0001"), not a single shared value as originally assumed.

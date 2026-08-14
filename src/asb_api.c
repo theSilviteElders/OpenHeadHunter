@@ -6352,9 +6352,25 @@ static void api_190(asb_script_t *s)   /* [190] FUN_8c02463c  set_enemy_detect_s
 
 static void api_191(asb_script_t *s)   /* [191] FUN_8c024694  tick_enemy_ai_now */
 {
-    /* DC: pops 1 int (enemy ref), calls FUN_8c0fb6f0(enemy+0x20, enemy) —
-     * the same enemy behavior-class per-frame update dispatcher
-     * ground-truthed elsewhere this session. Reads as a script-facing
+    /* DC: pops 1 int (enemy ref), resolves it via FUN_8c0dc150 and calls
+     * FUN_8c0fb6f0(*(enemy+0x20)) — the enemy behavior-class per-frame
+     * update dispatcher.
+     *
+     * CORRECTION 2026-08-14 (todo.md (230)): this line used to read
+     * "FUN_8c0fb6f0(enemy+0x20, enemy)", i.e. two arguments. It takes
+     * exactly ONE. Read from the opcodes: the prologue reserves a 9644-byte
+     * frame (`add #-0xda54,r15`) and stores only r4 (at r15+0x25a8); r5 is
+     * never touched, and neither call site (0x8c0246a6 here, 0x8c0586ec in
+     * the per-frame enemy loop) loads r5 at all. Both pass `enemy[0x20]`,
+     * the AI/behaviour sub-object -- NOT the enemy record. Its entry gate
+     * reads `aiobj[0x2c]`, which FUN_8c0fab50 sets to the enemy's own
+     * GameObject (proved at 0x8c0fabc4), and skips when that object's
+     * draw-path selector `+0x1e5 == 2` or its `+0x1e2` flag is non-zero.
+     * This also closes the "+0x2c" wall recorded in todo.md's spawn-
+     * function row: +0x2c is an offset inside the AI object, not inside
+     * the enemy record and not inside the GameObject.
+     *
+     * Reads as a script-facing
      * "manually tick this enemy's AI update right now" call (e.g. so a
      * cutscene/trigger script can force an immediate reaction). Ground-
      * truthed via FUN_8c024694. No enemy AI/behavior-class dispatcher is

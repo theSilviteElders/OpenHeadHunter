@@ -184,6 +184,78 @@ int pvr_header_info(const uint8_t *data, int data_len,
     return 0;
 }
 
+/* --- '.AVQ': the same VQ pixel data under a different, smaller container ---
+ *
+ * Ground truth: FUN_8c0eb174, the DC's own AVQ header reader. It reads three
+ * fields and nothing else -- u16 size, u16 flags, u8 mipmap-count -- which is
+ * why the header is 9 bytes after the 4-byte magic is consumed. The VMU-icon
+ * loader at 0x8c117064 confirms the size independently: it fopen()s the file
+ * and reads a literal 9 bytes before the body.
+ *
+ * A single `size` field serves as BOTH width and height (`t+8 = *(u16*)(t+6)`
+ * in the ROM) -- AVQ textures are always square.
+ *
+ * The flags word picks the pixel format, via the same internal mode enum the
+ * PVR loader (FUN_8c0eb36c) fills in, whose values decode as
+ * (category, pixfmt) pairs:
+ *
+ *     flags & 0xf000 == 0x8000  ->  mode 8  (12 with mipmaps)  = VQ/ARGB4444
+ *     flags & 0xf000 == 0x0000  ->  mode 9  (13 with mipmaps)  = VQ/ARGB1555
+ *     anything else             ->  "ERROR: Texture format in 'AVQ' not
+ *                                    supported!" (0x8c13fc18)
+ *
+ * `flags & 2` is the alpha-enable bit; without it the ARGB1555 branch leaves
+ * the "has 1-bit alpha" byte clear, i.e. the texture reads as opaque RGB555.
+ *
+ * All three .AVQ files that ship on cd1 decode correctly through this:
+ * FROGGERGAME.AVQ (128x128, flags 0x0000 -> ARGB1555) and the two VMU icon
+ * sources ICONJACK.AVQ (64x64) / ICONAMUZE.AVQ (256x256), both flags 0x8002
+ * -> ARGB4444 with alpha. So both format branches are exercised by real data,
+ * not just by reading the ROM. See todo.md (240). */
+int avq_decode_to_rgba(const uint8_t *data, int data_len,
+                       int *out_w, int *out_h, uint8_t **out_rgba)
+{
+    if (!data || data_len < AVQ_HEADER_SZ || !out_w || !out_h || !out_rgba)
+        return -1;
+    uint32_t magic; memcpy(&magic, data, 4);
+    if (magic != AVQ_MAGIC) return -1;
+
+    uint16_t size, flags;
+    memcpy(&size,  data + 4, 2);
+    memcpy(&flags, data + 6, 2);
+    uint8_t mips = data[8];
+    if (size < 2 || size > 2048 || (size & (size - 1)) != 0) return -1;
+
+    uint32_t nibble = flags & 0xf000u;
+    uint32_t pixfmt;
+    if      (nibble == 0x8000u) pixfmt = KM_TEXTURE_ARGB4444;
+    else if (nibble == 0x0000u) pixfmt = KM_TEXTURE_ARGB1555;
+    else {
+        fprintf(stderr, "[avq] unsupported texture format (flags 0x%04x)\n", flags);
+        return -1;
+    }
+    uint32_t tex_type = pixfmt |
+        (uint32_t)(mips > 0 ? KM_TEXTURE_VQ_MIP : KM_TEXTURE_VQ);
+
+    /* Re-wrap as PVR and let the already-validated VQ path do the work: same
+     * codebook layout, same Morton-ordered index block, same pixel readers. */
+    int body_len = data_len - AVQ_HEADER_SZ;
+    uint8_t *buf = malloc((size_t)PVR_HEADER_SZ + (size_t)body_len);
+    if (!buf) return -1;
+    uint32_t magic_pvr = PVR_MAGIC, dsize = (uint32_t)body_len + 8;
+    uint32_t wh = (uint32_t)size | ((uint32_t)size << 16);
+    memcpy(buf + 0,  &magic_pvr, 4);
+    memcpy(buf + 4,  &dsize,     4);
+    memcpy(buf + 8,  &tex_type,  4);
+    memcpy(buf + 12, &wh,        4);
+    memcpy(buf + PVR_HEADER_SZ, data + AVQ_HEADER_SZ, (size_t)body_len);
+
+    int rc = pvr_decode_to_rgba(buf, PVR_HEADER_SZ + body_len,
+                                out_w, out_h, out_rgba);
+    free(buf);
+    return rc;
+}
+
 int pvr_decode_to_rgba(const uint8_t *data, int data_len,
                        int *out_w, int *out_h, uint8_t **out_rgba)
 {

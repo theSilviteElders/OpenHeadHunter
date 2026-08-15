@@ -797,6 +797,40 @@ bits that occur, with the state names they gate:
 
 Regenerate with `python3 tools/ppf_profile.py`.
 
+**Where each bit comes from** (2026-08-15, `todo.md` (242)). Two engine primitives raise them:
+`FUN_8c05dd9c(enemy, mask)` ORs directly into the live word `enemy+0x110`, `FUN_8c05ddcc` ORs into
+the per-frame mailbox `enemy+0x114`. Between their call sites, **24 of the 28 bits** have a located
+producer. Of the remaining four:
+
+* `0x1` is not a producer at all — the per-frame fold step `FUN_8c05813a` ORs it in unconditionally.
+* `0x8000` (`LosingArmor`) has **no engine producer: scripts raise it**, through `API[178]`
+  (`FUN_8c0242a8`, pops `(mask, enemy)` and forwards to `FUN_8c05ddcc`). The only two corpus scripts
+  passing it literally are `SXX_LAB_DOME_BOSS/SCRIPT/ADAM_ARMOR.ASB` and
+  `SXX_AQ_MAIN/SCRIPT/SXX_AQ_MAIN.ASB` — the bit value comes from the ROM, the name from a `.PPF`,
+  and the script that raises it is named after the armour.
+* `0x10` (`PassedOut`) and `0x80` (`Stumble_ByShot`) still have no located producer. 17 of
+  `API[178]`'s 18 call sites compute their mask rather than passing a literal, so they may well come
+  from there too — not shown either way.
+
+`0x2000`/`0x4000` are a **three-tier ladder on PPF tag `2`**, in `FUN_8c059384`:
+
+```
+f  = *(float*)(typerec+0x18)       /* PPF tag 2 */
+v  = *(float*)(enemy+0x10)         /* initialised to f by the reset, 0x8c056e2c + 0x8c0574a0 */
+if      (v > 0.50f * f)  enemy+0x110 &= ~(0x2000|0x4000);
+else if (v > 0.25f * f)  raise 0x2000;   /* Stage2 / GreywolfFeelingPoor */
+else                     raise 0x4000;   /* GreywolfFeelingBad / Stage2   */
+```
+
+> **Open contradiction, deliberately not resolved here.** That is the shape of a depleting reserve
+> measured against its own maximum, and the state names (`FeelingPoor`, `FeelingBad`, `LosingArmor`)
+> read as health tiers — while tag `2` is labelled *turn-speed* in the table above. The corpus fits
+> health better (`40`–`100` for foot soldiers, `10000` for Gladiator/Adam3, `1` for the licence-test
+> dummy `B04_01`). But **no writer that decrements `enemy+0x10` was found**, so the turn-speed label
+> is left standing and this is recorded as a question.
+
+
+
 Real sample values for `11`-`15` are drawn from `DEFAULTBIKER.PPF`'s own `2 40 10 20 4 50 3 5000 11 1200 12 4000 15 2200 13 200 14 300` line — confirms tags can appear in arbitrary order in the file, not the numeric order of the grammar table.
 - `5 <condition_flags[,|<condition_flags2>...],<priority>,<target_state_id>,<Name>` ... `6` — a **behavior-script candidate block**, parsed by `FUN_8c06c508`. `condition_flags` are OR-able power-of-two bitmasks (e.g. `16777216`=`0x1000000`, `268435456|65536`=`0x10010000`) — confirmed to be the exact same bits `FUN_8c059bc8` compares against the live `enemy+0x110` flags word at runtime, and the block's trailing `Name` uses the exact same state-name vocabulary already recovered independently from `set_enemy_ai_state`/`FUN_8c05ba96` (`Alerted`, `Stumble`, `Died`, `Danger`, `Alerted_By_Sound`, etc.) — strong cross-validation between two independently-reverse-engineered systems. `FUN_8c06c508` itself: reads flags (`FUN_8c06c77e`) and priority (`FUN_8c06c7f4`, whose 2nd output param, if set, writes `record+0x10=1`, likely a wildcard-priority marker), then `target_state_id` and `Name`, and creates the candidate record via `FUN_8c06cc84(owner, flags, priority, state_id, name)`. **Block-body instruction tags now fully confirmed**: `7`, `8`, and `22` (`0x16`) are parsed by three near-identical functions (`FUN_8c06c8aa`/`FUN_8c06cb40`/`FUN_8c06c9fc`) that each read up to 10 comma-separated *integer-only* tokens (hard-erroring with `"Floats are not allowed in an enemy..."`/`"Expected integer token in subgoal..."` if a float sneaks in) into a 10-slot array, then call the **same** appender, `FUN_8c054f54(record, opcode, arg0..arg9)`, with a literal opcode: `7`→opcode `0`, `8`→opcode `1`, `22`→opcode `2` — exactly the 3 opcodes `FUN_8c098fc8` executes at runtime (`0`=`set_enemy_ai_state`, `1`=push-subgoal via `FUN_8c05c234`, `2`=direct `enemy+0x4c8c` category overwrite), confirming the PPF tags map 1:1 onto the runtime bytecode opcodes. `FUN_8c054f54` writes into `record+0x44 + count*0x2c` and bumps a counter at `record+0x3c` (max 17 instructions per block, `"Too many macros in directive"` if exceeded) — **byte-exact match** to the already-documented runtime table shape (`enemy+0x4b70`'s table, count `+0x3c`, records `+0x44`, stride `0x2c`), closing the loop from human-authored text through the loader to the per-frame executor with no remaining ambiguity in the record layout (only individual argument-slot semantics beyond the known `state_id`/`arg3`/`detect_radius` triple for opcode 0 stay unmapped).
 - `19` (`0x13`) — a zero-argument directive, `record+0x40 = record+0x3c` (a plain field copy, no token consumed); not seen in the sampled real files, purpose unconfirmed.

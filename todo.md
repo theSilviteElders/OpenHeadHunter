@@ -21428,3 +21428,107 @@ unabhängige Wege, dieselben sechs Namen. `16`/`17`/`18` sind in allen sechs ide
 > alles — und zwar ohne einen einzigen Interpretationsschritt. Wo so eine Dreiecksmessung möglich
 > ist, sollte man nichts anderes machen: sie hat, anders als „Feld X sieht aus wie ein Radius",
 > keinen Freiheitsgrad zum Danebenliegen.
+
+## (242) Ein Werkzeug war blind für `mov.w` — und genau dort lagen die gesuchten Masken
+
+Einstieg war eine **Hypothese, die gefallen ist**: die Boss-Float-Paare aus (241) (`0.3,13` /
+`0.6,26` / `0.3,30`) müssten die Greywolf-Gesundheitsstufen sein, denn unter den Bedingungsbits
+stehen `Stage2`, `GreywolfFeelingPoor`, `GreywolfFeelingBad`, `LosingArmor`. Erste Prüfung:
+`FUN_8c05dd9c` hat 16 Aufrufstellen, **keine** übergibt `0x2000` oder `0x4000`. Hypothese tot —
+aber die Frage „wer setzt eigentlich welches Bit?" war es wert.
+
+### 1. Der Werkzeugfehler
+
+`sh4_disasm.py --find-calls` meldete an mehreren Stellen `r5=?`. Beim Nachlesen von Hand:
+
+```
+0x8c05cb16:  mov.w  0x8c05cb38,r5   ; [0x8c05cb38] = 0x00000400
+0x8c05cb1c:  jsr    @r3             ; -> FUN_8c05ddcc
+```
+
+Der Wert steht direkt da. `_resolve_pcrel_literal()` **konnte** `mov.w` längst; der Registertracker
+prüfte nur auf `mov.l`. Ein Wort.
+
+**Warum das schlimmer ist als ein normaler Fehler:** eine nicht aufgelöste 16-Bit-Konstante sieht
+exakt aus wie ein Argument, das das Werkzeug prinzipiell nicht kennen kann — `r5=?` in beiden
+Fällen. Und Compiler nehmen die `mov.w`-Form für alles, was in ein vorzeichenbehaftetes 16-Bit-Feld
+passt. Der blinde Fleck war also **genau** `0x100`–`0x7fff` — und dort liegen die
+Gegner-Bedingungsmasken `0x400`, `0x800`, `0x1000`, `0x2000`, `0x4000`.
+
+Mitgefixt: SH-4s `mov.w @(disp,PC),Rn` **vorzeichenerweitert**. `0x9fff` muss als `0xffff9fff`
+gemeldet werden, sonst behauptet das Werkzeug eine Maske, die die CPU nie sieht — und genau so ein
+`and #0x9fff` steht in dem Code, der gleich unten kommt.
+
+Neu: `--selftest-callargs` mit drei Fällen — ein `mov.w`-Literal, ein `mov.l`-Literal und eine
+**Negativkontrolle** (`0x8c05aae6`, Maske aus dem Speicher), die weiterhin „unbekannt" liefern muss.
+Ohne die dritte Zeile würde ein später zu eifriger Auflöser einen erfundenen Wert melden und nichts
+würde es merken. Der bestehende `--selftest-args` bleibt 10/10.
+
+### 2. Die Erzeugerkarte der 28 Bedingungsbits
+
+Zwei Primitive: `FUN_8c05dd9c` odert direkt in `enemy+0x110`, `FUN_8c05ddcc` ins Postfach
+`enemy+0x114` (beides aus (229) bekannt). Über ihre Aufrufstellen haben jetzt **24 der 28 Bits**
+einen belegten Erzeuger — vor dem Fix waren es fünf weniger, und zwar exakt die fünf aus dem blinden
+Fleck. Tabelle in `AGENTS.md`.
+
+### 3. `0x8000` = `LosingArmor` hat gar keinen Motor-Erzeuger — **Skripte** setzen es
+
+`API[178]` (`FUN_8c0242a8`) popt `(Maske, Gegner)` und reicht an `FUN_8c05ddcc` weiter. Im ganzen
+Korpus übergeben genau zwei Skripte `32768` literal:
+
+```
+SXX_LAB_DOME_BOSS/SCRIPT/ADAM_ARMOR.ASB
+SXX_AQ_MAIN/SCRIPT/SXX_AQ_MAIN.ASB
+```
+
+**Der Bitwert steht im ROM, der Name `LosingArmor` in einer `.PPF`, und das Skript, das ihn setzt,
+heißt `ADAM_ARMOR.ASB`.** Drei Quellen, die sich nicht kennen.
+
+(`API[178]` selbst ist nicht neu — `asb_api.c` nennt es seit längerem korrekt
+`set_enemy_alert_flag`. Neu ist, dass es der einzige Erzeuger dieses Bits ist.)
+
+### 4. `0x2000`/`0x4000` sind eine Dreistufenleiter auf PPF-Tag 2
+
+In `FUN_8c059384`, derselben Funktion wie (241)s Distanzbänder:
+
+```
+f = *(float*)(typerec+0x18)     // PPF-Tag 2
+v = *(float*)(enemy+0x10)       // beim Reset auf f gesetzt (0x8c056e2c, 0x8c0574a0)
+if      (v > 0.50f*f)  enemy+0x110 &= ~(0x2000|0x4000);   // and #0xffff9fff
+else if (v > 0.25f*f)  setze 0x2000;
+else                   setze 0x4000;
+```
+
+### 5. Und hier höre ich bewusst auf
+
+Das ist die Form eines **Vorrats**, gemessen an seinem eigenen Maximum, und die Namen
+(`FeelingPoor`, `FeelingBad`, `LosingArmor`) lesen sich wie Gesundheitsstufen. Der Korpus passt
+dazu besser als zur dokumentierten Bedeutung „Drehgeschwindigkeit": 40–100 bei Fußsoldaten,
+**10000** bei Gladiator und Adam3, **1** beim Fahrprüfungs-Dummy `B04_01`. Eine Drehgeschwindigkeit
+von 10000 gegen 40 ergibt keinen Sinn, ein Boss mit dem 250-fachen Vorrat eines Handlangers schon.
+
+**Trotzdem bleibt das Etikett stehen.** Ich habe gezielt nach einem Schreiber gesucht, der
+`enemy+0x10` bei Schaden senkt, und **keinen gefunden** — die 13 Kandidaten im Gegnerbereich sind
+zwei Resets, ein `= 1.0f` und zehn Stellen mit anderer Basis. Ohne diesen Schreiber ist „Tag 2 ist
+die maximale Gesundheit" eine gut passende Geschichte und kein Befund. In `AGENTS.md` steht es
+deshalb als **offener Widerspruch**, nicht als Korrektur.
+
+Der erste Suchlauf dafür war übrigens auch wertlos und das war absehbar: „Speicherung nach
+`<reg>+0x10`" trifft 474-mal, davon fast alles `@(r0,r15)` — Stapelvariablen.
+
+### Offen
+
+* Erzeuger von `0x10` (`PassedOut`) und `0x80` (`Stumble_ByShot`). 17 von 18 `API[178]`-Stellen
+  rechnen ihre Maske aus, also kommen sie vielleicht von dort — nicht gezeigt, in keiner Richtung.
+* Der Schreiber von `enemy+0x10`, siehe oben. Das ist die Frage, an der Tag 2 hängt.
+* Wie viele **frühere** Befunde dieses Projekts auf einem `r5=?` beruhen, das in Wahrheit ein
+  `mov.w`-Literal war — nicht rückgeprüft.
+* Weiter offen aus (241)–(231): PPF-Tags 3/4/9/16/17/18, `FUN_8c117704`, `API[166]`, `API[419]`,
+  `FUN_8c0e4584`, Angriffszyklus 1/2, Klassen 3/4/6, `RENDER SEARCHPOINTS`.
+
+> **Ein Werkzeug, das „weiß ich nicht" sagt, wo es „0x400" sagen könnte, ist gefährlicher als eins,
+> das abstürzt.** Beide Antworten sehen gleich aus, und die falsche ist die bequeme: man hakt die
+> Stelle als prinzipiell unauflösbar ab und sucht woanders weiter. Aufgefallen ist es nur, weil ich
+> eine einzelne Stelle **von Hand** nachgelesen habe, statt der Zusammenfassung zu glauben. Wenn ein
+> Werkzeug systematisch schweigt, schweigt es selten zufällig verteilt — hier deckte sich sein
+> blinder Fleck fast deckungsgleich mit dem gesuchten Wertebereich.

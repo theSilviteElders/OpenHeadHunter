@@ -21126,3 +21126,94 @@ und danach zurückgespielt.
 > nicht bekommen hatte. **Vor dem Aufschreiben gegen das eigene Gedächtnis greppen** — und wenn
 > die Regel schon dasteht, ist die richtige Frage nicht „was habe ich gefunden", sondern
 > **„wo gilt sie noch nicht"**.
+
+## (239) SELBSTKORREKTUR zu (238): der „echte Portfehler" war keiner — der echte lag daneben
+
+(238) hat behauptet, `asb_named_res_register()`s `strcmp` lasse „einen zweiten Eintrag für dieselbe
+Ressource" entstehen. **Das ist falsch.** Drei unabhängige Prüfungen widerlegen es:
+
+1. **Der verglichene Schlüssel ist gar nicht die Skriptzeichenkette.** `asb_named_res_register()`
+   bekommt `path` aus `asb_asset_path()`, und das prüft mit `stat()` gegen den entpackten Baum. Es
+   probiert die Skriptschreibweise **und** die vollständig großgeschriebene; nur letztere trifft.
+2. **Der entpackte Baum ist ausnahmslos großgeschrieben** — 43832 Einträge unter `assets/`
+   (Exportverzeichnisse `*_split` ausgenommen), davon **0** mit Kleinbuchstaben. Also kommt bei
+   `register()` immer dieselbe normalisierte Zeichenkette an; `strcmp` und `strcasecmp` sind hier
+   verhaltensgleich.
+3. **Das Beispiel trägt nicht einmal für sich.** `fx\` gegen `FX\` gibt es genau einmal im Korpus:
+   `S28_30_HQ_4` mit `fx\RainCylinder` — und `FX\RainCylinder` existiert **nirgends**. Über alle
+   `API[49]`/`[50]`: **134 verschiedene `(Verzeichnis, Name)`-Paare, genau eines in zwei
+   Schreibweisen** (`Crate\CrateSmall` / `Crate\Cratesmall`) — und dessen zwei Schreibweisen liegen
+   in **verschiedenen Levelarchiven**, treffen sich also nie in einer Registrierung.
+
+(186)s Urteil („`asb_api.c:617` — selbst erzeugte Pfade, sauber gelassen") war richtig, meines nicht.
+`strcasecmp` bleibt stehen, aber als reine Absicherung gegen eine anders geschriebene Extraktion,
+und der Kommentar sagt das jetzt.
+
+### Der Fehler, der an derselben Stelle wirklich da war
+
+`asb_named_res_reset()` war definiert — und hatte **keinen einzigen Aufrufer im ganzen Port.**
+Die Registrierung hinter `API[49]`/`[50]` ist eine 128-Platz-Tabelle, deren Handle ein Index+1 ist;
+ohne Rücksetzen wächst sie über Level hinweg, bis `register()` `0` zurückgibt — und ab da bekommt
+**jedes** `API[49]` für den Rest der Sitzung das „nicht aufgelöst"-Handle.
+
+Gemessen: 96 Level benutzen `API[49]`/`[50]`, das größte mit 21 verschiedenen Paaren, Median 5.
+
+### Der erste Versuch war falsch — und der Kontrolllauf hat ihn widerlegt
+
+Naheliegend war, auf das **gemountete Archiv** zu schlüsseln. Der Lauf zeigt, warum das falsch ist:
+
+```
+[ahf] Loading S27_HQ_1.AHF        <- das Level
+[ahf] Loading HERO.AHF            <- MITTEN im Levelaufbau
+[asb] named_res[0] <- assets/HERO/OBJECT/JACK/JACK.AOB
+[ahf] Loading ENEMIES.AHF         <- und nochmal
+[asb] named_res[1..3] <- ENEMIES/.../LATINOBIKER, BALDBIKER, MAGNUSBIKER
+[ahf] Loading S27_HQ_1.AHF        <- zurück
+```
+
+Der Port mountet HERO und ENEMIES **innerhalb eines einzigen Levelaufbaus**. Ein archivgeschlüsselter
+Reset hätte genau dort geleert, wo die Skripte desselben Levels ihre Handles schon halten — er hätte
+Handle 1 (`JACK.AOB`) auf `LATINOBIKER` umgebogen. **Die Reparatur wäre schlimmer gewesen als der
+Fehler.** Sichtbar wurde das nur, weil ein Kontrolllauf ohne den Fix daneben lag.
+
+### Die richtige Lebensdauer
+
+`asb_manager_clear()` in `src/asb_vm.c` — der Punkt, den beide Levelpfade durchlaufen
+(`level_reload_scripts()` und `level_scene_shutdown()`), und wo direkt daneben schon
+`asb_hero_action_reset()` aus demselben Grund steht. Ein `asb_named_res_reset()` dazu.
+
+**Live belegt**, nicht nur begründet: mit einer zeitweiligen Sonde in `asb_named_res_reset()` und
+drei erzwungenen Archivwechseln in einem headless-Lauf:
+
+```
+[TMPPROBE] named_res_reset: dropping 0 entries     <- Levelinit
+[level] Loading AHF[15/81]: S27_HQ_2.AHF
+[TMPPROBE] named_res_reset: dropping 6 entries
+[level] Loading AHF[16/81]: S27_HQ_3.AHF
+[TMPPROBE] named_res_reset: dropping 3 entries
+[level] Loading AHF[17/81]: S28_30_HQ_4.AHF
+[TMPPROBE] named_res_reset: dropping 8 entries
+```
+
+17 Einträge nach drei Wechseln, die vorher alle liegengeblieben wären. Beide Sonden restlos entfernt
+(`grep -rn TMPPROBE src/` = 0), `src/game_main.c` wieder unverändert gegenüber dem Stand davor.
+Abschlusslauf headless: 261 Zeilen, keine Fehler, keine Stapelunterläufe. `headhunter.cfg` bei jedem
+der fünf Läufe gesichert und zurückgespielt.
+
+### Offen
+
+* Ob die Tabelle in der Praxis je 128 erreicht, ist **nicht** beobachtet — der Beleg ist die Messung
+  (96 Level, Median 5) plus die fehlende Rücksetzung, nicht ein gesehener Überlauf.
+* Eine echte Schlüsselabweichung zum DC bleibt: der DC schlüsselt auf das Paar
+  `(Verzeichnis, Name)`, der Port auf den aufgelösten Dateipfad. Wegen der archivübergreifenden
+  Rückfallsuche in `asb_asset_path()` können zwei Level denselben Namen auf verschiedene Dateien
+  auflösen. Innerhalb eines Levels folgenlos, deshalb nicht angefasst.
+* Weiter offen aus (238)–(231): `API[166]`, `API[419]`, `FUN_8c0e4584`, Angriffszyklus 1/2,
+  Klassen 3/4/6, `RENDER SEARCHPOINTS`, Verkehrstypen 3/4/5 ohne Gewicht.
+
+> **Ein Fix ohne Kontrolllauf ist eine Behauptung.** Zweimal in dieser Runde hat derselbe Handgriff
+> gerettet: einmal hat der Kontrolllauf gezeigt, dass die *Diagnose* falsch war (der Pfad ist längst
+> normalisiert), einmal, dass die *Therapie* falsch war (der archivgeschlüsselte Reset hätte lebende
+> Handles gekappt). Beide Male hätte reines Lesen der Quelle die richtige Antwort gegeben — und
+> beide Male hatte ich die Quelle gelesen und trotzdem daneben gelegen. Der Unterschied lag nicht am
+> Lesen, sondern daran, **den Zustand ohne den Fix daneben zu legen**.

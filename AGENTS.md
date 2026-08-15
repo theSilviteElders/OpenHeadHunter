@@ -755,15 +755,47 @@ This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`,
 | `9` | `record+0x8640` | u32 | near the very end of the record |
 | `10` | `record+0x34` | int | the already-documented `Reaction`-subgoal duration-in-frames field, difficulty-adjusted at load — default `100` from `FUN_8c06bf28` if never set |
 | `11` | `record+0x28` | u16 | **sight range** (2026-08-15, `todo.md` (231)) — copied to `enemy+0x4cb4` by the enemy reset `FUN_8c056dd8` (`0x8c056e42`) and consumed by `FUN_8c01df60` as `r = 0.5 * value`, the radius of the enemy's forward-shifted view sphere (centre `enemy+0x5c + facing*(0.5*value + 50)`, refreshed per frame by `FUN_8c05d6ec`). With the real sample value `1200` that is 50…1250 units ahead, `600` wide — same order as the 2000-unit alert-propagation radius |
-| `12` | `record+0x2a` | u16 | real sample value `4000` |
-| `13` | `record+0x2e` | u16 | real sample value `200` |
-| `14` | `record+0x30` | u16 | real sample value `300` |
-| `15` | `record+0x2c` | u16 | real sample value `2200` |
+| `12` | `record+0x2a` | u16 | **sight range while the world alarm is raised** (2026-08-15, `todo.md` (241)). `FUN_8c058dcc` rewrites `enemy+0x4cb4` *every frame*, picking tag `12` when the global alert level `_DAT_8c235594 > 1` and tag `11` otherwise, each scaled by the global float at `0x8c14b0f8` (`1.0` unless `FUN_8c071ea4` rescales it). So tag `11` is the **calm** radius, this is the **alerted** one — standard profiles are `1200` calm / `4000` alerted, and every profile that wants "always sees you" sets `11`/`12`/`15` to one shared value (GreyWolf/Adam2/Adam3 `10000`, S05_LAB_GUARD `999999`) |
+| `13` | `record+0x2e` | u16 | **distance band raising condition bit `0x100` = `Charge`** (`FUN_8c059384` @`0x8c059a80`: `if (tag13 > enemy+0xd0) FUN_8c05dd9c(enemy, 0x100)`, where `enemy+0xd0` is the confirmed 3D line-of-sight distance to the hero). Standard `200`; Gladiator `300`, Adam1 `500` |
+| `14` | `record+0x30` | u16 | **distance band raising condition bit `0x200` = `Attack`** — the immediately following, identical test at `0x8c059aa2`. Standard `300`; Gladiator `110`, Adam1 `200`. Only `Gladiator` and `Adam1` actually have `5`-blocks testing `0x100`/`0x200`; every other profile sets the fields (template copying) but never reads the resulting bits |
+| `15` | `record+0x2c` | u16 | **the "notice the hero" range, raising bit `0x80000` = `Noticed_Hero`** (`0x8c0595d0`, same `enemy+0xd0` comparison). Gated further: while the world alarm is `0` the hero must also be within **±250** height (`0x8c059688`), and in all cases within a **±20°** facing cone (`0x8c059690` = `0.349066` rad) before `FUN_8c05dd9c(enemy, 0x80000)` fires. Standard `2200` |
 | `16` | `record+0x38`, `record+0x3c` | float, float | 2 comma-separated floats per tag (tokenizer skip-reads the delimiter) — a range/pair, e.g. min/max |
 | `17` | `record+0x40`, `record+0x44` | float, float | same 2-float-pair shape as `16` |
 | `18` | `record+0x48`, `record+0x4c` | float, float | same 2-float-pair shape as `16` |
 | `20` | `record+0x50` | bool | **not a value tag — just sets the field to `1` if present at all**, no token consumed. Resolves an item flagged unconfirmed in this session's original HP/damage investigation (`FUN_8c024a3c`'s `+0x50`) — it's a plain boolean flag, not a numeric stat |
 | `21` | `record+0x54` | bool | same no-value-consumed boolean-flag shape as `20`; also resolves that investigation's `+0x54` |
+
+**Tags `9`, `16`, `17`, `18` are boss-only** (2026-08-15, `todo.md` (241)). Across all 100 real
+`.PPF` files they appear in exactly six profiles — `Adam1`, `Adam2`, `Adam3`, `Gladiator`,
+`GreyWolf`, `Ramirez` — which is precisely the set of six boss **behaviour classes** derived
+independently from the ROM (`aiobj+0x28`, see `todo.md` (232)). Two separately-reverse-engineered
+lists agreeing exactly. `16`/`17`/`18` are the same three float pairs in all six
+(`0.3,13` / `0.6,26` / `0.3,30`); `9` is `5`, `10` or `20`.
+
+### Condition-flag bits, named by the authors themselves
+
+The `5`-block header's first field is an OR-able bitmask tested against the live `enemy+0x110`
+word, and each block ends with a human-written state `Name` — so the corpus names every bit. All 28
+bits that occur, with the state names they gate:
+
+| Bit | Names | Bit | Names |
+|---|---|---|---|
+| `0x00000001` | `Default`, `GotoLastSeen`, … | `0x00010000` | `Stun_Not_Default`, `Adam3_KillHero` |
+| `0x00000002` | `SeenHero`, `Seen_Hero_All` | **`0x00080000`** | **`Noticed_Hero`** (PPF tag `15`) |
+| `0x00000004` | `Alerted` | `0x00100000` | `Fired_At`, `Fired_At_Investigate` |
+| `0x00000008` | `Died`, `Dying`, `Explosions` | `0x00200000` | `NoticedSomething` |
+| `0x00000010` | `PassedOut`, `Passed_Out` | `0x00400000` | `HeroDied`, `Hero_Died` |
+| `0x00000020` | `HeardSound`, `Heard_Sound_Search` | `0x00800000` | `Close_Combat` |
+| `0x00000040` | `ShotAt`, `ShotByHero` | `0x01000000` | `Explosions` |
+| `0x00000080` | `Stumble_ByShot`, `Greywolf_Hitcounter` | `0x02000000` | `ActionObject` |
+| **`0x00000100`** | **`Charge`** (PPF tag `13`) | `0x04000000` | `ShotByEnemy`, `Shot_By_Enemy` |
+| **`0x00000200`** | **`Attack`** (PPF tag `14`) | `0x08000000` | `Alerted_By_Sound` |
+| `0x00000400` | `Stumble`, `Stumble_WalkIntoGas` | `0x10000000` | `Hit`, `Stun_Default` |
+| `0x00000800` | `Danger`, `ShowOff` | `0x20000000` | `Alerted` |
+| `0x00001000` | `Stealth_Attacked` | `0x00002000` | `Stage2`, `GreywolfFeelingPoor_…` |
+| `0x00004000` | `GreywolfFeelingBad`, `Stage2` | `0x00008000` | `LosingArmor`, `Adam3_Victory` |
+
+Regenerate with `python3 tools/ppf_profile.py`.
 
 Real sample values for `11`-`15` are drawn from `DEFAULTBIKER.PPF`'s own `2 40 10 20 4 50 3 5000 11 1200 12 4000 15 2200 13 200 14 300` line — confirms tags can appear in arbitrary order in the file, not the numeric order of the grammar table.
 - `5 <condition_flags[,|<condition_flags2>...],<priority>,<target_state_id>,<Name>` ... `6` — a **behavior-script candidate block**, parsed by `FUN_8c06c508`. `condition_flags` are OR-able power-of-two bitmasks (e.g. `16777216`=`0x1000000`, `268435456|65536`=`0x10010000`) — confirmed to be the exact same bits `FUN_8c059bc8` compares against the live `enemy+0x110` flags word at runtime, and the block's trailing `Name` uses the exact same state-name vocabulary already recovered independently from `set_enemy_ai_state`/`FUN_8c05ba96` (`Alerted`, `Stumble`, `Died`, `Danger`, `Alerted_By_Sound`, etc.) — strong cross-validation between two independently-reverse-engineered systems. `FUN_8c06c508` itself: reads flags (`FUN_8c06c77e`) and priority (`FUN_8c06c7f4`, whose 2nd output param, if set, writes `record+0x10=1`, likely a wildcard-priority marker), then `target_state_id` and `Name`, and creates the candidate record via `FUN_8c06cc84(owner, flags, priority, state_id, name)`. **Block-body instruction tags now fully confirmed**: `7`, `8`, and `22` (`0x16`) are parsed by three near-identical functions (`FUN_8c06c8aa`/`FUN_8c06cb40`/`FUN_8c06c9fc`) that each read up to 10 comma-separated *integer-only* tokens (hard-erroring with `"Floats are not allowed in an enemy..."`/`"Expected integer token in subgoal..."` if a float sneaks in) into a 10-slot array, then call the **same** appender, `FUN_8c054f54(record, opcode, arg0..arg9)`, with a literal opcode: `7`→opcode `0`, `8`→opcode `1`, `22`→opcode `2` — exactly the 3 opcodes `FUN_8c098fc8` executes at runtime (`0`=`set_enemy_ai_state`, `1`=push-subgoal via `FUN_8c05c234`, `2`=direct `enemy+0x4c8c` category overwrite), confirming the PPF tags map 1:1 onto the runtime bytecode opcodes. `FUN_8c054f54` writes into `record+0x44 + count*0x2c` and bumps a counter at `record+0x3c` (max 17 instructions per block, `"Too many macros in directive"` if exceeded) — **byte-exact match** to the already-documented runtime table shape (`enemy+0x4b70`'s table, count `+0x3c`, records `+0x44`, stride `0x2c`), closing the loop from human-authored text through the loader to the per-frame executor with no remaining ambiguity in the record layout (only individual argument-slot semantics beyond the known `state_id`/`arg3`/`detect_radius` triple for opcode 0 stay unmapped).

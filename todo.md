@@ -20009,3 +20009,228 @@ Wertevorrat von `+0x110` aus (224). Schwelle: `250.0f` (Literal `0x8c01f660`), W
 > weil niemand die Liste der Wände gegen die Liste der neuen Werkzeuge gehalten hat. Wer eine
 > Blockade notiert, notiert damit auch einen **Auslöser** — und der gehört geprüft, sobald sich
 > das Werkzeugkästchen ändert.
+
+---
+
+## (231) Der Gegner sieht mit einer **vorwärts geschobenen Kugel** — und der Wahrnehmungsblock hat drei Felder mehr als in (229) notiert
+
+Angesetzt am ersten offenen Punkt aus (230) („was `FUN_8c01f6b8` neben dem Abstand entscheidet"),
+der zugleich der seit **Juli** offene Punkt aus Zeile 742 ist („`FUN_8c01f6b8`'s exact scoring
+formula … not resolved this pass"). Er ist keine Bewertungsformel. Es ist ein **Sichttest**.
+
+### 1. `FUN_8c01f6b8(a, b, &abstand)` — „sieht Gegner a den Gegner b?"
+
+`0x8c01f6b8`–`0x8c01f7ae`, ganz aus den Opcodes:
+
+```
+*abstand = FUN_8c011526(a+0x5c, b+0x5c)     ; 3D-Luftlinie, das ist das Nebenprodukt
+kopie[0] <- a+0x5c (12 B) ;  kopie[0].y += 70.0f     ; Literal @0x8c01f750  -> AUGENHOEHE
+kopie[1] <- b+0x5c (12 B) ;  kopie[1].y += 50.0f     ; Literal @0x8c01f754  -> ZIELPUNKT
+if (!FUN_8c01df60(a, &kopie[1])) return 0;           ; Reichweitentor, siehe 3.
+satz+0x28 = 0x400                                    ; Kategorie „Visibility"
+satz+0x20 = a[0x1c]                                  ; EIN: sich selbst ausschliessen
+FUN_8c046e96(*0x8c148ce0, &kopie[0], &kopie[1], 1, &satz)   ; Modus 1, Strahl auf _dec
+if (treffer != 0 && satz+0x20 != b[0x1c]) return 0;  ; AUS: das getroffene Objekt
+return 1;
+```
+
+Der `0x2c`-Byte-Trefferrahmen und die Doppelrolle von `+0x20` (EIN: Ausschluss, AUS: getroffenes
+Objekt) stehen seit (194) in `docs/formats.md` — hier fällt beides zusammen: getroffen wurde `b`
+selbst, also stand nichts dazwischen. **Der Rückgabewert ist „freie Sichtlinie", der Abstand nur
+Beifang.** Damit heissen die beiden Bits aus (230):
+
+| Bit | Bedingung | Bedeutung |
+|---|---|---|
+| `0x200000` | sichtbarer betäubter Kollege, Abstand **> 250** (`DAT_8c01f660`) | gesehen, aber weit weg |
+| `0x20000000` | sichtbarer betäubter Kollege, Abstand **<= 250** | gesehen und nah — plus Paarbit gesetzt |
+
+Nicht „Kollege im Weg", sondern **„Kollege in Sicht"**. Und die Auswahlschleife in `FUN_8c01f5a4`
+vergleicht gar nichts: `iStack_1c` wird bei jedem Treffer überschrieben, Startwert `-1.0f` dient
+nur als „nichts gefunden". Es gewinnt schlicht **der letzte** in Rosterreihenfolge. Anders als der
+Fehler aus (229) ist das kein kaputtes Argmin — hier war nie eins gemeint.
+
+### 2. `FUN_8c01dfe8(gegner)` — dieselbe Gestalt gegen den Helden
+
+`0x8c01dfe8`–`0x8c01e0ae`, Befehl für Befehl derselbe Bau, nur die Endpunkte anders:
+
+```
+kopie[0] <- gegner+0x5c ; .y += 70.0f            ; @0x8c01e040 — dieselbe Augenhoehe wie oben
+kopie[1] <- *0x8c2e1a64 (Heldenposition)
+kopie[1].y += (*0x8c2e1c10 != 0) ? 60.0f : 80.0f ; @0x8c01e04c / @0x8c01e0b4
+satz+0x28 = 0x400 ; satz+0x20 = gegner[0x1c]
+FUN_8c046e96(*0x8c148ce0, &kopie[0], &kopie[1], 1, &satz)
+treffer != 0 && satz+0x20 != *0x8c2e1a38 (Heldenobjekt)  ->  0, sonst 1
+```
+
+Kein Reichweitentor — das läuft hier getrennt (siehe 5.).
+
+### 3. `FUN_8c01df60(gegner, punkt)` — das Reichweitentor, und es ist eine Kugel
+
+`0x8c01df60`–`0x8c01dfca`:
+
+```
+r = (float)gegner[0x4cb4] * 0.5f            ; @0x8c01dfd0
+d2 = FUN_8c01155a(gegner+0x4cf4, punkt)     ; QUADRIERTER 3D-Abstand, ab +0x4cf4 (!)
+wenn *0x8c235594 == 0 (Weltalarm aus):
+     | gegner[0x60].y - punkt.y | > 250.0f  ->  return 0     ; @0x8c01dfdc
+return (r*r > d2);
+```
+
+Bei **stillem Level** gilt zusätzlich ein Höhenfenster von ±250; sobald der globale Alarmpegel
+([[project_global_alert_level]], `_DAT_8c235594`) steht, fällt es weg — Gegner sehen dann über
+Stockwerke hinweg.
+
+Der Mittelpunkt ist **nicht** die Gegnerposition. `gegner+0x4cf4` wird je Bild von
+`FUN_8c05d6ec(gegner)` (einziger Aufrufer: `0x8c058ee4`, also die Wahrnehmungsfunktion selbst)
+neu gesetzt, `0x8c05d6ec`–`0x8c05d776`:
+
+```
+halb = (float)gegner[0x4cb4] * 0.5f          ; @0x8c05d780
+richtung <- gegner[0x20]+0x2b8 (12 B), zweimal kopiert
+FUN_8c0a79e4(kopieA, halb)                   ; Vektor *= Skalar
+FUN_8c0a79e4(kopieB, 50.0f)                  ; @0x8c05d78c
+gegner+0x4cf4 <- gegner+0x5c (12 B)
+FUN_8c0a78f0(gegner+0x4cf4, kopieA)          ; Vektor += Vektor (0x8c0a78f0 nachgelesen)
+FUN_8c0a78f0(gegner+0x4cf4, kopieB)
+```
+
+Also `mitte = position + richtung * (0.5*R + 50)`, Radius `0.5*R`. **Das Sichtfeld ist eine
+einzelne Kugel, um eine halbe Reichweite plus 50 nach vorn geschoben** — sie reicht von 50 bis
+`R + 50` Einheiten voraus und ist seitlich genau `0.5*R` breit. Ein billiger Kegel-Ersatz mit
+einem einzigen Skalarprodukt statt Winkelrechnung.
+
+`gegner[0x20]+0x2b8` ist die dazu passende Richtung: `0x8c0fd6d4` holt sie mit `FUN_8c09ae84` aus
+einer Knochenmatrix (Index `aiobj+0x2c4`, Schrittweite 0x30, in `obj[0x2c]+0x184`), **nullt
+danach `+0x2bc`** (die Y-Komponente) und normiert mit `FUN_8c011508` — eine rein waagerechte
+Blickrichtung.
+
+### 4. `gegner+0x4cb4` ist die **`.PPF`-Flachmarke 11**
+
+`FUN_8c056dd8` (Gegner-Rücksetzer) bei `0x8c056e42`:
+
+```
+gegner[0x4cb4] = *(u16*)(gegner[0x18] + 0x28)
+```
+
+Dass `gegner+0x18` der Typsatz ist, belegt dieselbe Funktion zwei Zeilen vorher:
+`gegner+0x10 = *(gegner[0x18] + 0x18)` — und `record+0x18` ist die seit Juli belegte
+**Drehgeschwindigkeit** (`.PPF`-Marke 2). `record+0x28` ist **Marke 11**, in `AGENTS.md` bis
+heute „u16, real sample value 1200".
+
+**1200 rechnet sich sauber durch**: Radius 600, Mittelpunkt 650 voraus, Sichtweite 50 bis 1250
+Einheiten. Zum Vergleich derselbe Korpus: Alarmweitergabe 2000 ([[project_enemy_flag_mailbox]]),
+Köderradius 2000 ([[project_decoy_pool_discovery]]), Lärmradien 300–1500 (228). Die Grössenordnung
+passt, ohne dass irgendetwas nachjustiert werden musste.
+
+### 5. Der Wahrnehmungsblock aus (229) ist länger: `+0xe4`, `+0xe8`, `+0xec`
+
+Alles in `FUN_8c058dcc`, direkt hinter dem A\*-Block von (229):
+
+```
+0x8c058ff2  fr3 = *0x8c2e1c60
+0x8c058ffa  fr2 = aiobj[0x74] - fr3 + PI          ; PI @0x8c059088
+0x8c05900c  FUN_8c056bfc(&fr2)                    ; auf (-pi,pi] falten
+0x8c059026  gegner[0xe4] = !( |fr2| > PI/2 )      ; PI/2 @0x8c059090
+0x8c059028  Tor:  (*0x8c14b62c & 7) == gegner[0x8]   ODER  *0x8c14ad9c != 0
+0x8c05904c  gegner[0xe8] = FUN_8c01dfe8(gegner)   ; FREIE SICHTLINIE zum Helden
+0x8c05905e  gegner[0xec] = FUN_8c01df60(gegner, *0x8c2e1a64)  ; HELD IN REICHWEITE
+```
+
+Damit ist der Block vollständig:
+
+| Feld | Inhalt | Takt |
+|---|---|---|
+| `+0xc8` | relative Peilung zum Helden, gefaltet | jedes Bild |
+| `+0xd0` | 3D-Luftlinie zum Helden | jedes Bild |
+| `+0xd4` | A\*-Laufweg zum Helden | Phase `gegner[0x8]+4` |
+| `+0xd8` | Eulerwinkel Gegner → Held | jedes Bild |
+| `+0xe4` | Winkelvergleich gegen `*0x8c2e1c60` | jedes Bild |
+| `+0xe8` | **freie Sichtlinie zum Helden** | Phase `gegner[0x8]` |
+| `+0xec` | **Held in der Sichtkugel** | Phase `gegner[0x8]` |
+
+**Drei verschiedene Phasen im selben 8-Bild-Rundlauf**: `gegner[0x8]` für die Sicht, `+2` für den
+Block bei `0x8c059956`, `+4` für den A\*. Der Staffelplatz aus (230) ist also nicht ein Tor,
+sondern ein **Zeitplan** — die drei teuren Prüfungen liegen absichtlich auf verschiedenen Bildern
+desselben Gegners, damit die Arbeit sich nicht klumpt.
+
+Verbraucher von `+0xe8`/`+0xec`, alle im Gegnerband:
+
+```
+0x8c05945a  FUN_8c059384 : gegner[0xe8]==0 -> Rest der Gegnerlogik ueberspringen
+                           gegner[0xec]!=0 -> anderer Zweig
+0x8c059936  FUN_8c059384 : gegner[0xd0] unter Schwelle UND 0xe8 UND 0xec  -> Phase +2
+0x8c05d036  FUN_8c05cf60 : Bewertung 0, wenn 0xe8==0 ODER 0xec==0 ODER Schusslinie frei==0
+0x8c05d136  FUN_8c05d12c ; 0x8c06532c FUN_8c065324 ; 0x8c06b3fa ; 0x8c06dfce
+```
+
+`gegner+0xe8` und `gegner+0xec` sind zusammen das, was der Rest der Gegner-KI unter „ich sehe
+Jack" versteht. Der Port hat mit `objman_check_los_to_player()` (Zeile 321, Juli) genau die
+`+0xe8`-Hälfte — die `+0xec`-Hälfte, also die vorwärts geschobene Kugel, fehlt noch.
+
+### 6. Zwei überlebende Debug-Schalter im ENEMY OPTIONS MENU
+
+Die beiden Tore oben sind **Entwicklerschalter**. `0x8c05118a` baut die Anzeige, `0x8c051194` ist
+der Kopf; jede Zeile ist `strcat(Beschriftung)` und — **nur bei echten Schaltern** —
+`strcat(EIN/AUS)` aus einer Zweiwort-Tabelle bei `r15+4` (`0x8c1366b0`, 8 Byte, bei `0x8c0511a2`
+hereinkopiert). Die drei Untermenüzeilen `RENDER PATHS` / `RESET ENEMIES` / `SHOW ENEMY INFO`
+bekommen keinen Wert; ab `DISABLE ENEMIES` wechseln sich Beschriftung und Wert lückenlos ab. Die
+Umschalter bei `0x8c05150a`–`0x8c051660` stehen in genau derselben Reihenfolge — zwei unabhängige
+Ordnungen, die sich decken:
+
+| Global | Zeile | überlebender Verbraucher |
+|---|---|---|
+| `0x8c14ae38` | `DISABLE ENEMIES:` | `0x8c01856a` |
+| `0x8c14b0e8` | `DISABLE ACTION POINTS:` | `0x8c028e60` (ASB-Handlerband), `0x8c058316`, `0x8c058390` — Umschalter setzt `999999`/`0` |
+| `0x8c14ad94` | `DISABLE ALL ENEMIES:` | — |
+| `0x8c14ad9c` | `RENDER IMPORTANT POSITIONS:` | **`0x8c059036`** — erzwingt `+0xe8`/`+0xec` in **jedem** Bild statt jedem achten |
+| `0x8c14ad98` | `RENDER HERO VISIBLE LINE:` | — |
+| `0x8c14ada0` | `RENDER VIEW CIRCLE:` | — |
+| `0x8c14ade0` | `RENDER ACTIONPOINTS:` | — |
+| `0x8c14adcc` | `RENDER SEARCHPOINTS:` | **`0x8c05944e`** — überspringt den Rest der Gegnerlogik |
+| `0x8c14add0` | `HERO INVISIBLE:` | `0x8c0faff0` (im KI-Objektmodul) |
+
+**Korrektur an der Notiz vom 2026-08-10** (Merkzettel „Debugmenü KOMPLETT: 15 Seiten"): dort steht
+`DISABLE ALL ENEMIES (999999-frame freeze counter)`. Der `999999`-Zähler (`0x000f423f` bei
+`0x8c05153a`) gehört zu `0x8c14b0e8` und damit zu **`DISABLE ACTION POINTS`**; `DISABLE ALL
+ENEMIES` ist ein gewöhnlicher `1-x`-Umschalter auf `0x8c14ad94`. Die alte Zeile war um eine Zeile
+verrutscht.
+
+Genau **vier** Schalter haben im Retail-Abbild keinen Leser mehr — `DISABLE ALL ENEMIES` und die
+drei reinen Zeichenschalter `RENDER HERO VISIBLE LINE` / `RENDER VIEW CIRCLE` / `RENDER
+ACTIONPOINTS`. Der Zeichencode ist herauskompiliert, die Menüzeile blieb stehen. Bei den zwei
+überlebenden `RENDER *`-Schaltern ist es **nicht** das Zeichnen, das überlebt hat, sondern die
+Nebenwirkung: einmal frischere Daten, einmal angehaltene KI. Die Zeile `RENDER VIEW CIRCLE` ist
+trotzdem ein schöner Beleg: die Entwickler nannten das Ding, das Abschnitt 3 aus den Opcodes holt,
+selbst einen **Kreis**.
+
+### 7. Zwei Globale, die niemand schreibt
+
+* `0x8c2e1c60` (Abschnitt 5): **genau eine** Erwähnung im ganzen Abbild — der Lesezugriff bei
+  `0x8c058ff2`. Liegt über `0x8c189340`, also im BSS, also 0.0f. `gegner+0xe4` misst damit den
+  eigenen Gierwinkel gegen die feste Weltrichtung 0 — eine Rechnung ohne Gegenüber. Das Feld hat
+  ausserdem keinen Leser im Gegnerband (die vier `+0xe4`-Treffer bei `0x8c0564cc`–`0x8c0565a4`
+  hängen an einem anderen Basisregister und sind ein anderer Satz).
+* `_DAT_8c2e1c10` (Abschnitt 2): **vier** Erwähnungen, alle Lesezugriffe —
+  `FUN_8c01bce0` (ein Höhenabzug), `FUN_8c01dfe8` (Zielpunkt 60 statt 80), `FUN_8c0df382` und
+  `FUN_8c0df444` (je eine andere Zielwahl). Nie geschrieben. Also eine **gestrichene Spielart**
+  (Kauern? zweite Spielfigur?), deren vier Verbraucher alle den Vorgabeweg nehmen.
+
+Beide Aussagen ruhen auf `tools/find_writers.py` (null Treffer in allen fünf Gestalten) **plus**
+der Literalsuche über die volle Zerlegung. Was die Methode nicht sieht: einen Blockschreiber
+(`memset`/`memcpy`) über einen Zeiger, der die Adresse nie als Literal führt. Für einen
+Winkel-Float und eine Modusflagge ist das unwahrscheinlich, aber es ist die Lücke.
+
+### Offen
+
+* Warum `RENDER SEARCHPOINTS` die Gegnerlogik abschaltet und nicht bloss etwas zeichnet.
+* Ob `aiobj+0x28` (die Klasse 0–6) gelesen wird — weiter offen aus (230).
+* `FUN_8c01bce0`, der sechste Sichttest aus der `docs/formats.md`-Zeile 468, ist noch ungelesen.
+* Weiter offen aus (228): welche Waffen die Typen 3 und 10 sind.
+* Weiter offen aus (221)/(220): die Regelung in `FUN_8c0e4584`.
+
+> **Ein „nicht aufgelöst" von vor sechs Wochen ist eine Adresse, keine Sackgasse.** Zeile 742
+> notierte im Juli drei offene Punkte zu `FUN_8c01f5a4`; einer davon („`FUN_8c01f6b8`'s exact
+> scoring formula") war in Wahrheit eine **falsche Frage** — es gibt keine Formel, die Funktion
+> gibt einen Wahrheitswert zurück. Wer eine Frage notiert, notiert auch eine **Vermutung über ihre
+> Form**; beim Wiederaufgreifen gehört die Form zuerst geprüft, sonst sucht man sechs Wochen
+> später wieder nach einer Formel, die es nicht gibt. Direkte Fortsetzung des Merksatzes aus (230).

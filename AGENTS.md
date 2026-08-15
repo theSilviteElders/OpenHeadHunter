@@ -754,7 +754,7 @@ This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`,
 | `4` | `record+0x1c` | u16→float | averaging/difficulty-scaled ratio field |
 | `9` | `record+0x8640` | u32 | near the very end of the record |
 | `10` | `record+0x34` | int | the already-documented `Reaction`-subgoal duration-in-frames field, difficulty-adjusted at load — default `100` from `FUN_8c06bf28` if never set |
-| `11` | `record+0x28` | u16 | real sample value `1200` |
+| `11` | `record+0x28` | u16 | **sight range** (2026-08-15, `todo.md` (231)) — copied to `enemy+0x4cb4` by the enemy reset `FUN_8c056dd8` (`0x8c056e42`) and consumed by `FUN_8c01df60` as `r = 0.5 * value`, the radius of the enemy's forward-shifted view sphere (centre `enemy+0x5c + facing*(0.5*value + 50)`, refreshed per frame by `FUN_8c05d6ec`). With the real sample value `1200` that is 50…1250 units ahead, `600` wide — same order as the 2000-unit alert-propagation radius |
 | `12` | `record+0x2a` | u16 | real sample value `4000` |
 | `13` | `record+0x2e` | u16 | real sample value `200` |
 | `14` | `record+0x30` | u16 | real sample value `300` |

@@ -1205,6 +1205,85 @@ The distance primitives this AI code draws on are four adjacent leaves, easy to 
 Likewise, the angle normalisation to `(-π, π]` exists **twice**, instruction for instruction:
 `FUN_8c056bfc` and `FUN_8c06f62c` (in-place, `void`, literals `2π` / `-π` / `+π`).
 
+#### The enemy's sight test: a forward-shifted sphere plus one ray (2026-08-15, `todo.md` (231))
+
+`FUN_8c058dcc` also fills three more fields in the same per-frame block, and they are what the rest
+of the enemy AI means by "I can see Jack":
+
+| Field | Content | Cadence |
+|---|---|---|
+| `enemy+0xe4` | `!( \|wrap(aiobj[0x74] − *0x8c2e1c60 + π)\| > π/2 )` | every frame — but `0x8c2e1c60` has **exactly one** reference image-wide (this read), lives above `0x8c189340`, so it is a permanent `0.0f` and the comparison has no counterpart |
+| `enemy+0xe8` | **clear line of sight to the hero** (`FUN_8c01dfe8`) | phase `enemy[0x8]` of the 8-frame round-robin |
+| `enemy+0xec` | **hero inside the view sphere** (`FUN_8c01df60`) | phase `enemy[0x8]` |
+
+Three different phases share the same 8-frame cycle: `enemy[0x8]` for sight, `+2` for the block at
+`0x8c059956`, `+4` for the A\*. The staggering slot is a **schedule**, not a gate.
+
+**Line of sight** (`FUN_8c01dfe8`, hero; `FUN_8c01f6b8`, another enemy — instruction-for-instruction
+the same shape). Origin is the observer's position with `y += 70`; the target point is `y += 50` for
+another enemy, `y += 80` for the hero (`60` when `_DAT_8c2e1c10 != 0` — a global with four readers
+and **no writer anywhere in the image**, so that branch is dead). Then the standard raycast:
+`rec+0x28 = 0x400` (the `Visibility` category), `rec+0x20 = observer[0x1c]` (exclude self),
+`FUN_8c046e96(*0x8c148ce0, origin, target, 1, rec)`, and finally *"a hit is only blocking if
+`rec+0x20` came back as something other than the target's own object"* — i.e. hitting the target
+itself proves the line is clear. This is the `+0x20` IN/OUT duality documented under the `0x2c`-byte
+hit record above, used in one function.
+
+**The view sphere** (`FUN_8c01df60(enemy, point)`):
+
+```
+r  = 0.5f * (float)enemy[0x4cb4]                 /* .PPF flat tag 11, type record +0x28 */
+d2 = FUN_8c01155a(enemy+0x4cf4, point)           /* squared 3D distance from the SENSOR point */
+if (*0x8c235594 == 0 && |enemy[0x60].y - point.y| > 250.0f) return 0;   /* calm level only */
+return r*r > d2;
+```
+
+`enemy+0x4cf4` is not the enemy's position. `FUN_8c05d6ec(enemy)` — called once per frame from
+`FUN_8c058dcc` itself (`0x8c058ee4`) — rebuilds it as
+
+```
+enemy+0x4cf4 = enemy+0x5c + facing * (0.5f*R + 50.0f)
+```
+
+where `facing` is `aiobj+0x2b8`: pulled out of a bone matrix by `FUN_8c09ae84`, **Y forced to zero**
+(`aiobj+0x2bc`), then normalised (`FUN_8c011508`), all at `0x8c0fd6d4`. So the visible region is a
+single ball of radius `0.5*R` whose centre sits `0.5*R + 50` ahead — reaching from 50 to `R + 50`
+units in front and `0.5*R` wide. A cone approximated by one sphere test, no angle arithmetic at all.
+With `.PPF` tag 11's real sample value `1200` that is 50…1250 units of sight.
+
+The `±250` height window only applies while the global alert level `_DAT_8c235594` is `0`; once an
+alarm is up, enemies see across floors.
+
+**Consumers of `+0xe8`/`+0xec`**: `FUN_8c059384` bails out of the rest of the enemy update when
+`+0xe8 == 0` (`0x8c05945a`) and branches on `+0xec`; `FUN_8c05cf60` (`0x8c05d036`) scores a target
+`0` unless `+0xe8`, `+0xec` *and* a clear line of fire (`FUN_8c01e0c4`) all hold; plus
+`FUN_8c05d12c`, `FUN_8c065324`, `0x8c06b3fa`, `0x8c06dfce`. This port implements the `+0xe8` half
+(`objman_check_los_to_player()`); the `+0xec` half — the forward-shifted sphere — is not ported yet.
+
+**The `ENEMY OPTIONS MENU` toggles, mapped to their globals.** The display builder `0x8c05118a`
+emits `strcat(label)` and — only for real toggles — `strcat(value)` from a two-word ON/OFF table
+copied into `r15+4` at `0x8c0511a2`; the three submenu rows (`RENDER PATHS`, `RESET ENEMIES`,
+`SHOW ENEMY INFO`) carry no value, and from `DISABLE ENEMIES` on, label and value strictly
+alternate. The toggle handlers at `0x8c05150a`–`0x8c051660` run in the same order, so two
+independent orderings agree:
+
+| Global | Row | Live consumer in retail |
+|---|---|---|
+| `0x8c14ae38` | `DISABLE ENEMIES` | `0x8c01856a` |
+| `0x8c14b0e8` | `DISABLE ACTION POINTS` | `0x8c028e60`, `0x8c058316`, `0x8c058390`; the toggle writes `999999`/`0` |
+| `0x8c14ad94` | `DISABLE ALL ENEMIES` | — |
+| `0x8c14ad9c` | `RENDER IMPORTANT POSITIONS` | `0x8c059036` — forces `+0xe8`/`+0xec` every frame instead of every eighth |
+| `0x8c14ad98` | `RENDER HERO VISIBLE LINE` | — |
+| `0x8c14ada0` | `RENDER VIEW CIRCLE` | — |
+| `0x8c14ade0` | `RENDER ACTIONPOINTS` | — |
+| `0x8c14adcc` | `RENDER SEARCHPOINTS` | `0x8c05944e` — skips the whole enemy decision block |
+| `0x8c14add0` | `HERO INVISIBLE` | `0x8c0faff0` (inside the AI-object module) |
+
+Four rows have no reader left — the draw code was compiled out of retail, the menu rows were not.
+For the two surviving `RENDER *` flags it is not the drawing that survived but the side effect
+(fresher data; frozen AI). `RENDER VIEW CIRCLE` is nevertheless useful corroboration: the
+developers called the thing described above a *circle*.
+
 ### `DOOR` — interactive door placement (`FUN_8c0c1c10`)
 
 **Byte-verified against a real file** (`assets/S22_GS/GAMEDATA/GASSTATION/E2_GASSTATION.AGD`, all 7 door groups, parse lands exactly on the following `ITEM` tag with 0 slack). Correcting an earlier draft of this section: the on-disk per-instance record is **variable-length** (18 or 22 bytes depending on the conditional field), NOT a fixed 44-byte block — the `0x2c`/44-byte figure is the *in-memory* struct's array stride (most of those 44 bytes are runtime-only fields never touched by the file parse, e.g. a resolved mesh pointer), not the file's own record size. Also corrected: the version string is **`"0001"`**, not `"0002"` — each `GADA` sub-tag turns out to independently version itself (`PATH`="0002", `CAMS`="0003", `DOOR`="0001"), not a single shared value as originally assumed.

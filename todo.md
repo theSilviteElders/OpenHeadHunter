@@ -22186,3 +22186,112 @@ Und `aiobj+0x23c` ist eine **normierte Neigung**: `0x8c068588` schreibt
 > Struktur folgt — „eine Tabelle je Klasse" heisst „alle Modelle dieser Klasse muessen dieselben
 > Ordinalzahlen haben". Sieben Dateien, sieben Treffer. Eine Bestaetigung, die haette scheitern
 > koennen, ist mehr wert als drei, die es nicht konnten.
+
+---
+
+## (250) `.PPF`-Waffenwert `5` heisst „Pistole **und Handgranaten**"
+
+(248) hat den Sonderfall `arg == 5` gefunden (`typerec+0x22 = 1`, `typerec+0x58 = 1`) und offen
+gelassen, was `+0x58` schaltet — mit der ausdruecklichen Begruendung, die Lesestellen seien
+„ueberwiegend Stapelrahmen". **Das war falsch**, und der Fehler lag im Werkzeug, nicht im ROM.
+
+### Ein neues Werkzeug: `tools/find_field_reads.py`
+
+Die uebliche Suche („grep nach dem Offset") ist wertlos, sobald der Offset klein ist — `0x58`
+liefert siebzig Treffer, fast alle Stapel. Das Werkzeug dreht die Suche um: es sucht nicht den
+**Offset**, sondern den **Basiszeiger**. Jedes `mov.l @(24,Rm),Rn` heisst „Rn haelt jetzt
+vielleicht den Typsatz"; das Register wird vorwaerts verfolgt, bis es ueberschrieben wird, und jeder
+Zugriff darueber wird mit seinem Offset protokolliert.
+
+Die Selbstvalidierung ist der eigentliche Trick: `--known` bekommt die schon belegten Felder, und
+das Ergebnis wird daran gemessen. Der Endstand fuer den Gegner-Typsatz:
+
+```
++0x18 10   +0x1c  9   +0x22  7   +0x23  7   +0x28 3   +0x2a 1   +0x2c 1   +0x2e 1
++0x30  2   +0x34  1   +0x38  9   +0x3c  9   +0x44 1   +0x4c 1   +0x50 2   +0x54 1
++0x8640 1  +0x58  1   <-- einziger nicht dokumentierter Offset
+```
+
+**17 von 18 Offsets sind belegte `.PPF`-Tagfelder.** Damit ist bewiesen, dass der Scan wirklich
+diesen Satz trifft und nicht irgendeine andere Struktur — und der eine Ausreisser ist die gesuchte
+Antwort.
+
+### Drei Blinde Flecken, die der Selbsttest gefunden hat
+
+1. **`@(24,r15)` ist ein Stapelplatz, kein Strukturfeld.** Ohne Ausschluss meldete der erste Lauf
+   `FUN_8c058cfc` als Typsatz-Verbraucher — sie liest in Wahrheit `gegner+0x1c/+0x20/+0x24` ueber
+   einen ausgelagerten Zeiger. Drei „unbekannte" Offsets in einer Funktion: genau die Gestalt eines
+   echten Fundes.
+2. **Offsets `0x40..0x7f` kommen als `mov #imm,r0`, ohne Literalpooleintrag.** Der erste Lauf
+   uebersah `mov #42,r0 ; mov.w @(r0,r1),r1` — also die Tag-12-Lesestelle bei `0x8c059122`, eine der
+   Stellen, fuer die das Werkzeug geschrieben wurde. Dieselbe Familie wie (242).
+3. **Der `--known`-Filter darf bei einer gezielten Offsetabfrage nicht laufen.** Er behaelt
+   Funktionen, die *bekannte* Felder anfassen — und wirft damit genau die weg, die **nur** das
+   gesuchte unbekannte Feld lesen. `--offset 0x58` meldete 1 von 4 Stellen, bis das abgestellt war.
+
+### Die Antwort: vier Granatenentscheidungen
+
+Alle vier `typerec+0x58`-Lesestellen haben dieselbe Gestalt — vier UND-verknuepfte Tore:
+
+```
+if (typerec[0x58] == 0)           weiter ohne Granate   ; das .ppf-Profil erlaubt sie nicht
+if (*(int*)0x8c14b650 == 0)       weiter ohne Granate   ; Granatensystem nicht geladen
+if (!(gegner[0xd0] > <dist>))     weiter ohne Granate   ; Held zu nah
+if (FUN_8c0b6cc4(0,n) != treffer) weiter ohne Granate   ; Wuerfel
+```
+
+| Stelle | Funktion | Abstand | Wuerfel | Erfolg |
+|---|---|---|---|---|
+| `0x8c063ccc` | `FUN_8c063cbc` | `> 300` | `(0,1)`, Treffer != 0 → **1/2** | Merker `1`, spaeter `FUN_8c0e21f0(gegner, 1)` |
+| `0x8c063ebc` | `FUN_8c063eb0` | `> 300` | `(0,2)`, Treffer == 0 → **1/3** | `FUN_8c0e18d4(gegner, 0, rnd(50,70))` — wirft **nicht** direkt |
+| `0x8c0640d2` | `FUN_8c0640b0` | `> 300` | `(0,1)` → **1/2** | `FUN_8c0e21f0(gegner, 0)` + `FUN_8c0e0764(gegner, 1, 0, 0)` |
+| `0x8c0643aa` | `FUN_8c064344` | `> 800` | `(0,8)`, Treffer == 0 → **1/9** | `FUN_8c0e21f0(gegner, 1)` + `FUN_8c0e0a4c(gegner, 0, 0)` |
+
+`FUN_8c0b6cc4(lo,hi)` ist **beidseitig einschliessend**: `lo >= hi -> lo`, sonst
+`lo + rand() % (hi-lo+1)`. Deshalb `(0,1)` = 1/2, `(0,2)` = 1/3, `(0,8)` = 1/9.
+
+`FUN_8c0e21f0` ist der Teilziel-Aufschieber **`THROW GRENADE`** (Typbyte 49) — schon in `todo.md`
+Zeile 514 belegt, hier nur wiederverwendet. `FUN_8c0e0a4c` = Teilziel 13 `Halt`.
+
+### Das globale Tor
+
+`0x8c14b650` = **„Granatensystem geladen"**. `FUN_8c077094` setzt es auf `1` und laedt gleich
+darauf `Grenades\` + `Grenade` (ROM-Literale `0x8c13a1f8`/`0x8c13a204`); ein Geschwister leert den
+belegten 6-Platz-Pool bei `0x8c2401a0` (Schrittweite 48); `0x8c07733a` setzt es auf `0` zurueck,
+`0x8c095124` beim Levelwechsel ebenfalls. Eine **fuenfte** Granatenstelle sitzt im Zielverteiler
+(`0x8c05c8f2`) — sie prueft nur das globale Tor und laeuft sonst in die Zusicherung
+**`"Grenades has not been initialized!"`** (`0x8c137f38`). Das ist der skript-/zielgetriebene Wurf,
+ohne `.ppf`-Beteiligung.
+
+### Was das fuer den Korpus heisst
+
+Die dreizehn Profile mit `5` sind damit benannt: `ACN_Patrol`, `C02_VREnemy01_Alert`,
+`DefaultBiker`, `DefaultSearchBiker`, `DockWorker_Patrol`, `LabGuard_Guard`, `LabGuard_Patrol`,
+`Ship_Cargo_Patrol`, `S22_GS_Outside1/2/3` — Pistolentraeger, die **zusaetzlich Handgranaten
+werfen** duerfen, sobald der Held weit genug weg ist und der Wuerfel mitspielt.
+
+### Zwei Nebenbefunde
+
+* **Tag 3 (`+0x20`) hat null Leser** ueber dieses Idiom, Tag 4 (`+0x1c`) neun. Das ist kein Beweis,
+  dass Tag 3 tot ist — nur, dass ihn niemand ueber `gegner+0x18` liest. Aber es ist zum ersten Mal
+  eine **gemessene** Aussage statt „unconfirmed meaning".
+* Beim Suchen fiel die vollstaendige Teilziel-Namenstabelle im ROM auf (`0x8c13f5b0`–`0x8c13f9bc`,
+  68 Klartextnamen von `Go To` bis `MaintainPositionXZ`, jeder per `strcpy` in den `0x94`-Byte-Satz
+  bei `gegner+0x160 + queue*0x1280 + n*0x94` kopiert, Ueberlauf ab 32 mit
+  `"To many subgoals, increase MAX_SUBGOALS"`). **Nicht neu** — `memory/project_enemy_goal_
+  dispatcher.md` sagt seit 2026-07-18 „alle 54 Goal- + 70 Subgoal-Faelle einzeln benannt" und warnt
+  ausdruecklich davor, das ein drittes Mal herzuleiten. Hier nur als Querbeleg notiert.
+
+### Korrektur an (248)
+
+(248) schrieb, die `+0x58`-Lesestellen seien „ueberwiegend Stapelrahmen, und die drei
+nicht-Stapel-Treffer in den Gegnermodulen haengen am Gegnersatz, nicht am Typsatz". Die drei
+gemeinten Adressen waren `0x8c063cca`, `0x8c063eba`, `0x8c0640d0` — **alle drei sind Typsatz**.
+Der Fehlschluss entstand, weil ich damals nur die Trefferliste angesehen und das eine Beispiel
+(`0x8c059b36`, tatsaechlich Gegnersatz) auf die uebrigen verallgemeinert habe.
+
+> **Ein Stichprobenbefund ueber eine Trefferliste ist keine Aussage ueber die Liste.** Ich habe in
+> (248) einen von vier Kandidaten aufgemacht, „Gegnersatz" gefunden und die anderen drei
+> mitverurteilt — obwohl gerade sie die Antwort trugen. Wer eine Liste verwirft, muss entweder
+> **jede** Zeile pruefen oder ein Kriterium angeben, das ohne Oeffnen entscheidet. Hier war das
+> Kriterium billig zu haben: das Register, aus dem die Basis geladen wird.

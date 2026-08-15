@@ -832,7 +832,44 @@ Independent second confirmation, needing no strings at all: `0x8c067f0a` reads `
 buckshot. Weapon 2 is the shotgun by behaviour, not just by name.
 
 The `== 5` special case therefore means "pistol, plus flag `record+0x58`" (13 corpus sites, among
-them all three `S22_GS_Outside*` profiles). What `+0x58` gates is not established.
+them all three `S22_GS_Outside*` profiles).
+
+**`record+0x58` = may throw HAND GRENADES** (2026-08-15, `todo.md` (250)). All four readers have
+the same four-way AND gate:
+
+```
+typerec[0x58] != 0                 &&   /* the .ppf profile allows grenades   */
+*(int*)0x8c14b650 != 0             &&   /* the grenade system is loaded       */
+enemy[0xd0] > <distance>           &&   /* the hero is far enough away        */
+FUN_8c0b6cc4(0, n) == <hit>             /* a dice roll                        */
+```
+
+| site | function | distance | odds | on success |
+|---|---|---|---|---|
+| `0x8c063ccc` | `FUN_8c063cbc` | `> 300` | `(0,1)`, hit != 0 → **1/2** | flag, later `FUN_8c0e21f0(enemy, 1)` |
+| `0x8c063ebc` | `FUN_8c063eb0` | `> 300` | `(0,2)`, hit == 0 → **1/3** | `FUN_8c0e18d4(enemy, 0, rnd(50,70))` — does **not** throw directly |
+| `0x8c0640d2` | `FUN_8c0640b0` | `> 300` | `(0,1)` → **1/2** | `FUN_8c0e21f0(enemy, 0)` + `FUN_8c0e0764(enemy, 1, 0, 0)` |
+| `0x8c0643aa` | `FUN_8c064344` | `> 800` | `(0,8)`, hit == 0 → **1/9** | `FUN_8c0e21f0(enemy, 1)` + `FUN_8c0e0a4c(enemy, 0, 0)` |
+
+`FUN_8c0b6cc4(lo,hi)` is **inclusive on both ends** (`lo >= hi -> lo`, else
+`lo + rand() % (hi-lo+1)`), hence those odds. `FUN_8c0e21f0` is the already-documented
+`THROW GRENADE` subgoal push (type byte 49, `todo.md` line 514); `FUN_8c0e0a4c` is subgoal 13
+`Halt`. `0x8c14b650` is "grenade system loaded": `FUN_8c077094` sets it and loads
+`Grenades\`+`Grenade`, `0x8c07733a` clears it, and a fifth, script-driven throw site in the goal
+dispatcher (`0x8c05c8f2`) checks only that global and otherwise asserts
+`"Grenades has not been initialized!"`.
+
+So the thirteen `5` profiles are pistol carriers that **may additionally lob grenades** at range.
+
+*Correction to the (248) writeup*: it claimed the `+0x58` readers were "mostly stack frames" with
+the enemy-module hits belonging to the enemy record, not the type record. Three of those hits
+(`0x8c063cca`, `0x8c063eba`, `0x8c0640d0`) are type-record reads and carry the answer; the claim
+came from opening one candidate and generalising to the rest.
+
+The scan behind this is `tools/find_field_reads.py` — it searches for the *base pointer* rather
+than the offset, and validates itself against the already-known field list (17 of 18 offsets it
+reports for this struct are documented `.ppf` tag fields). Side result: **tag `3` (`+0x20`) has
+zero readers** through `enemy+0x18`, while tag `4` (`+0x1c`) has nine.
 
 **The 28-byte weapon record is an animation set** — resolved 2026-08-15, `todo.md` (249). All seven
 fields have readers (20 sites across the class modules 0/1/2/5/6, all via

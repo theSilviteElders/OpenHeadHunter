@@ -20234,3 +20234,158 @@ Winkel-Float und eine Modusflagge ist das unwahrscheinlich, aber es ist die Lüc
 > gibt einen Wahrheitswert zurück. Wer eine Frage notiert, notiert auch eine **Vermutung über ihre
 > Form**; beim Wiederaufgreifen gehört die Form zuerst geprüft, sonst sucht man sechs Wochen
 > später wieder nach einer Formel, die es nicht gibt. Direkte Fortsetzung des Merksatzes aus (230).
+
+---
+
+## (232) Die sieben Verhaltensklassen benennen sich selbst — und `aiobj+0x28` wird sehr wohl gelesen
+
+Zweiter offener Punkt aus (230): „Ob `aiobj+0x28` (die Klasse 0–6) irgendwo gelesen wird, oder ob
+nur die beim Spawn gewählten Funktionszeiger zählen." Es wird gelesen — genau einmal, an der
+wichtigsten Stelle.
+
+### 1. Der Klassenschalter, mitten in `FUN_8c0fb6f0`
+
+`r15+0x25a8` ist der Rahmenplatz, an dem `FUN_8c0fb6f0` sein einziges Argument ablegt (aus (230)).
+Bei `0x8c0fb7ba`:
+
+```
+0x8c0fb7b8   r0 = aiobj
+0x8c0fb7ba   r0 = aiobj[0x28]           ; DIE KLASSE
+0x8c0fb7bc   == 0 -> FUN_8c06877c(aiobj)
+0x8c0fb7c0   == 1 -> FUN_8c06bb00(aiobj)
+0x8c0fb7c4   == 2 -> FUN_8c06e448(aiobj)
+0x8c0fb7c8   == 5 -> FUN_8c061114(aiobj)
+0x8c0fb7cc   sonst: nichts
+```
+
+**Drei der sieben Klassen (3, 4, 6) haben keine Bildaktualisierung.** Sie laufen nur über den
+zweiten Schalter (Abschnitt 5).
+
+### 2. Die Klassen heissen — sie stehen im Klartext im jeweiligen Modul
+
+Der Spawner `FUN_8c0571f4` hat für jede Klasse einen identisch gebauten Zweig: `FUN_8c0fab50(obj,
+N)`, dann zwei feste Nachbereiter. Die zweite dieser Funktionen gehört zu einem eigenen
+Adressblock — und in jedem Block steht, wenige Befehle vor dem zweiten Nachbereiter, ein
+Pfadpräfix, das mit `FUN_8c0bdaac` (dem belegten `.AIA`/`IANI`-Lader) und einem Posennamen benutzt
+wird:
+
+```
+0x8c06bcd4:  FUN_8c0991b0(aiobj, 1)
+             FUN_8c0bdaac(aiobj, 0, "Enemies\Greywolf\", "Hold_Gun")
+```
+
+| Klasse | Erst-Init | Zweit-Init | Bildaktualisierung | Pfadpräfix (Adresse des Ladebefehls) |
+|---|---|---|---|---|
+| **0** | `FUN_8c065d74` | `FUN_8c068ca4` | `FUN_8c06877c` | *keines* — stattdessen `Wp_Gun`, `Wp_Spas`, `Wp_Mp5`, `Wp_Flame`, `DesertEagle01`, `Black_Guardian` |
+| **1** | `FUN_8c069f84` | `FUN_8c06bd10` | `FUN_8c06bb00` | `Enemies\Greywolf\` + `Hold_Gun` (`0x8c06bcda`) |
+| **2** | `FUN_8c06cf3c` | `FUN_8c06e5b0` | `FUN_8c06e448` | `Enemies\Ramirez\` + `Face_Forward` (`0x8c06e57a`) |
+| **3** | `FUN_8c068e7c` | `FUN_8c069dbc` | — | `Enemies\Gladiator\` (`0x8c069d9c`) |
+| **4** | `FUN_8c05de9c` | `FUN_8c05edc8` | — | `Enemies\Adam1\` (`0x8c05eda8`) |
+| **5** | `FUN_8c05ef98` | `FUN_8c06135c` | `FUN_8c061114` | `Enemies\Adam2\` + `Hold_Gun` (`0x8c061326`) |
+| **6** | `FUN_8c06205c` | `FUN_8c06307c` | — | `Enemies\Adam3\` (`0x8c063046`) |
+
+**Die sieben „Verhaltensklassen" sind also: der gewöhnliche Fussgänger-Gegner plus sechs Bosse.**
+Klasse 0 hat kein `Enemies\...\`-Präfix, weil sie keine eigene Figur ist, sondern die generische
+Wache — ihr Modul führt stattdessen die Waffen-Untermaschennamen.
+
+Das Muster ist gleichförmig genug, um kein Zufall zu sein: sechsmal derselbe Aufruf, jedes Mal
+0x20–0x36 Byte vor dem Zweit-Init der eigenen Klasse. Die Namen decken sich Wort für Wort mit den
+Bossgruppen, die das Journal seit Juli aus dem Goal-Dispatcher kennt (`Adam1_Die`,
+`Gladiator_Stumble`, `Adam2`, `Adam3`, `Greywolf`, `Ramirez_Falldown`) — zwei unabhängig
+gewonnene Listen, dieselben sechs Namen.
+
+### 3. Korrektur an `src/asb_api.c`s `api_173`
+
+Dort stand seit Juli: die sieben Klassen seien „plausibly the named enemy types (Sewer_Rat,
+Spider, PUBERTBIKER, etc.)". **Falsch** — das sind Gegner*typen* (die `.PPF`-Profile), nicht
+Verhaltensklassen. Ausserdem lässt sich jetzt sagen, **welches** Argument die Klasse ist:
+
+`FUN_8c0240c4` holt neun Werte und ruft `FUN_8c0571f4` mit vier Registerargumenten und **fünf
+Stapelargumenten** (`0x8c024112`–`0x8c02412c`). Der Spawner liest die Klasse aus `@(0x13c,r15)`
+(`0x8c0576de`) — bei Rahmen `0x120` plus 12 Byte gerettete Register ist das das **fünfte
+Stapelargument**, also `arg9`. Und `arg9` ist der **zuerst geholte** Wert, weil die Reihenfolge
+sich beim Ablegen umdreht:
+
+```
+Pop 1 -> arg9  = VERHALTENSKLASSE 0..6      Pop 6 -> arg4
+Pop 2 -> arg8                                Pop 7 -> arg3
+Pop 3 -> arg7  (Verweis: 1. Wegename)        Pop 8 -> arg2
+Pop 4 -> arg6  (Verweis: 2. Wegename)        Pop 9 -> arg1
+Pop 5 -> arg5
+```
+
+Die Popgestalt in `asb_api.c` war bereits richtig; nur die Deutung nicht.
+
+### 4. `FUN_8c0fb3c0` ist ein Untermaschen-Schalter
+
+Alle vier Bildaktualisierungen sind derselbe Bau:
+
+```
+wenn aiobj[0x1b0] != 0:                       ; „Haltung hat gewechselt"
+    aiobj[0x1b0] = 0
+    aiobj[0x164] = *(s16*)(aiobj[0x160]*0x1c + aiobj[0x1ac])   ; Tabelle, Schrittweite 0x1c
+    <klassen-eigene Hilfsfunktion>(aiobj)
+    je nach aiobj[0x160]:  FUN_8c0fb3c0(aiobj[0x2c], aiobj[0x168], 0xff)
+                           aiobj[0x1b4] = 0 / 2 / 3
+```
+
+```
+FUN_8c0fb3c0(gameobject, index, wert):
+    wenn index == -1: nichts
+    sonst  *(u8*)(gameobject[0x1a4] + index) = wert
+```
+
+`gameobject+0x1a4` ist **quergeprüft**: `API[39]` (`FUN_8c021be0`,
+`set_submeshes_visible_by_tag`) und `API[23]` (`FUN_8c021802`) schreiben in genau dieselbe
+Bytereihe. Es ist also die **Untermaschen-Sichtbarkeitsreihe** — `0xff` heisst „einblenden",
+`-1` heisst „diese Klasse hat für diese Haltung keine Untermasche". Beim Haltungswechsel wird
+also die passende Waffe sichtbar gemacht. `aiobj+0x1ac` (Schrittweite `0x1c`) ist damit sehr
+wahrscheinlich dieselbe „behavior-class table", die Zeile 228 des Journals für die
+Überlagerungsclips schon genannt hat — hier nicht weiter aufgeschlüsselt.
+
+### 5. `FUN_8c0fb6f0` ist grösser, als Ghidra zeigt
+
+Direkt hinter dem Klassenschalter steht ein zweiter, auf `aiobj+0x70` (dem Feld, das der
+Konstruktor auf 0 setzt):
+
+```
+0x8c0fb830   r0 = aiobj[0x70]
+             == 0 -> weiter im Text bei 0x8c0fb850
+             == 1 -> jmp 0x8c0fca84
+             == 2 -> jmp 0x8c0fcd80
+             sonst -> jmp 0x8c0fd0f0
+```
+
+Die drei Sprungziele haben **keinen Prolog** und greifen weiter auf `@(0x25a8,r15)` zu — sie sind
+keine eigenen Funktionen, sondern der **Rest von `FUN_8c0fb6f0`**, per `jmp` erreicht. Ghidra hat
+die Funktion am indirekten Sprung abgeschnitten und die drei Blöcke nie angelegt (kein
+`FUN_8c0fca84.c` / `FUN_8c0fcd80.c` / `FUN_8c0fd0f0.c` im Export). Die Blickrichtung
+`aiobj+0x2b8` aus (231) wird bei `0x8c0fd6d4` gesetzt, liegt also **im Standardzweig** dieses
+zweiten Schalters.
+
+### Was diesmal NICHT neu war
+
+Drei Fährten wurden vor dem Aufschreiben gegen die eigene Doku geprüft und fallengelassen:
+
+* `FUN_8c01bce0` (der sechste Sichttest aus (231)s offener Liste) steht seit Juli im Merkzettel
+  zum Goal-Dispatcher, Follow-up 19 — Gladiators Annäherungshelfer, `Primary` 1.0 gegen `Charge`
+  1.5, samt `DAT_8c01be78`.
+* `DAT_8c149f5c` (50/60 Hz) steht in `docs/formats.md` Zeile 318/328, inklusive der
+  `syCblCheckBroadcast()`-Zuordnung, und ist im Port implementiert.
+* `FUN_8c046e96` und der `0x2c`-Byte-Trefferrahmen stehen seit (194) in `docs/formats.md`.
+
+### Offen
+
+* Was die Klassen 3, 4 und 6 stattdessen tun — sie haben keine Bildaktualisierung, also muss ihr
+  Verhalten ganz im `aiobj+0x70`-Schalter oder im Goal-Dispatcher liegen.
+* Was `aiobj+0x70` (0/1/2/sonst) bedeutet.
+* Warum `RENDER SEARCHPOINTS` die Gegnerlogik abschaltet — weiter offen aus (231).
+* Weiter offen aus (228): welche Waffen die Typen 3 und 10 sind.
+* Weiter offen aus (221)/(220): die Regelung in `FUN_8c0e4584`.
+
+> **Ein Modul, das ein Asset lädt, nennt sich selbst.** Acht Runden lang stand „7 Verhaltensklassen"
+> im Journal als blosse Zahl, weil immer nur die *Funktionszeiger* verfolgt wurden. Die Namen lagen
+> die ganze Zeit im Klartext daneben — nicht im Code, sondern in den **Pfadpräfixen**, mit denen
+> jede Klasse ihre eigenen Animationen lädt. Wo ein Codeblock Dateien anfasst, ist der billigste
+> Namensfund nicht der Aufrufgraph, sondern die Zeichenkette. Gleiche Familie wie
+> „Textmenüs stehen im STRING" (156) und „SDK-Funktionen benennen sich selbst".

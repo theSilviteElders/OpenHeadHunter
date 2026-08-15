@@ -5790,9 +5790,41 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
      * fixed slot table (DAT_8c14b0bc, 0x4d3c-byte stride, allocated by
      * API[169]/init_enemy_system above), have their own type table
      * (distinct from the generic object-type table), and one argument
-     * (param_10, values 0-6) selects one of 7 behavior/AI classes, each
-     * wiring up a distinct update/render function pair -- plausibly
-     * the named enemy types (Sewer_Rat, Spider, PUBERTBIKER, etc.).
+     * (values 0-6) selects one of 7 behavior/AI classes, each wiring up
+     * a distinct init/update function set.
+     *
+     * CORRECTION 2026-08-15 (todo.md (232)): this used to guess the 7
+     * classes were "plausibly the named enemy types (Sewer_Rat, Spider,
+     * PUBERTBIKER, etc.)". They are not -- those are enemy *types* (the
+     * .PPF profiles). The 7 classes are the generic foot soldier plus
+     * the six named bosses, and each names itself in the clear: every
+     * class module loads its own animation set through FUN_8c0bdaac
+     * (the .AIA/IANI loader) with a hardcoded path prefix, a few
+     * instructions before that class's own second init function.
+     *
+     *   class  init1        init2        per-frame    path prefix
+     *   -----  -----------  -----------  -----------  --------------------
+     *     0    FUN_8c065d74 FUN_8c068ca4 FUN_8c06877c (none; generic guard
+     *                                                  -- Wp_Gun/Wp_Spas/
+     *                                                     Wp_Mp5/Wp_Flame)
+     *     1    FUN_8c069f84 FUN_8c06bd10 FUN_8c06bb00 "Enemies\Greywolf\"
+     *     2    FUN_8c06cf3c FUN_8c06e5b0 FUN_8c06e448 "Enemies\Ramirez\"
+     *     3    FUN_8c068e7c FUN_8c069dbc     --       "Enemies\Gladiator\"
+     *     4    FUN_8c05de9c FUN_8c05edc8     --       "Enemies\Adam1\"
+     *     5    FUN_8c05ef98 FUN_8c06135c FUN_8c061114 "Enemies\Adam2\"
+     *     6    FUN_8c06205c FUN_8c06307c     --       "Enemies\Adam3\"
+     *
+     * FUN_8c0fb6f0 reads the class back from aiobj+0x28 at 0x8c0fb7ba
+     * and dispatches only 0/1/2/5 -- classes 3, 4 and 6 have no
+     * per-frame class handler at all.
+     *
+     * WHICH argument carries it: FUN_8c0571f4 loads it from @(0x13c,r15)
+     * (0x8c0576de) -- the 5th stack argument, i.e. arg9 -- and arg9 is
+     * the value popped FIRST here, because the push order reverses:
+     *   pop1 -> arg9 = behavior class 0..6
+     *   pop3 / pop4 -> arg7 / arg6 = the two patrol-path names
+     * The pop shape below was already correct; only the reading was not.
+     *
      * Two of the 9 arguments are **patrol-path names**, and this is the
      * AGD `PATH` waypoint graph's real gameplay consumer (todo.md (181) --
      * the docs used to say it had none). FUN_8c0571f4 resolves each name in

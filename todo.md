@@ -21960,3 +21960,119 @@ nicht gelesen.
 > Felder des `0x8644`-Satzes **gar nicht** von einem Tag beschrieben werden, und genau die habe ich
 > hier gefunden. Der billige Test dafür ist, den *Verbraucher* nach Offsets zu scannen statt die
 > Grammatik nach Tags — die Differenz ist der blinde Fleck.
+
+---
+
+## (248) `record+0x22` ist die WAFFE — und die Klasse liefert Magazin und Ballistik
+
+(247) hat zwei Typsatzfelder gefunden, die aus keinem `.PPF`-Tag stammen, und die Benennung
+ausdruecklich verweigert: „erst der Verbraucher benennt es, und den habe ich hier nicht gelesen."
+Genau das ist jetzt nachgeholt.
+
+### Zwei Tabellen je Verhaltensklasse
+
+`aiobj+0x160` (`= typerec+0x22`) und `aiobj+0x228` (`= typerec+0x23 = +0x22 - 1`) sind Indizes in
+**zwei verschiedene** ROM-Tabellen, deren Zeiger jede Klasse in ihrem eigenen Init ablegt:
+
+| Feld | Tabellenzeiger | Schrittweite | Inhalt |
+|---|---|---|---|
+| `aiobj+0x160` | `aiobj+0x1ac` | `28` | je Waffe; erstes `u16` = **Magazingroesse** |
+| `aiobj+0x228` | `aiobj+0x22c` | `0x48` | je Waffe; **Ballistik/Geschoss** |
+
+```
+Klasse 0 Wache     FUN_8c065d74  +0x1ac = 0x8c14b218 (4)   +0x22c = 0x8c14b288 (3)
+Klasse 1 Greywolf  FUN_8c069f84  +0x1ac = 0x8c14b364 (2)   +0x22c = 0x8c14b39c (1)
+Klasse 2 Ramirez   FUN_8c06cf3c  +0x1ac = 0x8c14b3ec       +0x22c nie geschrieben -> NULL
+Klasse 3 Gladiator FUN_8c068e7c  +0x1ac = 0        (NULL)  +0x22c nie geschrieben -> NULL
+Klasse 4 Adam1     FUN_8c05de9c  +0x1ac = 0        (NULL)  +0x22c nie geschrieben -> NULL
+Klasse 5 Adam2     FUN_8c05ef98  +0x1ac = 0x8c14b118 (3)   +0x22c = 0x8c14b16c (2)
+Klasse 6 Adam3     FUN_8c06205c  +0x1ac = 0x8c14b1fc (1)   +0x22c = 0            (NULL)
+```
+
+Die Eintragszahlen in Klammern stammen aus den **Abstaenden** aufeinanderfolgender Tabellenzeiger
+(0x54 = 3x28, 0x70 = 4x28, 0x90 = 2x0x48 …). Sie decken sich Punkt fuer Punkt mit dem Korpus aus
+(247): Greywolf uebergibt ausschliesslich `1` (Index 0, seine 1-Eintrag-Tabelle), Adam2
+ausschliesslich `2` (Index 1, seine 2-Eintrag-Tabelle). Und die vier Profile mit `0` — `Adam1`,
+`Adam3`, `Gladiator`, `Ramirez` — sind **genau** die drei Klassen ohne Ballistiktabelle plus die
+eine, die sie ausdruecklich nullt. Deshalb indiziert `+0x23`s `(uint8)(0-1) = 255` nie etwas: diese
+Gegner betreten den Schusspfad nicht.
+
+### Die Waffen heissen mit Namen
+
+Klasse 0 schaltet ueber `aiobj+0x160` (`0x8c065fdc`) und blendet je Fall ihre eigenen Untermaschen
+ein — die Namen loest `FUN_8c0ca38c` aus ROM-Literalen auf:
+
+| `+0x160` | `.ppf`-Argument | Untermaschen (Klasse 0) | Magazin |
+|---|---|---|---|
+| `0` | `0` | keine, nur `Jack\`/`JackFireLight` | `0` |
+| `1` | `1` oder `5` | `Wp_Gun`, `DesertEagle01`, `MainWeapon`, `Black_Guardian`, `Wp_Flame` | `8` |
+| `2` | `2` | `Wp_Spas`, `Wp_Spas02`, `Wp_Spas_Flame`, `Wp_Spas_P`, `Wp_Spas_Shell_P` | `12` |
+| `3` | `3` | `Wp_Mp5`, `Wp_Mp5_Flame`, `Wp_Mp5_P`, `Wp_Mp5_Shell_P` | `30` |
+
+### Die zweite Richtung — ganz ohne Zeichenketten
+
+`0x8c067f0a` liest `aiobj+0x160` und ruft den Geschosserzeuger **zehnmal mit Streuung `100.0f`**
+statt einmal, **wenn er 2 ist**. Schrot. Waffe 2 ist die Flinte nach ihrem *Verhalten*, nicht nach
+ihrem Namen — zwei unabhaengige Wege auf dieselbe Zuordnung, wie (246) es verlangt.
+
+Der `== 5`-Sonderfall heisst damit „Pistole plus Flagge `record+0x58`" (13 Korpusstellen, darunter
+alle drei `S22_GS_Outside*`). Was `+0x58` schaltet, ist **nicht** belegt — die Lesestellen von
+`+0x58` sind ueberwiegend Stapelrahmen, und die drei nicht-Stapel-Treffer in den Gegnermodulen
+haengen am Gegnersatz, nicht am Typsatz.
+
+### Der Munitionszaehler
+
+Der Haltungswechsel-Handler jeder Klasse (Tor `aiobj+0x1b0 != 0`, z.B. `FUN_8c061114`) laedt
+`aiobj+0x164 = *(u16*)(aiobj[0x1ac] + aiobj[0x160]*28)` nach und laeuft dann durch den
+Untermaschen-Schalter. Der Schusspfad bei `0x8c0fbf82`:
+
+```
+if (aiobj[0x164] != 0 && aiobj[0x32c] != 0) { aiobj[0x164] -= 1; aiobj[0xd4] = 1; }  // Feuer
+else                                        { aiobj[0x32c] = 0; aiobj[0xd8] = 1; }   // nachladen
+```
+
+`+0xd4` ist das schon dokumentierte Ueberlagerungsanimations-Tor. Bosse bekommen `10000` (Adam2)
+bzw. `0xffff` (Greywolf) Schuss.
+
+### Der Ballistiksatz, 0x48 Byte
+
+Aus den Verbrauchern gelesen, nicht geraten:
+
+| Off | Typ | Verbraucher | Bedeutung |
+|---|---|---|---|
+| `+0x01` | `u8` | `0x8c0d824e` | schaltet `FUN_8c0f17d4(platz, platz+24)` |
+| `+0x0c` | `f32` | `0x8c067dd4` | Feuerraten-Term, gegen `0.0` geprueft, `fabs`-skaliert |
+| `+0x14` | `f32` | `0x8c0d8214` | **Geschossgeschwindigkeit** (Wache: `210` / `100` / `400`) |
+| `+0x18` | `f32` | `0x8c05c3c4` | geht aus dem Goal-Verteiler an `FUN_8c0e04d0` |
+| `+0x28` | `char*` | — | **Lichtfleckname** (`"LightMap"` / `"LightMap_Blue"`) |
+| `+0x38` | `f32` | `0x8c067fd8` | skaliert drei Konstanten in `FUN_8c0959bc` — den projizierten Lichtfleck-Pool `0x8c2483ac` |
+| `+0x3c`, `+0x44` | `int` | `0x8c067ff8`, `0x8c068008` | weitere Argumente desselben Aufrufs |
+
+Das Geschoss selbst landet in einem **30-Platz-Pool bei `0x8c2ce9b4`, Schrittweite 56**, gefuellt von
+`FUN_8c0d80c8(richtung, muendung, gegner, satz, fr4 = streuung)`. Die Streuung wird zweimal als
+`(2*zufall - 1)*fr4` aufgeschlagen (`FUN_8c0b6d16` = Zufall in `[0,1)`), die Geschwindigkeit durch
+`(bilder/2)*abstand` geteilt.
+
+### Zwei Zahlen im Port nachgezogen
+
+`asb_api.c`s `api_172`-Kommentar nannte „78 Aufrufstellen, an 75 die letzte `0`". Der heutige Lauf
+ueber den vollstaendigen Korpus sagt **120 / 116** — dieselbe Gestalt, groesserer Korpus (die alte
+Zahl stammt aus der Zeit vor der um 50 Archive zu kurzen Archivliste). Die Argumentbedeutung ist
+jetzt im Kommentar benannt.
+
+### Offen
+
+* `record+0x58` (die `5`-Flagge) und `record+0x24` — beide weiter ohne Verbraucher.
+* Die restlichen fuenf `u32` je Waffentabelleneintrag sind fuenf aufeinanderfolgende Zahlen je
+  Waffe (Wache: `19..23` / `29..33` / `24..28`). Das *sieht* nach Animationsindizes aus — als
+  Hypothese notiert, nicht als Befund.
+* Klasse 2 (Ramirez) setzt `+0x1ac`, aber nie `+0x22c`, und ihr Handler `FUN_8c06df60` **liest**
+  `+0x22c` trotzdem. Entweder ist der Pfad anderweitig verriegelt oder es ist ein Restfehler.
+* Weiter offen: `aiobj+0x318`, Tag 18s Verbraucher, PPF-Tags 3/4/9, `gegner+0x4bb4`, die
+  `1.0f`-Klemme, `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`.
+
+> **Ein Index ohne Basis ist keine halbe Antwort, sondern die falsche Frage.** (247) hat den Index
+> gefunden und ist an „was waehlt das Enum" haengengeblieben — eine Frage, die man dem Enum nie
+> ansieht. Die beantwortbare Frage lautet **„wer schreibt den Tabellenzeiger"**, und die hat genau
+> vier Treffer, jeder mit einem Klassennamen daran. Die Groessen der Tabellen fielen als Beifang
+> aus den Abstaenden — und weil sie zum Korpus passen, sind sie zugleich die Gegenprobe.

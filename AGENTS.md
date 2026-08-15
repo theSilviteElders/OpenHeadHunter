@@ -786,8 +786,76 @@ argument position to `+0x22`. The `0` cases are only `Adam1`, `Adam3`, `Gladiato
 **The same profile name appears with different values**, so a type record is not one per `.ppf`
 file — it is one per *(file, enum)* pair. Each of the seven dispatcher cases forwards them on:
 `FUN_8c0fb3e8(aiobj, +0x22)` sets `aiobj+0x160` (and `aiobj+0x1b0 = 1`), `FUN_8c0fb408(aiobj, +0x23)`
-sets `aiobj+0x228`. Both are consumed as **table indices** — every one of their ~20 read sites
-immediately multiplies or shifts them by a stride. What the enum selects is **not** established.
+sets `aiobj+0x228`. Both are consumed as **table indices**. What the enum selects was left open
+there and is **resolved below**.
+
+### `record+0x22` is the enemy's WEAPON — resolved 2026-08-15, `todo.md` (248)
+
+`aiobj+0x160` (`= record+0x22`) is the weapon slot; `aiobj+0x228` (`= record+0x23 = +0x22 − 1`) is
+the same choice rebased to 0. Each behaviour class stores **two** ROM table pointers in its own
+init, and `+0x160` / `+0x228` index them:
+
+| field | table pointer | stride | content |
+|---|---|---|---|
+| `aiobj+0x160` | `aiobj+0x1ac` | `28` | per-weapon: first `u16` = **magazine size** |
+| `aiobj+0x228` | `aiobj+0x22c` | `0x48` | per-weapon **ballistics/projectile** record |
+
+```
+class 0 guard      FUN_8c065d74  +0x1ac = 0x8c14b218 (4)   +0x22c = 0x8c14b288 (3)
+class 1 Greywolf   FUN_8c069f84  +0x1ac = 0x8c14b364 (2)   +0x22c = 0x8c14b39c (1)
+class 2 Ramirez    FUN_8c06cf3c  +0x1ac = 0x8c14b3ec       +0x22c never written -> NULL
+class 3 Gladiator  FUN_8c068e7c  +0x1ac = 0        (NULL)  +0x22c never written -> NULL
+class 4 Adam1      FUN_8c05de9c  +0x1ac = 0        (NULL)  +0x22c never written -> NULL
+class 5 Adam2      FUN_8c05ef98  +0x1ac = 0x8c14b118 (3)   +0x22c = 0x8c14b16c (2)
+class 6 Adam3      FUN_8c06205c  +0x1ac = 0x8c14b1fc (1)   +0x22c = 0            (NULL)
+```
+
+The entry counts in brackets are derived from the gaps between consecutive table pointers, and they
+match the corpus **exactly**: Greywolf only ever passes `1` (→ index 0, its 1-entry table) and Adam2
+only `2` (→ index 1, its 2-entry table). The four profiles passing `0` are `Adam1`, `Adam3`,
+`Gladiator`, `Ramirez` — i.e. precisely the three classes that never write a ballistics table plus
+the one that explicitly nulls it. That is why `+0x23`'s `(uint8)(0 − 1) = 255` never indexes
+anything: those enemies never take a shooting path at all.
+
+**Class 0's switch names the weapons**, because each case unhides its own submeshes
+(`FUN_8c0fb3c0`, resolved by name via `FUN_8c0ca38c`):
+
+| `+0x160` | `.ppf` arg | class-0 submeshes shown | magazine (`+0x1ac` table) |
+|---|---|---|---|
+| `0` | `0` | none — only `Jack\`/`JackFireLight` | `0` |
+| `1` | `1` or `5` | `Wp_Gun`, `DesertEagle01`, `MainWeapon`, `Black_Guardian`, `Wp_Flame` | `8` |
+| `2` | `2` | `Wp_Spas`, `Wp_Spas02`, `Wp_Spas_Flame`, `Wp_Spas_P`, `Wp_Spas_Shell_P` | `12` |
+| `3` | `3` | `Wp_Mp5`, `Wp_Mp5_Flame`, `Wp_Mp5_P`, `Wp_Mp5_Shell_P` | `30` |
+
+Independent second confirmation, needing no strings at all: `0x8c067f0a` reads `aiobj+0x160` and,
+**if it equals 2, fires the projectile spawner ten times with spread `100.0f`** instead of once —
+buckshot. Weapon 2 is the shotgun by behaviour, not just by name.
+
+The `== 5` special case therefore means "pistol, plus flag `record+0x58`" (13 corpus sites, among
+them all three `S22_GS_Outside*` profiles). What `+0x58` gates is not established.
+
+**Magazine counter.** The posture-change handler (`aiobj+0x1b0 != 0`, one per class, e.g.
+`FUN_8c061114`) reloads `aiobj+0x164 = *(u16*)(aiobj[0x1ac] + aiobj[0x160]*28)` and then runs the
+submesh switch. The shot path at `0x8c0fbf82` does `aiobj+0x164 -= 1; aiobj+0xd4 = 1` (fire
+overlay); when the count has reached `0` it takes the other branch and sets `aiobj+0xd8 = 1`.
+Bosses get `10000` (Adam2) or `0xffff` (Greywolf) rounds.
+
+**Ballistics record, `0x48` bytes** — fields established from their consumers, not guessed:
+
+| off | type | consumer | meaning |
+|---|---|---|---|
+| `+0x01` | `u8` | `0x8c0d824e` | gates `FUN_8c0f17d4(slot, slot+24)` |
+| `+0x0c` | `f32` | `0x8c067dd4` | fire-rate term, compared against `0.0` and `fabs`-scaled |
+| `+0x14` | `f32` | `0x8c0d8214` | **projectile speed** (guard: `210` / `100` / `400`) |
+| `+0x18` | `f32` | `0x8c05c3c4` | passed to `FUN_8c0e04d0` from the goal dispatcher |
+| `+0x28` | `char*` | — | **lightmap name** (`"LightMap"` / `"LightMap_Blue"`) |
+| `+0x38` | `f32` | `0x8c067fd8` | scales three constants into `FUN_8c0959bc` — the projected-lightmap pool `0x8c2483ac` |
+| `+0x3c`, `+0x44` | `int` | `0x8c067ff8`, `0x8c068008` | further arguments of that same call |
+
+The projectile itself goes into a **30-slot pool at `0x8c2ce9b4`, stride 56**, filled by
+`FUN_8c0d80c8(dir, muzzle, enemy, record, fr4 = spread)`; the spread is applied as
+`(2·rand − 1)·fr4` twice (`FUN_8c0b6d16` = RNG in `[0,1)`), and the speed is divided by
+`(fps/2)·distance`.
 
 Seven **byte-identical** tail blocks between `0x8c057740` and `0x8c057d90` (stride `0x10c`) all end
 with the same `FUN_8c0fb41e(aiobj, tag16a, tag16b)` call — the shared ending of a seven-case

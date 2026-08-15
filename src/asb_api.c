@@ -5822,8 +5822,18 @@ static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  create_enemy_profi
      * form hides it: r4 = the name (pushed first by the script), r5/r6/r7 =
      * the next three popped values, and the first popped value goes on the
      * stack as a fifth argument. The corpus shape agrees exactly --
-     * `ADDR_B <string>; PUSH_INT x4; CALL_API 172` at all 78 sites, with the
-     * last-pushed int literal 0 at 75 of them.
+     * `ADDR_B <string>; PUSH_INT x4; CALL_API 172` at all 120 sites, with the
+     * last-pushed int literal 0 at 116 of them. (The "78 / 75" figures that
+     * stood here until 2026-08-15 predate the fix to the 50-archive-short
+     * asset list; same shape, larger corpus.)
+     *
+     * The 4th pushed int is the enemy's **weapon**, established 2026-08-15,
+     * todo.md (248): it becomes `record+0x22` -> `aiobj+0x160`, which indexes
+     * the behaviour class's own 28-byte weapon table (magazine size) and,
+     * minus one, its 0x48-byte ballistics table. For the generic guard class
+     * 0 the values are 0 = unarmed, 1 = Wp_Gun (8 rounds), 2 = Wp_Spas (12,
+     * fires 10 pellets per shot), 3 = Wp_Mp5 (30); 5 = Wp_Gun plus the
+     * `record+0x58` flag. Nothing here acts on it -- no enemy pool exists.
      *
      * No enemy-profile pool exists on this port (`API[173]`/`spawn_enemy` is
      * itself unimplemented for the same reason), so the correct thing to

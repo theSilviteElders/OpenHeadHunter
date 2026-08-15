@@ -1284,6 +1284,59 @@ For the two surviving `RENDER *` flags it is not the drawing that survived but t
 (fresher data; frozen AI). `RENDER VIEW CIRCLE` is nevertheless useful corroboration: the
 developers called the thing described above a *circle*.
 
+#### The seven enemy behavior classes, named (2026-08-15, `todo.md` (232))
+
+`API[173]`/`spawn_enemy` → `FUN_8c0571f4` picks one of 7 behavior classes and stores it at
+`aiobj+0x28`. **They are the generic foot soldier plus the six named bosses** — each class module
+names itself, because it loads its own animation set through `FUN_8c0bdaac` (the `.AIA`/`IANI`
+loader) with a hardcoded path prefix sitting a few instructions before that class's own second init
+function:
+
+| class | init 1 | init 2 | per-frame | path prefix (address of the load) |
+|---|---|---|---|---|
+| 0 | `FUN_8c065d74` | `FUN_8c068ca4` | `FUN_8c06877c` | *none* — generic guard; the module carries `Wp_Gun` / `Wp_Spas` / `Wp_Mp5` / `Wp_Flame` / `DesertEagle01` / `Black_Guardian` instead |
+| 1 | `FUN_8c069f84` | `FUN_8c06bd10` | `FUN_8c06bb00` | `Enemies\Greywolf\` + `Hold_Gun` (`0x8c06bcda`) |
+| 2 | `FUN_8c06cf3c` | `FUN_8c06e5b0` | `FUN_8c06e448` | `Enemies\Ramirez\` + `Face_Forward` (`0x8c06e57a`) |
+| 3 | `FUN_8c068e7c` | `FUN_8c069dbc` | — | `Enemies\Gladiator\` (`0x8c069d9c`) |
+| 4 | `FUN_8c05de9c` | `FUN_8c05edc8` | — | `Enemies\Adam1\` (`0x8c05eda8`) |
+| 5 | `FUN_8c05ef98` | `FUN_8c06135c` | `FUN_8c061114` | `Enemies\Adam2\` + `Hold_Gun` (`0x8c061326`) |
+| 6 | `FUN_8c06205c` | `FUN_8c06307c` | — | `Enemies\Adam3\` (`0x8c063046`) |
+
+The names match, word for word, the boss clusters already recovered independently from the Goal
+dispatcher (`Adam1_Die`, `Gladiator_Stumble`, `Adam2`, `Adam3`, `Greywolf`, `Ramirez_Falldown`).
+**These are not enemy *types***: `Sewer_Rat`/`Spider`/`PUBERTBIKER` and friends are `.PPF` profiles,
+a separate axis.
+
+`FUN_8c0fb6f0` reads the class back at `0x8c0fb7ba` and dispatches only `0`/`1`/`2`/`5` — classes 3,
+4 and 6 have **no per-frame class handler at all**. Immediately after that comes a second switch, on
+`aiobj+0x70`, whose cases are reached by `jmp` (`0x8c0fca84`, `0x8c0fcd80`, `0x8c0fd0f0`). Those
+three targets have no prologue and still index `@(0x25a8,r15)`, so they are the **rest of
+`FUN_8c0fb6f0`**, not separate functions — Ghidra truncates the function at the indirect jump and
+exports none of them.
+
+Which script argument carries the class: `FUN_8c0571f4` loads it from `@(0x13c,r15)` (`0x8c0576de`),
+i.e. the 5th stack argument = `arg9`, and `arg9` is the value `FUN_8c0240c4` pops **first** (the
+push order reverses). So in `spawn_enemy`'s pop sequence, `pop1` is the behavior class and
+`pop3`/`pop4` are the two patrol-path names.
+
+Each per-frame class handler is the same shape — a stance-change latch that shows the matching
+weapon submesh:
+
+```
+if (aiobj[0x1b0]) {                                     /* stance changed */
+    aiobj[0x1b0] = 0;
+    aiobj[0x164] = *(s16*)(aiobj[0x160]*0x1c + aiobj[0x1ac]);   /* per-class clip table */
+    <class-specific helper>(aiobj);
+    switch (aiobj[0x160]) { FUN_8c0fb3c0(aiobj[0x2c], aiobj[0x168], 0xff);
+                            aiobj[0x1b4] = 0 / 2 / 3; }
+}
+```
+
+`FUN_8c0fb3c0(gameobject, index, value)` is `if (index != -1) *(u8*)(gameobject[0x1a4] + index) =
+value`. `gameobject+0x1a4` is cross-confirmed as the **per-submesh visibility byte array**: `API[39]`
+(`set_submeshes_visible_by_tag`, `FUN_8c021be0`) and `API[23]` (`FUN_8c021802`) write the same array.
+So `0xff` means "show this submesh" and `-1` means "this class has no submesh for that stance".
+
 ### `DOOR` — interactive door placement (`FUN_8c0c1c10`)
 
 **Byte-verified against a real file** (`assets/S22_GS/GAMEDATA/GASSTATION/E2_GASSTATION.AGD`, all 7 door groups, parse lands exactly on the following `ITEM` tag with 0 slack). Correcting an earlier draft of this section: the on-disk per-instance record is **variable-length** (18 or 22 bytes depending on the conditional field), NOT a fixed 44-byte block — the `0x2c`/44-byte figure is the *in-memory* struct's array stride (most of those 44 bytes are runtime-only fields never touched by the file parse, e.g. a resolved mesh pointer), not the file's own record size. Also corrected: the version string is **`"0001"`**, not `"0002"` — each `GADA` sub-tag turns out to independently version itself (`PATH`="0002", `CAMS`="0003", `DOOR`="0001"), not a single shared value as originally assumed.

@@ -21324,3 +21324,107 @@ PVR-Kopf um und benutzt die bereits validierte VQ-Strecke weiter; `pvr_to_ppm` v
 > sein. Der Unterschied zwischen *beschrieben* und *dekodiert* ist genau der Unterschied, der die
 > zwei Fehler in der alten Notiz (`.PVR`-Ressource, „amulet") ein Jahr lang hat stehen lassen: wer
 > das Bild einmal ansieht, kann „Amulett" nicht mehr schreiben.
+
+## (241) `.PPF`: die Sichtweite ist **zwei** Werte, und drei Tags sind Distanzbänder, die sich selbst benennen
+
+Weiße Flecken wieder über Balken 2 gesucht: die Endungen ohne Lader sind `.TXT` (802, Untertitel,
+geklärt), dann **`.PPF` (100)**. Format und Grammatik sind seit 2026-07-16 vollständig kartiert —
+offen waren die **Bedeutungen** der flachen Tags 3, 9, 12–18, 20, 21.
+
+### 0. Erst ein Werkzeug, weil der naive Parser still danebenliegt
+
+`tools/ppf_profile.py`. Der erste Versuch war zeilenbasiert mit „Block endet beim Token `6`" — und
+desynchronisierte sofort, weil `6` im Blockrumpf auch **Argument** ist (`DEFAULTBIKER.PPF`:
+`7 6 , 22 , 99999999`). Das fällt nicht auf: der Lauf meldete brav Werte, nur eben
+Argumentwerte als Tagwerte — ein blankes `,` stand 87-mal als „Wert von Tag 2". Grammatikgetreuer
+Tokenstrom-Parser behebt es.
+
+### 1. Tag 11 und Tag 12 sind **dieselbe** Größe in zwei Weltzuständen
+
+`FUN_8c058dcc` (der dokumentierte Wahrnehmungsblock-Füller) schreibt `enemy+0x4cb4` **je Bild** neu:
+
+```
+if (*(int*)0x8c235594 > 1)                      // globaler Alarmlevel (0..3)
+    enemy+0x4cb4 = (int)((float)typerec+0x2a * *(float*)0x8c14b0f8);   // Tag 12
+else
+    enemy+0x4cb4 = (int)((float)typerec+0x28 * *(float*)0x8c14b0f8);   // Tag 11
+```
+
+`enemy+0x4cb4` ist der belegte Sichtkugelradius aus (231). Also: **Tag 11 = Sichtweite im ruhigen
+Zustand (Alarm ≤ 1), Tag 12 = Sichtweite bei erhobenem Alarm (> 1).** Die Doku nannte Tag 11 pauschal
+„sight range" und Tag 12 „real sample value 4000" — das war die halbe Wahrheit.
+
+Standardprofil: **1200 ruhig, 4000 alarmiert** — Gegner sehen bei Alarm gut dreimal so weit. Der
+Faktor `0x8c14b0f8` ist `1.0` und wird nur von `FUN_8c071ea4` umskaliert, das eine ganze Familie von
+KI-Globalen (`0x8c14b438`, `0x8c14b43c`, …) mit demselben Float multipliziert.
+
+**Und das erklärt eine Korpusbeobachtung, statt sie nur zu notieren:** 11, 12 und 15 laufen exakt
+mit. Wer „sieht dich immer" wollte, setzte alle drei auf denselben Wert — GreyWolf/Adam2/Adam3 auf
+`10000`, `Leila0_2` auf `2500`, `S05_LAB_GUARD` auf `999999`. `E3_Bank_MonitorGuard` hat Tag 11 = **1**:
+ein Wachmann, der von sich aus nichts sieht.
+
+### 2. Tags 13, 14, 15 sind drei Distanzbänder — und die Flaggen benennen sie
+
+`FUN_8c059384` (Aufrufstelle `0x8c05819a`) enthält dreimal dasselbe Muster gegen `enemy+0xd0`, die
+belegte 3D-Luftlinie zum Helden:
+
+| Tag | Feld | Test | gesetztes Bit |
+|---|---|---|---|
+| `15` | `+0x2c` | `0x8c0595d0` | `0x80000` |
+| `13` | `+0x2e` | `0x8c059a80` | `0x100` |
+| `14` | `+0x30` | `0x8c059aa2` | `0x200` |
+
+Alle drei über `FUN_8c05dd9c(enemy, bit)`. Und die Bits sind genau die Bedingungsmasken, die die
+`5`-Blöcke derselben Dateien testen — deren Blöcke mit einem **von Hand geschriebenen Namen** enden:
+
+* `0x80000` = **`Noticed_Hero`** (261 Blöcke)
+* `0x100` = **`Charge`**
+* `0x200` = **`Attack`**
+
+Damit sind die drei Tags benannt, ohne dass irgendwo geraten wurde: die Zahl steht im ROM, der Name
+im Asset.
+
+Tag 15 hat zwei zusätzliche Wächter: solange der Weltalarm **0** ist, muss der Held auch im
+Höhenfenster **±250** liegen (`0x8c059688`), und immer im **±20°-Kegel** (`0x8c059690` =
+`0.349066` rad = 20,0°) vor dem Gegner.
+
+**Ehrlich dazu**: `0x100`/`0x200` werden nur von **zwei** Profilen überhaupt getestet — `Gladiator`
+(Charge ≤300, Attack ≤110) und `Adam1` (Attack ≤200). Alle anderen 98 setzen die Felder (200/300 aus
+der Vorlage kopiert), lesen die entstehenden Bits aber nie.
+
+### 3. Die vollständige 28-Bit-Bedingungstabelle
+
+Der Mechanismus („dieselben Bits wie `enemy+0x110`") stand schon in `AGENTS.md`, mit zwei
+Beispielen. Die **Tabelle** gab es nicht. Jetzt schon, alle 28 vorkommenden Bits mit den
+Zustandsnamen ihrer Autoren — siehe `AGENTS.md`. Auszug: `0x20` = `HeardSound`, `0x100000` =
+`Fired_At`, `0x800000` = `Close_Combat`, `0x8000000` = `Alerted_By_Sound`, `0x2000000` =
+`ActionObject`.
+
+### 4. Tags 9, 16, 17, 18 sind **Boss-only** — und das validiert eine frühere Runde
+
+Über alle 100 Dateien stehen diese vier Tags in **genau sechs** Profilen:
+`Adam1, Adam2, Adam3, Gladiator, GreyWolf, Ramirez`.
+
+Das ist punktgenau die Menge der sechs **Bossverhaltensklassen** aus (232) — die dort völlig anders
+hergeleitet wurde, nämlich aus `aiobj+0x28` und den `Enemies\<Name>\`-Animationspfaden im ROM. Zwei
+unabhängige Wege, dieselben sechs Namen. `16`/`17`/`18` sind in allen sechs identisch
+(`0.3,13` / `0.6,26` / `0.3,30`), `9` ist 5, 10 oder 20.
+
+### Offen
+
+* Was `16`/`17`/`18` *bedeuten*: für `+0x48` (18a) und `+0x8640` (Tag 9) findet der Leserscan
+  überhaupt keinen Verbraucher, für `+0x40`/`+0x44`/`+0x4c` je genau einen — nicht gelesen.
+* Tag 3 (`+0x20`) und Tag 4 (`+0x1c`): der Scan liefert 24 bzw. 36 Kandidaten. **Das ist keine
+  Zahl, sondern ein Verdacht** — `mov.l @(24,Rn),Rm` ist ein Allerweltsidiom, und der Scan kann
+  nicht wissen, ob `Rn` ein Gegner ist. Bewusst nicht ausgewertet.
+* Ob `FUN_8c059384` und `FUN_8c058dcc` im selben Aufrufer stecken: beide haben genau **eine**
+  Aufrufstelle (`0x8c05819a` bzw. `0x8c05842e`), aber in verschiedenen Funktionsbereichen.
+* Weiter offen aus (240)–(231): `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`,
+  Angriffszyklus 1/2, Klassen 3/4/6, `RENDER SEARCHPOINTS`, Verkehrstypen 3/4/5.
+
+> **Die stärkste Belegform ist die, bei der Zahl und Name aus verschiedenen Quellen kommen.** `0x100`
+> steht im ROM und nirgends sonst; `Charge` steht im Asset und nirgends sonst; der Bezug zwischen
+> beiden ist die Bitmaske im `5`-Block. Keine der drei Seiten allein trägt etwas, zusammen tragen sie
+> alles — und zwar ohne einen einzigen Interpretationsschritt. Wo so eine Dreiecksmessung möglich
+> ist, sollte man nichts anderes machen: sie hat, anders als „Feld X sieht aus wie ein Radius",
+> keinen Freiheitsgrad zum Danebenliegen.

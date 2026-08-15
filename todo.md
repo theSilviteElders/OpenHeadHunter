@@ -21217,3 +21217,110 @@ der fünf Läufe gesichert und zurückgespielt.
 > Handles gekappt). Beide Male hätte reines Lesen der Quelle die richtige Antwort gegeben — und
 > beide Male hatte ich die Quelle gelesen und trotzdem daneben gelegen. Der Unterschied lag nicht am
 > Lesen, sondern daran, **den Zustand ohne den Fix daneben zu legen**.
+
+## (240) `.AVQ` komplett dekodiert — und die zwei VMU-Icons sind gar keine Texturen
+
+Suche nach weißen Flecken: alle Dateiendungen unter `assets/` gezählt, gegen die Doku gehalten.
+Genau eine mit einer einzigen Datei — `.AVQ`. Die war **schon dokumentiert** (2026-07-22,
+`docs/formats.md` „ATB / AVQ"), aber nur **strukturell**: nie dekodiert, nie im Port, und die
+Beschreibung enthielt zwei falsche Angaben.
+
+### 1. Der Kopf ist 9 Bytes — zweimal belegt
+
+`FUN_8c0eb174` liest genau drei Felder: `size(u16)`, `flags(u16)`, `mip_levels(u8)`. Und es gibt
+**kein zweites Größenfeld** — die ROM kopiert denselben Wert in Breite *und* Höhe
+(`t+8 = *(u16*)(t+6)`). AVQ-Texturen sind immer quadratisch.
+
+Unabhängige Bestätigung aus einer ganz anderen Ecke: der VMU-Icon-Lader bei `0x8c117064` macht
+`fopen(pfad,"rb")` und liest ein **literales `9`**, dann den Rumpf am Stück.
+
+### 2. Die Formattabelle, aus dem PVR-Lader rückübersetzt
+
+`FUN_8c0eb174` füllt dieselbe interne Modusnummer wie der PVR-Lader `FUN_8c0eb36c`. Weil dort jeder
+Modus von einem **bekannten** PVR-Typwort aus erreicht wird, lässt sich das Enum auflösen:
+
+| `flags & 0xf000` | Modus (ohne/mit Mips) | PVR-Entsprechung |
+|---|---|---|
+| `0x8000` | 8 / 12 | `0x0302`/`0x0402` = **VQ, ARGB4444** |
+| `0x0000` | 9 / 13 | `0x0300`/`0x0400` = **VQ, ARGB1555** |
+| sonst | — | `"ERROR: Texture format in 'AVQ' not supported!"` |
+
+`flags & 2` = Alphabit. Rumpf = PVR-VQ: 2048 Byte Codebook + ein Indexbyte je 2×2-Block in
+Morton-Reihenfolge. `9 + 2048 + (size/2)²` stimmt **byte-exakt** für alle drei Dateien.
+
+### 3. Alle drei dekodiert — und beide Formatzweige belegt
+
+| Datei | Bytes | size | flags | |
+|---|---|---|---|---|
+| `S22_GS/…/FROGGERGAME.AVQ` | 6153 | 128 | `0x0000` | ARGB1555 |
+| `HEADHUNTER/TEXTURE/ICONS/ICONJACK.AVQ` (lose) | 3081 | 64 | `0x8002` | ARGB4444 |
+| `…/ICONAMUZE.AVQ` (lose) | 18441 | 256 | `0x8002` | ARGB4444 |
+
+Sichtbar geprüft, nicht nur strukturell: `FROGGERGAME` ist ein Spielautomat mit lesbarer Aufschrift
+**„ASTRO"/„ASTROFLURR"** — der Text steht richtig herum, was Twiddle-Reihenfolge *und* Pixelformat
+zugleich beweist. `ICONJACK` ist Jacks Porträt, `ICONAMUZE` das Amuze-Logo.
+
+### 4. Zwei Korrekturen an der alten VMU-Doku
+
+Die stand seit 2026-07-16 in `todo.md` Zeile 921 und im Gedächtnis:
+
+* „*get resolved from `.PVR`-style resources*" — **falsch.** Es sind `.AVQ`, und sie laufen gar
+  nicht über das Ressourcensystem: die Pfade `Headhunter\Texture\Icons\IconJack.avq` und
+  `…\IconAmuze.avq` stehen als **Literale im ROM** (`0x8c140e80`/`0x8c140eac`) und werden mit
+  einem schlichten `fopen(pfad,"rb")` geöffnet. Genau deshalb liegen sie lose auf der GD-ROM und
+  waren für jede archivlaufende Korpuszählung unsichtbar.
+* „*Jack + an amulet/pendant icon*" — **falsch.** `IconAmuze` ist das **Amuze-Logo**; Amuze ist der
+  Entwickler. Der Name wurde als „amulet" gelesen.
+
+Ebenso: `FROGGERGAME.AVQ` zeigt keinen Frogger-Bildschirm. Nur der Dateiname sagt Frogger.
+
+### 5. Der eigentliche Fund: die Icons sind ein 16-Farben-Bild im VQ-Kostüm
+
+`FUN_8c116f68`s Icon-Aufbau tut etwas, das nur funktioniert, weil die Dateien so **gebaut** wurden:
+
+1. Es kopiert `*(u16*)(rumpf + i*8)` für `i = 0..15` — den **ersten Texel der ersten 16
+   Codebook-Einträge** — nach `out+0x60`. Das ist der Palettenoffset des VMS-Kopfes, 16×ARGB4444.
+2. Dann packt es zwei 4-Bit-Indizes je Byte nach `out+0x80`, dem VMS-Icon-Bitmapoffset:
+   `16×32` für `IconJack` (**32×32**, das VMU-Icon) und `36×56` für `IconAmuze` (**72×56**, der
+   VMS-Eyecatch in der 16-Farben-Variante).
+
+Gemessen an den Daten ist das kein Zufall:
+
+| Datei | benutzte Codebook-Einträge | davon einfarbig | Indexbereich |
+|---|---|---|---|
+| `ICONJACK.AVQ` | 16 | **16** | 0..15 |
+| `ICONAMUZE.AVQ` | 14 | **14** | 0..13 |
+| `FROGGERGAME.AVQ` | 256 | 7 | 0..255 |
+
+Die beiden Icondateien benutzen **nur die ersten sechzehn** Einträge, und jeder davon ist ein
+**einfarbiger 2×2-Block**. Das Codebook *ist* die Palette, der Indexblock *ist* das indizierte
+Bild. `ICONAMUZE`s ungenutzte Plätze 14/15 sind seine transparenten Einträge (`a=0`).
+
+Die ausgelesenen Paletten lesen sich genau so, wie ein Künstler sie anlegt — Jack: Hauttöne
+(255,204,187 / 238,170,153 / 221,136,119), Haarbraun, ein dunkles Hemdblau; Amuze: eine reine
+Graustufenrampe plus zwei transparente.
+
+**`FROGGERGAME.AVQ` ist der Kontrollfall** — eine echte VQ-Textur, alle 256 Einträge benutzt, fast
+keiner einfarbig. Ohne sie wäre „AVQ ist in Wahrheit ein Palettenformat" der naheliegende und
+falsche Schluss gewesen.
+
+### 6. Im Port umgesetzt
+
+`avq_decode_to_rgba()` in `sdk/impl/pvr_texture.c` schreibt den 9-Byte-Kopf in den entsprechenden
+PVR-Kopf um und benutzt die bereits validierte VQ-Strecke weiter; `pvr_to_ppm` verzweigt auf die
+`AVQB`-Signatur. Alle drei Dateien laufen durch. Bau sauber.
+
+### Offen
+
+* `FUN_8c117704` (der Abtaster, der aus Quellblock `(x,y)` einen 4-Bit-Index macht) ist **nicht**
+  fertig gelesen — halbiert beide Kastenmaße und läuft dann eine Schleife. Für die Icons ist er
+  trivial (Quellblockraster = Zielauflösung), für den 128→72×56-Eyecatch nicht.
+* Das `.ATB`-Geschwister bleibt bei **null** echten Dateien; nichts zu prüfen.
+* Kein Spielpfad lädt heute eine `.AVQ` (der Texturpfad ist `.PVR`-only) — der Dekoder ist
+  Werkzeugunterstützung, kein verdrahtetes Merkmal.
+
+> **Eine Endungszählung ist eine billige Landkarte der weißen Flecken.** Zwanzig Endungen, eine mit
+> einer einzigen Datei — und die war seit einem Jahr „dokumentiert", ohne je dekodiert worden zu
+> sein. Der Unterschied zwischen *beschrieben* und *dekodiert* ist genau der Unterschied, der die
+> zwei Fehler in der alten Notiz (`.PVR`-Ressource, „amulet") ein Jahr lang hat stehen lassen: wer
+> das Bild einmal ansieht, kann „Amulett" nicht mehr schreiben.

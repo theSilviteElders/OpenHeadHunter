@@ -20,8 +20,17 @@
 #define KM_TEXTURE_YUV422     0x03
 #define KM_TEXTURE_RGB555     0x05
 
+#define AVQ_MAGIC     0x42515641  /* 'AVQB', little-endian */
+#define AVQ_HEADER_SZ 9
+
 int  pvr_header_info(const uint8_t *data, int data_len,
                      int *out_w, int *out_h, uint32_t *out_tex_type);
+/* Decodes the sibling '.AVQ' container (magic AVQB) by rewriting its 9-byte
+ * header into the equivalent PVR one and reusing the VQ path. Returns 0 on
+ * success and fills the same outputs as pvr_decode_to_rgba(). See
+ * docs/formats.md's "AVQ" section and todo.md (240). */
+int  avq_decode_to_rgba(const uint8_t *data, int data_len,
+                        int *out_w, int *out_h, uint8_t **out_rgba);
 int  pvr_decode_to_rgba(const uint8_t *data, int data_len,
                         int *out_w, int *out_h, uint8_t **out_rgba);
 unsigned int pvr_upload_texture(const uint8_t *data, int data_len);

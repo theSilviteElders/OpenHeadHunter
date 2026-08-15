@@ -3581,3 +3581,105 @@ its own renderer, both found this pass and both documented in `todo.md` (130):
 **Confirmed byte layout**: opens the file, reads 4 bytes and compares against the literal `"RIFF"` magic (via a real SDK string-compare, `r11_libsh4nlfzn_a___quick_strcmp1`), hard-erroring if it doesn't match. On success, **seeks to file offset `0x14`** (20 bytes — skipping the standard 12-byte `RIFF`+size+`"PAL "` header plus the 8-byte `"data"`+size sub-chunk header, landing exactly on a real RIFF-PAL palette's version/count preamble) and reads exactly **256 × 4-byte color entries**. Each entry is then converted in place: swaps the red/blue byte positions (`(c&0xff)<<0x10 | c&0xff00 | (c>>0x10)&0xff`, a standard BGR↔RGB channel swizzle) and forces alpha to `0xff` (opaque) — **except palette entry 0**, which instead gets its alpha bits masked to `0` — the classic "index 0 = transparent/colorkey" convention from indexed-color 2D graphics.
 
 Not implemented on this port (no real `.pal`-adjacent content exists — `find assets -iname '*.pal'` returns nothing either, matching the loader's own zero-callers status). Genuinely unreachable, real leftover tooling — same "pre-release/dev-pipeline" evidence class as this project's other findings, just for an external standard format rather than an in-house one.
+
+## AVQ — the byte layout, fully decoded and implemented (2026-08-15, todo.md (240))
+
+The "ATB / AVQ" section above found the format and described `FUN_8c0eb174` structurally. This
+section replaces the guesswork with the actual layout, and the port now decodes it.
+
+### Header — 9 bytes, confirmed twice
+
+`FUN_8c0eb174` reads exactly three fields and nothing else:
+
+| Offset | Size | Field | ROM |
+|---|---|---|---|
+| 0 | 4 | magic `AVQB` | consumed by the caller |
+| 4 | 2 | `size` | `read(t+6, 2, 1)`, then `t+8 = *(u16*)(t+6)` — **width AND height** |
+| 6 | 2 | `flags` | `read(&local, 2, 1)` |
+| 8 | 1 | `mip_levels` | `read(t+16, 1, 1)` |
+
+**AVQ textures are always square** — there is no second dimension field; the ROM copies the one
+value into both slots. The 9-byte size is confirmed independently by the VMU-icon loader at
+`0x8c117064`, which `fopen`s the file and reads a literal `9` bytes before the body.
+
+### Pixel format from `flags`
+
+`FUN_8c0eb174` fills the same internal mode enum the PVR loader (`FUN_8c0eb36c`) uses. Decoding
+that enum from the PVR side — where each mode is reached from a known `(category << 8) | pixfmt`
+PVR type word — gives the meaning directly:
+
+| `flags & 0xf000` | mode (no mips / with) | PVR equivalent |
+|---|---|---|
+| `0x8000` | 8 / 12 | `0x0302` / `0x0402` = **VQ, ARGB4444** |
+| `0x0000` | 9 / 13 | `0x0300` / `0x0400` = **VQ, ARGB1555** |
+| anything else | — | `"\nERROR: Texture format in 'AVQ' not supported!"` (`0x8c13fc18`) |
+
+`flags & 2` is the alpha-enable bit: it sets the "has 1-bit alpha" byte, which the `0x8000` branch
+then explicitly clears in favour of the 4-bit-alpha byte. Without it the ARGB1555 branch is an
+opaque RGB555 read.
+
+### Body
+
+Identical to PVR's VQ layout — 256-entry codebook (`256 × 4 texels × u16` = 2048 bytes) followed
+by one index byte per 2×2 block in Morton order. So `file_size = 9 + 2048 + (size/2)²`, which holds
+byte-exactly for all three files.
+
+### The three real files, and what they prove
+
+| File | Bytes | size | flags | Format |
+|---|---|---|---|---|
+| `S22_GS/TEXTURE/GASSTATION/FROGGERGAME.AVQ` | 6153 | 128 | `0x0000` | VQ / ARGB1555 |
+| `HEADHUNTER/TEXTURE/ICONS/ICONJACK.AVQ` (loose) | 3081 | 64 | `0x8002` | VQ / ARGB4444 |
+| `HEADHUNTER/TEXTURE/ICONS/ICONAMUZE.AVQ` (loose) | 18441 | 256 | `0x8002` | VQ / ARGB4444 |
+
+Both format branches are exercised by real data. All three decode to correct, legible images
+(`./pvr_to_ppm <file>.AVQ out.ppm`).
+
+**Two corrections to the older VMU write-up**, which described these two as "icon textures
+resolved from `.PVR`-style resources … Jack + an amulet/pendant icon":
+
+* They are **`.AVQ`**, and they are not resolved through the resource system at all — the paths
+  `Headhunter\Texture\Icons\IconJack.avq` / `…\IconAmuze.avq` are **string literals in the ROM**
+  (`0x8c140e80` / `0x8c140eac`), opened with a plain `fopen(path, "rb")` (`FUN_8c0a1ff8`). That is
+  why they sit loose on the GD-ROM and are invisible to every AHF-walking corpus count.
+* `IconAmuze` is not an amulet. It is the **Amuze logo** — Amuze being the developer. The decoded
+  image is their chevron mark.
+
+Likewise `FROGGERGAME.AVQ`'s artwork is an arcade cabinet reading **"ASTRO" / "ASTROFLURR"**, not a
+Frogger screen; only the filename says Frogger.
+
+### The icon files are a 16-colour indexed image wearing a VQ costume
+
+`FUN_8c116f68`'s icon setup (`0x8c117064` onwards) does something that only works because of how
+these two files were authored:
+
+1. It copies `*(u16*)(body + i*8)` for `i` in `0..15` — **the first texel of each of the first 16
+   codebook entries** — to `out + 0x60`. That is the VMS header's palette offset, 16 × ARGB4444.
+2. It then packs two 4-bit indices per byte into `out + 0x80`, the VMS icon-bitmap offset, looping
+   `16 × 32` for `IconJack` (**32×32**, the VMU icon) and `36 × 56` for `IconAmuze` (**72×56**, the
+   VMS eyecatch, 16-colour type). The per-pixel sampler is `FUN_8c117704(x, y, body, bw, bh)`,
+   passed the source *block* grid (32×32 and 128×128 respectively).
+
+Measured over the actual data, this is not a coincidence:
+
+| File | codebook entries used | of those, flat single-colour | index range |
+|---|---|---|---|
+| `ICONJACK.AVQ` | 16 | **16** | 0..15 |
+| `ICONAMUZE.AVQ` | 14 | **14** | 0..13 |
+| `FROGGERGAME.AVQ` | 256 | 7 | 0..255 |
+
+The two icon files use only the first sixteen codebook entries, and every one of them is a **flat
+2×2 block of a single colour** — i.e. the codebook *is* the palette and the index block *is* the
+indexed image. `ICONAMUZE`'s two unused slots (14, 15) are its transparent entries. The extracted
+palettes read exactly as hand-authored: Jack's is skin tones, hair brown and a dark shirt blue;
+Amuze's is a pure greyscale ramp plus two `a=0` slots.
+
+`FROGGERGAME.AVQ` is the control: a genuine VQ texture, all 256 entries used, almost none flat. So
+`.AVQ` really is a VQ format — the icons just abuse it as a carrier for indexed art.
+
+### Port support
+
+`avq_decode_to_rgba()` in `sdk/impl/pvr_texture.c` rewrites the 9-byte header into the equivalent
+PVR one and reuses the already-validated VQ path; `pvr_to_ppm` dispatches on the `AVQB` magic.
+Nothing in the game currently *loads* an `.AVQ` (the texture path is `.PVR`-only), so this is
+tooling support, not a wired-up feature.

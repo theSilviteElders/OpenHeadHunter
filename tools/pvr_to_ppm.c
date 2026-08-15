@@ -7,7 +7,7 @@
  * render against the raw texture atlas to tell UV-mapping bugs apart from
  * actual texture corruption) without needing a GL context.
  *
- * Usage: pvr_to_ppm <input.pvr> <output.ppm> [--alpha]
+ * Usage: pvr_to_ppm <input.pvr|input.avq> <output.ppm> [--alpha]
  *
  * Always prints an alpha summary. That is not decoration: LightMaps\ShadowMap01
  * (the cheap-shadow projector's blob, todo.md (130)) has RGB 0 in every texel
@@ -33,7 +33,7 @@ int main(int argc, char **argv)
         }
     }
     if (argc < 3) {
-        fprintf(stderr, "Usage: %s <input.pvr> <output.ppm> [--alpha]\n", argv[0]);
+        fprintf(stderr, "Usage: %s <input.pvr|input.avq> <output.ppm> [--alpha]\n", argv[0]);
         return 1;
     }
 
@@ -53,8 +53,14 @@ int main(int argc, char **argv)
 
     int w, h;
     unsigned char *rgba = NULL;
-    if (pvr_decode_to_rgba(buf, (int)sz, &w, &h, &rgba) != 0) {
-        fprintf(stderr, "decode failed (unrecognized/unsupported PVR format): %s\n", argv[1]);
+    /* '.AVQ' is the sibling container the DC's texture loader tries BEFORE
+     * '.PVR' (FUN_8c091ff6 walks .AVQ -> .PVR -> .ATB). Same VQ pixel data,
+     * a 9-byte header instead of 16 -- see docs/formats.md and todo.md (240). */
+    int rc = (sz >= 4 && memcmp(buf, "AVQB", 4) == 0)
+             ? avq_decode_to_rgba(buf, (int)sz, &w, &h, &rgba)
+             : pvr_decode_to_rgba(buf, (int)sz, &w, &h, &rgba);
+    if (rc != 0) {
+        fprintf(stderr, "decode failed (unrecognized/unsupported PVR/AVQ format): %s\n", argv[1]);
         free(buf);
         return 1;
     }

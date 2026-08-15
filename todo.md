@@ -20525,3 +20525,121 @@ der Gegnersatz haben.
 > zurückkommen** — ein `bra` zwei Zeilen vor dem vermeintlichen dritten Fall hätte gereicht.
 > Praktische Regel für beides: **wer einen Block als eigenständig einträgt, prüft zuerst seinen
 > Ausgang und sein Basisregister**, nicht seinen Eingang.
+
+---
+
+## (234) Die komplette 11-Einträge-Waffentabelle — Typ 3 ist der **NeuroStunner**, Typ 10 die **Pistole**
+
+Offener Punkt aus (228): „Was Typ 3 und Typ 10 sind, ist **nicht** nachgesehen; die naheliegende
+Lesart „3 = schallgedämpft" ist eine Vermutung, kein Befund." (228) hatte auch notiert, warum es
+dort scheiterte: die Pro-Typ-Tabelle liegt bei `0x8c2e1e3c`, **im Speicherabbild des Spielstands**,
+also statisch nicht lesbar. Das stimmt — aber der **Initialisierer** ist lesbar, und der benennt
+jeden Platz im Klartext.
+
+### 1. Wo die Tabelle gefüllt wird
+
+`FUN_8c100c7c(spielerobjekt, 0x8c2e1a14)`, `0x8c100c7c`–`0x8c101f86` (≈4,9 KB). Genau **ein**
+Aufrufer, und der ist bereits benannt:
+
+```
+FUN_8c0caa44(handle):                  ; API[241] possess_as_player (AGENTS.md Zeile 713)
+    *0x8c2e1a38 = handle               ; das Spielerobjekt
+    wenn FUN_8c073980() != 5:          ; Spielmodus != 5 (zu Fuss)
+        wenn !FUN_8c07100c(0xbd, 3) -> ueberspringen
+    FUN_8c100c7c(handle, 0x8c2e1a14)   ; <- hier
+```
+
+Ghidra hat die Funktion nie angelegt: ihr Prolog beginnt mit `mov.l r8,@-r15` bei `0x8c100c7c`, und
+davor steht ein Literalpoolwort — die Suche nach `sts.l pr` als Funktionsanfang landet zwei Byte
+daneben, und der einzige Aufruf steht nur im Literalpool des Aufrufers.
+
+Der Körper ist eine lange, streng gleichförmige Kette:
+
+```
+r8 = 0x8c2e1e3c + typ*0x48 + feldversatz
+r5 = "<Untermaschenname>"
+r4 = spielerobjekt
+jsr FUN_8c0ca38c            ; Untermasche nach Namen suchen, -1 wenn nicht da
+mov.l r0,@r8
+```
+
+`FUN_8c0ca38c(objekt, name)` ist ein linearer Namensvergleich über `objekt[4]`s Untermaschenliste
+(`*(u16*)(objekt[4]+6)` Einträge) mit Rückgabe `-1`. Ein einziges Feld (Typ 1, `+0x14`) benutzt
+stattdessen `FUN_8c0ca314` — nicht weiter verfolgt.
+
+### 2. Die Tabelle, vollständig
+
+Basis `0x8c2e1e3c`, Schrittweite `0x48`, **11 Plätze** — gegengeprüft an `FUN_8c101f9c`, das genau
+`local_c < 0xb` mit `local_c * 0x48` und exakt diesen sieben Feldversätzen durchläuft:
+
+| Typ | `+0x00` Waffe | `+0x0c` | `+0x14` Mündungsfeuer | `+0x18` / `+0x1c` / `+0x20` | `+0x24` | `+0x28` |
+|---|---|---|---|---|---|---|
+| **0** | *(leer)* | | | | | |
+| **1** | `Wp_BlackGuardian` | | `…_Flame` | | `…_P` | `…_Shell_P` |
+| **2** | `Wp_BlackGuardian` | | `…_Flame` | `Wp_BlackGuardian_Upgrade` | `…_P` | `…_Shell_P` |
+| **3** | `Wp_NeuroStunner` | | `…_Flame` | `WP_NeuroCharge_01` / `_02` / `_03` | `…_P` | `Wp_BlackGuardian_Shell_P` |
+| **4** | `Wp_Mp5` | | `…_Flame` | | `…_P` | `…_Shell_P` |
+| **5** | `Wp_Spas` | `Wp_Spas_Second` | `…_Flame` | | `…_P` | `…_Shell_P` |
+| **6** | `Wp_MissileLauncher` | | `…_Flame` | | `…_P` | |
+| **7** | `Wp_Grenade` | | | | | |
+| **8** | *(leer)* | | | | | |
+| **9** | `Wp_Mine` | | | | | |
+| **10** | `Wp_Gun` | | `…_Flame` | | `…_P` | `…_Shell_P` |
+
+Der leere Name ist `0x8c140698` (byteweise geprüft: `_Angela\0` endet bei `0x8c140697`, danach
+Nullen) — er liefert `-1`, also „diese Waffe hat diese Untermasche nicht". Typ 0 und Typ 8 sind
+damit **vollständig leer**: unbewaffnet und ein ungenutzter Platz.
+
+Nebenbei benennen sich die Felder mit:
+
+| Versatz | Inhalt |
+|---|---|
+| `+0x00` | die Waffenmasche selbst |
+| `+0x0c` | zweite Masche — nur die Spas hat eine (`Wp_Spas_Second`) |
+| `+0x14` | Mündungsfeuer (`…_Flame`) |
+| `+0x18`/`+0x1c`/`+0x20` | Aufwertungs- bzw. Ladestufenmaschen — nur Typ 2 (eine) und Typ 3 (drei) |
+| `+0x24` | Mündungspartikel (`…_P`) |
+| `+0x28` | Hülsenauswurf-Partikel (`…_Shell_P`) |
+
+Zeile 1519 des Journals nennt `+0x24`/`+0x28` „2 more fields that seed the frame-accurate weapon-foley
+keyframe array". Was hier **belegt** ist: beide werden von derselben Untermaschensuche aus den Namen
+`…_P` / `…_Shell_P` gefüllt, sind also Untermaschenindizes wie die anderen sieben. Ob sie
+zusätzlich in die Foley-Kette gehen, ist damit nicht widerlegt — nur nicht das, was sie *sind*.
+
+### 3. Damit ist (228)s offener Punkt geschlossen — und (228)s Vermutung widerlegt
+
+(228)s Lautstärketabelle (`ctx+0x1ac` ist das Waffentypfeld, `0x8c1004ac`–`0x8c100540`) liest sich
+jetzt durch:
+
+```
+typ == 10                  -> 500.0f    ; Wp_Gun         — die Pistole, leise
+typ == 3, 7, 8 oder 9      -> kein Ruf  ; NeuroStunner (lautlos), Granate, leer, Mine
+sonst                      -> 2500.0f   ; BlackGuardian, Mp5, Spas, MissileLauncher — laut
+```
+
+* **Typ 3 ist nicht „schallgedämpft"**, sondern der **NeuroStunner** — eine Elektro-Betäubungswaffe.
+  Die macht keinen Schuss*knall*, deshalb steht sie in der Schweigeliste. Die Bank
+  `Weapons\GunSilenced_Shot`, aus der (228) die Vermutung zog, gehört woanders hin.
+* **Typ 10 ist die gewöhnliche Pistole** — die einzige mit eigenem, kleinem Radius (500 statt 2500).
+* **Typ 7 und 9 sind Granate und Mine.** Sie schweigen hier nicht, weil sie leise wären, sondern
+  weil sie ihren Lärm **selbst** auslösen: (227) hat für sie `5000f`/`2500f` bzw. `5000f` belegt.
+  Zeile 639 führte 7/8/9 seit Juli als „drei bestimmte Gadget-Plätze" — das war die richtige
+  Beobachtung mit der falschen Begründung.
+* Typ 3 passt dazu: die drei `WP_NeuroCharge_0x`-Maschen sind die **Ladestufen**, also eine Waffe
+  mit aufziehbarer Ladung — genau die Sorte, die statt eines Knalls ein Summen hat.
+
+### Offen
+
+* Ob `+0x24`/`+0x28` zusätzlich die Foley-Kette speisen (Zeile 1519).
+* Was Zustand 1 und Zustand 2 des Angriffszyklus sind — weiter offen aus (233).
+* Was die Klassen 3, 4 und 6 stattdessen tun — weiter offen aus (232).
+* Warum `RENDER SEARCHPOINTS` die Gegnerlogik abschaltet — weiter offen aus (231).
+* Weiter offen aus (221)/(220): die Regelung in `FUN_8c0e4584`.
+
+> **„Die Tabelle liegt im RAM" heisst nicht „die Tabelle ist unlesbar".** (228) hat richtig
+> festgestellt, dass `0x8c2e1e3c` über der Abbildgrenze liegt, und daraus geschlossen, dass die
+> Zuordnung Typ→Waffe statisch nicht zu holen ist. Der Schluss war zu schnell: **wer eine
+> RAM-Tabelle füllt, tut das mit Code, und der Code steht im Abbild.** Die Frage „was steht in der
+> Tabelle" ist meistens die schlechtere Form der Frage **„wer schreibt hinein"** — und bei einer
+> Tabelle, deren Einträge aus *Namen* aufgelöst werden, liefert der Schreiber die Namen gleich mit.
+> Dieselbe Familie wie (232)s „ein Modul, das ein Asset lädt, nennt sich selbst".

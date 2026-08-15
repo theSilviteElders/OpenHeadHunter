@@ -1707,6 +1707,43 @@ This accounts for the full `0x2be4` bulk (`0x2BE0+8 = 0x2BE8`, a few bytes past 
 
 **`+0x2C`/792B block IDENTIFIED (2026-07-17, same day, second pass)**: it's the per-weapon-type submesh-visibility/foley-keyframe table, an 11-entry array (one record per weapon/gadget type) with `0x48`-byte stride — `11 × 0x48 = 0x318`, matching the block size exactly. The table's real base (`0x8c2e1e40`, per its consumer `FUN_8c101f9c`) sits 4 bytes inside the block's own base (`0x8c2e1e3c`); the 4-byte lead-in wasn't resolved further, but the size/consumer match is otherwise exact. Each entry holds (at least) 7 submesh-index fields (entry offsets `+0x00`/`+0x08`/`+0x0c`/`+0x14`/`+0x18`/`+0x1c`/`+0x20`, consumed by a one-line visibility setter `FUN_8c0ffe74`) plus 2 more fields (`+0x24`/`+0x28`) that seed the frame-accurate weapon-foley keyframe array documented in `todo.md`'s "Gadget / weapon use" row. Full writeup: that row's Follow-up. Being part of the save blob means per-weapon submesh/foley config is per-save-file — plausibly because it also encodes which submesh indices are valid for gadget types the player hasn't unlocked yet.
 
+**All 11 slots NAMED (2026-08-15, `todo.md` (234)).** The table lives above the image boundary and
+cannot be read statically — but its *initialiser* can. `FUN_8c100c7c(player_obj, 0x8c2e1a14)`
+(`0x8c100c7c`–`0x8c101f86`, ~4.9 KB, never exported by Ghidra: its prologue starts on
+`mov.l r8,@-r15`, two bytes before the `sts.l pr`, and the only call to it lives in a caller's
+literal pool) fills every field by resolving a **submesh name** through `FUN_8c0ca38c(obj, name)` —
+a linear name scan over `obj[4]`'s submesh list, `-1` on miss. Its single caller is `FUN_8c0caa44` =
+`API[241]`/`possess_as_player`, gated on game mode `5` (on foot) or `FUN_8c07100c(0xbd, 3)`.
+
+| type | `+0x00` weapon | `+0x0c` | `+0x14` muzzle flash | `+0x18`/`+0x1c`/`+0x20` | `+0x24` | `+0x28` |
+|---|---|---|---|---|---|---|
+| 0 | *(empty)* | | | | | |
+| 1 | `Wp_BlackGuardian` | | `…_Flame` | | `…_P` | `…_Shell_P` |
+| 2 | `Wp_BlackGuardian` | | `…_Flame` | `Wp_BlackGuardian_Upgrade` | `…_P` | `…_Shell_P` |
+| 3 | `Wp_NeuroStunner` | | `…_Flame` | `WP_NeuroCharge_01`/`_02`/`_03` | `…_P` | `Wp_BlackGuardian_Shell_P` |
+| 4 | `Wp_Mp5` | | `…_Flame` | | `…_P` | `…_Shell_P` |
+| 5 | `Wp_Spas` | `Wp_Spas_Second` | `…_Flame` | | `…_P` | `…_Shell_P` |
+| 6 | `Wp_MissileLauncher` | | `…_Flame` | | `…_P` | |
+| 7 | `Wp_Grenade` | | | | | |
+| 8 | *(empty)* | | | | | |
+| 9 | `Wp_Mine` | | | | | |
+| 10 | `Wp_Gun` | | `…_Flame` | | `…_P` | `…_Shell_P` |
+
+Field roles follow from the names: `+0x00` the weapon mesh, `+0x0c` a second mesh (Spas only),
+`+0x14` the muzzle flash, `+0x18`..`+0x20` upgrade / charge-level meshes, `+0x24` the muzzle
+particle emitter, `+0x28` the shell-ejection emitter. The "empty" name is `0x8c140698`
+(byte-checked), which resolves to `-1`; types 0 and 8 are entirely empty — unarmed, and an unused
+slot. This refines the sentence above: `+0x24`/`+0x28` are *submesh indices resolved from
+`…_P`/`…_Shell_P` names* exactly like the other seven; whether they additionally seed the foley
+chain is untested either way.
+
+This closes `todo.md` (228)'s open question about the per-weapon noise table and **disproves its
+guess**: type 3 is not a silenced pistol, it is the **NeuroStunner** — an electric stun weapon,
+hence genuinely silent, with the three `WP_NeuroCharge_0x` meshes as its charge levels. Type 10 is
+the plain **pistol**, the one weapon with the small 500-unit noise radius instead of 2500. Types 7
+and 9 are the grenade and the mine, silent *in that table* only because they raise their own noise
+events elsewhere (`5000f`/`2500f` and `5000f`, `todo.md` (227)).
+
 **`+0x18`/20B block IDENTIFIED (2026-07-17, third pass)**: it's the player's **current-ammo-count array**, one `int` per ammo category, 5 categories total (`20 / 4 = 5`). Found via `FUN_8c08f608` (the already-ground-truthed ammo/availability check called throughout the weapon-use system): given an `item_id`, it first checks whether that id matches one of 5 entries in a parallel, fixed const table at `&DAT_8c15229c` (stride `0x48`, via `FUN_8c08fbe6`) — if so, the id names an *ammo category* rather than a regular inventory item, and the matching slot's current count is read straight from this block (`*(int*)(slot*4 + 0x8c247344)`). If the id does *not* match (a regular item), it falls back to the normal 256-slot per-item inventory array (`_DAT_8c246340`) instead. So Headhunter tracks ammo two ways: individual pickup items in the normal inventory bank, and pooled ammo counts (shared across every weapon that consumes the same ammo type) in this separate 5-slot array — confirming the "handgun ammo shared between the pistol and silenced pistol" style design hinted at by the weapon-category table's own structure. Found while reading `FUN_8c07d808` (`hud_ah`)'s full body for an unrelated reason (checking gauge slots 0/3) — the ammo-HUD-number-drawing code there also reads this same block via `_DAT_8c2e1c0c*4 + 0x8c247344` (an ammo-category index selected elsewhere, not traced this pass) minus a per-weapon-type value from the neighboring weapon-submesh table, to compute the displayed "remaining ammo" figure. **This closes the VMU save investigation completely — both of the last 2 unidentified blocks are now identified.**
 
 ### The "INSERT DISC 2" prompt — both hardcoded disc writers traced (2026-08-09)

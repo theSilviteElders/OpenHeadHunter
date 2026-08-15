@@ -22295,3 +22295,121 @@ Der Fehlschluss entstand, weil ich damals nur die Trefferliste angesehen und das
 > mitverurteilt — obwohl gerade sie die Antwort trugen. Wer eine Liste verwirft, muss entweder
 > **jede** Zeile pruefen oder ein Kriterium angeben, das ohne Oeffnen entscheidet. Hier war das
 > Kriterium billig zu haben: das Register, aus dem die Basis geladen wird.
+
+---
+
+## (251) `.PPF`-Tag 9 = Trefferzaehler-Schwelle; Tag 4 hat eine zweite Quelle; Tag 3 ist tot
+
+Dieselbe Technik wie (250), nur an den drei letzten ungedeuteten `.PPF`-Tags.
+
+### Tag 9 — wie viele Treffer, bis der Gegner taumelt
+
+Das Literal `0x8640` kommt im ganzen Abbild **zweimal** vor: der Schreiber im `.ppf`-Zerleger
+(`0x8c06c2aa`) und **ein** Leser, `0x8c05983a`, mitten in `FUN_8c059384` — genau der Funktion, die
+schon die Distanzbaender der Tags 13/14/15 auswertet:
+
+```
+if (gegner[0x4be0] >= typsatz[0x8640]) {          // genug Treffer eingesteckt
+    d = gegner[0x4bc4] - aiobj[0x74];             // Trefferrichtung minus Blickrichtung
+    FUN_8c056bfc(&d);                             // auf (-pi,pi] falten
+    if (fabs(d) > 1.5707964f)  gegner[0x110] |= 0x00010080;   // von HINTEN
+    else                       gegner[0x110] |= 0x00000080;
+}
+```
+
+`1.5707964` ist **pi/2**, also genau 90 Grad — vorn/hinten.
+
+`gegner+0x4be0` ist der **Trefferzaehler**: `0x8c05b506` erhoeht ihn um 1, **unmittelbar** nach dem
+Aufruf des Schadensprimitivs `FUN_8c05b1f4` aus (244) (`0x8c05b500`); `0x8c05af6e` setzt ihn auf 0
+zurueck. `gegner+0x4bc4` wird im selben Schadensmodul geschrieben (`0x8c05b7a4`) — die Richtung,
+aus der der Treffer kam.
+
+**Die Namen kommen aus dem Asset** (Technik aus (241)): Bit `0x80` heisst in den `5`-Bloecken
+`Stumble_ByShot` **und `Greywolf_Hitcounter`**, Bit `0x10000` heisst `Stun_Not_Default` /
+`Adam3_KillHero`. Der Name `Greywolf_Hitcounter` benennt das Feld praktisch woertlich.
+
+Korpus (Tag 9 ist in genau den sechs Bossen gesetzt):
+
+| Wert | Profile |
+|---|---|
+| `5` | `Adam2`, `GreyWolf` |
+| `10` | `Adam1`, `Gladiator`, `Ramirez` |
+| `20` | `Adam3` |
+
+Der Endgegner braucht viermal so viele Treffer wie Adam2, bevor er ueberhaupt reagiert.
+
+### Tag 4 — die Formel, und eine zweite Quelle
+
+Der Zerleger, `0x8c06c246`–`0x8c06c284`:
+
+```
+typsatz[0x1c] = (float)atoi(tok) / 100.0f
+typsatz[0x1c] += 0.15f * (float)*(int*)0x8c238738
+```
+
+Der Verbraucher `FUN_8c0641cc` (`0x8c064244`):
+
+```
+n = (int)(typsatz[0x1c] * typsatz[0x1c] * 5.0f)
+r = FUN_8c0b6cc4(0, 5)
+gegner[0x4c84] = (r >= n && typsatz[0x50] == 0) ? 2 : 1
+```
+
+Tag 4 ist also ein **Anteil in Prozent**, quadriert und mit 5 skaliert zu einer Wuerfelschwelle.
+`typsatz[0x50]` ist der schon belegte Tag-20-Schalter. `0x8c238738` ist ein globaler `int`, gesetzt
+aus `<objekt>+0x2c64` (`FUN_8c09c6c2`), an einer Stelle genullt und an einer erhoeht — es
+**skaliert** Tag 4, aber ich benenne es nicht: dafuer muesste ich seinen Erzeuger lesen.
+
+**Die zweite Quelle.** `FUN_8c06bf28` ruft den Zerleger bei `0x8c06c020` auf und schreibt
+**danach**, bei `0x8c06c038`:
+
+```
+if (arg2 != -1)  typsatz[0x1c] = (float)arg2 / 100.0f      // ueberschreibt die Datei
+```
+
+Also **ueberschreibt das Skriptargument die Datei** — und faellt dabei um den Schwierigkeitsterm.
+Korpus: 116 der 120 `API[172]`-Stellen uebergeben `-1`; die vier anderen uebergeben `90`:
+
+```
+SXX_AQ_MAIN.ASB        Gladiator, AquaBossBiker1, AquaBossBiker2
+SXX_LAB_BOSSROOM.ASB   Adam1
+```
+
+Und die sechs Profile, deren `.ppf` **kein** Tag 4 hat, sind punktgenau die sechs Bosse
+(`Adam1`, `Adam2`, `Adam3`, `Gladiator`, `GreyWolf`, `Ramirez`). Fuer `Gladiator` und `Adam1` ist
+das Skriptargument damit die **einzige** Quelle; fuer die beiden `AquaBossBiker` ueberschreibt es
+deren Dateiwert `50`. Zwei unabhaengige Wege auf dasselbe Feld, mit klarer Vorfahrt.
+
+### Tag 3 — geschrieben, nie gelesen
+
+Der Zerleger schreibt es schlicht: `typsatz[0x20] = (u16)atoi(tok)` (`0x8c06c240`), initialisiert
+auf `0` bei `0x8c06c018`. Gesetzt ist es in **100 von 100** Profilen (`5000` 80x, `2000` 13x,
+`4000` in allen sechs Bossen, `1` bei `E3_Bank_MonitorGuard`).
+
+**Leser: keiner.** Zwei unabhaengige Suchen:
+
+* `find_field_reads.py --seed 24` ueber das ganze Abbild, Fenster 24, 40 und 80 — `+0x20` taucht in
+  keinem Lauf auf, waehrend siebzehn andere Tagfelder sauber erscheinen. (Fenster verdoppeln war
+  die Lehre aus (241); hier aendert es nichts, und *das* ist die Aussage.)
+* Ein zweiter Scan ueber alle 42 Stellen, die `gegner+0x18` als **Argument** weiterreichen: im
+  Gegnermodul sind das ausschliesslich die schon bekannten `FUN_8c0fb3e8`/`FUN_8c0fb408`-Aufrufe
+  aus (248). Der Typsatz wird ausserdem nur an **vier** Stellen ueberhaupt per Index adressiert
+  (Literal `0x8644`), alle im Zerleger, im Allokator und beim Spawn.
+
+Ehrlich bleibt: „kein Leser gefunden" ist eine Aussage ueber diese beiden Wege. Ein Leser, der den
+Zeiger ueber eine dritte Kopie bekommt, waere unsichtbar. Aber `5000`/`2000`/`4000` sieht aus wie
+eine Distanz — und **die Distanztags 11/12/15 sind alle belegt**. Der wahrscheinlichste Fall ist
+ein Feld, das das Werkzeug der Designer noch schreibt und die Engine nicht mehr liest.
+
+### Offen
+
+* `0x8c238738` benennen (Erzeuger von `<objekt>+0x2c64` lesen).
+* `gegner+0x4c84` (1 oder 2) — der Verbraucher fehlt.
+* Weiter offen: `record+0x24`, `aiobj+0x318`, `gegner+0x4bb4`, `rec+0x02/+0x03` der Waffentabelle,
+  `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`.
+
+> **Ein seltenes Literal ist mehr wert als ein haeufiges Feld.** Tag 9 lag drei Runden lang als
+> „unconfirmed" herum, obwohl sein Offset `0x8640` im **ganzen Abbild genau zweimal** vorkommt —
+> Schreiber und Leser, fertig. Tag 3 und Tag 4 brauchten Werkzeuge, weil ihre Offsets `0x20`/`0x1c`
+> in jeder zweiten Struktur vorkommen. Vor dem Werkzeugbau lohnt der Blick, ob der Offset
+> vielleicht schon selbst selten genug ist.

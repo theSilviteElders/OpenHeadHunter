@@ -20643,3 +20643,139 @@ sonst                      -> 2500.0f   ; BlackGuardian, Mp5, Spas, MissileLaunc
 > Tabelle" ist meistens die schlechtere Form der Frage **„wer schreibt hinein"** — und bei einer
 > Tabelle, deren Einträge aus *Namen* aufgelöst werden, liefert der Schreiber die Namen gleich mit.
 > Dieselbe Familie wie (232)s „ein Modul, das ein Asset lädt, nennt sich selbst".
+
+---
+
+## (235) Beinahe „toter Code": das Scheinwerfer-Modul lebt, und ein Werkzeug hat 168 APIs verschwiegen
+
+Angesetzt am ältesten offenen Punkt, `FUN_8c0e4584` (520 Zeilen, seit (214) ungelesen). Gefunden
+habe ich etwas anderes — und dabei fast einen falschen Befund veröffentlicht.
+
+### 1. Der Beinahe-Fehlschluss
+
+Das Scheinwerfermodul (`API[553]` init, `API[554]` Platz anlegen, `API[555]` Ziel setzen,
+`API[556]` Richtung, Bildverbraucher `FUN_8c0e4ac6`) hängt an einem Zähler `DAT_8c151e3c`. Der hat
+drei Schreiber: zweimal `= 0` beim Init, einmal `+1` in `FUN_8c0e4264`. Und `FUN_8c0e4264` hat
+**genau einen** Aufrufer: `API[554]`s Handler. Der Bildverbraucher läuft `for (i = 0; i <
+DAT_8c151e3c; i++)` (`0x8c0e5a80`).
+
+`tools/api_string_args.py` meldete für `API[554]`, `[555]` und `[556]` **nichts** — während
+`API[552]` mit 8 Stellen und `API[553]` mit 4 dastanden. Daraus folgte scheinbar zwingend: kein
+Skript legt je einen Platz an, der Zähler bleibt 0, die Schleife läuft nie — **das ganze Modul,
+samt (215)s Alarmauslöser `0x1e`, wäre toter Code.**
+
+Gegenprobe vor dem Aufschreiben, weil das Journal seit dem Deckungslücken-Befund verlangt,
+**Werkzeuge nach ihrem Umfang zu fragen**: eine eigene Bytezählung über die 456 `.ASB` im Korpus
+nach dem 8-Byte-Muster `07 00 00 00 <index> 00 00 00`:
+
+```
+API[553]:  4 Stellen in  4 Skripten
+API[554]: 10 Stellen in  4 Skripten
+API[555]: 10 Stellen in  4 Skripten
+API[556]: 10 Stellen in  4 Skripten
+```
+
+**Das Modul lebt.** Und es sind exakt dieselben vier Skripte, die (215) für `API[553]` gefunden hat:
+`LICENCE_A04`, `SXX_LAB_CORRIDOR` (6 Stück), `SXX_SHIP_DECK_WATER` (2), `SXX_SHIP_MAIN_F3`.
+
+### 2. Der Werkzeugfehler, gefunden und behoben
+
+`api_string_args.py` sammelt in `totals` **jede** `CALL_API`-Stelle, druckt aber nur
+`for api in sorted(per_api)` — und `per_api` bekommt einen Eintrag nur, wenn mindestens ein
+Argument ein `ADDR_A`/`ADDR_B` ist. Eine API, deren Argumente **alle** `PUSH_INT`/`PUSH_FLT` sind,
+fehlt damit komplett in der Liste. Nicht mit „0 Stellen" — sondern gar nicht, und eine fehlende
+Zeile liest sich wie eine Null.
+
+Behoben (`for api in sorted(totals)`), mit Kommentar an der Stelle. Wirkung:
+
+```
+vorher: # ... (281 APIs receive at least one)
+nachher:# ... (449 APIs called, 281 receive at least one pointer-shaped argument)
+```
+
+**168 aufgerufene APIs waren in diesem Bericht unsichtbar.** Jede frühere Aussage der Form „API[x]
+hat keine Korpus-Aufrufstellen", die sich auf dieses Werkzeug stützt, muss nachgeprüft werden.
+
+### 3. Das Aufbau-Idiom, mit echten Zahlen
+
+Aus `SXX_SHIP_DECK_WATER.ASB`, Befehl 598–630:
+
+```
+ADDR_B "Searchlight" ; ADDR_B "Lightmap_Search" ; CALL_API 553   ; einmal je Level
+PUSH_INT 9
+PUSH_FLT 3534 ; PUSH_FLT 915 ; PUSH_FLT -2848
+PUSH_FLT 0.6
+CALL_API 554                       -> Platzindex, STORE nach var[0]
+var[0], objekt(0)  -> API[28] ; CALL_API 555     ; Ziel setzen
+var[0], objekt(13) -> API[28] ; CALL_API 556     ; Richtung lösen
+```
+
+Die echte ROM-Signatur ist `FUN_8c0e4264(int r4, vec3 *r5, float fr4)` — Ghidras vier Parameter
+sind wieder die Float-Bank-Zählung. `FUN_8c029d90` holt in dieser Reihenfolge:
+`fr4`, `z`, `y`, `x`, `int`.
+
+**Der Ortsvektor ist an allen zehn Aufrufstellen byteidentisch `(3534, 915, -2848)`** — über vier
+verschiedene Level hinweg. Das ist kein Ort, sondern ein **Platzhalter**: er landet bei `+0x38`,
+und `API[555]` überschreibt genau dieses Feld im nächsten Atemzug mit der Matrixtranslation des
+Zielobjekts.
+
+Was wirklich variiert:
+
+| Skript | `int` (`+0x30`) | `float` (`+0x64`) | Radius `(+0x64)²·1150` |
+|---|---|---|---|
+| `LICENCE_A04` (ScanCam) | 1 | 0,6 | 414 |
+| `SXX_LAB_CORRIDOR` (ScanCam, 6×) | 1 | **1,5** | **2587** |
+| `SXX_SHIP_DECK_WATER` (Searchlight, 2×) | **9** | 0,6 | 414 |
+| `SXX_SHIP_MAIN_F3` (Searchlight) | 1 | 0,6 | 414 |
+
+### 4. `+0x64` ist belegt — und hieß im Journal falsch
+
+(214) fragte: „Was `entity+0x64` ist — die Größe, aus der Radius und Maßstab entstehen." Es ist
+**`slot+0x64`**, nicht `entity+0x64`: das fünfte Argument von `API[554]`, ein reiner Skalierungswert
+aus dem Skript. Der Laborgang leuchtet mit Radius 2587, die Schiffsscheinwerfer mit 414.
+
+### 5. Das `0x88`-Byte-Satzlayout, so weit belegt
+
+Basis `0x8c2d3460`, Schrittweite `0x88`, Anzahl `DAT_8c151e3c`:
+
+| Versatz | Schreiber | Inhalt |
+|---|---|---|
+| `+0x30` | `API[554]` | das `int`-Argument (1 oder 9) |
+| `+0x34` | `API[554]` | `1` — Platz belegt |
+| `+0x38`..`+0x40` | `API[554]` (Platzhalter), dann **jedes** `API[555]` | **Zielpunkt** des Strahls |
+| `+0x44` | `API[555]` | Zielobjekt |
+| `+0x48`, `+0x54`, `+0x5c`, `+0x60` | `API[556]` (`FUN_8c0e4584`) | die gelöste Richtung |
+| `+0x54`, `+0x58`, `+0x5c`, `+0x60` | `FUN_8c0e49b8` | zweiter Löser, gleiche Felder |
+| `+0x64` | `API[554]` | Skalierung (0,6 / 1,5) |
+| `+0x68` | `API[554]` | `4,5f`, fest (Literal `0x8c0e440c`) |
+| `+0x6c` | `API[554]` | `1,0f` |
+| `+0x70` | `API[554]` | das gespawnte FX-Objekt (Typ aus `API[553]`) |
+| `+0x74` | `API[554]` | `fxobj[4][0xc]` |
+
+`FUN_8c0e4ac6` (der Bildverbraucher, `0x8c0e4ac6`–`0x8c0e5a98`) liest **alle** diese Felder plus
+`+0x00`, `+0x4c`, `+0x50`, `+0x6c`, `+0x84`.
+
+### Geändert
+
+* `tools/api_string_args.py` — der Auslassungsfehler, mit Kommentar.
+* `src/asb_api.c`: `api_554` von `spawn_typed_prop` auf **`spawn_searchlight`**, `api_555` von
+  `set_bone_aim_target` auf **`set_searchlight_target`**, `api_556` von
+  `update_bone_aim_direction` auf **`update_searchlight_direction`** — „bone aim" war seit (1010)
+  ein aus der Form geratener Platzhalter, den (215) schon als Strahlrichtung entlarvt hatte, ohne
+  dass die Namen nachgezogen wurden. Stapelformen unverändert, Bau geprüft.
+
+### Offen
+
+* `FUN_8c0e4584` selbst (520 Zeilen) bleibt ungelesen — diesmal aus Zeitgründen, nicht mangels Zugang.
+* Was der `int` bei `+0x30` bedeutet (1 gegen 9).
+* Die Rollen von `0,5f` und `-0,6f` in `FUN_8c0e4ac6` — weiter offen aus (215).
+* Weiter offen aus (233)/(232)/(231): Angriffszyklus 1/2, Klassen 3/4/6, `RENDER SEARCHPOINTS`.
+
+> **Eine fehlende Zeile liest sich wie eine Null.** Das Werkzeug hat nicht gelogen — es hat
+> geschwiegen, und in seiner Kopfzeile stand sogar der Vorbehalt („APIs receive at least one").
+> Trotzdem hätte ich daraus beinahe „totes Modul" geschlossen, weil eine *ausgelassene* Zeile
+> optisch dasselbe ist wie eine Zeile mit `0`. Praktische Regel: **wenn ein Bericht eine Behauptung
+> über eine Abwesenheit tragen soll, muss die Abwesenheit ausgedruckt werden** — ein Werkzeug, das
+> nur Treffer listet, darf nie als Beleg für „gibt es nicht" dienen, ohne dass man vorher gefragt
+> hat, wonach es überhaupt filtert. Verschärfung des Merksatzes aus dem Deckungslücken-Befund:
+> dort fehlten *Archive*, hier fehlten *Zeilen* — dieselbe Falle eine Ebene tiefer.

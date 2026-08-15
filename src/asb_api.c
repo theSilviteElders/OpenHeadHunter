@@ -14448,14 +14448,33 @@ static void api_553(asb_script_t *s)   /* [553] init_searchlight(fx_name, lightm
     asb_pop_ref(s);
 }
 
-static void api_554(asb_script_t *s)   /* [554] FUN_8c029d90  spawn_typed_prop */
+static void api_554(asb_script_t *s)   /* [554] FUN_8c029d90  spawn_searchlight(size, x, y, z, mode) -> slot */
 {
-    /* DC: pops 4 floats + 1 int, forwards them to FUN_8c0e4264, which
+    /* CORRECTION 2026-08-15 (todo.md (235)): this was labelled
+     * "spawn_typed_prop" and called "a generic typed-prop/decoration
+     * spawner". It is not generic — it is the allocator of the
+     * SEARCHLIGHT/ScanCam module (API[553] init_searchlight,
+     * API[555] set target, API[556] update direction, per-frame
+     * consumer FUN_8c0e4ac6). Its fixed type index _DAT_8c2d39b0 is the
+     * one API[553] resolves from "FX\<name>", i.e. "Searchlight" or
+     * "ScanCam". All 10 corpus call sites live in exactly the 4 scripts
+     * that also call API[553]: LICENCE_A04, SXX_LAB_CORRIDOR (6),
+     * SXX_SHIP_DECK_WATER (2), SXX_SHIP_MAIN_F3.
+     *
+     * Real ROM signature: FUN_8c0e4264(int r4, vec3 *r5, float fr4).
+     * Pop order here is (size_f, z, y, x, mode_i) — pop1 is the float
+     * that lands at slot+0x64 and drives the projected light radius
+     * ((slot+0x64)^2 * 1150.0, see todo.md (214)): 0.6 in three levels
+     * (radius 414), 1.5 in SXX_LAB_CORRIDOR (radius 2587). The vec3 is
+     * byte-identical (3534, 915, -2848) at ALL TEN call sites, so it is
+     * a placeholder seed for slot+0x38, overwritten by API[555] with the
+     * real target object's matrix translation on the very next call.
+     *
+     * DC: pops 4 floats + 1 int, forwards them to FUN_8c0e4264, which
      * calls the confirmed real spawn function FUN_8c09934a directly
-     * with a fixed type index (_DAT_8c2d39b0), allocating a slot in its
-     * own 136-byte-stride tracking array and returning the new slot
-     * index — a generic typed-prop/decoration spawner, distinct from
-     * the enemy/actor spawn path. Ground-truthed via FUN_8c029d90. This
+     * with that fixed type index, allocating a slot in its own
+     * 0x88-byte-stride table at 0x8c2d3460 (count DAT_8c151e3c) and
+     * returning the new slot index. Ground-truthed via FUN_8c029d90. This
      * port has no equivalent typed-prop tracking array, so pop the 5
      * values and push a -1 "no handle" sentinel instead of leaving the
      * stack unbalanced (previous stub did neither — same bug class as
@@ -14465,9 +14484,21 @@ static void api_554(asb_script_t *s)   /* [554] FUN_8c029d90  spawn_typed_prop *
     asb_push_int(s, -1);
 }
 
-static void api_555(asb_script_t *s)   /* [555] FUN_8c029df4  set_bone_aim_target(slot, object_handle) (tentative) */
+static void api_555(asb_script_t *s)   /* [555] FUN_8c029df4  set_searchlight_target(slot, object_handle) */
 {
-    /* DC: pops 2 ints, forwards to FUN_8c0e4512 — now traced: writes
+    /* RENAMED 2026-08-15 (todo.md (235)): "bone-aim" was the shape-derived
+     * placeholder name from todo.md (1010). The module is the
+     * SEARCHLIGHT/ScanCam system (API[553] init, API[554] spawn, API[556]
+     * update, FUN_8c0e4ac6 per frame). This call aims a searchlight slot
+     * at an object: slot+0x44 = the object, slot+0x38 = that object's
+     * matrix translation (FUN_8c09aeb2). slot+0x38 is exactly the point
+     * FUN_8c0e4ac6 casts its two beam rays through and measures against
+     * the player position before raising script event 0x1e. **10** corpus
+     * call sites in 4 scripts, not 2 (the "2 real corpus call sites" below
+     * came from a report that silently omitted APIs whose arguments are
+     * all numeric literals — see todo.md (235)).
+     *
+     * DC: pops 2 ints, forwards to FUN_8c0e4512 — now traced: writes
      * the value into a slot of a `0x88`-byte-stride table (base
      * `-0x73d2cb5c`) and, if non-null, resolves an attach point via
      * `FUN_8c09aeb2` into an adjacent field of the SAME slot (base
@@ -14485,8 +14516,16 @@ static void api_555(asb_script_t *s)   /* [555] FUN_8c029df4  set_bone_aim_targe
     asb_pop_int(s);
 }
 
-static void api_556(asb_script_t *s)   /* [556] update_bone_aim_direction(type_id, obj) (tentative) — FUN_8c029e24 -> FUN_8c0e4584 */
+static void api_556(asb_script_t *s)   /* [556] update_searchlight_direction(slot, obj) — FUN_8c029e24 -> FUN_8c0e4584 */
 {
+    /* RENAMED 2026-08-15 (todo.md (235)): "bone-aim" was a shape-derived
+     * placeholder. This is the searchlight/ScanCam direction solver; its
+     * 0x88-stride table is the module-private one at 0x8c2d3460 (five
+     * users, all in this module), NOT the shared object-type table
+     * _DAT_8c24dab8 (47 users) an older note blamed. It writes slot
+     * fields +0x48/+0x54/+0x5c/+0x60 and reads +0x38..+0x40 (the aim
+     * point API[555] seeds). 10 corpus call sites in the same 4 scripts
+     * as API[553]/[554]/[555]. */
     /* DC: pops 2 ints, forwards them to FUN_8c0e4584 (520 dense lines,
      * heavy SH4 paired-single decompiler noise throughout). Structural
      * evidence: clears two fields (`+0x44`/`+0x40`) of the confirmed

@@ -1254,10 +1254,14 @@ With `.PPF` tag 11's real sample value `1200` that is 50…1250 units of sight.
 The `±250` height window only applies while the global alert level `_DAT_8c235594` is `0`; once an
 alarm is up, enemies see across floors.
 
-**Consumers of `+0xe8`/`+0xec`**: `FUN_8c059384` bails out of the rest of the enemy update when
-`+0xe8 == 0` (`0x8c05945a`) and branches on `+0xec`; `FUN_8c05cf60` (`0x8c05d036`) scores a target
-`0` unless `+0xe8`, `+0xec` *and* a clear line of fire (`FUN_8c01e0c4`) all hold; plus
-`FUN_8c05d12c`, `FUN_8c065324`, `0x8c06b3fa`, `0x8c06dfce`. This port implements the `+0xe8` half
+**Consumers of `+0xe8`/`+0xec`** — five, all verified to use the enemy record as their base:
+`FUN_8c059384` bails out of the rest of the enemy update when `+0xe8 == 0` (`0x8c05945a`) and
+branches on `+0xec`, and gates a second block on both plus `+0xd0` (`0x8c059936`); `FUN_8c05cf60`
+(`0x8c05d036`) scores a target `0` unless `+0xe8`, `+0xec` *and* a clear line of fire
+(`FUN_8c01e0c4`) all hold; `FUN_8c05d12c` (`0x8c05d136`) and `FUN_8c065324` (`0x8c06532c`) require
+both before acting. *(Corrected 2026-08-15, `todo.md` (233): `0x8c06b3fa` and `0x8c06dfce` were
+listed here too and do not belong — they read `something[0x98][0xec]` off a different base register
+and feed `FUN_8c1146e6`, an unrelated struct.)* This port implements the `+0xe8` half
 (`objman_check_los_to_player()`); the `+0xec` half — the forward-shifted sphere — is not ported yet.
 
 **The `ENEMY OPTIONS MENU` toggles, mapped to their globals.** The display builder `0x8c05118a`
@@ -1313,6 +1317,59 @@ a separate axis.
 three targets have no prologue and still index `@(0x25a8,r15)`, so they are the **rest of
 `FUN_8c0fb6f0`**, not separate functions — Ghidra truncates the function at the indirect jump and
 exports none of them.
+
+**Corrected 2026-08-15 (`todo.md` (233)): `0x8c0fd0f0` is not a third case, it is the common tail.**
+Both state blocks end by branching into it (`0x8c0fcd62` and `0x8c0fd0d6`, each `bra 0x8c0fd0f0`),
+so the real shape is:
+
+```
+switch (aiobj[0x70]) {
+   0 -> falls through inline at 0x8c0fb850   (~4.6 KB)
+   1 -> jmp 0x8c0fca84 (764 B)  -> bra tail
+   2 -> jmp 0x8c0fcd80 (880 B)  -> bra tail
+   default -> jmp tail
+}
+tail 0x8c0fd0f0 .. ~0x8c0fda3e : locomotion, facing direction, SECOND class dispatch
+```
+
+This matters for the sight sphere above: `aiobj+0x2b8` has exactly two writers image-wide
+(`0x8c0fd6d4`, `0x8c0fd70a`), both in the tail, and one reader (`FUN_8c05d6ec`). Under the wrong
+reading the tail would have been a `default` arm that `aiobj+0x70` — which provably only ever holds
+`0`, `1` or `2` — can never select, leaving the facing direction permanently `(0,0,0)` and
+collapsing the view sphere onto the enemy itself. The tail in fact runs every frame for every enemy.
+
+`aiobj+0x70` is the **attack-cycle state**. Image-wide it has only two kinds of writer: a literal `0`
+(`0x8c0fabca` in the constructor, `0x8c0fb4a2`, `0x8c0fb6b8`, `0x8c0fcd22`, `0x8c0fd050`,
+`0x8c0fd0b4`, `0x8c0fda84`) and one copy from `aiobj+0x120` (`0x8c0fc1b2`), which itself only ever
+gets `0`/`1`/`2`. The copy is guarded by a phase test:
+
+```
+fr1 = 1.0; fr0 = aiobj[0x108];
+if (fr0 >= 1.0) { aiobj[0x108] = 1.0; aiobj[0x70] = aiobj[0x120]; }
+```
+
+so `+0x108` is a 0..1 normalised cycle phase, `+0x10c` its per-frame step (`FUN_8c0fb652` sets it to
+`-(+0x110)`, i.e. running backwards), `+0x120` the state to enter on completion. `+0x120 = 1` is the
+"active" flag already documented on `API[192]`/`configure_enemy_attack_cycle` (`FUN_8c0fb460`).
+Both state blocks share a frame counter `+0x114` (advanced by `FUN_8c0fab18`, "increment and wrap at
+`limit`") and a sign field `+0x118` (`+1`/`-1`). What states 1 and 2 mean individually is open.
+
+The tail carries a **second class dispatch** (`0x8c0fd9ae`) over the same four classes, gated on
+`aiobj+0xd4` — the overlay-animation gate from `todo.md`'s in-animation-event-marker row:
+
+```
+if (aiobj[0xd4]) switch (aiobj[0x28]) {
+    0 -> FUN_8c067c94   1 -> FUN_8c06b388   2 -> FUN_8c06df60   5 -> FUN_8c060018
+}
+```
+
+All four take one argument (`r4` = the aiobj; Ghidra's 3-parameter signature is the usual float-bank
+count) and touch only offsets below `0x344`. It also indexes the enemy roster as
+`aiobj[0x24] * 0x4d3c + *0x8c14b0bc` (`0x8c0fd11a`), confirming from the other direction that
+`aiobj+0x24` is the roster index the spawner sets.
+
+`FUN_8c030592(bitset, n)` — used by the state-1 block on `gameobject[0x1b4]` — is a plain
+clear-bit-`n` helper: `*(u8*)(*p + n/8) &= ~(1 << (n & 7))`.
 
 Which script argument carries the class: `FUN_8c0571f4` loads it from `@(0x13c,r15)` (`0x8c0576de`),
 i.e. the 5th stack argument = `arg9`, and `arg9` is the value `FUN_8c0240c4` pops **first** (the

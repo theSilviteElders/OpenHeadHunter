@@ -20389,3 +20389,139 @@ Drei Fährten wurden vor dem Aufschreiben gegen die eigene Doku geprüft und fal
 > jede Klasse ihre eigenen Animationen lädt. Wo ein Codeblock Dateien anfasst, ist der billigste
 > Namensfund nicht der Aufrufgraph, sondern die Zeichenkette. Gleiche Familie wie
 > „Textmenüs stehen im STRING" (156) und „SDK-Funktionen benennen sich selbst".
+
+---
+
+## (233) KORREKTUR zu (232): `0x8c0fd0f0` ist kein dritter Zustand, sondern der **gemeinsame Schwanz** — und zwei Fehlzuordnungen aus (231)
+
+Beim Weiterarbeiten am offenen Punkt „Was bedeutet `aiobj+0x70`?" ist mir die eigene Beschreibung
+aus (232) um die Ohren geflogen. Sie stand einen Tag lang falsch da; hier ist, was wirklich stimmt.
+
+### 1. Was (232) falsch beschrieb
+
+(232) schrieb: „ein zweiter Schalter auf `aiobj+0x70`, dessen Fälle per `jmp` erreicht werden
+(`0x8c0fca84`, `0x8c0fcd80`, `0x8c0fd0f0`)". Die ersten beiden stimmen. Das dritte Ziel ist **kein
+Fall**, sondern die **gemeinsame Fortsetzung**, in die die anderen Fälle hineinlaufen:
+
+```
+0x8c0fcd62   bra 0x8c0fd0f0      ; Ende des Zustand-1-Blocks
+0x8c0fd0d6   bra 0x8c0fd0f0      ; Ende des Zustand-2-Blocks
+```
+
+Der `jmp` bei `0x8c0fb84c` ist also nicht „Zustand >= 3", sondern „nichts Zustandseigenes zu tun,
+gleich weiter zum Schwanz". Der wahre Bau:
+
+```
+switch (aiobj[0x70]) {
+   0  -> weiter im Text bei 0x8c0fb850  (der grosse Zweig, ~4,6 KB)
+   1  -> jmp 0x8c0fca84 (764 B)   -> bra Schwanz
+   2  -> jmp 0x8c0fcd80 (880 B)   -> bra Schwanz
+   sonst -> jmp Schwanz
+}
+Schwanz 0x8c0fd0f0 .. ~0x8c0fda3e:  Bewegung, Blickrichtung, ZWEITE Klassenweiche
+```
+
+**Warum die falsche Lesart gefährlich war.** `aiobj+0x2b8` — die Blickrichtung, aus der (231) die
+Sichtkugel nach vorn schiebt — hat bildweit **genau zwei Schreibstellen** (`0x8c0fd6d4`,
+`0x8c0fd70a`) und **einen** Leser (`0x8c05d70c` in `FUN_8c05d6ec`). Beide Schreibstellen liegen im
+Schwanz. Unter (232)s Lesart wäre der Schwanz der `default`-Zweig gewesen — und `aiobj+0x70` nimmt
+nachweislich nur 0, 1 oder 2 an (siehe 2.), also wäre er nie gelaufen. Dann wäre die Blickrichtung
+dauerhaft `(0,0,0)` und (231)s Sichtkugel würde zu einer Kugel um den Gegner selbst
+zusammenfallen — Rundumsicht statt Kegel. Die Korrektur rettet (231): **der Schwanz läuft in jedem
+Bild für jeden Gegner**, egal welcher Zustand.
+
+### 2. `aiobj+0x70` nimmt nur 0, 1, 2 an — und woher der Wert kommt
+
+Bildweit gibt es genau **zwei Sorten** von Schreibbefehlen auf `+0x70` (geprüft über alle
+`mov #112,rX` gefolgt von `mov.l rM,@(r0,rX)`; die `mov.w`-Variante mit Literal `0x70` existiert
+nicht — null Treffer):
+
+| Stelle | schreibt |
+|---|---|
+| `0x8c0fabca` (Konstruktor), `0x8c0fb4a2`, `0x8c0fb6b8`, `0x8c0fcd22`, `0x8c0fd050`, `0x8c0fd0b4`, `0x8c0fda84` | Literal **0** |
+| `0x8c0fc1b2` | **Kopie von `aiobj[0x120]`** |
+
+und `+0x120` bekommt bildweit nur `0` (`0x8c0fad2a`, `0x8c0fdb66`), `1` (`0x8c0fb4aa`) oder `2`
+(`0x8c0fbdca`, `0x8c0fbe72`). Die Kopie hat einen Wächter:
+
+```
+0x8c0fc194   fr1 = 1.0
+0x8c0fc198   fr0 = aiobj[0x108]
+0x8c0fc19a   fcmp/gt fr0,fr1     ; T = (1.0 > phase)
+0x8c0fc19c   bt  -> ueberspringen
+0x8c0fc1a4   aiobj[0x108] = 1.0                 ; klemmen
+0x8c0fc1b4   aiobj[0x70]  = aiobj[0x120]        ; Zustandswechsel
+```
+
+Also: **`+0x108` ist ein auf 0..1 normierter Fortschritt, `+0x120` der Zustand, in den beim
+Erreichen von 1.0 gewechselt wird, `+0x70` der laufende Zustand.** `+0x10c` ist der Schrittwert
+(`FUN_8c0fb652` setzt ihn auf `-(+0x110)`, also rückwärts).
+
+Das passt zu einer schon vorhandenen Beschriftung: `FUN_8c0fb460` ist in `asb_api.c` seit Juli als
+`API[192]`/`configure_enemy_attack_cycle` dokumentiert, und die dort als „active flag" notierte
+`+0x120 = 1` ist genau dieser Zustandswunsch. `+0x70` ist damit der **Angriffszyklus-Zustand**.
+Was 1 und 2 im Einzelnen bedeuten, bleibt offen; beide Blöcke teilen sich denselben
+Bildzähler `+0x114` (per `FUN_8c0fab18`, „erhöhen und bei `limit` umbrechen") und dasselbe
+Vorzeichenfeld `+0x118` (`+1` / `-1`).
+
+Nebenbei benannt: **`FUN_8c030592(bitsatz, n)` löscht Bit `n`** (`*(u8*)(*p + n/8) &= ~(1 << (n&7))`).
+Der Zustand-1-Block löscht damit die Bits 2 und 6 in `gameobject[0x1b4]`s Bitsatz.
+
+### 3. Die zweite Klassenweiche im Schwanz
+
+`0x8c0fd9ae`, dieselben vier Klassen wie die erste, aber ein anderes Torfeld:
+
+```
+FUN_8c0fb3c0(aiobj[0x2c], aiobj[0x17c], ...)      ; Untermasche
+if (aiobj[0xd4] != 0) switch (aiobj[0x28]) {
+      0 -> FUN_8c067c94(aiobj)      2 -> FUN_8c06df60(aiobj)
+      1 -> FUN_8c06b388(aiobj)      5 -> FUN_8c060018(aiobj)
+}
+```
+
+`aiobj+0xd4` ist das Tor der Überlagerungsanimation aus Journalzeile 228 (`FUN_8c0fab18` löscht es
+beim Umbruch). Diese vier Funktionen sind also die **per-Klasse-Rückrufe der
+Animationsereignisse** — das Gegenstück zu den bereits bekannten `FUN_8c06877c`/`FUN_8c06bb00`,
+die den Zähler `+0xdc` gegen feste Bildnummern vergleichen. Alle vier nehmen genau ein Argument
+(`r4 = aiobj`); Ghidras dreistellige Signatur ist die übliche Float-Bank-Zählung, und die
+benutzten Versätze (`+0x2c`, `+0xd0`, `+0x1c8`, `+0x228`, `+0x22c`) liegen alle unter `0x344`,
+passen also zum KI-Objekt und nicht zum `0x4d3c`-Gegnersatz.
+
+Der Schwanz indiziert ausserdem die Gegnertabelle über `aiobj[0x24] * 0x4d3c + *0x8c14b0bc`
+(`0x8c0fd11a`) — das bestätigt aus der Gegenrichtung, dass `aiobj+0x24` der **Rosterindex** ist,
+den der Spawner in (232) mit `aiobj[0x24] = DAT_8c14b0cc - 1` setzt.
+
+### 4. KORREKTUR zu (231): zwei Verbraucher gehören nicht dazu
+
+(231) listete als Leser von `gegner+0xec` unter anderem `0x8c06b3fa` und `0x8c06dfce`. **Falsch.**
+Dort steht:
+
+```
+0x8c06b3f6   r4 = r13[0x98]        ; r13 kommt aus einem indizierten Zeigerfeld
+0x8c06b3fa   r4 = r4[0xec]
+0x8c06b3fe   jsr FUN_8c1146e6
+```
+
+Ein anderes Basisregister, eine andere Kette, ein anderer Satz. Die echten Leser von
+`gegner+0xe8`/`+0xec` sind **fünf**, alle mit dem Gegnersatz als Basis nachgeprüft:
+`FUN_8c059384` (`0x8c05945a` und `0x8c059936`), `FUN_8c05cf60` (`0x8c05d036`), `FUN_8c05d12c`
+(`0x8c05d136`) und `FUN_8c065324` (`0x8c06532c`). Die letzten beiden sind hart belegt, weil sie
+neben `+0xe8`/`+0xec` Versätze jenseits von `0x344` anfassen (`+0x4ca4`, `+0x4c40`) — die kann nur
+der Gegnersatz haben.
+
+### Offen
+
+* Was Zustand 1 und Zustand 2 des Angriffszyklus im Einzelnen sind.
+* Was die Klassen 3, 4 und 6 stattdessen tun — weiter offen aus (232).
+* Warum `RENDER SEARCHPOINTS` die Gegnerlogik abschaltet — weiter offen aus (231).
+* Weiter offen aus (228): welche Waffen die Typen 3 und 10 sind.
+* Weiter offen aus (221)/(220): die Regelung in `FUN_8c0e4584`.
+
+> **Zwei Strukturen mit demselben Feldversatz sind nicht dieselbe Struktur.** Beide Fehler dieser
+> Runde sind derselbe Fehler in zwei Kleidern. Bei `+0xec` habe ich einen Versatz gezählt statt das
+> **Basisregister** zu lesen — genau die Lektion, die im Journal seit (228) unter „das
+> Basisregister ansehen, nicht nur den Versatz" steht und die ich trotzdem wieder gemacht habe.
+> Beim `jmp`-Ziel habe ich eine Sprungtabelle *gelesen*, aber nie geprüft, **wohin die Fälle
+> zurückkommen** — ein `bra` zwei Zeilen vor dem vermeintlichen dritten Fall hätte gereicht.
+> Praktische Regel für beides: **wer einen Block als eigenständig einträgt, prüft zuerst seinen
+> Ausgang und sein Basisregister**, nicht seinen Eingang.

@@ -20906,3 +20906,118 @@ Ersatzname. Als solche notiert.
 > 2 gehört den Feinden". Beides sind Befunde, und beide waren bis (235) unsichtbar, weil das
 > vorhandene Werkzeug nur nach Zeichenketten suchte. **Wenn ein Profiler nur eine Argumentsorte
 > auflöst, ist die andere Sorte kein Rauschen, sondern ein blinder Fleck.**
+
+---
+
+## (237) Die „Fussgängermenge" ist der **Straßenverkehr** — und der seltene Typ 8 ist ein Monstertruck
+
+Fortsetzung von (236) mit dem neuen Zahlenprofiler. Zuerst eine Korrektur an (236) selbst.
+
+### 1. KORREKTUR an (236): drei der gemeldeten Tupel waren Bruchstücke
+
+Der Profiler läuft von der `CALL_API`-Anweisung rückwärts über die unmittelbar davorstehenden
+reinen Pushes. (236) behandelte einen Lauf, der an einer **anderen `CALL_API`** endet, als
+vollständig. Das ist falsch: die Argumente davor können die **Rückgabewerte jenes Aufrufs** sein.
+
+Das Werkzeug markiert das jetzt (`<-call`), und die Gegenprobe gegen die im Port dokumentierten
+Pop-Zahlen zeigt sofort drei Fehlmeldungen aus (236):
+
+| API | Pops laut Port | Literallauf | |
+|---|---|---|---|
+| `[420]` `set_radar_colors` | 5 | 5 | vollständig — **(236) hält** |
+| `[421]` | 5 | 5 | vollständig — **(236) hält** |
+| `[506]` `start_camera_shake` | 5 | 5 | vollständig — **(236) hält** |
+| `[54]` `init_object_lod_chain` | 3 | **2** | **Bruchstück** |
+| `[55]` `add_object_lod_level` | 4 | **1** | **Bruchstück** |
+| `[152]` `init_object_ground_shadow_quad` | 5 | **4** | **Bruchstück** |
+
+(236) schrieb „jede LOD-Kette im Spiel ist `(2, 50)` + `(150)`". Richtig bleibt: **diese zwei bzw.
+dieser eine Operand** sind an allen 140 Stellen gleich. Falsch war, das als ganzen Aufruf
+auszugeben — `API[55]` nimmt in Wahrheit vier Operanden, und die fehlenden drei sind zwei
+Modellnamen und ein Objekttyp-Handle.
+
+### 2. `API[105]` ist ein **Auswähler**, kein Getter
+
+Genau dieses Handle liefert `API[105]`. Aus `S14_FA.ASB`, Befehl 24–52, das vollständige Idiom:
+
+```
+PUSH_INT 8 ; "Cars\" ; "Bigfoot"        ; CALL_API 104   ; Typ 8 = dieses Modell
+PUSH_INT 8 ; CALL_API 105               -> h
+PUSH_INT 2 ; PUSH_FLT 50  ; CALL_API 54     ; API[54](h, 2, 50)
+"Cars\" ; "Bigfoot_low" ; PUSH_INT 8 ; CALL_API 105 -> h
+PUSH_FLT 150 ; CALL_API 55                  ; API[55]("Cars\","Bigfoot_low", h, 150)
+PUSH_INT 8 ; CALL_API 105               -> h
+PUSH_FLT 0,5,-20,100 ; CALL_API 152         ; API[152](h, 0,5,-20,100)
+PUSH_INT 8 ; CALL_API 105 ; CALL_API 51     ; API[51](h)
+PUSH_INT 8 ; PUSH_INT 1 ; PUSH_FLT 0.1 ; CALL_API 106
+```
+
+`API[105]` popt eins und pusht eins — es holt das **Handle des Objekttyps** zu einem Index, und
+jeder folgende Einstellaufruf verbraucht es. Der Name `get_pedestrian_type_field_0` war zweimal
+danebengegriffen (davor hiess er `get_obj_flag`); mit 480 Aufrufstellen ist es einer der meist-
+benutzten APIs überhaupt und nichts Fussgängerspezifisches. Umbenannt in
+**`get_object_type_handle(type_idx)`**.
+
+### 3. Es sind Autos
+
+`API[104]` löst **alle 192** seiner Korpusargumente unter dem Präfix `Cars\` auf. Vollständige
+Zuordnung Typindex → Modell, aus 15 Skripten:
+
+| Typ | Modell | | Typ | Modell |
+|---|---|---|---|---|
+| 1 | `DodgeVan` | | 9 | `DodgePickup` |
+| 2, 3, 4, 5 | `Honda` | | 11 | `Volvo` |
+| 6 | `Cadillac` | | 12 | `Audi` |
+| 7 | `ChevyPickup` | | 13 | `Chevrolet` |
+| **8** | **`Bigfoot`** | | 16 | `MitsubishiJeep` |
+
+17 Plätze, 13 belegt, 10 gewichtet (3, 4 und 5 bekommen kein Gewicht — dreimal `Honda`, dreifach
+registriert, aber nie in die Mischung genommen). Der ganze Block „Fussgängermenge"/`crowd_system`
+(`API[98]`–`[107]`) ist damit das **Hintergrundverkehrssystem**.
+
+### 4. Der Monstertruck fährt zehnmal seltener
+
+`API[106]`: 140 Stellen, **null** mit gerechnetem Operanden, immer genau drei Literale. `push2` ist
+immer `1`. `push3` ist `1.0f` an 126 Stellen und `0.1f` an 14 — **und zwar Index 8 in allen
+vierzehn Skripten**:
+
+```
+S14_FA  S21_FA  S26_FA  S27_HQ_1  S31_FA  S36_BA  S36_FA
+S47_BA  S47_FA  S48_HQ_1  S52_BA  S52_FA  S83_BA  S83_FA
+```
+
+Typ 8 ist `Cars\Bigfoot`. Im Straßenverkehr von Anchor City fährt also **ein Monstertruck mit einem
+Zehntel der Häufigkeit gewöhnlicher Autos** — überall gleich eingestellt, in jedem einzelnen Level
+mit Verkehr.
+
+### 5. Das fünfzehnte Skript ist die Nachtschicht
+
+15 Skripte rufen `API[104]`, aber nur 14 rufen `API[106]`. Das fünfzehnte ist **`SXX_FA_NIGHT`**,
+und es registriert dieselben Typindizes mit den Modellen `DodgeVan_Night`, `Honda_Night`,
+`Cadillac_Night`, `ChevyPickup_Night`, `Bigfoot_Night`, `DodgePickup_Night`, `Volvo_Night`,
+`Audi_Night`, `Chevrolet_Night`, `MitsubishiJeep_Night` — ein zweiter Modellsatz mit
+Nachtbeleuchtung, und keine eigenen Gewichte.
+
+### Geändert
+
+* `tools/api_num_args.py`: `<-call`/`<-expr`-Markierung samt Legende. Ein Lauf, der an einer
+  anderen `CALL_API` endet, ist ausdrücklich als möglicherweise unvollständig gekennzeichnet —
+  **die Arity muss aus dem ROM kommen, der Korpus kann sie nicht liefern.**
+* `src/asb_api.c`: `api_105` → `get_object_type_handle`, `api_106` → `set_traffic_type_weight`,
+  beide mit der Belegkette. Stapelformen unverändert, Bau geprüft.
+
+### Offen
+
+* Ob `API[103]`/`[107]` und der `crowd_system`-Dreier `[100]`–`[102]` ebenfalls umzubenennen sind —
+  ihre Argumente sind alle gerechnet, der Korpus schweigt.
+* Warum die Typen 3, 4, 5 dreimal `Honda` registrieren, aber nie gewichtet werden.
+* Weiter offen aus (236)/(235)/(233)/(232)/(231): `API[166]`s vier Floats, `API[419]`s zwei
+  Betriebsarten, `FUN_8c0e4584`, Angriffszyklus 1/2, Klassen 3/4/6, `RENDER SEARCHPOINTS`.
+
+> **Ein Korpuswerkzeug kann sagen, WAS übergeben wird, aber nie WIE VIELE Argumente es gibt.**
+> Die Arity steht im Handler, nicht im Skript — und wer beides verwechselt, meldet ein Bruchstück
+> als ganzen Aufruf. (236) hat genau das dreimal getan, weil die Abbruchbedingung „vorherige
+> Anweisung ist eine `CALL_API`" harmlos aussah. Sie ist es nicht: in einer Skriptsprache, in der
+> jede Anweisung ein Aufruf ist, ist das der **Normalfall**, und Rückgabewerte liegen dann genau
+> dort, wo die Rückwärtssuche aufhört. Praktische Regel: **jedes aus einem Korpus gewonnene
+> Argumenttupel gegen die Pop-Zahl des Handlers halten, bevor man es als vollständig ausgibt.**

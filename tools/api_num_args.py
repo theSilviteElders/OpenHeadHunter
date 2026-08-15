@@ -94,14 +94,29 @@ def collect():
                 run.append(instrs[j])
                 j -= 1
             run.reverse()                      # back into push order
-            broke = j >= 0 and instrs[j][0] != OP_CALL_API
             vals = [fmt(k, v, strs) for k, v in run]
             for n, v in enumerate(vals):
                 per_pos[arg][n][v] += 1
-            if broke:
+            # What bounded the run? Three very different situations:
+            #   'expr'  an arithmetic/STORE/DEREF sequence -> the earlier
+            #           operands are computed, the tuple is a fragment.
+            #   'call'  another CALL_API -> the earlier operands are THAT
+            #           call's return values. Also a fragment, and it used
+            #           to be reported as if complete (fixed 2026-08-15,
+            #           todo.md (237)): API[206] looked like it took two
+            #           arguments at 64 % of its sites, when in truth a
+            #           preceding get_object_position pushed the vec3.
+            #   'start' nothing before it in the script -> genuinely whole.
+            if j < 0:
+                bound = 'start'
+            elif instrs[j][0] == OP_CALL_API:
+                bound = 'call'
+            else:
+                bound = 'expr'
+            if bound == 'expr':
                 computed[arg] += 1
             else:
-                tuples[arg][tuple(vals)] += 1
+                tuples[arg][(bound,) + tuple(vals)] += 1
     return sites, tuples, per_pos, computed
 
 
@@ -117,7 +132,15 @@ def main():
 
     sites, tuples, per_pos, computed = collect()
     print('# numeric/literal CALL_API arguments, in script push order '
-          '(pushN is the handler\'s FIRST pop)\n')
+          '(pushN is the handler\'s FIRST pop)')
+    print('#   <-call  the run stopped at another CALL_API: any FURTHER '
+          'operands are that call\'s')
+    print('#           return values, so the tuple may be a fragment. '
+          'Compare its length against')
+    print('#           the handler\'s real pop count -- the corpus alone '
+          'cannot tell you the arity.')
+    print('#   <-expr  counted separately as "computed", never shown as a '
+          'tuple.\n')
     for api in sorted(sites):
         if want is not None and api not in want:
             continue
@@ -129,8 +152,12 @@ def main():
               f'  ({computed[api]} with a computed operand)')
         for tup, c in tuples[api].most_common(n_tup):
             share = 100.0 * c / max(1, sum(tuples[api].values()))
-            body = ', '.join(tup) if tup else '(no operands)'
-            print(f'    {c:5}x {share:5.1f}%  ({body})')
+            bound, vals = tup[0], tup[1:]
+            body = ', '.join(vals) if vals else '(no operands)'
+            # '<-call' means the operands BEFORE these came from the
+            # preceding CALL_API's return values: the tuple is a fragment.
+            mark = '' if bound == 'start' else '   <-' + bound
+            print(f'    {c:5}x {share:5.1f}%  ({body}){mark}')
         rest = len(tuples[api]) - n_tup
         if rest > 0:
             print(f'          ... {rest} weitere Muster')

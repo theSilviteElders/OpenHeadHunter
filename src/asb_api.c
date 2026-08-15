@@ -4133,8 +4133,21 @@ static void api_104(asb_script_t *s)   /* [104] FUN_8c0230e4  register_named_res
     asb_pop_int(s);
 }
 
-static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_pedestrian_type_field_0(type_idx) -- was mislabeled "get_obj_flag" */
+static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_object_type_handle(type_idx) -> handle -- was "get_pedestrian_type_field_0", before that "get_obj_flag" */
 {
+    /* RENAMED 2026-08-15 (todo.md (237)): the corpus shows it is a
+     * SELECTOR, not a pedestrian-specific getter. The traffic setup
+     * idiom calls it once before each configuration call and the
+     * returned handle is that call's missing operand:
+     *
+     *   h = API[105](8);            API[54](h, 2, 50f)
+     *   h = API[105](8);            API[55]("Cars\","Bigfoot_low", h, 150f)
+     *   h = API[105](8);            API[152](h, 0f, 5f, -20f, 100f)
+     *   h = API[105](8);            API[51](h)
+     *
+     * That also explains why a naive operand walk-back reports API[54]
+     * as "(2, 50f)" and API[55] as "(150f)": the handle push sits on
+     * the far side of the intervening CALL_API. */
     /* 2026-07-24, corpus-usage ranking (480 real call sites -- the 3rd
      * highest of all 619 APIs): NOT a generic per-object flag getter.
      * FUN_8c02316c pops 1 int (index) and reads/pushes the u32 field at
@@ -4161,8 +4174,24 @@ static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_pedestrian_typ
     asb_push_int(s, 0);
 }
 
-static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0  set_pedestrian_type_weight (tentative) */
+static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0  set_traffic_type_weight(type_idx, 1, weight) */
 {
+    /* CONFIRMED FROM THE CORPUS 2026-08-15 (todo.md (237),
+     * tools/api_num_args.py): 140 call sites, ZERO with a computed
+     * operand, always exactly three literals. push1 takes ten distinct
+     * values -- 1, 2, 6, 7, 8, 9, 11, 12, 13, 16 -- each exactly 14
+     * times, i.e. the same fourteen scripts each register the same ten
+     * type slots out of a 17-slot space. push2 is always 1. push3 is
+     * 1.0f at 126 sites and 0.1f at 14 -- and the 0.1f is index 8 in
+     * ALL FOURTEEN scripts.
+     *
+     * And the "pedestrians" are CARS: API[104] resolves every one of
+     * its 192 corpus arguments under the prefix "Cars\" --
+     * DodgeVan(1), Honda(2,3,4,5), Cadillac(6), ChevyPickup(7),
+     * Bigfoot(8), DodgePickup(9), Volvo(11), Audi(12), Chevrolet(13),
+     * MitsubishiJeep(16). So this is the background TRAFFIC mix, and
+     * the one type the game makes ten times rarer everywhere is the
+     * Bigfoot monster truck. */
     /* DC: pops (float, int, int), forwards to FUN_8c03a28a -- now
      * traced (was "untraced" in an earlier pass). It writes into the
      * SAME `0x34`-byte-stride pedestrian-type table `API[104]`/

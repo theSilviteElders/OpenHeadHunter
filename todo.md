@@ -21891,3 +21891,72 @@ Funktion, die im Erzeugerpfad überhaupt nicht vorkommt.
 > hatte alle Zahlen beisammen — Skalar, Grad, Zweistufenschaltung — und trotzdem war „Drehrate" nur
 > geraten. Was fehlte, war nicht Evidenz *über* die Zahlen, sondern Evidenz von der **anderen Seite
 > des Feldes**: wer sie liest. Der Unterschied kostete einen Scan über zwei Offsets.
+
+## (247) Nicht jedes Feld des Typsatzes kommt aus der `.PPF` — zwei stammen aus einem Skriptargument
+
+Angesetzt an (246)s offener Frage nach dem Siebenfach-Verteiler. Der steckt in einer großen
+Aufbaufunktion (`0x8c0571d8`–`0x8c057fe6`); ein Scan **dieser einen Funktion** auf alle
+Typsatz-Zugriffe ist aussagekräftiger als ein bildweiter Scan über ein Idiom.
+
+Sie liest genau **sechs** Offsets: `+0x00`, `+0x18` (Tag 2), `+0x38`/`+0x3c` (Tag 16) — und
+`+0x22`/`+0x23`, **die in keiner Tag-Tabelle stehen**.
+
+### Woher sie kommen
+
+Nicht aus der Datei. `FUN_8c06bf28`, der Satzallokator hinter `API[172]`/`create_enemy_profile`:
+
+```
+record+0x24 = <arg>
+if (<arg2> == 5) { record+0x22 = 1; record+0x58 = 1; }
+else             { record+0x22 = <arg2>; }
+record+0x23 = (uint8)(record+0x22 + 255)     ; also record+0x22 - 1
+```
+
+Der `+255` auf ein Byte ist ein `-1` — hübsches Idiom, das man beim Überfliegen für einen
+Sonderwert hält.
+
+### Der Korpus bindet das Argument fest
+
+120 `API[172]`-Stellen, 4. Push-Position: `1` (70×), `3` (19×), `2` (14×), **`5` (13×)**, `0` (4×).
+**`5` ist genau der Wert, den der Allokator sonderbehandelt** — das ist die Verknüpfung zwischen
+Argumentposition und `+0x22`, ohne Raten. Die vier `0`-Fälle sind ausschließlich `Adam1`, `Adam3`,
+`Gladiator`, `Ramirez`.
+
+### Eine Strukturaussage nebenbei
+
+**Derselbe Profilname kommt mit verschiedenen Werten vor** (z.B. `ACN_Patrol` mit 1, 3 und 5). Ein
+Typsatz ist also **nicht** einer je `.ppf`-Datei, sondern einer je *(Datei, Enum)*-Paar. Das ändert,
+wie man die 100 Profildateien auf die Typsatztabelle abbildet.
+
+### Wohin sie gehen
+
+Jeder der sieben Verteilerfälle reicht sie weiter:
+
+```
+FUN_8c0fb3e8(aiobj, +0x22)  ->  aiobj+0x160 = v ;  aiobj+0x1b0 = 1
+FUN_8c0fb408(aiobj, +0x23)  ->  aiobj+0x228 = v
+FUN_8c065d74(aiobj)
+FUN_8c0fb41e(aiobj, Tag16a, Tag16b)          ; aus (245)/(246)
+```
+
+Beide Ziele sind **Tabellenindizes**: an allen ~20 Lesestellen folgt unmittelbar ein `mul.l` mit
+einer Schrittweite oder ein `shll2`/`shll`-Paar.
+
+### Was ich nicht sage
+
+Was das Enum auswählt. Fünf Werte, zwei Indextabellen, Bosse auf `0` — das ist eine Gestalt. Nach
+(245)/(246) weiß ich, was daraus folgt: **erst der Verbraucher benennt es**, und den habe ich hier
+nicht gelesen.
+
+### Offen
+
+* Was `aiobj+0x160` und `aiobj+0x228` indizieren (die Multiplikanden verraten die Schrittweiten).
+* `record+0x24` und `record+0x58` — dieselbe Herkunft, nicht verfolgt.
+* Weiter offen: `aiobj+0x318`, Tag 18s Verbraucher, PPF-Tags 3/4/9, `gegner+0x4bb4`, die
+  `1.0f`-Klemme, Erzeuger von `0x10`/`0x80`, `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`.
+
+> **Ein Format-Journal verführt zu der Annahme, der Laufzeitsatz sei das Dateiformat.** Die
+> `.PPF`-Tabelle in `AGENTS.md` ist vollständig — für die Tags. Sie sagt nichts darüber, welche
+> Felder des `0x8644`-Satzes **gar nicht** von einem Tag beschrieben werden, und genau die habe ich
+> hier gefunden. Der billige Test dafür ist, den *Verbraucher* nach Offsets zu scannen statt die
+> Grammatik nach Tags — die Differenz ist der blinde Fleck.

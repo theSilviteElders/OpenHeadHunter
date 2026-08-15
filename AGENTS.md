@@ -765,6 +765,30 @@ This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`,
 | `20` | `record+0x50` | bool | **not a value tag — just sets the field to `1` if present at all**, no token consumed. Resolves an item flagged unconfirmed in this session's original HP/damage investigation (`FUN_8c024a3c`'s `+0x50`) — it's a plain boolean flag, not a numeric stat |
 | `21` | `record+0x54` | bool | same no-value-consumed boolean-flag shape as `20`; also resolves that investigation's `+0x54` |
 
+**Not every field of the TYPE record comes from the `.ppf` file** (2026-08-15, `todo.md` (247)).
+Scanning the big enemy-setup function (`0x8c0571d8`–`0x8c057fe6`, which contains the seven-case
+dispatcher) for type-record accesses turns up exactly six offsets: `+0x00`, `+0x18` (tag `2`),
+`+0x38`/`+0x3c` (tag `16`) — and **`+0x22`/`+0x23`, which no tag writes**. Those two are set by
+`FUN_8c06bf28`, the record allocator behind **`API[172]`/`create_enemy_profile`**, from one of that
+call's *script* arguments:
+
+```
+record+0x24 = <arg>
+if (<arg2> == 5) { record+0x22 = 1; record+0x58 = 1; }
+else             { record+0x22 = <arg2>; }
+record+0x23 = (uint8)(record+0x22 + 255)      /* i.e. record+0x22 - 1 */
+```
+
+Corpus over 120 `API[172]` sites, 4th pushed value: `1` (70×), `3` (19×), `2` (14×), `5` (13×),
+`0` (4×) — and `5` is exactly the value the allocator special-cases, which is what ties this
+argument position to `+0x22`. The `0` cases are only `Adam1`, `Adam3`, `Gladiator`, `Ramirez`.
+
+**The same profile name appears with different values**, so a type record is not one per `.ppf`
+file — it is one per *(file, enum)* pair. Each of the seven dispatcher cases forwards them on:
+`FUN_8c0fb3e8(aiobj, +0x22)` sets `aiobj+0x160` (and `aiobj+0x1b0 = 1`), `FUN_8c0fb408(aiobj, +0x23)`
+sets `aiobj+0x228`. Both are consumed as **table indices** — every one of their ~20 read sites
+immediately multiplies or shifts them by a stride. What the enum selects is **not** established.
+
 Seven **byte-identical** tail blocks between `0x8c057740` and `0x8c057d90` (stride `0x10c`) all end
 with the same `FUN_8c0fb41e(aiobj, tag16a, tag16b)` call — the shared ending of a seven-case
 dispatcher, not seven different uses.

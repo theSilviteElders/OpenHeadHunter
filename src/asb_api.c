@@ -6736,12 +6736,42 @@ static void api_202(asb_script_t *s)   /* [202] set_enemy_ai_override_flag (tent
     asb_pop_int(s);
 }
 
-static void api_203(asb_script_t *s)   /* [203] FUN_8c0249c0  move_to_target */
+static void api_203(asb_script_t *s)   /* [203] FUN_8c0249c0  damage_enemy(enemy, amount, _, _) */
 {
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* RELABELED 2026-08-15, todo.md (244). The old name `move_to_target`
+     * carried no comment and no evidence -- it was a guess, and it was wrong.
+     *
+     * Ground truth, FUN_8c0249c0 read end to end: it pops four values (int,
+     * int, float, int), DISCARDS the first two entirely, and calls
+     * FUN_8c05b1f4(enemy = 4th pop, damage = 3rd pop). In script push order
+     * that is (enemy, amount, ignored, ignored).
+     *
+     * FUN_8c05b1f4(enemy, float amount) is the engine's enemy-damage
+     * primitive -- the writer that had been missing since (242):
+     *
+     *     if (*(int*)0x8c14ada8)   return;    // global damage-disable gate
+     *     if (enemy+0x4d18)        return;    // per-enemy invulnerability
+     *     ... branch on aiobj+0x28 (the behaviour class -- bosses differ) ...
+     *     enemy+0x10 -= amount;               // 0x8c05b244..0x8c05b252
+     *     if (!(enemy+0x10 > 0.0f)) {
+     *         ... under two conditions clamp to 1.0f instead ...
+     *         else FUN_8c05dd9c(enemy, 0x8);  // raise the Died bit
+     *     }
+     *
+     * enemy+0x10 is the enemy's health, reset from .PPF tag 2 at spawn --
+     * see AGENTS.md's Enemy Profile Format section and todo.md (243).
+     *
+     * Two corpus call sites: SXX_LAB_DOME_BOSS/SCRIPT/ADAM_ARMOR_BODY.ASB and
+     * SXX_LAB_ELEVATOR/SCRIPT/SXX_LAB_ELEVATOR.ASB -- i.e. scripted damage in
+     * the Adam boss fight, the same encounter whose ADAM_ARMOR.ASB raises the
+     * LosingArmor condition bit (todo.md (242)).
+     *
+     * Not implemented: this port has no enemy health field. The pop shape was
+     * already correct, so this is a label + documentation fix only. */
+    asb_pop_int(s);       /* ignored by the DC handler */
+    asb_pop_int(s);       /* ignored by the DC handler */
+    asb_pop_float(s);     /* damage amount */
+    asb_pop_int(s);       /* enemy */
 }
 
 static void api_204(asb_script_t *s)   /* [204] get_enemy_by_name(name_ref) -> enemy_ptr — FUN_8c024a08 -> FUN_8c05ced6 */

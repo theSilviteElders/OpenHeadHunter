@@ -21625,3 +21625,89 @@ den Anfang gelesen.)*
 > *Abzug* gesucht — der schwersten verfügbaren Frage. Die leichteste stand zwei Bildschirmseiten
 > weiter: dieselbe Größe gegen `fldi0` mit `Died` daran. Der **Grenzfall** einer Größe ist fast
 > immer billiger zu finden als ihre Dynamik, und er benennt sie genauso gut.
+
+## (244) Der Abzug lag drei Befehle über der Stelle, die ich in (243) gelesen habe
+
+(243) hat `enemy+0x10` als Gesundheit benannt und drei verschieden geformte Suchen nach dem
+Abzugsschreiber leer laufen lassen. Er stand die ganze Zeit **im selben Bildschirmausschnitt**:
+
+```
+0x8c05b244:  mov.l  @(8,r15),r3          ; r3 = gegner
+0x8c05b246:  mov    #16,r0
+0x8c05b248:  mov    r15,r1
+0x8c05b24a:  add    #4,r1
+0x8c05b24c:  fmov   @r1,fr3              ; fr3 = Schadensmenge
+0x8c05b24e:  fmov   @(r0,r3),fr2         ; fr2 = gegner+0x10
+0x8c05b250:  fsub   fr3,fr2
+0x8c05b252:  fmov   fr2,@(r0,r3)         ; gegner+0x10 -= Schaden
+0x8c05b256:  fldi0  fr3                  ; <- ab hier die Todespruefung aus (243)
+```
+
+**Warum die Suche ihn nicht fand**: mein Scan verlangte, dass auf `mov #16,r0` *unmittelbar* das
+`fmov @(r0,rX)` folgt (`L[i+1]`). Hier liegen drei Befehle dazwischen, weil der Compiler in der
+Lücke die Schadensmenge lädt. Ein Fenster von einem Befehl — der dritte Werkzeugfehler dieser
+Sitzung mit derselben Signatur: **eine zu enge Musterannahme meldet ein sauberes Nullergebnis.**
+
+### Die Funktion
+
+`FUN_8c05b1f4(gegner, fr4 = schaden)` — Signatur bestätigt (`int=r4 flt=fr4`):
+
+```
+if (*(int*)0x8c14ada8)  return;      // globale Schadenssperre
+if (gegner+0x4d18)      return;      // Unverwundbarkeitsflagge je Gegner
+... Verzweigung ueber aiobj+0x28, die VERHALTENSKLASSE -- Bosse anders ...
+gegner+0x10 -= schaden;
+if (!(gegner+0x10 > 0.0f)) {
+    ... unter zwei weiteren Bedingungen stattdessen auf 1.0f setzen ...
+    else FUN_8c05dd9c(gegner, 0x8);  // Died
+}
+```
+
+Die `1.0f`-Klemme (`0x8c05b280`) ist bemerkenswert: ein Gegner kann den tödlichen Treffer
+**überleben und mit genau 1 stehenbleiben**, wenn `gegner+0x15c != 0` und `aiobj+0x11c == 8`.
+Handlungsschutz, kein Rundungsfehler.
+
+### `API[203]` hieß `move_to_target` — das war geraten und falsch
+
+Der Handler `FUN_8c0249c0`, ganz gelesen: popt vier Werte (int, int, float, int), **verwirft die
+ersten beiden vollständig** und ruft `FUN_8c05b1f4(gegner = 4. Pop, schaden = 3. Pop)`. In
+Push-Reihenfolge also `(gegner, menge, ignoriert, ignoriert)`.
+
+Das Etikett trug **keinen Kommentar und keinen Beleg** — dieselbe Sorte wie in (196) gesammelt. Neu:
+`damage_enemy(enemy, amount, _, _)`. Die Pop-Gestalt war schon richtig, also reine Umbenennung;
+Bau und 30-Sekunden-Lauf headless sauber, keine Stapelunterläufe, `headhunter.cfg` gesichert und
+zurückgespielt.
+
+Zwei Korpusbenutzer: `SXX_LAB_DOME_BOSS/SCRIPT/ADAM_ARMOR_BODY.ASB` und
+`SXX_LAB_ELEVATOR/SCRIPT/SXX_LAB_ELEVATOR.ASB`. Das erste ist dieselbe Bossbegegnung, deren
+`ADAM_ARMOR.ASB` in (242) das Bit `LosingArmor` gesetzt hat — Rüstung abschlagen und Schaden zufügen
+laufen dort beide über Skripte.
+
+Der zweite, motorseitige Aufrufer (`0x8c05b500`) addiert vorher `80.0f` auf `gegner+0x4bb4` — ein
+Zähler, dessen Bedeutung offen bleibt.
+
+### Damit ist die Gesundheitskette geschlossen
+
+| Stück | Wo | Runde |
+|---|---|---|
+| Maximum aus `.PPF`-Tag 2 | `0x8c056e2c`, `0x8c0574a0` | (243) |
+| zwei Bruchteilsstufen 0,5×/0,25× → `Stage2`/`FeelingPoor`/`FeelingBad` | `0x8c0599d4`, `0x8c0599e0` | (242) |
+| **Abzug** | `0x8c05b250` | **(244)** |
+| Tod bei `<= 0` → Bit `0x8` `Died` | `0x8c059818`, `0x8c05b7cc` | (243) |
+| Skriptzugang | `API[203]` | **(244)** |
+
+### Offen
+
+* `gegner+0x4bb4` (der `+80.0f`-Zähler) und die beiden Bedingungen der `1.0f`-Klemme
+  (`gegner+0x15c`, `aiobj+0x11c == 8`).
+* Was der Bosszweig über `aiobj+0x28` anders macht — das ist vermutlich, wo PPF-Tags 16/17/18
+  hängen.
+* Weiter offen: PPF-Tags 3/4/9, Erzeuger von `0x10`/`0x80`, `FUN_8c117704`, `API[166]`, `API[419]`,
+  `FUN_8c0e4584`, Angriffszyklus 1/2, Klassen 3/4/6, `RENDER SEARCHPOINTS`.
+
+> **Ein Nullergebnis aus einem Musterscan ist eine Aussage über das Muster, nicht über den Code.**
+> Dreimal in dieser Sitzung: `--find-calls` schwieg über `mov.w`; `api_string_args.py` verschwieg 168
+> APIs; und jetzt fand ein Ein-Befehl-Fenster den Abzug nicht, der acht Bytes neben der schon
+> gelesenen Stelle stand. Das Gegenmittel ist billig und ich habe es zu spät angewandt: **wenn ein
+> Scan null liefert, obwohl etwas da sein muss, zuerst das Fenster verdoppeln — nicht die Hypothese
+> aufgeben.**

@@ -832,11 +832,24 @@ This **refines rather than contradicts** the documented "enemies take no numeric
 which only dispatches script event `0x1d`) and it remains correct *about that path*. The enemy
 struct does have a numeric health field; the blast path simply does not touch it.
 
-> **Still not found: the writer that decrements `enemy+0x10`.** Three differently-shaped scans came
-> up empty in the enemy code range — read-modify-write on `+0x10`, any `fsub` followed by a store to
-> `+0x10`, and an `add #16,rN` pointer handed to a helper. It is presumably reached through a helper
-> taking a pointer, which none of those shapes can see. The naming does not depend on it: reset to
-> the profile maximum, two fractional tiers, and death at zero identify the field on their own.
+**The decrementer, found one round later** (`todo.md` (244)): **`FUN_8c05b1f4(enemy, float amount)`**,
+three instructions above the death test that named the field.
+
+```
+if (*(int*)0x8c14ada8)  return;        /* global damage-disable gate      */
+if (enemy+0x4d18)       return;        /* per-enemy invulnerability flag  */
+... branch on aiobj+0x28, the behaviour class -- bosses take another path ...
+enemy+0x10 -= amount;                  /* 0x8c05b244 .. 0x8c05b252        */
+if (!(enemy+0x10 > 0.0f)) {
+    ... under two further conditions set it to 1.0f instead of dying ...
+    else FUN_8c05dd9c(enemy, 0x8);     /* raise Died                      */
+}
+```
+
+Two callers: the engine's own hit path at `0x8c05b500` (which also adds `80.0f` to `enemy+0x4bb4`
+first), and **`API[203]`**, whose port label `move_to_target` was a guess and is now
+`damage_enemy(enemy, amount, _, _)` — the handler pops four values and discards the first two. Its
+only two corpus users are `ADAM_ARMOR_BODY.ASB` and `SXX_LAB_ELEVATOR.ASB`.
 
 
 

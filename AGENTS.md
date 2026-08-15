@@ -759,11 +759,19 @@ This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`,
 | `13` | `record+0x2e` | u16 | **distance band raising condition bit `0x100` = `Charge`** (`FUN_8c059384` @`0x8c059a80`: `if (tag13 > enemy+0xd0) FUN_8c05dd9c(enemy, 0x100)`, where `enemy+0xd0` is the confirmed 3D line-of-sight distance to the hero). Standard `200`; Gladiator `300`, Adam1 `500` |
 | `14` | `record+0x30` | u16 | **distance band raising condition bit `0x200` = `Attack`** — the immediately following, identical test at `0x8c059aa2`. Standard `300`; Gladiator `110`, Adam1 `200`. Only `Gladiator` and `Adam1` actually have `5`-blocks testing `0x100`/`0x200`; every other profile sets the fields (template copying) but never reads the resulting bits |
 | `15` | `record+0x2c` | u16 | **the "notice the hero" range, raising bit `0x80000` = `Noticed_Hero`** (`0x8c0595d0`, same `enemy+0xd0` comparison). Gated further: while the world alarm is `0` the hero must also be within **±250** height (`0x8c059688`), and in all cases within a **±20°** facing cone (`0x8c059690` = `0.349066` rad) before `FUN_8c05dd9c(enemy, 0x80000)` fires. Standard `2200` |
-| `16` | `record+0x38`, `record+0x3c` | float, float | 2 comma-separated floats per tag (tokenizer skip-reads the delimiter) — a range/pair, e.g. min/max |
-| `17` | `record+0x40`, `record+0x44` | float, float | same 2-float-pair shape as `16` |
-| `18` | `record+0x48`, `record+0x4c` | float, float | same 2-float-pair shape as `16` |
+| `16` | `record+0x38`, `record+0x3c` | float, **float in DEGREES** | **(scalar, angle) pair, boss-only** (2026-08-15, `todo.md` (245)). Both components go to `FUN_8c0fb41e(aiobj, a, b)`, which stores `aiobj+0x84 = a·G` and `aiobj+0x80 = b·G·0.0174533` — that constant is **π/180**, so the second component is authored in degrees and stored in radians. `G` is the global at `0x8c147b44`, computed as `30.0 / (rate/2)` (`0x8c016ed2`): a **frame-rate normalisation against 30 fps** — `1.2` on the 50 Hz path read, `1.0` as the image's static value. Corpus value in all six boss profiles: `0.3, 13` |
+| `17` | `record+0x40`, `record+0x44` | float, float (degrees) | **the same pair, second preset** — `FUN_8c01dae6(enemy, v, w)` stores `v` to `aiobj+0x314` and then feeds `FUN_8c0fb41e` either tag `17` (when `v > 1.5f`) or tag `16` (otherwise). Corpus: `0.6, 26` — exactly double tag `16` in *both* components |
+| `18` | `record+0x48`, `record+0x4c` | float, float (degrees) | same pair shape; corpus `0.3, 30`. Separate consumer at `0x8c0de35e`, not read this pass |
 | `20` | `record+0x50` | bool | **not a value tag — just sets the field to `1` if present at all**, no token consumed. Resolves an item flagged unconfirmed in this session's original HP/damage investigation (`FUN_8c024a3c`'s `+0x50`) — it's a plain boolean flag, not a numeric stat |
 | `21` | `record+0x54` | bool | same no-value-consumed boolean-flag shape as `20`; also resolves that investigation's `+0x54` |
+
+Seven **byte-identical** tail blocks between `0x8c057740` and `0x8c057d90` (stride `0x10c`) all end
+with the same `FUN_8c0fb41e(aiobj, tag16a, tag16b)` call — the shared ending of a seven-case
+dispatcher, not seven different uses.
+
+What the pair *means* is **not** established: `(scalar, angle-in-degrees)` stored next to each other
+in the AI object, frame-rate normalised, with a near/far-style two-preset switch, reads like a turn
+or aim rate — but that is a shape, not evidence, and it is left unnamed.
 
 **Tags `9`, `16`, `17`, `18` are boss-only** (2026-08-15, `todo.md` (241)). Across all 100 real
 `.PPF` files they appear in exactly six profiles — `Adam1`, `Adam2`, `Adam3`, `Gladiator`,

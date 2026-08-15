@@ -21711,3 +21711,110 @@ Zähler, dessen Bedeutung offen bleibt.
 > gelesenen Stelle stand. Das Gegenmittel ist billig und ich habe es zu spät angewandt: **wenn ein
 > Scan null liefert, obwohl etwas da sein muss, zuerst das Fenster verdoppeln — nicht die Hypothese
 > aufgeben.**
+
+## (245) Ein Poolwort mit `0,0174533` benennt drei PPF-Tags — und eine Beinahe-Fehlzuordnung
+
+Angesetzt an (241)s Beobachtung, dass die Leser von `typerec+0x3c` in **exakt gleichen Abständen**
+(`0x10c`) liegen. Sieben Stück — das ist ein wiederholter Codeblock, kein Zufall.
+
+### 1. Der Block
+
+```
+r3  = typerec (gegner+0x18)
+fr5 = *(float*)(typerec+0x3c)      ; PPF-Tag 16b
+fr4 = *(float*)(typerec+0x38)      ; PPF-Tag 16a
+r4  = gegner+0x20                  ; das KI-Objekt
+FUN_8c0fb41e(aiobj, fr4, fr5)
+```
+
+Die sieben Vorkommen sind **byteweise identisch** — also der gemeinsame Schwanz eines
+Siebenfach-Verteilers, nicht sieben verschiedene Verwendungen.
+
+### 2. Die Einheit steht im Literalpool
+
+`FUN_8c0fb41e(aiobj, a, b)`, ganz gelesen (25 Befehle):
+
+```
+aiobj+0x84 = a * G
+aiobj+0x80 = b * G * 0.0174533f
+```
+
+**`0,0174533` ist π/180.** Damit ist die zweite Komponente jedes PPF-Float-Paars ein **Winkel in
+Grad**, im Autorenformat geschrieben und beim Laden in Bogenmaß umgerechnet. Dieselbe Technik wie
+bei den Scheinwerfer-Kosinuswerten in (215)/(221): *die Einheit einer Zahl entscheidet sich im
+Poolwort, nicht im Verbraucher.*
+
+### 3. Und `G` ist eine Bildratennormierung
+
+`G = *(float*)0x8c147b44`, geschrieben an genau einer Stelle (`0x8c016ed2`):
+
+```
+r2 = 50 ; r2 >>= 1        -> 25
+G  = 30.0f / (float)25    -> 1,2
+```
+
+Referenz ist **30 fps** — dieselbe Zahl, die `headhunter.cfg` als „`30` = Dreamcast" führt. Auf dem
+gelesenen 50-Hz-Pfad ergibt das 1,2; der statische Wert im Abbild ist `1.0`, was zu einem 60er-Pfad
+passt. **Die Zahlen im Profil sind also Raten je Bild, gegen 30 fps normiert.** (Die Verzweigung
+über die Bildrate ist nicht vollständig gelesen — nur der 50er-Zweig.)
+
+### 4. Tag 16 und Tag 17 sind **zwei Voreinstellungen derselben Größe**
+
+`FUN_8c01dae6(gegner, v, w)`:
+
+```
+aiobj+0x314 = v
+if (v > 1.5f)  FUN_8c0fb41e(aiobj, typerec+0x40, typerec+0x44)   ; Tag 17
+else           FUN_8c0fb41e(aiobj, typerec+0x38, typerec+0x3c)   ; Tag 16
+```
+
+Korpus, in allen sechs Bossprofilen identisch:
+
+| Tag | Wert |
+|---|---|
+| 16 | `0.3, 13°` |
+| 17 | `0.6, 26°` |
+| 18 | `0.3, 30°` |
+
+**Tag 17 ist in beiden Komponenten exakt das Doppelte von Tag 16.** Zwei Stufen derselben Größe,
+umgeschaltet an einer Schwelle.
+
+### 5. Was ich **nicht** behaupte
+
+Was das Paar *bedeutet*. „Skalar plus Winkel in Grad, nebeneinander im KI-Objekt, bildratennormiert,
+mit einer Zweistufenschaltung" liest sich wie eine Dreh- oder Zielrate — aber das ist eine **Gestalt,
+kein Beleg**. In `AGENTS.md` steht es unbenannt.
+
+### 6. Die Beinahe-Fehlzuordnung
+
+Ich habe `v` (den Schalterwert) rückwärts verfolgt und landete bei
+
+```
+local@8 = FUN_8c01155a(0x8c2e1a64 /* Spielerposition */, local@4)
+```
+
+— und `FUN_8c01155a` ist per `fipr` der **quadrierte 3D-Abstand**. „Der Schalter ist eine Distanz"
+war fertig formuliert. Es stimmt nicht: bei `0x8c01dae6` beginnt eine **eigene Funktion**, deren
+Prolog `fr4` in genau denselben Stapelplatz schreibt. Die 430 Befehle davor gehören einer anderen
+Funktion.
+
+Aufgefallen ist es nur, weil ich den Scan nach Schreibern von `local@8` ein zweites Mal verbreitert
+habe — vom `mov #8,r0`-Muster auf „jedes Register, das `r15+8` hält". Der Prolog benutzt
+`mov r15,r2 ; add #8,r2 ; fmov fr4,@r2` und war für die erste Form unsichtbar.
+
+### Offen
+
+* Was `v` an den vier Aufrufstellen von `FUN_8c01dae6` ist. Die gegnerseitige (`0x8c05a6b2`) nimmt
+  zwei Floats aus einem Satz bei `+0x2c` und `+0x70` — nicht weiterverfolgt.
+* Tag 18s eigener Verbraucher bei `0x8c0de35e`.
+* Der Siebenfach-Verteiler über `0x8c0577xx`–`0x8c057dxx`: was die sieben Fälle *vor* dem
+  gemeinsamen Schwanz unterscheiden.
+* Weiter offen: PPF-Tags 3/4/9, `gegner+0x4bb4`, die `1.0f`-Klemme, Erzeuger von `0x10`/`0x80`,
+  `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`.
+
+> **Zweimal hintereinander hat dieselbe Verbreiterung dasselbe gerettet.** In (244) fand ein
+> Ein-Befehl-Fenster den Schadensabzug nicht, der acht Bytes daneben stand. Hier hätte dieselbe
+> Enge mich eine *falsche Behauptung* veröffentlichen lassen statt nur eine fehlende — und das ist
+> die schlimmere Richtung. Ein zu enger Scan produziert nicht nur Lücken; er produziert auch
+> **Funktionsgrenzen, die es nicht gibt**, weil man Code, den er übersieht, stillschweigend dem
+> Nachbarn zurechnet.

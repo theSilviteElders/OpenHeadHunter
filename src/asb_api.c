@@ -583,6 +583,7 @@ typedef struct {
 static AsbNamedRes g_named_res[ASB_NAMED_RES_MAX];
 static int         g_named_res_count = 0;
 
+
 /* The on-disk path this cache stores is a filesystem path
  * (assets/<ARCHIVE>/OBJECT/<dir>/<name>.AOB) but every loader in this port
  * reads through the mounted archive instead (aob_load -> game_ahf_find_entry),
@@ -613,16 +614,22 @@ static void asb_named_res_ahf_build(const char *dir, const char *name,
 static int asb_named_res_register(const char *path, const char *dir,
                                   const char *name, int slot)
 {
-    /* Case-INsensitive, matching the DC. No name comparison anywhere in this
-     * engine's data path distinguishes case -- established in todo.md (186);
-     * this call site is one (186)'s pass missed, found via (238). The lookup
-     * FUN_8c0a1874 compares both halves of the (directory, name) pair through
-     * FUN_8c0dd3a4 -- the engine's fold-to-lower comparator, 34 call sites
-     * image-wide -- so "FX\Foo" and "fx\Foo" are the same entry there. The
-     * corpus needs that: 76 distinct asset names are written with more than
-     * one capitalisation across the 456 scripts, and API[49]'s own arguments
-     * include both "FX\" and "fx\", both "LEILA\" and "Leila\". With strcmp
-     * this registry silently grew a second entry for the same resource. */
+    /* Lifetime: this table is flushed by asb_named_res_reset(), which
+     * asb_manager_clear() calls -- i.e. once per level script (re)load. It
+     * must NOT be keyed on the mounted archive: the port temporarily mounts
+     * HERO and ENEMIES *inside* a single level's setup and switches back, so
+     * an archive-keyed flush would invalidate handles the level's own scripts
+     * are still holding (a handle is an index into this table plus 1). That
+     * was tried and rejected -- see todo.md (239). */
+
+    /* strcasecmp rather than strcmp: no name comparison in this engine's data
+     * path distinguishes case (todo.md (186), FUN_8c0dd3a4). It changes
+     * nothing today and is not a bug fix -- `path` comes back from
+     * asb_asset_path(), which stats the extracted tree and only ever succeeds
+     * on the fully upper-case spelling (all 43832 asset entries are upper
+     * case), so both "fx\Foo" and "FX\Foo" already arrive here identical.
+     * Kept as defence in depth against a differently-cased extraction; see
+     * todo.md (239) for the retraction of the "real bug" claim in (238). */
     for (int i = 0; i < g_named_res_count; i++)
         if (strcasecmp(g_named_res[i].path, path) == 0) {
             if (slot >= 0) g_named_res[i].slot = slot;

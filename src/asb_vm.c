@@ -855,6 +855,7 @@ void asb_manager_execute_all(asb_manager_t *m)
 }
 
 void asb_hero_action_reset(void);
+void asb_named_res_reset(void);
 
 void asb_manager_clear(asb_manager_t *m)
 {
@@ -862,6 +863,21 @@ void asb_manager_clear(asb_manager_t *m)
      * before the scripts are freed is what keeps them from dangling into
      * the next level. */
     asb_hero_action_reset();
+
+    /* Same reason, one level up: API[49]/[50]'s named-resource registry hands
+     * scripts an index-plus-1 into a 128-slot table of resolved asset paths.
+     * asb_named_res_reset() existed for this and had NO caller anywhere in
+     * the port, so the table only ever grew -- across archives, across levels
+     * -- until it was full, after which register() returns 0 and every
+     * further API[49] hands out the "unresolved" handle for the rest of the
+     * session. Measured: 96 levels use API[49]/[50], 21 distinct (dir, name)
+     * pairs in the largest and a median of 5, so a long session really does
+     * reach 128. Here and not in asb_api.c because the correct lifetime is
+     * the level's script set, not the mounted archive: the port temporarily
+     * mounts HERO and ENEMIES inside one level's setup (verified in a
+     * headless run), so an archive-keyed flush would strand live handles.
+     * todo.md (239). */
+    asb_named_res_reset();
 
     for (int i = 0; i < m->count; i++) {
         asb_script_destroy(m->scripts[i]);

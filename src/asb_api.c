@@ -11694,9 +11694,18 @@ static void api_419(asb_script_t *s)   /* [419] FUN_8c027f74  set_radar_state_fi
     hud_radar_set_mode(asb_pop_int(s));    /* 2026-07-25: wired */
 }
 
-static void api_420(asb_script_t *s)   /* [420] FUN_8c027f9c  set_radar_colors (tentative) */
+static void api_420(asb_script_t *s)   /* [420] FUN_8c027f9c  set_radar_colors */
 {
-    /* DC: pops 5 ints, forwards to FUN_8c0b22e0(uVar5,uVar4,uVar3) --
+    /* CONFIRMED FROM THE CORPUS 2026-08-15 (todo.md (236)): all 98 call
+     * sites push five ARGB words, 94 of them byte-identical --
+     * 0x60000000 (black 37%), 0xc0ff0000 (red 75%), 0xc000ff00 (green
+     * 75%), 0xe0ffffff (white 87%), 0xc0a0e8a0 (pale green 75%). The
+     * four exceptions are exactly LICENCE_A01/AA01/B01/C01, the driving
+     * -licence levels, where slot 2 is 0xc0c0c040 (olive) instead of
+     * red -- a licence test has no hostiles, which identifies slot 2 as
+     * the HOSTILE blip colour from usage rather than from position.
+     *
+     * DC: pops 5 ints, forwards to FUN_8c0b22e0(uVar5,uVar4,uVar3) --
      * writes `_DAT_8c25ba60`/`_64`/`_78` -- **the exact 3 fields the
      * `radar_jack` HUD's own reset function (`FUN_8c0b1434`, this
      * session's `API[416]`/`[417]` writeup) hardcodes to
@@ -11722,8 +11731,19 @@ static void api_420(asb_script_t *s)   /* [420] FUN_8c027f9c  set_radar_colors (
     hud_radar_set_colors(c0, c1, c2, c3, c4);
 }
 
-static void api_421(asb_script_t *s)   /* [421] FUN_8c027ff0  set_radar_display_params (tentative) */
+static void api_421(asb_script_t *s)   /* [421] FUN_8c027ff0  set_radar_display_params(x, y, w, h, rate) */
 {
+    /* CONFIRMED FROM THE CORPUS 2026-08-15 (todo.md (236), tools/api_num_args.py):
+     * all 101 call sites push (462f, 35f, 128f, 128f, <rate>) -- the first
+     * four byte-identical everywhere. On 640x480 that is the top-right
+     * corner, 128x128, i.e. exactly the geometry src/hud_radar.c already
+     * uses (g_x/g_y/g_w/g_h), which was derived independently from the
+     * ROM-side reset constants. Two unrelated sources, the same four
+     * numbers. The 5th value varies (0.05 in 67 sites, 0.002 in 26, plus
+     * 0.03/0.02/0.025) and is a rate, not geometry.
+     *
+     * Site count below ("70 ... across 66 scripts") is stale -- it is 101
+     * sites; see todo.md (235) for why the old numbers undercounted. */
     /* DC: pops 5 floats, forwards to FUN_8c0b1888, which writes
      * `_DAT_8c25ba7c`/`_80`/`_84`/`_88`/`_94` -- the exact fields the
      * `radar_jack` HUD's own reset function (`FUN_8c0b1434`) also

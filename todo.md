@@ -20779,3 +20779,130 @@ Basis `0x8c2d3460`, Schrittweite `0x88`, Anzahl `DAT_8c151e3c`:
 > nur Treffer listet, darf nie als Beleg für „gibt es nicht" dienen, ohne dass man vorher gefragt
 > hat, wonach es überhaupt filtert. Verschärfung des Merksatzes aus dem Deckungslücken-Befund:
 > dort fehlten *Archive*, hier fehlten *Zeilen* — dieselbe Falle eine Ebene tiefer.
+
+---
+
+## (236) Was (235)s Werkzeugfehler verdeckt hatte: ein Zahlen-Argumentprofiler, und was der Korpus über das Radar sagt
+
+Zwei Teile: erst die Nachprüfung von (235)s Kollateralschaden, dann das Werkzeug, das der Fix
+überhaupt erst sinnvoll macht.
+
+### 1. Nachprüfung — alle „0 Aufrufstellen"-Aussagen halten
+
+(235) hat festgestellt, dass `api_string_args.py` 168 aufgerufene APIs verschwiegen hat, und daraus
+gefolgert: *jede* frühere Aussage der Form „API[x] hat keine Korpus-Aufrufstellen" ist verdächtig.
+Nachgeprüft, alle sieben in `src/asb_api.c`:
+
+```
+API[177] [246] [252] [253] [263] [509] [510]   ->  Werkzeug 0, roher Bytescan 0
+```
+
+Alle halten. Zusätzlich eine **unabhängige Gegenprobe des Parsers**: ein roher Bytescan über die
+456 `.ASB` nach dem 8-Byte-Paar `07 00 00 00 <index> 00 00 00` findet **genau dieselben 449
+API-Indizes** wie der Parser — keine Menge fehlt in eine Richtung. Nur sieben Zählwerte weichen ab
+(API 0, 1, 7, 22, 30, 34, 35), und immer ist der Rohscan höher: er sucht auf 4-Byte-Grenzen und
+findet daher Geisterpaare, wenn der *Operand* einer Anweisung zufällig 7 ist und der *Opcode* der
+nächsten 0. Der Parser hat recht, der Rohscan überzählt. **Deckung vollständig.**
+
+### 2. `tools/api_num_args.py` — das Gegenstück zum Zeichenketten-Profiler
+
+`api_string_args.py` löst nur `ADDR_B`-Argumente auf, also Zeichenketten. Genau die APIs, die (235)
+unsichtbar gemacht hatte, sind aber die mit **reinen Zahlenargumenten** — und über hundert
+Aufrufstellen ist eine Werteverteilung ein Beleg, keine Vermutung.
+
+Der Kniff steckt in der Abbruchbedingung: die Rückwärtssuche endet an der ersten Anweisung, die
+kein reiner Push ist. Skripte rechnen Argumente aus (`PUSH_INT 0; PUSH_INT 4; INT_MUL; ADDR_A 36;
+INT_ADD; DEREF_INT`), und so eine Stelle **muss als „computed" gemeldet werden**, nicht stillschweigend
+zu einem kürzeren Literaltupel verkürzt. Das Werkzeug zählt sie getrennt.
+
+### 3. Das Radar, aus dem Korpus statt aus dem ROM
+
+**`API[420]`/`set_radar_colors`, 98 Stellen, 94 davon byteidentisch:**
+
+```
+0x60000000   A=0x60  schwarz, 37 %        Hintergrund
+0xc0ff0000   A=0xc0  ROT, 75 %            <- die Ausnahme, siehe unten
+0xc000ff00   A=0xc0  GRUEN, 75 %
+0xe0ffffff   A=0xe0  weiss, 87 %
+0xc0a0e8a0   A=0xc0  blassgruen, 75 %
+```
+
+Fünf ARGB-Werte — eine Palette, kein Zufall. Und die **vier Ausnahmen** sind kein Rauschen: es sind
+genau `LICENCE_A01`, `LICENCE_AA01`, `LICENCE_B01`, `LICENCE_C01` — die vier Führerschein-/
+Fahrprüfungslevel. Dort steht an Platz 2 statt Rot ein olivgraues `0xc0c0c040`. In einer Fahrprüfung
+gibt es keine Feinde. **Damit ist Platz 2 die Farbe des feindlichen Punktes** — belegt aus dem
+Gebrauch, nicht aus der Position.
+
+**`API[421]`/`set_radar_display_params`, 101 Stellen:**
+
+```
+(462f, 35f, 128f, 128f, <rate>)      rate = 0,05 (67x) | 0,002 (26x) | 0,03 | 0,02 | 0,025
+```
+
+Die ersten vier sind an **allen** 101 Stellen gleich. Auf 640×480 ist `(462, 35)` mit `128×128` die
+rechte obere Ecke — genau dort sitzt das Radar. Bemerkenswert: `src/hud_radar.c` steht seit längerem
+auf `g_x = 462.0f, g_y = 35.0f, g_w = 128.0f, g_h = 128.0f`, hergeleitet aus den ROM-Konstanten des
+Zurücksetzers. **Zwei völlig unabhängige Quellen, dieselben vier Zahlen** — das ist die beste Art
+von Bestätigung, die dieses Projekt bekommen kann. Der fünfte Wert ist eine Rate, kein Geometriemass.
+
+Nebenbei: `api_421`s Kommentar nennt „70 real corpus call sites across 66 scripts", `api_420` gar
+keine. Echt sind **101** bzw. **98**. Die alten Zahlen stammen aus einem kleineren Korpus und sind
+veraltet — dieselbe Sorte Zahl, die (235) gerade als unzuverlässig entlarvt hat.
+
+### 4. Weitere Messungen
+
+| API | Stellen | Muster | was es sagt |
+|---|---|---|---|
+| `[54]` `init_object_lod_chain` | 140 | **140× `(2, 50f)`** | jede LOD-Kette im Spiel ist gleich eingestellt |
+| `[55]` `add_object_lod_level` | 140 | **140× `(150f)`** | dito |
+| `[506]` `start_camera_shake` | 163 | **163× `(5, 5, 1, 2, 1)`** | ein einziges Wackelmuster im ganzen Spiel |
+| `[213]` `show_bike_speedo_hud` | 26 | 26× `(1)` | nur eingeschaltet, nie ausgeschaltet |
+| `[66]` `counter_widget_newline` | 60 | 60× `(0)` | immer Platz 0 |
+| `[462]` `register_actionpoint` | 60 | `(2, x,y,z, x2,y2,z2)` bzw. `(1, 1e7, 99999, 99999, 0,0,0)` | **Typ 2 = Strecke aus zwei Punkten, Typ 1 = ortlos** (Wächterwerte) |
+| `[419]` | 94 | `(4)` 72 %, `(2)` 28 % | zweiwertige Betriebsart |
+| `[296]` `set_active_radar_map` | 89 | `0`–`5` | Kartenindex, wie vermutet |
+| `[305]` `place_map_target_icon` | 151 | `(35006f, -34877f, 0, 2, 10)` … | Weltkoordinaten + Symboltyp, stützt das Label |
+| `[152]` `init_object_ground_shadow_quad` | 150 | 135× `(0f,-15f,-20f,100f)`, 15× `(0f,5f,-20f,100f)` | zwei Schattenprofile im ganzen Spiel |
+
+### 5. Eine gemessene Spannung, kein Umbenennen
+
+`api_166`s Kommentar beschreibt die vier Floats als „2 points/vectors". Der Korpus sagt etwas
+anderes:
+
+```
+API[166]  (4000f, 0.025f, 10000f, 0.5f, 227, 191, 159)
+          (700f,  0f,     2500f,  0.5f, 0,   150, 200)
+          (400f,  0f,     2000f,  0.4f, 21,  93,  116)
+          (10000f,0f,     20000f, 0.7f, 20,  100, 140)
+API[167]  (-9400f, 1100f, -950f, 1200f, 0.058f, 0.093f, 30f, 0.8f, 1200f)
+```
+
+Bei `API[167]` sehen die ersten drei Floats wie eine **Weltposition** aus. Bei `API[166]` ist der
+zweite Wert fast immer `0`, der erste kleiner als der dritte, der vierte zwischen 0,2 und 0,7 — das
+ist kein Punktepaar, das ist `(nah, ?, fern, Stärke)` plus RGB. Die drei Bytes sind in beiden
+Fällen echte Farben (0–255).
+
+Ich benenne `api_166` **nicht** um: der vorhandene Kommentar hat die Klempnerei
+(`FUN_8c071c24`/`FUN_8c071d88`, gemeinsamer Pool) sauber verfolgt, und das steht nicht im
+Widerspruch. Widersprochen ist nur die *Deutung* der vier Floats, und das ist eine Messung, kein
+Ersatzname. Als solche notiert.
+
+### Geändert
+
+`tools/api_num_args.py` (neu). Kein Spielcode, keine Umbenennung — diese Runde misst.
+
+### Offen
+
+* Was die vier Floats von `API[166]` wirklich sind (Nebel? Sichtweite?) — braucht `FUN_8c071d88`.
+* `API[419]`s zwei Betriebsarten (4 gegen 2).
+* Die veralteten Aufrufstellen-Zahlen in älteren `asb_api.c`-Kommentaren sind nicht flächendeckend
+  nachgezogen — nur `api_420`/`api_421` sind hier belegt.
+* Weiter offen aus (235)/(233)/(232)/(231): `FUN_8c0e4584`, Angriffszyklus 1/2, Klassen 3/4/6,
+  `RENDER SEARCHPOINTS`.
+
+> **Eine Konstante, die überall gleich ist, ist genauso aussagekräftig wie eine, die variiert — man
+> muss nur beide sehen können.** `(462, 35, 128, 128)` an 101 von 101 Stellen sagt „das ist fest
+> verdrahtete Geometrie"; die vier Führerscheinlevel mit der abweichenden zweiten Farbe sagen „Platz
+> 2 gehört den Feinden". Beides sind Befunde, und beide waren bis (235) unsichtbar, weil das
+> vorhandene Werkzeug nur nach Zeichenketten suchte. **Wenn ein Profiler nur eine Argumentsorte
+> auflöst, ist die andere Sorte kein Rauschen, sondern ein blinder Fleck.**

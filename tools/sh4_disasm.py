@@ -316,13 +316,31 @@ def trace_registers(rom: Rom, start, stop_before, regs=None):
                 regs[dst] = regs.get(src, RegVal(RegVal.UNKNOWN))
             else:
                 set_unknown(dst)
-        elif m == "mov.l" and len(ops) == 2 and ops[0].startswith("0x"):
+        elif m in ("mov.l", "mov.w") and len(ops) == 2 and ops[0].startswith("0x"):
             # PC-relative literal load -- resolve to the actual constant.
+            #
+            # `mov.w` was NOT handled here until 2026-08-15 (todo.md (242)),
+            # although _resolve_pcrel_literal() already supported it. The gap
+            # was invisible in the worst possible way: a call site whose
+            # argument is a 16-bit literal reported `r5=?`, exactly like an
+            # argument the tool genuinely cannot resolve. Compilers use the
+            # mov.w form for constants that fit in a signed 16-bit field, so
+            # the blind spot covered precisely 0x100..0x7fff -- which is where
+            # the enemy condition-flag masks 0x400/0x800/0x1000/0x2000/0x4000
+            # live. Two call sites passing `Stumble` (0x400) looked like
+            # "unknown mask" for months.
+            #
+            # SH-4 mov.w @(disp,PC),Rn SIGN-EXTENDS, so 0x8000 and up really
+            # do arrive as 0xffff8000 -- reproduce that rather than the raw
+            # u16, or the tool would report a mask the CPU never sees.
             dst = ops[1]
             lit = _resolve_pcrel_literal(rom, insn)
             if lit is not None and dst.startswith("r"):
+                v = lit[1]
+                if m == "mov.w" and (v & 0x8000):
+                    v = (v | 0xffff0000) & 0xffffffff
                 regs.setdefault(dst, RegVal(RegVal.UNKNOWN))
-                regs[dst] = RegVal(RegVal.IMM, lit[1])
+                regs[dst] = RegVal(RegVal.IMM, v)
             else:
                 set_unknown(dst)
         elif m == "add" and len(ops) == 2:
@@ -834,6 +852,47 @@ def call_site_args(rom: Rom, call_addr, lookback=48):
 # are stack-argument cases, one passes an argument in a callee-saved register:
 # exactly the case variety whose absence let find_writers.py's self-test run
 # green for months while the tool was blind to float stores (todo.md (205)).
+# Kontrollen fuer die REGISTERAUFLOESUNG an Aufrufstellen (--find-calls),
+# eine andere Maschinerie als ARG_CONTROLS unten (--signature). Angelegt mit
+# dem mov.w-Fix, todo.md (242).
+#
+# Die dritte Zeile ist die wichtige: dort kommt die Maske aus dem SPEICHER
+# (`mov.l @(0x8c,r5),r5`), und das Werkzeug MUSS sich weiter fuer unzustaendig
+# erklaeren. Ohne diese Negativkontrolle wuerde ein spaeterer, zu eifriger
+# Aufloeser einen erfundenen Wert melden, und nichts wuerde es merken --
+# genau die Fehlerart, die der mov.w-Fix gerade behoben hat, nur andersherum.
+CALL_ARG_CONTROLS = [
+    (0x8C05DDCC, 0x8C05CB1C, "r5", 0x400,
+     "mov.w-Literal: Stumble-Maske, war vor (242) unsichtbar"),
+    (0x8C05DD9C, 0x8C059630, "r5", 0x80000,
+     "mov.l-Literal: Noticed_Hero, ging schon immer"),
+    (0x8C05DDCC, 0x8C05AAE6, "r5", None,
+     "NEGATIV: Maske aus dem Speicher -- muss unbekannt bleiben"),
+]
+
+
+def _selftest_callargs(rom):
+    bad = 0
+    for target, site, reg, want, note in CALL_ARG_CONTROLS:
+        hits = find_call_sites(rom, target)
+        got = None
+        for call_addr, regs in hits:
+            if call_addr == site:
+                rv = regs.get(reg)
+                got = rv.value if (rv is not None and rv.kind == RegVal.IMM) else None
+                break
+        ok = (got == want)
+        bad += 0 if ok else 1
+        shown = "unbekannt" if got is None else f"0x{got:x}"
+        wanted = "unbekannt" if want is None else f"0x{want:x}"
+        print(f"{'OK ' if ok else 'FEHL'}  {site:08x} {reg}={shown:12} "
+              f"erwartet {wanted:12} {note}")
+    print("\nselftest-callargs %s (%d/%d)"
+          % ("PASSED" if bad == 0 else "FAILED",
+             len(CALL_ARG_CONTROLS) - bad, len(CALL_ARG_CONTROLS)))
+    return bad == 0
+
+
 ARG_CONTROLS = [
     (0x8C097FFC, dict(int_args=["r4", "r5", "r6", "r7"], flt_args=[], odd_args=[],
                       stack_args=[0, 4]),  "(205) out,start,end,v0 + v1,v2 auf dem Stapel"),
@@ -900,6 +959,9 @@ def _main():
 
     if "--selftest-args" in args:
         sys.exit(0 if _selftest_args(rom) else 1)
+
+    if "--selftest-callargs" in args:
+        sys.exit(0 if _selftest_callargs(rom) else 1)
 
     if "--signature" in args:
         a = int(args[args.index("--signature") + 1], 16)

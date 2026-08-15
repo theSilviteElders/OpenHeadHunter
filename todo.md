@@ -21021,3 +21021,108 @@ Nachtbeleuchtung, und keine eigenen Gewichte.
 > jede Anweisung ein Aufruf ist, ist das der **Normalfall**, und Rückgabewerte liegen dann genau
 > dort, wo die Rückwärtssuche aufhört. Praktische Regel: **jedes aus einem Korpus gewonnene
 > Argumenttupel gegen die Pop-Zahl des Handlers halten, bevor man es als vollständig ausgibt.**
+
+---
+
+## (238) Der Verkehr bekommt das Sonnenlicht — und ein Portfehler, den (186)s Regel schon vorhergesagt hatte
+
+Fortsetzung des Verkehrsfadens aus (237), der auf eine allgemeinere Sache gestoßen ist.
+
+### 1. Der Verkehrsfaden zu Ende
+
+`API[103]`, 15 Stellen — die Levelgröße des Verkehrs:
+
+```
+(10, 150)  8x      (5, 150)  3x      (5, 50)  2x      (3, 150)  1x
+```
+
+Also **3 bis 10 Fahrzeuge** je Level. `API[107]`, 15 Stellen, immer `(<Lichtname>, 1.0f)`:
+`FUN_8c0231e0` → `FUN_8c03ab34(name, gewicht)` läuft **alle** `_DAT_8c2070c0` Fahrzeuge durch
+(Sätze zu `0x128` Byte ab `0x8c20599c`) und ruft je Wagen `FUN_8c0c69dc(name, wagen, gewicht)`.
+Das sucht das benannte Licht in der `0x7c`-Schrittweiten-Tabelle ab `0x8c26ee38` (`DAT_8c151cb4`
+Einträge) und setzt bei Treffer `wagen+0x1c4 = 1.0f` und `wagen+0x1c8` = `wagen+0x1cc` = das Licht.
+**Der ganze Verkehr bekommt das Sonnenlicht des Levels gebunden.**
+
+### 2. Und dabei fiel auf: 13 Skripte schreiben `Sunlight`, zwei `SunLight`
+
+`S27_HQ_1` und `S48_HQ_1` — die beiden HQ-Level, offensichtlich voneinander kopiert. Sieht nach
+einem Fehler aus. Ist keiner — und das ist **nichts Neues**: `FUN_8c0c69dc` vergleicht mit
+`FUN_8c0dd3a4`, dem Groß-/Kleinschreibung faltenden Vergleicher (Längenprüfung, dann beidseitig
+`'A'..'Z'` um `0x20` verschieben), und **(186) hat bereits belegt, dass es im Datenpfad der Engine
+überhaupt keinen fallunterscheidenden Namensvergleich gibt** (Commit `03581bb`, dort auch schon
+`tools/name_case_audit.py` und schon ein `strcmp`→`strcasecmp`-Fix). Diese Runde bestätigt die
+Regel nur an einer weiteren Stelle. Neu daran ist ausschließlich:
+
+* **Die Zählung reicht weiter, als (186) sie festgehalten hat.** (186) nennt „27 direkte Aufrufer";
+  `--find-calls 0x8c0dd3a4` findet **34 Aufrufstellen**, die sich (per „letztes `rts` davor",
+  also nur näherungsweise) auf 27–29 Funktionen verteilen. Die Zahlen widersprechen sich nicht —
+  (186) zählte **Funktionen**, hier stehen **Stellen**. Wer sie vergleicht, muss die Einheit
+  mitlesen.
+* **`FUN_8c0a1874` faltet BEIDE Hälften** des Paars `(Verzeichnis, Name)` — zwei
+  `FUN_8c0dd3a4`-Aufrufe hintereinander bei `0x8c0a1892` und `0x8c0a18a8`. Das ist der Nachschlag
+  hinter `API[49]`/`[50]`, und genau daran hängt Abschnitt 4.
+  (`FUN_8c0a1c68`, der allgemeine Tabellennachschlag hinter `API[481]`/`[482]`/`[574]`, stand
+  schon in (186).)
+
+### 3. Neu gemessen: 76 uneinheitlich geschriebene Namen im **ganzen** Korpus
+
+`tools/name_case_audit.py` aus (186) misst zwei Namensräume — `AGD PATH` (28,0 % nur
+fallunabhängig treffend) und `ASW NAME` (27,8 %). Diese Zählung hier ist eine andere: **alle
+`ADDR_B`-Zeichenketten aller 456 `.ASB`-Skripte, über alle APIs hinweg.**
+
+**1812 verschiedene Namen, davon 76 in mehr als einer Schreibweise.** Die größten:
+
+| Schreibweisen | benutzt von |
+|---|---|
+| `font_big` 475× / `font_Big` 17× / `Font_Big` 1× | `API[282]`, `[351]`, `[352]` |
+| `Sunlight` 234× / `SunLight` 175× | `API[24]`, `[25]`, `[107]`, `[501]` |
+| `FX\` 167× / `fx\` 1× | `API[49]`, `[88]` |
+| `LAB\` 144× / `Lab\` 6× | `API[56]`, `[218]`, `[220]`, `[221]`, `[225]`, `[226]`, `[295]`, `[464]` |
+| `Ship\` 76× / `SHIP\` 60× | dieselben acht |
+| `Mall\` 102× / `MALL\` 26× | dieselben acht |
+| `Leila\` 111× / `LEILA\` 8× | dieselben acht plus `API[49]` |
+| `Path_Search_01` 128× / `path_search_01` 10× | `API[173]`, `[479]`, `[480]` |
+| `PS_Smoke` 42× / `ps_smoke` 2× / `Ps_smoke` 1× | `API[408]`, `[409]` |
+| `Ship\ENGINE_Loop` 6× / `Ship\Engine_Loop` 4× | `API[366]` |
+| `LEILA_Office` 10× / `Leila_Office` 3× | `API[229]` (Levelwechsel!) |
+
+Das sind keine Randfälle: **Levelverzeichnisse, Schriftnamen, Patrouillenwege, Partikelsysteme,
+Klangschleifen und ein Levelwechselziel.** Die Entwickler konnten schludern, weil der Motor faltet.
+
+### 4. Ein echter Portfehler — an einer Stelle, die (186)s Fix übersehen hatte
+
+(186) hat den Vergleich im Suchpunkt-Pool auf `strcasecmp` umgestellt. Diese Stelle blieb stehen:
+`src/asb_api.c`s `asb_named_res_register()` — die Registrierung hinter `API[49]`/`API[50]` —
+verglich mit `strcmp`. Im Original vergleicht `FUN_8c0a1874` beide Hälften des Paars
+`(Verzeichnis, Name)` faltend. Mit `strcmp` wächst im Port **ein zweiter Eintrag für dieselbe
+Ressource**, sobald ein Skript `fx\` statt `FX\` schreibt — und genau das kommt im Korpus vor,
+bei `API[49]` selbst.
+
+Auf `strcasecmp` umgestellt. Zusätzlich vorbeugend `level_spawn_pick()` (die
+Levelnamen-Tabelle): dort sind heute beide Seiten großgeschrieben, das Verhalten ändert sich
+nicht — aber `API[229]` bekommt `LEILA_Office` *und* `Leila_Office`, und die Tabelle sollte nicht
+davon abhängen, welche Schreibweise gerade gewinnt.
+
+Bau geprüft, 40-Sekunden-Lauf headless (`SDL_VIDEODRIVER=offscreen`, `--gamepad 0`): keine Fehler,
+keine Stapelunterläufe, `named_res`-Registrierungen wie zuvor. `headhunter.cfg` vorher gesichert
+und danach zurückgespielt.
+
+### Offen
+
+* Ob weitere `strcmp`-Stellen im Port auf Spielnamen liegen — `src/game_main.c:305` (AOB-Cache) und
+  `src/positional_audio.c:132` (ADP-Cache) vergleichen **Dateipfade**, die der Port selbst baut;
+  das ist nicht dieselbe Frage und wurde **nicht** angefasst.
+* Die 32 übrigen Aufrufstellen von `FUN_8c0dd3a4` sind nicht einzeln durchgesehen.
+* Warum die Verkehrstypen 3, 4, 5 dreimal `Honda` registrieren, aber nie gewichtet werden.
+* Weiter offen aus (237)–(231): `API[166]`s vier Floats, `API[419]`, `FUN_8c0e4584`,
+  Angriffszyklus 1/2, Klassen 3/4/6, `RENDER SEARCHPOINTS`.
+
+> **Eine bekannte Regel ist erst dann angewandt, wenn jede Stelle sie befolgt.** `SunLight` neben
+> `Sunlight` sah nach einem Tippfehler aus; es war der Beleg dafür, dass der Motor gar nicht
+> hinsieht — und das stand **seit (186) schon so im eigenen Gedächtnis**, samt Werkzeug und samt
+> einem `strcasecmp`-Fix. Trotzdem war der Befund nützlich, aber nicht als Entdeckung: als
+> *Durchsetzung*. Der beinahe veröffentlichte Rahmen („der Motor faltet — neu!") wäre eine
+> Wiederholung gewesen; der Wert lag ausschließlich in der Stelle, die den schon bekannten Fix
+> nicht bekommen hatte. **Vor dem Aufschreiben gegen das eigene Gedächtnis greppen** — und wenn
+> die Regel schon dasteht, ist die richtige Frage nicht „was habe ich gefunden", sondern
+> **„wo gilt sie noch nicht"**.

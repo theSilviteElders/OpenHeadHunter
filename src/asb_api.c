@@ -613,8 +613,18 @@ static void asb_named_res_ahf_build(const char *dir, const char *name,
 static int asb_named_res_register(const char *path, const char *dir,
                                   const char *name, int slot)
 {
+    /* Case-INsensitive, matching the DC. No name comparison anywhere in this
+     * engine's data path distinguishes case -- established in todo.md (186);
+     * this call site is one (186)'s pass missed, found via (238). The lookup
+     * FUN_8c0a1874 compares both halves of the (directory, name) pair through
+     * FUN_8c0dd3a4 -- the engine's fold-to-lower comparator, 34 call sites
+     * image-wide -- so "FX\Foo" and "fx\Foo" are the same entry there. The
+     * corpus needs that: 76 distinct asset names are written with more than
+     * one capitalisation across the 456 scripts, and API[49]'s own arguments
+     * include both "FX\" and "fx\", both "LEILA\" and "Leila\". With strcmp
+     * this registry silently grew a second entry for the same resource. */
     for (int i = 0; i < g_named_res_count; i++)
-        if (strcmp(g_named_res[i].path, path) == 0) {
+        if (strcasecmp(g_named_res[i].path, path) == 0) {
             if (slot >= 0) g_named_res[i].slot = slot;
             return i + 1;
         }
@@ -1163,7 +1173,12 @@ static const LevelSpawn *level_spawn_pick(const char *level)
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < HH_LEVEL_SPAWN_COUNT; i++) {
             const LevelSpawn *e = &g_level_spawns[i];
-            if (strcmp(e->level, level) != 0) continue;
+            /* strcasecmp, not strcmp: every name lookup in this engine folds
+             * case (FUN_8c0dd3a4), and 76 asset names in the script corpus are
+             * spelled more than one way -- see todo.md (186)+(238). Both sides
+             * happen to be upper-case today, so this changes no behaviour; it
+             * removes a way for the table to silently stop matching. */
+            if (strcasecmp(e->level, level) != 0) continue;
             if (e->debug_skip != pass) continue;
             candidates++;
 

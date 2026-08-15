@@ -22076,3 +22076,113 @@ jetzt im Kommentar benannt.
 > ansieht. Die beantwortbare Frage lautet **„wer schreibt den Tabellenzeiger"**, und die hat genau
 > vier Treffer, jeder mit einem Klassennamen daran. Die Groessen der Tabellen fielen als Beifang
 > aus den Abstaenden — und weil sie zum Korpus passen, sind sie zugleich die Gegenprobe.
+
+---
+
+## (249) Die Waffentabelle ist ein Animationssatz — und die `.AAD` liefert die Namen
+
+(248) hat die 28-Byte-Waffentabelle gefunden, das erste `u16` als Magazin belegt und die restlichen
+fuenf `u32` ausdruecklich als **Hypothese** notiert („sieht nach Animationsindizes aus"). Die
+Hypothese ist jetzt entschieden — und zwar durch das Asset, nicht durch mehr Nachdenken.
+
+### Alle sieben Felder haben Leser
+
+Zwanzig Lesestellen ueber die Klassenmodule 0/1/2/5/6, alle nach demselben Muster
+`rec = aiobj[0x1ac] + aiobj[0x160]*28`:
+
+| Off | Zugriff | Leser | Bedeutung |
+|---|---|---|---|
+| `+0x00` | `mov.w @rec` | 6x, immer nach `aiobj+0x164` | **Magazin** |
+| `+0x04` | `mov.l @(4,rec)`, dann `shll2` | `0x8c06772c`, `0x8c067628` | Clip **RELOAD** |
+| `+0x08` | `@(8,rec)` | `0x8c0674f8`, `0x8c06b11e`, `0x8c06dcf6` | Clip **FIRE_HIGH** |
+| `+0x0c` | `@(12,rec)` | `0x8c067494`, `0x8c068632`, `0x8c06b088`, `0x8c06b9c4`, `0x8c06dc60` | Clip **FIRE_MID** |
+| `+0x10` | `@(16,rec)` | `0x8c067590`, `0x8c06b190`, `0x8c06dd68` | Clip **FIRE_LOW** |
+| `+0x14` | `@(20,rec)` | `0x8c067352` | Clip **WIGGLE** |
+| `+0x18` | — | kein Leser | immer `0xffffffff` |
+
+Jeder der fuenf wird mit `shll2` mal vier genommen und indiziert ein **Zeigerfeld**:
+`*(gameobject[4] + 24 + gameobject[0x1e7]*4) + 8`. Das Ergebnis geht an `FUN_8c07eb2c`, das
+`clip[10]` als Bildzahl liest, `FUN_8c02026a(clip, bild)` aufruft und das Gewicht bei `ctx+0x420`
+per `FUN_8c07e8a4(&ctx+0x420, 0.0f, 1.0f)` **auf [0,1] klemmt** — ein Mischgewicht.
+
+### Die `.AAD` benennt die Zahlen
+
+`assets/ENEMIES/OBJECT/ENEMIES/ENEMY_NORMAL.AAD`, 54 Clips, Ordinalzahlen 19–33:
+
+```
+19 NORMAL_GUN_RELOAD    20 GUN_FIRE_HIGH   21 GUN_FIRE_MID   22 GUN_FIRE_LOW   23 GUN_WIGGLE
+24 NORMAL_MP5_RELOAD    25 MP5_FIRE_HIGH   26 MP5_FIRE_MID   27 MP5_FIRE_LOW   28 MP5_WIGGLE
+29 NORMAL_SPAS_RELOAD   30 SPAS_FIRE_HIGH  31 SPAS_FIRE_MID  32 SPAS_FIRE_LOW  33 SPAS_WIGGLE
+```
+
+Und die ROM-Tabelle der Klasse 0 (`0x8c14b218`):
+
+```
+Platz 0 (unbewaffnet) : Magazin  0, Clips 0,0,0,0,0
+Platz 1 (Wp_Gun)      : Magazin  8, Clips 19,20,21,22,23   <- GUN_*
+Platz 2 (Wp_Spas)     : Magazin 12, Clips 29,30,31,32,33   <- SPAS_*
+Platz 3 (Wp_Mp5)      : Magazin 30, Clips 24,25,26,27,28   <- MP5_*
+```
+
+Die Feldreihenfolge (`RELOAD, HIGH, MID, LOW, WIGGLE`) faellt exakt mit der Clipreihenfolge
+zusammen, dreimal hintereinander, und jeder Fuenferblock landet bei genau der Waffe, deren
+Untermaschen in (248) denselben Namen tragen. Das ist zugleich die **dritte** unabhaengige
+Bestaetigung der Waffenzuordnung aus (248).
+
+### Eine falsifizierbare Vorhersage — und sie haelt
+
+Die Tabelle haengt an der **Verhaltensklasse**, nicht am Modell. Also *muss* jedes Klasse-0-Modell
+seine Clips an denselben Ordinalzahlen fuehren. Geprueft an allen sieben Gegner-`.AAD` in
+`assets/ENEMIES/`: `ENEMY_NORMAL` (54 Clips), `ENEMY_FAT` (54), `FODDER` (54), `DOCKWORKER` (54),
+`ENEMY_NORMAL_SLEEP` (58), `FODDER_TYPING` (55), `DOCKWORKER_TYPING` (55) — **unterschiedliche
+Clipzahlen, aber 19–33 sind ueberall dieselben fuenfzehn Namen** (nur mit eigenem Praefix).
+
+### Zwei Bosse als Gegenprobe
+
+```
+Adam2    (Klasse 5, 0x8c14b118)   Platz 1: 10000, [0, 2, 2, 3, 0]   Platz 2: 10000, [0, 4, 4, 5, 0]
+Greywolf (Klasse 1, 0x8c14b364)   Platz 1: 65535, [0, 8, 8, 9, 0]
+```
+
+`ADAM2.AAD`: `2 = ADAM2_GRENADE_MID`, `3 = ADAM2_GRENADE_LOW`, `4 = ADAM2_LASER_MID`,
+`5 = ADAM2_LASER_LOW`. `GREYWOLF.AAD`: `8 = GUN_FIRE_MID`, `9 = GUN_FIRE_LOW`.
+
+Beide haben **keinen HIGH-Clip** — und in beiden Saetzen zeigt `+0x08` (HIGH) deshalb auf denselben
+Clip wie `+0x0c` (MID). Das ist genau die Signatur, die man bei einem HIGH/MID/LOW-Satz ohne
+HIGH-Variante erwartet. Nebenbei: Adam2s zwei Waffenplaetze sind **Granate und Laser** — passend zum
+ROM-Literal `Laser_2_Flame` bei `0x8c138004`.
+
+### Der Schalter ist die Zielhoehe
+
+Klasse 0 waehlt HIGH gegen LOW bei `0x8c0674cc`:
+
+```
+if (0.0f > aiobj[0x23c])  ->  +0x08 (HIGH), Gewicht = fabs(aiobj[0x23c])
+else                      ->  +0x10 (LOW),  Gewicht = fabs(aiobj[0x23c])
+MID (+0x0c) laeuft davor unbedingt mit Gewicht 0.0f
+```
+
+Und `aiobj+0x23c` ist eine **normierte Neigung**: `0x8c068588` schreibt
+`aiobj[0x23c] = -(aiobj[0x258] * 1.6370223f)`. Der Kehrwert dieses Faktors ist `0.610865` rad
+= **genau 35 Grad**; die Nachbarzeile schreibt `aiobj[0x238] = <x> * 2.2918313f`, Kehrwert
+`0.4363323` rad = **genau 25 Grad**. Also: Neigung geteilt durch ihren Maximalwinkel, Ergebnis in
+`[-1,1]` — Vorzeichen waehlt oben/unten, Betrag ist das Mischgewicht. Das passt Punkt fuer Punkt zur
+`[0,1]`-Klemme in `FUN_8c07eb2c`.
+
+### Offen
+
+* `rec+0x02`/`+0x03`: zwei Bytes, von **keiner** der zwanzig Lesestellen angefasst. Werte: Pistole
+  `(0,0)`, Spas `(0,30)`, Mp5 `(1,0)`.
+* `rec+0x18` = `0xffffffff` ohne Leser — vermutlich Listenende einer aelteren Fassung.
+* Klasse 2 (Ramirez) setzt `+0x1ac = 0x8c14b3ec`, dessen Platz 0 vollstaendig genullt ist; eine
+  Eintragszahl gebe ich fuer sie nicht an, der Bereich dahinter gehoert schon zur naechsten Tabelle.
+* Weiter offen: `record+0x58`, `record+0x24`, `aiobj+0x318`, PPF-Tags 3/4/9, `gegner+0x4bb4`,
+  `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`.
+
+> **Eine Hypothese aufschreiben ist erst die halbe Arbeit — sie muss auch einen Test bekommen.**
+> (248) hat „sieht nach Animationsindizes aus" korrekt als Vermutung markiert. Entschieden hat es
+> nicht das ROM, sondern das **Asset**: eine Datei, die ihre Clips in genau der Reihenfolge
+> benennt, in der die Tabelle sie zaehlt. Und der billigste Test war die *Vorhersage*, die aus der
+> Struktur folgt — „eine Tabelle je Klasse" heisst „alle Modelle dieser Klasse muessen dieselben
+> Ordinalzahlen haben". Sieben Dateien, sieben Treffer. Eine Bestaetigung, die haette scheitern
+> koennen, ist mehr wert als drei, die es nicht konnten.

@@ -749,7 +749,7 @@ This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`,
 
 | Tag | Field | Type | Notes |
 |-----|-------|------|-------|
-| `2` | `record+0x18` | u16→float | turn-speed (already documented via `FUN_8c059384`'s turn-threshold use) |
+| `2` | `record+0x18` | u16→float | **maximum health** (2026-08-15, `todo.md` (243) — corrects the earlier *turn-speed* reading). The enemy reset copies it to `enemy+0x10` (`0x8c056e2c`, `0x8c0574a0`); that field is then compared against **`fldi0`, i.e. exactly `0.0f`**, at `0x8c059818` and `0x8c05b7cc`, and failing the test raises condition bit `0x8` = **`Died`**. Two fractional tiers sit above it (see the ladder below). Corpus fits: `40`–`100` for foot soldiers, `10000` for Gladiator and Adam3, and **`1`** for the licence-test dummy `B04_01` |
 | `3` | `record+0x20` | u16 | unconfirmed meaning |
 | `4` | `record+0x1c` | u16→float | averaging/difficulty-scaled ratio field |
 | `9` | `record+0x8640` | u32 | near the very end of the record |
@@ -822,12 +822,21 @@ else if (v > 0.25f * f)  raise 0x2000;   /* Stage2 / GreywolfFeelingPoor */
 else                     raise 0x4000;   /* GreywolfFeelingBad / Stage2   */
 ```
 
-> **Open contradiction, deliberately not resolved here.** That is the shape of a depleting reserve
-> measured against its own maximum, and the state names (`FeelingPoor`, `FeelingBad`, `LosingArmor`)
-> read as health tiers — while tag `2` is labelled *turn-speed* in the table above. The corpus fits
-> health better (`40`–`100` for foot soldiers, `10000` for Gladiator/Adam3, `1` for the licence-test
-> dummy `B04_01`). But **no writer that decrements `enemy+0x10` was found**, so the turn-speed label
-> is left standing and this is recorded as a question.
+**Resolved one round later** (`todo.md` (243)): `enemy+0x10` is the enemy's **health**, and tag `2`
+is its maximum. What settled it was the *bottom* of the ladder rather than its middle — the same
+field is compared against `fldi0` (exactly `0.0f`) at `0x8c059818` and `0x8c05b7cc`, and not being
+above zero raises `0x8` = `Died`. Reset-to-maximum, two fractional tiers, death at zero.
+
+This **refines rather than contradicts** the documented "enemies take no numeric damage" finding
+(`todo.md`'s HP/damage rows): that conclusion was drawn from the blast path (`API[206]` bit `0x2`,
+which only dispatches script event `0x1d`) and it remains correct *about that path*. The enemy
+struct does have a numeric health field; the blast path simply does not touch it.
+
+> **Still not found: the writer that decrements `enemy+0x10`.** Three differently-shaped scans came
+> up empty in the enemy code range — read-modify-write on `+0x10`, any `fsub` followed by a store to
+> `+0x10`, and an `add #16,rN` pointer handed to a helper. It is presumably reached through a helper
+> taking a pointer, which none of those shapes can see. The naming does not depend on it: reset to
+> the profile maximum, two fractional tiers, and death at zero identify the field on their own.
 
 
 

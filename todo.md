@@ -21532,3 +21532,96 @@ Der erste Suchlauf dafür war übrigens auch wertlos und das war absehbar: „Sp
 > eine einzelne Stelle **von Hand** nachgelesen habe, statt der Zusammenfassung zu glauben. Wenn ein
 > Werkzeug systematisch schweigt, schweigt es selten zufällig verteilt — hier deckte sich sein
 > blinder Fleck fast deckungsgleich mit dem gesuchten Wertebereich.
+
+## (243) Die Rückprüfung zu (242) — ein Nullergebnis, und PPF-Tag 2 ist doch die Gesundheit
+
+(242) endete mit zwei Schulden: „wie viele frühere Befunde beruhen auf einem `r5=?`, das ein
+`mov.w`-Literal war" und „ist `enemy+0x10` die Gesundheit oder nicht". Beide eingelöst.
+
+### 1. Umfang des `mov.w`-Fixes — gemessen
+
+Bildweit laden **2003 verschiedene Aufrufstellen** mindestens ein Argumentregister aus einem
+`mov.w`-Literal (r4: 1177, r5: 858, r6: 558, r7: 56). So viele Stellen meldeten vorher `?`, wo ein
+Wert danebenstand.
+
+### 2. Ein sauberes Nullergebnis: die ASB-APIs profitieren **nicht**
+
+Naheliegende Nutzung: 148 der 619 API-Handler tragen noch das Etikett `(tentative)`. Wenn einer
+davon eine 16-Bit-Konstante an sein Ziel übergibt, könnte sie ihn benennen. Ergebnis über alle 148:
+**null**. Die Handler sind zu dünn — sie poppen Argumente und reichen weiter, sie erfinden keine
+Konstanten. Der Fix wirkt im Motorcode, nicht an der Skriptschnittstelle.
+
+*(Nebenbei geprüft: die Adressen aller 148 stimmen mit der Dispatch-Tabelle bei `0x8c147d58`
+überein — 148/148, kein Etikett hängt an einer veralteten Adresse.)*
+
+### 3. Und die Doku ruht kaum auf `?`-Stellen
+
+Suche nach `r5=?`/„nicht aufgelöst" in `todo.md`/`AGENTS.md`/`docs/formats.md`/`asb_api.c`: die
+Treffer sind harmlos. Zeile 14623 zeigt sogar, dass eine frühere Runde ihre 12 unaufgelösten Stellen
+**einzeln von Hand** nachgelesen hat, und Zeile 19581 nennt ein Argument, das aus dem Skript kommt
+und legitim unbekannt ist. Das stille Risiko (früher Abbruch, weil das Werkzeug schwieg) bleibt
+unmessbar — aber die *geschriebenen* Schlüsse hängen nicht daran.
+
+### 4. `enemy+0x10` ist die Gesundheit — entschieden hat es das **untere** Ende der Leiter
+
+(242) fand die Bruchteilsstufen (0,5× und 0,25× von PPF-Tag 2 → `Stage2`/`FeelingPoor`/
+`FeelingBad`) und ließ das Etikett „Drehgeschwindigkeit" stehen, weil kein Abzug gefunden war. Die
+Antwort lag eine Stufe tiefer:
+
+```
+0x8c059814:  fldi0  fr3
+0x8c059818:  fmov   @(r0,r3),fr2        ; enemy+0x10
+0x8c05981a:  fcmp/gt fr3,fr2
+0x8c05981c:  bt     ...                 ; ueberspringen wenn > 0
+0x8c05981e:  mov    #8,r5               ; -> FUN_8c05dd9c(enemy, 0x8) = Died
+```
+
+Dieselbe Form ein zweites Mal bei `0x8c05b7cc` — dort direkt nach einem `FUN_8c05ddcc(enemy,
+0x1000000)` (= `Explosions`), also „du warst in einer Explosion, und wenn du jetzt bei null bist,
+stirbst du".
+
+Die Schwelle ist `fldi0`, **exakt Null**. Zusammen mit dem Reset auf den Profilwert und den zwei
+Bruchteilsstufen: Rücksetzen auf Maximum, zwei Stufen, Tod bei null. **PPF-Tag 2 ist die maximale
+Gesundheit.** Der Korpus passt: 40–100 bei Fußsoldaten, 10000 bei Gladiator und Adam3, **1** beim
+Fahrprüfungs-Dummy `B04_01`.
+
+### 5. Das **verfeinert** einen dokumentierten Befund, es widerlegt ihn nicht
+
+Die HP-/Schadenszeilen dieses Journals schließen: „der Spieler nimmt Schaden über eine numerische
+Primitive, Gegner werden nur per Skriptereignis benachrichtigt". Das war aus dem **Explosionspfad**
+hergeleitet (`API[206]` Bit `0x2` → Ereignis `0x1d`) und stimmt **für diesen Pfad** weiterhin: er
+fasst kein Zahlenfeld an. Nur folgt daraus nicht, dass der Gegner keines *hat*.
+
+### 6. Was ich weiter nicht gefunden habe — und warum es die Benennung nicht trägt
+
+Den **Abzug**. Drei verschieden geformte Suchen im Gegnerbereich blieben leer:
+
+| Suchform | Treffer |
+|---|---|
+| Lesen `+0x10` → rechnen → zurückschreiben, gleiche Basis | 0 |
+| irgendein `fsub` und danach Speichern nach `+0x10` (bildweit) | 8, keiner am Gegner |
+| `add #16,rN` als Zeiger an einen Helfer | 76, alles Matrixidiom |
+
+Vermutlich läuft er über einen Helfer mit Zeigerargument, den keine dieser Formen sieht. Die
+Benennung hängt nicht daran: Reset auf das Maximum, zwei Bruchteilsstufen und Tod bei null
+identifizieren das Feld für sich.
+
+*(Nicht behauptet: dass `FUN_8c10e8b6` — im Journal „die generische Schadens-/Todesprimitive" —
+falsch etikettiert ist. Ihr erster Block ist Zufallszahl plus ein Aufruf in das Vibrationsband
+`0x8c115xxx`, also Trefferrückmeldung; die Funktion verzweigt danach aber weiter, und ich habe nur
+den Anfang gelesen.)*
+
+### Offen
+
+* Der Abzugsschreiber von `enemy+0x10`.
+* PPF-Tags 3, 4, 9, 16, 17, 18 — insbesondere ob 16/17/18 (nur bei den sechs Bossen, Werte
+  `0.3,13` / `0.6,26` / `0.3,30`) an derselben Gesundheitsachse hängen.
+* Erzeuger von `0x10` (`PassedOut`) und `0x80` (`Stumble_ByShot`).
+* Weiter offen: `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`, Angriffszyklus 1/2,
+  Klassen 3/4/6, `RENDER SEARCHPOINTS`.
+
+> **Wer eine Leiter in der Mitte betritt, sollte zuerst nach unten schauen.** (242) hat die
+> 0,5-/0,25-Stufen gefunden, daraus „das sieht aus wie ein Vorrat" geschlossen und dann nach dem
+> *Abzug* gesucht — der schwersten verfügbaren Frage. Die leichteste stand zwei Bildschirmseiten
+> weiter: dieselbe Größe gegen `fldi0` mit `Died` daran. Der **Grenzfall** einer Größe ist fast
+> immer billiger zu finden als ihre Dynamik, und er benennt sie genauso gut.

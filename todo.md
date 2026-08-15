@@ -21818,3 +21818,76 @@ habe — vom `mov #8,r0`-Muster auf „jedes Register, das `r15+8` hält". Der P
 > die schlimmere Richtung. Ein zu enger Scan produziert nicht nur Lücken; er produziert auch
 > **Funktionsgrenzen, die es nicht gibt**, weil man Code, den er übersieht, stillschweigend dem
 > Nachbarn zurechnet.
+
+## (246) Der Verbraucher benennt das Paar: Tags 16/17/18 sind (Verstärkung, Winkelschritt je Bild)
+
+(245) hat die *Einheit* der PPF-Float-Paare belegt (π/180 im Poolwort → Grad) und die *Bedeutung*
+ausdrücklich offen gelassen: „liest sich wie eine Dreh- oder Zielrate, aber das ist eine Gestalt,
+kein Beleg." Diese Runde liefert den Beleg — über den Verbraucher.
+
+### 1. Wer liest `aiobj+0x80`/`+0x84`?
+
+Scan über alle Float-Zugriffe auf beide Offsets: 81 bzw. 86 Treffer, das meiste Stapelrauschen
+(`@(r0,r15)`). Nach Filterung auf Nicht-Stapelbasis fallen zwei Stellen auf, die **beide Felder
+zusammen** lesen: `0x8c0fc012`/`0x8c0fc01e` und `0x8c0fcdc0`/`0x8c0fcdcc` — beide im KI-Objektcode.
+
+### 2. Die Aufrufstelle
+
+```
+fr6 = aiobj+0x84      ; Tag a, skaliert
+fr5 = aiobj+0x80      ; Tag b, schon in Bogenmass
+fr4 = aiobj+0x318     ; ZIEL
+r5  = aiobj+0x7c
+r4  = aiobj+0x74
+FUN_8c0fa798(r4, r5, fr4, fr5, fr6)
+```
+
+### 3. `FUN_8c0fa798` ist eine ratenbegrenzte Winkelannäherung
+
+```
+lokal = fr6 * G                       ; G = die Bildratennormierung aus (245)
+FUN_8c0fa5dc(&lokal, 0.0f, 1.0f)      ; klemmen
+delta = ziel - *ptr
+FUN_8c0fa63a(&delta)                  ; NORMIEREN
+if (|delta| > fr5 * G) { ... *ptr += G * schritt ... }   ; per fmac
+```
+
+**`FUN_8c0fa63a` ist der Winkelnormierer** — seine drei Literale sind `6.283185`, `-3.141593`,
+`3.141593`, also die klassische Faltung auf `(-π, π]`. Damit ist zweifelsfrei ein **Winkel** im
+Spiel, nicht irgendein Skalar.
+
+Unabhängige Gegenprobe: das getriebene Feld `aiobj+0x74` steht in der schon dokumentierten
+Peilungsformel des Wahrnehmungsblocks (`+0xc8 = +0xdc - obj[0x284] - obj[0x74]`, siehe (229)) —
+zwei getrennt hergeleitete Wege, dieselbe Aussage „das ist ein Winkel".
+
+### 4. Damit benannt
+
+| Komponente | Feld | Bedeutung |
+|---|---|---|
+| a (`+0x38`/`+0x40`/`+0x48`) | `aiobj+0x84` | **Verstärkung** der Annäherung (geklemmt auf [0,1]) |
+| b (`+0x3c`/`+0x44`/`+0x4c`) | `aiobj+0x80` | **maximaler Winkelschritt je Bild**, in Grad geschrieben |
+
+Bei den 30 fps, gegen die (245)s Faktor normiert, sind die drei Voreinstellungen **390°/s**,
+**780°/s** und **900°/s** — plausible Drehgeschwindigkeiten für einen Boss, der sich zum Spieler
+dreht, und die Verdopplung von Tag 16 auf Tag 17 ist genau eine „schnelle" Stufe.
+
+### 5. Was die Runde methodisch zeigt
+
+(245) hat die Benennung **verweigert**, obwohl die Gestalt schon damals eindeutig aussah. Das war
+richtig: die Bestätigung kam nicht aus mehr Nachdenken über dieselben Zahlen, sondern aus **einer
+anderen Richtung** — dem Verbraucher statt dem Erzeuger. Und sie hing an drei Literalen in einer
+Funktion, die im Erzeugerpfad überhaupt nicht vorkommt.
+
+### Offen
+
+* Welche der beiden Zeiger (`aiobj+0x74` / `+0x7c`) im Helfer Ist-Wert und welcher Geschwindigkeit
+  ist — der Helfer ist nicht vollständig modelliert.
+* Woher `aiobj+0x318` (das Ziel) kommt.
+* Tag 18s eigener Verbraucher (`0x8c0de35e`) und der Siebenfach-Verteiler aus (245).
+* Weiter offen: PPF-Tags 3/4/9, `gegner+0x4bb4`, die `1.0f`-Klemme, Erzeuger von `0x10`/`0x80`,
+  `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`.
+
+> **Eine Gestalt bestätigt sich nicht durch Nachdenken, sondern durch eine zweite Richtung.** (245)
+> hatte alle Zahlen beisammen — Skalar, Grad, Zweistufenschaltung — und trotzdem war „Drehrate" nur
+> geraten. Was fehlte, war nicht Evidenz *über* die Zahlen, sondern Evidenz von der **anderen Seite
+> des Feldes**: wer sie liest. Der Unterschied kostete einen Scan über zwei Offsets.

@@ -769,9 +769,25 @@ Seven **byte-identical** tail blocks between `0x8c057740` and `0x8c057d90` (stri
 with the same `FUN_8c0fb41e(aiobj, tag16a, tag16b)` call — the shared ending of a seven-case
 dispatcher, not seven different uses.
 
-What the pair *means* is **not** established: `(scalar, angle-in-degrees)` stored next to each other
-in the AI object, frame-rate normalised, with a near/far-style two-preset switch, reads like a turn
-or aim rate — but that is a shape, not evidence, and it is left unnamed.
+**What the pair means, established one round later** (`todo.md` (246)): it is
+**`(gain, maximum angular step per frame in degrees)` for a rate-limited turn toward a target
+angle.** The consumer is `0x8c0fc040`:
+
+```
+FUN_8c0fa798(&aiobj+0x74, &aiobj+0x7c,
+             fr4 = aiobj+0x318,   /* target angle              */
+             fr5 = aiobj+0x80,    /* = tag b, already radians   */
+             fr6 = aiobj+0x84)    /* = tag a                    */
+```
+
+`FUN_8c0fa798` computes `delta = target - current`, normalises it through **`FUN_8c0fa63a`, which
+wraps into `(-pi, pi]`** using the literals `6.283185` / `-3.141593` / `3.141593`, and only steps
+when `|delta| > fr5·G` — a wrap-aware, rate-limited angular approach updated via `fmac`. That the
+driven field `aiobj+0x74` is an angle is independently confirmed: it appears in the documented
+perception-block bearing formula (`+0xc8 = +0xdc - obj[0x284] - obj[0x74]`).
+
+At the 30 fps the scale factor references, the three presets are **390°/s**, **780°/s** and
+**900°/s**.
 
 **Tags `9`, `16`, `17`, `18` are boss-only** (2026-08-15, `todo.md` (241)). Across all 100 real
 `.PPF` files they appear in exactly six profiles — `Adam1`, `Adam2`, `Adam3`, `Gladiator`,

@@ -141,9 +141,16 @@ def main():
 
     per_api, totals, scripts = collect()
     print(f"# resolved string arguments per CALL_API index "
-          f"({len(per_api)} APIs receive at least one)\n")
+          f"({len(totals)} APIs called, {len(per_api)} receive at least one "
+          f"pointer-shaped argument)\n")
 
-    for api in sorted(per_api):
+    # Iterate *every* called API, not only those with ADDR_A/ADDR_B operands.
+    # Before 2026-08-15 this looped over `per_api`, so any API whose arguments
+    # are all PUSH_INT/PUSH_FLT literals (e.g. API[554]/[555]/[556], the
+    # searchlight trio) was silently absent from the report -- which reads as
+    # "0 call sites" and nearly produced a bogus "dead code" finding. See
+    # todo.md (235).
+    for api in sorted(totals):
         if wanted is not None and api not in wanted:
             continue
         vals = per_api[api]

@@ -834,6 +834,41 @@ buckshot. Weapon 2 is the shotgun by behaviour, not just by name.
 The `== 5` special case therefore means "pistol, plus flag `record+0x58`" (13 corpus sites, among
 them all three `S22_GS_Outside*` profiles). What `+0x58` gates is not established.
 
+**The 28-byte weapon record is an animation set** — resolved 2026-08-15, `todo.md` (249). All seven
+fields have readers (20 sites across the class modules 0/1/2/5/6, all via
+`rec = aiobj[0x1ac] + aiobj[0x160]*28`):
+
+| off | meaning | evidence |
+|---|---|---|
+| `+0x00` (`u16`) | **magazine size** | 6 sites, always stored to `aiobj+0x164` |
+| `+0x04` | clip **RELOAD** | `0x8c06772c`, `0x8c067628` |
+| `+0x08` | clip **FIRE_HIGH** | `0x8c0674f8`, `0x8c06b11e`, `0x8c06dcf6` |
+| `+0x0c` | clip **FIRE_MID** | `0x8c067494`, `0x8c068632`, `0x8c06b088`, `0x8c06b9c4`, `0x8c06dc60` |
+| `+0x10` | clip **FIRE_LOW** | `0x8c067590`, `0x8c06b190`, `0x8c06dd68` |
+| `+0x14` | clip **WIGGLE** | `0x8c067352` |
+| `+0x18` | always `0xffffffff` | no reader found |
+
+Each clip field is `shll2`'d and indexes the pointer array
+`*(gameobject[4] + 24 + gameobject[0x1e7]*4) + 8`; the result goes to `FUN_8c07eb2c`, which reads
+`clip[10]` as a frame count and clamps its blend weight at `ctx+0x420` into `[0,1]`.
+
+The **names come from the `.AAD` manifest**: `assets/ENEMIES/OBJECT/ENEMIES/ENEMY_NORMAL.AAD` has
+clips 19–23 `NORMAL_GUN_{RELOAD,FIRE_HIGH,FIRE_MID,FIRE_LOW,WIGGLE}`, 24–28 the same for `MP5_`,
+29–33 for `SPAS_`. The class-0 ROM table holds exactly `[19,20,21,22,23]` for weapon 1,
+`[29..33]` for weapon 2 and `[24..28]` for weapon 3 — a third independent confirmation of the
+weapon naming above. Because the table hangs off the **class**, every class-0 model must expose
+those clips at the same ordinals; verified across all seven `assets/ENEMIES/*.AAD` (54/55/58 clips
+each, ordinals 19–33 identical by name). Adam2 (`[0,2,2,3,0]` / `[0,4,4,5,0]` = grenade / laser)
+and Greywolf (`[0,8,8,9,0]`) have no HIGH clip, so `+0x08` repeats `+0x0c` in both — the expected
+signature.
+
+**HIGH vs LOW is the aim elevation.** `0x8c0674cc`: `if (0.0f > aiobj[0x23c])` → HIGH else LOW,
+both with weight `fabs(aiobj[0x23c])`; MID runs unconditionally first with weight `0.0f`.
+`0x8c068588` writes `aiobj[0x23c] = -(aiobj[0x258] * 1.6370223f)`, and `1/1.6370223 = 0.610865`
+rad = **exactly 35°** (the neighbouring `aiobj[0x238]` uses `2.2918313f`, `1/x` = **exactly 25°**).
+So it is a pitch normalised to its maximum cone, landing in `[-1,1]` — sign picks up/down,
+magnitude is the blend weight, matching the `[0,1]` clamp in `FUN_8c07eb2c`.
+
 **Magazine counter.** The posture-change handler (`aiobj+0x1b0 != 0`, one per class, e.g.
 `FUN_8c061114`) reloads `aiobj+0x164 = *(u16*)(aiobj[0x1ac] + aiobj[0x160]*28)` and then runs the
 submesh switch. The shot path at `0x8c0fbf82` does `aiobj+0x164 -= 1; aiobj+0xd4 = 1` (fire

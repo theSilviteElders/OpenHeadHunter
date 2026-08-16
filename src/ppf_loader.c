@@ -322,3 +322,80 @@ void ppf_free(PpfProfile *p)
     free(p->blocks);
     memset(p, 0, sizeof(*p));
 }
+
+/* ------------------------------------------------------------------ */
+/* Subgoal vocabulary                                                  */
+/* ------------------------------------------------------------------ */
+/*
+ * A tag-8 block row is a SUBGOAL PUSH: values[0] indexes the enemy AI's
+ * 68-entry subgoal-name table, which lives in the ROM at 0x8c13f5b0-0x8c13f9bc
+ * (documented since 2026-07-18 in the enemy-goal-dispatcher work; the names
+ * below are that table, dumped verbatim). The remaining values are that
+ * subgoal's arguments.
+ *
+ * Confirmed by the two entries that carry world coordinates:
+ *   8 1 , 0 , 25100 , 0 , 17400 , 100 , 99999999 , 150   -> "Get To"
+ *   8 2 , 0 , 26196 , 0 , 17690                          -> "Get Within Firing Range"
+ * both of the shape (mode, x, y, z, ...), and the x/z values are
+ * real world positions -- src/game_main.c's pre-existing NPC placement scrapes
+ * exactly this row out of the raw bytes with sscanf and gets working spawn
+ * points from it. So the rows are real, and this is the structured way to read
+ * them.
+ *
+ * NOT everything fits: e.g. a `Stealth_Attacked` block pushes `8 41`, and 41 is
+ * "Sit Down" rather than the table's own "Stealth Attacked" (47). Either those
+ * rows mean something else, or the vocabulary is not a flat index everywhere.
+ * Flagged rather than explained.
+ */
+static const char *const k_ppf_subgoal_names[PPF_SUBGOAL_COUNT] = {
+    "Go To", "Get To", "Get Within Firing Range", "Get Within Range",
+    "Ready Weapon", "UnReady Weapon", "Aim", "Remove Aim",
+    "Fire", "Reload", "Get Up", "Fall Down",
+    "Halt", "Turn Towards", "Quick Turn Towards", "Align with dir",
+    "Change path", "Add CallBack", "Do Nothing", "Reaction",
+    "Alert others", "Gun Attack", "Update Caution", "Speech",
+    "Wait Other Anim", "Wait Other UB Anim",
+    "Dodge must be added to subgoalqueue 0", "Dodge",
+    "Goal Completed", "Activate Stimuli", "Activate", "Deactivate",
+    "Play Other Anim", "Start Other Anim", "Set Focus", "Set Head Mode",
+    "Wait", "Crouch", "Rise from Crouch", "Crouch if clear",
+    "Synchronize", "Sit Down", "Stand up", "Sleep",
+    "Feel Door", "Remove Previous", "Stumble", "Stealth Attacked",
+    "Set Guard Pos here", "Get To Last Seen Hero Position", "DISSAPEAR", "DIE",
+    "FIRE FOREVER", "THROW GRENADE", "RESET GOAL AGE", "EMPTY SUBGOAL QUES",
+    "Script Message", "All Search", "Adam2 Fire Grenade", "Adam2 Fire Laser",
+    "Adam2 Destroy Object", "SetTurnSpeed", "Adam2_FireWeapon",
+    "Adam3_HitHeroOneHand", "Adam3_HitHeroTwoHands",
+    "StopVertexColorAnimation", "StartVertexColorAnimation", "MaintainPositionXZ",
+};
+
+const char *ppf_subgoal_name(int id)
+{
+    if (id < 0 || id >= PPF_SUBGOAL_COUNT) return NULL;
+    return k_ppf_subgoal_names[id];
+}
+
+int ppf_find_spawn(const PpfProfile *p, float out_pos[3])
+{
+    if (!p || !out_pos) return 0;
+    for (int b = 0; b < p->block_count; b++) {
+        const PpfBlock *B = &p->blocks[b];
+        for (int r = 0; r < B->row_count; r++) {
+            const PpfBlockRow *row = &B->rows[r];
+            if (row->tag != 8 || row->count < 5) continue;
+            if (row->values[0] != PPF_SUBGOAL_GET_TO &&
+                row->values[0] != PPF_SUBGOAL_GET_WITHIN_FIRING_RANGE) continue;
+            /* (subgoal, mode, x, y, z, ...). y is a real height in 9 of the
+             * 19 profiles that have a placement row (100 in the VR ranges,
+             * -665 in AquaBossBiker1); the other 10 store 0 and need a floor
+             * snap. An earlier version of this comment claimed y was always 0
+             * -- it was written from the first sample looked at, and the
+             * corpus disproved it immediately. */
+            out_pos[0] = (float)row->values[2];
+            out_pos[1] = (float)row->values[3];
+            out_pos[2] = (float)row->values[4];
+            return 1;
+        }
+    }
+    return 0;
+}

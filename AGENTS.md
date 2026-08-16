@@ -9,9 +9,9 @@
 _Milestone: all 619 entries have a stack-correct pop/push shape — zero bare `(void)s; /* stub */` placeholders remain._
 
 **2. Game-asset file coverage** — files across 141 AHF archives (both discs) with a working loader
-`▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░` **96.7%** (46462/48067)
+`▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░` **96.7%** (46463/48067)
 
-_Methodology: Bar 1 counts `asb_api.c` CALL_API entries whose header comment carries a real semantic name, not just a bare `FUN_addr` — see `tools/progress_bars.py`. Bar 2 counts files packed into every `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port (`.ABD` `.ACT` `.ADP` `.AGD` `.AIA` `.AOA` `.AOB` `.APT` `.ASB` `.ASW` `.CSV` `.PPF` `.PVR`); it measures asset-pipeline ingestion, not gameplay/UI/AI completeness — that's what Bar 1 (and `todo.md`'s roadmap) tracks. Neither bar implies the game is fully playable at 100%; both are necessary, neither is sufficient. Regenerate: `python3 tools/progress_bars.py`. Recompute after implementing/relabeling ASB APIs or adding a new file-format loader.
+_Methodology: Bar 1 counts `asb_api.c` CALL_API entries whose header comment carries a real semantic name, not just a bare `FUN_addr` — see `tools/progress_bars.py`. Bar 2 counts files packed into every `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port (`.ABD` `.ACT` `.ADP` `.AGD` `.AIA` `.AOA` `.AOB` `.APT` `.ASB` `.ASW` `.AVQ` `.CSV` `.PPF` `.PVR`); it measures asset-pipeline ingestion, not gameplay/UI/AI completeness — that's what Bar 1 (and `todo.md`'s roadmap) tracks. Neither bar implies the game is fully playable at 100%; both are necessary, neither is sufficient. Regenerate: `python3 tools/progress_bars.py`. Recompute after implementing/relabeling ASB APIs or adding a new file-format loader.
 
 <!-- PROGRESS-BARS-END -->
 
@@ -761,7 +761,16 @@ OR-expression (`a | b`). `cond_mask` uses the same condition bits the flat tags 
 block's `<Name>` is the designers' own label for it — `524288` is literally named `Noticed_Hero`
 (tag `15`'s documented `0x80000`) and `8` is named `Died`, which is how the mapping was confirmed.
 `goal_id 2` is named `Alerted`, i.e. the combat-positioning goal from `todo.md` (252).
-**Not established**: what `second` selects, and the field meaning of the `7`/`8`/`22` rows. The
+**Tag-`8` rows are SUBGOAL PUSHES** (2026-08-16, `todo.md` (256)): `values[0]` indexes the AI's
+68-entry subgoal-name table at ROM `0x8c13f5b0`–`0x8c13f9bc`, the rest are that subgoal's arguments.
+Subgoals `1` (`Get To`) and `2` (`Get Within Firing Range`) carry a world position as
+`(mode, x, y, z, …)` — **this is where a level's enemy spawns live on disk**, answering an open
+question `docs/formats.md` had left standing since the AGD `DYNO` retraction. 19 of the 100 shipped
+profiles carry such a row; the rest are shared behaviour templates. `src/ppf_loader.c` exposes
+`ppf_subgoal_name()` and `ppf_find_spawn()`. Caveat: a few rows do not fit a flat index (a
+`Stealth_Attacked` block pushes `8 41`, and 41 is `Sit Down`, not `Stealth Attacked` at 47) — noted,
+not explained.
+**Still not established**: what `second` selects, and the field meaning of the `7`/`22` rows. The
 naming pattern (`_Search` -> 1, `_Investigate` -> 11, `_All` -> `0x7fffffff`) looks like a filter on
 the enemy's *current* goal, but the consumer (`FUN_8c059bc8`) has not been read.
 

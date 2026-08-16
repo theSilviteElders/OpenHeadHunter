@@ -110,6 +110,29 @@ typedef struct {
 
 #define PPF_HAS(p, tag) (((p)->has_tag >> (tag)) & 1u)
 
+/* A tag-8 block row is a SUBGOAL PUSH: values[0] indexes the enemy AI's
+ * 68-entry subgoal vocabulary (ROM table 0x8c13f5b0-0x8c13f9bc), the rest are
+ * that subgoal's arguments. See the note above k_ppf_subgoal_names in the .c
+ * for what is confirmed and what is not. */
+#define PPF_SUBGOAL_COUNT                    68
+#define PPF_SUBGOAL_GET_TO                    1
+#define PPF_SUBGOAL_GET_WITHIN_FIRING_RANGE   2
+
+/* Name for a subgoal id, or NULL if out of range. */
+const char *ppf_subgoal_name(int id);
+
+/* Finds this profile's first placement row -- a tag-8 "Get To" or "Get Within
+ * Firing Range" with a world position -- and writes (x, y, z). Returns 1 if
+ * one was found. y is NOT always 0 -- 9 of the 19 profiles that carry a
+ * placement row have a real height (100 in the VR-range profiles, -665 in
+ * AquaBossBiker1), so a caller must not assume ground level. The other 10 do
+ * store 0 and need a floor snap.
+ *
+ * This answers docs/formats.md's long-standing open question "where do this
+ * level's enemy spawns come from on disk": they are subgoal arguments inside
+ * the enemy's own .PPF. */
+int ppf_find_spawn(const PpfProfile *p, float out_pos[3]);
+
 /* Parses an in-memory .PPF. Returns 1 on success, 0 only if the buffer is
  * empty/NULL -- the format has no magic and the DC parser skips anything it
  * does not recognise, so this one does too. On success the profile owns

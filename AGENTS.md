@@ -789,6 +789,55 @@ file — it is one per *(file, enum)* pair. Each of the seven dispatcher cases f
 sets `aiobj+0x228`. Both are consumed as **table indices**. What the enum selects was left open
 there and is **resolved below**.
 
+### Enemy RESPAWN + the room record — resolved 2026-08-16, `todo.md` (254)
+
+`FUN_8c06e9b0(room, enemy)` **respawns a dead room member** and returns `1` on success; it is the
+predicate that spends `room+0x444`, `API[563]`'s `aux_int`. Guards: bank `0xbe` (room cleared) must
+be clear and bank `0xbf` must be set. It picks a free spawn point, then:
+
+```
+FUN_8c056dd8(enemy); enemy[0x00] = 1
+FUN_8c058cfc(enemy, p[0x00], p[0x04], p[0x08])   /* teleport */
+FUN_8c05b8a0(enemy, p[0x0c], 0)                  /* facing   */
+memcpy(enemy+0x4bb0, 0x8c235588, 12)             /* last-known hero pos */
+enemy[0x4bb4] += 80.0f                           /* eye height, not floor */
+FUN_8c05ddcc(enemy, 4)                           /* raise condition flag 4 */
+```
+
+`FUN_8c058cfc(enemy, x, y, z)` is therefore **the enemy teleport**: it re-resolves the nav node via
+`FUN_8c0a1ce4(enemy[0x24], …)` into `enemy+0x28`/`+0x2c`/`+0x30` and writes the position to
+`enemy+0x4b80`, `enemy[0x1c]+8` (the game-object transform), `enemy+0x5c` and `enemy+0x68`. (It was
+also the first false positive `tools/find_field_reads.py` ever produced — see the comment in that
+tool.)
+
+**Room record, `0x480` bytes**, allocated by `FUN_8c06e728` from the K&R heap:
+
+| Offset | Contents |
+|---|---|
+| `+0x000` | spawn-point count |
+| `+0x004` | spawn points, stride `0x24`: `+0x00/+0x04/+0x08` position, `+0x0c` yaw, `+0x14`/`+0x18` filter fields (vs `*0x8c14d790`/`*0x8c14d794`), `+0x1c` occupied, `+0x20` optional id → `FUN_8c0d6020` |
+| `+0x43c` | room id |
+| `+0x440` | respawn-budget base (`API[563]` `aux_int`) |
+| `+0x444` | live budget = base + `2 × <games cleared>` |
+| `+0x448` | `API[563]` `aux_float` — still untraced |
+| `+0x44c` / `+0x450` | member count / member (enemy) pointers |
+| `+0x470` | respawn timer (threshold `*0x8c147b2c`) |
+| `+0x474` | mode `0`/`1`/`2` — selects the spawn-point filter |
+| `+0x478` | bitmask; bit 0 → random pick, bit 1 → budget counts toward "cleared" |
+
+The spawn points are the same `0x24`-byte records `API[565]`/`register_room_trigger_point`
+(`FUN_8c06e868`) creates — `src/asb_api.c` calls them "trigger points"; they are **spawn points**.
+`enemy+0x4c5c` is the member's down flag (the survivor scan tests `== 0`, the respawn path `!= 0`).
+
+**This is *enemy* respawn** and does not contradict `memory/project_bike_race_checkpoints.md`'s
+"no respawn" finding, which is about *player* checkpoints/autosave.
+
+**`0x8c235588` is the hero's LAST KNOWN position**, a `Vec3` fed from the live hero position by
+`0x8c0596d0` (`memcpy(0x8c235588, 0x8c2e1a64, 12)` then `*0x8c23558c += 80.0f`). The documented
+global alert level `_DAT_8c235594` sits exactly 12 bytes past it — one struct. **This refines the
+(252) correction below**: `0x8c2e1a64` is a hero position, but the *current* one; "last known"
+belongs to `0x8c235588`. The `enemy+0xd0` chain in (252) is unaffected.
+
 ### ActionPoints at RUNTIME — resolved 2026-08-16, `todo.md` (252)
 
 The `.APT` **file** format is documented in `docs/formats.md` ("APT — ActionPoint Resource") and

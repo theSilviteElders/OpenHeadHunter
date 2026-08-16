@@ -14918,8 +14918,13 @@ static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98  register_room(room
     int   aux_int   = asb_pop_int(s);
     int   room_id   = asb_pop_int(s);
     /*
-     * aux_int RESOLVED 2026-08-16, todo.md (253) -- it is the room's
-     * CLEAR QUOTA, not an opaque parameter. FUN_8c06e728 stores it twice:
+     * aux_int RESOLVED 2026-08-16, todo.md (253), refined by (254): it is
+     * the room's ENEMY-RESPAWN BUDGET. (253) called it a "clear quota" --
+     * that is the effect, not the thing; the predicate that spends it,
+     * FUN_8c06e9b0, turned out to be a respawn (it teleports a dead member
+     * to one of the room's spawn points via FUN_8c058cfc, sets its facing,
+     * primes it with the last-known-hero-position alert target, raises
+     * condition flag 4, and returns 1). FUN_8c06e728 stores it twice:
      * room+0x440 keeps the registered value untouched, room+0x444 is the
      * live working copy, and right after the copy it does
      *
@@ -14928,13 +14933,20 @@ static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98  register_room(room
      * where <games cleared> is _DAT_8c238738, the New Game Plus playthrough
      * counter (save offset 0x2c64). The working copy is then a SECOND,
      * independent gate on "room cleared": FUN_8c06f1e8 fires flag bank 0xbe
-     * plus ASB event 0x22 only when *both* every member passes the
-     * enemy+0x4c5c test AND (!(room+0x478 & 2) || room+0x444 <= 0). It is
-     * decremented at 0x8c06f31a, forced to 0 by FUN_8c06f020 alongside the
-     * cleared flag, and re-loaded from room+0x440 at 0x8c06f406.
+     * plus ASB event 0x22 only when *both* every member is down
+     * (enemy+0x4c5c != 0) AND (!(room+0x478 & 2) || room+0x444 <= 0) --
+     * i.e. a room counts as cleared only once it has run out of respawns.
+     * The budget is spent at 0x8c06f31a (one per successful respawn, gated
+     * by the room+0x470 timer), forced to 0 by FUN_8c06f020 alongside the
+     * cleared flag, and re-loaded from room+0x440 at 0x8c06f406. So New
+     * Game Plus literally means "every room throws two more waves at you
+     * per completed playthrough".
+     *
+     * Note this is ENEMY respawn; it does not contradict the documented
+     * finding that the game has no player checkpoint/autosave respawn.
      *
      * Still unmodeled HERE on purpose: this port has no games-cleared
-     * counter and no quota consumer, so storing it would be dead state.
+     * counter and no respawn subsystem, so storing it would be dead state.
      * aux_float (room+0x448) remains untraced.
      */
     (void)aux_float; (void)aux_int;

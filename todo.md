@@ -22696,3 +22696,117 @@ die Korrektur um zwei Byte fand den Aufrufer `FUN_8c029f98` = `API[563]`.
 > (`grep 8c238738 todo.md`) — nicht nach dem Thema. Nach dem Thema haette ich hier nie gesucht: ein
 > Debugmenue-Eintrag und eine Gegner-Deckungswahrscheinlichkeit haben nichts gemeinsam ausser dieser
 > einen Adresse.
+
+---
+
+## (254) `FUN_8c06e9b0` ist ein GEGNER-RESPAWN — `raum+0x444` ist ein Wiedereinsetz-Budget
+
+Die einzige offene Zeile aus (253) („was gibt `FUN_8c06e9b0` zurueck — davon haengt ab, was
+`+0x444` zaehlt"). Antwort: **`1`, wenn ein toter Gegner wieder ins Spiel gesetzt wurde.**
+
+### Die Funktion, ganz
+
+```
+FUN_8c06e9b0(raum, gegner):
+    if (flagge(0xbe, raum[0x43c])) return 0;      // Raum bereits geraeumt
+    if (!flagge(0xbf, raum[0x43c])) return 0;     // Raum nicht scharf
+    <Vorbereitung mit 0x8c148848, FUN_8c09ae84, FUN_8c1243b8; wenn raum[0x478] != 0
+     zusaetzlich FUN_8c0b6c4c/FUN_8c123c94 (Zufall modulo), sonst wahl = -1>
+    bester = 0
+    fuer i < raum[0x00]:                           // raum[0x00] = Zahl der Einsetzpunkte
+        p = raum + 4 + i*0x24                      // Schrittweite 36
+        if (p[0x1c] != 0) weiter                   // belegt
+        <Filter ueber p[0x14]/p[0x18] gegen *0x8c14d790/*0x8c14d794 und raum[0x474] (0/1/2)>
+        bester = p (mit Vorzug fuer i == wahl)
+    if (!bester) return 0;
+    FUN_8c056dd8(gegner); gegner[0x00] = 1
+    FUN_8c058cfc(gegner, bester[0], bester[4], bester[8])    // TELEPORT
+    FUN_8c05b8a0(gegner, bester[12], 0)                      // Blickrichtung
+    memcpy(gegner+0x4bb0, 0x8c235588, 12)                    // Alarmziel setzen
+    gegner[0x4bb4] += 80.0f                                  // Augenhoehe statt Boden
+    FUN_8c05ddcc(gegner, 4)                                  // Zustandsflagge 4 heben
+    if (bester[0x20] != -1) FUN_8c0d6020(bester[0x20], gegner, 0.0f, …)
+    return 1
+```
+
+`FUN_8c058cfc` ist damit benannt: **Gegner-Teleport.** Es loest ueber `FUN_8c0a1ce4(gegner[0x24],
+pos, …)` den Navigationsknoten neu auf (`gegner+0x28`/`+0x2c`/`+0x30`) und schreibt die Position in
+`gegner+0x4b80`, in `gegner[0x1c]+8` (die Objekttransformation) sowie in `gegner+0x5c` und `+0x68`.
+Kleine Genugtuung: genau diese Funktion war der **erste Fehlalarm** von
+`tools/find_field_reads.py` (siehe der Kommentar im Werkzeug) — jetzt hat sie einen Namen.
+
+Die letzten drei Zeilen sind woertlich das Idiom aus (227)/(228): dieselbe `+80.0f`-Korrektur, damit
+der wiedereingesetzte Gegner geradeaus statt auf den Boden schaut.
+
+### Korrektur an meiner eigenen (253)-Prosa
+
+(253) nannte `raum+0x444` die „Raum-Raeumquote". Das ist die Wirkung, nicht die Sache. `+0x444` ist
+ein **Wiedereinsetz-Budget**: es wird bei jedem gelungenen Respawn um 1 gesenkt (`0x8c06f31a`), aus
+`+0x440` neu geladen (`0x8c06f406`), und der Raum gilt erst dann als geraeumt, wenn **beides** gilt —
+alle Mitglieder tot **und** das Budget aufgebraucht.
+
+Damit heisst New Game Plus hier woertlich: **jeder Raum wirft pro abgeschlossenem Durchgang zwei
+zusaetzliche Gegnerwellen.**
+
+Der Zeitgeber davor (`raum+0x470`, Schwelle `*0x8c147b2c`) taktet die Wiedereinsetzung; er wird nach
+jedem Versuch auf `0` zurueckgesetzt. `gegner+0x4c5c` ist die Mitgliedsbedingung: die
+Ueberlebenden-Zaehlung nimmt `== 0`, der Respawn-Pfad `!= 0` — also **„dieses Mitglied ist tot"**.
+
+### Der Raumsatz (0x480 Byte), soweit gelesen
+
+```
++0x000  u32          Zahl der Einsetzpunkte
++0x004  0x24 * n     Einsetzpunkte: +0x00/+0x04/+0x08 Position, +0x0c Gierwinkel,
+                     +0x14/+0x18 Filterfelder, +0x1c belegt-Flagge, +0x20 optionale ID
++0x43c  u32          raum_id
++0x440  u32          Budget-Grundwert  (API[563] aux_int)
++0x444  u32          Budget, lebend    (= Grundwert + 2 * Durchspielungen)
++0x448  float        API[563] aux_float — weiterhin unbelegt
++0x44c  u32          Zahl der Mitglieder
++0x450  ptr * n      Mitglieder (Gegnerzeiger)
++0x470  float        Wiedereinsetz-Zeitgeber
++0x474  u32          Modus 0/1/2 (waehlt den Einsetzpunkt-Filter)
++0x478  u32          Bitmaske; Bit 0 -> Zufallsauswahl, Bit 1 -> Budget zaehlt fuer „geraeumt"
+```
+
+Die Einsetzpunkte sind dieselben 36-Byte-Saetze, die `API[565]`/`register_room_trigger_point`
+(`FUN_8c06e868`) anlegt — `src/asb_api.c` nennt sie „trigger points"; sie sind **Einsetzpunkte**.
+
+**Kein Widerspruch zu [[project_bike_race_checkpoints]]** („kein Respawn"): jene Aussage betrifft
+den *Spieler* (kein Checkpoint, kein Autosave). Dies hier ist Gegner-Wiedereinsetzung, ein anderes
+System.
+
+### Nebenbefund: `0x8c235588` ist die ZULETZT BEKANNTE Heldenposition
+
+`0x8c0596d0` (in `FUN_8c059384`, derselben Distanzband-Funktion aus (251)) tut:
+
+```
+memcpy(0x8c235588, 0x8c2e1a64, 12)
+*(float*)0x8c23558c += 80.0f          // Y, dieselbe Augenhoehen-Korrektur
+```
+
+Also: **`0x8c2e1a64` = die LEBENDE Heldenposition** (nur gelesen, 143-fach),
+**`0x8c235588` = die zuletzt bekannte** (12 Byte, aus der lebenden gespeist, wenn ein Gegner den
+Helden bemerkt). Und das schon dokumentierte `_DAT_8c235594`, der **globale Alarmpegel**
+([[project_global_alert_level]]), liegt genau `12` Byte dahinter — es ist **eine** Struktur:
+`{ float last_known_hero_pos[3]; … int alert_level; }`.
+
+**Damit praezisiere ich meine eigene (252)-Korrektur.** Dort schrieb ich, Follow-up 22s Bezeichnung
+„hero's-last-known-position global" fuer `0x8c2e1a64` sei „die richtige Lesart". Halb richtig:
+`0x8c2e1a64` ist eine Heldenposition, aber die **aktuelle**. Die „zuletzt bekannte" ist
+`0x8c235588`. Die Kette aus (252) (`gegner+0xd0` = Abstand zur lebenden Position) bleibt unberuehrt
+— sie wird durch die Unterscheidung nur schaerfer.
+
+### Offen
+
+* `raum+0x448` (`aux_float`), `bester[0x14]/[0x18]` und ihre Globalen `0x8c14d790`/`0x8c14d794`.
+* `FUN_8c0d6020(id, gegner, 0.0f, …)` beim Einsetzpunkt mit `+0x20 != -1`.
+* Aus (252): `ap+0x28`, `gegner+0x4c50`, `+0x148`, `+0x15c`.
+* Aus (251): `record+0x24`, `aiobj+0x318`, `gegner+0x4bb4`, `rec+0x02/+0x03` der Waffentabelle,
+  `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`.
+
+> **„Was zaehlt dieser Zaehler?" beantwortet man am Praedikat, nicht am Zaehler.** (253) hat
+> `+0x444` an vier Stellen gesehen — schreiben, senken, nullen, neu laden — und daraus „Quote"
+> geschlossen. Die Bedeutung lag in der *einen* Funktion, die ueber das Senken entscheidet. Ein
+> Zaehler ist immer nur so aussagekraeftig wie sein Praedikat; wer nur die Schreibstellen sammelt,
+> bekommt die Mechanik und verfehlt die Semantik.

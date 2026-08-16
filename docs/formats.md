@@ -1638,10 +1638,20 @@ offset 0x48  uint32 LE    the current GD-ROM disc number (DAT_8c15174c via FUN_8
                           this entry ("so a save made after the disc-swap point can prompt on load")
                           is confirmed by the shipped localization, which carries "Load from Disc 1"
                           and "Load from Disc 2" as load-menu entries
-offset 0x4c  char[50(+3)] a second scene-name-like string (staged via 0x8c24d444, itself filled
+offset 0x4c  char[50]     a second scene-name-like string (staged via 0x8c24d444, itself filled
                           from 0x8c2476ac elsewhere -- a DIFFERENT scene-name global from the one
-                          above), with up to 3 extra digit characters appended if a sub-index
-                          global (_DAT_8c238738) is nonzero (chapter/sub-level variant?)
+                          above)
+                          -- CORRECTED 2026-08-16, todo.md (253): this entry used to claim "up to
+                          3 extra digit characters appended if a sub-index global (_DAT_8c238738)
+                          is nonzero (chapter/sub-level variant?)". BOTH halves were wrong. The
+                          suffix is appended to offset 0x15, NOT here (FUN_8c09c5ec's order is
+                          strncpy(base+0x4c,...) -> strncpy(base+0x15,...) -> strncat(base+0x15,
+                          ...); `add #21` is 0x15, while 0x8c24a7cc - 0x8c24a780 is 0x4c). And it
+                          is not digits/a chapter index: the format string at 0x8c13c298 is
+                          " V%d", fed with _DAT_8c238738 + 1 -- the NEW GAME PLUS playthrough
+                          number, so a save from the 2nd run displays "<scene> V2". FUN_8c1247f8
+                          is strncat (walks r4 to its NUL first), ROM-verified, so the name really
+                          is extended rather than overwritten
 offset 0x80  bytes[0x2be4] the bulk of the save -- a live copy of a second, separate fixed
                           global staging region (0x8c2cf04c), itself broken into 6 named
                           sub-blocks (all confirmed via the load-side restore function's own
@@ -1699,6 +1709,22 @@ offset 0x80  bytes[0x2be4] the bulk of the save -- a live copy of a second, sepa
               the correct real offset now
 +0x2BA0 (0x40B)    the single-ID flag BYTE array (0x8c237198) -- as before, correct real offset
 +0x2BE0 (8B)  final field, source 0x8c149f38/0x8c149f3c cluster, not decoded
+```
+
+**The last 4 bytes of the buffer, offset `0x2c64`, were never documented** (the layout above stops at `0x80 + 0x2be4 = 0x2c64`, but the buffer is `0x2c68`). Found 2026-08-16, `todo.md` (253):
+
+```
+offset 0x2c64  uint32 LE   NUMBER OF GAMES CLEARED -- the New Game Plus playthrough counter
+                           (_DAT_8c238738). Writer 0x8c09c664 (`*0x8c24d3e4 = *0x8c238738`, and
+                           0x8c24d3e4 - 0x8c24a780 = 0x2c64); reader FUN_8c09c6c2, which restores
+                           the global from it before calling the documented FUN_8c0dcebe/
+                           FUN_8c0dcb04 restore paths. Named by the game itself via debug-menu
+                           entry 27, "INCREASE NUMBER OF GAMES CLEARED - %d:" (todo.md (117)).
+                           It scales real gameplay: .PPF tag 4 += 0.15*N (enemies take cover more
+                           often), .PPF tag 10 -= 5*N (enemies react faster), and room+0x444
+                           += 2*N (API[563]'s aux_int, the room-clear quota). Distinct from the
+                           flag-0xc progression tier -- see memory/project_difficulty_tier_
+                           correction.md; that correction does not apply to this counter
 ```
 
 This accounts for the full `0x2be4` bulk (`0x2BE0+8 = 0x2BE8`, a few bytes past the nominal end, consistent with double-word alignment padding — not investigated further). **A 5th block exists in the same source functions but is NOT part of the persisted save**: `FUN_8c0dcc50` also memcpy's a `0x1400`-byte block (source `0x8c242200`) to/from staging offset `0x2BE4` — exactly the first byte *after* the `0x2be4`-byte region `FUN_8c09c5ec` actually copies into the save blob. It's real, live, per-scene-transition-synced data sharing the same base staging buffer, but never reaches the VMU file — a trap for anyone re-deriving this layout from the gather/restore functions alone without cross-checking against `FUN_8c09c5ec`'s literal `0x2be4` copy size.

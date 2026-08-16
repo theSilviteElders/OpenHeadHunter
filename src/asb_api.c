@@ -14917,7 +14917,27 @@ static void api_563(asb_script_t *s)   /* [563] FUN_8c029f98  register_room(room
     float aux_float = asb_pop_float(s);
     int   aux_int   = asb_pop_int(s);
     int   room_id   = asb_pop_int(s);
-    (void)aux_float; (void)aux_int;   /* unmodeled — see block comment above */
+    /*
+     * aux_int RESOLVED 2026-08-16, todo.md (253) -- it is the room's
+     * CLEAR QUOTA, not an opaque parameter. FUN_8c06e728 stores it twice:
+     * room+0x440 keeps the registered value untouched, room+0x444 is the
+     * live working copy, and right after the copy it does
+     *
+     *     if (room+0x444 != 0) room+0x444 += 2 * <games cleared>;
+     *
+     * where <games cleared> is _DAT_8c238738, the New Game Plus playthrough
+     * counter (save offset 0x2c64). The working copy is then a SECOND,
+     * independent gate on "room cleared": FUN_8c06f1e8 fires flag bank 0xbe
+     * plus ASB event 0x22 only when *both* every member passes the
+     * enemy+0x4c5c test AND (!(room+0x478 & 2) || room+0x444 <= 0). It is
+     * decremented at 0x8c06f31a, forced to 0 by FUN_8c06f020 alongside the
+     * cleared flag, and re-loaded from room+0x440 at 0x8c06f406.
+     *
+     * Still unmodeled HERE on purpose: this port has no games-cleared
+     * counter and no quota consumer, so storing it would be dead state.
+     * aux_float (room+0x448) remains untraced.
+     */
+    (void)aux_float; (void)aux_int;
 
     if (asb_room_find(room_id)) return;    /* dedupe; DC's append-only array allows repeats */
     if (g_asb_room_count >= ASB_MAX_ROOMS) {

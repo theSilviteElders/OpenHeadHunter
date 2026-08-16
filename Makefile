@@ -42,6 +42,7 @@ SRC_OBJS = \
     src/hud_radar.o \
     src/act_loader.o \
     src/apt_loader.o \
+    src/ppf_loader.o \
     src/agd_loader.o \
     src/positional_audio.o \
     src/asb_vm.o \

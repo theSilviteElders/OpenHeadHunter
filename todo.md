@@ -22810,3 +22810,119 @@ Helden bemerkt). Und das schon dokumentierte `_DAT_8c235594`, der **globale Alar
 > geschlossen. Die Bedeutung lag in der *einen* Funktion, die ueber das Senken entscheidet. Ein
 > Zaehler ist immer nur so aussagekraeftig wie sein Praedikat; wer nur die Schreibstellen sammelt,
 > bekommt die Mechanik und verfehlt die Semantik.
+
+---
+
+## (255) Option A, Teil 1: `.PPF` bekommt einen echten Lader — und `API[172]` einen Pool
+
+Wechsel von Entdeckung zu Umsetzung. Ausgangslage: die Runden (243)–(254) haben das Gegner-Subsystem
+weitgehend belegt, aber im Port existierte davon **nichts** — `api_172` hiess `create_enemy_profile`
+und tat `pop x5; push -1`.
+
+### Neu: `src/ppf_loader.{c,h}`
+
+Ein vollstaendiger `.PPF`-Zerleger. Die Grammatik kam diesmal nicht aus der Doku (dort fehlte die
+Blockstruktur), sondern aus der **`braf`-Sprungtabelle des Zerlegers selbst**, `0x8c06c1ac`,
+21 Eintraege, Ziel = `0x8c06c1a8 + offset`:
+
+```
+Tag  1 -> 0x8c06c1d6   Tag  8 -> 0x8c06c4bc (Nulloperation)
+Tag  2 -> 0x8c06c1e6   Tag  9 -> 0x8c06c29c
+Tag  3 -> 0x8c06c226   Tag 10 -> 0x8c06c2bc
+Tag  4 -> 0x8c06c246   Tag 11..15, 16..18 -> je eigener Zweig
+Tag  5 -> 0x8c06c2fc   Tag 19 -> 0x8c06c4bc (Nulloperation!)
+Tag  6 -> 0x8c06c4bc   Tag 20 -> 0x8c06c4a0
+Tag  7 -> 0x8c06c4bc   Tag 21 -> 0x8c06c4ae
+```
+
+**Tag 22 steht gar nicht in der Tabelle** (`cmp/hs #21` faengt es ab). 6/7/8/19/22 sind oben
+Nulloperationen, weil sie **im 5-Block** verbraucht werden. Dessen Schleife (`0x8c06c5ba`) ist ein
+Fuenffachvergleich:
+
+```
+6  -> fertig                      7  -> FUN_8c06c8aa(blk, cursor)
+8  -> FUN_8c06cb40(blk, cursor)   22 -> FUN_8c06c9fc(blk, cursor)
+19 -> blk[0x40] = blk[0x3c]       (verbraucht KEIN Token)
+sonst: Tag verwerfen, weiterlaufen
+```
+
+Der Blockkopf geht an `FUN_8c06cc84(satz, bedingung, zweitwert, goal_id, name)`.
+
+**Zwei Fehler, die erst der Korpuslauf fand.** Erste Fassung brach den Block bei `19` ab und
+behandelte jeden unbekannten Tag als Blockende. Ergebnis: **12 von 100 Dateien** hoerten mitten
+drin auf (`LEILA0_2.PPF` nach 55 von 135 Token). Beides gegen die obige Auflistung korrigiert.
+
+**Gegenprobe, zweifach:** alle 100 Dateien verbrauchen jetzt **jedes** Token, und ein Diff gegen
+`tools/ppf_profile.py` (unabhaengige Python-Referenz) ueber Name, alle neun flachen Zahlentags,
+Tag 4s Float-Umrechnung, die drei Flaggen und die Blockzahl ergibt **0 Abweichungen** bei 100/100.
+
+Die Blocknamen bestaetigen nebenbei die Bedingungsbits: `524288` = `Noticed_Hero` (= Tag 15s
+dokumentiertes `0x80000`), `8` = `Died`. Und `goal_id 2` heisst `Alerted` — genau der
+Kampfpositionierungs-Zustand aus (252).
+
+### `API[172]`: die Argumentzuordnung war um EINS verschoben
+
+Die erste Verdrahtung lieferte `weapon=0` fuer jeden Gegner und `cover=0.01` statt `0.50`. Beides
+sah im Build nach nichts aus — es kompilierte und lief. Neu abgeleitet, aus zwei Quellen:
+
+`FUN_8c024060` popt fuenf Werte und **pusht dann den ersten**, was jede spaetere `@(disp,r15)` um 4
+verschiebt: `r4 = pop5 (Name), r5 = pop4, r6 = pop3, r7 = pop2, Stapel = pop1`. Und `FUN_8c06bf28`:
+
+```
+r5 -> if (r5 != -1) satz+0x1c = r5/100.0f        Tag-4-Ueberschreibung
+r6 -> satz+0x24                                   (0x8c06bf64)
+r7 -> satz+0x22 = Waffe; ==5 -> +0x22=1, +0x58=1
+      satz+0x23 = satz+0x22 - 1
+      satz+0x54 = (r7 == 2)                       (0x8c06c008)
+```
+
+`tools/api_num_args.py` bestaetigt es am Korpus (64 rein literale Stellen): Push 1 nach dem Namen
+= `-1` (60x) / `90` (4x) — **exakt die vier Stellen aus (251)**; Push 2 = `1` (64x); Push 3 =
+`1/3/5/2/0` — dieselbe Rangfolge wie die in (248) dokumentierte Waffenverteilung; Push 4 = `0`
+(61x).
+
+### NEU: `satz+0x54` hat eine zweite Quelle
+
+`AGENTS.md`s Tag-21-Zeile kennt nur die Dateiflagge. Der Allokator setzt `satz+0x54 = (Waffe == 2)`
+— **ein Spas-Traeger wird vom Skriptaufruf als „nutzt nie ActionPoints" markiert**, unabhaengig von
+seiner `.ppf`. Das deckt sich mit (252), wo `FUN_8c0641cc` separat `satz+0x22 == 2 -> Normal
+Attack` fest verdrahtet: zwei Mechanismen, eine Regel — **Schrotflintentraeger gehen nicht in
+Deckung**. Im Lauf sichtbar: `DefaultGuardBiker` erscheint zweimal, mit `weapon=1` ohne und mit
+`weapon=2` **mit** `never_action_points`.
+
+### Was jetzt laeuft
+
+`api_172` haelt einen 64-Platz-Pool, keyed auf `(Name, roher Waffenwert)` wie auf der DC, laedt die
+echte `.PPF` aus `assets/<level>/ENEMYPROFILES/` und wendet beide Zweitquellen an. Abfragbar ueber
+`asb_enemy_profile_get()`. `API[173]`/`spawn_enemy` bleibt offen — es gibt noch keinen Verbraucher.
+
+Beispiel aus `S41_46_BANK`:
+
+```
+enemy_profile[0] 'Ramirez'                hp=800 sight=2000/2000 react=0  blocks=1
+enemy_profile[1] 'E3_Bank_MonitorGuard'   hp=40  sight=1/4000    react=1  blocks=34
+enemy_profile[2] 'SyndicateMember_Guard'  hp=60  sight=1200/4000 react=10 cover=0.65
+```
+
+`E3_Bank_MonitorGuard` hat `11 1200` **und spaeter** `11 1` — doppelte Tags, letzter gewinnt, wie
+beim sequentiellen DC-Zerleger. Ein Wachmann am Monitor mit Sichtweite 1.
+
+Nebenbefund: **der Tag-1-Name einer `.ppf` ist nicht ihr Dateiname.** `S22_GS_OUTSIDE3.PPF` nennt
+sich intern `DefaultBiker`; 100 Dateien tragen nur 47 verschiedene interne Namen. Das Skript waehlt
+die Datei, Tag 1 benennt das Profil. Der Pool keyt auf den Dateinamen, das Log zeigt beide.
+
+Balken 2: **96,4 % -> 96,7 %** (+145 Dateien).
+
+### Offen an diesem Format
+
+* Was `zweitwert` im Blockkopf waehlt und was die 7/8/22-Zeilen feldweise bedeuten. Das Muster ist
+  auffaellig (`_Search` -> 1, `_Investigate` -> 11, `_All` -> `0x7fffffff`), sieht nach einem
+  Filter auf das **aktuelle Goal** aus — **belegt ist das nicht**, der Verbraucher `FUN_8c059bc8`
+  wurde diese Runde nicht gelesen. Der Lader haelt die Zeilen darum als rohe Wertelisten.
+* `pop1` (Korpus: `0` an 61 von 64 Stellen) — Rolle unbekannt.
+
+> **Eine um eins verschobene Argumentliste sieht aus wie funktionierender Code.** Sie kompiliert,
+> laeuft, gibt plausible Zahlen aus. Gefunden hat sie nur der Abgleich *eines konkreten Werts*
+> gegen die Rohdatei: `DEFAULTBIKER.PPF` sagt `4 50`, der Port sagte `0.01`. **Beim Verdrahten
+> eines Formats immer einen Wert von Hand nachrechnen** — die Gesamtzahl „laedt 100 Dateien" haette
+> den Fehler nie gezeigt.

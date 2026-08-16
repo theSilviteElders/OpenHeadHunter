@@ -15,6 +15,7 @@
 #include "kamui2.h"
 #include "act_loader.h"
 #include "apt_loader.h"
+#include "ppf_loader.h"
 #include "agd_loader.h"
 #include "cani_loader.h"
 #include "ui_text.h"
@@ -842,6 +843,138 @@ static int apt_resolve_and_load(const char *arg1, const char *arg2, AptFile *out
         }
     }
     return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Enemy profiles (.PPF) -- backing store for API[172]                 */
+/* ------------------------------------------------------------------ */
+/*
+ * The DC keeps one 0x8644-byte TYPE record per (file, enum) pair in a fixed
+ * pool (_DAT_8c235734), populated by FUN_8c06bf28 + the .ppf text parser
+ * FUN_8c06c05c. This port keeps the parsed file instead: src/ppf_loader.c
+ * reproduces that parser (validated: all 100 shipped profiles consume every
+ * token, and every flat tag matches tools/ppf_profile.py's independent Python
+ * reference on all 100 files).
+ *
+ * Same (file, enum) keying as the DC: the same profile name really does appear
+ * with different weapon values, so the pool is keyed on both.
+ */
+#define ASB_MAX_ENEMY_PROFILES 64
+
+typedef struct {
+    char       name[64];
+    PpfProfile ppf;
+    int        ppf_loaded;   /* 0 = the .PPF file was not found; fields stay at defaults */
+    int        arg24;        /* -> record+0x24 */
+    int        weapon_arg;   /* raw 4th script int -- part of the (name, weapon) key */
+    int        weapon;       /* -> record+0x22 (arg 5 resolves to Wp_Gun + the +0x58 flag) */
+    int        grenades;     /* -> record+0x58 */
+    int        ballistics;   /* -> record+0x23 = weapon - 1 */
+} AsbEnemyProfile;
+
+static AsbEnemyProfile g_asb_enemy_profiles[ASB_MAX_ENEMY_PROFILES];
+static int             g_asb_enemy_profile_count = 0;
+
+static int ppf_find_in_dir(const char *dir, const char *want,
+                           char *out_path, size_t out_size)
+{
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    struct dirent *ent;
+    int found = 0;
+    while (!found && (ent = readdir(d)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
+        char child[1024];
+        snprintf(child, sizeof(child), "%s/%s", dir, ent->d_name);
+        struct stat st;
+        if (stat(child, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            found = ppf_find_in_dir(child, want, out_path, out_size);
+            continue;
+        }
+        size_t nlen = strlen(ent->d_name);
+        if (nlen < 5 || strcasecmp(ent->d_name + nlen - 4, ".ppf") != 0) continue;
+        char base[256];
+        size_t blen = nlen - 4;
+        if (blen >= sizeof(base)) blen = sizeof(base) - 1;
+        memcpy(base, ent->d_name, blen);
+        base[blen] = '\0';
+        /* Exact basename only. Unlike .apt/.act there is no substring
+         * fallback here: profile names differ by suffix in ways that make
+         * substring matching actively wrong (S22_GS_Inside vs S22_GS_Outside1,
+         * Adam1 vs Adam2 vs Adam3). */
+        if (strcasecmp(base, want) == 0) {
+            strncpy(out_path, child, out_size - 1);
+            out_path[out_size - 1] = '\0';
+            found = 1;
+        }
+    }
+    closedir(d);
+    return found;
+}
+
+/* Loads assets/<level>/ENEMYPROFILES/<name>.PPF for the current archive.
+ * Returns 1 on success. The DC builds this path from its own literals
+ * ("HeadHunter\\" + "EnemyProfiles\\" + name + ".ppf", 0x8c1383d0 ff.); the
+ * extracted tree flattens the prefix into the per-level directory, so we
+ * match on the level dir plus the basename. */
+static int ppf_resolve_and_load(const char *name, PpfProfile *out)
+{
+    if (!name || !*name) return 0;
+    const char *ahf_name = game_ahf_get_name();
+    if (!ahf_name || !*ahf_name) return 0;
+    const char *base = ahf_name;
+    if (strncasecmp(base, "AHFDATA_", 8) == 0) base += 8;
+    else if (strncasecmp(base, "AHFData_", 8) == 0) base += 8;
+
+    char level[128];
+    strncpy(level, base, sizeof(level) - 1);
+    level[sizeof(level) - 1] = '\0';
+    size_t llen = strlen(level);
+    if (llen > 4 && strcasecmp(level + llen - 4, ".AHF") == 0) level[llen - 4] = '\0';
+
+    /* The script may pass a full DC-style path; keep only the basename. */
+    char want[256];
+    strncpy(want, name, sizeof(want) - 1);
+    want[sizeof(want) - 1] = '\0';
+    for (char *p = want; *p; p++) if (*p == '\\') *p = '/';
+    char *slash = strrchr(want, '/');
+    const char *leaf = slash ? slash + 1 : want;
+    size_t wl = strlen(leaf);
+    if (wl > 4 && strcasecmp(leaf + wl - 4, ".ppf") == 0)
+        ((char *)leaf)[wl - 4] = '\0';
+    if (!*leaf) return 0;
+
+    char found_path[1024];
+    for (int i = 0; i < paths_asset_root_count(); i++) {
+        char sub_dir[512];
+        snprintf(sub_dir, sizeof(sub_dir), "%s/%s/ENEMYPROFILES",
+                 paths_asset_root(i), level);
+        if (ppf_find_in_dir(sub_dir, leaf, found_path, sizeof(found_path)))
+            return ppf_load_file(out, found_path);
+    }
+    return 0;
+}
+
+/* Public accessors so a future enemy subsystem can read profiles back
+ * without reaching into this file's statics. Returns NULL for a bad index
+ * or a profile whose .PPF was never found. */
+const PpfProfile *asb_enemy_profile_get(int index)
+{
+    if (index < 0 || index >= g_asb_enemy_profile_count) return NULL;
+    if (!g_asb_enemy_profiles[index].ppf_loaded) return NULL;
+    return &g_asb_enemy_profiles[index].ppf;
+}
+
+int asb_enemy_profile_count(void) { return g_asb_enemy_profile_count; }
+
+void asb_enemy_profiles_reset(void)
+{
+    for (int i = 0; i < g_asb_enemy_profile_count; i++)
+        if (g_asb_enemy_profiles[i].ppf_loaded)
+            ppf_free(&g_asb_enemy_profiles[i].ppf);
+    memset(g_asb_enemy_profiles, 0, sizeof(g_asb_enemy_profiles));
+    g_asb_enemy_profile_count = 0;
 }
 
 /* Query hook for the currently loaded ambience-zone tree (API[226]'s
@@ -5835,12 +5968,116 @@ static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  create_enemy_profi
      * fires 10 pellets per shot), 3 = Wp_Mp5 (30); 5 = Wp_Gun plus the
      * `record+0x58` flag. Nothing here acts on it -- no enemy pool exists.
      *
-     * No enemy-profile pool exists on this port (`API[173]`/`spawn_enemy` is
-     * itself unimplemented for the same reason), so the correct thing to
-     * return is "no profile". The pop shape was already right. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
-    asb_pop_str(s);
-    asb_push_int(s, -1);
+     * IMPLEMENTED 2026-08-16: the profile pool now exists and is backed by
+     * the real `.PPF` file (src/ppf_loader.c). `API[173]`/`spawn_enemy` is
+     * still unimplemented -- nothing consumes a profile yet -- but the data
+     * is loaded, keyed and queryable via asb_enemy_profile_get(), so the
+     * ground truth in AGENTS.md's ".PPF" section is live rather than
+     * documentation-only. A profile whose file is missing is still registered
+     * (with ppf_loaded = 0), because the DC allocates its record from the
+     * script call, not from the file's existence.
+     *
+     * POP ORDER, re-derived from the SH-4 on 2026-08-16 because a first
+     * implementation of this handler got it shifted by one -- and the shift
+     * was invisible in a build (it just produced weapon=0 everywhere and a
+     * cover bias of 0.01). Two independent sources now agree:
+     *
+     * (a) FUN_8c024060 pops five values into its own frame and then pushes
+     *     the first one, which shifts every later @(disp,r15) by 4:
+     *         r4 = pop5 (the name)   r5 = pop4   r6 = pop3   r7 = pop2
+     *         stack arg              = pop1
+     * (b) FUN_8c06bf28 then uses them as:
+     *         r5  -> if (r5 != -1) record+0x1c = r5/100.0f   (the tag-4 override)
+     *         r6  -> record+0x24                             (0x8c06bf64)
+     *         r7  -> record+0x22 = weapon; ==5 means +0x22 = 1 and +0x58 = 1;
+     *                record+0x23 = record+0x22 - 1;
+     *                record+0x54 = (r7 == 2)                 (0x8c06c008)
+     *
+     * and tools/api_num_args.py's corpus profile matches exactly: over the 64
+     * fully-literal call sites the pushes after the name are
+     *     push1 = -1 (60x) / 90 (4x)   <- pop4, the tag-4 override, and those
+     *                                     four 90s are exactly the four sites
+     *                                     todo.md (251) already identified
+     *     push2 = 1 (64x)              <- pop3
+     *     push3 = 1/3/5/2/0            <- pop2, the weapon, same ranking as
+     *                                     the distribution documented in (248)
+     *     push4 = 0 (61x)              <- pop1
+     *
+     * NEW, and not in AGENTS.md's tag-21 row: record+0x54 has a second source
+     * exactly like tag 4 does -- the allocator sets it from `weapon == 2`. So
+     * a Wp_Spas carrier is marked "never uses ActionPoints" by the *script
+     * call*, independently of its .ppf. That agrees with todo.md (252), which
+     * found FUN_8c0641cc separately hard-coding `record+0x22 == 2 -> Normal
+     * Attack`: two mechanisms encoding one rule, shotgunners do not take
+     * cover. */
+    int trailing   = asb_pop_int(s);   /* pop1 -- 5th DC arg, role untraced */
+    int weapon_arg = asb_pop_int(s);   /* pop2 */
+    int field24    = asb_pop_int(s);   /* pop3 */
+    int cover_ovr  = asb_pop_int(s);   /* pop4 */
+    const char *name = asb_pop_str(s); /* pop5 */
+    (void)trailing;
+
+    if (!name || !*name) { asb_push_int(s, -1); return; }
+
+    /* Keyed on (name, weapon), matching the DC: the same profile name really
+     * does appear with different weapon values, so one record per name would
+     * collapse distinct enemies. */
+    for (int i = 0; i < g_asb_enemy_profile_count; i++) {
+        if (strcasecmp(g_asb_enemy_profiles[i].name, name) == 0 &&
+            g_asb_enemy_profiles[i].weapon_arg == weapon_arg) {
+            asb_push_int(s, i);
+            return;
+        }
+    }
+    if (g_asb_enemy_profile_count >= ASB_MAX_ENEMY_PROFILES) {
+        /* The DC hard-errors here with "Not enough enemy profiles allocated". */
+        fprintf(stderr, "[asb] create_enemy_profile: pool full (%s)\n", name);
+        asb_push_int(s, -1);
+        return;
+    }
+
+    AsbEnemyProfile *p = &g_asb_enemy_profiles[g_asb_enemy_profile_count];
+    memset(p, 0, sizeof(*p));
+    strncpy(p->name, name, sizeof(p->name) - 1);
+    p->arg24      = field24;         /* record+0x24 */
+    p->weapon_arg = weapon_arg;      /* raw script value -- part of the dedupe key */
+    /* record+0x22 / +0x58 / +0x23, exactly as FUN_8c06bf28 sets them:
+     * `5` means "Wp_Gun AND hand grenades", todo.md (250). */
+    if (weapon_arg == 5) { p->weapon = 1; p->grenades = 1; }
+    else                 { p->weapon = weapon_arg; }
+    p->ballistics = p->weapon - 1;
+
+    p->ppf_loaded = ppf_resolve_and_load(name, &p->ppf);
+    if (p->ppf_loaded) {
+        /* Both second sources the DC applies AFTER parsing the file. */
+        if (cover_ovr != -1)
+            p->ppf.cover_bias = (float)cover_ovr / 100.0f;   /* todo.md (251) */
+        if (weapon_arg == 2)
+            p->ppf.never_action_points = 1;                  /* record+0x54, 0x8c06c008 */
+    }
+
+    int idx = g_asb_enemy_profile_count++;
+    if (!p->ppf_loaded) {
+        fprintf(stderr, "[asb] create_enemy_profile: no .PPF for '%s' (slot %d)\n", name, idx);
+    } else {
+        /* The .ppf's own tag-1 name is NOT always its filename -- e.g.
+         * S22_GS_OUTSIDE3.PPF calls itself "DefaultBiker". 100 files carry
+         * only 47 distinct internal names. The script string picks the file;
+         * tag 1 names the profile. Both are printed when they differ. */
+        char alias[80];
+        alias[0] = '\0';
+        if (strcasecmp(p->name, p->ppf.name) != 0)
+            snprintf(alias, sizeof(alias), " (profile '%s')", p->ppf.name);
+        fprintf(stderr, "[asb] enemy_profile[%d] '%s'%s weapon=%d%s hp=%.0f sight=%d/%d "
+                        "notice=%d react=%d cover=%.2f blocks=%d%s%s\n",
+                idx, p->name, alias, p->weapon, p->grenades ? "+grenades" : "",
+                (double)p->ppf.max_health, p->ppf.sight_range, p->ppf.sight_range_alert,
+                p->ppf.notice_range, p->ppf.reaction_frames, (double)p->ppf.cover_bias,
+                p->ppf.block_count,
+                p->ppf.uses_action_points  ? " uses_action_points"  : "",
+                p->ppf.never_action_points ? " never_action_points" : "");
+    }
+    asb_push_int(s, idx);
 }
 
 static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */

@@ -44,6 +44,13 @@ SUPPORTED_EXTS = {
              #   them out of the archive and ui_text.c renders via locale_get()
     ".ABD",  # src/asw_loader.c abd_parse() — backdrop panorama; wired through
              #   api_057 and the level scene's own loader path
+    ".AVQ",  # sdk/impl/pvr_texture.c avq_decode_to_rgba() — decoded since
+             #   2026-08-15 but only tools/pvr_to_ppm.c called it; wired into the
+             #   game's own texture path 2026-08-16 (pvr_upload_texture dispatches
+             #   on the AVQB magic, kmyTextureLoadFromAhf retries a missing .PVR
+             #   as .AVQ). Caveat: no scene run so far actually requests one, so
+             #   the path is reachable and correct-by-construction, not yet
+             #   exercised end-to-end by a shipped asset.
     ".PPF",  # src/ppf_loader.c — enemy profiles; wired through api_172
              #   (create_enemy_profile), which now keeps a real (name, weapon)
              #   -keyed pool instead of returning -1. Added 2026-08-16.

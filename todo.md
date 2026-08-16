@@ -22926,3 +22926,67 @@ Balken 2: **96,4 % -> 96,7 %** (+145 Dateien).
 > gegen die Rohdatei: `DEFAULTBIKER.PPF` sagt `4 50`, der Port sagte `0.01`. **Beim Verdrahten
 > eines Formats immer einen Wert von Hand nachrechnen** — die Gesamtzahl „laedt 100 Dateien" haette
 > den Fehler nie gezeigt.
+
+---
+
+## (256) Die `.PPF`-Tag-8-Zeilen sind SUBGOAL-Aufrufe — und darin stehen die Gegner-Spawns
+
+Beim Verdrahten von (255) fiel auf, dass `src/game_main.c` (Nutzer-WIP) schon eine
+`.PPF`-Behandlung hat: eine `sscanf`-Suche nach `8 1 , 0 , X , 0 , Z` in den **Rohbytes**, um
+Spawnpositionen zu bekommen. Kein Zerleger, ein Kratzer — aber er funktioniert, und *das* war der
+Hinweis.
+
+### Was die Zeilen sind
+
+`values[0]` einer Tag-8-Blockzeile indexiert die **68 Eintraege grosse Subgoal-Namenstabelle** des
+Gegner-Verteilers, ROM `0x8c13f5b0`–`0x8c13f9bc` (seit 2026-07-18 dokumentiert, siehe
+[[project_enemy_goal_dispatcher]] — die Tabelle ist **nicht** neu, die Verbindung zur `.PPF` schon).
+Der Rest der Zeile sind die Argumente des Subgoals.
+
+Belegt an den zwei Eintraegen, die Weltkoordinaten tragen:
+
+```
+8 1 , 0 , 25100 , 0 , 17400 , 100 , 99999999 , 150     Subgoal  1 = "Get To"
+8 2 , 0 , 26196 , 0 , 17690                            Subgoal  2 = "Get Within Firing Range"
+```
+
+Der Beleg ist nicht bloss Namensaehnlichkeit: `game_main.c`s Kratzer holt genau diese Zeile und
+bekommt **funktionierende** Spawnpunkte daraus — der Lauf setzt drei Gegner auf `(25100,624,17400)`,
+`(25100,624,17650)`, `(24120,624,15500)`, und die stehen so in den drei `S22_GS_*`-Profilen.
+
+Weitere Zeilen lesen sich stimmig: `8 13 , 0` = „Turn Towards", `8 4 , 0` = „Ready Weapon",
+`8 18 , 0 , 70` = „Do Nothing" 70, `8 23 , 0 , 5` = „Speech", `8 12 , 0 , 1` = „Halt",
+`8 31 , 0 , 0` = „Deactivate". Und die Wiederholung
+`8 2,0,26196,0,17690 · 8 5,0 · 8 2,0,26198,0,17655 · 8 5,0 · 8 2,0,26200,0,17620` liest sich als
+**Patrouille**: Wegpunkt, warten, Wegpunkt, warten.
+
+**Nicht alles passt.** Ein `Stealth_Attacked`-Block schiebt `8 41`, und 41 ist „Sit Down", waehrend
+„Stealth Attacked" auf 47 liegt. Entweder bedeuten diese Zeilen etwas anderes, oder das Vokabular
+ist nicht ueberall ein flacher Index. **Als offen markiert, nicht wegerklaert.**
+
+### Das beantwortet eine dokumentierte offene Frage
+
+`docs/formats.md` (AGD-`DYNO`-Retraktion vom 2026-07-16) schliesst woertlich mit: *„The genuine open
+question of ‚where do this level's enemy spawns come from on disk' is **still unresolved**."* Sie
+kommen aus der `.PPF` des Gegners selbst. Zeile entsprechend ergaenzt.
+
+**19 von 100** Profilen tragen eine Platzierungszeile; der Rest sind geteilte Verhaltensvorlagen
+ohne Position — was genau erklaert, warum `game_main.c` `DEFAULT*`-Profile ueberspringt.
+
+### Neu im Lader
+
+`ppf_subgoal_name(id)` (alle 68 Namen) und `ppf_find_spawn(profil, pos[3])`. Damit laesst sich der
+`sscanf`-Kratzer in `game_main.c` durch eine Abfrage ersetzen — **nicht getan**, die Datei ist
+Nutzer-WIP; der Haken liegt bereit.
+
+### Eine Behauptung, die der Korpus sofort widerlegt hat
+
+Der erste Kommentar zu `ppf_find_spawn` sagte „`y` ist in jeder echten Zeile 0, der Aufrufer muss
+auf den Boden fallen lassen". Geschrieben nach *einem* Beispiel. Der Korpuslauf: **9 der 19**
+Profile haben eine echte Hoehe (`100` in den VR-Schiessstaenden, `-665` bei `AquaBossBiker1`), nur
+10 stehen auf 0. Kommentar korrigiert.
+
+> **Ein funktionierender Hack ist ein Befund.** `game_main.c`s `sscanf` auf Rohbytes sah aus wie
+> Wegwerfcode — aber dass er *funktioniert*, war der Beweis, dass an dieser Stelle echte
+> Weltkoordinaten stehen. Beim Aufraeumen fremder Provisorien erst fragen, **warum** sie
+> funktionieren; die Antwort ist oft der Befund, den man gerade sucht.

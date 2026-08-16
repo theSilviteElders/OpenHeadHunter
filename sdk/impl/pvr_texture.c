@@ -453,8 +453,23 @@ int pvr_decode_to_rgba(const uint8_t *data, int data_len,
     return 0;
 }
 
+/* .AVQ carries its pixel format in the header's `flags` nibble, not in a PVR
+ * tex_type byte: 0x8000 -> ARGB4444, 0x0000 -> ARGB1555, and bit 1 of `flags`
+ * is the alpha-enable. Same source as avq_decode_to_rgba above. */
+static int avq_alpha_kind(const uint8_t *data, int data_len)
+{
+    if (!data || data_len < AVQ_HEADER_SZ) return 0;
+    uint32_t m; memcpy(&m, data, 4);
+    if (m != AVQ_MAGIC) return 0;
+    uint16_t flags; memcpy(&flags, data + 6, 2);
+    if ((flags & 0xf000u) == 0x8000u) return 1;          /* ARGB4444: blended */
+    return (flags & 2) ? 2 : 0;                          /* ARGB1555: punch-through */
+}
+
 int pvr_has_alpha(const uint8_t *data, int data_len)
 {
+    int avq = avq_alpha_kind(data, data_len);
+    if (avq) return 1;
     if (!data || data_len < 4) return 0;
     int eff; const uint8_t *d = pvr_skip_gbix(data, data_len, &eff);
     if (eff < PVR_HEADER_SZ) return 0;
@@ -467,6 +482,8 @@ int pvr_has_alpha(const uint8_t *data, int data_len)
 
 int pvr_is_punch_through(const uint8_t *data, int data_len)
 {
+    int avq = avq_alpha_kind(data, data_len);
+    if (avq) return avq == 2;
     if (!data || data_len < 4) return 0;
     int eff; const uint8_t *d = pvr_skip_gbix(data, data_len, &eff);
     if (eff < PVR_HEADER_SZ) return 0;
@@ -481,8 +498,23 @@ unsigned int pvr_upload_texture(const uint8_t *data, int data_len)
     int w, h;
     uint8_t *rgba = NULL;
 
-    if (pvr_decode_to_rgba(data, data_len, &w, &h, &rgba) < 0)
+    /* .AVQ is the same VQ pixel data under a smaller container. It was already
+     * decoded here (todo.md (240)) but only tools/pvr_to_ppm.c ever called the
+     * decoder, so the game itself could not display one. Dispatching on the
+     * magic makes every existing texture path -- aob_loader, asw_loader,
+     * font2d, the HUD -- handle .AVQ without further changes. */
+    int is_avq = 0;
+    if (data && data_len >= 4) {
+        uint32_t m; memcpy(&m, data, 4);
+        is_avq = (m == AVQ_MAGIC);
+    }
+
+    if (is_avq) {
+        if (avq_decode_to_rgba(data, data_len, &w, &h, &rgba) < 0)
+            return 0;
+    } else if (pvr_decode_to_rgba(data, data_len, &w, &h, &rgba) < 0) {
         return 0;
+    }
 
     GLuint tex;
     glGenTextures(1, &tex);

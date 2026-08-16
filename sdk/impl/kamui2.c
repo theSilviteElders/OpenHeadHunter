@@ -184,9 +184,25 @@ static void texture_cache_bind(uint32_t vram_addr)
 
 uint32_t kmyTextureLoadFromAhf(const char *ahf_path)
 {
+    /* Every caller builds a "...\\%s.PVR" path, because that is what the DC's
+     * own literals say. A handful of textures ship as .AVQ instead -- the same
+     * VQ pixel data in a 9-byte container (docs/formats.md's "AVQ" section).
+     * Retrying the same basename with the sibling extension is enough to make
+     * them reachable; pvr_upload_texture dispatches on the magic from there. */
+    char alt[512];
     if (!game_ahf_find_entry(ahf_path)) {
-        fprintf(stderr, "[tex] AHF entry not found: %s\n", ahf_path);
-        return 0;
+        size_t n = strlen(ahf_path);
+        int retried = 0;
+        if (n >= 4 && n < sizeof(alt) && strcasecmp(ahf_path + n - 4, ".PVR") == 0) {
+            memcpy(alt, ahf_path, n - 3);
+            memcpy(alt + n - 3, "AVQ", 4);
+            retried = game_ahf_find_entry(alt);
+            if (retried) ahf_path = alt;
+        }
+        if (!retried) {
+            fprintf(stderr, "[tex] AHF entry not found: %s\n", ahf_path);
+            return 0;
+        }
     }
 
     // Get the AHF entry's actual path for dedup (considers subdirectory/case)

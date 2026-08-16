@@ -44,6 +44,9 @@ SUPPORTED_EXTS = {
              #   them out of the archive and ui_text.c renders via locale_get()
     ".ABD",  # src/asw_loader.c abd_parse() — backdrop panorama; wired through
              #   api_057 and the level scene's own loader path
+    ".PPF",  # src/ppf_loader.c — enemy profiles; wired through api_172
+             #   (create_enemy_profile), which now keeps a real (name, weapon)
+             #   -keyed pool instead of returning -1. Added 2026-08-16.
 }
 # Added 2026-08-07: .CSV and .ABD were listed as unsupported while both already
 # had a working, wired-in loader, so this bar under-reported by 209 files. When

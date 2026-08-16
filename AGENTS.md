@@ -9,9 +9,9 @@
 _Milestone: all 619 entries have a stack-correct pop/push shape — zero bare `(void)s; /* stub */` placeholders remain._
 
 **2. Game-asset file coverage** — files across 141 AHF archives (both discs) with a working loader
-`▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░` **96.4%** (46317/48067)
+`▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░` **96.7%** (46462/48067)
 
-_Methodology: Bar 1 counts `asb_api.c` CALL_API entries whose header comment carries a real semantic name, not just a bare `FUN_addr` — see `tools/progress_bars.py`. Bar 2 counts files packed into every `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port (`.ABD` `.ACT` `.ADP` `.AGD` `.AIA` `.AOA` `.AOB` `.APT` `.ASB` `.ASW` `.CSV` `.PVR`); it measures asset-pipeline ingestion, not gameplay/UI/AI completeness — that's what Bar 1 (and `todo.md`'s roadmap) tracks. Neither bar implies the game is fully playable at 100%; both are necessary, neither is sufficient. Regenerate: `python3 tools/progress_bars.py`. Recompute after implementing/relabeling ASB APIs or adding a new file-format loader.
+_Methodology: Bar 1 counts `asb_api.c` CALL_API entries whose header comment carries a real semantic name, not just a bare `FUN_addr` — see `tools/progress_bars.py`. Bar 2 counts files packed into every `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port (`.ABD` `.ACT` `.ADP` `.AGD` `.AIA` `.AOA` `.AOB` `.APT` `.ASB` `.ASW` `.CSV` `.PPF` `.PVR`); it measures asset-pipeline ingestion, not gameplay/UI/AI completeness — that's what Bar 1 (and `todo.md`'s roadmap) tracks. Neither bar implies the game is fully playable at 100%; both are necessary, neither is sufficient. Regenerate: `python3 tools/progress_bars.py`. Recompute after implementing/relabeling ASB APIs or adding a new file-format loader.
 
 <!-- PROGRESS-BARS-END -->
 
@@ -741,6 +741,37 @@ Not a binary AOB/ASW tag at all — a **plain-text, whitespace-delimited config 
 
 This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`, one `0x8644`-byte record per profile, pool-allocated by `FUN_8c06bec8`, one record populated per profile by `FUN_8c06bf28`+`FUN_8c06c05c`) — closing the gap flagged in the "Enemy combat FSM" investigation (`todo.md`) where this table's on-disk format was unknown. The already-reverse-engineered runtime consumer of this same table (`FUN_8c059bc8`, the per-frame condition/priority behavior-script selector) is documented in `todo.md`'s "Enemy combat FSM" row.
 
+**Block grammar (tag `5`), from the parser's own jump tables — added 2026-08-16, `todo.md` (255).**
+The flat-tag dispatcher is a `braf` table of 21 entries at `0x8c06c1ac` (target = `0x8c06c1a8 +
+offset`), guarded by `tag-1 >= 21 -> ignore`. Tags `6`, `7`, `8` and `19` all branch to the loop
+tail — they are no-ops at top level — and tag `22` is out of range entirely. All five are consumed
+*inside* a `5`-block instead, whose own body loop at `0x8c06c5ba` is a five-way compare:
+
+```
+5 <cond_mask> , <second> , <goal_id> , <Name>
+    6  -> end of block            7  -> FUN_8c06c8aa(blk, cursor)
+    8  -> FUN_8c06cb40(blk, cursor)   22 -> FUN_8c06c9fc(blk, cursor)
+    19 -> blk[0x40] = blk[0x3c]   (consumes NO token)
+    anything else -> tag dropped, loop continues (only 6 and 0 end a block)
+6
+```
+
+The header goes to `FUN_8c06cc84(record, cond_mask, second, goal_id, name)`. Any value may be an
+OR-expression (`a | b`). `cond_mask` uses the same condition bits the flat tags raise, and each
+block's `<Name>` is the designers' own label for it — `524288` is literally named `Noticed_Hero`
+(tag `15`'s documented `0x80000`) and `8` is named `Died`, which is how the mapping was confirmed.
+`goal_id 2` is named `Alerted`, i.e. the combat-positioning goal from `todo.md` (252).
+**Not established**: what `second` selects, and the field meaning of the `7`/`8`/`22` rows. The
+naming pattern (`_Search` -> 1, `_Investigate` -> 11, `_All` -> `0x7fffffff`) looks like a filter on
+the enemy's *current* goal, but the consumer (`FUN_8c059bc8`) has not been read.
+
+**PC-side loader implemented** (`src/ppf_loader.h`/`.c`, `ppf_load`/`ppf_load_file`/`ppf_free`),
+wired through `api_172`/`create_enemy_profile`, which now keeps a real 64-slot pool keyed on
+`(name, raw weapon arg)` like the DC. Validated two ways: all 100 shipped `.PPF` files consume every
+token, and a field-by-field diff against `tools/ppf_profile.py`'s independent Python reference
+(name, all nine flat integer tags, tag `4`'s float conversion, the three flags, block counts) gives
+**zero differences across 100/100 files**.
+
 **Grammar** (parsed by `FUN_8c06c05c`'s tag-dispatch loop, tag read via `FUN_8c06c740`, numeric tokens converted via `FUN_8c12435c`, whitespace skipped by `FUN_8c06c702`):
 
 *Tokenizer, found later (33 real callers): `FUN_8c06c740` is itself a thin wrapper — `FUN_8c06c642(cursor_ptr, out_buf)` extracts the actual token (`FUN_8c06ce04(read_ptr, out_buf)` copies everything up to the next whitespace/newline/tab into `out_buf`, null-terminating and returning the advanced read pointer; `FUN_8c06c702(cursor_ptr)` then skips any further whitespace so the cursor lands exactly on the next token) before `FUN_8c06c740` forwards the raw text into `FUN_8c12435c` for numeric conversion — confirming every block-type tag in this grammar (`1`,`5`,`6`,`7`,`8`,`22`, etc.) is read as a plain integer token via this one generic "extract next whitespace-delimited word" primitive, not a bespoke per-tag reader.*
@@ -763,7 +794,7 @@ This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`,
 | `17` | `record+0x40`, `record+0x44` | float, float (degrees) | **the same pair, second preset** — `FUN_8c01dae6(enemy, v, w)` stores `v` to `aiobj+0x314` and then feeds `FUN_8c0fb41e` either tag `17` (when `v > 1.5f`) or tag `16` (otherwise). Corpus: `0.6, 26` — exactly double tag `16` in *both* components |
 | `18` | `record+0x48`, `record+0x4c` | float, float (degrees) | same pair shape; corpus `0.3, 30`. Separate consumer at `0x8c0de35e`, not read this pass |
 | `20` | `record+0x50` | bool | **"this enemy type uses ActionPoints"** (2026-08-16, `todo.md` (252)). Not a value tag — just sets the field to `1` if present at all, no token consumed. Consumer `FUN_8c0641cc` (the `Action Point` / `Normal Attack` tactic chooser): the flag lifts **two** gates at once — the "first decision is always `Normal Attack`" gate (`0x8c064202`) and the random-roll's fallback to `Normal Attack` (`0x8c064290`) — so a tag-`20` profile takes cover essentially always. Corpus: set in **3** of 100 profiles (`C02_VREnemy01_Alert`, `S05_LAB_GUARD`, `ShipCargoPatrol`) |
-| `21` | `record+0x54` | bool | **"this enemy type NEVER uses ActionPoints"** (2026-08-16, `todo.md` (252)); same no-value-consumed shape as `20`. Same consumer: when tag `20` is absent, a set `+0x54` forces `Normal Attack` on *every* call (`0x8c064216`), not just the first — a permanent frontal-attacker switch. Corpus: set in **1** profile (`S22_GS_Inside`). Tag `19` is set in none |
+| `21` | `record+0x54` | bool | **"this enemy type NEVER uses ActionPoints"** (2026-08-16, `todo.md` (252)); same no-value-consumed shape as `20`. **Second source, found 2026-08-16 (`todo.md` (255))**: the allocator also sets `record+0x54 = (weapon == 2)` at `0x8c06c008`, so a Wp_Spas carrier gets the flag from the *script call* regardless of its `.ppf` — the same rule `FUN_8c0641cc` hard-codes separately as `record+0x22 == 2 -> Normal Attack`. Same consumer: when tag `20` is absent, a set `+0x54` forces `Normal Attack` on *every* call (`0x8c064216`), not just the first — a permanent frontal-attacker switch. Corpus: set in **1** profile (`S22_GS_Inside`). Tag `19` is set in none |
 
 **Not every field of the TYPE record comes from the `.ppf` file** (2026-08-15, `todo.md` (247)).
 Scanning the big enemy-setup function (`0x8c0571d8`–`0x8c057fe6`, which contains the seven-case

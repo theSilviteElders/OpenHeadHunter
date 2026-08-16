@@ -751,7 +751,7 @@ This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`,
 |-----|-------|------|-------|
 | `2` | `record+0x18` | u16→float | **maximum health** (2026-08-15, `todo.md` (243) — corrects the earlier *turn-speed* reading). The enemy reset copies it to `enemy+0x10` (`0x8c056e2c`, `0x8c0574a0`); that field is then compared against **`fldi0`, i.e. exactly `0.0f`**, at `0x8c059818` and `0x8c05b7cc`, and failing the test raises condition bit `0x8` = **`Died`**. Two fractional tiers sit above it (see the ladder below). Corpus fits: `40`–`100` for foot soldiers, `10000` for Gladiator and Adam3, and **`1`** for the licence-test dummy `B04_01` |
 | `3` | `record+0x20` | u16 | **written, never read** (2026-08-15, `todo.md` (251)). The parser stores it plainly at `0x8c06c240` (`+0x20` pre-zeroed at `0x8c06c018`) and **100 of 100** profiles set it (`5000` 80x, `2000` 13x, `4000` in all six bosses, `1` for `E3_Bank_MonitorGuard`). No reader survives two independent searches: `tools/find_field_reads.py --seed 24` over the whole image at windows 24/40/80 never reports `+0x20` while seventeen other tag fields appear cleanly, and the 42 sites that pass `enemy+0x18` on as an *argument* reach only the known `FUN_8c0fb3e8`/`FUN_8c0fb408` weapon setters. The value shape looks like a distance, but tags `11`/`12`/`15` already cover those — most likely a field the authoring tool still writes and the engine no longer reads |
-| `4` | `record+0x1c` | u16→float | **a percentage turned into a dice threshold** (2026-08-15, `todo.md` (251)). Parser (`0x8c06c246`): `record+0x1c = atoi(tok)/100.0f`, then `+= 0.15f * (float)*(int*)0x8c238738` (a global set from `<obj>+0x2c64` by `FUN_8c09c6c2` — it scales the field, but is not named here). Consumer `FUN_8c0641cc` (`0x8c064244`): `n = (int)(f*f*5.0f)`, `r = FUN_8c0b6cc4(0,5)`, then `enemy+0x4c84 = (r >= n && record+0x50 == 0) ? 2 : 1`. **Second source**: `FUN_8c06bf28` calls the parser at `0x8c06c020` and *afterwards*, at `0x8c06c038`, does `if (arg2 != -1) record+0x1c = arg2/100.0f` — so `API[172]`'s 2nd argument **overrides the file** and drops the difficulty term. 116 of 120 corpus sites pass `-1`; the four passing `90` are `Gladiator`/`AquaBossBiker1`/`AquaBossBiker2` (`SXX_AQ_MAIN.ASB`) and `Adam1` (`SXX_LAB_BOSSROOM.ASB`), and the six profiles whose `.ppf` omits tag `4` are exactly the six bosses |
+| `4` | `record+0x1c` | u16→float | **a percentage turned into a dice threshold** (2026-08-15, `todo.md` (251)). Parser (`0x8c06c246`): `record+0x1c = atoi(tok)/100.0f`, then `+= 0.15f * (float)*(int*)0x8c238738` (a global set from `<obj>+0x2c64` by `FUN_8c09c6c2` — it scales the field, but is not named here). Consumer `FUN_8c0641cc` (`0x8c064244`): `n = (int)(f*f*5.0f)`, `r = FUN_8c0b6cc4(0,5)`, then `enemy+0x4c84 = (r >= n && record+0x50 == 0) ? 2 : 1`. **Second source**: `FUN_8c06bf28` calls the parser at `0x8c06c020` and *afterwards*, at `0x8c06c038`, does `if (arg2 != -1) record+0x1c = arg2/100.0f` — so `API[172]`'s 2nd argument **overrides the file** and drops the difficulty term. 116 of 120 corpus sites pass `-1`; the four passing `90` are `Gladiator`/`AquaBossBiker1`/`AquaBossBiker2` (`SXX_AQ_MAIN.ASB`) and `Adam1` (`SXX_LAB_BOSSROOM.ASB`), and the six profiles whose `.ppf` omits tag `4` are exactly the six bosses. **What the roll decides, resolved 2026-08-16 (`todo.md` (252))**: `enemy+0x4c84` is the enemy's *tactic* — `1` = `Action Point` (take cover), `2` = `Normal Attack` (charge), named by the game itself via two string literals at `0x8c1380ec`/`0x8c1380dc`. `rnd(0,5) >= n` picks `Normal Attack`, so a **higher tag `4` means a more cover-seeking enemy** — and since the parser adds `0.15f * <global scalar>`, raising that scalar makes every enemy type more tactical |
 | `9` | `record+0x8640` | u32 | **hits taken before the enemy reacts** (2026-08-15, `todo.md` (251)). The literal `0x8640` occurs exactly twice in the image: the parser's write (`0x8c06c2aa`) and one reader, `0x8c05983a`, inside `FUN_8c059384` — the same function that runs the tag `13`/`14`/`15` distance bands. `if (enemy[0x4be0] >= tag9) { d = enemy[0x4bc4] - aiobj[0x74]; wrap(d); enemy[0x110] |= fabs(d) > 1.5707964f ? 0x00010080 : 0x00000080; }` — `1.5707964` is **π/2**, i.e. front vs. back. `enemy+0x4be0` is the hit counter: `0x8c05b506` increments it immediately after the damage primitive `FUN_8c05b1f4` (`0x8c05b500`), `0x8c05af6e` clears it; `enemy+0x4bc4` is the hit direction, written in the same damage module (`0x8c05b7a4`). Bit `0x80`'s asset-side names are `Stumble_ByShot` and **`Greywolf_Hitcounter`**, bit `0x10000`'s are `Stun_Not_Default`/`Adam3_KillHero`. Boss-only corpus: `5` (Adam2, GreyWolf), `10` (Adam1, Gladiator, Ramirez), `20` (Adam3) |
 | `10` | `record+0x34` | int | the already-documented `Reaction`-subgoal duration-in-frames field, difficulty-adjusted at load — default `100` from `FUN_8c06bf28` if never set |
 | `11` | `record+0x28` | u16 | **sight range** (2026-08-15, `todo.md` (231)) — copied to `enemy+0x4cb4` by the enemy reset `FUN_8c056dd8` (`0x8c056e42`) and consumed by `FUN_8c01df60` as `r = 0.5 * value`, the radius of the enemy's forward-shifted view sphere (centre `enemy+0x5c + facing*(0.5*value + 50)`, refreshed per frame by `FUN_8c05d6ec`). With the real sample value `1200` that is 50…1250 units ahead, `600` wide — same order as the 2000-unit alert-propagation radius |
@@ -762,8 +762,8 @@ This is the on-disk source for the enemy TYPE-descriptor table (`_DAT_8c235734`,
 | `16` | `record+0x38`, `record+0x3c` | float, **float in DEGREES** | **(scalar, angle) pair, boss-only** (2026-08-15, `todo.md` (245)). Both components go to `FUN_8c0fb41e(aiobj, a, b)`, which stores `aiobj+0x84 = a·G` and `aiobj+0x80 = b·G·0.0174533` — that constant is **π/180**, so the second component is authored in degrees and stored in radians. `G` is the global at `0x8c147b44`, computed as `30.0 / (rate/2)` (`0x8c016ed2`): a **frame-rate normalisation against 30 fps** — `1.2` on the 50 Hz path read, `1.0` as the image's static value. Corpus value in all six boss profiles: `0.3, 13` |
 | `17` | `record+0x40`, `record+0x44` | float, float (degrees) | **the same pair, second preset** — `FUN_8c01dae6(enemy, v, w)` stores `v` to `aiobj+0x314` and then feeds `FUN_8c0fb41e` either tag `17` (when `v > 1.5f`) or tag `16` (otherwise). Corpus: `0.6, 26` — exactly double tag `16` in *both* components |
 | `18` | `record+0x48`, `record+0x4c` | float, float (degrees) | same pair shape; corpus `0.3, 30`. Separate consumer at `0x8c0de35e`, not read this pass |
-| `20` | `record+0x50` | bool | **not a value tag — just sets the field to `1` if present at all**, no token consumed. Resolves an item flagged unconfirmed in this session's original HP/damage investigation (`FUN_8c024a3c`'s `+0x50`) — it's a plain boolean flag, not a numeric stat |
-| `21` | `record+0x54` | bool | same no-value-consumed boolean-flag shape as `20`; also resolves that investigation's `+0x54` |
+| `20` | `record+0x50` | bool | **"this enemy type uses ActionPoints"** (2026-08-16, `todo.md` (252)). Not a value tag — just sets the field to `1` if present at all, no token consumed. Consumer `FUN_8c0641cc` (the `Action Point` / `Normal Attack` tactic chooser): the flag lifts **two** gates at once — the "first decision is always `Normal Attack`" gate (`0x8c064202`) and the random-roll's fallback to `Normal Attack` (`0x8c064290`) — so a tag-`20` profile takes cover essentially always. Corpus: set in **3** of 100 profiles (`C02_VREnemy01_Alert`, `S05_LAB_GUARD`, `ShipCargoPatrol`) |
+| `21` | `record+0x54` | bool | **"this enemy type NEVER uses ActionPoints"** (2026-08-16, `todo.md` (252)); same no-value-consumed shape as `20`. Same consumer: when tag `20` is absent, a set `+0x54` forces `Normal Attack` on *every* call (`0x8c064216`), not just the first — a permanent frontal-attacker switch. Corpus: set in **1** profile (`S22_GS_Inside`). Tag `19` is set in none |
 
 **Not every field of the TYPE record comes from the `.ppf` file** (2026-08-15, `todo.md` (247)).
 Scanning the big enemy-setup function (`0x8c0571d8`–`0x8c057fe6`, which contains the seven-case
@@ -788,6 +788,59 @@ file — it is one per *(file, enum)* pair. Each of the seven dispatcher cases f
 `FUN_8c0fb3e8(aiobj, +0x22)` sets `aiobj+0x160` (and `aiobj+0x1b0 = 1`), `FUN_8c0fb408(aiobj, +0x23)`
 sets `aiobj+0x228`. Both are consumed as **table indices**. What the enum selects was left open
 there and is **resolved below**.
+
+### ActionPoints at RUNTIME — resolved 2026-08-16, `todo.md` (252)
+
+The `.APT` **file** format is documented in `docs/formats.md` ("APT — ActionPoint Resource") and
+loaded by `src/apt_loader.c`. What follows is the *runtime* layer on top of it, which that section
+does not cover. Found via the module's own assertion strings at `0x8c132434`–`0x8c132494`
+(`More ActionPoints added than was allocated!`, `Invalid ActionPoint index in
+ActionPoint_SetValid()`, `Too many valid ActionPoints, increase MAX_VALIDACTIONPOINTS!`), which name
+the module at `0x8c0183xx`–`0x8c018axx`.
+
+**Live record, stride `0x30`** — the last three fields are new here:
+
+| Field | Meaning | Evidence |
+|---|---|---|
+| `+0x00..0x18` | `pos[3]` / `dir[3]` | already documented (structurally) |
+| `+0x18` | **owner** — the claiming enemy's pool index; `-1` = free | claim `0x8c01872e`, release `0x8c05d558` / `0x8c0187d6` |
+| `+0x1c` | `type_id` from the file | already documented |
+| `+0x20` | **the owner's A\* path length to this point** | writer `0x8c018738`, reader `0x8c06427a` |
+| `+0x24` | is in the valid list | `0x8c0185ee` |
+| `+0x28` | must be `0` or the point is refused entry to the valid list | `0x8c0185b6` (writer not located) |
+
+Globals: `0x8c189a6c` total registered, `0x8c189a70` capacity, `0x8c189a74` pool base, `0x8c189a78`
+valid count, `0x8c189a7c` array of valid pointers. **`MAX_VALIDACTIONPOINTS = 23`**
+(`cmp/ge #23` at `0x8c018598`). `ActionPoint_SetValid` = `FUN_8c018564`, globally disabled while
+`*0x8c14ae38 != 0`.
+
+**The picker** `FUN_8c018614(enemy)` caches into `enemy+0x4c34` and scores every *free* valid point
+by A\* path length (`FUN_8c01e5d2`, a real A\* — `0x502c` bytes of stack workspace and a
+`node_count >= 0x400` assert; result length lands in `*0x8c189ed4`). A candidate is rejected when it
+is both farther from the enemy than the hero is *and* farther than the hero's own path to it; the
+survivor sets `enemy+0x4cb8 = (enemy+0xd4 > d) && (enemy+0xd4 > hero_to_point)` — read as **"I get
+there before the player does"**. That flag is read at exactly one site (`0x8c063ac6`, inside the
+`Action_Point` behaviour) as a hard gate followed by a 50 % `FUN_8c0b6cc4(0,1)` roll.
+
+**Two release paths**, both setting `ap[0x18] = -1` *and* `enemy[0x4c34] = 0`: an immediate one at
+`0x8c05d51c` (fires the moment the point loses `+0x24`), and a **90-frame reaper** `FUN_8c018760`
+(`*0x8c147b60`) that walks all enemies and repossesses any point whose owner is not currently in
+goal `2` with tactic `1`.
+
+**Related enemy fields resolved along the way**: `enemy+0x4d38` = own pool index, set at spawn from
+`(*0x8c14b0cc) - 1` (`0x8c057250`). `enemy+0xd4` = **A\* path distance to the hero** (`0x8c058fb4`),
+fallback `9999999.0f` when unreachable, refreshed only every 8th frame, staggered per enemy by
+`(*0x8c14b62c & 7) == ((enemy[0x8] + 4) & 7)`. `enemy+0xc8` = angle to the hero, wrapped to
+`(-pi,pi]` by `FUN_8c056bfc` (`0x8c058f4e`).
+
+**`0x8c2e1a64` is the hero's world position.** 143 references, no visible writer; established by
+chain instead: it is copied with `FUN_8c123e20(dst, src, 12)` (a `Vec3`), passed to
+`FUN_8c0a1d7c(graph, pos)` as a position to snap to a nav node, and — decisively — `0x8c058f5a`
+computes `enemy+0xd0 = FUN_8c011526(enemy+0x5c, 0x8c2e1a64)`, where `enemy+0xd0` is the already-
+confirmed 3D line-of-sight distance to the hero (see the tag `13`/`15` rows above).
+**Correction**: `memory/project_enemy_goal_dispatcher.md` (Follow-up 22) calls `&DAT_8c2e1a64` a
+"shared global waypoint table" in one sentence and the "hero's-last-known-position global" in
+another. The second reading is the correct one.
 
 ### `record+0x22` is the enemy's WEAPON — resolved 2026-08-15, `todo.md` (248)
 

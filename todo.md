@@ -22413,3 +22413,166 @@ ein Feld, das das Werkzeug der Designer noch schreibt und die Engine nicht mehr 
 > Schreiber und Leser, fertig. Tag 3 und Tag 4 brauchten Werkzeuge, weil ihre Offsets `0x20`/`0x1c`
 > in jeder zweiten Struktur vorkommen. Vor dem Werkzeugbau lohnt der Blick, ob der Offset
 > vielleicht schon selbst selten genug ist.
+
+---
+
+## (252) `gegner+0x4c84` = die Taktikwahl — und die ganze ActionPoint-Laufzeitschicht
+
+Nachlauf auf die „Offen"-Zeile aus (251): *„`gegner+0x4c84` (1 oder 2) — der Verbraucher fehlt."*
+Er fehlt nicht mehr. Und er hat mehr mitgebracht als erwartet.
+
+**Erst der Pflichtabgleich.** `.APT` ist *kein* neues Format — `docs/formats.md` hat seit 2026-07-09
+einen ganzen Abschnitt dazu, `src/apt_loader.c` liest es, und
+`memory/project_enemy_goal_dispatcher.md` (Follow-up 15, 2026-07-17) kennt `FUN_8c0641cc` schon als
+den Zustand, der sich „`Normal_Attack`" oder „`Action_Point`" **selbst benennt**. Was dort steht:
+„depending on a distance/random-roll/flag decision". Was hier dazukommt: *welches Feld*, *welche
+Entscheidung genau*, und dass sie an einem `.PPF`-Tag haengt.
+
+Gefunden ueber die Assertionsstrings des Moduls (`reference_find_sdk_names`-Masche): die drei
+Meldungen `More ActionPoints added than was allocated!`, `Invalid ActionPoint index in
+ActionPoint_SetValid()` und `Too many valid ActionPoints, increase MAX_VALIDACTIONPOINTS!` bei
+`0x8c132434`–`0x8c132494` benennen das Modul bei `0x8c0183xx`–`0x8c018axx` selbst.
+
+### Die Entscheidung, ganz (`FUN_8c0641cc`, `0x8c0641cc`–`0x8c064340`)
+
+```
+aiobj[0x320] = aiobj[0x324] = 1
+if (taktik == 1)                                    -> DISPATCH   // Action Point rastet ein
+if (typsatz[0x50] == 0) {                                          // Tag 20 NICHT gesetzt
+    if (taktik == 0)                                -> NORMAL      // erste Entscheidung
+    if (typsatz[0x54] != 0)                         -> NORMAL      // Tag 21 gesetzt
+}
+if ((u8)typsatz[0x22] == 2)                         -> NORMAL      // Waffe 2 = Wp_Spas
+ap = gegner[0x4c34] = FUN_8c018614(gegner)
+if (ap == 0)                                        -> NORMAL      // kein freier Punkt
+if (ap[0x20] < 100.0f)                              -> ACTION      // schon fast dort
+n = (int)(typsatz[0x1c] * typsatz[0x1c] * 5.0f)                    // Tag 4
+if (FUN_8c0b6cc4(0,5) >= n && typsatz[0x50] == 0)   -> NORMAL
+else                                                -> ACTION
+DISPATCH:
+  1 -> FUN_8c1247d4(gegner+0x120, "Action Point")  ; FUN_8c0638fc(gegner)
+  2 -> FUN_8c1247d4(gegner+0x120, "Normal Attack") ; gegner[0x4b7c] = 120 ; FUN_8c064344(gegner)
+```
+
+Die zwei Strings stehen bei `0x8c1380dc` (`Normal Attack`) und `0x8c1380ec` (`Action Point`) —
+**das Spiel benennt das Feld selbst**, `1` = Deckung suchen, `2` = frontal angreifen.
+
+`0x8c0642b4` sah beim ersten Lesen wie toter Code aus (der Vorgaenger endet auf `bra`), ist aber
+Sprungziel von **vier** Verzweigungen. Nicht tot, nur nicht durchfallbar.
+
+### Damit bekommen Tag 4, 20 und 21 eine Bedeutung
+
+Tag 4 (`typsatz+0x1c`) stand nach (251) als „ein Prozentsatz, der zu einer Wuerfelschwelle wird" da,
+ohne Aussage worueber gewuerfelt wird. Jetzt: **hoeheres Tag 4 -> groesseres `n` -> seltener
+`rnd(0,5) >= n` -> haeufiger Deckung.** Tag 4 ist die **Deckungsneigung**. Und weil der Zerleger
+`+= 0.15f * <globaler Skalar>` rechnet (251), heisst das: je hoeher dieser Skalar, desto taktischer
+spielen die Gegner.
+
+Tag 20 und 21 standen als „boolesche Flagge, verbraucht kein Token" da — mehr nicht. Jetzt:
+
+* **Tag 20 (`+0x50`) = „nutzt ActionPoints".** Es hebelt *zwei* Sperren aus: die
+  Erste-Entscheidung-Sperre und den `rnd`-Ausgang. Ein Profil mit Tag 20 landet praktisch immer auf
+  Deckung.
+* **Tag 21 (`+0x54`) = „nutzt niemals ActionPoints".** Die Sperre greift bei *jedem* Aufruf, nicht
+  nur beim ersten — also dauerhaft frontal.
+
+Korpus (`tools/ppf_profile.py`): Tag 20 in **3** Profilen (`C02_VREnemy01_Alert`, `S05_LAB_GUARD`,
+`ShipCargoPatrol`), Tag 21 in **1** (`S22_GS_Inside`). Tag 19 in keinem. Die Seltenheit passt: ohne
+Tag 20 ist Deckung ohnehin der Normalfall ab der zweiten Entscheidung — die Flaggen sind die
+Ausnahmeschalter, nicht der Schalter.
+
+### Die ActionPoint-Laufzeitschicht (`docs/formats.md` kennt nur die Datei)
+
+`docs/formats.md` beschreibt das `.apt`-**Dateiformat** und die Registrierung. Der Laufzeitsatz
+(Schrittweite `0x30`) hat aber Felder, die dort nicht stehen:
+
+| Feld | Bedeutung | Beleg |
+|---|---|---|
+| `+0x00..0x18` | `pos[3]` / `dir[3]` | schon dokumentiert (strukturell) |
+| `+0x18` | **Besitzer** — Index des beanspruchenden Gegners, `-1` = frei | Anspruch `0x8c01872e`, Freigabe `0x8c05d558`/`0x8c0187d6` |
+| `+0x1c` | `type_id` aus der Datei | schon dokumentiert |
+| `+0x20` | **A\*-Weglaenge des Besitzers zu diesem Punkt** | Schreiber `0x8c018738`, Leser `0x8c06427a` |
+| `+0x24` | in der Gueltigkeitsliste | `0x8c0185ee` |
+| `+0x28` | muss `0` sein, sonst keine Aufnahme in die Liste | `0x8c0185b6` (Schreiber diese Runde nicht gefunden) |
+
+Globale: `0x8c189a6c` Gesamtzahl, `0x8c189a70` Kapazitaet, `0x8c189a74` Poolbasis, `0x8c189a78`
+Zahl gueltiger, `0x8c189a7c` Feld der gueltigen Zeiger. **`MAX_VALIDACTIONPOINTS = 23`**
+(`cmp/ge #23` bei `0x8c018598`). `ActionPoint_SetValid` = `FUN_8c018564`; `*0x8c14ae38 != 0`
+schaltet es global ab.
+
+### Der Waehler `FUN_8c018614`
+
+```
+if (gegner[0x4c34]) return gegner[0x4c34];        // gecacht
+best = 1e7 (0x4b189681)
+fuer jeden gueltigen Punkt ap:
+    if (ap[0x18] != -1) weiter;                    // fremd beansprucht
+    d = A*(graph=gegner[0x24], von=gegner[0x2c], vonpos=gegner+0x5c, nach=ap)
+    if (d == -1) weiter;  d = *0x8c189ed4;
+    if (d >= best) weiter;
+    knoten = FUN_8c0a1d7c(gegner[0x24], HELD)      // naechster Graphknoten zur Heldenposition
+    s = A*(graph, knoten, HELD, ap);  schwelle = (s == -1) ? 999999.0f : *0x8c189ed4
+    if (d > gegner[0xd4] && d > schwelle) weiter;   // weit fuer mich UND naeher am Helden
+    gegner[0x4cb8] = (gegner[0xd4] > d && gegner[0xd4] > schwelle) ? 1 : 0
+    best = d;  ap[0x18] = gegner[0x4d38];  ap[0x20] = d;  ergebnis = ap
+```
+
+Liest sich als **„ich bin vor dem Spieler dort"**. `gegner+0x4cb8` wird an genau *einer* Stelle
+gelesen (`0x8c063ac6`, im `Action_Point`-Verhalten) und ist dort eine harte Sperre, gefolgt von
+einem 50-%-Wurf `FUN_8c0b6cc4(0,1)`.
+
+### `0x8c2e1a64` ist die Heldenposition — belegt, nicht geraten
+
+143 Referenzen, **kein** sichtbarer Schreiber. Die Kette stattdessen:
+
+1. Es wird ueberall mit `FUN_8c123e20(dst, src, 12)` kopiert — also ein **Vec3**.
+2. `FUN_8c0a1d7c(graph, pos)` nimmt es als zweites Argument und sucht den naechsten Graphknoten —
+   also eine **Weltposition**, kein Tabellenkopf.
+3. Entscheidend: `0x8c058f5a` schreibt `gegner+0xd0 = FUN_8c011526(gegner+0x5c, 0x8c2e1a64)` —
+   und `gegner+0xd0` ist in `AGENTS.md`s `.PPF`-Tagtabelle (Zeilen zu Tag 13/15) als **bestaetigter
+   3D-Sichtlinienabstand zum Helden** gefuehrt.
+
+Damit faellt auch `gegner+0xd4`: der **A\*-Wegabstand** zum Helden, geschrieben bei `0x8c058fb4`,
+Ersatzwert `9999999.0f` bei Unerreichbarkeit (`0x8c059080`). Er wird nur **jeden achten Bild**
+aufgefrischt, pro Gegner versetzt: `(*0x8c14b62c & 7) == ((gegner[0x8] + 4) & 7)`. Nebenbei fiel
+`gegner+0xc8` ab — der auf `(-pi,pi]` gefaltete Winkel zum Helden (`FUN_8c056bfc`, `0x8c058f4e`).
+
+`memory/project_enemy_goal_dispatcher.md` (Follow-up 22) fuehrt `&DAT_8c2e1a64` an einer Stelle als
+„shared global waypoint table", an einer anderen als „hero's-last-known-position global". Die zweite
+Lesart stimmt; die erste ist zu streichen.
+
+### Anspruch und Freigabe
+
+Zwei unabhaengige Freigabewege, beide setzen `ap[0x18] = -1` **und** `gegner[0x4c34] = 0`:
+
+* `0x8c05d51c` — sofort, wenn `gegner[0x11c] == 2 && taktik == 1 && ap != 0 && ap[0x24] == 0 &&
+  gegner[0x4c50] == 0`, also sobald der Punkt seine Gueltigkeit verliert. Setzt danach
+  `gegner[0x148] = 1`.
+* `FUN_8c018760` — ein **Sammler alle 90 Bilder** (`*0x8c147b60`), der ueber alle Gegner laeuft
+  (Schrittweite `0x4d3c`, Basis `*0x8c14b0bc`) und jedem den Punkt abnimmt, der nicht gerade
+  `gegner[0x15c] != 0 && gegner[0x11c] == 2 && taktik == 1` ist.
+
+`gegner+0x4d38` = der eigene Poolindex, bei der Erzeugung aus `(*0x8c14b0cc) - 1` gesetzt
+(`0x8c057250`).
+
+`0x8c05bbfc` setzt `gegner[0x4c84] = 0` zurueck und ruft `FUN_8c05b9a8(gegner, 1)` — der
+Zustandswechsel, der die Taktik neu wuerfeln laesst.
+
+### Offen
+
+* `ap+0x28` — der Schreiber fehlt (die Sperre gegen Aufnahme in die Gueltigkeitsliste).
+* `0x8c238738` benennen (aus (251)), `gegner+0x4c50`, `gegner+0x148`, `gegner+0x15c`.
+* Weiter offen aus (251): `record+0x24`, `aiobj+0x318`, `gegner+0x4bb4`, `rec+0x02/+0x03` der
+  Waffentabelle, `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`.
+
+> **Ein Feld, das sich selbst benennt, benennt auch seine Nachbarn.** Der Einstieg war eine einzige
+> `0x4c84`-Literalstelle, an der zwei Stringzeiger haengen. Die Strings loesten nicht nur das Feld,
+> sie machten die ganze Funktion lesbar — und die machte drei `.PPF`-Tags, sechs Gegnerfelder, sechs
+> ActionPoint-Felder und einen 143-fach referenzierten Global auf. **Vor dem Werkzeug immer erst
+> fragen, ob an der Stelle ein String haengt.**
+>
+> **Und: der Pflichtabgleich hat sich zum zweiten Mal in Folge gelohnt.** `.APT` sah aus wie ein
+> unbekanntes Format, war aber seit einem Jahr dokumentiert. Haette ich nicht zuerst
+> `docs/formats.md`, `AGENTS.md` und `memory/` durchsucht, waere diese Runde ein Neuentdecken
+> gewesen statt einer Vertiefung — und die *echte* Neuigkeit (die Laufzeitschicht) waere im
+> Wiederkaeuen untergegangen.

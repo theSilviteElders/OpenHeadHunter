@@ -22576,3 +22576,123 @@ Zustandswechsel, der die Taktik neu wuerfeln laesst.
 > `docs/formats.md`, `AGENTS.md` und `memory/` durchsucht, waere diese Runde ein Neuentdecken
 > gewesen statt einer Vertiefung — und die *echte* Neuigkeit (die Laufzeitschicht) waere im
 > Wiederkaeuen untergegangen.
+
+---
+
+## (253) `0x8c238738` = „NUMBER OF GAMES CLEARED" — der New-Game-Plus-Zaehler
+
+Zwei Runden lang stand `0x8c238738` auf der Offen-Liste („benennen"), und `AGENTS.md` schrieb
+ausdruecklich *„a global … it scales the field, but is not named here"*. Der Name lag die ganze Zeit
+im eigenen Journal: **`todo.md` (117)/(rund 13215)** hat ihn beim Durchleuchten des Debugmenues
+gefunden — Eintrag 27 heisst `"INCREASE NUMBER OF GAMES CLEARED - %d:"` und tut
+`*(0x8c238738) += 1`.
+
+**Das ist keine Neuentdeckung, sondern eine Querverbindung.** Zwei Runden haben unabhaengig
+voneinander an demselben Global gearbeitet, ohne voneinander zu wissen. Neu ist alles, was daran
+haengt.
+
+### Was der Zaehler skaliert — vollstaendig
+
+| Ort | Rechnung | Wirkung |
+|---|---|---|
+| `.PPF` Tag 4 (`typsatz+0x1c`), `0x8c06c272` | `+= 0.15f * N` | Gegner suchen haeufiger Deckung (252) |
+| `.PPF` Tag 10 (`typsatz+0x34`), `0x8c06c2d6` | `= atoi(tok) - 5 * N` | Gegner reagieren schneller |
+| `raum+0x444`, `0x8c06e77c` | `+= 2 * N` (nur wenn ungleich 0) | **Raeume brauchen mehr, um als geraeumt zu gelten** |
+| Speicherstand-Name, `0x8c09c626` | `strncat(name, " V<N+1>", 3)` | Anzeigename bekommt „ V2", „ V3", … |
+
+`FUN_8c1247f8` ist als **`strncat`** belegt (laeuft `r4` bis zur NUL, kopiert dann bis zu `r6` Byte
+und terminiert) — kein `strncpy`, der Name wird also wirklich ergaenzt, nicht ueberschrieben.
+
+Erhoeht wird der Zaehler an zwei Stellen: `0x8c072e9c` (im Spielende-Pfad, direkt neben dem Literal
+`"HeadHunter"`) und `0x8c051eb2` (der Debugmenue-Eintrag — dessen Nachbarfall ruft `FUN_8c11b1bc`,
+den Extras-Freischalter aus [[project_difficulty_tier_correction]]). Genullt bei `0x8c0f01fc` und
+`0x8c0eda52`.
+
+**Abgrenzung, die wichtig ist:** das ist **nicht** die Flagge `0xc`, vor der
+`memory/project_difficulty_tier_correction.md` warnt. Das ist ein zweiter, unabhaengiger
+Mechanismus. Wo dort „difficulty" falsch war, ist es hier richtig — aber es ist
+*Durchspiel*-Schwierigkeit (New Game Plus), keine im Menue gewaehlte Stufe.
+
+### Zwei Fehler in `docs/formats.md`s VMU-Layout
+
+Die Zeile zu `offset 0x4c` sagt: *„a second scene-name-like string … with up to 3 extra digit
+characters appended if a sub-index global (`_DAT_8c238738`) is nonzero (chapter/sub-level
+variant?)"*. Beides falsch:
+
+1. **Der Suffix haengt an `offset 0x15`, nicht `0x4c`.** `FUN_8c09c5ec` in Reihenfolge:
+   `strncpy(basis+0x4c, 0x8c24d444, 50)` — `strncpy(basis+0x15, 0x8c24766c, 50)` — und *danach*
+   `strncat(basis+0x15, buf, 3)`. `0x8c24a7cc - 0x8c24a780 = 0x4c`, aber `add #21` ist `0x15`.
+2. **Es sind keine „digit characters" und kein Kapitelindex**, sondern `" V%d"` (`0x8c13c298`) mit
+   `N+1`.
+
+### Und eine Luecke geschlossen: Speicherstand-Offset `0x2c64`
+
+Die Doku nennt den Puffer `0x2c68` Byte gross und beschreibt bis `0x80 + 0x2be4 = 0x2c64`. Die
+letzten **vier Byte waren nie dokumentiert**. Es ist dieser Zaehler:
+
+```
+Schreiber  0x8c09c664   *0x8c24d3e4 = *0x8c238738      (0x8c24d3e4 - 0x8c24a780 = 0x2c64)
+Leser      FUN_8c09c6c2  *0x8c238738 = *(save+0x2c64)
+```
+
+`FUN_8c09c6c2` ist damit die Ladeseite des Zaehlers; sie ruft anschliessend `FUN_8c0dcebe(save+0x80)`
+und `FUN_8c0dcb04(save+76)`, die schon dokumentierten Wiederherstellungspfade.
+
+### `API[563]`s `aux_int` ist die Raum-Quote
+
+`src/asb_api.c` fuehrt `register_room(room_id, aux_int, aux_float)` mit `(void)aux_int;
+/* unmodeled */`. Jetzt belegt (`FUN_8c06e728`, `0x8c06e756`–`0x8c06e786`):
+
+```
+satz = malloc(0x480)                     // FUN_8c09bf34 auf dem K&R-Heap 0x8c24a50c
+satz[0x43c] = raum_id
+satz[0x440] = aux_int                    // Grundwert, danach nie mehr veraendert
+satz[0x444] = aux_int                    // Arbeitskopie
+if (satz[0x444] != 0) satz[0x444] += 2 * N
+satz[0x448] = aux_float
+```
+
+Und die Arbeitskopie ist eine **zweite, unabhaengige Sperre vor „Raum geraeumt"**
+(`0x8c06f1e8`–`0x8c06f27e`):
+
+```
+ueberlebende = 0
+fuer i < raum[0x44c]:  if (raum[0x450+i*4][0x4c5c] == 0) ueberlebende++
+if (ueberlebende != 0) fertig
+if (!(raum[0x478] & 2) || raum[0x444] <= 0)
+    if (!flag(0xbe, raum_id)) { flag(0xbe, raum_id) = 1; FUN_8c0dc7e4(-4, 34, raum_id, 0) }
+```
+
+Die Mitglieder-Bedingung (`+0x4c5c`) und Ereignis `0x22`/34 stehen schon in (117) und im
+Ereigniskatalog. **Die Quote steht dort nicht** — und genau dort landet New Game Plus: im zweiten
+Durchgang muss `+0x444` zwei Schritte weiter herunter, bevor derselbe Raum als geraeumt zaehlt.
+
+Weitere Stellen an `+0x444`: heruntergezaehlt bei `0x8c06f31a` (in einer Mitgliederschleife hinter
+einem Zeitgeber `raum+0x470` und dem Praedikat `FUN_8c06e9b0`, das die Flaggenbaenke `0xbe`/`0xbf`
+befragt — **dessen genaue Bedeutung habe ich nicht aufgeloest**), auf `0` gezwungen von
+`FUN_8c06f020` zusammen mit dem Setzen von Flagge `0xbe`, und aus `+0x440` **neu geladen** bei
+`0x8c06f406`. Die Neuladung liest sich als Wiederbewaffnung des Raums; belegt ist nur, *dass* sie
+passiert.
+
+### Nebenbefund zur Werkzeugkette
+
+`FUN_8c06e728` fehlt in `ghidra_output/` **nicht** — aber unter dieser Adresse, waehrend mein
+Funktionsstart-Heuristik `0x8c06e72a` sagte (zwei Byte spaeter, beim `sts.l pr`). Der echte Anfang
+ist das vorangehende `mov.l r8,@-r15`. Genau dieselbe Falle wie bei `FUN_8c100c7c` in (234). Erst
+die Korrektur um zwei Byte fand den Aufrufer `FUN_8c029f98` = `API[563]`.
+
+### Offen
+
+* Was `FUN_8c06e9b0` genau zurueckgibt (Flaggen `0xbe`/`0xbf` des **aktuellen** Raums, nicht des
+  geprueften) — davon haengt ab, was `+0x444` zaehlt.
+* `raum+0x470` (Zeitgeber), `raum+0x478` (Bitmaske, Bit 1 gesehen).
+* Aus (252): `ap+0x28`, `gegner+0x4c50`, `+0x148`, `+0x15c`.
+* Aus (251): `record+0x24`, `aiobj+0x318`, `gegner+0x4bb4`, `rec+0x02/+0x03` der Waffentabelle,
+  `FUN_8c117704`, `API[166]`, `API[419]`, `FUN_8c0e4584`.
+
+> **Das eigene Journal ist ein Korpus, kein Archiv.** Der Name stand seit Monaten drin; zwei Runden
+> haben trotzdem „unbenannt" geschrieben, weil die eine Runde beim Debugmenue und die andere beim
+> `.PPF`-Zerleger sass. Der Pflichtabgleich vor einem Fund sucht nach dem *Symbol*
+> (`grep 8c238738 todo.md`) — nicht nach dem Thema. Nach dem Thema haette ich hier nie gesucht: ein
+> Debugmenue-Eintrag und eine Gegner-Deckungswahrscheinlichkeit haben nichts gemeinsam ausser dieser
+> einen Adresse.

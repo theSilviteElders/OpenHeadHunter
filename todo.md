@@ -23746,3 +23746,73 @@ liest. Was **nicht** belegt ist: dass sie sich im Spiel fuellt. Das steht so auc
 Der `flags & 2`-Auto-Link ist ab jetzt der Hebel mit dem groessten Zweitnutzen im ganzen Projekt:
 er ist **eine** Aenderung und macht **44 %** des Skriptkorpus ueberhaupt erst ausfuehrbar —
 einschliesslich der 540 Aufrufstellen, die dieser Eintrag gerade implementiert hat.
+
+## (264) Wie Prop-Skripte ins Spiel kommen — `ASLF` dekodiert, und meine eigene Empfehlung widerlegt
+
+(263) endete mit einer Empfehlung: der `flags & 2`-Auto-Link sei „**eine** Aenderung, die 44 % des
+Skriptkorpus erst ausfuehrbar macht". **Das war falsch**, und die Pruefung dieser Behauptung hat den
+echten Mechanismus gefunden.
+
+### Warum die Empfehlung nicht stimmte
+
+`docs/formats.md` Zeile 1486 sagt es woertlich: Bit 1 haengt **das Levelskript** an das Objekt — und
+die Bit-1-Datensaetze sind die interaktiven Props (`Dummy\ActionObject`, `LEILA\Checkpoint`,
+`Manhole_lid`, `Dispenser`), **`DSO_*` ausdruecklich nicht** („der Rest inerte Szenerie"). Der
+Auto-Link haette also genau die Skripte *nicht* gestartet, um die es ging.
+
+Ich hatte den Satz gelesen, aber nur die Haelfte behalten: „verlinkt Skripte an Objekte" — nicht
+*welches* Skript und *an welche* Objekte.
+
+### Der echte Weg, in drei Schritten belegt
+
+**1. Der generische Skript-Instanziierer.** Zwei ROM-Strings nennen ihn: `"Too many scripts.
+Increase MAX_SCRIPTS in ScriptList.c"` und `"Too many script templates. Increase
+MAX_SCRIPT_TEMPLATES"`. `FUN_8c0ceab8(name)` baut `<base>\script\<name>.asb`, sucht ein
+vorhandenes **Template** (Wiederverwendung des geparsten Bytecodes), legt sonst eines an, und
+haengt die Instanz in die Skriptliste. Grenzen: **32 Templates, 128 Instanzen**.
+
+**2. Der Spawner laedt sie selbst.** `--find-calls` findet drei Aufrufstellen; die interessante
+ist `0x8c099d5c`, mitten in **`FUN_8c09934a`** — der ueberall in dieser Doku zitierten generischen
+Spawn-Funktion. Disassembliert:
+
+```
+r2 = @(obj+0x1e0)        ; Anzahl -- 0 => ueberspringen
+r0 = @(desc+0x58)        ; Namensarray des TYP-Deskriptors
+r4 = @(r0 + i*4)         ; Name[i]
+jsr FUN_8c0ceab8         ; -> Instanz
+                         ; Ergebnis nach obj+0x18c + i*4
+```
+
+Also: **jeder gespawnte Prop laedt die Skripte, die sein Objekt-TYP nennt**, und verlinkt sie —
+ohne dass ein Skript `link_script` aufrufen muesste.
+
+**3. Woher der Typ die Namen hat — `ASLF` ist dekodiert.** Die 17-Tag-Tabelle des
+`.Object`-Verbundformats fuehrt Case `0xf` als `ASLF`, „nicht sicher dekodiert, aber der Rumpf
+liest ein Zeichenketten-Array". Der Rumpf liest genauer:
+
+```
+u16 count            -> desc+0x54
+alloc(count*4)       -> desc+0x58
+pro Eintrag: u16 len, alloc(len), Zeichenkette lesen
+```
+
+`desc+0x54`/`+0x58` sind **exakt** die Felder, die Schritt 2 ausliest. `ASLF` ist die
+**Skriptliste des Objekttyps** — die offene Stelle in der Tag-Tabelle ist damit geschlossen.
+
+Die Namenskonvention stimmt unabhaengig: der DYNO-Eintrag `DSO_Bigplant` in `E3_BANK.AGD` hat sein
+`DSO_BIGPLANT.ASB` im selben Archiv, und es gibt **56** eindeutige `DSO_*`-Skripte.
+
+### Was das fuer den Port heisst
+
+Die Kette ist `.Object`-Datei → `ASLF` → Typdeskriptor → Spawn → Skriptinstanz → `linked_scripts`.
+Der Port hat **kein Glied davon**: `aob_loader.c` liest rohe `.AOB`-Geometrie und kennt den
+`.Object`-Verbundcontainer nicht, es gibt keinen Typdeskriptor und keine Skript-Templates.
+
+Die 44 %-Zahl aus (263) steht unveraendert — **nur der Hebel ist ein anderer und viel groesser**:
+nicht ein Flag, sondern ein Formatlader plus ein Spawn-Pfad. Das ist mehrere Sitzungen Arbeit, kein
+Einzeiler.
+
+> **Eine Empfehlung ist eine Behauptung und gehoert geprueft wie eine.** „Der `flags & 2`-Auto-Link
+> macht 44 % des Korpus ausfuehrbar" klang praezise, stuetzte sich auf eine echte Dokuzeile und war
+> trotzdem falsch — weil ich den halben Satz behalten hatte. Die Pruefung kostete zwanzig Minuten
+> und hat dabei eine offene Tag-Bedeutung geschlossen.

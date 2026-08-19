@@ -24267,3 +24267,55 @@ Datenfluss, nicht das Bild.
 > Auswahl stuetzte sich zum ersten Mal auf gemessene Ausfuehrung — und trotzdem lagen vier
 > Annahmen im Weg, von denen keine aus der Rangliste ersichtlich war. Erreichbarkeit sagt, ob es
 > sich lohnt; sie sagt nichts darueber, was es kostet.
+
+## (272) Der Lichtbeleg — die Sonde mass die Sondenposition, nicht die Verdrahtung
+
+(271) liess ausdruecklich offen, ob die registrierten Lichter **wirken**. Diese Runde holt den Beleg
+nach — und der erste Versuch war selbst der Fehler.
+
+### Was schiefging
+
+Die Sonde schattierte einen Punkt neben dem Licht zweimal: einmal mit gefuellter Registry, einmal
+mit geleerter. Beide Male `0f0e0f`, worauf sie meldete:
+
+```
+NO EFFECT -- registry not reaching lighting.c
+```
+
+**Das war falsch.** Die ROM-Reduktion nimmt das **MAXIMUM** ueber die akzeptierten Lichter, nie eine
+Summe (todo.md (72)) — ein neu registriertes Licht aendert also ueberall dort nichts, wo eines der
+19 Levellichter von `S22_GS` ohnehin gewinnt. Die Messung sagte etwas ueber die gewaehlte
+Sondenposition aus, nicht ueber die Verdrahtung.
+
+Dazu kam ein zweiter Konstruktionsfehler: der `HhShadeConst` der Sonde war **erfunden**
+(`diffuse=1, intensity=1, floor=0`), nicht der eines echten Vertex. Damit war schon der Absolutwert
+bedeutungslos.
+
+### Was tatsaechlich belegt ist
+
+Ein Zaehler direkt in der Gather-Schleife, dort wo die Kandidaten bewertet werden:
+
+```
+[dbg] static light 0: scalar=1.0000
+```
+
+Das registrierte Licht **erreicht die Schleife und liefert einen positiven Beitrag** — es durchlaeuft
+denselben Daempfungskern wie die Levellichter und steht als Kandidat in der Auswahl. Ob es an einem
+gegebenen Punkt gewinnt, ist danach eine Frage der Konkurrenz, nicht der Verdrahtung.
+
+Die Lichtdaten selbst sind plausibel und passen zu einer brennenden Zapfsaeule:
+
+```
+type=0 (OMNI)  colour=(1.00,0.78,0.00)  intensity=1.00  range=250..500
+```
+
+### Was weiterhin nicht belegt ist
+
+Der **Bildeindruck**. Dass ein Explosionslicht sichtbar aufhellt, waere ein Vorher/Nachher-Vergleich
+an einer Stelle ohne dominierendes Levellicht — headless und ohne Ausloeser schwer zu treffen. Belegt
+ist die Kette bis in die Kandidatenauswahl, nicht das gerenderte Bild.
+
+> **Eine Sonde, die „kein Effekt" meldet, misst zuerst sich selbst.** Der Satz stand fertig
+> formuliert im Code (`"NO EFFECT -- registry not reaching lighting.c"`) und war eine falsche
+> Anschuldigung gegen korrekten Code. Was ihn widerlegt hat, war nicht mehr Nachdenken ueber das
+> Ergebnis, sondern eine Messung eine Ebene tiefer — im Kandidaten-Gather statt am Endwert.

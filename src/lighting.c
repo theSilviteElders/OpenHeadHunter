@@ -4,6 +4,7 @@
  * function in 1ST_READ.BIN; everything marked "stand-in" is not. */
 
 #include <string.h>
+#include <stdio.h>
 #include "lighting.h"
 #include "aob_loader.h"   /* AobLight */
 #include "asb_level.h"    /* the runtime static-light registry */

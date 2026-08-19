@@ -14945,9 +14945,36 @@ static void api_504(asb_script_t *s)   /* [504] FUN_8c028fd8  spawn_static_light
         dst->world[2] = obj->pos[2] + src->pos[2];
         added++;
     }
-    if (added)
+    if (added) {
         fprintf(stderr, "[asb] static lights: +%d from object %d ('%s'), %d live\n",
                 added, handle, obj->name, g_static_light_count);
+
+        /* Report the light's own contribution at its own position, which is
+         * what tells you the registry reached the shading model.
+         *
+         * An earlier version of this probe compared the shaded colour with
+         * and without the registry and printed "NO EFFECT" when they matched.
+         * That was wrong: the ROM's reduction takes the MAXIMUM over the
+         * accepted lights, never a sum, so a newly registered light changes
+         * nothing wherever one of the level's own 19 lights already wins --
+         * which is most places. The comparison measured the probe position,
+         * not the wiring. What actually settles it is that the light reaches
+         * the gather at all with a positive scalar. */
+        if (g_static_light_count > 0) {
+            static int probed = 0;
+            if (!probed++) {
+                float w[3];
+                const AobLight *l = asb_static_light_at(g_static_light_count - 1, w);
+                if (l)
+                    fprintf(stderr, "[asb] static light: type=%d colour=(%.2f,%.2f,%.2f) "
+                            "intensity=%.2f range=%.0f..%.0f at (%.0f,%.0f,%.0f)\n",
+                            l->type, (double)l->colour[0], (double)l->colour[1],
+                            (double)l->colour[2], (double)l->intensity,
+                            (double)l->far_start, (double)l->far_end,
+                            (double)w[0], (double)w[1], (double)w[2]);
+            }
+        }
+    }
 }
 
 static void api_505(asb_script_t *s)   /* [505] FUN_8c029000  remove_static_light (tentative) */

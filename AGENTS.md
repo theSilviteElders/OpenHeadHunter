@@ -9,9 +9,9 @@
 _Milestone: all 619 entries have a stack-correct pop/push shape — zero bare `(void)s; /* stub */` placeholders remain._
 
 **2. Game-asset file coverage** — files across 141 AHF archives (both discs) with a working loader
-`▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░` **96.7%** (46463/48067)
+`▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓` **99.3%** (47748/48067)
 
-_Methodology: Bar 1 counts `asb_api.c` CALL_API entries whose header comment carries a real semantic name, not just a bare `FUN_addr` — see `tools/progress_bars.py`. Bar 2 counts files packed into every `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port (`.ABD` `.ACT` `.ADP` `.AGD` `.AIA` `.AOA` `.AOB` `.APT` `.ASB` `.ASW` `.AVQ` `.CSV` `.PPF` `.PVR`); it measures asset-pipeline ingestion, not gameplay/UI/AI completeness — that's what Bar 1 (and `todo.md`'s roadmap) tracks. Neither bar implies the game is fully playable at 100%; both are necessary, neither is sufficient. Regenerate: `python3 tools/progress_bars.py`. Recompute after implementing/relabeling ASB APIs or adding a new file-format loader.
+_Methodology: Bar 1 counts `asb_api.c` CALL_API entries whose header comment carries a real semantic name, not just a bare `FUN_addr` — see `tools/progress_bars.py`. Bar 2 counts files packed into every `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port (`.ABD` `.ACT` `.ADP` `.AGD` `.AIA` `.AOA` `.AOB` `.APT` `.ASB` `.ASW` `.AVQ` `.CSV` `.PPF` `.PVR` `.TXT`); it measures asset-pipeline ingestion, not gameplay/UI/AI completeness — that's what Bar 1 (and `todo.md`'s roadmap) tracks. Neither bar implies the game is fully playable at 100%; both are necessary, neither is sufficient. Regenerate: `python3 tools/progress_bars.py`. Recompute after implementing/relabeling ASB APIs or adding a new file-format loader.
 
 <!-- PROGRESS-BARS-END -->
 

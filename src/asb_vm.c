@@ -856,6 +856,8 @@ void asb_manager_execute_all(asb_manager_t *m)
 
 void asb_hero_action_reset(void);
 void asb_named_res_reset(void);
+void asb_enemy_profiles_reset(void);
+void asb_subtitle_tracks_reset(void);
 
 void asb_manager_clear(asb_manager_t *m)
 {
@@ -878,6 +880,18 @@ void asb_manager_clear(asb_manager_t *m)
      * headless run), so an archive-keyed flush would strand live handles.
      * todo.md (239). */
     asb_named_res_reset();
+
+    /* Two more pools that hand scripts an index-plus-1 handle and so have
+     * exactly the same lifetime, and exactly the same "defined but never
+     * called" bug the paragraph above describes. API[172]'s enemy-profile
+     * pool (todo.md (255)) and API[597]'s subtitle-track pool (todo.md
+     * (257)) both hold parsed file contents that belong to the level being
+     * torn down; the subtitle one additionally hands ui_text.c a pointer
+     * into its own storage, so freeing it without stopping playback would
+     * leave the overlay reading freed memory -- asb_subtitle_tracks_reset()
+     * stops it first for that reason. */
+    asb_enemy_profiles_reset();
+    asb_subtitle_tracks_reset();
 
     for (int i = 0; i < m->count; i++) {
         asb_script_destroy(m->scripts[i]);

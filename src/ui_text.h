@@ -35,6 +35,26 @@ void ui_text_set_subtitle(const char *key);
 void ui_text_set_subtitles_enabled(int enabled);
 int  ui_text_subtitles_enabled(void);
 
+/* ------------------------------------------------------------------ */
+/* Timed subtitle track -- API[597]/API[598]                            */
+/* ------------------------------------------------------------------ */
+/* The cutscene/radio-link subtitle track parsed by `src/txt_loader.c` out of
+ * `LOCALE\<LANG>\SubTitle\<name>.txt`. Distinct from the single staged line
+ * above (`ui_text_set_subtitle`), which is API[237]'s key-based path: this
+ * one is a whole timed track that plays itself out against a wall clock.
+ *
+ * DC equivalents: `DAT_8c151e10` (the active track) is set by
+ * FUN_8c0e3dc8/API[598]; `DAT_8c151e14` plus the start timestamp
+ * `_DAT_8c2d345c` are set by FUN_8c0e3dd8 at the moment playback begins; the
+ * per-frame walk is FUN_8c0e4006 and the draw is FUN_8c0e3e74.
+ *
+ * The caller keeps ownership of the track and must not free it while it is
+ * playing. Passing NULL stops playback, mirroring FUN_8c0e3fb8. */
+struct TxtSubtitleTrack;
+void ui_text_play_subtitle_track(const struct TxtSubtitleTrack *track);
+void ui_text_stop_subtitle_track(void);
+int  ui_text_subtitle_track_playing(void);
+
 /* API[351]/show_modal_message_box: stage a message box. `body_key` is
  * localized; `title_key` may be NULL.
  *

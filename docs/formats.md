@@ -2849,14 +2849,14 @@ starting with those cans, then move onto the squealer.
 ```
 
 **Format, read directly off the real parser** (`FUN_8c0e38a4`):
-- Each entry starts with `;MM:SS;` — a timestamp, parsed digit-by-digit via the confirmed integer-parse helper (`FUN_8c12435c`), computed as `minutes*60 + seconds` then scaled `*0x3c` (60) — plausibly converting seconds into a frame count at 60fps, not yet independently confirmed against a known frame-rate constant.
+- Each entry starts with `;MM:SS;` — a timestamp, parsed digit-by-digit via the confirmed integer-parse helper (`FUN_8c12435c`), computed as `minutes*60 + seconds`. **RETRACTED 2026-08-19** — this used to read "then scaled `*0x3c` (60) — plausibly converting seconds into a frame count at 60fps". That was a misreading of the two stores: `*(node+0x10) = parse(MM) * 0x3c;` followed by `*(node+0x10) += parse(SS);`. The `* 0x3c` **is** the minutes-to-seconds conversion — there is no second scaling and no frame rate anywhere in the module. `FUN_8c0e4006` confirms it from the other end: it compares the field against a value derived from `syTmrCountToMicro()`, i.e. against wall-clock time. **The unit is plain seconds.**
 - The text following the 2nd `;` runs until the next `;`, `{`, or literal newline. A literal `\n` in the file **appends to the same timed entry** rather than starting a new one — closing the current output node and opening a fresh linked-list node (`FUN_8c0e3808`/`FUN_8c0e37bc`) with a continuation flag (`node+0x14 = 1`) — i.e. multi-physical-line subtitles for one timestamp are real and supported, matching the sample's 2nd/4th/6th entries above.
 - A `{a,b,...}` bracket syntax (comma-separated integers, parsed the same way as the timestamp) also exists in the parser. **Decoded 2026-08-07: it is an inline RGB text colour** — see the "`.TXT` is five formats" subsection below. It genuinely never appears in a subtitle file (0 occurrences across all 335), which is why the original pass, looking only at subtitles, could not see it.
 - Building block: a singly-linked list of parsed entries, head node returned as an opaque handle (`API[597]`'s return value) from a `0x18`-byte allocation (`FUN_8c0e3d6c`).
 
-**ASB API**: `API[597]`/`load_scene_subtitle_track(name) -> handle` and `API[598]`/`free_scene_subtitle_track(handle)` (the latter's target, `FUN_8c0e3dc8`, not read in full — inferred as the free/release counterpart from address adjacency and naming symmetry with `FUN_8c0e3d6c`, not independently confirmed).
+**ASB API**: `API[597]`/`load_scene_subtitle_track(name) -> handle` and `API[598]`. **CORRECTED 2026-08-19** — `API[598]` was named `free_scene_subtitle_track`, with this line itself admitting its target was "not read in full — inferred ... from address adjacency and naming symmetry". Reading `FUN_8c0e3dc8` settles it the other way: it is two instructions, `DAT_8c151e10 = param_1; return;`. It frees nothing — it **stores the handle into the module's active-track global**, the one `FUN_8c0e4006` reads every frame to decide what to draw. So `API[598]` is `set_active_subtitle_track`. Nothing in the module ever frees a node; they come from the arena allocator at `DAT_8c24a50c` and go away with it. Actual playback start is a third function, `FUN_8c0e3dd8` (samples the timer into `_DAT_8c2d345c`, raises `DAT_8c151e14`, resets the sticky font/colour to `Font_Big`/white), reached only from the radio-link conversation setup (`FUN_8c0b38a4`/`FUN_8c0b3a68`).
 
-**Not implemented on this port** (no subtitle-track playback/rendering system exists in `sdk/impl`/`src/`); the exact frame-rate-scaling constant is still open.
+~~**Not implemented on this port**~~ **STALE, superseded 2026-08-19** — `src/txt_loader.c` now parses this family (and the other two, see below), `api_597`/`api_598` resolve and activate real tracks, and `src/ui_text.c` draws them. There is no "frame-rate-scaling constant" to find: see the timestamp retraction above.
 
 ### `.TXT` is five formats, not one — and the subtitle track is the smallest of them (2026-08-07)
 
@@ -2944,6 +2944,76 @@ Not implemented on this port — there is no database screen — but nothing is 
 **`Objective_*.txt` was already ground-truthed** — `todo.md`'s 2026-07-16/23 entries on the pause menu's STAT tab cover it: the 31 names are the game's canonical story/mission order, and `FUN_8c08608c` lazily loads slot `i`'s text on first display into the record's `+4` field, reading up to `0x2000` bytes through the fixed scratch buffer `DAT_8c14b750` before copying to a right-sized allocation. So an objective text file over 8 KB would be silently truncated. *(This row said "35 names, not read this pass" when first written on 2026-08-07 — both halves were wrong: it is 31, and it was already documented. The count came from eyeballing a `strings` dump instead of walking the table.)*
 
 **A fifth language is wired but only partly shipped.** The language table at `0x8c152474` has five entries — `Locale\English\`, `German\`, `French\`, `Spanish\`, **`Italian\`** — indexed by `DAT_8c152470`. English/German/French/Spanish each have 177 files across 37 archives; **Italian has 93 files across 3**. So selecting index 4 is fully reachable in code but would miss localized content in 34 of 37 archives. Consistent with that, `HIGHPOLY/LOCALE/ITALIAN/LICENCEBRIEFINGS.TXT` has **25 lines** where the loader reads exactly 16 — the only shipped file of its kind that does not fit its own reader.
+
+### A **sixth** family, a fourth directive, and five broken shipped translations (2026-08-19, `src/txt_loader.c`)
+
+Implementing the format found one family the "five formats" table above misses, one directive no
+write-up mentioned, and — because the parser is now runnable over the whole corpus — five shipped
+localizations that silently drop lines on a real Dreamcast.
+
+**The sixth family**: `LEILA_HELP\LEILA_HELP_<0..5>.TXT`, 30 files (6 × 5 languages), all of them in
+`S01_04_MOVIE` only. Loader `FUN_8c094454`, behind `API[600]`/`init_leila_hints`. Exactly **three**
+display slots per file, split on `\n`: slot 0 is everything up to the first newline, slot 1 up to the
+second, **slot 2 is the entire remainder** including any further newlines. Fewer than three lines
+leaves the later slots empty. This is a third distinct reader — not the subtitle parser and not the
+rich-text renderer — so by parser count `.TXT` is **three** grammars (335 / 437 / 30), while by ROM
+name table it is the six families listed here.
+
+**The fourth subtitle directive**: `#"name"` switches the FONT mid-track. The full set is `;MM:SS;`,
+`{r,g,b}`, `#"name"` and `\n`. Neither `#"..."` nor `{r,g,b}` occurs in **any** of the 335 shipped
+subtitle files — they are parser capability, not observed content, which is exactly why reading the
+corpus alone could never have found them.
+
+**Two readers, two colour rules — do not merge them.** The subtitle bracket reads until the delimiter
+and accepts any width. The document bracket (`FUN_8c0e8854`, quoted above) is fixed-width. Same
+syntax, different grammar, different function.
+
+**The 0x2000 scratch buffer.** All three readers go through one fixed 8 KB buffer, so a larger file is
+silently truncated on hardware. The port reproduces the cap; it never fires — the largest shipped
+`.TXT` is 5788 bytes.
+
+**Corpus check**: all 802 files parse with **zero leftover bytes** and **zero** malformed colour
+brackets (the same zero-leftover check `apt_load`/`ppf_load` use). Document count is **437**, not the
+436 an earlier draft claimed: 155 `Objective_*`, 155 `DBF_*`, 110 `File_*`, 10 `LicenceCaptions`, 6
+`LicenceBriefings`, 1 `Credits` — yielding 463 pages across 26 `{P}` markers in 16 documents.
+
+#### Five shipped translations lose text on real hardware
+
+`FUN_8c0e4006` walks the cue list **monotonically**: it advances while the *next* timestamp is less
+than the elapsed time. Any file that breaks that assumption loses lines. Five of the 335 subtitle
+tracks do — **none of them English**. Each was confirmed by diffing against its own English control
+file, which is what separated three genuinely different translator errors that all *looked* like
+"loses a line":
+
+| File | Class | Lost |
+|---|---|---|
+| `SXX_SHIP_DECK_BOSS/SPANISH/SCENE60B_62.TXT` | time runs backwards | **10 of 18** |
+| `LEILA_OFFICE/GERMAN/SCENE22.TXT` | time runs backwards | 2 |
+| `ANGELA_F1/SPANISH/SCENE30.TXT` | missing terminating timestamp | 1 |
+| `S81_MOVIE/FRENCH/SCENE64_RL.TXT` | missing terminating timestamp | 1 |
+| `S47_FA/GERMAN/SCENE40B_RL.TXT` | duplicate timestamp | 1 |
+
+- **Time runs backwards.** `SXX_SHIP_DECK_BOSS` is the worst case in the corpus: English runs
+  `;01:02; … ;01:22;`, Spanish `;00:02; … ;00:22;` — the minutes digit was lost on 14 stamps. After
+  the backwards jump the walk never recovers, so the whole escape-boat instruction
+  (`¡Ve a la bodega!`) is unreachable. `LEILA_OFFICE/GERMAN` is the same class from transposed
+  digits: `;01:58;` where English has `;01:48;`.
+- **Missing terminating timestamp.** The English tracks end with an **empty** `;MM:SS;`. That is not
+  a stray line — it is what holds the last real cue on screen until that time. Replacing it with text
+  deletes the last cue. `ANGELA_F1/SPANISH` writes `;00:41;Seguro que estará...` where English has
+  `;00:41;` empty; `S81_MOVIE/FRENCH` does the same at `;00:25;`.
+- **Duplicate timestamp.** `S47_FA/GERMAN` writes `;00:06;` twice in a row where English keeps the
+  second line as a *continuation* of the same cue. The walk always advances to the **last** cue
+  sharing a timestamp, so the first one — `-Uh-oh...` — is never drawn.
+
+The port reproduces the DC walk exactly and therefore behaves the same way. These are documented, not
+compensated for; papering over them would be a divergence from the original.
+
+**Method note.** The first defect run reported *six* files. The sixth,
+`S37_39_MALL_MF/GERMAN/SCENEE3_MALL_CUT08.TXT`, was an artefact: the file ends `;00:12; ` — with a
+space — and the "has text" test was `text[0] != 0`, so a perfectly ordinary empty terminator counted
+as lost content. A defect list with one fabricated entry is a broken measurement, not a rounding
+error; every remaining finding was re-checked against its English control before being written down.
 
 ## AMA — a 3rd, previously-unidentified animation container (newly discovered, first partial byte-level spec)
 

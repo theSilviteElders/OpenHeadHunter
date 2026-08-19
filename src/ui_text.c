@@ -4,9 +4,11 @@
 #include "font2d.h"
 #include "paths.h"
 #include "locale.h"
+#include "txt_loader.h"
 #include "ahf_manager.h"
 #include "kamui2.h"
 
+#include <SDL2/SDL.h>
 #include <GL/gl.h>
 #include <stdio.h>
 #include <string.h>
@@ -30,6 +32,12 @@ static int        g_installed = 0;
 
 static char g_subtitle[UI_TEXT_MAX];
 static int  g_subtitles_enabled = 1;   /* DC boots with subtitles on */
+
+/* Active timed subtitle track -- see ui_text.h. Mirrors the DC's pair of
+ * globals: the track pointer (DAT_8c151e10) and the start timestamp
+ * (_DAT_8c2d345c) that FUN_8c0e3dd8 samples when playback begins. */
+static const TxtSubtitleTrack *g_track       = NULL;
+static uint32_t                g_track_start = 0;
 
 static char g_msgbox_title[UI_TEXT_MAX];
 static char g_msgbox_body[UI_TEXT_MAX];
@@ -219,10 +227,74 @@ static void draw_centred(const Font2DFont *f, float y, float scale,
     font2d_draw(f, ((float)vw - w) * 0.5f, y, scale, r, g, b, 255, text);
 }
 
+/* Timed subtitle track (FUN_8c0e4006 + FUN_8c0e3e74).
+ *
+ * The DC's layout constants are literal in FUN_8c0e3e74 and reproduced here
+ * in its 640x480 space, then scaled to the current display region: lines are
+ * 0x1c (28) px apart, the LAST line sits at y = 0x19a (410), and each line is
+ * centred on x = 0x140 (320) by measuring it first and starting at
+ * 320 - width/2. Colour and font are STICKY globals on the DC
+ * (DAT_8c151e18 / the Font_Big name buffer): a cue that carries neither keeps
+ * whatever the previous one set, which is why they are hoisted out of the
+ * loop here too. */
+static void draw_subtitle_track(int vw, int vh)
+{
+    if (!g_track || !g_subtitles_enabled) return;
+
+    int elapsed = (int)((SDL_GetTicks() - g_track_start) / 1000u);
+    int first = 0, lines = 0;
+    int r = txt_subtitle_at(g_track, elapsed, &first, &lines);
+    if (r < 0) { g_track = NULL; return; }   /* FUN_8c0e3fb8 */
+    if (r == 0) return;
+
+    float sx = (float)vw / 640.0f;
+    float sy = (float)vh / 480.0f;
+
+    /* DC defaults, set by FUN_8c0e3dd8 at playback start. */
+    const Font2DFont *font = g_small_ok ? &g_font_small : NULL;
+    uint32_t argb = 0xffffffffu;
+
+    for (int l = 0; l < lines; l++) {
+        int start = 0, n = 0;
+        if (!txt_subtitle_line(g_track, first, l, &start, &n)) break;
+
+        float width = 0.0f;
+        const Font2DFont *lf = font;
+        for (int i = start; i < start + n; i++) {
+            if (g_track->cues[i].font) {
+                const Font2DFont *f = screen_font(g_track->cues[i].font);
+                if (f) lf = f;
+            }
+            if (lf) width += font2d_text_width(lf, g_track->cues[i].text, sy);
+        }
+
+        float x = 320.0f * sx - width * 0.5f;
+        float y = (410.0f - (float)(lines - l - 1) * 28.0f) * sy;
+
+        for (int i = start; i < start + n; i++) {
+            if (g_track->cues[i].font) {
+                const Font2DFont *f = screen_font(g_track->cues[i].font);
+                if (f) font = f;
+            }
+            if (g_track->cues[i].argb) argb = g_track->cues[i].argb;
+            if (!font) continue;
+            font2d_draw(font, x, y, sy,
+                        (uint8_t)((argb >> 16) & 0xff),
+                        (uint8_t)((argb >> 8) & 0xff),
+                        (uint8_t)(argb & 0xff),
+                        (uint8_t)((argb >> 24) & 0xff),
+                        g_track->cues[i].text);
+            x += font2d_text_width(font, g_track->cues[i].text, sy);
+        }
+    }
+}
+
 static void ui_text_overlay(void)
 {
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
+
+    draw_subtitle_track(vw, vh);
 
     if (g_small_ok && g_subtitles_enabled && g_subtitle[0]) {
         /* Fixed lower-centre position, matching the DC's own fixed-position
@@ -286,6 +358,7 @@ void ui_text_shutdown(void)
     ui_text_clear_screen_text();
     g_subtitle[0] = '\0';
     g_msgbox_active = 0;
+    g_track = NULL;
 }
 
 void ui_text_set_subtitle(const char *key)
@@ -296,6 +369,17 @@ void ui_text_set_subtitle(const char *key)
 
 void ui_text_set_subtitles_enabled(int enabled) { g_subtitles_enabled = enabled ? 1 : 0; }
 int  ui_text_subtitles_enabled(void)            { return g_subtitles_enabled; }
+
+void ui_text_play_subtitle_track(const struct TxtSubtitleTrack *track)
+{
+    g_track = (const TxtSubtitleTrack *)track;
+    /* FUN_8c0e3dd8 samples the timer here, not at load time -- the clock runs
+     * from activation, which is why the same track can be replayed. */
+    g_track_start = SDL_GetTicks();
+}
+
+void ui_text_stop_subtitle_track(void) { g_track = NULL; }
+int  ui_text_subtitle_track_playing(void) { return g_track != NULL; }
 
 void ui_text_show_message_box(const char *title_key, const char *body_key)
 {

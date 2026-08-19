@@ -183,7 +183,16 @@ def parse_api_c():
         # write through a struct pointer (obj->x = , cam->x = , g_state.x = ).
         calls = set(re.findall(r'\b([A-Za-z_]\w*)\s*\(', code))
         interesting = calls - NEUTRAL_CALLS
-        writes = re.search(r'(->|\bg_\w+\.)\s*\w+\s*(=|\|=|&=|\+=)[^=]', code)
+        # A handler counts as implemented if it writes through a pointer
+        # (`obj->field =`) or writes a `g_`-prefixed global.  The global half
+        # used to be written `\bg_\w+\.` -- requiring a STRUCT FIELD -- so a
+        # plain `g_flag = x` or an array element `g_vec[0] = x` scored as a
+        # pure stack-shape stub.  That silently under-counted real work:
+        # API[150] has stashed its camera target in `g_cam_track_target[0..2]`
+        # since 2026-07-25 and still appeared on this tool's own "not yet
+        # wired" list months later.  Both suffixes are optional now.
+        writes = re.search(
+            r'(->\s*\w+|\bg_\w+(\[[^\]]*\])?(\.\w+)?)\s*(=|\|=|&=|\+=)[^=]', code)
         impl = bool(interesting) or bool(writes)
         # `header` is the raw comment, kept alongside the cleaned `label`
         # because the FUN_8c… address is stripped out of the latter. A

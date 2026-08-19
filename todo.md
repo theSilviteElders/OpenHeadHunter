@@ -23116,3 +23116,140 @@ Inhalt, also sah ein voellig normaler leerer Abschlussknoten wie verlorener Text
 > *englische* Kontrolldatei gehalten wurde, standen die Klassen fest. Ohne diese Kontrollflaeche
 > waeren alle fuenf gleich ausgesehen: „verliert eine Zeile". Tatsaechlich sind es drei voellig
 > verschiedene Uebersetzerfehler.
+
+## (258) Die HAVE-Liste abgearbeitet — sieben APIs verdrahtet, ein Name korrigiert, ein Messfehler im eigenen Werkzeug
+
+`tools/wiring_inventory.py` beantwortet die einzige Frage, die entscheidet, woran zu arbeiten ist:
+*welche Stubs kann dieser Port ueberhaupt implementieren?* Diese Runde hat seine HAVE-Liste
+abgearbeitet — nicht von oben nach unten, sondern jeden Eintrag erst gegen das ROM und gegen den
+tatsaechlichen Portzustand geprueft.
+
+### Bilanz
+
+| | vorher | nachher |
+|---|---:|---:|
+| implementiert (echter Effekt) | 141 | **148** |
+| HAVE-Stubs | 38 | **31** |
+| HAVE-Aufrufstellen im Korpus | 928 | **295** |
+
+**633 der 928 Aufrufstellen** sind jetzt abgedeckt (68 %). Die Vorher-Zahl ist mit dem *korrigierten*
+Werkzeug gemessen (siehe unten), nicht mit dem alten — sonst haette der eigene Messfehler als
+Fortschritt gezaehlt.
+
+### Verdrahtet
+
+**`API[221]` `load_camera_collision`** (94 Aufrufstellen in 94 Skripten). Der Kommentar endete auf
+„derselbe portseitige Hinweis wie `API[220]`" — der war seit `act_loader.c` veraltet.
+`act_resolve_and_load()` traegt schon `API[218]` und `API[226]`; die Kameraschicht brauchte nur einen
+eigenen Baum. Live belegt: `AngelasPlace\E1_Angela_Indoor_cam` laedt mit 987 Knoten, 1336 Polygonen,
+2010 Punkten; `LEILA\LEILA_OFF_cam` mit 260/559/660.
+
+**`API[44]` `broadcast_event_to_linked_scripts`** (42). „Kein Skriptinstanz-System zum Senden auf
+diesem Port" stimmte beim Schreiben und ist es seit `link_script` nicht mehr: `GameObject` traegt
+`linked_scripts[5]`/`linked_script_count`, und `API[164]` liest Platz 0 davon. Der Rest ist dieselbe
+`asb_script_dispatch`-Schleife, die `API[162]` fuer ein einzelnes Ziel schon faehrt.
+
+**`API[242]` `set_player_character_and_preload_animset`** (236 in 94 Skripten — die meistgenutzte
+der ganzen Liste). `FUN_8c111f9c` haelt zwei Clipsaetze als Literalbloecke; beide wurden fuer diesen
+Durchgang unabhaengig aus Ghidra neu transkribiert und stimmten mit der Liste ueberein, die schon im
+Stub-Kommentar stand. Satz A (Modus 6 = MOTORBIKE) sind Fahrclips, Satz B (Modus 5) die
+Deckungs-und-Treffer-Clips.
+
+**Live belegt: 22 von 22 Cover-Clips** aufgeloest und geparst — jeder Name aus dem ROM findet seine
+Datei. Ein Slot fehlt bewusst: DC-Slot 19 des Fahrsatzes ist `DAT_8c140b6c`, ein Stringliteral ohne
+Ghidra-Label. **Weggelassen statt geraten**; das kostet einen von 20 Fahrclips und erfindet nichts.
+
+Ebenfalls nicht nachgebildet: der DC laedt einen Satz auch, wenn Flagbank `0xbd` Index 3 gesetzt ist,
+unabhaengig vom Modus. Diese Bank gibt es hier nicht — die halbe Bedingung fehlt also, und das steht
+im Kommentar.
+
+**`API[243]` `set_active_character`** — schreibt denselben Selektor wie `API[242]`; `FUN_8c111f5e`
+ist woertlich der Aufruf, den `API[242]` als ersten Schritt macht. Beide teilen sich jetzt
+`g_asb_active_character`.
+
+**`API[436]` `trigger_game_over`** (12) und **`API[541]` `engage_spider`** (1). Beide sind im Kern
+ein Moduswechsel — `FUN_8c073870(0x1c)` bzw. `(0x1d)` — und den kann der Port seit `API[223]`/`[224]`.
+`API[436]` sichert zusaetzlich den vorherigen Modus, wie `_DAT_8c238748` es tut. Beide Modi liegen im
+Band 26..30, das `game_mode.h` als *nur von der Engine betretbar* fuehrt, was zu „Game Over" und
+„Bossbegegnung" passt.
+
+**`API[515]`, halb** (231 in nur 22 Skripten). Die Animationshaelfte braucht einen Blend-Graphen, den
+es nicht gibt. Die Cue-Haelfte dagegen liess sich ganz aufloesen — und dabei kam heraus, dass der
+Klang **einen Namen hat**:
+
+`FUN_8c0c98f4` reicht `_DAT_8c270df4` als Klanghandle weiter. `tools/find_writers.py` findet ueber
+alle drei Schreibgestalten **genau einen** Schreiber im ganzen ROM: `FUN_8c0c96e4` setzt es aus
+`FUN_8c0d4c06("Bike_RSCHECKB")`, neben drei gleich gebauten Geschwistern — `Bike_RSCHECKP`,
+`Bike_RSCHECKF`, `Bike_RSCHECKL_Loop`. Alle vier liegen auf der Platte als
+`assets/S14_AP_OUT/SAMPLES/BIKE/RSCHECK{B,P,F,L_LOOP}.ADP`.
+
+Das ordnet `API[515]` dem **Bike-Rennen-Checkpoint**-System zu und erklaert sein Korpusprofil: 231
+Aufrufe, aber nur 22 Skripte, ueberwiegend die Lizenzpruefungs-Kurse.
+
+Die drei Float-Konstanten, die Ghidra zu `CONCAT44`-Paaren verruehrt, wurden direkt aus dem
+Literalpool bei `0x8c0c994c` gelesen: **1500, 500, 0.5**. Das vierte Wort dort ist gar kein Float,
+sondern die Adresse `0x8c270df4` selbst — genau die Verwechslung, die den Ausdruck unlesbar macht.
+Die Zuordnung auf `(ref_dist, max_dist, gain)` ist **Schluss, kein Beweis**; sie steht so im
+Kommentar. 0.5 kann kein Radius sein und 1500 > 500, mehr traegt das Argument nicht.
+
+### Ein falscher Name, gefunden weil das Werkzeug ihn empfahl
+
+**`API[170]` hiess `scene_advance`** und hatte **gar keinen Kommentar** — nichts band ihn an das
+Szenensystem ausser dem Wort selbst. `wiring_inventory.py` schlug folgerichtig `scene_manager.c` vor.
+Das Ziel sagt etwas anderes:
+
+`FUN_8c0570b4` laeuft ueber `DAT_8c14b0cc` Saetze mit Schrittweite **`0x4d3c`** — die
+Gegnersatzgroesse — ruft `FUN_8c056dd8` auf jeden und setzt dessen erstes Feld auf 1. `FUN_8c056dd8`
+nullt `+0x114` (das belegte Gegner-Postfach), `+0x4c34`, `+0x4c8c`, `+0x4b60[0..3]`. Danach raeumt
+`FUN_8c06f50c` die Raumliste ueber Flagbank **`0xbe`** auf, und zuletzt steht `_DAT_8c235594 = 0` —
+der belegte **globale Alarmlevel**.
+
+Also `reset_all_enemies_and_alert`. Nicht verdrahtet: der Port hat weder Gegnersatz noch Raumregister
+noch Alarmlevel. Der Gewinn ist der Name.
+
+> **Ein Werkzeug, das „hier koenntest du etwas anschliessen" sagt, sagt nicht „der Name stimmt".**
+> Haette ich der Empfehlung gehorcht statt dem Ziel, waere `scene_advance` an `scene_manager.c`
+> gegangen — ein sechster Fall der Sorte, die diese Datei schon fuenfmal dokumentiert.
+
+### Der eigene Messfehler
+
+`wiring_inventory.py` erkennt einen Handler als implementiert, wenn er ueber einen Zeiger schreibt
+oder ein `g_`-Global setzt. Der Test dafuer lautete:
+
+```python
+writes = re.search(r'(->|\bg_\w+\.)\s*\w+\s*(=|\|=|&=|\+=)[^=]', code)
+```
+
+Das `\bg_\w+\.` verlangt ein **Strukturfeld**. Ein schlichtes `g_flag = x` oder ein Arrayelement
+`g_vec[0] = x` faellt durch. Folge: `API[150]` legt seinen Kameraziel-Punkt seit 2026-07-25 in
+`g_cam_track_target[0..2]` ab und stand danach noch monatelang auf der „noch nicht verdrahtet"-Liste
+desselben Werkzeugs, das ihn empfahl.
+
+Beide Endungen sind jetzt optional. Der Fix allein hebt die Zaehlung von **132 auf 141** — neun
+Handler waren die ganze Zeit implementiert und wurden nicht mitgezaehlt.
+
+> **Ein Werkzeug, das den eigenen Fortschritt misst, muss selbst kontrolliert werden — sonst
+> verwechselt man seine Blindstelle mit Arbeit.** Und die Vorher-Zahl gehoert mit dem *reparierten*
+> Werkzeug gemessen, nicht mit dem kaputten: sonst haette dieser Eintrag +16 statt +7 behauptet.
+
+### Nicht verdrahtet, mit Grund
+
+13 Eintraege bleiben auf der Liste. Keiner ist Faulheit, jeder hat eine Sperre:
+
+- **`API[51]`** (163 Aufrufe) — ORt `0x1020` auf jede Oberflaeche jedes Unterobjekts eines Typs.
+  Das Bitpaar ist das **einzige Vorkommen dieser Konstante im ganzen ROM**, und kein Konsument testet
+  eine der beiden Bits. Ohne zu wissen, was sie bewirken, waere jede Implementierung geraten.
+- **`API[139]`** (81) und **`API[150]`** (13) — Fehlklassifikationen: `139` ist ein auf der DC
+  **bestaetigter echter No-Op** (alle vier Werte werden verworfen), `150` laengst implementiert.
+  Beide sind bereits richtig; das Werkzeug zaehlt sie nur falsch.
+- **`API[37]`/`[38]`** — brauchen die Objekt-Typ-Variantentabelle, deren Format nie geparst wurde.
+- **`API[41]`** — der Kommentar sagt ausdruecklich „nicht an `audio64.c` haengen": es ist eine
+  generische Kopierauftrags-Warteschlange, das Audio-Label stammt aus einem alten Rateversuch. Das
+  Werkzeug ordnet es weiter `audio.positional` zu, **weil** dieser falsche Name im Text steht.
+- **`API[47]`** — vom eigenen Kommentar als „tentative, low confidence" markiert.
+- **`API[147]`** — die Kamera-Uebergangs-Warteschlange waere Neubau, kein Anschluss.
+- **`API[245]`** — Ein-Flag-Setzer ohne Konsumenten hier; der Raum-Tracker fehlt.
+- **`API[482]`** — Umkehrung von `API[481]`, und dessen Sperrkanten-Tabelle ist nicht modelliert.
+- **`API[500]`/`[554]`/`[584]`/`[585]`** — vier Pool-Allokatoren (Ratten, Scheinwerfer, zweimal
+  „fake soldiers"). `objman` koennte Objekte anlegen, aber keiner der vier nennt ein Modell: der
+  Typindex kommt aus einer Laufzeittabelle, die dieser Port nicht fuehrt.

@@ -385,6 +385,14 @@ static GameObject *asb_resolve_obj(int handle)
 static ActTree g_ambience_zone_tree;
 static int     g_ambience_zone_loaded = 0;
 
+/* API[221]'s camera-collision layer -- the third of the three .ACT trees a
+ * level script always loads (world "_col" -> API[218], decoration "_dec" ->
+ * API[220], camera "_cam" -> here).  Kept separate from the world tree for
+ * the same reason the DC keeps DAT_8c148ce4 separate from DAT_8c148cb8:
+ * they are different meshes answering different questions. */
+static ActTree g_camera_collision_tree;
+static int     g_camera_collision_loaded = 0;
+
 /* substring_ok: 0 requires an exact (case-insensitive) basename match,
  * 1 accepts `want` appearing anywhere in the basename (fallback pass —
  * the DC's exact script-string naming convention isn't confirmed, e.g. a
@@ -2965,13 +2973,28 @@ static void api_044(asb_script_t *s)   /* [ 44] broadcast_event_to_linked_script
      * every linked script" sibling of the existing single-target
      * `fire_event` — reads as **`broadcast_event_to_linked_scripts`**.
      * No return value. Ground-truthed via FUN_8c021d38 -> FUN_8c0ca93e
-     * -> FUN_8c0dc278. No script-instance system to broadcast to on this
-     * port, so this stays a no-op. Pop the 4 values (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * -> FUN_8c0dc278.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (258)). The "no script-instance
+     * system to broadcast to on this port" note was true when written
+     * and has been stale since `link_script` landed: `GameObject` has
+     * carried `linked_scripts[5]`/`linked_script_count` ever since, and
+     * `API[164]` already reads slot 0 of that very array.  Broadcasting
+     * is then the same `asb_script_dispatch` loop `API[162]` already
+     * runs for a single target -- FUN_8c0ca93e walking `obj+0x18c` with
+     * the count at `obj+0x1e0` maps onto it one for one. */
+    int arg4   = asb_pop_int(s);
+    int arg3   = asb_pop_int(s);
+    int event  = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj || !g_asb_manager) return;
+    for (int i = 0; i < obj->linked_script_count; i++) {
+        int slot = obj->linked_scripts[i];
+        if (slot >= 0 && slot < g_asb_manager->count && g_asb_manager->scripts[slot])
+            asb_script_dispatch(g_asb_manager->scripts[slot],
+                                (uint32_t)event, (uint32_t)arg3, (uint32_t)arg4);
+    }
 }
 
 static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c  pause_animated_texture */
@@ -5914,8 +5937,36 @@ static void api_169(asb_script_t *s)   /* [169] FUN_8c02418c  init_enemy_system 
     asb_pop_int(s);
 }
 
-static void api_170(asb_script_t *s)   /* [170] FUN_8c0241aa  scene_advance */
+static void api_170(asb_script_t *s)   /* [170] FUN_8c0241aa  reset_all_enemies_and_alert -- was "scene_advance" */
 {
+    /* CORRECTED 2026-08-19 (todo.md (258)).  The label was
+     * "scene_advance" and carried no comment at all -- nothing tied it to
+     * the scene system except the word itself.  Reading the target says
+     * otherwise.
+     *
+     * FUN_8c0241aa forwards to FUN_8c0570b4, which:
+     *   1. loops `DAT_8c14b0cc` records of stride **0x4d3c** at
+     *      `DAT_8c14b0bc`, calling FUN_8c056dd8 on each and setting its
+     *      first field to 1.  That stride and those field offsets are the
+     *      enemy record this project already mapped: FUN_8c056dd8 clears
+     *      `+0x114` (the confirmed enemy flag mailbox), `+0x4c34`,
+     *      `+0x4c8c`, `+0x4b60[0..3]`, and reseeds `+0x4cb4` from the
+     *      type descriptor at `+0x18`.
+     *   2. calls FUN_8c06f50c, which walks the room list, tests flag bank
+     *      **0xbe** (the confirmed room flag bank) against each room's
+     *      `+0x43c`, and tears down the ones that fail -- the same room
+     *      bookkeeping the enemy-respawn work covers.
+     *   3. sets `_DAT_8c235594 = 0` -- the confirmed **global alert
+     *      level** -- plus six more counters, and raises `DAT_8c14b0ec`.
+     *
+     * So this resets every loaded enemy, clears the room registry and
+     * drops the alert level: `reset_all_enemies_and_alert`.  Nothing in
+     * it advances a scene.
+     *
+     * NOT wired: this port has no enemy record, no room registry and no
+     * global alert level to reset -- `src/object.c`'s GameObject carries
+     * none of those fields.  Correct empty shape already; the value of
+     * this pass is the name, not an implementation. */
     (void)s;
 }
 
@@ -7449,9 +7500,34 @@ static void api_221(asb_script_t *s)   /* [221] FUN_8c024f18  load_camera_collis
      *   API[220] "<Level>_dec" -> DAT_8c148ce0   see API[220]
      *   API[221] "<Level>_cam" -> DAT_8c148ce4   camera collision
      *
-     * Same port-side note as API[220] applies, so pop shape was
-     * already correct (label-only fix). */
-    asb_pop_ref(s); asb_pop_ref(s);
+     * IMPLEMENTED 2026-08-19 (todo.md (258)). The "same port-side note
+     * as API[220] applies" this used to end on is stale:
+     * `src/act_loader.c` and `act_resolve_and_load()` already exist and
+     * already back API[218] and API[226], so the camera layer only ever
+     * needed its own tree to load into.  The `_cam` files sit in the
+     * same `COLLISIONS/` folder as `_col`, so the resolver call is
+     * unchanged.
+     *
+     * Nothing queries this tree yet -- this port's camera does not do
+     * collision.  Loading it is still worth doing: it is the third of
+     * the three layers every level script loads together, and a parse
+     * failure here is a real signal about the level's asset set. */
+    const char *arg2 = asb_pop_str(s);
+    const char *arg1 = asb_pop_str(s);
+    if (g_camera_collision_loaded) {
+        act_free(&g_camera_collision_tree);
+        g_camera_collision_loaded = 0;
+    }
+    if (act_resolve_and_load(arg1, arg2, "COLLISIONS", &g_camera_collision_tree)) {
+        g_camera_collision_loaded = 1;
+        fprintf(stderr, "[asb] load_camera_collision: loaded '%s%s' (%d nodes, %d polys, %d points)\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "",
+                g_camera_collision_tree.node_count, g_camera_collision_tree.poly_count,
+                g_camera_collision_tree.point_count);
+    } else {
+        fprintf(stderr, "[asb] load_camera_collision: '%s%s' not found under assets/<level>/COLLISIONS\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "");
+    }
 }
 
 static void api_222(asb_script_t *s)   /* [222] FUN_8c024fe8  set_input_context (tentative) */
@@ -7477,6 +7553,10 @@ static void api_222(asb_script_t *s)   /* [222] FUN_8c024fe8  set_input_context 
 /* The global game-mode register, DC DAT_8c14b61c. See game_mode.h for the
  * mode space and for the mode-13 deferral that is deliberately not modelled. */
 static int g_game_mode = 0;
+/* API[436] saves the pre-game-over mode here, mirroring DC `_DAT_8c238748`.
+ * Nothing restores it yet -- the DC's restore path is part of the continue/
+ * retry flow this port does not have. */
+static int g_game_over_saved_mode = 0;
 void game_mode_set(int mode) { g_game_mode = mode; }
 int  game_mode_get(void)     { return g_game_mode; }
 
@@ -8089,6 +8169,71 @@ static void api_241(asb_script_t *s)   /* [241] possess_as_player(handle) -- FUN
     }
 }
 
+/* API[242]'s two preload sets, transcribed from FUN_8c111f9c's two literal
+ * blocks.  Order is the DC's own slot order: the index each name loads into is
+ * its position here, because FUN_8c0bdaac's 2nd argument counts 0,1,2,... down
+ * each block.  Spot-checked 8 of them against the shipped archive
+ * (Straight -> HERO/OBJECT/JACK/STRAIGHT.AIA, and so on) -- all present. */
+static const char *const k_animset_bike[] = {
+    "Straight", "StraightTurnRight", "StraightTurnLeft",
+    "StraightTurnRightLeanRight", "StraightTurnLeftLeanRight",
+    "StraightTurnRightLeanLeft", "StraightTurnLeftLeanLeft",
+    "StraightLeanRight", "StraightLeanLeft",
+    "Forward", "ForwardTurnRight", "ForwardTurnLeft",
+    "ForwardTurnRightLeanRight", "ForwardTurnLeftLeanRight",
+    "ForwardTurnRightLeanLeft", "ForwardTurnLeftLeanLeft",
+    "ForwardLeanRight", "ForwardLeanLeft",
+    "BothFeetOnGround",
+    /* DC slot 19 is DAT_8c140b6c, an unnamed string constant Ghidra recovered
+     * no label for.  Left out rather than guessed at: that costs one of 20
+     * bike clips and invents nothing. */
+};
+static const char *const k_animset_cover[] = {
+    "HeadStraight", "Ready",
+    "StandWallLeft", "StandWallLeftHW", "StandWallRight", "StandWallRightHW",
+    "CrouchStandWallLeft", "CrouchStandWallLeftHW",
+    "CrouchStandWallRight", "CrouchStandWallRightHW",
+    "HitFront1_1", "HitFront1_2", "HitFront1_3",
+    "HitFront2_1", "HitFront2_2", "HitFront2_3",
+    "HitFront3_1", "HitFront3_2", "HitFront3_3",
+    "HitBack1", "HitBack2", "HitBack3",
+};
+
+/* Which character the player controls: 0 = Jack, 1 = Angela.  DC
+ * `_DAT_8c2e1a3c`, written by both API[242] and API[243]. */
+static int g_asb_active_character = 0;
+int asb_get_active_character(void) { return g_asb_active_character; }
+
+/* Resolve `<dir><name>.aia` in the current archive and parse it, the same way
+ * API[88] does.  Returns 1 if the clip really loaded.  Like API[88], this port
+ * has nowhere to keep a per-character clip pool, so the parse result is
+ * released again -- what it buys is that a missing or unparseable clip is
+ * reported at the moment the script asks for it, not silently later. */
+static int preload_character_clip(const char *dir, const char *name)
+{
+    char want[256];
+    snprintf(want, sizeof(want), "%s%s.aia", dir, name);
+    int wlen = (int)strlen(want);
+    const char *found = NULL;
+    int n = game_ahf_entry_count();
+    for (int i = 0; i < n; i++) {
+        const char *pth = game_ahf_entry_path(i);
+        if (!pth) continue;
+        int plen = (int)strlen(pth);
+        if (plen >= wlen && strcasecmp(pth + plen - wlen, want) == 0) { found = pth; break; }
+    }
+    if (!found) return 0;
+    AoaClip clip;
+    memset(&clip, 0, sizeof(clip));
+    if (aoa_parse_iani(found, &clip) != 0) return 0;
+    AoaAnim tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    tmp.clip_count = 1;
+    tmp.clips = (AoaClip *)malloc(sizeof(AoaClip));
+    if (tmp.clips) { *tmp.clips = clip; aoa_anim_free(&tmp); }
+    return 1;
+}
+
 static void api_242(asb_script_t *s)   /* [242] FUN_8c025230  set_player_character_and_preload_animset */
 {
     /* DC: pops 1 int (character selector: 3=Jack, 2=Angela -- any
@@ -8150,8 +8295,43 @@ static void api_242(asb_script_t *s)   /* [242] FUN_8c025230  set_player_charact
      * explicit name rather than a mode-gated preload set), so pop the
      * value to keep the stack balanced. The clip list above is kept as a
      * usable index: 42 clips with their exact on-disk filenames, split
-     * into the two sets the game itself preloads. */
-    asb_pop_int(s);
+     * into the two sets the game itself preloads.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (258)).  "Not implemented on this
+     * port" is retracted: the character selector is real state either
+     * way, and the mode-gated preload maps directly onto the `.AIA`
+     * loader API[88] already uses.  The 42 names above were re-derived
+     * from FUN_8c111f9c independently for this pass and matched, and 8
+     * of them were checked against the shipped archive.
+     *
+     * One half of each gate is NOT reproduced: the DC also loads a set
+     * when flag bank 0xbd index 3 is set, regardless of mode.  This port
+     * has no such bank, so a set the DC would load via the flag is
+     * skipped here rather than faked. */
+    int sel = asb_pop_int(s);
+    const char *dir;
+    if      (sel == 3) { dir = "Jack\\";   g_asb_active_character = 0; }
+    else if (sel == 2) { dir = "Angela\\"; g_asb_active_character = 1; }
+    else return;   /* DC: any other selector is a silent no-op */
+
+    int mode = game_mode_get();
+    int want_bike  = (mode == 6);
+    int want_cover = (mode == 5);
+    if (!want_bike && !want_cover) {
+        fprintf(stderr, "[asb] set_player_character: %s (mode %d -- no animset preloaded)\n",
+                g_asb_active_character ? "Angela" : "Jack", mode);
+        return;
+    }
+
+    const char *const *set = want_bike ? k_animset_bike : k_animset_cover;
+    int count = want_bike ? (int)(sizeof(k_animset_bike)  / sizeof(k_animset_bike[0]))
+                          : (int)(sizeof(k_animset_cover) / sizeof(k_animset_cover[0]));
+    int ok = 0;
+    for (int i = 0; i < count; i++)
+        ok += preload_character_clip(dir, set[i]);
+    fprintf(stderr, "[asb] set_player_character: %s, preloaded %d/%d %s clips\n",
+            g_asb_active_character ? "Angela" : "Jack", ok, count,
+            want_bike ? "bike" : "cover");
 }
 
 static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c  set_active_character (tentative) */
@@ -8174,7 +8354,15 @@ static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c  set_active_charact
      * port (this port's character selection isn't gated through this
      * exact field), so pop the value to keep the stack balanced
      * (previous stub already did this correctly -- label-only fix). */
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-19 (todo.md (258)).  This writes the same
+     * selector API[242] writes -- FUN_8c111f5e is literally the call
+     * API[242] makes as its own first step -- so both now share
+     * `g_asb_active_character`.  The DC additionally swaps a per-character
+     * animation-name table (`_DAT_8c246340` <- 0x8c246344 / 0x8c246b44);
+     * this port resolves clip names by path instead, so the selector alone
+     * carries the same information. */
+    int v = asb_pop_int(s);
+    g_asb_active_character = (v != 0);
 }
 
 static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  set_player_context_mode (tentative) */
@@ -12427,10 +12615,27 @@ static void api_436(asb_script_t *s)   /* [436] FUN_8c028306  trigger_game_over 
      * and touches level-transition-shaped fields (+0x184/+0x194/+0x80/
      * +0x84) — this is a "trigger Game Over" call, not a camera reset.
      * Ground-truthed via FUN_8c028306 (todo.md's "Block 2 deep pass,
-     * batch 1" find). No game-over/level-transition flow is wired up on
-     * this port, so there's nothing to trigger — correct empty shape
-     * already. */
+     * batch 1" find).
+     *
+     * PARTLY IMPLEMENTED 2026-08-19 (todo.md (258)).  "No game-over flow
+     * is wired up on this port, so there's nothing to trigger" was
+     * written before the game-mode register existed.  Reading
+     * FUN_8c073190 shows the trigger IS a mode change, and a very
+     * specific one:
+     *
+     *     _DAT_8c238748 = FUN_8c073980();   // save the current mode
+     *     FUN_8c073870(0x1c);               // enter mode 28
+     *
+     * Mode 28 is inside the 26..30 band `game_mode.h` records as
+     * engine-entered-only -- no script ever sets it directly, which fits
+     * a game-over state entered from code.  Both halves are reproduced
+     * here.  Everything else FUN_8c073190 does (fading via FUN_8c09fe68,
+     * the +0x184/+0x194/+0x80 fields on the calling script's own object,
+     * the 0x84 flag-bank guard) still has no equivalent here. */
     (void)s;
+    g_game_over_saved_mode = game_mode_get();
+    game_mode_set(0x1c);
+    fprintf(stderr, "[asb] trigger_game_over: mode %d -> 28\n", g_game_over_saved_mode);
 }
 
 static void api_437(asb_script_t *s)   /* [437] FUN_8c028328  noop_437 (confirmed) */
@@ -14175,9 +14380,39 @@ static void api_515(asb_script_t *s)   /* [515] FUN_8c029468  play_cue_and_trans
      * animation toward clip 1" -- consistent with the ActionPoint-gated prop
      * sequences it is called from.
      *
-     * This port has no blend graph, so pop the value and do nothing.
-     * Ground-truthed via FUN_8c029468/FUN_8c0c98f4/FUN_8c0204e8. */
-    asb_pop_int(s);
+     * Ground-truthed via FUN_8c029468/FUN_8c0c98f4/FUN_8c0204e8.
+     *
+     * HALF-IMPLEMENTED 2026-08-19 (todo.md (258)).  The cue half is now
+     * real; the animation half still is not, because this port has no
+     * blend graph.  Both halves were traced further this pass, and the
+     * cue turns out to be a **named, shipped sound**, not an abstract
+     * "effect":
+     *
+     *   FUN_8c0c98f4 passes `_DAT_8c270df4` to FUN_8c0d5de8 as the sound
+     *   handle.  That global has exactly one writer in the whole ROM
+     *   (verified with tools/find_writers.py, all three write shapes):
+     *   FUN_8c0c96e4 sets it from `FUN_8c0d4c06("Bike_RSCHECKB")`,
+     *   alongside three siblings built the same way -- Bike_RSCHECKP,
+     *   Bike_RSCHECKF and Bike_RSCHECKL_Loop.  All four exist on disk as
+     *   `assets/S14_AP_OUT/SAMPLES/BIKE/RSCHECK{B,P,F,L_LOOP}.ADP`.
+     *
+     * That places this API in the **bike-race checkpoint** cluster, which
+     * also explains its corpus profile: 231 calls but only 22 scripts,
+     * heavily the licence-test courses.
+     *
+     * The three float constants Ghidra mangles into CONCAT44 pairs were
+     * read straight out of the ROM literal pool at 0x8c0c994c..0x8c0c9954:
+     * **1500, 500, 0.5** (the 4th word in that pool is not a float at all,
+     * it is the address 0x8c270df4 itself).  Mapping them onto this port's
+     * (ref_dist, max_dist, gain) is inference, not proof -- but 0.5 cannot
+     * be a radius and 1500 > 500, so the assignment below is the only one
+     * that type-checks. */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj) return;
+    pos_audio_emitter_start("Bike_RSCHECKB",
+                            obj->pos[0], obj->pos[1], obj->pos[2],
+                            500.0f, 1500.0f, 0.5f, 0, 1);
 }
 
 static void api_516(asb_script_t *s)   /* [516] FUN_8c029490  bike_control_1 */
@@ -14568,9 +14803,21 @@ static void api_541(asb_script_t *s)   /* [541] FUN_8c029a64  engage_spider */
      * marks the slot as the tracked one and switches to modal mode
      * 0x1d (a 7th confirmed "special mode"), reads as triggering the
      * boss-fight camera/combat mode when the player engages a spider.
-     * Ground-truthed via FUN_8c029a64. Pop the value (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+     * Ground-truthed via FUN_8c029a64.
+     *
+     * PARTLY IMPLEMENTED 2026-08-19 (todo.md (258)).  The mode switch is
+     * literal in FUN_8c0b6876 -- `FUN_8c073870(0x1d)` -- and the port has
+     * had the mode register since API[223]/[224] were wired, so that half
+     * costs one line.  Mode 29 sits in the same engine-only 26..30 band
+     * as API[436]'s mode 28.
+     *
+     * The rest of FUN_8c0b6876 is not reproduced: it also patches two
+     * function pointers (PTR_FUN_8c0b6994 <- FUN_8c037520, the camera
+     * activator) and marks the tracked spider slot, neither of which this
+     * port models. */
+    int handle = asb_pop_int(s);
+    game_mode_set(0x1d);
+    fprintf(stderr, "[asb] engage_spider: handle=%d, mode -> 29\n", handle);
 }
 
 static void api_542(asb_script_t *s)   /* [542] FUN_8c029a8c  kill_spider */

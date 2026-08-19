@@ -23567,3 +23567,112 @@ Unterschied ist nur, dass die Underflow-Prüfung sie in Sekunden sichtbar macht.
 
 Nach vier Punkten: **157 implementiert**, HAVE 295 Aufrufstellen, AMBIG 905, UNKNOWN von 3809 auf
 **3206** gefallen. Alle Läufe headless, ohne Absturz und ohne Stack-Fehler.
+
+## (262) `API[104]`/`API[105]`: der Verkehrsfahrzeug-Katalog — 772 Aufrufstellen an einem Paar
+
+Der groesste verbliebene Einzelposten, und er hing an sich selbst: `API[105]` (**580**
+Aufrufstellen, die dritthaeufigste API ueberhaupt) liest ein Handle aus einer Tabelle, die
+`API[104]` (**192**) fuellt — und beide waren Stubs. Einer allein haette nichts gebracht.
+
+### Die Tabelle
+
+17 Plaetze, DC-Schrittweite `0x34` ab `0x8c148928`, das Objekt-TYP-Handle bei `+0x10` (daher die
+`0x8c148938` in den aelteren Kommentaren — Basis plus Feldoffset, nicht die Basis).
+`src/asb_api.c` fuehrt sie jetzt als `g_vehicle_types[17]`.
+
+**Live belegt** an `S47_FA` — alle 13 belegten Plaetze registrieren sich, und die Zuordnung
+stimmt Zeichen fuer Zeichen mit der aus dem Korpus abgeleiteten Karte ueberein:
+
+```
+vehicle[1] = 'Cars\DodgeVan'      vehicle[8]  = 'Cars\Bigfoot'
+vehicle[2..5] = 'Cars\Honda'      vehicle[9]  = 'Cars\DodgePickup'
+vehicle[6] = 'Cars\Cadillac'      vehicle[11] = 'Cars\Volvo'
+vehicle[7] = 'Cars\ChevyPickup'   vehicle[12] = 'Cars\Audi'
+                                  vehicle[13] = 'Cars\Chevrolet'
+                                  vehicle[16] = 'Cars\MitsubishiJeep'
+```
+
+**Kein einziges Modell fehlte im gemounteten Archiv** — keine der 13 Zeilen traegt den
+„not in the mounted archive"-Zusatz. Das ist die unabhaengige Bestaetigung der Slotkarte durch
+den laufenden Code, nicht durch eine erneute Korpuslesung.
+
+15 Archive rufen `API[104]`, jedes genau **13 Mal** — exakt die 13 belegten Plaetze. Die
+Plaetze 0, 10, 14 und 15 registriert kein Skript.
+
+### Die Argumentreihenfolge kam von der Aufrufstelle, nicht vom Kommentar
+
+Der Kommentar sagt „pops (dir_ref, name_ref, slot_index)". `S14_FA.ASB` sagt:
+
+```
+24  PUSH_INT 8
+25  ADDR_B 64      -> 'Cars\'
+26  ADDR_B 72      -> 'Bigfoot'
+27  CALL_API 104
+```
+
+LIFO heisst: **name zuerst, dann dir, dann slot** — und Platz 8 ist Bigfoot, genau wie die Karte
+es fuehrt. Diese Prüfung hat in dieser Sitzung schon zweimal einen Fehlgriff verhindert; sie
+kostet zwei Minuten.
+
+### Handle-Konvention, bewusst gewaehlt und aufgeschrieben
+
+`API[105]` gibt **`slot + 1`** zurueck, damit `0` weiterhin „kein Handle" heisst — so numeriert
+jeder andere Pool in dieser Datei auch. Das DC-Handle ist ein undurchsichtiger Objekt-Typ-Zeiger,
+den hier nichts nachbilden kann, und **alle** Verbraucher (`API[51]`, `[54]`, `[55]`, `[152]`)
+sind noch Stubs. Die Konvention ist also frei waehlbar — und steht deshalb im Kommentar, weil der
+naechste Durchgang, der jene Verbraucher verdrahtet, sich daran halten muss.
+
+Vorher schob `API[105]` an **allen 580** Aufrufstellen eine harte `0` zurueck. Damit war jede
+Konfigurationsanweisung, die das Handle nimmt, wirkungslos — unabhaengig davon, ob sie selbst
+implementiert war. Das dominante Idiom ist
+
+```
+h = API[105](8);   API[54](h, 2, 50f)
+h = API[105](8);   API[55]("Cars\", "Bigfoot_low", h, 150f)
+h = API[105](8);   API[152](h, 0f, 5f, -20f, 100f)
+h = API[105](8);   API[51](h)
+```
+
+und `h` war bisher immer 0.
+
+### Lebensdauer: die Regel von `named_res` gilt hier genauso
+
+`asb_vehicle_types_reset()` haengt an `asb_manager_clear()`, also **pro Levelskript-Neuladen** und
+ausdruecklich **nicht** pro Archiv. Der Port mountet `HERO` und `ENEMIES` *innerhalb* des Aufbaus
+eines Levels und wechselt zurueck; ein archivgebundenes Leeren wuerde Handles entwerten, die die
+Skripte desselben Levels noch halten. Genau dieser Fehler ist bei `named_res` schon einmal
+gemacht und zurueckgenommen worden — der Kommentar dort sagt es, und diese Tabelle wiederholt ihn
+nicht.
+
+### Und schon wieder das Messwerkzeug
+
+`API[105]` galt nach seiner Implementierung weiter als Stub. Grund: sein Rumpf **liest** nur
+`g_vehicle_types[slot].registered` und pusht ein Ergebnis — keine Zuweisung, kein Funktionsaufruf.
+Der Impl-Test von `wiring_inventory.py` prueft ausschliesslich **Schreibvorgaenge**.
+
+Der Test wertet jetzt auch **Lesezugriffe** auf `g_`-Zustand, mit zwei Ausnahmen
+(`g_asb_manager`/`g_asb_player_slot`), die auch in echt leeren Handlern als Wache auftauchen.
+Wirkung des Fixes allein: **157 → 160**, also drei weitere Handler, die die ganze Zeit
+implementiert waren.
+
+Damit ist es der **dritte** Messfehler derselben Familie in dieser Sitzung — nach dem
+Strukturfeld-Regex in (258) und den beiden Prosa-Filtern in (261). Alle drei haben dieselbe
+Ursache: ein syntaktisches Muster soll eine semantische Frage beantworten.
+
+> **Ein Werkzeug, das „hat dieser Handler eine Wirkung?" fragt, muss beide Richtungen kennen.**
+> Schreiben ist Wirkung, Lesen mit Rueckgabe aber auch. Der Test sah nur die eine Haelfte und hat
+> deshalb die frisch geschriebene Implementierung als Stub gefuehrt, waehrend sie im Lauf
+> nachweislich 13 Fahrzeuge registrierte.
+
+### Bilanz
+
+Mit repariertem Werkzeug gemessen, damit der Fix nicht als Fortschritt zaehlt:
+
+| | vorher | nachher |
+|---|---:|---:|
+| implementiert | 160 | **162** |
+| NONE-Aufrufstellen | 9678 | **8906** |
+
+**772 Aufrufstellen** an einem Paar — mehr als die gesamte HAVE-Runde in (258) und die AMBIG-Runde
+in (259) zusammen an Einzelposten hergaben. Laeufe headless, ohne Absturz, ohne Stack-Fehler, und
+ein Nicht-Verkehrslevel als Kontrolle mitgeprueft.

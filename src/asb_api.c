@@ -4384,6 +4384,65 @@ static void api_103(asb_script_t *s)   /* [103] init_pedestrian_crowd(count, sca
     asb_pop_int(s); asb_pop_int(s);
 }
 
+/* The traffic-vehicle catalog -- API[104] registers into it, API[105] reads
+ * handles back out, and API[106] sets each slot's spawn weight.
+ *
+ * DC shape: one 0x34-byte-stride record per slot at 0x8c148928, 17 entries;
+ * the object-TYPE handle sits at +0x10 (which is why the address 0x8c148938
+ * appears throughout the older comments -- it is base + 0x10, not the base).
+ * Ground truth for the slot map is the corpus itself: all 156 API[104] call
+ * sites pass dir "Cars\", and every script that registers a given slot
+ * registers the same vehicle in it.  13 of the 17 slots are used; 0, 10, 14
+ * and 15 are never registered by any script.
+ *
+ * Argument order was taken from a real call site rather than from the comment
+ * text: S14_FA.ASB pushes `8, "Cars\", "Bigfoot"`, so the pops are name, dir,
+ * slot -- and slot 8 is Bigfoot, matching the documented map exactly.
+ *
+ * HANDLE CONVENTION: `slot + 1`, so 0 keeps meaning "no handle", the same way
+ * every other pool in this file numbers its entries.  The DC's handle is an
+ * opaque object-type pointer; nothing here can reproduce that, and every
+ * consumer of the handle (API[51], [54], [55], [152]) is still a stub, so the
+ * convention is chosen to be useful rather than bit-compatible.  It is stated
+ * here because a later pass wiring those consumers has to agree with it. */
+#define ASB_VEHICLE_SLOTS 17
+
+typedef struct {
+    char  dir[64];
+    char  name[64];
+    char  ahf[256];   /* archive path, empty when the model is not in the mount */
+    float weight;     /* API[106]'s per-type spawn weight */
+    int   registered;
+} AsbVehicleType;
+
+static AsbVehicleType g_vehicle_types[ASB_VEHICLE_SLOTS];
+
+/* Same lifetime as the named-resource pool: flushed per level script reload,
+ * NOT per archive -- the port mounts HERO/ENEMIES inside a level's own setup
+ * and swaps back, so an archive-keyed flush would invalidate handles the
+ * level's scripts still hold.  That mistake is documented at
+ * asb_named_res_register(); this table must not repeat it. */
+void asb_vehicle_types_reset(void)
+{
+    memset(g_vehicle_types, 0, sizeof(g_vehicle_types));
+}
+
+/* Archive path for a vehicle handle, or NULL. The eventual spawner needs this;
+ * exposing it now keeps API[105]'s handle meaningful rather than a bare int. */
+const char *asb_vehicle_ahf(int handle)
+{
+    if (handle <= 0 || handle > ASB_VEHICLE_SLOTS) return NULL;
+    const AsbVehicleType *v = &g_vehicle_types[handle - 1];
+    return (v->registered && v->ahf[0]) ? v->ahf : NULL;
+}
+
+const char *asb_vehicle_name(int handle)
+{
+    if (handle <= 0 || handle > ASB_VEHICLE_SLOTS) return NULL;
+    const AsbVehicleType *v = &g_vehicle_types[handle - 1];
+    return v->registered ? v->name : NULL;
+}
+
 static void api_104(asb_script_t *s)   /* [104] FUN_8c0230e4  register_named_resource */
 {
     /* DC: pops (dir_ref, name_ref, slot_index), resolves the named
@@ -4427,10 +4486,29 @@ static void api_104(asb_script_t *s)   /* [104] FUN_8c0230e4  register_named_res
      * section. `inspect_asb.py`'s header listing prints string offsets
      * with `data1_size` already added, so comparing a raw ADDR_B
      * operand against that listing shifts every lookup by 212 bytes and
-     * silently resolves to a neighbouring string. */
-    asb_pop_ref(s);
-    asb_pop_ref(s);
-    asb_pop_int(s);
+     * silently resolves to a neighbouring string.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (262)).  "Those tables aren't
+     * modeled on this port" is retracted -- g_vehicle_types above is that
+     * table.  The pop order was re-checked at a real call site
+     * (S14_FA.ASB: `8, "Cars\\", "Bigfoot"`) rather than read off the
+     * comment, so name pops first, then dir, then the slot. */
+    const char *name = asb_pop_str(s);
+    const char *dir  = asb_pop_str(s);
+    int         slot = asb_pop_int(s);
+
+    if (slot < 0 || slot >= ASB_VEHICLE_SLOTS) {
+        fprintf(stderr, "[asb] register_named_resource: slot %d out of range\n", slot);
+        return;
+    }
+    AsbVehicleType *v = &g_vehicle_types[slot];
+    snprintf(v->dir,  sizeof(v->dir),  "%s", dir  ? dir  : "");
+    snprintf(v->name, sizeof(v->name), "%s", name ? name : "");
+    asb_named_res_ahf_build(v->dir, v->name, v->ahf, sizeof(v->ahf));
+    v->registered = 1;
+
+    fprintf(stderr, "[asb] vehicle[%d] = '%s%s'%s\n", slot, v->dir, v->name,
+            v->ahf[0] ? "" : "  (not in the mounted archive)");
 }
 
 static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_object_type_handle(type_idx) -> handle -- was "get_pedestrian_type_field_0", before that "get_obj_flag" */
@@ -4469,9 +4547,20 @@ static void api_105(asb_script_t *s)   /* [105] FUN_8c02316c  get_object_type_ha
      * all 156 API[104] registrations pass dir="Cars\" with a globally
      * consistent slot -> vehicle map (todo.md entry 21). So this getter
      * fetches a car model's loaded type handle; the dominant idiom
-     * `API[51](API[105](i))` flags every surface of that car model. */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * `API[51](API[105](i))` flags every surface of that car model.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (262)).  Returns `slot + 1` for a
+     * registered slot and 0 otherwise -- see the handle-convention note on
+     * g_vehicle_types.  Previously this pushed a hardcoded 0, i.e. "no
+     * handle", at all 580 of its call sites, which made every
+     * configuration call that takes the handle a no-op regardless of
+     * whether that call was implemented. */
+    int slot = asb_pop_int(s);
+    if (slot < 0 || slot >= ASB_VEHICLE_SLOTS || !g_vehicle_types[slot].registered) {
+        asb_push_int(s, 0);
+        return;
+    }
+    asb_push_int(s, slot + 1);
 }
 
 static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0  set_traffic_type_weight(type_idx, 1, weight) */

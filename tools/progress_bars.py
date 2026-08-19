@@ -54,6 +54,11 @@ SUPPORTED_EXTS = {
     ".PPF",  # src/ppf_loader.c — enemy profiles; wired through api_172
              #   (create_enemy_profile), which now keeps a real (name, weapon)
              #   -keyed pool instead of returning -1. Added 2026-08-16.
+    ".TXT",  # src/txt_loader.c — localized text. NOT one format: three
+             #   grammars with three ROM readers (subtitle track 335 files,
+             #   rich-text document 437, Leila hints 30). Wired 2026-08-19:
+             #   api_597/api_598 load+activate a track, src/ui_text.c draws
+             #   it. All 802 files parse with zero leftover bytes.
 }
 # Added 2026-08-07: .CSV and .ABD were listed as unsupported while both already
 # had a working, wired-in loader, so this bar under-reported by 209 files. When
@@ -61,7 +66,11 @@ SUPPORTED_EXTS = {
 # bar whose definition of "covered" drifts behind the code measures nothing.
 #
 # Known-but-unsupported / unidentified formats (documented for context,
-# not counted): .TXT .PPF .SEQ .AAD .AMA .ACM .AVT .AVQ
+# not counted): .SEQ .AAD .AMA .ACM .AVT
+# Corrected 2026-08-19: this line still listed .TXT, .PPF and .AVQ as
+# unsupported after all three had gained a wired-in loader (.AVQ 2026-08-16,
+# .PPF 2026-08-16, .TXT 2026-08-19) and been added to the set above. Same
+# failure mode the 2026-08-07 note warns about, one comment lower down.
 
 
 def bar(pct, width=24):

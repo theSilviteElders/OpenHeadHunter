@@ -16,6 +16,7 @@
 #include "act_loader.h"
 #include "apt_loader.h"
 #include "ppf_loader.h"
+#include "txt_loader.h"
 #include "agd_loader.h"
 #include "cani_loader.h"
 #include "ui_text.h"
@@ -16237,6 +16238,121 @@ static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974  show_insert_disc2_
     (void)s;
 }
 
+/* ------------------------------------------------------------------ */
+/* Subtitle-track pool -- API[597] / API[598]                           */
+/* ------------------------------------------------------------------ */
+/* The DC allocates every node out of an arena (DAT_8c24a50c) and never frees
+ * a track at all -- FUN_8c0e3dc8, which this project previously labeled the
+ * "free/release counterpart", does nothing of the kind (see api_598). This
+ * pool therefore reuses a slot per name rather than growing without bound,
+ * and releases everything on a level change. */
+#define ASB_MAX_SUBTITLE_TRACKS 16
+
+static struct {
+    char             name[64];
+    TxtSubtitleTrack track;
+    int              loaded;
+} g_asb_sub_tracks[ASB_MAX_SUBTITLE_TRACKS];
+static int g_asb_sub_track_count = 0;
+
+/* The DC's 5-entry language table, &PTR_s_Locale_English at 0x8c152474,
+ * indexed by DAT_8c152470 -- the same index this port keeps in
+ * g_config.language. Order is fixed by the ROM, not by preference. */
+static const char *k_asb_lang_dir[5] = {
+    "ENGLISH", "GERMAN", "FRENCH", "SPANISH", "ITALIAN"
+};
+
+/* Resolves and parses `<archive>\LOCALE\<LANG>\SubTitle\<name>.txt`, archive
+ * first and then the extracted tree -- the same two-source order locale.c
+ * uses, and for the same reason: the shared archives are not the one open
+ * during a level. Falls back to English when the configured language has no
+ * file, which is what the shipped Italian set needs (93 files across 3
+ * archives, against 177 across 37 for the other four). */
+static int subtitle_resolve_and_load(const char *name, TxtSubtitleTrack *out)
+{
+    if (!name || !*name) return 0;
+
+    /* The script may pass a DC-style path; keep the basename without .txt. */
+    char leaf[128];
+    snprintf(leaf, sizeof(leaf), "%s", name);
+    for (char *p = leaf; *p; p++) if (*p == '\\') *p = '/';
+    char *slash = strrchr(leaf, '/');
+    if (slash) memmove(leaf, slash + 1, strlen(slash + 1) + 1);
+    size_t ll = strlen(leaf);
+    if (ll > 4 && strcasecmp(leaf + ll - 4, ".txt") == 0) leaf[ll - 4] = '\0';
+    if (!*leaf) return 0;
+
+    /* The API wrapper FUN_8c02a9ec prepends "Scene" (format string
+     * s_Scene_s_8c1330dc) before FUN_8c0e38a4 ever sees the name, so the
+     * script argument `18` means the file `Scene18.txt` and
+     * `Angelas_CutX_Book` means `SceneAngelas_CutX_Book.txt`. Without this
+     * every single corpus name misses -- which is exactly how it was found,
+     * on the first headless run against ANGELA_F1. Names that already carry
+     * the prefix are left alone so a direct caller still works. */
+    char stem[160];
+    if (strncasecmp(leaf, "Scene", 5) == 0)
+        snprintf(stem, sizeof(stem), "%s", leaf);
+    else
+        snprintf(stem, sizeof(stem), "Scene%s", leaf);
+
+    int lang = g_config.language;
+    if (lang < 0 || lang > 4) lang = 0;
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+        const char *dir = k_asb_lang_dir[attempt == 0 ? lang : 0];
+
+        char want[192];
+        snprintf(want, sizeof(want), "\\%s\\SUBTITLE\\%s.TXT", dir, stem);
+        int wlen = (int)strlen(want);
+        int n = game_ahf_entry_count();
+        for (int i = 0; i < n; i++) {
+            const char *p = game_ahf_entry_path(i);
+            if (!p) continue;
+            int plen = (int)strlen(p);
+            if (plen < wlen || strcasecmp(p + plen - wlen, want) != 0) continue;
+            if (!game_ahf_find_entry(p)) continue;
+            const char *data = (const char *)game_ahf_entry_data();
+            int          len = game_ahf_entry_size();
+            if (data && len > 0 && txt_subtitle_parse(out, data, (size_t)len))
+                return 1;
+        }
+
+        const char *ahf_name = game_ahf_get_name();
+        char level[128] = "";
+        if (ahf_name && *ahf_name) {
+            const char *base = ahf_name;
+            if (strncasecmp(base, "AHFDATA_", 8) == 0 ||
+                strncasecmp(base, "AHFData_", 8) == 0) base += 8;
+            snprintf(level, sizeof(level), "%s", base);
+            size_t bl = strlen(level);
+            if (bl > 4 && strcasecmp(level + bl - 4, ".AHF") == 0) level[bl - 4] = '\0';
+        }
+        if (!*level) continue;
+
+        for (int d = 0; d < paths_asset_root_count(); d++) {
+            char path[512];
+            snprintf(path, sizeof(path), "%s/%s/%s/%s/SUBTITLE/%s.TXT",
+                     paths_asset_root(d), level, paths_locale_subdir(), dir, stem);
+            if (txt_subtitle_parse_file(out, path)) return 1;
+        }
+
+        if (lang == 0) break;   /* the fallback would repeat the same attempt */
+    }
+    return 0;
+}
+
+/* Frees every loaded track. Called on level change alongside the other
+ * per-level pools. */
+void asb_subtitle_tracks_reset(void)
+{
+    ui_text_stop_subtitle_track();
+    for (int i = 0; i < g_asb_sub_track_count; i++)
+        if (g_asb_sub_tracks[i].loaded)
+            txt_subtitle_free(&g_asb_sub_tracks[i].track);
+    memset(g_asb_sub_tracks, 0, sizeof(g_asb_sub_tracks));
+    g_asb_sub_track_count = 0;
+}
+
 static void api_597(asb_script_t *s)   /* [597] FUN_8c02a9ec  load_scene_subtitle_track */
 {
     /* DC: pops 1 ref (scene/cutscene name), builds a path via a real
@@ -16264,26 +16380,97 @@ static void api_597(asb_script_t *s)   /* [597] FUN_8c02a9ec  load_scene_subtitl
      * FUN_8c0e3d6c/FUN_8c0e38a4. Full spec (timestamp scaling, the
      * `{...}` syntax, and the linked-node layout) not yet written up
      * in `docs/formats.md` beyond this comment -- see `todo.md`'s new
-     * row for the summary. No such subtitle-track system exists on
-     * this port, so pop the ref and push a placeholder handle
-     * (already the correct shape -- label-only fix). See API[598]
-     * below for the matching unload/free call. */
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+     * row for the summary.
+     *
+     * IMPLEMENTED (todo.md (257)). `src/txt_loader.c` now parses the
+     * format, and this handler resolves the file the same way the DC
+     * builds its path -- current archive first, then the extracted
+     * tree, with the language directory taken from the same 5-entry
+     * table. The returned handle is a 1-based pool index; 0 still
+     * means "no track", exactly as before, so a missing file degrades
+     * to the old behaviour instead of failing.
+     *
+     * TWO CORRECTIONS to the text above, both from the parser itself:
+     * the timestamp is PLAIN SECONDS (`*0x3c` converts minutes, there
+     * is no frame-rate scaling), and the `{a,b,...}` bracket is an RGB
+     * COLOUR, not "per-line duration/position/style overrides". There
+     * is also a FOURTH directive that comment never mentioned,
+     * `#"name"`, which switches the FONT mid-track. See
+     * `src/txt_loader.h`. */
+    const char *name = asb_pop_str(s);
+    if (!name || !*name) { asb_push_int(s, 0); return; }
+
+    for (int i = 0; i < g_asb_sub_track_count; i++)
+        if (strcasecmp(g_asb_sub_tracks[i].name, name) == 0) {
+            asb_push_int(s, g_asb_sub_tracks[i].loaded ? i + 1 : 0);
+            return;
+        }
+
+    if (g_asb_sub_track_count >= ASB_MAX_SUBTITLE_TRACKS) {
+        fprintf(stderr, "[asb] load_scene_subtitle_track: pool full, '%s' dropped\n", name);
+        asb_push_int(s, 0);
+        return;
+    }
+
+    int idx = g_asb_sub_track_count++;
+    snprintf(g_asb_sub_tracks[idx].name, sizeof(g_asb_sub_tracks[idx].name), "%s", name);
+    g_asb_sub_tracks[idx].loaded =
+        subtitle_resolve_and_load(name, &g_asb_sub_tracks[idx].track);
+
+    if (!g_asb_sub_tracks[idx].loaded) {
+        fprintf(stderr, "[asb] load_scene_subtitle_track: no .TXT for '%s'\n", name);
+        asb_push_int(s, 0);
+        return;
+    }
+
+    const TxtSubtitleTrack *t = &g_asb_sub_tracks[idx].track;
+    int timed = 0, last = 0;
+    for (int i = 0; i < t->count; i++)
+        if (t->cues[i].time > 0) { timed++; if (t->cues[i].time > last) last = t->cues[i].time; }
+    fprintf(stderr, "[asb] subtitle_track[%d] '%s' cues=%d timed=%d length=%ds\n",
+            idx, name, t->count, timed, last);
+    asb_push_int(s, idx + 1);
 }
 
-static void api_598(asb_script_t *s)   /* [598] FUN_8c02aa38  free_scene_subtitle_track (tentative) */
+static void api_598(asb_script_t *s)   /* [598] FUN_8c02aa38  set_active_subtitle_track */
 {
-    /* DC: pops 1 int (the handle `API[597]` above returns) and
-     * forwards to FUN_8c0e3dc8 -- the confirmed free/release
-     * counterpart for the same subtitle-track resource. 42 real
-     * corpus call sites across 19 scripts (close to API[597]'s own
-     * count, consistent with a load+free pairing per real usage).
-     * Ground-truthed via FUN_8c02aa38/FUN_8c0e3dc8 (target not read in
-     * full, inferred from address adjacency + naming symmetry with
-     * `FUN_8c0e3d6c`). No such subtitle-track system exists on this
-     * port, so pop shape was already correct (label-only fix). */
-    asb_pop_int(s);
+    /* CORRECTED (todo.md (257)). This was labeled
+     * `free_scene_subtitle_track`, described as "the confirmed
+     * free/release counterpart" -- and the comment itself admitted the
+     * target was "not read in full, inferred from address adjacency +
+     * naming symmetry". Reading it settles the question the other way.
+     * FUN_8c0e3dc8 is two instructions:
+     *
+     *     DAT_8c151e10 = param_1;   return;
+     *
+     * It frees nothing. It STORES the handle into the module's active-
+     * track global -- the very one FUN_8c0e4006 reads every frame to
+     * decide what to draw, and the one FUN_8c0e3d6c deliberately
+     * clears back to 0 after parsing. So API[598] ACTIVATES a track
+     * that API[597] loaded. Nothing in the module ever frees a node:
+     * they come from the arena allocator at DAT_8c24a50c and go away
+     * with it.
+     *
+     * The 44/42 call-site split that read as "a load+free pairing"
+     * reads just as well as load-then-activate, so it never was
+     * evidence either way.
+     *
+     * Real playback start is a third function, FUN_8c0e3dd8, which
+     * samples the timer into _DAT_8c2d345c, raises DAT_8c151e14 and
+     * resets the sticky font/colour to Font_Big/white. The only caller
+     * chain that reaches it is the radio-link/videophone conversation
+     * setup (FUN_8c0b38a4 builds a 0x14 record holding the track, the
+     * `Menu_RadioLinkBeep` cue and the `VM_temp_angela`/`VM_temp_hawke`
+     * head models; FUN_8c0b3a68 starts it). This port folds activation
+     * and start together because no API in the 619-entry table exposes
+     * them separately. */
+    int handle = asb_pop_int(s);
+    if (handle <= 0 || handle > g_asb_sub_track_count ||
+        !g_asb_sub_tracks[handle - 1].loaded) {
+        ui_text_stop_subtitle_track();
+        return;
+    }
+    ui_text_play_subtitle_track(&g_asb_sub_tracks[handle - 1].track);
 }
 
 static void api_599(asb_script_t *s)   /* [599] FUN_8c02aa54  set_mission_flag */

@@ -22990,3 +22990,129 @@ Profile haben eine echte Hoehe (`100` in den VR-Schiessstaenden, `-665` bei `Aqu
 > Wegwerfcode — aber dass er *funktioniert*, war der Beweis, dass an dieser Stelle echte
 > Weltkoordinaten stehen. Beim Aufraeumen fremder Provisorien erst fragen, **warum** sie
 > funktionieren; die Antwort ist oft der Befund, den man gerade sucht.
+
+## (257) Option A, Teil 2: `.TXT` ist DREI Formate — und fuenf der ausgelieferten Uebersetzungen sind kaputt
+
+`.TXT` stand seit je in `tools/progress_bars.py`s „bekannt, aber nicht unterstuetzt"-Zeile. Der
+Grund war eine falsche Annahme: dass es *ein* Format ist. Der Korpus von **802** Dateien unter
+`<archiv>\LOCALE\<SPRACHE>\` zerfaellt in drei voneinander unabhaengige Grammatiken mit **drei
+verschiedenen ROM-Lesern**.
+
+| Familie | Dateien | ROM-Leser | Zerleger |
+|---------|--------:|-----------|----------|
+| `SubTitle\<name>` | 335 | `FUN_8c0e38a4` | `txt_subtitle_parse()` |
+| `File_*` / `DBF_*` / `Objective_*` / `Licence*` / `Credits` | 437 | `FUN_8c0e8854` (der Renderer selbst) | `txt_doc_parse()` |
+| `LEILA_HELP\LEILA_HELP_<0..5>` | 30 | `FUN_8c094454` | `txt_hints_parse()` |
+
+Gemeinsam sind nur der Pfadaufbau, die 5-Eintrags-Sprachtabelle (`&PTR_s_Locale_English`
+`0x8c152474`, Index `DAT_8c152470` = der BIOS-`syCfgGetLanguage`-Wert) und ein fester
+**0x2000-Byte-Kratzpuffer** — eine Datei ueber 8 KB wird auf der DC still abgeschnitten. Der Port
+bildet die Grenze nach; sie greift nie, die groesste ausgelieferte `.TXT` hat **5788 Byte**.
+
+Neu: `src/txt_loader.{c,h}` (483 + 202 Zeilen), verdrahtet an `API[597]`/`API[598]` und
+`src/ui_text.c`.
+
+### Drei Korrekturen an bereits dokumentierten Behauptungen
+
+**1. Die Zeitstempel sind SEKUNDEN.** `docs/formats.md` und der alte `api_597`-Kommentar sagten
+„`minutes*60 + seconds`, dann `*0x3c` skaliert — plausibel ein Bildzaehler bei 60fps". Das war eine
+Fehllesung der zwei Speicherbefehle:
+
+```
+*(knoten+0x10)  = parse(MM) * 0x3c;    // Minuten -> Sekunden
+*(knoten+0x10) += parse(SS);           // + Sekunden
+```
+
+Das `* 0x3c` **ist** die Minutenumrechnung. Es gibt keine zweite Skalierung und im ganzen Modul
+keine Bildrate. `FUN_8c0e4006` bestaetigt es von der anderen Seite: es vergleicht das Feld gegen
+einen aus `syTmrCountToMicro()` abgeleiteten Wert, also gegen Wanduhrzeit.
+
+**2. `{a,b,...}` ist eine FARBE, keine „Zeilendauer/Position/Stil".** Und es gibt eine **vierte**
+Direktive, die kein Kommentar je erwaehnt hat: `#"name"` schaltet mitten im Band die Schrift um.
+Vollstaendig sind es also `;MM:SS;`, `{r,g,b}`, `#"name"` und `\n`.
+
+**3. `API[598]` gibt nichts frei — es AKTIVIERT.** Es hiess `free_scene_subtitle_track`, „die
+bestaetigte Gegenstueck-Freigabe", wobei der Kommentar selbst zugab, das Ziel sei „nicht ganz
+gelesen, erschlossen aus Adressnaehe + Namenssymmetrie". `FUN_8c0e3dc8` sind zwei Befehle:
+
+```
+DAT_8c151e10 = param_1;   return;
+```
+
+Das ist das Aktiv-Band-Global, das `FUN_8c0e4006` jedes Bild liest. Nichts in dem Modul gibt je
+einen Knoten frei — sie kommen aus dem Arena-Allokator bei `DAT_8c24a50c` und verschwinden mit ihm.
+Der 44/42-Aufrufstellen-Unterschied, der als „Laden+Freigeben-Paar" gelesen wurde, liest sich
+genauso gut als Laden-dann-Aktivieren; er war nie ein Beleg fuer eine der beiden Lesarten.
+
+### Zwei Leser, zwei Farbregeln — nicht zusammenlegen
+
+Die Untertitel-Klammer liest bis zum Trennzeichen und akzeptiert jede Breite. Die Dokument-Klammer
+(`FUN_8c0e8854`) ist **feste Breite**: genau drei Ziffern je Komponente, und der Leser rueckt
+hartkodiert 4 Byte je Komponente vor, egal was drinsteht — `{0,0,0}` wuerde also *nicht* zerlegt.
+Alle **1109** echten Klammern im Korpus sind nullaufgefuellt. Dazu `{R}` (harter Umbruch, 22 Stueck)
+und `{P}` (Seitenumbruch, 26 Stueck in 16 Dokumenten; 437 Dokumente ergeben 463 Seiten).
+
+### Fuenf ausgelieferte Uebersetzungen verlieren Text
+
+Der Abspielweg (`FUN_8c0e4006`) laeuft **monoton** durch die Zeitstempel: er rueckt vor, solange der
+naechste Zeitstempel *kleiner* als die verstrichene Zeit ist. Wer diese Annahme bricht, verliert
+Zeilen. Fuenf der 335 Untertitelbaender tun das — **keine davon englisch**:
+
+**Klasse A — die Zeit laeuft rueckwaerts** (2 Dateien)
+
+- `SXX_SHIP_DECK_BOSS/SPANISH/SCENE60B_62.TXT`: englisch `;01:02; … ;01:22;`, spanisch
+  `;00:02; … ;00:22;` — bei 14 Stempeln ist die Minutenstelle verlorengegangen. Nach dem Ruecksprung
+  faellt alles durch: **10 von 18** Textknoten sind unerreichbar, darunter die ganze
+  Fluchtboot-Anweisung („¡Ve a la bodega!"). Der schwerste Fall im Korpus.
+- `LEILA_OFFICE/GERMAN/SCENE22.TXT`: `;01:58;` steht wo englisch `;01:48;` steht — vertauschte
+  Ziffern. Zwei Knoten verloren.
+
+**Klasse B — der abschliessende Zeitstempel fehlt** (2 Dateien)
+
+Die englischen Baender enden mit einem *leeren* `;MM:SS;`. Das ist keine Streuzeile: es haelt den
+letzten echten Einsatz bis dahin auf dem Schirm. Wer ihn durch Text ersetzt, streicht den letzten
+Einsatz.
+
+- `ANGELA_F1/SPANISH/SCENE30.TXT` — englisch `;00:41;` leer, spanisch `;00:41;Seguro que estará...`
+- `S81_MOVIE/FRENCH/SCENE64_RL.TXT` — englisch `;00:25;…` + `;00:28;` leer, franzoesisch endet auf
+  `;00:25;Soyez là, Wade. S'il vous plaît.`
+
+**Klasse C — doppelter Zeitstempel** (1 Datei)
+
+- `S47_FA/GERMAN/SCENE40B_RL.TXT`: `;00:06;` zweimal hintereinander. Englisch ist die zweite Zeile
+  eine *Fortsetzung* desselben Einsatzes; die deutsche Fassung hat ihr einen eigenen Stempel
+  gegeben. Der Walk rueckt immer bis zum *letzten* Knoten mit gleicher Zeit vor, also verschwindet
+  der erste: „-Uh-oh..." ist im Spiel nie zu sehen.
+
+Der Port bildet die DC-Logik nach, verhaelt sich also **genauso** — die Defekte sind dokumentiert,
+nicht wegrepariert. Ein Ausgleich waere eine Abweichung vom Original.
+
+### Korpusstand
+
+Alle **802** Dateien zerlegen sauber, mit **null Restbytes** und **null** defekten Farbklammern —
+dieselbe Nullrestbyte-Pruefung, die `apt_load` und `ppf_load` benutzen. `#"..."` und `{r,g,b}`
+kommen in **keinem** der 335 Untertitelbaender vor; beide sind trotzdem umgesetzt, weil der Zerleger
+die Spezifikation ist, nicht der Bestand.
+
+`TXT_SUBTITLE_KEEPS_CR` steht auf 0. Der DC-Zerleger behandelt `\r` als gewoehnliches Zeichen, also
+endet auf den CRLF-Dateien (alle 335) jeder Lauf mit einem echten `0x0D`, das dann an den
+Schriftrenderer geht. Die DC kommt damit durch, weil ihre Glyphentabelle `0x0D` die Breite 0 gibt.
+Auf 0 setzen reproduziert das Byte fuer Byte.
+
+### Zaehlfehler im eigenen Kopfkommentar
+
+Der erste Entwurf schrieb „436 Dokumente". Der Korpuslauf zaehlt **437** (155 `OBJECTIVE`, 155
+`DBF`, 110 `FILE`, 10 `LicenceCaptions`, 6 `LicenceBriefings`, 1 `Credits`). Korrigiert.
+
+### Ein Messkriterium, das sich selbst einen Defekt erfunden hat
+
+Der erste Fehlerlauf meldete **sechs** kaputte Baender. Der sechste,
+`S37_39_MALL_MF/GERMAN/SCENEE3_MALL_CUT08.TXT`, war keiner: die Datei endet auf `;00:12; ` — mit
+einem Leerzeichen. Mein Kriterium „hat Text" pruefte `text[0] != 0` und zaehlte das Leerzeichen als
+Inhalt, also sah ein voellig normaler leerer Abschlussknoten wie verlorener Text aus.
+
+> **Ein Fehlerbericht mit sechs Eintraegen, von dem einer erfunden ist, ist ein kaputtes
+> Messkriterium — nicht ein kleiner Rundungsfehler.** Erst nachdem jeder einzelne Fund gegen die
+> *englische* Kontrolldatei gehalten wurde, standen die Klassen fest. Ohne diese Kontrollflaeche
+> waeren alle fuenf gleich ausgesehen: „verliert eine Zeile". Tatsaechlich sind es drei voellig
+> verschiedene Uebersetzerfehler.

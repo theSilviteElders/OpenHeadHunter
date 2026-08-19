@@ -23367,3 +23367,86 @@ Sortiert nach Aufrufstellen, damit sichtbar ist, was der Reihe nach fehlt:
 > 928 Aufrufstellen und gab 633 her; AMBIG hatte 1278 und gab 95 her. Der Unterschied liegt nicht in
 > der Groesse, sondern darin, woran die Eintraege haengen: bei HAVE am Label, bei AMBIG am Unterbau.
 > Wer nur die Spaltensumme vergleicht, waehlt die falsche Liste zuerst.
+
+## (260) `API[206]`: die offene Frage beantwortet — und dabei die ganze Explosionsformel
+
+(259) liess eine Frage stehen: *welcher der acht vom Skript gelieferten Werte landet in
+`r4,r5,r6` und welche in `fr4,fr5,fr6`?* Der Stub-Kommentar sagte „1 int, 6 floats, 1 int", die aus
+dem ROM zurueckgewonnene Zielsignatur sagte `int=r4,r5,r6 flt=fr4,fr5,fr6`. Acht gegen sechs.
+
+**Beide hatten recht, und der scheinbare Widerspruch ist die Antwort**: `r5` ist kein Skalar,
+sondern ein **Zeiger auf einen vec3**, den der Wrapper auf seinem eigenen Stapelrahmen zusammenbaut.
+Drei der sechs Floats reisen als Vektor per Zeiger, nicht in Registern — deshalb zaehlt die
+Signatur sie nicht als Float-Argumente.
+
+### Die Zuordnung, aus `FUN_8c024ad8` disassembliert
+
+```
+pop1 -> @r15+0  -> r6    Bitmaske
+pop2 -> @r15+8  -> fr6
+pop3 -> @r15+12 -> fr5
+pop4 -> @r15+16 -> fr4
+pop5 -> @r15+28  }
+pop6 -> @r15+24  }-->    r5 = &@r15[20], der vec3 {x,y,z}
+pop7 -> @r15+20  }
+pop8 -> @r15+4  -> r4    ein int, Rolle nicht geklaert
+```
+
+`FUN_8c06ffbc`s Prolog bestaetigt die Maske (`tst #2,r0` genau auf `r6`) und reicht `fr4/fr5/fr6`
+**unpermutiert** an beide Zweige weiter — es gibt keine Umsortierung, die man uebersehen koennte.
+
+### Die Floats nennen sich selbst
+
+Nachdem die Register feststanden, war die Schadensarithmetik bei `0x8c06fc8c`..`0x8c06fcb6`
+(Spielerzweig, Bit `0x1`) direkt lesbar:
+
+```
+d = distance(explosion, held)        FUN_8c011526, Held bei 0x8c2e1a64
+wenn d >= fr5   -> return, gar kein Schaden
+wenn d <  fr4   -> schaden = fr6
+sonst              schaden = fr6 * (fr5 - d) / (fr5 - fr4)
+wenn schaden > 30.0  -> anwenden ueber FUN_8c10e8b6
+```
+
+Also **`fr4` = innerer Radius, `fr5` = aeusserer Radius, `fr6` = Maximalschaden** — eine lineare
+Explosionsdaempfung mit einer harten Schwelle bei **30.0**, unterhalb derer gar nichts angewendet
+wird. Die `30.0` steht als Literal bei `0x8c06fd10`.
+
+**Zweiter, unabhaengiger Beleg fuer `fr5`:** der Gegnerzweig (Bit `0x2`, `FUN_8c06f978`) prueft in
+seinem eigenen Prolog-Slot `@(104,r15)` — und der Prolog legt dort `fr5` ab — gegen dieselbe
+Distanzfunktion. Zwei Zweige, dieselbe Rolle, ohne voneinander abzuschreiben.
+
+### Der Korpus stimmt zu
+
+`DSO_GRENADE.ASB` uebergibt `inner=200`, `outer=500` und `damage=40` **oder** `70` — der einzige
+Wert, der sich zwischen seinen beiden Aufrufstellen unterscheidet, direkt hinter einem
+`EVENT_ARG`-Zweig. `DSO_MINE.ASB` uebergibt dieselbe `70`, seine Radien aber zur Laufzeit berechnet.
+Der Positionsvektor kommt bei der Granate aus Objekt-Offsets `0xd0/0xd4/0xd8`, bei der Mine aus
+`0x24/0x28/0x2c` — verschiedene Objektlayouts, dieselbe Rolle: drei aufeinanderfolgende Floats.
+
+**Jede Aufrufstelle im Spiel uebergibt Maske = 7**, also alle drei Zweige gleichzeitig.
+
+### Verdrahtet
+
+`API[206]` ist jetzt zur Haelfte implementiert (**278 Aufrufstellen** — AMBIG faellt damit von 1183
+auf 905):
+
+- **Bit `0x1`** rechnet den echten Schadenswert aus, hat aber weiterhin **kein Ziel**: ein
+  Spieler-HP-Feld gibt es hier nicht (`max_health` existiert nur in `.PPF`-Gegnerprofilen). Der Wert
+  wird gemeldet, nicht angewendet. Sobald ein HP-Feld existiert, ist es eine Zeile.
+- **Bits `0x2`/`0x4` laufen.** Der DC benachrichtigt jeden getroffenen Gegner/Prop, indem er
+  Skript-Event `0x1d` in dessen eigenes `linked_scripts`-Array feuert — und genau dieses Array samt
+  Verteilung existiert hier seit `API[15]` und dem in (258) verdrahteten `API[44]`. Der Kreis
+  schliesst sich: die Arbeit von vor zwei Eintraegen hat diese hier erst moeglich gemacht.
+
+Nicht nachgebildet: die Sichtlinienpruefung (`FUN_8c046e96` gegen den `_dec`-Baum) und der
+Rueckstossimpuls auf Bit `0x4`.
+
+Die Daempfungsformel steht als eigene Funktion `asb_blast_damage()` da, nicht inline — die
+`30.0`-Schwelle bleibt bewusst beim Aufrufer, weil sie auf der DC auch dort steht und nicht in der
+Arithmetik.
+
+> **Ein Widerspruch zwischen zwei Messungen ist ein Befund, keine Fehlerquelle.** „Acht gepoppte
+> Werte" und „sechs Registerargumente" sahen aus, als muesse eine der beiden Angaben falsch sein.
+> Beide stimmten — die Luecke zwischen ihnen *war* die gesuchte Information: drei Floats reisen als
+> Vektor. Haette ich eine Seite als Messfehler abgetan, waere die Argumentform bis heute offen.

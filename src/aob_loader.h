@@ -19,6 +19,35 @@
  * truncated JACK.AAD -- see todo.md (261). Hence the measurement.) */
 #define AOB_MAX_SCRIPTS 4
 
+/* What a model's own LGTS block contributes. Deliberately NOT `AswLight`:
+ * including asw_loader.h here would close a cycle (asw_loader.h -> object.h ->
+ * aob_loader.h). The .c parses into an AswLight with the shared
+ * lgts_parse_block() and copies across the fields a model light actually
+ * needs -- the .ASW-only ones (contrast, second colour) have no consumer on
+ * this path. */
+typedef struct {
+    int   type;          /* AswLightType */
+    float pos[3];
+    float dir[3];
+    float colour[3];
+    float hotspot;
+    float falloff;
+    float intensity;
+    /* The distance fields matter: lighting.c's attenuation kernel reads all
+     * three, so dropping them would make a registered light behave unlike the
+     * identical light loaded from a .ASW. */
+    float far_start;
+    float far_end;
+    float near_end;
+} AobLight;
+
+/* Model-carried LGTS lights. Measured over the corpus, not guessed: 108 files
+ * carry 115 blocks in total, and the largest count in one file is 8 -- so 16
+ * is headroom. (A first draft of this line said "the largest is 1" from
+ * looking at one file. Counting takes a minute; the .AAD loader shipped with
+ * exactly that mistake, see todo.md (261).) */
+#define AOB_MAX_LIGHTS 16
+
 #define AOB_MAX_SURFACES 64
 
 /* TEXA texture animations. Caps sized from the real corpus, not guessed:
@@ -402,6 +431,20 @@ typedef struct {
      * bytes, so neither bound below is a guess. */
     int  script_count;
     char script_names[AOB_MAX_SCRIPTS][64];
+
+    /* LGTS -- lights carried by the model itself, as opposed to the level's
+     * own lights in g_asw_lights.
+     *
+     * Only 13 distinct models carry any (108 files): the explosion flashes
+     * (GRENADEEXPLOSIONLIGHT x68, DSO_BARREL_EXPLOSION_LIGHT x13,
+     * FUELPUMPEXPLOSIONLIGHT), CHECKPOINT, the VR door lights and a few
+     * spotlights. They are what API[504] registers into the runtime
+     * static-light table and API[505] removes again -- see asb_api.c.
+     *
+     * Parsed with the same lgts_parse_block() the .ASW loader uses: the block
+     * format is identical, only the container differs. */
+    int      light_count;
+    AobLight lights[AOB_MAX_LIGHTS];
 } AOBModel;
 
 void aob_bone_table_sync(const AOBModel *model);

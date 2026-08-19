@@ -1003,6 +1003,7 @@ void asb_enemy_profiles_reset(void);
 void asb_subtitle_tracks_reset(void);
 void asb_vehicle_types_reset(void);
 void asb_target_records_reset(void);
+void asb_static_lights_reset(void);
 
 void asb_manager_clear(asb_manager_t *m)
 {
@@ -1042,6 +1043,8 @@ void asb_manager_clear(asb_manager_t *m)
     asb_vehicle_types_reset();
     /* API[330]'s target/lock-on registry -- same per-level lifetime. */
     asb_target_records_reset();
+    /* API[504]'s runtime static lights -- same per-level lifetime. */
+    asb_static_lights_reset();
 
     for (int i = 0; i < m->count; i++) {
         asb_script_destroy(m->scripts[i]);

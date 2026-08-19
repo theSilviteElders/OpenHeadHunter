@@ -2,6 +2,7 @@
 #define HH_ASB_LEVEL_H
 
 #include <stddef.h>
+#include "aob_loader.h"
 
 /* The script-staged level change: API[229] (destination) + API[234] (entry
  * transform).  See `src/asb_api.c` for the ground truth on both.
@@ -46,5 +47,25 @@ int asb_load_script_by_name(const char *name);
  * sharing one instance corrupt each other. See asb_api.c for the measurement
  * that made this necessary. */
 int asb_load_script_instance(const char *name);
+
+/* ------------------------------------------------------------------ */
+/* Runtime static lights -- API[504] registers, API[505] removes        */
+/* ------------------------------------------------------------------ */
+/* Lights a prop contributes while it is burning: the DC keeps them in a
+ * 32-slot table its per-frame vertex-lighting gather walks alongside the
+ * level's own. `lighting.c` reads them through these two calls.
+ *
+ * The cap is the engine's own -- FUN_8c0c7216 errors with "More then 32
+ * statics lights" -- not a number chosen here. */
+/* AobLight is a typedef without a struct tag, so this header takes the type
+ * from aob_loader.h rather than forward-declaring it. That is safe in this
+ * direction -- aob_loader.h does not include this file. */
+int asb_static_light_count(void);
+
+/* The i-th registered light, with its world position written to `out_world`
+ * (may be NULL). Returns NULL for an out-of-range index. */
+const AobLight *asb_static_light_at(int i, float out_world[3]);
+
+void asb_static_lights_reset(void);
 
 #endif /* HH_ASB_LEVEL_H */

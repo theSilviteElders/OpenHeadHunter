@@ -1,4 +1,8 @@
 #include "aob_loader.h"
+/* For AswLight + lgts_parse_block(): the LGTS block format is shared, so the
+ * .ASW loader's parser is reused rather than duplicated. Included in the .c
+ * only -- putting it in the header would close an include cycle. */
+#include "asw_loader.h"
 #include "ahf_manager.h"
 #include "lighting.h"
 #include "kamui2.h"
@@ -339,6 +343,7 @@ static int find_surf_subtag(const uint8_t *data, int offset, int total)
     (tag) == TAG('C','O','L','I') || \
     (tag) == TAG('L','G','L','I') || \
     (tag) == TAG('A','S','L','F') || \
+    (tag) == TAG('L','G','T','S') || \
     (tag) == TAG('T','R','E','E') || \
     (tag) == TAG('3','D','T','M') || \
     (tag) == TAG('N','A','M','E') || \
@@ -998,6 +1003,35 @@ int aob_load(const char *path, AOBModel *model)
             float r;
             if (buf_read(&r, 4, 1, data, &offset, file_size))
                 model->radius = r;
+            break;
+        }
+
+        case TAG('L','G','T','S'): {
+            /* A light carried by the model itself. Same block format as the
+             * .ASW's own LGTS -- only the container differs -- so the .ASW
+             * loader's parser is reused rather than a second one written.
+             *
+             * These are what API[504] registers into the runtime static-light
+             * table: the explosion flashes of the DSO_* props, CHECKPOINT,
+             * the VR door lights. */
+            AswLight l;
+            int next = lgts_parse_block(data, offset, file_size, &l);
+            if (next <= offset) break;              /* malformed: let the outer
+                                                       scan resync */
+            if (model->light_count < AOB_MAX_LIGHTS) {
+                AobLight *d = &model->lights[model->light_count++];
+                d->type = l.type;
+                memcpy(d->pos,    l.pos,    sizeof(d->pos));
+                memcpy(d->dir,    l.dir,    sizeof(d->dir));
+                memcpy(d->colour, l.colour, sizeof(d->colour));
+                d->hotspot   = l.hotspot;
+                d->falloff   = l.falloff;
+                d->intensity = l.intensity;
+                d->far_start = l.far_start;
+                d->far_end   = l.far_end;
+                d->near_end  = l.near_end;
+            }
+            offset = next;
             break;
         }
 

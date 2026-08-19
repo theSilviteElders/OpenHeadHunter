@@ -5701,6 +5701,15 @@ int asb_load_script_instance(const char *name)
     snprintf(search, sizeof(search), "%s.ASB", name);
     if (!game_ahf_find_entry(search)) return -1;
 
+    /* One-shot high-water report, so "does the pool actually fill up" is a
+     * measurement rather than a guess. */
+    {   static int hi = 0;
+        if (g_asb_manager->count > hi) {
+            hi = g_asb_manager->count;
+            if (hi % 16 == 0 || hi >= ASB_MAX_SCRIPTS - 8)
+                fprintf(stderr, "[asb] script pool high-water: %d/%d\n", hi, ASB_MAX_SCRIPTS);
+        }
+    }
     if (g_asb_manager->count >= ASB_MAX_SCRIPTS) {
         static int warned = 0;
         if (!warned++)

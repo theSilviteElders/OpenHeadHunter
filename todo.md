@@ -23816,3 +23816,100 @@ Einzeiler.
 > macht 44 % des Korpus ausfuehrbar" klang praezise, stuetzte sich auf eine echte Dokuzeile und war
 > trotzdem falsch — weil ich den halben Satz behalten hatte. Die Pruefung kostete zwanzig Minuten
 > und hat dabei eine offene Tag-Bedeutung geschlossen.
+
+## (265) `ASLF` implementiert — die Prop-Skripte laufen, und die Aufgabe war ein Zehntel so gross wie angekuendigt
+
+(264) schloss mit: der `.Object`-Lader sei „ein Formatlader plus ein Spawn-Pfad … mehrere Sitzungen
+Arbeit". **Auch das war zu gross gegriffen** — die Pruefung vor dem ersten Handgriff hat es auf einen
+Durchgang zusammenschrumpfen lassen.
+
+### Zwei Messungen, die die Aufgabe halbierten und dann geviertelt haben
+
+**Erstens: es gibt keine `.Object`-Dateien.** Der erste Scan meldete `TREE`, `OBJS`, `PSYS` mit
+**null** Vorkommen — Tags, die der AOB-Parser nachweislich benutzt. Das war kein Befund, sondern ein
+kaputtes Werkzeug: `grep -rl` ueberspringt Binaerdateien stillschweigend. Byteweise nachgezaehlt:
+
+```
+DYNA  10443 Dateien      TREE  10443      RADI  10443      EOF_  10443
+OBJS  10327 (21258x)     PSYS    606      LGTS    108      ASLF    348
+```
+
+**Alle 10443 `.AOB` sind Object-Dateien.** Der Port parst sie also laengst — es fehlte *ein Tag*,
+nicht ein Format.
+
+**Zweitens: `ASLF` steht in 348 davon**, und die Namen sind genau die gesuchten: `GRENADE`, `MINE`,
+`DECOY` (je 68 Dateien) und die `DSO_*`-Props.
+
+### Das Format, byteweise belegt
+
+```
+ASLF  01 00        count = 1
+      0c 00        len = 12
+      "DSO_Grenade\0"
+```
+
+`u16 count`, dann je Eintrag `u16 len` + `len` Bytes, **Laenge einschliesslich Nullterminator**.
+Und `DSO_Grenade` ist genau das Skript mit den 68 `API[330]`-Aufrufen aus (263).
+
+**Grenzen gemessen, nicht geraten** — die Lehre aus (261)s abgeschnittener `JACK.AAD`: der Zaehler
+ist in **allen 348** Dateien exakt 1, der laengste Name 26 Byte, 66 eindeutige Skriptnamen, null
+Parse-Fehler.
+
+### Verdrahtet
+
+`aob_loader.c` liest `ASLF` in `AOBModel.script_names[]`; `agd_loader.c` laedt beim DYNO-Spawn jedes
+genannte Skript ueber die aus `API[160]` herausgezogene, jetzt geteilte
+`asb_load_script_by_name()` und traegt es in `obj->linked_scripts` ein — samt der `0x35`, die
+`link_script` dort stempelt.
+
+**Live an `S41_46_BANK`:**
+
+```
+[agd] DYNO: 41 type script(s) linked, 0 missing
+[agd] DYNO: 51 record(s), 51 spawned, 0 unresolved
+[asb] target_record[0] obj=0 class=4 audience=1 range=12.0 weight=1.00
+```
+
+Die dritte Zeile ist der Beleg, den (263) nicht liefern konnte: **`API[330]` wird jetzt wirklich
+aufgerufen**, mit Werten genau in den dokumentierten Bereichen (class aus 1/2/4, audience 1 =
+Spieler, range 12–40 von 0..60, weight 1.0). Die Kette `ASLF → Skript geladen → Skript laeuft →
+ruft die API` steht.
+
+### Die Luecke, die bleibt — benannt statt uebergangen
+
+Alle Saetze landen auf **`obj=0`**. Der Grund ist gefunden, nicht vermutet: `DSO_BARREL.ASB`s
+allererste drei Instruktionen sind
+
+```
+0  EVENT_ARG 0
+1  ADDR_A 32
+2  STORE
+```
+
+Das Skript legt **Ereignisargument 0** in seiner Variablen 32 ab und uebergibt genau die spaeter an
+`API[330]`. Es erwartet also, sein eigenes Objekt beim ersten Aufruf gereicht zu bekommen — und
+dieser Port ruft es ohne Argumente auf, also kommt 0 an, und 0 ist Jacks Platz.
+
+Wie die DC das Objekt zustellt, ist **nicht geklaert**: entweder feuert sie nach dem Verlinken ein
+Ereignis mit dem Handle, oder die Skriptinstanz kennt ihr Objekt direkt. Beides ist plausibel, keins
+belegt — und ein geratenes Ereignis waere genau die Sorte Erfindung, die diese Datei mehrfach
+zuruecknehmen musste. Die Registry ist deshalb aktuell **falsch befuellt**, und das steht so im
+Kommentar.
+
+### Eine zweite bewusste Abweichung
+
+Die DC haelt **ein geparstes Template je Skript** und laesst Instanzen es teilen (32 Templates, 128
+Instanzen). Dieser Pool kennt die Trennung nicht, also teilen sich zwei Props desselben Typs *eine*
+Skriptinstanz. Sobald ein Skript instanzeigenen Zustand fuehrt, ist das ein echter
+Verhaltensunterschied — aufgeschrieben, bevor ihn jemand als Fehler entdeckt.
+
+### Bilanz
+
+41 von 51 gespawnten Props im BANK-Level haben jetzt ihr Typskript, **keines fehlt**. Zwei Level
+headless geprueft, null Abstuerze, null Stack-Fehler.
+
+> **Drei Schaetzungen in Folge, jede zu gross: „ein Flag" → „mehrere Sitzungen" → ein Durchgang.**
+> Die erste war falsch (Bit 1 betrifft andere Objekte), die zweite beruhte auf einem grep, das
+> Binaerdateien ueberspringt. Beide haetten sich vor dem ersten Handgriff mit einer Messung klaeren
+> lassen — und genau das hat sie am Ende auch geklaert. Eine Aufwandsschaetzung ist eine Behauptung
+> ueber den Korpus; sie gehoert am Korpus geprueft, nicht am Gefuehl.

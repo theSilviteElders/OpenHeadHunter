@@ -5663,6 +5663,40 @@ static void api_159(asb_script_t *s)   /* [159] FUN_8c022b04  noop_159 (confirme
     (void)s;
 }
 
+/* Find a loaded script by name, loading it from the mounted archive if it is
+ * not in the pool yet. Returns its manager index, or -1.
+ *
+ * Extracted from API[160] so the spawn path can use the same lookup: on the
+ * DC, FUN_8c09934a loads a spawned object's own type scripts through
+ * FUN_8c0ceab8 rather than through the script-facing load_script, but both
+ * end at the same "resolve <name>.asb in the archive and instantiate it".
+ * Keeping one implementation here means the two cannot drift.
+ *
+ * Index 0 is returned like any other -- unlike API[160], which refuses it
+ * because 0 collides with fire_event's "dispatch to self" sentinel. That
+ * sentinel is a property of the *script-facing* handle, not of the pool, and
+ * an object's linked_scripts array is read directly rather than pushed to a
+ * script, so the restriction does not apply there. */
+int asb_load_script_by_name(const char *name)
+{
+    if (!name || !name[0] || !g_asb_manager) return -1;
+
+    for (int i = 0; i < g_asb_manager->count; i++) {
+        asb_script_t *sc = g_asb_manager->scripts[i];
+        if (sc && asb_script_name_is(sc->name, name)) return i;
+    }
+
+    char search[300];
+    snprintf(search, sizeof(search), "%s.ASB", name);
+    if (!game_ahf_find_entry(search)) return -1;
+
+    const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
+    int size = game_ahf_entry_size();
+    if (!data || size <= 0) return -1;
+    if (!asb_manager_load(g_asb_manager, data, (size_t)size, search)) return -1;
+    return g_asb_manager->count - 1;
+}
+
 static void api_160(asb_script_t *s)   /* [160] FUN_8c023cc0  load_script */
 {
     /* DC: pops a name ref, calls FUN_8c0ceab8(name) -- the real "spawn a

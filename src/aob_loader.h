@@ -13,6 +13,12 @@
 /* Sentinel in argb_indices[]: this corner has no ARGB entry backing it, so
  * the draw sites must use the per-surface fallback colour instead. */
 #define AOB_ARGB_NONE 0xFFFFu
+/* ASLF entries per model. Measured across the whole corpus: the count is
+ * exactly 1 in all 348 files that carry one, so 4 is headroom, not a guess.
+ * (The .AAD loader in this port shipped with a guessed bound that silently
+ * truncated JACK.AAD -- see todo.md (261). Hence the measurement.) */
+#define AOB_MAX_SCRIPTS 4
+
 #define AOB_MAX_SURFACES 64
 
 /* TEXA texture animations. Caps sized from the real corpus, not guessed:
@@ -375,6 +381,27 @@ typedef struct {
     uint8_t  env_strength_max;
 
     uint32_t vert_argb[AOB_MAX_VERTICES]; /* per-vertex baked ARGB (0 = unset, use surf_argb) */
+
+    /* ASLF -- the object type's own SCRIPT LIST, and the reason the game's
+     * prop scripts ever run.
+     *
+     * Ground truth (todo.md (264)): case 0xf of the Object-container tag
+     * table writes `u16 count` to the type descriptor's +0x54 and a string
+     * array to +0x58; the generic spawner FUN_8c09934a then reads exactly
+     * those two fields at 0x8c099d5c, calls FUN_8c0ceab8("<base>\script\
+     * <name>.asb") per entry, and drops each instance into obj+0x18c with
+     * the count at obj+0x1e0.  So a prop does NOT need a script to call
+     * link_script -- its TYPE names the scripts and the spawn wires them.
+     *
+     * On disk: `u16 count`, then per entry `u16 len` + `len` bytes, the
+     * length INCLUDING the trailing NUL (GRENADE.AOB: count=1, len=12,
+     * "DSO_Grenade\0").  348 of the 10443 shipped .AOB files carry one,
+     * 66 distinct script names -- DSO_Mine (70 files), DSO_Grenade (68),
+     * Decoy (68) and the other DSO_* props.  Measured, not assumed: the
+     * count is exactly 1 in all 348 files and the longest name is 26
+     * bytes, so neither bound below is a guess. */
+    int  script_count;
+    char script_names[AOB_MAX_SCRIPTS][64];
 } AOBModel;
 
 void aob_bone_table_sync(const AOBModel *model);

@@ -10937,7 +10937,9 @@ static void api_330(asb_script_t *s)   /* [330] FUN_8c029654  create_target_reco
 
     /* First few only: the corpus creates ~193 of these per level, and one
      * line each would drown the log. */
-    if (g_target_record_count <= 4)
+    /* First few only, plus a total at the end -- the corpus creates enough of
+     * these that one line each would drown the log. */
+    if (g_target_record_count <= 3 || g_target_record_count % 25 == 0)
         fprintf(stderr, "[asb] target_record[%d] obj=%d class=%d audience=%d "
                 "range=%.1f weight=%.2f\n",
                 g_target_record_count - 1, owner, cls, audience,

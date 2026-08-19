@@ -4,6 +4,7 @@
 
 #include "agd_loader.h"
 #include "asb_level.h"
+#include "asb_vm.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -644,6 +645,33 @@ int agd_dyno_spawn_all(const AgdFile *file)
                     obj->linked_scripts[obj->linked_script_count++] = slot;
                     obj->state_machine = 0x35;   /* what link_script stamps */
                     linked++;
+
+                    /* And immediately hand the script its own object, which is
+                     * how a prop script learns what it is attached to.
+                     * Ground truth, disassembled at 0x8c099d60..0x8c099d78 --
+                     * the four instructions right after the load:
+                     *
+                     *     mov.l r0,@r8          ; instance -> linked_scripts[i]
+                     *     mov #1,r5             ; event  = 1
+                     *     mov.l @(32,r15),r6    ; arg0   = the object
+                     *     jsr FUN_8c0dc278      ; dispatch(script, ev, a0, a1)
+                     *
+                     * DSO_BARREL.ASB's first three instructions are
+                     * `EVENT_ARG 0; ADDR_A 32; STORE` -- it stores exactly
+                     * this arg0 and passes it to API[330] later. Without the
+                     * dispatch every record landed on object 0, which is
+                     * Jack's slot (todo.md (265)).
+                     *
+                     * arg1 is the type descriptor on the DC (@(20,r15), the
+                     * same pointer the name array came from). This port has no
+                     * type descriptor, so 0 is passed and no shipped script has
+                     * been seen reading EVENT_ARG 1 here. */
+                    int obj_slot = -1;
+                    for (int k = 0; k < mgr->count; k++)
+                        if (mgr->slots[k] == obj) { obj_slot = k; break; }
+                    asb_manager_t *am = asb_get_manager();
+                    if (obj_slot >= 0 && am && slot < am->count && am->scripts[slot])
+                        asb_script_dispatch(am->scripts[slot], 1, (uint32_t)obj_slot, 0);
                 }
             }
         }

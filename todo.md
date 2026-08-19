@@ -23913,3 +23913,49 @@ headless geprueft, null Abstuerze, null Stack-Fehler.
 > Binaerdateien ueberspringt. Beide haetten sich vor dem ersten Handgriff mit einer Messung klaeren
 > lassen — und genau das hat sie am Ende auch geklaert. Eine Aufwandsschaetzung ist eine Behauptung
 > ueber den Korpus; sie gehoert am Korpus geprueft, nicht am Gefuehl.
+
+## (266) Die Objektzustellung: Ereignis 1, arg0 = das Objekt — (265)s offene Luecke geschlossen
+
+(265) endete mit einer benannten Luecke: alle Zielsaetze landeten auf `obj=0`, weil
+`DSO_BARREL.ASB` in seinen ersten drei Instruktionen `EVENT_ARG 0` in seine Variable legt und
+dieser Port das Skript ohne Argumente aufrief. Wie die DC das Objekt zustellt, war ausdruecklich
+**nicht geraten** worden.
+
+Die Antwort stand vier Instruktionen hinter der Stelle, die (264) schon disassembliert hatte:
+
+```
+0x8c099d60:  mov.l r0,@r8          ; Instanz -> obj->linked_scripts[i]
+0x8c099d66:  mov   #1,r5           ; event = 1
+0x8c099d64:  mov.l @(32,r15),r6    ; arg0  = das OBJEKT
+0x8c099d78:  jsr   FUN_8c0dc278    ; dispatch(script, event, arg0, arg1)
+```
+
+Der Spawner feuert also unmittelbar nach dem Verlinken **Ereignis 1 mit dem Objekt als arg0** — und
+genau das liest `EVENT_ARG 0`. `arg1` ist auf der DC der Typdeskriptor (derselbe Zeiger, aus dem das
+Namensarray kam); dieser Port hat keinen, uebergibt 0, und kein ausgeliefertes Skript wurde dabei
+beobachtet, `EVENT_ARG 1` an dieser Stelle zu lesen.
+
+### Wirkung
+
+Vorher, alle Saetze auf Jacks Platz:
+
+```
+target_record[0] obj=0  ...    target_record[0] obj=0  ...
+target_record[0] obj=0  ...    target_record[0] obj=0  ...
+```
+
+Nachher, echte und verschiedene Handles:
+
+```
+target_record[0] obj=475 class=4 audience=1 range=12.0 weight=1.00
+target_record[1] obj=480 class=4 audience=1 range=40.0 weight=1.00
+target_record[2] obj=482 class=4 audience=1 range=30.0 weight=1.00
+```
+
+Die in (263) gebaute Registry ist damit zum ersten Mal **korrekt** befuellt — nicht nur erreicht.
+Zwei Level headless, null Abstuerze, null Stack-Fehler.
+
+> **Eine offene Frage, die man ehrlich als offen markiert, bleibt auffindbar.** (265) haette hier
+> ein Ereignis raten koennen; stattdessen stand im Kommentar, was fehlt. Der Beleg lag dann vier
+> Instruktionen neben einer bereits gelesenen Stelle — teuer war nicht das Finden, sondern das
+> vorherige Nicht-Weiterlesen.

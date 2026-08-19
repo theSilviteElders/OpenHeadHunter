@@ -1,6 +1,8 @@
 #include "asb_vm.h"
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <signal.h>
 #include <stdio.h>
 
 /* ------------------------------------------------------------------ */
@@ -47,6 +49,87 @@ int asb_get_trace_lines(char out[][96], int max_lines)
 /* ------------------------------------------------------------------ */
 /* Stack helpers                                                       */
 /* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/* CALL_API census (ASB_CENSUS=1 in the environment)                    */
+/* ------------------------------------------------------------------ */
+/* Counts every CALL_API actually executed, split by whether the calling
+ * script's name looks like a level script or a prop/object script.
+ *
+ * Why the split: 43.9% of the corpus's CALL_API sites live in scripts that
+ * are not level scripts (todo.md (263)), and until the ASLF work in (265)
+ * none of those ever ran here. Every ranking this project has used to pick
+ * what to implement next sorted by *corpus* frequency, which mixes calls
+ * that can happen today with calls that cannot. This census measures what
+ * actually executes instead.
+ *
+ * Off unless ASB_CENSUS=1, and it only counts -- no behaviour change. */
+#define ASB_CENSUS_N 619
+static int  s_census_on = -1;
+static long s_census_level[ASB_CENSUS_N];
+static long s_census_prop[ASB_CENSUS_N];
+
+/* A headless run is normally ended with a timeout, i.e. SIGTERM, so
+ * game_shutdown() never runs and the report would be lost. Catching the
+ * signal is the whole reason this handler exists.
+ *
+ * fprintf() from a signal handler is not async-signal-safe. That is
+ * acceptable here and nowhere else: this path only exists when ASB_CENSUS=1
+ * is set by hand for a measurement run, and the process is exiting anyway. */
+static void census_signal(int sig)
+{
+    asb_census_report();
+    _exit(sig == SIGINT ? 130 : 143);
+}
+
+static int census_enabled(void)
+{
+    if (s_census_on < 0) {
+        const char *e = getenv("ASB_CENSUS");
+        s_census_on = (e && *e && *e != '0') ? 1 : 0;
+        if (s_census_on) {
+            signal(SIGTERM, census_signal);
+            signal(SIGINT,  census_signal);
+        }
+    }
+    return s_census_on;
+}
+
+/* A prop script is one whose name starts with DSO_, or is one of the three
+ * item scripts that carry no prefix. Everything else counts as level-side.
+ * Deliberately a name test and not a "was this reached via linked_scripts"
+ * test: a prop script can fire events at other scripts, and attributing
+ * those to the prop would overstate the case. */
+static int name_is_prop_script(const char *n)
+{
+    if (!n) return 0;
+    const char *b = strrchr(n, '\\');
+    b = b ? b + 1 : n;
+    const char *f = strrchr(b, '/');
+    if (f) b = f + 1;
+    return (strncasecmp(b, "DSO_", 4) == 0) ||
+           (strncasecmp(b, "GRENADE",  7) == 0) ||
+           (strncasecmp(b, "MINE",     4) == 0) ||
+           (strncasecmp(b, "DECOY",    5) == 0);
+}
+
+void asb_census_report(void)
+{
+    if (!census_enabled()) return;
+    long tl = 0, tp = 0;
+    int  nl = 0, np = 0;
+    for (int i = 0; i < ASB_CENSUS_N; i++) {
+        tl += s_census_level[i]; tp += s_census_prop[i];
+        if (s_census_level[i]) nl++;
+        if (s_census_prop[i])  np++;
+    }
+    fprintf(stderr, "\n[census] executed CALL_API: %ld from level scripts (%d distinct), "
+            "%ld from prop scripts (%d distinct)\n", tl, nl, tp, np);
+    for (int i = 0; i < ASB_CENSUS_N; i++)
+        if (s_census_level[i] || s_census_prop[i])
+            fprintf(stderr, "[census] API[%d] level=%ld prop=%ld\n",
+                    i, s_census_level[i], s_census_prop[i]);
+}
 
 /* Index of the CALL_API handler currently executing (set right before the
  * dispatch call in the interpreter loop below), so an underflow triggered
@@ -430,6 +513,10 @@ void asb_script_execute(asb_script_t *s)
             }
 #endif
             uint8_t *pc_before = s->pc;
+            if (census_enabled() && arg < ASB_CENSUS_N) {
+                if (name_is_prop_script(s->name)) s_census_prop[arg]++;
+                else                              s_census_level[arg]++;
+            }
             if (arg < 619 && g_asb_api_table[arg]) {
                 s_asb_current_api_index = (int32_t)arg;
                 g_asb_api_table[arg](s);

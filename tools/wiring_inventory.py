@@ -193,6 +193,15 @@ def parse_api_c():
         # wired" list months later.  Both suffixes are optional now.
         writes = re.search(
             r'(->\s*\w+|\bg_\w+(\[[^\]]*\])?(\.\w+)?)\s*(=|\|=|&=|\+=)[^=]', code)
+        # A handler that only READS module state still does more than balance
+        # the stack -- API[105] returns a real handle by looking one up in
+        # g_vehicle_types and has no assignment anywhere, so the write test
+        # above scores it as a stub. Reading `g_...` counts too, EXCEPT for
+        # the two guard globals that appear in genuinely empty handlers.
+        if not writes:
+            reads = [m for m in re.findall(r'\bg_\w+', code)
+                     if m not in ('g_asb_manager', 'g_asb_player_slot')]
+            writes = bool(reads)
         impl = bool(interesting) or bool(writes)
         # `header` is the raw comment, kept alongside the cleaned `label`
         # because the FUN_8c… address is stripped out of the latter. A

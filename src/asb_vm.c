@@ -858,6 +858,7 @@ void asb_hero_action_reset(void);
 void asb_named_res_reset(void);
 void asb_enemy_profiles_reset(void);
 void asb_subtitle_tracks_reset(void);
+void asb_vehicle_types_reset(void);
 
 void asb_manager_clear(asb_manager_t *m)
 {
@@ -892,6 +893,9 @@ void asb_manager_clear(asb_manager_t *m)
      * stops it first for that reason. */
     asb_enemy_profiles_reset();
     asb_subtitle_tracks_reset();
+    /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
+     * named_res: per level script reload, never per archive. */
+    asb_vehicle_types_reset();
 
     for (int i = 0; i < m->count; i++) {
         asb_script_destroy(m->scripts[i]);

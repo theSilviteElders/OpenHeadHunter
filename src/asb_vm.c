@@ -70,16 +70,20 @@ static long s_census_level[ASB_CENSUS_N];
 static long s_census_prop[ASB_CENSUS_N];
 
 /* A headless run is normally ended with a timeout, i.e. SIGTERM, so
- * game_shutdown() never runs and the report would be lost. Catching the
- * signal is the whole reason this handler exists.
+ * game_shutdown() never runs and the report would be lost -- hence the
+ * handler.
  *
- * fprintf() from a signal handler is not async-signal-safe. That is
- * acceptable here and nowhere else: this path only exists when ASB_CENSUS=1
- * is set by hand for a measurement run, and the process is exiting anyway. */
+ * It only raises a flag. Printing from the handler was tried and does not
+ * work: fprintf() is not async-signal-safe, and interrupting a print already
+ * in progress truncated the report to a handful of lines (first the whole
+ * per-API table went missing, then all but five of its rows). The next
+ * CALL_API dispatch sees the flag and reports from normal context, where
+ * stdio is sound. */
+static volatile sig_atomic_t s_census_quit = 0;
+
 static void census_signal(int sig)
 {
-    asb_census_report();
-    _exit(sig == SIGINT ? 130 : 143);
+    s_census_quit = (sig == SIGINT) ? 130 : 143;
 }
 
 static int census_enabled(void)
@@ -150,14 +154,22 @@ void asb_census_report(void)
     }
     fprintf(stderr, "\n[census] executed CALL_API: %ld from level scripts (%d distinct), "
             "%ld from prop scripts (%d distinct)\n", tl, nl, tp, np);
-    for (int i = 0; i < s_census_snum; i++)
-        if (s_census_scount[i] > 0)
-            fprintf(stderr, "[census] script %-32s %ld\n",
-                    s_census_sname[i], s_census_scount[i]);
+
     for (int i = 0; i < ASB_CENSUS_N; i++)
         if (s_census_level[i] || s_census_prop[i])
             fprintf(stderr, "[census] API[%d] level=%ld prop=%ld\n",
                     i, s_census_level[i], s_census_prop[i]);
+    /* The per-API table is the point of this census, so it goes out first and
+     * is flushed before the per-script list: this runs from a signal handler
+     * that ends in _exit(), and an earlier version put the script list first
+     * and lost every API line to that exit. */
+    fflush(stderr);
+
+    for (int i = 0; i < s_census_snum; i++)
+        if (s_census_scount[i] > 0)
+            fprintf(stderr, "[census] script %-32s %ld\n",
+                    s_census_sname[i], s_census_scount[i]);
+    fflush(stderr);
 }
 
 /* Index of the CALL_API handler currently executing (set right before the
@@ -542,6 +554,10 @@ void asb_script_execute(asb_script_t *s)
             }
 #endif
             uint8_t *pc_before = s->pc;
+            if (census_enabled() && s_census_quit) {
+                asb_census_report();
+                exit(s_census_quit);
+            }
             if (census_enabled() && arg < ASB_CENSUS_N) {
                 if (name_is_prop_script(s->name)) s_census_prop[arg]++;
                 else                              s_census_level[arg]++;
@@ -961,6 +977,14 @@ void asb_manager_tick_timers(asb_manager_t *m)
 
 void asb_manager_execute_all(asb_manager_t *m)
 {
+    /* Per-frame check, so a level whose scripts have gone quiet still exits
+     * on the signal -- the CALL_API path alone left such a run hanging until
+     * SIGKILL. */
+    if (census_enabled() && s_census_quit) {
+        asb_census_report();
+        exit(s_census_quit);
+    }
+
     /* Before the scripts run, so a handler woken by event 0x0f gets its
      * first slice in the same frame the completion lands. */
     asb_hero_action_tick();

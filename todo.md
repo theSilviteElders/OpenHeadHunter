@@ -24159,3 +24159,51 @@ riefen. Einmalig gemacht.
 > nachsieht.** Die Warnung stand vier Eintraege lang im Code, und der Fehler trat trotzdem auf und
 > kostete eine ganze Messung. Aufschreiben ersetzt das Messen nicht; es macht nur die Erklaerung
 > billig, sobald man misst.
+
+## (270) Der Zensusbericht war dreimal kaputt — und die Wiederholungsmessung waere umsonst gewesen
+
+(269) schloss mit der Empfehlung, den Zensus aus (268) zu wiederholen, weil dessen Zahlen auf dem
+fehlerhaften Verhalten beruhten. Diese Runde hat die Empfehlung **geprueft statt befolgt** — und
+sie faellt.
+
+### Drei Fehler im eigenen Messwerkzeug, nacheinander
+
+**1. Die Skripttabelle war zu klein.** 64 Eintraege; das schleifende Skript wurde als 65. geladen
+und fiel heraus. Der erste Lauf meldete „S22_GS.ASB 1344" und verschwieg 11,8 Millionen. (Behoben
+in (269), hier der Vollstaendigkeit halber.)
+
+**2. Der Bericht wurde abgeschnitten.** Er lief aus dem Signalfang, und `fprintf()` ist dort nicht
+async-signal-safe: unterbrach das Signal einen laufenden Druck, brach die Ausgabe ab. Erst fehlte
+die gesamte Per-API-Tabelle, nach dem Umsortieren blieben von ihr **5 von 154 Zeilen** uebrig.
+Behoben, indem der Fang nur noch ein Flag setzt und der naechste Dispatch aus normalem Kontext
+berichtet.
+
+**3. Damit hing der Lauf.** Ein Level ohne laufende Skriptaktivitaet erreicht keinen `CALL_API`
+mehr, sah das Flag nie und lief bis `SIGKILL`. Zusaetzliche Pruefung einmal pro Bild in
+`asb_manager_execute_all()`.
+
+### Die Pruefung, die die Empfehlung kippt
+
+Drei Archive vorher/nachher, mit demselben Aufbau:
+
+| Archiv | alt: APIs / Aufrufe | neu: APIs / Aufrufe |
+|---|---|---|
+| 12 `S22_GS` | 37 / **11.761.736** | 37 / 11.931 |
+| 17 `MALL_MF` | 21 / 129 | 21 / 395 |
+| 24 `BANK` | 40 / 2.212 | 40 / 14.751 |
+
+Vereinigt: **56 APIs vorher, 56 nachher — keine einzige neue, keine weggefallene.**
+
+Der Instanz-Fix aendert also nur, *wie oft* etwas laeuft, nicht *was* laeuft. Die Kernaussage aus
+(268) — 323 von 455 Stubs erscheinen in keinem Levelstart — steht unveraendert, und der volle
+Wiederholungslauf haette 18 Minuten gekostet, um das zu bestaetigen.
+
+> **Eine Empfehlung, die man selbst ausgesprochen hat, ist keine bessere Empfehlung.** „Die Zahlen
+> beruhen auf fehlerhaftem Verhalten, also neu messen" klang zwingend. Drei Archive haben gereicht,
+> um zu zeigen, dass der Fehler die Haeufigkeiten verschob und die Abdeckung nicht — die einzige
+> Groesse, auf die es ankam. Zwoelf Minuten Pruefung statt achtzehn Minuten Messung.
+
+### Was stattdessen ansteht
+
+`API[292]`/`API[297]` (Radarkarten) sind unveraendert der groesste Posten, dessen Erreichbarkeit
+**belegt** ist: 182 bzw. 181 Ausfuehrungen ueber 19 Archive.

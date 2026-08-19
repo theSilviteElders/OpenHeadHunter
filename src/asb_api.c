@@ -393,6 +393,11 @@ static int     g_ambience_zone_loaded = 0;
 static ActTree g_camera_collision_tree;
 static int     g_camera_collision_loaded = 0;
 
+/* API[220]'s "_dec" layer -- the second of the three.  What it is FOR is still
+ * open (see api_220), but loading it is independent of naming it. */
+static ActTree g_dec_collision_tree;
+static int     g_dec_collision_loaded = 0;
+
 /* substring_ok: 0 requires an exact (case-insensitive) basename match,
  * 1 accepts `want` appearing anywhere in the basename (fallback pass —
  * the DC's exact script-string naming convention isn't confirmed, e.g. a
@@ -7461,8 +7466,35 @@ static void api_220(asb_script_t *s)   /* [220] FUN_8c024ea4  load_collision_tre
      * not a result, and is deliberately not asserted here. Against it:
      * `DAT_8c148ce0` has 31 readers, more than `_col`'s 17, which is
      * a lot for a supplementary layer. Naming it needs a consumer
-     * traced, not another correlation. */
-    asb_pop_ref(s); asb_pop_ref(s);
+     * traced, not another correlation.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (259)).  Loading the layer does not
+     * depend on naming it: `act_resolve_and_load()` already backs API[218]
+     * and API[221], and the `_dec` files sit in the same `COLLISIONS/`
+     * folder.  The open question above stands unchanged -- this fills the
+     * tree, it does not claim to know what the tree means.
+     *
+     * The 14 empty-string call sites are handled explicitly rather than
+     * left to the resolver: they are a deliberate "load nothing", so
+     * reporting them as a miss would turn correct script behaviour into
+     * 14 spurious errors per run. */
+    const char *arg2 = asb_pop_str(s);
+    const char *arg1 = asb_pop_str(s);
+    if (g_dec_collision_loaded) {
+        act_free(&g_dec_collision_tree);
+        g_dec_collision_loaded = 0;
+    }
+    if ((!arg1 || !*arg1) && (!arg2 || !*arg2)) return;   /* the mode-6 riding levels */
+    if (act_resolve_and_load(arg1, arg2, "COLLISIONS", &g_dec_collision_tree)) {
+        g_dec_collision_loaded = 1;
+        fprintf(stderr, "[asb] load_collision_tree_dec: loaded '%s%s' (%d nodes, %d polys, %d points)\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "",
+                g_dec_collision_tree.node_count, g_dec_collision_tree.poly_count,
+                g_dec_collision_tree.point_count);
+    } else {
+        fprintf(stderr, "[asb] load_collision_tree_dec: '%s%s' not found under assets/<level>/COLLISIONS\n",
+                arg1 ? arg1 : "", arg2 ? arg2 : "");
+    }
 }
 
 static void api_221(asb_script_t *s)   /* [221] FUN_8c024f18  load_camera_collision -- was "load_collision_tree_secondary" */
@@ -10955,6 +10987,21 @@ static void api_356(asb_script_t *s)   /* [356] FUN_8c027444  set_stream_pending
     asb_pop_float(s);
 }
 
+/* Jack's weapon submeshes, hidden together by API[613] (equip toggle) and
+ * API[357] (entering a captured camera sequence).  One list, two callers: the
+ * DC hides them through the same FUN_8c101f9c in both paths, so letting the
+ * two drift apart here would be a bug waiting to happen. */
+static void asb_hide_weapon_surfaces(AOBModel *model)
+{
+    static const char *const k_weapon_surfaces[] = {
+        "Wp_Gun", "DesertEagle01", "MainWeapon", "Black_Guardian",
+        "Wp_Flame", "Flame", "Wp_Gun_Flame", "Wp_Spas", "Wp_Spas02",
+        "Wp_Spas_Flame", "Wp_Mp5", "Wp_Mp5_Flame",
+    };
+    for (size_t i = 0; i < sizeof(k_weapon_surfaces) / sizeof(k_weapon_surfaces[0]); i++)
+        aob_set_surface_visible_by_name(model, k_weapon_surfaces[i], 0);
+}
+
 static void api_357(asb_script_t *s)   /* [357] FUN_8c027462  enter_captured_camera_sequence */
 {
     /* DC: was a bare no-op stub popping nothing despite the real function
@@ -10976,10 +11023,29 @@ static void api_357(asb_script_t *s)   /* [357] FUN_8c027462  enter_captured_cam
      * "Third-person follow camera" row's camera-mode dispatcher writeup.
      * `param_1` itself (the one real argument) feeds into a position/
      * vector build via FUN_8c09acc8, not the mode selection. Ground-
-     * truthed via FUN_8c027462/FUN_8c01afb0/FUN_8c03550c. Not implemented
-     * on this port (no cutscene-capture camera system exists); pop the
-     * value to keep the stack balanced. */
-    asb_pop_int(s);
+     * truthed via FUN_8c027462/FUN_8c01afb0/FUN_8c03550c.
+     *
+     * PARTLY IMPLEMENTED 2026-08-19 (todo.md (259)).  "No cutscene-capture
+     * camera system exists" still holds for the camera half -- there is no
+     * camera-slot table and no `0x1000` mode-flag bit here.  Two of the
+     * four things this trigger does DO have a home:
+     *
+     *   - the mode/input-context switch to 0x11, a plain `game_mode_set`
+     *     since API[223]/[224] were wired;
+     *   - hiding Jack's weapon submeshes, which API[613] already does via
+     *     `aob_set_surface_visible_by_name`.
+     *
+     * The weapon-name list is now shared with API[613] instead of copied,
+     * because the DC hides them through the same FUN_8c101f9c in both
+     * paths -- two copies here would be a divergence waiting to happen.
+     * Not reproduced: the gadget deferral, the pathfinder start toward
+     * node 0, and the camera activation. */
+    int arg = asb_pop_int(s);
+    game_mode_set(0x11);
+    GameObject *player = asb_resolve_obj(g_asb_player_slot);
+    if (player && player->aob_model)
+        asb_hide_weapon_surfaces(player->aob_model);
+    fprintf(stderr, "[asb] enter_captured_camera_sequence: arg=%d, mode -> 17\n", arg);
 }
 
 static void api_358(asb_script_t *s)   /* [358] FUN_8c02abbc  pop_int_discard (confirmed) */
@@ -17122,13 +17188,7 @@ static void api_613(asb_script_t *s)   /* [613] FUN_8c02ad24  set_equipped_weapo
      * this port doesn't model yet — no equip-weapon API has been found/
      * implemented, so that half is a no-op here: every weapon submesh
      * stays hidden until an equip system exists to pick one back). */
-    static const char *k_weapon_surfaces[] = {
-        "Wp_Gun", "DesertEagle01", "MainWeapon", "Black_Guardian",
-        "Wp_Flame", "Flame", "Wp_Gun_Flame", "Wp_Spas", "Wp_Spas02",
-        "Wp_Spas_Flame", "Wp_Mp5", "Wp_Mp5_Flame",
-    };
-    for (size_t i = 0; i < sizeof(k_weapon_surfaces) / sizeof(k_weapon_surfaces[0]); i++)
-        aob_set_surface_visible_by_name(obj->aob_model, k_weapon_surfaces[i], 0);
+    asb_hide_weapon_surfaces(obj->aob_model);
 
     (void)hide_all; /* which weapon (if any) to re-show isn't modeled yet */
 }

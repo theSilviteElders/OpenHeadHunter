@@ -23450,3 +23450,120 @@ Arithmetik.
 > Werte" und „sechs Registerargumente" sahen aus, als muesse eine der beiden Angaben falsch sein.
 > Beide stimmten — die Luecke zwischen ihnen *war* die gesuchte Information: drei Floats reisen als
 > Vektor. Haette ich eine Seite als Messfehler abgetan, waere die Argumentform bis heute offen.
+
+## (261) Vier Baustellen auf einmal: `.AAD`, Levelwechsel, Bildschirm-Fade, Spieler-HP
+
+Vier Punkte aus der Empfehlung nach (260), der Reihe nach abgearbeitet. Ergebnis: **150 → 157**
+implementierte APIs, Balken 2 von 99,3 % auf **99,5 %** (47821/48067), und drei neue Module.
+
+### 1. `.AAD` — ein echter Lader (`API[82]`, 312 Aufrufstellen)
+
+`src/aad_loader.{c,h}` zerlegt die „Animation Sequence"-Manifeste. Das Format war seit (>=2026-08)
+in `docs/formats.md` spezifiziert, hatte aber nie einen Lader.
+
+**Alle 56 Korpusdateien zerlegen mit null Restbytes**, 1030 Clips insgesamt.
+
+`api_082` baut jetzt denselben Pfad wie die DC (`Object\<name2><name1>.aad`), löst ihn im gemounteten
+Archiv auf und lädt jeden benannten Clip über den `.aoa`-Lader, den `API[88]` schon benutzt. Live:
+`HEADHUNTER\OBJECT\JACK\JACK.AAD` — **81 Clips, 81 geladen**.
+
+**Zwei Korrekturen an der bestehenden Doku**, beide beim Nachmessen gefunden:
+
+- `docs/formats.md` nennt `STAT` einen **16-Byte-Satz**. Das ist das **Laufzeit**layout, das
+  `FUN_8c0204e8` abläuft (Flags + zwei Längen + zwei Heap-Zeiger). Auf der Platte sind die beiden
+  Kantenlisten **inline** und der Satz ist variabel lang — 10 Byte für `BIKE.AAD`s 1+1-Knoten. Wer
+  16 Byte fest annimmt, desynchronisiert den Strom sofort.
+- „nur 6 von 56 Dateien tragen einen `EVNT`-Block" — gemessen sind es **22** (bzw. 11 der 30
+  eindeutigen Dateinamen; der Korpus enthält viele Duplikate über Level hinweg). Die 6 dürfte aus
+  einem kleineren Korpusstand stammen, wie schon bei anderen Zählungen.
+
+**Und ein eigener Fehler, den der Lauf fast durchgehen liess.** Der erste Entwurf setzte
+`AAD_MAX_CLIPS = 64` — geraten. `JACK.AAD` hat **81**. Die Protokollzeile las sich als Erfolg:
+
+```
+-- 64 clip(s), 64 loaded
+```
+
+64 von 64 geladen, alles gut. Nur dass 17 Clips nie gezählt wurden. Die Grenzen sind jetzt am echten
+Korpus gemessen (max. 81 Clips, 4 STAT-Knoten, 3 EVNT-Listen, 81 Kanten, 4 Marker, 31 Zeichen
+Namenslänge) und die Messung steht als Kommentar im Header, damit die nächste Änderung sie
+nachmessen statt neu raten kann.
+
+> **Eine Erfolgsmeldung, deren Zahl genau auf der eigenen Obergrenze sitzt, ist keine Erfolgsmeldung.**
+> `64/64` sah perfekt aus. Jede Zahl, die zufällig gleich einem `#define` ist, gehört nachgerechnet.
+
+### 2. Levelwechsel — `API[229]` + `API[234]` (226 + 313 Aufrufstellen)
+
+Beide staged jetzt echten Zustand: `API[229]` das Ziel (live belegt, `'S14_AP_OUT' staged`),
+`API[234]` die Eintrittstransformation dazu.
+
+**Die anwendende Hälfte ist bewusst nicht hier.** Die DC wechselt das Level *nicht* im Skriptaufruf
+— sie legt das Ziel ab und hebt eine Flagge, und etwas ausserhalb des Skriptdurchlaufs handelt
+später darauf. Den Level mitten im Dispatch abzureissen würde den laufenden Skripten den Boden
+wegziehen. Genauso hier: `asb_take_pending_level()` (neuer Header `src/asb_level.h`) reicht Ziel und
+Startpose heraus, und der Aufrufer gehört in den Szenencode.
+
+Dass dieser Aufrufer noch fehlt, hat einen zweiten Grund, der offen genannt gehört: der Szenencode
+liegt in `game_main.c`, einer Datei mit fremdem WIP, die dieser Durchgang nicht anfasst. Die
+Skriptseite ist damit **vollständig**, die Anwenderseite eine klar umrissene offene Aufgabe — nicht
+eine halbfertige.
+
+### 3. Bildschirm-Fade — `API[4]`/`API[5]` (193 Aufrufstellen)
+
+`src/screen_fade.{c,h}`: Vollbild-Farbüberblendung, Alpha aus dem obersten Byte der gepackten Farbe
+(`0` bedeutet `0xff`, wie `FUN_8c070114`), Rampe über `duration - 3` Bilder, gezeichnet über
+`kmyAddOverlayHook` — also **nach** dem Textoverlay, weil eine Bildschirmblende verdeckt, was
+darunter liegt.
+
+Das Modul **taktet sich selbst** im Overlay-Hook (der einzige Bildtakt, den es ohne Eingriff in den
+Szenencode erreicht), genau wie `ui_text.c` seinen Untertitel-Track taktet. Kein Aufrufer muss daran
+denken.
+
+**Offen und so gekennzeichnet:** welcher der beiden hartkodierten Stile Ein- und welcher Ausblende
+ist. Die DC verzweigt darauf, aber es wurde kein Bildverbraucher des Übergangszustands verfolgt.
+Die hier gewählte Zuordnung folgt den Namen der beiden APIs und lässt sich an **einer** Stelle
+umdrehen, falls eine spätere Untersuchung sie widerlegt. Das steht im Header, nicht in einer Fussnote.
+
+**Korrektur an meiner eigenen Empfehlung aus (260):** dort stand „Bildschirm-Fade, 10 Stubs, 767
+Aufrufstellen". Das war ein Filterartefakt — mein Regex suchte das Wort *fade* im Kommentartext und
+fing damit `API[234]` (Levelwechsel) und `API[386]` (ein generischer Wert-Interpolator, dessen Ziel
+unbekannt ist) mit ein. Der echte Fade-Posten sind `API[4]` und `API[5]`: **193**, nicht 767.
+
+### 4. Spieler-HP — und die Korrektur, dass es den Punkt so nicht gab
+
+`src/player_hp.{c,h}` hält Ist- und Maximalwert als **festen Spielerkontext**, nicht als Feld am
+`GameObject` — weil die DC es genauso hält (`_DAT_8c2e1aac`/`_DAT_8c2e1ab0`, erreichbar als
+`obj+0x98`/`+0x9c`). `API[206]`s Explosionszweig wendet den in (260) hergeleiteten Schaden jetzt
+wirklich an, statt ihn nur zu melden; `API[443]` setzt die Beschriftung der Anzeige.
+
+Die Anzeige selbst ist **ausdrücklich ein Platzhalter**: `hud_ah` ist ein texturiertes
+Mehrplatz-Widget der DC-2D-Schicht, die dieser Port nicht hat. Gezeichnet wird ein schlichter Balken,
+und der Header sagt das, statt so zu tun, als sei das Original nachgebaut. Auch der Startwert 100
+ist ein Platzhalter — der echte wurde für diesen Durchgang nicht aus dem ROM gelesen.
+
+**Der Punkt „15 Stubs, 230 Aufrufstellen" aus (260) existierte nicht.** Derselbe Regex-Fehler wie
+beim Fade: `API[19]` ist `set_object_orientation_basis`, `API[350]` ein Zielmarker, `API[239]` ein
+Explosionsglühen — alle drei nur deshalb in der Liste, weil *damage* oder *health* irgendwo in ihrem
+Kommentartext steht. Einzig `API[443]` hat wirklich mit HP zu tun, und das setzt bloss ein Label.
+
+### Ein Stack-Bug, gefunden vom eigenen Sicherheitsnetz
+
+Beim Verdrahten von `API[443]` blieb der alte `asb_pop_ref(s)` stehen und mein `asb_pop_str(s)`
+poppte ein zweites Mal. Der Lauf meldete es sofort:
+
+```
+[asb] stack underflow in 'HEADHUNTER\SCRIPT\ANGELA_F1.ASB' (API[443]) @instr 46
+```
+
+Dieselbe Bugklasse, die diese Datei schon ein Dutzend Mal dokumentiert (`API[397]` und Verwandte) —
+diesmal von mir eingebaut, in derselben Sitzung, in der ich sie in fremdem Code korrigiert habe. Der
+Unterschied ist nur, dass die Underflow-Prüfung sie in Sekunden sichtbar macht.
+
+> **Ein Sicherheitsnetz zahlt sich in der Sitzung aus, in der man selbst hineinfällt.** Die Prüfung
+> kostet drei Zeilen im Interpreter und hat hier einen Fehler gefangen, der sonst als „Skript
+> verhält sich manchmal seltsam" geendet wäre.
+
+### Endstand
+
+Nach vier Punkten: **157 implementiert**, HAVE 295 Aufrufstellen, AMBIG 905, UNKNOWN von 3809 auf
+**3206** gefallen. Alle Läufe headless, ohne Absturz und ohne Stack-Fehler.

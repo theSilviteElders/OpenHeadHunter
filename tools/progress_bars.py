@@ -54,6 +54,10 @@ SUPPORTED_EXTS = {
     ".PPF",  # src/ppf_loader.c — enemy profiles; wired through api_172
              #   (create_enemy_profile), which now keeps a real (name, weapon)
              #   -keyed pool instead of returning -1. Added 2026-08-16.
+    ".AAD",  # src/aad_loader.c — "Animation Sequence" manifest (ASEQ/NUMA/
+             #   STAT/EVNT/END_); wired 2026-08-19 through api_082, which
+             #   resolves the manifest and loads every .aoa clip it names.
+             #   All 56 corpus files parse with zero leftover bytes.
     ".TXT",  # src/txt_loader.c — localized text. NOT one format: three
              #   grammars with three ROM readers (subtitle track 335 files,
              #   rich-text document 437, Leila hints 30). Wired 2026-08-19:
@@ -66,7 +70,7 @@ SUPPORTED_EXTS = {
 # bar whose definition of "covered" drifts behind the code measures nothing.
 #
 # Known-but-unsupported / unidentified formats (documented for context,
-# not counted): .SEQ .AAD .AMA .ACM .AVT
+# not counted): .SEQ .AMA .ACM .AVT
 # Corrected 2026-08-19: this line still listed .TXT, .PPF and .AVQ as
 # unsupported after all three had gained a wired-in loader (.AVQ 2026-08-16,
 # .PPF 2026-08-16, .TXT 2026-08-19) and been added to the set above. Same

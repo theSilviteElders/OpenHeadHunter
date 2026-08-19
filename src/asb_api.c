@@ -17,6 +17,10 @@
 #include "apt_loader.h"
 #include "ppf_loader.h"
 #include "txt_loader.h"
+#include "aad_loader.h"
+#include "asb_level.h"
+#include "screen_fade.h"
+#include "player_hp.h"
 #include "agd_loader.h"
 #include "cani_loader.h"
 #include "ui_text.h"
@@ -208,6 +212,10 @@ static void asb_ensure_ui_text(void)
     if (!cur) return;
 
     ui_text_init();
+    /* Registering the same hook twice is a no-op (kmyAddOverlayHook), so this
+     * is safe to call on every archive change alongside ui_text_init(). */
+    screen_fade_init();
+    player_hp_init();
 
     if (strcmp(cur, last_archive) == 0) return;
     snprintf(last_archive, sizeof(last_archive), "%s", cur);
@@ -2026,9 +2034,13 @@ static void api_004(asb_script_t *s)   /* [  4] FUN_8c022038  start_screen_fade_
      * direction/style (fade-in vs. fade-out, exact mapping not
      * individually confirmed). 91 real corpus call sites across 80
      * scripts. Ground-truthed via FUN_8c022038/FUN_8c070114. No
-     * screen-fade system exists on this port, so pop shape was already
-     * correct (label-only fix). */
-    asb_pop_int(s); asb_pop_ref(s);
+     * IMPLEMENTED 2026-08-19 (todo.md (261)).  "No screen-fade system
+     * exists on this port" is retracted -- `src/screen_fade.c` is that
+     * system.  Style `0` here against API[5]'s `1`, matching the DC's own
+     * two hardcoded literals. */
+    int duration = asb_pop_int(s);
+    int argb     = asb_pop_int(s);
+    screen_fade_start((uint32_t)argb, duration, 0);
 }
 
 static void api_005(asb_script_t *s)   /* [  5] FUN_8c022070  start_screen_fade (tentative) */
@@ -2051,7 +2063,16 @@ static void api_005(asb_script_t *s)   /* [  5] FUN_8c022070  start_screen_fade 
      * FUN_8c070114. No screen-fade system exists on this port, so pop
      * the 2 values to keep the stack balanced (previous stub already
      * did this correctly -- label-only fix). */
-    asb_pop_int(s); asb_pop_ref(s);
+    /* IMPLEMENTED 2026-08-19 (todo.md (261)).  `src/screen_fade.c` draws
+     * the overlay through kmyAddOverlayHook, so it lands after the text
+     * overlay -- a screen fade covers what is under it, subtitles
+     * included.  Style `1` is hardcoded by this wrapper, exactly as the
+     * DC hardcodes it; which style is fade-in and which fade-out is NOT
+     * established (see screen_fade.h) -- the mapping used here follows
+     * the two APIs' own names and can be flipped in one place. */
+    int duration = asb_pop_int(s);
+    int argb     = asb_pop_int(s);
+    screen_fade_start((uint32_t)argb, duration, 1);
 }
 
 static void api_006(asb_script_t *s)   /* [  6] FUN_8c02119c  set_cursor_pair_bank (tentative) */
@@ -3781,6 +3802,30 @@ static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540  trigger_animation_
     asb_pop_int(s);
 }
 
+/* Resolve `<dir><name>.aoa` in the current archive and parse it.  The .AAD
+ * sibling of preload_character_clip(): API[82]'s manifest names .aoa clips,
+ * where API[242]'s two fixed sets name .aia ones.  Returns 1 if it loaded. */
+static int preload_object_clip(const char *dir, const char *name)
+{
+    char want[256];
+    snprintf(want, sizeof(want), "%s%s.aoa", dir ? dir : "", name);
+    int wlen = (int)strlen(want);
+    const char *found = NULL;
+    int n = game_ahf_entry_count();
+    for (int i = 0; i < n; i++) {
+        const char *pth = game_ahf_entry_path(i);
+        if (!pth) continue;
+        int plen = (int)strlen(pth);
+        if (plen >= wlen && strcasecmp(pth + plen - wlen, want) == 0) { found = pth; break; }
+    }
+    if (!found) return 0;
+    AoaAnim anim;
+    memset(&anim, 0, sizeof(anim));
+    if (aoa_parse(found, &anim) != 0) return 0;
+    aoa_anim_free(&anim);
+    return 1;
+}
+
 static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animation_manifest */
 {
     /* DC: pops (slot_index, name2_ref, name1_ref, lod_level, object_type),
@@ -3796,8 +3841,79 @@ static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animat
      * call sites**. No manifest-driven per-object-type clip discovery
      * exists on this port (aoa_loader.c loads named clips directly by
      * path); pop shape was already correct. Ground-truthed via
-     * FUN_8c022574/FUN_8c0209a8. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s); asb_pop_int(s);
+     * FUN_8c022574/FUN_8c0209a8.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (261)).  `src/aad_loader.c` now
+     * parses the format, and this handler builds the same path the DC
+     * builds, resolves it in the mounted archive, and loads every clip
+     * the manifest names through the `.aoa` loader API[88] already uses.
+     *
+     * The argument order was verified at a real call site rather than
+     * taken from the comment above, which lists the five values in a
+     * different order than the code pops them.  ANGELA_F1.ASB pushes
+     * `3, "Jack\\", "Jack", 0, 0` -- so the two refs pop as name1 then
+     * name2, and `"Object\\" + name2 + name1 + ".aad"` gives
+     * `Object\Jack\Jack.aad`, which exists as OBJECT/JACK/JACK.AAD.  The
+     * pop shape itself was already right.
+     *
+     * Not reproduced: the LOD-variant selection (the DC picks a per-LOD
+     * manifest through the object-type descriptor's `+0x4c` array; this
+     * port has no object-type descriptor table), and the STAT blend graph
+     * -- it is parsed and kept, but nothing here walks it, because this
+     * port has no blend-graph transition system.  See API[515]. */
+    int   slot  = asb_pop_int(s);
+    int   lod   = asb_pop_int(s);
+    const char *name1 = asb_pop_str(s);
+    const char *name2 = asb_pop_str(s);
+    int   type  = asb_pop_int(s);
+    (void)slot; (void)lod;
+
+    if (!name1 || !name2) return;
+
+    char want[256];
+    snprintf(want, sizeof(want), "Object\\%s%s.aad", name2, name1);
+    /* The archive stores paths with backslashes, so a plain suffix match on
+     * the built name works -- same lookup API[88] does. */
+    int wlen = (int)strlen(want);
+    const char *found = NULL;
+    int n = game_ahf_entry_count();
+    for (int i = 0; i < n; i++) {
+        const char *pth = game_ahf_entry_path(i);
+        if (!pth) continue;
+        int plen = (int)strlen(pth);
+        if (plen >= wlen && strcasecmp(pth + plen - wlen, want) == 0) { found = pth; break; }
+    }
+    if (!found) {
+        fprintf(stderr, "[asb] load_object_animation_manifest: '%s' not in current AHF\n", want);
+        return;
+    }
+
+    if (!game_ahf_find_entry(found)) {
+        fprintf(stderr, "[asb] load_object_animation_manifest: cannot open '%s'\n", found);
+        return;
+    }
+    int len = game_ahf_entry_size();
+    const unsigned char *data = (const unsigned char *)game_ahf_entry_data();
+    AadManifest m;
+    /* aad_parse copies out everything it keeps, so the archive's own buffer
+     * may be reused by the .aoa loads below. */
+    int ok = (data && len > 0) && aad_parse(&m, data, (size_t)len);
+    if (!ok) {
+        fprintf(stderr, "[asb] load_object_animation_manifest: '%s' failed to parse\n", found);
+        return;
+    }
+
+    /* Load what the manifest names.  Like API[88] this port has nowhere to
+     * keep a per-object-type clip pool, so the parse result is released
+     * again -- the value is that a manifest naming a clip that is missing or
+     * unparseable says so here, at the moment the script asks for it. */
+    int loaded = 0;
+    for (int i = 0; i < m.clip_count; i++)
+        loaded += preload_object_clip(name2, m.clip_names[i]);
+
+    fprintf(stderr, "[asb] load_object_animation_manifest: type=%d '%s' -- %d clip(s), "
+            "%d loaded, %d STAT node(s), %d event list(s)\n",
+            type, found, m.clip_count, loaded, m.stat_count, m.event_count);
 }
 
 static void api_083(asb_script_t *s)   /* [ 83] FUN_8c0225cc  switch_outfit_variant */
@@ -7234,9 +7350,13 @@ static void api_206(asb_script_t *s)   /* [206] trigger_area_hazard_check(a, b, 
             float dx = hero->pos[0] - bx, dy = hero->pos[1] - by, dz = hero->pos[2] - bz;
             float d  = sqrtf(dx*dx + dy*dy + dz*dz);
             float dmg = asb_blast_damage(d, inner, outer, max_damage);
-            if (dmg > 30.0f)
-                fprintf(stderr, "[asb] blast: player at d=%.0f takes %.1f "
-                        "(no HP field to apply it to)\n", (double)d, (double)dmg);
+            /* The 30.0 floor is the DC's, and it lives in the caller there
+             * too (0x8c06fcbe), not inside the falloff arithmetic. */
+            if (dmg > 30.0f) {
+                float left = player_hp_damage(dmg);
+                fprintf(stderr, "[asb] blast: player at d=%.0f takes %.1f, %.1f/%.1f left\n",
+                        (double)d, (double)dmg, (double)left, (double)player_hp_max());
+            }
         }
     }
 
@@ -7904,6 +8024,41 @@ static void api_228(asb_script_t *s)   /* [228] FUN_8c0250ce  get_last_zone_tran
     asb_push_int(s, g_asb_zone_transition);
 }
 
+/* The pending level change: DC `_DAT_8c2476ac` (the destination-name buffer)
+ * plus its flag, and the entry transform API[234] stages alongside it.
+ *
+ * The DC deliberately does not switch levels inside the script call -- it
+ * stages the destination and raises a flag, and something outside the script
+ * pass acts on it later (FUN_8c04d58c is one of the places that reads the
+ * buffer back).  Tearing the level down mid-dispatch would pull the running
+ * scripts out from under themselves.
+ *
+ * This port stages identically.  The applying half is deliberately NOT here:
+ * the level teardown/rebuild lives in game_main.c's scene code, so that is
+ * where asb_take_pending_level() belongs -- see asb_level.h. */
+static char  g_pending_level[64] = {0};
+static int   g_pending_level_set = 0;
+static float g_next_spawn_pos[3] = {0, 0, 0};
+static float g_next_spawn_yaw    = 0.0f;
+static int   g_next_spawn_camera = -1;
+static int   g_next_spawn_set    = 0;
+
+int asb_take_pending_level(char *name_out, size_t name_cap,
+                           float pos[3], float *yaw, int *camera_slot)
+{
+    if (!g_pending_level_set) return 0;
+    if (name_out && name_cap) snprintf(name_out, name_cap, "%s", g_pending_level);
+    int have_spawn = g_next_spawn_set;
+    if (have_spawn) {
+        if (pos) { pos[0] = g_next_spawn_pos[0]; pos[1] = g_next_spawn_pos[1]; pos[2] = g_next_spawn_pos[2]; }
+        if (yaw) *yaw = g_next_spawn_yaw;
+        if (camera_slot) *camera_slot = g_next_spawn_camera;
+    }
+    g_pending_level_set = 0;
+    g_next_spawn_set    = 0;
+    return have_spawn ? 2 : 1;
+}
+
 static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  request_level_change(name) -- sets the pending destination; "menu name" was too narrow */
 {
     /* NOT an object reference op -- ground-truthed via FUN_8c025f66, which
@@ -7945,8 +8100,15 @@ static void api_229(asb_script_t *s)   /* [229] FUN_8c025f66  request_level_chan
      *
      * Label kept descriptive of what the call does rather than renamed
      * outright: it sets the pending destination and raises the flag;
-     * API[232] is the request-and-apply variant. */
-    asb_pop_ref(s);
+     * API[232] is the request-and-apply variant.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (261)) -- the staging half, which is
+     * all this API does on the DC either. */
+    const char *name = asb_pop_str(s);
+    if (!name || !*name) return;
+    snprintf(g_pending_level, sizeof(g_pending_level), "%s", name);
+    g_pending_level_set = 1;
+    fprintf(stderr, "[asb] request_level_change: '%s' staged\n", g_pending_level);
 }
 
 static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94  transition_to_menu */
@@ -8058,9 +8220,24 @@ static void api_234(asb_script_t *s)   /* [234] FUN_8c026048  set_next_level_spa
      * The port has no level-to-level transition, so the staged values have
      * nowhere to be applied yet; pop the (already correct) shape. What this
      * finding is really worth is the corpus table it makes readable -- 82
-     * destination levels with real entry transforms, see todo.md (169). */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s);
+     * destination levels with real entry transforms, see todo.md (169).
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (261)).  "The staged values have
+     * nowhere to be applied yet" is now half wrong: there is still no
+     * transition, but the values do have somewhere to live.  API[229]
+     * stages the destination, this stages the entry transform that goes
+     * with it, and asb_take_pending_level() hands both over together. */
+    float yaw = asb_pop_float(s);
+    float z   = asb_pop_float(s);
+    float y   = asb_pop_float(s);
+    float x   = asb_pop_float(s);
+    int   cam = asb_pop_int(s);
+    g_next_spawn_pos[0] = x;
+    g_next_spawn_pos[1] = y;
+    g_next_spawn_pos[2] = z;
+    g_next_spawn_yaw    = yaw;
+    g_next_spawn_camera = cam;
+    g_next_spawn_set    = 1;
 }
 
 static void api_235(asb_script_t *s)   /* [235] focus_mainmenu_item_by_name(name_ref) — FUN_8c0260b4 -> FUN_8c04f82c */
@@ -12990,7 +13167,7 @@ static void api_443(asb_script_t *s)   /* [443] FUN_8c028600  set_hp_gauge_label
      * per-gauge text-label concept, so pop the ref to keep the stack
      * balanced (previous stub already did this correctly -- label-
      * only fix). */
-    asb_pop_ref(s);
+    
     /* **Corrected 2026-07-31 (todo.md entry 23)**: the guess above that
      * this shows a *boss* name ("Ramirez", "Adam") is wrong. Resolving
      * the argument at every call site (`tools/api_string_args.py`):
@@ -12998,6 +13175,12 @@ static void api_443(asb_script_t *s)   /* [443] FUN_8c028600  set_hp_gauge_label
      * own name, set once per level (44 sites / 44 scripts, 1:1). So the
      * HP gauge is labelled with the player character, not an opponent.
      * Nothing else about the writeup changes. */
+    /* IMPLEMENTED 2026-08-19 (todo.md (261)).  `src/player_hp.c` now holds
+     * the player's health, so the gauge this labels has something to
+     * label.  The corpus check quoted above still stands: all 44 sites
+     * pass "Jack Wade". */
+    const char *label = asb_pop_str(s);
+    player_hp_set_label(label);
 }
 
 static void api_444(asb_script_t *s)   /* [444] FUN_8c02861e  init_quickselect_menu -- was mislabeled "dialog_op" */

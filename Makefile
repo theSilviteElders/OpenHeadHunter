@@ -44,6 +44,9 @@ SRC_OBJS = \
     src/apt_loader.o \
     src/ppf_loader.o \
     src/txt_loader.o \
+    src/aad_loader.o \
+    src/screen_fade.o \
+    src/player_hp.o \
     src/agd_loader.o \
     src/positional_audio.o \
     src/asb_vm.o \

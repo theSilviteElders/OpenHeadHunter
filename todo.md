@@ -23676,3 +23676,73 @@ Mit repariertem Werkzeug gemessen, damit der Fix nicht als Fortschritt zaehlt:
 **772 Aufrufstellen** an einem Paar — mehr als die gesamte HAVE-Runde in (258) und die AMBIG-Runde
 in (259) zusammen an Einzelposten hergaben. Laeufe headless, ohne Absturz, ohne Stack-Fehler, und
 ein Nicht-Verkehrslevel als Kontrolle mitgeprueft.
+
+## (263) `API[330]`/`API[331]`: die Ziel-Registry — und der Befund, dass 44 % des Skriptkorpus hier nie laeuft
+
+Dasselbe Muster wie `API[104]`/`[105]` in (262): ein Erzeuger und ein Umschalter, die aneinander
+haengen und beide Stubs waren. 193 + 347 = **540 Aufrufstellen**.
+
+### Was gebaut wurde
+
+`g_target_records[]` in `asb_api.c`. Die Feldbelegung war bereits vollstaendig aufgeschluesselt,
+inklusive Registerzuordnung — `+0x00` class (1/2/4), `+0x04` enabled, `+0x08` audience
+(1 = Spieler, 2 = KI), `+0x10` Besitzer, `+0x14` range (0..60), `+0x18` weight (0.1/0.3/0.5/1).
+
+`API[331]` ist woertlich `*(int*)(*(int*)(object+0x1ec) + 4) = value`, also haengt der Satz **am
+Objekt** und es gibt hoechstens einen pro Objekt. Ein zweites Anlegen ueberschreibt darum, statt
+anzuhaengen.
+
+**Bewusste Abweichung, aufgeschrieben statt versteckt:** die DC haelt den Zeiger im Objektsatz
+(`obj+0x1ec`), also O(1). Ein Feld in `GameObject` haette bedeutet, einen Header zu aendern, den
+dieser Durchgang nicht besitzt — deshalb steht der Besitzer *im* Satz und die Suche ist linear. Bei
+~193 Saetzen und Skript-Taktrate kostet das nichts Messbares.
+
+`API[331]` meldet jetzt einen Umschaltversuch auf ein Objekt ohne Satz, statt ihn stillschweigend
+zu verwerfen. Die DC dereferenziert `obj+0x1ec` ungeprueft und wuerde dort abstuerzen; ein Skript,
+das die beiden in falscher Reihenfolge ruft, wird hier sichtbar.
+
+### Kein Live-Beleg — und das ist der eigentliche Befund
+
+Anders als bei (262) liess sich das **nicht im Lauf zeigen**. Der Grund ist strukturell:
+
+- Die 34 Skripte, die `API[330]` rufen, sind fast alle **`DSO_*`-Objektskripte** (Granate 68x,
+  Mine 68x, Fass, Computerbildschirm, Faxdrucker …). Die laufen erst, wenn ein Objekt sie per
+  `link_script` verbindet — und der Port spawnt zwar die Objekte (BANK: 51 von 51 DYNO-Saetze),
+  verlinkt aber ihre Skripte nicht. Der `flags & 2`-Auto-Link steht seit 2026-07-31 als offener
+  Punkt in `docs/formats.md`.
+- Die einzigen **zwei Levelskripte**, die `API[330]` direkt rufen, sind `SXX_LAB_BOSSROOM` und
+  `SXX_SHIP_DECK_BOSS` — beide liegen auf **cd2**, also ausserhalb des Umfangs.
+
+Der Umfang dieses Lochs wurde gemessen, nicht geschaetzt:
+
+| | Dateien | CALL_API-Stellen |
+|---|---:|---:|
+| Levelskripte (Name == Archiv) | 106 | 18802 |
+| uebrige Skripte | 350 | **14716** |
+
+**43,9 % aller Aufrufstellen im Korpus liegen in Skripten, die dieser Port derzeit nie laedt.**
+
+Das ist eine viel groessere Sache als diese zwei APIs. Es heisst: bei jeder kuenftigen
+Implementierung, deren Aufrufer ein `DSO_*`-Skript ist, ist ein Live-Nachweis prinzipiell
+unmoeglich, solange der Auto-Link fehlt — und es heisst, dass die Rangliste nach Korpusnutzung
+**zwei sehr verschiedene Sorten** von Aufrufstellen in einen Topf wirft: solche, die heute laufen
+koennten, und solche, die es nicht koennen.
+
+> **„Wie oft wird das aufgerufen?" ist die falsche Frage, solange nicht feststeht, ob der Aufrufer
+> ueberhaupt laeuft.** Alle bisherigen Rangfolgen dieser Sitzung — HAVE, AMBIG, die Top-Listen —
+> haben nach Korpushaeufigkeit sortiert und diese Unterscheidung nicht gemacht. Für die Frage
+> „was bringt heute sichtbaren Fortschritt?" ist sie entscheidend.
+
+Was hier belegt ist: der Bau ist korrekt und regressionsfrei (drei Level headless, null Abstuerze,
+null Stack-Fehler), und die Registry ist das, was jede kuenftige Wahrnehmungs- oder Lock-on-Arbeit
+liest. Was **nicht** belegt ist: dass sie sich im Spiel fuellt. Das steht so auch im Kommentar.
+
+### Bilanz
+
+162 → **164** implementiert; NONE-Aufrufstellen 8906 → **8559**, UNKNOWN 3147 → **2954**.
+
+### Empfehlung, die sich aus dem Befund ergibt
+
+Der `flags & 2`-Auto-Link ist ab jetzt der Hebel mit dem groessten Zweitnutzen im ganzen Projekt:
+er ist **eine** Aenderung und macht **44 %** des Skriptkorpus ueberhaupt erst ausfuehrbar —
+einschliesslich der 540 Aufrufstellen, die dieser Eintrag gerade implementiert hat.

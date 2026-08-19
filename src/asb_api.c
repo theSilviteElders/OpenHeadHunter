@@ -10786,19 +10786,128 @@ static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0  place_object_in_gr
  * registry here would be storage nothing consumes. Both handlers keep the
  * DC's exact stack shape.
  * ------------------------------------------------------------------------- */
+/* The target/lock-on registry -- API[330] creates a record, API[331] toggles
+ * one, and the enemy-perception code scores against them.
+ *
+ * DC shape: each record is reached through the OWNING OBJECT, at `obj+0x1ec`;
+ * API[331] is literally `*(int*)(*(int*)(object+0x1ec) + 4) = value`. So an
+ * object has at most one record, and the field offsets are known exactly:
+ *
+ *     +0x00  class     (1 / 2 / 4)
+ *     +0x04  enabled   (1 at creation; API[331] flips it)
+ *     +0x08  audience  (1 = player, 2 = AI)
+ *     +0x10  owning object
+ *     +0x14  range     (0 .. 60)
+ *     +0x18  weight    (0.1 / 0.3 / 0.5 / 1)
+ *
+ * DELIBERATE DEVIATION: the DC keeps the pointer inside the object record, so
+ * its lookup is O(1). Adding a field to `GameObject` for that would mean
+ * editing a header this pass does not own, so the owner is stored IN the
+ * record and looked up linearly instead. With ~193 records per level and only
+ * script-rate access this costs nothing measurable, and it keeps the registry
+ * self-contained -- but it is a divergence, so it is written down rather than
+ * left for someone to discover.
+ *
+ * Nothing consumes these records yet: the DC's consumer is the perception
+ * scorer (FUN_8c05cf60 tests `enabled` first and scores 0 on it), which this
+ * port does not have. The registry is still worth filling -- it is what any
+ * future lock-on or enemy-perception work reads, and API[331]'s 347 call
+ * sites are currently flipping a bit that does not exist. */
+#define ASB_TARGET_RECORDS_MAX 256
+
+typedef struct {
+    int   owner;      /* objman slot; DC: the object holding the +0x1ec pointer */
+    int   cls;        /* +0x00 */
+    int   enabled;    /* +0x04 */
+    int   audience;   /* +0x08 */
+    float range;      /* +0x14 */
+    float weight;     /* +0x18 */
+    int   used;
+} AsbTargetRecord;
+
+static AsbTargetRecord g_target_records[ASB_TARGET_RECORDS_MAX];
+static int             g_target_record_count = 0;
+
+static AsbTargetRecord *asb_target_find(int owner)
+{
+    for (int i = 0; i < g_target_record_count; i++)
+        if (g_target_records[i].used && g_target_records[i].owner == owner)
+            return &g_target_records[i];
+    return NULL;
+}
+
+/* Same lifetime rule as the named-resource and vehicle tables: per level
+ * script reload, never per archive. */
+void asb_target_records_reset(void)
+{
+    memset(g_target_records, 0, sizeof(g_target_records));
+    g_target_record_count = 0;
+}
+
+/* Is this object currently targetable? -1 when it has no record at all, which
+ * a scorer must treat differently from "has a record but disabled". */
+int asb_target_enabled(int owner)
+{
+    const AsbTargetRecord *r = asb_target_find(owner);
+    return r ? r->enabled : -1;
+}
+
+/* The record's scoring inputs, for a future perception pass. Returns 0 when
+ * the object has no record. */
+int asb_target_params(int owner, int *cls, int *audience, float *range, float *weight)
+{
+    const AsbTargetRecord *r = asb_target_find(owner);
+    if (!r) return 0;
+    if (cls)      *cls      = r->cls;
+    if (audience) *audience = r->audience;
+    if (range)    *range    = r->range;
+    if (weight)   *weight   = r->weight;
+    return 1;
+}
+
 static void api_330(asb_script_t *s)   /* [330] FUN_8c029654  create_target_record */
 {
     /* Push order (LIFO, so reverse of the pops below), verified against
      * DSO_MINE.ASB and 122 other scripts:
      *   class, enabled, audience, range, weight, object
      * 123 corpus call sites across 122 different scripts. Ground-truthed
-     * via FUN_8c029654 + FUN_8c0e6084 (disassembled, see above). */
-    asb_pop_int(s);      /* r7  -> +0x10  owning object                  */
-    asb_pop_float(s);    /* fr5 -> +0x18  weight    (0.1 / 0.3 / 0.5 / 1)*/
-    asb_pop_float(s);    /* fr4 -> +0x14  range     (0 .. 60)            */
-    asb_pop_int(s);      /* r6  -> +0x08  audience  (1 = player, 2 = AI) */
-    asb_pop_int(s);      /* r5  -> +0x04  enabled   (always 1 here)      */
-    asb_pop_int(s);      /* r4  -> +0x00  class     (1 / 2 / 4)          */
+     * via FUN_8c029654 + FUN_8c0e6084 (disassembled, see above).
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (263)) -- see g_target_records above
+     * for the layout and for the one deliberate deviation. */
+    int   owner    = asb_pop_int(s);    /* r7  -> +0x10  owning object    */
+    float weight   = asb_pop_float(s);  /* fr5 -> +0x18                   */
+    float range    = asb_pop_float(s);  /* fr4 -> +0x14                   */
+    int   audience = asb_pop_int(s);    /* r6  -> +0x08  1=player, 2=AI   */
+    int   enabled  = asb_pop_int(s);    /* r5  -> +0x04  always 1 here    */
+    int   cls      = asb_pop_int(s);    /* r4  -> +0x00  class 1 / 2 / 4  */
+
+    /* One record per object, because the DC reaches it through a single
+     * pointer at obj+0x1ec -- a second create for the same object
+     * overwrites rather than appends. */
+    AsbTargetRecord *r = asb_target_find(owner);
+    if (!r) {
+        if (g_target_record_count >= ASB_TARGET_RECORDS_MAX) {
+            fprintf(stderr, "[asb] create_target_record: registry full, object %d dropped\n", owner);
+            return;
+        }
+        r = &g_target_records[g_target_record_count++];
+        r->used  = 1;
+        r->owner = owner;
+    }
+    r->cls      = cls;
+    r->enabled  = enabled;
+    r->audience = audience;
+    r->range    = range;
+    r->weight   = weight;
+
+    /* First few only: the corpus creates ~193 of these per level, and one
+     * line each would drown the log. */
+    if (g_target_record_count <= 4)
+        fprintf(stderr, "[asb] target_record[%d] obj=%d class=%d audience=%d "
+                "range=%.1f weight=%.2f\n",
+                g_target_record_count - 1, owner, cls, audience,
+                (double)range, (double)weight);
 }
 
 static void api_331(asb_script_t *s)   /* [331] FUN_8c0296c8  set_target_enabled */
@@ -10811,9 +10920,23 @@ static void api_331(asb_script_t *s)   /* [331] FUN_8c0296c8  set_target_enabled
      * boolean, nothing else. That, not the label, is why this is a
      * visibility toggle — roughly two toggles per created record, which
      * is what "make this thing targetable / stop being targetable"
-     * looks like. Ground-truthed via FUN_8c0296c8. */
-    asb_pop_int(s);      /* enabled (0/1) — pushed last                  */
-    asb_pop_int(s);      /* object                                       */
+     * looks like. Ground-truthed via FUN_8c0296c8.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (263)).  The DC dereferences
+     * `obj+0x1ec` without checking it, so a toggle on an object that never
+     * got a record would fault there; here it is reported instead, which
+     * also makes a script calling these two out of order visible. */
+    int enabled = asb_pop_int(s);   /* pushed last */
+    int owner   = asb_pop_int(s);
+
+    AsbTargetRecord *r = asb_target_find(owner);
+    if (!r) {
+        static int warned = 0;
+        if (++warned <= 3)
+            fprintf(stderr, "[asb] set_target_enabled: object %d has no target record\n", owner);
+        return;
+    }
+    r->enabled = enabled;
 }
 
 static void api_332(asb_script_t *s)   /* [332] FUN_8c029f78  get_current_language */

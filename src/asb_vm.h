@@ -105,7 +105,11 @@ int           asb_get_game_state(void);
 
 /* Script manager reference — set by game_main.c so api_162 can dispatch events */
 void          asb_set_manager(asb_manager_t *m);
-asb_manager_t *asb_get_manager(void);  /* for the debug overlay's script list */
+asb_manager_t *asb_get_manager(void);
+
+/* Print the CALL_API census collected when ASB_CENSUS=1 is set. No-op
+ * otherwise. See asb_vm.c for what it measures and why. */
+void asb_census_report(void);  /* for the debug overlay's script list */
 
 /* Player object slot (set by level init, returned by API[14]) */
 void          asb_set_player_slot(int slot);

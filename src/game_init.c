@@ -1,4 +1,5 @@
 #include "game.h"
+#include "asb_vm.h"
 #include "kamui2.h"
 #include "config.h"
 #include "paths.h"
@@ -152,6 +153,10 @@ void game_init(void)
 
 void game_shutdown(void)
 {
+    /* Dump the CALL_API census before anything is torn down. No-op unless
+     * ASB_CENSUS=1 -- see asb_vm.c. */
+    asb_census_report();
+
     // Persist window size and current archive index before exit
     kmyGetDisplayRegionSize(&g_config.window_width, &g_config.window_height);
     g_config.ahf_index = game_get_current_ahf();

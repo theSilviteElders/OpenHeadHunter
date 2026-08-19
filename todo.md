@@ -23959,3 +23959,75 @@ Zwei Level headless, null Abstuerze, null Stack-Fehler.
 > ein Ereignis raten koennen; stattdessen stand im Kommentar, was fehlt. Der Beleg lag dann vier
 > Instruktionen neben einer bereits gelesenen Stelle — teuer war nicht das Finden, sondern das
 > vorherige Nicht-Weiterlesen.
+
+## (267) Die Beobachtung: was WIRKLICH laeuft — und warum die Korpus-Rangliste in die Irre fuehrt
+
+Seit (265)/(266) laufen die Prop-Skripte zum ersten Mal. Damit war zum ersten Mal messbar, was
+dieser Port tatsaechlich ausfuehrt — statt zu schaetzen, was er ausfuehren *koennte*.
+
+**Neues Werkzeug**: `ASB_CENSUS=1` zaehlt jeden ausgefuehrten `CALL_API`, getrennt nach Level- und
+Prop-Skript, und gibt beim Beenden einen Bericht aus. Standardmaessig aus, kein Verhaltenseinfluss.
+Ein Signalfang gehoert dazu, weil ein Headless-Lauf per `timeout` endet und `game_shutdown()` sonst
+nie liefe.
+
+### Was die Prop-Skripte tun
+
+`S41_46_BANK`, ein Lauf: **6117 Aufrufe aus Prop-Skripten** gegen 8413 aus Levelskripten — 40
+verschiedene APIs, die vor (265) **nie** liefen. `S37_39_MALL_MF`: 129 gegen 136, 21 APIs.
+
+Die haeufigsten Prop-Aufrufe sind `API[21]`/`API[22]` (hide/show_object, je ~2386) und `API[3]`
+(1184) — allesamt **bereits implementiert**.
+
+**Von den 40 real erreichten Prop-APIs sind nur 13 noch Stubs**, zusammen rund 59 Aufrufe:
+
+```
+  409  12  stop_named_subobject        89  9  set_item_visibility_state
+  408  12  start_named_subobject       19  9  set_object_orientation_basis
+  527   5  get_handle_field_0x4        46  4  start_animated_texture
+```
+
+Das ist die eigentliche Ueberraschung: die Prop-Skripte laufen ueberwiegend gegen **fertige**
+Handler. Der Wert der ASLF-Arbeit lag darin, dass sie ueberhaupt laufen — nicht darin, einen Berg
+neuer Implementierungsarbeit freizulegen.
+
+### Die Rangliste, gegen die Wirklichkeit gehalten
+
+Die 14 groessten Stubs nach Korpushaeufigkeit, daneben wie oft sie in den Messlaeufen wirklich
+ausgefuehrt wurden:
+
+| API | Korpus | real | |
+|---|---:|---:|---|
+| 11 | 657 | **0** | `int_to_float` — und ohnehin laengst fertig, nur falsch gezaehlt |
+| 24 | 432 | 48 | |
+| 292 | 348 | 17 | |
+| 122 | 340 | **0** | |
+| 297 | 324 | 17 | |
+| 379 | 310 | **0** | |
+| 197 | 301 | **0** | |
+| 176 | 301 | 40 | |
+| 173 | 236 | 34 | |
+| 514 | 231 | **0** | |
+
+**Fuenf der vierzehn groessten Posten wurden kein einziges Mal ausgefuehrt.** Ueber alle Stubs:
+**381 von 455 erschienen in keinem Lauf.**
+
+### Der Vorbehalt, ohne den die Zahl falsch waere
+
+„Real 0" heisst **„in diesen Laeufen nicht"**, nicht „prinzipiell nie". Gemessen wurden fuenf
+Archive mit je rund 30 Sekunden ab Levelstart, ohne Spielfortschritt, ohne Kampf, ohne
+Menuebedienung, ohne die cd2-Level. `API[197]`/`alert_nearest_enemy_in_range` etwa laeuft
+vermutlich erst, wenn jemand entdeckt wird — was in einem Standbild-Levelstart nie passiert.
+
+Die Messung taugt also, um **Erreichtes zu belegen** — nicht, um Nichterreichtes auszuschliessen.
+Genau in dieser Asymmetrie liegt ihr Wert: was hier zaehlt, laeuft nachweislich.
+
+### Was das fuer die Auswahl heisst
+
+`API[292]`/`API[297]` — die Radarkarten, zuletzt als groesster umrissener Posten empfohlen — laufen
+**belegt** (17 Aufrufe je Lauf). Die Empfehlung haelt der Beobachtung stand, was bei fuenf der
+anderen Top-Posten nicht der Fall ist.
+
+> **Korpushaeufigkeit ist eine Aussage ueber die Skripte, nicht ueber den Port.** Diese Sitzung hat
+> vier Auswahlrunden auf sie gestuetzt. Sie war nicht nutzlos — aber sie kann nicht zwischen „wird
+> oft aufgerufen" und „wird je aufgerufen" unterscheiden, und der Unterschied betrifft 84 % der
+> verbleibenden Stubs.

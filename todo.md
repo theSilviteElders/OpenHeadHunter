@@ -24423,3 +24423,47 @@ Tabelle suchen (`tools/find_writers.py`, alle drei Gestalten).
 
 > **Eine Sackgasse gehoert genauso aufgeschrieben wie ein Fund.** Der naechste Anlauf soll nicht
 > dieselben zwanzig Minuten aufwenden, um wieder bei `r4 = @(0x130,r15)` zu landen.
+
+## (275) Zwei Kandidaten geprueft, beide verworfen — mit Messung statt Gefuehl
+
+Nach (274) standen noch zwei Vorschlaege im Raum. Beide sind geprueft und fallen; festgehalten,
+damit sie nicht ein drittes Mal aufkommen.
+
+### Die Template/Instanz-Trennung ist nicht dringend
+
+(265) hatte notiert, dass dieser Port keine geteilten Bytecode-Templates fuehrt: jede Skriptinstanz
+ist eine volle Ladung, wo die DC 32 Templates unter bis zu 128 Instanzen teilt. Mehr Speicher, gleiche
+Semantik — aber der 128er-Deckel ist derselbe, also war die Frage, ob er in Reichweite kommt.
+
+Gemessen, mit einem Hochstandszaehler im Lader:
+
+```
+S22_GS  16/128     BANK  32/128     MALL_MF  16/128
+```
+
+Der Pool erreicht **ein Viertel** seiner Kapazitaet, im Level mit den meisten Props. Die Trennung
+wuerde Speicher sparen und sonst nichts aendern — kein Grund, sie jetzt zu bauen. Der Zaehler bleibt
+drin, damit ein kuenftiges Level, das den Deckel doch erreicht, es sagt statt still zu teilen.
+
+### `API[408]`/`[409]` steuern Partikel, und die gibt es hier nicht
+
+Die beiden meistausgefuehrten erreichten Stubs (je 12 Aufrufe pro Lauf) starten und stoppen ein
+benanntes Sub-Objekt. Der Kommentar hatte bereits ground-truthed, dass **alle 57 Namen im Korpus
+Partikel-Emitter sind** — `PS_Smoke`, `PS_Sparks`, `DSO_Barrel_Fire_01`.
+
+Neu geprueft: die Namen stehen wirklich in den Modellen. `SMOKEBURST.AOB` fuehrt `PS_Sparks`,
+`PS_Smokeburst`, `PS_Hitflare`; `FX_FUELPUMP1.AOB` fuehrt `PS_Pumpfire`, `PS_PumpRock`,
+`PS_Pumpsmoke_01/02`, `PS_PumpSparks`. Die Zuordnung Skriptname → Modellblock ist also da.
+
+Was fehlt, ist das Partikelsystem selbst. Der DC setzt beim Start ein Laufflag und mehrere Zaehler
+(`+0x14`, `+0x18`, `+0x54`..`+0x60`) — eine Simulation, keine Sichtbarkeit. Sie auf ein
+Ein-/Ausblenden abzubilden waere genau die Sorte plausibler Erfindung, die diese Datei fuenfmal
+zuruecknehmen musste. **Nicht implementiert.**
+
+Der Befund bleibt trotzdem nuetzlich: wenn ein Partikelsystem kommt, ist die Namensaufloesung
+bereits geklaert.
+
+> **„Geprueft und verworfen" ist ein Ergebnis.** Beide Kandidaten sahen aus wie der naechste
+> Schritt; einer scheiterte an einer Zahl, die niemand gemessen hatte, der andere daran, dass die
+> plausible Abkuerzung eine Erfindung gewesen waere. Aufgeschrieben kosten sie beim naechsten Mal
+> nichts mehr.

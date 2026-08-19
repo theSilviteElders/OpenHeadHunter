@@ -113,9 +113,34 @@ static int name_is_prop_script(const char *n)
            (strncasecmp(b, "DECOY",    5) == 0);
 }
 
+/* Per-script call totals. A flat table is enough: a level has well under 64
+ * scripts loaded, and this only exists while ASB_CENSUS=1. */
+#define ASB_CENSUS_SCRIPTS 256
+static char s_census_sname[ASB_CENSUS_SCRIPTS][64];
+static long s_census_scount[ASB_CENSUS_SCRIPTS];
+static int  s_census_snum = 0;
+
+static void census_note_script(const char *n)
+{
+    if (!n) n = "(unnamed)";
+    const char *b = strrchr(n, '\\');
+    b = b ? b + 1 : n;
+    for (int i = 0; i < s_census_snum; i++)
+        if (strcmp(s_census_sname[i], b) == 0) { s_census_scount[i]++; return; }
+    if (s_census_snum >= ASB_CENSUS_SCRIPTS) return;
+    snprintf(s_census_sname[s_census_snum], sizeof(s_census_sname[0]), "%s", b);
+    s_census_scount[s_census_snum] = 1;
+    s_census_snum++;
+}
+
 void asb_census_report(void)
 {
     if (!census_enabled()) return;
+    /* Both the signal handler and game_shutdown() call this, and a normal exit
+     * runs neither exclusively -- print once. */
+    static int done = 0;
+    if (done) return;
+    done = 1;
     long tl = 0, tp = 0;
     int  nl = 0, np = 0;
     for (int i = 0; i < ASB_CENSUS_N; i++) {
@@ -125,6 +150,10 @@ void asb_census_report(void)
     }
     fprintf(stderr, "\n[census] executed CALL_API: %ld from level scripts (%d distinct), "
             "%ld from prop scripts (%d distinct)\n", tl, nl, tp, np);
+    for (int i = 0; i < s_census_snum; i++)
+        if (s_census_scount[i] > 0)
+            fprintf(stderr, "[census] script %-32s %ld\n",
+                    s_census_sname[i], s_census_scount[i]);
     for (int i = 0; i < ASB_CENSUS_N; i++)
         if (s_census_level[i] || s_census_prop[i])
             fprintf(stderr, "[census] API[%d] level=%ld prop=%ld\n",
@@ -516,6 +545,9 @@ void asb_script_execute(asb_script_t *s)
             if (census_enabled() && arg < ASB_CENSUS_N) {
                 if (name_is_prop_script(s->name)) s_census_prop[arg]++;
                 else                              s_census_level[arg]++;
+                /* Per-script totals, so a runaway can be attributed to the
+                 * script that runs it rather than to a whole category. */
+                census_note_script(s->name);
             }
             if (arg < 619 && g_asb_api_table[arg]) {
                 s_asb_current_api_index = (int32_t)arg;

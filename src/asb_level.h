@@ -40,4 +40,11 @@ int asb_take_pending_level(char *name_out, size_t name_cap,
  * `AOBModel.script_names` and todo.md (264). */
 int asb_load_script_by_name(const char *name);
 
+/* Like the above, but always creates a NEW instance rather than reusing one
+ * already in the pool. A prop needs its own instance: its script keeps the
+ * object handle and its own state in script variables, so several props
+ * sharing one instance corrupt each other. See asb_api.c for the measurement
+ * that made this necessary. */
+int asb_load_script_instance(const char *name);
+
 #endif /* HH_ASB_LEVEL_H */

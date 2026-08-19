@@ -633,7 +633,7 @@ int agd_dyno_spawn_all(const AgdFile *file)
             for (int si = 0; si < obj->aob_model->script_count; si++) {
                 const char *sname = obj->aob_model->script_names[si];
                 if (!sname[0]) continue;
-                int slot = asb_load_script_by_name(sname);
+                int slot = asb_load_script_instance(sname);
                 if (slot < 0) {
                     if (linked_missing < 4)
                         fprintf(stderr, "[agd] DYNO '%s': script '%s' not in archive\n",

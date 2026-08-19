@@ -24097,3 +24097,65 @@ gemessen wurden **Levelstarts**, je 14 Sekunden, ohne Spielfortschritt, Kampf od
 > waere daraus eine voellig falsche Prioritaet geworden. Die Zahl war nicht Nutzung, sondern ein
 > Skript, das sich aufhaengt — und das wusste ich erst, nachdem ich gefragt hatte, *welches* Archiv
 > sie erzeugt.
+
+## (269) Die Endlosschleife war meine — 41 Props teilten sich eine Skriptinstanz
+
+(268) fand einen Ausreisser: `S22_GS` erzeugte **11,76 Millionen** der 11,77 Millionen gemessenen
+Prop-Aufrufe. Diese Runde klaert ihn — und die Ursache stand seit (265) als Warnung im eigenen
+Kommentar.
+
+### Eingrenzung
+
+Der Pro-Skript-Zaehler (neu) benennt den Verursacher eindeutig: **`DSO_Gas_Bike2.ASB` mit
+11.795.977 Aufrufen** in 14 Sekunden, gegen 2.200 beim zweitplatzierten und 984 fuers Levelskript.
+Reproduzierbar und linear mit der Laufzeit (14s/25s/40s → 11,8M/20,8M/33,4M), also kein einmaliger
+Hänger.
+
+**Der Zaehler selbst hatte zuerst gelogen**: seine Skripttabelle fasste 64 Eintraege, das
+schleifende Skript wurde als 65. geladen und fiel heraus — der erste Lauf meldete brav
+„S22_GS.ASB 1344" und verschwieg die Millionen. Auf 256 erhoeht.
+
+### Die Ursache, mit Kontrollmessung
+
+```
+mit Event-1-Dispatch aus (266) : 11.795.977
+ohne                           :        423
+```
+
+Faktor **28.000**. Der Dispatch war nicht falsch — die DC macht genau das. Falsch war, was er traf.
+
+`S22_GS` spawnt 41 Props, deren Typ `DSO_Gas_Bike2` nennt. Meine ASLF-Verdrahtung aus (265) lud das
+Skript **einmal** und haengte denselben Pool-Platz an alle 41 Objekte. Der Spawn-Dispatch setzt dann
+den PC **derselben** Instanz 41 Mal mitten im Lauf zurueck.
+
+Genau davor stand seit (265) die Warnung im Kommentar:
+
+> *„zwei Props desselben Typs teilen sich eine Skriptinstanz. Sobald ein Skript instanzeigenen
+> Zustand fuehrt, ist das ein echter Verhaltensunterschied — aufgeschrieben, bevor ihn jemand als
+> Fehler entdeckt."*
+
+Er fuehrt instanzeigenen Zustand: Instruktion 0–2 legt das Objekt in Variable 40 ab.
+
+### Behebung
+
+`asb_load_script_instance()` legt jetzt je Objekt eine **eigene** Instanz an, wie die DC. Deren
+Aufteilung in 32 geteilte Templates plus 128 Instanzen bildet dieser Pool weiterhin nicht nach —
+eine eigene Instanz ist hier eine volle Ladung, also mehr Speicher als das Original braucht, bei
+gleicher Semantik. Bei vollem Pool faellt der Lader auf die geteilte Instanz zurueck und sagt es,
+statt Skripte fallenzulassen.
+
+```
+DSO_Gas_Bike2  11.795.977 -> 17
+S22_GS gesamt  11.761.736 -> 8.325   (Prop-Aufrufe)
+```
+
+Andere Level steigen leicht — BANK von 4.917 auf 10.431, MALL von 129 auf 395 — weil dort jetzt
+jede Instanz einzeln laeuft statt einer geteilten. Das ist die Korrektur, nicht ein neuer Fehler.
+
+Nebenbei: der Zensusbericht erschien doppelt, weil Signalfang und `game_shutdown()` ihn beide
+riefen. Einmalig gemacht.
+
+> **Eine Abweichung, die man beim Einbauen aufschreibt, findet man wieder — aber nur, wenn man
+> nachsieht.** Die Warnung stand vier Eintraege lang im Code, und der Fehler trat trotzdem auf und
+> kostete eine ganze Messung. Aufschreiben ersetzt das Messen nicht; es macht nur die Erklaerung
+> billig, sobald man misst.

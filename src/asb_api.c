@@ -6415,6 +6415,57 @@ static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  create_enemy_profi
     asb_push_int(s, idx);
 }
 
+/* The enemy roster -- what API[173] actually places, kept even though this
+ * port cannot yet build the enemy itself.
+ *
+ * The DC gives enemies their own world: a slot table of 0x4d3c-byte records
+ * with its own type table and seven behaviour classes, each wiring up a
+ * different init/update set. None of that exists here, and inventing it from
+ * the spawn arguments alone would be guesswork.
+ *
+ * What the arguments DO carry is real and complete, verified at a call site
+ * (LICENCE_A02.ASB, instr 672-684): a world position, the two patrol/search
+ * path names, the behaviour class, and a profile handle from API[172] -- i.e.
+ * everything except which model to draw. The model comes from a runtime type
+ * table this port does not parse; the .PPF profile name is not it
+ * (DefaultBiker has a profile and no model, PUBERTBIKER a model and no
+ * profile).
+ *
+ * So the roster records the placement and says so. That answers "where does
+ * this level put its enemies" -- which was an open question in its own right
+ * -- and gives the eventual enemy system its input rather than making it
+ * re-derive the argument shape. */
+#define ASB_MAX_ENEMY_SPAWNS 64
+
+typedef struct {
+    int   profile;        /* API[172] handle, or -1 */
+    int   behaviour;      /* 0 = foot soldier, 1..6 = the named bosses */
+    float pos[3];
+    char  patrol_path[32];
+    char  search_path[32];
+} AsbEnemySpawn;
+
+static AsbEnemySpawn g_enemy_spawns[ASB_MAX_ENEMY_SPAWNS];
+static int           g_enemy_spawn_count = 0;
+
+void asb_enemy_spawns_reset(void)
+{
+    memset(g_enemy_spawns, 0, sizeof(g_enemy_spawns));
+    g_enemy_spawn_count = 0;
+}
+
+int asb_enemy_spawn_count(void) { return g_enemy_spawn_count; }
+
+int asb_enemy_spawn_at(int i, float out_pos[3], int *behaviour, int *profile)
+{
+    if (i < 0 || i >= g_enemy_spawn_count) return 0;
+    const AsbEnemySpawn *e = &g_enemy_spawns[i];
+    if (out_pos) { out_pos[0] = e->pos[0]; out_pos[1] = e->pos[1]; out_pos[2] = e->pos[2]; }
+    if (behaviour) *behaviour = e->behaviour;
+    if (profile)   *profile   = e->profile;
+    return 1;
+}
+
 static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
 {
     /* DC: pops 9 args, forwards to FUN_8c0571f4 (497 lines) -- a real,
@@ -6472,11 +6523,45 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
      *
      * Also sets up weapon-effect particles. See todo.md's "Enemy AI
      * navigation"/"API[173] is the real spawn_enemy" rows. No enemy-roster
-     * system exists on this port, so pop the 9 values and push a null
-     * handle (already the correct shape -- label-only fix). Ground-
-     * truthed via FUN_8c0240c4/FUN_8c0571f4. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_pop_ref(s);
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+     * Ground-truthed via FUN_8c0240c4/FUN_8c0571f4.
+     *
+     * PARTLY IMPLEMENTED 2026-08-19 (todo.md (273)).  The enemy itself
+     * still cannot be built -- see g_enemy_spawns above for why -- but the
+     * placement is recorded instead of discarded.  Argument roles read off
+     * a real call site (LICENCE_A02.ASB instr 672-684), which pushes
+     * `profile, ?, 3148, 100, 2179, "path_patrol_01", "path_search", 0, 0`:
+     * the three ints in the middle are a world position, and the last
+     * pushed value is the behaviour class, matching the ROM's own
+     * @(0x13c,r15) read. */
+    int behaviour  = asb_pop_int(s);
+    int arg8       = asb_pop_int(s);
+    const char *search_path = asb_pop_str(s);
+    const char *patrol_path = asb_pop_str(s);
+    int z          = asb_pop_int(s);
+    int y          = asb_pop_int(s);
+    int x          = asb_pop_int(s);
+    int arg2       = asb_pop_int(s);
+    int profile    = asb_pop_int(s);
+    (void)arg8; (void)arg2;
+
+    if (g_enemy_spawn_count < ASB_MAX_ENEMY_SPAWNS) {
+        AsbEnemySpawn *e = &g_enemy_spawns[g_enemy_spawn_count];
+        e->profile   = profile;
+        e->behaviour = behaviour;
+        e->pos[0] = (float)x; e->pos[1] = (float)y; e->pos[2] = (float)z;
+        snprintf(e->patrol_path, sizeof(e->patrol_path), "%s", patrol_path ? patrol_path : "");
+        snprintf(e->search_path, sizeof(e->search_path), "%s", search_path ? search_path : "");
+        if (g_enemy_spawn_count < 4)
+            fprintf(stderr, "[asb] enemy spawn[%d]: class=%d profile=%d at (%d,%d,%d) "
+                    "patrol='%s' search='%s'\n",
+                    g_enemy_spawn_count, behaviour, profile, x, y, z,
+                    e->patrol_path, e->search_path);
+        g_enemy_spawn_count++;
+    }
+
+    /* Still 0: the script uses the return value as an enemy handle, and
+     * handing back an index into a roster that cannot act would be worse
+     * than admitting there is no enemy. */
     asb_push_int(s, 0);
 }
 

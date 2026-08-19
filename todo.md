@@ -24319,3 +24319,60 @@ ist die Kette bis in die Kandidatenauswahl, nicht das gerenderte Bild.
 > formuliert im Code (`"NO EFFECT -- registry not reaching lighting.c"`) und war eine falsche
 > Anschuldigung gegen korrekten Code. Was ihn widerlegt hat, war nicht mehr Nachdenken ueber das
 > Ergebnis, sondern eine Messung eine Ebene tiefer — im Kandidaten-Gather statt am Endwert.
+
+## (273) Das Gegner-Roster: was `API[173]` platziert — mit zwei unabhaengigen Bestaetigungen
+
+Der Gegner selbst laesst sich hier nicht bauen: die DC gibt ihm eine eigene Welt — Slot-Tabelle mit
+`0x4d3c`-Saetzen, eigene Typtabelle, sieben Verhaltensklassen mit je eigenem Init/Update-Satz. Was
+`API[173]` **uebergeben** bekommt, ist aber vollstaendig und real, und wurde bisher verworfen.
+
+### Die Argumente, an einer echten Aufrufstelle gelesen
+
+`LICENCE_A02.ASB` (instr 672–684) schiebt:
+
+```
+profil, ?, 3148, 100, 2179, 'path_patrol_01', 'path_search', 0, 0
+```
+
+Die drei Ints in der Mitte sind eine **Weltposition**, die beiden Refs die Patrouillen- und
+Suchroute, und der zuletzt geschobene Wert die Verhaltensklasse — passend zum ROM-Lesezugriff auf
+`@(0x13c,r15)`. Das Profil stammt aus `API[172]`, dessen Pool dieser Port seit (255) fuehrt.
+
+### Was jetzt passiert
+
+`g_enemy_spawns[]` haelt Position, Klasse, beide Pfadnamen und das Profilhandle fest. Der
+Rueckgabewert bleibt bewusst `0`: das Skript benutzt ihn als Gegner-Handle, und einen Index auf ein
+Roster zurueckzugeben, das nicht handeln kann, waere schlechter als zuzugeben, dass es keinen Gegner
+gibt.
+
+**Nicht gebaut**: der Gegner. Das Modell kommt aus einer Laufzeit-Typtabelle, die dieser Port nicht
+parst — und der `.PPF`-Profilname ist es **nicht**: `DefaultBiker` hat ein Profil und kein Modell,
+`PUBERTBIKER` ein Modell und kein Profil. Das wurde geprueft, nicht angenommen.
+
+### Zwei Bestaetigungen, die vorher niemand hatte
+
+**1. Die Verhaltensklassen stimmen.** In `S41_46_BANK`:
+
+```
+enemy spawn[0]: class=2 profile=0 at (-5205,840,221) patrol='Ramirez_Path'
+```
+
+Klasse **2** ist laut der aus dem ROM gelesenen Klassentabelle `"Enemies\Ramirez\"` — und das Skript
+uebergibt dazu den Pfadnamen `Ramirez_Path`. Die Zuordnung war bisher aus den Ladepfaden der
+Klassenmodule erschlossen; hier bestaetigt sie ein Skript unabhaengig.
+
+**2. Die Positionen decken sich mit den `.PPF`-Spawns.** In `S22_GS`:
+
+```
+enemy spawn[0]: class=0 at (25140,624,17300)
+enemy spawn[1]: class=0 at (25208,624,17700)
+```
+
+todo.md (256) hatte die Spawnpunkte desselben Levels **unabhaengig** aus den `.PPF`-Subgoal-Zeilen
+gelesen: `(25100,624,17400)`, `(25100,624,17650)`, `(24120,624,15500)`. Zwei voellig verschiedene
+Quellen — Skriptargument und Profildatei — beschreiben dieselben Stellen.
+
+> **Ein Roster ohne Gegner ist kein halbes Feature, sondern eine beantwortete Frage.** „Wo setzt
+> dieses Level seine Gegner hin" stand seit der `DYNO`-Retraktion als offene Frage im Dokument.
+> Sie ist jetzt zweifach beantwortet, und die Antwort kostete nichts als aufzuhoeren, die
+> Argumente wegzuwerfen.

@@ -3573,6 +3573,86 @@ The earlier "5 `Vec3` points" reading counted the right number of 12-byte fields
 
 `FUN_8c0bc0f8`: `u16` count, then that many `u16` indices into the same registered-Light array `SUNL` populates, copied into a new per-region array with a duplicated-last-entry sentinel. Reads as a classic light-linking/PVS optimization (which lights affect which BSP region). Not implemented on this port.
 
+## ASLF — the object type's script list, and how prop scripts start (2026-08-19)
+
+Every `.AOB` in this game is an **Object-container** file, not bare geometry: all 10443 shipped
+files carry `DYNA`/`TREE`/`VERS`/`RADI`/`PSLI`/`COLI`/`LGLI`/`EOF_`. Case `0xf` of that container's
+17-tag table is `ASLF`, previously recorded as *"not confidently decoded, but the case body reads a
+variable-length string array"*. It is the **script list of the object type**, and it is the reason
+the game's prop scripts run at all.
+
+**On disk** (verified byte-for-byte against `GRENADE.AOB`):
+
+```
+"ASLF"  u16 count
+        count x { u16 len; char[len] }      len INCLUDES the trailing NUL
+```
+
+`GRENADE.AOB`: `count=1, len=12, "DSO_Grenade\0"`.
+
+**Corpus** (measured, not assumed): **348** of the 10443 files carry an `ASLF`; the count is
+exactly **1** in every one of them; the longest name is 26 bytes; there are **66** distinct script
+names. The heaviest users are `GRENADE`/`MINE`/`DECOY` (68 files each) and the `DSO_*` props.
+
+### The runtime chain
+
+Three functions, each confirmed by disassembly:
+
+1. **`FUN_8c0ceab8(name)`** builds `<base>\script\<name>.asb` and instantiates it, reusing a parsed
+   **template** when one exists. Its own error strings name the system: `"Too many scripts. Increase
+   MAX_SCRIPTS in ScriptList.c"` and `"Too many script templates. Increase MAX_SCRIPT_TEMPLATES"`.
+   Limits: **32 templates, 128 instances**.
+2. **`FUN_8c09934a`** — the generic spawner — calls it at `0x8c099d5c`, reading the count from
+   `obj+0x1e0` and the name array from `desc+0x58`, and storing each instance into `obj+0x18c`.
+   Those two descriptor fields are exactly what `ASLF` fills (`+0x54` count, `+0x58` array).
+   **So a prop does not need a script to call `link_script` — its TYPE names the scripts and the
+   spawn wires them.**
+3. Immediately after, at `0x8c099d60`..`0x8c099d78`, the spawner **dispatches event 1 with the
+   object as arg0**:
+
+```
+mov.l r0,@r8          ; instance -> linked_scripts[i]
+mov   #1,r5           ; event = 1
+mov.l @(32,r15),r6    ; arg0  = the object
+jsr   FUN_8c0dc278    ; dispatch(script, event, arg0, arg1)
+```
+
+That is how a prop script learns which object it belongs to: `DSO_BARREL.ASB`'s first three
+instructions are `EVENT_ARG 0; ADDR_A 32; STORE`. `arg1` is the type descriptor on the DC.
+
+### Ported
+
+`src/aob_loader.c` parses `ASLF` into `AOBModel.script_names[]`; `src/agd_loader.c` loads each named
+script at DYNO spawn time and dispatches event 1 with the object handle.
+
+**One instance per object, not one per script.** Sharing is not a small divergence: `S22_GS` spawns
+41 props whose type names `DSO_Gas_Bike2`, and dispatching the spawn event into one shared instance
+41 times resets its PC mid-run — **11,795,977 executed `CALL_API` in 14 seconds against 423** with
+the dispatch disabled. `asb_load_script_instance()` therefore creates a fresh instance per object.
+This port has no template/instance split, so an instance is a full load: more memory than the DC
+uses, same semantics.
+
+**Why this matters beyond the props**: 43.9 % of the corpus's `CALL_API` sites (14716 of 33518) live
+in scripts that are not level scripts. Before this, none of them ran here.
+
+## LGTS inside a `.AOB` — model-carried lights (2026-08-19)
+
+The same `LGTS` block the `.ASW` loader already parses also appears inside models: **108 files, 115
+blocks, at most 8 in one file**. Only 13 distinct models carry any — the explosion flashes
+(`GRENADEEXPLOSIONLIGHT` ×68, `DSO_BARREL_EXPLOSION_LIGHT`, `FUELPUMPEXPLOSIONLIGHT`), `CHECKPOINT`,
+the VR door lights, two spotlights. Block format is identical to the `.ASW`'s, so
+`lgts_parse_block()` is shared rather than duplicated.
+
+These are what `API[504]` registers into the engine's **32-slot** runtime static-light table (the cap
+is the ROM's own: `FUN_8c0c7216` errors with `"ERROR: More then 32 statics lig[hts]"`) and `API[505]`
+removes again. Both are wired in this port, and `lighting.c` runs the registered lights through the
+same attenuation kernel and four-light cap as the level's own.
+
+**A trap worth recording**: these FX models are ~325 bytes and contain *no geometry at all*, so
+`aob_load()` correctly refuses them — the light data has to be read straight out of the archive
+entry. And the object's name is the archive path in mixed case while the entry is upper case, so it
+resolves by **suffix**, like every other name lookup here.
+
 ## AAD — Animation Sequence manifest (`ASEQ`, newly discovered, resolves a previously "tentative" ASB API)
 
 A previously entirely undocumented, standalone per-object-type file format — real files exist under `assets/**/OBJECT/**/*.AAD` (42 found), named after the object/character they belong to: `ENEMY_FAT.AAD`, `ENEMY_NORMAL.AAD`, `FODDER.AAD`, `DOCKWORKER.AAD`, `BIKE.AAD` (Jack's bike), `GATEBOM_BA.AAD` (a scripted gate/bomb prop), etc. The real loader is `FUN_8c0209a8` (195 lines), confirmed via its own path-building code referencing the real `.aad` extension string and 3 own embedded error strings: `"Error: Invalid lod level!"`, `"Error: Not an 'Animation Sequnce'..."` (a genuine developer typo, "Sequnce" — confirming the magic `ASEQ` really does mean **A**nimation **SEQ**uence), `"Error: Unknown label in 'Animati[on Sequence]'..."`.

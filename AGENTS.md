@@ -1190,6 +1190,50 @@ Real sample values for `11`-`15` are drawn from `DEFAULTBIKER.PPF`'s own `2 40 1
 
 **Not implemented**: only a handful of the flat numeric tags (outside the now-fully-mapped `5`/`6`/`7`/`8`/`22` block machinery) were tied to exact struct offsets this pass. Given the format is plain ASCII text with the bytecode shape now fully confirmed, a full parser is realistically implementable directly from the real `.PPF` files in `assets/*/ENEMYPROFILES/` without further Ghidra work, if this system is ever prioritized for the port.
 
+## Prop scripts: how they start, and the one rule that must not be broken (2026-08-19)
+
+Until this was wired, **43.9 % of the corpus's `CALL_API` sites never executed on this port** — 14716
+of 33518 live in scripts that are not level scripts, and nothing loaded them.
+
+**The chain**: a `.AOB`'s `ASLF` tag lists the scripts its object TYPE wants → the DYNO spawn loads
+each one → and dispatches **event 1 with the object handle as arg0**, which is how the script learns
+what it is attached to. No `link_script` call is involved. Full byte layout and the disassembly:
+`docs/formats.md`'s "ASLF" section.
+
+**The rule: one script instance PER OBJECT.** Never reuse a loaded instance for a second prop of the
+same type. A prop script stores its object handle and its own state in script variables, so two
+props sharing an instance overwrite each other — and the spawn event resets the shared PC once per
+object. Measured on `S22_GS`, which spawns 41 props of one type:
+
+```
+shared instance : 11,795,977 executed CALL_API in 14 seconds
+one per object  :             17
+```
+
+Use `asb_load_script_instance()` (always fresh) for spawns, and `asb_load_script_by_name()` (reuses)
+only where a script explicitly asks for a script by name, as `API[160]` does. The DC splits this into
+32 shared bytecode *templates* plus 128 *instances*; this port has no such split, so an instance is a
+full load — more memory than the original, same semantics. The 128-instance ceiling is reproduced;
+past it the loader falls back to sharing and says so.
+
+## Measuring what actually runs: `ASB_CENSUS=1`
+
+Corpus frequency answers "how often do the scripts call this", not "does this port ever reach it" —
+and the two differ for most of the API table. `ASB_CENSUS=1` counts every executed `CALL_API`, split
+by level vs. prop script, and prints a per-API and per-script table at exit.
+
+Measured over all 81 cd1 archives (14 s per level start): **232 of 619 APIs reached, and 323 of the
+455 remaining stubs appeared in no run at all.**
+
+Read that asymmetrically. It proves what *is* reached; it cannot prove what is unreachable, because
+a level start is not gameplay — no combat, no menus, no progression. `API[197]`
+(`alert_nearest_enemy_in_range`) shows 0 because nobody gets spotted in a still frame, not because
+it is dead.
+
+Two things the census caught that nothing else would have: a prop script running 840,000 calls per
+second (the shared-instance bug above), and — twice — its own reporting being wrong before the data
+was. If a census number looks impossible, suspect the counter first.
+
 ## Conventions & Gotchas
 
 - `FUN_8c*` names keep their Ghidra address for stub tracking

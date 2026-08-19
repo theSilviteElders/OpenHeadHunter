@@ -3,6 +3,7 @@
 // writeup.
 
 #include "agd_loader.h"
+#include "asb_level.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -550,6 +551,7 @@ static int dyno_resolve_model(const char *object_name, char *out, size_t out_siz
 
 int agd_dyno_spawn_all(const AgdFile *file)
 {
+    int linked = 0, linked_missing = 0;   /* ASLF script wiring, reported below */
     agd_dyno_reset();
     if (!file || file->dyno_count <= 0) return 0;
 
@@ -608,6 +610,44 @@ int agd_dyno_spawn_all(const AgdFile *file)
         obj->anim_playing = 0;
         obj->anim_time    = 0.0f;
 
+        /* The object TYPE's own script list (the .AOB's ASLF tag) -- this is
+         * how the game's prop scripts actually start.
+         *
+         * Ground truth (todo.md (264)): the generic spawner FUN_8c09934a
+         * reads the type descriptor's name array at +0x58 with the count at
+         * obj+0x1e0, instantiates each name via FUN_8c0ceab8, and stores the
+         * result in obj+0x18c -- byte-for-byte what link_script writes, but
+         * without any script having to call it. That is why DSO_GRENADE.ASB
+         * and its 66 siblings run on the DC while nothing here ever loaded
+         * them.
+         *
+         * Deliberately NOT the DC's exact mechanism: it keeps one parsed
+         * "template" per script and instances share it (32 templates, 128
+         * instances). This pool has no template/instance split, so a second
+         * prop of the same type reuses the single loaded script rather than
+         * getting its own copy. That is a real behavioural difference the
+         * moment a script keeps per-instance state -- flagged here rather
+         * than discovered later. */
+        if (obj->aob_model) {
+            for (int si = 0; si < obj->aob_model->script_count; si++) {
+                const char *sname = obj->aob_model->script_names[si];
+                if (!sname[0]) continue;
+                int slot = asb_load_script_by_name(sname);
+                if (slot < 0) {
+                    if (linked_missing < 4)
+                        fprintf(stderr, "[agd] DYNO '%s': script '%s' not in archive\n",
+                                d->object_name, sname);
+                    linked_missing++;
+                    continue;
+                }
+                if (obj->linked_script_count < 5) {
+                    obj->linked_scripts[obj->linked_script_count++] = slot;
+                    obj->state_machine = 0x35;   /* what link_script stamps */
+                    linked++;
+                }
+            }
+        }
+
         /* FUN_8c056770, called on every record right after the spawn, decides
          * the object's *initial visibility* from flags bit 0:
          *
@@ -644,6 +684,9 @@ int agd_dyno_spawn_all(const AgdFile *file)
     /* "unresolved", not "not found": this line fires once per room in the normal
      * case, and tools/regression_sweep.py counts any line matching /not found/
      * as an error. The genuinely bad cases log their own lines above. */
+    if (linked || linked_missing)
+        fprintf(stderr, "[agd] DYNO: %d type script(s) linked, %d missing\n",
+                linked, linked_missing);
     fprintf(stderr, "[agd] DYNO: %d record(s), %d spawned, %d unresolved\n",
             g_dyno_count, spawned, missing);
     return g_dyno_count;

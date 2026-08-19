@@ -31,4 +31,13 @@
 int asb_take_pending_level(char *name_out, size_t name_cap,
                            float pos[3], float *yaw, int *camera_slot);
 
+/* Resolve a script by name against the level's script pool, loading it from
+ * the mounted archive on a miss. Returns the manager index, or -1.
+ *
+ * This is the shared half of what API[160] does; the spawn path needs it too,
+ * because a spawned object's TYPE names the scripts it wants (the .AOB's ASLF
+ * tag) and something has to turn those names into instances. See
+ * `AOBModel.script_names` and todo.md (264). */
+int asb_load_script_by_name(const char *name);
+
 #endif /* HH_ASB_LEVEL_H */

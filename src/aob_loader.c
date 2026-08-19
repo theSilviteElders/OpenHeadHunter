@@ -338,6 +338,7 @@ static int find_surf_subtag(const uint8_t *data, int offset, int total)
     (tag) == TAG('P','S','L','I') || \
     (tag) == TAG('C','O','L','I') || \
     (tag) == TAG('L','G','L','I') || \
+    (tag) == TAG('A','S','L','F') || \
     (tag) == TAG('T','R','E','E') || \
     (tag) == TAG('3','D','T','M') || \
     (tag) == TAG('N','A','M','E') || \
@@ -997,6 +998,32 @@ int aob_load(const char *path, AOBModel *model)
             float r;
             if (buf_read(&r, 4, 1, data, &offset, file_size))
                 model->radius = r;
+            break;
+        }
+
+        case TAG('A','S','L','F'): {
+            /* The object type's script list -- see AOBModel.script_names.
+             * `u16 count`, then per entry `u16 len` + `len` bytes, the
+             * length INCLUDING the trailing NUL. */
+            uint16_t cnt = 0;
+            if (!buf_read(&cnt, 2, 1, data, &offset, file_size)) break;
+            for (int i = 0; i < cnt; i++) {
+                uint16_t len = 0;
+                if (!buf_read(&len, 2, 1, data, &offset, file_size)) break;
+                if (offset + len > file_size) break;
+                if (model->script_count < AOB_MAX_SCRIPTS) {
+                    int keep = len < (int)sizeof(model->script_names[0])
+                             ? len : (int)sizeof(model->script_names[0]) - 1;
+                    memcpy(model->script_names[model->script_count], data + offset, (size_t)keep);
+                    /* The stored length counts the NUL, but truncation or a
+                     * malformed entry must not leave the buffer unterminated. */
+                    model->script_names[model->script_count][keep ? keep - 1 : 0] = '\0';
+                    model->script_names[model->script_count]
+                        [sizeof(model->script_names[0]) - 1] = '\0';
+                    model->script_count++;
+                }
+                offset += len;
+            }
             break;
         }
 

@@ -23253,3 +23253,117 @@ Handler waren die ganze Zeit implementiert und wurden nicht mitgezaehlt.
 - **`API[500]`/`[554]`/`[584]`/`[585]`** — vier Pool-Allokatoren (Ratten, Scheinwerfer, zweimal
   „fake soldiers"). `objman` koennte Objekte anlegen, aber keiner der vier nennt ein Modell: der
   Typindex kommt aus einer Laufzeittabelle, die dieser Port nicht fuehrt.
+
+## (259) Die AMBIG-Liste — zwei von neunzehn, und warum die anderen siebzehn nicht gehen
+
+Nach der HAVE-Liste (258) die naechste Kategorie von `tools/wiring_inventory.py`: **AMBIG** heisst
+dort „Label und Doku passen auf *zwei* Subsystemmuster — ein Mensch muss lesen". 19 Eintraege, 1278
+Aufrufstellen, auf dem Papier mehr Hebel als HAVE je hatte.
+
+Das Papier taeuscht. Gelesen wurden alle 19; verdrahtbar waren **zwei**.
+
+| | vorher | nachher |
+|---|---:|---:|
+| implementiert | 148 | **150** |
+| AMBIG-Stubs | 19 | **17** |
+| AMBIG-Aufrufstellen | 1278 | **1183** |
+
+Der Grund ist strukturell: „mehrdeutig" bedeutet hier fast immer, dass der Name nach zwei Subsystemen
+klingt und **keines von beiden auf diesem Port existiert**. Bei HAVE lag die Sperre am Label, bei
+AMBIG liegt sie am fehlenden Unterbau.
+
+### Verdrahtet
+
+**`API[220]`, die `_dec`-Kollisionsschicht** (94 Aufrufstellen). Dieselbe Bauart wie das in (258)
+verdrahtete `API[221]`: `act_resolve_and_load()` traegt bereits `API[218]` und `API[226]`, die
+`_dec`-Dateien liegen im selben `COLLISIONS/`-Ordner. Jetzt laden **alle drei Schichten** eines
+Levels — live belegt an `AngelasPlace`:
+
+```
+_col  (schon vorher)
+_dec  1371 Knoten, 1662 Polygone, 2456 Punkte
+_cam   987 Knoten, 1336 Polygone, 2010 Punkte
+```
+
+**Die offene Frage bleibt offen.** Der Kommentar sagt seit (22): *wofuer* `_dec` da ist, ist eine
+Hypothese, keine Erkenntnis — die Korrelation „fehlt genau in den reinen Motorradleveln" ist exakt,
+aber `DAT_8c148ce0` hat 31 Leser, mehr als `_col`s 17, was fuer eine blosse Zusatzschicht viel ist.
+**Laden ist nicht Benennen**; dieser Eintrag fuellt den Baum und behauptet nicht zu wissen, was er
+bedeutet.
+
+Die **14 Aufrufstellen mit leeren Strings** werden ausdruecklich abgefangen statt dem Aufloeser
+ueberlassen: sie sind ein absichtliches „lade nichts", und sie als Fehlschlag zu melden haette
+korrektes Skriptverhalten in 14 Fehlermeldungen pro Lauf verwandelt.
+
+**`API[357]` `enter_captured_camera_sequence`, zur Haelfte** (1 Aufrufstelle). Die Kamerahaelfte
+bleibt zu — es gibt hier keine Kamera-Slot-Tabelle und kein `0x1000`-Modusbit. Zwei der vier Dinge,
+die der Ausloeser tut, haben aber ein Zuhause: der Wechsel auf Modus `0x11` (seit `API[223]`/`[224]`
+ein `game_mode_set`) und das Verstecken von Jacks Waffen-Untermeshes, was `API[613]` laengst macht.
+
+Dabei fiel eine Doppelung auf: die Waffennamenliste stand nur in `api_613`. Der DC versteckt sie in
+**beiden** Pfaden ueber dasselbe `FUN_8c101f9c` — zwei Kopien hier waeren eine Abweichung auf Abruf.
+Jetzt teilen sich beide `asb_hide_weapon_surfaces()`.
+
+### Eine Unstimmigkeit, die stehen bleibt
+
+`API[206]` (278 Aufrufstellen, der zweitgroesste Posten) kam nicht durch, und der Weg dahin hat einen
+Widerspruch aufgedeckt, der **nicht aufgeloest ist**:
+
+Der Stub-Kommentar sagt „pops 1 int, 6 floats, then 1 int" — acht Werte. Die aus dem ROM
+zurueckgewonnene Signatur des Ziels sagt etwas anderes:
+
+```
+FUN_8c06ffbc  int=r4,r5,r6  flt=fr4,fr5,fr6
+```
+
+Drei Ints und drei Floats, nicht ein Int und sechs Floats. Beide koennen stimmen — `FUN_8c024ad8`
+popt vom VM-Stack und reicht weiter, die Formen muessen sich nicht decken —, aber **welche sechs
+Floats zu welchem Argument werden, ist damit offen**, und ohne das laesst sich keine Reichweiten-
+pruefung schreiben, die nicht geraten waere. Ghidras Ausdruck hilft nicht: er ist reines
+`CONCAT44`-Chaos.
+
+> **Offene Punkte als FRAGE notieren, nicht als Fussnote.** Die Frage lautet: *welche der acht vom
+> Skript gelieferten Werte landen in `r4,r5,r6` und welche in `fr4,fr5,fr6`?* Sie ist mit
+> `tools/sh4_disasm.py` an `FUN_8c024ad8` selbst beantwortbar — diese Runde hat sie nur gestellt.
+
+Dazu kommt, dass die Hauptwirkung ohnehin kein Ziel haette: Bit `0x1` schlaegt Spielerschaden auf
+`0x8c2e1a14`, und ein Spieler-HP-Feld gibt es hier nicht (`max_health` existiert nur in
+`.PPF`-Gegnerprofilen). Die Gegnerhaelfte — Event `0x1d` an die `linked_scripts` getroffener Gegner
+— waere seit `API[44]` dagegen **technisch moeglich**; sie scheitert allein an der Argumentform.
+
+### Die anderen sechzehn, mit Grund
+
+Sortiert nach Aufrufstellen, damit sichtbar ist, was der Reihe nach fehlt:
+
+- **`API[122]`** (340) — sucht den Rigid-Body-Simulationsweltplatz eines Objekts. Kein Rigid-Body-
+  System hier. Der groesste AMBIG-Posten ueberhaupt, und der aussichtsloseste.
+- **`API[173]`** (236) `spawn_enemy` — eigenes Gegner-Slot-Register mit `0x4d3c`-Schrittweite,
+  eigener Typtabelle und sieben Verhaltensklassen. `objman` kann Objekte anlegen, aber **keiner der
+  Aufrufe nennt ein Modell**: der Typindex kommt aus einer Laufzeittabelle, die dieser Port nicht
+  fuehrt. Dieselbe Sperre wie bei den vier Pool-Allokatoren aus (258).
+- **`API[609]`** (140) `play_music_track` — hier scheitert es nicht am Code, sondern an den **Daten**:
+  im ganzen extrahierten Korpus gibt es keine einzige `.ADX` und keine `*GML`-Datei. Die Musik lag
+  nicht im Dateisystem der GD-ROM.
+- **`API[325]`** (72) — schreibt in eine `0x80`-Schritt-Tabelle bei `DAT_8c14db04`, deren Inhalt nie
+  ermittelt wurde. Steht schon im Kommentar: das Werkzeug hielt sie *wegen ihres frueheren falschen
+  Namens* fuer implementierbar.
+- **`API[329]`** (55) — Gitterzelle → Weltposition. Der Schreibvorgang ginge (`FUN_8c011130` ist
+  bekannt und existiert hier), aber die **Formel** steht in Ghidras Ausgabe als unlesbares
+  Doppelpraezisions-Registerchaos. Nach der Regel aus (91) — *Ghidras Float-Code ist kein Beleg* —
+  waere jede Rekonstruktion geraten. Per Hand disassemblierbar, aber das ist eine eigene
+  Untersuchung, keine Verdrahtung.
+- **`API[108]`** (22) — spawnt die HUD-Widgets `counter_skillpoint`/`_back`. Es gibt kein generisches
+  2D-Widget-System; `hud_radar.c` ist ein einzelnes festes Overlay.
+- **`API[504]`** (16) — registriert die statischen Lichter eines Props in der 32-Platz-Tabelle.
+  `g_asw_lights` existiert zwar, aber die Quelle sind mit `\x01` praefixierte Sub-Records **im
+  Modell**, die dieser Parser nicht auslegt.
+- **`API[30]`** (16), **`API[129]`** (3), **`API[543]`** (2), **`API[481]`** (2), **`API[537]`** (1)
+  — Transformzeiger, Kamera-Blendgewichte, Spider-Pool, Pfad-Sperrkanten, Spider-Init: jeweils eine
+  Datenstruktur, die es hier nicht gibt.
+- **`API[579]`/`[577]`/`[290]`/`[194]`** — **null** Aufrufstellen im gesamten Korpus. Selbst eine
+  perfekte Implementierung waere unbeobachtbar.
+
+> **Eine Kategorie mit viel Volumen ist nicht dasselbe wie eine Kategorie mit viel Hebel.** HAVE hatte
+> 928 Aufrufstellen und gab 633 her; AMBIG hatte 1278 und gab 95 her. Der Unterschied liegt nicht in
+> der Groesse, sondern darin, woran die Eintraege haengen: bei HAVE am Label, bei AMBIG am Unterbau.
+> Wer nur die Spaltensumme vergleicht, waehlt die falsche Liste zuerst.

@@ -14757,6 +14757,125 @@ static void api_503(asb_script_t *s)   /* [503] FUN_8c028fa8  broadcast_blend_fr
     asb_pop_int(s);
 }
 
+/* The runtime static-light table -- API[504] registers a prop's own lights
+ * into it, API[505] removes them again.
+ *
+ * DC shape: two parallel arrays with a shared count (`DAT_8c14b0a8`), a
+ * 0x7c-byte record array at 0x8c23404c and an 8-byte owning-handle array at
+ * 0x8c233eb8. Removal walks them for a slot whose flag word is 0 and whose
+ * handle matches, shifts the rest down and decrements -- looping, so an object
+ * that registered several lights loses all of them.
+ *
+ * THE CAP IS THE ENGINE'S, not a guess: the per-frame consumer FUN_8c0c7216
+ * errors out with a literal "ERROR: More then 32 statics lig[hts]" string.
+ * Exceeding it here would diverge from the original silently, so the same 32
+ * applies and an overflow says so once.
+ *
+ * Where the light data comes from: the object's own model. 13 distinct .AOB
+ * files carry LGTS blocks -- the explosion flashes (GRENADEEXPLOSIONLIGHT,
+ * DSO_BARREL_EXPLOSION_LIGHT, FUELPUMPEXPLOSIONLIGHT), CHECKPOINT, the VR
+ * door lights -- and aob_loader.c now parses them into AOBModel.lights. */
+/* A tiny cache of light-only FX models. See api_504 for why it exists.
+ * Bounded and never evicted: only 13 distinct .AOB files in the whole corpus
+ * carry LGTS, so 8 slots cover any single level with room to spare. */
+static struct { char path[160]; AOBModel *model; } g_fx_models[8];
+static int g_fx_model_count = 0;
+
+static const AOBModel *asb_fx_model_for(const char *path)
+{
+    for (int i = 0; i < g_fx_model_count; i++)
+        if (strcasecmp(g_fx_models[i].path, path) == 0) return g_fx_models[i].model;
+    if (g_fx_model_count >= (int)(sizeof(g_fx_models) / sizeof(g_fx_models[0])))
+        return NULL;
+
+    /* Resolve by SUFFIX, not by the name as given. The object carries
+     * "OBJECT\FX\Foo.AOB" while the archive stores
+     * "HEADHUNTER\OBJECT\FX\FOO.AOB" -- the same prefix mismatch that once
+     * silently limited Jack to a single animation clip. */
+    const char *entry = NULL;
+    int plen = (int)strlen(path);
+    int n = game_ahf_entry_count();
+    for (int i = 0; i < n; i++) {
+        const char *e = game_ahf_entry_path(i);
+        if (!e) continue;
+        int elen = (int)strlen(e);
+        if (elen >= plen && strcasecmp(e + elen - plen, path) == 0) { entry = e; break; }
+    }
+
+    /* Read the LGTS blocks straight out of the entry rather than going
+     * through aob_load(). These files are 300-odd bytes and carry no
+     * geometry at all -- FUELPUMPEXPLOSIONLIGHT.AOB is 325 bytes -- so the
+     * full model loader has nothing to build and rejects them. What is
+     * wanted here is only the lights. */
+    AOBModel *m = NULL;
+    if (entry && game_ahf_find_entry(entry)) {
+        const uint8_t *d = (const uint8_t *)game_ahf_entry_data();
+        int sz = game_ahf_entry_size();
+        if (d && sz > 4) {
+            m = (AOBModel *)calloc(1, sizeof(AOBModel));
+            for (int o = 0; m && o + 4 <= sz && m->light_count < AOB_MAX_LIGHTS; o++) {
+                if (memcmp(d + o, "LGTS", 4) != 0) continue;
+                AswLight l;
+                int next = lgts_parse_block(d, o + 4, sz, &l);
+                if (next <= o + 4) continue;
+                AobLight *dst = &m->lights[m->light_count++];
+                dst->type = l.type;
+                memcpy(dst->pos, l.pos, sizeof(dst->pos));
+                memcpy(dst->dir, l.dir, sizeof(dst->dir));
+                memcpy(dst->colour, l.colour, sizeof(dst->colour));
+                dst->hotspot   = l.hotspot;
+                dst->falloff   = l.falloff;
+                dst->intensity = l.intensity;
+                dst->far_start = l.far_start;
+                dst->far_end   = l.far_end;
+                dst->near_end  = l.near_end;
+                o = next - 1;
+            }
+            if (m && m->light_count == 0) { free(m); m = NULL; }
+        }
+    }
+    if (!m)
+        fprintf(stderr, "[asb] static lights: no lights in '%s' (archive '%s')\n",
+                path, game_ahf_get_name() ? game_ahf_get_name() : "?");
+    /* A failed load is cached as NULL on purpose: without that, a script
+     * asking 312 times for a model that is not there re-reads it 312 times. */
+    snprintf(g_fx_models[g_fx_model_count].path,
+             sizeof(g_fx_models[0].path), "%s", path);
+    g_fx_models[g_fx_model_count].model = m;
+    g_fx_model_count++;
+    return m;
+}
+
+#define ASB_STATIC_LIGHTS_MAX 32
+
+typedef struct {
+    int      owner;      /* objman slot that registered it */
+    AobLight light;      /* a copy: the model may be evicted from the cache */
+    float    world[3];   /* light position in world space at registration */
+} AsbStaticLight;
+
+static AsbStaticLight g_static_lights[ASB_STATIC_LIGHTS_MAX];
+static int            g_static_light_count = 0;
+
+void asb_static_lights_reset(void)
+{
+    memset(g_static_lights, 0, sizeof(g_static_lights));
+    g_static_light_count = 0;
+}
+
+int asb_static_light_count(void) { return g_static_light_count; }
+
+const AobLight *asb_static_light_at(int i, float out_world[3])
+{
+    if (i < 0 || i >= g_static_light_count) return NULL;
+    if (out_world) {
+        out_world[0] = g_static_lights[i].world[0];
+        out_world[1] = g_static_lights[i].world[1];
+        out_world[2] = g_static_lights[i].world[2];
+    }
+    return &g_static_lights[i].light;
+}
+
 static void api_504(asb_script_t *s)   /* [504] FUN_8c028fd8  spawn_static_lights_from_object(object_handle) (tentative) */
 {
     /* DC: pops 1 int (object handle), forwards `(handle,
@@ -14777,10 +14896,58 @@ static void api_504(asb_script_t *s)   /* [504] FUN_8c028fd8  spawn_static_light
      * DSO_WOODBOX2 (same explosive/breakable-prop script family as
      * API[505]'s 30 sites) — consistent with "light up this prop's fire/
      * glow points once triggered, remove them once destroyed." Ground-
-     * truthed via FUN_8c028fd8/FUN_8c0559ae. No static-light system
-     * exists on this port, so pop the handle to keep the stack balanced
-     * (previous stub already did this correctly — label-only fix). */
-    asb_pop_int(s);
+     * truthed via FUN_8c028fd8/FUN_8c0559ae.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (271)).  "No static-light system
+     * exists on this port" is retracted -- g_static_lights above is that
+     * table, and aob_loader.c now reads the LGTS blocks the DC scans for.
+     *
+     * The DC filters the model's sub-record list on a reserved `\x01`
+     * name prefix; this port takes the model's parsed LGTS blocks
+     * directly, which is the same set by a different route -- those
+     * blocks ARE the light sub-records. Positions are baked to world
+     * space at registration, because the DC's table stores a resolved
+     * position and a prop that explodes does not then move. */
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj) return;
+
+    /* These objects arrive WITHOUT a loaded model: the scripts spawn e.g.
+     * "OBJECT\FX\FuelPumpExplosionLight.AOB" purely to carry lights, and
+     * nothing on this port needs its geometry, so nothing loaded it. The
+     * object's name is the archive path, so the LGTS blocks can be read on
+     * demand -- which is all this API wants from the model.
+     *
+     * The parsed model is kept in a small cache rather than re-read per call:
+     * S22_GS alone calls this 312 times in 16 seconds, and the same handful of
+     * FX models answer all of them. */
+    const AOBModel *model = obj->aob_model;
+    if (!model && obj->name[0])
+        model = asb_fx_model_for(obj->name);
+    if (!model) return;
+
+    int added = 0;
+    for (int i = 0; i < model->light_count; i++) {
+        if (g_static_light_count >= ASB_STATIC_LIGHTS_MAX) {
+            static int warned = 0;
+            if (!warned++)
+                fprintf(stderr, "[asb] static lights: more than %d, the DC errors "
+                        "out here (\"More then 32 statics lights\")\n",
+                        ASB_STATIC_LIGHTS_MAX);
+            break;
+        }
+        const AobLight *src = &model->lights[i];
+        AsbStaticLight *dst = &g_static_lights[g_static_light_count++];
+        dst->owner = handle;
+        dst->light = *src;
+        dst->world[0] = obj->pos[0] + src->pos[0];
+        dst->world[1] = obj->pos[1] + src->pos[1];
+        dst->world[2] = obj->pos[2] + src->pos[2];
+        added++;
+    }
+    if (added)
+        fprintf(stderr, "[asb] static lights: +%d from object %d ('%s'), %d live\n",
+                added, handle, obj->name, g_static_light_count);
 }
 
 static void api_505(asb_script_t *s)   /* [505] FUN_8c029000  remove_static_light (tentative) */
@@ -14803,11 +14970,26 @@ static void api_505(asb_script_t *s)   /* [505] FUN_8c029000  remove_static_ligh
      * scripts) are exclusively DSO_* explosive-prop scripts (DSO_BARREL,
      * DSO_FUELPUMP, DSO_GAS_BIKE/2, DSO_CAR_EXPLOSION1) -- consistent
      * with "remove this prop's fire/glow static light once destroyed."
-     * Ground-truthed via FUN_8c029000/FUN_8c055e24/FUN_8c0c7216. No
-     * static-light registration system exists on this port, so pop the
-     * 1 value to keep the stack balanced (previous stub already did this
-     * correctly -- label-only fix). */
-    asb_pop_int(s);
+     * Ground-truthed via FUN_8c029000/FUN_8c055e24/FUN_8c0c7216.
+     *
+     * IMPLEMENTED 2026-08-19 (todo.md (271)).  Removes every entry this
+     * object registered, matching the DC's own loop-until-no-match --
+     * a prop whose model carries several lights loses all of them. */
+    int handle = asb_pop_int(s);
+    int removed = 0;
+    for (int i = 0; i < g_static_light_count; ) {
+        if (g_static_lights[i].owner == handle) {
+            for (int k = i; k < g_static_light_count - 1; k++)
+                g_static_lights[k] = g_static_lights[k + 1];
+            g_static_light_count--;
+            removed++;
+        } else {
+            i++;
+        }
+    }
+    if (removed)
+        fprintf(stderr, "[asb] static lights: -%d from object %d, %d live\n",
+                removed, handle, g_static_light_count);
 }
 
 static void api_506(asb_script_t *s)   /* [506] FUN_8c029028  start_camera_shake */

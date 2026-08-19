@@ -3,7 +3,10 @@
  * NOT ported. Everything below that is marked "ROM" is traced to a specific
  * function in 1ST_READ.BIN; everything marked "stand-in" is not. */
 
+#include <string.h>
 #include "lighting.h"
+#include "aob_loader.h"   /* AobLight */
+#include "asb_level.h"    /* the runtime static-light registry */
 #include "asw_loader.h"
 
 #include <math.h>
@@ -182,8 +185,38 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
     float tint[HH_MAX_ACTIVE_LIGHTS][3];
     int   n_active = 0;
 
-    for (int i = 0; i < g_asw_lights.count; i++) {
-        const AswLight *l = &g_asw_lights.lights[i];
+    /* The level's own lights, then the ones props registered at runtime
+     * (API[504]). The DC keeps them in separate tables too and its per-frame
+     * gather walks both; merging them here into one candidate loop keeps the
+     * four-light cap and the max-reduction below applying across the two,
+     * which is what the ROM does. */
+    int n_asw     = g_asw_lights.count;
+    int n_static  = asb_static_light_count();
+    for (int i = 0; i < n_asw + n_static; i++) {
+        AswLight tmp;
+        const AswLight *l;
+        if (i < n_asw) {
+            l = &g_asw_lights.lights[i];
+        } else {
+            float world[3];
+            const AobLight *sl = asb_static_light_at(i - n_asw, world);
+            if (!sl) continue;
+            /* Rebuild an AswLight so the shared attenuation kernel applies
+             * unchanged -- a registered light must behave exactly like the
+             * same light loaded from a .ASW. */
+            memset(&tmp, 0, sizeof(tmp));
+            tmp.type = sl->type;
+            memcpy(tmp.pos,    world,      sizeof(tmp.pos));
+            memcpy(tmp.dir,    sl->dir,    sizeof(tmp.dir));
+            memcpy(tmp.colour, sl->colour, sizeof(tmp.colour));
+            tmp.hotspot   = sl->hotspot;
+            tmp.falloff   = sl->falloff;
+            tmp.intensity = sl->intensity;
+            tmp.far_start = sl->far_start;
+            tmp.far_end   = sl->far_end;
+            tmp.near_end  = sl->near_end;
+            l = &tmp;
+        }
         if (l->intensity <= 0.0f) continue;
 
         float d[3];

@@ -24207,3 +24207,63 @@ Wiederholungslauf haette 18 Minuten gekostet, um das zu bestaetigen.
 
 `API[292]`/`API[297]` (Radarkarten) sind unveraendert der groesste Posten, dessen Erreichbarkeit
 **belegt** ist: 182 bzw. 181 Ausfuehrungen ueber 19 Archive.
+
+## (271) Statische Lichter: `API[504]`/`API[505]` — und vier Fehlannahmen auf dem Weg
+
+Der erste Kandidat dieser Sitzung, der aus **gemessener Ausfuehrung** ausgewaehlt wurde statt aus
+einer Korpus-Rangliste: `API[504]` laeuft 312 Mal je Lauf in `S22_GS`, `API[505]` 62 Mal.
+
+### Was gebaut wurde
+
+Drei Teile, weil keiner allein etwas bewirkt:
+
+1. **`LGTS` im AOB-Parser.** 108 Dateien tragen Lichtbloecke, 13 verschiedene Modelle: die
+   Explosionsblitze (`GRENADEEXPLOSIONLIGHT` x68, `DSO_BARREL_EXPLOSION_LIGHT`,
+   `FUELPUMPEXPLOSIONLIGHT`), `CHECKPOINT`, die VR-Tuerlichter. Geparst mit **demselben**
+   `lgts_parse_block()`, das der `.ASW`-Lader benutzt — das Blockformat ist identisch, nur der
+   Container unterscheidet sich.
+2. **Die Laufzeit-Registry**, 32 Plaetze. Die Zahl ist die der Engine, nicht gewaehlt: ihr
+   Bildverbraucher `FUN_8c0c7216` bricht mit dem Literal `"ERROR: More then 32 statics lig[hts]"`
+   ab. Ein Ueberlauf sagt hier dasselbe und laeuft weiter.
+3. **`lighting.c` wertet sie mit aus.** Die registrierten Lichter durchlaufen denselben
+   Daempfungskern und dieselbe Vier-Licht-Obergrenze wie die Levellichter — ein registriertes Licht
+   muss sich verhalten wie dasselbe Licht aus einer `.ASW`.
+
+Live in `S22_GS`: **144 Registrierungen, 56 Entfernungen, ein gemeldeter Ueberlauf**, kein Absturz.
+
+### Vier Fehlannahmen, alle beim Pruefen gefallen
+
+**1. „Der groesste LGTS-Count ist 1."** Geschrieben nach einem Blick in eine Datei. Gemessen: 108
+Dateien, 115 Bloecke, **maximal 8** in einer Datei. Dieselbe Sorte Fehler wie die abgeschnittene
+`JACK.AAD` in (261) — diesmal vor dem Ausliefern gefunden, weil ich nachgezaehlt habe.
+
+**2. `AswLight` liess sich nicht einbetten.** `aob_loader.h` → `asw_loader.h` → `object.h` →
+zurueck. Statt den Zyklus aufzubrechen bekommt der Modell-Pfad eine eigene, schlankere Struktur;
+die `.ASW`-only-Felder haben hier ohnehin keinen Verbraucher. Die **Distanzfelder** mussten mit —
+ohne sie haette ein registriertes Licht anders ausgesehen als dasselbe Licht aus der `.ASW`.
+
+**3. Die Objekte haben gar kein Modell.** `API[504]`s Handle loest ein Objekt auf, dessen
+`aob_model` **NULL** ist: die Skripte spawnen `OBJECT\FX\FuelPumpExplosionLight.AOB` allein, um
+Lichter zu tragen, und nichts auf diesem Port braucht dessen Geometrie. Der Objektname ist der
+Archivpfad, also lassen sich die Bloecke bei Bedarf nachlesen.
+
+**4. `aob_load()` konnte es nicht laden — und das war richtig so.** Diese Dateien sind **325 Byte**
+und enthalten keine Geometrie; der Modell-Lader hat nichts zu bauen und lehnt ab. Gelesen wird jetzt
+direkt der Archiveintrag, nur die `LGTS`-Bloecke.
+
+Auf dem Weg dorthin noch ein alter Bekannter: der Eintrag heisst im Archiv
+`OBJECT\FX\FUELPUMPEXPLOSIONLIGHT.AOB`, das Objekt fuehrt ihn als
+`OBJECT\FX\FuelPumpExplosionLight.AOB`. Aufgeloest wird per **Suffix**, wie ueberall sonst hier —
+derselbe Praefix-Fallstrick, der schon einmal Jack auf einen einzigen Animationsclip begrenzt hat.
+
+### Was nicht belegt ist
+
+Dass die Lichter **sichtbar** wirken. Die Kette ist vollstaendig verdrahtet und die Registry wird
+von `lighting.c` gelesen, aber ein Vorher/Nachher-Bildvergleich waehrend einer Explosion wurde
+nicht gemacht — headless und ohne Ausloeser ist der Moment schwer zu treffen. Belegt ist der
+Datenfluss, nicht das Bild.
+
+> **Ein Kandidat, der „belegt erreicht" ist, ist damit noch nicht „leicht zu bauen".** Diese
+> Auswahl stuetzte sich zum ersten Mal auf gemessene Ausfuehrung — und trotzdem lagen vier
+> Annahmen im Weg, von denen keine aus der Rangliste ersichtlich war. Erreichbarkeit sagt, ob es
+> sich lohnt; sie sagt nichts darueber, was es kostet.

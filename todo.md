@@ -24031,3 +24031,69 @@ anderen Top-Posten nicht der Fall ist.
 > vier Auswahlrunden auf sie gestuetzt. Sie war nicht nutzlos — aber sie kann nicht zwischen „wird
 > oft aufgerufen" und „wird je aufgerufen" unterscheiden, und der Unterschied betrifft 84 % der
 > verbleibenden Stubs.
+
+## (268) Zensus ueber alle 81 Archive — und ein Ausreisser, der die halbe Messung war
+
+(267) mass fuenf Archive, davon zwei mit Prop-Aktivitaet, und schloss daraus auf „381 von 455 Stubs
+laufen nie". Diese Runde misst **alle 81 cd1-Archive**. Die Zahl haelt — aber die Messung hat vor
+allem einen **Fehler** gefunden.
+
+### Der Ausreisser
+
+Roh gemessen: **11.774.162** Prop-Aufrufe gegen 64.980 aus Levelskripten. Ein einziges Archiv,
+`S22_GS` (Tankstelle), liefert davon **11.761.736** — alle anderen 70 zusammen rund **12.400**.
+
+Rund zwanzig APIs stehen dort bei exakt ~560.026 bis 560.280 Aufrufen. Eine feste Sequenz, 560.000
+Mal in 14 Sekunden — das sind rund 40.000 Durchlaeufe **pro Bild**. Keine Nutzung, sondern eine
+Schleife, die innerhalb eines Bildes nicht terminiert.
+
+Die Kandidaten sind eindeutig: nur `DSO_FUELPUMP.ASB`, `DSO_GAS_BIKE.ASB` und `DSO_GAS_BIKE2.ASB`
+enthalten alle zehn der betroffenen APIs — die explodierenden Objekte der Tankstelle.
+`API[206]`/Explosionsschaden laeuft dort 560.280 Mal.
+
+**Das ist ein durch (265) freigelegter Fehler**, kein Fund ueber das Spiel: diese Skripte liefen
+vorher nie, weil nichts sie lud. Dasselbe Muster hat dieses Projekt schon zweimal gesehen
+(`MALL_STAIRS`, todo.md-Eintraege zu VM-Reentranz) — hier ist es **nicht** untersucht und **nicht**
+behoben, nur belegt und eingegrenzt.
+
+### Die Messung ohne den Ausreisser
+
+| | alle 81 | ohne `S22_GS` |
+|---|---:|---:|
+| Archive mit Zensusdaten | 71 | 70 |
+| davon mit Prop-Aufrufen | 20 | 19 |
+| CALL_API Level / Prop | 64.980 / 11.774.162 | 63.909 / **12.426** |
+| verschiedene APIs erreicht | 238 | 232 |
+| davon noch Stub | 136 | 132 |
+| **Stubs, die nie liefen** | 319 | **323 von 455** |
+
+Die Kernaussage aus (267) haelt also ueber den ganzen Katalog: **rund 71 % der verbleibenden Stubs
+erscheinen in keinem Levelstart.** Die Stichprobe von fuenf Archiven hatte 84 % geschaetzt; der
+volle Lauf korrigiert das nach unten, ohne die Aussage umzukehren.
+
+### Was wirklich laeuft
+
+Die meistausgefuehrten Stubs, bereinigt:
+
+```
+   11  13192  int_to_float          -- laengst fertig, nur falsch gezaehlt
+  386   5758  start_value_interpolation      536  4825  show_vrmenu_message
+   12   2478  float_to_int                   505  2469  remove_static_light
+   58   2447  save_checkpoint_snapshot       302  2040  -> FUN_8c083658
+```
+
+Und die zuletzt empfohlenen Radarkarten: `API[292]` **182**, `API[297]` **181** — belegt erreicht,
+in 19 Archiven.
+
+### Die groessten Korpus-Stubs, die in keinem Lauf erschienen
+
+`API[122]` (340 Korpusstellen), `API[379]` (310), `API[514]` (231), `API[116]`/`[117]`/`[118]`
+(je 138). Der Vorbehalt aus (267) gilt unveraendert und ist jetzt wichtiger, nicht kleiner:
+gemessen wurden **Levelstarts**, je 14 Sekunden, ohne Spielfortschritt, Kampf oder Menuebedienung.
+„Nie erschienen" heisst nicht „unerreichbar".
+
+> **Ein Ausreisser, der 99,9 % der Summe stellt, ist kein Datenpunkt — er ist der Befund.** Haette
+> ich die Rohsumme berichtet („11,7 Millionen Prop-Aufrufe, die Prop-Skripte sind der Hauptlast"),
+> waere daraus eine voellig falsche Prioritaet geworden. Die Zahl war nicht Nutzung, sondern ein
+> Skript, das sich aufhaengt — und das wusste ich erst, nachdem ich gefragt hatte, *welches* Archiv
+> sie erzeugt.

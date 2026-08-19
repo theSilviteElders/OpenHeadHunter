@@ -24376,3 +24376,50 @@ Quellen — Skriptargument und Profildatei — beschreiben dieselben Stellen.
 > dieses Level seine Gegner hin" stand seit der `DYNO`-Retraktion als offene Frage im Dokument.
 > Sie ist jetzt zweifach beantwortet, und die Antwort kostete nichts als aufzuhoeren, die
 > Argumente wegzuwerfen.
+
+## (274) Die Gegner-Typtabelle: eingegrenzt, nicht geknackt
+
+(273) endete mit „der naechste Schritt waere, jene Typtabelle zu finden". Dieser Durchgang hat sie
+**eingegrenzt und nicht gefunden** — festgehalten, damit der naechste Anlauf nicht bei null beginnt.
+
+### Was feststeht
+
+Der Gegner-Spawner `FUN_8c0571f4` legt seinen Gegner ueber denselben generischen Spawner an, den
+`DYNO`/`ITEM`/`DOOR` benutzen. Dessen echte Signatur, aus dem Prolog zurueckgewonnen:
+
+```
+FUN_8c09934a  int=r4,r5,r6,r7  flt=fr4..fr9
+```
+
+An der einzigen Aufrufstelle im Gegner-Spawner (`0x8c05760c`):
+
+```
+r5=1  r6=1  r7=-1
+fr4/fr5/fr6 = drei Stack-Floats   (die Position)
+r4          = @(0x130,r15)        <-- der Typ, und genau der ist ungeloest
+```
+
+`r4` kommt aus einem Stapelplatz, nicht aus einem Literal oder einer erkennbaren Tabelle. Der
+Frame ist `0x120` gross, vier Stapelargumente werden unmittelbar vor dem Aufruf geschoben
+(`add #24,r15` danach), sodass der Platz relativ zum unverschobenen Rahmen bei `+0x148` liegt —
+oberhalb der vier Registerparameter, also einer der **Stapelparameter** von `FUN_8c0571f4` selbst.
+
+### Warum das nicht reicht
+
+Selbst mit der richtigen Zuordnung waere es ein **Index in eine Typtabelle**, die dieser Port nicht
+fuehrt. Der Index allein nennt kein Modell. Die offene Frage ist damit nicht „welches Argument",
+sondern „wer fuellt die Tabelle" — und das ist eine eigene Untersuchung, keine Fortsetzung dieser.
+
+Was dagegen **ausgeschlossen** ist, weil geprueft: der `.PPF`-Profilname ist nicht der Modellname
+(`DefaultBiker` hat ein Profil und kein Modell, `PUBERTBIKER` umgekehrt). Diese Abkuerzung gibt es
+nicht.
+
+### Der Ansatz fuer den naechsten Anlauf
+
+`tools/sh4_disasm.py --callargs 0x8c0240c4` an `API[173]`s eigenem Wrapper, so wie es bei `API[206]`
+in (260) funktioniert hat: dort loeste sich derselbe „welcher gepoppte Wert landet wo"-Knoten
+auf, sobald der Wrapper statt der Zielfunktion disassembliert wurde. Danach die Schreiber der
+Tabelle suchen (`tools/find_writers.py`, alle drei Gestalten).
+
+> **Eine Sackgasse gehoert genauso aufgeschrieben wie ein Fund.** Der naechste Anlauf soll nicht
+> dieselben zwanzig Minuten aufwenden, um wieder bei `r4 = @(0x130,r15)` zu landen.

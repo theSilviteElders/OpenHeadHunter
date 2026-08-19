@@ -7112,6 +7112,18 @@ static void api_205(asb_script_t *s)   /* [205] FUN_8c024a3c  configure_enemy_ty
     for (int i = 0; i < 6; i++) asb_pop_int(s);
 }
 
+/* The blast falloff transcribed from FUN_8c06fb7c at 0x8c06fc8c..0x8c06fcb6.
+ * Full damage inside `inner`, zero at or beyond `outer`, linear between.  The
+ * caller applies the DC's own 30.0 floor -- it lives in the caller there too,
+ * not in this arithmetic. */
+static float asb_blast_damage(float d, float inner, float outer, float max_damage)
+{
+    if (d >= outer)  return 0.0f;
+    if (d <  inner)  return max_damage;
+    if (outer <= inner) return max_damage;         /* guard the DC never needs */
+    return max_damage * (outer - d) / (outer - inner);
+}
+
 static void api_206(asb_script_t *s)   /* [206] trigger_area_hazard_check(a, b, c, type_mask) (tentative) — FUN_8c024ad8 -> FUN_8c06ffbc */
 {
     /* DC: pops 1 int, 6 floats, then 1 int (type_mask), forwards them to
@@ -7151,15 +7163,106 @@ static void api_206(asb_script_t *s)   /* [206] trigger_area_hazard_check(a, b, 
      * radius against the player, apply damage" script call. Not
      * implemented (no player HP field exists on this port yet). Pop the
      * correct 8-value shape (previous stub already had this right —
-     * comment/label-only fix). */
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * comment/label-only fix). 
+     *
+     * ARGUMENT FORM RESOLVED 2026-08-19 (todo.md (260)).  Entry (259)
+     * left this as an open question: the comment above says "1 int, 6
+     * floats, 1 int", while `tools/sh4_disasm.py --signature` reports the
+     * target as `int=r4,r5,r6 flt=fr4,fr5,fr6`.  Both are right, and the
+     * apparent contradiction is the answer -- **r5 is a POINTER to a vec3
+     * built on the wrapper's own stack**, not a scalar.  Disassembling
+     * FUN_8c024ad8 shows exactly where each popped value lands:
+     *
+     *   pop1 -> @r15+0  -> r6   the bitmask
+     *   pop2 -> @r15+8  -> fr6
+     *   pop3 -> @r15+12 -> fr5
+     *   pop4 -> @r15+16 -> fr4
+     *   pop5 -> @r15+28  }
+     *   pop6 -> @r15+24  }-> r5 = &@r15[20], i.e. the vec3 {x,y,z}
+     *   pop7 -> @r15+20  }
+     *   pop8 -> @r15+4  -> r4   an int, role not established
+     *
+     * FUN_8c06ffbc's prologue confirms r6 is the mask (`tst #2,r0` on it)
+     * and re-issues fr4/fr5/fr6 unpermuted to both branch targets.
+     *
+     * The three floats then name themselves, from the damage arithmetic
+     * at 0x8c06fc8c..0x8c06fcb6 (player branch, bit 0x1):
+     *
+     *   d = distance(blast_pos, hero_pos)      FUN_8c011526, hero at
+     *                                          0x8c2e1a64
+     *   if (d >= fr5)          -> return, no damage at all
+     *   if (d <  fr4)          -> damage = fr6
+     *   else                      damage = fr6 * (fr5 - d) / (fr5 - fr4)
+     *   if (damage > 30.0f)    -> apply via FUN_8c10e8b6
+     *
+     * So **fr4 = inner radius, fr5 = outer radius, fr6 = maximum damage**,
+     * a textbook linear blast falloff with a hard 30.0 floor below which
+     * nothing is applied at all.  The enemy branch (bit 0x2,
+     * FUN_8c06f978) gates on the same fr5 through the same distance
+     * helper, which is a second independent confirmation of that one.
+     *
+     * The corpus agrees: DSO_GRENADE passes inner=200, outer=500 and
+     * damage=40 or 70 depending on an event argument -- the only value
+     * that differs between its two call sites -- and DSO_MINE passes the
+     * same 70 with its radii computed at runtime.  Every call site in the
+     * game passes mask=7, i.e. all three branches at once.
+     *
+     * IMPLEMENTED, in part.  Bit 0x1 computes the real damage number but
+     * has nowhere to put it: there is still no player HP field on this
+     * port (`max_health` exists only in `.PPF` enemy profiles), so the
+     * value is reported rather than applied.  Bits 0x2/0x4 ARE wired: the
+     * DC notifies each hit enemy/prop by firing script event 0x1d into
+     * its own linked-script array, and that array plus its dispatch have
+     * existed here since API[15] and API[44].  Not reproduced: the
+     * line-of-sight check (FUN_8c046e96 against the `_dec` tree) and the
+     * knockback impulse on bit 0x4. */
+    int   mask       = asb_pop_int(s);
+    float max_damage = asb_pop_float(s);
+    float outer      = asb_pop_float(s);
+    float inner      = asb_pop_float(s);
+    float bz         = asb_pop_float(s);
+    float by         = asb_pop_float(s);
+    float bx         = asb_pop_float(s);
+    int   src        = asb_pop_int(s);
+    (void)src;
+
+    if (outer <= 0.0f) return;
+
+    if (mask & 0x1) {
+        GameObject *hero = asb_resolve_obj(g_asb_player_slot);
+        if (hero) {
+            float dx = hero->pos[0] - bx, dy = hero->pos[1] - by, dz = hero->pos[2] - bz;
+            float d  = sqrtf(dx*dx + dy*dy + dz*dz);
+            float dmg = asb_blast_damage(d, inner, outer, max_damage);
+            if (dmg > 30.0f)
+                fprintf(stderr, "[asb] blast: player at d=%.0f takes %.1f "
+                        "(no HP field to apply it to)\n", (double)d, (double)dmg);
+        }
+    }
+
+    if (mask & 0x6) {
+        ObjectManager *mgr = objman_get_global();
+        int notified = 0;
+        for (int i = 0; mgr && i < mgr->count; i++) {
+            GameObject *o = mgr->slots[i];
+            if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
+            if (o == asb_resolve_obj(g_asb_player_slot)) continue;   /* bit 0x4 excludes the player */
+            if (o->linked_script_count <= 0) continue;
+            float dx = o->pos[0] - bx, dy = o->pos[1] - by, dz = o->pos[2] - bz;
+            float d  = sqrtf(dx*dx + dy*dy + dz*dz);
+            if (d >= outer) continue;
+            for (int k = 0; k < o->linked_script_count; k++) {
+                int slot = o->linked_scripts[k];
+                if (g_asb_manager && slot >= 0 && slot < g_asb_manager->count &&
+                    g_asb_manager->scripts[slot])
+                    asb_script_dispatch(g_asb_manager->scripts[slot], 0x1d, 0, 0);
+            }
+            notified++;
+        }
+        if (notified)
+            fprintf(stderr, "[asb] blast at (%.0f,%.0f,%.0f) r=%.0f: event 0x1d to %d object(s)\n",
+                    (double)bx, (double)by, (double)bz, (double)outer, notified);
+    }
 }
 
 static void api_207(asb_script_t *s)   /* [207] register_ui_object_marker(key, ...) (tentative) — FUN_8c024b58 -> FUN_8c0c34f4 */

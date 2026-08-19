@@ -5677,6 +5677,45 @@ static void api_159(asb_script_t *s)   /* [159] FUN_8c022b04  noop_159 (confirme
  * sentinel is a property of the *script-facing* handle, not of the pool, and
  * an object's linked_scripts array is read directly rather than pushed to a
  * script, so the restriction does not apply there. */
+/* Load a FRESH instance of a script, even if one is already in the pool.
+ *
+ * The DC splits this in two: one parsed "template" per script (32 max) that
+ * instances share, and up to 128 instances that each carry their own PC and
+ * variables. This pool has no such split, so a separate instance means a
+ * separate full load -- more memory than the DC uses, same semantics.
+ *
+ * The semantics are what matter. Sharing one instance between several objects
+ * is not a small divergence: S22_GS spawns 41 props whose type names
+ * DSO_Gas_Bike2, and dispatching the spawn event to one shared instance 41
+ * times resets its PC 41 times mid-run. Measured: 11,795,977 executed
+ * CALL_API in 14 seconds against 423 with the dispatch disabled. That is the
+ * concrete cost of the shortcut, and it is why this exists.
+ *
+ * Falls back to the shared instance when the pool is full, which keeps a
+ * crowded level running (wrongly, but running) instead of dropping scripts. */
+int asb_load_script_instance(const char *name)
+{
+    if (!name || !name[0] || !g_asb_manager) return -1;
+
+    char search[300];
+    snprintf(search, sizeof(search), "%s.ASB", name);
+    if (!game_ahf_find_entry(search)) return -1;
+
+    if (g_asb_manager->count >= ASB_MAX_SCRIPTS) {
+        static int warned = 0;
+        if (!warned++)
+            fprintf(stderr, "[asb] script pool full (%d) -- further props share "
+                    "one instance, which the DC does not do\n", ASB_MAX_SCRIPTS);
+        return asb_load_script_by_name(name);
+    }
+
+    const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
+    int size = game_ahf_entry_size();
+    if (!data || size <= 0) return -1;
+    if (!asb_manager_load(g_asb_manager, data, (size_t)size, search)) return -1;
+    return g_asb_manager->count - 1;
+}
+
 int asb_load_script_by_name(const char *name)
 {
     if (!name || !name[0] || !g_asb_manager) return -1;

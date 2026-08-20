@@ -325,6 +325,15 @@ void agd_door_tick(void);
  * transform -- see the note in agd_door_tick(). */
 float agd_door_value(int id);
 
+/* FUN_8c08ff98 -- ITEM index -> objman slot, or -1.  This is API[321], and the
+ * forward direction of agd_item_index_from_object(). */
+int agd_item_object_handle(int index);
+
+/* FUN_8c090010 -- give every live item the level's own script, which is how an
+ * item becomes reachable by script events at all.  Returns the number linked;
+ * idempotent, so a caller without a sharp "entered gameplay" edge may retry. */
+int agd_item_link_script(int script_slot);
+
 /* HH_AGD_TEST=1 -- round-trip both lookups against the live tables. */
 void agd_registry_selftest(void);
 

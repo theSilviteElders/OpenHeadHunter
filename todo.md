@@ -25189,3 +25189,88 @@ der Zustellung 10 vom Wert abzieht, damit ein spaeterer Implementierer nicht den
 
 **30,2 % → 31,3 %** (187 → 194 von 619). Sieben Eintraege: 320, 344, 345, 254, 255, 423, 425.
 `API[338]`/`[339]` zaehlten schon vorher als wirksam (Flaggenhaelfte) und wurden nur echt gemacht.
+
+---
+
+## (285) Der ITEM-Cluster war nie ein Wissensproblem — er wartete auf die Tabelle aus (283)
+
+Fuenf wirkungslose Eintraege nannten alle denselben Blocker: „keine ITEM-Tabelle auf diesem Port".
+Zusammen **399 Aufrufe in 53 Skripten**. Die Tabelle gibt es seit (283); dieser Durchgang raeumt
+nach.
+
+### `FUN_8c090010` — wie ein Item ueberhaupt skriptfaehig wird
+
+```
+for (p = DAT_8c150dec; p < DAT_8c150df0; p += 0xc)
+    if (p[+8]) obj->linked_scripts[obj->linked_script_count++] = script;
+```
+
+Die DC laeuft das einmal aus der Modus-5-Einstiegssequenz (`FUN_8c095274`), wenn sich das
+Level-Hauptskript ueber `API[163]` selbst registriert hat. **Jedes** platzierte Item eines Levels
+teilt sich dieses eine Skript. Das war schon am 2026-07-17 herausgefunden und liess sich damals
+nicht bauen — Items spawnten nicht. Jetzt: `agd_item_link_script()`, idempotent aus dem Bild-Tick,
+weil dieser Port keine so scharfe „Spiel beginnt"-Kante hat. Gemessen: 13/13 in `S27_HQ_3`, 15/15
+in `S22_GS`.
+
+### Zwei Zeiger-Hopser, die als Offsets in der Doku standen
+
+Beide Eintraege lasen `+8` als Datenfeld statt als Zeiger:
+
+- `API[321]` hiess `get_item_flags` und sollte „ein ganzes 4-Byte-Wort bei +8" lesen, „die
+  Sichtbarkeitsbyte plus 3 Nachbarn". `FUN_8c08ff98` ist eine Zeile: `return *(u32*)(index*0xc +
+  base + 8)` — und `+8` ist das **erzeugte Objekt**. Also `get_item_object(index)`, die
+  Vorwaertsrichtung von `API[320]`. Die 2024er Vermutung „soll wohl als Objekthandle dienen" war
+  richtig, die spaetere Doku hat sie ueberschrieben.
+- `API[614]` schrieb angeblich „`entry+8+3`". Tatsaechlich: `*(u8*)( *(u32*)(index*0xc+base+8) + 3 )
+  = value` — erst dereferenzieren, dann Byte 3 **des Objekts**, also `OBJ_FLAG_VISIBLE`.
+  `set_item_visible(index, sichtbar)`.
+
+> **Ein Zeigerhopser sieht im Dekompilat aus wie ein Offset.** `entry+8+3` und `*(entry+8)+3` sind
+> im Fliesstext ununterscheidbar, und die falsche Lesart erzeugt ein plausibles Feld („gepacktes
+> Wort"), das nie existiert hat. Wer `+a+b` in einer Notiz liest, sollte im Dekompilat nachsehen,
+> ob dazwischen ein `*` steht.
+
+### Die dritte Flaggenbank
+
+`FUN_8c07ba18(id, wert)` = `cond_flag_set(0x30, FUN_8c094de2(id), wert)`. `FUN_8c094de2` ist der
+**dritte** per-Level-Aufloeser neben `FUN_8c094d98` (Baenke 0/0x10/0x20) und `FUN_8c094db6`
+(Bank 0x50), gegen eine dritte Basistabelle (`DAT_8c151154`). Alle drei sind auf diesem Port die
+Identitaet und jetzt alle drei in Benutzung. `API[268]` setzt Bank 0x30, `API[614]` schreibt sie
+nebenbei mit.
+
+### `API[269]` ist die Aufsammel-Erkennung — und bleibt trotzdem stehen
+
+Vollstaendig gelesen:
+
+```
+for (p = base; p < end; p += 0xc)
+    if (p[+8] && pos(p[+8]) == coords[idx]) return;   // steht noch da
+cond_flag_set(0x30, resolve(idx), 0);                 // weg
+```
+
+Das ist **„wurde das Ding mitgenommen?"** — das Naechste an einer Aufsammel-Erkennung, was in
+diesem Projekt bisher gefunden wurde, und ausdruecklich *kein* Beruehrungs-Trigger, sondern eine
+Abfrage. Die Flaggenhaelfte waere trivial. `coords` ist eine Laufzeittabelle bei `0x8C242200`,
+Schrittweite `0x14`, **deren Erzeuger nicht gefunden ist**; bekannte Leser sind `FUN_8c07ba44` und
+das VMU-Speicherpaar `FUN_8c0dcc50`/`FUN_8c0dc9a8`.
+
+Genau das macht die naheliegende Abkuerzung falsch: eine save-persistente Koordinatentabelle ist
+keine Kopie der AGD-Positionen. Und die Indexraeume unterscheiden sich — `idx` indiziert `coords`,
+die Schleife laeuft ueber **alle** Items. Die Frage lautet „steht *irgendetwas* hier", nicht „steht
+Item `idx` noch da". Wer die Flagge bedingungslos schriebe, kehrte die Bedeutung bei jedem Aufruf
+um, der frueh haette zurueckkehren sollen.
+
+> **Eine Tabelle, die im Spielstand liegt, ist keine Kopie der Leveldatei.** Der Reflex, `coords[idx]`
+> durch `g_item_records[idx].pos` zu ersetzen, haette eine andere Funktion unter diesem Namen
+> gebaut. Der naechste Schritt ist eine einzige Frage: wer schreibt `0x8C242200`?
+
+### `API[259]` halb
+
+Die Fokusposition ist exakt und gebaut (Item-Position, ersatzweise die des Spielers — die DC macht
+genau diesen Rueckfall), veroeffentlicht ueber denselben Kamerapunkt, den `API[150]` setzt und
+`API[151]` anfaehrt. Nicht gebaut: der Modus-0xf-Moment mit dem erzwungenen Extrabild
+(`FUN_8c04efe0`) — dieser Port kann aus einem Skript heraus kein geschachteltes Bild rechnen.
+
+### Balken 3
+
+**31,3 % → 32,0 %** (194 → 198 von 619): 259, 268, 321, 614.

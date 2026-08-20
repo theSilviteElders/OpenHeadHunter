@@ -1210,3 +1210,52 @@ void agd_registry_selftest(void)
     fprintf(stderr, "[agd-test] doors %d/%d round-trip, items %d/%d round-trip, motion=%s\n",
             dok, dok + dbad, iok, iok + ibad, moved ? "yes" : "no");
 }
+
+/* index -> spawned object (objman slot), or -1.  FUN_8c08ff98, which is a
+ * plain `*(u32 *)(index * 0xc + DAT_8c150dec + 8)` -- the forward direction of
+ * agd_item_index_from_object() above.  This is API[321]. */
+int agd_item_object_handle(int index)
+{
+    if (index < 0 || index >= g_item_count) return -1;
+    return item_handle_still_valid(&g_item_records[index]) ? g_item_records[index].handle : -1;
+}
+
+/* FUN_8c090010 -- append one script instance to every live item's own linked-
+ * script array:
+ *
+ *     for (p = DAT_8c150dec; p < DAT_8c150df0; p += 0xc)
+ *         if (p[+8]) obj->linked_scripts[obj->linked_script_count++] = script;
+ *
+ * The DC runs this from the mode-5 gameplay-entry sequence (FUN_8c095274),
+ * after the level's own top-level script has self-registered through API[163].
+ * Every placed item in a level therefore shares one interaction script -- the
+ * level's own -- rather than each having its own; that was established in the
+ * 2026-07-17 pickup investigation, which then could not build this because
+ * items did not spawn at all. They do now.
+ *
+ * Returns the number of items linked. */
+int agd_item_link_script(int script_slot)
+{
+    if (script_slot < 0) return 0;
+    ObjectManager *mgr = objman_get_global();
+    int linked = 0;
+
+    for (int i = 0; i < g_item_count; i++) {
+        AgdItemRecord *rec = &g_item_records[i];
+        if (!item_handle_still_valid(rec)) continue;
+        GameObject *obj = mgr->slots[rec->handle];
+
+        /* Idempotent: the DC calls this once per gameplay entry, this port has
+         * no equally sharp "entered gameplay" edge, so the caller may retry. */
+        int already = 0;
+        for (int k = 0; k < obj->linked_script_count; k++)
+            if (obj->linked_scripts[k] == script_slot) { already = 1; break; }
+        if (already) continue;
+
+        if (obj->linked_script_count >= 5) continue;
+        obj->linked_scripts[obj->linked_script_count++] = script_slot;
+        obj->state_machine = 0x35;      /* what link_script stamps, as in the DYNO loop */
+        linked++;
+    }
+    return linked;
+}

@@ -24715,3 +24715,79 @@ API→Implementierung ist daher durch Inspektion belegt (Pop-Reihenfolge gegen d
 Aufrufstellen), das Verhalten durch den Lauf.
 
 Balken 3: 27,8 % → **29,4 %** (172 → 182).
+
+## (278) API[24] verdrahtet, die Menuefamilie ist blockiert — und wie viel vom Rest ueberhaupt geht
+
+Die naechsten zwei der Rangliste aus (276). Einer ging, einer nicht — und der, der nicht ging,
+war der lehrreichere.
+
+### `API[24]`: 308 Aufrufstellen, und der Effekt war belegbar
+
+Der Kopfkommentar endete seit 2026-07-29 mit „Not implemented, deliberately: this port has a single
+global directional light". **Dieser Satz war inzwischen falsch** — seit dem Per-Vertex-
+Beleuchtungsmodell ((69)-(79)) stimmt er nicht mehr. Zwei Dinge mussten zusammenkommen:
+
+1. **Die benannte Lichttabelle gibt es hier schon.** Der DC fuellt sie (`0x8c26edc8`, Stride 0x7c,
+   Name bei `+0x70`) mit `FUN_8c0b9df8` — und genau diesen Parser fuehrt dieser Port bereits als
+   seinen LGTS-Leser. `g_asw_lights` **ist** jene Tabelle, Namen inklusive (`asw_loader.h`,
+   `AswLight.name[64]`).
+2. **Der Effekt ist belegt, nicht geraten.** In `FUN_8c0c7216` — dem Gather, den `lighting.c`
+   portiert — steht: ist das Typbyte des Kandidaten `+0x1c == 3` (SUN, derselbe Wert, den dieser
+   Port als `ASW_LIGHT_SUN` fuehrt), dann ist der in das Vier-Licht-Feld geschriebene Skalar
+   **nicht** das Daempfungsergebnis, sondern `obj+0x1c8` — der Float, den API[24] schreibt.
+
+Alle 308 Aufrufstellen uebergeben `Sunlight`/`SunLight`/`Sunlight_tunnel`/`Sunlight01`/
+`Sunlight_inside`, und jeder dieser Saetze ist ein SUN-Satz. Der Namensvergleich ist
+gross-/kleinschreibungsunabhaengig wie `FUN_8c0dd3a4` — was hier zaehlt, denn der Korpus schreibt
+es sowohl `Sunlight` (194) als auch `SunLight` (74).
+
+Eine Feinheit, die beim Lesen fast untergegangen waere: die Ueberschreibung gilt fuer **jedes**
+SUN-Licht im Gather, nicht nur fuer den gebundenen Satz. `obj+0x1b0` waehlt den Satz nur fuer die
+Ueberblendung `FUN_8c0c7054`, und die ist nicht portiert.
+
+Die Bindung haengt am `AOBModel`-Zeiger statt an einem Objekt-Handle, weil das ist, was die
+Renderpfade in der Hand haben — und jedes `GameObject` besitzt seine eigene `malloc`-Kopie, der
+Zeiger ist also je Objekt eindeutig. `hh_light_begin_model()` macht eine Bindung wirksam; ein
+Renderpfad, der es nie ruft, bleibt unberuehrt. Deshalb musste **kein** Aufrufer von
+`hh_light_vertex()` angefasst werden, um das einzubauen — die zwei Pfade in `aob_loader.c` rufen es,
+`object.c`s geskinnter Pfad ebenfalls (dort nur lokal, die Datei wird nicht committet).
+
+Belegt in ANGELA_F1: `bind 'SunLight' (SUN) -> object 308 'JackHalfAction' intensity 1` und
+dasselbe fuer `AngelaAtBar`.
+
+### Die Menuefamilie: blockiert, und das ist der Befund
+
+`API[230]`/`[289]`/`[374]` (~74 Skripte) **nicht implementiert, mit Begruendung**. `API[289]` baut
+ueber `FUN_8c083bcc` (972 Zeilen) den kompletten 4-Reiter-Pausenmenue-Widgetsatz. `font2d.h` dieses
+Ports nennt „(hud + text + menu)" selbst **das groesste fehlende Subsystem**. Das ist ein
+Feature-Projekt, keine API-Verdrahtung. `API[374]` registriert benannte SFX-Baenke
+(`Menu_InputOk` usw.), deren Namensaufloesung ebenfalls fehlt. Eine Attrappe zu bauen waere genau
+die Erfindung, die diese Datei fuenfmal zuruecknehmen musste.
+
+Ersatzweise geliefert: **`API[231]`** (75 Skripte, 1:1). Der DC ruft den Level-Reset und legt den
+Kontextzeiger des rufenden Skripts in `DAT_8c151dec` — der Port fuehrt jetzt dasselbe
+(`asb_item_interaction_script()`). Belegt: `ANGELA_F1.ASB` traegt sich selbst ein. Der
+**Verbraucher** fehlt weiterhin, und zwar weil er nie gefunden wurde: der Beruehrungsausloeser, der
+dieses Skript beim Betreten eines platzierten AGD-`ITEM` feuert, ist unlokalisiert. Eine
+Naeheabfrage dort haette den Mechanismus erfunden, nicht portiert.
+
+### Wie viel vom Rest ueberhaupt geht
+
+Zwei blockierte Familien hintereinander (Radar in (276), Menue hier) waren Anlass, das zu messen
+statt weiter zu raten. `tools/progress_bars.py --verbose` teilt die wirkungslosen Eintraege jetzt
+danach, ob ihr eigener Kommentar einen Satz der Sorte „no X exists on this port" traegt:
+
+| | Anzahl | Anteil |
+|---|---|---|
+| an einem fehlenden Subsystem blockiert | 156 | 36 % |
+| kein solcher Satz — hier zuerst schauen | 279 | 64 % |
+
+Die Messung ist nur so gut wie die Prosa: ein Eintrag, dessen Kommentar den Satz nie bekommen hat,
+landet im falschen Eimer. Als Triage taugt sie, als Aussage ueber das ROM nicht — steht so im Code.
+
+> **Ein blockierter Eintrag sieht in einer Nutzungsrangliste genauso gross aus wie ein
+> verdrahtbarer.** Breite und Aufrufzahl messen, wie wichtig etwas dem *Spiel* ist, nicht, wie
+> erreichbar es *diesem Port* ist. Zwei Familien hintereinander sind daran gescheitert. Die
+> Rangliste braucht eine zweite Achse, und die ist jetzt da.
+
+Balken 3: 29,4 % → **29,7 %** (182 → 184).

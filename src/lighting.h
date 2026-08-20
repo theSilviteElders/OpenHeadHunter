@@ -79,4 +79,39 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
  * the per-vertex work entirely on unlit content (the AHF browser scene). */
 int hh_lighting_active(void);
 
+/* ------------------------------------------------------------------ */
+/* Per-object SUN intensity -- API[24]                                  */
+/* ------------------------------------------------------------------ */
+/* Ground truth (FUN_8c0c7216 @ 0x8c0c74e2 in the gather above): when a
+ * candidate light's type byte is 3 -- SUN, the same value this port calls
+ * ASW_LIGHT_SUN -- the scalar written into the four-light array is NOT the
+ * attenuation result.  It is `obj+0x1c8`, the float API[24] stores on the
+ * object (optionally multiplied by an occlusion query when _DAT_8c296130
+ * is set, which this port does not have).  All 308 corpus call sites of
+ * API[24] pass a light named Sunlight/SunLight/Sunlight_tunnel/
+ * Sunlight01/Sunlight_inside, and every one of those is a SUN record.
+ *
+ * Note the scope: the override applies to EVERY sun light the gather
+ * considers, not only to the record the object is bound to.  The binding
+ * itself (obj+0x1b0) selects which record the cross-fade FUN_8c0c7054
+ * works on, and that function is not ported.
+ *
+ * The binding is keyed by the object's AOBModel pointer rather than by an
+ * object handle, because that is what the render paths have in scope --
+ * and each GameObject owns its own malloc'd copy of the model, so the
+ * pointer is unique per object.  `const void *` rather than `AOBModel *`
+ * for the reason given above: AOBModel is an anonymous typedef.
+ *
+ * hh_light_begin_model() is what makes a binding take effect for the
+ * vertices that follow; a render path that never calls it is simply
+ * unaffected, which is why adding this did not require touching every
+ * caller of hh_light_vertex(). */
+void hh_light_bind_sun(const void *model_key, float intensity);
+void hh_light_unbind_sun(const void *model_key);
+void hh_light_bindings_reset(void);
+
+/* Select whose binding the following hh_light_vertex() calls use.  NULL,
+ * or a key with no binding, restores the light's own attenuation. */
+void hh_light_begin_model(const void *model_key);
+
 #endif /* HH_LIGHTING_H */

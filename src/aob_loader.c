@@ -1912,6 +1912,10 @@ uint32_t aob_surf_vram_now(const AOBModel *model, int si)
 
 void aob_render_with_matrix(const AOBModel *model, const float *m)
 {
+    /* API[24]'s per-object SUN intensity applies to the vertices this
+     * call is about to light -- see lighting.h. */
+    hh_light_begin_model(model);
+
     if (model->vertex_count == 0) return;
 
     int base_ctx = kmyGetRenderContext();
@@ -2281,6 +2285,10 @@ const float *aob_resolve_vertex_matrix(const AOBModel *model, int vi, const floa
 
 void aob_render_skinned(const AOBModel *model)
 {
+    /* API[24]'s per-object SUN intensity applies to the vertices this
+     * call is about to light -- see lighting.h. */
+    hh_light_begin_model(model);
+
     if (model->vertex_count == 0) return;
     float identity[12] = { 1,0,0,0, 0,1,0,0, 0,0,1,0 };
 

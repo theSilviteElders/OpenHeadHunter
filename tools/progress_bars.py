@@ -91,6 +91,50 @@ SUPPORTED_EXTS = {
 # failure mode the 2026-08-07 note warns about, one comment lower down.
 
 
+# ---------------------------------------------------------------------
+# Bar 3 follow-up: WHY the inert entries are inert.
+#
+# The 437 that Bar 3 counts as inert are not one pile.  Most carry a
+# sentence in their own comment saying the behaviour has nowhere to land
+# on this port -- "No rigid-body system exists on this port", "no menu
+# system exists on this port", "Not implemented".  Those are blocked on a
+# missing SUBSYSTEM, and wiring the API is the small half of the job.
+# The rest have no such sentence, which makes them the candidates worth
+# looking at first.
+#
+# This is a measurement over the file's own prose, so it is only as good
+# as the prose -- an entry whose comment never got the sentence lands in
+# the wrong bucket.  It is a triage aid, not a fact about the ROM.
+# ---------------------------------------------------------------------
+_BLOCKED_PHRASES = (
+    "exists on this port",
+    "exist on this port",
+    "not implemented on this port",
+    "no such system",
+    "this port has no",
+    "this port does not have",
+)
+
+
+def compute_inert_reasons():
+    path = os.path.join(ROOT, "src", "asb_api.c")
+    with open(path) as f:
+        content = f.read()
+
+    _, _, inert = compute_bar3()
+    inert_set = set(inert)
+
+    blocked, open_ = [], []
+    for idx, body in _api_bodies(content):
+        if idx not in inert_set:
+            continue
+        low = body.lower()
+        if any(ph in low for ph in _BLOCKED_PHRASES):
+            blocked.append(idx)
+        else:
+            open_.append(idx)
+    return blocked, open_
+
 def bar(pct, width=24):
     filled = round(width * pct / 100)
     return "`" + "▓" * filled + "░" * (width - filled) + "`"
@@ -264,6 +308,16 @@ def main():
             print(f"[{mark}] {e or '(none)':8s} {c:6d}  {c/total_files*100:5.1f}%", file=sys.stderr)
         print(f"\n--- inert ASB APIs ({len(inert_indices)}) ---", file=sys.stderr)
         print(" ".join(str(i) for i in inert_indices), file=sys.stderr)
+
+        blocked, open_ = compute_inert_reasons()
+        total_inert = len(blocked) + len(open_)
+        if total_inert:
+            print(f"\n--- why inert ---", file=sys.stderr)
+            print(f"blocked on a missing subsystem: {len(blocked)} "
+                  f"({len(blocked)/total_inert*100:.0f}%)", file=sys.stderr)
+            print(f"no such sentence (look here first): {len(open_)} "
+                  f"({len(open_)/total_inert*100:.0f}%)", file=sys.stderr)
+            print(" ".join(str(i) for i in open_), file=sys.stderr)
 
 
 if __name__ == "__main__":

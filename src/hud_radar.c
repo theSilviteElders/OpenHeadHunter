@@ -600,7 +600,36 @@ static void hud_radar_draw(void)
 {
     /* Master enable, ground-truthed: the DC's draw routine tests
      * _DAT_8c25ba5c first and branches over everything. */
-    if (!g_loaded || g_mode == 0 || g_state == 0) return;
+    if (!g_loaded) return;
+
+    /* HH_RADAR_SHOW forces the radar on (1) or off (0); unset leaves the
+     * script's own mode/state alone. Added 2026-08-20 as the CONTROL SURFACE
+     * for headless verification, and the first thing it did was overturn a
+     * wrong conclusion of mine: a screenshot pair taken with and without
+     * HH_RADAR_SHOW=1 differed in 1 of 12288 samples, which read as "the radar
+     * draws nothing" -- until the probe showed mode=4 state=1 in BOTH runs,
+     * because a level script had already turned it on. The env variable had
+     * changed nothing, so the "control" was a second copy of the experiment.
+     *
+     * With a real control (HH_RADAR_SHOW=0), the same pair differs in 7952 of
+     * 230400 samples over x980..1244 y60..392 -- the radar rect plus the text
+     * strip below it. The radar renders. Mean brightness inside the box is 17
+     * with it and 0 without, and 97 samples exceed 420, which is the player
+     * blip and the contacts.
+     *
+     * The panel itself being nearly invisible is faithful, not a defect: the
+     * level script sets colour 0 to 0x60000000 -- 37% alpha over pure BLACK. */
+    {
+        static int force = -1;
+        if (force < 0) {
+            const char *e = getenv("HH_RADAR_SHOW");
+            force = (e && e[0] == '1') ? 1 : ((e && e[0] == '0') ? 2 : 0);
+        }
+        if (force == 2) return;
+        if (force == 1) { if (!g_mode) g_mode = 1; if (!g_state) g_state = 1; }
+    }
+
+    if (g_mode == 0 || g_state == 0) return;
 
     /* Four game modes also suppress the radar. GROUND-TRUTHED 2026-08-06;
      * the DC's own gate, FUN_8c0b2758.c:85, is four inequalities against

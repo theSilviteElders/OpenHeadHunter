@@ -76,6 +76,58 @@ void  hud_radar_set_jam_suppressed(int suppressed);
 float hud_radar_get_jam(void);
 
 /* Non-zero once init succeeded and at least one sprite loaded. */
+/* ------------------------------------------------------------------ */
+/* Contact-blip pool -- API[413]/[414]/[415]/[417]/[422]                */
+/*                                                                      */
+/* The DC does not plot "every object near the player". It plots one    */
+/* record per entry in a 0x28-byte pool at 0x8C25BA98, counted by       */
+/* _DAT_8c25bf48, that scripts fill explicitly. Three constructors,     */
+/* all writing the same record:                                         */
+/*                                                                      */
+/*   FUN_8c0b123e(obj)          API[417] -- follow a live object        */
+/*   FUN_8c0b110c(id, value)    API[413] -- follow an entity by id      */
+/*   FUN_8c0b12e8(x, z, k, f)   API[422] -- a fixed world point         */
+/*                                                                      */
+/* plus FUN_8c0b1388(id) to remove one (API[414], swap-with-last) and   */
+/* FUN_8c0b1424() to drop them all (API[415]).                          */
+/*                                                                      */
+/* Record layout, recovered from the three constructors together (the   */
+/* decompile addresses the same record from two different bases, which  */
+/* is why +0x00 and +0x10 both look like "the first field"):            */
+/*                                                                      */
+/*   +0x00 f32  world X        (point blips only)                       */
+/*   +0x08 f32  world Z        (point blips only)                       */
+/*   +0x0c i32  kind/label     (point blips only)                       */
+/*   +0x10 i32  id             (obj->+0x1c for object blips)            */
+/*   +0x14 i32  value                                                   */
+/*   +0x18 ptr  the followed object, 0 for a point blip                 */
+/*   +0x1c i32  active, always 1 at construction                        */
+/*   +0x20 i32  flag                                                    */
+/*   +0x24 i32  0                                                       */
+/*                                                                      */
+/* Note FUN_8c0b1388 copies only +0x10 and +0x14 when it swaps the last */
+/* record down. That is what the ROM does; it is transcribed, not       */
+/* "fixed", and the consequence is noted in hud_radar.c.                */
+/* ------------------------------------------------------------------ */
+
+/* FUN_8c0b123e -- follow an objman slot. `id` is the script-visible id the
+ * DC reads out of the object (obj+0x1c); pass -1 if there is none. */
+void hud_radar_blip_add_object(int handle, int id);
+
+/* FUN_8c0b110c -- follow an entity by id, resolving it to a live object. */
+void hud_radar_blip_add_id(int id, int value);
+
+/* FUN_8c0b12e8 -- a blip at a fixed world XZ. Returns the pool index. */
+int  hud_radar_blip_add_point(float x, float z, int kind, int flag);
+
+/* FUN_8c0b1388 -- remove every blip carrying `id`. */
+void hud_radar_blip_remove(int id);
+
+/* FUN_8c0b1424 -- drop the whole pool. */
+void hud_radar_blips_reset(void);
+
+int  hud_radar_blip_count(void);
+
 int  hud_radar_active(void);
 
 #endif /* HUD_RADAR_H */

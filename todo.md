@@ -25368,3 +25368,105 @@ Zwei kleinere offene Punkte, als Frage notiert statt als Antwort:
 ### Balken 3
 
 **32,0 % → 32,5 %** (198 → 201 von 619): 292, 293, 297.
+
+---
+
+## (287) Der Radar-Blip-Pool: fuenf APIs, ein Array — und zwei davon hiessen falsch
+
+`API[417]` galt als „add_radar_blip (tentative)", `API[413]`/`[414]` als „register_enemy_job"/
+„unregister_enemy_job", `API[415]` als „reset_DAT_8c25bf48". Alle fuenf bedienen **dasselbe
+Array**: den Kontakt-Blip-Pool des Radars, `0x28` Bytes pro Eintrag bei `0x8C25BA98`, gezaehlt von
+`_DAT_8c25bf48`. Zusammen 253 Aufrufe in rund 60 Skripten.
+
+Drei Konstruktoren schreiben dasselbe Record:
+
+```
+FUN_8c0b123e(obj)          API[417]  -- folge einem lebenden Objekt
+FUN_8c0b110c(id, value)    API[413]  -- folge einer Entitaet ueber ihre Id
+FUN_8c0b12e8(x, z, col, f) API[422]  -- ein fester Weltpunkt
+```
+
+dazu `FUN_8c0b1388(id)` (`API[414]`, Entfernen per Tausch mit dem letzten) und `FUN_8c0b1424()`
+(`API[415]`, alles verwerfen).
+
+Dass `API[413]` in denselben Pool schreibt, verraet ausgerechnet die alte Notiz selbst: „gegen die
+Gegner-Record-Tabelle aufgeloest". `FUN_8c0b110c` durchsucht eine `0x4d3c`-Schritt-Tabelle nach dem
+Eintrag mit passendem `+0x1c` und legt ihn in `+0x18` des Blips ab — genau das Feld, das der
+objektfolgende Konstruktor direkt beschreibt.
+
+Das Record liess sich nur aus **allen drei Konstruktoren zusammen** lesen: das Dekompilat
+adressiert dasselbe Record von zwei verschiedenen Basen aus (`-0x73da4568` und `-0x73da4558`),
+weshalb `+0x00` und `+0x10` beide wie „das erste Feld" aussehen.
+
+### Der Verbraucher war schon da — und zeichnete das Falsche
+
+`src/hud_radar.c` malt Kontakte seit Langem, aber mangels Pool lief es ueber **jedes nicht-statische
+Objekt in Reichweite**. Auf der DC ist ein Wachturm kein Kontakt, egal wie nah er steht: gezeichnet
+wird ausschliesslich der Pool.
+
+### Was die Messung dann verhindert hat
+
+Der naheliegende Schritt — Zeichenschleife auf den Pool umstellen — waere eine Verschlechterung
+gewesen. Gemessen ueber `S27_HQ_3` und `S22_GS`: **jede** erreichte `API[417]`-Aufrufstelle schiebt
+Objekt `0`, in beiden Leveln, ausnahmslos. Auf der DC *ist* der geschobene Wert der Objektzeiger
+(`FUN_8c027f24` reicht ihn unveraendert weiter); hier ist 0 der Slot 0. Der Pool haette sich mit
+Dubletten gefuellt und alle echten Kontakte vom Schirm gedraengt.
+
+> **Der Verdacht ist nicht, dass der Wert 0 ist — sondern dass ALLE Stellen denselben Wert
+> schieben.** Ein arbeitender Erzeuger variiert. Eine einzelne 0 kann ein legitimer Slot sein;
+> hundert gleiche 0 sind ein nicht verdrahteter Produzent.
+
+Deshalb: `h > 0` wird verlangt, sonst eine einmalige Warnzeile, und der Pool loest die
+Naeherungsschleife **erst ab, wenn tatsaechlich ein Objekt-Blip angekommen ist**
+(`g_blip_object_seen`). Die Abschaltbedingung steht im Code und braucht keine weitere Aenderung:
+sobald `API[417]`s Argument verdrahtet ist, kippt das Flag von selbst.
+
+Punkt-Blips aus `API[422]` werden in beiden Faellen gezeichnet. Deren dritter Parameter ist **eine
+Farbe, kein Enum**: alle gemessenen Aufrufe in `S22_GS` uebergeben `-34048` = `0xFFFF7B40`, ein
+deckendes Orange in derselben ARGB-Form wie die Vier-Farben-Palette des Radars. Zwei echte
+Punkt-Blips bei Welt (15956, 24282) und (17707, 24980).
+
+---
+
+## (288) Das „d" war kein Fehler — es steht so in der Datei
+
+Offene Frage aus (286): 2 von 4 Kartenregistrierungen in `S27_HQ_3` loesten zu einem 1-Zeichen-Namen
+auf, und ich hatte vermutet, dieser Port loese ein berechnetes String-Argument falsch auf.
+
+Disassembliert:
+
+```
+32  ADDR_B 0x30       ; der Kartenname
+33  PUSH_INT 0x88     ; 136 = Bank
+34  PUSH_INT 0xffffec78 ; -5000 = Tag
+35  CALL_API 292
+```
+
+Kein berechneter Wert — ein `ADDR_B`-Literal. Und an Datenoffset 48 stehen die Bytes
+`64 00 00 00`, also der String `"d"`, direkt zwischen `'HQ_4_MAP'` und den Regionslabels
+`'F1'`/`'F2'`/`'F3'`/`'F4'`:
+
+```
+d2+24  48 51 5f 33 5f 4d 41 50 00 ...  'HQ_3_MAP'
+d2+36  48 51 5f 34 5f 4d 41 50 00 ...  'HQ_4_MAP'
+d2+48  64 00 00 00                     'd'
+d2+52  46 31 00 00                     'F1'
+```
+
+Das Archiv liefert Kartenmeshes nur fuer Etage 3 und 4. Das Level registriert F1 und F2 also als
+**absichtlich assetlose Slots**, damit der Indexraum zu den vier Labels passt — und der
+`strlen(name) < 4`-Zweig der DC ist genau dafuer da. Beide lesen dasselbe „d".
+
+Nebenbei bestaetigt: die Popreihenfolge von `API[292]` ist (tag, bank, name), aus einer echten
+Disassembly statt aus dem Wrapper erschlossen — beide sagen dasselbe.
+
+Zur Kontrolle noch gemessen: die Warnung „not a string reference" feuert in `S27_HQ_3` und
+`S22_GS` **null Mal**, der Ablehnpfad von `asb_pop_str` wird also gar nicht betreten.
+
+> **Eine offene Frage darf auch mit „kein Fehler" enden.** Der Verdacht war plausibel und billig zu
+> pruefen; teuer waere gewesen, ihn als Notiz stehen zu lassen, bis jemand eine Auflösungs-Schicht
+> gegen ein Problem baut, das es nicht gibt.
+
+### Balken 3
+
+**32,5 % → 33,3 %** (201 → 206 von 619): 413, 414, 415, 417, 422.

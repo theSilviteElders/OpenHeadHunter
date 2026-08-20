@@ -193,6 +193,99 @@ reduce:
 
 void hud_radar_clear_enemy_alerts(void) { g_enemy_alert_n = 0; g_alert = 0; }
 
+/* ------------------------------------------------------------------ */
+/* Contact-blip pool. Layout and ground truth: hud_radar.h.             */
+/* ------------------------------------------------------------------ */
+
+/* The DC's pool is unbounded -- FUN_8c0b123e post-increments the counter with
+ * no check at all, so a script that adds blips in a loop walks off the end.
+ * A cap is the safe reading here; 64 is comfortably above anything the corpus
+ * asks for (API[417] fires at most a handful per level). */
+#define RADAR_BLIP_MAX 64
+
+typedef struct {
+    float pos[2];   /* DC +0x00 / +0x08 -- world XZ, point blips only */
+    int   kind;     /* DC +0x0c */
+    int   id;       /* DC +0x10 */
+    int   value;    /* DC +0x14 */
+    int   handle;   /* DC +0x18 as an objman slot, -1 = a fixed point */
+    int   active;   /* DC +0x1c */
+    int   flag;     /* DC +0x20 */
+} RadarBlip;
+
+static RadarBlip g_blips[RADAR_BLIP_MAX];
+static int       g_blip_n = 0;
+
+/* Whether an object-following blip has ever been added -- see the draw loop's
+ * contact-source note. Not a DC field; a record of what this port's script
+ * corpus actually delivers. */
+static int       g_blip_object_seen = 0;
+
+static RadarBlip *blip_claim(void)
+{
+    if (g_blip_n >= RADAR_BLIP_MAX) return NULL;
+    RadarBlip *b = &g_blips[g_blip_n++];
+    memset(b, 0, sizeof(*b));
+    b->handle = -1;
+    b->active = 1;          /* every constructor writes +0x1c = 1 */
+    return b;
+}
+
+void hud_radar_blip_add_object(int handle, int id)
+{
+    RadarBlip *b = blip_claim();
+    if (!b) return;
+    b->handle = handle;
+    b->id     = id;
+    g_blip_object_seen = 1;
+}
+
+void hud_radar_blip_add_id(int id, int value)
+{
+    RadarBlip *b = blip_claim();
+    if (!b) return;
+    b->id     = id;
+    b->value  = value;
+    /* FUN_8c0b110c then scans the entity table for the record whose +0x1c
+     * matches and stores it in +0x18. This port has no equivalent of that
+     * 0x4d3c-stride table, so the blip stays id-only and draws nothing until
+     * something resolves it -- which is honest: an unresolved id has no
+     * position, and inventing one would put a contact at the origin. */
+}
+
+int hud_radar_blip_add_point(float x, float z, int kind, int flag)
+{
+    RadarBlip *b = blip_claim();
+    if (!b) return -1;
+    b->pos[0] = x;
+    b->pos[1] = z;
+    b->kind   = kind;
+    b->flag   = flag;
+    return g_blip_n - 1;
+}
+
+void hud_radar_blip_remove(int id)
+{
+    /* FUN_8c0b1388 verbatim, including its loop shape: it decrements the count
+     * and copies the last record's +0x10/+0x14 down -- only those two fields,
+     * not the whole 0x28 bytes. So on the DC a removal leaves the moved blip
+     * with the *removed* one's position, object pointer and flags. That looks
+     * like a bug in the original, and it is transcribed rather than corrected,
+     * because "the port is right and the DC is wrong" is a claim that needs
+     * evidence and there is none here: with 1 corpus call site for API[414]
+     * nothing exercises it either way. Copying only the two fields keeps the
+     * port and the ROM saying the same thing. */
+    for (int i = 0; i < g_blip_n; i++) {
+        if (g_blips[i].id != id) continue;
+        g_blip_n--;
+        g_blips[i].id    = g_blips[g_blip_n].id;
+        g_blips[i].value = g_blips[g_blip_n].value;
+    }
+}
+
+void hud_radar_blips_reset(void) { g_blip_n = 0; g_blip_object_seen = 0; }
+int  hud_radar_blip_count(void) { return g_blip_n; }
+
 /* ---- Radar jamming (_DAT_8c25bf54 / _DAT_8c25bfb8) -----------------
  *
  * GROUND-TRUTHED 2026-08-06 by literal-scanning both addresses and
@@ -652,13 +745,59 @@ static void hud_radar_draw(void)
         0xffff00u,   /* 2 searching  yellow */
         0xff0000u    /* 3 combat     red    */
     };
-    for (int i = 0; i < mgr->count; i++) {
-        GameObject *o = mgr->slots[i];
-        if (!o || o == player) continue;
-        if (o->flags & OBJ_FLAG_STATIC) continue;   /* scenery is not a contact */
+    /* WHAT COUNTS AS A CONTACT. Until 2026-08-20 this loop walked every
+     * non-static object in the world and plotted whatever fell inside the
+     * radius. That was always an approximation and is now a narrowable one:
+     * the DC plots exactly the contents of the blip pool that API[417]/[413]/
+     * [422] fill (see hud_radar.h), and nothing else. A guard tower and a
+     * parked car are not contacts on the DC no matter how close they are.
+     *
+     * The pool is used whenever a script has put anything in it. The old
+     * sweep survives ONLY as the empty-pool fallback, because not every level
+     * script reaches its API[417] calls on this port and a radar that goes
+     * blank reads as a regression rather than as the correction it is. That
+     * fallback is a deliberate approximation with a stated removal condition:
+     * delete it once the corpus is confirmed to fill the pool everywhere the
+     * DC does. hud_radar_blip_count() is what to check. */
+    /* MEASURED, and it changes the condition: every API[417] call reached at
+     * runtime in S27_HQ_3 and S22_GS pushes object 0, so the object-following
+     * half of the pool delivers nothing on this port yet (asb_api.c's api_417
+     * has the detail). Switching to the pool wholesale would therefore replace
+     * a too-generous contact list with an almost-empty one.
+     *
+     * So the pool REPLACES the sweep only once an object blip has actually
+     * arrived; point blips from API[422] are drawn either way, on top of
+     * whichever source is active. The removal condition is explicit:
+     * when API[417]'s argument is wired, g_blip_object_seen goes true by
+     * itself and the sweep stops being used, with no further edit here. */
+    int use_pool = g_blip_object_seen;
+    int n_contacts = use_pool ? hud_radar_blip_count() : mgr->count;
 
-        float dx = o->pos[0] - player->pos[0];
-        float dz = o->pos[2] - player->pos[2];
+    for (int i = 0; i < n_contacts; i++) {
+        float wx, wz;
+
+        if (use_pool) {
+            const RadarBlip *b = &g_blips[i];
+            if (!b->active) continue;
+            if (b->handle >= 0) {
+                if (b->handle >= mgr->count) continue;
+                GameObject *bo = mgr->slots[b->handle];
+                if (!bo || bo == player) continue;
+                wx = bo->pos[0]; wz = bo->pos[2];
+            } else if (b->id != 0 && b->pos[0] == 0.0f && b->pos[1] == 0.0f) {
+                continue;             /* id-only blip, nothing resolves it yet */
+            } else {
+                wx = b->pos[0]; wz = b->pos[1];
+            }
+        } else {
+            GameObject *o = mgr->slots[i];
+            if (!o || o == player) continue;
+            if (o->flags & OBJ_FLAG_STATIC) continue;   /* scenery is not a contact */
+            wx = o->pos[0]; wz = o->pos[2];
+        }
+
+        float dx = wx - player->pos[0];
+        float dz = wz - player->pos[2];
         float mx = (dx * cy_ - dz * sy_) * g_scale * sx;
         float mz = (dx * sy_ + dz * cy_) * g_scale * sy;
         if (mx * mx + mz * mz > radius * radius) continue;   /* out of range */
@@ -681,6 +820,33 @@ static void hud_radar_draw(void)
 
         if (!draw_mesh(SPR_TARGET, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
             quad(SPR_TARGET, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
+    }
+
+    /* API[422]'s fixed-point blips. Drawn in their own pass when the sweep is
+     * the contact source, since that loop only walks objects; when the pool is
+     * the source they were already covered above. Their colour is the ARGB the
+     * script passed (0xFFFF7B40, orange, at every measured call site) rather
+     * than the alert palette -- a placed marker has no alert level. */
+    if (!use_pool) {
+        for (int i = 0; i < g_blip_n; i++) {
+            const RadarBlip *b = &g_blips[i];
+            if (!b->active || b->handle >= 0) continue;
+            if (b->pos[0] == 0.0f && b->pos[1] == 0.0f) continue;
+
+            float dx = b->pos[0] - player->pos[0];
+            float dz = b->pos[1] - player->pos[2];
+            float mx = (dx * cy_ - dz * sy_) * g_scale * sx;
+            float mz = (dx * sy_ + dz * cy_) * g_scale * sy;
+            if (mx * mx + mz * mz > radius * radius) continue;
+
+            uint32_t argb = b->kind ? (uint32_t)b->kind : 0xffffff00u;
+            col[0] = (float)((argb >> 16) & 0xff) / 255.0f;
+            col[1] = (float)((argb >>  8) & 0xff) / 255.0f;
+            col[2] = (float)( argb        & 0xff) / 255.0f;
+            col[3] = 1.0f;
+            if (!draw_mesh(SPR_LOCATION, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
+                quad(SPR_LOCATION, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
+        }
     }
 
     unpack_color(g_colors[3] ? g_colors[3] : 0xff40ff40u, col);

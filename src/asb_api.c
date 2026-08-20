@@ -10648,7 +10648,14 @@ static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4  create_or_get_rada
      *
      * What is NOT here: drawing. The DC renders these from its menu pass; the
      * objects are spawned with OBJ_FLAG_VISIBLE cleared so a floor plan does
-     * not appear in the middle of the level. */
+     * not appear in the middle of the level.
+     *
+     * Pop order verified against a real disassembly rather than inferred:
+     * S27_HQ_3.ASB's four call sites are `ADDR_B <name>; PUSH_INT <bank>;
+     * PUSH_INT <tag>; CALL_API 292`, so LIFO gives tag, bank, name -- which
+     * is what FUN_8c0267a4 does too (two FUN_8c0dc150 int pops, then one
+     * FUN_8c0dc162 ref pop, handed over as (name, bank, tag)). The banks in
+     * that level run 136..139 and the tags are -5000 / -5000 / 0 / 1430. */
     int tag292 = asb_pop_int(s);
     int bank292 = asb_pop_int(s);
     const char *name292 = asb_pop_str(s);
@@ -13497,8 +13504,23 @@ static void api_413(asb_script_t *s)   /* [413] FUN_8c027e8c  register_enemy_job
      * 2 deep pass, batch 22" find). No per-enemy job registry exists on
      * this port, so pop the 2 values to keep the stack balanced
      * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* CORRECTED 2026-08-20: this is not a "job/timer/event registry". The
+     * 40-byte-stride pool FUN_8c0b110c appends to is the RADAR CONTACT-BLIP
+     * pool -- the same _DAT_8c25bf48-counted array API[417] and API[422] fill
+     * and API[415] resets, recovered field by field this session (see
+     * hud_radar.h). The "resolved against the enemy record table" half of the
+     * old reading is what gives it away: FUN_8c0b110c scans a 0x4d3c-stride
+     * entity table for the record whose +0x1c matches the popped id and parks
+     * that record in the blip's own +0x18 -- exactly what the object-following
+     * constructor writes directly.
+     *
+     * So: add_radar_blip_by_id(id, value). 1 corpus call site, i.e. the
+     * identity matters more than the wiring. That entity table has no
+     * equivalent here, so the blip is registered with no position to draw at;
+     * stated in hud_radar.c rather than approximated with the origin. */
+    int v413 = asb_pop_int(s);
+    int id413 = asb_pop_int(s);
+    hud_radar_blip_add_id(id413, v413);
 }
 
 static void api_414(asb_script_t *s)   /* [414] FUN_8c027ebc  unregister_enemy_job */
@@ -13507,7 +13529,10 @@ static void api_414(asb_script_t *s)   /* [414] FUN_8c027ebc  unregister_enemy_j
      * the API[413] job-registry entry by ID (swap-with-last removal).
      * Ground-truthed via FUN_8c027ebc. Pop the value (previous stub
      * popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+    /* CORRECTED with API[413]: this removes a RADAR BLIP by id, not a job.
+     * The swap-with-last is transcribed including its odd two-field copy --
+     * see hud_radar_blip_remove() for why that is left as the ROM has it. */
+    hud_radar_blip_remove(asb_pop_int(s));
 }
 
 static void api_415(asb_script_t *s)   /* [415] FUN_8c027eda  reset_DAT_8c25bf48 -- was mislabeled "vehicle_op" */
@@ -13522,7 +13547,12 @@ static void api_415(asb_script_t *s)   /* [415] FUN_8c027eda  reset_DAT_8c25bf48
      * different address than the ~18-field engine-state snapshot found
      * for API[096]/[097]/[545], so probably not part of that mechanism,
      * but not traced further than this single assignment. */
+    /* IDENTIFIED 2026-08-20: "DAT_8c25bf48's specific meaning" is the radar
+     * contact-blip count, so this is clear_radar_blips() and FUN_8c0b1424 is
+     * the pool's own drop-everything. 16 call sites across 13 scripts, which
+     * fits a level clearing the plot before rebuilding it. */
     (void)s;
+    hud_radar_blips_reset();
 }
 
 static void api_416(asb_script_t *s)   /* [416] FUN_8c027efc  set_radar_state_field (tentative) */
@@ -13568,7 +13598,42 @@ static void api_417(asb_script_t *s)   /* [417] FUN_8c027f24  add_radar_blip (te
      * row) for the full radar-HUD widget list. No radar HUD exists on
      * this port, so pop the value to keep the stack balanced (previous
      * stub already did this correctly -- label-only fix). */
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-20, and the "(tentative)" is retired -- the record
+     * layout is now recovered field by field from the three constructors
+     * together (see hud_radar.h). This one follows a live object.
+     *
+     * The consumer is real: src/hud_radar.c already draws contact blips, and
+     * until now it drew every non-static object in radar range because nothing
+     * told it what a contact was. It now plots the pool. */
+    int h417 = asb_pop_int(s);
+    /* MEASURED 2026-08-20, and it is the reason this does not simply add the
+     * blip: every API[417] call site reached at runtime in S27_HQ_3 and
+     * S22_GS pushes 0, in both levels, without exception. On the DC the popped
+     * value IS the object pointer (FUN_8c027f24 hands it straight to
+     * FUN_8c0b123e); here 0 is objman slot 0, which is Jack. Adding it would
+     * fill the radar with duplicate player blips and, because the draw path
+     * prefers the pool once it has anything in it, would push every real
+     * contact off the screen.
+     *
+     * So the argument's producer is not wired on this port -- the same gap
+     * already visible at API[344] and API[320], where the corpus also hands in
+     * 0. Rejecting a 0 handle is the established convention in this file for
+     * exactly this hazard -- API[345] changed its own placeholder from 0 to -1
+     * on the same reasoning, because slot 0 is a real object and a 0 argument
+     * is not a real request.
+     *
+     * The tell is not that the value is 0, it is that EVERY site pushes the
+     * same value: a working producer would vary. A legitimate slot-0 blip is
+     * refused as collateral, and that is the cheaper mistake. */
+    GameObject *o417 = asb_resolve_obj(h417);
+    if (h417 > 0 && o417) {
+        hud_radar_blip_add_object(h417, h417);
+    } else {
+        static int warned417 = 0;
+        if (!warned417++) fprintf(stderr,
+            "[radar] API[417]: object argument is %d -- blip source not wired, "
+            "keeping the proximity sweep (see asb_api.c)\n", h417);
+    }
 }
 
 static void api_418(asb_script_t *s)   /* [418] set_radar_floor_indicator -- FUN_8c027f4c -> FUN_8c0b3786 -> FUN_8c1247d4 (strcpy) */
@@ -13715,8 +13780,30 @@ static void api_422(asb_script_t *s)   /* [422] FUN_8c028050  add_radar_named_ta
      * full cluster. No radar HUD exists on this port, so pop the 5
      * values to keep the stack balanced (previous stub already did
      * this correctly -- label-only fix). */
-    asb_pop_int(s); asb_pop_ref(s); asb_pop_int(s);
-    asb_pop_float(s); asb_pop_float(s);
+    /* IMPLEMENTED 2026-08-20 -- FUN_8c0b12e8 is the fixed-world-point
+     * constructor of the same blip pool as API[417]/[413] (hud_radar.h has
+     * the recovered record layout). The two floats are that point's world XZ,
+     * which is what makes this the "named target" of the label: a marker the
+     * radar plots at a place rather than on a thing. 44 call sites across 34
+     * scripts.
+     *
+     * Pop order follows the existing shape, which was already LIFO-correct;
+     * the ref is popped but not stored, because the pool record has no name
+     * field -- the DC keeps the label somewhere this trace did not reach.
+     *
+     * The third argument is a COLOUR, not an enum: every call measured in
+     * S22_GS passes -34048 == 0xFFFF7B40, which is opaque orange in the same
+     * ARGB form as the radar's own four-entry blip palette (0xFFFFFF /
+     * 0xFFFF00 / 0xFFFF00 / 0xFF0000, recovered from FUN_8c0b1434). Two real
+     * point blips were observed at world (15956, 24282) and (17707, 24980),
+     * both plausible level coordinates -- so the two floats are world XZ and
+     * the pop order below is right. */
+    int   f422 = asb_pop_int(s);
+    (void)asb_pop_ref(s);                 /* the name/label ref */
+    int   k422 = asb_pop_int(s);          /* an ARGB colour, see below */
+    float x422 = asb_pop_float(s);
+    float z422 = asb_pop_float(s);
+    hud_radar_blip_add_point(x422, z422, k422, f422);
 }
 
 static void api_423(asb_script_t *s)   /* [423] FUN_8c0280ac  activate_trigger */

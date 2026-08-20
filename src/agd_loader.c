@@ -807,8 +807,8 @@ int agd_item_record_count(void) { return g_item_count; }
 /* Both spawn loops build "Object\" + <prefix> + <name> + ".AOB", the same
  * shape dyno_resolve_model() already handles for DYNO -- only the prefix
  * differs ("Doors\" at 0x8c13dff8, "Items\" at 0x8c13e000). */
-static int prefixed_resolve_model(const char *prefix, const char *name,
-                                  char *out, size_t out_size)
+int agd_resolve_object_model(const char *prefix, const char *name,
+                             char *out, size_t out_size)
 {
     if (!name || !name[0]) return 0;
     char joined[256];
@@ -848,7 +848,7 @@ int agd_door_spawn_all(const AgdFile *file)
         rec->pos[2]   = d->pos[2];
 
         char path[300];
-        if (!prefixed_resolve_model("Doors\\", d->mesh_name, path, sizeof(path))) {
+        if (!agd_resolve_object_model("Doors\\", d->mesh_name, path, sizeof(path))) {
             /* Worded to trip tools/regression_sweep.py's error filter, like the
              * DYNO loop's equivalent line: if the shipped data resolves, this
              * firing at all is a real finding. */
@@ -1001,7 +1001,7 @@ int agd_item_spawn_all(const AgdFile *file)
         if (!(rec->placement & 4)) { gated++; continue; }
 
         char path[300];
-        if (!prefixed_resolve_model("Items\\", it->item_name, path, sizeof(path))) {
+        if (!agd_resolve_object_model("Items\\", it->item_name, path, sizeof(path))) {
             fprintf(stderr, "[agd] ITEM model not found: %s\n",
                     it->item_name ? it->item_name : "(null)");
             missing++;

@@ -31,6 +31,7 @@
 #include "locale.h"
 #include "positional_audio.h"
 #include "hud_radar.h"
+#include "map_hud.h"
 #include "level_spawns.h"   /* generated -- tools/gen_level_spawns.py */
 #include "game_mode.h"
 #include <stdio.h>
@@ -10632,7 +10633,26 @@ static void api_292(asb_script_t *s)   /* [292] FUN_8c0267a4  create_or_get_rada
      * exists on this port, so pop shape was already correct (label-
      * only fix). See API[293]/[297] below for 2 more members of this
      * same cluster. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s); asb_push_ref(s, NULL);
+    /* IMPLEMENTED 2026-08-20 -- see src/map_hud.h. The pieces that made this
+     * look unreachable turned out to already exist: the map is a real .AOB
+     * spawned through the same generic spawner as any world prop (this port
+     * loads .AOBs), the reveal is per-surface (AOBModel::surf_visible), and
+     * the reveal source is a condition-flag bank (g_asb_cond_flags). So
+     * `owner_id` is not an opaque key -- it is the flag bank number, and the
+     * per-argument roles the old comment called "not individually confirmed"
+     * are: name = map asset, owner_id = reveal bank, tag = stored type/colour.
+     *
+     * Return type corrected: FUN_8c0267a4 pushes through FUN_8c0dc18a, the
+     * INT push (the same helper API[320]/[344] use), and FUN_8c08c52c returns
+     * the pool index it just filled. The stub pushed a null ref.
+     *
+     * What is NOT here: drawing. The DC renders these from its menu pass; the
+     * objects are spawned with OBJ_FLAG_VISIBLE cleared so a floor plan does
+     * not appear in the middle of the level. */
+    int tag292 = asb_pop_int(s);
+    int bank292 = asb_pop_int(s);
+    const char *name292 = asb_pop_str(s);
+    asb_push_int(s, map_hud_create(name292, bank292, tag292));
     /* **Confirmed 2026-07-31 (todo.md entry 24)**, "(tentative)"
      * dropped: `tools/api_string_args.py` resolves 165 name arguments
      * across the corpus and every one is a map ASSET name --
@@ -10657,8 +10677,15 @@ static void api_293(asb_script_t *s)   /* [293] FUN_8c0267f0  set_radar_icon_sta
      * corpus call sites** -- present and correctly traced, but no
      * shipped script exercises it. Ground-truthed via FUN_8c0267f0/
      * FUN_8c08cb60. No radar/map HUD exists on this port; pop shape
-     * was already correct (label-only fix). */
-    asb_pop_int(s); asb_pop_int(s);
+     * was already correct (label-only fix).
+     *
+     * IMPLEMENTED 2026-08-20 with API[292], since it costs nothing once the
+     * pool exists -- but the "0 real corpus call sites" still stands, so this
+     * is reachable only through some path no shipped script takes. Recorded
+     * so the next reader does not mistake it for exercised code. */
+    int icon293 = asb_pop_int(s);
+    int map293  = asb_pop_int(s);
+    map_hud_set_icon_state(map293, icon293);
 }
 
 static void api_294(asb_script_t *s)   /* [294] FUN_8c026820  clear_map_target_slot(map_idx, target_idx) (tentative) */
@@ -10741,11 +10768,25 @@ static void api_297(asb_script_t *s)   /* [297] FUN_8c026874  set_map_region_lab
      *    the MOTORBIKE/outdoor mode (see API[224]/API[242]), so the
      *    loop is restricted to bike levels -- which fits, since the
      *    district names above are exactly the outdoor riding areas.
-     *    Third place the old mode-6 misreading had propagated to. */
-    asb_pop_ref(s);
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s);
+     *    Third place the old mode-6 misreading had propagated to.
+     *
+     * IMPLEMENTED 2026-08-20 with API[292]. Label and all five floats are
+     * stored per instance, and the first three are applied as the map object's
+     * position -- the one of the three written field groups with an
+     * unambiguous equivalent here. The other two pairs (+0x1c/+0x20 and
+     * +0x2c/+0x30) are DC struct offsets on that object type whose meaning is
+     * not established, and each float is scaled by a constant that sits in
+     * paired-single FPU code; aiming them at guessed port fields would be
+     * invention, so they are kept as data. See src/map_hud.c.
+     *
+     * The mode-6 gate on the index == -1 sweep is deliberately not reproduced:
+     * this port does not enter mode 6 by the same route, so gating would drop
+     * every call instead of approximating one. */
+    const char *label297 = asb_pop_str(s);
+    float v297[5];
+    v297[4] = asb_pop_float(s); v297[3] = asb_pop_float(s); v297[2] = asb_pop_float(s);
+    v297[1] = asb_pop_float(s); v297[0] = asb_pop_float(s);
+    map_hud_place_region(asb_pop_int(s), label297, v297);
 }
 
 static void api_298(asb_script_t *s)   /* [298] FUN_8c0268f0  set_map_flag_from_instance(map_idx) (tentative) */

@@ -5,6 +5,10 @@
 #include "asb_level.h"
 #include "object.h"
 #include "aob_loader.h"
+#include "kamui2.h"
+#include "asb_vm.h"
+
+#include <GL/gl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +37,19 @@ static const char *const MARKER_NAME[5] = {
     "MapTargetJack",
     "MapOriginJack",
 };
+
+typedef struct {
+    int   used;      /* DC +0x00 */
+    int   arg3;      /* DC +0x04 */
+    float x, y;      /* DC +0x08 / +0x10, map space */
+    int   marker;    /* DC +0x14, as an index into g_marker[] */
+    int   kind;      /* DC +0x18 */
+    int   arg5;      /* DC +0x1c */
+} MapIcon;
+
+static MapIcon g_icons[MAP_ICON_MAX];
+
+void map_hud_init(void);   /* defined at the bottom, next to the draw hook */
 
 static int spawn_hidden(const char *prefix, const char *name)
 {
@@ -141,6 +158,14 @@ int map_hud_create(const char *name, int bank, int tag)
      * this port read the same "d". */
     if (strlen(name) < 4) return idx;
 
+    /* FUN_8c08c52c's own first act, before anything else: `_memset(0x8c245c68,
+     * 0, 0x200)` -- creating a map clears the whole 16-slot icon table. */
+    memset(g_icons, 0, sizeof(g_icons));
+
+    /* Hook the overlay the first time a level actually registers a map, so no
+     * startup path outside this file has to know about it. */
+    map_hud_init();
+
     ensure_markers();
     mi->handle = spawn_hidden("Maps\\", name);
     apply_reveal(idx);
@@ -198,9 +223,58 @@ void map_hud_refresh(void)
     for (int i = 0; i < g_map_count; i++) apply_reveal(i);
 }
 
+void map_hud_place_icon(float x, float y, int kind, int arg3, int arg5)
+{
+    ensure_markers();
+
+    /* FUN_8c08d020's search, verbatim: from slot 3 upward, stop at the slot
+     * that already holds this exact (x, y) -- an exact float compare, which is
+     * fine because the coordinates come straight from the script's literals
+     * and are never arithmetic results -- or at the first unoccupied one. If
+     * neither is found before slot 16 the call is dropped, which is also what
+     * the DC does (its loop simply returns). */
+    int slot = -1;
+    for (int i = MAP_ICON_FIRST; i < MAP_ICON_MAX; i++) {
+        if (g_icons[i].x == x && g_icons[i].y == y) { slot = i; break; }
+        if (!g_icons[i].used) { slot = i; break; }
+    }
+    if (slot < 0) return;
+
+    /* `if (param_4 == 2) marker = _DAT_8c245fd4; else marker = (&_fd0)[param_4]`
+     * -- kind 2 picks marker 1, not marker 2. That reads like an original slip
+     * (MapTargetReference then has no way to be selected), and it is left
+     * alone: this port has no evidence about which behaviour the game wants,
+     * only about which one it has. */
+    int marker = (kind == 2) ? 1 : kind;
+    /* MEASURED: the corpus passes kinds well outside 0..4 (2, 8 and 10 at
+     * S31_FA's sites), so the DC's indexed array reaches past the five
+     * markers the map-creation path fills. Anything out of range keeps its
+     * kind and gets no mesh, instead of being folded onto a marker that
+     * happens to exist -- a wrong icon is worse than a missing one, and the
+     * kind is what a later pass needs to resolve the rest of the array. */
+    if (marker < 0 || marker >= 5) marker = -1;
+
+    MapIcon *ic = &g_icons[slot];
+    ic->used   = 1;
+    ic->x      = x;
+    ic->y      = y;
+    ic->kind   = kind;
+    ic->arg3   = arg3;
+    ic->arg5   = arg5;
+    ic->marker = marker;
+}
+
+int map_hud_icon_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < MAP_ICON_MAX; i++) if (g_icons[i].used) n++;
+    return n;
+}
+
 void map_hud_reset(void)
 {
     memset(g_maps, 0, sizeof(g_maps));
+    memset(g_icons, 0, sizeof(g_icons));
     g_map_count = 0;
     for (int i = 0; i < 5; i++) g_marker[i] = -1;
 }
@@ -271,8 +345,215 @@ void map_hud_selftest(void)
                 probe, before, after, restored, m0->surface_count);
     }
 
+    /* Are map meshes modelled in WORLD coordinates? API[305] places icons with
+     * world-scale floats, so if the mesh spans the same range the two share a
+     * space and one fit transform serves both. Measured rather than assumed. */
+    for (int i = 0; i < g_map_count; i++) {
+        AOBModel *m = map_model(i);
+        if (!m || m->vertex_count <= 0) continue;
+        float lo[3] = { m->vertices[0].x, m->vertices[0].y, m->vertices[0].z };
+        float hi[3] = { lo[0], lo[1], lo[2] };
+        for (int v = 1; v < m->vertex_count; v++) {
+            const float c[3] = { m->vertices[v].x, m->vertices[v].y, m->vertices[v].z };
+            for (int a = 0; a < 3; a++) {
+                if (c[a] < lo[a]) lo[a] = c[a];
+                if (c[a] > hi[a]) hi[a] = c[a];
+            }
+        }
+        fprintf(stderr, "[map-test] [%d] bounds x[%.0f,%.0f] y[%.0f,%.0f] z[%.0f,%.0f] verts=%d\n",
+                i, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], m->vertex_count);
+    }
+
+    for (int i = 0; i < MAP_ICON_MAX; i++)
+        if (g_icons[i].used)
+            fprintf(stderr, "[map-test] icon[%d] (%.1f, %.1f) kind=%d marker=%d "
+                            "arg3=%d arg5=%d\n",
+                    i, g_icons[i].x, g_icons[i].y, g_icons[i].kind,
+                    g_icons[i].marker, g_icons[i].arg3, g_icons[i].arg5);
+
     int markers = 0;
     for (int i = 0; i < 5; i++) if (g_marker[i] >= 0) markers++;
-    fprintf(stderr, "[map-test] %d instance(s), %d/5 marker object(s)\n",
-            g_map_count, markers);
+    fprintf(stderr, "[map-test] %d instance(s), %d icon(s), %d/5 marker object(s)\n",
+            g_map_count, map_hud_icon_count(), markers);
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Drawing the map                                                      */
+/*                                                                      */
+/* MEASURED, and it is what makes this tractable: map meshes are flat   */
+/* top-down floor plans modelled in WORLD coordinates. S31_FA's four    */
+/* maps span x[-54829,50515] z[-119186,25667] and friends, with y       */
+/* constant (0, or a single fixed storey height) -- the same tens-of-   */
+/* thousands range API[305] places its icons in. So mesh and icons      */
+/* share one space and a single fit transform serves both; no separate  */
+/* world->map projection has to be recovered.                            */
+/*                                                                      */
+/* This is NOT the DC's own renderer. The DC draws these objects through */
+/* its menu pass with the placement API[297] supplies (three field       */
+/* groups, each scaled by a constant that sits in paired-single FPU      */
+/* code). Here the mesh is fitted to a panel by its own bounds, which is */
+/* self-consistent and readable but is a substitute, not a transcription.*/
+/*                                                                       */
+/* NOT VISUALLY VERIFIED, and the reason is tooling, not this code. The  */
+/* draw hook was confirmed to run every frame with correct parameters    */
+/* (instance 2 of S27_HQ_3, viewport 1280x720, panel 359..921 x 79..641, */
+/* mesh bounds sane), but nothing an overlay hook draws survives into a  */
+/* SIGUSR1/P screenshot: a full-opacity magenta test quad at (0,0)-      */
+/* (120,120) did not appear either, while world geometry partially did.  */
+/* Overlay hooks run after render_contexts() and before the swap, so the */
+/* readback is picking up a buffer that no longer holds them. Every      */
+/* overlay in this port has the same blind spot, the radar included --   */
+/* so headless screenshots cannot confirm ANY HUD work, and a claim that */
+/* this draws correctly on screen would be unearned.                     */
+/* ------------------------------------------------------------------ */
+
+static int   g_map_visible = 0;
+static int   g_map_active  = -1;
+
+void map_hud_set_visible(int on)   { g_map_visible = !!on; }
+int  map_hud_visible(void)         { return g_map_visible; }
+void map_hud_set_active(int index)
+{
+    g_map_active = (index >= 0 && index < g_map_count) ? index : -1;
+}
+
+/* First instance that actually has a mesh -- levels register assetless slots
+ * (see map_hud_create) and those cannot be drawn. */
+static int active_index(void)
+{
+    if (g_map_active >= 0 && map_model(g_map_active)) return g_map_active;
+    for (int i = 0; i < g_map_count; i++) if (map_model(i)) return i;
+    return -1;
+}
+
+static int model_bounds_xz(const AOBModel *m, float lo[2], float hi[2])
+{
+    if (!m || m->vertex_count <= 0) return 0;
+    lo[0] = hi[0] = m->vertices[0].x;
+    lo[1] = hi[1] = m->vertices[0].z;
+    for (int v = 1; v < m->vertex_count; v++) {
+        float x = m->vertices[v].x, z = m->vertices[v].z;
+        if (x < lo[0]) lo[0] = x;  if (x > hi[0]) hi[0] = x;
+        if (z < lo[1]) lo[1] = z;  if (z > hi[1]) hi[1] = z;
+    }
+    return (hi[0] > lo[0] && hi[1] > lo[1]);
+}
+
+static void map_hud_draw(void)
+{
+    if (!g_map_visible) return;
+    int idx = active_index();
+    if (idx < 0) return;
+    const AOBModel *m = map_model(idx);
+    float lo[2], hi[2];
+    if (!model_bounds_xz(m, lo, hi)) return;
+
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float side = (vw < vh ? vw : vh) * 0.78f;
+    float px = (vw - side) * 0.5f, py = (vh - side) * 0.5f;
+
+    /* Uniform fit, so a long corridor does not come out square. */
+    float span = (hi[0] - lo[0] > hi[1] - lo[1]) ? (hi[0] - lo[0]) : (hi[1] - lo[1]);
+    float sc   = side / span;
+    float ox   = px + (side - (hi[0] - lo[0]) * sc) * 0.5f;
+    float oy   = py + (side - (hi[1] - lo[1]) * sc) * 0.5f;
+    #define MAP_SX(wx) (ox + ((wx) - lo[0]) * sc)
+    #define MAP_SY(wz) (oy + ((wz) - lo[1]) * sc)
+
+    glDisable(GL_TEXTURE_2D);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_DEPTH_TEST);   /* a 2D panel, drawn last, over everything */
+
+    glColor4f(0.02f, 0.05f, 0.08f, 0.88f);
+    glBegin(GL_QUADS);
+        glVertex2f(px,        py);
+        glVertex2f(px + side, py);
+        glVertex2f(px + side, py + side);
+        glVertex2f(px,        py + side);
+    glEnd();
+
+    /* One triangle strip run per surface, skipping the ones the reveal pass
+     * turned off -- that is the whole point of the flag bank: an unexplored
+     * wing of the floor plan is simply not drawn. */
+    for (int si = 0; si < m->surface_count; si++) {
+        if (!m->surf_visible[si]) continue;
+
+        uint32_t argb = m->surf_argb[si];
+        glColor4f((float)((argb >> 16) & 0xff) / 255.0f,
+                  (float)((argb >>  8) & 0xff) / 255.0f,
+                  (float)( argb        & 0xff) / 255.0f,
+                  0.9f);
+
+        int c = m->surf_idx_start[si];
+        int end = c + m->surf_idx_count[si];
+        for (int k = 0; k < m->surf_strip_count[si]; k++) {
+            int len = m->surf_strip_lens[si][k];
+            if (len < 3 || c + len > end) break;
+            glBegin(GL_TRIANGLE_STRIP);
+            for (int i = 0; i < len; i++, c++) {
+                int vi = m->indices[c];
+                if (vi < 0 || vi >= m->vertex_count) continue;
+                glVertex2f(MAP_SX(m->vertices[vi].x), MAP_SY(m->vertices[vi].z));
+            }
+            glEnd();
+        }
+    }
+
+    /* API[305]'s target icons. Drawn as plain marks rather than through their
+     * marker meshes: the meshes are loaded (five of them, spawned hidden) but
+     * only kinds 0..4 resolve to one at all, and the corpus mostly passes 8
+     * and 10 -- so a mesh-based draw would show a minority of the icons and
+     * silently drop the rest. A mark per icon shows all of them and does not
+     * pretend to know which art each kind wants. */
+    static const uint32_t ICON_RGB[5] = {
+        0xff4040u, 0x40ff40u, 0x4080ffu, 0xffff40u, 0xff40ffu
+    };
+    for (int i = 0; i < MAP_ICON_MAX; i++) {
+        if (!g_icons[i].used) continue;
+        float sx_ = MAP_SX(g_icons[i].x), sy_ = MAP_SY(g_icons[i].y);
+        if (sx_ < px || sx_ > px + side || sy_ < py || sy_ > py + side) continue;
+        uint32_t rgb = ICON_RGB[(unsigned)g_icons[i].kind % 5u];
+        glColor4f((float)((rgb >> 16) & 0xff) / 255.0f,
+                  (float)((rgb >>  8) & 0xff) / 255.0f,
+                  (float)( rgb        & 0xff) / 255.0f, 1.0f);
+        float r = 4.0f;
+        glBegin(GL_QUADS);
+            glVertex2f(sx_ - r, sy_ - r); glVertex2f(sx_ + r, sy_ - r);
+            glVertex2f(sx_ + r, sy_ + r); glVertex2f(sx_ - r, sy_ + r);
+        glEnd();
+    }
+
+    /* The player, from the same world coordinates -- the DC has its own
+     * MapOriginJack/MapTargetJack meshes for this; a mark is enough to show
+     * that the shared coordinate space really is shared. */
+    ObjectManager *mgr = objman_get_global();
+    int ps = mgr ? asb_get_player_slot() : -1;
+    if (ps >= 0 && ps < mgr->count && mgr->slots[ps]) {
+        const GameObject *pl = mgr->slots[ps];
+        float sx_ = MAP_SX(pl->pos[0]), sy_ = MAP_SY(pl->pos[2]);
+        if (sx_ >= px && sx_ <= px + side && sy_ >= py && sy_ <= py + side) {
+            glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+            float r = 5.0f;
+            glBegin(GL_TRIANGLES);
+                glVertex2f(sx_,     sy_ - r);
+                glVertex2f(sx_ - r, sy_ + r);
+                glVertex2f(sx_ + r, sy_ + r);
+            glEnd();
+        }
+    }
+
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_DEPTH_TEST);
+    #undef MAP_SX
+    #undef MAP_SY
+}
+
+void map_hud_init(void)
+{
+    static int hooked = 0;
+    if (!hooked) { kmyAddOverlayHook(map_hud_draw); hooked = 1; }
+    const char *env = getenv("HH_MAP_SHOW");
+    if (env && env[0] == '1') g_map_visible = 1;
 }

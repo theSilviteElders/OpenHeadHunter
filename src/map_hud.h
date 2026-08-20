@@ -59,6 +59,46 @@ void map_hud_set_icon_state(int index, int icon);
  * runs from the per-frame script pass so a flag set by any route lands. */
 void map_hud_refresh(void);
 
+/* ------------------------------------------------------------------ */
+/* Map target icons -- API[305]                                         */
+/*                                                                      */
+/* FUN_8c08d020 keeps a SECOND, fixed table next to the instance pool:  */
+/* 16 slots of 0x20 bytes at 0x8C245C68, the exact buffer FUN_8c08c52c  */
+/* memsets to 0 (0x200 == 16 * 0x20) every time a map is created.       */
+/*                                                                      */
+/*   +0x00 i32  occupied                                                */
+/*   +0x04 i32  arg3                                                    */
+/*   +0x08 f32  map-space X                                             */
+/*   +0x10 f32  map-space Y                                             */
+/*   +0x14 ptr  the marker object this icon draws with                  */
+/*   +0x18 i32  kind (which marker)                                     */
+/*   +0x1c i32  arg5                                                    */
+/*                                                                      */
+/* Two details transcribed rather than tidied: the search starts at slot */
+/* 3, so slots 0..2 are reserved for something FUN_8c08d020 never        */
+/* touches; and `kind == 2` deliberately selects marker 1 (Primary)      */
+/* instead of marker 2 (Reference), which looks like an original bug but */
+/* is what the ROM does.                                                 */
+/* ------------------------------------------------------------------ */
+#define MAP_ICON_MAX 16
+#define MAP_ICON_FIRST 3
+
+/* API[305] -- place (or move) a target icon at map-space (x, y). `kind`
+ * selects the marker mesh; a slot already holding this exact (x, y) is
+ * reused, otherwise the first free slot from MAP_ICON_FIRST up is taken. */
+void map_hud_place_icon(float x, float y, int kind, int arg3, int arg5);
+
+int  map_hud_icon_count(void);   /* occupied slots, for the self-test */
+
+/* Register the overlay hook. Call once, after the renderer is up.
+ * HH_MAP_SHOW=1 also turns the map on immediately, which is how it is
+ * inspected headless -- there is no key for it, because the place it belongs
+ * is the pause menu's MAP tab and that has no hook to hang off yet. */
+void map_hud_init(void);
+void map_hud_set_visible(int on);
+int  map_hud_visible(void);
+void map_hud_set_active(int index);
+
 void map_hud_reset(void);
 int  map_hud_count(void);
 int  map_hud_object(int index);            /* objman slot, or -1 */

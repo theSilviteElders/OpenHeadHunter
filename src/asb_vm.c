@@ -1,6 +1,7 @@
 #include "asb_vm.h"
 #include "projectile.h"
 #include "asb_level.h"
+#include "lighting.h"
 #include "rigid_body.h"
 #include <stdlib.h>
 #include <string.h>
@@ -1085,6 +1086,8 @@ void asb_manager_clear(asb_manager_t *m)
     projectile_reset_all();   /* FUN_8c0d7a34 */
     rb_reset_all();           /* FUN_8c0cfbe0 */
     asb_enemy_alerts_reset(); /* API[197]'s side table */
+    hh_light_bindings_reset(); /* API[24]'s per-object SUN intensities */
+    asb_item_interaction_reset(); /* API[231]'s level-shared script */
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */
     asb_vehicle_types_reset();

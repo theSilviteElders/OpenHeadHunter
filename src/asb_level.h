@@ -86,4 +86,20 @@ void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_
 int  asb_enemy_alert_pos(int handle, float out[3]);
 void asb_enemy_alerts_reset(void);
 
+/* API[24]/bind_object_to_named_light -- resolves `name` against the
+ * level's LGTS lights and, on a match, gives the object its own SUN
+ * intensity (see lighting.h).  Case-insensitive, as the DC's own
+ * comparison is: the corpus spells it both "Sunlight" and "SunLight". */
+void asb_bind_object_to_named_light(int handle, const char *name, float value);
+
+/* API[231] -- the level's shared item-interaction script.  The DC stores
+ * the registering script's own context in DAT_8c151dec; every placed item
+ * in the level shares it.  Registration is implemented; the touch trigger
+ * that would dispatch to it has never been located, so nothing calls the
+ * getter yet.  See src/asb_api.c. */
+struct asb_script;
+void               asb_set_item_interaction_script(struct asb_script *sc);
+struct asb_script *asb_item_interaction_script(void);
+void               asb_item_interaction_reset(void);
+
 #endif /* HH_ASB_LEVEL_H */

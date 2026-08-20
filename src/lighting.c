@@ -157,6 +157,58 @@ static float light_at(const AswLight *l, const float wp[3], float out_dir[3])
     return l->intensity * att;
 }
 
+/* ------------------------------------------------------------------ */
+/* Per-object SUN intensity (API[24]) -- see lighting.h                 */
+/* ------------------------------------------------------------------ */
+
+#define HH_SUN_BINDINGS 64
+
+typedef struct { const void *key; float intensity; } HhSunBinding;
+
+static HhSunBinding s_sun[HH_SUN_BINDINGS];
+static int          s_sun_count;
+static float        s_sun_current;      /* intensity for the model being drawn */
+static int          s_sun_current_on;
+
+void hh_light_bind_sun(const void *model_key, float intensity)
+{
+    if (!model_key) return;
+    for (int i = 0; i < s_sun_count; i++) {
+        if (s_sun[i].key == model_key) { s_sun[i].intensity = intensity; return; }
+    }
+    if (s_sun_count >= HH_SUN_BINDINGS) return;
+    s_sun[s_sun_count].key       = model_key;
+    s_sun[s_sun_count].intensity = intensity;
+    s_sun_count++;
+}
+
+void hh_light_unbind_sun(const void *model_key)
+{
+    for (int i = 0; i < s_sun_count; i++) {
+        if (s_sun[i].key != model_key) continue;
+        s_sun[i] = s_sun[--s_sun_count];
+        return;
+    }
+}
+
+void hh_light_bindings_reset(void)
+{
+    s_sun_count      = 0;
+    s_sun_current_on = 0;
+}
+
+void hh_light_begin_model(const void *model_key)
+{
+    s_sun_current_on = 0;
+    if (!model_key) return;
+    for (int i = 0; i < s_sun_count; i++) {
+        if (s_sun[i].key != model_key) continue;
+        s_sun_current    = s_sun[i].intensity;
+        s_sun_current_on = 1;
+        return;
+    }
+}
+
 int hh_lighting_active(void)
 {
     return g_lighting_enabled && g_asw_lights.count > 0;
@@ -222,6 +274,13 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
 
         float d[3];
         float s = light_at(l, wp, d);
+
+        /* FUN_8c0c7216: a SUN light's scalar comes from the object, not
+         * from the attenuation -- see lighting.h.  Applied before the
+         * `s <= 0` filter, because that filter is testing the value the
+         * ROM would actually have put in the slot. */
+        if (l->type == ASW_LIGHT_SUN && s_sun_current_on) s = s_sun_current;
+
         if (s <= 0.0f) continue;
 
         int slot = n_active;

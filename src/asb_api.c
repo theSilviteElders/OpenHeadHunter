@@ -3,6 +3,7 @@
  * Known implementations are marked; the rest are stubs. */
 
 #include "asb_vm.h"
+#include "lighting.h"
 #include "rigid_body.h"
 #include "object.h"
 #include "aoa_loader.h"
@@ -2527,6 +2528,46 @@ static void api_023(asb_script_t *s)   /* [ 23] FUN_8c021802  set_anim_flags */
     asb_pop_ref(s);  /* object ptr (DC: pop_int used as ptr) */
 }
 
+/* ------------------------------------------------------------------ */
+/* Per-object light binding (API[24], and its siblings [107]/[501])     */
+/* ------------------------------------------------------------------ */
+
+/* IMPLEMENTED 2026-08-20 (todo.md (278)).  The "not implemented,
+ * deliberately" paragraph in API[24]'s comment above is retracted: it
+ * rested on "this port has a single global directional light", and that
+ * has not been true since the per-vertex lighting model landed
+ * (src/lighting.c, todo.md (69)-(79)).  Two things had to line up:
+ *
+ *   - The named-light table exists here.  The DC's table (0x8c26edc8,
+ *     stride 0x7c, name at +0x70) is filled by FUN_8c0b9df8, and this
+ *     port already runs that exact parser as its LGTS reader -- so
+ *     g_asw_lights IS that table, names and all (asw_loader.h).
+ *   - The effect is ground-truthed, not guessed.  FUN_8c0c7216 overrides
+ *     a SUN-type light's gather scalar with obj+0x1c8, the float this
+ *     API stores.  See lighting.h for the transcription.
+ *
+ * The name match is case-insensitive, as the DC's own FUN_8c0dd3a4 is --
+ * which matters here, since the corpus spells it both "Sunlight" (194)
+ * and "SunLight" (74). */
+void asb_bind_object_to_named_light(int handle, const char *name, float value)
+{
+    if (!name || !name[0]) return;
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj || !obj->aob_model) return;
+
+    for (int i = 0; i < g_asw_lights.count; i++) {
+        if (strcasecmp(g_asw_lights.lights[i].name, name) != 0) continue;
+        hh_light_bind_sun(obj->aob_model, value);
+        fprintf(stderr, "[light] bind '%s' (%s) -> object %d '%s' intensity %g\n",
+                g_asw_lights.lights[i].name,
+                g_asw_lights.lights[i].type == ASW_LIGHT_SUN ? "SUN" : "non-SUN",
+                handle, obj->name[0] ? obj->name : "?", value);
+        return;
+    }
+    /* No such light in this level.  The DC's scan simply falls through
+     * without writing anything, so neither does this. */
+}
+
 static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  bind_object_to_named_light -- was mislabeled "equip_outfit" */
 {
     /* CORRECTED 2026-07-29, and the previous body was not merely mislabeled:
@@ -2576,9 +2617,10 @@ static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  bind_object_to_nam
      * directional light in kamui2.c and no per-object light binding to put
      * this on -- see todo.md's per-object lighting item (API[330]/[331]/[152]).
      * Inventing an effect here is what produced the bug being removed. */
-    (void)asb_pop_float(s);     /* intensity/blend value -> obj+0x1c8/+0x1cc */
-    (void)asb_pop_str(s);       /* light name, matched against record +0x70  */
-    (void)asb_pop_int(s);       /* object receiving the binding              */
+    float       value  = asb_pop_float(s);  /* -> obj+0x1c8/+0x1cc          */
+    const char *name   = asb_pop_str(s);    /* matched against record +0x70 */
+    int32_t     handle = asb_pop_int(s);    /* object receiving the binding */
+    asb_bind_object_to_named_light(handle, name, value);
 }
 
 static void api_025(asb_script_t *s)   /* [ 25] FUN_8c0218ac  blend_object_to_named_light -- was mislabeled "play_animation" */
@@ -8571,6 +8613,28 @@ static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94  transition_to_menu
     (void)s;
 }
 
+/* ------------------------------------------------------------------ */
+/* The level's shared item-interaction script (API[231])                */
+/* ------------------------------------------------------------------ */
+
+/* The DC keeps the registering script's own context pointer in
+ * DAT_8c151dec -- one per level, set from inside the script that wants
+ * the job (75 corpus call sites, 75 different scripts, exactly one
+ * each). */
+static asb_script_t *s_item_script;
+
+void asb_set_item_interaction_script(asb_script_t *sc)
+{
+    s_item_script = sc;
+    if (sc)
+        fprintf(stderr, "[item] interaction script registered: '%s'\n",
+                sc->name ? sc->name : "?");
+}
+
+asb_script_t *asb_item_interaction_script(void) { return s_item_script; }
+
+void asb_item_interaction_reset(void) { s_item_script = NULL; }
+
 static void api_231(asb_script_t *s)   /* [231] FUN_8c025fac  register_item_interaction_script (tentative) */
 {
     /* DC: pops 1 int (unused -- passed through to itself via a
@@ -8592,8 +8656,22 @@ static void api_231(asb_script_t *s)   /* [231] FUN_8c025fac  register_item_inte
      * FUN_8c025fac/FUN_8c094e6c. No such item-interaction system
      * exists on this port, so pop the value to keep the stack balanced
      * (previous stub popped nothing — same bug class as API[397]
-     * etc.). */
+     * etc.).
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (278)): the registration half only,
+     * and that is the whole of what this API does -- `DAT_8c151dec` now has
+     * an equivalent here (asb_item_interaction_script(), asb_level.h).  The
+     * DC's other action, calling the full level-load reset FUN_8c094e6c, is
+     * already this port's own level teardown and is not re-run from inside a
+     * script pass.
+     *
+     * What is still missing is the CONSUMER, and it is missing because it
+     * has never been found: the touch trigger that fires this script when
+     * the player walks into a placed AGD ITEM record is still unlocated (see
+     * memory project_item_pickup_system).  Inventing a proximity test here
+     * would be inventing the mechanism, not porting it. */
     asb_pop_int(s);
+    asb_set_item_interaction_script(s);
 }
 
 static void api_232(asb_script_t *s)   /* [232] FUN_8c025fdc  reinit_continue_menu(name, mode) (tentative) */

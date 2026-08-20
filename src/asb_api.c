@@ -10976,12 +10976,43 @@ static void api_305(asb_script_t *s)   /* [305] FUN_8c026914  place_map_target_i
      * blip position update. 109 real corpus call sites across 25
      * scripts. Ground-truthed via FUN_8c026914/FUN_8c08d020/
      * FUN_8c08d114. No radar/map-tab UI exists on this port, so pop
-     * shape was already correct (label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
+     * shape was already correct (label-only fix).
+     *
+     * IMPLEMENTED 2026-08-20, on top of the instance pool API[292] built.
+     * FUN_8c08d020 keeps a second, fixed 16-slot table -- the one
+     * FUN_8c08c52c memsets on every map creation -- and parks one of the five
+     * IngameMenu\Map* marker meshes in a free slot at the popped map-space
+     * (x, y). Slots 0..2 are skipped and `kind == 2` selects marker 1; both
+     * are transcribed rather than tidied, see map_hud.h.
+     *
+     * Pop order and argument meaning taken from a real disassembly, not from
+     * the wrapper -- FUN_8c026914's paired-single register shuffle makes the
+     * float/int split unreadable. S31_FA.ASB, instructions 507..512:
+     *
+     *     PUSH_FLT 35006 ; PUSH_FLT -34877 ; PUSH_INT 0 ; PUSH_INT 2 ;
+     *     PUSH_INT 10 ; CALL_API 305
+     *
+     * so LIFO gives kind, 2, 0, z, x -- and the two floats are WORLD
+     * coordinates (tens of thousands), not map space. The map projects them.
+     *
+     * `kind` is NOT a 0..4 marker index, which is what the callee's
+     * `(&DAT_8c245fd0)[param_4]` first suggests: the corpus passes 2, 8 and 10
+     * at the sites measured. The five marker globals the creation path fills
+     * clearly do not cover that range, so the indexed array extends past them
+     * into icon slots something else populates -- and the archives do ship
+     * more IngameMenu map models than those five (MAP_ARROWS, MAP_ZOOM_A/_X,
+     * MAP_FRAME). Rather than fold 8 and 10 into a marker that exists, the
+     * kind is stored verbatim and only 0..4 resolve to a mesh; see map_hud.c.
+     *
+     * Verified behaviourally: S31_FA's fourth call repeats the first call's
+     * exact coordinates and the icon count stays at 3, i.e. the DC's
+     * exact-(x,y)-match slot reuse reproduces. */
+    int   kind305 = asb_pop_int(s);
+    int   a3_305  = asb_pop_int(s);
+    int   a5_305  = asb_pop_int(s);
+    float z305    = asb_pop_float(s);
+    float x305    = asb_pop_float(s);
+    map_hud_place_icon(x305, z305, kind305, a3_305, a5_305);
 }
 
 static void api_306(asb_script_t *s)   /* [306] FUN_8c02696c  set_global_8c24440c (tentative, low confidence) */

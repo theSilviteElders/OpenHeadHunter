@@ -25470,3 +25470,82 @@ Zur Kontrolle noch gemessen: die Warnung „not a string reference" feuert in `S
 ### Balken 3
 
 **32,5 % → 33,3 %** (201 → 206 von 619): 413, 414, 415, 417, 422.
+
+---
+
+## (289) Karten-Icons (`API[305]`) und ein erster Kartenrenderer — plus ein blinder Fleck im Screenshot-Pfad
+
+### `API[305]` — die zweite Tabelle neben dem Instanzpool
+
+`FUN_8c08d020` fuehrt eine **eigene, feste Tabelle** neben dem Karteninstanzpool aus (286): 16 Slots
+zu `0x20` Bytes bei `0x8C245C68` — genau der Puffer, den `FUN_8c08c52c` bei **jeder**
+Kartenerzeugung mit `memset(..., 0, 0x200)` leert (`0x200` = 16 · `0x20`).
+
+```
++0x00 belegt   +0x04 arg3   +0x08 f32 X   +0x10 f32 Y
++0x14 Marker-Objekt   +0x18 kind   +0x1c arg5
+```
+
+Zwei Eigenheiten sind uebernommen statt geglaettet: die Suche beginnt bei **Slot 3** (0..2 ruehrt
+`FUN_8c08d020` nie an), und `kind == 2` waehlt Marker **1** statt 2, womit `MapTargetReference` gar
+nicht erreichbar ist — sieht nach Originalfehler aus, aber es gibt keinen Beleg, welches Verhalten
+gewollt war, nur welches vorliegt.
+
+Argumentbedeutung **aus einer echten Disassembly**, nicht aus dem Wrapper — dessen
+Paired-Single-Registertausch macht die Float/Int-Aufteilung unlesbar. `S31_FA.ASB`, Instruktionen
+507..512:
+
+```
+PUSH_FLT 35006 ; PUSH_FLT -34877 ; PUSH_INT 0 ; PUSH_INT 2 ; PUSH_INT 10 ; CALL_API 305
+```
+
+Also LIFO: kind, 2, 0, z, x — und die Floats sind **Weltkoordinaten**, keine Kartenkoordinaten.
+
+`kind` ist **kein** 0..4-Markerindex, obwohl `(&DAT_8c245fd0)[param_4]` genau das nahelegt: der
+Korpus schickt 2, 8 und 10. Die fuenf Markerglobals des Erzeugungspfads decken das nicht ab, und
+die Archive liefern mehr `IngameMenu`-Kartenmodelle als diese fuenf (`MAP_ARROWS`, `MAP_ZOOM_A/_X`,
+`MAP_FRAME`). Statt 8 und 10 auf einen existierenden Marker zu falten, wird `kind` unveraendert
+gespeichert und nur 0..4 loesen ein Mesh auf.
+
+Verhaltensbeleg statt Behauptung: `S31_FA`s vierter Aufruf wiederholt die Koordinaten des ersten,
+und die Iconzahl bleibt bei 3 — die Slot-Wiederverwendung per exaktem `(x,y)`-Vergleich reproduziert.
+
+### Der Kartenrenderer — und die Messung, die ihn ueberhaupt erst moeglich machte
+
+Vor dem Zeichnen die entscheidende Frage: in welchem Raum liegen die Kartenmeshes? Gemessen:
+
+```
+[0] bounds x[-54829,50515] y[0,0]       z[-119186,25667]  329 Verts
+[1] bounds x[-27594,92647] y[-0,0]      z[  2961,85547]   440 Verts
+[2] bounds x[-18831,31630] y[1137,1137] z[ 34967,105332]  175 Verts
+```
+
+**Flach und in Weltkoordinaten.** Dieselbe Groessenordnung, in der `API[305]` seine Icons setzt —
+Icon (27721, 56125) liegt innerhalb von Karte [1]. Mesh und Icons teilen also einen Raum, und **eine**
+Einpasstransformation bedient beide. Damit muss keine Welt→Karte-Projektion rekonstruiert werden.
+
+Gebaut: `map_hud_draw()` als Overlay-Hook — Panel, Oberflaechen der aktiven Karte (nur die
+enthuellten, das ist der Sinn der Flaggenbank), Icons, Spielermarke. `HH_MAP_SHOW=1` schaltet ihn
+ein; eine Taste gibt es bewusst nicht, weil der Platz dafuer der MAP-Reiter des Pausenmenues ist und
+der noch keinen Aufhaenger hat.
+
+### Nicht visuell bestaetigt — und das ist ein Werkzeugbefund, kein Codebefund
+
+Der Hook laeuft nachweislich jedes Bild mit korrekten Werten (Instanz 2, Viewport 1280×720, Panel
+359..921 × 79..641, Meshgrenzen plausibel). Sichtbar wurde trotzdem nichts. Ursache eingekreist mit
+einem **Kontrollversuch**: ein deckend magentafarbenes Testquadrat bei (0,0)-(120,120) erscheint
+ebenfalls nicht, waehrend Weltgeometrie teilweise erscheint.
+
+Overlay-Hooks laufen nach `render_contexts()` und vor dem Swap; der `glReadPixels`-Rueckgriff des
+SIGUSR1/P-Pfads greift auf einen Puffer, der sie nicht mehr enthaelt.
+
+> **Jedes Overlay dieses Ports hat denselben blinden Fleck — das Radar eingeschlossen.** Headless-
+> Screenshots koennen HUD-Arbeit grundsaetzlich nicht bestaetigen. Wer kuenftig ein HUD-Feature
+> „visuell geprueft" nennt, muss vorher diesen Pfad reparieren; bis dahin ist so eine Aussage
+> unbelegt. Das Testquadrat ist die Kontrollflaeche, die das von „mein Code zeichnet nichts"
+> trennt.
+
+### Balken 3
+
+**33,3 % → 33,4 %** (206 → 207 von 619): `API[305]`. Der Renderer ist keine API und bewegt den
+Balken nicht — was die Grenze des Balkens gut zeigt.

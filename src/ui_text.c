@@ -319,7 +319,8 @@ static void draw_subtitle_track(int vw, int vh)
  * cutscene-driven, so on a bare level start it draws nothing -- and "draws
  * nothing because nothing asked it to" is indistinguishable from "draws
  * nothing because it is broken" without a switch like this. Same role as
- * HH_MAP_SHOW and HH_RADAR_SHOW.
+ * HH_MAP_SHOW and HH_RADAR_SHOW. Re-stages every frame rather than once, so
+ * a later clear cannot be mistaken for a draw failure.
  *
  * WHAT IT FOUND, 2026-08-20: an open defect. With the screenshot path fixed
  * (see kmySaveScreenshot) the map and the radar both verify, and the text
@@ -339,10 +340,31 @@ static void draw_subtitle_track(int vw, int vh)
  *     zero skipped -- so the charset mapping is fine too.
  *
  * Geometry with a valid texture, a correct projection and on-screen
- * coordinates, submitted, and nothing lands. What is left is inside
- * font2d_draw's own quad emission -- UVs, winding, or a GL state left over
- * from an earlier overlay. NOT FIXED; narrowed to that one function so the
- * next pass does not have to re-eliminate the other six candidates.
+ * coordinates, submitted, and nothing lands.
+ *
+ * SECOND PASS, same day, four more candidates eliminated -- and the answer is
+ * NOT in this file or in font2d.c:
+ *
+ *   - GL state at the draw is clean: cull=0, scissor off (box 0,0,1280,720),
+ *     alpha test off, blend on with SRC_ALPHA/ONE_MINUS_SRC_ALPHA, stencil
+ *     off, colour mask 1111;
+ *   - the quads are right: 'H' lands at (376.6,648.0)-(394.6,672.0) with UVs
+ *     (0.000,0.234)-(0.059,0.312) on a 256x256 atlas -- on screen, in range;
+ *   - the hook ordering is right: ui_text_overlay IS kmyRender's single
+ *     g_overlay_hook, called two lines before the deferred capture;
+ *   - and re-staging the subtitle every frame instead of once changes
+ *     nothing, so it is not a case of the text being cleared before capture.
+ *
+ * The decisive test: an UNTEXTURED opaque magenta quad, drawn every frame
+ * from inside font2d_draw at the text's own coordinates, also never appears.
+ * Texture, UVs and winding are therefore all irrelevant -- nothing this hook
+ * draws reaches the buffer, while map_hud_draw's output (registered through
+ * kmyAddOverlayHook rather than kmySetOverlayHook) does.
+ *
+ * So the remaining difference is the two registration paths themselves, not
+ * anything about text. NOT FIXED. Next step is to compare what kmyRender does
+ * around g_overlay_hook versus the g_extra_overlay_hooks loop -- two adjacent
+ * lines that demonstrably do not behave the same.
  *
  * One side observation while probing, worth chasing separately: the second
  * font2d_draw of the frame renders the literal string "font_big" at y=252.
@@ -350,11 +372,10 @@ static void draw_subtitle_track(int vw, int vh)
  * a font selector and a text argument somewhere in the message-box path. */
 static void ui_text_selftest_stage(void)
 {
-    static int done = 0;
-    if (done) return;
+    static int off = 0;
+    if (off) return;
     const char *e = getenv("HH_TEXT_TEST");
-    if (!e || e[0] != '1') { done = 1; return; }
-    done = 1;
+    if (!e || e[0] != '1') { off = 1; return; }
     g_subtitles_enabled = 1;
     snprintf(g_subtitle, sizeof(g_subtitle), "%s", "HEADHUNTER TEXT LAYER TEST 0123");
 }

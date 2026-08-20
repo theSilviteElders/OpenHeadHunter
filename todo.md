@@ -25621,3 +25621,69 @@ Dass die Spielermarke im Etagenplan landet, bestaetigt nebenbei unabhaengig, was
 hatte: Kartenmesh und Weltkoordinaten teilen wirklich einen Raum.
 
 Balken 3 bleibt bei **33,4 %** — hier wurde keine API verdrahtet, sondern das Messgeraet repariert.
+
+---
+
+## (291) Das reparierte Messgeraet benutzt: Radar bestanden, Textschicht durchgefallen
+
+Erster Durchgang mit funktionierenden Headless-Screenshots (290) ueber die HUD-Zeichner, die nie
+jemand gesehen hat.
+
+### Zuerst ein Kontrollfehler von mir
+
+Radar mit `HH_RADAR_SHOW=1` aufgenommen, ohne die Variable als „Kontrolle" — Ergebnis: **1 von
+12288** Proben unterschiedlich. Das las sich als „das Radar zeichnet nichts".
+
+Die Sonde hat es widerlegt: `mode=4 state=1` in **beiden** Laeufen. Ein Levelskript hatte das Radar
+laengst eingeschaltet, die Umgebungsvariable aenderte gar nichts, und mein „Kontrolllauf" war eine
+zweite Kopie des Experiments.
+
+Mit echter Kontrolle (`HH_RADAR_SHOW=0`, erzwungenes Aus) unterscheiden sich dieselben zwei
+Aufnahmen in **7952 von 230400** Proben ueber x980..1244 y60..392 — Radarrechteck plus Textstreifen
+darunter. Mittlere Helligkeit im Kasten: 17 mit, 0 ohne; 97 Proben ueber 420, das sind Spielerblip
+und Kontakte.
+
+**Das Radar zeichnet.** Dass das Panel dabei fast unsichtbar bleibt, ist keine Panne, sondern treu:
+das Levelskript setzt Farbe 0 auf `0x60000000` — 37 % Deckung ueber reinem **Schwarz**.
+
+> **Eine Kontrolle, die nichts abschaltet, ist keine Kontrolle.** Der Schalter muss nachweislich
+> greifen, sonst misst man zweimal denselben Zustand und nennt die Differenz ein Ergebnis.
+
+### Und dann ein echter Defekt
+
+`HH_TEXT_TEST=1` stellt einen bekannten Untertitel ein. Ergebnis: **kein einziges fast-weisses Pixel
+im ganzen Bild.** Der Reihe nach ausgeschlossen, jedes davon gemessen:
+
+| geprueft | Befund |
+|---|---|
+| Overlay-Hook laeuft | ja, `small_ok=1 msg_ok=1`, Untertitel gesetzt |
+| Atlas geparst | `FONT_ESTILE.PVR` 256×256, Zelle 21×20, 122 Glyphen |
+| Alphakanal | 10868 deckende Texel, 54668 transparente — **nicht** alles 0 |
+| GL-Textur | Name 70, gebunden |
+| Projektion | eigene Pixel-Ortho, Viewport volle 1280×720 |
+| Position | x=376,6 y=648,0 scale=1,20 Breite 526,8 — auf dem Schirm |
+| Glyphenzuordnung | **27 Quads** fuer 27 Nicht-Leerzeichen, 0 uebersprungen |
+
+Geometrie mit gueltiger Textur, korrekter Projektion und Koordinaten auf dem Schirm wird
+abgeschickt — und nichts kommt an. Uebrig bleibt die Quad-Ausgabe in `font2d_draw` selbst: UVs,
+Wicklung, oder ein GL-Zustand aus einem frueheren Overlay.
+
+**Nicht behoben, aber von sieben Kandidaten auf einen eingegrenzt** — und die sechs erledigten
+stehen im Code, damit der naechste Durchgang sie nicht noch einmal ausschliesst.
+
+> **Ein Nullergebnis ist erst dann eine Diagnose, wenn die Alternativen einzeln gefallen sind.**
+> „Text erscheint nicht" war vor diesem Durchgang genauso wahr und vollkommen wertlos.
+
+### Nebenbefund
+
+Der zweite `font2d_draw` des Bildes zeichnet die Zeichenkette **`"font_big"`** bei y=252. Ein
+Schriftart-*Name* als Inhalt gerendert sieht nach einer Verwechslung von Schriftwahl und Textargument
+im Nachrichtenfenster-Pfad aus. Eigener Faden.
+
+### Nebenbefund 2
+
+`[tex] AHF entry not found: HEADHUNTER\TEXTURE\Font_Estile.PVR`, pro Bild wiederholt: ein `.AOB`
+verweist auf die Schrifttextur unter einem Pfad, den das Archiv nicht fuehrt — die Datei liegt unter
+`HEADHUNTER\TEXTURE\FONTS\`. Betrifft `aob_loader.c`s Texturaufloesung, nicht die Textschicht.
+
+Balken 3 unveraendert bei **33,4 %** — dieser Durchgang hat geprueft, nicht verdrahtet.

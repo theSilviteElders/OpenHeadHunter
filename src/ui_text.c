@@ -11,6 +11,7 @@
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define UI_TEXT_MAX 512
@@ -313,8 +314,55 @@ static void draw_subtitle_track(int vw, int vh)
     }
 }
 
+/* HH_TEXT_TEST=1 stages a known subtitle and forces subtitles on, so the text
+ * layer can be seen headlessly at all. Everything in this file is script- or
+ * cutscene-driven, so on a bare level start it draws nothing -- and "draws
+ * nothing because nothing asked it to" is indistinguishable from "draws
+ * nothing because it is broken" without a switch like this. Same role as
+ * HH_MAP_SHOW and HH_RADAR_SHOW.
+ *
+ * WHAT IT FOUND, 2026-08-20: an open defect. With the screenshot path fixed
+ * (see kmySaveScreenshot) the map and the radar both verify, and the text
+ * layer does NOT -- not one near-white pixel anywhere in the frame. Every
+ * upstream cause was ruled out one at a time, and each of these was measured,
+ * not assumed:
+ *
+ *   - the overlay hook runs (g_small_ok=1, g_msg_ok=1, subtitle staged);
+ *   - the atlas parses: FONT_ESTILE.PVR, 256x256, cell 21x20, 122 glyphs;
+ *   - its alpha channel is real: 10868 texels opaque, 54668 transparent,
+ *     so it is not an all-zero-alpha upload;
+ *   - the GL texture exists (name 70) and font2d_draw binds it;
+ *   - font2d_draw sets up its own pixel ortho, and the viewport it reads is
+ *     the full 1280x720, so the ortho is right;
+ *   - the position is on screen: x=376.6 y=648.0 scale=1.20, width 526.8;
+ *   - and 27 glyph quads are emitted for the 27 non-space characters, with
+ *     zero skipped -- so the charset mapping is fine too.
+ *
+ * Geometry with a valid texture, a correct projection and on-screen
+ * coordinates, submitted, and nothing lands. What is left is inside
+ * font2d_draw's own quad emission -- UVs, winding, or a GL state left over
+ * from an earlier overlay. NOT FIXED; narrowed to that one function so the
+ * next pass does not have to re-eliminate the other six candidates.
+ *
+ * One side observation while probing, worth chasing separately: the second
+ * font2d_draw of the frame renders the literal string "font_big" at y=252.
+ * A font NAME being drawn as if it were content looks like a mix-up between
+ * a font selector and a text argument somewhere in the message-box path. */
+static void ui_text_selftest_stage(void)
+{
+    static int done = 0;
+    if (done) return;
+    const char *e = getenv("HH_TEXT_TEST");
+    if (!e || e[0] != '1') { done = 1; return; }
+    done = 1;
+    g_subtitles_enabled = 1;
+    snprintf(g_subtitle, sizeof(g_subtitle), "%s", "HEADHUNTER TEXT LAYER TEST 0123");
+}
+
 static void ui_text_overlay(void)
 {
+    ui_text_selftest_stage();
+
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
 

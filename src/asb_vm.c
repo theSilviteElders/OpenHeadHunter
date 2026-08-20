@@ -2,6 +2,7 @@
 #include "projectile.h"
 #include "asb_level.h"
 #include "lighting.h"
+#include "mine_pool.h"
 #include "rigid_body.h"
 #include <stdlib.h>
 #include <string.h>
@@ -1036,6 +1037,7 @@ void asb_manager_execute_all(asb_manager_t *m)
     projectile_tick();
     /* FUN_8c0cfb88, the simulation-world step, runs in the same tick. */
     rb_step_all(projectile_last_dt());
+    mine_pool_tick(projectile_last_dt());
 
     for (int i = 0; i < m->count; i++)
         asb_script_execute(m->scripts[i]);
@@ -1088,6 +1090,7 @@ void asb_manager_clear(asb_manager_t *m)
     asb_enemy_alerts_reset(); /* API[197]'s side table */
     hh_light_bindings_reset(); /* API[24]'s per-object SUN intensities */
     asb_item_interaction_reset(); /* API[231]'s level-shared script */
+    mine_pool_reset();            /* FUN_8c09cfe8 / level teardown */
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */
     asb_vehicle_types_reset();

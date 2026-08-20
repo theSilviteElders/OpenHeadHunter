@@ -45,6 +45,7 @@ SRC_OBJS = \
     src/ppf_loader.o \
     src/projectile.o \
     src/rigid_body.o \
+    src/mine_pool.o \
     src/txt_loader.o \
     src/aad_loader.o \
     src/screen_fade.o \

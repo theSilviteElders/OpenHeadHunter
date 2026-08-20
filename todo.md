@@ -24827,3 +24827,88 @@ erste schon.
 > Durchgang benutzt, in dem er entstand, und die erste Stichprobe gegen bereits Gewusstes
 > (API[117]/[118] hatte ich eine Runde vorher von Hand ausgeschlossen) hat ihn umgeworfen.
 > **Gegen das pruefen, was man schon weiss — sonst misst man die eigene Regex.**
+
+## (280) `API[531]` war kein `flag_set` — es ist der Minenpool. Und `API[176]` bleibt absichtlich stehen
+
+Die zwei Posten aus der korrigierten Rangliste in (279).
+
+### `API[531]`: der einzige Eintrag ohne einen einzigen Kommentar
+
+Von 619 Eintraegen war dieser der einzige ganz ohne Prosa: `{ asb_pop_int(s); }` unter dem Etikett
+`flag_set`, das allein aus der Tabellenposition stammte. **Es setzt keine Flagge.**
+
+`FUN_8c0298d8` reicht den Handle an `FUN_8c09d640` weiter, das eine **Fuenf-Eintrags-Tabelle**
+(Stride 0x18, Basis `0x8c24d47c`) nach dem Platz durchsucht, dessen `+0x10`-Objekt ihm gleicht.
+Der Initialisierer benennt das ganze Subsystem — `FUN_8c09ce9e` loest zwei Ressourcen in der
+Kategorie `"WeaponFX\"` auf:
+
+```
+FUN_8c0a1914("WeaponFX\", "Mine")
+FUN_8c0a1914("WeaponFX\", "Grenade_Explosion")
+```
+
+Das erste Argument steht im Dekompilat als `DAT_8c13c348`; im rodata an dieser Adresse steht
+`"Mine"`. **Es ist ein Minenpool, keine Granate** — `Grenade_Explosion` ist nur der Blitz, der beim
+Zuenden eingeblendet wird. Beide Assets liegen vor:
+`HEADHUNTER\OBJECT\WEAPONFX\MINE.AOB` und `...\GRENADE_EXPLOSION.AOB`.
+
+Satz, Stride 0x18: `+0x00` in Benutzung · `+0x04` Zustand (3 nach Zuendung) · `+0x08` Zaehler ·
+`+0x0c` eigener Index · `+0x10` **Minenobjekt** (darauf vergleicht API[531]) · `+0x14`
+Explosionsobjekt.
+
+Der Cluster vollstaendig: `FUN_8c09ce9e` Init (aus `FUN_8c095274`, also API[230]s Levelaufbau) ·
+`FUN_8c09d238` Mine legen (erster freier Platz, Position setzen, **Event 0x1e**) · `FUN_8c09d640`
+API[531] · `FUN_8c09d6b0` die Zuendung (**Event 0x1f** ans eigene Skript, Zustand 3, Mine aus,
+Explosion an und auf die Position der Mine) · `FUN_8c09d1ea` freier Platz vorhanden ·
+`FUN_8c09cfe8` alle deaktivieren · `FUN_8c09d2e8` der Per-Frame-Update, 284 Zeilen.
+
+Nebenbefund, der zwei Durchgaenge verbindet: der Init bindet **jede Mine an das benannte Licht
+`"Sunlight"` ueber `FUN_8c0c69dc`** — exakt die Funktion, die `API[24]` ruft und die in (278)
+implementiert wurde. Der Port macht das jetzt genauso.
+
+Implementiert als `src/mine_pool.c`. Getreu: die fuenf Plaetze, die Feldsemantik, der Vergleich
+ueber den Handle, die Zuendung samt Event 0x1f und Ein-/Ausblenden, und beide echten Assets.
+Abweichung: der DC spawnt die zehn Objekte im Levelaufbau, dieser Port erst bei der ersten
+Benutzung — weil jener Aufbau `API[230]` ist und der bleibt (siehe (278)) blockiert.
+**Nicht portiert:** der Naeheausloeser in `FUN_8c09d2e8`. Eine gelegte Mine geht hier nur hoch,
+wenn ein Skript es sagt, nie von selbst.
+
+Belegt: `HH_MINE_TEST=1` legt eine Mine an der Spielerposition und zuendet sie ueber denselben Pfad,
+den API[531] nimmt. Fuenf Plaetze mit je zwei echten `MINE.AOB`/`GRENADE_EXPLOSION.AOB`-Objekten
+(Handles 308–317), gelegt, gezuendet.
+
+> **Ein Eintrag ohne Kommentar ist nicht „geringfuegig", sondern ununtersucht.** Dieser trug 45
+> Aufrufstellen und ein komplettes Subsystem hinter sich und stand seit Anbeginn unter einem Namen,
+> den niemand je geprueft hatte.
+
+### `API[176]`: identifiziert — und bleibt trotzdem bei `-1`
+
+Der Auftrag war „ein latenter Fehler". Die **Gefahr** war schon 2026-07-24 behoben (Platzhalter von
+`0` auf `-1`, weil `0` Jacks Platz ist). Offen war, was `obj+0x1c` wirklich ist. Das ist jetzt
+geklaert, und zwar aus den Aufrufstellen statt aus dem ROM. `S05_LAB.ASB`, sechsmal hintereinander:
+
+```
+CALL_API 173     Gegnerplatzierung -> Handle
+STORE            nach frame_a+84+i*4
+DEREF_INT
+CALL_API 176     <- dieser Eintrag
+ADDR_B 244; PUSH_FLT 1.0
+CALL_API 24      bind_object_to_named_light(ERGEBNIS, ...)
+```
+
+`API[24]` erwartet ein **Objekt**, `API[173]` liefert einen **Gegner**. Also ist `+0x1c` der
+GameObject-Zeiger des Gegnersatzes — was das ROM unabhaengig bestaetigt: `FUN_8c0d8410`s
+Projektiltreffer-Schleife testet `enemy+0x1c == Trefferrahmen+0x20`, das getroffene Objekt.
+
+**Und genau deshalb wurde nichts geaendert.** Der naheliegende „Fix" waere, den Handle unveraendert
+zurueckzugeben — die Handles dieses Ports *sind* Objektindizes. Das haette die Luecke von
+2026-07-24 wieder aufgerissen: `api_173` schiebt absichtlich `0` („einen Index in ein Roster
+zurueckzugeben, das nicht handeln kann, waere schlimmer"), und die Identitaet haette `API[24]` und
+`API[21]` den Handle `0` gereicht — Jack. Der Blocker ist nicht dieser Eintrag, sondern dass
+`API[173]`s Roster vermerkt (`g_enemy_spawns`) und nie als Objekte instanziiert wird.
+
+> **„Latenter Fehler" war die falsche Diagnose, und die Aufrufstellen haben es gezeigt.** `-1` ist
+> hier nicht der Platzhalter, sondern die richtige Antwort — bis das Gegnerroster lebt. Ein Eintrag
+> kann vollstaendig verstanden und trotzdem zu Recht wirkungslos sein.
+
+Balken 3: 29,7 % → **29,9 %** (184 → 185; nur `API[531]`, `API[176]` bleibt bewusst wirkungslos).

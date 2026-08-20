@@ -2,6 +2,7 @@
 #define HH_ASB_LEVEL_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include "aob_loader.h"
 
 /* The script-staged level change: API[229] (destination) + API[234] (entry
@@ -101,5 +102,11 @@ struct asb_script;
 void               asb_set_item_interaction_script(struct asb_script *sc);
 struct asb_script *asb_item_interaction_script(void);
 void               asb_item_interaction_reset(void);
+
+/* Fire an ASB event at every script linked to an object -- the loop
+ * API[44] is built from, shared with the mine pool and anything else
+ * that reaches an object's own scripts (the DC's obj+0x18c). */
+void asb_broadcast_event_to_object(int handle, uint32_t event,
+                                   uint32_t arg0, uint32_t arg1);
 
 #endif /* HH_ASB_LEVEL_H */

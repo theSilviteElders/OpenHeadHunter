@@ -4,6 +4,7 @@
 
 #include "asb_vm.h"
 #include "lighting.h"
+#include "mine_pool.h"
 #include "rigid_body.h"
 #include "object.h"
 #include "aoa_loader.h"
@@ -3030,6 +3031,22 @@ static void api_043(asb_script_t *s)   /* [ 43] FUN_8c021d0c  set_state_machine_
     if (obj) obj->state_machine = (uint8_t)value;
 }
 
+/* The loop API[44]/broadcast_event_to_linked_scripts is built from,
+ * lifted out so other subsystems can reach an object's own scripts too --
+ * the DC reaches them through the object's +0x18c, which every such
+ * caller shares (the mine pool's FUN_8c09d6b0, for one). */
+void asb_broadcast_event_to_object(int handle, uint32_t event,
+                                   uint32_t arg0, uint32_t arg1)
+{
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj || !g_asb_manager) return;
+    for (int i = 0; i < obj->linked_script_count; i++) {
+        int slot = obj->linked_scripts[i];
+        if (slot >= 0 && slot < g_asb_manager->count && g_asb_manager->scripts[slot])
+            asb_script_dispatch(g_asb_manager->scripts[slot], event, arg0, arg1);
+    }
+}
+
 static void api_044(asb_script_t *s)   /* [ 44] broadcast_event_to_linked_scripts(obj, event, arg3, arg4) — FUN_8c021d38 -> FUN_8c0ca93e */
 {
     /* DC: pops 4 ints (arg4, arg3, event, then obj — reverse of call
@@ -3056,14 +3073,8 @@ static void api_044(asb_script_t *s)   /* [ 44] broadcast_event_to_linked_script
     int arg3   = asb_pop_int(s);
     int event  = asb_pop_int(s);
     int handle = asb_pop_int(s);
-    GameObject *obj = asb_resolve_obj(handle);
-    if (!obj || !g_asb_manager) return;
-    for (int i = 0; i < obj->linked_script_count; i++) {
-        int slot = obj->linked_scripts[i];
-        if (slot >= 0 && slot < g_asb_manager->count && g_asb_manager->scripts[slot])
-            asb_script_dispatch(g_asb_manager->scripts[slot],
-                                (uint32_t)event, (uint32_t)arg3, (uint32_t)arg4);
-    }
+    asb_broadcast_event_to_object(handle, (uint32_t)event,
+                                  (uint32_t)arg3, (uint32_t)arg4);
 }
 
 static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c  pause_animated_texture */
@@ -6737,7 +6748,38 @@ static void api_176(asb_script_t *s)   /* [176] FUN_8c024254  get_object_field_0
      * elsewhere for exactly this hazard (see e.g. API[371]'s comment:
      * "-1 prevents callers from using slot 0 (Jack)"). No behavior
      * change for any consumer that doesn't specifically special-case
-     * `0` as a handle. */
+     * `0` as a handle.
+     *
+     * IDENTIFIED 2026-08-20 (todo.md (280)) -- the "meaning varies by
+     * object type, not disambiguated this pass" caveat above can be
+     * narrowed to a single reading, from the call sites rather than from
+     * the ROM.  S05_LAB.ASB, six times in a row:
+     *
+     *     CALL_API 173            enemy placement -> a handle
+     *     ... STORE               into frame_a+84+i*4
+     *     ... DEREF_INT
+     *     CALL_API 176            <- this API
+     *     ADDR_B 244; PUSH 1.0
+     *     CALL_API 24             bind_object_to_named_light(RESULT, ...)
+     *
+     * API[24] takes an OBJECT.  API[173] returns an ENEMY.  So `+0x1c`
+     * is the enemy record's own object pointer -- which the ROM confirms
+     * independently: FUN_8c0d8410's projectile-hit loop walks the enemy
+     * table and tests `enemy+0x1c == hit_record+0x20`, the struck object.
+     * The instruction-899 site feeding API[21]/hide_object is the same
+     * shape with a different consumer.
+     *
+     * DELIBERATELY STILL -1, and this is the interesting part.  The
+     * obvious "fix" is to return the handle unchanged, since this port's
+     * handles already ARE object indices.  That would re-open the exact
+     * hazard the 2026-07-24 note above closed: `api_173` pushes `0` on
+     * purpose ("handing back an index into a roster that cannot act
+     * would be worse than admitting there is no enemy"), so the identity
+     * would hand API[24] and API[21] the handle `0` -- Jack.  The
+     * blocker is not this API; it is that API[173]'s roster is recorded
+     * (g_enemy_spawns) and never instantiated as objects.  When it is,
+     * this becomes: look up the spawn record, return the object it
+     * created.  Until then -1 is the correct answer, not a placeholder. */
     asb_pop_int(s); asb_push_int(s, -1);
 }
 
@@ -15835,8 +15877,37 @@ static void api_530(asb_script_t *s)   /* [530] FUN_8c0298c4  init_vrmenu_window
     (void)s;
 }
 
-static void api_531(asb_script_t *s)   /* [531] FUN_8c0298d8  flag_set */
-{ asb_pop_int(s); }
+static void api_531(asb_script_t *s)   /* [531] FUN_8c0298d8  detonate_mine_by_handle */
+{
+    /* RENAMED AND IMPLEMENTED 2026-08-20 (todo.md (280)).  This was the
+     * only one of the 619 with no comment at all -- `{ asb_pop_int(s); }`
+     * under the bare label "flag_set", which came from the table position
+     * and nothing else.  It sets no flag.
+     *
+     * FUN_8c0298d8 forwards the popped handle to FUN_8c09d640, which
+     * scans a five-entry table (stride 0x18, base 0x8c24d47c) for the
+     * slot whose +0x10 object equals it and calls FUN_8c09d6b0 on it.
+     * The initialiser names the subsystem: FUN_8c09ce9e resolves
+     * "WeaponFX\" + "Mine" and "WeaponFX\" + "Grenade_Explosion" (the
+     * first shows as DAT_8c13c348 in the decompile; the rodata there is
+     * the string "Mine"), spawns one of each per slot, hides both, and
+     * binds every mine to the named light "Sunlight" via FUN_8c0c69dc --
+     * the same call API[24] one page up makes.
+     *
+     * The detonation itself (FUN_8c09d6b0): ASB event 0x1f at the mine's
+     * own linked script, state 3, hide the mine, show the explosion and
+     * move it onto the mine's transform.
+     *
+     * 45 real corpus call sites across 45 different scripts, a 1:1 ratio
+     * -- one per script that can lay a mine, which matches DSO_MINE.ASB
+     * being one of the three prop scripts in every level archive.
+     *
+     * Implemented in src/mine_pool.c, which carries the full cluster
+     * writeup including the one part deliberately left out: the
+     * proximity trigger in FUN_8c09d2e8 that decides when a laid mine
+     * goes off by itself. */
+    mine_pool_detonate_by_handle(asb_pop_int(s));
+}
 
 static void api_532(asb_script_t *s)   /* [532] FUN_8c029900  deactivate_grenade_by_handle (tentative) */
 {

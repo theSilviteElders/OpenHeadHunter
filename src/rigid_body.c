@@ -1,0 +1,340 @@
+/* Rigid-body definitions and simulation worlds.  See rigid_body.h for the
+ * ROM layout, the pool limits the DC's own assertion strings name, and
+ * the line between what is transcribed and what is this port's own. */
+
+#include "rigid_body.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "act_loader.h"
+#include "asb_level.h"
+#include "asb_vm.h"
+#include "object.h"
+
+static RigidBodyDef s_defs[RB_MAX_DEFS];
+static SimWorld     s_worlds[RB_MAX_WORLDS];
+static int          s_def_count;
+static int          s_world_count;
+
+/* This port's dynamics constants, matching object.c's own -- see the
+ * header: the DC's solver was not transcribed, so these are the same
+ * estimates the character controller already runs on rather than
+ * invented physics parameters dressed up as findings. */
+#define RB_GRAVITY        1000.0f   /* == OBJ_GRAVITY (object.c) */
+#define RB_RESTITUTION       0.45f
+#define RB_SURFACE_OFFSET     0.5f  /* == PROJ_SURFACE_OFFSET    */
+#define RB_REST_FRAMES        2.0f
+#define RB_MAX_BOUNCES        4
+
+static int def_valid(int d) { return d >= 0 && d < RB_MAX_DEFS && s_defs[d].used; }
+
+/* HH_RB_TRACE=1 logs pool activity.  Off by default: DSO_GRENADE.ASB
+ * pushes up to 100 bounding vertices per definition in a loop, so a
+ * per-vertex line would bury the log. */
+static int rb_trace(void)
+{
+    static int cached = -1;
+    if (cached < 0) {
+        const char *env = getenv("HH_RB_TRACE");
+        cached = (env && env[0] == '1') ? 1 : 0;
+    }
+    return cached;
+}
+
+int rb_def_create(float f0, float f1, int vertex_capacity, int arg4)
+{
+    if (s_def_count >= RB_MAX_DEFS) {
+        fprintf(stderr, "[rigid] Too many rigid body definitions (max %d)\n", RB_MAX_DEFS);
+        return -1;
+    }
+    if (vertex_capacity < 0) vertex_capacity = 0;
+
+    int d = s_def_count++;
+    RigidBodyDef *def = &s_defs[d];
+    memset(def, 0, sizeof(*def));
+    def->used     = 1;
+    def->f0       = f0;
+    def->f1       = f1;
+    def->vert_cap = vertex_capacity;
+    def->arg4     = arg4;
+    if (vertex_capacity > 0) {
+        def->verts = calloc((size_t)vertex_capacity, sizeof(*def->verts));
+        if (!def->verts) def->vert_cap = 0;
+    }
+    /* FUN_8c0c8bf8's own defaults. */
+    def->prop_14[0] = def->prop_14[1] = def->prop_14[2] = 1.0f;
+    if (rb_trace())
+        fprintf(stderr, "[rigid] definition %d: cap=%d f=(%g, %g) arg4=%d\n",
+                d, vertex_capacity, f0, f1, arg4);
+    return d;
+}
+
+void rb_def_set_prop14(int d, float x, float y, float z)
+{
+    if (!def_valid(d)) return;
+    s_defs[d].prop_14[0] = x; s_defs[d].prop_14[1] = y; s_defs[d].prop_14[2] = z;
+}
+
+void rb_def_set_prop20(int d, float x, float y, float z)
+{
+    if (!def_valid(d)) return;
+    s_defs[d].prop_20[0] = x; s_defs[d].prop_20[1] = y; s_defs[d].prop_20[2] = z;
+}
+
+void rb_def_set_prop2c(int d, float x, float y, float z)
+{
+    if (!def_valid(d)) return;
+    s_defs[d].prop_2c[0] = x; s_defs[d].prop_2c[1] = y; s_defs[d].prop_2c[2] = z;
+}
+
+/* FUN_8c0c8ef4: the capacity check is `live_count < capacity`, and a
+ * failure is an assertion, not a resize -- so the vertex is dropped. */
+void rb_def_add_vertex(int d, float x, float y, float z)
+{
+    if (!def_valid(d)) return;
+    RigidBodyDef *def = &s_defs[d];
+    if (def->vert_count >= def->vert_cap || !def->verts) {
+        fprintf(stderr, "[rigid] Too many bounding vertices added to rigid body "
+                        "definition (cap %d)\n", def->vert_cap);
+        return;
+    }
+    def->verts[def->vert_count][0] = x;
+    def->verts[def->vert_count][1] = y;
+    def->verts[def->vert_count][2] = z;
+    def->vert_count++;
+}
+
+/* FUN_8c0c8d3c.  The decompile is FPU noise, but its SHAPE is legible:
+ * walk every accumulated bounding vertex, sum per-axis dot-product-style
+ * terms, write three reciprocals over the +0x14 triple.  That is the
+ * standard diagonal inverse-inertia of a point cloud, so that is what is
+ * computed here -- as the arithmetic the ROM performs, not as a claim
+ * about what the field means. A zero sum keeps the (1,1,1) default
+ * rather than dividing by it. */
+void rb_def_finalize(int d)
+{
+    if (!def_valid(d)) return;
+    RigidBodyDef *def = &s_defs[d];
+    if (def->vert_count <= 0) return;
+
+    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+    for (int i = 0; i < def->vert_count; i++) {
+        float x = def->verts[i][0], y = def->verts[i][1], z = def->verts[i][2];
+        sx += y*y + z*z;
+        sy += x*x + z*z;
+        sz += x*x + y*y;
+    }
+    if (sx > 0.0f) def->prop_14[0] = 1.0f / sx;
+    if (sy > 0.0f) def->prop_14[1] = 1.0f / sy;
+    if (sz > 0.0f) def->prop_14[2] = 1.0f / sz;
+}
+
+int rb_world_create(int def, int object_slot)
+{
+    if (s_world_count >= RB_MAX_WORLDS) {
+        fprintf(stderr, "[rigid] Too many simulation worlds (max %d)\n", RB_MAX_WORLDS);
+        return -1;
+    }
+    int w = s_world_count++;
+    SimWorld *world = &s_worlds[w];
+    memset(world, 0, sizeof(*world));
+    world->used        = 1;
+    world->lead        = 1;
+    world->def         = def_valid(def) ? def : -1;
+    world->object_slot = object_slot;
+    if (rb_trace()) {
+        ObjectManager *mgr = objman_get_global();
+        GameObject *o = mgr ? objman_get(mgr, object_slot) : NULL;
+        fprintf(stderr, "[rigid] world %d: def=%d object=%d '%s' verts=%d\n",
+                w, def, object_slot, (o && o->name[0]) ? o->name : "?",
+                def_valid(def) ? s_defs[def].vert_count : -1);
+    }
+    return w;
+}
+
+/* FUN_8c0cfc8c: a linear scan matching the owning object, nothing more. */
+int rb_world_for_object(int object_slot)
+{
+    for (int i = 0; i < s_world_count; i++)
+        if (s_worlds[i].used && s_worlds[i].object_slot == object_slot) return i;
+    return -1;
+}
+
+void rb_world_reset_for_object(int object_slot)
+{
+    int w = rb_world_for_object(object_slot);
+    if (w < 0) return;
+    s_worlds[w].lead    = 0;
+    s_worlds[w].resting = 0;
+    s_worlds[w].vel[0]  = s_worlds[w].vel[1] = s_worlds[w].vel[2] = 0.0f;
+}
+
+/* API[121].  The DC forwards the world's own +0x24 sub-pointer into
+ * FUN_8c0a6b04, which was not read; with one corpus call site
+ * (S22_GS.ASB) there is nothing to calibrate an implementation against,
+ * so this resolves the world and stops there. */
+void rb_world_notify_owner(int object_slot)
+{
+    (void)rb_world_for_object(object_slot);
+}
+
+int                 rb_world_count(void)      { return s_world_count; }
+const SimWorld     *rb_world_get(int i)       { return (i >= 0 && i < s_world_count) ? &s_worlds[i] : NULL; }
+const RigidBodyDef *rb_def_get(int i)         { return def_valid(i) ? &s_defs[i] : NULL; }
+
+/* FUN_8c0cfbe0: both counters go back to zero and every definition's
+ * vertex array is released. */
+void rb_reset_all(void)
+{
+    for (int i = 0; i < RB_MAX_DEFS; i++) {
+        if (s_defs[i].verts) free(s_defs[i].verts);
+    }
+    memset(s_defs,   0, sizeof(s_defs));
+    memset(s_worlds, 0, sizeof(s_worlds));
+    s_def_count   = 0;
+    s_world_count = 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* the step -- this port's dynamics, not the DC's solver               */
+/* ------------------------------------------------------------------ */
+
+static float v_dot(const float a[3], const float b[3])
+{
+    return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+}
+
+/* The body's collision radius: the largest bounding vertex the
+ * definition accumulated, which is the only extent information the DC
+ * stores that this port can read without the solver.  Falls back to a
+ * small default for a definition with no vertices yet. */
+static float body_radius(const RigidBodyDef *def)
+{
+    if (!def || def->vert_count <= 0) return 8.0f;
+    float best = 0.0f;
+    for (int i = 0; i < def->vert_count; i++) {
+        float r = sqrtf(v_dot(def->verts[i], def->verts[i]));
+        if (r > best) best = r;
+    }
+    return best > 0.0f ? best : 8.0f;
+}
+
+static void step_world(SimWorld *world, float dt)
+{
+    if (!world->used || !world->lead) return;
+    if (world->object_slot < 0) return;
+
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return;
+    GameObject *obj = objman_get(mgr, world->object_slot);
+    if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) return;
+    /* Never drive level geometry.  A prop script that has not been given
+     * its own object yet resolves handle 0, which in a loaded level is a
+     * static scene object -- the self-test hit exactly that ('Floor_08').
+     * Moving the floor would be a spectacular way to fail. */
+    if (obj->flags & OBJ_FLAG_STATIC) return;
+    if (world->resting) return;
+
+    const RigidBodyDef *def = (world->def >= 0) ? &s_defs[world->def] : NULL;
+    float radius = body_radius(def);
+
+    world->vel[1] -= RB_GRAVITY * dt;
+
+    float remaining = dt;
+    for (int iter = 0; iter <= RB_MAX_BOUNCES && remaining > 0.0f; iter++) {
+        float from[3] = { obj->pos[0], obj->pos[1], obj->pos[2] };
+        float to[3]   = { from[0] + world->vel[0]*remaining,
+                          from[1] + world->vel[1]*remaining,
+                          from[2] + world->vel[2]*remaining };
+
+        ActHit hit;
+        if (!asb_collision_query_segment(from, to, &hit)) {
+            obj->pos[0] = to[0]; obj->pos[1] = to[1]; obj->pos[2] = to[2];
+            return;
+        }
+
+        /* Same normal-orientation rule the projectile pool needed: the
+         * .ACT normal follows the polygon's winding, not the incoming
+         * direction. */
+        float n[3] = { hit.normal[0], hit.normal[1], hit.normal[2] };
+        float vn = v_dot(world->vel, n);
+        if (vn > 0.0f) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; vn = -vn; }
+
+        obj->pos[0] = hit.point[0] + n[0] * (RB_SURFACE_OFFSET + radius);
+        obj->pos[1] = hit.point[1] + n[1] * (RB_SURFACE_OFFSET + radius);
+        obj->pos[2] = hit.point[2] + n[2] * (RB_SURFACE_OFFSET + radius);
+
+        world->vel[0] = (world->vel[0] - 2.0f*vn*n[0]) * RB_RESTITUTION;
+        world->vel[1] = (world->vel[1] - 2.0f*vn*n[1]) * RB_RESTITUTION;
+        world->vel[2] = (world->vel[2] - 2.0f*vn*n[2]) * RB_RESTITUTION;
+
+        if (fabsf(vn) < RB_GRAVITY * dt * RB_REST_FRAMES) {
+            world->resting = 1;
+            if (rb_trace())
+                fprintf(stderr, "[rigid] world %d came to rest at (%.1f, %.1f, %.1f)\n",
+                        (int)(world - s_worlds), obj->pos[0], obj->pos[1], obj->pos[2]);
+            world->vel[0] = world->vel[1] = world->vel[2] = 0.0f;
+            return;
+        }
+
+        float consumed = hit.t * remaining;
+        remaining -= consumed;
+        if (consumed <= 0.0f) return;
+    }
+}
+
+/* HH_RB_TEST=1 loads the real DSO_GRENADE.ASB once a level's collision
+ * tree is up.  Nothing in this port throws a grenade yet, and all three
+ * scripts that use this family (DSO_GRENADE, DECOY, DSO_XMUSTCAN) are
+ * on-demand prop instances, never level-side -- so without this the pool
+ * would be reachable and untested.  Running the shipped script through
+ * the real VM exercises the whole call order the DC uses, rather than a
+ * synthetic sequence chosen to match the implementation. */
+static void rb_selftest(void)
+{
+    static int done;
+    if (done) return;
+    const char *env = getenv("HH_RB_TEST");
+    if (!env || env[0] != '1') { done = 1; return; }
+
+    /* Probe at the player, not at the origin: world coordinates here run
+     * in the tens of thousands, so a vertical segment through (0,0) misses
+     * every level in the game -- the first version of this test silently
+     * never fired for exactly that reason. */
+    int slot = asb_get_player_slot();
+    if (slot < 0) return;
+    ObjectManager *mgr = objman_get_global();
+    GameObject *pl = mgr ? objman_get(mgr, slot) : NULL;
+    if (!pl) return;
+    float a[3] = { pl->pos[0], pl->pos[1] + 500.0f, pl->pos[2] };
+    float b[3] = { pl->pos[0], pl->pos[1] - 500.0f, pl->pos[2] };
+    ActHit probe;
+    if (!asb_collision_query_segment(a, b, &probe)) return;   /* no level yet */
+
+    done = 1;
+    int idx = asb_load_script_instance("DSO_GRENADE");
+    fprintf(stderr, "[rigid] self-test: DSO_GRENADE -> script index %d\n", idx);
+
+    /* API[197] cannot be reached the same way.  Every one of its 154
+     * callers is a DSO prop script, and all of them call it from a
+     * detonation branch -- loading the script is not enough, something
+     * has to blow the prop up first, which needs the item/trigger path
+     * this port does not drive yet.  So the API wiring is verified by
+     * inspection (the pop order matches the call sites decoded out of
+     * DSO_GRENADE.ASB and DECOY.ASB byte for byte) and the behaviour is
+     * verified here, against the real level: the same arguments
+     * DSO_GRENADE passes, and then DECOY's. */
+    float at[3] = { pl->pos[0], pl->pos[1], pl->pos[2] };
+    asb_alert_enemies_at(at, 5000.0f, 0, 1);   /* DSO_GRENADE: all in range, no LOS gate */
+    asb_alert_enemies_at(at, 2000.0f, 1, 0);   /* DECOY: nearest only, LOS gated       */
+}
+
+void rb_step_all(float dt)
+{
+    rb_selftest();
+    if (dt <= 0.0f) return;
+    for (int i = 0; i < s_world_count; i++) step_world(&s_worlds[i], dt);
+}

@@ -53,6 +53,7 @@
 
 static Projectile s_pool[PROJ_MAX];
 static ProjHitFn  s_hit_cb;
+static float      s_last_dt = 1.0f / 60.0f;
 
 /* HH_PROJ_TEST=1 also turns on a per-hit trace.  Ordinary world hits are
  * silent otherwise -- a rifle burst would drown the log -- but they are
@@ -570,6 +571,7 @@ void projectile_tick(void)
     }
     last      = now;
     have_last = 1;
+    s_last_dt = dt;
 
     proj_selftest();
     projectile_update_all(dt);
@@ -598,3 +600,8 @@ int projectile_danger_near(const float pos[3], float radius, int max_hits)
     }
     return found;
 }
+
+/* The dt projectile_tick() last measured, so a second per-frame system
+ * wired into the same hook steps by the identical amount rather than
+ * timing itself independently. */
+float projectile_last_dt(void) { return s_last_dt; }

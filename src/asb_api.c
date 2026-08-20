@@ -3,6 +3,7 @@
  * Known implementations are marked; the rest are stubs. */
 
 #include "asb_vm.h"
+#include "rigid_body.h"
 #include "object.h"
 #include "aoa_loader.h"
 #include "ahf_manager.h"
@@ -4725,12 +4726,17 @@ static void api_110(asb_script_t *s)   /* [110] FUN_8c022c3c  create_rigid_body_
      * re-derived (Ghidra's hidden-FPU-register-args ambiguity applies
      * here too, same as elsewhere in this codebase) -- pop shape left
      * unchanged (already correct), label/comment only. No rigid-body/
-     * physics-world system exists on this port. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_push_int(s, 0);
+     * physics-world system exists on this port.
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (277)) in src/rigid_body.c -- the
+     * sentence above is retracted, a definition pool now exists. Which of
+     * the two floats is param_1 (record +0x00) and which is param_2
+     * (+0x04) is still unresolved: both are stored, neither is consumed. */
+    int32_t arg4  = asb_pop_int(s);
+    int32_t vcap  = asb_pop_int(s);
+    float   f_b   = asb_pop_float(s);
+    float   f_a   = asb_pop_float(s);
+    asb_push_int(s, rb_def_create(f_a, f_b, vcap, arg4));
 }
 
 static void api_111(asb_script_t *s)   /* [111] FUN_8c022c98  set_rigid_body_scale */
@@ -4743,11 +4749,17 @@ static void api_111(asb_script_t *s)   /* [111] FUN_8c022c98  set_rigid_body_sca
      * directly reading FUN_8c0c8bf8), i.e. a real per-axis scale
      * vector. Ground-truthed via FUN_8c022c98/FUN_8c0c8e56. No
      * rigid-body system exists on this port; pop shape was already
-     * correct. */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * correct.
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (277)) in src/rigid_body.c -- the
+     * sentence above is retracted. API[123] overwrites this same triple
+     * from the accumulated bounding vertices, so whichever of the two
+     * runs last wins. */
+    float   z   = asb_pop_float(s);
+    float   y   = asb_pop_float(s);
+    float   x   = asb_pop_float(s);
+    int32_t def = asb_pop_int(s);
+    rb_def_set_prop14(def, x, y, z);
 }
 
 static void api_112(asb_script_t *s)   /* [112] FUN_8c022ce8  set_rigid_body_vec_field_0x20 */
@@ -4761,11 +4773,16 @@ static void api_112(asb_script_t *s)   /* [112] FUN_8c022ce8  set_rigid_body_vec
      * API[111]/[115]; name deliberately left generic pending more
      * evidence rather than guessing a specific physics meaning. No
      * rigid-body system exists on this port; pop shape was already
-     * correct. */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * correct.
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (277)) in src/rigid_body.c -- the
+     * sentence above is retracted. Stored at its documented offset; still
+     * not consumed by anything, because the role is still unknown. */
+    float   z   = asb_pop_float(s);
+    float   y   = asb_pop_float(s);
+    float   x   = asb_pop_float(s);
+    int32_t def = asb_pop_int(s);
+    rb_def_set_prop20(def, x, y, z);
 }
 
 static void api_113(asb_script_t *s)   /* [113] FUN_8c022d38  add_rigid_body_bounding_vertex */
@@ -4781,11 +4798,17 @@ static void api_113(asb_script_t *s)   /* [113] FUN_8c022d38  add_rigid_body_bou
      * rigid-body shape point by point after creating its definition"
      * call. Ground-truthed via FUN_8c022d38/FUN_8c0c8ef4. No
      * rigid-body system exists on this port; pop shape was already
-     * correct. */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * correct.
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (277)) in src/rigid_body.c -- the
+     * sentence above is retracted. The capacity check is the DC's own:
+     * past it the vertex is dropped, matching an assertion that does not
+     * resize. */
+    float   z   = asb_pop_float(s);
+    float   y   = asb_pop_float(s);
+    float   x   = asb_pop_float(s);
+    int32_t def = asb_pop_int(s);
+    rb_def_add_vertex(def, x, y, z);
 }
 
 static void api_114(asb_script_t *s)   /* [114] FUN_8c022d88  create_simulation_world */
@@ -4801,8 +4824,16 @@ static void api_114(asb_script_t *s)   /* [114] FUN_8c022d88  create_simulation_
      * cross-reference to this project's own earlier "generic mover
      * object" (grenade-flight) finding. Ground-truthed via
      * FUN_8c022d88/FUN_8c0a3d48. No rigid-body/physics-world system
-     * exists on this port; pop/push shape was already correct. */
-    asb_pop_int(s); asb_pop_int(s); asb_push_ref(s, NULL);
+     * exists on this port; pop/push shape was already correct.
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (277)) in src/rigid_body.c -- the
+     * sentence above is retracted. Argument order read off
+     * DSO_GRENADE.ASB, which pushes the object ref and then the
+     * definition handle, so the definition pops first. */
+    int32_t def    = asb_pop_int(s);
+    int32_t obj_h  = asb_pop_int(s);
+    int     world  = rb_world_create(def, obj_h);
+    asb_push_ref(s, rb_world_get(world));
 }
 
 static void api_115(asb_script_t *s)   /* [115] FUN_8c022dc4  set_rigid_body_vec_field_0x2c */
@@ -4813,11 +4844,16 @@ static void api_115(asb_script_t *s)   /* [115] FUN_8c022dc4  set_rigid_body_vec
      * to API[111]/[112], exact role not confirmed (no distinguishing
      * string or consumer read this pass). Ground-truthed via
      * FUN_8c022dc4/FUN_8c0c8fb0. No rigid-body system exists on this
-     * port; pop shape was already correct. */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+     * port; pop shape was already correct.
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (277)) in src/rigid_body.c -- the
+     * sentence above is retracted. Stored at its documented offset; still
+     * not consumed, same reason as API[112]. */
+    float   z   = asb_pop_float(s);
+    float   y   = asb_pop_float(s);
+    float   x   = asb_pop_float(s);
+    int32_t def = asb_pop_int(s);
+    rb_def_set_prop2c(def, x, y, z);
 }
 
 static void api_116(asb_script_t *s)   /* [116] FUN_8c022e14  set_indexed_record_field_0x0 (tentative) */
@@ -4914,8 +4950,13 @@ static void api_121(asb_script_t *s)   /* [121] FUN_8c023020  notify_simulation_
      * membership. 1 real corpus call site (`S22_GS.ASB`). Ground-
      * truthed via FUN_8c023020/FUN_8c0cfc8c. No such simulation-world
      * system exists on this port, so pop the handle (previous stub
-     * already did this correctly — label-only fix). */
-    asb_pop_int(s);
+     * already did this correctly — label-only fix).
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (277)) in src/rigid_body.c -- but
+     * only halfway: this resolves the world and stops there. FUN_8c0a6b04
+     * was not read, and one corpus call site is nothing to calibrate an
+     * implementation against. */
+    rb_world_notify_owner(asb_pop_int(s));
 }
 
 static void api_122(asb_script_t *s)   /* [122] FUN_8c02305c  reset_simulation_world_for_object (tentative) */
@@ -4940,8 +4981,12 @@ static void api_122(asb_script_t *s)   /* [122] FUN_8c02305c  reset_simulation_w
      * writeup. No rigid-body system exists on this port, so pop the 1
      * ref to keep the stack balanced (previous stub already popped 1
      * value, just typed as an int -- retyped to a ref, no behavioral
-     * change since both are 4-byte pops in this VM). */
-    asb_pop_ref(s);
+     * change since both are 4-byte pops in this VM).
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (277)) in src/rigid_body.c -- the
+     * sentence above is retracted. Zeroing the world's lead field is what
+     * the DC does; here that also parks the body's velocity. */
+    rb_world_reset_for_object((int)(intptr_t)asb_pop_ref(s));
 }
 
 static void api_123(asb_script_t *s)   /* [123] FUN_8c023090  finalize_rigid_body_scale_from_vertices (tentative) */
@@ -4966,8 +5011,15 @@ static void api_123(asb_script_t *s)   /* [123] FUN_8c023090  finalize_rigid_bod
      * or even per-spawn operation. Ground-truthed via FUN_8c023090/
      * FUN_8c0c8d3c; see API[110]/[111]/[113] above for the shared
      * rigid-body architecture writeup. No rigid-body system exists on
-     * this port; pop shape was already correct. */
-    asb_pop_int(s);
+     * this port; pop shape was already correct.
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (277)) in src/rigid_body.c -- the
+     * sentence above is retracted. FUN_8c0c8d3c's arithmetic SHAPE is
+     * transcribed (per-axis sums over the bounding vertices, three
+     * reciprocals written back), which is textbook
+     * inverse-inertia-from-a-point-cloud; that reading is not claimed as
+     * confirmed. */
+    rb_def_finalize(asb_pop_int(s));
 }
 
 static void api_124(asb_script_t *s)   /* [124] FUN_8c023250  create_camera */
@@ -7233,6 +7285,136 @@ static void api_196(asb_script_t *s)   /* [196] FUN_8c0247ec  init_enemy_type_ta
     asb_pop_int(s);
 }
 
+/* ------------------------------------------------------------------ */
+/* Enemy noise alerts (API[197])                                        */
+/* ------------------------------------------------------------------ */
+
+/* Where each alerted enemy was told to look.  The DC stores this on the
+ * enemy record itself, at +0x4bb4; this port's GameObject has no such
+ * field and adding one would mean editing object.h, so it lives here in
+ * a side table keyed by object handle -- the same shape several other
+ * pools in this file already use.  Declared in asb_level.h rather than
+ * asb_vm.h to keep that file untouched. */
+#define ASB_ALERT_SLOTS 64
+
+typedef struct {
+    int   handle;
+    float pos[3];
+} asb_alert_entry_t;
+
+static asb_alert_entry_t s_alert[ASB_ALERT_SLOTS];
+static int               s_alert_count;
+
+void asb_enemy_alerts_reset(void)
+{
+    memset(s_alert, 0, sizeof(s_alert));
+    s_alert_count = 0;
+}
+
+static void alert_store(int handle, const float pos[3])
+{
+    for (int i = 0; i < s_alert_count; i++) {
+        if (s_alert[i].handle == handle) {
+            memcpy(s_alert[i].pos, pos, sizeof(s_alert[i].pos));
+            return;
+        }
+    }
+    if (s_alert_count >= ASB_ALERT_SLOTS) return;
+    s_alert[s_alert_count].handle = handle;
+    memcpy(s_alert[s_alert_count].pos, pos, sizeof(s_alert[0].pos));
+    s_alert_count++;
+}
+
+int asb_enemy_alert_pos(int handle, float out[3])
+{
+    for (int i = 0; i < s_alert_count; i++) {
+        if (s_alert[i].handle != handle) continue;
+        if (out) memcpy(out, s_alert[i].pos, sizeof(s_alert[i].pos));
+        return 1;
+    }
+    return 0;
+}
+
+/* Which objects count as enemies.  This port has no enemy table and no
+ * "is an enemy" flag -- api_368's spawned NPCs are ordinary dynamic AOB
+ * objects -- so this reuses exactly the filter object.c's own
+ * line-of-sight pass already settled on, and documents the same caveat:
+ * an animated non-enemy prop can match it. */
+static int alert_is_enemy(const GameObject *obj, int slot, int player_slot)
+{
+    if (!obj || slot == player_slot) return 0;
+    if (!(obj->flags & OBJ_FLAG_ACTIVE) || obj->render_mode == 2) return 0;
+    if (obj->flags & OBJ_FLAG_STATIC) return 0;
+    if (!obj->aob_model || obj->aob_model->node_count == 0) return 0;
+    return 1;
+}
+
+/* FUN_8c05ce84's two scans.  `mode == 0` takes FUN_8c05cd38 (flag
+ * 0x8000000 on EVERY enemy in range); anything else takes FUN_8c05cbbe
+ * (flag 0x20 on the single nearest).  `ignore_los` nonzero skips the
+ * segment query, which is the gate both scans share.
+ *
+ * Three deliberate departures, each because the thing being reproduced
+ * does not exist here:
+ *   - The flag bits go into hud_radar's per-enemy alert level instead of
+ *     enemy+0x114.  This port has no bit-field mailbox, and the one
+ *     consumer that reads those bits (FUN_8c058044) is not ported.
+ *   - The nearest-enemy election is a real argmin over straight-line
+ *     distance.  The DC ranks by enemy+0xd4, the A* WALKING distance --
+ *     and its loop is buggy (it compares enemy[0xd4] but assigns from the
+ *     A* scratch global, so it is not an argmin at all; see the header
+ *     comment).  Reproducing that typo faithfully would be absurd, and
+ *     reproducing the intent needs per-enemy A* distances this port does
+ *     not keep, so straight-line it is, and it is stated.
+ *   - FUN_8c05cd38's second LOS bypass (the ray only runs when
+ *     enemy+0xd4 >= 700) has no analogue for the same reason.
+ * The +80 chest-height offset on the LOS ray IS the DC's own. */
+void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_los)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr || radius <= 0.0f) return;
+    int player_slot = asb_get_player_slot();
+    float r2 = radius * radius;
+
+    int   best      = -1;
+    float best_d2   = 0.0f;
+    int   n_alerted = 0;
+
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *obj = mgr->slots[i];
+        if (!alert_is_enemy(obj, i, player_slot)) continue;
+
+        float dx = obj->pos[0]-at[0], dy = obj->pos[1]-at[1], dz = obj->pos[2]-at[2];
+        float d2 = dx*dx + dy*dy + dz*dz;
+        if (d2 > r2) continue;
+
+        if (!ignore_los) {
+            float eye[3] = { obj->pos[0], obj->pos[1] + 80.0f, obj->pos[2] };
+            if (!asb_line_of_sight(at, eye)) continue;
+        }
+
+        if (mode == 0) {
+            hud_radar_set_enemy_alert(i, 2);
+            alert_store(i, at);
+            n_alerted++;
+        } else if (best < 0 || d2 < best_d2) {
+            best = i; best_d2 = d2;
+        }
+    }
+
+    if (mode != 0 && best >= 0) {
+        hud_radar_set_enemy_alert(best, 2);
+        alert_store(best, at);
+        n_alerted = 1;
+    }
+
+    if (n_alerted > 0)
+        fprintf(stderr, "[alert] noise at (%.0f, %.0f, %.0f) r=%.0f %s -> %d enemy(ies)%s\n",
+                at[0], at[1], at[2], radius,
+                mode == 0 ? "all-in-range" : "nearest",
+                n_alerted, ignore_los ? " (LOS ignored)" : "");
+}
+
 static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  alert_nearest_enemy_in_range 
      *
      * SHARPENED 2026-08-14 (todo.md (227)) -- there are TWO scans, and a
@@ -7308,12 +7490,14 @@ static void api_197(asb_script_t *s)   /* [197] FUN_8c024814  alert_nearest_enem
      * FPU-paired-single wrapper chain not pinned to the letter, but the
      * algorithm is unambiguous. No enemy-alert system exists on this
      * port yet; pop order unchanged. */
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+    int32_t ignore_los = asb_pop_int(s);
+    float   radius     = asb_pop_float(s);
+    float   z          = asb_pop_float(s);
+    float   y          = asb_pop_float(s);
+    float   x          = asb_pop_float(s);
+    int32_t mode       = asb_pop_int(s);
+    float   at[3] = { x, y, z };
+    asb_alert_enemies_at(at, radius, mode, ignore_los);
 }
 
 static void api_198(asb_script_t *s)   /* [198] FUN_8c024878  set_enemy_effect_handle(value, enemy) (tentative) */

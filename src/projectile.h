@@ -152,6 +152,10 @@ void projectile_update_all(float dt);
  * handed no dt; the first call after a reset steps by 1/60. */
 void projectile_tick(void);
 
+/* The dt projectile_tick() last measured -- shared with any other
+ * system stepped from the same per-frame hook. */
+float             projectile_last_dt(void);
+
 int               projectile_active_count(void);
 const Projectile *projectile_get(int slot);
 

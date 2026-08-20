@@ -25027,3 +25027,165 @@ Durchgang fuer Tueren, gebaut wie `agd_dyno_spawn_all` — keine Forschung, nur 
 > aber auch nicht erwarten, dass er sich auflöst.
 
 **Nicht angefangen:** `API[320]`/`object_check`, der zweite Auftrag dieses Durchgangs.
+
+---
+
+## (283) Die AGD hatte drei Spawn-Schleifen, portiert war eine. `API[320]` ist die Item-Umkehrung, das „Transition-Record" ist eine TUER
+
+`FUN_8c0c0d4c`, der echte `load_room_gamedata`, laeuft **drei** Spawn-Schleifen hintereinander:
+DOOR, dann ITEM, dann DYNO. Portiert war die dritte. Tueren und Items wurden geparst
+(`AgdDoorInstance`/`AgdItemInstance`) und danach fallengelassen — `game_main.c:2175` zeichnete sie
+als Debugpunkte unter der O-Taste, sonst nichts. Kein Level dieses Ports hatte je eine Tuer als
+Objekt.
+
+### `API[320]` — der groesste undokumentierte Eintrag der Tabelle
+
+Der Eintrag hiess „object_check" und trug **keine einzige Kommentarzeile**. Ueber den Skriptkorpus
+gezaehlt (456 `.ASB` unter `assets/`): **43 Aufrufe in 39 Skripten** — der naechste kommentarlose
+Eintrag hat 9. Von 39 voellig unkommentierten Handlern sind 19 zugleich wirkungslos, und dieser eine
+ist fuenfmal so haeufig wie jeder andere davon.
+
+Grundwahrheit `FUN_8c026d7e` → `FUN_8c08ffba`:
+
+```
+for (p = DAT_8c150dec; p < DAT_8c150df0; p += 0xc)
+    if (arg == *(int *)(p + 8)) return (p - DAT_8c150dec) / 0xc;
+return -1;
+```
+
+Das ist die bereits belegte ITEM-Laufzeittabelle, und `+8` ist genau das Feld, in das die
+ITEM-Spawn-Schleife das erzeugte Objekt schreibt. `API[320]` = **`find_item_index_by_object_handle`**,
+der exakte Zwilling von `API[344]` fuer Tueren. Das `__divls()` im Dekompilat ist die
+SH-4-Divisionshilfe, die aus dem Byteoffset den Index rechnet — deshalb liefert dieser Aufruf einen
+**Index**, waehrend `API[344]` ein gespeichertes **Id-Feld** liefert. Die Asymmetrie ist echt.
+
+### Das „Transition-Record" von `API[338]`/`[339]`/`[345]` ist die DOOR-Tabelle
+
+`FUN_8c055508` durchsucht `DAT_8c14b0a0`..`_DAT_8c233ea8` mit Schrittweite `0x2c` nach der u16 bei
+`+0`. Das sind byteweise dieselben Grenzen, die `API[344]`s `FUN_8c055554` in die andere Richtung
+durchsucht. Also:
+
+| API | war | ist |
+|-----|-----|-----|
+| `[338]` | `trigger_flag_gated_transition` | `open_door(id, dauer)` — 58 Stellen |
+| `[339]` | `..._reverse` | `close_door(id, dauer)` — 45 Stellen |
+| `[345]` | `get_transition_record_field_0xc` | `get_door_object_handle(id)` — 49 Stellen |
+
+Die alte Lesart („Lizenz-/Fortschrittszaehler-Animation") war **allein aus der Flaggenbank**
+erschlossen. Die Bank ist geteilt, das Record ist eine Tuer. Die 2024er Vermutung bei `API[345]`
+(„linked-object handle", erschlossen aus den `API[21]`/`[22]`/`[17]`-Aufrufstellen) war dagegen
+richtig — Skripte, die diesen Rueckgabewert verstecken und zeigen, oeffnen und schliessen Tueren
+auf die grobe Tour. Zusammen 152 Aufrufstellen, die eine echte Identitaet bekommen.
+
+### Das Tuer-Record, Feld fuer Feld
+
+Aus `FUN_8c0c1c10` (Sektionsleser) und `FUN_8c055084` (Init nach dem Spawn), 0x2c Bytes:
+
+```
++0x00 u16  Tuer-Id                     (was API[344] liefert)
++0x02 u8   Bewegungsklasse             0 = schiebend, 1 = drehend
++0x03 u8   1 bei der ersten Instanz einer Namensgruppe; danach „Bewegung laeuft"
++0x04 u8   Achsen-Bool, zur Laufzeit aus der AABB des Modells berechnet
++0x06 s16  Schiebe-Anfang              +0x08 s16  Schiebe-Ende
++0x0a s16  Drehbetrag
++0x0c u32  erzeugtes Objekt            (worauf API[344] matcht, was API[345] liefert)
++0x10 f32  Rate pro Bild   \  ueberlagern die Position, die die Spawn-Schleife
++0x14 f32  aktueller Wert  /  vorher genau einmal gelesen hat
++0x1c s16  Dauer in Bildern            +0x1e u16  Anfangszustands-Flags
+```
+
+`+0x06`/`+0x08`/`+0x0a` liest die DC durch `*(short *)` — **vorzeichenbehaftet**. Der Dateiparser
+liest sie mit `agd_u16()`, und die erste Tuer von `E2_HQ_3` faehrt von 0 auf **-100**: als u16
+gelesen sind das 65436, also die falsche Richtung und der 655-fache Weg. Der Fehler war schon
+gebaut und lief im Selbsttest sichtbar auf, bevor er auffiel — die Zahl im Testausdruck war das
+einzige, was ihn verraten hat.
+
+> **Eine Zahl im Selbsttest ist billiger als eine Zahl in der Doku.** Der Vorzeichenfehler stand
+> nicht im Dekompilat und nicht im Parser, sondern erst im Produkt aus beiden. Ein Selbsttest, der
+> den *Wert* ausdruckt statt nur „ok" zu melden, findet so etwas; einer, der zaehlt, nicht.
+
+### Was gebaut wurde
+
+`agd_door_spawn_all()` / `agd_item_spawn_all()` in `src/agd_loader.c`, aufgerufen aus `API[225]` in
+der Reihenfolge der DC. Beide registrieren jedes Record — auch eines ohne Modell, mit Handle -1,
+genau wie die DC die Id vor dem Spawn registriert.
+
+Tueren bekommen zusaetzlich den Init aus `FUN_8c055084`, soweit dieser Port ihn ausdruecken kann:
+Bindung an das benannte Licht „SunLight" mit Gewicht 1.0 (derselbe `FUN_8c0c69dc`, den `API[24]`
+benutzt — der Kommentar in der DYNO-Schleife, der `API[24]` noch als No-op fuehrt, ist damit
+ueberholt), Zustandsstempel `0x37`, und die **persistenten Zustandsflaggen**: Bank `0x20` ist die
+Markierung „diese Tuer wurde schon einmal initialisiert", weshalb ein wieder betretener Raum die
+Tuer so vorfindet, wie der Spieler sie verlassen hat, statt sie auf die Dateiflaggen zurueckzusetzen.
+Das ist Persistenz, kein Beiwerk.
+
+Items bekommen die Platzierungsklasse aus `FUN_8c0c19d0`, die die DC schon beim **Lesen** rechnet:
+pro Namensgruppe wird die Flaggenbank `0x50` (die Bank „schon eingesammelt", die `API[322]`/`[323]`
+den Skripten zeigen) je Instanz geprueft; die erste freie bekommt 7, weitere freie 4, und ist die
+ganze Gruppe eingesammelt, haelt die letzte Instanz mit 3 nur noch das Modell resident. Die drei
+Bits sind unabhaengig: 1 = Namen holen, 2 = Modell laden, 4 = Objekt setzen. Ein eingesammeltes
+Item bleibt also ueber einen Raumwechsel eingesammelt.
+
+Gemessen, nicht behauptet — `HH_AGD_TEST=1`, drei Archive:
+
+| Archiv | Tueren | Items | Rundlauf | Bewegung |
+|--------|--------|-------|----------|----------|
+| `S27_HQ_3` | 19/19 gespawnt | 13/13 | 19/19 + 13/13 | 0 → -100 in 4 Bildern |
+| `S22_GS` | 7/7 | 15/15 | 7/7 + 15/15 | 0 → -90 |
+| `S48_HQ_2` | 13/13 | 4/4 | 13/13 + 4/4 | 0 → +120 |
+
+Drei verschiedene Schiebewege beweisen nebenbei, dass echte Daten gelesen werden und keine
+Konstante.
+
+### Was ausdruecklich NICHT gebaut wurde
+
+Die Tuer **bewegt sich nicht auf dem Bildschirm**. Der Zustandsautomat laeuft exakt — `value`
+wandert pro Bild um `rate`, `duration` Bilder lang, dann faellt `busy` — aber der Anwender der DC
+ist `FUN_8c055630`, und der waehlt die Bewegungsachse ueber einen Diskriminator aus `obj+0x1a8`:
+ein Zeigerfeld, das dieser Port gar nicht modelliert, und dessen 1/2/3→Achse-Abbildung in
+paired-single-FPU-Code liegt, den Ghidra als `CONCAT44`-Rauschen ausgibt. Eine Achse hier zu waehlen
+waere Raten im Gewand einer Portierung. `agd_door_value()` gibt die Zahl heraus, wer es zu Ende
+bringt.
+
+Ebenso nicht portiert: der AABB-Doppelschleifen-Test, der `+0x04` fuellt — sein einziger Verbraucher
+ist genau dieser fehlende Anwender.
+
+---
+
+## (284) Zwei falsifizierte Blocker abgearbeitet — und die eigene Retraktion zur Haelfte zurueckgenommen
+
+Nachtrag zu (282), wo acht Blockersaetze geprueft und zwei als falsch, einer als halb befunden
+wurden.
+
+### `API[254]`/`[255]` — Untertitel-Ursprung
+
+`draw_subtitle_track()` hatte die DC-Konstanten 320/410 fest im Code. Beide APIs schreiben dieselbe
+Zielposition, `API[255]` ueber `FUN_8c0a78f0` weich angenaehert, `API[254]` hart. Jetzt liest der
+Renderer `g_sub_org` und die beiden Handler setzen es (`ease`-Schalter). Exakt ist das **Ziel**; die
+Annaeherungsrate ist es nicht — die Konstante von `FUN_8c0a78f0` liegt wieder im FPU-Rauschen, hier
+steht ein fester Bruchteil pro Bild. Steht so in `ui_text.h`.
+
+### `API[423]`/`[425]` — und eine Korrektur an mir selbst
+
+In (282) hatte ich den Blockersatz „kein Triggersystem existiert" als **falsch** verbucht, mit
+Verweis auf `g_asb_trigger_zones[]`. Das war zur Haelfte daneben. Die Zonentabelle ist `API[480]`s
+**beschriftete AABBs**, die pro Bild gegen die Kamera getestet werden. `API[423]` bedient etwas
+anderes: ein **100-Slot-Zahlenfeld** (`0x8c2e31cc`) mit paralleler Aktivierungs-Zeitmarke
+(`0x8c2e335c`), an das sich Objekte ueber ein Verknuepfungsfeld `[obj+0x4c]+0xec` haengen. Zwei
+unabhaengige Belege fuer die Slot-Zahl: der Abstand der beiden Basen ist `0x190` = 100·4, und
+`FUN_8c114b08`s Ruecksetzschleife schreibt `i < 100` aus.
+
+Gebaut ist der Teil, der portierbar ist: Flagge und Zeitmarke (`FUN_8c114abc`/`FUN_8c114af4`).
+Nicht gebaut ist die Zustellung — `FUN_8c114b42` erreicht Objekte ueber ein Feld auf einem
+Untertyp, den dieser Port nicht kennt. `API[424]` ist deshalb weiterhin ein reiner Pop-Handler,
+jetzt aber mit genanntem Grund statt aus Unkenntnis; im Kommentar steht ausserdem, dass die DC vor
+der Zustellung 10 vom Wert abzieht, damit ein spaeterer Implementierer nicht den Rohwert liefert.
+
+> **Eine Retraktion ist auch nur eine Behauptung.** (282) hat acht Blockersaetze geprueft und drei
+> davon zu Recht kassiert — und bei einem vierten zwei gleichnamige Systeme verwechselt, weil beide
+> „Trigger" heissen. Der Fehler ist derselbe wie der, den sie aufdecken wollte: ein Satz, der
+> plausibel klingt und nicht gegen die Quelle geprueft wurde.
+
+### Balken 3
+
+**30,2 % → 31,3 %** (187 → 194 von 619). Sieben Eintraege: 320, 344, 345, 254, 255, 423, 425.
+`API[338]`/`[339]` zaehlten schon vorher als wirksam (Flaggenhaelfte) und wurden nur echt gemacht.

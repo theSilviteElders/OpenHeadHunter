@@ -246,4 +246,89 @@ int agd_dyno_id_from_object(int handle);
 /* Number of registered records (0 outside a loaded room). */
 int agd_dyno_record_count(void);
 
+/* ---------------------------------------------------------------------------
+ * DOOR and ITEM runtime tables -- FUN_8c0c0d4c's first and second spawn loops.
+ *
+ * The AGD loader on the DC runs three spawn loops back to back, one per table.
+ * Only the third (DYNO, above) was implemented here; doors and items were
+ * parsed into AgdFile and then never spawned, so no level of this port has ever
+ * had a door as an object and API[344]/[345] had nothing to look up. Ground
+ * truth for everything below is FUN_8c0c0d4c plus the two section readers
+ * (FUN_8c0c1c10 for DOOR, FUN_8c0c19d0 for ITEM) and FUN_8c055084 (door
+ * post-spawn init).
+ *
+ * DC DOOR record, 0x2c bytes, base DAT_8c14b0a0, end _DAT_8c233ea8:
+ *   +0x00 u16  door id            (the value API[344] returns)
+ *   +0x02 u8   motion class       (file `field2`; 0 = sliding, 1 = rotating)
+ *   +0x03 u8   1 on the first instance of a name group, cleared by
+ *              FUN_8c055084 and reused from then on as "motion in progress"
+ *   +0x04 u8   axis bool computed at init from the model's own AABB
+ *   +0x06 u16  slide start        (file `extra[0]`, class 0 only)
+ *   +0x08 u16  slide end          (file `extra[1]`, class 0 only)
+ *   +0x0a u16  rotation amount    (file `field_a`)
+ *   +0x0c u32  spawned object     (what API[344] matches on, API[345] returns)
+ *   +0x10 f32  motion rate per frame   -- overlaps the position below
+ *   +0x14 f32  motion current value    -- overlaps the position below
+ *   +0x10 12B  world position, read by the spawn loop and then overwritten by
+ *              the two motion floats. Modelled as separate fields here: the
+ *              position is only ever read once, at spawn.
+ *   +0x1c s16  motion duration in frames
+ *   +0x1e u16  initial-state flags (file `fieldX`)
+ *
+ * DC ITEM record, 0x0c bytes, base DAT_8c150dec, end DAT_8c150df0:
+ *   +0x00 u32  item type id
+ *   +0x04 u16  file `field2`
+ *   +0x06 u8   file `field1`
+ *   +0x07 u8   placement class, computed at load from condition-flag bank
+ *              0x50 -- see agd_item_spawn_all()
+ *   +0x08 u32  spawned object (what API[320] matches on)
+ * Positions live in a parallel 0xc-byte array, not in the record.
+ */
+
+/* Drop both tables. Does not destroy the spawned objects -- objman_clear()
+ * owns those, exactly as with agd_dyno_reset(). */
+void agd_door_reset(void);
+void agd_item_reset(void);
+
+/* Spawn one GameObject per DOOR / ITEM instance and register it.
+ * Ports FUN_8c0c0d4c's first and second spawn loops. Return the number of
+ * records registered (a record whose model is missing is still registered,
+ * with handle -1). Replace any previous contents. */
+int agd_door_spawn_all(const AgdFile *file);
+int agd_item_spawn_all(const AgdFile *file);
+
+/* FUN_8c055554 -- objman slot -> door id, or -1.  This is API[344]. */
+int agd_door_id_from_object(int handle);
+
+/* FUN_8c055508 + `+0xc` -- door id -> objman slot, or -1.  This is API[345]. */
+int agd_door_object_from_id(int id);
+
+/* FUN_8c08ffba -- objman slot -> ITEM-table *index*, or -1.  This is API[320].
+ * Note the asymmetry with doors, which is real and not a transcription slip:
+ * the door lookup returns a stored id field, the item lookup returns the
+ * record's array index (the DC divides the byte offset by the 0xc stride). */
+int agd_item_index_from_object(int handle);
+
+/* Arm a door's motion.  FUN_8c0552c0 (forward, API[338]) and FUN_8c0553e4
+ * (reverse, API[339]).  `duration` is in frames; <= 0 is clamped to 1 by the
+ * DC, and 0 additionally means "apply instantly". Return 1 if the door was
+ * armed, 0 if it was not found, already moving, or gated out by its bank-0
+ * condition flag. */
+int agd_door_move_forward(int id, int duration);
+int agd_door_move_reverse(int id, int duration);
+
+/* Advance every armed door by one frame.  Called from the ASB per-frame pass. */
+void agd_door_tick(void);
+
+/* Current motion value of a door, or 0 if it has none.  Exposed because the
+ * value is real, ground-truthed state that this port cannot yet turn into a
+ * transform -- see the note in agd_door_tick(). */
+float agd_door_value(int id);
+
+/* HH_AGD_TEST=1 -- round-trip both lookups against the live tables. */
+void agd_registry_selftest(void);
+
+int agd_door_record_count(void);
+int agd_item_record_count(void);
+
 #endif

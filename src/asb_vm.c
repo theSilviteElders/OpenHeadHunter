@@ -5,6 +5,8 @@
 #include "aob_loader.h"
 #include "mine_pool.h"
 #include "rigid_body.h"
+#include "agd_loader.h"
+#include "ui_text.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -1039,6 +1041,10 @@ void asb_manager_execute_all(asb_manager_t *m)
     /* FUN_8c0cfb88, the simulation-world step, runs in the same tick. */
     rb_step_all(projectile_last_dt());
     mine_pool_tick(projectile_last_dt());
+    /* Armed doors advance one frame per script pass -- API[338]/[339] arm
+     * them, FUN_8c0552c0/FUN_8c0553e4's transcribed state machine runs here. */
+    agd_door_tick();
+    agd_registry_selftest();
     aob_texa_selftest();
 
     for (int i = 0; i < m->count; i++)
@@ -1093,6 +1099,10 @@ void asb_manager_clear(asb_manager_t *m)
     hh_light_bindings_reset(); /* API[24]'s per-object SUN intensities */
     asb_item_interaction_reset(); /* API[231]'s level-shared script */
     mine_pool_reset();            /* FUN_8c09cfe8 / level teardown */
+    agd_door_reset();             /* AGD DOOR runtime table -- API[338]/[339]/[344]/[345] */
+    agd_item_reset();             /* AGD ITEM runtime table -- API[320] */
+    asb_triggers_reset();         /* FUN_8c114b08 -- API[423]/[425]'s 100 slots */
+    ui_text_reset_subtitle_origin(); /* API[254]/[255]'s subtitle box origin */
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */
     asb_vehicle_types_reset();

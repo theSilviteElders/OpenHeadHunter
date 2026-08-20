@@ -692,9 +692,15 @@ int agd_dyno_spawn_all(const AgdFile *file)
          * FUN_8c056798) that accounts for all four observed values of the byte.
          *
          * The second line binds every DYNO object to the named light "SunLight"
-         * at weight 1.0, through the same FUN_8c0c69dc that API[24] uses. Not
-         * modeled: API[24] is a documented no-op here for want of a named-light
-         * system, so there is nothing to bind to. */
+         * at weight 1.0, through the same FUN_8c0c69dc that API[24] uses.
+         *
+         * STALE COMMENT CORRECTED 2026-08-20: this used to say API[24] was a
+         * no-op here "for want of a named-light system, so there is nothing to
+         * bind to". API[24] has been implemented since (asb_bind_object_to_
+         * named_light, backed by lighting.c's per-object SUN intensities), and
+         * the door spawn loop below does make the call. Left unbound for DYNO
+         * only because nothing has checked what it changes for props; that is a
+         * measurement to take, not a missing subsystem. */
         if (!(d->field1 & 1)) obj->flags &= ~OBJ_FLAG_VISIBLE;
 
         /* FUN_8c0c0d4c's own tail: `if (type->+0x44 == 0) obj[+0x1e5] = 0`.
@@ -718,4 +724,489 @@ int agd_dyno_spawn_all(const AgdFile *file)
     fprintf(stderr, "[agd] DYNO: %d record(s), %d spawned, %d unresolved\n",
             g_dyno_count, spawned, missing);
     return g_dyno_count;
+}
+
+/* ===========================================================================
+ * DOOR + ITEM runtime tables -- FUN_8c0c0d4c's first and second spawn loops.
+ * Record layouts and their ground truth are documented in agd_loader.h.
+ * =========================================================================== */
+
+typedef struct {
+    uint16_t id;            /* DC +0x00 */
+    uint8_t  klass;         /* DC +0x02 -- 0 = sliding, 1 = rotating */
+    uint8_t  busy;          /* DC +0x03 -- motion in progress */
+    /* Signed on the DC -- FUN_8c0552c0 reads all three through `*(short *)`,
+     * and the shipped data uses that: the first door of E2_HQ_3 slides from 0
+     * to -100, which as a u16 reads back as 65436 and sends the door the wrong
+     * way by 655x the distance. The file parser reads them with agd_u16(), so
+     * the reinterpretation happens here. */
+    int16_t  slide[2];      /* DC +0x06 / +0x08 */
+    int16_t  angle;         /* DC +0x0a */
+    int      handle;        /* DC +0x0c, as an objman slot (-1 = none) */
+    float    pos[3];        /* DC +0x10, before the motion floats overwrite it */
+    float    rate;          /* DC +0x10 */
+    float    value;         /* DC +0x14 */
+    int16_t  duration;      /* DC +0x1c */
+    uint16_t flags;         /* DC +0x1e */
+    char     name[64];      /* not a DC field -- see dyno_handle_still_valid() */
+} AgdDoorRecord;
+
+typedef struct {
+    uint16_t id;            /* DC +0x00 */
+    uint16_t field2;        /* DC +0x04 */
+    uint8_t  field1;        /* DC +0x06 */
+    uint8_t  placement;     /* DC +0x07 */
+    int      handle;        /* DC +0x08, as an objman slot (-1 = none) */
+    float    pos[3];        /* the DC's parallel position array */
+    char     name[64];
+} AgdItemRecord;
+
+static AgdDoorRecord *g_door_records = NULL;
+static int            g_door_count   = 0;
+static AgdItemRecord *g_item_records = NULL;
+static int            g_item_count   = 0;
+
+/* Same staleness guard as dyno_handle_still_valid(), and for the same reason:
+ * these tables are rebuilt by API[225] and not every level script calls it, so
+ * a handle can outlive the room whose object it named. */
+static int door_handle_still_valid(const AgdDoorRecord *rec)
+{
+    if (rec->handle < 0) return 0;
+    ObjectManager *mgr = objman_get_global();
+    if (rec->handle >= mgr->count) return 0;
+    const GameObject *obj = mgr->slots[rec->handle];
+    return obj && strcmp(obj->name, rec->name) == 0;
+}
+
+static int item_handle_still_valid(const AgdItemRecord *rec)
+{
+    if (rec->handle < 0) return 0;
+    ObjectManager *mgr = objman_get_global();
+    if (rec->handle >= mgr->count) return 0;
+    const GameObject *obj = mgr->slots[rec->handle];
+    return obj && strcmp(obj->name, rec->name) == 0;
+}
+
+void agd_door_reset(void)
+{
+    free(g_door_records);
+    g_door_records = NULL;
+    g_door_count   = 0;
+}
+
+void agd_item_reset(void)
+{
+    free(g_item_records);
+    g_item_records = NULL;
+    g_item_count   = 0;
+}
+
+int agd_door_record_count(void) { return g_door_count; }
+int agd_item_record_count(void) { return g_item_count; }
+
+/* Both spawn loops build "Object\" + <prefix> + <name> + ".AOB", the same
+ * shape dyno_resolve_model() already handles for DYNO -- only the prefix
+ * differs ("Doors\" at 0x8c13dff8, "Items\" at 0x8c13e000). */
+static int prefixed_resolve_model(const char *prefix, const char *name,
+                                  char *out, size_t out_size)
+{
+    if (!name || !name[0]) return 0;
+    char joined[256];
+    snprintf(joined, sizeof(joined), "%s%s", prefix, name);
+    return dyno_resolve_model(joined, out, out_size);
+}
+
+int agd_door_spawn_all(const AgdFile *file)
+{
+    agd_door_reset();
+    if (!file || file->door_count <= 0) return 0;
+
+    g_door_records = calloc((size_t)file->door_count, sizeof(AgdDoorRecord));
+    if (!g_door_records) return 0;
+    /* Live before the loop body runs: FUN_8c055084's tail arms an instant move
+     * through agd_door_move_*(), which resolves the door by id -- with the count
+     * still 0 every one of those lookups would miss and no door would get its
+     * initial state. */
+    g_door_count = file->door_count;
+
+    ObjectManager *mgr = objman_get_global();
+    int spawned = 0, missing = 0;
+
+    for (int i = 0; i < file->door_count; i++) {
+        const AgdDoorInstance *d = &file->doors[i];
+        AgdDoorRecord *rec = &g_door_records[i];
+
+        rec->id       = d->field0;
+        rec->klass    = d->field2;
+        rec->slide[0] = d->has_extra ? (int16_t)d->extra[0] : 0;
+        rec->slide[1] = d->has_extra ? (int16_t)d->extra[1] : 0;
+        rec->angle    = (int16_t)d->field_a;
+        rec->flags    = d->fieldX;
+        rec->handle   = -1;
+        rec->pos[0]   = d->pos[0];
+        rec->pos[1]   = d->pos[1];
+        rec->pos[2]   = d->pos[2];
+
+        char path[300];
+        if (!prefixed_resolve_model("Doors\\", d->mesh_name, path, sizeof(path))) {
+            /* Worded to trip tools/regression_sweep.py's error filter, like the
+             * DYNO loop's equivalent line: if the shipped data resolves, this
+             * firing at all is a real finding. */
+            fprintf(stderr, "[agd] DOOR model not found: %s\n", d->mesh_name);
+            missing++;
+            continue;
+        }
+
+        GameObject *obj = objman_create_from_aob(mgr, path,
+                                                 d->pos[0], d->pos[1], d->pos[2], 1.0f);
+        if (!obj) {
+            fprintf(stderr, "[agd] DOOR spawn failed: %s\n", d->mesh_name);
+            missing++;
+            continue;
+        }
+
+        /* Same reasoning as the DYNO loop: a door's clip is its opening
+         * animation, i.e. its reaction, and the DC's spawn loop starts no
+         * animation at all. */
+        obj->anim_playing = 0;
+        obj->anim_time    = 0.0f;
+        obj->dc_draw_mode = 0;
+
+        snprintf(obj->name, sizeof(obj->name), "%s", d->mesh_name);
+        snprintf(rec->name, sizeof(rec->name), "%s", d->mesh_name);
+        rec->handle = mgr->count - 1;
+        spawned++;
+
+        /* FUN_8c055084, the DC's per-door post-spawn init, in the parts this
+         * port can express:
+         *
+         *   FUN_8c0c69dc(1.0f, obj, "SunLight");   -- the API[24] binding
+         *   obj[+0x1ea] = 0x37;                    -- state-machine stamp
+         *   door[+3] = 0;                          -- clear the group marker
+         *   if (flags & 2) flags |= 1;
+         *   if (!flag(0x20, key)) { flag(0,key)=flags&1; flag(0x10,key)=flags&2;
+         *                           flag(0x20,key)=1; }
+         *   else if (!flag(0, key)) flags = 0;
+         *   then one instant move: flags&1 -> reverse, else -> forward.
+         *
+         * Bank 0x20 is the "this door has been initialised once" marker, so a
+         * re-entered room keeps whatever state the player left the door in
+         * rather than snapping it back to the file's initial flags. That is
+         * persistence, not decoration, and it is why this is worth porting
+         * even before the motion can be drawn.
+         *
+         * Not ported: the AABB double loop that fills +0x04. It reads the
+         * model's own vertex array to decide which of two axes the door
+         * spans, and the value is only consumed by FUN_8c055630, the transform
+         * applier this port does not have (see agd_door_tick()). */
+        asb_bind_object_to_named_light(rec->handle, "SunLight", 1.0f);
+        obj->state_machine = 0x37;
+
+        int key = (int)rec->id;
+        uint16_t f = rec->flags;
+        if (f & 2) f |= 1;
+        if (!asb_cond_flag_query(0x20, key)) {
+            asb_cond_flag_write(0x00, key, (f & 1) != 0);
+            asb_cond_flag_write(0x10, key, (f & 2) != 0);
+            asb_cond_flag_write(0x20, key, 1);
+        } else if (!asb_cond_flag_query(0x00, key)) {
+            f = 0;
+        }
+
+        rec->busy = 0;
+        if ((f & 1) == 1) {
+            if (rec->klass != 1) {
+                asb_cond_flag_write(0x00, key, 0);
+                agd_door_move_reverse((int)rec->id, 0);
+            }
+        } else {
+            asb_cond_flag_write(0x00, key, 1);
+            agd_door_move_forward((int)rec->id, 0);
+        }
+    }
+
+    fprintf(stderr, "[agd] DOOR: %d record(s), %d spawned, %d unresolved\n",
+            g_door_count, spawned, missing);
+    return g_door_count;
+}
+
+int agd_item_spawn_all(const AgdFile *file)
+{
+    agd_item_reset();
+    if (!file || file->item_count <= 0) return 0;
+
+    g_item_records = calloc((size_t)file->item_count, sizeof(AgdItemRecord));
+    if (!g_item_records) return 0;
+    g_item_count = file->item_count;
+
+    ObjectManager *mgr = objman_get_global();
+    int spawned = 0, missing = 0, gated = 0;
+
+    /* FUN_8c0c19d0's placement-class pass, which the DC runs while *reading*
+     * the section rather than while spawning. Per name group:
+     *
+     *   flag = cond_flag(0x50, FUN_8c094db6(global_index))
+     *   if (!flag)  class = (first clear one in this group) ? 7 : 4
+     *   else if (last instance of the group && none was clear) class = 3
+     *   else class = 0
+     *
+     * and the spawn loop then reads the class as three independent bits:
+     * 1 = pop the group's name, 2 = load the model, 4 = spawn an object.
+     * So 7 = "first live instance: name + model + object", 4 = "another live
+     * instance, model already resident", 3 = "all instances collected, keep the
+     * model resident but place nothing", 0 = nothing.
+     *
+     * Bank 0x50 is the already-collected/licence bank API[322]/[323] expose to
+     * scripts, so a picked-up item stays picked up across a room re-entry. This
+     * parser has flattened the file's groups, so group boundaries are recovered
+     * by name comparison -- the same trick, and the same caveat, as the DYNO
+     * loop's first_of_group. */
+    const char *prev_name = NULL;
+    int group_start = 0;
+    for (int i = 0; i < file->item_count; i++) {
+        const char *nm = file->items[i].item_name ? file->items[i].item_name : "";
+        if (!prev_name || strcmp(prev_name, nm) != 0) group_start = i;
+        prev_name = nm;
+
+        int group_end = i;
+        while (group_end + 1 < file->item_count &&
+               file->items[group_end + 1].item_name &&
+               strcmp(file->items[group_end + 1].item_name, nm) == 0)
+            group_end++;
+
+        int any_clear_before = 0;
+        for (int k = group_start; k < i; k++)
+            if (!asb_cond_flag_query(0x50, k)) { any_clear_before = 1; break; }
+
+        uint8_t cls;
+        if (!asb_cond_flag_query(0x50, i)) cls = any_clear_before ? 4 : 7;
+        else if (i == group_end && !any_clear_before) cls = 3;
+        else cls = 0;
+
+        g_item_records[i].placement = cls;
+    }
+
+    for (int i = 0; i < file->item_count; i++) {
+        const AgdItemInstance *it = &file->items[i];
+        AgdItemRecord *rec = &g_item_records[i];
+
+        rec->id     = it->item_type_id;
+        rec->field1 = it->field1;
+        rec->field2 = it->field2;
+        rec->handle = -1;
+        rec->pos[0] = it->pos[0];
+        rec->pos[1] = it->pos[1];
+        rec->pos[2] = it->pos[2];
+
+        if (!(rec->placement & 4)) { gated++; continue; }
+
+        char path[300];
+        if (!prefixed_resolve_model("Items\\", it->item_name, path, sizeof(path))) {
+            fprintf(stderr, "[agd] ITEM model not found: %s\n",
+                    it->item_name ? it->item_name : "(null)");
+            missing++;
+            continue;
+        }
+
+        GameObject *obj = objman_create_from_aob(mgr, path,
+                                                 it->pos[0], it->pos[1], it->pos[2], 1.0f);
+        if (!obj) {
+            fprintf(stderr, "[agd] ITEM spawn failed: %s\n", it->item_name);
+            missing++;
+            continue;
+        }
+
+        obj->anim_playing = 0;
+        obj->anim_time    = 0.0f;
+        obj->dc_draw_mode = 0;         /* FUN_8c0c0d4c: `if (type->+0x44 == 0) obj[+0x1e5] = 0` */
+        obj->state_machine = 0x36;     /* FUN_8c0c0d4c: `obj[+0x1ea] = 0x36` */
+
+        snprintf(obj->name, sizeof(obj->name), "%s", it->item_name ? it->item_name : "");
+        snprintf(rec->name, sizeof(rec->name), "%s", obj->name);
+        rec->handle = mgr->count - 1;
+        spawned++;
+    }
+
+    fprintf(stderr, "[agd] ITEM: %d record(s), %d spawned, %d already collected, %d unresolved\n",
+            g_item_count, spawned, gated, missing);
+    return g_item_count;
+}
+
+int agd_door_id_from_object(int handle)
+{
+    if (handle < 0) return -1;
+    for (int i = 0; i < g_door_count; i++) {
+        if (g_door_records[i].handle != handle) continue;
+        if (!door_handle_still_valid(&g_door_records[i])) continue;
+        return (int)g_door_records[i].id;
+    }
+    return -1;
+}
+
+int agd_door_object_from_id(int id)
+{
+    for (int i = 0; i < g_door_count; i++) {
+        if (g_door_records[i].id != (uint16_t)id) continue;
+        return door_handle_still_valid(&g_door_records[i]) ? g_door_records[i].handle : -1;
+    }
+    return -1;
+}
+
+int agd_item_index_from_object(int handle)
+{
+    if (handle < 0) return -1;
+    for (int i = 0; i < g_item_count; i++) {
+        if (g_item_records[i].handle != handle) continue;
+        if (!item_handle_still_valid(&g_item_records[i])) continue;
+        return i;
+    }
+    return -1;
+}
+
+static AgdDoorRecord *door_by_id(int id)
+{
+    for (int i = 0; i < g_door_count; i++)
+        if (g_door_records[i].id == (uint16_t)id) return &g_door_records[i];
+    return NULL;
+}
+
+float agd_door_value(int id)
+{
+    const AgdDoorRecord *rec = door_by_id(id);
+    return rec ? rec->value : 0.0f;
+}
+
+/* FUN_8c0552c0 (forward) and FUN_8c0553e4 (reverse), which are identical apart
+ * from the direction of the flag test, the direction of the flag write, and
+ * the sign of the slide interpolation:
+ *
+ *   forward: requires bank-0 flag SET,   clears it, slide[0] -> slide[1]
+ *   reverse: requires bank-0 flag CLEAR, sets   it, slide[1] -> slide[0]
+ *
+ * For the rotating class (klass 1) both arm `angle / duration` with the same
+ * sign in the decompiled C. That is very likely a decompiler artefact of the
+ * SH-4 paired-single FPU rather than the truth -- a rotating door that opens
+ * and closes the same way is not a door -- but it is not visible in the C, so
+ * it is transcribed as found rather than "fixed" by guesswork. */
+static int door_arm(int id, int duration, int reverse)
+{
+    AgdDoorRecord *rec = door_by_id(id);
+    if (!rec) return 0;
+    if (rec->busy) return 0;                     /* DC: `if (rec[+3] != 0) return;` */
+
+    int key = (int)rec->id;
+    int flag = asb_cond_flag_query(0x00, key);
+    if (reverse) { if (flag == 1) return 0; asb_cond_flag_write(0x00, key, 1); }
+    else         { if (flag == 0) return 0; asb_cond_flag_write(0x00, key, 0); }
+
+    int16_t dur = (int16_t)(duration < 1 ? 1 : duration);
+    rec->duration = dur;
+    rec->busy     = 1;
+
+    if (rec->klass == 0) {
+        float a = (float)(reverse ? rec->slide[1] : rec->slide[0]);
+        float b = (float)(reverse ? rec->slide[0] : rec->slide[1]);
+        rec->rate  = (b - a) / (float)dur;
+        rec->value = a;
+    } else if (rec->klass == 1) {
+        rec->rate = (float)rec->angle / (float)dur;
+    }
+
+    if (duration == 0) {
+        /* DC: `FUN_8c055630(rec)` -- apply the whole move at once. */
+        rec->value += rec->rate * (float)dur;
+        rec->busy   = 0;
+    }
+
+    ObjectManager *mgr = objman_get_global();
+    if (rec->handle >= 0 && rec->handle < mgr->count && mgr->slots[rec->handle])
+        mgr->slots[rec->handle]->state_machine = 0;   /* DC: `obj[+0x1ea] = 0` */
+    return 1;
+}
+
+int agd_door_move_forward(int id, int duration) { return door_arm(id, duration, 0); }
+int agd_door_move_reverse(int id, int duration) { return door_arm(id, duration, 1); }
+
+void agd_door_tick(void)
+{
+    /* The value advances exactly as the DC's arming code implies: `value` moves
+     * by `rate` once per frame for `duration` frames, then the door stops and
+     * clears its busy byte.
+     *
+     * What this deliberately does NOT do is turn `value` into a transform. The
+     * DC's applier is FUN_8c055630, which picks the motion axis by reading a
+     * discriminator out of `obj+0x1a8` -- a per-object pointer this port does
+     * not model, and whose 1/2/3 -> axis mapping is buried in paired-single FPU
+     * code that Ghidra renders as CONCAT44 noise. Choosing an axis here would
+     * be a guess dressed up as a port, so the state runs and the geometry sits
+     * still. agd_door_value() exposes the number for whoever finishes it. */
+    for (int i = 0; i < g_door_count; i++) {
+        AgdDoorRecord *rec = &g_door_records[i];
+        if (!rec->busy) continue;
+        rec->value += rec->rate;
+        if (--rec->duration <= 0) {
+            rec->busy     = 0;
+            rec->duration = 0;
+        }
+    }
+}
+
+
+/* Round-trip check for the two lookup directions, gated on HH_AGD_TEST=1 like
+ * the projectile/rigid-body/mine self-tests. It is the only way to see the
+ * lookups exercised on real data: the shipped scripts call API[344]/[320] with
+ * handles that are usually not doors or items (a correct -1), so a passing
+ * corpus run proves the not-found path and nothing else. */
+void agd_registry_selftest(void)
+{
+    static int done = 0;
+    if (done) return;
+    const char *env = getenv("HH_AGD_TEST");
+    if (!env || env[0] != '1') { done = 1; return; }
+    if (g_door_count == 0 && g_item_count == 0) return;   /* wait for a room */
+    done = 1;
+
+    int dok = 0, dbad = 0;
+    for (int i = 0; i < g_door_count; i++) {
+        const AgdDoorRecord *r = &g_door_records[i];
+        if (r->handle < 0) continue;
+        int id = agd_door_id_from_object(r->handle);
+        int h  = agd_door_object_from_id((int)r->id);
+        if (id == (int)r->id && h == r->handle) dok++;
+        else {
+            dbad++;
+            fprintf(stderr, "[agd-test] door %d '%s': id_from_object=%d (want %d), "
+                            "object_from_id=%d (want %d)\n",
+                    i, r->name, id, (int)r->id, h, r->handle);
+        }
+    }
+
+    int iok = 0, ibad = 0;
+    for (int i = 0; i < g_item_count; i++) {
+        const AgdItemRecord *r = &g_item_records[i];
+        if (r->handle < 0) continue;
+        int idx = agd_item_index_from_object(r->handle);
+        if (idx == i) iok++;
+        else {
+            ibad++;
+            fprintf(stderr, "[agd-test] item %d '%s': index_from_object=%d (want %d)\n",
+                    i, r->name, idx, i);
+        }
+    }
+
+    /* One armed motion, so the state machine is exercised rather than assumed. */
+    int moved = 0;
+    if (g_door_count > 0) {
+        int id = (int)g_door_records[0].id;
+        float before = agd_door_value(id);
+        /* Whichever direction the door is not currently in will take. */
+        if (!agd_door_move_forward(id, 4)) agd_door_move_reverse(id, 4);
+        for (int f = 0; f < 4; f++) agd_door_tick();
+        moved = (agd_door_value(id) != before);
+        fprintf(stderr, "[agd-test] door %d motion: %.3f -> %.3f over 4 frames, busy=%d\n",
+                id, before, agd_door_value(id), g_door_records[0].busy);
+    }
+
+    fprintf(stderr, "[agd-test] doors %d/%d round-trip, items %d/%d round-trip, motion=%s\n",
+            dok, dok + dbad, iok, iok + ibad, moved ? "yes" : "no");
 }

@@ -55,6 +55,25 @@ void ui_text_play_subtitle_track(const struct TxtSubtitleTrack *track);
 void ui_text_stop_subtitle_track(void);
 int  ui_text_subtitle_track_playing(void);
 
+/* API[254]/set_subtitle_box_position and API[255]/ease_subtitle_box_position.
+ *
+ * The DC keeps the subtitle box's origin on the same player-context struct the
+ * whole subtitle cluster hangs off (0x8c2e1a14); both APIs write the popped
+ * (x, y) into three buffered field pairs on it, and differ only in that
+ * API[255]'s callee first eases the current value toward the target through
+ * FUN_8c0a78f0 while API[254]'s snaps. Coordinates are in the DC's own 640x480
+ * screen space; the default is the centred lower-third position the renderer
+ * used to hardcode (320, 410).
+ *
+ * `ease` selects between the two variants. The easing rate is not the DC's --
+ * FUN_8c0a78f0's constant sits in paired-single FPU code -- so it is a fixed
+ * fraction per frame here, which is a visible-timing approximation and nothing
+ * more; the destination is exact. */
+void ui_text_set_subtitle_origin(float x, float y, int ease);
+void ui_text_reset_subtitle_origin(void);
+
+
+
 /* API[351]/show_modal_message_box: stage a message box. `body_key` is
  * localized; `title_key` may be NULL.
  *

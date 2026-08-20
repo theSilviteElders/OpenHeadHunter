@@ -46,6 +46,7 @@ SRC_OBJS = \
     src/projectile.o \
     src/rigid_body.o \
     src/mine_pool.o \
+    src/map_hud.o \
     src/txt_loader.o \
     src/aad_loader.o \
     src/screen_fade.o \

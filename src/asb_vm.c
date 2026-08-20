@@ -7,6 +7,7 @@
 #include "rigid_body.h"
 #include "agd_loader.h"
 #include "ui_text.h"
+#include "map_hud.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -1045,6 +1046,8 @@ void asb_manager_execute_all(asb_manager_t *m)
      * them, FUN_8c0552c0/FUN_8c0553e4's transcribed state machine runs here. */
     agd_door_tick();
     asb_items_link_level_script();   /* FUN_8c090010 */
+    map_hud_refresh();               /* radar/map per-surface reveal */
+    map_hud_selftest();
     agd_registry_selftest();
     aob_texa_selftest();
 
@@ -1104,6 +1107,7 @@ void asb_manager_clear(asb_manager_t *m)
     agd_item_reset();             /* AGD ITEM runtime table -- API[320] */
     asb_triggers_reset();         /* FUN_8c114b08 -- API[423]/[425]'s 100 slots */
     ui_text_reset_subtitle_origin(); /* API[254]/[255]'s subtitle box origin */
+    map_hud_reset();              /* radar/map instance pool -- API[292]/[293]/[297] */
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */
     asb_vehicle_types_reset();

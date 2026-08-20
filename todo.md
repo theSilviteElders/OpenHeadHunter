@@ -25274,3 +25274,97 @@ genau diesen Rueckfall), veroeffentlicht ueber denselben Kamerapunkt, den `API[1
 ### Balken 3
 
 **31,3 % → 32,0 %** (194 → 198 von 619): 259, 268, 321, 614.
+
+---
+
+## (286) Das Radar-/Karten-HUD ist kein Sprite-Atlas — es sind .AOB-Modelle mit flaggengesteuerter Oberflaechen-Enthuellung
+
+`API[292]` und `API[297]` sind zusammen **672 Aufrufe in 94 Skripten** — der groesste
+Einzelhebel im gesamten wirkungslosen Rest, und beide standen seit Monaten mit „kein Radar-/
+Karten-HUD auf diesem Port" da. Der Satz war richtig, die Schlussfolgerung nicht: das Fehlende
+war weit kleiner als gedacht.
+
+### Was die Karte tatsaechlich ist
+
+`FUN_8c08c52c` laedt alles ueber `FUN_8c09934a` — **denselben generischen Spawner, der auch
+Weltprops setzt**. Die Karte ist ein Mesh, kein Atlas:
+
+```
+Maps\<name>                     -> OBJECT\MAPS\<NAME>.AOB     (264 im Datenbestand)
+IngameMenu\MapTargetJack        -> OBJECT\INGAMEMENU\...      (5 gemeinsame Marker)
+IngameMenu\MapOriginJack
+IngameMenu\MapTargetPrimary
+IngameMenu\MapTargetReference
+IngameMenu\MapTargetTriggerDevice
+```
+
+Und die Enthuellung laeuft **pro Oberflaeche**:
+
+```
+for (i = 0; i < surface_count; i++)
+    icon_state[i] = cond_flag(bank, i) ? 0xfe : 0;
+```
+
+Damit klaert sich das, was die alte Notiz „exakte Rolle der Argumente nicht einzeln bestaetigt"
+nannte: `owner_id` **ist die Flaggenbank-Nummer**, `name` das Karten-Asset, `tag` ein
+gespeicherter Typ-/Farbwert. Drei Bausteine, die dieser Port alle schon hat — `.AOB` laden,
+`AOBModel::surf_visible`, `g_asb_cond_flags`.
+
+> **„Kein X auf diesem Port" beschreibt das Ziel, nicht die Entfernung.** Hier war die Aussage
+> woertlich wahr und trotzdem irrefuehrend: es fehlte kein HUD-Framework, es fehlte die
+> Verdrahtung von drei vorhandenen Teilen. Ein Blockersatz sollte sagen, *was* fehlt, nicht nur,
+> dass etwas fehlt.
+
+### Gebaut: `src/map_hud.c`
+
+Der Instanzpool (Name, Objekt, Bank, Tag, Label, 5 Platzierungs-Floats), die fuenf Marker,
+die Enthuellung pro Bild, und `API[292]`/`[293]`/`[297]` daran. Nachgemessen mit `HH_MAP_TEST=1`:
+
+```
+S27_HQ_3: [0] 'd'          F1  bank=136       (kein Asset -- strlen<4-Zweig der DC)
+          [1] 'd'          F2  bank=137
+          [2] 'HQ_3_MAP'   F3  bank=138  obj=336  14 Oberflaechen
+          [3] 'HQ_4_MAP'   F4  bank=139  obj=337   3 Oberflaechen
+          Enthuellungs-Sweep auf [2]: 0 -> 14 -> 0 von 14
+S22_GS:   [0] 'GASSTATION_MAP'  GASSTATION  bank=152  obj=238  6 Oberflaechen
+          Enthuellungs-Sweep: 0 -> 6 -> 0 von 6
+```
+
+Rueckgabetyp korrigiert: `FUN_8c0267a4` schiebt ueber `FUN_8c0dc18a`, den **Int**-Push, und
+`FUN_8c08c52c` gibt den Poolindex zurueck. Der Stub schob einen Null-Ref.
+
+### Der Fehler, den ich selbst eingebaut habe
+
+Die erste Fassung hatte ein „find-or-create": bei gleichem Namen den vorhandenen Eintrag
+zurueckgeben. Das stand **nirgends im ROM** — `FUN_8c08c52c` fuellt `DAT_8c14d78c` und
+inkrementiert, jedes Mal, ohne jeden Scan. Ich hatte es aus dem geerbten API-Namen
+`create_or_get_radar_map_instance` abgeleitet.
+
+Die Messung hat es sofort gezeigt: 3 statt 4 Instanzen, die Regionslabels eine Karte zu frueh
+(`HQ_3_MAP` bekam `F2` statt `F3`), und ein `place: index 3 out of range (3 registered)`.
+`API[297]` adressiert **ueber den Index** — jede Zusammenlegung verschiebt alle folgenden.
+
+> **Ein API-Name ist kein Beleg.** „create_or_get" hat mich eine Verhaltensweise bauen lassen,
+> die die Funktion nicht hat, und der Schaden war nicht das doppelte Objekt, sondern der
+> verschobene Indexraum. Dieselbe Falle wie beim Sweep der erfundenen Handler (275) — diesmal
+> nicht aus einer geratenen Bedeutung, sondern aus einem geerbten Namen.
+
+### Was ausdruecklich fehlt
+
+**Gezeichnet wird nichts.** Die DC rendert diese Objekte aus ihrem Menue-Durchgang, den dieser
+Port nicht hat. Die Karten werden deshalb mit geloeschtem `OBJ_FLAG_VISIBLE` gespawnt — sonst
+staende ein Grundriss mitten im Level. Die Datenschicht ist vollstaendig und ohne Bildschirm
+pruefbar; die Darstellungsschicht ist der naechste Schritt und ein eigener.
+
+Zwei kleinere offene Punkte, als Frage notiert statt als Antwort:
+- `API[297]` schreibt auf der DC drei Feldgruppen (`+8`, `+0x1c`/`+0x20`, `+0x2c`/`+0x30`), jede
+  mit einer Konstante skaliert, die im Paired-Single-Rauschen liegt. Nur `+8` (die Position) hat
+  hier eine eindeutige Entsprechung; die anderen vier Floats liegen als Daten auf der Instanz.
+- 2 der 4 Registrierungen in `S27_HQ_3` loesen zu einem 1-Zeichen-Namen auf. Korpusweit nutzen
+  18 von 348 Stellen (5 %) einen **Variablen**namen statt eines Literals, und die DC hat einen
+  eigenen `strlen(name) < 4`-Zweig — beides passt zusammen, beweist aber nicht, ob dieser Port
+  die Variable richtig aufloest. Ungeklaert.
+
+### Balken 3
+
+**32,0 % → 32,5 %** (198 → 201 von 619): 292, 293, 297.

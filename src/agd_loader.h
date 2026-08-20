@@ -285,6 +285,14 @@ int agd_dyno_record_count(void);
  * Positions live in a parallel 0xc-byte array, not in the record.
  */
 
+/* Build "OBJECT\<prefix><name>.AOB" and check it exists in the mounted
+ * archive, falling back to the basename. The DC's own shape: FUN_8c0c0d4c
+ * hands "Doors\"/"Items\" to the generic resource opener, and the radar-map
+ * system does the same with "Maps\"/"IngameMenu\". Returns 1 and fills `out`
+ * on success. */
+int agd_resolve_object_model(const char *prefix, const char *name,
+                             char *out, size_t out_size);
+
 /* Drop both tables. Does not destroy the spawned objects -- objman_clear()
  * owns those, exactly as with agd_dyno_reset(). */
 void agd_door_reset(void);

@@ -103,9 +103,20 @@ static void apply_reveal(int index)
 {
     AOBModel *m = map_model(index);
     if (!m) return;
+
+    /* HH_MAP_REVEAL=1 reveals everything. Not a cheat: an unexplored map is
+     * correctly blank, so without this there is no way to tell "the reveal
+     * gate works" apart from "the mesh does not draw" -- the two look
+     * identical on screen. It is the control surface for the draw path. */
+    static int force = -1;
+    if (force < 0) {
+        const char *e = getenv("HH_MAP_REVEAL");
+        force = (e && e[0] == '1');
+    }
+
     int bank = g_maps[index].bank;
     for (int si = 0; si < m->surface_count && si < AOB_MAX_SURFACES; si++)
-        m->surf_visible[si] = (uint8_t)(asb_cond_flag_query(bank, si) ? 1 : 0);
+        m->surf_visible[si] = (uint8_t)(force || asb_cond_flag_query(bank, si) ? 1 : 0);
 }
 
 int map_hud_create(const char *name, int bank, int tag)
@@ -395,17 +406,33 @@ void map_hud_selftest(void)
 /* code). Here the mesh is fitted to a panel by its own bounds, which is */
 /* self-consistent and readable but is a substitute, not a transcription.*/
 /*                                                                       */
-/* NOT VISUALLY VERIFIED, and the reason is tooling, not this code. The  */
-/* draw hook was confirmed to run every frame with correct parameters    */
-/* (instance 2 of S27_HQ_3, viewport 1280x720, panel 359..921 x 79..641, */
-/* mesh bounds sane), but nothing an overlay hook draws survives into a  */
-/* SIGUSR1/P screenshot: a full-opacity magenta test quad at (0,0)-      */
-/* (120,120) did not appear either, while world geometry partially did.  */
-/* Overlay hooks run after render_contexts() and before the swap, so the */
-/* readback is picking up a buffer that no longer holds them. Every      */
-/* overlay in this port has the same blind spot, the radar included --   */
-/* so headless screenshots cannot confirm ANY HUD work, and a claim that */
-/* this draws correctly on screen would be unearned.                     */
+/* VERIFIED 2026-08-20, after two independent defects were fixed. The     */
+/* first pass drew nothing and the cause looked like one problem; it was  */
+/* two, each hiding the other:                                            */
+/*                                                                        */
+/*   1. the screenshot path read the back buffer AFTER the swap, so it    */
+/*      never captured overlay output at all (fixed in kamui2.c by        */
+/*      deferring the capture to just before the swap);                   */
+/*   2. this function had no projection of its own and inherited          */
+/*      render_contexts()'s 3D one.                                       */
+/*                                                                        */
+/* Fixing either alone still showed a black frame. The magenta control    */
+/* quad is what separated them: with (1) fixed it stayed invisible, which */
+/* ruled out the capture and pointed at the draw.                         */
+/*                                                                        */
+/* Measured on S31_FA with HH_MAP_SHOW=1 HH_MAP_REVEAL=1: the panel fills */
+/* its box (19881/19881 samples) and 9% of it is floor-plan geometry.     */
+/* HH_MAP_REVEAL exists because an unexplored map is correctly blank --   */
+/* without it "the reveal gate works" and "the mesh does not draw" look   */
+/* identical.                                                             */
+/*                                                                        */
+/* Retracted from the previous version of this comment: "every overlay in */
+/* this port has the same blind spot, the radar included". Half wrong.    */
+/* The capture bug was real and did hide every overlay, but hud_radar.c   */
+/* already sets up its own ortho (its glOrtho is further down its draw    */
+/* function than the first screenful) -- it was never missing one. Only   */
+/* this file was, and reading the first 40 lines of a function is not     */
+/* reading the function.                                                  */
 /* ------------------------------------------------------------------ */
 
 static int   g_map_visible = 0;
@@ -464,7 +491,21 @@ static void map_hud_draw(void)
 
     glDisable(GL_TEXTURE_2D);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    /* Our own pixel-space ortho, push/pop -- the same thing kamui2.c's debug
+     * text drawer and hud_radar.c both do, and the reason this file's first
+     * version drew nothing at all. An overlay hook inherits whatever matrices
+     * render_contexts() left behind, which is a 3D projection, so correct
+     * pixel coordinates land nowhere. Not optional, and not inherited. */
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+
     glDisable(GL_DEPTH_TEST);   /* a 2D panel, drawn last, over everything */
+    glEnable(GL_BLEND);
 
     glColor4f(0.02f, 0.05f, 0.08f, 0.88f);
     glBegin(GL_QUADS);
@@ -546,6 +587,10 @@ static void map_hud_draw(void)
 
     glEnable(GL_TEXTURE_2D);
     glEnable(GL_DEPTH_TEST);
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
     #undef MAP_SX
     #undef MAP_SY
 }

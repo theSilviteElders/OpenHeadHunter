@@ -1,0 +1,600 @@
+/* The 30-slot projectile pool.  See projectile.h for the ground truth,
+ * the DC record layout, and the four places this port knowingly diverges. */
+
+#include "projectile.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "act_loader.h"
+#include "asb_vm.h"
+#include "object.h"
+#include "player_hp.h"
+
+/* FUN_8c0d9380's inner do-while re-runs the sweep after every ricochet
+ * until the step is used up.  It has no explicit iteration cap -- the loop
+ * exits on `local_60`, set when the remaining step length reaches zero.
+ * A cap is added here because a projectile trapped in a degenerate corner
+ * of a hand-authored .ACT mesh would otherwise spin the frame forever;
+ * the DC's 0.1-unit-thick leaf skin (act_loader.h, divergence 2) makes
+ * that far less likely on hardware than it is here. */
+#define PROJ_MAX_BOUNCES 4
+
+/* Restitution on a ricochet.  Not a DC constant: FUN_8c0d9380 builds the
+ * reflected direction through FUN_8c011526 (dot), FUN_8c0a792c and
+ * FUN_8c0a7a12 (normalise), and whatever scale it applies is buried in
+ * the same paired-single FPU noise as the spawn arithmetic. */
+#define PROJ_BOUNCE_DAMPING 0.5f
+
+/* Below this, a ricochet is treated as a stop rather than a slide. */
+#define PROJ_MIN_SPEED 1.0f
+
+/* Resting contact.  A bounce that leaves the surface slower than the
+ * gravity a couple of frames will put back cannot actually leave it, and
+ * treating it as a bounce anyway makes a grenade jitter on the floor
+ * forever -- measured: the self-test's arcing shot logged a hit every
+ * frame at the same spot, amplitude shrinking, never reaching
+ * PROJ_MIN_SPEED because gravity re-accelerated it each step.  This is a
+ * standard rigid-body rest condition, not a DC finding; FUN_8c0d9380's
+ * own loop exits on the remaining step length and the DC's grenade never
+ * gets here because the fuse retires it first. */
+#define PROJ_REST_FRAMES 2.0f
+
+/* How far off the surface a ricochet restarts.  The first version used
+ * 0.05, which is nothing at this game's scale -- world coordinates run in
+ * the tens of thousands and the character controller's own step height is
+ * 50 units -- so the next sweep started on the surface it had just left
+ * and hit the same polygon again at t~0.  Kept well under OBJ_STEP_HEIGHT
+ * so it cannot push a projectile through thin geometry. */
+#define PROJ_SURFACE_OFFSET 0.5f
+
+static Projectile s_pool[PROJ_MAX];
+static ProjHitFn  s_hit_cb;
+
+/* HH_PROJ_TEST=1 also turns on a per-hit trace.  Ordinary world hits are
+ * silent otherwise -- a rifle burst would drown the log -- but they are
+ * the majority case, so without this the self-test below proves only that
+ * a slot was allocated. */
+static int proj_trace(void)
+{
+    static int cached = -1;
+    if (cached < 0) {
+        const char *env = getenv("HH_PROJ_TEST");
+        cached = (env && env[0] == '1') ? 1 : 0;
+    }
+    return cached;
+}
+
+/* ------------------------------------------------------------------ */
+/* small vector helpers -- deliberately local, this module owns no
+ * shared math header and object.c's own mul_3x4 is a matrix routine    */
+/* ------------------------------------------------------------------ */
+
+static void v_copy(float d[3], const float s[3]) { d[0]=s[0]; d[1]=s[1]; d[2]=s[2]; }
+
+static float v_dot(const float a[3], const float b[3])
+{
+    return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+}
+
+static float v_len(const float a[3]) { return sqrtf(v_dot(a, a)); }
+
+static void v_mad(float d[3], const float a[3], const float b[3], float k)
+{
+    d[0] = a[0] + b[0]*k; d[1] = a[1] + b[1]*k; d[2] = a[2] + b[2]*k;
+}
+
+static int v_normalise(float a[3])
+{
+    float l = v_len(a);
+    if (l < 1e-6f) return 0;
+    a[0] /= l; a[1] /= l; a[2] /= l;
+    return 1;
+}
+
+/* Uniform in [-1, 1] -- the shape of FUN_8c0d80c8's two `r*2-1` spread
+ * terms.  rand() rather than the DC's LCG (FUN_8c0b6cc4), for the reason
+ * api_048 already states in asb_api.c: scripts and physics observe the
+ * distribution, never the specific sequence. */
+static float rand_signed(void)
+{
+    return (float)rand() / (float)RAND_MAX * 2.0f - 1.0f;
+}
+
+/* ------------------------------------------------------------------ */
+
+void projectile_set_hit_callback(ProjHitFn fn) { s_hit_cb = fn; }
+
+/* FUN_8c0d7a34.  The DC also walks each slot's owning entity (+0x30) and
+ * releases its sub-object records; this port has no such ownership link,
+ * so clearing the array is the whole job. */
+void projectile_reset_all(void)
+{
+    memset(s_pool, 0, sizeof(s_pool));
+}
+
+int projectile_active_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < PROJ_MAX; i++) if (s_pool[i].active) n++;
+    return n;
+}
+
+const Projectile *projectile_get(int slot)
+{
+    if (slot < 0 || slot >= PROJ_MAX) return NULL;
+    return &s_pool[slot];
+}
+
+/* FUN_8c0d80c8.  The DC's search is `for (i = 0; i < 0x1e && slot->active;
+ * i++)` -- first free slot, and if none is free it falls out of the loop
+ * and spawns nothing rather than recycling the oldest.  Kept. */
+int projectile_spawn(const float origin[3], const float dir[3],
+                     int motion, float speed, float damage,
+                     float gravity, float life, int armed, float spread_rad,
+                     int owner_slot)
+{
+    int slot = -1;
+    for (int i = 0; i < PROJ_MAX; i++) {
+        if (!s_pool[i].active) { slot = i; break; }
+    }
+    if (slot < 0) return -1;
+
+    float d[3] = { dir[0], dir[1], dir[2] };
+    if (!v_normalise(d)) return -1;
+
+    /* Two independent random spread angles about the aim direction, the
+     * shape of the DC's two FUN_8c0b6d16 calls.  Built here by perturbing
+     * the direction along two axes orthogonal to it, then renormalising --
+     * for the small angles a weapon cone actually uses this is
+     * indistinguishable from the rotation the DC composes, and unlike the
+     * decompiled version it is readable. */
+    if (spread_rad > 0.0f) {
+        float up[3] = { 0.0f, 1.0f, 0.0f };
+        if (fabsf(d[1]) > 0.99f) { up[0] = 1.0f; up[1] = 0.0f; }
+        float right[3] = {
+            up[1]*d[2] - up[2]*d[1],
+            up[2]*d[0] - up[0]*d[2],
+            up[0]*d[1] - up[1]*d[0]
+        };
+        v_normalise(right);
+        float u[3] = {
+            d[1]*right[2] - d[2]*right[1],
+            d[2]*right[0] - d[0]*right[2],
+            d[0]*right[1] - d[1]*right[0]
+        };
+        float a = rand_signed() * spread_rad;
+        float b = rand_signed() * spread_rad;
+        d[0] += right[0]*tanf(a) + u[0]*tanf(b);
+        d[1] += right[1]*tanf(a) + u[1]*tanf(b);
+        d[2] += right[2]*tanf(a) + u[2]*tanf(b);
+        if (!v_normalise(d)) return -1;
+    }
+
+    Projectile *p = &s_pool[slot];
+    memset(p, 0, sizeof(*p));
+    v_copy(p->pos,  origin);
+    v_copy(p->prev, origin);
+    p->vel[0] = d[0]*speed; p->vel[1] = d[1]*speed; p->vel[2] = d[2]*speed;
+    p->gravity    = gravity;
+    p->damage     = damage;
+    p->life       = life > 0.0f ? life : 5.0f;
+    p->radius     = 4.0f;   /* this port's number, not a DC constant */
+    p->armed      = armed;
+    p->motion     = motion;
+    p->owner_slot = owner_slot;
+    p->active     = 1;
+    return slot;
+}
+
+/* ------------------------------------------------------------------ */
+/* object sweep -- divergence 3                                         */
+/* ------------------------------------------------------------------ */
+
+/* Closest point on segment a->b to `c`, returned as the parameter t in
+ * [0,1].  This is the same primitive FUN_8c097b7e implements and both
+ * proximity scans (FUN_8c0d7c1a / FUN_8c0d7abc) call before their
+ * distance test. */
+static float closest_t_on_segment(const float a[3], const float b[3], const float c[3])
+{
+    float ab[3] = { b[0]-a[0], b[1]-a[1], b[2]-a[2] };
+    float ac[3] = { c[0]-a[0], c[1]-a[1], c[2]-a[2] };
+    float denom = v_dot(ab, ab);
+    if (denom < 1e-9f) return 0.0f;
+    float t = v_dot(ac, ab) / denom;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    return t;
+}
+
+/* Nearest object whose bounding sphere the segment a->b enters.  Returns
+ * the slot index and writes the parametric distance, or -1.
+ *
+ * GameObject.bounds is (cx, cy, cz, radius) and has exactly one writer in
+ * this codebase -- asw_loader.c, three places -- and that writer stores a
+ * WORLD-SPACE centre (tmp_pos / prop_matr[3,7,11]), not an offset from
+ * obj->pos.  An earlier version of this function added obj->pos to it and
+ * double-counted the position.  Worse, every other object-creation path
+ * (objman_create_from_aob, the AGD DYNO spawns, api_368's NPC spawns)
+ * never touches bounds at all, so radius stays 0 -- which is why the
+ * self-test's first run reported "no eligible object to aim at" in a
+ * level with 8 spawned DYNO objects.  A bounds-only sweep would have been
+ * silently dead for everything except ASW scene props.
+ *
+ * So: use bounds as a world centre when its radius is set, otherwise fall
+ * back to the object's own position and its AOB model radius, and to a
+ * character-sized default when there is no model either. */
+#define PROJ_DEFAULT_OBJ_RADIUS 60.0f
+
+static float object_sphere(const GameObject *obj, float centre[3])
+{
+    if (obj->bounds[3] > 0.0f) {
+        centre[0] = obj->bounds[0];
+        centre[1] = obj->bounds[1];
+        centre[2] = obj->bounds[2];
+        return obj->bounds[3];
+    }
+    centre[0] = obj->pos[0];
+    centre[1] = obj->pos[1];
+    centre[2] = obj->pos[2];
+    if (obj->aob_model && obj->aob_model->radius > 0.0f)
+        return obj->aob_model->radius;
+    return PROJ_DEFAULT_OBJ_RADIUS;
+}
+
+static int sweep_objects(const float a[3], const float b[3], float proj_radius,
+                         int exclude_slot, float *out_t, float out_point[3])
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return -1;
+
+    int   best      = -1;
+    float best_t    = 2.0f;
+
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *obj = mgr->slots[i];
+        if (!obj || i == exclude_slot) continue;
+        if (!(obj->flags & OBJ_FLAG_ACTIVE)) continue;
+        if (obj->flags & OBJ_FLAG_STATIC) continue;   /* level geometry: the .ACT tree owns it */
+
+        float c[3];
+        float r = object_sphere(obj, c) + proj_radius;
+        if (r <= 0.0f) continue;
+
+        float t = closest_t_on_segment(a, b, c);
+        float q[3];
+        q[0] = a[0] + (b[0]-a[0])*t;
+        q[1] = a[1] + (b[1]-a[1])*t;
+        q[2] = a[2] + (b[2]-a[2])*t;
+        float dx = q[0]-c[0], dy = q[1]-c[1], dz = q[2]-c[2];
+        if (dx*dx + dy*dy + dz*dz > r*r) continue;
+
+        if (t < best_t) {
+            best_t = t;
+            best   = i;
+            if (out_point) { out_point[0]=q[0]; out_point[1]=q[1]; out_point[2]=q[2]; }
+        }
+    }
+    if (best >= 0 && out_t) *out_t = best_t;
+    return best;
+}
+
+/* ------------------------------------------------------------------ */
+/* hit resolution -- FUN_8c0d8410 / FUN_8c0d8d98                        */
+/* ------------------------------------------------------------------ */
+
+/* FUN_8c0d8410 opens with `if ((hit->surface_mask & 0x1000) != 0)`, and
+ * FUN_8c0d9380 routes that case to FUN_8c0d8d98 instead.  Bit 0x1000 sits
+ * in the category half of the packed leaf word (act_loader.h: the low 6
+ * bits are the material, the top ten are categories), so it marks a
+ * surface class, not a material value. */
+#define ACT_SURFACE_SPECIAL 0x1000u
+
+static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
+{
+    switch (hit->kind) {
+    case PROJ_HIT_OBJECT: {
+        /* FUN_8c0d8410 compares the struck object against _DAT_8c2e1a38
+         * (the player) and calls FUN_8c10e8b6 -- the damage primitive
+         * player_hp.h already names -- otherwise it walks the enemy table
+         * and notifies the one that was hit. */
+        if (hit->object_slot == asb_get_player_slot()) {
+            float left = player_hp_damage(p->damage);
+            fprintf(stderr, "[projectile] slot %d hit the player for %.0f (%.0f left)\n",
+                    slot, p->damage, left);
+        } else {
+            ObjectManager *mgr = objman_get_global();
+            GameObject *obj = mgr ? objman_get(mgr, hit->object_slot) : NULL;
+            fprintf(stderr, "[projectile] slot %d hit object %d '%s' for %.0f\n",
+                    slot, hit->object_slot,
+                    (obj && obj->name[0]) ? obj->name : "?", p->damage);
+        }
+        p->stopped = 1;
+        break;
+    }
+    case PROJ_HIT_WORLD_SPECIAL:
+        /* FUN_8c0d8d98's four branches each call FUN_8c06ffbc with a
+         * different bitmask (5 and 7 are the two read out).  That is
+         * API[206]'s blast dispatcher, which this port does not have as a
+         * callable primitive -- the callback is the handover. */
+        fprintf(stderr, "[projectile] slot %d hit special surface (mask 0x%04x, material %u)\n",
+                slot, hit->surface_mask, hit->material);
+        p->stopped = 1;
+        break;
+    case PROJ_HIT_WORLD:
+    default:
+        if (proj_trace())
+            fprintf(stderr, "[projectile] slot %d hit world at (%.1f, %.1f, %.1f) "
+                            "material %u mask 0x%04x bounce %u\n",
+                    slot, hit->point[0], hit->point[1], hit->point[2],
+                    hit->material, hit->surface_mask, p->bounces);
+        break;
+    }
+
+    if (s_hit_cb) s_hit_cb(slot, p, hit);
+}
+
+/* ------------------------------------------------------------------ */
+/* the integrator -- FUN_8c0d9380                                       */
+/* ------------------------------------------------------------------ */
+
+static void step_one(int slot, Projectile *p, float dt)
+{
+    p->life -= dt;
+    if (p->life <= 0.0f) { p->active = 0; return; }
+
+    /* FUN_8c0d9380 skips the whole step for a stopped slot (+0x37) but
+     * leaves it live, so its trail and effects keep running; the slot is
+     * freed elsewhere. Lifetime does the freeing here. */
+    if (p->stopped) return;
+
+    if (p->motion == PROJ_MOTION_GUIDED) {
+        /* FUN_8c0d9044 steers toward the record's +0x30 entity.  Nothing
+         * in this port hands a projectile a target entity yet, so a
+         * guided projectile flies straight -- stated rather than
+         * silently folded into the straight-line case. */
+    }
+
+    if (p->gravity != 0.0f) p->vel[1] -= p->gravity * dt;
+
+    v_copy(p->prev, p->pos);
+
+    float remaining = dt;
+    for (int iter = 0; iter <= PROJ_MAX_BOUNCES && remaining > 0.0f; iter++) {
+        float from[3], to[3];
+        v_copy(from, p->pos);
+        v_mad(to, p->pos, p->vel, remaining);
+
+        /* Both sweeps run against the same segment; the nearer wins.
+         * On the DC this arbitration is FUN_8c0470da's job. */
+        ActHit wh;
+        int    world_hit = asb_collision_query_segment(from, to, &wh);
+        float  world_t   = world_hit ? wh.t : 2.0f;
+
+        float obj_t = 2.0f, obj_pt[3] = {0,0,0};
+        int   obj_slot = sweep_objects(from, to, p->radius, p->owner_slot, &obj_t, obj_pt);
+
+        if (!world_hit && obj_slot < 0) {
+            v_copy(p->pos, to);
+            return;
+        }
+
+        ProjHit hit;
+        memset(&hit, 0, sizeof(hit));
+        hit.object_slot = -1;
+
+        if (obj_slot >= 0 && obj_t <= world_t) {
+            hit.kind = PROJ_HIT_OBJECT;
+            v_copy(hit.point, obj_pt);
+            hit.object_slot = obj_slot;
+            v_copy(p->pos, obj_pt);
+            resolve_hit(slot, p, &hit);
+            return;
+        }
+
+        hit.kind = (wh.surface_mask & ACT_SURFACE_SPECIAL) ? PROJ_HIT_WORLD_SPECIAL
+                                                           : PROJ_HIT_WORLD;
+        v_copy(hit.point,  wh.point);
+        hit.material     = wh.material;
+        hit.surface_mask = wh.surface_mask;
+
+        /* Orient the plane normal against the incoming direction.  ActHit
+         * carries the polygon's own precomputed normal (act_loader.c's
+         * per-polygon plane precompute, FUN_8c04370c), which faces
+         * whichever way the polygon was wound -- it is NOT guaranteed to
+         * face the projectile.  Reflecting about an away-facing normal
+         * sends the projectile straight back into the surface: measured,
+         * not theorised -- the first run of the self-test had the
+         * downward shot hit the same floor point twice and then pass
+         * through it into the level below. */
+        float n[3] = { wh.normal[0], wh.normal[1], wh.normal[2] };
+        float vn = v_dot(p->vel, n);
+        if (vn > 0.0f) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; vn = -vn; }
+        v_copy(hit.normal, n);
+
+        /* Restart the next sweep just off the surface, not on it. */
+        v_mad(p->pos, wh.point, n, PROJ_SURFACE_OFFSET);
+        resolve_hit(slot, p, &hit);
+        if (p->stopped) return;
+
+        /* Ricochet: reflect the velocity about the hit normal and carry
+         * on with whatever fraction of the step is left -- the shape of
+         * FUN_8c0d9380's inner loop. */
+        p->vel[0] -= 2.0f * vn * n[0];
+        p->vel[1] -= 2.0f * vn * n[1];
+        p->vel[2] -= 2.0f * vn * n[2];
+        p->vel[0] *= PROJ_BOUNCE_DAMPING;
+        p->vel[1] *= PROJ_BOUNCE_DAMPING;
+        p->vel[2] *= PROJ_BOUNCE_DAMPING;
+        if (p->bounces < 255) p->bounces++;
+
+        /* vn is the (now inward-negative) normal speed before reflection,
+         * so |vn| is the speed with which the bounce leaves the surface. */
+        float rest_speed = (p->gravity > 0.0f) ? p->gravity * dt * PROJ_REST_FRAMES
+                                               : PROJ_MIN_SPEED;
+        if (fabsf(vn) < rest_speed) {
+            p->stopped = 1;
+            if (proj_trace())
+                fprintf(stderr, "[projectile] slot %d came to rest at (%.1f, %.1f, %.1f) "
+                                "after %u bounce(s)\n",
+                        slot, p->pos[0], p->pos[1], p->pos[2], p->bounces);
+            return;
+        }
+
+        if (v_len(p->vel) < PROJ_MIN_SPEED) {
+            p->stopped = 1;
+            if (proj_trace())
+                fprintf(stderr, "[projectile] slot %d came to rest at (%.1f, %.1f, %.1f) "
+                                "after %u bounce(s)\n",
+                        slot, p->pos[0], p->pos[1], p->pos[2], p->bounces);
+            return;
+        }
+
+        float consumed = wh.t * remaining;
+        remaining -= consumed;
+        if (consumed <= 0.0f) return;   /* degenerate: give up this frame */
+    }
+}
+
+void projectile_update_all(float dt)
+{
+    if (dt <= 0.0f) return;
+    for (int i = 0; i < PROJ_MAX; i++) {
+        if (s_pool[i].active) step_one(i, &s_pool[i], dt);
+    }
+}
+
+/* HH_PROJ_TEST=1 fires one salvo from the player as soon as a level's
+ * collision tree is up, so the pool can be exercised against real .ACT
+ * geometry without a fire button (nothing calls projectile_spawn() yet --
+ * the DC's caller is FUN_8c1000c8, the per-shot weapon executor, which
+ * needs the input/weapon path this port does not have).  Same idea as
+ * API[218]'s existing collision self-test.  Three shots: straight down
+ * (must hit the floor), forward and flat (hits a wall or flies out), and
+ * an arcing grenade (gravity, ricochets). */
+static void proj_selftest(void)
+{
+    static int done;
+    if (done) return;
+
+    const char *env = getenv("HH_PROJ_TEST");
+    if (!env || env[0] != '1') { done = 1; return; }
+
+    int player_slot = asb_get_player_slot();
+    if (player_slot < 0) return;
+    ObjectManager *mgr = objman_get_global();
+    GameObject *pl = mgr ? objman_get(mgr, player_slot) : NULL;
+    if (!pl) return;
+
+    /* Probe for a loaded tree before spending the salvo. */
+    float a[3] = { pl->pos[0], pl->pos[1] + 500.0f, pl->pos[2] };
+    float b[3] = { pl->pos[0], pl->pos[1] - 500.0f, pl->pos[2] };
+    ActHit probe;
+    if (!asb_collision_query_segment(a, b, &probe)) return;
+
+    done = 1;
+    float origin[3] = { pl->pos[0], pl->pos[1] + 100.0f, pl->pos[2] };
+    float down[3]    = {  0.0f, -1.0f,  0.0f };
+    float forward[3] = {  0.0f,  0.0f, -1.0f };
+    float arc[3]     = {  0.0f,  0.4f, -1.0f };
+
+    fprintf(stderr, "[projectile] self-test: floor at y=%.1f, firing from (%.1f, %.1f, %.1f)\n",
+            probe.point[1], origin[0], origin[1], origin[2]);
+    /* A fourth shot, aimed straight at the nearest object the sweep is
+     * allowed to hit.  Without it the self-test exercises only the world
+     * half; the object half is the part that is new here. */
+    int   target = -1;
+    float best_d2 = 0.0f;
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = mgr->slots[i];
+        if (!o || i == player_slot) continue;
+        if (!(o->flags & OBJ_FLAG_ACTIVE) || (o->flags & OBJ_FLAG_STATIC)) continue;
+        float oc[3];
+        (void)object_sphere(o, oc);
+        float dx = oc[0]-origin[0], dy = oc[1]-origin[1], dz = oc[2]-origin[2];
+        float d2 = dx*dx + dy*dy + dz*dz;
+        if (target < 0 || d2 < best_d2) { target = i; best_d2 = d2; }
+    }
+    if (target >= 0) {
+        GameObject *o = mgr->slots[target];
+        float oc[3];
+        float orad = object_sphere(o, oc);
+        float aim[3] = { oc[0]-origin[0], oc[1]-origin[1], oc[2]-origin[2] };
+        fprintf(stderr, "[projectile] self-test: aiming at object %d '%s' r=%.1f at %.1f units\n",
+                target, o->name[0] ? o->name : "?", orad, sqrtf(best_d2));
+        projectile_spawn(origin, aim, PROJ_MOTION_STRAIGHT, 2000.0f, 15.0f,
+                         0.0f, 5.0f, 1, 0.0f, player_slot);
+    } else {
+        fprintf(stderr, "[projectile] self-test: no eligible object to aim at\n");
+    }
+
+    /* And one at the player, fired by nobody (owner_slot -1 so the sweep
+     * does not exclude him), to exercise the FUN_8c0d8410 branch that
+     * calls the damage primitive -- the other four can never hit him
+     * because he is their owner. */
+    {
+        float pc[3];
+        (void)object_sphere(pl, pc);
+        float from[3] = { pc[0] + 200.0f, pc[1], pc[2] };
+        float at[3]   = { pc[0]-from[0], pc[1]-from[1], pc[2]-from[2] };
+        projectile_spawn(from, at, PROJ_MOTION_STRAIGHT, 1500.0f, 7.0f,
+                         0.0f, 5.0f, 1, 0.0f, -1);
+    }
+
+    fprintf(stderr, "[projectile] self-test: down=%d forward=%d arc=%d\n",
+            projectile_spawn(origin, down,    PROJ_MOTION_STRAIGHT, 800.0f, 10.0f,
+                             0.0f, 5.0f, 1, 0.0f, player_slot),
+            projectile_spawn(origin, forward, PROJ_MOTION_STRAIGHT, 1200.0f, 25.0f,
+                             0.0f, 5.0f, 1, 0.02f, player_slot),
+            projectile_spawn(origin, arc,     PROJ_MOTION_STRAIGHT, 700.0f, 50.0f,
+                             1000.0f, 5.0f, 1, 0.0f, player_slot));
+}
+
+void projectile_tick(void)
+{
+    static struct timespec last;
+    static int             have_last;
+
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+
+    float dt = 1.0f / 60.0f;
+    if (have_last) {
+        dt = (float)(now.tv_sec - last.tv_sec)
+           + (float)(now.tv_nsec - last.tv_nsec) * 1e-9f;
+        if (dt < 1.0f/240.0f) dt = 1.0f/240.0f;
+        if (dt > 1.0f/15.0f)  dt = 1.0f/15.0f;   /* a stall must not teleport a bullet */
+    }
+    last      = now;
+    have_last = 1;
+
+    proj_selftest();
+    projectile_update_all(dt);
+}
+
+/* FUN_8c0d7c1a / FUN_8c0d7abc.  Both skip a slot whose current and
+ * previous positions are identical (a projectile that has not moved this
+ * frame raises no reaction), test the closest point on prev->cur, and
+ * stop after 3 findings. */
+int projectile_danger_near(const float pos[3], float radius, int max_hits)
+{
+    int found = 0;
+    for (int i = 0; i < PROJ_MAX && found < max_hits; i++) {
+        Projectile *p = &s_pool[i];
+        if (!p->active || !p->armed) continue;
+        if (p->pos[0] == p->prev[0] && p->pos[1] == p->prev[1] && p->pos[2] == p->prev[2])
+            continue;
+
+        float t = closest_t_on_segment(p->prev, p->pos, pos);
+        float q[3];
+        q[0] = p->prev[0] + (p->pos[0]-p->prev[0])*t;
+        q[1] = p->prev[1] + (p->pos[1]-p->prev[1])*t;
+        q[2] = p->prev[2] + (p->pos[2]-p->prev[2])*t;
+        float dx = q[0]-pos[0], dy = q[1]-pos[1], dz = q[2]-pos[2];
+        if (dx*dx + dy*dy + dz*dz <= radius*radius) found++;
+    }
+    return found;
+}

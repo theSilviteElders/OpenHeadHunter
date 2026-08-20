@@ -9526,7 +9526,16 @@ static void api_254(asb_script_t *s)   /* [254] set_subtitle_box_position (tenta
      * `LEILA_OFFICE.ASB`. Ground-truthed via FUN_8c025c40/FUN_8c0ff994;
      * see API[255] below for the shared cluster context. No subtitle
      * system exists on this port, so the existing 3x asb_pop_float shape
-     * is already correct (label-only fix). */
+     * is already correct (label-only fix).
+     *
+     * BLOCKER RETRACTED 2026-08-20 (todo.md (282)): "No subtitle system
+     * exists on this port" is false -- src/txt_loader.c parses the
+     * subtitle grammar and src/ui_text.c's draw_subtitle_track() renders
+     * a live track (API[597]/[598] drive it). What is missing is only a
+     * settable box ORIGIN: the renderer hardcodes the DC's 640x480
+     * constants. Wiring this means storing the popped (x,y) and
+     * offsetting that draw. Not done in this pass -- recorded, not
+     * implemented. */
     asb_pop_float(s);
     asb_pop_float(s);
     asb_pop_float(s);
@@ -11679,7 +11688,16 @@ static void api_344(asb_script_t *s)   /* [344] FUN_8c027030  find_door_by_objec
      * FUN_8c027030/FUN_8c055554; see API[225] above for the shared
      * `DOOR` table writeup. No such door table exists on this port,
      * so pop the value and push a placeholder (already the correct
-     * shape -- label-only fix). */
+     * shape -- label-only fix).
+     *
+     * BLOCKER NARROWED 2026-08-20 (todo.md (282)): "No such door table
+     * exists on this port" is only half true. agd_loader.h parses the
+     * DOOR table (AgdDoorInstance *doors / door_count). What is missing
+     * is the runtime half: this port spawns only DYNO records as objects
+     * (agd_dyno_spawn_all), so no door has a live object handle for this
+     * lookup to match on. Implementing it means mirroring the DYNO
+     * spawn+registry pass for doors -- 55 call sites across 30 scripts,
+     * the biggest of the three findings. Not done in this pass. */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -13387,7 +13405,15 @@ static void api_423(asb_script_t *s)   /* [423] FUN_8c0280ac  activate_trigger *
      * +0xec linked-trigger field). Ground-truthed via FUN_8c0280ac
      * (todo.md's "Block 2 deep pass, batch 22" find). No trigger system
      * exists on this port, so pop the value to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+     * (previous stub popped nothing — same bug class as API[397] etc.).
+     *
+     * BLOCKER RETRACTED 2026-08-20 (todo.md (282)): "No trigger system
+     * exists on this port" is false -- API[480] registers zones into
+     * g_asb_trigger_zones[] and game_main.c dispatches enter/exit events
+     * against them every frame. This API activates a trigger by id, which
+     * that table can express. Only 4 corpus call sites across 3 scripts,
+     * so low priority. Not done in this pass -- recorded, not
+     * implemented. */
     asb_pop_int(s);
 }
 

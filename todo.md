@@ -24989,3 +24989,41 @@ Haltedauer greift, Pause greift.
 > vollen Umlauf zu unterscheiden.
 
 Balken 3: 29,9 % → **30,2 %** (185 → 187). Erstmals ueber 30 %.
+
+## (282) Blocker-Re-Audit: von acht geprueften Behauptungen sind zwei falsch, eine halb
+
+Nach zwei falschen Blockersaetzen in Folge ((278) `API[24]`, (281) `API[45]`) war die Frage, ob der
+ganze „blockiert"-Eimer aus (279) unzuverlaessig ist. Er ist es nicht — aber er ist auch nicht sauber.
+
+Die 201 blockierten Eintraege wurden nach dem behaupteten fehlenden Subsystem gruppiert. Das
+Ergebnis ist stark zersplittert: die groesste Gruppe hat 9 Eintraege, danach kommen Vierer und
+Dreier, und ueber 80 Behauptungen sind Einzelstuecke. **Eine Ausnahme:** rechnet man
+HUD-Widget (5), Menue (4), HUD-Notification (4), Karten-HUD (3), HUD allgemein (3) und Radar-HUD (3)
+zusammen, haengen **~22 Eintraege an einem einzigen Framework** — dem, das `font2d.h` selbst als
+groesstes fehlendes Subsystem benennt.
+
+Geprueft wurden die acht meistgenutzten Behauptungen, jeweils gegen das, was `src/` heute enthaelt:
+
+| API | Behauptung | Befund |
+|---|---|---|
+| 254 | „no subtitle system" | **FALSCH** — `txt_loader.c` + `ui_text.c`s `draw_subtitle_track()` |
+| 423 | „no trigger system" | **FALSCH** — `g_asb_trigger_zones[]`, per Bild verteilt |
+| 344 | „no door table" | **HALB** — Tabelle geparst, aber Tueren werden nie gespawnt |
+| 152 | „no shadow system" | stimmt |
+| 433 | „no cutscene system" | stimmt (keine 4XM-Wiedergabe) |
+| 568/572 | „no room system" | stimmt |
+| 196 | „no enemy-type system" | teilweise (`named_res_ahf` existiert) |
+
+Also: **zwei von acht klar falsch, eine halb.** Meine Vorhersage in der Empfehlung — „eine Handvoll,
+nicht zwanzig" — trifft zu. Die drei Saetze sind im Code korrigiert; implementiert wurde in diesem
+Durchgang keiner, das ist ausdruecklich vermerkt.
+
+Das lohnendste davon ist `API[344]` (55 Stellen, 30 Skripte): es braucht einen Spawn-und-Registrier-
+Durchgang fuer Tueren, gebaut wie `agd_dyno_spawn_all` — keine Forschung, nur Arbeit.
+
+> **Ein Blockersatz ist eine Behauptung mit Verfallsdatum.** Er wird einmal geschrieben und nie
+> wieder geprueft, waehrend der Port unter ihm weiterwaechst. Drei von acht waren ueberholt. Wer
+> nach dem naechsten Schritt sucht, sollte den Eimer „blockiert" nicht fuer gegeben nehmen —
+> aber auch nicht erwarten, dass er sich auflöst.
+
+**Nicht angefangen:** `API[320]`/`object_check`, der zweite Auftrag dieses Durchgangs.

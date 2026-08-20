@@ -375,6 +375,35 @@ typedef struct {
     AOBTexAnim texa_anims[AOB_MAX_TEXA_ANIMS];
     int        surf_texa[AOB_MAX_SURFACES];   /* index into texa_anims, -1 = none */
 
+    /* TEXA playback state, driven by API[46]/start_animated_texture and
+     * API[45]/pause_animated_texture (src/asb_api.c).
+     *
+     * Ground truth: FUN_8c113016 (start) and FUN_8c112fc4 (pause) both
+     * walk every sub-object of the passed object -- so play/pause is a
+     * per-OBJECT operation applying to all of its animated surfaces --
+     * and toggle a byte reached through sub-object +0x94.  Start also
+     * zeroes two u16 arrays on the object and writes the popped hold
+     * delay into a third:
+     *
+     *     obj+0x1f8[i] = 0            sequence position
+     *     obj+0x1fc[i] = 0            tick accumulator
+     *     obj+0x200[i] = hold_delay   frames to hold each step
+     *
+     * This port keeps the same three quantities per surface rather than
+     * per sub-object (AOBModel is already per-object here: every
+     * GameObject owns its own malloc'd copy), and derives the position
+     * from the frame counter instead of accumulating a tick every frame.
+     * That needs no per-frame hook and cannot drift; `start` is the frame
+     * playback began, and a pause freezes the position it had reached.
+     *
+     * The defaults -- hold 1, start 0, not paused -- reproduce exactly
+     * the free-running behaviour aob_surf_vram_now() had before, so a
+     * model no script ever touches animates as it always did. */
+    uint16_t texa_hold[AOB_MAX_SURFACES];       /* obj+0x200, 0 read as 1 */
+    uint32_t texa_start[AOB_MAX_SURFACES];      /* frame count at start   */
+    uint16_t texa_paused_pos[AOB_MAX_SURFACES]; /* obj+0x1f8 when frozen  */
+    uint8_t  texa_paused[AOB_MAX_SURFACES];     /* the byte at +0x94      */
+
     /* ENVM/ENVS environment mapping -- entries 2 and 3 of the same SURF
      * sub-tag table. A surface carrying one of these has TWO texture layers:
      * the TEXT/TEXA *before* the tag is the base skin, the one *after* it is
@@ -453,6 +482,24 @@ int  aob_load(const char *path, AOBModel *model);
 /* The texture a surface shows this frame: its TEXA animation's current frame
  * when it has one, otherwise the plain per-surface texture. */
 uint32_t aob_surf_vram_now(const AOBModel *model, int si);
+
+/* API[46]/FUN_8c113016 and API[45]/FUN_8c112fc4 -- start (with a hold
+ * delay in frames) or pause every TEXA-animated surface of one model.
+ * `hold_delay` <= 0 is stored as 1, the rate playback already ran at. */
+void aob_texa_play(AOBModel *model, int hold_delay);
+void aob_texa_pause(AOBModel *model);
+
+/* The surface's current sequence position, and via `out_frame` the frame
+ * index it selects. -1 when the surface has no TEXA animation. */
+int  aob_texa_position(const AOBModel *model, int si, int *out_frame);
+
+/* Steps since playback began, without the sequence wrap; -1 when paused
+ * or unanimated. The wrapped position hides whether the hold delay is
+ * honoured -- see the note in aob_loader.c. */
+int  aob_texa_steps(const AOBModel *model, int si);
+
+/* HH_TEXA_TEST=1 -- see the writeup at the bottom of aob_loader.c. */
+void aob_texa_selftest(void);
 
 /* The ENVM reflection pass -- a second draw over the same geometry with
  * generated sphere-map UVs. Called at the end of aob_render_with_matrix();

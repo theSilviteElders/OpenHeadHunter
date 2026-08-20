@@ -11,6 +11,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <strings.h>
 
 #define TAG(a,b,c,d) ((uint32_t)((a)|((b)<<8)|((c)<<16)|((d)<<24)))
@@ -1894,6 +1895,53 @@ int aob_bind_textures(AOBModel *model)
  * (-1 = forever, N = play N more times, then park on the last entry). Nothing
  * in the file sets it -- the SURF reader passes param_4 = 0, which takes the
  * branch that never writes it -- so every surface animation here loops. */
+/* The sequence position a TEXA surface is at right now.  Derived, not
+ * accumulated: `texa_start` is the frame playback began and `texa_hold`
+ * how many frames each step is held, so this cannot drift and needs no
+ * per-frame update.  A paused surface returns the position it froze at.
+ * See AOBModel's texa_* fields for the ROM derivation. */
+static int texa_seq_pos(const AOBModel *model, int si, const AOBTexAnim *a)
+{
+    if (a->seq_len <= 0) return 0;
+    if (model->texa_paused[si]) return model->texa_paused_pos[si] % a->seq_len;
+
+    uint32_t hold  = model->texa_hold[si] ? model->texa_hold[si] : 1u;
+    uint32_t now   = kmyGetFrameCount();
+    uint32_t start = model->texa_start[si];
+    uint32_t steps = (now - start) / hold;      /* wraps with the counter */
+    return (int)(steps % (uint32_t)a->seq_len);
+}
+
+/* The surface's current sequence position and the frame index it selects,
+ * or -1 when it has no animation.  Exists so the playback state can be
+ * observed directly: the resolved texture id is a poor witness, since a
+ * long sequence commonly maps many consecutive steps onto the same few
+ * frames. */
+/* Steps taken since playback began, WITHOUT the sequence wrap.  The
+ * wrapped position is a bad witness for "is the hold delay honoured":
+ * this port's first two attempts at that control both landed on an exact
+ * multiple of the sequence length and read as "did not move at all". */
+int aob_texa_steps(const AOBModel *model, int si)
+{
+    if (!model || si < 0 || si >= model->surface_count) return -1;
+    if (model->surf_texa[si] < 0) return -1;
+    if (model->texa_paused[si]) return -1;
+    uint32_t hold = model->texa_hold[si] ? model->texa_hold[si] : 1u;
+    return (int)((kmyGetFrameCount() - model->texa_start[si]) / hold);
+}
+
+int aob_texa_position(const AOBModel *model, int si, int *out_frame)
+{
+    if (!model || si < 0 || si >= model->surface_count) return -1;
+    int ai = model->surf_texa[si];
+    if (ai < 0 || ai >= model->texa_anim_count) return -1;
+    const AOBTexAnim *a = &model->texa_anims[ai];
+    if (a->seq_len <= 0) return -1;
+    int pos = texa_seq_pos(model, si, a);
+    if (out_frame) *out_frame = a->seq[pos];
+    return pos;
+}
+
 uint32_t aob_surf_vram_now(const AOBModel *model, int si)
 {
     if (si < 0 || si >= model->surface_count) return 0;
@@ -1901,12 +1949,44 @@ uint32_t aob_surf_vram_now(const AOBModel *model, int si)
     if (ai >= 0 && ai < model->texa_anim_count) {
         const AOBTexAnim *a = &model->texa_anims[ai];
         if (a->seq_len > 0 && a->frame_count > 0) {
-            int fi = a->seq[(int)(kmyGetFrameCount() % (uint32_t)a->seq_len)];
+            int fi = a->seq[texa_seq_pos(model, si, a)];
             if (fi >= 0 && fi < a->frame_count && a->frame_vram[fi])
                 return a->frame_vram[fi];
         }
     }
     return model->surf_vram[si];
+}
+
+/* FUN_8c113016: clear the pause byte, zero the position and the tick
+ * accumulator, store the hold delay -- for every animated surface of the
+ * model, which is what the DC's walk over all sub-objects amounts to. */
+void aob_texa_play(AOBModel *model, int hold_delay)
+{
+    if (!model) return;
+    uint16_t hold = (hold_delay > 0 && hold_delay < 0xffff)
+                  ? (uint16_t)hold_delay : 1;
+    uint32_t now = kmyGetFrameCount();
+    for (int si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++) {
+        if (model->surf_texa[si] < 0) continue;
+        model->texa_paused[si]     = 0;
+        model->texa_paused_pos[si] = 0;
+        model->texa_hold[si]       = hold;
+        model->texa_start[si]      = now;
+    }
+}
+
+/* FUN_8c112fc4: set the pause byte.  The position is captured here so the
+ * surface freezes on the frame it is actually showing. */
+void aob_texa_pause(AOBModel *model)
+{
+    if (!model) return;
+    for (int si = 0; si < model->surface_count && si < AOB_MAX_SURFACES; si++) {
+        int ai = model->surf_texa[si];
+        if (ai < 0 || ai >= model->texa_anim_count) continue;
+        const AOBTexAnim *a = &model->texa_anims[ai];
+        model->texa_paused_pos[si] = (uint16_t)texa_seq_pos(model, si, a);
+        model->texa_paused[si]     = 1;
+    }
 }
 
 
@@ -2556,4 +2636,101 @@ void hh_shade_const_for_vertex(const AOBModel *model, int vi, HhShadeConst *out)
     out->diffuse   = r[1];
     out->intensity = r[2];
     out->floor     = r[3];
+}
+
+/* ------------------------------------------------------------------ */
+/* TEXA self-test (HH_TEXA_TEST=1)                                      */
+/* ------------------------------------------------------------------ */
+/* API[45] has ZERO call sites in the whole cd1 script corpus and every
+ * one of API[46]'s 22 is a DSO prop script that only reaches it after
+ * something has given the prop an object -- so neither can be exercised
+ * by loading a script.  This drives aob_texa_play()/aob_texa_pause()
+ * directly against the first model in the level that actually has a
+ * TEXA-animated surface, and reports the texture id it resolves to, so
+ * "the rate is honoured" and "a pause freezes it" are observed rather
+ * than assumed.  The API handlers themselves are two-line pass-throughs
+ * whose argument order was decoded out of FUN_8c021da0. */
+void aob_texa_selftest(void)
+{
+    static int   phase;
+    static float t;
+    static AOBModel *target;
+    static int   surf;
+
+    if (phase == 4) return;
+    if (phase == 0) {
+        const char *env = getenv("HH_TEXA_TEST");
+        if (!env || env[0] != '1') { phase = 4; return; }
+        phase = 1;
+    }
+
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return;
+
+    if (phase == 1) {
+        for (int i = 0; i < mgr->count && !target; i++) {
+            GameObject *o = mgr->slots[i];
+            if (!o || !o->aob_model) continue;
+            AOBModel *m = o->aob_model;
+            for (int si = 0; si < m->surface_count && si < AOB_MAX_SURFACES; si++) {
+                if (m->surf_texa[si] < 0) continue;
+                const AOBTexAnim *a = &m->texa_anims[m->surf_texa[si]];
+                if (a->seq_len < 2) continue;   /* a 1-frame "animation" shows nothing */
+                target = m; surf = si;
+                fprintf(stderr, "[texa] self-test: object %d surface %d, %d frame(s), "
+                                "sequence length %d\n", i, si, a->frame_count, a->seq_len);
+                break;
+            }
+        }
+        if (!target) return;
+        aob_texa_play(target, 6);   /* one step every 6 frames */
+        {
+            int f = -1, pos = aob_texa_position(target, surf, &f);
+            fprintf(stderr, "[texa] play(hold=6) -> pos %d frame %d\n", pos, f);
+        }
+        phase = 2; t = 0.0f;
+        return;
+    }
+
+    t += 1.0f / 30.0f;
+    if (phase == 2) {
+        if (t < 1.0f) return;
+        {
+            int f = -1, pos = aob_texa_position(target, surf, &f);
+            fprintf(stderr, "[texa] after ~1s running -> pos %d frame %d (%d step(s))\n",
+                    pos, f, aob_texa_steps(target, surf));
+        }
+        aob_texa_pause(target);
+        {
+            int f = -1, pos = aob_texa_position(target, surf, &f);
+            fprintf(stderr, "[texa] pause() -> pos %d frame %d\n", pos, f);
+        }
+        phase = 3; t = 0.0f;
+        return;
+    }
+    if (t < 1.0f) return;
+    if (phase == 3) {
+        int f = -1, pos = aob_texa_position(target, surf, &f);
+        fprintf(stderr, "[texa] after ~1s paused -> pos %d frame %d (must be unchanged)\n",
+                pos, f);
+        /* A control at hold=1 over HALF the interval: it must land far
+         * ahead of the hold=6 run, or the delay is being ignored and the
+         * position only looked right by accident.  Half a second and not
+         * a full one because this sequence is exactly 30 long -- at
+         * hold=1 a full second is ~30 steps, which wraps to 0 and would
+         * read as "did not move".  The first version of this control did
+         * exactly that and reported a false failure. */
+        aob_texa_play(target, 1);
+        phase = 5; t = 0.0f;
+        return;
+    }
+    if (t < 0.5f) return;
+    {
+        int f = -1, pos = aob_texa_position(target, surf, &f);
+        fprintf(stderr, "[texa] control at hold=1 -> %d step(s) over %u frame(s) "
+                        "(pos %d frame %d)\n",
+                aob_texa_steps(target, surf),
+                kmyGetFrameCount() - target->texa_start[surf], pos, f);
+    }
+    phase = 4;
 }

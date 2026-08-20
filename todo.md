@@ -24912,3 +24912,80 @@ zurueckzugeben, das nicht handeln kann, waere schlimmer"), und die Identitaet ha
 > kann vollstaendig verstanden und trotzdem zu Recht wirkungslos sein.
 
 Balken 3: 29,7 % → **29,9 %** (184 → 185; nur `API[531]`, `API[176]` bleibt bewusst wirkungslos).
+
+## (281) Animierte Texturen: das Subsystem lief schon, es fehlte nur der Schalter
+
+`API[46]`/`start_animated_texture` und `API[45]`/`pause_animated_texture`, aus der Rangliste in
+(280). Der interessante Teil stand vorher als Begruendung im Code — und war **falsch**.
+
+### Der Blockersatz war nicht veraltet, er war unwahr
+
+`API[45]` trug seit dem TEXA-Durchgang die Notiz, die Pause sei nicht implementierbar, weil es
+„a per-object animated-surface list this port's AOB/ASW parsers don't build yet" brauche.
+`AOBModel.surf_texa[]` **ist** genau diese Liste, und `aob_surf_vram_now()` tauscht damit im
+Renderpfad seit demselben Durchgang jedes Bild die Textur. Frei laufend — weil nichts eine Rate
+setzen oder anhalten konnte. Genau das tun diese beiden APIs.
+
+Das ist derselbe Fund wie bei `API[24]` in (278), eine Kategorie schaerfer: dort war der Satz beim
+Schreiben wahr und alterte; hier war er **schon damals** falsch.
+
+### Bodenwahrheit
+
+`FUN_8c021da0` poppt zwei Ints und ruft `FUN_8c113016(objekt, haltedauer)` — Reihenfolge beachten:
+der **zuerst** gepoppte Wert ist die Haltedauer, der zweite das Objekt. `FUN_8c112fc4` (Pause) ist
+der exakte Spiegel.
+
+Beide laufen ueber **alle Unterobjekte** des uebergebenen Objekts (Anzahl bei `modell+6`,
+Zeigerfeld bei `modell+8`) und schalten ein Byte, das ueber `unterobjekt+0x94` erreicht wird.
+Play setzt es auf 0 und nullt zusaetzlich drei u16-Felder am Objekt:
+
+```
+obj+0x1f8[i] = 0            Sequenzposition
+obj+0x1fc[i] = 0            Tickzaehler
+obj+0x200[i] = haltedauer   Bilder je Schritt
+```
+
+Also: **pro Objekt, alle animierten Flaechen auf einmal**, und das Argument ist eine *Rate*, keine
+einmalige Dauer.
+
+### Was der Port macht
+
+Dieselben drei Groessen, aber **pro Flaeche statt pro Unterobjekt** (`AOBModel` ist hier ohnehin
+pro Objekt — jedes `GameObject` besitzt seine eigene `malloc`-Kopie), und die Position wird aus dem
+Bildzaehler **abgeleitet** statt jedes Bild akkumuliert: `texa_start` ist das Startbild,
+`texa_hold` die Haltedauer. Das braucht keinen Per-Frame-Haken und kann nicht driften. Die
+Vorgaben (Haltedauer 1, Start 0, nicht pausiert) ergeben exakt das freilaufende Verhalten von
+vorher — ein Modell, das kein Skript anfasst, animiert wie bisher.
+
+### Der Zeuge war zweimal schlecht gewaehlt
+
+`API[45]` hat im cd1-Korpus **null** Aufrufstellen, `API[46]`s 22 sind alle DSO-Propskripte, die
+ihn erst erreichen, wenn dem Prop ein Objekt gegeben wurde. Also direkt geprueft, gegen das erste
+Modell im Level mit einer echten TEXA-Animation (4 Bilder, Sequenzlaenge 30).
+
+Erster Versuch: die aufgeloeste **Texturkennung** ausgeben. Sie blieb ueber alle vier Messpunkte
+gleich — diese Sequenz bildet die Schritte 0–4 auf dasselbe Bild ab. Kein Beleg.
+
+Zweiter Versuch: die **Sequenzposition**. Zeigte Lauf (0 → 4) und Einfrieren bei `pause()`. Aber der
+Kontrollfall „dasselbe Intervall bei Haltedauer 1" meldete Position 0 — und zwar zweimal, ueber ein
+volles und ein halbes Intervall. Beide Male ein exakter Umlauf, weil die Sequenz genau 30 lang ist.
+Ein falscher Fehlalarm, den erst die Rohwerte (`now=89 start=59 hold=1`) aufloesten.
+
+Dritter Versuch, und der Beleg: die **Rohschritte ohne Umlauf**.
+
+```
+play(hold=6)                     -> pos 0
+nach ~1 s                        -> pos 4  (4 Schritte)
+pause()                          -> pos 4
+nach ~1 s pausiert               -> pos 4  (unveraendert)
+Kontrolle bei hold=1             -> 30 Schritte ueber 30 Bilder
+```
+
+Haltedauer greift, Pause greift.
+
+> **Eine umlaufende Groesse ist ein schlechter Zeuge.** Zweimal hintereinander landete die Messung
+> auf einem exakten Vielfachen der Sequenzlaenge und las sich wie „bewegt sich gar nicht". Wo ein
+> Wert modulo etwas ist, die **rohe** Groesse mitmessen — sonst ist ein Nullergebnis nicht von einem
+> vollen Umlauf zu unterscheiden.
+
+Balken 3: 29,9 % → **30,2 %** (185 → 187). Erstmals ueber 30 %.

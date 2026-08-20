@@ -3084,12 +3084,50 @@ static void api_045(asb_script_t *s)   /* [ 45] FUN_8c021d7c  pause_animated_tex
      * nothing — same bug class as API[397] etc.) — see todo.md "animated
      * texture" finding for why the actual pause behavior isn't
      * implemented (needs a per-object animated-surface list this port's
-     * AOB/ASW parsers don't build yet). */
-    asb_pop_int(s);
+     * AOB/ASW parsers don't build yet).
+     *
+     * IMPLEMENTED 2026-08-20 (todo.md (281)), and the sentence above is
+     * RETRACTED as wrong rather than stale: AOBModel.surf_texa[] is that
+     * per-object animated-surface list and has been since the TEXA pass.
+     * FUN_8c112fc4 is the exact mirror of API[46]'s FUN_8c113016 -- same
+     * walk over the object's sub-objects, same guard, and it sets the
+     * byte at sub_object+0x94 to 1 where the other clears it. */
+    GameObject *obj = asb_resolve_obj(asb_pop_int(s));
+    if (obj && obj->aob_model) aob_texa_pause(obj->aob_model);
 }
 
-static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  start_animated_texture(hold_delay) */
-{ asb_pop_int(s); asb_pop_int(s); /* stub, same blocker as API[45] */ }
+static void api_046(asb_script_t *s)   /* [ 46] FUN_8c021da0  start_animated_texture(object, hold_delay) */
+{
+    /* IMPLEMENTED 2026-08-20 (todo.md (281)).
+     *
+     * FUN_8c021da0 pops two ints and calls FUN_8c113016(object, hold) --
+     * note the order: the FIRST value popped is the hold delay, the
+     * second is the object.  FUN_8c113016 walks every sub-object of that
+     * object (count at model+6, pointer array at model+8), and for each
+     * one that has an animated-texture record (the pointer at
+     * sub_object+0x94, guarded by a type byte at +0) it clears the pause
+     * byte and resets three per-index u16 arrays on the object:
+     *
+     *     obj+0x1f8[i] = 0            sequence position
+     *     obj+0x1fc[i] = 0            tick accumulator
+     *     obj+0x200[i] = hold_delay   frames each step is held
+     *
+     * So this is per-OBJECT and affects all of its animated surfaces at
+     * once, and the popped delay is a playback RATE, not a one-shot
+     * duration.
+     *
+     * The blocker the old stub cited ("needs a per-object animated-
+     * surface list this port's AOB/ASW parsers don't build yet") was
+     * FALSE, not merely stale: AOBModel.surf_texa[] is exactly that
+     * list, and aob_surf_vram_now() has been swapping the texture every
+     * frame from it for some time -- free-running, because nothing could
+     * set a rate or stop it.  That is what these two APIs do.
+     * See AOBModel's texa_* fields. */
+    int hold   = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+    GameObject *obj = asb_resolve_obj(handle);
+    if (obj && obj->aob_model) aob_texa_play(obj->aob_model, hold);
+}
 
 static void api_047(asb_script_t *s)   /* [ 47] FUN_8c021fe4  get_script_slot_4 (tentative, low confidence) */
 {

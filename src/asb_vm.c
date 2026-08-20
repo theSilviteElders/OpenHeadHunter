@@ -2,6 +2,7 @@
 #include "projectile.h"
 #include "asb_level.h"
 #include "lighting.h"
+#include "aob_loader.h"
 #include "mine_pool.h"
 #include "rigid_body.h"
 #include <stdlib.h>
@@ -1038,6 +1039,7 @@ void asb_manager_execute_all(asb_manager_t *m)
     /* FUN_8c0cfb88, the simulation-world step, runs in the same tick. */
     rb_step_all(projectile_last_dt());
     mine_pool_tick(projectile_last_dt());
+    aob_texa_selftest();
 
     for (int i = 0; i < m->count; i++)
         asb_script_execute(m->scripts[i]);

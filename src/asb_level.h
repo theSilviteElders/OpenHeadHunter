@@ -122,6 +122,10 @@ int      asb_trigger_is_active(int id);
 uint32_t asb_trigger_activated_frame(int id);
 void     asb_triggers_reset(void);
 
+/* FUN_8c090010 -- hand the level's own script to every placed item, which is
+ * how an item becomes reachable by script events. Idempotent; call per frame. */
+void asb_items_link_level_script(void);
+
 int  asb_cond_flag_query(int bank, int bit);
 void asb_cond_flag_write(int bank, int bit, int value);
 

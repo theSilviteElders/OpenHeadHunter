@@ -6123,6 +6123,25 @@ static int asb_level_script_slot(void)
     return cached_slot;
 }
 
+/* FUN_8c090010's caller side. The DC runs the link pass once, from the mode-5
+ * gameplay-entry sequence (FUN_8c095274), by which point the level's own
+ * top-level script has self-registered via API[163]. This port has no equally
+ * sharp "entered gameplay" edge, so the pass runs from the per-frame script
+ * tick instead and agd_item_link_script() is idempotent. Prefers the
+ * API[163]-registered script -- which is exactly what the DC passes -- and
+ * falls back to the level script slot for the levels whose script never calls
+ * API[163] (a corpus scan in 2026-07 found only 26 of 297 scripts do). */
+void asb_items_link_level_script(void)
+{
+    if (agd_item_record_count() <= 0) return;
+    int slot = g_asb_current_script_neg1;
+    if (slot < 0) slot = asb_level_script_slot();
+    if (slot < 0) return;
+
+    int n = agd_item_link_script(slot);
+    if (n > 0) fprintf(stderr, "[agd] ITEM: level script linked to %d item(s)\n", n);
+}
+
 /* ------------------------------------------------------------------ */
 /* Hero scripted actions and their completion event (ASB event 0x0f)   */
 /* ------------------------------------------------------------------ */
@@ -7775,10 +7794,36 @@ static void api_202(asb_script_t *s)   /* [202] set_enemy_ai_override_flag (tent
      * Ground-truthed via FUN_8c024948/FUN_8c05b28c/FUN_8c05b70a/
      * FUN_8c0ddda4/FUN_8c067c94. No per-enemy AI record is modeled on
      * this port, so pop the 3 values to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * (previous stub popped nothing — same bug class as API[397] etc.).
+     *
+     * IDENTIFIED + IMPLEMENTED 2026-08-20. The "previously-unseen 12-byte-
+     * stride table" is the AGD ITEM table, and the write is a pointer hop, not
+     * a packed offset:
+     *
+     *     if (index >= 0) *(u8 *)( *(u32 *)(index*0xc + base + 8) + 3 ) = value;
+     *     if (b     >= 0) FUN_8c07ba18(b, value);
+     *
+     * `+8` is the item's spawned object and `obj+3` is the ground-truthed
+     * visibility byte -- the same field API[21]/hide_object and API[22]/
+     * show_object write, modelled here as OBJ_FLAG_VISIBLE. So this is
+     * set_item_visible(index, visible), reaching the object through the table
+     * instead of through a handle. FUN_8c07ba18 is cond_flag_set(0x30, ...)
+     * (see API[268]), so the second argument marks a slot in the third
+     * per-level flag bank at the same time.
+     *
+     * Ghidra renders FUN_8c07ba18 with 3 arguments at this call site; the
+     * function takes 2, so the trailing `index` is spill, not a parameter.
+     * Pop order is LIFO: index last-pushed argument first. */
+    int vis614 = asb_pop_int(s);
+    int flag614 = asb_pop_int(s);
+    int idx614 = asb_pop_int(s);
+    int h614 = agd_item_object_handle(idx614);
+    GameObject *o614 = asb_resolve_obj(h614);
+    if (o614) {
+        if (vis614) o614->flags |=  OBJ_FLAG_VISIBLE;
+        else        o614->flags &= ~OBJ_FLAG_VISIBLE;
+    }
+    if (flag614 >= 0) asb_cond_flag_set(0x30, asb_level_flag_bit(flag614), vis614);
 }
 
 static void api_203(asb_script_t *s)   /* [203] FUN_8c0249c0  damage_enemy(enemy, amount, _, _) */
@@ -9739,10 +9784,43 @@ static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_elemen
      * parameter this call site never supplies -- likely just Ghidra
      * over-generalizing a single-entry call, not confirmed with certainty;
      * not implemented on this port (no ITEM-table loader exists in
-     * src/agd_loader.* yet). Correct pop shape already, comment-only. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * src/agd_loader.* yet). Correct pop shape already, comment-only.
+     *
+     * PARTLY IMPLEMENTED 2026-08-20, now that the ITEM table exists. The one
+     * piece of FUN_8c0a6e7c this port can honestly reproduce is the focus
+     * position, and the DC's own fallback is the tell:
+     *
+     *     if (record[+8] == 0) copy_pos(_DAT_8c2e1a38 + 8, dst);   // the player
+     *     else                 copy_pos(record[+8]  + 8, dst);     // the item
+     *
+     * -- item's live position, or the player's if that item never spawned.
+     * That is published here through the same camera-track point API[150]
+     * stashes and API[151] eases toward, which is this port's existing
+     * equivalent of the DC's camera-target write (_DAT_8c25ab90 and siblings,
+     * which sit in the confirmed camera-slot-table neighbourhood).
+     *
+     * NOT done, and not fudged: the DC additionally fills a pair of parallel
+     * arrays from the popped count/value arguments, switches the game mode to
+     * 0xf for the duration and forces one extra frame through FUN_8c04efe0
+     * before restoring it. This port has no way to run a nested frame from
+     * inside a script, so the brief freeze/focus beat does not happen -- the
+     * point is published, the camera only moves if the script also drives
+     * API[151]. */
+    (void)asb_pop_int(s);                  /* value  */
+    (void)asb_pop_int(s);                  /* count  */
+    int idx259 = asb_pop_int(s);           /* item-table index */
+    int h259 = agd_item_object_handle(idx259);
+    GameObject *o259 = asb_resolve_obj(h259);
+    if (!o259) {
+        int ps = asb_get_player_slot();
+        if (ps >= 0) o259 = asb_resolve_obj(ps);
+    }
+    if (o259) {
+        g_cam_track_target[0] = o259->pos[0];
+        g_cam_track_target[1] = o259->pos[1];
+        g_cam_track_target[2] = o259->pos[2];
+        g_cam_track_valid     = 1;
+    }
 }
 
 static void api_260(asb_script_t *s)   /* [260] FUN_8c025484  show_dialogue_choice_menu (tentative, low confidence) */
@@ -9919,8 +9997,16 @@ static void api_268(asb_script_t *s)   /* [268] set_item_table_flag (tentative) 
      * API[269] below for the shared AGD item-table system. No such
      * per-level flag bank exists on this port, so pop the value to keep
      * the stack balanced (previous stub already did this correctly --
-     * label-only fix). */
-    asb_pop_int(s);
+     * label-only fix).
+     *
+     * IMPLEMENTED 2026-08-20. "No such per-level flag bank exists" stopped
+     * being true when the condition-flag array landed (2026-07-29); bank 0x30
+     * is simply another bank in it, and FUN_8c094de2 is the identity here for
+     * the same reason FUN_8c094d98 and FUN_8c094db6 are (the per-level base
+     * tables are all 0 on this port -- see asb_level_flag_bit()). Three
+     * parallel resolvers against three different base tables, all three now
+     * exercised: 0/0x10/0x20 doors, 0x50 items-collected, 0x30 this. */
+    asb_cond_flag_set(0x30, asb_level_flag_bit(asb_pop_int(s)), 1);
 }
 
 static void api_269(asb_script_t *s)   /* [269] FUN_8c025e34  verify_item_table_position */
@@ -9942,7 +10028,34 @@ static void api_269(asb_script_t *s)   /* [269] FUN_8c025e34  verify_item_table_
      * objects API[259] covers (not item-pickup-specific). Ground-truthed
      * via FUN_8c025e34. Not implemented on this port (no ITEM-table
      * loader exists in src/agd_loader.* yet). Correct pop shape already,
-     * comment-only. */
+     * comment-only.
+     *
+     * BLOCKER NARROWED 2026-08-20 -- the ITEM table now exists, and this is
+     * still not implementable, for a different and sharper reason. Read in
+     * full, FUN_8c025e34 is:
+     *
+     *     for (p = DAT_8c150dec; p < DAT_8c150df0; p += 0xc)
+     *         if (p[+8] && pos(p[+8]) == coords[idx]) return;    // still there
+     *     cond_flag_set(0x30, resolve(idx), 0);                  // gone
+     *
+     * i.e. "clear slot `idx` unless some live item still stands exactly at
+     * `coords[idx]`" -- a **poll for whether the thing has been taken**, and
+     * the closest thing to pickup detection found so far. The flag half is
+     * trivial here; the condition is not, because `coords` is a runtime table
+     * at 0x8C242200 with stride 0x14 (3 floats plus 2 words) whose producer
+     * has NOT been found. Its known readers are FUN_8c07ba44 and the VMU
+     * save/restore pair FUN_8c0dcc50/FUN_8c0dc9a8, which is what makes it
+     * interesting: a save-persisted coordinate table is not a copy of the
+     * AGD's item positions, so substituting g_item_records[idx].pos would be a
+     * different function wearing this one's name.
+     *
+     * Note the index spaces differ too: `idx` indexes `coords`, and the loop
+     * scans *all* items -- so it asks "is anything at this spot", not "is item
+     * idx still there". Implementing the flag write unconditionally would
+     * invert the meaning on every call that should have returned early.
+     *
+     * Next step for whoever resumes: find the writer of 0x8C242200. That one
+     * table is the whole remaining gap. */
     asb_pop_int(s);
 }
 
@@ -11175,9 +11288,25 @@ static void api_321(asb_script_t *s)   /* [321] FUN_8c026db4  get_item_flags(ite
      * `asb_resolve_obj()`'s `handle < 0` check -- matches this
      * codebase's established convention for this exact hazard
      * elsewhere (e.g. API[371]'s comment: "-1 prevents callers from
-     * using slot 0 (Jack)"). */
-    asb_pop_int(s);
-    asb_push_int(s, -1);
+     * using slot 0 (Jack)").
+     *
+     * CORRECTED + IMPLEMENTED 2026-08-20. The reading above -- "a whole 4-byte
+     * word at offset +8, i.e. the visibility byte plus 3 siblings" -- was
+     * wrong, and the 2024 suspicion that the value doubles as an object handle
+     * was right. FUN_8c08ff98 is one line:
+     *
+     *     return *(u32 *)(index * 0xc + DAT_8c150dec + 8);
+     *
+     * and `+8` is where the AGD's ITEM spawn loop stores each placed item's
+     * spawned **object**, ground-truthed this session (see agd_loader.h). So
+     * this is get_item_object(index), the forward direction of API[320], and
+     * it always was a handle. The "+8+3 is the visibility byte" claim came
+     * from API[614], which dereferences `+8` first and then writes byte +3 of
+     * the *object* -- a pointer hop that got flattened into an offset.
+     *
+     * -1 stays the not-found value, which agd_item_object_handle() returns and
+     * asb_resolve_obj() already rejects. */
+    asb_push_int(s, agd_item_object_handle(asb_pop_int(s)));
 }
 
 static void api_322(asb_script_t *s)   /* [322] FUN_8c026de8  get_level_flag_bank50 (tentative) */

@@ -1044,6 +1044,7 @@ void asb_manager_execute_all(asb_manager_t *m)
     /* Armed doors advance one frame per script pass -- API[338]/[339] arm
      * them, FUN_8c0552c0/FUN_8c0553e4's transcribed state machine runs here. */
     agd_door_tick();
+    asb_items_link_level_script();   /* FUN_8c090010 */
     agd_registry_selftest();
     aob_texa_selftest();
 

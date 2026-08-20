@@ -109,4 +109,20 @@ void               asb_item_interaction_reset(void);
 void asb_broadcast_event_to_object(int handle, uint32_t event,
                                    uint32_t arg0, uint32_t arg1);
 
+/* Condition-flag banks, as used by API[322]/[323]/[340]..[343].  Storage is
+ * g_asb_cond_flags in asb_api.c; these two are the only way out of that file.
+ * `bank` is the DC's raw bank selector (0, 0x10, 0x20, 0x50, ...), `bit` the
+ * already-resolved bit index (FUN_8c094d98/FUN_8c094db6 are the identity on
+ * this port -- see asb_level_flag_bit()).  Added for the AGD door/item spawn
+ * pass, which reads bank 0x50 and writes banks 0/0x10/0x20. */
+/* Named-trigger enable array -- API[423]/[424]/[425].  100 numbered slots plus
+ * the frame each was last activated on.  Distinct from API[480]'s labelled
+ * AABB zones in asb_vm.h; see the block comment in asb_api.c. */
+int      asb_trigger_is_active(int id);
+uint32_t asb_trigger_activated_frame(int id);
+void     asb_triggers_reset(void);
+
+int  asb_cond_flag_query(int bank, int bit);
+void asb_cond_flag_write(int bank, int bit, int value);
+
 #endif /* HH_ASB_LEVEL_H */

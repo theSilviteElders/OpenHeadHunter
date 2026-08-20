@@ -1729,6 +1729,69 @@ static void asb_cond_flag_set(int bank, int bit, int value)
 static int asb_level_flag_bit(int index)     { return index; }
 static int asb_level_flag_bit_alt(int index) { return index; }
 
+/* Public wrappers -- see asb_level.h.  g_asb_cond_flags and its two accessors
+ * are static so that every ASB-visible flag write stays inside this file; the
+ * AGD door/item spawn pass in agd_loader.c is the first non-script writer, and
+ * gets these rather than a second copy of the storage. */
+int  asb_cond_flag_query(int bank, int bit)            { return asb_cond_flag_get(bank, bit); }
+void asb_cond_flag_write(int bank, int bit, int value) { asb_cond_flag_set(bank, bit, value); }
+
+/* ---------------------------------------------------------------------------
+ * Named-trigger enable array -- API[423]/[424]/[425].
+ *
+ * A 100-slot flag array at 0x8c2e31cc with a parallel activation-timestamp
+ * array at 0x8c2e335c. Two independent confirmations of the slot count: the
+ * gap between the two bases is 0x190 == 100 * 4, and FUN_8c114b08's reset loop
+ * spells `for (i = 0; i < 100; i++)` outright. Timestamps come from the global
+ * frame counter DAT_8c14a218, which is kmyGetFrameCount() here.
+ *
+ * FUN_8c114abc (activate) sets the flag, stamps the frame, and then calls
+ * FUN_8c114b42 to broadcast; FUN_8c114af4 (deactivate) only clears the flag.
+ *
+ * The broadcast half is NOT ported and cannot be faked: FUN_8c114b42 walks two
+ * global lists (_DAT_8c2d3030 and _DAT_8c270df8) and reaches every entry whose
+ * `[entry+0x4c] + 0xec` equals the trigger id -- a per-object link field on a
+ * sub-object type this port does not model at all. Picking some other object
+ * set to broadcast to would be invention, so the array is exact and the
+ * delivery is absent, which is stated rather than papered over.
+ *
+ * NOTE this is a different mechanism from API[480]'s g_asb_trigger_zones[]:
+ * those are labelled AABBs the camera is tested against each frame, these are
+ * numbered slots objects subscribe to. An earlier note in api_423 claimed the
+ * zone table made this API implementable; that conflated the two, and is
+ * corrected there. */
+#define ASB_TRIGGER_SLOTS 100
+static int      g_asb_trigger_enabled[ASB_TRIGGER_SLOTS];
+static uint32_t g_asb_trigger_stamp[ASB_TRIGGER_SLOTS];
+
+static void asb_trigger_set(int id, int on)
+{
+    if (id < 0 || id >= ASB_TRIGGER_SLOTS) return;
+    g_asb_trigger_enabled[id] = on ? 1 : 0;
+    if (on) g_asb_trigger_stamp[id] = kmyGetFrameCount();
+}
+
+int asb_trigger_is_active(int id)
+{
+    if (id < 0 || id >= ASB_TRIGGER_SLOTS) return 0;
+    return g_asb_trigger_enabled[id];
+}
+
+uint32_t asb_trigger_activated_frame(int id)
+{
+    if (id < 0 || id >= ASB_TRIGGER_SLOTS) return 0;
+    return g_asb_trigger_stamp[id];
+}
+
+void asb_triggers_reset(void)      /* FUN_8c114b08 */
+{
+    uint32_t now = kmyGetFrameCount();
+    for (int i = 0; i < ASB_TRIGGER_SLOTS; i++) {
+        g_asb_trigger_enabled[i] = 0;
+        g_asb_trigger_stamp[i]   = now;   /* the DC stamps, it does not zero */
+    }
+}
+
 /* ---------------------------------------------------------------------------
  * Numbered scalar flags — API[274]/[275] and API[509]/[510].
  *
@@ -8519,6 +8582,13 @@ static void api_225(asb_script_t *s)   /* [225] FUN_8c02500c  load_room_gamedata
         const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
         AgdFile agd;
         if (data && size > 0 && agd_load(&agd, data, (size_t)size)) {
+            /* FUN_8c0c0d4c's three spawn loops, in the DC's own order: DOOR,
+             * then ITEM, then DYNO. Doors and items were parsed and dropped on
+             * the floor until 2026-08-20 -- see agd_loader.h's DOOR/ITEM block
+             * for the record layouts and API[320]/[344]/[345] for what the two
+             * tables are looked up by. */
+            agd_door_spawn_all(&agd);
+            agd_item_spawn_all(&agd);
             agd_dyno_spawn_all(&agd);
             agd_free(&agd);
         }
@@ -9534,11 +9604,18 @@ static void api_254(asb_script_t *s)   /* [254] set_subtitle_box_position (tenta
      * a live track (API[597]/[598] drive it). What is missing is only a
      * settable box ORIGIN: the renderer hardcodes the DC's 640x480
      * constants. Wiring this means storing the popped (x,y) and
-     * offsetting that draw. Not done in this pass -- recorded, not
-     * implemented. */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
+     * offsetting that draw.
+     *
+     * IMPLEMENTED 2026-08-20. draw_subtitle_track() now reads the origin out
+     * of ui_text.c instead of its two literals, and this is the snapping
+     * variant (`ease = 0`) with API[255] the easing one. LIFO pop order: the
+     * DC's wrapper takes the 3rd call-site argument off the stack first, so
+     * the reserved value is popped first and x last -- the same order the
+     * neighbouring 3-float APIs in this cluster use. */
+    (void)asb_pop_float(s);            /* 3rd argument, unused by this variant */
+    float y254 = asb_pop_float(s);
+    float x254 = asb_pop_float(s);
+    ui_text_set_subtitle_origin(x254, y254, 0);
 }
 
 static void api_255(asb_script_t *s)   /* [255] FUN_8c025c80  ease_subtitle_box_position (tentative) */
@@ -9547,10 +9624,16 @@ static void api_255(asb_script_t *s)   /* [255] FUN_8c025c80  ease_subtitle_box_
      * FUN_8c0ffb94(0x8c2e1a14, buffer) — same subtitle-cluster global
      * as API[240]/[246]/[249]/[252]/[253]. Ground-truthed via
      * FUN_8c025c80. Pop the 3 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
+     * same bug class as API[397] etc.).
+     *
+     * IMPLEMENTED 2026-08-20 alongside API[254], as its easing twin: same
+     * destination, reached over several frames rather than at once. See
+     * ui_text.h for what is exact here (the destination) and what is not
+     * (the rate). */
+    (void)asb_pop_float(s);            /* 3rd argument */
+    float y255 = asb_pop_float(s);
+    float x255 = asb_pop_float(s);
+    ui_text_set_subtitle_origin(x255, y255, 1);
 }
 
 static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0  set_player_heading(angle) (tentative) */
@@ -11033,10 +11116,31 @@ static void api_319(asb_script_t *s)   /* [319] select_resource_ui_row(resource_
     asb_pop_int(s);
 }
 
-static void api_320(asb_script_t *s)   /* [320] FUN_8c026d7e  object_check */
+static void api_320(asb_script_t *s)   /* [320] FUN_8c026d7e  find_item_index_by_object_handle */
 {
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+    /* IDENTIFIED 2026-08-20. This entry carried a placeholder name ("object_
+     * check") and not one line of comment, which made it the single largest
+     * undocumented handler in the table: 43 call sites across 39 scripts, five
+     * times the next one. Ground truth is FUN_8c026d7e -> FUN_8c08ffba:
+     *
+     *     for (p = DAT_8c150dec; p < DAT_8c150df0; p += 0xc)
+     *         if (arg == *(int *)(p + 8)) return (p - DAT_8c150dec) / 0xc;
+     *     return -1;
+     *
+     * DAT_8c150dec/DAT_8c150df0 are the ITEM runtime table already ground-
+     * truthed by API[225]/load_room_gamedata and reused by API[259]/[321]/
+     * [614], and `+8` is the field FUN_8c0c0d4c's ITEM spawn loop stores each
+     * placed item's live object into. So this is "given an item's spawned
+     * object, which ITEM record is it?" -- the exact twin of API[344] for
+     * doors, and the inverse direction of the AGD loader's own name -> object
+     * spawn pass. The `__divls()` in the decompile is the SH-4 signed-division
+     * helper computing the array index from the byte offset, which is why this
+     * returns an *index* where API[344] returns a stored id field.
+     *
+     * IMPLEMENTED in the same pass: agd_item_spawn_all() now builds that table
+     * and places the objects, so the lookup has something to match on. -1 for
+     * "not an item", which is what the DC pushes too. */
+    asb_push_int(s, agd_item_index_from_object(asb_pop_int(s)));
 }
 
 static void api_321(asb_script_t *s)   /* [321] FUN_8c026db4  get_item_flags(item_index) -> flags_word (tentative) */
@@ -11547,11 +11651,29 @@ static void api_338(asb_script_t *s)   /* [338] FUN_8c026eb8  trigger_flag_gated
      * Losing the record does NOT make this fire repeatedly: the one-shot
      * behaviour comes from the flag itself, which this call clears, not
      * from the record's `+3` "in progress" byte, which is only a second
-     * guard. */
-    (void)asb_pop_int(s);                       /* duration, frame-scaled */
-    int bit = asb_level_flag_bit(asb_pop_int(s));
-    if (asb_cond_flag_get(0, bit))
-        asb_cond_flag_set(0, bit, 0);
+     * guard.
+     *
+     * IDENTIFIED 2026-08-20: the "animated-transition record" is a **door**.
+     * FUN_8c055508's table is the DOOR runtime table (see API[344]/[345]),
+     * and the two stored shorts the rate is computed from (`+6`, `+8`) are the
+     * door's slide endpoints, while `+0xa` is its rotation amount and `+2`
+     * selects between the two. So API[338] is open_door(id, duration) and
+     * API[339] is its closing twin -- not a UI or progress-counter animation.
+     * The guess was reasonable (it was inferred from the flag bank alone) and
+     * it was wrong; the flag bank is shared, the record is a door.
+     *
+     * Now forwarded to the real thing. agd_door_move_forward() carries the
+     * flag test and flag write itself, transcribed from FUN_8c0552c0, so the
+     * local copy is gone rather than duplicated. What still does not happen is
+     * the door *moving on screen*: the motion value advances every frame but
+     * this port cannot yet pick the motion axis -- see agd_door_tick(). */
+    /* The DC scales the popped frame count by its own delta-time globals
+     * (DAT_8c147b38/_3c) before handing it on; those are a 60/50 Hz field
+     * pair this port does not reproduce, so the count is passed through as
+     * frames. 0 still means "apply instantly", which is the branch
+     * FUN_8c055630 sits behind and the one the spawn-time init uses. */
+    int dur = asb_pop_int(s);
+    agd_door_move_forward(asb_pop_int(s), dur);
 }
 
 static void api_339(asb_script_t *s)   /* [339] FUN_8c026f04  trigger_flag_gated_transition_reverse (tentative) */
@@ -11578,11 +11700,20 @@ static void api_339(asb_script_t *s)   /* [339] FUN_8c026f04  trigger_flag_gated
      * (previous stub already did this correctly -- label-only fix).
      *
      * FLAG HALF IMPLEMENTED 2026-07-29, mirroring API[338] — same pop
-     * order, opposite test and opposite write (`!= 1` then set). */
-    (void)asb_pop_int(s);                       /* duration, frame-scaled */
-    int bit = asb_level_flag_bit(asb_pop_int(s));
-    if (!asb_cond_flag_get(0, bit))
-        asb_cond_flag_set(0, bit, 1);
+     * order, opposite test and opposite write (`!= 1` then set).
+     *
+     * IDENTIFIED + IMPLEMENTED 2026-08-20 alongside API[338]: this is the
+     * closing direction of a door, FUN_8c0553e4, which differs from its twin
+     * only in the direction of the flag test, the direction of the flag write,
+     * and the sign of the slide interpolation (`+6`-`+8` instead of
+     * `+8`-`+6`, starting from `+8` instead of `+6`). See API[338]. */
+    /* The DC scales the popped frame count by its own delta-time globals
+     * (DAT_8c147b38/_3c) before handing it on; those are a 60/50 Hz field
+     * pair this port does not reproduce, so the count is passed through as
+     * frames. 0 still means "apply instantly", which is the branch
+     * FUN_8c055630 sits behind and the one the spawn-time init uses. */
+    int dur = asb_pop_int(s);
+    agd_door_move_reverse(asb_pop_int(s), dur);
 }
 
 static void api_340(asb_script_t *s)   /* [340] FUN_8c026f50  clear_level_flag_bank16 */
@@ -11697,9 +11828,19 @@ static void api_344(asb_script_t *s)   /* [344] FUN_8c027030  find_door_by_objec
      * (agd_dyno_spawn_all), so no door has a live object handle for this
      * lookup to match on. Implementing it means mirroring the DYNO
      * spawn+registry pass for doors -- 55 call sites across 30 scripts,
-     * the biggest of the three findings. Not done in this pass. */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+     * the biggest of the three findings. Not done in this pass.
+     *
+     * IMPLEMENTED 2026-08-20. The runtime half now exists: agd_door_spawn_all()
+     * ports FUN_8c0c0d4c's first spawn loop, so every door in the room is a
+     * real object with a handle, and agd_door_id_from_object() is a direct
+     * transcription of FUN_8c055554. The "(tentative)" in the name above is
+     * retired -- the record layout is confirmed field by field against the
+     * section reader FUN_8c0c1c10 (see agd_loader.h). The returned leading
+     * field, previously "exact meaning not confirmed", is the door id: it is
+     * what FUN_8c055508 matches on and what API[338]/[339]/[345] pass around.
+     * The placeholder was 0, which is a valid door id; -1 is the DC's own
+     * not-found value. */
+    asb_push_int(s, agd_door_id_from_object(asb_pop_int(s)));
 }
 
 static void api_345(asb_script_t *s)   /* [345] FUN_8c027060  get_transition_record_field_0xc (tentative) */
@@ -11734,9 +11875,22 @@ static void api_345(asb_script_t *s)   /* [345] FUN_8c027060  get_transition_rec
      * `asb_resolve_obj()` already rejects via its `handle < 0` bounds
      * check, matching this codebase's established convention for this
      * exact hazard elsewhere (e.g. API[371]'s comment: "-1 prevents
-     * callers from using slot 0 (Jack)"). */
-    asb_pop_int(s);
-    asb_push_int(s, -1);
+     * callers from using slot 0 (Jack)").
+     *
+     * RESOLVED 2026-08-20 -- the record type is the **DOOR table**, and this
+     * is get_door_object_handle(door_id). FUN_8c055508 scans DAT_8c14b0a0..
+     * _DAT_8c233ea8 at stride 0x2c comparing the u16 at `+0`; that is the
+     * door table the AGD loader's first spawn loop fills, byte for byte the
+     * same bounds API[344] scans in the other direction. `+0xc` is where that
+     * spawn loop stores each door's spawned object -- so the 2024 reading
+     * ("linked-object handle", inferred from the API[21]/[22]/[17] call
+     * sites) was right, and the object it hands back is the door itself.
+     * Scripts hiding and showing the value this returns are opening and
+     * closing doors the crude way. The tentative name is retired.
+     *
+     * Implemented against the real table now that agd_door_spawn_all() fills
+     * it; -1 survives as the not-found value, which is also the DC's. */
+    asb_push_int(s, agd_door_object_from_id(asb_pop_int(s)));
 }
 
 static void api_346(asb_script_t *s)   /* [346] set_indicator_value (tentative) — FUN_8c0271fc -> FUN_8c0822cc */
@@ -13413,8 +13567,20 @@ static void api_423(asb_script_t *s)   /* [423] FUN_8c0280ac  activate_trigger *
      * against them every frame. This API activates a trigger by id, which
      * that table can express. Only 4 corpus call sites across 3 scripts,
      * so low priority. Not done in this pass -- recorded, not
-     * implemented. */
-    asb_pop_int(s);
+     * implemented.
+     *
+     * THAT RETRACTION WAS ITSELF HALF WRONG, corrected 2026-08-20 in the same
+     * session. g_asb_trigger_zones[] is API[480]'s labelled-AABB table, tested
+     * against the camera each frame -- a different mechanism from this one,
+     * which is a 100-slot numbered array objects subscribe to through a link
+     * field (`[obj+0x4c]+0xec`) this port does not model. So the original
+     * "no trigger system exists" was closer to right than the retraction was:
+     * the array is portable, the delivery is not.
+     *
+     * IMPLEMENTED to the extent it can be: the enable flag and the activation
+     * timestamp are exact (see the g_asb_trigger_enabled block above), the
+     * broadcast to subscribed objects is absent. */
+    asb_trigger_set(asb_pop_int(s), 1);
 }
 
 static void api_424(asb_script_t *s)   /* [424] FUN_8c0280d4  broadcast_trigger */
@@ -13423,7 +13589,16 @@ static void api_424(asb_script_t *s)   /* [424] FUN_8c0280d4  broadcast_trigger 
      * general form of the same named-trigger broadcast as API[423]
      * above, with a script-supplied value instead of the fixed 0.
      * Ground-truthed via FUN_8c0280d4. Pop the 2 values (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+     * popped nothing — same bug class as API[397] etc.).
+     *
+     * 2026-08-20: still a pop-only handler, and now for a stated reason rather
+     * than for want of investigation. Unlike API[423]/[425] this call touches
+     * neither the enable array nor the timestamps -- it is *purely* the
+     * broadcast, and the broadcast is the half that has no equivalent here
+     * (FUN_8c114b42 reaches objects by a link field on a sub-object type this
+     * port does not model). Note also that the DC subtracts 10 from the value
+     * before delivering it, since FUN_8c114b42's callers pass a biased code;
+     * recorded so a later implementer does not deliver the raw value. */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -13433,8 +13608,13 @@ static void api_425(asb_script_t *s)   /* [425] FUN_8c028104  deactivate_trigger
     /* DC: pops 1 int (trigger_id), forwards it to FUN_8c05606c then
      * FUN_8c114af4 — clears the API[423] enabled-flag array entry
      * (deactivate). Ground-truthed via FUN_8c028104. Pop the value
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+     * (previous stub popped nothing — same bug class as API[397] etc.).
+     *
+     * IMPLEMENTED 2026-08-20 with API[423]. FUN_8c114af4 clears the flag and
+     * deliberately does NOT touch the timestamp -- so a deactivated trigger
+     * still remembers when it last fired, which is why the two arrays are
+     * separate in the first place. Transcribed as found. */
+    asb_trigger_set(asb_pop_int(s), 0);
 }
 
 static void api_426(asb_script_t *s)   /* [426] FUN_8c028138  sleep_frames */

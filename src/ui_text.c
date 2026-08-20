@@ -237,9 +237,33 @@ static void draw_centred(const Font2DFont *f, float y, float scale,
  * (DAT_8c151e18 / the Font_Big name buffer): a cue that carries neither keeps
  * whatever the previous one set, which is why they are hoisted out of the
  * loop here too. */
+/* Subtitle box origin in the DC's 640x480 screen space -- see ui_text.h.
+ * `g_sub_org` is what the renderer uses, `g_sub_target` where API[255] is
+ * easing it toward; API[254] sets both. */
+static float g_sub_org[2]    = { 320.0f, 410.0f };
+static float g_sub_target[2] = { 320.0f, 410.0f };
+
+void ui_text_set_subtitle_origin(float x, float y, int ease)
+{
+    g_sub_target[0] = x;
+    g_sub_target[1] = y;
+    if (!ease) { g_sub_org[0] = x; g_sub_org[1] = y; }
+}
+
+void ui_text_reset_subtitle_origin(void)
+{
+    g_sub_org[0] = g_sub_target[0] = 320.0f;
+    g_sub_org[1] = g_sub_target[1] = 410.0f;
+}
+
 static void draw_subtitle_track(int vw, int vh)
 {
     if (!g_track || !g_subtitles_enabled) return;
+
+    /* The ease step, run here rather than in a tick function so it only costs
+     * anything while a track is actually on screen. */
+    for (int a = 0; a < 2; a++)
+        g_sub_org[a] += (g_sub_target[a] - g_sub_org[a]) * 0.25f;
 
     int elapsed = (int)((SDL_GetTicks() - g_track_start) / 1000u);
     int first = 0, lines = 0;
@@ -268,8 +292,8 @@ static void draw_subtitle_track(int vw, int vh)
             if (lf) width += font2d_text_width(lf, g_track->cues[i].text, sy);
         }
 
-        float x = 320.0f * sx - width * 0.5f;
-        float y = (410.0f - (float)(lines - l - 1) * 28.0f) * sy;
+        float x = g_sub_org[0] * sx - width * 0.5f;
+        float y = (g_sub_org[1] - (float)(lines - l - 1) * 28.0f) * sy;
 
         for (int i = start; i < start + n; i++) {
             if (g_track->cues[i].font) {

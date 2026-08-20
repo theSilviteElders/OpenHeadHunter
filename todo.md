@@ -24791,3 +24791,39 @@ landet im falschen Eimer. Als Triage taugt sie, als Aussage ueber das ROM nicht 
 > Rangliste braucht eine zweite Achse, und die ist jetzt da.
 
 Balken 3: 29,4 % → **29,7 %** (182 → 184).
+
+## (279) Der Triage-Filter aus (278) hatte selbst zwei Fehler
+
+Kaum benutzt, schon falsch: die Aufteilung „blockiert / offen" aus (278) hat 45 Eintraege falsch
+einsortiert.
+
+1. **Zeilenumbruch.** Der Filter suchte die Phrase im rohen Kommentartext. Bricht sie ueber eine
+   Fortsetzungszeile (`exists on this\n     * port`), greift der Vergleich nicht. Genau das war bei
+   `API[117]` und `API[118]` der Fall — zwei Eintraege mit je 92 Aufrufstellen standen dadurch ganz
+   oben auf einer „hier zuerst schauen"-Liste, auf die sie nicht gehoerten. Der Kommentartext wird
+   jetzt normalisiert (Fortsetzungs-`*` weg, Leerraum zusammengezogen), bevor verglichen wird.
+2. **Eine Kategorie fehlte.** Ein Eintrag, dessen Kommentar sagt, die DC-Funktion sei selbst ein
+   No-op, ist **kein Rueckstand** — der Port ist dort bereits treu. Balken 3 zaehlt ihn als
+   wirkungslos, und das ist richtig; ihn als offene Arbeit zu fuehren, ueberzeichnet den Rest.
+
+Korrigierte Aufteilung der wirkungslosen Eintraege:
+
+| | vorher gemeldet | korrigiert |
+|---|---|---|
+| an einem fehlenden Subsystem blockiert | 156 (36 %) | **201 (46 %)** |
+| treu: die DC-Funktion tut auch nichts | — | **15 (3 %)** |
+| kein solcher Satz | 279 (64 %) | **219 (50 %)** |
+
+Von den 219 offenen werden 105 ueberhaupt von cd1-Skripten gerufen, zusammen 1920 Stellen.
+
+**Zwei Fehlerarten bleiben und sind bekannt**, weil der Filter Prosa misst, nicht Code: ein Eintrag,
+dessen Blocker nie aufgeschrieben wurde (`API[374]` braucht die Menue-SFX-Namensaufloesung,
+`API[408]`/`[409]` das Partikelsystem aus (275) — alle drei stehen faelschlich unter „offen"), und
+ein Eintrag ganz **ohne** Kommentar (`API[531]/flag_set` ist `{ asb_pop_int(s); }`, sonst nichts).
+Der zweite Fall ist nicht schlimm — „unerforscht" ist naeher an „offen" als an „blockiert" — der
+erste schon.
+
+> **Ein Filter, den man selbst gebaut hat, ist eine Messung wie jede andere.** Er wurde im selben
+> Durchgang benutzt, in dem er entstand, und die erste Stichprobe gegen bereits Gewusstes
+> (API[117]/[118] hatte ich eine Runde vorher von Hand ausgeschlossen) hat ihn umgeworfen.
+> **Gegen das pruefen, was man schon weiss — sonst misst man die eigene Regex.**

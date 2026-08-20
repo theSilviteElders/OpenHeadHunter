@@ -102,9 +102,23 @@ SUPPORTED_EXTS = {
 # The rest have no such sentence, which makes them the candidates worth
 # looking at first.
 #
+# A third bucket matters as much as the other two: an entry whose own
+# comment says the DC function is a confirmed no-op is not a gap at all.
+# Bar 3 counts it as inert because its body does nothing, and that is
+# exactly right -- the port is already faithful. Counting those as
+# remaining work overstates the backlog.
+#
 # This is a measurement over the file's own prose, so it is only as good
 # as the prose -- an entry whose comment never got the sentence lands in
 # the wrong bucket.  It is a triage aid, not a fact about the ROM.
+#
+# The comment text is NORMALISED before matching: the leading `*` of each
+# continuation line is stripped and whitespace collapsed.  Without that,
+# a phrase that happens to wrap across a line ("exists on this\n * port")
+# does not match, and the entry lands in the wrong bucket -- which is
+# precisely what happened to API[117] and API[118] on the first version
+# of this function, putting two entries with 92 call sites each at the
+# top of a "look here first" list they did not belong on.
 # ---------------------------------------------------------------------
 _BLOCKED_PHRASES = (
     "exists on this port",
@@ -116,6 +130,22 @@ _BLOCKED_PHRASES = (
 )
 
 
+_NOOP_PHRASES = (
+    "confirmed genuine no-op",
+    "genuine no-op",
+    "is a no-op",
+    "does nothing at all",
+    "the dc does nothing",
+)
+
+
+def _flatten_comment(text):
+    """Comment text with continuation-line `*` markers and line breaks
+    removed, so a phrase that wraps still matches."""
+    text = re.sub(r"\n\s*\*", " ", text)
+    return " ".join(text.split()).lower()
+
+
 def compute_inert_reasons():
     path = os.path.join(ROOT, "src", "asb_api.c")
     with open(path) as f:
@@ -124,16 +154,18 @@ def compute_inert_reasons():
     _, _, inert = compute_bar3()
     inert_set = set(inert)
 
-    blocked, open_ = [], []
+    blocked, faithful, open_ = [], [], []
     for idx, body in _api_bodies(content):
         if idx not in inert_set:
             continue
-        low = body.lower()
-        if any(ph in low for ph in _BLOCKED_PHRASES):
+        flat = _flatten_comment(body)
+        if any(ph in flat for ph in _NOOP_PHRASES):
+            faithful.append(idx)
+        elif any(ph in flat for ph in _BLOCKED_PHRASES):
             blocked.append(idx)
         else:
             open_.append(idx)
-    return blocked, open_
+    return blocked, faithful, open_
 
 def bar(pct, width=24):
     filled = round(width * pct / 100)
@@ -309,12 +341,14 @@ def main():
         print(f"\n--- inert ASB APIs ({len(inert_indices)}) ---", file=sys.stderr)
         print(" ".join(str(i) for i in inert_indices), file=sys.stderr)
 
-        blocked, open_ = compute_inert_reasons()
-        total_inert = len(blocked) + len(open_)
+        blocked, faithful, open_ = compute_inert_reasons()
+        total_inert = len(blocked) + len(faithful) + len(open_)
         if total_inert:
             print(f"\n--- why inert ---", file=sys.stderr)
             print(f"blocked on a missing subsystem: {len(blocked)} "
                   f"({len(blocked)/total_inert*100:.0f}%)", file=sys.stderr)
+            print(f"faithful: the DC function is a no-op too: {len(faithful)} "
+                  f"({len(faithful)/total_inert*100:.0f}%)", file=sys.stderr)
             print(f"no such sentence (look here first): {len(open_)} "
                   f"({len(open_)/total_inert*100:.0f}%)", file=sys.stderr)
             print(" ".join(str(i) for i in open_), file=sys.stderr)

@@ -124,7 +124,21 @@ int map_hud_create(const char *name, int bank, int tag)
     /* `if (strlen(name) < 4) pool[count] = 0;` -- the DC registers the slot
      * without an object. Transcribed rather than tidied away: a script that
      * passes a stub name still consumes an index, and the returned index is
-     * what every following API[297] uses. */
+     * what every following API[297] uses.
+     *
+     * ANSWERED 2026-08-20, and the guard is not defensive padding -- shipped
+     * data really does this. S27_HQ_3.ASB registers four map slots and its
+     * first two pass `ADDR_B 0x30`, which is data-section offset 48, which
+     * holds the four bytes `64 00 00 00` -- the one-character string "d",
+     * sitting between 'HQ_4_MAP' and the region labels 'F1'/'F2'/'F3'/'F4'.
+     * The archive ships map meshes for floors 3 and 4 only, so the level
+     * registers F1 and F2 as deliberately assetless slots to keep the index
+     * space lined up with the labels.
+     *
+     * That closes an open question from the previous pass, which suspected
+     * this port was mis-resolving a computed string argument. It is not: the
+     * bytes are literal, ADDR_B points straight at them, and both the DC and
+     * this port read the same "d". */
     if (strlen(name) < 4) return idx;
 
     ensure_markers();

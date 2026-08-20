@@ -8,6 +8,7 @@
 #include "agd_loader.h"
 #include "ui_text.h"
 #include "map_hud.h"
+#include "hud_radar.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -1108,6 +1109,7 @@ void asb_manager_clear(asb_manager_t *m)
     asb_triggers_reset();         /* FUN_8c114b08 -- API[423]/[425]'s 100 slots */
     ui_text_reset_subtitle_origin(); /* API[254]/[255]'s subtitle box origin */
     map_hud_reset();              /* radar/map instance pool -- API[292]/[293]/[297] */
+    hud_radar_blips_reset();      /* FUN_8c0b1424 -- API[413]/[414]/[415]/[417]/[422] */
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */
     asb_vehicle_types_reset();

@@ -25549,3 +25549,75 @@ SIGUSR1/P-Pfads greift auf einen Puffer, der sie nicht mehr enthaelt.
 
 **33,3 % → 33,4 %** (206 → 207 von 619): `API[305]`. Der Renderer ist keine API und bewegt den
 Balken nicht — was die Grenze des Balkens gut zeigt.
+
+---
+
+## (290) Zwei Fehler, die sich gegenseitig versteckt haben — der Screenshot-Pfad und die fehlende Ortho
+
+(289) hat den Kartenrenderer als „nicht visuell bestaetigt" abgelegt und die Ursache beim Werkzeug
+vermutet. Das war **halb richtig**, und die andere Haelfte war der eigene Code.
+
+### Fehler 1: der Screenshot las den falschen Puffer
+
+`kmySaveScreenshot()` wurde aus `game_main.c` heraus waehrend der Eingabebehandlung gerufen, also am
+**Anfang** eines Bildes — nach dem `SDL_GL_SwapWindow` des vorigen. `glReadPixels` liest per Vorgabe
+`GL_BACK`, und dessen Inhalt ist nach einem Swap undefiniert. Herausgekommen ist ein
+teilweise gefuelltes altes Bild ganz ohne Overlay-Inhalt.
+
+Behoben in `sdk/impl/kamui2.c`, ohne `game_main.c` anzufassen: der Aufruf **merkt sich nur den Pfad**
+und setzt eine Flagge; die Aufnahme passiert in `kmyRender()` nach den Overlay-Hooks und unmittelbar
+vor dem Swap — der einzige Zeitpunkt im Bild, an dem der Puffer alles enthaelt. Kosten: das Bild ist
+das auf den Tastendruck folgende statt das davor, was ohnehin naeher an der Erwartung liegt.
+
+### Fehler 2: `map_hud_draw()` hatte keine eigene Projektion
+
+Ein Overlay-Hook erbt die Matrizen, die `render_contexts()` hinterlassen hat — eine
+3D-Projektion. Korrekte Pixelkoordinaten landen damit nirgends. `kamui2.c`s eigener Debug-Text-Zeichner
+setzt deshalb seine Ortho mit Push/Pop selbst; `map_hud_draw()` tat es nicht.
+
+### Warum es zwei sein mussten, um es zu merken
+
+Nach Fehler 1 allein: schwarz. Nach Fehler 2 allein: schwarz. Getrennt hat sie das
+**Magenta-Kontrollquadrat** bei (0,0)-(120,120):
+
+| Zustand | Kontrollquadrat | Panel |
+|---|---|---|
+| beide Fehler | schwarz | schwarz |
+| nur Aufnahme repariert | **schwarz** | schwarz |
+| beide repariert | **(255,0,255)** | (4,11,18) |
+
+Dass das Quadrat nach der Aufnahme-Reparatur *immer noch* fehlte, hat den Verdacht von „das Werkzeug
+sieht nichts" auf „dieser Zeichencode zeichnet nichts" umgelenkt. Ohne Kontrollflaeche haette die
+erste Reparatur ohne sichtbare Wirkung ausgesehen und waere womoeglich wieder zurueckgenommen worden.
+
+> **Wenn eine Reparatur nichts aendert, ist die Diagnose nicht widerlegt — sie ist unvollstaendig.**
+> Zwei Fehler in Reihe sehen aus wie kein Fehler an der vermuteten Stelle.
+
+### Und eine Retraktion in derselben Sitzung
+
+(289) schrieb: „Jedes Overlay dieses Ports hat denselben blinden Fleck — das Radar eingeschlossen."
+Der Aufnahmefehler war real und hat tatsaechlich jedes Overlay verborgen. Die Behauptung, das Radar
+zeichne ebenfalls ohne Ortho, war jedoch **falsch**: `hud_radar.c` setzt seine Ortho sehr wohl, nur
+weiter unten in der Zeichenfunktion als die ersten vierzig Zeilen, die ich gelesen hatte. Ich hatte
+bereits eine zweite Ortho eingebaut — das haette den Matrizenstapel leck geschlagen — und habe sie
+wieder entfernt.
+
+> **Die ersten vierzig Zeilen einer Funktion zu lesen ist nicht, die Funktion zu lesen.**
+
+### Nachgemessen
+
+`HH_MAP_SHOW=1 HH_MAP_REVEAL=1`, SIGUSR1-Aufnahme:
+
+| Level | Panel | Geometrie im Panel | Spielermarke |
+|-------|-------|--------------------|--------------|
+| `S31_FA` (Aussenbezirk) | 19881/19881 gefuellt | 9 % | — |
+| `S27_HQ_3` (Etagenplan) | gefuellt | **59 %** | 6 Proben weiss |
+
+`HH_MAP_REVEAL` ist keine Abkuerzung, sondern die zweite Kontrollflaeche: eine unerkundete Karte ist
+**korrekt** leer, und ohne den Schalter sehen „die Enthuellungssperre funktioniert" und „das Mesh
+zeichnet nicht" identisch aus.
+
+Dass die Spielermarke im Etagenplan landet, bestaetigt nebenbei unabhaengig, was (289) gemessen
+hatte: Kartenmesh und Weltkoordinaten teilen wirklich einen Raum.
+
+Balken 3 bleibt bei **33,4 %** — hier wurde keine API verdrahtet, sondern das Messgeraet repariert.

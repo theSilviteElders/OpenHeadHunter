@@ -372,6 +372,12 @@ static void (*g_post_render_hook)(void) = NULL;
  * module needs somewhere to draw from without editing that file. */
 static void (*g_overlay_hook)(void) = NULL;
 
+/* Deferred-screenshot state -- see kmySaveScreenshot() at the bottom of this
+ * file for why the capture cannot happen where the caller asks for it. */
+static char g_shot_path[512];
+static int  g_shot_pending = 0;
+static void kmy_capture_now(const char *path);
+
 // Depth fog state (matches PVR hardware fog; applied to all 3D contexts)
 static int   g_fog_enabled  = 0;
 static float g_fog_density  = 0.005f;
@@ -1034,6 +1040,11 @@ int kmRender(int flip)
     if (g_overlay_hook)     g_overlay_hook();
     for (int i = 0; i < g_extra_overlay_count; i++) g_extra_overlay_hooks[i]();
 
+    /* The one point in the frame where the back buffer holds everything --
+     * world, then overlays, and the swap has not happened yet. See
+     * kmySaveScreenshot(). */
+    if (g_shot_pending) { g_shot_pending = 0; kmy_capture_now(g_shot_path); }
+
     /* ── Frame-rate limiter ──────────────────────────────────────────────
      * Paced against an absolute deadline rather than "sleep 1/fps after each
      * frame", so the render time of the frame just drawn is subtracted
@@ -1340,7 +1351,26 @@ void kmiSetupRender(int mode) { (void)mode; }
 
 int  kmuCalculateKamuiWorkareaSize(int mode) { (void)mode; return 0x100000; }
 
-void kmySaveScreenshot(const char *path)
+/* Screenshots are DEFERRED, and that is the whole point of this indirection.
+ *
+ * The callers (game_main.c's P key and its SIGUSR1 handler) run during input
+ * handling, i.e. at the top of a frame -- after the previous frame's
+ * SDL_GL_SwapWindow. glReadPixels defaults to GL_BACK, and after a swap the
+ * back buffer's contents are undefined; under SDL's `offscreen` driver what
+ * came out was a partial, stale frame with NO overlay content at all.
+ *
+ * That silently invalidated every headless check of anything drawn by an
+ * overlay hook -- the radar, the map, font2d text, subtitles, message boxes.
+ * The symptom was found the honest way: a fully opaque magenta test quad at
+ * (0,0)-(120,120) inside an overlay hook did not appear either, while world
+ * geometry partially did, which separates "the capture is wrong" from "that
+ * code draws nothing".
+ *
+ * So the request is recorded here and serviced inside kmyRender(), after the
+ * overlay hooks and immediately before the swap. Cost: the image is the frame
+ * that follows the keypress rather than the one before it -- which is also
+ * what a user pressing P expects. */
+static void kmy_capture_now(const char *path)
 {
     int w = display_w, h = display_h;
     size_t n = (size_t)w * (size_t)h * 3;
@@ -1360,4 +1390,11 @@ void kmySaveScreenshot(const char *path)
         fprintf(stderr, "[screenshot] Saved: %s\n", path);
     }
     free(buf);
+}
+
+void kmySaveScreenshot(const char *path)
+{
+    if (!path) return;
+    snprintf(g_shot_path, sizeof(g_shot_path), "%s", path);
+    g_shot_pending = 1;
 }

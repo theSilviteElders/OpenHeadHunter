@@ -25687,3 +25687,40 @@ verweist auf die Schrifttextur unter einem Pfad, den das Archiv nicht fuehrt —
 `HEADHUNTER\TEXTURE\FONTS\`. Betrifft `aob_loader.c`s Texturaufloesung, nicht die Textschicht.
 
 Balken 3 unveraendert bei **33,4 %** — dieser Durchgang hat geprueft, nicht verdrahtet.
+
+---
+
+## (292) Textschicht, zweiter Anlauf: vier weitere Ursachen gefallen — und die Antwort liegt nicht im Text
+
+Fortsetzung von (291), das den Defekt auf `font2d_draw`s Quad-Ausgabe eingegrenzt hatte. Diese
+Eingrenzung war zu eng.
+
+Vier weitere Kandidaten einzeln gemessen und ausgeschlossen:
+
+| geprueft | Befund |
+|---|---|
+| GL-Zustand am Zeichenpunkt | `cull=0`, Scissor aus (Kasten 0,0,1280,720), Alphatest aus, Blend an (`SRC_ALPHA`/`ONE_MINUS_SRC_ALPHA`), Stencil aus, Farbmaske 1111 |
+| Quads | `'H'` bei (376,6 / 648,0)–(394,6 / 672,0), UV (0,000/0,234)–(0,059/0,312) auf 256×256 — auf dem Schirm, im Bereich |
+| Hook-Reihenfolge | `ui_text_overlay` **ist** `kmyRender`s einzelner `g_overlay_hook`, zwei Zeilen vor der Aufnahme |
+| Untertitel wird vorher geloescht? | jedes Bild neu gesetzt statt einmal — unveraendert nichts |
+
+Und der entscheidende Versuch: ein **untexturiertes deckendes Magentaquadrat**, jedes Bild aus
+`font2d_draw` heraus an den Textkoordinaten gezeichnet, erscheint **ebenfalls nicht**.
+
+Damit sind Textur, UVs und Wicklung allesamt irrelevant. Nichts, was dieser Hook zeichnet, kommt im
+Puffer an — waehrend `map_hud_draw` im selben Bild ankommt.
+
+Der einzige verbleibende Unterschied ist der **Registrierungsweg**: `ui_text` haengt an
+`kmySetOverlayHook` (dem einzelnen `g_overlay_hook`), `map_hud` und `hud_radar` an
+`kmyAddOverlayHook` (der Zusatzliste). Zwei benachbarte Zeilen in `kmyRender`, die sich
+nachweislich unterschiedlich verhalten.
+
+> **Eine Eingrenzung kann zu eng sein.** (291) hatte „bleibt die Quad-Ausgabe in `font2d_draw`"
+> geschrieben — plausibel, weil dort die letzte ungeprüfte Stufe lag. Das Magentaquadrat hat
+> gezeigt, dass die ganze Stufe unschuldig ist. Wer eingrenzt, sollte den naechsten Test so waehlen,
+> dass er die *verbleibende* Hypothese widerlegen kann, nicht nur verfeinern.
+
+**Nicht behoben.** Naechster Schritt ist eine Zeile hoeher: vergleichen, was `kmyRender` um
+`g_overlay_hook` herum anders macht als um die `g_extra_overlay_hooks`-Schleife.
+
+Balken 3 unveraendert bei **33,4 %**.

@@ -1,0 +1,164 @@
+#ifndef HH_PROJECTILE_H
+#define HH_PROJECTILE_H
+
+/* The 30-slot projectile pool -- the DC's general projectile physics
+ * simulator, and this port's first object-vs-object collision.
+ *
+ * GROUND TRUTH
+ * ------------
+ * The DC keeps a fixed array of 30 records, stride 0x38, based at
+ * 0x8c2ce9b4.  Every function that touches it was read for this port:
+ *
+ *   FUN_8c0d7a34  reset every slot (level teardown)
+ *   FUN_8c0d80c8  spawn -- called from FUN_8c1000c8, the confirmed
+ *                 per-shot weapon-fire executor (memory
+ *                 project_weapon_use), among 6 other callers
+ *   FUN_8c0d9380  the per-frame integrator: for each live slot, step the
+ *                 position, sweep the segment against the primary .ACT
+ *                 tree via FUN_8c0470da (the "next hit" query, mask 3),
+ *                 resolve or ricochet, repeat until the step is consumed
+ *   FUN_8c0d8410  hit resolution: player damage (FUN_8c10e8b6), enemy
+ *                 notify, foley, decal
+ *   FUN_8c0d8d98  the special-surface branch, taken when the hit leaf's
+ *                 surface_mask has bit 0x1000 set -- a 4-way material
+ *                 switch, each branch calling FUN_8c06ffbc (API[206]'s
+ *                 confirmed blast-damage bitmask dispatcher) with a
+ *                 different mask
+ *   FUN_8c0d97b6  per-frame per-type dispatch (motion type at
+ *                 descriptor+4, values 1..4)
+ *   FUN_8c0d7c1a  "is a live projectile near the PLAYER" proximity scan
+ *   FUN_8c0d7abc  the same scan for every ENEMY (stride 0x4d3c)
+ *   FUN_8c0d82ee  per-weapon-type effect-resource lookup
+ *
+ * Record layout, confirmed by cross-reading all nine (each function
+ * reaches the same field through a different base):
+ *
+ *   +0x00  float[3]  current position
+ *   +0x0c  float[3]  previous position (the swept segment is prev->cur)
+ *   +0x18  float[3]  velocity
+ *   +0x24  int       "armed" -- read by BOTH proximity scans; a grenade
+ *                    that has not armed yet raises no danger reaction
+ *   +0x28  (pair)    copied from descriptor+0x18 at spawn
+ *   +0x2c  ptr       descriptor: +1 trail flag, +2/+3 state, +4 motion
+ *                    type, +0x14 speed, +0x18 the pair above
+ *   +0x30  ptr       owning entity (cleared on reset, sub-objects walked)
+ *   +0x34  u8        active
+ *   +0x35  u8        trail id + 1 (0 = none)
+ *   +0x36  u8        noise-alert already raised
+ *   +0x37  u8        stopped
+ *
+ * WHAT THIS PORT DOES DIFFERENTLY, and why
+ * ----------------------------------------
+ * 1. Velocity is in units per SECOND here, integrated against a real dt.
+ *    The DC stores units per FRAME: spawn divides the descriptor's speed
+ *    by (fps >> 1), where fps is 60 or 50 read from DAT_8c149f5c, i.e.
+ *    the pool is tied to the display rate.  Reproducing that would make
+ *    projectile speed depend on this port's uncapped frame rate.
+ * 2. The exact spawn arithmetic was NOT transcribed.  FUN_8c0d80c8's
+ *    decompile is dominated by SH-4 paired-single FPU artefacts
+ *    (CONCAT44/in_FPSCR_SZ noise -- the failure mode memory
+ *    project_sh4_rom_ground_truth describes), so the two RNG calls and
+ *    the direction rotation are reproduced in SHAPE (two independent
+ *    random spread angles, r*2-1 about the aim direction) but not in
+ *    constants.  The spread angle is this port's number, not a finding.
+ * 3. Object hits are found HERE.  On the DC they come out of the query
+ *    dispatcher itself: FUN_8c0470da arbitrates between geometry sources
+ *    by distance and writes the struck object into the hit record's
+ *    +0x20 field.  This port's act_query_segment has no object field and
+ *    no query mask (see act_loader.h's own divergence list), so the
+ *    swept segment is tested against every live object's bounding sphere
+ *    separately and the nearer of the two hits wins.  Same result, one
+ *    layer lower.
+ * 4. Script notification is not wired.  FUN_8c0d8410 notifies the struck
+ *    enemy and FUN_8c0d8d98 raises a blast; both need the level's script
+ *    manager, which is a static in game_main.c -- a file this pass does
+ *    not modify.  projectile_set_hit_callback() is the handover point,
+ *    the same shape asb_level.h uses for its own unwired half.
+ */
+
+#include <stdint.h>
+
+/* 0x1e on the DC, the loop bound in all four functions that walk the pool. */
+#define PROJ_MAX 30
+
+/* Motion type, from the descriptor's +4 byte.  FUN_8c0d97b6 dispatches
+ * 1..4; only type 2 gets its own per-step routine (FUN_8c0d9044, which
+ * steers toward the record's +0x30 entity -- a guided/homing step).  The
+ * other three share the straight-line path. */
+typedef enum {
+    PROJ_MOTION_STRAIGHT = 1,
+    PROJ_MOTION_GUIDED   = 2,  /* FUN_8c0d9044; not reproduced, see .c */
+    PROJ_MOTION_TYPE3    = 3,
+    PROJ_MOTION_TYPE4    = 4
+} ProjMotion;
+
+typedef struct {
+    float pos[3];
+    float prev[3];
+    float vel[3];       /* units/second -- see divergence 1 above */
+    float gravity;      /* units/s^2, 0 for a flat-flying bullet */
+    float radius;       /* projectile's own radius for the sphere test */
+    float damage;
+    float life;         /* seconds remaining; <= 0 retires the slot */
+    int   armed;        /* +0x24 */
+    int   motion;       /* descriptor+4 */
+    int   owner_slot;   /* object index that fired it; never hit by it */
+    uint8_t active;     /* +0x34 */
+    uint8_t stopped;    /* +0x37 */
+    uint8_t noise_done; /* +0x36 */
+    uint8_t bounces;    /* ricochets so far, capped (see PROJ_MAX_BOUNCES) */
+} Projectile;
+
+/* What a projectile ran into.  PROJ_HIT_NONE means it retired on its
+ * lifetime instead. */
+typedef enum {
+    PROJ_HIT_NONE = 0,
+    PROJ_HIT_WORLD,        /* .ACT geometry, ordinary surface */
+    PROJ_HIT_WORLD_SPECIAL,/* .ACT geometry, surface_mask & 0x1000 */
+    PROJ_HIT_OBJECT        /* an object's bounding sphere */
+} ProjHitKind;
+
+typedef struct {
+    ProjHitKind kind;
+    float point[3];
+    float normal[3];
+    int   object_slot;     /* PROJ_HIT_OBJECT only, else -1 */
+    unsigned material;     /* world hits only */
+    unsigned surface_mask; /* world hits only */
+} ProjHit;
+
+/* Installed by whoever owns the level's script manager; see divergence 4.
+ * `slot` indexes the pool, `p` is the record as it stood at impact. */
+typedef void (*ProjHitFn)(int slot, const Projectile *p, const ProjHit *hit);
+void projectile_set_hit_callback(ProjHitFn fn);
+
+/* FUN_8c0d7a34 -- clears all 30 slots. Called on level teardown. */
+void projectile_reset_all(void);
+
+/* FUN_8c0d80c8.  `dir` need not be normalised. `spread_rad` is the
+ * half-angle of the random cone (0 = perfectly accurate).  Returns the
+ * slot index, or -1 when all 30 are busy -- the DC's own behaviour:
+ * FUN_8c0d80c8's search loop simply falls through and spawns nothing. */
+int projectile_spawn(const float origin[3], const float dir[3],
+                     int motion, float speed, float damage,
+                     float gravity, float life, int armed, float spread_rad,
+                     int owner_slot);
+
+/* FUN_8c0d9380 -- one integration step for every live slot. */
+void projectile_update_all(float dt);
+
+/* Same, self-timed against CLOCK_MONOTONIC.  Exists because the only
+ * per-frame hook this pass can wire into (asb_manager_execute_all) is
+ * handed no dt; the first call after a reset steps by 1/60. */
+void projectile_tick(void);
+
+int               projectile_active_count(void);
+const Projectile *projectile_get(int slot);
+
+/* FUN_8c0d7c1a / FUN_8c0d7abc -- is a live, armed projectile within
+ * `radius` of `pos`, measured against the swept segment rather than the
+ * current point (both DC functions use the closest point on prev->cur).
+ * Returns the number found, capped at `max_hits` (the DC caps at 3). */
+int projectile_danger_near(const float pos[3], float radius, int max_hits);
+
+#endif /* HH_PROJECTILE_H */

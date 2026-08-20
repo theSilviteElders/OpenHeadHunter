@@ -24467,3 +24467,139 @@ bereits geklaert.
 > Schritt; einer scheiterte an einer Zahl, die niemand gemessen hatte, der andere daran, dass die
 > plausible Abkuerzung eine Erfindung gewesen waere. Aufgeschrieben kosten sie beim naechsten Mal
 > nichts mehr.
+
+## (276) Drei Auftraege: FIDB-Volllauf verdrahtet, ein dritter Balken, und der Projektilpool
+
+Drei Dinge in einem Durchgang, in dieser Reihenfolge: den Dekompilierlauf mit den fertigen Function-ID-
+Datenbanken wiederholen, einen dritten Fortschrittsbalken definieren, und Phase 5s letzte offene
+Zeile — „Object ↔ object (grenades, bullets, pickups)" — angehen.
+
+### 1. Der FIDB-Lauf: die dokumentierte Reihenfolge warf das Ergebnis selbst wieder weg
+
+`Headhunter/CLAUDE.md` schrieb vor: erst `decompile_headhunter.sh` (haengt die FIDBs an), danach
+`force_asb_functions.sh` (stellt die 619/619-ASB-Abdeckung wieder her). Beim Nachlesen des zweiten
+Skripts stellte sich heraus, dass es **kein Nachbessern der Ausgabe ist, sondern ein vollstaendiger
+Neuimport mit `rm -rf`** — und es hing die FIDBs nicht an. Die vorgeschriebene Reihenfolge benannte
+also erst ~800 SDK-Funktionen und machte das im zweiten Schritt still wieder rueckgaengig.
+
+`force_asb_functions.sh` haengt die Datenbanken jetzt selbst an (gleiches `-preScript
+AttachFidDbs.java`, gleiche array-sichere Pfadbehandlung — der Repo-Pfad enthaelt ein Leerzeichen)
+und kennt `--no-fidb`. **Fuer cd1 ersetzt es damit `decompile_headhunter.sh`**; ein Lauf liefert
+beides.
+
+Gemessen an `dump_v2/cd1/1ST_READ.BIN`, ein Lauf gegen den vorherigen Korpus:
+
+| | Funktionen exportiert | davon benannt | davon SDK-Symbole |
+|---|---|---|---|
+| vorher | 4414 | 433 | — |
+| nachher | 4361 | **834** | 717 |
+
+`ForceAsbApiFunctions` meldete im selben Lauf `created=544 already=75 failed=0`, also die vollen
+619/619; nachgezaehlt: alle 619 Adressen der `API_TABLE` liegen als `.c`-Datei vor. Die
+Gesamtzahl faellt um 53, weil die FIDBs Funktionsgrenzen zusammenfassen, die die Autoanalyse
+vorher getrennt hatte.
+
+### 2. Balken 3 misst, ob das Verhalten LAEUFT
+
+Balken 1 (ASB-Benennung) steht auf 100 %, Balken 2 (Asset-Abdeckung) auf 99,5 %. Beide sind
+gesaettigt, waehrend das Spiel groesstenteils nicht passiert — weil beide **Wissen und Einlesen**
+messen: „wir wissen, was dieser Eintrag ist" und „wir koennen diese Datei lesen". Keiner sagt „das
+Verhalten laeuft".
+
+Balken 3 sagt es: von denselben 619 Eintraegen zaehlt er die, deren Rumpf mindestens eine Anweisung
+enthaelt, die nicht `asb_pop_*(s);`, `asb_push_*(s, <Literal>);` oder `(void)s;` ist. Ergebnis:
+**27,8 % (172/619)**. Die 447 uebrigen sind korrekt benannt und stapelrichtig — und wirkungslos.
+
+Beim Bauen des Klassifikators fiel eine Falle auf, die den Balken fast verdoppelt haette: die erste
+Fassung listete die Pop-Helfer einzeln auf (`pop_int`/`pop_float`/`pop_str`) und uebersah
+`asb_pop_ref`. 275 Handler, die nichts weiter tun als eine Referenz zu poppen, landeten dadurch auf
+der wirksamen Seite — 68,0 % statt 27,8 %. Der Regex matcht jetzt `asb_pop_\w+` generisch, damit
+jeder kuenftige Helfer automatisch mitzaehlt.
+
+> **Ein Balken, der aufhoert zu unterscheiden, misst nichts mehr.** Zwei gesaettigte Balken sind
+> kein Grund, einen dritten mit derselben Definition zu bauen — sondern der Anlass, die Definition
+> zu wechseln.
+
+### 3. Der 30-Platz-Projektilpool: `src/projectile.c`
+
+Phase 5 war weiter als die eigene Zusammenfassung behauptete — Bodenkontakt, Schwerkraft,
+Stufen/Haenge und Wandkollision stehen laengst. Offen war nur Objekt-gegen-Objekt, und die
+Vorarbeit dafuer lag schon in den Notizen: der DC fuehrt ein festes 30-Platz-Array, Stride 0x38,
+Basis `0x8c2ce9b4`. Alle neun Funktionen, die es anfassen, wurden fuer diesen Port gelesen:
+
+| Funktion | Rolle |
+|---|---|
+| `FUN_8c0d7a34` | alle Plaetze zuruecksetzen |
+| `FUN_8c0d80c8` | Spawn — gerufen aus `FUN_8c1000c8`, dem bestaetigten Schuss-Ausfuehrer |
+| `FUN_8c0d9380` | **der Per-Frame-Integrator**: gefegtes Segment gegen den `.ACT`-Baum (`FUN_8c0470da`, Maske 3), Treffer aufloesen oder abprallen, bis der Schritt aufgebraucht ist |
+| `FUN_8c0d8410` | Trefferaufloesung: Spielerschaden (`FUN_8c10e8b6`), Gegner-Benachrichtigung, Foley, Decal |
+| `FUN_8c0d8d98` | Sonderflaechen-Zweig (`surface_mask & 0x1000`): 4-Wege-Materialschalter, je ein `FUN_8c06ffbc`-Aufruf — `API[206]`s Explosionsverteiler |
+| `FUN_8c0d97b6` | Per-Frame-Verteilung nach Bewegungstyp (Deskriptor+4, Werte 1..4) |
+| `FUN_8c0d7c1a` / `FUN_8c0d7abc` | „ist ein scharfes Projektil nah" — fuer den Spieler bzw. jeden Gegner |
+| `FUN_8c0d82ee` | Effektressource je Waffentyp |
+
+Das Satzlayout ergab sich aus dem Kreuzlesen aller neun, weil jede das gleiche Feld ueber eine
+andere Basis erreicht: `+0x00` Position, `+0x0c` Vorposition (das gefegte Segment ist
+Vor→Jetzt), `+0x18` Geschwindigkeit, `+0x24` „scharf" (beide Naehescans lesen es), `+0x2c`
+Deskriptor, `+0x30` Besitzer, `+0x34` aktiv, `+0x35` Spurkennung+1, `+0x36` Laermalarm erledigt,
+`+0x37` gestoppt.
+
+**Vier bewusste Abweichungen**, alle im Kopf von `src/projectile.h` benannt: Geschwindigkeit in
+Einheiten pro **Sekunde** statt pro Bild (der DC teilt beim Spawn durch `fps >> 1` und haengt damit
+an der Bildrate); die Spawn-Arithmetik nur der **Gestalt** nach uebernommen, nicht in Konstanten
+(dieselbe Paired-Single-FPU-Unlesbarkeit, die schon anderswo Anlass zum Opcode-Lesen war);
+Objekttreffer werden **hier** gefunden statt im Abfrageverteiler, weil `act_query_segment` weder
+ein Objektfeld noch eine Abfragemaske fuehrt; und die Skriptbenachrichtigung ist ueber
+`projectile_set_hit_callback()` herausgefuehrt, weil der Skriptverwalter ein `static` in
+`game_main.c` ist.
+
+Verdrahtet in `asb_manager_execute_all()` (`asb_vm.c`) statt neben `objman_update_all()` — aus
+demselben Grund, den `asb_level.h` fuer seine eigene offene Haelfte nennt, und es ist ohnehin die
+Reihenfolge des DC.
+
+**Drei Fehler, die erst der Lauf gegen echte Geometrie zeigte** — jeder waere beim blossen
+Codelesen durchgegangen:
+
+1. **Die `.ACT`-Normale zeigt nicht dem Geschoss entgegen.** Sie ist die Ebenennormale des Polygons
+   und folgt dessen Wicklung. Der Abpraller spiegelte an einer wegzeigenden Normale und schickte
+   das Geschoss zurueck in die Flaeche: der Testschuss nach unten traf denselben Bodenpunkt zweimal
+   und fiel dann hindurch. Die Normale wird jetzt gegen die Flugrichtung orientiert.
+2. **Ein Versatz von 0,05 Einheiten ist bei Weltkoordinaten in Zehntausendern nichts.** Der
+   naechste Sweep startete auf der eben getroffenen Flaeche und traf sie bei t≈0 erneut. Jetzt 0,5 —
+   weit unter `OBJ_STEP_HEIGHT`.
+3. **`GameObject.bounds` hat genau einen Schreiber, und der speichert einen WELTMITTELPUNKT.** Der
+   `asw_loader` setzt `bounds[0..2]` auf `tmp_pos`/`prop_matr[3,7,11]`, nicht auf einen Versatz zu
+   `obj->pos` — die erste Fassung addierte die Position doppelt. Schlimmer: **jeder andere
+   Erzeugungspfad fuellt `bounds` gar nicht**, der Radius bleibt 0. Der Selbsttest meldete darum in
+   einem Level mit 8 gespawnten DYNO-Objekten „kein geeignetes Objekt". Ein Sweep allein ueber
+   `bounds` waere fuer alles ausser ASW-Szenenprops still tot gewesen. `object_sphere()` liest
+   `bounds` jetzt als Weltmittelpunkt, faellt sonst auf `obj->pos` + AOB-Modellradius zurueck und
+   zuletzt auf einen figurgrossen Standardwert.
+
+Belegt, nicht nur gebaut: `HH_PROJ_TEST=1` feuert eine Salve, sobald ein Level seinen
+Kollisionsbaum hat (nichts ruft `projectile_spawn()` sonst — der DC-Aufrufer ist der
+Schuss-Ausfuehrer, den dieser Port nicht hat). In ANGELA_F1, headless:
+
+```
+[projectile] self-test: floor at y=727.4, firing from (25488.1, 827.4, 57376.3)
+[projectile] slot 0 hit object 311 'AngelasPlace\ANGIN_SHIELD_ACN' for 15
+[projectile] slot 1 hit the player for 7 (93 left)
+[projectile] slot 4 hit world at (25488.1, 727.4, 57376.3) material 0 mask 0x0300 bounce 0
+[projectile] slot 2 hit object 312 'AngelasPlace\ANGELA_BOOK' for 50
+[projectile] slot 3 hit world at (25498.3, 829.1, 56284.6) material 0 mask 0x0f80 bounce 0
+```
+
+Der Schuss nach unten trifft den Boden auf **genau** der Hoehe, die die Sonde vorher gemessen hat
+(727,4). Die Granate prallt fuenfmal ab und kommt auf 637,0 zur Ruhe, 0,5 ueber dem Boden bei
+636,5. Der gezielte Schuss trifft das Objekt, auf das er gezielt hat. Der Spielerschaden geht
+durch `player_hp_damage()`. Alle drei Trefferpfade — Welt, Objekt, Spieler — laufen gegen echte
+Leveldaten.
+
+Offen und benannt: der gefuehrte Bewegungstyp 2 (`FUN_8c0d9044` steuert auf die Zielentitaet zu —
+nichts uebergibt hier eine), die Skriptbenachrichtigung, und ein Feuerknopf. Der Pool ist da; was
+ihn fuellt, ist der naechste Schritt.
+
+> **Ein Ruhekontakt ist kein Abpraller.** Die Granate zitterte ewig auf dem Boden, weil die
+> Schwerkraft zwischen zwei Bildern mehr Tempo nachlegte, als die Daempfung wegnahm. Die
+> Stoppbedingung darf nicht am Gesamttempo haengen, sondern an der Normalkomponente — und die
+> Schwelle muss die Schwerkraft eines Bildes kennen.

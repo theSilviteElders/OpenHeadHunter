@@ -43,6 +43,7 @@ SRC_OBJS = \
     src/act_loader.o \
     src/apt_loader.o \
     src/ppf_loader.o \
+    src/projectile.o \
     src/txt_loader.o \
     src/aad_loader.o \
     src/screen_fade.o \

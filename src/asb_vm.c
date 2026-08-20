@@ -1,4 +1,5 @@
 #include "asb_vm.h"
+#include "projectile.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -993,6 +994,14 @@ void asb_manager_execute_all(asb_manager_t *m)
      * timer service (FUN_8c0cef40) ahead of the script executor. */
     asb_manager_tick_timers(m);
 
+    /* The 30-slot projectile pool (FUN_8c0d9380), stepped once per frame.
+     * It lives here rather than next to objman_update_all() for the same
+     * reason asb_level.h documents for its own half: the per-frame level
+     * loop is in game_main.c, a file this pass does not modify.  This is
+     * the DC's own ordering anyway -- the projectile update runs in the
+     * game tick alongside the script pass, not inside the object manager. */
+    projectile_tick();
+
     for (int i = 0; i < m->count; i++)
         asb_script_execute(m->scripts[i]);
 }
@@ -1039,6 +1048,7 @@ void asb_manager_clear(asb_manager_t *m)
      * stops it first for that reason. */
     asb_enemy_profiles_reset();
     asb_subtitle_tracks_reset();
+    projectile_reset_all();   /* FUN_8c0d7a34 */
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */
     asb_vehicle_types_reset();

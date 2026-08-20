@@ -1,5 +1,7 @@
 #include "asb_vm.h"
 #include "projectile.h"
+#include "asb_level.h"
+#include "rigid_body.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -721,25 +723,55 @@ void asb_script_execute(asb_script_t *s)
             break;
         }
 
-        /* ---- Integer comparisons ---- */
-        case 0x16: { /* INT_GE */
-            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
-            asb_push_int(s, a >= b ? 1 : 0);
-            break;
-        }
-        case 0x17: { /* INT_GT */
-            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
-            asb_push_int(s, a > b ? 1 : 0);
-            break;
-        }
-        case 0x18: { /* INT_LT */
+        /* ---- Comparisons ----
+         *
+         * CORRECTED 2026-08-20 (todo.md (277)): six of these eight were
+         * wrong, and had been since the VM was written.  Ground truth is
+         * the ROM interpreter FUN_8c0dc278, which pops into two slots --
+         * -0x2c is the FIRST pop (the LAST value pushed, `b` here) and
+         * -0x28 the second (`a`) -- and then, for 0x16..0x19:
+         *
+         *   0x16  !(b <= a)  ==  a <  b     0x18   b <  a   ==  a >  b
+         *   0x17  !(b <  a)  ==  a <= b     0x19   b <= a   ==  a >= b
+         *
+         * i.e. LT, LE, GT, GE -- and 0x1a..0x1d resolve to the identical
+         * order.  The old table had the integers as GE, GT, LT, LE and
+         * the floats as LT, GE, GT, LE: the integer group was rotated by
+         * one and the float group had its middle pair swapped, so every
+         * integer comparison in every script evaluated to the wrong
+         * thing and half the float ones did.
+         *
+         * How it surfaced: DSO_GRENADE.ASB builds its collision hull as
+         * two rings of five bounding vertices (declared capacity 10, the
+         * exact product).  The outer `while (h < 2.0)` ring loop ran --
+         * 0x1a was one of the two that happened to be right -- while the
+         * inner `for (i = 0; i < 5; i++)` exited immediately, because
+         * 0x16 asked `i >= 5`.  The definition came out with zero
+         * vertices.  A wrong comparison does not crash; it silently
+         * takes the other branch, which is why this survived every
+         * previous audit of pop order, stack shape and argument types --
+         * all of which were checking something else.
+         *
+         * inspect_asb.py's opcode table carried the same wrong names and
+         * has been corrected with it. */
+        case 0x16: { /* INT_LT */
             int32_t b = asb_pop_int(s), a = asb_pop_int(s);
             asb_push_int(s, a < b ? 1 : 0);
             break;
         }
-        case 0x19: { /* INT_LE */
+        case 0x17: { /* INT_LE */
             int32_t b = asb_pop_int(s), a = asb_pop_int(s);
             asb_push_int(s, a <= b ? 1 : 0);
+            break;
+        }
+        case 0x18: { /* INT_GT */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, a > b ? 1 : 0);
+            break;
+        }
+        case 0x19: { /* INT_GE */
+            int32_t b = asb_pop_int(s), a = asb_pop_int(s);
+            asb_push_int(s, a >= b ? 1 : 0);
             break;
         }
         case 0x1e: { /* INT_EQ */
@@ -754,9 +786,9 @@ void asb_script_execute(asb_script_t *s)
             asb_push_int(s, a < b ? 1 : 0);
             break;
         }
-        case 0x1b: { /* FLT_GE */
+        case 0x1b: { /* FLT_LE */
             float b = asb_pop_float(s), a = asb_pop_float(s);
-            asb_push_int(s, a >= b ? 1 : 0);
+            asb_push_int(s, a <= b ? 1 : 0);
             break;
         }
         case 0x1c: { /* FLT_GT */
@@ -764,9 +796,9 @@ void asb_script_execute(asb_script_t *s)
             asb_push_int(s, a > b ? 1 : 0);
             break;
         }
-        case 0x1d: { /* FLT_LE */
+        case 0x1d: { /* FLT_GE */
             float b = asb_pop_float(s), a = asb_pop_float(s);
-            asb_push_int(s, a <= b ? 1 : 0);
+            asb_push_int(s, a >= b ? 1 : 0);
             break;
         }
 
@@ -1001,6 +1033,8 @@ void asb_manager_execute_all(asb_manager_t *m)
      * the DC's own ordering anyway -- the projectile update runs in the
      * game tick alongside the script pass, not inside the object manager. */
     projectile_tick();
+    /* FUN_8c0cfb88, the simulation-world step, runs in the same tick. */
+    rb_step_all(projectile_last_dt());
 
     for (int i = 0; i < m->count; i++)
         asb_script_execute(m->scripts[i]);
@@ -1049,6 +1083,8 @@ void asb_manager_clear(asb_manager_t *m)
     asb_enemy_profiles_reset();
     asb_subtitle_tracks_reset();
     projectile_reset_all();   /* FUN_8c0d7a34 */
+    rb_reset_all();           /* FUN_8c0cfbe0 */
+    asb_enemy_alerts_reset(); /* API[197]'s side table */
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */
     asb_vehicle_types_reset();

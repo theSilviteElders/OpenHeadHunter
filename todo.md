@@ -24603,3 +24603,115 @@ ihn fuellt, ist der naechste Schritt.
 > Schwerkraft zwischen zwei Bildern mehr Tempo nachlegte, als die Daempfung wegnahm. Die
 > Stoppbedingung darf nicht am Gesamttempo haengen, sondern an der Normalkomponente — und die
 > Schwelle muss die Schwerkraft eines Bildes kennen.
+
+## (277) Starrkoerper-Physik und Gegneralarm — und sechs falsche Vergleichsopcodes
+
+Aus der gemessenen Rangliste in (276): 36,1 % aller `CALL_API`-Stellen im cd1-Korpus (8105 von
+22460) landen an wirkungslosen Eintraegen, und die verteilen sich auf vier Familien. Dieser
+Durchgang nimmt die zwei groessten — die Starrkoerper-Familie und `API[197]`.
+
+Der eigentliche Fund war keiner von beiden.
+
+### Der VM-Fehler: sechs von acht Vergleichsopcodes waren falsch
+
+`DSO_GRENADE.ASB` baut seine Kollisionshuelle aus **zwei Ringen zu fuenf Huellpunkten** — die
+deklarierte Kapazitaet ist 10, genau das Produkt. Beim ersten Lauf kam die Definition mit **null**
+Punkten heraus. Die aeussere Ringschleife (`while (h < 2.0)`, Opcode `0x1a`) lief; die innere
+(`for (i = 0; i < 5; i++)`, Opcode `0x16`) brach sofort ab.
+
+Bodenwahrheit ist der ROM-Interpreter `FUN_8c0dc278`. Er holt zwei Werte: `-0x2c` ist der **erste**
+Pop (der zuletzt geschobene Wert, hier `b`), `-0x28` der zweite (`a`). Fuer `0x16`..`0x19`:
+
+```
+0x16  !(b <= a)  ==  a <  b        0x18   b <  a   ==  a >  b
+0x17  !(b <  a)  ==  a <= b        0x19   b <= a   ==  a >= b
+```
+
+also **LT, LE, GT, GE** — und `0x1a`..`0x1d` loesen sich zur identischen Reihenfolge auf. Der Port
+hatte die Ganzzahlgruppe als GE, GT, LT, LE und die Floatgruppe als LT, GE, GT, LE: die
+Ganzzahlgruppe war um eins rotiert, bei der Floatgruppe war das mittlere Paar vertauscht.
+
+| Opcode | ROM | Port bisher |
+|---|---|---|
+| 0x16 | `a < b` | `a >= b` ✗ |
+| 0x17 | `a <= b` | `a > b` ✗ |
+| 0x18 | `a > b` | `a < b` ✗ |
+| 0x19 | `a >= b` | `a <= b` ✗ |
+| 0x1a | `a < b` | ✓ |
+| 0x1b | `a <= b` | `a >= b` ✗ |
+| 0x1c | `a > b` | ✓ |
+| 0x1d | `a >= b` | `a <= b` ✗ |
+
+**Jeder** ganzzahlige Vergleich in **jedem** Skript hat also das Falsche geliefert, und die Haelfte
+der Float-Vergleiche auch. Korrigiert in `asb_vm.c` und in `tools/inspect_asb.py`s Opcode-Tabelle,
+die dieselben falschen Namen trug.
+
+Die Bestaetigung kam vom Skript selbst: nach dem Fix meldet die Definition **`verts=10`** — exakt
+die Kapazitaet, die dasselbe Skript zehn Instruktionen frueher deklariert hat. Vorher 0.
+
+> **Ein falscher Vergleich stuerzt nicht ab, er nimmt den anderen Zweig.** Deshalb hat das jede
+> frueher Pruefung ueberlebt: Pop-Reihenfolge, Stapelform, Argumenttypen, Provenienz der Handler —
+> alle haben etwas anderes geprueft. Gefunden hat es erst ein Skript, das seine eigene erwartete
+> Zahl mitliefert. **Ein Datensatz, der seine eigene Groesse deklariert, ist ein Selbsttest.**
+
+Gegengeprueft: ANGELA_F1 baut sich Zeile fuer Zeile identisch auf wie vorher, und drei weitere
+Archive (4, 20, 40) laufen ohne Stapelfehler und ohne Absturz.
+
+### Die Starrkoerper-Familie: `src/rigid_body.c`
+
+Eines der wenigen Subsysteme, das sich selbst benennt — die Assertion-Strings des DC stehen im
+rodata: `Simulation.h`, `Too many rigid body definitions`, `Too many bounding vertices added to
+rigid body definition`, `Too many simulation worlds`. Zwei Pools: **6 Definitionen** (Stride 0x50,
+Basis `0x8c270b5c`, Zaehler `DAT_8c151d10`) und **50 Simulationswelten** (Zeigerarray
+`0x8c2961ac`, Zaehler `DAT_8c151d54`). Feldlayout im Kopf von `src/rigid_body.h`.
+
+Die Aufrufreihenfolge steht im Korpus und wurde aus `DSO_GRENADE.ASB` Byte fuer Byte dekodiert:
+`[110]` erzeugen → `[111]/[112]/[115]` drei Vec3-Eigenschaften → `[116]/[117]/[118]` → Schleife aus
+`[113]` Huellpunkten → `[330]` Licht → `[114]` Welt erzeugen und an das Objekt binden → `[122]`
+zuruecksetzen. Spaeter, bei der Detonation: `[206]` zweimal und `[197]`.
+
+**`API[116]/[117]/[118]` gehoeren NICHT dazu** und wurden bewusst nicht implementiert. Sie
+schreiben in eine andere `0x50`-Tabelle, fuer die im ganzen dekompilierten Korpus **kein Leser**
+existiert. Sie stehen nur in der Rangliste daneben, weil sie im selben Skriptblock gerufen werden.
+
+Implementiert ist die **Buchhaltung getreu** (beide Poolgrenzen, Satzlayout, die Kapazitaetspruefung
+aus `FUN_8c0c8ef4`, die `(1,1,1)`/`(0,0,0)`-Vorgaben, die Welt-Objekt-Bindung, auf die
+`FUN_8c0cfc8c` vergleicht, und `API[123]`s Neuberechnung). Die **Dynamik ist es nicht**:
+`FUN_8c0d2a70` ist der Loeser, 431 Zeilen Paired-Single-FPU-Rauschen. Stattdessen laeuft derselbe
+Integrator, den der Projektilpool in (276) gegen echte Geometrie belegt hat. Das steht so im Header,
+und die zwei ungeklaerten Floats an `+0x00`/`+0x04` sowie die Vec3 an `+0x20`/`+0x2c` werden
+**gespeichert, aber nicht verbraucht** — es gibt keine ehrliche Zuordnung zu einem Dynamikparameter.
+
+Ein Fehler dabei gefunden und vermieden: das Testskript hat keine eigene Objektinstanz, sein
+`ADDR_A 0` loest also auf Objekt 0 auf — in einem geladenen Level ein statisches Szenenobjekt
+(`Floor_08`). Der Schritt haette den Fussboden bewegt. `step_world()` ueberspringt jetzt
+`OBJ_FLAG_STATIC`.
+
+### `API[197]`: der breiteste Einzeleintrag im Korpus, 154 Skripte
+
+Der Kopfkommentar war schon erschoepfend belegt (todo.md (227)-(229)), einschliesslich eines
+**Fehlers im Original**: der Verbraucher `FUN_8c058044` vergleicht `enemy[0xd4]`, weist den
+laufenden Besten aber aus `_DAT_8c189ed4` zu, dem Kratzglobal des A* — also kein Argmin. Dieser Port
+reproduziert den Tippfehler nicht und sagt das.
+
+Neu dekodiert wurde nur die Argumentreihenfolge, aus zwei echten Aufrufstellen:
+`mode, x, y, z, radius, ignore_los`. `DSO_GRENADE` uebergibt `mode=0` (alle im Radius, Radius 5000,
+ohne Sichtpruefung), `DECOY` `mode=1` (nur der naechste, Radius 2000, mit Sichtpruefung) — genau
+das, was der Kommentar vorhergesagt hatte.
+
+Drei benannte Abweichungen: die Flagbits (`0x8000000` / `0x20`) landen in `hud_radar`s
+Per-Gegner-Alarmstufe statt im Postfach `enemy+0x114`; die Wahl des naechsten Gegners ist ein echtes
+Argmin ueber Luftlinie statt ueber die A*-Laufdistanz `enemy+0xd4`, die dieser Port nicht fuehrt;
+und `FUN_8c05cd38`s zweite Sichtlinien-Umgehung (`enemy+0xd4 >= 700`) hat aus demselben Grund kein
+Gegenstueck. Der `+80`-Brusthoehenversatz des Sichtstrahls ist der des DC.
+
+Belegt gegen ANGELA_F1: `r=5000, mode=0, ohne Sicht` erreicht 10 Ziele, `r=2000, mode=1, mit Sicht`
+genau eines. Zwei Modi, zwei verschiedene und je richtige Antworten.
+
+Ehrlich zur Verdrahtung: **alle 154 Aufrufer sind DSO-Prop-Skripte, und alle rufen aus einem
+Detonationszweig.** Das Skript zu laden genuegt nicht, es muss erst etwas explodieren — das
+braucht den Trigger-/Gegenstandspfad, den dieser Port noch nicht treibt. Die Verdrahtung
+API→Implementierung ist daher durch Inspektion belegt (Pop-Reihenfolge gegen die dekodierten
+Aufrufstellen), das Verhalten durch den Lauf.
+
+Balken 3: 27,8 % → **29,4 %** (172 → 182).

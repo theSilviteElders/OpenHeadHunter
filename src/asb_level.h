@@ -68,4 +68,22 @@ const AobLight *asb_static_light_at(int i, float out_world[3]);
 
 void asb_static_lights_reset(void);
 
+/* ------------------------------------------------------------------ */
+/* Enemy noise alerts -- API[197]                                       */
+/* ------------------------------------------------------------------ */
+/* `mode == 0` alerts every enemy inside `radius`; anything else alerts
+ * only the nearest.  `ignore_los` nonzero skips the line-of-sight gate.
+ * See src/asb_api.c for the ground truth and the three places this
+ * departs from the DC.
+ *
+ * Here rather than in asb_vm.h for the reason the top of this file
+ * already gives: that file is left untouched. */
+void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_los);
+
+/* Where an alerted enemy was told to look, if it was alerted at all.
+ * The DC keeps this on the enemy record (+0x4bb4); this port keeps a
+ * side table, since GameObject has no such field. */
+int  asb_enemy_alert_pos(int handle, float out[3]);
+void asb_enemy_alerts_reset(void);
+
 #endif /* HH_ASB_LEVEL_H */

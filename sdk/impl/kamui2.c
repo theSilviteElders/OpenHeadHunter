@@ -421,6 +421,9 @@ static void (*g_post_render_hook)(void) = NULL;
  * module needs somewhere to draw from without editing that file. */
 static void (*g_overlay_hook)(void) = NULL;
 
+/* Runs after every kmyAddOverlayHook() -- see kmySetTopOverlayHook(). */
+static void (*g_top_overlay_hook)(void) = NULL;
+
 /* Deferred-screenshot state -- see kmySaveScreenshot() at the bottom of this
  * file for why the capture cannot happen where the caller asks for it. */
 static char g_shot_path[512];
@@ -914,6 +917,11 @@ void kmyAddOverlayHook(void (*hook)(void))
     g_extra_overlay_hooks[g_extra_overlay_count++] = hook;
 }
 
+void kmySetTopOverlayHook(void (*hook)(void))
+{
+    g_top_overlay_hook = hook;
+}
+
 int kmyGetFPS(void)            { return fps_current; }
 int kmyGetDrawCallCount(void)  { return g_stat_draw_calls; }
 int kmyGetTriCount(void)       { return g_stat_tri_count; }
@@ -1088,6 +1096,7 @@ int kmRender(int flip)
     if (g_post_render_hook) g_post_render_hook();
     if (g_overlay_hook)     g_overlay_hook();
     for (int i = 0; i < g_extra_overlay_count; i++) g_extra_overlay_hooks[i]();
+    if (g_top_overlay_hook) g_top_overlay_hook();
 
     /* The one point in the frame where the back buffer holds everything --
      * world, then overlays, and the swap has not happened yet. See

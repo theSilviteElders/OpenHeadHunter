@@ -187,6 +187,21 @@ void kmySetOverlayHook(void (*hook)(void));
  * claimed it first. Registering the same hook twice is a no-op. */
 void kmyAddOverlayHook(void (*hook)(void));
 
+/* The LAST hook of the frame, run after every kmyAddOverlayHook() above and
+ * immediately before the deferred screenshot capture.
+ *
+ * This exists because "draw over everything else" is a real ordering
+ * requirement, not a registration accident. The DC's own frame proves it:
+ * FUN_8c04ddb4 -- the 2D pass -- calls the radar (FUN_8c0b2758), then the
+ * rest of the HUD block, then FUN_8c0e9fe0, and only then FUN_8c0701e0, the
+ * screen fade. A fade-out on the DC covers the HUD.
+ *
+ * On this port the extra-overlay hooks register lazily from whichever ASB API
+ * a script happens to call first, so the fade's position in that list was
+ * accidental -- it landed before the radar or after it depending on the
+ * level. This slot removes the question. */
+void kmySetTopOverlayHook(void (*hook)(void));
+
 // --- Debug / HUD text ---
 // Draws one printf-style line in screen pixels (top-left origin, matches
 // CTX_LIST's ortho convention) using a built-in 5x7 bitmap font. Uppercase

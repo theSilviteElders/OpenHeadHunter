@@ -25881,3 +25881,132 @@ sichtbar in `FONT_BIG` statt in `FONT_ESTILE`.
   auf Endungen die naheliegende Kuerzung.
 
 Balken 3: **33,4 % -> 33,6 %** (207 -> 208 von 619).
+
+---
+
+## (294) Die Blende gehoert nach ganz oben — und der Erzeuger von `0x8C242200` ist der AGD-LOAT-Parser
+
+Zwei Punkte, beide aus der Rangliste am Ende von (293).
+
+### 1. Reihenfolge der Blende: die DC zeichnet sie zuletzt
+
+`FUN_8c0701e0` (die Blende) hat genau **einen** Aufrufer, `FUN_8c04ddb4` — die 2D-Durchreiche des
+Bildes. Deren Reihenfolge ist eindeutig:
+
+```
+if ((DAT_8c14b498 & 0x40) && DAT_8c14a230 == 0) {
+    FUN_8c081af6();
+    FUN_8c0b2758();     <-- das RADAR
+    ... FUN_8c030038 / FUN_8c07e598 / FUN_8c07d2c2 / FUN_8c049420 / FUN_8c0ae260 / FUN_8c0c9930
+}
+FUN_8c0e9fe0();
+FUN_8c0701e0();          <-- die BLENDE, als Letztes
+```
+
+Eine Abblende auf der DC verdeckt also das HUD.
+
+Auf diesem Port lag die Blende in der `g_extra_overlay_hooks`-Liste, und ihre Position dort war ein
+**Zufall der Registrierungsreihenfolge**: jedes HUD-Modul registriert sich verzoegert aus der ASB-API,
+die ein Skript zuerst aufruft — `hud_radar_init` aus dem `API[413]`-Umfeld, `map_hud` aus seinem
+eigenen Erzeugerpfad, `screen_fade`/`player_hp` aus `asb_ensure_ui_text`. Die Blende lag also in
+einem Level ueber dem Radar und im naechsten darunter, ohne dass irgendetwas das entschieden haette.
+
+Neu: `kmySetTopOverlayHook()` — ein eigener Slot, der nach der gesamten Extra-Schleife und direkt
+vor der aufgeschobenen Screenshot-Erfassung laeuft. `screen_fade_init` registriert sich dort.
+
+Nachweis mit **drei** Armen, nicht zwei — nach der Lehre aus (293), dass ein Befund ohne
+Kontrollflaeche nur sich selbst misst. Neue Kontrollflaeche `HH_FADE_TEST=<frame>` startet eine
+Abblende auf deckendes Schwarz, damit die Frage ueberhaupt headless stellbar ist:
+
+| Lauf | nichtschwarze Pixel im Radarkasten (x980..1244, y60..392) |
+|---|---|
+| ohne Blende | 87 648 |
+| Blende an, **alte** Registrierung | **16 231** — das Radar stand ueber der Blende |
+| Blende an, **neuer** Top-Slot | **0** — korrekt verdeckt |
+
+Der mittlere Arm ist der wichtige: er zeigt, dass die Aenderung ein echtes Verhalten geaendert hat,
+und nicht bloss eine Zeile, die schon vorher zufaellig richtig lag.
+
+### 2. `0x8C242200`: der Erzeuger ist der AGD-`LOAT`-Abschnitt
+
+Der Kommentar an `API[269]` hielt seit (2026-08-20) fest: „die Bedingung ist nicht implementierbar,
+weil `coords` eine Laufzeittabelle bei `0x8C242200` mit Schrittweite `0x14` ist, deren **Erzeuger
+nicht gefunden** wurde". Gefunden.
+
+Ein Literal-Scan ueber `0x8c2421f0..0x8c242260` findet 21 Fundstellen in 8 Funktionen — deutlich mehr
+als die drei, die der Kommentar nannte. Die entscheidende ist `FUN_8c0c1864`: sie schreibt als
+einzige den **Zaehler** `_DAT_8c2421fc`, und sie ist ein Dateiparser. Ihr eigener Fehlerstring
+benennt sie: `"\nERROR: Version mismatch of lookat format!"`. Ihr einziger Aufrufer ist
+`FUN_8c0c0d4c` — der AGD-Lader, dessen DOOR/ITEM/DYNO-Haelften dieser Port laengst implementiert.
+
+`0x8C242200` ist also die **LOAT-Tabelle** („look-at"-Punkte) des Levels. Ladezeit-Haelfte:
+
+```
+count = read_u16();                       // -> _DAT_8c2421fc
+for (i = 0; i < count; i++) {
+    radius = read_u16(); state = read_u8(); read_vec3(pos);
+    if (!cond_flag(0x40, resolve(i))) {   // Einmal-Initialisierungssperre
+        cond_flag_set(0x40, resolve(i), 1);
+        cond_flag_set(0x30, resolve(i), state);
+    }
+    radius_sq = (float)radius * (float)radius;
+    FUN_8c07b9e8(i, pos);
+}
+```
+
+Bank `0x40` Bit i heisst „dieser Punkt wurde einmal initialisiert" — deshalb behaelt ein wieder
+betretener Raum den Zustand, in dem er verlassen wurde. Bank `0x30` Bit i ist der lebende
+Freigabe-Schalter. Speicherlayout `0x14`: 3 Floats Position, der **quadrierte** Radius, ein
+Laufzeit-Float, den `FUN_8c082e68` pro Bild treibt.
+
+Zwei Korrekturen an meinem eigenen alten Kommentar:
+
+- „eine save-persistente Koordinatentabelle ist keine Kopie der AGD-Itempositionen" — halb richtig.
+  Kopie ist sie nicht, aber sie kommt aus **derselben AGD-Datei**, einen Abschnitt weiter. Was die
+  VMU-Paarung sichert, sind die Flaggenbaenke, nicht die Koordinaten.
+- „die Indexraeume unterscheiden sich" — bleibt richtig: `idx` indiziert LOAT-Punkte, die Schleife
+  laeuft ueber **alle** Items. Die Lesart „steht hier ueberhaupt etwas" war korrekt.
+
+`FUN_8c025e34` noch einmal Zeile fuer Zeile geprueft, weil die Konsequenz drastisch ist: der Index
+kommt aus `FUN_8c0dc150()`, und das ist ein **Stack-Pop** (`_DAT_8c2cf048 -= 4; return *ptr`), also
+genau ein `asb_pop_int`. Der „nicht gefunden"-Pfad `FUN_8c07ba18(idx, 0)` ist
+`cond_flag_set(0x30, resolve(idx), 0)`. Der Vergleich ist dreimal exakte Float-Gleichheit auf
+`+0x00/+0x04/+0x08`, gegen die Position des **lebenden Objekts** (`FUN_8c09aeb2(obj+8, &tmp)`), nicht
+gegen den Datensatz.
+
+Umgesetzt: `agd_loat_register_all`/`agd_loat_verify_taken` plus Zugriffsfunktionen in
+`src/agd_loader.c`, registriert vor den drei Spawn-Schleifen (auf der DC laeuft `FUN_8c0c1864` aus
+der Tag-Schleife, also vor allen Nachbearbeitungen). `api_269` ist von `asb_pop_int(s);` zur echten
+Implementierung geworden.
+
+Messung, `E2_HQ_3`, `HH_AGD_TEST=1` — und der Selbsttest druckt **Werte**, nicht bestanden/durchgefallen,
+weil genau die interessante Groesse sonst unsichtbar bliebe:
+
+```
+[agd] LOAT: 21 point(s), 21 newly initialised, 21 enabled
+[agd-test] loat 0: pos=(-11462.4 1089.9 -840.4) r2=40000 enabled=1 item_at_this_spot=-
+[agd-test] loat 9: pos=(-9415.8 1148.4 -1016.1) r2=40000 enabled=1 item_at_this_spot=NOTE_EMBLEM
+[agd-test] loat verify_taken(0): enabled 1 -> 0, cleared=1
+[agd-test] ... loat 21 point(s), 1 coincide with a live item
+```
+
+Damit ist die Beobachtung aus `docs/formats.md` — mehrere LOAT-Punkte sitzen auf **byte-identischen**
+Koordinaten bestimmter DYNO/ITEM-Eintraege — zur Laufzeit bestaetigt und als **Mechanismus** erklaert:
+die exakte Float-Gleichheit ist keine Marotte, sie ist die Verknuepfung. `NOTE_EMBLEM` steht exakt auf
+Punkt 9.
+
+Nur 1 von 21 trifft ein Item — das ist erwartbar und kein Fehlschlag: die DC-Schleife laeuft
+ausschliesslich ueber die ITEM-Tabelle, `formats.md` nennt daneben DYNO-Koinzidenzen, die dieser
+Test gar nicht suchen kann.
+
+### Offen
+
+- **Die Zeichenseite fehlt.** `FUN_8c082e68` projiziert die freigegebenen LOAT-Punkte pro Bild auf
+  den Bildschirm. Das ist ein eigener Bildschirmmarker-Renderer, kein Teil dieser API.
+- `verify_taken` mit einem Index, dessen Punkt gar kein Item bewacht, loescht diesen Punkt immer.
+  Das ist **die Regel des ROMs**, nicht ein Fehler der Portierung — aber es heisst, dass Skripte den
+  Index passend waehlen muessen, und das ist nicht geprueft.
+- Der Laufzeit-Float `+0x10` wird hier auf `1.0f` gesetzt und nie wieder angefasst, weil sein
+  einziger Treiber die nicht portierte Zeichenseite ist.
+
+Balken 3: **33,6 % -> 33,8 %** (208 -> 209 von 619).

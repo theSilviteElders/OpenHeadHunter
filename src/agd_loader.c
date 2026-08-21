@@ -1032,6 +1032,152 @@ int agd_item_spawn_all(const AgdFile *file)
     return g_item_count;
 }
 
+/* ------------------------------------------------------------------ */
+/* LOAT -- the "look-at" point runtime table                            */
+/* ------------------------------------------------------------------ */
+/* GROUND-TRUTHED 2026-08-21. This closes the blocker recorded on API[269]:
+ * the producer of the runtime coordinate table at DC 0x8C242200 had not been
+ * found, so `verify_item_table_position` could not be implemented without
+ * inventing its input.
+ *
+ * It is `FUN_8c0c1864`, the AGD container's LOAT section parser -- confirmed
+ * by its own error string, "ERROR: Version mismatch of lookat format!", and
+ * by its single caller being `FUN_8c0c0d4c`, the AGD loader this file already
+ * implements the DOOR/ITEM/DYNO halves of. The load-time half is:
+ *
+ *     count = read_u16();                       // -> _DAT_8c2421fc
+ *     for (i = 0; i < count; i++) {
+ *         radius = read_u16(); state = read_u8(); read_vec3(pos);
+ *         if (!cond_flag(0x40, resolve(i))) {   // one-shot init guard
+ *             cond_flag_set(0x40, resolve(i), 1);
+ *             cond_flag_set(0x30, resolve(i), state);
+ *         }
+ *         radius_sq = (float)radius * (float)radius;
+ *         FUN_8c07b9e8(i, pos);                 // store into the table
+ *     }
+ *
+ * So bank 0x40 bit i is "this point has been initialised once" (survives a
+ * re-load of the same room, which is what makes the state persistent), and
+ * bank 0x30 bit i is the point's live enabled flag. The in-memory record is
+ * 0x14 bytes: 3 floats of world position, the squared radius, and one runtime
+ * float that `FUN_8c082e68` drives per frame -- it walks the same table,
+ * tests bank 0x30 for each point, and writes 1.0f into +0x10 for every point
+ * whose flag is clear, doing 3D work for the rest.
+ *
+ * The file-side parser (parse_loat above) has existed for a while; what was
+ * missing was this runtime half and its consumer. `docs/formats.md` already
+ * observed that several LOAT points sit at exactly the same world position as
+ * specific DYNO/ITEM entries in the same file -- API[269] is what that
+ * observation is FOR: it is an exact-equality position poll that clears a
+ * look-at point once the item standing there is gone. */
+
+typedef struct {
+    float pos[3];       /* DC +0x00 */
+    float radius_sq;    /* DC +0x0c -- the file's u16 radius, squared */
+    float runtime;      /* DC +0x10 -- per-frame, written by FUN_8c082e68 */
+} AgdLoatRecord;
+
+static AgdLoatRecord *g_loat_records = NULL;
+static int            g_loat_count   = 0;
+
+void agd_loat_reset(void)
+{
+    free(g_loat_records);
+    g_loat_records = NULL;
+    g_loat_count   = 0;
+}
+
+int agd_loat_count(void) { return g_loat_count; }
+
+const float *agd_loat_pos(int i)
+{
+    if (i < 0 || i >= g_loat_count) return NULL;
+    return g_loat_records[i].pos;
+}
+
+float agd_loat_radius_sq(int i)
+{
+    if (i < 0 || i >= g_loat_count) return 0.0f;
+    return g_loat_records[i].radius_sq;
+}
+
+int agd_loat_enabled(int i)
+{
+    if (i < 0 || i >= g_loat_count) return 0;
+    return asb_cond_flag_query(0x30, i) ? 1 : 0;
+}
+
+void agd_loat_set_enabled(int i, int on)
+{
+    if (i < 0 || i >= g_loat_count) return;
+    asb_cond_flag_write(0x30, i, on ? 1 : 0);
+}
+
+int agd_loat_register_all(const AgdFile *file)
+{
+    agd_loat_reset();
+    if (!file || file->loat_count <= 0 || !file->loat_points) return 0;
+
+    g_loat_records = calloc((size_t)file->loat_count, sizeof(AgdLoatRecord));
+    if (!g_loat_records) return 0;
+    g_loat_count = file->loat_count;
+
+    int inited = 0, enabled = 0;
+    for (int i = 0; i < g_loat_count; i++) {
+        const AgdLoatPoint *p = &file->loat_points[i];
+        AgdLoatRecord *rec = &g_loat_records[i];
+        rec->pos[0] = p->pos[0];
+        rec->pos[1] = p->pos[1];
+        rec->pos[2] = p->pos[2];
+        /* The DC squares the u16 at load time and keeps only the square --
+         * every consumer compares squared distances, so the root is never
+         * taken. Kept identical rather than "cleaned up" to a radius. */
+        rec->radius_sq = (float)p->radius_or_id * (float)p->radius_or_id;
+        rec->runtime   = 1.0f;
+
+        /* Bank 0x40 is the one-shot init guard: a room re-entered keeps the
+         * enabled state it was left in, instead of resetting to the file's. */
+        if (!asb_cond_flag_query(0x40, i)) {
+            asb_cond_flag_write(0x40, i, 1);
+            asb_cond_flag_write(0x30, i, p->flag ? 1 : 0);
+            inited++;
+        }
+        if (asb_cond_flag_query(0x30, i)) enabled++;
+    }
+
+    fprintf(stderr, "[agd] LOAT: %d point(s), %d newly initialised, %d enabled\n",
+            g_loat_count, inited, enabled);
+    return g_loat_count;
+}
+
+/* FUN_8c025e34 -- API[269]. "Clear look-at point `idx` unless some live item
+ * still stands exactly at its coordinates."
+ *
+ * The DC's comparison is an EXACT float equality against the live object's
+ * position, not a radius test -- which is why the LOAT point and the ITEM it
+ * guards share a byte-identical coordinate in the file. Reproduced exactly;
+ * the radius in the record is for the draw side, not for this.
+ *
+ * Returns 1 if the point was cleared (the item is gone), 0 if it still
+ * stands. */
+int agd_loat_verify_taken(int idx)
+{
+    if (idx < 0 || idx >= g_loat_count) return 0;
+    const float *want = g_loat_records[idx].pos;
+
+    ObjectManager *mgr = objman_get_global();
+    for (int i = 0; i < g_item_count; i++) {
+        AgdItemRecord *rec = &g_item_records[i];
+        if (!item_handle_still_valid(rec)) continue;
+        const GameObject *obj = mgr->slots[rec->handle];
+        if (obj->pos[0] == want[0] && obj->pos[1] == want[1] && obj->pos[2] == want[2])
+            return 0;                    /* still there -- leave the flag alone */
+    }
+
+    asb_cond_flag_write(0x30, idx, 0);
+    return 1;
+}
+
 int agd_door_id_from_object(int handle)
 {
     if (handle < 0) return -1;
@@ -1163,7 +1309,7 @@ void agd_registry_selftest(void)
     if (done) return;
     const char *env = getenv("HH_AGD_TEST");
     if (!env || env[0] != '1') { done = 1; return; }
-    if (g_door_count == 0 && g_item_count == 0) return;   /* wait for a room */
+    if (g_door_count == 0 && g_item_count == 0 && g_loat_count == 0) return;  /* wait for a room */
     done = 1;
 
     int dok = 0, dbad = 0;
@@ -1207,8 +1353,41 @@ void agd_registry_selftest(void)
                 id, before, agd_door_value(id), g_door_records[0].busy);
     }
 
-    fprintf(stderr, "[agd-test] doors %d/%d round-trip, items %d/%d round-trip, motion=%s\n",
-            dok, dok + dbad, iok, iok + ibad, moved ? "yes" : "no");
+    /* LOAT: print the actual coordinates and the actual verdict, not a
+     * pass/fail. The point of this test is to show whether any LOAT point
+     * coincides with a live item at all -- if none does, API[269] would clear
+     * every point it is ever called with, and a bare "ok" would hide that. */
+    int coincide = 0;
+    for (int i = 0; i < g_loat_count; i++) {
+        const float *lp = g_loat_records[i].pos;
+        int match = -1;
+        ObjectManager *mgr = objman_get_global();
+        for (int k = 0; k < g_item_count; k++) {
+            if (!item_handle_still_valid(&g_item_records[k])) continue;
+            const GameObject *o = mgr->slots[g_item_records[k].handle];
+            if (o->pos[0] == lp[0] && o->pos[1] == lp[1] && o->pos[2] == lp[2]) { match = k; break; }
+        }
+        if (match >= 0) coincide++;
+        if (i < 6 || match >= 0)
+            fprintf(stderr, "[agd-test] loat %d: pos=(%.1f %.1f %.1f) r2=%.0f enabled=%d "
+                            "item_at_this_spot=%s\n",
+                    i, lp[0], lp[1], lp[2], g_loat_records[i].radius_sq,
+                    agd_loat_enabled(i),
+                    match >= 0 ? g_item_records[match].name : "-");
+    }
+
+    /* Exercise API[269]'s own path on point 0 and print what it decided. */
+    if (g_loat_count > 0) {
+        int was = agd_loat_enabled(0);
+        int cleared = agd_loat_verify_taken(0);
+        fprintf(stderr, "[agd-test] loat verify_taken(0): enabled %d -> %d, cleared=%d\n",
+                was, agd_loat_enabled(0), cleared);
+    }
+
+    fprintf(stderr, "[agd-test] doors %d/%d round-trip, items %d/%d round-trip, motion=%s, "
+                    "loat %d point(s), %d coincide with a live item\n",
+            dok, dok + dbad, iok, iok + ibad, moved ? "yes" : "no",
+            g_loat_count, coincide);
 }
 
 /* index -> spawned object (objman slot), or -1.  FUN_8c08ff98, which is a

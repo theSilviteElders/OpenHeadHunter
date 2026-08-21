@@ -1,6 +1,8 @@
 /* screen_fade.c -- the full-screen colour fade behind ASB API[4]/API[5].
  * See screen_fade.h for the ground truth and for the one assumption made. */
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <GL/gl.h>
 #include <SDL2/SDL.h>
@@ -127,8 +129,30 @@ int screen_fade_alpha(void)
  * advances its own clock here, the same way ui_text.c times its subtitle
  * track. That keeps the fade self-contained: no caller has to remember to
  * tick it. */
+/* HH_FADE_TEST=<frames> starts a fade-OUT to opaque black that many frames
+ * into the run (default 240), so the ordering above can be verified headlessly
+ * -- with the fade last, the radar and the map must disappear behind it. Same
+ * role as HH_RADAR_SHOW and HH_MAP_SHOW: without a way to make the thing
+ * happen on demand, "it does not cover the HUD" and "no fade ran" look
+ * identical in a screenshot. */
+static void screen_fade_selftest(void)
+{
+    static int armed = -1, frame = 0, fired = 0;
+    if (armed < 0) {
+        const char *e = getenv("HH_FADE_TEST");
+        armed = e ? (atoi(e) > 0 ? atoi(e) : 240) : 0;
+    }
+    if (!armed || fired) return;
+    if (++frame < armed) return;
+    fired = 1;
+    screen_fade_start(0xff000000u, 20, 1);        /* style 1 = fade OUT */
+    fprintf(stderr, "[fade] selftest: fade-out started at frame %d\n", frame);
+}
+
 static void screen_fade_overlay(void)
 {
+    screen_fade_selftest();
+
     static uint32_t last_ms = 0;
     uint32_t now = SDL_GetTicks();
     if (last_ms == 0) last_ms = now;
@@ -189,5 +213,18 @@ void screen_fade_init(void)
     if (done) return;
     done = 1;
     memset(&g_fade, 0, sizeof(g_fade));
-    kmyAddOverlayHook(screen_fade_overlay);
+
+    /* The LAST hook of the frame, not just another one in the list.
+     * GROUND-TRUTHED 2026-08-21: FUN_8c04ddb4, the DC's 2D pass, draws the
+     * radar (FUN_8c0b2758) and the rest of the HUD block, then FUN_8c0e9fe0,
+     * and calls FUN_8c0701e0 -- the fade -- last of all. A DC fade-out covers
+     * the HUD.
+     *
+     * Under kmyAddOverlayHook this module's position depended on which ASB
+     * API a script happened to call first, since every HUD module registers
+     * lazily: hud_radar_init from API[413]'s cluster, map_hud from its own
+     * create path, screen_fade/player_hp from asb_ensure_ui_text. So the fade
+     * sat above the radar in one level and below it in the next, with nothing
+     * choosing. See kmySetTopOverlayHook. */
+    kmySetTopOverlayHook(screen_fade_overlay);
 }

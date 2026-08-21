@@ -8633,6 +8633,10 @@ static void api_225(asb_script_t *s)   /* [225] FUN_8c02500c  load_room_gamedata
              * the floor until 2026-08-20 -- see agd_loader.h's DOOR/ITEM block
              * for the record layouts and API[320]/[344]/[345] for what the two
              * tables are looked up by. */
+            /* LOAT first: on the DC it is registered by the tag dispatch
+             * itself (FUN_8c0c1864, called from the parse loop), so it is
+             * live before any of the three post-parse spawn loops run. */
+            agd_loat_register_all(&agd);
             agd_door_spawn_all(&agd);
             agd_item_spawn_all(&agd);
             agd_dyno_spawn_all(&agd);
@@ -10055,9 +10059,35 @@ static void api_269(asb_script_t *s)   /* [269] FUN_8c025e34  verify_item_table_
      * idx still there". Implementing the flag write unconditionally would
      * invert the meaning on every call that should have returned early.
      *
-     * Next step for whoever resumes: find the writer of 0x8C242200. That one
-     * table is the whole remaining gap. */
-    asb_pop_int(s);
+     * BLOCKER CLEARED 2026-08-21 -- IMPLEMENTED. The writer of 0x8C242200 is
+     * `FUN_8c0c1864`, the AGD container's **LOAT** section parser, called
+     * only from `FUN_8c0c0d4c` (the AGD loader this port already implements
+     * the DOOR/ITEM/DYNO halves of). Confirmed by its own error string,
+     * "ERROR: Version mismatch of lookat format!". So the table is the level's
+     * look-at point list, not an item table -- and `docs/formats.md` had
+     * already noticed the thing that makes this API make sense: several LOAT
+     * points sit at BYTE-IDENTICAL world coordinates to specific DYNO/ITEM
+     * entries in the same file. The exact float equality is not a quirk; it is
+     * the mechanism.
+     *
+     * Two corrections to the note above, both mine:
+     *   - "a save-persisted coordinate table is not a copy of the AGD's item
+     *     positions" -- half right. It is not a copy, but it IS loaded from
+     *     the same AGD file, one section over. What the VMU pair persists is
+     *     the flag banks, not the coordinates.
+     *   - "the index spaces differ" -- they do, and that stays true: `idx`
+     *     indexes LOAT points while the scan walks every ITEM. The reading
+     *     "is anything at this spot" was correct.
+     *
+     * Load-time half now in agd_loat_register_all(); this half is
+     * agd_loat_verify_taken(). Bank 0x30 bit idx is the point's enabled flag,
+     * bank 0x40 bit idx the one-shot init guard that makes the state survive
+     * re-entering the room. See agd_loader.h.
+     *
+     * What is still NOT ported is the draw side: FUN_8c082e68 walks the same
+     * table every frame and projects the enabled points to screen. That is a
+     * separate on-screen-marker renderer, not this API. */
+    agd_loat_verify_taken(asb_pop_int(s));
 }
 
 static void api_270(asb_script_t *s)   /* [270] FUN_8c025eec  register_flag_gated_timer(a,b,x,y,c) (tentative) */

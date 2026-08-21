@@ -305,6 +305,26 @@ void agd_item_reset(void);
 int agd_door_spawn_all(const AgdFile *file);
 int agd_item_spawn_all(const AgdFile *file);
 
+/* ---- LOAT: the "look-at" point runtime table (DC 0x8C242200) ----------
+ *
+ * Producer ground-truthed 2026-08-21: FUN_8c0c1864, the AGD LOAT parser
+ * ("ERROR: Version mismatch of lookat format!"), called only from the AGD
+ * loader FUN_8c0c0d4c. Record is 0x14 bytes -- 3 floats world position, the
+ * file's u16 radius SQUARED, and one per-frame runtime float. Condition-flag
+ * bank 0x40 bit i is the one-shot "initialised" guard, bank 0x30 bit i the
+ * live enabled flag. See agd_loader.c for the full writeup. */
+int  agd_loat_register_all(const AgdFile *file);
+void agd_loat_reset(void);
+int  agd_loat_count(void);
+const float *agd_loat_pos(int i);
+float agd_loat_radius_sq(int i);
+int  agd_loat_enabled(int i);
+void agd_loat_set_enabled(int i, int on);
+
+/* FUN_8c025e34 / API[269]: clear look-at point `idx` unless a live item still
+ * stands EXACTLY at its coordinates. Returns 1 if cleared. */
+int  agd_loat_verify_taken(int idx);
+
 /* FUN_8c055554 -- objman slot -> door id, or -1.  This is API[344]. */
 int agd_door_id_from_object(int handle);
 

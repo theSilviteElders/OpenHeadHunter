@@ -8,14 +8,64 @@
 #include "kamui2.h"
 
 static struct {
-    int      active;
-    int      style;
     uint8_t  r, g, b;
-    float    a_from, a_to;   /* 0..255 */
-    float    elapsed;        /* frames */
-    float    duration;       /* frames; 0 = snap */
-    float    a_now;
+    float    a_now;          /* 0..255, PERSISTENT across calls (DC 0x8c23592c) */
+    float    step;           /* per-frame delta                  (DC 0x8c235928) */
+    int      frames_left;    /* ramp frames remaining            (DC 0x8c235930) */
+    int      delay;          /* one-frame arming countdown       (DC 0x8c235938) */
+    float    frame_acc;      /* seconds -> DC frames             (port-only)     */
 } g_fade;
+
+/* CORRECTED 2026-08-21 -- the previous model had the two styles BACKWARDS,
+ * and that single sign error was the whole "text layer does not draw" defect
+ * chased across four sessions.
+ *
+ * Ground truth is FUN_8c070114's SH-4, hand-decoded: Ghidra renders this
+ * function as unreadable paired-single noise (CONCAT44/in_FPSCR_SZ), and the
+ * old mapping was a guess taken from the API names, flagged as such in
+ * screen_fade.h and never checked. The real code is:
+ *
+ *     a = colour >> 24;  if (a == 0) a = 0xff;
+ *     d = duration - 3;  if (d <= 0) { d = 1; arm = 0; } else arm = 1;
+ *     A = clamp(alpha, 0, 255);              // CURRENT alpha, kept between calls
+ *     step = ((style == 1 ? (float)a : -1.5f) - A) / d;
+ *
+ * so style 0 ramps toward -1.5 (i.e. DOWN to transparent -- a fade IN, the
+ * screen becoming visible) and style 1 ramps toward the colour's alpha (a
+ * fade OUT). API[4] passes style 0, API[5] passes style 1. Confirmed by the
+ * native helper FUN_8c070294, a hardcoded reveal: alpha = 255, step =
+ * -255/20, ramplen = 20.
+ *
+ * The port had style 0 ramping 0 -> 255 and holding. A level script opens
+ * with API[4](argb=0x00000000, dur=20) -- "fade in from black" -- so the port
+ * ramped to fully opaque black instead and, since nothing ever fades back,
+ * painted the whole framebuffer black every frame for the rest of the run.
+ * Everything drawn before this hook was buried: the 3D world, the subtitle
+ * layer, the message box. Only the two overlays registered AFTER it (radar,
+ * map) survived, which is exactly what the screenshots showed.
+ *
+ * Per-frame updater, FUN_8c0701e0:
+ *
+ *     if (arm) { arm--; }
+ *     else if (frames_left > 0) {
+ *         alpha += step;  frames_left--;
+ *         if (alpha > 255) { alpha = 255; step = 0; }
+ *         else if (alpha < 0) { alpha = 0; step = 0; }
+ *     }
+ *     draw(colour_index, (int)alpha);
+ *
+ * Note there is no "active" flag: the alpha is plain persistent state and a
+ * fade that has reached 0 simply draws nothing. `arm` is a one-frame delay,
+ * not a boolean -- with duration <= 3 it is 0 and frames_left is 1, so the
+ * ramp completes in a single frame, which is the DC's snap.
+ *
+ * One deliberate divergence, recorded rather than silently taken: the DC
+ * DISCARDS the packed colour apart from its alpha byte -- FUN_8c070114 stores
+ * 0 into the colour-index global (0x8c235934) and FUN_8c0701e0 passes that 0
+ * to the draw call, so a DC fade is always to black. This port keeps the RGB
+ * from the argb argument. For the corpus that is a distinction without a
+ * difference (every observed call passes 0x00000000), and it costs nothing to
+ * keep should a non-black fade turn up. */
 
 void screen_fade_start(uint32_t argb, int duration_frames, int style)
 {
@@ -25,46 +75,49 @@ void screen_fade_start(uint32_t argb, int duration_frames, int style)
     g_fade.r = (uint8_t)((argb >> 16) & 0xff);
     g_fade.g = (uint8_t)((argb >>  8) & 0xff);
     g_fade.b = (uint8_t)( argb        & 0xff);
-    g_fade.style = style;
 
-    /* The DC's ramp is `duration - 3` frames long; at or below that the
-     * transition has no room and the target is taken immediately. */
-    float dur = (float)duration_frames - 3.0f;
-    g_fade.duration = dur > 0.0f ? dur : 0.0f;
-    g_fade.elapsed  = 0.0f;
+    int d = duration_frames - 3;
+    if (d > 0) { g_fade.delay = 1; }
+    else       { d = 1; g_fade.delay = 0; }
+    g_fade.frames_left = d;
+    g_fade.frame_acc   = 0.0f;
 
-    if (style) { g_fade.a_from = (float)a; g_fade.a_to = 0.0f; }
-    else       { g_fade.a_from = 0.0f;     g_fade.a_to = (float)a; }
+    /* The ramp starts from wherever the screen currently is, NOT from a
+     * nominal endpoint -- that is what lets a fade-out interrupted halfway
+     * fade back in from its actual brightness. */
+    if (g_fade.a_now > 255.0f) g_fade.a_now = 255.0f;
+    if (g_fade.a_now <   0.0f) g_fade.a_now =   0.0f;
 
-    g_fade.a_now  = g_fade.duration > 0.0f ? g_fade.a_from : g_fade.a_to;
-    g_fade.active = 1;
+    float target = style ? (float)a : -1.5f;
+    g_fade.step = (target - g_fade.a_now) / (float)d;
+}
+
+/* One DC frame of the ramp. */
+static void fade_step_one_frame(void)
+{
+    if (g_fade.delay > 0) { g_fade.delay--; return; }
+    if (g_fade.frames_left <= 0) return;
+
+    g_fade.a_now += g_fade.step;
+    g_fade.frames_left--;
+
+    if (g_fade.a_now > 255.0f) { g_fade.a_now = 255.0f; g_fade.step = 0.0f; }
+    else if (g_fade.a_now < 0.0f) { g_fade.a_now = 0.0f; g_fade.step = 0.0f; }
 }
 
 void screen_fade_update(float dt)
 {
-    if (!g_fade.active) return;
-    if (g_fade.duration <= 0.0f) {
-        g_fade.a_now = g_fade.a_to;
-        /* A held colour stays on screen (a fade-to-black that never gets a
-         * fade-back would otherwise blink off after one frame); only a fade
-         * that has reached zero retires itself. */
-        if (g_fade.a_now <= 0.0f) g_fade.active = 0;
-        return;
-    }
-    /* dt is seconds; the DC counts frames at 30. */
-    g_fade.elapsed += dt * 30.0f;
-    float t = g_fade.elapsed / g_fade.duration;
-    if (t >= 1.0f) {
-        t = 1.0f;
-        g_fade.duration = 0.0f;
-    }
-    g_fade.a_now = g_fade.a_from + (g_fade.a_to - g_fade.a_from) * t;
-    if (g_fade.duration == 0.0f && g_fade.a_now <= 0.0f) g_fade.active = 0;
+    /* dt is seconds; the DC counts frames at 30. Accumulate so a slow or fast
+     * host frame rate does not change how long a fade takes. */
+    g_fade.frame_acc += dt * 30.0f;
+    int steps = (int)g_fade.frame_acc;
+    if (steps > 30) steps = 30;              /* a stall must not jump the ramp */
+    g_fade.frame_acc -= (float)steps;
+    while (steps-- > 0) fade_step_one_frame();
 }
 
 int screen_fade_alpha(void)
 {
-    if (!g_fade.active) return 0;
     int a = (int)(g_fade.a_now + 0.5f);
     return a < 0 ? 0 : (a > 255 ? 255 : a);
 }

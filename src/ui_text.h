@@ -74,11 +74,15 @@ void ui_text_reset_subtitle_origin(void);
 
 
 
-/* API[351]/show_modal_message_box: stage a message box. `body_key` is
- * localized; `title_key` may be NULL.
+/* API[351]/show_modal_message_box: stage a message box.
+ *
+ * `font_name` names the atlas the box is drawn in (the DC strcpy's it into
+ * 0x8c25abb4); it may be NULL, in which case the built-in message font is
+ * used. `body_key` is looked up in the per-level locale table. There is NO
+ * title -- the earlier `title_key` reading was wrong, see ui_text.c.
  *
  * NOT MODAL on this port -- see ui_text.c for why. */
-void ui_text_show_message_box(const char *title_key, const char *body_key);
+void ui_text_show_message_box(const char *font_name, const char *body_key);
 void ui_text_dismiss_message_box(void);
 int  ui_text_message_box_active(void);
 

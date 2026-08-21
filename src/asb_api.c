@@ -12254,10 +12254,18 @@ static void api_351(asb_script_t *s)   /* [351] FUN_8c0272f4  show_modal_message
      * script VM's yield semantics -- a script expecting to resume after the
      * box closes could be left stalled or running. Showing the text
      * non-blockingly is the honest subset. See ui_text.c. */
-    const char *body  = asb_pop_str(s);
-    const char *title = asb_pop_str(s);
+    /* CORRECTED 2026-08-21: the 2nd popped value is the FONT NAME, not a
+     * title/speaker key. The comment above already flagged its role as
+     * unconfirmed; the moment the text layer became visible it turned out to
+     * be drawing the literal string `font_big` as if it were the title.
+     * FUN_8c0a8600 strcpy's that argument into the 0x20-byte name buffer at
+     * 0x8c25abb4 and uses it for nothing else -- Ghidra loses the argument
+     * registers of that call (`__slow_strcpy()`), which is why reading the
+     * decompiled C alone left the question open. See ui_text.c. */
+    const char *body = asb_pop_str(s);
+    const char *font = asb_pop_str(s);
     asb_ensure_ui_text();
-    ui_text_show_message_box(title, body);
+    ui_text_show_message_box(font, body);
 }
 
 static void api_352(asb_script_t *s)   /* [352] FUN_8c027324  show_modal_message_box_with_panel (tentative) */
@@ -12287,8 +12295,18 @@ static void api_352(asb_script_t *s)   /* [352] FUN_8c027324  show_modal_message
      * already did this correctly -- label-only fix). Ground-truthed via
      * FUN_8c027324/FUN_8c0822cc/FUN_8c0824d0; see API[351] above for
      * the shared FUN_8c0a8600 writeup. */
-    asb_pop_ref(s);
-    asb_pop_ref(s);
+    /* IMPLEMENTED 2026-08-21: same (font_name, text_key) call shape as
+     * API[351] -- FUN_8c027324 pops the same 2 values and forwards to the
+     * same FUN_8c0a8600, so there is no reason for this one to stay a
+     * stack-balancing stub now that the argument roles are known. The one
+     * thing not carried over is the indicator-slot 0x73 background panel;
+     * that is the indicator system, not the text layer, and this port has no
+     * indicator system yet. So the text shows, the panel behind it does
+     * not. */
+    const char *body = asb_pop_str(s);
+    const char *font = asb_pop_str(s);
+    asb_ensure_ui_text();
+    ui_text_show_message_box(font, body);
 }
 
 static void api_353(asb_script_t *s)   /* [353] FUN_8c0273b4  start_stream_slot (tentative) */

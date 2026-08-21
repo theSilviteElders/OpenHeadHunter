@@ -3,6 +3,7 @@
 #include "ui_text.h"
 #include "font2d.h"
 #include "paths.h"
+#include "asset_index.h"
 #include "locale.h"
 #include "txt_loader.h"
 #include "ahf_manager.h"
@@ -40,7 +41,7 @@ static int  g_subtitles_enabled = 1;   /* DC boots with subtitles on */
 static const TxtSubtitleTrack *g_track       = NULL;
 static uint32_t                g_track_start = 0;
 
-static char g_msgbox_title[UI_TEXT_MAX];
+static char g_msgbox_font[64];   /* DC: the 0x20-byte name buffer at 0x8c25abb4 */
 static char g_msgbox_body[UI_TEXT_MAX];
 static int  g_msgbox_active = 0;
 
@@ -103,6 +104,20 @@ static int load_font(const char *basename, Font2DFont *out)
         char path[512];
         snprintf(path, sizeof(path), "%s/%s.PVR", paths_font_dir(i), basename);
         if (font2d_load(path, out) == 0) return 0;
+    }
+
+    /* Last resort: the whole extracted tree, by basename. The configured font
+     * directories only cover HEADHUNTER\TEXTURE\FONTS; a font named by a
+     * script mid-level can live anywhere (FONT_ESTILEEX2.PVR, for one, sits
+     * under S37_39_MALL_SHOP\TEXTURE\INTERFACE\ELEVATOR). This is what
+     * makes API[351]'s `font_big` resolve -- FONT_BIG.PVR does ship, it just
+     * is not in the archive that happens to be open. See asset_index.h. */
+    {
+        char want[256], disk[1024];
+        snprintf(want, sizeof(want), "HEADHUNTER\\TEXTURE\\FONTS\\%s.PVR", basename);
+        if (asset_index_find(want, disk, sizeof(disk)) &&
+            font2d_load(disk, out) == 0)
+            return 0;
     }
     return -1;
 }
@@ -322,54 +337,55 @@ static void draw_subtitle_track(int vw, int vh)
  * HH_MAP_SHOW and HH_RADAR_SHOW. Re-stages every frame rather than once, so
  * a later clear cannot be mistaken for a draw failure.
  *
- * WHAT IT FOUND, 2026-08-20: an open defect. With the screenshot path fixed
- * (see kmySaveScreenshot) the map and the radar both verify, and the text
- * layer does NOT -- not one near-white pixel anywhere in the frame. Every
- * upstream cause was ruled out one at a time, and each of these was measured,
- * not assumed:
+ * WHAT IT FOUND, 2026-08-20/21: a defect -- but NOT in the text layer.
  *
- *   - the overlay hook runs (g_small_ok=1, g_msg_ok=1, subtitle staged);
- *   - the atlas parses: FONT_ESTILE.PVR, 256x256, cell 21x20, 122 glyphs;
- *   - its alpha channel is real: 10868 texels opaque, 54668 transparent,
- *     so it is not an all-zero-alpha upload;
- *   - the GL texture exists (name 70) and font2d_draw binds it;
- *   - font2d_draw sets up its own pixel ortho, and the viewport it reads is
- *     the full 1280x720, so the ortho is right;
- *   - the position is on screen: x=376.6 y=648.0 scale=1.20, width 526.8;
- *   - and 27 glyph quads are emitted for the 27 non-space characters, with
- *     zero skipped -- so the charset mapping is fine too.
+ * With the screenshot path fixed (see kmySaveScreenshot) the map and the
+ * radar both verified and the text layer did not: not one near-white pixel
+ * anywhere in the frame. Everything upstream was measured and ruled out one
+ * at a time -- the overlay hook runs; the atlas parses (FONT_ESTILE.PVR,
+ * 256x256, cell 21x20, 122 glyphs, 10868 opaque texels); the GL texture
+ * exists and is bound; font2d_draw sets up its own pixel ortho over the full
+ * 1280x720 viewport; the position is on screen (x=376.6 y=648.0 scale 1.20);
+ * 27 quads are emitted for 27 non-space characters with none skipped; GL
+ * state at the draw is clean (cull off, scissor off, alpha test off, blend
+ * SRC_ALPHA/ONE_MINUS_SRC_ALPHA, stencil off, colour mask 1111); the quad
+ * coordinates and UVs are correct; ui_text_overlay IS kmyRender's single
+ * g_overlay_hook, two lines before the deferred capture; re-staging every
+ * frame changes nothing; and switching registration to kmyAddOverlayHook
+ * changes nothing either.
  *
- * Geometry with a valid texture, a correct projection and on-screen
- * coordinates, submitted, and nothing lands.
+ * Two of those conclusions were themselves too narrow, and saying so is the
+ * point of keeping this note: "an untextured magenta quad drawn from inside
+ * font2d_draw never appears, so the problem is downstream of the quads" and
+ * "the remaining difference is the registration path" were both read off
+ * experiments whose control was missing.
  *
- * SECOND PASS, same day, four more candidates eliminated -- and the answer is
- * NOT in this file or in font2d.c:
+ * WHAT ACTUALLY SETTLED IT was an A/B with one variable: the SAME quad-
+ * drawing helper called from four points in one frame -- from inside
+ * ui_text_overlay, from kmyRender right after g_overlay_hook, from kmyRender
+ * right after the g_extra_overlay_hooks loop, and from the end of
+ * hud_radar_draw. GL state was queried at each site and was byte-identical.
+ * The first two never landed; the last two always did. So the discriminator
+ * was neither the hook slot nor anything about text: it was simply BEFORE
+ * versus AFTER the extra-overlay loop -- something in that loop was painting
+ * over the whole frame.
  *
- *   - GL state at the draw is clean: cull=0, scissor off (box 0,0,1280,720),
- *     alpha test off, blend on with SRC_ALPHA/ONE_MINUS_SRC_ALPHA, stencil
- *     off, colour mask 1111;
- *   - the quads are right: 'H' lands at (376.6,648.0)-(394.6,672.0) with UVs
- *     (0.000,0.234)-(0.059,0.312) on a 256x256 atlas -- on screen, in range;
- *   - the hook ordering is right: ui_text_overlay IS kmyRender's single
- *     g_overlay_hook, called two lines before the deferred capture;
- *   - and re-staging the subtitle every frame instead of once changes
- *     nothing, so it is not a case of the text being cleared before capture.
+ * It was screen_fade_overlay, and the cause was a single inverted sign in
+ * screen_fade.c: style 0 was implemented as "ramp alpha up to opaque" when
+ * FUN_8c070114 ramps it DOWN to transparent. A level script opens with
+ * API[4](0x00000000, 20) -- fade in from black -- so the port faded TO opaque
+ * black and, with nothing to fade back, repainted the entire framebuffer
+ * black every frame for the rest of the run. The world, the subtitles and the
+ * message box were all drawn correctly and then buried; only the two overlays
+ * registered after the fade (radar, map) survived, which is exactly what
+ * every screenshot had been showing. See screen_fade.c for the ground truth.
  *
- * The decisive test: an UNTEXTURED opaque magenta quad, drawn every frame
- * from inside font2d_draw at the text's own coordinates, also never appears.
- * Texture, UVs and winding are therefore all irrelevant -- nothing this hook
- * draws reaches the buffer, while map_hud_draw's output (registered through
- * kmyAddOverlayHook rather than kmySetOverlayHook) does.
+ * FIXED. The subtitle, the message box and the world all render.
  *
- * So the remaining difference is the two registration paths themselves, not
- * anything about text. NOT FIXED. Next step is to compare what kmyRender does
- * around g_overlay_hook versus the g_extra_overlay_hooks loop -- two adjacent
- * lines that demonstrably do not behave the same.
- *
- * One side observation while probing, worth chasing separately: the second
- * font2d_draw of the frame renders the literal string "font_big" at y=252.
- * A font NAME being drawn as if it were content looks like a mix-up between
- * a font selector and a text argument somewhere in the message-box path. */
+ * The side observation from probing held up and has been fixed too: the
+ * message box was drawing the literal string `font_big` as a title. That
+ * argument is the FONT NAME, not a title -- see ui_text_show_message_box(). */
+
 static void ui_text_selftest_stage(void)
 {
     static int off = 0;
@@ -400,12 +416,13 @@ static void ui_text_overlay(void)
     }
 
     if (g_msg_ok && g_msgbox_active) {
+        /* The first argument is the FONT, not a title -- see
+         * ui_text_show_message_box(). Fall back to the built-in message font
+         * when the named atlas is missing. */
+        const Font2DFont *mf = g_msgbox_font[0] ? screen_font(g_msgbox_font) : NULL;
+        if (!mf) mf = &g_font_msg;
         float scale = (float)vh / 480.0f;
         float y = (float)vh * 0.35f;
-        if (g_msgbox_title[0]) {
-            draw_centred(&g_font_msg, y, scale, 255, 220, 120, g_msgbox_title);
-            y += (float)g_font_msg.cell_h * scale * 1.4f;
-        }
         /* Body may carry embedded newlines from expand_escapes(). */
         const char *p = g_msgbox_body;
         while (*p) {
@@ -414,8 +431,8 @@ static void ui_text_overlay(void)
             while (*p && *p != '\n' && n < UI_TEXT_MAX - 1) line[n++] = *p++;
             line[n] = '\0';
             if (*p == '\n') p++;
-            draw_centred(&g_font_msg, y, scale, 255, 255, 255, line);
-            y += (float)g_font_msg.cell_h * scale * 1.2f;
+            draw_centred(mf, y, scale, 255, 255, 255, line);
+            y += (float)mf->cell_h * scale * 1.2f;
         }
     }
 
@@ -474,9 +491,32 @@ void ui_text_play_subtitle_track(const struct TxtSubtitleTrack *track)
 void ui_text_stop_subtitle_track(void) { g_track = NULL; }
 int  ui_text_subtitle_track_playing(void) { return g_track != NULL; }
 
-void ui_text_show_message_box(const char *title_key, const char *body_key)
+void ui_text_show_message_box(const char *font_name, const char *body_key)
 {
-    /* DELIBERATELY NOT MODAL. The DC's API[351] runs a full blocking mode-10
+    /* CORRECTED 2026-08-21: the first argument is the FONT NAME, not a title.
+     * The old reading ("an optional title/speaker key") was flagged as
+     * unconfirmed in asb_api.c and it was wrong -- the very first frame the
+     * text layer became visible showed the literal string `font_big` sitting
+     * above the message as if it were content.
+     *
+     * Ground truth, hand-decoded from FUN_8c0a8600 (Ghidra drops the argument
+     * registers of its `__slow_strcpy` call, which is why reading the C alone
+     * left the parameter's role open):
+     *
+     *     FUN_8c0272f4:  a = pop(); b = pop(); FUN_8c0a8600(b, a);
+     *     FUN_8c0a8600(param_1, param_2):
+     *         text = locale_lookup(&DAT_8c14b658, param_2) ?: param_2;
+     *         expand \n \t \\ into the text buffer at 0x8c25abd4;
+     *         strcpy(0x8c25abb4, param_1);      <-- 8c0a86e4..8c0a86ec
+     *         enter blocking mode 10.
+     *
+     * 0x8c25abb4 is a 0x20-byte name buffer immediately below the text
+     * buffer, and the only thing param_1 is ever used for. So the call shape
+     * is show_message(font_name, text_key): the SECOND popped value picks the
+     * font the modal box is drawn in, exactly like API[287]'s screen-text
+     * records name theirs. There is no title line at all.
+     *
+     * DELIBERATELY NOT MODAL. The DC's API[351] runs a full blocking mode-10
      * loop that takes over input and stalls the caller until dismissed. This
      * port has no equivalent mode-switch mechanism, and inventing one would
      * mean guessing at how it interacts with the script VM's own yield
@@ -484,17 +524,17 @@ void ui_text_show_message_box(const char *title_key, const char *body_key)
      * be left running or stalled. Showing the text non-blockingly is the
      * honest subset: the message is visible and correct, it just does not
      * pause the game. */
-    if (title_key && *title_key)
-        expand_escapes(locale_get(title_key), g_msgbox_title, sizeof(g_msgbox_title));
+    if (font_name && *font_name)
+        snprintf(g_msgbox_font, sizeof(g_msgbox_font), "%s", font_name);
     else
-        g_msgbox_title[0] = '\0';
+        g_msgbox_font[0] = '\0';
 
     if (body_key && *body_key) {
         expand_escapes(locale_get(body_key), g_msgbox_body, sizeof(g_msgbox_body));
-        g_msgbox_active = 1;
+        g_msgbox_active = g_msgbox_body[0] ? 1 : 0;
     } else {
         g_msgbox_body[0] = '\0';
-        g_msgbox_active = g_msgbox_title[0] ? 1 : 0;
+        g_msgbox_active = 0;
     }
 }
 

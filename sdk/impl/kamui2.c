@@ -1,6 +1,7 @@
 #include "kamui2.h"
 #include "pvr_texture.h"
 #include "ahf_manager.h"
+#include "asset_index.h"
 #include "paths.h"
 #include "config.h"
 #include <SDL2/SDL.h>
@@ -190,6 +191,11 @@ uint32_t kmyTextureLoadFromAhf(const char *ahf_path)
      * Retrying the same basename with the sibling extension is enough to make
      * them reachable; pvr_upload_texture dispatches on the magic from there. */
     char alt[512];
+    int  from_disk = 0;
+    void *disk_data = NULL;
+    int   disk_size = 0;
+    char  disk_path[1024];
+
     if (!game_ahf_find_entry(ahf_path)) {
         size_t n = strlen(ahf_path);
         int retried = 0;
@@ -200,33 +206,75 @@ uint32_t kmyTextureLoadFromAhf(const char *ahf_path)
             if (retried) ahf_path = alt;
         }
         if (!retried) {
-            fprintf(stderr, "[tex] AHF entry not found: %s\n", ahf_path);
-            return 0;
+            /* Not in the open archive. It may still be a real asset that
+             * simply lives in a DIFFERENT archive -- the DC has them all
+             * resident, this port keeps one primary plus one supplemental
+             * open. Fall back to the extracted tree, exactly as ui_text.c's
+             * load_font already does for font atlases. See asset_index.h. */
+            if (asset_index_find(ahf_path, disk_path, sizeof(disk_path)) ||
+                (n >= 4 && strcasecmp(ahf_path + n - 4, ".PVR") == 0 &&
+                 asset_index_find(alt, disk_path, sizeof(disk_path)))) {
+                FILE *f = fopen(disk_path, "rb");
+                if (f) {
+                    fseek(f, 0, SEEK_END);
+                    long sz = ftell(f);
+                    fseek(f, 0, SEEK_SET);
+                    if (sz > 16 && sz < 32 * 1024 * 1024) {
+                        disk_data = malloc((size_t)sz);
+                        if (disk_data && fread(disk_data, 1, (size_t)sz, f) == (size_t)sz) {
+                            disk_size = (int)sz;
+                            from_disk = 1;
+                        } else { free(disk_data); disk_data = NULL; }
+                    }
+                    fclose(f);
+                }
+            }
+            if (!from_disk) {
+                /* Report each missing path ONCE. Before this the same handful
+                 * of misses reprinted every frame (measured: 26 identical
+                 * lines for Font_Estile.PVR in a 25-second run). */
+                static char missed[64][256];
+                static int  missed_n = 0;
+                int seen = 0;
+                for (int i = 0; i < missed_n; i++)
+                    if (strcasecmp(missed[i], ahf_path) == 0) { seen = 1; break; }
+                if (!seen) {
+                    if (missed_n < 64)
+                        snprintf(missed[missed_n++], sizeof(missed[0]), "%s", ahf_path);
+                    fprintf(stderr, "[tex] not in archive or assets tree: %s\n", ahf_path);
+                }
+                return 0;
+            }
         }
     }
 
     // Get the AHF entry's actual path for dedup (considers subdirectory/case)
-    const char *entry_path = game_ahf_entry_path(-1);
+    const char *entry_path = from_disk ? disk_path : game_ahf_entry_path(-1);
     for (int i = 0; i < g_tex_cache_count; i++) {
-        if (entry_path && strcasecmp(g_tex_cache[i].path, entry_path) == 0)
+        if (entry_path && strcasecmp(g_tex_cache[i].path, entry_path) == 0) {
+            if (disk_data) free(disk_data);
             return g_tex_cache[i].vram_addr;
+        }
     }
 
-    int data_size = game_ahf_entry_size();
-    void *data = game_ahf_entry_data();
+    int data_size = from_disk ? disk_size : game_ahf_entry_size();
+    void *data    = from_disk ? disk_data : game_ahf_entry_data();
     if (!data || data_size < 16) {
         fprintf(stderr, "[tex] Bad AHF entry data for %s\n", ahf_path);
+        if (disk_data) free(disk_data);
         return 0;
     }
 
     unsigned int gl_tex = pvr_upload_texture(data, data_size);
     if (!gl_tex) {
         fprintf(stderr, "[tex] Failed to decode/upload PVR from %s\n", ahf_path);
+        if (disk_data) free(disk_data);
         return 0;
     }
 
     if (g_tex_cache_count >= MAX_CACHED_TEXTURES) {
         fprintf(stderr, "[tex] Texture cache full, can't load %s\n", ahf_path);
+        if (disk_data) free(disk_data);
         return 0;
     }
 
@@ -245,6 +293,7 @@ uint32_t kmyTextureLoadFromAhf(const char *ahf_path)
     g_tex_cache[g_tex_cache_count].path[sizeof(g_tex_cache[g_tex_cache_count].path) - 1] = '\0';
     g_tex_cache_count++;
 
+    if (disk_data) free(disk_data);      /* pvr_upload_texture copies to GL */
     return vram;
 }
 

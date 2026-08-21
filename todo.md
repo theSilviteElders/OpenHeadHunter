@@ -25724,3 +25724,160 @@ nachweislich unterschiedlich verhalten.
 `g_overlay_hook` herum anders macht als um die `g_extra_overlay_hooks`-Schleife.
 
 Balken 3 unveraendert bei **33,4 %**.
+
+---
+
+## (293) Die Textschicht war nie kaputt — ein umgedrehtes Vorzeichen im Bildschirm-Blende hat alles begraben
+
+Vier Sitzungen lang habe ich in `ui_text.c` und `font2d.c` gesucht. Der Fehler lag in
+`screen_fade.c`, in einer einzigen Zeile, und er hat nicht nur den Text verschluckt, sondern
+die gesamte 3D-Welt gleich mit.
+
+### Was den Ausschlag gab
+
+Eintrag (292) endete mit der Hypothese, der Unterschied liege im **Registrierungsweg** —
+`kmySetOverlayHook` gegen `kmyAddOverlayHook`. Diese Hypothese ist tot. Der Test dazu war
+ein A/B mit genau einer Variablen: **derselbe** Hilfsfunktions-Aufruf, der ein untexturiertes
+Vollton-Quad zeichnet, von vier Stellen desselben Bildes:
+
+| Aufrufstelle | Farbe / y | im Screenshot |
+|---|---|---|
+| in `ui_text_overlay` (der `g_overlay_hook`) | magenta, y=280 | **fehlt** |
+| in `kmRender`, direkt nach `g_overlay_hook()` | blau, y=340 | **fehlt** |
+| in `kmRender`, direkt nach der `g_extra_overlay_hooks`-Schleife | gelb, y=400 | **da**, 40 Zeilen x 400 px |
+| am Ende von `hud_radar_draw` (ein Extra-Hook) | gruen, y=620 | **da**, 40 Zeilen x 400 px |
+
+An allen vier Stellen wurde der GL-Zustand abgefragt und war identisch
+(`cull=0 front=CCW scissor=0 alpha=0 stencil=0 mask=1111`). Der Diskriminator war also
+weder der Hook-Slot noch irgendetwas an Text, Textur, UV oder Wicklung, sondern schlicht
+**vor gegen nach der Extra-Overlay-Schleife**. Etwas in dieser Schleife hat jedes Bild
+komplett uebermalt.
+
+Das ist die Lehre, die ich mir merken will: **Ein Befund ohne Kontrollflaeche misst nur sich
+selbst.** Zwei meiner frueheren Schluesse waren zu eng gefasst, weil die Kontrolle fehlte —
+„das magenta Quad aus `font2d_draw` kommt nicht an, also liegt es hinter der Quaderzeugung"
+und „der einzige verbleibende Unterschied ist der Registrierungsweg". Beide waren aus
+Experimenten abgelesen, denen der zweite Arm fehlte. Erst vier Aufrufstellen **derselben**
+Funktion im **selben** Bild haben die Frage beantwortet.
+
+### Die Ursache
+
+`screen_fade_overlay` malte ein bildschirmfuellendes, voll deckendes schwarzes Quad — jedes
+Bild, dauerhaft. Grund: `screen_fade.c` hatte die beiden Stile vertauscht.
+
+Grundwahrheit ist `FUN_8c070114`, von Hand aus dem SH-4 dekodiert. Ghidra gibt diese Funktion
+als unlesbaren Paired-Single-Rauschteppich aus (`CONCAT44`/`in_FPSCR_SZ`), und die alte
+Zuordnung war eine **aus den API-Namen geratene** — in `screen_fade.h` auch als solche
+markiert und nie geprueft. Der echte Code:
+
+```
+a = colour >> 24;  if (a == 0) a = 0xff;
+d = duration - 3;  if (d <= 0) { d = 1; arm = 0; } else arm = 1;
+A = clamp(alpha, 0, 255);                       // AKTUELLER Alpha, bleibt zwischen Aufrufen
+step = ((style == 1 ? (float)a : -1.5f) - A) / d;
+```
+
+Stil 0 laeuft also auf **-1.5** zu, das heisst **nach unten, ins Durchsichtige** — eine
+Blende *auf*. Stil 1 laeuft auf den Alpha der Farbe zu — eine Blende *zu*. `API[4]` uebergibt
+Stil 0, `API[5]` Stil 1. Bestaetigt durch den nativen Helfer `FUN_8c070294`, eine fest
+verdrahtete Aufblende: `alpha = 255`, `step = -255/20`, `ramplen = 20`.
+
+Der Port hatte Stil 0 als 0 -> 255 implementiert **und dort gehalten**. Ein Levelskript
+eroeffnet mit `API[4](argb=0x00000000, dur=20)` — „blende auf aus Schwarz" —, der Port blendete
+stattdessen auf voll deckendes Schwarz und hatte nichts, was je zurueckblendet.
+
+Weiter aus dem ROM belegt, `FUN_8c0701e0` (der Bildaktualisierer):
+
+```
+if (arm) { arm--; }
+else if (frames_left > 0) {
+    alpha += step;  frames_left--;
+    if (alpha > 255) { alpha = 255; step = 0; }
+    else if (alpha < 0) { alpha = 0; step = 0; }
+}
+draw(colour_index, (int)alpha);
+```
+
+Es gibt **kein** „aktiv"-Flag: der Alpha ist schlichter persistenter Zustand, und eine Blende,
+die 0 erreicht hat, zeichnet einfach nichts. `arm` ist eine Ein-Bild-Verzoegerung, kein
+Boolean. Der Port modellierte stattdessen `a_from`/`a_to`/`active` — eine Erfindung, die den
+Startwert eines Uebergangs verwarf, statt ihn vom aktuellen Bildschirmzustand zu nehmen.
+
+Eine bewusste Abweichung, notiert statt still genommen: die DC **verwirft die Farbe** bis auf
+ihr Alphabyte (`FUN_8c070114` schreibt 0 in den Farbindex `0x8c235934`, `FUN_8c0701e0` reicht
+diese 0 an den Zeichenaufruf), eine DC-Blende ist also immer schwarz. Der Port behaelt das RGB
+aus dem Argument. Fuer den Korpus ist das ein Unterschied ohne Unterschied — jeder beobachtete
+Aufruf uebergibt `0x00000000`.
+
+### Nachweis
+
+Derselbe Headless-Lauf, derselbe Screenshot, nur der Sign-Fix:
+
+| | vorher | nachher |
+|---|---|---|
+| nichtschwarze Bildzeilen | 31 (nur das Radar) | **720 von 720** |
+| helle Pixel im Untertitelband y640..675 | 0 | **1518** |
+| helle Pixel im Nachrichtenbox-Band | 0 | **835** |
+
+Untertitel, Nachrichtenbox, Radar, `DANGER`-Label und die Levelgeometrie sind alle sichtbar.
+
+### Zwei Nebenbefunde, beide behoben
+
+**1. `font_big` stand als Titel in der Nachrichtenbox.** Das erste Argument von `API[351]`/
+`API[352]` ist der **Schriftname**, kein Titel. `asb_api.c` hatte den Wert als „optionaler
+Titel-/Sprecherschluessel" gefuehrt und die Rolle ausdruecklich als unbestaetigt markiert.
+Grundwahrheit, wieder von Hand aus dem SH-4, weil Ghidra die Argumentregister des
+`__slow_strcpy`-Aufrufs verliert:
+
+```
+FUN_8c0272f4:  a = pop(); b = pop(); FUN_8c0a8600(b, a);
+FUN_8c0a8600(param_1, param_2):
+    text = locale_lookup(&DAT_8c14b658, param_2) ?: param_2;
+    \n \t \\ in den Textpuffer 0x8c25abd4 expandieren;
+    strcpy(0x8c25abb4, param_1);       <-- 8c0a86e4..8c0a86ec
+    in den blockierenden Modus 10 eintreten;
+```
+
+`0x8c25abb4` ist ein 0x20-Byte-Namenspuffer direkt unter dem Textpuffer und das Einzige,
+wofuer `param_1` je verwendet wird. Aufrufform ist also `show_message(font_name, text_key)`;
+einen Titel gibt es gar nicht. `API[352]` ist dabei von einem Stack-Balancier-Stub zur
+echten Implementierung geworden (gleiche Popform, gleiche Zielfunktion) — nur die
+Indicator-Slot-0x73-Hintergrundplatte fehlt, weil dieser Port kein Indicator-System hat.
+**Balken 3: +1.**
+
+**2. Texturen ueber Archivgrenzen hinweg wurden nie gefunden.** Ein HUD-Modell fragt
+`HEADHUNTER\TEXTURE\Font_Estile.PVR` an (liegt in HEADHUNTER.AHF unter `TEXTURE\FONTS\`),
+zwei weitere `Grenade.PVR`/`Mine.PVR` (HERO.AHF, unter `TEXTURE\JACK\`). Die DC hat alle
+Archive gleichzeitig resident, dieser Port haelt ein primaeres plus ein ergaenzendes offen.
+Gemessen: 26 bzw. 5 fehlgeschlagene Zugriffe in **einem** Lauf, einer pro Bild, weil sich auch
+niemand den Fehlschlag merkte.
+
+Meine Notiz aus (292) hat diesen Befund falsch geformt — ich hatte ihn als
+„`TEXTURE\` gegen `TEXTURE\FONTS\`" beschrieben, also als Praefixfehler. Das war er nicht:
+`ahf_find_in` faellt laengst auf den Dateinamen zurueck, Unterverzeichnisse sind egal. Der
+Fehler war, dass die Datei in einem **anderen Archiv** liegt.
+
+Neu: `src/asset_index.c` — ein einmalig aufgebauter Index ueber den entpackten Assetbaum
+(88 449 Dateien ueber 2 Wurzeln), Auswahl nach Dateiname und **gerankt** nach der Zahl
+uebereinstimmender Pfadendkomponenten plus einem Bonus, wenn das Archivverzeichnis passt.
+Das Ranking ist noetig, weil Dateinamen ehrlich mehrdeutig sind (`HERO/TEXTURE/JACK/GRENADE.PVR`
+gegen `HERO/TEXTURE/ANGELA/GRENADE.PVR`). Ergebnis- und Fehlschlag-Memoisierung, plus eine
+Einmal-pro-Pfad-Meldung statt einer pro Bild. `ui_text.c`s `load_font` benutzt denselben Weg
+jetzt als letzte Stufe — das ist es, was `font_big` aufloest.
+
+Nach dem Fix: **null** fehlende Texturen im selben Lauf, und die Nachrichtenbox zeichnet
+sichtbar in `FONT_BIG` statt in `FONT_ESTILE`.
+
+### Offen
+
+- Die Reihenfolge der Overlay-Hooks ist ungeprueft. Auf der DC zeichnet `FUN_8c0701e0` die
+  Blende selbst; wo das relativ zum HUD im Bild liegt, ist nicht verfolgt. Solange die Blende
+  nicht mehr dauerhaft haengt, faellt das kaum auf — aber eine echte Abblende deckt derzeit
+  Radar und Karte **nicht** ab, und das ist eine Vermutung, keine Messung.
+- `API[351]`/`API[352]` bleiben absichtlich **nicht blockierend**; der Modus-10-Schleife des
+  DC entspricht auf diesem Port nichts.
+- `asset_index` indiziert den gesamten Baum, nicht nur Texturen (~88 k Eintraege, grob 7 MB).
+  Der Aufbau ist verzoegert bis zum ersten Fehlschlag; wenn das je stoert, waere ein Filter
+  auf Endungen die naheliegende Kuerzung.
+
+Balken 3: **33,4 % -> 33,6 %** (207 -> 208 von 619).

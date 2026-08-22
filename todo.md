@@ -26674,3 +26674,75 @@ Der Wechsel passiert. Die Kamerahaelfte von `API[259]` ist damit belegt, nicht b
 Slots sind danach eingerichtet. Entweder teilen sich viele Datensaetze eine Slotnummer, oder ihre
 Slotnummern liegen ausserhalb, oder `has_target` bleibt fuer die meisten falsch. Nicht verfolgt,
 aber notiert — 65 gegen 8 ist eine Luecke, die jemand erklaeren sollte.
+
+## (304) `API[259]` ist eine mehrschrittige Folge — und Ghidras Signatur war die Falle
+
+### Zuerst eine Retraktion aus (303)
+
+„65 veroeffentlichte Kameras, aber nur 8 eingerichtete Slots" war **mein eigener Fehler**: ich
+hatte `camera_slot_list_configured(slots, 8)` aufgerufen und die 8 dann als Gesamtzahl gemeldet.
+Es war das Argument. Mit `CAMERA_SLOT_COUNT` als Grenze meldet derselbe Lauf **66** eingerichtete
+Slots (65 aus der AGD plus Slot 0). Der Parser war nie kaputt. Zur Sicherheit die Bytes selbst
+nachgezaehlt: 65 Datensaetze zu 120 Bytes, **65 verschiedene** Slotnummern (11..231), der Block
+endet exakt auf `DOOR`.
+
+Ein Nebenbefund, der stehen bleibt: die AGD wird pro Levelaufbau **zweimal** geladen (die Meldung
+erscheint doppelt). Nicht verfolgt.
+
+### Die Argumentform war zweimal falsch
+
+Ghidra gibt `FUN_8c0a6e7c(undefined4, int, int *, int)` — **vier** Parameter. Das ROM zeigt drei
+(`0x8c0a6e80`..`0x8c0a6ece`):
+
+```
+r4 (@32) = count
+r5 (@28) = int *item_indices    -> 0x8C25AB44[i]
+r6 (@24) = int *camera_slots    -> 0x8C25AB6C[i]
+```
+
+Und `API[259]`s Handler reicht sie als `r4=p2, r5=p1, r6=p0` weiter, in Skriptreihenfolge also
+**`API[259](count, &items, &cams)`**. Zwei der drei Argumente sind **Zeiger** — die bisherigen drei
+`asb_pop_int` haben beide auf einem 64-Bit-Wirt abgeschnitten und den falschen als Elementindex
+benutzt. Auch der alte Kommentar („pops 3 ints … `FUN_8c0a6e7c(item_index, count, value)`") und
+meine eigene Lesart aus (302) („drittes Argument ist ein Kameraslot") sind damit zurueckgezogen.
+
+**Nicht geglaubt, sondern am Bytecode geprueft.** Jede Aufrufstelle in `S27_HQ_3_AS.ASB` lautet
+
+```
+PUSH_INT <n> ; ADDR_A 128 ; ADDR_A 140 ; CALL_API 259
+```
+
+mit n = 2 beim ersten und 1 bei den uebrigen — zwei Felder in Frame A und ein echter
+Mehrschrittzaehler. Die Vorhersage aus dem ROM und die Bytes stimmen ueberein.
+
+### Umgesetzt
+
+`api_259` kopiert jetzt bis zu 16 Schritte, sichert Kameraslot und Steuerung, und
+`asb_focus_tick()` schaltet weiter, sobald die Aufforderung des laufenden Schrittes weg ist. Am
+Ende Kamera und Steuerung zurueck.
+
+Die Schrittdauer ist eine **Portierungsentscheidung**: die DC vergleicht ihren Bildzaehler
+`0x8c25ab94` gegen ein Ziel je Schritt, das dieser Durchgang nicht festgenagelt hat; hier ist die
+Lebensdauer der Aufforderung die Schrittgrenze.
+
+### Messung — zwei Schritte, beide Arme
+
+```
+[focus] API[259] 2 Schritt(e): [0] item=0 cam=11 'Item None' [1] item=1 cam=11 'Decoy Shells'
+Bild 390: Steuerung=AUS (kamui2 unterdrueckt=1, 240 Bilder entzogen) Kameraslot=11
+Bild 420: Steuerung=an  (kamui2 unterdrueckt=0, 262 Bilder entzogen) Kameraslot=0
+```
+
+**262 Bilder = 2 x 131** — exakt das Doppelte des Einschrittlaufs aus (302). Kamera 11 -> 0
+zurueckgestellt, Steuerung zurueck, in **beiden** Armen. Die geblockten Scheiben laufen weiter mit
+2/Bild gegen 1/Bild und fallen danach zurueck. Und die Beschriftungen kommen pro Schritt aus
+`Inventory.csv`, sind also verschieden — ein Einschrittlauf haette das nicht zeigen koennen.
+
+### Offen
+
+- Das Bildziel je Schritt (`0x8c25ab94` gegen was?) und die vier Floats, die `FUN_8c032cbc` beim
+  ersten Schritt zusaetzlich bekommt.
+- Die Abschlussmeldung `*0x8c2e307c` und `DATABASE_CAPTIONS.CSV`.
+- `API[260]` (`FUN_8c0a6fc4`) ist der Zwilling mit `0x8c25ab98 = 1` und zwei zusaetzlichen
+  Feldern; noch ein reiner Pop-Stub.
+- Die AGD wird pro Levelaufbau zweimal geladen.

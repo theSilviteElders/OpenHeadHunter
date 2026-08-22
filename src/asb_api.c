@@ -254,7 +254,32 @@ static void asb_modal_panel_down(void)
  * box and a camera restore. The corpus starts one-step sequences, so the wait
  * reduces to "until this element's prompt is gone", which is a real end
  * condition rather than a guessed timeout. */
+/* API[259]'s focus sequence, and it is a SEQUENCE -- the single-step reading
+ * this file carried until 2026-08-22 was wrong twice over.
+ *
+ * `FUN_8c0a6e7c` takes three registers, not the four Ghidra's signature
+ * invented (0x8c0a6e80..0x8c0a6ece):
+ *
+ *     r4 = count
+ *     r5 = int *item_indices      -> copied into 0x8C25AB44[i]
+ *     r6 = int *camera_slots      -> copied into 0x8C25AB6C[i]
+ *
+ * and API[259]'s handler passes them as r4=p2, r5=p1, r6=p0, i.e. in script
+ * order `API[259](count, &items, &cams)`. Two of the three arguments are
+ * POINTERS, which the old `asb_pop_int` x3 silently truncated on a 64-bit
+ * host.
+ *
+ * Checked against real bytecode rather than believed: every one of
+ * S27_HQ_3_AS.ASB's call sites is
+ *     PUSH_INT <n> ; ADDR_A 128 ; ADDR_A 140 ; CALL_API 259
+ * with n = 2 on the first and 1 on the rest -- two frame-A arrays and a real
+ * multi-step count. */
+#define ASB_FOCUS_MAX_STEPS 16
 static struct asb_script *g_focus_waiter   = NULL;
+static int                g_focus_items[ASB_FOCUS_MAX_STEPS];
+static int                g_focus_cams[ASB_FOCUS_MAX_STEPS];
+static int                g_focus_count    = 0;
+static int                g_focus_step     = -1;
 static int                g_focus_icon     = -1;
 static int                g_focus_prev_cam = -1;
 
@@ -267,22 +292,10 @@ static int                g_focus_prev_cam = -1;
  * hole is reachable in normal play whenever the focus never registers a
  * waiter. So the teardown runs once per frame, from asb_focus_tick(), and the
  * predicate only answers questions. */
-void asb_focus_tick(void)
-{
-    if (g_focus_icon < 0) return;
-    if (use_prompt_is_showing(g_focus_icon)) return;
-
-    g_focus_waiter = NULL;
-    g_focus_icon   = -1;
-    if (g_focus_prev_cam >= 0) camera_slot_set_active(g_focus_prev_cam);
-    g_focus_prev_cam = -1;
-    player_control_set(1);
-}
 
 static int asb_script_is_blocked(struct asb_script *s)
 {
-    if (g_focus_waiter && g_focus_icon >= 0 && use_prompt_is_showing(g_focus_icon)
-        && s == g_focus_waiter)
+    if (g_focus_waiter && g_focus_step >= 0 && s == g_focus_waiter)
         return 1;
     if (g_modal_waiter_count == 0) return 0;
     if (!ui_text_message_box_active()) {
@@ -9901,6 +9914,57 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visib
     player_control_set(0);
 }
 
+/* How long one step holds the screen before the next. The DC compares its own
+ * frame counter (0x8c25ab94) against a per-step target this pass did not pin
+ * down, so the prompt's lifetime is the step boundary here -- a port choice,
+ * marked as one. */
+#define ASB_FOCUS_STEP_FRAMES 90
+
+/* Begin step `n`, or finish the sequence when there is none. */
+static void asb_focus_enter_step(int n)
+{
+    if (n >= g_focus_count) {
+        /* The DC's own teardown at 0x8c0a722e..0x8c0a723e: camera back to the
+         * slot snapshotted at 0x8c25ab90, player control back on. */
+        g_focus_step   = -1;
+        g_focus_icon   = -1;
+        g_focus_count  = 0;
+        g_focus_waiter = NULL;
+        if (g_focus_prev_cam >= 0) camera_slot_set_active(g_focus_prev_cam);
+        g_focus_prev_cam = -1;
+        player_control_set(1);
+        return;
+    }
+
+    g_focus_step = n;
+    int idx = g_focus_items[n];
+    int cam = g_focus_cams[n];
+
+    if (cam > 0) camera_slot_set_active(cam);
+
+    int h = agd_item_object_handle(idx);
+    GameObject *o = asb_resolve_obj(h);
+    if (!o) {
+        int ps = asb_get_player_slot();
+        if (ps >= 0) o = asb_resolve_obj(ps);
+    }
+    if (o) {
+        g_cam_track_target[0] = o->pos[0];
+        g_cam_track_target[1] = o->pos[1];
+        g_cam_track_target[2] = o->pos[2];
+        g_cam_track_valid     = 1;
+    }
+    g_focus_icon = idx;
+    use_prompt_show_timed(idx, NULL, ASB_FOCUS_STEP_FRAMES);
+}
+
+void asb_focus_tick(void)
+{
+    if (g_focus_step < 0) return;
+    if (g_focus_icon >= 0 && use_prompt_is_showing(g_focus_icon)) return;
+    asb_focus_enter_step(g_focus_step + 1);
+}
+
 static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_element (tentative) */
 {
     /* DC: pops 3 ints and forwards into FUN_8c0a6e7c(item_index, count,
@@ -9948,92 +10012,52 @@ static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_elemen
      * inside a script, so the brief freeze/focus beat does not happen -- the
      * point is published, the camera only moves if the script also drives
      * API[151]. */
-    int cam259 = asb_pop_int(s);           /* value = CAMERA SLOT, see below */
-    (void)asb_pop_int(s);                  /* count  */
-    int idx259 = asb_pop_int(s);           /* item-table index */
-    int h259 = agd_item_object_handle(idx259);
-    GameObject *o259 = asb_resolve_obj(h259);
-    if (!o259) {
-        int ps = asb_get_player_slot();
-        if (ps >= 0) o259 = asb_resolve_obj(ps);
+    /* ARGUMENT SHAPE CORRECTED 2026-08-22 -- see the block comment at
+     * g_focus_items above. It is `API[259](count, &items, &cams)`, two of the
+     * three being POINTERS into the script's own frame A. The previous three
+     * `asb_pop_int` calls truncated both of them on a 64-bit host and then
+     * used the wrong one as an item index.
+     *
+     * Pop order is LIFO, so the camera array comes off first. */
+    const int32_t *cams259  = (const int32_t *)asb_pop_ref(s);
+    const int32_t *items259 = (const int32_t *)asb_pop_ref(s);
+    int            n259     = asb_pop_int(s);
+
+    if (!items259 || n259 <= 0) return;
+    if (n259 > ASB_FOCUS_MAX_STEPS) n259 = ASB_FOCUS_MAX_STEPS;
+
+    for (int i = 0; i < n259; i++) {
+        g_focus_items[i] = (int)items259[i];
+        g_focus_cams[i]  = cams259 ? (int)cams259[i] : 0;
     }
-    if (o259) {
-        g_cam_track_target[0] = o259->pos[0];
-        g_cam_track_target[1] = o259->pos[1];
-        g_cam_track_target[2] = o259->pos[2];
-        g_cam_track_valid     = 1;
+    g_focus_count = n259;
 
-        /* 2026-08-22: the beat now has its on-screen half.
-         *
-         * FUN_8c0a6e7c's tail is `prev = get_game_mode(); set_game_mode(0xf);
-         * FUN_8c04efe0(); set_game_mode(prev)` -- the same blocking-mode shape
-         * as API[351]'s mode 10, and mode 15's own per-frame callback (the
-         * function around 0x8c0a7174, which Ghidra never discovered) steps
-         * through the arrays this call filled, and per step calls
-         * FUN_8c0a8600 (the modal box) and FUN_8c08281a(&caption[n], n) --
-         * the interaction prompt. So API[259] is not just a camera nudge: it
-         * is "focus this element and put its prompt on screen".
-         *
-         * TIMED, NOT BLOCKING, and the reason is concrete rather than
-         * cautious: FUN_8c08281a's variant sets life = -1, and what ends the
-         * DC's prompt is the step machine finishing the sequence. This port
-         * has no step machine, so an un-timed prompt would never come down
-         * and a blocked script would never resume. 90 frames is a port
-         * choice, marked as such.
-         *
-         * The caption is now the DC's own string, not a stand-in: that
-         * 128-byte-stride table at 0x8c14db14 is filled by `FUN_8c07b210`
-         * parsing `Locale\Inventory.csv`, one row per line, column chosen by
-         * the language global -- so row `n` is the item's localized name, and
-         * `n` is the same index that picks the icon. See locale.c.
-         *
-         * Whether the AGD ITEM index and that row number really share a
-         * numbering is still NOT verified; this passes the item index
-         * through, which is the DC's own shape, but the shape is the
-         * evidence, not a check. */
-        use_prompt_show_timed(idx259, NULL, 90);
+    /* FUN_8c0a6e7c's own prologue: snapshot the live camera slot
+     * (`_DAT_8c25ab90 = _DAT_8c2055d0`) and take the player's control
+     * (0x8c0a71fa). Both are undone when the sequence ends. */
+    g_focus_prev_cam = camera_slot_get_active();
+    player_control_set(0);
 
-        /* And the wait. This is the piece the earlier entry listed as
-         * missing: the DC does not return from FUN_8c0a6e7c until mode 15's
-         * loop ends, so the calling script must not advance either. Per-script
-         * suspension, same mechanism and the same deliberate divergence as
-         * API[351] -- the DC freezes the whole game, this freezes the caller.
-         * See asb_level.h. */
-        /* THE CAMERA HALF, 2026-08-22. `FUN_8c0a6e7c` stores the caller's
-         * value array at 0x8c25ab6c and mode 15's callback feeds it to
-         * `FUN_8c032cbc` (first step) / `FUN_8c032a72` (later steps) -- and
-         * both of those index `0x8c2051d0`, the camera-slot table this port
-         * already implements, printing "%d No such camera!" on a null entry.
-         * So the "value" argument is a CAMERA SLOT, not an opaque number; the
-         * earlier note calling it a step value is retracted.
-         *
-         * The starter also snapshots the live slot (`_DAT_8c25ab90 =
-         * _DAT_8c2055d0`) and the callback restores it with
-         * `FUN_8c032a72(_DAT_8c25ab90)` when the sequence ends. Reproduced. */
-        if (cam259 > 0) {
-            g_focus_prev_cam = camera_slot_get_active();
-            camera_slot_set_active(cam259);
-        } else {
-            g_focus_prev_cam = -1;
+    static int fnb = -1;
+    if (fnb < 0) { const char *e = getenv("HH_FOCUS_NOBLOCK"); fnb = (e && e[0] && e[0] != '0'); }
+    if (!fnb) {
+        g_focus_waiter = s;
+        asb_set_script_block_fn(asb_script_is_blocked);
+    }
+
+    asb_focus_enter_step(0);
+
+    static int ftr = -1;
+    if (ftr < 0) { const char *e = getenv("HH_FOCUS_TRACE"); ftr = (e && e[0] && e[0] != '0'); }
+    if (ftr) {
+        fprintf(stderr, "[focus] '%s' API[259] %d Schritt(e):",
+                s && s->name ? s->name : "?", n259);
+        for (int i = 0; i < n259; i++) {
+            const char *nm = locale_inventory_row(g_focus_items[i]);
+            fprintf(stderr, " [%d] item=%d cam=%d '%s'",
+                    i, g_focus_items[i], g_focus_cams[i], nm ? nm : "-");
         }
-        /* And the agency gate: 0x8c0a71fa clears the player's control byte on
-         * entry, 0x8c0a723e sets it again on the way out. */
-        player_control_set(0);
-
-        static int fnb = -1;
-        if (fnb < 0) { const char *e = getenv("HH_FOCUS_NOBLOCK"); fnb = (e && e[0] && e[0] != '0'); }
-        g_focus_icon = idx259;          /* always -- it drives the teardown */
-        if (!fnb) {
-            g_focus_waiter = s;
-            asb_set_script_block_fn(asb_script_is_blocked);
-        }
-        static int ftr = -1;
-        if (ftr < 0) { const char *e = getenv("HH_FOCUS_TRACE"); ftr = (e && e[0] && e[0] != '0'); }
-        if (ftr)
-            fprintf(stderr, "[focus] '%s' API[259] idx=%d obj='%s' cap='%s' blocked=%d\n",
-                    s && s->name ? s->name : "?", idx259, o259->name,
-                    locale_inventory_row(idx259) ? locale_inventory_row(idx259) : "-",
-                    !fnb);
+        fprintf(stderr, " blockiert=%d\n", !fnb);
     }
 }
 

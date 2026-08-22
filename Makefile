@@ -56,6 +56,7 @@ SRC_OBJS = \
     src/loat_marker.o \
     src/hud_sprite.o \
     src/inventory.o \
+    src/document_db.o \
     src/indicator.o \
     src/use_prompt.o \
     src/player_control.o \

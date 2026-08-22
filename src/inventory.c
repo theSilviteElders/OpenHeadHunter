@@ -301,6 +301,11 @@ const InvSlot *inventory_slot(int i)
     return &g_slots[i];
 }
 
+int inventory_ammo_id(int i)
+{
+    return (i >= 0 && i < INV_AMMO_CATEGORIES) ? g_ammo_ids[i] : -1;
+}
+
 void inventory_dump(const char *why)
 {
     fprintf(stderr, "[inv] %s -- Stufe=%d, %d Steckplatz/Plaetze\n",

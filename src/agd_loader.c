@@ -11,6 +11,7 @@
 #include "camera.h"
 #include "object.h"
 #include "ahf_manager.h"
+#include "loat_marker.h"
 
 typedef struct {
     const uint8_t *data;
@@ -1113,6 +1114,18 @@ void agd_loat_set_enabled(int i, int on)
     asb_cond_flag_write(0x30, i, on ? 1 : 0);
 }
 
+float agd_loat_runtime(int i)
+{
+    if (i < 0 || i >= g_loat_count) return 1.0f;
+    return g_loat_records[i].runtime;
+}
+
+void agd_loat_set_runtime(int i, float v)
+{
+    if (i < 0 || i >= g_loat_count) return;
+    g_loat_records[i].runtime = v;
+}
+
 int agd_loat_register_all(const AgdFile *file)
 {
     agd_loat_reset();
@@ -1147,6 +1160,10 @@ int agd_loat_register_all(const AgdFile *file)
 
     fprintf(stderr, "[agd] LOAT: %d point(s), %d newly initialised, %d enabled\n",
             g_loat_count, inited, enabled);
+    /* The draw side (FUN_8c082e68) has no separate init on the DC -- it is
+     * simply part of the frame once the table is non-empty. Installing it
+     * here keeps that coupling. */
+    loat_marker_init();
     return g_loat_count;
 }
 

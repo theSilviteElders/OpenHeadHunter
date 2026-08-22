@@ -320,6 +320,10 @@ const float *agd_loat_pos(int i);
 float agd_loat_radius_sq(int i);
 int  agd_loat_enabled(int i);
 void agd_loat_set_enabled(int i, int on);
+/* Record +0x10, the per-frame fade state FUN_8c082e68 drives. 0 = fully
+ * visible, 1 = faded out / not drawn. Owned by src/loat_marker.c. */
+float agd_loat_runtime(int i);
+void  agd_loat_set_runtime(int i, float v);
 
 /* FUN_8c025e34 / API[269]: clear look-at point `idx` unless a live item still
  * stands EXACTLY at its coordinates. Returns 1 if cleared. */

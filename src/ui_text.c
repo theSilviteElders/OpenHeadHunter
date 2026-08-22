@@ -45,6 +45,29 @@ static char g_msgbox_font[64];   /* DC: the 0x20-byte name buffer at 0x8c25abb4 
 static char g_msgbox_body[UI_TEXT_MAX];
 static int  g_msgbox_active = 0;
 
+/* The typewriter reveal counter, DC `_DAT_8c25ac54`.  Ground truth is
+ * `FUN_8c0a8740`, the mode-10 per-frame callback `FUN_8c0a8600` installs:
+ *
+ *   if (input(pad, 2)) {                       // 0x8c0a8750..0x8c0a875a
+ *       len = strlen(text);
+ *       if (_DAT_8c25ac54 >= len) return 0;    // -> the blocking loop ends
+ *       _DAT_8c25ac54 = len;                   // first press: reveal it all
+ *   }
+ *   ...
+ *   if (_DAT_8c25ac54 < strlen(text))          // 0x8c0a8804..0x8c0a8810
+ *       _DAT_8c25ac54 += 2;                    // TWO characters per frame
+ *
+ * So one press completes the line, the next dismisses it, and nothing else
+ * ends the box.  `FUN_8c0a8600` zeroes the counter at 0x8c0a8702 right before
+ * entering the loop, which is why it is reset in show_message_box() here.
+ *
+ * Kept as a float only so the rate survives a frame cap other than the DC's
+ * 30 fps; the integer it feeds is the DC's own counter. */
+static float g_msgbox_reveal   = 0.0f;
+static int   g_msgbox_prev_btn = 0;
+static int   g_msgbox_frames   = 0;
+static long  g_msgbox_auto     = -1;   /* HH_MSGBOX_AUTO, see below */
+
 /* Expand the escape sequences the DC's message-box path handles
  * (`FUN_8c0a8600` expands \n, \t and \\ before staging the text). Subtitles
  * go through a different, non-expanding path on the DC, so this is applied
@@ -415,6 +438,8 @@ static void ui_text_overlay(void)
                      255, 255, 255, g_subtitle);
     }
 
+    if (g_msgbox_active) ui_text_msgbox_tick();
+
     if (g_msg_ok && g_msgbox_active) {
         /* The first argument is the FONT, not a title -- see
          * ui_text_show_message_box(). Fall back to the built-in message font
@@ -423,8 +448,17 @@ static void ui_text_overlay(void)
         if (!mf) mf = &g_font_msg;
         float scale = (float)vh / 480.0f;
         float y = (float)vh * 0.35f;
+        /* Only the revealed prefix is drawn -- the DC passes the same buffer
+         * truncated at `_DAT_8c25ac54` to its own text call. */
+        char shown[UI_TEXT_MAX];
+        int  cut = (int)g_msgbox_reveal;
+        int  len = (int)strlen(g_msgbox_body);
+        if (cut > len) cut = len;
+        if (cut < 0)   cut = 0;
+        memcpy(shown, g_msgbox_body, (size_t)cut);
+        shown[cut] = '\0';
         /* Body may carry embedded newlines from expand_escapes(). */
-        const char *p = g_msgbox_body;
+        const char *p = shown;
         while (*p) {
             char line[UI_TEXT_MAX];
             int  n = 0;
@@ -532,6 +566,9 @@ void ui_text_show_message_box(const char *font_name, const char *body_key)
     if (body_key && *body_key) {
         expand_escapes(locale_get(body_key), g_msgbox_body, sizeof(g_msgbox_body));
         g_msgbox_active = g_msgbox_body[0] ? 1 : 0;
+        g_msgbox_reveal = 0.0f;      /* DC 0x8c0a8702: _DAT_8c25ac54 = 0 */
+        g_msgbox_frames = 0;
+        g_msgbox_prev_btn = 1;       /* a button already held must be released first */
     } else {
         g_msgbox_body[0] = '\0';
         g_msgbox_active = 0;
@@ -540,3 +577,55 @@ void ui_text_show_message_box(const char *font_name, const char *body_key)
 
 void ui_text_dismiss_message_box(void) { g_msgbox_active = 0; }
 int  ui_text_message_box_active(void)  { return g_msgbox_active; }
+
+/* Whether the player is asking the box to move on.  The DC reads one specific
+ * pad entry (`FUN_8c08d890(pad, 2)`); which physical button that index is was
+ * not resolved, so every conventional confirm binding is accepted here.  SPACE
+ * is deliberately NOT one of them -- it is the archive-cycle key in both
+ * scenes, and on the DC normal input is suspended while the box is up, which
+ * this port cannot do. */
+static int msgbox_confirm_down(void)
+{
+    if (g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_KP_ENTER])
+        return 1;
+    /* SDL_CONTROLLER_BUTTON_A / _B */
+    if (g_input.gp_buttons & ((1u << 0) | (1u << 1))) return 1;
+    return 0;
+}
+
+int ui_text_msgbox_revealed(void) { return (int)g_msgbox_reveal; }
+int ui_text_msgbox_length(void)   { return (int)strlen(g_msgbox_body); }
+
+void ui_text_msgbox_tick(void)
+{
+    if (!g_msgbox_active) return;
+    g_msgbox_frames++;
+
+    if (g_msgbox_auto < 0) {
+        const char *e = getenv("HH_MSGBOX_AUTO");
+        g_msgbox_auto = (e && e[0]) ? strtol(e, NULL, 0) : 0;
+        if (g_msgbox_auto < 0) g_msgbox_auto = 0;
+    }
+
+    int len = (int)strlen(g_msgbox_body);
+
+    /* Input first, then the advance -- FUN_8c0a8740's own order. */
+    int down = msgbox_confirm_down();
+    if (down && !g_msgbox_prev_btn) {
+        if ((int)g_msgbox_reveal >= len) { g_msgbox_active = 0; g_msgbox_prev_btn = down; return; }
+        g_msgbox_reveal = (float)len;
+    }
+    g_msgbox_prev_btn = down;
+
+    if ((int)g_msgbox_reveal < len)
+        g_msgbox_reveal += 2.0f * (kmyGetDeltaTime() * 30.0f);
+    if ((int)g_msgbox_reveal > len) g_msgbox_reveal = (float)len;
+
+    /* PORT-ONLY, OFF BY DEFAULT.  The DC has no timeout: the box stays until
+     * the player presses the button, and so does this one.  An unattended
+     * headless run has no player, so a script that opens a box would block
+     * for the whole run -- set HH_MSGBOX_AUTO=<frames> to close it anyway.
+     * Left at 0 so the shipped behaviour stays the DC's. */
+    if (g_msgbox_auto > 0 && g_msgbox_frames >= g_msgbox_auto)
+        g_msgbox_active = 0;
+}

@@ -1,0 +1,291 @@
+/* loat_marker.c -- see loat_marker.h for the ground truth this reproduces. */
+
+#include "loat_marker.h"
+#include "agd_loader.h"
+#include "object.h"
+#include "asb_vm.h"
+#include "camera.h"
+#include "kamui2.h"
+
+#include <GL/gl.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+/* FUN_8c082f60: the cull is on the SQUARED distance, so this is 500 units. */
+#define LOAT_CULL_DIST_SQ   250000.0f
+/* FUN_8c082ffc: how far the point is pulled toward the viewer before it is
+ * projected, so the marker does not sink into the surface it sits on. */
+#define LOAT_NUDGE_TOWARD_VIEW 10.0f
+/* The DC's own screen space; the on-screen test at 0x8c082fba..0x8c082fd8 is
+ * against these two literals and nothing else. */
+#define DC_SCREEN_W  640.0f
+#define DC_SCREEN_H  480.0f
+/* Stands in for the sprite template's own extent, which lives in the data
+ * FUN_8c0c57ec walks and was not chased. See loat_marker.h. */
+#define LOAT_MARKER_WORLD_SIZE 15.0f
+
+/* The blink oscillator, DC 0x8c14b728 / 0x8c14b72c. Its initial values are
+ * whatever the .bss holds at boot, i.e. zero -- which the first frame's
+ * `0.09 > phase` branch immediately turns into a rising step, so starting
+ * both at zero here matches. */
+static float g_phase = 0.0f;
+static float g_step  = 0.0f;
+
+static int   g_suppressed = 0;
+static int   g_installed  = 0;
+static int   g_drawn      = 0;
+
+void loat_marker_set_suppressed(int on) { g_suppressed = on ? 1 : 0; }
+int  loat_marker_suppressed(void)       { return g_suppressed; }
+int  loat_marker_drawn_count(void)      { return g_drawn; }
+
+/* FUN_8c082ca0: 0.5 * (1 - cos(pi*x)). Drives both the alpha ramp and the
+ * size wobble. */
+static float ease_pulse(float x)
+{
+    return 0.5f * (1.0f - cosf((float)M_PI * x));
+}
+
+/* FUN_8c082cce: 1 - cos(pi/2 * x). Drives the fade-out divisor only. */
+static float ease_fade(float x)
+{
+    return 1.0f - cosf((float)M_PI * 0.5f * x);
+}
+
+/* Where the marker distance is measured FROM. The DC reads the hero position
+ * global 0x8c2e1a64 directly (copied at 0x8c082f0e). This port uses the
+ * player object when one is spawned; the camera target is a port-only
+ * fallback so the markers still work in the level viewer, where Jack is not
+ * always placed. */
+static int reference_point(float out[3])
+{
+    ObjectManager *mgr = objman_get_global();
+    int ps = asb_get_player_slot();
+    if (mgr && ps >= 0 && ps < mgr->count && mgr->slots[ps]) {
+        const GameObject *p = mgr->slots[ps];
+        out[0] = p->pos[0]; out[1] = p->pos[1]; out[2] = p->pos[2];
+        return 1;
+    }
+    Camera *cam = camera_get_active();
+    if (!cam) return 0;
+    out[0] = cam->target[0]; out[1] = cam->target[1]; out[2] = cam->target[2];
+    return 1;
+}
+
+/* World -> DC 640x480 screen space, plus the clip-space w the DC's `K/z`
+ * perspective factor is derived from. Returns 0 for anything behind the eye,
+ * which the DC gets for free from its own divide blowing the 640x480 test. */
+static int project(const Camera *cam, const float p[3],
+                   float *out_x, float *out_y, float *out_w)
+{
+    const float *v = cam->view;
+    const float *m = cam->proj;
+
+    /* GL column-major: column j starts at index 4*j. */
+    float cx = v[0]*p[0] + v[4]*p[1] + v[8] *p[2] + v[12];
+    float cy = v[1]*p[0] + v[5]*p[1] + v[9] *p[2] + v[13];
+    float cz = v[2]*p[0] + v[6]*p[1] + v[10]*p[2] + v[14];
+
+    float clip_x = m[0]*cx + m[4]*cy + m[8] *cz + m[12];
+    float clip_y = m[1]*cx + m[5]*cy + m[9] *cz + m[13];
+    float clip_w = m[3]*cx + m[7]*cy + m[11]*cz + m[15];
+
+    if (clip_w <= 0.0001f) return 0;
+
+    *out_x = (clip_x / clip_w * 0.5f + 0.5f) * DC_SCREEN_W;
+    *out_y = (0.5f - clip_y / clip_w * 0.5f) * DC_SCREEN_H;
+    *out_w = clip_w;
+    return 1;
+}
+
+static void draw_marker(float x, float y, float r, float a)
+{
+    /* Four corner brackets plus a centre dot. The DC draws a sprite here;
+     * this is a stand-in, see loat_marker.h. */
+    const float arm = r * 0.45f;
+    glColor4f(1.0f, 1.0f, 1.0f, a);
+    glBegin(GL_LINES);
+        glVertex2f(x - r, y - r); glVertex2f(x - r + arm, y - r);
+        glVertex2f(x - r, y - r); glVertex2f(x - r, y - r + arm);
+        glVertex2f(x + r, y - r); glVertex2f(x + r - arm, y - r);
+        glVertex2f(x + r, y - r); glVertex2f(x + r, y - r + arm);
+        glVertex2f(x - r, y + r); glVertex2f(x - r + arm, y + r);
+        glVertex2f(x - r, y + r); glVertex2f(x - r, y + r - arm);
+        glVertex2f(x + r, y + r); glVertex2f(x + r - arm, y + r);
+        glVertex2f(x + r, y + r); glVertex2f(x + r, y + r - arm);
+    glEnd();
+    float d = r * 0.12f;
+    if (d < 1.0f) d = 1.0f;
+    glBegin(GL_QUADS);
+        glVertex2f(x - d, y - d); glVertex2f(x + d, y - d);
+        glVertex2f(x + d, y + d); glVertex2f(x - d, y + d);
+    glEnd();
+}
+
+/* HH_LOAT_TEST=<frame> prints, once, what every point resolved to. Values,
+ * not a verdict -- a pass/fail line here would hide exactly the numbers that
+ * say whether the cull, the projection or the fade is the thing misbehaving. */
+static void loat_marker_selftest(int fired, float ref[3], int have_ref)
+{
+    static int off = 0, done = 0;
+    static long want = -1;
+    if (off || done) return;
+    if (want < 0) {
+        const char *e = getenv("HH_LOAT_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 120;
+    }
+    if ((long)kmyGetFrameCount() < want) return;
+    done = 1;
+
+    fprintf(stderr, "[loat-test] frame %lu: %d point(s), phase=%.3f step=%.3f "
+                    "suppressed=%d drawn=%d ref=%s(%.1f %.1f %.1f)\n",
+            (unsigned long)kmyGetFrameCount(), agd_loat_count(),
+            g_phase, g_step, g_suppressed, fired,
+            have_ref ? "yes" : "NONE", ref[0], ref[1], ref[2]);
+
+    Camera *cam = camera_get_active();
+    for (int i = 0; i < agd_loat_count(); i++) {
+        const float *p = agd_loat_pos(i);
+        if (!p) continue;
+        float d2 = -1.0f, sx = 0.0f, sy = 0.0f, w = 0.0f;
+        if (have_ref) {
+            float dx = ref[0]-p[0], dy = ref[1]-p[1], dz = ref[2]-p[2];
+            d2 = dx*dx + dy*dy + dz*dz;
+        }
+        int on = cam ? project(cam, p, &sx, &sy, &w) : 0;
+        fprintf(stderr, "[loat-test]   %2d: enabled=%d pos=(%.1f %.1f %.1f) "
+                        "dist2=%.0f (cull %.0f) runtime=%.3f screen=%s(%.1f %.1f) w=%.1f\n",
+                i, agd_loat_enabled(i), p[0], p[1], p[2],
+                d2, LOAT_CULL_DIST_SQ, agd_loat_runtime(i),
+                on ? "" : "BEHIND", sx, sy, w);
+    }
+}
+
+static void loat_marker_overlay(void)
+{
+    int n = agd_loat_count();
+    g_drawn = 0;
+
+    /* The oscillator runs whether or not anything draws -- it is a global on
+     * the DC, advanced once at the top of FUN_8c082e68 before the loop. */
+    float dtf = kmyGetDeltaTime() * 30.0f;   /* the DC ran this at 30 fps */
+    g_phase += g_step * dtf;
+    if (g_phase > 0.9f)       g_step = -0.1f;
+    else if (0.09f > g_phase) g_step =  0.09f;
+
+    float ref[3] = { 0.0f, 0.0f, 0.0f };
+    int have_ref = reference_point(ref);
+    Camera *cam = camera_get_active();
+
+    if (n <= 0 || !have_ref || !cam) { loat_marker_selftest(0, ref, have_ref); return; }
+
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+
+    float wave  = ease_pulse(g_phase);
+    float alpha = (95.0f * wave + 160.0f) / 255.0f;
+    if (alpha > 1.0f) alpha = 1.0f;
+
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_FOG);
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    for (int i = 0; i < n; i++) {
+        const float *p = agd_loat_pos(i);
+        if (!p) continue;
+
+        if (!agd_loat_enabled(i)) { agd_loat_set_runtime(i, 1.0f); continue; }
+
+        float dx = ref[0]-p[0], dy = ref[1]-p[1], dz = ref[2]-p[2];
+        if (dx*dx + dy*dy + dz*dz > LOAT_CULL_DIST_SQ) {
+            agd_loat_set_runtime(i, 1.0f);
+            continue;
+        }
+
+        /* Nudge toward the eye by exactly 10 units, as the DC does. */
+        float ex = cam->pos[0]-p[0], ey = cam->pos[1]-p[1], ez = cam->pos[2]-p[2];
+        float el = sqrtf(ex*ex + ey*ey + ez*ez);
+        float wp[3] = { p[0], p[1], p[2] };
+        if (el > 0.0001f) {
+            float k = LOAT_NUDGE_TOWARD_VIEW / el;
+            wp[0] += ex*k; wp[1] += ey*k; wp[2] += ez*k;
+        }
+
+        float sx, sy, w;
+        if (!project(cam, wp, &sx, &sy, &w) ||
+            sx < 0.0f || sx >= DC_SCREEN_W || sy < 0.0f || sy >= DC_SCREEN_H) {
+            agd_loat_set_runtime(i, 1.0f);
+            continue;
+        }
+
+        /* The suppression gate. Note the asymmetry: the suppressed branch
+         * applies the fade divisor unconditionally and stops drawing at 1.0,
+         * the other only applies it while runtime is still above 0. */
+        float rt = agd_loat_runtime(i);
+        int apply_fade;
+        if (g_suppressed) {
+            if (!(rt < 1.0f)) { agd_loat_set_runtime(i, 1.0f); continue; }
+            rt += 0.05f * dtf;
+            if (rt > 1.0f) rt = 1.0f;
+            apply_fade = 1;
+        } else {
+            if (rt > 0.0f) {
+                rt -= 0.05f * dtf;
+                if (rt < 0.0f) rt = 0.0f;
+            }
+            apply_fade = (rt > 0.0f);
+        }
+        agd_loat_set_runtime(i, rt);
+
+        /* Perspective size. The DC computes K/z once and reuses it for both
+         * the screen mapping and the sprite scale; here the screen mapping is
+         * the port camera's, so the scale is re-derived from the same clip w. */
+        float ppu  = 0.5f * (float)vh * cam->proj[5] / w;
+        float size = (0.1f * wave + 0.7f) * ppu * LOAT_MARKER_WORLD_SIZE;
+        if (apply_fade) size /= (4.0f * ease_fade(rt) + 1.0f);
+        if (size < 2.0f) size = 2.0f;
+
+        draw_marker(sx * (float)vw / DC_SCREEN_W, sy * (float)vh / DC_SCREEN_H,
+                    size, alpha);
+        g_drawn++;
+    }
+
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+
+    loat_marker_selftest(g_drawn, ref, have_ref);
+}
+
+void loat_marker_init(void)
+{
+    if (g_installed) return;
+    /* The suppression gate has no driver on this port yet (it is a game-mode
+     * signal on the DC), so it is also the one arm of the behaviour that a
+     * measurement cannot reach otherwise -- hence the override. */
+    const char *e = getenv("HH_LOAT_SUPPRESS");
+    if (e && e[0] && e[0] != '0') g_suppressed = 1;
+    kmyAddOverlayHook(loat_marker_overlay);
+    g_installed = 1;
+}
+
+void loat_marker_shutdown(void)
+{
+    /* kamui2 has no remove-hook call; the hook is harmless with an empty
+     * table, which is what agd_loat_reset() leaves behind. */
+    g_drawn = 0;
+}

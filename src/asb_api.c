@@ -209,6 +209,63 @@ static void asb_emitter_register(asb_script_t *s, int sound_id,
  * Re-runs whenever the open archive changes, since the locale table is
  * per-level (the DC rebuilds &DAT_8c14b658 from "Locale\<level>.csv" on
  * every level load). Font loading inside ui_text_init() is idempotent. */
+/* API[351]/[352]: which script is currently waiting on the modal box.
+ *
+ * The DC does not need this -- FUN_8c0a8600 simply does not return until the
+ * box is gone, so the script's own call frame is the wait state.  Here the
+ * handler returns immediately and the VM is told to stop running that one
+ * script until ui_text says the box is closed.  See asb_level.h for why the
+ * suspension is per-script rather than global, and api_351 below for what
+ * that does and does not reproduce. */
+/* A SET, not a single pointer -- but on reasoning, not on a measurement.  An
+ * earlier note here claimed a run had shown a single slot ping-ponging between
+ * two scripts; re-reading the log, every repeat open in it came from the
+ * HH_MSGBOX_AUTO dismissal cycle, one script reopening the box each time it
+ * was closed for it.  That claim is retracted.
+ *
+ * The set is still the right shape: nothing stops two scripts from reaching
+ * API[351] in the same frame before the box closes, and a single slot would
+ * silently release the first of them.  The DC cannot reach that state at all
+ * -- inside its mode-10 loop a second script physically cannot run -- so there
+ * is no DC behaviour to copy here, only a rule that agrees with it in every
+ * case the DC can produce: everyone who asked waits until the box is gone. */
+#define ASB_MODAL_WAITERS 16
+static asb_script_t *g_modal_waiters[ASB_MODAL_WAITERS];
+static int           g_modal_waiter_count = 0;
+
+static int asb_script_is_blocked(struct asb_script *s)
+{
+    if (g_modal_waiter_count == 0) return 0;
+    if (!ui_text_message_box_active()) { g_modal_waiter_count = 0; return 0; }
+    for (int i = 0; i < g_modal_waiter_count; i++)
+        if (g_modal_waiters[i] == s) return 1;
+    return 0;
+}
+
+static int asb_script_is_waiting(const asb_script_t *s)
+{
+    for (int i = 0; i < g_modal_waiter_count; i++)
+        if (g_modal_waiters[i] == s) return 1;
+    return 0;
+}
+
+static void asb_block_on_message_box(asb_script_t *s)
+{
+    /* The control arm.  Without a way to switch the suspension OFF, a run
+     * that shows one box open per level proves nothing -- the script might
+     * simply never have reached the call twice. */
+    static int noblock = -1;
+    if (noblock < 0) { const char *e = getenv("HH_MSGBOX_NOBLOCK"); noblock = (e && e[0] && e[0] != '0'); }
+    if (noblock) return;
+
+    if (!ui_text_message_box_active()) return;   /* empty/absent text: nothing to wait for */
+    if (!s || asb_script_is_waiting(s)) return;
+    if (g_modal_waiter_count < ASB_MODAL_WAITERS)
+        g_modal_waiters[g_modal_waiter_count++] = s;
+    asb_set_script_block_fn(asb_script_is_blocked);
+}
+
+
 static void asb_ensure_ui_text(void)
 {
     static char last_archive[128] = "";
@@ -241,6 +298,20 @@ static void asb_ensure_ui_text(void)
     if (locale_load_from_ahf("INVENTORY") > 0) loaded = 1;
     if (!loaded)
         fprintf(stderr, "[asb] no locale table found for archive '%s'\n", cur);
+}
+void asb_show_message_box_blocking(struct asb_script *s,
+                                   const char *font, const char *body_key)
+{
+    asb_ensure_ui_text();
+    ui_text_show_message_box(font, body_key);
+    asb_block_on_message_box(s);
+    static int trace = -1;
+    if (trace < 0) { const char *e = getenv("HH_MSGBOX_TRACE"); trace = (e && e[0] && e[0] != '0'); }
+    if (trace)
+        fprintf(stderr, "[msgbox] %p '%s' font=%s key='%s' -> active=%d len=%d blocked=%d\n", (void*)s,
+                s && s->name ? s->name : "?", font ? font : "-", body_key ? body_key : "-",
+                ui_text_message_box_active(), ui_text_msgbox_length(),
+                asb_script_is_waiting(s));
 }
 
 /* ------------------------------------------------------------------ */
@@ -12292,10 +12363,33 @@ static void api_351(asb_script_t *s)   /* [351] FUN_8c0272f4  show_modal_message
      * 0x8c25abb4 and uses it for nothing else -- Ghidra loses the argument
      * registers of that call (`__slow_strcpy()`), which is why reading the
      * decompiled C alone left the question open. See ui_text.c. */
+    /* 2026-08-22: NOW BLOCKING, and the box now reveals itself.  The two
+     * things the entry above listed as missing turned out to be one omission.
+     *
+     * FUN_8c0a8600's tail (0x8c0a86ee..0x8c0a8712) is five steps:
+     *     prev = get_game_mode();          // FUN_8c073980
+     *     set_game_mode(10);               // FUN_8c073870
+     *     _DAT_8c25ac54 = 0;               // reveal counter
+     *     FUN_8c04efe0(0);                 // the blocking frame loop
+     *     set_game_mode(prev);
+     * and the loop ends when mode 10's own per-frame callback FUN_8c0a8740
+     * returns 0, which happens on a confirm press once the text is fully
+     * revealed.  See ui_text.c for that callback, decoded line by line.
+     *
+     * WHAT IS REPRODUCED: the typewriter reveal at two characters per frame,
+     * press-to-complete / press-again-to-dismiss, and the fact that the
+     * calling script executes no further instruction until the box is gone.
+     *
+     * WHAT IS NOT: mode 10 itself.  The DC suspends the whole game; this
+     * suspends only the script that opened the box.  Everything else -- other
+     * scripts, the object update, input -- keeps running.  Reproducing the
+     * global freeze needs a game-mode stack this port does not have, and
+     * faking it from inside an API handler would mean re-entering the frame
+     * from the middle of a script.  The narrow version is the part that can be
+     * justified line for line; the rest is named here rather than guessed. */
     const char *body = asb_pop_str(s);
     const char *font = asb_pop_str(s);
-    asb_ensure_ui_text();
-    ui_text_show_message_box(font, body);
+    asb_show_message_box_blocking(s, font, body);
 }
 
 static void api_352(asb_script_t *s)   /* [352] FUN_8c027324  show_modal_message_box_with_panel (tentative) */
@@ -12333,10 +12427,12 @@ static void api_352(asb_script_t *s)   /* [352] FUN_8c027324  show_modal_message
      * that is the indicator system, not the text layer, and this port has no
      * indicator system yet. So the text shows, the panel behind it does
      * not. */
+    /* 2026-08-22: blocking too -- FUN_8c027324 forwards to the same
+     * FUN_8c0a8600, so it inherits the same mode-10 wait.  The indicator-slot
+     * 0x73 backing panel is still the one remaining difference from API[351]. */
     const char *body = asb_pop_str(s);
     const char *font = asb_pop_str(s);
-    asb_ensure_ui_text();
-    ui_text_show_message_box(font, body);
+    asb_show_message_box_blocking(s, font, body);
 }
 
 static void api_353(asb_script_t *s)   /* [353] FUN_8c0273b4  start_stream_slot (tentative) */

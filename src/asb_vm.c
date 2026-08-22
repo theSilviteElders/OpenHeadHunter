@@ -9,6 +9,8 @@
 #include "ui_text.h"
 #include "map_hud.h"
 #include "hud_radar.h"
+#include "kamui2.h"
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -452,10 +454,22 @@ int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
 /* Interpreter loop (mirrors FUN_8c0dc278 inner switch)               */
 /* ------------------------------------------------------------------ */
 
+/* Set by asb_api.c through asb_set_script_block_fn(); see asb_level.h. */
+static int (*g_script_block_fn)(asb_script_t *) = NULL;
+
+void asb_set_script_block_fn(int (*fn)(asb_script_t *))
+{
+    g_script_block_fn = fn;
+}
+
 void asb_script_execute(asb_script_t *s)
 {
     if (!s || !s->active) return;
 
+    /* External suspension (the modal message box).  Checked ahead of the
+     * sleep counter so a blocked script does not also burn its sleep frames
+     * while it waits. */
+    if (g_script_block_fn && g_script_block_fn(s)) return;
 
     /* API[426] sleep: count down one frame, skip execution while sleeping */
     if (s->sleep_remaining > 0) {
@@ -1015,8 +1029,58 @@ void asb_manager_tick_timers(asb_manager_t *m)
     }
 }
 
+/* HH_MSGBOX_TEST=<frame>: at that frame, open a modal box on the first live
+ * script through the same entry point API[351] uses, then print, once per
+ * frame, the two numbers that decide whether this works -- the reveal counter
+ * and the blocked script's PC.  A pass/fail line would hide exactly those:
+ * "blocked" is only meaningful if the PC is the SAME number every frame, and
+ * "typewriter" only if the reveal is a DIFFERENT one. */
+static void asb_msgbox_selftest(asb_manager_t *m)
+{
+    static int   off = 0, armed = 0;
+    static long  want = -1;
+    static asb_script_t *sub = NULL;
+    static uint8_t *pc0 = NULL;
+
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_MSGBOX_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 120;
+    }
+
+    long frame = (long)kmyGetFrameCount();
+    if (!armed) {
+        if (frame < want) return;
+        for (int i = 0; i < m->count && !sub; i++)
+            if (m->scripts[i] && m->scripts[i]->active) sub = m->scripts[i];
+        if (!sub) { fprintf(stderr, "[msgbox-test] no active script to block\n"); off = 1; return; }
+        pc0 = sub->pc;
+        asb_show_message_box_blocking(sub, "font_big", "HH_MSGBOX_SELFTEST");
+        armed = 1;
+        fprintf(stderr, "[msgbox-test] frame %ld: opened on '%s', pc=%td, "
+                        "box_active=%d len=%d\n",
+                frame, sub->name ? sub->name : "?",
+                (ptrdiff_t)(sub->pc - sub->instr_buf) / 8,
+                ui_text_message_box_active(), ui_text_msgbox_length());
+        return;
+    }
+
+    if (frame > want + 40) { off = 1; return; }
+    fprintf(stderr, "[msgbox-test] frame %ld: active=%d revealed=%d/%d "
+                    "pc=%td (opened at %td) moved=%d sub_active=%d\n",
+            frame, ui_text_message_box_active(),
+            ui_text_msgbox_revealed(), ui_text_msgbox_length(),
+            (ptrdiff_t)(sub->pc - sub->instr_buf) / 8,
+            (ptrdiff_t)(pc0 - sub->instr_buf) / 8,
+            sub->pc != pc0, sub->active);
+}
+
 void asb_manager_execute_all(asb_manager_t *m)
 {
+    asb_msgbox_selftest(m);
+
     /* Per-frame check, so a level whose scripts have gone quiet still exits
      * on the signal -- the CALL_API path alone left such a run hanging until
      * SIGKILL. */

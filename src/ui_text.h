@@ -86,6 +86,17 @@ void ui_text_show_message_box(const char *font_name, const char *body_key);
 void ui_text_dismiss_message_box(void);
 int  ui_text_message_box_active(void);
 
+/* One frame of the box's own state machine: the DC's two-characters-per-frame
+ * typewriter reveal and its confirm-button handling (first press completes the
+ * line, second dismisses).  Driven from the text overlay; see ui_text.c for
+ * the FUN_8c0a8740 ground truth. */
+void ui_text_msgbox_tick(void);
+
+/* The DC's `_DAT_8c25ac54` and the length it counts toward, so a measurement
+ * can print the reveal instead of asserting on it. */
+int  ui_text_msgbox_revealed(void);
+int  ui_text_msgbox_length(void);
+
 /* ------------------------------------------------------------------ */
 /* Screen-text stack -- API[287]/create_screen_text                     */
 /* ------------------------------------------------------------------ */

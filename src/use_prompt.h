@@ -87,4 +87,10 @@ void use_prompt_hide(int icon_id, int mode);
 
 int  use_prompt_visible_count(void);
 
+/* Whether a slot for `icon_id` is still alive (any fade state). API[259]'s
+ * mode-15 wait reduces to this: the DC's blocking loop runs until the
+ * sequence's step is done, and with the one-step sequences the corpus
+ * actually starts, that is exactly "until this prompt is gone". */
+int  use_prompt_is_showing(int icon_id);
+
 #endif /* HH_USE_PROMPT_H */

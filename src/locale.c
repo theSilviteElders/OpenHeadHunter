@@ -41,8 +41,25 @@ static char         g_table_name[64];
  *
  * Since this port merges several tables into one array, the row index has to
  * be anchored to where INVENTORY's own block starts. */
-static int g_inv_base  = -1;
-static int g_inv_count = 0;
+/* Generalised 2026-08-22: INVENTORY is not the only table the game addresses
+ * by row. `FUN_8c07b3b8` is a second copy of the same CSV reader that mallocs
+ * each row and stores the pointer in a flat array, and its two call sites at
+ * 0x8c07b8d4/0x8c07b8f8 are:
+ *
+ *     FUN_8c07b3b8(0x8c2e2e1c, "Locale\Database_Captions.csv",  59)
+ *     FUN_8c07b3b8(0x8c2e2f0c, "Locale\String_Collection.csv", 174)
+ *
+ * `0x8c2e2f0c` is exactly the table the indicator system's text id indexes
+ * (`FUN_8c0822cc` copies `*(char**)(0x8c2e2f0c + id*4)` into the slot's
+ * 20-byte buffer), which is what makes API[346]/[349]'s 4th/5th argument
+ * readable at all. The row cap 174 matches STRING_COLLECTION.CSV's 173 lines.
+ *
+ * So the port tracks where each named table's own rows landed inside the
+ * merged record array. */
+#define LOCALE_MAX_BLOCKS 8
+typedef struct { char name[32]; int base, count; } LocaleBlock;
+static LocaleBlock g_blocks[LOCALE_MAX_BLOCKS];
+static int         g_block_count = 0;
 
 void locale_clear(void)
 {
@@ -52,8 +69,7 @@ void locale_clear(void)
     }
     g_rec_count = 0;
     g_table_name[0] = '\0';
-    g_inv_base  = -1;
-    g_inv_count = 0;
+    g_block_count = 0;
 }
 
 /* Split one already-unquoted record into up to LOCALE_FIELDS `;`-separated
@@ -111,9 +127,11 @@ int locale_load_from_memory(const char *data, int len, const char *name)
         g_rec_count++;
     }
 
-    if (name && strcasecmp(name, "INVENTORY") == 0 && g_rec_count > before) {
-        g_inv_base  = before;
-        g_inv_count = g_rec_count - before;
+    if (name && name[0] && g_rec_count > before && g_block_count < LOCALE_MAX_BLOCKS) {
+        LocaleBlock *b = &g_blocks[g_block_count++];
+        snprintf(b->name, sizeof(b->name), "%s", name);
+        b->base  = before;
+        b->count = g_rec_count - before;
     }
 
     fprintf(stderr, "[locale] '%s': +%d records (%d total)\n",
@@ -204,15 +222,31 @@ const char *locale_get(const char *key)
 
 int locale_record_count(void) { return g_rec_count; }
 
-int locale_inventory_row_count(void) { return g_inv_count; }
-
-const char *locale_inventory_row(int n)
+static const LocaleBlock *find_block(const char *table)
 {
-    if (g_inv_base < 0 || n < 0 || n >= g_inv_count) return NULL;
+    if (!table) return NULL;
+    for (int i = 0; i < g_block_count; i++)
+        if (strcasecmp(g_blocks[i].name, table) == 0) return &g_blocks[i];
+    return NULL;
+}
+
+const char *locale_table_row(const char *table, int n)
+{
+    const LocaleBlock *b = find_block(table);
+    if (!b || n < 0 || n >= b->count) return NULL;
     int lang = g_config.language;
     if (lang < 0 || lang >= LOCALE_FIELDS) lang = LOCALE_EN;
-    const LocaleRecord *r = &g_recs[g_inv_base + n];
+    const LocaleRecord *r = &g_recs[b->base + n];
     const char *t = r->fields[lang];
     if (t && *t) return t;
     return r->fields[0];
 }
+
+int locale_table_row_count(const char *table)
+{
+    const LocaleBlock *b = find_block(table);
+    return b ? b->count : 0;
+}
+
+const char *locale_inventory_row(int n) { return locale_table_row("INVENTORY", n); }
+int locale_inventory_row_count(void)    { return locale_table_row_count("INVENTORY"); }

@@ -457,6 +457,14 @@ int asb_script_dispatch(asb_script_t *s, uint32_t event_type,
 /* Set by asb_api.c through asb_set_script_block_fn(); see asb_level.h. */
 static int (*g_script_block_fn)(asb_script_t *) = NULL;
 
+/* How many script slices the block predicate has actually swallowed. This is
+ * the only thing that directly measures the suspension: comparing a subject's
+ * PC does not, because a script parked on a YIELD does not advance whether it
+ * is blocked or not -- which is exactly what the first attempt at this
+ * measurement got wrong, and what its own control arm exposed. */
+static unsigned long g_block_skips = 0;
+unsigned long asb_block_skip_count(void) { return g_block_skips; }
+
 void asb_set_script_block_fn(int (*fn)(asb_script_t *))
 {
     g_script_block_fn = fn;
@@ -469,7 +477,7 @@ void asb_script_execute(asb_script_t *s)
     /* External suspension (the modal message box).  Checked ahead of the
      * sleep counter so a blocked script does not also burn its sleep frames
      * while it waits. */
-    if (g_script_block_fn && g_script_block_fn(s)) return;
+    if (g_script_block_fn && g_script_block_fn(s)) { g_block_skips++; return; }
 
     /* API[426] sleep: count down one frame, skip execution while sleeping */
     if (s->sleep_remaining > 0) {
@@ -1077,9 +1085,84 @@ static void asb_msgbox_selftest(asb_manager_t *m)
             sub->pc != pc0, sub->active);
 }
 
+/* HH_FOCUS_TEST=<frame>: drive API[259] through the real dispatch table on a
+ * real script, then print that script's PC every frame. The corpus does call
+ * API[259] (11 sites in S27_HQ_3_AS.ASB alone), but only from handlers an
+ * unattended run never triggers -- so the alternative to this is measuring
+ * nothing. Arguments in script order: (item index, count, value). */
+static void asb_focus_selftest(asb_manager_t *m)
+{
+    static int off = 0, armed = 0;
+    static long want = -1;
+    static asb_script_t *sub = NULL;
+    static uint8_t *pc0 = NULL;
+
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_FOCUS_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 150;
+    }
+    /* Pick a script that is actually EXECUTING, not merely `active`.
+     *
+     * The first version took the first active script and measured that its PC
+     * did not move while blocked. Its own control arm (HH_FOCUS_NOBLOCK=1)
+     * printed exactly the same numbers -- because that script was parked on a
+     * YIELD and was not advancing either way. A subject that never moves
+     * cannot show that something stopped it. So: watch every script for a few
+     * frames first and take one whose PC actually changed. */
+    static uint8_t *seen[ASB_MAX_SCRIPTS];
+    static int      moved[ASB_MAX_SCRIPTS];
+
+    long frame = (long)kmyGetFrameCount();
+    if (!armed && frame < want) {
+        for (int i = 0; i < m->count && i < ASB_MAX_SCRIPTS; i++) {
+            asb_script_t *sc = m->scripts[i];
+            if (!sc || !sc->active) continue;
+            if (seen[i] && sc->pc != seen[i]) moved[i]++;
+            seen[i] = sc->pc;
+        }
+        return;
+    }
+    if (!armed) {
+        int best = -1;
+        for (int i = 0; i < m->count && i < ASB_MAX_SCRIPTS; i++)
+            if (m->scripts[i] && m->scripts[i]->active && moved[i] > 0 &&
+                (best < 0 || moved[i] > moved[best])) best = i;
+        if (best >= 0) sub = m->scripts[best];
+        if (!sub) {
+            fprintf(stderr, "[focus-test] no script advanced in the %ld frames "
+                            "before the test -- nothing to block\n", want);
+            off = 1; return;
+        }
+        fprintf(stderr, "[focus-test] subject '%s' advanced on %d of the last "
+                        "%ld frames\n", sub->name ? sub->name : "?",
+                moved[best], want);
+        pc0 = sub->pc;
+        asb_push_int(sub, 0);      /* item index */
+        asb_push_int(sub, 1);      /* count      */
+        asb_push_int(sub, 0);      /* value      */
+        if (g_asb_api_table[259]) g_asb_api_table[259](sub);
+        armed = 1;
+        fprintf(stderr, "[focus-test] frame %ld: API[259] on '%s', pc=%td\n",
+                frame, sub->name ? sub->name : "?",
+                (ptrdiff_t)(sub->pc - sub->instr_buf) / 8);
+        return;
+    }
+    if (frame > want + 300) { off = 1; return; }
+    if ((frame - want) % 30 != 0) return;
+    fprintf(stderr, "[focus-test] frame %ld: geblockte Scheiben=%lu pc=%td "
+                    "(Start %td) bewegt=%d\n",
+            frame, asb_block_skip_count(),
+            (ptrdiff_t)(sub->pc - sub->instr_buf) / 8,
+            (ptrdiff_t)(pc0 - sub->instr_buf) / 8, sub->pc != pc0);
+}
+
 void asb_manager_execute_all(asb_manager_t *m)
 {
     asb_msgbox_selftest(m);
+    asb_focus_selftest(m);
 
     /* Per-frame check, so a level whose scripts have gone quiet still exits
      * on the signal -- the CALL_API path alone left such a run hanging until

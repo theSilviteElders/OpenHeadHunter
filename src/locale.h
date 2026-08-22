@@ -58,4 +58,12 @@ int locale_record_count(void);
 const char *locale_inventory_row(int n);
 int         locale_inventory_row_count(void);
 
+/* The general form: any loaded table addressed by ROW. The DC reads at least
+ * three that way -- INVENTORY (item names/icons), STRING_COLLECTION (the
+ * indicator text ids, `0x8c2e2f0c`) and DATABASE_CAPTIONS (`0x8c2e2e1c`) --
+ * all through the same CSV reader, differing only in where the rows are
+ * stored. `table` is the name the table was loaded under. */
+const char *locale_table_row(const char *table, int n);
+int         locale_table_row_count(const char *table);
+
 #endif /* LOCALE_H */

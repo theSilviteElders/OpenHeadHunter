@@ -1175,10 +1175,12 @@ static void asb_focus_selftest(asb_manager_t *m)
         return;
     }
     if (frame > want + 450) { off = 1; return; }
-    if ((frame - want) % 30 != 0) return;
-    fprintf(stderr, "[focus-test] frame %ld: geblockte Scheiben=%lu "
+    if ((frame - want) % 10 != 0) return;
+    fprintf(stderr, "[focus-test] frame %ld: Flagge(0x50,0)=%d Flagge(0x50,1)=%d "
+                    "geblockte Scheiben=%lu "
                     "Steuerung=%s (kamui2 unterdrueckt=%d, %lu Bilder entzogen) Kameraslot=%d\n",
-            frame, asb_block_skip_count(),
+            frame, asb_cond_flag_query(0x50, 0), asb_cond_flag_query(0x50, 1),
+            asb_block_skip_count(),
             player_control_enabled() ? "an" : "AUS",
             /* the kamui2 side, so the seam is measured and not just the flag */
             kmyPlayerInputSuppressed(),

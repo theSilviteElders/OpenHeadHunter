@@ -1142,16 +1142,31 @@ static void asb_focus_selftest(asb_manager_t *m)
                         "%ld frames\n", sub->name ? sub->name : "?",
                 moved[best], want);
         pc0 = sub->pc;
-        asb_push_int(sub, 0);      /* item index  */
-        asb_push_int(sub, 1);      /* count       */
         /* A slot THIS level actually published. Picking a corpus favourite
          * (slot 8) measured the refusal instead of the switch. */
-        int slots[8];
-        int nslots = camera_slot_list_configured(slots, 8);
+        /* RETRACTED: an earlier version of this passed max=8 and then
+         * reported "8 eingerichtete Kameraslots" as if that were the level's
+         * total. It was the argument. The level configures 65. */
+        int slots[CAMERA_SLOT_COUNT];
+        int nslots = camera_slot_list_configured(slots, CAMERA_SLOT_COUNT);
         int pick = nslots ? slots[nslots > 1 ? 1 : 0] : 0;
         fprintf(stderr, "[focus-test] %d eingerichtete Kameraslots, nehme %d "
                         "(aktiv war %d)\n", nslots, pick, camera_slot_get_active());
-        asb_push_int(sub, pick);   /* camera slot */
+        /* Real shape: (count, &items[], &cams[]) -- see api_259. Two frame-A
+         * arrays, exactly as every corpus call site pushes them. Frame A is
+         * zeroed at load, so writing the two little arrays here is the whole
+         * setup. */
+        int32_t *fa = (int32_t *)sub->frame_a;
+        if (!fa || sub->data1_size < 160) {
+            fprintf(stderr, "[focus-test] frame_a zu klein (%u), Test entfaellt\n",
+                    sub->data1_size);
+            off = 1; return;
+        }
+        fa[128/4 + 0] = 0;   fa[128/4 + 1] = 1;   /* zwei Elementindizes */
+        fa[140/4 + 0] = pick; fa[140/4 + 1] = pick; /* zwei Kameraslots  */
+        asb_push_int(sub, 2);                       /* count = 2 Schritte */
+        asb_push_ref(sub, &fa[128/4]);
+        asb_push_ref(sub, &fa[140/4]);
         if (g_asb_api_table[259]) g_asb_api_table[259](sub);
         armed = 1;
         fprintf(stderr, "[focus-test] frame %ld: API[259] on '%s', pc=%td\n",

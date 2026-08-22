@@ -180,6 +180,35 @@ Reference: `src/aob_loader.c` (`parse_surf_subtags` TEXA handler, post-IND\x04 a
 
 Reference: `src/aob_loader.c`, `src/aob_loader.h`
 
+> **Superseded.** The description above ("texture atlas name table", "the count
+> field's meaning is ambiguous") predates the ground-truthed `TEXA` layout in
+> the `.ASW` surface-grammar table further down this file: `u16 len` + animation
+> name, `u16 frame_count`, one `u16 len` + name per frame, then `u16 k` + 1 byte
+> + `(k+1)*2` bytes of **sequence**. `TEXA` is a texture *animation*, and the
+> trailing array is a playlist of frame indices.
+>
+> **2026-08-22, and this settles what an "Indicator" is.**
+> `INGAMEMENU/INDICATORITEM.AOB`'s block is named `InvItems` and measures
+> **67 frames with a 117-entry sequence** -- and 117 is exactly the id range
+> `FUN_8c0822cc` accepts (`id < 118`). The sequence list is therefore the
+> indicator-id -> icon map, read straight out of the asset:
+>
+> | id | frame |
+> |----|-------|
+> | 0 | `noitem_Inactive` (fully transparent) |
+> | 1 | `decoy_icon` |
+> | 2 | `blackguardian_icon` |
+> | 3 | `blackguardian_upgrade_icon` |
+> | 4 | `neurostunner_icon` |
+> | 5 | `missile_launcher_icon` |
+> | 6 | `mine_icon` |
+> | 115 (`0x73`) | `moreinfo` |
+>
+> Slot `0x73` is the one `API[352]` shows behind its message box, and its icon
+> is literally `moreinfo` -- so the "reserved slot repurposed as a background
+> panel" reading recorded earlier was wrong in kind: it is not a panel, it is
+> the *more-information* icon. See `src/indicator.c`.
+
 ### Bone hierarchy & Skinning
 
 **This section was promised twice above ("see below") but never actually existed in this file — the content lived only in `AGENTS.md`, an already-established broken cross-reference now fixed by adding it here.**

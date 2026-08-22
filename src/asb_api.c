@@ -27,6 +27,7 @@
 #include "agd_loader.h"
 #include "cani_loader.h"
 #include "ui_text.h"
+#include "indicator.h"
 #include "font2d.h"
 #include "locale.h"
 #include "positional_audio.h"
@@ -233,10 +234,25 @@ static void asb_emitter_register(asb_script_t *s, int sound_id,
 static asb_script_t *g_modal_waiters[ASB_MODAL_WAITERS];
 static int           g_modal_waiter_count = 0;
 
+/* API[352]'s backing panel: indicator slot 0x73, shown before the text call
+ * and torn down after it -- see api_352. */
+static int g_modal_panel = 0;
+
+static void asb_modal_panel_down(void)
+{
+    if (!g_modal_panel) return;
+    g_modal_panel = 0;
+    indicator_hide(0x73, 0xf, 0);      /* FUN_8c027324's own arguments */
+}
+
 static int asb_script_is_blocked(struct asb_script *s)
 {
     if (g_modal_waiter_count == 0) return 0;
-    if (!ui_text_message_box_active()) { g_modal_waiter_count = 0; return 0; }
+    if (!ui_text_message_box_active()) {
+        g_modal_waiter_count = 0;
+        asb_modal_panel_down();
+        return 0;
+    }
     for (int i = 0; i < g_modal_waiter_count; i++)
         if (g_modal_waiters[i] == s) return 1;
     return 0;
@@ -277,6 +293,7 @@ static void asb_ensure_ui_text(void)
      * is safe to call on every archive change alongside ui_text_init(). */
     screen_fade_init();
     player_hp_init();
+    indicator_init();
 
     if (strcmp(cur, last_archive) == 0) return;
     snprintf(last_archive, sizeof(last_archive), "%s", cur);
@@ -12428,11 +12445,24 @@ static void api_352(asb_script_t *s)   /* [352] FUN_8c027324  show_modal_message
      * indicator system yet. So the text shows, the panel behind it does
      * not. */
     /* 2026-08-22: blocking too -- FUN_8c027324 forwards to the same
-     * FUN_8c0a8600, so it inherits the same mode-10 wait.  The indicator-slot
-     * 0x73 backing panel is still the one remaining difference from API[351]. */
+     * FUN_8c0a8600, so it inherits the same mode-10 wait.
+     *
+     * SAME DAY, second pass: the backing panel is here now as well.
+     * FUN_8c027324's own arguments are `FUN_8c0822cc(0x73, 0x140, 0x1cc, 0xf,
+     * 0)` before and `FUN_8c0824d0(0x73, 0xf, 0)` after -- indicator slot
+     * 0x73 at (320, 460), a 15-frame fade in, and an immediate teardown
+     * (mode 0 sets the fade counter to -1, so the slot is released on the
+     * very next tick). The DC can put the hide right after the text call
+     * because that call does not return until the box is dismissed; here it
+     * returns at once, so the teardown moved to where the box actually closes
+     * -- asb_modal_panel_down(), called from the block predicate. Same
+     * observable order, different plumbing. See src/indicator.c. */
     const char *body = asb_pop_str(s);
     const char *font = asb_pop_str(s);
+    indicator_show(0x73, 0x140, 0x1cc, 0xf, NULL);
+    g_modal_panel = 1;
     asb_show_message_box_blocking(s, font, body);
+    if (!ui_text_message_box_active()) asb_modal_panel_down();
 }
 
 static void api_353(asb_script_t *s)   /* [353] FUN_8c0273b4  start_stream_slot (tentative) */

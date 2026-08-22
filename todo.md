@@ -26455,3 +26455,37 @@ Aenderung.)
   `api_259` reicht den Index durch, weil die DC das tut — die Gestalt ist der Beleg, nicht ein Test.
 - `FUN_8c04efe0` ist die geteilte blockierende Bildschleife von Modus 10 und 15; wo sie den
   Modus-Rueckruf holt, ist nicht gefunden.
+
+## (300) Das Indicator-System bekommt seine drei Skript-APIs
+
+Die Suche nach den Aufrufern von `FUN_8c0822cc`/`FUN_8c082588`/`FUN_8c0824d0` landet dreimal im
+API-Handlerbereich. Zugeordnet ueber die Tabelle bei `0x8C147D58`:
+
+| API | Handler | ruft | Argumentfolge (Skriptreihenfolge) |
+|---|---|---|---|
+| **346** | `FUN_8c0271fc` | `FUN_8c0822cc` | `(id, x, y, text_id)`, Blende 15 aus dem Handler |
+| **347** | `FUN_8c027248` | `FUN_8c0824d0` | `(id, mode)`, Bilder 15 aus dem Handler |
+| **349** | `FUN_8c02727c` | `FUN_8c082588` | `(id, x, y, life, text_id)` |
+
+Die Reihenfolge ist nicht geraten: die Handler legen die Pops auf den Stapel, schieben den
+**ersten** Pop als 5. Argument nach und verteilen den Rest ruecklaeufig auf `r4..r7` — daraus
+faellt die Skriptreihenfolge eindeutig heraus. Die Blendenlaenge 15 ist in beiden Zeigefunktionen
+ein Literal des Handlers, kein Skriptargument.
+
+Korpuszaehlung (Opcode 0x07 ueber 456 `.ASB`): **API[346] 20 Aufrufstellen in 12 Skripten,
+API[347] 37 in 13**. API[349] hat **null** — die befristete Fassung existiert im ROM, aber kein
+Skript benutzt sie. Das ist ein Befund, kein Fehlschlag: sie bleibt trotzdem umgesetzt, weil sie
+zwei Anweisungen von der benutzten Fassung entfernt ist.
+
+Zum Vergleich frisch mitgezaehlt: `API[259]` **151** Aufrufstellen in 38 Skripten (die
+Aufforderung aus (298)), `API[351]` **432** in 47, `API[352]` **60** in 23. Die frueher notierten
+Zahlen (82 bzw. 278/33) stammen aus einem aelteren, kleineren Korpusstand — die neuen sind ueber
+denselben Opcode-Scan erhoben und stehen hier als der aktuelle Stand.
+
+**Nicht aufgeloest:** die Text-Id. Die DC liest `*(char**)(0x8c2e2f0c + id*4)`, eine zur Laufzeit
+gefuellte Zeigertabelle, deren Fueller nicht gefunden ist. Eine Id ungleich 0 zeigt daher das
+Symbol ohne Beschriftung statt einer erfundenen. Der Zeichenpfad fuer den Text ist da
+(`ui_text_push_screen_text` unter dem Symbol, Farbe wie im ROM `alpha << 0x18 | 0xffffff`), er
+bekommt nur nichts zu zeichnen.
+
+Balken 3: **33,8 % -> 34,2 %** (209 -> 212 von 619).

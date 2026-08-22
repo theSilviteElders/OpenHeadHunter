@@ -3,6 +3,7 @@
 #include "indicator.h"
 #include "hud_sprite.h"
 #include "kamui2.h"
+#include "ui_text.h"
 
 #include <GL/gl.h>
 #include <stdio.h>
@@ -258,6 +259,14 @@ static void indicator_overlay(void)
         const char *icon = NULL;
         hud_sprite_draw_frame(&g_item, px, py, scale, mod, s->id, &icon);
         if (icon) snprintf(s->icon, sizeof(s->icon), "%s", icon);
+
+        /* The DC draws the slot's own 20-byte text buffer alongside the icon
+         * (FUN_8c081af6, colour `alpha << 0x18 | 0xffffff` -- i.e. white
+         * modulated by the same fade). Empty unless the caller passed a text
+         * id, which is the usual case, so this normally draws nothing. */
+        if (s->text[0])
+            ui_text_push_screen_text("font_estilesmall",
+                                     (int)s->x, (int)s->y + 28, mod, 1, s->text);
         g_visible++;
     }
 

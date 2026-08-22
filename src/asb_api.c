@@ -12274,10 +12274,23 @@ static void api_346(asb_script_t *s)   /* [346] set_indicator_value (tentative) 
      * indicator system exists on this port, so pop the 4 values to keep
      * the stack balanced (previous stub popped nothing — same bug class
      * as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, now that the indicator system exists
+     * (src/indicator.c). Argument order read off FUN_8c0271fc directly:
+     * four pops, then `FUN_8c0822cc(id = p3, x = p2, y = p1, fade = 15,
+     * text_id = p0)` -- the fade length is the handler's own literal, not a
+     * script argument. In script source order that is
+     * API[346](id, x, y, text_id).
+     *
+     * The text id is NOT resolved: the DC reads `*(char**)(0x8c2e2f0c +
+     * id*4)`, a table of pointers filled at runtime, and its filler was not
+     * found. A non-zero id therefore shows the icon without its label rather
+     * than a made-up one. */
+    int t346  = asb_pop_int(s);
+    int y346  = asb_pop_int(s);
+    int x346  = asb_pop_int(s);
+    int id346 = asb_pop_int(s);
+    (void)t346;
+    indicator_show(id346, x346, y346, 15, NULL);
 }
 
 static void api_347(asb_script_t *s)   /* [347] set_indicator_visible(id, visible) — FUN_8c027248 -> FUN_8c0824d0 */
@@ -12297,8 +12310,12 @@ static void api_347(asb_script_t *s)   /* [347] set_indicator_visible(id, visibl
      * confirming the show/hide semantics. No return value.
      * Ground-truthed via FUN_8c027248 -> FUN_8c0824d0. Pop the 2 values
      * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22. FUN_8c027248: two pops, then
+     * `FUN_8c0824d0(id = p1, frames = 15, mode = p0)` -- again the 15 is the
+     * handler's own literal. Script order: API[347](id, mode). */
+    int m347  = asb_pop_int(s);
+    int id347 = asb_pop_int(s);
+    indicator_hide(id347, 15, m347);
 }
 
 static void api_348(asb_script_t *s)   /* [348] FUN_8c0271e4  init_objective_indicator_widgets (tentative) */
@@ -12331,11 +12348,19 @@ static void api_349(asb_script_t *s)   /* [349] show_indicator(id, x, y, text_id
      * at a given screen position"**. No return value. Ground-truthed via
      * FUN_8c02727c -> FUN_8c082588. Pop the 5 values (previous stub
      * popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22. FUN_8c02727c: five pops, then
+     * `FUN_8c082588(id = p4, x = p3, y = p2, life = p1, text_id = p0)`.
+     * FUN_8c082588 is FUN_8c0822cc with a fixed 20-frame fade and a real
+     * lifetime, so this is the timed sibling of API[346]. Script order:
+     * API[349](id, x, y, life, text_id). Same unresolved text table as
+     * API[346]. */
+    int t349    = asb_pop_int(s);
+    int life349 = asb_pop_int(s);
+    int y349    = asb_pop_int(s);
+    int x349    = asb_pop_int(s);
+    int id349   = asb_pop_int(s);
+    (void)t349;
+    indicator_show_timed(id349, x349, y349, life349, NULL);
 }
 
 static void api_350(asb_script_t *s)   /* [350] FUN_8c0272d0  register_target_marker(value) (tentative, low confidence) */

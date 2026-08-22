@@ -51,4 +51,11 @@ const char *locale_get(const char *key);
 
 int locale_record_count(void);
 
+/* INVENTORY.CSV addressed BY ROW, which is how the DC uses it: the same index
+ * selects the item's localized name here, its icon in INDICATORITEM.AOB's
+ * TEXA sequence, and its indicator/prompt id. Returns NULL if that table is
+ * not loaded or `n` is out of range -- see the derivation in locale.c. */
+const char *locale_inventory_row(int n);
+int         locale_inventory_row_count(void);
+
 #endif /* LOCALE_H */

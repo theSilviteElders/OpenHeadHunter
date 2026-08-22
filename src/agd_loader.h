@@ -370,6 +370,11 @@ int agd_item_link_script(int script_slot);
 void agd_registry_selftest(void);
 
 int agd_door_record_count(void);
+/* The ITEM record's own type id (DC +0x00) and quantity (DC +0x04, signed).
+ * Mode 15's focus step reads exactly these two and hands them to add_item --
+ * see asb_api.c's asb_focus_step_frame(). Returns 0 on a bad index. */
+int agd_item_record_type_id(int index, int *out_qty);
+
 int agd_item_record_count(void);
 
 #endif

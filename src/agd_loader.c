@@ -805,6 +805,15 @@ void agd_item_reset(void)
 int agd_door_record_count(void) { return g_door_count; }
 int agd_item_record_count(void) { return g_item_count; }
 
+/* 0x8c0a742a..0x8c0a7458: rec = *(DAT_8c150dec) + index*0xc;
+ * add_item(rec->id, (s16)rec->field2). */
+int agd_item_record_type_id(int index, int *out_qty)
+{
+    if (index < 0 || index >= g_item_count) { if (out_qty) *out_qty = 0; return 0; }
+    if (out_qty) *out_qty = (int)(int16_t)g_item_records[index].field2;
+    return (int)g_item_records[index].id;
+}
+
 /* Both spawn loops build "Object\" + <prefix> + <name> + ".AOB", the same
  * shape dyno_resolve_model() already handles for DYNO -- only the prefix
  * differs ("Doors\" at 0x8c13dff8, "Items\" at 0x8c13e000). */

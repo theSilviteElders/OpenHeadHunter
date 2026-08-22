@@ -6,6 +6,7 @@
 #include "mine_pool.h"
 #include "rigid_body.h"
 #include "agd_loader.h"
+#include "inventory.h"
 #include "ui_text.h"
 #include "map_hud.h"
 #include "hud_radar.h"
@@ -1185,13 +1186,94 @@ static void asb_focus_selftest(asb_manager_t *m)
             /* the kamui2 side, so the seam is measured and not just the flag */
             kmyPlayerInputSuppressed(),
             player_control_suppressed_frames(), camera_slot_get_active());
+    /* The step's own effect, which is the point of the sequence: the two
+     * elements it walks are supposed to end up in the inventory. */
+    fprintf(stderr, "[focus-test]   Inventar: %d Steckplatz/Plaetze", inventory_slot_count());
+    for (int i = 0; i < inventory_slot_count(); i++) {
+        const InvSlot *sl = inventory_slot(i);
+        fprintf(stderr, " | id=%d %s %d/%d", sl->id, inventory_item_name(sl->id),
+                sl->count, inventory_capacity(sl->id));
+    }
+    fprintf(stderr, "\n");
     (void)pc0;
+}
+
+/* HH_INV_TEST=<frame>: run the ROM's own add/remove rules against real ids and
+ * print the resulting VALUES. The control arm is HH_INV_TIER=<n>, which sets
+ * numbered flag 12 -- the progression tier FUN_8c08f758 branches on -- so the
+ * two arms differ in the mechanism itself (the capacity ladder), not in
+ * anything incidental. Running both and getting the same numbers would mean
+ * the ladder is not wired up. */
+static void asb_inventory_selftest(void)
+{
+    static int off = 0;
+    static long want = -1;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_INV_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 60;
+    }
+    if ((long)kmyGetFrameCount() < want) return;
+    off = 1;
+
+    const char *t = getenv("HH_INV_TIER");
+    int tier = t && t[0] ? (int)strtol(t, NULL, 0) : -1;
+    asb_numbered_flag_write(12, tier);
+    fprintf(stderr, "[inv-test] Stufe(Flagge 12)=%d\n", asb_numbered_flag_query(12));
+
+    inventory_reset();
+
+    /* The eight ids FUN_8c08f758's two ladders name, plus two that only ever
+     * take the static table -- so a wrongly-applied ladder shows up as a
+     * changed number on an id that should not change. */
+    static const int probe[] = { 13, 56, 7, 6, 80, 82, 81, 83, 2, 22 };
+    for (unsigned i = 0; i < sizeof(probe)/sizeof(probe[0]); i++) {
+        int id = probe[i];
+        fprintf(stderr, "[inv-test] id=%3d %-24s Kapazitaet=%3d Munition=%d\n",
+                id, inventory_item_name(id), inventory_capacity(id),
+                inventory_is_ammo_category(id));
+    }
+
+    /* add() past the cap, to see the clamp produce a number rather than a
+     * verdict. 999 of everything; whatever comes back is the cap. */
+    for (unsigned i = 0; i < sizeof(probe)/sizeof(probe[0]); i++)
+        inventory_add(probe[i], 999);
+    inventory_dump("nach add(999) auf jede Sonde");
+
+    /* The four fixed reload ids: the DC throws the caller's amount away.
+     * Asking for 1 must still yield 5/12/30/5 (clamped by the cap). */
+    inventory_reset();
+    static const int ammo[] = { 80, 81, 82, 83 };
+    for (unsigned i = 0; i < 4; i++) {
+        inventory_add(ammo[i], 1);
+        fprintf(stderr, "[inv-test] add(%d, 1) -> Bestand=%d (Kapazitaet %d)\n",
+                ammo[i], inventory_count(ammo[i]), inventory_capacity(ammo[i]));
+    }
+
+    /* remove(-1) empties and compacts; the slot count is the observable. */
+    inventory_reset();
+    inventory_add(22, 1); inventory_add(24, 1); inventory_add(26, 1);
+    fprintf(stderr, "[inv-test] drei Schluesselgegenstaende -> %d Plaetze\n",
+            inventory_slot_count());
+    inventory_remove(24, -1);
+    fprintf(stderr, "[inv-test] nach remove(24,-1) -> %d Plaetze:", inventory_slot_count());
+    for (int i = 0; i < inventory_slot_count(); i++)
+        fprintf(stderr, " %s", inventory_item_name(inventory_slot(i)->id));
+    fprintf(stderr, "\n");
+
+    /* id 89 is refused outright at the top of FUN_8c08f2dc. */
+    fprintf(stderr, "[inv-test] add(89,1)=%d add(13,1)=%d\n",
+            inventory_add(89, 1), inventory_add(13, 1));
+    inventory_reset();
 }
 
 void asb_manager_execute_all(asb_manager_t *m)
 {
     asb_msgbox_selftest(m);
     asb_focus_selftest(m);
+    asb_inventory_selftest();
     /* One frame of the player's agency gate -- counts the frames control is
      * taken away, which is what a measurement can see. See player_control.h. */
     asb_focus_tick();

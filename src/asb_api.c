@@ -25,6 +25,7 @@
 #include "screen_fade.h"
 #include "player_hp.h"
 #include "agd_loader.h"
+#include "inventory.h"
 #include "cani_loader.h"
 #include "ui_text.h"
 #include "indicator.h"
@@ -400,89 +401,23 @@ static int   g_cam_track_valid     = 0;
 /* Resource / ammo inventory (API[309]-[313], [615])                   */
 /* ------------------------------------------------------------------ */
 
-/* The DC keeps resource counts in two tables that every API in this cluster
- * shares (see API[311]/[312]/[313]'s writeups):
+/* SUPERSEDED 2026-08-22 -- this cluster now runs on the real thing.
  *
- *   - a 5-entry "special resource" table at &DAT_8c15229c, 0x48 stride
- *   - a general 256-entry {id, amount} table at _DAT_8c246340, kept DENSE:
- *     consume_resource deletes an exhausted slot and compacts later entries
- *     down over it, so linear scans stay contiguous
+ * What used to sit here was a single flat {id, amount, cap} array standing in
+ * for the DC's two tables, with a comment admitting "CAPS ARE NOT MODELLED ...
+ * which of each entry's 0x48 bytes holds it was not established". That was the
+ * right call at the time and the wrong table to look in: the cap is not in the
+ * 0x48-byte ammo-category records at all. It lives at +0xc of a 128-byte item
+ * record (0x8c14daf4), the same record `Locale\Inventory.csv` fills the name
+ * half of -- with FUN_8c08f758 overriding it for 8 ids on the two lower
+ * progression tiers.
  *
- * This models both as one array plus a set of special IDs, which behaves
- * identically for every operation the scripts actually perform (add, consume,
- * query, cap-check) -- the split only matters for the DC's own memory layout.
- *
- * The 5 special IDs are ground-truthed: read directly out of 1ST_READ.BIN at
- * file offset 0x14229c (vaddr 0x8c15229c - 0x8c010000 base), where each
- * 0x48-byte entry starts with its resource id. They are 0x4F, 0x50, 0x52,
- * 0x51, 0x53 in table order. Previously only 0x52 was known, from a
- * single-pickup clamp mentioned in API[311]'s decompile.
- *
- * CAPS ARE NOT MODELLED. `get_resource_limit` reads a configured per-resource
- * cap out of those same tables, but which of each entry's 0x48 bytes holds it
- * was not established -- the remaining fields decode as floats and packed
- * flags, and nothing pinned one down as the cap. Rather than invent a number,
- * caps stay "unset" (ASB_RES_NO_CAP) and cap-dependent calls report no limit.
- * That is the honest behaviour: it never wrongly blocks a pickup, and every
- * place it matters says so in its own comment. */
+ * All of it -- both tables, the caps, the fixed ammo reload amounts, the
+ * compaction -- is now in src/inventory.c, hand-decoded from the ROM. These
+ * two exports stay as forwards so nothing outside has to care. */
 
-#define ASB_RES_MAX     256
-#define ASB_RES_NO_CAP  (-1)
-
-static const int ASB_RES_SPECIAL_IDS[5] = { 0x4F, 0x50, 0x52, 0x51, 0x53 };
-
-typedef struct {
-    int id;
-    int amount;
-    int cap;        /* ASB_RES_NO_CAP when unknown -- see above */
-} AsbResourceSlot;
-
-static AsbResourceSlot g_res[ASB_RES_MAX];
-static int             g_res_count = 0;
-
-static int asb_res_is_special(int id)
-{
-    for (int i = 0; i < 5; i++) if (ASB_RES_SPECIAL_IDS[i] == id) return 1;
-    return 0;
-}
-
-static AsbResourceSlot *asb_res_find(int id)
-{
-    for (int i = 0; i < g_res_count; i++)
-        if (g_res[i].id == id) return &g_res[i];
-    return NULL;
-}
-
-/* Find, or append a fresh slot. NULL only when the table is full. */
-static AsbResourceSlot *asb_res_find_or_add(int id)
-{
-    AsbResourceSlot *r = asb_res_find(id);
-    if (r) return r;
-    if (g_res_count >= ASB_RES_MAX) return NULL;
-    r = &g_res[g_res_count++];
-    r->id     = id;
-    r->amount = 0;
-    r->cap    = ASB_RES_NO_CAP;
-    return r;
-}
-
-/* Delete a slot and compact, mirroring the DC's own shift-down pass so the
- * table stays dense for linear scans. */
-static void asb_res_erase(AsbResourceSlot *r)
-{
-    int idx = (int)(r - g_res);
-    if (idx < 0 || idx >= g_res_count) return;
-    for (int i = idx; i + 1 < g_res_count; i++) g_res[i] = g_res[i + 1];
-    g_res_count--;
-}
-
-int asb_resource_amount(int id)
-{
-    const AsbResourceSlot *r = asb_res_find(id);
-    return r ? r->amount : 0;
-}
-
-int asb_resource_count(void) { return g_res_count; }
+int asb_resource_amount(int id) { return inventory_count(id); }
+int asb_resource_count(void)    { return inventory_slot_count(); }
 
 /* ------------------------------------------------------------------ */
 /* Scripted camera-path registry (API[497]/load_camera_animation)      */
@@ -1985,11 +1920,18 @@ static int asb_numbered_flag_get(int id)
     return g_asb_numbered_flags[id];
 }
 
+/* The one way out of this file for numbered flags. src/inventory.c needs
+ * flag 12 (the progression tier FUN_8c093048 reads) to resolve an item's
+ * carry capacity, exactly as FUN_8c08f758 does. */
+int asb_numbered_flag_query(int id) { return asb_numbered_flag_get(id); }
+
 static void asb_numbered_flag_set(int id, int value)
 {
     if (id < 0 || id >= ASB_NUMBERED_FLAGS) return;
     g_asb_numbered_flags[id] = (signed char)value;
 }
+
+void asb_numbered_flag_write(int id, int v) { asb_numbered_flag_set(id, v); }
 
 /* Both bit APIs build their mask this way. On SH4 a negative shift count
  * makes `1 >> ((~n & 0x1f) + 1)`, which is 0 for every reachable n — so a
@@ -10010,15 +9952,33 @@ static void asb_focus_step_frame(void)
         g_cam_track_target[2] = o->pos[2];
         g_cam_track_valid     = 1;
     }
+    /* 0x8c0a742a..0x8c0a7458, the line this port was missing entirely: the
+     * step reads the AGD ITEM record `idx` names and GRANTS it. That is what
+     * a mode-15 focus sequence is for -- it is the "you found X" beat, and
+     * the item really does land in the inventory. FUN_8c08f2dc(rec->id,
+     * (s16)rec->field2). */
+    int qty = 0;
+    int item_id = agd_item_record_type_id(idx, &qty);
+    if (item_id > 0) inventory_add(item_id, qty);
+
     /* 0x8c0a7464..0x8c0a7476: the element gets its bank-0x50 condition flag
      * set. FUN_8c094db6 is the bank-0x50 index resolver, the identity on this
-     * port (see asb_level.h), so the item index is the bit. */
+     * port (see asb_level.h), so the item INDEX is the bit here -- unlike the
+     * icon below, which is the item TYPE id. */
     asb_cond_flag_write(0x50, idx, 1);
 
-    if (g_focus_icon >= 0 && g_focus_icon != idx)
+    /* CORRECTED 2026-08-22: this used to raise the prompt on `idx`, the ITEM
+     * table index. The DC parks `rec->id` in 0x8c25aba8 at 0x8c0a7448 and the
+     * teardown hands THAT to FUN_8c082ab6 (0x8c0a7506..0x8c0a750e), so the
+     * icon is the item TYPE id -- which is also the only reading that makes
+     * sense: the icon id indexes INDICATORITEM.AOB's frames and
+     * Inventory.csv's rows, both of which are keyed by item type, not by
+     * where a level happened to place the thing. */
+    int icon = item_id > 0 ? item_id : idx;
+    if (g_focus_icon >= 0 && g_focus_icon != icon)
         use_prompt_hide(g_focus_icon, ASB_FOCUS_HIDE_FRAMES);
-    g_focus_icon = idx;
-    use_prompt_show_timed(idx, NULL, ASB_FOCUS_PROMPT_LIFE);
+    g_focus_icon = icon;
+    use_prompt_show_timed(icon, NULL, ASB_FOCUS_PROMPT_LIFE);
 
     /* 0x8c0a7478: advance, and the counter resets for the next step. */
     asb_focus_enter_step(g_focus_step + 1);
@@ -11454,9 +11414,8 @@ static void api_309(asb_script_t *s)   /* [309] check_resource_limit(resource_id
      * on this port the way the DC's ROM data does. */
     int amount = asb_pop_int(s);
     int res_id = asb_pop_int(s);
-    const AsbResourceSlot *r = asb_res_find(res_id);
-    if (r && r->cap != ASB_RES_NO_CAP) asb_push_int(s, amount <= r->cap ? 1 : 0);
-    else                               asb_push_int(s, 1);
+    /* Now a real cap, so this can answer honestly instead of always "yes". */
+    asb_push_int(s, amount <= inventory_capacity(res_id) ? 1 : 0);
 }
 
 static void api_310(asb_script_t *s)   /* [310] get_resource_starting_overflow(resource_id) (tentative) — FUN_8c026b30 -> FUN_8c08f886 */
@@ -11479,8 +11438,8 @@ static void api_310(asb_script_t *s)   /* [310] get_resource_starting_overflow(r
      * value and push a 0 sentinel (previous stub did neither — same bug
      * class as API[397] etc.); no resource-inventory system exists on
      * this port. */
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+    /* FUN_8c08f886 exactly: capacity minus what is held, clamped at 0. */
+    asb_push_int(s, inventory_headroom(asb_pop_int(s)));
 }
 
 static void api_311(asb_script_t *s)   /* [311] add_resource(resource_id, amount) -> success — FUN_8c026b64 -> FUN_8c08f2dc */
@@ -11510,13 +11469,11 @@ static void api_311(asb_script_t *s)   /* [311] add_resource(resource_id, amount
     int amount = asb_pop_int(s);
     int res_id = asb_pop_int(s);
 
-    if (res_id == 0x52 && amount > 30) amount = 30;
-
-    AsbResourceSlot *r = asb_res_find_or_add(res_id);
-    if (!r) { asb_push_int(s, 0); return; }
-    r->amount += amount;
-    if (r->cap != ASB_RES_NO_CAP && r->amount > r->cap) r->amount = r->cap;
-    asb_push_int(s, 1);
+    /* The old `if (res_id == 0x52 && amount > 30) amount = 30;` was half of
+     * the real rule and the wrong half: FUN_8c08f2dc REPLACES the caller's
+     * amount for all four ids 0x50..0x53 (5/12/30/5) rather than clamping
+     * one of them, and refuses id 89 outright. inventory_add() does both. */
+    asb_push_int(s, inventory_add(res_id, amount));
 }
 
 static void api_312(asb_script_t *s)   /* [312] consume_resource(resource_id, amount) -> success (tentative) — FUN_8c026ba0 -> FUN_8c08f460 */
@@ -11548,14 +11505,7 @@ static void api_312(asb_script_t *s)   /* [312] consume_resource(resource_id, am
     int amount = asb_pop_int(s);
     int res_id = asb_pop_int(s);
 
-    AsbResourceSlot *r = asb_res_find(res_id);
-    if (!r) { asb_push_int(s, 0); return; }
-
-    if (amount == -1) { asb_res_erase(r); asb_push_int(s, 1); return; }
-
-    r->amount -= amount;
-    if (r->amount < 1) asb_res_erase(r);
-    asb_push_int(s, 1);
+    asb_push_int(s, inventory_remove(res_id, amount));
 }
 
 static void api_313(asb_script_t *s)   /* [313] get_resource_limit(resource_id) -> max_amount — FUN_8c026bdc -> FUN_8c08f608 */
@@ -11581,9 +11531,8 @@ static void api_313(asb_script_t *s)   /* [313] get_resource_limit(resource_id) 
      * inventing a limit. Callers that treat 0 as "no cap" therefore behave
      * as if resources are unlimited, which is the safe direction: it can
      * never wrongly refuse a pickup the player earned. */
-    int res_id = asb_pop_int(s);
-    const AsbResourceSlot *r = asb_res_find(res_id);
-    asb_push_int(s, (r && r->cap != ASB_RES_NO_CAP) ? r->cap : 0);
+    /* Used to answer 0 for everything ("cap unknown"); now the real one. */
+    asb_push_int(s, inventory_capacity(asb_pop_int(s)));
 }
 
 static void api_314(asb_script_t *s)   /* [314] register_object_type_slot(slot, obj_ref) (tentative) — FUN_8c026c0c -> FUN_8c08faf0 */
@@ -19460,10 +19409,11 @@ static void api_615(asb_script_t *s)   /* [615] recalc_resource_caps (tentative,
      * unmodelled (see API[313]) this is currently a no-op in practice, but
      * it is the correct behaviour the moment a cap is ever set, and it
      * takes no VM operands so the stack shape is unchanged. */
+    /* 2026-08-22: no longer a no-op. Caps are real now (src/inventory.c),
+     * so this pass can actually pull a holding down -- which is the whole
+     * point of the DC running it after a cap change. */
     (void)s;
-    for (int i = 0; i < g_res_count; i++)
-        if (g_res[i].cap != ASB_RES_NO_CAP && g_res[i].amount > g_res[i].cap)
-            g_res[i].amount = g_res[i].cap;
+    inventory_reclamp_all();
 }
 
 static void api_616(asb_script_t *s)   /* [616] FUN_8c02af7c  broadcast_player_position_to_all_enemies(flag 2) */

@@ -126,6 +126,11 @@ void     asb_triggers_reset(void);
  * how an item becomes reachable by script events. Idempotent; call per frame. */
 void asb_items_link_level_script(void);
 
+/* Numbered flags (FUN_8c07107e/FUN_8c071094). Flag 12 is the progression
+ * tier; see asb_api.c's list of which ids are live. */
+int  asb_numbered_flag_query(int id);
+void asb_numbered_flag_write(int id, int value);
+
 int  asb_cond_flag_query(int bank, int bit);
 void asb_cond_flag_write(int bank, int bit, int value);
 

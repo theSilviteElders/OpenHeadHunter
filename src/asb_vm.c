@@ -1174,7 +1174,7 @@ static void asb_focus_selftest(asb_manager_t *m)
                 (ptrdiff_t)(sub->pc - sub->instr_buf) / 8);
         return;
     }
-    if (frame > want + 300) { off = 1; return; }
+    if (frame > want + 450) { off = 1; return; }
     if ((frame - want) % 30 != 0) return;
     fprintf(stderr, "[focus-test] frame %ld: geblockte Scheiben=%lu "
                     "Steuerung=%s (kamui2 unterdrueckt=%d, %lu Bilder entzogen) Kameraslot=%d\n",

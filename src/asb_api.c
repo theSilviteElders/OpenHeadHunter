@@ -280,6 +280,9 @@ static int                g_focus_items[ASB_FOCUS_MAX_STEPS];
 static int                g_focus_cams[ASB_FOCUS_MAX_STEPS];
 static int                g_focus_count    = 0;
 static int                g_focus_step     = -1;
+static int                g_focus_frame    = 0;
+static int                g_focus_doors[ASB_FOCUS_MAX_STEPS];
+static int                g_focus_door_count = 0;
 static int                g_focus_icon     = -1;
 static int                g_focus_prev_cam = -1;
 
@@ -9914,11 +9917,31 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visib
     player_control_set(0);
 }
 
-/* How long one step holds the screen before the next. The DC compares its own
- * frame counter (0x8c25ab94) against a per-step target this pass did not pin
- * down, so the prompt's lifetime is the step boundary here -- a port choice,
- * marked as one. */
-#define ASB_FOCUS_STEP_FRAMES 90
+/* The step's own timing, recovered 2026-08-22 from mode 15's callback, whose
+ * entry is at 0x8c0a711c (Ghidra never created a function there). Its prologue
+ * computes two frame targets into locals and then gates on them:
+ *
+ *     @(24,r15) = (int)(0.5 + 11.0 * fps_scale)      -> 11
+ *     @(20,r15) = (int)(0.5 + 10.0 * fps_scale)      -> 10
+ *
+ *     0x8c0a717c:  frame == 11        -> camera move + take control
+ *     0x8c0a741c:  frame == 11 + 10   -> resolve the step's element, prompt
+ *     otherwise, once past:            -> teardown
+ *
+ * and the teardown itself calls `FUN_8c082ab6(icon, 10)` -- the prompt is
+ * dismissed with a 10-frame fade, the same 10.
+ *
+ * What is STILL not recovered is how the step index advances: 0x8c25ab94 is a
+ * global counter that is never visibly reset per step. So the two marks below
+ * are the DC's, the step LENGTH is still this port's choice (the prompt's own
+ * lifetime), and that distinction is kept explicit rather than smoothed over.
+ * The prompt's fade-in alone is 20 frames, so a 21-frame step would not even
+ * show it -- which is itself a hint that 0x8c25ab94 counts something other
+ * than what this port calls a step. */
+#define ASB_FOCUS_CAMERA_FRAME 11   /* 0.5 + 11.0 */
+#define ASB_FOCUS_ITEM_FRAME   21   /* + 0.5 + 10.0 */
+#define ASB_FOCUS_HIDE_FRAMES  10   /* FUN_8c082ab6's own second argument */
+#define ASB_FOCUS_STEP_FRAMES  90   /* port choice, see above */
 
 /* Begin step `n`, or finish the sequence when there is none. */
 static void asb_focus_enter_step(int n)
@@ -9936,11 +9959,27 @@ static void asb_focus_enter_step(int n)
         return;
     }
 
-    g_focus_step = n;
+    g_focus_step  = n;
+    g_focus_frame = 0;
+    g_focus_icon  = -1;          /* nothing showing until frame 21 */
+}
+
+/* The within-step timeline. Split out of asb_focus_enter_step() so the two
+ * recovered frame marks are visible as marks rather than buried. */
+static void asb_focus_step_frame(void)
+{
+    int n = g_focus_step;
     int idx = g_focus_items[n];
     int cam = g_focus_cams[n];
 
-    if (cam > 0) camera_slot_set_active(cam);
+    g_focus_frame++;
+
+    if (g_focus_frame == ASB_FOCUS_CAMERA_FRAME) {
+        if (cam > 0) camera_slot_set_active(cam);
+        player_control_set(0);
+        return;
+    }
+    if (g_focus_frame != ASB_FOCUS_ITEM_FRAME) return;
 
     int h = agd_item_object_handle(idx);
     GameObject *o = asb_resolve_obj(h);
@@ -9961,7 +10000,19 @@ static void asb_focus_enter_step(int n)
 void asb_focus_tick(void)
 {
     if (g_focus_step < 0) return;
+    if (g_focus_frame < ASB_FOCUS_ITEM_FRAME) { asb_focus_step_frame(); return; }
     if (g_focus_icon >= 0 && use_prompt_is_showing(g_focus_icon)) return;
+
+    /* The DC's own dismissal, 0x8c0a7506: a 10-frame fade. Harmless when the
+     * prompt already ended on its own lifetime. */
+    if (g_focus_icon >= 0) use_prompt_hide(g_focus_icon, ASB_FOCUS_HIDE_FRAMES);
+
+    /* API[260] only: the door list runs when the sequence ends. */
+    if (g_focus_step + 1 >= g_focus_count) {
+        for (int i = 0; i < g_focus_door_count; i++)
+            agd_door_move_reverse(g_focus_doors[i], 1);
+        g_focus_door_count = 0;
+    }
     asb_focus_enter_step(g_focus_step + 1);
 }
 
@@ -10045,6 +10096,7 @@ static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_elemen
         asb_set_script_block_fn(asb_script_is_blocked);
     }
 
+    g_focus_door_count = 0;
     asb_focus_enter_step(0);
 
     static int ftr = -1;
@@ -10082,12 +10134,55 @@ static void api_260(asb_script_t *s)   /* [260] FUN_8c025484  show_dialogue_choi
      * FUN_8c025484/FUN_8c0a6fc4/FUN_8c10b000. No such dialogue-choice
      * system exists on this port, so pop the 6 values (previous stub
      * already did this correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* ARGUMENT SHAPE FROM THE ROM 2026-08-22, not from Ghidra -- the same
+     * trap API[259] set. FUN_8c025484 pops six values and then passes
+     * `(r4=p5, r5=p4, r6=p3, r7=p2, stack0=p1, stack1=p0)`, and
+     * FUN_8c0a6fc4's prologue (0x8c0a6fc8..) puts them where its loop reads
+     * them:
+     *
+     *     r4  = count
+     *     r5  = int *item_indices     -> 0x8C25AB44[i]
+     *     r6  = camera slot           -> 0x8C25AB6C[i], the SAME value for
+     *                                    every i (not indexed -- 0x8c0a7008)
+     *     stack1 (p0) = int *object_ids, dereferenced through FUN_8c055508
+     *                   and kept in _DAT_8c25ab9c
+     *     stack0 (p1) = its count, kept in _DAT_8c25aba0
+     *
+     * In script order: API[260](count, &items, cam, ?, doorCount, &doorIds).
+     * The fourth argument reaches r7 and was not chased.
+     *
+     * WHAT MAKES IT THE TWIN: _DAT_8c25ab98 = 1 here (0 for API[259]), and
+     * that is the only thing mode 15's teardown branches on -- at 0x8c0a7524
+     * it walks _DAT_8c25ab9c and calls `FUN_8c0553e4(id, 1)` on each, which
+     * this port already implements as agd_door_move_reverse(). So API[260] is
+     * API[259] plus "close these doors when the beat ends". */
+    const int32_t *doors260 = (const int32_t *)asb_pop_ref(s);
+    int            ndoor260 = asb_pop_int(s);
+    (void)asb_pop_int(s);                       /* r7, unchased */
+    int            cam260   = asb_pop_int(s);
+    const int32_t *items260 = (const int32_t *)asb_pop_ref(s);
+    int            n260     = asb_pop_int(s);
+
+    if (!items260 || n260 <= 0) return;
+    if (n260 > ASB_FOCUS_MAX_STEPS) n260 = ASB_FOCUS_MAX_STEPS;
+    for (int i = 0; i < n260; i++) {
+        g_focus_items[i] = (int)items260[i];
+        g_focus_cams[i]  = cam260;              /* one slot for every step */
+    }
+    g_focus_count = n260;
+
+    g_focus_door_count = 0;
+    if (doors260 && ndoor260 > 0) {
+        if (ndoor260 > ASB_FOCUS_MAX_STEPS) ndoor260 = ASB_FOCUS_MAX_STEPS;
+        for (int i = 0; i < ndoor260; i++) g_focus_doors[i] = (int)doors260[i];
+        g_focus_door_count = ndoor260;
+    }
+
+    g_focus_prev_cam = camera_slot_get_active();
+    player_control_set(0);
+    g_focus_waiter = s;
+    asb_set_script_block_fn(asb_script_is_blocked);
+    asb_focus_enter_step(0);
 }
 
 static void api_261(asb_script_t *s)   /* [261] FUN_8c0254e4  multi-object query */

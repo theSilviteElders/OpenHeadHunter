@@ -180,6 +180,19 @@ int  camera_slot_get_target(int idx, float out[3]);
 int  camera_slot_set_active(int idx);
 int  camera_slot_get_active(void);
 
+/* Whether slot `idx` holds anything at all -- i.e. whether
+ * camera_slot_set_active() would accept it. Exists because a measurement that
+ * selects an unconfigured slot measures the refusal, not the switch: the
+ * first attempt at proving API[259]'s camera half picked slot 8 (the corpus's
+ * most common API[143] argument) and got "slot 8 selected but never
+ * configured", because the slots a level publishes are its own AGD's, not the
+ * corpus-wide favourites. */
+int  camera_slot_is_configured(int idx);
+
+/* Fills `out` with up to `max` configured slot indices, ascending; returns how
+ * many were written. */
+int  camera_slot_list_configured(int *out, int max);
+
 #ifdef __cplusplus
 }
 #endif

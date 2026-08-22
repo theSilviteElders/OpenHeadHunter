@@ -26642,3 +26642,35 @@ die **Rueckabwicklung** nicht. Und `kamui2 unterdrueckt=1` belegt, dass die Naht
 - Was der DC-Byte ausser der Steuerung noch abschaltet, ist offen: es gibt keinen Leser ueber
   jenes Global (das Objekt liest seinen eigenen Kopf).
 - `FUN_8c037520` und `FUN_8c073a3a(10)` aus `API[524]`.
+
+## (303) Der Kameraslot war nie falsch — der Test hat den falschen Slot gewaehlt
+
+`camera_slot_set_active()` hatte in (302) nichts getan, und ich hatte das als „Datenquelle fehlt,
+AGD-`CAMS` wird nicht geladen" notiert. Falsch: `agd_publish_cameras()` laeuft laengst und meldet
+fuer dieses Level **65 veroeffentlichte Kameras**. Im Protokoll stand die Antwort eine Zeile
+weiter:
+
+```
+[camera] slot 8 selected but never configured -- staying on slot 0
+```
+
+Mein Selbsttest hatte Slot **8** gewaehlt, weil `camera.h` ihn als haeufigstes `API[143]`-Argument
+des Korpus nennt. Aber die Slots, die ein Level einrichtet, sind die seiner **eigenen** AGD, nicht
+die Lieblinge des Korpus. Ein Test, der einen nicht eingerichteten Slot waehlt, misst die
+Ablehnung, nicht den Wechsel.
+
+Neu: `camera_slot_is_configured()` / `camera_slot_list_configured()`, und der Test nimmt einen
+Slot, den dieses Level wirklich hat. Damit:
+
+```
+[focus-test] 8 eingerichtete Kameraslots, nehme 11 (aktiv war 0)
+[focus-test] frame 180: ... Kameraslot=11
+[focus-test] frame 270: ... Kameraslot=11
+```
+
+Der Wechsel passiert. Die Kamerahaelfte von `API[259]` ist damit belegt, nicht bloss verdrahtet.
+
+**Und ein zweiter Befund faellt dabei ab:** die AGD veroeffentlicht 65 Kameras, aber nur **8**
+Slots sind danach eingerichtet. Entweder teilen sich viele Datensaetze eine Slotnummer, oder ihre
+Slotnummern liegen ausserhalb, oder `has_target` bleibt fuer die meisten falsch. Nicht verfolgt,
+aber notiert — 65 gegen 8 ist eine Luecke, die jemand erklaeren sollte.

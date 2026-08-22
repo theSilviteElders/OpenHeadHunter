@@ -26324,3 +26324,79 @@ sonst nichts, und das macht die Differenz eindeutig.
   Deren Inhalt ist weiter unbekannt; der Port nimmt die Zeichenkette direkt.
 
 Balken 3 unveraendert bei **33,8 %** — beides sind Untersysteme, keine API-Eintraege.
+
+## (298) Die Aufforderung ist ein Modus-15-Takt — und `Hud\Use_bg` wird doch gezeichnet
+
+### Retraktion aus (297)
+
+Ich hatte notiert, `Hud\Use_bg` werde gebaut, aber nie gezeichnet. Das war zu wenig gelesen. Der
+Zeichenblock (`0x8c0820f6`..`0x8c08227e`) ist vollstaendig:
+
+```
+Modus 0:  w = 1.2, IndicatorBG at pos;  w = 1.1, IndicatorItem at pos + (40, 20)
+Modus 1:  w = 1.2, Use_bg      at pos;  w = 1.1, IndicatorItem at pos
+```
+
+`Use_bg` ist die Platte von Modus 1, genau dort, wo Modus 0 `IndicatorBG` hinsetzt. Und `+0x14`
+ist gar kein Zustandsfeld: der Bildtakt ueberschreibt es vor **jedem** Zeichenaufruf. Die
+`-40`/`-20`, die ich in (297) als festen Versatz notiert hatte, sind das Zuruecksetzen eines
+`+40`/`+20` — kein Drift, sondern ein Klammerpaar.
+
+Modus 1 benutzt `FUN_8c0c5d1c` fuer seine Platte, Modus 0 `FUN_8c0c5ce4`. Der Unterschied dieser
+beiden Zeichen-Einstiege ist nicht verfolgt.
+
+### Wer die Aufforderung ausloest: `API[259]`
+
+Der einzige Aufrufer von `FUN_8c08281a` sitzt in einer Funktion, die Ghidra nie gefunden hat
+(um `0x8c0a7174`). Ueber die Schrittwerk-Globalen `0x8c25aba4`/`0x8c25ab94` fuehrt die Spur zu
+`FUN_8c0a6e7c` und `FUN_8c0a6fc4` — und deren Aufrufer sind **`API[259]`** und **`API[260]`**.
+
+Beide enden gleich:
+
+```
+prev = get_game_mode(); set_game_mode(0xf); FUN_8c04efe0(); set_game_mode(prev);
+```
+
+Dieselbe Gestalt wie `API[351]`s Modus 10. **Modus 15 ist ein zweiter blockierender Modus**, und
+sein Bildrueckruf laeuft die Felder ab, die der Aufruf gefuellt hat: pro Schritt eine Kamerafahrt,
+eine Modalbox (`FUN_8c0a8600`) und die Aufforderung (`FUN_8c08281a(&caption[n], n)`).
+
+`API[259]` ist damit nicht bloss ein Kamerastups — es ist „richte auf dieses Element und zeig
+seine Aufforderung". 82 echte Aufrufstellen im Korpus.
+
+Am Aufrufpunkt: `r5 = n`, `r4 = 0x8c14db14 + n*128`. `+0x24` ist also **kein kleiner Id-Wert,
+sondern ein Zeiger** in eine Zeichenkettentabelle mit Schrittweite 128 — und **ein** n waehlt
+beides, die Beschriftungszeile und das TEXA-Symbol. Die Tabelle liegt im RAM (im ROM-Abbild
+Nullen); ihr Fueller ist ein Zeilenparser (`cmp/eq #10` auf Zeilenumbruch bei `0x8c07b32a`), nicht
+weiter verfolgt.
+
+### Umgesetzt
+
+`api_259` zeigt die Aufforderung jetzt mit **befristeter** Lebensdauer und dem Namen des Elements
+aus den Leveldaten als Beschriftung. Befristet, und der Grund ist konkret statt vorsichtig:
+`FUN_8c08281a` setzt `life = -1`, und was die Aufforderung auf der DC beendet, ist das Schrittwerk.
+Ohne Schrittwerk kaeme sie nie herunter. 90 Bilder sind eine Portierungsentscheidung und stehen so
+im Kommentar.
+
+Die Beschriftung stimmt in der Art und kommt aus echten Daten, aber sie ist **nicht** die
+Zeichenkette der DC. Der Symbolindex geht als Elementindex durch — dass AGD-ITEM-Index und
+Inventarsymbol-Id denselben Zahlenraum teilen, ist die Gestalt des ROMs, nicht eine Pruefung.
+
+### Messung
+
+| Fenster | mit | ohne | Differenz |
+|---|---|---|---|
+| Platte px(144,600) | 3 428 292 | **0** | +3 428 292 |
+| Symbol px(224,630), also +40/+20 | 812 844 | **0** | +812 844 |
+| Kontrollfeld px(1000,600) | 3 037 866 | 3 037 866 | **0** |
+
+Das Symbolfenster ist der Beleg fuer den Versatz: es sitzt genau auf `(+40, +20)` und war vorher
+leer.
+
+### Offen
+
+- Das Schrittwerk selbst (`0x8c25ab44`/`0x8c25ab6c`, Index `0x8c25aba4`) und sein Bildrueckruf.
+  Damit waere Modus 15 vollstaendig und `API[259]` koennte wirklich blockieren.
+- Die Beschriftungstabelle `0x8c14db14` (128 Bytes je Zeile) und ihr Zeilenparser.
+- `FUN_8c0c5ce4` gegen `FUN_8c0c5d1c`.
+- `API[260]` (`FUN_8c0a6fc4`) faellt in dieselbe Familie, ist aber weiter ein reiner Pop-Stub.

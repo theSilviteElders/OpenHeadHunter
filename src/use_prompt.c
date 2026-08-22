@@ -36,9 +36,22 @@
 /* Line 231 of the ticker: the caption sits at pos + (0x122, 0xdd). */
 #define PROMPT_CAPTION_DX 0x122
 #define PROMPT_CAPTION_DY 0x0dd
-/* The two adjustments around the icon draw, see use_prompt.h. */
-#define PROMPT_ICON_DX  (-40.0f)
-#define PROMPT_ICON_DY  (-20.0f)
+/* The draw block, now fully decoded (0x8c0820f6..0x8c08227e). Both modes draw
+ * a plate and then the icon, and the record's `w` field is not state at all --
+ * the ticker overwrites it around every single draw call:
+ *
+ *   mode 0:  w = 1.2; draw IndicatorBG at pos
+ *            w = 1.1; pos += (40, 20); draw IndicatorItem; pos -= (40, 20)
+ *   mode 1:  w = 1.2; draw Use_bg at pos          (via FUN_8c0c5d1c, not ..ce4)
+ *            w = 1.1; draw IndicatorItem at pos   (no offset)
+ *
+ * So `Hud\Use_bg` IS drawn -- an earlier note here said no draw of it was
+ * found, which was simply reading too little of the block: it is mode 1's
+ * plate, exactly where mode 0 puts IndicatorBG. Retracted. */
+#define PROMPT_PLATE_W  1.2f
+#define PROMPT_ICON_W   1.1f
+#define PROMPT_ICON_DX  ( 40.0f)
+#define PROMPT_ICON_DY  ( 20.0f)
 
 typedef struct {
     float x, y, w;      /* +0x0c / +0x10 / +0x14 */
@@ -202,16 +215,17 @@ static void prompt_overlay(void)
         /* Centred DC coordinates -> viewport pixels. */
         float px = (s->x + DC_SCREEN_W * 0.5f) * rx;
         float py = (s->y + DC_SCREEN_H * 0.5f) * ry;
-        float scale = s->w * ry;
         unsigned int mod = ((unsigned int)a << 24) | 0x00FFFFFFu;
 
-        if (s->mode == 0)
-            hud_sprite_draw(&g_bg, px, py, scale, mod);
+        /* The plate: IndicatorBG in mode 0, Use_bg in mode 1. */
+        hud_sprite_draw(s->mode == 0 ? &g_bg : &g_usebg,
+                        px, py, PROMPT_PLATE_W * ry, mod);
 
+        /* The icon, offset only in mode 0. */
+        float ix = (s->mode == 0) ? px + PROMPT_ICON_DX * rx : px;
+        float iy = (s->mode == 0) ? py + PROMPT_ICON_DY * ry : py;
         const char *icon = NULL;
-        hud_sprite_draw_frame(&g_item,
-                              px + PROMPT_ICON_DX * rx, py + PROMPT_ICON_DY * ry,
-                              scale, mod, s->id, &icon);
+        hud_sprite_draw_frame(&g_item, ix, iy, PROMPT_ICON_W * ry, mod, s->id, &icon);
 
         if (s->mode == 0 && s->caption[0]) {
             /* One frame at a time -- the prompt owns the line, so it is

@@ -57,6 +57,7 @@ SRC_OBJS = \
     src/hud_sprite.o \
     src/indicator.o \
     src/use_prompt.o \
+    src/player_control.o \
     src/positional_audio.o \
     src/asb_vm.o \
     src/asb_api.o \

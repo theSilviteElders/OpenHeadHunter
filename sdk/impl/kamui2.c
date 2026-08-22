@@ -52,6 +52,26 @@ static float gp_axis_norm(int16_t raw, float dead)
     return 0.0f;
 }
 
+/* See kmySetPlayerInputSuppressed(). */
+static int g_player_input_suppressed = 0;
+void kmySetPlayerInputSuppressed(int on) { g_player_input_suppressed = on ? 1 : 0; }
+int  kmyPlayerInputSuppressed(void)      { return g_player_input_suppressed; }
+
+/* The exact set the port's own control table calls "Move Jack": WASD, the four
+ * arrows and the left stick. Deliberately not "all input" -- the DC's blocking
+ * modes keep polling, they only take the character away. */
+static void suppress_player_input(void)
+{
+    static const int keys[] = {
+        SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D,
+        SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT
+    };
+    for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+        g_input.keys[keys[i]] = 0;
+    g_input.gp_left_x = 0.0f;
+    g_input.gp_left_y = 0.0f;
+}
+
 static void input_poll(void)
 {
     SDL_Event ev;
@@ -144,6 +164,8 @@ static void input_poll(void)
         g_input.gp_trigger_l = SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT)  / 32767.0f;
         g_input.gp_trigger_r = SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0f;
     }
+
+    if (g_player_input_suppressed) suppress_player_input();
 }
 
 // --- Texture cache ---

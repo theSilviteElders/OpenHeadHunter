@@ -9,6 +9,8 @@
 #include "ui_text.h"
 #include "map_hud.h"
 #include "hud_radar.h"
+#include "player_control.h"
+#include "camera.h"
 #include "kamui2.h"
 #include <stddef.h>
 #include <stdlib.h>
@@ -1140,9 +1142,11 @@ static void asb_focus_selftest(asb_manager_t *m)
                         "%ld frames\n", sub->name ? sub->name : "?",
                 moved[best], want);
         pc0 = sub->pc;
-        asb_push_int(sub, 0);      /* item index */
-        asb_push_int(sub, 1);      /* count      */
-        asb_push_int(sub, 0);      /* value      */
+        asb_push_int(sub, 0);      /* item index  */
+        asb_push_int(sub, 1);      /* count       */
+        asb_push_int(sub, 8);      /* camera slot -- 8 is the corpus's most
+                                    * common API[143] argument, so it is the
+                                    * likeliest to be configured */
         if (g_asb_api_table[259]) g_asb_api_table[259](sub);
         armed = 1;
         fprintf(stderr, "[focus-test] frame %ld: API[259] on '%s', pc=%td\n",
@@ -1152,17 +1156,24 @@ static void asb_focus_selftest(asb_manager_t *m)
     }
     if (frame > want + 300) { off = 1; return; }
     if ((frame - want) % 30 != 0) return;
-    fprintf(stderr, "[focus-test] frame %ld: geblockte Scheiben=%lu pc=%td "
-                    "(Start %td) bewegt=%d\n",
+    fprintf(stderr, "[focus-test] frame %ld: geblockte Scheiben=%lu "
+                    "Steuerung=%s (kamui2 unterdrueckt=%d, %lu Bilder entzogen) Kameraslot=%d\n",
             frame, asb_block_skip_count(),
-            (ptrdiff_t)(sub->pc - sub->instr_buf) / 8,
-            (ptrdiff_t)(pc0 - sub->instr_buf) / 8, sub->pc != pc0);
+            player_control_enabled() ? "an" : "AUS",
+            /* the kamui2 side, so the seam is measured and not just the flag */
+            kmyPlayerInputSuppressed(),
+            player_control_suppressed_frames(), camera_slot_get_active());
+    (void)pc0;
 }
 
 void asb_manager_execute_all(asb_manager_t *m)
 {
     asb_msgbox_selftest(m);
     asb_focus_selftest(m);
+    /* One frame of the player's agency gate -- counts the frames control is
+     * taken away, which is what a measurement can see. See player_control.h. */
+    asb_focus_tick();
+    player_control_tick();
 
     /* Per-frame check, so a level whose scripts have gone quiet still exits
      * on the signal -- the CALL_API path alone left such a run hanging until

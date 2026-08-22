@@ -26746,3 +26746,81 @@ zurueckgestellt, Steuerung zurueck, in **beiden** Armen. Die geblockten Scheiben
 - `API[260]` (`FUN_8c0a6fc4`) ist der Zwilling mit `0x8c25ab98 = 1` und zwei zusaetzlichen
   Feldern; noch ein reiner Pop-Stub.
 - Die AGD wird pro Levelaufbau zweimal geladen.
+
+## (305) Das Bildziel je Schritt — und `API[260]` ist der Zwilling mit einer Tuerliste
+
+### Der Rueckruf von Modus 15 hat einen Anfang: `0x8c0a711c`
+
+Ghidra kennt dort keine Funktion. Ihr Prolog rechnet zwei Bildziele in lokale Variablen:
+
+```
+@(24,r15) = (int)(0.5 + 11.0 * fps_scale)   -> 11
+@(20,r15) = (int)(0.5 + 10.0 * fps_scale)   -> 10
+```
+
+und gattert darauf:
+
+| Stelle | Bedingung | was passiert |
+|---|---|---|
+| `0x8c0a717c` | Zaehler == **11** | Kamerafahrt, Steuerung entziehen |
+| `0x8c0a741c` | Zaehler == **11 + 10 = 21** | Element aufloesen, Aufforderung zeigen |
+| danach | | Rueckabwicklung |
+
+Und die Rueckabwicklung ruft `FUN_8c082ab6(icon, 10)` — die Aufforderung wird mit einer
+**10-Bilder-Blende** entlassen, derselben 10.
+
+**Was weiter fehlt, und das steht so im Code:** wie der Schrittindex weiterzaehlt. `0x8c25ab94`
+ist ein globaler Zaehler ohne sichtbares Zuruecksetzen je Schritt. Die zwei Marken sind also die
+der DC, die **Schrittlaenge** bleibt eine Portierungsentscheidung. Ein Hinweis darauf, dass
+`0x8c25ab94` etwas anderes zaehlt als das, was dieser Port „Schritt" nennt: die Einblendung der
+Aufforderung dauert allein 20 Bilder — ein 21-Bilder-Schritt wuerde sie nicht einmal zeigen.
+
+Umgesetzt: die beiden Marken sitzen jetzt im Schrittablauf (Kamera bei 11, Aufforderung bei 21),
+die 10-Bilder-Blende beim Verlassen.
+
+### `API[260]`: dieselbe Falle, dasselbe Rezept
+
+Wieder ist Ghidras Signatur unbrauchbar und das ROM eindeutig. `FUN_8c025484` poppt sechs Werte
+und uebergibt `(r4=p5, r5=p4, r6=p3, r7=p2, stack0=p1, stack1=p0)`:
+
+```
+r4      = count
+r5      = int *item_indices     -> 0x8C25AB44[i]
+r6      = Kameraslot            -> 0x8C25AB6C[i], fuer JEDES i derselbe Wert
+                                   (nicht indiziert, 0x8c0a7008)
+stack1  = int *object_ids       -> _DAT_8c25ab9c
+stack0  = deren Anzahl          -> _DAT_8c25aba0
+```
+
+In Skriptreihenfolge: `API[260](count, &items, cam, ?, doorCount, &doorIds)`. Das vierte Argument
+landet in r7 und ist nicht verfolgt.
+
+**Was ihn zum Zwilling macht:** `_DAT_8c25ab98 = 1` (bei `API[259]` 0), und genau darauf verzweigt
+die Rueckabwicklung bei `0x8c0a7524` — sie laeuft `_DAT_8c25ab9c` ab und ruft je Eintrag
+`FUN_8c0553e4(id, 1)`, was dieser Port bereits als `agd_door_move_reverse()` fuehrt. `API[260]`
+ist also `API[259]` **plus „schliesse diese Tueren, wenn der Abschnitt endet"**.
+
+### Messung
+
+```
+[focus] API[259] 2 Schritt(e): [0] item=0 cam=11 'Item None' [1] item=1 cam=11 'Decoy Shells'
+Bild 420: Steuerung=AUS (kamui2 unterdrueckt=1, 300 Bilder entzogen) Kameraslot=11
+Bild 450: Steuerung=an  (kamui2 unterdrueckt=0, 303 Bilder entzogen) Kameraslot=0
+```
+
+**303 Bilder = 2 x (21 + 131)** — die neue 21-Bilder-Vorlaufzeit je Schritt ist im Ergebnis
+sichtbar (vorher 262). Kamera zurueck, Steuerung zurueck, geblockte Scheiben zurueck auf 1/Bild.
+
+Und ein Wort zum Messfenster: der erste Lauf endete bei `want + 300`, also **genau** an der
+Stelle, an der die Freigabe faellig war — sichtbar war nur „laeuft noch". Ein Fenster, das dort
+aufhoert, wo die interessante Zustandsaenderung liegt, kann sie nicht zeigen. Fenster auf +450
+verdoppelt, dann stand sie da.
+
+Balken 3: **34,9 % -> 35,1 %** (217 von 619).
+
+### Offen
+
+- Wie `0x8c25aba4` weiterzaehlt (die eigentliche Schrittgrenze).
+- Die vier Floats, die `FUN_8c032cbc` beim ersten Schritt zusaetzlich bekommt.
+- `FUN_8c0d6a64(*(0x8c240120), 0, 4, 0.0, 1.0)` in der Rueckabwicklung.
+- Das vierte Argument von `API[260]` (r7).

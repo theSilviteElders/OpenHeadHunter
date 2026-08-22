@@ -54,6 +54,8 @@ SRC_OBJS = \
     src/player_hp.o \
     src/agd_loader.o \
     src/loat_marker.o \
+    src/hud_sprite.o \
+    src/indicator.o \
     src/positional_audio.o \
     src/asb_vm.o \
     src/asb_api.o \

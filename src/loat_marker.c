@@ -6,6 +6,7 @@
 #include "asb_vm.h"
 #include "camera.h"
 #include "kamui2.h"
+#include "hud_sprite.h"
 
 #include <GL/gl.h>
 #include <math.h>
@@ -25,8 +26,8 @@
  * against these two literals and nothing else. */
 #define DC_SCREEN_W  640.0f
 #define DC_SCREEN_H  480.0f
-/* Stands in for the sprite template's own extent, which lives in the data
- * FUN_8c0c57ec walks and was not chased. See loat_marker.h. */
+/* Only used by the fallback bracket shape now that the real widget is
+ * loaded -- see draw_marker_fallback(). */
 #define LOAT_MARKER_WORLD_SIZE 15.0f
 
 /* The blink oscillator, DC 0x8c14b728 / 0x8c14b72c. Its initial values are
@@ -103,10 +104,31 @@ static int project(const Camera *cam, const float p[3],
     return 1;
 }
 
-static void draw_marker(float x, float y, float r, float a)
+/* RESOLVED 2026-08-22 -- this is no longer a stand-in.
+ *
+ * The sprite `FUN_8c0c57ec` draws comes from `_DAT_8c2443f4`, and the writer
+ * of that pointer is at 0x8c081a48, inside the indicator system's own init
+ * `FUN_8c08188c`:
+ *
+ *     w = FUN_8c0a1914("Hud\\", "Interact");
+ *     _DAT_8c2443f4 = FUN_8c09934a(0,0,0,0,0,0, w, 0,0, 0xffffffff, 0,...);
+ *
+ * i.e. the same 2D widget constructor the radar's six sprites go through, fed
+ * the model `Hud\Interact` -- which ships as a real asset,
+ * `HEADHUNTER/OBJECT/HUD/INTERACT.AOB`, a `2DOB` model with per-vertex ARGB
+ * and no texture. So the marker is drawn from that model now, not from
+ * brackets. `Hud\Use_bg` is built alongside it in the same loop and is the
+ * indicator system's backing plate, not part of this marker.
+ *
+ * The name also settles what these points ARE: "Interact". A LOAT point is
+ * the prompt that says a thing here can be used, which is exactly consistent
+ * with API[269] switching it off once the item standing there is gone. */
+static HudSprite g_sprite;
+static int       g_sprite_tried = 0;
+
+static void draw_marker_fallback(float x, float y, float r, float a)
 {
-    /* Four corner brackets plus a centre dot. The DC draws a sprite here;
-     * this is a stand-in, see loat_marker.h. */
+    /* Only reached when the asset is missing: four corner brackets. */
     const float arm = r * 0.45f;
     glColor4f(1.0f, 1.0f, 1.0f, a);
     glBegin(GL_LINES);
@@ -253,13 +275,31 @@ static void loat_marker_overlay(void)
         /* Perspective size. The DC computes K/z once and reuses it for both
          * the screen mapping and the sprite scale; here the screen mapping is
          * the port camera's, so the scale is re-derived from the same clip w. */
-        float ppu  = 0.5f * (float)vh * cam->proj[5] / w;
-        float size = (0.1f * wave + 0.7f) * ppu * LOAT_MARKER_WORLD_SIZE;
-        if (apply_fade) size /= (4.0f * ease_fade(rt) + 1.0f);
-        if (size < 2.0f) size = 2.0f;
+        float ppu   = 0.5f * (float)vh * cam->proj[5] / w;
+        float scale = (0.1f * wave + 0.7f) * ppu;
+        if (apply_fade) scale /= (4.0f * ease_fade(rt) + 1.0f);
 
-        draw_marker(sx * (float)vw / DC_SCREEN_W, sy * (float)vh / DC_SCREEN_H,
-                    size, alpha);
+        float px = sx * (float)vw / DC_SCREEN_W;
+        float py = sy * (float)vh / DC_SCREEN_H;
+        if (!g_sprite_tried) {
+            g_sprite_tried = 1;
+            if (hud_sprite_load(&g_sprite, "INTERACT"))
+                fprintf(stderr, "[loat] Hud\\Interact loaded: %d tri-verts, "
+                                "half extents %.2f x %.2f, tex=%u\n",
+                        g_sprite.count, g_sprite.hw, g_sprite.hh, g_sprite.tex);
+            else
+                fprintf(stderr, "[loat] Hud\\Interact not found; drawing the "
+                                "fallback bracket marker\n");
+        }
+        unsigned int mod = ((unsigned int)(alpha * 255.0f) << 24) | 0x00FFFFFFu;
+        /* The DC's factor scales the widget's own model units, so with the
+         * real model in hand there is nothing left to invent -- the extent
+         * constant survives only for the fallback shape below. */
+        if (!hud_sprite_draw(&g_sprite, px, py, scale, mod)) {
+            float r = scale * LOAT_MARKER_WORLD_SIZE;
+            if (r < 2.0f) r = 2.0f;
+            draw_marker_fallback(px, py, r, alpha);
+        }
         g_drawn++;
     }
 
@@ -285,6 +325,8 @@ void loat_marker_init(void)
 
 void loat_marker_shutdown(void)
 {
+    hud_sprite_free(&g_sprite);
+    g_sprite_tried = 0;
     /* kamui2 has no remove-hook call; the hook is harmless with an empty
      * table, which is what agd_loat_reset() leaves behind. */
     g_drawn = 0;

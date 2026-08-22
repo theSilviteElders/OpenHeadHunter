@@ -805,7 +805,13 @@ void aob_bone_table_sync(const AOBModel *model)
     }
 }
 
-int aob_load(const char *path, AOBModel *model)
+/* Split out of aob_load() so the same parser can be fed from a plain file as
+ * well as from the open archive: the shared HUD widgets (`Hud\\Interact`,
+ * `IngameMenu\\IndicatorItem`) live in HEADHUNTER.AHF, not in whatever level
+ * archive is open when they are needed. See aob_load_disk() below and
+ * src/hud_sprite.c for the caller. */
+static int aob_load_data(const uint8_t *data, int file_size,
+                         const char *dbgname, AOBModel *model)
 {
     memset(model, 0, sizeof(*model));
     model->surf_fill_cursor = -1;   /* no surface open until the first SURS */
@@ -822,16 +828,7 @@ int aob_load(const char *path, AOBModel *model)
         model->vert_obli[i]       = -1;
     }
 
-    if (!game_ahf_find_entry(path)) {
-        fprintf(stderr, "[aob] not found: %s\n", path);
-        return 0;
-    }
-    int file_size = game_ahf_entry_size();
-    const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
-    if (!data || file_size < 8) {
-        fprintf(stderr, "[aob] bad data for: %s\n", path);
-        return 0;
-    }
+    if (!data || file_size < 8) return 0;
 
     // DOWM container header is placed before the tag stream but its entry
     // table can overlap with the beginning of tags. Scan from offset 0 for
@@ -1766,14 +1763,50 @@ done:
             model->surf_visible[si] = 0;
     }
 
-    const char *slash = strrchr(path, '\\');
-    const char *fname = slash ? slash + 1 : path;
+    const char *slash = strrchr(dbgname, '\\');
+    const char *fname = slash ? slash + 1 : dbgname;
     fprintf(stderr, "[aob] loaded %s vc=%d ic=%d uv=%d sc=%d bc=%d\n",
             fname, model->vertex_count, model->index_count,
             model->uv_count, model->surface_count, model->node_count);
 
     return model->vertex_count > 0;
 }
+
+int aob_load(const char *path, AOBModel *model)
+{
+    if (!game_ahf_find_entry(path)) {
+        fprintf(stderr, "[aob] not found: %s\n", path);
+        memset(model, 0, sizeof(*model));
+        return 0;
+    }
+    int file_size = game_ahf_entry_size();
+    const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
+    if (!data || file_size < 8) {
+        fprintf(stderr, "[aob] bad data for: %s\n", path);
+        memset(model, 0, sizeof(*model));
+        return 0;
+    }
+    return aob_load_data(data, file_size, path, model);
+}
+
+int aob_load_disk(const char *disk_path, AOBModel *model)
+{
+    FILE *f = fopen(disk_path, "rb");
+    if (!f) { memset(model, 0, sizeof(*model)); return 0; }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n < 8 || n > (64 << 20)) { fclose(f); memset(model, 0, sizeof(*model)); return 0; }
+    uint8_t *buf = (uint8_t *)malloc((size_t)n);
+    if (!buf) { fclose(f); memset(model, 0, sizeof(*model)); return 0; }
+    size_t got = fread(buf, 1, (size_t)n, f);
+    fclose(f);
+    int ok = (got == (size_t)n) ? aob_load_data(buf, (int)n, disk_path, model) : 0;
+    if (!ok) memset(model, 0, sizeof(*model));
+    free(buf);
+    return ok;
+}
+
 
 /* Both matchers below compare CASE-INSENSITIVELY, and that is ground truth,
  * not convenience. `API[39]`/`set_submeshes_visible_by_tag` is `FUN_8c021be0`,

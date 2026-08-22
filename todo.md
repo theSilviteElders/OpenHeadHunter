@@ -26125,3 +26125,114 @@ Kommentar sagt das jetzt so.
 
 Balken 3 unveraendert bei **33,8 %** — `API[351]`/`[352]` zaehlten schon vorher als wirksam, und
 die LOAT-Zeichenseite ist kein API-Eintrag.
+
+## (296) Das Indicator-System ist ein Symbolregal — und `0x8c2443f4` heisst `Hud\Interact`
+
+### Der gemeinsame Unterbau: `src/hud_sprite.c`
+
+Die DC baut **jedes** 2D-HUD-Element durch denselben Konstruktor `FUN_8c09934a`, gefuettert aus
+`FUN_8c0a1914(<Ordner>, <Name>)`. Die sechs Radar-Sprites, die acht Indicator-Plaetze und der
+Look-at-Marker kommen alle da heraus, und alle liegen als echte `.AOB`-Modelle mit `2DOB`-Tag vor.
+Also gibt es das jetzt auch hier einmal statt dreimal: `hud_sprite_load`/`hud_sprite_draw`.
+
+`src/hud_radar.c` behaelt vorerst seine eigene Kopie. Sie ist visuell abgenommen, und ein
+Regressionslauf ist nichts, was man ungefragt startet — die Zusammenlegung ist ein Nachtrag, kein
+Teil dieses Durchgangs.
+
+Zwei Dinge mussten dafuer aufgemacht werden:
+- `aob_load()` wurde in `aob_load_data()` + zwei Huellen zerlegt, damit derselbe Parser auch eine
+  Datei von der Platte lesen kann (`aob_load_disk`). Grund: die gemeinsamen Widgets liegen in
+  `HEADHUNTER.AHF`, gebraucht werden sie waehrend ein **Level**archiv offen ist.
+- Derselbe Rueckfall noch einmal fuer Texturen. Ohne ihn blieben die Symbole weiss — was die
+  Messung auch prompt gezeigt hat, siehe unten.
+
+### `0x8c2443f4` = `Hud\Interact`
+
+Der Schreiber bei `0x8c081a48` sitzt in `FUN_8c08188c`, der Init des Indicator-Systems:
+
+```
+w = FUN_8c0a1914("Hud\\", "Interact");
+_DAT_8c2443f4 = FUN_8c09934a(0,0,0,0,0,0, w, 0,0, 0xffffffff, 0,...);
+```
+
+Das Modell existiert: `HEADHUNTER/OBJECT/HUD/INTERACT.AOB`, ein `2DOB` mit 3 Dreiecken, Halbmassen
+19,53 x 17,01, ohne Textur. `src/loat_marker.c` zeichnet jetzt das, nicht mehr die Klammern — und
+die erfundene Konstante `LOAT_MARKER_WORLD_SIZE` ist damit aus dem echten Pfad raus, sie bedient nur
+noch die Ersatzform. Der Name beantwortet nebenbei, **was** LOAT-Punkte sind: „Interact". Genau
+konsistent damit, dass `API[269]` den Punkt abschaltet, sobald das Item dort weg ist.
+
+### Das Indicator-System
+
+`FUN_8c0822cc` (zeigen), `FUN_8c0824d0` (verbergen), `FUN_8c08188c` (Widgets bauen),
+`FUN_8c081874` (Reset) und `FUN_8c081af6` (Bildtakt + Zeichnen). Satzlaenge 60, acht Plaetze
+(`0x1e0` = 8*60), Id-Bereich 0..117, Id-nach-Platz-Tabelle bei `0x8C244218`. Vollstaendige
+Feldliste in `src/indicator.h`. Die Blende laeuft ueber `+0x14`: positiv = einblenden, 0 = steht,
+negativ = ausblenden, und beim Erreichen von 0 von unten wird der Platz freigegeben. Der Teiler ist
+20 Bilder (`0x8c081cdc`/`0x8c081dd8`).
+
+**Der eigentliche Fund.** `INDICATORITEM.AOB` traegt einen `TEXA`-Block namens `InvItems` mit
+**67 Bildern und einer 117 Eintraege langen Sequenz** — und 117 ist exakt der Id-Bereich, den
+`FUN_8c0822cc` zulaesst. Die Sequenzliste **ist** die Zuordnung Id -> Symbol. Damit ist ein
+„Indicator" kein Marker, sondern ein **Inventarsymbol auf dem Bildschirm**, und das
+`mov.w r1,@r2` bei `0x8c082494`, das die Id als `u16` ins Widget schreibt, ist der Bildwaehler.
+
+Gemessen, aus dem Asset gelesen, nicht geraten:
+
+```
+[indicator] widget IndicatorItem=ok (6 tri-verts, 24.0 x 24.0, TEXA 'InvItems' 67 frames, seq 117)
+[ind-test] [1]id=0 icon=noitem_Inactive   [2]id=1 icon=decoy_icon
+           [3]id=2 icon=blackguardian_icon [4]id=3 icon=blackguardian_upgrade_icon
+           [5]id=4 icon=neurostunner_icon  [6]id=5 icon=missile_launcher_icon
+           [7]id=6 icon=mine_icon          [0]id=115 icon=moreinfo
+```
+
+**Damit faellt eine alte Deutung.** Der Kommentar an `api_352` las Platz `0x73` als „reservierter
+Slot, zweckentfremdet als Hintergrundplatte" — aus seiner Nummer allein geschlossen. Er ist keine
+Platte: sein Symbol heisst `moreinfo`. Das passt zur Textbox, aber es ist eine andere Sache als
+das, was dort stand.
+
+**Und ein Fehler, den erst die Pixel gezeigt haben.** Ich habe zunaechst `IndicatorItem` **und**
+`IndicatorBG` pro Platz gezeichnet. Die Messung ergab 6000 von 6000 Pixeln reinweiss — eine
+massive Platte. `FUN_8c08188c` noch einmal gelesen: die **erste** Schleife baut acht
+`IndicatorItem` in diese Tabelle, `IndicatorBG` gehoert zur **zweiten**, die eine andere Tabelle bei
+`0x8C2440B8` mit Schrittweite `0x2c` fuellt (`{IndicatorItem, IndicatorBG, Use_bg}`). Das ist eine
+eigene Widget-Gruppe, die Interaktionsaufforderung, und nicht dieses System.
+
+### Messungen
+
+Selbsttest `HH_INDICATOR_TEST=150`, alle vier Verhalten in einem Lauf, Werte statt Urteil:
+Id 0x73 mit Blende 15 -> Alpha 64, steigt in Schritten von ~13 (255/20) auf 255; Pool fuellt sich
+auf acht, der neunte und zehnte Aufruf liefern die ROM-Fehlermeldung; Id 118 liefert die andere;
+`hide(0x73,15,1)` -> `fade=-15`, Alpha 191 faellt, bei `fade=-1` (Alpha 12) wird der Platz
+freigegeben, `used` 8 -> 7.
+
+Pixelvergleich, zwei Arme, gleiche Kamera, 44x44-Fenster ueber jedem Symbol:
+
+| Fenster | mit Indicator | ohne | Differenz |
+|---|---|---|---|
+| id 0 `noitem_Inactive` | 0 | 0 | **0** |
+| id 1 `decoy_icon` | 249 947 | 0 | +249 947 |
+| id 2 `blackguardian_icon` | 196 881 | 0 | +196 881 |
+| id 3 `blackguardian_upgrade_icon` | 195 938 | 0 | +195 938 |
+| id 4 `neurostunner_icon` | 189 052 | 0 | +189 052 |
+| id 5 `missile_launcher_icon` | 254 205 | 0 | +254 205 |
+| Kontrollfeld | 312 714 | 312 714 | 0 |
+
+Kein einziges gesaettigtes Pixel mehr (0 von 1936 je Fenster), und jedes Symbol hat eine **andere**
+Helligkeitssumme — es ist wirklich unterschiedliche Grafik, nicht siebenmal dasselbe Quadrat. Der
+staerkste Beleg steht in der ersten Zeile: `noitem_Inactive` ist vollstaendig durchsichtig und
+liefert deshalb exakt 0. Das haette keine geratene Zuordnung getroffen.
+
+### Offen
+
+- `IndicatorBG`/`Hud\Use_bg` und die Tabelle bei `0x8C2440B8` (Schrittweite `0x2c`) sind ein
+  eigenes System — die Interaktionsaufforderung. Nicht angefasst.
+- Die Blinkfelder `+0x1c`/`+0x20`/`+0x24` liest `FUN_8c081af6`, aber kein gefundener Schreiber
+  setzt eine Periode. Als toter Zustand mitgefuehrt, nicht geraten.
+- `FUN_8c0822cc` erlaubt Id 117, die Sequenz hat aber nur 117 Eintraege (0..116). Der Port faltet
+  117 auf 0. Eine Zeile Unterschied, aber sie steht hier, damit sie nicht als Fund durchgeht.
+- `hud_radar.c` benutzt weiter seine eigene Kopie des Sprite-Laders.
+- `FUN_8c082588` ist eine dritte Funktion mit derselben Id-Pruefung (vermutlich „verschieben");
+  nicht dekodiert.
+
+Balken 3 unveraendert bei **33,8 %** — `API[352]` zaehlte schon als wirksam.

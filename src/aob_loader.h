@@ -71,6 +71,7 @@ typedef struct {
 } AOBTexAnim;
 
 int         aob_parse_texa(const uint8_t *data, int offset, int end, AOBTexAnim *out);
+
 const char *aob_texa_current(const AOBTexAnim *a, int tick);
 #define AOB_MAX_STRIPS   256
 #define AOB_MAX_TEXTURES 16
@@ -478,6 +479,12 @@ typedef struct {
 
 void aob_bone_table_sync(const AOBModel *model);
 int  aob_load(const char *path, AOBModel *model);
+
+/* Same parser as aob_load(), fed from a file on disk instead of from the
+ * archive that happens to be open.  Needed for the shared HUD widgets, which
+ * live in HEADHUNTER.AHF while a level archive is loaded -- see
+ * src/hud_sprite.c. */
+int  aob_load_disk(const char *disk_path, AOBModel *model);
 
 /* The texture a surface shows this frame: its TEXA animation's current frame
  * when it has one, otherwise the plain per-surface texture. */

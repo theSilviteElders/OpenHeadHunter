@@ -49,11 +49,19 @@
  * text field uses; this port takes the string directly, since that table's
  * contents were not recovered.
  *
- * NOT REPRODUCED: `Hud\Use_bg` (+0x08) is built by the init but no draw of it
- * was found in the ticker, so it is loaded and left alone rather than placed
- * by guess. The exact interleaving of the two `-40.0` / `-20.0` position
- * adjustments between the plate and the icon draw was read off the same block
- * but not fully recovered -- they are applied here as a fixed icon offset.
+ * THE DRAW, fully decoded (0x8c0820f6..0x8c08227e). Both modes draw a plate
+ * and then the icon, and `+0x14` turns out not to be state: the ticker
+ * overwrites it around every draw call.
+ *
+ *   mode 0:  w = 1.2, IndicatorBG at pos;  w = 1.1, IndicatorItem at pos+(40,20)
+ *   mode 1:  w = 1.2, Use_bg      at pos;  w = 1.1, IndicatorItem at pos
+ *
+ * An earlier version of this comment said `Hud\Use_bg` is built but never
+ * drawn. That was reading too little of the block -- it is mode 1's plate.
+ * Retracted.
+ *
+ * Mode 1 uses `FUN_8c0c5d1c` for its plate where mode 0 uses `FUN_8c0c5ce4`;
+ * the difference between those two draw entries was not chased.
  */
 
 #ifndef HH_USE_PROMPT_H

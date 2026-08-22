@@ -9915,6 +9915,37 @@ static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_elemen
         g_cam_track_target[1] = o259->pos[1];
         g_cam_track_target[2] = o259->pos[2];
         g_cam_track_valid     = 1;
+
+        /* 2026-08-22: the beat now has its on-screen half.
+         *
+         * FUN_8c0a6e7c's tail is `prev = get_game_mode(); set_game_mode(0xf);
+         * FUN_8c04efe0(); set_game_mode(prev)` -- the same blocking-mode shape
+         * as API[351]'s mode 10, and mode 15's own per-frame callback (the
+         * function around 0x8c0a7174, which Ghidra never discovered) steps
+         * through the arrays this call filled, and per step calls
+         * FUN_8c0a8600 (the modal box) and FUN_8c08281a(&caption[n], n) --
+         * the interaction prompt. So API[259] is not just a camera nudge: it
+         * is "focus this element and put its prompt on screen".
+         *
+         * TIMED, NOT BLOCKING, and the reason is concrete rather than
+         * cautious: FUN_8c08281a's variant sets life = -1, and what ends the
+         * DC's prompt is the step machine finishing the sequence. This port
+         * has no step machine, so an un-timed prompt would never come down
+         * and a blocked script would never resume. 90 frames is a port
+         * choice, marked as such.
+         *
+         * The caption is the element's own name from the level data. The DC
+         * reads it out of a 128-byte-stride runtime table at 0x8c14db14
+         * (`FUN_8c0e8460(font, x, y, colour, &table[n])`) whose filler is a
+         * line parser that was not chased -- so the string is right in kind
+         * and comes from real data, but it is not the DC's own string.
+         *
+         * The icon index is the same `n` on the DC -- one value selects both
+         * the caption row and the TEXA frame. Whether the AGD ITEM index and
+         * the inventory-icon id really share a numbering was NOT verified;
+         * this passes the item index through, which is what the DC's own
+         * shape does, but that shape is the evidence, not a check. */
+        use_prompt_show_timed(idx259, o259->name, 90);
     }
 }
 

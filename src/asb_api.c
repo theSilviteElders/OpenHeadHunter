@@ -28,6 +28,7 @@
 #include "cani_loader.h"
 #include "ui_text.h"
 #include "indicator.h"
+#include "use_prompt.h"
 #include "font2d.h"
 #include "locale.h"
 #include "positional_audio.h"
@@ -294,6 +295,7 @@ static void asb_ensure_ui_text(void)
     screen_fade_init();
     player_hp_init();
     indicator_init();
+    use_prompt_init();
 
     if (strcmp(cur, last_archive) == 0) return;
     snprintf(last_archive, sizeof(last_archive), "%s", cur);

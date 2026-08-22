@@ -26236,3 +26236,91 @@ liefert deshalb exakt 0. Das haette keine geratene Zuordnung getroffen.
   nicht dekodiert.
 
 Balken 3 unveraendert bei **33,8 %** — `API[352]` zaehlte schon als wirksam.
+
+## (297) Die Interaktionsaufforderung, und `FUN_8c082588` ist die befristete Variante
+
+### `FUN_8c082588` — Indicator mit Lebensdauer
+
+Zwei Anweisungen Unterschied zu `FUN_8c0822cc`, sonst identisch: die Blendenlaenge ist nicht das
+Argument des Aufrufers, sondern der feste Literal 20.0 bei `0x8c082704`; und `+0x18` bekommt das
+4. Argument statt `-1`. Also die befristete Fassung — zeigen, N Bilder stehen lassen, dann laeuft
+der `life == 0`-Zweig des Bildtakts und blendet mit 15 Bildern aus. Umgesetzt als
+`indicator_show_timed()`; beide teilen sich jetzt einen Rumpf, so wie im ROM auch.
+
+Nebenbefund, der ausdruecklich **kein** Fund ist: der `id >= 101`-Zweig in beiden Funktionen
+schreibt in beiden Aesten exakt dasselbe (`*(u16*)(*(widget+0x1a8)+8) = id`). Kein Unterschied,
+den man portieren koennte.
+
+### `0x8C2440B8` — die Interaktionsaufforderung
+
+Die zweite Schleife von `FUN_8c08188c` fuellt eine eigene Tabelle: acht Saetze zu **44 Bytes**,
+je **drei** Widgets — `IndicatorItem`, `IndicatorBG`, `Hud\Use_bg`. Vollstaendiges Feldbild in
+`src/use_prompt.h`. Vier Einstiege, und sie spiegeln das Indicator-System eins zu eins:
+
+| Funktion | Lebensdauer | Modus |
+|---|---|---|
+| `FUN_8c08281a(caption, icon)` | `-1` | 0 |
+| `FUN_8c082966(caption, icon, life)` | Argument | 0 |
+| `FUN_8c082b48(icon)` | 20 | 1 |
+| `FUN_8c082ab6(icon, mode)` | verbergen | — |
+
+**Die Einfahrt.** Ein frischer Eintrag startet bei `(-380, 160, 1.2)` — x ausserhalb links — und
+laeuft herein, waehrend der Blendenzaehler runterlaeuft. Von Hand aus `FUN_8c081af6` dekodiert:
+
+```
+Blende > 0:  x += 10.0 * sin(pi/2 * fade/20);        fade--
+Blende < 0:  x -= 10.0 * cos(pi/2 * |fade+1|/20);    fade++
+```
+
+Also bremst sie beim Ankommen ab und beschleunigt beim Verschwinden. Gemessen kommt sie ueber 20
+Bilder 132,3 Einheiten weit und steht dann bei `x = -247,7`, in Bildschirmkoordinaten `(72, 400)` —
+die linke untere Ecke.
+
+**`+0x24` ist kein Schalter, sondern eine Zeichenketten-Id.** Zeile 231 des dekompilierten
+Bildtakts:
+`FUN_8c0e8460("font_estilesmall", x + 0x122, y + 0xdd, 0xffffffff, id)`. Die Aufforderung hat also
+eine Beschriftung, gezeichnet mit der kleinen Schrift, versetzt um `(290, 221)`.
+
+**Ein echter Fehler, den erst die Werte gezeigt haben.** Ich habe zuerst allen drei Varianten
+dieselbe Startposition gegeben. Der Selbsttest druckte fuer Modus 1 ueber die ganze Lebensdauer
+`x=-380.0` — es faehrt ja nicht ein, also stand es dauerhaft ausserhalb des Bildes. `FUN_8c082b48`
+benutzt **eigene** Literale (`0x8c082c58/c60/c68`): `(-260, 160, 1.2)`, also bereits an Ort und
+Stelle. Genau dort, wo die fahrende Variante hinterher zum Stehen kommt.
+
+### Messungen
+
+Selbsttest `HH_PROMPT_TEST=<Bild>`, alle drei Varianten in einem Lauf:
+
+```
+[prompt-test] frame 150: used=3 drawn=3 [0]id=6 mode=0 fade=20 life=-1 a=0   x=-380.0
+[prompt-test] frame 177: used=3 drawn=3 [0]id=6 mode=0 fade=0  life=-1 a=255 x=-247.7
+[prompt-test] frame 181: used=3 drawn=3 [1]id=1 mode=0 fade=-20 life=0 ...    (Lebensdauer abgelaufen)
+[prompt-test] frame 780: used=3 drawn=3 [2]id=5 mode=1 fade=-16 life=0 a=204 x=-260.0
+```
+
+Alpha steigt in Schritten von 13 (255/20), die Lebensdauer laeuft ab und loest selbst das
+Ausblenden aus, Modus 1 bleibt stehen.
+
+Pixelvergleich, zwei Arme, 220x90-Fenster ueber der Aufforderung:
+
+| Fenster | mit | ohne | Differenz |
+|---|---|---|---|
+| Aufforderung px(144,600) | 5 193 124 | **0** | +5 193 124 |
+| Kontrollfeld px(1000,600) | 3 037 866 | 3 037 866 | **0** |
+
+30 635 Pixel im ganzen Bild verschieden. Das Fenster ohne Aufforderung ist exakt 0 — dort ist
+sonst nichts, und das macht die Differenz eindeutig.
+
+### Offen
+
+- `Hud\Use_bg` (+0x08) wird gebaut, aber im Bildtakt wurde kein Zeichnen davon gefunden. Geladen,
+  nicht platziert — lieber unbenutzt als geraten.
+- Die genaue Verschachtelung der beiden Verschiebungen `-40.0`/`-20.0` zwischen Platte und Symbol
+  ist aus demselben Block abgelesen, aber nicht vollstaendig rekonstruiert; hier als fester Versatz.
+- Der einzige Aufrufer von `FUN_8c08281a` sitzt bei `0x8c0a73be` in einer Funktion, die Ghidra gar
+  nicht kennt (Schrittwerk ueber `0x8c25ab6c`/`0x8c25aba4`, ruft auch die Modalbox) — vermutlich
+  eine Tutorial-/Hinweisfolge. Nicht aufgeloest.
+- Die Beschriftungs-Id geht auf der DC durch dieselbe Tabelle `0x8c2e2f0c` wie der Indicator-Text.
+  Deren Inhalt ist weiter unbekannt; der Port nimmt die Zeichenkette direkt.
+
+Balken 3 unveraendert bei **33,8 %** — beides sind Untersysteme, keine API-Eintraege.

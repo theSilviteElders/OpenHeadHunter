@@ -1,0 +1,82 @@
+/* use_prompt.h -- the on-screen interaction prompt ("press this to use that").
+ *
+ * The second half of the widget group `FUN_8c08188c` builds. Its FIRST loop
+ * fills the eight indicator records at 0x8C243ED8 (stride 0x3c, see
+ * indicator.h); its SECOND loop fills a different table at **0x8C2440B8,
+ * stride 44 (0x2c)**, eight entries, each holding THREE widgets:
+ * `IngameMenu\IndicatorItem`, `IngameMenu\IndicatorBG` and `Hud\Use_bg`.
+ * That second table is this file.
+ *
+ * Record layout, read off the four functions that write it:
+ *
+ *     +0x00  widget  IndicatorItem   (the item icon)
+ *     +0x04  widget  IndicatorBG     (the plate behind it)
+ *     +0x08  widget  Use_bg
+ *     +0x0c  float   x   centred screen coords, animated
+ *     +0x10  float   y
+ *     +0x14  float   w   passed to the draw call as the third component
+ *     +0x18  int     icon id     -1 = slot free
+ *     +0x1c  int     fade        >0 in, 0 shown, <0 out
+ *     +0x20  int     life        -1 = until hidden
+ *     +0x24  int     caption string id, 0 = no caption
+ *     +0x28  int     mode        0 = plate + icon + caption, 1 = bare icon
+ *
+ * Four entry points, and they mirror the indicator system one for one:
+ *
+ *   FUN_8c08281a(caption, icon)              life = -1, mode = 0
+ *   FUN_8c082966(caption, icon, life)        life = caller's, mode = 0
+ *   FUN_8c082b48(icon)                       life = 20, mode = 1, caption = 0
+ *   FUN_8c082ab6(icon, mode)                 hide
+ *
+ * `FUN_8c0817e8` is the allocator (first slot whose id is -1, of 8);
+ * `FUN_8c08182c` the by-id lookup.
+ *
+ * THE SLIDE. A fresh prompt starts at (-380, 160, 1.2) -- x is off-screen
+ * left -- and walks in while the fade counter runs down, hand-decoded from
+ * `FUN_8c081af6`:
+ *
+ *     fading in  (fade > 0):  x += 10.0 * sin(pi/2 * fade/20);  fade--
+ *     fading out (fade < 0):  x -= 10.0 * cos(pi/2 * |fade+1|/20);  fade++
+ *
+ * i.e. it decelerates as it arrives and accelerates as it leaves. Over 20
+ * frames that is about 127 units, so it settles near centred x = -253, which
+ * in DC screen terms is x = 67, y = 400 -- the lower-left corner.
+ *
+ * THE CAPTION. `+0x24` is not a flag, it is a string id: line 231 of the
+ * decompiled ticker is
+ *   `FUN_8c0e8460("font_estilesmall", x + 0x122, y + 0xdd, 0xffffffff, id)`.
+ * The DC resolves the id through the same table at 0x8c2e2f0c the indicator's
+ * text field uses; this port takes the string directly, since that table's
+ * contents were not recovered.
+ *
+ * NOT REPRODUCED: `Hud\Use_bg` (+0x08) is built by the init but no draw of it
+ * was found in the ticker, so it is loaded and left alone rather than placed
+ * by guess. The exact interleaving of the two `-40.0` / `-20.0` position
+ * adjustments between the plate and the icon draw was read off the same block
+ * but not fully recovered -- they are applied here as a fixed icon offset.
+ */
+
+#ifndef HH_USE_PROMPT_H
+#define HH_USE_PROMPT_H
+
+#define USE_PROMPT_MAX_SLOTS 8    /* FUN_8c0817e8's own bound */
+
+void use_prompt_init(void);
+void use_prompt_shutdown(void);
+void use_prompt_reset(void);
+
+/* FUN_8c08281a: show until hidden. `caption` may be NULL. */
+void use_prompt_show(int icon_id, const char *caption);
+
+/* FUN_8c082966: the same, with a lifetime in frames. */
+void use_prompt_show_timed(int icon_id, const char *caption, int life_frames);
+
+/* FUN_8c082b48: the bare-icon variant -- no plate, no caption, life 20. */
+void use_prompt_show_icon(int icon_id);
+
+/* FUN_8c082ab6. `mode` 0 is the immediate teardown. */
+void use_prompt_hide(int icon_id, int mode);
+
+int  use_prompt_visible_count(void);
+
+#endif /* HH_USE_PROMPT_H */

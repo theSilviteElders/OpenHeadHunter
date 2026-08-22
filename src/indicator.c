@@ -68,7 +68,26 @@ static int id_ok(int id, const char *who)
     return 0;
 }
 
+/* The two functions share everything but the fade source and the life value,
+ * which is exactly how the ROM has them -- FUN_8c082588 is a near-duplicate of
+ * FUN_8c0822cc, not a separate implementation. */
+static void indicator_show_common(int id, int x, int y, int fade_frames,
+                                  int life, const char *text);
+
 void indicator_show(int id, int x, int y, int fade_frames, const char *text)
+{
+    indicator_show_common(id, x, y, fade_frames, -1, text);
+}
+
+/* FUN_8c082588. The fade is not the caller's here: 0x8c0826d6 loads the fixed
+ * 20.0 at 0x8c082704, scales it by the frame-rate global and truncates. */
+void indicator_show_timed(int id, int x, int y, int life_frames, const char *text)
+{
+    indicator_show_common(id, x, y, (int)INDICATOR_FADE_FRAMES, life_frames, text);
+}
+
+static void indicator_show_common(int id, int x, int y, int fade_frames,
+                                  int life, const char *text)
 {
     if (!g_ready) indicator_reset();
     if (!id_ok(id, "show")) return;
@@ -101,7 +120,7 @@ void indicator_show(int id, int x, int y, int fade_frames, const char *text)
      * fades back in from wherever it had got to. */
     if (is_new)          s->fade = fade_frames;
     else if (s->fade < 0) s->fade = -s->fade;
-    s->life = -1;
+    s->life = life;
 }
 
 void indicator_hide(int id, int frames, int mode)

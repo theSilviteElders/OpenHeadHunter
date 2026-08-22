@@ -7,6 +7,7 @@
 #include "rigid_body.h"
 #include "agd_loader.h"
 #include "inventory.h"
+#include "document_db.h"
 #include "ui_text.h"
 #include "map_hud.h"
 #include "hud_radar.h"
@@ -1269,11 +1270,92 @@ static void asb_inventory_selftest(void)
     inventory_reset();
 }
 
+/* HH_DOC_TEST=<frame>: the document database and the chapter loadout, printed
+ * as values. The control arm is HH_DOC_TIER=<n>, which sets numbered flag 12
+ * before calling FUN_8c11b1bc's port -- each tier grants a DIFFERENT item and
+ * document set, so two arms that print the same lists would mean the tier
+ * branch is not wired up at all.
+ *
+ * The second half is the part worth measuring on its own: FUN_8c11b82c's two
+ * visibility loops. Unlocking ONE document must also make its section heading
+ * visible and leave every other heading hidden -- a rule no amount of reading
+ * the flags word proves, because it is about the neighbours. */
+static void asb_document_selftest(void)
+{
+    static int off = 0;
+    static long want = -1;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_DOC_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 60;
+    }
+    if ((long)kmyGetFrameCount() < want) return;
+    off = 1;
+
+    /* --- the visibility loops, on an empty table --- */
+    document_db_reset();
+    inventory_reset();
+
+    /* Document 33 (DBF_CaseNotes) sits under the heading at record 32, i.e.
+     * argument 31. Unlocking it alone must reveal exactly that heading. */
+    document_set(32, 1);
+    fprintf(stderr, "[doc-test] nach unlock(32) '%s': Zeile=%d, sichtbar=",
+            document_name(32), document_cursor_row());
+    int seen = 0;
+    for (int i = 0; i < DOCDB_MAX_ARG; i++) {
+        if (!document_is_visible(i)) continue;
+        const char *nm = document_name(i);
+        fprintf(stderr, " %d:%s", i, nm ? nm : "(Ueberschrift)");
+        seen++;
+    }
+    fprintf(stderr, "  (%d Eintraege)\n", seen);
+
+    /* A second document under the SAME heading: the heading must not be
+     * counted twice, and the first document stays visible. */
+    document_set(33, 1);
+    int vis2 = 0;
+    for (int i = 0; i < DOCDB_MAX_ARG; i++) if (document_is_visible(i)) vis2++;
+    fprintf(stderr, "[doc-test] nach unlock(33) '%s': Zeile=%d, %d freigeschaltet, %d sichtbar\n",
+            document_name(33), document_cursor_row(), document_unlocked_count(), vis2);
+
+    /* Re-locking clears the bit again -- the observable is the count. */
+    document_set(33, 0);
+    fprintf(stderr, "[doc-test] nach lock(33): %d freigeschaltet\n", document_unlocked_count());
+
+    /* --- the chapter loadout --- */
+    const char *t = getenv("HH_DOC_TIER");
+    int tier = t && t[0] ? (int)strtol(t, NULL, 0) : -1;
+
+    document_db_reset();
+    inventory_reset();
+    asb_numbered_flag_write(12, tier);
+    int to = document_grant_chapter_loadout();
+    fprintf(stderr, "[doc-test] Startausruestung: Stufe %d -> %d (Flagge 12 jetzt %d)\n",
+            tier, to, (int)(signed char)asb_numbered_flag_query(12));
+    fprintf(stderr, "[doc-test]   Inventar: %d Platz/Plaetze", inventory_slot_count());
+    for (int i = 0; i < inventory_slot_count(); i++) {
+        const InvSlot *sl = inventory_slot(i);
+        fprintf(stderr, " | %s %d/%d", inventory_item_name(sl->id), sl->count,
+                inventory_capacity(sl->id));
+    }
+    for (int i = 0; i < INV_AMMO_CATEGORIES; i++) {
+        int id = inventory_ammo_id(i);
+        if (inventory_count(id) > 0)
+            fprintf(stderr, " | Munition %#x %d/%d", id, inventory_count(id),
+                    inventory_capacity(id));
+    }
+    fprintf(stderr, "\n");
+    document_db_dump("nach der Startausruestung");
+}
+
 void asb_manager_execute_all(asb_manager_t *m)
 {
     asb_msgbox_selftest(m);
     asb_focus_selftest(m);
     asb_inventory_selftest();
+    asb_document_selftest();
     /* One frame of the player's agency gate -- counts the frames control is
      * taken away, which is what a measurement can see. See player_control.h. */
     asb_focus_tick();

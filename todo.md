@@ -27016,3 +27016,107 @@ gemessen hat (`LICENCE_A03` statt `S22_GS`) und trotzdem plausibel aussah.
 - 48 der 101 ids heissen `Not_Defined` — ob ungenutzt oder nur unbenannt, ist offen.
 - `FUN_8c0d6a64(*(0x8c240120), 0, 4, 0.0, 1.0)` beim Schrittwechsel (aus (306)).
 - Modus 14 und sein Slot-5-Vorbehalt (aus (306)).
+
+## (308) Die Dokumentendatenbank und die Kapitel-Startausruestung
+
+Fortsetzung von (307). `FUN_8c08f2dc` hat **30 Aufrufstellen** im ROM; die mit festen Immediates
+fuehren alle in denselben Block bei `0x8c11b1bc`–`0x8c11b3ea`. Das ist keine Streuung, sondern
+**eine Funktion**: `FUN_8c11b1bc`, die Kapitel-Startausruestung.
+
+### `FUN_8c11b1bc` — vier Kapitel, vier Ausruestungen
+
+Sie liest die nummerierte Flagge 12 — dieselbe Fortschrittsstufe, die in (307) die
+Kapazitaetsleiter steuert — schaltet sie **weiter** und vergibt dann drei Dinge: Gegenstaende,
+Munition und Dokumente.
+
+| Stufe | wird | Gegenstaende (`add_item`) | Munition | Dokumente |
+|-------|------|---------------------------|----------|-----------|
+| -1 | 0 | 2, 4, 1 | `0x50` x5 | 19 |
+| 0 | 1 | 3, 8, `0x58` | `0x50` x5, `0x51` x20 | 6 |
+| 1 | 2 | 9, `0x30` | `0x52` x90 | 3 |
+| 2 | 3 | 5, `0x32`, `0x57` | `0x53` x5 | 3 |
+
+Gemessen, vier Arme plus eine Negativkontrolle — und die Namen aus (307)s 101er-Tabelle lesen sich
+wie die Waffenprogression des Spiels:
+
+```
+Stufe -1 -> 0:  h_blackguardian | h_neurostunner | h_decoy         | Munition 0x50 3/3
+Stufe  0 -> 1:  h_blackguardian_upgrade | h_spas | (unbenannt)     | 0x50 5/5 | 0x51 12/20
+Stufe  1 -> 2:  h_mp5 | Codebreaker                                | 0x52 30/200
+Stufe  2 -> 3:  h_missile_launcher | h_goggles | (unbenannt)       | 0x53 5/5
+Stufe  3 -> -1: 0 Plaetze, 0 Dokumente, Flagge unveraendert   <- Negativkontrolle
+```
+
+Zwei Dinge fallen dabei zusammen, die vorher getrennt aussahen: die Leiter-ids `80/81/82/83` aus
+(307) **sind** `0x50/0x51/0x52/0x53`, also genau die vier gepoolten Munitionskategorien ausser
+`0x4f`. Und die Kapazitaet wandert mit der Stufe sichtbar mit — `0x50` gibt bei Stufe 0 drei
+Schuss, bei Stufe 1 fuenf.
+
+**Einziger Aufrufer im ROM ist `0x8c051ebe`** — ein Zweig des Entwickler-Debugmenue-Verteilers,
+derselbe `switch`, dessen Nachbarzweig bei `0x8c051eb2` den New-Game-Plus-Zaehler `0x8c238738`
+hochzaehlt. Das ist also ein „gib mir Kapitel N" -Cheat, nicht der normale Kapitelfluss. Den
+normalen Weg geht `FUN_8c11aeda`: dieselbe Stufenfortschaltung, dieselben Dokumente, aus dem
+LICENCE-Herausforderungsstand heraus — aber **ohne Gegenstaende**. Dieser Port hat kein Debugmenue,
+also ruft noch nichts die Funktion; sie haengt am Selbsttest `HH_DOC_TEST`.
+
+### `FUN_8c11b82c` — die Dokumentendatenbank ist jetzt echt
+
+`docs/formats.md` beschrieb die 60-Satz-Tabelle bei `0x8c154720` (Stride 20) laengst vollstaendig,
+und `API[301]`/`API[595]` trugen den korrekten Kommentar — aber beide waren Leerlaeufe
+(*„No database screen exists on this port"*). Jetzt ist die Tabelle byteweise portiert
+(`src/document_db.c`) und `FUN_8c11b82c` Anweisung fuer Anweisung dazu.
+
+Das `+0x1e`, ueber das jeder Verbraucher die Tabelle erreicht, ist `0x8c154720 + 0x14 + 0x0a` —
+**das Flagwort von Satz 1**. Deshalb adressiert ein Argument `n` durchgehend Satz `n+1`; im Port
+liegt dieser Versatz in genau einer Funktion (`doc_rec`).
+
+Flagbits: `0x1` Abschnittstrenner (statisch im ROM-Abbild), `0x2` freigeschaltet (gespiegelt in die
+persistente Bedingungsflaggenbank `0x87`), `0x4` in der Liste sichtbar, `0x8` Auswahlcursor.
+
+Die beiden Schleifen sind **keine** Nachbarverkettung, wie der Name „relink" nahelegen wuerde: die
+eine laeuft rueckwaerts bis zur umschliessenden Ueberschrift und macht die sichtbar, die andere
+vorwaerts bis zur naechsten. Eine Ueberschrift erscheint also erst, wenn darunter etwas gefunden
+wurde. Genau das ist gemessen, weil es eine Aussage ueber **Nachbarn** ist, die kein Blick auf das
+Flagwort selbst belegt:
+
+```
+nach unlock(32) 'DBF_CaseNotes.txt': Zeile=3, sichtbar= 31:(Ueberschrift) 32:DBF_CaseNotes.txt  (2 Eintraege)
+nach unlock(33) 'DBF_Queen.txt':     Zeile=4, 2 freigeschaltet, 3 sichtbar
+nach lock(33):                       1 freigeschaltet
+```
+
+Zwei Eintraege, nicht drei und nicht sechzig: genau die eine Ueberschrift, unter der das
+freigeschaltete Dokument haengt. Die zweite Freischaltung unter derselben Ueberschrift zaehlt die
+Ueberschrift nicht doppelt.
+
+Die Zeilenzahl (`DAT_8c152634`) zaehlt uebrigens `flags & 5` — Trenner **oder** sichtbar, nicht
+„freigeschaltet". Das ist der Unterschied zwischen der Position in der *gerenderten* Liste und der
+Position in der Tabelle, und ein Port, der hier `& 2` schreibt, scrollt spaeter an die falsche
+Stelle.
+
+**Eine bewusste Abweichung**: der erste Schreibzugriff in `FUN_8c11b82c` hat im ROM **keine**
+Bereichspruefung — nur die Vorwaertsschleife hat ihr `< 0x3b`. Ein Argument >= 59 schreibt auf der
+DC also hinter die Tabelle. Der Port lehnt das ab. Das ist kein Nachbau des Fehlers, sondern eine
+Weigerung, ihn nachzubauen; hier notiert, damit die Abweichung nicht spaeter als Bug gilt.
+
+### Tabelleninhalt
+
+60 Saetze, davon 6 Abschnittstrenner (Saetze 1, 24, 32, 37, 44, 57) und Satz 0 mit Flagwort
+`0xffff`. `handle` ist ueberall `0xffff` ausser bei `DBF_Greywolf.txt` (7) und `DBF_Ramirez.txt`
+(8) — den beiden benannten Bossen. Satz 59 traegt `-1` als `index`-Abschluss.
+
+### Was das an den Balken aendert
+
+Balken 3: 35,2% -> **35,5%** (220/619). `API[301]` und `API[595]` waren die letzten beiden
+Eintraege, die vollstaendig verstanden und trotzdem inert waren, weil ihnen das Zielsystem fehlte.
+
+### Offen
+
+- Der Datenbank-**Bildschirm** selbst (`FUN_8c11c090` und Nachbarn) — der Zustand ist jetzt da,
+  gerendert wird er nicht.
+- `FUN_8c11aeda`, der normale Kapitelweg ueber den LICENCE-Stand: dieselbe Stufenfortschaltung,
+  aber an `FUN_8c11acb4`/`FUN_8c11ac5c` gebunden, die noch nicht angesehen sind.
+- `FUN_8c0835e8` (bank `0xc1` + Szenenwechselmodus 2) — die „neues Dokument"-Meldung.
+- `0x8c0253fa..0x8c02541e` ist **toter Code**: ein zweiter `add_item`-Pfad mit demselben
+  Stapelrahmen wie `FUN_8c0253c0`, aber kein einziger Sprung dorthin (der `bra` bei `0x8c0253f6`
+  ueberspringt ihn). Sah zunaechst nach dem echten Aufsammelpfad aus und ist keiner.

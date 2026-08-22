@@ -70,6 +70,10 @@ int  inventory_reclamp_all(void);
 
 /* Walk the live slot bank in pickup order. */
 int  inventory_slot_count(void);
+
+/* The pooled ammunition category id at pool slot `i` (0..4). The ROM's own
+ * order 0x4f,0x50,0x52,0x51,0x53 IS the slot index -- not the numeric one. */
+int  inventory_ammo_id(int i);
 const InvSlot *inventory_slot(int i);
 
 /* Print every non-empty holding, values not verdicts. */

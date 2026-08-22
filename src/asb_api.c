@@ -26,6 +26,7 @@
 #include "player_hp.h"
 #include "agd_loader.h"
 #include "inventory.h"
+#include "document_db.h"
 #include "cani_loader.h"
 #include "ui_text.h"
 #include "indicator.h"
@@ -11224,9 +11225,12 @@ static void api_301(asb_script_t *s)   /* [301] unlock_database_document(doc_id)
      * document received" notification. `API[595]` is the general
      * enable/disable form.
      *
-     * No database screen exists on this port, so pop the value to keep
-     * the stack balanced. */
-    asb_pop_int(s);
+     * IMPLEMENTED 2026-08-22, todo.md (308): the 60-record table is now
+     * ported byte-for-byte (`src/document_db.c`), and so are FUN_8c11b82c's
+     * two visibility loops and its row-position count. No database SCREEN
+     * exists yet -- but the state the screen would render is now real, and
+     * the persistent bank-0x87 bit is written for save/load. */
+    document_unlock(asb_pop_int(s));
 }
 
 static void api_302(asb_script_t *s)   /* [302] FUN_8c026614 -> FUN_8c083658 */
@@ -18680,9 +18684,11 @@ static void api_595(asb_script_t *s)   /* [595] set_database_document_unlocked(d
      * populated by 58 consecutive integer literals in a single script;
      * a "reveal every entry" pass over a fixed 60-record table is.
      *
-     * No database screen exists on this port, so pop both values. */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * IMPLEMENTED 2026-08-22 alongside API[301] -- see there. Pop order is
+     * LIFO: `unlocked` was pushed last, so it comes off first. */
+    int on595  = asb_pop_int(s);
+    int doc595 = asb_pop_int(s);
+    document_set(doc595, on595);
 }
 
 static void api_596(asb_script_t *s)   /* [596] FUN_8c02a974  show_insert_disc2_prompt */

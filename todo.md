@@ -26010,3 +26010,118 @@ Test gar nicht suchen kann.
   einziger Treiber die nicht portierte Zeichenseite ist.
 
 Balken 3: **33,6 % -> 33,8 %** (208 -> 209 von 619).
+
+## (295) Die LOAT-Zeichenseite und die blockierende Textbox — beide standen im ROM, beide sind jetzt portiert
+
+### 1. `FUN_8c082e68` — die Bildschirmmarker der LOAT-Punkte
+
+Eintrag (294) hat den Erzeuger von `0x8C242200` gefunden und die Ladeseite portiert, die
+Zeichenseite aber offen gelassen. Die ist jetzt zu. Ghidra ist fuer diese Funktion unbrauchbar —
+jede Fliesskommazeile kommt als `CONCAT44`/`in_FPSCR_SZ`-Paar heraus, und **keine einzige der
+Konstanten ueberlebt**. Also von Hand mit capstone dekodiert.
+
+Was dabei herauskam, steht vollstaendig in `docs/formats.md` unter `LOAT`. Die drei Punkte, die
+beim Lesen der dekompilierten Fassung nicht zu sehen waren:
+
+- Der **Blinker ist ein Ping-Pong**, kein Sinus: `phase += step`, dann `> 0.9 -> step = -0.1`
+  bzw. `0.09 > phase -> step = 0.09`. Zwei verschiedene Betraege, kein Zufall.
+- Die Distanzpruefung geht ueber `FUN_8c0114d2`, und das ist `fipr fv0,fv0` mit genulltem `fr3`,
+  also **das Quadrat**. Der Literal 250000.0 ist damit ein Radius von 500, nicht von 250000.
+- `_DAT_8c2e1b10 > 0` **blendet die Marker aus**, es schaltet sie nicht ein. Der Zweig mit der
+  gesetzten Flagge laesst `+0x10` auf 1.0 steigen und **hoert dann auf zu zeichnen**; der andere
+  laesst es auf 0 zurueckfallen und zeichnet weiter. `FUN_8c09e178` liest dieselbe Zahl als
+  `game_mode() == 5 && gate > 0` — das Gadget-Rad. Also ein Unterdruecker.
+
+Der letzte Punkt ist der, bei dem ein fluechtiges Lesen genau das Gegenteil ergeben haette.
+
+Umgesetzt als `src/loat_marker.c`/`.h`, eingehaengt aus `agd_loat_register_all` (auf der DC ist
+die Zeichenseite auch nicht separat initialisiert, sie ist einfach Teil des Bildes, sobald die
+Tabelle nicht leer ist). Neu in `agd_loader`: `agd_loat_runtime`/`agd_loat_set_runtime`.
+
+**Messung, drei Arme, `E2_HQ_3`, 1280x720 offscreen.** `HH_LOAT_TEST=150` druckt Werte;
+`HH_LOAT_SUPPRESS=1` ist die Kontrollflaeche, denn der Unterdrueckungszweig hat auf diesem Port
+sonst gar keinen Treiber und waere damit unmessbar.
+
+```
+[loat-test] frame 150: 21 point(s), phase=0.108 step=-0.100 suppressed=0 drawn=2
+[loat-test]    3: enabled=1 dist2=86238  (cull 250000) runtime=0.000 screen=(333.5 286.5)
+[loat-test]   12: enabled=1 dist2=205948 (cull 250000) runtime=0.000 screen=(338.0 279.5)
+[loat-test]    0: enabled=1 dist2=1983916 (cull 250000) runtime=1.000
+```
+
+19 der 21 Punkte fallen durch die Distanzpruefung und bekommen `runtime = 1.0` — genau die Regel
+des ROMs. Und danach dieselbe Szene zweimal, einmal mit und einmal ohne Unterdrueckung, Pixel
+gezaehlt statt angeschaut:
+
+| Fenster (28x28 px) | Marker an | unterdrueckt | Differenz |
+|---|---|---|---|
+| Punkt 3, px(667,430) | 16158 | 0 | **+16158** |
+| Punkt 12, px(676,419) | 34514 | 19760 | **+14754** |
+| Kontrollfeld px(1024,576) | 103744 | 103744 | 0 |
+
+Und ueber das ganze Bild unterscheiden sich **711** Pixel — der Eingriff sitzt dort, wo er sitzen
+soll, und nirgends sonst.
+
+### 2. `API[351]`/`API[352]` blockieren jetzt, und die Box schreibt sich
+
+Der alte Kommentar nannte zwei Luecken: nicht blockierend, und kein sichtbarer Aufbau. Das war
+**eine** Luecke — beides haengt an `FUN_8c0a8740`, dem Bild-Rueckruf, den `FUN_8c0a8600` fuer
+Modus 10 einhaengt. Von Hand dekodiert:
+
+```
+if (input(pad, 2)) {                      // 0x8c0a8750
+    if (_DAT_8c25ac54 >= strlen(text)) return 0;   // -> Schleife endet
+    _DAT_8c25ac54 = strlen(text);                  // 1. Druck: alles zeigen
+}
+...
+if (_DAT_8c25ac54 < strlen(text)) _DAT_8c25ac54 += 2;   // 0x8c0a880c
+```
+
+`_DAT_8c25ac54` ist also **kein Zustandsflag, sondern ein Schreibmaschinenzaehler**: zwei Zeichen
+pro Bild. Ein Druck vervollstaendigt die Zeile, der naechste schliesst die Box, sonst endet sie
+nie. `FUN_8c0a8600` nullt den Zaehler bei `0x8c0a8702`, direkt vor der Schleife.
+
+Portiert in `src/ui_text.c` (`ui_text_msgbox_tick`) plus eine Aussetzung im VM: `asb_vm.c` fragt
+pro Bild und Skript ein Praedikat, `asb_api.c` traegt den Aufrufer ein. Deklariert in
+`asb_level.h`, nicht in `asb_vm.h` — dieselbe Ruecksicht wie beim Rest dieser Datei.
+
+**Was nicht portiert ist, und warum:** die DC friert ueber Modus 10 das *ganze Spiel* ein. Hier
+haelt nur das aufrufende Skript an; alles andere laeuft weiter. Ein Modus-Stapel existiert auf
+diesem Port nicht, und ihn aus einem API-Handler heraus vorzutaeuschen hiesse, das Bild aus der
+Mitte eines Skripts neu zu betreten. Der schmale Teil ist der, der sich Zeile fuer Zeile belegen
+laesst.
+
+**Messung, drei Arme, gleiche Laufzeit (~750 Bilder), gezaehlt wird, wie oft die Box aufgeht:**
+
+| Arm | Oeffnungen |
+|---|---|
+| blockierend, ohne Abbruch (Auslieferungszustand) | **1** |
+| blockierend, `HH_MSGBOX_AUTO=25` | **31** (750/25 = 30) |
+| `HH_MSGBOX_NOBLOCK=1` — Kontrolle | **753** |
+
+Der dritte Arm ist der, der die anderen beiden erst zu einer Aussage macht: ohne die Aussetzung
+laeuft das Skript **jedes Bild** durch den Aufruf. Der zweite zeigt, dass es nach dem Schliessen
+auch wirklich weiterlaeuft und nicht bloss stecken bleibt.
+
+Der Aufrufer ist echter Inhalt, kein konstruierter Fall: `S27_HQ_3_AS.ASB` ruft
+`API[351]("font_big", "You used the locker key.")`. Der PC des Skripts steht ueber die ganze
+Anzeigedauer auf 2141, der Zaehler laeuft 1..18 hoch.
+
+**Retraktion im selben Durchgang.** Ich hatte in `asb_api.c` zuerst geschrieben, die urspruengliche
+Ein-Platz-Fassung sei *gemessen* an einem Ping-Pong zweier Skripte gescheitert. Beim Nachlesen des
+Protokolls kam jede Wiederholung aus dem `HH_MSGBOX_AUTO`-Takt, nicht aus einer Verdraengung. Die
+Menge statt des einen Platzes bleibt — aus einem Argument, nicht aus einer Messung, und der
+Kommentar sagt das jetzt so.
+
+### Offen
+
+- Die Marker-Grafik ist ein Platzhalter. `FUN_8c0c57ec` zeichnet eine Sprite-Vorlage ueber
+  `*(*(*(0x8c2443f4)+4)+8)`; wer die Vorlage schreibt (`0x8c081a48`) ist bekannt, ihr Inhalt nicht.
+- `loat_marker_set_suppressed()` hat keinen Treiber. Er braucht das Modus-System (Modus 5).
+- Die Hintergrundplatte von `API[352]` fehlt weiter — das ist das Indicator-System
+  (`FUN_8c0822cc`/`FUN_8c0824d0`, Slot 0x73), nicht die Textschicht.
+- `HH_MSGBOX_AUTO` steht auf 0, also DC-treu. Ein unbeaufsichtigter Lauf ohne Eingabegeraet haelt
+  damit das aufrufende Skript dauerhaft an. Das ist Absicht; wer messen will, setzt den Wert.
+
+Balken 3 unveraendert bei **33,8 %** — `API[351]`/`[352]` zaehlten schon vorher als wirksam, und
+die LOAT-Zeichenseite ist kein API-Eintrag.

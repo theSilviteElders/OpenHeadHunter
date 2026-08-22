@@ -53,6 +53,7 @@ SRC_OBJS = \
     src/screen_fade.o \
     src/player_hp.o \
     src/agd_loader.o \
+    src/loat_marker.o \
     src/positional_audio.o \
     src/asb_vm.o \
     src/asb_api.o \

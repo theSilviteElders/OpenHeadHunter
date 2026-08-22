@@ -129,4 +129,30 @@ void asb_items_link_level_script(void);
 int  asb_cond_flag_query(int bank, int bit);
 void asb_cond_flag_write(int bank, int bit, int value);
 
+/* A script can be suspended by something outside the VM.  `FUN_8c0a8600`
+ * (API[351]/[352], the modal message box) is the ground truth: it switches the
+ * global game mode to 10 and spins a full blocking frame loop until the box is
+ * dismissed, so the calling script does not advance a single instruction while
+ * the text is up.
+ *
+ * This port cannot reproduce that literally -- it has no mode-10 loop, and
+ * running one from inside an API handler would re-enter the frame from the
+ * middle of a script.  Instead the VM asks this predicate once per script per
+ * frame and skips execution while it answers non-zero, which suspends the
+ * CALLING SCRIPT only.  The rest of the game keeps running, which the DC's
+ * version does not; that difference is deliberate and documented in
+ * `src/asb_api.c` at api_351.
+ *
+ * Declared here rather than in `asb_vm.h` for the same reason as everything
+ * else in this header -- see the note at the top. */
+struct asb_script;
+void asb_set_script_block_fn(int (*fn)(struct asb_script *));
+
+/* API[351]/[352]'s whole behaviour in one call: show the localized modal box
+ * with `font`, and suspend `s` until it is dismissed.  Exported so the VM's
+ * own measurement can drive the same path the scripts do, rather than a
+ * parallel one that could agree with nothing. */
+void asb_show_message_box_blocking(struct asb_script *s,
+                                   const char *font, const char *body_key);
+
 #endif /* HH_ASB_LEVEL_H */

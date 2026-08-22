@@ -9917,38 +9917,55 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visib
     player_control_set(0);
 }
 
-/* The step's own timing, recovered 2026-08-22 from mode 15's callback, whose
- * entry is at 0x8c0a711c (Ghidra never created a function there). Its prologue
- * computes two frame targets into locals and then gates on them:
+/* The step's own timing, fully recovered from mode 15's callback (entry
+ * 0x8c0a711c, where Ghidra never created a function). Its prologue computes
+ * two frame targets and gates on them:
  *
  *     @(24,r15) = (int)(0.5 + 11.0 * fps_scale)      -> 11
  *     @(20,r15) = (int)(0.5 + 10.0 * fps_scale)      -> 10
  *
  *     0x8c0a717c:  frame == 11        -> camera move + take control
- *     0x8c0a741c:  frame == 11 + 10   -> resolve the step's element, prompt
+ *     0x8c0a741c:  frame == 11 + 10   -> the step's real work
  *     otherwise, once past:            -> teardown
  *
- * and the teardown itself calls `FUN_8c082ab6(icon, 10)` -- the prompt is
- * dismissed with a 10-frame fade, the same 10.
+ * and the teardown calls `FUN_8c082ab6(icon, 10)` -- the prompt leaves with a
+ * 10-frame fade, the same 10.
  *
- * What is STILL not recovered is how the step index advances: 0x8c25ab94 is a
- * global counter that is never visibly reset per step. So the two marks below
- * are the DC's, the step LENGTH is still this port's choice (the prompt's own
- * lifetime), and that distinction is kept explicit rather than smoothed over.
- * The prompt's fade-in alone is 20 frames, so a 21-frame step would not even
- * show it -- which is itself a hint that 0x8c25ab94 counts something other
- * than what this port calls a step. */
+ * CORRECTED, same day: an earlier version of this comment said 0x8c25ab94 "is
+ * never visibly reset per step" and therefore left the step LENGTH as a port
+ * choice of 90 frames. It is reset -- at 0x8c0a7490, immediately after the
+ * advance. The frame-21 block is:
+ *
+ *     FUN_8c08f2dc(*rec);                          // the element itself
+ *     bit = FUN_8c094db6(items[step]);             // bank-0x50 resolver
+ *     FUN_8c070f98(0x50, bit, 1);                  // mark it, bank 0x50
+ *     0x8c25aba4++;                                // advance the step
+ *     if (step >= count) -> teardown
+ *     0x8c25ab94 = 0;                              // and RESET the counter
+ *
+ * So a step is exactly 21 frames, the sequence is 21*count, and each step
+ * writes a condition flag for its element -- a real effect the earlier
+ * reading missed entirely. The prompt outliving its step is not a
+ * contradiction: it is raised once per step and dismissed only at the end. */
 #define ASB_FOCUS_CAMERA_FRAME 11   /* 0.5 + 11.0 */
-#define ASB_FOCUS_ITEM_FRAME   21   /* + 0.5 + 10.0 */
+#define ASB_FOCUS_ITEM_FRAME   21   /* + 0.5 + 10.0 -- and the step's length */
 #define ASB_FOCUS_HIDE_FRAMES  10   /* FUN_8c082ab6's own second argument */
-#define ASB_FOCUS_STEP_FRAMES  90   /* port choice, see above */
+/* The prompt is raised per step but only taken down at the end, so its
+ * lifetime has to outlast the whole sequence rather than one step. */
+#define ASB_FOCUS_PROMPT_LIFE  (ASB_FOCUS_ITEM_FRAME * ASB_FOCUS_MAX_STEPS)
 
 /* Begin step `n`, or finish the sequence when there is none. */
 static void asb_focus_enter_step(int n)
 {
     if (n >= g_focus_count) {
-        /* The DC's own teardown at 0x8c0a722e..0x8c0a723e: camera back to the
-         * slot snapshotted at 0x8c25ab90, player control back on. */
+        /* The DC's own teardown at 0x8c0a7506..0x8c0a7524: dismiss the prompt
+         * with a 10-frame fade, camera back to the slot snapshotted at
+         * 0x8c25ab90, player control back on, and -- API[260] only -- run the
+         * door list. */
+        if (g_focus_icon >= 0) use_prompt_hide(g_focus_icon, ASB_FOCUS_HIDE_FRAMES);
+        for (int i = 0; i < g_focus_door_count; i++)
+            agd_door_move_reverse(g_focus_doors[i], 1);
+        g_focus_door_count = 0;
         g_focus_step   = -1;
         g_focus_icon   = -1;
         g_focus_count  = 0;
@@ -9993,27 +10010,24 @@ static void asb_focus_step_frame(void)
         g_cam_track_target[2] = o->pos[2];
         g_cam_track_valid     = 1;
     }
+    /* 0x8c0a7464..0x8c0a7476: the element gets its bank-0x50 condition flag
+     * set. FUN_8c094db6 is the bank-0x50 index resolver, the identity on this
+     * port (see asb_level.h), so the item index is the bit. */
+    asb_cond_flag_write(0x50, idx, 1);
+
+    if (g_focus_icon >= 0 && g_focus_icon != idx)
+        use_prompt_hide(g_focus_icon, ASB_FOCUS_HIDE_FRAMES);
     g_focus_icon = idx;
-    use_prompt_show_timed(idx, NULL, ASB_FOCUS_STEP_FRAMES);
+    use_prompt_show_timed(idx, NULL, ASB_FOCUS_PROMPT_LIFE);
+
+    /* 0x8c0a7478: advance, and the counter resets for the next step. */
+    asb_focus_enter_step(g_focus_step + 1);
 }
 
 void asb_focus_tick(void)
 {
     if (g_focus_step < 0) return;
-    if (g_focus_frame < ASB_FOCUS_ITEM_FRAME) { asb_focus_step_frame(); return; }
-    if (g_focus_icon >= 0 && use_prompt_is_showing(g_focus_icon)) return;
-
-    /* The DC's own dismissal, 0x8c0a7506: a 10-frame fade. Harmless when the
-     * prompt already ended on its own lifetime. */
-    if (g_focus_icon >= 0) use_prompt_hide(g_focus_icon, ASB_FOCUS_HIDE_FRAMES);
-
-    /* API[260] only: the door list runs when the sequence ends. */
-    if (g_focus_step + 1 >= g_focus_count) {
-        for (int i = 0; i < g_focus_door_count; i++)
-            agd_door_move_reverse(g_focus_doors[i], 1);
-        g_focus_door_count = 0;
-    }
-    asb_focus_enter_step(g_focus_step + 1);
+    asb_focus_step_frame();
 }
 
 static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_element (tentative) */

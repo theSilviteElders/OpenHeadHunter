@@ -26824,3 +26824,71 @@ Balken 3: **34,9 % -> 35,1 %** (217 von 619).
 - Die vier Floats, die `FUN_8c032cbc` beim ersten Schritt zusaetzlich bekommt.
 - `FUN_8c0d6a64(*(0x8c240120), 0, 4, 0.0, 1.0)` in der Rueckabwicklung.
 - Das vierte Argument von `API[260]` (r7).
+
+## (306) Der Schrittzaehler wird doch zurueckgesetzt — ein Schritt sind 21 Bilder
+
+### Selbstkorrektur aus (305)
+
+Ich hatte dort geschrieben, `0x8c25ab94` sei „ein globaler Zaehler ohne sichtbares Zuruecksetzen je
+Schritt", und darum die Schrittlaenge als Portierungsentscheidung (90 Bilder) stehen lassen. Er
+**wird** zurueckgesetzt — bei `0x8c0a7490`, direkt nach dem Weiterschalten. Der Block bei Bild 21
+lautet vollstaendig:
+
+```
+FUN_8c08f2dc(*rec);                     // das Element selbst
+bit = FUN_8c094db6(items[step]);        // Bank-0x50-Aufloeser
+FUN_8c070f98(0x50, bit, 1);             // Flagge setzen, Bank 0x50
+0x8c25aba4++;                           // Schritt weiter
+if (step >= count) -> Rueckabwicklung
+0x8c25ab94 = 0;                         // und Zaehler zuruecksetzen
+```
+
+Damit ist **ein Schritt genau 21 Bilder**, die Folge `21 * count`, und — der Teil, den die alte
+Lesart komplett uebersehen hatte — **jeder Schritt setzt eine Bedingungsflagge in Bank 0x50** fuer
+sein Element. Das ist eine echte Spielwirkung, kein Timing-Detail.
+
+Dass die Aufforderung ihren Schritt ueberlebt, ist kein Widerspruch: sie wird je Schritt gesetzt
+und erst am Ende der Folge entlassen (`FUN_8c082ab6(icon, 10)`).
+
+### Messung — die ganze Zeitleiste steht in den Werten
+
+```
+Bild 160: Flagge(0x50,0)=0 Flagge(0x50,1)=0  Kameraslot=0   (Schritt 0, Bild < 11)
+Bild 170: Flagge(0x50,0)=0 Flagge(0x50,1)=0  Kameraslot=11  (Kamerafahrt bei Bild 11)
+Bild 180: Flagge(0x50,0)=1 Flagge(0x50,1)=0  Kameraslot=11  (Flagge bei Bild 21)
+Bild 200: Flagge(0x50,0)=1 Flagge(0x50,1)=1  Steuerung=an   (41 Bilder entzogen)
+```
+
+**41 Bilder fuer zwei Schritte** — 2 x 21 aufs Bild genau, statt der 262 bzw. 303 aus meinen
+erfundenen Laengen. Und die zwei Flaggen kippen **in Schrittreihenfolge**, 21 Bilder auseinander.
+Beide Arme identisch im Zeitverlauf, unterschiedlich nur in den geblockten Scheiben.
+
+### `FUN_8c032cbc`s vier Floats
+
+Der erste Schritt ruft `FUN_8c032cbc(slot, fr4=0.5, fr5=0.08, fr6=0.08, fr7=0.08)` — die spaeteren
+Schritte `FUN_8c032a72(slot)` ohne Extras. Die Funktion hat zwei Waechter, bevor sie ueberhaupt
+etwas tut:
+
+```
+if (slot == _DAT_8c14884c) return;              // schon aktiv -- nichts tun
+_DAT_8c14884c = slot;
+if (get_game_mode() == 14 && slot != 5) return; // Modus 14 laesst nur Slot 5 zu
+```
+
+Der erste Waechter ist auf diesem Port bereits vorhanden (`camera_slot_set_active` gibt bei
+`idx == g_cam_active_slot` sofort 0 zurueck) — eine Uebereinstimmung, die vorher niemand geprueft
+hatte. Der zweite braucht das Modus-System.
+
+Die vier Floats landen ueber `FUN_8c0332ac` zusammen mit den Kamerafeldern `+0x90/+0x94/+0x98`,
+also im Ueberblendpfad; `fr7` geht dabei als **rohe Bits in ein Ganzzahlregister**. Nicht weiter
+verfolgt, und **nicht** portiert: dieser Port hat keine Kameraueberblendung, und 0.5/0.08 auf
+etwas zu legen, das es nicht gibt, waere geraten. Notiert ist, dass es Ueberblendparameter sind
+und dass sie nur den Einstieg vom Weiterschalten unterscheiden.
+
+### Offen
+
+- `FUN_8c0332ac` und der Ueberblendpfad, falls dieser Port je eine Kameraueberblendung bekommt.
+- `FUN_8c08f2dc(*rec)` — was der Schritt mit dem Element selbst macht.
+- `FUN_8c0d6a64(*(0x8c240120), 0, 4, 0.0, 1.0)` beim Schrittwechsel.
+- Modus 14 und sein Slot-5-Vorbehalt.
+- Die AGD laedt weiterhin zweimal pro Levelaufbau.

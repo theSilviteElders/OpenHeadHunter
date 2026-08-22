@@ -74,6 +74,42 @@ int  inventory_slot_count(void);
 /* The pooled ammunition category id at pool slot `i` (0..4). The ROM's own
  * order 0x4f,0x50,0x52,0x51,0x53 IS the slot index -- not the numeric one. */
 int  inventory_ammo_id(int i);
+
+/* ---- the two selection rings (FUN_8c083850) ----------------------------
+ *
+ * The item record's `+0x08` category field, which (307) left undeciphered,
+ * is what splits the inventory into the game's two selection wheels. Its
+ * values in the ROM table are exactly three:
+ *
+ *   cat 1  weapons        10 entries, all named (h_decoy .. h_gun_silencer)
+ *   cat 0  items/keys     74 entries, 43 named (Health, keycards, tools)
+ *   cat -1 not an entry   17 entries, none named -- never shown in a ring
+ *
+ * FUN_8c083850 rebuilds, for each of the two rings, a cursor into the
+ * 256-slot bank plus a FOUR-entry window: [0] the previous matching slot,
+ * [1] the current one, [2] and [3] the next two. That window is what the
+ * wheel renders. `FUN_8c08fb5a(id)` is the ROM's own `category == 1` test.
+ */
+#define INV_RINGS        2
+#define INV_RING_WINDOW  4
+
+int  inventory_item_is_weapon(int id);      /* FUN_8c08fb5a */
+
+/* FUN_8c083850. Call after any add/remove; cheap and idempotent. */
+void inventory_rings_rebuild(void);
+
+int  inventory_ring_cursor(int ring);       /* slot index, or -1 when empty */
+void inventory_ring_set_cursor(int ring, int slot);
+
+/* Window entry `k` (0..3) as a SLOT index, or -1 if that position is empty. */
+int  inventory_ring_window(int ring, int k);
+
+/* The item id the ring currently points at, or 0 when the ring is empty. */
+int  inventory_ring_current_id(int ring);
+
+/* Move the cursor to the next / previous entry of the same category, using
+ * the window the rebuild produced. Returns the new cursor. */
+int  inventory_ring_step(int ring, int dir);
 const InvSlot *inventory_slot(int i);
 
 /* Print every non-empty holding, values not verdicts. */

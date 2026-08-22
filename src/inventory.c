@@ -122,11 +122,14 @@ static int      g_ammo_pool[INV_AMMO_CATEGORIES];   /* 0x8c247344 */
 static InvSlot  g_slots[INV_MAX_SLOTS];             /* *(0x8c246340) */
 static int      g_slot_count;
 
+static void rings_reset(void);   /* defined with the ring block below */
+
 void inventory_reset(void)
 {
     memset(g_ammo_pool, 0, sizeof(g_ammo_pool));
     memset(g_slots, 0, sizeof(g_slots));
     g_slot_count = 0;
+    rings_reset();
 }
 
 /* FUN_8c08fbe6: linear scan of the 5 category ids. Returns the slot index
@@ -304,6 +307,136 @@ const InvSlot *inventory_slot(int i)
 int inventory_ammo_id(int i)
 {
     return (i >= 0 && i < INV_AMMO_CATEGORIES) ? g_ammo_ids[i] : -1;
+}
+
+/* ------------------------------------------------------------------ */
+/* The two selection rings -- FUN_8c083850                             */
+/* ------------------------------------------------------------------ */
+
+static int g_ring_cursor[INV_RINGS] = { -1, -1 };            /* DAT_8c2443f8 */
+static int g_ring_window[INV_RINGS][INV_RING_WINDOW];        /* DAT_8c246028 */
+
+static void rings_reset(void)
+{
+    for (int r = 0; r < INV_RINGS; r++) {
+        g_ring_cursor[r] = -1;
+        for (int k = 0; k < INV_RING_WINDOW; k++) g_ring_window[r][k] = -1;
+    }
+}
+
+/* FUN_8c08fb5a */
+int inventory_item_is_weapon(int id)
+{
+    return inventory_item_category(id) == 1;
+}
+
+/* The bank slot's item id, or 0 for an empty slot. The DC reads all 256
+ * entries unconditionally; this port's bank is dense with g_slot_count used
+ * entries and the rest zeroed, so an out-of-range read is 0 either way --
+ * and item 0's category is -1, which is exactly the value every loop below
+ * skips on. That equivalence is why the bounds can be tightened here
+ * without changing a single outcome. */
+static int slot_id(int i)
+{
+    if (i < 0 || i >= INV_MAX_SLOTS) return 0;
+    return g_slots[i].id;
+}
+
+static int slot_cat(int i) { return inventory_item_category(slot_id(i)); }
+
+void inventory_rings_rebuild(void)
+{
+    for (int cat = 0; cat < INV_RINGS; cat++) {
+        int cur = g_ring_cursor[cat];
+        if (cur > 100) cur = -1;
+
+        /* Walk the cursor DOWN until it lands on a slot of this category.
+         * The DC reads bank[cur] before testing cur >= 0, so with cur == -1
+         * it reads the eight bytes in front of the array; this port stops
+         * instead. Nothing observable changes -- the loop's own exit sets
+         * the cursor to -1 in that case anyway -- but the deviation is
+         * deliberate and belongs on the record. */
+        for (;;) {
+            if (cur >= 0) {
+                int c = slot_cat(cur);
+                if (c != -1 && c == cat) break;
+            }
+            if (cur < 1) { cur = -1; break; }
+            cur--;
+        }
+
+        for (int k = 0; k < INV_RING_WINDOW; k++) g_ring_window[cat][k] = -1;
+
+        if (cur == -1) {
+            /* "Find the first entry of this category." The DC scans only
+             * the first 100 slots here, not all 256 -- kept, because the
+             * bank is dense and 100 is well past anything a real playthrough
+             * fills, and silently widening it would be a change no ROM
+             * reading supports. */
+            int j;
+            for (j = 0; j < 100; j++)
+                if (slot_cat(j) == cat) { cur = j; break; }
+            if (j == 100) { g_ring_cursor[cat] = -1; continue; }
+        }
+
+        /* [0] = the LAST match below the cursor -- no break, so it ends up
+         * on the nearest one, which is the "previous" entry. */
+        for (int j = 0; j < cur; j++)
+            if (slot_cat(j) == cat) g_ring_window[cat][0] = j;
+
+        g_ring_window[cat][1] = cur;
+
+        /* [2] and [3] = the next two forward matches, over the full 256. */
+        int k = 2, j = cur;
+        while (k < INV_RING_WINDOW) {
+            if (++j > 255) break;
+            if (slot_id(j) == -1) continue;
+            if (slot_cat(j) != cat) continue;
+            g_ring_window[cat][k++] = j;
+        }
+
+        g_ring_cursor[cat] = cur;
+    }
+}
+
+int inventory_ring_cursor(int ring)
+{
+    return (ring >= 0 && ring < INV_RINGS) ? g_ring_cursor[ring] : -1;
+}
+
+void inventory_ring_set_cursor(int ring, int slot)
+{
+    if (ring < 0 || ring >= INV_RINGS) return;
+    g_ring_cursor[ring] = slot;
+    inventory_rings_rebuild();
+}
+
+int inventory_ring_window(int ring, int k)
+{
+    if (ring < 0 || ring >= INV_RINGS) return -1;
+    if (k < 0 || k >= INV_RING_WINDOW) return -1;
+    return g_ring_window[ring][k];
+}
+
+int inventory_ring_current_id(int ring)
+{
+    int c = inventory_ring_cursor(ring);
+    return c < 0 ? 0 : slot_id(c);
+}
+
+/* Not a ROM function: the DC steps the wheel from its own input handler,
+ * which this port does not have yet. The window the rebuild produced is
+ * exactly what a step needs, so stepping is expressed through it rather
+ * than through a second scan that could disagree with it. */
+int inventory_ring_step(int ring, int dir)
+{
+    if (ring < 0 || ring >= INV_RINGS) return -1;
+    int next = g_ring_window[ring][dir >= 0 ? 2 : 0];
+    if (next >= 0) {
+        g_ring_cursor[ring] = next;
+        inventory_rings_rebuild();
+    }
+    return g_ring_cursor[ring];
 }
 
 void inventory_dump(const char *why)

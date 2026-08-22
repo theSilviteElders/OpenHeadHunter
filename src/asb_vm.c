@@ -1144,9 +1144,14 @@ static void asb_focus_selftest(asb_manager_t *m)
         pc0 = sub->pc;
         asb_push_int(sub, 0);      /* item index  */
         asb_push_int(sub, 1);      /* count       */
-        asb_push_int(sub, 8);      /* camera slot -- 8 is the corpus's most
-                                    * common API[143] argument, so it is the
-                                    * likeliest to be configured */
+        /* A slot THIS level actually published. Picking a corpus favourite
+         * (slot 8) measured the refusal instead of the switch. */
+        int slots[8];
+        int nslots = camera_slot_list_configured(slots, 8);
+        int pick = nslots ? slots[nslots > 1 ? 1 : 0] : 0;
+        fprintf(stderr, "[focus-test] %d eingerichtete Kameraslots, nehme %d "
+                        "(aktiv war %d)\n", nslots, pick, camera_slot_get_active());
+        asb_push_int(sub, pick);   /* camera slot */
         if (g_asb_api_table[259]) g_asb_api_table[259](sub);
         armed = 1;
         fprintf(stderr, "[focus-test] frame %ld: API[259] on '%s', pc=%td\n",

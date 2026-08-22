@@ -451,6 +451,21 @@ int camera_slot_get_target(int idx, float out[3])
  * selecting a camera this port never received data for would blank the view.
  *
  * Returns 1 if the active slot changed. */
+int camera_slot_is_configured(int idx)
+{
+    if (!CAM_SLOT_OK(idx)) return 0;
+    const CameraSlot *sl = &g_cam_slots[idx];
+    return sl->has_target || sl->has_rot || sl->has_fov;
+}
+
+int camera_slot_list_configured(int *out, int max)
+{
+    int n = 0;
+    for (int i = 0; i < CAMERA_SLOT_COUNT && n < max; i++)
+        if (camera_slot_is_configured(i)) out[n++] = i;
+    return n;
+}
+
 int camera_slot_set_active(int idx)
 {
     if (!CAM_SLOT_OK(idx) || idx == g_cam_active_slot) return 0;

@@ -57,6 +57,7 @@ SRC_OBJS = \
     src/hud_sprite.o \
     src/inventory.o \
     src/document_db.o \
+    src/licence.o \
     src/indicator.o \
     src/use_prompt.o \
     src/player_control.o \

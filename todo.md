@@ -27120,3 +27120,136 @@ Eintraege, die vollstaendig verstanden und trotzdem inert waren, weil ihnen das 
 - `0x8c0253fa..0x8c02541e` ist **toter Code**: ein zweiter `add_item`-Pfad mit demselben
   Stapelrahmen wie `FUN_8c0253c0`, aber kein einziger Sprung dorthin (der `bra` bei `0x8c0253f6`
   ueberspringt ihn). Sah zunaechst nach dem echten Aufsammelpfad aus und ist keiner.
+
+## (309) Die LICENCE-Herausforderungen — der normale Weg zur Fortschrittsstufe
+
+(308) liess `FUN_8c11aeda` offen: den **normalen** Kapitelweg, gegenueber dem Debugmenue-Cheat
+`FUN_8c11b1bc`. Er ist jetzt portiert (`src/licence.c`), und mit ihm das ganze Lizenzsystem.
+
+### 16 Lizenzen, vier Gruppen, drei Bits
+
+Der Zustand liegt in der Bedingungsflaggenbank `0x84`, **drei Bits je Lizenz** an den
+Bitpositionen `n`, `n + 0x10` und `n + 0x20` (`FUN_8c11acb4` liest sie, `FUN_8c11ac5c` schreibt sie):
+
+| Bit | Bedeutung |
+|-----|-----------|
+| `0x1` | verfuegbar — die Lizenz darf angetreten werden |
+| `0x2` | abgeschlossen — von `FUN_8c11c70c` gesetzt, wenn ein Lauf endet |
+| `0x4` | Ziel erreicht — zusaetzlich, wenn der Lauf den gespeicherten Stand **unterbot** |
+
+Vier Gruppen zu vier: drei Trainingslaeufe und eine Pruefung
+(`0,1,2 -> 3`, `4,5,6 -> 7`, `8,9,10 -> 11`, `12,13,14 -> 15`). Das deckt sich exakt mit dem
+Assetkorpus — `LICENCE_{A,AA,B,C}0{1..4}`, 16 Ordner.
+
+`FUN_8c11ac5c` spiegelt dieselben drei Bits zusaetzlich in ein Byte bei `0x8c30f3a2 + n*2`;
+`FUN_8c11c70c` legt den Punktstand ins Byte direkt dahinter **und** in die nummerierte Flagge
+`n + 0xd`. Damit ist die Flaggennachbarschaft erklaert: Flagge 12 ist die Stufe (aus (307)),
+Flaggen 13..28 sind die 16 Lizenzstaende — ein zusammenhaengender Block, kein Zufall.
+
+### Der Vorgabestand, und eine Tabelle, die wirklich leer ist
+
+`FUN_8c11c6d0(n)` gibt den gespeicherten Stand zurueck, oder — solange keiner gespeichert ist —
+den Wert aus `0x8c1526c4`, 16 s16 aus dem Abbild:
+
+```
+20, 40, 27, 52, 52, 49, 40, 55, 61, 80, 65, 88, 102, 89, 70, 81
+```
+
+Die **zweite** Tabelle bei `0x8c1526e4`, gegen die `FUN_8c11c70c` den „neuer Rekord"-Marker
+`DAT_8c152704` prueft, ist im Abbild **durchgehend null** — und beide Adressen liegen innerhalb des
+geladenen Abbilds (Ende `0x8c189340`), die Nullen sind also echter Inhalt und keine fehlende Zeile.
+Folge: der `== 0`-Zweig der Pruefung greift bei jedem frischen Start, der Marker wird bei **jeder**
+Verbesserung gesetzt. So ist es portiert — als dieses Verhalten, nicht als eine Tabelle, fuer die
+es keine Werte gibt.
+
+### Wer was ausloest
+
+- `FUN_8c049420` (vier Zweige): der Handlungsfortschritt 0/3/5/6 macht die **drei Trainingslaeufe**
+  einer Gruppe verfuegbar, die Pruefung nicht.
+- `FUN_8c093e8c`: das Ende eines Lizenzlaufs — nimmt Lizenz (`0x8c247648`) und Stand
+  (`0x8c247654`) und ruft `FUN_8c11c70c`. **Keine ASB-API**, sondern motorseitig; kein Eintrag der
+  619er-Tabelle zeigt in diesen Bereich.
+- `FUN_8c11b44e`: der Lizenzbildschirm. Er stellt den Menuecursor auf die Gruppe zur aktuellen
+  Stufe (0/4/8/0xc), ruft **dann** `FUN_8c11aeda` und geht in Menuezustand 6. Die Auswertung
+  laeuft also **beim Oeffnen des Lizenzbildschirms**, nicht pro Bild.
+
+### Gemessen, mit Kontrollarm
+
+`HH_LIC_TEST=<bild>`, Kontrollarm `HH_LIC_DONE=<n>` = wie viele Trainingslaeufe je Gruppe als
+abgeschlossen gelten. Bei 2 darf **nichts** befoerdert werden, bei 3 muss jede Pruefung aufgehen:
+
+```
+HH_LIC_DONE=3:  Gruppe 0:  0[vfz]19  1[vfz]39  2[vfz]26  3[v--]52   <- Pruefung geoeffnet
+                nach den Pruefungen -> Stufe=3, 31 Dokumente
+                zweite Auswertung   -> Stufe=3, 31 Dokumente        <- idempotent
+
+HH_LIC_DONE=2:  Gruppe 0:  0[vfz]19  1[vfz]39  2[v--]27  3[---]52   <- nichts geoeffnet
+                nach den Pruefungen -> Stufe=-1, 0 Dokumente
+```
+
+31 Dokumente = 20 + 5 + 3 + 3, die vier Gruppenlisten. Die Idempotenz ist keine Nebensache: die
+Waechter der DC lauten `tier < g`, nicht `tier == g` — die Stufe darf **vorwaerts springen**, und
+genau darin unterscheidet sich der normale Weg vom Debugpfad in `document_db.c`, der auf
+Gleichheit prueft.
+
+**Eine Falle beim Abschreiben**: die Dokumentenlisten der beiden Wege sind fast, aber nicht ganz
+gleich. Dokument `0x35` haengt bei `FUN_8c11aeda` an Gruppe 0 und bei `FUN_8c11b1bc` an Kapitel 1.
+Waere die falsche Liste kopiert worden, haette kein Test, der Dokumente nur *zaehlt*, das gemerkt.
+
+## (310) Das Kategoriefeld `+0x08` ist das Auswahlrad
+
+Der offene Punkt aus (307) — *„Die Kategorie bei `+0x08` des 128-Byte-Datensatzes ist gelesen, aber
+nicht gedeutet"* — ist beantwortet. Ein Literalscan nach `0x8c14dafc` (= Datensatz + 8) findet
+**8 Literale in 6 Funktionen**; `FUN_8c083850` ist die interessante.
+
+Die Werte im ROM sind genau drei:
+
+| Kategorie | Anzahl | benannt | Inhalt |
+|-----------|-------:|--------:|--------|
+| `1` | 10 | 10 | **Waffen**: h_decoy, h_blackguardian(_upgrade), h_neurostunner, h_missile_launcher, h_mine, h_grenade, h_spas, h_mp5, h_gun_silencer |
+| `0` | 74 | 43 | **Gegenstaende/Schluessel**: Health, Keycards, Schluessel, Werkzeug, h_adrenaline |
+| `-1` | 17 | 0 | **kein Eintrag** — taucht in keinem Rad auf |
+
+`FUN_8c08fb5a(id)` ist die ROM-eigene Abfrage `Kategorie == 1`, also `is_weapon`.
+
+### `FUN_8c083850` — zwei Ringe, je ein Vierfenster
+
+Die Funktion baut fuer **jede der beiden Kategorien** einen Zeiger in die 256er-Bank plus ein
+Fenster aus vier Steckplatzindizes: `[0]` der vorherige passende Eintrag, `[1]` der aktuelle,
+`[2]`/`[3]` die naechsten beiden. Das Fenster ist, was das Rad zeichnet. Portiert nach
+`src/inventory.c` (`inventory_rings_rebuild` und Nachbarn).
+
+Gemessen mit **abwechselnd** eingefuegten Waffen und Gegenstaenden, damit ein richtiges Fenster
+nicht durch die Einfuegereihenfolge zustandekommen kann:
+
+```
+Ring 0 (Gegenstaende): Zeiger=1 aktuell='Health'          Fenster= [0]=- [1]=Health          [2]=Medallion [3]=LockerKey
+Ring 1 (Waffen):       Zeiger=0 aktuell='h_blackguardian' Fenster= [0]=- [1]=h_blackguardian [2]=h_grenade [3]=h_mp5
+Ring 0: vor='Health' -> vorwaerts 'Medallion' -> zurueck 'Health'
+```
+
+Jeder Ring ueberspringt die eingestreuten Eintraege der jeweils anderen Kategorie.
+
+### Drei bewusste Abweichungen, damit sie nicht spaeter als Fehler gelten
+
+1. Die Abwaertsschleife der DC liest `bank[zeiger]` **bevor** sie `zeiger >= 0` prueft — bei
+   Zeiger `-1` also acht Bytes vor dem Feld. Der Port hoert stattdessen auf. Beobachtbar aendert
+   sich nichts: derselbe Schleifenausgang setzt den Zeiger ohnehin auf `-1`.
+2. Die „finde den ersten Eintrag"-Schleife scannt nur die ersten **100** Steckplaetze, nicht alle
+   256 — die Vorwaertsschleife dagegen bis 255. Beibehalten; eine stillschweigende Verbreiterung
+   deckt keine ROM-Lesart.
+3. `FUN_8c08f13c`, das Inventarzuruecksetzen, schreibt in einer 256er-Schleife
+   `Kategorie[bank[i].id] = -1` — direkt in die Gegenstandstabelle. Weil die Bank unmittelbar davor
+   genullt wurde, ist `bank[i].id` immer 0, die Schleife setzt also 256-mal die Kategorie von
+   Gegenstand 0 auf `-1`, was sie im ROM ohnehin schon ist. Eine Eigenheit ohne Wirkung; nicht
+   nachgebaut.
+
+### Offen
+
+- Der Lizenz**bildschirm** (`FUN_8c11b44e`/`FUN_8c11d62c`) und der Datenbankbildschirm aus (308) —
+  beide Zustaende sind jetzt echt, gezeichnet wird keiner.
+- `FUN_8c093e8c`, das Laufende: welcher Spielmodus es aufruft und woher `0x8c247654` seinen
+  Punktstand bekommt.
+- Die Radeingabe selbst — `inventory_ring_step()` ist die Bewegung, aber nichts ruft sie; die DC
+  steuert sie aus ihrem eigenen Eingabepfad.
+- `FUN_8c0835e8` (Bank `0xc1` + Szenenwechselmodus 2), die „neues Dokument"-Meldung (aus (308)).

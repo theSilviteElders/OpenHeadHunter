@@ -8,6 +8,7 @@
 #include "agd_loader.h"
 #include "inventory.h"
 #include "document_db.h"
+#include "licence.h"
 #include "ui_text.h"
 #include "map_hud.h"
 #include "hud_radar.h"
@@ -1350,12 +1351,110 @@ static void asb_document_selftest(void)
     document_db_dump("nach der Startausruestung");
 }
 
+/* HH_LIC_TEST=<frame>: the licence progression and the two selection rings.
+ *
+ * The control arm is HH_LIC_DONE=<n>, the number of TRAINING licences per
+ * group that are marked completed. At 2 nothing may promote and nothing may
+ * advance; at 3 every exam must open. Two arms that print the same tier
+ * would mean the evaluator is not reading the flags at all. */
+static void asb_licence_selftest(void)
+{
+    static int off = 0;
+    static long want = -1;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_LIC_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 60;
+    }
+    if ((long)kmyGetFrameCount() < want) return;
+    off = 1;
+
+    const char *d = getenv("HH_LIC_DONE");
+    int done = d && d[0] ? (int)strtol(d, NULL, 0) : 3;
+
+    document_db_reset();
+    licence_reset();
+    asb_numbered_flag_write(12, -1);
+
+    /* Story progress opens every group's training runs. */
+    for (int g = 0; g < LICENCE_GROUPS; g++) licence_make_group_available(g);
+    fprintf(stderr, "[lic-test] nach Freigabe aller Gruppen:\n");
+    licence_dump("Ausgangslage");
+
+    /* Finish `done` training runs per group, with a score that beats the
+     * ROM default so the target bit shows up as well. */
+    for (int g = 0; g < LICENCE_GROUPS; g++)
+        for (int i = 0; i < done && i < 3; i++) {
+            int n = g * 4 + i;
+            licence_record_run(n, licence_default_score(n) - 1);
+        }
+
+    int tier = licence_progress_evaluate();
+    fprintf(stderr, "[lic-test] %d/3 Trainingslaeufe je Gruppe -> Stufe=%d, %d Dokumente\n",
+            done, tier, document_unlocked_count());
+    licence_dump("nach der Auswertung");
+
+    /* Now the exams. Only meaningful when they were promoted. */
+    for (int g = 0; g < LICENCE_GROUPS; g++) {
+        int exam = g * 4 + 3;
+        if (licence_state(exam) & LIC_AVAILABLE)
+            licence_record_run(exam, licence_default_score(exam) + 5);   /* worse -> kein Zielbit */
+    }
+    tier = licence_progress_evaluate();
+    fprintf(stderr, "[lic-test] nach den Pruefungen -> Stufe=%d, %d Dokumente, letzter Rekord=%d\n",
+            tier, document_unlocked_count(), licence_last_record());
+
+    /* Idempotence: the DC's guards are `tier < g`, so a second pass must
+     * change nothing at all. */
+    int again = licence_progress_evaluate();
+    fprintf(stderr, "[lic-test] zweite Auswertung -> Stufe=%d, %d Dokumente (unveraendert?)\n",
+            again, document_unlocked_count());
+
+    /* --- the two selection rings --- */
+    inventory_reset();
+    /* Three weapons (cat 1) and three items (cat 0), interleaved, so the
+     * window cannot be right by accident of ordering. */
+    static const int mix[] = { 2, 13, 7, 22, 9, 26 };
+    for (unsigned i = 0; i < sizeof(mix)/sizeof(mix[0]); i++) inventory_add(mix[i], 1);
+    inventory_rings_rebuild();
+    for (int r = 0; r < INV_RINGS; r++) {
+        fprintf(stderr, "[lic-test] Ring %d (%s): Zeiger=%d aktuell='%s'  Fenster=",
+                r, r == 1 ? "Waffen" : "Gegenstaende",
+                inventory_ring_cursor(r),
+                inventory_item_name(inventory_ring_current_id(r)));
+        for (int k = 0; k < INV_RING_WINDOW; k++) {
+            int sl = inventory_ring_window(r, k);
+            const InvSlot *e = sl >= 0 ? inventory_slot(sl) : NULL;
+            fprintf(stderr, " [%d]=%s", k, e ? inventory_item_name(e->id) : "-");
+        }
+        fprintf(stderr, "\n");
+    }
+    /* Stepping must land on the next entry of the SAME category, skipping
+     * the interleaved other one. */
+    for (int r = 0; r < INV_RINGS; r++) {
+        int a = inventory_ring_current_id(r);
+        inventory_ring_step(r, +1);
+        int b = inventory_ring_current_id(r);
+        inventory_ring_step(r, -1);
+        int c = inventory_ring_current_id(r);
+        fprintf(stderr, "[lic-test] Ring %d: vor='%s' nach vor='%s' nach zurueck='%s'\n",
+                r, inventory_item_name(a), inventory_item_name(b),
+                inventory_item_name(c));
+    }
+    inventory_reset();
+    document_db_reset();
+    licence_reset();
+}
+
 void asb_manager_execute_all(asb_manager_t *m)
 {
     asb_msgbox_selftest(m);
     asb_focus_selftest(m);
     asb_inventory_selftest();
     asb_document_selftest();
+    asb_licence_selftest();
     /* One frame of the player's agency gate -- counts the frames control is
      * taken away, which is what a measurement can see. See player_control.h. */
     asb_focus_tick();

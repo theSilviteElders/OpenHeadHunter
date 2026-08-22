@@ -26400,3 +26400,58 @@ leer.
 - Die Beschriftungstabelle `0x8c14db14` (128 Bytes je Zeile) und ihr Zeilenparser.
 - `FUN_8c0c5ce4` gegen `FUN_8c0c5d1c`.
 - `API[260]` (`FUN_8c0a6fc4`) faellt in dieselbe Familie, ist aber weiter ein reiner Pop-Stub.
+
+## (299) Ein Index benennt einen Gegenstand in drei Assets — `Locale\Inventory.csv` Zeile n
+
+Die Beschriftungstabelle `0x8c14db14` aus (298) ist aufgeloest. Ihr Fueller ist `FUN_8c07b210`:
+ein zeichenweiser CSV-Parser, der auf `;` (Spalte) und `\n` (Zeile) trennt und die Spalte
+`DAT_8c152470` (die Sprache) in ein 128-Byte-Fach je Zeile kopiert. Die Datei steht im Klartext im
+Aufrufer: **`Locale\Inventory.csv`**.
+
+Damit schliesst sich der Kreis aus (296). **Ein Index n benennt denselben Gegenstand in drei
+verschiedenen Assets:**
+
+| n | `INVENTORY.CSV` Zeile n | `INDICATORITEM.AOB` TEXA-Bild n |
+|---|---|---|
+| 0 | `Item None` | `noitem_Inactive` |
+| 1 | `Decoy Shells` | `decoy_icon` |
+| 2 | `Stimulator Automatic` | `blackguardian_icon` |
+| 3 | `Stimulator Automatic +` | `blackguardian_upgrade_icon` |
+| 4 | `Scorpion Neurostunner` | `neurostunner_icon` |
+| 5 | `Missile Launcher` | `missile_launcher_icon` |
+
+Zwei voellig unabhaengige Assets, die ueber sechs aufeinanderfolgende Zeilen uebereinstimmen —
+und Zeile 3 heisst „+" genau da, wo das Symbol `_upgrade_` heisst. Das ist keine Koinzidenz mehr,
+das ist die Zuordnung. Die Id des Indicator-/Aufforderungssystems ist dieselbe Zahl.
+
+### Umgesetzt
+
+`locale_inventory_row(n)` in `src/locale.c` — die CSV **nach Zeilennummer**, nicht nach
+Schluessel, weil die DC sie so benutzt. Da dieser Port mehrere Tabellen in ein Feld mischt, wird
+der Beginn des INVENTORY-Blocks beim Laden gemerkt.
+
+`use_prompt_show(icon_id, NULL)` nimmt jetzt die echte Zeile als Beschriftung, ebenso `api_259`.
+
+### Messung — dieselben Ids, zwei Sprachen
+
+```
+[prompt-test] [0]id=6 cap='Proximity Mine'   [1]id=1 cap='Decoy Shells'          [2]id=5 cap='Missile Launcher'
+[prompt-test] [0]id=6 cap='Annaeherungsmine' [1]id=1 cap='Ablenkungsgeschosse'   [2]id=5 cap='Raketenwerfer'
+```
+
+Id 6 traegt `mine_icon` und heisst „Proximity Mine" — die siebte Uebereinstimmung, und diesmal
+eine, die ich vorher nicht in der Tabelle hatte. Der Sprachwechsel geht durch dieselbe
+Spaltenauswahl wie im ROM.
+
+(Die Umlaute erscheinen im Terminal verstuemmelt, weil die CSV ISO-8859 ist und das Terminal
+UTF-8 erwartet — bekannt, siehe [[project_scene_subtitle_txt_format]]-Notiz; kein Fehler dieser
+Aenderung.)
+
+### Offen
+
+- Das Schrittwerk von Modus 15 (`0x8c25ab44`/`0x8c25ab6c`, Index `0x8c25aba4`) und sein
+  Bildrueckruf. Erst damit kann `API[259]` wirklich blockieren und mehrere Schritte abspielen.
+- Ob AGD-ITEM-Index und Inventarzeile denselben Zahlenraum teilen, ist weiterhin **nicht** geprueft.
+  `api_259` reicht den Index durch, weil die DC das tut — die Gestalt ist der Beleg, nicht ein Test.
+- `FUN_8c04efe0` ist die geteilte blockierende Bildschleife von Modus 10 und 15; wo sie den
+  Modus-Rueckruf holt, ist nicht gefunden.

@@ -9934,18 +9934,17 @@ static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_elemen
          * and a blocked script would never resume. 90 frames is a port
          * choice, marked as such.
          *
-         * The caption is the element's own name from the level data. The DC
-         * reads it out of a 128-byte-stride runtime table at 0x8c14db14
-         * (`FUN_8c0e8460(font, x, y, colour, &table[n])`) whose filler is a
-         * line parser that was not chased -- so the string is right in kind
-         * and comes from real data, but it is not the DC's own string.
+         * The caption is now the DC's own string, not a stand-in: that
+         * 128-byte-stride table at 0x8c14db14 is filled by `FUN_8c07b210`
+         * parsing `Locale\Inventory.csv`, one row per line, column chosen by
+         * the language global -- so row `n` is the item's localized name, and
+         * `n` is the same index that picks the icon. See locale.c.
          *
-         * The icon index is the same `n` on the DC -- one value selects both
-         * the caption row and the TEXA frame. Whether the AGD ITEM index and
-         * the inventory-icon id really share a numbering was NOT verified;
-         * this passes the item index through, which is what the DC's own
-         * shape does, but that shape is the evidence, not a check. */
-        use_prompt_show_timed(idx259, o259->name, 90);
+         * Whether the AGD ITEM index and that row number really share a
+         * numbering is still NOT verified; this passes the item index
+         * through, which is the DC's own shape, but the shape is the
+         * evidence, not a check. */
+        use_prompt_show_timed(idx259, NULL, 90);
     }
 }
 

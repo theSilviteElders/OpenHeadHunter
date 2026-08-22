@@ -3,6 +3,7 @@
 #include "use_prompt.h"
 #include "hud_sprite.h"
 #include "ui_text.h"
+#include "locale.h"
 #include "kamui2.h"
 
 #include <GL/gl.h>
@@ -111,8 +112,13 @@ static void prompt_show_common(int icon_id, const char *caption, int life, int m
     s->y    = PROMPT_START_Y;
     s->w    = PROMPT_START_W;
     s->mode = mode;
-    if (caption && caption[0]) snprintf(s->caption, sizeof(s->caption), "%s", caption);
-    else                       s->caption[0] = '\0';
+    /* No caption given: take the one the DC would have. `FUN_8c07b210` parses
+     * `Locale\Inventory.csv` into 128-byte rows and the prompt draws row
+     * `icon_id` -- the same index that picks the icon. So the default is not a
+     * placeholder, it is the real string. */
+    const char *row = (caption && caption[0]) ? caption : locale_inventory_row(icon_id);
+    if (row && row[0]) snprintf(s->caption, sizeof(s->caption), "%s", row);
+    else               s->caption[0] = '\0';
 }
 
 void use_prompt_show(int icon_id, const char *caption)
@@ -263,8 +269,8 @@ static void prompt_selftest(void)
     if (f == want) {
         fprintf(stderr, "[prompt-test] frame %ld: show(6,\"USE CROWBAR\"), "
                         "show_timed(1,\"DECOY\",10), show_icon(5)\n", f);
-        use_prompt_show(6, "USE CROWBAR");
-        use_prompt_show_timed(1, "DECOY", 10);
+        use_prompt_show(6, NULL);            /* caption from Inventory.csv row 6 */
+        use_prompt_show_timed(1, NULL, 10);  /* row 1 */
         use_prompt_show_icon(5);
     }
     if (f == want + 30) {
@@ -277,9 +283,10 @@ static void prompt_selftest(void)
         if (g_slots[i].id < 0) continue;
         used++;
         n += snprintf(buf + n, sizeof(buf) - (size_t)n,
-                      " [%d]id=%d mode=%d fade=%d life=%d a=%d x=%.1f",
+                      " [%d]id=%d mode=%d fade=%d a=%d x=%.1f cap='%s'",
                       i, g_slots[i].id, g_slots[i].mode, g_slots[i].fade,
-                      g_slots[i].life, alpha_for(&g_slots[i]), g_slots[i].x);
+                      alpha_for(&g_slots[i]), g_slots[i].x,
+                      g_slots[i].caption[0] ? g_slots[i].caption : "-");
         if (n >= (int)sizeof(buf) - 60) break;
     }
     fprintf(stderr, "[prompt-test] frame %ld: used=%d drawn=%d%s\n", f, used, g_visible, buf);

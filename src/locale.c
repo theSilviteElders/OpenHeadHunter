@@ -21,6 +21,29 @@ static LocaleRecord g_recs[LOCALE_MAX_RECORDS];
 static int          g_rec_count = 0;
 static char         g_table_name[64];
 
+/* Where INVENTORY.CSV's own rows landed inside the merged array.
+ *
+ * This exists because the DC addresses that one table BY ROW NUMBER, not by
+ * key. `FUN_8c07b210` parses `Locale\Inventory.csv` character by character
+ * and copies the language column of row n into a fixed 128-byte slot,
+ * `0x8c14db14 + n*128`; the on-screen prompt then does
+ * `FUN_8c0e8460(font, x, y, colour, &table[n])`. The same n also selects the
+ * icon, as INDICATORITEM.AOB's TEXA sequence -- so one index names an
+ * inventory item across the CSV, the icon sheet and the indicator id.
+ * Verified row for row against the icon names recovered earlier:
+ *   0 "Item None"/noitem_Inactive, 1 "Decoy Shells"/decoy_icon,
+ *   2 "Stimulator Automatic"/blackguardian_icon,
+ *   3 "Stimulator Automatic +"/blackguardian_upgrade_icon,
+ *   4 "Scorpion Neurostunner"/neurostunner_icon,
+ *   5 "Missile Launcher"/missile_launcher_icon.
+ * Two unrelated assets agreeing on six consecutive rows is what makes this a
+ * mapping rather than a coincidence.
+ *
+ * Since this port merges several tables into one array, the row index has to
+ * be anchored to where INVENTORY's own block starts. */
+static int g_inv_base  = -1;
+static int g_inv_count = 0;
+
 void locale_clear(void)
 {
     for (int i = 0; i < g_rec_count; i++) {
@@ -29,6 +52,8 @@ void locale_clear(void)
     }
     g_rec_count = 0;
     g_table_name[0] = '\0';
+    g_inv_base  = -1;
+    g_inv_count = 0;
 }
 
 /* Split one already-unquoted record into up to LOCALE_FIELDS `;`-separated
@@ -84,6 +109,11 @@ int locale_load_from_memory(const char *data, int len, const char *name)
         r->storage[end - start] = '\0';
         split_record(r);
         g_rec_count++;
+    }
+
+    if (name && strcasecmp(name, "INVENTORY") == 0 && g_rec_count > before) {
+        g_inv_base  = before;
+        g_inv_count = g_rec_count - before;
     }
 
     fprintf(stderr, "[locale] '%s': +%d records (%d total)\n",
@@ -173,3 +203,16 @@ const char *locale_get(const char *key)
 }
 
 int locale_record_count(void) { return g_rec_count; }
+
+int locale_inventory_row_count(void) { return g_inv_count; }
+
+const char *locale_inventory_row(int n)
+{
+    if (g_inv_base < 0 || n < 0 || n >= g_inv_count) return NULL;
+    int lang = g_config.language;
+    if (lang < 0 || lang >= LOCALE_FIELDS) lang = LOCALE_EN;
+    const LocaleRecord *r = &g_recs[g_inv_base + n];
+    const char *t = r->fields[lang];
+    if (t && *t) return t;
+    return r->fields[0];
+}

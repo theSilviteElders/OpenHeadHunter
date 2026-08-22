@@ -26489,3 +26489,77 @@ Symbol ohne Beschriftung statt einer erfundenen. Der Zeichenpfad fuer den Text i
 bekommt nur nichts zu zeichnen.
 
 Balken 3: **33,8 % -> 34,2 %** (209 -> 212 von 619).
+
+## (301) `0x8c2e2f0c` ist `String_Collection.csv` — und `API[259]` wartet jetzt wirklich
+
+### Die Text-Id aus (300) ist aufgeloest
+
+Der Fueller ist `FUN_8c07b3b8`, eine zweite Abschrift desselben CSV-Lesers wie `FUN_8c07b210`,
+nur legt sie jede Zeile per `malloc` ab und speichert den Zeiger. Zwei Aufrufstellen:
+
+```
+FUN_8c07b3b8(0x8c2e2e1c, "Locale\Database_Captions.csv",  59)     @ 0x8c07b8d4
+FUN_8c07b3b8(0x8c2e2f0c, "Locale\String_Collection.csv", 174)     @ 0x8c07b8f8
+```
+
+`0x8c2e2f0c` ist genau die Tabelle, die das Indicator-System fuer seine Text-Id benutzt. Die
+Obergrenze 174 passt auf `STRING_COLLECTION.CSV`s 173 Zeilen (die letzte ohne Zeilenumbruch, der
+Port zaehlt 174 Datensaetze). Damit ist das 4./5. Argument von `API[346]`/`[349]` eine
+**Zeilennummer**.
+
+`locale.c` fuehrt jetzt allgemein Buch, welche geladene Tabelle wo im gemischten Feld beginnt —
+`locale_table_row(name, n)`; `locale_inventory_row` ist nur noch eine Huelle darum. Die DC liest
+mindestens drei Tabellen so: INVENTORY, STRING_COLLECTION, DATABASE_CAPTIONS.
+
+Gemessen: Text-Id 1 ergibt `Ammo` — Zeile 1 von `STRING_COLLECTION.CSV`.
+
+### `API[259]` blockiert — und die eigene Kontrolle hat die erste Messung kassiert
+
+`FUN_8c0a6e7c` endet mit `set_game_mode(0xf); FUN_8c04efe0(); set_game_mode(prev)`. Der
+Bildrueckruf von Modus 15 beendet die Schleife (`return 0`) genau dann, wenn das Element des
+Schrittes nicht mehr aufloest — `FUN_8c08f886` liefert 0 bei `0x8c0a721e` —, und zwar nach einer
+letzten Modalbox (`FUN_8c0a8600("font_big", *0x8c2e307c)`), einer Kamerarueckstellung auf den bei
+`0x8c25ab90` gesicherten Punkt und `*(char*)(*(0x8c2e1a38)+3) = 1` (Spielersteuerung zurueck).
+
+Der Korpus startet einschrittige Folgen, also reduziert sich das Warten auf „bis die Aufforderung
+dieses Elements weg ist" — ein echtes Ende, kein geratener Zeitablauf. Umgesetzt ueber dasselbe
+Praedikat wie die Modalbox.
+
+**Die erste Messung war wertlos, und ihr eigener Kontrollarm hat das gezeigt.** Ich hatte den PC
+des Testsubjekts verglichen: geblockt bewegt er sich nicht — aber im Kontrollarm auch nicht. Das
+Subjekt stand auf einem YIELD und lief so oder so nicht. Ein Subjekt, das sich nie bewegt, kann
+nicht zeigen, dass etwas es angehalten hat.
+
+Der zweite Versuch — „nimm ein Skript, das sich in den letzten 150 Bildern bewegt hat" — half
+nicht: **kein** Skript dieses Levels bewegte sich mehr als 1 Bild von 150. Ein leerlaufender
+Kopflos-Lauf ohne Eingaben haelt sie alle an.
+
+Also misst der dritte Versuch das Einzige, was die Aussetzung direkt bezeugt: **wie viele
+Skript-Scheiben das Praedikat verschluckt**.
+
+| Bild | blockierend | `HH_FOCUS_NOBLOCK=1` |
+|---|---|---|
+| 180 | 209 | 179 |
+| 210 | 269 | 209 |
+| 240 | 329 | 239 |
+| 270 | 389 | 269 |
+
+Genau **eine zusaetzliche Scheibe pro Bild** — die Grundrate 1/Bild ist die Modalbox, an der
+`S27_HQ_3_AS.ASB` ohnehin haengt. Und der Wichtigste Teil, die **Freigabe**:
+
+```
+Bild 300: 430   Bild 330: 460   Bild 360: 490   Bild 390: 520   Bild 450: 580
+```
+
+Ab Bild ~285 faellt die Rate auf 1/Bild zurueck — genau dort, wo die 90 Bilder Lebensdauer plus
+20 Bilder Ausblenden ablaufen. Es bleibt also nichts haengen.
+
+### Offen
+
+- Das mehrschrittige Schrittwerk (`0x8c25ab44`/`0x8c25ab6c`, Zaehler `0x8c25ab94` gegen ein
+  Ziel je Schritt) und die Kamerafunktionen `FUN_8c032a72`/`FUN_8c032cbc`.
+- Die Abschlussmeldung `*0x8c2e307c` und `DATABASE_CAPTIONS.CSV` (`0x8c2e2e1c`, 59 Zeilen).
+- `*(char*)(*(0x8c2e1a38)+3)` — das Byte, das die Spielersteuerung waehrend der Folge abschaltet.
+- Kein Skript laeuft in einem leerlaufenden Kopflos-Lauf weiter als ein Bild. Fuer alles, was
+  Skriptfortschritt messen will, ist das eine harte Grenze — der Scheibenzaehler ist die
+  Umgehung, nicht der PC.

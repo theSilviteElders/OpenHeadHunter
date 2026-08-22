@@ -64,12 +64,19 @@ typedef struct {
 } PromptSlot;
 
 static PromptSlot g_slots[USE_PROMPT_MAX_SLOTS];
+static int find_slot(int icon_id);
 static int g_ready = 0, g_installed = 0, g_visible = 0;
 
 static HudSprite g_item, g_bg, g_usebg;
 static int       g_sprites_tried = 0;
 
 int use_prompt_visible_count(void) { return g_visible; }
+
+int use_prompt_is_showing(int icon_id)
+{
+    if (!g_ready) return 0;
+    return find_slot(icon_id) >= 0;
+}
 
 void use_prompt_reset(void)
 {

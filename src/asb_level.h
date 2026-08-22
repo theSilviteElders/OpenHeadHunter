@@ -148,6 +148,10 @@ void asb_cond_flag_write(int bank, int bit, int value);
 struct asb_script;
 void asb_set_script_block_fn(int (*fn)(struct asb_script *));
 
+/* How many script slices the predicate has swallowed since start -- the only
+ * direct measure of the suspension. See asb_vm.c. */
+unsigned long asb_block_skip_count(void);
+
 /* API[351]/[352]'s whole behaviour in one call: show the localized modal box
  * with `font`, and suspend `s` until it is dismissed.  Exported so the VM's
  * own measurement can drive the same path the scripts do, rather than a

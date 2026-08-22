@@ -246,8 +246,26 @@ static void asb_modal_panel_down(void)
     indicator_hide(0x73, 0xf, 0);      /* FUN_8c027324's own arguments */
 }
 
+/* API[259]'s mode-15 wait. FUN_8c0a6e7c ends with
+ * `set_game_mode(0xf); FUN_8c04efe0(); set_game_mode(prev)`, and mode 15's own
+ * callback returns 0 -- ending the loop -- as soon as the step's element stops
+ * resolving (`FUN_8c08f886` returns 0 at 0x8c0a721e), after one final message
+ * box and a camera restore. The corpus starts one-step sequences, so the wait
+ * reduces to "until this element's prompt is gone", which is a real end
+ * condition rather than a guessed timeout. */
+static struct asb_script *g_focus_waiter = NULL;
+static int                g_focus_icon   = -1;
+
 static int asb_script_is_blocked(struct asb_script *s)
 {
+    if (g_focus_waiter) {
+        if (!use_prompt_is_showing(g_focus_icon)) {
+            g_focus_waiter = NULL;
+            g_focus_icon   = -1;
+        } else if (s == g_focus_waiter) {
+            return 1;
+        }
+    }
     if (g_modal_waiter_count == 0) return 0;
     if (!ui_text_message_box_active()) {
         g_modal_waiter_count = 0;
@@ -9945,6 +9963,27 @@ static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_elemen
          * through, which is the DC's own shape, but the shape is the
          * evidence, not a check. */
         use_prompt_show_timed(idx259, NULL, 90);
+
+        /* And the wait. This is the piece the earlier entry listed as
+         * missing: the DC does not return from FUN_8c0a6e7c until mode 15's
+         * loop ends, so the calling script must not advance either. Per-script
+         * suspension, same mechanism and the same deliberate divergence as
+         * API[351] -- the DC freezes the whole game, this freezes the caller.
+         * See asb_level.h. */
+        static int fnb = -1;
+        if (fnb < 0) { const char *e = getenv("HH_FOCUS_NOBLOCK"); fnb = (e && e[0] && e[0] != '0'); }
+        if (!fnb) {
+            g_focus_waiter = s;
+            g_focus_icon   = idx259;
+            asb_set_script_block_fn(asb_script_is_blocked);
+        }
+        static int ftr = -1;
+        if (ftr < 0) { const char *e = getenv("HH_FOCUS_TRACE"); ftr = (e && e[0] && e[0] != '0'); }
+        if (ftr)
+            fprintf(stderr, "[focus] '%s' API[259] idx=%d obj='%s' cap='%s' blocked=%d\n",
+                    s && s->name ? s->name : "?", idx259, o259->name,
+                    locale_inventory_row(idx259) ? locale_inventory_row(idx259) : "-",
+                    !fnb);
     }
 }
 
@@ -12281,16 +12320,19 @@ static void api_346(asb_script_t *s)   /* [346] set_indicator_value (tentative) 
      * script argument. In script source order that is
      * API[346](id, x, y, text_id).
      *
-     * The text id is NOT resolved: the DC reads `*(char**)(0x8c2e2f0c +
-     * id*4)`, a table of pointers filled at runtime, and its filler was not
-     * found. A non-zero id therefore shows the icon without its label rather
-     * than a made-up one. */
+     * TEXT ID RESOLVED 2026-08-22. The filler is `FUN_8c07b3b8`, a second
+     * copy of the CSV reader that mallocs each row and stores the pointer:
+     * `FUN_8c07b3b8(0x8c2e2f0c, "Locale\String_Collection.csv", 174)` at
+     * 0x8c07b8f8. So the id is a ROW NUMBER in STRING_COLLECTION.CSV, whose
+     * 173 lines match that cap. The DC copies row `id` into the slot's
+     * 20-byte buffer -- id 0 means no text, which is why the copy is guarded
+     * on `id != 0`. Same guard here. */
     int t346  = asb_pop_int(s);
     int y346  = asb_pop_int(s);
     int x346  = asb_pop_int(s);
     int id346 = asb_pop_int(s);
-    (void)t346;
-    indicator_show(id346, x346, y346, 15, NULL);
+    indicator_show(id346, x346, y346, 15,
+                   t346 ? locale_table_row("STRING_COLLECTION", t346) : NULL);
 }
 
 static void api_347(asb_script_t *s)   /* [347] set_indicator_visible(id, visible) — FUN_8c027248 -> FUN_8c0824d0 */
@@ -12353,14 +12395,14 @@ static void api_349(asb_script_t *s)   /* [349] show_indicator(id, x, y, text_id
      * FUN_8c082588 is FUN_8c0822cc with a fixed 20-frame fade and a real
      * lifetime, so this is the timed sibling of API[346]. Script order:
      * API[349](id, x, y, life, text_id). Same unresolved text table as
-     * API[346]. */
+     * API[346] -- resolved the same way. */
     int t349    = asb_pop_int(s);
     int life349 = asb_pop_int(s);
     int y349    = asb_pop_int(s);
     int x349    = asb_pop_int(s);
     int id349   = asb_pop_int(s);
-    (void)t349;
-    indicator_show_timed(id349, x349, y349, life349, NULL);
+    indicator_show_timed(id349, x349, y349, life349,
+                         t349 ? locale_table_row("STRING_COLLECTION", t349) : NULL);
 }
 
 static void api_350(asb_script_t *s)   /* [350] FUN_8c0272d0  register_target_marker(value) (tentative, low confidence) */

@@ -4,6 +4,7 @@
 #include "hud_sprite.h"
 #include "kamui2.h"
 #include "ui_text.h"
+#include "locale.h"
 
 #include <GL/gl.h>
 #include <stdio.h>
@@ -167,7 +168,10 @@ static void indicator_selftest(void)
 
     if (f == want) {
         fprintf(stderr, "[ind-test] frame %ld: show 0x73 at (320,460) fade=15\n", f);
-        indicator_show(0x73, 0x140, 0x1cc, 0xf, NULL);
+        /* Text id 1 = STRING_COLLECTION.CSV row 1, which the DC would resolve
+         * through 0x8c2e2f0c. Printed below so the row is visible, not
+         * asserted. */
+        indicator_show(0x73, 0x140, 0x1cc, 0xf, locale_table_row("STRING_COLLECTION", 1));
         fprintf(stderr, "[ind-test] filling the pool: ");
         for (int i = 0; i < INDICATOR_MAX_SLOTS + 1; i++)
             indicator_show(i, 100 + i * 40, 120, 20, NULL);
@@ -184,9 +188,10 @@ static void indicator_selftest(void)
     for (int i = 0; i < INDICATOR_MAX_SLOTS; i++) {
         if (g_slots[i].id < 0) continue;
         used++;
-        n += snprintf(buf + n, sizeof(buf) - (size_t)n, " [%d]id=%d a=%d icon=%s",
+        n += snprintf(buf + n, sizeof(buf) - (size_t)n, " [%d]id=%d a=%d icon=%s txt='%s'",
                       i, g_slots[i].id, alpha_for(&g_slots[i]),
-                      g_slots[i].icon[0] ? g_slots[i].icon : "-");
+                      g_slots[i].icon[0] ? g_slots[i].icon : "-",
+                      g_slots[i].text[0] ? g_slots[i].text : "-");
         if (n >= (int)sizeof(buf) - 40) break;
     }
     fprintf(stderr, "[ind-test] frame %ld: used=%d drawn=%d%s\n", f, used, g_visible, buf);

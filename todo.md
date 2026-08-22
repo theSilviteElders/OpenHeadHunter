@@ -26892,3 +26892,127 @@ und dass sie nur den Einstieg vom Weiterschalten unterscheiden.
 - `FUN_8c0d6a64(*(0x8c240120), 0, 4, 0.0, 1.0)` beim Schrittwechsel.
 - Modus 14 und sein Slot-5-Vorbehalt.
 - Die AGD laedt weiterhin zweimal pro Levelaufbau.
+
+## (307) Das Inventar aus dem ROM — und die Ruecknahme der „AGD laedt zweimal"-Behauptung
+
+Der offene Punkt aus (306), `FUN_8c08f2dc(*rec)` — „was der Schritt mit dem Element selbst macht" —
+ist beantwortet, und die Antwort war groesser als die Frage: es ist das **komplette Inventarsystem**.
+Handdekodiert aus `1ST_READ.BIN`, portiert nach `src/inventory.c` / `src/inventory.h`.
+
+### Zwei Speicherformen, nicht eine
+
+| ROM | Bedeutung |
+|-----|-----------|
+| `FUN_8c08f2dc(id, menge)` | `add_item` |
+| `FUN_8c08f460(id, menge)` | `remove_item` |
+| `FUN_8c08f886(id)` | freier Platz |
+| `FUN_8c08f758(id)` | Kapazitaet |
+| `FUN_8c08fbe6(id)` | ist-Munitionskategorie |
+
+**Fuenf gepoolte Munitionskategorien**, ids `0x4f, 0x50, 0x52, 0x51, 0x53` — *diese ROM-Reihenfolge
+ist der Poolindex*, nicht die numerische. Namen aus einer 5x72-Byte-Tabelle bei `0x8c15229c`,
+Bestaende in fuenf ints bei `0x8c247344`. Daneben eine **256-Steckplatz-Bank `{id, count}`** hinter
+dem Zeiger bei `0x8c246340`, die dicht gehalten wird: laeuft ein Platz leer, wird kompaktiert.
+
+`add_item` **ersetzt** die uebergebene Menge fuer die ids `0x50 -> 5`, `0x51 -> 12`, `0x52 -> 30`,
+`0x53 -> 5` — das ist keine Deckelung, sondern eine feste Nachladegroesse — und **verweigert id 89**
+rundheraus. Der alte Portcode hatte davon die Haelfte, und die falsche:
+`if (res_id == 0x52 && amount > 30) amount = 30;`.
+
+### Die Kapazitaetstabelle ist die `Inventory.csv`-Tabelle
+
+Kapazitaet steht bei `+0xc` eines **128-Byte-Datensatzes ab `0x8c14daf4`** (`+0x00` id,
+`+0x04` ROM-Namenszeiger, `+0x08` Kategorie, `+0x0c` Kapazitaet). Genau **101 Eintraege, ids 0..100**,
+davon 53 benannt, der Rest `Not_Defined`.
+
+Das ist **derselbe Datensatz, den `Locale\Inventory.csv` fuellt** — die CSV schreibt nach `+0x20`,
+also `0x8c14db14`, was `src/locale.c` laengst wusste, ohne dass jemand die beiden Adressen
+nebeneinandergelegt hatte. Damit ist die Kette auf einem vierten Asset bestaetigt:
+**Element-id = CSV-Zeile = INDICATORITEM.AOB-Bild = Kapazitaetseintrag.**
+
+Zwei Stufenleitern in `FUN_8c08f758` ueberschreiben die Tabelle, gesteuert von der nummerierten
+Flagge 12 (`FUN_8c093048` = `(signed char)FUN_8c07107e(12)`; NEWGAME setzt sie auf -1):
+
+```
+Stufe < 1 (0x8c08f76c):  13->1  56->2   7->5   6->3  80->3  82->100  81->10  83->1
+Stufe < 3 (0x8c08f7f0):  13->2  56->3   7->7   6->5  80->5  82->200  81->20  83->3
+sonst:                   die statische Tabelle
+```
+
+### Gemessen, mit Kontrollarm
+
+`HH_INV_TEST=<bild>`, Kontrollarm `HH_INV_TIER=<n>` schreibt Flagge 12. Drei Laeufe, drei
+verschiedene Zahlensaetze — die Leiter ist also wirklich verdrahtet und nicht bloss vorhanden:
+
+| id | Name | Stufe -1 | Stufe 2 | Stufe 3 |
+|----|------|---------:|--------:|--------:|
+| 13 | Health | 1 | 2 | 3 |
+| 56 | h_adrenaline | 2 | 3 | 4 |
+| 7 | h_grenade | 5 | 7 | 10 |
+| 6 | h_mine | 3 | 5 | 7 |
+| 82 | (Munition) | 100 | 200 | 300 |
+| 81 | (Munition) | 10 | 20 | 30 |
+
+Und die feste Nachladegroesse als Zahl: `add(81, 1)` liefert Bestand **12**, nicht 1 — die
+uebergebene Menge wird ersetzt, dann gedeckelt. `add(89,1)=0` gegen `add(13,1)=1` zeigt die
+Verweigerung, `remove(24,-1)` das Kompaktieren (3 Plaetze -> 2, Reihenfolge `Medallion LockerKey`).
+
+### Der Fokus-Schritt vergibt das Element wirklich
+
+`0x8c0a742a` (Bild 21 eines Schritts) macht `rec = *(0x8c150dec) + items[step]*12;
+*(0x8c25aba8) = rec->id; add_item(rec->id, (s16)rec->[+0x04])`. Das fehlte im Port komplett:
+der Schritt lief die AGD-ITEM-Tabelle ab, ohne etwas zu vergeben. Jetzt nachgezogen —
+`agd_item_record_type_id()` in `src/agd_loader.c` liest den Datensatz, `asb_focus_step_frame()`
+ruft `inventory_add()`.
+
+Gemessen in `S22_GS` (Archivindex 12), synchron zu den beiden Flaggenschreibvorgaengen:
+
+```
+Bild  90: Flagge(0x50,0)=1 ... Inventar: 1 Platz  | id=30 Carwashtoken 1/1
+Bild 110: Flagge(0x50,1)=1 ... Inventar: 2 Plaetze | id=30 Carwashtoken | id=32 fire_extinguisher
+```
+
+Beides echte Namen aus der 101er-Tabelle. Beim ersten Testlauf war das Inventar leer — nicht weil
+der Code falsch war, sondern weil das gewaehlte Level (`S01_04_MOVIE`) gar keine ITEM-Datensaetze
+hat. **41 der 80 AGDs im Korpus tragen ITEM-Datensaetze (213 insgesamt), alle 80 parsen sauber** —
+gegengeprueft mit einem Python-Nachbau des C-Parsers ueber den ganzen Baum. Ein Nullergebnis in
+einem Level ist also kein Nullergebnis ueber den Korpus.
+
+### Selbstgefundener Fehler: das Symbol zeigte den Tabellenindex
+
+Der Fokus-Schritt hob die Aufforderung auf `idx` — dem **Index in der AGD-ITEM-Tabelle**. Die DC
+parkt bei `0x8c0a7448` aber `rec->id` in `0x8c25aba8`, und der Abbau bei `0x8c0a7506` reicht
+**genau diesen Wert** an `FUN_8c082ab6`. Das Symbol ist die **Element-Typ-id**, nicht die
+Tabellenposition. Korrigiert.
+
+### `AsbResourceSlot` entfernt — es war erfunden
+
+`src/asb_api.c` hatte eine eigene `AsbResourceSlot`/`g_res`-Ressourcenverwaltung, die nichts im ROM
+entsprach. Geloescht; `API[309]/[310]/[311]/[312]/[313]/[615]` haengen jetzt an `inventory_*`.
+`API[615]` war dabei ein notwendiger Leerlauf und ist jetzt echtes Verhalten
+(`inventory_reclamp_all()` — alle Bestaende gegen die aktuelle Stufenleiter nachdeckeln).
+
+### RUECKNAHME: „Die AGD laedt zweimal pro Levelaufbau"
+
+Der letzte offene Punkt in (306) war falsch und wird hiermit zurueckgenommen. Es gibt **keine**
+doppelte Registrierung. `game_main.c:1547` parst nur in `g_level_agd` fuer die O-Tasten-Debugansicht;
+alles Registrieren macht `asb_api.c:8772` (`API[225]`). Die doppelte Zeile
+`[agd] 41 scripted camera(s) published to slots` kommt daher, dass `agd_publish_cameras()` **in**
+`agd_load()` sitzt und deshalb bei beiden Parselaeufen druckt — `camera_slot_set_target` ist
+idempotent, es wird nichts verdoppelt. Eine doppelte *Logzeile* ist kein doppelter *Effekt*; ich
+hatte die eine fuer die andere genommen.
+
+### Nebenbefund: der Archivindex ist nicht die Verzeichnisreihenfolge
+
+`--ahf-index N` indiziert die **32-Eintrag-Namensliste in `game_main.c`**, danach erst die
+uebrigen gefundenen Archive. Weder die sortierte noch die `readdir`-Reihenfolge des
+`AHFDATA`-Verzeichnisses trifft zu: `S22_GS` ist dort Index 35, hier Index **12**. Das hat beim
+Messen echte Zeit gekostet, weil der erste Versuch stillschweigend ein voellig anderes Level
+gemessen hat (`LICENCE_A03` statt `S22_GS`) und trotzdem plausibel aussah.
+
+### Offen
+
+- Die Kategorie bei `+0x08` des 128-Byte-Datensatzes ist gelesen, aber nicht gedeutet.
+- 48 der 101 ids heissen `Not_Defined` — ob ungenutzt oder nur unbenannt, ist offen.
+- `FUN_8c0d6a64(*(0x8c240120), 0, 4, 0.0, 1.0)` beim Schrittwechsel (aus (306)).
+- Modus 14 und sein Slot-5-Vorbehalt (aus (306)).

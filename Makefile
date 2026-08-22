@@ -56,6 +56,7 @@ SRC_OBJS = \
     src/loat_marker.o \
     src/hud_sprite.o \
     src/indicator.o \
+    src/use_prompt.o \
     src/positional_audio.o \
     src/asb_vm.o \
     src/asb_api.o \

@@ -64,6 +64,14 @@ void indicator_reset(void);
  * are in the DC's 640x480 space. */
 void indicator_show(int id, int x, int y, int fade_frames, const char *text);
 
+/* FUN_8c082588(id, x, y, life_frames, text_id) -- the same function as
+ * indicator_show() with exactly two instructions changed: the fade length is
+ * the fixed literal 20.0 at 0x8c082704 instead of the caller's argument, and
+ * `+0x18` takes the caller's 4th argument instead of -1. So this is the timed
+ * variant: it shows for `life_frames`, then the tick's `life == 0` branch
+ * hides it with a 15-frame fade. */
+void indicator_show_timed(int id, int x, int y, int life_frames, const char *text);
+
 /* FUN_8c0824d0(id, frames, mode). mode != 0 fades out over `frames`; mode 0
  * is the DC's immediate teardown (it sets fade to -1, so the slot is gone on
  * the next tick). */

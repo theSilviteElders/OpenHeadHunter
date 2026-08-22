@@ -1,0 +1,289 @@
+/* use_prompt.c -- see use_prompt.h for the ROM derivation. */
+
+#include "use_prompt.h"
+#include "hud_sprite.h"
+#include "ui_text.h"
+#include "kamui2.h"
+
+#include <GL/gl.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+#define DC_SCREEN_W 640.0f
+#define DC_SCREEN_H 480.0f
+
+/* 0x8c081f4c / 0x8c082030, both 20.0 -- and the same 20 the alpha ramp uses. */
+#define PROMPT_FADE_FRAMES 20
+/* 0x8c081f5c / 0x8c082040. */
+#define PROMPT_SLIDE_STEP  10.0f
+/* FUN_8c08281a's own start values, 0x8c082924/0x8c08292c/0x8c082934: x is
+ * off-screen left and the fade counter walks it in. */
+#define PROMPT_START_X   (-380.0f)
+#define PROMPT_START_Y    ( 160.0f)
+#define PROMPT_START_W    (   1.2f)
+/* FUN_8c082b48 (mode 1) uses DIFFERENT literals -- 0x8c082c58/c60/c68 -- and
+ * this was a real bug in the first cut here: mode 1 does not slide, so giving
+ * it the sliding variant's start left it parked off-screen at x = -380 for its
+ * whole life. Its own x is -260, i.e. already in place, which also happens to
+ * be where the sliding one settles (measured -247.7). */
+#define PROMPT_ICON_START_X (-260.0f)
+/* Line 231 of the ticker: the caption sits at pos + (0x122, 0xdd). */
+#define PROMPT_CAPTION_DX 0x122
+#define PROMPT_CAPTION_DY 0x0dd
+/* The two adjustments around the icon draw, see use_prompt.h. */
+#define PROMPT_ICON_DX  (-40.0f)
+#define PROMPT_ICON_DY  (-20.0f)
+
+typedef struct {
+    float x, y, w;      /* +0x0c / +0x10 / +0x14 */
+    int   id;           /* +0x18, -1 = free */
+    int   fade;         /* +0x1c */
+    int   life;         /* +0x20 */
+    int   mode;         /* +0x28 */
+    char  caption[64];  /* the DC keeps only the string id at +0x24 */
+} PromptSlot;
+
+static PromptSlot g_slots[USE_PROMPT_MAX_SLOTS];
+static int g_ready = 0, g_installed = 0, g_visible = 0;
+
+static HudSprite g_item, g_bg, g_usebg;
+static int       g_sprites_tried = 0;
+
+int use_prompt_visible_count(void) { return g_visible; }
+
+void use_prompt_reset(void)
+{
+    for (int i = 0; i < USE_PROMPT_MAX_SLOTS; i++) {
+        memset(&g_slots[i], 0, sizeof(g_slots[i]));
+        g_slots[i].id   = -1;
+        g_slots[i].life = -1;
+    }
+    g_ready = 1;
+    g_visible = 0;
+}
+
+/* FUN_8c0817e8 */
+static int alloc_slot(void)
+{
+    for (int i = 0; i < USE_PROMPT_MAX_SLOTS; i++)
+        if (g_slots[i].id == -1) return i;
+    return -1;
+}
+
+/* FUN_8c08182c */
+static int find_slot(int icon_id)
+{
+    for (int i = 0; i < USE_PROMPT_MAX_SLOTS; i++)
+        if (g_slots[i].id == icon_id) return i;
+    return -1;
+}
+
+static void prompt_show_common(int icon_id, const char *caption, int life, int mode)
+{
+    if (!g_ready) use_prompt_reset();
+    int i = alloc_slot();
+    if (i < 0) return;                    /* the DC has no error string here */
+
+    PromptSlot *s = &g_slots[i];
+    s->id   = icon_id;
+    s->life = life;
+    s->fade = PROMPT_FADE_FRAMES;
+    s->x    = (mode == 1) ? PROMPT_ICON_START_X : PROMPT_START_X;
+    s->y    = PROMPT_START_Y;
+    s->w    = PROMPT_START_W;
+    s->mode = mode;
+    if (caption && caption[0]) snprintf(s->caption, sizeof(s->caption), "%s", caption);
+    else                       s->caption[0] = '\0';
+}
+
+void use_prompt_show(int icon_id, const char *caption)
+{
+    prompt_show_common(icon_id, caption, -1, 0);
+}
+
+void use_prompt_show_timed(int icon_id, const char *caption, int life_frames)
+{
+    prompt_show_common(icon_id, caption, life_frames, 0);
+}
+
+void use_prompt_show_icon(int icon_id)
+{
+    /* FUN_8c082b48: life 20, mode 1, no caption. */
+    prompt_show_common(icon_id, NULL, 20, 1);
+}
+
+void use_prompt_hide(int icon_id, int mode)
+{
+    if (!g_ready) return;
+    int i = find_slot(icon_id);
+    if (i < 0) return;
+    PromptSlot *s = &g_slots[i];
+    if (s->fade < 0) return;              /* already leaving */
+    s->fade = mode ? -PROMPT_FADE_FRAMES : -1;
+}
+
+static int alpha_for(const PromptSlot *s)
+{
+    if (s->fade == 0) return 255;
+    int m = s->fade < 0 ? -s->fade : s->fade;
+    int a = m * 255 / PROMPT_FADE_FRAMES;
+    if (a > 255) a = 255;
+    if (a < 0)   a = 0;
+    return (s->fade < 0) ? a : 255 - a;
+}
+
+static void prompt_selftest(void);
+
+static void prompt_overlay(void)
+{
+    prompt_selftest();
+    g_visible = 0;
+    if (!g_ready) return;
+
+    int any = 0;
+    for (int i = 0; i < USE_PROMPT_MAX_SLOTS; i++) if (g_slots[i].id >= 0) any = 1;
+    if (!any) return;
+
+    if (!g_sprites_tried) {
+        g_sprites_tried = 1;
+        int a = hud_sprite_load(&g_item,  "INDICATORITEM");
+        int b = hud_sprite_load(&g_bg,    "INDICATORBG");
+        int c = hud_sprite_load(&g_usebg, "USE_BG");
+        fprintf(stderr, "[use-prompt] widgets: Item=%s(%d) BG=%s(%d, %.1f x %.1f) "
+                        "Use_bg=%s(%d, %.1f x %.1f)\n",
+                a ? "ok" : "MISSING", g_item.count,
+                b ? "ok" : "MISSING", g_bg.count,    g_bg.hw,    g_bg.hh,
+                c ? "ok" : "MISSING", g_usebg.count, g_usebg.hw, g_usebg.hh);
+    }
+
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float rx = (float)vw / DC_SCREEN_W, ry = (float)vh / DC_SCREEN_H;
+
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_FOG);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    for (int i = 0; i < USE_PROMPT_MAX_SLOTS; i++) {
+        PromptSlot *s = &g_slots[i];
+        if (s->id < 0) continue;
+
+        int a = alpha_for(s);
+
+        if (s->fade == 0) {
+            if (s->life > 0) s->life--;
+            else if (s->life == 0) use_prompt_hide(s->id, 1);
+        } else if (s->fade < 0) {
+            if (s->mode == 0) {
+                float t = fabsf((float)s->fade + 1.0f) / (float)PROMPT_FADE_FRAMES;
+                s->x -= PROMPT_SLIDE_STEP * cosf((float)M_PI * 0.5f * t);
+            }
+            s->fade++;
+            if (s->fade == 0) { s->id = -1; continue; }
+        } else {
+            if (s->mode == 0) {
+                float t = (float)s->fade / (float)PROMPT_FADE_FRAMES;
+                s->x += PROMPT_SLIDE_STEP * sinf((float)M_PI * 0.5f * t);
+            }
+            s->fade--;
+        }
+
+        /* Centred DC coordinates -> viewport pixels. */
+        float px = (s->x + DC_SCREEN_W * 0.5f) * rx;
+        float py = (s->y + DC_SCREEN_H * 0.5f) * ry;
+        float scale = s->w * ry;
+        unsigned int mod = ((unsigned int)a << 24) | 0x00FFFFFFu;
+
+        if (s->mode == 0)
+            hud_sprite_draw(&g_bg, px, py, scale, mod);
+
+        const char *icon = NULL;
+        hud_sprite_draw_frame(&g_item,
+                              px + PROMPT_ICON_DX * rx, py + PROMPT_ICON_DY * ry,
+                              scale, mod, s->id, &icon);
+
+        if (s->mode == 0 && s->caption[0]) {
+            /* One frame at a time -- the prompt owns the line, so it is
+             * re-pushed while it is up rather than queued once. */
+            ui_text_push_screen_text("font_estilesmall",
+                                     (int)(s->x + PROMPT_CAPTION_DX),
+                                     (int)(s->y + PROMPT_CAPTION_DY),
+                                     mod, 1, s->caption);
+        }
+        g_visible++;
+    }
+
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+}
+
+/* HH_PROMPT_TEST=<frame>: drive all three show variants and print the slide,
+ * the alpha and which icon each slot resolved to, frame by frame. */
+static void prompt_selftest(void)
+{
+    static int off = 0; static long want = -1;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_PROMPT_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 120;
+    }
+    long f = (long)kmyGetFrameCount();
+    if (f < want) return;
+    if (f > want + 45) { off = 1; return; }
+
+    if (f == want) {
+        fprintf(stderr, "[prompt-test] frame %ld: show(6,\"USE CROWBAR\"), "
+                        "show_timed(1,\"DECOY\",10), show_icon(5)\n", f);
+        use_prompt_show(6, "USE CROWBAR");
+        use_prompt_show_timed(1, "DECOY", 10);
+        use_prompt_show_icon(5);
+    }
+    if (f == want + 30) {
+        fprintf(stderr, "[prompt-test] frame %ld: hide(6, mode 1)\n", f);
+        use_prompt_hide(6, 1);
+    }
+
+    char buf[512]; int n = 0, used = 0;
+    for (int i = 0; i < USE_PROMPT_MAX_SLOTS; i++) {
+        if (g_slots[i].id < 0) continue;
+        used++;
+        n += snprintf(buf + n, sizeof(buf) - (size_t)n,
+                      " [%d]id=%d mode=%d fade=%d life=%d a=%d x=%.1f",
+                      i, g_slots[i].id, g_slots[i].mode, g_slots[i].fade,
+                      g_slots[i].life, alpha_for(&g_slots[i]), g_slots[i].x);
+        if (n >= (int)sizeof(buf) - 60) break;
+    }
+    fprintf(stderr, "[prompt-test] frame %ld: used=%d drawn=%d%s\n", f, used, g_visible, buf);
+}
+
+void use_prompt_init(void)
+{
+    if (!g_ready) use_prompt_reset();
+    if (g_installed) return;
+    kmyAddOverlayHook(prompt_overlay);
+    g_installed = 1;
+}
+
+void use_prompt_shutdown(void)
+{
+    hud_sprite_free(&g_item);
+    hud_sprite_free(&g_bg);
+    hud_sprite_free(&g_usebg);
+    g_sprites_tried = 0;
+    use_prompt_reset();
+}

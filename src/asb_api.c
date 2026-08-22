@@ -29,6 +29,7 @@
 #include "ui_text.h"
 #include "indicator.h"
 #include "use_prompt.h"
+#include "player_control.h"
 #include "font2d.h"
 #include "locale.h"
 #include "positional_audio.h"
@@ -253,19 +254,36 @@ static void asb_modal_panel_down(void)
  * box and a camera restore. The corpus starts one-step sequences, so the wait
  * reduces to "until this element's prompt is gone", which is a real end
  * condition rather than a guessed timeout. */
-static struct asb_script *g_focus_waiter = NULL;
-static int                g_focus_icon   = -1;
+static struct asb_script *g_focus_waiter   = NULL;
+static int                g_focus_icon     = -1;
+static int                g_focus_prev_cam = -1;
+
+/* The sequence's teardown, and it must NOT live inside the block predicate.
+ *
+ * It did, and the control arm of the measurement found the bug: with the
+ * suspension switched off no waiter is ever registered, the predicate is
+ * therefore never asked, and nothing ever gave the player their control back
+ * -- 180 frames and counting in a run that should have ended at 132. The same
+ * hole is reachable in normal play whenever the focus never registers a
+ * waiter. So the teardown runs once per frame, from asb_focus_tick(), and the
+ * predicate only answers questions. */
+void asb_focus_tick(void)
+{
+    if (g_focus_icon < 0) return;
+    if (use_prompt_is_showing(g_focus_icon)) return;
+
+    g_focus_waiter = NULL;
+    g_focus_icon   = -1;
+    if (g_focus_prev_cam >= 0) camera_slot_set_active(g_focus_prev_cam);
+    g_focus_prev_cam = -1;
+    player_control_set(1);
+}
 
 static int asb_script_is_blocked(struct asb_script *s)
 {
-    if (g_focus_waiter) {
-        if (!use_prompt_is_showing(g_focus_icon)) {
-            g_focus_waiter = NULL;
-            g_focus_icon   = -1;
-        } else if (s == g_focus_waiter) {
-            return 1;
-        }
-    }
+    if (g_focus_waiter && g_focus_icon >= 0 && use_prompt_is_showing(g_focus_icon)
+        && s == g_focus_waiter)
+        return 1;
     if (g_modal_waiter_count == 0) return 0;
     if (!ui_text_message_box_active()) {
         g_modal_waiter_count = 0;
@@ -9861,7 +9879,16 @@ static void api_257(asb_script_t *s)   /* [257] FUN_8c025d0c  set_player_visible
      * API[258] below (candidates: "player targetable by AI"/"player
      * visible on radar", not disambiguated). Ground-truthed via
      * FUN_8c025d0c. Correct empty shape already. */
+    /* CORRECTED + IMPLEMENTED 2026-08-22. Both candidates above are wrong in
+     * kind. Every one of the eight write sites for that byte brackets a mode
+     * switch or a blocking beat -- API[524] clears it before moving a door and
+     * opening a message box, FUN_8c030a64 clears it before
+     * `set_game_mode(0x13)`, and mode 15's focus callback clears it at the
+     * start of a sequence and sets it at the end, around the camera move. None
+     * of them goes near AI or the radar. It is the player's agency gate. See
+     * src/player_control.h. */
     (void)s;
+    player_control_set(1);
 }
 
 static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visible_flag (tentative) */
@@ -9869,7 +9896,9 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  clear_player_visib
     /* DC: takes no VM operand — sets _DAT_8c2e1a38+3 = 0, the disable
      * counterpart to API[257] above. Ground-truthed via FUN_8c025d1e.
      * Correct empty shape already. */
+    /* IMPLEMENTED 2026-08-22 -- see API[257] for the correction. */
     (void)s;
+    player_control_set(0);
 }
 
 static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_element (tentative) */
@@ -9919,7 +9948,7 @@ static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_elemen
      * inside a script, so the brief freeze/focus beat does not happen -- the
      * point is published, the camera only moves if the script also drives
      * API[151]. */
-    (void)asb_pop_int(s);                  /* value  */
+    int cam259 = asb_pop_int(s);           /* value = CAMERA SLOT, see below */
     (void)asb_pop_int(s);                  /* count  */
     int idx259 = asb_pop_int(s);           /* item-table index */
     int h259 = agd_item_object_handle(idx259);
@@ -9970,11 +9999,32 @@ static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_elemen
          * suspension, same mechanism and the same deliberate divergence as
          * API[351] -- the DC freezes the whole game, this freezes the caller.
          * See asb_level.h. */
+        /* THE CAMERA HALF, 2026-08-22. `FUN_8c0a6e7c` stores the caller's
+         * value array at 0x8c25ab6c and mode 15's callback feeds it to
+         * `FUN_8c032cbc` (first step) / `FUN_8c032a72` (later steps) -- and
+         * both of those index `0x8c2051d0`, the camera-slot table this port
+         * already implements, printing "%d No such camera!" on a null entry.
+         * So the "value" argument is a CAMERA SLOT, not an opaque number; the
+         * earlier note calling it a step value is retracted.
+         *
+         * The starter also snapshots the live slot (`_DAT_8c25ab90 =
+         * _DAT_8c2055d0`) and the callback restores it with
+         * `FUN_8c032a72(_DAT_8c25ab90)` when the sequence ends. Reproduced. */
+        if (cam259 > 0) {
+            g_focus_prev_cam = camera_slot_get_active();
+            camera_slot_set_active(cam259);
+        } else {
+            g_focus_prev_cam = -1;
+        }
+        /* And the agency gate: 0x8c0a71fa clears the player's control byte on
+         * entry, 0x8c0a723e sets it again on the way out. */
+        player_control_set(0);
+
         static int fnb = -1;
         if (fnb < 0) { const char *e = getenv("HH_FOCUS_NOBLOCK"); fnb = (e && e[0] && e[0] != '0'); }
+        g_focus_icon = idx259;          /* always -- it drives the teardown */
         if (!fnb) {
             g_focus_waiter = s;
-            g_focus_icon   = idx259;
             asb_set_script_block_fn(asb_script_is_blocked);
         }
         static int ftr = -1;
@@ -16589,9 +16639,30 @@ static void api_524(asb_script_t *s)   /* [524] FUN_8c029724  show_title_card */
      * title-card presentation layer exists on this port, so pop the 3
      * values to keep the stack balanced (previous stub popped nothing —
      * same bug class as API[397] etc.). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* LABEL CORRECTED + PARTLY IMPLEMENTED 2026-08-22. "Title card" does not
+     * survive a full read of FUN_8c029724, which is five calls:
+     *
+     *     *(char*)(*0x8c2e1a38 + 3) = 0;      // take the player's control
+     *     FUN_8c037520(int_a);
+     *     FUN_8c073a3a(10);
+     *     FUN_8c0552c0(int_b, 0x14);          // the DOOR state machine --
+     *                                         // the same FUN_8c0552c0 this
+     *                                         // port already implements as
+     *                                         // agd_door_tick()
+     *     FUN_8c0a8600("font_big", ref);      // API[351]'s modal message box
+     *
+     * A door move plus a blocking message with the player disabled is a
+     * scripted beat, not a chapter card. The two halves that are unambiguous
+     * are implemented here: the agency gate and the message box. The door id
+     * is popped but not acted on -- FUN_8c0552c0's second argument 0x14 is a
+     * state constant this port's door code does not take, and guessing it
+     * would move a door for the wrong reason. */
+    const char *key524 = asb_pop_str(s);
+    int door524 = asb_pop_int(s);
+    (void)asb_pop_int(s);
+    (void)door524;
+    player_control_set(0);
+    asb_show_message_box_blocking(s, "font_big", key524);
 }
 
 static void api_525(asb_script_t *s)   /* [525] FUN_8c029798  hide_title_card */
@@ -16601,7 +16672,10 @@ static void api_525(asb_script_t *s)   /* [525] FUN_8c029798  hide_title_card */
      * the API[524] title-card pair above. Ground-truthed via
      * FUN_8c029798. Pop the value (previous stub popped nothing — same
      * bug class as API[397] etc.). */
+    /* IMPLEMENTED 2026-08-22: the closing half is the agency gate coming back
+     * on -- see API[524] for the corrected reading. */
     asb_pop_int(s);
+    player_control_set(1);
 }
 
 static void api_526(asb_script_t *s)   /* [526] FUN_8c0297f8  get_object_field0(ptr) -> value (tentative) */

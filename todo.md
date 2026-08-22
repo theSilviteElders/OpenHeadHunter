@@ -26563,3 +26563,82 @@ Ab Bild ~285 faellt die Rate auf 1/Bild zurueck — genau dort, wo die 90 Bilder
 - Kein Skript laeuft in einem leerlaufenden Kopflos-Lauf weiter als ein Bild. Fuer alles, was
   Skriptfortschritt messen will, ist das eine harte Grenze — der Scheibenzaehler ist die
   Umgehung, nicht der PC.
+
+## (302) Die Kamerahaelfte und der Handlungsschalter — und ein Fehler, den nur der Kontrollarm fand
+
+### `0x8c25ab6c` sind Kameraslots, keine „Schrittwerte"
+
+`FUN_8c032a72(n)` und `FUN_8c032cbc(n, 4 Floats)` indizieren beide **`0x8c2051d0`** — die
+Kameraslot-Tabelle, die dieser Port schon fuehrt — und melden `"%d No such camera!"` bei leerem
+Eintrag. Der Bildrueckruf von Modus 15 fuettert ihnen `0x8c25ab6c[i]`. Also ist das dritte
+Argument von `API[259]` ein **Kameraslot**; meine Bezeichnung „Schrittwert" aus (297)/(298) ist
+zurueckgezogen.
+
+Der Starter sichert den lebenden Slot (`_DAT_8c25ab90 = _DAT_8c2055d0`) und der Rueckruf stellt
+ihn am Ende mit `FUN_8c032a72(_DAT_8c25ab90)` wieder her. Beides umgesetzt.
+
+**Gemessen und ehrlich gesagt: es passiert nichts.** Der Kameraslot bleibt 0. `camera.h` sagt
+warum — `camera_slot_set_active()` lehnt Slots ab, die nie eingerichtet wurden, und eingerichtet
+werden sie aus dem `CAMS`-Block der AGD, den dieser Port nicht laedt. Der Aufruf ist richtig, die
+Datenquelle fehlt.
+
+### `*(char*)(*0x8c2e1a38 + 3)` ist der Handlungsschalter
+
+Acht Schreibstellen, alle gleich geformt — geloescht beim Eintritt in einen nicht-interaktiven
+Abschnitt, gesetzt beim Verlassen:
+
+| Stelle | Wert | Kontext |
+|---|---|---|
+| `API[257]` / `API[258]` | 1 / 0 | das Paar selbst |
+| `API[524]` `FUN_8c029724` | 0 | dann Tuerbewegung + Modalbox |
+| `API[525]` `FUN_8c029798` | 1 | |
+| `FUN_8c030a64` | 0 | dann `set_game_mode(0x13)` |
+| `FUN_8c04ad62` | 1 | |
+| Modus-15-Rueckruf | 0 / 1 | um Kamerafahrt und Meldung herum |
+
+**Korrektur:** `asb_api.c` fuehrte `API[257]`/`[258]` als `set/clear_player_visible_flag
+(tentative)` mit den Kandidaten „von der KI anvisierbar" und „auf dem Radar sichtbar". Beide sind
+der Art nach falsch — keine einzige Schreibstelle geht in die Naehe von KI oder Radar, jede
+klammert einen Moduswechsel oder einen blockierenden Abschnitt.
+
+**Auch `API[524]` ist falsch benannt.** „show_title_card" ueberlebt das vollstaendige Lesen von
+`FUN_8c029724` nicht: es ist Steuerung entziehen, `FUN_8c037520`, `FUN_8c073a3a(10)`,
+**`FUN_8c0552c0(id, 0x14)` — die Tuer-Zustandsmaschine, die dieser Port als `agd_door_tick()`
+bereits umsetzt** — und `FUN_8c0a8600("font_big", ref)`, also `API[351]`s Modalbox. Eine
+Tuerbewegung mit blockierender Meldung bei entzogener Steuerung. Die zwei eindeutigen Haelften
+sind umgesetzt; die Tuer-Id wird gepoppt und **nicht** benutzt, weil `0x14` eine Zustandskonstante
+ist, die die Tuerroutine dieses Ports nicht kennt — eine Tuer aus dem falschen Grund zu bewegen
+waere schlimmer als sie stehen zu lassen.
+
+Umgesetzt als `src/player_control.c` plus `kmySetPlayerInputSuppressed()` in `kamui2.c`, das genau
+die Bewegungseingaben nullt (WASD, Pfeile, linker Stick) — nicht alle Eingaben, denn die
+blockierenden Modi der DC fragen weiter ab, sie nehmen nur die Figur weg.
+
+### Der Fehler, den der Kontrollarm fand
+
+Die Rueckabwicklung stand zuerst **im Aussetzungs-Praedikat**. Der Kontrollarm
+(`HH_FOCUS_NOBLOCK=1`) registriert keinen Wartenden, das Praedikat wird also nie gefragt — und die
+Steuerung kam **nie** zurueck: 150, 180 Bilder und weiter, in einem Lauf, der bei 131 haette enden
+muessen. Dieselbe Luecke ist im normalen Spiel erreichbar. Also laeuft die Rueckabwicklung jetzt
+einmal pro Bild aus `asb_focus_tick()`, und das Praedikat beantwortet nur noch Fragen.
+
+Danach, beide Arme:
+
+```
+Bild 270: Steuerung=AUS (kamui2 unterdrueckt=1, 120 Bilder entzogen)
+Bild 300: Steuerung=an  (kamui2 unterdrueckt=0, 131 Bilder entzogen)
+```
+
+131 Bilder — 20 Einblenden + 90 Lebensdauer + 21 Ausblenden. Die Arme unterscheiden sich weiter
+richtig bei den geblockten Scheiben (2/Bild gegen 1/Bild), also ist die **Aussetzung** optional,
+die **Rueckabwicklung** nicht. Und `kamui2 unterdrueckt=1` belegt, dass die Naht wirklich bis in
+`input_poll()` reicht und nicht bloss eine Flagge in einem Modul ist.
+
+### Offen
+
+- Der Kameraslot bleibt wirkungslos, bis der `CAMS`-Block der AGD geladen wird. Das ist jetzt
+  keine Wunschliste mehr, sondern ein gemessener Blocker.
+- Das mehrschrittige Schrittwerk (`0x8c25ab94` gegen ein Ziel je Schritt) und `API[260]`.
+- Was der DC-Byte ausser der Steuerung noch abschaltet, ist offen: es gibt keinen Leser ueber
+  jenes Global (das Objekt liest seinen eigenen Kopf).
+- `FUN_8c037520` und `FUN_8c073a3a(10)` aus `API[524]`.

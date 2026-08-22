@@ -101,6 +101,17 @@ typedef struct {
 } InputState;
 extern InputState g_input;
 
+/* Suppresses the PLAYER-MOVEMENT inputs only -- WASD, the arrow keys and the
+ * left stick -- while a scripted beat owns the character. Everything else
+ * (mouse, buttons, debug keys) keeps working, which matches the DC: its
+ * blocking modes still poll input, they just take the character away.
+ *
+ * The DC's own switch is a byte on the player object, `*(char*)(*0x8c2e1a38+3)`,
+ * cleared on entry to every non-interactive mode and set again on exit --
+ * see src/player_control.c for the eight setter sites that establish that. */
+void kmySetPlayerInputSuppressed(int on);
+int  kmyPlayerInputSuppressed(void);
+
 // --- Texture manager ---
 int  kmGenerateStripHead17(void);
 void kmSetCullingRegister(uint32_t a, uint32_t b);

@@ -152,6 +152,12 @@ void asb_set_script_block_fn(int (*fn)(struct asb_script *));
  * direct measure of the suspension. See asb_vm.c. */
 unsigned long asb_block_skip_count(void);
 
+/* One frame of API[259]'s focus-sequence teardown: when the focused element's
+ * prompt is gone, put the camera slot and the player's control back. Runs
+ * unconditionally, NOT from inside the block predicate -- see the note at
+ * asb_focus_tick() in asb_api.c for the bug that taught that. */
+void asb_focus_tick(void);
+
 /* API[351]/[352]'s whole behaviour in one call: show the localized modal box
  * with `font`, and suspend `s` until it is dismissed.  Exported so the VM's
  * own measurement can drive the same path the scripts do, rather than a

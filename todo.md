@@ -27314,3 +27314,140 @@ nicht verloren.
 
 Alles Sichtbare: Emitterzustand, Partikelpool, Simulation, Rendering. `API[408]`/`[409]` bleiben
 Stubs, bis es etwas zu starten gibt — ihre Namensaufloesung ist jetzt aber vorbereitet.
+
+## (311) Das Zaehler-Widget `API[61]`..`[70]` — und warum der Zeichensatz keine Schrift anmeldet
+
+Die zehn `API[61]`..`[70]` waren als „kein HUD-Counter-System auf diesem Port" abgehakt und
+poppten nur den Stapel leer. Sie sind jetzt implementiert (`src/counter_widget.c`,
+`src/counter_widget.h`), und die Messung hat dabei einen Fehler in der ersten Fassung
+aufgedeckt, der ohne die Renderhaelfte unsichtbar geblieben waere.
+
+**Der Satztisch.** Die DC haelt acht Saetze zu je `0xc38` Byte ab `0x8c209820`. Die ersten
+`0xc00` Byte sind 96 Datensaetze zu 32 Byte, der Schwanz sind Steuerfelder:
+
+| Offset | Bedeutung |
+|--------|-----------|
+| `+0xc04` | Glyphenvorschub (x-Schritt je Zeichen) |
+| `+0xc08` | Zeilenhoehe |
+| `+0xc0c`/`+0xc10` | Schreibmarke x/y (`FUN_8c047c56`) |
+| `+0xc14` | linker Rand, in GLYPHEN nicht Bildpunkten (`API[64]`) |
+| `+0xc18` | Stellenwert ganzzahlig = 10^(a-1) (`API[65]`) |
+| `+0xc1c` | Stellenwert Bruch = 10^b |
+| `+0xc20` | Fuellzeichen fuer unterdrueckte fuehrende Nullen |
+| `+0xc30` | Objekttyp, an den der Satz gebunden ist |
+
+**Vier der acht Zahlen von `API[61]` sind jetzt belegt.** Nicht aus Ghidra — aus dem Prolog von
+`FUN_8c047d88` gegen die SH-4-Aufrufkonvention gelesen (`r4`..`r7` liegen auf 40/36/32/28 des
+eigenen Rahmens, Stapelargumente ab 48):
+
+- `args[0]` — der Satzindex; die Basis ist `args[0]*0xc38 + 0x8c209820`
+- `args[1]` — die **Spaltenzahl des Atlas**: `Zeile = Pos / args[1]`, `Spalte = Pos % args[1]`
+- `args[3]` — Zaehler der waagerechten Zellenskala (geteilt durch die u16 bei `+6` der Schrift)
+- `args[4]` — dasselbe senkrecht (u16 bei `+8`)
+- `args[7]` — der **Objekttyp**, abgelegt bei `+0xc30`
+
+`args[2]`, `args[5]` und `args[6]` sind weiter unbelegt.
+
+**Die Schrift steht nicht in den Argumenten.** `args[7]` geht durch die Typdeskriptortabelle
+`(*0x8c24dab8)[typ] -> +8 -> +104 -> u16 bei +12` und ist erst dort der Index in die
+Glyphenmetriktabelle `*0x8c238930`. Beide Tabellen werden zur Ladezeit gebaut, stehen also nicht
+im Abbild — statisch nicht aufloesbar. Der Port waehlt ersatzweise nach der Gestalt des
+Zeichensatzes, und das ist ausdruecklich ein Platzhalter, keine Lesung.
+
+**Der Zeichensatz ist eine Zellenordnung — aber eine satzlokale.** `FUN_8c047b1c` fuellt einen
+96-Byte-Puffer bei `0x8c20bd20`:
+
+```
+map[c - 0x20] = Position des Zeichens in der Zeichensatzzeichenkette
+```
+
+96 Eintraege decken genau ASCII `0x20`..`0x7f`. Dazu kommt eine **Fallfaltung**: eine Marke
+rastet beim ERSTEN Buchstaben mit Fall ein (klein zuerst -> 0, gross zuerst -> 1). Bei Marke 1
+schreibt jedes `'A'`..`'Z'` zusaetzlich `map[c]` — und weil der Hauptschluessel `c-0x20` ist,
+schaut das kleine `'a'` genau auf `map[65]`. Ein Zeichensatz, der nur Grossbuchstaben nennt,
+kann so trotzdem Kleinbuchstaben zeichnen. Bei Marke 0 spiegelbildlich ueber `map[c - 0x40]`.
+`FUN_8c047d88` macht aus jeder Position eine Zelle und legt das UV-Paar in den Satz selbst, bei
+`Satz + i*32` — daher die 96 Datensaetze.
+
+**Der Fehler, den die Messung gefunden hat.** Die erste Fassung hat diesen Zeichensatz mit
+`font2d_register_charset(w->font, charset)` global unter dem geratenen Namen `"Counter30"`
+angemeldet. Das Protokoll zeigte:
+
+```
+[font2d] 'COUNTER30.PVR': 128x128 atlas, cell 42x32, 3 cols, 11 glyphs
+[font2d] charset registered for 'Counter30' (53 cells)
+```
+
+53 angemeldete Zellen gegen einen Atlas mit 11 Glyphen. Und weil eine Laufzeitanmeldung die
+Tabelle von `font2d` schlaegt (`charset_for()`), hat sie die richtige, aus dem Atlas abgeleitete
+Karte `"1234567890: "` fuer **jeden anderen Nutzer dieser Schrift** ueberschrieben. `0x8c20bd20`
+wird bei jedem Init neu gebaut und sofort in den Satz kopiert — die Zuordnung ist Satzzustand,
+keine Eigenschaft der Schrift. Die Anmeldung ist ersatzlos entfallen; die Karte liegt jetzt im
+Satz (`counter_widget_cell_of`).
+
+**Gemessen** (`HH_CW_TEST=60`, Steuerarm `HH_CW_DIGITS`):
+
+```
+[cw-test] Zeichensatz-Schriftwahl: Platz 0 -> 'FONT_ESTILESMALL', Platz 1 -> 'COUNTER30'
+[cw-test] Zellenkarte Platz 1 (Ziffern): '0'->0 '9'->9 ':'->10 'A'->-1
+[cw-test] Zellenkarte Platz 0 (Alphabet): 'A'->1 'Z'->26 '0'->30 | Faltung 'a'->1 'z'->26 | '~'->-1
+[font2d] 'FONT_ESTILESMALL.PVR': 128x128 atlas, cell 14x16, 9 cols, 70 glyphs
+[font2d] 'COUNTER30.PVR': 128x128 atlas, cell 42x32, 3 cols, 11 glyphs
+```
+
+Der Zeichensatz `"0123456789:"`, den 27 der 28 Korpusstellen uebergeben, belegt die Zellen 0..10
+— und `COUNTER30.PVR` hat genau 11 Glyphen. Diese Zahl kommt zweimal aus voellig getrennten
+Quellen: einmal aus einem Skriptstring im ROM, einmal aus der Tintenanalyse des dekodierten
+Atlas. Die Fallfaltung ist mit `'a'->1` gegen `'A'->1` belegt, die Gegenprobe `'~'->-1` zeigt,
+dass die Karte nicht einfach alles durchlaesst.
+
+Der Steuerarm `HH_CW_DIGITS=4` gegen `=6` verbreitert die Felder (`"  30"` -> `"    30"`,
+`"-   7"` -> `"-     7"`) und laesst alles andere unveraendert, die Zellenkarte eingeschlossen —
+sie haengt nicht an der Stellenzahl.
+
+**Offen:** `args[2]`/`args[5]`/`args[6]`; Vorschub und Zeilenhoehe kommen hier aus dem geladenen
+Atlas statt aus `*0x8c238930`; und die Schriftwahl bleibt ein Platzhalter, bis jemand die
+Typdeskriptortabelle zur Laufzeit liest.
+
+## (312) Das Schrittfolgen-Raetsel `API[449]`..`[456]`
+
+Acht weitere Leerlaeufer, jetzt implementiert (`src/seq_puzzle.c`). Der Zustand haengt an
+`*DAT_8c148840`:
+
+| Offset | Bedeutung |
+|--------|-----------|
+| `+0` | Zustand — 0 untaetig, 3 laeuft, 4 geloest |
+| `+1` | scharf |
+| `+2` | Anzahl Schritte |
+| `+3` | s8 Position |
+| `+4` | Punktstand |
+| `+8` | Tipp |
+| `+0xc` | u8[] |
+| `+0x10`/`+0x14` | u16[] je Schritt |
+| `+0x18` | u16[] erwarteter Wert |
+| `+0x1c` | int[] Dauer |
+
+`DAT_8c147b38` ist `1.0f` und bleibt als Faktor stehen. Die Dauer ist
+`Sekunden * (Bildrate >> 1)`, also 30-Hz-Takte.
+
+Alle drei Ausgaenge feuern **Ereignis Typ 6**, unterschieden am Unterschluessel: 2 vollstaendig,
+4 zu niedrig, 5 zu hoch. Bei genauem Treffer wird der Spieler versteckt, `game_mode_set(0x13)`
+gesetzt und der Zustand auf 4 gezogen.
+
+**Gemessen**, Steuerarm `HH_SEQ_GUESS`:
+
+```
+[seq-test] nach start: Schrittnummer=1 erwartet=41 Summe=15
+[seq-test] nach advance: Schrittnummer=2 erwartet=42 Summe=45
+[seq-test] Tipp 1 (Position 1): Zustand 3 -> 4  (geloest)      # HH_SEQ_GUESS=2
+[seq-test] Tipp 0 (Position 1): Zustand 3 -> 3  (Ereignis 6)   # HH_SEQ_GUESS=1
+[seq-test] ueber das Ende hinaus: scharf=0 Zustand=0 erwartet=-1
+```
+
+Derselbe Aufruf liefert fuer Tipp unterhalb, auf und oberhalb der Position drei verschiedene
+Ausgaenge — das ist der Punkt, den ein „sieht richtig aus"-Blick nicht von einem festverdrahteten
+Erfolg unterscheiden koennte.
+
+**Offen:** Wer `seq_puzzle_start()` ruft. Der Port hat keine Eingabe fuer das Raetsel; die
+Zustandsmaschine ist vollstaendig, die Bedienung fehlt — dieselbe Luecke wie beim Auswahlrad
+aus (310).

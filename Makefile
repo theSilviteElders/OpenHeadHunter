@@ -58,6 +58,8 @@ SRC_OBJS = \
     src/inventory.o \
     src/document_db.o \
     src/licence.o \
+    src/counter_widget.o \
+    src/seq_puzzle.o \
     src/indicator.o \
     src/use_prompt.o \
     src/player_control.o \

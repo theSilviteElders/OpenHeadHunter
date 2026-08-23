@@ -1,6 +1,7 @@
 /* ui_text.c — on-screen subtitles and message boxes. See ui_text.h. */
 
 #include "ui_text.h"
+#include "counter_widget.h"
 #include "font2d.h"
 #include "paths.h"
 #include "asset_index.h"
@@ -471,6 +472,31 @@ static void ui_text_overlay(void)
     }
 
     draw_screen_text(vw, vh);
+
+    /* The counter-widget text system draws last, over everything else --
+     * matching the DC, where API[67]-[69] submit their glyphs through the
+     * same late TA pass the HUD uses. */
+    counter_widget_render();
+}
+
+void ui_text_draw_now(const char *font, int x, int y,
+                      unsigned int argb, const char *text)
+{
+    if (!text || !*text) return;
+    const Font2DFont *f = screen_font(font ? font : "");
+    if (!f) return;
+
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float sx = (float)vw / 640.0f;
+    float sy = (float)vh / 480.0f;
+
+    font2d_draw(f, (float)x * sx, (float)y * sy, sy,
+                (unsigned char)((argb >> 16) & 0xff),
+                (unsigned char)((argb >>  8) & 0xff),
+                (unsigned char)( argb        & 0xff),
+                (unsigned char)((argb >> 24) & 0xff),
+                text);
 }
 
 /* ------------------------------------------------------------------ */

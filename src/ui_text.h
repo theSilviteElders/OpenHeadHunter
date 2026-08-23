@@ -125,4 +125,13 @@ void ui_text_push_screen_text(const char *font, int x, int y,
 /* Retire every live record (e.g. on level change). */
 void ui_text_clear_screen_text(void);
 
+/* Draw one string immediately, in the same 640x480 DC coordinate space and
+ * with the same named-atlas lookup as ui_text_push_screen_text -- but without
+ * taking a screen-text slot. Only valid from inside the overlay hook (that
+ * is the one place a GL draw is legal); anywhere else it silently draws into
+ * whatever pass happens to be current. Added for the counter widget, which
+ * can put out far more runs per frame than the DC's 64 slots hold. */
+void ui_text_draw_now(const char *font, int x, int y,
+                      unsigned int argb, const char *text);
+
 #endif /* UI_TEXT_H */

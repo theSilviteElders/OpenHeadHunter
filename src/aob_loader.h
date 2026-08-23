@@ -41,6 +41,35 @@ typedef struct {
     float near_end;
 } AobLight;
 
+/* A PSYS particle emitter.
+ *
+ * `PPAR` is 47 consecutive u32 reads (188 bytes) whose ON-DISK ORDER IS NOT
+ * THE STRUCT ORDER -- three pairs are transposed, and five values are stored
+ * as booleans rather than raw. docs/formats.md carries the full
+ * file-index -> struct-offset sequence.
+ *
+ * The parameters are kept INDEXED BY THEIR DC STRUCT OFFSET rather than as
+ * named fields, because what the fields mean was never established. Storing
+ * them under invented names would look like knowledge; `params[0x7c/4]` says
+ * exactly as much as is actually known, and stays correct when someone works
+ * out what 0x7c is. `params_set[]` distinguishes "zero" from "never written".
+ */
+#define AOB_PPAR_WORDS   (0x138 / 4)   /* DC runtime record is 0x138 bytes */
+
+typedef struct {
+    char     name[32];                 /* NAME -- what API[408]/[409] match on */
+    char     sprite[32];               /* POBJ -- the particle's own object/texture */
+    int      have_matrix;              /* a 3DTM was present */
+    float    matrix[12];               /* 3x4, same convention as everywhere else */
+    int      node;                     /* NODE */
+    uint32_t params[AOB_PPAR_WORDS];   /* PPAR, indexed by DC struct offset / 4 */
+    uint8_t  params_set[AOB_PPAR_WORDS];
+} AobEmitter;
+
+/* Measured over the corpus: 1993 blocks in 606 files, at most 26 in one file,
+ * longest POBJ name 24 bytes. */
+#define AOB_MAX_EMITTERS 32
+
 /* Model-carried LGTS lights. Measured over the corpus, not guessed: 108 files
  * carry 115 blocks in total, and the largest count in one file is 8 -- so 16
  * is headroom. (A first draft of this line said "the largest is 1" from
@@ -475,6 +504,12 @@ typedef struct {
      * format is identical, only the container differs. */
     int      light_count;
     AobLight lights[AOB_MAX_LIGHTS];
+
+    /* PSYS -- particle emitters carried by the model. 1993 blocks across 606
+     * files; API[408]/API[409] start and stop them BY NAME, and all 57 names
+     * the corpus passes to those two APIs are emitters of this kind. */
+    int        emitter_count;
+    AobEmitter emitters[AOB_MAX_EMITTERS];
 } AOBModel;
 
 void aob_bone_table_sync(const AOBModel *model);
@@ -485,6 +520,9 @@ int  aob_load(const char *path, AOBModel *model);
  * live in HEADHUNTER.AHF while a level archive is loaded -- see
  * src/hud_sprite.c. */
 int  aob_load_disk(const char *disk_path, AOBModel *model);
+
+/* Diagnostic: prints the model's PSYS emitters when HH_PSYS_DEBUG is set. */
+void aob_report_emitters(const AOBModel *model, const char *path);
 
 /* The texture a surface shows this frame: its TEXA animation's current frame
  * when it has one, otherwise the plain per-surface texture. */

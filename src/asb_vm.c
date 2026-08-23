@@ -9,6 +9,8 @@
 #include "inventory.h"
 #include "document_db.h"
 #include "licence.h"
+#include "counter_widget.h"
+#include "seq_puzzle.h"
 #include "ui_text.h"
 #include "map_hud.h"
 #include "hud_radar.h"
@@ -1448,12 +1450,152 @@ static void asb_licence_selftest(void)
     licence_reset();
 }
 
+/* HH_CW_TEST=<frame>: the counter-widget text system and the step-sequence
+ * puzzle, printed as values.
+ *
+ * The counter half's point is the FORMATTER, not the plumbing: a fixed-width
+ * right-aligned integer with pad characters is something a "looks right"
+ * check cannot distinguish from a plain printf. The control arm is
+ * HH_CW_DIGITS=<n>, the digit count API[65] sets -- changing it must change
+ * the field width and nothing else.
+ *
+ * The puzzle half's control arm is HH_SEQ_GUESS=<n>: the same validate call
+ * must produce three different outcomes for a guess below, at, and above the
+ * current step. */
+static void asb_counter_selftest(void)
+{
+    static int off = 0;
+    static long want = -1;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_CW_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 60;
+    }
+    if ((long)kmyGetFrameCount() < want) return;
+    off = 1;
+
+    const char *dg = getenv("HH_CW_DIGITS");
+    int digits = dg && dg[0] ? (int)strtol(dg, NULL, 0) : 4;
+
+    counter_widget_reset_all();
+    static const int args[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
+    counter_widget_init(0, " ABCDEFGHIJKLMNOPQRSTUVWXYZ.-!0123456789=+)=[]'&?:/%#", args);
+    counter_widget_set_digit_scale(0, digits, 2);
+    counter_widget_set_column(0, 2);
+    counter_widget_set_cursor(0, 24, 40);
+
+    /* CONSOLE.ASB's own sequence: string, int, newline -- fifty times over.
+     * Three rows is enough to show the cursor really returns to the margin. */
+    static const struct { const char *label; int value; } rows[] = {
+        { "FPS", 30 }, { "DRAWN TRI", 1234 }, { "NEG", -7 },
+    };
+    for (unsigned i = 0; i < sizeof(rows)/sizeof(rows[0]); i++) {
+        counter_widget_draw_string(0, rows[i].label);
+        counter_widget_draw_int(0, rows[i].value);
+        counter_widget_newline(0);
+    }
+    counter_widget_draw_float(0, 12.75f);
+    counter_widget_dump("nach drei Zeilen plus einem Gleitkommawert");
+
+    /* The charset really gates: a character the widget was not given must
+     * not appear. Lowercase is absent from the set above. */
+    counter_widget_clear(0);
+    counter_widget_set_cursor(0, 0, 0);
+    counter_widget_draw_string(0, "ABC abc 123");
+    {
+        int x = 0, y = 0;
+        const char *r = counter_widget_run(0, 0, &x, &y);
+        fprintf(stderr, "[cw-test] 'ABC abc 123' durch den Zeichensatz -> \"%s\"\n",
+                r ? r : "(nichts)");
+    }
+
+    /* API[70] drops the runs but must NOT move the cursor. */
+    int cx = counter_widget_cursor_x(0), cy = counter_widget_cursor_y(0);
+    counter_widget_clear(0);
+    fprintf(stderr, "[cw-test] nach clear: %d Laeufe, Zeiger (%d,%d) -> (%d,%d)\n",
+            counter_widget_run_count(0), cx, cy,
+            counter_widget_cursor_x(0), counter_widget_cursor_y(0));
+
+    /* --- the step-sequence puzzle --- */
+    seq_puzzle_reset_all();
+    /* Four steps, 1-based as the scripts index them. */
+    for (int i = 1; i <= 4; i++) {
+        seq_puzzle_set_step_values(i, i * 10, i * 100);
+        seq_puzzle_set_step_timing(i, 40 + i, (float)i * 0.5f, i);
+    }
+    seq_puzzle_dump("konfiguriert");
+    seq_puzzle_start();
+    fprintf(stderr, "[seq-test] nach start: Schrittnummer=%d erwartet=%d Summe=%d\n",
+            seq_puzzle_step_number(), seq_puzzle_expected_value(), seq_puzzle_score());
+
+    seq_puzzle_advance();
+    fprintf(stderr, "[seq-test] nach advance: Schrittnummer=%d erwartet=%d Summe=%d\n",
+            seq_puzzle_step_number(), seq_puzzle_expected_value(), seq_puzzle_score());
+
+    /* Guess relative to the current position (1). The API takes a 1-based
+     * index and subtracts one, so pass what a script would pass. */
+    const char *gv = getenv("HH_SEQ_GUESS");
+    int guess1 = gv && gv[0] ? (int)strtol(gv, NULL, 0) : 2;
+    seq_puzzle_submit_guess(guess1 - 1);
+    int before = seq_puzzle_state();
+    seq_puzzle_validate();
+    fprintf(stderr, "[seq-test] Tipp %d (Position %d): Zustand %d -> %d%s\n",
+            guess1 - 1, seq_puzzle_position(), before, seq_puzzle_state(),
+            seq_puzzle_state() == 4 ? "  (geloest)" : "  (Ereignis 6 gefeuert)");
+
+    /* Run off the end: the last advance must disarm and report -1. */
+    for (int i = 0; i < 6; i++) seq_puzzle_advance();
+    fprintf(stderr, "[seq-test] ueber das Ende hinaus: scharf=%d Zustand=%d erwartet=%d\n",
+            seq_puzzle_armed(), seq_puzzle_state(), seq_puzzle_expected_value());
+    seq_puzzle_reset_all();
+
+    /* Leave visible lines standing rather than clearing up: the whole point
+     * of the render half is that the glyphs reach the screen through the real
+     * atlas, and a widget emptied in the same frame never asks for one. The
+     * font2d load line in the log is the evidence that they did.
+     *
+     * TWO slots, because the font is picked from the shape of the charset
+     * (see counter_widget.c): slot 0 has the alphabetic outlier's set, slot 1
+     * the digits-plus-colon set that 27 of the 28 corpus sites pass. They must
+     * resolve to two DIFFERENT atlases -- one 11-glyph COUNTER30 and one
+     * alphabetic -- and neither may register a charset with font2d, which is
+     * what clobbered COUNTER30's own map before. */
+    counter_widget_clear(0);
+    counter_widget_set_cursor(0, 24, 40);
+    counter_widget_draw_string(0, "SCORE");
+    counter_widget_draw_int(0, 1234);
+
+    static const int args1[8] = { 1, 4, 0, 32, 32, 0, 0, 0 };
+    counter_widget_init(1, "0123456789:", args1);
+    counter_widget_set_digit_scale(1, digits, 2);
+    counter_widget_set_cursor(1, 24, 120);
+    counter_widget_draw_int(1, 42);
+    fprintf(stderr, "[cw-test] Zeichensatz-Schriftwahl: Platz 0 -> '%s', Platz 1 -> '%s'\n",
+            counter_widget_font(0), counter_widget_font(1));
+    /* The cell map, with the case fold as its own control: slot 0's charset
+     * names only UPPERCASE letters, so 'a' must resolve to 'A''s cell rather
+     * than to -1, while a character in neither set stays -1. */
+    fprintf(stderr, "[cw-test] Zellenkarte Platz 1 (Ziffern): '0'->%d '9'->%d "
+                    "':'->%d 'A'->%d\n",
+            counter_widget_cell_of(1, '0'), counter_widget_cell_of(1, '9'),
+            counter_widget_cell_of(1, ':'), counter_widget_cell_of(1, 'A'));
+    fprintf(stderr, "[cw-test] Zellenkarte Platz 0 (Alphabet): 'A'->%d 'Z'->%d "
+                    "'0'->%d | Faltung 'a'->%d 'z'->%d | '~'->%d\n",
+            counter_widget_cell_of(0, 'A'), counter_widget_cell_of(0, 'Z'),
+            counter_widget_cell_of(0, '0'),
+            counter_widget_cell_of(0, 'a'), counter_widget_cell_of(0, 'z'),
+            counter_widget_cell_of(0, '~'));
+}
+
 void asb_manager_execute_all(asb_manager_t *m)
 {
     asb_msgbox_selftest(m);
     asb_focus_selftest(m);
     asb_inventory_selftest();
     asb_document_selftest();
+    asb_counter_selftest();
     asb_licence_selftest();
     /* One frame of the player's agency gate -- counts the frames control is
      * taken away, which is what a measurement can see. See player_control.h. */

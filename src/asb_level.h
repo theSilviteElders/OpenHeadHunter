@@ -109,6 +109,16 @@ void               asb_item_interaction_reset(void);
 void asb_broadcast_event_to_object(int handle, uint32_t event,
                                    uint32_t arg0, uint32_t arg1);
 
+/* Fire an event at every script the current level manager holds. The DC
+ * dispatches to DAT_8c151de8, the ONE current script; this port has no such
+ * "current script" notion outside the VM's own execution, so the level-wide
+ * form is the closest reachable equivalent -- noted because it is a real
+ * difference, not a translation. */
+void asb_dispatch_level_event(uint32_t event, uint32_t arg0, uint32_t arg1);
+
+/* obj+3, the visibility byte API[21]/[22] write, on the player object. */
+void asb_set_player_visible(int visible);
+
 /* Condition-flag banks, as used by API[322]/[323]/[340]..[343].  Storage is
  * g_asb_cond_flags in asb_api.c; these two are the only way out of that file.
  * `bank` is the DC's raw bank selector (0, 0x10, 0x20, 0x50, ...), `bit` the

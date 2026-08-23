@@ -27,6 +27,8 @@
 #include "agd_loader.h"
 #include "inventory.h"
 #include "document_db.h"
+#include "counter_widget.h"
+#include "seq_puzzle.h"
 #include "cani_loader.h"
 #include "ui_text.h"
 #include "indicator.h"
@@ -1973,12 +1975,33 @@ void asb_flags_reset_all(void)
 void asb_flags_reset(void)
 {
     g_asb_zone_transition = 0;
+    /* Counter widgets do NOT survive a level change: the DC's own table is
+     * re-initialised by each level's one API[61] call (28 corpus sites, one
+     * per script), so carrying a previous level's runs over would draw a
+     * dead overlay. Reset here rather than in game_main.c, which carries
+     * unrelated uncommitted work. */
+    counter_widget_reset_all();
+    seq_puzzle_reset_all();
 }
 
 /* Reference to the active level script manager — set by game_main.c so that
  * api_162 (inter-script event dispatch) can reach all running scripts. */
 static asb_manager_t *g_asb_manager = NULL;
 void asb_set_manager(asb_manager_t *m) { g_asb_manager = m; }
+
+void asb_dispatch_level_event(uint32_t event, uint32_t arg0, uint32_t arg1)
+{
+    if (g_asb_manager) asb_manager_dispatch_all(g_asb_manager, event, arg0, arg1);
+}
+
+void asb_set_player_visible(int visible)
+{
+    int ps = asb_get_player_slot();
+    GameObject *o = ps >= 0 ? asb_resolve_obj(ps) : NULL;
+    if (!o) return;
+    if (visible) o->flags |=  OBJ_FLAG_VISIBLE;
+    else         o->flags &= ~OBJ_FLAG_VISIBLE;
+}
 asb_manager_t *asb_get_manager(void) { return g_asb_manager; }
 
 /* Reverse lookup: find which slot in g_asb_manager->scripts[] a running
@@ -3706,8 +3729,15 @@ static void api_061(asb_script_t *s)   /* [ 61] FUN_8c0220a8  init_counter_widge
      * implemented (no HUD counter-widget system on this port); pop the
      * 9 values to keep the stack balanced (previous stub popped
      * nothing — same bug class as API[397] etc.). */
-    asb_pop_ref(s);
-    for (int i = 0; i < 8; i++) asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (311): src/counter_widget.c. The eight
+     * integers are kept verbatim in the slot -- the DC spends them on glyph
+     * metrics resolved out of the font's own table, in FPU code Ghidra
+     * renders unusably, so placing them individually is still open. The
+     * slot index is the LAST pop (first pushed). */
+    const char *cs61 = asb_pop_str(s);
+    int a61[8];
+    for (int i = 0; i < 8; i++) a61[7 - i] = asb_pop_int(s);
+    counter_widget_init(a61[0], cs61, a61);
     /* **Confirmed 2026-07-31 (todo.md entry 23)**, "(tentative)"
      * dropped: the popped ref is a **glyph charset**. Across the corpus
      * 27 of 28 sites pass '0123456789:' -- digits plus a colon, i.e. a
@@ -3720,10 +3750,15 @@ static void api_061(asb_script_t *s)   /* [ 61] FUN_8c0220a8  init_counter_widge
 
 static void api_062(asb_script_t *s)   /* [ 62] FUN_8c022140  hud_set_value */
 {
-    /* pop u16, u16, int (3 stack args) */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* RELABELED + IMPLEMENTED 2026-08-22, todo.md (311). The old name
+     * "hud_set_value" had no evidence behind it. FUN_8c022140 pops three
+     * values and calls FUN_8c047c56(widget, A, B) -- and FUN_8c047c56 is
+     * the two-field CURSOR setter (+0xc0c/+0xc10) that API[66]'s newline
+     * calls too. So this is set_cursor(slot, x, y), not a value setter. */
+    int y62 = asb_pop_int(s);
+    int x62 = asb_pop_int(s);
+    int sl62 = asb_pop_int(s);
+    counter_widget_set_cursor(sl62, x62, y62);
 }
 
 static void api_063(asb_script_t *s)   /* [ 63] FUN_8c022194  set_counter_widget_field_b(slot, a, b) (tentative) */
@@ -3732,7 +3767,13 @@ static void api_063(asb_script_t *s)   /* [ 63] FUN_8c022194  set_counter_widget
      * the same 0xc38-stride table as API[61]. Ground-truthed via
      * FUN_8c022194. Pop the 3 values (previous stub popped nothing —
      * same bug class as API[397] etc.). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (311). FUN_8c047c78 writes the same
+     * two offsets as API[62], but the second as `(int)game_clock - base`.
+     * Ported literally; see counter_widget.c for the unresolved question of
+     * whether +0xc10 is a cursor or a timer base in this one call. */
+    int b63 = asb_pop_int(s);
+    int x63 = asb_pop_int(s);
+    counter_widget_set_cursor_timed(asb_pop_int(s), x63, b63);
 }
 
 static void api_064(asb_script_t *s)   /* [ 64] FUN_8c0221e4  set_counter_widget_field(slot, value) (tentative) */
@@ -3741,7 +3782,11 @@ static void api_064(asb_script_t *s)   /* [ 64] FUN_8c0221e4  set_counter_widget
      * the same 0xc38-stride table as API[61]. Ground-truthed via
      * FUN_8c0221e4. Pop the 2 values (previous stub popped nothing —
      * same bug class as API[397] etc.). */
-    asb_pop_int(s); asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (311). FUN_8c047ca8 writes +0xc14,
+     * the left margin -- counted in GLYPHS, since API[66]'s newline uses it
+     * as `column * glyph_advance`. */
+    int col64 = asb_pop_int(s);
+    counter_widget_set_column(asb_pop_int(s), col64);
 }
 
 static void api_065(asb_script_t *s)   /* [ 65] FUN_8c022228  set_counter_digit_scale(slot, digits_a, digits_b) (tentative) */
@@ -3761,7 +3806,10 @@ static void api_065(asb_script_t *s)   /* [ 65] FUN_8c022228  set_counter_digit_
      * overlay setup. Ground-truthed via FUN_8c022228/FUN_8c047cbc. Pop
      * the 3 values (previous stub already did this correctly — label-
      * only fix). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (311). */
+    int b65 = asb_pop_int(s);
+    int a65 = asb_pop_int(s);
+    counter_widget_set_digit_scale(asb_pop_int(s), a65, b65);
 }
 
 static void api_066(asb_script_t *s)   /* [ 66] FUN_8c022278  counter_widget_newline(slot) */
@@ -3797,7 +3845,8 @@ static void api_066(asb_script_t *s)   /* [ 66] FUN_8c022278  counter_widget_new
      * survives anywhere in the cluster. Ground-truthed via
      * FUN_8c022278/FUN_8c047d4e/FUN_8c047c56. Pop the value (previous
      * stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (311). */
+    counter_widget_newline(asb_pop_int(s));
 }
 
 static void api_067(asb_script_t *s)   /* [ 67] FUN_8c0222ac  draw_int_to_counter_widget(value, slot) */
@@ -3824,7 +3873,11 @@ static void api_067(asb_script_t *s)   /* [ 67] FUN_8c0222ac  draw_int_to_counte
      * — that framing was a wrong guess (no such field exists; the
      * callee draws text). Pop the 2 values (previous stub popped
      * nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s); asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (311). Pop order is LIFO: the slot
+     * is pushed first, so it comes off last. */
+    int sl67 = asb_pop_int(s);
+    int v67  = asb_pop_int(s);
+    counter_widget_draw_int(sl67, v67);
 }
 
 static void api_068(asb_script_t *s)   /* [ 68] FUN_8c0222f0  draw_float_to_counter_widget(value, slot) */
@@ -3844,8 +3897,9 @@ static void api_068(asb_script_t *s)   /* [ 68] FUN_8c0222f0  draw_float_to_coun
      * Ground-truthed via FUN_8c0222f0/FUN_8c0484a0. Pop the 2 values
      * (previous stub popped nothing — same bug class as API[397]
      * etc.). */
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (311). */
+    float v68 = asb_pop_float(s);
+    counter_widget_draw_float(asb_pop_int(s), v68);
 }
 
 static void api_069(asb_script_t *s)   /* [ 69] FUN_8c022334  draw_string_to_counter_widget(text_ref, slot) */
@@ -3866,8 +3920,9 @@ static void api_069(asb_script_t *s)   /* [ 69] FUN_8c022334  draw_string_to_cou
      * correction as API[67]). Ground-truthed via
      * FUN_8c022334/FUN_8c04854a. Pop the 2 values (previous stub
      * popped nothing — same bug class as API[397] etc.). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (311). */
+    const char *t69 = asb_pop_str(s);
+    counter_widget_draw_string(asb_pop_int(s), t69);
 }
 
 static void api_070(asb_script_t *s)   /* [ 70] FUN_8c022378  reset_counter_widget_slot(slot) */
@@ -3900,7 +3955,10 @@ static void api_070(asb_script_t *s)   /* [ 70] FUN_8c022378  reset_counter_widg
      * color path," unrelated to any text/glyph counting. See
      * `todo.md`'s PowerVR2-TA-vertex-submission thread for the full
      * writeup. */
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (311): drops the slot's accumulated
+     * runs. The cursor is deliberately NOT reset -- the DC does not touch
+     * +0xc0c/+0xc10 here, and CONSOLE.ASB depends on that. */
+    counter_widget_clear(asb_pop_int(s));
 }
 
 static void api_071(asb_script_t *s)   /* [ 71] FUN_8c0223ac  forward_second_arg_to_0x123eb8 (tentative, low confidence) */
@@ -14907,9 +14965,10 @@ static void api_449(asb_script_t *s)   /* [449] FUN_8c0286ac  config_seq_step_va
      * No such puzzle exists on this port, so pop the 3 values to keep
      * the stack balanced (previous stub already did this correctly —
      * label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (312): src/seq_puzzle.c. */
+    int b449 = asb_pop_int(s);
+    int a449 = asb_pop_int(s);
+    seq_puzzle_set_step_values(asb_pop_int(s), a449, b449);
 }
 
 static void api_450(asb_script_t *s)   /* [450] FUN_8c0286e8  config_seq_step_timing (tentative, corrected) */
@@ -14927,10 +14986,16 @@ static void api_450(asb_script_t *s)   /* [450] FUN_8c0286e8  config_seq_step_ti
      * Ground-truthed via FUN_8c0286e8/FUN_8c0308c4. No such puzzle
      * exists on this port, so pop the correct shape (previous stub
      * already did this correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (312): src/seq_puzzle.c. The pop order
+     * is what identifies the arguments -- FUN_8c0286e8 pops int, float, int,
+     * int and calls FUN_8c0308c4(step-1, <3rd pop>, ticks, <1st pop>), so in
+     * script push order this is (step, expected, seconds, field). The stored
+     * duration is `seconds * (fps >> 1)`, i.e. 30 Hz game TICKS, not frames --
+     * the halving is what settles the unit. */
+    int field450 = asb_pop_int(s);
+    float sec450 = asb_pop_float(s);
+    int exp450   = asb_pop_int(s);
+    seq_puzzle_set_step_timing(asb_pop_int(s), exp450, sec450, field450);
 }
 
 static void api_451(asb_script_t *s)   /* [451] FUN_8c028760  reset_seq_puzzle (tentative, corrected) */
@@ -14942,7 +15007,8 @@ static void api_451(asb_script_t *s)   /* [451] FUN_8c028760  reset_seq_puzzle (
      * entry point given the empty-operand shape matches a "start over"
      * call. Ground-truthed via FUN_8c028760. Correct empty shape
      * already. */
-    (void)s;
+    /* IMPLEMENTED 2026-08-22, todo.md (312): src/seq_puzzle.c. */
+    seq_puzzle_start();
 }
 
 static void api_452(asb_script_t *s)   /* [452] FUN_8c028774  advance_seq_step (tentative, corrected) */
@@ -14960,7 +15026,8 @@ static void api_452(asb_script_t *s)   /* [452] FUN_8c028774  advance_seq_step (
      * `FUN_8c0dc278`. Was previously an entirely uncommented stub
      * despite already having the (accidentally) correct empty shape.
      * Ground-truthed via FUN_8c028774/FUN_8c030994. */
-    (void)s;
+    /* IMPLEMENTED 2026-08-22, todo.md (312): src/seq_puzzle.c. */
+    seq_puzzle_advance();
 }
 
 static void api_453(asb_script_t *s)   /* [453] FUN_8c028790  submit_seq_guess(step_index) (tentative, corrected) */
@@ -14973,7 +15040,10 @@ static void api_453(asb_script_t *s)   /* [453] FUN_8c028790  submit_seq_guess(s
      * guess" field `API[454]`'s validator reads back. Ground-truthed
      * via FUN_8c028790/FUN_8c030a4e. Pop the value (previous stub
      * already did this correctly — label-only fix). */
-    asb_pop_int(s);
+    /* IMPLEMENTED 2026-08-22, todo.md (312): src/seq_puzzle.c. */
+    /* FUN_8c028790 passes `idx - 1`, putting the guess in the same 0-based
+     * space as the position it is compared against. */
+    seq_puzzle_submit_guess(asb_pop_int(s) - 1);
 }
 
 static void api_454(asb_script_t *s)   /* [454] FUN_8c0287b0  validate_seq_guess (tentative, corrected) */
@@ -14990,7 +15060,8 @@ static void api_454(asb_script_t *s)   /* [454] FUN_8c0287b0  validate_seq_guess
      * uncommented stub despite already having the (accidentally)
      * correct empty shape. Ground-truthed via FUN_8c0287b0/
      * FUN_8c030a64. */
-    (void)s;
+    /* IMPLEMENTED 2026-08-22, todo.md (312): src/seq_puzzle.c. */
+    seq_puzzle_validate();
 }
 
 static void api_455(asb_script_t *s)   /* [455] FUN_8c0287d0  get_seq_step_number (tentative, corrected) */
@@ -15003,7 +15074,8 @@ static void api_455(asb_script_t *s)   /* [455] FUN_8c0287d0  get_seq_step_numbe
      * M"). Ground-truthed via FUN_8c0287d0/FUN_8c030a40. No such puzzle
      * exists on this port, so push a 0 sentinel (previous stub already
      * did this correctly — label-only fix). */
-    asb_push_int(s, 0);
+    /* IMPLEMENTED 2026-08-22, todo.md (312): src/seq_puzzle.c. */
+    asb_push_int(s, seq_puzzle_step_number());
 }
 
 static void api_456(asb_script_t *s)   /* [456] FUN_8c0287ee  get_seq_step_expected_value (tentative, corrected) */
@@ -15021,7 +15093,8 @@ static void api_456(asb_script_t *s)   /* [456] FUN_8c0287ee  get_seq_step_expec
      * stands. That global isn't modeled on this port, so push a -1 "no
      * result" sentinel (matches FUN_8c030b4c's own -1 "not ready"
      * return) instead of the real value. */
-    asb_push_int(s, -1);
+    /* IMPLEMENTED 2026-08-22, todo.md (312): src/seq_puzzle.c. */
+    asb_push_int(s, seq_puzzle_expected_value());
 }
 
 static void api_457(asb_script_t *s)   /* [457] set_menu_item_highlight(state) — FUN_8c028818 -> FUN_8c030b78 */

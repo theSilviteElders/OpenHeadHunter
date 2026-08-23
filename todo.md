@@ -27253,3 +27253,64 @@ Jeder Ring ueberspringt die eingestreuten Eintraege der jeweils anderen Kategori
 - Die Radeingabe selbst — `inventory_ring_step()` ist die Bewegung, aber nichts ruft sie; die DC
   steuert sie aus ihrem eigenen Eingabepfad.
 - `FUN_8c0835e8` (Bank `0xc1` + Szenenwechselmodus 2), die „neues Dokument"-Meldung (aus (308)).
+
+## (276) `PSYS`: die Partikel-Emitter werden geparst statt uebersprungen
+
+Erster Schritt zum Partikelsystem, und bewusst nur der erste: die Daten einlesen, noch nichts
+simulieren. Der Grund fuer diese Reihenfolge steht in (275) — `API[408]`/`[409]` sprechen Emitter
+**beim Namen** an, und ohne geparste Namen ist jede Anbindung Raterei.
+
+### Warum das kein neuer Formatlader war
+
+`aob_loader.c` kannte alle vier Tags bereits und warf die Nutzdaten weg (`PPAR` war ein
+`offset += 188`). Dieselbe Lage wie bei `ASLF` und `LGTS` in dieser Sitzung: das Format ist
+vollstaendig ground-truthed, es fehlte nur das Auslesen.
+
+### `PPAR`s Reihenfolge ist die eigentliche Falle
+
+47 aufeinanderfolgende `u32`, 188 Byte — und **die Reihenfolge auf der Platte ist nicht die
+Strukturreihenfolge**. `docs/formats.md` fuehrt die Abbildung, und sie enthaelt drei transponierte
+Paare (`0x8c` vor `0x84`/`0x88`, `0xb8` vor `0xb0`, `0xbc` vor `0xb4`) sowie fuenf Werte, die als
+`(v != 0)` gespeichert werden. Ein Leser, der aufsteigend liest, vertauscht genau diese Felder und
+sieht dabei voellig plausibel aus. Die Sequenz steht jetzt als `k_ppar_order[47]` im Code, mit
+negativen Eintraegen fuer die Booleschen.
+
+**Die Parameter werden nach ihrem DC-Struktur-Offset abgelegt**, nicht unter erfundenen Namen:
+`params[0x7c/4]` sagt genau so viel, wie tatsaechlich bekannt ist, und bleibt richtig, wenn jemand
+herausfindet, was `0x7c` bedeutet. `params_set[]` trennt „null" von „nie geschrieben".
+
+### Belegt
+
+Live ueber drei Level, alle Emitter vollstaendig:
+
+```
+JACKHALFACTION.AOB          15 emitter, named=15 sprite=15 ppar=15  'All_Breath'/'Ice_Smoke'
+Gasstation\Burning_car.AOB   5 emitter, named=5  sprite=5  ppar=5   'Fire_01'/'ParticleFire2'
+FX\FX_fuelpump1.AOB          5 emitter, named=5  sprite=5  ppar=5   'PS_Pumpfire'/'ParticleFire2'
+```
+
+`S41_46_BANK` allein: **32 Modelle, 77 Emitter, null Inkonsistenzen** — in jedem einzelnen Fall ist
+die Zahl der Namen, der Sprites und der PPAR-Bloecke gleich der Emitterzahl.
+
+`PS_Pumpfire` ist genau einer der Namen, die `API[408]` anspricht, und sein Sprite ist
+`ParticleFire2`. Die Kette Skriptname → Emitter → Partikelobjekt ist damit vollstaendig aufgeloest.
+
+Korpusmasse vorab gemessen statt geschaetzt: 1993 Bloecke in 606 Dateien, **hoechstens 26 in einer
+Datei**, laengster `POBJ`-Name 24 Byte.
+
+### Ein selbstverschuldeter Umweg
+
+Ein erster Versuch, die Diagnoseausgabe einzufuegen, benutzte Index-Arithmetik auf dem Dateitext und
+verschob dabei einen ganzen Funktionsblock — `aob_load_data` landete hinter seinem Aufrufer. Die
+Datei baute nicht mehr. Behoben mit `git checkout src/aob_loader.c` und einem sauberen zweiten
+Anlauf ueber gezielte Textersetzungen; `ASLF` und `LGTS` waren bereits committet und gingen deshalb
+nicht verloren.
+
+> **Wer im Quelltext nach Offsets schneidet, verschiebt frueher oder spaeter etwas anderes.**
+> Committen vor dem naechsten Eingriff hat hier den Unterschied gemacht zwischen zwei verlorenen
+> Minuten und einer verlorenen Stunde.
+
+### Was noch fehlt
+
+Alles Sichtbare: Emitterzustand, Partikelpool, Simulation, Rendering. `API[408]`/`[409]` bleiben
+Stubs, bis es etwas zu starten gibt — ihre Namensaufloesung ist jetzt aber vorbereitet.

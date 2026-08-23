@@ -309,6 +309,21 @@ static int parse_obli_len(const uint8_t *data, int offset, int end, AOBModel *ou
     (tag) == TAG('4','O','B','J') || \
     (tag) == TAG('T','E','X','A'))
 
+/* PPAR's on-disk order, transcribed from docs/formats.md's recovered
+ * file-index -> struct-offset sequence. 47 entries, 188 bytes.
+ *
+ * Negative entries mark the five values the DC stores as `(v != 0)` booleans;
+ * the magnitude is still the struct offset. The three transposed pairs
+ * (0x8c before 0x84/0x88, 0xb8 before 0xb0, 0xbc before 0xb4) are why this
+ * table exists: reading PPAR in ascending offset order would swap those
+ * fields and look perfectly plausible while doing it. */
+static const int k_ppar_order[47] = {
+    0x7c, 0x80, 0x8c, 0x84, 0x88, -0x3c, 0x90, 0x94, 0x98, 0x9c, 0xa0, 0xa4, 0xa8, 0xac,
+    0xb8, 0xb0, 0xbc, 0xb4, 0xc0, -0x4c, 0xc4, 0xc8, 0xcc, 0xd0, 0xd4, 0xd8, 0xdc, 0xe0,
+    0xe4, 0xe8, 0xec, 0xf0, 0xf4, 0xf8, 0xfc, 0x100, 0x104, 0x108, 0x10c,
+    -0x110, -0x114, -0x118, 0x11c, 0x120, 0x124, 0x128, 0x40
+};
+
 static int find_surf_subtag(const uint8_t *data, int offset, int total)
 {
     for (int i = offset; i < total - 4; i++) {
@@ -841,6 +856,10 @@ static int aob_load_data(const uint8_t *data, int file_size,
             break;
         offset++;
     }
+    /* The PSYS emitter currently open, or NULL. PSYS/PSYE bracket the block;
+     * NAME, PPAR, POBJ and NODE inside it belong to this emitter. */
+    AobEmitter *cur_emitter = NULL;
+
     AOBParseCtx pc;
     aob_parse_ctx_init(&pc);
     /* The node OBJS/OBJ_ most recently created+named, independent of pc.cur
@@ -1207,6 +1226,16 @@ static int aob_load_data(const uint8_t *data, int file_size,
         case TAG('N','A','M','E'): {
             uint16_t len = 0;
             if (buf_read(&len, 2, 1, data, &offset, file_size)) {
+                /* An open PSYS also takes this name -- that is what
+                 * API[408]/[409] look up. Copied IN ADDITION to the node/model
+                 * assignment below, never instead of it: a PSYS sits inside an
+                 * object whose own naming must not change. */
+                if (cur_emitter && offset + len <= file_size) {
+                    int keep = len < (int)sizeof(cur_emitter->name)
+                             ? len : (int)sizeof(cur_emitter->name) - 1;
+                    memcpy(cur_emitter->name, data + offset, (size_t)keep);
+                    cur_emitter->name[keep] = '\0';
+                }
                 // Apply name to current node if active, else to model
                 char *dst = model->name;
                 int max_dst = (int)sizeof(model->name);
@@ -1542,9 +1571,17 @@ static int aob_load_data(const uint8_t *data, int file_size,
          * per triangle) -> COLE(terminator). COLO is a bare terminator
          * variant seen once. */
         case TAG('C','O','L','S'):
-        case TAG('N','O','D','E'):
             offset += 2;
             break;
+
+        case TAG('N','O','D','E'): {
+            /* Shared between COLS and PSYS -- a bare u16 either way; only an
+             * open emitter keeps it. */
+            uint16_t v = 0;
+            if (buf_read(&v, 2, 1, data, &offset, file_size) && cur_emitter)
+                cur_emitter->node = v;
+            break;
+        }
 
         case TAG('F','A','C','E'): {
             uint16_t cnt = 0;
@@ -1561,17 +1598,48 @@ static int aob_load_data(const uint8_t *data, int file_size,
          * fixed 188-byte parameter struct, POBJ a TEXT-style u16-length
          * name (the particle sprite/texture). */
         case TAG('P','S','Y','S'):
-        case TAG('P','S','Y','E'):
+            /* Opens an emitter. The NAME that follows is what API[408]/[409]
+             * match on, so the block is tracked instead of skipped. */
+            if (model->emitter_count < AOB_MAX_EMITTERS) {
+                cur_emitter = &model->emitters[model->emitter_count++];
+                memset(cur_emitter, 0, sizeof(*cur_emitter));
+            } else {
+                cur_emitter = NULL;
+            }
             break;
 
-        case TAG('P','P','A','R'):
-            offset += 188;
+        case TAG('P','S','Y','E'):
+            cur_emitter = NULL;
             break;
+
+        case TAG('P','P','A','R'): {
+            /* 47 u32 in a fixed, NON-ascending order -- see k_ppar_order. */
+            for (int i = 0; i < 47; i++) {
+                uint32_t v = 0;
+                if (!buf_read(&v, 4, 1, data, &offset, file_size)) break;
+                if (!cur_emitter) continue;
+                int off = k_ppar_order[i];
+                int idx = (off < 0 ? -off : off) / 4;
+                if (idx < 0 || idx >= AOB_PPAR_WORDS) continue;
+                cur_emitter->params[idx]     = (off < 0) ? (uint32_t)(v != 0) : v;
+                cur_emitter->params_set[idx] = 1;
+            }
+            break;
+        }
 
         case TAG('P','O','B','J'):
         case TAG('U','S','R','N'): {
             uint16_t len = 0;
             buf_read(&len, 2, 1, data, &offset, file_size);
+            /* POBJ names the particle's own object; USRN is authoring
+             * metadata and stays skipped. */
+            if (tag == TAG('P','O','B','J') && cur_emitter && len > 0 &&
+                offset + len <= file_size) {
+                int keep = len < (int)sizeof(cur_emitter->sprite)
+                         ? len : (int)sizeof(cur_emitter->sprite) - 1;
+                memcpy(cur_emitter->sprite, data + offset, (size_t)keep);
+                cur_emitter->sprite[keep] = '\0';
+            }
             offset += len;
             break;
         }
@@ -1786,7 +1854,26 @@ int aob_load(const char *path, AOBModel *model)
         memset(model, 0, sizeof(*model));
         return 0;
     }
-    return aob_load_data(data, file_size, path, model);
+    int ok = aob_load_data(data, file_size, path, model);
+    if (ok) aob_report_emitters(model, path);
+    return ok;
+}
+
+/* One line per model that carries emitters, gated on HH_PSYS_DEBUG so a normal
+ * run stays quiet. Used to validate the PSYS walk over the whole corpus. */
+void aob_report_emitters(const AOBModel *model, const char *path)
+{
+    if (!model || model->emitter_count <= 0 || !getenv("HH_PSYS_DEBUG")) return;
+    int named = 0, sprited = 0, ppar = 0;
+    for (int i = 0; i < model->emitter_count; i++) {
+        if (model->emitters[i].name[0])   named++;
+        if (model->emitters[i].sprite[0]) sprited++;
+        for (int k = 0; k < AOB_PPAR_WORDS; k++)
+            if (model->emitters[i].params_set[k]) { ppar++; break; }
+    }
+    fprintf(stderr, "[psys] %s: %d emitter(s), named=%d sprite=%d ppar=%d  first='%s'/'%s'\n",
+            path ? path : "?", model->emitter_count, named, sprited, ppar,
+            model->emitters[0].name, model->emitters[0].sprite);
 }
 
 int aob_load_disk(const char *disk_path, AOBModel *model)
@@ -1802,6 +1889,7 @@ int aob_load_disk(const char *disk_path, AOBModel *model)
     size_t got = fread(buf, 1, (size_t)n, f);
     fclose(f);
     int ok = (got == (size_t)n) ? aob_load_data(buf, (int)n, disk_path, model) : 0;
+    if (ok) aob_report_emitters(model, disk_path);
     if (!ok) memset(model, 0, sizeof(*model));
     free(buf);
     return ok;

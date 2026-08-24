@@ -28517,3 +28517,51 @@ hat, und die Frage, wer `e+0x5c` schreibt -- dasselbe Feld, das `FUN_8c0571f4` b
 Spawn fuellt.
 
 Das ist weniger, als "1 und 2 gemacht" verspricht, und es steht hier so, wie es ist.
+
+## (331) KORREKTUR zu (327)/(330): die dritte Spalte IST der Tick — der Verteiler liegt bei 0x8c0fb7bc
+
+(327) schloss aus dem Rumpf von `FUN_8c06877c` (selbstloeschendes Tor bei `+0x1b0`,
+drei byteweise identische `switch`-Zweige): "die dritte Spalte der Klassentabelle ist
+nicht der KI-Tick". **Diese Verallgemeinerung war falsch**, und (330) hat sie
+weitergetragen.
+
+Gefunden ueber die Referenzen auf `FUN_8c06877c` selbst -- es sind genau zwei, und die
+zweite liegt bei `0x8c0fb810` in einem Literalpool zusammen mit **`FUN_8c06bb00`** und
+**`FUN_8c06e448`**, also den per-frame-Spalten der Klassen 1 und 2. Der Code davor ist
+ein sauberer Klassenverteiler:
+
+    0x8c0fb7bc:  switch (klasse) {
+                   case 0: FUN_8c06877c(gegner); break;    // generischer Wachmann
+                   case 1: FUN_8c06bb00(gegner); break;    // Greywolf
+                   case 2: FUN_8c06e448(gegner); break;    // Ramirez
+                   case 5: ...                             // Adam2
+                   default: break;
+                 }
+
+Genau die vier Klassen, die in `api_173`s Tabelle eine per-frame-Spalte haben -- 3 und
+4 haben keine, und der Verteiler kennt sie auch nicht. Zwei Quellen, dieselbe Menge.
+
+Der Verteiler sitzt in **`FUN_8c0fb6f0`**, einer Funktion von rund 3500 dekompilierten
+Zeilen (0x8c0fb6f0 bis etwa 0x8c0fd4c0) mit einem Stapelrahmen von ueber 0x2590 Byte,
+die vorher ueber `obj+0x1e7` in eine Tabelle beim Typdatensatz greift. Zwei Aufrufer.
+
+**Was von (327) bleibt und was faellt:**
+
+* **Bleibt:** `FUN_8c06877c` selbst ist ein einmaliger Uebernahmeschritt -- das Tor bei
+  `+0x1b0` loescht sich, und die drei `switch`-Zweige sind identisch. Wer dort die
+  Bewegungslogik der Klasse 0 sucht, findet sie nicht.
+* **Faellt:** die Aussage "die dritte Spalte ist nicht der Tick". Sie **ist** der Tick,
+  sie wird pro Bild ueber `0x8c0fb7bc` gerufen; nur ihr Klasse-0-Rumpf tut wenig.
+
+Das ist in dieser Sitzung der dritte Fall, in dem ein "**nicht** X"-Schluss zu weit ging
+-- nach (322) ("die Beleuchtung fehlt") und (325) ("die Typtabelle fehlt"). Alle drei
+Male war der Fehler derselbe: **aus dem, was eine Funktion tut, auf ihre Rolle im
+System geschlossen, statt ihre Aufrufer zu suchen.** Die Aufrufer zu zaehlen kostete
+hier einen Literalscan und haette den Umweg ueber (330) ganz erspart.
+
+**Merksatz fuer den naechsten Durchgang:** bevor eine Funktion fuer "nicht der Tick"
+erklaert wird, erst `find` auf ihre eigene Adresse -- ein Literalpool mit den
+Geschwistern daneben beantwortet die Frage sofort.
+
+**Naechster Anker** ist damit `FUN_8c0fb6f0` selbst: dort laufen pro Bild alle Gegner
+durch, und dort steht auch, was VOR dem Klassenverteiler passiert.

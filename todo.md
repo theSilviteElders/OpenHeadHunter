@@ -27451,3 +27451,196 @@ Erfolg unterscheiden koennte.
 **Offen:** Wer `seq_puzzle_start()` ruft. Der Port hat keine Eingabe fuer das Raetsel; die
 Zustandsmaschine ist vollstaendig, die Bedienung fehlt — dieselbe Luecke wie beim Auswahlrad
 aus (310).
+
+## (313) Die Interaktionsmodi `API[469]`..`[478]` — die verschachtelte Schleife war ein Ruecklauf
+
+Zehn untaetige Eintraege, und der Grund, warum sie so lange liegenblieben, war eine
+falsche Vorstellung: `FUN_8c04efe0(0)` galt als "verschachtelte Hauptschleife, im Port
+nicht nachbaubar". Sie ist etwas viel Einfacheres.
+
+**Der Fund.** `game_mode_set()` / `FUN_8c073870` ist nicht nur ein Register. Nach dem
+Speichern des Moduswerts liest sie eine Tabelle bei **0x8c14b4a8**, Schrittweite 12,
+und installiert daraus drei Dinge:
+
+    +0x00  u32   Flaggenwort        -> 0x8c14b498
+    +0x04  fnptr Bildruecklauf A    -> 0x8c14b490
+    +0x08  fnptr Bildruecklauf B    -> 0x8c14b494
+
+Und `FUN_8c04efe0` ruft pro Bild genau diese beiden Zeiger auf und nimmt ihren
+**Rueckgabewert als Schleifenbedingung** (0x8c04f0a2..0x8c04f0d4). Ein "Modus" ist
+also ein Bildruecklauf, und die blockierende Schleife laeuft, solange dieser
+Ruecklauf 1 meldet. Das ist ein Modalzustand mit einer Tick-Funktion — genau die
+Form, die ein Port nachbauen kann.
+
+Die Tabelle, aus dem ROM ausgelesen:
+
+| Modus | Flaggen | Ruecklauf A | Ruecklauf B |
+|-------|---------|-------------|-------------|
+| 1     | 0x021f  | 8c0f06f8    | 8c0f0af4    |
+| 2     | 0x0280  | 8c04e414    | 8c08a134    |
+| 4     | 0x0041  | 8c09e88a    | —           |
+| 8     | 0x0241  | 8c0c8490    | —           |
+| 9     | 0x025f  | 8c08e834    | —           |
+| 10    | 0x021f  | 8c0a8740    | —           |
+| 11    | 0x0259  | 8c080a84    | —           |
+| 15    | 0x0247  | —           | 8c0a711c    |
+| 16    | 0x025f  | —           | 8c092726    |
+| 17    | 0x0a67  | 8c073a06    | —           |
+| 18    | 0x0827  | 8c073b10    | —           |
+
+0/5/6/7 tragen 0xffff und keine Ruecklaeufe.
+
+**Der Kontrollpunkt fuer die Tabelle** ist Zeile 10: dort steht `8c0a8740`, und
+`ui_text.c` hat genau diese Funktion unabhaengig davon als Ruecklauf der
+Meldungsbox belegt ("the loop ends when mode 10's own per-frame callback
+FUN_8c0a8740 returns 0"). Zwei Wege, dieselbe Adresse — die Tabelle ist an der
+richtigen Stelle gelesen.
+
+**Modus 11 ausgelesen** (`FUN_8c080a84`): liest die Pad-Achsen 8 und 7 und bildet
+deren Differenz; unterschreitet sie eine Schwelle, wird `0x8c243e24` auf 1 gesetzt,
+ueberschreitet sie die andere, auf 0 — jeweils mit einem Klick ueber `FUN_8c0d6a64`.
+Achsen 11/12 tun dasselbe ueber ein zweites Eingabegeraet. Achse 2 ist die
+Bestaetigung: Klang 2, dann **`return 0`** — die Schleife endet. Sonst `return 1`.
+Das ist der Ja/Nein-Dialog, Zeile fuer Zeile.
+
+**Zwei Korrekturen an frueheren Notizen dieser Sitzung.**
+
+1. `FUN_8c07fe70` (API[477]) blockiert **doch**. Bei 0x8c07fece steht
+   `FUN_8c04efe0(0)`, unmittelbar hinter `set_mode(9)`. Die frueher notierte
+   Aussage "kein blockierender Aufruf — der Ausstieg ist ein eigener Skriptaufruf"
+   war falsch; richtig ist, dass die Funktion blockiert und den Modus nur nicht
+   selbst zuruecksetzt. Das macht API[478].
+2. `API[474]` hiess "run_enter_code_keypad(a,b,c,d) (tentative)". Zu schwach.
+   `FUN_8c080e58` legt die vier Argumente nach 0x8c243e98/9c/a0/a4 und vergleicht
+   sie am Ende (0x8c0810b2..0x8c0810e4) Stelle fuer Stelle mit dem Eingetippten:
+   **die vier Zahlen sind der erwartete Code, der Rueckgabewert ist "stimmt
+   ueberein"**. Die Stellenzahl steht nicht im Code, sondern in der Formatkette bei
+   0x8c13ac24: `"_"`, `"%d_"`, `"%d%d_"`, `"%d%d%d_"`, `"%d%d%d%d"` — vier Stellen
+   mit nachlaufender Schreibmarke. Daneben `tendigit_select`, `tendigit_key`,
+   `font_big`, `ENTER CODE:`.
+   Ebenso `API[472]`: das **vierte** Argument geht nach 0x8c243ce0, und genau dieses
+   Wort liefert die Funktion zurueck — es ist die Vorgabeantwort.
+
+**Nachgebaut** in `src/interaction_mode.{c,h}`. Der Modalzustand haelt das aufrufende
+Skript ueber denselben Haken an, den die Meldungsbox schon benutzt
+(`asb_script_is_blocked`), reserviert dessen Ergebnisplatz auf dem Stapel und traegt
+die Antwort beim Aufloesen dort nach. Bewusster Unterschied zur DC, wie bei API[351]:
+dort steht die ganze Maschine still, hier nur das eine Skript.
+
+**Gemessen** (`HH_IMODE_TEST=40`, `--ahf-index 15` = S27_HQ_3, kopflos):
+
+    Tabellenzeilen: 9->Flaggen=0x25f Ruecklauf=1 | 10->Flaggen=0x21f Ruecklauf=1
+                  | 11->Flaggen=0x259 Ruecklauf=1 | 5->Flaggen=0xffff Ruecklauf=0
+    Bestaetigung offen: Art=1 Modus=11 gerettet=7 Antwort=1
+    Tastenfeld offen:   Modus=9 gerettet=4 Anzeige="_" Stelle=0
+    nach API[475]:      Art=0 Modus=4 (erwartet 4)
+    Sondermodus:        waehrenddessen Modus=9, danach Modus=6
+
+Und die Frage, die diese Aufrufe **nicht** beantworten, weil sie alle mit `s == NULL`
+laufen: haelt der Modalzustand ein echtes Skript an? Dafuer wird das erste geladene
+Skript geparkt:
+
+    echtes Skript geparkt: 'HEADHUNTER\SCRIPT\S27_HQ_3.ASB' Stapelspitze=1 Schlafrest=1
+    nach 10 Bildern: blockierte Scheiben +20, Programmzeiger unveraendert, Art=1
+    falscher Ausstieg: Art=1 (muss 1 bleiben)
+
+Der falsche Ausstieg ist der Kontrollarm fuer die Typtreue: `API[475]` loest einen
+Bestaetigungsdialog **nicht** auf.
+
+**Der zweite Kontrollarm** trifft das, was am leichtesten stillschweigend
+danebengehen kann — ob die Antwort wirklich im reservierten Stapelplatz landet.
+Platzhalter war 1:
+
+    HH_IMODE_ANSWER=0  ->  Stapelplatz 0: vorher=1 nachher=0
+    HH_IMODE_ANSWER=7  ->  Stapelplatz 0: vorher=1 nachher=7
+    ohne Wachhund      ->  Art bleibt 1, Stapelplatz unveraendert
+
+Drei verschiedene Ergebnisse aus drei Armen; haette der Nachtrag nicht funktioniert,
+stuende ueberall 1.
+
+**Im echten Level** feuern von den zehn Eintraegen bisher nur die parameterlosen
+Aufbauten, weil die blockierenden hinter einer Spielerhandlung haengen:
+
+    ahf-index 14 (S27_HQ_2): Aufbau Aufzug, Aufbau Schlagflaeche
+    ahf-index 15 (S27_HQ_3): Aufbau Bestaetigung, Aufbau Aufzug, Aufbau Tastenfeld
+
+Der Korpus hat 38 echte Aufrufstellen auf cd1: [471] 10x, [472] 9x, [470] 7x,
+[469] 5x, [475] 2x, [473]/[474]/[476]/[477]/[478] je 1x. Das PIN-Tastenfeld sitzt in
+S27_HQ_3, der Sondermodus und die Schlagflaeche in S27_HQ_2.
+
+**Offen:** die Widgetschicht. `imode_build_*_widgets()` nennt die Namen aus dem ROM,
+legt aber nichts an — ohne Widgetsystem ist der Name das einzige, was ohne Erfindung
+uebrigbleibt. Ebenso ungeklaert: was `API[472]`s drittes Argument (0x8c243d04)
+steuert, und welche physische Taste die DC-Achsen 7/8/11/12/2 sind.
+
+## (314) Die Eingaberichtung — und `API[459]` ist NICHT die Menue-Eingabe
+
+Zwei Bausteine dieses Ports waren fertig, aber taub. `inventory_ring_step()` sagt es
+selbst im Quelltext ("the DC steps the wheel from its own input handler, which this
+port does not have yet") und wurde nur aus dem Selbsttest gerufen; eine Funktion, die
+den Zeiger im Schrittfolgen-Raetsel bewegt, gab es gar nicht. Balken 3 sieht so etwas
+nicht: er zaehlt Anweisungen im Handler, nicht ob je jemand die Schleife schliesst.
+
+**RUECKNAHME.** `asb_api.c` fuehrte `API[459]` als `tick_menu_cursor_input` und
+beschrieb sie als "per-frame input-polling tick for the menu cursor", der "3 more
+input values (`FUN_8c07107e(4)/(5)/(6)`, an untraced analog-axis/D-pad reader)"
+liest, geschuetzt von einem "confirmed button-state check". Beide Bausteine sind
+nachpruefbar, und beide sagen etwas anderes:
+
+* `FUN_8c07100c(bank, bit)` ist der Leser des **Bedingungs-Flaggenfeldes bei
+  0x8c235958** — genau das Array mit den 194 Baenken, das dieses Projekt schon
+  belegt hat. `FUN_8c07100c(0xbc, 0)` ist eine Flaggenabfrage, keine Tastenabfrage.
+  Und 0xbc = 188 ist dieselbe Flagge, die das Skript `S52_BOMB_SEWER_1` elf
+  Anweisungen spaeter selbst ueber `API[273]` abfragt.
+* `FUN_8c07107e(n)` ist `*(int8_t *)(0x8c237198 + n)`. Dieses Feld hat **keinen
+  einzigen Speicherbefehl im ganzen ROM**: `find_writers.py` meldet 0 Stores und 5
+  Zeigeruebergaben — ein memset (`FUN_8c070f76`) und vier memcpy-Stellen im
+  VMU-Bereich (0x8c093e06, 0x8c0dca28, 0x8c0dcb58, 0x8c0dccc2). Es ist der
+  **Spielstandsblock**.
+
+`API[459]` stellt das Raetsel also aus dem Spielstand wieder her, wenn Flagge 188
+gesetzt ist — Zustand 3, "scharf", Position aus drei gespeicherten Bytes. Ein
+Wiederaufsetzen, kein Eingabeschritt. Die alte Lesart kam aus der Nachbarschaft zu
+`API[457]`/`[456]`, nicht aus den beiden Funktionen selbst.
+
+**Wo die Eingabe wirklich liegt.** Im selben Raetselmodul (0x8c0307bc..0x8c0320cc,
+44 Literalstellen auf `DAT_8c148840`) lesen genau zwei Stellen das Pad — 0x8c031584
+und 0x8c0316c8, beide ueber `FUN_8c08d890(*0x8c20cd44, achse)` — und beide schreiben
+danach das Byte bei **Raetsel+0x35**. Der geschriebene Wert ist `2 * DAT_8c147b38`,
+und dieses Globale ist in diesem Build 1.0f (steht schon in `seq_puzzle.h`): eine
+**Wiederholsperre von 2 Ticks pro Richtung**. Das ist die Form, die der Port
+nachbaut; die Achsennummern selbst sind ohne Padbelegung nicht uebertragbar.
+
+**Nachgebaut** in `src/puzzle_input.{c,h}`: Zeiger rauf/runter mit der 2-Tick-Sperre,
+Bestaetigen ruft `seq_puzzle_submit_guess()` + `seq_puzzle_validate()`, und Q/E/I
+drehen bzw. wechseln die beiden Auswahlraeder.
+
+**Gemessen**, zwei Arme (`HH_PI_SCRIPT` spielt pro Bild ein Zeichen ein — ohne die
+Variable ist der Haken vollstaendig aus):
+
+    ohne HH_PI_SCRIPT:  Bewegungen=0 Abgaben=0 Radschritte=0, keine [pi]-Zeile
+    mit "d.d.c":        Zeiger 0 -> 1 -> 0, abgegeben: Vermutung=0 gegen Position=0,
+                        danach Zustand=4 (geloest)
+    mit "i.e.e.q":      Rad gewechselt -> 1, Rad 1: vor Platz 0 -> 1 (id 2 -> id 1),
+                        vor Platz 1 -> 1, zurueck Platz 1 -> 0
+
+**Ein Nebenfund, den erst das Messen sichtbar machte.** Der erste Radlauf ergab
+`Platz -1 -> -1, id=0` bei vollem Inventar. Grund: `inventory_rings_rebuild()` laeuft
+mit dem Zeiger nur **nach unten** und bleibt darum bei -1 haengen, wenn nie jemand
+einen Startwert gesetzt hat — und genau in diesem Zustand liess der Port das Rad
+bisher. Auf der DC oeffnet sich das Rad mit gesetztem Zeiger; hier uebernimmt das
+Setzen jetzt der erste Druck (Portentscheidung, im Quelltext als solche markiert).
+Ohne diesen Schritt haette eine perfekt verdrahtete Taste dauerhaft `-1 -> -1`
+gemeldet und wie ein Verdrahtungsfehler ausgesehen.
+
+**Zweiter Nebenfund:** der Inventar-Selbsttest raeumt am Ende auf, sodass das
+Inventar zum Messzeitpunkt leer ist. Deshalb legt der Interaktions-Selbsttest jetzt
+selbst drei Gegenstaende an (id 2 und 1 in cat 1, id 13 in cat 0) — zwei in einer
+Kategorie, damit ein Radschritt wirklich weiterrueckt statt auf dem einzigen Eintrag
+stehenzubleiben.
+
+**Offen:** die beiden Padstellen bei 0x8c031584/0x8c0316c8 sind lokalisiert, aber
+nicht Byte fuer Byte uebertragen — welche Achse welche Richtung ist, steht nicht im
+ROM. Und `API[459]` ist damit zwar richtig benannt, aber weiterhin untaetig: das
+Wiederaufsetzen aus dem Spielstand braucht den VMU-Block, den dieser Port nicht
+laedt.

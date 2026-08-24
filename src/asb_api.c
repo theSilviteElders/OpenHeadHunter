@@ -29,6 +29,8 @@
 #include "document_db.h"
 #include "counter_widget.h"
 #include "seq_puzzle.h"
+#include "interaction_mode.h"
+#include "puzzle_input.h"
 #include "cani_loader.h"
 #include "ui_text.h"
 #include "indicator.h"
@@ -302,6 +304,11 @@ static int                g_focus_prev_cam = -1;
 
 static int asb_script_is_blocked(struct asb_script *s)
 {
+    /* Die Interaktionsmodi API[470]/[472]/[474]/[477]: dieselbe Blockierung
+     * wie bei der Meldungsbox, nur fuer den Modalzustand aus
+     * interaction_mode.c. Vor den anderen Faellen, weil ein Modalzustand
+     * das Skript unabhaengig von einer laufenden Fokusfolge anhaelt. */
+    if (interaction_mode_blocks(s)) return 1;
     if (g_focus_waiter && g_focus_step >= 0 && s == g_focus_waiter)
         return 1;
     if (g_modal_waiter_count == 0) return 0;
@@ -15130,7 +15137,7 @@ static void api_458(asb_script_t *s)   /* [458] FUN_8c028834  menu_close */
     (void)s;
 }
 
-static void api_459(asb_script_t *s)   /* [459] tick_menu_cursor_input — FUN_8c028854 -> FUN_8c030ca0 */
+static void api_459(asb_script_t *s)   /* [459] restore_puzzle_from_save — FUN_8c028854 -> FUN_8c030ca0 */
 {
     /* DC: takes no VM operand — forwards the calling script's own pointer
      * into FUN_8c030ca0, same "menu-item-operation family" as API[457]/
@@ -15143,12 +15150,33 @@ static void api_459(asb_script_t *s)   /* [459] tick_menu_cursor_input — FUN_8
      * 16-bit cursor-delta value, writes `DAT_8c148840[3]` (a byte from a
      * 4th input read) and sets the struct's leading state byte to `3`
      * plus a flag byte to `1`, then draws a white-tinted UI element
-     * (`FUN_8c0b12e8`, fixed colour `0xffffff00`). Reads as the **per-
-     * frame input-polling tick for the menu cursor** (reads controller
-     * axes/buttons, updates the cursor-delta and a "just moved" state).
-     * No menu system exists on this port, so this stays a no-op.
-     * Ground-truthed via FUN_8c028854 -> FUN_8c030ca0. Correct empty
-     * shape already. */
+     * (`FUN_8c0b12e8`, fixed colour `0xffffff00`).
+     *
+     * 2026-08-24 RETRACTION -- the paragraph above used to end "reads as
+     * the per-frame input-polling tick for the menu cursor", calling
+     * FUN_8c07100c a "confirmed button-state check" and FUN_8c07107e "an
+     * untraced analog-axis/D-pad reader". Both are wrong, and both are
+     * checkable:
+     *   FUN_8c07100c(bank, bit) reads the **condition-flag array at
+     *     0x8c235958** -- the same 194-bank array this project already
+     *     ground-truthed. `FUN_8c07100c(0xbc, 0)` is a flag query, not an
+     *     input query, and 0xbc = 188 is the very flag S52_BOMB_SEWER_1
+     *     itself checks eleven instructions later via API[273].
+     *   FUN_8c07107e(n) is `*(int8_t *)(0x8c237198 + n)`, and that array
+     *     has **no store anywhere in the ROM**: find_writers.py reports 0
+     *     stores and 5 pointer hand-offs -- one memset (FUN_8c070f76) and
+     *     four memcpy sites in the VMU save region (0x8c093e06,
+     *     0x8c0dca28, 0x8c0dcb58, 0x8c0dccc2). It is the **save block**.
+     * So this API restores the puzzle from the save when flag 188 is set:
+     * state 3, armed, position from three saved bytes. A resume, not an
+     * input step. The real input lives at 0x8c031584 / 0x8c0316c8 in the
+     * same puzzle module (the only two pad reads there) -- see
+     * `src/puzzle_input.h` and todo.md (314).
+     *
+     * Still inert here: the resume needs the VMU block this port does not
+     * load. Correct empty shape already.
+     * Ground-truthed via FUN_8c028854 -> FUN_8c030ca0 -> FUN_8c07100c /
+     * FUN_8c07107e. */
     (void)s;
 }
 
@@ -15397,6 +15425,7 @@ static void api_469(asb_script_t *s)   /* [469] FUN_8c028358  launch_confirm_dia
      * this stub correctly pops nothing already; needs the same missing
      * modal-dialog UI framework as the puzzle-minigame launchers. */
     (void)s;
+    imode_build_confirm_widgets();
 }
 
 static void api_470(asb_script_t *s)   /* [470] FUN_8c028370  init_confirm_dialog(str_a, str_b) -> result */
@@ -15410,9 +15439,16 @@ static void api_470(asb_script_t *s)   /* [470] FUN_8c028370  init_confirm_dialo
      * session's earlier API[397]/[399]/[415]/[444]/[490] fixes). Return
      * value semantics aren't confirmed; pushes a placeholder 0, same
      * convention as api_460's unimplemented screen_effect. */
-    asb_pop_ref(s);
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+    /* 2026-08-24: IMPLEMENTIERT. FUN_8c0809ec, Reihenfolge wie im ROM:
+     * str_b liegt oben (die DC ruft FUN_8c0809ec(str_b, str_a)), die
+     * Vorgabeantwort ist 1, der Modus 11, und der Spielerschalter bleibt
+     * unberuehrt. Der Ergebnisplatz wird von imode_confirm_begin() selbst
+     * geschoben und beim Aufloesen ueberschrieben -- siehe
+     * interaction_mode.h. */
+    const char *str_b = asb_pop_str(s);
+    const char *str_a = asb_pop_str(s);
+    if (!imode_confirm_begin(s, str_a, str_b))
+        asb_push_int(s, 1);      /* Modalzustand belegt: DC-Vorgabe melden */
 }
 
 static void api_471(asb_script_t *s)   /* [471] FUN_8c0283ac  launch_elevator_puzzle() */
@@ -15426,6 +15462,7 @@ static void api_471(asb_script_t *s)   /* [471] FUN_8c0283ac  launch_elevator_pu
      * missing modal-minigame UI framework, not implemented here. This
      * stub correctly pops nothing already. */
     (void)s;
+    imode_build_elevator_widgets();
 }
 
 static void api_472(asb_script_t *s)   /* [472] FUN_8c0283c4  init_confirm_dialog2(int_c, int_d, str_a, str_b) -> result */
@@ -15439,11 +15476,17 @@ static void api_472(asb_script_t *s)   /* [472] FUN_8c0283c4  init_confirm_dialo
      * Was a bare stub with no pops -- another real stack-imbalance bug,
      * same class as api_470 above. Return semantics unconfirmed; pushes
      * a placeholder 0. */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_ref(s);
-    asb_pop_ref(s);
-    asb_push_int(s, 0);
+    /* 2026-08-24: IMPLEMENTIERT. FUN_8c07f5bc(str_b, str_a, int_d, int_c).
+     * Der Fund, der das Etikett schaerft: das VIERTE Argument wird nach
+     * 0x8c243ce0 geschrieben -- und genau dieses Wort gibt die Funktion am
+     * Ende zurueck. Es ist also die Vorgabeantwort, nicht irgendein
+     * Zusatzwert. Modus 9, Spielerschalter aus. */
+    int   int_d = asb_pop_int(s);
+    int   int_c = asb_pop_int(s);
+    const char *str_b = asb_pop_str(s);
+    const char *str_a = asb_pop_str(s);
+    if (!imode_confirm2_begin(s, str_a, str_b, int_c, int_d))
+        asb_push_int(s, int_d);
 }
 
 static void api_473(asb_script_t *s)   /* [473] FUN_8c028418  init_enter_code_keypad_widgets (tentative) */
@@ -15454,6 +15497,7 @@ static void api_473(asb_script_t *s)   /* [473] FUN_8c028418  init_enter_code_ke
      * (todo.md's "Block 2 deep pass, batch 5" find). No keypad UI
      * exists on this port, so correct empty shape already. */
     (void)s;
+    imode_build_keypad_widgets();
 }
 
 static void api_474(asb_script_t *s)   /* [474] FUN_8c028430  run_enter_code_keypad(a,b,c,d) (tentative) */
@@ -15463,11 +15507,20 @@ static void api_474(asb_script_t *s)   /* [474] FUN_8c028430  run_enter_code_key
      * digit-by-digit). Pushes 1 int result. Ground-truthed via
      * FUN_8c028430. Pop the 4 values and push a 0 sentinel (previous
      * stub did neither — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+    /* 2026-08-24: IMPLEMENTIERT, und das Etikett war zu schwach.
+     * FUN_8c080e58 legt die vier Argumente nach 0x8c243e98/9c/a0/a4 und
+     * vergleicht sie am Ende Stelle fuer Stelle mit dem, was der Spieler
+     * eingetippt hat (0x8c0810b2..0x8c0810e4): die vier Zahlen sind der
+     * ERWARTETE Code, der Rueckgabewert ist "stimmt ueberein". Abbruch
+     * (0x8c243e90 == -1) gibt 0. Die Stellenzahl steht nicht im Code,
+     * sondern in der Formatkette bei 0x8c13ac24: "_", "%d_", "%d%d_",
+     * "%d%d%d_", "%d%d%d%d" -- vier Stellen mit Schreibmarke. */
+    int d3 = asb_pop_int(s);
+    int d2 = asb_pop_int(s);
+    int d1 = asb_pop_int(s);
+    int d0 = asb_pop_int(s);
+    if (!imode_keypad_begin(s, d0, d1, d2, d3))
+        asb_push_int(s, 0);
 }
 
 static void api_475(asb_script_t *s)   /* [475] exit_pin_entry_mode — FUN_8c028480 -> FUN_8c081146 -> FUN_8c073870 */
@@ -15488,6 +15541,7 @@ static void api_475(asb_script_t *s)   /* [475] exit_pin_entry_mode — FUN_8c02
      * against FUN_8c080e58's only other write of DAT_8c243ec0. Correct
      * empty shape already. */
     (void)s;
+    imode_exit_pin();
 }
 
 static void api_476(asb_script_t *s)   /* [476] FUN_8c028494  init_punch_interface -- was mislabeled "map_op" */
@@ -15506,6 +15560,7 @@ static void api_476(asb_script_t *s)   /* [476] FUN_8c028494  init_punch_interfa
      * already fixed to the correct empty shape. No menu/HUD widget system
      * exists on this port, so this stays a no-op. */
     (void)s;
+    imode_build_punch_widgets();
 }
 
 static void api_477(asb_script_t *s)   /* [477] enter_special_interaction_mode(target_ref, resource_ref) -> 1 — FUN_8c0284b0 -> FUN_8c07fe70 */
@@ -15527,9 +15582,14 @@ static void api_477(asb_script_t *s)   /* [477] enter_special_interaction_mode(t
      * -> FUN_8c07fe70 -> FUN_8c073980/FUN_8c073870. Pop the 2 refs and
      * push a 1 (matching the DC's unconditional `return 1`, previous
      * stub did neither — same bug class as API[397] etc.). */
-    asb_pop_ref(s);
-    asb_pop_ref(s);
-    asb_push_int(s, 1);
+    /* 2026-08-24: IMPLEMENTIERT -- und eine Korrektur am Kommentar oben:
+     * FUN_8c07fe70 BLOCKIERT sehr wohl. Bei 0x8c07fece steht
+     * FUN_8c04efe0(0), unmittelbar hinter set_mode(9); zurueckgestellt wird
+     * der Modus nur nicht hier, sondern von API[478]. Rueckgabe immer 1. */
+    const char *resource_ref = asb_pop_str(s);
+    const char *target_ref   = asb_pop_str(s);
+    if (!imode_special_begin(s, target_ref, resource_ref))
+        asb_push_int(s, 1);
 }
 
 static void api_478(asb_script_t *s)   /* [478] exit_special_interaction_mode — FUN_8c0284ec -> FUN_8c07ff24 -> FUN_8c073870 */
@@ -15548,6 +15608,7 @@ static void api_478(asb_script_t *s)   /* [478] exit_special_interaction_mode �
      * against FUN_8c07fe70's only other write of DAT_8c243d70. Correct
      * empty shape already. */
     (void)s;
+    imode_exit_special();
 }
 
 static void api_479(asb_script_t *s)   /* [479] FUN_8c028a78  break_path_edge(name, ax,ay,az, bx,by,bz) */

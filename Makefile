@@ -60,6 +60,8 @@ SRC_OBJS = \
     src/licence.o \
     src/counter_widget.o \
     src/seq_puzzle.o \
+    src/interaction_mode.o \
+    src/puzzle_input.o \
     src/indicator.o \
     src/use_prompt.o \
     src/player_control.o \

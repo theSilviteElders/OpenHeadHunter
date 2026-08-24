@@ -27697,3 +27697,94 @@ war der Ausreisser, der (180) seit Wochen widersprach, in **derselben Datei**, i
 `api_271` die Tabelle korrekt beschreibt. Der Merksatz aus (179) — *dieselbe Datei
 zweimal fragen* — galt hier woertlich, und eine einzige `grep`-Zeile auf die
 Funktionsadresse haette beide Fehler zugleich verhindert.
+
+## (316) Die Widgetschicht der Interaktionsmodi — die ROM-Namen sind Dateipfade
+
+(313) liess `imode_build_*_widgets()` bei der blossen Nennung der Namen stehen, weil
+"ohne Widgetsystem ist der Name das einzige, was ohne Erfindung uebrigbleibt". Das war
+zu vorsichtig: die Namen **sind** Dateien, und die Dateien liegen in den Archiven.
+
+**Der Beleg kommt aus dem ROM selbst.** `FUN_8c08055c` (der Aufbau hinter `API[469]`)
+laedt seine Teile ueber `FUN_8c0a1914(<ordner>, <name>)`, und die Literale stehen
+hintereinander bei `0x8c13a91c`:
+
+    'Interface\selection\'  'select_back'  'select_no_nohilight'
+    'select_no_nohilight_german' / '_french' / '_spanish' / '_italian'
+    'select_no_hilight'  'select_no_hilight_german' / '_french' / ...
+
+Im Archiv `S27_HQ_3.AHF` liegen exakt diese Pfade als
+`HEADHUNTER\OBJECT\INTERFACE\SELECTION\SELECT_BACK.AOB` usw. Zwei Dinge bestaetigen die
+Zuordnung, ohne dass eines aus dem anderen folgt:
+
+1. **Nur die Teile mit Text haben Sprachfassungen.** `SELECT_YES_*`, `SELECT_NO_*` und
+   `PUNCH_START_*` liegen je fuenfmal im Archiv, `SELECT_BACK` genau einmal — und
+   `FUN_8c08055c` waehlt ueber `*0x8c152470`, dieselbe Sprachglobale, die `API[332]`
+   liest.
+2. **Das Hilight-Paar.** `API[457]`/`FUN_8c030b78` setzt bei zwei Objektreferenzen den
+   Sichtbarkeitsbyte gegenlaeufig. Genau dafuer liegen die Dateien als Paar vor:
+   `SELECT_YES_HILIGHT` + `SELECT_YES_NOHILIGHT`. Ghidras Beschreibung und der
+   Dateibestand passen zusammen, ohne voneinander abgeleitet zu sein.
+
+**Ein Nebenbefund, der die Platzierung entschied:** in `FUN_8c08055c` sind *alle* sechs
+Gleitkommaargumente an `FUN_8c09934a` `fldi0` — Null. Die DC uebergibt also keine
+Bildschirmkoordinaten; **die Lage steckt im Modell**. Nachgemessen an den geladenen
+Vertices: `SELECT_BACK` spannt `x[-285.5..285.5] y[-98.0..98.0]`, `TENDIGIT_BACK`
+`x[-285.5..285.5] y[-147.5..147.5]` — symmetrisch um den eigenen Ursprung, also ist
+der Ursprung die Bildschirmmitte und "in der Mitte zeichnen" richtig.
+
+**Nachgebaut** in `src/interaction_ui.{c,h}`: ein Ueberlagerungshaken
+(`kmyAddOverlayHook`, wie `use_prompt.c`), Satzverwaltung je Modalart, Zeichnen ueber
+`hud_sprite_draw` und Text ueber `ui_text_draw_now`. Bewusst getrennt von
+`interaction_mode.c` — der Zustand kommt aus dem Skriptlauf, das Bild aus dem
+Zeichenhaken.
+
+**Gemessen** (`HH_IUI_TEST=60`, `--ahf-index 15`, kopflos, mit Bildaufnahme):
+
+    Satz 1 geladen: SELECT_BACK=ok(30) SELECT_YES_HILIGHT=ok(6)
+                    SELECT_YES_NOHILIGHT=ok(6) SELECT_NO_HILIGHT=ok(6)
+                    SELECT_NO_NOHILIGHT=ok(6)
+    Satz 3 geladen: TENDIGIT_BACK=ok(30) TENDIGIT_KEY=ok(330) TENDIGIT_SELECT=ok(6)
+    Bild 61: Art=1 gezeichnet=3 Antwort=1
+    Bild 65: Art=1 gezeichnet=3 Antwort=0      <- nach imode_force_answer(0)
+    Bild 69: Art=3 gezeichnet=3 Anzeige="_"
+
+Die Aufnahmen zeigen es und nicht nur der Zaehler: bei `Antwort=1` ist **YES** gefuellt
+und NO nur umrandet, bei `Antwort=0` genau umgekehrt. Das ist die Regel aus
+`FUN_8c030b78` als Bildpaar. Das Tastenfeld zeichnet das echte 3x4-Gitter aus
+`TENDIGIT_KEY` (330 Dreiecke, die Ziffern 1-9 plus 0).
+
+**Drei Fehler, die erst das Bild bzw. der Durchlauf zeigte:**
+
+1. **Skalierung um den Faktor 200 daneben.** `hud_sprite_draw`s `scale` ist ein Faktor
+   auf Modelleinheiten, keine Pixelbreite (`use_prompt.c` faehrt 1.2f). Die erste
+   Fassung uebergab 260 — die Platte lag weit ausserhalb des Bildes, sichtbar blieb ein
+   roter Fleck. Ein Zaehler haette hier "3 gezeichnet" gemeldet und nichts gemerkt.
+2. **Die Marke sass neben dem Gitter.** `TENDIGIT_SELECT` markiert die aktuelle
+   **Taste**, nicht die eingetippte Stelle — die erste Fassung setzte sie auf
+   `imode_keypad_position()`. Jetzt fuehrt `interaction_mode.c` einen echten
+   Tastenzeiger ueber das 3x4-Gitter (`1 2 3 / 4 5 6 / 7 8 9 / _ 0 _`), und der Versatz
+   wird in **Modell**einheiten gerechnet, nicht in DC-Pixeln: die Lage geht ueber
+   `scale` in die Vertices ein, waehrend `dcx` ueber `rx` laeuft — und `rx` und `ry`
+   sind auf einem nicht-4:3-Fenster verschieden. In DC-Einheiten gerechnet haette es
+   nur bei 640x480 gestimmt. Gegenprobe: `HH_IMODE_KEYS` faehrt den Zeiger
+   `0 -> 8 -> 5 -> 2`, und die Aufnahme zeigt die Marke auf Taste 2.
+3. **Die erste eingetippte Ziffer fiel still weg.** `modal_begin()` nullt den Zustand
+   per `memset`, und `prev_digit` bedeutet mit 0 "die Taste 0 lag schon an" — die
+   Flankenerkennung fragt `prev_digit < 0`. Der Durchlauf `1.9.8.4.` begann darum mit
+   `"9_"` statt `"1_"`. Sichtbar war das an keinem Bild; nur die Folge der
+   Anzeigezeilen zeigte es. Behoben mit `g_m.prev_digit = -1`.
+
+**Die ganze Kette, zwei Arme, ein Ziffernunterschied:**
+
+    1.9.8.4 -> "_" "1_" "19_" "198_" "1984" -> Antwort=1 (Code stimmt)
+    1.9.8.5 -> "_" "1_" "19_" "198_" "1985" -> Antwort=0 (Code falsch)
+
+Die Zwischenanzeigen sind woertlich die Formatkette aus `0x8c13ac24`.
+
+**Offen:** Aufzug und Schlagflaeche bekommen keinen Satz — ihre Dateien sind
+gefunden und im Header benannt (`ELEVATOR_BACK/_SELECT/_KEY_1..4`,
+`PUNCH_BACK/_EMPTY/_SELECT/_START_HILIGHT/_FULL01..16`), aber beide haben einen
+eigenen Raetselzustand, den dieser Port nicht fuehrt; ohne den gaebe es nichts zu
+zeichnen. Ebenfalls offen: der Unterstrich `_` fehlt im Atlas `font_big`, sichtbar
+werden erst die Ziffern. Und die DC legt pro Widget einen echten 0x204-Byte-Datensatz
+im Objektpool an — hier ist es ein direkter Zeichenaufruf pro Bild.

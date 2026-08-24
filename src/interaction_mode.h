@@ -176,7 +176,14 @@ void interaction_mode_reset(void);
 const char *imode_message(void);     /* der Meldungstext, "" wenn keiner */
 const char *imode_display(void);     /* der Anzeigepuffer des Tastenfelds */
 int         imode_answer(void);      /* die aktuell gewaehlte Antwort */
+/* Setzt die Antwort ohne den Modalzustand zu beenden -- die DC tut das aus
+ * ihrem Ruecklauf heraus (FUN_8c080a84 schreibt 0x8c243e24 bei jedem
+ * Achsenausschlag). Fuer Messungen und fuer eine Zeichenschicht, die die
+ * Auswahl vorfuehren will. */
+void        imode_force_answer(int a);
 int         imode_keypad_position(void);
+/* 0..9 -- auf welcher Taste des 3x4-Gitters der Zeiger steht. */
+int         imode_keypad_key(void);
 int         imode_saved_mode(void);
 unsigned long imode_resolved_count(void);
 

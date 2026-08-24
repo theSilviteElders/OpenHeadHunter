@@ -15,6 +15,7 @@
 #include "puzzle_input.h"
 #include <time.h>
 #include "music.h"
+#include "object_type.h"
 #include "audio64.h"
 #include "seq_puzzle.h"
 #include "ui_text.h"
@@ -2124,6 +2125,10 @@ void asb_manager_clear(asb_manager_t *m)
      * freigegebenen Speicher. */
     interaction_mode_reset();
     puzzle_input_reset();
+    /* Die Typdatensaetze haengen an den Griffen aus API[49]/API[104], und
+     * die werden beim Levelwechsel neu vergeben -- ein Schatten aus dem
+     * vorigen Level gehoerte sonst zum falschen Modell. */
+    objtype_reset_all();
     asb_enemy_alerts_reset(); /* API[197]'s side table */
     hh_light_bindings_reset(); /* API[24]'s per-object SUN intensities */
     asb_item_interaction_reset(); /* API[231]'s level-shared script */

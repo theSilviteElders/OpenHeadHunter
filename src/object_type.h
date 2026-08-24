@@ -1,0 +1,87 @@
+/* object_type.h -- die typindizierten Zusatzdatensaetze, `API[54]`/`[55]`/`[152]`.
+ *
+ * RUECKNAHME zu todo.md (325). Dort stand, die drei APIs haengen an einer
+ * "typindizierten Objekttabelle, die der Port nicht hat". Der Port hat sie:
+ * `API[49]`/`asb_named_res_register()` **ist** die Portfassung von
+ * `FUN_8c0a1914`, und der zurueckgegebene Griff ist derselbe
+ * Ladereihenfolge-Index, den die DC als Typindex benutzt (belegt in
+ * todo.md (17)/(18)). Der Griff ist der Schluessel hier.
+ *
+ * Was fehlte, waren nur die zwei Nutzlastfelder des DC-Typdatensatzes:
+ *
+ *     typ+0x48  Schattenquader   <- API[152]
+ *     typ+0x4c  LOD-Kette        <- API[54] legt an, API[55] fuellt
+ *
+ * ---------------------------------------------------------------------
+ * Der Schattenquader, FUN_8c03eefc ausgelesen
+ * ---------------------------------------------------------------------
+ * Der Wrapper `FUN_8c023b50` poppt vier Floats und einen int und ruft
+ * `FUN_8c03eefc(r4=typ, fr4, fr5, fr6, fr7)`. Die vier Floats sind nicht
+ * austauschbar -- jeder hat seine Stelle:
+ *
+ *     fr5  ->  minx -= fr5;  maxx += fr5     der Rand in X
+ *     fr4  ->  minz -= fr4;  maxz += fr4     der Rand in Z
+ *     fr6  ->  die feste Hoehe aller vier Ecken
+ *     fr7  ->  ftrc, dann u16 nach rec+0x1a  die Toenung
+ *
+ * Davor laeuft die Funktion die Vertexliste des Typmodells ab (ueber den
+ * Zeiger bei `typ+0x08`, dann `+80`, Schrittweite 12) und bildet die
+ * **XZ-Huellbox**: `min/max` ueber x bei `+0` und z bei `+8`. Der Datensatz
+ * selbst ist 28 Byte (`FUN_8c09bf34(pool, 28)`), wird bei `typ+0x48`
+ * eingehaengt und traegt bei `+0x18` eine 1.
+ *
+ * Es ist also: **passe ein flaches Viereck an die Grundflaeche dieses
+ * Objekttyps an, auf gegebener Hoehe, mit gegebenem Rand und gegebener
+ * Toenung** -- ein Schlagschatten.
+ *
+ * NICHT hier: das Zeichnen. Der Port hat keinen Schattenrenderer (siehe
+ * `API[153]`/`kmSetCheapShadowMode`). Was hier steht, ist die Geometrie --
+ * gerechnet aus dem echten Modell, nicht geraten -- und `objtype_dump()`
+ * zeigt sie. Das ist bewusst die halbe Umsetzung: die Daten sind belegbar,
+ * der Zeichner waere ein eigener Baustein.
+ */
+
+#ifndef HH_OBJECT_TYPE_H
+#define HH_OBJECT_TYPE_H
+
+#define OBJTYPE_MAX      128      /* wie ASB_NAMED_RES_MAX */
+#define OBJTYPE_LOD_MAX    8
+
+typedef struct {
+    int   used;
+
+    /* API[152] */
+    int   shadow;             /* 1, sobald gesetzt                        */
+    float shadow_min[2];      /* XZ-Huellbox des Modells, schon geraendert */
+    float shadow_max[2];
+    float shadow_y;           /* fr6 -- die Hoehe aller vier Ecken         */
+    int   shadow_tint;        /* fr7 als u16, DC-Feld +0x1a                */
+    int   shadow_verts;       /* wie viele Vertices die Box gebildet haben */
+
+    /* API[54] / API[55] */
+    int   lod_slots;          /* wie viele Plaetze API[54] angelegt hat    */
+    int   lod_count;          /* wie viele API[55] gefuellt hat            */
+    float lod_threshold[OBJTYPE_LOD_MAX];
+    char  lod_name[OBJTYPE_LOD_MAX][64];
+} ObjTypeRecord;
+
+/* API[54]: `slots` leere Plaetze anlegen, Platz 0 mit `threshold` besetzen. */
+int objtype_init_lod_chain(int type, int slots, float threshold);
+
+/* API[55]: den naechsten freien Platz fuellen. Gibt den Platz zurueck, -1
+ * wenn die Kette voll ist -- die DC bricht hier mit "Error: Trying to load
+ * more LOD levels" ab, dieser Port meldet und macht weiter. */
+int objtype_add_lod_level(int type, const char *name, float threshold);
+
+/* API[152]. `min`/`max` sind die ROHE XZ-Huellbox; die Raender kommen hier
+ * drauf, damit der Aufrufer nichts vorrechnen muss. */
+int objtype_set_ground_shadow(int type, const float bmin[2], const float bmax[2],
+                              int nverts, float pad_x, float pad_z,
+                              float y, int tint);
+
+const ObjTypeRecord *objtype_get(int type);
+int  objtype_count(void);
+void objtype_reset_all(void);
+void objtype_dump(const char *why);
+
+#endif /* HH_OBJECT_TYPE_H */

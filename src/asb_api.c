@@ -32,6 +32,7 @@
 #include "interaction_mode.h"
 #include "interaction_ui.h"
 #include "music.h"
+#include "object_type.h"
 #include "puzzle_input.h"
 #include "cani_loader.h"
 #include "ui_text.h"
@@ -464,6 +465,9 @@ int  asb_get_player_slot(void)     { return g_asb_player_slot; }
 /* Resolve an object handle popped off the script stack (an objman slot
  * index, matching the convention used throughout this file) to a
  * GameObject*, or NULL if out of range / the slot is empty. */
+static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
+                                 int *out_verts);
+
 static GameObject *asb_resolve_obj(int handle)
 {
     ObjectManager *mgr = objman_get_global();
@@ -3581,8 +3585,13 @@ static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448  init_object_lod_ch
      * FUN_8c021448/FUN_8c098a04. No object-type/LOD table exists on this
      * port; pop the correct shape (previous stub popped nothing — same
      * bug class as API[397] etc.). */
-    asb_pop_float(s);
-    asb_pop_int(s); asb_pop_int(s);
+    /* 2026-08-24: UMGESETZT. Pop-Form wie gehabt; der zuletzt gepoppte
+     * int ist der Typ, der andere die Plaetzezahl, der Float die Schwelle
+     * der ersten Stufe. */
+    float threshold = asb_pop_float(s);
+    int   slots     = asb_pop_int(s);
+    int   type      = asb_pop_int(s);
+    objtype_init_lod_chain(type, slots, threshold);
 }
 
 static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490  add_object_lod_level */
@@ -3628,10 +3637,16 @@ static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490  add_object_lod_lev
      * table exists on this port, so pop the correct shape to keep the
      * stack balanced (previous stub popped nothing — same bug class as
      * API[397] etc.); behavior not implemented. */
-    asb_pop_float(s);
-    asb_pop_int(s);
-    asb_pop_ref(s);
-    asb_pop_ref(s);
+    /* 2026-08-24: UMGESETZT. Die zwei Refs sind (Verzeichnis, Name) der
+     * neuen Stufe -- dieselbe Paarung, die API[49] nimmt --, dahinter der
+     * Typ und die Entfernungsschwelle. */
+    float threshold = asb_pop_float(s);
+    int   type      = asb_pop_int(s);
+    const char *name = asb_pop_str(s);
+    const char *dir  = asb_pop_str(s);
+    char full[128];
+    snprintf(full, sizeof(full), "%s%s", dir ? dir : "", name ? name : "");
+    objtype_add_lod_level(type, full, threshold);
 }
 
 static void api_056(asb_script_t *s)   /* [ 56] FUN_8c0212aa  string_copy */
@@ -6133,8 +6148,26 @@ static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50  init_object_ground
      * Ground-truthed via FUN_8c023b50/FUN_8c03eefc. No object-type/
      * shadow system exists on this port; pop the correct shape (previous
      * stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s);
+    /* 2026-08-24: UMGESETZT, Datenhaelfte. Die vier Floats sind aus
+     * FUN_8c03eefc platziert und NICHT austauschbar:
+     *     fr5 -> Rand in X   (minx -= fr5, maxx += fr5)
+     *     fr4 -> Rand in Z   (minz -= fr4, maxz += fr4)
+     *     fr6 -> die feste Hoehe aller vier Ecken
+     *     fr7 -> ftrc, dann u16 nach rec+0x1a: die Toenung
+     * Der Wrapper legt pop#1..#4 auf fr7..fr4, pop#5 ist der Typ. */
+    float tint  = asb_pop_float(s);   /* fr7 */
+    float y     = asb_pop_float(s);   /* fr6 */
+    float pad_x = asb_pop_float(s);   /* fr5 */
+    float pad_z = asb_pop_float(s);   /* fr4 */
+    int   type  = asb_pop_int(s);
+
+    float bmin[2], bmax[2]; int nv = 0;
+    if (asb_type_model_bounds(type, bmin, bmax, &nv))
+        objtype_set_ground_shadow(type, bmin, bmax, nv, pad_x, pad_z,
+                                  y, (int)tint);
+    else
+        fprintf(stderr, "[objtype] Typ %d: kein Modell hinter dem Griff -- "
+                        "Schatten nicht berechenbar\n", type);
 }
 
 static void api_153(asb_script_t *s)   /* [153] FUN_8c023bb0  set_cheap_shadow_mode */
@@ -7063,6 +7096,60 @@ static int asb_named_res_archive(int handle, char *out, size_t n)
     out[len] = 0;
     return 1;
 }
+
+/* Die XZ-Huellbox des Modells hinter einem Typgriff -- die Portfassung von
+ * FUN_8c03eefcs Vertexdurchlauf. Das Modell wird dafuer einmal geladen und
+ * sofort wieder freigegeben; AOBModel ist zu gross fuer den Stapel. */
+static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
+                                 int *out_verts)
+{
+    /* Auf der DC ist das EIN Indexraum: `API[105]` liefert einen Index in
+     * dieselbe Tabelle `_DAT_8c24dab8`, die `API[49]` fuellt. Dieser Port
+     * fuehrt zwei getrennte Tabellen -- die Namensregistrierung und die
+     * Fahrzeugtypen --, also wird hier erst die eine, dann die andere
+     * gefragt und protokolliert, welche geantwortet hat. Die Zweiteilung
+     * ist eine Abweichung des Ports, keine des ROMs. */
+    const char *path = asb_named_res_ahf_path(handle);
+    const char *src  = "named_res";
+    if (!path && handle > 0 && handle <= ASB_VEHICLE_SLOTS &&
+        g_vehicle_types[handle - 1].registered &&
+        g_vehicle_types[handle - 1].ahf[0]) {
+        path = g_vehicle_types[handle - 1].ahf;
+        src  = "Fahrzeugtyp";
+    }
+    if (!path) return 0;
+    fprintf(stderr, "[objtype] Typ %d -> %s (%s)\n", handle, path, src);
+
+    AOBModel *m = (AOBModel *)calloc(1, sizeof(AOBModel));
+    if (!m) return 0;
+
+    char arch[64];
+    const char *cur = game_ahf_get_name();
+    int swapped = 0;
+    if (asb_named_res_archive(handle, arch, sizeof(arch)) &&
+        (!cur || strcasecmp(arch, cur) != 0))
+        swapped = game_ahf_swap_to(arch);
+    int ok = aob_load(path, m);
+    if (swapped) game_ahf_swap_restore();
+
+    if (ok && m->vertex_count > 0) {
+        bmin[0] = bmax[0] = m->vertices[0].x;
+        bmin[1] = bmax[1] = m->vertices[0].z;
+        for (int i = 1; i < m->vertex_count; i++) {
+            float x = m->vertices[i].x, z = m->vertices[i].z;
+            if (x < bmin[0]) bmin[0] = x;
+            if (x > bmax[0]) bmax[0] = x;
+            if (z < bmin[1]) bmin[1] = z;
+            if (z > bmax[1]) bmax[1] = z;
+        }
+        if (out_verts) *out_verts = m->vertex_count;
+    } else {
+        ok = 0;
+    }
+    free(m);
+    return ok;
+}
+
 
 static AsbEnemySpawn g_enemy_spawns[ASB_MAX_ENEMY_SPAWNS];
 static int           g_enemy_spawn_count = 0;

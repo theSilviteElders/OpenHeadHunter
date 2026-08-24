@@ -28316,3 +28316,68 @@ Schattenzeichner.
 **Nicht umgesetzt, und das ist die Entscheidung, nicht das Ergebnis von Zeitmangel.**
 Ein Schattenquader, den niemand zeichnet, waere derselbe hohle Eintrag wie oben.
 Festgehalten ist die Struktur: ein Blocker, zwei Bausteine, 360 Stellen dahinter.
+
+## (326) RUECKNAHME zu (325): die Typtabelle gibt es im Port — `API[54]`/`[55]`/`[152]` laufen
+
+(325) hat gerade behauptet, die drei APIs haengen an einer "typindizierten
+Objekttabelle, die der Port nicht hat". **Falsch, und schon in (17)/(18) widerlegt.**
+`API[49]` ist die Portfassung von `FUN_8c0a1914`, und der zurueckgegebene Griff ist
+derselbe Ladereihenfolge-Index, den die DC als Typindex benutzt. Der Griff **ist** die
+Tabelle. Gefehlt haben nur die zwei Nutzlastfelder `typ+0x48` (Schatten) und
+`typ+0x4c` (LOD-Kette).
+
+Das ist innerhalb einer Sitzung der vierte Fall, in dem eine als Blocker notierte Sache
+kleiner war als die Notiz -- (315), (319), (322) und jetzt (325). Alle vier Male stand
+die Wahrheit schon im Projekt.
+
+**`FUN_8c03eefc` ausgelesen.** Der Wrapper `FUN_8c023b50` poppt vier Floats und einen
+int und ruft `FUN_8c03eefc(r4=typ, fr4, fr5, fr6, fr7)`. Die vier sind **nicht**
+austauschbar:
+
+    fr5  ->  minx -= fr5;  maxx += fr5      der Rand in X
+    fr4  ->  minz -= fr4;  maxz += fr4      der Rand in Z
+    fr6  ->  die feste Hoehe aller vier Ecken
+    fr7  ->  ftrc, dann u16 nach rec+0x1a   die Toenung
+
+Davor laeuft sie die Vertexliste des Typmodells ab (Zeiger bei `typ+0x08`, dann `+80`,
+Schrittweite 12) und bildet die XZ-Huellbox (x bei `+0`, z bei `+8`). Der Datensatz ist
+28 Byte, haengt bei `typ+0x48` und traegt bei `+0x18` eine 1.
+
+**Umgesetzt** in `src/object_type.{c,h}`: Schattenquader und LOD-Kette je Typ, verdrahtet
+an `API[152]`, `API[54]` und `API[55]`.
+
+**Gemessen** (S27_HQ_1, `--ahf-index 13`, kopflos) -- und die LOD-Ketten sind der
+Verkehr aus (21):
+
+    [objtype] Typ 9: LOD-Kette mit 2 Plaetzen, Schwelle Stufe 0 = 50
+    [objtype] Typ 9: LOD-Stufe 1 = 'Cars\Bigfoot_low' ab 150
+    [objtype] Typ 9 -> OBJECT\Cars\Bigfoot.AOB (Fahrzeugtyp)
+    [objtype] Typ 9: Schatten x[-196.3..370.1] z[-82.3..542.8] auf y=-20.0,
+                     Toenung 100, aus 260 Vertices (Rand x=5.0 z=0.0)
+
+Also: Vollmodell bis Entfernung 50, `_low` ab 150, Schatten 20 Einheiten unter dem
+Fahrzeug mit Toenung 100. Der X-Rand ist bei `DodgePickup` **-15.0** -- ein negativer
+Rand, der den Schatten einzieht; genau darum ist es wichtig, dass fr4 und fr5 nicht
+verwechselt werden.
+
+**KONTROLLARM ueber einen zweiten, unabhaengigen Parser.** `aob_viewer --export-split`
+hat einen eigenen AOB-Parser, der nichts mit `src/aob_loader.c` teilt:
+
+    aob_viewer: 260 Vertices, x[-191.3..365.1], z[-82.3..542.8]
+                mit Rand 5.0 -> x[-196.3..370.1]
+    Spiellauf:  x[-196.3..370.1] z[-82.3..542.8], aus 260 Vertices
+
+Bis auf die Nachkommastelle gleich, aus zwei getrennten Codewegen.
+
+**Eine Abweichung, benannt statt versteckt:** auf der DC ist das **ein** Indexraum --
+`API[105]` liefert einen Index in dieselbe Tabelle, die `API[49]` fuellt. Dieser Port
+fuehrt zwei getrennte Tabellen (Namensregistrierung und Fahrzeugtypen), also fragt
+`asb_type_model_bounds()` erst die eine, dann die andere, und protokolliert welche
+geantwortet hat. Bei den 30 Aufrufstellen je Level antwortet die Fahrzeugtabelle.
+
+**Nicht umgesetzt: das Zeichnen.** Der Port hat keinen Schattenrenderer (`API[153]`
+schaltet auf der DC `kmSetCheapShadowMode`). Was hier steht, ist die Geometrie --
+gerechnet aus dem echten Modell, gegen einen zweiten Parser geprueft. Der Zeichner ist
+ein eigener, klar umrissener Baustein.
+
+Balken 3: 41,5% -> 42,0% (260/619).

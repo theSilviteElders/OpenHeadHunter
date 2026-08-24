@@ -27788,3 +27788,82 @@ eigenen Raetselzustand, den dieser Port nicht fuehrt; ohne den gaebe es nichts z
 zeichnen. Ebenfalls offen: der Unterstrich `_` fehlt im Atlas `font_big`, sichtbar
 werden erst die Ziffern. Und die DC legt pro Widget einen echten 0x204-Byte-Datensatz
 im Objektpool an — hier ist es ein direkter Zeichenaufruf pro Bild.
+
+## (317) Die Kameraparameterfamilie `API[127]`..`[130]` — drei Etiketten zeigten in die falsche Richtung
+
+Die Familie stand in `asb_api.c` durchweg mit `(tentative)` und Namen aus der
+Tabellenposition. Vier davon sind jetzt aus dem ROM belegt, und drei waren nicht bloss
+unscharf, sondern falsch herum.
+
+**Der Kameradatensatz.** Zeigertabelle bei `0x8c2051d0`, ein Zeiger je Slot. Aus dieser
+Runde belegte Felder:
+
+| Offset | Inhalt | wer schreibt/liest |
+|---|---|---|
+| `+0x90/94/98` | Drehung (Radiant) | `API[131]` schreibt, `API[130]` liest |
+| `+0x9c` ff. | Blickziel | `API[125]`/`[126]` |
+| `+0xa8` | Flaggenwort: Bit `0x4` Drehung gueltig, Bit `0x8` zweite Quelle | |
+| `+0xac` | **Zeiger auf das angehaengte Objekt** | `API[128]` setzt, `API[129]` loescht, `API[127]` liest |
+| `+0xb0/b4/b8` + `+0xbc` | drei Floats + ein Int | `API[132]` |
+| `+0xcc` ff. | zweite Drehungsquelle | `API[130]`s Bit-`0x8`-Zweig |
+| `+0x10c` | 12 Byte, ueber `FUN_8c123e20` gefuellt | `API[129]` |
+| `+0x118/11c/120` | Versatztripel zum Anhaengsel | `API[128]` |
+| `+0x170`, `+0x174` | zwei Floats, von `API[129]` auf 1.0 gesetzt | |
+
+**`API[127]` ist ein GETTER, kein Setzer.** `FUN_8c0331f6(slot, px, py, pz)` holt
+`*(inst+0xac)`, geht 8 Byte hinein und laesst `FUN_8c09aeb2` die Matrixelemente
+**12/28/44** herausziehen -- die Translationsspalte einer 4x4, also die Weltposition des
+Angehaengten. Die drei Werte schreibt es durch die uebergebenen Zeiger. Das alte
+`set_camera_param_c(a,b,c,d)` hatte die Richtung vertauscht.
+
+**`API[128]` benennt sich im Wrapper selbst.** `FUN_8c02335c` poppt einen Float und zwei
+Ints und ruft dann
+
+    FUN_8c033660(r4=slot, r5=objekt, fr4=0.0, fr5=f, fr6=0.0)
+
+-- **X und Z sind fest Null**, nur die Hoehe kommt vom Skript. Also
+`camera_attach_to_object(slot, objekt, hoehe)`, nicht `set_camera_param_d(f, a, b)`.
+
+**`API[130]`: "the DC squares whatever that function wrote" war eine Fehllesung.** Der
+alte Kommentar las die drei `fmul fr3,fr2` hinter dem Aufruf als Quadrierung. `fr3`
+traegt aber das Literal von `0x8c02344c`, und das ist **57.29578 = 180/pi**: eine
+Umrechnung von Radiant in **Grad**. Damit ist die Familie geschlossen -- `API[131]`
+multipliziert mit `0.01745329` (pi/180) und legt Radiant ab, `API[130]` holt sie zurueck
+und multipliziert mit `180/pi`. Zwei Literale, die sich gegenseitig belegen.
+
+**`API[129]`** loescht `+0xac`, also das Anhaengsel -- das ist verdrahtet. Die beiden
+`1.0f` auf `+0x170`/`+0x174` bleiben aus: der Port fuehrt die Felder nicht, und die
+frueher notierte Lesart "cancel any in-progress camera transition" stuetzt sich allein
+darauf, dass 1.0 nach "voll gewichtet" aussieht. Vermerkt statt erfunden.
+
+**Ein Detail, das auf 64-Bit-Wirten sonst gebrochen waere:** `API[127]` und `API[130]`
+poppen auf der DC alle vier Werte ueber `FUN_8c0dc150` (Ganzzahl) -- aber drei davon
+**sind Zeiger**. `asb_pop_int` schneidet hier auf 32 Bit; die Handler nehmen deshalb
+`asb_pop_ref`.
+
+**Gemessen** (`HH_CAM_TEST=60`, `--ahf-index 15`, kopflos). Jeder Wert wird vor dem
+Lesen auf `-12345` gesetzt, damit "nicht geschrieben" nicht wie eine plausible Null
+aussieht:
+
+    Drehung Slot 9: gesetzt (30, -45, 90) Grad -> gelesen=1
+                    Radiant (0.52360, -0.78540, 1.57080) -> Grad (30.000, -45.000, 90.000)
+    Drehung Slot 200 (nie gesetzt): gelesen=0 (-12345, -12345, -12345)
+    Objekt auf (100, 200, 300) gesetzt, Versatz (3, 12, -7):
+                    gelesen=1 (103.00, 212.00, 293.00)
+    nach dem Loesen: gelesen=0 (-12345, -12345, -12345), Objekt=-1
+
+Die Positionsprobe brauchte einen zweiten Anlauf: der erste nahm das erste aktive
+Objekt, und **jedes** stand im Ursprung -- `0 + 12 = 12` waere auch dann richtig
+gewesen, wenn die Position gar nicht aus dem Objekt kaeme. Erst eine gesetzte Position
+und drei verschiedene Versaetze pruefen beide Summanden und die Achsenzuordnung.
+
+**Was das heute am Spiel aendert: nichts Sichtbares.** Der Korpus auf cd1 ruft
+`API[127]` und `API[128]` **null** Mal, `API[129]` zweimal, `API[130]` und `API[131]` je
+einmal. Das ist Infrastruktur -- richtig, aber ohne Aufrufer. Es hier zu notieren ist
+wichtiger, als die Zahl im Balken zu feiern.
+
+**Offen** bleibt der Rest der Familie: `API[132]` (`+0xb0..0xbc`), `[133]` (spawnt ueber
+`FUN_8c09934a` etwas Kamerabezogenes), `[134]` (sieben Floats), `[135]`, `[136]`,
+`[138]`, `[139]`, `[140]`, `[141]`, `[145]`, `[146]`. Alle Ziele liegen im
+zusammenhaengenden Block `0x8c0331f6..0x8c0338dc`; die Feldtabelle oben ist der
+Einstieg dafuer.

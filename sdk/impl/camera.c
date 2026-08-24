@@ -1,6 +1,7 @@
 #include "camera.h"
 #include "kamui2.h"
 #include "sh4math.h"
+#include "../../src/object.h"
 #include <GL/gl.h>
 #include <string.h>
 #include <math.h>
@@ -299,6 +300,12 @@ typedef struct {
     float target[3];
     float rot[3];     /* radians, as the DC stores it after its own deg->rad scale */
     float fov_x_deg;  /* stored as the script passed it — see camera_slot_set_fov_deg */
+    /* Das Anhaengsel: DC `inst+0xac` und das Versatztripel `inst+0x118..0x120`.
+     * `attach` haelt das Objekt-Handle + 1, damit 0 "nichts" bleibt -- dieselbe
+     * Handhabe wie ueberall sonst im Port, wo ein Index-plus-1 als Griff
+     * dient. */
+    int   attach;
+    float attach_off[3];
     uint8_t has_target, has_rot, has_fov;
     uint8_t warned_missing;   /* rate-limits camera_slot_set_active's warning */
 } CameraSlot;
@@ -503,6 +510,62 @@ int camera_slot_set_active(int idx)
         }
         if (sl->has_fov) cam_apply_slot0_fov();
     }
+    return 1;
+}
+
+/* API[128] / FUN_8c033660. */
+void camera_slot_attach(int idx, int obj_handle, float ox, float oy, float oz)
+{
+    if (!CAM_SLOT_OK(idx)) return;
+    g_cam_slots[idx].attach = obj_handle + 1;
+    g_cam_slots[idx].attach_off[0] = ox;
+    g_cam_slots[idx].attach_off[1] = oy;
+    g_cam_slots[idx].attach_off[2] = oz;
+}
+
+/* API[129] / FUN_8c0336c4 -- nur die Haelfte, die dieser Port fuehrt: das
+ * Loesen. Die beiden 1.0-Schreibvorgaenge auf `inst+0x170`/`+0x174` haben
+ * hier kein Gegenstueck, weil der Port die zugehoerigen Felder nicht fuehrt;
+ * das ist im Handler vermerkt statt hier stillschweigend erfunden. */
+void camera_slot_detach(int idx)
+{
+    if (!CAM_SLOT_OK(idx)) return;
+    g_cam_slots[idx].attach = 0;
+}
+
+int camera_slot_attached_object(int idx)
+{
+    if (!CAM_SLOT_OK(idx)) return -1;
+    return g_cam_slots[idx].attach - 1;
+}
+
+/* API[127] / FUN_8c0331f6: die Translationsspalte der Matrix des Angehaengten,
+ * plus der Versatz. */
+int camera_slot_attached_position(int idx, float out[3])
+{
+    if (!CAM_SLOT_OK(idx) || !out) return 0;
+    int h = g_cam_slots[idx].attach - 1;
+    if (h < 0) return 0;
+    GameObject *o = objman_get(objman_get_global(), h);
+    if (!o) return 0;
+    /* 3x4 zeilenweise, Translation auf m[3]/m[7]/m[11] -- die DC liest
+     * 12/28/44 einer 4x4, dieselben drei Werte. */
+    out[0] = o->world_matrix[3]  + g_cam_slots[idx].attach_off[0];
+    out[1] = o->world_matrix[7]  + g_cam_slots[idx].attach_off[1];
+    out[2] = o->world_matrix[11] + g_cam_slots[idx].attach_off[2];
+    return 1;
+}
+
+/* API[130] / FUN_8c033460. Radiant, wie die Spiegel 0x8c205950/54/58 sie
+ * fuehren -- FUN_8c03335e schreibt dorthin, was API[131] nach der
+ * Grad->Radiant-Umrechnung uebergibt. */
+int camera_slot_get_rotation(int idx, float out[3])
+{
+    if (!CAM_SLOT_OK(idx) || !out) return 0;
+    if (!g_cam_slots[idx].has_rot) return 0;
+    out[0] = g_cam_slots[idx].rot[0];
+    out[1] = g_cam_slots[idx].rot[1];
+    out[2] = g_cam_slots[idx].rot[2];
     return 1;
 }
 

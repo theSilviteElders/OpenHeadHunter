@@ -5422,24 +5422,53 @@ static void api_126(asb_script_t *s)   /* [126] FUN_8c0232d4  get_camera_positio
     }
 }
 
-static void api_127(asb_script_t *s)   /* [127] FUN_8c023318  set_camera_param_c(a,b,c,d) (tentative) */
+static void api_127(asb_script_t *s)   /* [127] FUN_8c023318  get_camera_attached_position(slot, &x, &y, &z) */
 {
     /* DC: pops 4 ints, forwards them to a sibling camera-parameter
      * setter (FUN_8c0331f6). Ground-truthed via FUN_8c023318. Same
      * camera-cluster situation as API[125] above — pop the 4 values
      * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* 2026-08-24: das Etikett war die Himmelsrichtung falsch -- das ist ein
+     * GETTER, kein Setzer. FUN_8c0331f6 holt `*(inst+0xac)` aus dem
+     * Kameradatensatz (Zeigertabelle 0x8c2051d0), geht 8 Byte hinein und
+     * laesst FUN_8c09aeb2 die Matrixelemente **12/28/44** herausziehen -- die
+     * Translationsspalte einer 4x4, also die Weltposition des angehaengten
+     * Objekts. Die drei Werte schreibt es durch die uebergebenen Zeiger.
+     *
+     * Die DC poppt alle vier ueber FUN_8c0dc150 (Ganzzahl), aber drei davon
+     * SIND Zeiger; auf einem 64-Bit-Wirt wuerde asb_pop_int sie abschneiden,
+     * also muessen es hier Referenzen sein. */
+    float *pz = (float *)asb_pop_ref(s);
+    float *py = (float *)asb_pop_ref(s);
+    float *px = (float *)asb_pop_ref(s);
+    int    slot = asb_pop_int(s);
+    float  p[3];
+    if (camera_slot_attached_position(slot, p)) {
+        if (px) *px = p[0];
+        if (py) *py = p[1];
+        if (pz) *pz = p[2];
+    }
 }
 
-static void api_128(asb_script_t *s)   /* [128] FUN_8c02335c  set_camera_param_d(f, a, b) (tentative) */
+static void api_128(asb_script_t *s)   /* [128] FUN_8c02335c  camera_attach_to_object(slot, object, height) */
 {
     /* DC: pops 1 float (discarded immediately by the DC body itself) +
      * 2 ints, forwards to a sibling camera-parameter setter
      * (FUN_8c033660). Ground-truthed via FUN_8c02335c. Same camera-
      * cluster situation as API[125] above — pop the 3 values (previous
      * stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_float(s);
-    asb_pop_int(s); asb_pop_int(s);
+    /* 2026-08-24: der Wrapper selbst benennt die Funktion. Er poppt einen
+     * Float und zwei Ints und ruft dann
+     *     FUN_8c033660(r4=slot, r5=objekt, fr4=0.0, fr5=f, fr6=0.0)
+     * -- **X und Z sind fest Null**, nur die Hoehe kommt vom Skript. Das
+     * Ziel schreibt `inst+0xac = objekt` und das Tripel nach
+     * `inst+0x118/11c/120`. Also: haenge die Kamera an dieses Objekt, `f`
+     * Einheiten darueber. "set_camera_param_d(f,a,b)" war ein Platzhalter
+     * aus der Tabellenposition. */
+    float height = asb_pop_float(s);
+    int   object = asb_pop_int(s);
+    int   slot   = asb_pop_int(s);
+    camera_slot_attach(slot, object, 0.0f, height, 0.0f);
 }
 
 static void api_129(asb_script_t *s)   /* [129] FUN_8c0233a0  reset_camera_blend_weights (tentative) */
@@ -5452,22 +5481,58 @@ static void api_129(asb_script_t *s)   /* [129] FUN_8c0233a0  reset_camera_blend
      * transition" call. Ground-truthed via FUN_8c0233a0/FUN_8c0336c4.
      * Same camera-cluster situation as API[125] above — pop the 4 values
      * (previous stub already did this correctly — label-only fix). */
+    /* 2026-08-24: die Haelfte umgesetzt, die dieser Port fuehren kann.
+     * `slot+0xac = 0` ist das **Loesen des Anhaengsels**, das `API[128]`
+     * setzt -- dasselbe Feld, aus derselben Zeigertabelle. Das ist jetzt
+     * verdrahtet.
+     *
+     * Die beiden `1.0f` auf `slot+0x170`/`+0x174` bleiben aus: der Port
+     * fuehrt diese zwei Felder nicht, und sie zu erfinden hiesse, eine
+     * Zahl zu setzen, deren Wirkung niemand kennt. Die frueher hier
+     * stehende Lesart "cancel any in-progress camera transition" bleibt
+     * eine Vermutung -- sie stuetzt sich allein darauf, dass 1.0 nach
+     * "voll gewichtet" aussieht.
+     *
+     * Die drei Floats gehen im Wrapper (FUN_8c0233a0) NICHT an
+     * FUN_8c0336c4 -- der nimmt nur (slot, arg). Sie werden gepoppt und
+     * fallen weg; deshalb steht hier nur das Loesen. */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
-    asb_pop_int(s);
+    int slot = asb_pop_int(s);
+    camera_slot_detach(slot);
 }
 
-static void api_130(asb_script_t *s)   /* [130] FUN_8c0233e8  get_camera_squared_outparams (tentative) */
+static void api_130(asb_script_t *s)   /* [130] FUN_8c0233e8  get_camera_rotation_degrees(slot, &rx, &ry, &rz) */
 {
-    /* DC: pops 4 ints; 3 of them are used as *output* pointers passed to
-     * an untraced FUN_8c033460, then the DC squares whatever that
-     * function wrote through them in place. Ground-truthed via
-     * FUN_8c0233e8 (todo.md's "squared distance/speed threshold" find).
-     * Unlike API[183]'s safe ADDR_A out-parameter write, FUN_8c033460's
-     * own effect on those pointers is completely unresolved, so
-     * attempting the write here would be a guess, not a ground-truthed
-     * port — pop the 4 values only to keep the stack balanced (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+    /* 2026-08-24: IMPLEMENTIERT, und der alte Kommentar wird zurueckgenommen.
+     * Er las die drei `fmul fr3,fr2` hinter dem Aufruf als "the DC squares
+     * whatever that function wrote through them in place". Es ist keine
+     * Quadrierung: `fr3` traegt das Literal von `0x8c02344c`, und das ist
+     * **57.29578 = 180/pi**. Die drei Werte werden von Radiant in **Grad**
+     * umgerechnet.
+     *
+     * Damit ist die Familie geschlossen: `API[131]` nimmt Grad, multipliziert
+     * mit 0.01745329 (pi/180) und legt Radiant ab; `API[130]` holt sie
+     * zurueck und multipliziert mit 180/pi. Exakte Umkehrung -- zwei
+     * Literale, die sich gegenseitig belegen.
+     *
+     * FUN_8c033460 selbst waehlt die Quelle ueber das Flaggenwort
+     * `inst+0xa8`: Bit 0x4 -> die Spiegel 0x8c205950/54/58 (was
+     * FUN_8c03335e dorthin geschrieben hat), Bit 0x8 -> `inst+0xcc` ff.
+     * Dieser Port fuehrt nur den ersten Fall, weil nur `API[131]` schreibt.
+     *
+     * Wie bei `API[127]`: die DC poppt alle vier als Ganzzahl, aber drei sind
+     * Zeiger -- hier also Referenzen, sonst schneidet ein 64-Bit-Wirt sie ab. */
+    float *pz = (float *)asb_pop_ref(s);
+    float *py = (float *)asb_pop_ref(s);
+    float *px = (float *)asb_pop_ref(s);
+    int    slot = asb_pop_int(s);
+    float  r[3];
+    if (camera_slot_get_rotation(slot, r)) {
+        const float RAD2DEG = 57.29578f;   /* 0x8c02344c */
+        if (px) *px = r[0] * RAD2DEG;
+        if (py) *py = r[1] * RAD2DEG;
+        if (pz) *pz = r[2] * RAD2DEG;
+    }
 }
 
 static void api_131(asb_script_t *s)   /* [131] FUN_8c023450  set_camera_rotation_degrees(slot,rx,ry,rz) */

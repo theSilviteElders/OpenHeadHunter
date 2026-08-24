@@ -19,6 +19,7 @@
 #include "hud_radar.h"
 #include "player_control.h"
 #include "camera.h"
+#include "object.h"
 #include "kamui2.h"
 #include <stddef.h>
 #include <stdlib.h>
@@ -1484,6 +1485,100 @@ static uint8_t      *g_imode_pc0 = NULL;
 static unsigned long g_imode_skips0 = 0;
 static long          g_imode_deadline = 0;
 
+/* HH_CAM_TEST=<Bild>: die Kameraparameterfamilie API[127]/[128]/[130].
+ *
+ * Der Kontrollarm ist hier eingebaut statt angehaengt: jeder Wert wird VOR
+ * dem Lesen auf -12345 gesetzt. Schreibt der Getter nicht, steht das im
+ * Protokoll und laesst sich nicht mit einer plausiblen Null verwechseln.
+ * Zweiter Arm: ein nie beschriebener Slot muss die Sentinels stehen lassen.
+ */
+static void asb_camera_param_selftest(void)
+{
+    static int off = 0; static long want = -1;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_CAM_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 60;
+    }
+    if ((long)kmyGetFrameCount() < want) return;
+    off = 1;
+
+    const float S = -12345.0f;
+    float r[3];
+
+    /* 1. Drehung: API[131] hinein (Grad), API[130] heraus (Grad). */
+    camera_slot_set_rotation_deg(9, 30.0f, -45.0f, 90.0f);
+    r[0] = r[1] = r[2] = S;
+    int got = camera_slot_get_rotation(9, r);
+    fprintf(stderr, "[cam-test] Drehung Slot 9: gesetzt (30, -45, 90) Grad -> "
+                    "gelesen=%d Radiant (%.5f, %.5f, %.5f) -> Grad "
+                    "(%.3f, %.3f, %.3f)\n",
+            got, r[0], r[1], r[2],
+            r[0] * 57.29578f, r[1] * 57.29578f, r[2] * 57.29578f);
+
+    /* Kontrollarm: ein Slot, den nie jemand beschrieben hat. */
+    r[0] = r[1] = r[2] = S;
+    int got2 = camera_slot_get_rotation(200, r);
+    fprintf(stderr, "[cam-test] Drehung Slot 200 (nie gesetzt): gelesen=%d "
+                    "(%.1f, %.1f, %.1f) -- Sentinel ist %.1f\n",
+            got2, r[0], r[1], r[2], S);
+
+    /* 2. Anhaengsel: API[128] hinein, API[127] heraus. */
+    ObjectManager *om = objman_get_global();
+    int h = -1;
+    /* Bevorzugt ein Objekt, das NICHT im Ursprung steht: bei (0,0,0) waere
+     * "0 + 12 = 12" auch dann richtig, wenn die Position gar nicht aus dem
+     * Objekt kaeme. Erst eine Zahl ungleich Null prueft die Summe. */
+    for (int i = 0; i < 200 && om; i++) {
+        GameObject *o = objman_get(om, i);
+        if (o && (o->flags & OBJ_FLAG_ACTIVE) &&
+            (o->world_matrix[3] != 0.0f || o->world_matrix[7] != 0.0f ||
+             o->world_matrix[11] != 0.0f)) { h = i; break; }
+    }
+    for (int i = 0; i < 200 && om && h < 0; i++) {
+        GameObject *o = objman_get(om, i);
+        if (o && (o->flags & OBJ_FLAG_ACTIVE)) { h = i; break; }
+    }
+    if (h < 0) {
+        fprintf(stderr, "[cam-test] kein aktives Objekt -- Anhaengsel nicht "
+                        "pruefbar\n");
+        return;
+    }
+    GameObject *o = objman_get(om, h);
+    fprintf(stderr, "[cam-test] Objekt %d '%s' steht bei (%.2f, %.2f, %.2f)\n",
+            h, o->name[0] ? o->name : "?", o->world_matrix[3],
+            o->world_matrix[7], o->world_matrix[11]);
+
+    /* Kein Objekt in diesem Lauf steht ausserhalb des Ursprungs, und bei
+     * (0,0,0) waere "0 + 12 = 12" auch dann richtig, wenn die Position gar
+     * nicht aus dem Objekt kaeme. Also wird sie hier kurz gesetzt und danach
+     * zurueckgeschrieben -- so prueft die Summe wirklich beide Summanden. */
+    float save[3] = { o->world_matrix[3], o->world_matrix[7], o->world_matrix[11] };
+    o->world_matrix[3]  = 100.0f;
+    o->world_matrix[7]  = 200.0f;
+    o->world_matrix[11] = 300.0f;
+
+    /* Drei verschiedene Versaetze, damit ein vertauschter oder verworfener
+     * Versatz auffaellt. */
+    camera_slot_attach(9, h, 3.0f, 12.0f, -7.0f);
+    r[0] = r[1] = r[2] = S;
+    int got3 = camera_slot_attached_position(9, r);
+    fprintf(stderr, "[cam-test] Objekt auf (100, 200, 300) gesetzt, Versatz "
+                    "(3, 12, -7): gelesen=%d (%.2f, %.2f, %.2f) -- erwartet "
+                    "(103, 212, 293)\n", got3, r[0], r[1], r[2]);
+    o->world_matrix[3] = save[0]; o->world_matrix[7] = save[1];
+    o->world_matrix[11] = save[2];
+
+    camera_slot_detach(9);
+    r[0] = r[1] = r[2] = S;
+    int got4 = camera_slot_attached_position(9, r);
+    fprintf(stderr, "[cam-test] nach dem Loesen: gelesen=%d (%.1f, %.1f, %.1f)"
+                    " -- Sentinel ist %.1f, Objekt=%d\n",
+            got4, r[0], r[1], r[2], S, camera_slot_attached_object(9));
+}
+
 static void asb_interaction_selftest(asb_manager_t *m)
 {
     static int off = 0;
@@ -1794,6 +1889,7 @@ void asb_manager_execute_all(asb_manager_t *m)
      * Skript noch in diesem Bild freigeben. */
     interaction_mode_tick();
     puzzle_input_tick();
+    asb_camera_param_selftest();
     asb_interaction_selftest(m);
     asb_interaction_block_check();
 

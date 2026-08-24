@@ -28620,3 +28620,58 @@ naechste Faden, und er ist eng: ein Schreibscan auf `+0x28` in den Klassen-Inits
 **Fuer den Port heisst das noch nichts** -- es ist eine Landkarte, kein Code. Aber die
 Landkarte ist jetzt so genau, dass der naechste Schritt eine Frage statt einer Suche
 ist.
+
+## (333) KORREKTUR zu (332): die zehn Felder gehoeren dem KI-OBJEKT, nicht dem Gegnerdatensatz
+
+(332) hat zehn Offsets als "Felder des Gegnerdatensatzes" aufgeschrieben. Die Offsets
+stimmen, das **Etikett** nicht: sie gehoeren dem 836-Byte-KI-Objekt bei `gegner+0x20`.
+
+**Der Beleg steht in der ersten Zeile des Ticks selbst.** `FUN_8c0fb6f0` ruft als
+allererstes `FUN_8c0fb18c(p)`, und die tut:
+
+    e = *0x8c14b0bc + p[0x24] * 0x4d3c;
+
+Sie schlaegt den Gegnerdatensatz ueber einen **Index in `p[0x24]`** nach. Waere `p`
+selbst der Gegnerdatensatz, muesste sie sich nicht suchen. `p` ist also ein
+Begleitobjekt -- und der Spawner `FUN_8c0571f4` uebergibt an die anderen Einstiege
+desselben Moduls (`FUN_8c0fab50`, `FUN_8c0fb3e8`, `FUN_8c0fb41e`) woertlich
+`*(int *)(gegner + 0x20)`, das schon belegte KI-Objekt.
+
+**Berichtigte Karte -- alles am KI-Objekt (`gegner+0x20`):**
+
+| Offset | Inhalt |
+|---|---|
+| `+0x24` | **Index** des Gegners in der 0x4d3c-Tabelle |
+| `+0x28` | die Verhaltensklasse (0/1/2/5 haben einen Ruecklauf) |
+| `+0x2c` | das Objekt, mit dem der Bildlauf arbeitet |
+| `+0x70` | zweiter Zustand, eigener Schalter |
+| `+0x114` | u16, die aktuelle Animationsklammer |
+| `+0x11c`, `+0x234` | Indizes in die Klammertabelle |
+| `+0x138` | Zustand 1/2 mit eigenen Uebergaengen |
+| `+0x160` | der schon belegte Waffenindex -- **und** die Zeile, die
+`FUN_8c06877c` aus einer 28-Byte-Tabelle bei `+0x1ac` holt |
+| `+0x1b0` | das selbstloeschende Tor aus (327) |
+| `+0x2e0` ff. | Klanggeber-Handles, von `FUN_8c068ca4` gefuellt |
+
+Am **Gegnerdatensatz** bleiben aus frueheren Eintraegen: `+0x1c` das GameObject (320),
+`+0x20` dieses KI-Objekt, `+0x24` der Pfad (319), `+0x5c` das Argument der
+Sichtbarkeitsabfrage (330).
+
+Dass `+0x24` in beiden Strukturen belegt ist und **Verschiedenes** bedeutet, ist genau
+die Falle, in die (332) getappt ist.
+
+**Und es loest ein Raetsel aus diesem Durchgang.** Ich hatte gesucht, wer
+`gegner+0x28` auf etwas anderes als 0 setzt, und nichts gefunden -- der Spawner
+schreibt dort genau eine 0 (0x8c0573da). Kein Wunder: die Klasse steht gar nicht dort,
+sondern am KI-Objekt. Zwei Scans (das Gegnermodul, dann ROM-weit nach
+`mov #k,Rm; mov.l Rm,@(0x28,Rn)`) liefen ins Leere, weil sie die falsche Struktur
+absuchten. Der erste Scan fand ausserdem sechs scheinbare Treffer, die sich als
+**Literalpool-Bytes** entpuppten (`.byte 0x01, 0x8c` dahinter) -- ein Opcode-Scan ohne
+Codeprüfung findet Adressen, die zufaellig wie Befehle aussehen.
+
+> **Merksatz: bevor ein Offset in eine Feldkarte geht, pruefen, WELCHE Struktur der
+> Parameter ist.** Der billigste Test steht meist im Rumpf selbst: wenn eine Funktion
+> ihren eigenen Datensatz erst nachschlaegt, hat sie ihn nicht bekommen.
+
+Offen bleibt weiterhin, wer die Verhaltensklasse ins KI-Objekt schreibt -- aber die
+Frage ist jetzt richtig gestellt.

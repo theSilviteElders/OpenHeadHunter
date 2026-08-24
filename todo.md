@@ -28381,3 +28381,62 @@ gerechnet aus dem echten Modell, gegen einen zweiten Parser geprueft. Der Zeichn
 ein eigener, klar umrissener Baustein.
 
 Balken 3: 41,5% -> 42,0% (260/619).
+
+## (327) Der Klasse-0-"Bildruecklauf" ist NICHT die KI-Schleife
+
+`api_173`s Klassentabelle fuehrt fuer Klasse 0 (den generischen Wachmann) das Tripel
+`init1 = FUN_8c065d74`, `init2 = FUN_8c068ca4`, `per-frame = FUN_8c06877c`. Der
+Einstieg fuer die Gegner-KI schien damit klar. Er ist es nicht.
+
+`FUN_8c06877c(x)` ausgelesen:
+
+    if (x[0x1b0] == 0) return;          <- Tor
+    x[0x1b0] = 0;                       <- loescht sich selbst, also EINMALIG
+    idx = x[0x160];
+    x[0x164] = *(u16 *)(x[0x1ac] + idx * 28);
+    FUN_8c0682ac(x);
+    switch (x[0x160]) { case 1: ... case 2: ... case 3: ... default: ... }
+
+**Und die drei Faelle sind byteweise identisch:**
+
+    FUN_8c0fb3c0(x[0x2c], x[0x168], 0xff);
+    x[0x1b8] = x[0x18c];
+    x[0x1bc] = x[0x190];
+    x[0x1b4] = 2;
+
+Dreimal derselbe Rumpf -- der Schalter ist entartet. Dazu das selbstloeschende Tor bei
+`+0x1b0`: die Funktion laeuft **einmal**, nicht pro Bild. Das ist ein einmaliger
+Uebernahmeschritt (zwei Felder umkopieren, einen Zustand auf 2 setzen, einen
+Darstellungsaufruf), keine Bewegungs- oder Wahrnehmungsschleife.
+
+Damit ist die naheliegende Lesart der Klassentabelle widerlegt: die dritte Spalte ist
+nicht "der KI-Tick". Wer die Gegner wirklich bewegt, ist offen -- und die Suche faengt
+**nicht** bei `FUN_8c06877c` an. Das ist der Wert dieses Eintrags: er schliesst eine
+Tuer, die sonst der naechste Durchgang noch einmal aufgemacht haette.
+
+Klasse 0s `init1` (`FUN_8c065d74`) ruestet nur aus -- seine Literale sind ausschliesslich
+Waffen- und Partikel-Unterobjektnamen (`Wp_Gun`, `DesertEagle01`, `Wp_Spas`, `Wp_Mp5`,
+`Wp_Flame`, `Wp_Gun_Shell_P`, ...), siehe (320).
+
+## (328) Der Schattenzeichner braucht eine Rueckverweisung, die noch fehlt
+
+(326) hat die Schattengeometrie belegt und berechnet. Sie zu **zeichnen** scheitert an
+einer anderen Stelle, und die ist praezise:
+
+* Der Datensatz haengt am **Typ**, nicht an der Instanz -- richtig so, die DC macht es
+  ebenso (`typ+0x48`).
+* Um ihn zu zeichnen, braucht man die **Instanzen** dieses Typs. Auf der DC kennt jedes
+  Objekt seinen Typdatensatz; `GameObject` in diesem Port fuehrt **kein** Typfeld.
+* Dazu kommt der Ort: der Weltzeichenpfad liegt in `game_main.c` und `object.c`, beide
+  auf der Nichtanfassen-Liste. Die Ueberlagerungshaken (`kmyAddOverlayHook`) laufen nach
+  dem 3D-Flush und richten sich ihre eigene 2D-Ortho ein; die Weltmatrizen sind dort nur
+  noch zufaellig gueltig, und `g_cam` ist eine Datei-lokale Groesse von `game_main.c`.
+
+Also zwei kleine Schritte, keiner davon geraten: ein `type_handle` auf `GameObject`
+(setzbar aus `api_173` und `agd_loader.c`, die den Griff beide haben), und ein
+Weltzeichenhaken, der die Kameramatrizen sauber bekommt statt sie vorzufinden.
+
+**Bewusst nicht gemacht:** die Matrizen im Ueberlagerungshaken per `glGetFloatv`
+abzugreifen und zu hoffen, dass sie noch die der Welt sind. Das haette funktioniert,
+solange kein zweiter Haken vorher zeichnet -- und waere genau die Sorte stille
+Abhaengigkeit, die diese Sitzung vier Mal zuruecknehmen musste.

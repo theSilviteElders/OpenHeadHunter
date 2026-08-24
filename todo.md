@@ -27644,3 +27644,56 @@ nicht Byte fuer Byte uebertragen — welche Achse welche Richtung ist, steht nic
 ROM. Und `API[459]` ist damit zwar richtig benannt, aber weiterhin untaetig: das
 Wiederaufsetzen aus dem Spielstand braucht den VMU-Block, den dieser Port nicht
 laedt.
+
+## (315) Korrektur zu (314): `0x8c237198` hat sehr wohl einen Schreiber — und (180) wusste es schon
+
+Zwei Fehler in (314), beide in derselben Behauptung, und beide haette ein Blick in die
+eigenen Notizen verhindert.
+
+**Erstens.** (314) schreibt, das Bytefeld bei `0x8c237198` habe "keinen einzigen
+Speicherbefehl im ganzen ROM", belegt mit `find_writers.py`: 0 Stores, 5
+Zeigeruebergaben. Der Schreiber ist `FUN_8c071064(id, wert)`:
+
+    0x8c071072: mov.l 0x8c071090,r1   ; 0x8c237198
+    0x8c071074: add   r3,r1           ; + id
+    0x8c071076: mov.b r0,@r1
+
+Ein **indizierter Store** — genau die Gestalt, die der Kopf von `find_writers.py`
+selbst als nicht aufloesbar auffuehrt ("Nichts im Befehlsstrom benennt das Element,
+und kein Tracker ohne Emulation kann es aufloesen"). Das Werkzeug hat nicht geirrt, es
+hat gemeldet, was es messen kann; ich habe sein Nullergebnis als Aussage ueber das ROM
+gelesen. Dieselbe Falle, vor der (178) schon warnt: **„kein Erzeuger" kann heissen,
+dass der Sucher blind ist.** Die Warnung stand im `--help` derselben Datei, die ich
+aufgerufen habe.
+
+**Zweitens** — und das ist der groessere Fehler: `0x8c237198` ist nicht generisch "der
+Spielstandsblock", sondern die **64-Byte-Zahlenflaggen-Tabelle**, seit (178) belegt
+(`memset(0x8c237198, 0, 64)` in `FUN_8c070f60`) und im Kommentar von `api_271`
+beschrieben. Sie wird nur *zusaetzlich* in den VMU-Block memcpy'd, was die vier
+Kopierstellen erklaert, die ich fuer den Beleg hielt.
+
+Und `n = 4/5/6` ist kein beliebiges Tripel. **(180) hat genau diese Funktion bereits
+richtig beschrieben**:
+
+| Leser | Bei gesetzter Flagge 0xbc.0 |
+|---|---|
+| `FUN_8c030c0e` | rettet den laufenden Zaehler in die Zahlenflaggen **4/5/6** |
+| `FUN_8c030ca0` | liest ihn zurueck, setzt `*rec = 3`, zeigt die Anzeige wieder |
+
+Flagge `0xbc` Bit 0 heisst „im S52-Bombenkapitel laeuft der Zeitgeber", der Zaehler wird
+in Hoch- (ID 4) und Niederbyte (ID 5) plus ein weiteres Byte (ID 6) zerlegt, damit er
+einen Levelwechsel ueberlebt. `API[459]` ist also **`restore_bomb_timer_and_display`**
+— das Wiederaufsetzen der Bombenuhr, nicht "restore_puzzle_from_save" und schon gar
+nicht "tick_menu_cursor_input". Der Handler traegt jetzt diesen Namen.
+
+**Was von (314) stehen bleibt:** die Ruecknahme selbst ist richtig — `API[459]` liest
+keine Eingabe, `FUN_8c07100c` ist der Flaggenleser, und die echte Eingabe liegt bei
+0x8c031584/0x8c0316c8. Der Port-Code aus (314) ist unveraendert gueltig; korrigiert
+sind der Name und die Begruendung.
+
+**Die Lektion, in einem Satz:** ich habe das ROM neu gelesen, statt zuerst die eigene
+`todo.md` nach `FUN_8c030ca0` zu durchsuchen — und `asb_api.c`s Kommentar zu `api_459`
+war der Ausreisser, der (180) seit Wochen widersprach, in **derselben Datei**, in der
+`api_271` die Tabelle korrekt beschreibt. Der Merksatz aus (179) — *dieselbe Datei
+zweimal fragen* — galt hier woertlich, und eine einzige `grep`-Zeile auf die
+Funktionsadresse haette beide Fehler zugleich verhindert.

@@ -15137,7 +15137,7 @@ static void api_458(asb_script_t *s)   /* [458] FUN_8c028834  menu_close */
     (void)s;
 }
 
-static void api_459(asb_script_t *s)   /* [459] restore_puzzle_from_save — FUN_8c028854 -> FUN_8c030ca0 */
+static void api_459(asb_script_t *s)   /* [459] restore_bomb_timer_and_display — FUN_8c028854 -> FUN_8c030ca0 */
 {
     /* DC: takes no VM operand — forwards the calling script's own pointer
      * into FUN_8c030ca0, same "menu-item-operation family" as API[457]/
@@ -15162,16 +15162,21 @@ static void api_459(asb_script_t *s)   /* [459] restore_puzzle_from_save — FUN
      *     ground-truthed. `FUN_8c07100c(0xbc, 0)` is a flag query, not an
      *     input query, and 0xbc = 188 is the very flag S52_BOMB_SEWER_1
      *     itself checks eleven instructions later via API[273].
-     *   FUN_8c07107e(n) is `*(int8_t *)(0x8c237198 + n)`, and that array
-     *     has **no store anywhere in the ROM**: find_writers.py reports 0
-     *     stores and 5 pointer hand-offs -- one memset (FUN_8c070f76) and
-     *     four memcpy sites in the VMU save region (0x8c093e06,
-     *     0x8c0dca28, 0x8c0dcb58, 0x8c0dccc2). It is the **save block**.
-     * So this API restores the puzzle from the save when flag 188 is set:
-     * state 3, armed, position from three saved bytes. A resume, not an
-     * input step. The real input lives at 0x8c031584 / 0x8c0316c8 in the
-     * same puzzle module (the only two pad reads there) -- see
-     * `src/puzzle_input.h` and todo.md (314).
+     *   FUN_8c07107e(n) is `*(int8_t *)(0x8c237198 + n)` -- the **64-byte
+     *     numbered-flag byte table**, already documented at api_271 above
+     *     and in todo.md (178)/(180). Its writer is FUN_8c071064(id, val),
+     *     an indexed store; it is also memcpy'd into the VMU save blob,
+     *     which is why the values survive a level change at all.
+     * And n = 4/5/6 is not an arbitrary triple: todo.md (180) already
+     * recorded that FUN_8c030c0e **parks the S52 bomb countdown** into
+     * numbered flags 4 (high byte), 5 (low byte) and 6, and that this
+     * function reads it back and puts the display up again. Flag bank
+     * 0xbc bit 0 is "the bomb chapter's clock is running" -- the same flag
+     * S52_BOMB_SEWER_1 checks eleven instructions later via API[273].
+     * So: restore the countdown and the display, not poll a cursor. The
+     * real input lives at 0x8c031584 / 0x8c0316c8 in the same module (the
+     * only two pad reads there) -- see `src/puzzle_input.h` and todo.md
+     * (314)/(315).
      *
      * Still inert here: the resume needs the VMU block this port does not
      * load. Correct empty shape already.

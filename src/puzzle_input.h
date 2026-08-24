@@ -28,16 +28,23 @@
  *                            und dasselbe Flaggenpaar fragt das Skript
  *                            S52_BOMB_SEWER_1 elf Anweisungen spaeter selbst
  *                            ueber `API[273]` ab.
- *   FUN_8c07107e(n)          ist `*(int8_t *)(0x8c237198 + n)`. Dieses Feld
- *                            hat **keinen** Speicherbefehl im ganzen ROM; es
- *                            wird ausschliesslich per memset (FUN_8c070f76)
- *                            geleert und per memcpy aus dem VMU-Bereich
- *                            (0x8c0dca28 / 0x8c0dcb58 / 0x8c0dccc2) gefuellt.
- *                            Es ist der **Spielstandsblock**, keine Eingabe.
+ *   FUN_8c07107e(n)          ist `*(int8_t *)(0x8c237198 + n)` -- die
+ *                            **64-Byte-Zahlenflaggen-Tabelle**, seit
+ *                            todo.md (178) belegt. Geschrieben wird sie von
+ *                            `FUN_8c071064(id, wert)` (indizierter Store,
+ *                            darum fuer `find_writers.py` unsichtbar -- die
+ *                            erste Fassung dieses Kommentars behauptete
+ *                            faelschlich, es gebe gar keinen Schreiber, s.
+ *                            todo.md (315)); zusaetzlich landet sie im
+ *                            VMU-Block, was die vier memcpy-Stellen erklaert.
  *
- * `API[459]` stellt das Raetsel also aus dem Spielstand wieder her, wenn
- * Flagge 188 gesetzt ist -- Zustand 3, "scharf", und die Position aus drei
- * gespeicherten Bytes. Ein Wiederaufsetzen, kein Eingabeschritt.
+ * Und n = 4/5/6 ist kein beliebiges Tripel: todo.md (180) hat laengst
+ * festgehalten, dass `FUN_8c030c0e` den **S52-Bombenzaehler** in die
+ * Zahlenflaggen 4 (Hochbyte), 5 (Niederbyte) und 6 parkt und `FUN_8c030ca0`
+ * ihn zurueckholt. Flagge `0xbc` Bit 0 heisst "im Bombenkapitel laeuft die
+ * Uhr" -- dieselbe Flagge, die `S52_BOMB_SEWER_1` elf Anweisungen spaeter
+ * ueber `API[273]` selbst abfragt. `API[459]` setzt also die Bombenuhr und
+ * ihre Anzeige wieder auf; ein Wiederaufsetzen, kein Eingabeschritt.
  *
  * Die echte Eingabe liegt woanders: im selben Raetselmodul lesen genau zwei
  * Stellen das Pad (0x8c031584 und 0x8c0316c8, beide ueber

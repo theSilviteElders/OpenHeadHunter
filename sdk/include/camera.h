@@ -90,6 +90,20 @@ void  camera_look_at(Camera *cam, const float pos[3], const float target[3], con
 void  camera_set_perspective(Camera *cam, float fov_y, float aspect, float near_clip, float far_clip);
 void  camera_update(Camera *cam, float dt);
 void  camera_apply(Camera *cam);
+
+/* Die Projektions- und Sichtmatrix, die das letzte `camera_apply()` gesetzt
+ * hat -- je 16 Floats, GL-Spaltenreihenfolge. Gibt 0 zurueck, solange in
+ * diesem Lauf noch keine Weltkamera gesetzt wurde.
+ *
+ * Warum das hier steht: die Ueberlagerungshaken (`kmyAddOverlayHook`) laufen
+ * nach dem 3D-Flush, und jeder von ihnen richtet sich seine eigene 2D-Ortho
+ * ein. Ein Modul, das danach noch etwas in die WELT zeichnen will -- der
+ * Bodenschatten aus `object_type.h` etwa -- kann die Weltmatrizen im
+ * GL-Zustand nicht mehr voraussetzen. Sie hier abzuholen ist der Unterschied
+ * zwischen einer Zusicherung und einer Hoffnung; `g_cam` selbst ist eine
+ * dateilokale Groesse von `game_main.c` und steht nicht zur Verfuegung. */
+int   camera_get_world_matrices(float proj[16], float view[16]);
+void  camera_invalidate_world_matrices(void);
 /* Per-frame driver hook for CAMERA_CINEMATIC.
  *
  * `camera_update` calls this (when installed) at the start of its

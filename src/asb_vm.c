@@ -1555,6 +1555,60 @@ static void asb_delta_selftest(void)
             5.0 * (sum / (double)frames));
 }
 
+/* HH_SHADOW_TEST=<Bild>: der Bodenschatten.
+ *
+ * Der Zaehler ground_shadow_drawn() ist der Unterschied zwischen "der Typ hat
+ * einen Quader" und "unter einer Instanz liegt wirklich einer". Ohne Instanz
+ * mit passendem type_handle bleibt er 0, egal wie richtig die Geometrie ist.
+ */
+static void asb_shadow_selftest(void)
+{
+    static int off = 0; static long want = -1;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_SHADOW_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 120;
+    }
+    long f = (long)kmyGetFrameCount();
+    if (f < want) return;
+    objtype_dump("beim Schattentest");
+    ObjectManager *mgr = objman_get_global();
+    int with_type = 0, active = 0;
+    for (int i = 0; mgr && i < mgr->count; i++) {
+        const GameObject *o = objman_get(mgr, i);
+        if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
+        active++;
+        if (o->type_handle > 0) with_type++;
+    }
+    fprintf(stderr, "[schatten-test] Bild %ld: %d aktive Objekte, davon %d mit "
+                    "type_handle; gezeichnete Vierecke im letzten Bild = %d\n",
+            f, active, with_type, ground_shadow_drawn());
+
+    /* ZWEITER ARM -- eine Sonde auf den ZEICHNER, nicht auf die Geometrie.
+     * Die Geometrie ist schon gegen aob_viewers eigenen Parser geprueft
+     * (todo.md (326)); offen ist nur, ob unter einer echten Instanz wirklich
+     * ein Viereck landet. Dafuer bekommt der Typ der ersten Instanz hier eine
+     * Kiste fester Groesse. Das entspricht NICHT dem, was das Skript
+     * angefordert hat, und ist als Sonde beschriftet. */
+    if (f == want && with_type > 0 && ground_shadow_drawn() == 0) {
+        for (int i = 0; mgr && i < mgr->count; i++) {
+            const GameObject *o = objman_get(mgr, i);
+            if (!o || !(o->flags & OBJ_FLAG_ACTIVE) || o->type_handle <= 0) continue;
+            const float bmin[2] = { -60.0f, -60.0f };
+            const float bmax[2] = {  60.0f,  60.0f };
+            fprintf(stderr, "[schatten-test] Sonde: Typ %d (Raum %d) bekommt "
+                            "eine 120x120-Kiste\n", o->type_handle, o->type_space);
+            objtype_set_ground_shadow(o->type_handle, o->type_space,
+                                      bmin, bmax, 0, 0.0f, 0.0f, 0.0f, 128);
+            break;
+        }
+        return;                       /* naechster Durchlauf misst */
+    }
+    off = 1;
+}
+
 static void asb_shot_hook(void)
 {
     static int off = 0; static long want = -1; static char path[512];
@@ -2028,6 +2082,7 @@ void asb_manager_execute_all(asb_manager_t *m)
      * Skript noch in diesem Bild freigeben. */
     interaction_mode_tick();
     puzzle_input_tick();
+    asb_shadow_selftest();
     asb_delta_selftest();
     asb_shot_hook();
     asb_music_selftest();

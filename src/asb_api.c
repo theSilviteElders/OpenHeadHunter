@@ -363,6 +363,7 @@ static void asb_ensure_ui_text(void)
     indicator_init();
     use_prompt_init();
     interaction_ui_init();
+    ground_shadow_init();
 
     if (strcmp(cur, last_archive) == 0) return;
     snprintf(last_archive, sizeof(last_archive), "%s", cur);
@@ -466,7 +467,7 @@ int  asb_get_player_slot(void)     { return g_asb_player_slot; }
  * index, matching the convention used throughout this file) to a
  * GameObject*, or NULL if out of range / the slot is empty. */
 static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
-                                 int *out_verts);
+                                 int *out_verts, int *out_space);
 
 static GameObject *asb_resolve_obj(int handle)
 {
@@ -3591,7 +3592,10 @@ static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448  init_object_lod_ch
     float threshold = asb_pop_float(s);
     int   slots     = asb_pop_int(s);
     int   type      = asb_pop_int(s);
-    objtype_init_lod_chain(type, slots, threshold);
+    int sp = OBJTYPE_SPACE_NONE;
+    { float b0[2], b1[2]; int nv;
+      asb_type_model_bounds(type, b0, b1, &nv, &sp); }
+    objtype_init_lod_chain(type, sp, slots, threshold);
 }
 
 static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490  add_object_lod_level */
@@ -3646,7 +3650,10 @@ static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490  add_object_lod_lev
     const char *dir  = asb_pop_str(s);
     char full[128];
     snprintf(full, sizeof(full), "%s%s", dir ? dir : "", name ? name : "");
-    objtype_add_lod_level(type, full, threshold);
+    int sp = OBJTYPE_SPACE_NONE;
+    { float b0[2], b1[2]; int nv;
+      asb_type_model_bounds(type, b0, b1, &nv, &sp); }
+    objtype_add_lod_level(type, sp, full, threshold);
 }
 
 static void api_056(asb_script_t *s)   /* [ 56] FUN_8c0212aa  string_copy */
@@ -6161,9 +6168,9 @@ static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50  init_object_ground
     float pad_z = asb_pop_float(s);   /* fr4 */
     int   type  = asb_pop_int(s);
 
-    float bmin[2], bmax[2]; int nv = 0;
-    if (asb_type_model_bounds(type, bmin, bmax, &nv))
-        objtype_set_ground_shadow(type, bmin, bmax, nv, pad_x, pad_z,
+    float bmin[2], bmax[2]; int nv = 0, space = OBJTYPE_SPACE_NONE;
+    if (asb_type_model_bounds(type, bmin, bmax, &nv, &space))
+        objtype_set_ground_shadow(type, space, bmin, bmax, nv, pad_x, pad_z,
                                   y, (int)tint);
     else
         fprintf(stderr, "[objtype] Typ %d: kein Modell hinter dem Griff -- "
@@ -7101,7 +7108,7 @@ static int asb_named_res_archive(int handle, char *out, size_t n)
  * FUN_8c03eefcs Vertexdurchlauf. Das Modell wird dafuer einmal geladen und
  * sofort wieder freigegeben; AOBModel ist zu gross fuer den Stapel. */
 static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
-                                 int *out_verts)
+                                 int *out_verts, int *out_space)
 {
     /* Auf der DC ist das EIN Indexraum: `API[105]` liefert einen Index in
      * dieselbe Tabelle `_DAT_8c24dab8`, die `API[49]` fuellt. Dieser Port
@@ -7111,13 +7118,16 @@ static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
      * ist eine Abweichung des Ports, keine des ROMs. */
     const char *path = asb_named_res_ahf_path(handle);
     const char *src  = "named_res";
+    int space = OBJTYPE_SPACE_NAMEDRES;
     if (!path && handle > 0 && handle <= ASB_VEHICLE_SLOTS &&
         g_vehicle_types[handle - 1].registered &&
         g_vehicle_types[handle - 1].ahf[0]) {
         path = g_vehicle_types[handle - 1].ahf;
         src  = "Fahrzeugtyp";
+        space = OBJTYPE_SPACE_VEHICLE;
     }
     if (!path) return 0;
+    if (out_space) *out_space = space;
     fprintf(stderr, "[objtype] Typ %d -> %s (%s)\n", handle, path, src);
 
     AOBModel *m = (AOBModel *)calloc(1, sizeof(AOBModel));
@@ -7305,7 +7315,12 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
         GameObject *o = objman_create_from_aob(mgr, model,
                                                (float)x, (float)y, (float)z, 1.0f);
         if (swapped) game_ahf_swap_restore();
-        if (o) e->object = mgr->count - 1;
+        if (o) {
+            e->object = mgr->count - 1;
+            /* Die Rueckverweisung auf den Typ -- siehe object.h. */
+            o->type_handle = arg2;
+            o->type_space  = OBJTYPE_SPACE_NAMEDRES;
+        }
     }
 
     if (g_enemy_spawn_count < 6)

@@ -27951,3 +27951,76 @@ einer Spielerhandlung an der Tresortuer.
 waehlt) und die beiden Ganzzahlen von `API[609]` -- ihre Bedeutung ist nicht belegt,
 sie werden nur mitprotokolliert. Ausserdem rechnet der Port die Abtastrate nicht um:
 faellt das Geraet nicht auf 44100, warnt `music_play()` und die Musik laeuft verstimmt.
+
+## (319) `obj+0x1c` ist `enemy+0x1c` — der Erzeuger gefunden, die Umsetzung bleibt blockiert
+
+`API[176]` ist mit **189 Aufrufstellen in 38 Skripten** der meistgerufene untaetige
+Eintrag ueberhaupt. Der Handler hiess `get_object_field_0x1c`, weil die Bedeutung des
+Feldes offen war.
+
+**Erst die Selbstpruefung: der Port wusste das Meiste schon.** Der Kommentar an
+`api_176` fuehrt seit einem frueheren Durchgang, dass `FUN_8c0d8410`s
+Projektil-Trefferschleife die Gegnertabelle durchlaeuft und `enemy+0x1c ==
+hit_record+0x20` prueft -- also war "das Feld ist das Objekt des Gegners" bereits
+notiert, und der eigentliche Blocker ("`API[173]`s Liste wird aufgezeichnet, aber nie
+als Objekte instanziiert") stand ebenfalls schon da. Das ist die Lektion aus (315) ein
+zweites Mal: **vor der ROM-Lesung den eigenen Kommentar lesen.** Zwei Dinge sind
+trotzdem neu und machen den Befund staerker.
+
+**(1) Der Erzeuger statt eines Lesers.** Die bisherige Deutung stuetzte sich auf einen
+*Verbraucher*. Der Schreiber steht im Gegner-Spawner `FUN_8c0571f4` selbst:
+
+    0x8c0575d8:  r3 = *(int*)(r15 + 0x100)     ; der Gegnerdatensatz
+    0x8c0575dc:  r8 = r3
+    0x8c0575de:  r8 += 0x1c
+    0x8c05760a:  jsr  FUN_8c09934a             ; der generische Objektspawner
+    0x8c057612:  *r8 = r0
+
+`enemy+0x1c` bekommt woertlich das, was `FUN_8c09934a` erzeugt. Produzentenseite --
+staerker als jede Rueckrechnung aus einem Leser.
+
+**(2) Wofuer die Skripte es benutzen.** Ueber alle 189 Aufrufstellen ausgewertet, was
+das Ergebnis unmittelbar verbraucht:
+
+| Verbraucher | Stellen |
+|---|---|
+| `API[24]` `bind_object_to_named_light` (mit `Sunlight`-String + Float) | **157** |
+| `API[26]` | 24 |
+| `API[21]`/`[22]` hide/show_object | 5 |
+| `API[19]` / `API[154]` | 3 |
+
+**83 % der Aufrufe heissen "binde das Modell dieses Gegners an das Sonnenlicht"** --
+was zugleich erklaert, warum `API[24]` rund 350 Stellen mit `Sunlight*`-Strings hat.
+Die im alten Kommentar zitierte hide/show-Verwendung ist der Randfall, nicht der
+Normalfall. Der Handler heisst jetzt `get_enemy_object`.
+
+**RUECKNAHME einer eigenen Hypothese, noch in derselben Runde.** In `FUN_8c0571f4`
+liegt bei `r15+0x130` ein String, der ueber `FUN_8c0a1c68(0x8c24fa04, name)` aufgeloest
+wird -- ich hielt das fuer den **Modellnamen** und damit fuer den Schluessel zur
+Gegnerinstanziierung. Falsch: `tools/api_string_args.py` loest ueber alle 236
+Aufrufstellen **genau zwei** Strings je Stelle auf, und alle sind Pfadnamen
+(`Path_Search_01` 101x, `Path_Search` 72x, `Path_Patrol_01` 38x, ...). Das Ergebnis
+landet bei `enemy+0x24` (0x8c057314): es ist der Patrouillen- bzw. Suchpfad.
+
+**Damit bleibt die Umsetzung blockiert, und zwar an einer jetzt genauer benannten
+Stelle.** `API[176]` gibt weiterhin -1 zurueck -- richtig, nicht als Platzhalter: der
+Port instanziiert keine Gegnerobjekte, und `api_173` gibt absichtlich `0` zurueck
+("handing back an index into a roster that cannot act would be worse"). Die Identitaet
+zurueckzugeben hiesse, `API[24]` und `API[21]` den Griff `0` unterzuschieben -- Jack.
+
+Was die Runde fuer den Blocker eingegrenzt hat:
+
+* Der Modellname kommt **nicht** vom Skript (nur zwei Pfadstrings je Aufruf).
+* Die Klassenmodule waehlen ihn auch nicht: Klasse 0s Init `FUN_8c065d74` nennt
+  ausschliesslich Waffen- und Partikel-Unterobjekte (`Wp_Gun`, `DesertEagle01`,
+  `Wp_Spas`, `Wp_Mp5`, `Wp_Flame`, `Wp_Gun_Shell_P`, ...) -- es ruestet ein bereits
+  vorhandenes Modell aus.
+* Die `.PPF`-Profile tragen keinen Modellnamen (`ppf_loader.h`: Name, Waffe, HP,
+  Sichtweiten, Deckungsneigung, Bloecke -- kein Mesh).
+* Die Profilnamen im Korpus (`DefaultBiker`, `DefaultSearchBiker`,
+  `DefaultGuardBiker`) treffen **keinen** der 122 `.AOB` in `ENEMIES.AHF`
+  (`AAKEBIKER`, `HUBERTBIKER`, `MATTEBIKER`, `PUBERTBIKER`, ...).
+
+Der naechste Anker ist damit das Argument bei `r15+0x130`s Nachbarn: welcher der neun
+Parameter von `FUN_8c0571f4` in `FUN_8c09934a` als Ressourcengriff (`r4`) landet, und
+wer diesen Griff vor dem Aufruf fuellt.

@@ -28024,3 +28024,133 @@ Was die Runde fuer den Blocker eingegrenzt hat:
 Der naechste Anker ist damit das Argument bei `r15+0x130`s Nachbarn: welcher der neun
 Parameter von `FUN_8c0571f4` in `FUN_8c09934a` als Ressourcengriff (`r4`) landet, und
 wer diesen Griff vor dem Aufruf fuellt.
+
+## (320) Gegner spawnen jetzt wirklich — das Modell war das zweite Skriptargument
+
+(319) endete mit "die Umsetzung bleibt blockiert, weil der Port keine Gegnerobjekte
+instanziiert". Der Blocker ist weg, und er war viel kleiner als geschaetzt.
+
+**Die Kette, Glied fuer Glied aus dem ROM:**
+
+1. Der Wrapper `FUN_8c0240c4` poppt neun Werte und ordnet sie so an, dass der
+   **zweite** Skriptparameter in `r5` von `FUN_8c0571f4` landet (Stapelaufbau bei
+   0x8c024112..0x8c02412c).
+2. `FUN_8c0571f4`s Prolog spillt `r5` nach `*(r15+0x118)` (0x8c057204..0x8c057208).
+3. Bei 0x8c057608 liest es `@(0x130,r15)` als `r4` fuer `FUN_8c09934a`, den
+   generischen Objektspawner. **r15 steht dort 24 Byte tiefer**, weil unmittelbar
+   davor sechs Stapelargumente geschoben wurden (`add #24,r15` raeumt sie danach ab).
+   `0x130 - 24 = 0x118` -- genau der gespillte zweite Parameter.
+4. Das Ergebnis geht nach `enemy+0x1c` (0x8c0575dc/de setzen `r8`, 0x8c057612 schreibt).
+
+**Das war der Fehler in (319)s Anker.** Dort stand `r15+0x130` als gesuchte Stelle;
+die Verschiebung um 24 Byte war uebersehen. Deshalb sah es so aus, als sei derselbe
+Slot einmal Pfadname und einmal Modellgriff -- er ist es nicht. Dass `r15+0x130`
+wirklich der Pfadname ist, steht eine Zeile weiter in einer Fehlermeldung, die ich
+zuerst uebersehen hatte: `sprintf(buf, "Pathname not found: \"%s\"", *(r15+0x130))`
+bei 0x8c057332.
+
+**Woher das Skript den Griff hat: aus `API[49]`.** In `S05_LAB`, `S22_GS` und
+`S41_46_BANK` steht ueberall dieselbe Folge -- `CALL_API 49`, `STORE` in eine lokale,
+spaeter `DEREF_INT` als zweites Argument von `API[173]`. Korpusweit bekommt `API[49]`
+**60 Mal** das Verzeichnis `'Enemies\'`, den Ordner mit den 122 Gegner-.AOB. Dass
+`api_string_args.py` nie einen Modellnamen fand, liegt daran, dass es ein
+Laufzeitgriff ist und kein Stringliteral -- die Auswertung sah nur `<var>`.
+
+**Umgesetzt.** `api_173` behaelt den Griff, loest ihn ueber die vorhandene
+Named-Resource-Registrierung zum Archivpfad auf und erzeugt ein `GameObject` an der
+Spawnposition; `api_176` gibt es zurueck.
+
+**Der Griff liegt jetzt in einem eigenen Zahlenbereich** (`ASB_ENEMY_HANDLE_BASE`,
+0x40000000). Die frueher zurueckgegebene `0` war bewusst gewaehlt ("handing back an
+index into a roster that cannot act would be worse") -- und genau die Gefahr bestand
+weiter, denn `0` ist ein **gueltiger** objman-Platz, meist Jack. Oberhalb 0x40000000
+scheitert `asb_resolve_obj()` sauber und tut nichts.
+
+**Ein Fehler, den erst die Messung zeigte.** Der erste Anlauf erzeugte die Objekte im
+gerade gemounteten Levelarchiv:
+
+    [aob] not found: OBJECT\Enemies\BaldBiker.AOB
+    [asb] enemy spawn[0]: ... modell='OBJECT\Enemies\BaldBiker.AOB' objekt=303
+
+Ein Objekt entstand trotzdem -- `objman_create_from_aob()` **scheitert nicht** bei
+fehlendem .AOB, es liefert eines ohne Geometrie. Ein Nachfassen im `if (!o)`-Zweig
+konnte darum nie greifen. In `S22_GS` liegen BaldBiker und MagnusBiker in
+`ENEMIES.AHF` und nur PubertBiker im Levelarchiv. Behoben, indem **vor** dem Erzeugen
+ins richtige Archiv gewechselt wird (`game_ahf_swap_to`/`_restore`, die die DC beim
+Levelaufbau ebenso benutzt).
+
+**Gemessen** (kopflos, drei Level):
+
+    S05_LAB    : 6x 'OBJECT\Enemies\Lab_Guard.AOB'
+    S22_GS     : BaldBiker / MagnusBiker / PubertBiker, alle mit Geometrie
+                 (vc=1155 / 1129 / 1050, bc=39)
+    S41_46_BANK: class=2 -> 'OBJECT\Enemies\Ramirez\Ramirez.AOB',
+                 class=0 -> 'Syndicate_Member.AOB'
+
+Der Ramirez-Fall ist ein unabhaengiger Kontrollpunkt: das Skript uebergibt
+Verhaltensklasse **2**, und die ROM-Klassentabelle in `api_173`s Kommentar nennt fuer
+Klasse 2 den Pfadpraefix `"Enemies\Ramirez\"`. Zwei Quellen, dieselbe Zuordnung.
+
+**Die ganze Kette laeuft im echten Level:**
+
+    [asb] API[176] Gegner 0 -> Objekt 303 (Modell aus res=2)
+    [asb] API[176] Gegner 1 -> Objekt 304 (Modell aus res=3)
+
+Also: Skript spawnt, merkt sich den Griff, holt spaeter das Objekt und bindet es --
+in 157 von 189 Faellen an `API[24]`/`Sunlight`.
+
+**Kontrollarm ueber den Zaehler statt ueber den Eindruck**: gleiches Level, gleiches
+Bild 200, einmal mit fehlgeschlagenem und einmal mit gelungenem Modell-Laden:
+**16826 -> 18007 Dreiecke**, 6064 -> 6484 Zeichenaufrufe.
+
+**Offen:** die Gegner zeichnen dunkel. `API[24]` bekommt jetzt ein echtes Objekt, aber
+der Port hat nur ein globales Richtungslicht und keine Bindung je Objekt -- das ist
+der schon dokumentierte Punkt "per-object lighting". Ebenso offen bleibt alles, was
+einen Gegner *handeln* laesst; hier steht nur das Modell.
+
+## (321) `API[116]`/`[117]`/`[118]`: falsche Offsets, und der Datensatz hat sehr wohl einen Leser
+
+Der Kommentar an `api_116` fuehrte die drei Geschwister als Schreiber eines
+`0x50`-Byte-Datensatzes und sagte: "**No consumer of this table was found anywhere in
+the decompiled corpus**". Beides war zu pruefen -- 276 Aufrufstellen in 45 Skripten
+haengen daran, und (178) hat schon einmal gezeigt, dass "kein Erzeuger" oft "der
+Sucher ist blind" heisst. Diesmal galt es fuer den Leser.
+
+**Erstens: die Offsets stimmten nicht.** Der Kommentar nannte `+0`/`+4` (API[116]),
+`+8` (API[117]) und `+0xc`/`+0x10` (API[118]). Aus `FUN_8c0c9000` / `FUN_8c0c9040` /
+`FUN_8c0c9070` ausgelesen:
+
+| API | schreibt nach |
+|---|---|
+| 116 | `+0x38` / `+0x3c` |
+| 117 | `+0x40` |
+| 118 | `+0x44` / `+0x48` |
+
+Basis und Schrittweite stimmten dagegen: die Adressrechnung ist in allen dreien
+dieselbe Kette (`index*5`, dann zweimal `shll2` = `index * 0x50`) auf **0x8c270b5c**.
+
+**Zweitens: es gibt einen Leser.** Ein Literalscan auf `0x8c270b5c` findet zehn
+Stellen -- neun im Schreiberblock `0x8c0c8c..0x8c0c90`, und eine weit davon entfernt
+bei **0x8c0a3dcc**, in `FUN_8c0a3d48`. Diese Funktion benennt sich ueber ihre eigene
+Zusicherung bei `0x8c13c864`:
+
+    "To many simulation worlds. Increase MAX_WORLDS in Simulation.h"
+
+Sie legt eine **Simulationswelt** an (hoechstens 0x32 = 50, Zaehler `DAT_8c151d54`)
+und holt deren Parameter aus genau diesem Datensatz:
+
+    welt[+0x00] = 1.0f / satz[+0x00]      <- ein Zeitschritt
+    welt[+0x04] = satz[+0x14]
+    welt[+0x18] = satz[+0x18]
+    welt[+0x2c] = satz[+0x1c]
+    welt[+0x34] = satz[+0x04]
+
+Damit ist die Tabelle benannt: der **Parameterblock der Physik-/Simulationswelten**,
+passend zum schon dokumentierten Starrkoerpersystem (`FUN_8c0cfb88`). Die drei APIs
+heissen jetzt `set_simulation_world_param_a/b/c`.
+
+**Was ich NICHT behaupte:** der Konstruktor liest den **Kopf** des Datensatzes
+(`+0x00..+0x1c`), waehrend die drei APIs den **Schwanz** (`+0x38..+0x48`) schreiben.
+Wer den Schwanz liest, ist weiterhin offen. Die Suche danach hat jetzt aber einen
+benannten Datensatz statt einer anonymen Tabelle -- und vor allem die richtigen
+Offsets, was der Grund sein duerfte, warum sie bisher ins Leere lief.

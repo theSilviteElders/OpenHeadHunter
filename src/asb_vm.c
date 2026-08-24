@@ -1505,6 +1505,26 @@ static long          g_imode_deadline = 0;
  * und den Namen aendern) und ein Titel, den es nicht gibt (muss scheitern und
  * den laufenden UNVERAENDERT lassen).
  */
+/* HH_SHOT="<Bild>:<Pfad>" -- ein Bild wegschreiben und weiterlaufen.
+ * Kein Selbsttest, nur ein Messhaken: ohne die Variable passiert nichts. */
+static void asb_shot_hook(void)
+{
+    static int off = 0; static long want = -1; static char path[512];
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_SHOT");
+        if (!e || !e[0]) { off = 1; return; }
+        const char *c = strchr(e, ':');
+        want = strtol(e, NULL, 0);
+        snprintf(path, sizeof(path), "%s", c ? c + 1 : "/tmp/hh_shot.ppm");
+        if (want <= 0) want = 120;
+    }
+    if ((long)kmyGetFrameCount() < want) return;
+    off = 1;
+    kmySaveScreenshot(path);
+    fprintf(stderr, "[shot] Bild %ld -> %s\n", (long)kmyGetFrameCount(), path);
+}
+
 static void asb_music_selftest(void)
 {
     static int off = 0; static long want = -1; static long t0 = 0;
@@ -1960,6 +1980,7 @@ void asb_manager_execute_all(asb_manager_t *m)
      * Skript noch in diesem Bild freigeben. */
     interaction_mode_tick();
     puzzle_input_tick();
+    asb_shot_hook();
     asb_music_selftest();
     asb_camera_param_selftest();
     asb_interaction_selftest(m);

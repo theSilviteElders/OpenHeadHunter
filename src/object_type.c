@@ -1,0 +1,122 @@
+/* object_type.c -- siehe object_type.h. */
+
+#include <stdio.h>
+#include <string.h>
+
+#include "object_type.h"
+
+static ObjTypeRecord g_types[OBJTYPE_MAX];
+
+static ObjTypeRecord *slot(int type)
+{
+    if (type < 0 || type >= OBJTYPE_MAX) return NULL;
+    return &g_types[type];
+}
+
+int objtype_init_lod_chain(int type, int slots, float threshold)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t) return 0;
+    if (slots < 1) slots = 1;
+    if (slots > OBJTYPE_LOD_MAX) slots = OBJTYPE_LOD_MAX;
+    t->used = 1;
+    t->lod_slots = slots;
+    t->lod_count = 0;
+    memset(t->lod_threshold, 0, sizeof(t->lod_threshold));
+    memset(t->lod_name, 0, sizeof(t->lod_name));
+    /* Die DC setzt Platz 0 aus dem Typdatensatz selbst und legt die
+     * uebergebene Schwelle daneben -- der Typ ist immer seine eigene
+     * feinste Stufe. */
+    snprintf(t->lod_name[0], sizeof(t->lod_name[0]), "%s", "<Typ selbst>");
+    t->lod_threshold[0] = threshold;
+    t->lod_count = 1;
+    fprintf(stderr, "[objtype] Typ %d: LOD-Kette mit %d Plaetzen, Schwelle "
+                    "Stufe 0 = %g\n", type, slots, (double)threshold);
+    return 1;
+}
+
+int objtype_add_lod_level(int type, const char *name, float threshold)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t) return -1;
+    if (!t->lod_slots) {
+        /* Die DC verlaesst sich darauf, dass API[54] vorher lief. Statt
+         * ins Leere zu schreiben, wird die Kette hier angelegt und das
+         * gemeldet -- ein Skript, das die Reihenfolge verletzt, soll
+         * sichtbar sein. */
+        fprintf(stderr, "[objtype] Typ %d: LOD-Stufe ohne vorherige Kette -- "
+                        "lege %d Plaetze an\n", type, OBJTYPE_LOD_MAX);
+        objtype_init_lod_chain(type, OBJTYPE_LOD_MAX, 0.0f);
+    }
+    if (t->lod_count >= t->lod_slots) {
+        fprintf(stderr, "[objtype] Typ %d: LOD-Kette voll (%d) -- '%s' faellt "
+                        "weg\n", type, t->lod_slots, name ? name : "?");
+        return -1;
+    }
+    int i = t->lod_count++;
+    snprintf(t->lod_name[i], sizeof(t->lod_name[0]), "%s", name ? name : "");
+    t->lod_threshold[i] = threshold;
+    fprintf(stderr, "[objtype] Typ %d: LOD-Stufe %d = '%s' ab %g\n",
+            type, i, t->lod_name[i], (double)threshold);
+    return i;
+}
+
+int objtype_set_ground_shadow(int type, const float bmin[2], const float bmax[2],
+                              int nverts, float pad_x, float pad_z,
+                              float y, int tint)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t || !bmin || !bmax) return 0;
+    t->used = 1;
+    t->shadow = 1;
+    /* FUN_8c03eefc: der X-Rand geht auf min/max x, der Z-Rand auf min/max z.
+     * Die beiden sind NICHT dasselbe Argument -- fr5 gegen fr4. */
+    t->shadow_min[0] = bmin[0] - pad_x;
+    t->shadow_max[0] = bmax[0] + pad_x;
+    t->shadow_min[1] = bmin[1] - pad_z;
+    t->shadow_max[1] = bmax[1] + pad_z;
+    t->shadow_y      = y;
+    t->shadow_tint   = tint;
+    t->shadow_verts  = nverts;
+    fprintf(stderr, "[objtype] Typ %d: Schatten x[%.1f..%.1f] z[%.1f..%.1f] "
+                    "auf y=%.1f, Toenung %d, aus %d Vertices "
+                    "(Rand x=%.1f z=%.1f)\n",
+            type, (double)t->shadow_min[0], (double)t->shadow_max[0],
+            (double)t->shadow_min[1], (double)t->shadow_max[1],
+            (double)y, tint, nverts, (double)pad_x, (double)pad_z);
+    return 1;
+}
+
+const ObjTypeRecord *objtype_get(int type)
+{
+    const ObjTypeRecord *t = slot(type);
+    return (t && t->used) ? t : NULL;
+}
+
+int objtype_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < OBJTYPE_MAX; i++) if (g_types[i].used) n++;
+    return n;
+}
+
+void objtype_reset_all(void) { memset(g_types, 0, sizeof(g_types)); }
+
+void objtype_dump(const char *why)
+{
+    fprintf(stderr, "[objtype] %s -- %d belegte Typen\n", why ? why : "",
+            objtype_count());
+    for (int i = 0; i < OBJTYPE_MAX; i++) {
+        const ObjTypeRecord *t = &g_types[i];
+        if (!t->used) continue;
+        if (t->shadow)
+            fprintf(stderr, "[objtype]   [%d] Schatten %.1f x %.1f auf y=%.1f, "
+                            "Toenung %d (%d Vertices)\n", i,
+                    (double)(t->shadow_max[0] - t->shadow_min[0]),
+                    (double)(t->shadow_max[1] - t->shadow_min[1]),
+                    (double)t->shadow_y, t->shadow_tint, t->shadow_verts);
+        for (int k = 0; k < t->lod_count; k++)
+            fprintf(stderr, "[objtype]   [%d] LOD %d '%s' ab %g\n", i, k,
+                    t->lod_name[k], (double)t->lod_threshold[k]);
+    }
+}

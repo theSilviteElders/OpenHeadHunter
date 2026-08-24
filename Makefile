@@ -65,6 +65,7 @@ SRC_OBJS = \
     src/interaction_ui.o \
     src/puzzle_input.o \
     src/music.o \
+    src/object_type.o \
     src/indicator.o \
     src/use_prompt.o \
     src/player_control.o \

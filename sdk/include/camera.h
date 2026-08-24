@@ -173,6 +173,37 @@ void camera_slot_set_fov_deg(int idx, float fov_deg);
    Slot 0 falls back to the live active camera's target. */
 int  camera_slot_get_target(int idx, float out[3]);
 
+/* Das Anhaengsel des Slots -- `inst+0xac` plus das Versatztripel bei
+ * `inst+0x118/11c/120` im DC-Datensatz (Zeigertabelle 0x8c2051d0).
+ *
+ * `API[128]` / FUN_8c033660 setzt beides. Wichtig, weil der Wrapper es
+ * verraet und die alte Beschriftung es verfehlte: er poppt **einen Float und
+ * zwei Ints** und ruft dann
+ *     FUN_8c033660(slot, objekt, fr4=0.0, fr5=f, fr6=0.0)
+ * -- X und Z sind fest 0, nur die **Hoehe** ist einstellbar. Es ist also
+ * "haenge die Kamera an dieses Objekt, `f` Einheiten darueber", keine
+ * beliebige Versatzangabe.
+ *
+ * `API[127]` / FUN_8c0331f6 liest die Weltposition des Angehaengten zurueck:
+ * es holt `*(inst+0xac)`, geht 8 Byte hinein und laesst FUN_8c09aeb2 die
+ * Elemente 12/28/44 der Matrix herausziehen -- die Translationsspalte einer
+ * 4x4. Dieser Port haelt Objektmatrizen als 3x4 mit der Translation auf
+ * m[3]/m[7]/m[11], dieselben drei Werte.
+ *
+ * `API[129]` / FUN_8c0336c4 loest das Anhaengsel wieder (`inst+0xac = 0`) und
+ * setzt `inst+0x170` und `inst+0x174` auf 1.0. */
+void camera_slot_attach(int idx, int obj_handle,
+                        float ox, float oy, float oz);
+void camera_slot_detach(int idx);
+/* Fuellt `out[3]` mit der Weltposition des angehaengten Objekts plus Versatz
+ * und liefert 1; ohne Anhaengsel bleibt `out` unberuehrt und es kommt 0. */
+int  camera_slot_attached_position(int idx, float out[3]);
+int  camera_slot_attached_object(int idx);
+/* Fuellt `out[3]` mit der Drehung des Slots in RADIANT -- was `API[130]` /
+ * FUN_8c033460 aus den Spiegeln 0x8c205950/54/58 herausgibt. 0, wenn der
+ * Slot keine Drehung traegt. */
+int  camera_slot_get_rotation(int idx, float out[3]);
+
 /* Which slot drives the live camera — the DC's _DAT_8c2055d0, written by
  * API[143]/[144] and read by API[142]. Setting it refuses slots no script has
  * ever configured, mirroring FUN_8c032a72's own "%d No such camera!" guard;

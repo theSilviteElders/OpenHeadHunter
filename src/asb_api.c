@@ -31,6 +31,7 @@
 #include "seq_puzzle.h"
 #include "interaction_mode.h"
 #include "interaction_ui.h"
+#include "music.h"
 #include "puzzle_input.h"
 #include "cani_loader.h"
 #include "ui_text.h"
@@ -19465,7 +19466,21 @@ static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4  play_music_track -
      * i.e. very nearly every level sets its music through this. This
      * port has `audio64`/`positional_audio` but no music playback, so
      * the pop shape stays as-is. */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_ref(s);
+    /* 2026-08-24: IMPLEMENTIERT. Die Titel liegen als `STREAMS/<NAME>.ADP`
+     * auf der Disc -- 21 Stueck, dieselbe Zahl wie die Tabelle bei
+     * FUN_8c09f1dc, und das ROM haengt die Endung selbst an (`'.ADP'` bei
+     * 0x8c133178). Sie sind aber **CRI ADX**, nicht das ADPCM der
+     * Archivklaenge: Magic 0x8000, `(c)CRI` vor den Daten, und das ROM nennt
+     * die Bibliothek in `ADXT_STAT_PLAYING`/`ADXT_STAT_PLAYEND`. Der neue
+     * Dekoder steht in `sdk/impl/adx.c` und ist gegen ffmpegs `adpcm_adx`
+     * auf allen 21 Titeln bitgleich.
+     *
+     * Die zwei Ganzzahlen sind weiterhin unbelegt -- sie werden
+     * mitgefuehrt und protokolliert, nicht gedeutet. */
+    int b = asb_pop_int(s);
+    int a = asb_pop_int(s);
+    const char *name = asb_pop_str(s);
+    music_play(name, a, b);
 }
 
 static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88  set_hud_notification_slot_color (tentative) */
@@ -19532,7 +19547,11 @@ static void api_611(asb_script_t *s)   /* [611] FUN_8c02acb8  queue_music_track(
      * playback, so the pop shape stays. Worth noting the pattern for
      * next time: when an API is corrected, grep for other handlers
      * touching the same address before considering it closed. */
-    asb_pop_ref(s);
+    /* 2026-08-24: IMPLEMENTIERT als das, was der Name sagt -- vormerken.
+     * FUN_8c09f1a0 setzt nur `DAT_8c151750 = 1` und kopiert den Namen; das
+     * Abspielen macht API[609]. Genau so hier. */
+    const char *name = asb_pop_str(s);
+    music_queue(name);
 }
 
 static void api_612(asb_script_t *s)   /* [612] FUN_8c02ace0  set_global_tint_channel(sub_index, value, mode) (tentative, low confidence) */

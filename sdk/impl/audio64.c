@@ -39,6 +39,13 @@ typedef struct {
     int       in_use;
 } AudioChannel;
 
+/* Die Musikquelle -- siehe audio64.h. Getrennt von den 16 Kanaelen, weil sie
+ * stereo ist und stroemend geliefert wird. */
+static A64MusicPull  g_music_pull = NULL;
+static int           g_music_vol = 160;          /* etwas unter den Effekten */
+static unsigned long g_music_frames = 0;
+static int16_t       g_music_buf[BUFFER_SAMPLES * 2];
+
 static struct {
     AudioChannel channels[MAX_CHANNELS];
     SDL_AudioDeviceID dev;
@@ -56,6 +63,20 @@ static void audio_callback(void *userdata, uint8_t *stream, int len)
     int samples = len / 4; // stereo 16-bit = 4 bytes per frame
 
     memset(out, 0, len);
+
+    /* Musik zuerst, damit die Effekte darauf addiert werden. */
+    if (g_music_pull && samples > 0) {
+        long want = samples;
+        if (want > BUFFER_SAMPLES) want = BUFFER_SAMPLES;
+        long got = g_music_pull(g_music_buf, want);
+        if (got > 0) {
+            g_music_frames += (unsigned long)got;
+            for (long i = 0; i < got; i++) {
+                out[i * 2]     = (int16_t)((int32_t)g_music_buf[i * 2]     * g_music_vol / 255);
+                out[i * 2 + 1] = (int16_t)((int32_t)g_music_buf[i * 2 + 1] * g_music_vol / 255);
+            }
+        }
+    }
 
     for (int ch = 0; ch < MAX_CHANNELS; ch++) {
         AudioChannel *c = &g_audio.channels[ch];
@@ -167,6 +188,29 @@ int a64FileInit(void)
     fprintf(stderr, "[audio64] Initialized: %d Hz, %d channels, buffer=%d\n",
             g_audio.spec.freq, g_audio.spec.channels, g_audio.spec.samples);
     return 0;
+}
+
+void a64SetMusicSource(A64MusicPull pull)
+{
+    if (g_audio.initialized) SDL_LockAudioDevice(g_audio.dev);
+    g_music_pull = pull;
+    if (g_audio.initialized) SDL_UnlockAudioDevice(g_audio.dev);
+}
+
+void a64SetMusicVolume(int vol255)
+{
+    if (vol255 < 0) vol255 = 0;
+    if (vol255 > 255) vol255 = 255;
+    g_music_vol = vol255;
+}
+
+int a64GetMusicVolume(void) { return g_music_vol; }
+
+unsigned long a64MusicFramesPulled(void) { return g_music_frames; }
+
+int a64GetDeviceRate(void)
+{
+    return g_audio.initialized ? g_audio.spec.freq : 0;
 }
 
 int a64FileOpen(const char *name, int mode)

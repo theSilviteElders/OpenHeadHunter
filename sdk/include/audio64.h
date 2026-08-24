@@ -74,4 +74,28 @@ int      a64LoadSound(const char *ahf_path);
    Returns NULL on failure. */
 int16_t *audio64_decode_adp(const char *ahf_path, int *out_samples);
 
+/* --- Musikquelle (Porterweiterung) ---
+ *
+ * Die Musik kommt nicht aus einem der 16 Klangkanaele: sie ist stereo, sie
+ * laeuft ueber Minuten, und sie wird stroemend dekodiert statt am Stueck
+ * geladen (siehe adx.h -- ein Titel waere sonst bis zu 51 MB PCM). Darum ein
+ * eigener Abgriff: der Mischer ruft `pull` einmal je Rueckruf und addiert das
+ * Ergebnis. `pull` liefert verschraenkte Stereorahmen und gibt zurueck, wie
+ * viele es wirklich waren.
+ *
+ * WICHTIG: `pull` laeuft im SDL-Audiofaden. Wer den Titel wechselt, muss
+ * `a64SetMusicSource` benutzen -- das sperrt das Geraet. */
+typedef long (*A64MusicPull)(int16_t *out, long frames);
+void a64SetMusicSource(A64MusicPull pull);
+void a64SetMusicVolume(int vol255);
+int  a64GetMusicVolume(void);
+/* Wie viele Rahmen der Mischer seit dem Start aus der Musikquelle gezogen
+ * hat -- der einzige Messwert, der "verdrahtet" von "laeuft wirklich"
+ * unterscheidet. */
+unsigned long a64MusicFramesPulled(void);
+/* Die Rate, mit der das Geraet wirklich geoeffnet wurde. Das Geraet wird mit
+ * SDL_AUDIO_ALLOW_ANY_CHANGE geoeffnet, kann also von den gewuenschten 44100
+ * abweichen -- und dieser Port rechnet nicht um. */
+int  a64GetDeviceRate(void);
+
 #endif

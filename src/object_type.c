@@ -4,6 +4,10 @@
 #include <string.h>
 
 #include "object_type.h"
+#include "object.h"
+#include "camera.h"
+#include "kamui2.h"
+#include <GL/gl.h>
 
 static ObjTypeRecord g_types[OBJTYPE_MAX];
 
@@ -13,10 +17,11 @@ static ObjTypeRecord *slot(int type)
     return &g_types[type];
 }
 
-int objtype_init_lod_chain(int type, int slots, float threshold)
+int objtype_init_lod_chain(int type, int space, int slots, float threshold)
 {
     ObjTypeRecord *t = slot(type);
     if (!t) return 0;
+    t->space = space;
     if (slots < 1) slots = 1;
     if (slots > OBJTYPE_LOD_MAX) slots = OBJTYPE_LOD_MAX;
     t->used = 1;
@@ -35,10 +40,11 @@ int objtype_init_lod_chain(int type, int slots, float threshold)
     return 1;
 }
 
-int objtype_add_lod_level(int type, const char *name, float threshold)
+int objtype_add_lod_level(int type, int space, const char *name, float threshold)
 {
     ObjTypeRecord *t = slot(type);
     if (!t) return -1;
+    if (space) t->space = space;
     if (!t->lod_slots) {
         /* Die DC verlaesst sich darauf, dass API[54] vorher lief. Statt
          * ins Leere zu schreiben, wird die Kette hier angelegt und das
@@ -46,7 +52,7 @@ int objtype_add_lod_level(int type, const char *name, float threshold)
          * sichtbar sein. */
         fprintf(stderr, "[objtype] Typ %d: LOD-Stufe ohne vorherige Kette -- "
                         "lege %d Plaetze an\n", type, OBJTYPE_LOD_MAX);
-        objtype_init_lod_chain(type, OBJTYPE_LOD_MAX, 0.0f);
+        objtype_init_lod_chain(type, space, OBJTYPE_LOD_MAX, 0.0f);
     }
     if (t->lod_count >= t->lod_slots) {
         fprintf(stderr, "[objtype] Typ %d: LOD-Kette voll (%d) -- '%s' faellt "
@@ -61,13 +67,15 @@ int objtype_add_lod_level(int type, const char *name, float threshold)
     return i;
 }
 
-int objtype_set_ground_shadow(int type, const float bmin[2], const float bmax[2],
+int objtype_set_ground_shadow(int type, int space,
+                              const float bmin[2], const float bmax[2],
                               int nverts, float pad_x, float pad_z,
                               float y, int tint)
 {
     ObjTypeRecord *t = slot(type);
     if (!t || !bmin || !bmax) return 0;
     t->used = 1;
+    t->space = space;
     t->shadow = 1;
     /* FUN_8c03eefc: der X-Rand geht auf min/max x, der Z-Rand auf min/max z.
      * Die beiden sind NICHT dasselbe Argument -- fr5 gegen fr4. */
@@ -87,10 +95,13 @@ int objtype_set_ground_shadow(int type, const float bmin[2], const float bmax[2]
     return 1;
 }
 
-const ObjTypeRecord *objtype_get(int type)
+const ObjTypeRecord *objtype_get(int type, int space)
 {
     const ObjTypeRecord *t = slot(type);
-    return (t && t->used) ? t : NULL;
+    if (!t || !t->used) return NULL;
+    /* Der Indexraum MUSS stimmen -- siehe object_type.h. */
+    if (space && t->space && t->space != space) return NULL;
+    return t;
 }
 
 int objtype_count(void)
@@ -119,4 +130,91 @@ void objtype_dump(const char *why)
             fprintf(stderr, "[objtype]   [%d] LOD %d '%s' ab %g\n", i, k,
                     t->lod_name[k], (double)t->lod_threshold[k]);
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* Zeichnen                                                            */
+/* ------------------------------------------------------------------ */
+
+static int g_installed = 0;
+static int g_drawn = 0;
+
+int ground_shadow_drawn(void) { return g_drawn; }
+
+static void ground_shadow_draw(void)
+{
+    g_drawn = 0;
+
+    float proj[16], view[16];
+    if (!camera_get_world_matrices(proj, view)) return;
+
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return;
+
+    /* Erst zaehlen: ohne einen einzigen Schatten faellt der ganze
+     * GL-Zustandswechsel weg. */
+    int any = 0;
+    for (int i = 0; i < mgr->count && !any; i++) {
+        const GameObject *o = objman_get(mgr, i);
+        if (!o || !(o->flags & OBJ_FLAG_ACTIVE) || o->type_handle <= 0) continue;
+        const ObjTypeRecord *t = objtype_get(o->type_handle, o->type_space);
+        if (t && t->shadow) any = 1;
+    }
+    if (!any) return;
+
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadMatrixf(proj);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadMatrixf(view);
+
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_LIGHTING);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);          /* der Schatten schreibt keine Tiefe */
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    /* Ein flaches Viereck auf Bodenhoehe liegt regelmaessig genau IM Boden.
+     * Der Versatz haelt es davor, ohne die Hoehe zu faelschen. */
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-2.0f, -2.0f);
+
+    glBegin(GL_QUADS);
+    for (int i = 0; i < mgr->count; i++) {
+        const GameObject *o = objman_get(mgr, i);
+        if (!o || !(o->flags & OBJ_FLAG_ACTIVE) || o->type_handle <= 0) continue;
+        const ObjTypeRecord *t = objtype_get(o->type_handle, o->type_space);
+        if (!t || !t->shadow) continue;
+
+        /* Die Huellbox ist MODELLlokal; die Instanz steuert nur ihre
+         * Weltposition bei. Eine Drehung wird bewusst NICHT angewandt --
+         * FUN_8c03eefc baut das Viereck achsenparallel aus der XZ-Box, und
+         * eine Drehung hier waere eine Zutat. */
+        float ox = o->world_matrix[3];
+        float oy = o->world_matrix[7];
+        float oz = o->world_matrix[11];
+        float y  = oy + t->shadow_y;
+
+        int a = t->shadow_tint;
+        if (a < 0) a = 0; if (a > 255) a = 255;
+        glColor4f(0.0f, 0.0f, 0.0f, (float)a / 255.0f);
+
+        glVertex3f(ox + t->shadow_min[0], y, oz + t->shadow_min[1]);
+        glVertex3f(ox + t->shadow_max[0], y, oz + t->shadow_min[1]);
+        glVertex3f(ox + t->shadow_max[0], y, oz + t->shadow_max[1]);
+        glVertex3f(ox + t->shadow_min[0], y, oz + t->shadow_max[1]);
+        g_drawn++;
+    }
+    glEnd();
+
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDepthMask(GL_TRUE);
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void ground_shadow_init(void)
+{
+    if (g_installed) return;
+    kmyAddOverlayHook(ground_shadow_draw);
+    g_installed = 1;
 }

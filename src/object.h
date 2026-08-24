@@ -74,6 +74,22 @@ typedef struct GameObject {
     uint8_t state;
     uint8_t dc_draw_mode;
 
+    /* Welcher OBJEKTTYP dieses Objekt erzeugt hat -- der Griff aus API[49]
+     * bzw. API[105], 0 = keiner.
+     *
+     * Auf der DC kennt jedes Objekt seinen Typdatensatz; ohne diese
+     * Rueckverweisung laesst sich alles, was PRO TYP abgelegt ist, nicht auf
+     * die Instanzen anwenden. Der erste Verbraucher ist der Bodenschatten aus
+     * `object_type.h` (`API[152]` legt ihn beim Typ ab, gezeichnet werden
+     * muss er bei jeder Instanz). Gesetzt wird das Feld dort, wo der Griff
+     * ohnehin vorliegt: `api_173`s Gegner-Spawn und `agd_loader.c`s
+     * DYNO-Schleife. */
+    int type_handle;
+    /* Aus welchem Indexraum `type_handle` stammt -- OBJTYPE_SPACE_* aus
+     * object_type.h. Ohne das trifft ein Gegner mit Namensgriff 2 den
+     * Schatten des Fahrzeugtyps 2; gemessen, nicht befuerchtet. */
+    int type_space;
+
     /* DC obj+0x18c/obj+0x1e0/obj+0x1ea: up to 5 scripts an object can have
      * linked to it (link_script/unlink_last_script), each an index into
      * the level's asb_manager_t script pool (g_asb_manager, matching the

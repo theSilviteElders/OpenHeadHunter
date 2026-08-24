@@ -28440,3 +28440,80 @@ Weltzeichenhaken, der die Kameramatrizen sauber bekommt statt sie vorzufinden.
 abzugreifen und zu hoffen, dass sie noch die der Welt sind. Das haette funktioniert,
 solange kein zweiter Haken vorher zeichnet -- und waere genau die Sorte stille
 Abhaengigkeit, die diese Sitzung vier Mal zuruecknehmen musste.
+
+## (329) Der Schattenzeichner steht — und das erste Messen zeigte einen echten Fehler
+
+(328) hatte zwei Luecken benannt. Beide sind zu.
+
+**Die Rueckverweisung.** `GameObject` traegt jetzt `type_handle` (der Griff aus
+`API[49]`/`API[105]`) und `type_space`. Gesetzt wird es dort, wo der Griff ohnehin
+vorliegt -- in `api_173`s Gegner-Spawn.
+
+**Die Weltmatrizen.** `camera_apply()` haelt Projektion und Sicht fest, und
+`camera_get_world_matrices()` gibt sie heraus. Damit muss ein Modul, das nach dem
+3D-Durchlauf noch in die Welt zeichnet, sie nicht mehr im GL-Zustand *vorfinden* --
+was (328) ausdruecklich als die schlechte Variante verworfen hatte. `g_cam` selbst ist
+dateilokal in `game_main.c` und stand nie zur Verfuegung.
+
+**Der Zeichner** haengt in `object_type.c` als Ueberlagerungshaken: Tiefentest an,
+Tiefenschreiben aus, Polygonversatz gegen das Z-Fighting mit dem Boden, ein flaches
+Viereck je Instanz. Die Huellbox ist modelllokal, die Instanz steuert nur ihre
+Weltposition bei; eine **Drehung wird bewusst nicht angewandt**, weil `FUN_8c03eefc`
+das Viereck achsenparallel aus der XZ-Box baut und eine Drehung hier eine Zutat waere.
+
+**Und dann fand das erste Messen einen echten Fehler.** Der Lauf meldete
+
+    225 aktive Objekte, davon 5 mit type_handle; gezeichnete Vierecke = 4
+
+Vier Vierecke -- unter **Gegnern**. Ursache: der Port fuehrt zwei Indexraeume (die
+Namensregistrierung aus `API[49]` und die Fahrzeugtypen aus `API[104]`), beide vergeben
+kleine Zahlen ab 1, und (326) hatte das zwar benannt, aber nicht abgesichert. Ein
+Gegner mit Namensgriff 2 traf so den Schatten des Fahrzeugtyps 2. Behoben: `ObjTypeRecord`
+und `GameObject` fuehren beide den Raum mit, und `objtype_get()` verlangt Uebereinstimmung.
+
+Danach:
+
+    225 aktive Objekte, davon 5 mit type_handle; gezeichnete Vierecke = 0
+
+**Null ist hier das richtige Ergebnis**, kein Rueckschritt: die vier Schattentypen in
+S27_HQ_1 sind Verkehrsfahrzeuge, und der Port spawnt keine -- `API[103]`, der
+Verkehrs-/Menschenmengen-Spawner, ist nicht umgesetzt.
+
+**Damit der Zeichner selbst nicht ungeprueft bleibt**, hat der Selbsttest einen zweiten
+Arm, der ausdruecklich eine **Sonde** ist und nicht das, was das Skript wollte: dem Typ
+der ersten gefundenen Instanz wird eine Kiste fester Groesse gegeben.
+
+    Sonde: Typ 3 (Raum 1) bekommt eine 120x120-Kiste
+    Bild 201: ... gezeichnete Vierecke im letzten Bild = 2
+
+Zwei Vierecke unter den zwei Gegnern dieses Typs. Der Weg von der Instanz ueber den
+Typ zum Viereck traegt also; was fehlt, sind Instanzen, deren Typ einen Schatten hat.
+
+## (330) Die Gegner-KI: eine zweite Tuer geschlossen, gefunden ist sie noch nicht
+
+(327) hat gezeigt, dass die dritte Spalte der Klassentabelle nicht der KI-Tick ist. Der
+naechste Anker war "ueber die Aufrufer der Gegnertabelle `DAT_8c14b0bc` pro Bild".
+
+Die Tabelle hat **90** Literalstellen. Die interessanteste liegt bei **0x8c04ee0a**,
+also unmittelbar neben der Hauptschleife `FUN_8c04efe0` -- und sie ist wirklich ein
+bildweiser Durchlauf ueber alle Gegner, mit der aus `api_173` bekannten Schrittweite
+**0x4d3c**:
+
+    fuer jeden Gegner i:
+        e = *0x8c14b0bc + i * 0x4d3c
+        if (*e == 0) weiter                       <- Platz belegt?
+        r = FUN_8c0457d8(*0x8c148cbc, e + 0x5c)   <- eine Abfrage auf e+0x5c
+        if (r == 0) { ... 0x8c23054c[i] ... }      <- ein Parallelarray je Gegner
+
+Was danach passiert, ist **Verwaltung**: das Parallelarray bei `0x8c23054c` wird je
+nach Ergebnis gefuellt oder genullt, gegen eine Obergrenze bei `0x8c151d3c` gezaehlt.
+Das liest sich als sichtbarkeitsgesteuertes Nachladen/Freigeben, nicht als
+Verhaltensschritt.
+
+**Also ist auch das nicht die KI-Schleife.** Zwei Tueren sind damit definitiv zu -- die
+Klassentabelle (327) und der Tabellendurchlauf neben der Hauptschleife. Was bleibt: die
+Klassen-`init2`-Spalte (`FUN_8c068ca4` fuer Klasse 0), die (327) gar nicht angesehen
+hat, und die Frage, wer `e+0x5c` schreibt -- dasselbe Feld, das `FUN_8c0571f4` beim
+Spawn fuellt.
+
+Das ist weniger, als "1 und 2 gemacht" verspricht, und es steht hier so, wie es ist.

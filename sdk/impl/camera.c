@@ -6,6 +6,11 @@
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
+/* Die Matrizen des letzten camera_apply() -- siehe camera.h. */
+static float g_world_proj[16];
+static float g_world_view[16];
+static int   g_world_valid = 0;
+
 
 static Camera *g_active_cam = NULL;
 static float g_time = 0;
@@ -265,7 +270,24 @@ void camera_apply(Camera *cam)
     // Set modelview matrix for OPAQUE0 rendering (will be used in kmRender)
     glMatrixMode(GL_MODELVIEW);
     glLoadMatrixf(cam->view);
+
+    /* Die Weltmatrizen dieses Bildes festhalten -- siehe camera.h. Ein
+     * Modul, das nach dem 3D-Durchlauf noch etwas in die Welt zeichnen
+     * will, soll sie BEKOMMEN und nicht im GL-Zustand vorfinden muessen. */
+    memcpy(g_world_proj, cam->proj, sizeof(g_world_proj));
+    memcpy(g_world_view, cam->view, sizeof(g_world_view));
+    g_world_valid = 1;
 }
+
+int camera_get_world_matrices(float proj[16], float view[16])
+{
+    if (!g_world_valid) return 0;
+    if (proj) memcpy(proj, g_world_proj, sizeof(g_world_proj));
+    if (view) memcpy(view, g_world_view, sizeof(g_world_view));
+    return 1;
+}
+
+void camera_invalidate_world_matrices(void) { g_world_valid = 0; }
 
 void camera_orbit(Camera *cam, float dyaw, float dpitch)
 {
@@ -321,6 +343,7 @@ static CameraSlot g_cam_slots[CAMERA_SLOT_COUNT];
  * for the chain that identified them). 518 corpus call sites select a camera
  * this way. */
 static int g_cam_active_slot = 0;
+
 
 #define CAM_SLOT_OK(i) ((i) >= 0 && (i) < CAMERA_SLOT_COUNT)
 

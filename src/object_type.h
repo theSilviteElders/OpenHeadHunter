@@ -47,8 +47,20 @@
 #define OBJTYPE_MAX      128      /* wie ASB_NAMED_RES_MAX */
 #define OBJTYPE_LOD_MAX    8
 
+/* Aus WELCHEM Indexraum der Schluessel stammt. Auf der DC gibt es nur einen
+ * (`_DAT_8c24dab8`, gefuellt von FUN_8c0a1914); dieser Port fuehrt zwei --
+ * die Namensregistrierung aus `API[49]` und die Fahrzeugtypen aus `API[104]`
+ * --, und beide vergeben kleine Zahlen ab 1. Ohne diese Kennzeichnung trifft
+ * ein Gegner mit Namensgriff 2 den Schatten des Fahrzeugtyps 2. Genau das ist
+ * beim ersten Messen passiert: 4 Vierecke unter Gegnern, die zu Autos
+ * gehoerten. */
+#define OBJTYPE_SPACE_NONE     0
+#define OBJTYPE_SPACE_NAMEDRES 1
+#define OBJTYPE_SPACE_VEHICLE  2
+
 typedef struct {
     int   used;
+    int   space;              /* OBJTYPE_SPACE_*                          */
 
     /* API[152] */
     int   shadow;             /* 1, sobald gesetzt                        */
@@ -66,22 +78,36 @@ typedef struct {
 } ObjTypeRecord;
 
 /* API[54]: `slots` leere Plaetze anlegen, Platz 0 mit `threshold` besetzen. */
-int objtype_init_lod_chain(int type, int slots, float threshold);
+int objtype_init_lod_chain(int type, int space, int slots, float threshold);
 
 /* API[55]: den naechsten freien Platz fuellen. Gibt den Platz zurueck, -1
  * wenn die Kette voll ist -- die DC bricht hier mit "Error: Trying to load
  * more LOD levels" ab, dieser Port meldet und macht weiter. */
-int objtype_add_lod_level(int type, const char *name, float threshold);
+int objtype_add_lod_level(int type, int space, const char *name, float threshold);
 
 /* API[152]. `min`/`max` sind die ROHE XZ-Huellbox; die Raender kommen hier
  * drauf, damit der Aufrufer nichts vorrechnen muss. */
-int objtype_set_ground_shadow(int type, const float bmin[2], const float bmax[2],
+int objtype_set_ground_shadow(int type, int space,
+                              const float bmin[2], const float bmax[2],
                               int nverts, float pad_x, float pad_z,
                               float y, int tint);
 
-const ObjTypeRecord *objtype_get(int type);
+const ObjTypeRecord *objtype_get(int type, int space);
 int  objtype_count(void);
 void objtype_reset_all(void);
 void objtype_dump(const char *why);
+
+/* Haengt den Zeichenhaken ein. Mehrfachaufruf ist harmlos.
+ *
+ * Gezeichnet wird in WELTkoordinaten, und die Matrizen kommen ueber
+ * `camera_get_world_matrices()` -- nicht aus dem GL-Zustand, den die
+ * 2D-Ueberlagerungen vor uns beliebig umgestellt haben koennen. Jede Instanz
+ * mit `type_handle != 0` und einem Schattenquader an ihrem Typ bekommt ein
+ * flaches Viereck unter sich. */
+void ground_shadow_init(void);
+
+/* Wie viele Vierecke im letzten Bild wirklich gezeichnet wurden -- der
+ * Messwert, der "verdrahtet" von "sichtbar" trennt. */
+int  ground_shadow_drawn(void);
 
 #endif /* HH_OBJECT_TYPE_H */

@@ -28565,3 +28565,58 @@ Geschwistern daneben beantwortet die Frage sofort.
 
 **Naechster Anker** ist damit `FUN_8c0fb6f0` selbst: dort laufen pro Bild alle Gegner
 durch, und dort steht auch, was VOR dem Klassenverteiler passiert.
+
+## (332) `FUN_8c0fb6f0` ausgelesen: der Gegner-Bildlauf, sein Eingangstor und zehn Felder
+
+(331) hat den Klassenverteiler bei `0x8c0fb7bc` gefunden und den Wirt benannt:
+`FUN_8c0fb6f0`, rund 3500 dekompilierte Zeilen. Der Kopf ist jetzt gelesen.
+
+**Der Ablauf, in Reihenfolge:**
+
+    _DAT_8c2e1a10 = 0;
+    FUN_8c0fb18c(gegner);
+    obj = *(int *)(gegner + 0x2c);
+    if (obj[0x1e5] == 2 || obj[0x1e2] != 0) return;      <- EINGANGSTOR
+    FUN_8c09aeb2(obj + 8, obj + 0x50);                   <- Translation aus der Matrix
+    gegner[0x30c] = FUN_8c0791f2(obj + 8);
+    tabelle = ...[ obj[0x1e7] * 4 ] ...                  <- Tabelle am Typdatensatz
+    FUN_8c0faa0c(gegner);                                <- gemeinsamer Vorschritt
+    switch (gegner[0x28]) { 0,1,2,5 -> die Klassenfunktion }
+    switch (gegner[0x70]) { ... }                        <- ZWEITER Zustandsschalter
+    ... Animationsklammern, Klaenge, FUN_8c0fde0e/FUN_8c0fe1a4/FUN_8c0fea8c ...
+
+**Das Eingangstor ist der wichtigste Einzelbefund.** `obj+0x1e5` ist in diesem Projekt
+schon belegt -- der **Zeichenpfad-Wahlschalter** (todo.md's "obj+0x1e5 is a DRAW-PATH
+selector"). Steht er auf 2, laeuft der Gegner-Bildschritt **gar nicht**. Ein Gegner mit
+Zeichenmodus 2 ist also nicht nur anders gezeichnet, er denkt auch nicht.
+
+**Felder des Gegnerdatensatzes, aus diesem Durchgang:**
+
+| Offset | Inhalt | woher |
+|---|---|---|
+| `+0x1c` | das gespawnte GameObject | (320) |
+| `+0x24` | der aufgeloeste Patrouillen-/Suchpfad | (319) |
+| `+0x28` | die **Verhaltensklasse** (0/1/2/5 haben einen Ruecklauf) | der Verteiler |
+| `+0x2c` | das Objekt, mit dem der Bildlauf arbeitet | Kopf des Ticks |
+| `+0x5c` | Argument der Sichtbarkeitsabfrage | (330) |
+| `+0x70` | zweiter Zustand, eigener Schalter | nach dem Verteiler |
+| `+0x114` | u16, die aktuelle **Animationsklammer** | `FUN_8c0fab18(gegner+0x114, ...)` |
+| `+0x11c`, `+0x234` | Indizes in die Klammertabelle | dieselben Aufrufe |
+| `+0x138` | Zustand 1/2 mit eigenen Uebergaengen | dito |
+| `+0x2e0` ff. | **Klanggeber-Handles** | `FUN_8c068ca4` fuellt sie |
+
+Der letzte Punkt schliesst einen Kreis: `FUN_8c068ca4` -- Klasse 0s `init2`, die (327)
+gar nicht angesehen hatte -- ruft viermal `FUN_8c0d5884(obj, ...)` und legt die
+Ergebnisse nach `gegner+0x2e0`, `+0x2e4`, ... Im Bildlauf spielt Klasse 3 daraus einen
+**zufaellig gewaehlten** ab (`FUN_8c0b6cc4(10, 0xb)`, der belegte Zufallsgenerator,
+dann `FUN_8c0d5640(..., *(gegner + 0x2dc)*4 + gegner + 0x2e0, ...)`). Das ist die
+Klangfamilie aus `project_sound_emitter_family` -- die Gegner haengen daran.
+
+**Nicht behauptet:** wer `gegner+0x28` auf einen Wert ungleich 0 setzt. Der Spawner
+`FUN_8c0571f4` schreibt an dieser Stelle eine **0** (0x8c0573da), also ist Klasse 0 der
+Vorgabewert; die Klassenargumente aus `API[173]` muessen woanders ankommen. Das ist der
+naechste Faden, und er ist eng: ein Schreibscan auf `+0x28` in den Klassen-Inits.
+
+**Fuer den Port heisst das noch nichts** -- es ist eine Landkarte, kein Code. Aber die
+Landkarte ist jetzt so genau, dass der naechste Schritt eine Frage statt einer Suche
+ist.

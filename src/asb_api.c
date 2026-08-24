@@ -5164,8 +5164,43 @@ static void api_115(asb_script_t *s)   /* [115] FUN_8c022dc4  set_rigid_body_vec
     rb_def_set_prop2c(def, x, y, z);
 }
 
-static void api_116(asb_script_t *s)   /* [116] FUN_8c022e14  set_indexed_record_field_0x0 (tentative) */
+static void api_116(asb_script_t *s)   /* [116] FUN_8c022e14  set_simulation_world_param_a(index, ...) */
 {
+    /* KORREKTUR 2026-08-24, und der alte Kommentar unten ist an zwei
+     * Stellen falsch.
+     *
+     * (1) DIE OFFSETS. Er sagt, die drei Geschwister schrieben nach
+     * `+0`/`+4` (diese API), `+8` (API[117]) und `+0xc`/`+0x10`
+     * (API[118]). Nachgelesen in FUN_8c0c9000/FUN_8c0c9040/FUN_8c0c9070:
+     *     API[116] -> +0x38 / +0x3c
+     *     API[117] -> +0x40
+     *     API[118] -> +0x44 / +0x48
+     * Die Adressrechnung ist in allen dreien dieselbe Schiebekette
+     * (`index*5`, dann zweimal `shll2` = `index * 0x50`) auf die Basis
+     * **0x8c270b5c**. Stride und Basis stimmten also, die Feldoffsets nicht.
+     *
+     * (2) "No consumer of this table was found anywhere" -- doch. Ein
+     * Literalscan auf `0x8c270b5c` findet **zehn** Stellen: neun im
+     * Schreiberblock `0x8c0c8c..0x8c0c90`, und eine weit weg bei
+     * **0x8c0a3dcc**, in `FUN_8c0a3d48`. Diese Funktion benennt sich
+     * selbst ueber ihre eigene Zusicherung bei 0x8c13c864:
+     *     "To many simulation worlds. Increase MAX_WORLDS in Simulation.h"
+     * Sie legt eine **Simulationswelt** an (hoechstens 0x32 = 50, Zaehler
+     * DAT_8c151d54) und holt deren Parameter aus genau diesem Datensatz:
+     *     welt[+0x00] = 1.0f / satz[+0x00]      <- ein Zeitschritt
+     *     welt[+0x04] = satz[+0x14]
+     *     welt[+0x18] = satz[+0x18]
+     *     welt[+0x2c] = satz[+0x1c]
+     *     welt[+0x34] = satz[+0x04]
+     * Damit ist die Tabelle benannt: es ist der **Parameterblock der
+     * Physik-/Simulationswelten**, passend zum schon dokumentierten
+     * Starrkoerpersystem (FUN_8c0cfb88, todo.md's rigid-body-Eintrag).
+     *
+     * OFFEN und bewusst nicht behauptet: der Konstruktor liest den KOPF des
+     * Datensatzes (+0x00..+0x1c), waehrend diese drei APIs den SCHWANZ
+     * (+0x38..+0x48) schreiben. Wer den Schwanz liest, ist weiterhin nicht
+     * gefunden -- aber die Suche danach hat jetzt einen benannten Datensatz
+     * statt einer anonymen Tabelle, und die richtigen Offsets. */
     /* DC: pops (float, float, index) and forwards to FUN_8c0c9000,
      * which writes the 2 floats verbatim into offsets `+0`/`+4` of a
      * `0x50`-byte-stride table entry selected by `index`. Sibling of
@@ -5188,7 +5223,7 @@ static void api_116(asb_script_t *s)   /* [116] FUN_8c022e14  set_indexed_record
     asb_pop_int(s);
 }
 
-static void api_117(asb_script_t *s)   /* [117] FUN_8c022e58  set_indexed_record_field_0x8 (tentative) */
+static void api_117(asb_script_t *s)   /* [117] FUN_8c022e58  set_simulation_world_param_b(index, ...) */
 {
     /* DC: pops (float, index) and forwards to FUN_8c0c9040, which
      * writes the float into offset `+8` of the identical `0x50`-byte-
@@ -5202,7 +5237,7 @@ static void api_117(asb_script_t *s)   /* [117] FUN_8c022e58  set_indexed_record
     asb_pop_int(s);
 }
 
-static void api_118(asb_script_t *s)   /* [118] FUN_8c022e8c  set_indexed_record_field_0xc (tentative) */
+static void api_118(asb_script_t *s)   /* [118] FUN_8c022e8c  set_simulation_world_param_c(index, ...) */
 {
     /* DC: pops (float, float, index) and forwards to FUN_8c0c9070,
      * which writes the 2 floats into offsets `+0xc`/`+0x10` of the
@@ -6896,7 +6931,53 @@ typedef struct {
     float pos[3];
     char  patrol_path[32];
     char  search_path[32];
+    /* Der zweite Skriptparameter von API[173] -- der Griff aus API[49],
+     * also das Gegnermodell. Siehe api_173 fuer die Beweiskette. */
+    int   res_handle;
+    /* Der objman-Platz des gespawnten Modells, -1 = keines. Das ist die
+     * DC-Entsprechung von `enemy+0x1c`, was API[176] zurueckgibt. */
+    int   object;
 } AsbEnemySpawn;
+
+/* Gegnergriffe liegen in einem EIGENEN Zahlenbereich, weit oberhalb jedes
+ * objman-Platzes. Der Grund steht in api_173: gaebe man den blossen Index
+ * zurueck, wuerde jede API, die ihn als Objektindex liest, auf ein fremdes
+ * Objekt zeigen -- bei Index 0 auf Jack. So schlaegt `asb_resolve_obj()`
+ * stattdessen sauber fehl und tut nichts. */
+#define ASB_ENEMY_HANDLE_BASE 0x40000000
+
+/* Der Archivpfad hinter einem API[49]-Griff. `ahf` ist das Feld, das
+ * asb_named_res_register() aus (dir, name) baut und nur behaelt, wenn der
+ * Eintrag im gemounteten Archiv wirklich existiert. */
+static const char *asb_named_res_ahf_path(int handle)
+{
+    if (handle <= 0 || handle > g_named_res_count) return NULL;
+    const char *p = g_named_res[handle - 1].ahf;
+    return (p && p[0]) ? p : NULL;
+}
+
+/* Aus welchem ARCHIV der Griff stammt. `path` sieht aus wie
+ * `assets/ENEMIES/OBJECT/ENEMIES/BALDBIKER.AOB`; der zweite Bestandteil ist
+ * der Archivname. Noetig, weil ein Gegnermodell regelmaessig NICHT im
+ * Levelarchiv liegt: in S22_GS kommen BaldBiker und MagnusBiker aus
+ * ENEMIES.AHF und nur PubertBiker aus dem Level selbst. Ohne diesen Schritt
+ * entstuende ein Objekt ganz ohne Geometrie -- gemessen, nicht vermutet. */
+static int asb_named_res_archive(int handle, char *out, size_t n)
+{
+    if (handle <= 0 || handle > g_named_res_count) return 0;
+    const char *p = g_named_res[handle - 1].path;
+    if (!p || !p[0]) return 0;
+    const char *a = strchr(p, '/');
+    if (!a) return 0;
+    a++;
+    const char *b = strchr(a, '/');
+    if (!b || b == a) return 0;
+    size_t len = (size_t)(b - a);
+    if (len >= n) len = n - 1;
+    memcpy(out, a, len);
+    out[len] = 0;
+    return 1;
+}
 
 static AsbEnemySpawn g_enemy_spawns[ASB_MAX_ENEMY_SPAWNS];
 static int           g_enemy_spawn_count = 0;
@@ -6995,27 +7076,81 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     int x          = asb_pop_int(s);
     int arg2       = asb_pop_int(s);
     int profile    = asb_pop_int(s);
-    (void)arg8; (void)arg2;
+    (void)arg8;
 
-    if (g_enemy_spawn_count < ASB_MAX_ENEMY_SPAWNS) {
-        AsbEnemySpawn *e = &g_enemy_spawns[g_enemy_spawn_count];
-        e->profile   = profile;
-        e->behaviour = behaviour;
-        e->pos[0] = (float)x; e->pos[1] = (float)y; e->pos[2] = (float)z;
-        snprintf(e->patrol_path, sizeof(e->patrol_path), "%s", patrol_path ? patrol_path : "");
-        snprintf(e->search_path, sizeof(e->search_path), "%s", search_path ? search_path : "");
-        if (g_enemy_spawn_count < 4)
-            fprintf(stderr, "[asb] enemy spawn[%d]: class=%d profile=%d at (%d,%d,%d) "
-                    "patrol='%s' search='%s'\n",
-                    g_enemy_spawn_count, behaviour, profile, x, y, z,
-                    e->patrol_path, e->search_path);
-        g_enemy_spawn_count++;
+    if (g_enemy_spawn_count >= ASB_MAX_ENEMY_SPAWNS) { asb_push_int(s, 0); return; }
+
+    AsbEnemySpawn *e = &g_enemy_spawns[g_enemy_spawn_count];
+    e->profile   = profile;
+    e->behaviour = behaviour;
+    e->pos[0] = (float)x; e->pos[1] = (float)y; e->pos[2] = (float)z;
+    snprintf(e->patrol_path, sizeof(e->patrol_path), "%s", patrol_path ? patrol_path : "");
+    snprintf(e->search_path, sizeof(e->search_path), "%s", search_path ? search_path : "");
+
+    /* 2026-08-24: DAS MODELL. `arg2` war bis hierher `(void)arg2;`.
+     *
+     * Beweiskette, Glied fuer Glied:
+     *   * Der Wrapper FUN_8c0240c4 poppt neun Werte und legt sie so ab, dass
+     *     der ZWEITE Skriptparameter in `r5` von FUN_8c0571f4 landet.
+     *   * FUN_8c0571f4s Prolog spillt `r5` nach `*(r15+0x118)`
+     *     (0x8c057204..0x8c057208).
+     *   * Bei 0x8c057608 liest es `@(0x130,r15)` als `r4` fuer FUN_8c09934a,
+     *     den generischen Objektspawner -- und r15 steht dort 24 Byte tiefer,
+     *     weil unmittelbar davor sechs Stapelargumente geschoben wurden
+     *     (`add #24,r15` raeumt sie hinterher wieder ab). 0x130 - 24 = 0x118,
+     *     also genau der gespillte zweite Parameter.
+     *   * Das Ergebnis von FUN_8c09934a geht nach `enemy+0x1c`
+     *     (0x8c0575dc/de setzen r8 = enemy+0x1c, 0x8c057612 schreibt).
+     *
+     * Und woher hat das Skript den Griff? Aus `API[49]`. In S05_LAB,
+     * S22_GS und S41_46_BANK steht ueberall dieselbe Folge: `CALL_API 49`,
+     * `STORE` in eine lokale, spaeter `DEREF_INT` als zweites Argument von
+     * `API[173]`. Korpusweit bekommt `API[49]` **60 Mal** das Verzeichnis
+     * `'Enemies\'` -- den Ordner mit den 122 Gegner-.AOB. Dass
+     * `api_string_args.py` hier nie einen Modellnamen fand, liegt daran,
+     * dass es ein Laufzeitgriff ist und kein Stringliteral. */
+    e->res_handle = arg2;
+    e->object     = -1;
+
+    const char *model = asb_named_res_ahf_path(arg2);
+    if (model) {
+        ObjectManager *mgr = objman_get_global();
+
+        /* VOR dem Erzeugen ins richtige Archiv wechseln, nicht danach: ein
+         * fehlendes .AOB laesst objman_create_from_aob() nicht scheitern, es
+         * liefert ein Objekt OHNE Geometrie. Ein Fehlversuch waere hier also
+         * unsichtbar -- gemessen an S22_GS, wo BaldBiker und MagnusBiker aus
+         * ENEMIES.AHF kommen und nur PubertBiker aus dem Levelarchiv. Die DC
+         * haengt ENEMIES waehrend des Levelaufbaus ebenso vorruebergehend
+         * ein. */
+        char arch[64];
+        const char *cur = game_ahf_get_name();
+        int swapped = 0;
+        if (asb_named_res_archive(arg2, arch, sizeof(arch)) &&
+            (!cur || strcasecmp(arch, cur) != 0))
+            swapped = game_ahf_swap_to(arch);
+
+        GameObject *o = objman_create_from_aob(mgr, model,
+                                               (float)x, (float)y, (float)z, 1.0f);
+        if (swapped) game_ahf_swap_restore();
+        if (o) e->object = mgr->count - 1;
     }
 
-    /* Still 0: the script uses the return value as an enemy handle, and
-     * handing back an index into a roster that cannot act would be worse
-     * than admitting there is no enemy. */
-    asb_push_int(s, 0);
+    if (g_enemy_spawn_count < 6)
+        fprintf(stderr, "[asb] enemy spawn[%d]: class=%d profile=%d at (%d,%d,%d) "
+                "patrol='%s' search='%s' res=%d modell='%s' objekt=%d\n",
+                g_enemy_spawn_count, behaviour, profile, x, y, z,
+                e->patrol_path, e->search_path, arg2,
+                model ? model : "-", e->object);
+
+    /* Ein ECHTER Griff, aber in einem eigenen Zahlenbereich -- siehe
+     * ASB_ENEMY_HANDLE_BASE. Die frueher hier stehende `0` war bewusst
+     * gewaehlt ("handing back an index into a roster that cannot act would
+     * be worse"), und genau die Gefahr bestand: `0` ist ein GUELTIGER
+     * objman-Platz, naemlich meist Jack. Der Bereich oberhalb 0x40000000
+     * kann von keiner objektnehmenden API verwechselt werden. */
+    asb_push_int(s, ASB_ENEMY_HANDLE_BASE + g_enemy_spawn_count);
+    g_enemy_spawn_count++;
 }
 
 static void api_174(asb_script_t *s)   /* [174] FUN_8c024158  trigger_animation_transition */
@@ -7160,7 +7295,26 @@ static void api_176(asb_script_t *s)   /* [176] FUN_8c024254  get_enemy_object(e
      * kommt und dass die Klassenmodule es auch nicht waehlen (Klasse 0s
      * Init, FUN_8c065d74, nennt ausschliesslich Waffen- und
      * Partikel-Unterobjekte: Wp_Gun, Wp_Spas, Wp_Mp5, Wp_Flame ...). */
-    asb_pop_int(s); asb_push_int(s, -1);
+    /* 2026-08-24: JETZT VERDRAHTET. Der Blocker war nie diese API, sondern
+     * dass `api_173` keine Objekte erzeugte -- das tut es jetzt (siehe dort).
+     * Ein Gegnergriff traegt ASB_ENEMY_HANDLE_BASE; alles andere bekommt
+     * weiterhin -1, denn ein fremder Zeiger hat hier kein `+0x1c`. */
+    int h = asb_pop_int(s);
+    if (h >= ASB_ENEMY_HANDLE_BASE) {
+        int i = h - ASB_ENEMY_HANDLE_BASE;
+        if (i >= 0 && i < g_enemy_spawn_count) {
+            static int logged = 0;
+            if (logged < 6) {
+                logged++;
+                fprintf(stderr, "[asb] API[176] Gegner %d -> Objekt %d "
+                        "(Modell aus res=%d)\n",
+                        i, g_enemy_spawns[i].object, g_enemy_spawns[i].res_handle);
+            }
+            asb_push_int(s, g_enemy_spawns[i].object);
+            return;
+        }
+    }
+    asb_push_int(s, -1);
 }
 
 static void api_177(asb_script_t *s)   /* [177] FUN_8c02427c  get_enemy_target_record */

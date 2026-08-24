@@ -13,6 +13,7 @@
 #include "game_mode.h"
 #include "interaction_mode.h"
 #include "puzzle_input.h"
+#include <time.h>
 #include "music.h"
 #include "audio64.h"
 #include "seq_puzzle.h"
@@ -1507,6 +1508,52 @@ static long          g_imode_deadline = 0;
  */
 /* HH_SHOT="<Bild>:<Pfad>" -- ein Bild wegschreiben und weiterlaufen.
  * Kein Selbsttest, nur ein Messhaken: ohne die Variable passiert nichts. */
+/* Wanduhr ohne SDL-Header hier -- clock_gettime reicht und haelt die
+ * Abhaengigkeiten dieser Datei, wie sie sind. */
+static double now_seconds(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
+/* HH_DT_TEST=<Bild>: die Zeitspanne aus API[527].
+ *
+ * Kontrollarm gegen die Wanduhr: die Summe der gelieferten Zeitschritte ueber
+ * N Bilder muss der tatsaechlich vergangenen Zeit entsprechen. Ein Wert in
+ * TICKS statt Sekunden -- der naheliegende Irrtum -- laege um den Faktor der
+ * Bildrate daneben und faellt hier sofort auf.
+ */
+static void asb_delta_selftest(void)
+{
+    static int off = 0; static long want = -1;
+    static double sum = 0.0; static double t0 = 0.0; static long f0 = 0;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_DT_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 60;
+    }
+    long f = (long)kmyGetFrameCount();
+    if (f < want) return;
+    if (f == want) { sum = 0.0; t0 = now_seconds(); f0 = f; }
+    sum += kmyGetDeltaTime();
+    if (f < want + 90) return;
+    off = 1;
+    double wall = now_seconds() - t0;
+    long frames = f - f0 + 1;
+    fprintf(stderr, "[dt-test] %ld Bilder: Summe der Zeitschritte = %.3f s, "
+                    "Wanduhr = %.3f s, Abweichung %.1f%%, mittlerer Schritt "
+                    "%.4f s (= %.1f Bilder/s)\n",
+            frames, sum, wall, wall > 0 ? 100.0 * (sum / wall - 1.0) : 0.0,
+            sum / (double)frames, frames / (sum > 0 ? sum : 1.0));
+    fprintf(stderr, "[dt-test] ein Zaehler mit 5.0 liefe damit %.2f s bzw. "
+                    "%.0f Bilder -- in TICKS waeren es %.2f s\n",
+            5.0, 5.0 / (sum / (double)frames),
+            5.0 * (sum / (double)frames));
+}
+
 static void asb_shot_hook(void)
 {
     static int off = 0; static long want = -1; static char path[512];
@@ -1980,6 +2027,7 @@ void asb_manager_execute_all(asb_manager_t *m)
      * Skript noch in diesem Bild freigeben. */
     interaction_mode_tick();
     puzzle_input_tick();
+    asb_delta_selftest();
     asb_shot_hook();
     asb_music_selftest();
     asb_camera_param_selftest();

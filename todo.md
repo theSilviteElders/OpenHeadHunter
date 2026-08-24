@@ -28154,3 +28154,90 @@ heissen jetzt `set_simulation_world_param_a/b/c`.
 Wer den Schwanz liest, ist weiterhin offen. Die Suche danach hat jetzt aber einen
 benannten Datensatz statt einer anonymen Tabelle -- und vor allem die richtigen
 Offsets, was der Grund sein duerfte, warum sie bisher ins Leere lief.
+
+## (322) RUECKNAHME: die Beleuchtung je Objekt fehlte gar nicht — sie feuert fuer Gegner
+
+Am Ende von (320) stand als naechster Schritt: "die Gegner zeichnen dunkel; `API[24]`
+liefert die Bindung bereits, es fehlt die Anwendung im Renderer". **Beides ist falsch,
+und der Fehler ist derselbe wie in (315) und (319): ich habe einen veralteten Kommentar
+gelesen statt gemessen.**
+
+`api_024`s Kommentar sagt "Not implemented, deliberately: this port has a single global
+directional light in kamui2.c and no per-object light binding to put this on". Der Satz
+ist ueberholt -- `src/lighting.{c,h}` enthaelt das ROM-Beleuchtungsmodell samt
+`hh_light_bind_sun()`/`hh_light_begin_model()`, `asb_bind_object_to_named_light()` ruft
+es, und `object.c:744` waehlt die Bindung auf dem Zeichenpfad jedes Objekts aus.
+
+**Gemessen** (S22_GS, kopflos), nachdem (320) die Gegner ueberhaupt erst erzeugt hat:
+
+    [light] bind 'Sunlight' (SUN) -> object 303 'OBJECT\Enemies\BaldBiker.AOB'   intensity 1
+    [light] bind 'Sunlight' (SUN) -> object 304 'OBJECT\Enemies\MagnusBiker.AOB' intensity 1
+    [light] bind 'Sunlight' (SUN) -> object 305 'OBJECT\Enemies\PubertBiker.AOB' intensity 1
+    ...
+    9 Gegnerbindungen, dazu 15 fuer Tueren und Jack
+
+Die Kette Skript -> `API[173]` -> `API[176]` -> `API[24]` -> `hh_light_bind_sun` laeuft
+also vollstaendig. Die dunkle Gestalt auf der Aufnahme aus (320) war **kein Befund**:
+sie steht im Bildmittelpunkt, und dort steht Jack (Objekt 239, ebenfalls gebunden), waehrend
+die Gegner rund 25000 Einheiten entfernt spawnen. Ich habe aus einer Silhouette einen
+Defekt gelesen, den die Messung nicht hergibt.
+
+**Was auf dem Weg dorthin wirklich gefunden wurde**, und das ist echt:
+`asb_bind_object_to_named_light()` hatte **drei stille Ausstiege** -- kein Name, kein
+Objekt/Modell, kein Licht dieses Namens im Level. Alle drei kehrten wortlos zurueck.
+Genau das hat die Diagnose gekostet: der erste Lauf zeigte 8 Bindungen (`head -8`), alle
+fuer Tueren, und es sah aus, als bliebe die Gegnerbindung aus. Erst nachdem die
+Fehlversuche gemeldet wurden -- und **keiner** auftrat -- war klar, dass gar nichts
+scheiterte, sondern meine Ausgabe abgeschnitten war. Die Meldungen bleiben drin,
+begrenzt auf acht Zeilen.
+
+> **Merksatz: bevor eine Fehlermeldung fehlt, pruefen, ob sie ueberhaupt existiert.**
+> Eine Funktion mit mehreren `return;` ohne Ausgabe kann nicht zwischen "nicht
+> aufgerufen" und "abgelehnt" unterscheiden -- und die Diagnose faengt genau dort an.
+
+Offen bleibt, was in (320) schon offen war: die Gegner **handeln** nicht. Hier steht
+das Modell, beleuchtet.
+
+## (323) `API[527]` ist der Zeitschritt — 139 Aufrufstellen, eine einzige Gestalt
+
+Der Handler hiess `get_handle_field_0x4 (tentative)` und schob `*(float*)(griff+4)`.
+Das ROM sagt nicht, was der Griff ist; der **Korpus** sagt es, und zwar eindeutig.
+Ueber alle **139** Aufrufstellen auf cd1:
+
+| Stelle | Opcode | Anteil |
+|---|---|---|
+| unmittelbar davor | `EVENT_ARG` | 139x = **100,0 %** |
+| unmittelbar danach | `FLT_SUB` | 127x = **91,4 %** |
+
+Das Argument ist also ausnahmslos der Ereigniskontext, und das Ergebnis wird fast immer
+sofort abgezogen. Im Klartext, in `S22_GS` und `S05_LAB` gleich:
+
+     78  PUSH_FLT 5.0 ; STORE -> lokale
+    103  EVENT_ARG 1
+    104  CALL_API 527
+    105  FLT_SUB                      lokale -= wert
+    109  DEREF_FLT ; PUSH_FLT 0.0     lokale <= 0 ?
+
+Ein Zaehler wird mit **5.0** geladen und Bild fuer Bild heruntergezaehlt. Das ist eine
+Zeitspanne in **Sekunden** -- dieselbe Einheit wie bei `API[1]`/`API[2]` und den
+Schrittdauern des Raetsels. `griff+4` ist die seit dem letzten Bild vergangene Zeit.
+
+Umgesetzt mit `kmyGetDeltaTime()` (Perf-Zaehler durch Frequenz, gedeckelt bei 0.1 s).
+
+**Kontrollarm gegen die Wanduhr**, weil "Sekunden oder Ticks" die einzige ernsthafte
+Alternative ist:
+
+    91 Bilder: Summe der Zeitschritte = 6.041 s, Wanduhr = 5.974 s, Abweichung 1.1%
+    mittlerer Schritt 0.0664 s (= 15.1 Bilder/s)
+    ein Zaehler mit 5.0 laeuft damit 5.00 s -- in TICKS waeren es 0.33 s
+
+Faktor 15 zwischen den beiden Lesarten, die Wanduhr entscheidet. (Die 1,1 % sind das
+eine Bild, das vor dem Nullen der Uhr mitgezaehlt wird.)
+
+**Im echten Level erreicht:** `S22_GS` und `S41_46_BANK` rufen es im Leerlauf bereits
+auf, `S05_LAB` nicht -- dort liegen die Stellen hinter Ereignissen.
+
+**Bewusst NICHT mitgeaendert:** die Schwester `API[528]` liest `griff+8` als int.
+Symmetrie legt einen Bildzaehler nahe, aber dafuer gibt es keinen Beleg -- und ein
+zweiter geratener Wert waere genau die Sorte Fehler, die dieses Projekt schon mehrfach
+zuruecknehmen musste.

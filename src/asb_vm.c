@@ -10,6 +10,9 @@
 #include "document_db.h"
 #include "licence.h"
 #include "counter_widget.h"
+#include "game_mode.h"
+#include "interaction_mode.h"
+#include "puzzle_input.h"
 #include "seq_puzzle.h"
 #include "ui_text.h"
 #include "map_hud.h"
@@ -1462,6 +1465,190 @@ static void asb_licence_selftest(void)
  * The puzzle half's control arm is HH_SEQ_GUESS=<n>: the same validate call
  * must produce three different outcomes for a guess below, at, and above the
  * current step. */
+/* Der Interaktionsmodus-Selbsttest.
+ *
+ * Er beantwortet drei Fragen mit Werten statt mit Urteilen:
+ *   1. Setzt der Einstieg den Modus wirklich um -- und stellt der Ausstieg
+ *      genau den vorherigen wieder her?
+ *   2. Haelt der Modalzustand das aufrufende Skript wirklich an? Der Zaehler
+ *      asb_block_skip_count() ist der einzige direkte Messwert dafuer.
+ *   3. Traegt das Aufloesen die Antwort in den reservierten Stapelplatz
+ *      nach -- also bekommt das Skript etwas anderes als den Platzhalter?
+ *
+ * KONTROLLARM: derselbe Ablauf zweimal, einmal mit HH_IMODE_ANSWER und
+ * einmal ohne. Sind beide Antworten gleich, hat der Wachhund die Antwort
+ * gar nicht durchgereicht und der Test misst nichts.
+ */
+static asb_script_t *g_imode_victim = NULL;
+static uint8_t      *g_imode_pc0 = NULL;
+static unsigned long g_imode_skips0 = 0;
+static long          g_imode_deadline = 0;
+
+static void asb_interaction_selftest(asb_manager_t *m)
+{
+    static int off = 0;
+    static long want = -1;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_IMODE_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 60;
+    }
+    if ((long)kmyGetFrameCount() < want) return;
+    off = 1;
+
+    int mode_before = game_mode_get();
+    fprintf(stderr, "[imode-test] Modus vorher = %d, blockierte Scheiben "
+                    "bisher = %lu\n", mode_before, asb_block_skip_count());
+
+    /* Die Modustabelle: der Kontrollpunkt ist Modus 10. ui_text.c hat
+     * FUN_8c0a8740 unabhaengig von dieser Tabelle als Ruecklauf der
+     * Meldungsbox belegt -- steht hier dieselbe Adresse, ist die Tabelle
+     * an der richtigen Stelle gelesen. */
+    fprintf(stderr, "[imode-test] Tabellenzeilen: 9->Flaggen=%#x Ruecklauf=%d | "
+                    "10->Flaggen=%#x Ruecklauf=%d | 11->Flaggen=%#x Ruecklauf=%d | "
+                    "5->Flaggen=%#x Ruecklauf=%d\n",
+            interaction_mode_flags(9),  interaction_mode_has_tick(9),
+            interaction_mode_flags(10), interaction_mode_has_tick(10),
+            interaction_mode_flags(11), interaction_mode_has_tick(11),
+            interaction_mode_flags(5),  interaction_mode_has_tick(5));
+
+    /* Bestaetigungsdialog ohne Skript: der Modus muss auf 11 stehen. */
+    game_mode_set(7);
+    imode_confirm_begin(NULL, "SPIEL BEENDEN?", "Interface_selection_");
+    fprintf(stderr, "[imode-test] Bestaetigung offen: Art=%d Modus=%d "
+                    "gerettet=%d Antwort=%d\n",
+            interaction_mode_active(), game_mode_get(), imode_saved_mode(),
+            imode_answer());
+    interaction_mode_dump("Bestaetigung offen");
+    imode_exit_special();   /* beendet sie nicht -- andere Art */
+    fprintf(stderr, "[imode-test] nach fremdem Ausstieg: Art=%d Modus=%d\n",
+            interaction_mode_active(), game_mode_get());
+    /* Statt abzuraeumen: den Wachhund arbeiten lassen. Genau hier haengt
+     * der Kontrollarm -- mit HH_IMODE_ANSWER muss eine ANDERE Antwort
+     * herauskommen als ohne. Kommt zweimal dasselbe, reicht der Wachhund
+     * die Antwort gar nicht durch und dieser Test misst nichts. */
+    for (int i = 0; i < 8 && interaction_mode_active(); i++)
+        interaction_mode_tick();
+    fprintf(stderr, "[imode-test] nach dem Wachhund: Art=%d Antwort=%d "
+                    "Modus=%d (erwartet 7) aufgeloest=%lu\n",
+            interaction_mode_active(), imode_answer(), game_mode_get(),
+            imode_resolved_count());
+    interaction_mode_reset();
+    game_mode_set(mode_before);
+
+    /* Das Tastenfeld: die Zellenanzeige und der Codevergleich. */
+    game_mode_set(4);
+    imode_keypad_begin(NULL, 1, 9, 8, 4);
+    fprintf(stderr, "[imode-test] Tastenfeld offen: Modus=%d gerettet=%d "
+                    "Anzeige=\"%s\" Stelle=%d\n",
+            game_mode_get(), imode_saved_mode(), imode_display(),
+            imode_keypad_position());
+    imode_exit_pin();
+    fprintf(stderr, "[imode-test] nach API[475]: Art=%d Modus=%d (erwartet 4)\n",
+            interaction_mode_active(), game_mode_get());
+
+    /* Sondermodus: Einstieg blockiert, API[478] beendet ihn. */
+    game_mode_set(6);
+    imode_special_begin(NULL, "DOOR_01", "Puzzle_Ship");
+    int m_in = game_mode_get();
+    imode_exit_special();
+    fprintf(stderr, "[imode-test] Sondermodus: waehrenddessen Modus=%d "
+                    "(erwartet 9), danach Modus=%d (erwartet 6), "
+                    "aufgeloest=%lu\n",
+            m_in, game_mode_get(), imode_resolved_count());
+
+    game_mode_set(mode_before);
+    fprintf(stderr, "[imode-test] Modus wieder = %d\n", game_mode_get());
+
+    /* Das Auswahlrad braucht Inhalt, sonst misst der Radteil nichts: der
+     * Inventar-Selbsttest raeumt am Ende auf, und ein leeres Rad kann auch
+     * eine perfekt verdrahtete Taste nicht sichtbar machen. Zwei Kategorien,
+     * damit auch das Umschalten etwas zu zeigen hat -- id 2 traegt cat 1,
+     * id 13 traegt cat 0. */
+    inventory_add(2, 1);
+    inventory_add(1, 1);     /* h_decoy, ebenfalls cat 1 -- damit ein
+                              * Radschritt wirklich weiterrueckt statt auf
+                              * dem einzigen Eintrag stehenzubleiben */
+    inventory_add(13, 1);
+    inventory_rings_rebuild();
+    fprintf(stderr, "[imode-test] Rad vorbereitet: Rad0-Zeiger=%d Rad1-Zeiger=%d\n",
+            inventory_ring_cursor(0), inventory_ring_cursor(1));
+
+    /* Die Raetseleingabe: erst ohne scharfes Raetsel (darf nichts tun),
+     * dann mit. Zwei Laeufe, damit ein Nullergebnis eine Kontrolle hat. */
+    puzzle_input_reset();
+    puzzle_input_tick();
+    fprintf(stderr, "[imode-test] Raetseleingabe ohne scharfes Raetsel: "
+                    "Bewegungen=%lu Abgaben=%lu (scharf=%d Schritte=%d)\n",
+            puzzle_input_moves(), puzzle_input_submits(),
+            seq_puzzle_armed(), seq_puzzle_step_count());
+
+    seq_puzzle_reset_all();
+    seq_puzzle_set_step_values(1, 1, 2);
+    seq_puzzle_set_step_timing(1, 20, 4.0f, 3);
+    seq_puzzle_set_step_values(2, 3, 4);
+    seq_puzzle_set_step_timing(2, 16, 5.0f, 4);
+    seq_puzzle_start();
+    fprintf(stderr, "[imode-test] Raetsel scharf: scharf=%d Schritte=%d "
+                    "Position=%d erwartet=%d\n",
+            seq_puzzle_armed(), seq_puzzle_step_count(),
+            seq_puzzle_position(), seq_puzzle_expected_value());
+    puzzle_input_dump("vor der Eingabe");
+    seq_puzzle_dump("vor der Eingabe");
+
+    /* Und die eine Frage, die die Aufrufe oben NICHT beantworten: haelt der
+     * Modalzustand ein ECHTES Skript an? Alles bisher lief mit s == NULL.
+     * Hier wird das erste geladene Skript geparkt; die naechsten Bilder
+     * muessen den Zaehler asb_block_skip_count() steigen lassen, und der
+     * Programmzeiger des Skripts darf sich dabei nicht bewegen. */
+    if (m && m->count > 0) {
+        asb_script_t *victim = m->scripts[0];
+        g_imode_victim = victim;
+        g_imode_pc0    = victim->pc;
+        g_imode_skips0 = asb_block_skip_count();
+        g_imode_deadline = (long)kmyGetFrameCount() + 10;
+        imode_confirm_begin(victim, "BLOCKIERT DICH DAS?", "Interface_selection_");
+        fprintf(stderr, "[imode-test] echtes Skript geparkt: '%s' "
+                        "Stapelspitze=%d Schlafrest=%d\n",
+                victim->name ? victim->name : "?", victim->stack_top,
+                victim->sleep_remaining);
+    }
+}
+
+/* Die Auswertung der Parkprobe, zehn Bilder spaeter. */
+static void asb_interaction_block_check(void)
+{
+    if (!g_imode_victim) return;
+    if ((long)kmyGetFrameCount() < g_imode_deadline) return;
+
+    asb_script_t *v = g_imode_victim;
+    unsigned long d = asb_block_skip_count() - g_imode_skips0;
+    fprintf(stderr, "[imode-test] nach 10 Bildern: blockierte Scheiben +%lu, "
+                    "Programmzeiger %s, Art=%d\n",
+            d, (v->pc == g_imode_pc0) ? "unveraendert" : "BEWEGT",
+            interaction_mode_active());
+
+    /* Jetzt aufloesen und nachsehen, ob die Antwort im reservierten
+     * Stapelplatz landet -- der Platzhalter war 1. */
+    int slot = v->stack_top - 1;
+    uint64_t before = (slot >= 0) ? v->stack[slot] : 0;
+    imode_exit_pin();                 /* falsche Art: darf nichts aufloesen */
+    fprintf(stderr, "[imode-test] falscher Ausstieg: Art=%d (muss 1 bleiben)\n",
+            interaction_mode_active());
+    interaction_mode_tick();
+    /* Wachhund aus? Dann von Hand aufloesen, damit das Skript weiterlaeuft. */
+    for (int i = 0; i < 4 && interaction_mode_active(); i++)
+        interaction_mode_tick();
+    if (interaction_mode_active()) interaction_mode_reset();
+    uint64_t after = (slot >= 0) ? v->stack[slot] : 0;
+    fprintf(stderr, "[imode-test] Stapelplatz %d: vorher=%llu nachher=%llu "
+                    "(Platzhalter war 1)\n", slot,
+            (unsigned long long)before, (unsigned long long)after);
+    g_imode_victim = NULL;
+}
+
 static void asb_counter_selftest(void)
 {
     static int off = 0;
@@ -1601,6 +1788,14 @@ void asb_manager_execute_all(asb_manager_t *m)
      * taken away, which is what a measurement can see. See player_control.h. */
     asb_focus_tick();
     player_control_tick();
+    /* Ein Bild des Interaktions-Modalzustands (API[470]/[472]/[474]/[477])
+     * und ein Bild der Raetseleingabe. Beide gehoeren vor die Skripte: ein
+     * Modalzustand, der in diesem Bild fertig wird, soll das angehaltene
+     * Skript noch in diesem Bild freigeben. */
+    interaction_mode_tick();
+    puzzle_input_tick();
+    asb_interaction_selftest(m);
+    asb_interaction_block_check();
 
     /* Per-frame check, so a level whose scripts have gone quiet still exits
      * on the signal -- the CALL_API path alone left such a run hanging until
@@ -1649,6 +1844,8 @@ void asb_vehicle_types_reset(void);
 void asb_target_records_reset(void);
 void asb_static_lights_reset(void);
 void asb_enemy_spawns_reset(void);
+void interaction_mode_reset(void);
+void puzzle_input_reset(void);
 
 void asb_manager_clear(asb_manager_t *m)
 {
@@ -1685,6 +1882,11 @@ void asb_manager_clear(asb_manager_t *m)
     asb_subtitle_tracks_reset();
     projectile_reset_all();   /* FUN_8c0d7a34 */
     rb_reset_all();           /* FUN_8c0cfbe0 */
+    /* Derselbe Grund: der Modalzustand haelt einen Zeiger auf das
+     * aufrufende Skript. Ueberlebt er den Levelwechsel, zeigt er auf
+     * freigegebenen Speicher. */
+    interaction_mode_reset();
+    puzzle_input_reset();
     asb_enemy_alerts_reset(); /* API[197]'s side table */
     hh_light_bindings_reset(); /* API[24]'s per-object SUN intensities */
     asb_item_interaction_reset(); /* API[231]'s level-shared script */

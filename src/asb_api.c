@@ -30,6 +30,7 @@
 #include "counter_widget.h"
 #include "seq_puzzle.h"
 #include "interaction_mode.h"
+#include "interaction_ui.h"
 #include "puzzle_input.h"
 #include "cani_loader.h"
 #include "ui_text.h"
@@ -359,6 +360,7 @@ static void asb_ensure_ui_text(void)
     player_hp_init();
     indicator_init();
     use_prompt_init();
+    interaction_ui_init();
 
     if (strcmp(cur, last_archive) == 0) return;
     snprintf(last_archive, sizeof(last_archive), "%s", cur);

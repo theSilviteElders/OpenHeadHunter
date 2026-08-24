@@ -61,6 +61,7 @@ SRC_OBJS = \
     src/counter_widget.o \
     src/seq_puzzle.o \
     src/interaction_mode.o \
+    src/interaction_ui.o \
     src/puzzle_input.o \
     src/indicator.o \
     src/use_prompt.o \

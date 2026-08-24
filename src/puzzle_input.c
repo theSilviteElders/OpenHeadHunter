@@ -9,6 +9,7 @@
 #include "seq_puzzle.h"
 #include "inventory.h"
 #include "kamui2.h"
+#include "interaction_mode.h"
 #include <SDL2/SDL.h>
 
 /* Raetsel+0x35 auf der DC: die Wiederholsperre, gesetzt auf
@@ -186,6 +187,11 @@ static void seq_tick(void)
 void puzzle_input_tick(void)
 {
     script_step();
+    /* Ein offener Modalzustand besitzt die Eingabe -- sonst wandert derselbe
+     * Tastendruck zugleich ueber das Tastenfeld und den Raetselzeiger. Auf
+     * der DC stellt sich die Frage nicht: dort laeuft waehrend
+     * FUN_8c04efe0(0) ueberhaupt nur der Ruecklauf des Modus. */
+    if (interaction_mode_active()) return;
     ring_tick();
     seq_tick();
 }

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "interaction_mode.h"
+#include "interaction_ui.h"
 #include "asb_vm.h"
 #include "game_mode.h"
 #include "player_control.h"
@@ -72,12 +73,14 @@ static struct {
     int   expect[IMODE_KEYPAD_DIGITS];
     int   digit[IMODE_KEYPAD_DIGITS];
     int   pos;
+    int   key;                 /* 0..9, der Zeiger auf dem Tastenfeld */
     char  display[16];         /* 0x8c243eb8, dort 8 Byte               */
     /* der angehaltene Aufrufer */
     asb_script_t *waiter;
     int   slot;                /* Stapelplatz des reservierten Ergebnisses */
     /* Eingabeflanken */
     int   prev_confirm, prev_cancel, prev_left, prev_right, prev_digit;
+    int   prev_up, prev_down;
     long  frames;
 } g_m;
 
@@ -161,6 +164,13 @@ static int modal_begin(int kind, int mode, int default_answer, int take_player)
         return 0;
     }
     memset(&g_m, 0, sizeof(g_m));
+    /* -1, NICHT 0: `in_digit()` meldet "keine Taste" als -1, und die
+     * Flankenerkennung fragt `prev_digit < 0`. Mit dem memset-Wert 0 sah der
+     * erste Bilddurchlauf so aus, als laege bereits die Taste "0" an -- die
+     * ERSTE eingetippte Ziffer fiel dadurch still weg. Am Bild nicht zu
+     * sehen; erst der Durchlauf "1.9.8.4." zeigte, dass die Anzeige bei
+     * "9_" beginnt statt bei "1_". */
+    g_m.prev_digit = -1;
     g_m.kind       = kind;
     g_m.answer     = default_answer;
     g_m.saved_mode = game_mode_get();
@@ -256,10 +266,22 @@ static void build_note(const char *what, const char *names)
 {
     fprintf(stderr, "[imode] Aufbau %s: %s\n", what, names);
 }
-void imode_build_confirm_widgets(void)  { build_note("Bestaetigung", "Interface_selection_*"); }
-void imode_build_elevator_widgets(void) { build_note("Aufzug", "Interface_elevator_back/select/key_1..4"); }
-void imode_build_keypad_widgets(void)   { build_note("Tastenfeld", "tendigit_select, tendigit_key, font_big"); }
-void imode_build_punch_widgets(void)    { build_note("Schlagflaeche", "Interface_punch_back/_empty/_select/_start_hilight"); }
+void imode_build_confirm_widgets(void)
+{
+    build_note("Bestaetigung", "OBJECT\\INTERFACE\\SELECTION\\SELECT_*");
+    interaction_ui_build(IMODAL_CONFIRM);
+}
+void imode_build_keypad_widgets(void)
+{
+    build_note("Tastenfeld", "OBJECT\\INTERFACE\\TENDIGIT\\TENDIGIT_*");
+    interaction_ui_build(IMODAL_KEYPAD);
+}
+/* Aufzug und Schlagflaeche haben eigene Raetselzustaende, die dieser Port
+ * nicht fuehrt -- die Dateien sind lokalisiert (siehe interaction_ui.h),
+ * aber ohne den Zustand gaebe es nichts zu zeichnen. Darum bleibt es hier
+ * bei der Nennung. */
+void imode_build_elevator_widgets(void) { build_note("Aufzug", "OBJECT\\INTERFACE\\ELEVATOR\\ELEVATOR_BACK/_SELECT/_KEY_1..4"); }
+void imode_build_punch_widgets(void)    { build_note("Schlagflaeche", "OBJECT\\INTERFACE\\PUNCH\\PUNCH_BACK/_EMPTY/_SELECT/_START_HILIGHT/_FULL01..16"); }
 
 /* ------------------------------------------------------------------ */
 /* Blockierung + Bildruecklauf                                         */
@@ -275,8 +297,31 @@ int interaction_mode_blocks(const asb_script_t *s)
  * Steuerkreuz, n=2 die Bestaetigung. Welche physische Taste welcher Index
  * ist, steht nirgends im ROM, also nimmt dieser Port -- wie ui_text.c fuer
  * die Meldungsbox -- jede uebliche Belegung an. */
+/* NUR FUER MESSUNGEN, standardmaessig aus -- dieselbe Bauart wie
+ * HH_PI_SCRIPT in puzzle_input.c. HH_IMODE_KEYS="ddc" spielt pro Bild ein
+ * Zeichen ein: u/d/l/r Richtung, c bestaetigen, x abbrechen, 0-9 Ziffer,
+ * '.' ein Bild Pause (noetig, sonst sieht die Flankenerkennung nichts).
+ * Ohne die Variable ist der Haken vollstaendig aus. */
+static const char *g_keys = NULL;
+static int         g_keys_pos = -1;
+static char        g_key_now = 0;
+
+static void keys_step(void)
+{
+    if (g_keys_pos < 0) {
+        const char *e = getenv("HH_IMODE_KEYS");
+        g_keys = (e && e[0]) ? e : "";
+        g_keys_pos = 0;
+    }
+    g_key_now = 0;
+    if (!g_keys[0]) return;
+    if (g_keys[g_keys_pos]) g_key_now = g_keys[g_keys_pos++];
+}
+static int scripted_key(char c) { return g_key_now == c; }
+
 static int in_confirm(void)
 {
+    if (scripted_key('c')) return 1;
     if (g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_KP_ENTER])
         return 1;
     if (g_input.gp_buttons & (1u << 0)) return 1;   /* A */
@@ -284,23 +329,39 @@ static int in_confirm(void)
 }
 static int in_cancel(void)
 {
+    if (scripted_key('x')) return 1;
     if (g_input.keys[SDL_SCANCODE_ESCAPE]) return 1;
     if (g_input.gp_buttons & (1u << 1)) return 1;   /* B */
     return 0;
 }
 static int in_left(void)
 {
+    if (scripted_key('l')) return 1;
     return g_input.keys[SDL_SCANCODE_LEFT] || g_input.keys[SDL_SCANCODE_A]
         || g_input.gp_left_x < -0.5f;
 }
+static int in_up(void)
+{
+    if (scripted_key('u')) return 1;
+    return g_input.keys[SDL_SCANCODE_UP] || g_input.keys[SDL_SCANCODE_W]
+        || g_input.gp_left_y < -0.5f;
+}
+static int in_down(void)
+{
+    if (scripted_key('d')) return 1;
+    return g_input.keys[SDL_SCANCODE_DOWN] || g_input.keys[SDL_SCANCODE_S]
+        || g_input.gp_left_y > 0.5f;
+}
 static int in_right(void)
 {
+    if (scripted_key('r')) return 1;
     return g_input.keys[SDL_SCANCODE_RIGHT] || g_input.keys[SDL_SCANCODE_D]
         || g_input.gp_left_x > 0.5f;
 }
 /* 0..9 als Direkteingabe; -1 wenn keine Zifferntaste unten ist. */
 static int in_digit(void)
 {
+    if (g_key_now >= '0' && g_key_now <= '9') return g_key_now - '0';
     static const int sc[10] = {
         SDL_SCANCODE_0, SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3,
         SDL_SCANCODE_4, SDL_SCANCODE_5, SDL_SCANCODE_6, SDL_SCANCODE_7,
@@ -331,10 +392,17 @@ void interaction_mode_tick(void)
 {
     env_once();
     if (!g_m.kind) return;
+    /* Erst hier, damit die Folge nicht schon in den Bildern vor dem ersten
+     * Modalzustand verbraucht wird. */
+    keys_step();
     g_m.frames++;
 
     int confirm = in_confirm(), cancel = in_cancel();
     int left = in_left(), right = in_right(), digit = in_digit();
+    int up = in_up(), down = in_down();
+    int in_up_edge   = up   && !g_m.prev_up;
+    int in_down_edge = down && !g_m.prev_down;
+    g_m.prev_up = up; g_m.prev_down = down;
     int c_edge = confirm && !g_m.prev_confirm;
     int x_edge = cancel  && !g_m.prev_cancel;
     int l_edge = left    && !g_m.prev_left;
@@ -353,9 +421,25 @@ void interaction_mode_tick(void)
         if (c_edge) { modal_finish(g_m.answer, "bestaetigt"); return; }
         break;
 
-    case IMODAL_KEYPAD:
+    case IMODAL_KEYPAD: {
         /* FUN_8c080e58: pro Stelle ein Halt, Abbruch gibt 0. */
         if (x_edge) { modal_finish(0, "abgebrochen"); return; }
+
+        /* Der Tastenzeiger. Die DC laeuft mit dem Pad ueber das 3x4-Gitter
+         * und drueckt mit der Bestaetigungstaste -- die Zifferntasten unten
+         * sind die Abkuerzung dieses Ports, nicht der Weg der DC. Gitter:
+         *   1 2 3 / 4 5 6 / 7 8 9 / _ 0 _ */
+        int row = (g_m.key == 0) ? 3 : (g_m.key - 1) / 3;
+        int col = (g_m.key == 0) ? 1 : (g_m.key - 1) % 3;
+        if (l_edge && col > 0 && row < 3) col--;
+        if (r_edge && col < 2 && row < 3) col++;
+        if (in_up_edge)   row = (row + 3) % 4;
+        if (in_down_edge) row = (row + 1) % 4;
+        if (row == 3) g_m.key = 0;
+        else          g_m.key = row * 3 + col + 1;
+
+        if (c_edge) digit = g_m.key, d_edge = 1;
+
         if (d_edge && g_m.pos < IMODE_KEYPAD_DIGITS) {
             g_m.digit[g_m.pos++] = digit;
             keypad_render();
@@ -370,6 +454,7 @@ void interaction_mode_tick(void)
             }
         }
         break;
+    }
 
     case IMODAL_SPECIAL:
         /* Beendet wird der Sondermodus vom Skript ueber API[478]. Die
@@ -400,7 +485,9 @@ void interaction_mode_reset(void)
 const char *imode_message(void)  { return g_m.message; }
 const char *imode_display(void)  { return g_m.display; }
 int  imode_answer(void)          { return g_m.answer; }
+void imode_force_answer(int a)   { if (g_m.kind) g_m.answer = a; }
 int  imode_keypad_position(void) { return g_m.pos; }
+int  imode_keypad_key(void)      { return g_m.key; }
 int  imode_saved_mode(void)      { return g_m.saved_mode; }
 unsigned long imode_resolved_count(void) { return g_resolved; }
 

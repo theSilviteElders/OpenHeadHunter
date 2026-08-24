@@ -7051,7 +7051,7 @@ static void api_175(asb_script_t *s)   /* [175] FUN_8c0241f8  set_enemy_facing_a
     asb_pop_int(s);
 }
 
-static void api_176(asb_script_t *s)   /* [176] FUN_8c024254  get_object_field_0x1c */
+static void api_176(asb_script_t *s)   /* [176] FUN_8c024254  get_enemy_object(enemy) */
 {
     /* DC: pops a ref, forwards to FUN_8c024254, which is a trivial
      * generic getter -- return *(int*)(object + 0x1c), pushed back as
@@ -7118,7 +7118,48 @@ static void api_176(asb_script_t *s)   /* [176] FUN_8c024254  get_object_field_0
      * blocker is not this API; it is that API[173]'s roster is recorded
      * (g_enemy_spawns) and never instantiated as objects.  When it is,
      * this becomes: look up the spawn record, return the object it
-     * created.  Until then -1 is the correct answer, not a placeholder. */
+     * created.  Until then -1 is the correct answer, not a placeholder.
+     *
+     * 2026-08-24, zwei Ergaenzungen -- und der Rest der Notiz oben bleibt
+     * gueltig, das Feld war schon richtig gedeutet.
+     *
+     * (1) DER ERZEUGER, nicht nur ein Leser. Bisher stuetzte sich die
+     * Deutung auf FUN_8c0d8410s Trefferschleife (`enemy+0x1c ==
+     * hit_record+0x20`), also auf einen Verbraucher. Der Schreiber steht in
+     * FUN_8c0571f4, dem Gegner-Spawner selbst:
+     *     0x8c0575d8: r3 = *(int*)(r15 + 0x100)     // der Gegnerdatensatz
+     *     0x8c0575dc: r8 = r3
+     *     0x8c0575de: r8 += 0x1c
+     *     0x8c05760a: jsr FUN_8c09934a              // der generische Spawner
+     *     0x8c057612: *r8 = r0
+     * `enemy+0x1c` bekommt also woertlich das, was FUN_8c09934a erzeugt --
+     * das gespawnte GameObject. Das ist die Produzentenseite und damit
+     * staerker als jede Rueckrechnung aus einem Leser.
+     *
+     * (2) WOFUER die Skripte es benutzen. Ueber alle 189 Aufrufstellen
+     * ausgewertet, was das Ergebnis unmittelbar verbraucht:
+     *     157x  API[24]  bind_object_to_named_light  (mit einem
+     *                    Sunlight-String und einem Float)
+     *      24x  API[26]
+     *       3x  API[21] hide_object / 2x API[22] show_object
+     *       2x  API[19] / 1x API[154]
+     * Also sind **83 %** der Aufrufe "binde das Modell dieses Gegners an
+     * das Sonnenlicht" -- das erklaert zugleich, warum API[24] rund 350
+     * Aufrufstellen mit `Sunlight*`-Strings hat. Die frueher hier genannte
+     * hide/show-Verwendung ist der Randfall, nicht der Normalfall.
+     *
+     * RUECKNAHME einer Hypothese aus derselben Sitzung: der Verdacht, der
+     * Modellname komme als Skriptargument von API[173] (in FUN_8c0571f4
+     * liegt bei `r15+0x130` ein String, der ueber FUN_8c0a1c68 aufgeloest
+     * wird), ist falsch. `tools/api_string_args.py` loest ueber alle 236
+     * Aufrufstellen **genau zwei** Strings je Stelle auf, und alle sind
+     * Pfadnamen (`Path_Search_01`, `Path_Patrol_02`, ...). Das Ergebnis
+     * landet bei `enemy+0x24` (0x8c057314) -- es ist der Patrouillen- bzw.
+     * Suchpfad, kein Modell. Woher der Gegner sein Modell bekommt, ist
+     * damit weiterhin offen; sicher ist nur, dass es NICHT vom Skript
+     * kommt und dass die Klassenmodule es auch nicht waehlen (Klasse 0s
+     * Init, FUN_8c065d74, nennt ausschliesslich Waffen- und
+     * Partikel-Unterobjekte: Wp_Gun, Wp_Spas, Wp_Mp5, Wp_Flame ...). */
     asb_pop_int(s); asb_push_int(s, -1);
 }
 

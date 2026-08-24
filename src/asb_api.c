@@ -2734,9 +2734,27 @@ static void api_023(asb_script_t *s)   /* [ 23] FUN_8c021802  set_anim_flags */
  * and "SunLight" (74). */
 void asb_bind_object_to_named_light(int handle, const char *name, float value)
 {
-    if (!name || !name[0]) return;
+    /* Die drei stillen Ausstiege unten haben genau einmal echte Arbeit
+     * verschluckt: die Gegnerbindung (todo.md (322)). Ein Fehlversuch wird
+     * jetzt gemeldet -- begrenzt, damit er den Lauf nicht zumuellt. */
+    static int quiet = 0;
+    if (!name || !name[0]) {
+        if (quiet < 8) {
+            quiet++;
+            fprintf(stderr, "[light] Bindung verworfen: kein Name (Griff %d)\n",
+                    handle);
+        }
+        return;
+    }
     GameObject *obj = asb_resolve_obj(handle);
-    if (!obj || !obj->aob_model) return;
+    if (!obj || !obj->aob_model) {
+        if (quiet < 8) {
+            quiet++;
+            fprintf(stderr, "[light] Bindung '%s' verworfen: Griff %d -> %s\n",
+                    name, handle, obj ? "kein Modell" : "kein Objekt");
+        }
+        return;
+    }
 
     for (int i = 0; i < g_asw_lights.count; i++) {
         if (strcasecmp(g_asw_lights.lights[i].name, name) != 0) continue;
@@ -2749,6 +2767,13 @@ void asb_bind_object_to_named_light(int handle, const char *name, float value)
     }
     /* No such light in this level.  The DC's scan simply falls through
      * without writing anything, so neither does this. */
+    if (quiet < 8) {
+        quiet++;
+        fprintf(stderr, "[light] Bindung '%s' verworfen: kein solches Licht "
+                        "im Level (%d vorhanden), Objekt %d '%s'\n",
+                name, g_asw_lights.count, handle,
+                obj->name[0] ? obj->name : "?");
+    }
 }
 
 static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  bind_object_to_named_light -- was mislabeled "equip_outfit" */
@@ -17180,26 +17205,48 @@ static void api_526(asb_script_t *s)   /* [526] FUN_8c0297f8  get_object_field0(
     asb_push_int(s, 0);
 }
 
-static void api_527(asb_script_t *s)   /* [527] FUN_8c02982c  get_handle_field_0x4 (tentative) */
+static void api_527(asb_script_t *s)   /* [527] FUN_8c02982c  get_frame_delta_seconds(ctx) */
 {
-    /* DC: pops 1 int (a resolved handle) and pushes
-     * `*(float*)(handle+4)` verbatim via FUN_8c04befc -- a trivial
-     * one-line getter, deliberately generic-named since no struct
-     * constructor for this handle type was found anywhere in the
-     * decompiled corpus (only this API and its sibling API[528] below
-     * reference the underlying function at all) -- consistent with
-     * this codebase's established pattern of reusing small early
-     * struct offsets across different "kinds" of handle (see API[176]/
-     * get_object_field_0x1c above for the same caution). **139 real
-     * corpus call sites across 139 different scripts** -- a striking
-     * 1:1 ratio, suggesting most scripts that use this call it exactly
-     * once, consistent with a one-shot query rather than a per-frame
-     * poll. Ground-truthed via FUN_8c02982c/FUN_8c04befc. No such
-     * handle-field system exists on this port, so pop the value and
-     * push a placeholder float (previous stub already did this
-     * correctly -- label-only fix). */
-    asb_pop_int(s);
-    asb_push_float(s, 0.0f);
+    /* 2026-08-24: IMPLEMENTIERT, und das Etikett `get_handle_field_0x4` war
+     * nicht falsch, nur nichtssagend -- die Bedeutung stand im Korpus, nicht
+     * im ROM.
+     *
+     * FUN_8c02982c poppt einen Griff und schiebt `*(float*)(griff+4)`. Welcher
+     * Griff das ist, sagt die Aufrufform, und sie ist ueber alle **139**
+     * Aufrufstellen auf cd1 identisch:
+     *
+     *     unmittelbar davor:   EVENT_ARG   139x = 100,0%
+     *     unmittelbar danach:  FLT_SUB     127x =  91,4%
+     *
+     * Das Argument ist also immer der Ereigniskontext, und das Ergebnis wird
+     * fast immer sofort abgezogen. Zwei Skripte im Klartext, gleiche Gestalt:
+     *
+     *     78  PUSH_FLT 5.0 ; STORE -> lokale        (S22_GS)
+     *     ...
+     *    103  EVENT_ARG 1
+     *    104  CALL_API 527
+     *    105  FLT_SUB                                lokale -= wert
+     *    109  DEREF_FLT ; PUSH_FLT 0.0 ; ...         lokale <= 0 ?
+     *
+     * Ein Zaehler wird mit **5.0** geladen und Bild fuer Bild heruntergezaehlt.
+     * Das ist eine **Zeitspanne in Sekunden** -- dieselbe Einheit, die
+     * `API[1]`/`API[2]` und die Schrittdauern des Raetsels benutzen. Damit ist
+     * `griff+4` die vergangene Zeit seit dem letzten Bild.
+     *
+     * Der Port hat sie: `kmyGetDeltaTime()` liefert Sekunden (Perf-Zaehler
+     * durch Frequenz, gedeckelt bei 0.1). Der Ereigniskontext wird nicht
+     * gebraucht -- er ist auf der DC nur der Traeger des Wertes.
+     *
+     * NICHT mitgeaendert: die Schwester `API[528]` liest `griff+8` als int.
+     * Symmetrie legt einen Bildzaehler nahe, aber dafuer gibt es keinen
+     * Beleg, und ein zweiter geratener Wert waere genau der Fehler, den
+     * dieses Projekt schon mehrfach zuruecknehmen musste. */
+    asb_pop_int(s);                       /* der Ereigniskontext */
+    static unsigned long calls = 0;
+    if (++calls <= 3)
+        fprintf(stderr, "[asb] API[527] Zeitschritt %.4f s (Aufruf %lu)\n",
+                (double)kmyGetDeltaTime(), calls);
+    asb_push_float(s, kmyGetDeltaTime());
 }
 
 static void api_528(asb_script_t *s)   /* [528] FUN_8c029860  get_handle_field_0x8 (tentative) */

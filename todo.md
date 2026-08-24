@@ -28241,3 +28241,78 @@ auf, `S05_LAB` nicht -- dort liegen die Stellen hinter Ereignissen.
 Symmetrie legt einen Bildzaehler nahe, aber dafuer gibt es keinen Beleg -- und ein
 zweiter geratener Wert waere genau die Sorte Fehler, die dieses Projekt schon mehrfach
 zuruecknehmen musste.
+
+## (324) `API[244]` ausgelesen — und alle 145 Aufrufstellen benutzen denselben Modus
+
+Der Kommentar nannte "4 recognized modes (1-4)" und liess die Zuordnung der
+`(int, x,y,z)`-Argumente offen, mit einer ehrlichen Begruendung ("heavy SH4
+paired-single float-register noise in the decompile"). Von Hand disassembliert ist
+beides eindeutig.
+
+**Der Wrapper** `FUN_8c025288` poppt `int, float, float, float, int`. Der **zuletzt**
+gepoppte ist der Modus (also der zuerst geschobene), und er wird auf einen internen
+Waehler abgebildet:
+
+| Skriptmodus | Waehler | Nutzlast |
+|---|---|---|
+| 1 | 1 | `&{f1,f2,f3}` — ein Weltpunkt |
+| 2 | 3 | `(erster int) + 8` — ein Zeiger |
+| 3 | 4 | `NULL` |
+| sonst | 0 | `NULL` |
+
+**Das Ziel** `FUN_8c110804(kontext, waehler, nutzlast)` auf dem festen Spielerkontext
+`0x8c2e1a14`:
+
+    if (kontext[0x2a8] == waehler) return;      <- Entprellung
+    kontext[0x2a8] = waehler;
+    waehler 1    : memcpy(kontext+0x2b0, nutzlast, 12)
+    waehler 2, 3 : *(void**)(kontext+0x2ac) = nutzlast
+    waehler 4    : *(int*)(kontext+0x2c4) = 0
+
+**Und dann entscheidet der Korpus, was davon ueberhaupt zaehlt: alle 145
+Aufrufstellen auf cd1 uebergeben Modus 3**, mit durchweg `0.0`/`0` als Nutzlast --
+gemessen, nicht gestichprobt. Die Weltpunkt- und die Zeigerform existieren im ROM,
+aber **kein Skript benutzt sie**. Der einzige skriptseitige Effekt ist
+`kontext[0x2a8] = 4` und `kontext[0x2c4] = 0`.
+
+Was `+0x2c4` bedeutet, ist **nicht** geklaert. Sein Leser sitzt im bildweisen
+Kontextlauf (0x8c110ec2):
+
+    if (kontext[0x2c4] == 0) { kontext[0x2c0] = 0.0f; FUN_8c0b6d16(&kontext[0x2c4], ...); }
+
+und `FUN_8c0b6d16` liegt unmittelbar neben dem schon belegten Zufallsgenerator
+`FUN_8c0b6cc4`. Das riecht nach "wuerfle neu" -- aber Nachbarschaft ist kein Beleg,
+und der Eintrag sagt es deshalb nicht.
+
+**ABSICHTLICH NICHT UMGESETZT.** Der Port hat keinen Spielerkontext mit `+0x2a8`/
+`+0x2c4` und niemanden, der ihn liest. Ein Speichern waere ein Schreibvorgang ohne
+Leser: Balken 3 wuerde ihn als "tut etwas" zaehlen, das Spiel merkte nichts. Genau
+diese Sorte Fuellung hat `api_024` schon einmal einen erfundenen Effekt eingebracht,
+den ein spaeterer Durchgang wieder herausoperieren musste. Name und Mechanik sind
+jetzt belegt, die Pop-Form war schon richtig -- das ist der ehrliche Stand.
+
+## (325) `API[54]`/`[55]`/`[152]` sind EIN Blocker, nicht drei
+
+Die drei standen als getrennte "not implemented"-Notizen in der Rangliste. Sie haengen
+an **derselben** fehlenden Sache: der typindizierten Objekttabelle `_DAT_8c24dab8`.
+
+    API[54]  init_object_lod_chain          legt eine Kette bei  typ+0x4c an
+    API[55]  add_object_lod_level           fuellt deren Plaetze
+    API[152] init_object_ground_shadow_quad legt den Schattenquader bei typ+0x48 an
+
+`+0x48` und `+0x4c` liegen unmittelbar nebeneinander -- es ist ein und derselbe
+Typdatensatz. Der Port hat diesen Indexraum nicht; `api_088` sagt es selbst ("The PC
+port has no object-type-indexed spawn system"). Zusammen sind das **360
+Aufrufstellen in 12 Skripten**, und sie werden mit *einem* Arbeitspaket frei, nicht
+mit dreien.
+
+`API[152]` ist der sichtbarste: `FUN_8c03eefc` misst die XZ-Grundflaeche des
+Typmodells aus dessen eigener Vertexliste und baut daraus ein flaches Viereck auf
+gegebener Hoehe mit gegebener Toenung -- ein Schlagschatten. Sein Nachbar `API[153]`
+schaltet ueber `kmSetCheapShadowMode` die billige Schattenart um. Auch dafuer fehlt
+dem Port der Renderer, also waeren es zwei Bausteine: die Typtabelle und ein
+Schattenzeichner.
+
+**Nicht umgesetzt, und das ist die Entscheidung, nicht das Ergebnis von Zeitmangel.**
+Ein Schattenquader, den niemand zeichnet, waere derselbe hohle Eintrag wie oben.
+Festgehalten ist die Struktur: ein Blocker, zwei Bausteine, 360 Stellen dahinter.

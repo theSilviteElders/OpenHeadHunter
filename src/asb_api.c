@@ -3540,6 +3540,26 @@ static void api_053(asb_script_t *s)   /* [ 53] FUN_8c02140c  register_and_reviv
 
 static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448  init_object_lod_chain */
 {
+    /* GEMEINSAMER BLOCKER, festgehalten 2026-08-24. Diese API und ihre zwei
+     * Geschwister -- `API[54]`/`init_object_lod_chain`, `API[55]`/
+     * `add_object_lod_level` und `API[152]`/`init_object_ground_shadow_quad`
+     * -- haengen alle drei an **derselben** fehlenden Sache: der
+     * typindizierten Objekttabelle `_DAT_8c24dab8`. `API[54]` legt eine
+     * Kette bei `typ+0x4c` an, `API[55]` fuellt deren Plaetze, `API[152]`
+     * legt den Schattenquader bei `typ+0x48` an -- unmittelbar daneben.
+     *
+     * Der Port hat diesen Indexraum nicht (siehe `api_088`: "The PC port has
+     * no object-type-indexed spawn system"), also gibt es fuer alle drei
+     * keinen Ort, an den das Ergebnis gehoerte. Das ist **ein** Blocker, nicht
+     * drei -- und damit ein Arbeitspaket statt drei Einzelfaellen. Zusammen
+     * 360 Aufrufstellen in 12 Skripten.
+     *
+     * `API[152]` ist der sichtbarste davon: FUN_8c03eefc misst die
+     * XZ-Grundflaeche des Typmodells aus dessen eigener Vertexliste und legt
+     * daraus ein flaches Viereck auf gegebener Hoehe mit gegebener Toenung --
+     * ein Schlagschatten. Sein Nachbar `API[153]` schaltet ueber
+     * `kmSetCheapShadowMode` die billige Schattenart um; auch dafuer hat
+     * dieser Port keinen Renderer. */
     /* DC: pops 1 float + 2 ints, forwards to FUN_8c098a04 -- re-traced
      * 2026-07-17 with fresh context from API[55]/add_object_lod_level
      * just below: given a type index into `_DAT_8c24dab8`, allocates a
@@ -3567,6 +3587,26 @@ static void api_054(asb_script_t *s)   /* [ 54] FUN_8c021448  init_object_lod_ch
 
 static void api_055(asb_script_t *s)   /* [ 55] FUN_8c021490  add_object_lod_level */
 {
+    /* GEMEINSAMER BLOCKER, festgehalten 2026-08-24. Diese API und ihre zwei
+     * Geschwister -- `API[54]`/`init_object_lod_chain`, `API[55]`/
+     * `add_object_lod_level` und `API[152]`/`init_object_ground_shadow_quad`
+     * -- haengen alle drei an **derselben** fehlenden Sache: der
+     * typindizierten Objekttabelle `_DAT_8c24dab8`. `API[54]` legt eine
+     * Kette bei `typ+0x4c` an, `API[55]` fuellt deren Plaetze, `API[152]`
+     * legt den Schattenquader bei `typ+0x48` an -- unmittelbar daneben.
+     *
+     * Der Port hat diesen Indexraum nicht (siehe `api_088`: "The PC port has
+     * no object-type-indexed spawn system"), also gibt es fuer alle drei
+     * keinen Ort, an den das Ergebnis gehoerte. Das ist **ein** Blocker, nicht
+     * drei -- und damit ein Arbeitspaket statt drei Einzelfaellen. Zusammen
+     * 360 Aufrufstellen in 12 Skripten.
+     *
+     * `API[152]` ist der sichtbarste davon: FUN_8c03eefc misst die
+     * XZ-Grundflaeche des Typmodells aus dessen eigener Vertexliste und legt
+     * daraus ein flaches Viereck auf gegebener Hoehe mit gegebener Toenung --
+     * ein Schlagschatten. Sein Nachbar `API[153]` schaltet ueber
+     * `kmSetCheapShadowMode` die billige Schattenart um; auch dafuer hat
+     * dieser Port keinen Renderer. */
     /* Completing a trace left "untraced": FUN_8c0c066c looks up an
      * object-TYPE record in the type-descriptor table `_DAT_8c24dab8`
      * (the same table FUN_8c0bfd46 -- see below -- populates when it
@@ -6050,6 +6090,26 @@ static void api_151(asb_script_t *s)   /* [151] update_camera_tracking(rate) (te
 
 static void api_152(asb_script_t *s)   /* [152] FUN_8c023b50  init_object_ground_shadow_quad */
 {
+    /* GEMEINSAMER BLOCKER, festgehalten 2026-08-24. Diese API und ihre zwei
+     * Geschwister -- `API[54]`/`init_object_lod_chain`, `API[55]`/
+     * `add_object_lod_level` und `API[152]`/`init_object_ground_shadow_quad`
+     * -- haengen alle drei an **derselben** fehlenden Sache: der
+     * typindizierten Objekttabelle `_DAT_8c24dab8`. `API[54]` legt eine
+     * Kette bei `typ+0x4c` an, `API[55]` fuellt deren Plaetze, `API[152]`
+     * legt den Schattenquader bei `typ+0x48` an -- unmittelbar daneben.
+     *
+     * Der Port hat diesen Indexraum nicht (siehe `api_088`: "The PC port has
+     * no object-type-indexed spawn system"), also gibt es fuer alle drei
+     * keinen Ort, an den das Ergebnis gehoerte. Das ist **ein** Blocker, nicht
+     * drei -- und damit ein Arbeitspaket statt drei Einzelfaellen. Zusammen
+     * 360 Aufrufstellen in 12 Skripten.
+     *
+     * `API[152]` ist der sichtbarste davon: FUN_8c03eefc misst die
+     * XZ-Grundflaeche des Typmodells aus dessen eigener Vertexliste und legt
+     * daraus ein flaches Viereck auf gegebener Hoehe mit gegebener Toenung --
+     * ein Schlagschatten. Sein Nachbar `API[153]` schaltet ueber
+     * `kmSetCheapShadowMode` die billige Schattenart um; auch dafuer hat
+     * dieser Port keinen Renderer. */
     /* DC: pops 4 floats then 1 int (5 total), forwards to FUN_8c03eefc --
      * re-traced 2026-07-17 with fresh context (was left "genuinely
      * murky" in an earlier pass). Given a type index into `_DAT_8c24dab8`,
@@ -9833,8 +9893,48 @@ static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c  set_active_charact
     g_asb_active_character = (v != 0);
 }
 
-static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  set_player_context_mode (tentative) */
+static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  set_player_target_mode(mode, x, y, z, obj) */
 {
+    /* AUSGELESEN 2026-08-24. Der alte Kommentar unten nannte "4 recognized
+     * modes (1-4)" und liess die (int, x,y,z)-Zuordnung offen ("heavy SH4
+     * paired-single float-register noise"). Von Hand disassembliert ist beides
+     * eindeutig.
+     *
+     * Der Wrapper poppt in dieser Reihenfolge: int, float, float, float, int.
+     * Der ZULETZT gepoppte ist der Modus (also der zuerst geschobene), und er
+     * wird auf einen internen Waehler abgebildet:
+     *
+     *     Modus 1 -> Waehler 1, Nutzlast = &{f1,f2,f3}      (ein Weltpunkt)
+     *     Modus 2 -> Waehler 3, Nutzlast = (erster int) + 8 (ein Zeiger)
+     *     Modus 3 -> Waehler 4, Nutzlast = NULL
+     *     sonst   -> Waehler 0, Nutzlast = NULL
+     *
+     * FUN_8c110804(kontext, waehler, nutzlast) auf dem festen Spielerkontext
+     * 0x8c2e1a14:
+     *     if (kontext[0x2a8] == waehler) return;      <- Entprellung
+     *     kontext[0x2a8] = waehler;
+     *     waehler 1    : memcpy(kontext+0x2b0, nutzlast, 12)
+     *     waehler 2, 3 : *(void**)(kontext+0x2ac) = nutzlast
+     *     waehler 4    : *(int*)(kontext+0x2c4) = 0
+     *
+     * **Und der Korpus entscheidet, was davon zaehlt: alle 145 Aufrufstellen
+     * auf cd1 uebergeben Modus 3, mit durchweg 0.0/0 als Nutzlast.** Die
+     * Weltpunkt- und Zeigerformen existieren im ROM, aber kein Skript benutzt
+     * sie. Der einzige skriptseitige Effekt ist also `kontext[0x2a8] = 4` und
+     * `kontext[0x2c4] = 0`.
+     *
+     * Was `+0x2c4` bedeutet, ist NICHT geklaert. Sein Leser sitzt im
+     * bildweisen Kontextlauf (0x8c110ec2): `if (kontext[0x2c4] == 0) {
+     * kontext[0x2c0] = 0.0f; FUN_8c0b6d16(&kontext[0x2c4], ...) }` -- und
+     * FUN_8c0b6d16 liegt unmittelbar neben dem schon belegten Zufallsgenerator
+     * FUN_8c0b6cc4. Das riecht nach "wuerfle neu", ist aber nicht belegt.
+     *
+     * ABSICHTLICH NICHT UMGESETZT. Dieser Port hat keinen Spielerkontext mit
+     * +0x2a8/+0x2c4 und niemanden, der ihn liest; ein Speichern waere ein
+     * Schreibvorgang ohne Leser -- Balken 3 wuerde ihn zaehlen, das Spiel
+     * merkte nichts. Genau diese Sorte Fuellung hat `api_024` schon einmal
+     * einen erfundenen Effekt eingebracht. Die Pop-Form ist korrekt und der
+     * Name jetzt belegt; das ist der ehrliche Stand. */
     /* DC: pops (int, x, y, z, mode) and dispatches into
      * FUN_8c110804(0x8c2e1a14, mode, data, mode) -- `0x8c2e1a14` is
      * the same fixed player-context base API[242]/[243] above already

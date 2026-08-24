@@ -27867,3 +27867,87 @@ wichtiger, als die Zahl im Balken zu feiern.
 `[138]`, `[139]`, `[140]`, `[141]`, `[145]`, `[146]`. Alle Ziele liegen im
 zusammenhaengenden Block `0x8c0331f6..0x8c0338dc`; die Feldtabelle oben ist der
 Einstieg dafuer.
+
+## (318) Musik: die Stroeme sind CRI ADX, nicht das ADPCM der Archive
+
+`API[609]` (`play_music_track`) hat **91 Aufrufstellen in 65 Skripten** -- die
+breiteste Streuung aller untaetigen Eintraege. Der Grund fuers Liegenbleiben stand
+seit (23) im Quelltext: "the port has `audio64`/`positional_audio` but still no music
+playback".
+
+**Ich habe die Luecke zunaechst falsch eingeschaetzt.** In der Rangliste hiess es, der
+vorhandene ADPCM-Dekoder decke das Format schon ab. Er tut es nicht: die Dateien in
+`STREAMS/` tragen zwar die Endung `.ADP` wie die Klaenge in den Archiven, sind aber ein
+voellig anderer Container.
+
+**Was sie wirklich sind, aus drei Richtungen belegt:**
+
+1. Der Kopf: Magic `0x8000`, Big-Endian-Datenversatz, und unmittelbar vor den Daten die
+   Zeichenkette **`(c)CRI`** -- bei allen 21 Dateien.
+2. Das ROM nennt die Bibliothek selbst: bei `0x8c1331a0`/`0x8c1331b8` stehen
+   **`(ADXT_STAT_PLAYEND)`** und **`(ADXT_STAT_PLAYING)`**, die Statuskonstanten von
+   CRIs ADX-Streaming-Schicht, und bei `0x8c133178` die Endung `'.ADP'`, die an den
+   Titelnamen gehaengt wird.
+3. Die Zahl stimmt: genau **21** `*GML`-Stroeme auf der Disc, und die Titeltabelle bei
+   `FUN_8c09f1dc` hat 21 Eintraege.
+
+Alle 21 sind identisch parametrisiert: ADX-Standard (Kodierung 3), 18-Byte-Bloecke,
+4 Bit, **2 Kanaele, 44100 Hz**, Hochpass 500, Version 3, unverschluesselt, Schleife
+ueber die ganze Datei.
+
+**Der Dekoder** steht in `sdk/impl/adx.c`. Er stroemt, statt am Stueck zu laden:
+`JACKSTHEMEGML` hat 12.776.352 Abtastwerte je Kanal, vollstaendig dekodiert waeren das
+rund **51 MB**; die Datei selbst ist 12 MB.
+
+**Der Kontrollarm, der zuerst NICHTS taugte.** Ich habe den Dekoder erst mit
+Kennzahlen geprueft -- RMS, Klemmanteil, Nulldurchgaenge, Lag-1-Korrelation. Ergebnis:
+Korrelation 0,975, kein Clipping, saubere Pegel. Sieht ueberzeugend aus. Dann habe ich
+absichtlich die **Nibbelreihenfolge vertauscht** und dieselben Kennzahlen gemessen:
+
+    richtig:    RMS 3798  geklemmt 0,0000%  Lag1 0,9747
+    vertauscht: RMS 3925  geklemmt 0,0000%  Lag1 0,9630
+
+Praktisch ununterscheidbar. Der Grund ist der Vorhersagefilter: ein Zwei-Tap-Resonator
+glaettet **jeden** Nibbelstrom, also ist Glattheit kein Beleg. Ein Test, der den
+absichtlich kaputten Fall besteht, misst nichts.
+
+**Was stattdessen entschied:** ffmpeg hat einen `adpcm_adx`-Dekoder. Gegen ihn
+verglichen, Wert fuer Wert:
+
+    LEILA2GML, 5 s:  441000 von 441000 bitgleich (100,0000%), groesste Abweichung 0
+    alle 21 Titel, je 2 s:  176400/176400 (100,00%) -- ohne Ausnahme
+    KONTROLLARM (Nibbel vertauscht): 431 von 441000 (0,098%) -- Zufallsniveau
+
+Erst dieser Vergleich unterscheidet. Und er zeigt zugleich, dass die frueheren
+Kennzahlen nicht "zu schwach" waren, sondern **fuer diese Frage gar nicht zustaendig**.
+
+**Verdrahtet**: `src/music.{c,h}` und ein eigener Stereo-Abgriff im Mischer
+(`a64SetMusicSource`) -- die Musik kommt nicht aus den 16 Klangkanaelen, weil sie
+stereo ist und stroemend geliefert wird. `API[609]` spielt, `API[611]` merkt vor.
+
+**Gemessen** (`HH_MUSIC_TEST=60`, `SDL_AUDIODRIVER=dummy`, kopflos). Der entscheidende
+Wert ist nicht "geladen", sondern **wie viele Rahmen der Mischer wirklich gezogen hat**
+-- eine Quelle, die nur eingehaengt ist, sieht von aussen genauso aus:
+
+    gefundene Titel auf der Disc: 21 von 21
+    'JackWalkGML' : 44100 Hz, 2 Kanaele, 10227200 Abtastwerte (231.9 s)
+    nach 30 Bildern: bei 69632/10227200, Mischer zog 69632 Rahmen
+    derselbe Titel erneut: Position 69632 -> 69632 (kein Neustart)
+    erfundener Titel: gestartet=0, laeuft weiter 'JackWalkGML', Position unveraendert
+    Wechsel auf 'Leila2GML': bei 0/2822365, danach 45056/2822365
+
+Drei Arme: Wechsel (Name und Position aendern sich), Wiederholung (die DC vergleicht in
+`FUN_8c09f010` ebenso und startet nicht neu), und ein Titel, den es nicht gibt -- der
+muss scheitern und den laufenden **unveraendert** lassen.
+
+**Im echten Level spielt heute nichts von selbst**, und das ist kein Fehler: die
+Aufrufstellen liegen hinter Ereignissen, die ein untaetiger Lauf nicht erreicht. In
+`S27_HQ_3.ASB` steht der Aufruf bei Befehl 1334; der frueheste im ganzen Korpus (Befehl
+46) sitzt in `DSO_BANKSAFETYDOOR.ASB` hinter einem Gleitkommavergleich, also hinter
+einer Spielerhandlung an der Tresortuer.
+
+**Offen:** die Ueberblendung zwischen zwei Titeln, die Alarmstinger-Auswahl
+(`AlertModeLongGML`/`ShortGML`/`PercGML`, die die DC in `FUN_8c09edbe` nach Alarmstufe
+waehlt) und die beiden Ganzzahlen von `API[609]` -- ihre Bedeutung ist nicht belegt,
+sie werden nur mitprotokolliert. Ausserdem rechnet der Port die Abtastrate nicht um:
+faellt das Geraet nicht auf 44100, warnt `music_play()` und die Musik laeuft verstimmt.

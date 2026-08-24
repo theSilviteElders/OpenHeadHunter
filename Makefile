@@ -12,6 +12,7 @@ SDK_OBJS = \
     sdk/impl/ahf_archive.o \
     sdk/impl/shinobi.o \
     sdk/impl/audio64.o \
+    sdk/impl/adx.o \
     sdk/impl/sofdec.o \
     sdk/impl/sg_mwa.o \
     sdk/impl/sh4_runtime.o \
@@ -63,6 +64,7 @@ SRC_OBJS = \
     src/interaction_mode.o \
     src/interaction_ui.o \
     src/puzzle_input.o \
+    src/music.o \
     src/indicator.o \
     src/use_prompt.o \
     src/player_control.o \

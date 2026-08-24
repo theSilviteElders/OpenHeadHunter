@@ -13,6 +13,8 @@
 #include "game_mode.h"
 #include "interaction_mode.h"
 #include "puzzle_input.h"
+#include "music.h"
+#include "audio64.h"
 #include "seq_puzzle.h"
 #include "ui_text.h"
 #include "map_hud.h"
@@ -1492,6 +1494,75 @@ static long          g_imode_deadline = 0;
  * Protokoll und laesst sich nicht mit einer plausiblen Null verwechseln.
  * Zweiter Arm: ein nie beschriebener Slot muss die Sentinels stehen lassen.
  */
+/* HH_MUSIC_TEST=<Bild>: die Musikwiedergabe.
+ *
+ * Die entscheidende Zahl ist NICHT "hat geladen", sondern **wie viele Rahmen
+ * der Mischer wirklich gezogen hat** -- eine Quelle, die nur eingehaengt ist,
+ * aber nie gezogen wird, sieht von aussen genauso aus. Darum laeuft der Test
+ * ueber mehrere Bilder und druckt den Zaehler und die Leseposition.
+ *
+ * Drei Arme: Titel A, Titel B (der Wechsel muss die Position zuruecksetzen
+ * und den Namen aendern) und ein Titel, den es nicht gibt (muss scheitern und
+ * den laufenden UNVERAENDERT lassen).
+ */
+static void asb_music_selftest(void)
+{
+    static int off = 0; static long want = -1; static long t0 = 0;
+    static unsigned long pulled0 = 0;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_MUSIC_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 60;
+    }
+    long f = (long)kmyGetFrameCount();
+    if (f < want) return;
+    if (f > want + 90) { off = 1; music_stop(); return; }
+
+    const char *A = getenv("HH_MUSIC_A"); if (!A || !A[0]) A = "JackWalkGML";
+    const char *B = getenv("HH_MUSIC_B"); if (!B || !B[0]) B = "Leila2GML";
+
+    if (f == want) {
+        fprintf(stderr, "[music-test] gefundene Titel auf der Disc: %d von 21\n",
+                music_track_count());
+        int ok = music_play(A, 1, 0);
+        t0 = f; pulled0 = a64MusicFramesPulled();
+        fprintf(stderr, "[music-test] '%s' gestartet=%d\n", A, ok);
+    }
+    if (f == want + 30) {
+        music_dump("nach 30 Bildern");
+        fprintf(stderr, "[music-test] Mischer zog seither %lu Rahmen "
+                        "(= %.2f s bei 44100)\n",
+                a64MusicFramesPulled() - pulled0,
+                (double)(a64MusicFramesPulled() - pulled0) / 44100.0);
+        /* Kontrollarm: derselbe Titel darf NICHT neu starten. */
+        long before = music_position();
+        music_play(A, 9, 9);
+        fprintf(stderr, "[music-test] derselbe Titel erneut: Position %ld -> "
+                        "%ld (muss weiterlaufen, nicht 0)\n",
+                before, music_position());
+    }
+    if (f == want + 45) {
+        /* Kontrollarm: ein Titel, den es nicht gibt. */
+        char had[64]; snprintf(had, sizeof(had), "%s", music_current());
+        long pos = music_position();
+        int ok = music_play("GibtEsNichtGML", 0, 0);
+        fprintf(stderr, "[music-test] erfundener Titel: gestartet=%d, laeuft "
+                        "weiter '%s' (vorher '%s'), Position %ld -> %ld\n",
+                ok, music_current(), had, pos, music_position());
+    }
+    if (f == want + 60) {
+        fprintf(stderr, "[music-test] Wechsel auf '%s'\n", B);
+        music_play(B, 2, 3);
+        music_dump("direkt nach dem Wechsel");
+    }
+    if (f == want + 80) {
+        music_dump("20 Bilder nach dem Wechsel");
+    }
+    (void)t0;
+}
+
 static void asb_camera_param_selftest(void)
 {
     static int off = 0; static long want = -1;
@@ -1889,6 +1960,7 @@ void asb_manager_execute_all(asb_manager_t *m)
      * Skript noch in diesem Bild freigeben. */
     interaction_mode_tick();
     puzzle_input_tick();
+    asb_music_selftest();
     asb_camera_param_selftest();
     asb_interaction_selftest(m);
     asb_interaction_block_check();

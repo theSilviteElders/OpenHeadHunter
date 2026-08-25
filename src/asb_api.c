@@ -4201,7 +4201,8 @@ static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540  trigger_animation_
 /* Resolve `<dir><name>.aoa` in the current archive and parse it.  The .AAD
  * sibling of preload_character_clip(): API[82]'s manifest names .aoa clips,
  * where API[242]'s two fixed sets name .aia ones.  Returns 1 if it loaded. */
-static int preload_object_clip(const char *dir, const char *name)
+static int preload_object_clip(const char *dir, const char *name,
+                               char *out_path, size_t out_size)
 {
     char want[256];
     snprintf(want, sizeof(want), "%s%s.aoa", dir ? dir : "", name);
@@ -4219,6 +4220,7 @@ static int preload_object_clip(const char *dir, const char *name)
     memset(&anim, 0, sizeof(anim));
     if (aoa_parse(found, &anim) != 0) return 0;
     aoa_anim_free(&anim);
+    if (out_path && out_size) snprintf(out_path, out_size, "%s", found);
     return 1;
 }
 
@@ -4303,9 +4305,25 @@ static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animat
      * keep a per-object-type clip pool, so the parse result is released
      * again -- the value is that a manifest naming a clip that is missing or
      * unparseable says so here, at the moment the script asks for it. */
+    /* 2026-08-25: die Klammern werden jetzt BEHALTEN. Die Begruendung oben
+     * ("nowhere to keep a per-object-type clip pool") ist seit todo.md (326)
+     * ueberholt -- `src/object_type.c` ist genau dieser Ort. Gespeichert wird
+     * der Archivpfad, nicht der geparste Satz: `obj_play_anim()` laedt selbst,
+     * und ein zweiter Satz Kurven je Typ waere Verschwendung.
+     *
+     * Ein Name ohne Datei wird trotzdem abgelegt -- eine Luecke im Manifest
+     * soll sichtbar bleiben, nicht verschwinden. */
+    int space = OBJTYPE_SPACE_NONE;
+    { float b0[2], b1[2]; int nv;
+      asb_type_model_bounds(type, b0, b1, &nv, &space); }
+
     int loaded = 0;
-    for (int i = 0; i < m.clip_count; i++)
-        loaded += preload_object_clip(name2, m.clip_names[i]);
+    for (int i = 0; i < m.clip_count; i++) {
+        char path[192]; path[0] = 0;
+        int got = preload_object_clip(name2, m.clip_names[i], path, sizeof(path));
+        loaded += got;
+        objtype_add_clip(type, space, name2, m.clip_names[i], got ? path : NULL);
+    }
 
     fprintf(stderr, "[asb] load_object_animation_manifest: type=%d '%s' -- %d clip(s), "
             "%d loaded, %d STAT node(s), %d event list(s)\n",
@@ -7294,7 +7312,23 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->res_handle = arg2;
     e->object     = -1;
 
-    const char *model = asb_named_res_ahf_path(arg2);
+    /* ABSCHALTBAR, standardmaessig AN.
+     *
+     * `game_main.c` hat einen aelteren, heuristischen Gegner-Spawner (er
+     * durchsucht die .PPF-Dateien und raet die Position per sscanf, Hoehe
+     * fest 624.0f). Seit todo.md (320) spawnt dieser Weg hier die Gegner
+     * ebenfalls -- mit den richtigen Modellen, den Positionen aus dem Skript
+     * und der Verhaltensklasse --, und beide zusammen ergeben doppelte
+     * Gegner (todo.md (335)). Welcher Weg bleibt, entscheidet der Autor von
+     * `game_main.c`; bis dahin laesst `HH_ASB_ENEMIES=0` diesen hier in
+     * einem Schritt verstummen, ohne dass jemand eine Datei anfassen muss. */
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *e2 = getenv("HH_ASB_ENEMIES");
+        enabled = (e2 && e2[0]) ? (int)strtol(e2, NULL, 0) : 1;
+    }
+
+    const char *model = enabled ? asb_named_res_ahf_path(arg2) : NULL;
     if (model) {
         ObjectManager *mgr = objman_get_global();
 
@@ -7320,6 +7354,20 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
             /* Die Rueckverweisung auf den Typ -- siehe object.h. */
             o->type_handle = arg2;
             o->type_space  = OBJTYPE_SPACE_NAMEDRES;
+
+            /* Und die Ruhehaltung, sofern `API[82]` fuer diesen Typ schon
+             * ein Manifest geladen hat. Die DC waehlt die Klammer ueber
+             * `aiobj+0x11c`; dieser Port hat den Zustandsautomaten nicht,
+             * also nimmt er die erste Klammer, die wirklich eine Datei hat
+             * -- in allen Manifesten ist das die Ruhehaltung. Ohne das
+             * stehen die Gegner in ihrer Bindepose. */
+            const char *clip = objtype_clip_path_near(arg2,
+                                        OBJTYPE_SPACE_NAMEDRES, NULL, model);
+            if (clip) {
+                obj_play_anim(o, clip, 0);
+                fprintf(stderr, "[asb] Gegner %d: Klammer '%s'\n",
+                        g_enemy_spawn_count, clip);
+            }
         }
     }
 

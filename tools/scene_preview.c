@@ -143,13 +143,45 @@ int main(int argc, char **argv)
     fprintf(stderr, "[scene] Huellbox x[%.0f..%.0f] y[%.0f..%.0f] z[%.0f..%.0f]\n",
             lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
 
-    float mid[3], ext = 0.0f;
-    for (int k=0;k<3;k++) {
-        mid[k] = 0.5f * (lo[k] + hi[k]);
-        float e = hi[k] - lo[k];
-        if (e > ext) ext = e;
+    /* Nicht die rohe Huellbox rahmen. Sie wird von wenigen weit entfernten
+     * Polygonen bestimmt -- in BEACHAREA reicht x bis 132948, waehrend das
+     * Level selbst um den Ursprung liegt --, und das Ergebnis war ein
+     * fingernagelgrosses Level in der Bildmitte. Stattdessen der Schwerpunkt
+     * aller Kollisionsvertices und der doppelte MITTLERE Abstand davon: das
+     * ignoriert Ausreisser, ohne sie wegzudefinieren. */
+    float mid[3] = {0,0,0}, ext = 0.0f;
+    {
+        double sum[3] = {0,0,0}; long n2 = 0;
+        for (int p2 = 0; p2 < g_bspg.coll_poly_count; p2++)
+            for (int s2 = 0; s2 < g_bspg.coll_polys[p2].n_sub_polys; s2++) {
+                const BspgSubPoly *sp = &g_bspg.coll_polys[p2].sub_polys[s2];
+                for (int v = 0; v < sp->vert_count; v++, n2++)
+                    for (int k=0;k<3;k++) sum[k] += sp->verts[v*3+k];
+            }
+        if (n2 > 0) {
+            for (int k=0;k<3;k++) mid[k] = (float)(sum[k] / (double)n2);
+            double dsum = 0;
+            for (int p2 = 0; p2 < g_bspg.coll_poly_count; p2++)
+                for (int s2 = 0; s2 < g_bspg.coll_polys[p2].n_sub_polys; s2++) {
+                    const BspgSubPoly *sp = &g_bspg.coll_polys[p2].sub_polys[s2];
+                    for (int v = 0; v < sp->vert_count; v++) {
+                        double d2 = 0;
+                        for (int k=0;k<3;k++) {
+                            double d = sp->verts[v*3+k] - mid[k];
+                            d2 += d * d;
+                        }
+                        dsum += sqrt(d2);
+                    }
+                }
+            ext = 2.0f * (float)(dsum / (double)n2);
+        } else {
+            for (int k=0;k<3;k++) mid[k] = 0.5f * (lo[k] + hi[k]);
+            for (int k=0;k<3;k++) { float e = hi[k]-lo[k]; if (e > ext) ext = e; }
+        }
     }
     if (ext < 1.0f) ext = 1.0f;
+    fprintf(stderr, "[scene] Schwerpunkt (%.0f, %.0f, %.0f), Radius %.0f\n",
+            mid[0], mid[1], mid[2], ext);
     if (!have_at)  { for (int k=0;k<3;k++) at[k] = mid[k]; }
     if (!have_eye) {
         /* So weit weg, dass die groesste Ausdehnung in den Bildwinkel passt,
@@ -174,18 +206,13 @@ int main(int argc, char **argv)
         }
         fprintf(stderr, "[scene] objman: %d Plaetze, %d aktiv, %d mit Modell\n",
                 m ? m->count : 0, act, geo);
-        /* `asw_load()` setzt OBJ_FLAG_ACTIVE, aber nicht OBJ_FLAG_VISIBLE --
-         * und `obj_render()` steigt bei fehlendem VISIBLE als ERSTES aus.
-         * Ohne diese Zeile schickt der ganze objman-Durchlauf null Vertices
-         * ab; gemessen mit der Sonde aus (358), nicht vermutet. */
-        int made = 0;
-        for (int i = 0; m && i < m->count; i++) {
-            GameObject *o = objman_get(m, i);
-            if (!o || !o->aob_model) continue;
-            if (!(o->flags & OBJ_FLAG_VISIBLE)) { o->flags |= OBJ_FLAG_VISIBLE; made++; }
-        }
-        if (made) fprintf(stderr, "[scene] %d Objekte sichtbar geschaltet\n", made);
-
+        /* Hier stand ein Zwangsschalter, der bei JEDEM Objekt
+         * OBJ_FLAG_VISIBLE setzte -- ein Ueberbleibsel der Fehlersuche aus
+         * (359), als noch nicht klar war, warum nichts gezeichnet wird. Der
+         * echte Grund lag in `parse_inline_mesh()` und ist behoben. Die
+         * Zeile muss weg: `asw_loader.c` loescht VISIBLE an einer Stelle
+         * ABSICHTLICH, und sie wieder zu setzen faelscht das Bild. In
+         * BEACHAREA betraf das 99 Objekte, in FACTORYAREA 108. */
         int vis = 0, rm2 = 0, dt[8] = {0}, bones = 0, verts0 = 0;
         for (int i = 0; m && i < m->count; i++) {
             const GameObject *o = objman_get(m, i);
@@ -220,8 +247,22 @@ int main(int argc, char **argv)
     Camera cam;
     camera_init(&cam);
     camera_set_active(&cam);
+    /* Nah- und Fernebene aus der Szenengroesse, nicht fest. Die erste
+     * Fassung nahm 200000 -- und die selbstgerechnete Kamera steht bei
+     * BEACHAREA 250000 Einheiten weg, also lag das ganze Level HINTER der
+     * Fernebene. Das Bild hatte genau EINE Farbe, und die Ursache sah aus
+     * wie ein Renderfehler. */
+    float dist = 0.0f;
+    for (int k = 0; k < 3; k++) { float d = eye[k] - at[k]; dist += d * d; }
+    dist = sqrtf(dist);
+    float far_clip = (dist + ext) * 2.0f;
+    if (far_clip < 10000.0f) far_clip = 10000.0f;
+    float near_clip = far_clip / 20000.0f;
+    if (near_clip < 1.0f) near_clip = 1.0f;
+    fprintf(stderr, "[scene] Abstand %.0f, Ebenen %.1f .. %.0f\n",
+            dist, near_clip, far_clip);
     camera_set_perspective(&cam, fov * (float)M_PI / 180.0f,
-                           (float)W / (float)H, 1.0f, 200000.0f);
+                           (float)W / (float)H, near_clip, far_clip);
     const float up[3] = { 0.0f, 1.0f, 0.0f };
     camera_look_at(&cam, eye, at, up);
     camera_apply(&cam);

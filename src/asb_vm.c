@@ -1874,23 +1874,8 @@ static void asb_shadow_selftest(void)
     off = 1;
 }
 
-static void asb_shot_hook(void)
-{
-    static int off = 0; static long want = -1; static char path[512];
-    if (off) return;
-    if (want < 0) {
-        const char *e = getenv("HH_SHOT");
-        if (!e || !e[0]) { off = 1; return; }
-        const char *c = strchr(e, ':');
-        want = strtol(e, NULL, 0);
-        snprintf(path, sizeof(path), "%s", c ? c + 1 : "/tmp/hh_shot.ppm");
-        if (want <= 0) want = 120;
-    }
-    if ((long)kmyGetFrameCount() < want) return;
-    off = 1;
-    kmySaveScreenshot(path);
-    fprintf(stderr, "[shot] Bild %ld -> %s\n", (long)kmyGetFrameCount(), path);
-}
+/* asb_shot_hook() ist nach kamui2.c gewandert, direkt vor den
+ * Buffer-Tausch -- dort feuert es in JEDER Szene. Siehe todo (357). */
 
 static void asb_music_selftest(void)
 {
@@ -2354,7 +2339,6 @@ void asb_manager_execute_all(asb_manager_t *m)
     asb_traffic_selftest();
     asb_shadow_selftest();
     asb_delta_selftest();
-    asb_shot_hook();
     asb_music_selftest();
     asb_camera_param_selftest();
     asb_interaction_selftest(m);

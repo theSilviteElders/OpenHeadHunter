@@ -29130,3 +29130,53 @@ naheliegende Verdacht (deren Verbraucher wurde in einem frueheren Eintrag ausdru
 Das ist der naechste Faden, und er hat jetzt eine Zahl an sich: 103 Stellen.
 
 Balken 3: 42,2% -> 42,5% (263/619).
+
+## (343) `API[103]` ausgelesen: der Verkehrsspawner ruehrt die Fussgaengerpfade NICHT an
+
+(342) endete mit der Frage, woher `API[103]` (103 Aufrufstellen, 12 Skripte) seine
+Positionen nimmt, wenn nicht aus `API[98]`/`[99]`. `FUN_8c03a368` gelesen:
+
+    FUN_8c0c9316();  FUN_8c0f0f1c();
+    *0x8c2070c0 = 0;  *0x8c205998 = 0;          Zaehler zuruecksetzen
+    if (*0x8c151d14 == 0) return;               <- der fruehe Ausstieg
+    b = arg_b * 100;                            (bestaetigt "x100" im Kommentar)
+    *0x8c2070c4 = (float)b;  *0x8c2070c8 = b + c;
+    *0x8c207128 = 0x8c2070d8;  *0x8c205998 = 1;
+    ... Schleife: FUN_8c0992fc(...) -> Eintrag, +4 und +0x124 gesetzt,
+        bis Zaehler >= *0x8c2070c0                (0x128 Byte je Eintrag)
+
+**Und die Antwort auf die Frage ist ein Negativbefund mit Beleg:** saemtliche Literale
+der Funktion aufgezaehlt (0x8c03a368..0x8c03ab00) -- darunter die Verkehrstabelle
+`0x8c148928` ff., die Typtabelle `0x8c24dab8`, der Zufallsgenerator `0x8c0b6cc4` und
+der leichte Spawner `0x8c0992fc`. **`0x8c25aa10`, das Pfadfeld, ist nicht dabei.** Der
+Verkehrsspawner liest die Fussgaengerpfade also nicht; die beiden Systeme haengen auf
+cd1 nicht zusammen. Das ist keine Vermutung aus dem Ausbleiben eines Treffers, sondern
+eine vollstaendige Aufzaehlung ueber einen abgeschlossenen Adressbereich.
+
+### `0x8c151d14` ist kein Schalter, sondern eine ANZAHL
+
+Der frueher als "master enable flag" gelesene Wert hat genau zwei Schreiber, beide in
+derselben Funktion bei `0x8c0bcb62`:
+
+    FUN_8c0a2388(&n, 2, 1, *0x8c238938);   n wird von aussen gefuellt
+    buf = alloc(pool, n * 108);            108 = 0x6c Byte je Eintrag
+    *0x8c270d3c = buf;
+    *0x8c151d14 = 0;                       danach wieder null
+
+Es wird gefuellt, als Groesse einer Allokation benutzt und **sofort wieder genullt**.
+`API[103]`s `if (== 0) return` heisst also nicht "das System ist abgeschaltet", sondern
+"es ist gerade nichts geladen". Wer es zwischen Fuellen und Nullen liest, entscheidet,
+ob ueberhaupt jemand spawnt -- und das ist der naechste Faden.
+
+### Stand der Kette
+
+    API[98]/[99]   umgesetzt (342), auf cd1 aber 0 Aufrufstellen
+    API[103]       103 Stellen, Ablauf gelesen, Positionsquelle weiterhin offen
+                   -- sicher ist nur, dass sie NICHT die Pfade sind
+    API[104]/[106] umgesetzt (Typen und Gewichte)
+    API[105]       umgesetzt (Griff)
+    Schatten       Zeichner steht (329), wartet auf Instanzen
+
+Der Bodenschatten haengt damit weiterhin an genau einem Glied: an dem, was `API[103]`
+platziert. Und das ist jetzt eine engere Frage als vor drei Eintraegen -- nicht mehr
+"irgendwo im Verkehrssystem", sondern "wer fuellt `0x8c151d14` und `0x8c2070c0`".

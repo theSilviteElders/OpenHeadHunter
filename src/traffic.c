@@ -38,6 +38,55 @@ typedef struct {
  * ERSATZ, kein Nachbau -- die Strassenpunkte liegen aber selbst auf der
  * Fahrbahn, der Fehler ist also die Differenz zwischen Fahrbahn und
  * Kollisionsboden, nicht die ganze Hoehe. */
+/* ---------------------------------------------------------------------
+ * Zwei Geometrieprimitive aus dem ROM, byteweise belegt
+ * ---------------------------------------------------------------------
+ * Beide gehoeren zum Nachsetzer `FUN_8c0394a6` und sind in diesem Port
+ * bisher nirgends nachgebaut. Die Spezifikation stammt aus der
+ * Opcode-Verteilung, nicht aus Ghidras Dekompilat -- bei FP-Code ist sie
+ * die verlaesslichere Quelle:
+ *
+ *   FUN_8c0a8100(dst, b)   21 Befehle, 2x fsub   -> ZWEI Komponenten
+ *   FUN_8c0a7fda(v)        19 Befehle, fmul + fmac + fsqrt
+ *                                                -> sqrt(x*x + z*z)
+ *   FUN_8c0a8198(a, b)     = laenge2d(a - b)
+ *
+ *   FUN_8c097a9a(A, B, P)  54 Befehle, 4x fsub, 2x fmul, 2x fmac, 1x fdiv
+ *                          und **null** fcmp/bt/bf/bra
+ *                                -> t = dot(P-A, B-A) / dot(B-A, B-A)
+ *
+ * Zwei Eigenschaften sind fuer den Port wichtig und beide sind BELEGT,
+ * nicht angenommen:
+ *   - Gerechnet wird in **XZ**, nie in drei Achsen. `FUN_8c0a8100` hat
+ *     genau zwei `fsub`, `FUN_8c0a7fda` genau ein `fmul` plus ein `fmac`.
+ *     Eine dritte Achse braeuchte je einen mehr.
+ *   - `t` wird **nicht geklemmt**. Die Funktion hat keinen einzigen
+ *     Vergleich und keinen Sprung; sie endet auf `fdiv`, `fmov fr2,fr0`,
+ *     `rts`. Auch gegen eine Strecke der Laenge 0 ist nicht gesichert.
+ * Die Klemmung unten ist deshalb als ZUTAT beschriftet -- dieser Port
+ * braucht sie, das ROM hat sie nicht. */
+
+/* FUN_8c0a8198: Abstand zweier Punkte in der Bodenebene. */
+static float hh_dist2d(const float a[3], const float b[3])
+{
+    float dx = a[0] - b[0], dz = a[2] - b[2];
+    return sqrtf(dx * dx + dz * dz);
+}
+
+/* FUN_8c097a9a: Parameter des naechsten Punktes auf der Strecke A->B,
+ * in XZ. Rueckgabe ungeklemmt wie im ROM. `out_ok` meldet die
+ * Nullstrecke, gegen die das ROM nicht sichert -- der Aufrufer hier muss. */
+static float hh_seg_t(const float A[3], const float B[3], const float P[3],
+                      int *out_ok)
+{
+    float dx = B[0] - A[0], dz = B[2] - A[2];
+    float px = P[0] - A[0], pz = P[2] - A[2];
+    float dd = dx * dx + dz * dz;
+    if (dd < 1e-9f) { if (out_ok) *out_ok = 0; return 0.0f; }
+    if (out_ok) *out_ok = 1;
+    return (px * dx + pz * dz) / dd;
+}
+
 static const float s_ride_height[17] = {
     37.000f, 34.400f, 34.500f, 34.500f, 34.500f, 34.500f, 37.000f, 32.600f,
     58.500f, 39.700f, 39.900f, 41.700f, 41.700f, 48.200f, 39.200f, 36.600f,
@@ -69,6 +118,54 @@ void traffic_reset(void)
 int traffic_road_count(void)
 {
     return g_roas.node_count;
+}
+
+static int  road_usable(int i);
+static void road_point(int road, int idx, float out[3]);
+
+/* Die Kandidatensuche des Nachsetzers, aus denselben zwei Primitiven
+ * gebaut wie im ROM: `FUN_8c0a8198` misst den Abstand, `FUN_8c097a9a`
+ * projiziert auf die Strecke. Was `FUN_8c0394a6` damit ANSTELLT, ist
+ * nicht ausgelesen (siehe todo (347)) -- diese Funktion ist deshalb der
+ * Baustein, nicht der Nachsetzer.
+ *
+ * Der geklemmte `t` und der Abstand zur Strecke (statt zum Stuetzpunkt)
+ * sind ZUTATEN dieses Ports; das ROM klemmt nicht und der Vergleich dort
+ * ist nicht nachgelesen. */
+int traffic_nearest_road(const float pos[3], int *out_road, int *out_point,
+                         float *out_t)
+{
+    int   best_road = -1, best_point = -1;
+    float best_t = 0.0f, best_d = 0.0f;
+
+    for (int r = 0; r < g_roas.node_count; r++) {
+        if (!road_usable(r)) continue;
+        const RoasNode *n = &g_roas.nodes[r];
+        for (int i = 0; i + 1 < n->point_count; i++) {
+            float A[3], B[3];
+            road_point(r, i,     A);
+            road_point(r, i + 1, B);
+
+            int ok = 0;
+            float t = hh_seg_t(A, B, pos, &ok);
+            if (!ok) continue;
+            if (t < 0.0f) t = 0.0f;
+            if (t > 1.0f) t = 1.0f;
+
+            float on[3] = { A[0] + (B[0] - A[0]) * t,
+                            A[1] + (B[1] - A[1]) * t,
+                            A[2] + (B[2] - A[2]) * t };
+            float d = hh_dist2d(pos, on);
+            if (best_road < 0 || d < best_d) {
+                best_road = r; best_point = i; best_t = t; best_d = d;
+            }
+        }
+    }
+    if (best_road < 0) return 0;
+    if (out_road)  *out_road  = best_road;
+    if (out_point) *out_point = best_point;
+    if (out_t)     *out_t     = best_t;
+    return 1;
 }
 
 int traffic_road_header_u16(int road, int which)
@@ -236,8 +333,25 @@ void traffic_tick(float dt)
         road_point(c->road, c->point,     a);
         road_point(c->road, c->point + 1, b);
 
-        float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-        float len = sqrtf(dx * dx + dy * dy + dz * dz);
+        /* Die Laenge misst das ROM in der BODENEBENE (`FUN_8c0a8198`,
+         * zwei `fsub` und ein `fmul`+`fmac`), nicht dreidimensional. Die
+         * erste Fassung hier nahm alle drei Achsen -- auf einer geneigten
+         * Strasse faehrt ein Fahrzeug dadurch zu langsam, weil die
+         * Steigung die Strecke verlaengert. `HH_TRAFFIC_LEN3D=1` schaltet
+         * das alte Verhalten zurueck, damit der Unterschied im selben
+         * Programm messbar ist. */
+        static int len3d = -1;
+        if (len3d < 0) {
+            const char *e = getenv("HH_TRAFFIC_LEN3D");
+            len3d = (e && e[0] == '1') ? 1 : 0;
+        }
+        float len;
+        if (len3d) {
+            float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+            len = sqrtf(dx * dx + dy * dy + dz * dz);
+        } else {
+            len = hh_dist2d(b, a);
+        }
         if (len < 1e-3f) {
             /* Doppelter Punkt: einen weiter, sonst steht das Fahrzeug fuer
              * immer auf der Nullstrecke. */

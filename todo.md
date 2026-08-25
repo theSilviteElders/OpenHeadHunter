@@ -29664,3 +29664,92 @@ Naechster Schritt: `FUN_8c097a9a` und `FUN_8c0a8198` sind zwei kleine, vollstaen
 dokumentierte Geometrieprimitive, die dieser Port nicht hat. Sie in `traffic.c`
 nachzubauen ist billig und macht den Nachsetzer ueberhaupt erst formulierbar -- und es
 laesst sich gegen den ROM-Code pruefen, statt gegen eine Vermutung.
+
+---
+
+(348) 2026-08-25 -- **Zwei ROM-Geometrieprimitive nachgebaut, mit Rundlauf und Gegenprobe
+belegt -- und der einen Verhaltensaenderung, die daraus folgt, fehlt die Wirkung.**
+
+## Die Spezifikation kommt aus der Opcode-Verteilung
+
+Beide Funktionen sind kurz genug, dass die Zaehlung sie vollstaendig festlegt:
+
+    FUN_8c0a8100(dst, b)   21 Befehle, 2x fsub                -> ZWEI Komponenten
+    FUN_8c0a7fda(v)        19 Befehle, fmul + fmac + fsqrt    -> sqrt(x*x + z*z)
+    FUN_8c0a8198(a, b)     = laenge2d(a - b)
+
+    FUN_8c097a9a(A, B, P)  54 Befehle, 4x fsub, 2x fmul, 2x fmac, 1x fdiv
+                           und **null** fcmp, bt, bf, bra
+                           -> t = dot(P-A, B-A) / dot(B-A, B-A)
+
+Zwei Eigenschaften sind dadurch belegt, nicht angenommen:
+
+- **Gerechnet wird in XZ, nie in drei Achsen.** `FUN_8c0a8100` hat genau zwei `fsub`,
+  `FUN_8c0a7fda` genau ein `fmul` plus ein `fmac`. Eine dritte Achse braeuchte je einen
+  mehr. Das ist ein Zaehlargument und damit kein Auslegungsspielraum.
+- **`t` wird nicht geklemmt.** Die Funktion hat keinen einzigen Vergleich und keinen
+  Sprung; sie endet auf `fdiv fr4,fr2`, `fmov fr2,fr0`, `rts`. Auch gegen eine Strecke
+  der Laenge 0 sichert sie nicht.
+
+## Umgesetzt
+
+`traffic.c` bekommt `hh_dist2d()` und `hh_seg_t()` mit dieser Spezifikation, und darauf
+`traffic_nearest_road(pos)` -- die Kandidatensuche aus genau demselben Paar, das der
+Nachsetzer `FUN_8c0394a6` benutzt (todo (347)). Klemmung und der Abstand zur Strecke
+statt zum Stuetzpunkt sind als **Zutaten dieses Ports** beschriftet; das ROM klemmt nicht,
+und wie es dort vergleicht, ist nicht nachgelesen.
+
+## Der Rundlauf, und warum er ohne die Gegenprobe wertlos waere
+
+Jedes gesetzte Fahrzeug steht per Bau auf seiner Strasse. Also **muss**
+`traffic_nearest_road()` genau diese Strasse zurueckgeben. Ein Test, der seine eigene
+Erwartung kennt:
+
+    Rundlauf Kandidatensuche: 5 gleich, 0 abweichend
+
+Fuenf von fuenf. Das sagt fuer sich genommen nichts, solange nicht feststeht, dass der
+Test ueberhaupt scheitern kann. Gegenprobe: dieselben Fahrzeuge, die Abfrage um 20000
+Einheiten in X verschoben, weit ausserhalb jeder Strasse dieses Levels.
+
+    Gegenprobe (+20000 in X): 1 unveraendert, 4 verschoben
+
+Vier von fuenf wechseln die Strasse -- der Test kann also scheitern, und damit zaehlen
+die 5 von 5. (Dass einer bleibt, ist plausibel: Strasse 7 reicht bis x = -15000, ein
+Sprung von +20000 kann dort wieder am naechsten liegen.)
+
+## Die Verhaltensaenderung hat KEINE messbare Wirkung
+
+Der Fund hat einen Fehler in meinem eigenen `traffic_tick` aufgedeckt: ich habe
+Streckenlaengen dreidimensional gemessen, das ROM misst in der Bodenebene. Auf einer
+geneigten Strasse faehrt ein Fahrzeug dadurch zu langsam, weil die Steigung die Strecke
+verlaengert. Umgestellt, mit `HH_TRAFFIC_LEN3D=1` als Rueckschalter im selben Programm.
+
+Gemessen, S47_FA, Bild 900, beide Arme:
+
+    Arm A (XZ, wie im ROM)   #2 (-15390.8, 23.2, -9186.6)   t=0.493
+    Arm B (3D, wie vorher)   #2 (-15390.8, 23.2, -9186.6)   t=0.493
+
+**Bit-identisch, alle fuenf Fahrzeuge.** Die Strassen dieses Korpus sind so flach, dass
+die beiden Laengen bis zur Float-Genauigkeit uebereinstimmen: die Strassen-Y liegen bei
+etwa -14 bis -11, die Strecken sind Tausende von Einheiten lang.
+
+Die XZ-Fassung bleibt trotzdem stehen -- **weil das ROM es so rechnet, nicht weil sie
+besser gemessen haette.** Das ist der ganze Grund, und er steht hier, damit niemand
+spaeter eine Wirkung hineinliest, die nicht gemessen wurde.
+
+> **Merksatz: ein Kontrollarm, der DASSELBE liefert, ist ein Ergebnis -- er sagt, dass
+> die Aenderung an diesen Daten nichts entscheidet.** Nuetzlich zu wissen, BEVOR man
+> darauf aufbaut. Der Fehler waere gewesen, "korrigiert" zu schreiben und die Gleichheit
+> nicht zu erwaehnen.
+
+## Offen
+
+- Was `FUN_8c0394a6` mit dem Paar (Abstand, `t`) anstellt, ist weiter nicht ausgelesen.
+  `traffic_nearest_road()` ist der Baustein, nicht der Nachsetzer.
+- Die vier identisch gepaarten Schlussaufrufe aus (347) sind ungedeutet.
+- Balken unveraendert bei 42,8 %: es kam keine `CALL_API` hinzu.
+
+Naechster Schritt: `FUN_8c039d90` ist der letzte ungelesene Teil des Rings -- die
+Naehe-Haelfte, die das Viereck aus `radius*100` baut. `FUN_8c039008` (die Ferne, der
+Abwurf) ist in (346) gelesen; dieselbe Gestalt an der anderen Grenze sollte in einem
+Bruchteil der Zeit lesbar sein, und erst mit beiden Haelften ist der Ring formulierbar.

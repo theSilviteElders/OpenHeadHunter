@@ -171,4 +171,12 @@ int  traffic_road_field_2e(int road);
  * pruefen laesst -- ein Byteversatz faellt nur im Vergleich auf. */
 int  traffic_road_header_u16(int road, int which);
 
+/* Naechster Punkt auf dem Strassennetz zu `pos`, in der Bodenebene --
+ * gebaut aus den beiden ROM-Primitiven `FUN_8c0a8198` (Abstand) und
+ * `FUN_8c097a9a` (Parameter auf der Strecke). Der Nachsetzer im ROM
+ * benutzt genau dieses Paar; was er mit dem Ergebnis tut, ist offen.
+ * 0, wenn es keine brauchbare Strasse gibt. */
+int  traffic_nearest_road(const float pos[3], int *out_road, int *out_point,
+                          float *out_t);
+
 #endif /* HH_TRAFFIC_H */

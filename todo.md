@@ -30613,3 +30613,88 @@ Die Kamera aus der Decke holen -- das ist eine Levelszenen-Frage und beruehrt
 schon heute ein Modell durch den Spielrenderer zeigen; dasselbe fuer eine **ganze Szene**
 mit frei setzbarer Kamera waere das Werkzeug, das seit (344) gefehlt hat -- und es liegt
 ausserhalb der Dateien des Nutzers.
+
+---
+
+(359) 2026-08-25 -- **`tools/scene_preview.c`: ein ganzes Level durch den Spielrenderer.
+Und auf dem Weg dahin ein echter Fehler -- die Inline-Geometrie eines Levels wurde NIE
+gezeichnet.**
+
+## Das Werkzeug
+
+Das Gegenstueck zu `aob_preview`, nur fuer eine ganze Szene:
+
+    ./scene_preview <ARCHIV.AHF> <out.ppm> [--eye X Y Z] [--at X Y Z]
+                                           [--size W H] [--fov GRAD] [--top]
+
+Ohne Kameraargumente rechnet es die Huellbox der Kollisionsgeometrie aus und setzt die
+Kamera so, dass das Level hineinpasst. Das war der ganze Zweck: seit (344) liessen sich
+Bildschirmfotos der Levelszene nicht deuten, weil die Verfolgerkamera in der Decke stand
+und niemand sie versetzen konnte -- die Levelszene liegt in `game_main.c`, und das ist
+Arbeitsstand des Nutzers. Dieses Werkzeug geht daran vorbei.
+
+Zwei Hindernisse auf dem Weg, beide gemessen statt geraten:
+
+- **Absturz in `mem_alloc`.** Rueckverfolgung: `asw_load` -> `objman_alloc` -> `mem_alloc`.
+  Der Blockallokator war nicht angelegt; `game_init.c` gibt ihm 4 MB, das Werkzeug jetzt
+  auch.
+- **Null abgeschickte Vertices**, obwohl 130 Objekte aktiv und 113 mit Modell waren. Die
+  Sonde aus (358) sagte "kein Vertex", die Torzaehlung sagte "alle sichtbar, keiner
+  render_mode 2, keiner mit Knochen, alle draw_type 0" -- und erst die Flaechenzaehlung
+  fand es: **161 Flaechen, 0 sichtbar**.
+
+## Der Fehler
+
+`asw_loader.c`s `parse_inline_mesh()` nullt das `AOBModel` und setzt danach **nur**
+`surf_argb`. `aob_loader.c`s `aob_load_data()` setzt an derselben Stelle vier Felder.
+Folgen:
+
+- `surf_visible` blieb **0**, und `aob_render_with_matrix()` beginnt jede Flaeche mit
+  `if (!model->surf_visible[si]) continue;`. **Die Inline-Geometrie eines Levels wurde
+  also nie gezeichnet** -- nicht im Werkzeug, nicht im Spiel, nirgends.
+- `surf_texa` blieb 0, und **0 ist ein gueltiger Index** in die TEXA-Texturanimationen.
+  Jede Flaeche haette an Animation 0 gehangen. Der Kommentar in `aob_loader.c` warnt
+  woertlich davor ("0 is a valid animation index").
+- `surf_obj_node` blieb 0 statt -1, also "gehoert zu Knoten 0" statt "zu keinem".
+
+`surf_fill_cursor` und `slot_to_node` bleiben absichtlich unberuehrt: die steuern das
+Einlesen, und dieser Parser ist anders gebaut als der AOB-Parser. Gesetzt werden nur
+Vorgaben fuers **Zeichnen**.
+
+## Gemessen
+
+    Werkzeug, vorher:   161 Flaechen, 0 sichtbar,     0 Vertices
+    Werkzeug, nachher:  161 Flaechen, 161 sichtbar, 5546 Vertices, 1265 Streifen
+    Spiel,    vorher:  12280 Vertices in Kontext 1
+    Spiel,    nachher: 17826 Vertices in Kontext 1
+
+**+5546 im Spiel, exakt die Zahl aus dem Werkzeug.** Zwei getrennte Programme, dieselbe
+Differenz -- der Fix wirkt und wirkt genau dort, wo er soll.
+
+Angesehen: `--top` auf E3_HQ_1 zeigt jetzt Treppen, Plattformen und eine Gebaeudewand vor
+dem Backdrop-Panorama. Vorher war dasselbe Bild nur Panorama und Farbverlauf.
+
+## Was sich am Spielbild NICHT aendert
+
+Das Bildschirmfoto der Levelszene bleibt zwei Farbflaechen. Das ist kein Widerspruch: die
+Kamera steckt weiterhin in der Decke ((358)). Die 5546 Vertices werden gezeichnet und sind
+verdeckt -- dieselbe Lage wie bei den 10000 Vertices der uebrigen Objekte.
+
+> **Merksatz: ein Werkzeug, das eine Frage beantworten soll, findet unterwegs den Fehler,
+> der die Frage erzeugt hat.** Gesucht war "wo ist der Verkehr im Bild". Gefunden wurde,
+> dass die halbe Levelgeometrie seit jeher nicht gezeichnet wird. Die fuenf Eintraege
+> davor haben genau deshalb im Kreis gemessen.
+
+## Nicht geprueft
+
+Ob die jetzt sichtbaren Flaechen auch **richtig** aussehen -- Texturen, Normalen,
+Reihenfolge. Das Bild sieht plausibel aus, aber "plausibel" ist keine Messung. Ein
+Vergleich gegen `original_screenshots/` waere die naechste Stufe.
+
+Balken unveraendert bei 42,8 %: keine `CALL_API` beruehrt.
+
+## Naechster Schritt
+
+`scene_preview` auf mehrere Level laufen lassen und die Bilder ansehen. Das ist billig
+geworden -- ein Aufruf je Level -- und es ist die erste Gelegenheit dieser Sitzung, die
+Geometriearbeit des Ports ueberhaupt zu beurteilen statt nur zu zaehlen.

@@ -90,7 +90,7 @@ AOB_VIEWER_OBJS := \
 
 .PHONY: all clean
 
-all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview
+all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview
 
 headhunter: $(SDK_OBJS) $(SRC_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -106,6 +106,9 @@ font_preview: tools/font_preview.o src/font2d.o sdk/impl/pvr_texture.o
 
 # Renders one .AOB through the GAME's loader and renderer (not aob_viewer's
 # independent pair), so it needs the same object set the game does.
+scene_preview: tools/scene_preview.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS))
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
 aob_preview: tools/aob_preview.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS))
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
@@ -131,8 +134,11 @@ tools/pvr_to_ppm.o: tools/pvr_to_ppm.c $(SDK_HEADERS)
 tools/font_preview.o: tools/font_preview.c $(SRC_HEADERS) $(SDK_HEADERS)
 	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
 
+tools/scene_preview.o: tools/scene_preview.c $(SRC_HEADERS) $(SDK_HEADERS)
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) -Isdk/include -Isrc -c -o $@ $<
+
 tools/aob_preview.o: tools/aob_preview.c $(SRC_HEADERS) $(SDK_HEADERS)
 	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
 
 clean:
-	rm -f headhunter aob_viewer pvr_to_ppm font_preview aob_preview $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS) tools/pvr_to_ppm.o tools/font_preview.o tools/aob_preview.o
+	rm -f headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS) tools/pvr_to_ppm.o tools/font_preview.o tools/aob_preview.o tools/scene_preview.o

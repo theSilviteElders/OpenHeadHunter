@@ -1708,6 +1708,41 @@ static void asb_traffic_selftest(void)
     fprintf(stderr, "[verkehr-test] aktive Fahrzeuge im FERNEN Trapez: "
                     "%d innen, %d aussen  (aussen muss 0 sein)\n",
             inside, outside);
+
+    /* "Im Trapez" ist nicht "auf dem Schirm". Ein Bildschirmfoto beantwortet
+     * das hier nicht -- dieses Level zeichnet aus dieser Kamera ueberhaupt
+     * keine Geometrie --, also wird stattdessen projiziert: Weltposition
+     * durch proj*view, dann der Frustumtest ueber die homogene Koordinate.
+     * Das ist genau die Frage, nur nachrechenbar statt ansehbar. */
+    float pj[16], vw[16];
+    if (camera_get_world_matrices(pj, vw)) {
+        int on = 0, off = 0;
+        for (int i = 0; i < traffic_count(); i++) {
+            float p[3];
+            if (!traffic_get(i, p, NULL, NULL)) continue;
+            /* GL-Konvention: spaltenweise, m(r,c) = m[c*4+r]. */
+            float e[4], c[4];
+            for (int r = 0; r < 4; r++)
+                e[r] = vw[0*4+r]*p[0] + vw[1*4+r]*p[1] + vw[2*4+r]*p[2] + vw[3*4+r];
+            for (int r = 0; r < 4; r++)
+                c[r] = pj[0*4+r]*e[0] + pj[1*4+r]*e[1] + pj[2*4+r]*e[2] + pj[3*4+r]*e[3];
+            if (c[3] <= 0.0f) {
+                off++;
+                fprintf(stderr, "[verkehr-test]   #%d HINTER der Kamera "
+                                "(w=%.1f)\n", i, c[3]);
+                continue;
+            }
+            float nx = c[0]/c[3], ny = c[1]/c[3], nz = c[2]/c[3];
+            int vis = (nx >= -1 && nx <= 1 && ny >= -1 && ny <= 1 &&
+                       nz >= -1 && nz <= 1);
+            if (vis) on++; else off++;
+            fprintf(stderr, "[verkehr-test]   #%d NDC (%.2f, %.2f, %.2f) "
+                            "Tiefe %.0f  %s\n",
+                    i, nx, ny, nz, e[2], vis ? "IM BILD" : "ausserhalb");
+        }
+        fprintf(stderr, "[verkehr-test] im Bild: %d von %d aktiven\n",
+                on, traffic_active_count());
+    }
 }
 
 static void asb_shadow_selftest(void)

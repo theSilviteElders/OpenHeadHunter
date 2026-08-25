@@ -46,6 +46,7 @@
 
 #define OBJTYPE_MAX      128      /* wie ASB_NAMED_RES_MAX */
 #define OBJTYPE_LOD_MAX    8
+#define OBJTYPE_CLIP_MAX  64
 
 /* Aus WELCHEM Indexraum der Schluessel stammt. Auf der DC gibt es nur einen
  * (`_DAT_8c24dab8`, gefuellt von FUN_8c0a1914); dieser Port fuehrt zwei --
@@ -69,6 +70,19 @@ typedef struct {
     float shadow_y;           /* fr6 -- die Hoehe aller vier Ecken         */
     int   shadow_tint;        /* fr7 als u16, DC-Feld +0x1a                */
     int   shadow_verts;       /* wie viele Vertices die Box gebildet haben */
+
+    /* API[82]: die Klammern, die das .AAD-Manifest dieses Typs nennt.
+     *
+     * `api_082` hat sie bisher geladen, geprueft und **sofort wieder
+     * freigegeben** -- mit der ausdruecklichen Begruendung "this port has
+     * nowhere to keep a per-object-type clip pool". Seit (326) gibt es den
+     * Ort: genau hier. Gespeichert werden Pfad und Name, nicht die geparsten
+     * Daten -- `obj_play_anim()` laedt selbst, und ein zweiter Satz Kurven je
+     * Typ waere Verschwendung. */
+    char  aad_dir[96];                 /* das Verzeichnis des Manifests   */
+    int   clip_count;
+    char  clip_name[OBJTYPE_CLIP_MAX][48];
+    char  clip_path[OBJTYPE_CLIP_MAX][160];  /* Archivpfad, "" = nicht da  */
 
     /* API[54] / API[55] */
     int   lod_slots;          /* wie viele Plaetze API[54] angelegt hat    */
@@ -96,6 +110,28 @@ const ObjTypeRecord *objtype_get(int type, int space);
 int  objtype_count(void);
 void objtype_reset_all(void);
 void objtype_dump(const char *why);
+
+/* API[82]: eine Klammer des Manifests ablegen. `path` ist der Archivpfad,
+ * NULL/"" wenn die Datei fehlt -- auch dann wird der Name behalten, damit
+ * eine Luecke sichtbar bleibt statt zu verschwinden. */
+int  objtype_add_clip(int type, int space, const char *dir,
+                      const char *name, const char *path);
+
+/* Den Archivpfad einer Klammer nach Namen; NULL wenn es sie nicht gibt.
+ * Ohne Namen (NULL) die erste, die wirklich eine Datei hat -- die
+ * Ruhehaltung ist in allen Manifesten die erste vorhandene. */
+const char *objtype_clip_path(int type, int space, const char *name);
+
+/* Wie oben, aber bevorzugt eine Klammer, die im SELBEN Verzeichnis liegt wie
+ * `model_path`.
+ *
+ * Noetig, weil `preload_object_clip()` per Endungsvergleich sucht: ein
+ * Manifest, dessen Verzeichnisangabe leer ist, laesst `"Stand.aoa"` auf
+ * `OBJECT\JACK\STAND.AOA` passen. Gemessen -- ein Gegner bekam Jacks
+ * Ruhehaltung (todo.md (336)). Der Verzeichnisvergleich entscheidet das,
+ * ohne den Sucher selbst anzufassen, den auch andere benutzen. */
+const char *objtype_clip_path_near(int type, int space, const char *name,
+                                   const char *model_path);
 
 /* Haengt den Zeichenhaken ein. Mehrfachaufruf ist harmlos.
  *

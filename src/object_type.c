@@ -95,6 +95,80 @@ int objtype_set_ground_shadow(int type, int space,
     return 1;
 }
 
+int objtype_add_clip(int type, int space, const char *dir,
+                     const char *name, const char *path)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t || !name || !name[0]) return 0;
+    t->used = 1;
+    if (space) t->space = space;
+    if (dir && dir[0] && !t->aad_dir[0])
+        snprintf(t->aad_dir, sizeof(t->aad_dir), "%s", dir);
+    if (t->clip_count >= OBJTYPE_CLIP_MAX) return 0;
+    int i = t->clip_count++;
+    snprintf(t->clip_name[i], sizeof(t->clip_name[0]), "%s", name);
+    snprintf(t->clip_path[i], sizeof(t->clip_path[0]), "%s", path ? path : "");
+    return 1;
+}
+
+const char *objtype_clip_path(int type, int space, const char *name)
+{
+    const ObjTypeRecord *t = objtype_get(type, space);
+    if (!t) return NULL;
+    for (int i = 0; i < t->clip_count; i++) {
+        if (!t->clip_path[i][0]) continue;
+        if (!name) return t->clip_path[i];
+        if (strcasecmp(t->clip_name[i], name) == 0) return t->clip_path[i];
+    }
+    return NULL;
+}
+
+/* Der LETZTE Verzeichnisname eines Archivpfads, z.B. "ENEMIES" aus
+ * `HEADHUNTER\\OBJECT\\ENEMIES\\NORMAL_STAND.AOA`.
+ *
+ * Absichtlich nur der letzte Bestandteil und nicht der ganze Praefix: die
+ * Modellpfade kommen aus der Namensregistrierung als
+ * `OBJECT\\Enemies\\BaldBiker.AOB`, die Klammerpfade aus dem Archiv als
+ * `HEADHUNTER\\OBJECT\\ENEMIES\\...`. Ein Praefixvergleich scheitert daran
+ * -- gemessen: er fand gar nichts mehr. */
+static void path_leaf_dir(const char *p, char *out, size_t n)
+{
+    out[0] = 0;
+    if (!p) return;
+    const char *slash = strrchr(p, '\\');
+    if (!slash || slash == p) return;
+    const char *prev = slash - 1;
+    while (prev > p && *prev != '\\') prev--;
+    if (*prev == '\\') prev++;
+    size_t len = (size_t)(slash - prev);
+    if (len >= n) len = n - 1;
+    memcpy(out, prev, len);
+    out[len] = 0;
+}
+
+const char *objtype_clip_path_near(int type, int space, const char *name,
+                                   const char *model_path)
+{
+    const ObjTypeRecord *t = objtype_get(type, space);
+    if (!t) return NULL;
+    char want[96], have[96];
+    path_leaf_dir(model_path, want, sizeof(want));
+
+    if (want[0]) {
+        for (int i = 0; i < t->clip_count; i++) {
+            if (!t->clip_path[i][0]) continue;
+            if (name && strcasecmp(t->clip_name[i], name) != 0) continue;
+            path_leaf_dir(t->clip_path[i], have, sizeof(have));
+            if (have[0] && strcasecmp(have, want) == 0)
+                return t->clip_path[i];
+        }
+    }
+    /* Kein Treffer im eigenen Verzeichnis: lieber nichts als etwas Fremdes,
+     * wenn ein Modellpfad vorlag. Ohne Modellpfad die alte Regel. */
+    if (want[0]) return NULL;
+    return objtype_clip_path(type, space, name);
+}
+
 const ObjTypeRecord *objtype_get(int type, int space)
 {
     const ObjTypeRecord *t = slot(type);
@@ -126,6 +200,14 @@ void objtype_dump(const char *why)
                     (double)(t->shadow_max[0] - t->shadow_min[0]),
                     (double)(t->shadow_max[1] - t->shadow_min[1]),
                     (double)t->shadow_y, t->shadow_tint, t->shadow_verts);
+        if (t->clip_count) {
+            int have = 0;
+            for (int k = 0; k < t->clip_count; k++) if (t->clip_path[k][0]) have++;
+            fprintf(stderr, "[objtype]   [%d] %d Klammern aus '%s', davon %d "
+                            "vorhanden (erste: '%s')\n", i, t->clip_count,
+                    t->aad_dir, have,
+                    objtype_clip_path(i, t->space, NULL) ? "ok" : "-");
+        }
         for (int k = 0; k < t->lod_count; k++)
             fprintf(stderr, "[objtype]   [%d] LOD %d '%s' ab %g\n", i, k,
                     t->lod_name[k], (double)t->lod_threshold[k]);

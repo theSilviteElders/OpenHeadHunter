@@ -28779,3 +28779,62 @@ hat die Animation. Das Fehlende auf der Skriptseite ist genau ein Schritt -- die
 
 54 geladene Klammern je Gegnertyp, und niemand spielt sie ab. Das ist der naechste
 Schritt, sobald geklaert ist, welcher Spawner bleibt.
+
+## (336) Die Gegner stehen nicht mehr in Bindepose — und ein Auflöser gab Jacks Haltung heraus
+
+`api_082` hat die `.AAD`-Klammern eines Objekttyps geladen, geprueft und **sofort
+wieder freigegeben**, mit der ausdruecklichen Begruendung "this port has nowhere to
+keep a per-object-type clip pool". Seit (326) gibt es diesen Ort: `object_type.c`.
+Beides verbunden.
+
+* `ObjTypeRecord` traegt jetzt bis zu 64 Klammern je Typ -- Name und **Archivpfad**,
+  nicht die geparsten Kurven; `obj_play_anim()` laedt selbst.
+* Ein Name **ohne** Datei wird trotzdem abgelegt, damit eine Luecke im Manifest
+  sichtbar bleibt statt zu verschwinden.
+* `api_173` setzt beim Spawn die Ruhehaltung. Die DC waehlt die Klammer ueber
+  `aiobj+0x11c`; dieser Port hat den Zustandsautomaten nicht, also nimmt er die erste
+  vorhandene -- in allen Manifesten ist das die Ruhehaltung.
+
+**Und dann gab der Auflöser Jacks Haltung heraus.** Erster Lauf:
+
+    Gegner 0: 'HEADHUNTER\OBJECT\ENEMIES\NORMAL_STAND.AOA'
+    Gegner 1: 'HEADHUNTER\OBJECT\JACK\STAND.AOA'          <- falsch
+    Gegner 2: 'HEADHUNTER\OBJECT\ENEMIES\FAT_STAND.AOA'
+
+`preload_object_clip()` sucht per **Endungsvergleich**: es baut `"<dir><name>.aoa"`
+und nimmt den ersten Archivpfad, der darauf endet. Ist die Verzeichnisangabe des
+Manifests leer, passt `"Stand.aoa"` eben auch auf `OBJECT\JACK\STAND.AOA`. Der Fehler
+sass immer schon dort; sichtbar wurde er erst, als das Ergebnis **behalten** statt
+weggeworfen wurde -- dasselbe Muster wie bei der Lichtbindung in (322) und beim
+Schatten in (329).
+
+Behoben ohne den Sucher anzufassen (andere benutzen ihn): die Klammerwahl vergleicht
+jetzt das **letzte Verzeichnis** des Klammerpfads mit dem des Modells. Findet sie dort
+nichts, gibt sie **nichts** zurueck -- lieber Bindepose als eine fremde Haltung.
+
+Der erste Versuch verglich den ganzen Praefix und fand daraufhin **gar nichts**: die
+Modellpfade kommen aus der Namensregistrierung als `OBJECT\Enemies\BaldBiker.AOB`, die
+Klammerpfade aus dem Archiv als `HEADHUNTER\OBJECT\ENEMIES\...`. Nur der letzte
+Bestandteil ist vergleichbar. Auch das hat erst die Messung gezeigt -- ein
+Verzeichnisvergleich, der immer scheitert, sieht von aussen aus wie "es gibt keine
+Klammer".
+
+**Danach, gemessen:**
+
+    Gegner 0: ...\ENEMIES\NORMAL_STAND.AOA
+    Gegner 2: ...\ENEMIES\FAT_STAND.AOA
+    Gegner 3: ...\ENEMIES\NORMAL_STAND.AOA      (6 von 9 bekommen eine)
+
+Kein Pfad ausserhalb von `ENEMIES\` mehr. Die drei ohne Klammer sind Typen, deren
+Manifest keine im eigenen Verzeichnis nennt; sie bleiben in Bindepose, und das ist die
+richtige Antwort.
+
+### Der Schalter zur offenen Spawner-Frage
+
+(335) hat gemeldet, dass `game_main.c`s aelterer Platzhalter und dieser Weg beide
+Gegner erzeugen. Die Entscheidung, welcher bleibt, gehoert dem Autor von
+`game_main.c` -- bis dahin schaltet **`HH_ASB_ENEMIES=0`** diesen Weg in einem Schritt
+ab, ohne dass jemand eine Datei anfassen muss. Kontrollarm:
+
+    HH_ASB_ENEMIES=0 -> 0 Zeilen (kein Objekt, keine Klammer)
+    Standard         -> 12 Zeilen

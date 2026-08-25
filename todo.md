@@ -29835,3 +29835,100 @@ bereit. Balken unveraendert bei 42,8 %.
   und was die vier gepaarten Schlussaufrufe setzen (todo (347)).
 - Die 29 Kopfbytes eines `ROAS`-Satzes sind zu vier Fuenfteln benannt (todo (345));
   `#4` ist ueberall 50 und damit nicht weiter aufloesbar.
+
+---
+
+(350) 2026-08-25 -- **Der Schleifenrumpf der Nah-Haelfte: drei Bits, drei Setzstellen, und
+warum der Nachsetzer zweimal gerufen wird.**
+
+`0x8c039edc..0x8c03a0f4`, 270 Befehle. Klein genug zum Lesen statt zum Profilieren --
+aber das Profil hat trotzdem zuerst die Richtung gegeben.
+
+## Das Profil
+
+    67 fmov   46 mov   38 mov.w   17 mov.l   12 fsub   11 add
+     8 fmul    6 bra    4 mova     4 fmac     4 fcmp/gt
+
+Vier `fcmp/gt` -- eine Vergleichsstelle je Schleifendurchgang. Und die entscheidende
+Gestalt im Rumpf:
+
+    fmul fr3,fr2
+    fmul fr3,fr1
+    fsub fr1,fr2        <- 2D-Kreuzprodukt
+    ...
+    fcmp/gt fr3,fr2     <- Vorzeichentest
+    bf ...
+
+Zweimal hintereinander, mit vertauschter Operandenfolge beim zweiten `fcmp/gt` (also
+umgekehrter Vergleich). Davor 12 `fsub` ueber Stapelplaetze in Paaren (68/124, 76/116,
+92/124, 100/116, 80/124) -- Differenzen zwischen zwei Punktmengen, also Kantenvektoren
+und Punkt-minus-Ecke.
+
+`project_polygon_containment_test` warnt ausdruecklich davor, hier ein Kreuzprodukt zu
+sehen, wo keins ist. Der Unterschied zu jenem Fall: dort war ein `fmul` konstant 0, hier
+stehen zwei echte `fmul` mit einem `fsub` dazwischen. Die Warnung ist geprueft, nicht
+uebergangen.
+
+## Drei Bits, drei Setzstellen
+
+    0x8c03a048:   or #4,r0     -> Bit 2
+    0x8c03a0b0:   or #2,r0     -> Bit 1
+    0x8c03a0c0:   or #1,r0     -> Bit 0
+
+Genau die drei, die nach der Schleife abgefragt werden (`tst #1`/`#2`/`#4` aus (349)).
+Keine vierte. Alle drei schreiben in dieselbe Stapelstelle `r15+0xa4`.
+
+## Warum zweimal nachgesetzt wird
+
+Die beiden `bsr FUN_8c0394a6` laden **identische** Register:
+
+    Aufruf 1 (0x8c03a134):  r5 = *(r15+0xb8);  r4 = *(r15+0xbc)
+    Aufruf 2 (0x8c03a15c):  r5 = *(r15+0xb8);  r4 = *(r15+0xbc)
+
+Sie unterscheiden sich ausschliesslich in dem, was unmittelbar davor geschieht:
+
+    Aufruf 1:  r2 = r15 + 0x8c;  sub #12,r15;  r1 = r15;  jsr FUN_8c123e20
+    Aufruf 2:  r2 = r15 + 0x80;  sub #12,r15;  r1 = r15;  jsr FUN_8c123e20
+
+Also: **zwoelf Byte werden auf den Stapel gelegt, aus zwei verschiedenen Quellen.** Zwoelf
+Byte sind drei Floats, ein Punkt. Der Nachsetzer bekommt seinen Ort damit als
+STAPELargument, und Bit 1 und Bit 2 waehlen, welcher der beiden Punkte es ist.
+
+Das erklaert nachtraeglich die Selbstablehnung des Werkzeugs aus (349):
+`--signature 0x8c0394a6` meldete `stack@32,48,88,92,116,120` und dazu
+"der Rahmen wandert". Er wandert wirklich -- jeder Aufruf schiebt `r15` vor dem Aufruf um
+12 Byte weiter und danach wieder zurueck (`add #12,r15`). Das Werkzeug hat nicht versagt,
+es hat die Lage richtig beschrieben.
+
+> **Merksatz: eine Werkzeugwarnung ist manchmal selbst der Befund.** "Der Rahmen wandert"
+> war keine Fehlermeldung ueber das Werkzeug, sondern eine Aussage ueber die Funktion.
+
+## Stand des Verkehrssystems
+
+    FUN_8c04d830 -> if (DAT_8c14adc0, ROM-Vorgabe 1)  FUN_8c03ae0a
+      ├ FUN_8c039d90   NAH  (radius*100), 4 Ecken, kameratransformiert
+      │    Schleife x4: Differenzen, 2 Kreuzprodukte, 2 Vorzeichentests -> Maske
+      │    Bit 0 -> nichts tun
+      │    Bit 1 -> FUN_8c0394a6 mit Punkt aus r15+0x8c
+      │    Bit 2 -> FUN_8c0394a6 mit Punkt aus r15+0x80
+      └ FUN_8c039008   FERN (radius*200), 4 Ecken, kameratransformiert
+           je Fahrzeug: Vorzeichentest -> Aktiv-Flagge loeschen, auf die Freiliste
+
+Damit ist der Ring von der Bildschleife bis zur Freiliste durchgaengig belegt.
+
+## Weiter NICHT belegt
+
+- Welche geometrische Bedingung welches Bit setzt. Die Zuordnung Kante->Bit ist
+  ungelesen; "welche Kante liegt frei" bleibt Lesart.
+- Woher die beiden Punkte bei `r15+0x8c` und `r15+0x80` stammen.
+- Der Rumpf von `FUN_8c0394a6` selbst (todo (347)).
+
+## Nichts umgesetzt
+
+Dieselbe Begruendung wie in (349): ohne die Bit-Bedingung muesste ein Nachsetzer im Port
+sie erfinden. Balken unveraendert bei 42,8 %.
+
+Naechster Schritt: die Herkunft der beiden Punkte `r15+0x8c` und `r15+0x80`. Das sind
+zwei Stapelstellen in derselben Funktion, ihre Schreiber stehen also im selben Rumpf --
+eine abgeschlossene, kleine Frage, im Gegensatz zu den 884 Zeilen von `FUN_8c0394a6`.
+Und sie beantwortet, WOHIN nachgesetzt wird, was die Bit-Zuordnung dann fast erzwingt.

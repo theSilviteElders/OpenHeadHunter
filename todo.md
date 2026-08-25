@@ -28675,3 +28675,52 @@ Codeprüfung findet Adressen, die zufaellig wie Befehle aussehen.
 
 Offen bleibt weiterhin, wer die Verhaltensklasse ins KI-Objekt schreibt -- aber die
 Frage ist jetzt richtig gestellt.
+
+## (334) Wer die Verhaltensklasse setzt: `FUN_8c0fab50`, der Konstruktor des KI-Objekts
+
+(333) liess offen, wer `kiobj+0x28` beschreibt. Gefunden -- und die Kette ist damit
+lueckenlos von der Skriptzeile bis zum Bildruecklauf.
+
+    void *FUN_8c0fab50(obj, klasse)
+    {
+        aiobj = FUN_8c09bfa0(pool 0x8c24a50c, 0x344);   /* 836 Byte */
+        aiobj[0x28] = klasse;                            /* 0x8c0fab70 */
+        aiobj[0x20] = 1;
+        FUN_8c09aeb2(obj + 8, aiobj + 0x34);             /* Position aus der Matrix */
+        ...
+    }
+
+**Zwei unabhaengige Bestaetigungen in denselben drei Zeilen:**
+
+* `0x344` = **836 Byte** -- genau die Groesse, die dieses Projekt fuer das KI-Objekt
+  schon notiert hatte, aus einer ganz anderen Untersuchung. Zwei Wege, dieselbe Zahl.
+* Der Spawner ruft `FUN_8c0fab50(obj, N)` in **je einem Zweig pro Klasse** mit
+  N = 0, 1, 2, 3, 4, ... -- und der Bildverteiler bei `0x8c0fb7bc` schaltet genau auf
+  dieses Feld. Setzer und Leser passen zusammen, ohne dass einer aus dem anderen
+  abgeleitet waere.
+
+**Die vollstaendige Kette:**
+
+    API[173](..., klasse)
+      -> FUN_8c0240c4                 poppt neun Werte
+      -> FUN_8c0571f4                 verzweigt nach Klasse
+         -> FUN_8c0fab50(obj, N)      836 Byte, aiobj[0x28] = N
+         -> gegner[0x20] = aiobj
+         -> <klasse>_init1/init2      Waffen, Klanggeber, aiobj[0x24] = Tabellenindex
+      ... pro Bild ...
+      -> FUN_8c0fb6f0(aiobj)          Tor auf obj[0x1e5]/[0x1e2]
+         -> switch (aiobj[0x28])      0/1/2/5 -> die Klassenfunktion
+
+**Was die drei Fehlschlaege davor gekostet haben** -- und warum sie vermeidbar waren:
+zwei Opcode-Scans auf `mov.l Rm,@(0x28,Rn)` liefen ins Leere, weil sie (a) die falsche
+Struktur absuchten und (b) Literalpool-Bytes als Befehle lasen. Der dekompilierte
+Export unterscheidet Code von Daten und haette beide Fragen sofort beantwortet:
+`grep '+ 0x28)' FUN_8c0571f4.c` und `grep 'FUN_8c0fab50' FUN_8c0571f4.c`.
+
+> **Merksatz: fuer "wer schreibt Feld X" zuerst den dekompilierten Export durchsuchen,
+> nicht das ROM nach Opcodes.** Ein roher Opcode-Scan kann Daten nicht von Code
+> unterscheiden und liefert Geistertreffer, die sich sogar regelmaessig verteilen --
+> hier sechs Stueck in sechs Klassenmodulen, alle falsch.
+
+Damit ist der Gegner-Bildlauf von aussen vollstaendig kartiert. Der naechste Schritt
+ist der erste, der im Port etwas aendern kann: `aiobj+0x114`, die Animationsklammer.

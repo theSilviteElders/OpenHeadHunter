@@ -30140,3 +30140,90 @@ zweidimensional. Balken unveraendert bei 42,8 %.
 
 Naechster Schritt: der Vorspann `0x8c039d90..0x8c039e34`. Rund 80 Befehle, und danach ist
 der Nachsetzer baubar statt nur beschreibbar.
+
+---
+
+(353) 2026-08-25 -- **Das Nah-Gebiet ist ein TRAPEZ, kein Rechteck. Vorspann gelesen,
+umgesetzt, und der eine Fehler darin wurde nicht von der Messung gefunden.**
+
+## Der Vorspann, `0x8c039d90..0x8c039e34`
+
+Mit `r2 = 0x8c2070c4` (also R = `API[103]`s radius * 100) und der Konstanten bei
+`0x8c039e18`, byteweise gelesen: **4.0**. Die vier Ecken liegen bei `r15+0x00`, `0x0c`,
+`0x18`, `0x24` -- 12 Byte auseinander, drei Floats je Ecke:
+
+    r15+0x00 = R        r15+0x04 = 0 (fldi0)   r15+0x08 = R
+    r15+0x0c = -R       r15+0x10 = 0           r15+0x14 = R
+    r15+0x18 = -R/4     r15+0x1c = 0           r15+0x20 = -R/4
+    r15+0x24 =  R/4     r15+0x28 = 0           r15+0x2c = -R/4
+
+Also im Kameraraum:
+
+    Ecke 0 = ( R,    0,  R    )
+    Ecke 1 = (-R,    0,  R    )
+    Ecke 2 = (-R/4,  0, -R/4  )
+    Ecke 3 = ( R/4,  0, -R/4  )
+
+**Kein Rechteck, sondern ein Trapez** -- Breite 2R am fernen Rand, R/2 am nahen. Ein
+Sichtkegel-Fussabdruck. Die Fern-Haelfte `FUN_8c039008` baut dasselbe aus `0x8c2070c8`
+(= 2R) und benutzt an ihrer eigenen Adresse `0x8c039088` **dieselbe Konstante 4.0**.
+
+Mit radius=150 heisst das: 15000 Einheiten voraus bei 30000 Breite, 3750 zurueck bei 7500
+Breite -- und die Fern-Fassung doppelt so gross.
+
+## Umgesetzt
+
+`traffic_build_near_quad()` baut das Trapez und rechnet es ueber die Umkehrung der
+Sichtmatrix nach Weltkoordinaten; `traffic_border_crossings()` schneidet jede
+Strassenpolylinie gegen die vier Kanten, mit `(i+1)&3` wie im ROM.
+
+## Der Test prueft sich selbst
+
+Der Schnittpunkt wird aus der **Strasse** gerechnet (`A + t*(B-A)`). Dass er auf der
+**Viereckskante** liegt, ist eine davon unabhaengige Aussage -- also die Pruefung:
+
+    Strassenschnitte am Trapezrand: 6
+      Schnitt 0 (-15745, -14, -522)   Abstand zur Kante 0.000
+      Schnitt 1 ( -9844, -13, -2125)  Abstand zur Kante 0.000
+      ...
+    groesster Kantenabstand ueber 6 Schnitte: 0.0010
+
+Bei Weltkoordinaten in Tausendern ist 0.001 Rundungsrauschen. Und die Y-Werte der
+Schnitte (-13 bis -14) sind die echte Fahrbahnhoehe aus `g_roas`, nicht die des Trapezes
+(-1540 bzw. +2243) -- die Punkte liegen also wirklich auf den Strassen.
+
+## Der Fehler, und warum die Messung ihn NICHT gefunden hat
+
+Erste Fassung nahm **+z** als Blickrichtung. Damit lag das Trapez hinter der Kamera.
+
+Der Kontrollarm `HH_TRAFFIC_FWD` lieferte: +z -> 4 Schnitte, -z -> 6 Schnitte. **Beide
+Arme bestanden die Kantenpruefung mit 0.001**, denn die Schnittrechnung stimmt egal, wo
+das Trapez liegt. Vier gegen sechs entscheidet nichts -- das ist genau der Fall, vor dem
+`project_cani_camera_implemented` warnt ("eine Zahl fuer zwei Hypothesen entscheidet
+nichts").
+
+Gefunden hat es erst das Nachlesen der Konvention: `mat4_look_at` in `sh4math.c` setzt
+`m[2] = -f[0]`, `m[6] = -f[1]`, `m[10] = -f[2]`. Zeile 2 der Rotation ist minus die
+Blickrichtung, ein Punkt vor der Kamera landet also bei **negativem z**. Vorgabe
+umgestellt, `HH_TRAFFIC_FWD=+1` dreht zurueck.
+
+> **Merksatz: ein Selbsttest prueft, was er prueft -- und die Kantenpruefung prueft die
+> Schnittrechnung, nicht die Lage des Vierecks.** Beide Arme bestanden sie, weil beide
+> richtig rechneten. Fuer die Lage brauchte es eine Quelle, keine Zahl.
+
+## Ausdruecklich offen
+
+Welches Vorzeichen die **DC**-Kameramatrix bei `+0x10` benutzt, ist damit nicht
+beantwortet. Hier gilt die Konvention dieses Ports, weil hier dessen Matrix benutzt wird;
+das ist im Code so beschriftet.
+
+## Stand
+
+Der Ring ist vollstaendig gelesen und seine Geometrie im Port nachgebaut und geprueft.
+Was noch fehlt, ist die **Verdrahtung**: `traffic_border_crossings()` liefert die Punkte,
+aber `traffic_add()` setzt weiterhin auf einen zufaelligen Polylinienpunkt statt auf einen
+Schnittpunkt, und es gibt keine Freiliste. Balken unveraendert bei 42,8 %.
+
+Naechster Schritt: genau diese Verdrahtung -- Freiliste, Nachsetzen am Schnittpunkt,
+Abwurf am doppelten Trapez. Alle drei Teile sind gelesen und je einzeln gemessen; es
+bleibt Zusammenbau, kein Raten.

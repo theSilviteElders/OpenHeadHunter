@@ -11,6 +11,7 @@
 #include "object.h"
 #include "object_type.h"
 #include "ahf_manager.h"
+#include "camera.h"
 
 /* Der DC-Satz ist 0x128 Byte breit und liegt in einem Feld, dessen Groesse
  * `API[103]`s Anzahl bestimmt. Der Korpus fordert hoechstens 10; 32 laesst
@@ -166,6 +167,110 @@ int traffic_nearest_road(const float pos[3], int *out_road, int *out_point,
     if (out_point) *out_point = best_point;
     if (out_t)     *out_t     = best_t;
     return 1;
+}
+
+/* ---------------------------------------------------------------------
+ * Das NAH-Viereck und die Schnittpunkte -- siehe traffic.h
+ * --------------------------------------------------------------------- */
+
+int traffic_build_near_quad(float out[4][3])
+{
+    float proj[16], view[16];
+    if (!camera_get_world_matrices(proj, view)) return 0;
+    if (s_radius <= 0.0f) return 0;
+
+    /* `camera_get_world_matrices` liefert die Sichtmatrix (Welt -> Kamera)
+     * spaltenweise wie GL: Element (Zeile r, Spalte c) = view[c*4+r].
+     * Gebraucht wird die Umkehrung. Mit R = obere 3x3 und t = view[12..14]
+     * gilt p_kamera = R*p_welt + t, also p_welt = R^T * (p_kamera - t).
+     * (R^T * v)[r] = view[r*4+0]*v0 + view[r*4+1]*v1 + view[r*4+2]*v2. */
+    /* Vorwaerts ist **-z**, und das ist fuer diesen Port belegt, nicht
+     * angenommen: `mat4_look_at` (sh4math.c) setzt `m[2] = -f[0]`,
+     * `m[6] = -f[1]`, `m[10] = -f[2]` -- Zeile 2 der Rotation ist minus die
+     * Blickrichtung, ein Punkt vor der Kamera landet also bei negativem z.
+     * Die erste Fassung hier nahm +z und legte das Trapez damit HINTER die
+     * Kamera. Aufgefallen ist es nicht an der Schnittzahl (beide Vorzeichen
+     * liefern gueltige Schnitte, 4 gegen 6 -- eine Zahl, die nichts
+     * entscheidet), sondern erst am Nachlesen der Matrixkonvention.
+     *
+     * Welches Vorzeichen die DC-Kameramatrix bei `+0x10` benutzt, ist damit
+     * NICHT beantwortet -- das ist eine eigene, ungelesene Frage. Hier gilt
+     * die Konvention dieses Ports, weil hier dessen Matrix benutzt wird.
+     * `HH_TRAFFIC_FWD=+1` dreht es zurueck. */
+    float fwd = -1.0f;
+    {
+        const char *e = getenv("HH_TRAFFIC_FWD");
+        if (e && e[0] == '+') fwd = 1.0f;
+    }
+
+    const float R = s_radius;
+    const float q = R / 4.0f;          /* die Konstante 4.0 bei 0x8c039e18 */
+    const float cam_space[4][3] = {
+        {  R, 0.0f,  R * fwd },
+        { -R, 0.0f,  R * fwd },
+        { -q, 0.0f, -q * fwd },
+        {  q, 0.0f, -q * fwd },
+    };
+
+    for (int i = 0; i < 4; i++) {
+        float v[3] = { cam_space[i][0] - view[12],
+                       cam_space[i][1] - view[13],
+                       cam_space[i][2] - view[14] };
+        for (int r = 0; r < 3; r++)
+            out[i][r] = view[r * 4 + 0] * v[0]
+                      + view[r * 4 + 1] * v[1]
+                      + view[r * 4 + 2] * v[2];
+    }
+    return 1;
+}
+
+/* Vorzeichen des 2D-Kreuzprodukts (Q-P) x (X-P) -- die Gestalt aus dem
+ * Schleifenrumpf (todo (350)): zwei fmul und ein fsub, dann ein fcmp. */
+static float cross2(const float P[3], const float Q[3], const float X[3])
+{
+    return (Q[0] - P[0]) * (X[2] - P[2]) - (Q[2] - P[2]) * (X[0] - P[0]);
+}
+
+int traffic_border_crossings(const float quad[4][3], float out[][3], int max)
+{
+    int found = 0;
+    for (int r = 0; r < g_roas.node_count; r++) {
+        if (!road_usable(r)) continue;
+        const RoasNode *n = &g_roas.nodes[r];
+        for (int k = 0; k + 1 < n->point_count; k++) {
+            float A[3], B[3];
+            road_point(r, k,     A);
+            road_point(r, k + 1, B);
+
+            for (int i = 0; i < 4; i++) {
+                const float *P = quad[i];
+                const float *Q = quad[(i + 1) & 3];   /* (i+1)&3, wie im ROM */
+
+                /* Kreuzen sich die Strecken? Beide Paare muessen die
+                 * jeweils andere Strecke trennen. */
+                float d1 = cross2(P, Q, A), d2 = cross2(P, Q, B);
+                float d3 = cross2(A, B, P), d4 = cross2(A, B, Q);
+                if (!((d1 > 0.0f) != (d2 > 0.0f) && (d3 > 0.0f) != (d4 > 0.0f)))
+                    continue;
+
+                float den = (B[0] - A[0]) * (Q[2] - P[2])
+                          - (B[2] - A[2]) * (Q[0] - P[0]);
+                if (den > -1e-6f && den < 1e-6f) continue;
+                float t = ((P[0] - A[0]) * (Q[2] - P[2])
+                         - (P[2] - A[2]) * (Q[0] - P[0])) / den;
+
+                if (found < max) {
+                    /* basis + t * richtung, nur XZ -- y kommt aus der
+                     * Strasse, weil dieser Port keine Bodenabfrage hat. */
+                    out[found][0] = A[0] + (B[0] - A[0]) * t;
+                    out[found][1] = A[1] + (B[1] - A[1]) * t;
+                    out[found][2] = A[2] + (B[2] - A[2]) * t;
+                }
+                found++;
+            }
+        }
+    }
+    return found;
 }
 
 int traffic_road_header_u16(int road, int which)

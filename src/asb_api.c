@@ -5093,8 +5093,29 @@ static void api_106(asb_script_t *s)   /* [106] FUN_8c0231a0  set_traffic_type_w
      *    but nothing in the code justifies that shift, so these are
      *    probably an adjacent 16-entry array rather than fields of this
      *    0x34 record. Do not treat them as per-slot dimensions. */
-    asb_pop_float(s);
-    asb_pop_int(s); asb_pop_int(s);
+    /* 2026-08-25: UMGESETZT. Der Wrapper FUN_8c0231a0 poppt (float, int, int)
+     * und ruft FUN_8c03a28a(r4=letzter, r5=mittlerer, fr4=float) -- der
+     * ZULETZT gepoppte, also der zuerst geschobene, ist der Fahrzeugplatz.
+     * Der Korpus bestaetigt es im Klartext:
+     *     PUSH_INT 8 ; PUSH_INT 1 ; PUSH_FLT 0.1 ; CALL_API 106
+     * Platz 8 ist Bigfoot (todo.md (21)), und 0.1 als Gewicht passt: der
+     * Monstertruck soll selten kommen. Der mittlere Wert ist an allen
+     * Stellen 1 und bleibt ungedeutet.
+     *
+     * Das Feld `weight` existierte schon im Datensatz und war nur nie
+     * beschrieben. Verbraucht wird es noch nicht -- API[103], der
+     * Verkehrsspawner, ist nicht umgesetzt (siehe todo.md (341)). */
+    float weight = asb_pop_float(s);
+    int   mid    = asb_pop_int(s);
+    int   slot   = asb_pop_int(s);
+    (void)mid;
+    if (slot >= 0 && slot < ASB_VEHICLE_SLOTS) {
+        g_vehicle_types[slot].weight = weight;
+        if (g_vehicle_types[slot].registered)
+            fprintf(stderr, "[asb] vehicle[%d] '%s%s' Gewicht %g\n", slot,
+                    g_vehicle_types[slot].dir, g_vehicle_types[slot].name,
+                    (double)weight);
+    }
 }
 
 static void api_107(asb_script_t *s)   /* [107] FUN_8c0231e0  bind_named_light_to_whole_crowd -- was mislabeled "set_crowd_path" */

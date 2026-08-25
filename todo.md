@@ -29021,3 +29021,54 @@ Schattenzeichner, Koerpertyp, Klammerzuordnung". Nach diesem Befund sind es nur 
 Der Port behaelt die Zahl als blosses Ablagefach; gesucht wird ueber
 `objtype_find_clip()`. Unveraendert gemessen: **9 von 9** Gegnern bekommen ihre
 Ruhehaltung.
+
+## (341) Schatten gibt es nur fuer Verkehrsfahrzeuge — die Kette dahin, gemessen
+
+Der geplante Schritt war, `agd_loader.c`s Spawner ihren Griff ins `type_handle` der
+erzeugten Objekte schreiben zu lassen, damit der Schattenzeichner aus (329) Instanzen
+findet. Vorher gemessen, welche Typen ueberhaupt einen Schatten bekommen -- und die
+Antwort macht den Schritt hinfaellig:
+
+    API[152]-Aufrufstellen (cd1): 120
+       120  Typ kommt aus API[105]
+
+**Alle 120**, ohne eine einzige Ausnahme. `API[105]` ist der Fahrzeugtypgriff. Der
+Bodenschatten ist also **ausschliesslich** eine Sache des Verkehrs -- keine Tuer, keine
+Kiste, kein DYNO-Prop bekommt einen. `agd_loader.c` zu verdrahten haette dem
+Schattenzeichner kein einziges Viereck verschafft.
+
+**Die echte Kette zu sichtbaren Schatten:**
+
+    API[98]..[102]  Fussgaenger-/Verkehrspfade   -- im Port alle "tentative", speichern nichts
+    API[103]        der Spawner                  -- nicht umgesetzt
+      -> Fahrzeugobjekte mit type_space = VEHICLE
+      -> der Zeichner aus (329) findet Instanzen
+
+Zwei unimplementierte Subsysteme tief. Das ist kein naechster Schritt, sondern ein
+eigenes Vorhaben -- und es hier aufzuschreiben ist mehr wert, als es anzufangen.
+
+### Der eine Teil, der jetzt schon belegbar war: `API[106]`
+
+`FUN_8c0231a0` poppt (float, int, int) und ruft `FUN_8c03a28a(r4=letzter, r5=mittlerer,
+fr4=float)` -- der **zuletzt** gepoppte, also der zuerst geschobene, ist der
+Fahrzeugplatz. Der Korpus zeigt es im Klartext:
+
+    PUSH_INT 8 ; PUSH_INT 1 ; PUSH_FLT 0.1 ; CALL_API 106
+
+Umgesetzt, und das Ergebnis ist in sich stimmig:
+
+    vehicle[8]  'Cars\Bigfoot'      Gewicht 0.1
+    vehicle[9]  'Cars\DodgePickup'  Gewicht 1
+    vehicle[1]  'Cars\DodgeVan'     Gewicht 1
+    vehicle[6]  'Cars\Cadillac'     Gewicht 1
+    ... alle uebrigen 1
+
+**Nur der Monstertruck bekommt 0.1** -- er soll selten kommen. Und die Platznummern
+decken sich mit der Fahrzeugtabelle aus (21), die aus einer ganz anderen Untersuchung
+stammt: 8 = Bigfoot, 9 = DodgePickup, 1 = DodgeVan. Zwei Wege, dieselbe Zuordnung.
+
+Das Feld `weight` gab es im Datensatz schon; es war nur nie beschrieben. Verbraucht
+wird es erst, wenn `API[103]` da ist. Der mittlere Wert ist an allen Stellen 1 und
+bleibt ungedeutet -- er wird gepoppt und benannt, nicht geraten.
+
+Balken 3: 42,0% -> 42,2% (261/619).

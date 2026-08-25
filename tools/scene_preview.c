@@ -1,0 +1,249 @@
+/* scene_preview -- eine ganze LEVELSZENE durch den Spielrenderer zeigen,
+ * mit frei setzbarer Kamera.
+ *
+ * Das Gegenstueck zu `aob_preview`, das dasselbe fuer ein einzelnes Modell
+ * tut. Der Anlass steht in todo.md (344)-(358): fuenf Eintraege lang liessen
+ * sich Bildschirmfotos der Levelszene nicht deuten, weil die Verfolgerkamera
+ * des Spiels in der Decke stand und niemand sie versetzen konnte -- die
+ * Levelszene liegt in `game_main.c`, und das ist Arbeitsstand des Nutzers.
+ * Dieses Werkzeug umgeht das: es baut die Szene selbst auf, aus denselben
+ * Bausteinen (`asw_load_to_global`, `render_bspg_geometry`, `kmRender`), und
+ * setzt die Kamera dorthin, wo man etwas sehen will.
+ *
+ *   ./scene_preview <ARCHIV.AHF> <out.ppm> [Optionen]
+ *
+ *     --eye X Y Z      Kameraposition       (Vorgabe: aus der Levelgroesse)
+ *     --at  X Y Z      Blickziel            (Vorgabe: Levelmitte)
+ *     --size W H       Bildgroesse          (Vorgabe 1280 720)
+ *     --fov GRAD       vertikaler Bildwinkel(Vorgabe 60)
+ *     --top            Draufsicht von oben statt Schraegblick
+ *     --entry PFAD     eine bestimmte .ASW statt der ersten
+ *
+ * Ohne `--eye`/`--at` wird die Huellbox der Kollisionsgeometrie berechnet und
+ * die Kamera so gesetzt, dass das ganze Level ins Bild passt. Das ist der
+ * Punkt der Uebung: ein Bild, das garantiert etwas zeigt.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+#include "kamui2.h"
+#include "camera.h"
+#include "../src/asw_loader.h"
+#include "../src/ahf_manager.h"
+#include "../src/object.h"
+#include "memory.h"
+
+static void level_world_hook(void)
+{
+    /* Genau das, was `game_main.c`s Post-Render-Haken fuer die Welt tut. */
+    render_bspg_geometry();
+}
+
+/* Huellbox ueber die Kollisionsgeometrie -- die einzige Weltgeometrie, die
+ * nach `asw_load_to_global()` garantiert in Weltkoordinaten vorliegt. */
+static int level_bounds(float lo[3], float hi[3])
+{
+    int any = 0;
+    for (int p = 0; p < g_bspg.coll_poly_count; p++) {
+        const BspgCollPoly *cp = &g_bspg.coll_polys[p];
+        for (int s = 0; s < cp->n_sub_polys; s++) {
+            const BspgSubPoly *sp = &cp->sub_polys[s];
+            for (int v = 0; v < sp->vert_count; v++) {
+                const float *q = &sp->verts[v * 3];
+                if (!any) { for (int k=0;k<3;k++) lo[k]=hi[k]=q[k]; any = 1; }
+                else for (int k=0;k<3;k++) {
+                    if (q[k] < lo[k]) lo[k] = q[k];
+                    if (q[k] > hi[k]) hi[k] = q[k];
+                }
+            }
+        }
+    }
+    return any;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 3) {
+        fprintf(stderr,
+            "Aufruf: %s <ARCHIV.AHF> <out.ppm> [--eye X Y Z] [--at X Y Z]\n"
+            "        [--size W H] [--fov GRAD] [--top] [--entry PFAD]\n", argv[0]);
+        return 1;
+    }
+    const char *ahf   = argv[1];
+    const char *out   = argv[2];
+    const char *entry = NULL;
+    int   W = 1280, H = 720, top = 0;
+    float fov = 60.0f;
+    float eye[3], at[3];
+    int   have_eye = 0, have_at = 0;
+
+    for (int i = 3; i < argc; i++) {
+        if (!strcmp(argv[i], "--eye") && i + 3 < argc) {
+            for (int k=0;k<3;k++) eye[k] = strtof(argv[i+1+k], NULL);
+            have_eye = 1; i += 3;
+        } else if (!strcmp(argv[i], "--at") && i + 3 < argc) {
+            for (int k=0;k<3;k++) at[k] = strtof(argv[i+1+k], NULL);
+            have_at = 1; i += 3;
+        } else if (!strcmp(argv[i], "--size") && i + 2 < argc) {
+            W = atoi(argv[i+1]); H = atoi(argv[i+2]); i += 2;
+        } else if (!strcmp(argv[i], "--fov") && i + 1 < argc) {
+            fov = strtof(argv[++i], NULL);
+        } else if (!strcmp(argv[i], "--entry") && i + 1 < argc) {
+            entry = argv[++i];
+        } else if (!strcmp(argv[i], "--top")) {
+            top = 1;
+        } else {
+            fprintf(stderr, "unbekannte Option: %s\n", argv[i]);
+            return 1;
+        }
+    }
+
+    /* Der Blockallokator zuerst -- `asw_load()` legt je Objekt einen Satz
+     * darueber an, und ohne Pool stuerzt `mem_alloc()` ab. `game_init.c`
+     * gibt ihm 4 MB; dasselbe hier, sonst passt ein grosses Level nicht. */
+    static uint8_t sys_work[4 * 1024 * 1024];
+    mem_init(sys_work, (int)sizeof(sys_work));
+
+    kmySetInitialWindowSize(W, H);
+    if (kmyInitializeDriver() != 0) {
+        fprintf(stderr, "kmyInitializeDriver fehlgeschlagen\n"); return 1;
+    }
+
+    if (!game_ahf_load(ahf)) {
+        fprintf(stderr, "Archiv nicht ladbar: %s\n", ahf); return 1;
+    }
+
+    /* Erste .ASW im Archiv, oder die genannte. `game_main.c` sucht dabei
+     * vorwaerts durch die ARCHIVLISTE, wenn keine drin ist -- hier nicht:
+     * ein Werkzeug soll tun, was auf der Kommandozeile steht (todo (355)). */
+    const char *path = entry;
+    if (!path) {
+        int ec = game_ahf_entry_count();
+        for (int i = 0; i < ec && !path; i++) {
+            const char *p = game_ahf_entry_path(i);
+            if (!p) continue;
+            size_t len = strlen(p);
+            if (len > 4 && !strcasecmp(p + len - 4, ".ASW")) path = p;
+        }
+    }
+    if (!path) { fprintf(stderr, "keine .ASW in %s\n", ahf); return 1; }
+
+    int n = asw_load_to_global(path);
+    fprintf(stderr, "[scene] %s -> %d Objekte\n", path, n);
+
+    float lo[3], hi[3];
+    if (!level_bounds(lo, hi)) {
+        fprintf(stderr, "[scene] keine Kollisionsgeometrie -- "
+                        "ohne --eye/--at kein sinnvoller Blick\n");
+        for (int k=0;k<3;k++) { lo[k] = -1000.0f; hi[k] = 1000.0f; }
+    }
+    fprintf(stderr, "[scene] Huellbox x[%.0f..%.0f] y[%.0f..%.0f] z[%.0f..%.0f]\n",
+            lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+
+    float mid[3], ext = 0.0f;
+    for (int k=0;k<3;k++) {
+        mid[k] = 0.5f * (lo[k] + hi[k]);
+        float e = hi[k] - lo[k];
+        if (e > ext) ext = e;
+    }
+    if (ext < 1.0f) ext = 1.0f;
+    if (!have_at)  { for (int k=0;k<3;k++) at[k] = mid[k]; }
+    if (!have_eye) {
+        /* So weit weg, dass die groesste Ausdehnung in den Bildwinkel passt,
+         * mit etwas Luft. */
+        float d = 0.75f * ext / tanf(fov * 0.5f * (float)M_PI / 180.0f);
+        if (top) { eye[0] = at[0]; eye[1] = at[1] + d; eye[2] = at[2] + 1.0f; }
+        else     { eye[0] = at[0]; eye[1] = at[1] + 0.55f * d; eye[2] = at[2] + d; }
+    }
+    fprintf(stderr, "[scene] Kamera (%.0f, %.0f, %.0f) -> (%.0f, %.0f, %.0f)\n",
+            eye[0], eye[1], eye[2], at[0], at[1], at[2]);
+
+    {   /* Was `asw_load()` wirklich hinterlassen hat. In `game_main.c` folgt
+         * nach dem Laden noch Arbeit, die hier fehlen koennte -- also erst
+         * nachsehen, statt zu vermuten. */
+        ObjectManager *m = objman_get_global();
+        int act = 0, geo = 0;
+        for (int i = 0; m && i < m->count; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o) continue;
+            if (o->flags & OBJ_FLAG_ACTIVE) act++;
+            if (o->aob_model) geo++;
+        }
+        fprintf(stderr, "[scene] objman: %d Plaetze, %d aktiv, %d mit Modell\n",
+                m ? m->count : 0, act, geo);
+        /* `asw_load()` setzt OBJ_FLAG_ACTIVE, aber nicht OBJ_FLAG_VISIBLE --
+         * und `obj_render()` steigt bei fehlendem VISIBLE als ERSTES aus.
+         * Ohne diese Zeile schickt der ganze objman-Durchlauf null Vertices
+         * ab; gemessen mit der Sonde aus (358), nicht vermutet. */
+        int made = 0;
+        for (int i = 0; m && i < m->count; i++) {
+            GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model) continue;
+            if (!(o->flags & OBJ_FLAG_VISIBLE)) { o->flags |= OBJ_FLAG_VISIBLE; made++; }
+        }
+        if (made) fprintf(stderr, "[scene] %d Objekte sichtbar geschaltet\n", made);
+
+        int vis = 0, rm2 = 0, dt[8] = {0}, bones = 0, verts0 = 0;
+        for (int i = 0; m && i < m->count; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model) continue;
+            if (o->flags & OBJ_FLAG_VISIBLE) vis++;
+            if (o->render_mode == 2) rm2++;
+            if (o->draw_type >= 0 && o->draw_type < 8) dt[o->draw_type]++;
+            if (o->aob_model->node_count > 0) bones++;
+            if (o->aob_model->vertex_count == 0) verts0++;
+        }
+        fprintf(stderr, "[scene] mit Modell: %d sichtbar, %d render_mode==2, "
+                        "%d mit Knochen, %d ohne Vertices\n",
+                vis, rm2, bones, verts0);
+        int surf_tot = 0, surf_vis = 0, no_surf = 0;
+        for (int i = 0; m && i < m->count; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model) continue;
+            const AOBModel *am = o->aob_model;
+            if (am->surface_count == 0) { no_surf++; continue; }
+            surf_tot += am->surface_count;
+            for (int k = 0; k < am->surface_count; k++)
+                if (am->surf_visible[k]) surf_vis++;
+        }
+        fprintf(stderr, "[scene] Flaechen: %d gesamt, %d sichtbar, "
+                        "%d Modelle ganz ohne Flaeche\n",
+                surf_tot, surf_vis, no_surf);
+        fprintf(stderr, "[scene] draw_type:");
+        for (int d = 0; d < 8; d++) if (dt[d]) fprintf(stderr, " %d=%d", d, dt[d]);
+        fprintf(stderr, "\n");
+    }
+
+    Camera cam;
+    camera_init(&cam);
+    camera_set_active(&cam);
+    camera_set_perspective(&cam, fov * (float)M_PI / 180.0f,
+                           (float)W / (float)H, 1.0f, 200000.0f);
+    const float up[3] = { 0.0f, 1.0f, 0.0f };
+    camera_look_at(&cam, eye, at, up);
+    camera_apply(&cam);
+
+    /* Ohne diesen Aufruf schickt der objman-Durchlauf NULL Vertices ab:
+     * `obj_render()` geht bei Modellen mit Knochen in den Skinning-Pfad, und
+     * der braucht die Matrizen, die `objman_update_all()` berechnet. Gemessen
+     * mit der Sonde aus (358) -- vorher stand hier nichts und das Bild zeigte
+     * nur den Hintergrund. */
+    objman_update_all(objman_get_global(), 0.0f);
+
+    kmySetPostRenderHook(level_world_hook);
+
+    /* Zwei Bilder: `kmySaveScreenshot()` setzt nur die Anforderung, aufgenommen
+     * wird sie in `kmRender()` an der Stelle, wo der Rueckpuffer alles haelt. */
+    objman_render_all(objman_get_global());
+    kmRender(0);
+    kmySaveScreenshot(out);
+    camera_apply(&cam);
+    objman_render_all(objman_get_global());
+    kmRender(0);
+
+    fprintf(stderr, "[scene] geschrieben: %s\n", out);
+    return 0;
+}

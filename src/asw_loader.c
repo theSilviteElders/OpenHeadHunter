@@ -311,7 +311,30 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                               AOBModel *model, float pos_out[3], int *is_billboard_out)
 {
     memset(model, 0, sizeof(*model));
-    for (int i = 0; i < AOB_MAX_SURFACES; i++) model->surf_argb[i] = 0xFFFFFFFF;
+    /* Dieselben Vorgaben wie `aob_load_data()` in aob_loader.c setzt. Hier
+     * stand nur `surf_argb`, und das hatte Folgen:
+     *
+     *   - `surf_visible` blieb 0, und `aob_render_with_matrix()` ueberspringt
+     *     jede Flaeche mit `if (!model->surf_visible[si]) continue;`. Die
+     *     Inline-Geometrie eines Levels wurde also **nie gezeichnet**.
+     *     Gemessen mit `tools/scene_preview.c`: 161 Flaechen, 0 sichtbar,
+     *     null abgeschickte Vertices (todo (359)).
+     *   - `surf_texa` blieb 0, und 0 ist ein GUELTIGER Index in die
+     *     TEXA-Texturanimationen -- jede Flaeche haette an Animation 0
+     *     gehangen. Der Kommentar in aob_loader.c warnt woertlich davor.
+     *   - `surf_obj_node` blieb 0 statt -1, also "gehoert zu Knoten 0"
+     *     statt "gehoert zu keinem".
+     *
+     * `surf_fill_cursor` und `slot_to_node` bleiben absichtlich beim
+     * memset-Wert: die steuern das Einlesen selbst, und dieser Parser ist
+     * anders gebaut als der AOB-Parser. Was hier steht, sind Vorgaben fuer
+     * das ZEICHNEN, nicht fuers Parsen. */
+    for (int i = 0; i < AOB_MAX_SURFACES; i++) {
+        model->surf_argb[i]     = 0xFFFFFFFF;
+        model->surf_visible[i]  = 1;
+        model->surf_obj_node[i] = -1;
+        model->surf_texa[i]     = -1;
+    }
     pos_out[0] = pos_out[1] = pos_out[2] = 0;
     if (is_billboard_out) *is_billboard_out = 0;
     int has_matr = 0;

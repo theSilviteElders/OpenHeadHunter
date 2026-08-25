@@ -30227,3 +30227,77 @@ Schnittpunkt, und es gibt keine Freiliste. Balken unveraendert bei 42,8 %.
 Naechster Schritt: genau diese Verdrahtung -- Freiliste, Nachsetzen am Schnittpunkt,
 Abwurf am doppelten Trapez. Alle drei Teile sind gelesen und je einzeln gemessen; es
 bleibt Zusammenbau, kein Raten.
+
+---
+
+(354) 2026-08-25 -- **Der Ring faehrt. Verdrahtet, und der Kontrollarm zeigt, dass die
+Pruefung scheitern kann.**
+
+Alle drei Teile waren gelesen und je einzeln gemessen ((346) Abwurf, (352) Schnitt gegen
+Strassensegmente, (353) Trapezgeometrie). Diese Runde ist Zusammenbau.
+
+## Umgesetzt
+
+- **Freiliste** als LIFO ueber Indizes -- im ROM der Zeigerstapel bei `0x8c2070d8` mit
+  dem Kopf in `0x8c207128`. `traffic_add()` legt ein Fahrzeug jetzt an und **auf den
+  Stapel**, ohne es zu aktivieren, genau wie `API[103]` es tut; aktiv wird es erst, wenn
+  der Nachsetzer es herunternimmt.
+- **`build_quad(scale)`** fuer beide Trapeze, `scale` 1 fuers nahe (`*0x8c2070c4`) und 2
+  fuers ferne (`*0x8c2070c8`).
+- **`ring_tick()`**: Fahrzeuge ausserhalb des fernen Trapezes werden abgeworfen und auf
+  die Freiliste gelegt; ist die Freiliste danach nicht leer, wird an den Schnittpunkten
+  des nahen Trapezrandes nachgesetzt. Ist sie leer, Rueckkehr -- wie das ROM vor seiner
+  eigenen Schleife prueft.
+- Strasse, Punktindex und `t` des nachgesetzten Fahrzeugs kommen aus
+  `traffic_nearest_road()` (348), das aus denselben zwei ROM-Primitiven gebaut ist, die
+  der Nachsetzer benutzt.
+
+`HH_TRAFFIC_RING=0` faellt auf das alte Verhalten zurueck.
+
+## Gemessen, S47_FA, Bild 600
+
+    Arm                  nachgesetzt  abgeworfen  im fernen Trapez: innen / aussen
+    Ring an                       13           8                        5 /  0
+    Ring aus (Kontrolle)           0           0                        1 /  4
+
+Die Pruefung ist wieder von der Rechnung unabhaengig, die sie prueft: gesetzt wird am Rand
+des **nahen** Trapezes, geprueft wird gegen das **ferne**. Und der Kontrollarm zeigt, dass
+sie scheitern kann -- ohne Ring liegen 4 von 5 Fahrzeugen draussen.
+
+Die 13 Nachsetzungen und 8 Abwuerfe ueber 600 Bilder sind der eigentliche Nachweis, dass
+der Ring arbeitet und nicht bloss einmal setzt: Fahrzeuge verlassen das ferne Trapez und
+werden am nahen Rand wieder eingesetzt.
+
+## Abweichungen vom ROM, beschriftet
+
+- **Reihenfolge**: hier erst abwerfen, dann nachsetzen. In welcher Reihenfolge
+  `FUN_8c03ae0a` seine beiden Haelften ruft, ist **nicht gelesen**; die Wahl ist eine des
+  Ports und macht hoechstens ein Bild Verzoegerung aus. (Eine erste Fassung dieses
+  Kommentars behauptete "die DC macht es umgekehrt" -- das wusste ich nicht und habe es
+  vor dem Commit entfernt.)
+- **Auswahl der Schnittpunkte**: das ROM setzt je Strassensegment hoechstens zwei
+  (Eintritt und Austritt, ueber Bit 1 und Bit 2). Hier werden alle gefundenen
+  Schnittpunkte der Reihe nach bedient, solange die Freiliste reicht.
+- **Hoehe**: weiterhin der Y-Wert des Strassenpunkts plus die ROM-Fahrzeughoehe, statt
+  einer Bodenabfrage (`FUN_8c078758`), die dieser Port nicht hat.
+
+> **Merksatz: ein Kommentar ist eine Behauptung und altert wie jede andere.** Der Satz
+> "die DC macht es umgekehrt" waere unbelegt in den Quelltext gewandert und haette dort
+> ausgesehen wie ein Befund.
+
+## Was der Ring sichtbar aendert
+
+Vorher wurden Fahrzeuge irgendwo auf den Strassen gesetzt und fuhren fuer immer weiter --
+meist weit ausserhalb des Bildes. Jetzt bleiben sie im kamerarelativen Gebiet. **Nicht
+geprueft ist, ob sie damit auch im Bild sind**: die Zaehlung sagt "im Trapez", nicht "auf
+dem Schirm". Dafuer braeuchte es einen Bildvergleich, und der steht aus.
+
+## Stand
+
+Das Verkehrssystem ist damit von `API[103]` bis zum Abwurf durchgehend gelesen **und**
+umgesetzt. Balken unveraendert bei 42,8 % -- es kam keine `CALL_API` hinzu, die Arbeit lag
+unterhalb davon.
+
+Naechster Schritt: ein Bild. Alle Zahlen dieser Kette sind Zaehlungen; ob der Verkehr
+tatsaechlich zu sehen ist, hat noch niemand nachgesehen. Ein Screenshot mit der Kamera
+auf einer Strasse ist die eine Messung, die diese sechs Eintraege nicht liefern.

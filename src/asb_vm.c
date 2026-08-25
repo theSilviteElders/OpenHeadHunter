@@ -1688,6 +1688,26 @@ static void asb_traffic_selftest(void)
     if (shown > 0)
         fprintf(stderr, "[verkehr-test] groesster Kantenabstand ueber %d "
                         "Schnitte: %.4f  (muss ~0 sein)\n", shown, worst);
+
+    /* Der Ring. Die Pruefung ist wieder unabhaengig von der Rechnung, die
+     * sie prueft: gesetzt wird am Rand des NAHEN Trapezes, geprueft wird
+     * gegen das FERNE. Ein Fahrzeug ausserhalb waere ein verpasster Abwurf. */
+    float far_q[4][3];
+    int have_far = traffic_build_far_quad(far_q);
+    int inside = 0, outside = 0;
+    for (int i = 0; i < traffic_count(); i++) {
+        float p[3];
+        if (!traffic_get(i, p, NULL, NULL)) continue;   /* nur aktive */
+        if (!have_far) continue;
+        if (traffic_point_in_quad(far_q, p)) inside++; else outside++;
+    }
+    fprintf(stderr, "[verkehr-test] Ring: angelegt=%d aktiv=%d  "
+                    "nachgesetzt=%d abgeworfen=%d\n",
+            traffic_count(), traffic_active_count(),
+            traffic_spawn_count(), traffic_drop_count());
+    fprintf(stderr, "[verkehr-test] aktive Fahrzeuge im FERNEN Trapez: "
+                    "%d innen, %d aussen  (aussen muss 0 sein)\n",
+            inside, outside);
 }
 
 static void asb_shadow_selftest(void)

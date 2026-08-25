@@ -28724,3 +28724,58 @@ Export unterscheidet Code von Daten und haette beide Fragen sofort beantwortet:
 
 Damit ist der Gegner-Bildlauf von aussen vollstaendig kartiert. Der naechste Schritt
 ist der erste, der im Port etwas aendern kann: `aiobj+0x114`, die Animationsklammer.
+
+## (335) `aiobj+0x114` ist ein BILDZAEHLER, keine Klammer-ID — und: zwei Gegner-Spawnpfade laufen jetzt gleichzeitig
+
+Zwei Befunde, einer davon eine Warnung.
+
+### Die Korrektur zu (332)/(333)
+
+Beide Eintraege fuehren `aiobj+0x114` als "die aktuelle Animationsklammer". Falsch.
+`FUN_8c0fab18(p, grenze)` ausgelesen:
+
+    u16 *c = p;
+    (*c)++;
+    if (*c >= grenze) *c = 0;
+
+Ein **umlaufender Zaehler**. Und die Grenze im Aufruf ist
+`*(short *)(tabelle[aiobj[0x11c]] + 10)` -- die **Laenge** der gerade laufenden
+Klammer. Also ist `+0x114` das aktuelle **Bild innerhalb der Klammer**, und die
+Klammer-ID steckt in `+0x11c` bzw. `+0x234`, den Indizes in die Tabelle. Das Feld
+`+10` jedes Tabelleneintrags ist die Klammerlaenge.
+
+Dritte Etikettenkorrektur an derselben Feldkarte in drei Eintraegen. Der Grund ist
+jedes Mal derselbe: aus dem Aufrufkontext geraten, statt die gerufene Funktion zu
+lesen. `FUN_8c0fab18` sind neun Instruktionen.
+
+### Die Warnung: der Port spawnt Gegner jetzt ZWEIMAL
+
+Gemessen in S22_GS:
+
+    [level] spawn enemy[0] 'S22_GS_OUTSIDE' at (25100,624,17400) anim=OK      3 Stueck
+    [asb]   enemy spawn[0]: ... at (25140,624,17300) ... objekt=303           6 Stueck
+
+Zwei unabhaengige Spawner mit ueberlappenden Positionen:
+
+* **`game_main.c`** hat einen aelteren Platzhalter: er durchsucht die `.PPF`-Dateien
+  des Archivs, zieht mit `sscanf` die erste Bewegungsanweisung heraus, setzt die Hoehe
+  **fest auf 624.0f** ("S22_GS floor height from GASSTATION.APT") und nennt alles
+  `PubertBiker%d`. Er laedt aber eine Animation (`anim=OK`).
+* **`api_173`** hat seit (320) den echten Weg: Modell ueber den Griff aus `API[49]`,
+  Position aus dem Skript. Ohne Animation.
+
+Beide zusammen ergeben doppelte Gegner an fast denselben Stellen. **Das ist eine Folge
+von (320) und gehoert gemeldet, nicht heimlich behoben**: `game_main.c` steht auf der
+Nichtanfassen-Liste, der Platzhalter ist laufende Arbeit seines Autors, und welcher
+der beiden Wege bleibt, ist keine Entscheidung, die ein Nebenlaeufer trifft.
+
+Der Vergleich der beiden sagt aber, wohin es gehen sollte: der Skriptweg hat die
+richtigen Modelle, die richtigen Positionen und die Verhaltensklasse; der Platzhalter
+hat die Animation. Das Fehlende auf der Skriptseite ist genau ein Schritt -- die
+`.AAD`-Klammern, die `API[88]` **bereits laedt**:
+
+    [asb] load_object_animation_manifest: type=2 'OBJECT\ENEMIES\ENEMY_NORMAL.AAD'
+          -- 54 clip(s), 54 loaded
+
+54 geladene Klammern je Gegnertyp, und niemand spielt sie ab. Das ist der naechste
+Schritt, sobald geklaert ist, welcher Spawner bleibt.

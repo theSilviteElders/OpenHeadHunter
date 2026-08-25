@@ -1603,12 +1603,44 @@ static void asb_traffic_selftest(void)
             fprintf(stderr, " %d", traffic_road_header_u16(r, w));
         fprintf(stderr, "%s\n", traffic_road_count() > 40 ? " ..." : "");
     }
+    /* Rundlauf: jedes Fahrzeug steht per Bau auf seiner Strasse, also MUSS
+     * die Kandidatensuche genau diese Strasse zurueckgeben. Ein Test, der
+     * seine eigene Erwartung kennt -- faellt er aus, liegt es an der Suche
+     * und nicht an der Deutung. */
+    int rt_ok = 0, rt_bad = 0;
     for (int i = 0; i < traffic_count() && i < 12; i++) {
         float p[3]; int road = -1, pt = -1;
         if (!traffic_get(i, p, &road, &pt)) continue;
+        int qr = -1, qp = -1; float qt = 0.0f;
+        int found = traffic_nearest_road(p, &qr, &qp, &qt);
+        int same = (found && qr == road);
+        if (same) rt_ok++; else rt_bad++;
         fprintf(stderr, "[verkehr-test]   #%d Strasse %d Punkt %d  "
-                        "(%.1f, %.1f, %.1f)\n", i, road, pt, p[0], p[1], p[2]);
+                        "(%.1f, %.1f, %.1f)  Suche-> Strasse %d Punkt %d "
+                        "t=%.3f  %s\n",
+                i, road, pt, p[0], p[1], p[2], qr, qp, qt,
+                same ? "gleich" : "ABWEICHUNG");
     }
+    fprintf(stderr, "[verkehr-test] Rundlauf Kandidatensuche: %d gleich, "
+                    "%d abweichend\n", rt_ok, rt_bad);
+
+    /* GEGENPROBE. Ein Rundlauf, der 5 von 5 meldet, ist wertlos, solange
+     * nicht gezeigt ist, dass er ueberhaupt scheitern KANN. Dieselben
+     * Fahrzeuge, aber die Abfrage um 20000 Einheiten in X verschoben --
+     * das liegt weit ausserhalb jeder Strasse dieses Levels. Bleibt die
+     * Antwort dieselbe, misst der Rundlauf oben nichts. */
+    int ng_same = 0, ng_diff = 0;
+    for (int i = 0; i < traffic_count() && i < 12; i++) {
+        float p[3]; int road = -1, pt = -1;
+        if (!traffic_get(i, p, &road, &pt)) continue;
+        float q[3] = { p[0] + 20000.0f, p[1], p[2] };
+        int qr = -1, qp = -1; float qt = 0.0f;
+        if (traffic_nearest_road(q, &qr, &qp, &qt) && qr == road) ng_same++;
+        else ng_diff++;
+    }
+    fprintf(stderr, "[verkehr-test] Gegenprobe (+20000 in X): %d unveraendert, "
+                    "%d verschoben -- der Rundlauf kann scheitern: %s\n",
+            ng_same, ng_diff, ng_diff > 0 ? "ja" : "NEIN, Test ist wertlos");
 }
 
 static void asb_shadow_selftest(void)

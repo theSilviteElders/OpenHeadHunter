@@ -30301,3 +30301,83 @@ unterhalb davon.
 Naechster Schritt: ein Bild. Alle Zahlen dieser Kette sind Zaehlungen; ob der Verkehr
 tatsaechlich zu sehen ist, hat noch niemand nachgesehen. Ein Screenshot mit der Kamera
 auf einer Strasse ist die eine Messung, die diese sechs Eintraege nicht liefern.
+
+---
+
+(355) 2026-08-25 -- **Das Bild sollte den Verkehr zeigen. Es zeigt gar nichts -- und dabei
+faellt ein Messfehler auf, der mehrere Eintraege betrifft.**
+
+## Das Bildschirmfoto beantwortet die Frage nicht
+
+`HH_SHOT="600:..."` bei `--ahf-index 25`: grau ueber dem Horizont, weiss darunter, dazu
+Radar, Untertitel und "Wolfpack HQ F1". **Keine Levelgeometrie.** Der Zaehler sagt
+`TRIS 9758` -- es wird also gezeichnet, nur sieht diese Kamera nichts davon.
+
+Damit ist die Frage aus (354) ("ist der Verkehr im Bild?") mit einem Foto nicht zu
+beantworten. Also nachgerechnet statt angesehen.
+
+## Projektionstest statt Foto
+
+Weltposition durch `proj * view`, dann der Frustumtest ueber die homogene Koordinate:
+
+    #0 NDC (-0.73,  0.58, 1.00)  Tiefe 3777   IM BILD
+    #1 NDC (-1.46, -0.42, 1.00)  Tiefe 1918   ausserhalb
+    #2 NDC (-1.45, -0.41, 1.00)  Tiefe 1925   ausserhalb
+    #3 NDC (-0.21,  0.09, 1.00)  Tiefe 2553   IM BILD
+    #4 NDC (-0.75,  0.55, 1.00)  Tiefe 3684   IM BILD
+    im Bild: 3 von 5 aktiven
+
+Drei Fahrzeuge stehen im Sichtkegel, eines fast in der Bildmitte. **Sie werden trotzdem
+nicht gezeichnet** -- und da auch die Levelgeometrie fehlt, liegt das nicht am Verkehr.
+
+> **Merksatz: wenn das Bild leer ist, ist die erste Frage nicht "wo ist mein Objekt",
+> sondern "wo ist alles andere".** Ohne den Projektionstest haette ich am Verkehr gesucht.
+
+## Der Messfehler: `--ahf-index` waehlt nicht das Level
+
+Das Protokoll zeigt bei `--ahf-index 25`:
+
+    [ahf] Loaded 118 entries from S47_FA.AHF
+    [ahf] Loaded 520 entries from S48_HQ_1.AHF
+    [level] Loaded ASW: HEADHUNTER\OBJECT\HQ\E3_HQ_1.ASW
+
+Der Grund steht in `game_main.c` um Zeile 1495: die Levelszene beginnt beim gewaehlten
+Index und **laeuft vorwaerts weiter, bis ein Archiv mit einer `.ASW` kommt**.
+`S47_FA.AHF` hat **0** `.ASW`-Eintraege (nachgezaehlt), also faellt Index 25 auf Index 26
+durch.
+
+Gemessen, welche `.ASW` wirklich geladen wird:
+
+    Index  8 -> FACTORYAREA.ASW  (4096 Objekte, 84 Strassen)
+    Index 13 -> E2_HQ_1.ASW      (171 Objekte,   9 Strassen)
+    Index 25 -> E3_HQ_1.ASW      (130 Objekte,   9 Strassen)   <- durchgefallen
+    Index 26 -> E3_HQ_1.ASW                                     dasselbe Level
+
+**Berichtigung zu (345):** dort steht "ueber 4 Level und 111 Strassen". Es waren
+**3 verschiedene `.ASW` und 102 Strassen** -- die Indizes 25 und 26 sind dasselbe Level,
+zweimal gemessen. Dass die Kopfwerte bei 13 und 25 identisch waren
+(`400 200 200 200 400 400 400 400 400`), sah ich damals als Bestaetigung; es sind aber
+zwei verschiedene Level desselben Gebaeudes (E2 und E3), die Uebereinstimmung ist also
+plausibel, aber sie war kein zweiter Beleg.
+
+Die inhaltlichen Aussagen aus (345) haelt das aus: `#0` streut weiterhin, `#1..#3` liegen
+weiterhin im Indexbereich, `#4` ist weiterhin ueberall 50. Nur die **Stichprobengroesse**
+war um ein Level zu gross angegeben.
+
+> **Merksatz: eine Kommandozeilenoption ist eine Behauptung ueber das Programm, bis man
+> sie im Protokoll nachliest.** `--ahf-index 25` sah aus wie "nimm Level 25" und war
+> "beginne bei 25 und suche vorwaerts". Alle Messungen dieser Sitzung, die Level ueber
+> diesen Schalter unterscheiden, sind daran zu pruefen.
+
+## Was das fuer den Verkehr heisst
+
+Nichts Schlechtes: der Ring aus (354) ist unabhaengig vom Level gemessen worden
+(Kontrollarm im selben Lauf, Ring an gegen Ring aus). Die Zahlen 13 nachgesetzt /
+8 abgeworfen / 0 ausserhalb stehen. Was sie nicht sagen, sagen sie weiterhin nicht.
+
+## Naechster Schritt
+
+Warum dieses Level nichts zeichnet. Das ist keine Verkehrsfrage mehr, sondern eine des
+Renderpfads: 130 geladene Objekte, `objman_render_all()` wird gerufen, `TRIS 9758`, und
+das Bild ist leer. Eine Kamera, die nachweislich auf geladene Geometrie zeigt, waere die
+naechste Messung -- und sie beantwortet die Verkehrsfrage gleich mit.

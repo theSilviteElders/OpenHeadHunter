@@ -34,6 +34,7 @@
 #include "../src/asw_loader.h"
 #include "../src/ahf_manager.h"
 #include "../src/object.h"
+#include "../src/aob_loader.h"
 #include "memory.h"
 
 static void level_world_hook(void)
@@ -239,6 +240,148 @@ int main(int argc, char **argv)
         fprintf(stderr, "[scene] Flaechen: %d gesamt, %d sichtbar, "
                         "%d Modelle ganz ohne Flaeche\n",
                 surf_tot, surf_vis, no_surf);
+
+        /* Warum sind so viele Flaechen weiss? Zwei Ursachen sind zu
+         * unterscheiden, und `surf_texture`/`surf_vram` trennen sie:
+         *   Name leer          -> die Flaeche NENNT gar keine Textur
+         *   Name da, vram 0    -> genannt, aber nicht geladen/gebunden
+         *   vram != 0          -> gebunden, muesste texturiert sein
+         * Zaehlen statt ansehen. */
+        int tex_none = 0, tex_unbound = 0, tex_ok = 0;
+        char missing[8][64]; int n_missing = 0;
+        for (int i = 0; m && i < m->count; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model) continue;
+            const AOBModel *am = o->aob_model;
+            for (int k = 0; k < am->surface_count; k++) {
+                const char *nm = am->surf_texture[k];
+                if (!nm || !nm[0]) { tex_none++; continue; }
+                if (aob_surf_vram_now(am, k) == 0) {
+                    tex_unbound++;
+                    if (n_missing < 8) {
+                        int dup = 0;
+                        for (int q = 0; q < n_missing; q++)
+                            if (!strcmp(missing[q], nm)) { dup = 1; break; }
+                        if (!dup) snprintf(missing[n_missing++], 64, "%s", nm);
+                    }
+                } else tex_ok++;
+            }
+        }
+        fprintf(stderr, "[scene] Texturen: %d Flaechen ohne Namen, "
+                        "%d benannt aber ungebunden, %d gebunden\n",
+                tex_none, tex_unbound, tex_ok);
+        for (int q = 0; q < n_missing; q++)
+            fprintf(stderr, "[scene]   ungebunden z.B. '%s'\n", missing[q]);
+
+        /* Die Sonde meldet gezeichnete Vertices bis y=45597, waehrend die
+         * Kollisionsgeometrie nur bis y=4090 reicht -- Faktor 10. Also je
+         * Objekt nachsehen, ob die AUSDEHNUNG des Modells oder seine
+         * PLATZIERUNG aus dem Rahmen faellt. Das trennt einen Parserfehler
+         * von einem Transformationsfehler. */
+        float span = hi[1] - lo[1];
+        if (span < 1.0f) span = 1.0f;
+        int big_model = 0, far_obj = 0;
+        float worst_span = 0.0f; const char *worst_name = "";
+        for (int i = 0; m && i < m->count; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model) continue;
+            const AOBModel *am = o->aob_model;
+            if (am->vertex_count <= 0) continue;
+            float vlo = am->vertices[0].y, vhi = vlo;
+            for (int v = 1; v < am->vertex_count; v++) {
+                float y = am->vertices[v].y;
+                if (y < vlo) vlo = y;
+                if (y > vhi) vhi = y;
+            }
+            float msp = vhi - vlo;
+            if (msp > worst_span) { worst_span = msp; worst_name = o->name; }
+            if (msp > span) big_model++;
+            if (o->pos[1] < lo[1] - span || o->pos[1] > hi[1] + span) far_obj++;
+        }
+        fprintf(stderr, "[scene] Y-Spanne des Levels %.0f; %d Modelle groesser "
+                        "als das ganze Level, %d Objekte weit ausserhalb\n",
+                span, big_model, far_obj);
+        fprintf(stderr, "[scene] groesste Modell-Y-Spanne %.0f bei '%s'\n",
+                worst_span, worst_name);
+
+        /* Weder die Modelle noch die Platzierungen fallen aus dem Rahmen --
+         * also die TRANSFORMATION. Je Objekt das transformierte Y berechnen,
+         * wie `obj_render()` es tut, und die Ausreisser benennen. */
+        int outl = 0;
+        for (int i = 0; m && i < m->count; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model || o->aob_model->vertex_count <= 0) continue;
+            const AOBModel *am = o->aob_model;
+            float ylo = 1e30f, yhi = -1e30f;
+            for (int v = 0; v < am->vertex_count; v++) {
+                float x = am->vertices[v].x, y = am->vertices[v].y, z = am->vertices[v].z;
+                float wy;
+                if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX)
+                    wy = o->world_matrix[4]*x + o->world_matrix[5]*y
+                       + o->world_matrix[6]*z + o->world_matrix[7];
+                else
+                    wy = y * o->scale + o->pos[1];
+                if (wy < ylo) ylo = wy;
+                if (wy > yhi) yhi = wy;
+            }
+            if (yhi > hi[1] + span || ylo < lo[1] - span) {
+                if (outl < 6)
+                    fprintf(stderr, "[scene]   Ausreisser '%s' y[%.0f..%.0f] "
+                            "scale=%.3f wm=%d pos.y=%.0f\n",
+                            o->name, ylo, yhi, o->scale,
+                            (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) ? 1 : 0,
+                            o->pos[1]);
+                outl++;
+            }
+        }
+        fprintf(stderr, "[scene] %d Objekte ragen nach der Transformation aus "
+                        "dem Level heraus\n", outl);
+
+        /* Der Test darueber ist FEHLGEFORMT: er nimmt die lokale Y-Ausdehnung
+         * und die Verschiebung, ignoriert aber die DREHUNG. Ein Modell, das in
+         * X weit ausladet, wird gedreht hoch. Also der drehungsunabhaengige
+         * Wert: der groesste Abstand eines Vertex vom Modellursprung. Er ist
+         * eine obere Schranke fuer jede Drehung. */
+        float rad_max = 0.0f; const char *rad_name = "";
+        double rad_sum = 0; long rad_n = 0;
+        for (int i = 0; m && i < m->count; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model) continue;
+            const AOBModel *am = o->aob_model;
+            for (int v = 0; v < am->vertex_count; v++) {
+                float x = am->vertices[v].x, y = am->vertices[v].y, z = am->vertices[v].z;
+                float r = sqrtf(x*x + y*y + z*z);
+                rad_sum += r; rad_n++;
+                if (r > rad_max) { rad_max = r; rad_name = o->name; }
+            }
+        }
+        fprintf(stderr, "[scene] Vertexradius: groesster %.0f bei '%s', "
+                        "mittlerer %.0f ueber %ld Vertices\n",
+                rad_max, rad_name, rad_n ? rad_sum / (double)rad_n : 0.0, rad_n);
+
+        /* Ein Modell mit Vertexradius 123336 in einem Level von +-115000
+         * liegt in WELTkoordinaten, nicht in Modellkoordinaten. Ob das ein
+         * Fehler ist, entscheidet die Objektposition: ist sie 0, wird das
+         * Modell richtig gezeichnet; ist sie es nicht, wird es ZWEIMAL
+         * verschoben. Also die groessten Faelle mit ihrer Position drucken. */
+        int shown2 = 0;
+        for (int i = 0; m && i < m->count && shown2 < 6; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model) continue;
+            const AOBModel *am = o->aob_model;
+            float r2 = 0.0f;
+            for (int v = 0; v < am->vertex_count; v++) {
+                float x = am->vertices[v].x, y = am->vertices[v].y, z = am->vertices[v].z;
+                float r = sqrtf(x*x + y*y + z*z);
+                if (r > r2) r2 = r;
+            }
+            if (r2 < 40000.0f) continue;
+            fprintf(stderr, "[scene]   weltraeumlich? '%s' Radius %.0f  "
+                    "pos(%.0f, %.0f, %.0f) scale=%.3f wm=%d\n",
+                    o->name, r2, o->pos[0], o->pos[1], o->pos[2], o->scale,
+                    (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) ? 1 : 0);
+            shown2++;
+        }
         fprintf(stderr, "[scene] draw_type:");
         for (int d = 0; d < 8; d++) if (dt[d]) fprintf(stderr, " %d=%d", d, dt[d]);
         fprintf(stderr, "\n");

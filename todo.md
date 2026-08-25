@@ -30525,3 +30525,91 @@ Die abgeschickten Vertices zaehlen und ihren Wertebereich drucken -- in `kamui2.
 Vertexannahme, also in einer Datei, die nicht dem Nutzer gehoert. Kommen aus der
 Levelszene Vertices mit sinnvollen Bildkoordinaten an, ist es Moeglichkeit 2; kommen sie
 verrueckt oder gar nicht an, ist es Moeglichkeit 1.
+
+---
+
+(358) 2026-08-25 -- **BERICHTIGUNG zu (356): die Levelszene zeichnet sehr wohl. Die
+Kamera steckt in der Geometrie.**
+
+(356) schloss: "Die Levelszene zeichnet ueberhaupt keine 3D-Geometrie." Das ist falsch,
+und die Messung, die es widerlegt, haette ich damals schon machen koennen.
+
+## Die Sonde
+
+`HH_VTX=1` zaehlt in `kmySubmitVertex` je Kontext, was ankommt, was verworfen wird und in
+welchem Wertebereich es liegt; `HH_VTX_AT=<bild>` druckt es einmal. Levelszene, Bild 600:
+
+    Kontext 1 (OPAQUE0): 12280 angekommen, 0 verworfen, im Puffer 12280, Streifen 2609
+                         x[-16218..117] y[-105..1598] z[-4054..477]
+    Kontext 4 (TRANS0):   3348 angekommen, 0 verworfen, 770 Streifen
+    Kontext 7 (PUNCHTHR): 1192 angekommen, 0 verworfen, 152 Streifen
+
+Alle drei Verdachtsmomente fallen damit weg:
+- **Nichts wird verworfen.** `kmySubmitVertex` kehrt still zurueck, wenn der Stapel voll
+  ist -- er ist nicht voll (12280 von 131072).
+- **`context_flush` bricht nicht ab.** Es kehrt bei `strip_count == 0` sofort zurueck;
+  es sind 2609 Streifen da.
+- **Die Modelview stimmt.** Beim Flush ausgedruckt: Translation
+  (13398.98, -1220.78, -850.20), passend zur Kamera bei (-13399, 1486, -62). Keine
+  Einheitsmatrix, kein von einem Overlay-Haken hinterlassener 2D-Zustand.
+
+## Der Beleg, dass wirklich gezeichnet wird
+
+Die Streifensummen: 2609 + 770 + 152 = **3531**. Die Debug-Anzeige im Bild sagt
+`DRAWCALLS 3531`. Die Vertexsummen: 12280 + 3348 + 1192 = 16820; als Streifen ergibt das
+16820 - 2*3531 = **9758** Dreiecke, und die Anzeige sagt `TRIS 9758`.
+
+**Zwei unabhaengige Zaehler, exakt dieselben Zahlen.** Die Geometrie geht also nicht nur
+in den Puffer, sie wird auch abgeschickt.
+
+> **Merksatz: wenn zwei Zaehler aus verschiedenen Ecken dieselbe Zahl nennen, ist die
+> Frage beantwortet.** `DRAWCALLS 3531` stand in jedem Bildschirmfoto dieser Sitzung, seit
+> (344). Ich habe es fuenf Eintraege lang angesehen und nie nachgerechnet.
+
+## Was wirklich los ist
+
+Mit und ohne die 151 Nicht-Fahrzeuge:
+
+    mit Objekten:      12280 Vertices, 2609 Streifen
+    151 abgeschaltet:   2294 Vertices,  522 Streifen
+
+Die Objekte tragen also rund **10000 Vertices** bei -- und das Bild bleibt trotzdem auf
+das Pixel gleich. Sie werden gezeichnet und sind verdeckt.
+
+Und die verbleibenden **522 Streifen fuellen den ganzen Rahmen** mit zwei Farbflaechen.
+Das ist keine leere Szene, das ist eine **Nahaufnahme weniger grosser, untexturierter
+Flaechen**: die Kamera steht bei y=1486, Jack bei y=-213, also rund 1700 Einheiten ueber
+ihm -- mitten in Decke oder Obergeschoss des HQ-Gebaeudes. Eine Verfolgerkamera ohne
+Kollision tut genau das.
+
+## Was an (356) stehen bleibt und was nicht
+
+- **Faellt weg:** "die Levelszene zeichnet keine 3D-Geometrie" und die daraus abgeleitete
+  Suche nach einem Renderfehler. Es gibt keinen.
+- **Bleibt:** die A/B-Probe war richtig gemessen und richtig gedeutet -- der
+  objman-Pfad aendert das Bild nicht. Nur der Schluss daraus war zu weit: "aendert das
+  Bild nicht" heisst "verdeckt", nicht "wird nicht gezeichnet". Genau davor warnte der
+  Merksatz in (356) selbst, und ich bin ihm im naechsten Absatz zuwidergelaufen.
+
+> **Merksatz: einen Merksatz aufschreiben ist nicht dasselbe wie ihn anwenden.** "Ohne A/B
+> sind unsichtbar und verdeckt nicht zu unterscheiden" stand in (356) -- und die A/B war
+> gemacht. Was fehlte, war die Frage, ob die Objekte ueberhaupt Vertices beitragen.
+
+## Damit auch geklaert
+
+Der Verkehr ist zu keinem Zeitpunkt kaputt gewesen. Drei der fuenf Fahrzeuge stehen im
+Sichtkegel ((355)), sie werden abgeschickt, und sie sind hinter der Decke.
+
+## Nichts geaendert ausser der Sonde
+
+`HH_VTX` bleibt in `kamui2.c` -- sie kostet ohne die Umgebungsvariable nichts und
+beantwortet die Frage "kommt ueberhaupt Geometrie an" in Zukunft in einem Lauf. Balken
+unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Die Kamera aus der Decke holen -- das ist eine Levelszenen-Frage und beruehrt
+`game_main.c`, also die Arbeit des Nutzers. Sinnvoller ist der Umweg: `aob_preview` kann
+schon heute ein Modell durch den Spielrenderer zeigen; dasselbe fuer eine **ganze Szene**
+mit frei setzbarer Kamera waere das Werkzeug, das seit (344) gefehlt hat -- und es liegt
+ausserhalb der Dateien des Nutzers.

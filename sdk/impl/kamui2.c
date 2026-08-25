@@ -819,8 +819,76 @@ static const int g_render_order[CTX_COUNT] = {
     CTX_SHADOW
 };
 
+/* Messsonde (`HH_VTX=1`): zaehlt je Kontext, wie viele Vertices ankommen, wie
+ * viele verworfen werden und in welchem Wertebereich sie liegen. Sie
+ * beantwortet die Frage aus todo (357) -- kommen aus der Levelszene ueberhaupt
+ * Vertices an, und wenn ja, mit sinnvollen Koordinaten? Ausgabe einmal je Bild
+ * in `render_contexts()`. */
+static long  g_vtx_seen[CTX_COUNT], g_vtx_dropped[CTX_COUNT];
+static float g_vtx_lo[CTX_COUNT][3], g_vtx_hi[CTX_COUNT][3];
+static int   g_vtx_any[CTX_COUNT];
+
+static int hh_vtx_probe(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_VTX"); on = (e && e[0] == '1'); }
+    return on;
+}
+
+
 static void render_contexts(void)
 {
+    if (hh_vtx_probe()) {
+        static long shown = 0;
+        {   /* Die Modelview beim Flush. `context_apply_projection` setzt nur
+             * die PROJEKTION; die Modelview ist laut Kommentar dort "caller's
+             * responsibility -- set before kmRender()". Overlay-Haken laufen
+             * aber NACH render_contexts() und ihr GL-Zustand ueberlebt ins
+             * naechste Bild. Steht hier die Einheitsmatrix statt cam->view,
+             * ist das die Ursache aus todo (357). */
+            static int once = 0;
+            const char *e2 = getenv("HH_VTX_AT");
+            long at2 = e2 ? strtol(e2, NULL, 0) : 240;
+            if ((long)frame_count == at2 && !once) {
+                once = 1;
+                float mv[16];
+                glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+                int ident = 1;
+                for (int r = 0; r < 4; r++)
+                    for (int c = 0; c < 4; c++)
+                        if (mv[c*4+r] != (r == c ? 1.0f : 0.0f)) ident = 0;
+                fprintf(stderr, "[vtx] Modelview beim Flush: %s\n",
+                        ident ? "EINHEITSMATRIX" : "belegt");
+                for (int r = 0; r < 4; r++)
+                    fprintf(stderr, "[vtx]   %8.2f %8.2f %8.2f %8.2f\n",
+                            mv[0*4+r], mv[1*4+r], mv[2*4+r], mv[3*4+r]);
+            }
+        }
+        const char *e = getenv("HH_VTX_AT");
+        long at = e ? strtol(e, NULL, 0) : 240;
+        if ((long)frame_count == at && !shown) {
+            shown = 1;
+            for (int c = 0; c < CTX_COUNT; c++) {
+                if (!g_vtx_seen[c]) continue;
+                /* `context_flush` kehrt bei `strip_count == 0` SOFORT zurueck
+                 * und verwirft dabei die Vertices -- deshalb steht die Zahl
+                 * hier neben der Vertexzahl. */
+                fprintf(stderr, "[vtx] Kontext %d: %ld angekommen, %ld verworfen, "
+                                "im Puffer %d, Streifen %d", c, g_vtx_seen[c],
+                        g_vtx_dropped[c], g_ctx[c].vert_count,
+                        g_ctx[c].strip_count);
+                if (g_vtx_any[c])
+                    fprintf(stderr, "  x[%.0f..%.0f] y[%.0f..%.0f] z[%.0f..%.0f]",
+                            g_vtx_lo[c][0], g_vtx_hi[c][0], g_vtx_lo[c][1],
+                            g_vtx_hi[c][1], g_vtx_lo[c][2], g_vtx_hi[c][2]);
+                fprintf(stderr, "\n");
+            }
+        }
+        for (int c = 0; c < CTX_COUNT; c++) {
+            g_vtx_seen[c] = g_vtx_dropped[c] = 0;
+            g_vtx_any[c] = 0;
+        }
+    }
     for (int i = 0; i < CTX_COUNT; i++)
         context_flush(g_render_order[i]);
 }
@@ -903,6 +971,21 @@ void kmySubmitVertex(float x, float y, float z, float u, float v,
                      uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     RenderContext *rc = &g_ctx[g_active_ctx];
+    if (hh_vtx_probe()) {
+        int c = g_active_ctx;
+        g_vtx_seen[c]++;
+        if (rc->vert_count >= MAX_BATCH_VERTS) g_vtx_dropped[c]++;
+        else {
+            const float v3[3] = { x, y, z };
+            if (!g_vtx_any[c]) {
+                for (int k = 0; k < 3; k++) g_vtx_lo[c][k] = g_vtx_hi[c][k] = v3[k];
+                g_vtx_any[c] = 1;
+            } else for (int k = 0; k < 3; k++) {
+                if (v3[k] < g_vtx_lo[c][k]) g_vtx_lo[c][k] = v3[k];
+                if (v3[k] > g_vtx_hi[c][k]) g_vtx_hi[c][k] = v3[k];
+            }
+        }
+    }
     if (rc->vert_count >= MAX_BATCH_VERTS) return;
     rc->verts[rc->vert_count].x = x;
     rc->verts[rc->vert_count].y = y;

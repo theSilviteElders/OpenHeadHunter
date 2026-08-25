@@ -17485,8 +17485,26 @@ static void api_520(asb_script_t *s)   /* [520] FUN_8c0295ec  set_extra_update_g
      * `FUN_8c03ae0a` itself not traced this pass. Ground-truthed via
      * FUN_8c0295ec/FUN_8c052d1a/FUN_8c04d830. No such gate exists on
      * this port, so pop the value (previous stub already did this
-     * correctly — label-only fix). */
-    asb_pop_int(s);
+     * correctly — label-only fix).
+     *
+     * 2026-08-25: der Nachfolger ist gefunden -- `FUN_8c03ae0a` ist der
+     * VERKEHRStick, und dieses Tor schaltet ihn. Damit ist die Bezeichnung
+     * nicht mehr `(tentative)`. Drei Kontrollen:
+     *   - `DAT_8c14adc0` hat im ganzen ROM genau zwei Literale, den Leser
+     *     (0x8c04d8ec) und den Schreiber (0x8c052d38) -- kein dritter.
+     *   - `FUN_8c052d1a` kommt genau einmal als Literal vor, im Pool von
+     *     `FUN_8c0295ec`; dieses wiederum genau einmal, in Tabellenplatz
+     *     520. Keine Zeigertabelle daneben.
+     *   - Null Aufrufstellen ueber alle 456 `.ASB` (Gegenprobe `API[519]`:
+     *     22 Skripte, der Scanner sieht also etwas).
+     * **Und trotzdem laeuft der Tick.** `0x8c14adc0` liegt im ROM-Abbild
+     * und traegt dort den Anfangswert 1 -- das Tor ist offen geboren, und
+     * `API[520]` kann es nur zumachen. Deshalb ist der Port-Vorgabewert
+     * ebenfalls 1. */
+    int32_t on = asb_pop_int(s);
+    traffic_set_enabled(on);
+    fprintf(stderr, "[traffic] API[520]: Verkehrstick %s\n",
+            on ? "an" : "aus");
 }
 
 static void api_521(asb_script_t *s)   /* [521] FUN_8c029608  camera_fov_set */

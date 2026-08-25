@@ -30037,3 +30037,106 @@ Naechster Schritt: die Operanden der Vorzeichentests zurueckverfolgen -- welche
 Stapelstellen in `fcmp/gt 0x8c039fd6` stecken und wer sie schreibt. Das ist dieselbe
 abgeschlossene Frage wie diese Runde, nur eine Ebene tiefer, und sie benennt die zweite
 Strecke.
+
+---
+
+(352) 2026-08-25 -- **Die zweite Strecke ist ein STRASSENSEGMENT. Der Nachsetzer schneidet
+die Polylinien gegen die Kanten des kamerarelativen Vierecks -- der Ring ist vollstaendig
+gelesen.**
+
+## Der Ringschluss steht im Schleifenkopf
+
+    0x8c039edc:  r2 = *(r15+0xa8)            i
+                 r2 = i*3;  r2 <<= 2         i*12
+                 r1 = r15 + 0x74;  r0 = 12;  FUN_8c123e20    ecke[i]        -> r15+0x74
+                 r0 = *(r15+0xa8) + 1
+                 r2 = (i+1) & 3              <- MODULO 4
+                 r1 = r15 + 0x68;  r0 = 12;  FUN_8c123e20    ecke[(i+1)&3]  -> r15+0x68
+
+**`(i+1) & 3`** ist der Beweis, dass die vier Punkte ein **geschlossenes Viereck** bilden
+und nicht zwei unabhaengige Strecken: der vierte Durchgang schliesst auf den ersten
+zurueck. `P->Q` ist damit Kante `i` des Vierecks.
+
+## Mein Schreiber-Scan war blind, und das war vorhersehbar
+
+Ich habe zuerst nach `fmov reg,@(r0,r15)` gesucht und gemeldet, dass niemand die
+Punktplaetze schreibt. Falsch: alle Fuellungen laufen ueber `FUN_8c123e20`, den
+Struktkopierer, also **ueber einen Zeiger in `r1`** -- fuer einen Store-Scan unsichtbar.
+
+`project_input_registry_correction` haelt genau das fest: "Store-Scan sieht keine
+Zeigerschreibvorgaenge". Die Lehre lag geschrieben vor und ich bin trotzdem hineingelaufen.
+Was sie diesmal gerettet hat, war nicht das Erinnern, sondern dass ein Nullergebnis
+("niemand schreibt das") auffaellig genug war, um nachzufassen.
+
+> **Merksatz: "niemand schreibt X" ist fast nie ein Befund, sondern fast immer die
+> Reichweite des Suchmusters.** Bei einem solchen Nullergebnis zuerst fragen, welche
+> Schreibart das Muster nicht sieht.
+
+## Die zweite Strecke: zwei aufeinanderfolgende Polylinienpunkte
+
+Direkt vor der Schleife, `0x8c039e56` ff.:
+
+    r3 = 108                        <- 0x6c, die Strassensatzgroesse aus (344)
+    r2 = *(r15+0xb0)                   Strassenindex
+    r1 = r2 * 108 + *0x8c270d3c        -> der Strassensatz
+    r3 = *(r1 + 4)                     der PUNKTZEIGER (satz+4, wie in (344))
+    *(r15+52) = r3                     Laufzeiger auf die Polylinie
+
+    if (*0x8c207128 == 0x8c2070d8) return;      Freiliste leer -> raus
+
+    r2 = *(r15+52);  *(r15+52) += 12;  r2 -= 12
+    r1 = r15 + 0x8c;  FUN_8c123e20              punkt[k]   -> B
+    r2 = *(r15+52)
+    r1 = r15 + 0x80;  FUN_8c123e20              punkt[k+1] -> A
+
+`108`, `0x8c270d3c` und `satz+4` sind dieselben drei Groessen, mit denen `API[103]` in
+(344) seine Fahrzeuge gesetzt hat. Die Schrittweite 12 ist die POIN-Schrittweite.
+
+**Also: A und B sind zwei aufeinanderfolgende Punkte einer Strassenpolylinie.**
+
+## Was `FUN_8c039d90` wirklich tut
+
+    1. vier Eckpunkte aus radius*100 bauen, y = 0        (die vier fldi0 aus (349))
+    2. alle vier mit der Kameramatrix transformieren     (FUN_8c0cd164, (346))
+    3. je Strasse:  Punktzeiger aus satz+4 holen
+                    wenn die Freiliste leer ist: return
+                    je zwei aufeinanderfolgende Polylinienpunkte A, B:
+                      je Viereckkante i:  P = ecke[i], Q = ecke[(i+1)&3]
+                        kreuz(Q-P, B-P) und kreuz(Q-P, A-P)  ->  Vorzeichentests
+                        kreuzen sie sich:  t = num/den
+                                           schnitt = basis + t*richtung   (nur XZ)
+                                           Bit 2 bzw. Bit 1
+                        sonst:             Bit 0
+                    Bit 0 -> nichts
+                    Bit 1 -> FUN_8c0394a6 mit Punkt B auf dem Stapel
+                    Bit 2 -> FUN_8c0394a6 mit Punkt A auf dem Stapel
+
+**Der Verkehr entsteht dort, wo eine Strasse den Rand des kamerarelativen Nahbereichs
+kreuzt.** Genau an der Schnittstelle -- deshalb zwei moegliche Punkte je Segment (Eintritt
+und Austritt) und deshalb die Freilistenpruefung unmittelbar davor.
+
+Damit ist der Ring von der Bildschleife bis zur Freiliste durchgaengig gelesen:
+
+    FUN_8c04d830 -> if (DAT_8c14adc0, ROM-Vorgabe 1)  FUN_8c03ae0a
+      ├ FUN_8c039d90   Strassen x Kanten schneiden -> Nachsetzen am Schnittpunkt
+      └ FUN_8c039008   Fahrzeug ausserhalb des doppelten Vierecks -> Freiliste
+
+## Was jetzt noch fehlt
+
+Genau **eine** Sache: die Vorzeichen der vier Eckpunkte im Vorspann
+(`0x8c039d90..0x8c039e34`, die vier `fdiv` und die `fldi0`). Ohne sie steht die Lage des
+Vierecks relativ zur Kamera nicht fest -- also ob es vor der Kamera liegt, wie breit es
+ist und in welcher Reihenfolge die Ecken laufen (die Umlaufrichtung entscheidet das
+Vorzeichen der Kreuzprodukte).
+
+Das ist zum ersten Mal die **einzige** Luecke: alles andere am Nachsetzer ist gelesen.
+
+## Nichts umgesetzt
+
+Bewusst, und diesmal knapp: mit der Eckenlage waere `traffic.c` in einer Runde auf den
+echten Ring umstellbar -- die Strassenpolylinien liegen als `g_roas` bereit, die
+Kameramatrix liefert `camera_get_world_matrices()`, und die Schnittrechnung ist
+zweidimensional. Balken unveraendert bei 42,8 %.
+
+Naechster Schritt: der Vorspann `0x8c039d90..0x8c039e34`. Rund 80 Befehle, und danach ist
+der Nachsetzer baubar statt nur beschreibbar.

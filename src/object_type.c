@@ -178,6 +178,26 @@ const char *objtype_clip_path_near(int type, int space, const char *name,
     return objtype_clip_path(type, space, name);
 }
 
+const char *objtype_find_clip(const char *model_path, const char *name)
+{
+    char want[96], have[96];
+    path_leaf_dir(model_path, want, sizeof(want));
+    if (!want[0]) return NULL;
+
+    for (int i = 0; i < OBJTYPE_MAX; i++) {
+        const ObjTypeRecord *t = &g_types[i];
+        if (!t->used) continue;
+        for (int k = 0; k < t->clip_count; k++) {
+            if (!t->clip_path[k][0]) continue;
+            if (name && strcasecmp(t->clip_name[k], name) != 0) continue;
+            path_leaf_dir(t->clip_path[k], have, sizeof(have));
+            if (have[0] && strcasecmp(have, want) == 0)
+                return t->clip_path[k];
+        }
+    }
+    return NULL;
+}
+
 const ObjTypeRecord *objtype_get(int type, int space)
 {
     const ObjTypeRecord *t = slot(type);

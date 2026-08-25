@@ -28924,3 +28924,57 @@ Anfang an.
 
 Punkt (c) aus (337) -- Typ 3 bekommt erst `JACK.AAD`, dann `ENEMY_NORMAL.AAD` -- bleibt
 unveraendert echt und offen.
+
+## (339) RUECKNAHME zu (336): die Klammern trafen die Gegner durch ZUFALL
+
+(337) hatte notiert, `API[82]` bekomme fuer Jack und einen Gegner denselben Typindex 3
+-- eingeordnet als "Indexraum-Kollision wie in (329)". Beim Nachsehen ist es etwas
+anderes und Schlimmeres.
+
+**`API[82]`s `type` ist eine ROLLE, kein Assetindex.** Die Aufrufstellen zeigen es
+unmittelbar: das Skript ruft erst `API[50](dir, name, 3)` -- "lade das als Rolle 3" --
+und direkt danach `API[82](3, dir, name, 0, 0)`. `api_050`s eigener Kommentar hat die
+Rollen laengst ausgezaehlt: 3 (154 Aufrufe), 4, 5, 6, 93. Rolle 3 heisst "der
+Koerper dieses Akteurs". Jacks Skript vergibt sie fuer Jack, das Gegnerskript fuer
+seinen Gegner -- **beide zu Recht**. Es ist keine Kollision, sondern eine Zahl, die
+nie ein Schluessel war.
+
+**`api_173`s `arg2` ist dagegen ein Griff in die Namensregistrierung.** Zur Laufzeit
+belegt:
+
+    named_res[0] role=3  <- assets/HERO/OBJECT/JACK/JACK.AOB
+    named_res[1] role=-1 <- assets/ENEMIES/OBJECT/ENEMIES/BALDBIKER.AOB
+    named_res[2] role=-1 <- .../MAGNUSBIKER.AOB
+    named_res[3] role=-1 <- .../PUBERTBIKER.AOB
+
+Die Gegner haben also die Griffe **2, 3, 4** (Index+1), und `API[82]` bekam die Rollen
+**2, 3, 4, 6**. Zwei voellig verschiedene Zahlenraeume, beide klein und ab 0 -- in
+S22_GS ueberlappen sie zufaellig.
+
+**Damit war (336)s Ergebnis Glueck.** "6 von 9 Gegnern bekommen ihre Ruhehaltung" kam
+nicht aus einer Zuordnung, sondern daraus, dass `objtype[2]` zufaellig Klammern
+enthielt, als der Gegner mit Griff 2 danach fragte. Und der Verzeichnisfilter aus
+(336), den ich dort als Sicherheitsnetz eingebaut hatte, war in Wahrheit **das einzige,
+was die falschen Treffer aussortierte** -- daher auch die drei ohne Klammer und daher
+Jacks `STAND.AOA` vor dem Filter.
+
+> **Merksatz: zwei kleine Ganzzahlen aus verschiedenen Quellen passen irgendwann
+> zusammen.** Ein Treffer ist kein Beleg fuer eine Zuordnung, solange nicht gezeigt
+> ist, dass beide Zahlen aus **derselben** Vergabestelle stammen. Die Probe kostet
+> einen Lauf: beide Raeume ausdrucken und nebeneinanderlegen.
+
+**Behoben, indem der Schluessel wegfaellt.** `objtype_find_clip(model_path, name)`
+durchsucht alle Typdatensaetze nach einer Klammer, die im **Verzeichnis des Modells**
+liegt. Das Verzeichnis ist der belastbare Bezug -- die Klammern eines Gegners liegen
+bei seinem Modell --, und kein Schluessel ist besser als ein zufaellig passender.
+
+Danach, gemessen: **9 von 9** statt 6 von 9.
+
+**Was dabei verlorengeht, und das gehoert gesagt:** vorher bekamen einige Gegner
+`FAT_STAND.AOA`, jetzt bekommen alle `NORMAL_STAND.AOA` -- die erste Klammer im
+richtigen Verzeichnis. Die Unterscheidung ist echt (`ENEMY_NORMAL.AAD` gegen
+`S22_GS_MOTORMEK.AAD` beschreiben verschiedene Koerpertypen), aber welcher Gegner
+welchen Koerpertyp hat, entscheidet auf der DC der Objekttyp-Datensatz, den dieser
+Port nicht einheitlich fuehrt. Die alte Zuordnung sah richtiger aus, war aber
+gewuerfelt; die neue ist gleichfoermig und nachvollziehbar. Sobald der Indexraum aus
+(325)/(326) steht, faellt die Unterscheidung von selbst an.

@@ -1742,6 +1742,87 @@ static void asb_traffic_selftest(void)
         }
         fprintf(stderr, "[verkehr-test] im Bild: %d von %d aktiven\n",
                 on, traffic_active_count());
+
+        /* Wenn das Bild leer ist, ist die Frage nicht "wo ist mein Objekt",
+         * sondern "wo ist alles andere" (todo (355)). Also: wo steht die
+         * Kamera, wo liegen die geladenen Objekte, und wie viele davon
+         * projizieren ueberhaupt ins Bild? */
+        float R[9], cam[3];
+        for (int r = 0; r < 3; r++)
+            for (int c2 = 0; c2 < 3; c2++) R[r*3+c2] = vw[c2*4+r];
+        /* cam = -R^T * t */
+        for (int r = 0; r < 3; r++)
+            cam[r] = -(R[0*3+r]*vw[12] + R[1*3+r]*vw[13] + R[2*3+r]*vw[14]);
+        fprintf(stderr, "[verkehr-test] Kamera bei (%.0f, %.0f, %.0f)\n",
+                cam[0], cam[1], cam[2]);
+
+        ObjectManager *m2 = objman_get_global();
+        int nobj = 0, nvis = 0, ngeo = 0;
+        float lo[3] = {0}, hi[3] = {0}; int haveb = 0;
+        for (int i = 0; m2 && i < m2->count; i++) {
+            const GameObject *o = objman_get(m2, i);
+            if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
+            nobj++;
+            if (o->aob_model) ngeo++;
+            const float *q = o->pos;
+            if (!haveb) { for (int r=0;r<3;r++){lo[r]=hi[r]=q[r];} haveb=1; }
+            else for (int r=0;r<3;r++){ if(q[r]<lo[r])lo[r]=q[r]; if(q[r]>hi[r])hi[r]=q[r]; }
+            float e2[4], c3[4];
+            for (int r = 0; r < 4; r++)
+                e2[r] = vw[0*4+r]*q[0] + vw[1*4+r]*q[1] + vw[2*4+r]*q[2] + vw[3*4+r];
+            for (int r = 0; r < 4; r++)
+                c3[r] = pj[0*4+r]*e2[0] + pj[1*4+r]*e2[1] + pj[2*4+r]*e2[2] + pj[3*4+r]*e2[3];
+            if (c3[3] > 0.0f) {
+                float ax=c3[0]/c3[3], ay=c3[1]/c3[3], az=c3[2]/c3[3];
+                if (ax>=-1&&ax<=1&&ay>=-1&&ay<=1&&az>=-1&&az<=1) nvis++;
+            }
+        }
+        fprintf(stderr, "[verkehr-test] objman: %d aktiv, %d mit Geometrie, "
+                        "%d im Frustum\n", nobj, ngeo, nvis);
+        if (haveb)
+            fprintf(stderr, "[verkehr-test] Objekt-Huellbox x[%.0f..%.0f] "
+                            "y[%.0f..%.0f] z[%.0f..%.0f]\n",
+                    lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+
+        /* Dieselben Tore wie `objman_render_all()`, hier nur gezaehlt:
+         * `render_mode == 2` ueberspringt, und `draw_type` waehlt den
+         * Durchgang. Das trennt "nicht abgeschickt" von "abgeschickt und
+         * unsichtbar" -- ohne object.c anzufassen. */
+        int skip_mode = 0, dt_cnt[8] = {0}, submit = 0;
+        for (int i = 0; m2 && i < m2->count; i++) {
+            const GameObject *o = objman_get(m2, i);
+            if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
+            if (o->render_mode == 2) { skip_mode++; continue; }
+            int d = o->draw_type;
+            if (d >= 0 && d < 8) dt_cnt[d]++;
+            submit++;
+        }
+        fprintf(stderr, "[verkehr-test] Zeichentore: %d wegen render_mode==2 "
+                        "uebersprungen, %d wuerden abgeschickt\n",
+                skip_mode, submit);
+        fprintf(stderr, "[verkehr-test] draw_type:");
+        for (int d = 0; d < 8; d++) if (dt_cnt[d]) fprintf(stderr, " %d=%d", d, dt_cnt[d]);
+        fprintf(stderr, "\n");
+
+        /* A/B-Probe: `HH_TRAFFIC_ONLY=1` schaltet in DIESEM Bild alles ab,
+         * was kein Fahrzeug ist. Erscheint der Verkehr danach im Bild, war
+         * er vorher verdeckt -- und das Bild zeigte eine Flaeche vor der
+         * Linse, nicht ein fehlendes Objekt. Ohne diese Probe waere
+         * "unsichtbar" nicht von "verdeckt" zu unterscheiden. */
+        const char *only = getenv("HH_TRAFFIC_ONLY");
+        if (only && only[0] == '1') {
+            int off2 = 0;
+            for (int i = 0; m2 && i < m2->count; i++) {
+                GameObject *o = objman_get(m2, i);
+                if (!o || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
+                int is_car = 0;
+                for (int k = 0; k < traffic_count(); k++)
+                    if (traffic_object(k) == o) { is_car = 1; break; }
+                if (!is_car) { o->flags &= ~OBJ_FLAG_ACTIVE; off2++; }
+            }
+            fprintf(stderr, "[verkehr-test] A/B: %d Nicht-Fahrzeuge "
+                            "abgeschaltet\n", off2);
+        }
     }
 }
 

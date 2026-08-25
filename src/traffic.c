@@ -612,6 +612,12 @@ void traffic_tick(float dt)
 
 int traffic_count(void) { return s_count; }
 
+struct GameObject *traffic_object(int i)
+{
+    if (i < 0 || i >= s_count) return NULL;
+    return s_cars[i].obj;
+}
+
 int traffic_active_count(void)
 {
     int n = 0;

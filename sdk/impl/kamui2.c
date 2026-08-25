@@ -376,7 +376,21 @@ enum {
 };
 
 #define MAX_BATCH_VERTS     131072   /* 128K verts per context — supports full level scenes */
-#define MAX_RECORDED_STRIPS   4096   /* was 64; complex scenes need many more strip slots */
+/* War 64, dann 4096 -- und 4096 war immer noch zu klein. Gemessen mit
+ * `HH_VTX=1` (die Sonde zaehlt jetzt auch verworfene Streifen):
+ *
+ *     FACTORYAREA, Kontext OPAQUE0:  21449 von 25545 Streifen VERWORFEN
+ *     BEACHAREA,   Kontext OPAQUE0:  10434 von 14530 Streifen VERWORFEN
+ *
+ * `kmStartStrip()` bricht bei voller Liste still ab, also fehlten in den
+ * grossen Aussenlevels 72 bis 84 Prozent der Geometrie -- ohne Fehlermeldung
+ * und ohne dass es je jemandem auffiel, weil die Levelszene aus anderen
+ * Gruenden ohnehin nichts Deutbares zeigte (todo (355)-(358)).
+ *
+ * 32768 deckt den gemessenen Hoechstwert mit Luft. Kosten: die Streifenliste
+ * waechst je Kontext auf das Achtfache; die Sonde druckt `sizeof` beim
+ * ersten Bild, damit die Zahl nicht geraten werden muss. */
+#define MAX_RECORDED_STRIPS  32768
 
 typedef struct {
     float    x, y, z;
@@ -825,6 +839,7 @@ static const int g_render_order[CTX_COUNT] = {
  * Vertices an, und wenn ja, mit sinnvollen Koordinaten? Ausgabe einmal je Bild
  * in `render_contexts()`. */
 static long  g_vtx_seen[CTX_COUNT], g_vtx_dropped[CTX_COUNT];
+static long  g_strip_want[CTX_COUNT], g_strip_lost[CTX_COUNT];
 static float g_vtx_lo[CTX_COUNT][3], g_vtx_hi[CTX_COUNT][3];
 static int   g_vtx_any[CTX_COUNT];
 
@@ -840,6 +855,15 @@ static void render_contexts(void)
 {
     if (hh_vtx_probe()) {
         static long shown = 0;
+        {   static int mem_once = 0;
+            if (!mem_once) {
+                mem_once = 1;
+                fprintf(stderr, "[vtx] RenderContext = %zu KiB je Kontext, "
+                                "%zu Kontexte, zusammen %zu MiB\n",
+                        sizeof(RenderContext) / 1024, (size_t)CTX_COUNT,
+                        (sizeof(RenderContext) * CTX_COUNT) / (1024 * 1024));
+            }
+        }
         {   /* Die Modelview beim Flush. `context_apply_projection` setzt nur
              * die PROJEKTION; die Modelview ist laut Kommentar dort "caller's
              * responsibility -- set before kmRender()". Overlay-Haken laufen
@@ -877,6 +901,10 @@ static void render_contexts(void)
                                 "im Puffer %d, Streifen %d", c, g_vtx_seen[c],
                         g_vtx_dropped[c], g_ctx[c].vert_count,
                         g_ctx[c].strip_count);
+                if (g_strip_lost[c])
+                    fprintf(stderr, "  ** %ld von %ld Streifen VERWORFEN "
+                            "(MAX_RECORDED_STRIPS=%d) **",
+                            g_strip_lost[c], g_strip_want[c], MAX_RECORDED_STRIPS);
                 if (g_vtx_any[c])
                     fprintf(stderr, "  x[%.0f..%.0f] y[%.0f..%.0f] z[%.0f..%.0f]",
                             g_vtx_lo[c][0], g_vtx_hi[c][0], g_vtx_lo[c][1],
@@ -886,6 +914,7 @@ static void render_contexts(void)
         }
         for (int c = 0; c < CTX_COUNT; c++) {
             g_vtx_seen[c] = g_vtx_dropped[c] = 0;
+            g_strip_want[c] = g_strip_lost[c] = 0;
             g_vtx_any[c] = 0;
         }
     }
@@ -949,6 +978,10 @@ void kmContinuePass(int *pass)
     (void)pass;
     RenderContext *rc = &g_ctx[g_active_ctx];
     rc->strip_ready = 1;
+    if (hh_vtx_probe()) {
+        g_strip_want[g_active_ctx]++;
+        if (rc->strip_count >= MAX_RECORDED_STRIPS) g_strip_lost[g_active_ctx]++;
+    }
     if (rc->strip_count >= MAX_RECORDED_STRIPS) return;
 
     int start = (rc->strip_count == 0)

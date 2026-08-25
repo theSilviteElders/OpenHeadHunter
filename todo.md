@@ -30698,3 +30698,80 @@ Balken unveraendert bei 42,8 %: keine `CALL_API` beruehrt.
 `scene_preview` auf mehrere Level laufen lassen und die Bilder ansehen. Das ist billig
 geworden -- ein Aufruf je Level -- und es ist die erste Gelegenheit dieser Sitzung, die
 Geometriearbeit des Ports ueberhaupt zu beurteilen statt nur zu zaehlen.
+
+---
+
+(360) 2026-08-25 -- **`scene_preview` auf mehrere Level -- und dabei die zweite stille
+Geometriebremse gefunden: 84 % der Streifen wurden verworfen.**
+
+## Zuerst eine eigene Zutat zurueckgenommen
+
+`scene_preview` setzte bei JEDEM Objekt `OBJ_FLAG_VISIBLE` -- ein Ueberbleibsel der
+Fehlersuche aus (359), als noch nicht klar war, warum nichts gezeichnet wird. Der echte
+Grund lag in `parse_inline_mesh()` und ist behoben; die Zeile musste weg, denn
+`asw_loader.c` loescht `VISIBLE` **absichtlich**: es versteckt in einer LOD-Gruppe alle
+Stufen unterhalb der besten. In BEACHAREA betraf das 99 Objekte, in FACTORYAREA 108 --
+mein Zwangsschalter haette alle LOD-Stufen uebereinander gezeichnet.
+
+> **Merksatz: was man zur Fehlersuche einbaut, gehoert nach dem Fund wieder heraus.** Ein
+> Hilfsmittel, das im Werkzeug stehen bleibt, wird beim naechsten Mal als Befund gelesen.
+
+## Zwei Bremsen, beide still
+
+**(a) Die Fernebene.** Die selbstgerechnete Kamera stand bei BEACHAREA 287023 Einheiten
+weg, die feste Fernebene lag bei 200000 -- das ganze Level lag dahinter, und das Bild
+hatte **genau eine Farbe**. Jetzt werden Nah- und Fernebene aus dem Kameraabstand
+abgeleitet.
+
+**(b) `MAX_RECORDED_STRIPS`.** `kmStartStrip()` bricht bei voller Liste **still** ab. Die
+Sonde zaehlt jetzt auch die Verworfenen:
+
+    FACTORYAREA, OPAQUE0:  21449 von 25545 Streifen VERWORFEN  (84 %)
+    BEACHAREA,   OPAQUE0:  10434 von 14530 Streifen VERWORFEN  (72 %)
+
+In den grossen Aussenlevels fehlten also mehr als drei Viertel der Geometrie -- ohne
+Fehlermeldung. Die Grenze stand auf 4096 (vorher 64), jetzt **32768**, gemessen am
+Hoechstwert plus Luft. Kosten, von der Sonde ausgerechnet statt geschaetzt:
+`RenderContext` = 3840 KiB je Kontext, 9 Kontexte, **zusammen 33 MiB**.
+
+## Gemessen
+
+    Level          vorher                       nachher
+    FACTORYAREA    4096 Streifen, 537 Farben    25545 Streifen, 8133 Farben
+    BEACHAREA      4096 Streifen,   1 Farbe     14530 Streifen,  149 Farben
+    Spiel (idx 8)  --                           25545 Streifen, 0 verworfen
+
+Die Spielzahl ist dieselbe wie die des Werkzeugs -- zwei getrennte Programme, derselbe
+Wert.
+
+## Und eine dritte Zutat: die Rahmung
+
+Die Selbstrahmung nahm die rohe Huellbox. Die wird von wenigen weit entfernten Polygonen
+bestimmt (BEACHAREA reicht bis x=132948, das Level selbst liegt um den Ursprung), und das
+Ergebnis war ein fingernagelgrosses Level in der Bildmitte. Jetzt: Schwerpunkt aller
+Kollisionsvertices plus doppelter **mittlerer** Abstand. FACTORYAREA ging dadurch von 1800
+auf 8133 Farben.
+
+Angesehen zeigt FACTORYAREA jetzt eine wiedererkennbare Fabrik-/Stadtlandschaft mit
+Strassenzuegen.
+
+## Was dabei auffiel und NICHT untersucht ist
+
+- Die meisten Flaechen sind weiss/untexturiert. Die `.PVR` liegen vermutlich in anderen
+  Archiven, die das Werkzeug nicht mountet -- geprueft ist das nicht.
+- Lange duenne weisse Platten strahlen vom Zentrum weg. Das koennen Billboards, kaputte
+  LOD-Stufen oder ein Vertexfehler sein. Nicht untersucht.
+- BEACHAREA bleibt bei 149 Farben. Ob das an der Rahmung, an fehlenden Texturen oder am
+  Level selbst liegt, ist offen.
+
+Diese drei sind **Beobachtungen aus einem Bild**, keine Befunde. Sie stehen hier, damit
+die naechste Runde sie messen kann, statt sie neu zu entdecken.
+
+Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Die weissen Flaechen. Es ist die groesste sichtbare Abweichung, sie betrifft jedes Level,
+und sie ist billig zu pruefen: `aob_surf_vram_now()` liefert je Flaeche die Texturadresse
+-- zaehlen, wie viele davon 0 sind, trennt "Textur nicht geladen" von "Textur nicht
+gebunden".

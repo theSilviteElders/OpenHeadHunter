@@ -4317,13 +4317,24 @@ static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animat
     { float b0[2], b1[2]; int nv;
       asb_type_model_bounds(type, b0, b1, &nv, &space); }
 
-    int loaded = 0;
+    /* Ein Manifest ERSETZT den Satz des Typs, es ergaenzt ihn nicht. */
+    objtype_reset_clips(type, space);
+
+    int loaded = 0, kept = 0;
     for (int i = 0; i < m.clip_count; i++) {
         char path[192]; path[0] = 0;
         int got = preload_object_clip(name2, m.clip_names[i], path, sizeof(path));
         loaded += got;
-        objtype_add_clip(type, space, name2, m.clip_names[i], got ? path : NULL);
+        kept += objtype_add_clip(type, space, name2, m.clip_names[i],
+                                 got ? path : NULL);
     }
+    /* Eine stille Kuerzung waere hier nicht zu sehen -- `aad_loader.h`
+     * beschreibt genau den Fall ("'64 clip(s), 64 loaded' read like a
+     * success"). Also wird sie gemeldet. */
+    if (kept < m.clip_count)
+        fprintf(stderr, "[objtype] WARNUNG: Typ %d -- nur %d von %d Klammern "
+                        "abgelegt (OBJTYPE_CLIP_MAX = %d)\n",
+                type, kept, m.clip_count, OBJTYPE_CLIP_MAX);
 
     fprintf(stderr, "[asb] load_object_animation_manifest: type=%d '%s' -- %d clip(s), "
             "%d loaded, %d STAT node(s), %d event list(s)\n",

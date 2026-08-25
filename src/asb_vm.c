@@ -17,6 +17,7 @@
 #include "music.h"
 #include "object_type.h"
 #include "ped_path.h"
+#include "traffic.h"
 #include "audio64.h"
 #include "seq_puzzle.h"
 #include "ui_text.h"
@@ -1562,6 +1563,42 @@ static void asb_delta_selftest(void)
  * einen Quader" und "unter einer Instanz liegt wirklich einer". Ohne Instanz
  * mit passendem type_handle bleibt er 0, egal wie richtig die Geometrie ist.
  */
+/* Verkehr: die Zahlen, nicht das Urteil.
+ *
+ * `HH_TRAFFIC_TEST=<bild>` druckt bei diesem Bild Strassenzahl, gesetzte
+ * Fahrzeuge, deren Positionen und die gezeichneten Schattenvierecke.
+ * `HH_TRAFFIC_OFF=1` ist der KONTROLLARM: derselbe Level, dasselbe Bild,
+ * aber api_103 setzt nichts. Beide Laeufe zusammen zeigen, ob die Zahlen
+ * wirklich am Verkehr haengen -- eine Schattenzahl allein zeigt das nicht,
+ * denn Schatten koennten auch von etwas anderem kommen. */
+static void asb_traffic_selftest(void)
+{
+    static int off = 0; static long want = -1;
+    if (off) return;
+    if (want < 0) {
+        const char *e = getenv("HH_TRAFFIC_TEST");
+        if (!e || !e[0]) { off = 1; return; }
+        want = strtol(e, NULL, 0);
+        if (want <= 0) want = 120;
+    }
+    long f = (long)kmyGetFrameCount();
+    if (f < want) return;
+    off = 1;
+
+    const char *ctl = getenv("HH_TRAFFIC_OFF");
+    fprintf(stderr, "[verkehr-test] Bild %ld, Kontrollarm=%s\n",
+            f, (ctl && ctl[0] == '1') ? "AN (api_103 setzt nichts)" : "aus");
+    fprintf(stderr, "[verkehr-test] Strassenknoten=%d  Fahrzeuge=%d  "
+                    "Schattenvierecke=%d\n",
+            traffic_road_count(), traffic_count(), ground_shadow_drawn());
+    for (int i = 0; i < traffic_count() && i < 12; i++) {
+        float p[3]; int road = -1, pt = -1;
+        if (!traffic_get(i, p, &road, &pt)) continue;
+        fprintf(stderr, "[verkehr-test]   #%d Strasse %d Punkt %d  "
+                        "(%.1f, %.1f, %.1f)\n", i, road, pt, p[0], p[1], p[2]);
+    }
+}
+
 static void asb_shadow_selftest(void)
 {
     static int off = 0; static long want = -1;
@@ -2083,6 +2120,11 @@ void asb_manager_execute_all(asb_manager_t *m)
      * Skript noch in diesem Bild freigeben. */
     interaction_mode_tick();
     puzzle_input_tick();
+    /* Ein Bild Verkehr. Nach den Modalzustaenden, weil ein angehaltenes
+     * Skript den Verkehr nicht anhaelt -- auf der DC laeuft er in
+     * FUN_8c0394a6 unabhaengig von der Skriptschleife. */
+    traffic_tick(1.0f / 60.0f);
+    asb_traffic_selftest();
     asb_shadow_selftest();
     asb_delta_selftest();
     asb_shot_hook();

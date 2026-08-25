@@ -34,6 +34,7 @@
 #include "music.h"
 #include "object_type.h"
 #include "ped_path.h"
+#include "traffic.h"
 #include "puzzle_input.h"
 #include "cani_loader.h"
 #include "ui_text.h"
@@ -4821,6 +4822,18 @@ static void api_102(asb_script_t *s)   /* [102] FUN_8c022c14  crowd_system_comma
     asb_pop_int(s);
 }
 
+#define ASB_VEHICLE_SLOTS 17
+
+typedef struct {
+    char  dir[64];
+    char  name[64];
+    char  ahf[256];   /* archive path, empty when the model is not in the mount */
+    float weight;     /* API[106]'s per-type spawn weight */
+    int   registered;
+} AsbVehicleType;
+
+static AsbVehicleType g_vehicle_types[ASB_VEHICLE_SLOTS];
+
 static void api_103(asb_script_t *s)   /* [103] init_pedestrian_crowd(count, scale) — FUN_8c0230b4 -> FUN_8c03a368 */
 {
     /* DC: pops 2 ints, forwards them to FUN_8c03a368 — sits immediately
@@ -4841,8 +4854,82 @@ static void api_103(asb_script_t *s)   /* [103] init_pedestrian_crowd(count, sca
      * 100 before use). No return value. Ground-truthed via FUN_8c0230b4
      * -> FUN_8c03a368 -> FUN_8c0992fc/FUN_8c0b6cc4/FUN_8c098d44. No such
      * crowd system exists on this port, so pop the correct count
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s); asb_pop_int(s);
+     * (previous stub popped nothing — same bug class as API[397] etc.).
+     *
+     * 2026-08-25: UMGESETZT, und der Kommentar oben ist in zwei Punkten
+     * zu berichtigen -- beide ausgelesen, nicht umformuliert:
+     *
+     *   1. `DAT_8c151d14` ist KEINE Freigabeflagge, sondern die ANZAHL der
+     *      Strassenknoten. Ihre einzigen Schreiber stehen im .ASW-Lader
+     *      `FUN_8c0bc854`: Fall 10 (`WROA`) liest sie als u16 und legt
+     *      `anzahl * 0x6c` Byte an, dann wird sie auf 0 gesetzt und von
+     *      Fall 14 (`ROAS`) je Satz wieder hochgezaehlt.
+     *   2. Gesetzt wird NICHT "entlang der Fussgaengerpfade". Der Rumpf
+     *      wuerfelt je Fahrzeug eine Strasse und laeuft deren Polylinie
+     *      ab -- siehe traffic.h fuer die beiden Zeilen, die das zeigen.
+     *      todo.md (343) hatte das Pfadfeld bereits ausgeschlossen; hier
+     *      steht jetzt, was stattdessen gilt.
+     *
+     * Reihenfolge aus dem Trampolin `FUN_8c0230b4`: erster Pop ist der
+     * Radius, zweiter die Anzahl. */
+    int32_t radius = asb_pop_int(s);
+    int32_t count  = asb_pop_int(s);
+
+    int want = traffic_begin(count, radius);
+    if (want <= 0) return;
+
+    /* Die gewichtete Auswahl aus dem Rumpf: nur Slots, die registriert
+     * sind UND ein Gewicht haben. `API[106]` setzt die Gewichte, `API[104]`
+     * die Eintraege. Faellt die Summe auf 0, schaltet die DC den Verkehr
+     * ab (`*0x8c205998 = 0`) -- hier ebenso. */
+    float total = 0.0f;
+    for (int i = 0; i < ASB_VEHICLE_SLOTS; i++)
+        if (g_vehicle_types[i].registered && g_vehicle_types[i].ahf[0] &&
+            g_vehicle_types[i].weight > 0.0f)
+            total += g_vehicle_types[i].weight;
+
+    if (total <= 0.0f) {
+        fprintf(stderr, "[traffic] kein Fahrzeugtyp mit Gewicht -- "
+                        "Verkehr aus (wie auf der DC)\n");
+        traffic_reset();
+        return;
+    }
+
+    for (int n = 0; n < want; n++) {
+        float roll = ((float)rand() / (float)RAND_MAX) * total;
+        int   pick = -1;
+        for (int i = 0; i < ASB_VEHICLE_SLOTS; i++) {
+            const AsbVehicleType *v = &g_vehicle_types[i];
+            if (!v->registered || !v->ahf[0] || v->weight <= 0.0f) continue;
+            roll -= v->weight;
+            pick = i;
+            if (roll <= 0.0f) break;
+        }
+        if (pick < 0) break;
+
+        /* Das Archiv steckt im gemerkten Pfad (`assets/<ARCHIV>/...`) --
+         * dieselbe Zerlegung wie bei den Gegnermodellen, aus demselben
+         * Grund: ein Fahrzeug liegt regelmaessig nicht im Levelarchiv. */
+        char arch[64] = {0};
+        const char *p = g_vehicle_types[pick].ahf;
+        const char *a = p ? strchr(p, '/') : NULL;
+        if (a) {
+            a++;
+            const char *b = strchr(a, '/');
+            if (b && b > a) {
+                size_t len = (size_t)(b - a);
+                if (len >= sizeof(arch)) len = sizeof(arch) - 1;
+                memcpy(arch, a, len);
+                arch[len] = 0;
+            }
+        }
+        traffic_add(pick + 1, OBJTYPE_SPACE_VEHICLE,
+                    g_vehicle_types[pick].ahf, arch[0] ? arch : NULL);
+    }
+
+    fprintf(stderr, "[traffic] API[103](anzahl=%d, radius=%d): %d Strassen, "
+                    "%d Fahrzeuge gesetzt\n",
+            count, radius, traffic_road_count(), traffic_count());
 }
 
 /* The traffic-vehicle catalog -- API[104] registers into it, API[105] reads
@@ -4866,17 +4953,7 @@ static void api_103(asb_script_t *s)   /* [103] init_pedestrian_crowd(count, sca
  * consumer of the handle (API[51], [54], [55], [152]) is still a stub, so the
  * convention is chosen to be useful rather than bit-compatible.  It is stated
  * here because a later pass wiring those consumers has to agree with it. */
-#define ASB_VEHICLE_SLOTS 17
-
-typedef struct {
-    char  dir[64];
-    char  name[64];
-    char  ahf[256];   /* archive path, empty when the model is not in the mount */
-    float weight;     /* API[106]'s per-type spawn weight */
-    int   registered;
-} AsbVehicleType;
-
-static AsbVehicleType g_vehicle_types[ASB_VEHICLE_SLOTS];
+/* Definition steht jetzt vor api_103, das sie braucht. */
 
 /* Same lifetime as the named-resource pool: flushed per level script reload,
  * NOT per archive -- the port mounts HERO/ENEMIES inside a level's own setup

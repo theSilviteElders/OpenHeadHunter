@@ -67,6 +67,7 @@ SRC_OBJS = \
     src/music.o \
     src/object_type.o \
     src/ped_path.o \
+    src/traffic.o \
     src/indicator.o \
     src/use_prompt.o \
     src/player_control.o \

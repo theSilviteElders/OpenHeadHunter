@@ -29932,3 +29932,108 @@ Naechster Schritt: die Herkunft der beiden Punkte `r15+0x8c` und `r15+0x80`. Das
 zwei Stapelstellen in derselben Funktion, ihre Schreiber stehen also im selben Rumpf --
 eine abgeschlossene, kleine Frage, im Gegensatz zu den 884 Zeilen von `FUN_8c0394a6`.
 Und sie beantwortet, WOHIN nachgesetzt wird, was die Bit-Zuordnung dann fast erzwingt.
+
+---
+
+(351) 2026-08-25 -- **Die beiden Nachsetzpunkte sind Schnittpunkte: `basis + t * richtung`,
+nur X und Z. Die Bit-Zuordnung schliesst sich von selbst.**
+
+Gesuchte Frage aus (350): woher kommen die Punkte bei `r15+0x8c` und `r15+0x80`.
+
+## Beide Punkte entstehen identisch
+
+Die Schreiber, ueber den ganzen Rumpf gesucht (Bereich `r15+0x80..0x94`):
+
+    0x8c03a012   fmov fr2,@(r0,r15)   r0=0x80    Punkt A .x
+    0x8c03a024   fmov fr2,@(r0,r15)   r0=0x88    Punkt A .z
+    0x8c03a098   fmov fr2,@(r0,r15)   r0=0x8c    Punkt B .x
+    0x8c03a0aa   fmov fr2,@(r0,r15)   r0=0x94    Punkt B .z
+
+**Vier Schreibzugriffe, nicht sechs: nur X und Z, y wird nie geschrieben.** Dasselbe
+Muster wie bei den Fussgaengerpfaden (`ped_path.h`: "`pt[4]`, also y, wird nicht
+geschrieben") und wie bei den ROM-Primitiven aus (348), die alle in XZ rechnen. Das
+Verkehrssystem kennt keine Hoehe -- die kommt erst spaeter aus `FUN_8c078758`.
+
+Und beide entstehen mit derselben Gestalt:
+
+    fmov @(r0,r15),fr2      basis
+    fmov @(r0,r15),fr0      t
+    fmov @(r0,r15),fr1      richtung
+    fmac fr0,fr1,fr2        fr2 += t * richtung
+    fmov fr2,@(r0,r15)      speichern
+
+Also `punkt = basis + t * richtung`, je Achse.
+
+## Das `t` kommt aus einer Division, und die Zweige sind symmetrisch
+
+Sechs `fdiv` im Rumpf. Vier stehen im Vorspann (`0x8c039dc4..0x8c039df8`, vor dem
+Matrixaufruf) und gehoeren zum Aufbau des Vierecks. Die anderen zwei stehen genau vor je
+einem Punkt:
+
+    Zweig A:  fcmp/gt 0x8c039fd6   fcmp/gt 0x8c039ff4   fdiv 0x8c039ffc
+              -> Punkt A (r15+0x80/0x88)  ->  or #4  (Bit 2)
+    Zweig B:  fcmp/gt 0x8c03a05c   fcmp/gt 0x8c03a07a   fdiv 0x8c03a082
+              -> Punkt B (r15+0x8c/0x94)  ->  or #2  (Bit 1)
+
+Zwei Vorzeichentests, dann eine Division fuer `t`, dann der interpolierte Punkt, dann ein
+Bit. Beide Zweige gleich gebaut. Zusammen mit den Kreuzprodukten aus (350) ist das die
+Gestalt einer **Strecken-Strecken-Schnittpruefung**: die beiden Vorzeichentests stellen
+fest, dass sich zwei Strecken ueberkreuzen, die Division liefert den Parameter, die
+Interpolation den Schnittpunkt.
+
+Welche zwei Strecken -- die Viereckkante gegen was -- ist **nicht gelesen**. Die Gestalt
+ist eindeutig, die Bedeutung der Operanden nicht.
+
+## Die Bit-Zuordnung prueft sich selbst
+
+Aus (350): Aufruf 1 haengt an `tst #2` (Bit 1) und kopiert `r15+0x8c`; Aufruf 2 haengt an
+`tst #4` (Bit 2) und kopiert `r15+0x80`.
+
+Aus dieser Runde: Zweig B schreibt `r15+0x8c` und setzt Bit 1; Zweig A schreibt
+`r15+0x80` und setzt Bit 2.
+
+**Beide Male dieselbe Paarung, aus zwei unabhaengigen Richtungen gefunden** -- einmal von
+den Aufrufstellen her, einmal von den Schreibern her. Jeder Zweig setzt genau das Bit,
+dessen Aufruf hinterher seinen Punkt liest. Das war nicht konstruiert; die zweite Haelfte
+kam eine Runde spaeter und haette widersprechen koennen.
+
+> **Merksatz: eine Zuordnung, die aus zwei Richtungen unabhaengig dasselbe ergibt, ist
+> geprueft -- eine, die man nur von einer Seite herleitet, ist eine Vermutung mit
+> Rueckendeckung.** Der Unterschied kostet hier nichts, weil beide Seiten ohnehin
+> gelesen werden mussten.
+
+## Bit 0
+
+`or #1` bei `0x8c03a0c0` steht auf dem Durchfallpfad -- erreichbar nur, wenn **keiner**
+der beiden Schnittzweige genommen wurde. Und Bit 0 bricht nach der Schleife das gesamte
+Nachsetzen ab (`bra` ans Ende, (349)). Also: ein Durchgang ohne Schnitt macht die ganze
+Runde ungueltig.
+
+## Der Ring, Stand jetzt
+
+    FUN_8c039d90   NAH-Viereck (radius*100), 4 Ecken, kameratransformiert
+      Schleife x4:
+        Differenzen, 2 Kreuzprodukte, 2 Vorzeichentests
+        Zweig A: t = num/den -> Punkt A = basis + t*richtung (XZ) -> Bit 2
+        Zweig B: dito        -> Punkt B                          -> Bit 1
+        sonst:                                                      Bit 0
+      nach der Schleife:
+        Bit 0 -> nichts
+        Bit 1 -> FUN_8c0394a6, Punkt B auf dem Stapel
+        Bit 2 -> FUN_8c0394a6, Punkt A auf dem Stapel
+
+## Offen
+
+- Gegen **was** die Viereckkante geschnitten wird. Das ist jetzt die einzige Luecke
+  zwischen "verstanden" und "baubar".
+- Der Rumpf von `FUN_8c0394a6` (todo (347)).
+
+## Nichts umgesetzt
+
+Balken unveraendert bei 42,8 %. Die Luecke oben ist genau die, die ein Nachsetzer im Port
+erfinden muesste.
+
+Naechster Schritt: die Operanden der Vorzeichentests zurueckverfolgen -- welche
+Stapelstellen in `fcmp/gt 0x8c039fd6` stecken und wer sie schreibt. Das ist dieselbe
+abgeschlossene Frage wie diese Runde, nur eine Ebene tiefer, und sie benennt die zweite
+Strecke.

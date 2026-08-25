@@ -1166,6 +1166,36 @@ int kmRender(int flip)
         }
     }
 
+    /* `HH_SHOT="<bild>:<pfad>"` -- ein Bild aufnehmen, gleich welche Szene
+     * laeuft. Der Haken sass frueher in `asb_vm.c`s Bildtakt und feuerte
+     * damit NUR in der Levelszene; `--scene 0` erzeugte gar kein Bild, und
+     * genau deshalb fehlte in todo (356) der entscheidende Kontrollarm.
+     * Hier steht er vor dem Tausch, solange der Rueckpuffer noch das
+     * fertige Bild haelt. */
+    {
+        static int shot_off = 0; static long shot_at = -1;
+        static char shot_path[512];
+        if (!shot_off) {
+            if (shot_at < 0) {
+                const char *e = getenv("HH_SHOT");
+                if (!e || !e[0]) shot_off = 1;
+                else {
+                    const char *c = strchr(e, ':');
+                    shot_at = strtol(e, NULL, 0);
+                    snprintf(shot_path, sizeof(shot_path), "%s",
+                             c ? c + 1 : "/tmp/hh_shot.ppm");
+                    if (shot_at <= 0) shot_at = 120;
+                }
+            }
+            if (!shot_off && (long)frame_count >= shot_at) {
+                shot_off = 1;
+                kmySaveScreenshot(shot_path);
+                fprintf(stderr, "[shot] Bild %ld -> %s\n",
+                        (long)frame_count, shot_path);
+            }
+        }
+    }
+
     SDL_GL_SwapWindow(window);
     frame_count++;
     fps_frame_count++;

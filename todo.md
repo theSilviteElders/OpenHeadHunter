@@ -30461,3 +30461,67 @@ Das ist eine Zeile in `kamui2.c`s Bildschleife statt im Skript-Tick, und es lief
 fehlenden Kontrollarm: zeichnet der Browser headless Modelle, ist die Levelszene schuld;
 zeichnet er auch nichts, liegt es am offscreen-Kontext und alle 3D-Messungen dieser
 Sitzung sind daran zu pruefen.
+
+---
+
+(357) 2026-08-25 -- **Der fehlende Kontrollarm aus (356), geholt: offscreen-3D
+funktioniert. Der Defekt sitzt in der Levelszene.**
+
+## Erst das Werkzeug reparieren
+
+`asb_shot_hook()` sass in `asb_vm.c`s Bildtakt und feuerte damit **nur in der
+Levelszene** -- `--scene 0` erzeugte gar kein Bild. Deshalb fehlte in (356) genau der Arm,
+der die Ursache eingrenzt. Der Haken steht jetzt in `sdk/impl/kamui2.c` unmittelbar vor
+`SDL_GL_SwapWindow`, solange der Rueckpuffer das fertige Bild haelt, und feuert in jeder
+Szene.
+
+> **Merksatz: wenn ein Kontrollarm "nicht erreichbar" ist, ist das eine Aussage ueber das
+> Messwerkzeug, nicht ueber die Frage.** Zwei Zeilen verschieben hat ihn erreichbar
+> gemacht.
+
+## Zwei Arme, und der erste reicht nicht
+
+**Browserszene** (`--scene 0 --ahf-index 5`): 5855 verschiedene Farben statt zweier
+Flaechen -- aber das Bild ist das **PVR-Texturgitter**, `DRAWCALLS 30, TRIS 60`, also 30
+Vierecke. Das belegt 2D-Textur-Rendering und **nicht** 3D. Ein Arm, der die Frage nur
+halb trifft, ist kein Arm.
+
+**`aob_preview`** (dasselbe `sdk/impl/kamui2.c`, derselbe `src/aob_loader.c` wie das
+Spiel):
+
+    ./aob_preview ../dump_v2/cd1/AHFDATA/HERO.AHF "HEADHUNTER\OBJECT\JACK\JACKHALFACTION.AOB" ...
+    bounds (-26.8 -23.3 -14.8) .. (47.6 23.3 19.6), framing radius 47.1
+    -> 8382 verschiedene Farben, 82 % schwarzer Hintergrund
+
+Angesehen: ein echter texturierter 3D-Render von Jack, mit Stoff, Schattierung und
+Umgebungsspiegelung. **Offscreen-GL zeichnet 3D**, und zwar durch genau den Renderer, den
+das Spiel benutzt.
+
+## Damit ist eingegrenzt
+
+    ausgeschlossen (356):  Kameralage, Zeichentore, Nebel, die WIP des Nutzers
+    ausgeschlossen (357):  der offscreen-Kontext, kamui2.c, aob_loader.c
+    bleibt:                die Levelszene
+
+Und `render_contexts()` faellt auch aus: es steht einmal in `kamui2.c` (Zeile 1115),
+innerhalb der szenenunabhaengigen Bildschleife. Der Flush findet also statt.
+
+Damit bleiben genau zwei Moeglichkeiten, und beide sind messbar:
+1. Die vom `obj_render`-Pfad abgeschickten Vertices sind falsch -- die Software-
+   Vortransformation benutzt die Kamera, und wenn die zum Zeitpunkt des Abschickens nicht
+   steht, landet alles ausserhalb.
+2. Der Kontext wird nach dem Abschicken und vor dem Flush geleert.
+
+## Nebenbefund fuer alle bisherigen Messungen
+
+Alle 3D-Messungen dieser Sitzung, die ueber `aob_preview` oder `aob_viewer` liefen, sind
+davon **nicht** betroffen -- die zeichnen nachweislich. Betroffen sind ausschliesslich
+Bildschirmfotos aus der Levelszene, und das sind in dieser Sitzung genau zwei ((344) und
+(355)), beide bereits als "zeigt nichts" vermerkt.
+
+## Naechster Schritt
+
+Die abgeschickten Vertices zaehlen und ihren Wertebereich drucken -- in `kamui2.c`s
+Vertexannahme, also in einer Datei, die nicht dem Nutzer gehoert. Kommen aus der
+Levelszene Vertices mit sinnvollen Bildkoordinaten an, ist es Moeglichkeit 2; kommen sie
+verrueckt oder gar nicht an, ist es Moeglichkeit 1.

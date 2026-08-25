@@ -29753,3 +29753,85 @@ Naechster Schritt: `FUN_8c039d90` ist der letzte ungelesene Teil des Rings -- di
 Naehe-Haelfte, die das Viereck aus `radius*100` baut. `FUN_8c039008` (die Ferne, der
 Abwurf) ist in (346) gelesen; dieselbe Gestalt an der anderen Grenze sollte in einem
 Bruchteil der Zeit lesbar sein, und erst mit beiden Haelften ist der Ring formulierbar.
+
+---
+
+(349) 2026-08-25 -- **Die Nah-Haelfte gelesen; der Hysterese-Ring ist damit strukturell
+vollstaendig.**
+
+`FUN_8c039d90`, Bereich `0x8c039d90..0x8c03a368`, rund 750 Befehle. Wieder nicht ueber
+das Dekompilat, sondern ueber drei billige Messungen.
+
+## Der ganze Rumpf ruft genau zwei Dinge
+
+`--find-calls` ueber den Bereich, gegen zwoelf Kandidaten geprueft:
+
+    FUN_8c0cd164   1 Aufrufstelle (0x8c039e34)   Matrix x Punkt
+    FUN_8c0394a6   2 Aufrufstellen (0x8c03a134, 0x8c03a15c)   der Nachsetzer
+
+Sonst nichts. Damit ist die Hierarchie geschlossen, und zwar von oben nach unten belegt:
+
+    FUN_8c04d830 (Bildschleife)
+     └ if (DAT_8c14adc0)  FUN_8c03ae0a                  Verkehrstick, Tor aus (345)
+         ├ FUN_8c039d90   NAH-Viereck (radius*100)      -> FUN_8c0394a6, Nachsetzen
+         └ FUN_8c039008   FERN-Viereck (radius*200)     -> Abwurf, inline, aus (346)
+
+Der Nachsetzer wird also **aus der Nah-Haelfte heraus** gerufen. Das war das fehlende
+Glied: (347) konnte sagen, WAS `FUN_8c0394a6` tut, aber nicht, wohinein es setzt.
+
+## Die vier Ecken, unabhaengig bestaetigt
+
+Der Kopf der Funktion enthaelt **vier `fldi0`** -- vier geladene Nullen. Das sind die
+y-Komponenten der vier Eckpunkte, und es bestaetigt die Lesart aus (346) ("vier Punkte in
+XZ, y = 0") aus einer zweiten Richtung: dort kam sie aus der Zuweisungsgestalt im
+Dekompilat, hier aus vier Befehlen, die nichts anderes bedeuten koennen.
+
+## Die Maske
+
+Nach dem Transformieren laeuft eine zweite Schleife, und ihr Ende ist eindeutig:
+
+    r1++;  *(r15+0xa8) = r1
+    mov #4,r3;  cmp/ge r3,r2;  bt weiter
+    bra 0x8c039edc                      <- Schleifenanfang, VIER Durchgaenge
+    weiter:
+    r0 = *(r15+0xa4)                    <- die in der Schleife gefuellte Maske
+    tst #1,r0;  bf -> bra 0x8c03a162    <- Bit 0 gesetzt: gar nichts tun
+    tst #2,r0;  bt ueberspringen
+        ...;  r5 = *(r15+0xb8);  r4 = *(r15+0xbc);  bsr FUN_8c0394a6
+    tst #4,r0;  bt ende
+        ...;  bsr FUN_8c0394a6
+
+Ein Bit je Durchgang, danach drei Abfragen: Bit 0 bricht ab, Bit 1 und Bit 2 loesen je
+ein Nachsetzen aus. `tst #8` kommt im ganzen Rumpf nicht vor -- die Schleife fuellt vier
+Bits, ausgewertet werden drei.
+
+Das passt zu "welche Kante des Nah-Vierecks liegt frei und braucht Fahrzeuge", aber
+**das ist eine Lesart, kein Befund**: was der Schleifenrumpf prueft und welche Kante
+welchem Bit entspricht, ist nicht gelesen.
+
+## Ein Werkzeug, das sich selbst ablehnt
+
+`--signature 0x8c0394a6` antwortet mit
+`*** UNPLAUSIBEL: Stapelargumente ohne volle Registerbank -- der Rahmen wandert,
+Ergebnis nicht verwendbar`. Also nicht verwendet. Die Aufrufstellen selbst loesen `r4`/`r5`
+nicht auf (beides Stapelinhalte, keine Literale), die Argumente des Nachsetzers bleiben
+damit offen.
+
+> **Merksatz: ein Werkzeug, das seine eigene Unsicherheit meldet, hat damit die Arbeit
+> schon getan -- man muss die Meldung nur lesen statt die Zahl.** Die Zeile daneben sagte
+> `int=r4,r5`, und genau die haette ich ohne die Warnung uebernommen.
+
+## Nichts umgesetzt, mit Grund
+
+Der Ring ist strukturell vollstaendig, aber der Test im Schleifenrumpf -- was ein Bit
+setzt -- ist ungelesen. Ein Nachsetzer im Port muesste ihn erfinden. `traffic.c` behaelt
+sein Polylinienfahren ohne Ring; `traffic_nearest_road()` aus (348) liegt als Baustein
+bereit. Balken unveraendert bei 42,8 %.
+
+## Was am Verkehrssystem jetzt noch fehlt
+
+- Der Schleifenrumpf von `FUN_8c039d90` (`0x8c039edc..0x8c03a0f4`): was setzt die Bits.
+- Der Rumpf von `FUN_8c0394a6`: welcher der beiden RNG-Wuerfe waehlt Strasse, welcher Typ,
+  und was die vier gepaarten Schlussaufrufe setzen (todo (347)).
+- Die 29 Kopfbytes eines `ROAS`-Satzes sind zu vier Fuenfteln benannt (todo (345));
+  `#4` ist ueberall 50 und damit nicht weiter aufloesbar.

@@ -7386,8 +7386,10 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
              * also nimmt er die erste Klammer, die wirklich eine Datei hat
              * -- in allen Manifesten ist das die Ruhehaltung. Ohne das
              * stehen die Gegner in ihrer Bindepose. */
-            const char *clip = objtype_clip_path_near(arg2,
-                                        OBJTYPE_SPACE_NAMEDRES, NULL, model);
+            /* Ohne Schluessel gesucht -- siehe objtype_find_clip(). Der
+             * frueher hier benutzte Griff `arg2` traf die Rollen aus
+             * `API[82]` nur zufaellig (todo.md (339)). */
+            const char *clip = objtype_find_clip(model, NULL);
             if (clip) {
                 obj_play_anim(o, clip, 0);
                 fprintf(stderr, "[asb] Gegner %d: Klammer '%s'\n",

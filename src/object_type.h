@@ -148,6 +148,22 @@ const char *objtype_clip_path(int type, int space, const char *name);
 const char *objtype_clip_path_near(int type, int space, const char *name,
                                    const char *model_path);
 
+/* Eine Klammer im Verzeichnis von `model_path` -- ueber ALLE Typdatensaetze,
+ * ohne Schluessel.
+ *
+ * Der Grund ist eine Ruecknahme (todo.md (339)): `API[82]`s `type`-Argument
+ * ist eine **Rolle**, die das Skript selbst vergibt (`API[50]` registriert
+ * unter derselben Zahl), waehrend `api_173`s Griff ein Index in die
+ * Namensregistrierung ist. Zwei Zahlenraeume, beide klein und ab 0 -- in
+ * S22_GS ueberlappen sie zufaellig (Rollen 2/3/4/6 gegen Griffe 2/3/4), und
+ * (336)s Treffer kamen genau daher, nicht aus einer Zuordnung.
+ *
+ * Bis der Port den Objekttyp-Indexraum der DC (`_DAT_8c24dab8`) einheitlich
+ * fuehrt, ist das VERZEICHNIS der belastbare Bezug: die Klammern eines
+ * Gegners liegen bei seinem Modell. Kein Schluessel ist besser als ein
+ * zufaellig passender. */
+const char *objtype_find_clip(const char *model_path, const char *name);
+
 /* Haengt den Zeichenhaken ein. Mehrfachaufruf ist harmlos.
  *
  * Gezeichnet wird in WELTkoordinaten, und die Matrizen kommen ueber

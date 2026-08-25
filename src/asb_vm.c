@@ -1641,6 +1641,53 @@ static void asb_traffic_selftest(void)
     fprintf(stderr, "[verkehr-test] Gegenprobe (+20000 in X): %d unveraendert, "
                     "%d verschoben -- der Rundlauf kann scheitern: %s\n",
             ng_same, ng_diff, ng_diff > 0 ? "ja" : "NEIN, Test ist wertlos");
+
+    /* Das NAH-Trapez und die Strassenschnitte -- FUN_8c039d90s eigentliche
+     * Arbeit. Der Punkt wird aus der STRASSE gerechnet (A + t*(B-A)); dass
+     * er auf der VIERECKSKANTE liegt, ist eine davon unabhaengige Aussage
+     * und damit die Pruefung. */
+    float quad[4][3];
+    if (!traffic_build_near_quad(quad)) {
+        fprintf(stderr, "[verkehr-test] kein Nah-Trapez (keine Kamera "
+                        "oder radius=0)\n");
+        return;
+    }
+    fprintf(stderr, "[verkehr-test] Nah-Trapez in Weltkoordinaten:\n");
+    for (int i = 0; i < 4; i++)
+        fprintf(stderr, "[verkehr-test]   Ecke %d (%.0f, %.0f, %.0f)\n",
+                i, quad[i][0], quad[i][1], quad[i][2]);
+
+    float xs[64][3];
+    int nx = traffic_border_crossings(quad, xs, 64);
+    fprintf(stderr, "[verkehr-test] Strassenschnitte am Trapezrand: %d\n", nx);
+
+    int shown = nx < 64 ? nx : 64;
+    float worst = 0.0f;
+    for (int i = 0; i < shown; i++) {
+        /* Abstand zur naechsten Viereckskante, in XZ. */
+        float best = -1.0f;
+        for (int e = 0; e < 4; e++) {
+            const float *P = quad[e], *Q = quad[(e + 1) & 3];
+            float dx = Q[0] - P[0], dz = Q[2] - P[2];
+            float dd = dx * dx + dz * dz;
+            if (dd < 1e-9f) continue;
+            float t = ((xs[i][0] - P[0]) * dx + (xs[i][2] - P[2]) * dz) / dd;
+            if (t < 0.0f) t = 0.0f;
+            if (t > 1.0f) t = 1.0f;
+            float ex = P[0] + dx * t - xs[i][0];
+            float ez = P[2] + dz * t - xs[i][2];
+            float d = sqrtf(ex * ex + ez * ez);
+            if (best < 0.0f || d < best) best = d;
+        }
+        if (best > worst) worst = best;
+        if (i < 6)
+            fprintf(stderr, "[verkehr-test]   Schnitt %d (%.0f, %.0f, %.0f) "
+                            "Abstand zur Kante %.3f\n",
+                    i, xs[i][0], xs[i][1], xs[i][2], best);
+    }
+    if (shown > 0)
+        fprintf(stderr, "[verkehr-test] groesster Kantenabstand ueber %d "
+                        "Schnitte: %.4f  (muss ~0 sein)\n", shown, worst);
 }
 
 static void asb_shadow_selftest(void)

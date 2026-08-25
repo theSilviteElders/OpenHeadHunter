@@ -179,4 +179,33 @@ int  traffic_road_header_u16(int road, int which);
 int  traffic_nearest_road(const float pos[3], int *out_road, int *out_point,
                           float *out_t);
 
+/* Das NAH-Viereck aus `FUN_8c039d90`, in Weltkoordinaten.
+ *
+ * Im Kameraraum ist es kein Rechteck, sondern ein **Trapez** -- byteweise aus
+ * dem Vorspann `0x8c039d90..0x8c039e34` gelesen, mit R = `*0x8c2070c4` =
+ * `API[103]`s radius * 100 und der Konstanten 4.0 bei `0x8c039e18`:
+ *
+ *     Ecke 0 = ( R,    0,  R    )
+ *     Ecke 1 = (-R,    0,  R    )
+ *     Ecke 2 = (-R/4,  0, -R/4  )
+ *     Ecke 3 = ( R/4,  0, -R/4  )
+ *
+ * Breit vorn, schmal hinten: ein Sichtkegel-Fussabdruck. Die FERN-Haelfte
+ * `FUN_8c039008` baut dasselbe aus `*0x8c2070c8` (= 2R) und benutzt dieselbe
+ * Konstante 4.0 an ihrer eigenen Adresse `0x8c039088`.
+ *
+ * Vorwaerts ist **-z**. Fuer diesen Port ist das belegt: `mat4_look_at`
+ * setzt `m[2] = -f[0]` ff., Zeile 2 der Rotation ist also minus die
+ * Blickrichtung. Welches Vorzeichen die DC-Matrix bei `+0x10` benutzt, ist
+ * damit nicht beantwortet -- eine eigene, ungelesene Frage.
+ * `HH_TRAFFIC_FWD=+1` dreht es zurueck.
+ *
+ * 0, wenn keine Kameramatrix vorliegt. */
+int  traffic_build_near_quad(float out[4][3]);
+
+/* Alle Schnittpunkte zwischen den Strassenpolylinien und dem Rand des
+ * Vierecks -- das, was `FUN_8c039d90` je Durchgang sucht. Rueckgabe: wie
+ * viele gefunden wurden (auch wenn mehr als `max` da waeren). */
+int  traffic_border_crossings(const float quad[4][3], float out[][3], int max);
+
 #endif /* HH_TRAFFIC_H */

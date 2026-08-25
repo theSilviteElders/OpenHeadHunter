@@ -298,9 +298,22 @@ static void ground_shadow_draw(void)
          * Weltposition bei. Eine Drehung wird bewusst NICHT angewandt --
          * FUN_8c03eefc baut das Viereck achsenparallel aus der XZ-Box, und
          * eine Drehung hier waere eine Zutat. */
-        float ox = o->world_matrix[3];
-        float oy = o->world_matrix[7];
-        float oz = o->world_matrix[11];
+        /* Berichtigung: `world_matrix` ist nur befuellt, wenn
+         * OBJ_FLAG_USE_WORLD_MATRIX gesetzt ist -- so steht es in
+         * object.h und so haelt es object.c's Zeichenpfad. Objekte aus
+         * `objman_create_from_aob` tragen `pos`/`rot`/`scale` und eine
+         * NULL-Matrix; die erste Fassung hier las trotzdem
+         * unbedingt aus `world_matrix` und haette jeden solchen Schatten
+         * auf (0,0,0) gelegt. Unentdeckt geblieben ist das nur, weil es
+         * bis zum Verkehr keine einzige Instanz mit Schatten gab. */
+        float ox, oy, oz;
+        if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+            ox = o->world_matrix[3];
+            oy = o->world_matrix[7];
+            oz = o->world_matrix[11];
+        } else {
+            ox = o->pos[0]; oy = o->pos[1]; oz = o->pos[2];
+        }
         float y  = oy + t->shadow_y;
 
         int a = t->shadow_tint;

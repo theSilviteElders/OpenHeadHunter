@@ -29180,3 +29180,153 @@ ob ueberhaupt jemand spawnt -- und das ist der naechste Faden.
 Der Bodenschatten haengt damit weiterhin an genau einem Glied: an dem, was `API[103]`
 platziert. Und das ist jetzt eine engere Frage als vor drei Eintraegen -- nicht mehr
 "irgendwo im Verkehrssystem", sondern "wer fuellt `0x8c151d14` und `0x8c2070c0`".
+
+---
+
+(344) 2026-08-25 -- **Verkehr faehrt: `API[103]` gelesen, umgesetzt, gemessen.** Und mit
+drei Berichtigungen an eigenen Angaben aus (342)/(343).
+
+## Die Frage aus (343) ist beantwortet
+
+Gesucht war, wer `0x8c151d14` und `0x8c2070c0` fuellt. Beide Antworten stehen in Funktionen,
+die der Port laengst kennt.
+
+**`FUN_8c0a2388` ist schlicht `fread(ptr, size, nmemb, datei)`** -- ein gepufferter
+GD-ROM-Leser mit 0x19000-Byte-Ringpuffer ueber `_gdFsRead`. Der Port hat ihn seit langem als
+`ahf_fileio.c`s `FUN_8c0a2388`. In (343) hatte ich ihn als "der Leser, der die Anzahl fuellt"
+beschrieben, als waere er etwas Besonderes. Er ist es nicht; die Frage war falsch gestellt.
+
+**`0x8c151d14` fuellt der `.ASW`-Lader `FUN_8c0bc854`**, ueber zwei seiner 19 Faelle:
+
+    Fall 10 `WROA`:  fread(&anzahl, 2, 1, f);
+                     *0x8c270d3c = alloc(pool, anzahl * 0x6c);
+                     anzahl = 0;                       <- danach Fuellindex
+    Fall 14 `ROAS`:  i = anzahl * 0x6c; anzahl++;
+                     FUN_8c0ba8d8(i + *0x8c270d3c, f); <- ein Satz je Vorkommen
+
+Also **keine Freigabeflagge, sondern erst Kapazitaet, dann Fuellindex, am Ende die Zahl der
+Strassen**. `FUN_8c0ba8d8` benennt sich selbst: sein Fehlerpfad druckt
+`ERROR: Reading Roads in Static world file` (`0x8c13d894`). Seine drei Untertags sind
+`POIN`/`2BOX`/`ROAE`, aus dem Zeigerfeld `0x8c13d888`.
+
+**`0x8c2070c0` fuellt `FUN_8c03a368` selbst**, in seiner eigenen vorletzten Zeile
+(`_DAT_8c2070c0 = local_c`). Ich hatte in (343) danach gesucht, als laege der Schreiber
+woanders -- er stand die ganze Zeit in der Funktion, die ich gelesen hatte.
+
+## Woher die Positionen kommen
+
+Aus den Strassen, und der Beleg sind zwei Zeilen im Spawnrumpf:
+
+    eintrag[0x1e] = FUN_8c0b6cc4(0, *0x8c151d14 - 1);      Zufallsstrasse
+    FUN_8c098d44(&DAT_8c2070cc, eintrag + 6,
+                 *(int*)(eintrag[0x1e] * 0x6c + *0x8c270d3c + 4) + eintrag[0x1f] * 0xc);
+
+`FUN_8c0b6cc4` ist der bestaetigte LCG (`API[48]`), `0x6c` = 108 Byte je Strassensatz, `+4`
+ist genau die Stelle, an der `FUN_8c0ba8d8` den Punktzeiger ablegt (`local_c + 2` als
+`short*`), und `0xc` die POIN-Schrittweite. **Ein Fahrzeug wuerfelt eine Strasse und laeuft
+deren Polylinie ab**; `eintrag[0x1f]` ist der Punktindex.
+
+Das passt zum Negativbefund aus (343) statt ihn zu ersetzen: die Fussgaengerpfade
+(`0x8c25aa10`) kommen darin wirklich nicht vor, weil der Verkehr ein anderes Feld benutzt.
+`ped_path.h` sagt noch "`API[103]` setzt Fahrzeuge darauf" -- in `traffic.h` als Berichtigung
+vermerkt.
+
+## Drei Berichtigungen an eigenen Angaben
+
+1. **"103 Aufrufstellen" war die Indexspalte.** `api_sites.txt` hat die Form
+   `index sites scripts`; die Zeile lautet `103 12 12`. `API[103]` hat **12** Aufrufstellen,
+   nicht 103. Eine Zahl aus einer Tabelle abgelesen, ohne die Spalte zu pruefen -- und sie
+   dann in zwei Eintraegen wiederholt.
+2. **Die 19er-`.ASW`-Tagtabelle ist nicht neu.** Ich habe sie diese Runde aus dem
+   Literal-Pool `0x8c13d9b0` neu geborgen und war einen Moment lang stolz darauf. todo (139)
+   hat genau das am 2026-08-08 schon getan, samt derselben Merkregel. Der `grep` gegen die
+   eigene Doku kam, aber erst nachdem die Arbeit getan war.
+3. **`WROA`/`ROAS`/`FUN_8c0ba8d8` ebenfalls nicht neu** -- "Follow-up 5" vom 2026-07-20 hat
+   den Satz byte-exakt gegen 578 echte Knoten geprueft, und `asw_loader.c` parst ihn seither
+   in `g_roas`. Neu ist allein die **Verbindung**: dass `API[103]` genau dieses Feld liest.
+
+> **Merksatz: die Doku zuerst befragen kostet eine Minute, die Doku zuletzt befragen kostet
+> die Runde.** Zweimal in Folge (139) und jetzt hier lag der Befund schon geschrieben vor.
+
+## Der Schatten haengt an `API[152]`, nicht an `API[82]`
+
+`FUN_8c03eefc` -- der Vertexdurchlauf, der den Schattenquader baut -- hat **genau einen**
+Aufrufer: `FUN_8c023b50`, und das ist `API[152]`. Im Korpus steht je Fahrzeug immer derselbe
+Block:
+
+    PUSH slot; ADDR_B dir; ADDR_B name; CALL_API 104     Eintrag anlegen
+    PUSH slot; CALL_API 105; PUSH_FLT 0,5,-20,100; CALL_API 152    <- der Schatten
+    PUSH slot; PUSH 1; PUSH_FLT 0.1; CALL_API 106       Gewicht
+
+Damit ist (341)s "Schatten gibt es nur fuer Verkehr" ueber den Aufrufgraphen bestaetigt, nicht
+nur ueber die Zaehlung. `api_152` war schon umgesetzt -- es fehlten nur die Instanzen.
+
+## Ein echter Fehler im Zeichner aus (329)
+
+`ground_shadow_draw()` las die Instanzposition **unbedingt** aus `o->world_matrix[3]/[7]/[11]`.
+Die ist aber nur befuellt, wenn `OBJ_FLAG_USE_WORLD_MATRIX` gesetzt ist; alles aus
+`objman_create_from_aob` traegt `pos`/`rot`/`scale` und eine Nullmatrix. **Jeder solche
+Schatten waere auf (0,0,0) gelandet.** Unentdeckt geblieben ist das, weil es bis jetzt keine
+einzige Instanz mit Schatten gab -- der Zeichner lief 15 Runden lang, ohne je ein Viereck zu
+zeichnen, und ein Zeichner ohne Eingabe kann nicht falsch aussehen.
+
+> **Merksatz: Code, der nie etwas zu tun bekommt, ist nicht geprueft, sondern nur gebaut.**
+> "Verdrahtet" und "gemessen" sind in diesem Projekt schon oefter verwechselt worden; hier ist
+> der Fall, wo der Unterschied einen konkreten Fehler verdeckt hat.
+
+## Neu: `src/traffic.{c,h}`
+
+- `traffic_begin(anzahl, radius)` -- der ROM-Torwaechter (keine Strassen -> nichts), `radius`
+  wird wie dort mit 100 multipliziert und gemerkt. Verbraucht wird er noch nicht: auf der DC
+  begrenzt er das Nachsetzen um den Spieler, und dieser Nachsetzer fehlt hier.
+- `traffic_add(typ, raum, aob, archiv)` -- wuerfelt Strasse und Startpunkt, erzeugt das
+  objman-Objekt (mit Archivwechsel, wie bei den Gegnermodellen) und setzt `type_handle`.
+- `traffic_tick(dt)` -- laeuft die Polylinie ab, wuerfelt am Strassenende neu, dreht das
+  Modell in Fahrtrichtung.
+- `api_103` waehlt gewichtet ueber die 17 Fahrzeugslots; faellt die Gewichtssumme auf 0,
+  schaltet es ab, wie die DC `*0x8c205998 = 0` setzt.
+
+Argumentreihenfolge aus dem Trampolin `FUN_8c0230b4` gelesen, nicht geraten: erster Pop ist
+der Radius, zweiter die Anzahl. Der Korpus bestaetigt es -- alle 15 Stellen pushen
+`anzahl, radius` mit anzahl aus {3,5,10} und radius aus {50,150}.
+
+## Gemessen, drei Arme
+
+Level S47_FA (`--ahf-index 25`), Bild 240, headless:
+
+    Arm                          Strassen  Fahrzeuge  Schattenvierecke
+    normal                              9          5                 6
+    HH_TRAFFIC_OFF=1 (Kontrolle)        9          0                 1
+    S05_LAB, Innenraum (Torwaechter)    0          0                 0
+
+**6 - 1 = 5**, genau die Fahrzeuge. Der eine Grundschatten steht in beiden Armen und stammt
+von etwas anderem -- ohne den Kontrollarm haette ich die 6 als "6 Fahrzeugschatten" gelesen.
+Der dritte Arm zeigt den ROM-Torwaechter: ein Innenlevel hat keine `WROA`-Saetze, also keinen
+Verkehr, ohne Sonderfall im Code.
+
+Bewegung, gleicher Lauf bei Bild 900 statt 240:
+
+    #2  Strasse 7  z -13586.6 -> -9186.6     (4400 Einheiten weiter)
+    #4  Strasse 4  x  -7736.4 -> -12136.2
+    #0, #3         Strasse 3/0 -> beide Strasse 2 (Ende erreicht, neu gewuerfelt)
+
+Was die Zahl **nicht** sagt: `ground_shadow_drawn()` zaehlt abgeschickte Vierecke, nicht
+sichtbare. Ein Bild bei Bild 240 zeigt die Fahrzeuge nicht -- die Kamera steht bei Jack, die
+Strassen liegen bei x ~ -5000..-15000. Sichtbarkeit ist damit nicht belegt, nur Platzierung
+und Abgabe.
+
+## Offen
+
+- Die 29 Kopfbytes eines `ROAS`-Satzes sind byte-exakt vermessen, aber unbenannt. Darin
+  steckt vermutlich die Fahrspurbreite und die Geschwindigkeit -- `traffic.c` benutzt
+  ersatzweise eine feste Rate, und das ist im Code so beschriftet.
+- Der Radius aus `*0x8c2070c4`/`*0x8c2070c8` (Naeh- und Fernwert, letzterer das Doppelte)
+  gehoert zu einem Nachsetzer um den Spieler herum, den `FUN_8c0394a6`/`FUN_8c03ae0a` je Bild
+  fahren. Diese drei Funktionen sind die naechste Leseaufgabe, wenn der Verkehr sich richtig
+  verhalten soll statt nur zu fahren.
+- `TL2W`/`TL3W`/`TL4W` (Ampeln, `FUN_8c0ba718(0|1|2, f)`) und `WPED` (`FUN_8c0bc3c0`) sind
+  die beiden ungelesenen Nachbarn derselben `.ASW`-Sektion.
+
+Naechster Schritt: `FUN_8c0394a6` -- die Bildschleife des Verkehrs. Sie liest sowohl
+`_DAT_8c2070c0` als auch `_DAT_8c270d3c` und ist damit die Stelle, an der Radius, Nachsetzen
+und Fahrverhalten zusammenkommen.

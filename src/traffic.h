@@ -151,6 +151,15 @@ void traffic_tick(float dt);
  * "platziert" trennt. */
 int  traffic_count(void);
 
+/* Wie oft in diesem Level nachgesetzt bzw. abgeworfen wurde -- die beiden
+ * Zahlen, an denen sich der Ring von "faehrt einfach weiter" unterscheidet. */
+int  traffic_spawn_count(void);
+int  traffic_drop_count(void);
+
+/* Wie viele Fahrzeuge gerade wirklich fahren (der Rest liegt auf der
+ * Freiliste). `traffic_count()` ist die angelegte Zahl, nicht die aktive. */
+int  traffic_active_count(void);
+
 /* Position und Wegzustand eines Fahrzeugs; 0 wenn es den Platz nicht gibt. */
 int  traffic_get(int i, float out_pos[3], int *out_road, int *out_point);
 
@@ -202,6 +211,13 @@ int  traffic_nearest_road(const float pos[3], int *out_road, int *out_point,
  *
  * 0, wenn keine Kameramatrix vorliegt. */
 int  traffic_build_near_quad(float out[4][3]);
+
+/* Dasselbe aus dem verdoppelten Radius (`*0x8c2070c8`) -- das Gebiet, dessen
+ * Verlassen `FUN_8c039008` als Abwurf wertet. */
+int  traffic_build_far_quad(float out[4][3]);
+
+/* Liegt ein Punkt im Trapez? (XZ, konsistente Umlaufrichtung.) */
+int  traffic_point_in_quad(const float quad[4][3], const float p[3]);
 
 /* Alle Schnittpunkte zwischen den Strassenpolylinien und dem Rand des
  * Vierecks -- das, was `FUN_8c039d90` je Durchgang sucht. Rueckgabe: wie

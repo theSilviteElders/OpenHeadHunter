@@ -97,17 +97,48 @@ static const float s_ride_height[17] = {
 /* Das Tor aus der Bildschleife. Anfangswert wie im ROM-Abbild: 1. */
 static int s_enabled = 1;
 
+/* Der Ring aus (346)/(352)/(353): nachsetzen, wo eine Strasse den Rand des
+ * NAH-Trapezes kreuzt, abwerfen, wenn ein Fahrzeug das FERNE verlaesst.
+ * `HH_TRAFFIC_RING=0` faellt auf das alte Verhalten zurueck (zufaelliger
+ * Polylinienpunkt, faehrt ewig weiter) -- der Kontrollarm. */
+static int ring_mode(void)
+{
+    static int m = -1;
+    if (m < 0) {
+        const char *e = getenv("HH_TRAFFIC_RING");
+        m = (e && e[0] == '0') ? 0 : 1;
+    }
+    return m;
+}
+
+/* Zaehler fuer die Messung: wie oft in diesem Level nachgesetzt und
+ * abgeworfen wurde. */
+static int s_spawned, s_dropped;
+int traffic_spawn_count(void) { return s_spawned; }
+int traffic_drop_count(void)  { return s_dropped; }
+
 void traffic_set_enabled(int on) { s_enabled = on ? 1 : 0; }
 int  traffic_enabled(void)       { return s_enabled; }
 
 static TrafficCar s_cars[TRAFFIC_MAX];
 static int        s_count;
+/* Die Freiliste. Im ROM ein Zeigerstapel bei 0x8c2070d8 mit dem Kopf in
+ * 0x8c207128: `API[103]` legt jeden angelegten Satz darauf, `FUN_8c0394a6`
+ * nimmt einen herunter und setzt ihn am Schnittpunkt, `FUN_8c039008` legt
+ * ihn beim Abwurf zurueck (todo (346)/(352)). Hier dieselbe LIFO-Ordnung
+ * ueber Indizes. */
+static int        s_free[TRAFFIC_MAX];
+static int        s_free_top;
 static int        s_want;      /* was API[103] bestellt hat */
 static float      s_radius;    /* radius*100, wie *0x8c2070c4 */
 
 void traffic_reset(void)
 {
     memset(s_cars, 0, sizeof(s_cars));
+    memset(s_free, 0, sizeof(s_free));
+    s_free_top = 0;
+    s_spawned = 0;
+    s_dropped = 0;
     s_count  = 0;
     s_want   = 0;
     s_radius = 0.0f;
@@ -122,6 +153,7 @@ int traffic_road_count(void)
 }
 
 static int  road_usable(int i);
+static float cross2(const float P[3], const float Q[3], const float X[3]);
 static void road_point(int road, int idx, float out[3]);
 
 /* Die Kandidatensuche des Nachsetzers, aus denselben zwei Primitiven
@@ -173,7 +205,10 @@ int traffic_nearest_road(const float pos[3], int *out_road, int *out_point,
  * Das NAH-Viereck und die Schnittpunkte -- siehe traffic.h
  * --------------------------------------------------------------------- */
 
-int traffic_build_near_quad(float out[4][3])
+/* Gemeinsamer Bauer fuer beide Trapeze. `scale` ist 1 fuer das NAH-Gebiet
+ * (`*0x8c2070c4`) und 2 fuer das FERNE (`*0x8c2070c8`, im ROM der verdoppelte
+ * Wert -- siehe todo (346)). */
+static int build_quad(float out[4][3], float scale)
 {
     float proj[16], view[16];
     if (!camera_get_world_matrices(proj, view)) return 0;
@@ -203,7 +238,7 @@ int traffic_build_near_quad(float out[4][3])
         if (e && e[0] == '+') fwd = 1.0f;
     }
 
-    const float R = s_radius;
+    const float R = s_radius * scale;
     const float q = R / 4.0f;          /* die Konstante 4.0 bei 0x8c039e18 */
     const float cam_space[4][3] = {
         {  R, 0.0f,  R * fwd },
@@ -222,6 +257,21 @@ int traffic_build_near_quad(float out[4][3])
                       + view[r * 4 + 2] * v[2];
     }
     return 1;
+}
+
+int traffic_build_near_quad(float out[4][3]) { return build_quad(out, 1.0f); }
+int traffic_build_far_quad (float out[4][3]) { return build_quad(out, 2.0f); }
+
+/* Punkt im Trapez? Konsistente Umlaufrichtung vorausgesetzt -- alle vier
+ * Kreuzprodukte muessen dasselbe Vorzeichen haben. */
+int traffic_point_in_quad(const float quad[4][3], const float p[3])
+{
+    int pos = 0, neg = 0;
+    for (int i = 0; i < 4; i++) {
+        float c = cross2(quad[i], quad[(i + 1) & 3], p);
+        if (c > 0.0f) pos++; else if (c < 0.0f) neg++;
+    }
+    return (pos == 0 || neg == 0);
 }
 
 /* Vorzeichen des 2D-Kreuzprodukts (Q-P) x (X-P) -- die Gestalt aus dem
@@ -421,14 +471,78 @@ int traffic_add(int type_handle, int type_space,
         }
     }
 
-    c->active = 1;
+    if (ring_mode()) {
+        /* Wie `API[103]` auf der DC: der Satz wird angelegt und **auf den
+         * Stapel gelegt**, nicht aktiviert. Aktiv wird er erst, wenn der
+         * Nachsetzer ihn an einem Schnittpunkt herunternimmt. */
+        c->active = 0;
+        if (c->obj) c->obj->flags &= ~OBJ_FLAG_ACTIVE;
+        s_free[s_free_top++] = s_count;
+    } else {
+        c->active = 1;
+    }
     s_count++;
     return 1;
+}
+
+/* Ein Fahrzeug an einem Schnittpunkt in Dienst stellen. Strasse, Punktindex
+ * und `t` kommen aus der Kandidatensuche (348), die aus denselben zwei
+ * ROM-Primitiven gebaut ist, die der Nachsetzer benutzt. */
+static void car_place_at(TrafficCar *c, const float p[3])
+{
+    int road = -1, pt = -1; float t = 0.0f;
+    if (!traffic_nearest_road(p, &road, &pt, &t)) return;
+    c->road  = road;
+    c->point = pt;
+    c->t     = t;
+    c->pos[0] = p[0]; c->pos[1] = p[1]; c->pos[2] = p[2];
+    if (c->slot >= 0) c->pos[1] += s_ride_height[c->slot];
+    c->active = 1;
+    if (c->obj) {
+        c->obj->flags |= OBJ_FLAG_ACTIVE;
+        obj_set_pos(c->obj, c->pos[0], c->pos[1], c->pos[2]);
+    }
+    s_spawned++;
+}
+
+/* Der Ring, ein Bild. Reihenfolge wie im Tick der DC: erst `FUN_8c039d90`
+ * (nachsetzen), dann `FUN_8c039008` (abwerfen). */
+static void ring_tick(void)
+{
+    float near_q[4][3], far_q[4][3];
+    if (!traffic_build_near_quad(near_q)) return;
+    if (!traffic_build_far_quad(far_q))   return;
+
+    /* Abwurf zuerst, damit die freigewordenen Plaetze noch in diesem Bild
+     * nachgesetzt werden koennen. **In welcher Reihenfolge `FUN_8c03ae0a`
+     * seine beiden Haelften ruft, ist nicht gelesen** -- die Wahl hier ist
+     * eine des Ports und macht hoechstens ein Bild Verzoegerung aus. */
+    for (int i = 0; i < s_count; i++) {
+        TrafficCar *c = &s_cars[i];
+        if (!c->active) continue;
+        if (traffic_point_in_quad(far_q, c->pos)) continue;
+        c->active = 0;
+        if (c->obj) c->obj->flags &= ~OBJ_FLAG_ACTIVE;
+        if (s_free_top < TRAFFIC_MAX) s_free[s_free_top++] = i;
+        s_dropped++;
+    }
+
+    if (s_free_top <= 0) return;          /* Freiliste leer -> raus, wie im ROM */
+
+    float xs[32][3];
+    int nx = traffic_border_crossings(near_q, xs, 32);
+    if (nx > 32) nx = 32;
+    for (int k = 0; k < nx && s_free_top > 0; k++) {
+        int idx = s_free[--s_free_top];
+        car_place_at(&s_cars[idx], xs[k]);
+        if (!s_cars[idx].active) s_free[s_free_top++] = idx;   /* zurueck */
+    }
 }
 
 void traffic_tick(float dt)
 {
     if (!s_enabled || s_count <= 0 || dt <= 0.0f) return;
+    if (ring_mode()) ring_tick();
 
     for (int i = 0; i < s_count; i++) {
         TrafficCar *c = &s_cars[i];
@@ -497,6 +611,13 @@ void traffic_tick(float dt)
 }
 
 int traffic_count(void) { return s_count; }
+
+int traffic_active_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < s_count; i++) if (s_cars[i].active) n++;
+    return n;
+}
 
 int traffic_get(int i, float out_pos[3], int *out_road, int *out_point)
 {

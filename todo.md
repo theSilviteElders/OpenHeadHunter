@@ -30775,3 +30775,91 @@ Die weissen Flaechen. Es ist die groesste sichtbare Abweichung, sie betrifft jed
 und sie ist billig zu pruefen: `aob_surf_vram_now()` liefert je Flaeche die Texturadresse
 -- zaehlen, wie viele davon 0 sind, trennt "Textur nicht geladen" von "Textur nicht
 gebunden".
+
+---
+
+(361) 2026-08-25 -- **Die weissen Platten sind KEIN Texturproblem. Sie sind doppelt
+verschobene Geometrie.**
+
+(360) endete mit der Vermutung, die weissen Flaechen seien fehlende Texturen, und nannte
+die Messung dazu. Die Messung widerlegt sie.
+
+## Die Vermutung, sauber widerlegt
+
+Je Flaeche unterschieden: Name leer / Name da aber `vram == 0` / gebunden.
+
+    FACTORYAREA:   88 ohne Namen,   0 benannt-aber-ungebunden,  4805 gebunden
+    LEILA_OFFICE:   0 ohne Namen,   0 benannt-aber-ungebunden,   147 gebunden
+
+**Null ungebundene Texturen.** Die Flaechen sind texturiert; das Weiss kommt woanders her.
+
+> **Merksatz: eine Beobachtung aus einem Bild ("die sehen weiss aus") benennt eine
+> Vermutung, keine Ursache.** (360) hat sie ausdruecklich als Beobachtung notiert -- gut
+> so, denn sie war falsch.
+
+## Zwei weitere Fehlversuche, beide protokolliert
+
+Die Sonde meldet gezeichnete Vertices bis **y = 45597**, waehrend die Kollisionsgeometrie
+nur bis **y = 4090** reicht. Zwei naheliegende Erklaerungen, beide gemessen und beide
+falsch:
+
+- "Ein Modell ist groesser als das Level": groesste Modell-Y-Spanne 4305 gegen 8228 Spanne
+  des Levels. **0 Modelle.**
+- "Ein Objekt liegt weit ausserhalb": **0 Objekte.**
+
+Und der Test dazu war obendrein **fehlgeformt** -- er nahm die lokale Y-Ausdehnung plus
+Verschiebung und ignorierte die DREHUNG. Ein in X ausladendes Modell wird gedreht hoch.
+Das steht so im Werkzeug, damit die Zahl nicht spaeter als Beleg gelesen wird.
+
+## Der drehungsunabhaengige Wert findet es
+
+Der groesste Abstand eines Vertex vom Modellursprung ist eine obere Schranke fuer jede
+Drehung:
+
+    FACTORYAREA:  groesster Vertexradius 123336 bei 'Road_A09',
+                  MITTLERER Radius 4486 ueber 64240 Vertices
+    LEILA_OFFICE: groesster 56810, mittlerer 670
+
+Faktor 27 zwischen groesstem und mittlerem. Ein Modell mit Radius 123336 in einem Level
+von +-115000 liegt nicht in Modellkoordinaten, sondern in **Weltkoordinaten**.
+
+## Und es wird trotzdem noch einmal verschoben
+
+    'A03_Signs34'         Radius 51385  pos(-51303,  175,   2849)
+    'A03_Signs149'        Radius 61760  pos( 19775,  921, -58493)
+    'A05_A05_flakywall01' Radius 63134  pos( -4471,    5,  12217)
+
+Weltmassstaebliche Vertices **und** eine Weltposition. `asw_loader.c` (Zeile ~1817 und
+~1848) setzt beides aus demselben Block:
+
+    int after = parse_inline_mesh(data, offset, file_size, &model, tmp_pos, ...);
+    ...
+    if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
+
+Die Vertices bleiben, wie `parse_inline_mesh` sie liess, und die Position kommt oben
+drauf. Fuer Modelle in Modellkoordinaten ist das richtig; fuer die in Weltkoordinaten
+wird alles ein zweites Mal verschoben -- um Zehntausende Einheiten. **Das ist die
+Signatur der langen duennen Platten, die vom Zentrum wegstrahlen.**
+
+## Warum ich das NICHT behebe
+
+Weil nicht feststeht, was die beiden Faelle unterscheidet. `parse_inline_mesh` liest ein
+`MATR` (3x4) und merkt sich `has_matr`; plausibel ist, dass die Geometrie mit MATR bereits
+transformiert vorliegt und die Position dann nicht noch einmal gehoert. Plausibel ist aber
+keine Messung, und ein Fix "wenn `has_matr`, dann `pos` ignorieren" waere geraten. Der
+Beleg muss aus dem ROM kommen: wie der DC-Leser `POS_` und `MATR` eines `OBJS`-Blocks
+zueinander verrechnet.
+
+Die meisten Objekte stehen richtig -- das Level ist als Fabrik-/Stadtlandschaft
+wiedererkennbar. Betroffen ist eine Minderheit, und ein falscher Fix wuerde die Mehrheit
+zerlegen.
+
+Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+`FUN_8c0bade4`, der `OBJS`-Leser der DC (in (139) als solcher benannt, Untertabelle
+`0x8c13d8c4` mit 27 Faellen). Konkret: was er mit `POS_` (Fall 12) und `MATR` (Fall 11)
+tut -- ob die eine die andere ersetzt, ob sie sich verketten, oder ob `POS_` nur eine
+Sortierhilfe ist. Das ist eine eng gestellte Frage an zwei Faelle einer bereits
+kartierten Tabelle.

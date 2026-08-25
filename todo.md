@@ -29569,3 +29569,98 @@ Ausserdem offen: die genaue Punkt-in-Viereck-Rechnung ist nur der GESTALT nach g
 (Kantenvektor, Punkt-minus-Ecke, ein Produkt, Vorzeichentest). `project_polygon_containment_test`
 warnt ausdruecklich davor, an dieser Stelle ein Kreuzprodukt zu sehen, wo keins ist --
 deshalb steht hier "Vorzeichentest ueber einem Produkt" und nicht "Kreuzprodukt".
+
+---
+
+(347) 2026-08-25 -- **`FUN_8c0394a6` ohne Rumpflesen erschlossen: das Aufrufinventar
+benennt die Funktion, und die Aufrufreihenfolge berichtigt die Vermutung darueber.**
+
+884 Dekompilatzeilen, 1134 Befehle, FPSCR-Rauschen. Statt sie zu lesen, zwei billige
+Messungen.
+
+## Erst die Doku -- und sie hat einen ganzen Punkt erledigt
+
+(346) endete mit "`TL2W`/`TL3W`/`TL4W` und `WPED` sind die ungelesenen Nachbarn". Das war
+**mein eigener veralteter Hinweis aus `traffic.h`**, nicht der Stand. Der Grep zeigt: alle
+vier stehen in `AGENTS.md`, haben zusammen 36 `todo.md`-Erwaehnungen und sind in
+`asw_loader.c` geparst (`case TAG_TL2W` mit `lane_count = 2|3|4`, `case TAG_WPED`,
+`case TAG_WSND`). Ein Drittel der Runde war damit vor dem ersten ROM-Byte erledigt.
+
+> **Merksatz: der eigene Dateikopf altert genauso wie fremde Doku.** Ich hatte den
+> Doku-Grep gemacht -- gegen `AGENTS.md` und `todo.md`, aber die offene Liste stammte aus
+> einem Kommentar, den ich selbst zwei Runden vorher geschrieben hatte.
+
+## Das Aufrufinventar
+
+21 `jsr`, aufgeloest ueber die Literalzuweisung an das Sprungregister:
+
+    4x  FUN_8c09aeb2   Weltposition aus einer Matrix (Elemente 12/28/44)
+    4x  FUN_8c011130   Positionsfeld schreiben (geteilt mit API[17])
+    3x  FUN_8c123e20   Laufzeit-Verteiler
+    2x  FUN_8c0b6cc4   der bestaetigte LCG, API[48]
+    2x  FUN_8c078758   Bodenabfrage
+    2x  FUN_8c0b6d16   Zufallsvektor
+    1x  FUN_8c0a8198   2D-Abstand zweier Punkte (Bodenebene)
+    1x  FUN_8c097a9a   gibt `t` auf einer Strecke zurueck, XZ, schreibt nichts
+    1x  FUN_8c098d44   Blickwinkel aus Richtung
+    1x  FUN_8c09acc8
+
+**Jede einzelne war schon dokumentiert** (todo-Erwaehnungen 2 bis 35). Die Funktion
+benennt sich damit selbst: RNG + Bodenabfrage + Blickwinkel ist genau die Dreiergruppe
+aus `FUN_8c03a368`s Setzblock. `FUN_8c0394a6` ist die **Nachsetzhaelfte** des Rings aus
+(346) -- belegt, ohne eine Zeile Rumpf.
+
+Neu nutzbar sind die beiden Geometrieprimitive:
+`FUN_8c097a9a(A,B,P)` projiziert einen Punkt auf eine Strecke in XZ und gibt den
+Parameter `t` zurueck -- genau das, was ein Fahrzeug braucht, um seine Stelle auf einer
+Strassenpolylinie zu finden. `FUN_8c0a8198` ist der 2D-Abstand, also die Kandidatenwahl.
+
+## Die Reihenfolge -- und was sie widerlegt
+
+Ich hatte die Abfolge aus den Zaehlern erraten: erst wuerfeln, dann projizieren, zuletzt
+stoeren. Die Adressreihenfolge der `jsr` sagt etwas anderes:
+
+    0x8c0396c0  Zufallsvektor          <- ZUERST, nicht zuletzt
+    0x8c039754  Bodenabfrage
+    0x8c039850  2D-Abstand
+    0x8c0398d2  t auf Strecke (XZ)
+    0x8c039948  RNG                    <- NACH der Projektion, nicht davor
+    0x8c0399d2  RNG
+    0x8c039a3e  Blickwinkel
+    0x8c039a68  FUN_8c09acc8
+    0x8c039b46  Bodenabfrage (zweite)
+    0x8c039bee  Zufallsvektor (zweiter)
+    0x8c039c96  Weltposition + Positionsfeld   \
+    0x8c039cc2  Weltposition + Positionsfeld    | viermal identisch gepaart
+    0x8c039cf0  Weltposition + Positionsfeld    | am Ende
+    0x8c039d42  Weltposition + Positionsfeld   /
+
+Die Geometrie kommt also **vor** dem Zufall, nicht danach: erst wird eine Stelle
+bestimmt und auf eine Strecke projiziert, dann wird gewuerfelt. Der Schlussblock setzt
+**vier** Dinge, jeweils Weltposition lesen und Positionsfeld schreiben.
+
+> **Merksatz: eine Aufrufzaehlung sagt WAS, erst die Reihenfolge sagt WANN.** Beide
+> Messungen kosten je eine Minute, und die zweite hat die Deutung aus der ersten an zwei
+> Stellen umgeworfen. Haette ich nur gezaehlt, waere die falsche Abfolge in den Eintrag
+> gewandert.
+
+## Ausdruecklich NICHT belegt
+
+- **Adressreihenfolge ist nicht Ausfuehrungsreihenfolge.** Die Funktion hat 22 `bra`;
+  Zweige koennen die Abfolge brechen, und Schleifen koennen Aufrufe wiederholen. Was oben
+  steht, ist die Reihenfolge im Speicher, nicht im Ablauf. Fuer geradlinigen Code fallen
+  beide zusammen -- ob das hier gilt, ist ungeprueft.
+- Was die vier Schlusspaare setzen, ist offen. Vier ist auffaellig (Raeder? Untermodelle?),
+  aber eine Zahl allein ist keine Deutung.
+- Welche der beiden RNG-Wuerfe die Strasse und welcher den Typ waehlt, steht nicht fest.
+
+## Nichts umgesetzt
+
+Bewusst. `traffic.c` bekaeme aus diesem Stand keinen belastbaren Nachsetzer -- dafuer
+muesste feststehen, welcher Wurf was waehlt und was die vier Schlusspaare tun. Die
+Balken bleiben bei 42,8 %.
+
+Naechster Schritt: `FUN_8c097a9a` und `FUN_8c0a8198` sind zwei kleine, vollstaendig
+dokumentierte Geometrieprimitive, die dieser Port nicht hat. Sie in `traffic.c`
+nachzubauen ist billig und macht den Nachsetzer ueberhaupt erst formulierbar -- und es
+laesst sich gegen den ROM-Code pruefen, statt gegen eine Vermutung.

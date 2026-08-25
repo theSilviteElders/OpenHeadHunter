@@ -29330,3 +29330,148 @@ und Abgabe.
 Naechster Schritt: `FUN_8c0394a6` -- die Bildschleife des Verkehrs. Sie liest sowohl
 `_DAT_8c2070c0` als auch `_DAT_8c270d3c` und ist damit die Stelle, an der Radius, Nachsetzen
 und Fahrverhalten zusammenkommen.
+
+---
+
+(345) 2026-08-25 -- **Der Verkehrstick, sein Tor, und eine Berichtigung an (344) einen
+Eintrag spaeter.**
+
+Vorgenommen war `FUN_8c0394a6`, die Bildschleife des Verkehrs. Die ist 884 Zeilen fast
+reiner FPSCR-Rauschcode -- genau die Sorte, bei der Ghidra Floats als `CONCAT44` faelscht.
+Statt daraus eine Deutung zu pressen, habe ich die kleinen Nachbarn gelesen, die etwas
+Nachpruefbares sagen. Das ist eine Ermessensentscheidung und steht hier, damit sie
+nachvollziehbar ist.
+
+## Berichtigung: `FUN_8c098d44` setzt keine Position
+
+(344) hat die Zeile
+
+    FUN_8c098d44(&DAT_8c2070cc, eintrag + 6, punkt);
+
+als Positionssetzer gelesen. Sie ist ein **`atan2`**. Die Funktion nimmt zwei Punkte,
+bildet `dx = b.x-a.x` und `dz = b.z-a.z` -- **das mittlere Feld, y, wird uebersprungen** --
+und schreibt `(0, yaw, 0)` in ihr Ausgabefeld. Kenntlich wird sie am Sonderfall `dz == 0`,
+der `+/-1.5707964` auflegt: `0x8c098d9c`/`0x8c098da0`, byteweise gelesen, also `+/-pi/2`.
+
+Der Fehler war nicht folgenlos-harmlos: er hat die Frage "woher kommt das Y" verdeckt.
+Antwort steht sechs Zeilen weiter oben in derselben Funktion (0x8c03a530):
+
+    pdVar5 = local_1c + 7;                        eintrag+0x1c = pos.y
+    dVar9  = FUN_8c078758(local_1c + 6);          Abfrage an eintrag+0x18 = pos
+    dVar9  = dVar9 + fahrzeugtabelle[slot];
+    *pdVar5 = dVar9;
+
+> **Merksatz: eine Funktion, deren Ausgabe (0, x, 0) ist, ist keine Position.** Der
+> Ausgabezeiger allein sagt nicht, was hineingeschrieben wird -- dafuer muss man in die
+> Funktion hinein. Ich hatte den Aufruf gelesen und die Funktion nicht.
+
+## Der 0x128-Satz, Basis `0x8c20599c`
+
+    +0x00  Objekt         (API[107] bindet daran das Licht -- schon dokumentiert)
+    +0x04  Fahrzeugslot
+    +0x18  Position x,y,z
+    +0x30  Blickwinkel    (aus FUN_8c098d44)
+    +0x78  Strassenindex
+    +0x7c  Punktindex
+    +0xd4  zweite Kopie des Blickwinkels
+
+## Die Fahrzeugtabelle benennt sich selbst
+
+Basis **`0x8c148920`**, Schrittweite 0x34, 17 Eintraege. Die bisher dokumentierte Basis
+`0x8c148928` ist base+8 (das Gewicht); `0x8c148938` ist base+0x18 (der Typgriff). Beide
+sind im ROM-Abbild 0 und werden zur Laufzeit von `API[106]`/`API[104]` gefuellt -- was die
+Basis unabhaengig bestaetigt.
+
+`+0x00` ist eine **Fahrzeughoehe**, und der Beleg ist die Tabelle selbst:
+
+    Slot 8  Bigfoot (Monstertruck)  58.5   <- hoechster Wert
+    Slot 7  Cadillac                32.6   <- niedrigster
+    Slot 3  Honda                   34.5
+
+Nichts daran ist gefittet; die 17 Floats stehen so im Abbild, und die Zuordnung
+Slot->Fahrzeug stammt aus dem Korpus (`API[104]`-Aufrufstellen), nicht aus diesen Zahlen.
+
+> **Merksatz: eine Tabelle, deren Extremwerte die richtigen Zeilen treffen, hat sich selbst
+> geprueft.** Das ist mehr wert als jede Plausibilitaetserzaehlung -- ich haette 58.5 nicht
+> vorhersagen koennen, aber "der Monstertruck steht am hoechsten" schon.
+
+## `API[520]` ist das Tor des Verkehrsticks -- und der Tick laeuft
+
+    FUN_8c04d830 (Bildschleife):  if (DAT_8c14adc0 != 0) FUN_8c03ae0a();
+
+`FUN_8c03ae0a` ist der Verkehrstick (5687 Zeilen, ruft `FUN_8c039d90` -> `FUN_8c0394a6`
+und `FUN_8c039008`). Sein Tor `DAT_8c14adc0` hat **einen** Schreiber, `FUN_8c052d1a`,
+aufgerufen nur von `FUN_8c0295ec` = `API[520]`. Drei Kontrollen:
+
+- ROM-weit exakt **2** Literale von `0x8c14adc0`: Leser `0x8c04d8ec`, Schreiber
+  `0x8c052d38`. Gegenprobe `0x8c2070c0` (5 bekannte Nutzer): 10 Literale -- der Scan ist
+  also nicht blind.
+- `FUN_8c052d1a` kommt genau **1x** als Literal vor (Pool von `FUN_8c0295ec`),
+  `FUN_8c0295ec` genau **1x** (Tabellenplatz 520). Keine Zeigertabelle daneben; Gegenprobe
+  `FUN_8c0230b4` findet korrekt Platz 103.
+- **0** Aufrufstellen ueber alle **456** `.ASB`. Gegenprobe `API[519]`: 22 Skripte.
+
+Das sieht nach "tot" aus. **Ist es nicht.** `0x8c14adc0` liegt innerhalb des ROM-Abbilds
+(`0x8c010000..0x8c189340`) und traegt dort den Anfangswert **1**. Das Tor ist offen
+geboren; `API[520]` kann es nur schliessen, und kein Skript tut das.
+
+> **Merksatz: "null Aufrufstellen" beantwortet nicht, ob etwas laeuft, sondern nur, ob
+> jemand es UMschaltet.** Die Frage nach dem Anfangswert kostet drei Zeilen Python und
+> kehrt hier das Ergebnis um. Verwandt mit "eine fehlende Zeile liest sich wie eine Null",
+> aber die Umkehrung: eine fehlende Aufrufstelle liest sich wie ein Aus.
+
+## Der ROAS-Kopf: vier von fuenf Feldern reden
+
+Ein Byteversatz von 1 -- und der gedruckte Verlauf hat ihn gezeigt. Erste Fassung las
+`header[10..11]` und bekam ueber zwei Level nur die Werte **0 und 256**. Genau so sieht ein
+Versatz aus: eine Haelfte immer 0, die andere 0/1. Richtig ist `header[9..10]`, denn der
+Kopf ist `u8, u16 x5, u8 x18`.
+
+Danach, ueber 4 Level und 111 Strassen:
+
+    #0  220..650, rundliche Werte (200/325/400/425/445/650)   -> breitenartig
+    #1..#3  Werte im Bereich [0, strassenzahl-1] plus EIN
+            ausserhalb liegender Fuellwert je Level           -> Nachbarindizes
+    #4  ueberall 50, ohne Ausnahme
+
+Der Bereichstest fuer #1..#3 ist die eigentliche Messung: bei 9 Strassen liegen alle echten
+Werte in 0..8, bei 84 Strassen in 0..83. Ein Zahlenfeld, dessen Wertebereich mit der
+Elementzahl mitwaechst, ist ein Index.
+
+**Offen und ausdruecklich nicht gedeutet:** der Fuellwert ist je Level ein anderer (16 bei
+9 Strassen, 32987 bei 84). Ein definierter "kein Nachbar"-Wert waere konstant. Das passt
+eher zu uninitialisiertem Editorspeicher -- aber das ist eine Vermutung, und sie steht hier
+als Frage.
+
+**#4 ist das Feld, das `FUN_8c03a368` beim Setzen in ein Fahrzeugfeld multipliziert**
+(`*(ushort*)(strasse + 0x2e)`). Es ist ueberall 50. Damit ist es zwar benutzt, aber von
+einer Konstanten nicht unterscheidbar -- **eine Umsetzung braechte nichts**, und das ist
+ein verwertbares Nullergebnis, kein Fehlschlag.
+
+## Umgesetzt
+
+- `api_520` schaltet jetzt wirklich (`traffic_set_enabled`), Vorgabe 1 wie im Abbild.
+  Bezeichnung nicht mehr `(tentative)`.
+- Die 17 Fahrzeughoehen aus dem ROM liegen in `traffic.c` und werden auf die Y-Position
+  gerechnet. Der Port hat keine Bodenabfrage, also tritt der Y-Wert des Strassenpunkts an
+  die Stelle von `FUN_8c078758` -- als **Ersatz beschriftet**, nicht als Nachbau.
+- `traffic_road_header_u16()` fuer die Messung.
+
+## Gemessen
+
+S47_FA, Bild 240, vorher/nachher am selben Fahrzeug -- die Differenz ist je Auto exakt der
+Tabellenwert seines Slots:
+
+    #0  y -13.8 -> +27.9   Differenz 41.7  = Slot 11/12
+    #2  y -14.1 -> +22.9   Differenz 37.0  = Slot 0/6
+    #4  y -13.4 -> +23.6   Differenz 37.0  = Slot 0/6
+
+Kontrollarm unveraendert: `HH_TRAFFIC_OFF=1` gibt 0 Fahrzeuge und 1 Grundschatten, normal
+5 Fahrzeuge und 6.
+
+## Naechster Schritt
+
+`FUN_8c039008` -- der kleinere der beiden Radiusverbraucher (283 statt 884 Zeilen) und der
+einzige Leser von `_DAT_8c2070c8`, dem verdoppelten Radius. Wenn irgendwo steht, wozu
+`API[103]`s zweites Argument dient, dann dort. Die grosse Schwester `FUN_8c0394a6` bleibt
+liegen, bis es einen Grund gibt, sich durch ihr Rauschen zu arbeiten.

@@ -43,6 +43,59 @@
  * Strasse und laeuft deren Polylinie ab**; `eintrag[0x1f]` ist der
  * Punktindex darin.
  *
+ * **Berichtigung (todo.md (345)): `FUN_8c098d44` setzt NICHT die Position.**
+ * Die Zeile oben stand hier als "Positionssetzer" -- sie ist ein `atan2`.
+ * Die Funktion nimmt zwei Punkte, bildet `dx = b.x-a.x` und `dz = b.z-a.z`
+ * (die Mitte, y, wird uebersprungen) und schreibt in ihr Ausgabefeld
+ * `(0, yaw, 0)`. Der Sonderfall `dz == 0` legt +/-1.5707964 auf, also
+ * +/-pi/2 -- byteweise aus `0x8c098d9c`/`0x8c098da0` gelesen, und das ist
+ * der Fingerabdruck, an dem die Funktion kenntlich wird. Ausgabefeld ist
+ * das globale Tripel `0x8c2070cc`; die Mitte `0x8c2070d0` ist der Winkel
+ * und wird danach nach `eintrag+0x30` und `eintrag+0xd4` kopiert.
+ *
+ * Die Position selbst entsteht anders (`FUN_8c03a368` bei 0x8c03a530):
+ *
+ *     pos_y = FUN_8c078758(&eintrag.pos) + fahrzeugtabelle[slot].hoehe;
+ *
+ * `eintrag+6` (also `+0x18`) ist die Position, `eintrag+7` (`+0x1c`) ihr Y.
+ * `FUN_8c078758` ist die Bodenabfrage, `fahrzeugtabelle[slot]+0x00` die
+ * Fahrzeughoehe.
+ *
+ * ---------------------------------------------------------------------
+ * Der 0x128-Satz (Basis 0x8c20599c)
+ * ---------------------------------------------------------------------
+ *     +0x00  Objekt          (API[107] bindet daran das Licht)
+ *     +0x04  Fahrzeugslot    (Index in die 0x34er-Tabelle)
+ *     +0x18  Position x,y,z
+ *     +0x30  Blickwinkel     (aus FUN_8c098d44)
+ *     +0x78  Strassenindex
+ *     +0x7c  Punktindex
+ *     +0xd4  zweite Kopie des Blickwinkels
+ *
+ * ---------------------------------------------------------------------
+ * Die Fahrzeugtabelle 0x8c148920, Schrittweite 0x34, 17 Eintraege
+ * ---------------------------------------------------------------------
+ * `+0x00` ist eine **Fahrzeughoehe** und benennt sich selbst: Slot 8 ist
+ * Bigfoot, der Monstertruck, mit dem hoechsten Wert 58.5; Slot 7 ist der
+ * Cadillac mit dem niedrigsten, 32.6. Die Zahlen wurden nicht angepasst,
+ * sie stehen so im ROM. `+0x08` (Gewicht, `API[106]`) und `+0x18`
+ * (Typgriff, `API[104]`) sind im Abbild 0 und werden zur Laufzeit gefuellt
+ * -- was die Basisadresse `0x8c148920` zusaetzlich bestaetigt.
+ *
+ * ---------------------------------------------------------------------
+ * Der Bildtick und sein Tor
+ * ---------------------------------------------------------------------
+ * `FUN_8c04d830` (die Bildschleife) ruft `FUN_8c03ae0a`, den Verkehrstick,
+ * hinter `if (DAT_8c14adc0 != 0)`. Dieses Tor hat im ganzen ROM **genau
+ * einen** Schreiber (`FUN_8c052d1a`, aufgerufen nur von `FUN_8c0295ec` =
+ * `API[520]`) und **null** Aufrufstellen im Korpus -- geprueft ueber alle
+ * 456 `.ASB`, mit `API[519]` als Gegenprobe (22 Treffer).
+ *
+ * **Daraus folgt NICHT, dass der Tick tot ist.** `0x8c14adc0` liegt
+ * innerhalb des ROM-Abbilds und traegt dort den Anfangswert **1**. Das Tor
+ * ist also von Haus aus offen; `API[520]` kann es nur schliessen, und kein
+ * Skript tut das. Der Tick laeuft jedes Bild.
+ *
  * Die Kette dahinter steht schon im Port: `.ASW`s `WROA` liefert die Anzahl
  * (`0x8c151d14`, danach als Fuellindex wiederverwendet), jedes `ROAS`
  * schreibt einen 108-Byte-Satz (`FUN_8c0ba8d8`, Untertags `POIN`/`2BOX`/
@@ -72,6 +125,11 @@
 /* Alles vergessen -- pro Levelskriptwechsel, wie die Fahrzeugtabelle. */
 void traffic_reset(void);
 
+/* Das Tor `DAT_8c14adc0` aus der Bildschleife, gesetzt von `API[520]`.
+ * Anfangswert im ROM-Abbild ist 1, also offen. */
+void traffic_set_enabled(int on);
+int  traffic_enabled(void);
+
 /* Der Torwaechter aus dem ROM: 0 zurueck, wenn es keine Strassen gibt
  * (`*0x8c151d14 == 0`). `radius` wird wie dort mit 100 multipliziert und
  * gemerkt; verbraucht wird er noch nicht -- auf der DC begrenzt er, wie weit
@@ -99,5 +157,18 @@ int  traffic_get(int i, float out_pos[3], int *out_road, int *out_point);
 /* Wie viele Strassenknoten der aktuelle Level ueberhaupt hat -- die
  * Kontrollgroesse fuer den Selbsttest. */
 int  traffic_road_count(void);
+
+/* Der fuenfte u16 des ROAS-Kopfes, also `header[10..11]` -- im ROM
+ * `*(ushort*)(strasse + 0x2e)`. `FUN_8c03a368` multipliziert ihn beim
+ * Setzen in ein Fahrzeugfeld hinein. Wofuer, ist NICHT ausgelesen; der
+ * Selbsttest druckt ihn, damit die Verteilung ueber echte Strassen zeigt,
+ * ob es eine Kennzahl weniger Stufen ist (dann eine Klasse) oder eine
+ * breite Streuung (dann eine Laenge o.ae.). -1, wenn es die Strasse nicht
+ * gibt. */
+int  traffic_road_field_2e(int road);
+
+/* Alle fuenf u16 des Kopfes, damit sich der gesuchte gegen seine Nachbarn
+ * pruefen laesst -- ein Byteversatz faellt nur im Vergleich auf. */
+int  traffic_road_header_u16(int road, int which);
 
 #endif /* HH_TRAFFIC_H */

@@ -1589,8 +1589,20 @@ static void asb_traffic_selftest(void)
     fprintf(stderr, "[verkehr-test] Bild %ld, Kontrollarm=%s\n",
             f, (ctl && ctl[0] == '1') ? "AN (api_103 setzt nichts)" : "aus");
     fprintf(stderr, "[verkehr-test] Strassenknoten=%d  Fahrzeuge=%d  "
-                    "Schattenvierecke=%d\n",
-            traffic_road_count(), traffic_count(), ground_shadow_drawn());
+                    "Schattenvierecke=%d  Tick=%s\n",
+            traffic_road_count(), traffic_count(), ground_shadow_drawn(),
+            traffic_enabled() ? "an" : "aus");
+    /* Der fuenfte u16 des ROAS-Kopfes je Strasse. Der Wert wird im ROM beim
+     * Setzen in ein Fahrzeugfeld multipliziert; wofuer, ist offen. Die
+     * VERTEILUNG ist die Frage: wenige Stufen -> eine Klasse, breite
+     * Streuung -> eine Laenge. Deshalb wird jede Strasse gedruckt, nicht
+     * eine Zusammenfassung. */
+    for (int w = 0; w < 5; w++) {
+        fprintf(stderr, "[verkehr-test] ROAS-Kopf u16 #%d:", w);
+        for (int r = 0; r < traffic_road_count() && r < 40; r++)
+            fprintf(stderr, " %d", traffic_road_header_u16(r, w));
+        fprintf(stderr, "%s\n", traffic_road_count() > 40 ? " ..." : "");
+    }
     for (int i = 0; i < traffic_count() && i < 12; i++) {
         float p[3]; int road = -1, pt = -1;
         if (!traffic_get(i, p, &road, &pt)) continue;

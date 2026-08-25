@@ -160,6 +160,10 @@ int  traffic_drop_count(void);
  * Freiliste). `traffic_count()` ist die angelegte Zahl, nicht die aktive. */
 int  traffic_active_count(void);
 
+/* Die objman-Instanz eines Fahrzeugs, oder NULL. Gebraucht fuer die
+ * A/B-Probe "alles ausser dem Verkehr abschalten". */
+struct GameObject *traffic_object(int i);
+
 /* Position und Wegzustand eines Fahrzeugs; 0 wenn es den Platz nicht gibt. */
 int  traffic_get(int i, float out_pos[3], int *out_road, int *out_point);
 

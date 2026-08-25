@@ -30381,3 +30381,83 @@ Warum dieses Level nichts zeichnet. Das ist keine Verkehrsfrage mehr, sondern ei
 Renderpfads: 130 geladene Objekte, `objman_render_all()` wird gerufen, `TRIS 9758`, und
 das Bild ist leer. Eine Kamera, die nachweislich auf geladene Geometrie zeigt, waere die
 naechste Messung -- und sie beantwortet die Verkehrsfrage gleich mit.
+
+---
+
+(356) 2026-08-25 -- **Die Levelszene zeichnet ueberhaupt keine 3D-Geometrie. Belegt mit
+einer A/B-Probe, zwei Levels und einem Bau aus dem committeten Stand.**
+
+(355) endete mit "warum zeichnet dieses Level nichts". Antwort: nicht dieses Level --
+keines.
+
+## Was ausgeschlossen ist
+
+- **Kameralage.** Kamera bei (-13399, 1486, -62); 156 objman-Objekte aktiv, 139 davon mit
+  Geometrie, **37 im Frustum**, Huellbox x[-30187..19706] y[-214..1864] z[-75124..8686].
+  Es steht also reichlich Geometrie im Sichtfeld.
+- **Die Zeichentore.** Dieselben Bedingungen wie in `objman_render_all()` nachgezaehlt:
+  **0** Objekte wegen `render_mode == 2` uebersprungen, **156** wuerden abgeschickt, alle
+  mit `draw_type 0` (opak). Sie werden also abgeschickt.
+- **Nebel.** `g_fog_enabled` ist 0 und wird ausschliesslich von der Taste F umgeschaltet.
+  Headless ohne Eingabe ist Nebel aus.
+- **Die unveroeffentlichte Arbeit des Nutzers.** `git archive HEAD` in ein eigenes
+  Verzeichnis gebaut und dasselbe Bild aufgenommen: **46.3 % / 44.7 %, Zeichen fuer
+  Zeichen dieselbe Verteilung.** Der Defekt steht im committeten Stand, nicht in
+  `game_main.c`/`object.c`s laufender Arbeit.
+
+## Die A/B-Probe
+
+`HH_TRAFFIC_ONLY=1` schaltet im Testbild alles ab, was kein Fahrzeug ist:
+
+    A/B: 151 Nicht-Fahrzeuge abgeschaltet
+    Bild vorher:  (251,250,247) 427108 Pixel   (92,92,91) 412062
+    Bild nachher: (251,250,247) 427108 Pixel   (92,92,91) 412567
+
+**Die weisse Flaeche ist auf das Pixel gleich gross.** 151 Objekte abzuschalten aendert
+nichts -- also traegt der objman-Renderpfad **nichts** zum Bild bei.
+
+> **Merksatz: "unsichtbar" und "verdeckt" sind ohne A/B nicht zu unterscheiden.** Die
+> Probe kostete einen Lauf und hat die Frage von "wo ist mein Fahrzeug" auf "wo ist
+> ueberhaupt etwas" gehoben.
+
+## Zwei Levels, dasselbe Ergebnis
+
+    E3_HQ_1     zwei flache Farben: (92,92,91) 44.7 % oben, (251,250,247) 46.3 % unten
+                Zeilen 380/390/500 haben je GENAU EINE Farbe
+    FACTORYAREA 99.9 % schwarz, dazu nur der gelbe FPS-Text
+
+E3_HQ_1 laedt `BACKDROP_FACTORYAREA.ABD` mit **2 BCOL** -- und das Bild besteht aus zwei
+Farbflaechen. Das passt zusammen: sichtbar ist der Hintergrundverlauf und sonst nichts.
+FACTORYAREA zeigt schwarz, also nicht einmal das.
+
+## Was der Verkehr dazu beitraegt: nichts Schlechtes
+
+Der Projektionstest sagt, wo die Fahrzeuge stehen wuerden:
+
+    #0 NDC (-0.73, 0.58)  #3 NDC (-0.21, 0.09)  #4 NDC (-0.75, 0.55)
+    im Bild: 3 von 5 aktiven
+
+Drei stehen im Sichtkegel, eines fast in der Mitte. Sie sind nicht zu sehen, weil **nichts**
+zu sehen ist.
+
+## Nicht erreicht
+
+Die Browserszene als Gegenprobe. Der Schnappschuss-Haken `asb_shot_hook` haengt am
+ASB-Bildtakt, und der laeuft nur in der Levelszene -- `--scene 0` erzeugt also gar kein
+Bild. Ob die Browserszene headless 3D zeichnet, ist damit **offen**, und genau das waere
+der Arm, der "Levelszene kaputt" von "offscreen-GL zeichnet nichts" trennt.
+
+## Nichts geaendert
+
+Diese Runde ist ein Befund, keine Reparatur. Der Defekt liegt ausserhalb des
+Verkehrssystems und beruehrt Dateien, die dem Nutzer gehoeren (`game_main.c`) -- eine
+Reparatur waere ein Eingriff in laufende Arbeit, ohne dass die Ursache feststeht. Balken
+unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Den Schnappschuss-Haken aus dem ASB-Takt loesen, damit die Browserszene messbar wird.
+Das ist eine Zeile in `kamui2.c`s Bildschleife statt im Skript-Tick, und es liefert den
+fehlenden Kontrollarm: zeichnet der Browser headless Modelle, ist die Levelszene schuld;
+zeichnet er auch nichts, liegt es am offscreen-Kontext und alle 3D-Messungen dieser
+Sitzung sind daran zu pruefen.

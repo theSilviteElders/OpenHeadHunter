@@ -29475,3 +29475,97 @@ Kontrollarm unveraendert: `HH_TRAFFIC_OFF=1` gibt 0 Fahrzeuge und 1 Grundschatte
 einzige Leser von `_DAT_8c2070c8`, dem verdoppelten Radius. Wenn irgendwo steht, wozu
 `API[103]`s zweites Argument dient, dann dort. Die grosse Schwester `FUN_8c0394a6` bleibt
 liegen, bis es einen Grund gibt, sich durch ihr Rauschen zu arbeiten.
+
+---
+
+(346) 2026-08-25 -- **Wozu `API[103]`s zweites Argument dient: es bemisst ein
+KAMERArelatives Viereck, und `FUN_8c039008` ist der Abwurf.**
+
+`FUN_8c039008` (283 Zeilen, der kleinere der beiden Radiusverbraucher) hat im ganzen
+Rumpf **einen** echten Aufruf: `FUN_8c0cd164`, viermal in einer Schleife.
+
+## `FUN_8c0cd164` ist eine 3x4-Matrix mal Punkt
+
+Nicht aus dem Dekompilat gelesen -- das ist FPSCR-Rauschen --, sondern aus dem Opcode-
+Zaehlwerk: 91 Befehle, davon 3 `fmul`, 6 `fmac`, 3 `fadd`. Der Verlauf zeigt drei
+identische Bloecke:
+
+    fr3  = m * v.x       fmul
+    fr3 += m * v.y       fmac
+    fr3 += m * v.z       fmac
+    fr3 += m             fadd     <- die Verschiebung
+    store
+
+Der Eingabevektor wird vorher auf den Stapel kopiert, die Funktion ist also aliasfest
+(Ziel darf Quelle sein). `param_1` = Vektor (rein und raus), `param_2` = Matrixbasis,
+erstes Matrixelement bei `+0x10`.
+
+> **Merksatz: bei FP-lastigem Code ist die Opcode-VERTEILUNG lesbarer als das
+> Dekompilat.** 3x(fmul, fmac, fmac, fadd) laesst nur eine Deutung zu; Ghidras
+> `CONCAT44`-Kette laesst jede zu.
+
+## Die Matrix ist die AKTIVE KAMERA
+
+`local_4c = DAT_8c148848`. Das ist ein Zeiger, kein Feld -- 72 Literale im ROM, ueberall
+als Basis dereferenziert. Zwei unabhaengige Belege, dass er die aktive Kamera haelt:
+
+- `FUN_8c0236b8` (= `API[137]`) vergleicht ihn auf Gleichheit gegen die Eintraege der
+  Kamera-Slot-Tabelle `0x8c2051d0`. Man vergleicht einen Zeiger nur dann gegen eine
+  Tabelle von Kameraplaetzen, wenn er einen davon haelt.
+- Alle Schreiber setzen ihn aus genau dieser Tabelle (`FUN_8c032584`: `= _DAT_8c2051d0`,
+  `FUN_8c032a72`: `= *(&DAT_8c2051d0 + slot*4)`).
+
+Und der Port weiss es schon: `api_137` nennt `DAT_8c148848` woertlich "the currently
+*active* camera". Das war ein Beleg, den ich nicht selbst herleiten musste -- der
+Doku-Grep vor der Arbeit haette ihn geliefert.
+
+## Damit ist die Frage aus (344)/(345) beantwortet
+
+`API[103](anzahl, radius)`:
+
+    _DAT_8c2070c4 = radius * 100        -> FUN_8c039d90 baut daraus ein Viereck
+    _DAT_8c2070c8 = radius * 200        -> FUN_8c039008 baut daraus ein Viereck
+
+Beide Funktionen legen **vier Punkte** in XZ an (y = 0), transformieren alle vier mit der
+Kameramatrix und pruefen jedes Fahrzeug dagegen. Das Gebiet ist also **kamerarelativ**,
+nicht spielerrelativ -- eine Unterscheidung, die ich in (344) als "Nachsetzer um den
+Spieler herum" noch falsch geraten hatte.
+
+## Der Abwurf
+
+Das Ende von `FUN_8c039008`, je Fahrzeug und je Kante:
+
+    if (kreuzprodukt < 0.0) {           Fahrzeug liegt ausserhalb dieser Kante
+        eintrag[+0x08] = 0;             Aktiv-Flagge loeschen
+        *(char*)(objekt + 3) = 0;
+        *_DAT_8c207128 = eintrag;       zurueck auf den Stapel
+        _DAT_8c207128++;
+        break;
+    }
+
+`entry+0x08` ist dieselbe Flagge, die die Schleife oben prueft (`if (... != 0)`) -- also
+die **Aktiv-Flagge** des 0x128-Satzes. Und `_DAT_8c207128` ist damit als **Freiliste**
+belegt: `FUN_8c039008` legt ab, `FUN_8c0394a6` nimmt (`_DAT_8c207128 - 1` in seiner
+ersten Zeile), `API[103]` fuellt sie beim Anlegen.
+
+Zusammen:
+
+    API[103]      legt N Saetze an, alle auf der Freiliste
+    FUN_8c0394a6  nimmt von der Freiliste und setzt im NAHEN Viereck (radius*100)
+    FUN_8c039008  wirft ab, was das FERNE Viereck (radius*200) verlassen hat
+
+Das ist ein gewoehnlicher Hysterese-Ring: setzen im kleinen, abwerfen erst im doppelten
+Gebiet, damit nichts an der Grenze flackert.
+
+## Nicht umgesetzt, mit Grund
+
+Der Port hat keine kamerarelative Nachsetzlogik, und um sie zu bauen, muesste
+`FUN_8c0394a6` (884 Zeilen) gelesen werden -- die Setzhaelfte. Diese Runde hat die
+Abwurfhaelfte und die Bemassung geklaert; das reicht fuer einen Eintrag, nicht fuer eine
+belastbare Umsetzung. `traffic.c` faehrt weiter seine Polylinien ohne Ring, und das ist
+im Kopf der Datei als Abweichung beschriftet.
+
+Ausserdem offen: die genaue Punkt-in-Viereck-Rechnung ist nur der GESTALT nach gelesen
+(Kantenvektor, Punkt-minus-Ecke, ein Produkt, Vorzeichentest). `project_polygon_containment_test`
+warnt ausdruecklich davor, an dieser Stelle ein Kreuzprodukt zu sehen, wo keins ist --
+deshalb steht hier "Vorzeichentest ueber einem Produkt" und nicht "Kreuzprodukt".

@@ -28887,3 +28887,40 @@ ersten Fix auffiel. Eine dritte Reparatur am selben Abend waere geraten statt ge
 
 **Der Stand bleibt gut:** 9 Gegner bekommen ihre Ruhehaltung, keine Kuerzungswarnung
 mehr, und alle zugewiesenen Klammern liegen im Verzeichnis des jeweiligen Modells.
+
+## (338) KORREKTUR zu (337) Punkt d: kein fremder Fehler — mein Zeiger zeigte ins Leere
+
+(337) hat notiert, `api_082` loese "auf eine `.AOA` und sogar auf eine `.PVR`" auf, und
+das als aelteres, fremdes Problem eingeordnet. **Falsch.** Aufgeloest wurde nie etwas
+Falsches; der Auflöser verlangt `Object\<dir><name>.aad` als Endung und kann eine
+Textur gar nicht treffen. Gedruckt wurde etwas anderes als das, was gefunden wurde.
+
+`found` zeigt in die Namenstabelle des **gemounteten** Archivs. In derselben Sitzung
+habe ich in `api_082` einen Aufruf von `asb_type_model_bounds()` eingebaut, um den
+Indexraum zu bestimmen -- und der **wechselt das Archiv** (`game_ahf_swap_to` /
+`_restore`), um das Modell notfalls aus einem anderen `.AHF` zu holen. Danach ist
+`g_ahf` eine neue Allokation und `found` tot. Die abschliessende Meldung druckte den
+zuletzt angefassten Eintrag.
+
+Behoben: der Pfad wird sofort in einen lokalen Puffer kopiert. Danach, derselbe Lauf:
+
+    type=4 'HEADHUNTER\OBJECT\ENEMIES\S22_GS_MOTORMEK.AAD'      -- 55 clip(s)
+    type=6 'HEADHUNTER\OBJECT\CUTSCENES\CS_GASSTAION_GASBODY.AAD' -- 2 clip(s)
+
+Beides echte Manifeste, und `S22_GS_MOTORMEK.AAD` mit 55 Klammern deckt sich mit der
+Manifestliste, die ich vorher unabhaengig aus den Archiven gezogen hatte.
+
+**Betroffen war nur die Meldung.** `game_ahf_find_entry(found)` lief vor dem Wechsel,
+und die Klammern werden ueber `name2` aufgeloest, nicht ueber `found` -- die
+gespeicherten Daten waren immer richtig. Die Klammerzahlen 54/55/2 stimmten von
+Anfang an.
+
+> **Merksatz: ein Zeiger in fremden Speicher luegt genau so plausibel, wie es der
+> Zufall hergibt.** `'...\FAT_STAND.AOA'` als Manifestpfad sah nach einem
+> Auflösungsfehler aus, `'...\WOODENCRATE2.PVR'` nach einem groben. Beides war
+> dieselbe tote Adresse. Wer eine unerwartete Zeichenkette sieht, sollte zuerst
+> fragen, ob der Zeiger noch gilt -- **besonders**, wenn man selbst kurz zuvor etwas
+> eingebaut hat, das den Besitzer dieses Speichers austauscht.
+
+Punkt (c) aus (337) -- Typ 3 bekommt erst `JACK.AAD`, dann `ENEMY_NORMAL.AAD` -- bleibt
+unveraendert echt und offen.

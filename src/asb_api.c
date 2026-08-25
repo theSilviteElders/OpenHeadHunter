@@ -4286,8 +4286,22 @@ static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animat
         return;
     }
 
-    if (!game_ahf_find_entry(found)) {
-        fprintf(stderr, "[asb] load_object_animation_manifest: cannot open '%s'\n", found);
+    /* `found` zeigt in die Namenstabelle des GEMOUNTETEN Archivs. Weiter
+     * unten wird das Archiv gewechselt (asb_type_model_bounds holt sich das
+     * Modell des Typs, notfalls aus einem anderen .AHF) -- danach ist
+     * `g_ahf` eine neue Allokation und der Zeiger tot.
+     *
+     * Das war 2026-08-25 kurz zu sehen und wurde zunaechst FALSCH als
+     * fremder Fehler notiert (todo.md (337) Punkt d): die Meldung zeigte
+     * '...\FAT_STAND.AOA' und sogar '...\WOODENCRATE2.PVR' als Manifest.
+     * Aufgeloest wurde nie etwas Falsches -- gedruckt wurde nur der zuletzt
+     * angefasste Eintrag. Ein Zeiger in fremden Speicher luegt genau so
+     * plausibel, wie es der Zufall hergibt. */
+    char manifest[256];
+    snprintf(manifest, sizeof(manifest), "%s", found);
+
+    if (!game_ahf_find_entry(manifest)) {
+        fprintf(stderr, "[asb] load_object_animation_manifest: cannot open '%s'\n", manifest);
         return;
     }
     int len = game_ahf_entry_size();
@@ -4297,7 +4311,7 @@ static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animat
      * may be reused by the .aoa loads below. */
     int ok = (data && len > 0) && aad_parse(&m, data, (size_t)len);
     if (!ok) {
-        fprintf(stderr, "[asb] load_object_animation_manifest: '%s' failed to parse\n", found);
+        fprintf(stderr, "[asb] load_object_animation_manifest: '%s' failed to parse\n", manifest);
         return;
     }
 
@@ -4338,7 +4352,7 @@ static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animat
 
     fprintf(stderr, "[asb] load_object_animation_manifest: type=%d '%s' -- %d clip(s), "
             "%d loaded, %d STAT node(s), %d event list(s)\n",
-            type, found, m.clip_count, loaded, m.stat_count, m.event_count);
+            type, manifest, m.clip_count, loaded, m.stat_count, m.event_count);
 }
 
 static void api_083(asb_script_t *s)   /* [ 83] FUN_8c0225cc  switch_outfit_variant */

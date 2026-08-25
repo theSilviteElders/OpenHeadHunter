@@ -29072,3 +29072,61 @@ wird es erst, wenn `API[103]` da ist. Der mittlere Wert ist an allen Stellen 1 u
 bleibt ungedeutet -- er wird gepoppt und benannt, nicht geraten.
 
 Balken 3: 42,0% -> 42,2% (261/619).
+
+## (342) `API[98]`/`[99]` ausgelesen und umgesetzt — und auf cd1 ruft sie **niemand**
+
+Das System benennt sich ueber seine eigene Zusicherung bei `0x8c13c780`:
+**"Too many points added to pedestrian path"**. Beide APIs standen als
+`crowd_system_*` mit `(tentative)` und speicherten nichts.
+
+    API[98] -> FUN_8c0a28e4(kapazitaet, b)
+        i = *0x8c15187c;                       Zaehler
+        p = alloc(pool, 52);
+        ((void **)0x8c25aa10)[i] = p;          Zeigerfeld
+        p[0x00] = alloc(pool, kapazitaet*12);  12 Byte je Punkt
+        p[0x04] = b;  p[0x08] = 0;  p[0x0c] = kapazitaet;
+
+    API[99] -> FUN_8c0a29e4(index, x, z)
+        pt = p[0] + p[8]*12;  pt[0] = x;  pt[8] = z;  p[8]++;
+
+`pt[4]` -- also y -- wird **nicht** geschrieben: die beiden Speicherbefehle stehen bei
+`0x8c0a2a4a` und `0x8c0a2a70`, dazwischen liegt keiner. Ein Punkt ist eine Stelle auf
+der Bodenebene. `p[8] == p[0xc]` ist genau die Stelle, an der die Zusicherung feuert --
+daher Anzahl und Kapazitaet.
+
+Umgesetzt in `src/ped_path.{c,h}`.
+
+### Und dann die Zahl, die ich haette zuerst nachsehen sollen
+
+    API[ 98]:   0 Aufrufstellen        API[103]: 103 Stellen / 12 Skripte
+    API[ 99]:   0 Aufrufstellen        API[104]: 156
+    API[100]:   0 Aufrufstellen        API[105]: 480
+    API[101]:   0 Aufrufstellen        API[106]: 120
+    API[102]:   0 Aufrufstellen
+
+**Kein einziges Skript auf cd1 legt einen Fussgaengerpfad an.** Die Umsetzung ist
+richtig und billig, aber sie bewegt auf dieser Disc nichts; ob cd2 sie benutzt, ist
+ausserhalb des Umfangs.
+
+Das Aergerliche daran: die Tabelle mit den Aufrufzahlen **lag seit Stunden in dieser
+Sitzung vor** (`api_sites.txt`, korpusweit gezaehlt). Ich habe sie nicht gefragt, bevor
+ich zwei APIs ausgelesen und gebaut habe.
+
+> **Merksatz: vor dem Umsetzen die Aufrufzahl nachsehen, nicht danach.** Eine API mit
+> null Aufrufstellen ist kein Fortschritt, egal wie sauber sie belegt ist -- und die
+> Zahl steht schon da. Bei `API[152]` (todo.md (341)) hat genau diese Frage einen
+> nutzlosen Umbau verhindert; hier habe ich sie vergessen.
+
+### Was daraus die richtige Frage macht
+
+`API[103]`, der Spawner, hat **103 Aufrufstellen in 12 Skripten** -- er wird also sehr
+wohl benutzt. Sein Pfad kann auf cd1 nicht aus `API[98]`/`[99]` kommen. Alle 12
+Literalstellen des Pfadfelds `0x8c25aa10` liegen im Modul `0x8c0a28..0x8c0a3b`,
+waehrend `API[103]`s Ziel `FUN_8c03a368` ausserhalb liegt. Entweder ruft es dorthin
+hinein, oder die Fahrzeuge werden anders platziert -- die `AGD`-`PATH`-Bloecke sind der
+naheliegende Verdacht (deren Verbraucher wurde in einem frueheren Eintrag ausdruecklich
+**retraktiert**, also ist die Frage dort ebenfalls offen).
+
+Das ist der naechste Faden, und er hat jetzt eine Zahl an sich: 103 Stellen.
+
+Balken 3: 42,2% -> 42,5% (263/619).

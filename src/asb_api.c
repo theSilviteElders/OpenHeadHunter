@@ -33,6 +33,7 @@
 #include "interaction_ui.h"
 #include "music.h"
 #include "object_type.h"
+#include "ped_path.h"
 #include "puzzle_input.h"
 #include "cani_loader.h"
 #include "ui_text.h"
@@ -4753,7 +4754,7 @@ static void api_097(asb_script_t *s)   /* [ 97] FUN_8c022af0  pop_engine_state_c
     (void)s;
 }
 
-static void api_098(asb_script_t *s)   /* [ 98] FUN_8c022b14  crowd_system_query(a, b) -> result (tentative) */
+static void api_098(asb_script_t *s)   /* [ 98] FUN_8c022b14  create_pedestrian_path(capacity, b) -> index */
 {
     /* DC: pops 2 ints, forwards them to FUN_8c0a28e4 — part of the
      * string-confirmed background-pedestrian/crowd system (APIs
@@ -4761,20 +4762,31 @@ static void api_098(asb_script_t *s)   /* [ 98] FUN_8c022b14  crowd_system_query
      * No pedestrian/crowd system exists on this port, so pop the 2
      * values and push a 0 sentinel (previous stub did neither — same
      * bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_push_int(s, 0);
+    /* 2026-08-25: UMGESETZT. Das System benennt sich ueber seine eigene
+     * Zusicherung bei 0x8c13c780: "Too many points added to pedestrian path".
+     * FUN_8c0a28e4 legt einen 52-Byte-Datensatz an, haengt ihn ins Zeigerfeld
+     * bei 0x8c25aa10 (Zaehler 0x8c15187c) und alloziert `kapazitaet * 12`
+     * Byte fuer die Punkte -- 12 Byte je Punkt. Siehe ped_path.h. */
+    int b        = asb_pop_int(s);
+    int capacity = asb_pop_int(s);
+    asb_push_int(s, ped_path_create(capacity, b));
 }
 
-static void api_099(asb_script_t *s)   /* [ 99] FUN_8c022b50  crowd_system_set_param(x, y, id) (tentative) */
+static void api_099(asb_script_t *s)   /* [ 99] FUN_8c022b50  add_pedestrian_path_point(index, x, z) */
 {
     /* DC: pops 2 floats + 1 int, forwards them to FUN_8c0a29e4 (same
      * pedestrian/crowd system as API[98] above), no return value.
      * Ground-truthed via FUN_8c022b50. Pop the correct shape (previous
      * stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_int(s);
+    /* 2026-08-25: UMGESETZT. FUN_8c0a29e4 haengt einen Punkt an:
+     *     pt = punkte + anzahl * 12;  pt[0] = x;  pt[8] = z;  anzahl++;
+     * Die beiden Speicherbefehle stehen bei 0x8c0a2a4a und 0x8c0a2a70, und
+     * dazwischen liegt keiner -- **y (pt[4]) wird nicht geschrieben**. Ein
+     * Punkt ist eine Stelle auf der Bodenebene. */
+    float z     = asb_pop_float(s);
+    float x     = asb_pop_float(s);
+    int   index = asb_pop_int(s);
+    ped_path_add_point(index, x, z);
 }
 
 static void api_100(asb_script_t *s)   /* [100] FUN_8c022b94  crowd_system_command(a, b) (tentative) */

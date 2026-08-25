@@ -66,6 +66,7 @@ SRC_OBJS = \
     src/puzzle_input.o \
     src/music.o \
     src/object_type.o \
+    src/ped_path.o \
     src/indicator.o \
     src/use_prompt.o \
     src/player_control.o \

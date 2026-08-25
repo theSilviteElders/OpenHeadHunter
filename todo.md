@@ -28978,3 +28978,46 @@ welchen Koerpertyp hat, entscheidet auf der DC der Objekttyp-Datensatz, den dies
 Port nicht einheitlich fuehrt. Die alte Zuordnung sah richtiger aus, war aber
 gewuerfelt; die neue ist gleichfoermig und nachvollziehbar. Sobald der Indexraum aus
 (325)/(326) steht, faellt die Unterscheidung von selbst an.
+
+## (340) `API[82]`s `type` ist auf der DC UNBENUTZT — der dritte Blocker loest sich zur Haelfte auf
+
+(339) hat den Schluessel aus der Klammersuche entfernt und die Zahl als "Rolle"
+gedeutet, die `API[50]` vergibt. Der Fix war richtig, die Deutung nur halb. Aus dem
+ROM statt aus der Aufrufform:
+
+    FUN_8c022574:  fuenf Werte poppen, dann
+                   FUN_8c0209a8(r4=dir, r5=name, r6=lod, r7=slot, [sp]=slot)
+
+Der **zuerst geschobene** int -- der, den der Port `type` nennt -- wird gepoppt und
+**verworfen**. Er erreicht den Lader nie. `FUN_8c0209a8` spillt genau vier Register
+plus ein Stapelargument, und keines davon ist er.
+
+Damit ist die Sache klarer als in (339): die Zahl war nicht "eine Rolle, die zufaellig
+kollidiert", sie ist **ueberhaupt kein Bezeichner**. Der Port hat sie als Schluessel
+fuer die Klammerablage benutzt -- daher (336)s Zufallstreffer und daher (337)s
+vermeintliche "Indexraum-Kollision wie in (329)", die gar keine war.
+
+Dass `API[50]` seine dritte Zahl sehr wohl benutzt (sie geht als `kind` an
+`FUN_8c0bfd46`), bleibt richtig; die beiden Aufrufe stehen im Skript nur nebeneinander
+und teilen dieselbe Konstante, ohne dass die zweite Funktion sie braucht.
+
+### Was das fuer den "dritten Blocker" heisst
+
+(339) schloss mit "der Indexraum aus (325)/(326) blockiert jetzt zum dritten Mal --
+Schattenzeichner, Koerpertyp, Klammerzuordnung". Nach diesem Befund sind es nur noch
+**zwei**:
+
+* **Klammerzuordnung** -- geloest, und zwar ohne den Indexraum: die DC selbst hat hier
+  keinen. Die Zuordnung laeuft ueber `(dir, name)`, und der Port macht mit dem
+  Verzeichnisvergleich dasselbe.
+* **Schattenzeichner** und **Koerpertyp** -- brauchen ihn weiterhin.
+
+> **Merksatz: bevor man zwei Zahlenraeume in Einklang bringt, pruefen, ob die DC den
+> einen ueberhaupt liest.** Drei Eintraege lang habe ich eine Zuordnung gesucht, die es
+> nicht gibt -- erst als Kollision (337), dann als Rollenkonflikt (339). Die Antwort
+> stand in vierzig Instruktionen: der Wert wird verworfen. Ein Argument, das nirgends
+> ankommt, kann auch nicht kollidieren.
+
+Der Port behaelt die Zahl als blosses Ablagefach; gesucht wird ueber
+`objtype_find_clip()`. Unveraendert gemessen: **9 von 9** Gegnern bekommen ihre
+Ruhehaltung.

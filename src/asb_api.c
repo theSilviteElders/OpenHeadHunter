@@ -4331,7 +4331,17 @@ static void api_082(asb_script_t *s)   /* [ 82] FUN_8c022574  load_object_animat
     { float b0[2], b1[2]; int nv;
       asb_type_model_bounds(type, b0, b1, &nv, &space); }
 
-    /* Ein Manifest ERSETZT den Satz des Typs, es ergaenzt ihn nicht. */
+    /* 2026-08-25, ausgelesen: `type` ist auf der DC **unbenutzt**.
+     * `FUN_8c022574` poppt fuenf Werte und ruft
+     *     FUN_8c0209a8(r4=dir, r5=name, r6=lod, r7=slot, [sp]=slot)
+     * -- der zuerst geschobene int (hier `type`) wird gepoppt und
+     * **verworfen**, er erreicht den Lader nie. Dieser Port hat ihn als
+     * Schluessel fuer die Klammerablage benutzt; daher kam (336)s
+     * Zufallstreffer und (337)s vermeintliche "Indexraum-Kollision".
+     * Die Zahl bleibt hier nur noch als Ablagefach -- gesucht wird ueber
+     * das Verzeichnis (objtype_find_clip), nicht ueber sie. */
+
+    /* Ein Manifest ERSETZT den Satz dieses Fachs, es ergaenzt ihn nicht. */
     objtype_reset_clips(type, space);
 
     int loaded = 0, kept = 0;

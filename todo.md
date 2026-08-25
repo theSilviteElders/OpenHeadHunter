@@ -28838,3 +28838,52 @@ ab, ohne dass jemand eine Datei anfassen muss. Kontrollarm:
 
     HH_ASB_ENEMIES=0 -> 0 Zeilen (kein Objekt, keine Klammer)
     Standard         -> 12 Zeilen
+
+## (337) Zwei eigene Fehler beim Klammerspeicher — und zwei fremde, die dadurch sichtbar wurden
+
+### Meine zwei
+
+**(a) `OBJTYPE_CLIP_MAX` stand auf 64.** `aad_loader.h` warnt woertlich vor genau
+diesem Fehler: *"The first draft of this header used 64 clips, which silently
+truncated JACK.AAD's 81 -- and the run log's '64 clip(s), 64 loaded' read like a
+success."* Ich habe ihn eine Datei weiter wiederholt. Unabhaengig nachgezaehlt, direkt
+aus den `NUMA`-Koepfen aller `.AAD` auf cd1:
+
+    81  JACK.AAD        81  ANGELA.AAD      58  ENEMY_NORMAL_SLEEP.AAD
+    55  FODDER_TYPING.AAD  55  S22_GS_MOTORMEK.AAD
+
+Also genau die 81, vor denen der Header warnt. Jetzt 128, derselbe Wert wie
+`AAD_MAX_CLIPS`, damit die beiden nicht auseinanderlaufen koennen -- und mit einer
+**gemeldeten** Kuerzung statt einer stillen.
+
+**(b) Ich habe angehaengt statt ersetzt.** `API[82]` kann fuer denselben Typ mehrfach
+laufen; die DC ersetzt den Satz. Meine Fassung sammelte an und lief beim zweiten
+Manifest ueber -- was die frisch eingebaute Warnung sofort meldete. Genau dafuer war
+sie da. `objtype_reset_clips()` behoben.
+
+### Zwei fremde, die das Protokollieren sichtbar machte
+
+Nach dem Fix zeigt derselbe Lauf:
+
+    type=3 'HEADHUNTER\OBJECT\JACK\JACK.AAD'          -- 81 clip
+    type=3 'HEADHUNTER\OBJECT\ENEMIES\ENEMY_NORMAL.AAD' -- 54 clip
+    type=4 'HEADHUNTER\OBJECT\ENEMIES\FAT_STAND.AOA'  -- 55 clip
+    type=6 'HEADHUNTER\TEXTURE\CRATE\WOODENCRATE2.PVR' -- 2 clip
+
+**(c) Derselbe Typindex fuer Jack und einen Gegner.** Typ 3 bekommt erst `JACK.AAD`,
+dann `ENEMY_NORMAL.AAD`. Das ist dieselbe Familie wie die Indexraum-Kollision aus
+(329): `API[82]`s `type`-Argument ist auf der DC ein Index in `_DAT_8c24dab8`, und der
+Port hat dafuer keine einheitliche Zuordnung.
+
+**(d) `api_082` loest auf eine `.AOA` und sogar auf eine `.PVR` auf** und meldet
+danach "55 clip(s)" bzw. "2 clip(s)". Eine Texturdatei ist kein Manifest -- entweder
+greift die Pfadsuche daneben (dieselbe Endungsvergleich-Familie wie in (336)) oder
+`aad_parse()` nimmt zu viel an. Beides ist **aelter als diese Runde**; sichtbar wurde
+es, weil der Ladepfad jetzt seinen Fund ausdruckt.
+
+Nicht behoben, und das ist Absicht: (c) und (d) sind je eine eigene Untersuchung, und
+diese Runde hat schon zwei Fehler von mir behoben, von denen der zweite erst durch den
+ersten Fix auffiel. Eine dritte Reparatur am selben Abend waere geraten statt gemessen.
+
+**Der Stand bleibt gut:** 9 Gegner bekommen ihre Ruhehaltung, keine Kuerzungswarnung
+mehr, und alle zugewiesenen Klammern liegen im Verzeichnis des jeweiligen Modells.

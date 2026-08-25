@@ -95,6 +95,15 @@ int objtype_set_ground_shadow(int type, int space,
     return 1;
 }
 
+void objtype_reset_clips(int type, int space)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t) return;
+    if (space) t->space = space;
+    t->clip_count = 0;
+    t->aad_dir[0] = 0;
+}
+
 int objtype_add_clip(int type, int space, const char *dir,
                      const char *name, const char *path)
 {

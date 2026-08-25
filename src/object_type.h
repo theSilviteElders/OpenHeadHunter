@@ -46,7 +46,14 @@
 
 #define OBJTYPE_MAX      128      /* wie ASB_NAMED_RES_MAX */
 #define OBJTYPE_LOD_MAX    8
-#define OBJTYPE_CLIP_MAX  64
+/* 128, NICHT 64 -- und das ist kein Puffer, sondern eine gemessene Zahl.
+ * `aad_loader.h` warnt woertlich vor genau diesem Fehler: "The first draft of
+ * this header used 64 clips, which silently truncated JACK.AAD's 81 -- and the
+ * run log's '64 clip(s), 64 loaded' read like a success." Meine erste Fassung
+ * stand auf 64 und haette dasselbe getan; die Gegnermanifeste haben 54-55, es
+ * waere also erst bei JACK.AAD aufgefallen. Gleicher Wert wie AAD_MAX_CLIPS,
+ * damit die beiden nicht auseinanderlaufen koennen. */
+#define OBJTYPE_CLIP_MAX  128
 
 /* Aus WELCHEM Indexraum der Schluessel stammt. Auf der DC gibt es nur einen
  * (`_DAT_8c24dab8`, gefuellt von FUN_8c0a1914); dieser Port fuehrt zwei --
@@ -116,6 +123,14 @@ void objtype_dump(const char *why);
  * eine Luecke sichtbar bleibt statt zu verschwinden. */
 int  objtype_add_clip(int type, int space, const char *dir,
                       const char *name, const char *path);
+
+/* Die Klammerliste eines Typs leeren, bevor ein Manifest sie fuellt.
+ *
+ * Noetig, weil `API[82]` fuer denselben Typ mehrfach aufgerufen werden kann --
+ * die DC ERSETZT dabei den Satz, dieser Port hat anfangs angehaengt und lief
+ * dadurch mit dem zweiten Manifest ueber (gemeldet als Kuerzungswarnung, was
+ * genau der Zweck der Warnung war). */
+void objtype_reset_clips(int type, int space);
 
 /* Den Archivpfad einer Klammer nach Namen; NULL wenn es sie nicht gibt.
  * Ohne Namen (NULL) die erste, die wirklich eine Datei hat -- die

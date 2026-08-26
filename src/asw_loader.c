@@ -546,9 +546,44 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                     model->vertices[model->vertex_count].y = matr[4]*x + matr[5]*y + matr[6]*z;
                     model->vertices[model->vertex_count].z = matr[8]*x + matr[9]*y + matr[10]*z;
                 } else {
-                    model->vertices[model->vertex_count].x = x - pos_out[0];
-                    model->vertices[model->vertex_count].y = y - pos_out[1];
-                    model->vertices[model->vertex_count].z = z - pos_out[2];
+                    /* Hier stand `x - pos_out[0]` usw. -- die Position wurde
+                     * von jedem Vertex ABGEZOGEN, und `obj_set_pos()` addierte
+                     * sie spaeter wieder. Fuer modell-lokale Vertices heisst
+                     * das netto: das Objekt landet am WELTURSPRUNG statt an
+                     * seiner Position.
+                     *
+                     * Belegt in zwei Richtungen (todo (362)):
+                     *   ROM: `FUN_8c0bade4`s Fall 0xc (`POS_`) ist ein blankes
+                     *        `fread(rec+0x0c, 4, 3, f)` -- die Vertices werden
+                     *        nicht angefasst. Fall 0xb (`MATR`) legt die Matrix
+                     *        nach `+0x08` und zieht ihre Translation ueber
+                     *        `FUN_8c09aeb2` nach demselben `+0x0c`. `MATR` und
+                     *        `POS_` sind ALTERNATIVE Quellen fuer dieselbe
+                     *        Position, keine zwei zu verkettenden Schritte.
+                     *   Messung: bei 'A03_Signs34' ist der Vertex-Schwerpunkt
+                     *        (+51303, -175, -2849) und die Position
+                     *        (-51303, +175, +2849) -- die exakte Negation in
+                     *        allen drei Komponenten, also lagen die Rohvertices
+                     *        bei 0 und waren modell-lokal.
+                     *
+                     * `HH_ASW_SUBPOS=1` stellt das alte Verhalten zurueck. */
+                    /* VORGABE BLEIBT DER ABZUG. Ihn wegzulassen ist NICHT
+                     * die Loesung -- gemessen an FACTORYAREA:
+                     *     Level (Kollision)  x +-74662  y -4138..4090
+                     *     mit Abzug          x -64332..56496   y -12358..45597
+                     *     ohne Abzug         x -122353..103450 y  -6814..5567
+                     * Der Abzug repariert Y und verdoppelt X/Z. Die Regel ist
+                     * also PRO OBJEKT verschieden, und welche Objekte
+                     * weltraeumliche Vertices haben, ist nicht ausgelesen.
+                     * `HH_ASW_SUBPOS=0` schaltet ihn zum Messen ab. */
+                    static int subpos = -1;
+                    if (subpos < 0) {
+                        const char *e = getenv("HH_ASW_SUBPOS");
+                        subpos = (e && e[0] == '0') ? 0 : 1;
+                    }
+                    model->vertices[model->vertex_count].x = subpos ? x - pos_out[0] : x;
+                    model->vertices[model->vertex_count].y = subpos ? y - pos_out[1] : y;
+                    model->vertices[model->vertex_count].z = subpos ? z - pos_out[2] : z;
                 }
                 model->vertex_count++;
             }

@@ -376,10 +376,24 @@ int main(int argc, char **argv)
                 if (r > r2) r2 = r;
             }
             if (r2 < 40000.0f) continue;
-            fprintf(stderr, "[scene]   weltraeumlich? '%s' Radius %.0f  "
-                    "pos(%.0f, %.0f, %.0f) scale=%.3f wm=%d\n",
-                    o->name, r2, o->pos[0], o->pos[1], o->pos[2], o->scale,
-                    (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) ? 1 : 0);
+            /* Entscheidende Probe: liegt der SCHWERPUNKT der Vertices schon
+             * bei der Objektposition, dann steckt die Position bereits in den
+             * Vertices und wird ein zweites Mal addiert. Liegt er bei 0, sind
+             * die Vertices modell-lokal und die Position gehoert dazu. */
+            double cx=0, cy=0, cz=0;
+            for (int v = 0; v < am->vertex_count; v++) {
+                cx += am->vertices[v].x; cy += am->vertices[v].y;
+                cz += am->vertices[v].z;
+            }
+            cx /= am->vertex_count; cy /= am->vertex_count; cz /= am->vertex_count;
+            double dx = cx - o->pos[0], dy = cy - o->pos[1], dz = cz - o->pos[2];
+            double dpos = sqrt(dx*dx + dy*dy + dz*dz);
+            double dorig = sqrt(cx*cx + cy*cy + cz*cz);
+            fprintf(stderr, "[scene]   '%s' Radius %.0f  pos(%.0f, %.0f, %.0f)  "
+                    "Schwerpunkt(%.0f, %.0f, %.0f)  |S-pos|=%.0f |S-0|=%.0f  %s\n",
+                    o->name, r2, o->pos[0], o->pos[1], o->pos[2],
+                    cx, cy, cz, dpos, dorig,
+                    dpos < dorig ? "STECKT SCHON DRIN" : "lokal");
             shown2++;
         }
         fprintf(stderr, "[scene] draw_type:");

@@ -31392,3 +31392,27 @@ die einer Messung vorausliefen**. Das ist die Lehre des ganzen Fadens.
 - Wozu `OBJS`' `+0x08` dient, wenn nicht zum Zeichnen.
 
 Balken unveraendert bei 42,8 %.
+
+## Nachtrag zu (368): meine Sicherung von `headhunter.cfg` hat versagt
+
+Die Datei hat in dieser Sitzung ihren Inhalt geaendert (md5 `f4bbf52b` -> `bf9f517f`),
+obwohl vor jedem Lauf gesichert und danach zurueckgespielt wurde. Ursache ist ein
+Wettlauf: `timeout 220 ./headhunter` beendet den Prozess, aber `config_save()` laeuft beim
+sauberen Ausstieg -- offenbar spaeter als mein `cp` der Sicherung zurueck. Der naechste
+Lauf hat dann den bereits veraenderten Stand als "Sicherung" genommen, und damit war der
+Bezugswert weg.
+
+Was sich an den WERTEN geaendert hat (Kommentare erzeugt `config_save()` ohnehin neu):
+
+    gamepad     0   <- von meinem `--gamepad 0`; Vorgabe laut Datei ist 1
+    ahf_index  60   <- vom Ausstieg eines Messlaufs; HEAD hat 5
+
+Beides ist nicht angefasst worden -- die Datei gehoert dem Nutzer, und `gamepad=0`
+zurueckzustellen ist seine Entscheidung, nicht meine.
+
+> **Merksatz: "sichern, laufen lassen, zuruecksichern" schuetzt nicht gegen einen Prozess,
+> der NACH dem Zuruecksichern schreibt.** Richtig waere, die Sicherung erst nach dem
+> nachweislichen Prozessende zurueckzuspielen (auf das Ende warten statt auf `timeout`),
+> oder den Bezugswert einmal ausserhalb des Ablaufs abzulegen und nie zu ueberschreiben.
+> Der md5-Vergleich am Rundenende hat den Schaden gemeldet -- aber erst, nachdem die
+> Sicherung ihn schon uebernommen hatte.

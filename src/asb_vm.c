@@ -18,6 +18,7 @@
 #include "object_type.h"
 #include "ped_path.h"
 #include "traffic.h"
+#include "seq_loader.h"
 #include "audio64.h"
 #include "seq_puzzle.h"
 #include "ui_text.h"
@@ -2336,6 +2337,7 @@ void asb_manager_execute_all(asb_manager_t *m)
      * Skript den Verkehr nicht anhaelt -- auf der DC laeuft er in
      * FUN_8c0394a6 unabhaengig von der Skriptschleife. */
     traffic_tick(1.0f / 60.0f);
+    seq_tick(1.0f / 60.0f);       /* .SEQ-Schrittwechsel, siehe seq_loader.h */
     asb_traffic_selftest();
     asb_shadow_selftest();
     asb_delta_selftest();

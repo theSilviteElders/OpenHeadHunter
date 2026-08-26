@@ -35,6 +35,8 @@
 #include "../src/ahf_manager.h"
 #include "../src/object.h"
 #include "../src/aob_loader.h"
+#include "../src/seq_loader.h"
+#include "positional_audio.h"
 #include "memory.h"
 
 static void level_world_hook(void)
@@ -77,6 +79,7 @@ int main(int argc, char **argv)
     const char *out   = argv[2];
     const char *entry = NULL;
     int   W = 1280, H = 720, top = 0, only_alpha = 0;
+    const char *seq_probe = NULL;
     float fov = 60.0f;
     float eye[3], at[3];
     int   have_eye = 0, have_at = 0;
@@ -94,6 +97,8 @@ int main(int argc, char **argv)
             fov = strtof(argv[++i], NULL);
         } else if (!strcmp(argv[i], "--entry") && i + 1 < argc) {
             entry = argv[++i];
+        } else if (!strcmp(argv[i], "--seq") && i + 1 < argc) {
+            seq_probe = argv[++i];
         } else if (!strcmp(argv[i], "--only-alpha")) {
             only_alpha = 1;
         } else if (!strcmp(argv[i], "--top")) {
@@ -118,6 +123,45 @@ int main(int argc, char **argv)
     if (!game_ahf_load(ahf)) {
         fprintf(stderr, "Archiv nicht ladbar: %s\n", ahf); return 1;
     }
+
+    /* `--seq <Archiveintrag>`: die Kette aus todo (380) ohne Spiel pruefen --
+     * laden, Schritte drucken, abspielen, takten. Das Spiel selbst erreicht
+     * `API[514]` nicht, weil die aufrufenden Skripte in Archiven liegen, die
+     * keine `.ASW` haben und deshalb nie zur Levelszene werden. */
+    if (seq_probe) {
+        pos_audio_init();     /* sonst meldet pos_audio_enabled() 0 und der
+                               * Emitterpfad waere ungeprueft */
+        SeqSound sq;
+        if (!seq_load(seq_probe, &sq)) {
+            fprintf(stderr, "[seq] NICHT gefunden: %s\n", seq_probe);
+            return 1;
+        }
+        fprintf(stderr, "[seq] %s: %d Schritte, %.1f s, loop_restart=%u\n",
+                seq_probe, sq.entry_count, seq_total_seconds(&sq), sq.loop_restart);
+        for (int k = 0; k < sq.entry_count; k++)
+            fprintf(stderr, "[seq]   %d '%s' %.1fs vol=%.2f loop=%u pitch=%u\n",
+                    k, sq.entries[k].sample, sq.entries[k].duration / 10.0f,
+                    sq.entries[k].volume, sq.entries[k].sample_loop,
+                    sq.entries[k].pitch);
+        int ok = seq_play_at(&sq, 0.0f, 0.0f, 0.0f, 500.0f, 1500.0f, 0.5f);
+        fprintf(stderr, "[seq] gestartet=%d  aktiv=%d  pos_audio=%s\n",
+                ok, seq_active_count(),
+                pos_audio_enabled() ? "an" : "AUS (kein Ton pruefbar)");
+        /* In Zehntelschritten durchtakten und die Schrittwechsel zeigen. */
+        float t = 0.0f;
+        int last = -1;
+        while (seq_active_count() > 0 && t < 30.0f) {
+            seq_tick(0.1f); t += 0.1f;
+            if (seq_active_count() != last) {
+                fprintf(stderr, "[seq]   t=%.1fs aktiv=%d\n", t, seq_active_count());
+                last = seq_active_count();
+            }
+        }
+        fprintf(stderr, "[seq] Ende nach %.1fs, gestartet insgesamt %d\n",
+                t, seq_started_count());
+        return 0;
+    }
+
 
     /* Erste .ASW im Archiv, oder die genannte. `game_main.c` sucht dabei
      * vorwaerts durch die ARCHIVLISTE, wenn keine drin ist -- hier nicht:

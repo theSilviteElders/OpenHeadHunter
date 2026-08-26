@@ -73,3 +73,104 @@ float seq_total_seconds(const SeqSound *s)
     for (int i = 0; i < s->entry_count; i++) t += s->entries[i].duration;
     return (float)t / 10.0f;      /* duration ist in Zehntelsekunden */
 }
+
+/* ---------------------------------------------------------------------
+ * Wiedergabe -- siehe seq_loader.h zur Herkunft (und zu dem, was fehlt)
+ * --------------------------------------------------------------------- */
+
+#include "positional_audio.h"
+
+#define SEQ_MAX_PLAYING 8
+
+typedef struct {
+    int      active;
+    SeqSound def;
+    int      step;          /* laufender Eintrag                        */
+    float    remain;        /* Restzeit dieses Schritts, in Sekunden    */
+    float    pos[3];
+    float    ref_dist, max_dist, gain;
+    int      handle;        /* Emittergriff des laufenden Schritts, -1  */
+} SeqVoice;
+
+static SeqVoice s_voices[SEQ_MAX_PLAYING];
+static int      s_started;
+
+int seq_active_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < SEQ_MAX_PLAYING; i++) if (s_voices[i].active) n++;
+    return n;
+}
+
+int seq_started_count(void) { return s_started; }
+
+void seq_reset(void)
+{
+    for (int i = 0; i < SEQ_MAX_PLAYING; i++)
+        if (s_voices[i].active && s_voices[i].handle >= 0)
+            pos_audio_emitter_free(s_voices[i].handle);
+    memset(s_voices, 0, sizeof(s_voices));
+    s_started = 0;
+}
+
+/* Den Schritt `v->step` anwerfen. Ein Schritt ohne aufloesbares Sample ist
+ * kein Fehler -- er laeuft seine Dauer stumm ab, genau wie ein Schritt, der
+ * absichtlich `Misc\EmptySample` nennt (in RSCHECKB.SEQ ist der erste
+ * Eintrag genau das: eine Pause von 0.4 Sekunden). */
+static void seq_begin_step(SeqVoice *v)
+{
+    const SeqEntry *e = &v->def.entries[v->step];
+    v->remain = (float)e->duration / 10.0f;
+    v->handle = pos_audio_emitter_start(e->sample, v->pos[0], v->pos[1], v->pos[2],
+                                        v->ref_dist, v->max_dist,
+                                        v->gain * e->volume,
+                                        e->sample_loop ? 1 : 0, 1);
+    /* Ein nicht aufloesbares Sample ist im Spiel stumm und sonst folgenlos --
+     * aber es einmal zu melden trennt "spielt nichts, weil Pause" von
+     * "spielt nichts, weil die Datei in einem anderen Archiv liegt". */
+    if (v->handle < 0)
+        fprintf(stderr, "[seq] Schritt %d: '%s' nicht aufloesbar\n",
+                v->step, e->sample);
+}
+
+int seq_play_at(const SeqSound *s, float x, float y, float z,
+                float ref_dist, float max_dist, float gain)
+{
+    if (!s || s->entry_count <= 0) return 0;
+    for (int i = 0; i < SEQ_MAX_PLAYING; i++) {
+        SeqVoice *v = &s_voices[i];
+        if (v->active) continue;
+        memset(v, 0, sizeof(*v));
+        v->active = 1;
+        v->def = *s;
+        v->step = 0;
+        v->pos[0] = x; v->pos[1] = y; v->pos[2] = z;
+        v->ref_dist = ref_dist; v->max_dist = max_dist; v->gain = gain;
+        v->handle = -1;
+        seq_begin_step(v);
+        s_started++;
+        return 1;
+    }
+    return 0;   /* alle Plaetze belegt -- die DC hat 32, hier reichen 8 */
+}
+
+void seq_tick(float dt)
+{
+    if (dt <= 0.0f) return;
+    for (int i = 0; i < SEQ_MAX_PLAYING; i++) {
+        SeqVoice *v = &s_voices[i];
+        if (!v->active) continue;
+        v->remain -= dt;
+        if (v->remain > 0.0f) continue;
+
+        if (v->handle >= 0) { pos_audio_emitter_free(v->handle); v->handle = -1; }
+        v->step++;
+        if (v->step >= v->def.entry_count) {
+            /* `loop_restart` ist im ganzen Korpus 0 und wird deshalb NICHT
+             * als Schleifenanweisung gedeutet -- eine Sequenz endet hier. */
+            v->active = 0;
+            continue;
+        }
+        seq_begin_step(v);
+    }
+}

@@ -197,6 +197,16 @@ static const char *asb_sound_name(int id)
 /* Shared body for the six emitter-registration APIs. `world_space` maps
  * the DC's type byte: both radii zero selects the non-positional modes
  * (9/10), anything else the 3D modes (1/2). */
+static int g_emit_total, g_emit_seq, g_emit_sample, g_emit_fail;
+
+void asb_emitter_stats(int *total, int *seq, int *sample, int *fail)
+{
+    if (total)  *total  = g_emit_total;
+    if (seq)    *seq    = g_emit_seq;
+    if (sample) *sample = g_emit_sample;
+    if (fail)   *fail   = g_emit_fail;
+}
+
 static void asb_emitter_register(asb_script_t *s, int sound_id,
                                  float x, float y, float z,
                                  float gain, float ref_dist, float max_dist,
@@ -219,10 +229,22 @@ static void asb_emitter_register(asb_script_t *s, int sound_id,
      *
      * Fuer die hat dieser Port bisher **nichts** gespielt: der Emitter fand
      * kein Sample und gab still -1 zurueck. */
+    /* Zaehler fuer die Wirkungsmessung: wie oft geht eine Registrierung den
+     * Sequenzweg, wie oft den Sampleweg, und wie oft findet der Sampleweg
+     * nichts. Die dritte Zahl ist die interessante -- sie ist das, was vor
+     * (381) still verschluckt wurde. */
+    g_emit_total++;
+
+    /* `HH_SEQ=0` schaltet den Sequenzweg ab -- der Kontrollarm, der zeigt,
+     * was ohne ihn passiert waere. */
+    static int seq_on = -1;
+    if (seq_on < 0) { const char *e = getenv("HH_SEQ"); seq_on = (e && e[0]=='0') ? 0 : 1; }
+
     char seqpath[256];
     snprintf(seqpath, sizeof(seqpath), "HEADHUNTER\\SAMPLES\\%s.SEQ", name);
     SeqSound sq;
-    if (seq_load(seqpath, &sq) && sq.entry_count > 0) {
+    if (seq_on && seq_load(seqpath, &sq) && sq.entry_count > 0) {
+        g_emit_seq++;
         /* Der Griff kommt aus einem eigenen Zahlenbereich (siehe
          * `SEQ_HANDLE_BASE`), damit `API[369]`/`API[375]` ihn ohne Rateschritt
          * von einem Emittergriff unterscheiden koennen. */
@@ -232,6 +254,7 @@ static void asb_emitter_register(asb_script_t *s, int sound_id,
 
     int h = pos_audio_emitter_start(name, x, y, z, ref_dist, max_dist,
                                     gain, loop, world);
+    if (h < 0) g_emit_fail++; else g_emit_sample++;
     asb_push_int(s, h);
 }
 

@@ -32446,3 +32446,78 @@ Die angeheftete Wiedergabeart. `FUN_8c0d4892` und Geschwister nehmen ein OBJEKT 
 einer Position -- ein an einer Figur haengender Klang folgt ihr dann. Der Port hat mit
 `GameObject.pos` und dem Bildtakt beide Enden; es fehlt, die Emitterposition je Bild
 nachzuziehen. Das ist die letzte Wiedergabeart, die ohne neue ROM-Lesung erreichbar ist.
+
+---
+
+(383) 2026-08-26 -- **(381) im laufenden Spiel gemessen: fuenf Klaenge je Level, die
+vorher still verschwanden. Und beinahe haette ich das Gegenteil geschlossen.**
+
+## Der geplante Schritt wurde verschoben, mit Grund
+
+(382) nannte die angeheftete Wiedergabeart als naechstes. Zwei Dinge fehlen dafuer:
+`positional_audio.c` kann einen laufenden Emitter **nicht bewegen** (es gibt kein
+`set_position`), und welcher der elf DC-Konstruktoren der angeheftete ist, steht nirgends
+fest -- `docs/formats.md` sagt ausdruecklich, die Zuordnung sei nie ermittelt worden. Das
+waere also neue ROM-Arbeit plus eine neue SDK-Funktion, auf Verdacht.
+
+Stattdessen die Schuld aus (381) beglichen: dort wurde das Verhalten geaendert, weil
+**19 von 25 Sequenznamen keine gleichnamige `.ADP` haben** -- ein Argument aus
+Dateilisten. Ob das im Lauf je vorkommt, war ungemessen.
+
+## Zaehler statt Vermutung
+
+`asb_emitter_register()` zaehlt jetzt, welchen Weg jede Registrierung nimmt.
+Erste zwei Level:
+
+    F_HILLS   (idx 51)    0 gesamt
+    E3_HQ_1   (idx 25)   7 gesamt, 0 Sequenz, 7 Sample, 0 ohne Fund
+
+**Null Sequenztreffer.** Das sah aus, als haette (381) nichts bewirkt -- und genau das
+haette ich fast hingeschrieben.
+
+## Die Levels waren nur die falschen
+
+Die Namen, um die es geht, kommen von `API[367]`. Welche Skripte registrieren sie? Ein
+Durchlauf ueber alle `.ASB`: `DSO_BARREL`, `DSO_FUELPUMP`, `DSO_GAS_BIKE*` -- und
+**`S27_HQ_2_AS`/`S27_HQ_3_AS`**, also Levelskripte in Archiven, die der Port als Index 14
+und 15 fuehrt.
+
+    E2_HQ_2   (idx 14)   10 gesamt,  4 Sequenz,  6 Sample, 0 ohne Fund
+    E2_HQ_3   (idx 15)   15 gesamt,  5 Sequenz, 10 Sample, 0 ohne Fund
+
+> **Merksatz: ein Nullergebnis in zwei beliebig gewaehlten Levels sagt nichts ueber eine
+> Aenderung, deren Vorbedingung levelabhaengig ist.** Der richtige naechste Schritt war
+> nicht "wirkt nicht", sondern "wo ist die Vorbedingung erfuellt". Das ist derselbe
+> Fehler wie die vier Nullscans dieser Sitzung, nur eine Ebene hoeher: nicht das
+> Suchmuster war zu eng, sondern die Stichprobe.
+
+## Der Kontrollarm
+
+`HH_SEQ=0` schaltet den Sequenzweg ab. Dasselbe Level, dasselbe Bild:
+
+    HH_SEQ=1   15 gesamt, 5 Sequenz, 10 Sample, 0 ohne Fund
+    HH_SEQ=0   15 gesamt, 0 Sequenz, 10 Sample, 5 ohne Fund
+
+**Exakt die fuenf.** Ohne den Sequenzweg finden sie kein Sample und werden still
+verworfen -- genau das Verhalten, das (381) aus den Dateilisten hergeleitet hatte, jetzt
+im Lauf belegt. Fuenf Klaenge je Level, in einem von zwei geprueften Levelpaaren.
+
+## Stand
+
+    (379) lesen        92/92 byte-exakt
+    (380) abspielen    Schritt fuer Schritt, OpenAL je Schritt
+    (381) aufloesen    Sequenz als Umlenkung auf das echte Sample
+    (382) anhalten     eigener Griffbereich
+    (383) WIRKUNG      5 von 15 Registrierungen je Level, gegen Kontrollarm
+
+Balken unveraendert bei 43,0 % -- die betroffenen APIs galten schon vorher als wirksam.
+Die Kette ist damit von der Datei bis zum hoerbaren Unterschied durchgemessen.
+
+## Naechster Schritt
+
+Die angeheftete Wiedergabeart bleibt der naechste Ausbau, aber sie braucht zwei
+Vorarbeiten, die beide fuer sich stehen: ein `pos_audio_emitter_set_position()` (klein,
+nuetzlich unabhaengig von Sequenzen) und die Zuordnung der elf DC-Konstruktoren zu ihren
+Wiedergabearten (ROM-Arbeit, in `docs/formats.md` als offen vermerkt). Die erste ist
+billig und sollte zuerst kommen -- sie laesst sich am bewegten Fahrzeugverkehr aus (354)
+sofort pruefen.

@@ -355,6 +355,47 @@ int main(int argc, char **argv)
                 if (r > rad_max) { rad_max = r; rad_name = o->name; }
             }
         }
+        /* Die Rasterplatten aus (360)/(368) benennen. Eine Platte hat eine
+         * Signatur: gross in zwei Achsen, fast null in der dritten. Gesucht
+         * werden Objekte, deren kleinste Ausdehnung unter 1 % der groessten
+         * liegt UND deren groesste ueber 2000 Einheiten misst. Dazu ihre
+         * Texturnamen -- die sagen meist mehr als die Geometrie. */
+        int plates = 0;
+        for (int i = 0; m && i < m->count; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model || o->aob_model->vertex_count < 3) continue;
+            const AOBModel *am = o->aob_model;
+            float bl[3], bh[3];
+            for (int k = 0; k < 3; k++) { bl[k] = 1e30f; bh[k] = -1e30f; }
+            for (int v = 0; v < am->vertex_count; v++) {
+                const float q[3] = { am->vertices[v].x, am->vertices[v].y,
+                                     am->vertices[v].z };
+                for (int k = 0; k < 3; k++) {
+                    if (q[k] < bl[k]) bl[k] = q[k];
+                    if (q[k] > bh[k]) bh[k] = q[k];
+                }
+            }
+            float e[3], big = 0.0f, small = 1e30f;
+            for (int k = 0; k < 3; k++) {
+                e[k] = bh[k] - bl[k];
+                if (e[k] > big)   big = e[k];
+                if (e[k] < small) small = e[k];
+            }
+            if (big < 2000.0f) continue;
+            if (small > big * 0.01f) continue;
+            if (small > 40.0f) continue;   /* Bodenplatten sind ~18 dick, Zaeune ~2 */
+            if (plates < 40)
+                fprintf(stderr, "[scene]   PLATTE '%s' %.0f x %.0f x %.0f  "
+                        "Flaechen=%d Textur='%s' has_alpha=%d vram=%#x\n",
+                        o->name, e[0], e[1], e[2], am->surface_count,
+                        am->surface_count ? am->surf_texture[0] : "-",
+                        am->surface_count ? am->surf_has_alpha[0] : -1,
+                        am->surface_count ? am->surf_vram[0] : 0);
+            plates++;
+        }
+        fprintf(stderr, "[scene] %d plattenfoermige Objekte "
+                        "(>2000 lang, <1%% dick)\n", plates);
+
         fprintf(stderr, "[scene] Vertexradius: groesster %.0f bei '%s', "
                         "mittlerer %.0f ueber %ld Vertices\n",
                 rad_max, rad_name, rad_n ? rad_sum / (double)rad_n : 0.0, rad_n);

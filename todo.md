@@ -31935,3 +31935,79 @@ nachbaubar -- drei Floats und ein Bildtakt, alles gelesen. Was fehlt, ist nur da
 solange `0x8c14882c` unbenannt ist, kann der Port die Rampe rechnen, aber nichts damit
 tun. Deshalb zuerst `FUN_8c02d0ce` oder `FUN_8c02ded0` lesen -- die kleinsten Nutzer des
 Werts -- statt gleich das 3D-Audio `FUN_8c0d3798`.
+
+---
+
+(376) 2026-08-26 -- **`0x8c14882c` ist ein DSP-Sendepegel. `API[386]` ist eine
+Hall-Blende -- und der Port hat keinen DSP.**
+
+(375) liess offen, was der Wert bedeutet, und warnte vor der naheliegenden Lesart
+"Lautstaerke". Die war falsch, und ein echtes SDK-Symbol sagt es.
+
+## Der kleinste Verbraucher benennt es
+
+`FUN_8c02ded0` (81 Zeilen) ruft vier benannte SDK-Funktionen, und die Lautstaerke ist
+eine **eigene**:
+
+    _acDigiSetVolume(...)          <- Lautstaerke, separat
+    _acDigiSetPan(...)
+    _acDigiSetCurrentPitch(...)
+    _acDspSetMixerChannel(stimme, 0, DAT_8c14882c, DAT_8c148830);
+
+`acDspSetMixerChannel` ist der **AICA-DSP-Mixer**, und der DSP ist in diesem Projekt schon
+als Hall-Einheit belegt ([[project_reverb_dsp_banks]]: `.FOB`/`.FPB` sind
+AICA-DSP-Hallbaenke). Also:
+
+    0x8c14882c   DSP-Sendepegel  = (int)(Rampe * 0x8c148834)
+    0x8c148830   Bus/Bank        = Kopie von 0x8c148838
+
+Der Aufruf steht hinter einer Aenderungserkennung mit Zwischenspeichern je Stimme
+(`0x8c204fe4` fuer den Pegel, `0x8c205024` fuer den Bus, freigegeben ueber `0x8c205064`)
+-- gesetzt wird nur, wenn sich etwas geaendert hat.
+
+## Die Kette, geschlossen
+
+    API[386]  startet die Rampe          (53 Aufrufstellen / 44 Skripte)
+    FUN_8c0c8ad4  schreibt sie je Bild fort, klemmt am Ziel, schaltet sich ab   (375)
+    FUN_8c02e3c8  Pegel = (int)(Rampe * Faktor), Bus = Vorgabe
+    FUN_8c02ded0  je Stimme: acDspSetMixerChannel(stimme, 0, Pegel, Bus)
+
+**`API[386]` ist eine skriptgesteuerte Hall-Blende.** Das erklaert auch die Breite: 44 von
+rund 80 Skripten blenden irgendwann den Hall auf oder ab -- beim Betreten eines Raums, im
+Tunnel, in der Halle.
+
+> **Merksatz: ein benanntes SDK-Symbol schlaegt jede Plausibilitaet.** (375) hatte
+> "Lautstaerke" als naheliegend notiert und ausdruecklich als Lesart markiert. Sie war
+> falsch, und zwar auf die unangenehme Art: die Lautstaerke steht drei Zeilen darueber,
+> als eigener Aufruf. Wer nur "es ist Audio, also wohl Lautstaerke" gedacht haette, waere
+> nie auf die Zeile gestossen, die es widerlegt.
+
+## Und deshalb wird es NICHT umgesetzt
+
+Der Port hat **keinen DSP** -- `acDspSetMixerChannel` hat kein Gegenstueck, und
+`.FOB`/`.FPB` sind zwar untersucht, aber nicht geladen. Die Rampe nachzubauen hiesse, eine
+Zahl je Bild fortzuschreiben, die nichts liest.
+
+Genau davor warnt [[project_wiring_inventory]] ("Volumen ist nicht Hebel"): 53
+Aufrufstellen sehen nach viel aus, aber der Hebel ist null, solange der Verbraucher fehlt.
+Der ehrliche Weg waere andersherum -- erst ein Hall im Port (OpenAL kennt EFX-Reverb),
+dann die Blende darauf.
+
+## Was die Runde damit wert war
+
+Vier `CALL_API`-Eintraege haben jetzt eine Bedeutung statt eines Namens, und einer davon
+ist vollstaendig durchgerechnet. Das bewegt Balken 3 nicht -- und das ist richtig so, denn
+der Balken misst Wirkung, nicht Wissen.
+
+Offen bleibt, wofuer die 0x50-Tabelle da ist, also was `API[116]`/`[117]`/`[118]`
+wirklich setzen. Die schreiben in `+0x38..+0x48` je Eintrag und wurden von der Rampe nur
+durch Nachbarschaft eingesammelt (Berichtigung in (375)).
+
+Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Zurueck an die Rangliste aus (374), aber mit einem Filter, den diese Runde erzwingt:
+**nicht nach Aufrufstellen ranken, sondern nach vorhandenem Verbraucher.** `API[514]`
+(181 Stellen, `npc_state_op`) steht ganz oben und der Port hat ein Gegnersystem --
+das ist der bessere naechste Griff als alles, was in eine fehlende Schicht muendet.

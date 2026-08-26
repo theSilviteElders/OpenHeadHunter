@@ -31488,3 +31488,77 @@ einen Wert unter 255 tragen und welche. Ist die Zahl klein und trifft sie die
 `J_spot`-Familie, ist die Ursache bestaetigt und die Zeichenseite lohnt sich. Ist sie
 gross und trifft alles, war es die falsche Spur -- und das kostet dann wieder nur eine
 Minute.
+
+---
+
+(370) 2026-08-26 -- **`ALPA` eingelesen und gemessen: es ist echt, es ist GLAS -- und es
+erklaert die Scheinwerferplatten NICHT.**
+
+(369) stellte die Frage vorab: "Ist die Zahl klein und trifft sie die `J_spot`-Familie,
+ist die Ursache bestaetigt. Ist sie gross und trifft alles, war es die falsche Spur."
+Die Antwort ist eine dritte: die Zahl ist winzig und trifft **Fenster**.
+
+## Umgesetzt: die Leseseite, sonst nichts
+
+`parse_inline_mesh()` reicht das `ALPA`-Byte jetzt heraus (vorher `offset += 1`), und
+`asw_loader.c` legt es an beiden Erzeugungsstellen in ein neues `GameObject.asw_alpha`.
+**Am Zeichnen ist nichts geaendert** -- das war der ausdrueckliche Plan aus (369):
+erst messen.
+
+Eine Falle dabei vermieden: `objman_alloc()` nullt das Objekt, und 0 hiesse bei einer
+Deckkraft "unsichtbar". Der Ausgabeparameter wird deshalb auf 255 vorbelegt, und die
+Messung zaehlt 0 getrennt als "nie gesetzt".
+
+## Gemessen, drei Level
+
+    FACTORYAREA    3814 mit 255,   0 dazwischen,  282 nie gesetzt
+    BEACHAREA      1490 mit 255,   0 dazwischen,  273 nie gesetzt
+    LEILA_OFFICE    122 mit 255,   6 dazwischen,    0 nie gesetzt
+
+Und die sechs benennen sich selbst:
+
+    ALPA 'Windows'  = 145
+    ALPA 'Object05' = 101
+    ALPA 'Object06' = 101
+    ALPA 'Object08' = 101
+    ALPA 'Object10' = 101
+    ALPA 'Object12' = 101
+
+**`Windows` bei 145 ist Glas.** Das Feld ist also real und wird sinnvoll benutzt -- nur
+sehr sparsam: von 6902 `ALPA`-Vorkommen in `FACTORYAREA.ASW` tragen **alle** den Wert 255.
+
+## Und damit die fuenfte Widerlegung
+
+FACTORYAREA hat **null** Objekte mit Teildeckkraft -- und genau dort stehen die
+`A05_J_spot*`-Platten. `ALPA` kann sie also nicht erklaeren. Die Kette der widerlegten
+Erklaerungen aus (369) ist damit fuenf lang: `2DOB`, Alphaflagge, Palette, `ADDI`, `ALPA`.
+
+> **Merksatz: eine Vorabfrage, die BEIDE Ausgaenge benennt, macht auch die dritte
+> Moeglichkeit sichtbar.** (369) hat "klein und richtig" gegen "gross und falsch"
+> gestellt; herausgekommen ist "winzig und woanders". Ohne die vorab notierte Erwartung
+> haette ich die sechs Fenster als Erfolg verbucht und die Scheinwerfer vergessen.
+
+## Was dabei trotzdem herausgekommen ist
+
+Ein echter, enger Befund: **sechs Objekte in LEILA_OFFICE brauchen Durchsichtigkeit und
+bekommen sie nicht** -- ein Fenster bei 145 und fuenf Einrichtungsstuecke bei 101. Das
+ist klein genug, um es sauber umzusetzen und einzeln am Bild zu pruefen.
+
+## Offene Kante der Messung
+
+"282 bzw. 273 nie gesetzt" sind Objekte, die nicht ueber den Inline-Pfad entstanden sind
+(externe `.AOB` ueber `aob_load`). Fuer die sagt diese Messung nichts. In LEILA_OFFICE
+gibt es keine, weshalb die Zahlen dort vollstaendig sind.
+
+Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Zwei getrennte Dinge, in dieser Reihenfolge:
+
+1. **Die sechs Fenster durchsichtig machen.** Kleiner Umfang, klare Erwartung, direkt am
+   Bild pruefbar. Beruehrt `object.c` (Zeichenseite) -- also mit Schalter und Kontrollarm.
+2. **Die Scheinwerferplatten** bleiben offen. Nach fuenf Widerlegungen ist die naechste
+   sinnvolle Frage nicht die sechste Hypothese, sondern: **zeichnet die DC diese Objekte
+   ueberhaupt?** `A05_J_spot*` klingt nach einem Helfer-/Marker-Objekt, und das Level hat
+   1763 bis 4096 Objekte, von denen sichtbar nur ein Teil Geometrie sein soll.

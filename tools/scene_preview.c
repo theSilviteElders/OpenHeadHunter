@@ -393,6 +393,29 @@ int main(int argc, char **argv)
                         am->surface_count ? am->surf_vram[0] : 0);
             plates++;
         }
+        /* Die ALPA-Verteilung, bevor irgendetwas am Zeichnen geaendert wird
+         * (todo (369)/(370)). Die Frage ist nicht "gibt es das Feld", sondern
+         * "trifft es wenige Objekte und die richtigen". */
+        int a_full = 0, a_part = 0, a_unset = 0;
+        int shown_a = 0;
+        for (int i = 0; m && i < m->count; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o) continue;
+            int a = o->asw_alpha;
+            if (a == 0)        a_unset++;      /* nie gesetzt -- kein ASW-Objekt */
+            else if (a == 255) a_full++;
+            else {
+                a_part++;
+                if (shown_a < 12) {
+                    fprintf(stderr, "[scene]   ALPA '%s' = %d\n", o->name, a);
+                    shown_a++;
+                }
+            }
+        }
+        fprintf(stderr, "[scene] ALPA: %d Objekte mit 255 (opak), %d mit einem "
+                        "Wert dazwischen, %d nie gesetzt\n",
+                a_full, a_part, a_unset);
+
         fprintf(stderr, "[scene] %d plattenfoermige Objekte "
                         "(>2000 lang, <1%% dick)\n", plates);
 

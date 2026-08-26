@@ -44,6 +44,9 @@ typedef struct {
  * Entfernung und Sichtlinie. */
 static float s_listener[3];
 
+/* DAT_8c151d90 -- siehe positional_audio.h. */
+static unsigned s_group_mask;
+
 /* Was der letzte `pos_audio_tick()` an Daempfung getan hat -- fuer den
  * Selbsttest, damit die Wirkung an Zahlen haengt. */
 static int   s_curve_verbose;
@@ -141,6 +144,7 @@ void pos_audio_init(void)
     alListener3f(AL_POSITION,   0.0f, 0.0f, 0.0f);
     alListenerf (AL_GAIN,       1.0f);
 
+    s_group_mask = 0;      /* FUN_8c0d2814 loescht die Maske beim Start */
     s_enabled = 1;
     fprintf(stderr, "[pos_audio] OpenAL: %s / %s\n",
             alGetString(AL_RENDERER), alGetString(AL_VERSION));
@@ -162,6 +166,25 @@ void pos_audio_shutdown(void)
 }
 
 int pos_audio_enabled(void) { return s_enabled; }
+
+/* FUN_8c0d73e4. Die DC schiebt mit `bit & 0x1f`, negative Werte laufen dort
+ * in einen Rechtsschiebe-Zweig, der immer 0 liefert -- hier schlicht
+ * verworfen, weil kein Aufrufer des Korpus einen negativen Wert uebergibt. */
+void pos_audio_group_set(int bit, int on)
+{
+    if (bit < 0 || bit > 31) return;
+    unsigned m = 1u << bit;
+    if (on) s_group_mask |= m; else s_group_mask &= ~m;
+}
+
+/* FUN_8c0d741c. */
+int pos_audio_group_enabled(int bit)
+{
+    if (bit < 0 || bit > 31) return 0;
+    return (s_group_mask & (1u << bit)) != 0;
+}
+
+unsigned pos_audio_group_mask(void) { return s_group_mask; }
 
 void pos_audio_update_listener(float x,  float y,  float z,
                                float fx, float fy, float fz,

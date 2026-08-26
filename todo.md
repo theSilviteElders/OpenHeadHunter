@@ -32069,3 +32069,88 @@ im Verkehrsmodul auftauchte (der Bereichsscan in (374) fand ihn mit drei Literal
 `0x8c0c9898`/`0x8c98e8`/`0x8c9958`). Steht dort ein Klangname oder eine Emittervorlage,
 ist `API[514]` in einer Runde umsetzbar -- mit 181 Aufrufstellen der bisher groesste
 einzelne Posten der Rangliste.
+
+---
+
+(378) 2026-08-26 -- **`API[514]` ist der Kontrollpunkt-Klang der Motorradabschnitte. Der
+Klangname ist gefunden, die Datei gelesen -- und der Port kann `.SEQ` nicht abspielen.**
+
+## Der fehlende Name aus (377)
+
+    FUN_8c0c96e4:  _DAT_8c270df4 = FUN_8c0d4c06("Bike_RSCHECKB");
+
+`FUN_8c0d4c06` ist der bestaetigte `.SEQ`-Lader. Der Zeiger, den `API[514]` an
+`FUN_8c0d5de8` weiterreicht, ist also eine **geladene Klangsequenz**, einmal beim Start
+aufgeloest.
+
+## Die Aufrufer bestaetigen es
+
+Alle 22 Skripte, die `API[514]` rufen, sind **Aussenlevel** -- `*_FA`, `*_BA`, `*_AP_OUT`,
+`SXX_FA_NIGHT`, `SXX_LAB_OUTDOOR` -- mit 6 bis 16 Aufrufen je Level. Dieselben Skripte,
+die auch den Verkehr starten. Zusammen mit einem Klang namens `Bike_RSCHECKB` und dem
+bekannten Motorrad-Spielmodus sind das die **Kontrollpunkte der Motorradabschnitte**: je
+Level 6-16 Stueck, und `API[514]` ist das "durchfahren".
+
+## Die Datei, gelesen
+
+`HEADHUNTER\SAMPLES\BIKE\RSCHECKB.SEQ`, **57 Byte**:
+
+    02 00 00 00                       Anzahl = 2
+    11 "Misc\EmptySample" 00          Name, laengenpraefigiert
+    04 00 00 00  00 00 80 3f  00 00 00 00      u32, 1.0f, 0.0f
+    0e "Bike\RSCHECKB" 00
+    0e 00 00 00  00 00 80 3f  00 00 00 00      u32, 1.0f, 0.0f
+
+Das passt auf das in `docs/formats.md` bereits beschriebene Layout (Eintragszahl, je
+Eintrag Name + Lautstaerke + zwei unbenannte Felder).
+
+## Und die Doku hatte den Rest schon
+
+`FUN_8c0d5de8` steht in todo.md Zeile 1058 in einer Liste von **~10 fast gleichen
+"start sequence playback"-Konstruktoren**, "one per playback context (fixed
+position/attached object/no position, looping/one-shot)". Meine Herleitung ueber die
+Konstanten 1500/500/0.5 kam also zum selben Ergebnis wie ein Eintrag, der seit Juli
+dasteht.
+
+**`API[514]` = eine `.SEQ` an der Weltposition eines Objekts starten, dann dessen
+Animationszustand auf 0 setzen.**
+
+## Der Blocker
+
+`.SEQ`-Wiedergabe ist im Port **nicht umgesetzt** -- die Doku sagt es woertlich ("Not
+implemented anywhere on this port"), und `src/seq_puzzle.c` ist trotz des Namens das
+Raetselsystem, nicht der Klang.
+
+## Zwei Nebenbefunde
+
+**Der vierte Nullscan dieser Sitzung, der an meiner Eingabe lag.** Ich habe HEADHUNTER,
+FACTORYAREA, RACE, HERO und 5060HZ nach `.SEQ` durchsucht: **0 Treffer**. Die Sequenzen
+liegen in den LEVELarchiven. Gerettet hat mich, dass eine zweite Suche (nach dem Namen
+`RSCHECK`) im selben Atemzug 4 Archive fand -- **zwei Suchen widersprachen sich, und der
+Widerspruch war das Signal.**
+
+**Die Rangliste hat ein Muster.** Drei Runden hintereinander stand oben ein Ziel, das
+nicht an fehlendem Wissen scheitert, sondern an einer fehlenden Schicht:
+
+    API[386]  Hall-Blende        -> Port hat keinen DSP
+    API[514]  Kontrollpunktklang -> Port hat keine .SEQ-Wiedergabe
+    (API[51], API[536] stehen dazwischen und sind ungeprueft)
+
+Das ist die eigentliche Gestalt der Luecke zwischen 42,8 % und 100 %: nicht 307 einzelne
+unverstandene Befehle, sondern eine Handvoll fehlender Subsysteme, hinter denen sich
+jeweils Dutzende Befehle stauen.
+
+> **Merksatz: wenn drei Ranglistenplaetze hintereinander am selben Grund scheitern, ist
+> die Rangliste nach dem falschen Merkmal sortiert.** Nach Aufrufstellen zu ranken misst,
+> wie oft etwas gebraucht wird -- nicht, wie nah es an einer Umsetzung ist.
+
+Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Nicht die naechste API, sondern das naechste **Subsystem**. `.SEQ`-Wiedergabe ist der
+guenstigste Kandidat: das Format ist byteweise dokumentiert, die Dateien liegen in den
+Levelarchiven, der Port hat mit `pos_audio_emitter_start()` und dem ADP-Dekoder beide
+Enden schon -- es fehlt die Schicht dazwischen, die eine Sequenz in ihre Samples
+aufloest. Danach werden `API[514]` und die uebrigen der ~10 Konstruktorfamilie in einem
+Zug erreichbar.

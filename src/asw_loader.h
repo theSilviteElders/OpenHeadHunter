@@ -5,12 +5,32 @@
 #include "aob_loader.h"
 #include "object.h"
 
+/* Ein Bodendreieck aus der GBSP-Schlussliste. Layout und Bedeutung sind aus
+ * dem LESER `FUN_8c077d9c` uebernommen; Einzelheiten am Feld `gbsp_ground`
+ * weiter unten. */
+typedef struct {
+    uint16_t obj_index;   /* +0x00 Index in die OBJS-Liste           */
+    uint16_t v[3];        /* +0x02/+0x04/+0x06 Vertexindizes in POIN */
+    uint16_t surface;     /* +0x08 Untergrundart, siehe gbsp_ground  */
+} GbspGroundTri;
+
+
 // ASW tag constants (4-byte ASCII)
 #define ASW_TAG(a,b,c,d) ((uint32_t)((a)|((b)<<8)|((c)<<16)|((d)<<24)))
 
 #define TAG_WRLD ASW_TAG('W','R','L','D')
 #ifndef TAG_VERS
 #define TAG_VERS ASW_TAG('V','E','R','S')
+/* ---------------------------------------------------------------------
+ * Bodendreiecke des zuletzt geladenen Levels (GBSP-Schlussliste).
+ * Verbraucher auf der DC: FUN_8c077d9c -- Bodenhoehe und Untergrundart.
+ * Dieser Port parst sie seit 2026-08-26; einen Verbraucher hat er noch
+ * nicht, und das steht hier, damit die Zahl nicht fuer eine Wirkung
+ * gehalten wird. */
+int                  asw_ground_tri_count(void);
+const GbspGroundTri *asw_ground_tri(int i);
+void                 asw_ground_tris_reset(void);
+
 #endif
 #define TAG_OBJS ASW_TAG('O','B','J','S')
 #define TAG_GNDO ASW_TAG('G','N','D','O')
@@ -360,6 +380,30 @@ typedef struct {
     uint16_t  gbsp_total_count; // first u16 in GBSP payload
     uint8_t  *gbsp_raw;         // raw GBSP payload (after 'GBSP' FourCC tag)
     int       gbsp_raw_size;
+
+    /* GBSP-Schlussliste: die BODENdreiecke. Ground truth ist der Leser
+     * `FUN_8c077d9c` (die Bodenhoehen-Abfrage), nicht der Lader:
+     *
+     *     r14 = index * 10 + *0x8c2402ec          Satz
+     *     r13 = OBJS[*(u16*)(r14 + 0)]            +0x00 = Objektindex
+     *     r12 = r13[+0x24]                        POIN-Zeiger, Schrittweite 12
+     *     Vertex = r12 + *(u16*)(r14 + 2) * 12    +0x02/+0x04/+0x06 = drei Ecken
+     *     *(u16*)0x8c240300 = *(u16*)(r14 + 8)    +0x08 = UNTERGRUNDART
+     *
+     * Der DC-Lader `FUN_8c0bc3c0` (der `GBSP`-Tag-Behandler) liest die Liste
+     * hinter dem Baum ein und setzt danach `*0x8c2402d4 = 1` -- das Tor, das
+     * die Bodenabfrage abfragt, bevor sie ueberhaupt sucht.
+     *
+     * WICHTIG, weil naheliegend und falsch: `surface` ist NICHT das
+     * `.ACT`-`surface_mask`-Material. Es ist eine eigene Aufzaehlung. Im
+     * ganzen Korpus nimmt sie die Werte 0..9 an, darunter 1/3/4/8, die in
+     * `.ACT` praktisch nicht vorkommen und dort auch keinen Namen haben.
+     * Der Schrittklang-Waehler des Spieler-Haupttakts kennt nur 2/6/7/5
+     * (Concrete/Wood/Metal/Water) und faellt fuer alles andere auf Concrete
+     * zurueck. */
+    /* (Die geparste Bodendreiecksliste haengt NICHT am Objekt, sondern am
+     * Level -- siehe asw_ground_tri_count()/asw_ground_tri() unten. Die DC
+     * haelt sie ebenfalls global.) */
 
     // Parsed collision polygons (correct format: FUN_8c0bbaa0)
     // BSPG section: u16 poly_count, then per-polygon:

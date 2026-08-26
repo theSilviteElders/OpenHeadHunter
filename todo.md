@@ -33432,3 +33432,93 @@ Zwei Dinge sind jetzt klein und unabhaengig voneinander:
 2. `0x8c2402d4` ist das Tor, das ueber "kein Boden" entscheidet, und ebenfalls nirgends
    dokumentiert. Derselbe Werkzeuglauf beantwortet beides -- erst `whatis.py`, dann
    `find_writers.py` mit vorangestelltem Selbsttest.
+
+---
+
+(392) 2026-08-26 -- **Das Untergrundmaterial kommt aus GBSP, nicht aus `.ACT`. (391)s
+naechster Schritt war der falsche Weg, und das Werkzeug hat es vor der ersten Codezeile
+gezeigt.**
+
+## Die Kette zu Ende gelesen
+
+(391) fand die 14 Schreiber von `0x8c240300` und das Tor `0x8c2402d4`. Beides weiter
+verfolgt, jedes Mal mit `whatis.py` zuerst:
+
+    0x8c2402d4  zwei Schreiber:  0x8c04c058 (= 0, Abbau)   0x8c0bc45a (= 1)
+    0x8c0bc45a  ist die letzte Anweisung von FUN_8c0bc3c0 vor dem rts
+    FUN_8c0bc3c0 ist laut AGENTS.md Zeile 560 der `.ASW`-Tag-Behandler GBSP
+
+Der GBSP-Behandler liest hinter dem Baum eine zweite Tabelle -- `u16 Anzahl`, dann
+`Anzahl x 10` Bytes -- und setzt danach das Tor. Und die Bodenabfrage `FUN_8c077d9c` liest
+genau daraus: viermal `0x8c2402dc`, einmal `0x8c2402ec`, und **kein einziges Mal** den
+Kollisionsbaum `0x8c148cb8`.
+
+Das Satzformat stammt vom LESER, nicht vom Lader:
+
+    satz = index * 10 + *0x8c2402ec
+    obj  = OBJS[*(u16*)(satz + 0)]              +0x00 Objektindex
+    poin = obj[+0x24]                           POIN-Zeiger, Schrittweite 12
+    v0/v1/v2 = poin + *(u16*)(satz + 2/4/6)*12  drei Ecken
+    *(u16*)0x8c240300 = *(u16*)(satz + 8)       +0x08 Untergrundart
+
+Dazu veroeffentlicht dieselbe Funktion bei `0x8c0783c6` ff. den Aufsetzpunkt
+(`0x8c2402f0`, 12 Byte) und die Bodenhoehe (`0x8c2402fc`, float).
+
+## Die Berichtigung an (391)
+
+(391) hat im Schlussabsatz geschrieben, die Materialermittlung laufe "ueber
+`act_query_segment` (die `surface_mask` liefert das Material bereits)". **Das waere die
+falsche Quelle gewesen.** Die Bodenabfrage fasst den `.ACT`-Baum nicht an, und die beiden
+Aufzaehlungen sind auch nicht dieselbe: ueber alle 79 `.ASW` im Korpus nimmt das
+GBSP-Feld die Werte 0..9 an, darunter **1, 3, 4 und 8**, die in `.ACT`-Baeumen praktisch
+nicht vorkommen und dort keinen Namen haben. Die Aussenlevel bestehen fast nur daraus:
+
+    BEACHAREA   9053 Dreiecke   {0:117, 1:2732, 2:2908, 3:1169, 4:1850, 5:67, 6:82, 7:128}
+    F_HILLS      858            {0:56, 1:339, 2:342, 3:63, 4:56, 7:2}
+
+Der Schrittklang-Waehler kennt nur 2/6/7/5 -- **1/3/4/8 sind Untergruende ohne
+Schrittbank**, und dass gerade die Aussenlevel davon leben, passt dazu, dass Sand, Erde
+oder Gras im Bankenverzeichnis fehlen.
+
+> Zwei Aufzaehlungen, die sich in den ersten Werten ueberlappen, sehen wie eine aus. Die
+> `.ACT`-Materialien und die GBSP-Untergruende teilen sich 2/5/6/7 -- genau die vier, ueber
+> die ich (391) geschrieben habe. Waere ich dem Plan gefolgt, haette der Port in
+> Innenraeumen sogar plausibel geklungen und waere erst am Strand auffaellig geworden.
+> Aufgefallen ist es, weil ich die Werteverteilung ueber den ganzen Korpus GEDRUCKT habe,
+> statt nur die vier bekannten zu suchen -- ein Filter auf `{2,5,6,7}` haette "passt"
+> gemeldet.
+
+## Umgesetzt
+
+`src/asw_loader.c` hat die Schlussliste bisher nur uebersprungen (der Baumlauf diente
+allein dazu, ihre Anfangsadresse zu finden). Jetzt wird sie geparst: `GbspGroundTri`
+(`obj_index`, `v[3]`, `surface`) und `asw_ground_tri_count()`/`asw_ground_tri()`/
+`asw_ground_tris_reset()`; die Liste haengt wie auf der DC am Level, nicht am Objekt.
+Die Ausgabezeile druckt die Verteilung mit, nicht nur die Anzahl -- sie ist die einzige
+Stelle, an der ein verrutschter Baumlauf auffiele (dann streuten die Werte ueber den
+ganzen u16-Bereich statt ueber 0..9).
+
+Gegengeprueft mit zwei unabhaengigen Implementierungen -- einem Python-Parser ausserhalb
+des Spiels und dem C-Parser im Lauf:
+
+    E2_GASSTATION  170 Dreiecke  {0:4, 2:120, 6:20, 7:26}
+    E2_HQ_1        163           {1:48, 2:50, 6:26, 7:39}
+    E2_HQ_3         47           {0:8, 2:25, 6:12, 7:2}
+
+Beide Seiten identisch, in allen drei Levels.
+
+Balken unveraendert bei 43,3 %. **Einen Verbraucher hat der Port noch nicht** -- das steht
+so im Header, damit die Zahl nicht fuer eine Wirkung gehalten wird.
+
+## Naechster Schritt
+
+Jetzt ist der Schrittklang wirklich in Reichweite, und zwar ohne Erfindung: die
+Bodendreiecke liegen geparst vor, die Untergrundart steht je Dreieck, die 4x4-Banktabelle
+und die Banknamen stehen in der Doku. Es fehlt weiterhin nur der Ausloeser (Animation des
+Spielers, fremde Dateien) -- aber der Schritt DAVOR ist committierbar und pruefbar: eine
+Funktion `asw_ground_at(pos, &height, &surface)`, die die Dreiecksliste gegen eine Position
+prueft, plus ein Selbsttest, der Jacks Untergrund je Bild druckt. Vorher zu klaeren, nicht
+anzunehmen: ob die Dreiecke ueberhaupt dort liegen, wo Jack laeuft -- 47 Dreiecke fuer ein
+ganzes Levelstueck sind wenig, und moeglicherweise deckt die Liste nur besondere
+Untergruende ab und der Rest faellt auf den Vorgabewert. Das entscheidet eine Messung:
+Jacks Startposition gegen die Liste halten.

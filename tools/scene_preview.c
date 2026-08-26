@@ -76,7 +76,7 @@ int main(int argc, char **argv)
     const char *ahf   = argv[1];
     const char *out   = argv[2];
     const char *entry = NULL;
-    int   W = 1280, H = 720, top = 0;
+    int   W = 1280, H = 720, top = 0, only_alpha = 0;
     float fov = 60.0f;
     float eye[3], at[3];
     int   have_eye = 0, have_at = 0;
@@ -94,6 +94,8 @@ int main(int argc, char **argv)
             fov = strtof(argv[++i], NULL);
         } else if (!strcmp(argv[i], "--entry") && i + 1 < argc) {
             entry = argv[++i];
+        } else if (!strcmp(argv[i], "--only-alpha")) {
+            only_alpha = 1;
         } else if (!strcmp(argv[i], "--top")) {
             top = 1;
         } else {
@@ -407,7 +409,8 @@ int main(int argc, char **argv)
             else {
                 a_part++;
                 if (shown_a < 12) {
-                    fprintf(stderr, "[scene]   ALPA '%s' = %d\n", o->name, a);
+                    fprintf(stderr, "[scene]   ALPA '%s' = %d  pos(%.0f, %.0f, %.0f)\n",
+                            o->name, a, o->pos[0], o->pos[1], o->pos[2]);
                     shown_a++;
                 }
             }
@@ -463,6 +466,38 @@ int main(int argc, char **argv)
         fprintf(stderr, "[scene] draw_type:");
         for (int d = 0; d < 8; d++) if (dt[d]) fprintf(stderr, " %d=%d", d, dt[d]);
         fprintf(stderr, "\n");
+    }
+
+    /* `--only-alpha`: alles ausblenden, was volle Deckkraft hat, und die
+     * Kamera auf den Rest rahmen. Zwei Bilder mit und ohne `HH_ASW_ALPA`
+     * zeigen dann unmissverstaendlich, ob die Deckkraft wirkt -- ohne dass
+     * man eine Kamera suchen muss, die die Objekte zufaellig sieht. */
+    if (only_alpha) {
+        ObjectManager *m2b = objman_get_global();
+        int kept = 0;
+        float alo[3] = {1e30f,1e30f,1e30f}, ahi[3] = {-1e30f,-1e30f,-1e30f};
+        for (int i = 0; m2b && i < m2b->count; i++) {
+            GameObject *o = objman_get(m2b, i);
+            if (!o) continue;
+            if (o->asw_alpha == 255 || o->asw_alpha == 0) {
+                o->flags &= ~OBJ_FLAG_ACTIVE;
+                continue;
+            }
+            kept++;
+            for (int k = 0; k < 3; k++) {
+                if (o->pos[k] < alo[k]) alo[k] = o->pos[k];
+                if (o->pos[k] > ahi[k]) ahi[k] = o->pos[k];
+            }
+        }
+        fprintf(stderr, "[scene] --only-alpha: %d Objekte behalten\n", kept);
+        if (kept > 0 && !have_at) {
+            for (int k = 0; k < 3; k++) at[k] = 0.5f * (alo[k] + ahi[k]);
+            have_at = 1;
+            if (!have_eye) {
+                eye[0] = at[0]; eye[1] = at[1] + 200.0f; eye[2] = at[2] + 900.0f;
+                have_eye = 1;
+            }
+        }
     }
 
     Camera cam;

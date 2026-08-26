@@ -257,6 +257,21 @@ typedef struct {
      * (39%), 5543 occurrences -- not a rare case. JACKHALFACTION.AOB alone
      * has 14 of its 52 surfaces marked additive. todo.md (54). */
     uint8_t  surf_additive[AOB_MAX_SURFACES];
+
+    /* Deckkraft des GANZEN Modells, 0..255, Vorgabe 255.
+     *
+     * Die Quelle ist `.ASW`s `ALPA` (ein Byte je Objekt, `FUN_8c0bade4`
+     * Fall 9). Der Kommentar in `aob_render_with_matrix()` nannte diese
+     * Luecke schon woertlich -- "the `param4 != 0xff` term is a per-object
+     * alpha the port has no equivalent for". `param4` IST dieses Byte:
+     * `FUN_8c0c3fa4` erzwingt bei `param4 != 0xff` den durchscheinenden
+     * Weg, unabhaengig davon, ob die Textur Alpha hat.
+     *
+     * Gemessen (todo (370)): in FACTORYAREA und BEACHAREA traegt **jedes**
+     * Objekt 255, in LEILA_OFFICE sechs einen kleineren Wert -- `Windows`
+     * mit 145 und fuenf Einrichtungsstuecke mit 101. Das Feld ist also echt
+     * und selten, und genau deshalb billig zu pruefen. */
+    uint8_t  model_alpha;
     /* The OBJS/OBJ_-created node active when this surface's SURF tag was
      * parsed (i.e. which NAMED sub-object -- "Goggles", "Wp_Grenade", etc.
      * -- owns it), -1 if none. NOT the same thing as surf_bone[], which is

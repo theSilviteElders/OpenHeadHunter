@@ -171,14 +171,24 @@ int  pos_audio_ramp_selftest(const char *tag, float target, int steps);
  * ein Bit, `FUN_8c0d741c(bit)` fragt es ab. Mehr Zugriffe gibt es im ganzen
  * ROM nicht.
  *
- * Der einzige Leser sitzt bei `0x8c106a38`, in einem Bereich, den Ghidras
- * Autoanalyse gar nicht als Funktion erfasst hat (zwischen `FUN_8c103034`
- * und `FUN_8c10b000` liegen rund 32 KB ohne einen einzigen Eintrag). Er
- * fragt `bit 0` ab und gibt nur dann einen zufallsgewaehlten Klang frei
- * (`FUN_8c0b6c4c` -> `FUN_8c123c94(x,10)` -> `FUN_8c123c94(x,3)` -> drei
- * Zweige ueber `FUN_8c0d6462`/`FUN_8c0d6228`, Klangkennungen aus der Tabelle
- * `0x8c240084`). Der Korpus passt dazu: von vier Aufrufstellen ist die
- * einzige mit Literalen `(0, 1)` -- genau dieses Bit.
+ * Der einzige Leser sitzt bei `0x8c106a38`, im Spieler-Haupttakt
+ * `FUN_8c103168` (den Ghidras Autoanalyse nie als Funktion angelegt hat).
+ * Aufgeloest 2026-08-26 -- Bit 0 gibt den gelegentlichen ZUSATZ-SCHRITTKLANG
+ * des Spielers frei:
+ *
+ *     if (!FUN_8c0d741c(0)) return;          Bit aus -> nichts
+ *     if (rand() % 10 >= 2) return;          2 von 10
+ *     switch (rand() % 3) {
+ *       case 0: FUN_8c0d6462(cache[@88])     Hock-/Aufstehbank des Materials
+ *       case 1,2: FUN_8c0d6228(cache[@96])   Schleifbank
+ *     }
+ *
+ * `cache` ist der benannte Klanggruppen-Cache `0x8c240084`; die beiden
+ * Indizes stehen im Rahmen des Haupttakts und werden dort einmal je Material
+ * gesetzt (siehe docs/formats.md, "The named sound-group cache"). Der Korpus
+ * passt: von vier Aufrufstellen -- alle in `S27_HQ_1.ASB` -- ist die einzige
+ * mit Literalen `(0, 1)`, und die drei anderen schalten dasselbe Bit je
+ * Ambientezone an und aus.
  *
  * Dieser Port hat noch KEINEN Leser; die Maske wird gefuehrt, damit die API
  * ihren Zustand wirklich haelt, statt ihn wie bisher zu verwerfen. */

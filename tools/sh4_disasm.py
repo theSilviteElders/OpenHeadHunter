@@ -948,11 +948,35 @@ def _selftest_args(rom: Rom):
 
 # ---- CLI --------------------------------------------------------------
 
+# Jede Option, die die CLI kennt. Alles andere wird ZURUECKGEWIESEN statt
+# still ignoriert -- der Grund steht in todo.md (390): `--count 16000` war
+# monatelang kein Fehler, sondern wurde verworfen, und die Ausgabe blieb bei
+# den voreingestellten 0x40 Bytes stehen. Ein ignoriertes Argument sieht
+# genauso aus wie ein beantwortetes.
+_KNOWN_OPTS = {
+    "--selftest-args", "--selftest-callargs", "--signature", "--callargs",
+    "--find-calls", "--scan-start", "--scan-end", "--trace-calls",
+    "--until-rts", "--max", "--count", "--help", "-h",
+}
+
+
 def _main():
     args = sys.argv[1:]
     if not args:
         print(__doc__)
         return
+
+    if args[0] in ("--help", "-h"):
+        print(__doc__)
+        return
+
+    unknown = [a for a in args if a.startswith("--") and a not in _KNOWN_OPTS]
+    if unknown:
+        print("Unbekannte Option(en): %s" % ", ".join(unknown), file=sys.stderr)
+        print("Bekannt sind: %s" % ", ".join(sorted(_KNOWN_OPTS)), file=sys.stderr)
+        print("Laenge: `--count N` (Instruktionen), `<start> <end>` (Adressen) "
+              "oder `--until-rts`.", file=sys.stderr)
+        sys.exit(2)
 
     rom_path = args[0]
     rom = Rom(rom_path)
@@ -1007,9 +1031,17 @@ def _main():
     max_instrs = 2000
     if "--max" in args:
         max_instrs = int(args[args.index("--max") + 1])
+    count = None
+    if "--count" in args:
+        count = int(args[args.index("--count") + 1])
 
     if until_rts:
         insns = list(disasm_function(rom, start, max_instrs))
+    elif count is not None:
+        # Laenge in INSTRUKTIONEN. SH-4 ist ueberwiegend 2 Byte breit; einzelne
+        # Formen sind laenger, darum wird grosszuegig zerlegt und danach
+        # abgeschnitten, statt eine Bytezahl zu raten.
+        insns = list(disasm_range(rom, start, start + count * 2 + 64))[:count]
     elif len(args) > 2 and not args[2].startswith("--"):
         end = int(args[2], 16)
         insns = list(disasm_range(rom, start, end))

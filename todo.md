@@ -33237,3 +33237,118 @@ Was wirklich offen bleibt, ist kleiner und praeziser: **welche Gruppe** dort ind
 Haupttakts) und ob der Port mit `project_sound_group_cache` genug in der Hand hat, um sie
 zu benennen. Das ist eine Frage an vorhandene Doku, keine an das ROM -- also zuerst
 `whatis.py`, dann erst der Zerleger.
+
+---
+
+(390) 2026-08-26 -- **Was `API[380]`s Bit 0 freigibt: den Zusatz-Schrittklang des Spielers.
+Und der Zerleger hat `--count` sechs Runden lang stillschweigend weggeworfen.**
+
+## Der vierte stille Parameter
+
+(389) hat drei Filter aufgezaehlt, die still nichts fanden. Beim ersten Versuch dieser
+Runde kam der vierte, und er ist der aelteste: `tools/sh4_disasm.py` **kennt gar kein
+`--count`**. Die CLI liest Optionen von Hand aus `sys.argv` und ignoriert alles, was sie
+nicht erwartet; ohne Endadresse zerlegt sie `start + 0x40`, also 32 Instruktionen. Jedes
+`--count 55`, `--count 400`, `--count 16000` dieser Sitzung hat genau 32 Zeilen geliefert.
+Aufgefallen ist es erst, als 16000 offensichtlich zu wenig waren.
+
+Behoben, und zwar an der Ursache statt am Symptom:
+
+- `--count N` gibt es jetzt wirklich (N Instruktionen).
+- **Jede unbekannte `--option` wird zurueckgewiesen** (Rueckgabewert 2) statt ignoriert,
+  mit Auflistung der bekannten. Gemessen: `--bogus` -> 2, `8c103168` mit `--count 100` ->
+  100 Zeilen, beide Selbsttests weiter `PASSED` (10/10 und 3/3).
+
+> **Ein ignoriertes Argument sieht genauso aus wie ein beantwortetes.** Das ist dieselbe
+> Gestalt wie (389)s drei Filter, nur eine Ebene tiefer: nicht meine Auswertung war
+> stumm, sondern das Werkzeug. Werkzeuge dieses Projekts, die Optionen von Hand aus
+> `sys.argv` fischen, sollten alle so einen Riegel bekommen.
+
+## Die Frage aus (389), beantwortet
+
+Offen war: welche Klanggruppe indiziert der Bit-0-Zweig, und laesst sie sich benennen,
+ohne die 32-KB-Funktion anzufassen? Ja -- es waren zwei gezielte Blicke in den Rahmen.
+
+Der Spieler-Haupttakt waehlt einmal ein Material und legt sich dafuer **vier**
+Gruppenkennungen in den Rahmen (vier Zweige bei `0x8c1033bc`, `0x8c1033d8`, `0x8c1033f4`,
+`0x8c103410`):
+
+                Concrete  Wood  Metal  Water   Rahmen
+    walk          0x0d    0x0e   0x0f   0x10    @100
+    schleifen     0x11    0x12   0x13   0x14    @96
+    springen      0x15    0x16   0x17   0x18    @92
+    hocken/auf    0x19    0x1a   0x1b   0x1c    @88
+
+Und der Bit-0-Zweig, `0x8c106a38`-`0x8c106a72`:
+
+    if (!FUN_8c0d741c(0)) return;            Bit aus -> nichts
+    if (rand() % 10 >= 2) return;            2 von 10
+    switch (rand() % 3) {
+      case 0:   FUN_8c0d6462(cache[@88])     Hock-/Aufstehbank
+      case 1,2: FUN_8c0d6228(cache[@96])     Schleifbank
+    }
+
+Also: **Bit 0 gibt den gelegentlichen Zusatz-Schrittklang des Spielers frei**, mit 20 %
+Wahrscheinlichkeit und im Verhaeltnis 1:2 zwischen Hocken/Aufstehen und Schleifen, immer
+aus dem Material, auf dem Jack gerade steht, ausgegeben an `ctx+0x50` -- dem
+Positionsspiegel des Spielerkontexts. Genau das schalten die vier `API[380]`-Stellen in
+`S27_HQ_1.ASB` je Ambientezone an und aus.
+
+## Nebenbei eine Luecke in der eigenen Tabelle geschlossen
+
+`docs/formats.md`, Abschnitt "The named sound-group cache", beschrieb die
+Fussschall-Baenke als **drei** Reihen zu vier Plaetzen "plus `0x11` = SCUFF (nur Concrete)
+und `0x14` = ein zweites Water-Hockpaar, das `0x1c` dupliziert", und zaehlte `0x12`/`0x13`
+zu den "nie beschriebenen" Plaetzen.
+
+Der Haupttakt indiziert `0x11`-`0x14` aber genau wie die anderen drei Reihen, mit
+demselben Rahmenplatz je Material. Es sind **vier parallele Reihen**. `0x12` und `0x13`
+sind nicht ungenutzter Kennungsraum, sondern die Wood- und Metal-Zellen einer regulaeren
+Reihe, fuer die schlicht keine Samples registriert sind -- das Spiel hat keinen
+Schleifklang auf Holz und Metall.
+
+> Die alte Zeile war nicht falsch gemessen, sondern falsch gruppiert: sie beschrieb, was
+> BEFUELLT ist, und las daraus, was es GIBT. Der Verbraucher beantwortet die zweite Frage,
+> die Registrierung nur die erste.
+
+## Umgesetzt
+
+- `tools/sh4_disasm.py`: echtes `--count N`, Zurueckweisung unbekannter Optionen.
+- `docs/formats.md`: die Vier-Reihen-Tabelle und der entschluesselte Bit-0-Zweig.
+- `positional_audio.h` und `api_380`s Kommentar nennen jetzt, was das Bit freigibt.
+
+Balken unveraendert bei 43,3 % -- benannt ist nicht verdrahtet, und der Port hat weiterhin
+keinen Leser der Maske.
+
+## Und der Waehler davor, gleich mitgelesen
+
+Das Fenster vor den vier Zweigen ist dreissig Instruktionen gross, also habe ich es in
+derselben Runde gelesen statt es zu versprechen:
+
+    0x8c103360  r2 = *(u16*)0x8c240300      ; Material unter Jacks Fuessen
+    0x8c103368  *0x8c2e2154 = r2            ; gespiegelt
+    0x8c10336c  == 2 -> 0x8c1033bc          Concrete
+    0x8c103370  == 6 -> 0x8c1033d8          Wood
+    0x8c103374  == 7 -> 0x8c1033f4          Metal
+    0x8c103378  == 5 -> 0x8c103410          Water
+    0x8c10337c  sonst -> 0x8c1033bc         Concrete als Auffangfall
+
+Ein `whatis.py` auf die Materialwerte zuerst, wie es sich gehoert: **2, 5, 6, 7 sind
+bereits benannt** (Concrete, Water, Wood, Metal), sogar im Port als `ActMaterial`-Aufzaehlung.
+Der Schalter benennt also nichts Neues -- er BESTAETIGT die vier aus der Sicht eines
+Verbrauchers, und er macht aus der Doku-Prosa "Concrete is the catch-all" einen
+woertlichen `bra` auf den Concrete-Zweig.
+
+Neu ist nur das Global: **`0x8c240300` haelt als u16 das aktuelle Untergrundmaterial**,
+`0x8c2e2154` ist sein Spiegel. `whatis.py 8c240300` findet dazu nichts im ganzen Projekt.
+
+## Naechster Schritt
+
+Der Port koennte den Schrittklang jetzt ohne Erfindung bekommen: die vier Materialreihen
+sind benannt, der Waehler ist gelesen, `act_query_segment` liefert `surface_mask` und damit
+das Material, und `positional_audio.c` hat mit den Emittern alles Uebrige. Die eine noch
+fehlende Zutat ist der Schreiber von `0x8c240300` -- also die Stelle, an der die DC den
+Untergrund unter dem Spieler bestimmt. Zuerst `tools/find_writers.py` darauf ansetzen; das
+Werkzeug gibt es, und die Notiz dazu warnt ausdruecklich, dass ein Selbsttest gegen
+falsch-negative kein Ueberberichten sieht -- also ein bekannter Schreiber als
+Kontrollpunkt mitlaufen lassen.

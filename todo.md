@@ -31325,3 +31325,70 @@ Sinnvoll waere jetzt, ihn zu schliessen und die urspruengliche Beobachtung aus (
 die langen weissen Platten -- **direkt** zu pruefen, statt weiter ueber Transformationen:
 ein Bild mit `scene_preview --eye/--at` dicht an einer dieser Platten, das zeigt, ob sie
 Geometrie oder Streifenmuell sind. Eine Minute Arbeit gegen sieben Eintraege Theorie.
+
+---
+
+(368) 2026-08-26 -- **Der Faden aus (355)-(367) geschlossen: aus der Naehe rendert das
+Level richtig. Die Platten sind trotzdem echt -- und jetzt beschrieben statt gedeutet.**
+
+(367) schlug vor, die Ausgangsbeobachtung direkt anzusehen statt weiter ueber
+Transformationen zu theoretisieren. Genau das, zwei Kameras, keine ausgesucht.
+
+## Aus der Naehe stimmt es
+
+`--eye 9000 3500 9000 --at 0 0 0`, also dorthin, wo (362) die Objekte vermutete: ein
+**Parkplatz** mit Bodenmarkierungen, Bordsteinen, geparkten Autos, Laternenmasten und
+einer Gebaeudefassade mit Lamellen. Texturiert, schattiert, plausibel. 7287 Farben.
+
+Zweite Kamera am Schwerpunkt des Levels: eine **Stadt** mit Strasse, gelber Mittellinie,
+Fabrikhallen mit rotem Sockelband, einem LKW.
+
+**Die Geometriearbeit des Ports ist im Kern richtig.** Das ist nach sieben Eintraegen
+Theorie das erste Mal, dass jemand hingesehen hat.
+
+## Die Platten sind trotzdem da
+
+Sie sind keine Fernwirkung: aus der Naehe sind es **grosse senkrechte Vierecke mit einer
+Rastertextur**, die durch die Gebaeude schneiden. Das ist eine brauchbare Beschreibung,
+wo (360) nur "lange duenne weisse Platten" hatte.
+
+Eine naheliegende Erklaerung geprueft und **widerlegt**: `2DOB` (Fall 10 der 27er-Tabelle)
+sind Billboards, und ein nicht ausgerichtetes Billboard sieht genau so aus. Der Port
+behandelt sie aber: `asw_loader.c` setzt `OBJ_FLAG_BILLBOARD` (Zeilen 1867/1898), und
+`object.c:918` rechnet spaerisches Billboarding. Nicht die Ursache.
+
+## Ein Werkzeug, das gelogen hat
+
+Drei Aufrufe lang meldete `scene_preview` "geschrieben", ohne dass eine Datei entstand:
+das Zielverzeichnis im Scratchpad war ueber Nacht weggeraeumt, `kmySaveScreenshot()`
+schrieb ins Leere, und die Erfolgsmeldung stand unbedingt im Code. Ich habe in der Zeit
+zweimal ein **altes** Bild angesehen und fuer neu gehalten.
+
+Behoben: die Meldung macht jetzt ein `fopen` auf die Datei, druckt ihre Groesse und gibt
+bei Fehlschlag 1 zurueck.
+
+> **Merksatz: eine Erfolgsmeldung, die den Erfolg nicht prueft, ist eine Behauptung -- und
+> sie klingt genau wie eine Messung.** Beim Bilderwerkzeug ist das besonders tueckisch,
+> weil ein altes Bild am selben Pfad aussieht wie ein neues.
+
+## Bilanz des Fadens (355)-(368)
+
+    Ertrag:      (359) surf_visible nie gesetzt -> Inline-Geometrie wurde NIE gezeichnet
+                 (360) MAX_RECORDED_STRIPS 4096 -> 32768, 84 % der Streifen verworfen
+                 (357) Schnappschusshaken aus dem ASB-Takt in die Bildschleife
+                 (359) tools/scene_preview.c
+                 (363) ftrv-Kodierung berichtigt
+                 (367) OBJS-Zeichenpfad ueber den +0x24-Zugriff belegt
+    Kosten:      drei Berichtigungen an eigenen Schluessen ((364)/(365)/(366)/(367)),
+                 alle an derselben Frage
+
+Die zwei echten Fehler kamen aus **Messungen**; die drei Berichtigungen aus **Schluessen,
+die einer Messung vorausliefen**. Das ist die Lehre des ganzen Fadens.
+
+## Offen, sauber uebergeben
+
+- Was die Rasterplatten sind. Beschrieben, nicht erklaert; `2DOB` ausgeschlossen.
+- Was der 0x5c-Zweig (`FUN_8c0cb494`) zeichnet.
+- Wozu `OBJS`' `+0x08` dient, wenn nicht zum Zeichnen.
+
+Balken unveraendert bei 42,8 %.

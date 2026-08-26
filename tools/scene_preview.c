@@ -442,6 +442,19 @@ int main(int argc, char **argv)
     objman_render_all(objman_get_global());
     kmRender(0);
 
-    fprintf(stderr, "[scene] geschrieben: %s\n", out);
+    /* NACHSEHEN statt melden. Diese Zeile hat mich einmal drei Aufrufe lang
+     * in die Irre gefuehrt: das Zielverzeichnis war weg, `kmySaveScreenshot()`
+     * schrieb nichts, und hier stand trotzdem "geschrieben". Eine
+     * Erfolgsmeldung, die den Erfolg nicht prueft, ist eine Behauptung. */
+    FILE *chk = fopen(out, "rb");
+    if (!chk) {
+        fprintf(stderr, "[scene] FEHLER: %s wurde NICHT geschrieben "
+                        "(Verzeichnis vorhanden?)\n", out);
+        return 1;
+    }
+    fseek(chk, 0, SEEK_END);
+    long sz = ftell(chk);
+    fclose(chk);
+    fprintf(stderr, "[scene] geschrieben: %s (%ld Byte)\n", out, sz);
     return 0;
 }

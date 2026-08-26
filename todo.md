@@ -32808,3 +32808,85 @@ satz+0x28` und der Rest der Funktion vor der Verdeckung), der Port ueberlaesst s
 OpenALs `AL_INVERSE_DISTANCE_CLAMPED`. Das ist die letzte ungepruefte Annahme in dieser
 Kette und laesst sich am selben Selbsttest ablesen: die DC-Formel nachrechnen und beide
 Werte je Emitter nebeneinander drucken, bevor irgendetwas umgestellt wird.
+
+---
+
+(386) 2026-08-26 -- **Die Abstandskurve ist LINEAR. Der Port hat eine Hyperbel benutzt --
+und die erreicht die Null nie.**
+
+## Die letzte ungepruefte Annahme dieser Kette
+
+(385) schloss damit, dass der Port die Lautstaerke ueber die Entfernung OpenALs
+Voreinstellung ueberlaesst und niemand nachgesehen hat, ob die der DC aehnelt. Sie tut es
+nicht.
+
+Ein Vorbefund raeumt zuerst einen Verdacht aus: in `FUN_8c0d2a70` werden ueberhaupt nur
+drei Satzfelder als Gleitkomma gelesen -- `+0x20`, `+0x24`, `+0x28`. `+0x1c` (`ref_dist`)
+kommt darin **nicht vor**. Die Kurve steht also woanders, und zwar in `FUN_8c0d707c`,
+aufgerufen bei `0x8c0d2f38` als `FUN_8c0d707c(satz, entfernung, satz+0x24 * satz+0x28)`;
+das Ergebnis landet auf `satz+0x34`.
+
+    0x8c0d708e  Typ 9 oder 10      -> Verstaerkung unveraendert (nicht raeumlich)
+    0x8c0d70b0  Verstaerkung <= 0  -> 0
+    0x8c0d70be  d <= satz+0x1c     -> Verstaerkung unveraendert
+    0x8c0d70d6  d >= satz+0x20     -> 0
+    0x8c0d70e6  fsub  spanne = max - ref
+    0x8c0d70ee  fsub  spanne - d
+    0x8c0d70f6  fadd  + ref              ->  max - d
+    0x8c0d70fa  fdiv  / spanne
+    0x8c0d7102  fmul  * Verstaerkung
+
+Also `gain * (max - d) / (max - ref)`, innen und aussen geklemmt. Das ist Wort fuer Wort
+**AL_LINEAR_DISTANCE_CLAMPED** mit Rolloff 1. Der Port stand auf
+`AL_INVERSE_DISTANCE_CLAMPED` -- einer Hyperbel `gain * ref / (ref + (d - ref))`, die
+monoton faellt, aber **nie null wird**.
+
+## Zwei Quellen, 33 Stichproben, keine Abweichung
+
+Der Selbsttest rechnet beide Formeln je Emitter und Bild aus und stellt sie nebeneinander.
+Der Punkt ist die Herkunft: `pos_audio_dc_distance_gain()` ist aus den SH-4-Opcodes
+uebernommen, `al_linear_clamped_gain()` aus der OpenAL-Spezifikation. Dass beide Spalten
+gleich sind, ist deshalb eine Aussage und keine Tautologie -- und der Vergleich meldet
+sich selbst, wenn sie es nicht sind.
+
+    E2_HQ_3, 33 verschiedene Emitter/Entfernungs-Stichproben, 0 x ABWEICHUNG
+
+    Emitter 10: d=1911 ref=1000 max=4000   DC 0.453  AL-linear 0.453  AL-invers 0.340
+    Emitter 11: d=4642 ref=1000 max=4000   DC 0.000  AL-linear 0.000  AL-invers 0.162
+    Emitter  0: d=2336 ref= 100 max= 450   DC 0.000  AL-linear 0.000  AL-invers 0.022
+
+Die dritte Spalte ist das, was der Port bisher gespielt hat. Innerhalb der Reichweite
+weicht sie um ein Drittel ab; ausserhalb laesst sie bei Emittern, die zwei- bis
+elffach jenseits ihrer eigenen Reichweite stehen, **2 bis 16 % Lautstaerke stehen**. Das
+ist der "Bodensatz", den (385) behauptet, aber nicht beziffert hat.
+
+## Umgesetzt
+
+- `alDistanceModel(AL_LINEAR_DISTANCE_CLAMPED)` in `pos_audio_init`.
+  `HH_DISTMODEL=inverse` stellt die alte Voreinstellung wieder her.
+- `pos_audio_distance_model()` liest das aktive Modell aus OpenAL ZURUECK; der Selbsttest
+  druckt es. Ein gesetztes Modell zu behaupten waere kein Beleg dafuer, dass es gilt --
+  gemessen: `0xd004` bzw. mit dem Kontrollarm `0xd002`.
+- `pos_audio_dc_distance_gain()` als belegte Referenzformel, `HH_CURVE_DUMP=1` fuer den
+  Dreispaltenvergleich.
+
+Die Reihenfolge stimmt nebenbei auch: die DC daempft die Verdeckung VOR der Abstandskurve
+(`fr13` ist bei `0x8c0d2f2e` schon gedaempft), der Port setzt sie als `AL_GAIN` und laesst
+OpenAL den Abstand rechnen. Da die Kurve linear in der Verstaerkung ist, ist das dasselbe.
+
+Die Entfernungsabschaltung aus (385) ist mit dem linearen Modell rechnerisch doppelt --
+`(max-d)/(max-ref)` ist bei `d >= max` selbst null. Sie bleibt trotzdem stehen, weil die
+DC dort nicht nur leise dreht, sondern den Platz freigibt, und weil eine ausdrueckliche
+Null nicht davon abhaengt, welches Modell gerade eingestellt ist.
+
+Balken unveraendert bei 43,0 %.
+
+## Naechster Schritt
+
+Damit sind Nachfuehrung, Reichweite, Verdeckung und Abstandskurve dieselbe Rechnung wie
+auf der DC. Was in `FUN_8c0d2a70` unberuehrt bleibt, ist `satz+0x24` -- der Laufzeitfaktor,
+den `FUN_8c0d723e` ueber 64 Plaetze ein- und ausblendet (Rampen mit Zielwert, Schrittzahl
+und Modus 1 = Verstaerkung, 2 = Tonhoehe). Der Port kennt nur den Skriptwert `+0x28` und
+hat gar keine Rampe; `API[386]`s Nachblenden haengt genau daran. Erst zu klaeren: wer die
+Rampen ANLEGT -- der Verteiler schreibt `_DAT_8c2c1894`, gefuellt wird die Tabelle
+anderswo.

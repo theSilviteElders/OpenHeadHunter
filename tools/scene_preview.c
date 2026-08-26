@@ -419,6 +419,48 @@ int main(int argc, char **argv)
                         "Wert dazwischen, %d nie gesetzt\n",
                 a_full, a_part, a_unset);
 
+        /* Traegt die J_spot-Familie ueberhaupt das Billboardflag? (369) hat
+         * "2DOB ist nicht die Ursache" damit begruendet, dass der PORT
+         * Billboards rechnet -- ohne zu pruefen, ob DIESE Objekte als solche
+         * markiert sind. Das ist ein Unterschied. */
+        int bb_yes = 0, bb_no = 0, spot_yes = 0, spot_no = 0;
+        for (int i = 0; m && i < m->count; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model) continue;
+            int bb = (o->flags & OBJ_FLAG_BILLBOARD) ? 1 : 0;
+            if (bb) bb_yes++; else bb_no++;
+            if (strstr(o->name, "J_spot") || strstr(o->name, "j_spot")) {
+                if (bb) spot_yes++; else spot_no++;
+            }
+        }
+        fprintf(stderr, "[scene] Billboards: %d markiert, %d nicht.  "
+                        "davon J_spot: %d markiert, %d NICHT\n",
+                bb_yes, bb_no, spot_yes, spot_no);
+        /* Sind die PLATTEN die markierten oder die unmarkierten? Das
+         * entscheidet, ob 49 Objekte ihr Flag verloren haben oder ob die
+         * Familie aus zwei verschiedenen Dingen besteht. */
+        int shown_s = 0;
+        for (int i = 0; m && i < m->count && shown_s < 8; i++) {
+            const GameObject *o = objman_get(m, i);
+            if (!o || !o->aob_model || o->aob_model->vertex_count < 3) continue;
+            if (!strstr(o->name, "J_spot")) continue;
+            const AOBModel *am = o->aob_model;
+            float bl[3], bh[3];
+            for (int k = 0; k < 3; k++) { bl[k] = 1e30f; bh[k] = -1e30f; }
+            for (int v = 0; v < am->vertex_count; v++) {
+                const float q[3] = { am->vertices[v].x, am->vertices[v].y, am->vertices[v].z };
+                for (int k = 0; k < 3; k++) {
+                    if (q[k] < bl[k]) bl[k] = q[k];
+                    if (q[k] > bh[k]) bh[k] = q[k];
+                }
+            }
+            fprintf(stderr, "[scene]   J_spot '%s' %.0f x %.0f x %.0f  vc=%d  bb=%s\n",
+                    o->name, bh[0]-bl[0], bh[1]-bl[1], bh[2]-bl[2],
+                    am->vertex_count,
+                    (o->flags & OBJ_FLAG_BILLBOARD) ? "JA" : "nein");
+            shown_s++;
+        }
+
         fprintf(stderr, "[scene] %d plattenfoermige Objekte "
                         "(>2000 lang, <1%% dick)\n", plates);
 

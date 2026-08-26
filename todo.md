@@ -31562,3 +31562,76 @@ Zwei getrennte Dinge, in dieser Reihenfolge:
    sinnvolle Frage nicht die sechste Hypothese, sondern: **zeichnet die DC diese Objekte
    ueberhaupt?** `A05_J_spot*` klingt nach einem Helfer-/Marker-Objekt, und das Level hat
    1763 bis 4096 Objekte, von denen sichtbar nur ein Teil Geometrie sein soll.
+
+---
+
+(371) 2026-08-26 -- **Die Objektdeckkraft ist verdrahtet -- und die Sichtpruefung hat
+zweimal "kein Unterschied" gesagt, bevor sie brauchbar war.**
+
+## Umgesetzt, ohne `object.c` anzufassen
+
+Der Kommentar in `aob_render_with_matrix()` benannte die Luecke schon woertlich:
+
+    Not modelled: the `param4 != 0xff` term is a per-object alpha the port has
+    no equivalent for
+
+`param4` **ist** `ALPA`. `FUN_8c0c3fa4` erzwingt bei `param4 != 0xff` den
+durchscheinenden Weg, gleich ob die Textur Alpha hat. Umgesetzt in genau dieser Form:
+
+- `AOBModel.model_alpha` (neu, `aob_loader.h`), Vorgabe 255, **0 heisst "nie gesetzt"** --
+  damit bleiben `.AOB`-Modelle, die durch `aob_load_data()` gehen, unberuehrt.
+- `parse_inline_mesh()` fuellt es aus `ALPA`.
+- `aob_render_with_matrix()` schickt solche Flaechen nach `CTX_TRANS0` und multipliziert
+  die Deckkraft ins Vertexalpha.
+- `HH_ASW_ALPA=0` schaltet zurueck.
+
+Alles in Dateien, die committiert werden duerfen -- die Zeichenseite haette in `object.c`
+gelegen, wenn ich sie am `GameObject` statt am Modell aufgehaengt haette.
+
+## Die Messung, die sofort stimmte
+
+LEILA_OFFICE, A/B im selben Programm:
+
+    HH_ASW_ALPA=1   Kontext 1 (opak) 11909 Vertices / 2459 Streifen
+                    Kontext 4 (trans) 1058 /  142
+    HH_ASW_ALPA=0   Kontext 1        11929 / 2464
+                    Kontext 4         1038 /  137
+
+**Genau 20 Vertices und 5 Streifen** wandern von opak nach durchscheinend -- die
+Groessenordnung der sechs gemessenen Objekte aus (370).
+
+## Die Sichtpruefung, die zweimal nichts sagte
+
+Zwei Kameras, beide mit **0 unterschiedlichen Pixeln**: die selbstgerahmte Uebersicht und
+eine, die ich auf die gedruckten Positionen der sechs Objekte gerichtet hatte. Beim
+zweiten Mal stand die Kamera in einem dunklen Raum und sah sie trotzdem nicht.
+
+> **Merksatz: "null unterschiedliche Pixel" aus einer Kamera, die das Objekt nicht sieht,
+> ist kein Nullergebnis, sondern ein Nichtergebnis.** Beide Male haette ich schreiben
+> koennen "keine sichtbare Wirkung" -- und es waere falsch gewesen. Der Unterschied
+> zwischen den beiden Saetzen ist genau die Frage, ob das Gemessene ueberhaupt im Bild war.
+
+Erst `--only-alpha` (neu im Werkzeug: alles mit voller Deckkraft ausblenden und auf den
+Rest rahmen) hat es entschieden: **1724 unterschiedliche Pixel**, und das Bild zeigt den
+Fensterrahmen mit dem Backdrop-Panorama dahinter.
+
+Das ist der eigentliche Ertrag der Runde -- nicht der Fix, sondern das Werkzeug, das ihn
+pruefbar macht. Eine Isolationsansicht beantwortet "wirkt es" ohne die Nebenfrage "sieht
+man es von hier".
+
+## Stand
+
+    Verdrahtet   ja, gemessen ueber die Kontextverschiebung (20 Vertices, 5 Streifen)
+    Sichtbar     ja, in Isolation (1724 Pixel); im vollen Level nicht geprueft
+    Umfang       6 Objekte in LEILA_OFFICE; FACTORYAREA und BEACHAREA haben keine
+
+Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Der zweite Punkt aus (370) steht weiter offen und ist der groessere: **zeichnet die DC die
+`A05_J_spot*`-Platten ueberhaupt?** Nach fuenf widerlegten Erklaerungen ist das die Frage,
+die nicht noch eine Hypothese ueber das AUSSEHEN aufmacht, sondern eine ueber die
+AUSWAHL. `--only-alpha` zeigt, wie sie zu pruefen ist: eine Isolationsansicht nur der
+`J_spot`-Familie, und daneben die Frage, welches Feld eines `OBJS`-Satzes sie von
+gewoehnlicher Geometrie unterscheidet.

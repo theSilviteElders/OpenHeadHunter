@@ -2154,6 +2154,16 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
          * rule.) */
         { int amode = model->surf_has_alpha[si];
           if (model->surf_additive[si] && amode == 0) amode = 1;
+          /* Der `param4 != 0xff`-Term, den der Kommentar oben als "not
+           * modelled" fuehrt: `FUN_8c0c3fa4` erzwingt bei einer Objekt-
+           * deckkraft ungleich 255 den durchscheinenden Weg, gleich ob die
+           * Textur Alpha hat. Quelle ist `.ASW`s `ALPA` (todo (370)).
+           * `HH_ASW_ALPA=0` schaltet es ab. */
+          if (model->model_alpha && model->model_alpha != 255 && amode == 0) {
+              static int on = -1;
+              if (on < 0) { const char *e = getenv("HH_ASW_ALPA"); on = (e && e[0]=='0') ? 0 : 1; }
+              if (on) amode = 1;
+          }
           kmySetRenderContext(amode == 2 ? HH_CTX_PUNCHTHROUGH : amode == 1 ? HH_CTX_TRANS0 : base_ctx); }
         /* Surface-level fallback color — used when no per-vertex baked color is set */
         uint32_t surf_col = model->surf_argb[si];
@@ -2233,8 +2243,15 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
                     float wp[3] = { tx, ty, tz };
                     vcol = hh_light_vertex(vcol, wp, wn, &sc);
                 }
+                /* Die Objektdeckkraft geht multiplikativ in das Vertexalpha
+                 * -- ein Fenster bei 145 wird damit halbdurchsichtig, statt
+                 * nur den Kontext zu wechseln. `model_alpha == 0` heisst
+                 * "nie gesetzt", nicht "unsichtbar" (siehe object.h). */
+                unsigned va = (vcol >> 24) & 0xFF;
+                if (model->model_alpha && model->model_alpha != 255)
+                    va = (va * model->model_alpha) / 255u;
                 kmySubmitVertex(tx, ty, tz, u, v,
-                    (vcol >> 16) & 0xFF, (vcol >> 8) & 0xFF, vcol & 0xFF, (vcol >> 24) & 0xFF);
+                    (vcol >> 16) & 0xFF, (vcol >> 8) & 0xFF, vcol & 0xFF, (uint8_t)va);
                 submitted++;
             }
 

@@ -339,6 +339,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
     pos_out[0] = pos_out[1] = pos_out[2] = 0;
     if (is_billboard_out) *is_billboard_out = 0;
     if (alpha_out) *alpha_out = 255;   /* undurchsichtig, bis ALPA etwas anderes sagt */
+    model->model_alpha = 255;
     int has_matr = 0;
     float matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0}; /* 3×4 row-major, translation at [3][7][11] */
 
@@ -382,7 +383,10 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             /* Ein Byte Deckkraft. Bis (370) wurde es hier nur uebersprungen,
              * obwohl der DC-Leser es aufhebt (`FUN_8c0bade4` Fall 9). Es wird
              * jetzt herausgereicht -- vorerst nur, um es zu ZAEHLEN. */
-            if (alpha_out && offset < end) *alpha_out = data[offset];
+            if (offset < end) {
+                if (alpha_out) *alpha_out = data[offset];
+                model->model_alpha = data[offset];
+            }
             offset += 1;
             break;
 

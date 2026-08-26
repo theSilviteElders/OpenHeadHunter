@@ -31021,3 +31021,86 @@ Nichts geaendert. Balken unveraendert bei 42,8 %.
 Den OBJS-Zeichner ueber `+0x24` finden statt ueber `0x8c2d3030`: welche Funktionen lesen
 ein `+0x24`-Vertexfeld UND rufen etwas aus der `ftrv`-Ballung `0x8c01008a..0x8c011b78`
 oder `FUN_8c010744`. Das schneidet die 21 Leser auf die zusammen, die wirklich zeichnen.
+
+---
+
+(364) 2026-08-25 -- **Der OBJS-Zeichner wendet KEINE Objektmatrix an. Damit ist der Port
+treu, und die Deutung aus (361)/(362) wird zurueckgezogen.**
+
+## Der Zeichenpfad, gefunden statt geraten
+
+Nicht ueber `0x8c2d3030`: von dessen 21 Lesern beruehren nur vier die Matrixschicht, und
+das sind der Parser selbst plus zwei abfragefoermige Funktionen. Auch nicht ueber die
+Sichtbarkeitszellen `0x8c2e34ec` -- deren Leser (`FUN_8c1158ec`, `FUN_8c115c40`) benutzen
+die Software-3x4-Transformation `FUN_8c0cd164` aus (346), also den Portal-/Cullingpass.
+
+Der direkte Weg war das bestaetigte Vertexprimitiv. `FUN_8c010744` hat 12 Aufrufer; der
+Flaechenzeichner darunter ist `FUN_8c0c3fa4` (689 Zeilen, aus der ADDI-Untersuchung
+bereits als solcher bekannt), erreicht ueber
+
+    FUN_8c0c3b34 -> FUN_8c0cb494 -> FUN_8c0c3fa4 -> FUN_8c010744
+    FUN_8c0c3c04 -> FUN_8c0c3c54 -> FUN_8c0c3fa4
+
+## Und er transformiert nicht
+
+Ghidra zeigt `ftrv` nicht, also im Opcode gezaehlt -- mit der in (363) berichtigten
+Kodierung und mit einer Kontrollflaeche:
+
+    FUN_8c0c3fa4      ftrv   0   frchg   0
+    FUN_8c0cb494      ftrv   0   frchg   0
+    FUN_8c0c3c54      ftrv   0   frchg   0
+    FUN_8c0c3b34      ftrv   0   frchg   0
+    SDK 0x8c010-12    ftrv  33   frchg  34     <- Kontrolle: der Scan sieht etwas
+
+**Null Matrixbefehle im ganzen Zeichenpfad.** Die Vertices gehen von `+0x24` zur TA, und
+die einzige Matrix ist die globale, die das SDK einmal laedt.
+
+## Was daraus folgt -- und was zurueckgezogen wird
+
+`+0x0c` (die Position) und `+0x08` (die Matrix) werden beim ZEICHNEN **nicht** benutzt.
+Die `OBJS`-Vertices sind also so, wie sie in der Datei stehen, bereits endgueltig:
+weltraeumlich. `+0x0c` ist Metadatum (Culling, Sortierung, Bezugspunkt), `+0x08` steht
+fuer andere Verbraucher da, nicht fuer den Zeichner.
+
+Damit ist der Port **treu**, nicht falsch:
+
+- Der Abzug in `asw_loader.c` (Zeile 549-551) zieht `pos` ab, `obj_set_pos()` addiert es
+  beim Zeichnen wieder -- netto Weltraum, genau wie die DC.
+- **Zurueckgezogen: (361)s "doppelt verschobene Geometrie" und (362)s "Der Fehler steckt
+  im Fall ohne MATR".** Es gibt dort keinen Fehler. Die Messung in (362) (Schwerpunkt
+  genau `-pos`) war richtig, die Deutung nicht: sie beschreibt einen Zwischenzustand, den
+  das Zeichnen wieder aufhebt.
+- Die drei `A03_Signs*`, deren Rohvertices bei 0 liegen, landen auf der DC **ebenfalls am
+  Ursprung**. Die langen Platten sind damit entweder echt so im Spiel, oder jene Objekte
+  werden auf der DC gar nicht gezeichnet (LOD, Culling, `VISA`) -- was nicht dasselbe ist
+  wie "der Port rechnet falsch".
+
+> **Merksatz: wenn eine Messung stimmt und die Deutung nicht, faellt nur die Deutung.**
+> (362)s Zahlen stehen unveraendert; sie beschreiben nur nicht, was ich hineingelesen
+> habe. Die Frage "wird das ueberhaupt so gezeichnet" kam drei Eintraege zu spaet.
+
+## Gegenprobe zur MATR-Drehung
+
+Wenn der Zeichner keine Matrix anwendet, waere auch die Drehung, die der Port in
+`parse_inline_mesh` auf die Vertices legt, eine Zutat. Gemessen (`HH_ASW_NOMATR=1`):
+
+    mit Drehung    x[-64332..56496] y[-12358..45597] z[-115684..41434]
+    ohne Drehung   x[-64332..56496] y[-12358..45597] z[-115684..41434]
+
+**Bit-identisch** -- in FACTORYAREA ist `has_matr` also praktisch nie gesetzt, der Zweig
+ist auf diesen Daten wirkungslos. Die Frage bleibt fuer Level offen, die MATR wirklich
+benutzen; der Schalter steht dafuer bereit.
+
+## Nichts geaendert
+
+Beide neuen Schalter (`HH_ASW_SUBPOS`, `HH_ASW_NOMATR`) haben als Vorgabe das bisherige
+Verhalten. Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Die Frage, die dieser Faden eigentlich beantworten sollte, ist beantwortet, und sie
+lautete: rechnet der Port die ASW-Geometrie falsch? Nein. Was bleibt, ist die
+Ausgangsbeobachtung aus (360) -- die langen weissen Platten --, und die naechste
+sinnvolle Frage dazu ist nicht mehr "welche Transformation", sondern **"werden diese
+Objekte auf der DC ueberhaupt gezeichnet"**: `VISA` (Fall 0x1a der 27er-Tabelle) und die
+LOD-Faelle `LODM`/`LODO` sind die Kandidaten, und beide sind bereits kartiert.

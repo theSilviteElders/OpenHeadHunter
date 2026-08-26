@@ -31238,3 +31238,90 @@ Nichts geaendert. Balken unveraendert bei 42,8 %.
 Datensatz das ist. `FUN_8c0ccc72` bekommt `local_14 + 0x28` und baut daraus die
 Objektmatrix -- diese beiden Offsets (`+0x00` Position, `+0x28` Matrixquelle) benennen den
 Satz eindeutig, sobald man seinen Erzeuger hat.
+
+---
+
+(367) 2026-08-25 -- **Der OBJS-Zeichenpfad war der falsche. Der richtige liest `+0x24`,
+und in seiner ganzen Aufrufhuelle ist keine Objektmatrix.**
+
+## Der Pfad aus (364)-(366) war ein anderes Subsystem
+
+`FUN_8c0cb494`, auf dem alle drei Eintraege aufbauten, arbeitet auf einem Feld mit
+**Schrittweite 0x5c**:
+
+    local_14 = local_3c * 0x5c + *(int *)(local_8 + 0xa0);
+
+Ein `OBJS`-Satz sieht anders aus (Matrix bei `+0x08`, Position bei `+0x0c`, POIN bei
+`+0x24`). `FUN_8c0cb494` zeichnet also **etwas anderes** -- was, ist offen -- und teilt
+sich mit dem OBJS-Pfad nur den Flaechenzeichner `FUN_8c0c3fa4`. Genau deshalb passte
+`local_14`s Layout in (366) "noch nicht zusammen": es war der falsche Satz.
+
+Der richtige Zweig ist der andere Aufrufer:
+
+    FUN_8c0c3c04 -> FUN_8c0c3c54 -> FUN_8c0c3fa4 -> FUN_8c010744
+
+`FUN_8c0c3c54` liest `param_1 + 0x24` -- den POIN-Zeiger des `OBJS`-Satzes. **Das** ist
+die Geometrie.
+
+> **Merksatz: eine Schrittweite ist ein Fingerabdruck.** `0x5c` gegen `+0x08/+0x0c/+0x24`
+> haette den falschen Zweig sofort verraten; ich habe drei Eintraege lang auf ihm gebaut,
+> weil er zum selben Zeichner fuehrte. Wer zwei Pfade an einer gemeinsamen Funktion
+> zusammenlaufen sieht, muss oberhalb davon pruefen, welcher seiner ist.
+
+## Diesmal die ganze Aufrufhuelle
+
+(365) hat zu Recht geruegt, dass der Scan bei den Aufrufern aufhoerte. Also die volle
+Huelle ab `FUN_8c0c3c04`, 44 Funktionen, je bis zum ersten `rts`:
+
+    FUN_8c011236   ftrv 4  frchg 2
+    FUN_8c0112c0   ftrv 4  frchg 2
+    FUN_8c011b28   ftrv 1  frchg 2
+    FUN_8c0105ac   ftrv 0  frchg 2
+    FUN_8c010614   ftrv 0  frchg 2
+    (die uebrigen 39: null)
+
+Matrixarbeit ist also erreichbar. Aber der einzige Aufruf davon, der im OBJS-Pfad mit
+konkreten Argumenten steht, ist in `FUN_8c0cd668`:
+
+    FUN_8c011236(0x8c271a70, 0x8c23fd5c, 0x8c23fd8c);
+
+**Drei feste Globale.** Kein Objektzeiger, kein `+0x08`, kein `+0x0c`. Das ist eine
+Verkettung zweier globaler Matrizen je Bild, nicht je Objekt. (`FUN_8c0112c0`s
+objektbezogener Aufruf steht in `FUN_8c0cb494` -- also im 0x5c-Zweig, nicht hier.)
+
+## Stand, und warum ich ihn diesmal fuer belastbar halte
+
+Der OBJS-Zeichenpfad wendet **keine Objektmatrix** an; die Vertices gehen aus `+0x24` mit
+globalen Matrizen zur TA. Damit sind sie weltraeumlich, und der Port -- der `pos` abzieht
+und beim Zeichnen wieder addiert -- ist treu.
+
+Das ist dieselbe Aussage wie in (364), aber auf anderer Grundlage:
+
+    (364)  Pfad falsch identifiziert, Scan nur eine Ebene tief
+    (367)  Pfad ueber den `+0x24`-Zugriff belegt, ganze Huelle gescannt
+
+**(361)s "doppelt verschobene Geometrie" und (362)s "Fehler im Fall ohne MATR" sind damit
+zurueckgezogen** -- zum dritten Mal, und ich schreibe das ausdruecklich hin, weil die
+Wiederholung selbst der Befund ist.
+
+## Was ausdruecklich NICHT belegt ist
+
+- Dass `FUN_8c0c3c04` je Bild aus der Levelschleife gerufen wird. Das ist erschlossen,
+  nicht nachgelesen.
+- Was der 0x5c-Zweig zeichnet. Offen.
+- Wozu `OBJS`' `+0x08` (die MATR-Matrix) dann dient, wenn nicht zum Zeichnen. Offen --
+  Instanzierung (`INMA`/`INOB`) waere ein Kandidat.
+
+Nichts geaendert. Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt -- und ein Vorschlag, den Faden zu schliessen
+
+Dieser Faden laeuft seit (355) und hat sieben Eintraege gekostet, davon drei fuer
+Berichtigungen an mir selbst. Der Ertrag war real (zwei echte Renderfehler in (359) und
+(360), ein neues Werkzeug), aber die letzten vier Eintraege haben dieselbe Frage
+dreimal umgedreht.
+
+Sinnvoll waere jetzt, ihn zu schliessen und die urspruengliche Beobachtung aus (360) --
+die langen weissen Platten -- **direkt** zu pruefen, statt weiter ueber Transformationen:
+ein Bild mit `scene_preview --eye/--at` dicht an einer dieser Platten, das zeigt, ob sie
+Geometrie oder Streifenmuell sind. Eine Minute Arbeit gegen sieben Eintraege Theorie.

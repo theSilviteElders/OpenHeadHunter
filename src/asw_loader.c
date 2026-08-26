@@ -541,10 +541,26 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                 memcpy(&y, data + offset + 4, 4);
                 memcpy(&z, data + offset + 8, 4);
                 offset += 12;
-                if (has_matr) {
+                /* `HH_ASW_NOMATR=1`: die MATR-Drehung NICHT anwenden. Grund
+                 * zum Messen: der DC-Zeichenpfad (FUN_8c0c3b34 -> FUN_8c0cb494
+                 * -> FUN_8c0c3fa4) enthaelt **null** `ftrv` und **null**
+                 * `frchg`, waehrend die SDK-Schicht 33 bzw. 34 hat -- er wendet
+                 * also keine Objektmatrix an (todo (364)). Wenn das stimmt,
+                 * sind die Dateivertices bereits endgueltig und diese Drehung
+                 * ist eine Zutat des Ports. */
+                static int nomatr = -1;
+                if (nomatr < 0) {
+                    const char *e = getenv("HH_ASW_NOMATR");
+                    nomatr = (e && e[0] == '1') ? 1 : 0;
+                }
+                if (has_matr && !nomatr) {
                     model->vertices[model->vertex_count].x = matr[0]*x + matr[1]*y + matr[2]*z;
                     model->vertices[model->vertex_count].y = matr[4]*x + matr[5]*y + matr[6]*z;
                     model->vertices[model->vertex_count].z = matr[8]*x + matr[9]*y + matr[10]*z;
+                } else if (has_matr) {
+                    model->vertices[model->vertex_count].x = x;
+                    model->vertices[model->vertex_count].y = y;
+                    model->vertices[model->vertex_count].z = z;
                 } else {
                     /* Hier stand `x - pos_out[0]` usw. -- die Position wurde
                      * von jedem Vertex ABGEZOGEN, und `obj_set_pos()` addierte

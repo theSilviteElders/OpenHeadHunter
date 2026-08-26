@@ -30947,3 +30947,77 @@ und `+0x0c` (die Position) eines `OBJS`-Satzes verwendet. Erst das sagt, ob die 
 einer Datei welt- oder modellraeumlich gemeint sind -- und damit, welche Regel der Port
 braucht. Der Einstieg ist gegeben: `render_bspg_geometry`s DC-Gegenstueck bzw. die
 Leser von `0x8c2d3030`, dem Feld, in das dieser Leser seine Saetze eintraegt.
+
+---
+
+(363) 2026-08-25 -- **Ein Nullergebnis, das meine eigene Kodierung war -- und ein
+Hinweis, dass die OBJS-Vertices weltraeumlich GEMEINT sind.**
+
+## Der Fehlschlag zuerst
+
+Matrixarbeit auf der SH-4 laeuft ueber `ftrv`, das Ghidra nicht ausdrueckt
+([[project_sh4_rom_ground_truth]]). Also im Opcode gesucht -- **0 Treffer**.
+
+Statt das zu glauben, eine Gegenprobe mit Befehlen, die es geben MUSS:
+
+    rts   0x000b   8988x
+    frchg 0xfbfd     46x
+    fschg 0xf3fd     13x
+    fipr  0xf??ed   128x
+    ftrv             0x     <- als einziger leer
+
+Ein Scanner, der `rts` 8988-mal findet, ist nicht kaputt. Also war die **Kodierung**
+falsch: `FTRV XMTRX,FVn` ist `1111 nn01 1111 1101`, also `0xF1FD/F5FD/F9FD/FDFD` -- ich
+hatte `0x?0BD` gesucht. Obendrein hat mein zu weit gefasstes `fsca`-Muster
+(`w & 0xf0ff == 0x00fd`) die `ftrv` mitgezaehlt, weshalb die 358 dort zu hoch waren.
+
+Richtig gezaehlt: **33 `ftrv`, alle zwischen `0x8c01008a` und `0x8c011b78`** -- vier
+Ballungen, alle in der SDK-Mathematikschicht (in der auch `FUN_8c010744`, das bekannte
+PVR2-TA-Vertexprimitiv, liegt). Die Matrixarbeit sitzt also unterhalb des OBJS-Zeichners,
+nicht in ihm.
+
+> **Merksatz: bei einem Nullergebnis aus einem Opcode-Scan ist die erste Frage nicht "gibt
+> es das nicht", sondern "stimmt meine Kodierung".** Die Gegenprobe kostet drei Zeilen und
+> haette hier eine falsche Aussage verhindert, die sich gut angehoert haette ("das Spiel
+> benutzt gar kein ftrv").
+
+## Der Hinweis
+
+`0x8c2d3030` ist das Feld, in das `FUN_8c0bade4` seine `OBJS`-Saetze eintraegt; 21
+Funktionen lesen es. Zwei davon liegen im Renderbereich, und beide gehen gleich vor:
+
+    FUN_8c07a23c:  iVar1 = *(int *)(_DAT_8c2d3030 + idx * 4);
+                   pdVar5 = *(int *)(iVar1 + 0x24) + i1 * 0xc;
+                   pdVar4 = *(int *)(iVar1 + 0x24) + i2 * 0xc;
+                   pdVar3 = *(int *)(iVar1 + 0x24) + i3 * 0xc;
+                   FUN_8c097ffc(..., pdVar3, pdVar4, ...)
+
+    FUN_8c078de0:  dieselbe Gestalt, `+0x24` plus Index mal 0xc
+
+`+0x24` ist also der **POIN-Zeiger**, Schrittweite 12 = ein Vertex. Und beide benutzen die
+Koordinaten **direkt**: kein `+0x0c` addiert, keine `+0x08`-Matrix angewandt.
+
+Fuer diese beiden Verbraucher sind die `OBJS`-Vertices demnach **weltraeumlich**. Das
+stuetzt, dass der Abzug im Port (todo (362)) fuer die Mehrheit der Objekte richtig ist:
+abziehen und beim Zeichnen wieder addieren ergibt netto Weltraum.
+
+## Was das NICHT belegt
+
+Beide gefundenen Verbraucher nehmen je drei Vertices und geben sie an `FUN_8c097ffc` --
+das riecht nach einem Dreiecks- oder Strahltest, also nach **Abfrage**, nicht nach
+Zeichnen. Dass ein Abfragepfad die Vertices weltraeumlich liest, beweist nicht, dass der
+Zeichenpfad es auch tut. **Der eigentliche OBJS-Zeichner ist weiter nicht identifiziert.**
+
+Ebenfalls offen bleibt damit die Frage aus (362): warum einige Objekte (die drei
+`A03_Signs*`) Rohvertices haben, die bei 0 liegen. Wenn die DC sie genauso roh zeichnet,
+landen sie auch dort am Ursprung -- dann waere der Port nicht falsch, sondern treu. Das
+ist eine ernstzunehmende Moeglichkeit und keine bequeme Ausrede; entschieden ist sie
+nicht.
+
+Nichts geaendert. Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Den OBJS-Zeichner ueber `+0x24` finden statt ueber `0x8c2d3030`: welche Funktionen lesen
+ein `+0x24`-Vertexfeld UND rufen etwas aus der `ftrv`-Ballung `0x8c01008a..0x8c011b78`
+oder `FUN_8c010744`. Das schneidet die 21 Leser auf die zusammen, die wirklich zeichnen.

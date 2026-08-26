@@ -698,7 +698,22 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             }
             break;
         case TAG_2DOB:
-            /* always followed by 4-byte payload (always 01 00 01 00) */
+            /* Vier Byte Nutzlast: zwei u16. Der DC-Leser `FUN_8c0b880c` liest
+             * das erste als Flagge und, wenn sie ungleich 0 ist, das zweite
+             * und legt dessen niedriges Byte nach `satz+0x02` -- es gibt also
+             * einen MODUS, nicht nur ein Ja/Nein.
+             *
+             * Der Kommentar hier sagte "always 01 00 01 00". Gemessen ueber
+             * 6 `.ASW` (todo (373)): **1676x `01 00 01 00`, 5x `01 00 00 00`**
+             * -- fast immer, nicht immer. Die fuenf Ausnahmen sind vier
+             * `A05_Bush_fine*` in BEACHAREA und ein `SH121Plane01` in
+             * E1_ANGELA_INDOOR.
+             *
+             * Der Modus wird weiterhin verworfen, und das ist begruendet: die
+             * Laternenmasten (`A05_J_spot*`, 63 Stueck allein in FACTORYAREA)
+             * tragen denselben Modus 1 wie alles andere. Er trennt also nicht,
+             * was fuer das Billboardproblem aus (372) getrennt werden muesste.
+             * Wer ihn spaeter braucht, findet hier die Zahlen. */
             offset += 4;
             if (is_billboard_out) *is_billboard_out = 1;
             break;

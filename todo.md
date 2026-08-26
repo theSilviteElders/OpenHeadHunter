@@ -31709,3 +31709,74 @@ Balken unveraendert bei 42,8 %.
 Format gibt (manche Engines speichern "sphaerisch/zylindrisch" als Flagge im Tag) oder ob
 die Engine pauschal zylindrisch rechnet. Erst danach ist der Fix im Port belegt statt
 plausibel -- und dann ist er eine Zeile, die der Nutzer selbst setzen kann.
+
+---
+
+(373) 2026-08-26 -- **`2DOB` traegt einen MODUS -- und er ist nicht die Achsenwahl. Die
+Billboardart ist eine Eigenschaft der Engine, nicht der Daten.**
+
+(372) endete mit der Frage, ob das Format eine Achsenwahl kennt. Antwort: es kennt ein
+Modusbyte, aber das trennt nicht, was zu trennen waere.
+
+## Der DC-Leser
+
+`FUN_8c0b880c(satz, datei)`, 21 Zeilen:
+
+    fread(&flagge, 2, 1, f);
+    if (flagge != 0) {
+        fread(&wert, 2, 1, f);
+        satz[+0x02] = (u8)wert;      <- ein MODUS, kein Ja/Nein
+    }
+
+Der Aufrufer (Fall 10) setzt vorher `satz[+0x01] = 1` ("ist ein 2D-Objekt"). Es gibt also
+zwei Felder: eine Kennung bei `+0x01` und ein Modusbyte bei `+0x02`.
+
+## Der Port sagte "always", der Korpus sagt "fast"
+
+`asw_loader.c` fuehrte den Fall mit dem Kommentar *"always followed by 4-byte payload
+(always 01 00 01 00)"*. Gemessen ueber 6 `.ASW` aus 6 Archiven:
+
+    01 00 01 00   1676x
+    01 00 00 00      5x
+
+**Fast immer, nicht immer.** Die fuenf Ausnahmen benennen sich:
+
+    BEACHAREA           A05_Bush_fine06, _07, _08, _09      (Buesche)
+    E1_ANGELA_INDOOR    SH121Plane01                        (eine "Plane")
+
+> **Merksatz: "always" in einem Kommentar ist eine Korpusaussage und gehoert gezaehlt.**
+> Hier war sie zu 99,7 % richtig -- und genau deshalb haette sie unbemerkt weitergelebt.
+> Der Kommentar traegt jetzt die Zahlen statt des Wortes.
+
+## Und trotzdem nicht die Ursache
+
+Die Laternenmasten aus (372) -- `A05_J_spot*`, 63 allein in FACTORYAREA -- tragen
+**denselben Modus 1** wie alles andere. Wenn Modus 1 sphaerisch hiesse und 0 zylindrisch,
+waeren ausgerechnet die Buesche zylindrisch und die Masten sphaerisch; das dreht das
+Problem um, statt es zu loesen.
+
+**Damit ist belegt: die Billboardart steht nicht in den Daten.** Ob ein `2DOB` sphaerisch
+oder zylindrisch gedreht wird, entscheidet die Engine pauschal -- und die Frage aus (372)
+ist damit nicht im Format zu beantworten, sondern nur im DC-Zeichencode.
+
+## Stand des Billboardproblems
+
+    belegt      Die Masten sind Billboards, richtig markiert (372)
+    belegt      Der Port dreht sphaerisch (object.c:916, eigener Kommentar)
+    belegt      Sphaerisch erklaert das Bild: waagerecht Pfosten, von oben Platten (372)
+    belegt      Das Format traegt keine Achsenwahl (diese Runde)
+    offen       Was die DC tut -- nur aus ihrem Zeichencode zu holen
+    offen       Der Fix selbst, und er liegt in `object.c` (Arbeitsstand des Nutzers)
+
+Geaendert wurde nur der Kommentar in `asw_loader.c`; der Modus wird weiterhin verworfen,
+jetzt aber mit Begruendung und Zahlen.
+
+Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Der Faden ist an einem sauberen Punkt: die Ursache ist benannt, der Fix ist eine Zeile,
+und beides liegt in einer Datei, die mir nicht gehoert. Statt weiter daran zu ziehen,
+waere jetzt eine andere Baustelle dran -- die Balken sagen, wo: 355 der 619
+`CALL_API`-Eintraege sind weiterhin wirkungslos, und das ist die groesste bekannte Luecke
+des Ports.

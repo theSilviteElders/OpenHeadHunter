@@ -31635,3 +31635,77 @@ die nicht noch eine Hypothese ueber das AUSSEHEN aufmacht, sondern eine ueber di
 AUSWAHL. `--only-alpha` zeigt, wie sie zu pruefen ist: eine Isolationsansicht nur der
 `J_spot`-Familie, und daneben die Frage, welches Feld eines `OBJS`-Satzes sie von
 gewoehnlicher Geometrie unterscheidet.
+
+---
+
+(372) 2026-08-26 -- **Die Platten sind Laternenmasten. Sie sind richtig markiert, richtig
+gezeichnet -- und trotzdem falsch, weil das Billboard SPHAERISCH ist.**
+
+Sechs Runden lang wurde gefragt, was die weissen Platten sind. Sie benennen sich, sobald
+man Form, Vertexzahl und Flagge zusammen ausdruckt statt einzeln.
+
+## Die Familie ist zweierlei
+
+    'A05_J_spot30'    4 Vertices    39 x 2028 x 0    Billboard: JA
+    'A05_J_spot29'   36 Vertices   136 x  86 x 122   Billboard: nein
+
+Das flache Viereck mit vier Vertices ist der **Mast** (2028 Einheiten hoch, rund 20 m,
+Textur `tank` -- eine zylindrische Metallflaeche), das 36-Vertex-Objekt der **Lampenkopf**
+darauf. In FACTORYAREA: 63 markiert, 49 nicht -- und der Schnitt geht genau zwischen
+diesen beiden Sorten, nicht quer durch eine.
+
+**Beides ist richtig markiert.** Der Port erkennt `2DOB`, setzt `OBJ_FLAG_BILLBOARD` und
+rechnet es.
+
+## Und trotzdem der Fehler
+
+`object.c:916` sagt es selbst: *"Spherical billboard: cancel view rotation, keep world
+position"*. Ein sphaerisches Billboard dreht **alle drei Achsen** zur Kamera. Von schraeg
+oben legt es damit seine volle 39x2028-Flaeche in die Bildebene -- aus einem duennen Mast
+wird eine breite Platte.
+
+Der Beleg liegt in zwei Bildern, die schon vorlagen:
+
+    waagerechte Nahaufnahme (368)   Laternenmasten als duenne senkrechte Pfosten
+    Draufsicht (360)/(368)          dieselben Objekte als breite blasse Platten,
+                                    in alle Richtungen ausgerichtet
+
+"In alle Richtungen ausgerichtet" ist dabei kein Zusatz, sondern der Fingerabdruck: jedes
+Billboard dreht sich einzeln zur Kamera, also faechern sie vom Blickpunkt weg auf. Genau
+das sah (360) als "vom Zentrum wegstrahlende Platten".
+
+Ein Mast gehoert **zylindrisch** gebillboardet -- nur um die Y-Achse --, dann bleibt er
+aus jeder Richtung ein senkrechter Pfosten.
+
+## Berichtigung zu (369)s erster Widerlegung
+
+(369) hat `2DOB` mit der Begruendung ausgeschlossen: "der Port setzt `OBJ_FLAG_BILLBOARD`
+und `object.c:918` rechnet spaerisches Billboarding. Nicht die Ursache." Der Satz ist
+wahr und die Folgerung falsch -- er beantwortet "wird gebillboardet?", nicht "wird es
+RICHTIG gebillboardet?". Das Wort "spaerisch" stand im selben Satz und ich habe es als
+Beleg gelesen statt als Befund.
+
+> **Merksatz: eine Widerlegung, die eine Faehigkeit nachweist, hat die Frage nach ihrer
+> Richtigkeit noch nicht gestellt.** "Der Port kann X" schliesst "der Port macht X falsch"
+> nicht aus. Drei der fuenf Widerlegungen in (369) waren echte Nullergebnisse; diese eine
+> war eine Verwechslung.
+
+## Nicht behoben, und warum
+
+Die Stelle ist `object.c` -- eine Datei, die dem Nutzer gehoert. Eine zylindrische
+Variante waere wenige Zeilen (Kameraachsen nur um Y projizieren statt alle drei zu
+uebernehmen), aber sie gehoert nicht in fremden Arbeitsstand.
+
+Ausserdem ausdruecklich **nicht** ausgelesen: ob die DC zylindrisch billboardet. `2DOB`
+laeuft dort ueber `FUN_8c0b880c`; welche Achsen die verwendet, ist ungeprueft. Dass
+zylindrisch fuer einen Mast richtig **aussieht**, ist ein Argument aus der Sache, kein
+Befund aus dem ROM.
+
+Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+`FUN_8c0b880c` lesen -- der `2DOB`-Leser der DC. Er entscheidet, ob es eine Achsenwahl im
+Format gibt (manche Engines speichern "sphaerisch/zylindrisch" als Flagge im Tag) oder ob
+die Engine pauschal zylindrisch rechnet. Erst danach ist der Fix im Port belegt statt
+plausibel -- und dann ist er eine Zeile, die der Nutzer selbst setzen kann.

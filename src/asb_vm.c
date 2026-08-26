@@ -1635,6 +1635,22 @@ static void asb_traffic_selftest(void)
                     dmodel == 0xd004 ? "linear geklemmt -- wie FUN_8c0d707c"
                   : dmodel == 0xd002 ? "invers geklemmt -- OpenAL-Voreinstellung"
                   : "anderes");
+            extern int asb_api379_calls(void);
+            int ract=0, rst=0, rimm=0;
+            pos_audio_ramp_stats(&ract, &rst, &rimm);
+            fprintf(stderr, "[klang-test] API[379]-Blenden: %d angelegt, %d davon "
+                            "sofort, %d gerade laufend, %d Aufrufe gesamt (HH_FADE=%s)\n",
+                    rst, rimm, ract, asb_api379_calls(),
+                    (getenv("HH_FADE") && getenv("HH_FADE")[0]=='0') ? "0" : "1");
+            for (int h = 0; h < 16; h++) {
+                float va = 0, vb = 0;
+                if (!pos_audio_emitter_volume(h, &va, &vb)) continue;
+                if (va == 1.0f && vb == 1.0f) continue;
+                fprintf(stderr, "[klang-test]   Emitter %d: vol_a=%.3f vol_b=%.3f "
+                                "-> %.3f\n", h, va, vb, va*vb);
+            }
+            if (getenv("HH_FADE_TEST"))
+                pos_audio_ramp_selftest("[klang-test]", 0.25f, 4);
             const float *lp = pos_audio_listener();
             fprintf(stderr, "[klang-test] Hoerer bei (%.1f, %.1f, %.1f)\n",
                     lp[0], lp[1], lp[2]);

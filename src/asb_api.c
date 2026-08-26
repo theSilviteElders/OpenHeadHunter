@@ -199,6 +199,8 @@ static const char *asb_sound_name(int id)
  * (9/10), anything else the 3D modes (1/2). */
 static int g_emit_total, g_emit_seq, g_emit_sample, g_emit_fail;
 static int g_emit_owned, g_emit_owner_null, g_emit_was_origin_3d;
+static int g_api379_calls;
+int asb_api379_calls(void) { return g_api379_calls; }
 
 void asb_emitter_stats(int *total, int *seq, int *sample, int *fail)
 {
@@ -14380,10 +14382,52 @@ static void api_379(asb_script_t *s)   /* [379] FUN_8c029124  start_timed_channe
      * tentatively and left unimplemented rather than guessed at a second time.
      *
      * Pop shape (LIFO): mode, duration_frames, level, object handle. */
-    (void)asb_pop_int(s);       /* mode: 1 or 2, selects the target function */
-    (void)asb_pop_int(s);       /* duration in frames, scaled by delta-time   */
-    (void)asb_pop_float(s);     /* level/value carried into the record        */
-    (void)asb_pop_int(s);       /* object handle                              */
+    /* AUFGELOEST 2026-08-26. Der offene Punkt oben ("What that 0x5c table IS
+     * remains open") ist beantwortet: es ist der Klangemitterpool -- siehe
+     * todo.md (384). Damit faellt alles Uebrige an seinen Platz.
+     *
+     * `FUN_8c0d6eb4` und `FUN_8c0d6f98` unterscheiden sich nur im Feld:
+     * `+0x24` gegen `+0x28`. Beide klemmen den Wert auf [0,1]
+     * (`FUN_8c0d2768(0, 1.0f, &wert)`), multiplizieren ihn mit dem jeweils
+     * ANDEREN Feld und werten das Produkt aus -- null haelt den Klang an
+     * (`FUN_8c0d4b9c`), ein Anstieg von null wirft ihn neu an
+     * (`FUN_8c0d4a32`). `FUN_8c0d707c` nimmt genau dieses Produkt als
+     * Verstaerkung. Es sind also ZWEI Lautstaerkefaktoren, kein
+     * Lautstaerke/Tonhoehe-Paar.
+     *
+     * Bei Dauer 0 setzt `FUN_8c029124` sofort, sonst legt es ueber
+     * `FUN_8c0d7172` eine Rampe in der 64er-Tabelle `0x8c2cd428` an, die
+     * `FUN_8c0d723e` je Bild linear auf das Ziel zufuehrt.
+     *
+     * Dass der Griff wirklich ein Emittergriff ist, steht im Korpus:
+     * `S22_GS_AS.ASB` legt bei Befehl 236 mit `CALL_API 371` einen Emitter
+     * an, speichert ihn in Variable 184 und blendet ihn bei 1049 und 1070
+     * ueber genau diese API auf 1.0 bzw. 0.0 -- direkt neben einem
+     * `CALL_API 369` auf die Nachbarvariable.
+     *
+     * Pop shape (LIFO): mode, duration_frames, level, emitter handle. */
+    int   mode  = asb_pop_int(s);
+    int   steps = asb_pop_int(s);
+    float level = asb_pop_float(s);
+    int   h     = asb_pop_int(s);
+
+    /* Roh gezaehlt, VOR jedem Aussortieren -- sonst sieht ein Lauf, in dem
+     * die API gar nicht erreicht wird, genauso aus wie einer, in dem sie
+     * erreicht wird und nichts tut. */
+    g_api379_calls++;
+    if (g_api379_calls <= 8)
+        fprintf(stderr, "[blende] API[379] Griff=%d Ziel=%.2f Schritte=%d Modus=%d\n",
+                h, level, steps, mode);
+
+    if (mode != 1 && mode != 2) return;   /* DC: alles andere tut nichts */
+    if (seq_is_handle(h)) {
+        /* Eine laufende Sequenz hat je Schritt einen eigenen Emitter; die
+         * Lautstaerke gehoert an die Stimme, nicht an den Schritt. Noch
+         * nicht gebaut -- hier stehenlassen statt am falschen Griff zu
+         * drehen. */
+        return;
+    }
+    pos_audio_volume_ramp(h, level, steps, mode);
 }
 
 static void api_380(asb_script_t *s)   /* [380] FUN_8c0291ba  ai_set_goal */

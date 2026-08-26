@@ -14430,10 +14430,32 @@ static void api_379(asb_script_t *s)   /* [379] FUN_8c029124  start_timed_channe
     pos_audio_volume_ramp(h, level, steps, mode);
 }
 
-static void api_380(asb_script_t *s)   /* [380] FUN_8c0291ba  ai_set_goal */
+static void api_380(asb_script_t *s)   /* [380] FUN_8c0291ba  sound_group_enable -- war als "ai_set_goal" falsch benannt */
 {
-    asb_pop_int(s);
-    asb_pop_int(s);
+    /* BERICHTIGT 2026-08-26. "ai_set_goal" war nie belegt und hat mit KI
+     * nichts zu tun. `FUN_8c0291ba` popt zwei Ganzzahlen und reicht sie an
+     * `FUN_8c0d73e4(bit, an)` weiter -- eine Setz/Loesch-Operation auf einem
+     * einzelnen 32-Bit-Wort im KLANGwerk (`DAT_8c151d90`, in
+     * `FUN_8c0d2814` genullt). Gegenstueck ist `FUN_8c0d741c(bit)`.
+     *
+     *     0x8c0291c0  pop_int -> @r15        ; wird r5 = an
+     *     0x8c0291c8  pop_int -> @(4,r15)    ; wird r4 = bit
+     *     0x8c0291d4  jsr FUN_8c0d73e4
+     *
+     * Also Quellreihenfolge (bit, an). Der Korpus hat nur vier
+     * Aufrufstellen; die einzige mit Literalen uebergibt `(0, 1)`, und Bit 0
+     * ist genau das Bit, das der einzige Leser im ROM abfragt.
+     *
+     * Was daran haengt, steht in `positional_audio.h`. Kurz: ein
+     * zufallsgewaehlter Klang, dessen Freigabe an Bit 0 haengt, in einer
+     * Funktion, die Ghidra gar nicht gefunden hat. Dieser Port fuehrt die
+     * Maske, hat aber noch keinen Leser -- das ist hier ausdruecklich
+     * vermerkt, damit niemand die gehaltene Zahl fuer eine Wirkung haelt.
+     *
+     * Pop shape (LIFO): an, bit. */
+    int on  = asb_pop_int(s);
+    int bit = asb_pop_int(s);
+    pos_audio_group_set(bit, on);
 }
 
 static void api_381(asb_script_t *s)   /* [381] FUN_8c0291f0  set_audio_listener_camera (was mislabeled generic stub) */

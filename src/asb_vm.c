@@ -1630,6 +1630,9 @@ static void asb_traffic_selftest(void)
                             "kleinster Faktor %.3f (HH_OCCL=%s)\n",
                     w, fa, oc, dm, mf,
                     (getenv("HH_OCCL") && getenv("HH_OCCL")[0]=='0') ? "0" : "1");
+            fprintf(stderr, "[klang-test] Gruppenmaske (API[380]): 0x%08x, "
+                            "Bit 0 = %s\n",
+                    pos_audio_group_mask(), pos_audio_group_enabled(0) ? "an" : "aus");
             int dmodel = pos_audio_distance_model();
             fprintf(stderr, "[klang-test] Abstandsmodell: 0x%04x (%s)\n", dmodel,
                     dmodel == 0xd004 ? "linear geklemmt -- wie FUN_8c0d707c"

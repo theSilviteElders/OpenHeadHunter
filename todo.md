@@ -33011,3 +33011,119 @@ vermutlich der Spieler. Was dort entschieden wird, ist unbekannt; die Kette
 `FUN_8c01e494 -> FUN_8c0d5cec -> FUN_8c0d5c20/FUN_8c0d5ccc` ist kurz genug, um sie in
 einem Zug zu lesen. Zuerst zu klaeren, was `_DAT_8c25abac` haelt -- ohne das ist jede
 Deutung der Bedingung geraten.
+
+---
+
+(388) 2026-08-26 -- **API[380] war als "ai_set_goal" benannt und ist eine KLANGgruppenmaske.
+Die Kette aus (387)s naechstem Schritt ist dagegen toter Code -- zweifach geprueft.**
+
+## Zuerst eine Berichtigung an (387)
+
+(387) schloss mit "Zuerst zu klaeren, was `_DAT_8c25abac` haelt -- ohne das ist jede Deutung
+der Bedingung geraten". Es war schon geklaert, seit dem 20. Juli, in diesem `todo.md`:
+Follow-up 10/11 der Spielersteuerung haben `FUN_8c095274` als Schreiber
+(`_DAT_8c25abac = _DAT_8c2e1a38` im Modus 5) und damit **das besessene Spielerobjekt**
+belegt; vier weitere Systeme benutzen es seither. Ein `grep` haette gereicht.
+
+> Zum zweiten Mal in vier Eintraegen habe ich eine Frage als offen notiert, die die eigene
+> Doku beantwortet -- in (384) den Bildtakt, hier den Spielerzeiger. Beide Male ist es beim
+> Aufschreiben des NAECHSTEN Schritts passiert, nicht beim Arbeiten. Der Schlussabsatz ist
+> offenbar die Stelle, an der die Sorgfalt nachlaesst: dort formuliert man aus dem
+> Gedaechtnis, was man morgen nachschlagen wird.
+
+## Die Kette ist vollstaendig -- und wird nie aufgerufen
+
+`FUN_8c0d5c20(satz, hoerer)` ist eine **Hoerbarkeit**, aus den Opcodes:
+
+    FUN_8c09aeb2(hoerer+8, &p)         Ortsspalte des Hoerers
+    d = FUN_8c011526(satz, &p)         Abstand Emitter <-> Hoerer
+    rahmen+0x28 = 0x40                 Kategorie Sound
+    rahmen+0x20 = 0                    nichts ausschliessen
+    FUN_8c046e96(baum, satz, &p, 1, rahmen)
+    Treffer            -> 0.0          Sichtlinie blockiert
+    d >= satz+0x20     -> 0.0          ausser Reichweite
+    sonst              -> (1 - d/satz+0x20) * satz+0x28
+
+`FUN_8c0d5cec(hoerer, _, &aus)` nimmt davon den hoechsten Wert unter allen Emittern, deren
+Besitzer der Spieler ist und die gerade hoerbar sind (`satz+0x42`), und gibt dessen
+Position aus. `FUN_8c01e494(wesen)` vergleicht das Ergebnis gegen `DAT_8c01e4d8` = **0.33**
+und liefert ja/nein. Ein sauberes "kann dieses Wesen den Spieler hoeren, und woher".
+
+Nur ruft es niemand:
+
+    0x8c01e494 als 4-ausgerichtetes Literal im ROM:  keine Fundstelle
+    bsr/bra in Reichweite auf 0x8c01e494:            keine Fundstelle
+    Kontrolle, dieselbe Suche auf FUN_8c0d2a3a:      4 bsr-Stellen
+
+> **Ein Nullergebnis ist nur so viel wert wie seine Kontrolle.** Die Literalsuche allein
+> haette nichts bewiesen -- ein `bsr` erzeugt kein Literal, und genau daran ist in diesem
+> Projekt schon einmal eine "tote" Funktion falsch eingeordnet worden. Erst die zweite
+> Suchart plus ein Fall mit bekannten Aufrufern macht daraus einen Befund.
+
+Damit ist der **einzige lebende Hoermechanismus der ereignisgesteuerte**
+(`FUN_8c05cbbe`/`FUN_8c05cd38`, Schuss/Koeder/Granate, siehe (228)/(234)). Eine
+fortlaufende Spur "was macht der Spieler gerade fuer Geraeusche" wurde gebaut und nie
+angeschlossen. Nichts davon gehoert in den Port -- aus totem Code Spielverhalten zu bauen
+waere Erfindung. Dokumentiert in `docs/formats.md`, Zeile 6 der Kategorientabelle.
+
+## Der eigentliche Fund: API[380]
+
+Beim Absuchen derselben Nachbarschaft nach lebenden Verbrauchern der neuen Rampenmaschinerie
+faellt `FUN_8c0291ba` auf -- der Tabelleneintrag direkt hinter API[379].
+
+    0x8c0291c0  pop_int -> @r15       ; wird r5 = an
+    0x8c0291c8  pop_int -> @(4,r15)   ; wird r4 = bit
+    0x8c0291d4  jsr FUN_8c0d73e4
+
+`FUN_8c0d73e4(bit, an)` setzt oder loescht ein Bit in `DAT_8c151d90`, einem einzelnen
+32-Bit-Wort im Klangwerk, das `FUN_8c0d2814` beim Start nullt. Gegenstueck ist
+`FUN_8c0d741c(bit)`. Mehr Zugriffe hat das Wort im ganzen ROM nicht. Der Portname
+**"ai_set_goal" war nie belegt** und hat mit KI nichts zu tun.
+
+Wo das Bit gelesen wird, ist die interessante Stelle: bei `0x8c106a38`, und zwar in einem
+Bereich, den **Ghidras Autoanalyse gar nicht als Funktion erfasst hat** -- zwischen
+`FUN_8c103034` und `FUN_8c10b000` liegen rund 32 KB ohne einen einzigen Eintrag (dieselbe
+Luecke, die `reference_find_missing_functions` beschreibt). Gefunden ueber die
+`mov.l @(disp,pc)`-Ladestelle des Literals, nicht ueber einen Funktionsnamen. Dort haengt
+an Bit 0 die Freigabe eines **zufallsgewaehlten** Klangs: `FUN_8c0b6c4c` (Zufallszahl) ->
+`FUN_8c123c94(x,10)` -> `FUN_8c123c94(x,3)` -> drei Zweige ueber
+`FUN_8c0d6462`/`FUN_8c0d6228`, Klangkennungen aus der Tabelle `0x8c240084`.
+
+## Der Korpus bestaetigt genau dieses Bit
+
+Vier Aufrufstellen im ganzen Korpus, alle in `S27_HQ_1.ASB`:
+
+    Befehl  988   (0, 1)   in Ereignis 1  -- dem Aufbau
+    Befehl 1056   (0, 1)   in Ereignis 9  -- Ambientezone betreten
+    Befehl 1143   (0, 0)   in Ereignis 9
+    Befehl 1184   (0, 0)   in Ereignis 9
+
+Immer Bit 0, an im Aufbau, danach je nach Zone an und aus. Das liest sich als "in diesem
+Raum darf der Zufallsklang spielen".
+
+## Gemessen, im Lauf
+
+    S27_HQ_1 (idx 13)  Gruppenmaske 0x00000001, Bit 0 = an
+    S22_GS   (idx 12)  Gruppenmaske 0x00000000
+    E2_HQ_3  (idx 15)  Gruppenmaske 0x00000000
+
+Anders als `API[379]` aus (387) wird diese hier im Leerlauf **wirklich erreicht** -- das
+Ereignis 1 laeuft beim Levelaufbau. Die beiden anderen Level sind die natuerliche
+Kontrollflaeche: kein Skript, keine Maske.
+
+Balken 3: **43,1 % -> 43,3 % (267 -> 268 von 619)**.
+
+Offen und ausdruecklich vermerkt, damit die gehaltene Zahl nicht fuer eine Wirkung
+gehalten wird: **dieser Port hat noch keinen Leser der Maske.** Der DC-Leser sitzt in einer
+Funktion, die erst gefunden werden muss.
+
+## Naechster Schritt
+
+Die 32-KB-Luecke bei `0x8c103034`-`0x8c10b000` ist der lohnende Teil, nicht das Bit. Dort
+liegt mindestens eine Funktion, die Klaenge zufaellig auswaehlt und aus `0x8c240084` liest
+-- und `scripts/ForceAsbApiFunctions.java` kann genau so etwas: eine Adressliste
+zwangsweise zu Funktionen machen. Die Einstiegsadresse zu `0x8c106a38` laesst sich
+rueckwaerts ueber den Prolog suchen (`mov.l rN,@-r15` / `sts.l pr,@-r15`), dann ein
+gezielter Lauf. Vorher zu pruefen, nicht anzunehmen: ob die Luecke wirklich Code ist und
+nicht ueberwiegend Daten -- ein Zaehlwerk ueber gueltige Opcodes je Wort beantwortet das,
+bevor Ghidra-Zeit dafuer draufgeht.

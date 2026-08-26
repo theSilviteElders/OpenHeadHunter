@@ -163,6 +163,29 @@ int  pos_audio_emitter_volume(int handle, float *a, float *b);
  * unbelegt. Gibt 1 zurueck, wenn getestet wurde. */
 int  pos_audio_ramp_selftest(const char *tag, float target, int steps);
 
+/* ---------------------------------------------------------------------
+ * Klanggruppen-Bitmaske -- API[380] (FUN_8c0291ba -> FUN_8c0d73e4).
+ *
+ * Ein einzelnes 32-Bit-Wort, `DAT_8c151d90`, in der Klangwerk-Initialisierung
+ * `FUN_8c0d2814` auf 0 gesetzt. `FUN_8c0d73e4(bit, an)` setzt oder loescht
+ * ein Bit, `FUN_8c0d741c(bit)` fragt es ab. Mehr Zugriffe gibt es im ganzen
+ * ROM nicht.
+ *
+ * Der einzige Leser sitzt bei `0x8c106a38`, in einem Bereich, den Ghidras
+ * Autoanalyse gar nicht als Funktion erfasst hat (zwischen `FUN_8c103034`
+ * und `FUN_8c10b000` liegen rund 32 KB ohne einen einzigen Eintrag). Er
+ * fragt `bit 0` ab und gibt nur dann einen zufallsgewaehlten Klang frei
+ * (`FUN_8c0b6c4c` -> `FUN_8c123c94(x,10)` -> `FUN_8c123c94(x,3)` -> drei
+ * Zweige ueber `FUN_8c0d6462`/`FUN_8c0d6228`, Klangkennungen aus der Tabelle
+ * `0x8c240084`). Der Korpus passt dazu: von vier Aufrufstellen ist die
+ * einzige mit Literalen `(0, 1)` -- genau dieses Bit.
+ *
+ * Dieser Port hat noch KEINEN Leser; die Maske wird gefuehrt, damit die API
+ * ihren Zustand wirklich haelt, statt ihn wie bisher zu verwerfen. */
+void pos_audio_group_set(int bit, int on);
+int  pos_audio_group_enabled(int bit);
+unsigned pos_audio_group_mask(void);
+
 /* Stop and delete all AL sources + buffers (call before loading a new level). */
 void pos_audio_clear_sources(void);
 

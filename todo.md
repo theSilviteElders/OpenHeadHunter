@@ -33127,3 +33127,113 @@ rueckwaerts ueber den Prolog suchen (`mov.l rN,@-r15` / `sts.l pr,@-r15`), dann 
 gezielter Lauf. Vorher zu pruefen, nicht anzunehmen: ob die Luecke wirklich Code ist und
 nicht ueberwiegend Daten -- ein Zaehlwerk ueber gueltige Opcodes je Wort beantwortet das,
 bevor Ghidra-Zeit dafuer draufgeht.
+
+---
+
+(389) 2026-08-26 -- **Der "Fund" war seit fuenf Wochen dokumentiert. Drei stille Filter,
+ein Werkzeug dagegen.**
+
+## Was ich gesucht und was ich gefunden habe
+
+(388) endete mit dem Vorschlag, die 32-KB-Luecke `0x8c103034..0x8c10b000` zu untersuchen:
+erst pruefen, ob es Code ist, dann die Einstiegsadresse rueckwaerts ueber den Prolog
+suchen, dann ein gezielter Ghidra-Lauf. Das habe ich getan und bin auf eine einzige
+Funktion bei `0x8c103168` gekommen -- Prolog `mov.l r9/r8,@-r15`, `fmov.s fr15/fr14/fr12`,
+`sts.l pr`, Rahmen 9744 Bytes, ein einziges `rts` bei `0x8c10afe8`, 364 `jsr`, aufgerufen
+aus `FUN_8c0f1d84` mit `r4 = 0x8c2e1a14`, dem Spielerkontext, eingerahmt von
+`_kmSetBorderColor`-Profilermarken und uebersprungen in den Spielmodi 0x12/0/0x17/0x1d.
+
+Das alles steht seit dem 20. bzw. 23. Juli in diesem `todo.md`, an zwoelf Stellen und in
+`AGENTS.md` an drei weiteren. Follow-up 5 der Spielersteuerung hat die Luecke als **eine
+Funktion** bestimmt und die Adresse genannt; Follow-up 6 hat festgehalten, dass ein
+Ghidra-Dekompilat daran **zweimal gescheitert** ist (60 s und 600 s); Follow-up 18 nennt
+sie beim Namen: der **Spieler-Haupttakt**. Der Ghidra-Lauf, den (388) als naechsten Schritt
+vorschlug, ist damit hiermit zurueckgezogen -- er ist nicht offen, er ist erledigt und
+negativ.
+
+Neu bleibt genau ein Satz, und der ist die Verbindung zu (388): die Bit-0-Abfrage der
+Klanggruppenmaske sitzt bei `0x8c106a38`, also **im Spieler-Haupttakt**. `API[380]` gibt
+demnach einen zufallsgewaehlten Klang des Spielers frei, keinen Umgebungsklang.
+
+## Drei Filter, die still nichts fanden
+
+Der Weg dorthin war eine Kette von Messfehlern, die alle dieselbe Gestalt haben:
+
+1. `find_missing_functions.py` lieferte die Adresse **im Standardlauf**, als einzigen
+   Kandidaten der Luecke. Ich habe sie nicht gesehen, weil mein Filter
+   `awk '{a=strtonum($1)}'` auf Zeilen wie `8c103168` lief -- ohne `0x` gibt `strtonum`
+   **0** zurueck, und damit war der Bereichsvergleich immer falsch. Daraus habe ich
+   geschlossen, das Werkzeug finde dort nichts.
+2. Der Scan nach Aufrufzielen in der Funktion lief mit `range(a-base, b-base, 4)` ab einer
+   Adresse, die **nicht durch 4 teilbar** ist -- er hat also nur Offsets `≡ 2 (mod 4)`
+   gelesen und keinen einzigen 4-ausgerichteten Literalwert getroffen. Ergebnis: "0
+   bekannte Funktionen referenziert". Mit Ausrichtung: 110 Funktionen, 281 Referenzen.
+3. Die Zeichenkettensuche in derselben Funktion lief auf demselben schiefen Raster und
+   meldete ebenfalls null.
+
+> **Ein Filter, der nichts findet, sieht genauso aus wie ein Gegenstand, den es nicht
+> gibt.** Alle drei Fehler haetten eine Sekunde gekostet, wenn ein Kontrollwert
+> mitgelaufen waere -- bei (2) hat genau das ihn dann auch aufgedeckt (`ist 0x8c0d6462,
+> das ich im Literalpool gesehen habe, im Zaehler? nein -> der Zaehler ist kaputt`).
+> Dieses Projekt hat die Regel schon zweimal aufgeschrieben
+> ([[reference_find_missing_functions]]: "eine Pruefliste, die den bekannten Fall nicht
+> enthaelt, ist widerlegt"). Sie wieder zu verletzen, kostet nicht Wissen, sondern eine
+> ganze Runde.
+
+## Das eigentliche Versaeumnis war eine Schreibweise
+
+Die drei Filterfehler haben Zeit gekostet. Verhindert haette die Runde aber etwas
+anderes: ein `grep 8c103168 todo.md`. Ich habe stattdessen nach `FUN_8c01e494`,
+`FUN_8c0d5cec`, `8c25abac` gesucht -- also nach den Namen, die ich gerade selbst gebildet
+hatte -- und fuer die Luecke ueberhaupt nur in Ghidras Dateiliste. Dieselbe Adresse steht
+im Korpus als `8c103168`, `0x8c103168`, `FUN_8c103168`, `_DAT_…`, `LAB_…` und in Prosa mit
+Backticks. Wer eine Schreibweise waehlt und nichts findet, haelt das Ergebnis fuer
+"unbekannt".
+
+## Umgesetzt: `tools/whatis.py`
+
+    python3 tools/whatis.py 8c103168
+    python3 tools/whatis.py 0x8c25abac
+    python3 tools/whatis.py "API[380]"
+    python3 tools/whatis.py --context 3 FUN_8c0d707c
+
+Normalisiert Adressen auf den Hexteil (damit jede Schreibweise trifft), API-Nummern auf
+`API[n]`/`api_nnn`/`CALL_API n`, und durchsucht `todo.md`, `AGENTS.md`, `CLAUDE.md`,
+`docs/`, `src/`, `sdk/`, `tools/`, `scripts/`. Ausgabe: Trefferzahl je Datei zuerst, damit
+"steht zwoelfmal im Journal" sofort ins Auge faellt.
+
+Die wichtigste Zeile ist die erste: **das Werkzeug druckt immer, wonach und wo es gesucht
+hat**, und bei null Treffern schreibt es ausdruecklich hin, dass Ghidra-Ausgaben und das
+ROM nicht durchsucht sind. Genau der Fehler, den es verhindern soll, ist ja ein leeres
+Ergebnis, das wie ein Befund aussieht.
+
+Geprueft: `8c103168` -> 12 Fundstellen in `todo.md`, 3 in `AGENTS.md`, 1 in `asb_api.c`.
+`API[380]` -> die Stellen aus (388). Eine erfundene Adresse `0x8c0abcde` -> keine
+Fundstelle, Rueckgabewert 1 (gegen den Fall gemessen, nicht behauptet: `8c103168` gibt 0).
+
+Balken unveraendert -- das Werkzeug ist kein Spielverhalten.
+
+## Naechster Schritt
+
+Nicht dieser Bereich. `FUN_8c103168` ist mit 32 KB, 9,7 KB Rahmen und zwei gescheiterten
+Dekompilaten kein Ziel fuer nebenbei, und `todo.md` haelt bereits eine Aufrufliste daraus
+vor.
+
+Mein erster Entwurf dieses Absatzes schlug vor, die Tabelle `0x8c240084` zu lesen, aus der
+der Bit-0-Zweig seine Klangkennung holt -- "damit waere zu sagen, WELCHE Klaenge das Bit
+freigibt". Der letzte Satz lautete: "vorher mit `whatis.py 8c240084` nachsehen, ob das
+schon jemand getan hat."
+
+    7 Fundstellen in todo.md, 3 in docs/formats.md
+    docs/formats.md:2022   if (cache[group_id] != -1) return;   /* cache = 0x8c240084, u32[55] */
+
+Es ist der schon dokumentierte **Cache der benannten Klanggruppen**. Der Bit-0-Zweig holt
+sich also keinen einzelnen Klang, sondern eine **Gruppe**, und wuerfelt darin. Damit ist
+auch dieser Vorschlag erledigt, bevor er Arbeit gekostet hat -- das Werkzeug hat sich in
+dem Eintrag bewaehrt, der es einfuehrt, und zwar gegen seinen eigenen Autor.
+
+Was wirklich offen bleibt, ist kleiner und praeziser: **welche Gruppe** dort indiziert wird
+(der Index kommt aus `@(96,r15)` bzw. `@(88,r15)`, also aus dem 9,7-KB-Rahmen des
+Haupttakts) und ob der Port mit `project_sound_group_cache` genug in der Hand hat, um sie
+zu benennen. Das ist eine Frage an vorhandene Doku, keine an das ROM -- also zuerst
+`whatis.py`, dann erst der Zerleger.

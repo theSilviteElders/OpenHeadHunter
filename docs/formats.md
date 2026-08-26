@@ -4126,6 +4126,15 @@ and have no name there. The outdoor levels are dominated by exactly those: `BEAC
 switch (`0x8c103360`) only tests `2`/`6`/`7`/`5` and falls back to Concrete for everything else, so
 `1`/`3`/`4`/`8` are ground types with no footstep bank.
 
+**`obj_index` indexes `*0x8c2d3030`, which holds OBJS *and* LGTS records in one space.** Measured
+before trying to consume it, and the measurement is why this port does not consume it yet: in 52 of
+the 81 corpus `.ASW` files the index exceeds the number of `OBJS` tags in the file (`E2_HQ_3`: 691
+tags, indices up to 743). The array has two producers — `FUN_8c0bade4` (the OBJS sub-tag reader, one
+`0x54`-byte record each) and a second registration inside the `.ASW` loader at `0x8c0bcab2`, which
+feeds `FUN_8c0b9df8`'s result, i.e. a **light**. Against `OBJS + LGTS` the bound holds in **81 of 81**
+files, and the tightest case touches it exactly: `E2_HQ_2` has 390 `OBJS` + 3 `LGTS` = 393 entries and
+a maximum index of 392.
+
 Parsed by this port since 2026-08-26 (`GbspGroundTri` / `asw_ground_tri()` in `src/asw_loader.h`);
 it previously walked the tree only to find the section length and skipped the table. Cross-checked
 two ways — an offline Python parse and the in-game C parser agree on all three sampled levels

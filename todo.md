@@ -33522,3 +33522,69 @@ anzunehmen: ob die Dreiecke ueberhaupt dort liegen, wo Jack laeuft -- 47 Dreieck
 ganzes Levelstueck sind wenig, und moeglicherweise deckt die Liste nur besondere
 Untergruende ab und der Rest faellt auf den Vorgabewert. Das entscheidet eine Messung:
 Jacks Startposition gegen die Liste halten.
+
+---
+
+(393) 2026-08-26 -- **Der Objektindex der Bodendreiecke zeigt in ein Feld, das OBJS UND
+LGTS enthaelt. Deshalb wird `asw_ground_at()` diese Runde NICHT gebaut.**
+
+## Die Vorpruefung, die (392) verlangt hat
+
+(392) schloss mit "vorher zu klaeren, nicht anzunehmen: ob die Dreiecke ueberhaupt dort
+liegen, wo Jack laeuft". Die Pruefung ist an einer frueheren Stelle haengengeblieben, und
+zwar an der richtigen: **kann der Port `obj_index` ueberhaupt aufloesen?**
+
+    52 von 81 .ASW haben einen obj_index >= der Zahl ihrer OBJS-Tags
+    E2_HQ_3:  691 OBJS-Tags, groesster Index 743
+    MUSICSHOP: 631 OBJS-Tags, groesster Index 641
+
+Genau das Muster, vor dem `project_agd_dyno_registry` warnt: **ein Indexraum, der die
+Obergrenze der vermuteten Tabelle ueberschreitet, ist der falsche Indexraum.**
+
+## Zwei Erzeuger, nicht einer
+
+`find_writers.py` auf `0x8c2d3030`: keine direkten Stores, aber **fuenf** Aufrufstellen,
+die die Adresse als Argument uebergeben. Zwei davon tragen ein:
+
+    0x8c0bae48   in FUN_8c0bade4   -- der OBJS-Untertag-Leser, 0x54-Byte-Satz je OBJS
+    0x8c0bcab2   im .ASW-Lader selbst, mit dem Ergebnis von FUN_8c0b9df8
+
+Und `FUN_8c0b9df8` ist laut `docs/formats.md` (Zeilen 3192/3307) der **Lichtleser** --
+`LGTS`. Lichter landen also im selben Zeigerfeld wie die Geometrieobjekte, in einem
+gemeinsamen Indexraum.
+
+Gegen `OBJS + LGTS` gepruefet, ueber den ganzen Korpus:
+
+    0 von 81 Dateien verletzen die Grenze
+    knappster Fall: E2_HQ_2, 390 OBJS + 3 LGTS = 393 Eintraege, groesster Index 392
+
+> **Die Grenze wird beruehrt, nicht nur eingehalten.** Ein "alle liegen darunter" waere
+> schwach -- jede zu grosszuegige Obergrenze erfuellt das. Dass ausgerechnet der knappste
+> Fall exakt auf `Anzahl - 1` landet, ist die Bestaetigung: der Indexraum ist genau
+> `OBJS + LGTS` und keinen Eintrag groesser.
+
+## Warum hier Schluss ist
+
+Der Port hat dieses Feld nicht. Er erzeugt fuer `E2_HQ_3` **330 GameObjects** aus **691
+OBJS-Saetzen**, und die Dreiecke indizieren einen dritten Raum mit **744** Eintraegen.
+Drei verschiedene Nummerierungen. Ein `asw_ground_at()` darauf zu setzen hiesse, die
+Zuordnung zu raten -- und der Fehler faende sich erst im Spiel, als Boden an der falschen
+Stelle.
+
+Das ist der zweite Fall in Folge, in dem die Vorpruefung den geplanten Schritt gestoppt
+hat, und beide Male an derselben Sorte Frage: **stimmt der Indexraum?** (392) hat die
+falsche Materialquelle abgefangen, (393) den falschen Objektraum. Beides waere im Code
+zunaechst plausibel gelaufen.
+
+Balken unveraendert bei 43,3 %. Kein Code diese Runde ausser der Doku -- der geparste
+Dreieckssatz aus (392) bleibt wie er ist.
+
+## Naechster Schritt
+
+Der Port braucht ein Register in Dateireihenfolge ueber OBJS UND LGTS, bevor irgendetwas
+die Bodendreiecke benutzen kann. `asw_loader.c` sieht beide Tags im selben Durchlauf, also
+ist das kein neuer Parser, sondern ein Zaehler und ein Feld: je `OBJS`- und je
+`LGTS`-Satz einen Eintrag anhaengen, mit dem Verweis auf das erzeugte GameObject bzw. das
+Licht (oder NULL, wo der Port nichts erzeugt). Pruefbar ohne Spiel: die Eintragszahl je
+Level muss `OBJS + LGTS` sein, und `max(obj_index) < Eintragszahl` muss fuer alle 81
+Dateien gelten -- dieselbe Messung wie oben, nur aus dem Port statt aus Python.

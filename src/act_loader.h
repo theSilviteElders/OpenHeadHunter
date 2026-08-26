@@ -258,4 +258,13 @@ typedef struct {
 //   callers currently get hits from every collision category at once.
 int act_query_segment(const ActTree *tree, const float a[3], const float b[3], ActHit *out);
 
+// Dieselbe Abfrage mit der Kategorienschranke der DC: ein Blatt kommt nur in
+// Frage, wenn (leaf_mask & query_mask & 0xffc0) != 0. Die Schranke wirkt
+// WAEHREND der Traversierung, vor jedem Polygontest -- ein abgelehntes Blatt
+// laesst ein dahinterliegendes durch. act_query_segment() ist der Sonderfall
+// query_mask = 0xffc0 ("jede Kategorie"). Bekannte Nutzer der Maske: die
+// Verdeckungsdaempfung des Raumklangs (0x800, aus FUN_8c0d2a70).
+int act_query_segment_masked(const ActTree *tree, const float a[3], const float b[3],
+                             unsigned query_mask, ActHit *out);
+
 #endif

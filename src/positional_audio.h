@@ -93,9 +93,23 @@ void pos_audio_emitter_set_position(int handle, float x, float y, float z);
  * the object every tick, so the ones given at start time stop mattering. */
 void pos_audio_emitter_attach(int handle, int obj_handle);
 
-/* Per-frame refresh of every attached emitter -- the port's FUN_8c0d2a70
- * owner re-sample. Cheap and a no-op when nothing is attached. */
+/* Ein Bild Raumklang -- der Port-Gegenpart zu FUN_8c0d2a70, in dessen
+ * Reihenfolge: Besitzer nachziehen, dann fuer raeumliche Emitter die
+ * Entfernungsabschaltung gegen `max_dist` und die Verdeckungsdaempfung ueber
+ * zwei `.ACT`-Segmentabfragen. `HH_OCCL=0` schaltet nur die Verdeckung ab
+ * (der Kontrollarm); die Nachfuehrung und die Abschaltung bleiben. */
 void pos_audio_tick(void);
+
+/* Was der letzte Tick getan hat: raeumliche Emitter gesamt, davon ausser
+ * Reichweite, davon voll verdeckt, davon teilgedaempft, und der kleinste
+ * aufgetretene Daempfungsfaktor. */
+/* Die zuletzt gesetzte Hoererposition -- die Bezugsgroesse beider
+ * Rechnungen. Ein Selbsttest, der die Entfernungsabschaltung beurteilt,
+ * ohne sie zu drucken, beurteilt nichts. */
+const float *pos_audio_listener(void);
+
+void pos_audio_tick_stats(int *world, int *far_away, int *occluded,
+                          int *damped, float *min_factor);
 
 /* How many emitters are currently attached (diagnostics). */
 int  pos_audio_attached_count(void);

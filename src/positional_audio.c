@@ -2,6 +2,12 @@
 #include "audio64.h"
 #include "ahf_manager.h"
 #include "object.h"
+#include "asb_vm.h"
+/* Bewusst lokal deklariert statt in asb_vm.h -- die Datei traegt fremde,
+ * nicht zu committende Arbeit. Definition in asb_api.c. */
+extern int asb_collision_query_segment_masked(const float a[3], const float b[3],
+                                              unsigned query_mask, ActHit *out);
+#include <math.h>
 #include <AL/al.h>
 #include <AL/alc.h>
 #include <stdio.h>
@@ -21,7 +27,21 @@ typedef struct {
     int    owner;   /* Objektplatz, an dem der Emitter haengt; -1 = keiner.
                      * Entspricht dem Besitzerzeiger auf +0x18 des
                      * DC-Emittersatzes (FUN_8c0d44c0). */
+    int    world;   /* raeumlich (satz+0x3e in {1,2,5,6}) oder nicht (9/10) */
+    float  pos[3];      /* satz+0x00..0x08 */
+    float  base_gain;   /* satz+0x28 -- der Wert AUS dem Skript          */
+    float  max_dist;    /* satz+0x20 -- Abschaltentfernung UND Bezugsmass */
 } PosSource;
+
+/* Hoererposition, wie sie zuletzt gesetzt wurde. Auf der DC steht sie in
+ * `DAT_8c2c1684` und wird von `FUN_8c0d2a70` fuer beides gebraucht:
+ * Entfernung und Sichtlinie. */
+static float s_listener[3];
+
+/* Was der letzte `pos_audio_tick()` an Daempfung getan hat -- fuer den
+ * Selbsttest, damit die Wirkung an Zahlen haengt. */
+static int   s_tick_world, s_tick_far, s_tick_occluded, s_tick_damped;
+static float s_tick_min_factor = 1.0f;
 
 static PosSource s_sources[MAX_POS_SOURCES];
 
@@ -124,6 +144,7 @@ void pos_audio_update_listener(float x,  float y,  float z,
                                float ux, float uy, float uz)
 {
     if (!s_enabled) return;
+    s_listener[0] = x; s_listener[1] = y; s_listener[2] = z;
     alListener3f(AL_POSITION, x, y, z);
     float ori[6] = { fx, fy, fz, ux, uy, uz };
     alListenerfv(AL_ORIENTATION, ori);
@@ -218,8 +239,12 @@ static int start_source(const char *wsnd_name,
         alSourcef (ps->src, AL_ROLLOFF_FACTOR,  0.0f);
     }
     alSourcePlay(ps->src);
-    ps->in_use = 1;
-    ps->owner  = -1;
+    ps->in_use    = 1;
+    ps->owner     = -1;
+    ps->world     = world_space;
+    ps->pos[0]    = x; ps->pos[1] = y; ps->pos[2] = z;
+    ps->base_gain = gain > 0.0f ? gain : 1.0f;
+    ps->max_dist  = max_dist > 0.0f ? max_dist : 600.0f;
 
     if (verbose)
         fprintf(stderr, "[pos_audio] source %d: '%s' at (%.0f,%.0f,%.0f) r=%.0f..%.0f\n",
@@ -274,7 +299,9 @@ void pos_audio_emitter_set_position(int handle, float x, float y, float z)
 {
     if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;
     if (!s_sources[handle].in_use) return;
-    alSource3f(s_sources[handle].src, AL_POSITION, x, y, z);
+    PosSource *ps = &s_sources[handle];
+    ps->pos[0] = x; ps->pos[1] = y; ps->pos[2] = z;
+    alSource3f(ps->src, AL_POSITION, x, y, z);
 }
 
 void pos_audio_emitter_attach(int handle, int obj_handle)
@@ -302,27 +329,135 @@ int pos_audio_attached_count(void)
  * `pos`, und ein bedingungsloser Zugriff auf `world_matrix` haette jeden
  * solchen Emitter auf (0,0,0) gezogen -- derselbe Fehler, der im
  * Bodenschatten schon einmal drinstand (siehe object_type.c). */
+static float dist3(const float a[3], const float b[3])
+{
+    float dx = a[0]-b[0], dy = a[1]-b[1], dz = a[2]-b[2];
+    return sqrtf(dx*dx + dy*dy + dz*dz);
+}
+
+/* Verdeckungsdaempfung -- FUN_8c0d2a70, 0x8c0d2cfc..0x8c0d2df0, aus den
+ * Opcodes uebernommen statt aus dem Dekompilat (dessen Gleitkomma-Paare
+ * Ghidra hier unbrauchbar verschraenkt).
+ *
+ * Die DC stellt ZWEI Segmentabfragen gegen denselben `.ACT`-Baum
+ * (`DAT_8c148cb8`, hier `g_collision_tree`): erst Hoerer->Klang, und NUR
+ * wenn die trifft, Klang->Hoerer. Der Sinn des zweiten, umgekehrten Aufrufs
+ * war die offene Frage aus (384) -- er ist keine Wiederholung: beide
+ * Abfragen liefern den JEWEILS NAECHSTEN Treffer von ihrem eigenen Anfang
+ * aus, also die Vorderseite und die Rueckseite des Hindernisses. Ihr
+ * Abstand ist dessen DICKE.
+ *
+ *     8c0d2d58  jsr  FUN_8c011526      ; d = |TrefferA - TrefferB|
+ *     8c0d2d66  fmov @(32,r2),fr3      ; satz+0x20 = max_dist
+ *     8c0d2d68  fdiv fr3,fr14          ; t = d / max_dist
+ *     8c0d2d6c  fmov @r0,fr3           ; [0x8c0d2dc0] = 0.1
+ *     8c0d2d6e  fcmp/gt fr14,fr3       ; 0.1 > t ?
+ *     8c0d2d70  bt   0x8c0d2de0        ; ja -> daempfen
+ *     ...                              ; nein -> Klang verstummt
+ *     8c0d2de2  fmov @r0,fr3           ; [0x8c0d2df8] = 10.0
+ *     8c0d2de6  fmul fr3,fr2           ; 10 * t
+ *     8c0d2de8  fldi1 fr1
+ *     8c0d2dea  fsub fr2,fr1           ; 1 - 10*t
+ *     8c0d2df0  fmul fr2,fr13          ; Verstaerkung *= das
+ *
+ * Die beiden Konstanten sind dieselbe Zahl: bei t = 0.1 ist 1-10t genau 0.
+ * Die Abschaltung ist also das Ende der Rampe, kein zweiter Schwellwert --
+ * es gibt keinen Sprung. Bezugsmass ist `max_dist`, nicht eine absolute
+ * Wandstaerke; eine Wand daempft einen weitreichenden Klang also weniger
+ * als einen nahen. */
+static int   s_occl_verbose;
+static float occlusion_factor(const float from[3], const float to[3], float max_dist)
+{
+    if (max_dist <= 0.0f) return 1.0f;
+
+    /* Die Kategorienmaske 0x800 steht in FUN_8c0d2a70 auf `+0x28` beider
+     * Trefferaufzeichnungen (`mov.w #0x800; mov.w r2,@(0x124,r15)` bei
+     * 0x8c0d2cfc und dieselbe Folge bei 0x8c0d2d26). Sie ist selektiv, nicht
+     * dekorativ: im Weltbaum von E2_HQ_2 fuehren 311 von 790 Blaettern das
+     * Bit. Ohne sie verdeckt auch Geometrie, die die DC hier gar nicht
+     * abfragt. */
+    ActHit a, b;
+    if (!asb_collision_query_segment_masked(from, to, 0x800u, &a)) return 1.0f;
+    if (!asb_collision_query_segment_masked(to, from, 0x800u, &b)) return 1.0f;
+
+    float thick = dist3(a.point, b.point);
+    float t = thick / max_dist;
+    if (s_occl_verbose)
+        fprintf(stderr, "[verdeckung] vorn (%.1f,%.1f,%.1f) hinten (%.1f,%.1f,%.1f)  "
+                        "Dicke %.1f / max %.0f = %.4f  -> Faktor %.3f  "
+                        "Material %u/%u  Strecke %.1f\n",
+                a.point[0],a.point[1],a.point[2], b.point[0],b.point[1],b.point[2],
+                thick, max_dist, t, (0.1f > t) ? 1.0f - 10.0f*t : 0.0f,
+                a.material, b.material, dist3(from, to));
+    if (!(0.1f > t)) return 0.0f;
+    return 1.0f - 10.0f * t;
+}
+
 void pos_audio_tick(void)
 {
     if (!s_enabled) return;
     ObjectManager *mgr = objman_get_global();
-    if (!mgr) return;
+
+    static int occl_on = -1;
+    if (occl_on < 0) { const char *e = getenv("HH_OCCL"); occl_on = (e && e[0]=='0') ? 0 : 1; }
+
+    s_tick_world = s_tick_far = s_tick_occluded = s_tick_damped = 0;
+    { const char *v = getenv("HH_OCCL_DUMP"); s_occl_verbose = (v && v[0]=='1'); }
+    s_tick_min_factor = 1.0f;
 
     for (int i = 0; i < MAX_POS_SOURCES; i++) {
         PosSource *ps = &s_sources[i];
-        if (!ps->in_use || ps->owner < 0) continue;
+        if (!ps->in_use) continue;
 
-        GameObject *o = objman_get(mgr, ps->owner);
-        if (!o) { ps->owner = -1; continue; }
-
-        float x, y, z;
-        if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
-            x = o->world_matrix[3]; y = o->world_matrix[7]; z = o->world_matrix[11];
-        } else {
-            x = o->pos[0]; y = o->pos[1]; z = o->pos[2];
+        /* 1. Besitzer nachziehen (FUN_8c0d2a70s erster Schritt). */
+        if (ps->owner >= 0) {
+            GameObject *o = mgr ? objman_get(mgr, ps->owner) : NULL;
+            if (!o) { ps->owner = -1; }
+            else if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+                ps->pos[0] = o->world_matrix[3];
+                ps->pos[1] = o->world_matrix[7];
+                ps->pos[2] = o->world_matrix[11];
+            } else {
+                ps->pos[0] = o->pos[0]; ps->pos[1] = o->pos[1]; ps->pos[2] = o->pos[2];
+            }
+            alSource3f(ps->src, AL_POSITION, ps->pos[0], ps->pos[1], ps->pos[2]);
         }
-        alSource3f(ps->src, AL_POSITION, x, y, z);
+
+        /* Nicht raeumliche Emitter (Typ 9/10) laufen ungedaempft weiter --
+         * die DC nimmt fuer sie denselben Zweig ohne Entfernung und ohne
+         * Sichtlinie. */
+        if (!ps->world) continue;
+        s_tick_world++;
+
+        /* 2. Entfernungsabschaltung gegen satz+0x20. OpenALs eigenes
+         * Abstandsmodell klemmt nur, es verstummt nicht -- ohne das hier
+         * bleibt jenseits von `max_dist` ein Bodensatz stehen, den die DC
+         * nicht hat. */
+        float g = ps->base_gain;
+        float d = dist3(s_listener, ps->pos);
+        if (!(d < ps->max_dist)) {
+            g = 0.0f;
+            s_tick_far++;
+        } else if (occl_on) {
+            float f = occlusion_factor(s_listener, ps->pos, ps->max_dist);
+            if (f <= 0.0f)      { s_tick_occluded++; g = 0.0f; }
+            else if (f < 1.0f)  { s_tick_damped++;   g *= f; }
+            if (f < s_tick_min_factor) s_tick_min_factor = f;
+        }
+        alSourcef(ps->src, AL_GAIN, g);
     }
+}
+
+const float *pos_audio_listener(void) { return s_listener; }
+
+void pos_audio_tick_stats(int *world, int *far_away, int *occluded,
+                          int *damped, float *min_factor)
+{
+    if (world)      *world      = s_tick_world;
+    if (far_away)   *far_away   = s_tick_far;
+    if (occluded)   *occluded   = s_tick_occluded;
+    if (damped)     *damped     = s_tick_damped;
+    if (min_factor) *min_factor = s_tick_min_factor;
 }
 
 void pos_audio_attached_dump(const char *tag)

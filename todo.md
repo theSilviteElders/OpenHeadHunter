@@ -31416,3 +31416,75 @@ zurueckzustellen ist seine Entscheidung, nicht meine.
 > oder den Bezugswert einmal ausserhalb des Ablaufs abzulegen und nie zu ueberschreiben.
 > Der md5-Vergleich am Rundenende hat den Schaden gemeldet -- aber erst, nachdem die
 > Sicherung ihn schon uebernommen hatte.
+
+---
+
+(369) 2026-08-26 -- **Die Platten sind SCHEINWERFERKEGEL. Vier Hypothesen widerlegt, eine
+uebrig -- und die heisst `ALPA`, 6902-mal in einer einzigen Datei.**
+
+(368) liess offen, was die Rasterplatten sind. `scene_preview` bekam eine Plattensuche
+(gross in zwei Achsen, unter 1 % in der dritten), und damit benennen sie sich selbst.
+
+## Die Fundstelle
+
+    PLATTE 'A05_J_spot30'   39 x 2028 x 0   Textur='tank'
+    PLATTE 'A05_J_spot27'   39 x 2028 x 0   Textur='tank'
+    ... Dutzende weitere `A05_*J_spot*`
+
+**Null Dicke, 2028 Einheiten hoch, und "J_spot" heisst Scheinwerfer.** Das sind
+Lichtkegel: senkrechte Vierecke, die additiv oder durchscheinend gehoeren und opak
+gezeichnet als blasse Platten durch die Gebaeude schneiden. Genau das Bild aus (368).
+
+Die uebrigen Platten sind harmlos und bestaetigen die Suche: `parking_concrete` (18
+Einheiten dick, echte Bodenplatten), `outside_fence`, `gras_long03`.
+
+## Vier Hypothesen, vier saubere Nullergebnisse
+
+1. **`2DOB`/Billboards** -- der Port setzt `OBJ_FLAG_BILLBOARD` und `object.c:918` rechnet
+   sphaerisches Billboarding. Nicht die Ursache.
+2. **Alphaflagge falsch erkannt** -- gemessen: `grass_moss` (ARGB4444) hat `has_alpha=1`,
+   `fence_new` (4BPP-PAL) hat 0. Sah nach Fehler aus.
+3. **Palette nicht aufgeloest** -- widerlegt durch Hinsehen: `pvr_to_ppm` dekodiert
+   `FENCE_NEW.PVR` zu einem farbigen Holzlattenzaun mit `alpha min=max=255`. Die 0 ist
+   also RICHTIG, ein Holzzaun ist opak. Damit faellt auch Hypothese 2.
+4. **`ADDI` fehlt im ASW-Parser** -- stimmt (`asw_loader.c` kennt das Tag nicht), waere
+   aber wirkungslos: `ADDI` kommt in `FACTORYAREA.ASW` **0-mal** vor, `FILT` 6029-mal,
+   `SURS` 6137-mal. Das Format benutzt es nicht.
+
+> **Merksatz: vier billige Nullergebnisse sind ein guter Nachmittag.** Jede dieser
+> Hypothesen haette sich als Eintrag gut gelesen; keine haette gestimmt. Der Unterschied
+> lag jedes Mal an einer Messung, die eine Minute kostete -- den Zaun ANSEHEN, das Tag
+> ZAEHLEN.
+
+## Der Kandidat, der uebrig bleibt
+
+`ALPA` -- ein Byte je Objekt, **6902-mal** in derselben Datei. Der DC-Leser hebt es auf
+(`FUN_8c0bade4` Fall 9: `fread(rec + 0x03, 1, 1, f)`). Der Port:
+
+    case TAG_ALPA:
+        offset += 1;      /* gelesen und weggeworfen */
+        break;
+
+Das ist **dieselbe Fehlerklasse wie (359)s `surf_visible`**: `parse_inline_mesh` bildet
+einen Teil der Grammatik ab und ueberspringt den Rest. Ein Objekt mit `ALPA` unter 255
+gehoert in den durchscheinenden Durchgang; alle 6902 landen im opaken.
+
+Zum Vergleich, wie selten die Alternativen sind: `COLA` kommt 1-mal vor, `VALP` 1-mal.
+`ALPA` ist das einzige Feld dieser Art, das das Format wirklich benutzt.
+
+## Nicht umgesetzt, mit Grund
+
+Die Leseseite waere zwei Zeilen. Die Zeichenseite nicht: ein Objekt durchscheinend zu
+machen heisst, es in `CTX_TRANS0` zu schicken und nach Tiefe zu sortieren, und das
+beruehrt `object.c` -- eine Datei, die dem Nutzer gehoert. Das gehoert in eine eigene
+Runde mit eigener Messung, nicht an das Ende einer Hypothesenkette.
+
+Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+`ALPA` einlesen und messen, BEVOR irgendetwas gezeichnet wird: wie viele Objekte je Level
+einen Wert unter 255 tragen und welche. Ist die Zahl klein und trifft sie die
+`J_spot`-Familie, ist die Ursache bestaetigt und die Zeichenseite lohnt sich. Ist sie
+gross und trifft alles, war es die falsche Spur -- und das kostet dann wieder nur eine
+Minute.

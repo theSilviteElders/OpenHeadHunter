@@ -1607,6 +1607,33 @@ static void asb_traffic_selftest(void)
                 owned, unowned, pos_audio_attached_count(), origin3d);
         pos_audio_attached_dump("[klang-test]");
         pos_audio_attach_selftest("[klang-test]");
+        {   /* Vor dem Umstellen auf die Maske: passt sie ueberhaupt auf
+             * Blaetter? Eine Maske ohne Treffer macht die Abfrage blind. */
+            extern int asb_collision_leaf_mask_count(unsigned, int *);
+            int total = 0;
+            int m800 = asb_collision_leaf_mask_count(0x800u, &total);
+            int any = asb_collision_leaf_mask_count(0xffc0u, NULL);
+            fprintf(stderr, "[klang-test] Kollisionsblaetter gesamt %d, mit "
+                            "IRGENDEINER Kategorie: %d, mit 0x800: %d\n",
+                    total, any, m800);
+            for (unsigned b = 6; b < 16; b++) {
+                int c = asb_collision_leaf_mask_count(1u << b, NULL);
+                if (c) fprintf(stderr, "[klang-test]   Bit %u (0x%04x): %d\n", b, 1u<<b, c);
+            }
+        }
+        {   /* Raumklang je Bild: Entfernungsabschaltung und Verdeckung.
+             * `HH_OCCL=0` schaltet nur die Verdeckung ab. */
+            int w=0,fa=0,oc=0,dm=0; float mf=1.0f;
+            pos_audio_tick_stats(&w,&fa,&oc,&dm,&mf);
+            fprintf(stderr, "[klang-test] Raumklang: %d raeumlich, %d ausser "
+                            "Reichweite, %d verdeckt, %d gedaempft, "
+                            "kleinster Faktor %.3f (HH_OCCL=%s)\n",
+                    w, fa, oc, dm, mf,
+                    (getenv("HH_OCCL") && getenv("HH_OCCL")[0]=='0') ? "0" : "1");
+            const float *lp = pos_audio_listener();
+            fprintf(stderr, "[klang-test] Hoerer bei (%.1f, %.1f, %.1f)\n",
+                    lp[0], lp[1], lp[2]);
+        }
         /* Kontrolle gegen den Fall "alle Klaenge landen auf demselben
          * Objekt, weil der Erzeuger kaputt ist": die DYNO-Tabelle einmal
          * ausgeben, id -> Platz. Mehrere Klaenge an einem Platz sind

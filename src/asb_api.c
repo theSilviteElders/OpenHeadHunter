@@ -1711,6 +1711,37 @@ int asb_collision_query_segment(const float a[3], const float b[3], ActHit *out)
     return act_query_segment(&g_collision_tree, a, b, out);
 }
 
+/* Dieselbe Abfrage mit der Kategorienschranke der DC. Absichtlich NICHT in
+ * `asb_vm.h` deklariert -- die Datei traegt fremde, nicht zu committende
+ * Arbeit; Nutzer deklarieren sie lokal per `extern`, wie es asb_vm.c fuer
+ * `asb_emitter_stats` schon tut. Einziger Nutzer bisher: die
+ * Verdeckungsdaempfung in positional_audio.c, mit Maske 0x800 aus
+ * FUN_8c0d2a70s Trefferaufzeichnung (+0x28). */
+int asb_collision_query_segment_masked(const float a[3], const float b[3],
+                                       unsigned query_mask, ActHit *out)
+{
+    if (!g_collision_tree_loaded) return 0;
+    return act_query_segment_masked(&g_collision_tree, a, b, query_mask, out);
+}
+
+/* Diagnose: wieviele Blaetter des Weltbaums die Kategorie `mask` fuehren.
+ * Eine Maske, die auf null Blaetter passt, macht jede Abfrage damit blind --
+ * und genau das muss man MESSEN, bevor man aus "keine Verdeckung" auf die
+ * Geometrie schliesst. */
+int asb_collision_leaf_mask_count(unsigned query_mask, int *total)
+{
+    if (total) *total = 0;
+    if (!g_collision_tree_loaded) return 0;
+    int n = 0;
+    for (int i = 0; i < g_collision_tree.node_count; i++) {
+        const ActNode *nd = &g_collision_tree.nodes[i];
+        if (!nd->is_leaf) continue;
+        if (total) (*total)++;
+        if (((unsigned)nd->surface_mask & query_mask & 0xffc0u) != 0u) n++;
+    }
+    return n;
+}
+
 /* Line-of-sight test: is the segment a->b unobstructed by world geometry?
  * Ground-truthed from FUN_8c09d03c/FUN_8c09d14c (found during this
  * session's systematic sweep 5/10, see todo.md) -- the DC's real stealth/

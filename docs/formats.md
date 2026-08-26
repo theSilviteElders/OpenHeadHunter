@@ -3949,7 +3949,58 @@ a 3D sound at the world origin. Measured in three levels before the fix: 3, 6 an
 emitters respectively — every single owned registration. Full writeup and the falsy-handle
 trap that came with it: `todo.md` (384).
 
-Still open in `FUN_8c0d2a70`, and the natural next piece: the distance cutoff against
-`inst+0x20`, and the pair of line-of-sight queries `FUN_8c0470da(listener, emitter)` /
-`FUN_8c0470da(emitter, listener)` taken when `DAT_8c148cb8` is set — a real occlusion damping
-over the `.ACT` structure this port already loads.
+### Follow-up (2026-08-26, same day) — the occlusion damping, and why the second query is reversed
+
+Both were implemented; the reversed second query is **not** a symmetric repeat. `FUN_8c0470da`
+returns the hit **nearest to its own segment start**, so `(listener → emitter)` finds the
+obstruction's near face and `(emitter → listener)` its far face. The distance between those two
+hit points is the obstruction's **thickness**:
+
+```
+8c0d2d58  jsr  FUN_8c011526      ; d = |hitA.point - hitB.point|
+8c0d2d66  fmov @(32,r2),fr3      ; inst+0x20 = max_dist
+8c0d2d68  fdiv fr3,fr14          ; t = d / max_dist
+8c0d2d6c  fmov @r0,fr3           ; [0x8c0d2dc0] = 0.1
+8c0d2d6e  fcmp/gt fr14,fr3       ; 0.1 > t ?
+8c0d2d70  bt   0x8c0d2de0        ; yes -> damp
+8c0d2de2  fmov @r0,fr3           ; [0x8c0d2df8] = 10.0
+8c0d2de6  fmul fr3,fr2           ; 10*t
+8c0d2dea  fsub fr2,fr1           ; 1 - 10*t
+8c0d2df0  fmul fr2,fr13          ; gain *= that
+```
+
+The two constants are the same number — `1 - 10t` reaches 0 exactly at `t = 0.1`, so the cutoff
+is the end of the ramp, not a second threshold, and there is no discontinuity. The reference
+length is `max_dist`, so a given wall damps a long-range sound less than a short-range one. The
+decompile cannot show this (Ghidra interleaves the paired-single FPU into `CONCAT44` chains); the
+opcodes show it in nine lines.
+
+The preceding distance cutoff is `dist(listener, inst) < inst+0x20`, else the sound goes silent.
+
+**Both queries carry the leaf category mask `0x800`** in the hit record's `+0x28`:
+
+```
+8c0d2cfc  mov.w #0x800,r2 ; mov.w r2,@(0x124,r15)   ; record A +0x28
+8c0d2d26  mov.w #0x800,r2 ; mov.w r2,@(0x0f8,r15)   ; record B +0x28
+```
+
+That mask is load-bearing, not decorative. Measured in two levels: `E2_HQ_2` has 311 of 790
+collision leaves carrying bit 11, `E2_HQ_3` 141 of 2615 — selective, and non-empty. Ignoring it
+(as this port's `act_query_segment` did, a gap `act_loader.h` already flagged) makes the two
+queries land on unrelated surfaces hundreds of units apart, turning a doorway into near-total
+silence. Same emitter in `E2_HQ_2`, without and with the mask:
+
+```
+without   front (-11426.0,922.8,1083.0)  back (-11381.9,716.8,749.6)
+          thickness 394.4 / 4000 = 0.0986  -> gain × 0.014   materials 2 / 6
+with      front (-11300.5,711.2,808.3)   back (-11300.2,710.1,806.6)
+          thickness   2.1 / 4000 = 0.0005  -> gain × 0.995   materials 6 / 6
+```
+
+Two hit points 2.1 units apart with the same material on both sides is a wall. 394 units apart
+with different materials is two walls.
+
+Not modelled in the port: mode 2's **dynamic** geometry phase (`FUN_8c116800`/`FUN_8c116980`,
+which also fires event `0x12` at the hit object), so moving obstacles do not occlude; and the
+mode word's bit 15 exclude-object path, which has nothing to exclude without that phase. Full
+writeup and the port-side measurements: `todo.md` (385).

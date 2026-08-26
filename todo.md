@@ -32680,3 +32680,131 @@ Sichtlinienabfragen `FUN_8c0470da` (Hoerer->Klang und Klang->Hoerer) gegen diese
 Verdeckungsdaempfung mit vorhandenem Unterbau. Vorher zu klaeren, nicht anzunehmen: was
 der zweite, umgekehrte Aufruf soll -- eine symmetrische Abfrage waere doppelt gemoppelt,
 also steckt vermutlich ein Richtungsunterschied in `FUN_8c0470da` selbst.
+
+---
+
+(385) 2026-08-26 -- **Der zweite, umgekehrte Sichtlinienaufruf misst die DICKE. Und die
+Kategorienmaske war der Unterschied zwischen 1,4 % und 94 % Lautstaerke.**
+
+## Die Frage aus (384)
+
+`FUN_8c0d2a70` stellt zwei Segmentabfragen gegen denselben `.ACT`-Baum, Hoerer->Klang und
+Klang->Hoerer. (384) hielt fest, eine symmetrische Abfrage waere doppelt gemoppelt, und
+notierte als offen, was der zweite Aufruf soll. Antwort: er ist nicht symmetrisch, weil
+`FUN_8c0470da` den **jeweils naechsten** Treffer von seinem eigenen Anfang aus liefert.
+Der erste Aufruf findet die Vorderseite des Hindernisses, der zweite die Rueckseite. Ihr
+Abstand ist dessen Dicke.
+
+    8c0d2d58  jsr  FUN_8c011526      ; d = |TrefferA - TrefferB|
+    8c0d2d66  fmov @(32,r2),fr3      ; satz+0x20 = max_dist
+    8c0d2d68  fdiv fr3,fr14          ; t = d / max_dist
+    8c0d2d6c  fmov @r0,fr3           ; [0x8c0d2dc0] = 0.1
+    8c0d2d6e  fcmp/gt fr14,fr3       ; 0.1 > t ?
+    8c0d2d70  bt   0x8c0d2de0
+    8c0d2de2  fmov @r0,fr3           ; [0x8c0d2df8] = 10.0
+    8c0d2de6  fmul fr3,fr2           ; 10*t
+    8c0d2dea  fsub fr2,fr1           ; 1 - 10*t
+    8c0d2df0  fmul fr2,fr13          ; Verstaerkung *= das
+
+Die zwei Konstanten sind **dieselbe Zahl**: bei t = 0.1 ist `1-10t` genau 0. Die
+Abschaltung ist das Ende der Rampe, kein zweiter Schwellwert, und es gibt keinen Sprung.
+Bezugsmass ist `max_dist` -- eine Wand daempft einen weitreichenden Klang weniger als
+einen nahen. Aus dem Dekompilat war das nicht zu lesen (Ghidra verschraenkt die
+Gleitkommapaare hier zu `CONCAT44`-Ketten); die Opcodes sagen es in neun Zeilen.
+
+Davor steht die Entfernungsabschaltung: `dist(hoerer, satz) < satz+0x20`, sonst verstummt
+der Klang. OpenALs eigenes Abstandsmodell **klemmt** nur -- jenseits von `max_dist` blieb
+im Port ein Bodensatz stehen, den die DC nicht hat.
+
+## Der Fund, den erst die Zahlen hergaben
+
+Erste Fassung, ohne Kategorienmaske, E2_HQ_2:
+
+    vorn (-11426.0,922.8,1083.0)  hinten (-11381.9,716.8,749.6)
+    Dicke 394.4 / max 4000 = 0.0986  -> Faktor 0.014   Material 2/6
+
+Das haette die vier Klaenge des Levels auf **1,4 % Lautstaerke** gedrueckt. Zwei
+Trefferpunkte 394 Einheiten auseinander, mit **verschiedenen Materialien** auf beiden
+Seiten, sind aber keine Wanddicke -- das sind zwei voellig verschiedene Flaechen.
+
+Der Grund stand seit Monaten als bewusste Luecke in `act_loader.h`: die DC prueft an jedem
+BLATT `(leaf_mask & query_mask & 0xffc0) != 0` **vor** jedem Polygontest, dieser Port nicht
+("callers currently get hits from every collision category at once"). Und
+`FUN_8c0d2a70` setzt eine Maske, sichtbar an beiden Trefferaufzeichnungen:
+
+    8c0d2cfc  mov.w #0x800,r2 ; mov.w r2,@(0x124,r15)   ; satz A +0x28
+    8c0d2d26  mov.w #0x800,r2 ; mov.w r2,@(0x0f8,r15)   ; satz B +0x28
+
+Vor dem Umstellen gemessen statt angenommen, denn eine Maske ohne Treffer macht die
+Abfrage blind und "keine Verdeckung" saehe genauso aus wie "alles frei":
+
+    E2_HQ_2   790 Blaetter, 311 mit Bit 11      E2_HQ_3  2615 Blaetter, 141 mit Bit 11
+
+Selektiv, nicht leer und nicht alles. Mit Maske dieselbe Stelle:
+
+    vorn (-11300.5,711.2,808.3)  hinten (-11300.2,710.1,806.6)
+    Dicke 2.1 / max 4000 = 0.0005  -> Faktor 0.995   Material 6/6
+
+> **Zwei Trefferpunkte 2,1 Einheiten auseinander mit demselben Material auf beiden Seiten
+> sind eine Wand. 394 Einheiten auseinander mit verschiedenen Materialien sind zwei
+> Waende.** Das Verfahren war beide Male dasselbe und beide Male "lief"; nur die
+> ausgedruckten Zwischenwerte trennen den richtigen Lauf vom falschen. Ein Faktor allein
+> haette es nicht getan -- 0.014 sieht aus wie eine dicke Wand, und genau so haette ich es
+> stehen lassen.
+
+## Umgesetzt
+
+- `act_query_segment_masked()` in `act_loader.c`: die Kategorienschranke wirkt WAEHREND der
+  Traversierung, sodass ein abgelehntes Blatt ein dahinterliegendes durchlaesst -- was ein
+  Filter nach der Abfrage nicht koennte. `act_query_segment()` ist jetzt der Sonderfall
+  `0xffc0`. Dass das fuer die bestehenden Aufrufer wirklich nichts aendert, ist gemessen:
+  **790 von 790 bzw. 2615 von 2615 Blaettern fuehren mindestens ein Kategorienbit**, es
+  gibt also kein Blatt, das die Vorgabemaske neu ausschliesst.
+- `pos_audio_tick()` in `positional_audio.c` macht jetzt FUN_8c0d2a70s Reihenfolge:
+  Besitzer nachziehen, Entfernungsabschaltung, Verdeckungsdaempfung. Der Emitter merkt
+  sich dafuer `pos`, `base_gain`, `max_dist` und ob er raeumlich ist (Typ 1/2/5/6 gegen
+  9/10); die Hoererposition kommt aus `pos_audio_update_listener`.
+- `asb_collision_query_segment_masked()` in `asb_api.c`, absichtlich NICHT in `asb_vm.h`
+  deklariert (die Datei traegt fremde Arbeit) -- Nutzer deklarieren sie lokal per
+  `extern`, wie asb_vm.c es fuer `asb_emitter_stats` schon tut.
+- `HH_OCCL=0` schaltet nur die Verdeckung ab, `HH_OCCL_DUMP=1` druckt je Abfrage beide
+  Trefferpunkte, Dicke, Bezugsmass, t, Faktor und beide Materialien.
+
+## Gemessen
+
+    E2_HQ_2 (14)  10 raeumlich, 6 ausser Reichweite, 0 verdeckt, 4 gedaempft, min 0.794
+    E2_HQ_3 (15)  14 raeumlich, 9 ausser Reichweite, 0 verdeckt, 0 gedaempft, min 1.000
+    Kontrollarm HH_OCCL=0 (15):  9 ausser Reichweite unveraendert, 0 gedaempft, min 1.000
+
+Der Hoerer steht dabei bei (-11594.6, 1710.6, 2358.0), also an einer echten
+Kameraposition -- ohne diese Zeile waere "6 von 10 ausser Reichweite" nicht von einem
+Hoerer im Ursprung zu unterscheiden gewesen.
+
+E2_HQ_3 daempft nach der Maske gar nichts mehr. Das ist kein Fehlschlag, sondern die
+Aussage: in dem Level steht zwischen Hoerer und Klang keine Geometrie der Kategorie 0x800.
+Vor der Maske waren es dort 5 Klaenge mit Faktor 0.751 -- allesamt an Flaechen, die die DC
+nicht abfragt.
+
+Balken unveraendert bei 43,0 %.
+
+## Abweichungen, offen notiert
+
+- Die DC ruft `FUN_8c0470da` mit Modus `0x8002`. Modus 2 zieht neben der statischen auch
+  die **dynamische** Geometriephase heran (`FUN_8c116800`/`FUN_8c116980`, die dabei Event
+  `0x12` am getroffenen Objekt ausloest); dieser Port fragt nur den statischen Baum ab.
+  Bewegliche Hindernisse daempfen hier also nicht.
+- Bit 15 des Modusworts waehlt die Ausschlussvariante und setzt `satz+0x20` als
+  Ausschlusszeiger. Ohne dynamische Phase hat der Port nichts auszuschliessen.
+- Der Weg, auf dem die DC einen voll verdeckten Klang abschaltet, unterscheidet Sequenzen
+  mit Wiederholung von einmaligen (`0x8c0d2d72`-`0x8c0d2dda`); der Port setzt schlicht die
+  Verstaerkung auf 0 und laesst die Quelle laufen.
+
+## Naechster Schritt
+
+Die Entfernungsabschaltung ist jetzt scharf, die Verdeckung auch -- was fehlt, ist der
+Vergleich, ob OpenALs Abstandskurve zwischen `ref_dist` und `max_dist` ueberhaupt der
+DC-Kurve aehnelt. `FUN_8c0d2a70` rechnet die Lautstaerke selbst aus (`satz+0x24 *
+satz+0x28` und der Rest der Funktion vor der Verdeckung), der Port ueberlaesst sie
+OpenALs `AL_INVERSE_DISTANCE_CLAMPED`. Das ist die letzte ungepruefte Annahme in dieser
+Kette und laesst sich am selben Selbsttest ablesen: die DC-Formel nachrechnen und beide
+Werte je Emitter nebeneinander drucken, bevor irgendetwas umgestellt wird.

@@ -282,11 +282,19 @@ static void act_test_polygon(const ActTree *tree, int poly_idx, const float a[3]
 }
 
 static void act_query_node(const ActTree *tree, int node_idx, const float a[3], const float dir[3],
-                            float *best_t, ActHit *out, int *found)
+                            unsigned query_mask, float *best_t, ActHit *out, int *found)
 {
     if (node_idx < 0 || node_idx >= tree->node_count) return;
     const ActNode *n = &tree->nodes[node_idx];
     if (n->is_leaf) {
+        /* Die Kategorienschranke der DC, VOR jedem Polygontest:
+         * `(leaf_mask & query_mask & 0xffc0) == 0` -> das Blatt kommt fuer
+         * diese Abfrage nicht in Frage. act_loader.h fuehrte das bisher als
+         * bewusste Luecke ("callers currently get hits from every collision
+         * category at once"); mit Maske ist sie geschlossen, und ein
+         * abgelehntes Blatt laesst ein weiter entferntes durch -- was ein
+         * Filter NACH der Abfrage nicht koennte. */
+        if (((unsigned)n->surface_mask & query_mask & 0xffc0u) == 0u) return;
         for (int i = 0; i < n->poly_count; i++)
             act_test_polygon(tree, n->poly_start + i, a, dir, n, best_t, out, found);
         return;
@@ -295,27 +303,35 @@ static void act_query_node(const ActTree *tree, int node_idx, const float a[3], 
     float da = a[0]*n->plane[0] + a[1]*n->plane[1] + a[2]*n->plane[2] + n->plane[3];
     float db = b[0]*n->plane[0] + b[1]*n->plane[1] + b[2]*n->plane[2] + n->plane[3];
     if (da >= 0.0f && db >= 0.0f) {
-        act_query_node(tree, n->left_child, a, dir, best_t, out, found);
+        act_query_node(tree, n->left_child, a, dir, query_mask, best_t, out, found);
     } else if (da < 0.0f && db < 0.0f) {
-        act_query_node(tree, n->right_child, a, dir, best_t, out, found);
+        act_query_node(tree, n->right_child, a, dir, query_mask, best_t, out, found);
     } else {
         // Segment straddles the split plane -- visit both children rather
         // than exactly clipping to the crossing point (correct, not
         // optimally pruned; see act_loader.h).
-        act_query_node(tree, n->left_child, a, dir, best_t, out, found);
-        act_query_node(tree, n->right_child, a, dir, best_t, out, found);
+        act_query_node(tree, n->left_child, a, dir, query_mask, best_t, out, found);
+        act_query_node(tree, n->right_child, a, dir, query_mask, best_t, out, found);
     }
 }
 
-int act_query_segment(const ActTree *tree, const float a[3], const float b[3], ActHit *out)
+int act_query_segment_masked(const ActTree *tree, const float a[3], const float b[3],
+                             unsigned query_mask, ActHit *out)
 {
     memset(out, 0, sizeof(*out));
     if (!tree->nodes || tree->node_count == 0) return 0;
     float dir[3] = { b[0]-a[0], b[1]-a[1], b[2]-a[2] };
     float best_t = 1.0f + 1e-4f;
     int found = 0;
-    act_query_node(tree, 0, a, dir, &best_t, out, &found);
+    act_query_node(tree, 0, a, dir, query_mask, &best_t, out, &found);
     return found;
+}
+
+int act_query_segment(const ActTree *tree, const float a[3], const float b[3], ActHit *out)
+{
+    /* Ohne Maske: jede Kategorie zaehlt -- das bisherige Verhalten aller
+     * vorhandenen Aufrufer, unveraendert. */
+    return act_query_segment_masked(tree, a, b, 0xffc0u, out);
 }
 
 const char *act_material_name(unsigned material)

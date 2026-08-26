@@ -33352,3 +33352,83 @@ Untergrund unter dem Spieler bestimmt. Zuerst `tools/find_writers.py` darauf ans
 Werkzeug gibt es, und die Notiz dazu warnt ausdruecklich, dass ein Selbsttest gegen
 falsch-negative kein Ueberberichten sieht -- also ein bekannter Schreiber als
 Kontrollpunkt mitlaufen lassen.
+
+---
+
+(391) 2026-08-26 -- **Der Schreiber von `0x8c240300` ist die Bodenabfrage selbst. Und die
+Vorfrage zum Schrittklang ist mit Zahlen beantwortet: 64 bis 85 Prozent.**
+
+## Der Schreiber, mit Kontrolle davor
+
+`tools/find_writers.py` erst gegen seine eigenen sechs bekannten Faelle laufen lassen --
+die Notiz dazu warnt ausdruecklich, dass sein Selbsttest nur falsch-negative faengt, also
+gehoert ein bekannter Fall vor die Frage, nicht danach:
+
+    selftest PASSED   (6/6, darunter base+disp, Zeigerargument, Float-Store, Blockkopie)
+
+Dann die Frage: **14 Schreibstellen**, alle `mov.w Rm,@Rn`, alle im Bereich
+`0x8c077dd6`-`0x8c078ff2`, verteilt auf drei Funktionen:
+
+    FUN_8c077d9c   0x8c077dd6, 0x8c0783d0, 0x8c07867e, 0x8c0786d8, 0x8c078706, 0x8c078714
+    FUN_8c078758   0x8c078792, 0x8c078a3a, 0x8c078d0a, 0x8c078d60, 0x8c078d8e, 0x8c078d9c
+    FUN_8c078de0   0x8c078e66, 0x8c078ff2
+
+`whatis.py` auf die erste: sieben Fundstellen, und (230) beschreibt sie bereits als
+**Bodenhoehen-Abfrage** (`FUN_8c077d9c(gegner+0x5c)` setzt `gegner[0x60]`, das Y);
+`FUN_8c078758` steht dort als "Bodenfang". Der Materialwert wird also nicht getrennt
+ermittelt -- **die Bodenabfrage veroeffentlicht ihn nebenbei**. Das ist die fehlende
+Zutat aus (390), und sie ist keine neue Funktion, sondern eine bekannte mit einem
+ungelesenen Seiteneffekt.
+
+Der Kein-Boden-Fall steht gleich am Anfang:
+
+    0x8c077dca  r2 = *0x8c2402d4
+    0x8c077dce  tst r2,r2
+    0x8c077dd0  bf  <normaler Weg>
+    0x8c077dd4  *(u16*)0x8c240300 = 0        ; Material 0
+    0x8c077dd8  fr0 = -9999999.0             ; Hoehe, Sentinel
+
+## Die Vorfrage, bevor irgendetwas gebaut wird
+
+Ein Schrittklangsystem lohnt nur, wenn die Level ueberhaupt unterscheidbare Untergruende
+tragen. Das laesst sich ohne eine Zeile neuen Zerlegens beantworten -- `act_loader.h` hat
+`act_material_histogram()` seit dem `.ACT`-Lader, es war nur nie jemand gefragt worden.
+Freigelegt als `asb_collision_material_histogram()` und im Selbsttest gedruckt:
+
+    E2_GASSTATION   665 Blaetter   0=238  2(Concrete)=238  6(Wood)=25  7(Metal)=164     64 %
+    E2_HQ_1         637 Blaetter   0=146  2=114            6=75        7=302            77 %
+    E2_HQ_3        2615 Blaetter   0=360  2=1186           6=826       7=202
+                                   9(Glass)=11  11(Metal venting)=30                    85 %
+
+Drei der vier Schrittmaterialien sind reichlich vorhanden und in jedem Level anders
+gemischt -- im HQ dominiert Metall, drei Raeume weiter Beton und Holz. Material 5 (Water)
+kommt in keinem der drei vor, was zur Doku passt (nur drei Level haben Wasserschritte).
+Die 15 bis 36 Prozent auf Material 0 sind genau die Blaetter, die der DC-Waehler auf
+Concrete zurueckfallen laesst.
+
+> Die Zahl, die das entscheidet, lag seit Wochen fertig im Lader. Die Frage "traegt der
+> Korpus das ueberhaupt" wird oft als Denkaufgabe behandelt, obwohl sie eine Messung ist
+> -- und das Messgeraet war schon gebaut.
+
+## Was NICHT gebaut wurde, und warum
+
+Der Schrittklang selbst nicht. Alle Bausteine sind beisammen -- Materialermittlung ueber
+`act_query_segment` (die `surface_mask` liefert das Material bereits), die 4x4-Banktabelle
+aus (390), die Namen der Baenke in `docs/formats.md`, und `positional_audio.c` mit den
+Emittern. Was fehlt, ist der **Ausloeser**: ein Schritt entsteht in der
+Animationsauswertung des Spielers, und die liegt in `src/game_main.c`/`src/object.c` --
+Dateien mit fremder, nicht zu committender Arbeit. Ein Modul ohne Ausloeser waere der
+zweite Leser-lose Baustein in drei Runden; das steht hier als Grund, nicht als Versehen.
+
+Balken unveraendert bei 43,3 %.
+
+## Naechster Schritt
+
+Zwei Dinge sind jetzt klein und unabhaengig voneinander:
+
+1. `FUN_8c078de0` ist die einzige der drei Schreiberfunktionen, zu der `whatis.py` nichts
+   findet -- zwei Schreibstellen, unbekannte Rolle. Ein Blick auf ihre Aufrufer sagt, ob
+   sie eine dritte Bodenabfrage ist oder etwas anderes.
+2. `0x8c2402d4` ist das Tor, das ueber "kein Boden" entscheidet, und ebenfalls nirgends
+   dokumentiert. Derselbe Werkzeuglauf beantwortet beides -- erst `whatis.py`, dann
+   `find_writers.py` mit vorangestelltem Selbsttest.

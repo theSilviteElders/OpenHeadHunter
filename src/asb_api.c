@@ -1726,6 +1726,18 @@ int asb_collision_query_segment_masked(const float a[3], const float b[3],
     return act_query_segment_masked(&g_collision_tree, a, b, query_mask, out);
 }
 
+/* Materialverteilung des geladenen Weltkollisionsbaums. Beantwortet die
+ * Vorfrage zu jedem Schrittklangsystem: gibt es im Level ueberhaupt
+ * unterscheidbare Untergruende? Die DC kennt genau vier Schrittmaterialien
+ * (2 Concrete, 6 Wood, 7 Metal, 5 Water, alles andere faellt auf Concrete
+ * zurueck -- FUN_8c103168 bei 0x8c103360). Gibt die Zahl der Blaetter
+ * zurueck, oder -1 ohne geladenen Baum. */
+int asb_collision_material_histogram(unsigned counts[64])
+{
+    if (!g_collision_tree_loaded) return -1;
+    return act_material_histogram(&g_collision_tree, counts);
+}
+
 /* Diagnose: wieviele Blaetter des Weltbaums die Kategorie `mask` fuehren.
  * Eine Maske, die auf null Blaetter passt, macht jede Abfrage damit blind --
  * und genau das muss man MESSEN, bevor man aus "keine Verdeckung" auf die

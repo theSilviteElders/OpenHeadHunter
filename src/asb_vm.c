@@ -1630,6 +1630,28 @@ static void asb_traffic_selftest(void)
                             "kleinster Faktor %.3f (HH_OCCL=%s)\n",
                     w, fa, oc, dm, mf,
                     (getenv("HH_OCCL") && getenv("HH_OCCL")[0]=='0') ? "0" : "1");
+        {   /* Vorfrage zu jedem Schrittklang: traegt der Weltbaum ueberhaupt
+             * unterscheidbare Untergruende? Die DC kennt genau vier
+             * (2/6/7/5), alles andere faellt auf Concrete zurueck. */
+            extern int asb_collision_material_histogram(unsigned[64]);
+            unsigned c[64] = {0};
+            int leaves = asb_collision_material_histogram(c);
+            if (leaves < 0) {
+                fprintf(stderr, "[klang-test] Materialverteilung: kein Weltbaum geladen\n");
+            } else {
+                fprintf(stderr, "[klang-test] Materialverteilung (%d Blaetter):", leaves);
+                for (int m = 0; m < 64; m++) {
+                    if (!c[m]) continue;
+                    const char *n = act_material_name((unsigned)m);
+                    fprintf(stderr, "  %d%s%s%s=%u", m,
+                            n ? "(" : "", n ? n : "", n ? ")" : "", c[m]);
+                }
+                unsigned schritt = c[2] + c[6] + c[7] + c[5];
+                fprintf(stderr, "\n[klang-test]   davon Schrittmaterialien (2/6/7/5): "
+                                "%u von %d = %.0f%%\n",
+                        schritt, leaves, leaves ? 100.0 * schritt / leaves : 0.0);
+            }
+        }
             fprintf(stderr, "[klang-test] Gruppenmaske (API[380]): 0x%08x, "
                             "Bit 0 = %s\n",
                     pos_audio_group_mask(), pos_audio_group_enabled(0) ? "an" : "aus");

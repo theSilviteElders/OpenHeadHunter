@@ -14446,11 +14446,13 @@ static void api_380(asb_script_t *s)   /* [380] FUN_8c0291ba  sound_group_enable
      * Aufrufstellen; die einzige mit Literalen uebergibt `(0, 1)`, und Bit 0
      * ist genau das Bit, das der einzige Leser im ROM abfragt.
      *
-     * Was daran haengt, steht in `positional_audio.h`. Kurz: ein
-     * zufallsgewaehlter Klang, dessen Freigabe an Bit 0 haengt, in einer
-     * Funktion, die Ghidra gar nicht gefunden hat. Dieser Port fuehrt die
-     * Maske, hat aber noch keinen Leser -- das ist hier ausdruecklich
-     * vermerkt, damit niemand die gehaltene Zahl fuer eine Wirkung haelt.
+     * Was daran haengt, steht in `positional_audio.h`. Aufgeloest
+     * 2026-08-26: Bit 0 gibt den gelegentlichen ZUSATZ-SCHRITTKLANG des
+     * Spielers frei -- 20 % Wahrscheinlichkeit, dann im Verhaeltnis 1:2 aus
+     * der Hock-/Aufstehbank bzw. der Schleifbank des gerade untergelaufenen
+     * Materials. Dieser Port fuehrt die Maske, hat aber noch keinen Leser --
+     * das ist hier ausdruecklich vermerkt, damit niemand die gehaltene Zahl
+     * fuer eine Wirkung haelt.
      *
      * Pop shape (LIFO): an, bit. */
     int on  = asb_pop_int(s);

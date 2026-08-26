@@ -2069,6 +2069,57 @@ Concrete, Wood, Metal, Water:
 plus `0x11` = SCUFF (Concrete only) and `0x14` = a second Water crouch/stand pair, duplicating
 `0x1c`'s two names.
 
+**Completed 2026-08-26 — it is four parallel rows, not three plus two oddities.** The player
+master tick `FUN_8c103168` selects a material once and caches *four* group ids in its stack frame,
+one per row, at `@(100,r15)` / `@(96,r15)` / `@(92,r15)` / `@(88,r15)`. The four material branches
+(`0x8c1033bc`, `0x8c1033d8`, `0x8c1033f4`, `0x8c103410`) write:
+
+| | Concrete | Wood | Metal | Water | local |
+|---|---|---|---|---|---|
+| walk | `0x0d` | `0x0e` | `0x0f` | `0x10` | `@100` |
+| scuff | `0x11` | `0x12` | `0x13` | `0x14` | `@96` |
+| jump | `0x15` | `0x16` | `0x17` | `0x18` | `@92` |
+| crouch/stand | `0x19` | `0x1a` | `0x1b` | `0x1c` | `@88` |
+
+So `0x12`/`0x13` are not "never written by anything" in the sense of being unused id space — they
+are the Wood and Metal cells of a **regular fourth row** that simply has no samples registered, and
+`0x14` is that row's Water cell rather than a stray duplicate. Every one of the four locals is used
+the same way throughout the tick: `cache[local]` → `FUN_8c0d6462`/`FUN_8c0d6228`, emitted at the
+player context's own position mirror (`ctx+0x50`).
+
+**What `API[380]`'s bit 0 gates**, decoded at `0x8c106a38`–`0x8c106a72`:
+
+```
+if (!FUN_8c0d741c(0)) return;              /* sound-group bit 0 clear -> nothing */
+if (rand() % 10 >= 2) return;              /* 2 in 10 */
+switch (rand() % 3) {
+  case 0: FUN_8c0d6462(cache[@88], …);     /* crouch/stand bank of the current material */
+  case 1:
+  case 2: FUN_8c0d6228(cache[@96], …);     /* scuff bank */
+}
+```
+
+i.e. bit 0 enables the player's occasional extra scuff/shuffle footstep, at a 20 % chance and a 1:2
+split between the crouch/stand and scuff banks. That is what the four `API[380]` call sites in
+`S27_HQ_1.ASB` turn on and off per ambience zone.
+
+**Which material row is chosen**, from the switch at `0x8c103360`–`0x8c10337c`:
+
+```
+r2 = *(uint16_t *)0x8c240300;      /* the surface material under the player */
+*(int *)0x8c2e2154 = r2;           /* mirrored */
+switch (r2) {
+  case 2: Concrete;  case 6: Wood;  case 7: Metal;  case 5: Water;
+  default: Concrete;               /* literally `bra` to the Concrete branch */
+}
+```
+
+All four values are already named elsewhere in this document (and in `src/act_loader.h`'s
+`ActMaterial`), so this adds no material names — it confirms them from the *consumer* side and turns
+the earlier prose "Concrete is the catch-all" into a literal default branch. What is new is the
+global: **`0x8c240300` is the current surface material, a `uint16_t`**, with `0x8c2e2154` as its
+mirror. Its writer is not yet identified.
+
 > **This does *not* name the `.ACT` `surface_mask` material values.** That was the question this
 > round set out to answer — eleven material values occur in the corpus and only two are named
 > (`6` = Wood, `7` = Metal, see this document's shell-sound section). The answer is negative: no code

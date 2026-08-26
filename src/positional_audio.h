@@ -136,6 +136,33 @@ void pos_audio_attached_dump(const char *tag);
  * wurde, 0 wenn nichts angeheftet war. */
 int  pos_audio_attach_selftest(const char *tag);
 
+/* ---------------------------------------------------------------------
+ * Lautstaerke: zwei Faktoren, wie auf der DC (API[379]).
+ *
+ * `FUN_8c0d707c` bekommt das PRODUKT aus satz+0x24 und satz+0x28 als
+ * Verstaerkung. `API[379]` (FUN_8c029124) setzt einen davon -- Modus 1 den
+ * ersten (FUN_8c0d6eb4), Modus 2 den zweiten (FUN_8c0d6f98) -- entweder
+ * sofort (Dauer 0) oder als Rampe ueber `steps` Bilder (FUN_8c0d7172, von
+ * FUN_8c0d723e geschrittet). Werte werden auf [0,1] geklemmt; faellt das
+ * Produkt auf 0, haelt der Klang an, steigt es von 0, faengt er neu an.
+ * `HH_FADE=0` schaltet das Schritten ab. */
+void pos_audio_set_volume(int handle, int mode, float value);
+void pos_audio_volume_ramp(int handle, float target, int steps, int mode);
+
+/* Laufende Rampen, insgesamt angelegte, und wieviele davon sofort wirkten. */
+void pos_audio_ramp_stats(int *active, int *started, int *immediate);
+
+/* Beide Faktoren eines Emitters lesen. 0, wenn der Griff nichts trifft. */
+int  pos_audio_emitter_volume(int handle, float *a, float *b);
+
+/* Selbsttest der Rampe: auf dem ersten belegten Emitter eine Blende ueber
+ * `steps` Bilder auf `target` anlegen, sie Bild fuer Bild schritten und
+ * jeden Zwischenwert DRUCKEN, danach den Ausgangswert wiederherstellen.
+ * Notwendig, weil in einem Leerlauf ohne Spieler kein Skript des Korpus
+ * eine `API[379]`-Stelle erreicht -- ohne diesen Test waere die Verdrahtung
+ * unbelegt. Gibt 1 zurueck, wenn getestet wurde. */
+int  pos_audio_ramp_selftest(const char *tag, float target, int steps);
+
 /* Stop and delete all AL sources + buffers (call before loading a new level). */
 void pos_audio_clear_sources(void);
 

@@ -29,7 +29,12 @@ typedef struct {
                      * DC-Emittersatzes (FUN_8c0d44c0). */
     int    world;   /* raeumlich (satz+0x3e in {1,2,5,6}) oder nicht (9/10) */
     float  pos[3];      /* satz+0x00..0x08 */
-    float  base_gain;   /* satz+0x28 -- der Wert AUS dem Skript          */
+    /* ZWEI Lautstaerkefaktoren, wie auf der DC. `FUN_8c0d707c` bekommt ihr
+     * PRODUKT als Verstaerkung; `API[379]` kann jeden einzeln setzen oder
+     * ueberblenden (Modus 1 = vol_a, Modus 2 = vol_b). Die Anmeldung
+     * schreibt den Skriptwert nach vol_b und laesst vol_a auf 1.0. */
+    float  vol_a;       /* satz+0x24 -- Laufzeitfaktor, Startwert 1.0     */
+    float  vol_b;       /* satz+0x28 -- der Wert AUS dem Skript           */
     float  max_dist;    /* satz+0x20 -- Abschaltentfernung UND Bezugsmass */
     float  ref_dist;    /* satz+0x1c -- innerhalb davon volle Lautstaerke */
 } PosSource;
@@ -262,7 +267,8 @@ static int start_source(const char *wsnd_name,
     ps->owner     = -1;
     ps->world     = world_space;
     ps->pos[0]    = x; ps->pos[1] = y; ps->pos[2] = z;
-    ps->base_gain = gain > 0.0f ? gain : 1.0f;
+    ps->vol_a     = 1.0f;
+    ps->vol_b     = gain > 0.0f ? gain : 1.0f;
     ps->max_dist  = max_dist > 0.0f ? max_dist : 600.0f;
     ps->ref_dist  = ref_dist > 0.0f ? ref_dist : 100.0f;
 
@@ -460,6 +466,116 @@ static float occlusion_factor(const float from[3], const float to[3], float max_
     return 1.0f - 10.0f * t;
 }
 
+/* ---------------------------------------------------------------------
+ * Lautstaerke setzen und ueberblenden -- API[379].
+ *
+ * Der DC-Unterbau sind drei Funktionen:
+ *   FUN_8c0d6eb4(platz, wert)  setzt satz+0x24  (Modus 1)
+ *   FUN_8c0d6f98(platz, wert)  setzt satz+0x28  (Modus 2)
+ *   FUN_8c0d7172(platz, ziel, schritte, modus)  legt eine Rampe an
+ * und der Bildtakt FUN_8c0d723e schrittet die 64 Rampen (Tabelle
+ * 0x8c2cd428, Schrittweite 0xc: platz, ziel, restschritte, modus).
+ *
+ * Die beiden Setzer sind bis auf das Feld gleich: Wert auf [0,1] klemmen
+ * (FUN_8c0d2768), mit dem ANDEREN Faktor multiplizieren, und
+ *   Produkt == 0            -> FUN_8c0d4b9c: Klang anhalten
+ *   vorher 0, jetzt groesser -> FUN_8c0d4a32: Klang neu anwerfen
+ * Ein Ausblenden auf 0 beendet also wirklich, und ein Aufblenden von 0
+ * startet wieder. */
+
+#define MAX_VOL_RAMPS 64
+typedef struct {
+    int   handle;
+    float target;
+    short steps;
+    short mode;      /* 0 = frei */
+} VolRamp;
+static VolRamp s_ramps[MAX_VOL_RAMPS];
+static int     s_ramp_started, s_ramp_immediate;
+
+static float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+
+void pos_audio_set_volume(int handle, int mode, float value)
+{
+    if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;
+    PosSource *ps = &s_sources[handle];
+    if (!ps->in_use) return;
+
+    value = clamp01(value);
+    float other = (mode == 1) ? ps->vol_b : ps->vol_a;
+    float before = ps->vol_a * ps->vol_b;
+    float after  = value * other;
+
+    if (mode == 1) ps->vol_a = value; else ps->vol_b = value;
+
+    if (after == 0.0f) {
+        alSourceStop(ps->src);                       /* FUN_8c0d4b9c */
+    } else if (before == 0.0f) {
+        ALint st = 0;
+        alGetSourcei(ps->src, AL_SOURCE_STATE, &st);
+        if (st != AL_PLAYING) alSourcePlay(ps->src); /* FUN_8c0d4a32 */
+    }
+    alSourcef(ps->src, AL_GAIN, after);
+}
+
+/* FUN_8c0d7172: denselben Platz wiederfinden, sonst einen freien nehmen.
+ * Die DC laeuft dabei in einen Ueberlauf, wenn beide Suchen scheitern (sie
+ * schreibt dann auf Index 64); hier wird die Rampe in dem Fall schlicht
+ * verworfen und gezaehlt. */
+void pos_audio_volume_ramp(int handle, float target, int steps, int mode)
+{
+    if (steps <= 0) { pos_audio_set_volume(handle, mode, target); s_ramp_immediate++; return; }
+
+    int i;
+    for (i = 0; i < MAX_VOL_RAMPS; i++) if (s_ramps[i].handle == handle && s_ramps[i].mode) break;
+    if (i == MAX_VOL_RAMPS)
+        for (i = 0; i < MAX_VOL_RAMPS; i++) if (s_ramps[i].mode == 0) break;
+    if (i == MAX_VOL_RAMPS) return;
+
+    s_ramps[i].handle = handle;
+    s_ramps[i].target = target;
+    s_ramps[i].steps  = (short)steps;
+    s_ramps[i].mode   = (short)mode;
+    s_ramp_started++;
+}
+
+/* FUN_8c0d723e, ein Bild: linear auf das Ziel zu, der letzte Schritt setzt
+ * genau das Ziel, dann wird der Platz frei. */
+static void volume_ramps_tick(void)
+{
+    for (int i = 0; i < MAX_VOL_RAMPS; i++) {
+        VolRamp *r = &s_ramps[i];
+        if (!r->mode) continue;
+        int h = r->handle;
+        if (h < 0 || h >= MAX_POS_SOURCES || !s_sources[h].in_use) { r->mode = 0; continue; }
+
+        float cur  = (r->mode == 1) ? s_sources[h].vol_a : s_sources[h].vol_b;
+        float next = cur + (r->target - cur) / (float)r->steps;
+        r->steps--;
+        if (r->steps == 0) next = r->target;
+        pos_audio_set_volume(h, r->mode, next);
+        if (r->steps == 0) r->mode = 0;
+    }
+}
+
+void pos_audio_ramp_stats(int *active, int *started, int *immediate)
+{
+    if (active) {
+        *active = 0;
+        for (int i = 0; i < MAX_VOL_RAMPS; i++) if (s_ramps[i].mode) (*active)++;
+    }
+    if (started)   *started   = s_ramp_started;
+    if (immediate) *immediate = s_ramp_immediate;
+}
+
+int pos_audio_emitter_volume(int handle, float *a, float *b)
+{
+    if (handle < 0 || handle >= MAX_POS_SOURCES || !s_sources[handle].in_use) return 0;
+    if (a) *a = s_sources[handle].vol_a;
+    if (b) *b = s_sources[handle].vol_b;
+    return 1;
+}
+
 void pos_audio_tick(void)
 {
     if (!s_enabled) return;
@@ -467,6 +583,12 @@ void pos_audio_tick(void)
 
     static int occl_on = -1;
     if (occl_on < 0) { const char *e = getenv("HH_OCCL"); occl_on = (e && e[0]=='0') ? 0 : 1; }
+
+    /* Rampen zuerst: die Lautstaerke dieses Bildes soll die neue sein, nicht
+     * die des vorigen. */
+    static int fade_on = -1;
+    if (fade_on < 0) { const char *e = getenv("HH_FADE"); fade_on = (e && e[0]=='0') ? 0 : 1; }
+    if (fade_on) volume_ramps_tick();
 
     s_tick_world = s_tick_far = s_tick_occluded = s_tick_damped = 0;
     { const char *v = getenv("HH_OCCL_DUMP"); s_occl_verbose = (v && v[0]=='1'); }
@@ -494,14 +616,20 @@ void pos_audio_tick(void)
         /* Nicht raeumliche Emitter (Typ 9/10) laufen ungedaempft weiter --
          * die DC nimmt fuer sie denselben Zweig ohne Entfernung und ohne
          * Sichtlinie. */
-        if (!ps->world) continue;
+        if (!ps->world) {
+            /* Typ 9/10: keine Entfernung, keine Sichtlinie -- aber die
+             * Lautstaerkefaktoren gelten (FUN_8c0d707c gibt fuer sie die
+             * Verstaerkung unveraendert zurueck). */
+            alSourcef(ps->src, AL_GAIN, ps->vol_a * ps->vol_b);
+            continue;
+        }
         s_tick_world++;
 
         /* 2. Entfernungsabschaltung gegen satz+0x20. OpenALs eigenes
          * Abstandsmodell klemmt nur, es verstummt nicht -- ohne das hier
          * bleibt jenseits von `max_dist` ein Bodensatz stehen, den die DC
          * nicht hat. */
-        float g = ps->base_gain;
+        float g = ps->vol_a * ps->vol_b;
         float d = dist3(s_listener, ps->pos);
         if (!(d < ps->max_dist)) {
             g = 0.0f;
@@ -516,11 +644,11 @@ void pos_audio_tick(void)
             fprintf(stderr, "[kurve] Emitter %d: d=%.0f ref=%.0f max=%.0f  "
                             "DC %.3f  AL-linear %.3f  AL-invers %.3f%s\n",
                     i, d, ps->ref_dist, ps->max_dist,
-                    pos_audio_dc_distance_gain(ps->ref_dist, ps->max_dist, d, ps->base_gain),
-                    al_linear_clamped_gain (ps->ref_dist, ps->max_dist, d, ps->base_gain),
-                    al_inverse_clamped_gain(ps->ref_dist, ps->max_dist, d, ps->base_gain),
-                    (fabsf(pos_audio_dc_distance_gain(ps->ref_dist, ps->max_dist, d, ps->base_gain)
-                         - al_linear_clamped_gain(ps->ref_dist, ps->max_dist, d, ps->base_gain))
+                    pos_audio_dc_distance_gain(ps->ref_dist, ps->max_dist, d, g),
+                    al_linear_clamped_gain (ps->ref_dist, ps->max_dist, d, g),
+                    al_inverse_clamped_gain(ps->ref_dist, ps->max_dist, d, g),
+                    (fabsf(pos_audio_dc_distance_gain(ps->ref_dist, ps->max_dist, d, g)
+                         - al_linear_clamped_gain(ps->ref_dist, ps->max_dist, d, g))
                      > 1e-6f) ? "   ABWEICHUNG" : "");
         alSourcef(ps->src, AL_GAIN, g);
     }
@@ -602,6 +730,36 @@ int pos_audio_attach_selftest(const char *tag)
     return 0;
 }
 
+int pos_audio_ramp_selftest(const char *tag, float target, int steps)
+{
+    if (!s_enabled || steps <= 0) return 0;
+    for (int h = 0; h < MAX_POS_SOURCES; h++) {
+        if (!s_sources[h].in_use) continue;
+        float save_a = s_sources[h].vol_a, save_b = s_sources[h].vol_b;
+
+        pos_audio_volume_ramp(h, target, steps, 1);
+        fprintf(stderr, "%s Blende Emitter %d: vol_a %.3f -> %.3f ueber %d Bilder\n",
+                tag, h, save_a, target, steps);
+        for (int f = 0; f < steps + 1; f++) {
+            ALfloat g = 0.0f;
+            alGetSourcef(s_sources[h].src, AL_GAIN, &g);
+            fprintf(stderr, "%s   Bild %d: vol_a=%.4f vol_b=%.4f  AL_GAIN=%.4f\n",
+                    tag, f, s_sources[h].vol_a, s_sources[h].vol_b, g);
+            volume_ramps_tick();
+        }
+        int rest = 0;
+        pos_audio_ramp_stats(&rest, NULL, NULL);
+        fprintf(stderr, "%s   danach: vol_a=%.4f (Ziel %.4f), offene Rampen %d\n",
+                tag, s_sources[h].vol_a, target, rest);
+
+        s_sources[h].vol_a = save_a; s_sources[h].vol_b = save_b;
+        alSourcef(s_sources[h].src, AL_GAIN, save_a * save_b);
+        return 1;
+    }
+    fprintf(stderr, "%s Blende: kein belegter Emitter, nicht getestet\n", tag);
+    return 0;
+}
+
 void pos_audio_clear_sources(void)
 {
     if (!s_context) return;
@@ -615,4 +773,5 @@ void pos_audio_clear_sources(void)
     for (int i = 0; i < s_buffer_count; i++)
         alDeleteBuffers(1, &s_buffers[i].buf);
     s_buffer_count = 0;
+    memset(s_ramps, 0, sizeof(s_ramps));
 }

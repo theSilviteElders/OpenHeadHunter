@@ -32890,3 +32890,124 @@ und Modus 1 = Verstaerkung, 2 = Tonhoehe). Der Port kennt nur den Skriptwert `+0
 hat gar keine Rampe; `API[386]`s Nachblenden haengt genau daran. Erst zu klaeren: wer die
 Rampen ANLEGT -- der Verteiler schreibt `_DAT_8c2c1894`, gefuellt wird die Tabelle
 anderswo.
+
+---
+
+(387) 2026-08-26 -- **API[379] ist eine Lautstaerkeblende. Der seit 2026-07-29 offene Punkt
+"what that 0x5c table IS" faellt mit (384) von selbst -- und Bit 11 der
+Kategorienmaske hat jetzt doch eine Fundstelle.**
+
+## Der offene Punkt loest sich rueckwaerts
+
+Der Kommentar an `api_379` stand seit 2026-07-29 richtig, aber unvollstaendig da: Modus 1
+oder 2, Dauer in Bildern, ein Wert, ein Griff -- und "What that 0x5c table IS remains
+open. Named tentatively and left unimplemented rather than guessed at a second time." Das
+war die richtige Entscheidung; die Tabelle ist inzwischen bekannt, sie ist der
+Klangemitterpool aus (384). Damit faellt der Rest an seinen Platz, ohne dass irgendetwas
+geraten werden muss.
+
+    FUN_8c0d6eb4(platz, wert)                 setzt satz+0x24   (Modus 1)
+    FUN_8c0d6f98(platz, wert)                 setzt satz+0x28   (Modus 2)
+    FUN_8c0d7172(platz, ziel, schritte, modus) legt eine Rampe an
+    FUN_8c0d723e                              schrittet 64 Rampen je Bild
+
+Die beiden Setzer sind bis auf das Feld gleich: Wert auf [0,1] klemmen
+(`FUN_8c0d2768(0, 1.0f, &wert)`), mit dem jeweils ANDEREN Feld multiplizieren, und das
+Produkt auswerten -- null haelt den Klang an (`FUN_8c0d4b9c`), ein Anstieg von null wirft
+ihn neu an (`FUN_8c0d4a32`). `FUN_8c0d707c` nimmt genau dieses Produkt als Verstaerkung
+(386).
+
+> **Es sind ZWEI Lautstaerkefaktoren, kein Lautstaerke/Tonhoehe-Paar.** (386) hat im
+> Schlussabsatz "Modus 1 = Verstaerkung, 2 = Tonhoehe" geschrieben -- geraten aus der
+> Tatsache, dass die Rampentabelle ein Modusfeld hat, und falsch. Die Tonhoehe liegt auf
+> `satz+0x3a` und wird von keiner der beiden Funktionen angefasst.
+
+Der Rampenschritt, aus den Opcodes statt aus dem Dekompilat:
+
+    0x8c0d72e2  fsub  delta = ziel - aktuell
+    0x8c0d72f6  fdiv  / (float)restschritte
+    0x8c0d72fa  fadd  + aktuell            -> neuer Wert
+    0x8c0d730e  restschritte - 1
+    0x8c0d7330  restschritte == 0          -> neuer Wert = ziel (genau)
+                danach Modusfeld = 0       -> Platz frei
+
+Weil der Teiler je Bild neu die RESTschritte sind, sind die Zuwaechse gleich gross; das
+ist eine lineare Blende, kein exponentielles Annaehern.
+
+## Der Griff ist wirklich ein Emittergriff
+
+Nicht aus der Nachbarschaft geschlossen, sondern im Korpus nachgelesen. `S22_GS_AS.ASB`:
+
+    236  CALL_API 371      Emitter anlegen (Besitzer aus API[28], 0.1 / 300 / 1000, Schleife)
+    237  ADDR_A 184 / STORE
+    ...
+   1049  CALL_API 379      (184, 1.0, 0, 1)   -> sofort auf voll
+   1070  CALL_API 379      (184, 0.0, 0, 1)   -> sofort stumm
+   2154  CALL_API 379      (164, 1.0, 10, 1)  -> ueber zehn Bilder aufblenden
+
+und direkt daneben `CALL_API 369` auf die Nachbarvariable, also das Anhalten desselben
+Emitterpaars.
+
+## Umgesetzt
+
+- `positional_audio.c` fuehrt jetzt ZWEI Faktoren je Quelle (`vol_a` = satz+0x24, Startwert
+  1.0; `vol_b` = satz+0x28, der Skriptwert). Verstaerkung ist ihr Produkt, auch fuer die
+  nicht raeumlichen Typen 9/10.
+- `pos_audio_set_volume()` (die zwei Setzer) und `pos_audio_volume_ramp()` +
+  `volume_ramps_tick()` (die 64er-Tabelle und ihr Schritt), samt Anhalten bei 0 und
+  Neuanwerfen beim Anstieg von 0. `HH_FADE=0` schaltet das Schritten ab.
+- `api_379` verdrahtet. Sequenzgriffe fallen ausdruecklich durch: eine laufende Sequenz hat
+  je Schritt einen eigenen Emitter, die Lautstaerke gehoerte an die Stimme. Lieber
+  stehenlassen als am falschen Griff drehen.
+
+Balken 3: **43,0 % -> 43,1 % (266 -> 267 von 619)**.
+
+## Was NICHT gemessen ist, und warum das hier steht
+
+In drei Levels mit den meisten `API[379]`-Stellen im Korpus (S22_GS 69, S28_30_HQ_4 45,
+S37_39_MALL_GAR 21) erreicht ein Leerlauf **null** Aufrufe:
+
+    idx 12 / 16 / 19:  0 angelegt, 0 sofort, 0 laufend, 0 Aufrufe gesamt
+
+Die Stellen liegen in den Ereignissen 6 und 11 und hinter Bedingungen, die ohne Spieler
+nicht eintreten. Der Rohzaehler steht bewusst VOR jedem Aussortieren in `api_379` -- sonst
+saehe "wird nie erreicht" genauso aus wie "wird erreicht und tut nichts".
+
+Belegt ist deshalb die Mechanik, nicht ihre Wirkung im Spiel. `pos_audio_ramp_selftest()`
+legt auf einem echten Emitter eine Blende an, schrittet sie und LIEST `AL_GAIN` je Bild
+zurueck:
+
+    Blende Emitter 0: vol_a 1.000 -> 0.250 ueber 4 Bilder
+      Bild 0: vol_a=1.0000 vol_b=0.5000  AL_GAIN=0.5000
+      Bild 1: vol_a=0.8125 vol_b=0.5000  AL_GAIN=0.4062
+      Bild 2: vol_a=0.6250 vol_b=0.5000  AL_GAIN=0.3125
+      Bild 3: vol_a=0.4375 vol_b=0.5000  AL_GAIN=0.2188
+      Bild 4: vol_a=0.2500 vol_b=0.5000  AL_GAIN=0.1250
+      danach: vol_a=0.2500 (Ziel 0.2500), offene Rampen 0
+
+Gleich grosse Zuwaechse, der letzte Schritt landet genau auf dem Ziel, `vol_b` unberuehrt,
+der Platz wird frei.
+
+## Nebenbefund: Bit 11 hat doch eine Fundstelle
+
+`docs/formats.md`s Kategorientabelle fuehrt Bit 11 (`0x800`) als **"Ground -- by
+elimination, no direct call site found"**. Es gibt eine: `FUN_8c0d2a70` schreibt die
+`0x800` bei `0x8c0d2cfc` und `0x8c0d2d26` in beide Trefferaufzeichnungen (385). Der Name
+"Ground" ruht damit weiter nur auf Ausschluss, und der einzige echte Beleg zeigt woanders
+hin.
+
+Wichtig fuer die Tabelle, weil es leicht zu verwechseln ist: **das Klangmodul benutzt ZWEI
+verschiedene Masken.** `FUN_8c0d5c20` (Zeile 6 der Tabelle, "Sound") fragt mit `0x40`,
+Modus 1, ueber den Ersttrefferverteiler `FUN_8c046e96` -- eine Ja/Nein-Frage. `FUN_8c0d2a70`
+fragt mit `0x800`, Modus `0x8002`, zweimal ueber den Naechsttrefferverteiler
+`FUN_8c0470da` -- eine Dickenmessung. Beide sitzen im selben Emitterpool. Die Zeile ist
+entsprechend berichtigt.
+
+## Naechster Schritt
+
+`FUN_8c0d5c20` ist die noch offene der beiden Klangabfragen: aufgerufen aus
+`FUN_8c0d5cec`, und zwar nur fuer Emitter, deren Besitzer `_DAT_8c25abac` ist -- also
+vermutlich der Spieler. Was dort entschieden wird, ist unbekannt; die Kette
+`FUN_8c01e494 -> FUN_8c0d5cec -> FUN_8c0d5c20/FUN_8c0d5ccc` ist kurz genug, um sie in
+einem Zug zu lesen. Zuerst zu klaeren, was `_DAT_8c25abac` haelt -- ohne das ist jede
+Deutung der Bedingung geraten.

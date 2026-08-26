@@ -50,6 +50,7 @@ SRC_OBJS = \
     src/map_hud.o \
     src/asset_index.o \
     src/txt_loader.o \
+    src/seq_loader.o \
     src/aad_loader.o \
     src/screen_fade.o \
     src/player_hp.o \

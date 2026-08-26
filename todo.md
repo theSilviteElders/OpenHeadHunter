@@ -32154,3 +32154,73 @@ Levelarchiven, der Port hat mit `pos_audio_emitter_start()` und dem ADP-Dekoder 
 Enden schon -- es fehlt die Schicht dazwischen, die eine Sequenz in ihre Samples
 aufloest. Danach werden `API[514]` und die uebrigen der ~10 Konstruktorfamilie in einem
 Zug erreichbar.
+
+---
+
+(379) 2026-08-26 -- **`.SEQ`-Lader gebaut: 92 von 92 Dateien byte-exakt, und die
+Feldbedeutungen halten der Verteilung stand.**
+
+(378) endete mit "nicht die naechste API, sondern das naechste Subsystem". Das hier ist
+der erste Baustein.
+
+## Nicht neu hergeleitet
+
+Das Byteformat steht seit 2026-07-22 feldweise in `docs/formats.md`, gewonnen aus dem
+DC-Lader `FUN_8c0d4c90`. `src/seq_loader.c` baut es nach, mehr nicht -- und der
+Dateikopf sagt das auch, damit es niemand fuer eine eigene Herleitung haelt.
+
+    uint16  entry_count
+    uint16  loop_restart
+    entry_count x { uint8 name_len (mit Nullbyte), char[] name,
+                    uint16 duration (Zehntel), float32 volume,
+                    uint16 sample_loop, uint16 pitch }
+
+## Die Pruefung: verbraucht der Parser die Datei genau?
+
+Ein Formatfehler in einer Feldgroesse laesst am Ende Bytes uebrig oder liest ueber das
+Ende hinaus. Also alle 92 `.SEQ` des Korpus durchgelassen:
+
+    92 exakt, 0 mit Rest, 0 Fehler; 223 Eintraege gesamt
+
+Das Messprogramm liegt im Scratchpad, nicht im Repo -- es ist eine Messung, kein
+Werkzeug, und `seq_parse()` braucht dafuer kein Archiv.
+
+## Die zweite Pruefung: halten die BEDEUTUNGEN?
+
+Groessen stimmen leicht auch bei falscher Deutung. Also die Verteilungen:
+
+    loop_restart != 0    0 von 92 Dateien      Doku sagte "0 in allen 25 eindeutigen"
+    duration             1 .. 70 Zehntel       = 0.1 .. 7.0 Sekunden
+    volume != 1.0        19 von 223 Eintraegen
+    sample_loop != 0     18
+    pitch != 0           23, groesster Wert 3
+
+Jede Zahl verhaelt sich, wie ihr Name es vorhersagt. **`duration` ist der aussagekraeftigste
+Fall**: als Zehntelsekunden ergibt 1..70 einen Bereich von einem Zehntel bis sieben
+Sekunden -- als Millisekunden waere alles unter einem Zehntelton, als Bilder bei 60 Hz
+laege alles zwischen 0,017 und 1,2 Sekunden und die 70 waere ein Ausreisser. Und `pitch`
+mit Hoechstwert **3** ist ein Versatz, keine Frequenz.
+
+Nebenbei ist die Doku-Aussage "0 in all 25 unique real files" jetzt ueber **alle 92**
+bestaetigt statt ueber die 25 eindeutigen.
+
+## Was fehlt
+
+Die Wiedergabe. Der DC hat dafuer rund zehn Konstruktoren (`FUN_8c0d5de8` und
+Geschwister) und einen 0x5c-Satz je laufender Instanz -- aber **der Bildtakt, der eine
+Sequenz weiterschaltet, ist in diesem Projekt nie gefunden worden**
+(`docs/formats.md`, Nachtrag 2026-07-23). `duration` in Zehntelsekunden ist die einzige
+belegte Zeitangabe; ein Takt darauf waere plausibel, aber nicht belegt, und der
+Unterschied gehoert in den Kommentar, wenn es soweit ist.
+
+Balken unveraendert bei 42,8 % -- ein Lader ohne Verbraucher bewegt ihn nicht, und das
+ist richtig so.
+
+## Naechster Schritt
+
+Den Takt bauen und `API[514]` daran haengen: Sequenz laden, Schritt fuer Schritt das
+Sample ueber `pos_audio_emitter_start()` an der Objektposition starten, nach `duration`
+Zehntelsekunden weiterschalten. Zwei Dinge sind dabei vorab zu messen statt anzunehmen --
+ob `Misc\EmptySample` und `Bike\RSCHECKB` sich ueberhaupt auf vorhandene `.ADP` aufloesen
+lassen (in `S14_FA.AHF` gibt es `RSCHECKB.SEQ`, aber kein `RSCHECKB.ADP`), und was
+`pos_audio_emitter_start()` als Namen erwartet.

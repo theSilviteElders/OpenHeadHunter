@@ -32298,3 +32298,79 @@ Die uebrigen `.SEQ`-Rufer. `FUN_8c0d5de8` hat rund neun Geschwister, je einer fu
 andere Wiedergabeart (angeheftetes Objekt, ohne Position, schleifend). Wer von ihnen an
 einer `CALL_API` haengt, ist eine Tabellenabfrage -- und jeder Treffer ist jetzt billig,
 weil Lader, Takt und Emitterweg stehen.
+
+---
+
+(381) 2026-08-26 -- **Die Emitter-APIs spielten fuer 19 von 25 Sequenznamen NICHTS. Eine
+Zeile im gemeinsamen Helfer behebt es fuer sechs APIs auf einmal.**
+
+## Erst die Tabellenabfrage aus (380)
+
+Welche `CALL_API` erreichen einen der elf `.SEQ`-Konstruktoren? Zwei Ebenen tief ueber den
+Aufrufgraphen:
+
+    API[376]  527 Stellen / 45 Skripte    API[371]  244 / 56
+    API[514]  181 / 17                    API[515]  181 / 17
+    API[379]  167 / 11                    API[377]  111 / 19
+    API[250]   85 / 23                    ... 22 insgesamt
+
+Davon sind **15 schon wirksam**; die wirkungslosen bringen zusammen nur 36 Stellen. Das
+sah nach einem mageren Ergebnis aus.
+
+## Es war das falsche Kriterium
+
+"Wirksam" heisst hier: der Handler ruft `pos_audio_emitter_start()` mit dem registrierten
+Namen. Auf der DC ist dieser Name aber eine **Sequenz** -- `API[367]` legt ihn in die
+Namenstabelle, `FUN_8c0d4c90` laedt `HeadHunter\Samples\<Name>.seq` dazu. Der Port hat ihn
+als **Einzelsample** behandelt.
+
+Gemessen, was `API[367]` tatsaechlich registriert (aus `tools/api_string_args.py`):
+
+    HQ\BarrelFire         .SEQ ja   .ADP NEIN
+    Hq\InsideLightning1   .SEQ ja   .ADP NEIN
+    Hq\InsideLightning2   .SEQ ja   .ADP NEIN
+    Hq\InsideThunder1     .SEQ ja   .ADP NEIN
+    Leila\LETHROB         .SEQ ja   .ADP ja
+
+Und korpusweit: **19 der 25 verschiedenen `.SEQ`-Namen haben gar keine gleichnamige
+`.ADP`.** Fuer die hat der Emitter kein Sample gefunden, still `-1` zurueckgegeben und
+**nichts gespielt** -- bei 527 Aufrufstellen allein fuer `API[376]`.
+
+> **Merksatz: "der Handler tut etwas" und "der Handler tut das Richtige" sind zwei
+> Messungen.** Balken 3 misst die erste. Fuenfzehn dieser APIs zaehlten als erledigt und
+> waren fuer die Mehrzahl ihrer Klaenge stumm.
+
+## Behoben, an genau einer Stelle
+
+`asb_emitter_register()` ist der gemeinsame Helfer der ganzen Familie
+(`API[368]`/`[370]`/`[371]`/`[372]`/`[376]`/`[377]`). Er versucht den Namen jetzt zuerst
+als `HEADHUNTER\SAMPLES\<Name>.SEQ` und faellt nur sonst auf das Einzelsample zurueck.
+
+## Der Beleg
+
+    HEADHUNTER\SAMPLES\HQ\BarrelFire.SEQ: 1 Schritt, 6.6 s
+      0 'Explosions\Carfire_loop'  6.6s  vol=0.25  loop=1  pitch=0
+    gestartet=1  aktiv=1  pos_audio=an
+
+Es gibt keine `BARRELFIRE.ADP` -- das echte Sample heisst `CARFIRE_LOOP`, liegt in einem
+anderen Verzeichnis, und **nur die Sequenz weiss das**. Sie traegt ausserdem die
+Lautstaerke 0.25 und die Schleifenflagge. Die Sequenzschicht ist also nicht nur ein
+Zeitgeber, sondern die Umlenkung, ohne die der Name gar nicht aufloesbar ist.
+
+## Bekannte Luecke, offen ausgewiesen
+
+Eine gestartete Sequenz bekommt **keinen Griff**: `API[369]` (anhalten) und `API[375]`
+(freigeben) koennen sie nicht stoppen, und der Helfer schiebt in diesem Fall `-1` auf den
+Stapel. Das steht so im Kommentar, statt hinter einem erfundenen Griff zu verschwinden --
+ein Skript, das einen Feuerklang startet und ihn nie loswird, ist ein anderes Problem als
+eines, das ihn nie hoert, und beide sollen unterscheidbar bleiben.
+
+Balken unveraendert bei 43,0 % -- diese sechs APIs galten laengst als wirksam. Der Balken
+kann diese Runde nicht sehen, und das ist genau ihr Punkt.
+
+## Naechster Schritt
+
+Der Griff. `seq_play_at()` gibt heute 1 oder 0 zurueck; ein Platzindex daraus und ein
+`seq_stop(handle)` waeren wenige Zeilen, und dann koennen `API[369]`/`API[375]` auch
+Sequenzen anhalten. Danach ist die Schicht vollstaendig genug, um die uebrigen
+`.SEQ`-Wiedergabearten (angeheftet, ohne Position, schleifend) daran zu haengen.

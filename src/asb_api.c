@@ -35,6 +35,7 @@
 #include "object_type.h"
 #include "ped_path.h"
 #include "traffic.h"
+#include "seq_loader.h"
 #include "puzzle_input.h"
 #include "cani_loader.h"
 #include "ui_text.h"
@@ -17392,8 +17393,38 @@ static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
      * Der steckt hinter `*0x8c270df4`, und das ist nicht gelesen.
      * `pos_audio_emitter_start()` braucht einen Namen; ohne ihn liesse sich
      * nur der Animationsteil setzen, und ein halber Befehl waere schlechter
-     * als ein ehrlicher Stumpf. */
-    asb_pop_int(s);
+     * als ein ehrlicher Stumpf.
+     *
+     * 2026-08-26 (todo (380)): UMGESETZT, Klangteil. `*0x8c270df4` ist
+     * aufgeloest -- `FUN_8c0c96e4` laedt dort einmalig die Sequenz
+     * `Bike_RSCHECKB`, also `HEADHUNTER\SAMPLES\BIKE\RSCHECKB.SEQ`
+     * (todo (378)). Die drei ROM-Konstanten aus `0x8c0c98dc` ff. sind
+     * 1500.0, 500.0 und 0.5; als Radienpaar plus Verstaerkung geordnet
+     * ergibt das innen 500, aussen 1500, Verstaerkung 0.5.
+     *
+     * Der Animationsteil (`FUN_8c0204e8(obj, 0)`) bleibt offen -- er setzt
+     * den Zustand des Kontrollpunktmarkers, und der Port hat fuer diese
+     * Objekte keinen Zustandsautomaten. Das ist als FEHLEND vermerkt, nicht
+     * stillschweigend weggelassen. */
+    int32_t ref = asb_pop_int(s);
+    GameObject *o = asb_resolve_obj(ref);
+    if (!o) return;
+
+    static SeqSound rscheck;
+    static int loaded = 0;       /* 0 = ungeprueft, 1 = da, -1 = fehlt */
+    if (loaded == 0) {
+        loaded = seq_load("HEADHUNTER\\SAMPLES\\BIKE\\RSCHECKB.SEQ", &rscheck)
+                 ? 1 : -1;
+        fprintf(stderr, "[seq] API[514]: RSCHECKB.SEQ %s%s\n",
+                loaded == 1 ? "geladen, Eintraege " : "NICHT gefunden", "");
+        if (loaded == 1)
+            fprintf(stderr, "[seq]   %d Schritte, %.1f s gesamt\n",
+                    rscheck.entry_count, seq_total_seconds(&rscheck));
+    }
+    if (loaded != 1) return;
+
+    seq_play_at(&rscheck, o->pos[0], o->pos[1], o->pos[2],
+                500.0f, 1500.0f, 0.5f);
 }
 
 static void api_515(asb_script_t *s)   /* [515] FUN_8c029468  play_cue_and_transition_animation(object) */

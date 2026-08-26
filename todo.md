@@ -32224,3 +32224,77 @@ Zehntelsekunden weiterschalten. Zwei Dinge sind dabei vorab zu messen statt anzu
 ob `Misc\EmptySample` und `Bike\RSCHECKB` sich ueberhaupt auf vorhandene `.ADP` aufloesen
 lassen (in `S14_FA.AHF` gibt es `RSCHECKB.SEQ`, aber kein `RSCHECKB.ADP`), und was
 `pos_audio_emitter_start()` als Namen erwartet.
+
+---
+
+(380) 2026-08-26 -- **`.SEQ` spielt. `API[514]` haengt daran -- und ein `head -8` hat mir
+in (379) eine fehlende Datei vorgetaeuscht.**
+
+## Umgesetzt
+
+- **Wiedergabe** in `seq_loader.c`: acht Plaetze (die DC hat 32), je Platz eine Sequenz
+  mit laufendem Schritt, Restzeit und Emittergriff. `seq_tick(dt)` zaehlt herunter und
+  schaltet weiter, `seq_reset()` haengt an derselben Lebensdauer wie die Emitter.
+- **`API[514]`** laedt einmalig `HEADHUNTER\SAMPLES\BIKE\RSCHECKB.SEQ` und spielt sie an
+  der Objektposition mit den ROM-Konstanten aus `0x8c0c98dc` ff. -- innen 500, aussen
+  1500, Verstaerkung 0.5.
+- **`scene_preview --seq <Eintrag>`**: laden, Schritte drucken, abspielen, takten. Ohne
+  Spiel, weil das Spiel diese API nicht erreicht (siehe unten).
+- Ein nicht aufloesbares Sample **meldet sich jetzt einmal**. Das trennt "still, weil
+  Pause" von "still, weil die Datei fehlt" -- ein Unterschied, den man sonst nie hoert.
+
+**Der DC-Takt bleibt unbekannt** (`docs/formats.md`, Nachtrag 2026-07-23). Was hier laeuft,
+ist die einzige von den Daten gestuetzte Lesart: `duration` in Zehntelsekunden, Schritt
+fuer Schritt. Im Kopf von `seq_loader.h` steht das als Annahme, nicht als Befund.
+
+## Gemessen
+
+    HEADHUNTER\SAMPLES\BIKE\RSCHECKB.SEQ: 2 Schritte, 1.8 s, loop_restart=0
+      0 'Misc\EmptySample' 0.4s vol=1.00 loop=0 pitch=0
+      1 'Bike\RSCHECKB'    1.4s vol=1.00 loop=0 pitch=0
+    gestartet=1  aktiv=1  pos_audio=an          (OpenAL Soft 1.25.2)
+      t=1.9s aktiv=0
+
+Die Sequenz liest sich als das, was sie ist: **0,4 Sekunden Stille, dann 1,4 Sekunden
+Kontrollpunktton.** Die 1,9 statt 1,8 sind die Taktweite -- der letzte Schritt endet
+NACH Ablauf seiner Zeit.
+
+Und ueber den ganzen Korpus: **alle 223 Eintraege aus 92 Dateien** loesen auf 32
+verschiedene, tatsaechlich vorhandene `.ADP` auf. Keine Leiche.
+
+## Die Berichtigung
+
+(379) endete mit der Warnung, `Bike\RSCHECKB` liesse sich vielleicht nicht aufloesen --
+"in `S14_FA.AHF` gibt es `RSCHECKB.SEQ`, aber kein `RSCHECKB.ADP`". Falsch. Es gibt sie,
+59162 Byte. Meine Archivliste war mit `head -8` abgeschnitten, und die Datei stand auf
+Platz neun.
+
+> **Merksatz: `head` ist ein Anzeigefilter, kein Suchergebnis.** Eine abgeschnittene
+> Liste sieht aus wie eine vollstaendige, und ich habe aus ihrer Luecke einen Befund
+> gemacht, der eine ganze Vorsichtsmassnahme im naechsten Eintrag begruendet hat. Das ist
+> derselbe Fehler wie die vier Nullscans dieser Sitzung, nur mit einem anderen Werkzeug.
+
+## Was das Spiel davon sieht: nichts
+
+`API[514]` wird von 22 Skripten gerufen, und **alle liegen in Archiven ohne `.ASW`**
+(`S14_FA.AHF`: 98 Eintraege, 1 `.ASB`, 0 `.ASW`). Die Levelszene sucht sich ihr Archiv
+ueber die erste gefundene `.ASW` -- diese Archive werden also nie zur Levelszene, und
+ihre Skripte laufen nie.
+
+Das ist kein Fehler dieser Runde, sondern eine Eigenschaft der Archivauswahl in
+`game_main.c` -- der Arbeitsstand des Nutzers. Deshalb der Umweg ueber `--seq`: die Kette
+ist damit von der Archivdatei bis zum OpenAL-Emitter durchgemessen, ohne fremde Dateien
+anzufassen.
+
+## Balken
+
+**42,8 % -> 43,0 % (266/619)** -- `API[514]` zaehlt jetzt als wirksam. Ehrlich dazu:
+seine 181 Aufrufstellen werden im Port nie erreicht, solange die Archivauswahl steht.
+Der Balken misst, ob der Handler etwas tut, nicht ob er drankommt.
+
+## Naechster Schritt
+
+Die uebrigen `.SEQ`-Rufer. `FUN_8c0d5de8` hat rund neun Geschwister, je einer fuer eine
+andere Wiedergabeart (angeheftetes Objekt, ohne Position, schleifend). Wer von ihnen an
+einer `CALL_API` haengt, ist eine Tabellenabfrage -- und jeder Treffer ist jetzt billig,
+weil Lader, Takt und Emitterweg stehen.

@@ -72,4 +72,34 @@ int seq_load(const char *path, SeqSound *out);
 /* Gesamtdauer in Sekunden -- die Summe der Schritte. */
 float seq_total_seconds(const SeqSound *s);
 
+/* ---------------------------------------------------------------------
+ * Wiedergabe
+ * ---------------------------------------------------------------------
+ * Eine Sequenz an einer Weltposition starten. Der Takt schaltet Schritt fuer
+ * Schritt weiter und startet je Schritt dessen Sample ueber
+ * `pos_audio_emitter_start()`.
+ *
+ * **Der DC-Takt ist NICHT bekannt.** Die Konstruktorfamilie (`FUN_8c0d5de8`
+ * und Geschwister) ist gefunden, der Bildtakt, der eine Sequenz
+ * weiterschaltet, nie (`docs/formats.md`, Nachtrag 2026-07-23). Was hier
+ * laeuft, ist die einzige Lesart, die die Daten stuetzen: `duration` ist in
+ * Zehntelsekunden (gemessen ueber 223 Eintraege, todo (379)), also laeuft
+ * jeder Schritt so lange und danach kommt der naechste. `loop_restart` ist
+ * im ganzen Korpus 0, wird also gelesen, aber nie gebraucht.
+ *
+ * Rueckgabe: 1 wenn gestartet. */
+int  seq_play_at(const SeqSound *s, float x, float y, float z,
+                 float ref_dist, float max_dist, float gain);
+
+/* Ein Bild weiter. `dt` in Sekunden. */
+void seq_tick(float dt);
+
+/* Alles anhalten -- beim Levelwechsel, wie die Emitter selbst. */
+void seq_reset(void);
+
+/* Wie viele Sequenzen gerade laufen, und wie viele seit dem Zuruecksetzen
+ * gestartet wurden -- die beiden Messwerte. */
+int  seq_active_count(void);
+int  seq_started_count(void);
+
 #endif /* HH_SEQ_LOADER_H */

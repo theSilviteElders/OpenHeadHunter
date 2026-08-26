@@ -31859,3 +31859,79 @@ Diese Runde ist Zielwahl, keine Umsetzung. Balken unveraendert bei 42,8 %.
 ueber das Dekompilat, wie bei `FUN_8c0112c0` in (366). Gesucht ist die Fortschreibungs-
 regel und die Bedeutung der fuenf von den APIs geschriebenen Felder. Erst danach ist ein
 Nachbau mehr als geraten.
+
+---
+
+(375) 2026-08-26 -- **Die Rampe ist gelesen: 47 Befehle, kein Auslegungsspielraum. Und
+eine Berichtigung an (374)s eigener Zusammenfassung.**
+
+## `FUN_8c0c8ad4`, vollstaendig
+
+Ueber die Zerlegung statt das Dekompilat, wie in (366). 47 Befehle:
+
+    step = *0x8c270b58;
+    if (step == 0.0) goto ausgabe;               fcmp/eq gegen fldi0
+    cur  = *0x8c270b50 + step;                   fadd
+    *0x8c270b50 = cur;
+    ziel = *0x8c270b54;
+    if (step < 0.0) { if (ziel > cur) klemmen; }
+    else            { if (cur > ziel) klemmen; }
+    klemmen:  *0x8c270b50 = ziel;  *0x8c270b58 = 0.0;
+    ausgabe:  FUN_8c02e3c8(*0x8c270b50);
+
+Eine **lineare Rampe mit Anschlag und Selbstabschaltung**: laufender Wert bei `b50`, Ziel
+bei `b54`, Schrittweite je Bild bei `b58`, und `b58 = 0` ist der Ruhezustand. Die
+Richtungsfallunterscheidung ist echt (zwei `fcmp/gt` mit vertauschten Operanden), nicht
+Ghidra-Rauschen -- deshalb funktioniert die Rampe in beide Richtungen.
+
+## Wohin der Wert geht
+
+    FUN_8c02e3c8(v):   DAT_8c14882c = (int)(v * DAT_8c148834);
+                       DAT_8c148830 = DAT_8c148838;
+
+`0x8c14882c` und `0x8c148830` haben genau sechs Nutzer, und die liegen alle in einem
+engen Cluster: `FUN_8c02ccbc`, `FUN_8c02d0ce`, `FUN_8c02d6c8`, `FUN_8c02da5c`,
+`FUN_8c02ded0` -- **und `FUN_8c02da5c` ist der in diesem Projekt bereits benannte
+Sound-Trigger**. Dazu `FUN_8c0d3798`, das denselben Cluster ruft UND `FUN_8c09aeb2`
+(Weltposition aus Matrix) plus Matrixhelfer, also 3D-Audio.
+
+**Die Rampe speist also die Audioschicht.** Ein ganzzahliger Wert aus "Rampe mal Faktor"
+in einem Sound-Cluster liest sich als Lautstaerke oder Daempfung -- **das ist eine Lesart,
+kein Befund**: was `0x8c14882c` genau bedeutet, steht nicht fest, und `FUN_8c0d3798`
+behandelt es als Float mit einer Vorzeichenkorrektur, was eher nach einem Zaehler oder
+einer Entfernung aussieht als nach einem 0..127-Lautstaerkewert.
+
+## Berichtigung zu (374)
+
+Dort steht, `API[116]`/`[117]`/`[118]` und `API[386]` schrieben "in denselben Speicher"
+und seien "eine Sache". Genauer:
+
+    0x8c270b50/54/58   die drei Rampenfelder -- das ist, was der Takt benutzt
+    0x8c270b5c + i*0x50   die Tabelle, in die 116/117/118 schreiben (+0x38..+0x48)
+
+Die Tabelle beginnt unmittelbar **hinter** den Rampenfeldern. `API[386]`s Helfer fasst
+beide an, weshalb sie im Adressbild zusammenfallen -- aber der Takt `FUN_8c0c8ad4` liest
+**nur** die drei Rampenfelder und nie die Tabelle. Es sind zwei benachbarte Dinge, nicht
+eines.
+
+> **Merksatz: benachbarte Adressen sind kein Beleg fuer ein gemeinsames System.** In (374)
+> habe ich aus "schreibt in denselben Speicherbereich" ein "ist dasselbe Subsystem"
+> gemacht, und die 329 Aufrufstellen klangen dadurch geschlossener, als sie sind.
+
+## Stand
+
+    gelesen    der Rampentakt, byteweise, ohne Rest
+    gelesen    der unmittelbare Verbraucher FUN_8c02e3c8
+    eingegrenzt   der Cluster dahinter ist Audio (ueber FUN_8c02da5c)
+    offen      was 0x8c14882c bedeutet
+    offen      wofuer die 0x50-Tabelle da ist -- also was 116/117/118 wirklich setzen
+
+Nichts umgesetzt. Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+Die beiden Teile trennen und den kleineren zuerst nehmen: **`API[386]` allein** ist jetzt
+nachbaubar -- drei Floats und ein Bildtakt, alles gelesen. Was fehlt, ist nur das Ziel:
+solange `0x8c14882c` unbenannt ist, kann der Port die Rampe rechnen, aber nichts damit
+tun. Deshalb zuerst `FUN_8c02d0ce` oder `FUN_8c02ded0` lesen -- die kleinsten Nutzer des
+Werts -- statt gleich das 3D-Audio `FUN_8c0d3798`.

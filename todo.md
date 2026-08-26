@@ -31780,3 +31780,82 @@ und beides liegt in einer Datei, die mir nicht gehoert. Statt weiter daran zu zi
 waere jetzt eine andere Baustelle dran -- die Balken sagen, wo: 355 der 619
 `CALL_API`-Eintraege sind weiterhin wirkungslos, und das ist die groesste bekannte Luecke
 des Ports.
+
+---
+
+(374) 2026-08-26 -- **Von "355 wirkungslose APIs" zu einem benannten Ziel: vier APIs, 329
+Aufrufstellen, eine Tabelle.**
+
+(373) endete mit dem Hinweis, dass Balken 3 die groesste bekannte Luecke zeigt. Statt
+darin zu stochern, eine Rangliste aus zwei Listen, die beide schon vorlagen.
+
+## Die Rangliste
+
+Handler nach derselben Regel eingestuft, die der Balken benutzt (nur `asb_pop_*` /
+`asb_push_*` / `(void)s` im Rumpf = wirkungslos), gekreuzt mit den Korpuszahlen aus
+`api_sites.txt`. **307 wirkungslose Handler.** Die Spitze:
+
+    API[514]  181 Stellen / 17 Skripte   npc_state_op
+    API[ 51]  127 / 19                    set_object_type_subrecord_flags_0x1020
+    API[536]  111 / 17                    show_vrmenu_message
+    API[118]   92 / 45                    set_simulation_world_param_c
+    API[117]   92 / 45                    set_simulation_world_param_b
+    API[116]   92 / 45                    set_simulation_world_param_a
+    API[230]   74 / 74                    transition_to_menu
+    API[374]   73 / 72                    init_menu_and_level_sfx_banks
+
+Wichtig fuer die Deutung des Balkens: **nicht alle 307 sind Luecken.** `API[139]` steht
+mit 55 Stellen darin und ist ein *bestaetigter* echter No-op -- der Balken kann das nicht
+unterscheiden, und wer die Zahl liest, sollte es wissen.
+
+## Das gewaehlte Ziel
+
+`API[116]`/`[117]`/`[118]` sind keine drei Sachen, sondern eine: drei Trampoline in
+dasselbe Modul (`FUN_8c0c9000`/`9040`/`9070`), die in **eine** Tabelle schreiben. Und
+`API[386]` (`start_value_interpolation`, 53 Stellen / 44 Skripte) schreibt in denselben
+Speicher.
+
+**Zusammen 329 Aufrufstellen ueber rund 45 Skripte** -- die breiteste
+zusammenhaengende Luecke, die die Liste hergibt, und sie braucht weder Renderer noch
+Assets, nur eine Tabelle und einen Bildtakt.
+
+    Basis    0x8c270b5c,  Schrittweite 0x50
+    API[116] -> +0x38, +0x3c   (zwei Floats)
+    API[117] -> +0x40          (ein Float)
+    API[118] -> +0x44, +0x48   (zwei Floats)
+    API[386] -> die Kopffelder 0x8c270b50..0x8c270b5c
+    Takt     FUN_8c0c8ad4, erreicht aus FUN_8c04efe0 -- der Bildschleife
+
+`FUN_8c0c8ad4` hat die Gestalt eines Akkumulators: solange ein Feld ungleich 0 ist, wird
+ein Wert um einen Betrag fortgeschrieben. Das reicht, um das Subsystem zu BENENNEN
+(Wertinterpolation je Platz), nicht um es nachzubauen -- die genaue Regel steckt in
+FPSCR-Rauschen und ist noch nicht ausgelesen.
+
+## Und wieder ein Nullergebnis, das meine Methode war
+
+Ghidra schrieb die Schreibziele als `iVar1 + -0x73d8f46c`, also `0x8c270b94`. Ein
+ROM-weiter Literalscan auf genau diese Adresse fand **0 Treffer** -- und die Versuchung
+war, daraus etwas ueber die Tabelle zu schliessen.
+
+Die Zerlegung zeigt den Grund: der Code laedt `0x8c270b5c` aus dem Literalpool und
+adressiert mit `mov #56,r0`, also `+0x38`. **Ghidra hatte Basis und Offset
+zusammengefaltet**, und die gefaltete Adresse steht nirgends im ROM.
+
+> **Merksatz: eine Adresse aus einem Dekompilat ist eine BERECHNUNG, keine Fundstelle.**
+> Das ist der dritte Nullscan dieser Sitzung, der an meiner eigenen Eingabe lag ((363)
+> ftrv-Kodierung, (365) Scanumfang, jetzt die gefaltete Adresse). Alle drei haetten sich
+> als Befund gut gelesen.
+
+Nebenbei bestaetigt der richtige Wert die Tabelle doppelt: `0x8c270b5c` kommt **10-mal**
+als Literal vor, `0x8c270b94` **null-mal**.
+
+## Nichts umgesetzt
+
+Diese Runde ist Zielwahl, keine Umsetzung. Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+`FUN_8c0c8ad4` sauber lesen -- 102 Zeilen, aber FP-lastig, also ueber die Zerlegung statt
+ueber das Dekompilat, wie bei `FUN_8c0112c0` in (366). Gesucht ist die Fortschreibungs-
+regel und die Bedeutung der fuenf von den APIs geschriebenen Felder. Erst danach ist ein
+Nachbau mehr als geraten.

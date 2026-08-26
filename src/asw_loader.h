@@ -14,6 +14,29 @@ typedef struct {
     uint16_t surface;     /* +0x08 Untergrundart, siehe gbsp_ground  */
 } GbspGroundTri;
 
+/* Ein Eintrag des gemeinsamen Objektregisters -- des Port-Gegenstuecks zu
+ * `*0x8c2d3030`. Auf der DC tragen sich dort ZWEI Erzeuger ein, in
+ * Dateireihenfolge: `FUN_8c0bade4` je `OBJS`-Satz und der `.ASW`-Lader selbst
+ * je `LGTS`-Satz (`0x8c0bcab2`, mit dem Ergebnis des Lichtlesers
+ * `FUN_8c0b9df8`). Genau dieses Feld indizieren die Bodendreiecke.
+ *
+ * Belegt ueber den ganzen Korpus, siehe todo.md (393): gegen `OBJS + LGTS`
+ * haelt die Grenze in 81 von 81 Dateien, und der knappste Fall beruehrt sie
+ * exakt (E2_HQ_2: 390 + 3 = 393 Eintraege, groesster Index 392).
+ *
+ * `ordinal` ist die laufende Nummer INNERHALB der eigenen Art -- fuer
+ * `ASW_REG_LGTS` also der Index in `asw_light(i)`, fuer `ASW_REG_OBJS` die
+ * Nummer des OBJS-Satzes in der Datei. Der Verweis auf ein erzeugtes
+ * GameObject fehlt noch: der Port legt Objekte an vier verschiedenen Stellen
+ * an und erzeugt fuer 691 OBJS-Saetze nur 330 Objekte. Diese Zuordnung ist
+ * der naechste Schritt und wird hier bewusst NICHT geraten. */
+typedef enum { ASW_REG_OBJS = 0, ASW_REG_LGTS = 1 } AswRegKind;
+
+typedef struct {
+    uint8_t kind;      /* AswRegKind */
+    int     ordinal;   /* laufende Nummer innerhalb der Art */
+} AswRegEntry;
+
 
 // ASW tag constants (4-byte ASCII)
 #define ASW_TAG(a,b,c,d) ((uint32_t)((a)|((b)<<8)|((c)<<16)|((d)<<24)))
@@ -27,6 +50,11 @@ typedef struct {
  * Dieser Port parst sie seit 2026-08-26; einen Verbraucher hat er noch
  * nicht, und das steht hier, damit die Zahl nicht fuer eine Wirkung
  * gehalten wird. */
+/* Das gemeinsame Objektregister des zuletzt geladenen Levels. */
+int                asw_registry_count(void);
+const AswRegEntry *asw_registry_entry(int i);
+void               asw_registry_reset(void);
+
 int                  asw_ground_tri_count(void);
 const GbspGroundTri *asw_ground_tri(int i);
 void                 asw_ground_tris_reset(void);

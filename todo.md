@@ -33588,3 +33588,65 @@ ist das kein neuer Parser, sondern ein Zaehler und ein Feld: je `OBJS`- und je
 Licht (oder NULL, wo der Port nichts erzeugt). Pruefbar ohne Spiel: die Eintragszahl je
 Level muss `OBJS + LGTS` sein, und `max(obj_index) < Eintragszahl` muss fuer alle 81
 Dateien gelten -- dieselbe Messung wie oben, nur aus dem Port statt aus Python.
+
+---
+
+(394) 2026-08-27 -- **Die Probe sollte eine Formsache sein und hat einen Laderfehler
+gefunden: der `.ASW`-Tag-Lauf dieses Ports sieht nur die Haelfte der OBJS-Saetze.**
+
+## Gebaut
+
+Das in (393) verlangte Register: `AswRegEntry {kind, ordinal}`, angehaengt je `OBJS`- und
+je `LGTS`-Tag im Tag-Lauf von `asw_load`, dazu `asw_registry_count()`/`_entry()`/`_reset()`.
+`ordinal` ist die laufende Nummer innerhalb der eigenen Art -- fuer Lichter also der Index
+in `asw_light(i)`. Den Verweis auf ein erzeugtes GameObject traegt es bewusst NICHT: der
+Port legt Objekte an vier Stellen an, und diese Zuordnung waere geraten.
+
+## Die Probe, und was sie stattdessen zeigte
+
+    Level            Register        Bytestrom          groesster Index
+    E2_GASSTATION    254 (235+19)    404+20 = 424       419    PASST NICHT
+    E2_HQ_2          236 (234+ 2)    390+ 3 = 393       392    PASST NICHT
+    E2_HQ_3          385 (330+55)    691+55 = 746       743    PASST NICHT
+
+Die Bytestromzahl ist bewusst mitgedruckt: sie ist die einzige vom Tag-Lauf **unabhaengige**
+Zahl, und nur mit ihr laesst sich "der Index passt nicht" von "unser Lauf ist unvollstaendig"
+unterscheiden. Sie reicht in allen drei Faellen, und in `E2_HQ_2` **exakt** (393 Eintraege,
+groesster Index 392) -- dieselbe beruehrte Grenze wie in (393), jetzt aus dem Port heraus.
+
+> Damit ist die Aussage umgedreht: der Indexraum stimmt, **der Lauf ist unvollstaendig.**
+> `asw_load` besucht fuer `E2_HQ_3` 330 von 691 OBJS-Saetzen. Dass die Zahl 330 genau der
+> Zahl der erzeugten GameObjects entspricht ("330 objects" in derselben Ausgabe), ist kein
+> Zufall: was der Lauf nicht sieht, wird auch nicht gebaut.
+
+Das ist ein Laderfehler, kein Registerfehler, und er ist aelter als alles aus dieser
+Sitzung. Er erklaert womoeglich auch Beobachtungen aus anderen Runden -- fehlende
+Levelgeometrie ist bisher immer als "Inline-Geometrie fehlt" oder "LOD" gedeutet worden
+(siehe `project_lod_object_resolution`).
+
+## Wieder eine Vorpruefung, die den Plan gestoppt hat
+
+Zum dritten Mal in Folge: (392) fing die falsche Materialquelle ab, (393) den falschen
+Objektraum, (394) den unvollstaendigen Lauf. Alle drei waeren im Code zunaechst plausibel
+gelaufen. Die Probe war jedes Mal billiger als die Fehlersuche danach.
+
+## Nebenbei: die Konfiguration ist wieder im Ursprung
+
+`headhunter.cfg` steht wieder auf `f4bbf52bef7adfc6af6def3bd0f58eb7`, dem Stand vom Beginn
+der Sitzung. Der gesamte Drift ueber alle Runden war **eine Zeile**, `ahf_index` (58 ->
+zuletzt 15), von den kopflosen Messlaeufen beim sauberen Beenden zurueckgeschrieben. Die
+Sicherung war zwischendurch selbst verunreinigt worden, weil sie VOR einem Lauf angelegt
+wurde, dessen Vorgaenger die Datei schon veraendert hatte. Es liegt jetzt eine
+schreibgeschuetzte Urfassung daneben; kuenftig wird daraus zurueckgespielt, nicht aus einer
+frisch gezogenen Kopie.
+
+Balken unveraendert bei 43,3 %.
+
+## Naechster Schritt
+
+Finden, wo der Tag-Lauf OBJS-Saetze verliert. Die Stelle ist eingegrenzt: `asw_load`s
+Schleife zaehlt 330, im Bytestrom stehen 691, und die Differenz ist fast genau ein Faktor
+zwei -- das riecht nach einem Unterparser, der ein Objekt mitsamt seinem Nachfolger
+verschluckt, nicht nach verstreuten Einzelfehlern. Messbar ohne Ratespiel: die Offsets
+aller Bytestrom-Treffer mit den Offsets vergleichen, an denen die Schleife ein `TAG_OBJS`
+sieht, und die erste Luecke ausdrucken. Danach ist die Frage klein.

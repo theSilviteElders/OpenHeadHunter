@@ -1737,6 +1737,40 @@ static void lod_cull_pass(ObjectManager *mgr, int start)
 static GbspGroundTri *g_ground_tris;
 static int            g_ground_count;
 
+/* Das gemeinsame Objektregister, siehe AswRegEntry in asw_loader.h. */
+static AswRegEntry *g_registry;
+static int          g_registry_count, g_registry_cap;
+static int          g_reg_objs, g_reg_lgts;
+
+static void asw_registry_add(AswRegKind kind)
+{
+    if (g_registry_count == g_registry_cap) {
+        int cap = g_registry_cap ? g_registry_cap * 2 : 256;
+        AswRegEntry *n = (AswRegEntry *)realloc(g_registry, (size_t)cap * sizeof(*n));
+        if (!n) return;                 /* still weiterzaehlen waere schlimmer */
+        g_registry = n; g_registry_cap = cap;
+    }
+    AswRegEntry *e = &g_registry[g_registry_count++];
+    e->kind = (uint8_t)kind;
+    e->ordinal = (kind == ASW_REG_LGTS) ? g_reg_lgts++ : g_reg_objs++;
+}
+
+int asw_registry_count(void) { return g_registry_count; }
+
+const AswRegEntry *asw_registry_entry(int i)
+{
+    if (i < 0 || i >= g_registry_count) return NULL;
+    return &g_registry[i];
+}
+
+void asw_registry_reset(void)
+{
+    free(g_registry);
+    g_registry = NULL;
+    g_registry_count = g_registry_cap = 0;
+    g_reg_objs = g_reg_lgts = 0;
+}
+
 int asw_ground_tri_count(void) { return g_ground_count; }
 
 const GbspGroundTri *asw_ground_tri(int i)
@@ -1758,8 +1792,9 @@ int asw_load(const char *path, ObjectManager *mgr)
         fprintf(stderr, "[asw] not found: %s\n", path);
         return -1;
     }
-    /* Bodendreiecke gehoeren zum Level, nicht zum Vorgaenger. */
+    /* Bodendreiecke und Register gehoeren zum Level, nicht zum Vorgaenger. */
     asw_ground_tris_reset();
+    asw_registry_reset();
     int file_size = game_ahf_entry_size();
     const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
     if (!data || file_size < 12) {
@@ -1797,6 +1832,7 @@ int asw_load(const char *path, ObjectManager *mgr)
             break;
 
         case TAG_LGTS: {
+            asw_registry_add(ASW_REG_LGTS);
             /* Was: a hand-fitted parse that read the colour at a guessed offset,
                treated LGTS as a fixed 28-byte record, and stopped at NOPO --
                leaving 'offset' inside the block's own sub-tag stream, so the
@@ -1866,6 +1902,7 @@ int asw_load(const char *path, ObjectManager *mgr)
         }
 
         case TAG_OBJS:
+            asw_registry_add(ASW_REG_OBJS);
             expect_name = 1;
             in_object = 0;
             break;
@@ -2090,6 +2127,34 @@ gbsp_done:
                     if (hist[m]) fprintf(stderr, " %d=%u", m, hist[m]);
                 if (other) fprintf(stderr, "  ausserhalb 0..15: %u", other);
                 fprintf(stderr, "\n");
+
+                /* Die Probe aus todo.md (393), jetzt aus dem Port statt aus
+                 * Python: passt jeder Objektindex der Dreiecke in das
+                 * gemeinsame Register? Ein "max < Anzahl" allein waere
+                 * schwach, darum wird der GROESSTE Index mitgedruckt -- er
+                 * muss die Grenze beruehren, nicht bloss unterschreiten. */
+                int mx = -1;
+                for (int k = 0; k < g_ground_count; k++)
+                    if (g_ground_tris[k].obj_index > mx)
+                        mx = (int)g_ground_tris[k].obj_index;
+                /* Zum Vergleich: wieviele OBJS/LGTS-Marken stehen ueberhaupt
+                 * in der Datei? Ein reiner Bytescan zaehlt auch Zufallstreffer
+                 * mit, ist aber die einzige vom Tag-Lauf UNABHAENGIGE Zahl --
+                 * und genau die braucht es, um zu sehen, ob der Lauf
+                 * vollstaendig ist. */
+                int scan_objs = 0, scan_lgts = 0;
+                for (int k = 0; k + 4 <= file_size; k++) {
+                    if (!memcmp(data + k, "OBJS", 4)) scan_objs++;
+                    else if (!memcmp(data + k, "LGTS", 4)) scan_lgts++;
+                }
+                fprintf(stderr, "[asw] Register: %d Eintraege (%d OBJS + %d LGTS), "
+                                "im Bytestrom %d + %d = %d, "
+                                "groesster Dreiecksindex %d -> %s\n",
+                        g_registry_count, g_reg_objs, g_reg_lgts,
+                        scan_objs, scan_lgts, scan_objs + scan_lgts, mx,
+                        (mx < g_registry_count) ? "passt"
+                        : (mx < scan_objs + scan_lgts) ? "PASST NICHT (Bytestrom wuerde reichen)"
+                        : "PASST NICHT (auch der Bytestrom nicht)");
             }
             break;
         }

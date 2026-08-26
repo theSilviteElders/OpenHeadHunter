@@ -51,6 +51,69 @@ void pos_audio_emitter_stop(int handle);
 /* API[375]: stop and release the slot for reuse. */
 void pos_audio_emitter_free(int handle);
 
+
+/* ---------------------------------------------------------------------
+ * Attached emitters -- ROM ground truth, FUN_8c0d44c0 / FUN_8c0d4892.
+ *
+ * The DC emitter record carries an OWNER POINTER at +0x18. Two of the six
+ * registration entry points take it as their first script argument:
+ * API[371] (FUN_8c027718 -> FUN_8c0d44c0) and API[372] (FUN_8c027798 ->
+ * FUN_8c0d4892). Neither writes a position of its own -- FUN_8c0d44c0 has
+ * no store to +0x00/+0x04/+0x08 at all. The position comes from the owner,
+ * every frame, in the spatialiser FUN_8c0d2a70 (reached from the per-frame
+ * sound tick FUN_8c0d3798):
+ *
+ *     if (rec->owner) FUN_8c09aeb2(rec->owner + 8, rec);
+ *
+ * and FUN_8c09aeb2 copies +0xc / +0x1c / +0x2c out of `owner + 8` -- the
+ * translation column of a 3x4 row-major matrix, i.e. exactly this port's
+ * m[3] / m[7] / m[11]. So an attached emitter sits on its object's world
+ * transform and follows it.
+ *
+ * The owner also picks the type byte at +0x3e, which is where the earlier
+ * reading in asb_api.c was wrong: FUN_8c0d44c0 branches on `owner != 0`,
+ * NOT on the two radii (that rule is FUN_8c0d4294's, i.e. API[368]/[370]).
+ *
+ *     owner == 0 : type 9 (one-shot) / 10 (looping)  -- non-positional
+ *     owner != 0 : type 6 (one-shot) /  5 (looping)  -- 3D, attached
+ *
+ * The full enumeration, cross-checked against FUN_8c0d2a3a (looping test
+ * = {1,5,10}) and FUN_8c0d3798's finish test ({2,6,9}):
+ *
+ *     1 / 2  positional, fixed coordinates   (API[368]/[370])
+ *     5 / 6  positional, attached to owner   (API[371]/[372])
+ *     9 / 10 non-positional                  (either, owner/radii zero)
+ */
+
+/* Move a running emitter. Also the primitive behind the attachment tick. */
+void pos_audio_emitter_set_position(int handle, float x, float y, float z);
+
+/* Bind a running emitter to an object slot (as understood by objman_get()).
+ * Pass -1 to detach. An attached emitter's coordinates are overwritten from
+ * the object every tick, so the ones given at start time stop mattering. */
+void pos_audio_emitter_attach(int handle, int obj_handle);
+
+/* Per-frame refresh of every attached emitter -- the port's FUN_8c0d2a70
+ * owner re-sample. Cheap and a no-op when nothing is attached. */
+void pos_audio_tick(void);
+
+/* How many emitters are currently attached (diagnostics). */
+int  pos_audio_attached_count(void);
+
+/* Diagnose: jeden angehefteten Emitter mit Besitzerplatz und aktueller
+ * Weltposition auf stderr. Der Punkt ist die Position -- vor der Anheftung
+ * standen genau diese Klaenge auf (0,0,0), weil API[371]/[372] gar keine
+ * Koordinaten uebergeben. */
+void pos_audio_attached_dump(const char *tag);
+
+/* Selbsttest der Nachfuehrung: den Besitzer des ersten angehefteten Emitters
+ * um einen bekannten Betrag verschieben, `pos_audio_tick()` laufen lassen,
+ * die Position aus OpenAL zurueckLESEN und wieder zuruecksetzen. Druckt
+ * beide Werte, damit "hat nachgezogen" an Zahlen haengt und nicht daran,
+ * dass die Funktion aufgerufen wurde. Gibt 1 zurueck, wenn getestet
+ * wurde, 0 wenn nichts angeheftet war. */
+int  pos_audio_attach_selftest(const char *tag);
+
 /* Stop and delete all AL sources + buffers (call before loading a new level). */
 void pos_audio_clear_sources(void);
 

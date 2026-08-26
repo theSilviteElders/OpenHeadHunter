@@ -1,6 +1,7 @@
 #include "positional_audio.h"
 #include "audio64.h"
 #include "ahf_manager.h"
+#include "object.h"
 #include <AL/al.h>
 #include <AL/alc.h>
 #include <stdio.h>
@@ -17,6 +18,9 @@ static int         s_enabled = 0;
 typedef struct {
     ALuint src;
     int    in_use;
+    int    owner;   /* Objektplatz, an dem der Emitter haengt; -1 = keiner.
+                     * Entspricht dem Besitzerzeiger auf +0x18 des
+                     * DC-Emittersatzes (FUN_8c0d44c0). */
 } PosSource;
 
 static PosSource s_sources[MAX_POS_SOURCES];
@@ -215,6 +219,7 @@ static int start_source(const char *wsnd_name,
     }
     alSourcePlay(ps->src);
     ps->in_use = 1;
+    ps->owner  = -1;
 
     if (verbose)
         fprintf(stderr, "[pos_audio] source %d: '%s' at (%.0f,%.0f,%.0f) r=%.0f..%.0f\n",
@@ -262,6 +267,120 @@ void pos_audio_emitter_free(int handle)
     alSourceStop(s_sources[handle].src);
     alDeleteSources(1, &s_sources[handle].src);
     s_sources[handle].in_use = 0;
+    s_sources[handle].owner  = -1;
+}
+
+void pos_audio_emitter_set_position(int handle, float x, float y, float z)
+{
+    if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;
+    if (!s_sources[handle].in_use) return;
+    alSource3f(s_sources[handle].src, AL_POSITION, x, y, z);
+}
+
+void pos_audio_emitter_attach(int handle, int obj_handle)
+{
+    if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES) return;
+    if (!s_sources[handle].in_use) return;
+    s_sources[handle].owner = obj_handle;
+    /* Sofort einmal nachziehen, damit ein Emitter nicht ein Bild lang an
+     * der Stelle steht, an der er angemeldet wurde. */
+    if (obj_handle >= 0) pos_audio_tick();
+}
+
+int pos_audio_attached_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_POS_SOURCES; i++)
+        if (s_sources[i].in_use && s_sources[i].owner >= 0) n++;
+    return n;
+}
+
+/* Der Besitzer-Nachzug aus FUN_8c0d2a70. Die DC liest die Ortsspalte einer
+ * 3x4-Matrix (`FUN_8c09aeb2`: +0xc/+0x1c/+0x2c ab `besitzer+8`); im Port ist
+ * das `world_matrix[3]/[7]/[11]` -- aber nur, wenn das Objekt die Matrix
+ * ueberhaupt fuehrt. Objekte aus `objman_create_from_aob` tragen stattdessen
+ * `pos`, und ein bedingungsloser Zugriff auf `world_matrix` haette jeden
+ * solchen Emitter auf (0,0,0) gezogen -- derselbe Fehler, der im
+ * Bodenschatten schon einmal drinstand (siehe object_type.c). */
+void pos_audio_tick(void)
+{
+    if (!s_enabled) return;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return;
+
+    for (int i = 0; i < MAX_POS_SOURCES; i++) {
+        PosSource *ps = &s_sources[i];
+        if (!ps->in_use || ps->owner < 0) continue;
+
+        GameObject *o = objman_get(mgr, ps->owner);
+        if (!o) { ps->owner = -1; continue; }
+
+        float x, y, z;
+        if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+            x = o->world_matrix[3]; y = o->world_matrix[7]; z = o->world_matrix[11];
+        } else {
+            x = o->pos[0]; y = o->pos[1]; z = o->pos[2];
+        }
+        alSource3f(ps->src, AL_POSITION, x, y, z);
+    }
+}
+
+void pos_audio_attached_dump(const char *tag)
+{
+    ObjectManager *mgr = objman_get_global();
+    for (int i = 0; i < MAX_POS_SOURCES; i++) {
+        PosSource *ps = &s_sources[i];
+        if (!ps->in_use || ps->owner < 0) continue;
+        ALfloat p[3] = { 0.0f, 0.0f, 0.0f };
+        if (s_enabled) alGetSource3f(ps->src, AL_POSITION, &p[0], &p[1], &p[2]);
+        GameObject *o = mgr ? objman_get(mgr, ps->owner) : NULL;
+        fprintf(stderr, "%s Emitter %d <- Objekt %d%s: (%.1f, %.1f, %.1f)\n",
+                tag ? tag : "[anheftung]", i, ps->owner,
+                o ? "" : " (leer!)", p[0], p[1], p[2]);
+    }
+}
+
+int pos_audio_attach_selftest(const char *tag)
+{
+    if (!s_enabled) return 0;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return 0;
+
+    for (int i = 0; i < MAX_POS_SOURCES; i++) {
+        PosSource *ps = &s_sources[i];
+        if (!ps->in_use || ps->owner < 0) continue;
+        GameObject *o = objman_get(mgr, ps->owner);
+        if (!o) continue;
+
+        ALfloat before[3] = { 0, 0, 0 }, after[3] = { 0, 0, 0 };
+        alGetSource3f(ps->src, AL_POSITION, &before[0], &before[1], &before[2]);
+
+        const float dx = 1000.0f, dy = 250.0f, dz = -500.0f;
+        int wm = (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) != 0;
+        float save[3];
+        if (wm) { save[0]=o->world_matrix[3]; save[1]=o->world_matrix[7]; save[2]=o->world_matrix[11];
+                  o->world_matrix[3]+=dx; o->world_matrix[7]+=dy; o->world_matrix[11]+=dz; }
+        else    { save[0]=o->pos[0]; save[1]=o->pos[1]; save[2]=o->pos[2];
+                  o->pos[0]+=dx; o->pos[1]+=dy; o->pos[2]+=dz; }
+
+        pos_audio_tick();
+        alGetSource3f(ps->src, AL_POSITION, &after[0], &after[1], &after[2]);
+
+        if (wm) { o->world_matrix[3]=save[0]; o->world_matrix[7]=save[1]; o->world_matrix[11]=save[2]; }
+        else    { o->pos[0]=save[0]; o->pos[1]=save[1]; o->pos[2]=save[2]; }
+        pos_audio_tick();
+
+        fprintf(stderr,
+                "%s Nachfuehrung: Emitter %d an Objekt %d, Versatz (%.0f,%.0f,%.0f)\n"
+                "%s   vorher (%.1f, %.1f, %.1f) -> nachher (%.1f, %.1f, %.1f)  = %s\n",
+                tag, i, ps->owner, dx, dy, dz, tag,
+                before[0], before[1], before[2], after[0], after[1], after[2],
+                (after[0]-before[0] == dx && after[1]-before[1] == dy &&
+                 after[2]-before[2] == dz) ? "gefolgt" : "NICHT gefolgt");
+        return 1;
+    }
+    fprintf(stderr, "%s Nachfuehrung: nichts angeheftet, nicht getestet\n", tag);
+    return 0;
 }
 
 void pos_audio_clear_sources(void)
@@ -272,6 +391,7 @@ void pos_audio_clear_sources(void)
         alSourceStop(s_sources[i].src);
         alDeleteSources(1, &s_sources[i].src);
         s_sources[i].in_use = 0;
+        s_sources[i].owner  = -1;
     }
     for (int i = 0; i < s_buffer_count; i++)
         alDeleteBuffers(1, &s_buffers[i].buf);

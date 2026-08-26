@@ -32521,3 +32521,162 @@ nuetzlich unabhaengig von Sequenzen) und die Zuordnung der elf DC-Konstruktoren 
 Wiedergabearten (ROM-Arbeit, in `docs/formats.md` als offen vermerkt). Die erste ist
 billig und sollte zuerst kommen -- sie laesst sich am bewegten Fahrzeugverkehr aus (354)
 sofort pruefen.
+
+---
+
+(384) 2026-08-26 -- **Angeheftete Klaenge: API[371]/[372] uebergeben einen BESITZER, keinen
+Merker -- und der Konstruktor schreibt gar keine Position. Drei Klaenge je Level sassen
+deshalb im Weltursprung.**
+
+## Was gesucht war
+
+(383) schloss mit "die angeheftete Wiedergabeart braucht zwei Vorarbeiten: ein
+`pos_audio_emitter_set_position()` und die Zuordnung der elf DC-Konstruktoren zu ihren
+Wiedergabearten". Die zweite galt als teuer. Sie war es nicht -- sie hing an EINEM Feld.
+
+## Der Besitzerzeiger auf satz+0x18
+
+Der Emittersatz (0x5c Bytes, Basis `0x8c2c1928`, 512 Plaetze laut
+`_memset(0x8c2c1928,0,0xb800)` in `FUN_8c0d2814`) hat auf `+0x18` einen **Zeiger auf ein
+Objekt**. Zwei der Konstruktoren nehmen ihn als Argument entgegen, alle anderen schreiben
+dort eine 0:
+
+    FUN_8c0d44c0  <- FUN_8c027718  <- API[371]
+    FUN_8c0d4892  <- FUN_8c027798  <- API[372]
+
+Und beide schreiben **ueberhaupt keine Position** -- in `FUN_8c0d44c0` gibt es keinen
+einzigen Zugriff auf `satz+0x00/+0x04/+0x08`. Die Koordinaten kommen je Bild aus dem
+Besitzer, im Raumklangrechner `FUN_8c0d2a70`:
+
+    if (satz->besitzer != 0) FUN_8c09aeb2(satz->besitzer + 8, satz);
+
+`FUN_8c09aeb2` kopiert `+0xc / +0x1c / +0x2c` ab `besitzer+8` -- die Ortsspalte einer
+3x4-Zeilenmatrix, also genau `m[3]/m[7]/m[11]` dieses Ports.
+
+## Das Typbyte haengt am Besitzer, nicht an den Radien
+
+Der Kommentar an `api_371` behauptete bis jetzt, `FUN_8c0d44c0` waehle "shared" nach den
+beiden Radien. Das ist **FUN_8c0d4294s** Regel (API[368]/[370]). Der angeheftete
+Konstruktor verzweigt auf das erste Skriptargument:
+
+    8c0d45b2  mov.l  @(24,r15),r3     ; 1. Skriptargument = Besitzer
+    8c0d45b4  tst    r3,r3
+    8c0d45c8  mov    #5,r0            ; Besitzer + Schleife
+    8c0d45ce  mov    #6,r0            ; Besitzer + einmalig
+    8c0d45ea  mov    #10,r0           ; kein Besitzer + Schleife
+    8c0d45f0  mov    #9,r0            ; kein Besitzer + einmalig
+    8c0d4604  [0x8c2c1940] = @(24,r15)
+
+`FUN_8c0d4892` ist ab `0x8c0d48d0` byte-gleich gebaut. Damit ist die Typbytetabelle
+vollstaendig, dreifach gegengeprueft (Konstruktor, `FUN_8c0d2a3a`s Schleifentest {1,5,10},
+`FUN_8c0d3798`s Endetest {2,6,9}):
+
+    1 / 2   raeumlich, feste Koordinaten     API[368]/[370]
+    5 / 6   raeumlich, am Besitzer           API[371]/[372]
+    9 / 10  nicht raeumlich                  beide, wenn Besitzer/Radien null
+
+Ehrlichkeitshalber: `docs/formats.md` (Zeile 1965, 2026-07-2x) hatte die sechs Werte schon
+aufgezaehlt und die Familie richtig als "fixed world position vs. attached moving object
+vs. no position at all" beschrieben -- als plausible Lesart, ohne Regel. Neu ist, WAS
+entscheidet (das Feld, nicht die Kombination), dass es zwei verschiedene Regeln fuer zwei
+Untergruppen sind, welche zwei Skript-APIs daran haengen, und dass die angehefteten
+Konstruktoren gar keine Koordinaten schreiben. Erst das Letzte macht den Portfehler
+sichtbar.
+
+## Kein Nebenbefund -- und das ist die Lehre
+
+Beim Verfolgen der Typbytes bin ich am Ende von `FUN_8c0d3798` auf die Schleife ueber alle
+Emittersaetze gestossen und habe sie fuer einen Fund gehalten: (379) hatte notiert, der
+Bildtakt sei "in diesem Projekt nie gefunden worden", mit Verweis auf `docs/formats.md`,
+Nachtrag 2026-07-23. Die Ueberschrift ist noch da -- aber zwoelf Zeilen weiter steht ein
+**zweiter Nachtrag vom 2026-08-07**, und der hat genau diese Schleife schon:
+`0x8c0d4120`-`0x8c0d4278`, Aufgabentyp 4 aus `FUN_8c04ad62`, samt Zaehlerfeldern
+`+0x44/+0x46/+0x48/+0x4c`, dem `x5`/`x6`-Zweig auf `DAT_8c151d7c` und den 512 Plaetzen.
+Sogar mein vermeintlicher Widerspruch beim Wiederholpunkt loest sich dort auf: `desc+4` ist
+die LAUFZEITbeschreibung (12 Byte Schrittweite), nicht der Dateikopf -- der Port liest
+`loop_restart` bei `+2` der Datei voellig richtig.
+
+> **Eine veraltete Notiz altert weiter, waehrend man sie zitiert.** (379) hat die
+> "nie gefunden"-Zeile korrekt aus `docs/formats.md` uebernommen; vier Tage spaeter war
+> sie falsch, und ich habe sie in (384) beinahe ein zweites Mal weitergereicht. Der
+> Griff, der es verhindert hat, ist derselbe wie immer und kostet einen Aufruf: **vor dem
+> Aufschreiben eines Fundes in der eigenen Doku nachsehen, nicht im eigenen Gedaechtnis
+> an die Doku.** Was aus dem Abschnitt wirklich neu ist, steht oben und betrifft nur den
+> Besitzerzeiger.
+
+## Umgesetzt
+
+- `pos_audio_emitter_set_position()`, `pos_audio_emitter_attach()`, `pos_audio_tick()` in
+  `src/positional_audio.c`. `pos_audio_tick()` ist der Port-Gegenpart zum Nachzug in
+  `FUN_8c0d2a70` und liest `world_matrix[3]/[7]/[11]`, aber nur bei gesetztem
+  `OBJ_FLAG_USE_WORLD_MATRIX`, sonst `pos` -- derselbe Fehler stand im Bodenschatten
+  schon einmal drin (siehe `object_type.c`).
+- `seq_attach()` in `src/seq_loader.c`: eine Sequenz haengt auf der DC als Zeiger IM
+  Emittersatz, der Besitzer gilt also fuer sie mit. Im Port bekommt jeder Schritt seinen
+  eigenen Emitter, darum reicht die Stimme den Besitzer weiter.
+- `api_371`/`api_372` popen das erste Argument jetzt als Besitzer statt es zu verwerfen,
+  und `asb_emitter_register()` bekam die zweite Regel (`type_by_owner`).
+- Aufruf von `pos_audio_tick()` in `asb_vm.c` NACH `traffic_tick`, sonst haengt ein
+  Fahrzeugklang ein Bild hinter seinem Fahrzeug.
+
+## Was die Kontrolle gefunden hat
+
+Erster Lauf, Level E2_HQ_3: **12 mit Besitzer, 8 angeheftet** -- und **fuenf davon an
+Objekt 0**, alle auf demselben Punkt (-9014, 1221, -902). Fuenf Klaenge an einem Platz
+sieht nach kaputtem Erzeuger aus. Die DYNO-Tabelle war aber nachweislich in Ordnung:
+
+    39 Saetze, id 0..38 -> Plaetze 371..409, keine einzige auf Platz 0
+
+Also kam die 0 nicht von `API[28]`. Sie kam aus dem Skript: `S27_HQ_3_AS.ASB`, Befehl 149,
+ein blankes `PUSH_INT 0` als erstes Argument von `CALL_API 371`. Auf der DC ist das ein
+**Nullzeiger** und heisst "kein Besitzer"; im Port ist 0 eine gueltige Platznummer.
+
+> **Die Konvention klafft genau an der Null auseinander -- zum dritten Mal.** `api_028`
+> beschreibt denselben Riss seit 2026-07-31 (DC gibt Zeiger zurueck, Port Platznummern,
+> und Platz 0 ist ein echtes Objekt). Wer einen DC-Zeiger auf einen Port-Griff abbildet,
+> muss die 0 mitabbilden, sonst heftet er an ein beliebiges Levelteil an. Gefunden hat es
+> nicht das Lesen des Codes, sondern die Kontrollfrage "warum steht ALLES auf demselben
+> Wert" -- und die Gegenprobe, die den vermuteten Erzeuger entlastet hat.
+
+`asb_emitter_owner_slot()` bildet die 0 jetzt auf "kein Besitzer" ab. Preis, offen
+notiert: ein Klang kann im Port nicht an Platz 0 haengen.
+
+## Gemessen, im Lauf, drei Level
+
+    E2_HQ_3 (15)  15 Anmeldungen   3 mit Besitzer,  9 ohne,  3 angeheftet
+    E2_HQ_2 (14)  10 Anmeldungen   6 mit Besitzer,  4 ohne,  6 angeheftet
+    E3_HQ_1 (25)   7 Anmeldungen   1 mit Besitzer,  6 ohne,  0 angeheftet
+
+Die Zahl, die den hoerbaren Unterschied misst, ist eine andere: **wieviele Anmeldungen die
+alte Regel zu einem 3D-Klang auf (0,0,0) gemacht haette.** Das sind 3, 6 und 1 -- also
+jede einzelne Anmeldung mit Besitzer. Sie hatten alle einen Aussenradius (im Skript
+`PUSH_FLT 1000`), die alte Radienregel machte daraus einen raeumlichen Klang, und
+Koordinaten hat API[371] keine uebergeben. Sie sassen im Weltursprung.
+
+E3_HQ_1s Besitzer wird angemeldet, aber nicht angeheftet: dort scheitert der Emitterstart
+selbst (Einmalklang, Platz sofort wieder eingesammelt). Steht so da, statt als "1
+angeheftet" gerundet zu werden.
+
+## Dass wirklich nachgezogen wird
+
+`pos_audio_attach_selftest()` verschiebt den Besitzer um einen bekannten Betrag, laesst
+`pos_audio_tick()` laufen, LIEST die Position aus OpenAL zurueck und setzt zurueck:
+
+    Emitter 1 an Objekt 376, Versatz (1000,250,-500)
+      vorher (-11681.2, 1392.3, 465.8) -> nachher (-10681.2, 1642.3, -34.2)  = gefolgt
+
+Kein Level der Stichprobe bewegt seinen Klangbesitzer von selbst (es sind Aufzuege und
+Tueren, im Leerlauf still), darum der aufgezwungene Versatz -- er prueft die Kette, nicht
+das Spiel.
+
+Balken unveraendert bei 43,0 % -- beide APIs galten schon vorher als wirksam.
+
+## Naechster Schritt
+
+Der Raumklangrechner `FUN_8c0d2a70` hat zwei Teile, die dieser Port nicht hat: eine
+Entfernungsabschaltung gegen `satz+0x20` und, wenn `DAT_8c148cb8` gesetzt ist, **zwei**
+Sichtlinienabfragen `FUN_8c0470da` (Hoerer->Klang und Klang->Hoerer) gegen dieselbe
+`.ACT`-Struktur, die schon der Ambientezonen-Lader fuellt. Das waere eine echte
+Verdeckungsdaempfung mit vorhandenem Unterbau. Vorher zu klaeren, nicht anzunehmen: was
+der zweite, umgekehrte Aufruf soll -- eine symmetrische Abfrage waere doppelt gemoppelt,
+also steckt vermutlich ein Richtungsunterschied in `FUN_8c0470da` selbst.

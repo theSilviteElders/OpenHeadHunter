@@ -144,9 +144,23 @@ int main(int argc, char **argv)
                     sq.entries[k].volume, sq.entries[k].sample_loop,
                     sq.entries[k].pitch);
         int ok = seq_play_at(&sq, 0.0f, 0.0f, 0.0f, 500.0f, 1500.0f, 0.5f);
-        fprintf(stderr, "[seq] gestartet=%d  aktiv=%d  pos_audio=%s\n",
-                ok, seq_active_count(),
+        fprintf(stderr, "[seq] Griff=%#x (Basis %#x)  aktiv=%d  pos_audio=%s\n",
+                ok, SEQ_HANDLE_BASE, seq_active_count(),
                 pos_audio_enabled() ? "an" : "AUS (kein Ton pruefbar)");
+
+        /* Rundlauf des Griffs: anhalten und nachsehen, ob es wirkt. Dazu die
+         * Gegenprobe mit einem FREMDEN Griff -- wenn der auch etwas anhaelt,
+         * unterscheidet die Weiche nicht, was sie unterscheiden soll. */
+        seq_stop(3);
+        fprintf(stderr, "[seq] nach seq_stop(3) (fremder Griff): aktiv=%d\n",
+                seq_active_count());
+        seq_stop(ok);
+        fprintf(stderr, "[seq] nach seq_stop(Griff): aktiv=%d\n",
+                seq_active_count());
+        /* und noch einmal starten, damit der Takt unten etwas zu tun hat */
+        ok = seq_play_at(&sq, 0.0f, 0.0f, 0.0f, 500.0f, 1500.0f, 0.5f);
+        fprintf(stderr, "[seq] neu gestartet, Griff=%#x aktiv=%d\n",
+                ok, seq_active_count());
         /* In Zehntelschritten durchtakten und die Schrittwechsel zeigen. */
         float t = 0.0f;
         int last = -1;

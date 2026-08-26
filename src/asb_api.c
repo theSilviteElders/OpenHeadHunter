@@ -17369,7 +17369,30 @@ static void api_514(asb_script_t *s)   /* [514] FUN_8c02943c  npc_state_op */
      * existing label). Ground-truthed via FUN_8c02943c. Neither the
      * visual-effect spawn nor the animation-transition mechanism is
      * modeled on this port, so pop the ref to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+     * (previous stub popped nothing — same bug class as API[397] etc.).
+     *
+     * BERICHTIGUNG 2026-08-26 (todo (377)): "spawns a visual effect" ist
+     * falsch -- es ist ein KLANG. Die Kette, ganz gelesen:
+     *
+     *   FUN_8c02943c -> FUN_8c0c989c(x, obj):
+     *       FUN_8c09aeb2(obj + 8, pos);            Weltposition aus der Matrix
+     *       FUN_8c0d5de8(1500.0, 500.0, 0.5, *0x8c270df4, pos);
+     *       FUN_8c0204e8(obj, 0);
+     *
+     * `FUN_8c0d5de8` ruft `FUN_8c0d4b9c` -- und das ist in DIESER Datei
+     * bereits dreimal als Teil der Sound-Emitter-Familie dokumentiert
+     * (API[370]/[375]/[376]). Die drei Konstanten sind byteweise gelesen
+     * (`0x8c0c98dc` ff.: 1500.0, 500.0, 0.5) und haben die Gestalt von
+     * Daempfungsradien plus Faktor. `FUN_8c0204e8(obj, 0)` ist der schon
+     * bekannte Animationszustandswechsel (siehe api_174).
+     *
+     * Also: **Klang an der Objektposition, dann Animationszustand 0.**
+     *
+     * Was zur Umsetzung noch fehlt, ist genau eine Sache: WELCHER Klang.
+     * Der steckt hinter `*0x8c270df4`, und das ist nicht gelesen.
+     * `pos_audio_emitter_start()` braucht einen Namen; ohne ihn liesse sich
+     * nur der Animationsteil setzen, und ein halber Befehl waere schlechter
+     * als ein ehrlicher Stumpf. */
     asb_pop_int(s);
 }
 

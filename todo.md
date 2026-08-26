@@ -32011,3 +32011,61 @@ Zurueck an die Rangliste aus (374), aber mit einem Filter, den diese Runde erzwi
 **nicht nach Aufrufstellen ranken, sondern nach vorhandenem Verbraucher.** `API[514]`
 (181 Stellen, `npc_state_op`) steht ganz oben und der Port hat ein Gegnersystem --
 das ist der bessere naechste Griff als alles, was in eine fehlende Schicht muendet.
+
+---
+
+(377) 2026-08-26 -- **`API[514]` ist kein Effekt, sondern ein KLANG plus ein
+Animationswechsel. Der Portkommentar sagte das Falsche.**
+
+(376) verlangte, nach vorhandenem Verbraucher zu ranken statt nach Aufrufstellen.
+`API[514]` steht mit **181 Stellen in 17 Skripten** ganz oben, und der Port hat sowohl
+Positionsklang als auch Animationen. Also die Kette gelesen.
+
+## Die Kette
+
+    FUN_8c02943c(ref) -> FUN_8c0c989c(x, obj):
+        FUN_8c09aeb2(obj + 8, pos);                    Weltposition aus der Matrix
+        FUN_8c0d5de8(1500.0, 500.0, 0.5, *0x8c270df4, pos);
+        FUN_8c0204e8(obj, 0);
+
+Die drei Konstanten sind byteweise aus `0x8c0c98dc` ff. gelesen: **1500.0, 500.0, 0.5** --
+zwei Radien und ein Faktor, die Gestalt einer Daempfung.
+
+## Die Berichtigung
+
+Der Kommentar in `asb_api.c` sagte: *"reads the object's position, spawns a visual effect
+there, and fires the same animation-transition helper"*. Der erste Teil ist falsch.
+`FUN_8c0d5de8` ruft `FUN_8c0d4b9c` -- und das steht **in derselben Datei dreimal** als
+Teil der Sound-Emitter-Familie (API[370]/[375]/[376]), einmal woertlich als
+*"FUN_8c0d4294/FUN_8c0d4b9c, API[370]-family"*.
+
+**Es ist ein Klang an der Objektposition, kein Effekt.** `FUN_8c0204e8(obj, 0)` ist der
+bereits dokumentierte Animationszustandswechsel (api_174 benutzt ihn, das Gegnersystem
+auch).
+
+> **Merksatz: der Beleg gegen einen Kommentar stand in derselben Datei, 700 Zeilen
+> entfernt.** Nicht im ROM, nicht in einem Werkzeug -- in `asb_api.c` selbst. Ein
+> Querverweis auf `FUN_8c0d4b9c` haette gereicht, und den habe ich erst gesucht, nachdem
+> die Adresse mich stutzig machte.
+
+## Was zur Umsetzung fehlt: genau eine Sache
+
+`pos_audio_emitter_start()` im Port braucht einen **Namen**. `API[514]` popt nur eine
+Objektreferenz; welcher Klang gespielt wird, steckt hinter `*0x8c270df4` -- und das ist
+nicht gelesen.
+
+Damit ist die Lage anders als bei `API[386]` in (376): dort fehlte der ganze Verbraucher
+(kein DSP im Port), hier fehlt **ein Datum**. Der Animationsteil allein waere setzbar,
+aber ein halber Befehl ist schlechter als ein ehrlicher Stumpf -- ein Skript, das 181-mal
+einen Klang erwartet und einen Animationssprung bekommt, verhaelt sich falsch statt
+unvollstaendig.
+
+Geaendert wurde nur der Kommentar. Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+`0x8c270df4` -- wer es schreibt und was darin steht. Es ist ein globaler Zeiger, der schon
+im Verkehrsmodul auftauchte (der Bereichsscan in (374) fand ihn mit drei Literalen bei
+`0x8c0c9898`/`0x8c98e8`/`0x8c9958`). Steht dort ein Klangname oder eine Emittervorlage,
+ist `API[514]` in einer Runde umsetzbar -- mit 181 Aufrufstellen der bisher groesste
+einzelne Posten der Rangliste.

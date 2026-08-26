@@ -30863,3 +30863,87 @@ Balken unveraendert bei 42,8 %.
 tut -- ob die eine die andere ersetzt, ob sie sich verketten, oder ob `POS_` nur eine
 Sortierhilfe ist. Das ist eine eng gestellte Frage an zwei Faelle einer bereits
 kartierten Tabelle.
+
+---
+
+(362) 2026-08-25 -- **`MATR` und `POS_` sind ALTERNATIVE Quellen fuer dieselbe Position.
+Der Port zieht sie zusaetzlich von jedem Vertex ab -- und das ist trotzdem nicht einfach
+zu streichen.**
+
+Die Frage aus (361), eng gestellt an zwei Faelle einer kartierten Tabelle.
+
+## Aus dem ROM: beide schreiben dasselbe Feld
+
+`FUN_8c0bade4`, der `OBJS`-Leser:
+
+    case 0xb:   /* MATR */
+      rec[+0x08] = alloc(pool, 0x30);            48 Byte = 3x4-Matrix
+      fread(rec[+0x08], 0x30, 1, f);
+      FUN_8c09aeb2(rec[+0x08], rec + 0x0c);      Translation -> +0x0c
+      break;
+    case 0xc:   /* POS_ */
+      fread(rec + 0x0c, 4, 3, f);                Vec3 -> +0x0c
+      break;
+
+`FUN_8c09aeb2` ist der in (347) bereits benannte "Weltposition aus einer Matrix
+(Elemente 12/28/44)". Also: **`MATR` legt die Matrix nach `+0x08` und ihre Translation
+nach `+0x0c`; `POS_` schreibt direkt nach `+0x0c`.** Zwei Quellen, ein Feld -- keine zwei
+Schritte, die sich verketten. Und **`POS_` fasst die Vertices nicht an**: der Fallkoerper
+ist ein blankes `fread`, nichts weiter.
+
+Damit ist die Vermutung aus (361) ("plausibel ist, dass die Geometrie mit MATR bereits
+transformiert vorliegt") beantwortet: auf der DC liegt sie das nicht. Die Matrix wird
+aufgehoben, nicht eingebacken.
+
+## Der Port ist im MATR-Fall bereits richtig
+
+`asw_loader.c` Zeile 544-547 wendet auf die Vertices **nur den Rotationsteil** an
+(`matr[0..2]`, `[4..6]`, `[8..10]`) und gibt die Translation `matr[3]/[7]/[11]` als
+Position heraus. Das ist genau die ROM-Aufteilung, nur an anderer Stelle vollzogen.
+
+## Der Fehler steckt im Fall OHNE MATR
+
+Zeile 549-551 zog `pos_out` von **jedem Vertex** ab; `obj_set_pos()` addierte es spaeter
+wieder. Fuer modell-lokale Vertices heisst das netto: das Objekt landet am
+**Weltursprung** statt an seiner Position.
+
+Der Beleg ist eine Messung, keine Ableitung. Vertex-Schwerpunkt gegen Objektposition:
+
+    'A03_Signs34'    Schwerpunkt (+51303, -175, -2849)   pos (-51303, +175, +2849)
+    'A03_Signs0330'  Schwerpunkt (+51320, -175, -4944)   pos (-51320, +175, +4944)
+    'A03_Signs149'   Schwerpunkt (-19775, -921, +58493)  pos (+19775, +921, -58493)
+
+**Die exakte Negation, in allen drei Komponenten.** Das geht nur, wenn die Rohvertices
+bei 0 lagen -- also modell-lokal waren -- und der Abzug sie nach `-pos` geschoben hat.
+Beim Zeichnen kommt `+pos` zurueck, und sie landen bei 0. Das ist die Signatur der langen
+Platten, die vom Zentrum wegstrahlen: dort liegt alles uebereinander, was so behandelt
+wurde.
+
+## Und trotzdem NICHT gestrichen
+
+Den Abzug wegzulassen ist nicht die Loesung. A/B im selben Programm, FACTORYAREA:
+
+    Level (Kollisionsgeometrie)   x +-74662            y  -4138 ..  4090
+    mit Abzug   (bisher)          x -64332  ..  56496  y -12358 .. 45597
+    ohne Abzug                    x -122353 .. 103450  y  -6814 ..  5567
+
+**Der Abzug repariert Y und verdoppelt X/Z.** Also haben manche Objekte weltraeumliche
+Vertices (fuer die der Abzug richtig ist) und manche modell-lokale (fuer die er falsch
+ist). Eine einzige Regel kann nicht beides bedienen, und welche Objekte welche Sorte sind,
+ist nicht ausgelesen.
+
+Vorgabe bleibt deshalb der Abzug -- unveraendertes Verhalten. `HH_ASW_SUBPOS=0` schaltet
+ihn zum Messen ab, und beide Zahlenreihen stehen im Quelltext, damit der naechste Versuch
+nicht bei null anfaengt.
+
+> **Merksatz: ein Fehler, dessen Behebung eine ANDERE Achse kaputtmacht, ist nicht der
+> ganze Fehler.** Y allein haette wie ein Erfolg ausgesehen; erst X und Z daneben zeigen,
+> dass die Regel fehlt und nicht der Fix.
+
+## Naechster Schritt
+
+Nicht der Leser, sondern der **Zeichner**: wie die DC zur Laufzeit `+0x08` (die Matrix)
+und `+0x0c` (die Position) eines `OBJS`-Satzes verwendet. Erst das sagt, ob die Vertices
+einer Datei welt- oder modellraeumlich gemeint sind -- und damit, welche Regel der Port
+braucht. Der Einstieg ist gegeben: `render_bspg_geometry`s DC-Gegenstueck bzw. die
+Leser von `0x8c2d3030`, dem Feld, in das dieser Leser seine Saetze eintraegt.

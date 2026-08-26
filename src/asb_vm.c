@@ -19,6 +19,7 @@
 #include "ped_path.h"
 #include "traffic.h"
 #include "seq_loader.h"
+#include "positional_audio.h"
 #include "audio64.h"
 #include "seq_puzzle.h"
 #include "ui_text.h"
@@ -1593,6 +1594,35 @@ static void asb_traffic_selftest(void)
         asb_emitter_stats(&tot, &sq, &sm, &fl);
         fprintf(stderr, "[klang-test] Emitterregistrierungen: %d gesamt, "
                         "%d Sequenz, %d Sample, %d ohne Fund\n", tot, sq, sm, fl);
+
+        /* Anheftung (API[371]/[372], siehe positional_audio.h). Die erste
+         * Zahl entscheidet, ob der Weg im Lauf ueberhaupt betreten wird;
+         * die dritte, ob am Ende wirklich etwas mitgezogen wird. */
+        extern void asb_emitter_owner_stats(int *, int *, int *);
+        int owned = 0, unowned = 0, origin3d = 0;
+        asb_emitter_owner_stats(&owned, &unowned, &origin3d);
+        fprintf(stderr, "[klang-test] API[371]/[372]: %d mit Besitzer, "
+                        "%d ohne; gerade angeheftet: %d; "
+                        "nach der alten Regel 3D auf (0,0,0): %d\n",
+                owned, unowned, pos_audio_attached_count(), origin3d);
+        pos_audio_attached_dump("[klang-test]");
+        pos_audio_attach_selftest("[klang-test]");
+        /* Kontrolle gegen den Fall "alle Klaenge landen auf demselben
+         * Objekt, weil der Erzeuger kaputt ist": die DYNO-Tabelle einmal
+         * ausgeben, id -> Platz. Mehrere Klaenge an einem Platz sind
+         * richtig (ein Aufzug hat Auf- und Zuklang); mehrere IDS auf
+         * einem Platz waeren der Fehler. */
+        {
+            int n = agd_dyno_record_count(), zero = 0;
+            fprintf(stderr, "[klang-test] DYNO id->Platz (%d Saetze):", n);
+            for (int id = 0; id < 64; id++) {
+                int h = agd_dyno_object_from_id(id);
+                if (h < 0) continue;
+                fprintf(stderr, " %d->%d", id, h);
+                if (h == 0) zero++;
+            }
+            fprintf(stderr, "\n[klang-test] davon auf Platz 0: %d\n", zero);
+        }
     }
     fprintf(stderr, "[verkehr-test] Bild %ld, Kontrollarm=%s\n",
             f, (ctl && ctl[0] == '1') ? "AN (api_103 setzt nichts)" : "aus");
@@ -2345,6 +2375,11 @@ void asb_manager_execute_all(asb_manager_t *m)
      * FUN_8c0394a6 unabhaengig von der Skriptschleife. */
     traffic_tick(1.0f / 60.0f);
     seq_tick(1.0f / 60.0f);       /* .SEQ-Schrittwechsel, siehe seq_loader.h */
+    /* Angeheftete Emitter dem Besitzer nachziehen -- der Port-Gegenpart zu
+     * FUN_8c0d2a70s `if (satz->besitzer) FUN_8c09aeb2(besitzer+8, satz)`.
+     * Muss NACH dem Verkehrstakt stehen: sonst haengt ein Fahrzeugklang ein
+     * Bild hinter seinem Fahrzeug. */
+    pos_audio_tick();
     asb_traffic_selftest();
     asb_shadow_selftest();
     asb_delta_selftest();
@@ -2461,6 +2496,8 @@ void asb_manager_clear(asb_manager_t *m)
     /* API[104]'s traffic-vehicle catalog -- same lifetime rule as
      * named_res: per level script reload, never per archive. */
     asb_vehicle_types_reset();
+    traffic_reset();              /* API[103]s Fahrzeuge -- dieselbe Lebensdauer */
+    seq_reset();                  /* laufende .SEQ, wie die Emitter selbst */
     /* API[330]'s target/lock-on registry -- same per-level lifetime. */
     asb_target_records_reset();
     /* API[504]'s runtime static lights -- same per-level lifetime. */

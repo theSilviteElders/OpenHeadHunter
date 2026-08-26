@@ -104,6 +104,14 @@ int  seq_play_at(const SeqSound *s, float x, float y, float z,
  * Aufrufer nicht selbst unterscheiden muss. */
 void seq_stop(int handle);
 
+/* Eine laufende Sequenz an ein Objekt haengen. Auf der DC ist eine laufende
+ * Sequenz KEIN eigener Satz: sie haengt als Zeiger auf +0x4c IM Emittersatz
+ * (dort liest FUN_8c0d3798s Bildtakt sie), also gilt der Besitzerzeiger auf
+ * +0x18 fuer sie genauso. Im Port hat jeder Schritt seinen eigenen Emitter,
+ * darum merkt sich die Stimme den Besitzer und reicht ihn an jeden neuen
+ * Schrittemitter weiter. */
+void seq_attach(int handle, int obj_handle);
+
 /* Gehoert der Griff dieser Schicht? */
 static inline int seq_is_handle(int h) { return h >= SEQ_HANDLE_BASE; }
 

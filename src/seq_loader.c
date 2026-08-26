@@ -90,6 +90,7 @@ typedef struct {
     float    pos[3];
     float    ref_dist, max_dist, gain;
     int      handle;        /* Emittergriff des laufenden Schritts, -1  */
+    int      owner;         /* Objektplatz, an dem die Sequenz haengt, -1 */
 } SeqVoice;
 
 static SeqVoice s_voices[SEQ_MAX_PLAYING];
@@ -131,6 +132,8 @@ static void seq_begin_step(SeqVoice *v)
     if (v->handle < 0)
         fprintf(stderr, "[seq] Schritt %d: '%s' nicht aufloesbar\n",
                 v->step, e->sample);
+    else if (v->owner >= 0)
+        pos_audio_emitter_attach(v->handle, v->owner);
 }
 
 int seq_play_at(const SeqSound *s, float x, float y, float z,
@@ -147,6 +150,7 @@ int seq_play_at(const SeqSound *s, float x, float y, float z,
         v->pos[0] = x; v->pos[1] = y; v->pos[2] = z;
         v->ref_dist = ref_dist; v->max_dist = max_dist; v->gain = gain;
         v->handle = -1;
+        v->owner  = -1;
         seq_begin_step(v);
         s_started++;
         return SEQ_HANDLE_BASE + i;
@@ -164,6 +168,17 @@ void seq_stop(int handle)
     if (v->handle >= 0) pos_audio_emitter_free(v->handle);
     v->active = 0;
     v->handle = -1;
+}
+
+void seq_attach(int handle, int obj_handle)
+{
+    if (!seq_is_handle(handle)) return;
+    int i = handle - SEQ_HANDLE_BASE;
+    if (i < 0 || i >= SEQ_MAX_PLAYING) return;
+    SeqVoice *v = &s_voices[i];
+    if (!v->active) return;
+    v->owner = obj_handle;
+    if (v->handle >= 0) pos_audio_emitter_attach(v->handle, obj_handle);
 }
 
 void seq_tick(float dt)

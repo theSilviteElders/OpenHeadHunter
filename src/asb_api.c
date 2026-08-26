@@ -198,6 +198,7 @@ static const char *asb_sound_name(int id)
  * the DC's type byte: both radii zero selects the non-positional modes
  * (9/10), anything else the 3D modes (1/2). */
 static int g_emit_total, g_emit_seq, g_emit_sample, g_emit_fail;
+static int g_emit_owned, g_emit_owner_null, g_emit_was_origin_3d;
 
 void asb_emitter_stats(int *total, int *seq, int *sample, int *fail)
 {
@@ -207,15 +208,45 @@ void asb_emitter_stats(int *total, int *seq, int *sample, int *fail)
     if (fail)   *fail   = g_emit_fail;
 }
 
+/* Wie oft API[371]/[372] mit bzw. ohne Besitzer angemeldet haben. Die erste
+ * Zahl ist die, die ueber die Wirkung der Anheftung entscheidet -- ist sie
+ * null, ist der ganze Weg im Lauf tot, egal wie gut er belegt ist. */
+void asb_emitter_owner_stats(int *owned, int *unowned, int *was_origin_3d)
+{
+    if (owned)   *owned   = g_emit_owned;
+    if (unowned) *unowned = g_emit_owner_null;
+    /* Anmeldungen, die die ALTE Regel (Radien statt Besitzer) zu einem
+     * 3D-Klang auf (0,0,0) gemacht haette: entweder weil der Besitzer die
+     * Koordinaten liefert und der Port keine hatte, oder weil ohne Besitzer
+     * die Radien faelschlich 3D gewaehlt haetten. Das ist die Zahl, die den
+     * hoerbaren Unterschied misst -- nicht die Zahl der Anheftungen. */
+    if (was_origin_3d) *was_origin_3d = g_emit_was_origin_3d;
+}
+
+/* `owner_obj` ist der Objektplatz, an dem der Emitter haengen soll, oder -1.
+ * `type_by_owner` waehlt die Regel, nach der 2D gegen 3D entschieden wird:
+ *
+ *   0 -- die RADIEN entscheiden. Das ist FUN_8c0d4294s Regel und gilt fuer
+ *        API[368]/[370]/[376]/[377]: beide Radien null -> Typ 9/10 (nicht
+ *        raeumlich), sonst Typ 1/2.
+ *   1 -- der BESITZER entscheidet. Das ist FUN_8c0d44c0s bzw. FUN_8c0d4892s
+ *        Regel und gilt fuer API[371]/[372]: kein Besitzer -> Typ 9/10,
+ *        Besitzer -> Typ 5/6, und zwar unabhaengig von den Radien.
+ *
+ * Die Unterscheidung ist keine Feinheit: der Kommentar an API[371] hat bis
+ * hierher behauptet, FUN_8c0d44c0 waehle "shared" nach den Radien. Das ist
+ * falsch -- der Konstruktor verzweigt an `0x8c0d45b2` auf `@(24,r15)`, und
+ * das ist das erste Skriptargument, der Besitzer. */
 static void asb_emitter_register(asb_script_t *s, int sound_id,
                                  float x, float y, float z,
                                  float gain, float ref_dist, float max_dist,
-                                 int loop)
+                                 int loop, int owner_obj, int type_by_owner)
 {
     const char *name = asb_sound_name(sound_id);
     if (!name) { asb_push_int(s, -1); return; }
 
-    int world = (ref_dist != 0.0f || max_dist != 0.0f);
+    int world = type_by_owner ? (owner_obj >= 0)
+                              : (ref_dist != 0.0f || max_dist != 0.0f);
 
     /* Erst als SEQUENZ versuchen. Auf der DC ist der registrierte Name eine
      * `.SEQ`: `API[367]` legt ihn in die Namenstabelle, und `FUN_8c0d4c90`
@@ -243,18 +274,26 @@ static void asb_emitter_register(asb_script_t *s, int sound_id,
     char seqpath[256];
     snprintf(seqpath, sizeof(seqpath), "HEADHUNTER\\SAMPLES\\%s.SEQ", name);
     SeqSound sq;
+    if (owner_obj >= 0) g_emit_owned++;
+    else if (type_by_owner) g_emit_owner_null++;
+    if (type_by_owner && (ref_dist != 0.0f || max_dist != 0.0f))
+        g_emit_was_origin_3d++;
+
     if (seq_on && seq_load(seqpath, &sq) && sq.entry_count > 0) {
         g_emit_seq++;
         /* Der Griff kommt aus einem eigenen Zahlenbereich (siehe
          * `SEQ_HANDLE_BASE`), damit `API[369]`/`API[375]` ihn ohne Rateschritt
          * von einem Emittergriff unterscheiden koennen. */
-        asb_push_int(s, seq_play_at(&sq, x, y, z, ref_dist, max_dist, gain));
+        int sh = seq_play_at(&sq, x, y, z, ref_dist, max_dist, gain);
+        if (sh >= 0 && owner_obj >= 0) seq_attach(sh, owner_obj);
+        asb_push_int(s, sh);
         return;
     }
 
     int h = pos_audio_emitter_start(name, x, y, z, ref_dist, max_dist,
                                     gain, loop, world);
     if (h < 0) g_emit_fail++; else g_emit_sample++;
+    if (h >= 0 && owner_obj >= 0) pos_audio_emitter_attach(h, owner_obj);
     asb_push_int(s, h);
 }
 
@@ -13906,7 +13945,8 @@ static void api_368(asb_script_t *s)   /* [368] FUN_8c0275d8  register_sound_emi
     int   sound_id = asb_pop_int(s);
     (void)flag;
 
-    asb_emitter_register(s, sound_id, x, y, z, gain, ref_dist, max_dist, loop);
+    asb_emitter_register(s, sound_id, x, y, z, gain, ref_dist, max_dist, loop,
+                         -1, 0);
 }
 
 static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  reset_sound_emitter_slot -- was mislabeled "set_npc_state" */
@@ -13987,7 +14027,34 @@ static void api_370(asb_script_t *s)   /* [370] FUN_8c027678  register_sound_emi
     int   sound_id = asb_pop_int(s);
     (void)follow;
 
-    asb_emitter_register(s, sound_id, x, y, z, gain, ref_dist, max_dist, loop);
+    asb_emitter_register(s, sound_id, x, y, z, gain, ref_dist, max_dist, loop,
+                         -1, 0);
+}
+
+/* Der Besitzerwert aus dem Skript in einen Objektplatz uebersetzen.
+ *
+ * Auf der DC ist er ein ZEIGER, und `tst r3,r3` bei 0x8c0d45b4 heisst
+ * woertlich "Nullzeiger = kein Besitzer". Im Port sind Objektgriffe
+ * Platznummern, und Platz 0 ist ein echtes Objekt -- die Konvention klafft
+ * also genau an der 0 auseinander. Das ist derselbe Riss, den der Kommentar
+ * an `api_028` schon beschreibt.
+ *
+ * Gemessen, nicht angenommen: in `S27_HQ_3_AS.ASB` steht an Befehl 149 ein
+ * blankes `PUSH_INT 0` als erstes Argument von `CALL_API 371` -- ein Klang
+ * ganz ohne Besitzer. Die erste Fassung hier nahm die 0 fuer bare Muenze und
+ * heftete FUENF Klaenge an Objekt 0 des Levels, ein beliebiges ASW-Teil bei
+ * (-9014, 1221, -902). Aufgefallen ist es an der Kontrolle: fuenf Klaenge an
+ * EINEM Platz sah nach kaputtem Erzeuger aus, und die DYNO-Tabelle war
+ * nachweislich in Ordnung (39 IDs -> 39 verschiedene Plaetze 371..409,
+ * keine einzige auf 0).
+ *
+ * Preis: ein Klang kann im Port nicht an Platz 0 haengen. Das ist die
+ * gleiche Schuld wie bei `api_028` und gehoert dorthin, wo Objektgriffe
+ * einen falschen "keiner"-Wert bekommen. */
+static int asb_emitter_owner_slot(int owner)
+{
+    if (owner <= 0) return -1;               /* DC: Nullzeiger = kein Besitzer */
+    return asb_resolve_obj(owner) ? owner : -1;
 }
 
 static void api_371(asb_script_t *s)   /* [371] FUN_8c027718  register_sound_emitter_b */
@@ -14000,28 +14067,41 @@ static void api_371(asb_script_t *s)   /* [371] FUN_8c027718  register_sound_emi
      * nothing to return. -1 prevents callers from using slot 0 (Jack).
      *
      * 2026-07-25: wired. Corpus argument order (LICENCE_A01.ASB, the
-     * heaviest user) is `(0, sound_id, gain, 0.0, 0.0, 1, 0)` -- the two
-     * zero floats are the inner/outer radii, and both being zero is
-     * exactly the condition FUN_8c0d44c0's shared type-byte selector
-     * uses to pick the non-positional modes (9/10) over the 3D ones
-     * (1/2). So this is the *2D* emitter of the family: same sound-id
-     * source (API[366]), no position, constant volume. Its id comes from
-     * API[366]; API[372] below is the identical call against API[367]'s
-     * separate `.SEQ` name table.
+     * heaviest user) is `(0, sound_id, gain, 0.0, 0.0, 1, 0)`.
      *
-     * Args (source order): flag, sound_id, gain, ref_dist, max_dist,
-     * loop, extra. */
+     * BERICHTIGUNG 2026-08-26 -- das erste Argument ist der BESITZER, kein
+     * Merker, und er entscheidet ueber das Typbyte. Der alte Kommentar hier
+     * sagte, FUN_8c0d44c0 waehle "shared" nach den beiden Radien; das ist
+     * FUN_8c0d4294s Regel (API[368]/[370]), nicht diese. Im Maschinencode:
+     *
+     *     8c0d44c2  mov.l  r4,@(24,r15)      ; 1. Skriptargument sichern
+     *     8c0d45b2  mov.l  @(24,r15),r3
+     *     8c0d45b4  tst    r3,r3             ; Besitzer == 0 ?
+     *     8c0d45c8  mov    #5,r0             ; nein  -> Typ 5 (Schleife)
+     *     8c0d45ce  mov    #6,r0             ;       -> Typ 6 (einmalig)
+     *     8c0d45ea  mov    #10,r0            ; ja    -> Typ 10 / 9
+     *     8c0d4604  [0x8c2c1940] = @(24,r15) ; Besitzer nach satz+0x18
+     *
+     * Der Konstruktor schreibt UEBERHAUPT KEINE Position (kein Zugriff auf
+     * satz+0x00/+0x04/+0x08); die kommt je Bild aus dem Besitzer, siehe
+     * `positional_audio.h`. Dass die LICENCE-Aufrufe trotzdem richtig als 2D
+     * herauskamen, lag daran, dass sie den Besitzer 0 UND beide Radien 0
+     * uebergeben -- beide Regeln antworten dort gleich.
+     *
+     * Args (Quellreihenfolge): besitzer, sound_id, gain, ref_dist,
+     * max_dist, loop, extra. */
     int   extra    = asb_pop_int(s);
     int   loop     = asb_pop_int(s);
     float max_dist = asb_pop_float(s);
     float ref_dist = asb_pop_float(s);
     float gain     = asb_pop_float(s);
     int   sound_id = asb_pop_int(s);
-    int   flag     = asb_pop_int(s);
-    (void)extra; (void)flag;
+    int   owner    = asb_pop_int(s);
+    (void)extra;
 
     asb_emitter_register(s, sound_id, 0.0f, 0.0f, 0.0f,
-                         gain, ref_dist, max_dist, loop);
+                         gain, ref_dist, max_dist, loop,
+                         asb_emitter_owner_slot(owner), 1);
 }
 
 static void api_372(asb_script_t *s)   /* [372] FUN_8c027798  register_sound_emitter_c */
@@ -14040,17 +14120,20 @@ static void api_372(asb_script_t *s)   /* [372] FUN_8c027798  register_sound_emi
      * one from `CALL_API 367` (the `.SEQ` name table) where API[371]'s
      * sites use `CALL_API 366`. Both registries share one name pool on
      * this port, so both resolve the same way. */
+    /* 2026-08-26: gleiche Berichtigung wie bei API[371] -- FUN_8c0d4892
+     * baut denselben Satz und verzweigt genauso auf den Besitzer. */
     int   extra    = asb_pop_int(s);
     int   loop     = asb_pop_int(s);
     float max_dist = asb_pop_float(s);
     float ref_dist = asb_pop_float(s);
     float gain     = asb_pop_float(s);
     int   sound_id = asb_pop_int(s);
-    int   flag     = asb_pop_int(s);
-    (void)extra; (void)flag;
+    int   owner    = asb_pop_int(s);
+    (void)extra;
 
     asb_emitter_register(s, sound_id, 0.0f, 0.0f, 0.0f,
-                         gain, ref_dist, max_dist, loop);
+                         gain, ref_dist, max_dist, loop,
+                         asb_emitter_owner_slot(owner), 1);
 }
 
 static void api_373(asb_script_t *s)   /* [373] FUN_8c02785e  pop_int_discard2 */

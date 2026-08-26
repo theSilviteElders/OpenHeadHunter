@@ -3902,3 +3902,54 @@ Amuze's is a pure greyscale ramp plus two `a=0` slots.
 PVR one and reuses the already-validated VQ path; `pvr_to_ppm` dispatches on the `AVQB` magic.
 Nothing in the game currently *loads* an `.AVQ` (the texture path is `.PVR`-only), so this is
 tooling support, not a wired-up feature.
+
+### Follow-up (2026-08-26) — what actually picks the emitter's playback state: the owner pointer
+
+The 2026-07 survey above listed the play-instance state bytes `1`/`2`/`5`/`6`/`9`/`10` and
+described the constructor family as variants "for a different playback context (fixed world
+position vs. attached moving object vs. no position at all; looping vs. one-shot)". That
+reading is right, but it left the *rule* open. There are two rules, one per subgroup, and
+each is a single test:
+
+* **`FUN_8c0d4294`** (behind `API[368]`/`API[370]`) branches on the **two radii**: both zero →
+  `9`/`10` (non-positional), otherwise `1`/`2`. It writes the position itself, into
+  instance `+0x00`/`+0x04`/`+0x08`.
+* **`FUN_8c0d44c0`** and **`FUN_8c0d4892`** (behind `API[371]`/`API[372]`) branch on the
+  **owner pointer at instance `+0x18`**, which is their first script argument: null →
+  `9`/`10`, non-null → `5`/`6`. They contain **no store to the position fields at all**.
+
+```
+8c0d45b2  mov.l  @(24,r15),r3      ; first script argument = owner
+8c0d45b4  tst    r3,r3
+8c0d45c8  mov    #5,r0             ; owner + looping
+8c0d45ce  mov    #6,r0             ; owner + one-shot
+8c0d45ea  mov    #10,r0            ; no owner + looping
+8c0d45f0  mov    #9,r0             ; no owner + one-shot
+8c0d4604  [0x8c2c1940] = @(24,r15) ; owner -> instance+0x18
+```
+
+`FUN_8c0d4892` is built identically from `0x8c0d48d0`. Cross-checks: `FUN_8c0d2a3a` (the
+"is looping" predicate) answers yes for exactly `{1,5,10}`, and the ticker's finish test
+covers exactly `{2,6,9}`.
+
+An attached instance gets its coordinates from the owner, refreshed every frame inside the
+spatialiser `FUN_8c0d2a70` (called per instance from the ticker):
+
+```c
+if (inst->owner) FUN_8c09aeb2(inst->owner + 8, inst);   /* inst+0x00..0x08 */
+```
+
+`FUN_8c09aeb2` copies `+0xc` / `+0x1c` / `+0x2c` from `owner + 8` — the translation column of
+a 3×4 row-major matrix, i.e. this port's `m[3]`/`m[7]`/`m[11]`. The same refresh also runs at
+(re)start time in `FUN_8c0d4a32`, `FUN_8c0d5204` and `FUN_8c0d5640`.
+
+**Why it matters for the port**: `API[371]`/`API[372]` pass no coordinates, so a port that
+selected 2D-vs-3D from the radii (the *other* subgroup's rule) turns every owned emitter into
+a 3D sound at the world origin. Measured in three levels before the fix: 3, 6 and 1 such
+emitters respectively — every single owned registration. Full writeup and the falsy-handle
+trap that came with it: `todo.md` (384).
+
+Still open in `FUN_8c0d2a70`, and the natural next piece: the distance cutoff against
+`inst+0x20`, and the pair of line-of-sight queries `FUN_8c0470da(listener, emitter)` /
+`FUN_8c0470da(emitter, listener)` taken when `DAT_8c148cb8` is set — a real occlusion damping
+over the `.ACT` structure this port already loads.

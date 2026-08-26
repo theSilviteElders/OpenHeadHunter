@@ -206,6 +206,32 @@ static void asb_emitter_register(asb_script_t *s, int sound_id,
     if (!name) { asb_push_int(s, -1); return; }
 
     int world = (ref_dist != 0.0f || max_dist != 0.0f);
+
+    /* Erst als SEQUENZ versuchen. Auf der DC ist der registrierte Name eine
+     * `.SEQ`: `API[367]` legt ihn in die Namenstabelle, und `FUN_8c0d4c90`
+     * laedt `HeadHunter\Samples\<Name>.seq` dazu. Der Port hat das bisher
+     * als EINZELsample behandelt -- und das geht bei den meisten schief:
+     *
+     *   von 25 verschiedenen `.SEQ`-Namen im Korpus haben **19 gar keine
+     *   gleichnamige `.ADP`**, darunter `BarrelFire`, `InsideLightning1/2`
+     *   und `InsideThunder1` -- also genau die, die `API[367]` nachweislich
+     *   registriert (todo (381)).
+     *
+     * Fuer die hat dieser Port bisher **nichts** gespielt: der Emitter fand
+     * kein Sample und gab still -1 zurueck. */
+    char seqpath[256];
+    snprintf(seqpath, sizeof(seqpath), "HEADHUNTER\\SAMPLES\\%s.SEQ", name);
+    SeqSound sq;
+    if (seq_load(seqpath, &sq) && sq.entry_count > 0) {
+        seq_play_at(&sq, x, y, z, ref_dist, max_dist, gain);
+        /* Kein Griff: die Sequenzschicht kennt noch kein Anhalten von aussen,
+         * `API[369]`/`API[375]` koennen eine laufende Sequenz also nicht
+         * stoppen. Das ist eine bekannte Luecke und steht hier, statt sie
+         * hinter einem erfundenen Griff zu verstecken. */
+        asb_push_int(s, -1);
+        return;
+    }
+
     int h = pos_audio_emitter_start(name, x, y, z, ref_dist, max_dist,
                                     gain, loop, world);
     asb_push_int(s, h);

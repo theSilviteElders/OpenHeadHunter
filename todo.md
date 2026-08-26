@@ -31104,3 +31104,64 @@ Ausgangsbeobachtung aus (360) -- die langen weissen Platten --, und die naechste
 sinnvolle Frage dazu ist nicht mehr "welche Transformation", sondern **"werden diese
 Objekte auf der DC ueberhaupt gezeichnet"**: `VISA` (Fall 0x1a der 27er-Tabelle) und die
 LOD-Faelle `LODM`/`LODO` sind die Kandidaten, und beide sind bereits kartiert.
+
+---
+
+(365) 2026-08-25 -- **BERICHTIGUNG zu (364): der Zeichenpfad transformiert doch. Mein
+Scan hat bei den Aufrufern aufgehoert.**
+
+(364) schloss: "Null Matrixbefehle im ganzen Zeichenpfad", und zog daraus (361) und (362)
+zurueck. Der Scan war richtig, sein **Umfang** nicht.
+
+## Der Fehler
+
+Gescannt wurden `FUN_8c0c3b34`, `FUN_8c0cb494`, `FUN_8c0c3fa4`, `FUN_8c0c3c54` -- alle mit
+`ftrv=0`. Nicht gescannt wurde, was sie **rufen**. `FUN_8c0cb494` ruft zwei
+SDK-Funktionen, und die zweite liegt mitten in der Ballung, die (363) selbst aufgelistet
+hatte (`0x8c011270..0x8c01165e`):
+
+    FUN_8c011130   ftrv 0   frchg 2
+    FUN_8c0112c0   ftrv 4   frchg 2      <- 0x8c011300, 0x8c011312, 0x8c011324, 0x8c011332
+
+Die Transformation sitzt also **eine Aufrufebene tiefer**, genau dort, wo (363) die
+Ballung schon hingeschrieben hatte. Ich habe die eigene Fundstelle aus dem vorigen Eintrag
+nicht gegen den neuen Suchbereich gehalten.
+
+> **Merksatz: ein Opcode-Scan ueber "den Pfad" ist nur so tief wie die Funktionsliste, die
+> man ihm gibt.** Bei `ftrv` ist das besonders tueckisch, weil die Sache ohnehin unsichtbar
+> fuer Ghidra ist -- man sieht weder im Dekompilat noch im eigenen Scan, dass man zu frueh
+> aufgehoert hat. Die Kontrollflaeche ("das SDK hat 33") war vorhanden und hat trotzdem
+> nicht geholfen: sie zeigte, dass der Scanner funktioniert, nicht dass der Umfang stimmt.
+
+## Was jetzt gilt
+
+- **(364)s Schluss ist zurueckgezogen**: "der OBJS-Zeichner wendet keine Objektmatrix an"
+  ist nicht belegt.
+- **Damit ist auch (364)s Ruecknahme von (361)/(362) hinfaellig.** Die stehen wieder als
+  offen da -- nicht als richtig, sondern als unentschieden. (362)s Messungen (Schwerpunkt
+  genau `-pos`) waren nie strittig; strittig ist weiterhin, was das ZEICHNEN daraus macht.
+- **Unveraendert gueltig bleibt der Pfad selbst** (`FUN_8c0c3b34` -> `FUN_8c0cb494` ->
+  `FUN_8c0c3fa4` -> `FUN_8c010744`) und der Befund, dass die Zeichenfunktionen ihn nicht
+  ueber `0x8c2d3030` oder die Sichtbarkeitszellen erreichen.
+
+## Nebenbefund aus derselben Runde
+
+Die drei zuletzt offenen Faelle der 27er-Tabelle, gelesen:
+
+    Fall 8    OBLI   blankes `break` -- echter No-op
+    Fall 0x19 VALP   blankes `break` -- echter No-op
+    Fall 0x1a VISA   0x10-Satz nach `+0x50`, u16-Zaehler nach `+4`, dann ein Feld
+                     dieser Groesse -- eine LISTE, keine Sichtbarkeitsflagge
+
+`VISA` scheidet damit als Erklaerung fuer die langen Platten aus: es ist kein Schalter,
+und es kommt im Korpus nur **2x** vor. `LODM` (Fall 2) und `LODO` (Fall 3) schreiben beide
+in denselben LOD-Satz bei `+0x3c` (Zaehler bei `+8`, zwei parallele Felder) -- der Port
+bildet das bereits nach (`asw_loader.c` versteckt alles unterhalb der besten Stufe).
+
+## Naechster Schritt
+
+Eng gestellt: **was steht in XMTRX, wenn `FUN_8c0112c0` laeuft?** `ftrv` transformiert
+gegen die Matrixbank, und die Frage ist, ob die je BILD (Kamera) oder je OBJEKT geladen
+wird. Zu suchen ist der Lader -- auf der SH-4 das Muster `frchg` gefolgt von einer Reihe
+`fmov.s @rN+,frM` -- und dann, wer ihn aus dem Zeichenpfad heraus ruft und mit welchem
+Zeiger. Erst das entscheidet (361)/(362) wirklich.

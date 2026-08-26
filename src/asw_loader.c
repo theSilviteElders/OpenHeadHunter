@@ -1730,12 +1730,36 @@ static void lod_cull_pass(ObjectManager *mgr, int start)
         fprintf(stderr, "[asw] LOD cull: hid %d lower-detail objects (kept highest per group)\n", hidden);
 }
 
+/* Die Bodendreiecke des gerade geladenen Levels. Auf der DC stehen sie
+ * genauso in Globals (`*0x8c2402ec` mit der Anzahl in `0x8c2402e8`), und
+ * `FUN_8c0bc3c0` setzt danach das Tor `*0x8c2402d4 = 1`, das die
+ * Bodenabfrage prueft, bevor sie ueberhaupt sucht. */
+static GbspGroundTri *g_ground_tris;
+static int            g_ground_count;
+
+int asw_ground_tri_count(void) { return g_ground_count; }
+
+const GbspGroundTri *asw_ground_tri(int i)
+{
+    if (i < 0 || i >= g_ground_count) return NULL;
+    return &g_ground_tris[i];
+}
+
+void asw_ground_tris_reset(void)
+{
+    free(g_ground_tris);
+    g_ground_tris = NULL;
+    g_ground_count = 0;
+}
+
 int asw_load(const char *path, ObjectManager *mgr)
 {
     if (!game_ahf_find_entry(path)) {
         fprintf(stderr, "[asw] not found: %s\n", path);
         return -1;
     }
+    /* Bodendreiecke gehoeren zum Level, nicht zum Vorgaenger. */
+    asw_ground_tris_reset();
     int file_size = game_ahf_entry_size();
     const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
     if (!data || file_size < 12) {
@@ -2020,15 +2044,53 @@ int asw_load(const char *path, ObjectManager *mgr)
             }
 gbsp_done:
             free(gbsp_stack);
-            // After DFS: u16 count2 + count2×10 bytes
+            /* Hinter dem Baum steht die BODENDREIECKSLISTE: u16 Anzahl,
+             * dann Anzahl x 10 Bytes. Bis 2026-08-26 hat dieser Lader sie
+             * nur uebersprungen; sie ist aber die Quelle, aus der die DC
+             * Bodenhoehe UND Untergrundart nimmt (FUN_8c077d9c, siehe
+             * GbspGroundTri in asw_loader.h). */
             if (offset + 2 <= file_size) {
                 uint16_t count2;
                 memcpy(&count2, data + offset, 2); offset += 2;
                 int tail_bytes = (int)count2 * 10;
-                if (offset + tail_bytes <= file_size)
+                if (offset + tail_bytes <= file_size) {
+                    if (count2 > 0) {
+                        g_ground_tris = (GbspGroundTri *)
+                            calloc((size_t)count2, sizeof(GbspGroundTri));
+                        if (g_ground_tris) {
+                            for (int k = 0; k < (int)count2; k++) {
+                                const uint8_t *r = data + offset + k * 10;
+                                GbspGroundTri *t = &g_ground_tris[k];
+                                memcpy(&t->obj_index, r + 0, 2);
+                                memcpy(&t->v[0],      r + 2, 2);
+                                memcpy(&t->v[1],      r + 4, 2);
+                                memcpy(&t->v[2],      r + 6, 2);
+                                memcpy(&t->surface,   r + 8, 2);
+                            }
+                            g_ground_count = (int)count2;
+                        }
+                    }
                     offset += tail_bytes;
+                }
             }
-            fprintf(stderr, "[asw] GBSP: %u nodes parsed\n", node_count);
+            {
+                /* Die Verteilung mitdrucken, nicht nur die Zahl: sie ist die
+                 * einzige Stelle, an der auffaellt, wenn der Baumlauf davor
+                 * schiefgegangen ist und die Liste an der falschen Stelle
+                 * beginnt -- dann streuen die Werte ueber den ganzen
+                 * u16-Bereich statt ueber 0..9. */
+                unsigned hist[16] = {0}, other = 0;
+                for (int k = 0; k < g_ground_count; k++) {
+                    uint16_t sf = g_ground_tris[k].surface;
+                    if (sf < 16) hist[sf]++; else other++;
+                }
+                fprintf(stderr, "[asw] GBSP: %u nodes, %d Bodendreiecke, Untergrund",
+                        node_count, g_ground_count);
+                for (int m = 0; m < 16; m++)
+                    if (hist[m]) fprintf(stderr, " %d=%u", m, hist[m]);
+                if (other) fprintf(stderr, "  ausserhalb 0..15: %u", other);
+                fprintf(stderr, "\n");
+            }
             break;
         }
 

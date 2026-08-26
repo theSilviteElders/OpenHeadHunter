@@ -4095,3 +4095,39 @@ of full volume left standing for emitters two to eleven times *beyond* their own
 64-slot table (target value, step count, mode 1 = gain / 2 = pitch), which is what `API[386]`'s
 fade rides on. Not ported; the port only has the script gain at `+0x28`. Port-side measurements:
 `todo.md` (386).
+
+### GBSP's tail list is the ground-collision triangle table (2026-08-26)
+
+The `.ASW` `GBSP` tag handler is `FUN_8c0bc3c0`. After the DFS-serialised tree it reads a second
+table — `u16 count`, then `count × 10` bytes — and then sets `*0x8c2402d4 = 1`. That flag is the gate
+the ground query checks *before it searches at all*; when it is clear (level torn down, or GBSP
+absent) `FUN_8c077d9c` returns height `-9999999.0f` and surface `0`.
+
+The record layout comes from the **reader**, not the loader (`FUN_8c077d9c`, `0x8c077ec6` ff.):
+
+```
+rec  = index * 10 + *0x8c2402ec
+obj  = OBJS[*(uint16_t *)(rec + 0)]      /* +0x00  index into the OBJS array (*0x8c2d3030) */
+poin = obj[+0x24]                        /*        the POIN pointer, stride 12              */
+v0   = poin + *(uint16_t *)(rec + 2) * 12   /* +0x02 */
+v1   = poin + *(uint16_t *)(rec + 4) * 12   /* +0x04 */
+v2   = poin + *(uint16_t *)(rec + 6) * 12   /* +0x06 */
+*(uint16_t *)0x8c240300 = *(uint16_t *)(rec + 8)   /* +0x08 -> the surface type */
+```
+
+and the same function publishes, at `0x8c0783c6`–`0x8c0783d0`: `0x8c2402f0` (a 12-byte vec3 copied via
+`FUN_8c123e20`), `0x8c2402fc` (the ground height, float) and `0x8c240300` (the surface type).
+
+**`surface` is not the `.ACT` `surface_mask` material.** It is its own small enumeration. Parsed
+across all 79 `.ASW` files in `assets/`, the DFS lands byte-exactly on the tail table every time and
+`surface` takes values `0..9` — including `1`, `3`, `4` and `8`, which barely occur in `.ACT` trees
+and have no name there. The outdoor levels are dominated by exactly those: `BEACHAREA` is
+`{0:117, 1:2732, 2:2908, 3:1169, 4:1850, 5:67, 6:82, 7:128}`. The player master tick's footstep
+switch (`0x8c103360`) only tests `2`/`6`/`7`/`5` and falls back to Concrete for everything else, so
+`1`/`3`/`4`/`8` are ground types with no footstep bank.
+
+Parsed by this port since 2026-08-26 (`GbspGroundTri` / `asw_ground_tri()` in `src/asw_loader.h`);
+it previously walked the tree only to find the section length and skipped the table. Cross-checked
+two ways — an offline Python parse and the in-game C parser agree on all three sampled levels
+(`E2_GASSTATION` 170 triangles `{0:4, 2:120, 6:20, 7:26}`, `E2_HQ_1` 163 `{1:48, 2:50, 6:26, 7:39}`,
+`E2_HQ_3` 47 `{0:8, 2:25, 6:12, 7:2}`). No consumer yet.

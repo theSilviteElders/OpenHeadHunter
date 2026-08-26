@@ -1587,6 +1587,13 @@ static void asb_traffic_selftest(void)
     off = 1;
 
     const char *ctl = getenv("HH_TRAFFIC_OFF");
+    {   /* Wirkung der Sequenzweiche aus (381), im laufenden Level gemessen. */
+        extern void asb_emitter_stats(int *, int *, int *, int *);
+        int tot, sq, sm, fl;
+        asb_emitter_stats(&tot, &sq, &sm, &fl);
+        fprintf(stderr, "[klang-test] Emitterregistrierungen: %d gesamt, "
+                        "%d Sequenz, %d Sample, %d ohne Fund\n", tot, sq, sm, fl);
+    }
     fprintf(stderr, "[verkehr-test] Bild %ld, Kontrollarm=%s\n",
             f, (ctl && ctl[0] == '1') ? "AN (api_103 setzt nichts)" : "aus");
     fprintf(stderr, "[verkehr-test] Strassenknoten=%d  Fahrzeuge=%d  "

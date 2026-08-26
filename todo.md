@@ -31165,3 +31165,76 @@ gegen die Matrixbank, und die Frage ist, ob die je BILD (Kamera) oder je OBJEKT 
 wird. Zu suchen ist der Lader -- auf der SH-4 das Muster `frchg` gefolgt von einer Reihe
 `fmov.s @rN+,frM` -- und dann, wer ihn aus dem Zeichenpfad heraus ruft und mit welchem
 Zeiger. Erst das entscheidet (361)/(362) wirklich.
+
+---
+
+(366) 2026-08-25 -- **Die DC baut sehr wohl eine Objektmatrix. (364) ist damit endgueltig
+falsch, und (365) hat zu Recht daran gezogen.**
+
+Die Frage aus (365) lautete: was steht in XMTRX, wenn `FUN_8c0112c0` laeuft. Beantwortet
+-- und die Antwort erledigt gleich zwei Eintraege.
+
+## Zwei SDK-Primitive, byteweise gelesen
+
+**`FUN_8c011130(r4, r5)`** -- sieben Befehle, kein Auslegungsspielraum:
+
+    mov.l @r5+,r0 ; mov.l @r5+,r1 ; mov.l @r5+,r2
+    mov.l r0,@(12,r4) ; mov.l r1,@(28,r4) ; mov.l r2,@(44,r4)
+
+Offsets 12/28/44 sind in einer 4-Float-je-Zeile-Matrix genau die **Translationsspalte**.
+Also: **schreibt einen Vec3 in die Translation einer Matrix.** Das ist das Gegenstueck zu
+`FUN_8c09aeb2`, das dieselben drei Offsets LIEST (todo (347)) -- ein Schreiber/Leser-Paar,
+das jetzt beidseitig benannt ist.
+
+**`FUN_8c0112c0(r4, r5, r6)`**:
+
+    frchg ; fmov @r6+,fr0/fr1/fr2 ; fldi0 fr3 ; fmov @r6+,fr12   (x3) ; fldi1 fr15 ; frchg
+    add #-48,r6                                    <- 48 = 0x30
+    fmov @r5+,fr0..fr2 ; fmov @r5+,fr12 ; ftrv xmtrx,fv0 ; fadd fr15,fr12   (x3)
+
+`r6` ist eine **0x30-Byte-Matrix**, die nach XMTRX geladen wird; `r5` wird zeilenweise
+dagegen transformiert und die Translation addiert. Das ist eine **Matrixverkettung**,
+keine Vertextransformation.
+
+## Die Aufrufstelle
+
+    FUN_8c0ccc72(param_1, local_8 + 0x20);                       Objektmatrix bauen
+    FUN_8c011130(local_8 + 0x20, local_14);                      ihre Translation setzen
+    FUN_8c0112c0(0x8c270e18, local_8 + 0x20, DAT_8c148848 + 0x30);
+
+`DAT_8c148848` ist die aktive Kamera ((346)), `+0x30` ihre Matrix. Also:
+
+    Objektmatrix o Kameramatrix -> 0x8c270e18
+
+**Es gibt eine Objektmatrix, und sie wird je Objekt gebaut und gesetzt.** (364)s Schluss
+("der OBJS-Zeichner wendet keine Objektmatrix an") ist damit nicht nur unbelegt, sondern
+falsch. (365) hat ihn aus dem richtigen Grund gezogen.
+
+## Was das fuer (361)/(362) heisst -- und was NICHT
+
+Es heisst: die DC transformiert Objekte je Objekt. Es heisst **nicht**, dass der Port
+falsch rechnet. Der Port erreicht dasselbe ueber eine andere Aufteilung -- Drehung in die
+Vertices gebacken, Translation als `obj->pos`, und `obj_render()` baut daraus wieder eine
+Matrix. Ob beide Wege dasselbe Ergebnis liefern, haengt daran, **woher `local_14` kommt**:
+ist das der `OBJS`-Satz und damit sein `+0x0c`, schliesst sich der Kreis; ist es etwas
+anderes, gibt es eine echte Abweichung.
+
+Das ist die eine offene Stelle, und sie ist eng: `local_14` wird an derselben Stelle auch
+als `local_14 + 0x28` an `FUN_8c0ccc72` uebergeben, ist also ein Datensatz mit mindestens
+0x2c Byte, dessen erste drei Floats eine Position sind. Ein `OBJS`-Satz hat seine Position
+bei `+0x0c`, nicht bei `+0`. **Das passt noch nicht zusammen**, und genau das ist zu
+klaeren, bevor irgendein Urteil ueber den Port faellt.
+
+> **Merksatz: drei Eintraege lang hat diese Frage zwischen "Port ist falsch" und "Port ist
+> treu" hin- und hergependelt, weil jedes Mal EIN Befund genuegte, um umzuschwenken.**
+> Ein Befund, der eine bestehende Deutung umwirft, sollte den naechsten Schritt ausloesen,
+> nicht das naechste Urteil. Ab hier steht das Urteil aus, bis `local_14` benannt ist.
+
+Nichts geaendert. Balken unveraendert bei 42,8 %.
+
+## Naechster Schritt
+
+`local_14` in `FUN_8c0cb494` zurueckverfolgen: woher der Zeiger stammt und welcher
+Datensatz das ist. `FUN_8c0ccc72` bekommt `local_14 + 0x28` und baut daraus die
+Objektmatrix -- diese beiden Offsets (`+0x00` Position, `+0x28` Matrixquelle) benennen den
+Satz eindeutig, sobald man seinen Erzeuger hat.

@@ -4004,3 +4004,43 @@ Not modelled in the port: mode 2's **dynamic** geometry phase (`FUN_8c116800`/`F
 which also fires event `0x12` at the hit object), so moving obstacles do not occlude; and the
 mode word's bit 15 exclude-object path, which has nothing to exclude without that phase. Full
 writeup and the port-side measurements: `todo.md` (385).
+
+### Follow-up (2026-08-26) — the distance curve is `FUN_8c0d707c`, and it is linear
+
+`FUN_8c0d2a70` reads exactly three instance fields as floats — `+0x20`, `+0x24`, `+0x28`.
+`+0x1c` (`ref_dist`) does not appear in it at all, so the attenuation curve is not there. It is
+`FUN_8c0d707c`, called at `0x8c0d2f38` as `FUN_8c0d707c(inst, distance, inst+0x24 * inst+0x28)`,
+its result stored to `inst+0x34`:
+
+```
+0x8c0d708e  type 9 or 10       -> return gain unchanged (non-positional)
+0x8c0d70b0  gain <= 0          -> 0
+0x8c0d70be  d <= inst+0x1c     -> return gain unchanged
+0x8c0d70d6  d >= inst+0x20     -> 0
+0x8c0d70e6  fsub  span = max - ref
+0x8c0d70ee  fsub  span - d
+0x8c0d70f6  fadd  + ref              ->  max - d
+0x8c0d70fa  fdiv  / span
+0x8c0d7102  fmul  * gain
+```
+
+i.e. `gain × (max_dist − d) / (max_dist − ref_dist)`, clamped at both ends — which is
+**`AL_LINEAR_DISTANCE_CLAMPED` with rolloff 1**, word for word. It is *not* OpenAL's default
+`AL_INVERSE_DISTANCE_CLAMPED`, a hyperbola that never reaches zero.
+
+Measured against the port's previous default, 33 distinct emitter/distance samples in `E2_HQ_3`,
+zero disagreements between the opcode-derived formula and the OpenAL linear-clamped spec formula:
+
+```
+d=1911 ref=1000 max=4000   DC 0.453  AL-linear 0.453  AL-inverse 0.340
+d=4642 ref=1000 max=4000   DC 0.000  AL-linear 0.000  AL-inverse 0.162
+d=2336 ref= 100 max= 450   DC 0.000  AL-linear 0.000  AL-inverse 0.022
+```
+
+The third column is what this port played before: a third too quiet inside the range, and 2–16 %
+of full volume left standing for emitters two to eleven times *beyond* their own range.
+
+`inst+0x24` is a runtime multiplier the script never sets — `FUN_8c0d723e` ramps it over a
+64-slot table (target value, step count, mode 1 = gain / 2 = pitch), which is what `API[386]`'s
+fade rides on. Not ported; the port only has the script gain at `+0x28`. Port-side measurements:
+`todo.md` (386).

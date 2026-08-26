@@ -1630,6 +1630,11 @@ static void asb_traffic_selftest(void)
                             "kleinster Faktor %.3f (HH_OCCL=%s)\n",
                     w, fa, oc, dm, mf,
                     (getenv("HH_OCCL") && getenv("HH_OCCL")[0]=='0') ? "0" : "1");
+            int dmodel = pos_audio_distance_model();
+            fprintf(stderr, "[klang-test] Abstandsmodell: 0x%04x (%s)\n", dmodel,
+                    dmodel == 0xd004 ? "linear geklemmt -- wie FUN_8c0d707c"
+                  : dmodel == 0xd002 ? "invers geklemmt -- OpenAL-Voreinstellung"
+                  : "anderes");
             const float *lp = pos_audio_listener();
             fprintf(stderr, "[klang-test] Hoerer bei (%.1f, %.1f, %.1f)\n",
                     lp[0], lp[1], lp[2]);

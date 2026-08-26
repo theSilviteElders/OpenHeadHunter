@@ -31,6 +31,7 @@ typedef struct {
     float  pos[3];      /* satz+0x00..0x08 */
     float  base_gain;   /* satz+0x28 -- der Wert AUS dem Skript          */
     float  max_dist;    /* satz+0x20 -- Abschaltentfernung UND Bezugsmass */
+    float  ref_dist;    /* satz+0x1c -- innerhalb davon volle Lautstaerke */
 } PosSource;
 
 /* Hoererposition, wie sie zuletzt gesetzt wurde. Auf der DC steht sie in
@@ -40,6 +41,7 @@ static float s_listener[3];
 
 /* Was der letzte `pos_audio_tick()` an Daempfung getan hat -- fuer den
  * Selbsttest, damit die Wirkung an Zahlen haengt. */
+static int   s_curve_verbose;
 static int   s_tick_world, s_tick_far, s_tick_occluded, s_tick_damped;
 static float s_tick_min_factor = 1.0f;
 
@@ -113,7 +115,24 @@ void pos_audio_init(void)
     }
     alcMakeContextCurrent(s_context);
 
-    alDistanceModel(AL_INVERSE_DISTANCE_CLAMPED);
+    /* LINEAR, nicht die Voreinstellung. `FUN_8c0d707c` rechnet
+     * `gain * (max - d) / (max - ref)`, innen und aussen geklemmt -- das ist
+     * Wort fuer Wort AL_LINEAR_DISTANCE_CLAMPED mit Rolloff 1. Die
+     * Voreinstellung AL_INVERSE_DISTANCE_CLAMPED ist eine Hyperbel: sie
+     * erreicht die Null nie und laesst jenseits von `max_dist` einen
+     * hoerbaren Bodensatz stehen (gemessen: 0.022 bis 0.100 bei Emittern,
+     * die zwei- bis elffach ausserhalb ihrer eigenen Reichweite stehen), und
+     * innerhalb der Reichweite weicht sie deutlich ab (d=1911, ref=1000,
+     * max=4000: DC 0.453 gegen 0.340).
+     *
+     * `HH_DISTMODEL=inverse` stellt die alte Voreinstellung wieder her --
+     * der Kontrollarm. */
+    {
+        const char *dm = getenv("HH_DISTMODEL");
+        alDistanceModel((dm && strcmp(dm, "inverse") == 0)
+                        ? AL_INVERSE_DISTANCE_CLAMPED
+                        : AL_LINEAR_DISTANCE_CLAMPED);
+    }
     alListener3f(AL_POSITION,   0.0f, 0.0f, 0.0f);
     alListenerf (AL_GAIN,       1.0f);
 
@@ -245,6 +264,7 @@ static int start_source(const char *wsnd_name,
     ps->pos[0]    = x; ps->pos[1] = y; ps->pos[2] = z;
     ps->base_gain = gain > 0.0f ? gain : 1.0f;
     ps->max_dist  = max_dist > 0.0f ? max_dist : 600.0f;
+    ps->ref_dist  = ref_dist > 0.0f ? ref_dist : 100.0f;
 
     if (verbose)
         fprintf(stderr, "[pos_audio] source %d: '%s' at (%.0f,%.0f,%.0f) r=%.0f..%.0f\n",
@@ -365,6 +385,53 @@ static float dist3(const float a[3], const float b[3])
  * es gibt keinen Sprung. Bezugsmass ist `max_dist`, nicht eine absolute
  * Wandstaerke; eine Wand daempft einen weitreichenden Klang also weniger
  * als einen nahen. */
+/* Die Abstandskurve der DC -- FUN_8c0d707c, aus den Opcodes uebernommen.
+ * Aufgerufen wird sie in FUN_8c0d2a70 bei 0x8c0d2f38 als
+ * `FUN_8c0d707c(satz, entfernung, satz+0x24 * satz+0x28)`; das Ergebnis
+ * landet auf `satz+0x34`.
+ *
+ *     0x8c0d708e  Typ 9 oder 10          -> Verstaerkung unveraendert
+ *     0x8c0d70b0  Verstaerkung <= 0      -> 0
+ *     0x8c0d70be  d <= satz+0x1c         -> Verstaerkung unveraendert
+ *     0x8c0d70d6  d >= satz+0x20         -> 0
+ *     0x8c0d70e6  spanne = max - ref
+ *     0x8c0d70ee  spanne - d
+ *     0x8c0d70f6  + ref                  ->  max - d
+ *     0x8c0d70fa  / spanne
+ *     0x8c0d7102  * Verstaerkung
+ *
+ * Also LINEAR: `gain * (max - d) / (max - ref)`, innen und aussen geklemmt.
+ * Das ist Wort fuer Wort OpenALs AL_LINEAR_DISTANCE_CLAMPED mit
+ * Rolloff 1 -- und NICHT das voreingestellte
+ * AL_INVERSE_DISTANCE_CLAMPED, das eine Hyperbel ist und nie 0 erreicht. */
+float pos_audio_dc_distance_gain(float ref, float max, float d, float gain)
+{
+    if (!(gain > 0.0f)) return 0.0f;
+    if (!(d > ref))     return gain;
+    if (!(max > d))     return 0.0f;
+    return gain * (max - d) / (max - ref);
+}
+
+/* Die beiden OpenAL-Modelle analytisch nachgerechnet -- die Bibliothek gibt
+ * die gedaempfte Lautstaerke nicht heraus, wohl aber ihre Spezifikation die
+ * Formeln. Der Punkt der linearen Variante ist, dass sie aus einer ANDEREN
+ * Quelle stammt als `pos_audio_dc_distance_gain` (OpenAL-Spezifikation gegen
+ * SH-4-Opcodes); dass beide Spalten gleich sind, ist deshalb eine Aussage
+ * und keine Tautologie. */
+static float al_inverse_clamped_gain(float ref, float max, float d, float gain)
+{
+    if (d < ref) d = ref;
+    if (d > max) d = max;
+    return gain * ref / (ref + 1.0f * (d - ref));
+}
+
+static float al_linear_clamped_gain(float ref, float max, float d, float gain)
+{
+    if (d < ref) d = ref;
+    if (d > max) d = max;
+    return gain * (1.0f - 1.0f * (d - ref) / (max - ref));
+}
+
 static int   s_occl_verbose;
 static float occlusion_factor(const float from[3], const float to[3], float max_dist)
 {
@@ -403,6 +470,7 @@ void pos_audio_tick(void)
 
     s_tick_world = s_tick_far = s_tick_occluded = s_tick_damped = 0;
     { const char *v = getenv("HH_OCCL_DUMP"); s_occl_verbose = (v && v[0]=='1'); }
+    { const char *v = getenv("HH_CURVE_DUMP"); s_curve_verbose = (v && v[0]=='1'); }
     s_tick_min_factor = 1.0f;
 
     for (int i = 0; i < MAX_POS_SOURCES; i++) {
@@ -444,11 +512,27 @@ void pos_audio_tick(void)
             else if (f < 1.0f)  { s_tick_damped++;   g *= f; }
             if (f < s_tick_min_factor) s_tick_min_factor = f;
         }
+        if (s_curve_verbose)
+            fprintf(stderr, "[kurve] Emitter %d: d=%.0f ref=%.0f max=%.0f  "
+                            "DC %.3f  AL-linear %.3f  AL-invers %.3f%s\n",
+                    i, d, ps->ref_dist, ps->max_dist,
+                    pos_audio_dc_distance_gain(ps->ref_dist, ps->max_dist, d, ps->base_gain),
+                    al_linear_clamped_gain (ps->ref_dist, ps->max_dist, d, ps->base_gain),
+                    al_inverse_clamped_gain(ps->ref_dist, ps->max_dist, d, ps->base_gain),
+                    (fabsf(pos_audio_dc_distance_gain(ps->ref_dist, ps->max_dist, d, ps->base_gain)
+                         - al_linear_clamped_gain(ps->ref_dist, ps->max_dist, d, ps->base_gain))
+                     > 1e-6f) ? "   ABWEICHUNG" : "");
         alSourcef(ps->src, AL_GAIN, g);
     }
 }
 
 const float *pos_audio_listener(void) { return s_listener; }
+
+int pos_audio_distance_model(void)
+{
+    if (!s_enabled) return 0;
+    return (int)alGetInteger(AL_DISTANCE_MODEL);
+}
 
 void pos_audio_tick_stats(int *world, int *far_away, int *occluded,
                           int *damped, float *min_factor)

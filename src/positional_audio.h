@@ -108,6 +108,14 @@ void pos_audio_tick(void);
  * ohne sie zu drucken, beurteilt nichts. */
 const float *pos_audio_listener(void);
 
+/* Die Abstandskurve der DC (FUN_8c0d707c), zum Nachrechnen und Vergleichen.
+ * Der Port stellt OpenAL auf dieselbe Kurve ein; diese Funktion ist der
+ * Beleg, nicht der Rechenweg im Betrieb. */
+float pos_audio_dc_distance_gain(float ref, float max, float d, float gain);
+
+/* Das aktive OpenAL-Abstandsmodell, aus der Bibliothek zurueckgelesen. */
+int   pos_audio_distance_model(void);
+
 void pos_audio_tick_stats(int *world, int *far_away, int *occluded,
                           int *damped, float *min_factor);
 

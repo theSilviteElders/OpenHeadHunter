@@ -308,7 +308,8 @@ done:
 }
 
 static int parse_inline_mesh(const uint8_t *data, int offset, int end,
-                              AOBModel *model, float pos_out[3], int *is_billboard_out)
+                              AOBModel *model, float pos_out[3], int *is_billboard_out,
+                              int *alpha_out)
 {
     memset(model, 0, sizeof(*model));
     /* Dieselben Vorgaben wie `aob_load_data()` in aob_loader.c setzt. Hier
@@ -337,6 +338,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
     }
     pos_out[0] = pos_out[1] = pos_out[2] = 0;
     if (is_billboard_out) *is_billboard_out = 0;
+    if (alpha_out) *alpha_out = 255;   /* undurchsichtig, bis ALPA etwas anderes sagt */
     int has_matr = 0;
     float matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0}; /* 3×4 row-major, translation at [3][7][11] */
 
@@ -377,6 +379,10 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             break;
 
         case TAG_ALPA:
+            /* Ein Byte Deckkraft. Bis (370) wurde es hier nur uebersprungen,
+             * obwohl der DC-Leser es aufhebt (`FUN_8c0bade4` Fall 9). Es wird
+             * jetzt herausgereicht -- vorerst nur, um es zu ZAEHLEN. */
+            if (alpha_out && offset < end) *alpha_out = data[offset];
             offset += 1;
             break;
 
@@ -1838,8 +1844,9 @@ int asw_load(const char *path, ObjectManager *mgr)
             AOBModel model;
             float tmp_pos[3];
             int is_billboard = 0;
+            int inline_alpha = 255;
             int after = parse_inline_mesh(data, offset, file_size, &model, tmp_pos,
-                                          &is_billboard);
+                                          &is_billboard, &inline_alpha);
 
             if (expect_name && current_name[0]) {
                 in_object = 1;
@@ -1865,6 +1872,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                         obj->data_tag = TAG_OBJE;
                         obj->flags |= OBJ_FLAG_STATIC;
                         if (is_billboard) obj->flags |= OBJ_FLAG_BILLBOARD;
+                        obj->asw_alpha = inline_alpha;
                         if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
                         aob_bind_textures(&model);
                         AOBModel *m = malloc(sizeof(AOBModel));
@@ -1896,6 +1904,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                         obj->data_tag = TAG_OBJE;
                         obj->flags |= OBJ_FLAG_STATIC;
                         if (is_billboard) obj->flags |= OBJ_FLAG_BILLBOARD;
+                        obj->asw_alpha = inline_alpha;
                         if (has_pos) obj_set_pos(obj, tmp_pos[0], tmp_pos[1], tmp_pos[2]);
                         objects_created++;
                     }

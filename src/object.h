@@ -90,6 +90,16 @@ typedef struct GameObject {
      * Schatten des Fahrzeugtyps 2; gemessen, nicht befuerchtet. */
     int type_space;
 
+    /* Die `ALPA`-Deckkraft eines `.ASW`-Objekts, 0..255, Vorgabe 255.
+     *
+     * Der DC-Leser `FUN_8c0bade4` hebt sie auf (Fall 9:
+     * `fread(rec + 0x03, 1, 1, f)`); `asw_loader.c`s `parse_inline_mesh()`
+     * hat sie bis (370) mit `offset += 1` uebersprungen -- bei **6902**
+     * Vorkommen in einer einzigen `FACTORYAREA.ASW`. Hier wird sie zunaechst
+     * nur GEMESSEN; ob und wie sie das Zeichnen aendert, ist eine eigene
+     * Frage (siehe todo (369)). */
+    int asw_alpha;
+
     /* DC obj+0x18c/obj+0x1e0/obj+0x1ea: up to 5 scripts an object can have
      * linked to it (link_script/unlink_last_script), each an index into
      * the level's asb_manager_t script pool (g_asb_manager, matching the

@@ -136,7 +136,7 @@ static void seq_begin_step(SeqVoice *v)
 int seq_play_at(const SeqSound *s, float x, float y, float z,
                 float ref_dist, float max_dist, float gain)
 {
-    if (!s || s->entry_count <= 0) return 0;
+    if (!s || s->entry_count <= 0) return -1;
     for (int i = 0; i < SEQ_MAX_PLAYING; i++) {
         SeqVoice *v = &s_voices[i];
         if (v->active) continue;
@@ -149,9 +149,21 @@ int seq_play_at(const SeqSound *s, float x, float y, float z,
         v->handle = -1;
         seq_begin_step(v);
         s_started++;
-        return 1;
+        return SEQ_HANDLE_BASE + i;
     }
-    return 0;   /* alle Plaetze belegt -- die DC hat 32, hier reichen 8 */
+    return -1;   /* alle Plaetze belegt -- die DC hat 32, hier reichen 8 */
+}
+
+void seq_stop(int handle)
+{
+    if (!seq_is_handle(handle)) return;          /* fremder Griff: nichts tun */
+    int i = handle - SEQ_HANDLE_BASE;
+    if (i < 0 || i >= SEQ_MAX_PLAYING) return;
+    SeqVoice *v = &s_voices[i];
+    if (!v->active) return;
+    if (v->handle >= 0) pos_audio_emitter_free(v->handle);
+    v->active = 0;
+    v->handle = -1;
 }
 
 void seq_tick(float dt)

@@ -223,12 +223,10 @@ static void asb_emitter_register(asb_script_t *s, int sound_id,
     snprintf(seqpath, sizeof(seqpath), "HEADHUNTER\\SAMPLES\\%s.SEQ", name);
     SeqSound sq;
     if (seq_load(seqpath, &sq) && sq.entry_count > 0) {
-        seq_play_at(&sq, x, y, z, ref_dist, max_dist, gain);
-        /* Kein Griff: die Sequenzschicht kennt noch kein Anhalten von aussen,
-         * `API[369]`/`API[375]` koennen eine laufende Sequenz also nicht
-         * stoppen. Das ist eine bekannte Luecke und steht hier, statt sie
-         * hinter einem erfundenen Griff zu verstecken. */
-        asb_push_int(s, -1);
+        /* Der Griff kommt aus einem eigenen Zahlenbereich (siehe
+         * `SEQ_HANDLE_BASE`), damit `API[369]`/`API[375]` ihn ohne Rateschritt
+         * von einem Emittergriff unterscheiden koennen. */
+        asb_push_int(s, seq_play_at(&sq, x, y, z, ref_dist, max_dist, gain));
         return;
     }
 
@@ -13916,7 +13914,13 @@ static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  reset_sound_emitte
      * 2026-07-25: wired. The argument is the handle a preceding
      * registration returned -- LEILA_OFFICE_AS.ASB stores API[368]'s
      * result and hands the same variable straight back here. */
-    pos_audio_emitter_stop(asb_pop_int(s));
+    {   int h = asb_pop_int(s);
+        /* Sequenzgriffe liegen ueber SEQ_HANDLE_BASE und gehoeren der
+         * Sequenzschicht; alles andere ist ein Emitter. Anhalten und
+         * Freigeben fallen hier zusammen -- die Sequenzschicht kennt keinen
+         * Zustand "gestoppt, aber Platz belegt". */
+        if (seq_is_handle(h)) seq_stop(h);
+        else                  pos_audio_emitter_stop(h); }
 }
 
 static void api_370(asb_script_t *s)   /* [370] FUN_8c027678  register_sound_emitter_a */
@@ -14084,7 +14088,9 @@ static void api_375(asb_script_t *s)   /* [375] FUN_8c027840  clear_sound_emitte
      * correctly -- label-only fix).
      *
      * 2026-07-25: wired as the hard release, versus API[369]'s stop. */
-    pos_audio_emitter_free(asb_pop_int(s));
+    {   int h = asb_pop_int(s);
+        if (seq_is_handle(h)) seq_stop(h);       /* siehe API[369] */
+        else                  pos_audio_emitter_free(h); }
 }
 
 static void api_376(asb_script_t *s)   /* [376] FUN_8c027894  register_sound_emitter_d */

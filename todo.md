@@ -32374,3 +32374,75 @@ Der Griff. `seq_play_at()` gibt heute 1 oder 0 zurueck; ein Platzindex daraus un
 `seq_stop(handle)` waeren wenige Zeilen, und dann koennen `API[369]`/`API[375]` auch
 Sequenzen anhalten. Danach ist die Schicht vollstaendig genug, um die uebrigen
 `.SEQ`-Wiedergabearten (angeheftet, ohne Position, schleifend) daran zu haengen.
+
+---
+
+(382) 2026-08-26 -- **Sequenzgriffe: `API[369]`/`API[375]` koennen jetzt auch Sequenzen
+anhalten. Und eine Berichtigung an (380) ueber die Archivliste.**
+
+## Der Griff
+
+(381) liess eine Luecke offen: eine gestartete Sequenz bekam keinen Griff, also konnte
+kein Skript sie anhalten. Behoben:
+
+- `seq_play_at()` gibt jetzt `SEQ_HANDLE_BASE + Platz` zurueck (`0x40000000`), oder -1.
+  Der eigene Zahlenbereich ist dasselbe Muster wie `ASB_ENEMY_HANDLE_BASE` und aus
+  demselben Grund: ein Griff 3 waere sonst mal ein Emitter und mal eine Sequenz.
+- `seq_stop(handle)` haelt an und gibt den Platz frei; fremde Griffe ignoriert es.
+- `API[369]` und `API[375]` schicken den Griff je nach Bereich an die richtige Schicht.
+
+## Der Rundlauf, mit Gegenprobe
+
+    Griff=0x40000000  aktiv=1
+    nach seq_stop(3)  (fremder Griff)   aktiv=1     <- tut nichts, wie es soll
+    nach seq_stop(Griff)                aktiv=0     <- wirkt
+    neu gestartet                       aktiv=1     <- Platz wieder frei
+
+Die Gegenprobe ist der Punkt: `seq_stop(3)` sieht aus wie ein Emittergriff, und haette es
+die Sequenz angehalten, waere die Weiche wertlos gewesen -- sie haette dann nur
+zufaellig richtig gelegen, weil bisher nie beide Schichten gleichzeitig Griffe vergeben.
+
+## Berichtigung zu (380)
+
+Dort steht, `S14_AP_OUT` sei "nicht in der Archivliste des Ports". Falsch. Der Port
+**entdeckt** Archive zur Laufzeit:
+
+    [ahf] catalog: 81 archives (31 seeded, 50 discovered)
+    [ahf] catalog[51] = S14_AP_OUT.AHF
+
+Ich hatte nur die fest verdrahtete Liste in `game_main.c` durchsucht und daraus geschlossen,
+das Archiv sei unerreichbar. Mit `--ahf-index 51` laedt es sauber
+(`F_HILLS.ASW`, 391 Objekte).
+
+> **Merksatz: eine Liste im Quelltext ist ein ANFANGSbestand, kein Verzeichnis.** Der
+> Beleg stand in der Ausgabe jedes Laufs dieser Sitzung -- "31 seeded, 50 discovered" --
+> und ich habe ihn erst gelesen, als ich aus einem anderen Grund in die Protokolldatei
+> sah.
+
+## Und trotzdem feuert `API[514]` nicht
+
+Auch im richtigen Level nicht. Der Grund ist diesmal kein Fehler: die 6 Aufrufstellen
+liegen in Ereignisbehandlern, die beim **Durchfahren** eines Kontrollpunkts anspringen,
+nicht beim Levelaufbau. Ohne gespielte Motorradstrecke wird der Klang nicht angefordert.
+
+Der `--seq`-Weg aus (380) bleibt damit der Pruefpfad, und das ist kein Notbehelf: er misst
+genau die Kette, die der Port beitraegt (Archiv -> Sequenz -> Emitter), ohne von
+Spielfortschritt abzuhaengen.
+
+## Stand der Sequenzschicht
+
+    lesen        92/92 Dateien byte-exakt, Feldbedeutungen gegen die Verteilung (379)
+    abspielen    Schritt fuer Schritt, Zehntelsekunden, OpenAL-Emitter je Schritt (380)
+    aufloesen    19 von 25 Sequenznamen haben keine gleichnamige .ADP -- die Sequenz
+                 IST die Umlenkung auf das echte Sample (381)
+    anhalten     eigener Griffbereich, Weiche in API[369]/[375] (diese Runde)
+    offen        Wiedergabearten "angeheftet" und "ohne Position"; der DC-Takt selbst
+
+Balken unveraendert bei 43,0 %.
+
+## Naechster Schritt
+
+Die angeheftete Wiedergabeart. `FUN_8c0d4892` und Geschwister nehmen ein OBJEKT statt
+einer Position -- ein an einer Figur haengender Klang folgt ihr dann. Der Port hat mit
+`GameObject.pos` und dem Bildtakt beide Enden; es fehlt, die Emitterposition je Bild
+nachzuziehen. Das ist die letzte Wiedergabeart, die ohne neue ROM-Lesung erreichbar ist.

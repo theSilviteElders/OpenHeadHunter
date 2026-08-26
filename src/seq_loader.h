@@ -87,9 +87,25 @@ float seq_total_seconds(const SeqSound *s);
  * jeder Schritt so lange und danach kommt der naechste. `loop_restart` ist
  * im ganzen Korpus 0, wird also gelesen, aber nie gebraucht.
  *
- * Rueckgabe: 1 wenn gestartet. */
+ * Rueckgabe: ein GRIFF >= SEQ_HANDLE_BASE, oder -1.
+ *
+ * Der Griff liegt bewusst in einem eigenen Zahlenbereich, weit oberhalb jedes
+ * Emittergriffs von `positional_audio.c`. Dasselbe Muster wie
+ * `ASB_ENEMY_HANDLE_BASE` in `asb_api.c`, und aus demselben Grund: die Skripte
+ * reichen den Griff an `API[369]`/`API[375]` weiter, und die muessen ohne
+ * Rateschritt erkennen, welche Schicht gemeint ist. Ein Griff 3 waere sonst
+ * mal ein Emitter und mal eine Sequenz. */
+#define SEQ_HANDLE_BASE  0x40000000
+
 int  seq_play_at(const SeqSound *s, float x, float y, float z,
                  float ref_dist, float max_dist, float gain);
+
+/* Eine laufende Sequenz anhalten. Fremde Griffe werden ignoriert, damit der
+ * Aufrufer nicht selbst unterscheiden muss. */
+void seq_stop(int handle);
+
+/* Gehoert der Griff dieser Schicht? */
+static inline int seq_is_handle(int h) { return h >= SEQ_HANDLE_BASE; }
 
 /* Ein Bild weiter. `dt` in Sekunden. */
 void seq_tick(float dt);

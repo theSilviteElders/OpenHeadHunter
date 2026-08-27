@@ -34902,3 +34902,61 @@ Der offensichtliche Kandidat ist der Nachbar, der in (399) ausdruecklich **nicht
 Saettigungsformel als C hinzuschreiben und die Histogramme zu vergleichen ist jetzt eine Runde
 Arbeit statt einer Handzerlegung -- und wenn die Gestalt nicht passt, ist die Formel widerlegt statt
 "nicht gelesen".
+
+---
+
+## (412) Drei Saettigungsformeln uebersetzt, drei widerlegt
+
+(411) schlug `FUN_8c113154` (API[406]) als ersten Kandidaten fuer das neue Werkzeug vor: 14 `fmul`,
+12 `fdiv`, ein `(r+g+b)/3` am Anfang und Gleichheitsvergleiche der Kanaele -- (399) hatte die Formel
+ausdruecklich **nicht** gelesen und den Handler als Rumpf stehen lassen.
+
+### Was im ROM steht
+
+    fmov 98   fadd 21   fsub 16   fdiv 13   fmul 12   fcmp/gt 11
+    bra  16   bt   11   bf   10
+
+Literale: **3.0**, **255.0** und **100.0 (viermal)**, dazu die beiden Rundungshelfer
+`0x4f800000`/`0x4f000000`. Die 100.0 sagt: der Parameter ist ein **Prozentwert**.
+
+### Drei Vermutungen, uebersetzt und gemessen
+
+| | `fdiv` | `fmul` | `fadd` | `fsub` | `bra` | `fcmp/gt` |
+|---|---|---|---|---|---|---|
+| **ROM** | **13** | **12** | **21** | **16** | **16** | **11** |
+| A: Saettigung um den Grauwert, in Prozent | 4 | 3 | 5 | 7 | – | 10 |
+| B: dito, mit Extremwerten und `d/mx` | 3 | 1 | 2 | 8 | – | 17 |
+| C: voller RGB->HSV->RGB-Umlauf | 5 | 4 | 3 | 12 | 17 | 18 |
+
+**Keine passt.** C trifft die Verzweigungsstruktur gut (16 gegen 17 `bra` -- die sechs
+Farbtonsektoren) und liegt bei `fsub` in der Naehe, verfehlt aber `fdiv`/`fmul` um mehr als das
+Doppelte. A und B sind zu klein.
+
+### Was das Nichtpassen verraet
+
+Die ROM-Zahlen sind auffaellig durch drei teilbar: `fmul` 12, `fdiv` 12+1, `fadd` 21. Das riecht
+nach einem **je Kanal dreimal ausgefuehrten Rumpf mit je vier Multiplikationen, vier Divisionen und
+sieben Additionen** -- deutlich mehr Rechnung, als eine Saettigung oder ein HSV-Umlauf braucht. Eine
+Farbmatrix (9 `fmul`, 6 `fadd`) kaeme naeher, erklaert aber die Divisionen nicht.
+
+Das ist eine Eingrenzung, keine Loesung, und sie steht hier als solche. Der Handler bleibt ein
+Rumpf; API[406] hat **null Aufrufstellen im Korpus** (400), es eilt also nichts.
+
+### Der eigentliche Ertrag ist die Methode
+
+Vor (411) waere dieser Eintrag "nicht gelesen" gewesen. Jetzt sind drei benannte Formeln
+**widerlegt**, mit Zahlen, und die naechste Vermutung startet nicht bei null. Genau das war in (411)
+versprochen: "wenn die Gestalt nicht passt, ist die Formel widerlegt statt nicht gelesen".
+
+Eine Grenze bleibt und wird nicht kleingeredet: uebersetzt wird mit GCC, gebaut wurde mit SHC.
+Ein Faktor 2-3 bei `fdiv`/`fmul` liesse sich im Prinzip auch durch andere Codeerzeugung erklaeren --
+nur passt das nicht zu (411), wo dieselbe Methode fuer `FUN_8c113514` auf Anhieb dieselben
+Groessenordnungen traf. Wenn GCC dort passt und hier um Faktor 3 danebenliegt, liegt es an der
+Formel, nicht am Compiler. Das ist ein Argument, kein Beweis.
+
+### Naechster Schritt
+
+Nicht weiter raten. Der Weg, der bei `FUN_8c113514` funktioniert hat, war die **Zerlegung**, und sie
+ist hier nur laenger, nicht schwerer: die drei Kanalrumpfe von `FUN_8c113154` einmal von Hand lesen
+(je vier `fmul`, vier `fdiv`, sieben `fadd` -- das ist ueberschaubar) und die Formel daraus
+ablesen, statt sie zu erraten und dann zu pruefen.

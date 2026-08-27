@@ -2076,10 +2076,33 @@ void aob_load_stats(int *parsed, int *empty, int *empty_lights, int *empty_scrip
     if (empty_scripts) *empty_scripts = g_load_empty_scripts;
 }
 
+/* (406) Ein Ruecksprung mit Schweigepflicht.
+ *
+ * `asw_loader.c` versucht fuer jedes INMA/INOB-Prop `OBJECT\<NAME>.AOB` zu
+ * laden. Gemessen ueber alle 81 cd1-Archive: **7599 Versuche, 0 Treffer**,
+ * und keiner der 3666 verschiedenen gesuchten Namen kommt unter den 1504
+ * `.AOB`-Dateinamen des Korpus vor. Der Weg ist tot -- aber er hat 7599
+ * Fehlerzeilen gedruckt, und die haben schon einmal eine Untersuchung in die
+ * falsche Richtung geschickt (siehe todo (406)).
+ *
+ * Der Versuch bleibt stehen, weil ihn zu entfernen eine eigene Entscheidung
+ * waere; die Meldung wird an diesen Stellen unterdrueckt und stattdessen je
+ * Level EINMAL gezaehlt. */
+static int g_aob_quiet;
+
+int aob_load_quiet(const char *path, AOBModel *model)
+{
+    g_aob_quiet = 1;
+    int r = aob_load(path, model);
+    g_aob_quiet = 0;
+    return r;
+}
+
 int aob_load(const char *path, AOBModel *model)
 {
     if (!game_ahf_find_entry(path)) {
-        fprintf(stderr, "[aob] not found: %s\n", path);
+        if (!g_aob_quiet)
+            fprintf(stderr, "[aob] not found: %s\n", path);
         memset(model, 0, sizeof(*model));
         return 0;
     }

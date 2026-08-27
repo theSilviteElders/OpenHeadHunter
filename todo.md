@@ -34503,3 +34503,80 @@ Zwei Dinge, in dieser Reihenfolge:
    ueberhaupt nicht gefunden, nicht falsch bewertet. Wie viele solcher Fehlschlaege ein Level hat
    und ob sie alle auf dasselbe Archivproblem zurueckgehen, ist ungezaehlt und waere die naechste
    Messung.
+
+---
+
+## (406) 7599 Suchen, 0 Treffer: der Weg zu den externen Props existiert nicht
+
+(405) endete mit einer ungezaehlten Beobachtung: ein Levellauf druckte
+`[aob] not found: OBJECT\shadow_light.AOB`. Gezaehlt ueber alle 81 cd1-Archive:
+
+    GESAMT: 0 gefunden, 7599 fehlend (100,0 % fehlend)
+
+    RACE          2270      S48_HQ_2       114
+    FACTORYAREA   2210      S37_39_MALL_BAS 62
+    BEACHAREA     1442      S22_GS          16
+    7x *_AP_OUT    165 je
+
+**Kein einziger Treffer.** Nicht "die meisten fehlen" -- alle. Und das ist die Gestalt, die schon
+einmal notiert wurde: *alle Stellen derselbe Wert = kaputter Erzeuger*, nicht 7599 fehlende Assets.
+
+### Die Gegenprobe schliesst "Datei liegt woanders" aus
+
+3666 verschiedene Dateinamen werden gesucht. Im ganzen Korpus gibt es 1504 verschiedene
+`.AOB`-Dateinamen. **Schnittmenge: 0.** Nicht einer der gesuchten Namen existiert irgendwo als
+Datei -- auch nicht in einem anderen Archiv, auch nicht mit anderem Pfad.
+
+Die Namen erklaeren, warum: `Rectangle485`, `Outside22`, `toilet_waterbox04`, `sladd32`,
+`LODdummy_car_chevrolet02`, `shadow_light`. Das sind **Platzierungsnamen aus dem Editor**, keine
+Dateinamen.
+
+### Und der ROM benutzt den Namen gar nicht
+
+`docs/formats.md` sagt es seit dem 2026-08-08 in der 27er-Tabelle, Eintrag 4:
+
+> `NAME` -- `u16 len` + Bytes -- read into a stack scratch and **discarded**; a placed static
+> object keeps no name at runtime (the scratch is reused only to name the object in the error
+> message).
+
+Der `.ASW`-Lader des ROMs wirft den Namen weg. Er kann daraus nichts nachladen. Die Zeile
+`snprintf(aob_path, "OBJECT\\%s.AOB", prop_name)` in `asw_loader.c` ist eine **Erfindung des
+Ports** -- eine plausible, die nie eine einzige Datei gefunden hat.
+
+Zur Reichweite: der Kommentar an einer der Stellen beruft sich auf `FUN_8c0bfd46` als "the real DC
+path-builder, confirmed identical". Nachgesehen: `FUN_8c0bfd46` ist der generische Objekt-Spawner
+(u.a. mit dem Literal `"HighPoly"` aufgerufen) und hat mit dem `.ASW`-Proppfad nichts zu tun. Die
+Berufung stimmt fuer das Spawnen nach Namen, nicht fuer diesen Weg.
+
+### Wer davon schon in die Irre gelaufen ist
+
+`project_lod_object_resolution` (2026-07-15) schloss, `LODdummy_*`-Fahrzeuge haetten "genuinely
+missing inline data ... not a fixable parsing gap; would need a disc re-dump". Die Untersuchung
+sass genau auf diesen `[aob] not found`-Zeilen. Sie hatte recht damit, dass keine Datei existiert
+-- aber die Schlussfolgerung "das Asset fehlt auf der Disc" folgt daraus nicht, wenn die Suche nach
+einem Namen sucht, der nie ein Dateiname war. Zusammen mit dem Vorbehalt aus (395) (der Lader sah
+damals den halben Strom) ist von dieser Notiz nichts mehr belastbar ausser der Messung selbst.
+
+### Geaendert wurde wenig, und mit Absicht
+
+Der Versuch bleibt stehen -- ihn zu entfernen waere eine eigene Entscheidung, und solange nicht
+geklaert ist, was `INMA`/`INOB` wirklich bedeuten, ist Stehenlassen das ehrlichere. Was wegfaellt,
+ist der Laerm: `aob_load_quiet()` unterdrueckt die Meldung an diesen drei Stellen, und je Level
+steht jetzt **eine** Zeile mit der Zahl statt 7599 Fehlermeldungen ueber den Korpus.
+
+    [asw] externe Props: 114 gesucht, 114 ohne brauchbares Modell; davon 0 ueberhaupt geparst
+
+Beim Einbauen der Zaehler ist mir einer doppelt hineingeraten (eine Ersetzung traf zwei Stellen mit
+verschiedener Einrueckung) -- gemeldet wurden 213 statt 114 Versuche. Aufgefallen ist es nur, weil
+die Zahl gegen die unabhaengig ermittelte `grep -c`-Zahl gehalten wurde und nicht dazu passte. Ohne
+diese Gegenrechnung waere eine erfundene Zahl in den Eintrag gewandert.
+
+### Naechster Schritt
+
+Die eigentliche Frage ist jetzt scharf: **wenn der Name verworfen wird, woher bekommt ein
+`INMA`/`INOB`-Prop seine Geometrie?** Der ROM setzt in `FUN_8c0bade4` nur ein Modusbyte
+(`satz+0x06` = 1 bzw. 2) und laeuft weiter. Zu suchen ist also der Leser dieses Bytes -- wer
+`satz+0x06` auswertet, entscheidet, was ein solches Objekt zeichnet. Der Satz haengt im Register
+`0x8c2d3030`, dessen Nutzer aus (398) schon bekannt sind (21 Funktionen); ein gezielter Scan nach
+`+6`-Zugriffen ueber diesen Basiszeiger ist die naechste Messung, und
+`tools/find_field_reads.py` kann genau das.

@@ -564,6 +564,10 @@ int  aob_skip_uvan(const uint8_t *data, int offset, int end);
  * prueft `model->vertex_count > 0` selbst. */
 int  aob_load(const char *path, AOBModel *model);
 
+/* Wie `aob_load()`, aber ohne "[aob] not found"-Meldung. Fuer Aufrufer, bei
+ * denen das Fehlen der Regelfall ist -- siehe (406). */
+int  aob_load_quiet(const char *path, AOBModel *model);
+
 /* Laufende Zaehler seit Programmstart: geparste Modelle, davon ohne
  * Geometrie, und wie viele davon trotzdem Lichter bzw. Skriptlisten
  * tragen. Siehe (405). */

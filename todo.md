@@ -34960,3 +34960,68 @@ Nicht weiter raten. Der Weg, der bei `FUN_8c113514` funktioniert hat, war die **
 ist hier nur laenger, nicht schwerer: die drei Kanalrumpfe von `FUN_8c113154` einmal von Hand lesen
 (je vier `fmul`, vier `fdiv`, sieben `fadd` -- das ist ueberschaubar) und die Formel daraus
 ablesen, statt sie zu erraten und dann zu pruefen.
+
+---
+
+## (413) API[406] gelesen statt geraten: Kontrast um den Grauwert, in Prozent
+
+(412) hatte drei Vermutungen an den Befehlszahlen widerlegt und geschlossen: nicht weiter raten,
+sondern zerlegen. Genau das, und es waren zwei Bildschirmseiten.
+
+### Die Formel
+
+Bei `0x8c113288` (obere Haelfte) und `0x8c11337e` (untere), je Kanal, mit `m = (r+g+b)/3` und `p`
+in Prozent:
+
+    p > 0:   x > m ?  x + (255 - x) * p / 100   :  x -     x   * p / 100     (vom Mittel WEG)
+    p <= 0:  x > m ?  x + (x - m)   * p / 100   :  x - (m - x) * p / 100     (zum Mittel HIN)
+
+Im Maschinencode steht die obere Zeile woertlich als `fneg` + `fadd 255.0` + `fmul p` +
+`fdiv 100.0` + `fadd`. Vier Zweige, drei Kanaele, also **12 `fmul` und 12 `fdiv`** plus das eine
+`fdiv` fuer den Grauwert.
+
+Damit ist API[406] **Kontrast bzw. Saettigung**, und zusammen mit API[407]s Helligkeitsversatz ein
+Paar auf demselben Farbfeld.
+
+### Die Gegenprobe, die (412) noch scheitern liess
+
+Dieselbe Formel als C, je Kanal ausgeschrieben, uebersetzt (`tools/sh4_compile.py`, `-O0`):
+
+| | `fdiv` | `fmul` |
+|---|---|---|
+| ROM | **13** | **12** |
+| Kandidat A/B/C aus (412) | 4 / 3 / 5 | 3 / 1 / 4 |
+| **diese Formel** | **13** | **12** |
+
+Exakt. `fadd`/`fsub` weichen ab (12/19 gegen 21/16), und der Grund ist benannt: der ROM benutzt
+`fneg` + `fadd 255.0`, wo GCC ein `fsub` erzeugt. Ueber eine Hilfsfunktion geschrieben faellt die
+Uebereinstimmung uebrigens weg (GCC zieht `*p/100` heraus, `fdiv` 5) -- die Zahlen passen nur, wenn
+der Rumpf je Kanal ausgeschrieben ist, so wie ihn der ROM auch hat.
+
+### Verdrahtet, mit einem Selbsttest, der erst beim zweiten Anlauf etwas wert war
+
+`asw_saturate_vertex_colors(prozent)`, aufgerufen aus `api_406`. Der erste Selbsttest griff den
+ersten Farbplatz des ersten Modells -- und der ist in diesen Leveln **reines Grau** (`ff929292`,
+`ffffffff`). Dort ist `x > m` nie wahr, also lief nur einer der beiden Zweige, und ein Fehler im
+anderen waere unsichtbar geblieben. Mit einem gezielt **bunten** Platz:
+
+    +50 %,  Grauwert 63.7: ff3c394a -> ff1e1ca4   Blau hoch, Rot/Gruen runter
+    +100 %,               ff3c394a -> ff0000ff   reines Blau
+    -50 %,                ff3c394a -> ff3d3c44   halb entsaettigt
+    -100 %,               ff3c394a -> ff3f3f3f   genau der Grauwert
+
+Alle vier PASST. Das ist Lehrbuchverhalten fuer Kontrast/Saettigung und belegt beide Zweige.
+
+### Wirkung: keine, und das steht dabei
+
+API[406] hat im cd1-Korpus **null Aufrufstellen** (400). Der Handler tut jetzt das Richtige, wenn
+ihn jemand ruft; gerufen wird er nicht. Balken 3 steigt trotzdem von 43,6 % auf 43,8 % (271/619) --
+das ist die bekannte Schwaeche des Balkens, er zaehlt Handler mit Inhalt, nicht Wirkung im Spiel.
+
+### Naechster Schritt
+
+Die Farbkette ist damit vollstaendig gelesen: COLA-Zustaende (503), Helligkeit (407), Kontrast
+(406). Offen und unberuehrt bleibt das Modusbyte `satz+0x06` von `INMA`/`INOB` aus (407) -- der
+einzige Rest dieser Serie, fuer den kein Leser gefunden wurde. Der naechste Schritt liegt aber
+woanders: `(410)` haengt weiter an der Frage, wo die geteilten LODO-Modelle gezeichnet werden, und
+dafuer braucht es die zwei Zeilen in `obj_render()`.

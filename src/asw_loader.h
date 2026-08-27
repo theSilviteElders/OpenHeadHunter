@@ -91,6 +91,10 @@ int                asw_apply_color_state(int group, int level);
  * Rueckgabe: Zahl der veraenderten Objekte. Siehe (399). */
 int                asw_shift_vertex_colors(float delta);
 
+/* API[406]: Kontrast/Saettigung um den Grauwert, Prozent (FUN_8c113154).
+ * Positiv = vom Mittel weg, negativ = zum Mittel hin. Siehe (413). */
+int                asw_saturate_vertex_colors(float percent);
+
 /* Das gemeinsame Objektregister des zuletzt geladenen Levels. */
 int                asw_registry_count(void);
 const AswRegEntry *asw_registry_entry(int i);

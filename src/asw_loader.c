@@ -2250,6 +2250,110 @@ void asw_ground_tris_reset(void)
     g_ground_count = 0;
 }
 
+/* (403) Die Laufprobe aus (393)/(395), jetzt fuer JEDE `.ASW`.
+ *
+ * Sie stand bis hierher im `GBSP`-Fall -- und damit lief sie nur fuer
+ * Dateien, die ueberhaupt ein `GBSP` haben. Der Korpusdurchlauf aus (402)
+ * meldete deshalb fuer sieben Archive "kein .ASW / kein GBSP", obwohl sie
+ * sehr wohl eine `.ASW` tragen (5060HZ, HIGHPOLY, MAINMENU und vier
+ * MOVIE-Archive): sie wurden nie geprueft, und das "0 Blindlaeufe
+ * korpusweit" aus (402) galt fuer 54 von 61 Dateien, nicht fuer alle.
+ * Ein Filter beweist nichts ueber das, was er wegfiltert.
+ *
+ * Der Teil, der wirklich `GBSP` braucht -- der groesste Objektindex der
+ * Bodendreiecke --, wird nur gedruckt, wenn es Dreiecke gibt. */
+static void asw_report_walk(const uint8_t *data, int file_size)
+{
+        /* Die Probe aus todo.md (393), jetzt aus dem Port statt aus
+         * Python: passt jeder Objektindex der Dreiecke in das
+         * gemeinsame Register? Ein "max < Anzahl" allein waere
+         * schwach, darum wird der GROESSTE Index mitgedruckt -- er
+         * muss die Grenze beruehren, nicht bloss unterschreiten. */
+        int mx = -1;
+        for (int k = 0; k < g_ground_count; k++)
+            if (g_ground_tris[k].obj_index > mx)
+                mx = (int)g_ground_tris[k].obj_index;
+        /* Zum Vergleich: wieviele OBJS/LGTS-Marken stehen ueberhaupt
+         * in der Datei? Ein reiner Bytescan zaehlt auch Zufallstreffer
+         * mit, ist aber die einzige vom Tag-Lauf UNABHAENGIGE Zahl --
+         * und genau die braucht es, um zu sehen, ob der Lauf
+         * vollstaendig ist. */
+        int scan_objs = 0, scan_lgts = 0;
+        for (int k = 0; k + 4 <= file_size; k++) {
+            if (!memcmp(data + k, "OBJS", 4)) scan_objs++;
+            else if (!memcmp(data + k, "LGTS", 4)) scan_lgts++;
+        }
+
+        /* (395) Wo genau verliert der Lauf die Saetze? Die Offsets
+         * beider Zaehlungen nebeneinanderlegen und die ERSTE Marke
+         * ausdrucken, die der Bytescan sieht und der Lauf nicht --
+         * mitsamt den Bytes davor, denn die verraten, welcher
+         * Unterparser darueber hinweggelaufen ist. */
+        {
+            int first_missed = -1, missed = 0, extra = 0;
+            for (int k = 0; k + 4 <= file_size; k++) {
+                int is_objs = !memcmp(data + k, "OBJS", 4);
+                int is_lgts = !is_objs && !memcmp(data + k, "LGTS", 4);
+                if (!is_objs && !is_lgts) continue;
+                int seen = 0;
+                for (int r = 0; r < g_registry_count; r++)
+                    if (g_registry[r].file_off == k) { seen = 1; break; }
+                if (!seen) {
+                    missed++;
+                    if (first_missed < 0) first_missed = k;
+                }
+            }
+            /* Gegenrichtung: sieht der Lauf Marken, die im Bytestrom
+             * gar nicht stehen? Das waere ein Fehler in DIESER Probe,
+             * und ohne die Frage wuerde er unbemerkt bleiben. */
+            for (int r = 0; r < g_registry_count; r++) {
+                int k = g_registry[r].file_off;
+                if (k < 0 || k + 4 > file_size ||
+                    (memcmp(data + k, "OBJS", 4) && memcmp(data + k, "LGTS", 4)))
+                    extra++;
+            }
+            fprintf(stderr, "[asw] Offsetvergleich: %d Marken nur im Bytestrom, "
+                            "%d nur im Lauf", missed, extra);
+            if (first_missed >= 0) {
+                fprintf(stderr, ", erste Luecke bei 0x%x (%.4s), davor:",
+                        first_missed, (const char *)(data + first_missed));
+                for (int b = 24; b >= 1; b--)
+                    if (first_missed - b >= 0)
+                        fprintf(stderr, " %02x", data[first_missed - b]);
+                /* Die letzte Marke VOR der Luecke, die der Lauf noch
+                 * gesehen hat: sie benennt den Unterparser. */
+                int prev = -1, prev_i = -1;
+                for (int r = 0; r < g_registry_count; r++)
+                    if (g_registry[r].file_off < first_missed &&
+                        g_registry[r].file_off > prev) {
+                        prev = g_registry[r].file_off; prev_i = r;
+                    }
+                if (prev >= 0)
+                    fprintf(stderr, "\n[asw]   letzte gesehene Marke davor: "
+                                    "Register[%d] %s bei 0x%x (%d Bytes davor)",
+                            prev_i,
+                            g_registry[prev_i].kind == ASW_REG_LGTS ? "LGTS" : "OBJS",
+                            prev, first_missed - prev);
+            }
+            fprintf(stderr, "\n");
+        }
+        fprintf(stderr, "[asw] Register: %d Eintraege (%d OBJS + %d LGTS), "
+                        "im Bytestrom %d + %d = %d",
+                g_registry_count, g_reg_objs, g_reg_lgts,
+                scan_objs, scan_lgts, scan_objs + scan_lgts);
+        /* Der Dreiecksindex ist nur eine Aussage, wenn es Dreiecke gibt.
+         * Vorher stand hier bei `GBSP`-losen Dateien "groesster
+         * Dreiecksindex -1 -> passt" -- ein Urteil ueber nichts. */
+        if (g_ground_count > 0)
+            fprintf(stderr, ", groesster Dreiecksindex %d -> %s", mx,
+                    (mx < g_registry_count) ? "passt"
+                    : (mx < scan_objs + scan_lgts) ? "PASST NICHT (Bytestrom wuerde reichen)"
+                    : "PASST NICHT (auch der Bytestrom nicht)");
+        else
+            fprintf(stderr, ", keine Bodendreiecke");
+        fprintf(stderr, "\n");
+}
+
 int asw_load(const char *path, ObjectManager *mgr)
 {
     if (!game_ahf_find_entry(path)) {
@@ -2655,87 +2759,6 @@ gbsp_done:
                 if (other) fprintf(stderr, "  ausserhalb 0..15: %u", other);
                 fprintf(stderr, "\n");
 
-                /* Die Probe aus todo.md (393), jetzt aus dem Port statt aus
-                 * Python: passt jeder Objektindex der Dreiecke in das
-                 * gemeinsame Register? Ein "max < Anzahl" allein waere
-                 * schwach, darum wird der GROESSTE Index mitgedruckt -- er
-                 * muss die Grenze beruehren, nicht bloss unterschreiten. */
-                int mx = -1;
-                for (int k = 0; k < g_ground_count; k++)
-                    if (g_ground_tris[k].obj_index > mx)
-                        mx = (int)g_ground_tris[k].obj_index;
-                /* Zum Vergleich: wieviele OBJS/LGTS-Marken stehen ueberhaupt
-                 * in der Datei? Ein reiner Bytescan zaehlt auch Zufallstreffer
-                 * mit, ist aber die einzige vom Tag-Lauf UNABHAENGIGE Zahl --
-                 * und genau die braucht es, um zu sehen, ob der Lauf
-                 * vollstaendig ist. */
-                int scan_objs = 0, scan_lgts = 0;
-                for (int k = 0; k + 4 <= file_size; k++) {
-                    if (!memcmp(data + k, "OBJS", 4)) scan_objs++;
-                    else if (!memcmp(data + k, "LGTS", 4)) scan_lgts++;
-                }
-
-                /* (395) Wo genau verliert der Lauf die Saetze? Die Offsets
-                 * beider Zaehlungen nebeneinanderlegen und die ERSTE Marke
-                 * ausdrucken, die der Bytescan sieht und der Lauf nicht --
-                 * mitsamt den Bytes davor, denn die verraten, welcher
-                 * Unterparser darueber hinweggelaufen ist. */
-                {
-                    int first_missed = -1, missed = 0, extra = 0;
-                    for (int k = 0; k + 4 <= file_size; k++) {
-                        int is_objs = !memcmp(data + k, "OBJS", 4);
-                        int is_lgts = !is_objs && !memcmp(data + k, "LGTS", 4);
-                        if (!is_objs && !is_lgts) continue;
-                        int seen = 0;
-                        for (int r = 0; r < g_registry_count; r++)
-                            if (g_registry[r].file_off == k) { seen = 1; break; }
-                        if (!seen) {
-                            missed++;
-                            if (first_missed < 0) first_missed = k;
-                        }
-                    }
-                    /* Gegenrichtung: sieht der Lauf Marken, die im Bytestrom
-                     * gar nicht stehen? Das waere ein Fehler in DIESER Probe,
-                     * und ohne die Frage wuerde er unbemerkt bleiben. */
-                    for (int r = 0; r < g_registry_count; r++) {
-                        int k = g_registry[r].file_off;
-                        if (k < 0 || k + 4 > file_size ||
-                            (memcmp(data + k, "OBJS", 4) && memcmp(data + k, "LGTS", 4)))
-                            extra++;
-                    }
-                    fprintf(stderr, "[asw] Offsetvergleich: %d Marken nur im Bytestrom, "
-                                    "%d nur im Lauf", missed, extra);
-                    if (first_missed >= 0) {
-                        fprintf(stderr, ", erste Luecke bei 0x%x (%.4s), davor:",
-                                first_missed, (const char *)(data + first_missed));
-                        for (int b = 24; b >= 1; b--)
-                            if (first_missed - b >= 0)
-                                fprintf(stderr, " %02x", data[first_missed - b]);
-                        /* Die letzte Marke VOR der Luecke, die der Lauf noch
-                         * gesehen hat: sie benennt den Unterparser. */
-                        int prev = -1, prev_i = -1;
-                        for (int r = 0; r < g_registry_count; r++)
-                            if (g_registry[r].file_off < first_missed &&
-                                g_registry[r].file_off > prev) {
-                                prev = g_registry[r].file_off; prev_i = r;
-                            }
-                        if (prev >= 0)
-                            fprintf(stderr, "\n[asw]   letzte gesehene Marke davor: "
-                                            "Register[%d] %s bei 0x%x (%d Bytes davor)",
-                                    prev_i,
-                                    g_registry[prev_i].kind == ASW_REG_LGTS ? "LGTS" : "OBJS",
-                                    prev, first_missed - prev);
-                    }
-                    fprintf(stderr, "\n");
-                }
-                fprintf(stderr, "[asw] Register: %d Eintraege (%d OBJS + %d LGTS), "
-                                "im Bytestrom %d + %d = %d, "
-                                "groesster Dreiecksindex %d -> %s\n",
-                        g_registry_count, g_reg_objs, g_reg_lgts,
-                        scan_objs, scan_lgts, scan_objs + scan_lgts, mx,
-                        (mx < g_registry_count) ? "passt"
-                        : (mx < scan_objs + scan_lgts) ? "PASST NICHT (Bytestrom wuerde reichen)"
-                        : "PASST NICHT (auch der Bytestrom nicht)");
             }
             break;
         }
@@ -3282,6 +3305,7 @@ done:
             }
         }
     }
+    asw_report_walk(data, file_size);
     if (g_cola_objs || g_lmap_objs)
         fprintf(stderr, "[asw] COLA: %d Objekte, davon %d mit A == ARGB-Gesamtzahl, "
                         "%d zugleich mit LMAP; Farbbank behalten %d, verworfen %d; "

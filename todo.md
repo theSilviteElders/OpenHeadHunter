@@ -34292,3 +34292,66 @@ Archive tragen ueberhaupt kein `.ASW` mit `GBSP`.** Das sind Menues, Filme, Gegn
 Heldenarchive -- plausibel, aber nicht geprueft. Eine Liste dieser 26 gegen das bekannte
 Archivinventar zu halten waere der billige Test, ob dort wirklich nur Nicht-Level stehen oder ob
 ein Level durchgerutscht ist.
+
+---
+
+## (403) Sieben Archive waren nie geprueft -- die Probe stand hinter einem Filter
+
+(402) schloss mit einer Zahl, die ungeprueft dastand: 26 der 81 Archive traegen "kein `.ASW` /
+kein `GBSP`". Der billige Test war, diese 26 gegen den Inhalt zu halten. Ergebnis:
+
+    5060HZ        1 .ASW        S06_13_MOVIE  1 .ASW
+    HIGHPOLY      1 .ASW        S23_MOVIE     1 .ASW
+    MAINMENU      1 .ASW        S50_51_MOVIE  1 .ASW
+                                S65_MOVIE     1 .ASW
+
+**Sieben davon tragen sehr wohl eine `.ASW`.** Die Meldung war zweideutig, und die Zweideutigkeit
+hatte einen Grund: die Laufprobe stand seit (393) im `GBSP`-Fall des Tag-Verteilers. Dateien ohne
+`GBSP` durchliefen sie nie -- sie meldeten nichts, und "nichts" las sich in der Bilanz wie
+"nicht vorhanden".
+
+Damit war die Aussage aus (402) zu weit gefasst. **"0 Blindlaeufe korpusweit" galt fuer 54 von 61
+`.ASW`-Dateien**, nicht fuer alle. Die sieben ungeprueften waren kein Zufall, sondern genau die,
+die der Filter nicht durchliess -- dasselbe Muster wie beim `>0`-Gate in
+[LOAT] und beim Filter aus (389): **ein Filter beweist nichts ueber das, was er wegfiltert.**
+
+### Behoben
+
+Die Probe steht jetzt am Ende von `asw_load()` und laeuft fuer jede geladene `.ASW`. Der Teil, der
+wirklich `GBSP` braucht -- der groesste Objektindex der Bodendreiecke --, wird nur gedruckt, wenn es
+Dreiecke gibt; vorher stand dort bei `GBSP`-losen Dateien `groesster Dreiecksindex -1 -> passt`,
+ein Urteil ueber nichts.
+
+`tools/asw_walk_sweep.sh` unterscheidet die beiden Faelle jetzt auch selbst: fehlt der Vergleich,
+sucht es zur Gegenprobe nach `[asw] loaded`. Findet es eines, ist das ein **Befund**, keine
+Leermeldung. Ohne diese Gegenprobe waere derselbe Fehler beim naechsten Filter wieder unsichtbar.
+
+### Der Durchlauf, diesmal vollstaendig
+
+    Archive gesamt      81
+      sauber            61      (vorher 54)
+      mit Befund         1      (BEACHAREA, der bekannte Zufallstreffer)
+      ohne .ASW         19
+    Blindlaufstrecken    0
+
+Alle sieben nachgereichten Archive melden `ok`. Und die verbleibenden 19 sind nachgeprueft:
+`ENEMIES`, `HERO`, `HEADHUNTER`, `INTERMISSION`, vier `LICENCE_*`, `VRMENU` und neun `*_FA`/`*_BA`
+-- Inhalt durchweg `.AOB` + `.PVR` (plus die abgeleiteten `bin`/`json` aus
+`aob_viewer --export-split`), kein Level. Kein Level ist durchgerutscht.
+
+### Was daran wiederkehrt
+
+Drei Runden nacheinander hat die Vorpruefung dieselbe Gestalt gehabt: (395) der 4-Byte-Blindlauf,
+(402) die Stichprobe von sieben Dateien, (403) die Probe hinter dem `GBSP`-Filter. Jedes Mal sah
+die Zahl davor gesund aus, weil das Nichtgemessene nicht als Null erschien, sondern gar nicht.
+Die Gegenprobe -- eine unabhaengige zweite Zaehlung derselben Sache -- hat jedes Mal den Fehler
+gefunden, und zwar erst, nachdem sie ausdruecklich eingebaut wurde.
+
+### Naechster Schritt
+
+Der `.ASW`-Lader ist damit korpusweit belegt und die Belegung selbst gegen ihren eigenen blinden
+Fleck abgesichert. Naheliegend als naechstes: dieselbe Frage fuer das zweitgroesste Format stellen.
+`.AOB` hat mit `aob_viewer` und `aob_preview` zwei Leser und mit `--export-split` einen dritten
+Ausgang, aber keinen Zaehler, der sagt, ob der Tag-Lauf eine Datei vollstaendig durchlaeuft. Ein
+`aob_walk_sweep` nach demselben Muster -- Bytescan gegen Tag-Lauf, Blindlaufmelder -- waere die
+gleiche Art Beleg fuer den Formatkern, an dem die meisten Assets haengen.

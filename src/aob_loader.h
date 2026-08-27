@@ -551,7 +551,26 @@ typedef struct {
 } AOBModel;
 
 void aob_bone_table_sync(const AOBModel *model);
+/* Laengenrechnung fuer `COLA` und `UVAN`, gemeinsam von `.ASW` und `.AOB`
+ * benutzt. `offset` zeigt hinter die Marke; Rueckgabe ist der Offset
+ * dahinter, oder -1, wenn der Block nicht in den Puffer passt. Siehe (395),
+ * (397) und (404). */
+int  aob_skip_cola(const uint8_t *data, int offset, int end);
+int  aob_skip_uvan(const uint8_t *data, int offset, int end);
+
 int  aob_load(const char *path, AOBModel *model);
+
+/* Kennzahlen des letzten Tag-Laufs -- siehe (404). `resyncs`/`bytes`:
+ * wie oft und wie weit `find_known_tag()` ueber Unverstandenes gesprungen
+ * ist. `first_off`/`first_tag`: die erste Marke, die kein Fall kannte.
+ * `clean_end`: 1, wenn der Lauf an `EEOF`/`DATA` endete. */
+void aob_walk_stats(int *resyncs, int *bytes, int *first_off,
+                    const char **first_tag, int *clean_end);
+
+/* Wo endete der Lauf, wie gross war die Datei, und welche Marke las er
+ * zuletzt? Echte `.AOB` haben keinen Terminator -- sie enden auf
+ * `USRN`/`USRC`. Ein grosser Rest hinter `end_off` waere der Befund. */
+void aob_walk_tail(int *end_off, int *size, const char **last_tag);
 
 /* Same parser as aob_load(), fed from a file on disk instead of from the
  * archive that happens to be open.  Needed for the shared HUD widgets, which

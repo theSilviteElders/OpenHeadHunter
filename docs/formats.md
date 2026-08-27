@@ -3584,6 +3584,13 @@ Datei:
 Damit stimmt auch der Indexraum aus dem `GBSP`-Nachspann (siehe dort): der größte Objektindex der
 Bodendreiecke liegt in jeder der sieben Dateien innerhalb des Registers und berührt dessen Grenze.
 
+**`COLA` und `UVAN` stehen genauso in `.AOB`** (Nachtrag (404)). Beide Längenrechnungen gelten dort
+unverändert — nachgerechnet an sechs Dateien aus vier Archiven, jede endet exakt auf derselben
+Folgemarke wie in `.ASW` (`POIN` nach `COLA`, `ARGB` nach `UVAN`). Sie waren im `.AOB`-Leser die
+**einzige** verbliebene Lücke: `tools/aob_walk.c` maß vorher 823 408 übersprungene Bytes in 1362 von
+10 443 Dateien (2,8 %), danach **0 von 29 090 327 Byte in 0 Dateien**. Die Rechnungen leben deshalb
+jetzt in `aob_loader.c` (`aob_skip_cola`/`aob_skip_uvan`) und werden von beiden Ladern benutzt.
+
 **`COLA` ist eine Farbzustands-Tabelle, keine Kollisionsdaten** (Nachtrag (397)). Der `(count+1) ×
 field₁` große `u32`-Nachspann trägt durchweg ARGB-Werte mit konstantem Alpha `0xff`
 (`ff191919` neben `fffeefc0`, `ff040406` neben `ffffffff` — Licht an / Licht aus). Und `field₁`

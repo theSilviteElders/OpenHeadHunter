@@ -303,6 +303,8 @@ static int parse_obli_len(const uint8_t *data, int offset, int end, AOBModel *ou
     (tag) == TAG('F','I','L','T') || \
     (tag) == TAG('B','I','L','I') || \
     (tag) == TAG('N','O','N','E') || \
+    (tag) == TAG('C','O','L','A') || \
+    (tag) == TAG('U','V','A','N') || \
     (tag) == TAG('S','U','R','E') || \
     (tag) == TAG('A','R','G','B') || \
     (tag) == TAG('E','E','O','F') || \
@@ -351,6 +353,8 @@ static int find_surf_subtag(const uint8_t *data, int offset, int total)
     (tag) == TAG('F','I','L','T') || \
     (tag) == TAG('B','I','L','I') || \
     (tag) == TAG('N','O','N','E') || \
+    (tag) == TAG('C','O','L','A') || \
+    (tag) == TAG('U','V','A','N') || \
     (tag) == TAG('U','S','R','C') || \
     (tag) == TAG('2','D','O','B') || \
     (tag) == TAG('V','E','R','S') || \
@@ -825,9 +829,169 @@ void aob_bone_table_sync(const AOBModel *model)
  * `IngameMenu\\IndicatorItem`) live in HEADHUNTER.AHF, not in whatever level
  * archive is open when they are needed. See aob_load_disk() below and
  * src/hud_sprite.c for the caller. */
+/* (404) Wie vollstaendig laeuft der Tag-Lauf durch eine `.AOB`?
+ *
+ * Der `.ASW`-Lader hatte das Problem, in 4-Byte-Schritten blind
+ * weiterzulaufen (todo (395)). Dieser hier hat es nicht: sein `default:`
+ * sucht per `find_known_tag()` vorwaerts nach der naechsten bekannten Marke.
+ * Genau darin steckt aber dieselbe Frage in anderer Form -- **jeder solche
+ * Sprung ist eine Strecke, die der Lauf nicht verstanden hat.** Wenn das
+ * Format vollstaendig gelesen wird, sind diese Spruenge selten und kurz.
+ * Gezaehlt wird deshalb: wie oft, wie viele Bytes, wo zuerst, und ob der
+ * Lauf ordentlich an `EEOF`/`DATA` endete oder ueber das Dateiende hinaus. */
+static int      g_walk_resyncs, g_walk_bytes, g_walk_first = -1, g_walk_clean_end;
+static int      g_walk_end_off, g_walk_size;
+static char     g_walk_first_tag[8];
+static char     g_walk_last_tag[8];
+
+void aob_walk_stats(int *resyncs, int *bytes, int *first_off,
+                    const char **first_tag, int *clean_end)
+{
+    if (resyncs)   *resyncs   = g_walk_resyncs;
+    if (bytes)     *bytes     = g_walk_bytes;
+    if (first_off) *first_off = g_walk_first;
+    if (first_tag) *first_tag = g_walk_first_tag;
+    if (clean_end) *clean_end = g_walk_clean_end;
+}
+
+/* Der eigentliche Vollstaendigkeitstest: wo hoerte der Lauf auf, und wie
+ * viele Bytes blieben dahinter liegen? Ein `EEOF`/`DATA`-Ende gibt es in
+ * echten `.AOB` nicht -- sie enden auf `USRN`/`USRC` mit dem Namen des
+ * Erstellers und danach schlicht auf Dateiende. "Kein Terminator" ist hier
+ * also normal und kein Befund; ein grosser unbearbeiteter Rest waere einer. */
+void aob_walk_tail(int *end_off, int *size, const char **last_tag)
+{
+    if (end_off)  *end_off  = g_walk_end_off;
+    if (size)     *size     = g_walk_size;
+    if (last_tag) *last_tag = g_walk_last_tag;
+}
+
+static void walk_note_resync(const uint8_t *data, int from, int to)
+{
+    g_walk_resyncs++;
+    g_walk_bytes += (to - from);
+    if (g_walk_first < 0) {
+        g_walk_first = from - 4;          /* die Marke, die niemand kannte */
+        for (int i = 0; i < 4; i++) {
+            unsigned char c = data[g_walk_first + i];
+            g_walk_first_tag[i] = (c >= 32 && c < 127) ? (char)c : '.';
+        }
+        g_walk_first_tag[4] = 0;
+    }
+}
+
+/* ---------------------------------------------------------------------
+ * `COLA` und `UVAN` -- gemeinsam von `.ASW` und `.AOB` benutzt.
+ *
+ * Sie standen bis (404) nur in `src/asw_loader.c`. Der Korpuslauf
+ * (`tools/aob_walk.c`) zeigte, dass genau diese beiden Marken auch die
+ * groessten ungelesenen Strecken in `.AOB` verursachen -- 1362 von 10 327
+ * Dateien mussten deswegen vorwaerts resynchronisieren. Byte-exakt
+ * nachgerechnet an sechs `.AOB` aus vier Archiven: die `.ASW`-Rechnung endet
+ * jedes Mal genau auf der naechsten Marke (`POIN` nach `COLA`, `ARGB` nach
+ * `UVAN`) -- dieselben Nachbarn wie in `.ASW`, also dasselbe Format.
+ *
+ * Sie leben jetzt hier statt dort, weil `asw_loader.c` ohnehin
+ * `aob_loader.h` einbindet: eine Kopie weniger, die auseinanderlaufen kann.
+ * --------------------------------------------------------------------- */
+
+/* COLA -- ein variabel langer Block, ROM-belegt an `FUN_8c0bade4` Fall 0x18
+ * (COLA ist Eintrag 24 der 27er-Tabelle bei 0x8c13d8c4). Der Port sprang
+ * bisher pauschal 4 Byte weiter; in E2_GASSTATION.ASW sind es 10 996.
+ *
+ * Lesereihenfolge (jedes `fread` mit Groesse/Anzahl abgelesen):
+ *   u16 A      -> satz+0x04
+ *   u16 N      -> satz+0x00
+ *   u16 x 6    -> satz+0xdc/0xc8/0xcc/0xd0/0xec und ein Rahmenwert
+ *   N x (u16,u16,u16)
+ *   f32 x ((N+1) * A)
+ * also 16 + N*6 + (N+1)*A*4 Byte Nutzlast.
+ *
+ * Byte-exakt nachgerechnet: bei 0x8ecf6 ist A=183, N=14, und die Rechnung
+ * endet auf 0x91842 -- dort steht `POIN`. Die Nutzlast selbst ist eine Folge
+ * von `1d 1d 1d ff`, also ARGB: COLA ist ein Farbfeld, keine Kollision.
+ * Der alte Kommentar in der Tag-Liste ("collision data") ist damit widerlegt.
+ *
+ * Gibt den Offset hinter dem Block zurueck, oder -1. `offset` zeigt hinter
+ * die COLA-Marke. */
+int aob_skip_cola(const uint8_t *data, int offset, int end)
+{
+    if (offset + 16 > end) return -1;
+    uint16_t a, n;
+    memcpy(&a, data + offset,     2);
+    memcpy(&n, data + offset + 2, 2);
+    long long need = 16LL + (long long)n * 6 + ((long long)n + 1) * a * 4;
+    if (offset + need > end) return -1;
+    return offset + (int)need;
+}
+
+/* UVAN -- UV-Animation, ROM-belegt an `FUN_8c0bade4` Fall 0xe (Eintrag 14 der
+ * 27er-Tabelle bei 0x8c13d8c4). Bisher hatte `parse_inline_mesh` gar keinen
+ * Fall dafuer und stieg in `default: goto done` aus.
+ *
+ *   u16 C          Anzahl Kanalpaare
+ *   u16            ein Wert (satz+0x06, hier nicht gebraucht)
+ *   u16 x C        ein Index je Paar
+ *   2*C Kanaele    derselbe RLE-Strom wie ANGL (FUN_8c0bcdd0, hier mit
+ *                  (slot_count, channels) = (1,1) statt ANGLs (bones,4))
+ *
+ * Der Kanalstrom ist der schon anderswo belegte: u32 n, dann je Eintrag
+ * `u16 h0, u16 h1` und entweder (h1-(h0&0x7fff)+1) Floats (Bit 15 aus) oder
+ * genau 4 Floats (Bit 15 an). Siehe parse_angl_channel() in
+ * src/aoa_loader.c -- hier wird nur die LAENGE gebraucht, keine Daten.
+ *
+ * Nachgerechnet an E2_HQ_3.ASW: vier UVAN (0x90555, 0x90891, 0x90cfd,
+ * 0x91025) enden mit dieser Rechnung allesamt exakt auf `ARGB`. */
+static int aob_skip_rle_channel(const uint8_t *data, int pos, int end)
+{
+    if (pos + 4 > end) return -1;
+    uint32_t n;
+    memcpy(&n, data + pos, 4); pos += 4;
+    for (uint32_t k = 0; k < n; k++) {
+        if (pos + 4 > end) return -1;
+        uint16_t h0, h1;
+        memcpy(&h0, data + pos,     2);
+        memcpy(&h1, data + pos + 2, 2);
+        pos += 4;
+        if (h0 & 0x8000) {
+            pos += 16;
+        } else {
+            int rng = (int)h1 - (int)(h0 & 0x7fff) + 1;
+            if (rng < 0) rng = 0;
+            pos += rng * 4;
+        }
+        if (pos > end) return -1;
+    }
+    return pos;
+}
+
+
+
+
+int aob_skip_uvan(const uint8_t *data, int offset, int end)
+{
+    if (offset + 4 > end) return -1;
+    uint16_t c;
+    memcpy(&c, data + offset, 2);
+    offset += 4;                        /* u16 C + u16 Zusatzwert */
+    offset += (int)c * 2;
+    if (offset > end) return -1;
+    for (int i = 0; i < (int)c * 2; i++) {
+        offset = aob_skip_rle_channel(data, offset, end);
+        if (offset < 0) return -1;
+    }
+    return offset;
+}
+
 static int aob_load_data(const uint8_t *data, int file_size,
                          const char *dbgname, AOBModel *model)
 {
+    g_walk_resyncs = g_walk_bytes = g_walk_clean_end = 0;
+    g_walk_first = -1;
+    g_walk_first_tag[0] = 0;
+    g_walk_last_tag[0] = 0;
+    g_walk_end_off = 0;
+    g_walk_size = file_size;
     memset(model, 0, sizeof(*model));
     model->surf_fill_cursor = -1;   /* no surface open until the first SURS */
     for (int i = 0; i < AOB_MAX_BONE_SLOTS; i++)
@@ -890,7 +1054,13 @@ static int aob_load_data(const uint8_t *data, int file_size,
     while (offset + 4 <= file_size) {
         uint32_t tag;
         memcpy(&tag, data + offset, 4);
+        for (int i = 0; i < 4; i++) {
+            unsigned char c = data[offset + i];
+            g_walk_last_tag[i] = (c >= 32 && c < 127) ? (char)c : '.';
+        }
+        g_walk_last_tag[4] = 0;
         offset += 4;
+        g_walk_end_off = offset;
 
         switch (tag) {
         case TAG('S','U','R','S'):
@@ -1441,8 +1611,35 @@ static int aob_load_data(const uint8_t *data, int file_size,
             break;
         }
 
+        /* (404) `COLA` und `UVAN` kannte dieser Lauf nicht und sprang
+         * ueber sie hinweg -- zusammen die groessten ungelesenen Strecken im
+         * ganzen `.AOB`-Korpus (1362 von 10 327 Dateien mussten deswegen
+         * resynchronisieren, 2,8 % aller Bytes). Sie haben hier dasselbe
+         * Format wie in `.ASW`; nachgerechnet an sechs Dateien aus vier
+         * Archiven, die Rechnung endet jedes Mal genau auf der naechsten
+         * Marke (`POIN` nach `COLA`, `ARGB` nach `UVAN`).
+         *
+         * Uebersprungen wird nur die richtige Laenge -- die Farbbank selbst
+         * wird hier NICHT aufgehoben, anders als in `.ASW` (398). Wer sie
+         * braucht, findet in `asw_loader.c` das Muster; ohne einen
+         * Verbraucher waere sie hier nur Ballast, und das steht dabei, damit
+         * die Zahl nicht fuer eine Wirkung gehalten wird. */
+        case TAG('C','O','L','A'): {
+            int next = aob_skip_cola(data, offset, file_size);
+            if (next < 0) goto done;
+            offset = next;
+            break;
+        }
+        case TAG('U','V','A','N'): {
+            int next = aob_skip_uvan(data, offset, file_size);
+            if (next < 0) goto done;
+            offset = next;
+            break;
+        }
+
         case TAG('E','E','O','F'):
         case TAG('D','A','T','A'):
+            g_walk_clean_end = 1;
             goto done;
 
         /* BWGT — ground truth (traced through the real engine's render
@@ -1669,14 +1866,17 @@ static int aob_load_data(const uint8_t *data, int file_size,
 
         default: {
             int next = find_known_tag(data, offset, file_size);
-            if (next > offset)
+            if (next > offset) {
+                walk_note_resync(data, offset, next);
                 offset = next;
+            }
             break;
         }
         }
     }
 
 done:
+    if (offset > g_walk_end_off) g_walk_end_off = offset;
     // Rebase SIND's raw (object-local) vertex indices into global
     // model->indices[] slots, now that the whole file — and so every SIND
     // block's "vertex_count at parse time" base — is known. See

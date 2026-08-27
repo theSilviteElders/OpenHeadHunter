@@ -91,7 +91,7 @@ AOB_VIEWER_OBJS := \
 
 .PHONY: all clean
 
-all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview
+all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview aob_walk
 
 headhunter: $(SDK_OBJS) $(SRC_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -111,6 +111,12 @@ scene_preview: tools/scene_preview.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_O
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 aob_preview: tools/aob_preview.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS))
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
+# aob_walk -- Parserstatistik ueber viele .AOB, ohne Fenster. Haengt an
+# denselben Objekten wie aob_preview, weil src/aob_loader.c seinerseits an
+# der SDK-Schicht haengt; gestartet wird trotzdem nichts davon.
+aob_walk: tools/aob_walk.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS))
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 SDK_HEADERS := $(wildcard sdk/include/*.h)

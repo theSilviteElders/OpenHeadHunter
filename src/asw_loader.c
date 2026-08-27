@@ -325,6 +325,11 @@ done:
     return offset;
 }
 
+/* (397) Probe: stimmt die COLA-Zahl mit der Vertexzahl desselben Objekts
+ * ueberein? Nur Diagnose, per HH_ASW_COLA_DUMP=1. */
+static int      g_cola_n = -1, g_cola_a = -1;
+static uint32_t g_cola_first[6];
+static uint16_t g_cola_hdr[8];
 static int      g_lmap_entries, g_lmap_verts, g_lmap_idx;
 
 /* LMAP -- Lightmap-Block, ROM-belegt an `FUN_8c0b9790` (todo (395)).
@@ -381,96 +386,6 @@ static int asw_skip_lmap(const uint8_t *data, int offset, int end)
     return offset;
 }
 
-/* (397) Probe: stimmt die COLA-Zahl mit der Vertexzahl desselben Objekts
- * ueberein? Nur Diagnose, per HH_ASW_COLA_DUMP=1. */
-static int      g_cola_n = -1, g_cola_a = -1;
-static uint32_t g_cola_first[6];
-static uint16_t g_cola_hdr[8];
-
-/* COLA -- ein variabel langer Block, ROM-belegt an `FUN_8c0bade4` Fall 0x18
- * (COLA ist Eintrag 24 der 27er-Tabelle bei 0x8c13d8c4). Der Port sprang
- * bisher pauschal 4 Byte weiter; in E2_GASSTATION.ASW sind es 10 996.
- *
- * Lesereihenfolge (jedes `fread` mit Groesse/Anzahl abgelesen):
- *   u16 A      -> satz+0x04
- *   u16 N      -> satz+0x00
- *   u16 x 6    -> satz+0xdc/0xc8/0xcc/0xd0/0xec und ein Rahmenwert
- *   N x (u16,u16,u16)
- *   f32 x ((N+1) * A)
- * also 16 + N*6 + (N+1)*A*4 Byte Nutzlast.
- *
- * Byte-exakt nachgerechnet: bei 0x8ecf6 ist A=183, N=14, und die Rechnung
- * endet auf 0x91842 -- dort steht `POIN`. Die Nutzlast selbst ist eine Folge
- * von `1d 1d 1d ff`, also ARGB: COLA ist ein Farbfeld, keine Kollision.
- * Der alte Kommentar in der Tag-Liste ("collision data") ist damit widerlegt.
- *
- * Gibt den Offset hinter dem Block zurueck, oder -1. `offset` zeigt hinter
- * die COLA-Marke. */
-static int asw_skip_cola(const uint8_t *data, int offset, int end)
-{
-    if (offset + 16 > end) return -1;
-    uint16_t a, n;
-    memcpy(&a, data + offset,     2);
-    memcpy(&n, data + offset + 2, 2);
-    long long need = 16LL + (long long)n * 6 + ((long long)n + 1) * a * 4;
-    if (offset + need > end) return -1;
-    return offset + (int)need;
-}
-
-/* UVAN -- UV-Animation, ROM-belegt an `FUN_8c0bade4` Fall 0xe (Eintrag 14 der
- * 27er-Tabelle bei 0x8c13d8c4). Bisher hatte `parse_inline_mesh` gar keinen
- * Fall dafuer und stieg in `default: goto done` aus.
- *
- *   u16 C          Anzahl Kanalpaare
- *   u16            ein Wert (satz+0x06, hier nicht gebraucht)
- *   u16 x C        ein Index je Paar
- *   2*C Kanaele    derselbe RLE-Strom wie ANGL (FUN_8c0bcdd0, hier mit
- *                  (slot_count, channels) = (1,1) statt ANGLs (bones,4))
- *
- * Der Kanalstrom ist der schon anderswo belegte: u32 n, dann je Eintrag
- * `u16 h0, u16 h1` und entweder (h1-(h0&0x7fff)+1) Floats (Bit 15 aus) oder
- * genau 4 Floats (Bit 15 an). Siehe parse_angl_channel() in
- * src/aoa_loader.c -- hier wird nur die LAENGE gebraucht, keine Daten.
- *
- * Nachgerechnet an E2_HQ_3.ASW: vier UVAN (0x90555, 0x90891, 0x90cfd,
- * 0x91025) enden mit dieser Rechnung allesamt exakt auf `ARGB`. */
-static int asw_skip_rle_channel(const uint8_t *data, int pos, int end)
-{
-    if (pos + 4 > end) return -1;
-    uint32_t n;
-    memcpy(&n, data + pos, 4); pos += 4;
-    for (uint32_t k = 0; k < n; k++) {
-        if (pos + 4 > end) return -1;
-        uint16_t h0, h1;
-        memcpy(&h0, data + pos,     2);
-        memcpy(&h1, data + pos + 2, 2);
-        pos += 4;
-        if (h0 & 0x8000) {
-            pos += 16;
-        } else {
-            int rng = (int)h1 - (int)(h0 & 0x7fff) + 1;
-            if (rng < 0) rng = 0;
-            pos += rng * 4;
-        }
-        if (pos > end) return -1;
-    }
-    return pos;
-}
-
-static int asw_skip_uvan(const uint8_t *data, int offset, int end)
-{
-    if (offset + 4 > end) return -1;
-    uint16_t c;
-    memcpy(&c, data + offset, 2);
-    offset += 4;                        /* u16 C + u16 Zusatzwert */
-    offset += (int)c * 2;
-    if (offset > end) return -1;
-    for (int i = 0; i < (int)c * 2; i++) {
-        offset = asw_skip_rle_channel(data, offset, end);
-        if (offset < 0) return -1;
-    }
-    return offset;
-}
 
 static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                               AOBModel *model, float pos_out[3], int *is_billboard_out,
@@ -889,7 +804,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                 uvan_rom = (e && e[0] == '0') ? 0 : 1;
             }
             if (!uvan_rom) goto done;
-            int next = asw_skip_uvan(data, offset, end);
+            int next = aob_skip_uvan(data, offset, end);
             if (next < 0) goto done;
             offset = next;
             break;
@@ -948,7 +863,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                 cola_rom = (e && e[0] == '0') ? 0 : 1;
             }
             if (cola_rom) {
-                int next = asw_skip_cola(data, offset, end);
+                int next = aob_skip_cola(data, offset, end);
                 if (next < 0) goto done;
                 /* (398) Die Tafel selbst aufheben. Sie ist (n+1) x A gross
                  * und steht hinter 16 Byte Kopf und n*6 Byte Feldern. */

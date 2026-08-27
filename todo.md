@@ -35202,3 +35202,74 @@ zugehoerigen Objekte von Hand nachschlagen und sehen, **wie** der `LODM`-Traeger
 ueber die Reihenfolge im Register, ueber die `LODO`-Kette, oder ueber etwas Drittes. 22 Gruppen mit
 je drei Stufen ist der einfachste Fall im ganzen Korpus, und was dort gilt, laesst sich anderswo
 pruefen.
+
+---
+
+## (417) Der Registerindex war um eins verschoben -- und (409) stand darauf
+
+(416) liess die Gruppenbildung offen. Eine Registernachbarschaft ausgedruckt, und sie ist eindeutig:
+
+    Register[486] LODdummy_Car_acura01   <- LODM count=3
+    Register[487] LOD2_car_acura01        LODO -> Register[485] Stufe 1
+    Register[488] LOD3_car_acura01        LODO -> Register[485] Stufe 2
+    Register[489] LOD1_car_acura01        LODO -> Register[485] Stufe 0
+    Register[490] LODdummy_Car_acura08   <- LODM count=3
+    Register[491] LOD2_car_acura08        LODO -> Register[489] Stufe 1
+
+Eine Gruppe liegt **zusammenhaengend** im Register: ein `LODdummy_*` mit `LODM`, dahinter seine
+`count` Stufen mit je einem `LODO`. Und jede Stufe verweist auf **`LODM-Traeger minus 1`** --
+in jeder Gruppe, jedes Mal.
+
+### Die Ursache ist benannt, nicht gefudgt
+
+Register[0] ist eine `LGTS` bei Dateioffset 0x10 -- die **globale Sonne**, die dem `SUNL`-Schild
+folgt. `asw_loader.c` trug seit jeher im Kommentar, dass der ROM sie anders behandelt
+("FUN_8c0bc854 ... a global, name-addressable light rather than an ordinary one"), und schloss
+daraus, die Unterscheidung sei folgenlos. Sie ist es nicht: **der ROM legt diese Lichter nicht ins
+Objektregister**, der Port tat es -- und damit war jeder Dateiindex um so viele Plaetze verschoben,
+wie das Level `SUNL`-Lichter hat.
+
+Mit `HH_ASW_SUNL=1` (jetzt Vorgabe) uebersprungen:
+
+| Datei | vorher: Ziel traegt LODM bei `ref` | nachher |
+|---|---|---|
+| `MALL_GARAGE` | 0 von 66 (bei `ref+1`: 66) | **66 von 66** |
+| `FACTORYAREA` | 0 von 1045 (bei `ref+1`: 1045) | **1045 von 1045** |
+| `BEACHAREA` | 2 von 877, 875 **weder noch** | **877 von 877** |
+
+`BEACHAREA` war der Ausreisser, weil es **zwei** `SUNL`-Lichter hat -- dort war die Verschiebung 2,
+weshalb "ref+1" nicht half. Nach der Korrektur passen alle drei, zusammen **1988 von 1988**.
+
+### Warum es niemand gemerkt hat
+
+Die Probe aus (393)/(395) -- passt der groesste Bodendreiecks-Index ins Register -- meldet in
+**beiden** Faellen "passt" (6902 von 6903 bzw. 6904). Eine Obergrenze kann eine Verschiebung um eins
+grundsaetzlich nicht sehen. Der Test war richtig und hat trotzdem nichts gefunden, weil er die
+falsche Frage stellt.
+
+### Und damit faellt (409)
+
+(409) teilte das Modell des Verweisziels und schrieb als Beleg: *"Ein Baumstamm bekommt einen
+Baumstamm, eine Laterne eine Laterne -- und der Port kennt dabei keinen einzigen Namen."* Das war
+`LOD1_tree_trunk01 <- LOD2_tree_trunk08`, und es sah nach Bestaetigung aus. Es war die Verschiebung:
+**benachbarte Eintraege sind hier per Konstruktion dasselbe Objekt in einer anderen Stufe**, also
+sieht ein Fehler um eins genau wie ein Treffer aus.
+
+Mit dem richtigen Index zeigt ein `LODO` auf den `LODdummy_*`-Traeger der Gruppe. Dessen Modell zu
+teilen gaebe jeder Stufe die **Stellvertreterkiste** statt des Fahrzeugs -- gemessen: von 66
+Verweisen sind jetzt nur 9 "aufloesbar", 57 Ziele haben gar kein Modell. Die Anwendung aus (409)
+ist damit **retraktiert**, nicht bloss korrigiert. Was stehen bleibt: (408)s Lesart der Felder
+(Registerindex + Stufe) war richtig, und `HH_ASW_LODO` ist ab jetzt nur noch Messwerkzeug.
+
+### Die Lehre
+
+Ein Beleg, der aus **benachbarten, einander aehnlichen** Eintraegen stammt, kann eine Verschiebung
+um eins nicht von einem Treffer unterscheiden. Genau deshalb wirkte er so ueberzeugend. Beim
+naechsten "die Namen passen doch" gehoert gefragt, ob die Nachbarn auch gepasst haetten.
+
+### Naechster Schritt
+
+Die Gruppenstruktur ist jetzt bekannt und braucht keine Namen mehr: `LODdummy` + `LODM(count)`,
+dahinter `count` Stufen mit `LODO(gruppenindex, stufe)`. Damit laesst sich `lod_cull_pass()`
+ersetzen -- die Gruppe steht in der Datei, die Stufe auch. Offen bleibt die Auswahlregel: welche
+Stufe bei welcher Entfernung, und in welcher Einheit die `LODM`-Werte stehen (416).

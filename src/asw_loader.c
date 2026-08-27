@@ -122,6 +122,7 @@ static int      g_argb_dst_count;
 static int      g_cola_objs, g_cola_match, g_cola_with_lmap, g_lmap_objs;
 /* (406) Wie oft wurde ein externes Prop gesucht, und wie oft vergeblich? */
 static int      g_prop_tries, g_prop_missing;
+static int      g_sunl_pending;
 static int      g_cola_kept, g_cola_mismatch;
 
 static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
@@ -2441,6 +2442,7 @@ int asw_load(const char *path, ObjectManager *mgr)
     /* Bodendreiecke und Register gehoeren zum Level, nicht zum Vorgaenger. */
     asw_ground_tris_reset();
     asw_registry_reset();
+    g_sunl_pending = 0;
     free(g_lodo); g_lodo = NULL; g_lodo_count = g_lodo_cap = 0;
     free(g_lodm); g_lodm = NULL; g_lodm_count = g_lodm_cap = 0;
     g_gap_calls = g_gap_bad = g_gap_lost_objs = 0;
@@ -2488,6 +2490,11 @@ int asw_load(const char *path, ObjectManager *mgr)
             break;
 
         case TAG_SUNL:
+            /* (417) Die naechste LGTS ist die globale Sonne. Der ROM legt
+             * sie NICHT in das Objektregister -- das ist die Erklaerung fuer
+             * die Verschiebung um eins zwischen Dateiindex und Registerplatz
+             * (siehe unten). `HH_ASW_SUNL=0` stellt das alte Mitzaehlen her. */
+            g_sunl_pending = 1;
             /* Zero-payload marker. In the ROM (FUN_8c0bc854, the .ASW world
                loader) SUNL is a one-shot flag: the LGTS that follows it becomes
                a global, name-addressable light rather than an ordinary one.
@@ -2497,7 +2504,16 @@ int asw_load(const char *path, ObjectManager *mgr)
             break;
 
         case TAG_LGTS: {
-            asw_registry_add(ASW_REG_LGTS, offset - 4);
+            {
+                static int skip_sun = -1;
+                if (skip_sun < 0) {
+                    const char *e = getenv("HH_ASW_SUNL");
+                    skip_sun = (e && e[0] == '0') ? 0 : 1;
+                }
+                if (g_sunl_pending && skip_sun) g_sunl_pending = 0;
+                else                            asw_registry_add(ASW_REG_LGTS, offset - 4);
+                g_sunl_pending = 0;
+            }
             /* Was: a hand-fitted parse that read the colour at a guessed offset,
                treated LGTS as a fixed 28-byte record, and stopped at NOPO --
                leaving 'offset' inside the block's own sub-tag stream, so the
@@ -3519,7 +3535,15 @@ done:
                 if (!t || !t->aob_model) ref_no_model++;
                 else if (r->owner_obj >= 0) {
                     resolved++;
-                    /* (409) Den Verweis anwenden: das Modell des Ziels
+                    /* RETRAKTIERT (417): Diese Anwendung stand auf einem um
+                     * eins verschobenen Index. Mit dem korrigierten Index
+                     * zeigt ein `LODO` auf den `LODdummy_*`-Traeger der
+                     * Gruppe -- dessen Modell zu teilen gaebe jeder Stufe die
+                     * Stellvertreterkiste, nicht das Fahrzeug. Der Schalter
+                     * `HH_ASW_LODO=1` bleibt nur als Messwerkzeug stehen;
+                     * Vorgabe ist und bleibt AUS. Siehe todo (417).
+                     *
+                     * (409) Den Verweis anwenden: das Modell des Ziels
                      * TEILEN, nicht kopieren. `sizeof(AOBModel)` ist
                      * 736 816 Byte -- ein memcpy je Verweis waere allein
                      * fuer FACTORYAREA 770 MB. `model_shared` sorgt dafuer,
@@ -3620,6 +3644,77 @@ done:
                                 "%d ja, %d nein; %d ohne Objekt\n",
                         g_lodm_count, scan_lodm, (cmax < 0 ? 0 : cmin), (cmax < 0 ? 0 : cmax),
                         fit, off_by, no_obj);
+        }
+        /* (417) Woher kommt die Verschiebung um eins? Die ersten
+         * Registereintraege ausdrucken -- steht ganz vorn einer, den der DC
+         * nicht anlegt? */
+        if (getenv("HH_ASW_LODGRP"))
+            for (int r = 0; r < 4 && r < g_registry_count; r++) {
+                GameObject *o = (g_registry[r].obj_index >= 0)
+                              ? objman_get(mgr, g_registry[r].obj_index) : NULL;
+                fprintf(stderr, "[lodgrp] Register[%d] %s Ordnungszahl %d "
+                                "Dateioffset 0x%x obj='%s'\n",
+                        r, g_registry[r].kind == ASW_REG_LGTS ? "LGTS" : "OBJS",
+                        g_registry[r].ordinal, g_registry[r].file_off,
+                        o ? o->name : "(keins)");
+            }
+        /* (417) Der Verdacht aus der Gruppenansicht: alle Stufen einer Gruppe
+         * verweisen auf `LODM-Traeger - 1`. Wenn das systematisch ist, ist
+         * der Index um eins verschoben und das eigentliche Ziel ist der
+         * `LODM`-Traeger selbst. Beide Lesarten gegeneinander zaehlen. */
+        {
+            int at = 0, at_plus1 = 0, neither = 0;
+            for (int j = 0; j < g_lodo_count; j++) {
+                int r = g_lodo[j].ref_reg;
+                int has_lodm_at = 0, has_lodm_next = 0;
+                for (int i = 0; i < g_lodm_count; i++) {
+                    if (g_lodm[i].owner_reg == r)     has_lodm_at = 1;
+                    if (g_lodm[i].owner_reg == r + 1) has_lodm_next = 1;
+                }
+                if (has_lodm_at)        at++;
+                else if (has_lodm_next) at_plus1++;
+                else                    neither++;
+            }
+            if (g_lodo_count)
+                fprintf(stderr, "[asw] LODO-Ziel traegt LODM: bei ref %d, bei ref+1 %d, "
+                                "keins von beiden %d\n", at, at_plus1, neither);
+        }
+        /* (417) Wie findet eine LOD-Gruppe zusammen? Fuer die ersten
+         * LODM-Traeger die Nachbarschaft im Register ausdrucken -- Index,
+         * Art, Objektname -- und die LODO-Verweise, die dort liegen.
+         * `HH_ASW_LODGRP=1`. */
+        if (getenv("HH_ASW_LODGRP")) {
+            int shown = 0;
+            for (int i = 0; i < g_lodm_count && shown < 3; i++) {
+                AswLodmEntry *e = &g_lodm[i];
+                if (e->owner_reg < 0 || e->owner_reg >= g_registry_count) continue;
+                shown++;
+                GameObject *ow = (e->owner_obj >= 0) ? objman_get(mgr, e->owner_obj) : NULL;
+                fprintf(stderr, "[lodgrp] LODM bei Register[%d] count=%d obj='%s'\n",
+                        e->owner_reg, e->count, ow ? ow->name : "(keins)");
+                for (int r = e->owner_reg - 2; r <= e->owner_reg + 6; r++) {
+                    if (r < 0 || r >= g_registry_count) continue;
+                    GameObject *o = (g_registry[r].obj_index >= 0)
+                                  ? objman_get(mgr, g_registry[r].obj_index) : NULL;
+                    /* traegt dieser Registereintrag einen LODO-Verweis? */
+                    int lo = -1, lv = -1;
+                    for (int j = 0; j < g_lodo_count; j++)
+                        if (g_lodo[j].owner_reg == r) { lo = g_lodo[j].ref_reg;
+                                                        lv = g_lodo[j].level; break; }
+                    fprintf(stderr, "[lodgrp]   Register[%3d] %s obj='%s'%s",
+                            r, g_registry[r].kind == ASW_REG_LGTS ? "LGTS" : "OBJS",
+                            o ? o->name : "(keins)",
+                            (r == e->owner_reg) ? "  <- LODM" : "");
+                    if (lo >= 0) {
+                        GameObject *t = (lo < g_registry_count &&
+                                         g_registry[lo].obj_index >= 0)
+                                      ? objman_get(mgr, g_registry[lo].obj_index) : NULL;
+                        fprintf(stderr, "  LODO -> Register[%d] '%s' Stufe %d",
+                                lo, t ? t->name : "(keins)", lv);
+                    }
+                    fprintf(stderr, "\n");
+                }
+            }
         }
         /* (415) Was steht in der Stufe, und passt sie zum Namen?
          * `lod_cull_pass()` leitet die Stufe aus dem NAMEN ab

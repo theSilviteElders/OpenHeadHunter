@@ -35711,3 +35711,65 @@ ausserhalb: `todo.md` fuehrt seit (405) unberuehrt, dass 116 geometrielose `.AOB
 FX-Ziele) im Spielpfad nie geladen werden, und seit (406), dass `asw_loader.c` 7599-mal vergeblich
 nach `OBJECT\<NAME>.AOB` sucht. Beide Faeden zeigen auf dieselbe Frage: **woher bekommt ein
 INMA-Prop im Spiel sein Modell?** Der Verweis ist es nicht (417), der Dateiname auch nicht (406).
+
+---
+
+## (425) `INMA`-Props tragen ihre Geometrie selbst -- der Port hat sie 7599-mal gesucht statt gelesen
+
+(424) endete mit der Frage, woher ein `INMA`-Prop sein Modell bekommt. Die Antwort steht in der
+Datei, direkt hinter dem `MATR`.
+
+### Die Messung, die es entscheidet
+
+Fuer jeden `INMA`- und `INOB`-Block: liegt zwischen ihm und dem naechsten `OBJE` ein `SURF` und ein
+`POIN`?
+
+| Datei | `INMA` mit Geometrie | `INOB` mit Geometrie |
+|---|---|---|
+| `E2_GASSTATION` | **4 von 4** | 0 von 12 |
+| `E3_MALL_GARAGE` | **7 von 7** | 0 von 33 |
+| `BEACHAREA` | **203 von 203** | 0 von 1302 |
+
+Sauberer trennt sich eine Frage selten. `INMA` = "inline matrix" **mit eigener Geometrie**,
+`INOB` = "inline object" = Matrix ohne Geometrie. Das erklaert auch (423) nachtraeglich: der
+UV-Nachlauf verlangt `o[0x34] != 0` (ein Flaechenfeld) **und** `mode != 2` -- die zweite Bedingung
+ist fuer `INOB` gar nicht noetig, weil die erste schon greift. Der ROM prueft beides.
+
+### Was der Port stattdessen tat
+
+Er las bis `MATR` und suchte dann `OBJECT\<NAME>.AOB` -- 7599-mal im Korpus, 0 Treffer (406). Die
+Geometrie lag die ganze Zeit vier Bytes weiter im selben Strom.
+
+Jetzt wird zuerst `parse_inline_mesh()` auf den Rest des Blocks angesetzt; der Dateiname bleibt nur
+als Rueckfall. `HH_ASW_INMA_GEO=0` schaltet zurueck.
+
+    E2_GASSTATION     4 Props mit eigener Geometrie, vergebliche Suchen 16 -> 12
+    E3_MALL_GARAGE    3                                                36 -> 33
+    BEACHAREA       140                                              1442 -> 1302
+
+Die verbleibenden Fehlversuche sind **genau die `INOB`-Zahl** -- also richtig, dort gibt es nichts
+zu finden.
+
+### Und wieviel Geometrie dazukommt
+
+`BEACHAREA`, dieselbe Kamera:
+
+    Flaechen   3313 -> 3513   (+200)
+    Vertices  54660 -> 56944  (+2284)
+
+Im Bild sind das 90 von 921 600 Bildpunkten. Das ist kein Widerspruch, sondern die Lehre aus (414):
+in einem Level von 190 000 Einheiten Breite sind 140 Props aus der Draufsicht winzig. Die
+Flaechen- und Vertexzahlen sind hier das Mass, nicht der Bildvergleich.
+
+### Was NICHT stimmt
+
+`BEACHAREA` hat 203 `INMA` mit Geometrie im Bytestrom, der Port liest **140**. `MALL_GARAGE` 7
+gegen 3. Rund ein Drittel faellt also durch, und warum, ist ungeprueft -- vermutlich beginnt
+`parse_inline_mesh()`s Vorwaertssuche bei diesen Bloecken an einer Marke, die sie nicht kennt.
+Das ist die naechste Messung, und sie ist billig: die Offsets der durchgefallenen Bloecke ausgeben
+und nachsehen, was dort steht. Genau dieses Vorgehen hat in (395) den Laderfehler gefunden.
+
+### Naechster Schritt
+
+Die 63 fehlenden `INMA`-Bloecke in `BEACHAREA` nachziehen -- gleiche Methode wie (395): Offsets der
+Fehlschlaege drucken, ersten ansehen.

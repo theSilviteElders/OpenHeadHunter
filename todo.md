@@ -34580,3 +34580,70 @@ Die eigentliche Frage ist jetzt scharf: **wenn der Name verworfen wird, woher be
 `0x8c2d3030`, dessen Nutzer aus (398) schon bekannt sind (21 Funktionen); ein gezielter Scan nach
 `+6`-Zugriffen ueber diesen Basiszeiger ist die naechste Messung, und
 `tools/find_field_reads.py` kann genau das.
+
+---
+
+## (407) `LODO` ist der Verweis: ein Objekt zeigt per Registerindex auf ein anderes
+
+(406) stellte die Frage scharf: wenn der ROM den Namen wegwirft, woher bekommt ein Prop ohne eigene
+Geometrie sein Modell? Der geplante Weg -- den Leser des Modusbytes `satz+0x06` suchen -- fuehrte
+ins Leere: von den 21 Funktionen, die das Register `0x8c2d3030` anfassen, liest **keine** dieses
+Byte; die vier `+6`-Treffer bei anderen sind andere Strukturen. Die Antwort stand woanders.
+
+### `FUN_8c0bade4` Fall 3 (`LODO`), vier Zeilen weit gelesen
+
+    satz+0x3c = malloc(0x10);                    // LOD-Deskriptor
+    fread(&idx,   2, 1, f);                      // Registerindex
+    fread(&stufe, 2, 1, f);                      // LOD-Stufe
+    *(u32*)(satz[0x3c] + 0xc) = stufe;
+    satz[0x3c][0] = malloc(4);
+    *(u32*)satz[0x3c][0] = register[idx];        // <- Zeiger auf das ANDERE Objekt
+    satz[3] = ((u8*)register[idx])[3];           // dessen ALPA uebernehmen
+
+Ein `LODO`-Objekt haelt also einen **Zeiger auf ein anderes Objekt desselben Levels**, gefunden
+ueber `_DAT_8c2d3030[idx]` -- genau den Indexraum, den (393) bestimmt und (395) vollstaendig
+gemacht hat. Dazu passt `LODM` (Fall 2), das die Entfernungstabelle anlegt und laut
+`docs/formats.md` "a parallel `count`-entry pointer array whose slot 0 is the object itself".
+
+Damit ist die Verweismechanik benannt: **Registerindex, nicht Dateiname.** Der Port wirft den Index
+weg -- `asw_loader.c` erkennt `LODO` nur, um es zu ueberspringen und danach nach `NAME` zu suchen.
+
+### Der Bestand
+
+| Datei | LODO | LODM | INOB | INMA |
+|---|---|---|---|---|
+| `FACTORYAREA_ONLINE_RACE` | 1115 | 531 | 2156 | 218 |
+| `FACTORYAREA` | 1045 | 483 | 2091 | 223 |
+| `FACTORYAREA_NIGHT` | 932 | 465 | 2046 | 160 |
+| `BEACHAREA` | 877 | 418 | 1302 | 203 |
+| `E4_LAB_OUTDOOR` | 68 | 34 | 97 | 27 |
+| **gesamt (91 `.ASW`)** | **4163** | **1983** | **9345** | **1245** |
+
+`LODO` ist rund doppelt so haeufig wie `LODM` -- je Besitzer etwa zwei Stufen. Und die Rangfolge
+ist dieselbe wie bei den vergeblichen Prop-Suchen aus (406): `RACE` 2270, `FACTORYAREA` 2210,
+`BEACHAREA` 1442. Die 7599 Fehlversuche sind ueberwiegend genau diese Objekte.
+
+### Was das fuer (406) und fuer die alte LOD-Notiz heisst
+
+`project_lod_object_resolution` schloss 2026-07-15, die `LODdummy_*`-Fahrzeuge haetten "genuinely
+missing inline data" und man braeuchte einen neuen Disc-Dump. Beide Praemissen sind jetzt hinfaellig:
+die Geometrie fehlt nicht, sie steht bei einem **anderen Objekt derselben Datei**, und der Weg
+dorthin ist ein Index, den der Port verwirft. Die Notiz trug seit (395) schon einen Vorbehalt;
+sie ist damit erledigt und nicht bloss fraglich.
+
+Ausdruecklich offen bleibt `INMA`/`INOB` selbst. Das Modusbyte `+0x06` wird geschrieben und von
+niemandem gelesen, den ich gefunden habe -- entweder ist der Leser ueber einen anderen Zeiger
+erreichbar, oder es ist totes Feld. Das ist eine eigene Frage und wird hier **nicht** mit `LODO`
+vermischt: `LODO` ist belegt, `INMA`/`INOB` nicht.
+
+### Naechster Schritt
+
+`LODO` aufloesen. Die Bausteine liegen alle da:
+
+1. `AswRegEntry` (aus (395)) um den erzeugten `GameObject`-Index erweitern -- das Register hat
+   bereits die richtige Reihenfolge und Vollstaendigkeit, das ist der Grund, warum (395) noetig war.
+2. Beim `LODO`-Block die beiden `u16` lesen statt ueberspringen und das Modell des referenzierten
+   Objekts **teilen** (Zeiger, kein Kopieren -- und dann darf die Freigabe es nicht zweimal
+   loeschen; das ist der einzige echte Fallstrick).
+3. Messen wie immer: wieviele Objekte bekommen dadurch ein Modell, die vorher keins hatten, und ein
+   Bildpaar von `FACTORYAREA` -- dem Level mit 1045 `LODO` -- davor und danach.

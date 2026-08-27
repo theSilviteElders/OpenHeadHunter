@@ -33650,3 +33650,125 @@ zwei -- das riecht nach einem Unterparser, der ein Objekt mitsamt seinem Nachfol
 verschluckt, nicht nach verstreuten Einzelfehlern. Messbar ohne Ratespiel: die Offsets
 aller Bytestrom-Treffer mit den Offsets vergleichen, an denen die Schleife ein `TAG_OBJS`
 sieht, und die erste Luecke ausdrucken. Danach ist die Frage klein.
+
+---
+
+## (395) Der Lauf verlor keine Saetze -- er verlor die AUSRICHTUNG
+
+Der Plan aus (394) war, die Offsets beider Zaehlungen nebeneinanderzulegen und die erste Luecke
+auszudrucken. Das hat funktioniert, und die Vermutung, die dabeistand ("ein Unterparser
+verschluckt ein Objekt mitsamt seinem Nachfolger"), war falsch -- gut, dass sie als Vermutung
+dastand und nicht als Befund.
+
+### Die Probe
+
+Jeder Registereintrag merkt sich jetzt seinen Dateioffset (`AswRegEntry.file_off`, reine
+Diagnose). Dazu ein Bytescan derselben Datei. Die Probe druckt beide Richtungen:
+
+    [asw] Offsetvergleich: 170 Marken nur im Bytestrom, 0 nur im Lauf,
+          erste Luecke bei 0x99b (OBJS), davor: ... 4f 42 4a 45
+
+Die Gegenrichtung ("nur im Lauf") steht da, damit ein Fehler in der Probe selbst auffiele; sie
+war in jedem Lauf 0. Vor der ersten Luecke steht `OBJE` -- also ein voellig regulaerer
+Objektabschluss. Nichts war verschluckt.
+
+### Was wirklich passierte
+
+Eine Rohspur des Hauptlaufs (`HH_ASW_TRACE=<von>:<bis>`) zeigte es sofort:
+
+    0x000667 OBJS      <- gesehen
+    0x00066b NAME
+    0x0006e6 ....      <- und ab hier 4-Byte-Schritte durch Nutzdaten
+    0x0006ea ....
+    ...
+
+`parse_inline_mesh` stieg bei einem Tag aus, den es nicht kennt (`default: goto done`), und die
+aeussere Schleife lief danach **in 4-Byte-Schritten** weiter. Sie war ab da auf Offset ≡ 2
+(mod 4) unterwegs; die naechste `OBJS` lag auf ≡ 3 und wurde nie gelesen -- und die naechste,
+und die uebernaechste, bis eine zufaellig auf dem Raster lag. Das ist derselbe stille Filter wie
+in (389), nur diesmal im Lader statt im Werkzeug: **eine Ausrichtung, die niemand geprueft hat,
+weil das Ergebnis nach einer Zahl aussieht und nicht nach einem Fehler.**
+
+Ein Zaehler fuer zusammenhaengende `default`-Treffer (`HH_ASW_GRIND=<n>`) macht die Strecken
+sichtbar. In `E2_GASSTATION.ASW` waren es zwei, eine davon **21 668 Byte am Stueck**.
+
+### Fuenf Aussteiger, und alle standen schon in der Doku
+
+Das Beschaemende zuerst: `docs/formats.md` fuehrt seit dem 2026-08-08 alle 27 Faelle von
+`FUN_8c0bade4` mit ihrer Nutzlast auf, samt Unterleser-Adressen. `src/asw_loader.c` folgte dieser
+Tabelle an fuenf Stellen nicht. Es war nichts zu entdecken -- nur zu lesen.
+
+| Tag | ROM | Port bisher | belegt an |
+|---|---|---|---|
+| `LMAP` | variabel langer Block | `2 + count*8`, geraten | `FUN_8c0b9790` |
+| `INOB` | **ein `u16`**, Schleife laeuft weiter | u16 als **Bytezahl** gelesen und gesprungen | `FUN_8c0bade4` Fall 1 |
+| `COLA` | `16 + N*6 + (N+1)*A*4` | pauschal 4 Byte | `FUN_8c0bade4` Fall 0x18 |
+| `UVAN` | `u16 C`, `u16`, `C*u16`, `2C` RLE-Kanaele | **kein Fall** | `FUN_8c0bade4` Fall 0xe |
+| `ADDI`/`NFOG`/`MIMA` | 0 / 0 / 2 Byte | **kein Fall** | Tabelle `0x8c13d674` |
+
+Jede Laenge ist byte-exakt nachgerechnet, nicht bloss uebernommen:
+
+- **`LMAP`**: die ersten zwei Eintraege von `E2_GASSTATION.ASW` (0x6c0, 0x70f) von Hand dekodiert.
+  Beide `Vec3` sind Einheitsachsen, die Vertextripel sind (5,0,0)/(7,1,0)/(4,2,0)/(6,3,0), und
+  Eintrag 2 beginnt genau dort, wo die Rechnung ihn erwartet.
+- **`COLA`**: bei 0x8ecf6 ist A=183, N=14; die Rechnung endet auf 0x91842, und dort steht `POIN`.
+  Die Nutzlast selbst ist eine Folge `1d 1d 1d ff` -- **ARGB**. Der Kommentar im Port
+  ("collision data") war also auch inhaltlich falsch; COLA ist ein Farbfeld.
+- **`UVAN`**: vier Vorkommen in `E2_HQ_3.ASW` (0x90555, 0x90891, 0x90cfd, 0x91025) enden mit der
+  Rechnung allesamt exakt auf `ARGB`.
+- **`INOB`**: die Gegenprobe zaehlt. Von 12 `INOB` in `E2_GASSTATION.ASW` landet die u16 als
+  Bytezahl gelesen **0-mal** auf einem bekannten Tag, waehrend `NAME` **12-mal** direkt bei
+  `INOB+6` steht. Der ROM liest genau `fread(dst, 2, 1, f)` und laeuft weiter.
+
+### Der sechste Fehler gehoert dem Port allein
+
+`SIND`, `POIN` und `UVVE` kappten die **deklarierte Anzahl** an den Puffergrenzen
+(`AOB_MAX_INDICES` usw.) -- und die Leseschleife lief nur bis zur gekappten Zahl. Die Kappung
+veraenderte also den *Offset*. Bei vollem Indexfeld blieb der Leser mitten im Strom stehen:
+`E2_HQ_3.ASW`, `SIND` bei 0x89b7a, 298 Eintraege angemeldet, **109 verbraucht**
+(= 16384 - index_count), danach 13 KB Blindlauf. Gekappt wird jetzt nur noch das Speichern; der
+Offset springt immer die volle angemeldete Nutzlast.
+
+### Gemessen
+
+Jede Aenderung hat einen Abschalter (`HH_ASW_LMAP`, `HH_ASW_INOB`, `HH_ASW_COLA`, `HH_ASW_UVAN`).
+Gemessen ist davon **eine** Kontrollstellung: mit `HH_ASW_LMAP=0 HH_ASW_INOB=0` liefert der Lader
+wieder exakt 235 OBJS / 232 Objekte, also Zeichen fuer Zeichen die Zahlen von vor dem Umbau -- der
+Umbau selbst ist an dieser Stelle nachweislich neutral. Die Stellung mit **allen vier** Schaltern
+aus wurde nicht gefahren; sie waere die vollstaendige Kontrolle und fehlt. Ausserdem hat die
+Kappungskorrektur bei `SIND`/`POIN`/`UVVE` bewusst **keinen** Schalter, ein reiner Rueckbau ist
+also ohnehin nicht mehr moeglich. Register-Eintraege gegen den unabhaengigen Bytescan derselben
+Datei:
+
+| Datei | vorher | nachher | Bytestrom | groesster Dreiecksindex |
+|---|---|---|---|---|
+| `E2_GASSTATION` | 235 | **404** | 404 | 419 von 424 |
+| `E2_HQ_1`       | ?   | **291** | 291 | 303 von 306 |
+| `E2_HQ_2`       | 234 | **390** | 390 | 392 von 393 |
+| `E2_HQ_3`       | 330 | **691** | 691 | 743 von 746 |
+| `E2_HQ_4`       | ?   | **245** | 245 | 248 von 250 |
+| `E3_MALL_GARAGE`| ?   | **638** | 638 | 726 von 728 |
+| `E3_HQ_1`       | ?   | **190** | 190 | 195 von 197 |
+
+In allen sieben: **0 Marken nur im Bytestrom, 0 Blindlaufstrecken.** Und damit faellt nebenbei die
+offene Frage aus (393)/(394): der Objektindex der Bodendreiecke passt jetzt in jeder Datei ins
+gemeinsame OBJS+LGTS-Register und **beruehrt dessen Grenze**, statt sie zu ueberschreiten. Die
+Grenze war nie falsch -- der Lauf war zu kurz.
+
+Die "vorher"-Spalte hat vier Fragezeichen, und die bleiben stehen: diese vier Dateien wurden erst
+nach dem Umbau gemessen. Ein Nachmessen mit den Abschaltern waere moeglich, aendert aber nichts an
+der Aussage, die der Bytescan schon traegt.
+
+### Was das heisst
+
+Ein Level verlor bis zu **52 % seiner Objekte** (330 von 691), still. Es ist gut moeglich, dass
+Beobachtungen, die frueher fehlender Inline-Geometrie oder LOD zugeschrieben wurden, hierher
+gehoeren -- das ist eine Vermutung, keine Messung, und sie gehoert einzeln geprueft.
+
+### Naechster Schritt
+
+Die neuen Objekte sind geladen, aber nicht angesehen. Ein Bild ist jetzt der billigste Test:
+dieselbe Kamera in `scene_preview` mit `HH_ASW_LMAP=0 HH_ASW_INOB=0 HH_ASW_COLA=0 HH_ASW_UVAN=0`
+und ohne -- was 172 zusaetzliche Objekte in `E2_GASSTATION` tatsaechlich zeigen, und ob sie an
+plausiblen Stellen stehen oder als Haufen im Ursprung. Die Kontrollseite ist eingebaut, also
+kostet der Vergleich nur zwei Laeufe.

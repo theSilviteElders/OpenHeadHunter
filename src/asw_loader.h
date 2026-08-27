@@ -35,6 +35,7 @@ typedef enum { ASW_REG_OBJS = 0, ASW_REG_LGTS = 1 } AswRegKind;
 typedef struct {
     uint8_t kind;      /* AswRegKind */
     int     ordinal;   /* laufende Nummer innerhalb der Art */
+    int     file_off;  /* Dateioffset der Marke -- nur zur Diagnose (394) */
 } AswRegEntry;
 
 
@@ -187,6 +188,8 @@ void                 asw_ground_tris_reset(void);
 // SubObject dispatch" section for the full byte-exact writeup.
 #define TAG_BACK ASW_TAG('B','A','C','K')
 #define TAG_BCOL ASW_TAG('B','C','O','L')
+#define TAG_MIMA ASW_TAG('M','I','M','A')  /* 2 Byte -- Tabelle 0x8c13d674, FUN_8c0b8f2e */
+#define TAG_ADDI ASW_TAG('A','D','D','I')  /* ohne Nutzlast -- setzt Flaechenflagge 0x10 */
 #define TAG_NFOG ASW_TAG('N','F','O','G')  /* 0-byte marker between TEXT and SURE; likely "no fog" for 2D backdrop objects, unconfirmed */
 #ifndef TAG_USRN
 #define TAG_USRN ASW_TAG('U','S','R','N')  /* artist-credit metadata, u16 len + string */

@@ -307,6 +307,142 @@ done:
     return offset;
 }
 
+/* LMAP -- Lightmap-Block, ROM-belegt an `FUN_8c0b9790` (todo (395)).
+ *
+ * Bis hierher stand im Port `offset += 2 + cnt*8`. Das war geraten (todo.md
+ * Zeile 186, "correct format is u16 count + count x 8 bytes") und ist falsch:
+ * der DC liest je Eintrag eine VARIABEL lange Folge. Aus der Lesereihenfolge
+ * von `FUN_8c0b9790` (jedes `fread` mit Groesse/Anzahl abgelesen):
+ *
+ *   u16 N
+ *   je Eintrag:
+ *     f32[4]                          Ebenengleichung o.ae.   (16 B)
+ *     f32[3]                          Vec3 A                  (12 B)
+ *     f32[3]                          Vec3 B                  (12 B)
+ *     u16 strip_count                                          (2 B)
+ *     u8  strip_len[strip_count]      wie SLEN
+ *     u16[3] vert[sum(strip_len)]     (Vertex, UV, ?) wie SIND (6 B je Vertex)
+ *     u16 index_count                                          (2 B)
+ *     u16 index[index_count]
+ *
+ * Byte-exakt nachgerechnet an den ersten zwei Eintraegen von
+ * `E2_GASSTATION.ASW` (0x6c0 und 0x70f): beide Vec3 sind Einheitsachsen, die
+ * Vertextripel sind (5,0,0)/(7,1,0)/(4,2,0)/(6,3,0), und Eintrag 2 beginnt
+ * genau dort, wo diese Rechnung ihn erwartet.
+ *
+ * Gibt den Offset hinter dem Block zurueck, oder -1 wenn er nicht passt.
+ * `offset` zeigt hinter die LMAP-Marke. */
+static int asw_skip_lmap(const uint8_t *data, int offset, int end)
+{
+    if (offset + 2 > end) return -1;
+    uint16_t n;
+    memcpy(&n, data + offset, 2);
+    offset += 2;
+    for (int i = 0; i < (int)n; i++) {
+        offset += 16 + 12 + 12;                 /* f32[4] + Vec3 + Vec3 */
+        if (offset + 2 > end) return -1;
+        uint16_t strips;
+        memcpy(&strips, data + offset, 2);
+        offset += 2;
+        if (offset + (int)strips > end) return -1;
+        int verts = 0;
+        for (int k = 0; k < (int)strips; k++) verts += data[offset + k];
+        offset += (int)strips;
+        offset += verts * 6;
+        if (offset + 2 > end) return -1;
+        uint16_t idx;
+        memcpy(&idx, data + offset, 2);
+        offset += 2 + (int)idx * 2;
+        if (offset > end) return -1;
+    }
+    return offset;
+}
+
+/* COLA -- ein variabel langer Block, ROM-belegt an `FUN_8c0bade4` Fall 0x18
+ * (COLA ist Eintrag 24 der 27er-Tabelle bei 0x8c13d8c4). Der Port sprang
+ * bisher pauschal 4 Byte weiter; in E2_GASSTATION.ASW sind es 10 996.
+ *
+ * Lesereihenfolge (jedes `fread` mit Groesse/Anzahl abgelesen):
+ *   u16 A      -> satz+0x04
+ *   u16 N      -> satz+0x00
+ *   u16 x 6    -> satz+0xdc/0xc8/0xcc/0xd0/0xec und ein Rahmenwert
+ *   N x (u16,u16,u16)
+ *   f32 x ((N+1) * A)
+ * also 16 + N*6 + (N+1)*A*4 Byte Nutzlast.
+ *
+ * Byte-exakt nachgerechnet: bei 0x8ecf6 ist A=183, N=14, und die Rechnung
+ * endet auf 0x91842 -- dort steht `POIN`. Die Nutzlast selbst ist eine Folge
+ * von `1d 1d 1d ff`, also ARGB: COLA ist ein Farbfeld, keine Kollision.
+ * Der alte Kommentar in der Tag-Liste ("collision data") ist damit widerlegt.
+ *
+ * Gibt den Offset hinter dem Block zurueck, oder -1. `offset` zeigt hinter
+ * die COLA-Marke. */
+static int asw_skip_cola(const uint8_t *data, int offset, int end)
+{
+    if (offset + 16 > end) return -1;
+    uint16_t a, n;
+    memcpy(&a, data + offset,     2);
+    memcpy(&n, data + offset + 2, 2);
+    long long need = 16LL + (long long)n * 6 + ((long long)n + 1) * a * 4;
+    if (offset + need > end) return -1;
+    return offset + (int)need;
+}
+
+/* UVAN -- UV-Animation, ROM-belegt an `FUN_8c0bade4` Fall 0xe (Eintrag 14 der
+ * 27er-Tabelle bei 0x8c13d8c4). Bisher hatte `parse_inline_mesh` gar keinen
+ * Fall dafuer und stieg in `default: goto done` aus.
+ *
+ *   u16 C          Anzahl Kanalpaare
+ *   u16            ein Wert (satz+0x06, hier nicht gebraucht)
+ *   u16 x C        ein Index je Paar
+ *   2*C Kanaele    derselbe RLE-Strom wie ANGL (FUN_8c0bcdd0, hier mit
+ *                  (slot_count, channels) = (1,1) statt ANGLs (bones,4))
+ *
+ * Der Kanalstrom ist der schon anderswo belegte: u32 n, dann je Eintrag
+ * `u16 h0, u16 h1` und entweder (h1-(h0&0x7fff)+1) Floats (Bit 15 aus) oder
+ * genau 4 Floats (Bit 15 an). Siehe parse_angl_channel() in
+ * src/aoa_loader.c -- hier wird nur die LAENGE gebraucht, keine Daten.
+ *
+ * Nachgerechnet an E2_HQ_3.ASW: vier UVAN (0x90555, 0x90891, 0x90cfd,
+ * 0x91025) enden mit dieser Rechnung allesamt exakt auf `ARGB`. */
+static int asw_skip_rle_channel(const uint8_t *data, int pos, int end)
+{
+    if (pos + 4 > end) return -1;
+    uint32_t n;
+    memcpy(&n, data + pos, 4); pos += 4;
+    for (uint32_t k = 0; k < n; k++) {
+        if (pos + 4 > end) return -1;
+        uint16_t h0, h1;
+        memcpy(&h0, data + pos,     2);
+        memcpy(&h1, data + pos + 2, 2);
+        pos += 4;
+        if (h0 & 0x8000) {
+            pos += 16;
+        } else {
+            int rng = (int)h1 - (int)(h0 & 0x7fff) + 1;
+            if (rng < 0) rng = 0;
+            pos += rng * 4;
+        }
+        if (pos > end) return -1;
+    }
+    return pos;
+}
+
+static int asw_skip_uvan(const uint8_t *data, int offset, int end)
+{
+    if (offset + 4 > end) return -1;
+    uint16_t c;
+    memcpy(&c, data + offset, 2);
+    offset += 4;                        /* u16 C + u16 Zusatzwert */
+    offset += (int)c * 2;
+    if (offset > end) return -1;
+    for (int i = 0; i < (int)c * 2; i++) {
+        offset = asw_skip_rle_channel(data, offset, end);
+        if (offset < 0) return -1;
+    }
+    return offset;
+}
+
 static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                               AOBModel *model, float pos_out[3], int *is_billboard_out,
                               int *alpha_out)
@@ -400,11 +536,24 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             break;
 
         case TAG_LMAP: {
-            uint16_t cnt = 0;
-            if (offset + 2 <= end) {
-                memcpy(&cnt, data + offset, 2);
-                offset += 2 + (int)cnt * 8;
-                if (offset > end) offset = end;
+            /* HH_ASW_LMAP=0 stellt die alte, geratene Laenge wieder her --
+             * die Kontrollseite der Messung in (395). */
+            static int use_rom = -1;
+            if (use_rom < 0) {
+                const char *e = getenv("HH_ASW_LMAP");
+                use_rom = (e && e[0] == '0') ? 0 : 1;
+            }
+            if (use_rom) {
+                int next = asw_skip_lmap(data, offset, end);
+                if (next < 0) goto done;
+                offset = next;
+            } else {
+                uint16_t cnt = 0;
+                if (offset + 2 <= end) {
+                    memcpy(&cnt, data + offset, 2);
+                    offset += 2 + (int)cnt * 8;
+                    if (offset > end) offset = end;
+                }
             }
             break;
         }
@@ -440,21 +589,32 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             uint16_t cnt = 0;
             if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
             // Each entry is 6 bytes: (u16 poin_vertex_idx, u16 uv_idx, u16 pad)
-            int max6 = (end - offset) / 6;
-            if (cnt > (uint16_t)max6) cnt = (uint16_t)max6;
-            if (cnt > AOB_MAX_INDICES - model->index_count)
-                cnt = AOB_MAX_INDICES - model->index_count;
-            for (int i = 0; i < cnt && offset + 6 <= end; i++) {
+            /* (395) Die Kappungen durften den OFFSET nicht mehr veraendern.
+             * Vorher wurde `cnt` selbst gekappt und die Schleife lief nur so
+             * weit -- ein volles Indexfeld liess den Leser also mitten im
+             * Strom stehen. Gemessen an E2_HQ_3.ASW: SIND bei 0x89b7a
+             * deklariert 298 Eintraege, der Port verbrauchte 109
+             * (= 16384 - index_count) und lief danach 13 KB blind weiter.
+             * Jetzt wird nur noch das SPEICHERN gekappt. */
+            int payload = (int)cnt * 6;
+            int store = (int)cnt;
+            int avail = (end - offset) / 6;
+            if (store > avail) store = avail;
+            if (store > AOB_MAX_INDICES - model->index_count)
+                store = AOB_MAX_INDICES - model->index_count;
+            if (store < 0) store = 0;
+            for (int i = 0; i < store; i++) {
                 uint16_t vi, uv_idx;
-                memcpy(&vi, data + offset, 2);
-                memcpy(&uv_idx, data + offset + 2, 2);
+                memcpy(&vi, data + offset + i * 6,     2);
+                memcpy(&uv_idx, data + offset + i * 6 + 2, 2);
                 model->uv_indices[model->index_count] = uv_idx;
                 model->indices[model->index_count++] = vi;
-                offset += 6;
             }
+            offset += payload;
+            if (offset > end) offset = end;
             model->has_explicit_uvs = 1;
             if (model->surface_count > 0)
-                model->surf_idx_count[model->surface_count - 1] = cnt;
+                model->surf_idx_count[model->surface_count - 1] = store;
             break;
         }
 
@@ -499,6 +659,8 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
         case TAG_UVVE: {
             uint16_t cnt = 0;
             if (!buf_read(&cnt, 2, 1, data, &offset, end)) break;
+            /* (395) wie bei SIND: die Kappung begrenzt nur das Speichern. */
+            int uv_start = offset, uv_payload = (int)cnt * 8;
             if (cnt > AOB_MAX_UVS) cnt = AOB_MAX_UVS;
             { int si = model->surface_count - 1;
               if (si >= 0 && si < AOB_MAX_SURFACES)
@@ -513,6 +675,8 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                     model->uv_count++;
                 }
             }
+            offset = uv_start + uv_payload;
+            if (offset > end) offset = end;
             break;
         }
 
@@ -543,8 +707,12 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             uint16_t vert_count;
             memcpy(&vert_count, data + offset, 2);
             offset += 2;
+            /* (395) wie bei SIND: die Kappung darf nur das Speichern
+             * begrenzen, nicht den Offset. */
+            int poin_start   = offset;
+            int poin_payload = (int)vert_count * 12;
             if (vert_count > AOB_MAX_VERTICES - model->vertex_count)
-                vert_count = AOB_MAX_VERTICES - model->vertex_count;
+                vert_count = (uint16_t)(AOB_MAX_VERTICES - model->vertex_count);
             for (int i = 0; i < vert_count && offset + 12 <= end; i++) {
                 float x, y, z;
                 memcpy(&x, data + offset,     4);
@@ -613,6 +781,8 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                 }
                 model->vertex_count++;
             }
+            offset = poin_start + poin_payload;
+            if (offset > end) offset = end;
             break;
         }
 
@@ -636,6 +806,32 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
         }
         case TAG_SURE:
         case TAG_FILT: case TAG_BILI:
+            break;
+
+        /* (395) Die drei fehlten und rissen den Lauf ab. Sie stehen seit
+         * langem in docs/formats.md ("SURS -- eigene 15er-Tabelle bei
+         * 0x8c13d674", FUN_8c0b8f2e) -- nur nicht hier: `ADDI` liess
+         * parse_inline_mesh in `default: goto done` laufen, und der Hauptlauf
+         * lief danach in 4-Byte-Schritten ueber den Rest des Objekts. */
+        case TAG_ADDI:
+        case TAG_NFOG:
+            break;
+
+        case TAG_UVAN: {
+            /* HH_ASW_UVAN=0 stellt das alte Aussteigen her. */
+            static int uvan_rom = -1;
+            if (uvan_rom < 0) {
+                const char *e = getenv("HH_ASW_UVAN");
+                uvan_rom = (e && e[0] == '0') ? 0 : 1;
+            }
+            if (!uvan_rom) goto done;
+            int next = asw_skip_uvan(data, offset, end);
+            if (next < 0) goto done;
+            offset = next;
+            break;
+        }
+        case TAG_MIMA:
+            offset += 2;
             break;
 
         case TAG_OBJE:
@@ -680,9 +876,22 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             }
             break;
         }
-        case TAG_COLA:
-            offset += 4;
+        case TAG_COLA: {
+            /* HH_ASW_COLA=0 stellt den alten 4-Byte-Sprung her. */
+            static int cola_rom = -1;
+            if (cola_rom < 0) {
+                const char *e = getenv("HH_ASW_COLA");
+                cola_rom = (e && e[0] == '0') ? 0 : 1;
+            }
+            if (cola_rom) {
+                int next = asw_skip_cola(data, offset, end);
+                if (next < 0) goto done;
+                offset = next;
+            } else {
+                offset += 4;
+            }
             break;
+        }
         case TAG_COLO:
         case TAG_VALP:
             /* zero-byte marker tags — no payload */
@@ -1738,11 +1947,12 @@ static GbspGroundTri *g_ground_tris;
 static int            g_ground_count;
 
 /* Das gemeinsame Objektregister, siehe AswRegEntry in asw_loader.h. */
+static int g_gap_calls, g_gap_bad, g_gap_lost_objs;
 static AswRegEntry *g_registry;
 static int          g_registry_count, g_registry_cap;
 static int          g_reg_objs, g_reg_lgts;
 
-static void asw_registry_add(AswRegKind kind)
+static void asw_registry_add(AswRegKind kind, int file_off)
 {
     if (g_registry_count == g_registry_cap) {
         int cap = g_registry_cap ? g_registry_cap * 2 : 256;
@@ -1753,6 +1963,7 @@ static void asw_registry_add(AswRegKind kind)
     AswRegEntry *e = &g_registry[g_registry_count++];
     e->kind = (uint8_t)kind;
     e->ordinal = (kind == ASW_REG_LGTS) ? g_reg_lgts++ : g_reg_objs++;
+    e->file_off = file_off;
 }
 
 int asw_registry_count(void) { return g_registry_count; }
@@ -1795,6 +2006,7 @@ int asw_load(const char *path, ObjectManager *mgr)
     /* Bodendreiecke und Register gehoeren zum Level, nicht zum Vorgaenger. */
     asw_ground_tris_reset();
     asw_registry_reset();
+    g_gap_calls = g_gap_bad = g_gap_lost_objs = 0;
     int file_size = game_ahf_entry_size();
     const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
     if (!data || file_size < 12) {
@@ -1817,6 +2029,22 @@ int asw_load(const char *path, ObjectManager *mgr)
         memcpy(&tag, data + offset, 4);
         offset += 4;
 
+        /* (395) Rohspur des Hauptlaufs: welche Marke sieht er an welchem
+         * Offset? HH_ASW_TRACE=<hex_von>:<hex_bis> begrenzt das Fenster. */
+        {
+            static int tr_lo = -2, tr_hi = 0;
+            if (tr_lo == -2) {
+                const char *e = getenv("HH_ASW_TRACE");
+                tr_lo = -1;
+                if (e && *e) { tr_lo = (int)strtol(e, NULL, 16);
+                               const char *c = strchr(e, ':');
+                               tr_hi = c ? (int)strtol(c + 1, NULL, 16) : 0x7fffffff; }
+            }
+            if (tr_lo >= 0 && offset - 4 >= tr_lo && offset - 4 <= tr_hi)
+                fprintf(stderr, "[asw-trace] 0x%06x %.4s\n", offset - 4,
+                        (const char *)&tag);
+        }
+
         switch (tag) {
         case TAG_WRLD:
         case TAG_VERS:
@@ -1832,7 +2060,7 @@ int asw_load(const char *path, ObjectManager *mgr)
             break;
 
         case TAG_LGTS: {
-            asw_registry_add(ASW_REG_LGTS);
+            asw_registry_add(ASW_REG_LGTS, offset - 4);
             /* Was: a hand-fitted parse that read the colour at a guessed offset,
                treated LGTS as a fixed 28-byte record, and stopped at NOPO --
                leaving 'offset' inside the block's own sub-tag stream, so the
@@ -1902,7 +2130,7 @@ int asw_load(const char *path, ObjectManager *mgr)
         }
 
         case TAG_OBJS:
-            asw_registry_add(ASW_REG_OBJS);
+            asw_registry_add(ASW_REG_OBJS, offset - 4);
             expect_name = 1;
             in_object = 0;
             break;
@@ -1927,6 +2155,52 @@ int asw_load(const char *path, ObjectManager *mgr)
             int inline_alpha = 255;
             int after = parse_inline_mesh(data, offset, file_size, &model, tmp_pos,
                                           &is_billboard, &inline_alpha);
+
+            /* (395) Verschluckt dieser Aufruf Marken? Alles zwischen `offset`
+             * und `after` hat der Hauptlauf nie gesehen. Zaehlen, was dort an
+             * OBJS/OBJE steht -- und beim ersten Fall auch, WORAUF der
+             * Vorwaertsscan am Anfang von parse_inline_mesh gelaufen ist. */
+            {
+                static int gap_probe = -1, reported = 0;
+                if (gap_probe < 0) {
+                    const char *e = getenv("HH_ASW_GAP");
+                    gap_probe = (e && e[0] == '1') ? 1 : 0;
+                }
+                if (gap_probe) {
+                    int swallowed_s = 0, swallowed_e = 0, first = -1;
+                    for (int k = offset; k + 4 <= after && k + 4 <= file_size; k++) {
+                        if (!memcmp(data + k, "OBJS", 4)) {
+                            swallowed_s++; if (first < 0) first = k;
+                        } else if (!memcmp(data + k, "OBJE", 4)) {
+                            swallowed_e++; if (first < 0) first = k;
+                        }
+                    }
+                    g_gap_calls++;
+                    if (swallowed_s | swallowed_e) {
+                        g_gap_bad++;
+                        g_gap_lost_objs += swallowed_s;
+                        if (reported < 4) {
+                            reported++;
+                            /* Denselben Vorwaertsscan noch einmal fahren, nur
+                             * um zu sehen, wo er landet. */
+                            int scan = offset;
+                            while (scan + 4 <= file_size) {
+                                uint32_t pp; memcpy(&pp, data + scan, 4);
+                                if (is_mesh_subtag(pp)) break;
+                                scan++;
+                            }
+                            fprintf(stderr,
+                                "[asw] Luecke: '%s' 0x%x..0x%x (%d B) verschluckt "
+                                "%d OBJS + %d OBJE, erste bei 0x%x; Vorwaertsscan "
+                                "sprang %d B auf 0x%x (%.4s)\n",
+                                current_name, offset, after, after - offset,
+                                swallowed_s, swallowed_e, first,
+                                scan - offset, scan,
+                                (scan + 4 <= file_size) ? (const char *)(data + scan) : "----");
+                        }
+                    }
+                }
+            }
 
             if (expect_name && current_name[0]) {
                 in_object = 1;
@@ -2147,6 +2421,60 @@ gbsp_done:
                     if (!memcmp(data + k, "OBJS", 4)) scan_objs++;
                     else if (!memcmp(data + k, "LGTS", 4)) scan_lgts++;
                 }
+
+                /* (395) Wo genau verliert der Lauf die Saetze? Die Offsets
+                 * beider Zaehlungen nebeneinanderlegen und die ERSTE Marke
+                 * ausdrucken, die der Bytescan sieht und der Lauf nicht --
+                 * mitsamt den Bytes davor, denn die verraten, welcher
+                 * Unterparser darueber hinweggelaufen ist. */
+                {
+                    int first_missed = -1, missed = 0, extra = 0;
+                    for (int k = 0; k + 4 <= file_size; k++) {
+                        int is_objs = !memcmp(data + k, "OBJS", 4);
+                        int is_lgts = !is_objs && !memcmp(data + k, "LGTS", 4);
+                        if (!is_objs && !is_lgts) continue;
+                        int seen = 0;
+                        for (int r = 0; r < g_registry_count; r++)
+                            if (g_registry[r].file_off == k) { seen = 1; break; }
+                        if (!seen) {
+                            missed++;
+                            if (first_missed < 0) first_missed = k;
+                        }
+                    }
+                    /* Gegenrichtung: sieht der Lauf Marken, die im Bytestrom
+                     * gar nicht stehen? Das waere ein Fehler in DIESER Probe,
+                     * und ohne die Frage wuerde er unbemerkt bleiben. */
+                    for (int r = 0; r < g_registry_count; r++) {
+                        int k = g_registry[r].file_off;
+                        if (k < 0 || k + 4 > file_size ||
+                            (memcmp(data + k, "OBJS", 4) && memcmp(data + k, "LGTS", 4)))
+                            extra++;
+                    }
+                    fprintf(stderr, "[asw] Offsetvergleich: %d Marken nur im Bytestrom, "
+                                    "%d nur im Lauf", missed, extra);
+                    if (first_missed >= 0) {
+                        fprintf(stderr, ", erste Luecke bei 0x%x (%.4s), davor:",
+                                first_missed, (const char *)(data + first_missed));
+                        for (int b = 24; b >= 1; b--)
+                            if (first_missed - b >= 0)
+                                fprintf(stderr, " %02x", data[first_missed - b]);
+                        /* Die letzte Marke VOR der Luecke, die der Lauf noch
+                         * gesehen hat: sie benennt den Unterparser. */
+                        int prev = -1, prev_i = -1;
+                        for (int r = 0; r < g_registry_count; r++)
+                            if (g_registry[r].file_off < first_missed &&
+                                g_registry[r].file_off > prev) {
+                                prev = g_registry[r].file_off; prev_i = r;
+                            }
+                        if (prev >= 0)
+                            fprintf(stderr, "\n[asw]   letzte gesehene Marke davor: "
+                                            "Register[%d] %s bei 0x%x (%d Bytes davor)",
+                                    prev_i,
+                                    g_registry[prev_i].kind == ASW_REG_LGTS ? "LGTS" : "OBJS",
+                                    prev, first_missed - prev);
+                    }
+                    fprintf(stderr, "\n");
+                }
                 fprintf(stderr, "[asw] Register: %d Eintraege (%d OBJS + %d LGTS), "
                                 "im Bytestrom %d + %d = %d, "
                                 "groesster Dreiecksindex %d -> %s\n",
@@ -2245,13 +2573,33 @@ gbsp_done:
             int inob_end = offset + (int)inob_size;
             if (inob_end > file_size) inob_end = file_size;
 
-            if (inob_size >= 4 && offset + 4 <= inob_end) {
+            /* (395) `inob_size` ist KEINE Bytezahl. ROM-Beleg: `FUN_8c0bade4`
+             * Fall 1 (INOB ist Eintrag 1 der 27er-Tabelle bei 0x8c13d8c4) liest
+             * genau `fread(dst, 2, 1, f)`, setzt zwei Flaggen und laeuft in
+             * DERSELBEN Tag-Schleife weiter -- kein laengenbehafteter Block.
+             * Die Unterschilder (NAME/RADI/BBOX/ALPA/MATR) und das schliessende
+             * OBJE stehen also im gewoehnlichen Strom.
+             * Gegenprobe an E2_GASSTATION.ASW: von 12 INOB landet die u16 als
+             * Bytezahl gelesen **0-mal** auf einem bekannten Tag, waehrend
+             * NAME **12-mal** direkt bei INOB+6 steht.
+             * Folge des alten Sprungs auf `inob_end`: der Lauf uebersprang das
+             * eigene OBJE und die naechste OBJS-Marke.
+             * HH_ASW_INOB=0 stellt das alte Verhalten zum Vergleich her. */
+            static int inob_rom = -1;
+            if (inob_rom < 0) {
+                const char *e = getenv("HH_ASW_INOB");
+                inob_rom = (e && e[0] == '0') ? 0 : 1;
+            }
+            int inob_bound  = inob_rom ? file_size : inob_end;
+            int inob_resume = offset;
+
+            if (inob_size >= 4 && offset + 4 <= inob_bound) {
                 uint32_t first_tag;
                 memcpy(&first_tag, data + offset, 4);
                 int name_start = -1;
                 if (first_tag == TAG_NAME) {
                     name_start = offset;
-                } else if (first_tag == TAG_LODO && offset + 8 <= inob_end) {
+                } else if (first_tag == TAG_LODO && offset + 8 <= inob_bound) {
                     uint32_t after_lodo;
                     memcpy(&after_lodo, data + offset + 8, 4);
                     if (after_lodo == TAG_NAME) name_start = offset + 8;
@@ -2265,19 +2613,19 @@ gbsp_done:
 
                     /* read NAME tag + payload */
                     sp += 4;
-                    sp = parse_name_tag(data, sp, inob_end, prop_name, sizeof(prop_name));
+                    sp = parse_name_tag(data, sp, inob_bound, prop_name, sizeof(prop_name));
 
-                    while (sp + 4 <= inob_end) {
+                    while (sp + 4 <= inob_bound) {
                         uint32_t stag;
                         memcpy(&stag, data + sp, 4); sp += 4;
                         if (stag == TAG_RADI) {
-                            if (sp + 4 <= inob_end) sp += 4;
+                            if (sp + 4 <= inob_bound) sp += 4;
                         } else if (stag == TAG_BBOX) {
-                            if (sp + 24 <= inob_end) sp += 24;
+                            if (sp + 24 <= inob_bound) sp += 24;
                         } else if (stag == TAG_ALPA) {
-                            if (sp + 1 <= inob_end) sp += 1;
+                            if (sp + 1 <= inob_bound) sp += 1;
                         } else if (stag == TAG_MATR) {
-                            if (sp + 48 <= inob_end) {
+                            if (sp + 48 <= inob_bound) {
                                 memcpy(prop_matr, data + sp, 48);
                                 got_matr = 1;
                                 sp += 48;
@@ -2287,6 +2635,9 @@ gbsp_done:
                             break;
                         }
                     }
+                    /* Genau hier steht im echten Strom das OBJE dieses
+                     * Objekts -- der Hauptlauf setzt dort wieder auf. */
+                    inob_resume = sp;
 
                     if (prop_name[0] && got_matr) {
                         AOBModel model;
@@ -2321,7 +2672,7 @@ gbsp_done:
                     }
                 }
             }
-            offset = inob_end;
+            offset = inob_rom ? inob_resume : inob_end;
             break;
         }
 
@@ -2459,6 +2810,32 @@ gbsp_done:
             goto done;
 
         default:
+            /* (395) Wo faengt ein Blindlauf an? Aufeinanderfolgende
+             * `default`-Treffer bilden eine Strecke, auf der die Schleife in
+             * 4-Byte-Schritten ueber Nutzdaten laeuft und jede Marke
+             * verfehlt, die nicht zufaellig auf ihrem Raster liegt.
+             * HH_ASW_GRIND=<n> druckt jede Strecke ab n Schritten. */
+            {
+                static int gmin = -1;
+                static int gstart = -1, glen = 0, gprev = -1;
+                if (gmin < 0) {
+                    const char *e = getenv("HH_ASW_GRIND");
+                    gmin = (e && *e) ? atoi(e) : 0;
+                }
+                if (gmin > 0) {
+                    int here = offset - 4;
+                    if (here == gprev + 4) {
+                        glen++;
+                    } else {
+                        if (glen >= gmin)
+                            fprintf(stderr, "[asw] Blindlauf: 0x%x .. 0x%x "
+                                            "(%d Schritte, %d B)\n",
+                                    gstart, gprev + 4, glen, glen * 4);
+                        gstart = here; glen = 1;
+                    }
+                    gprev = here;
+                }
+            }
             if (expect_name && !name_known && !in_object) {
                 // Metadata between OBJS/OBJE and the next NAME tag has
                 // variable size (e.g. "LODM"+3 floats = 22 bytes, "LODE"+u32 = 8 bytes).
@@ -2479,6 +2856,16 @@ gbsp_done:
 
 done:
     lod_cull_pass(mgr, lod_start);
+    if (g_gap_calls) {
+        int bs = 0;
+        for (int k = 0; k + 4 <= file_size; k++)
+            if (!memcmp(data + k, "OBJS", 4)) bs++;
+        fprintf(stderr, "[asw] Luecken gesamt: %d von %d Inline-Bloecken "
+                        "verschluckten Marken, zusammen %d OBJS; Register %d + "
+                        "verschluckt %d = %d, Bytestrom %d\n",
+                g_gap_bad, g_gap_calls, g_gap_lost_objs, g_reg_objs,
+                g_gap_lost_objs, g_reg_objs + g_gap_lost_objs, bs);
+    }
     fprintf(stderr, "[asw] loaded %d objects from '%s'\n", objects_created, path);
     return objects_created;
 }

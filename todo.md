@@ -34074,3 +34074,80 @@ COLA-Zustand loescht ihn. Auf der DC ist das genauso -- `FUN_8c113514` liest und
 `obj+0x2c` -- aber ob das Spiel sich darauf verlaesst oder die Aufrufer immer paarweise
 `+delta`/`-delta` kommen, ist ungeprueft. Die Aufrufstellen im Korpus zaehlen und ihre Argumente
 ausdrucken waere der billige Test; `tools/api_string_args.py`/`api_num_args.py` koennen das schon.
+
+---
+
+## (400) Die Sorge aus (399) war berechtigt und trotzdem gegenstandslos
+
+(399) endete mit: der Helligkeitsversatz sei zerstoerend, zwei Aufrufe verdoppelten ihn, ein
+spaeterer COLA-Zustand loesche ihn -- und ob das Spiel sich darauf verlasse, sei ungeprueft. Der
+billige Test war, die Aufrufstellen zu zaehlen. Ergebnis: **21 Skripte im cd1-Korpus fassen die
+Farb-APIs ueberhaupt an**, und keines davon ruft zweimal.
+
+    S37_39_MALL_SEWER    @273   API[407]  30f
+    S37_39_MALL_SEWER_B  @244   API[407]  30f
+    S27_HQ_1             @1036  API[503]  5,21
+    S27_HQ_2_AS          @339   API[503]  5,10
+    S27_HQ_3_AS          @418   API[503]  5,10
+    S37_39_MALL_SHOP_AS  @38    API[503]  1,11
+    S48_HQ_2             @660   API[503]  7,11
+    S48_HQ_2             @1054  API[503]  7,11
+    S48_HQ_3_AS          @127   API[503]  7,11
+
+`API[407]` kommt **fuenfmal im ganzen Korpus** vor, jedes Mal mit demselben Literal `30f`, nie mit
+einem Gegenstueck `-30`. `API[503]` kommt zehnmal vor, ein- bis zweimal je Level und an niedrigen
+Befehlsindizes -- also beim Levelstart. Die Akkumulation, vor der (399) warnte, kann so nicht
+eintreten. Sie waere ein echter Fehler, wenn ein Skript in einer Schleife riefe; keines tut es.
+
+`API[406]` hat **null Aufrufstellen**. Der Rumpf, den (399) stehen liess, weil die Formel
+ungelesen ist, kostet damit nichts.
+
+### Das erste Argument von API[503] ist eine Gruppen-Id, die verworfen wird
+
+Die Werte des ersten Arguments -- 5, 7, 1, 55 -- sind kein Zufall: es ist derselbe Zahlenraum wie
+`+0xec` im COLA-Satz und wie die Ausloeser-Ids von API[423]/[424]/[425]. Gemessen:
+
+| Level | Argument 1 | COLA-Ids im Level |
+|---|---|---|
+| `S27_HQ_1` | 5 | 5 |
+| `S37_39_MALL_SHOP` | 1 | 1 |
+| `S48_HQ_2` | 7 | **7 und 15** |
+| `S27_HQ_3` | 5 | **1** |
+| `S27_HQ_2` | 5 | (kein COLA-Objekt) |
+| `S37_39_MALL_GAR` | -- (nur API[423] 85) | 85 |
+
+Und `FUN_8c1147f0` sichert nur `r4`, `r5`, `r6` -- **drei** Parameter. Der vierte, den Ghidras
+Aufrufzeile zeigt, ist Rauschen. Es gibt keinen Id-Filter im Kopierpfad, `FUN_8c11483e` faerbt
+jedes Objekt mit COLA-Satz.
+
+Das ist nicht bloss Formsache: in `S48_HQ_2` liegen **zwei** Gruppen (7 mit 6 Objekten, 15 mit 13),
+das Skript nennt 7, und der ROM faerbt beide. Und in `S27_HQ_3` nennt das Skript 5, waehrend alle
+101 Objekte Id 1 tragen -- der Zustand wird trotzdem gesetzt. Die Id wird also nicht nur formal
+ignoriert, sie waere an zwei Stellen unterscheidend gewesen. Ob das Absicht war oder ein Fehler,
+der ausgeliefert wurde, sagt der Code nicht; er sagt nur, was passiert. Der Port macht es genauso
+(`asw_apply_color_state(-1, ...)`), und `group` bleibt als Parameter stehen, weil der
+id-gefilterte Weg `FUN_8c114b42` (API[424]) ihn braucht -- der aber keine Farben kopiert.
+
+`S27_HQ_1`s `(5, 21)` sah zuerst nach einem Ueberlauf aus: Stufe 11, also Zeile 12. Das einzige
+COLA-Objekt dieses Levels hat `n=12`, also **13 Zeilen** -- die letzte wird genau getroffen. Kein
+Ueberlauf, und die Klemme im Port greift dort nicht.
+
+`SXX_LAB_BOSSROOM` (Argument 55) liegt auf Disc 2 und bleibt ungemessen; das ist der bekannte
+Umfangsschnitt, keine Luecke in dieser Messung.
+
+### Was daraus folgt
+
+Nichts ist zu aendern. Das ist das Ergebnis, und es ist eines: (399) hatte eine Reihenfolgefrage
+offen, die den Handler haette komplizierter machen koennen -- eine Grundfarbe zum Zurueckrechnen,
+eine Merkliste angewandter Versaetze. Der Korpus sagt, dass es das nicht braucht. Eine Zaehlung,
+die eine Zeile Code verhindert, ist die billigste Sorte Arbeit.
+
+### Naechster Schritt
+
+Der Farbweg ist damit zu: gelesen (395/397), belegt (398), verdrahtet (398/399), im Korpus geprueft
+(400). Offen bleiben zwei benannte Kleinigkeiten, beide ohne Aufrufer und deshalb ohne Dringlichkeit
+-- API[406]s Saettigungsformel und die `+0xf0`-Stufenbuchhaltung aus `FUN_8c114954`. Der naechste
+lohnende Schritt liegt woanders: `E2_HQ_3` ist das Level mit 101 COLA-Objekten und war zugleich das
+mit dem groessten Ladeverlust in (395). Ein Bildpaar davon -- Grundzustand gegen Zustand 0, mit der
+Levelkamera statt der Draufsicht -- zeigt, ob der Farbtausch das ist, wofuer ihn diese vier
+Eintraege halten: das Licht im Gebaeude.

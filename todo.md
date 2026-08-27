@@ -35083,3 +35083,67 @@ Vier Nahaufnahmen, zwei Rechenversuche und eine falsche "Korrektur" -- und die F
 Zeile beantwortet, die die **Groesse** ausdruckt. Ein Schwerpunkt sagt, wo etwas ist; ob man es
 sieht, entscheidet die Ausdehnung. Beim naechsten "nichts zu sehen" gehoert die Groesse in die
 erste Messung, nicht in die fuenfte.
+
+---
+
+## (415) Die LOD-Auswahl des Ports raet -- gemessen, wie sehr
+
+(414) schloss mit der Frage, ob LOD-Stufen ueberhaupt gezeichnet gehoeren. Bevor man das
+beantwortet, lohnt ein Blick darauf, **wie** der Port die Stufen ueberhaupt auswaehlt:
+`lod_cull_pass()` liest die Stufe aus dem **Namen** (`LOD<n>_`, `LODdummy_`) und behaelt je
+Grundnamen die hoechste. Seit (408) traegt die Datei ihre eigene Stufe im `LODO`-Satz. Zwei Quellen,
+also vergleichbar.
+
+### Erstens: die Stufen stimmen nicht ueberein
+
+| Datei | Stufen laut `LODO` | Name gegen Datei |
+|---|---|---|
+| `BEACHAREA` | 0=418, 1=417, 2=42 | **3 gleich, 874 verschieden** |
+| `FACTORYAREA` | 0=483, 1=455, 2=84, 3=4, … | 20 gleich, 663 verschieden |
+| `MALL_GARAGE` | 0=22, 1=22, 2=22 | **0 gleich, 66 verschieden** |
+
+`MALL_GARAGE` ist der schoenste Fall: 22 mal drei Stufen, gleichmaessig -- 22 LOD-Gruppen zu je drei
+Tiers, und **keine** davon traegt im Namen die Stufe, die in der Datei steht.
+
+Die Namensheuristik trifft also nicht die Stufe, die das Level meint. Ob ihre Regel ("hoechste
+Nummer gewinnt") ueberhaupt richtig herum ist, steht damit auch nicht fest: in der ueblichen
+Konvention ist LOD**0** die feinste Stufe, und "hoechste gewinnt" behielte dann die groebste.
+
+### Zweitens: sie sieht die meisten Objekte gar nicht
+
+Der Namensvergleich verlangt, dass der Name **mit** `LOD` beginnt. Im Korpus heissen die Objekte
+aber `O2F_LOD1_tree_trunk01`:
+
+    BEACHAREA     1296 Objekte tragen "LOD" im Namen, erkannt: 382
+    FACTORYAREA   1037                                erkannt: 1018
+    MALL_GARAGE     88                                erkannt: 88
+
+In zwei von drei Leveln faellt es nicht auf -- deshalb ist es nie jemandem aufgefallen. In
+`BEACHAREA` bleiben **914 LOD-Objekte ungruppiert**, ihre Stufen ueberlagern sich also alle.
+
+`HH_ASW_LODNAME=1` laesst auch das eingebettete `_LOD<n>_` gelten: erkannt 382 -> **1169**, Gruppen
+108 -> 293, sichtbare Objekte 1989 -> 1965.
+
+### Warum die Vorgabe trotzdem AUS bleibt
+
+Nicht aus Vorsicht allein. Mehr Objekte zu erkennen heisst, eine **ungeprueste Regel** auf mehr
+Faelle anzuwenden -- und die Messung oben sagt gerade, dass diese Regel die Stufe der Datei zu
+99 % verfehlt. Der richtige Weg ist nicht, die Heuristik weiter zu reichen, sondern sie durch die
+Daten zu ersetzen.
+
+### Ein Zaehler, der sich selbst nicht glaubte
+
+Der Erkennungszaehler hatte anfangs seine **eigene Kopie** der Namensregel. Mit eingeschaltetem
+Schalter meldete er weiter 382, waehrend der Code schon 1169 erkannte. Aufgefallen ist es nur, weil
+die Gruppenzahl daneben sprang (108 -> 293) und die beiden Zahlen nicht zueinander passten. Der
+Zaehler fragt jetzt dieselbe Funktion, die auch entscheidet.
+
+### Naechster Schritt
+
+`LODM` einlesen. Es traegt laut `docs/formats.md` `u16 count` + `count x f32`
+Umschaltentfernungen (jeder Wert quadriert, Nullen durch 0.001 ersetzt) und dazu ein
+Zeigerfeld, dessen Platz 0 das Objekt selbst ist -- zusammen mit den `LODO`-Stufen aus (408) ist das
+die **vollstaendige** Tier-Struktur, die der Port heute aus Namen erraet. Damit liesse sich
+`lod_cull_pass()` durch eine Auswahl nach echter Entfernung ersetzen, und die Frage aus (414) --
+gehoeren diese Stufen ueberhaupt gezeichnet -- beantwortet sich nebenbei, weil dann die Entfernung
+entscheidet und nicht der Name.

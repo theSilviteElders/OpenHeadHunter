@@ -492,11 +492,17 @@ typedef struct {
      *         ziel[i] = ((u32*)cola->+0xf4)[(stufe + 1) * A + i];
      * -- also eine Zeile von `A` ARGB-Werten aus einer `(n+1) x A`-Tafel in
      * das LIVE-Farbfeld des Objekts (`obj+0x2c`, dessen Laenge `obj+0x20`
-     * genau `A` ist). `cola_dst[]` bildet die Dateireihenfolge der
+     * genau `A` ist). `argb_slots[]` bildet die Dateireihenfolge der
      * `ARGB`-Eintraege auf die Plaetze in `vert_argb[]` ab, damit die Zeile
      * ohne Ratespiel dorthin geht, wo die urspruengliche Farbe stand. */
     uint32_t *cola_rows;      /* cola_states * cola_width, oder NULL      */
-    int      *cola_dst;       /* cola_width Indizes in vert_argb[]        */
+    /* Die Dateireihenfolge der `ARGB`-Eintraege als Plaetze in
+     * `vert_argb[]`. Das ist das Gegenstueck zum DC-Feld `obj+0x2c` mit
+     * Laenge `obj+0x20`, und es wird IMMER gefuehrt, nicht nur bei COLA:
+     * `FUN_8c113514`/`FUN_8c113154` (API[407]/[406]) greifen auf dasselbe
+     * Feld zu, ohne dass ein COLA-Satz beteiligt waere. */
+    int      *argb_slots;
+    int       argb_slot_count;
     int       cola_states;    /* n+1                                      */
     int       cola_width;     /* A == Zahl der ARGB-Eintraege des Objekts */
     int       cola_group;     /* +0xec -- die Ausloeser-Id                */

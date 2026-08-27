@@ -34355,3 +34355,83 @@ Fleck abgesichert. Naheliegend als naechstes: dieselbe Frage fuer das zweitgroes
 Ausgang, aber keinen Zaehler, der sagt, ob der Tag-Lauf eine Datei vollstaendig durchlaeuft. Ein
 `aob_walk_sweep` nach demselben Muster -- Bytescan gegen Tag-Lauf, Blindlaufmelder -- waere die
 gleiche Art Beleg fuer den Formatkern, an dem die meisten Assets haengen.
+
+---
+
+## (404) `.AOB` laeuft jetzt luecken los durch -- dieselben zwei Marken wie in `.ASW`
+
+(403) schlug vor, die `.ASW`-Frage auch fuer `.AOB` zu stellen: laeuft der Tag-Lauf vollstaendig
+durch? Das Format traegt **10 443 Dateien**, und niemand hatte je gezaehlt.
+
+### Die Frage musste anders gestellt werden
+
+Der `.AOB`-Lader hat das Problem aus (395) nicht: sein `default:` sucht per `find_known_tag()`
+vorwaerts, statt blind in 4-Byte-Schritten zu laufen. Damit verliert er keine Ausrichtung -- aber
+**jeder solche Sprung ist eine Strecke, die er nicht verstanden hat**, und die wurde nie gezaehlt.
+Also gezaehlt: wie oft, wie viele Bytes, welche Marke ihn ausloeste, und ob hinter der letzten
+gelesenen Marke noch etwas liegt.
+
+Ein Mass musste dabei verworfen werden, bevor es Unsinn erzeugte: "endet der Lauf an `EEOF`/`DATA`?"
+meldete anfangs 14 von 14 Dateien als auffaellig. Echte `.AOB` haben gar keinen Terminator -- sie
+enden auf `USRN`/`USRC` mit dem Namen des Erstellers ("Christian") und danach schlicht auf
+Dateiende. Das Mass hat also nichts gemessen ausser der eigenen Erwartung. An seine Stelle trat
+"wie viele Bytes liegen hinter der letzten gelesenen Marke".
+
+### Erster Durchlauf
+
+    Dateien gefunden      10443
+      ohne jeden Sprung    8965
+      mit Spruengen        1362
+    uebersprungen gesamt  823 408 von 29 060 782 Byte (2,833 %)
+
+Und die Rangliste nannte die Ursache selbst: **`UVAN` und `COLA`** -- genau die zwei Marken, die
+(395) und (397) fuer `.ASW` aufgeloest haben und die in `src/aob_loader.c` fehlten.
+
+Vor dem Uebertragen nachgerechnet, nicht angenommen: sechs `.AOB` aus vier Archiven, `.ASW`-Formel
+angewandt, Endoffset geprueft.
+
+    LOGO_HEADHUNTER.AOB    COLA A=131 n=16   -> 0x3312 POIN
+    ELEVATOR_DEVICE_1.AOB  COLA A=18  n=12   -> 0x72c  POIN
+    MED_KIT04A.AOB         COLA A=133 n=8    -> 0x268b POIN
+    BOMBCASE_HIGH_01.AOB   UVAN C=4   v=20   -> 0x908a ARGB
+    PUZZLE_BANK_TUNNEL.AOB UVAN C=123 v=2001 -> 0x2f1a ARGB
+    CARGO_ALARM_ON.AOB     UVAN C=18  v=11   -> 0xeb4  ARGB
+
+Sechs von sechs landen auf einer bekannten Marke, und zwar auf **denselben Nachbarn wie in `.ASW`**
+(`POIN` nach `COLA`, `ARGB` nach `UVAN`). Dasselbe Format, kein Sonderfall.
+
+### Zweiter Durchlauf
+
+    Dateien gefunden      10443
+      ohne jeden Sprung   10443
+      mit Spruengen           0
+      Rest > 8 Byte           0
+    uebersprungen gesamt  0 von 29 090 327 Byte (0,000 %)
+
+Zwei Marken, beide schon ROM-belegt, schliessen die ganze Luecke. Die Rechnungen leben jetzt in
+`aob_loader.c` (`aob_skip_cola`/`aob_skip_uvan`) statt doppelt -- `asw_loader.c` bindet ohnehin
+`aob_loader.h` ein, also ist es eine Kopie weniger, die auseinanderlaufen kann. Die Farbbank selbst
+wird fuer `.AOB` **nicht** aufgehoben; ohne Verbraucher waere sie Ballast, und das steht als
+Kommentar dabei, damit die Zahl nicht fuer eine Wirkung gehalten wird.
+
+### Ein Nebenbefund, der nicht zum Werkzeug gehoert
+
+116 Dateien meldete das Werkzeug zuerst als "Parser sagte nein". Sie sind alle winzig (140-357 Byte)
+und heissen `GRENADEEXPLOSIONLIGHT`, `JACKFIRELIGHT`, `VRRANGE09_SEARCHLIGHT_TARGET` -- Lichter und
+FX-Ziele **ohne Geometrie**. Der Grund steht am Ende von `aob_load_data()`:
+
+    return model->vertex_count > 0;
+
+Der Rueckgabewert heisst also "hat Geometrie", nicht "geparst" -- und ein geometrieloses Licht
+liefert denselben Wert wie ein Lesefehler. Fuer dieses Werkzeug war das der falsche Schnitt
+(korrigiert: es zaehlt sie jetzt getrennt und wertet ihren Tag-Lauf mit). Ob es fuer die AUFRUFER
+der falsche Schnitt ist, ist eine andere Frage und hier ausdruecklich **nicht** beantwortet: wer
+`aob_load()` als "gibt es die Datei" liest, verliert diese 116 Objekte still. Das ist die Gestalt
+des Fehlers aus `project_lod_object_resolution`, und es waere zu pruefen, nicht anzunehmen.
+
+### Naechster Schritt
+
+Genau das: die Aufrufstellen von `aob_load()`/`aob_load_disk()` durchgehen und trennen, wer
+"geladen" und wer "hat Geometrie" meint. Bei 116 betroffenen Dateien -- durchweg Lichter und
+FX-Ziele, also Dinge, die man im Bild vermissen wuerde, ohne den Lader zu verdaechtigen -- lohnt
+die Runde.

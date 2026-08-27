@@ -33894,3 +33894,107 @@ Zustaende gerade gilt, steht nicht in `COLA`, sondern in `FUN_8c114954`s Rechnun
 `+0xd8` aus `+0xe0`/`+0xe4` und zwei Kopfflaggen). Diese Rechnung ist der naechste Schritt; ohne
 sie waere jede Anwendung ein Raten, welches Bild man gerade sieht. Die `-9` ist bisher
 unerklaert und ist der beste Einstiegspunkt: eine so spezifische Konstante hat einen Grund.
+
+---
+
+## (398) Die Farbbank hat einen Leser, einen Absender und jetzt eine Wirkung
+
+(397) endete mit: "welcher der (n+1) Zustaende gilt, steht in `FUN_8c114954`s Rechnung ... die `-9`
+ist unerklaert und der beste Einstiegspunkt". Der Einstieg hat mehr geoeffnet als erwartet.
+
+### Der Leser beweist, was (397) nur gemessen hatte
+
+`FUN_8c1147f0(ziel, cola, stufe)` ist drei Zeilen lang:
+
+    for (i = 0; i < cola->A; i++)
+        ziel[i] = ((u32*)cola->+0xf4)[(stufe + 1) * A + i];
+
+Der Nachspann ist also eine `(n+1) x A`-Tafel, und `ziel` ist `obj+0x2c` -- das **Live-Farbfeld**
+des Objekts, dessen Laenge in `obj+0x20` steht und das der `ARGB`-Fall desselben Laders anlegt.
+Damit ist `A == ARGB-Zahl` nicht mehr nur eine Messung an 114 Objekten, sondern eine
+Voraussetzung, ohne die der ROM ueber sein eigenes Feld hinausschriebe. Messung und Code sagen
+dasselbe, und das ist der Unterschied zwischen "passt" und "muss".
+
+### Der Absender war schon benannt, nur nicht verstanden
+
+Die Kette laeuft ueber zwei getrennte Wege, und sie zu verwechseln waere leicht:
+
+| Weg | filtert nach `+0xec` | kopiert Farben |
+|---|---|---|
+| `FUN_8c114b42` -> `FUN_8c114954` (API[424]) | **ja** | **nein** -- nur `+0xf0`/`+0xe0`/`+0xd8` |
+| `FUN_8c11483e` -> `FUN_8c1147f0` (API[503]) | nein | **ja** |
+
+Also: API[424] `broadcast_trigger` setzt Buchhaltung, API[503] kopiert. Nur letztere ist hier
+verdrahtet worden.
+
+Beide Enden standen seit Monaten im Port, jedes fuer sich richtig beschrieben und keines mit dem
+anderen verbunden:
+
+- `asb_api.c`s Notiz zu API[423]/[424]/[425] sagt woertlich, der Rundruf sei nicht portierbar,
+  weil er Objekte "by a link field on a sub-object type this port does not model at all"
+  erreiche. **Dieser Unterobjekttyp ist COLA**, und der Port liest ihn seit (395).
+- API[503] hiess schon `broadcast_blend_frame` mit dem Vermerk, es sei "plausibly a shared
+  palette-swap, morph-target, or animation-curve-sampling mechanism, **not disambiguated**". Von
+  den drei Vermutungen trifft die erste, und sie ist jetzt belegt statt plausibel.
+- Die Objektliste `_DAT_8c2d3030`, ueber die beide Rundrufe laufen, ist dieselbe, die (393)
+  als gemeinsamer OBJS+LGTS-Indexraum bestimmt hat.
+
+### Reihenfolge, weil sie hier zaehlt
+
+`FUN_8c028fa8` holt `uVar1`, dann `uVar2`, und ruft `FUN_8c11483e(uVar2, uVar1)`. Der Bildindex
+ist der **zuerst geholte** Wert. Die alte Notiz sagte "only the 2nd popped value functionally
+matters" -- verkehrt herum, folgenlos nur, solange beide verworfen wurden. Beim Verdrahten waere
+es genau der Fehler geworden, den man spaeter nicht mehr sieht.
+
+### Verdrahtet und gemessen
+
+`src/asw_loader.c` hebt die Tafel jetzt auf (`AOBModel.cola_rows/_dst/_states/_width/_group`) und
+`asw_apply_color_state(group, stufe)` fuehrt die Kopie aus. Die Zuordnung Zeile -> Farbplatz wird
+beim Lesen der `ARGB`-Tags mitgeschrieben statt hinterher geraten; passt die Laenge nicht,
+wird die Bank **verworfen statt halb angewandt**.
+
+Das ist zugleich eine zweite, unabhaengige Bestaetigung von (397): die mitgeschriebene Zielliste
+ist genau `A` lang, sonst faellt die Bank durch.
+
+    S27_HQ_3        101 Objekte, Farbbank behalten 101, verworfen 0
+    S22_GS            7 Objekte, Farbbank behalten   7, verworfen 0
+    S37_39_MALL_GAR   6 Objekte, Farbbank behalten   6, verworfen 0
+
+Selbsttest mit WERTEN statt "ok" (`HH_COLA_SELFTEST=<stufe>`):
+
+    Stufe  0 -> Zeile  1 von 11, 101 Objekte; vorher ffb4b4b4, erwartet ff191919, nachher ff191919
+    Stufe  3 -> Zeile  4 von 11, 101 Objekte; vorher ffb4b4b4, erwartet ffb4b4b4, nachher ffb4b4b4
+    Stufe 20 -> Zeile 10 von 11, 101 Objekte; vorher ffb4b4b4, erwartet ffb4b4b4, nachher ffb4b4b4
+    Stufe -1 -> Zeile  0 von 11, 101 Objekte; vorher ffb4b4b4, erwartet ffb4b4b4, nachher ffb4b4b4
+
+Drei Zahlen je Zeile, die sich widersprechen koennten. Stufe 0 ist der unterscheidende Fall:
+`ffb4b4b4` -> `ff191919`, helles Grau zu Fast-Schwarz. Im Bild sind das **47,9 % aller Bildpunkte**
+-- die beleuchteten Flaechen gehen aus, die ferne Skyline bleibt. Licht aus.
+
+### Was NICHT verdrahtet ist, und warum
+
+API[503] feuerte in einem kopflosen Lauf von `S27_HQ_1` nicht; die sieben Aufrufstellen im Korpus
+haengen an Skriptereignissen, die der Lauf nicht erreicht. Die Verdrahtung ist also ueber den
+Selbsttest und das Bildpaar belegt, nicht ueber einen echten Skriptaufruf. Das ist ein Unterschied
+und steht deshalb hier.
+
+### Ein alter Fehler fiel dabei auf
+
+`asw_loader.h` deklarierte `asw_registry_count`, die Bodendreieck-Zugriffe und (neu)
+`asw_apply_color_state` **innerhalb** eines `#ifndef TAG_VERS`-Blocks. In jeder
+Uebersetzungseinheit, die `TAG_VERS` schon von woanders hatte, fielen sie ersatzlos weg. Aufgefallen
+nur, weil der Compiler diesmal eine implizite Deklaration meldete -- bei den aelteren Namen hatte
+sich nie jemand daran gestossen, weil sie zufaellig nur innerhalb von `asw_loader.c` benutzt
+wurden. Die Deklarationen stehen jetzt ausserhalb.
+
+### Naechster Schritt
+
+Zwei Faeden, sauber getrennt zu halten:
+
+1. **API[406]/[407]** heissen `trigger_vertex_color_flash_a/b (tentative)` und fuehren zu
+   `FUN_8c113514` und Nachbarn -- eine **andere** Funktionsfamilie (`0x8c113xxx`) als die hier
+   aufgeloeste (`0x8c114xxx`). Der Name legt denselben Gegenstand nahe, der Aufrufgraph nicht.
+   Das ist zu pruefen, bevor jemand die beiden zusammenlegt.
+2. Die `+0xf0`-Stufe wird gesetzt, aber vom Port nirgends gelesen; `FUN_8c114954`s Rechnung ueber
+   `+0xe0`/`+0xd8` bleibt unbenutzt. Ob sie ueberhaupt etwas Sichtbares steuert, ist offen -- der
+   Farbtausch laeuft ohne sie.

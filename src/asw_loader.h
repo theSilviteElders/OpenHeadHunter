@@ -45,12 +45,25 @@ typedef struct {
 #define TAG_WRLD ASW_TAG('W','R','L','D')
 #ifndef TAG_VERS
 #define TAG_VERS ASW_TAG('V','E','R','S')
-/* ---------------------------------------------------------------------
+#endif
+
+/* (398) Diese Deklarationen standen bis hierher INNERHALB des
+ * `#ifndef TAG_VERS`-Blocks darueber. In jeder Uebersetzungseinheit, die
+ * `TAG_VERS` schon von woanders hat, fielen sie ersatzlos weg -- der
+ * Aufrufer sah dann nur eine implizite Deklaration. Aufgefallen beim
+ * Einhaengen von `asw_apply_color_state` in `asb_api.c`; der Fehler ist
+ * aelter und betraf `asw_registry_count` und die Bodendreiecke genauso.
+ * ---------------------------------------------------------------------
  * Bodendreiecke des zuletzt geladenen Levels (GBSP-Schlussliste).
  * Verbraucher auf der DC: FUN_8c077d9c -- Bodenhoehe und Untergrundart.
  * Dieser Port parst sie seit 2026-08-26; einen Verbraucher hat er noch
  * nicht, und das steht hier, damit die Zahl nicht fuer eine Wirkung
  * gehalten wird. */
+/* COLA-Farbzustand: eine Zeile der Farbbank auf alle passenden Objekte
+ * kopieren. `group < 0` = alle (so macht es der ROM in FUN_8c11483e).
+ * Rueckgabe: Zahl der veraenderten Objekte. Siehe (398). */
+int                asw_apply_color_state(int group, int level);
+
 /* Das gemeinsame Objektregister des zuletzt geladenen Levels. */
 int                asw_registry_count(void);
 const AswRegEntry *asw_registry_entry(int i);
@@ -59,8 +72,6 @@ void               asw_registry_reset(void);
 int                  asw_ground_tri_count(void);
 const GbspGroundTri *asw_ground_tri(int i);
 void                 asw_ground_tris_reset(void);
-
-#endif
 #define TAG_OBJS ASW_TAG('O','B','J','S')
 #define TAG_GNDO ASW_TAG('G','N','D','O')
 #define TAG_NAME ASW_TAG('N','A','M','E')

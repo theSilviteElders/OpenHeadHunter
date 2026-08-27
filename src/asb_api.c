@@ -17163,11 +17163,28 @@ static void api_503(asb_script_t *s)   /* [503] FUN_8c028fa8  broadcast_blend_fr
      * — plausibly a shared palette-swap, morph-target, or animation-
      * curve-sampling mechanism, not disambiguated. 7 real corpus call
      * sites e.g. `S27_HQ_1.ASB`/`S27_HQ_2_AS.ASB`. Ground-truthed via
-     * FUN_8c028fa8/FUN_8c11483e/FUN_8c1147f0. No such broadcast system
-     * exists on this port, so pop the 2 values (previous stub already
-     * did this correctly — label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * FUN_8c028fa8/FUN_8c11483e/FUN_8c1147f0.
+     *
+     * AUFGELOEST 2026-08-27, todo (398): der `{count, data[]}`-Puffer ist
+     * `COLA`, und von den drei Vermutungen oben trifft die erste zu -- es
+     * ist ein PALETTENTAUSCH. `count` ist die ARGB-Zahl des Objekts
+     * (gemessen 114 von 114), die Zeilen sind vollstaendige
+     * Alternativfassungen seiner Farbtabelle, und `obj+0x2c` ist das
+     * Live-Farbfeld. `src/asw_loader.c` liest die Bank seit (398) mit,
+     * `asw_apply_color_state()` fuehrt die Kopie aus.
+     *
+     * Reihenfolge, weil sie hier zaehlt: `FUN_8c028fa8` holt zuerst
+     * `uVar1`, dann `uVar2`, und ruft `FUN_8c11483e(uVar2, uVar1)` -- der
+     * Bildindex ist also der ZUERST GEPOPPTE Wert (im Skript das letzte
+     * Argument), nicht der zweite. Die fruehere Notiz hier sagte "only the
+     * 2nd popped value functionally matters"; das war verkehrt herum und
+     * blieb folgenlos, solange beide verworfen wurden. */
+    int frame  = asb_pop_int(s);
+    (void)asb_pop_int(s);
+    int touched = asw_apply_color_state(-1, frame - 10);
+    if (getenv("HH_COLA_TRACE"))
+        fprintf(stderr, "[api503] Farbzustand %d -> %d Objekte\n",
+                frame - 10, touched);
 }
 
 /* The runtime static-light table -- API[504] registers a prop's own lights

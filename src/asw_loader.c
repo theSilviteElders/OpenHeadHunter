@@ -111,9 +111,16 @@ static int asw_take_texa(const uint8_t *data, int offset, int end, AOBModel *mod
 }
 
 static int      g_argb_total, g_slen_total;
+/* (398) Dateireihenfolge der ARGB-Eintraege -> Platz in vert_argb[]. Der
+ * ROM kopiert eine COLA-Zeile in genau dieses Feld, also muss der Port
+ * wissen, wohin. Wird je Objekt zurueckgesetzt. */
+#define ASW_MAX_COLA_DST 8192
+static int      g_argb_dst[ASW_MAX_COLA_DST];
+static int      g_argb_dst_count;
 /* (397) Bilanz statt Augenmass: wie oft gilt A == ARGB-Gesamtzahl, und wie
  * oft traegt dasselbe Objekt zugleich LMAP? */
 static int      g_cola_objs, g_cola_match, g_cola_with_lmap, g_lmap_objs;
+static int      g_cola_kept, g_cola_mismatch;
 
 static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
 {
@@ -224,8 +231,13 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
                       int vi = vbase + i;
                       if (vi >= 0 && vi < AOB_MAX_VERTICES)
                           model->vert_argb[vi] = col;
+                      if (g_argb_dst_count < ASW_MAX_COLA_DST)
+                          g_argb_dst[g_argb_dst_count++] =
+                              (vi >= 0 && vi < AOB_MAX_VERTICES) ? vi : -1;
                   }
               } else {
+                  for (int i = 0; i < cnt && g_argb_dst_count < ASW_MAX_COLA_DST; i++)
+                      g_argb_dst[g_argb_dst_count++] = -1;
                   offset += cnt * 4;
               } }
             continue;
@@ -373,6 +385,7 @@ static int asw_skip_lmap(const uint8_t *data, int offset, int end)
  * ueberein? Nur Diagnose, per HH_ASW_COLA_DUMP=1. */
 static int      g_cola_n = -1, g_cola_a = -1;
 static uint32_t g_cola_first[6];
+static uint16_t g_cola_hdr[8];
 
 /* COLA -- ein variabel langer Block, ROM-belegt an `FUN_8c0bade4` Fall 0x18
  * (COLA ist Eintrag 24 der 27er-Tabelle bei 0x8c13d8c4). Der Port sprang
@@ -464,6 +477,9 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                               int *alpha_out)
 {
     memset(model, 0, sizeof(*model));
+    model->cola_group = -1;
+    model->cola_level = -1;
+    g_argb_dst_count  = 0;
     /* Dieselben Vorgaben wie `aob_load_data()` in aob_loader.c setzt. Hier
      * stand nur `surf_argb`, und das hatte Folgen:
      *
@@ -710,8 +726,13 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
                       int vi = vbase + i;
                       if (vi >= 0 && vi < AOB_MAX_VERTICES)
                           model->vert_argb[vi] = col;
+                      if (g_argb_dst_count < ASW_MAX_COLA_DST)
+                          g_argb_dst[g_argb_dst_count++] =
+                              (vi >= 0 && vi < AOB_MAX_VERTICES) ? vi : -1;
                   }
               } else {
+                  for (int i = 0; i < cnt && g_argb_dst_count < ASW_MAX_COLA_DST; i++)
+                      g_argb_dst[g_argb_dst_count++] = -1;
                   offset += cnt * 4;
               } }
             break;
@@ -904,11 +925,39 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             if (cola_rom) {
                 int next = asw_skip_cola(data, offset, end);
                 if (next < 0) goto done;
-                if (offset + 4 <= end) {
+                /* (398) Die Tafel selbst aufheben. Sie ist (n+1) x A gross
+                 * und steht hinter 16 Byte Kopf und n*6 Byte Feldern. */
+                if (offset + 16 <= end) {
+                    uint16_t ca, cn, cid;
+                    memcpy(&ca,  data + offset,      2);
+                    memcpy(&cn,  data + offset + 2,  2);
+                    memcpy(&cid, data + offset + 12, 2);   /* +0xec */
+                    int rows = (int)cn + 1, wide = (int)ca;
+                    int tail = offset + 16 + (int)cn * 6;
+                    long long bytes = (long long)rows * wide * 4;
+                    if (wide > 0 && rows > 0 && tail + bytes <= end) {
+                        uint32_t *rp = (uint32_t *)malloc((size_t)bytes);
+                        if (rp) {
+                            memcpy(rp, data + tail, (size_t)bytes);
+                            free(model->cola_rows);
+                            model->cola_rows   = rp;
+                            model->cola_states = rows;
+                            model->cola_width  = wide;
+                            model->cola_group  = (int)cid;
+                            model->cola_level  = -1;
+                        }
+                    }
+                }
+                if (offset + 16 <= end) {
                     uint16_t ca, cn;
                     memcpy(&ca, data + offset,     2);
                     memcpy(&cn, data + offset + 2, 2);
                     g_cola_a = ca; g_cola_n = cn;
+                    /* Kopf: 8 u16 in der Lesereihenfolge von FUN_8c0bade4
+                     * Fall 0x18 -- A, n, +0xdc, +0xc8, +0xcc, +0xd0,
+                     * +0xec (die Ausloeser-Id!), und der Rahmenwert. */
+                    for (int q = 0; q < 8; q++)
+                        memcpy(&g_cola_hdr[q], data + offset + q * 2, 2);
                     /* Anfang des u32-Nachspanns: 16 Byte Kopf + n*6 */
                     int tail = offset + 16 + (int)cn * 6;
                     for (int q = 0; q < 6; q++)
@@ -986,6 +1035,29 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
     }
 
 done:
+    /* (398) Zielliste festschreiben. Sie entsteht erst mit den ARGB-Tags,
+     * die im Strom hinter COLA stehen koennen -- deshalb hier und nicht im
+     * COLA-Fall. Passt die Laenge nicht, wird die Bank verworfen statt
+     * halb angewandt: eine falsch zugeordnete Farbe waere schlimmer als
+     * gar keine. */
+    if (model->cola_rows) {
+        if (g_argb_dst_count == model->cola_width && model->cola_width > 0) {
+            int *dst = (int *)malloc(sizeof(int) * (size_t)model->cola_width);
+            if (dst) {
+                memcpy(dst, g_argb_dst, sizeof(int) * (size_t)model->cola_width);
+                model->cola_dst = dst;
+            }
+        }
+        if (!model->cola_dst) {
+            free(model->cola_rows);
+            model->cola_rows = NULL;
+            model->cola_states = model->cola_width = 0;
+            model->cola_group = -1;
+            g_cola_mismatch++;
+        } else {
+            g_cola_kept++;
+        }
+    }
     {
         static int dump = -1;
         if (dump < 0) {
@@ -994,8 +1066,10 @@ done:
         }
         if (dump && (g_cola_n >= 0 || g_lmap_entries > 0)) {
             if (g_cola_n >= 0)
-            fprintf(stderr, "[cola] n=%d A=%d -> (n+1)*A=%d  Vert=%d Idx=%d UV=%d Flaechen=%d  "
+            fprintf(stderr, "[cola] Kopf %u %u %u %u %u %u  Id=%u  Rahmen=%u | n=%d A=%d -> (n+1)*A=%d  Vert=%d Idx=%d UV=%d Flaechen=%d  "
                             "Nachspann: %08x %08x %08x\n",
+                    g_cola_hdr[0], g_cola_hdr[1], g_cola_hdr[2], g_cola_hdr[3],
+                    g_cola_hdr[4], g_cola_hdr[5], g_cola_hdr[6], g_cola_hdr[7],
                     g_cola_n, g_cola_a, (g_cola_n + 1) * g_cola_a,
                     model->vertex_count, model->index_count, model->uv_count,
                     model->surface_count,
@@ -2024,6 +2098,48 @@ static void asw_registry_add(AswRegKind kind, int file_off)
     e->file_off = file_off;
 }
 
+/* (398) Eine COLA-Zeile auf alle passenden Objekte anwenden.
+ *
+ * ROM: `FUN_8c11483e(unbenutzt, wert)` laeuft ueber dieselbe globale
+ * Objektliste (`_DAT_8c2d3030`, in diesem Port `objman_get_global()`) und ruft
+ * je Objekt mit gesetztem COLA-Satz `FUN_8c1147f0(obj+0x2c, cola, wert-10)`:
+ *
+ *     for (i = 0; i < cola->A; i++)
+ *         ziel[i] = zeilen[(stufe + 1) * A + i];
+ *
+ * `obj+0x2c` ist das LIVE-Farbfeld des Objekts, `obj+0x20` seine Laenge, und
+ * die ist gleich `A` -- deshalb passt die Zeile ohne Umrechnung. `group < 0`
+ * bildet `FUN_8c11483e` ab (kein Id-Filter); der Id-Filter aus
+ * `FUN_8c1146e6`/`FUN_8c114b42` gehoert zu Funktionen, die NICHT kopieren,
+ * und ist hier bewusst nur vorgesehen, nicht benutzt.
+ *
+ * Gibt die Zahl der veraenderten Objekte zurueck. */
+int asw_apply_color_state(int group, int level)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return 0;
+    int touched = 0;
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (!o || !o->aob_model) continue;
+        AOBModel *m = o->aob_model;
+        if (!m->cola_rows || !m->cola_dst || m->cola_width <= 0) continue;
+        if (group >= 0 && m->cola_group != group) continue;
+        int row = level + 1;
+        if (row < 0) row = 0;
+        if (row >= m->cola_states) row = m->cola_states - 1;
+        const uint32_t *src = m->cola_rows + (size_t)row * (size_t)m->cola_width;
+        for (int k = 0; k < m->cola_width; k++) {
+            int vi = m->cola_dst[k];
+            if (vi >= 0 && vi < AOB_MAX_VERTICES)
+                m->vert_argb[vi] = src[k];
+        }
+        m->cola_level = level;
+        touched++;
+    }
+    return touched;
+}
+
 int asw_registry_count(void) { return g_registry_count; }
 
 const AswRegEntry *asw_registry_entry(int i)
@@ -2924,11 +3040,49 @@ done:
                 g_gap_bad, g_gap_calls, g_gap_lost_objs, g_reg_objs,
                 g_gap_lost_objs, g_reg_objs + g_gap_lost_objs, bs);
     }
+    /* (398) Selbsttest der Farbbank: HH_COLA_SELFTEST=<stufe> wendet die
+     * Zeile an und druckt WERTE -- die Farbe vorher, die erwartete Farbe
+     * aus der Bank und die Farbe nachher. Drei Zahlen, die sich
+     * widersprechen koennen; ein blosses "ok" koennte das nicht. */
+    {
+        const char *e = getenv("HH_COLA_SELFTEST");
+        if (e && *e) {
+            int want = atoi(e);
+            ObjectManager *m2 = objman_get_global();
+            AOBModel *pick = NULL;
+            for (int i = 0; m2 && i < m2->count && !pick; i++) {
+                GameObject *o = objman_get(m2, i);
+                if (o && o->aob_model && o->aob_model->cola_rows &&
+                    o->aob_model->cola_dst)
+                    pick = o->aob_model;
+            }
+            if (!pick) {
+                fprintf(stderr, "[cola-test] kein Objekt mit Farbbank in '%s'\n", path);
+            } else {
+                int row = want + 1;
+                if (row < 0) row = 0;
+                if (row >= pick->cola_states) row = pick->cola_states - 1;
+                int slot = pick->cola_dst[0];
+                uint32_t vorher = (slot >= 0) ? pick->vert_argb[slot] : 0;
+                uint32_t erwartet = pick->cola_rows[(size_t)row * pick->cola_width];
+                int n = asw_apply_color_state(-1, want);
+                uint32_t nachher = (slot >= 0) ? pick->vert_argb[slot] : 0;
+                fprintf(stderr, "[cola-test] Stufe %d -> Zeile %d von %d, %d Objekte; "
+                                "Platz %d: vorher %08x, erwartet %08x, nachher %08x -> %s\n",
+                        want, row, pick->cola_states, n, slot,
+                        vorher, erwartet, nachher,
+                        (nachher == erwartet) ? "PASST" : "PASST NICHT");
+            }
+        }
+    }
     if (g_cola_objs || g_lmap_objs)
         fprintf(stderr, "[asw] COLA: %d Objekte, davon %d mit A == ARGB-Gesamtzahl, "
-                        "%d zugleich mit LMAP; LMAP-Objekte insgesamt %d\n",
-                g_cola_objs, g_cola_match, g_cola_with_lmap, g_lmap_objs);
+                        "%d zugleich mit LMAP; Farbbank behalten %d, verworfen %d; "
+                        "LMAP-Objekte insgesamt %d\n",
+                g_cola_objs, g_cola_match, g_cola_with_lmap,
+                g_cola_kept, g_cola_mismatch, g_lmap_objs);
     g_cola_objs = g_cola_match = g_cola_with_lmap = g_lmap_objs = 0;
+    g_cola_kept = g_cola_mismatch = 0;
     fprintf(stderr, "[asw] loaded %d objects from '%s'\n", objects_created, path);
     return objects_created;
 }

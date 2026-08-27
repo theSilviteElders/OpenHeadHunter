@@ -3494,8 +3494,21 @@ and is registered into the shared `&DAT_8c2d3030` object array.
 
 | # | Tag | On-disk payload |
 |---|---|---|
-| 0 | `INMA` | **none** — sets the record's mode byte to 1 |
-| 1 | `INOB` | `u16` — sets the mode byte to 2 |
+| 0 | `INMA` | **none** — sets the record's mode byte (`+0x06`) to 1 |
+| 1 | `INOB` | `u16` (gelesen, verworfen) — sets the mode byte to 2 |
+
+**Was das Modusbyte bedeutet (424).** Es gibt genau **drei** Leser im ganzen Abbild
+(`mov.b @(6,Rm),R0`, 17 Vorkommen, davon 3 im Objektbereich):
+
+* `FUN_8c0c503c` (2×, die LOD-Auswahl): `if (mode != 0)` → die Position steckt in einer **Matrix
+  hinter `+0x08`** und wird bei `+0x0c/+0x1c/+0x2c` gelesen (Spaltenabstand `0x10`); bei `mode == 0`
+  steht sie **direkt im Satz** bei `+0x0c/+0x10/+0x14`. Das Byte unterscheidet also `MATR` von
+  `POS_` — passend zu den Namen `INMA` („inline matrix") und `INOB`.
+* `FUN_8c0bc854` (1×, der Nachlauf nach dem Laden): `if (mode == 2)` → **überspringen**. Nur `INOB`
+  ist von der UV-Nullung ausgenommen (423).
+
+Der Port trifft dieselbe Unterscheidung unabhängig über `OBJ_FLAG_USE_WORLD_MATRIX`, das genau für
+`INMA`/`INOB`-Objekte gesetzt wird.
 | 2 | `LODM` | `u16 count` + `count × f32` — the LOD **switch-distance table**. **Korrigiert (419): die Werte werden NICHT quadriert, sondern mit 100.0 multipliziert** (Literal `0x8c0bb234`); eine `0.0` wird vorher durch `0.001` ersetzt. Also `v = (v == 0 ? 0.001 : v) * 100`. Allocates a parallel `count`-entry pointer array whose slot 0 is the object itself. **Verbraucher (420): `FUN_8c0c503c`** — vergleicht die **Tiefe im Kameraraum** (422): `FUN_8c0cd442(&p, &p, DAT_8c148848 + 0x30)` transformiert die Objektposition an Ort und Stelle in den Kameraraum, und verglichen wird danach nur deren **Z-Komponente** — also eine vorzeichenbehaftete Tiefe entlang der Blickachse, keine euklidische Entfernung und läuft über die Tabelle, bis ein Schwellwert größer als der Abstand ist. **Das Vorzeichen ist ein Modus, kein Wachposten**: ein positiver Eintrag wird direkt verglichen, ein negativer als **Bruchteil einer globalen Bezugsentfernung** gelesen (421):
 
 * `f > 0`: Schwelle = `f` (also der Dateiwert × 100 aus dem Lader), direkt gegen den Abstand

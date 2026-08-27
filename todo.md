@@ -35660,3 +35660,54 @@ Damit ist auch (407)s letzter offener Punkt erledigt. Was aus dieser Serie uebri
 `INMA` (Modus 1) -- der Nachlauf oben schliesst nur Modus 2 aus, Modus 1 laeuft also mit. Ob das
 Modusbyte 1 anderswo geprueft wird, beantwortet dasselbe Befehlsmuster mit `cmp/eq #1`: fuenf der
 sechs Treffer lagen ausserhalb des `.ASW`-Bereichs und sind ungeprueft.
+
+---
+
+## (424) Das Modusbyte sagt, WO die Position steht
+
+(423) fand einen Leser und liess `INMA` (Modus 1) offen. Die Zaehlung schliesst das jetzt ab: im
+ganzen Abbild gibt es **17** Befehle `mov.b @(6,Rm),R0`, und davon liegen **drei** im
+Objektbereich `0x8c0b0000..0x8c0d0000`:
+
+    0x8c0bccb6   FUN_8c0bc854   cmp/eq #2  -> UV-Nullung ueberspringen   (423)
+    0x8c0c5186   FUN_8c0c503c   tst r0,r0  -> ...
+    0x8c0c534c   FUN_8c0c503c   tst r0,r0  -> ...
+
+Die beiden neuen sitzen in der **LOD-Auswahl** aus (420), und sie vergleichen nicht gegen 1 oder 2,
+sondern fragen nur "ungleich 0".
+
+### Der Unterschied ist, wo die Position liegt
+
+    mode != 0:  p = *(vec3*)( *(void**)(o+8) + 0x0c/0x1c/0x2c )   -- Spaltenabstand 0x10
+    mode == 0:  p = *(vec3*)( o + 0x0c/0x10/0x14 )                -- direkt im Satz
+
+Also: **Matrix hinter `+0x08`** gegen **blanke Position im Satz**. Das ist genau der Unterschied
+zwischen `MATR` und `POS_`, und es erklaert die Namen: `INMA` ist die "inline matrix", `INOB` das
+"inline object" -- beide tragen eine Matrix, gewoehnliche Objekte eine Position.
+
+Damit ist das Byte vollstaendig beschrieben:
+
+| Wert | gesetzt von | Bedeutung |
+|---|---|---|
+| 0 | (Vorgabe) | Position direkt im Satz (`POS_`) |
+| 1 | `INMA` | Position ueber die Matrix bei `+0x08` (`MATR`) |
+| 2 | `INOB` | dito, **und** vom UV-Nachlauf ausgenommen |
+
+### Der Port macht es schon richtig -- unabhaengig
+
+`asw_loader.c` setzt fuer `INMA`- und `INOB`-Objekte `OBJ_FLAG_USE_WORLD_MATRIX` und fuer die
+uebrigen die Position; `obj_render()` verzweigt genau darauf. Dieselbe Unterscheidung, ohne das
+Modusbyte je gesehen zu haben. Das ist kein Zufall, sondern folgt daraus, dass beide dem Datenformat
+folgen -- aber es ist eine unabhaengige Bestaetigung, und sie ist mehr wert als eine, die man sich
+zurechtlegt.
+
+Kein Code geaendert. Der Befund erklaert, warum nichts zu aendern war.
+
+### Naechster Schritt
+
+Die `.ASW`-Objektstruktur ist damit von (393) bis hier durchgehend gelesen: Register, Indexraum,
+LOD-Gruppen und -Schwellen, Farbbank, Modusbyte, UV-Nachlauf. Der naechste lohnende Schritt liegt
+ausserhalb: `todo.md` fuehrt seit (405) unberuehrt, dass 116 geometrielose `.AOB` (Lichter,
+FX-Ziele) im Spielpfad nie geladen werden, und seit (406), dass `asw_loader.c` 7599-mal vergeblich
+nach `OBJECT\<NAME>.AOB` sucht. Beide Faeden zeigen auf dieselbe Frage: **woher bekommt ein
+INMA-Prop im Spiel sein Modell?** Der Verweis ist es nicht (417), der Dateiname auch nicht (406).

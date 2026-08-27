@@ -139,6 +139,12 @@ typedef struct GameObject {
 
     // Direct AOB model (for simple objects)
     AOBModel *aob_model;
+    /* (409) 0 = dieses Objekt besitzt sein Modell und gibt es frei;
+     * 1 = es zeigt nur darauf. Die Vorgabe ist bewusst "besitzt", damit
+     * jede bestehende Zuweisung ohne Aenderung weiterhin freigegeben wird
+     * -- nur der LODO-Verweis aus (408) setzt die 1. `objman_clear()` und
+     * `objman_remove()` in object.c pruefen das Bit. */
+    int  model_shared;
     char aob_path[128];
 
     // Animation state

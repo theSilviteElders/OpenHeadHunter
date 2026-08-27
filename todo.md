@@ -35595,3 +35595,68 @@ die feinste Stufe (418). Der naechste sinnvolle Schritt liegt woanders -- in `to
 (407) unberuehrt, dass das Modusbyte `satz+0x06` von `INMA`/`INOB` geschrieben und von niemandem
 gelesen wird. Mit `tools/find_field_reads.py`, das in (420) den LOD-Verbraucher in einem Aufruf
 fand, ist das jetzt eine Frage von Minuten statt von Rateversuchen.
+
+---
+
+## (423) Das Modusbyte hat doch einen Leser -- und er sitzt im Lader
+
+Seit (407) stand offen: `INMA`/`INOB` schreiben ein Modusbyte nach `satz+0x06`, und in den 21
+Funktionen am Register `0x8c2d3030` liest es keine. Die Suche war zu eng gefasst.
+
+### Gefunden mit einem Befehlsmuster statt mit einer Funktionsliste
+
+Statt Funktionen durchzusehen, das Byte selbst suchen: `mov.b @(6,Rm),R0` (Opcode `0x84m6`),
+gefolgt von einem `cmp/eq #1` oder `#2` innerhalb von sechs Befehlen. Sechs Treffer im ganzen
+Abbild, davon einer im richtigen Adressbereich:
+
+    0x8c0bccb6  mov.b @(6,r0),r0
+    0x8c0bccb8  cmp/eq #2,r0
+    0x8c0bccba  bt    <ueberspringen>
+
+Er liegt **innerhalb von `FUN_8c0bc854`**, dem `.ASW`-Weltlader -- also nicht in einer der 21
+Funktionen, weil er den Satz nicht ueber das Register holt, sondern beim Durchlaufen nach dem Laden.
+Ghidra hatte die Stelle laengst dekompiliert; ich hatte nur an der falschen Stelle gesucht.
+
+### Was der Nachlauf tut
+
+    for (i = 0; i < registerzahl; i++) {
+        o = register[i];
+        if (o[0] != 0 || o[5] == 0 || o[0x34] == 0 || o[6] == 2) continue;
+        for (s = 0; s < *(u16*)(o+0x30); s++) {          // Flaechen
+            f = o[0x34] + s*0x10;
+            if (*(u16*)(o+0x1e) == 0 || *(int*)(o+0x28) == 0) {   // keine UV-Daten
+                o[0x28] = &DAT_8c25c228;                  // gemeinsamer Ersatzeintrag
+                n = Summe der Streifenlaengen;
+                for (k = 0; k < n; k++)
+                    *(u16*)(f[8] + k*6 + 2) = 0;          // jeden UV-Index nullen
+            }
+        }
+    }
+
+Also: Objekte **ohne UV-Tabelle** bekommen einen gemeinsamen Ersatzeintrag, und jeder UV-Index in
+ihren SIND-Tripeln wird auf 0 gesetzt. **Objekte mit Modusbyte 2 (`INOB`) sind ausgenommen.**
+
+Das Modusbyte ist damit keine Zeichenart, sondern eine **Ausnahme vom Aufraeumen nach dem Laden**.
+Nebenbei bestaetigt die Stelle die SIND-Struktur unabhaengig: Schrittweite 6, UV-Index bei +2 --
+genau das, was `AGENTS.md` als "SIND ist ein Tripelstrom" fuehrt.
+
+Neue Felder: `+0x1e` UV-Zahl, `+0x28` UV-Feld, `+0x30` Flaechenzahl, `+0x34` Flaechenfeld
+(Schrittweite 0x10).
+
+### Im Port nachgezogen -- ohne sichtbare Wirkung
+
+Betroffene Objekte je Level: `S22_GS` 5, `E2_HQ_3` 1, `BEACHAREA` 68, `FACTORYAREA` 68. Der Port
+setzt die UV-Indizes dort jetzt ebenfalls auf 0 (`HH_ASW_UVFIX=0` schaltet zurueck). Bildvergleich:
+**0 von 921 600 Bildpunkten verschieden.**
+
+Das ist kein Widerspruch, sondern erwartbar -- ohne UV-Tabelle liefert der Zeichenpfad ohnehin
+keine Texturkoordinaten. Der Wert liegt darin, dass die Indizes nicht mehr in eine leere Tabelle
+zeigen; die INOB-Ausnahme des ROMs ergibt sich im Port von selbst, weil der INOB-Zweig
+`parse_inline_mesh` gar nicht aufruft.
+
+### Naechster Schritt
+
+Damit ist auch (407)s letzter offener Punkt erledigt. Was aus dieser Serie uebrig bleibt, ist
+`INMA` (Modus 1) -- der Nachlauf oben schliesst nur Modus 2 aus, Modus 1 laeuft also mit. Ob das
+Modusbyte 1 anderswo geprueft wird, beantwortet dasselbe Befehlsmuster mit `cmp/eq #1`: fuenf der
+sechs Treffer lagen ausserhalb des `.ASW`-Bereichs und sind ungeprueft.

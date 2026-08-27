@@ -36053,3 +36053,60 @@ sollen.
 `COLI` lesen: wo im ROM wird es behandelt, und was legt es an? Der `.AOB`-Objektcontainer hat eine
 eigene Tag-Tabelle (`docs/formats.md`, 17 Eintraege), und `COLI` steht darin -- der Fall dazu ist
 noch nicht gelesen worden.
+
+---
+
+## (431) `COLI` war laengst gelesen -- und meine "sonst nichts"-Aussage war falsch
+
+(430) schloss mit "was `COLI` in einer Datei ohne Geometrie bedeutet, ist hier nicht beantwortet"
+und schlug vor, den ROM-Fall zu lesen. Erste Handlung deshalb: nachsehen, ob es das schon gibt.
+Es gibt es -- seit **(57)**:
+
+> Cases 9/10/11 sind byte-identisch: `u16 count`, `count*2` allozieren, `count` u16 lesen. Sie
+> speichern nach `obj+0x28/+0x2c`, `+0x30/+0x34`, `+0x38/+0x3c`. `LGLI` ist in exakt denselben
+> 108 Dateien nicht leer, die `LGTS` enthalten -- 108 von 108. Also `LGLI` = Lichtindexliste,
+> `COLI` = Kollisionsliste, `PSLI` = Partikelliste.
+
+`COLI` ist eine **Indexliste**, kein Inhalt. Damit war die Frage aus (430) schon beantwortet, bevor
+ich sie gestellt habe. Die Regel, erst zu suchen und dann zu untersuchen, hat hier eine ganze Runde
+gespart -- und beim vorigen Eintrag habe ich sie nicht befolgt.
+
+### Und die Zahl macht die Sache endgueltig
+
+    COLI-Zaehler ueber die 37 Marken:  0 -> 35 Dateien,  1 -> 2 Dateien
+
+35 der 37 haben eine **leere** Kollisionsliste. `COLI` ist dort also nicht "der ganze Inhalt",
+sondern ein leeres Feld.
+
+### Meine Aussage aus (430) war falsch
+
+Ich schrieb, die 33 Marken enthielten "ausser ihrem Namen genau ein `COLI` -- sonst nichts". Eine
+der Dateien einmal ganz ausgegeben:
+
+    DYNA VERS0200 OBJ_ RADI(4) PSLI(0) COLI(0) LGLI(0) TREE CHLD 3DTM(48) EOF_
+    USRN "Carlberg" USRC "CARLBERG"
+
+Sie tragen einen **Radius** und einen **`3DTM`-Knoten mit 48-Byte-Matrix**. Das ist ihr Inhalt: ein
+benannter Knoten mit Lage und Ausdehnung. Der `.AOB`-Leser des Ports liest `3DTM` in
+`model->nodes[]`, deshalb meldete `GRENADEEXPLOSIONLIGHT` in (404) `vc=0 ... bc=2` -- zwei Knoten,
+null Vertices.
+
+Der Fehler in (430) hat eine klare Ursache: ich habe **nur die vier Marken gezaehlt, die ich
+ohnehin im Verdacht hatte** (`LGTS`, `ASLF`, `PSYS`, `COLI`), und aus "drei davon sind null"
+geschlossen, es sei nichts da. Die Datei einmal vollstaendig auszugeben kostete eine Zeile und
+beantwortete es sofort. Das ist derselbe Fehler wie in (430) selbst, wo ich aus Namen statt aus
+Messung geschlossen hatte -- zweimal hintereinander, in entgegengesetzter Richtung.
+
+### Was jetzt gilt
+
+Die 37 Markendateien sind **benannte Knoten mit Matrix und Radius**; vier davon tragen zusaetzlich
+ein Licht. `aob_load()` liefert dafuer seit (405) ein Modell mit `node_count > 0` statt gar
+keines -- der Nutzen ist damit groesser als in (430) behauptet und kleiner als in (405)
+behauptet.
+
+### Naechster Schritt
+
+Diese Serie (405, 429, 430, 431) ist zu Ende: Zweck, Anforderer, Inhalt und Wirkung der 37 Dateien
+sind gemessen. Offen und unberuehrt bleibt aus (424) nichts mehr -- die naechste Baustelle waere,
+die in (429) gefundene `.AGD`-`DYNO`-Kette auch fuer cd1 einmal im Spiel zu sehen, und dafuer muss
+ein Skript API[225] rufen. Das ist keine Laderfrage mehr, sondern eine Frage an den Skriptablauf.

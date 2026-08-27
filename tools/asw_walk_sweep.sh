@@ -30,8 +30,18 @@ for f in "$DIR"/*.AHF; do
     cmp=$(grep -a "Offsetvergleich" "$log" | head -1)
     g=$(grep -ac "Blindlauf" "$log")
     if [ -z "$cmp" ]; then
-        noasw=$((noasw+1))
-        printf '%-28s  kein .ASW / kein GBSP\n' "$name" >> "$OUT"
+        # (403) Diese Meldung hiess frueher "kein .ASW / kein GBSP" und war
+        # damit zweideutig: die Probe stand im GBSP-Fall, also schwieg sie
+        # auch fuer Dateien MIT .ASW und ohne GBSP. Seit die Probe am Ende
+        # von asw_load steht, bedeutet ein fehlender Vergleich wirklich
+        # "keine .ASW geladen" -- und das wird jetzt gegengeprueft.
+        if grep -aq "\[asw\] loaded" "$log"; then
+            bad=$((bad+1))
+            printf '%-28s  .ASW geladen, aber KEIN Vergleich gedruckt\n' "$name" >> "$OUT"
+        else
+            noasw=$((noasw+1))
+            printf '%-28s  keine .ASW im Archiv\n' "$name" >> "$OUT"
+        fi
         continue
     fi
     miss=$(printf '%s' "$cmp" | sed -n 's/.*: \([0-9]*\) Marken nur im Bytestrom, \([0-9]*\) nur im Lauf.*/\1 \2/p')
@@ -52,7 +62,7 @@ done
   echo "Archive gesamt      $tot"
   echo "  sauber            $ok"
   echo "  mit Befund        $bad"
-  echo "  ohne .ASW/GBSP    $noasw"
+  echo "  ohne .ASW         $noasw"
   echo "Blindlaufstrecken   $grind"
 } >> "$OUT"
 cat "$OUT"

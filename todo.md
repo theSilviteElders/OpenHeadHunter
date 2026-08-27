@@ -35535,3 +35535,63 @@ zu Kamera, Tabelle mit zwei Modi, Bezugsentfernung 8000. Der Port hat allerdings
 Bild-fuer-Bild-LOD und `scene_preview` keine bewegte Kamera -- der Einbau lohnt erst, wenn eine
 Kamera existiert, die sich bewegt. Bis dahin bleibt "immer die feinste" aus (418) richtig, und
 `FUN_8c0cd442` zu lesen ist die kleinere, saubere Restarbeit.
+
+---
+
+## (422) Es ist keine Entfernung, es ist die Tiefe im Kameraraum
+
+(421) liess einen Rest offen und markierte ihn ausdruecklich als Indiz: ob der Wert aus
+`FUN_8c0cd442` eine Laenge oder ein Quadrat sei. Er ist weder das eine noch das andere.
+
+`FUN_8c0cd442(dst, src, matrix)` ist kein Abstandsmass, sondern eine **Punkttransformation**:
+
+    d.x = (s.x + m[12]) * m[16] + (s.y + m[28]) * m[0]  + (s.z + m[44]) * m[32]
+    d.y = ... m[20], m[4],  m[36]
+    d.z = ... m[24], m[8],  m[40]
+
+-- erst die Translation der Matrix addieren, dann mit ihren Zeilen multiplizieren (`fmac`).
+`DAT_8c148848 + 0x30` ist die Kameramatrix, und der Aufrufer uebergibt **denselben Zeiger als
+Quelle und Ziel**, transformiert also an Ort und Stelle:
+
+    p.x = obj_matrix[0x0c];  p.y = obj_matrix[0x1c];  p.z = obj_matrix[0x2c];
+    FUN_8c0cd442(&p, &p, kameramatrix);
+    ... verglichen wird danach nur p.z
+
+Die drei Quellwerte liegen bei `+0x0c`, `+0x1c`, `+0x2c` -- Abstand 0x10, also die
+**Translationsspalte** der Objektmatrix.
+
+### Was daran zaehlt
+
+Verglichen wird die **Z-Komponente im Kameraraum**: die vorzeichenbehaftete Tiefe entlang der
+Blickachse. Nicht die euklidische Entfernung, nicht ihr Quadrat. Drei Folgen:
+
+* Ein Objekt **seitlich** neben der Kamera hat kleines Z und bekommt die feinste Stufe, egal wie
+  weit es tatsaechlich weg ist.
+* Ein Objekt **hinter** der Kamera hat negatives Z und faellt damit unter jede positive Schwelle --
+  ebenfalls feinste Stufe. Fuer etwas Unsichtbares ist das gleichgueltig, aber es erklaert, warum
+  die Tabelle keine untere Grenze braucht.
+* Und die Groessenordnungen aus (421) passen ohne Umrechnung: `5000..25000` absolut, bis `8000`
+  relativ -- Tiefen in einem Level von 190 000 Einheiten Breite.
+
+Mein Indiz aus (421) ("die Groessenordnungen sprechen fuer eine Laenge") war insofern richtig geraten
+und trotzdem die falsche Groesse. Genau deshalb stand es als Indiz da.
+
+### Damit ist die Kette vollstaendig
+
+    LODM(count, tabelle)     Umschaltschwellen, Dateiwert x 100 beim Laden
+    LODO(gruppe, stufe)      Zugehoerigkeit, ueber den Registerindex
+    FUN_8c0c503c             Auswahl: Objektposition -> Kameraraum, Z gegen die Tabelle
+    _DAT_8c23fcc0            Bezugsentfernung 8000 (20000 in S69_DN) fuer negative Eintraege
+
+Vom ersten Blick auf die Zahlen (416) bis hierher waren es sieben Runden, davon vier mit
+widerlegten Deutungen. Was jedes Mal geholfen hat, war nicht eine bessere Vermutung, sondern der
+naechste Leser: erst der Verbraucher, dann der Schreiber der Bezugsgroesse, zuletzt die Funktion,
+die den verglichenen Wert ueberhaupt herstellt.
+
+### Naechster Schritt
+
+Die LOD-Kette braucht nichts mehr; sie ist beschrieben und der Port waehlt bis auf Weiteres bewusst
+die feinste Stufe (418). Der naechste sinnvolle Schritt liegt woanders -- in `todo.md` steht seit
+(407) unberuehrt, dass das Modusbyte `satz+0x06` von `INMA`/`INOB` geschrieben und von niemandem
+gelesen wird. Mit `tools/find_field_reads.py`, das in (420) den LOD-Verbraucher in einem Aufruf
+fand, ist das jetzt eine Frage von Minuten statt von Rateversuchen.

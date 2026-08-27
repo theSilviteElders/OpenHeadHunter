@@ -2099,6 +2099,72 @@ static void asw_registry_add(AswRegKind kind, int file_off)
  * `fadd fr3,fr2` und vier Klemmpaare gegen 0.0 und 255.0 (0x8c1136d8).
  *
  * Gibt die Zahl der veraenderten Objekte zurueck. */
+/* (413) API[406] -- Kontrast/Saettigung um den Grauwert, Parameter in Prozent.
+ *
+ * ROM: `FUN_8c113154`, dieselbe Objektliste und dasselbe Farbfeld wie
+ * API[407]. Je Kanal, mit `m = (r+g+b)/3`:
+ *
+ *     p > 0:  x > m ?  x + (255 - x) * p / 100        vom Mittel WEG
+ *                   :  x -        x  * p / 100
+ *     p <= 0: x > m ?  x + (x - m)   * p / 100        zum Mittel HIN
+ *                   :  x - (m - x)   * p / 100
+ *
+ * Aus der Zerlegung abgelesen (0x8c113288 fuer die obere, 0x8c11337e fuer
+ * die untere Haelfte), nicht geraten: (412) hatte drei Vermutungen
+ * -- Saettigung um den Grauwert, dieselbe mit Extremwerten, voller
+ * HSV-Umlauf -- an den Befehlszahlen widerlegt. Diese hier, je Kanal
+ * ausgeschrieben uebersetzt, trifft `fdiv` 13 und `fmul` 12 **exakt**
+ * (tools/sh4_compile.py). `fadd`/`fsub` weichen ab, weil der ROM
+ * `fneg` + `fadd 255.0` benutzt, wo GCC ein `fsub` erzeugt.
+ *
+ * Zusammen mit API[407] (Helligkeitsversatz) ist das ein Paar:
+ * Kontrast und Helligkeit auf denselben Vertexfarben.
+ *
+ * Gibt die Zahl der veraenderten Objekte zurueck. */
+static float asw_contrast_channel(float x, float m, float p)
+{
+    if (p > 0.0f)
+        return (x > m) ? x + (255.0f - x) * p / 100.0f
+                       : x -          x   * p / 100.0f;
+    return (x > m) ? x + (x - m) * p / 100.0f
+                   : x - (m - x) * p / 100.0f;
+}
+
+int asw_saturate_vertex_colors(float percent)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return 0;
+    int touched = 0;
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (!o || !o->aob_model) continue;
+        AOBModel *m = o->aob_model;
+        if (!m->argb_slots || m->argb_slot_count <= 0) continue;
+        for (int k = 0; k < m->argb_slot_count; k++) {
+            int vi = m->argb_slots[k];
+            if (vi < 0 || vi >= AOB_MAX_VERTICES) continue;
+            uint32_t c = m->vert_argb[vi];
+            float ch[3] = {
+                (float)((c >> 16) & 0xff),
+                (float)((c >>  8) & 0xff),
+                (float)( c        & 0xff),
+            };
+            float mean = (ch[0] + ch[1] + ch[2]) / 3.0f;
+            for (int q = 0; q < 3; q++) {
+                ch[q] = asw_contrast_channel(ch[q], mean, percent);
+                if (ch[q] < 0.0f)   ch[q] = 0.0f;
+                if (ch[q] > 255.0f) ch[q] = 255.0f;
+            }
+            m->vert_argb[vi] = (c & 0xff000000u)
+                             | ((uint32_t)ch[0] << 16)
+                             | ((uint32_t)ch[1] <<  8)
+                             |  (uint32_t)ch[2];
+        }
+        touched++;
+    }
+    return touched;
+}
+
 int asw_shift_vertex_colors(float delta)
 {
     ObjectManager *mgr = objman_get_global();
@@ -3254,6 +3320,62 @@ done:
      * bewusst so gewaehlt, dass zwei davon klemmen muessen: mit +200 muss
      * ein Kanal auf 255 stehenbleiben, mit -200 auf 0. Ein Test, der nur
      * die Mitte trifft, wuerde eine fehlende Klemme nicht sehen. */
+    /* (413) Selbsttest des Kontrasts. Vier Werte, und zwei davon muessen
+     * klemmen: +100 % treibt den hellsten Kanal auf 255 und den dunkelsten
+     * auf 0, -100 % zieht alle drei auf den Grauwert zusammen. */
+    {
+        const char *e = getenv("HH_SAT_SELFTEST");
+        if (e && *e) {
+            float pc = (float)atof(e);
+            ObjectManager *m3 = objman_get_global();
+            /* Ein Modell mit einem BUNTEN Platz suchen, nicht das erste
+             * beste: die ersten Objekte dieser Level sind reines Grau
+             * (ff929292, ffffffff), und dort ist `x > m` nie wahr -- der
+             * Test liefe nur durch einen der beiden Zweige. */
+            AOBModel *pick = NULL, *fallback = NULL;
+            int pick_slot = -1;
+            for (int i = 0; m3 && i < m3->count && !pick; i++) {
+                GameObject *o = objman_get(m3, i);
+                if (!o || !o->aob_model || !o->aob_model->argb_slots ||
+                    o->aob_model->argb_slot_count <= 0) continue;
+                if (!fallback) fallback = o->aob_model;
+                for (int k = 0; k < o->aob_model->argb_slot_count; k++) {
+                    int vi = o->aob_model->argb_slots[k];
+                    if (vi < 0 || vi >= AOB_MAX_VERTICES) continue;
+                    uint32_t c = o->aob_model->vert_argb[vi];
+                    int rr = (c >> 16) & 0xff, gg = (c >> 8) & 0xff, bb = c & 0xff;
+                    if (rr != gg || gg != bb) { pick = o->aob_model; pick_slot = vi; break; }
+                }
+            }
+            if (!pick) pick = fallback;
+            if (!pick) {
+                fprintf(stderr, "[sat-test] kein Objekt mit Farbfeld in '%s'\n", path);
+            } else {
+                /* Einen BUNTEN Platz suchen. Der erste beste ist in diesen
+                 * Leveln oft reines Grau (ff929292), und dort ist `x > m`
+                 * nie wahr -- der Test liefe dann nur durch einen der beiden
+                 * Zweige und saehe einen Fehler im anderen nicht. */
+                int slot = (pick_slot >= 0) ? pick_slot : pick->argb_slots[0];
+                uint32_t vor = (slot >= 0) ? pick->vert_argb[slot] : 0;
+                float c0[3];
+                for (int q = 0; q < 3; q++) c0[q] = (float)((vor >> (16 - 8*q)) & 0xff);
+                float mean = (c0[0] + c0[1] + c0[2]) / 3.0f;
+                uint32_t erw = vor & 0xff000000u;
+                for (int q = 0; q < 3; q++) {
+                    float v = asw_contrast_channel(c0[q], mean, pc);
+                    if (v < 0.0f) v = 0.0f;
+                    if (v > 255.0f) v = 255.0f;
+                    erw |= (uint32_t)v << (16 - 8*q);
+                }
+                int n = asw_saturate_vertex_colors(pc);
+                uint32_t nach = (slot >= 0) ? pick->vert_argb[slot] : 0;
+                fprintf(stderr, "[sat-test] %+g%%, %d Objekte; Grauwert %.1f; "
+                                "vorher %08x, erwartet %08x, nachher %08x -> %s\n",
+                        (double)pc, n, (double)mean, vor, erw, nach,
+                        (nach == erw) ? "PASST" : "PASST NICHT");
+            }
+        }
+    }
     {
         const char *e = getenv("HH_VCOL_SELFTEST");
         if (e && *e) {

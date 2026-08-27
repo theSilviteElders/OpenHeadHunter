@@ -14830,8 +14830,30 @@ static void api_406(asb_script_t *s)   /* [406] FUN_8c027cc0  trigger_vertex_col
      * `fmul` und **kein** `fdiv`. Die beiden tun verschiedene Dinge.
      * API[407] ist deshalb aufgeloest und verdrahtet, dieser hier nicht:
      * die genaue Rechnung ist nicht gelesen, und ein zweiter Handler mit
-     * geratener Formel waere schlimmer als ein ehrlicher Rumpf. */
-    asb_pop_float(s);
+     * geratener Formel waere schlimmer als ein ehrlicher Rumpf.
+     *
+     * AUFGELOEST 2026-08-27, todo (412)/(413). Die Formel steht jetzt fest,
+     * abgelesen aus der Zerlegung (0x8c113288 und 0x8c11337e), nicht
+     * geraten -- drei Vermutungen wurden vorher an den Befehlszahlen
+     * widerlegt. Je Kanal, mit `m = (r+g+b)/3` und `p` in PROZENT:
+     *
+     *   p > 0:  x > m ?  x + (255-x)*p/100  :  x - x*p/100     (vom Mittel weg)
+     *   p <= 0: x > m ?  x + (x-m)*p/100    :  x - (m-x)*p/100 (zum Mittel hin)
+     *
+     * Also Kontrast/Saettigung, und zusammen mit API[407]s
+     * Helligkeitsversatz ein Paar auf demselben Farbfeld.
+     *
+     * Gegenprobe: dieselbe Formel je Kanal ausgeschrieben uebersetzt
+     * (tools/sh4_compile.py) trifft `fdiv` 13 und `fmul` 12 exakt.
+     *
+     * Verdrahtet, aber ohne messbare Wirkung: API[406] hat im cd1-Korpus
+     * **null Aufrufstellen** (todo (400)). Das steht hier, damit die
+     * Implementierung nicht fuer eine Wirkung gehalten wird. */
+    float pct = asb_pop_float(s);
+    int touched = asw_saturate_vertex_colors(pct);
+    if (getenv("HH_COLA_TRACE"))
+        fprintf(stderr, "[api406] Kontrast %+g%% -> %d Objekte\n",
+                (double)pct, touched);
 }
 
 static void api_407(asb_script_t *s)   /* [407] FUN_8c027ce8  trigger_vertex_color_flash_b (tentative) */

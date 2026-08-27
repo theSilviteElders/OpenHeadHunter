@@ -34843,3 +34843,62 @@ Aufhoeren, die Rechnung des Zeichenpfads nachzubauen, und ihn selbst fragen lass
 `obj_render()`, die fuer ein Objekt mit `model_shared` die Huellbox der **abgeschickten** Vertices
 ausdrucken. Damit ist die Frage in einem Lauf beantwortet statt in vier Rateversuchen. Das ist
 wieder `src/object.c` -- dieselbe Absprache wie in (409).
+
+---
+
+## (411) Vermutung uebersetzen statt Dekompilat glauben
+
+Der Nutzer wies auf <https://dreamcast.wiki/SH4_in_Compiler_Explorer> hin. Das ist genau das
+Werkzeug, dessen Fehlen in (399) das Problem war: Ghidras C fuer SH-4-Gleitkommacode ist
+unbrauchbar (`FUN_8c113514` wird zu `CONCAT44`-Ketten mit `in_FPSCR_SZ` und vierzehn "unreachable
+block"-Warnungen), und bisher half nur Handzerlegung.
+
+Compiler Explorer hat eine offene Schnittstelle, also braucht es die Weboberflaeche nicht:
+`tools/sh4_compile.py` schickt einen C-Schnipsel hin und druckt SH-4-Assembler. Damit dreht sich die
+Richtung um -- **Vermutung hinschreiben, uebersetzen, mit dem ROM vergleichen.**
+
+### Sofort angewandt auf (399)
+
+Die dortige Behauptung war: `FUN_8c113514` addiert einen Versatz auf R, G und B, klemmt auf
+[0,255], laesst Alpha unberuehrt. Als C hingeschrieben und uebersetzt, Gleitkommabefehle gezaehlt:
+
+| Befehl | ROM `FUN_8c113514` | uebersetzte Vermutung |
+|---|---|---|
+| `fadd` | 13 | 3 |
+| `fcmp/gt` | 10 | 9 |
+| `ftrc` | 4 | 6 |
+| `float` | 4 | 3 |
+| `fsub` | 4 | 3 |
+| `fldi0` | 3 | 3 |
+| `fmul` | **0** | **0** |
+| `fdiv` | **0** | **0** |
+
+Dieselben Bausteine in denselben Groessenordnungen: `float`/`ftrc` fuer das Aus- und Einpacken,
+`fldi0`+`fcmp/gt` fuer die Null-Klemme, `mova <255.0>`+`fcmp/gt` fuer die obere, `fsub` gegen
+`0x4f000000` fuer die Vorzeichenkorrektur beim Runden. Und beidesmal **kein einziges** `fmul` oder
+`fdiv` -- die Aussage aus (399), die aus Ghidras C heraus wie eine Mischung aussah.
+
+Das ist keine Wiederholung derselben Messung: (399) las den Maschinencode und deutete ihn, hier wird
+die Deutung uebersetzt und die Gestalt verglichen. Zwei Wege, ein Ergebnis.
+
+### Grenzen, und sie stehen auch im Werkzeug
+
+* Uebersetzt wird mit **GCC** (`sh gcc 12.2.0`, `-ml -m4-single -O2`). Das Spiel wurde
+  hoechstwahrscheinlich mit Hitachis **SHC** gebaut -- beide FIDBs des Projekts heissen
+  `dc_sdk_r10_1_shc` bzw. `_gcc`. Befehl fuer Befehl stimmt es also **nicht** ueberein. Was
+  uebertraegt, sind die Idiome.
+* Der Schnipsel geht an **godbolt.org**. Nur eigener Testcode, nichts aus dem Projekt -- das steht
+  so im Kopf des Werkzeugs.
+* Ohne Netz gibt es kein Ergebnis, und das Werkzeug sagt es, statt still nichts auszugeben.
+
+`--ops` ist der eigentliche Vergleichsmodus: dieselbe Zaehlung ueber
+`tools/sh4_disasm.py <adresse> --until-rts` gibt das ROM-Histogramm, und zwei Histogramme
+nebeneinander sagen mehr als zwei Listings.
+
+### Naechster Schritt
+
+Der offensichtliche Kandidat ist der Nachbar, der in (399) ausdruecklich **nicht** aufgeloest wurde:
+`FUN_8c113154` (API[406]) mit 14 `fmul` und 12 `fdiv` und einem `(r+g+b)/3` am Anfang. Eine
+Saettigungsformel als C hinzuschreiben und die Histogramme zu vergleichen ist jetzt eine Runde
+Arbeit statt einer Handzerlegung -- und wenn die Gestalt nicht passt, ist die Formel widerlegt statt
+"nicht gelesen".

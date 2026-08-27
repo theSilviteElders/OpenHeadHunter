@@ -35273,3 +35273,56 @@ Die Gruppenstruktur ist jetzt bekannt und braucht keine Namen mehr: `LODdummy` +
 dahinter `count` Stufen mit `LODO(gruppenindex, stufe)`. Damit laesst sich `lod_cull_pass()`
 ersetzen -- die Gruppe steht in der Datei, die Stufe auch. Offen bleibt die Auswahlregel: welche
 Stufe bei welcher Entfernung, und in welcher Einheit die `LODM`-Werte stehen (416).
+
+---
+
+## (418) LOD-Auswahl aus der Datei -- und die alte Regel liess die Raeder weg
+
+Mit der Gruppenstruktur aus (417) braucht die Auswahl keine Namen mehr: ein `LODdummy_*` traegt
+`LODM(count)`, die folgenden `count` Registerplaetze sind seine Stufen, jede mit
+`LODO(gruppenindex, stufe)`. `lod_cull_from_file()` liest genau das.
+
+### Das Bildpaar entscheidet, nicht die Zahl
+
+`--look Car_acura01` auf `MALL_GARAGE`, dieselbe Kamera, einmal mit der alten Namensregel und
+einmal mit Stufe 0:
+
+* **alte Regel**: ein Auto mit **schwarzen Loechern statt Raedern**
+* **Stufe 0**: dasselbe Auto mit ausmodellierten Speichenfelgen
+
+46 % der Bildpunkte verschieden. Und `=grob` (hoechste Stufe) liefert ein **bildpunktgleiches**
+Ergebnis zur Namensregel -- die behielt also die groebste Stufe, und die hat keine Raeder. Das ist
+der Beleg dafuer, dass Stufe 0 die feinste ist, ohne dass jemand die Konvention voraussetzen muss.
+
+Vorgabe ist deshalb jetzt **Stufe 0**. `HH_ASW_LODFILE=grob|dummy|name` sind die Kontrollarme,
+`name` ist das alte Verfahren.
+
+### Was sich in Zahlen aendert
+
+| Datei | Namensregel sichtbar | Stufe 0 | ausgeblendet |
+|---|---|---|---|
+| `MALL_GARAGE` | 555 | **557** | 66 |
+| `BEACHAREA` | 1989 | **1612** | 877 |
+| `FACTORYAREA` | 2510 | **2269** | 701 |
+
+`BEACHAREA` faellt am staerksten -- dort hatte die Namensregel 914 von 1296 LOD-Objekten gar nicht
+erkannt (415) und alle Stufen gleichzeitig gezeichnet. Weniger sichtbare Objekte sind hier also die
+Reparatur, nicht der Verlust.
+
+### Zwei eigene Fehler in dieser Runde
+
+**Erstens** stand die neue Funktion vor den Globalen, die sie benutzt -- der Uebersetzer brach ab,
+und weil `scene_preview` noch als altes Binaerprogramm dalag, liefen alle vier Kontrollarme
+scheinbar durch und zeigten **identische** Zahlen. Erst dass sie identisch waren, machte stutzig.
+
+**Zweitens** war meine Bauprobe kaputt: `make ... | grep -E " error" | head -3 && echo
+FEHLGESCHLAGEN || echo ok` meldet immer Fehlschlag, weil `head` immer 0 zurueckgibt. Eine Probe, die
+konstant dasselbe sagt, ist so wertlos wie gar keine -- derselbe Fehler wie bei dem Zaehler in
+(415), nur eine Ebene tiefer.
+
+### Naechster Schritt
+
+Offen bleibt die eigentliche Auswahlregel: welche Stufe bei welcher Entfernung. Dafuer muesste die
+Einheit der `LODM`-Werte geklaert sein (416: `33.3/66.7/100` gegen `-1/3, -2/3, -1`, nach dem
+Quadrieren Faktor 10 000 auseinander). Solange der Port kein Bild-fuer-Bild-LOD hat, ist "immer die
+feinste" aber die richtige Wahl -- und jetzt auch die belegte.

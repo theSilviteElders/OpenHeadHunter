@@ -122,6 +122,7 @@ static int      g_argb_dst_count;
 static int      g_cola_objs, g_cola_match, g_cola_with_lmap, g_lmap_objs;
 /* (406) Wie oft wurde ein externes Prop gesucht, und wie oft vergeblich? */
 static int      g_prop_tries, g_prop_missing;
+static int      g_no_uv_objs;
 static int      g_sunl_pending;
 static int      g_cola_kept, g_cola_mismatch;
 
@@ -978,6 +979,27 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
     }
 
 done:
+    /* (423) Der DC macht nach dem Laden einen Durchgang, der bei Objekten
+     * OHNE UV-Daten jeden SIND-UV-Index auf 0 setzt und sie auf einen
+     * gemeinsamen Ersatzeintrag zeigen laesst (FUN_8c0bc854, Schleife am
+     * Ende). Objekte mit Modusbyte 2 (INOB) sind ausgenommen. Hier wird
+     * vorerst nur gezaehlt, wie viele Objekte das betraefe. */
+    if (model->index_count > 0 && model->uv_count == 0) {
+        g_no_uv_objs++;
+        /* Dasselbe tun wie der DC: jeden UV-Index auf 0 setzen. Ohne das
+         * zeigen die aus SIND gelesenen Indizes in eine leere Tabelle.
+         * Die INOB-Ausnahme des ROMs ergibt sich hier von selbst -- der
+         * INOB-Zweig in `asw_load` ruft `parse_inline_mesh` gar nicht auf,
+         * er hat seinen eigenen Unterschilder-Lauf. */
+        static int fix = -1;
+        if (fix < 0) {
+            const char *e = getenv("HH_ASW_UVFIX");
+            fix = (e && e[0] == '0') ? 0 : 1;
+        }
+        if (fix)
+            for (int i = 0; i < model->index_count && i < AOB_MAX_INDICES; i++)
+                model->uv_indices[i] = 0;
+    }
     /* (398) Zielliste festschreiben. Sie entsteht erst mit den ARGB-Tags,
      * die im Strom hinter COLA stehen koennen -- deshalb hier und nicht im
      * COLA-Fall. Passt die Laenge nicht, wird die Bank verworfen statt
@@ -3830,6 +3852,11 @@ done:
                     ref_no_obj, ref_no_model);
     }
     asw_report_walk(data, file_size);
+    if (g_no_uv_objs)
+        fprintf(stderr, "[asw] Objekte mit SIND aber ohne UVVE: %d "
+                        "(der DC nullt dort die UV-Indizes, siehe (423))\n",
+                g_no_uv_objs);
+    g_no_uv_objs = 0;
     if (g_prop_tries) {
         int parsed = 0, e = 0, el = 0, es = 0;
         aob_load_stats(&parsed, &e, &el, &es);

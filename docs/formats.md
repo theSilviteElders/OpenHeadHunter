@@ -3591,8 +3591,13 @@ in `E2_HQ_3` tragen 48 der 101 beides.
 
 Reichweite: gemessen ist der `COLA`-Fall des Statikobjekt-Verteilers (`FUN_8c0bade4` Fall 0x18).
 `FUN_8c0bdd40` Fall 0x19 (BSPG-Unterobjekte) hat dasselbe Byte-Layout, ist aber nicht vermessen.
-Welcher der `count+1` Zustände gerade gilt, steht in `FUN_8c114954`s Rechnung und ist offen — der
-Port überspringt den Block weiterhin.
+**Nachtrag (398): der Leser ist `FUN_8c1147f0(ziel, cola, stufe)`** —
+`for (i = 0; i < cola->A; i++) ziel[i] = zeilen[(stufe+1)*A + i];`, wobei `ziel` das Live-ARGB-Feld
+des Objekts (`obj+0x2c`, Länge `obj+0x20`) ist. `field₁ == ARGB-Zahl` ist damit nicht nur gemessen,
+sondern vom ROM vorausgesetzt. Ausgelöst wird die Kopie von `FUN_8c11483e` (API[503]
+`broadcast_blend_frame`, ohne Id-Filter); der id-gefilterte Weg `FUN_8c114b42` (API[424]) setzt nur
+Buchhaltungsfelder und kopiert **nicht**. Der Port liest die Tafel seit (398) mit und wendet sie über
+`asw_apply_color_state()` an.
 
 **`2DOB`** (`FUN_8c0b880c`) — `u16`; if it is non-zero, one more `u16` whose low byte is kept.
 2 or 4 bytes.

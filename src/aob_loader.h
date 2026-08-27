@@ -485,6 +485,23 @@ typedef struct {
 
     uint32_t vert_argb[AOB_MAX_VERTICES]; /* per-vertex baked ARGB (0 = unset, use surf_argb) */
 
+    /* COLA -- die Farbzustandsbank des Objekts (nur `.ASW`-Inline-Geometrie).
+     *
+     * ROM-Beleg (todo (398)): `FUN_8c1147f0(ziel, cola, stufe)` kopiert
+     *     for (i = 0; i < cola->A; i++)
+     *         ziel[i] = ((u32*)cola->+0xf4)[(stufe + 1) * A + i];
+     * -- also eine Zeile von `A` ARGB-Werten aus einer `(n+1) x A`-Tafel in
+     * das LIVE-Farbfeld des Objekts (`obj+0x2c`, dessen Laenge `obj+0x20`
+     * genau `A` ist). `cola_dst[]` bildet die Dateireihenfolge der
+     * `ARGB`-Eintraege auf die Plaetze in `vert_argb[]` ab, damit die Zeile
+     * ohne Ratespiel dorthin geht, wo die urspruengliche Farbe stand. */
+    uint32_t *cola_rows;      /* cola_states * cola_width, oder NULL      */
+    int      *cola_dst;       /* cola_width Indizes in vert_argb[]        */
+    int       cola_states;    /* n+1                                      */
+    int       cola_width;     /* A == Zahl der ARGB-Eintraege des Objekts */
+    int       cola_group;     /* +0xec -- die Ausloeser-Id                */
+    int       cola_level;     /* zuletzt gesetzte Stufe, -1 = keine       */
+
     /* ASLF -- the object type's own SCRIPT LIST, and the reason the game's
      * prop scripts ever run.
      *

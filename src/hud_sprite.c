@@ -91,11 +91,14 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
      * as the cross-archive texture lookup in sdk/impl/kamui2.c. */
     int loaded = 0;
     const char *found = find_entry_by_basename(want);
-    if (found) loaded = aob_load(found, m);
+    /* (405) "geladen" heisst hier weiterhin "mit Geometrie" -- sonst
+     * uebersprungen wir den Plattenrueckfall darunter fuer eine Datei, aus
+     * der ohnehin kein Sprite wird. */
+    if (found) loaded = aob_load(found, m) && m->vertex_count > 0;
     if (!loaded) {
         char disk[1024];
         if (asset_index_find(want, disk, sizeof(disk)))
-            loaded = aob_load_disk(disk, m);
+            loaded = aob_load_disk(disk, m) && m->vertex_count > 0;
     }
     if (!loaded) { free(m); return 0; }
 

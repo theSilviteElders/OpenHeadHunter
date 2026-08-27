@@ -558,7 +558,16 @@ void aob_bone_table_sync(const AOBModel *model);
 int  aob_skip_cola(const uint8_t *data, int offset, int end);
 int  aob_skip_uvan(const uint8_t *data, int offset, int end);
 
+/* ACHTUNG, geaendert in (405): der Rueckgabewert heisst "geparst", nicht
+ * "hat Geometrie". 116 der 10 443 `.AOB` im Korpus sind geometrielose
+ * Lichter und FX-Ziele; sie melden jetzt Erfolg. Wer Geometrie braucht,
+ * prueft `model->vertex_count > 0` selbst. */
 int  aob_load(const char *path, AOBModel *model);
+
+/* Laufende Zaehler seit Programmstart: geparste Modelle, davon ohne
+ * Geometrie, und wie viele davon trotzdem Lichter bzw. Skriptlisten
+ * tragen. Siehe (405). */
+void aob_load_stats(int *parsed, int *empty, int *empty_lights, int *empty_scripts);
 
 /* Kennzahlen des letzten Tag-Laufs -- siehe (404). `resyncs`/`bytes`:
  * wie oft und wie weit `find_known_tag()` ueber Unverstandenes gesprungen

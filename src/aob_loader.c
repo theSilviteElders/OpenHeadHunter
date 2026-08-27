@@ -840,6 +840,9 @@ void aob_bone_table_sync(const AOBModel *model)
  * Gezaehlt wird deshalb: wie oft, wie viele Bytes, wo zuerst, und ob der
  * Lauf ordentlich an `EEOF`/`DATA` endete oder ueber das Dateiende hinaus. */
 static int      g_walk_resyncs, g_walk_bytes, g_walk_first = -1, g_walk_clean_end;
+/* (405) Wie oft liefert ein sauberer Lauf ein Modell OHNE Geometrie, und
+ * wie viel Inhalt haengt daran? Nur zaehlen, nicht urteilen. */
+static int      g_load_parsed, g_load_empty, g_load_empty_lights, g_load_empty_scripts;
 static int      g_walk_end_off, g_walk_size;
 static char     g_walk_first_tag[8];
 static char     g_walk_last_tag[8];
@@ -2037,7 +2040,40 @@ done:
             fname, model->vertex_count, model->index_count,
             model->uv_count, model->surface_count, model->node_count);
 
-    return model->vertex_count > 0;
+    /* (405) Hier stand `return model->vertex_count > 0;`. Der Rueckgabewert
+     * hiess damit "hat Geometrie", waehrend jede Aufrufstelle ihn als
+     * "geladen" las -- und 116 der 10 443 `.AOB` im Korpus haben gar keine
+     * Geometrie: Lichter (`GRENADEEXPLOSIONLIGHT`, `JACKFIRELIGHT`),
+     * FX-Ziele (`VRRANGE09_SEARCHLIGHT_TARGET`), alle 140-357 Byte gross.
+     * Sie parsen sauber -- der Korpuslauf aus (404) belegt das: 0
+     * uebersprungene Bytes -- und tragen `LGTS`-Lichter und `ASLF`-
+     * Skriptlisten, die so verlorengingen.
+     *
+     * Dass das ein Problem ist, war an EINER Stelle schon bemerkt: der
+     * Lichtleser in `asb_api.c` umgeht `aob_load()` und scannt die Datei
+     * byteweise nach `LGTS`, mit dem Kommentar "the full model loader has
+     * nothing to build and rejects them". Diese Handumgehung galt fuer eine
+     * API; die anderen 115 Dateien hatte niemand.
+     *
+     * Der Rueckgabewert heisst jetzt "geparst". Wer Geometrie braucht,
+     * fragt `vertex_count > 0` -- das taten `asw_loader.c` (3 Stellen),
+     * `asb_api.c` und `aob_preview` ohnehin schon ausdruecklich, und
+     * `hud_radar.c`/`hud_sprite.c` tun es seit dieser Runde. */
+    g_load_parsed++;
+    if (model->vertex_count == 0) {
+        g_load_empty++;
+        if (model->light_count > 0)  g_load_empty_lights++;
+        if (model->script_count > 0) g_load_empty_scripts++;
+    }
+    return 1;
+}
+
+void aob_load_stats(int *parsed, int *empty, int *empty_lights, int *empty_scripts)
+{
+    if (parsed)        *parsed        = g_load_parsed;
+    if (empty)         *empty         = g_load_empty;
+    if (empty_lights)  *empty_lights  = g_load_empty_lights;
+    if (empty_scripts) *empty_scripts = g_load_empty_scripts;
 }
 
 int aob_load(const char *path, AOBModel *model)

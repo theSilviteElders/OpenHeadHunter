@@ -3110,6 +3110,95 @@ done:
                     o->aob_model->argb_slots)
                     pick = o->aob_model;
             }
+            /* Wo stehen die Objekte mit Farbbank ueberhaupt? Ohne diese
+             * Zahlen ist jede Kameraposition fuer ein Vergleichsbild
+             * geraten. */
+            {
+                float lo[3] = {0,0,0}, hi[3] = {0,0,0}, sum[3] = {0,0,0};
+                int n = 0;
+                for (int i = 0; m2 && i < m2->count; i++) {
+                    GameObject *o = objman_get(m2, i);
+                    if (!o || !o->aob_model || !o->aob_model->cola_rows) continue;
+                    for (int k = 0; k < 3; k++) {
+                        if (!n) { lo[k] = hi[k] = o->pos[k]; }
+                        else {
+                            if (o->pos[k] < lo[k]) lo[k] = o->pos[k];
+                            if (o->pos[k] > hi[k]) hi[k] = o->pos[k];
+                        }
+                        sum[k] += o->pos[k];
+                    }
+                    n++;
+                }
+                /* Welche Objekte AENDERN sich bei dieser Stufe ueberhaupt?
+                 * Die Huelle aller Bank-Traeger sagt das nicht -- eine
+                 * Kamera auf ihren Schwerpunkt kann ins Leere zeigen (genau
+                 * das ist beim ersten Versuch passiert: 0,04 % Bildunterschied).
+                 * Also die drei mit den meisten geaenderten Farbplaetzen
+                 * ausdrucken, mitsamt Position. */
+                {
+                    int best[3] = {-1,-1,-1}, bestn[3] = {0,0,0};
+                    for (int i = 0; m2 && i < m2->count; i++) {
+                        GameObject *o = objman_get(m2, i);
+                        if (!o || !o->aob_model) continue;
+                        AOBModel *mm = o->aob_model;
+                        if (!mm->cola_rows || !mm->argb_slots) continue;
+                        int row = want + 1;
+                        if (row < 0) row = 0;
+                        if (row >= mm->cola_states) row = mm->cola_states - 1;
+                        int ch = 0;
+                        for (int k = 0; k < mm->cola_width; k++) {
+                            int vi = mm->argb_slots[k];
+                            if (vi < 0 || vi >= AOB_MAX_VERTICES) continue;
+                            if (mm->vert_argb[vi] !=
+                                mm->cola_rows[(size_t)row * mm->cola_width + k]) ch++;
+                        }
+                        for (int q = 0; q < 3; q++)
+                            if (ch > bestn[q]) {
+                                for (int r = 2; r > q; r--) {
+                                    bestn[r] = bestn[r-1]; best[r] = best[r-1];
+                                }
+                                bestn[q] = ch; best[q] = i;
+                                break;
+                            }
+                    }
+                    for (int q = 0; q < 3; q++) {
+                        if (best[q] < 0) continue;
+                        GameObject *o = objman_get(m2, best[q]);
+                        fprintf(stderr, "[cola-test]   staerkste Aenderung #%d: "
+                                        "'%s', %d Plaetze, bei %.0f %.0f %.0f\n",
+                                q + 1, o->name, bestn[q],
+                                o->pos[0], o->pos[1], o->pos[2]);
+                    }
+                }
+                /* Die Namen sind selbst ein Befund -- also zaehlen, nicht
+                 * nur drei Beispiele zeigen. */
+                {
+                    int flash = 0, tot = 0;
+                    for (int i = 0; m2 && i < m2->count; i++) {
+                        GameObject *o = objman_get(m2, i);
+                        if (!o || !o->aob_model || !o->aob_model->cola_rows) continue;
+                        tot++;
+                        if (!strncasecmp(o->name, "Flash", 5)) flash++;
+                    }
+                    if (tot)
+                        fprintf(stderr, "[cola-test]   Namen: %d von %d beginnen "
+                                        "mit \"Flash\"\n", flash, tot);
+                    /* Und die uebrigen? Ein Namensverzeichnis, damit "34 von
+                     * 101" nicht als "der Rest ist unbekannt" stehenbleibt. */
+                    if (getenv("HH_COLA_NAMES"))
+                        for (int i = 0; m2 && i < m2->count; i++) {
+                            GameObject *o = objman_get(m2, i);
+                            if (!o || !o->aob_model || !o->aob_model->cola_rows) continue;
+                            fprintf(stderr, "[cola-name] %s\n", o->name);
+                        }
+                }
+                if (n)
+                    fprintf(stderr, "[cola-test] %d Objekte mit Bank, Huelle "
+                                    "x %.0f..%.0f  y %.0f..%.0f  z %.0f..%.0f, "
+                                    "Mitte %.0f %.0f %.0f\n",
+                            n, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2],
+                            sum[0]/n, sum[1]/n, sum[2]/n);
+            }
             if (!pick) {
                 fprintf(stderr, "[cola-test] kein Objekt mit Farbbank in '%s'\n", path);
             } else {

@@ -35395,3 +35395,69 @@ Stufe `k` gilt, solange `abstand < tabelle[k]`, und ein negativer Eintrag heisst
 Bevor das eingebaut wird, gehoert die Frage geprueft, gegen **was** der Abstand gemessen wird --
 Kameraposition gegen Objektposition ist die naheliegende Annahme, und genau solche Annahmen sind in
 dieser Serie dreimal umgefallen.
+
+---
+
+## (420) Der LOD-Verbraucher gefunden -- und (419)s "Wachposten" war falsch
+
+(419) endete mit: bevor eine entfernungsabhaengige Auswahl eingebaut wird, gehoert geprueft, gegen
+**was** gemessen wird. Geprueft.
+
+### Ein Werkzeug, das seit Monaten dalag
+
+`tools/find_field_reads.py --seed 60 --known 0x0,0x4,0x8,0xc` fand es in einem Aufruf: acht
+Funktionen greifen ueber einen aus `@(0x3c,·)` geladenen Zeiger zu, **zwei** davon treffen bekannte
+Felder. Eine ist der Lader selbst, die andere ist der Verbraucher:
+
+    FUN_8c0c503c  (4 known / 4 hits)  offsets: 0x4, 0x8
+
+Der `--known`-Kontrollmechanismus des Werkzeugs hat dabei genau das getan, wofuer er gebaut wurde:
+sechs Funktionen mit null bekannten Feldern wurden als "andere Struktur" beiseitegelegt. Vorher
+hatte ich zwanzig Minuten mit `grep "+ 0x3c)"` verbracht und nur Rauschen bekommen.
+
+### Wogegen gemessen wird
+
+    dist = FUN_8c0cd442(objpos, objpos, DAT_8c148848 + 0x30);
+    for (i = 0; i < desc->count; i++) {
+        f = desc->dist[i];
+        if (f >= 0.0)  { if (dist < f)                  break; }
+        else           { if (dist < f * _DAT_8c23fcc0)  break; }
+    }
+
+`DAT_8c148848 + 0x30` ist die Kameraposition, die Objektposition kommt aus `obj+8`. Also
+**Abstand Objekt zu Kamera**, und die Schleife bricht beim ersten Schwellwert ab, der groesser ist
+als der Abstand -- der Schleifenindex ist die Stufe.
+
+### Die Korrektur
+
+(419) las die 1685 Bloecke mit Endwert `-1.0` als **Wachposten** ("ab hier nicht mehr umschalten").
+Das war eine Vermutung aus der Haeufigkeit, und sie ist falsch. Der Code verzweigt **auf das
+Vorzeichen**:
+
+* `f >= 0` -- absoluter Schwellwert, direkt verglichen
+* `f <  0` -- **relativer** Schwellwert, vorher mit dem globalen `_DAT_8c23fcc0` multipliziert
+
+Das Vorzeichen ist also ein **Modusbit**, kein Endmarker. Und es erklaert die beiden
+Groessenordnungen aus (416)/(419) ohne Hilfskonstruktion: `-1/3, -2/3, -1` sind Bruchteile einer
+globalen Bezugsentfernung, `50/100/150/250` sind absolute Werte. Zwei Modi, nicht zwei Skalen und
+nicht Editorvorgaben.
+
+Damit sind in dieser Serie drei aufeinanderfolgende Deutungen derselben Zahlen gefallen:
+"gleichmaessig geteilte Editorvorgaben" (416), "nach dem Quadrieren zwei Skalen" (418),
+"Wachposten" (419). Alle drei stammten aus der **Form der Zahlen**; die richtige Antwort stand im
+**Verbraucher**. Wenn eine Zahlenreihe sich drei Deutungen anbietet, ist das ein Zeichen, den
+Leser zu suchen, statt eine vierte zu erfinden.
+
+### Was offen bleibt
+
+`_DAT_8c23fcc0` liegt im Laufzeitspeicher, nicht im Abbild -- der Wert der globalen
+Bezugsentfernung ist damit unbekannt. Er wird auch anderswo benutzt (`FUN_8c02e5cc`,
+`FUN_8c02eaac`), es ist also kein reines LOD-Feld. Wer die relative Auswahl nachbauen will, braucht
+zuerst seinen Schreiber.
+
+### Naechster Schritt
+
+Den Schreiber von `_DAT_8c23fcc0` suchen -- `tools/find_writers.py` ist genau dafuer da. Damit
+waere die entfernungsabhaengige Auswahl vollstaendig beschrieben: Abstand zur Kamera, Tabelle mit
+zwei Modi, globale Bezugsgroesse. Erst dann lohnt der Einbau; bis dahin bleibt "immer die feinste"
+aus (418) die belegte Wahl.

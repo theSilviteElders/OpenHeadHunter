@@ -2538,6 +2538,88 @@ static int lod_cull_from_file(ObjectManager *mgr)
     return hidden;
 }
 
+/* (428) Der Kopf eines `INMA`/`INOB`-Blocks, EINMAL.
+ *
+ * Beide Zweige haben ihn bisher in eigenen Kopien gelesen, und beide Kopien
+ * hatten denselben Fehler an verschiedenen Stellen: der INMA-Zweig kannte
+ * die `LODM`/`LODO`-Vorspann-Folge gar nicht (426), der INOB-Zweig nur ein
+ * einzelnes `LODO` (427). Zusammen kostete das 63 + 780 Bloecke in drei
+ * Levels. Zwei Kopien derselben Grammatik driften auseinander -- deshalb
+ * jetzt eine.
+ *
+ * Grammatik, so wie sie im Korpus vorkommt:
+ *
+ *     ( LODM u16 count, count x f32 | LODO u16 index, u16 stufe )*
+ *     NAME u16 len, bytes
+ *     ( RADI 4 | BBOX 24 | ALPA 1 )*
+ *     MATR 48
+ *
+ * `LODM`/`LODO` werden dabei fuer die LOD-Buchhaltung mitgeschrieben.
+ * Rueckgabe: der Offset hinter `MATR`, oder der Stand, an dem der Lauf
+ * abbrach. `*got_matr` sagt, ob es so weit kam. */
+static int asw_read_prop_header(const uint8_t *data, int offset, int end,
+                                char *name, size_t name_sz,
+                                float matr[12], int *got_matr)
+{
+    *got_matr = 0;
+    if (name_sz) name[0] = '\0';
+
+    /* Vorspann: beliebig viele LODM/LODO in beliebiger Reihenfolge. */
+    while (offset + 4 <= end) {
+        uint32_t t;
+        memcpy(&t, data + offset, 4);
+        if (t == TAG_LODO && offset + 8 <= end) {
+            uint16_t li = 0, ll = 0;
+            memcpy(&li, data + offset + 4, 2);
+            memcpy(&ll, data + offset + 6, 2);
+            asw_lodo_add(g_registry_count - 1, (int)li, (int)ll);
+            offset += 8;
+            continue;
+        }
+        if (t == TAG_LODM && offset + 6 <= end) {
+            uint16_t lc = 0;
+            memcpy(&lc, data + offset + 4, 2);
+            int payload = offset + 6;
+            int avail = (end - payload) / 4;
+            asw_lodm_add(g_registry_count - 1, (int)lc, data + payload, avail);
+            offset = payload + (int)lc * 4;
+            if (offset > end) offset = end;
+            continue;
+        }
+        break;
+    }
+
+    if (offset + 4 > end) return offset;
+    uint32_t tag;
+    memcpy(&tag, data + offset, 4);
+    if (tag != TAG_NAME) return offset;          /* ohne Namen kein Prop */
+    offset = parse_name_tag(data, offset + 4, end, name, (int)name_sz);
+
+    while (offset + 4 <= end) {
+        uint32_t stag;
+        memcpy(&stag, data + offset, 4);
+        offset += 4;
+        if (stag == TAG_RADI) {
+            if (offset + 4 <= end) offset += 4;
+        } else if (stag == TAG_BBOX) {
+            if (offset + 24 <= end) offset += 24;
+        } else if (stag == TAG_ALPA) {
+            if (offset + 1 <= end) offset += 1;
+        } else if (stag == TAG_MATR) {
+            if (offset + 48 <= end) {
+                memcpy(matr, data + offset, 48);
+                *got_matr = 1;
+                offset += 48;
+            }
+            break;
+        } else {
+            offset -= 4;
+            break;
+        }
+    }
+    return offset;
+}
+
 int asw_load(const char *path, ObjectManager *mgr)
 {
     if (!game_ahf_find_entry(path)) {
@@ -3017,57 +3099,10 @@ gbsp_done:
             int got_matr = 0;
 
             int inma_start = offset;
-            int sp = offset;
-            while (sp + 4 <= file_size) {
-                uint32_t stag;
-                memcpy(&stag, data + sp, 4); sp += 4;
-                if (stag == TAG_NAME) {
-                    sp = parse_name_tag(data, sp, file_size, prop_name, sizeof(prop_name));
-                } else if (stag == TAG_RADI) {
-                    if (sp + 4 <= file_size) sp += 4;
-                } else if (stag == TAG_BBOX) {
-                    if (sp + 24 <= file_size) sp += 24;
-                } else if (stag == TAG_ALPA) {
-                    if (sp + 1 <= file_size) sp += 1;
-                } else if (stag == TAG_LODM) {
-                    /* (426) Ein `INMA`-Block kann mit `LODM`/`LODO` beginnen,
-                     * bevor `NAME` kommt -- gemessen: 63 von 203 in BEACHAREA,
-                     * 4 von 7 in MALL_GARAGE. Der Unterschilder-Lauf brach dort
-                     * ab, und der ganze Block ging verloren. Der INOB-Zweig
-                     * kannte den Fall ("LODO-first") seit langem, dieser nicht.
-                     * Die beiden Marken werden dabei weiterhin fuer die
-                     * LOD-Buchhaltung mitgeschrieben. */
-                    if (sp + 2 <= file_size) {
-                        uint16_t lc = 0;
-                        memcpy(&lc, data + sp, 2);
-                        sp += 2;
-                        int avail = (file_size - sp) / 4;
-                        asw_lodm_add(g_registry_count - 1, (int)lc, data + sp, avail);
-                        sp += (int)lc * 4;
-                        if (sp > file_size) sp = file_size;
-                    }
-                } else if (stag == TAG_LODO) {
-                    if (sp + 4 <= file_size) {
-                        uint16_t li = 0, ll = 0;
-                        memcpy(&li, data + sp,     2);
-                        memcpy(&ll, data + sp + 2, 2);
-                        asw_lodo_add(g_registry_count - 1, (int)li, (int)ll);
-                        sp += 4;
-                    }
-                } else if (stag == TAG_MATR) {
-                    if (sp + 48 <= file_size) {
-                        memcpy(prop_matr, data + sp, 48);
-                        got_matr = 1;
-                        sp += 48;
-                    }
-                    break;
-                } else {
-                    sp -= 4;
-                    break;
-                }
-            }
+            int sp = asw_read_prop_header(data, offset, file_size,
+                                          prop_name, sizeof(prop_name),
+                                          prop_matr, &got_matr);
             offset = sp;
-
             if (!(prop_name[0] && got_matr)) {
                 g_inma_nogate++;
                 if (!prop_name[0]) g_inma_noname++;
@@ -3194,82 +3229,16 @@ gbsp_done:
             int inob_resume = offset;
 
             if (inob_size >= 4 && offset + 4 <= inob_bound) {
-                /* (427) Vor dem `NAME` kann eine beliebige Folge von `LODM`
-                 * und `LODO` stehen. Bis hierher kannte dieser Zweig genau
-                 * zwei Faelle -- `NAME` sofort oder ein einzelnes `LODO`
-                 * davor -- und liess alles andere fallen. Gezaehlt ueber den
-                 * Bytestrom: `LODM` steht in `FACTORYAREA` 418-mal, in
-                 * `BEACHAREA` 343-mal und in `MALL_GARAGE` 19-mal direkt
-                 * hinter einem `INOB`. Genau derselbe Fehler wie im
-                 * INMA-Zweig (426), nur in der zweiten Kopie derselben
-                 * Grammatik. Jetzt wird die Folge durchlaufen, und die
-                 * Marken werden dabei fuer die LOD-Buchhaltung
-                 * mitgeschrieben. */
-                int name_start = -1;
-                int sp0 = offset;
-                while (sp0 + 4 <= inob_bound) {
-                    uint32_t t;
-                    memcpy(&t, data + sp0, 4);
-                    if (t == TAG_NAME) { name_start = sp0; break; }
-                    if (t == TAG_LODO && sp0 + 8 <= inob_bound) {
-                        uint16_t li = 0, ll = 0;
-                        memcpy(&li, data + sp0 + 4, 2);
-                        memcpy(&ll, data + sp0 + 6, 2);
-                        asw_lodo_add(g_registry_count - 1, (int)li, (int)ll);
-                        sp0 += 8;
-                        continue;
-                    }
-                    if (t == TAG_LODM && sp0 + 6 <= inob_bound) {
-                        uint16_t lc = 0;
-                        memcpy(&lc, data + sp0 + 4, 2);
-                        int payload = sp0 + 6;
-                        int avail = (inob_bound - payload) / 4;
-                        asw_lodm_add(g_registry_count - 1, (int)lc, data + payload, avail);
-                        sp0 = payload + (int)lc * 4;
-                        continue;
-                    }
-                    break;
-                }
-                if (name_start < 0) g_inob_nogate++;
+                char prop_name[128] = {0};
+                float prop_matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0};
+                int got_matr = 0;
+                int sp = asw_read_prop_header(data, offset, inob_bound,
+                                              prop_name, sizeof(prop_name),
+                                              prop_matr, &got_matr);
                 g_inob_seen++;
-                /* (427) Was die Vorspann-Schleife verbraucht hat, darf die
-                 * aeussere Schleife nicht noch einmal sehen -- sonst werden
-                 * `LODM`/`LODO` doppelt gezaehlt und, schlimmer, ihre
-                 * Nutzlast als Marken gelesen. Der erste Anlauf liess das
-                 * weg und kostete im Korpuslauf 53 Archive. */
-                if (sp0 > inob_resume) inob_resume = sp0;
-                if (name_start >= 0) {
-                    char prop_name[128] = {0};
-                    float prop_matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0};
-                    int got_matr = 0;
-                    int sp = name_start;
-
-                    /* read NAME tag + payload */
-                    sp += 4;
-                    sp = parse_name_tag(data, sp, inob_bound, prop_name, sizeof(prop_name));
-
-                    while (sp + 4 <= inob_bound) {
-                        uint32_t stag;
-                        memcpy(&stag, data + sp, 4); sp += 4;
-                        if (stag == TAG_RADI) {
-                            if (sp + 4 <= inob_bound) sp += 4;
-                        } else if (stag == TAG_BBOX) {
-                            if (sp + 24 <= inob_bound) sp += 24;
-                        } else if (stag == TAG_ALPA) {
-                            if (sp + 1 <= inob_bound) sp += 1;
-                        } else if (stag == TAG_MATR) {
-                            if (sp + 48 <= inob_bound) {
-                                memcpy(prop_matr, data + sp, 48);
-                                got_matr = 1;
-                                sp += 48;
-                            }
-                            break;
-                        } else {
-                            break;
-                        }
-                    }
-                    /* Genau hier steht im echten Strom das OBJE dieses
-                     * Objekts -- der Hauptlauf setzt dort wieder auf. */
+                if (!prop_name[0]) g_inob_nogate++;
+                if (sp > inob_resume) inob_resume = sp;
+                if (prop_name[0]) {
                     inob_resume = sp;
 
                     if (prop_name[0] && got_matr) {

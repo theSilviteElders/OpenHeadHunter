@@ -34218,3 +34218,77 @@ Wort:
    cd1-Level laufen zu lassen waere der Beleg, dass der Laderfehler korpusweit weg ist, nicht nur
    in der Stichprobe. Das ist ein Durchlauf ueber alle Archive und dauert entsprechend -- **ich
    fange so etwas nicht ungefragt an.** Sagen Sie Bescheid, wenn es laufen soll.
+
+---
+
+## (402) Beide Vorschlaege aus (401): das Zielwerkzeug und der Korpusbeleg
+
+### 1. `scene_preview --look <Namensteil>`
+
+Der Anlass stand in (401): dreimal hintereinander Kamerapositionen von Hand aus Diagnoseausgaben
+zusammengesucht, einmal davon daneben. Der Schalter zielt auf **alle** Objekte, deren Name den
+Teilstring enthaelt (ohne Gross-/Kleinschreibung), nimmt ihren gemeinsamen Schwerpunkt als Ziel und
+leitet den Abstand aus ihrer gemeinsamen Huelle ab. `--look-dist` erzwingt einen Abstand.
+
+Die Trefferzahl wird **immer** gedruckt, und das ist kein Schmuck: `--look HQ3_Light_turn_on`
+meldet 15 Treffer, waehrend nur 13 davon eine Farbbank tragen. Ein zu weiter Namensteil verschoebe
+sonst still das Bild.
+
+    [scene] --look 'HQ3_Light_turn_on': 15 Treffer (erster 'HQ3_Light_turn_on11'),
+            Ziel (9302, 1178, 11759), Huelle 955
+
+Kein Treffer bricht mit Meldung ab statt auf die Levelmitte zurueckzufallen -- ein stiller Rueckfall
+waere genau der Fehler, den (401) gemacht hat.
+
+### 2. Der Ladefehler aus (395), jetzt ueber alle 81 Archive
+
+`tools/asw_walk_sweep.sh` laedt je Archiv das erste `.ASW` und sammelt die zwei Zahlen ein, die der
+Lader selbst meldet. Erster Durchlauf:
+
+    Archive gesamt      81
+      sauber            50
+      mit Befund         5
+      ohne .ASW/GBSP    26
+    Blindlaufstrecken    4
+
+Die Stichprobe aus (395) hatte also **nicht** gereicht: fuenf Archive trugen noch etwas. Zwei
+Ursachen, beide wieder in `docs/formats.md` seit dem 2026-08-08 beschrieben und im Port nie
+umgesetzt -- dasselbe Muster wie `LMAP`/`INOB`/`COLA`/`UVAN`:
+
+- **`FILT` traegt eine geschachtelte FourCC.** Der Port las sie als eigenstaendiges Tag. Das ging
+  gut, solange sie `BILI` hiess -- die hatte zufaellig einen eigenen, leeren Fall. Im Korpus stehen
+  **12 mal `NONE`** gegen **51 929 mal `BILI`**, und an diesen zwoelf brach der Leser ab
+  (`FACTORYAREA`, `RACE`). Ein Fehler, der zu 99,98 % unsichtbar war.
+- **`VISA` fehlte ganz** (Eintrag 26 der 27er-Tabelle, `u16 len` + `len` Byte). Im ganzen Korpus
+  zweimal, beide Male mit Laenge 0 -- und beide Male ein Abbruch (`E3_MALL_SHOPPINGAREA` bei
+  0xe9, gleich am Dateianfang, 5772 Byte blind; `E3_MALL_MUSICSHOP`, 3408 Byte).
+
+Zweiter Durchlauf:
+
+    Archive gesamt      81
+      sauber            54
+      mit Befund         1
+      ohne .ASW/GBSP    26
+    Blindlaufstrecken    0
+
+### Der eine verbleibende Befund ist der Beweis, dass die Probe funktioniert
+
+`BEACHAREA` meldet weiterhin **eine** Marke, die der Bytescan sieht und der Lauf nicht -- bei
+`0x3e46cd`. Genau diese Adresse steht seit dem 2026-08-08 in `docs/formats.md`: der *zufaellige*
+`OBJS`-Bytetreffer innerhalb von Fliesskommadaten, nicht tag-ausgerichtet. Nachgerechnet:
+`0x3e46cd % 4 == 1`, davor stehen Floats (`... ff ff 60 42 b0 c4 00 77`), danach wieder welche.
+Der Lader zaehlt 3567 OBJS, im Strom stehen 3568, und der groesste Bodendreiecks-Index (3622) passt
+in das Register (3625).
+
+Die Probe hat also einen dokumentierten Falschtreffer unabhaengig wiedergefunden, ohne die Notiz zu
+kennen -- und sonst nichts. Genau das wollte man von einer Methode wissen, bevor man ihrem
+"0 Befunde" glaubt.
+
+### Naechster Schritt
+
+Der `.ASW`-Tag-Lauf ist damit korpusweit sauber, und `tools/asw_walk_sweep.sh` haelt das
+nachpruefbar. Offen bleibt eine Zahl, die dieser Durchlauf nebenbei geliefert hat: **26 der 81
+Archive tragen ueberhaupt kein `.ASW` mit `GBSP`.** Das sind Menues, Filme, Gegner- und
+Heldenarchive -- plausibel, aber nicht geprueft. Eine Liste dieser 26 gegen das bekannte
+Archivinventar zu halten waere der billige Test, ob dort wirklich nur Nicht-Level stehen oder ob
+ein Level durchgerutscht ist.

@@ -3496,7 +3496,7 @@ and is registered into the shared `&DAT_8c2d3030` object array.
 |---|---|---|
 | 0 | `INMA` | **none** — sets the record's mode byte to 1 |
 | 1 | `INOB` | `u16` — sets the mode byte to 2 |
-| 2 | `LODM` | `u16 count` + `count × f32` — the LOD **switch-distance table**. **Korrigiert (419): die Werte werden NICHT quadriert, sondern mit 100.0 multipliziert** (Literal `0x8c0bb234`); eine `0.0` wird vorher durch `0.001` ersetzt. Also `v = (v == 0 ? 0.001 : v) * 100`. Allocates a parallel `count`-entry pointer array whose slot 0 is the object itself |
+| 2 | `LODM` | `u16 count` + `count × f32` — the LOD **switch-distance table**. **Korrigiert (419): die Werte werden NICHT quadriert, sondern mit 100.0 multipliziert** (Literal `0x8c0bb234`); eine `0.0` wird vorher durch `0.001` ersetzt. Also `v = (v == 0 ? 0.001 : v) * 100`. Allocates a parallel `count`-entry pointer array whose slot 0 is the object itself. **Verbraucher (420): `FUN_8c0c503c`** — misst den Abstand Objekt ↔ Kamera (`FUN_8c0cd442(objpos, objpos, DAT_8c148848 + 0x30)`) und läuft über die Tabelle, bis ein Schwellwert größer als der Abstand ist. **Das Vorzeichen ist ein Modus, kein Wachposten**: ein positiver Eintrag wird direkt verglichen, ein negativer vorher mit dem globalen `_DAT_8c23fcc0` multipliziert (absolute gegen relative Entfernung) |
 | 3 | `LODO` | `u16 registry_index` + `u16 lod_level` — resolves `registry_index` against the same `&DAT_8c2d3030` array and copies that object's `+3` byte (its `ALPA` value) |
 | 4 | `NAME` | `u16 len` + bytes — read into a stack scratch and **discarded**; a placed static object keeps no name at runtime (the scratch is reused only to name the object in the error message) |
 | 5 | `GNDO` | **none** — a flag |

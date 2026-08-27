@@ -33772,3 +33772,50 @@ dieselbe Kamera in `scene_preview` mit `HH_ASW_LMAP=0 HH_ASW_INOB=0 HH_ASW_COLA=
 und ohne -- was 172 zusaetzliche Objekte in `E2_GASSTATION` tatsaechlich zeigen, und ob sie an
 plausiblen Stellen stehen oder als Haufen im Ursprung. Die Kontrollseite ist eingebaut, also
 kostet der Vergleich nur zwei Laeufe.
+
+---
+
+## (396) Das Bild: die Tankstelle war vorher gar nicht da
+
+(395) schloss mit "ein Bild ist jetzt der billigste Test". Zwei Laeufe von `scene_preview`,
+dieselbe Kamera (`--top`), einmal mit allen vier Abschaltern und einmal ohne:
+
+| | Objekte | gezeichnet | Vertices | groesster Vertexradius |
+|---|---|---|---|---|
+| alle Schalter aus | 234 | 177 | 4 527 | 28 953 bei `toilet_chain` |
+| neu | 404 | 388 | 13 610 | 30 520 bei `Ground Object` |
+
+Das alte Bild ist ein Gestoeber einzelner Polygone um eine leere Mitte. Das neue zeigt ein
+**Gebaeude**: Boden, Aussenwaende, Innenwaende, Dachflaeche, Texturdetail. Die Frage aus (395)
+("stehen sie an plausiblen Stellen oder als Haufen im Ursprung?") beantwortet sich damit von
+selbst -- sie stehen dort, wo eine Tankstelle steht.
+
+Der Wechsel beim groessten Objekt ist der sprechendste Einzelbefund: **`Ground Object` war unter
+den verlorenen.** Der Boden des Levels wurde nicht geladen.
+
+### Was das Bild NICHT repariert hat
+
+Die grossen grauen Flaechen, die in beiden Bildern nach links und rechts aus dem Level
+herausragen, und die senkrechte Nadel oben sind **unveraendert** vorhanden. Sie gehoeren also
+nicht zu diesem Fehler und sind durch ihn auch nicht erklaert. Das ist eine eigene, offene Sache;
+sie hier zu erwaehnen kostet nichts und verhindert, dass der naechste Durchgang sie faelschlich
+als Rest von (395) liest.
+
+### Nachtrag zur Kontrollstellung aus (395)
+
+(395) vermerkte, die Stellung mit allen vier Schaltern aus sei nicht gefahren worden. Sie ist es
+jetzt: **237 OBJS / 234 Objekte**, gegenueber 235 / 232 vor dem Umbau. Die Differenz ist +2 und
+stammt aus der Kappungskorrektur bei `SIND`/`POIN`/`UVVE`, die bewusst keinen Schalter hat. Der
+Rueckbau ist damit so vollstaendig, wie er sein kann, und die verbleibende Abweichung ist
+benannt und beziffert statt bloss vermutet.
+
+### Naechster Schritt
+
+Die neuen Objekte sind da und stehen richtig -- ob sie auch richtig AUSSEHEN, ist eine andere
+Frage. Zwei Dinge sind jetzt guenstig zu pruefen, beide ohne Ratespiel:
+
+1. `COLA` ist als ARGB-Farbfeld belegt, wird aber weiterhin nur uebersprungen. Ob die
+   Inline-Geometrie ohne diese Farben flach wirkt, laesst sich am selben Bildpaar ablesen,
+   sobald das Feld eingelesen ist.
+2. Dasselbe Bildpaar fuer ein zweites Level (`E2_HQ_3` verlor 52 %, das staerkste Verhaeltnis im
+   Korpus), damit der Befund nicht an einer Datei haengt.

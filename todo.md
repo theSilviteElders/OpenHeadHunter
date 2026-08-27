@@ -35025,3 +35025,61 @@ Die Farbkette ist damit vollstaendig gelesen: COLA-Zustaende (503), Helligkeit (
 einzige Rest dieser Serie, fuer den kein Leser gefunden wurde. Der naechste Schritt liegt aber
 woanders: `(410)` haengt weiter an der Frage, wo die geteilten LODO-Modelle gezeichnet werden, und
 dafuer braucht es die zwei Zeilen in `obj_render()`.
+
+## (414) (410) geschlossen: die geteilte Geometrie stand die ganze Zeit richtig da
+
+Drei Nahaufnahmen waren in (410) leer geblieben, und ich hatte den Ort als offen vermerkt. Er war
+nie das Problem.
+
+### Zwei Sackgassen, beide geprueft statt vermutet
+
+**Erstens** fiel beim Lesen von `obj_render()` auf, dass es im Weltmatrixfall **nur** `OPAQUE` und
+`PUNCHTHROUGH` zeichnet -- `TRANSPARENT`/`ADDITIVE` fallen dort in ein leeres `default:`. Meine
+Torzaehlung in (410) liess alle vier durch und haette das uebersehen. Nachgezaehlt: alle 272
+geteilten Objekte haben `draw_type 0` (OPAQUE) und Weltmatrix, werden also wirklich gezeichnet.
+Saubere Sackgasse.
+
+**Zweitens** die Verwandlungsrechnung. `obj_render()` schreibt fuer diesen Fall woertlich
+
+    tx = r[0]*x + r[1]*y + r[2]*z + r[3]
+
+Das ist **genau mein erster Versuch aus (410)**. Der zweite hat ihn anhand von `AGENTS.md`'
+Zeilenvektorregel "korrigiert" und dadurch kaputtgemacht: die Regel gilt fuer `mul_3x4`, nicht fuer
+diesen Aufrufer. Doku lesen ersetzt nicht, den Aufrufer zu lesen -- und eine Korrektur, die eine
+richtige Rechnung falsch macht, ist teurer als der urspruengliche Fehler.
+
+### Der wirkliche Grund ist banal
+
+Die Huellbox je Objekt mitgedruckt:
+
+    'O2F_LOD1_tree_trunk01': Mitte 71712 290 51502, Groesse 1 x 17 x 1
+    'O2F_LOD1_tree_trunk02': Mitte 81540  29 58384, Groesse 1 x 17 x 1
+    'O2F_LOD1_tree_trunk03': Mitte 76979  99 51959, Groesse 0 x  7 x 0
+
+**Ein Einheit breit, siebzehn hoch** -- in einem Level, das 190 000 Einheiten misst. Meine
+Nahaufnahmen standen 300 bis 700 Einheiten entfernt, also zwanzig- bis vierzigmal zu weit. Aus
+22 Einheiten Abstand:
+
+    nicht-Hintergrund 2107 Bildpunkte, 299 Farben
+
+Die Geometrie stand die ganze Zeit an der berechneten Stelle. Und die Gesamt-Huellbox aller
+geteilten Objekte -- x[-13795..85159] y[-558..1486] z[-4387..62478] -- liegt sauber im Level und in
+Bodenhoehe, nicht irgendwo im Nichts.
+
+**Damit ist die LODO-Kette von Ende zu Ende belegt:** Registerindex gelesen (408), Ziel aufgeloest,
+Modell geteilt (409), an der richtigen Stelle gezeichnet (414).
+
+### Was daran noch fragwuerdig ist
+
+Ein LOD1-Baumstamm von 1 x 17 Einheiten ist als *Darstellung* unplausibel; als **Stellvertreter**
+ist er es nicht. `project_lod_object_resolution` hat fuer `LODdummy_*` genau das gefunden -- "a
+plain 8-vertex box, a collision/occlusion proxy". Vier Vertices und ein Strich passen in dieselbe
+Familie. Ob diese Stufen ueberhaupt gezeichnet gehoeren oder nur der Entfernungsauswahl dienen, ist
+**nicht** geklaert und wird hier nicht behauptet.
+
+### Was ich mir haette sparen koennen
+
+Vier Nahaufnahmen, zwei Rechenversuche und eine falsche "Korrektur" -- und die Frage war mit einer
+Zeile beantwortet, die die **Groesse** ausdruckt. Ein Schwerpunkt sagt, wo etwas ist; ob man es
+sieht, entscheidet die Ausdehnung. Beim naechsten "nichts zu sehen" gehoert die Groesse in die
+erste Messung, nicht in die fuenfte.

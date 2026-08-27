@@ -14819,24 +14819,46 @@ static void api_406(asb_script_t *s)   /* [406] FUN_8c027cc0  trigger_vertex_col
      * triggers per sibling. Ground-truthed via FUN_8c027cc0 (todo.md's
      * "Block 2 deep pass, batch 21" find). No such flash effect exists
      * on this port, so pop the value to keep the stack balanced
-     * (previous stub popped nothing — same bug class as API[397] etc.). */
+     * (previous stub popped nothing — same bug class as API[397] etc.).
+     *
+     * KORREKTUR 2026-08-27, todo (399): "near-identical siblings" stimmt
+     * nicht. Im Maschinencode (Ghidras C ist hier FPSCR-Rauschen, siehe
+     * (364)) enthaelt FUN_8c113154 `fmul` und `fdiv` und bildet zuerst
+     * `(r+g+b)/3`, den Grauwert, gefolgt von Gleichheitsvergleichen der
+     * Kanaele untereinander -- der uebliche Kurzschluss "schon grau" einer
+     * Saettigungs-/HSV-Rechnung. FUN_8c113514 (API[407]) hat **kein**
+     * `fmul` und **kein** `fdiv`. Die beiden tun verschiedene Dinge.
+     * API[407] ist deshalb aufgeloest und verdrahtet, dieser hier nicht:
+     * die genaue Rechnung ist nicht gelesen, und ein zweiter Handler mit
+     * geratener Formel waere schlimmer als ein ehrlicher Rumpf. */
     asb_pop_float(s);
 }
 
 static void api_407(asb_script_t *s)   /* [407] FUN_8c027ce8  trigger_vertex_color_flash_b (tentative) */
 {
-    /* DC: byte-identical shape to API[406] above except it forwards to
-     * the sibling FUN_8c113514. Independently re-verified this round
-     * (initial partial read of `FUN_8c113514` looked like a different,
-     * smaller function — confirmed by reading further that it DOES
-     * extract per-vertex packed-ARGB channel bytes (`>>0x18` alpha,
-     * `&0xff0000` red, `&0xff00` green, `&0xff` blue) from the same
-     * kind of object list and blends them toward the popped target
-     * color, matching `API[406]`'s "vertex color flash" framing
-     * exactly — the sibling relationship holds). Ground-truthed via
-     * FUN_8c027ce8/FUN_8c113514. Pop the value (previous stub already
-     * did this correctly — label-only fix). */
-    asb_pop_float(s);
+    /* DC: pops 1 float and forwards it to FUN_8c113514. Die frueheren
+     * Notizen hier sagten "byte-identical shape to API[406]" und
+     * "blends them toward the popped target color". Beides ist falsch,
+     * korrigiert 2026-08-27 (todo (399)) aus der Zerlegung von
+     * 0x8c113514 -- Ghidras C ist an dieser Stelle FPSCR-Rauschen und
+     * war die Quelle beider Fehler:
+     *
+     *   fuer jedes Objekt der Liste 0x8c2d3030 mit Modusbyte 0,
+     *   fuer jeden Eintrag k < obj+0x20 seines Farbfelds obj+0x2c:
+     *       r += delta; g += delta; b += delta;   je geklemmt auf [0,255]
+     *
+     * Kein Zielwert, keine Mischung -- ein **Helligkeitsversatz**. Alpha
+     * wird ausgepackt und unveraendert wieder eingepackt. Im Code stehen
+     * genau drei echte `fadd fr3,fr2` und vier Klemmpaare gegen 0.0 und
+     * 255.0 (Literal 0x8c1136d8); `fmul`/`fdiv` kommen nicht vor.
+     *
+     * Dasselbe Farbfeld, in das API[503] eine COLA-Zeile kopiert -- siehe
+     * (398). `asw_shift_vertex_colors()` fuehrt den Versatz aus. */
+    float delta = asb_pop_float(s);
+    int touched = asw_shift_vertex_colors(delta);
+    if (getenv("HH_COLA_TRACE"))
+        fprintf(stderr, "[api407] Helligkeit %+g -> %d Objekte\n",
+                (double)delta, touched);
 }
 
 static void api_408(asb_script_t *s)   /* [408] FUN_8c027d10  start_named_subobject -- was mislabeled "play_named_animation_clip" */

@@ -33998,3 +33998,79 @@ Zwei Faeden, sauber getrennt zu halten:
 2. Die `+0xf0`-Stufe wird gesetzt, aber vom Port nirgends gelesen; `FUN_8c114954`s Rechnung ueber
    `+0xe0`/`+0xd8` bleibt unbenutzt. Ob sie ueberhaupt etwas Sichtbares steuert, ist offen -- der
    Farbtausch laeuft ohne sie.
+
+---
+
+## (399) API[406] und API[407] sind KEINE Geschwister
+
+(398) schloss mit der Warnung, `trigger_vertex_color_flash_a/b` fuehrten in eine andere
+Funktionsfamilie (`0x8c113xxx`) als die dort aufgeloeste (`0x8c114xxx`), und das gehoere geprueft,
+"bevor jemand die beiden zusammenlegt". Geprueft -- und die Familie war die kleinere Ueberraschung.
+
+### Sie fassen dasselbe Feld an
+
+`FUN_8c113514` laeuft ueber dieselbe Objektliste `_DAT_8c2d3030` (Modusbyte 0) und ueber
+`obj+0x2c` der Laenge `obj+0x20` -- also genau das Farbfeld, in das API[503] eine COLA-Zeile
+kopiert. Der tentative Name lag inhaltlich richtig: es geht um Vertexfarben.
+
+### Aber sie tun Verschiedenes, und der alte Vermerk sagte das Gegenteil
+
+Im Port stand seit dem Fund: *"byte-identical shape to API[406] above"* und *"blends them toward
+the popped target color"*. Beides ist falsch. Zaehlt man die Gleitkommabefehle im Maschinencode:
+
+| | `fadd`/`fsub` echt | `fmul` | `fdiv` |
+|---|---|---|---|
+| `FUN_8c113154` (API[406]) | viele | **14** | **12** |
+| `FUN_8c113514` (API[407]) | **3** | 0 | 0 |
+
+`FUN_8c113514` ist ein **Helligkeitsversatz**, nichts weiter:
+
+    fuer jeden Eintrag k < obj+0x20 des Farbfelds obj+0x2c:
+        r += delta; g += delta; b += delta;   je geklemmt auf [0,255]
+
+Kein Zielwert, keine Mischung. Alpha wird ausgepackt und unveraendert wieder eingepackt. Die drei
+echten `fadd fr3,fr2` und die vier Klemmpaare gegen `0.0` und `255.0` (Literal `0x8c1136d8`) stehen
+so im Code.
+
+`FUN_8c113154` dagegen bildet zuerst `(r+g+b)/3` -- den Grauwert -- und vergleicht danach die
+Kanaele auf Gleichheit, der uebliche Kurzschluss "schon grau" einer Saettigungsrechnung. Die
+genaue Formel ist **nicht** gelesen, und der Handler bleibt deshalb ein ehrlicher Rumpf. Ein
+zweiter Handler mit geratener Formel waere schlimmer als keiner.
+
+### Woher der Fehler kam
+
+Aus Ghidras C. `FUN_8c113514` dekompiliert zu einer Kette aus `CONCAT44(x + y, x)`,
+`in_FPSCR_SZ`-Verzweigungen und vierzehn "Removing unreachable block"-Warnungen -- der bekannte
+Fall aus (364), wo der Dekompilierer den FPSCR-Modus des SH-4 nicht ausdruecken kann. Wer das
+liest, sieht Mischungen, wo Additionen stehen. Die Zerlegung sieht drei `fadd` und sonst nichts.
+**Bei allem, was die FPU des SH-4 anfasst, ist Ghidras C kein Beleg.**
+
+### Verdrahtet
+
+`asw_shift_vertex_colors(delta)` in `src/asw_loader.c`, aufgerufen aus `api_407`. Dazu ein
+Nebengewinn: die Zuordnung "Dateireihenfolge der `ARGB`-Eintraege -> Platz in `vert_argb[]`", die
+(398) nur bei vorhandenem COLA anlegte, wird jetzt **immer** gefuehrt (`AOBModel.argb_slots`).
+Sie ist das Gegenstueck zu `obj+0x2c`/`obj+0x20` und wird von beiden Systemen gebraucht.
+`E2_GASSTATION`: 387 der 404 Objekte tragen ein Farbfeld.
+
+Selbsttest mit WERTEN, und bewusst so gewaehlt, dass zwei Faelle klemmen muessen -- ein Test, der
+nur die Mitte trifft, saehe eine fehlende Klemme nicht:
+
+    delta  +40, 387 Objekte; vorher ff929292, erwartet ffbababa, nachher ffbababa -> PASST
+    delta  -40, 387 Objekte; vorher ff929292, erwartet ff6a6a6a, nachher ff6a6a6a -> PASST
+    delta +200, 387 Objekte; vorher ff929292, erwartet ffffffff, nachher ffffffff -> PASST
+    delta -200, 387 Objekte; vorher ff929292, erwartet ff000000, nachher ff000000 -> PASST
+
+Der COLA-Selbsttest aus (398) laeuft nach dem Umbau unveraendert durch (101 bzw. 7 Objekte,
+Zeile 1, PASST) -- die Umstellung auf `argb_slots` ist also neutral.
+
+### Naechster Schritt
+
+Drei Dinge liegen jetzt nebeneinander und schreiben in dasselbe Farbfeld: COLA-Zustaende
+(API[503]), Helligkeitsversatz (API[407]) und die ungelesene Saettigungsrechnung (API[406]). Was
+fehlt, ist die **Reihenfolge**: der Versatz ist zerstoerend, er addiert auf den aktuellen Stand
+statt auf einen Grundwert. Zwei Aufrufe hintereinander verdoppeln ihn, und ein spaeterer
+COLA-Zustand loescht ihn. Auf der DC ist das genauso -- `FUN_8c113514` liest und schreibt
+`obj+0x2c` -- aber ob das Spiel sich darauf verlaesst oder die Aufrufer immer paarweise
+`+delta`/`-delta` kommen, ist ungeprueft. Die Aufrufstellen im Korpus zaehlen und ihre Argumente
+ausdrucken waere der billige Test; `tools/api_string_args.py`/`api_num_args.py` koennen das schon.

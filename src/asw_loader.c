@@ -1040,15 +1040,20 @@ done:
      * COLA-Fall. Passt die Laenge nicht, wird die Bank verworfen statt
      * halb angewandt: eine falsch zugeordnete Farbe waere schlimmer als
      * gar keine. */
-    if (model->cola_rows) {
-        if (g_argb_dst_count == model->cola_width && model->cola_width > 0) {
-            int *dst = (int *)malloc(sizeof(int) * (size_t)model->cola_width);
-            if (dst) {
-                memcpy(dst, g_argb_dst, sizeof(int) * (size_t)model->cola_width);
-                model->cola_dst = dst;
-            }
+    if (g_argb_dst_count > 0) {
+        int *sl = (int *)malloc(sizeof(int) * (size_t)g_argb_dst_count);
+        if (sl) {
+            memcpy(sl, g_argb_dst, sizeof(int) * (size_t)g_argb_dst_count);
+            model->argb_slots      = sl;
+            model->argb_slot_count = g_argb_dst_count;
         }
-        if (!model->cola_dst) {
+    }
+    if (model->cola_rows) {
+        /* Die Zeile passt nur, wenn sie genauso lang ist wie das Farbfeld
+         * des Objekts -- der ROM setzt das voraus (FUN_8c1147f0 laeuft ueber
+         * `A` und schreibt in ein Feld der Laenge `obj+0x20`). Passt es
+         * nicht, wird die Bank verworfen statt halb angewandt. */
+        if (model->argb_slot_count != model->cola_width || model->cola_width <= 0) {
             free(model->cola_rows);
             model->cola_rows = NULL;
             model->cola_states = model->cola_width = 0;
@@ -2114,6 +2119,55 @@ static void asw_registry_add(AswRegKind kind, int file_off)
  * und ist hier bewusst nur vorgesehen, nicht benutzt.
  *
  * Gibt die Zahl der veraenderten Objekte zurueck. */
+/* (399) API[407] -- Helligkeitsversatz auf allen Vertexfarben.
+ *
+ * ROM: `FUN_8c113514(delta)` laeuft ueber dieselbe Objektliste wie der
+ * COLA-Rundruf (`_DAT_8c2d3030`, Modusbyte 0), und je Objekt ueber dessen
+ * Farbfeld `obj+0x2c` der Laenge `obj+0x20`:
+ *
+ *     r += delta; g += delta; b += delta;   je auf [0,255] geklemmt
+ *
+ * Alpha bleibt unberuehrt -- es wird ausgepackt und unveraendert wieder
+ * eingepackt. Aus der Zerlegung von 0x8c113514 abgelesen, nicht aus dem
+ * Ghidra-C: dessen `CONCAT44`-Ketten sind hier reines FPSCR-Rauschen (der
+ * bekannte Fall aus (364)). Im Maschinencode stehen genau drei echte
+ * `fadd fr3,fr2` und vier Klemmpaare gegen 0.0 und 255.0 (0x8c1136d8).
+ *
+ * Gibt die Zahl der veraenderten Objekte zurueck. */
+int asw_shift_vertex_colors(float delta)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return 0;
+    int touched = 0;
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (!o || !o->aob_model) continue;
+        AOBModel *m = o->aob_model;
+        if (!m->argb_slots || m->argb_slot_count <= 0) continue;
+        for (int k = 0; k < m->argb_slot_count; k++) {
+            int vi = m->argb_slots[k];
+            if (vi < 0 || vi >= AOB_MAX_VERTICES) continue;
+            uint32_t c = m->vert_argb[vi];
+            float ch[3] = {
+                (float)((c >> 16) & 0xff),
+                (float)((c >>  8) & 0xff),
+                (float)( c        & 0xff),
+            };
+            for (int q = 0; q < 3; q++) {
+                ch[q] += delta;
+                if (ch[q] < 0.0f)   ch[q] = 0.0f;
+                if (ch[q] > 255.0f) ch[q] = 255.0f;
+            }
+            m->vert_argb[vi] = (c & 0xff000000u)
+                             | ((uint32_t)ch[0] << 16)
+                             | ((uint32_t)ch[1] <<  8)
+                             |  (uint32_t)ch[2];
+        }
+        touched++;
+    }
+    return touched;
+}
+
 int asw_apply_color_state(int group, int level)
 {
     ObjectManager *mgr = objman_get_global();
@@ -2123,14 +2177,14 @@ int asw_apply_color_state(int group, int level)
         GameObject *o = objman_get(mgr, i);
         if (!o || !o->aob_model) continue;
         AOBModel *m = o->aob_model;
-        if (!m->cola_rows || !m->cola_dst || m->cola_width <= 0) continue;
+        if (!m->cola_rows || !m->argb_slots || m->cola_width <= 0) continue;
         if (group >= 0 && m->cola_group != group) continue;
         int row = level + 1;
         if (row < 0) row = 0;
         if (row >= m->cola_states) row = m->cola_states - 1;
         const uint32_t *src = m->cola_rows + (size_t)row * (size_t)m->cola_width;
         for (int k = 0; k < m->cola_width; k++) {
-            int vi = m->cola_dst[k];
+            int vi = m->argb_slots[k];
             if (vi >= 0 && vi < AOB_MAX_VERTICES)
                 m->vert_argb[vi] = src[k];
         }
@@ -3053,7 +3107,7 @@ done:
             for (int i = 0; m2 && i < m2->count && !pick; i++) {
                 GameObject *o = objman_get(m2, i);
                 if (o && o->aob_model && o->aob_model->cola_rows &&
-                    o->aob_model->cola_dst)
+                    o->aob_model->argb_slots)
                     pick = o->aob_model;
             }
             if (!pick) {
@@ -3062,7 +3116,7 @@ done:
                 int row = want + 1;
                 if (row < 0) row = 0;
                 if (row >= pick->cola_states) row = pick->cola_states - 1;
-                int slot = pick->cola_dst[0];
+                int slot = pick->argb_slots[0];
                 uint32_t vorher = (slot >= 0) ? pick->vert_argb[slot] : 0;
                 uint32_t erwartet = pick->cola_rows[(size_t)row * pick->cola_width];
                 int n = asw_apply_color_state(-1, want);
@@ -3072,6 +3126,45 @@ done:
                         want, row, pick->cola_states, n, slot,
                         vorher, erwartet, nachher,
                         (nachher == erwartet) ? "PASST" : "PASST NICHT");
+            }
+        }
+    }
+    /* (399) Selbsttest des Helligkeitsversatzes. Drei Werte je Kanal, und
+     * bewusst so gewaehlt, dass zwei davon klemmen muessen: mit +200 muss
+     * ein Kanal auf 255 stehenbleiben, mit -200 auf 0. Ein Test, der nur
+     * die Mitte trifft, wuerde eine fehlende Klemme nicht sehen. */
+    {
+        const char *e = getenv("HH_VCOL_SELFTEST");
+        if (e && *e) {
+            float d = (float)atof(e);
+            ObjectManager *m2 = objman_get_global();
+            AOBModel *pick = NULL;
+            for (int i = 0; m2 && i < m2->count && !pick; i++) {
+                GameObject *o = objman_get(m2, i);
+                if (o && o->aob_model && o->aob_model->argb_slots &&
+                    o->aob_model->argb_slot_count > 0)
+                    pick = o->aob_model;
+            }
+            if (!pick) {
+                fprintf(stderr, "[vcol-test] kein Objekt mit Farbfeld in '%s'\n", path);
+            } else {
+                int slot = pick->argb_slots[0];
+                uint32_t vor = (slot >= 0) ? pick->vert_argb[slot] : 0;
+                int er[3];
+                for (int q = 0; q < 3; q++) {
+                    float v = (float)((vor >> (16 - 8 * q)) & 0xff) + d;
+                    if (v < 0.0f) v = 0.0f;
+                    if (v > 255.0f) v = 255.0f;
+                    er[q] = (int)v;
+                }
+                uint32_t erw = (vor & 0xff000000u) | ((uint32_t)er[0] << 16)
+                             | ((uint32_t)er[1] << 8) | (uint32_t)er[2];
+                int n = asw_shift_vertex_colors(d);
+                uint32_t nach = (slot >= 0) ? pick->vert_argb[slot] : 0;
+                fprintf(stderr, "[vcol-test] delta %+g, %d Objekte; Platz %d: "
+                                "vorher %08x, erwartet %08x, nachher %08x -> %s\n",
+                        (double)d, n, slot, vor, erw, nach,
+                        (nach == erw) ? "PASST" : "PASST NICHT");
             }
         }
     }

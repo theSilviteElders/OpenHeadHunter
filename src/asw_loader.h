@@ -64,6 +64,10 @@ typedef struct {
  * Rueckgabe: Zahl der veraenderten Objekte. Siehe (398). */
 int                asw_apply_color_state(int group, int level);
 
+/* API[407]: Helligkeitsversatz auf allen Vertexfarben (FUN_8c113514).
+ * Rueckgabe: Zahl der veraenderten Objekte. Siehe (399). */
+int                asw_shift_vertex_colors(float delta);
+
 /* Das gemeinsame Objektregister des zuletzt geladenen Levels. */
 int                asw_registry_count(void);
 const AswRegEntry *asw_registry_entry(int i);

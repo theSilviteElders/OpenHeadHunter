@@ -43,6 +43,9 @@
 
 static void level_world_hook(void)
 {
+    /* (410) Bei `HH_ONLY_SHARED=1` auch die Kollisionsgeometrie weglassen --
+     * sonst fuellt sie das Bild und die Frage bleibt unbeantwortet. */
+    if (getenv("HH_ONLY_SHARED")) return;
     /* Genau das, was `game_main.c`s Post-Render-Haken fuer die Welt tut. */
     render_bspg_geometry();
 }
@@ -337,6 +340,81 @@ int main(int argc, char **argv)
         fprintf(stderr, "[scene] objman: %d Plaetze, %d aktiv, %d mit Modell "
                         "(davon %d ohne Geometrie: %d mit Lichtern, %d mit Skripten)\n",
                 m ? m->count : 0, act, geo, empty, empty_lit, empty_scr);
+        /* (410) Warum wird ein geteiltes Modell nicht gezeichnet? Die
+         * Torbedingungen von `objman_render_all()`/`obj_render()` je Objekt
+         * mit `model_shared` durchzaehlen -- und zum Vergleich dieselben
+         * Zahlen fuer deren ZIELE. Wenn das Ziel durchkommt und der
+         * Verweiser nicht, liegt es an den Flaggen, nicht am Modell. */
+        {
+            int sh = 0, no_vis = 0, no_act = 0, rm2 = 0, bad_draw = 0, bones = 0, pass = 0;
+            for (int i = 0; m && i < m->count; i++) {
+                const GameObject *o = objman_get(m, i);
+                if (!o || !o->aob_model || !o->model_shared) continue;
+                sh++;
+                if (!(o->flags & OBJ_FLAG_VISIBLE)) { no_vis++; continue; }
+                if (!(o->flags & OBJ_FLAG_ACTIVE))  { no_act++; continue; }
+                if (o->render_mode == 2)            { rm2++;    continue; }
+                if (o->draw_type != OBJ_DRAW_OPAQUE && o->draw_type != OBJ_DRAW_PUNCHTHROUGH &&
+                    o->draw_type != OBJ_DRAW_TRANSPARENT && o->draw_type != OBJ_DRAW_ADDITIVE) {
+                    bad_draw++; continue;
+                }
+                if (o->aob_model->node_count > 0) bones++;
+                pass++;
+            }
+            /* (410) `HH_ONLY_SHARED=1`: alles ausser den geteilten Modellen
+             * unsichtbar schalten. Wenn das Bild dann leer ist, wird nichts
+             * gezeichnet; wenn etwas erscheint, lag es an der Ueberdeckung. */
+            if (getenv("HH_ONLY_SHARED")) {
+                int hidden = 0;
+                for (int i = 0; m && i < m->count; i++) {
+                    GameObject *o = objman_get(m, i);
+                    if (!o || o->model_shared) continue;
+                    if (o->flags & OBJ_FLAG_VISIBLE) { o->flags &= ~OBJ_FLAG_VISIBLE; hidden++; }
+                }
+                fprintf(stderr, "[scene] nur geteilte: %d andere Objekte ausgeblendet\n", hidden);
+            }
+            /* (410) Wo landen die Dreiecke wirklich? Schwerpunkt des Modells
+             * durch dieselbe Rechnung schicken, die der Zeichenpfad benutzt:
+             * Weltmatrix wenn gesetzt, sonst Position addieren. */
+            {
+                int shown = 0;
+                for (int i = 0; m && i < m->count && shown < 5; i++) {
+                    const GameObject *o = objman_get(m, i);
+                    if (!o || !o->aob_model || !o->model_shared) continue;
+                    const AOBModel *mm = o->aob_model;
+                    double c[3] = {0,0,0};
+                    for (int q = 0; q < mm->vertex_count; q++) {
+                        c[0] += mm->vertices[q].x; c[1] += mm->vertices[q].y; c[2] += mm->vertices[q].z;
+                    }
+                    if (mm->vertex_count) { c[0]/=mm->vertex_count; c[1]/=mm->vertex_count; c[2]/=mm->vertex_count; }
+                    double w[3];
+                    int usew = (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) ? 1 : 0;
+                    if (usew) {
+                        /* ZEILENVEKTOR: v' = v x M, Translation bei
+                         * m[3]/m[7]/m[11] -- steht so in AGENTS.md unter
+                         * "Matrix format". Der erste Versuch hier rechnete
+                         * spaltenweise und wies deshalb an eine Stelle, an
+                         * der nichts war. */
+                        const float *M = o->world_matrix;
+                        w[0] = c[0]*M[0] + c[1]*M[4] + c[2]*M[8]  + M[3];
+                        w[1] = c[0]*M[1] + c[1]*M[5] + c[2]*M[9]  + M[7];
+                        w[2] = c[0]*M[2] + c[1]*M[6] + c[2]*M[10] + M[11];
+                    } else {
+                        w[0] = c[0] + o->pos[0]; w[1] = c[1] + o->pos[1]; w[2] = c[2] + o->pos[2];
+                    }
+                    fprintf(stderr, "[scene] geteilt '%s': pos %.0f %.0f %.0f, %s -> "
+                                    "Dreiecke landen bei %.0f %.0f %.0f\n",
+                            o->name, o->pos[0], o->pos[1], o->pos[2],
+                            usew ? "Weltmatrix" : "Position", w[0], w[1], w[2]);
+                    shown++;
+                }
+            }
+            if (sh)
+                fprintf(stderr, "[scene] geteilte Modelle: %d; davon ohne VISIBLE %d, "
+                                "ohne ACTIVE %d, render_mode==2 %d, draw_type unbekannt %d, "
+                                "mit Knochen %d -- durch alle Tore: %d\n",
+                        sh, no_vis, no_act, rm2, bad_draw, bones, pass);
+        }
         {
             int parsed = 0, e = 0, el = 0, es = 0;
             aob_load_stats(&parsed, &e, &el, &es);

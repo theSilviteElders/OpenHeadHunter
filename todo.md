@@ -35888,3 +35888,52 @@ nicht so ordentlich aus.
 Beide Zweige lesen jetzt dieselbe Vorspann-Grammatik -- in **zwei getrennten Kopien**. Genau das
 war die Ursache von (426) und (427). Sie zusammenzulegen waere die naechste sinnvolle Aenderung,
 und der Korpuslauf ist der Test dafuer: er muss danach wieder 61/1/0 melden.
+
+---
+
+## (428) Eine Grammatik, eine Kopie
+
+(426) und (427) waren derselbe Fehler an zwei Stellen: der `INMA`-Zweig kannte die
+`LODM`/`LODO`-Vorspann-Folge gar nicht, der `INOB`-Zweig nur ein einzelnes `LODO`. Zwei Kopien
+derselben Grammatik, die auseinandergedriftet sind -- und beide Male fiel es nur auf, weil eine
+Zaehlung nicht aufging.
+
+`asw_read_prop_header()` liest den Kopf jetzt einmal:
+
+    ( LODM u16 count, count x f32 | LODO u16 index, u16 stufe )*
+    NAME u16 len, bytes
+    ( RADI 4 | BBOX 24 | ALPA 1 )*
+    MATR 48
+
+Beide Zweige rufen ihn auf. Was vorher zweimal dastand -- Vorspann, Namensschild, die drei
+optionalen Felder, das abschliessende `MATR` --, steht jetzt einmal.
+
+### Dass es neutral ist, wurde gemessen, nicht angenommen
+
+| Probe | vorher | nachher |
+|---|---|---|
+| Korpuslauf ueber 81 Archive | 61 sauber / 1 Befund / 0 Blindlaeufe | **unveraendert** |
+| `INMA` mit eigener Geometrie | 4 / 7 / 203 / 223 | **unveraendert** |
+| `INOB` bearbeitet, ohne NAME | 12 / 33 / 1302 / 2091, je 0 | **unveraendert** |
+| `LODM`-Beziehung | 22/22, 418/418, 483/483 | **unveraendert** |
+| Bildvergleich `BEACHAREA` | -- | **0 von 921 600 Bildpunkten** |
+
+Fuenf Proben, und die letzte ist die strengste: derselbe Bildpunkt fuer Bildpunkt identische
+Rahmen. Bei einer reinen Zusammenlegung ist das die richtige Erwartung, und sie einzufordern kostet
+zwei Laeufe.
+
+### Warum das mehr ist als Aufraeumen
+
+Die beiden Fehler aus (426) und (427) waren nicht unabhaengig. Sie sind entstanden, weil jemand --
+ich eingeschlossen -- den einen Zweig gepflegt und den anderen nicht angefasst hat. Der
+INOB-Zweig trug seit langem einen Kommentar ueber "LODO-first"; der INMA-Zweig nichts dergleichen,
+obwohl dieselben Dateien beide Formen enthalten. Eine gemeinsame Funktion kann immer noch falsch
+sein, aber sie kann nicht mehr an einer Stelle richtig und an der anderen falsch sein.
+
+### Naechster Schritt
+
+`todo.md` fuehrt seit (405) unberuehrt, dass 116 geometrielose `.AOB` -- Lichter und FX-Ziele --
+im Spielpfad nie geladen werden, weil `aob_load()` fuer sie 0 zurueckgab. Das ist behoben, aber
+nie geprueft worden, ob sie jetzt tatsaechlich ankommen: der Levellauf aus (405) fand **null**
+solcher Modelle, weil der Spielpfad sie gar nicht anfordert. Wer fordert sie an, und tut er es
+inzwischen? Das ist die naechste offene Zahl.

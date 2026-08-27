@@ -16,6 +16,8 @@
  *     --at  X Y Z      Blickziel            (Vorgabe: Levelmitte)
  *     --size W H       Bildgroesse          (Vorgabe 1280 720)
  *     --fov GRAD       vertikaler Bildwinkel(Vorgabe 60)
+ *     --look TEIL      auf alle Objekte zielen, deren Name TEIL enthaelt
+ *     --look-dist D    Abstand dafuer erzwingen (sonst aus ihrer Huelle)
  *     --top            Draufsicht von oben statt Schraegblick
  *     --entry PFAD     eine bestimmte .ASW statt der ersten
  *
@@ -83,6 +85,8 @@ int main(int argc, char **argv)
     float fov = 60.0f;
     float eye[3], at[3];
     int   have_eye = 0, have_at = 0;
+    const char *look = NULL;      /* --look <Namensteil> */
+    float look_dist = 0.0f;       /* --look-dist <Einheiten> */
 
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--eye") && i + 3 < argc) {
@@ -101,6 +105,10 @@ int main(int argc, char **argv)
             seq_probe = argv[++i];
         } else if (!strcmp(argv[i], "--only-alpha")) {
             only_alpha = 1;
+        } else if (!strcmp(argv[i], "--look") && i + 1 < argc) {
+            look = argv[++i];
+        } else if (!strcmp(argv[i], "--look-dist") && i + 1 < argc) {
+            look_dist = strtof(argv[++i], NULL);
         } else if (!strcmp(argv[i], "--top")) {
             top = 1;
         } else {
@@ -243,6 +251,58 @@ int main(int argc, char **argv)
     if (ext < 1.0f) ext = 1.0f;
     fprintf(stderr, "[scene] Schwerpunkt (%.0f, %.0f, %.0f), Radius %.0f\n",
             mid[0], mid[1], mid[2], ext);
+    /* `--look <Namensteil>`: auf die benannten Objekte zielen statt auf das
+     * ganze Level. Anlass steht in todo.md (401) -- dreimal hintereinander
+     * wurden Kamerapositionen von Hand aus Diagnoseausgaben zusammengesucht,
+     * und einmal davon daneben (der Schwerpunkt ALLER Traeger einer
+     * Eigenschaft ist nicht dort, wo die interessanten stehen).
+     *
+     * Treffen mehrere Objekte, wird auf ihren gemeinsamen Schwerpunkt gezielt
+     * und der Abstand aus ihrer gemeinsamen Huelle bestimmt -- bei
+     * `--look Flash_shelfs` sind das alle fuenf, nicht das erstbeste. Die
+     * Trefferzahl wird immer gedruckt, damit ein zu weiter Namensteil
+     * auffaellt statt still das Bild zu verschieben. */
+    if (look) {
+        ObjectManager *m = objman_get_global();
+        float llo[3] = {0,0,0}, lhi[3] = {0,0,0}, lsum[3] = {0,0,0};
+        int hits = 0;
+        const char *first = NULL;
+        for (int i = 0; m && i < m->count; i++) {
+            GameObject *o = objman_get(m, i);
+            if (!o || !o->name[0] || !strcasestr(o->name, look)) continue;
+            if (!hits) { first = o->name; for (int k=0;k<3;k++) llo[k]=lhi[k]=o->pos[k]; }
+            for (int k = 0; k < 3; k++) {
+                if (o->pos[k] < llo[k]) llo[k] = o->pos[k];
+                if (o->pos[k] > lhi[k]) lhi[k] = o->pos[k];
+                lsum[k] += o->pos[k];
+            }
+            hits++;
+        }
+        if (!hits) {
+            fprintf(stderr, "[scene] --look '%s': kein Objekt passt\n", look);
+            return 1;
+        }
+        float lext = 1.0f;
+        for (int k = 0; k < 3; k++) {
+            float e = lhi[k] - llo[k];
+            if (e > lext) lext = e;
+        }
+        for (int k = 0; k < 3; k++) at[k] = lsum[k] / (float)hits;
+        have_at = 1;
+        fprintf(stderr, "[scene] --look '%s': %d Treffer (erster '%s'), "
+                        "Ziel (%.0f, %.0f, %.0f), Huelle %.0f\n",
+                look, hits, first, at[0], at[1], at[2], lext);
+        if (!have_eye) {
+            float d = look_dist > 0.0f
+                    ? look_dist
+                    : 1.6f * lext / tanf(fov * 0.5f * (float)M_PI / 180.0f);
+            if (d < 300.0f) d = 300.0f;
+            if (top) { eye[0] = at[0]; eye[1] = at[1] + d; eye[2] = at[2] + 1.0f; }
+            else     { eye[0] = at[0] + 0.35f * d; eye[1] = at[1] + 0.35f * d;
+                       eye[2] = at[2] + 0.87f * d; }
+            have_eye = 1;
+        }
+    }
     if (!have_at)  { for (int k=0;k<3;k++) at[k] = mid[k]; }
     if (!have_eye) {
         /* So weit weg, dass die groesste Ausdehnung in den Bildwinkel passt,

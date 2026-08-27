@@ -122,6 +122,7 @@ void                 asw_ground_tris_reset(void);
 #define TAG_ARGB ASW_TAG('A','R','G','B')
 #define TAG_FILT ASW_TAG('F','I','L','T')
 #define TAG_BILI ASW_TAG('B','I','L','I')
+#define TAG_VISA ASW_TAG('V','I','S','A')  /* u16 len + len Byte -- Eintrag 26 */
 #define TAG_SURS ASW_TAG('S','U','R','S')
 #define TAG_SURE ASW_TAG('S','U','R','E')
 #define TAG_SLEN ASW_TAG('S','L','E','N')

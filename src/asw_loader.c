@@ -844,8 +844,33 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             break;
         }
         case TAG_SURE:
-        case TAG_FILT: case TAG_BILI:
             break;
+
+        /* (402) `FILT` traegt eine geschachtelte FourCC, keine leere
+         * Nutzlast. docs/formats.md sagt das seit dem 2026-08-08 ("one
+         * nested FourCC (4 bytes), matched against a 2-entry table"), der
+         * Port las sie bisher als eigenstaendiges Tag. Das ging gut, solange
+         * die geschachtelte Marke `BILI` war -- die hatte zufaellig einen
+         * eigenen, leeren Fall. Im Korpus stehen aber **12 mal `NONE`**
+         * (gegen 51 929 `BILI`), und dort brach der Inline-Leser ab.
+         * Jetzt wird die geschachtelte Marke verbraucht, egal welche. */
+        case TAG_FILT:
+            offset += 4;
+            break;
+        case TAG_BILI:
+            break;
+
+        /* `VISA` -- Eintrag 26 der 27er-Tabelle, `u16 len` + `len` Byte.
+         * Im ganzen Korpus zweimal, beide Male mit Laenge 0; ohne Fall
+         * brach der Leser trotzdem ab. */
+        case TAG_VISA: {
+            if (offset + 2 > end) goto done;
+            uint16_t vlen;
+            memcpy(&vlen, data + offset, 2);
+            offset += 2 + (int)vlen;
+            if (offset > end) offset = end;
+            break;
+        }
 
         /* (395) Die drei fehlten und rissen den Lauf ab. Sie stehen seit
          * langem in docs/formats.md ("SURS -- eigene 15er-Tabelle bei

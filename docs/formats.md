@@ -3556,6 +3556,16 @@ Dazu ein Fehler, der nicht in dieser Tabelle steht, weil er den Port allein betr
 vollem Indexfeld blieb der Leser mitten im Strom stehen (`E2_HQ_3.ASW`, `SIND` bei `0x89b7a`:
 298 angemeldet, 109 verbraucht). Gekappt wird jetzt nur noch das Speichern.
 
+**Korpusweit bestätigt (402).** Die Stichprobe unten wurde später auf **alle 81 cd1-Archive**
+ausgedehnt (`tools/asw_walk_sweep.sh`): 54 mit `.ASW`+`GBSP`, **0 Blindlaufstrecken, 0 fehlende
+Marken** — bis auf einen einzigen Treffer in `BEACHAREA` bei `0x3e46cd`, und das ist genau der in
+diesem Dokument seit dem 2026-08-08 vermerkte *zufällige* `OBJS`-Bytetreffer innerhalb von
+Fließkommadaten (Offset ≡ 1 mod 4, also nicht tag-ausgerichtet). Die Probe hat ihn unabhängig
+wiedergefunden, ohne diese Notiz zu kennen. Zwei weitere Tags mussten dafür nachgetragen werden:
+`FILT` verbraucht eine **geschachtelte FourCC** (12× `NONE` gegen 51 929× `BILI` im Korpus — der
+Port hatte `BILI` zufällig als eigenes Leertag behandelt und brach bei `NONE` ab), und `VISA`
+(`u16 len` + `len` Byte, im Korpus 2×, beide mit Länge 0) fehlte ganz.
+
 Gemessen an sieben `.ASW`, jeweils Register-Einträge gegen einen unabhängigen Bytescan derselben
 Datei:
 

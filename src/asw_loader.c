@@ -1935,6 +1935,51 @@ truncated:
    Naming convention: LODdummy_BaseName = level 0 (invisible proxy),
    LOD1_BaseName = level 1 (lowest mesh), LOD2_ = level 2, etc.
    For objects in a group, only the highest level stays visible. */
+/* (415) Stufe und Grundnamen aus dem Objektnamen. Bis hierher verlangte
+ * `lod_cull_pass()`, dass der Name MIT `LOD` beginnt. Gemessen: in
+ * `BEACHAREA` tragen 1296 Objekte `LOD` im Namen und die Heuristik erkennt
+ * **382** -- die uebrigen heissen `O2F_LOD1_tree_trunk01`, also mit Praefix.
+ * In `FACTORYAREA` (1018 von 1037) und `MALL_GARAGE` (88 von 88) faellt das
+ * nicht auf, weshalb es nie jemandem aufgefallen ist.
+ *
+ * `HH_ASW_LODNAME=1` laesst auch das eingebettete `_LOD<n>_` gelten. Vorgabe
+ * ist AUS, und zwar nicht aus Vorsicht allein: die Heuristik behaelt je
+ * Grundnamen die HOECHSTE Stufe, und ob das richtig ist, steht nicht fest --
+ * die Stufen in der Datei (LODO) stimmen mit den Namen so gut wie nie
+ * ueberein (BEACHAREA 3 von 877). Mehr Objekte zu erkennen heisst also
+ * zunaechst nur, eine ungeprueste Regel auf mehr Faelle anzuwenden. */
+static int lod_level_from_name(const char *name, char *base, size_t bsz)
+{
+    int n; char sfx[64];
+    if (!strncasecmp(name, "LODdummy_", 9)) {
+        snprintf(base, bsz, "%s", name + 9);
+        return 0;
+    }
+    if (sscanf(name, "LOD%d_%63s", &n, sfx) == 2 && n > 0) {
+        snprintf(base, bsz, "%s", sfx);
+        return n;
+    }
+    static int embedded = -1;
+    if (embedded < 0) {
+        const char *e = getenv("HH_ASW_LODNAME");
+        embedded = (e && e[0] == '1') ? 1 : 0;
+    }
+    if (embedded) {
+        const char *u = strcasestr(name, "_LOD");
+        if (u) {
+            if (!strncasecmp(u, "_LODdummy_", 10)) {
+                snprintf(base, bsz, "%s", u + 10);
+                return 0;
+            }
+            if (sscanf(u, "_LOD%d_%63s", &n, sfx) == 2 && n > 0) {
+                snprintf(base, bsz, "%s", sfx);
+                return n;
+            }
+        }
+    }
+    return -1;
+}
+
 static void lod_cull_pass(ObjectManager *mgr, int start)
 {
     int end = mgr->count;
@@ -1951,20 +1996,8 @@ static void lod_cull_pass(ObjectManager *mgr, int start)
         GameObject *obj = mgr->slots[i];
         if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) continue;
 
-        int level = -1;
         char base[64] = {0};
-
-        if (strncasecmp(obj->name, "LODdummy_", 9) == 0) {
-            level = 0;
-            strncpy(base, obj->name + 9, sizeof(base) - 1);
-        } else {
-            int n;
-            char suffix[64];
-            if (sscanf(obj->name, "LOD%d_%63s", &n, suffix) == 2 && n > 0) {
-                level = n;
-                strncpy(base, suffix, sizeof(base) - 1);
-            }
-        }
+        int level = lod_level_from_name(obj->name, base, sizeof(base));
         if (level < 0) continue;
 
         int g = -1;
@@ -1980,26 +2013,37 @@ static void lod_cull_pass(ObjectManager *mgr, int start)
         }
     }
 
+    /* (415) Wieviele Objekte erkennt diese Namensheuristik ueberhaupt?
+     * Sie verlangt, dass der Name MIT `LOD` beginnt -- im Korpus heissen
+     * die Objekte aber `O2F_LOD1_tree_trunk01`, mit Praefix. */
+    {
+        int with_lod = 0, matched = 0;
+        for (int i = start; i < end; i++) {
+            GameObject *o = mgr->slots[i];
+            if (!o) continue;
+            if (strcasestr(o->name, "LOD")) with_lod++;
+            /* Dieselbe Funktion fragen, die auch entscheidet -- der
+             * Zaehler hatte anfangs seine eigene Kopie der Regel und
+             * meldete deshalb auch mit eingeschaltetem Schalter noch die
+             * alte Zahl. Ein Zaehler, der etwas anderes misst als der
+             * Code tut, ist schlimmer als keiner. */
+            char b2[64];
+            if (lod_level_from_name(o->name, b2, sizeof(b2)) >= 0) matched++;
+        }
+        if (with_lod)
+            fprintf(stderr, "[asw] LOD-Namensheuristik: %d Objekte tragen \"LOD\" "
+                            "im Namen, %d davon erkennt sie (%d Gruppen)\n",
+                    with_lod, matched, n_groups);
+    }
+
     /* Second pass: hide objects below max level for their group. */
     int hidden = 0;
     for (int i = start; i < end; i++) {
         GameObject *obj = mgr->slots[i];
         if (!obj || !(obj->flags & OBJ_FLAG_ACTIVE)) continue;
 
-        int level = -1;
         char base[64] = {0};
-
-        if (strncasecmp(obj->name, "LODdummy_", 9) == 0) {
-            level = 0;
-            strncpy(base, obj->name + 9, sizeof(base) - 1);
-        } else {
-            int n;
-            char suffix[64];
-            if (sscanf(obj->name, "LOD%d_%63s", &n, suffix) == 2 && n > 0) {
-                level = n;
-                strncpy(base, suffix, sizeof(base) - 1);
-            }
-        }
+        int level = lod_level_from_name(obj->name, base, sizeof(base));
         if (level < 0) continue;
 
         for (int j = 0; j < n_groups; j++) {
@@ -3484,6 +3528,37 @@ done:
                     }
                 }
             }
+        }
+        /* (415) Was steht in der Stufe, und passt sie zum Namen?
+         * `lod_cull_pass()` leitet die Stufe aus dem NAMEN ab
+         * (`LOD<n>_`, `LODdummy_`) und behaelt je Grundnamen die HOECHSTE.
+         * Die Datei traegt eine eigene Stufe im `LODO`-Satz -- wenn beide
+         * auseinandergehen, raet die Namensheuristik. */
+        {
+            int lv[8] = {0}, lv_other = 0, name_lv_match = 0, name_lv_diff = 0, no_name_lv = 0;
+            for (int i = 0; i < g_lodo_count; i++) {
+                int L = g_lodo[i].level;
+                if (L >= 0 && L < 8) lv[L]++; else lv_other++;
+                if (g_lodo[i].owner_obj < 0) continue;
+                GameObject *o = objman_get(mgr, g_lodo[i].owner_obj);
+                if (!o) continue;
+                int nl = -1, n = 0; char sfx[64];
+                if (!strncasecmp(o->name, "LODdummy_", 9)) nl = 0;
+                else if (sscanf(o->name, "LOD%d_%63s", &n, sfx) == 2 && n > 0) nl = n;
+                else {
+                    const char *u = strstr(o->name, "_LOD");
+                    if (u && sscanf(u, "_LOD%d", &n) == 1) nl = n;
+                }
+                if (nl < 0) no_name_lv++;
+                else if (nl == L) name_lv_match++;
+                else name_lv_diff++;
+            }
+            fprintf(stderr, "[asw] LODO-Stufen:");
+            for (int k = 0; k < 8; k++) if (lv[k]) fprintf(stderr, " %d=%d", k, lv[k]);
+            if (lv_other) fprintf(stderr, " sonstige=%d", lv_other);
+            fprintf(stderr, "; Name gegen Datei: %d gleich, %d verschieden, "
+                            "%d ohne Stufe im Namen\n",
+                    name_lv_match, name_lv_diff, no_name_lv);
         }
         /* Gegenzahl aus dem Bytestrom -- sonst sieht "454 Verweise" aus wie
          * "alle", und die nicht gesehenen erschienen als Null statt als

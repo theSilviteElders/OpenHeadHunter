@@ -61,6 +61,29 @@ typedef struct {
 int                asw_lodo_count(void);
 const AswLodoRef  *asw_lodo_entry(int i);
 
+/* LODM -- die Umschaltentfernungen des LOD-BESITZERS.
+ *
+ * ROM: `FUN_8c0bade4` Fall 2 liest `u16 count` + `count x f32`, quadriert
+ * jeden Wert und ersetzt 0.0 zuvor durch 0.001 (keine Nullentfernung), und
+ * legt daneben ein `count`-Zeigerfeld an, dessen Platz 0 das Objekt selbst
+ * ist. Zusammen mit den `LODO`-Stufen aus (408) ist das die vollstaendige
+ * Tier-Struktur -- die der Port bis (415) aus NAMEN erraten hat.
+ *
+ * `dist[]` haelt die Werte so, wie sie in der Datei stehen (nicht
+ * quadriert); wer die ROM-Semantik will, quadriert selbst. Siehe (416). */
+#define ASW_MAX_LOD_TIERS 8
+
+typedef struct {
+    int   owner_reg;                 /* Registerindex des Besitzers */
+    int   owner_obj;                 /* GameObject, oder -1         */
+    int   count;                     /* Zahl der Stufen             */
+    int   stored;                    /* wieviele in dist[] passten  */
+    float dist[ASW_MAX_LOD_TIERS];
+} AswLodmEntry;
+
+int                 asw_lodm_count(void);
+const AswLodmEntry *asw_lodm_entry(int i);
+
 
 // ASW tag constants (4-byte ASCII)
 #define ASW_TAG(a,b,c,d) ((uint32_t)((a)|((b)<<8)|((c)<<16)|((d)<<24)))

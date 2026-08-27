@@ -2073,6 +2073,34 @@ static int            g_ground_count;
 static int g_gap_calls, g_gap_bad, g_gap_lost_objs;
 static AswLodoRef  *g_lodo;
 static int          g_lodo_count, g_lodo_cap;
+static AswLodmEntry *g_lodm;
+static int           g_lodm_count, g_lodm_cap;
+
+int asw_lodm_count(void) { return g_lodm_count; }
+const AswLodmEntry *asw_lodm_entry(int i)
+{
+    return (i >= 0 && i < g_lodm_count) ? &g_lodm[i] : NULL;
+}
+
+static void asw_lodm_add(int owner_reg, int count, const uint8_t *src, int avail)
+{
+    if (g_lodm_count == g_lodm_cap) {
+        int cap = g_lodm_cap ? g_lodm_cap * 2 : 128;
+        AswLodmEntry *n = (AswLodmEntry *)realloc(g_lodm, (size_t)cap * sizeof(*n));
+        if (!n) return;
+        g_lodm = n; g_lodm_cap = cap;
+    }
+    AswLodmEntry *e = &g_lodm[g_lodm_count++];
+    memset(e, 0, sizeof(*e));
+    e->owner_reg = owner_reg;
+    e->owner_obj = -1;
+    e->count = count;
+    int st = count;
+    if (st > ASW_MAX_LOD_TIERS) st = ASW_MAX_LOD_TIERS;
+    if (st > avail) st = avail;
+    for (int i = 0; i < st; i++) memcpy(&e->dist[i], src + i * 4, 4);
+    e->stored = st;
+}
 
 int asw_lodo_count(void) { return g_lodo_count; }
 const AswLodoRef *asw_lodo_entry(int i)
@@ -2414,6 +2442,7 @@ int asw_load(const char *path, ObjectManager *mgr)
     asw_ground_tris_reset();
     asw_registry_reset();
     free(g_lodo); g_lodo = NULL; g_lodo_count = g_lodo_cap = 0;
+    free(g_lodm); g_lodm = NULL; g_lodm_count = g_lodm_cap = 0;
     g_gap_calls = g_gap_bad = g_gap_lost_objs = 0;
     int file_size = game_ahf_entry_size();
     const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
@@ -2542,6 +2571,21 @@ int asw_load(const char *path, ObjectManager *mgr)
          * erkannt und lief in den Resync -- der Bytestromvergleich zeigte
          * 454 von 1045 gelesenen Marken. Nutzlast: zwei u16
          * (Registerindex, Stufe), ROM: FUN_8c0bade4 Fall 3. */
+        /* (416) `LODM` im gewoehnlichen Strom: `u16 count` + `count x f32`.
+         * Bisher lief es hier in den Resync -- der Bytestromvergleich sagt,
+         * wieviele Marken der Lauf sieht. */
+        case TAG_LODM: {
+            if (offset + 2 > file_size) break;
+            uint16_t lc = 0;
+            memcpy(&lc, data + offset, 2);
+            offset += 2;
+            int avail = (file_size - offset) / 4;
+            asw_lodm_add(g_registry_count - 1, (int)lc, data + offset, avail);
+            offset += (int)lc * 4;
+            if (offset > file_size) offset = file_size;
+            break;
+        }
+
         case TAG_LODO: {
             if (offset + 4 > file_size) break;
             uint16_t li = 0, ll = 0;
@@ -3528,6 +3572,54 @@ done:
                     }
                 }
             }
+        }
+        /* (416) Passt `LODM`s Stufenzahl zu den `LODO`-Verweisen?
+         * Der ROM legt neben die Entfernungstabelle ein `count`-Zeigerfeld,
+         * dessen Platz 0 das Objekt selbst ist -- es muesste also
+         * `count == 1 + Zahl der LODO-Verweise auf dieses Objekt` gelten.
+         * Das ist die Probe, die sagt, ob beide Tags dieselbe Struktur
+         * meinen; sie kostet nichts und traegt die ganze Deutung. */
+        {
+            int scan_lodm = 0;
+            for (int k = 0; k + 4 <= file_size; k++)
+                if (!memcmp(data + k, "LODM", 4)) scan_lodm++;
+            int fit = 0, off_by = 0, no_obj = 0, g_lodm_shown = 0;
+            int cmin = 99, cmax = -1;
+            for (int i = 0; i < g_lodm_count; i++) {
+                AswLodmEntry *e = &g_lodm[i];
+                if (e->owner_reg >= 0 && e->owner_reg < g_registry_count)
+                    e->owner_obj = g_registry[e->owner_reg].obj_index;
+                if (e->owner_obj < 0) no_obj++;
+                if (e->count < cmin) cmin = e->count;
+                if (e->count > cmax) cmax = e->count;
+                /* Beide Richtungen pruefen, statt eine zu unterstellen:
+                 * zeigen LODO-Verweise AUF dieses Objekt, oder traegt es
+                 * selbst welche? Die erste Fassung hat nur die eine Richtung
+                 * gefragt und 0 von 22 Treffern gemeldet -- eine Zahl, die
+                 * ohne die Gegenrichtung wie eine Widerlegung aussieht. */
+                int refs_to = 0, refs_by = 0;
+                for (int j = 0; j < g_lodo_count; j++) {
+                    if (g_lodo[j].ref_reg   == e->owner_reg) refs_to++;
+                    if (g_lodo[j].owner_reg == e->owner_reg) refs_by++;
+                }
+                if (e->count == refs_by || e->count == refs_by + 1 ||
+                    e->count == refs_to || e->count == refs_to + 1) fit++;
+                else off_by++;
+                if (g_lodm_shown < 6) {
+                    g_lodm_shown++;
+                    fprintf(stderr, "[lodm] count=%d, Verweise auf mich %d, "
+                                    "von mir %d, Entfernungen", e->count, refs_to, refs_by);
+                    for (int k = 0; k < e->stored; k++)
+                        fprintf(stderr, " %g", (double)e->dist[k]);
+                    fprintf(stderr, "\n");
+                }
+            }
+            if (g_lodm_count || scan_lodm)
+                fprintf(stderr, "[asw] LODM: %d von %d Marken gelesen, Stufenzahl "
+                                "%d..%d; passt zu einer der vier LODO-Beziehungen: "
+                                "%d ja, %d nein; %d ohne Objekt\n",
+                        g_lodm_count, scan_lodm, (cmax < 0 ? 0 : cmin), (cmax < 0 ? 0 : cmax),
+                        fit, off_by, no_obj);
         }
         /* (415) Was steht in der Stufe, und passt sie zum Namen?
          * `lod_cull_pass()` leitet die Stufe aus dem NAMEN ab

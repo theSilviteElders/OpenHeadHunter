@@ -35147,3 +35147,58 @@ die **vollstaendige** Tier-Struktur, die der Port heute aus Namen erraet. Damit 
 `lod_cull_pass()` durch eine Auswahl nach echter Entfernung ersetzen, und die Frage aus (414) --
 gehoeren diese Stufen ueberhaupt gezeichnet -- beantwortet sich nebenbei, weil dann die Entfernung
 entscheidet und nicht der Name.
+
+---
+
+## (416) `LODM` gelesen -- und die vermutete Beziehung zu `LODO` widerlegt
+
+(415) schlug vor, `LODM` einzulesen, weil es zusammen mit `LODO` die vollstaendige Tier-Struktur
+ergebe. Eingelesen ist es jetzt (Hauptschleife, `u16 count` + `count x f32`, alle Marken:
+22 von 22, 418 von 418, 483 von 483). Die Vermutung ueber die Struktur ist dagegen falsch.
+
+### Die Probe, die ich mir vorgenommen hatte
+
+Der ROM legt neben die Tabelle ein `count`-Zeigerfeld, dessen Platz 0 das Objekt selbst ist. Also
+sollte `count == 1 + Zahl der LODO-Verweise` gelten. Gemessen: **0 von 22, 1 von 418, 28 von 483.**
+
+Der erste Anlauf fragte nur eine Richtung (Verweise **auf** das Objekt) und meldete 0 von 22 --
+eine Zahl, die ohne die Gegenrichtung wie eine Widerlegung des ganzen Modells aussieht. Mit beiden
+Richtungen wird es schlimmer, nicht besser: **`Verweise auf mich 0, von mir 0`** bei *jedem*
+LODM-Traeger. Die Traeger von `LODM` und die von `LODO` sind **disjunkte Mengen**.
+
+Das passt zu den Zahlen: `MALL_GARAGE` hat 88 Objekte mit "LOD" im Namen, davon 22 mit `LODM` und
+66 mit `LODO` -- 22 Gruppen zu drei Stufen. Nur verweist ein `LODO` eben **nicht** auf den
+`LODM`-Traeger, sondern auf eine andere Stufe (in (409) gesehen:
+`LOD1_tree_trunk01 <- LOD2_tree_trunk08`). Wie die Gruppe zusammenfindet, ist damit **offen** --
+und mein "Besitzer + Stufen"-Bild war eine Unterstellung.
+
+### Was in der Tabelle steht, ist keine gemessene Entfernung
+
+    MALL_GARAGE:  33.3333  66.6667  100
+    BEACHAREA:    -0.333333  -0.666667  -1        bzw.  -0.5  -1
+
+Das sind **gleichmaessig geteilte Bruchteile** eines Maximums -- k/count mal Skala. In
+`MALL_GARAGE` mit Skala 100, in `BEACHAREA` mit Skala -1. Das sieht nach **Editorvorgaben** aus,
+nicht nach von Hand gesetzten Umschaltentfernungen.
+
+Die negativen Werte sind kein Widerspruch: der ROM **quadriert** jeden Eintrag beim Laden
+(`docs/formats.md`, 27er-Tabelle, Eintrag 2), das Vorzeichen faellt also weg. Aber die **Skala**
+faellt nicht weg: 100 gegen 1 ist nach dem Quadrieren ein Faktor 10 000. Wer auf diese Tabelle einen
+Entfernungsvergleich baut, muss vorher wissen, was die Einheit ist -- und das steht hier nicht.
+
+### Warum das trotzdem ein Fortschritt ist
+
+Vor dieser Runde war der Plan: "LODM lesen, dann `lod_cull_pass()` durch echte Entfernungen
+ersetzen". Dieser Plan waere auf zwei ungeprueften Annahmen gebaut gewesen -- dass `LODM` und `LODO`
+dieselbe Gruppe beschreiben, und dass die Werte Entfernungen in Weltkoordinaten sind. Beide sind
+jetzt geprueft, eine ist falsch und eine offen. Der Umbau haette Zahlen benutzt, deren Bedeutung
+niemand kannte, und das Ergebnis waere schwer als falsch zu erkennen gewesen.
+
+### Naechster Schritt
+
+Die Gruppenbildung ist die Frage, nicht die Entfernung. Konkret: fuer eine `LODM`-Gruppe in
+`MALL_GARAGE` (22 Traeger, 3 Stufen, saubere Verhaeltnisse) die Registerindizes der drei
+zugehoerigen Objekte von Hand nachschlagen und sehen, **wie** der `LODM`-Traeger sie erreicht --
+ueber die Reihenfolge im Register, ueber die `LODO`-Kette, oder ueber etwas Drittes. 22 Gruppen mit
+je drei Stufen ist der einfachste Fall im ganzen Korpus, und was dort gilt, laesst sich anderswo
+pruefen.

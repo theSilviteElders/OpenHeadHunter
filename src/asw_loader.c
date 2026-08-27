@@ -123,7 +123,8 @@ static int      g_cola_objs, g_cola_match, g_cola_with_lmap, g_lmap_objs;
 /* (406) Wie oft wurde ein externes Prop gesucht, und wie oft vergeblich? */
 static int      g_prop_tries, g_prop_missing;
 static int      g_no_uv_objs;
-static int      g_inma_inline;
+static int      g_inma_inline, g_inma_empty, g_inma_seen, g_inma_nogate;
+static int      g_inma_noname, g_inma_nomatr;
 static int      g_sunl_pending;
 static int      g_cola_kept, g_cola_mismatch;
 
@@ -2994,6 +2995,7 @@ gbsp_done:
         }
 
         case TAG_INMA: {
+            g_inma_seen++;   /* (426) Gegenzahl zum Bytescan */
             /* INMA environmental prop: INMA(0) → NAME → RADI(4) → BBOX(24) → ALPA(1) → MATR(48).
                MATR is a 3×4 row-major world transform (rotation+scale+translation).
                Store the full matrix so obj_render can apply correct rotation at render time. */
@@ -3001,6 +3003,7 @@ gbsp_done:
             float prop_matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0};
             int got_matr = 0;
 
+            int inma_start = offset;
             int sp = offset;
             while (sp + 4 <= file_size) {
                 uint32_t stag;
@@ -3013,6 +3016,31 @@ gbsp_done:
                     if (sp + 24 <= file_size) sp += 24;
                 } else if (stag == TAG_ALPA) {
                     if (sp + 1 <= file_size) sp += 1;
+                } else if (stag == TAG_LODM) {
+                    /* (426) Ein `INMA`-Block kann mit `LODM`/`LODO` beginnen,
+                     * bevor `NAME` kommt -- gemessen: 63 von 203 in BEACHAREA,
+                     * 4 von 7 in MALL_GARAGE. Der Unterschilder-Lauf brach dort
+                     * ab, und der ganze Block ging verloren. Der INOB-Zweig
+                     * kannte den Fall ("LODO-first") seit langem, dieser nicht.
+                     * Die beiden Marken werden dabei weiterhin fuer die
+                     * LOD-Buchhaltung mitgeschrieben. */
+                    if (sp + 2 <= file_size) {
+                        uint16_t lc = 0;
+                        memcpy(&lc, data + sp, 2);
+                        sp += 2;
+                        int avail = (file_size - sp) / 4;
+                        asw_lodm_add(g_registry_count - 1, (int)lc, data + sp, avail);
+                        sp += (int)lc * 4;
+                        if (sp > file_size) sp = file_size;
+                    }
+                } else if (stag == TAG_LODO) {
+                    if (sp + 4 <= file_size) {
+                        uint16_t li = 0, ll = 0;
+                        memcpy(&li, data + sp,     2);
+                        memcpy(&ll, data + sp + 2, 2);
+                        asw_lodo_add(g_registry_count - 1, (int)li, (int)ll);
+                        sp += 4;
+                    }
                 } else if (stag == TAG_MATR) {
                     if (sp + 48 <= file_size) {
                         memcpy(prop_matr, data + sp, 48);
@@ -3027,6 +3055,18 @@ gbsp_done:
             }
             offset = sp;
 
+            if (!(prop_name[0] && got_matr)) {
+                g_inma_nogate++;
+                if (!prop_name[0]) g_inma_noname++;
+                if (!got_matr)     g_inma_nomatr++;
+                /* Welche Marke hat den Unterschilder-Lauf gestoppt? */
+                if (getenv("HH_ASW_INMA_DBG") && g_inma_nogate <= 6)
+                    fprintf(stderr, "[inma] Block bei 0x%x: Name %s, MATR %s, "
+                                    "Lauf endete bei 0x%x auf '%.4s'\n",
+                            inma_start, prop_name[0] ? prop_name : "(leer)",
+                            got_matr ? "ja" : "nein", sp,
+                            (sp + 4 <= file_size) ? (const char *)(data + sp) : "----");
+            }
             if (prop_name[0] && got_matr) {
                 AOBModel model;
                 memset(&model, 0, sizeof(model));
@@ -3053,6 +3093,17 @@ gbsp_done:
                         g_inma_inline++;
                         offset = after;
                     } else {
+                        /* (426) Warum kein Vertex? Die Marke ausdrucken, an
+                         * der der Inline-Leser ansetzt, und die davor. */
+                        g_inma_empty++;
+                        if (getenv("HH_ASW_INMA_DBG") && g_inma_empty <= 6)
+                            fprintf(stderr, "[inma] '%s' bei 0x%x: dort steht "
+                                            "'%.4s', davor '%.4s', Leser endete "
+                                            "bei 0x%x\n",
+                                    prop_name, offset,
+                                    (offset + 4 <= file_size) ? (const char *)(data + offset) : "----",
+                                    (offset >= 4) ? (const char *)(data + offset - 4) : "----",
+                                    after);
                         memset(&model, 0, sizeof(model));
                     }
                 }
@@ -3880,9 +3931,18 @@ done:
                     ref_no_obj, ref_no_model);
     }
     asw_report_walk(data, file_size);
-    if (g_inma_inline)
-        fprintf(stderr, "[asw] INMA mit eigener Geometrie: %d\n", g_inma_inline);
-    g_inma_inline = 0;
+    if (g_inma_seen || g_inma_inline) {
+        int scan = 0;
+        for (int k = 0; k + 4 <= file_size; k++)
+            if (!memcmp(data + k, "INMA", 4)) scan++;
+        fprintf(stderr, "[asw] INMA: %d von %d Marken gesehen, %d mit eigener "
+                        "Geometrie, %d ohne, %d ohne Name/MATR (davon %d ohne Name, "
+                        "%d ohne MATR)\n",
+                g_inma_seen, scan, g_inma_inline, g_inma_empty, g_inma_nogate,
+                g_inma_noname, g_inma_nomatr);
+    }
+    g_inma_inline = g_inma_empty = g_inma_seen = g_inma_nogate = 0;
+    g_inma_noname = g_inma_nomatr = 0;
     if (g_no_uv_objs)
         fprintf(stderr, "[asw] Objekte mit SIND aber ohne UVVE: %d "
                         "(der DC nullt dort die UV-Indizes, siehe (423))\n",

@@ -35773,3 +35773,65 @@ und nachsehen, was dort steht. Genau dieses Vorgehen hat in (395) den Laderfehle
 
 Die 63 fehlenden `INMA`-Bloecke in `BEACHAREA` nachziehen -- gleiche Methode wie (395): Offsets der
 Fehlschlaege drucken, ersten ansehen.
+
+---
+
+## (426) Ein `INMA`-Block darf mit `LODM`/`LODO` anfangen
+
+(425) las 140 von 203 `INMA`-Bloecken in `BEACHAREA` und liess offen, warum ein Drittel durchfaellt.
+Zwei Messungen, und die Frage war beantwortet.
+
+**Erste:** liefert `parse_inline_mesh()` bei diesen Bloecken null Vertices? Nein -- **0 von 63**.
+Sie kamen dort gar nicht an.
+
+**Zweite:** sieht der Lauf die Marken ueberhaupt? Ja -- **203 von 203**. Also scheiterte etwas
+dazwischen: das Tor `prop_name[0] && got_matr`. Und zwar bei allen 63 an beidem gleichzeitig,
+was schon sagt, dass der Unterschilder-Lauf sofort abbrach:
+
+    [inma] Block bei 0x6e83f: Name (leer), MATR nein, Lauf endete auf 'LODM'
+    [inma] Block bei 0x6e9d1: Name (leer), MATR nein, Lauf endete auf 'LODO'
+    [inma] Block bei 0x700fa: Name (leer), MATR nein, Lauf endete auf 'LODM'
+
+Ein `INMA`-Block kann also mit `LODM` oder `LODO` beginnen, bevor `NAME` kommt. Der
+**INOB**-Zweig kannte diesen Fall seit langem -- der Kommentar dort spricht ausdruecklich von
+"LODO-first" -- der INMA-Zweig nicht. Zwei Zweige derselben Sache, einer gepflegt, einer nicht.
+
+### Behoben, und zwei Zahlen bestaetigen es
+
+Die beiden Marken werden jetzt uebersprungen **und** weiterhin fuer die LOD-Buchhaltung
+mitgeschrieben.
+
+| | vorher | nachher |
+|---|---|---|
+| `INMA` mit eigener Geometrie (`BEACHAREA`) | 140 von 203 | **203 von 203** |
+| dito `MALL_GARAGE` | 3 von 7 | **7 von 7** |
+| `LODM` passt zu einer LODO-Beziehung | **1 von 418** | **418 von 418** |
+
+Die letzte Zeile ist die eigentliche Bestaetigung, und sie war nicht geplant: solange der
+INMA-Zweig abbrach, las die **Hauptschleife** die Reste des Blocks -- `LODM`, `LODO`, `NAME`,
+`MATR`, `POIN` -- als Marken auf oberster Ebene und hing sie an den falschen Registereintrag. Die
+LOD-Beziehungspruefung aus (416) hatte das die ganze Zeit angezeigt (1 von 418), und ich hatte sie
+als "Beziehung noch unverstanden" gedeutet statt als Fehler im Lauf.
+
+### Was sich in Geometrie aendert
+
+`BEACHAREA`, mit und ohne die Inline-Geometrie:
+
+    Flaechen  3205 -> 3513   (+308)
+    Vertices 52235 -> 56944  (+4709)
+
+Im Bild 97 von 921 600 Bildpunkten -- wieder die Lehre aus (414). Die Zahlen sind das Mass.
+
+### Die Lehre
+
+Eine Pruefung, die "1 von 418" meldet, ist entweder ein Missverstaendnis der Sache **oder ein
+Fehler im Lauf**. Ich habe sie zwei Runden lang als Ersteres gelesen. Dass sie nach einem
+Laderfix von selbst auf 418 von 418 springt, war der Beweis fuer Zweiteres -- und den haette ich
+schon in (416) haben koennen, wenn ich die Zahl als Verdacht statt als Rauschen behandelt haette.
+
+### Naechster Schritt
+
+Der `INOB`-Zweig hat denselben Unterschilder-Lauf in einer zweiten Kopie. Er kennt `LODO`-first,
+aber kennt er `LODM`-first? Dieselbe Messung dort waere billig, und nach dieser Runde ist die
+Erwartung klar: zwei Kopien derselben Grammatik driften auseinander, und die zweite ist noch
+ungeprueft.

@@ -110,6 +110,11 @@ static int asw_take_texa(const uint8_t *data, int offset, int end, AOBModel *mod
     return next;
 }
 
+static int      g_argb_total, g_slen_total;
+/* (397) Bilanz statt Augenmass: wie oft gilt A == ARGB-Gesamtzahl, und wie
+ * oft traegt dasselbe Objekt zugleich LMAP? */
+static int      g_cola_objs, g_cola_match, g_cola_with_lmap, g_lmap_objs;
+
 static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
 {
     while (offset + 4 <= end) {
@@ -209,6 +214,7 @@ static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel
         case TAG_ARGB: {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, end);
+            g_argb_total += (int)cnt;
             { int si = model->surface_count - 1;
               if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES) {
                   int vbase = model->surf_vert_start[si];
@@ -307,6 +313,8 @@ done:
     return offset;
 }
 
+static int      g_lmap_entries, g_lmap_verts, g_lmap_idx;
+
 /* LMAP -- Lightmap-Block, ROM-belegt an `FUN_8c0b9790` (todo (395)).
  *
  * Bis hierher stand im Port `offset += 2 + cnt*8`. Das war geraten (todo.md
@@ -338,6 +346,7 @@ static int asw_skip_lmap(const uint8_t *data, int offset, int end)
     uint16_t n;
     memcpy(&n, data + offset, 2);
     offset += 2;
+    g_lmap_entries += (int)n;
     for (int i = 0; i < (int)n; i++) {
         offset += 16 + 12 + 12;                 /* f32[4] + Vec3 + Vec3 */
         if (offset + 2 > end) return -1;
@@ -349,14 +358,21 @@ static int asw_skip_lmap(const uint8_t *data, int offset, int end)
         for (int k = 0; k < (int)strips; k++) verts += data[offset + k];
         offset += (int)strips;
         offset += verts * 6;
+        g_lmap_verts += verts;
         if (offset + 2 > end) return -1;
         uint16_t idx;
         memcpy(&idx, data + offset, 2);
+        g_lmap_idx += (int)idx;
         offset += 2 + (int)idx * 2;
         if (offset > end) return -1;
     }
     return offset;
 }
+
+/* (397) Probe: stimmt die COLA-Zahl mit der Vertexzahl desselben Objekts
+ * ueberein? Nur Diagnose, per HH_ASW_COLA_DUMP=1. */
+static int      g_cola_n = -1, g_cola_a = -1;
+static uint32_t g_cola_first[6];
 
 /* COLA -- ein variabel langer Block, ROM-belegt an `FUN_8c0bade4` Fall 0x18
  * (COLA ist Eintrag 24 der 27er-Tabelle bei 0x8c13d8c4). Der Port sprang
@@ -574,6 +590,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             offset += 2;
             int si = model->surface_count - 1;
             if (si >= 0 && si < AOB_MAX_SURFACES) {
+                g_slen_total += (int)slen_cnt;
                 int n = slen_cnt < AOB_MAX_STRIPS ? slen_cnt : AOB_MAX_STRIPS;
                 model->surf_strip_count[si] = n;
                 for (int k = 0; k < n && offset < end; k++)
@@ -683,6 +700,7 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
         case TAG_ARGB: {
             uint16_t cnt = 0;
             buf_read(&cnt, 2, 1, data, &offset, end);
+            g_argb_total += (int)cnt;
             { int si = model->surface_count - 1;
               if (cnt > 0 && si >= 0 && si < AOB_MAX_SURFACES) {
                   int vbase = model->surf_vert_start[si];
@@ -886,6 +904,17 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
             if (cola_rom) {
                 int next = asw_skip_cola(data, offset, end);
                 if (next < 0) goto done;
+                if (offset + 4 <= end) {
+                    uint16_t ca, cn;
+                    memcpy(&ca, data + offset,     2);
+                    memcpy(&cn, data + offset + 2, 2);
+                    g_cola_a = ca; g_cola_n = cn;
+                    /* Anfang des u32-Nachspanns: 16 Byte Kopf + n*6 */
+                    int tail = offset + 16 + (int)cn * 6;
+                    for (int q = 0; q < 6; q++)
+                        g_cola_first[q] = (tail + q * 4 + 4 <= end)
+                                        ? *(const uint32_t *)(data + tail + q * 4) : 0;
+                }
                 offset = next;
             } else {
                 offset += 4;
@@ -957,6 +986,35 @@ static int parse_inline_mesh(const uint8_t *data, int offset, int end,
     }
 
 done:
+    {
+        static int dump = -1;
+        if (dump < 0) {
+            const char *e = getenv("HH_ASW_COLA_DUMP");
+            dump = (e && e[0] == '1') ? 1 : 0;
+        }
+        if (dump && (g_cola_n >= 0 || g_lmap_entries > 0)) {
+            if (g_cola_n >= 0)
+            fprintf(stderr, "[cola] n=%d A=%d -> (n+1)*A=%d  Vert=%d Idx=%d UV=%d Flaechen=%d  "
+                            "Nachspann: %08x %08x %08x\n",
+                    g_cola_n, g_cola_a, (g_cola_n + 1) * g_cola_a,
+                    model->vertex_count, model->index_count, model->uv_count,
+                    model->surface_count,
+                    g_cola_first[0], g_cola_first[1], g_cola_first[2]);
+            fprintf(stderr, "[cola]   LMAP: %d Eintraege, %d Vertices, %d Indizes; "
+                            "ARGB gesamt %d, SLEN-Streifen %d\n",
+                    g_lmap_entries, g_lmap_verts, g_lmap_idx,
+                    g_argb_total, g_slen_total);
+        }
+        if (g_cola_n >= 0) {
+            g_cola_objs++;
+            if (g_cola_a == g_argb_total)  g_cola_match++;
+            if (g_lmap_entries > 0)        g_cola_with_lmap++;
+        }
+        if (g_lmap_entries > 0) g_lmap_objs++;
+        g_cola_n = g_cola_a = -1;
+        g_lmap_entries = g_lmap_verts = g_lmap_idx = 0;
+        g_argb_total = g_slen_total = 0;
+    }
     if (model->vertex_count > 0 && model->index_count == 0) {
         for (int i = 0; i < model->vertex_count; i++)
             model->indices[model->index_count++] = i;
@@ -2866,6 +2924,11 @@ done:
                 g_gap_bad, g_gap_calls, g_gap_lost_objs, g_reg_objs,
                 g_gap_lost_objs, g_reg_objs + g_gap_lost_objs, bs);
     }
+    if (g_cola_objs || g_lmap_objs)
+        fprintf(stderr, "[asw] COLA: %d Objekte, davon %d mit A == ARGB-Gesamtzahl, "
+                        "%d zugleich mit LMAP; LMAP-Objekte insgesamt %d\n",
+                g_cola_objs, g_cola_match, g_cola_with_lmap, g_lmap_objs);
+    g_cola_objs = g_cola_match = g_cola_with_lmap = g_lmap_objs = 0;
     fprintf(stderr, "[asw] loaded %d objects from '%s'\n", objects_created, path);
     return objects_created;
 }

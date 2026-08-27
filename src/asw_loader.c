@@ -123,6 +123,7 @@ static int      g_cola_objs, g_cola_match, g_cola_with_lmap, g_lmap_objs;
 /* (406) Wie oft wurde ein externes Prop gesucht, und wie oft vergeblich? */
 static int      g_prop_tries, g_prop_missing;
 static int      g_no_uv_objs;
+static int      g_inma_inline;
 static int      g_sunl_pending;
 static int      g_cola_kept, g_cola_mismatch;
 
@@ -3029,9 +3030,36 @@ gbsp_done:
             if (prop_name[0] && got_matr) {
                 AOBModel model;
                 memset(&model, 0, sizeof(model));
+                /* (425) `INMA`-Saetze tragen ihre Geometrie SELBST -- gemessen
+                 * ueber drei Level: 4 von 4, 7 von 7, 203 von 203 haben hinter
+                 * dem `MATR` ein `SURF` und ein `POIN`, waehrend `INOB` in
+                 * 0 von 12, 0 von 33, 0 von 1302 eines hat. Der Port las das
+                 * nie und suchte stattdessen `OBJECT\<NAME>.AOB` -- 7599-mal
+                 * vergeblich (406). Jetzt wird zuerst der Strom gelesen; der
+                 * Dateiname bleibt nur als Rueckfall stehen.
+                 * `HH_ASW_INMA_GEO=0` schaltet das ab. */
+                int loaded = 0;
+                static int inma_geo = -1;
+                if (inma_geo < 0) {
+                    const char *e = getenv("HH_ASW_INMA_GEO");
+                    inma_geo = (e && e[0] == '0') ? 0 : 1;
+                }
+                if (inma_geo) {
+                    float tmp_pos[3]; int bb = 0, ia = 255;
+                    int after = parse_inline_mesh(data, offset, file_size,
+                                                  &model, tmp_pos, &bb, &ia);
+                    if (model.vertex_count > 0) {
+                        loaded = 1;
+                        g_inma_inline++;
+                        offset = after;
+                    } else {
+                        memset(&model, 0, sizeof(model));
+                    }
+                }
                 char aob_path[512];
                 snprintf(aob_path, sizeof(aob_path), "OBJECT\\%s.AOB", prop_name);
-                int loaded = aob_load_quiet(aob_path, &model) && model.vertex_count > 0;
+                if (!loaded)
+                    loaded = aob_load_quiet(aob_path, &model) && model.vertex_count > 0;
                 g_prop_tries++; if (!loaded) g_prop_missing++;
 
                 GameObject *obj = objman_alloc(mgr);
@@ -3852,6 +3880,9 @@ done:
                     ref_no_obj, ref_no_model);
     }
     asw_report_walk(data, file_size);
+    if (g_inma_inline)
+        fprintf(stderr, "[asw] INMA mit eigener Geometrie: %d\n", g_inma_inline);
+    g_inma_inline = 0;
     if (g_no_uv_objs)
         fprintf(stderr, "[asw] Objekte mit SIND aber ohne UVVE: %d "
                         "(der DC nullt dort die UV-Indizes, siehe (423))\n",

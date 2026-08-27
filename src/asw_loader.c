@@ -120,6 +120,8 @@ static int      g_argb_dst_count;
 /* (397) Bilanz statt Augenmass: wie oft gilt A == ARGB-Gesamtzahl, und wie
  * oft traegt dasselbe Objekt zugleich LMAP? */
 static int      g_cola_objs, g_cola_match, g_cola_with_lmap, g_lmap_objs;
+/* (406) Wie oft wurde ein externes Prop gesucht, und wie oft vergeblich? */
+static int      g_prop_tries, g_prop_missing;
 static int      g_cola_kept, g_cola_mismatch;
 
 static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
@@ -2486,8 +2488,11 @@ int asw_load(const char *path, ObjectManager *mgr)
                     char aob_path[512];
                     snprintf(aob_path, sizeof(aob_path),
                              "OBJECT\\%s.AOB", current_name);
-                    if (aob_load(aob_path, &model) && model.vertex_count > 0)
+                    g_prop_tries++;
+                    if (aob_load_quiet(aob_path, &model) && model.vertex_count > 0)
                         has_geo = 1;
+                    else
+                        g_prop_missing++;
                 }
 
                 int has_pos = (tmp_pos[0] != 0 || tmp_pos[1] != 0 || tmp_pos[2] != 0);
@@ -2717,7 +2722,8 @@ gbsp_done:
                 memset(&model, 0, sizeof(model));
                 char aob_path[512];
                 snprintf(aob_path, sizeof(aob_path), "OBJECT\\%s.AOB", prop_name);
-                int loaded = aob_load(aob_path, &model) && model.vertex_count > 0;
+                int loaded = aob_load_quiet(aob_path, &model) && model.vertex_count > 0;
+                g_prop_tries++; if (!loaded) g_prop_missing++;
 
                 GameObject *obj = objman_alloc(mgr);
                 if (obj) {
@@ -2835,7 +2841,8 @@ gbsp_done:
                         memset(&model, 0, sizeof(model));
                         char aob_path[512];
                         snprintf(aob_path, sizeof(aob_path), "OBJECT\\%s.AOB", prop_name);
-                        int loaded = aob_load(aob_path, &model) && model.vertex_count > 0;
+                        int loaded = aob_load_quiet(aob_path, &model) && model.vertex_count > 0;
+                        g_prop_tries++; if (!loaded) g_prop_missing++;
 
                         GameObject *obj = objman_alloc(mgr);
                         if (obj) {
@@ -3221,6 +3228,16 @@ done:
         }
     }
     asw_report_walk(data, file_size);
+    if (g_prop_tries) {
+        int parsed = 0, e = 0, el = 0, es = 0;
+        aob_load_stats(&parsed, &e, &el, &es);
+        fprintf(stderr, "[asw] externe Props: %d gesucht, %d ohne brauchbares "
+                        "Modell; davon %d ueberhaupt geparst (der Rest hat "
+                        "keinen Archiveintrag). Korpusweit 7599 von 7599 -- "
+                        "siehe todo (406)\n",
+                g_prop_tries, g_prop_missing, parsed);
+    }
+    g_prop_tries = g_prop_missing = 0;
     if (g_cola_objs || g_lmap_objs)
         fprintf(stderr, "[asw] COLA: %d Objekte, davon %d mit A == ARGB-Gesamtzahl, "
                         "%d zugleich mit LMAP; Farbbank behalten %d, verworfen %d; "

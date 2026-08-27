@@ -318,15 +318,31 @@ int main(int argc, char **argv)
          * nach dem Laden noch Arbeit, die hier fehlen koennte -- also erst
          * nachsehen, statt zu vermuten. */
         ObjectManager *m = objman_get_global();
-        int act = 0, geo = 0;
+        int act = 0, geo = 0, empty = 0, empty_lit = 0, empty_scr = 0;
         for (int i = 0; m && i < m->count; i++) {
             const GameObject *o = objman_get(m, i);
             if (!o) continue;
             if (o->flags & OBJ_FLAG_ACTIVE) act++;
             if (o->aob_model) geo++;
+            /* (405) Modelle ohne Geometrie waren bis dahin gar nicht
+             * angehaengt -- `aob_load()` meldete dafuer 0. Was an ihnen
+             * haengt, wird hier mitgezaehlt, damit die Aenderung eine Zahl
+             * hat und nicht nur eine Absicht. */
+            if (o->aob_model && o->aob_model->vertex_count == 0) {
+                empty++;
+                if (o->aob_model->light_count  > 0) empty_lit++;
+                if (o->aob_model->script_count > 0) empty_scr++;
+            }
         }
-        fprintf(stderr, "[scene] objman: %d Plaetze, %d aktiv, %d mit Modell\n",
-                m ? m->count : 0, act, geo);
+        fprintf(stderr, "[scene] objman: %d Plaetze, %d aktiv, %d mit Modell "
+                        "(davon %d ohne Geometrie: %d mit Lichtern, %d mit Skripten)\n",
+                m ? m->count : 0, act, geo, empty, empty_lit, empty_scr);
+        {
+            int parsed = 0, e = 0, el = 0, es = 0;
+            aob_load_stats(&parsed, &e, &el, &es);
+            fprintf(stderr, "[scene] aob_load: %d geparst, %d ohne Geometrie "
+                            "(%d mit Lichtern, %d mit Skripten)\n", parsed, e, el, es);
+        }
         /* Hier stand ein Zwangsschalter, der bei JEDEM Objekt
          * OBJ_FLAG_VISIBLE setzte -- ein Ueberbleibsel der Fehlersuche aus
          * (359), als noch nicht klar war, warum nichts gezeichnet wird. Der

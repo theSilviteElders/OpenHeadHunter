@@ -64,7 +64,8 @@ static void walk_dir(const char *dir)
          * dieses Werkzeugs ist das der falsche Schnitt: der Tag-Lauf ist
          * gelaufen, und seine Kennzahlen zaehlen. Also nicht abbrechen,
          * sondern getrennt zaehlen. */
-        int has_geo = aob_load_disk(p, &model);
+        aob_load_disk(p, &model);
+        int has_geo = model.vertex_count > 0;
         if (!has_geo) {
             g_failed++;
             if (g_show_failed)

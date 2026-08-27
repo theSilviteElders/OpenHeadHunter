@@ -34435,3 +34435,71 @@ Genau das: die Aufrufstellen von `aob_load()`/`aob_load_disk()` durchgehen und t
 "geladen" und wer "hat Geometrie" meint. Bei 116 betroffenen Dateien -- durchweg Lichter und
 FX-Ziele, also Dinge, die man im Bild vermissen wuerde, ohne den Lader zu verdaechtigen -- lohnt
 die Runde.
+
+---
+
+## (405) `aob_load()` gab "hat Geometrie" zurueck und hiess "geladen"
+
+(404) fand nebenbei, dass `aob_load_data()` mit `return model->vertex_count > 0;` endet. Der
+Rueckgabewert heisst also **"hat Geometrie"**, waehrend jede Aufrufstelle ihn als "geladen" liest.
+116 der 10 443 `.AOB` im Korpus haben keine Geometrie -- Lichter
+(`GRENADEEXPLOSIONLIGHT`, `JACKFIRELIGHT`), FX-Ziele (`VRRANGE09_SEARCHLIGHT_TARGET`), alle
+140-357 Byte. Sie parsen sauber (der Korpuslauf aus (404) belegt es: 0 uebersprungene Bytes) und
+tragen `LGTS`-Lichter und `ASLF`-Skriptlisten.
+
+### Es war schon einmal aufgefallen -- an einer Stelle
+
+Der Lichtleser in `asb_api.c` umgeht `aob_load()` und scannt die Datei byteweise nach `LGTS`,
+mit dem Kommentar:
+
+> "These files are 300-odd bytes and carry no geometry at all -- FUELPUMPEXPLOSIONLIGHT.AOB is
+> 325 bytes -- so the full model loader has nothing to build and rejects them."
+
+Die Diagnose war richtig, die Handumgehung galt aber fuer **eine** API. Die anderen 115 Dateien
+hatte niemand.
+
+### Geaendert
+
+`aob_load_data()` gibt jetzt "geparst" zurueck. Die Aufrufstellen wurden einzeln durchgesehen:
+
+| Stelle | braucht Geometrie? | Aenderung |
+|---|---|---|
+| `asw_loader.c` (3x, INMA/INOB-Props) | ja | keine -- prueft `vertex_count > 0` bereits ausdruecklich |
+| `asb_api.c` (Huellenrechnung) | ja | keine -- prueft ebenfalls schon |
+| `tools/aob_preview.c` | ja | keine -- prueft schon |
+| `hud_radar.c` | ja | **`|| m->vertex_count == 0` ergaenzt**; die Schleife darunter bildet eine Huelle und lieferte bei leerem Modell +-1e30 |
+| `hud_sprite.c` (2x) | ja | **`&& vertex_count > 0` ergaenzt**, damit der Plattenrueckfall darunter erhalten bleibt |
+| `object.c` (Spawn), `game_main.c` (Browsercache) | nein | keine noetig -- sie haengen das Modell nur an |
+
+Alle 18 `aob_model->`-Zugriffe im Port wurden geprueft: keiner setzt Geometrie voraus, nachdem er
+auf `!= NULL` getestet hat; sie laufen ueber Zaehler, die dann 0 sind.
+
+### Die Wirkung ist gemessen und sie ist null
+
+Das gehoert genauso deutlich hingeschrieben wie der Befund. In drei Levels
+(`S48_HQ_2`, `E2_HQ_2`, `E2_HQ_3`) laedt der Spielpfad **kein einziges** geometrieloses Modell:
+
+    grep -c "vc=0 " ueber einen vollen Levellauf  ->  0
+
+Und `scene_preview` ruft `aob_load()` gar nicht auf -- Levelgeometrie kommt aus
+`parse_inline_mesh()`, nicht aus dem Modellader. Eine Regressionsprobe gegen ein vor der Aenderung
+gerendertes Bild: **0 von 921 600 Bildpunkten verschieden.**
+
+Die Aenderung repariert also nichts Sichtbares. Was sie tut: sie nimmt einen Rueckgabewert, der
+etwas anderes sagt als er heisst, aus dem Weg -- einen, der schon einmal eine Handumgehung erzwungen
+hat. Der naechste Aufrufer faellt nicht mehr darauf herein. Das ist der ganze Anspruch, und mehr zu
+behaupten waere falsch.
+
+### Naechster Schritt
+
+Zwei Dinge, in dieser Reihenfolge:
+
+1. Die Handumgehung in `asb_api.c` ist jetzt entbehrlich -- ein `aob_load()` liefert dieselben
+   `LGTS`-Lichter. Sie zu ersetzen waere die erste echte Nutzung der Aenderung, und der Beweis
+   waere billig: beide Wege auf dieselbe Datei loslassen und die Lichter vergleichen. (`asb_api.c`
+   traegt Arbeitsstand des Nutzers, also nur nach Absprache.)
+2. Der Levellauf zeigte eine andere, groessere Zahl: `[aob] not found: OBJECT\shadow_light.AOB`
+   (3x), `sladd30/32.AOB`. Das ist **nicht** die Klasse aus dieser Runde -- die Dateien werden
+   ueberhaupt nicht gefunden, nicht falsch bewertet. Wie viele solcher Fehlschlaege ein Level hat
+   und ob sie alle auf dasselbe Archivproblem zurueckgehen, ist ungezaehlt und waere die naechste
+   Messung.

@@ -34151,3 +34151,70 @@ lohnende Schritt liegt woanders: `E2_HQ_3` ist das Level mit 101 COLA-Objekten u
 mit dem groessten Ladeverlust in (395). Ein Bildpaar davon -- Grundzustand gegen Zustand 0, mit der
 Levelkamera statt der Draufsicht -- zeigt, ob der Farbtausch das ist, wofuer ihn diese vier
 Eintraege halten: das Licht im Gebaeude.
+
+---
+
+## (401) Die Objekte sagen selbst, wofuer die Farbbank da ist
+
+(400) schlug ein Bildpaar von `E2_HQ_3` mit der Levelkamera vor. Der erste Versuch ging daneben,
+und der Fehlgriff ist die Methodennotiz wert: die Kamera stand auf dem **Schwerpunkt aller
+Bank-Traeger** (x -30187..19706, z -75124..8686, Mitte -9346/756/-1822) und sah -- **0,04 %
+Bildunterschied**. Die Huelle aller Traeger sagt nichts darueber, wo die sind, die sich bei DIESER
+Stufe aendern.
+
+Also nicht die Huelle, sondern die Aenderung ranken: je Objekt zaehlen, wie viele Farbplaetze
+zwischen Grundzustand und Zeile 1 verschieden sind, und die drei staerksten mit Position
+ausdrucken. Damit war die Kamera in einem Anlauf richtig (21,2 % Bildunterschied) -- und die
+Namen, die dabei herausfielen, sind mehr wert als das Bild:
+
+    staerkste Aenderung #1: 'Flash_shelfs03', 277 Plaetze, bei -8909 1006 388
+    staerkste Aenderung #2: 'Flash_shelfs04', 255 Plaetze
+    staerkste Aenderung #3: 'Flash_shelfs02', 242 Plaetze
+
+### Das Namensverzeichnis
+
+Nicht drei Beispiele, sondern alle (`HH_COLA_NAMES=1`):
+
+| Level | Namen der Objekte mit Farbbank |
+|---|---|
+| `E2_HQ_3` | `Flash_boxes` x20, `flash_2_room` x9, `Flash_shelfs` x5, dazu `Object`/`Box`/`Line`/`A06_NoName`/`floor`/`Road_A` |
+| `E4_HQ_2` | **`HQ3_Light_turn_on` x13**, `Rectangle` x2, `Object` x2, `stairs`, `Schaft` |
+| `E2_GASSTATION` | `workshop_neonsign`, `rope`, `PubertBody`, `Object`, `my_dear_WOLF`, `my_dear_deer_base`, `gunwound` |
+
+34 der 101 Traeger in `E2_HQ_3` heissen "Flash*", und in `E4_HQ_2` heissen 13 von 19
+**`HQ3_Light_turn_on`**. Deutlicher wird ein Assetname nicht.
+
+### Zwei Aussagen, die nicht verwechselt werden duerfen
+
+(399) hat am Portvermerk *"blends them toward the popped target color"* den **Mechanismus**
+korrigiert -- `FUN_8c113514` addiert einen Versatz, es mischt nichts. Der **Zweck**, den der alte
+tentative Name `trigger_vertex_color_flash` unterstellte, ist davon unberuehrt und bekommt hier
+zum ersten Mal einen unabhaengigen Beleg: die Assets heissen so. Die alte Notiz lag beim Was
+falsch und beim Wofuer richtig, und beides gehoert getrennt vermerkt.
+
+Vollstaendig ist das Bild damit nicht: `PubertBody`, `gunwound` und `my_dear_WOLF` sind keine
+Lichter. "Farbzustandsbank" bleibt der richtige allgemeine Name, "Blitz/Licht" ist der
+haeufigste, nicht der einzige Gebrauch.
+
+### Und damit schliesst (400)s offener Fall
+
+(400) fand, dass API[503] seine Gruppen-Id verwirft, und nannte `E4_HQ_2` als die Stelle, wo das
+unterscheidend ist: zwei Gruppen (7 mit 6 Objekten, 15 mit 13), das Skript nennt 7, der ROM faerbt
+beide. Jetzt mit Namen: **die 13 Objekte der ungenannten Gruppe heissen `HQ3_Light_turn_on`.** Der
+Aufruf `API[503] 7,11` in `S48_HQ_2.ASB` schaltet also nachweislich Lichter ein, nach denen das
+Skript nicht gefragt hat. Ob Absicht oder ausgelieferter Fehler, sagt der Code weiterhin nicht --
+aber die Frage ist jetzt konkret genug, dass eine Antwort denkbar waere: wenn im Spiel an dieser
+Stelle Licht angeht, das nicht angehen soll, sieht man es.
+
+### Naechster Schritt
+
+Der Farbweg ist zu. Zwei Vorschlaege, der erste klein und sofort machbar, der zweite braucht Ihr
+Wort:
+
+1. `scene_preview` hat kein `--look <name>`. Ich habe in diesem und den letzten Eintraegen
+   dreimal Kamerapositionen von Hand aus Diagnoseausgaben zusammengesucht; ein Schalter, der auf
+   ein benanntes Objekt zielt, zahlt sich bei jedem kuenftigen Vergleichsbild aus.
+2. Der Blindlauf-Melder aus (395) (`HH_ASW_GRIND`) ist an **sieben** Dateien geprueft. Ueber alle
+   cd1-Level laufen zu lassen waere der Beleg, dass der Laderfehler korpusweit weg ist, nicht nur
+   in der Stichprobe. Das ist ein Durchlauf ueber alle Archive und dauert entsprechend -- **ich
+   fange so etwas nicht ungefragt an.** Sagen Sie Bescheid, wenn es laufen soll.

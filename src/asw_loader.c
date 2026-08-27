@@ -2027,6 +2027,28 @@ static int            g_ground_count;
 
 /* Das gemeinsame Objektregister, siehe AswRegEntry in asw_loader.h. */
 static int g_gap_calls, g_gap_bad, g_gap_lost_objs;
+static AswLodoRef  *g_lodo;
+static int          g_lodo_count, g_lodo_cap;
+
+int asw_lodo_count(void) { return g_lodo_count; }
+const AswLodoRef *asw_lodo_entry(int i)
+{
+    return (i >= 0 && i < g_lodo_count) ? &g_lodo[i] : NULL;
+}
+
+static void asw_lodo_add(int owner_reg, int ref_reg, int level)
+{
+    if (g_lodo_count == g_lodo_cap) {
+        int cap = g_lodo_cap ? g_lodo_cap * 2 : 128;
+        AswLodoRef *n = (AswLodoRef *)realloc(g_lodo, (size_t)cap * sizeof(*n));
+        if (!n) return;
+        g_lodo = n; g_lodo_cap = cap;
+    }
+    AswLodoRef *r = &g_lodo[g_lodo_count++];
+    r->owner_reg = owner_reg; r->ref_reg = ref_reg; r->level = level;
+    r->owner_obj = r->ref_obj = -1;
+}
+
 static AswRegEntry *g_registry;
 static int          g_registry_count, g_registry_cap;
 static int          g_reg_objs, g_reg_lgts;
@@ -2041,6 +2063,7 @@ static void asw_registry_add(AswRegKind kind, int file_off)
     }
     AswRegEntry *e = &g_registry[g_registry_count++];
     e->kind = (uint8_t)kind;
+    e->obj_index = -1;
     e->ordinal = (kind == ASW_REG_LGTS) ? g_reg_lgts++ : g_reg_objs++;
     e->file_off = file_off;
 }
@@ -2280,6 +2303,7 @@ int asw_load(const char *path, ObjectManager *mgr)
     /* Bodendreiecke und Register gehoeren zum Level, nicht zum Vorgaenger. */
     asw_ground_tris_reset();
     asw_registry_reset();
+    free(g_lodo); g_lodo = NULL; g_lodo_count = g_lodo_cap = 0;
     g_gap_calls = g_gap_bad = g_gap_lost_objs = 0;
     int file_size = game_ahf_entry_size();
     const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
@@ -2403,6 +2427,21 @@ int asw_load(const char *path, ObjectManager *mgr)
             break;
         }
 
+        /* (408) `LODO` steht nicht nur als erstes Schild eines INOB-Blocks,
+         * sondern auch im gewoehnlichen Strom. Dort wurde es bisher gar nicht
+         * erkannt und lief in den Resync -- der Bytestromvergleich zeigte
+         * 454 von 1045 gelesenen Marken. Nutzlast: zwei u16
+         * (Registerindex, Stufe), ROM: FUN_8c0bade4 Fall 3. */
+        case TAG_LODO: {
+            if (offset + 4 > file_size) break;
+            uint16_t li = 0, ll = 0;
+            memcpy(&li, data + offset,     2);
+            memcpy(&ll, data + offset + 2, 2);
+            offset += 4;
+            asw_lodo_add(g_registry_count - 1, (int)li, (int)ll);
+            break;
+        }
+
         case TAG_OBJS:
             asw_registry_add(ASW_REG_OBJS, offset - 4);
             expect_name = 1;
@@ -2499,6 +2538,11 @@ int asw_load(const char *path, ObjectManager *mgr)
                 if (has_geo) {
                     GameObject *obj = objman_alloc(mgr);
                     if (obj) {
+                        /* (408) Das Register kennt jetzt sein GameObject --
+                         * ohne diese Zeile kann ein LODO-Verweis sein Ziel
+                         * nicht finden. */
+                        if (g_registry_count > 0)
+                            g_registry[g_registry_count - 1].obj_index = mgr->count - 1;
                         strncpy(obj->name, current_name, sizeof(obj->name)-1);
                         obj->data_tag = TAG_OBJE;
                         obj->flags |= OBJ_FLAG_STATIC;
@@ -2531,6 +2575,11 @@ int asw_load(const char *path, ObjectManager *mgr)
                 } else {
                     GameObject *obj = objman_alloc(mgr);
                     if (obj) {
+                        /* (408) Das Register kennt jetzt sein GameObject --
+                         * ohne diese Zeile kann ein LODO-Verweis sein Ziel
+                         * nicht finden. */
+                        if (g_registry_count > 0)
+                            g_registry[g_registry_count - 1].obj_index = mgr->count - 1;
                         strncpy(obj->name, current_name, sizeof(obj->name)-1);
                         obj->data_tag = TAG_OBJE;
                         obj->flags |= OBJ_FLAG_STATIC;
@@ -2727,6 +2776,8 @@ gbsp_done:
 
                 GameObject *obj = objman_alloc(mgr);
                 if (obj) {
+                    if (g_registry_count > 0)
+                        g_registry[g_registry_count - 1].obj_index = mgr->count - 1;
                     strncpy(obj->name, prop_name, sizeof(obj->name)-1);
                     obj->data_tag = TAG_INMA;
                     obj->flags |= OBJ_FLAG_STATIC | OBJ_FLAG_USE_WORLD_MATRIX;
@@ -2801,6 +2852,15 @@ gbsp_done:
                     memcpy(&after_lodo, data + offset + 8, 4);
                     if (after_lodo == TAG_NAME) name_start = offset + 8;
                     if (getenv("ASW_INOB_DEBUG")) fprintf(stderr, "[inob-dbg] LODO-first at %d -> name_start=%d\n", offset, name_start);
+                    /* (408) Die beiden u16 hinter `LODO` sind Registerindex
+                     * und LOD-Stufe (ROM: FUN_8c0bade4 Fall 3). Bis hierher
+                     * wurden sie mit den 8 Byte uebersprungen -- und der
+                     * Verweis, den sie tragen, war der Grund, warum der Port
+                     * anschliessend vergeblich nach einer Datei suchte. */
+                    uint16_t lodo_idx = 0, lodo_lvl = 0;
+                    memcpy(&lodo_idx, data + offset + 4, 2);
+                    memcpy(&lodo_lvl, data + offset + 6, 2);
+                    asw_lodo_add(g_registry_count - 1, (int)lodo_idx, (int)lodo_lvl);
                 }
                 if (name_start >= 0) {
                     char prop_name[128] = {0};
@@ -2846,6 +2906,8 @@ gbsp_done:
 
                         GameObject *obj = objman_alloc(mgr);
                         if (obj) {
+                            if (g_registry_count > 0)
+                                g_registry[g_registry_count - 1].obj_index = mgr->count - 1;
                             strncpy(obj->name, prop_name, sizeof(obj->name)-1);
                             obj->data_tag = TAG_INOB;
                             obj->flags |= OBJ_FLAG_STATIC | OBJ_FLAG_USE_WORLD_MATRIX;
@@ -3226,6 +3288,39 @@ done:
                         (nach == erw) ? "PASST" : "PASST NICHT");
             }
         }
+    }
+    /* (408) LODO aufloesen: Registerindex -> GameObject. Erst hier, denn ein
+     * Verweis darf auf ein Objekt zeigen, das spaeter in der Datei steht. */
+    {
+        int resolved = 0, no_owner = 0, bad_idx = 0, ref_no_obj = 0, ref_no_model = 0;
+        for (int i = 0; i < g_lodo_count; i++) {
+            AswLodoRef *r = &g_lodo[i];
+            if (r->owner_reg >= 0 && r->owner_reg < g_registry_count)
+                r->owner_obj = g_registry[r->owner_reg].obj_index;
+            if (r->ref_reg >= 0 && r->ref_reg < g_registry_count)
+                r->ref_obj = g_registry[r->ref_reg].obj_index;
+            else
+                bad_idx++;
+            if (r->owner_obj < 0) no_owner++;
+            if (r->ref_obj < 0)   ref_no_obj++;
+            else {
+                GameObject *t = objman_get(mgr, r->ref_obj);
+                if (!t || !t->aob_model) ref_no_model++;
+                else if (r->owner_obj >= 0) resolved++;
+            }
+        }
+        /* Gegenzahl aus dem Bytestrom -- sonst sieht "454 Verweise" aus wie
+         * "alle", und die nicht gesehenen erschienen als Null statt als
+         * Luecke. Dieselbe Lehre wie (403). */
+        int scan_lodo = 0;
+        for (int k = 0; k + 4 <= file_size; k++)
+            if (!memcmp(data + k, "LODO", 4)) scan_lodo++;
+        if (g_lodo_count || scan_lodo)
+            fprintf(stderr, "[asw] LODO: %d von %d Marken gelesen, %d aufloesbar "
+                            "(Index ausserhalb %d, Verweiser ohne Objekt %d, "
+                            "Ziel ohne Objekt %d, Ziel ohne Modell %d)\n",
+                    g_lodo_count, scan_lodo, resolved, bad_idx, no_owner,
+                    ref_no_obj, ref_no_model);
     }
     asw_report_walk(data, file_size);
     if (g_prop_tries) {

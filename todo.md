@@ -34647,3 +34647,72 @@ vermischt: `LODO` ist belegt, `INMA`/`INOB` nicht.
    loeschen; das ist der einzige echte Fallstrick).
 3. Messen wie immer: wieviele Objekte bekommen dadurch ein Modell, die vorher keins hatten, und ein
    Bildpaar von `FACTORYAREA` -- dem Level mit 1045 `LODO` -- davor und danach.
+
+---
+
+## (408) Der LODO-Verweis wird gelesen und aufgeloest -- angewandt noch nicht
+
+(407) hatte den Mechanismus benannt: ein Objekt zeigt per **Registerindex** auf ein anderes. Diese
+Runde liest ihn und rechnet ihn aus.
+
+### Was dazukam
+
+- `AswRegEntry` traegt jetzt `obj_index` -- das `GameObject`, das fuer diesen Registereintrag
+  erzeugt wurde. Ohne das kann ein Verweis sein Ziel nicht finden, und es geht nur, weil (395) das
+  Register vollstaendig und in Dateireihenfolge gemacht hat.
+- Die beiden `u16` hinter `LODO` werden gelesen statt uebersprungen (`AswLodoRef`:
+  Verweiser, Ziel, Stufe, beide aufgeloesten Objektnummern; `asw_lodo_count`/`asw_lodo_entry`).
+- Aufgeloest wird **nach** dem ganzen Lauf, denn ein Verweis darf nach vorne zeigen.
+
+### Die Gegenzahl hat sofort eine Luecke gezeigt
+
+Erster Versuch, gemessen gegen einen Bytescan derselben Datei:
+
+    FACTORYAREA   454 von 1045 Marken gelesen
+    BEACHAREA     364 von  877
+    MALL_GARAGE     2 von   66
+
+Der Port sah `LODO` nur, wenn es das **erste** Schild eines INOB-Blocks ist; im gewoehnlichen Strom
+lief es in den Resync. Ohne die Gegenzahl haette "454 Verweise" wie "alle" ausgesehen -- dieselbe
+Lehre wie (403), diesmal von Anfang an eingebaut statt hinterher. Mit einem eigenen Fall in der
+Hauptschleife:
+
+    FACTORYAREA   1045 von 1045,  274 aufloesbar
+    BEACHAREA      877 von  877,  310 aufloesbar
+    MALL_GARAGE     66 von   66,   66 aufloesbar
+
+### Was die Zahlen sagen
+
+**`Index ausserhalb: 0` in jeder Datei.** Kein einziger der 1988 Verweise zeigt aus dem Register
+heraus. Das ist die eigentliche Bestaetigung: der Indexraum aus (393)/(395) ist der richtige, und
+`LODO` benutzt genau ihn. Bei einer falschen Deutung waeren Ausreisser die Regel.
+
+`MALL_GARAGE` loest **66 von 66** vollstaendig auf -- jeder Verweis landet auf einem Objekt, das ein
+Modell hat. Das ist der saubere Fall und zeigt die Kette von Ende zu Ende.
+
+In `FACTORYAREA` und `BEACHAREA` bleiben 427 bzw. 565 Verweise bei einem Ziel stehen, das selbst
+kein Modell hat. Das ist kein Widerspruch, sondern die Fortsetzung von (406): diese Ziele sind
+ihrerseits Props, deren Geometrie der Port nicht hat, weil er sie ueber den toten Dateinamen
+gesucht hat. Die Kette endet also dort, wo (406) aufgehoert hat -- nicht am Verweis.
+
+### Wo ich aufhoere, und warum
+
+Angewandt wird der Verweis **nicht**. Das Modell des Ziels zu teilen ist der einzig gangbare Weg --
+`sizeof(AOBModel)` ist 736 816 Byte, ein `memcpy` je Verweis waere fuer `FACTORYAREA` allein
+770 MB frisch angefasster Speicher (der Prozess liegt heute bei 325 MB). Teilen heisst aber, dass
+`objman_clear()` und `objman_remove()` den Zeiger nicht zweimal freigeben duerfen, und beide stehen
+in `src/object.c` -- Arbeitsstand des Nutzers. Eine Besitzmarkierung dort waere die ganze Aenderung,
+aber sie waere nicht committierbar.
+
+Also: gelesen, aufgeloest, gemessen und stehen gelassen. Zwei Kontrollen dazu -- die Objektzahl von
+`FACTORYAREA` ist unveraendert (4096 Plaetze, 2629 mit Modell), und ein Vergleichsbild von
+`S48_HQ_2` zeigt **0 von 921 600 verschiedenen Bildpunkten**. Der Lauf bleibt sauber
+(Offsetvergleich 0/0; `BEACHAREA` weiterhin nur sein bekannter Zufallstreffer).
+
+### Naechster Schritt
+
+Eine Zeile in `src/object.c`: ein `owns_model`-Bit auf `GameObject` (das Feld selbst kann nach
+`object.h`, das nicht gesperrt ist) und zwei `if`s in `objman_clear`/`objman_remove`. Danach kann
+`asw_load` den Zielzeiger einsetzen, und aus 274 bzw. 310 Verweisen werden sichtbare Objekte. Das
+ist Ihre Datei -- sagen Sie, ob ich sie anfassen soll, oder machen Sie die zwei Stellen selbst; der
+Rest liegt fertig daneben.

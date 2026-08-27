@@ -36,7 +36,30 @@ typedef struct {
     uint8_t kind;      /* AswRegKind */
     int     ordinal;   /* laufende Nummer innerhalb der Art */
     int     file_off;  /* Dateioffset der Marke -- nur zur Diagnose (394) */
+    int     obj_index; /* erzeugtes GameObject, oder -1 -- siehe (408) */
 } AswRegEntry;
+
+/* LODO -- ein Objekt verweist per REGISTERINDEX auf ein anderes.
+ *
+ * ROM: `FUN_8c0bade4` Fall 3 liest `u16 registry_index` + `u16 lod_level`,
+ * legt `_DAT_8c2d3030[registry_index]` als Zeiger ab und uebernimmt dessen
+ * ALPA-Byte. Der Port hat den Index bis (408) verworfen und stattdessen
+ * `OBJECT\<NAME>.AOB` gesucht -- 7599-mal vergeblich, siehe (406).
+ *
+ * Hier wird der Verweis gelesen und aufgeloest; ANGEWANDT wird er noch
+ * nicht: das Modell des Zielobjekts zu teilen erfordert eine
+ * Besitzmarkierung in `objman_clear()`/`objman_remove()`, und die liegen in
+ * `src/object.c`. Siehe (408) fuer den offenen Rest. */
+typedef struct {
+    int owner_reg;   /* Registerindex des verweisenden Objekts */
+    int ref_reg;     /* Registerindex des Ziels               */
+    int level;       /* LOD-Stufe aus der Datei               */
+    int owner_obj;   /* GameObject des Verweisenden, oder -1  */
+    int ref_obj;     /* GameObject des Ziels, oder -1         */
+} AswLodoRef;
+
+int                asw_lodo_count(void);
+const AswLodoRef  *asw_lodo_entry(int i);
 
 
 // ASW tag constants (4-byte ASCII)

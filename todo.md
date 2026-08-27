@@ -36000,3 +36000,56 @@ Der eine cd1-Fall ist pruefbar: `LICENCE_A04` laden und sehen, ob
 `VRRANGE09_SEARCHLIGHT_TARGET` als Objekt mit Modell und `light_count > 0` ankommt. Das Archiv hat
 keine `.ASW`, `scene_preview` hilft also nicht -- es braucht den Spielpfad mit geladener
 Raumdatei (API[225]).
+
+---
+
+## (430) Was in den 37 Markendateien wirklich steht -- und eine Korrektur an (405)
+
+(429) ordnete ein, **wer** die geometrielosen `.AOB` anfordert. Diese Runde sieht nach, **was**
+darin steht. Der Unterschied ist nicht akademisch: (405) behauptete, sie "tragen `LGTS`-Lichter und
+`ASLF`-Skriptlisten", und begruendete damit, warum ihr Verlust ein Verlust war.
+
+    Name                                 Bytes  LGTS ASLF PSYS COLI
+    DSO_BARREL_EXPLOSION_LIGHT             241     1    0    0    1
+    FUELPUMPEXPLOSIONLIGHT                 325     1    0    0    1
+    GRENADEEXPLOSIONLIGHT                  306     1    0    0    1
+    JACKFIRELIGHT                          227     1    0    0    1
+    die uebrigen 33 (je 140 Byte)          140     0    0    0    1
+
+**4 von 37 tragen ein Licht. Null tragen eine Skriptliste.** Die anderen 33 sind exakt 140 Byte
+gross und enthalten ausser ihrem Namen genau **ein `COLI`** -- sonst nichts.
+
+### Die Korrektur
+
+(405)s Satz "sie tragen `LGTS`-Lichter und `ASLF`-Skriptlisten" stammte aus den **Namen** und aus
+dem einen Beispiel, das `asb_api.c`s Kommentar nennt (`FUELPUMPEXPLOSIONLIGHT`) -- nicht aus einer
+Messung. Fuer 33 der 37 ist er falsch. Richtig bleibt:
+
+* Der Rueckgabewert von `aob_load()` log tatsaechlich ("hat Geometrie" statt "geparst"), und das zu
+  reparieren war richtig.
+* Fuer die **vier** Lichtdateien liefert die Reparatur wirklich etwas: ihr `LGTS` kommt jetzt an.
+* Fuer die uebrigen 33 liefert sie ein **leeres Modell**. Deren Nutzen liegt in der Position, und
+  die steht ohnehin im `.AGD`-`DYNO`-Satz, nicht in der `.AOB`.
+
+Die Aenderung war also richtig und ihr Nutzen kleiner, als ich ihn beschrieben habe. Beides
+gehoert in denselben Satz.
+
+### Was die Aufteilung nebenbei bestaetigt
+
+(429) fand: 3 Namen stehen in `.ASB`, 33 in `.AGD`. Die drei `.ASB`-Namen sind **drei der vier
+Lichtdateien**. Das passt zusammen: Skripte zuenden Explosionslichter, die Raumdatei setzt Marken.
+Zwei getrennte Messungen, dieselbe Trennlinie -- das ist mehr wert als jede von beiden allein.
+
+### Ein Faden, der bleibt
+
+Alle 37 tragen genau ein `COLI`, und was `COLI` in einer Datei ohne jede Geometrie bedeutet, ist
+hier nicht beantwortet. Es steht in `IS_KNOWN_TOPLEVEL` des `.AOB`-Lesers, wird also erkannt und
+uebersprungen. Bei 140-Byte-Dateien, die aus Namen und diesem einen Schild bestehen, ist es
+faktisch der **ganze Inhalt** -- und damit die naechste Frage, wenn diese Marken je etwas tun
+sollen.
+
+### Naechster Schritt
+
+`COLI` lesen: wo im ROM wird es behandelt, und was legt es an? Der `.AOB`-Objektcontainer hat eine
+eigene Tag-Tabelle (`docs/formats.md`, 17 Eintraege), und `COLI` steht darin -- der Fall dazu ist
+noch nicht gelesen worden.

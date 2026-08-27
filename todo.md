@@ -35326,3 +35326,72 @@ Offen bleibt die eigentliche Auswahlregel: welche Stufe bei welcher Entfernung. 
 Einheit der `LODM`-Werte geklaert sein (416: `33.3/66.7/100` gegen `-1/3, -2/3, -1`, nach dem
 Quadrieren Faktor 10 000 auseinander). Solange der Port kein Bild-fuer-Bild-LOD hat, ist "immer die
 feinste" aber die richtige Wahl -- und jetzt auch die belegte.
+
+---
+
+## (419) `LODM` wird nicht quadriert, sondern mit 100 multipliziert
+
+(418) liess die Einheit der `LODM`-Werte offen. Der Versuch, den Verbraucher ueber Zugriffe auf
+`satz+0x3c` zu finden, ging im Rauschen unter (`+0x3c` ist ein Allerweltsoffset; 20 Treffer allein
+in einer Funktion, keiner passend). Also die andere Richtung: was macht der **Lader** mit den
+Werten?
+
+### Die Doku sagt "quadriert" -- der Code sagt etwas anderes
+
+`FUN_8c0bade4` Fall 2, Schleifenrumpf bei `0x8c0bb1bc`:
+
+    fldi0 fr2 ; fcmp/eq fr2,fr3 ; bf ...      -- ist der Wert 0?
+    ... 0x3a83126f (0.001) speichern           -- ja: durch 0.001 ersetzen
+    fmov @(r0,r1),fr3
+    mova 0x8c0bb234,r0 ; fmov @r0,fr2          -- [0x8c0bb234] = 100.0
+    fmul fr2,fr3                               -- mit 100 MULTIPLIZIEREN
+    fmov fr3,@r3
+
+Ein einziges `fmul` im ganzen Rumpf, und der zweite Operand kommt aus dem Literalpool, nicht aus
+dem Register selbst. Es wird also **nicht quadriert**:
+
+    v = (v == 0 ? 0.001 : v) * 100
+
+`docs/formats.md` fuehrte seit dem 2026-08-08 "each value is **squared at load**" -- das ist falsch,
+und ich habe es in (416) und (418) ungeprueft weitergegeben, inklusive der daraus gezogenen
+Schlussfolgerung "nach dem Quadrieren Faktor 10 000 auseinander". Korrigiert.
+
+### Und die Korpuszahlen widerlegen meine zweite Vermutung gleich mit
+
+(416) hatte aus einer Handvoll Beispiele geschlossen, die Werte seien "gleichmaessig geteilte
+Bruchteile eines Maximums", also Editorvorgaben. Ueber alle 1983 `LODM`-Bloecke gezaehlt:
+
+    gleichmaessig geteilt:  426 von 1983  (21,5 %)
+    Stufenzahlen:           2 -> 1639,  3 -> 255,  1 -> 85,  je einmal 4/5/7/19
+    letzter Wert:           -1.0 -> 1685,  100.0 -> 203,  150.0 -> 47,
+                            50.0 -> 40,  250.0 -> 8
+
+Vier Fuenftel sind **nicht** gleichmaessig geteilt. Meine Stichprobe hatte den Sonderfall
+erwischt.
+
+### Was die Zahlen stattdessen sagen
+
+**85 % aller Bloecke enden auf genau `-1.0`.** Mal 100 macht das `-100` -- eine negative
+Entfernung, also kein Schwellwert, sondern ein **Wachposten**: "ab hier nicht mehr umschalten".
+Die uebrigen Endwerte sind `50, 100, 150, 250` und Zwischenwerte wie `62.5` -- runde Zahlen, mal
+100 also `5000..25000`, und das sind in einem Level von 190 000 Einheiten Breite plausible
+Umschaltentfernungen.
+
+Damit loest sich das Raetsel der "zwei Skalen" aus (416) auf: es gibt keine zwei Skalen. Es gibt
+**echte Entfernungen und einen Wachposten**, und meine `-1/3, -2/3, -1`-Beispiele waren
+Wachposten-Bloecke, in denen auch die Zwischenwerte mitskaliert wurden.
+
+### Was das fuer (418) heisst
+
+Nichts -- und das ist beabsichtigt. (418) hat die **Stufe** aus der Datei gelesen und die feinste
+gewaehlt; die Entfernungstabelle spielte dabei keine Rolle. Die Auswahl "immer die feinste" bleibt
+richtig, solange der Port kein Bild-fuer-Bild-LOD hat. Was sich geaendert hat, ist die Grundlage,
+auf der man es spaeter bauen kann.
+
+### Naechster Schritt
+
+Mit `v * 100` und dem Wachposten `-1` ist eine entfernungsabhaengige Auswahl jetzt formulierbar:
+Stufe `k` gilt, solange `abstand < tabelle[k]`, und ein negativer Eintrag heisst "bis unendlich".
+Bevor das eingebaut wird, gehoert die Frage geprueft, gegen **was** der Abstand gemessen wird --
+Kameraposition gegen Objektposition ist die naheliegende Annahme, und genau solche Annahmen sind in
+dieser Serie dreimal umgefallen.

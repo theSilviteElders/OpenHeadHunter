@@ -35461,3 +35461,77 @@ Den Schreiber von `_DAT_8c23fcc0` suchen -- `tools/find_writers.py` ist genau da
 waere die entfernungsabhaengige Auswahl vollstaendig beschrieben: Abstand zur Kamera, Tabelle mit
 zwei Modi, globale Bezugsgroesse. Erst dann lohnt der Einbau; bis dahin bleibt "immer die feinste"
 aus (418) die belegte Wahl.
+
+---
+
+## (421) Die Bezugsentfernung ist 8000 -- und das negative Vorzeichen heisst "Bruchteil davon"
+
+`tools/find_writers.py` fand den Schreiber von `_DAT_8c23fcc0` in einem Aufruf: **zwei** Speicher,
+beide in `FUN_8c04d58c`, beide `fmov FRm,@Rn`. (Der Selbsttest lief vorher durch, alle sechs
+dokumentierten Faelle gefunden -- ohne den waere ein leeres Ergebnis nicht von einem kaputten
+Werkzeug zu unterscheiden.)
+
+    r0 = FUN_8c1247c0("S69_DN", ...);
+    if (r0 == 0)  _DAT_8c23fcc0 = 8000.0;
+    else          _DAT_8c23fcc0 = 20000.0;
+
+Also eine **globale Bezugsentfernung**: 8000 Einheiten, und 20000 im Level `S69_DN`. Der
+Literalvergleich gegen einen Levelnamen ist ein Sonderfall im Code, kein Datum -- das Level ist der
+Sonderfall, nicht die Regel.
+
+### Und damit loest sich der Rest der Tabelle auf
+
+Der Vergleich im Verbraucher, aus der Zerlegung statt aus Ghidras C:
+
+    f = desc->dist[i];
+    if (f < 0) {                       // 0x8c0c520a
+        t = f * _DAT_8c23fcc0;
+        t = t * 0.01;                  // Literal 0x8c0c5270
+        t = -t;
+        if (t > abstand) -> Stufe gefunden
+    } else {                           // 0x8c0c5234
+        if (f > abstand) -> Stufe gefunden
+    }
+
+Das `× 0.01` hebt das `× 100` des Laders (419) genau auf. Uebrig bleibt:
+
+| Dateiwert | Schwelle |
+|---|---|
+| `f > 0` | `f × 100` (absolut) |
+| `f < 0` | `|f| × Bezugsentfernung` |
+
+Ein Dateiwert `-1` heisst also **"genau die Bezugsentfernung"**, nicht "unendlich". Und
+`-1/3, -2/3, -1` sind `2667 / 5333 / 8000` Einheiten -- gleichmaessig verteilte Umschaltpunkte bis
+zur Bezugsentfernung.
+
+### Vier Deutungen, und erst die fuenfte kam vom Leser
+
+Damit ist die Serie abgeschlossen, und sie ist ein Lehrstueck:
+
+| Runde | Deutung | woher |
+|---|---|---|
+| (416) | "gleichmaessig geteilte Editorvorgaben" | Form der Zahlen |
+| (418) | "zwei Skalen, Faktor 10 000 nach dem Quadrieren" | Form + falsche Doku |
+| (419) | "-1 ist ein Wachposten" | Haeufigkeit (85 %) |
+| (420) | "das Vorzeichen ist ein Modusbit" | Verbraucher, halb gelesen |
+| **(421)** | **negativ = Bruchteil der Bezugsentfernung 8000** | **Verbraucher + Schreiber, ganz gelesen** |
+
+(416) war nicht einmal ganz falsch -- die Werte *sind* gleichmaessige Bruchteile, nur eben von
+etwas, das nicht in der Datei steht. Vier Runden lang habe ich die Zahlen angesehen; die Antwort
+stand bei dem, der sie liest, und bei dem, der ihre Bezugsgroesse schreibt.
+
+### Ein Rest, ehrlich benannt
+
+Ob der Abstand aus `FUN_8c0cd442` eine Laenge oder ein Quadrat ist, habe ich **nicht** gelesen. Ein
+Indiz spricht fuer eine Laenge: die absoluten Schwellen liegen bei `5000..25000`, die relativen bei
+bis zu `8000` -- dieselbe Groessenordnung, und in einem Level von 190 000 Einheiten Breite sind das
+plausible Entfernungen. Ein Indiz ist kein Beleg, und nach vier gefallenen Deutungen schreibe ich
+es als Indiz hin.
+
+### Naechster Schritt
+
+Die entfernungsabhaengige Auswahl ist jetzt vollstaendig beschrieben und einbaubar: Abstand Objekt
+zu Kamera, Tabelle mit zwei Modi, Bezugsentfernung 8000. Der Port hat allerdings kein
+Bild-fuer-Bild-LOD und `scene_preview` keine bewegte Kamera -- der Einbau lohnt erst, wenn eine
+Kamera existiert, die sich bewegt. Bis dahin bleibt "immer die feinste" aus (418) richtig, und
+`FUN_8c0cd442` zu lesen ist die kleinere, saubere Restarbeit.

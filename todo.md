@@ -35937,3 +35937,66 @@ im Spielpfad nie geladen werden, weil `aob_load()` fuer sie 0 zurueckgab. Das is
 nie geprueft worden, ob sie jetzt tatsaechlich ankommen: der Levellauf aus (405) fand **null**
 solcher Modelle, weil der Spielpfad sie gar nicht anfordert. Wer fordert sie an, und tut er es
 inzwischen? Das ist die naechste offene Zahl.
+
+---
+
+## (429) Wer die 116 geometrielosen `.AOB` anfordert -- und warum (405) nichts gemessen hat
+
+(405) reparierte `aob_load()`s Rueckgabewert und stellte fest, dass in drei Leveln **kein einziges**
+geometrieloses Modell geladen wird. Die Frage blieb: wer fordert sie ueberhaupt an?
+
+### 116 Dateien, 37 Namen, vier Familien
+
+Die 116 Dateien sind Kopien von **37** verschiedenen Namen, und die Namen sagen, was sie sind:
+
+* **Explosionslichter** -- `GRENADEEXPLOSIONLIGHT`, `FUELPUMPEXPLOSIONLIGHT`, `JACKFIRELIGHT`,
+  `DSO_BARREL_EXPLOSION_LIGHT`
+* **Kameraziele** -- `*_CAMERA*_TARGET*`, `SHIP_F3_CAMERA_TARGET`, `WAREHOUSE_LOOKAT`
+* **Laser-Endpunkte** -- `UGROUND_LASER_1_1_A`/`_B` bis `4_3_A`/`_B`, **18 Stueck in A/B-Paaren**
+* **Attrappen** -- `DECK_GATE_DUMMY_LEFT`/`RIGHT`, `LAB_ELEV_COLL_*`
+
+Also durchweg Marken: Lichtquellen, Blickpunkte, Strahlenden, Tuerattrappen. Dass sie keine
+Geometrie haben, ist kein Mangel.
+
+### Der Anforderer ist `.AGD`, nicht das Skript
+
+Gesucht ueber den ganzen Korpus:
+
+    33 von 37 Namen stehen in .AGD-Dateien -- alle im Abschnitt DYNO
+     3 stehen in .ASB  (die Explosionslichter)
+     1 steht nirgends
+
+`agd_dyno_spawn_all()` ruft fuer jeden `DYNO`-Satz `objman_create_from_aob()` auf, und das ist
+genau der Pfad ueber `aob_load()`, den (405) repariert hat. Vorher bekamen diese Objekte
+`aob_model = NULL` und verloren damit ihre `LGTS`-Lichter; jetzt haengt das Modell dran.
+
+### Und warum (405) trotzdem nichts gemessen hat
+
+    SXX_LAB_UGROUND      18 Namen   -- cd2
+    SXX_LAB_CORRIDOR      6         -- cd2
+    S69_DN                3         -- cd2
+    SXX_LAB_ELEVATOR      2         -- cd2
+    SXX_SHIP_DECK_WATER   2         -- cd2
+    LICENCE_A04           1         -- cd1
+
+**Fuenf der sechs betroffenen Level liegen auf Disc 2**, und die ist ausser Reichweite. Auf cd1
+bleibt genau ein Fall: `VRRANGE09_SEARCHLIGHT_TARGET` in `LICENCE_A04/GAMEDATA/LEILA/VRRANGE09.AGD`.
+
+Damit ist (405)s Null erklaert und nicht mehr verdaechtig: die drei damals gemessenen Level
+(`S48_HQ_2`, `E2_HQ_2`, `E2_HQ_3`) enthalten schlicht keinen dieser Namen. Die Reparatur ist
+richtig, ihr Wirkungsbereich liegt nur fast vollstaendig auf der Disc, die dieses Projekt nicht
+anfasst.
+
+### Was das fuer die Bewertung heisst
+
+Eine Aenderung mit "0 gemessener Wirkung" (405) ist damit nachtraeglich eingeordnet: nicht
+wirkungslos, sondern **ausserhalb des messbaren Bereichs**. Das ist ein Unterschied, und er war
+ohne diese Runde nicht zu sehen -- ich haette den Eintrag sonst als "vielleicht ueberfluessig"
+stehen lassen.
+
+### Naechster Schritt
+
+Der eine cd1-Fall ist pruefbar: `LICENCE_A04` laden und sehen, ob
+`VRRANGE09_SEARCHLIGHT_TARGET` als Objekt mit Modell und `light_count > 0` ankommt. Das Archiv hat
+keine `.ASW`, `scene_preview` hilft also nicht -- es braucht den Spielpfad mit geladener
+Raumdatei (API[225]).

@@ -390,24 +390,102 @@ int main(int argc, char **argv)
                     double w[3];
                     int usew = (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) ? 1 : 0;
                     if (usew) {
-                        /* ZEILENVEKTOR: v' = v x M, Translation bei
-                         * m[3]/m[7]/m[11] -- steht so in AGENTS.md unter
-                         * "Matrix format". Der erste Versuch hier rechnete
-                         * spaltenweise und wies deshalb an eine Stelle, an
-                         * der nichts war. */
-                        const float *M = o->world_matrix;
-                        w[0] = c[0]*M[0] + c[1]*M[4] + c[2]*M[8]  + M[3];
-                        w[1] = c[0]*M[1] + c[1]*M[5] + c[2]*M[9]  + M[7];
-                        w[2] = c[0]*M[2] + c[1]*M[6] + c[2]*M[10] + M[11];
+                        /* (414) WOERTLICH aus `obj_render()` uebernommen statt
+                         * aus der Doku abgeleitet. Dort steht fuer den
+                         * Weltmatrixfall ausdruecklich
+                         *   tx = r[0]*x + r[1]*y + r[2]*z + r[3]
+                         * Genau das war mein erster Versuch in (410); der
+                         * zweite "korrigierte" ihn anhand von AGENTS.md'
+                         * Zeilenvektorregel und machte ihn damit falsch.
+                         * Die Regel gilt fuer `mul_3x4`, nicht fuer diesen
+                         * Aufruf -- Doku lesen ersetzt nicht, den Aufrufer
+                         * zu lesen. */
+                        const float *r = o->world_matrix;
+                        w[0] = r[0]*c[0] + r[1]*c[1] + r[2]*c[2]  + r[3];
+                        w[1] = r[4]*c[0] + r[5]*c[1] + r[6]*c[2]  + r[7];
+                        w[2] = r[8]*c[0] + r[9]*c[1] + r[10]*c[2] + r[11];
                     } else {
                         w[0] = c[0] + o->pos[0]; w[1] = c[1] + o->pos[1]; w[2] = c[2] + o->pos[2];
                     }
+                    /* Auch die eigene Huellbox -- ein Schwerpunkt sagt nichts
+                     * ueber die Groesse, und genau daran sind in (410) drei
+                     * Nahaufnahmen gescheitert. */
+                    double blo[3]={0,0,0}, bhi[3]={0,0,0};
+                    for (int q = 0; q < mm->vertex_count; q++) {
+                        double v3[3];
+                        float x=mm->vertices[q].x, y=mm->vertices[q].y, z=mm->vertices[q].z;
+                        if (usew) {
+                            const float *r2 = o->world_matrix;
+                            v3[0]=r2[0]*x+r2[1]*y+r2[2]*z+r2[3];
+                            v3[1]=r2[4]*x+r2[5]*y+r2[6]*z+r2[7];
+                            v3[2]=r2[8]*x+r2[9]*y+r2[10]*z+r2[11];
+                        } else { v3[0]=x+o->pos[0]; v3[1]=y+o->pos[1]; v3[2]=z+o->pos[2]; }
+                        for (int k=0;k<3;k++) {
+                            if (!q) { blo[k]=bhi[k]=v3[k]; }
+                            else { if (v3[k]<blo[k]) blo[k]=v3[k]; if (v3[k]>bhi[k]) bhi[k]=v3[k]; }
+                        }
+                    }
                     fprintf(stderr, "[scene] geteilt '%s': pos %.0f %.0f %.0f, %s -> "
-                                    "Dreiecke landen bei %.0f %.0f %.0f\n",
+                                    "Mitte %.0f %.0f %.0f, Groesse %.0f x %.0f x %.0f\n",
                             o->name, o->pos[0], o->pos[1], o->pos[2],
-                            usew ? "Weltmatrix" : "Position", w[0], w[1], w[2]);
+                            usew ? "Weltmatrix" : "Position", w[0], w[1], w[2],
+                            bhi[0]-blo[0], bhi[1]-blo[1], bhi[2]-blo[2]);
                     shown++;
                 }
+            }
+            /* (414) `obj_render()` zeichnet bei gesetztem
+             * OBJ_FLAG_USE_WORLD_MATRIX **nur** OPAQUE und PUNCHTHROUGH --
+             * TRANSPARENT und ADDITIVE fallen dort in ein leeres `default:`.
+             * Die Torzaehlung oben liess alle vier durch und uebersah das. */
+            {
+                int wm = 0, wm_drawn = 0, dt[8] = {0};
+                for (int i = 0; m && i < m->count; i++) {
+                    const GameObject *o = objman_get(m, i);
+                    if (!o || !o->aob_model || !o->model_shared) continue;
+                    if (!(o->flags & OBJ_FLAG_VISIBLE) || !(o->flags & OBJ_FLAG_ACTIVE)) continue;
+                    if (o->render_mode == 2) continue;
+                    int t = o->draw_type; if (t >= 0 && t < 8) dt[t]++;
+                    if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+                        wm++;
+                        if (t == OBJ_DRAW_OPAQUE || t == OBJ_DRAW_PUNCHTHROUGH) wm_drawn++;
+                    }
+                }
+                fprintf(stderr, "[scene] geteilt+zeichenbereit: draw_type");
+                for (int t = 0; t < 8; t++) if (dt[t]) fprintf(stderr, " %d=%d", t, dt[t]);
+                fprintf(stderr, "; mit Weltmatrix %d, davon von obj_render "
+                                "wirklich gezeichnet %d\n", wm, wm_drawn);
+            }
+            /* Und die Huellbox ueber ALLE Vertices ALLER geteilten Objekte --
+             * ein Schwerpunkt kann danebenliegen, eine Huellbox nicht. */
+            {
+                double lo[3]={0,0,0}, hi[3]={0,0,0}; int any=0;
+                for (int i = 0; m && i < m->count; i++) {
+                    const GameObject *o = objman_get(m, i);
+                    if (!o || !o->aob_model || !o->model_shared) continue;
+                    if (!(o->flags & OBJ_FLAG_VISIBLE)) continue;
+                    const AOBModel *mm = o->aob_model;
+                    const float *r = o->world_matrix;
+                    for (int q = 0; q < mm->vertex_count; q++) {
+                        float x=mm->vertices[q].x, y=mm->vertices[q].y, z=mm->vertices[q].z;
+                        double w2[3];
+                        if (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) {
+                            w2[0]=r[0]*x+r[1]*y+r[2]*z+r[3];
+                            w2[1]=r[4]*x+r[5]*y+r[6]*z+r[7];
+                            w2[2]=r[8]*x+r[9]*y+r[10]*z+r[11];
+                        } else {
+                            w2[0]=x+o->pos[0]; w2[1]=y+o->pos[1]; w2[2]=z+o->pos[2];
+                        }
+                        for (int k=0;k<3;k++) {
+                            if (!any) { lo[k]=hi[k]=w2[k]; }
+                            else { if (w2[k]<lo[k]) lo[k]=w2[k]; if (w2[k]>hi[k]) hi[k]=w2[k]; }
+                        }
+                        any=1;
+                    }
+                }
+                if (any)
+                    fprintf(stderr, "[scene] geteilte Geometrie, Huellbox: "
+                                    "x[%.0f..%.0f] y[%.0f..%.0f] z[%.0f..%.0f]\n",
+                            lo[0],hi[0],lo[1],hi[1],lo[2],hi[2]);
             }
             if (sh)
                 fprintf(stderr, "[scene] geteilte Modelle: %d; davon ohne VISIBLE %d, "

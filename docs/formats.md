@@ -3531,6 +3531,47 @@ terminator with zero failures** across the 72 unique `.ASW` files. (`OBJS` match
 a byte string; the extra one is a coincidental hit inside float data in `BEACHAREA.ASW` at
 `0x3e46cd`, not tag-aligned.)
 
+#### Der Port las diese Tabelle bis 2026-08-26 nicht (Nachtrag (395))
+
+Die Tabelle darüber war seit dem 2026-08-08 vollständig — `src/asw_loader.c` folgte ihr aber an
+fünf Stellen nicht, und keine davon meldete sich:
+
+| Tag | ROM (siehe oben) | was der Port tat |
+|---|---|---|
+| `LMAP` | Unterleser `FUN_8c0b9790`, variabel lang | `2 + count × 8` — geraten, nie ROM-belegt |
+| `INOB` | **ein `u16`**, dann läuft dieselbe Tag-Schleife weiter | las den `u16` als **Bytezahl** und sprang so weit |
+| `COLA` | `16 + N×6 + (N+1)×A×4` Byte | pauschal 4 Byte |
+| `UVAN` | `u16 C`, `u16`, `C×u16`, dann `2C` RLE-Kanäle | **kein Fall** — Abbruch des Inline-Lesers |
+| `ADDI` / `NFOG` / `MIMA` | 0 / 0 / 2 Byte (`SURS`-Tabelle `0x8c13d674`) | **kein Fall** — Abbruch des Inline-Lesers |
+
+Alle fünf für sich wären kleine Versätze. Zusammen mit einem **Verstärker** wurden sie groß: nach
+einem Abbruch lief die äußere Schleife von `asw_load` in **4-Byte-Schritten** weiter über die
+Nutzdaten. Marken, die nicht zufällig auf diesem Raster lagen, verfehlte sie **alle** — in
+`E2_GASSTATION.ASW` hing die erste verlorene `OBJS` auf Offset ≡ 3 (mod 4), während die Schleife
+auf ≡ 2 lief. Ein einziger falscher Tag kostete so bis zu 21 KB Strom am Stück.
+
+Dazu ein Fehler, der nicht in dieser Tabelle steht, weil er den Port allein betrifft: bei
+`SIND`/`POIN`/`UVVE` kappte der Leser die **deklarierte Anzahl** an den Puffergrenzen
+(`AOB_MAX_INDICES` usw.) und lief nur so weit — die Kappung veränderte also den *Offset*. Bei
+vollem Indexfeld blieb der Leser mitten im Strom stehen (`E2_HQ_3.ASW`, `SIND` bei `0x89b7a`:
+298 angemeldet, 109 verbraucht). Gekappt wird jetzt nur noch das Speichern.
+
+Gemessen an sieben `.ASW`, jeweils Register-Einträge gegen einen unabhängigen Bytescan derselben
+Datei:
+
+| Datei | vorher | nachher | im Bytestrom |
+|---|---|---|---|
+| `E2_GASSTATION` | 235 | **404** | 404 |
+| `E2_HQ_1` | — | **291** | 291 |
+| `E2_HQ_2` | 234 | **390** | 390 |
+| `E2_HQ_3` | 330 | **691** | 691 |
+| `E2_HQ_4` | — | **245** | 245 |
+| `E3_MALL_GARAGE` | — | **638** | 638 |
+| `E3_HQ_1` | — | **190** | 190 |
+
+Damit stimmt auch der Indexraum aus dem `GBSP`-Nachspann (siehe dort): der größte Objektindex der
+Bodendreiecke liegt in jeder der sieben Dateien innerhalb des Registers und berührt dessen Grenze.
+
 **`2DOB`** (`FUN_8c0b880c`) — `u16`; if it is non-zero, one more `u16` whose low byte is kept.
 2 or 4 bytes.
 

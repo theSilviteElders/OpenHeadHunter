@@ -35835,3 +35835,56 @@ Der `INOB`-Zweig hat denselben Unterschilder-Lauf in einer zweiten Kopie. Er ken
 aber kennt er `LODM`-first? Dieselbe Messung dort waere billig, und nach dieser Runde ist die
 Erwartung klar: zwei Kopien derselben Grammatik driften auseinander, und die zweite ist noch
 ungeprueft.
+
+---
+
+## (427) Dieselbe Luecke im INOB-Zweig -- und eine Probe, die ihre eigene Reparatur anzeigte
+
+(426) endete mit der Erwartung, der `INOB`-Zweig habe denselben Fehler. Er hat ihn. Gezaehlt, welche
+Marke direkt hinter einem `INOB` steht:
+
+| Datei | `NAME` | `LODO` | `LODM` |
+|---|---|---|---|
+| `E2_GASSTATION` | 12 | 0 | 0 |
+| `E3_MALL_GARAGE` | 12 | 2 | **19** |
+| `BEACHAREA` | 595 | 364 | **343** |
+| `FACTORYAREA` | 1219 | 454 | **418** |
+
+Der Zweig kannte genau zwei Faelle: `NAME` sofort, oder ein **einzelnes** `LODO` davor. Alles andere
+fiel durch. Jetzt wird die Vorspann-Folge durchlaufen, egal wie lang und in welcher Reihenfolge, und
+die Marken werden dabei fuer die LOD-Buchhaltung mitgeschrieben.
+
+    INOB bearbeitet:  33/33,  1302/1302,  2091/2091   -- 0 ohne NAME
+    LODM-Beziehung FACTORYAREA:  28 von 483  ->  483 von 483
+
+### Und dann meldete der Korpuslauf 54 kaputte Archive
+
+    Archive gesamt      81
+      sauber             8      (vorher 61)
+      mit Befund        54
+
+Das sah nach einer schweren Regression aus. Es war keine. Der erste Fehlbefund lag bei
+**Offset 0x10**, und dort steht das `LGTS` direkt hinter `SUNL` -- **genau das Licht, das (417)
+absichtlich nicht mehr ins Register legt.** Die Offsetprobe stammt aus (395), also von vor dieser
+Entscheidung, und zaehlte die gewollte Aenderung als fehlende Marke. Sie meldete jetzt jedes Archiv
+mit einem `SUNL`-Licht.
+
+Verrechnet man die uebersprungenen Lichter, sind es wieder **61 sauber, 1 Befund** -- und der eine
+ist `BEACHAREA`s bekannter Zufallstreffer aus (402).
+
+### Die Lehre, und sie hat mich fast eine richtige Aenderung gekostet
+
+**Eine Probe, die vor einer bewussten Verhaltensaenderung geschrieben wurde, meldet diese Aenderung
+als Fehler.** Zwischen (417) und jetzt lief der Korpuslauf nicht, also fiel es erst auf, als eine
+andere Aenderung im selben Lauf steckte -- und der erste Verdacht fiel natuerlich auf die neue.
+Ich war zwei Schritte davon entfernt, den INOB-Fix zurueckzunehmen.
+
+Was geholfen hat, war nicht Vorsicht, sondern **hinzusehen, wo der erste Fehlbefund liegt**:
+Offset 0x10, direkt hinter `SUNL`, in jedem betroffenen Archiv derselbe Ort. Eine Regression sieht
+nicht so ordentlich aus.
+
+### Naechster Schritt
+
+Beide Zweige lesen jetzt dieselbe Vorspann-Grammatik -- in **zwei getrennten Kopien**. Genau das
+war die Ursache von (426) und (427). Sie zusammenzulegen waere die naechste sinnvolle Aenderung,
+und der Korpuslauf ist der Test dafuer: er muss danach wieder 61/1/0 melden.

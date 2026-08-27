@@ -125,7 +125,12 @@ static int      g_prop_tries, g_prop_missing;
 static int      g_no_uv_objs;
 static int      g_inma_inline, g_inma_empty, g_inma_seen, g_inma_nogate;
 static int      g_inma_noname, g_inma_nomatr;
+static int      g_inob_seen, g_inob_nogate;
 static int      g_sunl_pending;
+/* (427) Wieviele SUNL-Lichter hat der Lader absichtlich nicht ins Register
+ * gelegt? Ohne diese Zahl meldet die Offsetprobe genau diese gewollte
+ * Aenderung als Fehler. */
+static int      g_sunl_skipped;
 static int      g_cola_kept, g_cola_mismatch;
 
 static int parse_ind4_subtags(const uint8_t *data, int offset, int end, AOBModel *model)
@@ -2415,8 +2420,16 @@ static void asw_report_walk(const uint8_t *data, int file_size)
                     (memcmp(data + k, "OBJS", 4) && memcmp(data + k, "LGTS", 4)))
                     extra++;
             }
+            /* (427) Die `SUNL`-Lichter stehen absichtlich nicht im Register
+             * (417). Der Bytescan sieht sie trotzdem, und ohne diese
+             * Verrechnung meldet die Probe die eigene, gewollte Aenderung als
+             * Fehler -- im Korpuslauf waren das 53 Archive, die wie eine
+             * Regression aussahen und keine war. */
+            missed -= g_sunl_skipped;
+            if (missed < 0) missed = 0;
             fprintf(stderr, "[asw] Offsetvergleich: %d Marken nur im Bytestrom, "
-                            "%d nur im Lauf", missed, extra);
+                            "%d nur im Lauf (%d SUNL-Lichter fehlen absichtlich)",
+                    missed, extra, g_sunl_skipped);
             if (first_missed >= 0) {
                 fprintf(stderr, ", erste Luecke bei 0x%x (%.4s), davor:",
                         first_missed, (const char *)(data + first_missed));
@@ -2534,7 +2547,7 @@ int asw_load(const char *path, ObjectManager *mgr)
     /* Bodendreiecke und Register gehoeren zum Level, nicht zum Vorgaenger. */
     asw_ground_tris_reset();
     asw_registry_reset();
-    g_sunl_pending = 0;
+    g_sunl_pending = g_sunl_skipped = 0;
     free(g_lodo); g_lodo = NULL; g_lodo_count = g_lodo_cap = 0;
     free(g_lodm); g_lodm = NULL; g_lodm_count = g_lodm_cap = 0;
     g_gap_calls = g_gap_bad = g_gap_lost_objs = 0;
@@ -2602,7 +2615,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                     const char *e = getenv("HH_ASW_SUNL");
                     skip_sun = (e && e[0] == '0') ? 0 : 1;
                 }
-                if (g_sunl_pending && skip_sun) g_sunl_pending = 0;
+                if (g_sunl_pending && skip_sun) { g_sunl_pending = 0; g_sunl_skipped++; }
                 else                            asw_registry_add(ASW_REG_LGTS, offset - 4);
                 g_sunl_pending = 0;
             }
@@ -3181,26 +3194,50 @@ gbsp_done:
             int inob_resume = offset;
 
             if (inob_size >= 4 && offset + 4 <= inob_bound) {
-                uint32_t first_tag;
-                memcpy(&first_tag, data + offset, 4);
+                /* (427) Vor dem `NAME` kann eine beliebige Folge von `LODM`
+                 * und `LODO` stehen. Bis hierher kannte dieser Zweig genau
+                 * zwei Faelle -- `NAME` sofort oder ein einzelnes `LODO`
+                 * davor -- und liess alles andere fallen. Gezaehlt ueber den
+                 * Bytestrom: `LODM` steht in `FACTORYAREA` 418-mal, in
+                 * `BEACHAREA` 343-mal und in `MALL_GARAGE` 19-mal direkt
+                 * hinter einem `INOB`. Genau derselbe Fehler wie im
+                 * INMA-Zweig (426), nur in der zweiten Kopie derselben
+                 * Grammatik. Jetzt wird die Folge durchlaufen, und die
+                 * Marken werden dabei fuer die LOD-Buchhaltung
+                 * mitgeschrieben. */
                 int name_start = -1;
-                if (first_tag == TAG_NAME) {
-                    name_start = offset;
-                } else if (first_tag == TAG_LODO && offset + 8 <= inob_bound) {
-                    uint32_t after_lodo;
-                    memcpy(&after_lodo, data + offset + 8, 4);
-                    if (after_lodo == TAG_NAME) name_start = offset + 8;
-                    if (getenv("ASW_INOB_DEBUG")) fprintf(stderr, "[inob-dbg] LODO-first at %d -> name_start=%d\n", offset, name_start);
-                    /* (408) Die beiden u16 hinter `LODO` sind Registerindex
-                     * und LOD-Stufe (ROM: FUN_8c0bade4 Fall 3). Bis hierher
-                     * wurden sie mit den 8 Byte uebersprungen -- und der
-                     * Verweis, den sie tragen, war der Grund, warum der Port
-                     * anschliessend vergeblich nach einer Datei suchte. */
-                    uint16_t lodo_idx = 0, lodo_lvl = 0;
-                    memcpy(&lodo_idx, data + offset + 4, 2);
-                    memcpy(&lodo_lvl, data + offset + 6, 2);
-                    asw_lodo_add(g_registry_count - 1, (int)lodo_idx, (int)lodo_lvl);
+                int sp0 = offset;
+                while (sp0 + 4 <= inob_bound) {
+                    uint32_t t;
+                    memcpy(&t, data + sp0, 4);
+                    if (t == TAG_NAME) { name_start = sp0; break; }
+                    if (t == TAG_LODO && sp0 + 8 <= inob_bound) {
+                        uint16_t li = 0, ll = 0;
+                        memcpy(&li, data + sp0 + 4, 2);
+                        memcpy(&ll, data + sp0 + 6, 2);
+                        asw_lodo_add(g_registry_count - 1, (int)li, (int)ll);
+                        sp0 += 8;
+                        continue;
+                    }
+                    if (t == TAG_LODM && sp0 + 6 <= inob_bound) {
+                        uint16_t lc = 0;
+                        memcpy(&lc, data + sp0 + 4, 2);
+                        int payload = sp0 + 6;
+                        int avail = (inob_bound - payload) / 4;
+                        asw_lodm_add(g_registry_count - 1, (int)lc, data + payload, avail);
+                        sp0 = payload + (int)lc * 4;
+                        continue;
+                    }
+                    break;
                 }
+                if (name_start < 0) g_inob_nogate++;
+                g_inob_seen++;
+                /* (427) Was die Vorspann-Schleife verbraucht hat, darf die
+                 * aeussere Schleife nicht noch einmal sehen -- sonst werden
+                 * `LODM`/`LODO` doppelt gezaehlt und, schlimmer, ihre
+                 * Nutzlast als Marken gelesen. Der erste Anlauf liess das
+                 * weg und kostete im Korpuslauf 53 Archive. */
+                if (sp0 > inob_resume) inob_resume = sp0;
                 if (name_start >= 0) {
                     char prop_name[128] = {0};
                     float prop_matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0};
@@ -3943,6 +3980,14 @@ done:
     }
     g_inma_inline = g_inma_empty = g_inma_seen = g_inma_nogate = 0;
     g_inma_noname = g_inma_nomatr = 0;
+    if (g_inob_seen) {
+        int scan = 0;
+        for (int k = 0; k + 4 <= file_size; k++)
+            if (!memcmp(data + k, "INOB", 4)) scan++;
+        fprintf(stderr, "[asw] INOB: %d von %d Marken bearbeitet, %d ohne NAME\n",
+                g_inob_seen, scan, g_inob_nogate);
+    }
+    g_inob_seen = g_inob_nogate = 0;
     if (g_no_uv_objs)
         fprintf(stderr, "[asw] Objekte mit SIND aber ohne UVVE: %d "
                         "(der DC nullt dort die UV-Indizes, siehe (423))\n",
@@ -3952,9 +3997,10 @@ done:
         int parsed = 0, e = 0, el = 0, es = 0;
         aob_load_stats(&parsed, &e, &el, &es);
         fprintf(stderr, "[asw] externe Props: %d gesucht, %d ohne brauchbares "
-                        "Modell; davon %d ueberhaupt geparst (der Rest hat "
-                        "keinen Archiveintrag). Korpusweit 7599 von 7599 -- "
-                        "siehe todo (406)\n",
+                        "Modell; davon %d ueberhaupt geparst. Seit (425) ist "
+                        "das fast nur noch INOB, und INOB hat per Format keine "
+                        "Geometrie -- die Suche ist dort erwartungsgemaess "
+                        "vergeblich\n",
                 g_prop_tries, g_prop_missing, parsed);
     }
     g_prop_tries = g_prop_missing = 0;

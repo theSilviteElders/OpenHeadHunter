@@ -34716,3 +34716,70 @@ Eine Zeile in `src/object.c`: ein `owns_model`-Bit auf `GameObject` (das Feld se
 `asw_load` den Zielzeiger einsetzen, und aus 274 bzw. 310 Verweisen werden sichtbare Objekte. Das
 ist Ihre Datei -- sagen Sie, ob ich sie anfassen soll, oder machen Sie die zwei Stellen selbst; der
 Rest liegt fertig daneben.
+
+---
+
+## (409) Die zwei Stellen in `object.c` sind drin -- und die Geometrie haengt, wird aber nicht gezeichnet
+
+Auf Zuruf des Nutzers: `GameObject` bekam ein `model_shared`-Bit (`object.h`), und
+`objman_clear()`/`objman_remove()` geben das Modell nur frei, wenn es dem Objekt gehoert. Die
+Vorgabe ist bewusst "besitzt", damit **jede** bestehende Zuweisung unveraendert weiterhin
+freigegeben wird; nur der LODO-Verweis setzt die 1.
+
+### Der Verweis wird angewandt
+
+    BEACHAREA      877 von 877 gelesen, 782 aufloesbar, 326 Modelle geteilt
+    FACTORYAREA   1045 von 1045,        294 aufloesbar, 120 geteilt
+    MALL_GARAGE     66 von 66,           66 aufloesbar,   2 geteilt
+
+`MALL_GARAGE` teilt nur zwei, weil 64 der 66 Verweiser schon eigene Geometrie haben -- die darf
+nicht ueberschrieben werden, sonst leckt ihr eigenes Modell.
+
+Dass die Zahl der aufloesbaren Verweise in `BEACHAREA` von 310 auf 782 springt, ist eine **Kette**:
+ein Ziel, das gerade ein geteiltes Modell bekommen hat, ist fuer den naechsten Verweis ein
+gueltiges Ziel. Der ROM legt den Zeiger schon beim Parsen ab, loest also in Dateireihenfolge auf;
+dieser Nachlauf tut dasselbe in Listenreihenfolge. Zu einem Festpunkt iteriert wird **nicht** --
+das waere mehr, als der DC tut.
+
+### Der Beleg steckt in den Namen, nicht in einer Zahl
+
+    'O2F_LOD1_tree_trunk01'            <- 'O2F_LOD2_tree_trunk08'
+    'O2F_LOD1_tree_trunk02'            <- 'O2F_LOD2_tree_trunk01'
+    'O2F_LOD1olstyle_streetlamp_base02' <- 'O2F_LOD2_olstyle_streetlamp_base05'
+
+Ein Baumstamm bekommt einen Baumstamm, eine Laterne eine Laterne -- **und der Port kennt dabei
+keinen einzigen Namen**, er folgt nur einem u16 in das Register. Waere der Indexraum falsch,
+bekaemen Baeume Laternenmodelle. Deutlicher laesst sich (407) nicht bestaetigen.
+
+Dazu die Geometriefrage, gemessen statt vermutet: der Schwerpunkt des geteilten Modells ist
+`-77305 202 -44320`, die Position seines Besitzers `+77305 -202 +44320` -- die **exakte Negation**.
+Die Vertices liegen also als `Welt - Position` vor (der `HH_ASW_SUBPOS`-Abzug aus (395)), und
+geteilt an einen Verweiser mit anderer Position ergibt das geometrisch das Richtige.
+
+### Und trotzdem ist nichts zu sehen
+
+Das gehoert genauso deutlich hier hin. Die Zaehler steigen -- `mit Modell` 2125 -> 2451,
+`sichtbar` 1989 -> 2261, `Flaechen` 3313 -> 3661 --, aber ein Vergleichsbild zeigt **0 von 921 600
+Bildpunkten** verschieden. Auch aus 300 Einheiten Abstand direkt auf einen der neu bemodellten
+Baumstaemme: 0.
+
+Die Objekte tragen also ein Modell, gelten als sichtbar, ihre Flaechen werden mitgezaehlt -- und
+der Zeichenpfad gibt sie nicht aus. Warum, ist **offen**. Der Zeichenpfad liegt in
+`object.c`/`game_main.c`, und die Kandidaten (Flaggen, `surf_visible` des geteilten Modells,
+`render_mode`, die Reihenfolge gegenueber `lod_cull_pass()`) sind nicht durchgesehen. Es waere
+falsch, die gestiegenen Zaehler als Erfolg zu verbuchen: gezaehlt ist nicht gezeichnet.
+
+### Warum das Teilen standardmaessig AUS ist
+
+`HH_ASW_LODO=1` schaltet es ein, Vorgabe ist aus. Grund: die Freigabepruefung steht in
+`src/object.c`, und diese Datei wird nicht mitcommittiert. Ein Baum, in dem das Teilen liefe, die
+Pruefung aber fehlte, gaebe beim Levelwechsel doppelt frei. Committiert ist damit ein in sich
+stimmiger Stand; im Arbeitsverzeichnis des Nutzers liegt die Pruefung, und dort laesst sich der
+Schalter gefahrlos umlegen. Sobald `object.c` committiert ist, kann die Vorgabe umgedreht werden.
+
+### Naechster Schritt
+
+Herausfinden, warum die geteilten Modelle nicht gezeichnet werden. Der billigste Test steht schon
+bereit: ein Objekt mit geteiltem Modell hat dieselben `surf_visible`-Werte wie sein Ziel -- wenn das
+Ziel gezeichnet wird und der Verweiser nicht, liegt es **nicht** am Modell, sondern an den Flaggen
+oder der Position des Verweisers. Zwei Zeilen Ausgabe an der Zeichenschleife trennen das.

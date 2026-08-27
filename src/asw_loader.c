@@ -3293,6 +3293,7 @@ done:
      * Verweis darf auf ein Objekt zeigen, das spaeter in der Datei steht. */
     {
         int resolved = 0, no_owner = 0, bad_idx = 0, ref_no_obj = 0, ref_no_model = 0;
+        int applied = 0;
         for (int i = 0; i < g_lodo_count; i++) {
             AswLodoRef *r = &g_lodo[i];
             if (r->owner_reg >= 0 && r->owner_reg < g_registry_count)
@@ -3306,7 +3307,60 @@ done:
             else {
                 GameObject *t = objman_get(mgr, r->ref_obj);
                 if (!t || !t->aob_model) ref_no_model++;
-                else if (r->owner_obj >= 0) resolved++;
+                else if (r->owner_obj >= 0) {
+                    resolved++;
+                    /* (409) Den Verweis anwenden: das Modell des Ziels
+                     * TEILEN, nicht kopieren. `sizeof(AOBModel)` ist
+                     * 736 816 Byte -- ein memcpy je Verweis waere allein
+                     * fuer FACTORYAREA 770 MB. `model_shared` sorgt dafuer,
+                     * dass `objman_clear()` es nur einmal freigibt.
+                     *
+                     * Nur setzen, wenn der Verweiser noch keins hat: ein
+                     * Objekt mit eigener Geometrie darf nicht ueberschrieben
+                     * werden, und sein eigenes Modell wuerde dabei lecken. */
+                    /* (409) Anwenden ist **standardmaessig aus**, und das ist
+                     * kein Zoegern, sondern eine Notwendigkeit: das Teilen
+                     * setzt voraus, dass `objman_clear()`/`objman_remove()`
+                     * das `model_shared`-Bit pruefen, und diese beiden
+                     * Stellen liegen in `src/object.c` -- Arbeitsstand des
+                     * Nutzers, also nicht mitcommittiert. Ein Baum, in dem
+                     * das Teilen liefe, die Pruefung aber fehlte, wuerde beim
+                     * Levelwechsel doppelt freigeben. `HH_ASW_LODO=1`
+                     * schaltet es ein, sobald die Pruefung da ist. */
+                    static int use_lodo = -1;
+                    if (use_lodo < 0) {
+                        const char *e = getenv("HH_ASW_LODO");
+                        use_lodo = (e && e[0] == '1') ? 1 : 0;
+                    }
+                    GameObject *o = use_lodo ? objman_get(mgr, r->owner_obj) : NULL;
+                    if (o && !o->aob_model) {
+                        o->aob_model    = t->aob_model;
+                        o->model_shared = 1;
+                        if (o->bounds[3] <= 0.0f) o->bounds[3] = t->bounds[3];
+                        applied++;
+                        if (getenv("HH_ASW_LODO_NAMES") && applied <= 6) {
+                            /* Wo liegen die Vertices des geteilten Modells --
+                             * modell-lokal (nahe 0) oder schon in Weltkoordinaten
+                             * (nahe der Position des ZIELS)? Davon haengt ab, ob
+                             * die geteilte Geometrie beim Verweiser landet oder
+                             * exakt auf dem Ziel. */
+                            double c[3] = {0,0,0};
+                            int nv = t->aob_model->vertex_count;
+                            for (int q = 0; q < nv; q++) {
+                                c[0] += t->aob_model->vertices[q].x;
+                                c[1] += t->aob_model->vertices[q].y;
+                                c[2] += t->aob_model->vertices[q].z;
+                            }
+                            if (nv) { c[0]/=nv; c[1]/=nv; c[2]/=nv; }
+                            fprintf(stderr, "[lodo] '%s' @%.0f %.0f %.0f <- '%s' "
+                                            "@%.0f %.0f %.0f, Modellschwerpunkt "
+                                            "%.0f %.0f %.0f (%d Vertices)\n",
+                                    o->name, o->pos[0], o->pos[1], o->pos[2],
+                                    t->name, t->pos[0], t->pos[1], t->pos[2],
+                                    c[0], c[1], c[2], nv);
+                        }
+                    }
+                }
             }
         }
         /* Gegenzahl aus dem Bytestrom -- sonst sieht "454 Verweise" aus wie
@@ -3316,10 +3370,10 @@ done:
         for (int k = 0; k + 4 <= file_size; k++)
             if (!memcmp(data + k, "LODO", 4)) scan_lodo++;
         if (g_lodo_count || scan_lodo)
-            fprintf(stderr, "[asw] LODO: %d von %d Marken gelesen, %d aufloesbar "
-                            "(Index ausserhalb %d, Verweiser ohne Objekt %d, "
-                            "Ziel ohne Objekt %d, Ziel ohne Modell %d)\n",
-                    g_lodo_count, scan_lodo, resolved, bad_idx, no_owner,
+            fprintf(stderr, "[asw] LODO: %d von %d Marken gelesen, %d aufloesbar, "
+                            "%d Modelle geteilt (Index ausserhalb %d, Verweiser ohne "
+                            "Objekt %d, Ziel ohne Objekt %d, Ziel ohne Modell %d)\n",
+                    g_lodo_count, scan_lodo, resolved, applied, bad_idx, no_owner,
                     ref_no_obj, ref_no_model);
     }
     asw_report_walk(data, file_size);

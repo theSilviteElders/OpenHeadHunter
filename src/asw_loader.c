@@ -2433,6 +2433,74 @@ static void asw_report_walk(const uint8_t *data, int file_size)
         fprintf(stderr, "\n");
 }
 
+/* (418) LOD-Auswahl aus der DATEI statt aus dem Namen.
+ *
+ * Die Gruppe steht seit (417) fest: ein `LODdummy_*` traegt `LODM(count)`,
+ * die folgenden `count` Registerplaetze sind seine Stufen, jede mit einem
+ * `LODO(gruppenindex, stufe)`. Kein Namensvergleich noetig -- und genau der
+ * hat in `BEACHAREA` 914 von 1296 LOD-Objekten nicht einmal erkannt (415).
+ *
+ * Welche Stufe gezeigt wird, ist NICHT aus dem ROM abgeleitet: dort
+ * entscheidet die Entfernung je Bild, und die Einheit der `LODM`-Werte ist
+ * offen (416). Vorgabe ist **Stufe 0**, und das ist gemessen, nicht geraten:
+ * ein Bildpaar auf `LODdummy_Car_acura01` zeigt mit der alten Namensregel
+ * ein Auto mit **schwarzen Loechern statt Raedern**, mit Stufe 0 dasselbe
+ * Auto mit ausmodellierten Speichenfelgen (46 % der Bildpunkte verschieden).
+ * Die Namensregel behaelt naemlich die GROEBSTE Stufe -- `=grob` liefert ein
+ * bildpunktgleiches Ergebnis zu ihr.
+ *
+ * `HH_ASW_LODFILE=grob` zeigt die hoechste Stufe, `=dummy` nur den
+ * Stellvertreter, `=name` schaltet auf das alte Namensverfahren zurueck.
+ *
+ * Gibt die Zahl der versteckten Objekte zurueck, oder -1 wenn nicht aktiv. */
+static int lod_cull_from_file(ObjectManager *mgr)
+{
+    const char *mode = getenv("HH_ASW_LODFILE");
+    if (!mode || !*mode) mode = "fein";
+    if (!strcmp(mode, "name")) return -1;
+    int want_coarse = !strcmp(mode, "grob");
+    int want_dummy  = !strcmp(mode, "dummy");
+
+    int hidden = 0, groups = 0, tiers = 0;
+    for (int i = 0; i < g_lodm_count; i++) {
+        int grp = g_lodm[i].owner_reg;
+        if (grp < 0 || grp >= g_registry_count) continue;
+        groups++;
+        /* Stufen dieser Gruppe einsammeln und die gewuenschte bestimmen. */
+        int best_lv = want_coarse ? -1 : 0x7fffffff, best_obj = -1;
+        for (int j = 0; j < g_lodo_count; j++) {
+            if (g_lodo[j].ref_reg != grp) continue;
+            tiers++;
+            int oi = (g_lodo[j].owner_reg >= 0 && g_lodo[j].owner_reg < g_registry_count)
+                   ? g_registry[g_lodo[j].owner_reg].obj_index : -1;
+            if (oi < 0) continue;
+            if (want_coarse ? (g_lodo[j].level > best_lv)
+                            : (g_lodo[j].level < best_lv)) {
+                best_lv = g_lodo[j].level; best_obj = oi;
+            }
+        }
+        int dummy_obj = g_registry[grp].obj_index;
+        int keep = want_dummy ? dummy_obj : best_obj;
+        /* Alles andere der Gruppe ausblenden -- inklusive des
+         * Stellvertreters, wenn eine Stufe gewaehlt wurde. */
+        for (int j = 0; j < g_lodo_count; j++) {
+            if (g_lodo[j].ref_reg != grp) continue;
+            int oi = (g_lodo[j].owner_reg >= 0 && g_lodo[j].owner_reg < g_registry_count)
+                   ? g_registry[g_lodo[j].owner_reg].obj_index : -1;
+            if (oi < 0 || oi == keep) continue;
+            GameObject *o = objman_get(mgr, oi);
+            if (o && (o->flags & OBJ_FLAG_VISIBLE)) { o->flags &= ~OBJ_FLAG_VISIBLE; hidden++; }
+        }
+        if (dummy_obj >= 0 && dummy_obj != keep) {
+            GameObject *o = objman_get(mgr, dummy_obj);
+            if (o && (o->flags & OBJ_FLAG_VISIBLE)) { o->flags &= ~OBJ_FLAG_VISIBLE; hidden++; }
+        }
+    }
+    fprintf(stderr, "[asw] LOD aus der Datei (%s): %d Gruppen, %d Stufen, "
+                    "%d Objekte ausgeblendet\n", mode, groups, tiers, hidden);
+    return hidden;
+}
+
 int asw_load(const char *path, ObjectManager *mgr)
 {
     if (!game_ahf_find_entry(path)) {
@@ -3285,7 +3353,8 @@ gbsp_done:
     }
 
 done:
-    lod_cull_pass(mgr, lod_start);
+    if (lod_cull_from_file(mgr) < 0)
+        lod_cull_pass(mgr, lod_start);
     if (g_gap_calls) {
         int bs = 0;
         for (int k = 0; k + 4 <= file_size; k++)

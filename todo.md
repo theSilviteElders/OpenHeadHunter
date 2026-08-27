@@ -33819,3 +33819,78 @@ Frage. Zwei Dinge sind jetzt guenstig zu pruefen, beide ohne Ratespiel:
    sobald das Feld eingelesen ist.
 2. Dasselbe Bildpaar fuer ein zweites Level (`E2_HQ_3` verlor 52 %, das staerkste Verhaeltnis im
    Korpus), damit der Befund nicht an einer Datei haengt.
+
+---
+
+## (397) COLA ist die ARGB-Tabelle des Objekts, (n+1)-mal
+
+(395) hatte `COLA` als Farbfeld bezeichnet, gestuetzt auf ein Byte-Muster (`1d 1d 1d ff`) in einer
+Datei. Das war eine Beobachtung, kein Beleg -- und `AGENTS.md` fuehrt denselben Block seit dem
+2026-07 als *"the collision-data struct"* mit dem ausdruecklichen Vermerk, die Bedeutung sei
+"not yet decoded". Zwei Aussagen, ein Block: das musste entschieden werden, bevor jemand darauf
+aufbaut.
+
+### Die Probe
+
+`HH_ASW_COLA_DUMP=1` druckt je Objekt mit `COLA` dessen Kopfzahlen und daneben alles, was der
+Inline-Leser sonst gezaehlt hat -- Vertices, SIND-Ecken, UVs, Flaechen, LMAP-Summen, ARGB-Gesamt,
+SLEN-Streifen. Nicht um eine Hypothese zu bestaetigen, sondern damit die Zahl, die passt, sich
+selbst meldet.
+
+Vier Kandidaten fielen sofort durch (`A` = die u16 bei `+4`, die Zeilenbreite des Nachspanns):
+
+| Objekt | A | Vertices | SIND-Ecken | UVs |
+|---|---|---|---|---|
+| 1 | 183 | 501 | 1706 | 891 |
+| 2 | 18 | 45 | 86 | 48 |
+| 3 | 9 | 21 | 56 | 36 |
+
+Der fuenfte passte, und zwar exakt: **`A` == der Gesamtzahl der `ARGB`-Eintraege desselben
+Objekts.** 183/183, 18/18, 9/9, 74/74, 14/14, 1/1, 5/5.
+
+### Nicht nachgezaehlt heisst nicht belegt
+
+Auf dem Bildschirm sahen die sieben Faelle aus `E2_GASSTATION` so aus, als schloessen sich `COLA`
+und `LMAP` gegenseitig aus -- alle sieben hatten `LMAP: 0`. Daraus waere fast ein zweiter Befund
+geworden. Eine Bilanz statt des Augenmasses zeigt etwas anderes:
+
+| Datei | COLA-Objekte | davon `A` == ARGB-Gesamt | davon **auch** mit LMAP | LMAP-Objekte |
+|---|---|---|---|---|
+| `E2_GASSTATION` | 7 | **7** | 0 | 113 |
+| `E2_HQ_3` | 101 | **101** | **48** | 309 |
+| `E2_HQ_2` | 0 | 0 | 0 | 132 |
+| `E3_MALL_GARAGE` | 6 | **6** | 0 | 129 |
+
+**114 von 114**, `A` von 1 bis 183 -- kein Gegenbeispiel. Und die Ausschliesslichkeit gegen `LMAP`
+ist **falsch**: in `E2_HQ_3` tragen 48 der 101 beides. Die sieben sichtbaren Zeilen waren eine
+Stichprobe von 7 aus 114, und sie log. Der `LMAP`-Zaehler selbst funktioniert -- er meldet in
+denselben Laeufen 113 / 309 / 132 / 129 Objekte, die Null bei den GASSTATION-COLAs ist also eine
+echte Null und kein toter Zaehler.
+
+### Was COLA also ist
+
+Der Nachspann ist `(n+1)` **vollstaendige Kopien der ARGB-Farbtabelle des Objekts**. Nicht ein
+Farbfeld, sondern (n+1) alternative **Zustaende** derselben Farben. `n` ist durch die drei
+parallelen u16-Felder im Satz (je 16 Slots) auf 16 begrenzt und innerhalb einer Datei konstant:
+14 und 2 in `E2_GASSTATION`, 10 in `E2_HQ_3`.
+
+Das passt zu dem, was `AGENTS.md` ueber die Verbraucher schon weiss und dort als "per-frame
+collision-detail/activity budget" gedeutet wurde: `FUN_8c114a14` stempelt einen laufenden
+Bildzaehler (`DAT_8c14a218`) nach `+0xe0`, `FUN_8c114954` rechnet daraus und aus den beiden
+u16-Feldern einen Wert. Ein **Zustandswaehler ueber die Zeit** erklaert dieselbe Arithmetik ohne
+den Umweg ueber Kollision -- und die Farben selbst (`ff191919` neben `fffeefc0`, `ff040406` neben
+`ffffffff`) sind Licht an / Licht aus, nicht Kollisionsdaten.
+
+Damit ist `AGENTS.md`s Bezeichnung "collision-data struct" widerlegt. Vorsicht bei der Reichweite:
+gemessen wurde der `COLA`-Fall des **Statikobjekt-Verteilers** (`FUN_8c0bade4` Fall 0x18). Der
+BSPG-Verteiler (`FUN_8c0bdd40` Fall 0x19) hat dasselbe Byte-Layout, aber dort ist nichts gemessen
+-- der Name ist auch dort unbelegt, mehr sagt diese Messung nicht.
+
+### Naechster Schritt
+
+Der Block wird weiterhin nur uebersprungen, und das bleibt vorerst richtig: welcher der (n+1)
+Zustaende gerade gilt, steht nicht in `COLA`, sondern in `FUN_8c114954`s Rechnung
+(`+0xe0 = DAT_8c14a218 - sum(arr2[i]+arr3[i])` ueber die ersten `temp_u16 - 9` Eintraege, dann
+`+0xd8` aus `+0xe0`/`+0xe4` und zwei Kopfflaggen). Diese Rechnung ist der naechste Schritt; ohne
+sie waere jede Anwendung ein Raten, welches Bild man gerade sieht. Die `-9` ist bisher
+unerklaert und ist der beste Einstiegspunkt: eine so spezifische Konstante hat einen Grund.

@@ -3518,7 +3518,7 @@ and is registered into the shared `&DAT_8c2d3030` object array.
 | 21 | `OBJE` | terminator |
 | 22 | `LMAP` | sub-reader `FUN_8c0b9790` |
 | 23 | `ASLF` | **no case exists** — index `0x17` falls through to `default`, the fatal `"ERROR: In World file! … In the StaticObject:"` handler. A dead entry in the string table; consistent with its **0** occurrences in the corpus |
-| 24 | `COLA` | a `0xf8` record: 7 `u16` header fields plus one more `u16`, then `count` (from the record's own first field) × 3 parallel `u16` arrays capped at 16 entries each, then a `(count+1) × field₁` array of `u32` |
+| 24 | `COLA` | a `0xf8` record: 7 `u16` header fields plus one more `u16`, then `count` (from the record's own first field) × 3 parallel `u16` arrays capped at 16 entries each, then a `(count+1) × field₁` array of `u32`. **Der `u32`-Nachspann sind ARGB-Farben, und `field₁` ist exakt die `ARGB`-Gesamtzahl desselben Objekts — also `count+1` vollständige Alternativfassungen seiner Farbtabelle (gemessen 114 von 114, siehe unten).** |
 | 25 | `VALP` | none (accepted, no body) |
 | 26 | `VISA` | a `0x10` record: `u16 len` + `len` bytes |
 
@@ -3571,6 +3571,28 @@ Datei:
 
 Damit stimmt auch der Indexraum aus dem `GBSP`-Nachspann (siehe dort): der größte Objektindex der
 Bodendreiecke liegt in jeder der sieben Dateien innerhalb des Registers und berührt dessen Grenze.
+
+**`COLA` ist eine Farbzustands-Tabelle, keine Kollisionsdaten** (Nachtrag (397)). Der `(count+1) ×
+field₁` große `u32`-Nachspann trägt durchweg ARGB-Werte mit konstantem Alpha `0xff`
+(`ff191919` neben `fffeefc0`, `ff040406` neben `ffffffff` — Licht an / Licht aus). Und `field₁`
+ist keine freie Schrittweite, sondern **die Gesamtzahl der `ARGB`-Einträge desselben Objekts**:
+
+| Datei | Objekte mit `COLA` | davon `field₁` == ARGB-Gesamt | davon **auch** mit `LMAP` |
+|---|---|---|---|
+| `E2_GASSTATION` | 7 | 7 | 0 |
+| `E2_HQ_3` | 101 | 101 | 48 |
+| `E2_HQ_2` | 0 | 0 | 0 |
+| `E3_MALL_GARAGE` | 6 | 6 | 0 |
+
+114 von 114, `field₁` von 1 bis 183, kein Gegenbeispiel. `count` ist durch die drei parallelen
+u16-Felder (je 16 Slots) auf 16 begrenzt und innerhalb einer Datei konstant (14 und 2 bzw. 10).
+Eine naheliegende zweite Vermutung — `COLA` und `LMAP` schlössen einander aus — ist **widerlegt**:
+in `E2_HQ_3` tragen 48 der 101 beides.
+
+Reichweite: gemessen ist der `COLA`-Fall des Statikobjekt-Verteilers (`FUN_8c0bade4` Fall 0x18).
+`FUN_8c0bdd40` Fall 0x19 (BSPG-Unterobjekte) hat dasselbe Byte-Layout, ist aber nicht vermessen.
+Welcher der `count+1` Zustände gerade gilt, steht in `FUN_8c114954`s Rechnung und ist offen — der
+Port überspringt den Block weiterhin.
 
 **`2DOB`** (`FUN_8c0b880c`) — `u16`; if it is non-zero, one more `u16` whose low byte is kept.
 2 or 4 bytes.

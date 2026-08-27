@@ -34783,3 +34783,63 @@ Herausfinden, warum die geteilten Modelle nicht gezeichnet werden. Der billigste
 bereit: ein Objekt mit geteiltem Modell hat dieselben `surf_visible`-Werte wie sein Ziel -- wenn das
 Ziel gezeichnet wird und der Verweiser nicht, liegt es **nicht** am Modell, sondern an den Flaggen
 oder der Position des Verweisers. Zwei Zeilen Ausgabe an der Zeichenschleife trennen das.
+
+---
+
+## (410) Die geteilten Modelle werden gezeichnet -- wo, weiss ich nicht
+
+(409) endete mit "gezaehlt ist nicht gezeichnet". Diese Runde beantwortet die erste Haelfte und
+scheitert an der zweiten, und beides gehoert aufgeschrieben.
+
+### Sie kommen durch alle Tore
+
+Die Torbedingungen von `objman_render_all()`/`obj_render()` je Objekt mit `model_shared` gezaehlt:
+
+    geteilte Modelle: 326; ohne VISIBLE 54, ohne ACTIVE 0, render_mode==2 0,
+    draw_type unbekannt 0, mit Knochen 0 -- durch alle Tore: 272
+
+**272 werden also tatsaechlich abgeschickt.** Es ist kein Flaggenproblem.
+
+### Und sie zeichnen etwas
+
+`HH_ONLY_SHARED=1` blendet alle anderen Objekte aus und laesst auch die Kollisionsgeometrie weg
+(sonst fuellt die das Bild und die Frage bleibt offen -- der erste Versuch lief genau in diese
+Falle). Draufsicht auf `BEACHAREA`, nur die geteilten Modelle:
+
+    nicht-Hintergrund 94 Bildpunkte, 54 Farben
+
+Sie sind da. 94 Bildpunkte fuer 272 Vierecke in einem 190 000 Einheiten breiten Level ist
+plausibel -- die Modelle haben je **vier** Vertices.
+
+### Aber ich konnte sie nicht finden
+
+Zweimal habe ich ausgerechnet, wo die Dreiecke landen sollten, und zweimal war dort nichts:
+
+1. Erster Versuch: Weltmatrix spaltenweise angewandt. Ergebnis (71712, 290, 51502) -- Nahsicht
+   dort, auch mit ausgeblendetem Rest: **0 Bildpunkte**.
+2. Zweiter Versuch, nachdem mir auffiel, dass `AGENTS.md` unter "Matrix format" ausdruecklich
+   **Zeilenvektor** `v' = v x M` mit Translation bei `m[3]/m[7]/m[11]` festlegt: Ergebnis
+   (74248, 290, 47079). Nahsicht dort: **wieder 0 Bildpunkte.**
+
+Der erste Versuch war schlicht falsch gerechnet -- die Konvention steht seit langem in der Doku und
+ich habe sie ignoriert. Der zweite ist konventionsrichtig und trifft trotzdem nicht. Damit ist die
+Erklaerung "meine Nachrechnung ist falsch" nicht mehr die einzige Moeglichkeit, aber sie ist auch
+nicht ausgeschlossen: `obj_render()` macht mehr als eine Matrixmultiplikation (Skalierung,
+Vorzeichen, moeglicherweise ein Extra fuer `OBJ_FLAG_USE_WORLD_MATRIX`), und ich habe seine
+Rechnung nachgebaut statt sie zu benutzen.
+
+**Was hier NICHT behauptet wird:** dass die Platzierung stimmt. Belegt ist nur, dass 272 Objekte
+abgeschickt werden und dass geteilte Modelle im Gesamtbild 94 Bildpunkte faerben. Ob sie an der
+richtigen Stelle stehen, ist offen.
+
+Eine plausible, aber ungeprueft bleibende Erklaerung fuer "0 Unterschied im vollen Bild": LOD-Stufen
+desselben Assets liegen per Konstruktion uebereinander -- eine zusaetzlich gezeichnete Stufe
+veraendert dann kein Bildpunkt. Das waere sogar das erwartete Verhalten. Aber es ist eine Vermutung,
+und sie steht hier als solche.
+
+### Naechster Schritt
+
+Aufhoeren, die Rechnung des Zeichenpfads nachzubauen, und ihn selbst fragen lassen: zwei Zeilen in
+`obj_render()`, die fuer ein Objekt mit `model_shared` die Huellbox der **abgeschickten** Vertices
+ausdrucken. Damit ist die Frage in einem Lauf beantwortet statt in vier Rateversuchen. Das ist
+wieder `src/object.c` -- dieselbe Absprache wie in (409).

@@ -36170,3 +36170,59 @@ Die Serie ist damit wirklich zu Ende. Was offen bleibt und in `todo.md` seit (41
 steht: der Port waehlt bewusst immer die feinste LOD-Stufe (418), obwohl die Auswahlregel seit
 (422) vollstaendig bekannt ist -- Kameratiefe gegen die Tabelle. Der Einbau lohnt, sobald es eine
 bewegte Kamera gibt; `scene_preview` hat keine.
+
+---
+
+## (433) Die LOD-Regel gebaut -- und eine nie gewaehlte Stufe verriet den Fehler
+
+Seit (422) ist die Auswahlregel vollstaendig bekannt: Tiefe im Kameraraum gegen die Tabelle, das
+Vorzeichen entscheidet absolut oder relativ zur Bezugsentfernung 8000. `asw_lod_select_by_depth()`
+baut sie. Die Tiefe ist hier `dot(objpos - auge, blick)` -- fuer eine normierte Blickrichtung
+dasselbe wie das Z des ROMs.
+
+### Der erste Anlauf war falsch, und die Messung sagte es sofort
+
+    Tiefe ~3400   gewaehlte Stufen 0=3 2=19
+    Tiefe ~4500   gewaehlte Stufen 0=3 2=19
+    Tiefe ~5500   gewaehlte Stufen        2=22
+
+**Stufe 1 kam bei keiner Entfernung vor.** Bei drei Schwellen ist eine nie gewaehlte mittlere kein
+Zufall, sondern ein Rechenfehler -- und zwar meiner: `dist[]` haelt die **rohen** Dateiwerte
+(`33.3 / 66.7 / 100`), waehrend der DC sie beim Laden mit 100 multipliziert (419). Ich hatte die
+Skalierung im Verbraucher vergessen, also lagen alle Schwellen um Faktor 100 zu niedrig und der
+Vorgabewert "letzte Stufe" gewann fast immer.
+
+Mit `f >= 0 -> f*100` und `f < 0 -> -f*bezug`:
+
+    Tiefe ~1000    0=15  1=7
+    Tiefe ~4000    0=8   1=8   2=6
+    Tiefe ~5000    0=5   1=9   2=8
+    Tiefe ~7000    0=3   1=5   2=14
+    Tiefe ~9000          1=5   2=17
+    Tiefe ~12000               2=22
+
+Monoton, alle drei Stufen kommen vor, und bei 12000 liegt alles auf der groebsten. Das ist die
+Regel aus (421)/(422), von Ende zu Ende.
+
+### Was das Bild sagt -- und was nicht
+
+Fuer eine kameranahe Ansicht ist das Bild gegen "immer die feinste" **bildpunktgleich**: was im
+Bild steht, ist nah, und dort waehlen beide Regeln Stufe 0. Der Unterschied liegt bei den fernen
+Gruppen, und die sind aus dieser Kamera winzig -- die Lehre aus (414), zum vierten Mal. Das Mass
+ist hier die Stufenverteilung, nicht der Bildvergleich, und das steht so da, statt ein Bild zu
+suchen, das besser aussieht.
+
+### Wo sie haengt, und wo nicht
+
+Aufgerufen wird sie nur von `scene_preview` (`HH_ASW_LODFILE=tiefe`), weil dort Kamera und Blick
+feststehen. Der Spielpfad braeuchte den Aufruf einmal je Bild, und diese Stelle liegt in
+`game_main.c` -- Arbeitsstand des Nutzers. Die Funktion ist der fertige Kern; der Aufruf ist eine
+Zeile.
+
+### Naechster Schritt
+
+Zwei Dinge, die diese Runde nicht angefasst hat: die Bezugsentfernung ist auf 8000 fest verdrahtet,
+obwohl `FUN_8c04d58c` sie fuer `S69_DN` auf 20000 setzt (421) -- das Level liegt auf cd2, also
+ungeprueft und ohne Wirkung hier. Und `lod_cull_from_file()` laeuft weiterhin beim Laden, die
+Tiefenauswahl korrigiert danach; sauberer waere, beim Laden gar nicht zu waehlen, sobald es einen
+Aufrufer je Bild gibt.

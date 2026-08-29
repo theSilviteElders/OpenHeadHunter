@@ -36110,3 +36110,63 @@ Diese Serie (405, 429, 430, 431) ist zu Ende: Zweck, Anforderer, Inhalt und Wirk
 sind gemessen. Offen und unberuehrt bleibt aus (424) nichts mehr -- die naechste Baustelle waere,
 die in (429) gefundene `.AGD`-`DYNO`-Kette auch fuer cd1 einmal im Spiel zu sehen, und dafuer muss
 ein Skript API[225] rufen. Das ist keine Laderfrage mehr, sondern eine Frage an den Skriptablauf.
+
+---
+
+## (432) Die Reichweite von (405) ist 46 cd1-Archive, nicht ein Sonderfall
+
+(431) schloss die Serie ab; als Rest blieb, die `.AGD`-`DYNO`-Kette einmal im Spiel zu sehen. Der
+Versuch scheiterte -- und beim Nachmessen kam heraus, dass (429)s Reichweitenaussage zu eng war.
+
+### Die Kette ist erreichbar, aber ereignisgebunden
+
+`LICENCE_A04.ASB` ruft API[225] genau einmal, bei Befehl **584 von 1468**, direkt hinter
+`'Leila\' 'VRRange09'`. Der Aufruf existiert also -- ein kopfloser Lauf von 90 Sekunden erreicht ihn
+nur nicht, weil das Skript vorher auf Ereignisse wartet. Korpusweit rufen **90 Archive** API[225],
+je einmal.
+
+Damit ist die Frage aus (431) beantwortet, ohne sie im Spiel gesehen zu haben: die Kette ist
+verdrahtet, ihr Auslöser ist Spielfortschritt. Ein passiver Lauf kann das nicht zeigen, und das ist
+keine Aussage über die Kette, sondern über den Lauf.
+
+### Und die eigentliche Zahl war falsch eingegrenzt
+
+`aob_walk --failed` meldet jetzt auch Knoten und Lichter. Ueber alle 116 geometrielosen Dateien:
+
+    83 Dateien:  Knoten 2, Lichter 1
+    33 Dateien:  Knoten 2, Lichter 0
+
+**83 von 116**, nicht 4. Der Widerspruch zu (430) ist keiner -- dort waren **Namen** gezaehlt, hier
+**Dateien**, und die vier Lichtnamen sind massiv vervielfacht:
+
+    GRENADEEXPLOSIONLIGHT      68 Kopien
+    DSO_BARREL_EXPLOSION_LIGHT 13
+    JACKFIRELIGHT               1
+    FUELPUMPEXPLOSIONLIGHT      1
+
+Die 33 Marken kommen dagegen je einmal vor. Beide Zahlen stimmen und messen Verschiedenes -- aber
+(429) hat aus der Namenszaehlung eine **Reichweite** abgeleitet ("auf cd1 bleibt genau ein Fall"),
+und das war der Fehler: das galt fuer die `.AGD`-`DYNO`-Marken, nicht fuer die Lichter.
+
+    Archive mit mindestens einem Lichtmodell:  69
+    davon auf cd1:                             46 von 81
+
+**46 der 81 cd1-Archive** tragen ein Explosionslicht. Wo eines geladen wird, liefert die Reparatur
+aus (405) jetzt ein Modell mit `light_count = 1` statt gar keines.
+
+Und alle 116 haben **zwei Knoten** -- (431)s Befund am Einzelfall gilt korpusweit.
+
+### Was ich daraus mitnehme
+
+Dreimal in Folge (430, 431, 432) hat dieselbe Sache gewackelt, und jedes Mal aus demselben Grund:
+**ich habe eine Groesse gemessen und ueber eine andere gesprochen.** Namen gegen Dateien, vermutete
+Marken gegen den ganzen Dateiinhalt, ein Level gegen den Korpus. Die Messungen waren jeweils
+richtig; die Saetze darueber nicht. Wenn eine Zahl eine Reichweite begruenden soll, gehoert
+dazugeschrieben, **woueber** gezaehlt wurde.
+
+### Naechster Schritt
+
+Die Serie ist damit wirklich zu Ende. Was offen bleibt und in `todo.md` seit (410) unberuehrt
+steht: der Port waehlt bewusst immer die feinste LOD-Stufe (418), obwohl die Auswahlregel seit
+(422) vollstaendig bekannt ist -- Kameratiefe gegen die Tabelle. Der Einbau lohnt, sobald es eine
+bewegte Kamera gibt; `scene_preview` hat keine.

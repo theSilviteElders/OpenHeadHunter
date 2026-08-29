@@ -69,7 +69,13 @@ static void walk_dir(const char *dir)
         if (!has_geo) {
             g_failed++;
             if (g_show_failed)
-                printf("OHNE GEOMETRIE  %8ld B  %s\n", (long)st.st_size, p);
+                /* (432) Nicht nur "ohne Geometrie" melden, sondern was
+                 * stattdessen drinsteht -- Knoten und Lichter. Genau das
+                 * liefert `aob_load()` seit (405) an den Aufrufer, und ohne
+                 * diese zwei Zahlen bleibt der Nutzen der Aenderung eine
+                 * Behauptung. */
+                printf("OHNE GEOMETRIE  %8ld B  Knoten %2d  Lichter %2d  %s\n",
+                       (long)st.st_size, model.node_count, model.light_count, p);
         }
         Row r; memset(&r, 0, sizeof(r));
         snprintf(r.path, sizeof(r.path), "%s", p);

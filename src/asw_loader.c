@@ -2490,6 +2490,83 @@ static void asw_report_walk(const uint8_t *data, int file_size)
  * Stellvertreter, `=name` schaltet auf das alte Namensverfahren zurueck.
  *
  * Gibt die Zahl der versteckten Objekte zurueck, oder -1 wenn nicht aktiv. */
+/* (433) LOD-Auswahl nach Kameratiefe -- die Regel aus (421)/(422), gebaut.
+ *
+ * Der ROM (FUN_8c0c503c) transformiert die Objektposition in den Kameraraum
+ * und vergleicht deren **Z**, also die vorzeichenbehaftete Tiefe entlang der
+ * Blickachse (422). Hier ist das dasselbe wie `dot(objpos - auge, blick)`.
+ * Die Schwelle je Stufe (421):
+ *
+ *     f >= 0:  f                          (absolut, Dateiwert schon x100)
+ *     f <  0:  -f * bezug * 0.01          (Bruchteil der Bezugsentfernung)
+ *
+ * `bezug` ist auf der DC 8000 (20000 in `S69_DN`, siehe FUN_8c04d58c). Die
+ * Schleife nimmt die erste Stufe, deren Schwelle groesser als die Tiefe ist.
+ *
+ * Der Port hat keine Bild-fuer-Bild-Auswahl; diese Funktion ist der fertige
+ * Kern dafuer und wird bisher nur von `scene_preview` benutzt. Rueckgabe:
+ * Zahl der ausgeblendeten Objekte, oder -1 wenn es keine LOD-Gruppen gibt. */
+int asw_lod_select_by_depth(const float eye[3], const float fwd[3], float reference)
+{
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr || g_lodm_count == 0) return -1;
+    if (!(reference > 0.0f)) reference = 8000.0f;
+
+    int hidden = 0;
+    int pick[8] = {0};
+    for (int i = 0; i < g_lodm_count; i++) {
+        AswLodmEntry *e = &g_lodm[i];
+        int grp = e->owner_reg;
+        if (grp < 0 || grp >= g_registry_count) continue;
+
+        /* Tiefe des Gruppenankers -- der Stellvertreter traegt die Lage. */
+        int anchor = g_registry[grp].obj_index;
+        GameObject *a = (anchor >= 0) ? objman_get(mgr, anchor) : NULL;
+        if (!a) continue;
+        float d[3] = { a->pos[0] - eye[0], a->pos[1] - eye[1], a->pos[2] - eye[2] };
+        float depth = d[0]*fwd[0] + d[1]*fwd[1] + d[2]*fwd[2];
+
+        /* Erste Stufe, deren Schwelle groesser als die Tiefe ist. */
+        int want = e->stored - 1;
+        for (int k = 0; k < e->stored; k++) {
+            /* `dist[]` haelt die ROHEN Dateiwerte -- die Skalierung mit 100
+             * macht auf der DC der Lader (419), nicht die Datei. Also hier:
+             *   f >= 0:  Schwelle = f * 100          (absolut)
+             *   f <  0:  Schwelle = -f * bezug       (Bruchteil, das *100 des
+             *                                        Laders und das *0.01 des
+             *                                        Verbrauchers heben sich)
+             * Der erste Anlauf liess das `*100` weg, und die Messung zeigte
+             * es sofort: Stufe 1 kam bei keiner Entfernung je vor, der Sprung
+             * ging immer 0 -> 2. Bei drei Schwellen ist eine nie gewaehlte
+             * mittlere kein Zufall. */
+            float f = e->dist[k];
+            float thr = (f >= 0.0f) ? f * 100.0f : -f * reference;
+            if (thr > depth) { want = k; break; }
+        }
+
+        if (want >= 0 && want < 8) pick[want]++;
+        for (int j = 0; j < g_lodo_count; j++) {
+            if (g_lodo[j].ref_reg != grp) continue;
+            int oi = (g_lodo[j].owner_reg >= 0 && g_lodo[j].owner_reg < g_registry_count)
+                   ? g_registry[g_lodo[j].owner_reg].obj_index : -1;
+            if (oi < 0) continue;
+            GameObject *o = objman_get(mgr, oi);
+            if (!o) continue;
+            if (g_lodo[j].level == want) {
+                o->flags |= OBJ_FLAG_VISIBLE;
+            } else if (o->flags & OBJ_FLAG_VISIBLE) {
+                o->flags &= ~OBJ_FLAG_VISIBLE;
+                hidden++;
+            }
+        }
+        if (a->flags & OBJ_FLAG_VISIBLE) { a->flags &= ~OBJ_FLAG_VISIBLE; hidden++; }
+    }
+    fprintf(stderr, "[asw] LOD nach Tiefe: gewaehlte Stufen");
+    for (int k = 0; k < 8; k++) if (pick[k]) fprintf(stderr, " %d=%d", k, pick[k]);
+    fprintf(stderr, "\n");
+    return hidden;
+}
+
 static int lod_cull_from_file(ObjectManager *mgr)
 {
     const char *mode = getenv("HH_ASW_LODFILE");

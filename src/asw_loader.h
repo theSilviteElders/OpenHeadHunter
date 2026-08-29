@@ -81,6 +81,11 @@ typedef struct {
     float dist[ASW_MAX_LOD_TIERS];
 } AswLodmEntry;
 
+/* LOD-Auswahl nach Kameratiefe (433). `fwd` muss normiert sein.
+ * `reference` = globale Bezugsentfernung, 0 nimmt die DC-Vorgabe 8000. */
+int                 asw_lod_select_by_depth(const float eye[3], const float fwd[3],
+                                            float reference);
+
 int                 asw_lodm_count(void);
 const AswLodmEntry *asw_lodm_entry(int i);
 

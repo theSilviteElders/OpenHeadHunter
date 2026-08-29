@@ -317,6 +317,19 @@ int main(int argc, char **argv)
     fprintf(stderr, "[scene] Kamera (%.0f, %.0f, %.0f) -> (%.0f, %.0f, %.0f)\n",
             eye[0], eye[1], eye[2], at[0], at[1], at[2]);
 
+    /* (433) `HH_ASW_LODFILE=tiefe`: die Stufenwahl nach Kameratiefe, mit
+     * genau der Kamera, die dieses Bild benutzt. Erst hier moeglich, weil
+     * `eye`/`at` vorher nicht feststehen. */
+    if (getenv("HH_ASW_LODFILE") && !strcmp(getenv("HH_ASW_LODFILE"), "tiefe")) {
+        float fwd[3] = { at[0]-eye[0], at[1]-eye[1], at[2]-eye[2] };
+        float L = sqrtf(fwd[0]*fwd[0] + fwd[1]*fwd[1] + fwd[2]*fwd[2]);
+        if (L > 0.0f) { fwd[0]/=L; fwd[1]/=L; fwd[2]/=L; }
+        int n = asw_lod_select_by_depth(eye, fwd, 0.0f);
+        fprintf(stderr, "[scene] LOD nach Tiefe: %d Objekte ausgeblendet "
+                        "(Kamera %.0f %.0f %.0f, Blick %.2f %.2f %.2f)\n",
+                n, eye[0], eye[1], eye[2], fwd[0], fwd[1], fwd[2]);
+    }
+
     {   /* Was `asw_load()` wirklich hinterlassen hat. In `game_main.c` folgt
          * nach dem Laden noch Arbeit, die hier fehlen koennte -- also erst
          * nachsehen, statt zu vermuten. */

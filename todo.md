@@ -36321,3 +36321,61 @@ Tagstromformate. Ihr Lader ist `src/aoa_loader.c` -- Arbeitsstand des Nutzers, a
 aber nicht committierbar. Die Messung ginge trotzdem: `aob_walk` koennte sie ueber
 `aoa_parse()` laufen lassen, ohne den Lader anzufassen, wenn der eine Endoffset herausgibt. Das
 waere zu klaeren, bevor man anfaengt.
+
+---
+
+## (436) `.AOA`: 262 Dateien wurden abgewiesen, weil ihnen acht Byte Kopf fehlen
+
+Dieselbe Frage wie in (404) und (435), jetzt fuer das drittgroesste Tagstromformat.
+`tools/aoa_walk.c` laeuft mit dem unabhaengigen Leser aus `sdk/external/aob_viewer/aob_anim.c`
+(nicht mit `src/aoa_loader.c` -- das ist Arbeitsstand des Nutzers).
+
+### Erster Durchlauf
+
+    .AOA-Dateien gefunden 1222
+      geparst              896
+      abgelehnt            326
+      ohne jeden Sprung    823
+    uebersprungen gesamt   909 456 von 15 364 870 Byte (5,9 %)
+
+**326 Abweisungen sind 27 % des Formats.** Statt zu raten, alle 1222 nach Magic und `ANGL`
+klassifiziert -- und die Summe geht exakt auf:
+
+    AOA_ mit ANGL      896   -> geparst
+    Magic 'ANIM'       262   -> abgewiesen
+    AOA_ ohne ANGL      64   -> abgewiesen  (CANI, Kamerapfade)
+
+Die 64 sind ein **anderes Format** (`CANI`, siehe die eigene Notiz dazu) und gehoeren abgewiesen.
+Die 262 nicht: ihr Kopf lautet `ANIM DYNA VERS0201 RADI ... APOS NO__ LOOP NONE COMP` -- also
+genau die Marken, die diese Schleife ohnehin liest. Ihnen fehlt nur das `AOA_` + 4 Byte Fuellung
+davor, und der Leser sprang deshalb ungeprueft auf Offset 8 und lehnte sie am Magic ab.
+
+### Nach der Korrektur
+
+    geparst             1158   (+262)
+    abgelehnt             64   (nur noch die Kamerapfade)
+    uebersprungen        969 024 von 17 537 340 Byte (5,5 %)
+
+Die 262 nachgereichten Dateien bringen nur **drei** neue Sprungfaelle mit -- sie lesen sich also
+fast durchweg sauber, was die Deutung stuetzt: es fehlte der Kopf, nicht der Inhalt.
+
+### Was offen bleibt, und es ist nicht klein
+
+**76 Dateien springen**, zusammen 5,5 % aller Bytes. Der groesste Einzelfall ist
+`DSO_HQ2_WINDOW_EXPLOSION_01.AOA`: **84 816 Byte in einem Sprung, 21 % der Datei**, und die Stelle,
+an der der Lauf strandet (0x1ede6), liegt **mitten in Fliesskommadaten** (`61 60 06 c3` wiederholt).
+Das ist keine unbekannte Marke, sondern eine falsch berechnete Nutzlastlaenge davor -- dieselbe
+Gestalt wie der `SIND`-Fehler aus (395). Diagnostizieren heisst, die Laengenrechnung der
+FX-Clips zu lesen; das ist eine eigene Runde.
+
+### Und ein Punkt, der schon einmal weh getan hat
+
+Die Kopfkorrektur steht nur in `aob_anim.c`. `src/aoa_loader.c` hat dieselbe Pruefung und bleibt
+unberuehrt, weil es Arbeitsstand ist -- **zwei Kopien derselben Grammatik, eine repariert**. Genau
+diese Lage hat in (426)/(427) zwei getrennte Fehler erzeugt, und (428) hat sie fuer `.ASW`
+aufgeloest. Hier ist sie neu entstanden, absichtlich und benannt.
+
+### Naechster Schritt
+
+Die 76 Sprungfaelle. `DSO_HQ2_WINDOW_EXPLOSION_01.AOA` liegt in sechs Archiven identisch vor, ist
+also kein Einzelstueck, und mit 21 % ungelesen der lohnendste Einstieg.

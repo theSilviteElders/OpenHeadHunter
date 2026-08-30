@@ -328,6 +328,40 @@ int aob_aoa_parse_iani(const char *path, aob_aoa_clip_t *out_clip)
  * see TAG_NUM_ below) -- defaulted to a reasonable constant; only affects
  * playback speed, not pose correctness.
  */
+/* (436) Wie vollstaendig laeuft der Tagstrom-Walker durch eine `.AOA`?
+ *
+ * Dieselbe Frage wie bei `.AOB` (404): sein `default:` springt per
+ * `find_next_angl_tag()` vorwaerts, und jeder solche Sprung ist eine Strecke,
+ * die niemand verstanden hat. Gezaehlt wird, wie oft und wie weit, welche
+ * Marke ihn ausloeste, und wo der Lauf endete. */
+static int   g_aoa_resyncs, g_aoa_bytes, g_aoa_first = -1, g_aoa_end, g_aoa_size;
+static char  g_aoa_first_tag[8];
+
+void aob_aoa_walk_stats(int *resyncs, int *bytes, int *first_off,
+                        const char **first_tag, int *end_off, int *size)
+{
+    if (resyncs)   *resyncs   = g_aoa_resyncs;
+    if (bytes)     *bytes     = g_aoa_bytes;
+    if (first_off) *first_off = g_aoa_first;
+    if (first_tag) *first_tag = g_aoa_first_tag;
+    if (end_off)   *end_off   = g_aoa_end;
+    if (size)      *size      = g_aoa_size;
+}
+
+static void aoa_note_resync(const unsigned char *d, int from, int to)
+{
+    g_aoa_resyncs++;
+    if (to > from) g_aoa_bytes += (to - from);
+    if (g_aoa_first < 0 && from >= 4) {
+        g_aoa_first = from - 4;
+        for (int i = 0; i < 4; i++) {
+            unsigned char c = d[g_aoa_first + i];
+            g_aoa_first_tag[i] = (c >= 32 && c < 127) ? (char)c : '.';
+        }
+        g_aoa_first_tag[4] = 0;
+    }
+}
+
 int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
 {
     memset(out_anim, 0, sizeof(*out_anim));
@@ -337,7 +371,18 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
     uint8_t *d = read_whole_file(path, &sz_l);
     if (!d) return -1;
     int sz = (int)sz_l;
-    if (sz < 16 || read_u32(d) != TAG_AOA_) { free(d); return -2; }
+    /* (436) Zwei Kopfformen, nicht eine. Gemessen ueber alle 1222 `.AOA`:
+     *   896 beginnen mit `AOA_` + 4 Byte Fuellung, dann der Tagstrom,
+     *   262 beginnen **direkt** mit `ANIM DYNA VERS0201 RADI ...`,
+     *    64 sind `AOA_` + `CANI` -- Kamerapfade, ein eigenes Format.
+     * Die 262 wurden bisher abgewiesen, obwohl ihr Strom aus genau den
+     * Marken besteht, die diese Schleife ohnehin liest. Der Kopf fehlt,
+     * nicht der Inhalt. */
+    if (sz < 16) { free(d); return -2; }
+    int start;
+    if (read_u32(d) == TAG_AOA_)        start = 8;   /* Magic + Fuellung */
+    else if (read_u32(d) == TAG_ANIM)   start = 0;   /* kopfloser Strom */
+    else { free(d); return -2; }
 
     out_anim->clips = calloc(1, sizeof(aob_aoa_clip_t));
     if (!out_anim->clips) { free(d); return -3; }
@@ -354,8 +399,12 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
         clip->name[ci] = '\0';
     }
 
-    int pos = 8; /* AOA_ magic + 4-byte pad */
+    int pos = start;
     int have_angl = 0;
+    g_aoa_resyncs = g_aoa_bytes = 0;
+    g_aoa_first = -1;
+    g_aoa_first_tag[0] = 0;
+    g_aoa_size = sz;
 
     while (pos + 4 <= sz) {
         uint32_t tag = read_u32(d + pos); pos += 4;
@@ -442,16 +491,20 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
             break;
         case TAG_EOA_: case TAG_EOF_:
             goto done;
-        default:
+        default: {
             /* Resync forward on anything unexpected rather than misread
              * further -- e.g. a POS2 sub-block byte pattern that happens
              * to not be a tag we skip cleanly yet. */
-            pos = find_next_angl_tag(d, pos, sz);
+            int next = find_next_angl_tag(d, pos, sz);
+            aoa_note_resync(d, pos, next);
+            pos = next;
             if (pos >= sz) goto done;
             break;
         }
+        }
     }
 done:
+    g_aoa_end = pos;
     free(d);
     if (!have_angl) { aob_aoa_anim_free(out_anim); return -4; }
     out_anim->clip_count = 1;

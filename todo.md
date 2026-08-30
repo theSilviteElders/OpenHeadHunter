@@ -36673,3 +36673,90 @@ nicht irgendwann als Fehler "repariert" wird.
 (437) die Frage, ob die Zeichen-Clips mit 30 oder 60 Bildern je Sekunde laufen. `FUN_8c020158` wird
 je Animationsbild genau einmal aufgerufen -- der Aufrufpfad von `FUN_8c07eb2c` nach oben sollte das
 also genauso entscheiden koennen, wie `FUN_8c037afc` es fuer die Kamerapfade entschieden hat.
+
+---
+
+## (440) 30 oder 60 Bilder je Sekunde? Zwei Vblanks je Bild -- also 30
+
+Die offene Frage aus (437), von (439) auf einen Punkt zugespitzt: das Verhaeltnis der beiden
+Fassungen ist 5:6, und das ist `60:50` genauso wie `25:30`. Entschieden wird es nicht vom
+Verhaeltnis, sondern davon, wie oft die Konsole ueberhaupt ein Bild zeigt.
+
+### Der Beleg ist eine einzige Zahl
+
+    FUN_8c0cdf20(mode, 1, vsync_count) {
+        _kmSetDisplayMode(mode, 1, 1, 0);
+        _kmSetWaitVsyncCount(vsync_count);
+    }
+
+    FUN_8c04e7de:  FUN_8c0cdf20(0x38, 1, 2);    // VGA
+                   FUN_8c0cdf20(0x7a, 1, 2);    // PAL
+                   FUN_8c0cdf20(0x31, 1, 2);    // NTSC
+                   ... FUN_8c04c4d8();          // == _kmSetWaitVsyncCount(2)
+
+Alle drei Startpfade uebergeben **2**. `60 / 2 = 30`, `50 / 2 = 25`.
+
+Das einzige `_kmSetWaitVsyncCount(1)` im ganzen `1ST_READ.BIN` steht in `FUN_8c09e904` -- dem
+`.4XM`-Filmabspieler, erkennbar am Pfad `"Scene\%s.4xm"`. Es setzt fuer die Dauer des Films
+zusaetzlich `DAT_8c149f5c = 1` und stellt beides danach zurueck. Eine ausdrueckliche, befristete
+Ausnahme, die die Regel fuer alles andere bestaetigt.
+
+Zweiter, unabhaengiger Beleg: `FUN_8c016cec` waehlt aus demselben `DAT_8c149f5c`, das den Block
+waehlt, die Literale **30.0** (`0x8c016d2c`) und **25.0** (`0x8c016d34`).
+
+### Damit ist `fps = 30` belegt -- und eine Korrektur faellig
+
+`aob_anim.c` und `src/aoa_loader.c` standen seit jeher auf 30. Das war richtig, jetzt ist es auch
+begruendet.
+
+Aber: `docs/formats.md` behauptet fett **"The rates are 60/50, not 30/25"** fuer die
+`CANI`-Kamerapfade, und `src/cani_loader.c` wurde am 2026-08-07 passend dazu geaendert -- mit dem
+Kommentar "This used to divide by 30/25, which ran every cutscene camera move at exactly half speed."
+Die Aussage war genau verkehrt herum. Das damalige Argument lautete "ein Datensatz je Aufruf, und der
+Aufruf sitzt im Einmal-pro-Bild-Rumpf" -- die zweite Haelfte, mit welcher Rate dieser Rumpf laeuft,
+wurde nie geprueft.
+
+Beides zurueckgenommen. `src/cani_loader.c:340` teilt wieder durch 30 bzw. 25.
+
+### Wirkung, an echten Daten
+
+64 Kamerapfade, 45 186 Datensaetze in den langen Fassungen:
+
+    Gesamtspielzeit  bei 30 fps: 1506,2 s     bei 60 fps:  753,1 s
+    mittlere Laenge  bei 30 fps:   23,53 s    bei 60 fps:   11,77 s
+
+    CAM_ANGELAS_BOOK.AOA      3001 Datensaetze -> 100,03 s statt 50,02 s
+    CAM_102_SHOP.AOA           401 Datensaetze ->  13,37 s statt  6,68 s
+
+**Ehrlich dazu:** `cani_play_start()` hat derzeit **keinen einzigen Aufrufer** im Port, und im
+Spielkorpus gibt es null `CALL_API 497`-Stellen. Der Fehler war also latent, nicht sichtbar. Die
+Korrektur ist trotzdem faellig -- sie waere sonst genau in dem Moment aufgetreten, in dem die
+Kamerafahrten verdrahtet werden, und dann als Rendering- oder Skriptfehler gesucht worden.
+
+### Eine Kreuzprobe, die NICHT funktioniert hat
+
+`.ACM`-Spuren tragen Zeitstempel in Bildern, die zugehoerigen `SCENE*.TXT` tragen Untertitel in
+Sekunden. Naheliegend: `|Stempel/fps - naechste Untertitelsekunde|` scoren. Ergebnis ueber alle
+Szenen, die beides haben:
+
+    Ereignisse 8   mittlerer Abstand zur naechsten Untertitelzeile
+       bei 30 fps  3,83 s
+       bei 60 fps  3,85 s
+
+Ein Gleichstand. Nur 4 der 60 `.ACM` haben ueberhaupt einen Zeitstempel ungleich null **und** eine
+Untertitelspur, und Kameraschnitte muessen nicht auf Dialogzeilen fallen. Der eine suggestive Punkt
+(`E2_HQ_CUT01`, `CACK` bei Bild 750 -> exakt 25,00 s, letzte Untertitelzeile `;00:25;`) ist ein
+Zufall, kein Beleg. Steht so in `docs/formats.md`, damit die Methode nicht nochmal probiert wird.
+
+### Und noch eine Zahl, die nur das Verhaeltnis festlegte
+
+Der `.SEQ`-Beleg in derselben Doku-Passage ("`x 5` bei Flag 0, sonst `x 6`, also 50/5 = 60/6 =
+10 Schritte je Sekunde") ist bei 30/25 genauso stimmig -- dann sind es 5 Schritte je Sekunde. Er hat
+die Polaritaet des Flags belegt, nie die absolute Rate. Auch das steht jetzt dort.
+
+### Naechster Schritt
+
+`.AOA` ist zu, die Rate ist zu. Naheliegend als naechstes: die 60 `.ACM`-Zeitstempel sind jetzt in
+Sekunden lesbar -- und `cani_play_start()` hat keinen Aufrufer. Der `.ACM`-Sequenzer ist der fehlende
+Verbraucher fuer die Kamerapfade, die Pose-Referenzen und die Tonspur, und mit der geklaerten Rate
+liesse er sich erstmals zeitlich richtig abspielen.

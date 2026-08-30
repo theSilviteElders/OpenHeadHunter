@@ -165,10 +165,12 @@ int cani_pick_block(const CaniPath *p, int hz)
      * seeks forward by that many bytes, skipping the whole first block. So
      * only ever ONE block reaches memory. See docs/formats.md's CANI section.
      *
-     * The rates are 60/50, not the 30/25 this comment used to claim: the DC
-     * player FUN_8c037afc consumes exactly ONE record per call with no
-     * interpolation, and its caller chain ends in the once-per-frame body
-     * FUN_8c04dc12. 301 records @ 60 Hz = 5.017 s matches 250 @ 50 Hz = 5.000 s.
+     * `hz` here is the VIDEO STANDARD (60/50), which is what picks the take --
+     * not the playback rate. The rates are 30/25: FUN_8c037afc does consume one
+     * record per call and its chain does end in the once-per-frame body, but
+     * that body runs every second vblank (`_kmSetWaitVsyncCount(2)`), so a
+     * "displayed frame" arrives 30 times a second on a 60 Hz set. See
+     * cani_play_start's comment for the full chain.
      *
      * Pick by length rather than by index, so the mapping still holds if a
      * file ever stores the two takes the other way round. */
@@ -329,15 +331,24 @@ int cani_play_start(const CaniPath *p, int hz, int loop)
     g_play_time   = 0.0f;
     /* The format encodes no duration of its own, but the block's identity IS
      * its rate: the two stored takes are the same move sampled one record per
-     * displayed frame at 60 and at 50 Hz, so the block chosen above fixes the
-     * playback rate and the length follows from its key count.
+     * *presented* frame, so the block chosen above fixes the playback rate and
+     * the length follows from its key count.
      *
-     * This used to divide by 30/25, which ran every cutscene camera move at
-     * exactly half speed. Corrected 2026-08-07 against the DC player (one
-     * record per per-frame call — see cani_pick_block's comment); across the
-     * 64-file corpus the two takes then agree on duration to within a single
-     * frame (worst case 20 ms), which they would not under any other pairing. */
-    g_play_length = (float)keys / ((block == cani_pick_block(p, 50)) ? 50.0f : 60.0f);
+     * (440) BACK TO 30/25 — the 2026-08-07 change to 60/50 was wrong and made
+     * every cutscene camera move run at double speed. That change argued "one
+     * record per per-frame call, and the per-frame body runs at the display
+     * rate", and never checked the second half. The game presents a new frame
+     * every SECOND vblank: `FUN_8c0cdf20(mode, 1, 2)` calls
+     * `_kmSetWaitVsyncCount(2)`, and all three boot paths in `FUN_8c04e7de`
+     * (NTSC 0x31, PAL 0x7a, VGA 0x38) pass 2, as does `FUN_8c04c4d8()`. The
+     * only `kmSetWaitVsyncCount(1)` in the whole ROM is inside the `.4XM` movie
+     * player `FUN_8c09e904`, which restores 2 when the movie ends. 60/2 = 30,
+     * 50/2 = 25. Independently: `FUN_8c016cec` picks the literals 30.0
+     * (`0x8c016d2c`) and 25.0 (`0x8c016d34`) from the same `DAT_8c149f5c` flag
+     * that selects the block. The "two takes agree on duration" check the old
+     * comment cited is a 5:6 ratio test — it holds at 30/25 exactly as well as
+     * at 60/50 and never discriminated between them. */
+    g_play_length = (float)keys / ((block == cani_pick_block(p, 50)) ? 25.0f : 30.0f);
 
     if (g_play_prev_type < 0) g_play_prev_type = cam->type;
     camera_set_type(cam, CAMERA_CINEMATIC);

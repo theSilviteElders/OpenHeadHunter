@@ -36226,3 +36226,50 @@ obwohl `FUN_8c04d58c` sie fuer `S69_DN` auf 20000 setzt (421) -- das Level liegt
 ungeprueft und ohne Wirkung hier. Und `lod_cull_from_file()` laeuft weiterhin beim Laden, die
 Tiefenauswahl korrigiert danach; sauberer waere, beim Laden gar nicht zu waehlen, sobald es einen
 Aufrufer je Bild gibt.
+
+---
+
+## (434) Vorauswahl und Tiefenauswahl schliessen sich jetzt aus
+
+(433) liess zwei Punkte offen. Der zweite ist erledigt: `HH_ASW_LODFILE=tiefe` waehlt beim Laden
+jetzt **gar nichts** mehr vor.
+
+Vorher lief erst `lod_cull_from_file()` und die Tiefenauswahl korrigierte hinterher. Das Ergebnis
+war richtig, der Zustand dazwischen nicht -- und eine spaetere Kamera **ohne** Tiefenlauf haette die
+Vorauswahl geerbt, also eine Entscheidung angezeigt, die niemand fuer sie getroffen hat. Zwei
+Instanzen, die dasselbe Feld setzen, sind ein Fehler in Wartestellung, auch wenn die Reihenfolge
+gerade stimmt.
+
+### Die Verteilung ueber mehrere Level
+
+Draufsicht, also grosse Tiefe fuer fast alles:
+
+    S37_39_MALL_GAR (22 Gruppen)    Tiefe  1000:  0=15  1=7
+                                    Tiefe  5000:  0=5   1=9   2=8
+                                    Tiefe 12000:              2=22
+    BEACHAREA      (418 Gruppen)    0=1   1=375  2=42
+    FACTORYAREA    (483 Gruppen)    0=27  1=265  2=48   (+143 ohne Objekt)
+    ANGELA_F1                       keine LOD-Gruppen
+
+Die vielen Einsen in `BEACHAREA` sind kein Widerspruch zur grossen Entfernung: nach (419) haben
+**1639 von 1983** Bloecken im Korpus nur **zwei** Stufen, und dort ist die letzte eben Stufe 1. Die
+Summen gehen auf -- 418 und 340+143 -- was heisst, dass jede Gruppe genau einmal entschieden wird.
+
+### Der Vorgabepfad ist nachweislich unberuehrt
+
+`HH_ASW_LODFILE=fein` gegen die Vorgabe: **0 von 921 600 Bildpunkten verschieden**. Die Aenderung
+betrifft ausschliesslich den `tiefe`-Zweig.
+
+### Der erste Punkt aus (433) bleibt offen, mit Grund
+
+Die Bezugsentfernung ist auf 8000 festverdrahtet. `FUN_8c04d58c` setzt sie fuer `"S69_DN"` auf
+20000 -- dieses Level liegt auf Disc 2. Den Sonderfall einzubauen hiesse, Code fuer etwas zu
+schreiben, das hier nicht messbar ist; die Funktion nimmt den Wert deshalb als Parameter, und der
+Aufrufer kann ihn setzen, sobald jemand ihn braucht.
+
+### Naechster Schritt
+
+Damit ist auch der LOD-Faden zu Ende, bis es einen Aufrufer je Bild gibt -- und der liegt in
+`game_main.c`. Was in `todo.md` als naechstes ungenutzt herumliegt: `asw_lodo_entry()` und
+`asw_lodm_entry()` sind seit (408)/(416) oeffentlich, aber ausser der Auswahl benutzt sie niemand.
+Ob daraus etwas folgt, waere zu pruefen statt anzunehmen.

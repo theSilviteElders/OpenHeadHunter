@@ -36379,3 +36379,115 @@ aufgeloest. Hier ist sie neu entstanden, absichtlich und benannt.
 
 Die 76 Sprungfaelle. `DSO_HQ2_WINDOW_EXPLOSION_01.AOA` liegt in sechs Archiven identisch vor, ist
 also kein Einzelstueck, und mit 21 % ungelesen der lohnendste Einstieg.
+
+---
+
+## (437) Die "Fuellung" hinter `AOA_` ist die zweite Bildratenfassung -- und eine Doku-Aussage war falsch
+
+Der naechste Schritt aus (436) waren die 76 Sprungfaelle. Auf dem Weg dorthin fiel etwas anderes
+auf, das groesser ist -- und beim Nachschlagen in `docs/formats.md` (Pflicht vor jedem "neu")
+stellte sich heraus: es war halb bekannt, und die andere Haelfte stand dort **falsch**.
+
+### Was auffiel
+
+`DSO_HQ2_WINDOW_EXPLOSION_01.AOA` ist 402 834 Byte gross, aber das Wort hinter dem `AOA_`-Magic
+lautet 211 994. Das ist kein Zufallswert: `211994 + 8` zeigt exakt auf ein zweites `ANIM`. Und die
+Datei hat zwei `EOA_` und ein `EOF_`. Korpusweit landet `wort + 8` bei **960 von 960** Dateien mit
+Magic auf einer Marke. Es ist keine Fuellung, sondern eine Laenge.
+
+### Das ROM sagt es direkt
+
+`FUN_8c0bcf24`, Fall 0 seiner 23-Marken-Tabelle (`AOA_`):
+
+    FUN_8c0a2388(&len,4,1,datei);              // das u32 hinter AOA_
+    if (DAT_8c149f5c == 0)                     // 0 == 50 Hz
+        FUN_8c0a25e4(datei,len,1);             // relativ darueber hinwegspringen
+
+`DAT_8c149f5c` setzt `FUN_8c04e7de` aus `_syCblCheckBroadcast()`: 0/2 (NTSC, PAL-M) -> 1,
+1/3 (PAL, PAL-N) -> 0. Der Bildschirmstandard waehlt also den Block.
+
+### Und genau das stand schon in der Doku -- fuer das falsche Format
+
+`docs/formats.md` hat das am 2026-08-07 fuer die `CANI`-Kamerapfade beschrieben, samt Polaritaet
+und dreifacher Absicherung, und dabei zwei Saetze formuliert, die jetzt zu korrigieren sind:
+
+* "**exactly one use in the whole engine**" -- es sind zwei. `FUN_8c0bcf24` tut dasselbe.
+* "das 4-Byte-Feld (**always `0` in every character clip observed**)" -- es ist bei **773** der
+  Zeichen-Clips ungleich null. Die Aussage stammte aus zu wenigen Dateien.
+
+Das ist der eigentliche Ertrag dieser Runde: nicht ein neuer Befund, sondern eine **Reichweite**,
+die zu klein gemessen war -- dieselbe Gestalt wie (405)/(432).
+
+### Die Form, ueber alle 1222 `.AOA` gezaehlt
+
+| Gestalt | Dateien | Kopfwort | Bloecke |
+|---|---|---|---|
+| `AOA_` + `ANIM`, zwei Fassungen | 773 | != 0 | 2 (`...EOA_`, `...EOF_`) |
+| `AOA_` + `ANIM`, eine Fassung | 123 | **0** | 1 (Sprung um 0 Byte, beide Raten lesen denselben Strom) |
+| `AOA_` + `CANI` (Kamerapfade) | 64 | != 0 | 2 |
+| kopflos, beginnt mit `ANIM` | 262 | -- | 1 (`1x ANIM, 0x EOA_, 1x EOF_` bei allen 262) |
+
+Die 123 mit Kopfwort 0 waren der Grund, warum eine erste Fassung des Codes 123 Dateien zusaetzlich
+abwies: sie klemmte den Lauf auf `[8, 8)` fest. Der echte Lader springt um 0 Byte weiter und liest
+denselben Strom -- die Sonderbehandlung steht jetzt drin.
+
+### Kontrollarm: dieselbe Datei zweimal, einmal je Block
+
+`aoa_walk --rates` parst jede Datei mit `HH_AOA_PAL=0` und `=1` und haelt die Bildzahlen
+gegeneinander. Gedruckt werden Werte, kein Urteil:
+
+    ANGELAATBAR.AOA           Block1  501 Bilder | Block2  417 Bilder | 0.8323
+    KEYCARD_RTCUT.AOA         Block1  301 Bilder | Block2  251 Bilder | 0.8339
+    STILL_JACK.AOA            Block1 1501 Bilder | Block2 1250 Bilder | 0.8328
+    BIKE_MOUNT.AOA            Block1  154 Bilder | Block2  154 Bilder | 1.0000   (kopflos)
+
+      beide Bloecke lesbar    1158
+      Bildzahl gleich          388
+      hoechstens 1 daneben     770
+      weiter daneben             0
+
+Die 388 Gleichstaende sind restlos erklaert: 123 (Kopfwort 0) + 262 (kopflos) + 3 Clips mit
+2 Bildern, bei denen `round(2 * 25/30) == 2` ist. Nachgezaehlt, nicht geschaetzt.
+
+### Was das Verhaeltnis NICHT entscheidet
+
+5:6 ist `60:50` **und** `25:30`. Fuer `CANI` ist 60/50 belegt (`FUN_8c037afc` verbraucht genau
+einen Datensatz pro Aufruf, und der Aufrufpfad ist der Einmal-pro-Bild-Rumpf). Fuer die
+Zeichen-Clips ist der entsprechende Abspieler **nicht gelesen**. `FUN_8c016cec` setzt zwar aus
+demselben Flag die Literale 30.0 (`0x8c016d2c`) und 25.0 (`0x8c016d34`) -- aber das ist ein
+globaler Zeitfaktor, kein Beleg fuer die Clipbildrate. Also bleibt `fps = 30` stehen, unveraendert.
+
+**Offene Frage, ausdruecklich als Frage notiert:** laeuft der Zeichen-Abspieler ebenfalls mit einem
+Keyframe pro Bild, dann spielt dieser Port jede Animation mit halber Geschwindigkeit ab.
+
+### Was sich am Port aendert
+
+`aob_anim.c` liest jetzt Block 1 mit einer echten Obergrenze statt bis Dateiende, kennt den
+Kopfwort-0-Fall und laesst sich per `HH_AOA_PAL=1` (oder `aob_aoa_set_pal()`) auf Block 2 stellen.
+Sichtbar aendert sich **nichts** -- Block 1 war schon vorher das Gelesene, und die uebersprungenen
+Byte sind mit 969 024 in beiden Fassungen identisch, kein Sprung ist je in den zweiten Block
+gelaufen. Das ist ehrlich gesagt: hier wurde kein Fehler behoben, sondern eine Grenze gezogen.
+
+### Aber eine veroeffentlichte Zahl war falsch
+
+(436) hat "5,5 % aller `.AOA`-Byte ungelesen" gemeldet -- gegen Dateigroessen, also gegen einen
+Nenner, der die nie gelesene zweite Fassung enthaelt. Auf den tatsaechlich gewaehlten Block bezogen:
+
+    uebersprungen  969 024 von 10 405 302 Byte (9,3 %)
+
+Fast doppelt so viel. Und (436) hat "913 Dateien mit Daten hinter `EOA_`" als "normal, kein Befund"
+abgehakt -- das war die zweite Fassung, und das Etikett war eine Vermutung im Gewand eines
+Ergebnisses. Die Zeile im Bericht zaehlt jetzt nur noch Ungelesenes **innerhalb** des Blocks (140).
+
+### Zwei Kopien, weiterhin eine repariert
+
+Wie in (436): die Aenderung steht in `aob_anim.c`. `src/aoa_loader.c` hat dieselbe Kopfpruefung und
+bleibt Arbeitsstand. Es liest weiter bis Dateiende -- was fuer Block 1 dasselbe Ergebnis liefert,
+weil `EOA_` den Lauf beendet, aber die Grenze fehlt dort.
+
+### Naechster Schritt
+
+Unveraendert die 76 Sprungfaelle, jetzt mit sauberer Blockgrenze gemessen:
+`DSO_HQ2_WINDOW_EXPLOSION_01.AOA` verliert **40 % seines Blocks** (84 816 von 211 994 Byte), nicht
+21 % der Datei. Die Strandstelle 0x1ede6 liegt mitten in Fliesskommadaten -- eine falsch berechnete
+Nutzlastlaenge davor, dieselbe Gestalt wie der `SIND`-Fehler aus (395).

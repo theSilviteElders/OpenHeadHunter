@@ -45,10 +45,14 @@ typedef struct {
      * established (old pre-ground-truth code's "first=X, second=Z" guess is
      * unconfirmed) -- parsed and stored for future use, still not applied to
      * gameplay/rendering (same caveat pre-existing root-motion code always
-     * had). At most one of pos_slot_count==1 (POSI) or ==2 (POS2) is set per
-     * clip; height_track is independent (from a separate HGT_ tag). */
+     * had). height_track is independent (from a separate HGT_ tag).
+     *
+     * (438) korrigiert: die Schlitzzahl ist NICHT immer 1 (POSI) bzw. 2
+     * (POS2). Traegt die Datei `APOS YES_`, ist sie die KNOCHENZAHL, die
+     * Spur also per Knochen -- ground truth in aob_anim.c's APOS-Fall.
+     * Gemessen: 898 Dateien `NO__`+POS2, 171 `NO__`+POSI, 89 `YES_`+POS2. */
     float *pos_tracks;    /* [pos_slot_count][3][frame_count], heap-owned, or NULL */
-    int    pos_slot_count; /* 0, 1 (POSI), or 2 (POS2) */
+    int    pos_slot_count; /* 0, 1, 2 -- oder bone_count bei `APOS YES_` */
     float *height_track;  /* [frame_count], heap-owned, or NULL (from HGT_) */
 } aob_aoa_clip_t;
 

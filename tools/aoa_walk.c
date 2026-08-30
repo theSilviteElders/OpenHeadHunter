@@ -24,7 +24,7 @@
 
 typedef struct { char path[512]; int resyncs, bytes, first, end, size; char tag[8]; } Row;
 static Row *g_rows; static int g_n, g_cap;
-static int g_files, g_failed, g_all, g_top = 15, g_rates;
+static int g_files, g_failed, g_all, g_top = 15, g_rates, g_norms;
 
 static void add_row(const Row *r)
 {
@@ -137,6 +137,60 @@ static int rates(const char *dir)
     return 0;
 }
 
+
+/* (438) Ein Lauf, der nirgends mehr springt, ist noch kein richtig gelesener
+ * Lauf -- er koennte auch nur zufaellig auf der naechsten Marke landen. Diese
+ * Probe prueft den INHALT: jede Drehung ist ein Einheitsquaternion, also muss
+ * `qx^2+qy^2+qz^2+qw^2` ueberall 1 sein. Gedruckt werden die schlechtesten
+ * Werte, nicht ein "ok". */
+static int n_files, n_kf, n_bad;
+static double n_worst = 0.0;
+static char n_worst_file[512];
+static void norms_walk(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char p[512];
+        snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (stat(p, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) { norms_walk(p); continue; }
+        const char *dot = strrchr(e->d_name, '.');
+        if (!dot || strcasecmp(dot, ".AOA")) continue;
+        aob_aoa_anim_t a;
+        if (aob_aoa_parse(p, &a) != 0) continue;
+        n_files++;
+        const aob_aoa_clip_t *c = &a.clips[0];
+        for (int i = 0; i < c->total_keyframes; i++) {
+            const aob_aoa_keyframe_t *k = &c->keyframes[i];
+            double nn = (double)k->qx * k->qx + (double)k->qy * k->qy
+                      + (double)k->qz * k->qz + (double)k->qw * k->qw;
+            double err = nn - 1.0; if (err < 0) err = -err;
+            n_kf++;
+            if (err > 0.01) n_bad++;
+            if (err > n_worst) { n_worst = err; snprintf(n_worst_file, sizeof(n_worst_file), "%s", p); }
+        }
+        aob_aoa_anim_free(&a);
+    }
+    closedir(d);
+}
+
+static int norms(const char *dir)
+{
+    norms_walk(dir);
+    printf("Quaternionprobe ueber den gelesenen Block:\n");
+    printf("  Dateien                 %d\n", n_files);
+    printf("  gepruefte Keyframes     %d\n", n_kf);
+    printf("  |norm^2 - 1| > 0.01     %d  (%.4f %%)\n", n_bad,
+           n_kf ? 100.0 * n_bad / n_kf : 0.0);
+    printf("  groesster Fehler        %.6f  in %s\n", n_worst,
+           n_worst_file[0] ? n_worst_file : "-");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) { fprintf(stderr, "aoa_walk <verzeichnis> [--all] [--top N]\n"); return 1; }
@@ -144,9 +198,11 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--all")) g_all = 1;
         else if (!strcmp(argv[i], "--top") && i + 1 < argc) g_top = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--rates")) g_rates = 1;
+        else if (!strcmp(argv[i], "--norms")) g_norms = 1;
         else { fprintf(stderr, "unbekannte Option: %s\n", argv[i]); return 1; }
     }
     if (g_rates) return rates(argv[1]);
+    if (g_norms) return norms(argv[1]);
     walk(argv[1]);
 
     long long tot_b = 0, tot_s = 0;

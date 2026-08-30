@@ -36491,3 +36491,105 @@ Unveraendert die 76 Sprungfaelle, jetzt mit sauberer Blockgrenze gemessen:
 `DSO_HQ2_WINDOW_EXPLOSION_01.AOA` verliert **40 % seines Blocks** (84 816 von 211 994 Byte), nicht
 21 % der Datei. Die Strandstelle 0x1ede6 liegt mitten in Fliesskommadaten -- eine falsch berechnete
 Nutzlastlaenge davor, dieselbe Gestalt wie der `SIND`-Fehler aus (395).
+
+---
+
+## (438) `APOS` bestimmt die Form der Positionsspur -- 76 Sprungfaelle waren EIN Fehler
+
+Der naechste Schritt aus (437) waren die 76 Sprungfaelle, groesster Einzelfall
+`DSO_HQ2_WINDOW_EXPLOSION_01.AOA` mit 40 % seines Blocks ungelesen. Sie sind alle derselbe Fehler.
+
+### Erst die Spur, dann die Vermutung
+
+Die Strandstelle 0x1ede6 lag mitten in Fliesskommadaten, also lag die Ursache davor. Eine Spur
+ueber den Tagstrom (`HH_AOA_TRACE=1`) zeigte, wo der Lauf wirklich war:
+
+    [aoa] 0x003a92 'ANGL'
+    [aoa] 0x01eb1e 'POS2'
+    [aoa] 0x01ede6 '....'      <- hier strandet er
+    [aoa] 0x03393a 'HGT_'
+
+`ANGL` endet **exakt** auf `POS2`. Der Fehler steckt also nicht in `ANGL`, wie die Aehnlichkeit zum
+`SIND`-Fall aus (395) nahegelegt hatte, sondern in `POS2`. Ein Nachzaehlen der Kanaele von 0x1eb22
+bis `HGT_` ergab **246** -- und 246 ist 82 x 3, also **Knochenzahl x 3**, nicht die 2 x 3, die der
+Port fest verdrahtet hatte.
+
+### Das ROM sagt, warum
+
+`FUN_8c0bcf24`s Faelle 0x11 (`POSI`) und 0x12 (`POS2`) sind die **einzigen zwei** im ganzen switch,
+die mit `break` herausfallen statt per `goto` zur Tagschleife zurueckzuspringen. Sie landen damit im
+Code hinter dem switch:
+
+    case 0x11: *rec = '\x01'; break;              /* POSI -> 1 Schlitz  */
+    case 0x12: *rec = '\x02'; break;              /* POS2 -> 2 Schlitze */
+    }
+    if (apos_flag != '\0')
+        *rec = (char)bone_count;                  /* <-- die Ueberschreibung */
+    spur = alloc((int)*rec << 5);
+    FUN_8c0bcdd0(spur, (int)*rec, 3, datei);
+
+`apos_flag` kommt aus Fall 9 (`APOS`): `FUN_8c0b88a8` liest die naechsten 4 Byte und vergleicht sie
+gegen eine 2-Eintraege-Tabelle, 1 nur beim ersten Eintrag. In echten Dateien sind das `YES_` und
+`NO__`.
+
+| `APOS` | `POSI` | `POS2` |
+|---|---|---|
+| `NO__` | 1 Schlitz x 3 Kanaele | 2 Schlitze x 3 Kanaele |
+| `YES_` | Knochenzahl x 3 | Knochenzahl x 3 |
+
+Der Port hat `APOS` bisher als blossen Marker uebersprungen -- `pos += 4`, Wert verworfen.
+
+### Zwei Doku-Aussagen, beide zu klein gemessen
+
+`docs/formats.md` schrieb ueber die Wurzelbewegung:
+
+* "`POSI` -- rare, only 2 occurrences project-wide" -- es sind **171** Dateien.
+* "all 904 clips show `pos_slots=2` with zero exceptions" -- **89** Dateien widersprechen, und die
+  Form haengt gar nicht an der Marke.
+
+Beide Zahlen stammen aus einem Korpus, der nur aus Figurenclips bestand (Jack + `ENEMIES.AHF`).
+Dieselbe Gestalt wie (437), (405) und (432): nicht falsch beobachtet, sondern zu schmal.
+Verteilung ueber alle 1158 Figurenclips: `NO__`+`POS2` **898**, `NO__`+`POSI` **171**,
+`YES_`+`POS2` **89**, kein einziges `YES_`+`POSI`.
+
+### Kontrollarm
+
+`aoa_walk` ueber `assets/**/*.AOA`, alter Binaerstand gegen neuen, gleicher Korpus:
+
+    vorher   mit Spruengen   76   uebersprungen  969 024 von 10 405 302 Byte (9,3 %)
+    nachher  mit Spruengen    0   uebersprungen        0                     (0,0 %)
+
+Auch im 50-Hz-Block: 0 von 9 895 497 Byte. **Alle 1158 lesen sich jetzt Ende zu Ende.**
+
+Die 89 `YES_`-Dateien gehen dabei genau auf: 76 sind gesprungen, 5 haben `bone_count == 2` (die fest
+verdrahtete 2 stimmte zufaellig), und 8 haben `bone_count == 1` -- dort forderte der alte Leser
+6 Kanaele, lief nach 3 in die Klammer an der naechsten Marke und blieb ausgerichtet, waehrend
+Schlitz 2 still auf null blieb. 76 + 5 + 8 = 89, nachgezaehlt.
+
+### Und eine Probe, die nicht nur die Ausrichtung misst
+
+Ein Lauf, der nirgends mehr springt, koennte auch nur zufaellig auf der naechsten Marke landen.
+`aoa_walk --norms` prueft deshalb den **Inhalt**: jede Drehung muss ein Einheitsquaternion sein.
+
+    gepruefte Keyframes     2 807 872
+    |norm^2 - 1| > 0.01     1369  (0,0488 %)
+    groesster Fehler        0.750000  in GREY_STUMBLE_BACK.AOA
+
+**Bit-identisch vor und nach (438)** -- gegen den Stand aus 4817a09 gebaut und gegengelaufen. Das
+belegt, dass diese Aenderung `ANGL` nicht angefasst hat. Die 1369 Ausreisser sind ein eigener,
+**vorbestehender** Befund, nicht ein Ergebnis dieser Runde, und ausdruecklich nicht erklaert.
+
+### Was sich am Port aendert
+
+`aob_anim.c` liest `APOS` und leitet die Schlitzzahl daraus ab. Sichtbar aendert das nichts, denn
+niemand wertet `pos_tracks` aus -- Wurzelbewegung wird geparst, aber nicht angewandt. Der Gewinn ist,
+dass die Spur jetzt die richtige Form und die richtigen Werte hat, wenn sie einmal gebraucht wird.
+
+Und wie in (436)/(437): `src/aoa_loader.c` hat denselben fest verdrahteten `slots = 1 : 2` und bleibt
+Arbeitsstand. Dort steht der Fehler weiter drin.
+
+### Naechster Schritt
+
+Die 1369 Keyframes mit `norm^2 != 1`. Sie verteilen sich auf welche Dateien, welche Knochen, welche
+Bilder? Ein einzelner Kanal mit einem falsch gelesenen Segment sieht genau so aus -- und der
+groesste Fehler von 0,75 ist zu gross fuer Rundung.

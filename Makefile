@@ -91,7 +91,7 @@ AOB_VIEWER_OBJS := \
 
 .PHONY: all clean
 
-all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview aob_walk
+all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview aob_walk aoa_walk
 
 headhunter: $(SDK_OBJS) $(SRC_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -116,6 +116,11 @@ aob_preview: tools/aob_preview.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS)
 # aob_walk -- Parserstatistik ueber viele .AOB, ohne Fenster. Haengt an
 # denselben Objekten wie aob_preview, weil src/aob_loader.c seinerseits an
 # der SDK-Schicht haengt; gestartet wird trotzdem nichts davon.
+# aoa_walk -- Parserstatistik ueber viele .AOA, mit dem unabhaengigen Leser
+# aus sdk/external/aob_viewer (siehe (436)).
+aoa_walk: tools/aoa_walk.o sdk/external/aob_viewer/aob_anim.o sdk/external/aob_viewer/aob_parser.o
+	$(CC) $(CFLAGS) -o $@ $^ -lm
+
 aob_walk: tools/aob_walk.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS))
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 

@@ -64,6 +64,10 @@ typedef struct {
  * a plain filesystem path. Returns 0 on success, negative on failure. */
 int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim);
 
+/* Kennzahlen des letzten `.AOA`-Tagstrom-Laufs -- siehe (436). */
+void aob_aoa_walk_stats(int *resyncs, int *bytes, int *first_off,
+                        const char **first_tag, int *end_off, int *size);
+
 /* Parse a single .AIA file (IANI format, always exactly one clip) from a
  * plain filesystem path. Returns 0 on success, negative on failure. */
 int aob_aoa_parse_iani(const char *path, aob_aoa_clip_t *out_clip);

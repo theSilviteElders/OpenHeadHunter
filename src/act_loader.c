@@ -69,6 +69,18 @@ void act_free(ActTree *tree)
     memset(tree, 0, sizeof(*tree));
 }
 
+/* (435) Wie vollstaendig liest `act_load()` eine Datei? `.ACT` ist kein
+ * Tagstrom, sondern eine feste Folge -- die Frage ist deshalb einfacher als
+ * bei `.ASW`/`.AOB` (395)/(404): bleibt am Ende etwas uebrig? Ein Rest heisst,
+ * dass hinter den Punkten noch etwas steht, das niemand liest. */
+static int g_act_end_off, g_act_size;
+
+void act_walk_stats(int *end_off, int *size)
+{
+    if (end_off) *end_off = g_act_end_off;
+    if (size)    *size    = g_act_size;
+}
+
 int act_load(ActTree *tree, const uint8_t *data, size_t size)
 {
     memset(tree, 0, sizeof(*tree));
@@ -168,6 +180,8 @@ int act_load(ActTree *tree, const uint8_t *data, size_t size)
     tree->poly_count = polys.count;
     tree->points = points;
     tree->point_count = (int)point_count;
+    g_act_end_off = offset;
+    g_act_size    = total;
     return 1;
 }
 

@@ -61,6 +61,7 @@
 #define TAG_EOF_ TAG('E','O','F','_')
 #define TAG_IANI TAG('I','A','N','I')
 #define TAG_USRN TAG('U','S','R','N')
+#define TAG_YES_ TAG('Y','E','S','_')   /* (438) Unter-Tag von APOS */
 
 static uint32_t read_u32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static float    read_f32(const uint8_t *p) { float v;    memcpy(&v, p, 4); return v; }
@@ -446,20 +447,46 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
 
     int pos = start;
     int have_angl = 0;
+    int apos_per_bone = 0;   /* (438) `APOS YES_` -- siehe unten */
     g_aoa_resyncs = g_aoa_bytes = 0;
     g_aoa_first = -1;
     g_aoa_first_tag[0] = 0;
     g_aoa_size = limit - start;
 
+    int trace = getenv("HH_AOA_TRACE") != NULL;
     while (pos + 4 <= limit) {
         uint32_t tag = read_u32(d + pos); pos += 4;
+        if (trace) {
+            char t[5];
+            for (int i = 0; i < 4; i++) {
+                unsigned char c = d[pos - 4 + i];
+                t[i] = (c >= 32 && c < 127) ? (char)c : '.';
+            }
+            t[4] = 0;
+            fprintf(stderr, "[aoa] 0x%06x '%s'\n", pos - 4, t);
+        }
         switch (tag) {
         case TAG_ANIM: case TAG_MANI: case TAG_DYNA:
         case TAG_EXPL: case TAG_OBJ_: case TAG_BONE:
         case TAG_COMP:
             break; /* bare markers, no payload */
-        case TAG_APOS: case TAG_LOOP:
-            pos += 4; /* nested sub-tag marker, e.g. "NO__"/"END_", always 4 bytes */
+        case TAG_APOS:
+            /* (438) `APOS` ist kein blosser Marker -- sein Unter-Tag
+             * entscheidet die Form der POSI/POS2-Spur. Ground truth:
+             * `FUN_8c0bcf24` Fall 9 ruft `FUN_8c0b88a8`, das den 4-Byte-Wert
+             * gegen eine 2-Eintraege-Tabelle haelt und 1 nur fuer den ersten
+             * Eintrag liefert; hinter dem switch steht dann
+             *     if (flag) *rec = (char)bone_count;
+             *     FUN_8c0bcdd0(spur, (int)*rec, 3, datei);
+             * d.h. `YES_` ersetzt die 1 bzw. 2 aus POSI/POS2 durch die
+             * KNOCHENZAHL. Belegt an zwei Dateien: DSO_HQ2_WINDOW_EXPLOSION_01
+             * (`YES_`, 82 Knochen -> 246 Kanaele, landet exakt auf `HGT_`) und
+             * ANGELAATBAR (`NO__`, POS2 -> genau 6 Kanaele). */
+            if (pos + 4 <= limit && read_u32(d + pos) == TAG_YES_) apos_per_bone = 1;
+            pos += 4;
+            break;
+        case TAG_LOOP:
+            pos += 4; /* nested sub-tag marker, e.g. "NONE"/"END_", always 4 bytes */
             break;
         case TAG_VERS:
             pos += 4; /* ASCII version string, e.g. "0201" */
@@ -508,7 +535,11 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
              * marker here, which desynced every tag after it in the rare
              * clip that has one (it does carry a real RLE payload). */
             if (clip->frame_count > 0) {
+                /* (438) Schlitzzahl: 1/2 aus der Marke -- ausser `APOS YES_`,
+                 * dann die Knochenzahl. Ohne das lasen 76 Dateien die Spur zu
+                 * kurz und sprangen ueber den Rest hinweg. */
                 int slots = (tag == TAG_POSI) ? 1 : 2;
+                if (apos_per_bone && clip->bone_count > 0) slots = clip->bone_count;
                 int end = find_next_angl_tag(d, pos, limit);
                 clip->pos_tracks = calloc((size_t)slots * 3 * clip->frame_count, sizeof(float));
                 if (clip->pos_tracks) {

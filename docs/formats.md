@@ -241,7 +241,8 @@ ANIM          (bare marker; every real file observed so far has exactly one ANIM
   ... VERS    char[4]     ASCII version string, e.g. "0201"
   ... RADI    float32 LE  bounding radius, unused here
   ... LOCL    uint32 LE   unidentified 4-byte field
-  ... APOS/LOOP  uint32 LE  nested sub-tag marker, e.g. "NO__"/"END_", always 4 bytes
+  ... APOS    char[4]     "YES_" or "NO__" -- selects the POSI/POS2 track shape, see (438) below
+  ... LOOP    char[4]     nested sub-tag marker, e.g. "NONE"/"END_", always 4 bytes
   ... ALLI    uint16 LE len, then len bytes  (name/alias list, unidentified use)
   ... ALPA    uint8       single flag byte
   NUM_
@@ -274,6 +275,54 @@ n_entries × {
 Validated byte-exact: decoding all bones × 4 channels of `WALK.AOA`/`STAND.AOA` lands exactly on the next real tag with zero misalignment; reconstructed quaternion `norm² ≈ 1.0000` at every sampled (bone, frame); a boundary-continuity check across ~140 RLE segment pairs matched within 0.05 for 93.5%, the remainder exactly explained by quaternion double-cover sign flips (`q`/`-q`, harmless under standard shortest-path SLERP). Broadened to the entire real corpus via `AOA_DEBUG=1`/`AOB_ANIM_DEBUG=1`: 904 clips parsed live in a real level (Jack + `ENEMIES.AHF` characters), 100% with a consistent `bone_count=23` across every character type — not coincidentally correct for one file.
 
 **Root motion (`POSI`/`POS2`/`HGT_`)** — reading `FUN_8c0bcf24`'s own case bodies for these three tags found each one calls the identical `FUN_8c0bcdd0` decoder as `ANGL`, just with a different `(slot_count, channels)` shape instead of `ANGL`'s `(bone_count, 4)`: `POSI` → `(1, 3)`, `POS2` → `(2, 3)`, `HGT_` → `(1, 1)`. Byte layout confirmed (all 904 clips in the corpus sweep above show `pos_slots=2, height=yes` with zero exceptions); semantic meaning of the data (what `POS2`'s two 3-channel slots represent — world position? heading?) is **not** established, and no loader in this project applies it to gameplay/rendering yet, only parses it correctly enough to keep the tag stream aligned. (One real bug found and fixed in every implementation here: `POSI` — rare, only 2 occurrences project-wide — was originally mis-treated as a bare 0-byte marker, silently desyncing the tag stream in the rare clip that has one.)
+
+#### `APOS` decides the `POSI`/`POS2` shape — and the paragraph above under-measured twice (2026-08-30, entry 438)
+
+Two numbers in the paragraph above come from a corpus that was all one kind of clip (Jack + `ENEMIES.AHF`
+characters), and both are wrong for the whole corpus:
+
+* "`POSI` — rare, only 2 occurrences project-wide" — **171** files carry a `POSI` track.
+* "all 904 clips show `pos_slots=2` with zero exceptions" — **89** files do not, and the shape is not a
+  property of the tag at all.
+
+`FUN_8c0bcf24`'s `POSI`/`POS2` cases (table indices `0x11`/`0x12`) are the only two in the whole switch
+that `break` instead of `goto`-ing back to the tag loop, so they fall into the code *after* the switch:
+
+```c
+case 0x11: *rec = '\x01'; break;              /* POSI -> 1 slot  */
+case 0x12: *rec = '\x02'; break;              /* POS2 -> 2 slots */
+}                                             /* end of switch   */
+if (apos_flag != '\0')
+    *rec = (char)bone_count;                  /* <-- the override */
+track = alloc((int)*rec << 5);
+FUN_8c0bcdd0(track, (int)*rec, 3, file);      /* slots × 3 channels */
+```
+
+`apos_flag` comes from table index `9` (`APOS`), whose handler `FUN_8c0b88a8` reads the next 4 bytes and
+compares them against a 2-entry string table, returning `1` only for the first entry. The two values that
+occur in real files are `YES_` and `NO__`. So:
+
+| `APOS` | `POSI` | `POS2` |
+|---|---|---|
+| `NO__` | 1 slot × 3 channels | 2 slots × 3 channels |
+| `YES_` | `bone_count` slots × 3 channels | `bone_count` slots × 3 channels |
+
+Corpus distribution over the 1158 character clips: `NO__`+`POS2` **898**, `NO__`+`POSI` **171**,
+`YES_`+`POS2` **89**, and no `YES_`+`POSI` at all.
+
+**Verified two ways.** Byte-exact: `DSO_HQ2_WINDOW_EXPLOSION_01.AOA` (`YES_`, 82 bones) decodes
+`82 × 3 = 246` channels and lands exactly on its `HGT_` tag, while `ANGELAATBAR.AOA` (`NO__`, 22 bones)
+decodes exactly `2 × 3 = 6`. Corpus-wide: `aoa_walk` over all `assets/**/*.AOA` went from **76 files
+resyncing, 969 024 of 10 405 302 B unread (9.3 %)** to **0 files, 0 B** — every character clip now reads
+end-to-end in both the 60 Hz and the 50 Hz block. The 89 `YES_` files split exactly as the arithmetic
+predicts: 76 desynced, 5 have `bone_count == 2` (the old hardcoded 2 happened to be right), and 8 have
+`bone_count == 1`, where the old reader asked for 6 channels, ran into the clamp at the next tag after 3,
+and stayed aligned while silently leaving slot 2 zeroed.
+
+A content check independent of alignment: `aoa_walk --norms` reconstructs every quaternion in the read
+block and checks `norm² ≈ 1` — 2 807 872 keyframes, 99.95 % within 0.01, worst error 0.75 in
+`GREY_STUMBLE_BACK.AOA`. Identical before and after (438), confirming this change did not disturb `ANGL`;
+the 1369 outliers are a pre-existing, separate observation, not a result of this entry.
 
 ### `.AIA` — real loader `FUN_8c0bdaac` (@8c0bdaac)
 

@@ -2572,6 +2572,16 @@ static int lod_cull_from_file(ObjectManager *mgr)
     const char *mode = getenv("HH_ASW_LODFILE");
     if (!mode || !*mode) mode = "fein";
     if (!strcmp(mode, "name")) return -1;
+    /* (434) `tiefe` waehlt je Bild neu -- dann darf beim Laden gar nicht
+     * vorgewaehlt werden. Vorher lief erst diese Auswahl und die
+     * Tiefenauswahl korrigierte hinterher; das Ergebnis war zwar richtig,
+     * aber der Zustand dazwischen war es nicht, und eine spaetere Kamera
+     * ohne Tiefenlauf haette die Vorauswahl geerbt. */
+    if (!strcmp(mode, "tiefe")) {
+        fprintf(stderr, "[asw] LOD: keine Vorauswahl beim Laden, "
+                        "die Tiefenauswahl entscheidet je Bild\n");
+        return 0;
+    }
     int want_coarse = !strcmp(mode, "grob");
     int want_dummy  = !strcmp(mode, "dummy");
 

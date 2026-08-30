@@ -64,6 +64,11 @@ typedef struct {
  * a plain filesystem path. Returns 0 on success, negative on failure. */
 int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim);
 
+/* (437) Welche der beiden Bildratenfassungen einer `.AOA` gelesen wird:
+ * 0 = Block 1 (60 Hz, Vorgabe), 1 = Block 2 (50 Hz). Ohne Aufruf entscheidet
+ * die Umgebungsvariable `HH_AOA_PAL`. */
+void aob_aoa_set_pal(int on);
+
 /* Kennzahlen des letzten `.AOA`-Tagstrom-Laufs -- siehe (436). */
 void aob_aoa_walk_stats(int *resyncs, int *bytes, int *first_off,
                         const char **first_tag, int *end_off, int *size);

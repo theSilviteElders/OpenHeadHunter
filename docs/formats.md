@@ -234,7 +234,8 @@ Builds the path `"Object\<name><suffix>.aoa"`, opens it, and dispatches tags via
 ```
 AOA_          (4-byte magic, optional -- some real files skip it and start directly at ANIM, e.g.
                 CROUCH_STAND_ROTATE.AOA/STRAFE_RIGHT.AOA; a correct reader must tolerate both)
-  uint32 LE   pad (4 bytes, only present when AOA_ magic is)
+  uint32 LE   PAL skip distance (4 bytes, only present when AOA_ magic is) -- NOT padding.
+                See "Two rate takes in character clips too" below (437).
 ANIM          (bare marker; every real file observed so far has exactly one ANIM block)
   ... any of MANI/DYNA/EXPL/OBJ_/BONE/COMP  bare markers, no payload
   ... VERS    char[4]     ASCII version string, e.g. "0201"
@@ -295,7 +296,7 @@ This supersedes an old multi-branch heuristic (a "Format A" 16-byte-preamble/axi
 
 ### `.AOA` camera-path variant — `CANI` blocks (ground-truthed 2026-07-17)
 
-Files under `HEADHUNTER\CAMERAANIMATION\` (45 real examples in the cd1 corpus, e.g. `CAM_GAS_CUT11.AOA`, `CAM_ANGELAS_BOOK.AOA`, `CAM_E2_HQ_CUT02_01.AOA`) are also `.AOA`-magic files, loaded by a completely different, dedicated reader — **`FUN_8c037828`** (reached from `API[497]`/`load_camera_animation`), *not* `FUN_8c0bcf24` above. They still start with the `AOA_` 4-byte magic, but the block tag right after it is **`CANI`** ("CAMera ANImation"), not `ANIM`, and the 4-byte field between them (always `0` in every character clip observed) is **non-zero** here (`0x982`/2434 in `CAM_GAS_CUT11.AOA`) — meaning a byte-naive reader that assumes the character-clip layout will desync immediately. Confirmed by hand-parsing real file bytes against `FUN_8c037828`'s decompiled read loop:
+Files under `HEADHUNTER\CAMERAANIMATION\` (45 real examples in the cd1 corpus, e.g. `CAM_GAS_CUT11.AOA`, `CAM_ANGELAS_BOOK.AOA`, `CAM_E2_HQ_CUT02_01.AOA`) are also `.AOA`-magic files, loaded by a completely different, dedicated reader — **`FUN_8c037828`** (reached from `API[497]`/`load_camera_animation`), *not* `FUN_8c0bcf24` above. They still start with the `AOA_` 4-byte magic, but the block tag right after it is **`CANI`** ("CAMera ANImation"), not `ANIM`, and the 4-byte field between them (**corrected 2026-08-30, see (437): it is *not* always `0` in character clips — 773 of them carry a real skip distance**) is non-zero here (`0x982`/2434 in `CAM_GAS_CUT11.AOA`) — meaning a byte-naive reader that assumes the character-clip layout will desync immediately. Confirmed by hand-parsing real file bytes against `FUN_8c037828`'s decompiled read loop:
 
 ```
 AOA_          (4-byte magic)
@@ -359,6 +360,47 @@ Verified byte-exact against the corpus: **in all 64 files, `8 + header_u32` land
 3. Here: `0` selects the *shorter* of the two takes, which is what a lower field rate needs.
 
 **The rates are 60/50, not 30/25.** The player `FUN_8c037afc` consumes exactly **one record per call** — no interpolation, no time parameter, just `cursor++` and an end check against `count - 1`. Its only caller is `FUN_8c036950` (the camera-mode driver, which short-circuits its entire normal logic when `DAT_8c1488d0 != -1`), whose caller `FUN_8c04dc12` is the once-per-frame body — a flat list of subsystem ticks ending in a frame-counter increment. One record per displayed frame. Across the corpus the two takes then agree on duration to within a single frame (worst case 20 ms): `301 @ 60 Hz = 5.017 s` against `250 @ 50 Hz = 5.000 s`, `691` against `575` = 11.5 s.
+
+#### Two rate takes in character clips too — the "pad" corrected (2026-08-30, entry 437)
+
+The section above decoded the header `uint32` for the `CANI` camera variant and said it "has exactly
+one use in the whole engine". It has two. The character-clip loader `FUN_8c0bcf24` does the same
+thing, in case `0` of its own 23-entry tag table (`AOA_`):
+
+```c
+FUN_8c0a2388(&len, 4, 1, file);              /* the u32 right after AOA_ */
+if (DAT_8c149f5c == 0)                       /* 0 == 50 Hz, same flag, same polarity */
+    FUN_8c0a25e4(file, len, 1);              /* relative seek past take 1 */
+```
+
+So the same statement that was true of `.AOA` camera paths is true of `.AOA` character clips, and
+this document's claim that the field is "always `0` in every character clip observed" was wrong —
+it was read from too few files. Measured over all 1222 `.AOA` under `assets/`:
+
+| shape | files | header `uint32` | blocks |
+|---|---|---|---|
+| `AOA_` + `ANIM` takes | 773 | non-zero | 2 (`…EOA_`, `…EOF_`) |
+| `AOA_` + `ANIM`, single take | 123 | **0** | 1 (skip of 0 bytes — both rates read the same stream) |
+| `AOA_` + `CANI` (camera paths) | 64 | non-zero | 2 |
+| headerless, starts at `ANIM` | 262 | — | 1 (`1×ANIM, 0×EOA_, 1×EOF_` in all 262) |
+
+`8 + header_u32` lands on a tag in **960 of 960** files carrying the magic.
+
+**What the ratio does and does not settle.** Parsing every file twice (`aoa_walk --rates`) gives
+770 pairs where take 2 has `round(frames × 25/30)` frames ±1 and **0** further off; the 388 pairs
+with identical counts are exactly the 123 zero-length headers + 262 headerless files + 3 two-frame
+clips where the rounding is a no-op. That pins the ratio at 5:6 — which is 60:50 *and* 25:30, so it
+does not choose between them. `FUN_8c037afc`'s one-record-per-frame argument above settles 60/50 for
+`CANI`; no equivalent has been read for the character-clip player, so `aob_anim.c`/`src/aoa_loader.c`
+keep `fps = 30` unchanged rather than guess. If the character player also runs one keyframe per
+displayed frame, every ported clip currently plays at half speed — that is the open question, not a
+claim.
+
+**Consequence for the port's completeness figures.** Entry (436) measured "5.5 % of all `.AOA` bytes
+never read" against whole-file sizes, i.e. against a denominator that included the take nobody reads.
+Bounded to the selected take the real figure is **9.3 %** (969 024 of 10 405 302 B). The same entry
+recorded 913 files as having data after `EOA_` and labelled it "normal, no finding" — it was the
+second take, and the label was a guess dressed as a result.
 
 Worth being precise about what proved what: the **corpus cannot distinguish 60/50 from 30/25** — the ratio is scale-invariant, and reading the same files as 30/25 gives matching durations too, just doubled. Only the code settles it. A "the numbers fit" argument that fits two hypotheses equally well has not chosen between them.
 

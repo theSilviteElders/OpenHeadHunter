@@ -323,10 +323,15 @@ int aob_aoa_parse_iani(const char *path, aob_aoa_clip_t *out_clip)
  * block covering the whole file, so this treats a file as a single clip
  * rather than the old (also unverified) multi-ANIM-block assumption.
  *
- * `fps` is NOT encoded anywhere in this tag stream (confirmed: NUM_'s two
- * u16 fields are frame_count and bone_count, not frame_count and fps --
- * see TAG_NUM_ below) -- defaulted to a reasonable constant; only affects
- * playback speed, not pose correctness.
+ * `fps` steht nicht IM Tagstrom (NUM_'s zwei u16 sind frame_count und
+ * bone_count, nicht frame_count und fps -- siehe TAG_NUM_ unten). (437) hat
+ * gezeigt, dass 773 der Zeichen-Clips ZWEI vollstaendige Stroeme tragen,
+ * 60-Hz- und 50-Hz-Fassung derselben Bewegung, und dass die Bildzahlen sich
+ * wie 5:6 verhalten. Damit ist das VERHAELTNIS belegt, nicht der absolute
+ * Wert: 30/25 und 60/50 erklaeren beide dieselbe Messung. Fuer die
+ * CANI-Kamerapfade ist 60/50 belegt (docs/formats.md, "Region selection"),
+ * fuer die Zeichen-Clips ist es NICHT belegt -- der Wert unten bleibt
+ * deshalb bei 30, wie bisher, und die Frage steht offen in todo.md (437).
  */
 /* (436) Wie vollstaendig laeuft der Tagstrom-Walker durch eine `.AOA`?
  *
@@ -362,6 +367,29 @@ static void aoa_note_resync(const unsigned char *d, int from, int to)
     }
 }
 
+/* (437) Welchen der beiden Stroeme lesen? Vorgabe: Block 1 = 60 Hz.
+ *
+ * Ground truth: `FUN_8c0bcf24`, Fall 0 der 23-Marken-Tabelle (`AOA_`):
+ *     FUN_8c0a2388(&local_ac,4,1,file);            // u32 hinter `AOA_`
+ *     if (DAT_8c149f5c == 0) FUN_8c0a25e4(file,local_ac,1);   // ueberspringen
+ * Das Wort hinter dem Magic ist also die LAENGE von Block 1, nicht Fuellung,
+ * und bei `DAT_8c149f5c == 0` springt der echte Lader darueber hinweg.
+ * `FUN_8c04e7de` setzt dieses Flag aus `_syCblCheckBroadcast()`:
+ * Rueckgabe 0/2 -> Flag 1 (NTSC, Block 1), Rueckgabe 1/3 -> Flag 0 (PAL,
+ * Block 2). Ein PC-Port laeuft mit 60 Hz, also Block 1. */
+static int g_aoa_pal = -1;
+
+void aob_aoa_set_pal(int on) { g_aoa_pal = on ? 1 : 0; }
+
+static int aoa_want_pal(void)
+{
+    if (g_aoa_pal < 0) {
+        const char *e = getenv("HH_AOA_PAL");
+        g_aoa_pal = (e && *e && *e != '0') ? 1 : 0;
+    }
+    return g_aoa_pal;
+}
+
 int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
 {
     memset(out_anim, 0, sizeof(*out_anim));
@@ -379,15 +407,32 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
      * Marken besteht, die diese Schleife ohnehin liest. Der Kopf fehlt,
      * nicht der Inhalt. */
     if (sz < 16) { free(d); return -2; }
-    int start;
-    if (read_u32(d) == TAG_AOA_)        start = 8;   /* Magic + Fuellung */
-    else if (read_u32(d) == TAG_ANIM)   start = 0;   /* kopfloser Strom */
-    else { free(d); return -2; }
+    int start, limit, fps;
+    if (read_u32(d) == TAG_AOA_) {
+        /* (437) `AOA_ <laenge_block1>`, danach Block 1 (60 Hz, endet auf
+         * `EOA_`) und Block 2 (50 Hz, endet auf `EOF_`). Gemessen: bei allen
+         * 960 `AOA_`-Dateien liegt auf `laenge+8` wieder eine Marke. */
+        int b2 = 8 + (int)read_u32(d + 4);
+        if (b2 + 4 > sz) b2 = sz;                   /* defekter Kopf: ein Block */
+        if (b2 <= 8) {
+            /* Laenge 0 -- gemessen bei 123 Dateien. Der echte Lader springt
+             * dann um 0 Byte, beide Bildraten lesen denselben Strom. */
+            start = 8; limit = sz; fps = aoa_want_pal() ? 25 : 30;
+        } else if (aoa_want_pal()) {
+            start = b2; limit = sz; fps = 25;
+        } else {
+            start = 8;  limit = b2; fps = 30;
+        }
+    } else if (read_u32(d) == TAG_ANIM) {
+        /* (436) 262 Dateien ohne Kopf -- und (437): sie haben auch keinen
+         * zweiten Block (1x ANIM, 0x EOA_, 1x EOF_ bei allen 262). */
+        start = 0; limit = sz; fps = 30;
+    } else { free(d); return -2; }
 
     out_anim->clips = calloc(1, sizeof(aob_aoa_clip_t));
     if (!out_anim->clips) { free(d); return -3; }
     aob_aoa_clip_t *clip = &out_anim->clips[0];
-    clip->fps = 30; /* not encoded in this format -- see comment above */
+    clip->fps = fps; /* (437) aus der Blockwahl; 30/25 unveraendert, siehe oben */
 
     {
         const char *bn = strrchr(path, '\\');
@@ -404,9 +449,9 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
     g_aoa_resyncs = g_aoa_bytes = 0;
     g_aoa_first = -1;
     g_aoa_first_tag[0] = 0;
-    g_aoa_size = sz;
+    g_aoa_size = limit - start;
 
-    while (pos + 4 <= sz) {
+    while (pos + 4 <= limit) {
         uint32_t tag = read_u32(d + pos); pos += 4;
         switch (tag) {
         case TAG_ANIM: case TAG_MANI: case TAG_DYNA:
@@ -427,7 +472,7 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
             break;
         case TAG_NUM_: {
             uint16_t frame_count = 0, bone_count = 0;
-            if (pos + 4 <= sz) {
+            if (pos + 4 <= limit) {
                 memcpy(&frame_count, d + pos, 2);
                 memcpy(&bone_count, d + pos + 2, 2);
             }
@@ -438,7 +483,7 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
         }
         case TAG_ALLI: {
             uint16_t n = 0;
-            if (pos + 2 <= sz) memcpy(&n, d + pos, 2);
+            if (pos + 2 <= limit) memcpy(&n, d + pos, 2);
             pos += 2 + n;
             break;
         }
@@ -449,11 +494,11 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
             break; /* bare marker immediately preceding ANGL */
         case TAG_ANGL:
             if (clip->bone_count > 0 && clip->frame_count > 0) {
-                int end = find_next_angl_tag(d, pos, sz);
+                int end = find_next_angl_tag(d, pos, limit);
                 pos = parse_angl_block(d, pos, end, clip);
                 have_angl = 1;
             } else {
-                pos = find_next_angl_tag(d, pos, sz);
+                pos = find_next_angl_tag(d, pos, limit);
             }
             break;
         case TAG_POSI: case TAG_POS2:
@@ -464,7 +509,7 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
              * clip that has one (it does carry a real RLE payload). */
             if (clip->frame_count > 0) {
                 int slots = (tag == TAG_POSI) ? 1 : 2;
-                int end = find_next_angl_tag(d, pos, sz);
+                int end = find_next_angl_tag(d, pos, limit);
                 clip->pos_tracks = calloc((size_t)slots * 3 * clip->frame_count, sizeof(float));
                 if (clip->pos_tracks) {
                     clip->pos_slot_count = slots;
@@ -473,12 +518,12 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
                     pos = end;
                 }
             } else {
-                pos = find_next_angl_tag(d, pos, sz);
+                pos = find_next_angl_tag(d, pos, limit);
             }
             break;
         case TAG_HGT_:
             if (clip->frame_count > 0) {
-                int end = find_next_angl_tag(d, pos, sz);
+                int end = find_next_angl_tag(d, pos, limit);
                 clip->height_track = calloc((size_t)clip->frame_count, sizeof(float));
                 if (clip->height_track) {
                     pos = parse_root_group(d, pos, end, clip->height_track, 1, 1, clip->frame_count);
@@ -486,7 +531,7 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
                     pos = end;
                 }
             } else {
-                pos = find_next_angl_tag(d, pos, sz);
+                pos = find_next_angl_tag(d, pos, limit);
             }
             break;
         case TAG_EOA_: case TAG_EOF_:
@@ -495,16 +540,16 @@ int aob_aoa_parse(const char *path, aob_aoa_anim_t *out_anim)
             /* Resync forward on anything unexpected rather than misread
              * further -- e.g. a POS2 sub-block byte pattern that happens
              * to not be a tag we skip cleanly yet. */
-            int next = find_next_angl_tag(d, pos, sz);
+            int next = find_next_angl_tag(d, pos, limit);
             aoa_note_resync(d, pos, next);
             pos = next;
-            if (pos >= sz) goto done;
+            if (pos >= limit) goto done;
             break;
         }
         }
     }
 done:
-    g_aoa_end = pos;
+    g_aoa_end = pos - start;
     free(d);
     if (!have_angl) { aob_aoa_anim_free(out_anim); return -4; }
     out_anim->clip_count = 1;

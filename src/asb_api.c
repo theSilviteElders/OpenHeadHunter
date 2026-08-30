@@ -38,6 +38,7 @@
 #include "seq_loader.h"
 #include "puzzle_input.h"
 #include "cani_loader.h"
+#include "acm_loader.h"
 #include "ui_text.h"
 #include "indicator.h"
 #include "use_prompt.h"
@@ -545,6 +546,26 @@ const CaniPath *asb_get_camera_path(int handle)
 }
 
 int asb_camera_path_count(void) { return g_cani_count; }
+
+/* (441) .ACM-Cutscenes. `FUN_8c049c4c` haengt seinen Rueckgabewert an ein
+ * globales Feld (`_DAT_8c20c48c` als Zaehler) und gibt den Zeiger zurueck;
+ * `FUN_8c028218` schiebt diesen Zeiger als Kennung auf den Skriptstapel.
+ * Hier steht statt eines Zeigers ein Index -- der Rest des Ports arbeitet
+ * ueberall mit Indizes, und ein Skript kann mit dem Zahlenwert ohnehin nur
+ * ihn selbst wieder hereinreichen. */
+#define ACM_REGISTRY_MAX 64
+
+static AcmScene g_acm_scenes[ACM_REGISTRY_MAX];
+static char     g_acm_names[ACM_REGISTRY_MAX][64];
+static int      g_acm_count = 0;
+
+const AcmScene *asb_get_cutscene(int handle)
+{
+    if (handle < 0 || handle >= g_acm_count) return NULL;
+    return &g_acm_scenes[handle];
+}
+
+int asb_cutscene_count(void) { return g_acm_count; }
 
 /* ------------------------------------------------------------------ */
 /* Player object tracking (set by level_reload_scripts, read by API[14]) */
@@ -15474,24 +15495,78 @@ static void api_429(asb_script_t *s)   /* [429] FUN_8c0281c0  play_placeholder_c
 
 static void api_430(asb_script_t *s)   /* [430] FUN_8c028218  load_cutscene_acm */
 {
-    /* DC: pops (path_ref, name_ref), calls FUN_8c049c4c(name, path) --
-     * the real loader for a brand-new file format found this session,
-     * "HeadHunter\CutScenes\<name>.acm" (magic "AMCT", chunk-based
-     * container, up to 17 known chunk types, real files confirmed
-     * byte-verified, e.g. assets/S22_GS/CUTSCENES/GAS_CUT03.ACM) --
-     * pushes the resolved handle. See docs/formats.md's new "ACM --
-     * CutScenes" section for the container layout as currently
-     * understood (magic + per-chunk tag/sub-type dispatch; only the
-     * first couple of chunk-record shapes read in any detail so far).
-     * Exactly 36 real corpus call sites match the exactly 36 real
-     * .ACM files in the asset dump, 1:1 -- strong confirmation this is
-     * the real load entry point, not a coincidental match. No in-engine
-     * scripted-cutscene system exists on this port (cutscene playback
-     * here means the separate, unrelated pre-rendered .4XM movies), so
-     * push a null handle. Ground-truthed via FUN_8c028218/FUN_8c049c4c. */
-    asb_pop_ref(s);
-    asb_pop_ref(s);
-    asb_push_ref(s, NULL);
+    /* DC: `FUN_8c028218` holt zwei Werte vom Stapel und ruft
+     *     FUN_8c049c4c(zweiter_pop, erster_pop)
+     * -- der Lader baut daraus den Pfad
+     *     HEADHUNTER\CutScenes\<zweiter_pop><erster_pop>.acm
+     * (Literale `s_CutScenes__8c133e60` und `&DAT_8c133e6c` = ".acm"). Der
+     * zweite Pop ist also ein Unterordner mit Schraegstrich am Ende, der
+     * erste der Dateiname.
+     *
+     * (441) IMPLEMENTIERT. `src/acm_loader.c` liest das Format nach dem
+     * echten Lader `FUN_8c049c4c` und seiner 17-Marken-Tabelle bei
+     * `0x8c133e1c`; `acm_walk` bestaetigt 60 von 60 Dateien, 100,000 % der
+     * Byte gelesen, kein Rest hinter `CTEN`. Aufgeloest wird ueber die
+     * Endungssuche im gerade gemounteten Archiv, wie bei `api_497` -- der
+     * Ordneranteil aus dem Skript wird dabei nicht gebraucht.
+     *
+     * Abgespielt wird noch nichts: der Sequenzer selbst (Akteure setzen,
+     * Kamerapfad starten, Tonruf ausloesen, Effektlisten schalten) ist der
+     * naechste Schritt. Geladen und abrufbar ist die Szene ab jetzt. */
+    const char *name   = asb_pop_str(s);
+    const char *folder = asb_pop_str(s);
+    (void)folder;
+
+    if (!name || !*name) { asb_push_int(s, -1); return; }
+
+    for (int i = 0; i < g_acm_count; i++) {
+        if (strcasecmp(g_acm_names[i], name) == 0) { asb_push_int(s, i); return; }
+    }
+    if (g_acm_count >= ACM_REGISTRY_MAX) {
+        fprintf(stderr, "[asb] load_cutscene_acm: Registry voll (%d), '%s' verworfen\n",
+                ACM_REGISTRY_MAX, name);
+        asb_push_int(s, -1);
+        return;
+    }
+
+    char want[256];
+    snprintf(want, sizeof(want), "%s.acm", name);
+    const char *found = NULL;
+    int n = game_ahf_entry_count();
+    int wlen = (int)strlen(want);
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) { found = p; break; }
+    }
+    if (!found) {
+        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht im aktuellen AHF\n", want);
+        asb_push_int(s, -1);
+        return;
+    }
+
+    char entry[256];
+    snprintf(entry, sizeof(entry), "%s", found);   /* der Zeiger zeigt in die Namenstabelle */
+    if (!game_ahf_find_entry(entry)) {
+        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht zu oeffnen\n", entry);
+        asb_push_int(s, -1);
+        return;
+    }
+    int len = game_ahf_entry_size();
+    const unsigned char *data = (const unsigned char *)game_ahf_entry_data();
+    AcmScene *sc = &g_acm_scenes[g_acm_count];
+    if (!data || len <= 0 || acm_parse(data, len, entry, sc) != 0) {
+        fprintf(stderr, "[asb] load_cutscene_acm: '%s' nicht lesbar: %s\n", entry, acm_error());
+        asb_push_int(s, -1);
+        return;
+    }
+    snprintf(g_acm_names[g_acm_count], sizeof(g_acm_names[0]), "%s", name);
+    int handle = g_acm_count++;
+    fprintf(stderr, "[asb] load_cutscene_acm: '%s' -> Kennung %d, Raum '%s%s', %d Spuren\n",
+            name, handle, sc->room_dir ? sc->room_dir : "",
+            sc->room_name ? sc->room_name : "", sc->track_count);
+    asb_push_int(s, handle);
 }
 
 static void api_431(asb_script_t *s)   /* [431] resolve_cutscene_actors (tentative, corrected) — FUN_8c028258 */

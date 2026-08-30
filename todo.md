@@ -36593,3 +36593,83 @@ Arbeitsstand. Dort steht der Fehler weiter drin.
 Die 1369 Keyframes mit `norm^2 != 1`. Sie verteilen sich auf welche Dateien, welche Knochen, welche
 Bilder? Ein einzelner Kanal mit einem falsch gelesenen Segment sieht genau so aus -- und der
 groesste Fehler von 0,75 ist zu gross fuer Rundung.
+
+---
+
+## (439) Die 1369 Ausreisser waren zwei Dinge -- und eines davon ist ein Assetfehler von Sega
+
+(438) hat die Quaternionprobe eingefuehrt und **eine** Zahl gedruckt: 1369 Keyframes mit
+`norm^2 != 1`. Die Zahl war nicht deutbar, weil sie zwei voellig verschiedene Ursachen addierte.
+
+### 816 davon stehen in EINER Datei
+
+`GREY_STUMBLE_BACK.AOA` traegt auf **24 seiner 53 Knochen** das konstante Quaternion
+`(0.5, 0, 0, 0)` -- Norm 0,25 -- ueber alle 34 Bilder. Die betroffenen Knochen sind zwei symmetrische
+Laeufe, 14..25 und 33..44. Roh nachgesehen: jeder dieser Kanaele ist ein einziges Polynomsegment ueber
+das ganze Bild mit den Koeffizienten `(0.5, 0, 0, 0)` bzw. `(0, 0, 0, 0)`. Das ist kein Lesefehler,
+das steht so in der Datei.
+
+Gegenprobe am selben Modell: `GREY_RUN`, `STAND`, `WALK` animieren genau dieselben Knochen mit
+sauberen Einheitsquaternionen (Norm 1,000). Und korpusweit ist es die **einzige** Datei mit diesem
+Muster -- 24 Knochen, 1 Datei, von 1158.
+
+### Die anderen 553 sind unvermeidbar
+
+Der Polynommodus naehert jede der vier Komponenten mit einer **eigenen** Kubik. Exakte Einheitsnorm
+ist damit gar nicht darstellbar. 553 von 2 807 872 Keyframes (**0,0197 %**) liegen ueber 0,01,
+groesster Fehler 0,1818 in `FX_FLATSCREEN.AOA`.
+
+### Normiert die Dreamcast nach? Nein.
+
+Die Auswertekette war aus frueherer Arbeit schon bekannt (AGENTS.md), aber nie auf diese Frage hin
+gelesen. `FUN_8c0201e2(clip, ziel, bild)` bestaetigt nebenbei die ganze Schreibseite aus (438): Spur
+aus `clip+0x18`, Schleife ueber `*(u16*)(clip+8)` Knochen, vier Aufrufe von `FUN_8c020158` auf
+`spur + {4, 0xc, 0x14, 0x1c}`, danach `spur += 0x20` -- genau die `4 x {u32 n; segment *segs}`, die
+`FUN_8c0bcdd0` schreibt. Das Ergebnis geht **roh** heraus, Schrittweite 0x10 je Knochen.
+
+Und die Probe darauf: **kein einziges `fsqrt`/`fsrra` in der gesamten Kette**
+(`0x8c020158`..`0x8c020296` und `0x8c07e924`..`0x8c07f500`). Von den 75 Wurzelstellen im ganzen
+`1ST_READ.BIN` liegt keine in `0x8c02xxxx` oder `0x8c07xxxx`.
+
+Das erste Mal war diese Messung falsch: ein direkter Capstone-Lauf meldete **null** `fsqrt` im ganzen
+ROM. Das war der Modus (`CS_MODE_SH4A` statt `CS_MODE_SH4`). Aufgefallen ist es nur, weil ein
+Kontrollfall danebengehalten wurde -- `FUN_8c011508` ist als Normierung dokumentiert und **muss**
+eine Wurzel enthalten. `tools/sh4_disasm.py` zeigt sie bei `0x8c011512`. Ohne diesen Kontrollfall
+waere aus einem Werkzeugfehler ein Befund geworden.
+
+### Was daraus folgt
+
+`(0.5, 0, 0, 0)` durch die uebliche Quaternion-Matrix-Formel ergibt `diag(1, 0.5, 0.5)` -- keine
+Drehung, sondern eine Stauchung: die Teilbaeume dieser 24 Knochen werden in Y und Z halbiert. Da die
+Konsole nicht nachnormiert, **zeigt die Dreamcast denselben Fehler**. Dieser Port bildet ihn getreu
+ab. **Keine Aenderung am Lader** -- es gibt nichts zu reparieren, was nicht schon 2001 kaputt war.
+
+### Was sich aendert
+
+Nur die Probe. `aoa_walk --norms` trennt jetzt beide Ursachen, statt sie zu addieren:
+
+    a) konstante, nicht normierte Knochen  (Assetfehler)
+       Knochen                   24  in 1 Datei(en)
+       davon betroffene Keyframes 816
+       groesster Fehler          0.7500
+    b) Drift des Polynommodus
+       Keyframes |norm^2-1|>0.01 553  (0.0197 %)
+       groesster Fehler          0.1818
+
+Auch das ist ein Ergebnis: die Runde endet ohne Codeaenderung am Lader, und der Nullbefund ist
+belastbar, weil er aus dem ROM kommt und nicht aus dem Ausbleiben eines Fundes.
+
+### Nebenbefund, dokumentiert, nicht geaendert
+
+`FUN_8c020158` nimmt einen **ganzzahligen** Bildindex und interpoliert nicht zwischen Bildern -- die
+Konsole spielt genau einen gespeicherten Keyframe je Animationsbild. Dieser Port expandiert dieselben
+Daten dicht und SLERPt zusaetzlich zwischen benachbarten Bildern. Das ist eine bewusste Glaettung fuer
+hoehere Bildwiederholraten, keine Korrektur -- und es steht jetzt so in `docs/formats.md`, damit es
+nicht irgendwann als Fehler "repariert" wird.
+
+### Naechster Schritt
+
+`.AOA` ist damit zu: Kopf, Blockwahl, alle Marken, Nutzlaengen, Laufzeitauswertung. Offen bleibt aus
+(437) die Frage, ob die Zeichen-Clips mit 30 oder 60 Bildern je Sekunde laufen. `FUN_8c020158` wird
+je Animationsbild genau einmal aufgerufen -- der Aufrufpfad von `FUN_8c07eb2c` nach oben sollte das
+also genauso entscheiden koennen, wie `FUN_8c037afc` es fuer die Kamerapfade entschieden hat.

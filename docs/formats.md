@@ -324,6 +324,40 @@ block and checks `norm² ≈ 1` — 2 807 872 keyframes, 99.95 % within 0.01, wo
 `GREY_STUMBLE_BACK.AOA`. Identical before and after (438), confirming this change did not disturb `ANGL`;
 the 1369 outliers are a pre-existing, separate observation, not a result of this entry.
 
+#### The runtime side, and what a non-unit quaternion means (2026-08-30, entry 439)
+
+`FUN_8c0201e2(clip, dest, frame)` is the bone evaluator, and it independently re-confirms the whole
+write-side layout above: it takes the track from `clip + 0x18` (the field `FUN_8c0bcf24`'s `DATA` case
+allocates), loops `*(u16*)(clip + 8)` times (the `NUM_` bone count), and per bone calls the shared
+segment sampler `FUN_8c020158` four times on `track + {4, 0xc, 0x14, 0x1c}` before stepping the track
+by `0x20` — i.e. exactly the `4 × {u32 n; segment *segs}` per-bone record `FUN_8c0bcdd0` writes.
+Output stride is `0x10`: one raw quaternion per bone.
+
+`FUN_8c020158(channel, frame)` walks the segment list until `seg->end >= frame`, then either indexes
+`data[frame - start]` (RANGE) or evaluates the cubic at `dt = frame - (h0 & 0x7fff)` (COMPACT). **The
+frame index is an integer and there is no interpolation between frames** — the console plays exactly
+one stored keyframe per animation frame. This port expands the same data into a dense per-frame array
+and additionally SLERPs between adjacent frames, which is a deliberate smoothing addition for higher
+refresh rates, not a correction.
+
+**Nothing in this chain renormalizes the quaternion.** Disassembling the full sampler/evaluator/blend
+range (`0x8c020158`–`0x8c020296`, `0x8c07e924`–`0x8c07f500`) finds no `fsqrt`/`fsrra` at all; of the
+75 square-root sites in the whole `1ST_READ.BIN`, none is in `0x8c02xxxx` or `0x8c07xxxx`. The value
+sampled from the track is used as-is. Two consequences, and they are worth keeping apart:
+
+* **Polynomial drift is expected and harmless.** COMPACT mode fits each of the four components with an
+  independent cubic, so exact unit norm is not even representable. Measured over all 1158 clips
+  (`aoa_walk --norms`): 553 of 2 807 872 keyframes (**0.0197 %**) exceed `|norm² − 1| > 0.01`, worst
+  case 0.1818 in `FX_FLATSCREEN.AOA`. The console lives with the same drift.
+* **One shipped asset is genuinely broken.** `GREY_STUMBLE_BACK.AOA` encodes the constant quaternion
+  `(0.5, 0, 0, 0)` — norm² `0.25` — on 24 of its 53 bones, in two symmetric runs (14–25 and 33–44),
+  for all 34 frames. It is the only such file in the corpus, and the other 11 clips of the same
+  `GREYWOLF.AOB` animate those same bones with proper unit quaternions. Fed through the standard
+  quaternion→matrix formula this yields `diag(1, 0.5, 0.5)`: not a rotation but a squash, halving those
+  bones' subtrees along Y and Z. Since the console does not renormalize either, **the Dreamcast shows
+  the same defect** — this port reproduces it faithfully rather than papering over it, and no loader
+  change was made.
+
 ### `.AIA` — real loader `FUN_8c0bdaac` (@8c0bdaac)
 
 Single-clip container, format `IANI`. 5-entry tag table found as an isolated literal pointer array at vaddr `0x8c13dba0` (right next to the `.aia` extension string): `IANI VERS NUM_ DATA EOF_`. Unconditional structure, no format branching at all — a much simpler shape than `.AOA`:

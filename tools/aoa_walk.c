@@ -138,14 +138,27 @@ static int rates(const char *dir)
 }
 
 
-/* (438) Ein Lauf, der nirgends mehr springt, ist noch kein richtig gelesener
+/* (439) Ein Lauf, der nirgends mehr springt, ist noch kein richtig gelesener
  * Lauf -- er koennte auch nur zufaellig auf der naechsten Marke landen. Diese
  * Probe prueft den INHALT: jede Drehung ist ein Einheitsquaternion, also muss
- * `qx^2+qy^2+qz^2+qw^2` ueberall 1 sein. Gedruckt werden die schlechtesten
- * Werte, nicht ein "ok". */
-static int n_files, n_kf, n_bad;
-static double n_worst = 0.0;
-static char n_worst_file[512];
+ * `qx^2+qy^2+qz^2+qw^2` ueberall 1 sein.
+ *
+ * (438) hat dafuer EINE Zahl gedruckt -- 1369 Ausreisser -- und die war nicht
+ * deutbar, weil sie zwei voellig verschiedene Dinge addierte:
+ *
+ *   a) KONSTANTE nicht-normierte Knochen: alle Bilder eines Knochens tragen
+ *      dasselbe Quaternion, und dessen Norm ist nicht 1. Das ist kein
+ *      Rundungsfehler, sondern falsch erzeugte Asset-Daten.
+ *   b) DRIFT: der Polynommodus naehert jede Komponente einzeln mit einer
+ *      Kubik, exakte Einheitsnorm ist dabei gar nicht erreichbar. Der echte
+ *      Auswerter `FUN_8c0201e2` normiert NICHT nach (kein fsqrt/fsrra in der
+ *      ganzen Kette 0x8c020158..0x8c020296 und 0x8c07e924..0x8c07f500), also
+ *      lebt die Dreamcast mit genau derselben Drift.
+ *
+ * Getrennt gezaehlt sind beide Zahlen deutbar. Gedruckt werden Werte. */
+static int n_files, n_kf, n_const, n_drift, n_const_bones, n_const_files;
+static double n_worst_drift = 0.0, n_worst_const = 0.0;
+static char n_worst_drift_file[512], n_last_const_file[512];
 static void norms_walk(const char *dir)
 {
     DIR *d = opendir(dir);
@@ -164,14 +177,42 @@ static void norms_walk(const char *dir)
         if (aob_aoa_parse(p, &a) != 0) continue;
         n_files++;
         const aob_aoa_clip_t *c = &a.clips[0];
-        for (int i = 0; i < c->total_keyframes; i++) {
-            const aob_aoa_keyframe_t *k = &c->keyframes[i];
-            double nn = (double)k->qx * k->qx + (double)k->qy * k->qy
-                      + (double)k->qz * k->qz + (double)k->qw * k->qw;
-            double err = nn - 1.0; if (err < 0) err = -err;
-            n_kf++;
-            if (err > 0.01) n_bad++;
-            if (err > n_worst) { n_worst = err; snprintf(n_worst_file, sizeof(n_worst_file), "%s", p); }
+        int file_has_const = 0;
+        for (int b = 0; b < c->bone_count; b++) {
+            const aob_aoa_keyframe_t *k0 = &c->keyframes[b * c->frame_count];
+            /* traegt der Knochen ueber ALLE Bilder dasselbe Quaternion? */
+            int constant = 1;
+            for (int f = 1; f < c->frame_count && constant; f++) {
+                const aob_aoa_keyframe_t *k = &c->keyframes[b * c->frame_count + f];
+                if (k->qx != k0->qx || k->qy != k0->qy || k->qz != k0->qz || k->qw != k0->qw)
+                    constant = 0;
+            }
+            double n0 = (double)k0->qx * k0->qx + (double)k0->qy * k0->qy
+                      + (double)k0->qz * k0->qz + (double)k0->qw * k0->qw;
+            double e0 = n0 - 1.0; if (e0 < 0) e0 = -e0;
+            if (constant && e0 > 0.01) {
+                n_const_bones++;
+                n_const += c->frame_count;
+                if (e0 > n_worst_const) n_worst_const = e0;
+                if (!file_has_const) { file_has_const = 1; n_const_files++; }
+                snprintf(n_last_const_file, sizeof(n_last_const_file), "%s", p);
+                n_kf += c->frame_count;
+                continue;   /* nicht noch einmal als Drift zaehlen */
+            }
+            for (int f = 0; f < c->frame_count; f++) {
+                const aob_aoa_keyframe_t *k = &c->keyframes[b * c->frame_count + f];
+                double nn = (double)k->qx * k->qx + (double)k->qy * k->qy
+                          + (double)k->qz * k->qz + (double)k->qw * k->qw;
+                double err = nn - 1.0; if (err < 0) err = -err;
+                n_kf++;
+                if (err > 0.01) {
+                    n_drift++;
+                    if (err > n_worst_drift) {
+                        n_worst_drift = err;
+                        snprintf(n_worst_drift_file, sizeof(n_worst_drift_file), "%s", p);
+                    }
+                }
+            }
         }
         aob_aoa_anim_free(&a);
     }
@@ -182,12 +223,18 @@ static int norms(const char *dir)
 {
     norms_walk(dir);
     printf("Quaternionprobe ueber den gelesenen Block:\n");
-    printf("  Dateien                 %d\n", n_files);
-    printf("  gepruefte Keyframes     %d\n", n_kf);
-    printf("  |norm^2 - 1| > 0.01     %d  (%.4f %%)\n", n_bad,
-           n_kf ? 100.0 * n_bad / n_kf : 0.0);
-    printf("  groesster Fehler        %.6f  in %s\n", n_worst,
-           n_worst_file[0] ? n_worst_file : "-");
+    printf("  Dateien                      %d\n", n_files);
+    printf("  gepruefte Keyframes          %d\n", n_kf);
+    printf("\n  a) konstante, nicht normierte Knochen  (Assetfehler)\n");
+    printf("     Knochen                   %d  in %d Datei(en)\n", n_const_bones, n_const_files);
+    printf("     davon betroffene Keyframes %d\n", n_const);
+    printf("     groesster Fehler          %.4f   zuletzt: %s\n", n_worst_const,
+           n_last_const_file[0] ? n_last_const_file : "-");
+    printf("\n  b) Drift des Polynommodus  (unvermeidbar, die DC normiert auch nicht nach)\n");
+    printf("     Keyframes |norm^2-1|>0.01 %d  (%.4f %%)\n", n_drift,
+           n_kf ? 100.0 * n_drift / n_kf : 0.0);
+    printf("     groesster Fehler          %.4f   in %s\n", n_worst_drift,
+           n_worst_drift_file[0] ? n_worst_drift_file : "-");
     return 0;
 }
 

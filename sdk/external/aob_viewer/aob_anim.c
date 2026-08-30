@@ -328,11 +328,11 @@ int aob_aoa_parse_iani(const char *path, aob_aoa_clip_t *out_clip)
  * bone_count, nicht frame_count und fps -- siehe TAG_NUM_ unten). (437) hat
  * gezeigt, dass 773 der Zeichen-Clips ZWEI vollstaendige Stroeme tragen,
  * 60-Hz- und 50-Hz-Fassung derselben Bewegung, und dass die Bildzahlen sich
- * wie 5:6 verhalten. Damit ist das VERHAELTNIS belegt, nicht der absolute
- * Wert: 30/25 und 60/50 erklaeren beide dieselbe Messung. Fuer die
- * CANI-Kamerapfade ist 60/50 belegt (docs/formats.md, "Region selection"),
- * fuer die Zeichen-Clips ist es NICHT belegt -- der Wert unten bleibt
- * deshalb bei 30, wie bisher, und die Frage steht offen in todo.md (437).
+ * wie 5:6 verhalten. (440) hat den absoluten Wert nachgereicht: das Spiel
+ * zeigt ein neues Bild alle ZWEI Vblanks -- `_kmSetWaitVsyncCount(2)` auf
+ * allen drei Startpfaden -- also 30 fps (NTSC/VGA) und 25 fps (PAL). Dazu
+ * passen die Literale 30.0/25.0 in `FUN_8c016cec`. fps = 30 unten ist damit
+ * belegt, nicht mehr angenommen.
  */
 /* (436) Wie vollstaendig laeuft der Tagstrom-Walker durch eine `.AOA`?
  *

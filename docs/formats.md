@@ -358,6 +358,48 @@ sampled from the track is used as-is. Two consequences, and they are worth keepi
   the same defect** — this port reproduces it faithfully rather than papering over it, and no loader
   change was made.
 
+#### The frame rate, settled: 30 fps NTSC / 25 fps PAL (2026-08-30, entry 440)
+
+`(437)` left this open and `(439)` narrowed it to one question: the two takes are in a 5:6 ratio, which
+is `60:50` and `25:30` alike, so what is the rate of one "frame"? It is not the display refresh. The
+game presents a new frame every **second** vblank:
+
+```c
+FUN_8c0cdf20(mode, 1, vsync_count) {          /* mode setup, called only from FUN_8c04e7de */
+    ...
+    _kmSetDisplayMode(mode, 1, 1, 0);
+    _kmSetWaitVsyncCount(vsync_count);
+    ...
+}
+FUN_8c04e7de:  FUN_8c0cdf20(0x38, 1, 2);      /* VGA   */
+               FUN_8c0cdf20(0x7a, 1, 2);      /* PAL   */
+               FUN_8c0cdf20(0x31, 1, 2);      /* NTSC  */
+               ... FUN_8c04c4d8();            /* == _kmSetWaitVsyncCount(2) again */
+```
+
+Every path passes `2`. `60 / 2 = 30`, `50 / 2 = 25`. The **only** `_kmSetWaitVsyncCount(1)` anywhere in
+`1ST_READ.BIN` is inside `FUN_8c09e904`, the `.4XM` movie player (it builds the path
+`"Scene\%s.4xm"`), which also forces `DAT_8c149f5c = 1` for the duration and restores both on exit —
+an explicit, temporary exception that confirms the rule for everything else.
+
+Independently, `FUN_8c016cec` picks the literals **30.0** (`0x8c016d2c`) and **25.0** (`0x8c016d34`)
+from the same `DAT_8c149f5c` flag that selects the `.AOA`/`CANI` block, and stores `fps / 30` into
+`DAT_8c147b38` — the same 1.0 / 0.8333 pair `FUN_8c04e7de` writes directly.
+
+So: **character `.AOA` clips and `CANI` camera paths both play at 30 fps (NTSC/VGA) or 25 fps (PAL)**,
+one stored record per presented frame. `aob_anim.c`/`src/aoa_loader.c`'s long-standing `fps = 30` was
+right all along and is now proven rather than assumed; the `CANI` section's bolded "the rates are
+60/50, not 30/25" is retracted, and `src/cani_loader.c`'s matching 2026-08-07 change — which had made
+every scripted camera move run at double speed — is reverted.
+
+**A cross-check that did not work, recorded so it is not retried.** `.ACM` cutscene tracks carry
+frame timestamps and the matching `SCENE*.TXT` subtitle tracks carry second timestamps, so scoring
+`|stamp/fps − nearest subtitle second|` should in principle discriminate. It does not: only 4 of the
+60 `.ACM` files have both a non-zero timestamp and a subtitle track, giving 8 events, and the mean
+distance is **3.83 s at 30 fps against 3.85 s at 60 fps** — a tie. Camera cuts simply are not obliged
+to land on dialogue lines. The one suggestive data point (`E2_HQ_CUT01`'s `CACK` at frame 750 →
+exactly 25.00 s, and its last subtitle line starts at `;00:25;`) is a single coincidence, not evidence.
+
 ### `.AIA` — real loader `FUN_8c0bdaac` (@8c0bdaac)
 
 Single-clip container, format `IANI`. 5-entry tag table found as an isolated literal pointer array at vaddr `0x8c13dba0` (right next to the `.aia` extension string): `IANI VERS NUM_ DATA EOF_`. Unconditional structure, no format branching at all — a much simpler shape than `.AOA`:
@@ -439,10 +481,10 @@ Verified byte-exact against the corpus: **in all 64 files, `8 + header_u32` land
 **The flag's polarity is settled three independent ways**, which matters because everything above hangs on it:
 
 1. `FUN_8c04e7de` and `FUN_8c0cde44` both set `DAT_8c149f5c` from the Katana SDK's `syCblCheckBroadcast()`: return values `{0 NTSC, 2 PAL-M}` → `1`, `{1 PAL, 3 PAL-N}` → `0`. That grouping is exactly the 60 Hz / 50 Hz split of the four broadcast constants — PAL-M (Brazil) is 60 Hz and lands with NTSC, PAL-N (Argentina) is 50 Hz and lands with PAL. `FUN_8c15df68() == 0` (VGA) also forces `1`.
-2. The `.SEQ` sound-sequence ticker reloads its countdown as `duration × 5` when the same flag is `0` and `× 6` otherwise (see this document's SEQ section) — 50 ÷ 5 = 60 ÷ 6 = 10 steps/second.
+2. The `.SEQ` sound-sequence ticker reloads its countdown as `duration × 5` when the same flag is `0` and `× 6` otherwise (see this document's SEQ section) — the two branches are in a 5:6 ratio, which fixes the ratio of the two rates but not their absolute value. (Written here as "10 steps/second" on the assumption of 60/50; at the real 30/25 — see (440) below — it is 5 steps/second. The argument for the flag's polarity is unaffected.)
 3. Here: `0` selects the *shorter* of the two takes, which is what a lower field rate needs.
 
-**The rates are 60/50, not 30/25.** The player `FUN_8c037afc` consumes exactly **one record per call** — no interpolation, no time parameter, just `cursor++` and an end check against `count - 1`. Its only caller is `FUN_8c036950` (the camera-mode driver, which short-circuits its entire normal logic when `DAT_8c1488d0 != -1`), whose caller `FUN_8c04dc12` is the once-per-frame body — a flat list of subsystem ticks ending in a frame-counter increment. One record per displayed frame. Across the corpus the two takes then agree on duration to within a single frame (worst case 20 ms): `301 @ 60 Hz = 5.017 s` against `250 @ 50 Hz = 5.000 s`, `691` against `575` = 11.5 s.
+**~~The rates are 60/50, not 30/25.~~ RETRACTED — see (440) below; the rates are 30/25 after all.** The player `FUN_8c037afc` consumes exactly **one record per call** — no interpolation, no time parameter, just `cursor++` and an end check against `count - 1`. Its only caller is `FUN_8c036950` (the camera-mode driver, which short-circuits its entire normal logic when `DAT_8c1488d0 != -1`), whose caller `FUN_8c04dc12` is the once-per-frame body — a flat list of subsystem ticks ending in a frame-counter increment. One record per displayed frame. Across the corpus the two takes then agree on duration to within a single frame (worst case 20 ms): `301 @ 60 Hz = 5.017 s` against `250 @ 50 Hz = 5.000 s`, `691` against `575` = 11.5 s.
 
 #### Two rate takes in character clips too — the "pad" corrected (2026-08-30, entry 437)
 

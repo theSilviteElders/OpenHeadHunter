@@ -36273,3 +36273,51 @@ Damit ist auch der LOD-Faden zu Ende, bis es einen Aufrufer je Bild gibt -- und 
 `game_main.c`. Was in `todo.md` als naechstes ungenutzt herumliegt: `asw_lodo_entry()` und
 `asw_lodm_entry()` sind seit (408)/(416) oeffentlich, aber ausser der Auswahl benutzt sie niemand.
 Ob daraus etwas folgt, waere zu pruefen statt anzunehmen.
+
+---
+
+## (435) `.ACT` liest sich vollstaendig -- ein Nullbefund, und der zaehlt auch
+
+Die Methode aus (395) und (404) -- "verbraucht der Lader die ganze Datei?" -- hat zweimal echte
+Fehler gefunden: bei `.ASW` gingen 40 % der Objekte verloren, bei `.AOB` wurden 2,8 % der Bytes
+uebersprungen. Naechstgroesstes Format mit eigenem Lader in einer nicht gesperrten Datei ist `.ACT`
+(564 Dateien, 36 MB, `src/act_loader.c`).
+
+Die Frage ist dort einfacher: `.ACT` ist **kein Tagstrom**, sondern eine feste Folge -- Kopf,
+Knotenbaum, Punktliste. Es gibt nichts zu resynchronisieren; es kann nur am Ende etwas uebrig
+bleiben.
+
+    .ACT-Dateien gefunden 564
+      geparst             564
+      abgelehnt             0
+      ohne Rest           564
+      mit Rest              0
+    ungelesener Rest      0 von 35 943 993 Byte (0,000 %)
+
+**564 von 564, kein einziges Byte uebrig.** Die Gesamtgroesse stimmt auf das Byte mit
+`find assets -iname "*.ACT" -printf "%s\\n"` ueberein -- also hat der Lauf wirklich jede Datei
+angefasst und nicht bloss die Haelfte sauber gefunden.
+
+### Warum ein Nullbefund hier etwas wert ist
+
+Er ist nicht "nichts gefunden", sondern **eine Aussage ueber den Lader**: `act_load()` liest den
+Kollisionsbaum vollstaendig, es gibt keine unbekannten Abschnitte hinter der Punktliste. Nach zwei
+Formaten, bei denen genau das nicht stimmte, ist das keine Selbstverstaendlichkeit -- und die
+Messung kostete eine Funktion und einen Schalter.
+
+### Ein Detail, das ich fast falsch gemacht haette
+
+Der Bericht von `aob_walk` benutzt AOB-Woerter: "uebersprungene Bytes", "Spruenge", "ohne
+Geometrie". Im `--act`-Modus messen dieselben Zaehler etwas anderes, und die erste Fassung gab
+"davon ohne Geometrie 0 (vertex_count == 0 -- Lichter, FX-Ziele)" fuer Kollisionsbaeume aus. Das ist
+dieselbe Sorte Fehler wie der Zaehler in (415) und die Probe in (427): **ein Bericht, der die
+Woerter eines anderen Gegenstands behaelt, sagt die Unwahrheit, auch wenn die Zahl stimmt.** Der
+ACT-Modus hat jetzt seinen eigenen Bericht.
+
+### Naechster Schritt
+
+Nach `.AOB` (10 443) und `.ACT` (564) waeren `.AOA`/`.AIA` (1222 + 328) die naechstgroessten
+Tagstromformate. Ihr Lader ist `src/aoa_loader.c` -- Arbeitsstand des Nutzers, also editierbar,
+aber nicht committierbar. Die Messung ginge trotzdem: `aob_walk` koennte sie ueber
+`aoa_parse()` laufen lassen, ohne den Lader anzufassen, wenn der eine Endoffset herausgibt. Das
+waere zu klaeren, bevor man anfaengt.

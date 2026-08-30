@@ -159,6 +159,11 @@ typedef struct {
 // failed load, it's a no-op).
 int  act_load(ActTree *tree, const uint8_t *data, size_t size);
 
+/* Wo endete der letzte `act_load()`, und wie gross war die Datei? `.ACT` ist
+ * eine feste Folge, kein Tagstrom -- ein Rest am Ende heisst, dass dort etwas
+ * steht, das niemand liest. Siehe (435). */
+void act_walk_stats(int *end_off, int *size);
+
 // Convenience wrapper: reads the whole file at `path` and calls act_load().
 // Returns 1 on success, 0 if the file can't be opened/read or fails act_load.
 int  act_load_file(ActTree *tree, const char *path);

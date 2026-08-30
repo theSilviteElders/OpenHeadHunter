@@ -12,6 +12,10 @@
  *
  *     --all    jede Datei einzeln ausgeben, nicht nur die Bilanz
  *     --failed die Dateien nennen, die der Parser ablehnt
+ *     --act    statt `.AOB` alle `.ACT` durchgehen (Kollisionsbaeume, 564
+ *              Dateien): dort ist die Frage nicht "wie viel wurde
+ *              uebersprungen", sondern "bleibt am Ende etwas uebrig" --
+ *              `.ACT` ist eine feste Folge, kein Tagstrom.
  *     --top N  die N Dateien mit den meisten uebersprungenen Bytes (Vorgabe 15)
  *
  * Braucht weder Fenster noch GL: `aob_load_disk()` parst nur, das Binden der
@@ -25,12 +29,13 @@
 #include <sys/stat.h>
 
 #include "../src/aob_loader.h"
+#include "../src/act_loader.h"
 
 typedef struct { char path[512]; int resyncs, bytes, first; char tag[8];
                  int clean, size, end_off; char last[8]; } Row;
 
 static Row *g_rows; static int g_n, g_cap;
-static int  g_files, g_failed, g_show_failed;
+static int  g_files, g_failed, g_show_failed, g_act_mode;
 
 static void add_row(const Row *r)
 {
@@ -54,7 +59,26 @@ static void walk_dir(const char *dir)
         if (stat(p, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) { walk_dir(p); continue; }
         const char *dot = strrchr(e->d_name, '.');
-        if (!dot || strcasecmp(dot, ".AOB")) continue;
+        if (!dot || strcasecmp(dot, g_act_mode ? ".ACT" : ".AOB")) continue;
+
+        if (g_act_mode) {
+            ActTree tr;
+            g_files++;
+            if (!act_load_file(&tr, p)) {
+                g_failed++;
+                if (g_show_failed) printf("ABGELEHNT  %8ld B  %s\n", (long)st.st_size, p);
+                continue;
+            }
+            int eo = 0, sz = 0;
+            act_walk_stats(&eo, &sz);
+            Row r; memset(&r, 0, sizeof(r));
+            snprintf(r.path, sizeof(r.path), "%s", p);
+            r.size = sz; r.end_off = eo;
+            r.bytes = sz - eo;            /* ungelesener Rest */
+            add_row(&r);
+            act_free(&tr);
+            continue;
+        }
 
         static AOBModel model;          /* gross -- einmal, nicht je Datei */
         g_files++;
@@ -105,6 +129,7 @@ int main(int argc, char **argv)
     for (int i = 2; i < argc; i++) {
         if (!strcmp(argv[i], "--all")) all = 1;
         else if (!strcmp(argv[i], "--failed")) g_show_failed = 1;
+        else if (!strcmp(argv[i], "--act")) g_act_mode = 1;
         else if (!strcmp(argv[i], "--top") && i + 1 < argc) top = atoi(argv[++i]);
         else { fprintf(stderr, "unbekannte Option: %s\n", argv[i]); return 1; }
     }
@@ -126,12 +151,26 @@ int main(int argc, char **argv)
     }
     qsort(g_rows, (size_t)g_n, sizeof(Row), by_bytes);
     if (!all) {
-        printf("Die %d Dateien mit den meisten uebersprungenen Bytes:\n", top);
+        printf(g_act_mode ? "Die %d Dateien mit dem groessten ungelesenen Rest:\n"
+                          : "Die %d Dateien mit den meisten uebersprungenen Bytes:\n", top);
         for (int i = 0; i < g_n && i < top && g_rows[i].bytes > 0; i++)
             printf("  %8d B (%5.1f%% der Datei) in %3d Spruengen, erste '%s' bei 0x%-6x  %s\n",
                    g_rows[i].bytes, 100.0 * g_rows[i].bytes / (g_rows[i].size ? g_rows[i].size : 1),
                    g_rows[i].resyncs, g_rows[i].tag[0] ? g_rows[i].tag : "-",
                    g_rows[i].first, g_rows[i].path);
+    }
+    /* (435) Im ACT-Modus messen dieselben Zaehler etwas anderes -- ein
+     * Bericht, der die AOB-Woerter behaelt, sagt die Unwahrheit. */
+    if (g_act_mode) {
+        printf("\n.ACT-Dateien gefunden %d\n", g_files);
+        printf("  geparst             %d\n", g_n);
+        printf("  abgelehnt           %d\n", g_failed);
+        printf("  ohne Rest           %d\n", clean);
+        printf("  mit Rest            %d\n", with_resync);
+        printf("ungelesener Rest      %lld von %lld Byte (%.3f %%)\n",
+               tot_bytes, tot_size,
+               tot_size ? 100.0 * (double)tot_bytes / (double)tot_size : 0.0);
+        return 0;
     }
     printf("\nDateien gefunden      %d\n", g_files);
     printf("  geparst             %d\n", g_n);

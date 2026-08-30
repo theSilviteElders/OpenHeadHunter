@@ -37,6 +37,7 @@ SRC_OBJS = \
     src/lighting.o \
     src/aoa_loader.o \
     src/cani_loader.o \
+    src/acm_loader.o \
     src/font2d.o \
     src/locale.o \
     src/ui_text.o \
@@ -91,7 +92,7 @@ AOB_VIEWER_OBJS := \
 
 .PHONY: all clean
 
-all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview aob_walk aoa_walk
+all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview aob_walk aoa_walk acm_walk
 
 headhunter: $(SDK_OBJS) $(SRC_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -120,6 +121,11 @@ aob_preview: tools/aob_preview.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS)
 # aus sdk/external/aob_viewer (siehe (436)).
 aoa_walk: tools/aoa_walk.o sdk/external/aob_viewer/aob_anim.o sdk/external/aob_viewer/aob_parser.o
 	$(CC) $(CFLAGS) -o $@ $^ -lm
+
+# acm_walk -- Vollstaendigkeitsprobe ueber alle .ACM. Haengt nur an
+# src/acm_loader.o, kein SDL/GL noetig.
+acm_walk: tools/acm_walk.o src/acm_loader.o
+	$(CC) $(CFLAGS) -o $@ $^
 
 aob_walk: tools/aob_walk.o $(SDK_OBJS) $(filter-out src/main.o,$(SRC_OBJS))
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)

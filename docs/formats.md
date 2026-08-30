@@ -2056,7 +2056,7 @@ A previously completely undocumented file format, own `.acm` extension, loaded f
 
 **Pascal-string reader**: `FUN_8c049b74` — a single `u8` length prefix followed by that many raw bytes, no null terminator in the file itself (matches the 2-part room/resource-path convention seen throughout: a folder-with-trailing-backslash string immediately followed by a bare-name string).
 
-**Cross-validated against a 2nd, larger real file (2026-07-22, same day)**: `assets/S22_GS/CUTSCENES/GAS_CUTX.ACM` (1301 bytes, `track_count=9`: 2 `CTCH` actors + 1 `CTCA` + 5 `CTCH` props + 1 `CTST`, matching its own real chunk count exactly, same as the 1st sample's `track_count=5` matching its own 5 chunks) — every field in the table above held stable in shape and type across both files, no format-breaking surprises. The real content is a garage-door-opening sequence: Jack + a biker actor, a camera cut (`"cam_gas_cutX"`), 5 separate `GARAGEDOOR_PART01`-`05` prop tracks (each its own `CTCH`/`CHCK`, animating a door segment open), and a sound cue (`"Gs_cutX"`) — a direct, concrete match for the `CarLift_Loop`/`ShopDoorOpen`/`garage_door_open` ambient-cue strings already found in `S22_GS_AS.ASB` during an earlier, unrelated session (`todo.md`'s "Item pickups are script-driven" investigation) — strong evidence this `.ACM` cutscene is exactly what plays when that gas-station garage door opens. **Multi-keyframe tracks CONFIRMED real (2026-07-22, 3rd pass, corpus-wide check)**: scanned all 36 real `.ACM` files' raw chunk-tag counts (a cheap `bytes.count()` pass, no full parse needed) for any file where a sub-chunk tag (`CHCK`/`STCK`/`CACK`) outnumbers its parent track tag (`CTCH`/`CTST`/`CTCA`) — found 5 real mismatches: `GAS_CUT09B.ACM`/`E3_HQ_CUT01.ACM` (2 `CTCA` tracks sharing 3 `CACK` keyframes between them), `E2_HQ_CUT01.ACM` (1 `CTCA` track containing 3 consecutive `CACK` keyframes — the cleanest single-track example, read byte-for-byte, see the `CACK` table row above for what it revealed), and `E2_HQ_CUT10.ACM`/`E3_MALL_CUT08.ACM` (a `CTST` track with 2 `STCK` keyframes, also read — see the `STCK` row above). So the earlier "only ever 1 keyframe per track" observation from the first 2 samples was a real but incomplete pattern, not the true rule — most `.ACM` files are single-keyframe, but a meaningful minority (5 of 36 checked this way, likely more once sound/camera-only mismatches from *shared*, cross-track keyframe counts are individually disambiguated) use real multi-keyframe timelines. **4th track type found (2026-07-22, same day, corpus-wide unknown-tag scan): `CTFX`/`FXFK`/`FXEN` — a real visual-effects track, narratively verified end-to-end on a real file.** A cheap regex scan of all 36 real files for any 4-uppercase-letter run not already in the known-tag set turned up `CTFX`/`FXFK`/`FXEN` (the rest of the scan's "new" hits were just substrings of longer Pascal-string content, e.g. fragments of `"GARAGEDOOR"`/`"Gasstation"`, not real tags). Found in `assets/S22_GS/CUTSCENES/GAS_CUT09A.ACM` (951 bytes) — read byte-for-byte, and the whole file turns out to be a fully coherent, narratively self-consistent scene: Jack (labeled `"cut09a_jack_firefighter"`, outfit `"black_guardian"` — Jack's own real default outfit item, `h_blackguardian`, per the already-ground-truthed `NEWGAME.ASB` starting-loadout trace) and a `"fire_extinguisher"` prop actor, 2 camera cuts (`"cam_gas_cut09a"`/`"...carclose"`), 2 `CTFX` tracks, and a sound cue — **a car-fire-extinguishing scene**. First `CTFX` track (2 `FXFK` keyframes) names object `"Burning_car"` and toggles 2 named effect-groups: at timestamp `0`, enables `"Fire_01,Fire_02,Firesmoke_01,Firesmoke_02"` (4 fire/smoke effect instances) while leaving `"Firesmoke_03"` untouched; at timestamp `111`, the 2 string slots swap content — enabling `"Firesmoke_03"` (a lone residual-smoke wisp) while the 4-item group moves to the "disable" slot — i.e. **full fire dies down to a smoke wisp partway through the cutscene**, exactly what "putting out a burning car" should look like. Second `CTFX` track (3 `FXFK` keyframes, object `"brandslackare"` — Swedish for "fire extinguisher," a real leftover dev-team term) toggles a single `"Extinguisher_Foam"` effect through the same enable/disable-slot-swap mechanism across 3 timestamps (`0`, `29`, `194`) — foam off → on → off, i.e. **the extinguisher spray starts partway in and stops once the fire's out**. This closes the "what do `FXFK`'s 2 trailing Pascal strings mean" question with high confidence: they're an **(enable-list, disable-list)** pair, comma-separated effect-instance names, with an empty (0-length) string meaning "nothing to toggle in that direction this keyframe" — not guessed, directly read off a real, internally-consistent example. **Revises the earlier "~9 of up to 17 tags still unknown" estimate**: 14 real tags are now confirmed (`AMCT`/`CTCH`/`CHCK`/`CHEN`/`CTST`/`STCK`/`STEN`/`CTCA`/`CACK`/`CAEN`/`CTFX`/`FXFK`/`FXEN`/`CTEN`), leaving at most ~3 of the code's own "up to 17" ceiling still unaccounted for — genuinely close to fully mapped now. **Still not yet decoded**: the handful of remaining unlabeled `uint32` fields in each chunk type beyond the now-confirmed "field 1 = timestamp" pattern (shared by `CACK`/`STCK`/`FXFK`); whether `CHCK` (character keyframes) can similarly repeat (not observed in any file read so far, but not exhaustively checked the way `CACK`/`STCK`/`FXFK` were); and the last ~3 unaccounted-for chunk tags, if they're real and not just slack in the code's own ceiling count. **Not implemented anywhere** (no in-engine scripted-cutscene playback exists on this port — cutscene playback here means the separate `.4XM` pre-rendered movies).
+**Cross-validated against a 2nd, larger real file (2026-07-22, same day)**: `assets/S22_GS/CUTSCENES/GAS_CUTX.ACM` (1301 bytes, `track_count=9`: 2 `CTCH` actors + 1 `CTCA` + 5 `CTCH` props + 1 `CTST`, matching its own real chunk count exactly, same as the 1st sample's `track_count=5` matching its own 5 chunks) — every field in the table above held stable in shape and type across both files, no format-breaking surprises. The real content is a garage-door-opening sequence: Jack + a biker actor, a camera cut (`"cam_gas_cutX"`), 5 separate `GARAGEDOOR_PART01`-`05` prop tracks (each its own `CTCH`/`CHCK`, animating a door segment open), and a sound cue (`"Gs_cutX"`) — a direct, concrete match for the `CarLift_Loop`/`ShopDoorOpen`/`garage_door_open` ambient-cue strings already found in `S22_GS_AS.ASB` during an earlier, unrelated session (`todo.md`'s "Item pickups are script-driven" investigation) — strong evidence this `.ACM` cutscene is exactly what plays when that gas-station garage door opens. **Multi-keyframe tracks CONFIRMED real (2026-07-22, 3rd pass, corpus-wide check)**: scanned all 36 real `.ACM` files' raw chunk-tag counts (a cheap `bytes.count()` pass, no full parse needed) for any file where a sub-chunk tag (`CHCK`/`STCK`/`CACK`) outnumbers its parent track tag (`CTCH`/`CTST`/`CTCA`) — found 5 real mismatches: `GAS_CUT09B.ACM`/`E3_HQ_CUT01.ACM` (2 `CTCA` tracks sharing 3 `CACK` keyframes between them), `E2_HQ_CUT01.ACM` (1 `CTCA` track containing 3 consecutive `CACK` keyframes — the cleanest single-track example, read byte-for-byte, see the `CACK` table row above for what it revealed), and `E2_HQ_CUT10.ACM`/`E3_MALL_CUT08.ACM` (a `CTST` track with 2 `STCK` keyframes, also read — see the `STCK` row above). So the earlier "only ever 1 keyframe per track" observation from the first 2 samples was a real but incomplete pattern, not the true rule — most `.ACM` files are single-keyframe, but a meaningful minority (5 of 36 checked this way, likely more once sound/camera-only mismatches from *shared*, cross-track keyframe counts are individually disambiguated) use real multi-keyframe timelines. **4th track type found (2026-07-22, same day, corpus-wide unknown-tag scan): `CTFX`/`FXFK`/`FXEN` — a real visual-effects track, narratively verified end-to-end on a real file.** A cheap regex scan of all 36 real files for any 4-uppercase-letter run not already in the known-tag set turned up `CTFX`/`FXFK`/`FXEN` (the rest of the scan's "new" hits were just substrings of longer Pascal-string content, e.g. fragments of `"GARAGEDOOR"`/`"Gasstation"`, not real tags). Found in `assets/S22_GS/CUTSCENES/GAS_CUT09A.ACM` (951 bytes) — read byte-for-byte, and the whole file turns out to be a fully coherent, narratively self-consistent scene: Jack (labeled `"cut09a_jack_firefighter"`, outfit `"black_guardian"` — Jack's own real default outfit item, `h_blackguardian`, per the already-ground-truthed `NEWGAME.ASB` starting-loadout trace) and a `"fire_extinguisher"` prop actor, 2 camera cuts (`"cam_gas_cut09a"`/`"...carclose"`), 2 `CTFX` tracks, and a sound cue — **a car-fire-extinguishing scene**. First `CTFX` track (2 `FXFK` keyframes) names object `"Burning_car"` and toggles 2 named effect-groups: at timestamp `0`, enables `"Fire_01,Fire_02,Firesmoke_01,Firesmoke_02"` (4 fire/smoke effect instances) while leaving `"Firesmoke_03"` untouched; at timestamp `111`, the 2 string slots swap content — enabling `"Firesmoke_03"` (a lone residual-smoke wisp) while the 4-item group moves to the "disable" slot — i.e. **full fire dies down to a smoke wisp partway through the cutscene**, exactly what "putting out a burning car" should look like. Second `CTFX` track (3 `FXFK` keyframes, object `"brandslackare"` — Swedish for "fire extinguisher," a real leftover dev-team term) toggles a single `"Extinguisher_Foam"` effect through the same enable/disable-slot-swap mechanism across 3 timestamps (`0`, `29`, `194`) — foam off → on → off, i.e. **the extinguisher spray starts partway in and stops once the fire's out**. This closes the "what do `FXFK`'s 2 trailing Pascal strings mean" question with high confidence: they're an **(enable-list, disable-list)** pair, comma-separated effect-instance names, with an empty (0-length) string meaning "nothing to toggle in that direction this keyframe" — not guessed, directly read off a real, internally-consistent example. **Revises the earlier "~9 of up to 17 tags still unknown" estimate**: 14 real tags are now confirmed (`AMCT`/`CTCH`/`CHCK`/`CHEN`/`CTST`/`STCK`/`STEN`/`CTCA`/`CACK`/`CAEN`/`CTFX`/`FXFK`/`FXEN`/`CTEN`), leaving at most ~3 of the code's own "up to 17" ceiling still unaccounted for — genuinely close to fully mapped now. **Still not yet decoded**: the handful of remaining unlabeled `uint32` fields in each chunk type beyond the now-confirmed "field 1 = timestamp" pattern (shared by `CACK`/`STCK`/`FXFK`); whether `CHCK` (character keyframes) can similarly repeat (not observed in any file read so far, but not exhaustively checked the way `CACK`/`STCK`/`FXFK` were); and the last ~3 unaccounted-for chunk tags, if they're real and not just slack in the code's own ceiling count. ~~**Not implemented anywhere**~~ **STALE, and so is the "whether `CHCK` can repeat" question and the "last ~3 unaccounted-for chunk tags" — all three are settled in (441) below**: the container is fully parsed by `src/acm_loader.c` and `API[430]` returns a real handle. Playback (placing actors, starting the camera path, firing the cue) is still absent; cutscene playback in the running port still means only the separate pre-rendered `.4XM` movies.
 
 **Follow-up (2026-07-23, new session): read the loader's full `switch` statement directly (`FUN_8c049c4c`, 295 lines) — confirms the ceiling is EXACTLY 17 chunk tags (not just "up to"), and reveals a genuinely new, previously-unfound 5th track/keyframe pair.** The switch has cases `0`-`0x10` (17 total). Every allocated sub-chunk struct carries a runtime type-discriminator matching the already-confirmed 8 types 1:1 by allocation size/shape (`0`=`CTCH`, `1`=`CHCK`, `2`=`CTST`, `3`=`STCK`, `4`=`CTCA`, `5`=`CACK`, `6`=`CTFX`, `7`=`FXFK`), plus **2 more, previously unknown types** (`8`, `9`). Also confirms the 5 grouped "end-of-track" cases (`3`/`6`/`0xc`/`0xd`/`0xe`, sharing one trivial body) are genuinely **5 distinct end-tags**, not the 4 previously assumed (`CHEN`/`STEN`/`CAEN`/`FXEN` + a 5th, matching this newly-found 5th track type) — case `4` itself is the `CTEN` container terminator (ends the whole read loop).
 
@@ -2082,6 +2082,86 @@ So the two previously-unnamed cases are **`RTRK` (case `0xf`)** and **`CTRT` (ca
 **The 3 candidate keywords inside case `0xf`'s inner loop are `RLSN`, `RLTX`, `RLEN`**, a 3-entry table at `0x8c133f14` immediately after the main one — short enough that a search tuned for "a tag table" would skip it, which is why the whole-image sweep found it and the per-format hunt had not. The loop reads a 4-byte token, compares it against all three, and stops when the match index is `2`, i.e. on **`RLEN`**.
 
 **The category is not merely unused content — the code path is itself unfinished.** `RTRK` allocates a 28-byte node (type `9`) and stores two `uint32`s, but its token loop **stores nothing at all**: `RLSN` and `RLTX` are recognized and then discarded, with no payload read for either. A shipped format whose parser throws away everything between its opening and closing tags has not been finished. Combined with the corpus count below, that upgrades this section's earlier "may be leftover engine capability" from a guess to a well-supported reading.
+
+### Read for real: the 17-tag table, the conditional fields, and 60/60 byte-exact (2026-08-30, entry 441)
+
+Everything above was hand-decoded from a handful of files. `src/acm_loader.c` now implements the
+format from `FUN_8c049c4c` itself, and `./acm_walk assets` reports **60 of 60 files read, 33 219 of
+33 219 bytes (100.000 %), zero bytes left after `CTEN`, zero track-count mismatches**, with per-tag
+totals matching a raw `bytes.count()` scan exactly (`CTCH` 149, `CHCK` 160, `CTCA` 67, `CACK` 73,
+`CTST` 50, `STCK` 54, `CTFX` 2, `FXFK` 5).
+
+**The tag table, recovered from the ROM** (`0x8c133e1c`, 17 pointers, dispatch order — the switch
+indices in `FUN_8c049c4c` are these positions):
+
+| # | tag | # | tag | # | tag |
+|---|---|---|---|---|---|
+| 0 | `AMCT` | 6 | `CAEN` | 12 | `FXEN` |
+| 1 | `CTCH` | 7 | `CACK` | 13 | `STEN` |
+| 2 | `CHCK` | 8 | `CTST` | 14 | `RTEN` |
+| 3 | `CHEN` | 9 | `STCK` | 15 | `RTRK` |
+| 4 | `CTEN` | 10 | `CTFX` | 16 | `CTRT` |
+| 5 | `CTCA` | 11 | `FXFK` | | |
+
+That closes the "at most ~3 of the code's own 17-entry ceiling still unaccounted for" note: they are
+`RTEN`/`RTRK`/`CTRT`, and they occur **0 times** in all 60 files — the inert track this document
+already suspected. `acm_loader.c` therefore refuses `RTRK` rather than guessing at its inner
+tag-scanning sub-loop (whose 3-entry string table Ghidra also dropped); the corpus walk confirms
+nothing ever reaches that branch.
+
+**Corrections to the field tables above.** The prose gave fixed layouts; the real reader has
+**conditional** fields, which is exactly what a fixed-stride reader would desync on:
+
+* `CHCK`: `5×u32`, then — *only if field 3 (`[4]`) is non-zero* — the `3×float` position; then —
+  *only if field 2 or field 5 is non-zero* — the category+name pair; then — *only if field 5 is
+  non-zero* — one more `u32`; then, gated on `sub_version >= 2`, a `u32` **and two more Pascal
+  strings**. The "trailing padding" this document guessed at is that sub-version-2 tail.
+* `CACK`: `4×u32`, then `u32` only if field 2 is non-zero, then the camera-path name only if field 3
+  or 4 is non-zero, then a `sub_version >= 2` `u32`.
+* `CTST`: label (skipped, not kept), `2×u32`, then the cue name only if the first is non-zero and a
+  trailing `u32` only if the second is.
+* `CTCA`/`CTFX`/`CTRT` bodies are **just a skipped label** — `FUN_8c049bdc` reads the length byte and
+  seeks past it, so the track label of everything except `CTCH` is discarded by the engine itself.
+* `CTCH` carries `1 + 3 + 1` `u32`s around its label (the middle three are one 12-byte read), then
+  the category+name pair, then a `sub_version >= 2` `u32`.
+
+**`CHCK` does repeat.** This document recorded it as "not observed in any file read so far": there
+are 160 `CHCK` against 149 `CTCH`, so 11 character tracks carry more than one pose keyframe.
+
+**The actor-type enum has four values, not three.** Counted over the corpus: type `1` appears exactly
+**60** times — once per file, the player — `2` 25×, `3` 38×, `4` 26×. The earlier "1 player, 2 enemy,
+4 prop" reading came from two samples and missed type `3` entirely (e.g. `"brandslackare"`, the fire
+extinguisher prop in `GAS_CUT09A`, is type 3 while the garage-door segments are type 4).
+
+**New: `CHCK`'s sub-version-2 tail is a sub-object show/hide pair.** The two Pascal strings are the
+same shape as `FXFK`'s confirmed (enable, disable) pair, but they name the *actor's own* sub-objects:
+
+```
+CHCK t=0 pos=(-70.4 100.0 -59851.6) s0='Cutscenes\docks\' s1='cut01_dockworker1'
+                                    s2='wp_gun'  s3='wp_spas;wp_mp5'
+CHCK t=0 pos=(25232.8 622.9 17709.2) s0='Cutscenes\gasstation\' s1='cut09a_jack_firefighter'
+                                    s2=''       s3='black_guardian'
+```
+
+`wp_gun`, `wp_spas`, `wp_mp5`, `wp_neurostunner`, `wp_blackguardian`, `DesertEagle01`, `VR_handle` —
+this is the `Wp_`/`WP_` surface namespace `aob_viewer`'s H key already toggles, i.e. the cutscene
+directs which weapon or prop mesh an actor shows. 9 of the 160 `CHCK` fill the first slot, 18 the
+second. **The separator is not consistent**: both `,` and `;` occur, so a consumer must accept either.
+
+**Now implemented and reachable.** `API[430]` (`api_430` in `src/asb_api.c`) resolves the name out of
+the mounted archive, parses it, and returns a handle into a small registry (`asb_get_cutscene()`).
+Live control arm — the real game, headless on `S22_GS`, running the shipped scripts:
+
+```
+[asb] load_cutscene_acm: 'gas_cut03'  -> Kennung 0, Raum 'gasstation\E2_Gasstation', 5 Spuren
+[asb] load_cutscene_acm: 'gas_cut09a' -> Kennung 3, Raum 'gasstation\E2_gasstation', 7 Spuren
+[asb] load_cutscene_acm: 'gas_cutx'   -> Kennung 5, Raum 'Gasstation\E2_Gasstation', 9 Spuren
+... 8 cutscenes in that one level
+```
+
+Playback is still not implemented — nothing places actors, starts a camera path, fires the sound cue
+or toggles the effect lists yet. With `(440)`'s rate settled the timestamps are readable as seconds
+(`frame / 30`), which is the prerequisite that was missing.
 
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 

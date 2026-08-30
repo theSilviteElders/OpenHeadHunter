@@ -36760,3 +36760,117 @@ die Polaritaet des Flags belegt, nie die absolute Rate. Auch das steht jetzt dor
 Sekunden lesbar -- und `cani_play_start()` hat keinen Aufrufer. Der `.ACM`-Sequenzer ist der fehlende
 Verbraucher fuer die Kamerapfade, die Pose-Referenzen und die Tonspur, und mit der geklaerten Rate
 liesse er sich erstmals zeitlich richtig abspielen.
+
+---
+
+## (441) Der `.ACM`-Sequenzer, aus dem ROM gelesen -- 60 von 60 Dateien, 100,000 % der Byte
+
+(440) endete mit dem Hinweis, dass der `.ACM`-Cutscene-Sequenzer der fehlende Verbraucher fuer
+Kamerapfade, Posen und Tonrufe ist. Die vorhandene Beschreibung in `docs/formats.md` war von Hand
+aus einer Handvoll Dateien gelesen. Diese Runde baut den Leser aus `FUN_8c049c4c` selbst.
+
+### Die Marken kommen aus dem ROM, nicht aus der Prosa
+
+Die 17-Eintraege-Tabelle liegt als Zeigerfeld bei `0x8c133e1c` -- dieselbe Technik wie bei `.AOA`,
+`.ASW`, `.AMA`. In Versandreihenfolge, und das sind zugleich die switch-Indizes:
+
+    0 AMCT  1 CTCH  2 CHCK  3 CHEN  4 CTEN  5 CTCA  6 CAEN  7 CACK  8 CTST
+    9 STCK  a CTFX  b FXFK  c FXEN  d STEN  e RTEN  f RTRK  10 CTRT
+
+Damit ist die alte Notiz "hoechstens ~3 der 17 noch unbelegt" erledigt: es sind `RTEN`/`RTRK`/`CTRT`,
+und sie kommen in allen 60 Dateien **null Mal** vor. Der Lader lehnt `RTRK` ausdruecklich ab, statt
+seine innere Marken-Unterschleife zu erraten (deren 3-Eintraege-Tabelle Ghidra ebenfalls verschluckt
+hat) -- der Korpuslauf bestaetigt, dass nie etwas dort ankommt.
+
+### Der eigentliche Fund: die Felder sind BEDINGT
+
+Die Prosa gab feste Satzlaengen an. Der echte Leser hat Bedingungen, und genau daran waere ein
+Leser mit fester Laenge aus dem Tritt geraten:
+
+* `CHCK`: 5 u32, dann **nur wenn Feld 3 != 0** die 3 Float Position, dann **nur wenn Feld 2 oder
+  Feld 5 != 0** das Ressourcenpaar, dann **nur wenn Feld 5 != 0** ein weiteres u32, dann bei
+  Unterversion >= 2 ein u32 **und zwei weitere Pascal-Strings**.
+* `CACK`: 4 u32, u32 nur wenn Feld 2 != 0, der Kamerapfadname nur wenn Feld 3 oder 4 != 0.
+* `CTST`: Beschriftung (verworfen), 2 u32, Tonname nur wenn das erste != 0.
+* `CTCA`/`CTFX`/`CTRT`: der Rumpf ist **nur eine ueberlesene Beschriftung** -- `FUN_8c049bdc` liest
+  das Laengenbyte und springt darueber. Die Engine wirft die Spurbeschriftung selbst weg.
+
+### Vier Korrekturen an der Doku
+
+1. Das "trailing padding" von `CHCK` ist der Unterversion-2-Anhang, kein Fuellsel.
+2. `CHCK` **wiederholt sich** -- 160 gegen 149 `CTCH`, also 11 Figurenspuren mit mehreren Posen. Die
+   Doku hielt fest "not observed in any file read so far".
+3. Der Akteurstyp hat **vier** Werte, nicht drei: Typ 1 kommt **genau 60 Mal** vor, einmal je Datei
+   (der Spieler), Typ 2 25 Mal, Typ 3 38 Mal, Typ 4 26 Mal. Die alte Lesart "1 Spieler, 2 Gegner,
+   4 Requisite" stammte aus zwei Dateien und hat Typ 3 gar nicht gesehen.
+4. "Not implemented anywhere" gilt nicht mehr.
+
+### Neuer Befund: `CHCK`s Stringpaar schaltet Unterobjekte
+
+Der Unterversion-2-Anhang traegt zwei Pascal-Strings in derselben Gestalt wie `FXFK`s belegtes
+(einschalten, ausschalten)-Paar -- aber sie benennen die **eigenen Unterobjekte des Akteurs**:
+
+    CHCK t=0 s1='cut01_dockworker1'        s2='wp_gun'  s3='wp_spas;wp_mp5'
+    CHCK t=0 s1='cut09a_jack_firefighter'  s2=''        s3='black_guardian'
+
+`wp_gun`, `wp_spas`, `wp_mp5`, `wp_neurostunner`, `wp_blackguardian`, `DesertEagle01`, `VR_handle` --
+das ist genau der `Wp_`-Oberflaechennamensraum, den `aob_viewer`s H-Taste schaltet. Die Cutscene
+bestimmt also, welche Waffe ein Akteur in der Hand haelt. 9 der 160 `CHCK` fuellen den ersten Schlitz,
+18 den zweiten. **Das Trennzeichen ist uneinheitlich**: es kommen `,` und `;` vor.
+
+### Kontrollarme, zwei Stueck
+
+Korpuslauf mit dem neuen `tools/acm_walk.c`:
+
+    .ACM-Dateien gefunden 60
+      gelesen             60
+      abgebrochen          0
+      Rest hinter CTEN     0
+      Spurzahl abweichend  0
+      Byte gelesen        33 219 von 33 219 (100,000 %)
+      Spuren   CTCH 149  CTCA 67  CTST 50  CTFX 2  CTRT 0
+      Bilder   CHCK 160  CACK 73  STCK 54  FXFK 5
+
+Die Tagzahlen decken sich exakt mit einem rohen `bytes.count()`-Durchlauf -- der Parser findet also
+weder zu viel noch zu wenig.
+
+Und ein Lauf des **echten Spiels**, kopflos auf `S22_GS`, mit den ausgelieferten Skripten:
+
+    [asb] load_cutscene_acm: 'gas_cut03'  -> Kennung 0, Raum 'gasstation\E2_Gasstation', 5 Spuren
+    [asb] load_cutscene_acm: 'gas_cut09a' -> Kennung 3, Raum 'gasstation\E2_gasstation', 7 Spuren
+    [asb] load_cutscene_acm: 'gas_cutx'   -> Kennung 5, Raum 'Gasstation\E2_Gasstation', 9 Spuren
+
+Acht Cutscenes in diesem einen Level, alle ueber `API[430]` geladen und geparst. `headhunter.cfg`
+vor dem Lauf gesichert und danach zurueckgespielt (md5 unveraendert).
+
+### Was der Port jetzt kann -- und was nicht
+
+Geladen und abrufbar (`asb_get_cutscene()`). **Abgespielt wird nichts**: keine Akteure werden
+gesetzt, kein Kamerapfad gestartet, kein Tonruf ausgeloest, keine Effektliste geschaltet. Mit der in
+(440) geklaerten Rate sind die Zeitstempel jetzt aber als Sekunden lesbar (`Bild / 30`), und das war
+die fehlende Voraussetzung.
+
+`src/asb_api.c` traegt Arbeitsstand des Nutzers (api_408/api_409, Partikelemitter). Committet wurde
+deshalb nur der Stand aus HEAD plus den drei ACM-Aenderungen, getrennt gebaut und uebersetzt.
+
+### Naechster Schritt
+
+Das Abspielen. Die Bausteine liegen alle da: `cani_play_start()` fuer die Kameraspur (ohne Aufrufer,
+siehe 440), `obj_play_anim` fuer die Posen, `positional_audio` fuer den Ruf, und die
+Unterobjekt-Sichtbarkeit gibt es im Renderer schon (H-Taste im `aob_viewer`). Fehlt eine Uhr, die
+die Spuren nach Bildern abarbeitet -- und der Ausloeser, der eine Szene ueberhaupt startet: den kennt
+bisher niemand, `API[430]` laedt nur.
+
+### Nachtrag zu (441): der Balken zaehlt den Arbeitsbaum, nicht HEAD
+
+Beim Nachziehen von Balken 3 ist eine Unstimmigkeit aufgefallen, die aelter ist als diese Runde.
+`tools/progress_bars.py` liest `src/asb_api.c` aus dem **Arbeitsbaum**. Dort stehen zwei Handler des
+Nutzers (`api_408`/`api_409`, Partikelemitter), die nicht committet sind. Gemessen:
+
+    HEAD                       269
+    HEAD + api_430 (441)       270    <- das ist der committete Stand
+    Arbeitsbaum (mit 408/409)  272    <- das steht im Balken
+
+Der in AGENTS.md stehende Wert 271 aus der vorigen Runde war also schon der Arbeitsbaumwert. Ich
+schreibe weiter den Arbeitsbaumwert (272), damit die Reihe nicht bricht und nicht faelschlich wie ein
+Rueckschritt aussieht -- aber der committete Port steht bei **270**, und das gehoert dazugesagt.

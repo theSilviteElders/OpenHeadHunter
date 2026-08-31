@@ -38700,3 +38700,101 @@ spawn_sewer_rats(count,x,y,z)` (15 Stellen, 7 Skripte) und `API[554] spawn_searc
 Stellen). Beide sitzen auf `object.c`s Erzeugerpfad, den dieser Port hat. `API[500]` zuerst -- die
 Ratten sind sichtbar und pruefbar, und `S37_39_MALL_SEWER` ist nach (467)/(468) ohnehin das Level,
 das hier gerade im Bild steht.
+
+---
+
+## (470) Die Kanalratten laufen -- und dabei faellt ein VM-Fehler auf, der ganze Skriptrueste verschluckt
+
+Der Schritt aus (469): `API[500] spawn_sewer_rats` aus der Wirkungsrangliste.
+
+### Was der DC tut
+
+`FUN_8c0b7080` (API[499], einmal je Level) und `FUN_8c0b7194` (API[500]) sind ein winziges,
+vollstaendig lesbares Teilsystem:
+
+    _DAT_8c25c210 = alloc(count * 0x48);                    // Vorrat
+    _DAT_8c25c214 = FUN_8c0a1914("Rat\", "Sewer_Rat");      // == API[49]
+    FUN_8c099160(typ, 4);                                   // 4 Klammernplaetze
+    FUN_8c0bd5f8(typ, 0..3, "Rat\", "Sewer_Rat_Walk"/"_Standup"/"_Shot"/"_Dead");
+    DAT_8c151c34 = count;                                   // Kapazitaet
+
+und je Ratte ein Objekt ueber `FUN_8c0992fc`, Position per `FUN_8c011130` (derselbe Setzer wie
+`API[18]`), Beleuchtung `"Sunlight"`. Die Argumentreihenfolge steht am Aufruf selbst:
+`FUN_8c028e94` holt vier Ints und uebergibt `FUN_8c0b7194(pop4, pop3, pop2, pop1)`, deren Rumpf sie
+als `(count, x, y, z)` benutzt -- Schiebereihenfolge also `(count, x, y, z)`, Pop-Reihenfolge
+`z, y, x, count`. Alle 15 Korpusstellen haben genau diese Gestalt.
+
+### Portiert
+
+`asb_resolve_named("Rat\", "Sewer_Rat")` findet `OBJECT/RAT/SEWER_RAT.AOB` in **allen sieben**
+Archiven, die `API[499]` rufen -- der Weg ueber die Namensablage, den `API[49]` hier schon benutzt,
+brauchte keine neue Aufloesung. Vorrat, Zaehler und die "Not enough rats allocated"-Grenze sind
+nachgebaut; die vier Klammern sind `.AMA` und werden **nicht** geladen (`aoa_loader.c` liest das
+Format nicht, siehe `API[88]`) -- also nach Namen vermerkt statt erfunden.
+
+Nicht nachgebaut, ausdruecklich benannt: die Position laeuft im DC noch durch `FUN_8c077d9c`
+(500 Zeilen FPU-Nebel), bevor sie gespeichert wird. Hier landen die Ratten auf dem Skriptpunkt.
+
+Der Lebensdauerhaken haengt an `asb_named_res_reset()` und nicht an `asb_manager_clear()`: der
+Vorrat haelt einen Griff aus genau dieser Tabelle, also ist ihre Lebensdauer per Definition seine.
+Und die DC-Sperre heisst "Only call Rats_Initialize once **per level**" -- dieselbe Grenze.
+
+### Messung
+
+    Archiv 13  S27_HQ_1           6 Plaetze,  6 Ratten bei (-14000, 0, -140)      6/6
+    Archiv 15  S27_HQ_3          11 Plaetze, 11 Ratten an 8 Stellen              11/11
+    Archiv 30  S52_BOMB_SEWER_1   3 Plaetze,  3 Ratten bei (2063, 93, 22127)      3/3
+    Archiv 80  SXX_MALL_SEWER     6 Plaetze,  6 Ratten                            6/6
+
+Vorher: nichts. Jedes Skript fordert **genau so viele Ratten an, wie es Plaetze vergeben hat** --
+eine Gegenprobe, die man nicht bestellen kann. Das Modell laedt wirklich:
+`[aob] loaded Sewer_Rat.AOB vc=45 ic=102 uv=54 sc=2 bc=4`, elfmal in HQ_3.
+
+### Und dann fehlte ein Level
+
+`S37_39_MALL_SEWER` ruft `API[499]`/`[500]` ebenfalls -- und bekam **keine** Ratte. Kein Fehler,
+keine Warnung. Die Ursache ist kein Rattenfehler:
+
+    186 ADDR_B 'S37_39_MALL_SEWER_AS'
+    187 CALL_API 160        <- load_script, diese Zeile steht im Protokoll
+    ...
+    199 PUSH_INT 0          Ziel = 0 = "an mich selbst"
+    200 PUSH_INT 24         Ereignis 0x18
+    201 PUSH_INT 0
+    202 PUSH_INT 0
+    203 CALL_API 162        <- fire_event
+    204..208 SunLight, API[501], API[499]        <- kommt nie
+    209..218 zweimal API[500]                    <- kommt nie
+    219..233 API[412]/[419]/[421]/[420]          <- kommt nie
+    ... bis Befehl 970
+
+`api_162`s Zweig `target == 0` ruft `asb_script_dispatch(s, ...)` auf **das gerade laufende
+Skript**, und `asb_script_dispatch` setzt `s->pc` auf den Handler. Der Aufrufer verliert damit
+seinen eigenen Rest -- hier **762 von 970 Befehlen**, still.
+
+### Der DC macht es anders, und das ist belegt
+
+`FUN_8c0dc278`, der Interpreter, um den Dispatch herum:
+
+    saved = script->pc;                      // 0x8c0dc2xx, Zeile 62 im Dekompilat
+    ip = FUN_8c0ce44c(script, event);        // sucht den Handler, setzt script->pc
+    while (ip && ip->op != 0x15)             // 0x15 = ENDE
+        ... ausfuehren; script->pc += 8 ...
+    script->pc = saved;                      // Zeile 456 -- WIEDERHERSTELLEN
+
+`FUN_8c0ce44c` selbst ist genauso kurz wie die Portfassung und tut genau dasselbe (Handler suchen,
+`+0x20` setzen, zurueckgeben). Der Unterschied liegt **eine Ebene hoeher**: der DC laeuft den
+Handler geschachtelt bis zu seinem ENDE und **stellt den PC des Aufrufers wieder her**. Der Port
+biegt den PC um und kehrt nie zurueck.
+
+Das ist der Punkt, den `todo.md` als "VM-Reentranz offen" fuehrt -- jetzt mit Grundwahrheit,
+mit einem benannten Symptom und mit einer benannten Zeile.
+
+### Naechster Schritt
+
+Den Dispatch auf die DC-Form bringen: PC sichern, Handler geschachtelt bis `0x15` laufen lassen,
+PC zurueckschreiben. Das ist eine **Semantikaenderung an der VM**, nicht an einer API -- sie
+beruehrt jedes Skript im Korpus. Sie gehoert in eine eigene Runde, und danach gehoert ein
+Regressionslauf gefahren, **den ich nicht ungefragt starte**. Bis dahin bleibt `api_162` wie es
+ist; die Ratten in `S37_39_MALL_SEWER` sind der Pruefstein, an dem sich die Aenderung messen laesst
+(erwartet: 8 Plaetze, zweimal 4 Ratten bei (-2650,-20,25710) und (-1350,-20,27750)).

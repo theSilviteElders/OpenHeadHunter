@@ -36874,3 +36874,92 @@ Nutzers (`api_408`/`api_409`, Partikelemitter), die nicht committet sind. Gemess
 Der in AGENTS.md stehende Wert 271 aus der vorigen Runde war also schon der Arbeitsbaumwert. Ich
 schreibe weiter den Arbeitsbaumwert (272), damit die Reihe nicht bricht und nicht faelschlich wie ein
 Rueckschritt aussieht -- aber der committete Port steht bei **270**, und das gehoert dazugesagt.
+
+---
+
+## (442) Der Auslöser war nie unbekannt -- und der Kopf traegt die Szenenlaenge
+
+### Zuerst die Selbstkorrektur
+
+(441) schloss mit "der Ausloeser, der eine Szene ueberhaupt startet: den kennt bisher niemand". Das
+war falsch, und es haette ein `grep` gekostet, das herauszufinden: in derselben Datei, die ich in
+derselben Runde bearbeitet habe, steht seit dem 2026-08-07
+
+    static void api_433(...)   /* [433] FUN_8c028298  play_cutscene(handle) -- blocking */
+
+`tools/api_string_args.py 433` meldet **58 Aufrufstellen in 22 Skripten**. Der Ausloeser ist ganz
+gewoehnlicher Skriptcode und wird haeufig benutzt. Genau der Fehler, den die eigenen Notizen als
+Regel fuehren: erst gegen die eigene Doku greppen, dann "unbekannt" schreiben.
+
+### Die beiden Kopfzahlen heissen jetzt etwas
+
+`AMCT`s erste zwei u32 standen als "size-shaped, passt nicht zur Dateigroesse" und "0x1e=30,
+unidentified" in der Doku. `FUN_8c04b1bc`, der Abspieler, benennt beide:
+
+    _DAT_8c238864 = szene[5];                                        // Laenge in Bildern
+    if (DAT_8c149f5c == 0) { _DAT_8c238864 = __divls(); _DAT_8c20cc74 = 0x19; }   // PAL 25
+    else                   {                            _DAT_8c20cc74 = 0x1e; }   // NTSC 30
+
+Feld 1 ist die **Szenenlaenge in Bildern**, Feld 2 die **Autorenbildrate** -- und die ist in **allen
+60 Dateien 30**. Die Rate steht also auch im Asset, nicht nur im Code. Zusammen mit `_DAT_8c20cc74`
+daneben sind das die dritte und vierte unabhaengige Bestaetigung von (440).
+
+### Und diesmal funktioniert die Untertitel-Kreuzprobe
+
+(440) hat einzelne Schluesselbild-Zeitstempel gegen Dialogzeilen gescort und einen Gleichstand
+bekommen (3,83 s gegen 3,85 s ueber 8 Ereignisse). Die falsche Groesse: Kameraschnitte muessen nicht
+auf Zeilen fallen. Die richtige ist die **angesagte Szenenlaenge**, die ihre letzte Untertitelzeile
+ueberdauern muss. Ueber die 22 Szenen, die beides haben:
+
+    Szene endet nach der letzten Zeile,  bei 30 fps: 20 von 22
+                                         bei 60 fps:  0 von 22
+
+`GAS_CUT03`: 690 Bilder = 23,0 s, letzte Zeile bei 21 s. Bei 60 fps waere sie nach 11,5 s zu Ende --
+neun Sekunden bevor der Dialog fertig ist. Die zwei Ausreisser bei 30 fps (`E2_HQ_CUT02` 32,0 gegen
+36 s, `E2_HQ_CUT08` 16,7 gegen 20 s) sind echte Ueberlaeufe: `length_frames` ist die angesagte
+Laenge, keine harte Schranke -- dieselbe Gestalt wie die zwei Dateien, deren letztes `CACK` hinter
+`length_frames` liegt.
+
+### Das Abspieltrio, Schritt fuer Schritt
+
+* **`API[431]`** (`FUN_8c04a6d4`) loest jede `CTCH`-Spur auf. Der Akteurstyp entschluesselt sich:
+  **1** der Spieler (`_DAT_8c2e1a38`, ohne Namen), **2** ein Gegner ueber die **Beschriftung**
+  (`FUN_8c05ced6`), **3** ein Modell ueber das Paar `(cat, name)` (`FUN_8c0a1914` ->
+  `_DAT_8c24dab8`), **4** ein **Weltobjekt** ueber die Beschriftung (`FUN_8c056848`, Fehlertext
+  "Error: World Object doesn't exist"). Danach leert es die Warteschlange, die der Lader beim Lesen
+  von `CHCK`/`CACK` gefuellt hat: jedes `CHCK` ruft **`FUN_8c0bcf24`** -- den `.AOA`-Lader -- mit dem
+  eigenen `(cat, name)`-Paar des Schluesselbildes, jedes `CACK` ruft **`FUN_8c037828`**, den
+  `CANI`-Kameralader. Damit ist der Verweis von `.ACM` auf Posen und Kamerapfade **belegt**, nicht
+  mehr "plausibel".
+* **`API[432]`** (`FUN_8c04b310`) bindet die Szene und feuert je `CTST`-Spur `FUN_8c02e41c(3, ruf)`,
+  am selben Torfeld haengend, das den Namen in der Datei ueberhaupt erst erscheinen laesst.
+  "Prepare" heisst konkret: **binden und die Tonspur starten**. Der alte Kommentar sagte "body not
+  traced, so 'prepare' names a role" -- das ist erledigt.
+* **`API[433]`** (`FUN_8c04b1bc`) ist **blockierend**: Spielmodus `0x17`, Szene als `_DAT_8c20cc60`
+  veroeffentlichen, ihre Uhrfelder zuruecksetzen und `FUN_8c04efe0(0)` rufen -- dieselbe Funktion,
+  mit der die Startfunktion `FUN_8c04e7de` endet, also die Hauptschleife. Die Cutscene laeuft in
+  einer eigenen Runde davon und kehrt erst am Ende zurueck.
+
+Der alte `api_433`-Kommentar nannte `_DAT_8c20cc60` ein "current room/zone global" und die Funktion
+"enter/activate this room or zone". Beides zurueckgenommen: die Feldversaetze (+0x24 Spurzahl, +0x08
+Spurfeld) sind dieselben, die `FUN_8c049c4c` schreibt und `src/acm_loader.c` liest. Auch die dort
+genannten "37 Aufrufstellen in 13 Skripten" sind von einem kleineren Korpus.
+
+### Was am Port geaendert wurde
+
+`hdr_a`/`hdr_b` heissen jetzt `length_frames`/`authored_fps`, es gibt `acm_duration_seconds()`, und
+`acm_walk` druckt die Dauer:
+
+    Raum 'gasstation\E2_Gasstation'  Unterversion 3  Spuren 5 ...  690 Bilder @ 30 fps = 23.0 s
+
+Die Akteurstypen stehen als `ACM_ACTOR_PLAYER/ENEMY/MODEL/WORLD` im Header. `api_432`/`api_433`
+haben korrigierte Kommentare -- **kein** neues Verhalten, die Balken bewegen sich nicht.
+
+### Naechster Schritt
+
+Abspielen. Die offene Frage ist jetzt nicht mehr, wer es ausloest, sondern **wie**: die Konsole
+blockiert in einer eigenen Hauptschleifenrunde, dieser Port hat aber eine durchlaufende Schleife.
+Ein Abspieler hier braucht eine Uhr, die `length_frames` in Bildern herunterzaehlt, und
+`asb_get_cutscene()` liefert die Spuren schon. Der kleinste sichtbare Anfang waere `API[431]`s
+Akteursaufloesung plus das Setzen der `CHCK`-Positionen -- das ist reine Objektplatzierung und
+braucht keinen Zeitablauf.

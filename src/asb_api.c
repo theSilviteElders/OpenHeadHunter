@@ -15608,59 +15608,59 @@ static void api_431(asb_script_t *s)   /* [431] resolve_cutscene_actors (tentati
 static void api_432(asb_script_t *s)   /* [432] FUN_8c02826c  cutscene_prepare(handle) */
 {
     /* CORRECTED 2026-08-07: was "env_object_op", a name with no stated
-     * evidence. It pops one handle and calls FUN_8c04b310 — the exact
+     * evidence. It pops one handle and calls FUN_8c04b310 -- the exact
      * call API[433]'s FUN_8c04b1bc makes on its own argument whenever
      * the handle differs from the one currently installed. So this is
      * the bind/rewind step of the cutscene trio, and the corpus agrees:
      * handlers call 432(handle) immediately followed by 433(handle).
-     * FUN_8c04b310's body is not traced, so "prepare" names a role, not
-     * what it does inside. */
+     *
+     * (442) FUN_8c04b310 IS traced now -- the "body not traced, so
+     * 'prepare' names a role, not what it does" caveat below is retired.
+     * It does exactly two things:
+     *     _DAT_8c20ccd4 = scene;                      // die gebundene Szene
+     *     fuer jede CTST-Spur mit gesetztem Torfeld:
+     *         FUN_8c02e41c(3, spur->cue_name);        // Tonruf ausloesen
+     * Die Feldversaetze (+0x24 Spurzahl, +0x08 Spurfeld, Spurart 4 = CTST,
+     * +0x08 Torfeld, +0x10 Rufname) sind dieselben, die src/acm_loader.c
+     * aus FUN_8c049c4c liest -- damit ist auch belegt, dass param_1
+     * wirklich die von API[430] geladene Szene ist. "prepare" heisst also
+     * konkret: Szene binden und ihre Tonspur starten.
+     *
+     * Nicht ausgefuehrt: dieser Port hat keinen Cutscene-Ablauf. */
     asb_pop_int(s);
 }
 
-static void api_433(asb_script_t *s)   /* [433] FUN_8c028298  play_cutscene(handle) — blocking */
+static void api_433(asb_script_t *s)   /* [433] FUN_8c028298  play_cutscene(handle) -- blockierend */
 {
-    /* CORRECTED 2026-08-07: was "enter_room_or_zone (tentative)". The
-     * comment below was right to hedge, and it even spotted the 25/30
-     * constant as "cutscene-aware timing" — that instinct was correct
-     * and the label was not. FUN_8c04b1bc enters game mode 0x17 and
-     * runs FUN_8c04efe0(0), i.e. a blocking modal loop, after storing
-     * the record as _DAT_8c20cc60. The mode-0x17 loop — FUN_8c04b51c, a
-     * function Ghidra never created, found by prologue scan — fires ASB
-     * event 0x14 every step at BOTH the -2 and -1 slot, with the step
-     * counter DAT_8c238860 as arg1.
+    /* (442) Der Kommentar hier beschrieb FUN_8c04b1bc als "enter/activate
+     * this room or zone" mit einem "current room/zone global". Das ist
+     * falsch und wird zurueckgenommen: param_1 ist die von API[430]
+     * geladene `.ACM`-Szene, erkennbar an denselben Feldversaetzen, die
+     * FUN_8c04a6d4 (API[431]) und FUN_8c04b310 (API[432]) auf ihr benutzen
+     * (+0x24 Spurzahl, +0x08 Spurfeld). Der Rumpf, jetzt gelesen:
      *
-     * That is the same event and the same counter API[429]'s
-     * "*UNFINISHED CUTSCENE*" placeholder emits from mode 0x12; the
-     * stand-in was built to be indistinguishable from this. The trio:
-     * API[430] loads a cutscene by prefix+name (FUN_8c049c4c, the known
-     * .ACM entry point) and pushes the handle, API[432] binds it,
-     * API[433] plays it.
+     *   wenn (szene != _DAT_8c20ccd4) FUN_8c04b310(szene);   // binden
+     *   _DAT_8c238864 = szene[5];                            // Laenge in Bildern
+     *   _DAT_8c20cc74 = (DAT_8c149f5c == 0) ? 0x19 : 0x1e;   // 25 bzw. 30 fps
+     *   FUN_8c04ad62(szene, 1);                              // Szene betreten
+     *   _DAT_8c20cc60 = szene;                               // die LAUFENDE Szene
+     *   szene[0] = 0; szene[1] = 0; szene[3] = -1;           // Uhr zuruecksetzen
+     *   FUN_8c073870(0x17);                                  // Spielmodus 0x17
+     *   FUN_8c04efe0(0);                                     // <- die Hauptschleife
+     *   FUN_8c04ad62(szene, 0); Modus zurueck; _DAT_8c20cc60 = 0;
      *
-     * The 25 vs 30 constant is the PAL/NTSC flag DAT_8c149f5c — the same
-     * flag that picks 50 vs 60 frames elsewhere, a second independent
-     * confirmation of its meaning.
+     * `FUN_8c04efe0` ist dieselbe Funktion, die die Startfunktion
+     * FUN_8c04e7de als letztes aufruft -- die Cutscene laeuft also in einer
+     * eigenen, BLOCKIERENDEN Runde der Hauptschleife im Modus 0x17, und
+     * kehrt erst am Szenenende zurueck. Das `_DAT_8c20cc74` daneben ist die
+     * dritte unabhaengige Stelle, die 30/25 Bilder je Sekunde belegt
+     * (siehe todo (440)).
      *
-     * Retained for the record: */
-    /* DC: pops 1 int (a room/zone record pointer) and forwards to
-     * FUN_8c04b1bc: if the record isn't already the current one
-     * (`_DAT_8c20ccd4`), calls `FUN_8c04b310` (an exit/cleanup step on
-     * the previous one, not traced); if a field (`+0x2c`) is unset,
-     * triggers a real screen fade via the confirmed `FUN_8c070114`
-     * (`API[4]`/`[5]`'s target above) with fixed duration constants;
-     * picks a cutscene-aware timing constant (`0x19`=25 vs `0x1e`=30
-     * frames, gated on the confirmed `DAT_8c149f5c` flag); and finally
-     * sets `_DAT_8c20cc60 = record` (a "current room/zone" global) and
-     * resets the record's own leading field. Reads as "enter/activate
-     * this room or zone" -- a scene-transition trigger with a real
-     * fade effect, plausibly the script-facing entry point into the
-     * already-documented room/zone system (`todo.md`'s comment block
-     * above `API[563]`). Exact identity of `param_1`'s record type
-     * (a room? a zone/portal cell?) not independently confirmed this
-     * pass. 37 real corpus call sites across 13 scripts. Ground-
-     * truthed via FUN_8c028298/FUN_8c04b1bc/FUN_8c070114 (partial). No
-     * such room/zone system exists on this port, so pop shape was
-     * already correct (label-only fix). */
+     * 58 Aufrufstellen in 22 Skripten (tools/api_string_args.py) -- die
+     * frueher hier genannten 37/13 stammen aus einem kleineren Korpus.
+     *
+     * Nicht ausgefuehrt: dieser Port hat keinen Cutscene-Ablauf. Geladen
+     * und abrufbar ist die Szene seit (441) ueber asb_get_cutscene(). */
     asb_pop_int(s);
 }
 

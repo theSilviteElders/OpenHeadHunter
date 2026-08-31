@@ -153,8 +153,8 @@ int acm_parse(const uint8_t *d, int size, const char *label, AcmScene *out)
         switch (c) {
         case 0:  /* AMCT -- Kopf */
             out->sub_version = sub;
-            out->hdr_a = rd_u32(&r);
-            out->hdr_b = rd_u32(&r);
+            out->length_frames = rd_u32(&r);
+            out->authored_fps  = rd_u32(&r);
             out->room_dir  = rd_pascal(&r);
             out->room_name = rd_pascal(&r);
             out->track_count = (int)rd_u32(&r);
@@ -298,6 +298,13 @@ int acm_parse(const uint8_t *d, int size, const char *label, AcmScene *out)
     out->end_off = r.pos;
     if (rc != 0) { acm_free(out); return rc; }
     return 0;
+}
+
+float acm_duration_seconds(const AcmScene *s)
+{
+    if (!s) return 0.0f;
+    uint32_t fps = s->authored_fps ? s->authored_fps : 30u;
+    return (float)s->length_frames / (float)fps;
 }
 
 void acm_free(AcmScene *s)

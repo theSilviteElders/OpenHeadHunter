@@ -2163,6 +2163,64 @@ Playback is still not implemented — nothing places actors, starts a camera pat
 or toggles the effect lists yet. With `(440)`'s rate settled the timestamps are readable as seconds
 (`frame / 30`), which is the prerequisite that was missing.
 
+### The header's two numbers, the playback trio, and a fourth proof of 30 fps (2026-08-30, entry 442)
+
+`AMCT`'s two leading `uint32`s were listed above as "size-shaped, `0x2b2` — doesn't exactly match the
+619-byte real file size" and "`0x1e`=30, unidentified". Both are now named from the player itself.
+
+`FUN_8c04b1bc` — `API[433]`, the cutscene player — reads `scene[5]` into `_DAT_8c238864` and, right
+beside it, sets `_DAT_8c20cc74` to `0x1e` (30) on NTSC and `0x19` (25) on PAL:
+
+```c
+_DAT_8c238864 = scene[5];                       /* Laenge der Szene in Bildern */
+if (DAT_8c149f5c == 0) { _DAT_8c238864 = __divls(); _DAT_8c20cc74 = 0x19; }  /* PAL: 25 */
+else                   {                            _DAT_8c20cc74 = 0x1e; }  /* NTSC: 30 */
+```
+
+So field 1 is the **scene length in frames** and field 2 is the **authoring frame rate** — and it is
+**30 in all 60 files**, i.e. the rate is stamped into the assets as well as the code. That is a third
+and fourth independent confirmation of (440), the third from the cutscene player's own constant.
+
+**And this time the subtitle cross-check works.** (440) tried scoring individual keyframe timestamps
+against dialogue lines and got a tie (3.83 s vs 3.85 s over 8 events), because camera cuts need not
+land on lines. The right quantity is the *declared scene length*, which must outlast the scene's last
+subtitle. Over the 22 scenes that have both:
+
+| | scene ends after its last subtitle line |
+|---|---|
+| at 30 fps | **20 of 22** |
+| at 60 fps | **0 of 22** |
+
+`GAS_CUT03` is 690 frames = 23.0 s against a last line at 21 s; at 60 fps it would end at 11.5 s,
+nine seconds before the dialogue finishes. (The two 30 fps misses, `E2_HQ_CUT02` 32.0 s vs 36 s and
+`E2_HQ_CUT08` 16.7 s vs 20 s, are real overruns of the declared length — the same shape as the two
+files whose last `CACK` sits past `length_frames`, `E2_HQ_CUT01` 999 > 760 and `E3_HQ_CUT01` 154 >
+150. So `length_frames` is the declared length, not a hard bound.)
+
+**The playback trio, and what each step does.** `API[430]` loads; then:
+
+* **`API[431]`** (`FUN_8c028258` → `FUN_8c04a6d4`) — resolves every `CTCH` track's actor and preloads
+  its resources. The actor-type enum in the track's first `uint32` decodes as:
+  `1` the player (`_DAT_8c2e1a38`, no name needed), `2` an enemy looked up by the track's **label**
+  (`FUN_8c05ced6`), `3` a model looked up by the `(category, name)` pair (`FUN_8c0a1914` →
+  `_DAT_8c24dab8`), `4` a **world object** looked up by label (`FUN_8c056848`, error string
+  `"Error: World Object doesn't exist"`), which additionally gets a `bone_count × 0x30` array
+  allocated at `+0x174`. It then drains the queue the loader filled while reading `CHCK`/`CACK`:
+  each `CHCK` calls `FUN_8c0bcf24` — the `.AOA` loader — with the keyframe's own `(category, name)`
+  pair, and each `CACK` calls `FUN_8c037828`, the `CANI` camera loader. So the pose and camera
+  references in the file are genuinely resolved to real assets, byte-for-byte the link this document
+  previously called "plausible ... though that link isn't proven".
+* **`API[432]`** (`FUN_8c02826c` → `FUN_8c04b310`) — binds the scene (`_DAT_8c20ccd4 = scene`) and
+  fires each `CTST` track's cue: `FUN_8c02e41c(3, cue_name)`, gated on the same field that gates the
+  name's presence in the file. "Prepare" concretely means *bind and start the sound track*.
+* **`API[433]`** (`FUN_8c028298` → `FUN_8c04b1bc`) — **blocking**. Sets game mode `0x17`, publishes the
+  scene as `_DAT_8c20cc60`, resets its clock fields (`scene[0]=0, scene[1]=0, scene[3]=-1`) and calls
+  `FUN_8c04efe0(0)` — the same function the boot routine `FUN_8c04e7de` ends with, i.e. the main
+  loop. The cutscene runs inside its own turn of the main loop and returns only when it ends.
+
+`tools/api_string_args.py` counts **58 `CALL_API 433` sites across 22 scripts**, so the trigger is
+ordinary script code, heavily used — not the unknown this document's (441) entry called it.
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

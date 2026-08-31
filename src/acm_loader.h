@@ -42,6 +42,16 @@ typedef struct {
     int      n_s;
 } AcmKey;
 
+/* (442) Akteurstyp in AcmTrack.f[0] einer CTCH-Spur -- wie `FUN_8c04a6d4`
+ * (`API[431]`) ihn aufloest:
+ *   1  der Spieler          (`_DAT_8c2e1a38`, kein Name noetig)
+ *   2  ein Gegner           ueber die BESCHRIFTUNG, `FUN_8c05ced6(label)`
+ *   3  ein Modell           ueber (cat, name), `FUN_8c0a1914` -> `_DAT_8c24dab8`
+ *   4  ein Weltobjekt       ueber die BESCHRIFTUNG, `FUN_8c056848(label)`
+ *      (Fehlertext "Error: World Object doesn't exist")
+ * Korpus: Typ 1 genau 60x (einmal je Datei), 2 25x, 3 38x, 4 26x. */
+enum { ACM_ACTOR_PLAYER = 1, ACM_ACTOR_ENEMY = 2, ACM_ACTOR_MODEL = 3, ACM_ACTOR_WORLD = 4 };
+
 typedef struct {
     int       kind;         /* ACM_CTCH / ACM_CTCA / ACM_CTST / ACM_CTFX / ACM_CTRT */
     uint32_t  sub_version;
@@ -56,7 +66,13 @@ typedef struct {
 typedef struct {
     char      path[512];
     uint32_t  sub_version;  /* der Unterversionswert des AMCT-Abschnitts */
-    uint32_t  hdr_a, hdr_b;
+    /* (442) Beide aus dem ROM benannt. `FUN_8c04b1bc` (der Abspieler,
+     * `API[433]`) liest `scene[5]` -- das ist `length_frames` -- in
+     * `_DAT_8c238864` und setzt daneben `_DAT_8c20cc74` auf 0x1e (30) auf
+     * NTSC bzw. 0x19 (25) auf PAL. `authored_fps` ist in ALLEN 60 Dateien
+     * 30: die Bildrate steht also auch im Asset, nicht nur im Code. */
+    uint32_t  length_frames;   /* AMCT[5] -- Laenge der Szene in Bildern */
+    uint32_t  authored_fps;    /* AMCT[6] -- 30 in allen 60 Dateien */
     char     *room_dir, *room_name;
     int       track_count;  /* aus AMCT */
     uint32_t  extra1, extra2;
@@ -72,6 +88,10 @@ typedef struct {
  * AHF-Archiv, ohne Umweg ueber eine Datei. `acm_load` ist die Dateifassung. */
 int         acm_parse(const uint8_t *data, int size, const char *label, AcmScene *out);
 int         acm_load(const char *path, AcmScene *out);
+
+/* Spieldauer in Sekunden: `length_frames / authored_fps`, mit 30 als
+ * Rueckfall. Die Zeitstempel der Spuren zaehlen in denselben Bildern. */
+float       acm_duration_seconds(const AcmScene *s);
 void        acm_free(AcmScene *s);
 const char *acm_error(void);
 const char *acm_kind_name(int kind);

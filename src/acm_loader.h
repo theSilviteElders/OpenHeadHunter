@@ -40,6 +40,13 @@ typedef struct {
     float    pos[3];        /* CHCK: Weltposition, nur wenn f[2] != 0 */
     char    *s[4];          /* bis zu vier Pascal-Strings, NULL wenn nicht da */
     int      n_s;
+
+    /* (451) Portseitig: der Platz der geladenen Pose in der Clipliste des
+     * Akteurs. Die DC legt an derselben Stelle ihren Wert ab -- `FUN_8c04a6d4`
+     * schreibt beim Leeren der Warteschlange `schluessel[0x40] = index`, und
+     * der Abspieler gibt genau den an `FUN_8c04ab9c(objekt, index)`. -1 =
+     * keine Pose geladen. */
+    int      port_clip;
 } AcmKey;
 
 /* (442) Akteurstyp in AcmTrack.f[0] einer CTCH-Spur -- wie `FUN_8c04a6d4`

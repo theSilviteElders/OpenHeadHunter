@@ -15796,9 +15796,17 @@ static void api_431(asb_script_t *s)   /* [431] FUN_8c028258  resolve_cutscene_a
                     if (!pose || !*pose) continue;
                     /* (443) Zwei Gruende, getrennt gezaehlt -- eine Zahl fuer
                      * beide waere nicht deutbar (siehe (439)). */
-                    if (!o) pose_no_actor++;
-                    else if (acm_load_pose(o, pose)) poses++;
-                    else pose_no_file++;
+                    if (!o) { pose_no_actor++; continue; }
+                    if (acm_load_pose(o, pose)) {
+                        poses++;
+                        /* (451) Den Platz in der Clipliste merken. Die DC tut
+                         * hier dasselbe: `FUN_8c04a6d4` schreibt beim Leeren
+                         * der Warteschlange `schluessel[0x40] = index`, und der
+                         * Abspieler gibt genau den an `FUN_8c04ab9c`. */
+                        t->keys[k].port_clip = o->anim ? o->anim->clip_count - 1 : -1;
+                    } else {
+                        pose_no_file++;
+                    }
                 }
             } else if (t->kind == ACM_CTCA) {
                 for (int k = 0; k < t->key_count; k++) {

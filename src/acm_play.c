@@ -28,6 +28,7 @@ static float g_acc;
 static int   g_cursor[ACM_MAX_TRACKS];   /* naechstes noch nicht angewandtes Bild je Spur */
 static int   g_pos_set, g_cams, g_sound_skipped, g_fx_skipped;
 static int   g_cue_playing;
+static int   g_poses_started;
 
 /* (446) Die laufende Kamerafahrt -- aus der SZENENUHR gespeist, nicht aus
  * `cani_play_start()`s eigenem Zeitgeber. Begruendung in cani_loader.h. */
@@ -98,6 +99,7 @@ int acm_play_start(int handle)
      * vor (`FUN_8c02e41c(3, name)`) und startet ihn beim Betreten
      * (`FUN_8c02e43c(3, 0)`) -- hier faellt beides zusammen. */
     g_cue_playing = 0;
+    g_poses_started = 0;
     for (int t = 0; t < sc->tracks_open; t++) {
         if (sc->tracks[t].kind != ACM_CTST || !sc->tracks[t].cat) continue;
         char path[640];
@@ -120,9 +122,9 @@ void acm_play_stop(void)
     if (!g_scene) return;
     kmySetOverlaySuppress(0);   /* (448) FUN_8c04ad62 beim Verlassen */
     fprintf(stderr, "[acm] Ende nach %d Bildern (%.1f s): %d Positionen gesetzt, "
-                    "%d Kamerapfade gestartet, Tonruf %s, %d Effektschaltungen "
+                    "%d Posen gestartet, %d Kamerapfade, Tonruf %s, %d Effektschaltungen "
                     "uebersprungen\n",
-            g_frame, g_frame / ACM_PLAY_FPS, g_pos_set, g_cams,
+            g_frame, g_frame / ACM_PLAY_FPS, g_pos_set, g_poses_started, g_cams,
             g_cue_playing ? "laeuft" : "keiner", g_fx_skipped);
     if (g_cue_playing) { pos_audio_stop_2d(0); g_cue_playing = 0; }  /* FUN_8c02e400(3) */
     g_scene = NULL;
@@ -192,15 +194,32 @@ static void acm_play_step(void)
             if ((int)k->f[0] > g_frame) break;      /* cmp/ge gegen den Bildzaehler */
             g_cursor[ti]++;
             switch (k->kind) {
-            case ACM_CHCK:
-                if (k->has_pos && mgr && t->port_slot >= 0) {
-                    GameObject *o = objman_get(mgr, t->port_slot);
-                    if (o) {
-                        memcpy(o->pos, k->pos, sizeof(float) * 3);
-                        g_pos_set++;
-                    }
+            case ACM_CHCK: {
+                GameObject *o = (mgr && t->port_slot >= 0)
+                              ? objman_get(mgr, t->port_slot) : NULL;
+                if (!o) break;
+                /* (451) Die Position haengt am selben Tor, das sie in der
+                 * Datei ueberhaupt erst erscheinen laesst: `FUN_8c04b51a`
+                 * prueft `schluessel[0x10]`, und genau dieses Feld entscheidet
+                 * im Lader ueber das Einlesen der drei Floats. Je Akteurstyp
+                 * ruft die DC eine andere Setzfunktion (Spieler FUN_8c0ff994,
+                 * Gegner FUN_8c058cfc, Modell/Weltobjekt FUN_8c011130) -- hier
+                 * ist es dasselbe Feld, also eine Zuweisung. */
+                if (k->has_pos) {
+                    memcpy(o->pos, k->pos, sizeof(float) * 3);
+                    g_pos_set++;
+                }
+                /* (451) Und die Pose starten -- `FUN_8c04ab9c(objekt,
+                 * schluessel[0x40])`, wobei `[0x40]` der beim Vorladen
+                 * gemerkte Clipplatz ist. */
+                if (k->port_clip >= 0 && o->anim && k->port_clip < o->anim->clip_count) {
+                    o->anim_clip    = k->port_clip;
+                    o->anim_time    = 0.0f;
+                    o->anim_playing = 1;
+                    g_poses_started++;
                 }
                 break;
+            }
             case ACM_CACK: {
                 int h = k->s[0] ? asb_camera_path_by_name(k->s[0]) : -1;
                 const CaniPath *p = (h >= 0) ? asb_get_camera_path(h) : NULL;

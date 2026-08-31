@@ -2512,6 +2512,48 @@ All five fire at their authored frames, and the two failure reasons are kept apa
 `HH_ACM_FORCE=<name>` starts a named, already-loaded scene once — the FX tracks live in
 `GAS_CUT09A`, which a short test run never reaches on its own.
 
+### The `CHCK` branch of the player, and what its string pair really does (2026-08-30, entry 451)
+
+`FUN_8c04b51a`'s keyframe-kind-1 branch, disassembled:
+
+```c
+if (key[0x10]) {                       /* dasselbe Feld, das im Lader die Position ueberhaupt
+                                          erst einliest -- Speichern und Anwenden am selben Tor */
+    switch (track[0xc]) {              /* der Akteurstyp */
+    case 1: FUN_8c0ff994(0x8c2e1a14, key + 0x1c);      break;   /* Spieler        */
+    case 2: FUN_8c058cfc(track[0x34], key+0x1c als fr4..fr6); break;  /* Gegner   */
+    case 3:
+    case 4: FUN_8c011130(track[0x30] + 8, key + 0x1c); break;   /* Modell/Welt    */
+    }
+}
+if (key[0xc]) FUN_8c04ab9c(track[0x30], key[0x40]);    /* die Pose starten */
+else if (key[0x18]) FUN_8c04ac92(track[0x30], key[0x40], key[0x30]);
+FUN_8c0ca810(track[0x30], key[0x3c], 0);               /* s[3] -> Alpha   0 */
+FUN_8c0ca810(track[0x30], key[0x38], 0xff);            /* s[2] -> Alpha 255 */
+```
+
+Three things fall out.
+
+**The position gate is the storage gate.** `key[0x10]` is `f[2]`, exactly the field the loader tests
+before reading the three floats. So a `CHCK` applies a position iff it carries one — which is what
+`acm_play.c` already did through `has_pos`, now confirmed rather than assumed.
+
+**`key[0x40]` is the clip index.** It is not a file field at all: `FUN_8c04a6d4` writes it while
+draining the load queue (`piVar2[0x10] = index`), and the player hands exactly that to
+`FUN_8c04ab9c(object, index)`. The port now mirrors this with `AcmKey.port_clip`, filled by `api_431`
+from `obj->anim->clip_count - 1` after the append, and the player starts that clip on the actor.
+
+**The `CHCK` string pair sets an alpha, not a flag.** `(441)` read `s[2]`/`s[3]` as a (show, hide)
+pair by analogy with `FXFK`. The call proves it and sharpens it: `s[3]` is passed with **`0`** and
+`s[2]` with **`0xff`** to the same `FUN_8c0ca810(object, list, value)`. So it is a per-sub-object
+**alpha** — and note this is a *different* applier from `FXFK`'s `FUN_8c04b382`, which is why the two
+fields could differ in their separators (see (450)).
+
+Live: `GAS_CUT03` now reports `3 Positionen gesetzt, 3 Posen gestartet` — one per `CTCH` track — and
+the actor in frame is visibly different between the shots at frames 200 and 300, where it was static
+before. Not implemented, deliberately: `FUN_8c0ca810`'s alpha lists, for the same reason as (450) —
+they reach the sub-object table `API[408]`/`API[409]` are being built on.
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

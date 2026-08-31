@@ -20028,6 +20028,18 @@ static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  ramirez_spiders_di
     asb_pop_int(s);
 }
 
+/* (461) Definiert weiter unten, bei den Untertitelspuren -- `API[591]` steht
+ * in dieser Datei vor ihnen. */
+static int  asb_sub_track_get(const char *name);
+static void asb_sub_track_play(int handle);
+
+/* (461) Funkmeldungen. `API[591]` legt einen Satz an (Text + zwei Zahlen) und
+ * gibt eine Kennung zurueck, `API[592]` spielt ihn ab und gibt ihn frei --
+ * genau die Zweiteilung, die `FUN_8c02a8a0`/`FUN_8c02a8ec` im ROM haben.
+ * Dort ist die Kennung ein Zeiger; hier ein Index, wie ueberall im Port. */
+#define ASB_RADIO_MAX 16
+static struct { char text[256]; int a, b, track, used; } g_radio[ASB_RADIO_MAX];
+
 static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0  create_radio_message(track_name, a, b) */
 {
     /* CONFIRMED 2026-07-31, "(tentative)" dropped -- and for once the
@@ -20100,10 +20112,41 @@ static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0  create_radio_messa
      * FUN_8c0e3d6c/FUN_8c02c58e. No such radio-message system exists on
      * this port, so the existing pop/push shape is already correct
      * (label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_ref(s);
-    asb_push_ref(s, NULL);
+    /* (461) VERDRAHTET, halb. `FUN_8c02a8a0` legt einen Satz an, haengt einen
+     * Untertitelknoten fuer den Text daran (ueber denselben `.TXT`-Allokator,
+     * den `API[597]` benutzt), kopiert den Text und legt die zwei Zahlen bei
+     * `+0xc`/`+0x10` ab. Hier wird derselbe Satz gefuehrt; der Untertitelknoten
+     * entfaellt, weil `API[592]` den Text im Port direkt anzeigt.
+     *
+     * Nicht nachgebaut: das faule Anlegen der beiden Sprecherfiguren
+     * (Angela/Hawke) -- dieser Port hat sie nicht, und welche von beiden fuer
+     * einen Aufruf spricht, war im ROM ohnehin nicht zu klaeren. */
+    int b591 = asb_pop_int(s);
+    int a591 = asb_pop_int(s);
+    const char *t591 = asb_pop_str(s);
+    int h591 = -1;
+    for (int k = 0; k < ASB_RADIO_MAX; k++)
+        if (!g_radio[k].used) { h591 = k; break; }
+    if (h591 < 0) {
+        fprintf(stderr, "[asb] create_radio_message: Registry voll\n");
+        asb_push_int(s, -1);
+        return;
+    }
+    snprintf(g_radio[h591].text, sizeof(g_radio[0].text), "%s", t591 ? t591 : "");
+    /* (461) korrigiert nach dem ersten Lauf: der gepoppte Wert ist KEIN
+     * Anzeigetext, sondern der Name einer `.TXT`-Untertitelspur. Der Korpus
+     * zeigte `create_radio_message('Scene32_RL', 1, 67)`, und
+     * `LOCALE/<LANG>/SUBTITLE/SCENE32_RL.TXT` liegt wirklich dort. Ein
+     * `push_screen_text` haette den Namen selbst auf den Schirm gemalt --
+     * genau das, was der erste Entwurf getan haette. Deshalb hier laden, wie
+     * es `FUN_8c02a8a0` mit dem `.TXT`-Allokator auch tut. */
+    g_radio[h591].track = asb_sub_track_get(t591);
+    g_radio[h591].a = a591;
+    g_radio[h591].b = b591;
+    g_radio[h591].used = 1;
+    fprintf(stderr, "[asb] create_radio_message('%s', %d, %d) -> %d\n",
+            g_radio[h591].text, a591, b591, h591);
+    asb_push_int(s, h591);
 }
 
 static void api_592(asb_script_t *s)   /* [592] play_radio_message (tentative) — FUN_8c02a8ec -> FUN_8c0b3a68 */
@@ -20132,7 +20175,33 @@ static void api_592(asb_script_t *s)   /* [592] play_radio_message (tentative) �
      * shared ADX-channel cluster. No such system exists on this port,
      * so pop the value to keep the stack balanced (previous stub
      * already did this correctly — label-only fix). */
-    asb_pop_int(s);
+    /* (461) VERDRAHTET, mit benannter Naeherung. `FUN_8c02a8ec` tut drei Dinge:
+     * ADX-Sprachwiedergabe auf **Kanal 3** mit Lautstaerke 1.0 starten, den
+     * Untertitelknoten freigeben, und den Text mit fester Schrift, Farbe und
+     * einer Position aus den Bildzeit-Globalen fuer **30 Bilder** anzeigen
+     * (`FUN_8c073870(0x1e)`).
+     *
+     * Umgesetzt ist der Untertitelteil: die in `API[591]` geladene
+     * `.TXT`-Spur wird gestartet, ueber denselben Weg wie `API[598]`. Die
+     * feste Schrift, Farbe und Position des ROM sind damit gegenstandslos --
+     * der Port zeichnet Untertitelspuren mit seiner eigenen Darstellung.
+     *
+     * Der Sprachteil fehlt: aus welchem Namen der Strom fuer Kanal 3 kommt,
+     * war nicht zu klaeren -- die beiden mitgefuehrten Zahlen sind die
+     * einzigen Kandidaten und keine davon ist als Dateiname belegt. Lieber
+     * kein Ton als ein geratener. */
+    int h592 = asb_pop_int(s);
+    if (h592 < 0 || h592 >= ASB_RADIO_MAX || !g_radio[h592].used) return;
+    asb_ensure_ui_text();
+    if (g_radio[h592].track > 0) {
+        asb_sub_track_play(g_radio[h592].track);
+        fprintf(stderr, "[asb] play_radio_message(%d): Spur '%s' gestartet\n",
+                h592, g_radio[h592].text);
+    } else {
+        fprintf(stderr, "[asb] play_radio_message(%d): keine Spur fuer '%s'\n",
+                h592, g_radio[h592].text);
+    }
+    g_radio[h592].used = 0;
 }
 
 static void api_593(asb_script_t *s)   /* [593] init_title_screen -- was mislabeled "trigger_op" (was already the right function, just not fully traced) */
@@ -20358,6 +20427,42 @@ void asb_subtitle_tracks_reset(void)
     g_asb_sub_track_count = 0;
 }
 
+/* (461) Der Ladeteil von `API[597]`, herausgezogen: `API[591]` braucht ihn
+ * ebenso. Gibt die 1-basierte Kennung zurueck oder 0. */
+static int asb_sub_track_get(const char *name)
+{
+    if (!name || !*name) return 0;
+    for (int i = 0; i < g_asb_sub_track_count; i++)
+        if (strcasecmp(g_asb_sub_tracks[i].name, name) == 0)
+            return g_asb_sub_tracks[i].loaded ? i + 1 : 0;
+    if (g_asb_sub_track_count >= ASB_MAX_SUBTITLE_TRACKS) {
+        fprintf(stderr, "[asb] Untertitelspuren: Pool voll, '%s' verworfen\n", name);
+        return 0;
+    }
+    int idx = g_asb_sub_track_count++;
+    snprintf(g_asb_sub_tracks[idx].name, sizeof(g_asb_sub_tracks[idx].name), "%s", name);
+    g_asb_sub_tracks[idx].loaded =
+        subtitle_resolve_and_load(name, &g_asb_sub_tracks[idx].track);
+    if (!g_asb_sub_tracks[idx].loaded) {
+        fprintf(stderr, "[asb] Untertitelspur: keine .TXT fuer '%s'\n", name);
+        return 0;
+    }
+    const TxtSubtitleTrack *t = &g_asb_sub_tracks[idx].track;
+    int timed = 0, last = 0;
+    for (int i = 0; i < t->count; i++)
+        if (t->cues[i].time > 0) { timed++; if (t->cues[i].time > last) last = t->cues[i].time; }
+    fprintf(stderr, "[asb] subtitle_track[%d] '%s' cues=%d timed=%d length=%ds\n",
+            idx, name, t->count, timed, last);
+    return idx + 1;
+}
+
+static void asb_sub_track_play(int handle)
+{
+    if (handle <= 0 || handle > g_asb_sub_track_count ||
+        !g_asb_sub_tracks[handle - 1].loaded) { ui_text_stop_subtitle_track(); return; }
+    ui_text_play_subtitle_track(&g_asb_sub_tracks[handle - 1].track);
+}
+
 static void api_597(asb_script_t *s)   /* [597] FUN_8c02a9ec  load_scene_subtitle_track */
 {
     /* DC: pops 1 ref (scene/cutscene name), builds a path via a real
@@ -20402,39 +20507,9 @@ static void api_597(asb_script_t *s)   /* [597] FUN_8c02a9ec  load_scene_subtitl
      * is also a FOURTH directive that comment never mentioned,
      * `#"name"`, which switches the FONT mid-track. See
      * `src/txt_loader.h`. */
-    const char *name = asb_pop_str(s);
-    if (!name || !*name) { asb_push_int(s, 0); return; }
-
-    for (int i = 0; i < g_asb_sub_track_count; i++)
-        if (strcasecmp(g_asb_sub_tracks[i].name, name) == 0) {
-            asb_push_int(s, g_asb_sub_tracks[i].loaded ? i + 1 : 0);
-            return;
-        }
-
-    if (g_asb_sub_track_count >= ASB_MAX_SUBTITLE_TRACKS) {
-        fprintf(stderr, "[asb] load_scene_subtitle_track: pool full, '%s' dropped\n", name);
-        asb_push_int(s, 0);
-        return;
-    }
-
-    int idx = g_asb_sub_track_count++;
-    snprintf(g_asb_sub_tracks[idx].name, sizeof(g_asb_sub_tracks[idx].name), "%s", name);
-    g_asb_sub_tracks[idx].loaded =
-        subtitle_resolve_and_load(name, &g_asb_sub_tracks[idx].track);
-
-    if (!g_asb_sub_tracks[idx].loaded) {
-        fprintf(stderr, "[asb] load_scene_subtitle_track: no .TXT for '%s'\n", name);
-        asb_push_int(s, 0);
-        return;
-    }
-
-    const TxtSubtitleTrack *t = &g_asb_sub_tracks[idx].track;
-    int timed = 0, last = 0;
-    for (int i = 0; i < t->count; i++)
-        if (t->cues[i].time > 0) { timed++; if (t->cues[i].time > last) last = t->cues[i].time; }
-    fprintf(stderr, "[asb] subtitle_track[%d] '%s' cues=%d timed=%d length=%ds\n",
-            idx, name, t->count, timed, last);
-    asb_push_int(s, idx + 1);
+    /* (461) Der Ladeteil steht jetzt in `asb_sub_track_get()`, weil
+     * `API[591]` denselben Weg geht. */
+    asb_push_int(s, asb_sub_track_get(asb_pop_str(s)));
 }
 
 static void api_598(asb_script_t *s)   /* [598] FUN_8c02aa38  set_active_subtitle_track */

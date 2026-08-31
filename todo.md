@@ -38224,3 +38224,59 @@ Die Verschraenkung belegen statt raten. Zwei Wege: entweder den AICA-Stereopfad 
 Kanalzahl geht bei `FUN_8c02b292` als `ADXT_Create(2, ...)` mit), oder die Datei numerisch pruefen --
 eine korrekt entschraenkte Sprachaufnahme hat zwei stark korrelierte Kanaele, eine falsch
 entschraenkte nicht. Das zweite laesst sich ohne Ohren entscheiden.
+
+---
+
+## (464) Die Verschraenkung gemessen statt geraten -- ein Byte je Kanal
+
+(463) hatte den Stereopfad ausdruecklich **nicht** gebaut, weil die Koernung der Verschraenkung nicht
+belegt war, und einen Weg genannt, sie ohne Ohren zu entscheiden: eine richtig entschraenkte
+Sprachaufnahme hat zwei stark korrelierte Kanaele, eine falsch entschraenkte nicht. Genau das.
+
+### Die Messung
+
+`STREAMS/SCENE32_RL.ADP`, vier denkbare Koernungen, Kanaele nach dem Entschraenken korreliert:
+
+    je Nibble    +0,100
+    je Byte      +0,999      <-
+    je 2 Byte    +0,016
+    je 4 Byte    -0,029
+
+Gegenprobe an `SCENE104_RL.ADP`: **+0,981** fuer dieselbe Koernung, alle anderen um null.
+
+**Ein Byte je Kanal, abwechselnd** -- Byte 0 zwei Abtastwerte links, Byte 1 zwei rechts, jeder Kanal
+mit eigenem Praediktor.
+
+### Die kurzen Klaenge entscheiden nichts, und das ist kein Widerspruch
+
+Die vier `ENCRIPTIONCODE*`-Dateien korrelieren unter **keiner** Koernung -- sie tragen echt
+verschiedenen Inhalt je Kanal, wie ein Oberflaechenklang es darf. Ihre Kanalpegel sind unter der
+gefundenen Aufteilung aber ausgewogen (RMS 1504 gegen 1808), also passt sie auch dort. Eine Probe,
+die bei manchen Faellen schweigt, ist keine, die ihnen widerspricht.
+
+### Gebaut
+
+`adpcm_decode_stereo()` in `sdk/impl/adpcm.c`, zwei Praediktoren, verschraenkte Ausgabe fuer OpenAL;
+`decode_adp_buffer()` waehlt danach, `pos_audio_play_2d()` nimmt `AL_FORMAT_STEREO16`.
+
+### Kontrollarm: drei Zahlen, die vorher nicht zusammenpassten
+
+    SCENE32_RL.ADP   5865856 Abtastwerte @ 44100 Hz, 2 Kanaele = 66,5 s
+    Untertitelspur   66 s
+    Dauerfeld i2     67
+
+Vorher kam der Strom mit 133,0 s heraus. Und der Monopfad ist unberuehrt: `GS_CUT03.ADP` weiterhin
+**23,6 s**, also bleibt auch die Messung aus (449) gueltig. `SCENE104_RL.ADP` faellt von 81,4 auf
+**40,7 s**.
+
+### Die Kette dahinter
+
+(462) hat die Dauer belegt -- (463) hat daran den Faktor 2 bemerkt -- (464) hat die Ursache
+gemessen. Keiner der drei Schritte haette allein gereicht; der erste war eine Feldbenennung, die
+nach nichts aussah.
+
+### Naechster Schritt
+
+`SCENE104_RL` laeuft in `S22_GS`, also greift das Funkmeldungssystem in mindestens zwei Levels. Ein
+Blick auf die uebrigen 27 Stereodateien waere jetzt billig: sie muessten alle mit halbierter Dauer
+und ausgewogenen Kanalpegeln herauskommen -- ein Korpuslauf statt Einzelfaelle.

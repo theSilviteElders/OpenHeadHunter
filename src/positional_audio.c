@@ -241,20 +241,6 @@ int pos_audio_play_2d(const char *adp_path)
     if (s_stream_buf == 0 || strcmp(s_stream_path, adp_path) != 0) {
         int n = 0, rate = 22050, ch = 1;
         int16_t *pcm = audio64_decode_adp_file(adp_path, &n, &rate, &ch);
-        if (pcm && ch != 1) {
-            /* (463) Zweikanalige Stroeme: der Dekoder in `sdk/impl/adpcm.c`
-             * fuehrt EINEN Praediktor. Auf einer verschraenkten Stereospur
-             * ergibt das die doppelte Laenge und Rauschen -- gemessen an
-             * `SCENE32_RL.ADP`, das als 133,0 s statt 66,5 s herauskam,
-             * waehrend Untertitelspur (66 s) und Dauerfeld (67 s) sich einig
-             * sind. Wie die Nibbles der beiden Kanaele verschraenkt sind, ist
-             * NICHT belegt; ein geratener Stereopfad waere Rauschen mit
-             * Absicht. Deshalb hier abgelehnt statt falsch gespielt. */
-            fprintf(stderr, "[pos_audio] '%s': %d Kanaele -- der ADPCM-Dekoder "
-                            "kann nur einen, nicht abgespielt\n", adp_path, ch);
-            free(pcm);
-            return -1;
-        }
         if (!pcm || n <= 0) {
             fprintf(stderr, "[pos_audio] 2D-Strom: '%s' nicht dekodierbar\n", adp_path);
             free(pcm);
@@ -262,11 +248,16 @@ int pos_audio_play_2d(const char *adp_path)
         }
         if (s_stream_buf) alDeleteBuffers(1, &s_stream_buf);
         alGenBuffers(1, &s_stream_buf);
-        alBufferData(s_stream_buf, AL_FORMAT_MONO16, pcm, n * 2, rate);
+        /* (464) Zweikanalige Stroeme werden jetzt richtig entschraenkt --
+         * `adpcm_decode_stereo()`, Koernung gemessen. `n` zaehlt Einzelwerte,
+         * die Dauer also n/(Kanaele*Rate). */
+        alBufferData(s_stream_buf, (ch == 2) ? AL_FORMAT_STEREO16 : AL_FORMAT_MONO16,
+                     pcm, n * 2, rate);
         free(pcm);
         snprintf(s_stream_path, sizeof(s_stream_path), "%s", adp_path);
         fprintf(stderr, "[pos_audio] 2D-Strom geladen: %s -- %d Abtastwerte @ %d Hz, "
-                        "%d Kanal = %.1f s\n", adp_path, n, rate, ch, (double)n / (double)rate);
+                        "%d Kanal/Kanaele = %.1f s\n", adp_path, n, rate, ch,
+                (double)n / (double)(rate * (ch > 0 ? ch : 1)));
     }
     ALuint buf = s_stream_buf;
     if (!buf) return -1;

@@ -37883,3 +37883,53 @@ Balken 3: **44,4 % -> 44,6 % (276/619)**.
 (Platz, Wert) und traegt denselben falschen Farbnamen. Es haengt an `FUN_8c09fe68`/`FUN_8c09ff64` --
 dieselbe Familie, aber ein anderer Block; der Beleg fuer die Umbenennung muss dort eigens geholt
 werden und nicht aus dieser Runde uebernommen.
+
+---
+
+## (458) `API[610]`: eine Blende, keine Farbe -- und bewusst nicht verdrahtet
+
+Der naechste Schritt aus (457), mit **eigenem** Beleg statt einer Uebernahme.
+
+### Die Kette
+
+`FUN_8c02ac88` poppt zwei Werte und ruft `FUN_8c09ff64(zweiter, erster)`, das an
+`FUN_8c09fe68(0, pegel, kanal, dauer)` weitergibt:
+
+    pegel = FUN_8c09ecb8(0, 1.0, pegel);       // dieselbe [0,1]-Klemme wie API[607]
+    kanal 0 -> _DAT_8c24d888 / 88c / 890       (aktuell / Ziel / Schritt)
+    kanal 1 -> _DAT_8c24d894 / 898 / 89c
+    dauer == 0 : aktuell = Ziel = pegel        (sofort)
+    sonst      : Ziel = pegel, Schritt = (pegel - aktuell) / dauer
+
+Zwei Kanaele mit je einem (aktuell, Ziel, Schritt)-Tripel und einer Schrittweite aus einer Dauer:
+das ist eine **Blende**.
+
+### Die Leser bestaetigen es
+
+`FUN_8c09ed38` ist derselbe Rampenschrittmacher, der auch die vier Pegel aus `API[607]` liest, und
+**`FUN_8c09f72a` wird je Bild aus der Hauptschleife `FUN_8c04efe0` gerufen** (Zeile 61 dort).
+
+Ein Farbwert braucht keinen Schrittmacher im Bildtakt.
+
+### Nicht verdrahtet -- und der Grund gehoert dazu
+
+Dieser Port hat genau **einen** Musikpegel (`a64SetMusicVolume`), und den setzt seit (457) bereits
+`API[607]`. Ein zweiter Schreiber auf dieselbe Zahl machte beide bedeutungslos: man saehe nur, wer
+zuletzt kam, und Balken 3 zaehlte trotzdem beide. Ausserdem ist nicht belegt, wofuer die zwei
+Kanaele stehen -- Musik gegen Sprache? zwei der vier ADX-Stromplaetze? Ohne das waere die Zuordnung
+geraten.
+
+Balken 3 bleibt bei 44,6 % (276/619). Das ist der richtige Wert: es wurde nichts umgesetzt, nur
+etwas richtig benannt.
+
+### Zwei falsche Namen aus einer Wurzel
+
+`API[607]` und `API[610]` trugen beide einen Farbnamen, und beide hingen an derselben Annahme --
+`API[609]` sei ein HUD-Meldungssystem. Es ist Musik. Ein Name, der auf der Identitaet einer
+Nachbar-API ruht, faellt mit ihr; das ist die uebertragbare Lehre, nicht die Umbenennung selbst.
+
+### Naechster Schritt
+
+Im selben Datenbereich sitzen weitere Kandidaten mit demselben Verdacht. Ein Scan ueber alle
+untaetigen Handler, deren Kommentar das Wort "notification" oder "color" traegt, wuerde zeigen, wie
+weit diese eine falsche Voraussetzung noch reicht.

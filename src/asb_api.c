@@ -20817,27 +20817,36 @@ static void api_609(asb_script_t *s)   /* [609] FUN_8c02abd4  play_music_track -
     music_play(name, a, b);
 }
 
-static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88  set_hud_notification_slot_color (tentative) */
+static void api_610(asb_script_t *s)   /* [610] FUN_8c02ac88  set_music_fade_channel(kanal, pegel) */
 {
-    /* DC: pops 2 ints, forwards to FUN_8c09ff64 -> FUN_8c09fe68(0,
-     * param_1, param_2, ...) -- confirmed operating in the same
-     * `0x8c24dxxx` global region as the already-documented HUD-
-     * notification system (`API[609]`/`show_hud_notification`,
-     * `API[607]`/`set_hud_notification_color` above): runs a popped
-     * value through the identical clamp-toward-`1.0` utility
-     * (`FUN_8c09ecb8`) `API[607]` already uses, then, selected by a
-     * slot index (`0`/`1` observed), writes a 3-field group
-     * (`_DAT_8c24d888`-`_8a0`, base/mid/target-shaped) -- reads as
-     * setting one color channel of a specific notification slot,
-     * complementing `API[607]`'s all-4-channels-at-once setter. Exact
-     * argument-to-field mapping not fully unwound (the wrapper's own 2
-     * popped values don't obviously cover the full 4-parameter target
-     * signature -- likely a fixed-index sibling among several such
-     * wrappers). 41 real corpus call sites across 15 scripts. Ground-
-     * truthed via FUN_8c02ac88/FUN_8c09ff64/FUN_8c09fe68/FUN_8c09ecb8
-     * (partial); see API[607]/[609] above for the shared HUD-
-     * notification writeup. No such system exists on this port, so pop
-     * shape was already correct (label-only fix). */
+    /* (458) UMBENANNT, mit eigenem Beleg -- nicht aus (457) uebernommen. Der
+     * Name war `set_hud_notification_slot_color (tentative)` und stuetzte sich
+     * auf dieselbe falsche Voraussetzung wie `API[607]`: dass `API[609]` ein
+     * HUD-Meldungssystem sei. Es ist Musik.
+     *
+     * Die Kette: `FUN_8c02ac88` poppt zwei Werte und ruft
+     * `FUN_8c09ff64(zweiter, erster)`, das an `FUN_8c09fe68(0, pegel, kanal,
+     * dauer)` weitergibt. Dort:
+     *
+     *   pegel = FUN_8c09ecb8(0, 1.0, pegel);      // dieselbe [0,1]-Klemme
+     *   kanal 0 -> _DAT_8c24d888 / 88c / 890      (aktuell / Ziel / Schritt)
+     *   kanal 1 -> _DAT_8c24d894 / 898 / 89c
+     *   dauer == 0 : aktuell = Ziel = pegel       (sofort)
+     *   sonst      : Ziel = pegel, Schritt = (pegel - aktuell) / dauer
+     *
+     * Also zwei Kanaele mit je einem (aktuell, Ziel, Schritt)-Tripel -- eine
+     * **Blende**, keine Farbe. Die Leser bestaetigen es: `FUN_8c09ed38` ist
+     * derselbe Rampenschrittmacher, der auch die vier Pegel aus `API[607]`
+     * liest, und `FUN_8c09f72a` wird **je Bild** aus der Hauptschleife
+     * `FUN_8c04efe0` gerufen. Ein Farbwert braucht keinen Schrittmacher im
+     * Bildtakt.
+     *
+     * NICHT VERDRAHTET, und zwar mit Grund: dieser Port hat genau einen
+     * Musikpegel (`a64SetMusicVolume`), und den setzt seit (457) bereits
+     * `API[607]`. Ein zweiter Schreiber auf dieselbe Zahl machte beide
+     * bedeutungslos -- man saehe nur, wer zuletzt kam. Wofuer die zwei
+     * Kanaele genau stehen (Musik gegen Sprache? zwei Stromplaetze?) ist
+     * ausserdem nicht belegt. 41 Aufrufstellen in 15 Skripten. */
     asb_pop_int(s); asb_pop_int(s);
 }
 

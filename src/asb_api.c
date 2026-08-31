@@ -12024,24 +12024,34 @@ static void api_294(asb_script_t *s)   /* [294] FUN_8c026820  clear_map_target_s
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_296(asb_script_t *s)   /* [296] FUN_8c026850  set_active_radar_map (tentative) */
+static void api_296(asb_script_t *s)   /* [296] FUN_8c026850  set_active_radar_map */
 {
-    /* DC: pops 1 int (map index) and forwards to FUN_8c08c4d0 --
-     * confirmed via the identical globals (`DAT_8c14d78c`-counted
-     * pool, base `-0x73dba08c`) as another entry point into the same
-     * pause-menu `MAP`-tab cluster `API[292]`/`create_or_get_radar_
-     * map_instance` and `API[297]`/`update_radar_icon_position` above
-     * already ground-truthed. Bounds-checks the index against the
-     * live instance count, then sets `DAT_8c14d790` (a "current active
-     * map" index global) and caches 2 fields from the selected
-     * instance into shortcut globals (`_DAT_8c245f68`/`_6c`) --
-     * reads as "make this map instance the one currently displayed,"
-     * the natural companion to `API[292]`'s create-or-get call. 68
-     * real corpus call sites across 67 scripts. Ground-truthed via
-     * FUN_8c026850/FUN_8c08c4d0; see API[292] above for the full MAP-
-     * tab cluster writeup. No radar/map-tab UI exists on this port,
-     * so pop shape was already correct (label-only fix). */
-    asb_pop_int(s);
+    /* DC: pops 1 int (map index) and forwards to FUN_8c08c4d0 -- confirmed via
+     * the identical globals (`DAT_8c14d78c`-counted pool, base `-0x73dba08c`)
+     * as `API[292]`/`create_or_get_radar_map_instance` and
+     * `API[297]`/`update_radar_icon_position`. Bounds-checks the index against
+     * the live instance count, then sets `DAT_8c14d790` (the "current active
+     * map" index) and caches 2 fields of the selected instance into shortcut
+     * globals. Reads as "make this map instance the one currently displayed".
+     *
+     * (455) VERDRAHTET, und der alte Schlusssatz war stale: er sagte "No
+     * radar/map-tab UI exists on this port". Doch -- `src/map_hud.c` fuehrt
+     * denselben Pool, `API[292]` legt dort an und `API[297]` setzt die
+     * Regionen; nur die Auswahl fehlte. `map_hud_set_active()` gab es bereits,
+     * mit derselben Bereichspruefung wie `FUN_8c08c4d0` und einem echten
+     * Leser (`active_index()` im Zeichenpfad) -- aber ohne einen einzigen
+     * Aufrufer. Diese Zeile weckt vorhandenen Code, sie erfindet keinen. */
+    int idx296 = asb_pop_int(s);
+    map_hud_set_active(idx296);
+    {
+        static int shown = 0;
+        if (shown < 6) {
+            shown++;
+            const char *nm = map_hud_name(idx296);
+            fprintf(stderr, "[asb] set_active_radar_map(%d) -> '%s' (von %d Karten)\n",
+                    idx296, nm ? nm : "-", map_hud_count());
+        }
+    }
 }
 
 static void api_297(asb_script_t *s)   /* [297] FUN_8c026874  set_map_region_label(name, x5 floats, idx) -- the ref is a LABEL, not an icon id */

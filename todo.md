@@ -37708,3 +37708,65 @@ nicht anfasse.
 
 Entweder die eine Zeile in `game_main.c` (Ihre Entscheidung), oder zurueck zum grossen Rueckstand:
 Balken 3 steht bei 44,3 %, 345 APIs sind weiterhin nur stapelrichtig.
+
+---
+
+## (455) Der Filter, der etwas findet: untaetig UND Untersystem vorhanden
+
+Zurueck zum Rueckstand. Balken 3 stand bei 44,3 %, 345 APIs nur stapelrichtig. Die Rangliste nach
+Aufrufhaeufigkeit ist als Technik ausgereizt -- der Spitzenreiter zeigt genau, warum:
+
+    API[244] set_player_target_mode   223 Stellen / 68 Skripte
+
+ist **bereits vollstaendig ausgelesen und bewusst nicht umgesetzt** (2026-08-24): alle Aufrufstellen
+uebergeben Modus 3, der einzige Effekt waere ein Schreibvorgang in ein Feld, das dieser Port nicht
+hat und niemand liest. Balken 3 haette ihn gezaehlt, das Spiel haette nichts gemerkt.
+
+Der bessere Filter ist nicht "wie oft gerufen", sondern **"untaetig, obwohl das Untersystem hier
+schon steht"**. Damit faellt sofort etwas heraus:
+
+    API[296] set_active_radar_map   89 Stellen / 87 Skripte
+
+Sein Kommentar schloss mit "No radar/map-tab UI exists on this port". Das ist **stale**:
+`src/map_hud.c` fuehrt denselben Pool, `API[292]` legt dort Karten an, `API[297]` setzt die Regionen
+-- beide laengst verdrahtet. Es fehlte allein die Auswahl. Und `map_hud_set_active()` **gab es
+bereits**, mit derselben Bereichspruefung wie `FUN_8c08c4d0` und einem echten Leser
+(`active_index()` im Zeichenpfad) -- aber ohne einen einzigen Aufrufer im ganzen Port.
+
+### Eine Zeile, und sie weckt vorhandenen Code
+
+    int idx296 = asb_pop_int(s);
+    map_hud_set_active(idx296);
+
+### Kontrollarm -- und der erste Versuch war stumpf
+
+`S22_GS` hat **eine** Karte. Dort waehlt `API[296]` Index 0, und `active_index()`s Rueckfall haette
+dieselbe genommen: richtig verdrahtet, aber nicht unterscheidbar. Also ein Level mit mehreren:
+
+    [asb] set_active_radar_map(2) -> 'F1_MAP' (von 4 Karten)
+    [map-test] [0] 'B2_MAP'   label='B2' bank=144 tag=-5000 surfaces=1 bounds y[0,0]
+    [map-test] [1] 'B1_A_MAP' label='B1' bank=145 tag=200   surfaces=6 bounds y[406,406]
+    [map-test] [2] 'F1_MAP'   label='F1' bank=147 tag=700   surfaces=7 bounds y[772,829]
+    [map-test] [3] 'F2_MAP'   label='F2' bank=148 tag=1200  surfaces=5 bounds y[1302,1302]
+
+`S37_39_MALL_SF` fuehrt die vier Stockwerke der Mall. Das Skript waehlt **Index 2 = F1**, waehrend
+der Rueckfall Index 0 = **B2** genommen haette -- das Untergeschoss statt der ersten Etage. Andere
+Karte, andere Flaechenzahl, andere Hoehe (y=772..829 gegen y=0). Das ist ein sichtbarer Unterschied,
+kein Schreibvorgang ins Leere.
+
+Balken 3: **44,3 % -> 44,4 % (275/619)**.
+
+### Was ich nicht behaupte
+
+Ein Bild des Kartenfelds habe ich versucht (`HH_MAP_SHOW=1` plus SIGUSR1) und **nicht bekommen** --
+die Aufnahme ist nicht geschrieben worden. Der Beleg steht auf den Zahlen: Name, Bank, Marke,
+Flaechenzahl und Ausdehnung der gewaehlten Karte unterscheiden sich eindeutig von der, die der
+Rueckfall genommen haette. Ein Bild waere schoener; es fehlt.
+
+### Naechster Schritt
+
+Denselben Filter weiterfahren. Naechste Kandidaten aus der Rangliste, deren Untersystem hier steht:
+`API[607]` (`set_hud_notification_color`, 108 Stellen -- der Port hat `ui_text`/`indicator`) und
+`API[374]` (`init_menu_and_level_sfx_banks`, 104 Stellen -- der Port hat den Klanggruppen-Cache).
+Beider Kommentare enden ebenfalls auf "No such system exists on this port"; ob das noch stimmt, ist
+genau die Frage, die diese Runde einmal beantwortet hat.

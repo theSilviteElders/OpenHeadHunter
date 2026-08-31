@@ -37644,3 +37644,67 @@ Denselben Blick zweimal nebeneinander: ein `scene_preview`-Bild und ein Spielbil
 Position, mit gezaehlten Drawcalls in beiden. Der Zaehler steht im Debug-Overlay des Spiels
 (`DRAWCALLS`) und liesse sich in `scene_preview` genauso melden; weichen die Zahlen stark ab, fehlt
 dem Spiel an dieser Stelle Geometrie, nicht Textur.
+
+---
+
+## (454) Vier Dinge ausgeschlossen, der Ort gefunden -- und er liegt im Arbeitsstand
+
+Fortsetzung von (453). Der naechste Schritt dort war ein Drawcall-Vergleich beider Renderwege von
+derselben Kameraposition. `tools/scene_preview.c` meldet die Zahlen jetzt selbst.
+
+### Der Vergleich
+
+    Spiel, Bild 240 der Cutscene   DRAWCALLS 11427   TRIS 30667
+    scene_preview, dieselbe Kamera DRAWCALLS  4624   TRIS 12548
+
+Das Spiel zeichnet **mehr als doppelt so viel**. "Dem Spiel fehlt Geometrie" ist damit widerlegt --
+es fehlt nicht, es ist zu viel da und trotzdem grau.
+
+### Auch die Neigungsachse stimmt
+
+Dieselbe objektive Probe wie in (447), diesmal ueber die Neigung, 21 898 Datensaetze:
+
+    p = rot[1], y = -rot[2]  (aktuell)   Median  8,4°   innerhalb 30°: 88,7 %
+    p = -rot[1], y = -rot[2]             Median 14,8°                  80,3 %
+    p = rot[0],  y = -rot[2]             Median 11,6°                  89,3 %
+    p = -rot[0], y = -rot[2]             Median 11,6°                  89,7 %
+
+Der gebaute Fall ist der beste. Die Ausrichtungskonvention ist nicht der Fehler.
+
+### Das Umstellungsexperiment -- und es ist schiefgegangen
+
+Hypothese: der Port transformiert alle Weltgeometrie in der CPU **waehrend** die Szene ihr Bild baut
+(`AGENTS.md`: "software pre-transform ... vertices are submitted before render_contexts() flushes
+them"). Wer die Kamera erst danach stellt, kommt fuer dieses Bild zu spaet. Also `acm_play_tick()`
+**vor** das Szenenupdate gezogen.
+
+Ergebnis: **schlechter.** Die Bilder wurden fast leer. Der Grund ist derselbe wie in (447):
+`level_frame_camera()` setzt **innerhalb** des Szenenupdates jedes Bild `CAMERA_FOLLOW` und rechnet
+die Kamera neu -- was davor gesetzt wird, ist garantiert ueberschrieben. Zurueckgesetzt.
+
+Die Hypothese ist damit nicht widerlegt, aber der Ort davor ist es. Beide Enden von
+`scene_update()` sind falsch: davor wird ueberschrieben, danach ist es zu spaet.
+
+### Wo es hingehoert
+
+Es gibt **keinen richtigen Einhaengepunkt ausserhalb von `game_main.c`**. Gebraucht wird eine Stelle,
+die nach `level_frame_camera()` und vor der Weltdurchreichung liegt -- und das ist der Rumpf von
+`level_scene_update()` selbst. Die kleinste Aenderung dort waere eine Zeile in
+`level_frame_camera()`:
+
+    if (acm_play_active()) return;    /* die Cutscene fuehrt die Kamera */
+
+`game_main.c` ist Arbeitsstand des Nutzers; ich habe sie deshalb **nicht** eingebaut, sondern benenne
+sie hier genau.
+
+### Bilanz dieser Kette
+
+Von (452) bis hier wurden vier Erklaerungen ausgeschlossen -- fehlende Texturen, fehlende Geometrie,
+falsche Position, falsche Ausrichtung -- jede mit einer Messung, keine mit einem Urteil. Der
+verbleibende Grund ist die Reihenfolge im Bild, und der Ort dafuer liegt in einer Datei, die ich
+nicht anfasse.
+
+### Naechster Schritt
+
+Entweder die eine Zeile in `game_main.c` (Ihre Entscheidung), oder zurueck zum grossen Rueckstand:
+Balken 3 steht bei 44,3 %, 345 APIs sind weiterhin nur stapelrichtig.

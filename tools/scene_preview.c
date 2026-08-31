@@ -899,6 +899,12 @@ int main(int argc, char **argv)
     fseek(chk, 0, SEEK_END);
     long sz = ftell(chk);
     fclose(chk);
+    /* (454) Dieselben Zahlen, die das Debug-Overlay des Spiels oben links
+     * zeigt. Damit lassen sich beide Renderwege von DERSELBEN Kameraposition
+     * vergleichen: weichen sie stark ab, fehlt einem von beiden Geometrie --
+     * eine andere Frage als eine fehlende Textur. */
+    fprintf(stderr, "[scene] DRAWCALLS %d  TRIS %d\n",
+            kmyGetDrawCallCount(), kmyGetTriCount());
     fprintf(stderr, "[scene] geschrieben: %s (%ld Byte)\n", out, sz);
     return 0;
 }

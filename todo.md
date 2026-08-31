@@ -38618,3 +38618,85 @@ Das Kistensystem ist damit bis auf die Schiebeinteraktion geschlossen. Diese hae
 Spielerzustand 8 in `FUN_8c10ba30`; `push_grid.c` haelt Belegung, Aktivflagge und Objektplaetze
 bereits in der Form, die `FUN_8c048a0a` liest. Wer sie angeht, faengt bei `FUN_8c10ba30` an und
 klaert zuerst, was Zustand 8 setzt.
+
+---
+
+## (469) `0x1020` aufgeloest: API[51] nimmt einen Objekttyp aus den Modifier-Volumes
+
+Nach (468) zurueck zur Rangliste. `tools/wiring_inventory.py` fuehrt sie unveraendert an:
+
+    API  Treffer Skripte Verdikt  Teilsystem      Etikett
+     51    163     25    HAVE     object.state    set_object_type_subrecord_flags_0x1020 (tentativ)
+
+163 Stellen -- mit Abstand der groesste verbliebene Hebel, und der Kommentar sagte seit Monaten:
+*"`0x1020` bleibt **ungeloest**: es ist das einzige Vorkommen dieser Konstante im ganzen
+Dekompilat, also zwei getrennt benutzte Bits zusammengefasst, und kein Verbraucher, der eines von
+beiden prueft, wurde gefunden."*
+
+Beides ist jetzt geklaert, und das Verdikt `HAVE` war falsch.
+
+### Welches Wort das ist
+
+`FUN_8c0a16b0` laeuft ueber alle Unterobjekte eines Objekttyps und ODERt `0x1020` in die **u16 an
+Offset 0** jedes 0x10-Byte-Satzes des Feldes bei `sub+0x68` (Anzahl bei `sub+0x64`).
+
+Dasselbe Feld indiziert `FUN_8c0b935c` -- der SURF/SIND-Leser, dessen Ergebnis dieser Port in
+`aob_loader.c` nachbaut:
+
+    puStack_2c = (ushort *)(surf_index * 0x10 + *(int *)(obj + 0x68));
+    *puStack_2c = *puStack_2c | 0x10;
+
+`0x10` ist ADDI. Es ist also das **Flagwort der Oberflaeche**, dessen Bits `AGENTS.md` schon
+auflistet (0,1 = UV-Wiederholung, 2,3 = Filter, 4 = ADDI, 6 = NFOG). Bit 5 fehlte darin.
+
+### Warum es zwei Bits sind
+
+`0x1020` = Bit 5 **und** Bit 12. Und `0x20 << 7 == 0x1000`. Der ENVM-Pfad legt die Kopie der
+zweiten Schicht um 7 nach links verschoben in dieselbe u16 -- genau die Gestalt, die `AGENTS.md`
+fuer "ADDI impliziert NFOG" bereits beschreibt (`0x10 << 7 == 0x800`, `0x40 << 7 == 0x2000`).
+Es ist **ein Bit, zweimal geschrieben**: einmal fuer die Grundschicht, einmal fuer die Spiegelung.
+Deshalb sah die Konstante wie ein unerklaertes Paar aus.
+
+### Der Verbraucher
+
+`FUN_8c0c3fa4`, der Polygonkopf-Bauer, liest dasselbe Wort zweimal -- einmal je Schicht:
+
+    if ((flags & 0x20) == 0) cmd_bits = 0x80; else cmd_bits = 0;
+    *hdr = *hdr & maske | cmd_bits | ...;
+
+`0x80` in Wort 0 eines PowerVR2-Polygonkopfes ist Bit 7 des Obj-Control-Feldes. Gegengeprueft an
+KOS' eigenem `dc/pvr.h` aus `dreamcast-docs/`:
+
+    #define PVR_TA_CMD_MODIFIER_SHIFT      7    /* Modifier-Volume aktiv   */
+    #define PVR_TA_CMD_MODIFIERMODE_SHIFT  6    /* 0 = Cheap Shadow        */
+
+Die Vorgabe ist also "diese Flaeche ist von Modifier-Volumes betroffen", und `API[51]` schaltet das
+fuer **jede Flaeche jedes Unterobjekts eines Objekttyps** ab. Sein richtiger Name:
+`exclude_object_type_from_modifier_volumes` -- der Typ **empfaengt keinen billigen Schatten mehr**.
+
+### Ein Schreiber, ein Leser, ein Hardwarebit
+
+Eine Suche nach `| 0x20` ueber das ganze Dekompilat findet die Zuweisung in einem Texturallokator,
+einer Divisionsroutine und einem Zahlenformatierer -- in **keinem** der AOB-Tag-Handler. Kein
+SURF-Untertag setzt Bit 5. `API[51]` ist sein einziger Schreiber, `FUN_8c0c3fa4` sein einziger
+Leser. `AGENTS.md`s Flagwort-Tabelle hat jetzt beide Zeilen.
+
+### Warum es trotzdem nicht verdrahtet wird
+
+Weil dieser Port keine Modifier-Volumes hat. `sdk/impl/kamui2.c`s `modifier_inst` ist trotz des
+Namens das **Mischverfahren**, kein Volumen; `src/object_type.c`s Bodenschatten ist ein flaches
+gemischtes Viereck auf Bodenhoehe, das keinen Empfaengertest kennt, den man abschalten koennte.
+Die empfangende Haelfte muesste man erfinden -- und das waere keine Portierung.
+
+Das Verdikt `HAVE / object.state` der Rangliste war also falsch: das Teilsystem ist der
+**Renderer**, nicht der Objektzustand. Das Werkzeug rat aus dem Etikett, und das Etikett war
+`set_object_type_subrecord_flags_0x1020`. Der Nachweis ist immer der Verbraucher, nie der Name --
+dieselbe Lehre wie bei `API[368]` und `API[88]`.
+
+### Naechster Schritt
+
+Aus derselben Rangliste sind noch offen, mit echtem Teilsystem hier: `API[500]
+spawn_sewer_rats(count,x,y,z)` (15 Stellen, 7 Skripte) und `API[554] spawn_searchlight` (10
+Stellen). Beide sitzen auf `object.c`s Erzeugerpfad, den dieser Port hat. `API[500]` zuerst -- die
+Ratten sind sichtbar und pruefbar, und `S37_39_MALL_SEWER` ist nach (467)/(468) ohnehin das Level,
+das hier gerade im Bild steht.

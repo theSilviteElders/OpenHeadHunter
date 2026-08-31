@@ -184,7 +184,15 @@ The surface **flag word** is a u16 at the start of each 16-byte surface record, 
 | 0,1 | init `3` | UV wrap enables; `~flags & 3` → TSP clamp (16-15), so **wrap is the normal state** |
 | 2 | `FILT`+`BILI` | `(flags & 0xc) << 11` → TSP filter (14-13); **point sampling is the default** |
 | 4 | `ADDI` | forces the translucent path AND swaps the DST blend factor to One (additive) |
+| 5 | *nothing on disk* — only `API[51]` | `(flags & 0x20) == 0` → word 0 gets `0x80` = Obj Control bit 7, **modifier-volume enable**. Set the bit and the surface stops receiving the cheap shadow. Added 2026-08-31, `todo.md` (469) |
 | 6 | `NFOG` | fog control bit 23 → **No Fog** |
+| 12 | *nothing on disk* — only `API[51]` | bit 5's layer-2 twin (`0x20 << 7`), same meaning for the ENVM reflection pass |
+
+Bits 5 and 12 are the only ones **no SURF sub-tag ever sets**: a scan for `| 0x20` over the whole
+decompile finds it in a texture allocator, a divide routine and a string formatter, nowhere in the
+tag handlers. `API[51]` is their sole writer, `FUN_8c0c3fa4` their sole reader — which is what
+finally explained its `0x1020`, previously recorded as "the only occurrence of that constant in the
+entire ROM".
 
 `IILI`/`CURI`/`IMLI` are **not supported by the shipping engine** — they fall through to the
 `"ERROR: A Face didn't have a mate..."` handler. `COLO` clears the texture slot (colour-only

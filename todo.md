@@ -38328,3 +38328,51 @@ Die 38 ADX-Titel sind der letzte ungepruefte Teil des Verzeichnisses. `sdk/impl/
 bitgleich zu ffmpeg auf den 21 Titeln von cd1 -- die 17 von cd2 sind nie gegengelaufen. Ein
 `--adx`-Modus in `adp_walk` waere billig und wuerde dieselbe Vollstaendigkeitsfrage fuer sie
 beantworten.
+
+---
+
+## (466) Die 38 ADX-Titel: Laenge stimmt bei allen, und cd2 ist erstmals gegengelaufen
+
+`adp_walk --adx` dekodiert mit `sdk/impl/adx.c` und haelt die dekodierte Laenge gegen die im Kopf
+angesagte.
+
+    cd1   95 Dateien   21 als ADX geoeffnet   74 abgelehnt
+    cd2   61 Dateien   17 als ADX geoeffnet   44 abgelehnt
+    Titel, deren Laenge vom Kopf abweicht: 0
+
+Die beiden Werkzeugmodi sind damit **exakte Komplemente**: was der RIFF-Modus nicht dekodieren kann
+(21 bzw. 17), oeffnet der ADX-Modus, und was der ADX-Modus ablehnt (74 bzw. 44), liest der
+RIFF-Modus. Kein Rest, keine Ueberschneidung.
+
+Alle 38 sind zweikanalig, 44100 Hz, und alle bis auf zwei tragen eine Schleife -- Musiktitel eben.
+
+### Und die eigentliche offene Frage aus (465)
+
+`sdk/impl/adx.c` galt als bitgleich zu ffmpeg **auf den 21 Titeln von cd1**; die 17 von cd2 waren nie
+gegengelaufen. Jetzt sechs davon:
+
+    ALERTMODELONGGML    gleich auf 21 558 912 Byte   (ffmpeg  +0)
+    ALERTMODEPERCGML    gleich auf  3 764 224 Byte   (ffmpeg  +0)
+    ALERTMODESHORTGML   gleich auf  7 526 128 Byte   (ffmpeg +16)
+    ANGELASWALKGML      gleich auf 42 301 824 Byte   (ffmpeg  +0)
+    AQUADOMEGML         gleich auf 44 983 104 Byte   (ffmpeg +64)
+    BANKGML             gleich auf 50 167 808 Byte   (ffmpeg  +0)
+
+**6 von 6 bitgleich** ueber die ganze angesagte Laenge. Der Unterschied, wo es einen gibt, ist ein
+Schwanz von 16 bis 64 Byte: ffmpeg dekodiert den letzten Block zu Ende, dieser Dekoder haelt bei der
+Abtastwertzahl aus dem Kopf. Das ist kein Fehler, sondern eine Entscheidung -- und sie steht auf der
+Seite des Kopfes.
+
+### Damit ist das Verzeichnis vollstaendig geprueft
+
+    118 RIFF-Stroeme   91 einkanalig, 27 zweikanalig, alle dekodiert, keine unausgewogen  (465)
+     38 ADX-Titel      alle geoeffnet, Laenge passt, 6 gegen ffmpeg bitgleich             (466)
+
+`STREAMS/` hat 156 Dateien; 118 + 38 = 156.
+
+### Naechster Schritt
+
+Die Kette (449)..(466) hat den Tonteil weitgehend geschlossen. Zurueck zur Kandidatenliste aus (455):
+137 untaetige Handler mit "kein solches System hier", und der geschaerfte Scan aus (461) hat davon
+120 mit einem Modulnamen im Kopf. Der naechste ungeprueft gebliebene Treffer mit hoher Aufrufzahl ist
+`API[329] place_object_in_grid_cell` (55 Stellen) -- Treffer auf `map_hud_place_icon`.

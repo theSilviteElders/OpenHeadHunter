@@ -129,7 +129,7 @@ aoa_walk: tools/aoa_walk.o sdk/external/aob_viewer/aob_anim.o sdk/external/aob_v
 tools/adp_walk.o: tools/adp_walk.c
 	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
 
-adp_walk: tools/adp_walk.o sdk/impl/audio64.o sdk/impl/adpcm.o
+adp_walk: tools/adp_walk.o sdk/impl/audio64.o sdk/impl/adpcm.o sdk/impl/adx.o
 	$(CC) $(CFLAGS) -o $@ $^ $(shell pkg-config --libs sdl2) -lm
 
 acm_walk: tools/acm_walk.o src/acm_loader.o

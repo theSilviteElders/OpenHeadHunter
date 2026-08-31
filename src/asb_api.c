@@ -50,6 +50,7 @@
 #include "positional_audio.h"
 #include "hud_radar.h"
 #include "map_hud.h"
+#include "push_grid.h"
 #include "level_spawns.h"   /* generated -- tools/gen_level_spawns.py */
 #include "game_mode.h"
 #include <stdio.h>
@@ -12801,7 +12802,7 @@ static void api_327(asb_script_t *s)   /* [327] show_multiline_message(text_ref)
     asb_push_int(s, 0);
 }
 
-static void api_328(asb_script_t *s)   /* [328] FUN_8c0270c8  activate_grid_row (tentative) */
+static void api_328(asb_script_t *s)   /* [328] FUN_8c0270c8  activate_crate_grid */
 {
     /* DC: pops 1 int (row_index) and forwards to FUN_8c0489e8, which
      * writes `1` into 2 fields: `&DAT_8c1492ec + row_index*0x6c` --
@@ -12820,12 +12821,19 @@ static void api_328(asb_script_t *s)   /* [328] FUN_8c0270c8  activate_grid_row 
      * issues" list) manifesting in this script, not a new bug found
      * here. 33 real corpus call sites across 13 scripts. Ground-
      * truthed via FUN_8c0270c8/FUN_8c0489e8; see API[329] above for
-     * the shared grid-table writeup. No such grid system exists on
-     * this port, so pop shape was already correct (label-only fix). */
-    asb_pop_int(s);
+     * the shared grid-table writeup.
+     *
+     * 2026-08-31 -- IMPLEMENTED, and the closing claim above ("no such
+     * grid system exists on this port") is RETRACTED: the *table* is
+     * static ROM data, so the system could always be brought over
+     * wholesale. See src/push_grid.c. 33 sites, grid indices 0..29 --
+     * exactly the 30 records the ROM table holds. */
+    int grid = asb_pop_int(s);
+    if (!push_grid_activate(grid))
+        fprintf(stderr, "[asb] activate_crate_grid: Gitter %d gibt es nicht\n", grid);
 }
 
-static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0  place_object_in_grid_cell (tentative) */
+static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0  place_crate_in_grid */
 {
     /* DC: pops (col_index, row_index, object_ref) and forwards to
      * FUN_8c048842(object_ref, row_index, col_index): indexes a
@@ -12847,8 +12855,111 @@ static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0  place_object_in_gr
      * scripts). Ground-truthed via FUN_8c0270f0/FUN_8c048842/
      * FUN_8c011130. No such grid-placement system exists on this
      * port, so pop the 3 values to keep the stack balanced (previous
-     * stub already did this correctly -- label-only fix). */
-    asb_pop_int(s); asb_pop_int(s); asb_pop_int(s);
+     * stub already did this correctly -- label-only fix).
+     *
+     * 2026-08-31 -- IMPLEMENTED, and two things above are corrected.
+     * (a) "plausibly for a puzzle/inventory-grid ... not confirmed by
+     * any string": it is confirmed now. Every one of the 55 call sites
+     * spawns its object two instructions earlier out of `Crate\` +
+     * `CrateN` (API[49] -> API[14]), and the DC's per-frame probe over
+     * the same table (FUN_8c048a0a, on-foot mode only) asks whether the
+     * player may push or pull the crate in front of him, feeding
+     * FUN_8c10ba30 with (can_push, can_pull, direction_ok). Each cell
+     * is 4 bytes: push flag, pull flag, 4-bit direction mask, occupied.
+     * It is the crate-pushing system.
+     * (b) "no such grid-placement system exists on this port" is
+     * RETRACTED -- the whole 30-record table is *initialised data* at
+     * 0x8c149284 and reads straight out of 1ST_READ.BIN; see
+     * tools/gen_push_grid.py and src/push_grid.c.
+     *
+     * Only the placement half is ported. The push interaction proper
+     * lives in the player state machine (state 8) and is not here.
+     * Second argument is the entry index within the grid, not a column:
+     * it indexes the record's own start-cell and object-slot arrays,
+     * and every script uses exactly 0..count-1 of the ROM's count. */
+    int entry = asb_pop_int(s);
+    int grid  = asb_pop_int(s);
+    int handle = asb_pop_int(s);
+
+    GameObject *obj = asb_resolve_obj(handle);
+    if (!obj) return;
+
+    /* Control switch for the measurement in todo.md: HH_CRATE_GRID=0 keeps
+     * the pops and the log line but leaves the object where the script
+     * spawned it -- which for every one of the 55 sites is (0,0,0). */
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *e = getenv("HH_CRATE_GRID");
+        enabled = (e && *e == '0') ? 0 : 1;
+    }
+    if (!enabled) {
+        fprintf(stderr, "[asb] place_crate_in_grid: AUS -- Objekt %d bleibt bei "
+                        "(%.0f, %.0f, %.0f)\n", handle, obj->pos[0], obj->pos[1], obj->pos[2]);
+        return;
+    }
+
+    if (!push_grid_place(grid, entry, obj)) {
+        fprintf(stderr, "[asb] place_crate_in_grid: Gitter %d Eintrag %d ungueltig\n",
+                grid, entry);
+        return;
+    }
+    /* HH_CRATE_PROBE=1 appends where the level's floor is under the cell
+     * the ROM names. Three sources, because they disagree: the .ACT
+     * `_col` tree by straight-down ray, that same tree's nearest
+     * upward-facing polygon in XZ, and the .ASW's own BSPG collision
+     * geometry. See todo.md (467) for what the three answers were. */
+    char probe[192] = "";
+    if (getenv("HH_CRATE_PROBE") && g_collision_tree_loaded &&
+        g_collision_tree.poly_count > 0) {
+        ActHit hit;
+        char ray[64];
+        /* Two rays, because they answer different questions: one starting
+         * just above the cell (is there anything to stand ON?) and one
+         * from far above (is the cell covered by any polygon at all?). */
+        float a[3] = { obj->pos[0], obj->pos[1] + 20.0f, obj->pos[2] };
+        float b[3] = { obj->pos[0], obj->pos[1] - 20000.0f, obj->pos[2] };
+        char under[24] = "nichts darunter";
+        if (act_query_segment(&g_collision_tree, a, b, &hit))
+            snprintf(under, sizeof under, "darunter %+.0f", hit.point[1] - obj->pos[1]);
+        a[1] = obj->pos[1] + 20000.0f;
+        b[1] = obj->pos[1] - 20000.0f;
+        if (act_query_segment(&g_collision_tree, a, b, &hit))
+            snprintf(ray, sizeof ray, "%s, oberste Flaeche %+.0f", under,
+                     hit.point[1] - obj->pos[1]);
+        else
+            snprintf(ray, sizeof ray, "%s, ganze Saeule leer", under);
+
+        char walk[56] = "keine Bodenflaeche";
+        float c[3];
+        float d2 = nearest_walkable_centroid(obj->pos[0], obj->pos[2], c);
+        if (d2 >= 0.0f)
+            snprintf(walk, sizeof walk, "_col-Boden Y %.0f (%.0f weit)", c[1], sqrtf(d2));
+
+        /* Nearest BSPG collision vertex in XZ -- the .ASW carries its own
+         * collision geometry, separate from the .ACT trees. */
+        char bspg[48] = "keine BSPG-Geometrie";
+        float best_d2 = -1.0f, best_y = 0.0f;
+        for (int pi = 0; pi < g_bspg.coll_poly_count; pi++) {
+            const BspgCollPoly *cp = &g_bspg.coll_polys[pi];
+            for (int sp = 0; sp < cp->n_sub_polys; sp++)
+                for (int v = 0; v < cp->sub_polys[sp].vert_count; v++) {
+                    const float *pv = &cp->sub_polys[sp].verts[v * 3];
+                    float dx = pv[0] - obj->pos[0], dz = pv[2] - obj->pos[2];
+                    float dd = dx * dx + dz * dz;
+                    if (best_d2 < 0.0f || dd < best_d2) { best_d2 = dd; best_y = pv[1]; }
+                }
+        }
+        if (best_d2 >= 0.0f)
+            snprintf(bspg, sizeof bspg, "BSPG Y %.0f (%.0f weit)", best_y, sqrtf(best_d2));
+
+        snprintf(probe, sizeof probe, "  [%s; %s; %s]", ray, walk, bspg);
+    }
+
+    fprintf(stderr, "[asb] place_crate_in_grid: Gitter %d Eintrag %d -> Objekt %d "
+                    "auf Zelle (%d,%d) bei (%.0f, %.0f, %.0f)%s\n",
+            grid, entry, handle,
+            push_grid_def(grid)->coord[entry][0], push_grid_def(grid)->coord[entry][1],
+            obj->pos[0], obj->pos[1], obj->pos[2], probe);
 }
 
 /* ---------------------------------------------------------------------------

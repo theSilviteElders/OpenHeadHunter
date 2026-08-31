@@ -38280,3 +38280,51 @@ nach nichts aussah.
 `SCENE104_RL` laeuft in `S22_GS`, also greift das Funkmeldungssystem in mindestens zwei Levels. Ein
 Blick auf die uebrigen 27 Stereodateien waere jetzt billig: sie muessten alle mit halbierter Dauer
 und ausgewogenen Kanalpegeln herauskommen -- ein Korpuslauf statt Einzelfaelle.
+
+---
+
+## (465) Korpusprobe mit dem ECHTEN Dekoder -- 27 von 27
+
+(464) hat die Verschraenkung an zwei Dateien entschieden, und zwar mit einem **Nachbau** in Python.
+Ein Nachbau prueft den Nachbau. `tools/adp_walk.c` ruft deshalb `audio64_decode_adp_file()` selbst --
+genau den Weg, den das Spiel geht -- und misst je Datei Kanalzahl, Rate, Dauer und, bei zwei
+Kanaelen, Pegel und Korrelation.
+
+### Das Ergebnis
+
+    cd1   95 Dateien   56 einkanalig   18 zweikanalig   21 nicht dekodierbar
+    cd2   61 Dateien   35 einkanalig    9 zweikanalig   17 nicht dekodierbar
+
+    Stereodateien mit stark unausgewogenen Kanaelen (Verhaeltnis <0,2 oder >5): 0
+
+**27 Stereodateien, keine einzige unausgewogen.** Die in (464) an zwei Beispielen bestimmte Koernung
+haelt ueber den ganzen Korpus.
+
+### Jede Zahl trifft eine frueher gemessene
+
+* **21 + 17 = 38 nicht dekodierbare** -- und (456) hatte genau 21 CRI ADX auf cd1 und 17 auf cd2
+  gezaehlt. Eine Gegenprobe bestaetigt es: **null** Fehlschlaege ohne `GML` im Namen. Der
+  RIFF-Dekoder lehnt genau die Musiktitel ab, und nichts sonst.
+* **18 + 9 = 27 zweikanalige** -- genau die Zahl aus (463).
+* **56 + 35 = 91 einkanalige** -- die 86 + 5 aus (456) auf cd1 sind 91 minus die 35 von cd2, passt.
+
+### Und die Korrelationen sortieren sich von selbst
+
+    kleinste   -0,006  -0,005  -0,003
+    groesste   +0,999  +0,999  +0,999
+
+Kein Zwischenfeld, kein Verlauf: die Sprachaufnahmen liegen bei +0,999, die Oberflaechen- und
+Effektklaenge um null. Genau die Zweiteilung, die (464) vorhergesagt hat -- und der Beleg dafuer,
+dass die niedrigen Werte Inhalt sind und kein Fehler.
+
+### Werkzeug
+
+`./adp_walk <verzeichnis>`, im `all`-Ziel. Es braucht kein Archiv: die AHF-Seite von `audio64.c`
+wird mit drei Attrappen erfuellt, damit derselbe Uebersetzungspfad wie im Spiel benutzt wird.
+
+### Naechster Schritt
+
+Die 38 ADX-Titel sind der letzte ungepruefte Teil des Verzeichnisses. `sdk/impl/adx.c` gilt als
+bitgleich zu ffmpeg auf den 21 Titeln von cd1 -- die 17 von cd2 sind nie gegengelaufen. Ein
+`--adx`-Modus in `adp_walk` waere billig und wuerde dieselbe Vollstaendigkeitsfrage fuer sie
+beantworten.

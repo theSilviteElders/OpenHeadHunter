@@ -971,10 +971,19 @@ static const char *asb_named_res_ahf(int handle)
     return p[0] ? p : NULL;
 }
 
+void asb_reset_rat_pool(void);
+
 void asb_named_res_reset(void)
 {
     memset(g_named_res, 0, sizeof(g_named_res));
     g_named_res_count = 0;
+
+    /* The sewer-rat pool (API[499]/[500]) holds one of these handles, so
+     * its lifetime is this table's by definition -- and hanging it here
+     * rather than on asb_manager_clear() keeps the two from drifting
+     * apart. The DC's own re-entry guard is per level ("Only call
+     * Rats_Initialize once per level"), which is the same boundary. */
+    asb_reset_rat_pool();
 }
 
 /* The categories a (directory, name) pair can name, most specific first.
@@ -17529,6 +17538,24 @@ static void api_498(asb_script_t *s)   /* [498] FUN_8c028f88  set_global_8c1488d
     asb_pop_int(s);
 }
 
+/* The sewer-rat pool (API[499]/[500]). The DC keeps `count` records of
+ * 0x48 bytes at _DAT_8c25c210 with the running total in DAT_8c151c30 and
+ * the capacity in DAT_8c151c34; here the records are ordinary objects and
+ * only the two counters plus the slot list are needed. Reset per level by
+ * asb_reset_rat_pool(). */
+#define ASB_MAX_RATS 64
+static int g_rat_type;
+static int g_rat_pool_cap;
+static int g_rat_pool_used;
+static int g_rat_slot[ASB_MAX_RATS];
+
+void asb_reset_rat_pool(void)
+{
+    g_rat_type = 0;
+    g_rat_pool_cap = 0;
+    g_rat_pool_used = 0;
+}
+
 static void api_499(asb_script_t *s)   /* [499] FUN_8c028ed8  init_sewer_rats(count) */
 {
     /* Completing a trace left "untraced": FUN_8c0b7080 allocates a
@@ -17536,10 +17563,47 @@ static void api_499(asb_script_t *s)   /* [499] FUN_8c028ed8  init_sewer_rats(co
      * its 4-clip animation table (Sewer_Rat_Walk/Standup/Shot/Dead).
      * Hard-errors "Only call Rats_Initialize once please" if called
      * twice -- a one-shot subsystem init. Ground-truthed via
-     * FUN_8c028ed8/FUN_8c0b7080. No enemy-pool system exists on this
-     * port, so pop the value to keep the stack balanced (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
+     * FUN_8c028ed8/FUN_8c0b7080.
+     *
+     * **2026-08-31, todo.md (470): IMPLEMENTED**, and the closing claim
+     * above ("no enemy-pool system exists on this port") is RETRACTED --
+     * the pool is a fixed-size record array and every one of its parts
+     * exists here. FUN_8c0b7080 in full:
+     *
+     *     _DAT_8c25c210 = alloc(count * 0x48);
+     *     _DAT_8c25c214 = FUN_8c0a1914("Rat\\", "Sewer_Rat");   // = API[49]
+     *     FUN_8c099160(type, 4);                                // 4 clip slots
+     *     FUN_8c0bd5f8(type, 0..3, "Rat\\", "Sewer_Rat_Walk"
+     *                                       /"_Standup"/"_Shot"/"_Dead");
+     *     DAT_8c151c34 = count;                                 // capacity
+     *
+     * The model resolves through the same named-resource cache API[49]
+     * already uses here, so `Rat\Sewer_Rat` -> `OBJECT/RAT/SEWER_RAT.AOB`
+     * needs no new lookup path. Present in all 7 archives that call this.
+     * The four clips are `.AMA`, which `aoa_loader.c` still does not read
+     * (see API[88]) -- so the clip slots are recorded by name and left
+     * unloaded rather than faked. */
+    int count = asb_pop_int(s);
+
+    if (g_rat_pool_cap != 0) {
+        fprintf(stderr, "[asb] init_sewer_rats: schon vergeben (%d) -- die DC-Fassung "
+                        "bricht hier mit 'Only call Rats_Initialize once per level' ab\n",
+                g_rat_pool_cap);
+        return;
+    }
+    if (count <= 0) return;
+    if (count > ASB_MAX_RATS) count = ASB_MAX_RATS;
+
+    char path[512];
+    g_rat_type = 0;
+    if (asb_resolve_named("Rat\\", "Sewer_Rat", path, sizeof(path)))
+        g_rat_type = asb_named_res_register(path, "Rat\\", "Sewer_Rat", -1);
+
+    g_rat_pool_cap = count;
+    g_rat_pool_used = 0;
+    fprintf(stderr, "[asb] init_sewer_rats: %d Plaetze, Modell %s, 4 Klammern "
+                    "(Walk/Standup/Shot/Dead, .AMA -- nicht geladen)\n",
+            count, g_rat_type ? path : "NICHT GEFUNDEN");
 }
 
 static void api_500(asb_script_t *s)   /* [500] FUN_8c028e94  spawn_sewer_rats(count, x, y, z) */
@@ -17550,13 +17614,59 @@ static void api_500(asb_script_t *s)   /* [500] FUN_8c028e94  spawn_sewer_rats(c
      * allocated" if the pool is exhausted -- creates each rat's object/
      * animation-node via the confirmed generic object-creation call
      * FUN_8c0992fc and attaches "Sunlight" lighting. Ground-truthed via
-     * FUN_8c028e94/FUN_8c0b7194. No enemy-pool system exists on this
-     * port, so pop the 4 values to keep the stack balanced (previous
-     * stub popped nothing — same bug class as API[397] etc.). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * FUN_8c028e94/FUN_8c0b7194.
+     *
+     * **2026-08-31, todo.md (470): IMPLEMENTED.** Argument order read off
+     * the call itself: FUN_8c028e94 pops four ints and hands them over as
+     * FUN_8c0b7194(pop4, pop3, pop2, pop1), whose body uses them as
+     * (count, x, y, z) -- so the script pushes (count, x, y, z) and the
+     * pops come back z, y, x, count. The corpus agrees: every one of the
+     * 15 sites is a 4-tuple of that shape, e.g. `(4, -1350, -20, 27750)`
+     * in S37_39_MALL_SEWER, which is a real spot on that level's walkway
+     * (the concrete bank there sits at Y -35, see todo.md (468)).
+     *
+     * Each rat gets its own object; the DC additionally passes the
+     * position through FUN_8c077d9c before storing it and attaches
+     * "Sunlight" lighting. FUN_8c077d9c is 500 lines of FPU-obfuscated
+     * arithmetic and is NOT reproduced here -- the rats land on the
+     * scripted point instead of wherever that function would scatter
+     * them. Named as a gap rather than guessed at. */
+    int z     = asb_pop_int(s);
+    int y     = asb_pop_int(s);
+    int x     = asb_pop_int(s);
+    int count = asb_pop_int(s);
+
+    if (g_rat_pool_cap <= 0) {
+        fprintf(stderr, "[asb] spawn_sewer_rats: kein Vorrat -- API[499] kam nie\n");
+        return;
+    }
+    if (count <= 0) return;
+    if (g_rat_pool_used + count > g_rat_pool_cap) {
+        fprintf(stderr, "[asb] spawn_sewer_rats: %d angefordert, nur %d frei -- die "
+                        "DC-Fassung bricht hier mit 'Not enough rats allocated' ab\n",
+                count, g_rat_pool_cap - g_rat_pool_used);
+        count = g_rat_pool_cap - g_rat_pool_used;
+        if (count <= 0) return;
+    }
+
+    const char *model = g_rat_type ? asb_named_res_ahf(g_rat_type) : NULL;
+    ObjectManager *mgr = objman_get_global();
+    int made = 0;
+    for (int i = 0; i < count; i++) {
+        GameObject *o = model
+            ? objman_create_from_aob(mgr, model, (float)x, (float)y, (float)z, 1.0f)
+            : NULL;
+        if (!o) break;
+        /* Same correction api_014 and the DYNO spawn make: the loader
+         * auto-plays clip 0 of a same-named .AOA, which no rat has. */
+        o->anim_playing = 0;
+        o->anim_time    = 0.0f;
+        g_rat_slot[g_rat_pool_used + made] = mgr->count - 1;
+        made++;
+    }
+    g_rat_pool_used += made;
+    fprintf(stderr, "[asb] spawn_sewer_rats: %d Ratte(n) bei (%d, %d, %d), Vorrat %d/%d\n",
+            made, x, y, z, g_rat_pool_used, g_rat_pool_cap);
 }
 
 static void api_501(asb_script_t *s)   /* [501] FUN_8c028efc  set_default_light_for_spawned_objects(name, value) */

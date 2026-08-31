@@ -37539,3 +37539,53 @@ stehen, Posen laufen, Kamera faehrt, Ton spielt, HUD ist aus, Untertitel stehen.
 die zwei Listenarten (`CHCK`-Alpha, `FXFK`-Effekte) -- beide warten auf `api_408`/`api_409`.
 Sinnvoll waere jetzt, einen Blick auf eine ANDERE Szene zu werfen: `GAS_CUT03` ist die einzige, die
 bisher wirklich lief, und ein zweiter Fall kostet nur einen Lauf mit `HH_ACM_FORCE`.
+
+---
+
+## (452) Eine zweite Szene -- und die Vorhersagen standen vorher fest
+
+`GAS_CUT03` war die einzige Szene, die je wirklich gelaufen ist. Ein zweiter Fall kostet einen Lauf,
+und `E2_HQ_CUT01` (Level `S27_HQ_1`, per `HH_ACM_FORCE`) hat absichtlich eine andere Gestalt: drei
+`CTCH`-Spuren, von denen **eine keine Position traegt**, und eine `CTCA`-Spur mit **drei** `CACK`
+bei Bild 0, 750 und 999 -- waehrend die Szene `length_frames = 760` ansagt.
+
+Aus der Datei abgelesen, **vor** dem Lauf:
+
+| | vorhergesagt | gemessen |
+|---|---|---|
+| Positionen gesetzt | **2** (Jacks `CHCK` hat kein Positionstripel, sein `f[2]`-Tor ist 0) | 2 |
+| Posen gestartet | 3 | 3 |
+| Kamerapfade gestartet | **2** (das `CACK` bei 999 liegt hinter dem Ende der Szene) | 2 |
+| letztes Bild | 760 | 760 |
+
+Alle vier stimmen. Das `f[2]`-Tor und die Folge "ein Schluesselbild hinter `length_frames` feuert
+nie" sind beide aus dem ROM gebaut, nicht auf dieses Ergebnis hin gedreht -- und dies ist der erste
+Fall, dessen Daten sie ueberhaupt sichtbar machen.
+
+Die Ratenuebereinstimmung wiederholt sich mit neuen Assets:
+
+    E2HQ01.ADP        1 125 026 Abtastwerte @ 44100 Hz = 25,5 s
+    E2_HQ_CUT01.ACM   length_frames = 760              = 25,3 s
+    cam_e2_hq_cut01   761 Datensaetze                  = 25,4 s
+
+### Das Bild sagt hier nichts -- und das gehoert gesagt
+
+`S27_HQ_1` zeigt in diesen Aufnahmen grosse flache graue Flaechen, kein Akteur ist zu erkennen. Die
+Bilder bestaetigen die Einstellung also weder, noch widerlegen sie sie. Die objektive Probe belastet
+die Kamera nicht: diese Szene lag in der Messung aus (447) bei **9,0° Median** zum naechstgelegenen
+Akteur, einer der besten Werte im Korpus.
+
+Warum das Level so aussieht, ist eine **andere** Frage als der Cutscene-Abspieler, und sie gehoert
+nicht in diese Runde hineingezogen.
+
+### Keine Codeaenderung
+
+Diese Runde hat nichts gebaut. Sie hat geprueft -- mit Vorhersagen, die vor der Messung feststanden.
+Das ist der Unterschied zwischen "es laeuft" und "es tut, was die Datei sagt".
+
+### Naechster Schritt
+
+Zwei Wege, beide legitim: entweder dem grauen Level nachgehen (rendert `S27_HQ_1` generell ohne
+Texturen, oder steht die Kamera nur an einer Wand?) -- das ist eine Renderfrage, kein
+Cutscene-Problem. Oder zurueck zum grossen Rueckstand: Balken 3 steht bei 44,3 %, und 345 APIs sind
+weiterhin nur stapelrichtig.

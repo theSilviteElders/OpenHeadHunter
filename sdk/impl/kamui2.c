@@ -1037,6 +1037,11 @@ void kmySetPostRenderHook(void (*hook)(void))
     g_post_render_hook = hook;
 }
 
+static int g_overlay_suppress = 0;
+
+void kmySetOverlaySuppress(int on) { g_overlay_suppress = on ? 1 : 0; }
+int  kmyOverlaySuppressed(void)    { return g_overlay_suppress; }
+
 void kmySetOverlayHook(void (*hook)(void))
 {
     g_overlay_hook = hook;

@@ -2394,6 +2394,42 @@ the take passes under the canopy still look odd, and with no reference footage t
 whether that is the real shot. What is decided is the yaw sign and the stale-matrix bug, both by
 measurement.
 
+### The enter/leave swap: HUD off, captions on (2026-08-30, entry 448)
+
+`FUN_8c04ad62(scene, on)` is what `FUN_8c04b1bc` calls immediately before and after its blocking loop.
+It saves and restores the player's state block (`_memcpy` between `0x8c20cc7c` and `hero[0x1a4]`) and,
+per `CTST` track, swaps four subsystems:
+
+| | enter (`on = 1`) | leave (`on = 0`) |
+|---|---|---|
+| 2D layer | `FUN_8c0d7918(4)` | `FUN_8c0d7918(0)` |
+| — | `FUN_8c0d3798()` | — |
+| audio | `FUN_8c09ff7e()`, `FUN_8c02e43c(3, 0)` | `FUN_8c09ffa2()`, `FUN_8c02e400(3)` |
+| captions | `FUN_8c0e3dd8()` (**on**) | `FUN_8c0e3fb8()` (off) |
+| music | — | `if (track[0xc]) FUN_8c09f1dc(track[0x14])` |
+
+`FUN_8c0d7918` just stores `_DAT_8c2ce854`, and the one function that reads it, `FUN_8c0d2a70`, uses it
+as a **priority floor**: `if (widget->prio /* +0x4a */ < _DAT_8c2ce854) skip`. So "4 on enter, 0 on
+leave" means *suppress every 2D widget below priority 4* — the HUD goes away, and the caption layer is
+explicitly switched **on** at the same moment (`FUN_8c0e3dd8`, which also selects `Font_Big` and is the
+same call the `.4XM` movie player makes).
+
+**Implemented** as `kmySetOverlaySuppress()` in the SDK plus a one-line guard in each of the six HUD
+modules the console hides — `hud_radar`, `indicator`, `map_hud`, `player_hp`, `use_prompt`,
+`loat_marker`. `ui_text` (captions) and `screen_fade` deliberately do **not** consult it: the console
+turns the caption layer on here and fades around the scene. This is a switch where the console has a
+per-widget priority; the simplification is deliberate and documented at the declaration.
+
+Frames from `cam_gas_cut01` after the change: radar and the "DANGER" indicator are gone, the subtitle
+line remains. The only overlay left is this port's own FPS/draw-call counter, which is a development
+tool and draws directly rather than through the hook list.
+
+**A null result on the music field.** `CTST`'s second gated `uint32` is a music-track id — the leave
+branch feeds it to `FUN_8c09f1dc`, this project's already-identified music-track function. Across all
+60 files, **50 of 50 `CTST` tracks have the cue-name gate set and the music gate clear**, so that
+branch never runs in shipped content — the same shape as the `CTRT`/`RTRK` track. The field is
+identified; nothing uses it.
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

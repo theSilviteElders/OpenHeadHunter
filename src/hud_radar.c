@@ -602,6 +602,9 @@ static int draw_mesh(int spr, int state, float cx, float cy, float half_w,
 
 static void hud_radar_draw(void)
 {
+    /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
+     * siehe kmySetOverlaySuppress(). */
+    if (kmyOverlaySuppressed()) return;
     /* Master enable, ground-truthed: the DC's draw routine tests
      * _DAT_8c25ba5c first and branches over everything. */
     if (!g_loaded) return;

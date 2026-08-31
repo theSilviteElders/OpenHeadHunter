@@ -469,6 +469,9 @@ static int model_bounds_xz(const AOBModel *m, float lo[2], float hi[2])
 
 static void map_hud_draw(void)
 {
+    /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
+     * siehe kmySetOverlaySuppress(). */
+    if (kmyOverlaySuppressed()) return;
     if (!g_map_visible) return;
     int idx = active_index();
     if (idx < 0) return;

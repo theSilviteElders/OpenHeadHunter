@@ -37288,3 +37288,59 @@ Das HUD. Radar, "DANGER" und die Debug-Ueberlagerung stehen waehrend der ganzen 
 (`FUN_8c0d7918(4)`, `FUN_8c0d3798()`, `FUN_8c02e43c(3,0)` beim Betreten; die Gegenstuecke beim
 Verlassen). Das ist eine kleine, klar umrissene Liste -- und es ist der auffaelligste verbliebene
 Unterschied auf dem Bild.
+
+---
+
+## (448) HUD aus, Untertitel an -- der Tausch beim Betreten und Verlassen
+
+`FUN_8c04ad62(szene, an)` ist das, was `FUN_8c04b1bc` unmittelbar vor und nach seiner blockierenden
+Schleife ruft. Es sichert und stellt den Spielerzustand wieder her (`_memcpy` zwischen `0x8c20cc7c`
+und `held[0x1a4]`) und tauscht je `CTST`-Spur vier Untersysteme:
+
+    2D-Schicht   betreten FUN_8c0d7918(4)                verlassen FUN_8c0d7918(0)
+                 betreten FUN_8c0d3798()
+    Ton          betreten FUN_8c09ff7e(), FUN_8c02e43c(3,0)
+                 verlassen FUN_8c09ffa2(), FUN_8c02e400(3)
+    Untertitel   betreten FUN_8c0e3dd8()  (EIN)          verlassen FUN_8c0e3fb8() (aus)
+    Musik        verlassen  if (spur[0xc]) FUN_8c09f1dc(spur[0x14])
+
+### Der Kern ist eine Prioritaetsschwelle
+
+`FUN_8c0d7918` legt nur `_DAT_8c2ce854` ab, und die einzige Funktion, die den Wert liest,
+`FUN_8c0d2a70`, benutzt ihn als **Untergrenze**: `if (widget->prio /* +0x4a */ < _DAT_8c2ce854)
+ueberspringen`. "4 beim Betreten, 0 beim Verlassen" heisst also: *alles unter Prioritaet 4
+weglassen*. Und im selben Atemzug wird die Textschicht ausdruecklich **eingeschaltet**
+(`FUN_8c0e3dd8`, dieselbe Funktion, die auch der `.4XM`-Filmabspieler ruft, samt `Font_Big`).
+
+Das HUD verschwindet, die Untertitel bleiben -- nicht "alles 2D aus".
+
+### Gebaut
+
+`kmySetOverlaySuppress()` im SDK und je eine Zeile in den sechs HUD-Modulen, die die Konsole in
+dieser Lage ausblendet: `hud_radar`, `indicator`, `map_hud`, `player_hp`, `use_prompt`,
+`loat_marker`. `ui_text` (Untertitel) und `screen_fade` fragen den Schalter **absichtlich nicht** --
+die Konsole schaltet die Textschicht hier erst ein und blendet um die Szene herum.
+
+Wo die Konsole Prioritaeten je Widget hat, steht hier ein Schalter. Die Vereinfachung ist bewusst und
+an der Deklaration begruendet, nicht stillschweigend.
+
+### Kontrollarm
+
+Dieselben sechs Aufnahmen von `cam_gas_cut01`: **Radar und "DANGER" sind weg, die Untertitelzeile
+steht**. Uebrig bleibt nur der FPS-/Drawcall-Zaehler dieses Ports -- ein Entwicklungswerkzeug, das
+direkt zeichnet und nicht ueber die Hakenliste laeuft.
+
+### Und ein Nullbefund, der zaehlt
+
+`CTST`s zweites bedingtes `uint32` ist eine **Musiktitelnummer** -- der Verlassen-Zweig gibt sie an
+`FUN_8c09f1dc`, die in diesem Projekt laengst benannte Musikfunktion. Ueber alle 60 Dateien:
+**50 von 50 `CTST`-Spuren haben das Tonruf-Tor gesetzt und das Musik-Tor leer.** Der Zweig laeuft im
+Versandmaterial also nie -- dieselbe Gestalt wie die `CTRT`/`RTRK`-Spur. Das Feld ist benannt,
+benutzt wird es von niemandem.
+
+### Naechster Schritt
+
+Der Tonruf. `API[432]` feuert je `CTST`-Spur `FUN_8c02e41c(3, rufname)`, und die 50 Namen im Korpus
+sind echte Kennungen (`gs_cut03`, `Gs_cut9a` -- jeweils der Dateiname der Szene). Zu klaeren ist, was
+`FUN_8c02e41c`s erster Parameter `3` bedeutet und in welchem der schon vorhandenen Tonwege
+(`positional_audio`, `audio64`, `.SEQ`) so ein Ruf landet.

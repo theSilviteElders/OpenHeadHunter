@@ -93,7 +93,7 @@ AOB_VIEWER_OBJS := \
 
 .PHONY: all clean
 
-all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview aob_walk aoa_walk acm_walk
+all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview aob_walk aoa_walk acm_walk adp_walk
 
 headhunter: $(SDK_OBJS) $(SRC_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -125,6 +125,13 @@ aoa_walk: tools/aoa_walk.o sdk/external/aob_viewer/aob_anim.o sdk/external/aob_v
 
 # acm_walk -- Vollstaendigkeitsprobe ueber alle .ACM. Haengt nur an
 # src/acm_loader.o, kein SDL/GL noetig.
+# adp_walk -- Korpusprobe ueber die .ADP-Stroeme, mit dem echten Dekoder.
+tools/adp_walk.o: tools/adp_walk.c
+	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
+
+adp_walk: tools/adp_walk.o sdk/impl/audio64.o sdk/impl/adpcm.o
+	$(CC) $(CFLAGS) -o $@ $^ $(shell pkg-config --libs sdl2) -lm
+
 acm_walk: tools/acm_walk.o src/acm_loader.o
 	$(CC) $(CFLAGS) -o $@ $^
 

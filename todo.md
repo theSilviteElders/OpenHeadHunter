@@ -38043,3 +38043,59 @@ Dieselbe Familie: `API[449] config_seq_step_values` und die uebrigen Handler um 
 Stromplaetze. Und der Modulnamen-Scan hat noch 45 weitere Zeilen, die meisten davon Rauschen
 (`mode` trifft `game_mode`), aber er laesst sich schaerfen, indem er gegen die oeffentlichen
 Funktionsnamen der Header statt gegen Dateinamen prueft.
+
+---
+
+## (461) Funkmeldungen -- und der erste Entwurf haette den Dateinamen auf den Schirm gemalt
+
+Der geschaerfte Scan (gegen **oeffentliche Funktionsnamen** der Header statt gegen Dateinamen) hob
+`API[591]`/`API[592]` heraus: `create_radio_message` und `play_radio_message`, 12 Aufrufstellen,
+Treffer auf `ui_text_play_subtitle_track`.
+
+Die ROM-Seite war schon ausgelesen: `FUN_8c02a8a0` legt einen Satz an, haengt einen
+**Untertitelknoten** ueber denselben `.TXT`-Allokator daran, den `API[597]` benutzt, und merkt zwei
+Zahlen; `FUN_8c02a8ec` startet Sprache auf **Kanal 3**, gibt den Knoten frei und zeigt Text.
+
+### Der erste Entwurf war falsch, und der Lauf hat es gezeigt
+
+Ich hatte `API[592]` auf `ui_text_push_screen_text(..., text, 30 Bilder)` gelegt -- die 30 Bilder
+stehen so im ROM, das schien sauber. Dann der Kontrollarm auf `ANGELA_F1`:
+
+    [asb] create_radio_message('Scene32_RL', 1, 67) -> 0
+
+**`Scene32_RL` ist kein Anzeigetext.** Es ist der Name einer Untertitelspur, und
+`assets/ANGELA_F1/LOCALE/<SPRACHE>/SUBTITLE/SCENE32_RL.TXT` liegt wirklich dort. Der erste Entwurf
+haette den Dateinamen selbst auf den Schirm gemalt.
+
+Das passt auch zum ROM, das ich vorher gelesen hatte: es haengt einen **Untertitelknoten** an, keine
+Zeichenkette. Ich hatte es gelesen und trotzdem den bequemeren Weg gebaut. Der Lauf hat es
+aufgefangen, nicht das Nachdenken.
+
+### Richtig verdrahtet
+
+Der Ladeteil von `API[597]` steht jetzt in `asb_sub_track_get()`, den `API[591]` mitbenutzt;
+`API[592]` startet die Spur ueber `asb_sub_track_play()`, denselben Weg wie `API[598]`.
+
+    [asb] subtitle_track[9] 'Scene32_RL' cues=34 timed=17 length=66s
+    [asb] create_radio_message('Scene32_RL', 1, 67) -> 0
+
+34 Untertitelzeilen, 66 Sekunden. **Und die zweite mitgefuehrte Zahl ist 67** -- bei einer Spur von
+66 s. Das ist eine Beobachtung an genau einem Beispiel, kein Beleg; aber es ist notiert, weil die
+beiden Zahlen bisher voellig unbestimmt waren.
+
+`play_radio_message` hat dieser kurze Lauf nicht erreicht; die Spur wird geladen, das Abspielen
+haengt weiter hinten im Skript.
+
+### Was nicht gebaut ist
+
+Der Sprachteil. Aus welchem Namen der Strom fuer Kanal 3 kommt, ist nicht belegt -- die zwei Zahlen
+sind die einzigen Kandidaten und keine ist als Dateiname nachgewiesen. Lieber kein Ton als ein
+geratener.
+
+Balken 3: **45,1 % -> 45,4 % (281/619)**.
+
+### Naechster Schritt
+
+Die zwei Zahlen. Wenn die zweite tatsaechlich die Laenge in Sekunden ist, liesse sich das an den
+uebrigen elf Aufrufstellen pruefen -- jede nennt eine Spur, und deren Laenge steht in der `.TXT`.
+Eine Uebereinstimmung ueber zwoelf Faelle waere ein Beleg, einer ueber einen ist keiner.

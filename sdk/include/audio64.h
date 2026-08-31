@@ -77,7 +77,8 @@ int16_t *audio64_decode_adp(const char *ahf_path, int *out_samples);
 /* (449) Dieselbe Dekodierung aus einer DATEI statt aus dem Archiv, samt
  * Abtastrate aus dem Kopf. Die Cutscene-Tonrufe liegen lose unter
  * `STREAMS/` (44100 Hz), die Archivklaenge bei 22050. */
-int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out_rate);
+int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out_rate,
+                                 int *out_channels);
 
 /* --- Musikquelle (Porterweiterung) ---
  *

@@ -38167,3 +38167,60 @@ Die Funkmeldung ist damit vollstaendig: Untertitelspur, Dauer, Sprecherfeld und 
 `API[592]` im Einsatz sehen. Der kurze kopflose Lauf auf `ANGELA_F1` erreicht nur das Anlegen; das
 Abspielen haengt weiter hinten im Skript. Ein laengerer Lauf oder ein `HH_`-Schalter wie bei den
 Cutscenes wuerde die Kette einmal ganz zeigen.
+
+---
+
+## (463) Die Kette einmal ganz -- und dabei fielen 27 Stereodateien auf
+
+`HH_RADIO_TEST=1` spielt eine Funkmeldung einmal direkt nach dem Anlegen ab, ohne auf den
+Skriptausloeser zu warten. Damit war die Kette aus (461)/(462) zum ersten Mal ganz zu sehen:
+
+    [asb] subtitle_track[9] 'Scene32_RL' cues=34 timed=17 length=66s
+    [asb] create_radio_message('Scene32_RL', Sprecher 1, 67 s) -> 0
+    [pos_audio] 2D-Strom geladen: .../STREAMS/SCENE32_RL.ADP -- 5865856 Abtastwerte @ 44100 Hz = 133.0 s
+    [asb] play_radio_message(0): Spur 'Scene32_RL' gestartet
+
+Untertitelspur, Dauer, Sprecherfeld, Sprache -- alles da. **Nur stimmt eine Zahl nicht.**
+
+### 133,0 s gegen 66 und 67
+
+Die Spur ist 66 s lang, das Dauerfeld sagt 67, und der Strom kommt mit **133,0 s** heraus. Das ist
+genau der Faktor 2 -- und der Grund steht im `fmt `-Block: `SCENE32_RL.ADP` ist **zweikanalig**,
+waehrend `sdk/impl/adpcm.c` genau **einen** Praediktor fuehrt.
+
+Ohne (462) waere das nicht aufgefallen. Erst weil die Dauer als Feld belegt war, war 133 s ein
+Widerspruch statt einer Zahl.
+
+### Wie viele sind betroffen
+
+    RIFF-Stroeme nach (Kanaele, Rate)
+      (1, 22050)   5
+      (1, 44100)  86
+      (2, 44100)  27
+
+**27 von 118.** Alle bisherigen Messungen an einkanaligen Dateien (der Cutscene-Ruf `GS_CUT03.ADP`
+aus (449), 23,6 s) bleiben davon unberuehrt -- der ist mono.
+
+### Was gebaut wurde, und was ausdruecklich nicht
+
+`audio64_decode_adp_file()` gibt die Kanalzahl zurueck, und `pos_audio_play_2d()` **lehnt
+zweikanalige Stroeme ab**, mit Meldung:
+
+    [pos_audio] '.../SCENE32_RL.ADP': 2 Kanaele -- der ADPCM-Dekoder kann nur einen,
+                nicht abgespielt
+
+**Nicht gebaut: ein Stereopfad.** Wie die Nibbles der beiden Kanaele verschraenkt sind -- je Nibble,
+je Byte, blockweise -- ist nicht belegt, und hoeren kann ich hier nichts. Ein geratener Stereopfad
+waere Rauschen mit Absicht. Abgelehnt und gemeldet ist besser als still falsch gespielt.
+
+### Nebenbefund
+
+Der Musikpfad kann Stereo laengst: `[music] 'AngelasHouseGML' ... 44100 Hz, 2 Kanaele, 181,3 s`. Die
+Luecke sitzt also nur im ADPCM-Zweig, nicht im ADX-Zweig.
+
+### Naechster Schritt
+
+Die Verschraenkung belegen statt raten. Zwei Wege: entweder den AICA-Stereopfad im ROM lesen (die
+Kanalzahl geht bei `FUN_8c02b292` als `ADXT_Create(2, ...)` mit), oder die Datei numerisch pruefen --
+eine korrekt entschraenkte Sprachaufnahme hat zwei stark korrelierte Kanaele, eine falsch
+entschraenkte nicht. Das zweite laesst sich ohne Ohren entscheiden.

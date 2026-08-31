@@ -122,23 +122,29 @@ static void audio_callback(void *userdata, uint8_t *stream, int len)
  * einem `.AHF` -- die Konsole ruft dafuer `ADXT_StartFname`, also einen
  * Dateinamen-Abspieler, keinen Archivzugriff. */
 static int16_t *decode_adp_buffer(const uint8_t *data, int sz,
-                                  int *out_samples, int *out_rate)
+                                  int *out_samples, int *out_rate, int *out_channels)
 {
     *out_samples = 0;
     if (out_rate) *out_rate = 22050;
+    if (out_channels) *out_channels = 1;
     if (!data || sz < 48) return NULL;
 
     /* Abtastrate aus dem `fmt `-Block. Die Archivklaenge liegen bei 22050,
      * die Stroeme unter `STREAMS/` bei 44100 -- wer das fest verdrahtet,
      * spielt die eine Sorte doppelt so schnell ab. */
-    if (out_rate) {
-        for (int j = 12; j + 16 < sz; j++) {
-            if (data[j]=='f' && data[j+1]=='m' && data[j+2]=='t' && data[j+3]==' ') {
-                int rate = 0;
-                memcpy(&rate, data + j + 12, 4);
-                if (rate > 0 && rate <= 96000) *out_rate = rate;
-                break;
-            }
+    for (int j = 12; j + 16 < sz; j++) {
+        if (data[j]=='f' && data[j+1]=='m' && data[j+2]=='t' && data[j+3]==' ') {
+            int rate = 0;
+            unsigned short ch = 0;
+            memcpy(&ch, data + j + 10, 2);
+            memcpy(&rate, data + j + 12, 4);
+            if (out_rate && rate > 0 && rate <= 96000) *out_rate = rate;
+            /* (463) Die Kanalzahl stand bisher nirgends. 27 der 118
+             * RIFF-Stroeme unter `STREAMS/` sind ZWEIKANALIG, und der Dekoder
+             * unten kennt nur einen Praediktor -- wer sie trotzdem als Mono
+             * durchreicht, bekommt die doppelte Laenge und Rauschen. */
+            if (out_channels && (ch == 1 || ch == 2)) *out_channels = (int)ch;
+            break;
         }
     }
 
@@ -175,10 +181,11 @@ static int16_t *load_adp_from_ahf(const char *path, int *out_samples)
     *out_samples = 0;
     if (!game_ahf_find_entry(path)) return NULL;
     return decode_adp_buffer((const uint8_t *)game_ahf_entry_data(),
-                             game_ahf_entry_size(), out_samples, NULL);
+                             game_ahf_entry_size(), out_samples, NULL, NULL);
 }
 
-int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out_rate)
+int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out_rate,
+                                 int *out_channels)
 {
     *out_samples = 0;
     FILE *f = fopen(fs_path, "rb");
@@ -190,7 +197,7 @@ int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out
     uint8_t *buf = (uint8_t *)malloc((size_t)sz);
     if (!buf || fread(buf, 1, (size_t)sz, f) != (size_t)sz) { free(buf); fclose(f); return NULL; }
     fclose(f);
-    int16_t *pcm = decode_adp_buffer(buf, (int)sz, out_samples, out_rate);
+    int16_t *pcm = decode_adp_buffer(buf, (int)sz, out_samples, out_rate, out_channels);
     free(buf);
     return pcm;
 }

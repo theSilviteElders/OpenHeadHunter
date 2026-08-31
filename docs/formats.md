@@ -2554,6 +2554,35 @@ the actor in frame is visibly different between the shots at frames 200 and 300,
 before. Not implemented, deliberately: `FUN_8c0ca810`'s alpha lists, for the same reason as (450) —
 they reach the sub-object table `API[408]`/`API[409]` are being built on.
 
+### A second scene, with the predictions written down first (2026-08-30, entry 452)
+
+`GAS_CUT03` was the only scene that had ever actually run. `E2_HQ_CUT01` (level `S27_HQ_1`, forced with
+`HH_ACM_FORCE`) is a deliberately different shape: 3 `CTCH` tracks of which **one carries no position**,
+and a `CTCA` track with **three** `CACK` keyframes at frames 0, 750 and 999 — while the scene declares
+`length_frames = 760`.
+
+Read off the file *before* the run, three predictions:
+
+| | predicted | measured |
+|---|---|---|
+| positions set | **2** (Jack's `CHCK` has no position triple, so its `f[2]` gate is 0) | 2 |
+| poses started | 3 (all three tracks name one) | 3 |
+| camera paths started | **2** (the `CACK` at 999 lies past the scene's own end) | 2 |
+| final frame | 760 | 760 |
+
+All four hold. The `f[2]` gate and the "a keyframe past `length_frames` never fires" consequence are
+both things the player was built to do from the ROM, not tuned to match; this is the first time they
+were checked against a scene whose data makes them visible.
+
+The rate agreement repeats on the new assets: `E2HQ01.ADP` decodes to 1 125 026 samples at 44100 Hz =
+**25.5 s**, `length_frames = 760` = **25.3 s**, and the take `cam_e2_hq_cut01` holds **761** records =
+**25.4 s**.
+
+**The picture is inconclusive here, and that is worth saying.** `S27_HQ_1` renders as large flat grey
+surfaces in these shots and no actor is identifiable, so the frames neither confirm nor refute the
+framing. The objective check does not implicate the camera: this scene scored a **9.0° median** angle
+to its nearest actor in (447)'s sweep, one of the best in the corpus.
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

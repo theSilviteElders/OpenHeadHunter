@@ -37029,3 +37029,64 @@ Die drei fehlenden Register. Typ 4 ist der lohnendste Einstieg, weil der Port di
 Objekt-Registrierung schon hat (`project_agd_dyno_registry`, `src/agd_loader.c`) -- dort nachschlagen
 statt im Objektverwalter. Typ 2 braucht die Gegnerliste zum Zeitpunkt des Aufrufs, und Typ 3 den
 Typindexraum aus `object_type.c`.
+
+---
+
+## (444) Von 9 auf 20 von 22 -- zwei Register nachgereicht, das dritte bleibt zu Recht leer
+
+Der naechste Schritt aus (443) waren die drei fehlenden Akteursregister. Zwei davon waren erreichbar,
+und beide Fehlschlaege hatten eine konkrete, nachpruefbare Ursache -- keine fehlende Funktion.
+
+### Typ 4: der Name stand da, nur mit Praefix
+
+`GARAGEDOOR_PART01` **ist** im Level. `strings` auf `E2_GASSTATION.AGD` zeigt ihn als
+`Gasstation\GarageDoor_Part01`. `agd_dyno_spawn_all()` uebernimmt diesen Namen woertlich ins Objekt,
+Praefix und alles -- die DC uebergibt `FUN_8c056848` dagegen die blosse **Beschriftung** der Spur,
+ihr Weltobjektregister ist also nach dem nackten Namen geschluesselt.
+
+Der Vergleich laeuft jetzt ueber den letzten Namensteil, ohne Gross-/Kleinschreibung. Das ist eine
+**Angleichung zweier Schluesselungen**, keine Lockerung ins Ungefaehre: derselbe Name steht in
+denselben Dateien als `GARAGEDOOR_PART01`, `GarageDoor_Part01`, `Gasstation\` und `gasstation\`.
+
+Danach loesen sich **alle 7 Weltobjekte** auf: 9 -> 16.
+
+### Typ 2: Gegner stehen gar nicht im Objektverwalter
+
+Die DC durchsucht die **lebende Gegnertabelle** `DAT_8c14b0bc` (`FUN_8c05ced6`, Fehlertext
+"Enemy name not found: >"). Das Gegenstueck hier ist die Namensregistrierung, die `API[199]` fuellt.
+Gemessen statt vermutet: im Lauf steht `[asb] registry[0]: 'Biker01'` in Zeile 204, die Aufloesung
+laeuft in Zeile 346 -- **142 Zeilen frueher**, die Reihenfolge stimmt also schon.
+
+`g_enemy_spawns[griff - 0x40000000].object` macht daraus einen Objektplatz. Danach loesen sich
+**alle 4 Gegner** auf: 16 -> 20.
+
+### Typ 3 bleibt offen -- und das ist richtig so
+
+Die zwei uebrigen, `fire_extinguisher` und `plank_bended`, haben echte `.AOB`-Dateien, aber **keine
+platzierte Instanz** im Level. Typ 3 loest bei der DC einen Objekt**typ** auf
+(`_DAT_8c24dab8`), den die Cutscene dann instanziiert. Sie auf irgendein vorhandenes Objekt zu
+biegen waere falsch, nicht besser.
+
+### Kontrollarm
+
+Derselbe kopflose Lauf auf S22_GS, drei Messungen im Verlauf dieser Runde:
+
+    Ausgangsstand (443)   9 von 22 aufgeloest, Posen  6, Kamerapfade 11/11
+    nach Typ 4           16 von 22 aufgeloest, Posen 13, Kamerapfade 11/11
+    nach Typ 2           20 von 22 aufgeloest, Posen 17, Kamerapfade 11/11
+
+Und durchgehend **0 Posen ohne Datei** -- jede Pose, die ein aufgeloester Akteur nennt, liegt im
+Archiv und parst. Die zwei restlichen "ohne Akteur" sind genau die zwei Typ-3-Faelle.
+
+Die Balken bewegen sich nicht: `api_431` war schon in (443) aktiv, hier wurde nur seine Trefferquote
+besser. Eine Zahl, die Balken 3 nicht sieht -- deshalb steht sie hier.
+
+### Naechster Schritt
+
+Das Abspielen selbst. Die Akteure sind aufgeloest, die Posen liegen an den Objekten, die Kamerapfade
+in der Registry, die Zeitstempel sind Bilder bei 30 fps und `length_frames` sagt, wann Schluss ist.
+Was fehlt, ist eine Uhr in `game_main.c`s Bildschleife, die `_DAT_8c20cc60`s Gegenstueck -- eine
+laufende Szene -- Bild fuer Bild abarbeitet: `CHCK`-Positionen setzen, bei `CACK` den Kamerapfad
+starten, bei `FXFK` die Effektlisten schalten. `game_main.c` ist allerdings Arbeitsstand des Nutzers;
+der Abspieler gehoert deshalb in eine eigene Datei mit einer Tick-Funktion, die von aussen gerufen
+werden kann.

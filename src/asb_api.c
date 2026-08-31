@@ -40,6 +40,7 @@
 #include "cani_loader.h"
 #include "acm_loader.h"
 #include "acm_play.h"
+#include "audio64.h"
 #include "ui_text.h"
 #include "indicator.h"
 #include "use_prompt.h"
@@ -20662,28 +20663,71 @@ static void api_606(asb_script_t *s)   /* [606] FUN_8c02aae4  attach_to_locator_
     asb_pop_int(s);
 }
 
-static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14  set_hud_notification_color (tentative) */
+static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14  set_music_levels */
 {
-    /* DC: pops 4 floats and forwards to FUN_8c09ef00 -- confirmed part
-     * of the same HUD-notification system `API[609]`/
-     * `show_hud_notification` above operates on (identical globals,
-     * `0x8c24dxxx` region: `_DAT_8c24d854`/`858`/`85c`/`860`/`864`
-     * here vs. `_DAT_8c24d7cc`-`878` there -- same data area, different
-     * fields). Runs each popped float through `FUN_8c09ecb8(0,
-     * 0x3f800000, &value)` -- a clamp/interpolate-toward-`1.0` utility
-     * -- then stores the 4 results into fixed globals. 4 floats
-     * clamped into a `0.0`-`1.0`-ish range reads as **RGBA color
-     * components** -- plausibly "set the color of the next HUD
-     * notification," complementing `API[609]`'s message/template
-     * selection. 69 real corpus call sites across 65 scripts. Ground-
-     * truthed via FUN_8c02ac14/FUN_8c09ef00/FUN_8c09ecb8 (partial);
-     * see API[609] above for the shared HUD-notification system
-     * writeup. No such HUD-notification system exists on this port,
-     * so pop shape was already correct (label-only fix). */
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
+    /* (457) UMBENANNT. Der Name hier war `set_hud_notification_color
+     * (tentative)`, und er stand auf einer falschen Voraussetzung: der alte
+     * Kommentar nannte `API[609]` das "HUD-Meldungssystem", dessen Farbe diese
+     * API setze. `API[609]` ist aber **Musik** -- seit 2026-08-24 verdrahtet,
+     * es spielt `STREAMS/<name>.ADP` ueber `music_play()`. Damit faellt die
+     * einzige Stuetze der Farbdeutung weg; "vier Floats zwischen 0 und 1"
+     * allein ist keine.
+     *
+     * Was das ROM wirklich tut: `FUN_8c09ef00` klemmt alle vier Werte mit
+     * `FUN_8c09ecb8(0, 1.0, &v)` auf [0,1] und legt sie nach
+     * `_DAT_8c24d854/858/85c/860`. Wer diesen Block liest, entscheidet die
+     * Frage -- und es sind ausschliesslich vier Funktionen, alle im
+     * Musikbereich:
+     *
+     *   FUN_8c09f1dc  der belegte Musiktitel-Waehler. Beim Titelstart kopiert
+     *                 er `_DAT_8c24d854` in die anderen drei -- also ein
+     *                 Hauptwert und drei Stufen, die ihm folgen.
+     *   FUN_8c09ed38  liest sie PAARWEISE aufeinanderfolgend (850/854,
+     *                 854/858, 858/85c, 85c/860, 860/864) -- die Gestalt einer
+     *                 stueckweisen Rampe, nicht die von vier Farbkanaelen.
+     *   FUN_8c09edbe  setzt 858/85c/860 auf eine Konstante zurueck und
+     *                 `_DAT_8c24d868 = 0x14` -- eine Schrittzahl.
+     *   FUN_8c09fe54  Ziel von `API[610]`, das im selben Datenbereich einen
+     *                 anderen Block (`0x8c24d888..8a0`) mit (Platz, Wert)
+     *                 beschreibt.
+     *
+     * Vier auf [0,1] geklemmte Werte, beim Titelstart gleichgesetzt, paarweise
+     * interpoliert, mit einer Schrittzahl daneben: das ist eine Gruppe von
+     * **Musikpegeln**, keine Farbe. Ein echter Aufruf im Spiel lautet
+     * `(0.50, 0.70, 0.20, 0.50)` -- steigen, einbrechen, zurueck.
+     *
+     * Was die vier EINZELN sind, ist bewusst offen gelassen: `FUN_8c09ed38`s
+     * paarweises Lesen spricht fuer Stufen einer Rampe, `FUN_8c09f1dc`s
+     * Kopieren-in-die-anderen-drei fuer einen Hauptwert mit drei Nebenpegeln
+     * (es gibt genau vier ADX-Stromplaetze, siehe (449)). Beide Lesarten sind
+     * "Musikpegel"; genau so weit reicht der Beleg, und genau so weit geht
+     * der Name.
+     *
+     * VERDRAHTET, mit einer benannten Naeherung: dieser Port hat einen
+     * einzelnen Musikpegel (`a64SetMusicVolume`, 0..255), keine Rampe ueber
+     * vier Stufen. Gesetzt wird deshalb der Hauptwert -- derselbe, den
+     * `FUN_8c09f1dc` in die anderen drei kopiert. Die drei uebrigen werden
+     * gelesen, geklemmt und protokolliert, aber nicht angewandt. */
+    float d607 = asb_pop_float(s);   /* param_4 */
+    float c607 = asb_pop_float(s);   /* param_3 */
+    float b607 = asb_pop_float(s);   /* param_2 */
+    float a607 = asb_pop_float(s);   /* param_1 -- der Hauptwert */
+    float v607[4] = { a607, b607, c607, d607 };
+    for (int k = 0; k < 4; k++) {           /* FUN_8c09ecb8(0, 1.0, &v) */
+        if (v607[k] < 0.0f) v607[k] = 0.0f;
+        if (v607[k] > 1.0f) v607[k] = 1.0f;
+    }
+    int vol607 = (int)(v607[0] * 255.0f + 0.5f);
+    {
+        static int shown = 0;
+        if (shown < 6) {
+            shown++;
+            fprintf(stderr, "[asb] set_music_levels(%.2f %.2f %.2f %.2f) "
+                            "-> Musikpegel %d (war %d)\n",
+                    v607[0], v607[1], v607[2], v607[3], vol607, a64GetMusicVolume());
+        }
+    }
+    a64SetMusicVolume(vol607);
 }
 
 static void api_608(asb_script_t *s)   /* [608] FUN_8c02ac64  set_hud_notification_scale (tentative) */

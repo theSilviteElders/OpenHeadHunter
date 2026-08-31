@@ -37823,3 +37823,63 @@ Schritt zu haben: `API[089]` (set_item_visibility_state) braucht erst die Bedeut
 `API[532]` gehoert zu einem **Granaten**pool, nicht zum vorhandenen Minenpool. Der naechste ehrliche
 Kandidat ist `API[610]`/`API[607]` (Farbe der HUD-Meldung), sobald geklaert ist, welches Untersystem
 im Port die Meldungen ueberhaupt zeichnet.
+
+---
+
+## (457) `set_hud_notification_color` war keine Farbe -- der Name stand auf einer falschen Voraussetzung
+
+Naechster Kandidat aus dem Filter. `API[607]` hiess `set_hud_notification_color (tentative)`, mit
+108 Aufrufstellen in 96 Skripten. Die Begruendung im Kommentar lautete sinngemaess: es gehoert zum
+"HUD-Meldungssystem", auf dem `API[609]` arbeitet, und vier Floats zwischen 0 und 1 lesen sich wie
+RGBA.
+
+**`API[609]` ist aber Musik.** Seit 2026-08-24 verdrahtet, spielt es `STREAMS/<name>.ADP` ueber
+`music_play()`. Damit faellt die einzige Stuetze der Farbdeutung weg -- vier Werte in [0,1] allein
+sind keine.
+
+### Wer den Block liest, entscheidet die Frage
+
+`FUN_8c09ef00` klemmt alle vier mit `FUN_8c09ecb8(0, 1.0, &v)` auf [0,1] und legt sie nach
+`_DAT_8c24d854/858/85c/860`. Die Leser sind **ausschliesslich** vier Funktionen, alle im
+Musikbereich:
+
+    FUN_8c09f1dc   der belegte Musiktitel-Waehler; kopiert beim Titelstart
+                   _DAT_8c24d854 in die anderen drei
+    FUN_8c09ed38   liest sie PAARWEISE aufeinanderfolgend (850/854, 854/858,
+                   858/85c, 85c/860, 860/864) -- die Gestalt einer Rampe
+    FUN_8c09edbe   setzt 858/85c/860 auf eine Konstante und _DAT_8c24d868 = 0x14,
+                   also eine Schrittzahl
+    FUN_8c09fe54   Ziel von API[610], im selben Datenbereich
+
+Vier geklemmte Werte, beim Titelstart gleichgesetzt, paarweise interpoliert, mit einer Schrittzahl
+daneben: **Musikpegel**, keine Farbkanaele.
+
+### Was ein echter Aufruf sagt
+
+    [asb] set_music_levels(0.50 0.70 0.20 0.50) -> Musikpegel 128 (war 160)
+
+Steigen, einbrechen, zurueck. Als RGBA gelesen waere das ein halbtransparentes Olivgruen -- als
+Pegelfolge ist es genau die Gestalt, die man erwartet.
+
+### Wie weit der Name geht
+
+`set_music_levels`, nicht `set_music_volume_envelope`. Was die vier **einzeln** sind, ist offen:
+`FUN_8c09ed38`s paarweises Lesen spricht fuer Stufen einer Rampe, `FUN_8c09f1dc`s
+Kopieren-in-die-anderen-drei fuer einen Hauptwert mit drei Nebenpegeln -- und es gibt genau vier
+ADX-Stromplaetze (449). Beide Lesarten sind "Musikpegel"; so weit reicht der Beleg, so weit geht der
+Name. Ein erster Entwurf hiess `..._envelope` und wurde vor dem Commit zurueckgenommen.
+
+### Verdrahtet, mit benannter Naeherung
+
+Dieser Port hat einen einzelnen Musikpegel (`a64SetMusicVolume`, 0..255), keine Rampe ueber vier
+Stufen. Gesetzt wird der Hauptwert -- derselbe, den `FUN_8c09f1dc` in die anderen drei kopiert. Die
+drei uebrigen werden gelesen, geklemmt und protokolliert, aber nicht angewandt.
+
+Balken 3: **44,4 % -> 44,6 % (276/619)**.
+
+### Naechster Schritt
+
+`API[610]` (41 Stellen) schreibt im selben Datenbereich einen anderen Block (`0x8c24d888..8a0`) mit
+(Platz, Wert) und traegt denselben falschen Farbnamen. Es haengt an `FUN_8c09fe68`/`FUN_8c09ff64` --
+dieselbe Familie, aber ein anderer Block; der Beleg fuer die Umbenennung muss dort eigens geholt
+werden und nicht aus dieser Runde uebernommen.

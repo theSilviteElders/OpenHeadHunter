@@ -38522,3 +38522,99 @@ beantworten, sondern ueber die Geometrie: die 19 Kisten stehen in `S37_39_MALL_S
 im `_col`-Netz. Zu pruefen waere, ob dieses Level ueberhaupt sein vollstaendiges `.ACT` bekommt --
 `load_collision_resource` meldet 3369 Knoten / 4746 Polygone, `_dec` 6489 / 7555; ein Gegenzaehlen
 der Datei selbst (`act_loader.c` gegen den Rohinhalt) wuerde zeigen, ob der Port etwas verwirft.
+
+---
+
+## (468) Die Kiste ist ein 110er-Wuerfel um ihren Ursprung -- damit stimmt die Hoehe doch
+
+Der Schritt aus (467): pruefen, ob `S37_39_MALL_SEWER` sein vollstaendiges `.ACT` bekommt, weil
+15 von 19 Kisten ueber einem Loch im `_col`-Netz standen. Die Antwort ist ja -- und die Kisten
+stehen trotzdem richtig. Der Verdacht aus (467) ("die Hoehe passt nicht") ist damit **zurueckgezogen**.
+
+### Erstens: der Port verwirft nichts
+
+`tools/act_probe.py` liest eine `.ACT` allein aus `docs/formats.md`, ohne `src/act_loader.c`, und
+haelt verbrauchte gegen vorhandene Bytes.
+
+    E3_MALL_SEWER_COL.ACT   3369/3369 Knoten, 4746 Polygone, 6723 Punkte,
+                            174761 von 174761 Byte -- Rest 0
+
+Und ueber den ganzen Bestand:
+
+    564 .ACT-Dateien   564 bis aufs letzte Byte gelesen   0 mit Rest   0 Parserfehler
+
+Es gibt also keinen unbekannten Abschnitt und keine verworfene Geometrie. Das Netz hat unter diesen
+Kisten schlicht kein Polygon.
+
+### Zweitens: das Modell beantwortet die Frage
+
+`CRATE1.AOB` ausgemessen (`aob_viewer --export-split`, dann die Positionen roh):
+
+    Objekt "Crate1"   X -55..55   Y -55..55   Z -55..55
+    Kantenlaenge 110.0 -- **genau die Zellengroesse**, Ursprung in der Wuerfelmitte
+
+Ueber alle zwoelf Kistenmodelle der Gitterlevel:
+
+    9 von 12   exakt 110 x 110 x 110, Y-Mitte 0.0
+    CrateWoodHigh   181.8 hoch, Mitte -35.9  ->  **Oberkante +54.9**, dieselbe Deckflaeche
+    Packet_Wagon    203.0 hoch, Mitte +67.2  ->  Unterkante -34.3, faellt aus der Regel
+    S27_HQ_1s Crate1  110er-Wuerfel in einem Gitter mit Zellengroesse **69.2**
+
+Eine auf einem Boden stehende Kiste hat ihren Ursprung also **55 ueber diesem Boden**. Damit
+rechnen sich die Messungen aus (467) auf:
+
+    S27_HQ_2    Ursprung 550.2 - 55 = 495.2      Boden im Port 495      exakt
+    S22_GS      Ursprung 583.1 - 55 = 528.1      Boden 521              7 daneben
+    MALL_SEWER  Ursprung -87 + 55 = **-32**      Uferkante -33..-35     buendig
+
+Die vier Kisten in MALL_SEWER, die ueberhaupt ein Polygon ueber sich haben, stehen also mit ihrer
+**Deckflaeche buendig zur Uferkante** -- und die anderen fuenfzehn stehen im Wasserkanal, dessen
+Boden gar nicht kollidiert. Genau das zeigt auch ein Bild des Levels durch den Spielrenderer
+(`./scene_preview S37_39_MALL_SEWER.AHF ... --eye -2450 60 27726 --at -1710 -87 27726`): rechts der
+Betonsteg, links der dunkle Wasserkanal, und die Kistenreihe von Gitter 22 laeuft genau auf dieser
+Kante entlang. Der Kanal ist rund eine Kistenhoehe tief. Es ist das "auf die Kiste steigen, um aus
+dem Kanal zu kommen"-Raetsel.
+
+Auch der Umgebungston des Levels passt: `CRATEWOOD_LOOP.ADP`, eine knarrende Holzkiste.
+
+### Drittens: alle 55 Stellen sind wirklich Kisten
+
+(467) hat das aus der ersten Fundstelle geschlossen. Nachgezaehlt, mit Rueckwaertssuche ueber das
+ganze Skript statt ueber ein Fenster -- das Fenster von 60 Befehlen hatte 34 der 55 Stellen als
+"unbekannt" gemeldet, weil das Sewer-Skript neunzehn Kisten am Stueck erzeugt:
+
+    46x  Crate\Crate1      5x  Crate\CrateSmall   2x  Crate\Cratesmall
+     1x  Crate\CrateWoodHigh                       1x  Crate\Packet_Wagon
+
+55 von 55, fuenf Modelle, alle unter `OBJECT/CRATE/`. Nebenbei die Bestaetigung, dass
+Namensvergleiche hier ohne Ruecksicht auf Gross-/Kleinschreibung laufen muessen
+(`CrateSmall` gegen `Cratesmall` in denselben Rollen).
+
+### Was dabei als echter Datenfehler auffaellt
+
+`S27_HQ_1`s Gitter 3 hat Zellengroesse **69.2**, sein Modell ist aber ein 110er-Wuerfel, und die
+drei Eintraege liegen auf (0,0) (0,1) (0,2) -- also 69.2 auseinander. Die drei Kisten
+durchdringen einander um 41 Einheiten. Gitter 3 ist das einzige benutzte Gitter, dessen
+Zellengroesse nicht 110 ist (Gitter 4 mit 88.0 ist das zweite, aber unbenutzt). Nicht
+nachgebaut, nicht korrigiert -- so steht es im ROM.
+
+### Methodisch
+
+Die Sonde in (467) hat viermal geantwortet, bevor sie brauchbar war: erst maß sie die **oberste**
+Flaeche statt des Bodens (Strahlstart 20000 Einheiten hoch), dann fehlte der Kontrollwert, dann
+schnitt ein zu kleiner Puffer die Zahl ab. Aufgefallen ist jeder dieser drei Fehler nur an einem
+Wert, dessen richtige Antwort schon bekannt war -- der Spieler, den dieser Port bewusst 50
+Einheiten ueber das Bodenpolygon setzt. **Eine Sonde ohne Kontrollpunkt haette hier dreimal
+hintereinander eine falsche Zahl geliefert, jedesmal plausibel aussehend.**
+
+Und die Frage selbst war zweimal falsch gestellt: "steht die Kiste auf dem Boden?" ist ueber ein
+Kollisionsnetz gar nicht beantwortbar, wenn der Ursprung des Modells in seiner Mitte liegt. Die
+Antwort kam aus dem **Modell**, nicht aus der Geometrie -- und die Zahl, die alles aufloest (110),
+stand die ganze Zeit im selben ROM-Satz wie die Position.
+
+### Naechster Schritt
+
+Das Kistensystem ist damit bis auf die Schiebeinteraktion geschlossen. Diese haengt an
+Spielerzustand 8 in `FUN_8c10ba30`; `push_grid.c` haelt Belegung, Aktivflagge und Objektplaetze
+bereits in der Form, die `FUN_8c048a0a` liest. Wer sie angeht, faengt bei `FUN_8c10ba30` an und
+klaert zuerst, was Zustand 8 setzt.

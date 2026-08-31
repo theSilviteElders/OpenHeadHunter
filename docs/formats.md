@@ -606,6 +606,16 @@ point_count × 12 bytes         (3 × float32 LE — a shared XYZ vertex/point p
                                 per-polygon vert_count/index lists above)
 ```
 
+#### The layout above is byte-exact over the whole corpus (2026-08-31, entry 468)
+
+`tools/act_probe.py` re-reads a `.ACT` from this spec alone, independently of `src/act_loader.c`,
+and prints bytes consumed against file size. Over **all 564 `.ACT` files: 564 read to the last
+byte, 0 with a remainder, 0 parse errors** — every node count matches its declared header value.
+So there is no unread tail, no undiscovered section, and a "the loader dropped something" answer
+can be ruled out without starting the game. The tool also takes `--at X Y Z` and lists every
+polygon whose XZ outline contains that point, with its Y and material — sharper than the runtime's
+`nearest_walkable_centroid()`, which is XZ-only and will return a polygon from another storey.
+
 #### The leaf `surface_mask` — material index + collision category mask
 
 The field this doc used to call `material_id?` is two fields in one u16:

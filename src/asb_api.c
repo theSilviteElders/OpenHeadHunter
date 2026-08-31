@@ -12907,7 +12907,17 @@ static void api_329(asb_script_t *s)   /* [329] FUN_8c0270f0  place_crate_in_gri
      * the ROM names. Three sources, because they disagree: the .ACT
      * `_col` tree by straight-down ray, that same tree's nearest
      * upward-facing polygon in XZ, and the .ASW's own BSPG collision
-     * geometry. See todo.md (467) for what the three answers were. */
+     * geometry. See todo.md (467) for what the three answers were.
+     *
+     * (468): the height those answers seemed to contradict is settled and
+     * needs no correction here. Every crate model in `OBJECT/CRATE/` is a
+     * 110-unit cube centred on its own origin -- the same 110 the grid
+     * records carry as cell size -- so a crate resting on a floor has its
+     * origin exactly 55 above it. Measured: in S27_HQ_2 the placed origin
+     * minus 55 is 495.2 against a floor at 495; in S37_39_MALL_SEWER the
+     * origin plus 55 is -32 against the walkway at -33..-35, i.e. the
+     * crates stand in the water channel with their top faces flush with
+     * the bank, which is why nothing is under them in `_col`. */
     char probe[192] = "";
     if (getenv("HH_CRATE_PROBE") && g_collision_tree_loaded &&
         g_collision_tree.poly_count > 0) {

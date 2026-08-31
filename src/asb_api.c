@@ -20033,6 +20033,7 @@ static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  ramirez_spiders_di
 static int  asb_sub_track_get(const char *name);
 static void asb_sub_track_play(int handle);
 static int  asb_sub_track_last_time(int handle);
+static void asb_radio_play(int h);
 
 /* (461) Funkmeldungen. `API[591]` legt einen Satz an (Text + zwei Zahlen) und
  * gibt eine Kennung zurueck, `API[592]` spielt ihn ab und gibt ihn frei --
@@ -20160,7 +20161,43 @@ static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0  create_radio_messa
             fprintf(stderr, "[asb]   Dauer %d s weicht vom letzten Zeitstempel %d s ab\n",
                     b591, last591);
     }
+    {   /* (463) `HH_RADIO_TEST=1`: die Kette einmal ohne den Skriptausloeser
+         * zeigen. Ohne die Variable passiert nichts. */
+        static int radio_test = -1;
+        if (radio_test < 0) {
+            const char *e = getenv("HH_RADIO_TEST");
+            radio_test = (e && *e == '1') ? 1 : 0;
+        }
+        if (radio_test == 1) { radio_test = 2; asb_radio_play(h591); }
+    }
     asb_push_int(s, h591);
+}
+
+/* (463) Der Abspielteil einer Funkmeldung, herausgezogen -- `API[592]` ruft
+ * ihn, und `HH_RADIO_TEST=1` laesst ihn einmal direkt nach dem Anlegen
+ * laufen, damit die Kette ohne den Skriptausloeser einmal ganz zu sehen ist. */
+static void asb_radio_play(int h)
+{
+    if (h < 0 || h >= ASB_RADIO_MAX || !g_radio[h].used) return;
+    asb_ensure_ui_text();
+    {   /* (462) Sprache: der Strom heisst wie die Spur. */
+        char vp[512];
+        if (acm_find_stream_path(g_radio[h].text, vp, sizeof(vp))) {
+            /* (463) Nur melden, wenn es wirklich laeuft -- zweikanalige
+             * Stroeme lehnt `pos_audio_play_2d()` ab. */
+            if (pos_audio_play_2d(vp) == 0)
+                fprintf(stderr, "[asb]   Sprache: %s\n", vp);
+        } else {
+            fprintf(stderr, "[asb]   kein Strom fuer '%s' unter STREAMS/\n", g_radio[h].text);
+        }
+    }
+    if (g_radio[h].track > 0) {
+        asb_sub_track_play(g_radio[h].track);
+        fprintf(stderr, "[asb] play_radio_message(%d): Spur '%s' gestartet\n", h, g_radio[h].text);
+    } else {
+        fprintf(stderr, "[asb] play_radio_message(%d): keine Spur fuer '%s'\n", h, g_radio[h].text);
+    }
+    g_radio[h].used = 0;
 }
 
 static void api_592(asb_script_t *s)   /* [592] play_radio_message (tentative) â€” FUN_8c02a8ec -> FUN_8c0b3a68 */
@@ -20207,28 +20244,7 @@ static void api_592(asb_script_t *s)   /* [592] play_radio_message (tentative) â
      * Cutscene-Rufe. Aufgeloest wird ueber `acm_find_stream_path()`, gespielt
      * ueber dieselbe 2D-Quelle -- die Konsole benutzt Kanal 3, denselben, den
      * auch der Cutscene-Ruf belegt. */
-    int h592 = asb_pop_int(s);
-    if (h592 < 0 || h592 >= ASB_RADIO_MAX || !g_radio[h592].used) return;
-    asb_ensure_ui_text();
-    {   /* (462) Sprache: der Strom heisst wie die Spur. */
-        char vp[512];
-        if (acm_find_stream_path(g_radio[h592].text, vp, sizeof(vp))) {
-            pos_audio_play_2d(vp);
-            fprintf(stderr, "[asb]   Sprache: %s\n", vp);
-        } else {
-            fprintf(stderr, "[asb]   kein Strom fuer '%s' unter STREAMS/\n",
-                    g_radio[h592].text);
-        }
-    }
-    if (g_radio[h592].track > 0) {
-        asb_sub_track_play(g_radio[h592].track);
-        fprintf(stderr, "[asb] play_radio_message(%d): Spur '%s' gestartet\n",
-                h592, g_radio[h592].text);
-    } else {
-        fprintf(stderr, "[asb] play_radio_message(%d): keine Spur fuer '%s'\n",
-                h592, g_radio[h592].text);
-    }
-    g_radio[h592].used = 0;
+    asb_radio_play(asb_pop_int(s));
 }
 
 static void api_593(asb_script_t *s)   /* [593] init_title_screen -- was mislabeled "trigger_op" (was already the right function, just not fully traced) */

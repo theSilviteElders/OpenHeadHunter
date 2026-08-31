@@ -36963,3 +36963,69 @@ Ein Abspieler hier braucht eine Uhr, die `length_frames` in Bildern herunterzaeh
 `asb_get_cutscene()` liefert die Spuren schon. Der kleinste sichtbare Anfang waere `API[431]`s
 Akteursaufloesung plus das Setzen der `CHCK`-Positionen -- das ist reine Objektplatzierung und
 braucht keinen Zeitablauf.
+
+---
+
+## (443) `API[431]` gebaut: Akteure aufgeloest, Posen und Kamerapfade vorgeladen
+
+Der in (442) genannte kleinste Schritt -- mit einer Korrektur daran. Ich hatte "Akteure aufloesen
+plus die `CHCK`-Positionen setzen" vorgeschlagen. Das Setzen der Positionen gehoert **nicht** dazu:
+`FUN_8c04a6d4` fasst keine Koordinate an. Es tut genau zwei Dinge, und nur die zwei sind gebaut:
+
+1. jede `CTCH`-Spur auf ein Objekt aufloesen und den Griff in der Spur ablegen (DC: `spur[0x2c]`,
+   hier das neue Feld `AcmTrack.port_slot`),
+2. die beim Laden gefuellte Warteschlange leeren: jedes `CHCK` durch den `.AOA`-Lader mit seinem
+   eigenen `(cat, name)`-Paar, jedes `CACK` durch den `CANI`-Lader.
+
+Die `CHCK`-Weltkoordinaten werden erst beim Abspielen angewandt. Sie hier zu setzen waere erfundenes
+Verhalten gewesen -- genau die Gestalt, die (in frueheren Runden) fuenf Handler nach geratenen Namen
+hat entstehen lassen.
+
+Nebenbei: der Ladeschritt fuer Kamerapfade steht jetzt in `asb_cani_register()`, und `api_497`
+benutzt ihn ebenfalls. Die DC uebergibt an beiden Stellen derselben Funktion `FUN_8c037828`, also
+gehoert es auch hier an eine Stelle.
+
+### Kontrollarm: echter Lauf, kopflos auf S22_GS
+
+    [asb]   Objektverwalter: 494 Objekte, davon 493 mit Namen
+    [asb] resolve_cutscene_actors: 8 Szenen, 22 Akteure
+          (Spieler 8, Gegner 4, Modell 3, Weltobjekt 7), 9 aufgeloest;
+          Posen 6 geladen, 13 ohne Akteur, 0 ohne Datei; Kamerapfade 11 von 11
+
+**Kamerapfade 11 von 11.** **Posen: 0 Fehlschlaege wegen fehlender Datei** -- jede Pose, die ein
+aufgeloester Akteur nennt, liegt im Archiv und parst. Alle 13 Ausfaelle haengen am Akteur.
+
+Die beiden Zahlen sind absichtlich getrennt. Eine gemeinsame "6 von 19" haette verschwiegen, welche
+Haelfte kaputt ist -- dieselbe Lehre wie bei den 1369 Quaternionen in (439).
+
+### 9 von 22 -- und warum genau
+
+Ein Ausdruck der Fehlschlaege beantwortet es sofort:
+
+    Typ 2  Beschriftung 'Biker01'           Ressource 'Enemies\baldbiker'
+    Typ 4  Beschriftung 'GARAGEDOOR_PART01' Ressource 'Gasstation\GARAGEDOOR_PART01'
+    Typ 3  Beschriftung 'brandslackare'     Ressource 'gasstation\fire_extinguisher'
+
+Es liegt **nicht** am Namensvergleich -- 493 der 494 Objekte tragen Namen. Es liegt daran, dass drei
+der vier Akteurstypen andere Register adressieren, als dieser Handler durchsucht:
+
+| Typ | DC-Suche | warum es hier danebengeht |
+|---|---|---|
+| 2 Gegner | lebende Gegnertabelle `DAT_8c14b0bc` ueber die Beschriftung | `Biker01` wird per Skript gespawnt und steht unter diesem Namen nicht im Verwalter |
+| 3 Modell | Typdeskriptoren `_DAT_8c24dab8` ueber `(cat, name)` | loest einen **Typ** auf, keine platzierte Instanz |
+| 4 Weltobjekt | `FUN_8c056848(Beschriftung)` | `GARAGEDOOR_PART01` ist ein eigenstaendiges `.AOB`, kein `.ASW`-Knoten -- im Level steht nur `garagedoor_window`. Das Weltobjektregister der DC ist die `.AGD`-`DYNO`-Tabelle, nicht der Szenengraph |
+
+Nachgesehen statt vermutet: `strings` auf `E2_GASSTATION.ASW` findet `garagedoor_window`, aber kein
+`GARAGEDOOR_PART01`; die fuenf Teile liegen als eigene `.AOB` unter `OBJECT/GASSTATION/`.
+
+### Balken
+
+Balken 3 geht auf **44,1 % (273/619)** -- `api_431` war `(void)s;`. Wie in (442) angemerkt zaehlt das
+Werkzeug den Arbeitsbaum; committet sind es 271.
+
+### Naechster Schritt
+
+Die drei fehlenden Register. Typ 4 ist der lohnendste Einstieg, weil der Port die `.AGD`-`DYNO`-Id-zu-
+Objekt-Registrierung schon hat (`project_agd_dyno_registry`, `src/agd_loader.c`) -- dort nachschlagen
+statt im Objektverwalter. Typ 2 braucht die Gegnerliste zum Zeitpunkt des Aufrufs, und Typ 3 den
+Typindexraum aus `object_type.c`.

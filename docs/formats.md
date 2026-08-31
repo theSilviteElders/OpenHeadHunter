@@ -2446,9 +2446,31 @@ The first argument is a **slot index, not a mode**, and the call sites fix the r
 slot **3** the cutscene cue. Music and cutscene dialogue therefore play *side by side* on the console.
 
 `ADXT_StartFname` takes a **filename**, not an archive entry — and that is where the files are:
-`dump_v2/cd1/STREAMS/GS_CUT03.ADP`, loose on the disc next to `AHFDATA/`. **49 of the 50 `CTST` cue
-names in the corpus have a matching file there** (the miss is `opengate`). They are RIFF/WAVE ADPCM
-like the in-archive sounds but at **44100 Hz** rather than 22050.
+`dump_v2/cd1/STREAMS/GS_CUT03.ADP`, loose on the disc next to `AHFDATA/`.
+
+**Corrected 2026-08-31 (entry 456).** This line first read "49 of the 50 `CTST` cue names have a
+matching file there (the miss is `opengate`)". That counted **tracks**, not names, against a cd1-only
+directory, and landed on a plausible number for the wrong reason. The real split over the **49
+distinct** cue names:
+
+| | |
+|---|---|
+| on cd1 only | 30 |
+| on cd2 only | **17** |
+| on both discs | 1 |
+| on neither | **1** (`opengate`) |
+
+The 17 are the docks, lab, ship and Redwood cues (`Do_*`, `Lb_*`, `Sh_*`, `rw_*`) — second-disc
+levels, so their audio ships on the second disc. `acm_find_stream()` derives `STREAMS/` from every
+configured AHF root, so a `discs=3` configuration resolves them and the default `discs=1` correctly
+does not. Only `opengate` is absent from both discs.
+
+**`STREAMS/` holds two formats, cleanly separated.** cd1: **21 CRI ADX** and **74 RIFF/WAVE**; cd2:
+17 and 44. Every ADX file's name ends in `GML` — those are the music tracks `API[609]` plays through
+`sdk/impl/adx.c`. Every cutscene cue is RIFF/WAVE ADPCM, like the in-archive sounds but at **44100 Hz**
+rather than 22050, which is what `audio64_decode_adp_file()` reads. The two kinds never overlap, so
+the cue path needs no format sniffing — but it would fail silently on an ADX file, and that is worth
+knowing before someone points it at a `*GML` name.
 
 **Implemented.** `audio64_decode_adp` only ever read from the mounted `.AHF`, so it failed on a
 filesystem path; the decode body is now shared and `audio64_decode_adp_file()` reads a loose file and

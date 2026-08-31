@@ -37770,3 +37770,56 @@ Denselben Filter weiterfahren. Naechste Kandidaten aus der Rangliste, deren Unte
 `API[374]` (`init_menu_and_level_sfx_banks`, 104 Stellen -- der Port hat den Klanggruppen-Cache).
 Beider Kommentare enden ebenfalls auf "No such system exists on this port"; ob das noch stimmt, ist
 genau die Frage, die diese Runde einmal beantwortet hat.
+
+---
+
+## (456) Eine eigene Zahl nachgezaehlt -- und sie war aus dem falschen Grund richtig
+
+Die Runde begann mit dem Filter aus (455), auf alle 345 untaetigen Handler angewandt: **137** von
+ihnen schliessen mit einer Wendung wie "No such system exists on this port". Das ist die
+Kandidatenliste, nicht mehr -- und beim Durchgehen fiel etwas anderes auf.
+
+`api_609` (Musik, verdrahtet) haelt fest, dass die Titel unter `STREAMS/` **CRI ADX** sind, mit
+eigenem Dekoder in `sdk/impl/adx.c`. (449) hatte fuer dieselben Verzeichnisse behauptet, die Dateien
+seien RIFF/WAVE. Beides kann nicht stimmen -- also nachgesehen.
+
+### Zwei Formate, sauber getrennt
+
+    cd1  95 Dateien   21 CRI ADX   74 RIFF/WAVE
+    cd2  61 Dateien   17 CRI ADX   44 RIFF/WAVE
+
+**Jede ADX-Datei endet auf `GML`** -- das sind die Musiktitel. Jeder Cutscene-Ruf ist RIFF/WAVE.
+Beide Aussagen waren also richtig, nur ueber verschiedene Teilmengen. Kein Widerspruch, aber (449)
+hat die Grenze nicht benannt: der Ruf-Pfad wuerde an einer `*GML`-Datei **wortlos scheitern**.
+
+### Und die Zahl daneben war falsch
+
+(449) schrieb: "49 der 50 Rufnamen haben dort eine Datei, der eine Ausreisser ist `opengate`". Das
+hat **Spuren gezaehlt, nicht Namen**, und gegen ein reines cd1-Verzeichnis geprueft. Es sind 50
+`CTST`-Spuren, aber **49 verschiedene** Rufnamen, und die verteilen sich so:
+
+    nur cd1        30
+    nur cd2        17
+    auf beiden      1
+    nirgends        1   (opengate)
+
+Die 17 sind die Docks-, Labor-, Schiffs- und Redwood-Rufe (`Do_*`, `Lb_*`, `Sh_*`, `rw_*`) -- alles
+Level der zweiten Disc, deren Ton folgerichtig dort liegt. Die alte Zahl 49/50 sah plausibel aus und
+stimmte aus dem falschen Grund: zwei Fehler, die sich fast aufhoben.
+
+`acm_find_stream()` laeuft ueber **alle** konfigurierten AHF-Wurzeln, also findet eine
+`discs=3`-Konfiguration die cd2-Rufe und die Vorgabe `discs=1` richtigerweise nicht. Nur `opengate`
+fehlt auf beiden Discs.
+
+### Keine Codeaenderung
+
+Der Lader stimmt, die Doku nicht. Beides steht jetzt richtig in `docs/formats.md`.
+
+### Naechster Schritt
+
+Die Kandidatenliste aus dem Filter abarbeiten. Zwei sind schon angesehen und **nicht** in einem
+Schritt zu haben: `API[089]` (set_item_visibility_state) braucht erst die Bedeutung der drei Modi aus
+`FUN_8c099160/b0/200` -- ohne die waere jede Zuordnung auf `OBJ_FLAG_VISIBLE` erfunden; und
+`API[532]` gehoert zu einem **Granaten**pool, nicht zum vorhandenen Minenpool. Der naechste ehrliche
+Kandidat ist `API[610]`/`API[607]` (Farbe der HUD-Meldung), sobald geklaert ist, welches Untersystem
+im Port die Meldungen ueberhaupt zeichnet.

@@ -37978,3 +37978,68 @@ Ergebnisses -- und sie war vorher nicht bekannt, sondern vermutet.
 Der Filter aus (455) hat noch 137 Kandidaten. Der naechste mit vorhandenem Untersystem und
 hoher Aufrufzahl ist `API[374]` (`init_menu_and_level_sfx_banks`, 104 Stellen / 103 Skripte) -- der
 Port hat einen Klanggruppen-Cache; ob er das ist, was die API meint, ist die Frage.
+
+---
+
+## (460) Das Stromtrio: `API[359]/[353]/[354]` -- und der Kandidat davor war eine Absage
+
+### Zuerst die Absage
+
+`API[374]` (`init_menu_and_level_sfx_banks`, 104 Stellen) war der angekuendigte naechste Kandidat.
+Er ist **vollstaendig ausgelesen** -- `FUN_8c074160` setzt zwei Klangbank-Tabellen zurueck und
+registriert die Menue-Bank (`Menu_InputHorizontal`, `Menu_InputOk`, ...), auf Level 5 zusaetzlich
+die HQ-Kartenleser-Bank. Aber der Port hat **kein Menue-Klangsystem**: `pos_audio_group_set` fuehrt
+eine Schrittklang-Maske, sonst nichts. Registrieren waere ein Schreibvorgang ohne Leser. Geprueft und
+abgelehnt, mit Grund -- das gehoert ins Protokoll wie ein Treffer.
+
+### Der Treffer
+
+Ein Scan nach untaetigen Handlern, deren Kopf einen Modulnamen dieses Ports traegt, brachte
+`API[359] play_stream (tentative)` nach oben. Dahinter steht dasselbe, was (449) fuer den
+Cutscene-Tonruf ausgelesen hat -- und es ist ein **Trio**:
+
+    API[359]  FUN_8c027380  -> FUN_8c02e41c(platz, name)   vorbereiten
+    API[353]  FUN_8c0273b4  -> FUN_8c02e43c(platz, 0)      starten
+    API[354]  FUN_8c0273dc  -> FUN_8c02e400(platz)         anhalten
+
+Also die skriptseitige Bedienung der vier ADX-Stromplaetze. `API[359]` poppt **zuerst den Namen,
+dann den Platz** (`FUN_8c0dc162` vor `FUN_8c0dc150`).
+
+Der Korpus nennt 21 Aufrufstellen in **2** Skripten, mit den aufgeloesten Namen `stella602_01` bis
+`_07` -- und `STREAMS/STELLA602_01.ADP` bis `_10.ADP` liegen wirklich dort, auf beiden Discs. Das
+rufende Skript ist `LEILA_OFFICE_AS.ASB` (gefunden per `grep -a`, die Namen stehen im Klartext im
+kompilierten Skript).
+
+### Verdrahtet
+
+`acm_find_stream_path()` ist aus `acm_play.c` herausgezogen -- dieselbe Aufloesung, die der
+Cutscene-Ruf benutzt. `API[359]` merkt den Pfad am Platz, `API[353]` spielt ihn ueber
+`pos_audio_play_2d`, `API[354]` haelt an.
+
+**Grenze, ausdruecklich benannt:** dieser Port hat **eine** 2D-Quelle, nicht vier. Die Plaetze werden
+getrennt gefuehrt, aber nicht getrennt gemischt -- ein zweiter Start uebernimmt die Quelle.
+
+Balken 3: **44,6 % -> 45,1 % (279/619)**, drei Handler auf einmal.
+
+### Kontrollarm, und was er nicht zeigt
+
+Ein Lauf auf `LEILA_OFFICE` (Katalogindex 32) meldet:
+
+    [pos_audio] 2D-Strom geladen: .../STREAMS/LE_CUTVR.ADP -- 479698 Abtastwerte @ 44100 Hz = 10.9 s
+
+Das ist **dieselbe** Funktion, die `API[359]` jetzt benutzt -- Aufloesung und Wiedergabe sind damit
+in diesem Lauf belegt. Die `stella602`-Aufrufe selbst hat der kurze kopflose Lauf **nicht erreicht**;
+sie haengen weiter hinten im Skriptverlauf. Das ist keine Bestaetigung der drei Handler im Einsatz,
+und ich gebe sie auch nicht als solche aus.
+
+### Nebenbei nuetzlich
+
+`./headhunter --ahf-index 999` druckt den ganzen Archivkatalog mit Indizes. Das Suchen per
+Kurzlaeufen war unnoetig; der Weg steht jetzt hier.
+
+### Naechster Schritt
+
+Dieselbe Familie: `API[449] config_seq_step_values` und die uebrigen Handler um die vier
+Stromplaetze. Und der Modulnamen-Scan hat noch 45 weitere Zeilen, die meisten davon Rauschen
+(`mode` trifft `game_mode`), aber er laesst sich schaerfen, indem er gegen die oeffentlichen
+Funktionsnamen der Header statt gegen Dateinamen prueft.

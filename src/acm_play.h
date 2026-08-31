@@ -1,4 +1,5 @@
 #ifndef ACM_PLAY_H
+#include <stddef.h>
 #define ACM_PLAY_H
 /*
  * (445) Abspieler fuer `.ACM`-Cutscenes.
@@ -44,4 +45,11 @@ int  acm_play_active(void);
 void acm_play_tick(float dt);
 
 int  acm_play_frame(void);
+
+/* (460) Einen Namen auf `STREAMS/<name>.ADP` aufloesen -- dieselbe Aufloesung,
+ * die der Tonruf einer Cutscene benutzt: die Dateien liegen LOSE neben
+ * `AHFDATA/`, nicht im Archiv, weil die Konsole `ADXT_StartFname` ruft.
+ * Herausgezogen, weil `API[359]` (`play_stream`) denselben Weg braucht.
+ * 1 = gefunden, `out` traegt dann den Pfad. */
+int  acm_find_stream_path(const char *cue, char *out, size_t out_sz);
 #endif

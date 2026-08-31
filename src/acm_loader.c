@@ -174,7 +174,7 @@ int acm_parse(const uint8_t *d, int size, const char *label, AcmScene *out)
                 rc = -8; running = 0; break;
             }
             t = &out->tracks[out->tracks_open++];
-            t->kind = ACM_CTCH; t->sub_version = sub;
+            t->kind = ACM_CTCH; t->sub_version = sub; t->port_slot = -1;
             t->label = rd_pascal(&r);
             t->f[0] = rd_u32(&r);              /* Akteurstyp: 1 Spieler, 2 Gegner, 4 Requisite */
             t->f[1] = rd_u32(&r);
@@ -222,7 +222,7 @@ int acm_parse(const uint8_t *d, int size, const char *label, AcmScene *out)
                 rc = -8; running = 0; break;
             }
             t = &out->tracks[out->tracks_open++];
-            t->sub_version = sub;
+            t->sub_version = sub; t->port_slot = -1;
             rd_pascal_skip(&r);       /* Beschriftung -- das ROM verwirft sie */
             if (c == 5)       { t->kind = ACM_CTCA; cur_ca = t; }
             else if (c == 8)  {

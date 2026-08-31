@@ -567,6 +567,68 @@ const AcmScene *asb_get_cutscene(int handle)
 
 int asb_cutscene_count(void) { return g_acm_count; }
 
+/* (443) Endungssuche im gerade gemounteten Archiv -- der Port kennt die
+ * echten DC-Pfadpraefixe nicht, deshalb wird auf den Dateinamen gematcht.
+ * Gibt den Archiveintragspfad in `out` zurueck, 0 wenn nichts passt. */
+static int asb_ahf_find_by_suffix(const char *want, char *out, size_t out_sz)
+{
+    int n = game_ahf_entry_count();
+    int wlen = (int)strlen(want);
+    for (int i = 0; i < n; i++) {
+        const char *p = game_ahf_entry_path(i);
+        if (!p) continue;
+        int plen = (int)strlen(p);
+        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) {
+            snprintf(out, out_sz, "%s", p);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* (443) Einen Kamerapfad laden und in die CANI-Registry legen. Aus
+ * `api_497` herausgezogen, weil `api_431` denselben Schritt braucht: die DC
+ * ruft in `FUN_8c04a6d4` fuer jedes `CACK` genau denselben Lader
+ * `FUN_8c037828`, den `API[497]` benutzt. Gibt die Kennung oder -1. */
+static int asb_cani_register(const char *name)
+{
+    if (!name || !*name) return -1;
+    for (int i = 0; i < g_cani_count; i++)
+        if (strcasecmp(g_cani_names[i], name) == 0) return i;
+    if (g_cani_count >= CANI_REGISTRY_MAX) {
+        fprintf(stderr, "[asb] load_camera_animation: registry full (%d), '%s' dropped\n",
+                CANI_REGISTRY_MAX, name);
+        return -1;
+    }
+    char want[256], found[256];
+    snprintf(want, sizeof(want), "%s.aoa", name);
+    if (!asb_ahf_find_by_suffix(want, found, sizeof(found))) {
+        fprintf(stderr, "[asb] load_camera_animation: '%s' not in current AHF\n", want);
+        return -1;
+    }
+    if (!game_ahf_find_entry(found)) {
+        fprintf(stderr, "[asb] load_camera_animation: '%s' unreadable\n", found);
+        return -1;
+    }
+    const void *data = game_ahf_entry_data();
+    int         size = game_ahf_entry_size();
+    if (!data || size <= 0) {
+        fprintf(stderr, "[asb] load_camera_animation: '%s' empty\n", found);
+        return -1;
+    }
+    int handle = g_cani_count;
+    int ret = cani_parse_memory((const uint8_t *)data, size, found, &g_cani_paths[handle]);
+    if (ret != 0) {
+        fprintf(stderr, "[asb] load_camera_animation: parse of '%s' failed (%d)\n", found, ret);
+        return -1;
+    }
+    snprintf(g_cani_names[handle], sizeof(g_cani_names[handle]), "%s", name);
+    g_cani_count++;
+    fprintf(stderr, "[asb] load_camera_animation: '%s' -> handle %d (%d blocks)\n",
+            name, handle, g_cani_paths[handle].block_count);
+    return handle;
+}
+
 /* ------------------------------------------------------------------ */
 /* Player object tracking (set by level_reload_scripts, read by API[14]) */
 /* ------------------------------------------------------------------ */
@@ -15569,40 +15631,139 @@ static void api_430(asb_script_t *s)   /* [430] FUN_8c028218  load_cutscene_acm 
     asb_push_int(s, handle);
 }
 
-static void api_431(asb_script_t *s)   /* [431] resolve_cutscene_actors (tentative, corrected) — FUN_8c028258 */
+/* (443) Einen `.ACM`-Akteur auf ein Objekt dieses Ports abbilden.
+ *
+ * Die DC (FUN_8c04a6d4) kennt vier Wege, und drei davon gehen ueber einen
+ * NAMEN: Typ 2 und 4 ueber die Spurbeschriftung, Typ 3 ueber das Paar
+ * (Kategorie, Name). Dieser Port hat weder die Gegnertabelle `DAT_8c14b0bc`
+ * noch die Typdeskriptoren `_DAT_8c24dab8` in derselben Gestalt -- er hat
+ * einen Objektverwalter mit `GameObject.name`. Gesucht wird deshalb dort,
+ * und das ist ausdruecklich eine Annaeherung, keine Nachbildung. */
+static int acm_resolve_actor(const AcmTrack *t)
 {
-    /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): the
-     * earlier "consumer of the per-room spawn-request queue" framing was
-     * a stale guess predating this project's own `.ACM` cutscene-format
-     * discovery (`API[430]`/`load_cutscene_acm`, `docs/formats.md`'s
-     * "ACM — CutScenes" section) -- re-traced FUN_8c04a6d4 fully and
-     * it's actually the **`.ACM` actor/target-resolution "commit" step**:
-     * `_DAT_8c20c48c` (the loop bound the old guess called a "room
-     * count") is the same loaded-cutscene-definitions counter
-     * `API[430]`'s own loader (`FUN_8c049c4c`) increments per file; the 2
-     * queues this function drains (`_DAT_8c20cc64`/`0x8c20cc68`, via
-     * `FUN_8c070bd0`) are the exact queues that loader pushes each
-     * track's unresolved actor reference into. For each queued entry,
-     * this function resolves a "target selector" tag to a concrete
-     * object pointer: `1`=the confirmed currently-possessed player
-     * object (`_DAT_8c2e1a38`, `API[241]`'s target); `2`=a named live
-     * enemy instance (linear scan of the confirmed enemy table
-     * `DAT_8c14b0bc`, erroring `"Enemy name not found: >"` on a miss);
-     * `3`=a named object *type* (the confirmed `_DAT_8c24dab8`
-     * descriptor table); `4`=a named placed "World Object" instance,
-     * erroring `"Error! World Object doesn't exist in world:"` on a
-     * miss and allocating a per-object animation-clip buffer sized from
-     * the object's own clip count. An unrecognized selector value hits a
-     * 5th, generic error path: `"Error in queue:unsupported object
-     * passed(corrupt file or old headhunter)"` -- confirming the whole
-     * mechanism really is a queue-based deferred resolver (matching the
-     * string's own wording), just for cutscene actors, not room spawns.
-     * 13 real corpus call sites, e.g. `ANGELA_F1_AS.ASB`. Ground-truthed
-     * via FUN_8c028258/FUN_8c04a6d4/FUN_8c049c4c. "No such system exists
-     * on this port" is still accurate (no `.ACM` cutscene sequencer is
-     * wired up here either), so the correct empty shape is unaffected --
-     * only the reasoning is corrected. */
-    (void)s;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return -1;
+
+    if (t->f[0] == ACM_ACTOR_PLAYER) return asb_get_player_slot();
+
+    /* Typ 2/4 ueber die Beschriftung, Typ 3 ueber den Ressourcennamen --
+     * genau die Felder, die die DC dem jeweiligen Sucher uebergibt. */
+    const char *primary = (t->f[0] == ACM_ACTOR_MODEL) ? t->name : t->label;
+    const char *fallback = (t->f[0] == ACM_ACTOR_MODEL) ? t->label : t->name;
+
+    for (int pass = 0; pass < 2; pass++) {
+        const char *want = pass ? fallback : primary;
+        if (!want || !*want) continue;
+        int n = objman_count(mgr);
+        for (int i = 0; i < n; i++) {
+            GameObject *o = objman_get(mgr, i);
+            if (o && o->name[0] && strcasecmp(o->name, want) == 0) return i;
+        }
+    }
+    return -1;
+}
+
+/* (443) Eine im `.ACM` benannte Pose laden. `CHCK`s Stringpaar ist
+ * (Kategorie, Name) -- die DC baut daraus `Object\<cat><name>.aoa` und
+ * uebergibt es `FUN_8c0bcf24`. Hier wird ueber den Dateinamen im Archiv
+ * gesucht, `.aoa` zuerst, dann `.aia` (dieselbe Reihenfolge wie
+ * objman_create_from_aob's Rueckfall). */
+static int acm_load_pose(GameObject *obj, const char *name)
+{
+    if (!obj || !name || !*name) return 0;
+    char want[256], found[256];
+    for (int e = 0; e < 2; e++) {
+        snprintf(want, sizeof(want), "%s.%s", name, e ? "aia" : "aoa");
+        if (!asb_ahf_find_by_suffix(want, found, sizeof(found))) continue;
+        int before = obj->anim ? obj->anim->clip_count : 0;
+        obj_append_anim_clip(obj, found);
+        int after = obj->anim ? obj->anim->clip_count : 0;
+        if (after > before) return 1;
+    }
+    return 0;
+}
+
+static void api_431(asb_script_t *s)   /* [431] FUN_8c028258  resolve_cutscene_actors */
+{
+    (void)s;   /* nimmt nichts vom Stapel -- FUN_8c04a6d4 laeuft ueber ALLE
+                * geladenen Szenen, nicht ueber eine uebergebene Kennung. */
+
+    /* Ground truth: `FUN_8c04a6d4`. Zwei Dinge tut es, und nur die zwei sind
+     * hier nachgebaut:
+     *
+     *   1. Jede `CTCH`-Spur auf ein konkretes Objekt aufloesen und den
+     *      Zeiger in der Spur ablegen (`spur[0x2c]`; hier `port_slot`).
+     *      Typ 1 = Spieler, 2 = Gegner ueber die Beschriftung, 3 = Modell
+     *      ueber (cat, name), 4 = Weltobjekt ueber die Beschriftung.
+     *   2. Die beim Laden gefuellte Warteschlange leeren: fuer jedes `CHCK`
+     *      `FUN_8c0bcf24` (der `.AOA`-Lader) mit dem eigenen (cat, name)-Paar
+     *      des Schluesselbildes, fuer jedes `CACK` `FUN_8c037828` (der
+     *      `CANI`-Lader) mit dem Kamerapfadnamen.
+     *
+     * Was es NICHT tut, und was hier deshalb auch nicht passiert: Positionen
+     * setzen. Die `CHCK`-Weltkoordinaten werden erst beim Abspielen
+     * angewandt, nicht in diesem Schritt.
+     *
+     * Der vierte Zweig der DC (Typ 4 bekommt zusaetzlich ein
+     * `bone_count * 0x30` grosses Feld an `+0x174`) ist Laufzeitspeicher fuer
+     * den Abspieler, den es hier noch nicht gibt -- ausgelassen. */
+    ObjectManager *mgr = objman_get_global();
+    int scenes = asb_cutscene_count();
+    if (scenes <= 0 || !mgr) return;
+
+    int actors = 0, resolved = 0, poses = 0, pose_no_actor = 0, pose_no_file = 0;
+    int cams = 0, cam_miss = 0;
+    int misses_shown = 0;
+    int by_type[5] = {0, 0, 0, 0, 0};
+
+    for (int h = 0; h < scenes; h++) {
+        AcmScene *sc = &g_acm_scenes[h];
+        for (int ti = 0; ti < sc->tracks_open; ti++) {
+            AcmTrack *t = &sc->tracks[ti];
+            if (t->kind == ACM_CTCH) {
+                actors++;
+                if (t->f[0] >= 1 && t->f[0] <= 4) by_type[t->f[0]]++;
+                t->port_slot = acm_resolve_actor(t);
+                GameObject *o = (t->port_slot >= 0) ? objman_get(mgr, t->port_slot) : NULL;
+                if (o) resolved++;
+                else if (misses_shown < 8) {
+                    misses_shown++;
+                    fprintf(stderr, "[asb]   Akteur nicht gefunden: Typ %u  Beschriftung '%s'  "
+                                    "Ressource '%s%s'\n", t->f[0],
+                            t->label ? t->label : "", t->cat ? t->cat : "",
+                            t->name ? t->name : "");
+                }
+                for (int k = 0; k < t->key_count; k++) {
+                    const char *pose = t->keys[k].s[1];
+                    if (!pose || !*pose) continue;
+                    /* (443) Zwei Gruende, getrennt gezaehlt -- eine Zahl fuer
+                     * beide waere nicht deutbar (siehe (439)). */
+                    if (!o) pose_no_actor++;
+                    else if (acm_load_pose(o, pose)) poses++;
+                    else pose_no_file++;
+                }
+            } else if (t->kind == ACM_CTCA) {
+                for (int k = 0; k < t->key_count; k++) {
+                    const char *cam = t->keys[k].s[0];
+                    if (!cam || !*cam) continue;
+                    if (asb_cani_register(cam) >= 0) cams++;
+                    else cam_miss++;
+                }
+            }
+        }
+    }
+    int named = 0, total = objman_count(mgr);
+    for (int i = 0; i < total; i++) {
+        GameObject *o = objman_get(mgr, i);
+        if (o && o->name[0]) named++;
+    }
+    fprintf(stderr, "[asb]   Objektverwalter: %d Objekte, davon %d mit Namen\n", total, named);
+    fprintf(stderr, "[asb] resolve_cutscene_actors: %d Szenen, %d Akteure "
+                    "(Spieler %d, Gegner %d, Modell %d, Weltobjekt %d), "
+                    "%d aufgeloest; Posen %d geladen, %d ohne Akteur, %d ohne Datei; "
+                    "Kamerapfade %d von %d\n",
+            scenes, actors, by_type[1], by_type[2], by_type[3], by_type[4],
+            resolved, poses, pose_no_actor, pose_no_file, cams, cams + cam_miss);
 }
 
 static void api_432(asb_script_t *s)   /* [432] FUN_8c02826c  cutscene_prepare(handle) */
@@ -17086,63 +17247,10 @@ static void api_497(asb_script_t *s)   /* [497] FUN_8c028f54  load_camera_animat
      * loaded clips; this keeps the same cap so a script that relies on the
      * limit behaves the same way. */
     const char *name = asb_pop_str(s);
-
-    if (!name || !*name) { asb_push_int(s, -1); return; }
-    if (g_cani_count >= CANI_REGISTRY_MAX) {
-        fprintf(stderr, "[asb] load_camera_animation: registry full (%d), '%s' dropped\n",
-                CANI_REGISTRY_MAX, name);
-        asb_push_int(s, -1);
-        return;
-    }
-
-    /* Already loaded? Return the existing handle rather than re-parsing —
-     * several scripts load the same establishing shot repeatedly. */
-    for (int i = 0; i < g_cani_count; i++) {
-        if (strcasecmp(g_cani_names[i], name) == 0) { asb_push_int(s, i); return; }
-    }
-
-    char want[256];
-    snprintf(want, sizeof(want), "%s.aoa", name);
-    const char *found = NULL;
-    int n = game_ahf_entry_count();
-    int wlen = (int)strlen(want);
-    for (int i = 0; i < n; i++) {
-        const char *p = game_ahf_entry_path(i);
-        if (!p) continue;
-        int plen = (int)strlen(p);
-        if (plen >= wlen && strcasecmp(p + plen - wlen, want) == 0) { found = p; break; }
-    }
-    if (!found) {
-        fprintf(stderr, "[asb] load_camera_animation: '%s' not in current AHF\n", want);
-        asb_push_int(s, -1);
-        return;
-    }
-
-    if (!game_ahf_find_entry(found)) {
-        fprintf(stderr, "[asb] load_camera_animation: '%s' unreadable\n", found);
-        asb_push_int(s, -1);
-        return;
-    }
-    const void *data = game_ahf_entry_data();
-    int         size = game_ahf_entry_size();
-    if (!data || size <= 0) {
-        fprintf(stderr, "[asb] load_camera_animation: '%s' empty\n", found);
-        asb_push_int(s, -1);
-        return;
-    }
-
-    int handle = g_cani_count;
-    int ret = cani_parse_memory((const uint8_t *)data, size, found, &g_cani_paths[handle]);
-    if (ret != 0) {
-        fprintf(stderr, "[asb] load_camera_animation: parse of '%s' failed (%d)\n", found, ret);
-        asb_push_int(s, -1);
-        return;
-    }
-    snprintf(g_cani_names[handle], sizeof(g_cani_names[handle]), "%s", name);
-    g_cani_count++;
-    fprintf(stderr, "[asb] load_camera_animation: '%s' -> handle %d (%d blocks)\n",
-            name, handle, g_cani_paths[handle].block_count);
-    asb_push_int(s, handle);
+    /* (443) Der Ladeschritt steht jetzt in `asb_cani_register()` -- `api_431`
+     * braucht ihn ebenso, weil die DC in `FUN_8c04a6d4` fuer jedes `CACK`
+     * derselben Funktion `FUN_8c037828` uebergibt. */
+    asb_push_int(s, asb_cani_register(name));
 }
 
 static void api_498(asb_script_t *s)   /* [498] FUN_8c028f88  set_global_8c1488d0 (tentative, low confidence) */

@@ -61,6 +61,11 @@ typedef struct {
     char     *cat, *name;   /* CTCH: Modellverweis; CTST: Tonname in cat */
     AcmKey   *keys;
     int       key_count;
+
+    /* (443) Portseitig, nicht aus der Datei: der aufgeloeste Akteur.
+     * Die DC legt an derselben Stelle einen Zeiger ab (`spur[0x2c]` in
+     * `FUN_8c04a6d4`); hier steht der Objektindex, oder -1. */
+    int       port_slot;
 } AcmTrack;
 
 typedef struct {

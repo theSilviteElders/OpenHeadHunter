@@ -2221,6 +2221,41 @@ files whose last `CACK` sits past `length_frames`, `E2_HQ_CUT01` 999 > 760 and `
 `tools/api_string_args.py` counts **58 `CALL_API 433` sites across 22 scripts**, so the trigger is
 ordinary script code, heavily used — not the unknown this document's (441) entry called it.
 
+### `API[431]` implemented — actors resolved, poses and camera paths preloaded (2026-08-30, entry 443)
+
+`api_431` was `(void)s;`. It now does the two things `FUN_8c04a6d4` does, and only those two:
+resolve each `CTCH` track to a concrete object (stored in the new port-side `AcmTrack.port_slot`,
+mirroring the DC's `track[0x2c]`), and drain the load queue — each `CHCK`'s `(category, name)` pair
+through the `.AOA` loader, each `CACK`'s name through the `CANI` loader (the same
+`asb_cani_register()` that now backs `API[497]`, since the DC hands both to `FUN_8c037828`).
+Deliberately **not** done: setting positions. The DC does not place actors in this step; the `CHCK`
+world coordinates are applied during playback.
+
+Live control arm — the real game, headless on `S22_GS`:
+
+```
+[asb]   Objektverwalter: 494 Objekte, davon 493 mit Namen
+[asb] resolve_cutscene_actors: 8 Szenen, 22 Akteure
+      (Spieler 8, Gegner 4, Modell 3, Weltobjekt 7), 9 aufgeloest;
+      Posen 6 geladen, 13 ohne Akteur, 0 ohne Datei; Kamerapfade 11 von 11
+```
+
+**Camera paths: 11 of 11.** **Poses: 0 failed for a missing file** — every pose a resolved actor
+references exists in the archive and parses; all 13 misses are downstream of an unresolved actor.
+That split matters: one combined "6 of 19" number would have hidden which half is broken.
+
+**Actors: 9 of 22, and the reason is precise.** The 8 type-1 (player) actors resolve, plus one more.
+The rest fail because this port's object manager is not the registry the DC searches:
+
+| type | DC lookup | why it misses here |
+|---|---|---|
+| 2 enemy | live enemy table `DAT_8c14b0bc` by label | `Biker01`/`Biker02` are script-spawned and not in the manager under that label |
+| 3 model | type descriptors `_DAT_8c24dab8` by `(cat, name)` | resolves an object *type*, not a placed instance |
+| 4 world object | `FUN_8c056848(label)` | `GARAGEDOOR_PART01` is a standalone `.AOB`, not an `.ASW` node — only `garagedoor_window` appears in `E2_GASSTATION.ASW`; the DC's world-object registry is the `.AGD` `DYNO` table, not the scene graph |
+
+So the missing piece is not name matching — 493 of 494 objects do carry names — but that three of the
+four actor types index registries this handler does not yet consult.
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

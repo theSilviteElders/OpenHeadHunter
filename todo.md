@@ -37485,3 +37485,57 @@ FX-Spuren nie zu sehen bekommen: sie stecken in `GAS_CUT09A`, das ein kurzer Tes
 Von den fuenf Spurarten ist damit nur `CTRT`/`RTRK` offen -- und die kommt in keiner der 60 Dateien
 vor. Der `.ACM`-Sequenzer ist inhaltlich zu. Was bleibt, ist die Verdrahtung, die absichtlich
 unterblieben ist: die Effektschaltung, sobald `api_408`/`api_409` steht.
+
+---
+
+## (451) Die Posen laufen -- und das Stringpaar von `CHCK` setzt ein Alpha, keinen Schalter
+
+`FUN_8c04b51a`s Zweig fuer Bildart 1, disassembliert:
+
+    if (schluessel[0x10]) {                   // dasselbe Feld, das im Lader die
+        switch (spur[0xc]) {                  // Position ueberhaupt erst einliest
+        case 1: FUN_8c0ff994(0x8c2e1a14, schluessel+0x1c);   // Spieler
+        case 2: FUN_8c058cfc(spur[0x34], schluessel+0x1c);   // Gegner
+        case 3:
+        case 4: FUN_8c011130(spur[0x30] + 8, schluessel+0x1c); // Modell/Weltobjekt
+        }
+    }
+    if (schluessel[0xc]) FUN_8c04ab9c(spur[0x30], schluessel[0x40]);   // Pose starten
+    FUN_8c0ca810(spur[0x30], schluessel[0x3c], 0);      // s[3] -> Alpha   0
+    FUN_8c0ca810(spur[0x30], schluessel[0x38], 0xff);   // s[2] -> Alpha 255
+
+### Drei Dinge
+
+**Das Positionstor ist das Speichertor.** `schluessel[0x10]` ist `f[2]` -- genau das Feld, das der
+Lader prueft, bevor er die drei Floats liest. Die Position wird also angewandt, wenn sie da ist. Das
+tat `acm_play.c` ueber `has_pos` schon; jetzt ist es belegt statt angenommen.
+
+**`schluessel[0x40]` ist der Clipplatz** und steht gar nicht in der Datei: `FUN_8c04a6d4` schreibt
+ihn beim Leeren der Ladewarteschlange (`piVar2[0x10] = index`), und der Abspieler gibt genau den an
+`FUN_8c04ab9c(objekt, index)`. Der Port spiegelt das mit `AcmKey.port_clip`, gefuellt von `api_431`
+aus `obj->anim->clip_count - 1`, und startet den Clip am Schluesselbild.
+
+**Das Stringpaar setzt ein ALPHA.** (441) hat `s[2]`/`s[3]` per Analogie zu `FXFK` als (zeigen,
+verbergen) gelesen. Der Aufruf beweist es und schaerft es: `s[3]` geht mit **`0`**, `s[2]` mit
+**`0xff`** an dasselbe `FUN_8c0ca810(objekt, liste, wert)`. Es ist ein Alphawert je Unterobjekt --
+und ein **anderer Anwender** als `FXFK`s `FUN_8c04b382`, was erklaert, warum die beiden Felder sich
+im Trennzeichen unterscheiden duerfen (siehe 450).
+
+### Kontrollarm
+
+    [acm] Ende nach 690 Bildern (23.0 s): 3 Positionen gesetzt, 3 Posen gestartet,
+          1 Kamerapfade, Tonruf laeuft, 0 Effektschaltungen uebersprungen
+
+**3 Posen** ist genau die Zahl der `CTCH`-Spuren dieser Szene. Und auf den Aufnahmen ist die Figur im
+Vordergrund zwischen Bild 200 und 300 jetzt sichtbar verschieden -- vorher stand sie still.
+
+Nicht gebaut, bewusst: die Alphalisten von `FUN_8c0ca810`. Sie greifen auf dieselbe
+Unterobjekttabelle wie (450), an der `api_408`/`api_409` im Arbeitsstand gebaut werden.
+
+### Naechster Schritt
+
+Damit ist der `.ACM`-Abspieler so weit, wie er ohne die Unterobjekttabelle kommen kann: Akteure
+stehen, Posen laufen, Kamera faehrt, Ton spielt, HUD ist aus, Untertitel stehen. Offen bleiben nur
+die zwei Listenarten (`CHCK`-Alpha, `FXFK`-Effekte) -- beide warten auf `api_408`/`api_409`.
+Sinnvoll waere jetzt, einen Blick auf eine ANDERE Szene zu werfen: `GAS_CUT03` ist die einzige, die
+bisher wirklich lief, und ein zweiter Fall kostet nur einen Lauf mit `HH_ACM_FORCE`.

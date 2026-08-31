@@ -87,6 +87,7 @@ static AcmKey *track_add_key(AcmTrack *t, int kind, uint32_t sub)
     t->keys = k;
     AcmKey *nk = &t->keys[t->key_count++];
     memset(nk, 0, sizeof(*nk));
+    nk->port_clip = -1;
     nk->kind = kind;
     nk->sub_version = sub;
     return nk;

@@ -27,10 +27,11 @@ static void report(const char *p, AcmScene *s)
 {
     printf("== %s\n", p);
     printf("   Raum '%s%s'  Unterversion %u  Spuren %d (eroeffnet %d, beendet %d)  "
-           "Kopf %u/%u  extra %u/%u\n",
+           "%u Bilder @ %u fps = %.1f s  extra %u/%u\n",
            s->room_dir ? s->room_dir : "", s->room_name ? s->room_name : "",
            s->sub_version, s->track_count, s->tracks_open, s->tracks_ended,
-           s->hdr_a, s->hdr_b, s->extra1, s->extra2);
+           s->length_frames, s->authored_fps, acm_duration_seconds(s),
+           s->extra1, s->extra2);
     for (int i = 0; i < s->tracks_open; i++) {
         AcmTrack *t = &s->tracks[i];
         printf("   [%d] %-4s", i, acm_kind_name(t->kind));

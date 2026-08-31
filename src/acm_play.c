@@ -16,6 +16,7 @@
 const AcmScene *asb_get_cutscene(int handle);
 const CaniPath *asb_get_camera_path(int handle);
 int             asb_camera_path_by_name(const char *name);
+int             asb_cutscene_count(void);
 
 #define ACM_PLAY_FPS 30.0f
 #define ACM_MAX_TRACKS 64
@@ -129,6 +130,57 @@ void acm_play_stop(void)
     g_cam_path = NULL;
 }
 
+/* (450) Was ein `FXFK`-Schluesselbild schalten WUERDE -- gemeldet, nicht getan.
+ *
+ * Ground truth, aus `FUN_8c04b51a`s Zweig fuer Bildart 7 und dem
+ * Listenanwender `FUN_8c04b382(ein, objekt, liste)`:
+ *
+ *   if (schluessel[0xc]) {                       // zweites u32 als Tor
+ *       name = schluessel[0x10];                 // s[0]
+ *       fuer jede Spur mit Art 0 (CTCH):
+ *           if (namensgleich(spur[8] == Beschriftung, name))
+ *               schluessel[0x1c] = spur[0x30];   // das aufgeloeste Objekt
+ *   }
+ *   FUN_8c04b382(1, schluessel[0x1c], schluessel[0x14]);   // s[1] EINschalten
+ *   FUN_8c04b382(0, schluessel[0x1c], schluessel[0x18]);   // s[2] AUSschalten
+ *
+ * und `FUN_8c04b382` zerlegt die Liste **nur an Kommas**, sucht jeden Namen
+ * per `FUN_8c0ca314(objekt, name)` und schaltet den Satz bei
+ * `objekt[0x188] + index * 0xa4` ueber `FUN_8c0cace2` (ein) bzw.
+ * `FUN_8c0cada8` (aus).
+ *
+ * Genau diese Tabelle -- `obj+0x188`, Schrittweite 0xa4 -- ist der
+ * Arbeitsgegenstand von `api_408`/`api_409` (start/stop_named_subobject) im
+ * Arbeitsstand des Nutzers. Hier wird deshalb bewusst NICHT geschaltet,
+ * sondern nur berichtet: zwei Implementierungen desselben Mechanismus
+ * nebeneinander waeren die schlechtere Lage. */
+static void acm_report_fx(const AcmKey *k)
+{
+    static int shown = 0;
+    if (shown >= 8) return;
+    shown++;
+    const char *obj = k->s[0] ? k->s[0] : "";
+    const char *on  = k->s[1] ? k->s[1] : "";
+    const char *off = k->s[2] ? k->s[2] : "";
+    /* Bindung wie im ROM: die Beschriftung einer CTCH-Spur derselben Szene. */
+    int found = 0, bound = -1;
+    for (int i = 0; g_scene && i < g_scene->tracks_open; i++) {
+        const AcmTrack *t = &g_scene->tracks[i];
+        if (t->kind == ACM_CTCH && t->label && strcasecmp(t->label, obj) == 0) {
+            found = 1;
+            bound = t->port_slot;
+            break;
+        }
+    }
+    /* Zwei Gruende getrennt: keine Spur dieses Namens ist etwas anderes als
+     * eine Spur, deren Akteur nicht aufgeloest werden konnte. */
+    const char *why = !found ? "keine CTCH-Spur dieses Namens"
+                    : (bound < 0 ? "CTCH-Spur da, Akteur nicht aufgeloest"
+                                 : "Akteur aufgeloest");
+    fprintf(stderr, "[acm] Bild %d: FX an '%s' (%s) -- ein: [%s]  aus: [%s]\n",
+            g_frame, obj, why, on[0] ? on : "-", off[0] ? off : "-");
+}
+
 /* Ein Bild weiter -- das Gegenstueck zu `FUN_8c04b51a`. */
 static void acm_play_step(void)
 {
@@ -170,7 +222,7 @@ static void acm_play_step(void)
                 break;
             }
             case ACM_STCK: g_sound_skipped++; break;
-            case ACM_FXFK: g_fx_skipped++;    break;
+            case ACM_FXFK: acm_report_fx(k); g_fx_skipped++; break;
             default: break;
             }
         }
@@ -192,9 +244,39 @@ static int acm_shot_every(void)
     return n;
 }
 
+/* (450) `HH_ACM_FORCE=<name>` startet einmalig die so benannte, bereits
+ * geladene Szene. Nur zum Hinsehen: welche Cutscene ein Level tatsaechlich
+ * ausloest, haengt am Skriptverlauf, und die FX-Spuren stecken in Szenen, die
+ * ein kurzer Testlauf nie erreicht. Ohne die Variable passiert nichts. */
+static void acm_force_once(void)
+{
+    static int done = 0;
+    if (done) return;
+    const char *want = getenv("HH_ACM_FORCE");
+    if (!want || !*want) { done = 1; return; }
+    int n = asb_cutscene_count();
+    for (int i = 0; i < n; i++) {
+        const AcmScene *sc = asb_get_cutscene(i);
+        if (!sc) continue;
+        /* Der Pfad ist ein Archiveintrag und traegt Rueckwaertsschraegstriche;
+         * deshalb Teilzeichenkette statt Basisname. */
+        int hit = 0;
+        size_t wl = strlen(want);
+        for (const char *q = sc->path; *q && !hit; q++)
+            if (strncasecmp(q, want, wl) == 0) hit = 1;
+        if (hit) {
+            const char *b = sc->path;
+            done = 1;
+            fprintf(stderr, "[acm] HH_ACM_FORCE: starte '%s'\n", b);
+            acm_play_start(i);
+            return;
+        }
+    }
+}
+
 void acm_play_tick(float dt)
 {
-    if (!g_scene) return;
+    if (!g_scene) { acm_force_once(); return; }
     if (dt < 0.0f || dt > 1.0f) dt = 1.0f / ACM_PLAY_FPS;   /* Sprung nach einem Ladevorgang */
     g_acc += dt;
     const float step = 1.0f / ACM_PLAY_FPS;

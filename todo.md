@@ -37413,3 +37413,75 @@ Die Effektlisten. `FXFK` traegt (Objektname, Einschaltliste, Ausschaltliste) mit
 Semikolon als Trenner, und im Korpus gibt es nur 5 solche Schluesselbilder in 2 Spuren -- ein kleiner,
 abgeschlossener Fall. Danach ist von den fuenf Spurarten nur noch `CTRT` offen, und die kommt
 nirgends vor.
+
+---
+
+## (450) `FXFK` aus dem Abspieler gelesen -- und die Trennzeichenfrage war zwei Fragen
+
+### Was der Zweig fuer Bildart 7 tut
+
+`FUN_8c04b51a` hat keine `.c`-Datei; mit `tools/sh4_disasm.py` gelesen:
+
+    if (schluessel[0xc]) {                        // zweites u32 als Tor
+        name = schluessel[0x10];                  // s[0]
+        fuer jede Spur:
+            if (spur[0] == 0 && namensgleich(spur[8], name))   // CTCH, BESCHRIFTUNG
+                schluessel[0x1c] = spur[0x30];                 // aufgeloestes Objekt
+    }
+    FUN_8c04b382(1, schluessel[0x1c], schluessel[0x14]);   // s[1] EIN
+    FUN_8c04b382(0, schluessel[0x1c], schluessel[0x18]);   // s[2] AUS
+
+`FXFK`s erste Zeichenkette ist also **die Beschriftung einer `CTCH`-Spur derselben Szene**, und die
+Effektliste wird auf deren Objekt angewandt. Das (ein, aus)-Paar ist damit direkt am Aufruf abgelesen,
+nicht aus einem Erzaehlbeispiel geschlossen.
+
+`FUN_8c04b382(ein, objekt, liste)` zerlegt **nur an Kommas**, sucht jeden Namen per
+`FUN_8c0ca314(objekt, name)` und schaltet den Satz bei `objekt[0x188] + index * 0xa4` ueber
+`FUN_8c0cace2` (ein) bzw. `FUN_8c0cada8` (aus).
+
+### Korrektur an (441)
+
+Dort steht "das Trennzeichen ist uneinheitlich, `,` und `;` kommen beide vor". Das hat **zwei
+verschiedene Felder mit zwei verschiedenen Anwendern** zusammengeworfen. Alle fuenf echten
+`FXFK`-Listen benutzen ausschliesslich Kommas -- genau wie das ROM. Das Semikolon steht allein in
+`CHCK`s `s3` (`wp_spas;wp_mp5`, zwei Dateien), und der `CHCK`-Zweig ruft `FUN_8c04b382` gar nicht auf;
+ob sein Anwender `;` akzeptiert, ist ungelesen.
+
+### Bewusst nicht implementiert
+
+`objekt[0x188]`, Schrittweite `0xa4`, ist genau die Unterobjekttabelle, an der `API[408]`/`API[409]`
+(`start`/`stop_named_subobject`) im **Arbeitsstand des Nutzers** gerade gebaut werden. Zwei
+Implementierungen desselben Mechanismus nebeneinander waeren die schlechtere Lage. `acm_play.c`
+**berichtet** deshalb, was jedes Schluesselbild schalten wuerde:
+
+    [acm] Bild   1: FX an 'Burning_car'   (keine CTCH-Spur dieses Namens)
+                    ein: [Fire_01,Fire_02,Firesmoke_01,Firesmoke_02]  aus: [Firesmoke_03]
+    [acm] Bild   1: FX an 'brandslackare' (CTCH-Spur da, Akteur nicht aufgeloest)
+                    ein: [-]  aus: [Extinguisher_Foam]
+    [acm] Bild  29: ... ein: [Extinguisher_Foam]  aus: [-]
+    [acm] Bild 111: FX an 'Burning_car'   ein: [Firesmoke_03]  aus: [Fire_01,...]
+    [acm] Bild 194: ... ein: [-]  aus: [Extinguisher_Foam]
+
+Alle fuenf feuern auf ihren gesetzten Bildern, Schaum aus -> ein -> aus, Feuer -> Rauchfahne.
+
+### Und wieder eine Meldung, die zwei Ursachen addierte
+
+Die erste Fassung schrieb bei **beiden** Objekten "keine CTCH-Spur dieses Namens" -- falsch fuer
+`brandslackare`, das sehr wohl eine Spur hat, deren Typ-3-Akteur nur keine platzierte Instanz besitzt
+(der Fall, den (444) als richtig abgeschlossen hat). Getrennt gezaehlt stimmt es: `brandslackare`
+Spur da / Akteur offen, `Burning_car` gar keine Spur -- und fuer letzteres findet auch die
+Bindungsschleife der Konsole nichts.
+
+Dieselbe Lehre wie bei den 1369 Quaternionen und den Posen: **eine Meldung fuer zwei Ursachen ist
+keine Meldung.**
+
+### Nebenbei
+
+`HH_ACM_FORCE=<name>` startet einmalig eine benannte, bereits geladene Szene. Ohne das haette ich die
+FX-Spuren nie zu sehen bekommen: sie stecken in `GAS_CUT09A`, das ein kurzer Testlauf nicht ausloest.
+
+### Naechster Schritt
+
+Von den fuenf Spurarten ist damit nur `CTRT`/`RTRK` offen -- und die kommt in keiner der 60 Dateien
+vor. Der `.ACM`-Sequenzer ist inhaltlich zu. Was bleibt, ist die Verdrahtung, die absichtlich
+unterblieben ist: die Effektschaltung, sobald `api_408`/`api_409` steht.

@@ -2463,6 +2463,55 @@ camera take's 691 records = 23.0 s. Three independently authored assets — a sc
 header, a camera path and a dialogue recording — agree on 23 seconds. At 60 fps the scene would run
 11.5 s while its own dialogue ran 23.6.
 
+### `FXFK` decoded from the player, and the separator question split in two (2026-08-30, entry 450)
+
+`FUN_8c04b51a`'s branch for keyframe kind 7 (no `.c` file; read with `tools/sh4_disasm.py`):
+
+```c
+if (key[0xc]) {                              /* zweites u32 als Tor */
+    name = key[0x10];                        /* s[0] */
+    for (t : scene tracks)
+        if (t[0] == 0 && strcmp_ci(t[8], name))   /* CTCH, verglichen mit der BESCHRIFTUNG */
+            key[0x1c] = t[0x30];                  /* das aufgeloeste Objekt */
+}
+FUN_8c04b382(1, key[0x1c], key[0x14]);       /* s[1] EINschalten  */
+FUN_8c04b382(0, key[0x1c], key[0x18]);       /* s[2] AUSschalten  */
+```
+
+So `FXFK`'s first string is **the label of a `CTCH` track in the same scene**, and the effect list is
+applied to that actor's object. The (enable, disable) reading of the two remaining strings is now read
+straight off the call, not inferred from one narrative example.
+
+`FUN_8c04b382(on, object, list)` splits the list **on `,` only**, resolves each name with
+`FUN_8c0ca314(object, name)` and toggles the record at `object[0x188] + index * 0xa4` through
+`FUN_8c0cace2` (on) / `FUN_8c0cada8` (off).
+
+**That corrects (441)'s "the separator is not consistent, both `,` and `;` occur".** It conflated two
+different fields with two different appliers. All five real `FXFK` lists use commas only — matching the
+ROM exactly. The semicolon appears solely in `CHCK`'s `s3` (`wp_spas;wp_mp5`, two files), and `CHCK`
+goes through a *different* branch that never calls `FUN_8c04b382`; whether its applier accepts `;` has
+not been read.
+
+**Deliberately not implemented.** `object[0x188]`, stride `0xa4`, is exactly the sub-object table
+`API[408]`/`API[409]` (`start`/`stop_named_subobject`) operate on, and that is live working-copy work
+right now. Two implementations of one mechanism side by side would be the worse position. `acm_play.c`
+therefore *reports* what each keyframe would toggle instead:
+
+```
+[acm] Bild   1: FX an 'Burning_car'   (keine CTCH-Spur dieses Namens)      ein: [Fire_01,Fire_02,Firesmoke_01,Firesmoke_02]  aus: [Firesmoke_03]
+[acm] Bild   1: FX an 'brandslackare' (CTCH-Spur da, Akteur nicht aufgeloest) ein: [-]  aus: [Extinguisher_Foam]
+[acm] Bild  29: FX an 'brandslackare' ...                                  ein: [Extinguisher_Foam]  aus: [-]
+[acm] Bild 111: FX an 'Burning_car'   ...                                  ein: [Firesmoke_03]  aus: [Fire_01,...]
+[acm] Bild 194: FX an 'brandslackare' ...                                  ein: [-]  aus: [Extinguisher_Foam]
+```
+
+All five fire at their authored frames, and the two failure reasons are kept apart: `brandslackare`
+*is* a `CTCH` track whose type-3 actor has no placed instance (the case (444) closed as correct);
+`Burning_car` is no `CTCH` track at all, so the console's own binding loop finds nothing for it either.
+
+`HH_ACM_FORCE=<name>` starts a named, already-loaded scene once — the FX tracks live in
+`GAS_CUT09A`, which a short test run never reaches on its own.
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

@@ -37933,3 +37933,48 @@ Nachbar-API ruht, faellt mit ihr; das ist die uebertragbare Lehre, nicht die Umb
 Im selben Datenbereich sitzen weitere Kandidaten mit demselben Verdacht. Ein Scan ueber alle
 untaetigen Handler, deren Kommentar das Wort "notification" oder "color" traegt, wuerde zeigen, wie
 weit diese eine falsche Voraussetzung noch reicht.
+
+---
+
+## (459) Der Scan: die falsche Voraussetzung reichte genau vier Handler weit
+
+Der naechste Schritt aus (458) war ein Scan ueber alle Handler, deren Kommentar "notification" oder
+"color" traegt. Ergebnis: **44 Treffer**, aber die allermeisten sind echte Farb- oder
+Meldungssachen (`API[420] set_radar_colors`, `API[284] draw_text_immediate`, `API[612]
+set_global_tint_channel` ...). Auf die eine falsche Voraussetzung -- `API[609]` sei ein
+HUD-Meldungssystem -- gehen genau **vier** zurueck, und zwei davon waren schon vorher korrigiert:
+
+    API[609]  play_music_track     -- war "show_hud_notification"     (frueher korrigiert)
+    API[611]  queue_music_track    -- war ebenfalls falsch benannt     (frueher korrigiert)
+    API[607]  set_music_levels     -- war "set_hud_notification_color" (457)
+    API[610]  set_music_fade_channel -- war "..._slot_color"           (458)
+    API[608]  set_music_level_base -- war "set_hud_notification_scale" (diese Runde)
+
+### `API[608]` ist der Lehrbuchfall
+
+Sein alter Kommentar argumentierte woertlich: das Feld liege *"IMMEDIATELY preceding `API[607]`'s own
+confirmed RGBA-color quartet ... i.e. this is the SAME `show_hud_notification` (`API[609]`) system"*.
+Von den beiden Voraussetzungen haelt keine. Die Speichernachbarschaft war das einzige echte Argument
+-- und die stimmt sogar, sie fuehrt nur woandershin.
+
+`FUN_8c02ac64` reicht einen Float an `FUN_8c09fe54`, das ihn nach `_DAT_8c24d850` legt. Das ist das
+**erste Glied derselben Rampe**, deren naechste vier `API[607]` beschreibt: `FUN_8c09ed38` liest die
+Kette paarweise, beginnend mit `(850, 854)`, und `FUN_8c09edbe` setzt `850` beim Ruecksetzen auf
+`1.0`. Also der **Grundpegel der Musikpegelkette**.
+
+### Nicht verdrahtet, gleiche Begruendung
+
+Ein zweiter Schreiber auf den einen Musikpegel des Ports machte ihn und `API[607]` bedeutungslos.
+Balken 3 bleibt bei 44,6 % (276/619).
+
+### Was der Scan sonst zeigt
+
+Er hat die Kette **begrenzt**: das Missverstaendnis ist nicht durch die ganze Datei gewandert,
+sondern hat genau die fuenf Nachbarn eines Blocks erfasst. Das ist die beruhigende Haelfte des
+Ergebnisses -- und sie war vorher nicht bekannt, sondern vermutet.
+
+### Naechster Schritt
+
+Der Filter aus (455) hat noch 137 Kandidaten. Der naechste mit vorhandenem Untersystem und
+hoher Aufrufzahl ist `API[374]` (`init_menu_and_level_sfx_banks`, 104 Stellen / 103 Skripte) -- der
+Port hat einen Klanggruppen-Cache; ob er das ist, was die API meint, ist die Frage.

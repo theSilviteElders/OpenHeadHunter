@@ -20730,20 +20730,29 @@ static void api_607(asb_script_t *s)   /* [607] FUN_8c02ac14  set_music_levels *
     a64SetMusicVolume(vol607);
 }
 
-static void api_608(asb_script_t *s)   /* [608] FUN_8c02ac64  set_hud_notification_scale (tentative) */
+static void api_608(asb_script_t *s)   /* [608] FUN_8c02ac64  set_music_level_base */
 {
-    /* DC: pops 1 float, conditionally forwards to FUN_8c09fe54 — now
-     * traced: stores the value into `_DAT_8c24d850`, the field
-     * IMMEDIATELY preceding `API[607]`'s own confirmed RGBA-color
-     * quartet (`_DAT_8c24d854`-`864`) in the same struct — i.e. this is
-     * the SAME `show_hud_notification` (`API[609]`) system, one field
-     * earlier than the color block. A single float sitting right before
-     * an RGBA color is plausibly a scale/size or duration parameter for
-     * the HUD-notification message. Ground-truthed via FUN_8c02ac64/
-     * FUN_8c09fe54 (cross-referenced against `API[607]`'s field-offset
-     * writeup). No such HUD-notification system exists on this port,
-     * so pop the value (previous stub already did this correctly —
-     * label-only fix). */
+    /* (459) UMBENANNT. Der alte Kommentar ist der Lehrbuchfall der Kette, die
+     * (457)/(458) aufgeloest haben. Er argumentierte woertlich: das Feld liege
+     * "IMMEDIATELY preceding `API[607]`'s own confirmed RGBA-color quartet ...
+     * i.e. this is the SAME `show_hud_notification` (`API[609]`) system". Von
+     * den beiden Voraussetzungen ist keine haltbar -- `API[607]` setzt keine
+     * Farbe, und `API[609]` ist Musik. Die Nachbarschaft im Speicher war das
+     * einzige echte Argument, und die stimmt: sie fuehrt nur woandershin.
+     *
+     * `FUN_8c02ac64` reicht einen Float an `FUN_8c09fe54`, das ihn nach
+     * `_DAT_8c24d850` legt. Dieses Feld ist das **erste Glied derselben
+     * Rampe**, deren naechste vier `API[607]` beschreibt: `FUN_8c09ed38` liest
+     * die Kette paarweise, beginnend mit `(850, 854)`, und `FUN_8c09edbe`
+     * setzt `850` beim Ruecksetzen auf `1.0`.
+     *
+     * Also der Grundpegel der Musikpegelkette, nicht eine "Groesse der
+     * HUD-Meldung".
+     *
+     * NICHT VERDRAHTET, aus demselben Grund wie `API[610]`: dieser Port hat
+     * einen einzigen Musikpegel, und den setzt seit (457) `API[607]` aus dem
+     * Hauptwert `854`. Ein zweiter Schreiber auf dieselbe Zahl machte beide
+     * bedeutungslos. */
     asb_pop_float(s);
 }
 

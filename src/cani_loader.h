@@ -18,6 +18,7 @@
 #ifndef CANI_LOADER_H
 #define CANI_LOADER_H
 
+#include "camera.h"   /* (446) fuer cani_apply_to_camera */
 #include <stdint.h>
 
 /* Every one of the 41 real corpus files carries exactly 2 blocks; the cap is
@@ -121,5 +122,20 @@ void cani_play_stop(void);
 
 /* Non-zero while a path is driving the camera. */
 int  cani_play_active(void);
+
+/* (446) Eine Kamerastellung direkt setzen, ohne den eigenen Zeitgeber aus
+ * `cani_play_start()`.
+ *
+ * Der `.ACM`-Abspieler braucht das, weil der Bildzaehler der SZENE die Uhr
+ * ist -- `FUN_8c04b51a` schiebt alle Spuren aus demselben Zaehler weiter, es
+ * gibt konsolenseitig keinen zweiten Zeitgeber nur fuer die Kamera. Ausserdem
+ * setzt `level_frame_camera()` in `game_main.c` jedes Bild
+ * `CAMERA_FOLLOW`, weshalb der ueber `camera_set_path_hook()` eingehaengte
+ * Weg dort nie zum Zug kommt: der Haken wird nur im Zweig `CAMERA_CINEMATIC`
+ * abgefragt. Diese Funktion schreibt statt dessen unmittelbar, und der
+ * Abspieler ruft sie NACH der Levelkamera.
+ *
+ * `t` ist 0..1 ueber den Block. 0 = gesetzt. */
+int  cani_apply_to_camera(const CaniPath *p, int block, float t, Camera *cam);
 
 #endif /* CANI_LOADER_H */

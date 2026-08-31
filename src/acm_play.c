@@ -3,8 +3,11 @@
 #include "acm_loader.h"
 #include "object.h"
 #include "cani_loader.h"
+#include "camera.h"
+#include "kamui2.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Aus asb_api.c -- die dort gefuehrten Registrierungen. */
@@ -21,6 +24,11 @@ static int   g_frame;
 static float g_acc;
 static int   g_cursor[ACM_MAX_TRACKS];   /* naechstes noch nicht angewandtes Bild je Spur */
 static int   g_pos_set, g_cams, g_sound_skipped, g_fx_skipped;
+
+/* (446) Die laufende Kamerafahrt -- aus der SZENENUHR gespeist, nicht aus
+ * `cani_play_start()`s eigenem Zeitgeber. Begruendung in cani_loader.h. */
+static const CaniPath *g_cam_path;
+static int   g_cam_block, g_cam_start_frame, g_cam_len_frames;
 
 int acm_play_active(void) { return g_scene != NULL; }
 int acm_play_frame(void)  { return g_frame; }
@@ -42,6 +50,7 @@ int acm_play_start(int handle)
     g_acc = 0.0f;
     memset(g_cursor, 0, sizeof(g_cursor));
     g_pos_set = g_cams = g_sound_skipped = g_fx_skipped = 0;
+    g_cam_path = NULL; g_cam_block = -1; g_cam_start_frame = 0; g_cam_len_frames = 0;
     fprintf(stderr, "[acm] Start '%s%s': %u Bilder = %.1f s, %d Spuren\n",
             sc->room_dir ? sc->room_dir : "", sc->room_name ? sc->room_name : "",
             sc->length_frames, acm_duration_seconds(sc), sc->tracks_open);
@@ -58,6 +67,7 @@ void acm_play_stop(void)
             g_sound_skipped, g_fx_skipped);
     g_scene = NULL;
     g_handle = -1;
+    g_cam_path = NULL;
 }
 
 /* Ein Bild weiter -- das Gegenstueck zu `FUN_8c04b51a`. */
@@ -83,9 +93,21 @@ static void acm_play_step(void)
             case ACM_CACK: {
                 int h = k->s[0] ? asb_camera_path_by_name(k->s[0]) : -1;
                 const CaniPath *p = (h >= 0) ? asb_get_camera_path(h) : NULL;
-                /* 60 = Videostandard fuer die Blockwahl, nicht die Abspielrate
-                 * -- siehe cani_pick_block() und todo (440). */
-                if (p && cani_play_start(p, 60, 0) == 0) g_cams++;
+                if (p) {
+                    /* 60 = Videostandard fuer die BLOCKWAHL, nicht die
+                     * Abspielrate -- siehe cani_pick_block() und (440). */
+                    g_cam_block = cani_pick_block(p, 60);
+                    if (g_cam_block >= 0) {
+                        g_cam_path = p;
+                        g_cam_start_frame = g_frame;
+                        g_cam_len_frames = p->blocks[g_cam_block].key_count;
+                        g_cams++;
+                        fprintf(stderr, "[acm] Bild %d: Kamerafahrt '%s', Block %d, "
+                                        "%d Datensaetze = %.1f s\n",
+                                g_frame, k->s[0], g_cam_block, g_cam_len_frames,
+                                g_cam_len_frames / ACM_PLAY_FPS);
+                    }
+                }
                 break;
             }
             case ACM_STCK: g_sound_skipped++; break;
@@ -94,6 +116,21 @@ static void acm_play_step(void)
             }
         }
     }
+}
+
+/* (446) Nur zum Hinsehen: `HH_ACM_SHOTS=<n>` legt alle n Bilder einer
+ * laufenden Szene ein Bild ab (Verzeichnis aus `headhunter.cfg`s
+ * `screenshot_dir`). Ohne die Variable passiert nichts. Ein Abspieler, der
+ * nur Zaehler vergleicht, ist nicht geprueft -- er ist nur widerspruchsfrei. */
+static int acm_shot_every(void)
+{
+    static int n = -1;
+    if (n < 0) {
+        const char *e = getenv("HH_ACM_SHOTS");
+        n = (e && *e) ? atoi(e) : 0;
+        if (n < 0) n = 0;
+    }
+    return n;
 }
 
 void acm_play_tick(float dt)
@@ -107,6 +144,30 @@ void acm_play_tick(float dt)
         g_acc -= step;
         g_frame++;
         acm_play_step();
+        /* Die Kamera NACH dem Spurschritt stellen -- und damit auch nach
+         * `level_frame_camera()`, das in derselben `scene_update()`-Runde
+         * jedes Bild `CAMERA_FOLLOW` setzt. */
+        if (g_cam_path && g_cam_len_frames > 1) {
+            Camera *cam = camera_get_active();
+            if (cam) {
+                float t = (float)(g_frame - g_cam_start_frame) /
+                          (float)(g_cam_len_frames - 1);
+                if (t >= 1.0f) { t = 1.0f; }
+                cani_apply_to_camera(g_cam_path, g_cam_block, t, cam);
+            }
+        }
+        {
+            int every = acm_shot_every();
+            if (every > 0 && (g_frame % every) == 0) {
+                Camera *c = camera_get_active();
+                if (c) fprintf(stderr, "[acm] Bild %d -- Aufnahme  Kamera (%.0f %.0f %.0f) "
+                                       "-> Ziel (%.0f %.0f %.0f)\n", g_frame,
+                               c->pos[0], c->pos[1], c->pos[2],
+                               c->target[0], c->target[1], c->target[2]);
+                else fprintf(stderr, "[acm] Bild %d -- Aufnahme\n", g_frame);
+                kmySaveScreenshotNumbered();
+            }
+        }
         if (g_scene->length_frames && g_frame >= (int)g_scene->length_frames) {
             acm_play_stop();
             return;

@@ -312,6 +312,20 @@ static int cani_camera_hook(Camera *cam, float dt)
     return 1;   /* camera fully placed — skip the fallback orbit */
 }
 
+int cani_apply_to_camera(const CaniPath *p, int block, float t, Camera *cam)
+{
+    if (!p || !cam || block < 0 || block >= p->block_count) return -1;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    float pos[3], rot[3];
+    if (cani_sample(p, block, t, pos, rot) != 0) return -2;
+    memcpy(cam->pos, pos, sizeof(float) * 3);
+    rot_to_target(pos, rot, cam->target);
+    cam->yaw   = rot[2];
+    cam->pitch = rot[1];
+    return 0;
+}
+
 int cani_play_start(const CaniPath *p, int hz, int loop)
 {
     if (!p || p->block_count <= 0) return -1;

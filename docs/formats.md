@@ -2331,6 +2331,38 @@ Live control arm — the real game, headless on `S22_GS`, running the shipped sc
 3 positions is exactly that scene's 3 `CTCH` tracks (Jack and the two bikers), and it ends on frame
 690, its declared length. A cutscene runs end to end for the first time on this port.
 
+### Looking at it: the camera take drives the view, and 691 ≈ 690 (2026-08-30, entry 446)
+
+`HH_ACM_SHOTS=<n>` makes `acm_play.c` drop a numbered screenshot every n frames of a running scene
+(nothing happens without the variable). Six frames of `GAS_CUT03`, headless:
+
+**Before**: six essentially identical frames. `cani_play_start()` installs `cani_camera_hook` and sets
+`CAMERA_CINEMATIC`, but `level_frame_camera()` in `game_main.c` sets `CAMERA_FOLLOW` **every frame**,
+and the hook is only consulted in the `CAMERA_CINEMATIC` branch of `camera_update()`. The take was
+running and being thrown away. Fixed without touching `game_main.c` by adding
+`cani_apply_to_camera(path, block, t, cam)` — a direct write, no timer of its own — and calling it
+from `acm_play_tick()`, which runs after the level camera in the same `scene_update()`. That is also
+the more faithful shape: `FUN_8c04b51a` steps every track off the one scene frame counter, and the
+console has no second timer just for the camera.
+
+**After**: six clearly different viewpoints sweeping the gas station.
+
+**A sixth confirmation of 30 fps, and the cleanest one.** The scene declares `length_frames = 690`.
+Its camera take `cam_gas_cut01` holds **691 records**. Two independently authored numbers, in two
+different files, agreeing to one frame — and only if both count the same 30 Hz frames.
+
+**What the numbers say.** Camera at frame 200 is `(25446, 690, 17622)`; the scene's two bikers sit at
+`(25181, 626, 17540)` and `(25230, 627, 17673)`. The camera is among its actors at a sensible height,
+so the position channel — including the `(X, Z, Y)` storage order — is right. Inspecting raw `CANI`
+records confirms the second triple is **Euler angles in radians** (`roll ≈ 0`, `pitch`, `yaw`), e.g.
+record 200 = `(-0.000, -0.057, 1.801)`, consistent with `rot_to_target()` rather than a look-at point.
+
+**Not settled.** Whether the framing is right: the frames look up at the underside of the forecourt
+canopy and no actor is unambiguously identifiable. That may be the real shot or a residual orientation
+error. Also visible and unimplemented: the radar, the "DANGER" indicator and the debug overlay stay up
+throughout, while the console's `FUN_8c04ad62` explicitly swaps HUD and audio state on scene enter and
+leave.
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

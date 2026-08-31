@@ -37589,3 +37589,58 @@ Zwei Wege, beide legitim: entweder dem grauen Level nachgehen (rendert `S27_HQ_1
 Texturen, oder steht die Kamera nur an einer Wand?) -- das ist eine Renderfrage, kein
 Cutscene-Problem. Oder zurueck zum grossen Rueckstand: Balken 3 steht bei 44,3 %, und 345 APIs sind
 weiterhin nur stapelrichtig.
+
+---
+
+## (453) Das graue Level war weder grau noch am Abspieler schuld
+
+(452) liess offen, warum `S27_HQ_1` in den Cutscene-Aufnahmen aus grossen flachen grauen Flaechen
+bestand. Drei Messungen, alle ohne das Spiel zu starten.
+
+### Erstens: das Level ist texturiert
+
+`scene_preview` auf beide Archive:
+
+    S27_HQ_1   38 Flaechen ohne Namen, 0 benannt aber ungebunden, 334 gebunden
+    S22_GS      9 Flaechen ohne Namen, 0 benannt aber ungebunden, 460 gebunden
+
+**Null "benannt aber ungebunden"** in beiden. Es fehlt keine Textur.
+
+### Zweitens: aus der Cutscene-Kamera sieht es richtig aus
+
+`scene_preview --eye -12589 149 145 --at -12310 98 435` -- also genau die Position, die der Abspieler
+bei Bild 240 gemeldet hat, mit Blick auf Biker01 -- zeigt einen vollstaendig texturierten
+Lagerraum: abgedeckter Wagen, Treppe, roter Stuhl, Kisten. Kein Grau.
+
+### Drittens: die Fahrt steht wirklich still
+
+Die rohen `CANI`-Datensaetze von `CAM_E2_HQ_CUT01`, an denselben Bildern abgetastet:
+
+    Bild 120 -> Satz 119  pos=(-13638.7   66.8  176.0)
+    Bild 240 -> Satz 239  pos=(-12589.5  145.0  148.9)
+    Bild 360 -> Satz 359  pos=(-12593.9  151.5  150.5)
+    Bild 480 -> Satz 479  pos=(-12593.7  151.3  150.5)
+
+Das deckt sich Ziffer fuer Ziffer mit dem, was `acm_play` gemeldet hat (Bild 240: Kamera
+(-12589 149 145), also `(x, z, y)` der Datei) -- und es zeigt, dass die Einstellung von Satz 240 an
+**gehalten** wird. Der Abspieler gibt die Fahrt also getreu wieder; sie steht einfach.
+
+Und die Blickrichtung passt: bei Satz 239 ist `yaw = -0,967`, mit der in (447) belegten Negation also
+`+0,967`; der Winkel zur Richtung Kamera->Biker01 betraegt **13,6°**.
+
+### Was daraus folgt
+
+Position, Ausrichtung und Zeitverlauf des Abspielers sind an dieser Szene bestaetigt, und die
+Texturen sind vollstaendig. **Die grauen Bilder sind also weder ein Fehler des Cutscene-Abspielers
+noch ein Texturproblem.** Uebrig bleibt ein Unterschied zwischen dem, was `scene_preview` an dieser
+Stelle zeichnet, und dem, was die Levelszene des Spiels im selben Moment zeichnet.
+
+Das ist jetzt eine scharf gestellte Frage statt einer Vermutung -- und ausdruecklich **nicht**
+beantwortet. Ich habe drei Dinge ausgeschlossen, nicht das vierte gefunden.
+
+### Naechster Schritt
+
+Denselben Blick zweimal nebeneinander: ein `scene_preview`-Bild und ein Spielbild von derselben
+Position, mit gezaehlten Drawcalls in beiden. Der Zaehler steht im Debug-Overlay des Spiels
+(`DRAWCALLS`) und liesse sich in `scene_preview` genauso melden; weichen die Zahlen stark ab, fehlt
+dem Spiel an dieser Stelle Geometrie, nicht Textur.

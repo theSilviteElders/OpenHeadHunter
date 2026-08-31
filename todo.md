@@ -37170,3 +37170,70 @@ welche der vier Akteurstypen es unterschiedlich behandelt, steht noch aus.
 Ein Bild davon. `tools/scene_preview.c` kann kopflos rendern; eine Szene starten und ein paar Bilder
 davon als PPM abzulegen wuerde zeigen, ob Kamera und Akteure zusammenpassen -- und waere die erste
 Pruefung dieses Abspielers, die nicht nur Zaehler vergleicht.
+
+---
+
+## (446) Hingesehen -- und die Kamerafahrt lief ins Leere
+
+(445) endete mit "gesehen hat das noch niemand". Genau das war der naechste Schritt, und er hat
+sofort etwas gefunden, das kein Zaehler gezeigt haette.
+
+### Das Werkzeug
+
+`HH_ACM_SHOTS=<n>` legt alle n Bilder einer laufenden Szene ein Bild ab (`kmySaveScreenshotNumbered`,
+Verzeichnis aus `headhunter.cfg`). Ohne die Variable passiert nichts.
+
+### Erster Blick: sechs mal dasselbe Bild
+
+Sechs Aufnahmen ueber 23 Sekunden zeigten **denselben statischen Blick**. Die Untertitel liefen
+korrekt durch den Dialog, die Zaehler stimmten -- und die Kamerafahrt war trotzdem wirkungslos.
+
+Ursache, gefunden statt vermutet: `cani_play_start()` haengt `cani_camera_hook` ein und setzt
+`CAMERA_CINEMATIC`, aber `level_frame_camera()` in `game_main.c` setzt **jedes Bild**
+`CAMERA_FOLLOW`, und der Haken wird nur im `CAMERA_CINEMATIC`-Zweig von `camera_update()` abgefragt.
+Die Fahrt lief und wurde weggeworfen.
+
+`game_main.c` ist Arbeitsstand des Nutzers, also nicht dort repariert. Statt dessen:
+`cani_apply_to_camera(pfad, block, t, kamera)` -- eine direkte Stellung ohne eigenen Zeitgeber --
+und `acm_play_tick()` ruft sie **nach** der Levelkamera in derselben `scene_update()`-Runde. Das ist
+zugleich die treuere Gestalt: `FUN_8c04b51a` schiebt alle Spuren aus der einen Szenenuhr weiter, die
+Konsole hat keinen zweiten Zeitgeber nur fuer die Kamera.
+
+Danach: sechs deutlich verschiedene Blickpunkte, die ueber die Tankstelle schwenken.
+
+### Und eine Zahl, die dabei herausfiel
+
+Die Szene sagt `length_frames = 690`. Ihre Kamerafahrt `cam_gas_cut01` hat **691 Datensaetze**.
+
+Zwei unabhaengig erzeugte Zahlen, in zwei verschiedenen Dateien, auf ein Bild genau gleich -- und
+das nur, wenn beide dieselben 30-Hz-Bilder zaehlen. Die **sechste** Bestaetigung von (440), und die
+sauberste: sie braucht kein ROM, sondern nur zwei Assets.
+
+### Was die Zahlen sagen
+
+Kamera bei Bild 200: `(25446, 690, 17622)`. Die beiden Biker der Szene stehen bei
+`(25181, 626, 17540)` und `(25230, 627, 17673)`. Die Kamera steht also **mitten zwischen ihren
+Akteuren**, auf plausibler Hoehe -- der Positionskanal stimmt, samt der `(X, Z, Y)`-Speicherfolge.
+
+Und die rohen `CANI`-Datensaetze zeigen, dass die zweite Dreiergruppe **Eulerwinkel im Bogenmass**
+sind (`roll ~ 0`, `pitch`, `yaw`), z. B. Datensatz 200 = `(-0.000, -0.057, 1.801)` -- also passend zu
+`rot_to_target()` und nicht zu einem Blickpunkt.
+
+### Was NICHT geklaert ist
+
+Ob die **Bildausschnitte stimmen**. Die Aufnahmen blicken von unten gegen das Vordach der Tankstelle,
+und kein Akteur ist zweifelsfrei zu erkennen. Das kann die echte Einstellung sein oder ein Restfehler
+in der Ausrichtung. Ich habe es nicht entschieden und behaupte es auch nicht.
+
+Ebenfalls sichtbar und nicht gebaut: Radar, die "DANGER"-Anzeige und die Debug-Ueberlagerung bleiben
+waehrend der ganzen Cutscene stehen. Die Konsole tauscht in `FUN_8c04ad62` beim Betreten und
+Verlassen ausdruecklich HUD- und Tonzustand.
+
+Die Balken bewegen sich nicht (274/619) -- es kam keine API dazu, nur ein Defekt weg.
+
+### Naechster Schritt
+
+Die Ausrichtung entscheiden. Eine Gegenprobe, die ohne Geschmacksurteil auskommt: die Blickrichtung
+aus `yaw`/`pitch` gegen die Richtung von der Kamera zu den bekannten Akteurspositionen halten. Fallen
+sie ueber die Fahrt hinweg zusammen, ist die Einstellung richtig; weichen sie systematisch ab, sagt
+der Winkelunterschied, welche Achse verdreht ist.

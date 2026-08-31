@@ -38099,3 +38099,71 @@ Balken 3: **45,1 % -> 45,4 % (281/619)**.
 Die zwei Zahlen. Wenn die zweite tatsaechlich die Laenge in Sekunden ist, liesse sich das an den
 uebrigen elf Aufrufstellen pruefen -- jede nennt eine Spur, und deren Laenge steht in der `.TXT`.
 Eine Uebereinstimmung ueber zwoelf Faelle waere ein Beleg, einer ueber einen ist keiner.
+
+---
+
+## (462) Die zweite Zahl der Funkmeldung ist ihre Dauer -- 12 von 12
+
+(461) hatte an **einem** Beispiel bemerkt, dass die zweite mitgefuehrte Zahl (67) fast der Laenge der
+Untertitelspur (66 s) entspricht, und ausdruecklich gesagt: einer ist kein Beleg. Also alle zwoelf.
+
+`tools/api_num_args.py 591 --tuples 30` gibt die Tripel, `assets/*/LOCALE/*/SUBTITLE/*.TXT` die
+Laengen:
+
+    Spur            i1   i2 | letzte Zeile   i2 - letzte
+    Scene412_RL      0    7 |      6            +1
+    Scene20A_RL      0   12 |     11            +1
+    Scene25_RL       0   15 |     15            +0
+    Scene501_RL      1   23 |     22            +1
+    Scene29_RL       0   27 |     26            +1
+    Scene64_RL       1   29 |     28            +1
+    Scene40A_RL      1   31 |     30            +1
+    Scene37B_RL      0   34 |     33            +1
+    Scene27_RL       1   42 |     41            +1
+    Scene42_RL       1   54 |     54            +0
+    Scene302_RL      0   47 |     46            +1
+    Scene32_RL       1   67 |     66            +1
+
+**Zehnmal genau +1, zweimal +0, nie etwas anderes** -- bei Laengen von 7 bis 67 Sekunden und zwoelf
+unabhaengig geschriebenen Szenen. `i2` ist die **Dauer der Meldung in Sekunden**.
+
+### Und die erste Zahl
+
+`i1` ist 0 oder 1, **sechsmal jede**. Das ROM legt beim Anlegen zwei Sprecherfiguren an
+(Angela/Hawke), was einen 0/1-Schalter genau erklaeren wuerde. Das ist eine Deutung, kein Beleg --
+und sie steht als Deutung im Kommentar, nicht als Name.
+
+### Was am Port geaendert wurde
+
+Die Protokollzeile nennt die Felder jetzt beim Namen (`Sprecher 1, 67 s`), und `api_591` **prueft**
+die Beziehung zur Laufzeit: weicht die Dauer um mehr als eine Sekunde vom letzten Zeitstempel der
+geladenen Spur ab, wird das gemeldet. Im Lauf auf `ANGELA_F1` schweigt die Pruefung -- wie erwartet.
+
+Kein neues Verhalten, Balken unveraendert bei 45,4 %.
+
+### Warum das mehr ist als eine Fussnote
+
+Zwei Felder, die seit der ersten Beschreibung als "unbestimmt" gefuehrt wurden, sind jetzt eines
+benannt und eines eingegrenzt -- und zwar mit einer Probe, die haette scheitern koennen. Waere `i2`
+etwas anderes gewesen, haetten die zwoelf Differenzen gestreut.
+
+### Und damit faellt auch die letzte offene Frage aus (461)
+
+Beim Aufschreiben des naechsten Schritts stand die Vermutung da: wenn `i2` die Dauer ist und `i1` ein
+0/1-Schalter, kann keiner von beiden einen Dateinamen tragen -- also muss der Sprachstrom **wie die
+Spur heissen**. Nachgesehen:
+
+    12 von 12 Funkmeldungen haben STREAMS/<Spurname>.ADP
+
+`SCENE32_RL.ADP`, `SCENE42_RL.ADP`, `SCENE412_RL.ADP` -- alle da, alle RIFF/WAVE wie die
+Cutscene-Rufe. `API[592]` loest den Namen jetzt ueber `acm_find_stream_path()` auf und spielt ihn
+ueber dieselbe 2D-Quelle. Die Konsole benutzt dafuer Kanal 3 -- denselben, den auch der Cutscene-Ruf
+belegt.
+
+Die Funkmeldung ist damit vollstaendig: Untertitelspur, Dauer, Sprecherfeld und Sprache.
+
+### Naechster Schritt
+
+`API[592]` im Einsatz sehen. Der kurze kopflose Lauf auf `ANGELA_F1` erreicht nur das Anlegen; das
+Abspielen haengt weiter hinten im Skript. Ein laengerer Lauf oder ein `HH_`-Schalter wie bei den
+Cutscenes wuerde die Kette einmal ganz zeigen.

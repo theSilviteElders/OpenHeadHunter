@@ -20032,6 +20032,7 @@ static void api_590(asb_script_t *s)   /* [590] FUN_8c02a864  ramirez_spiders_di
  * in dieser Datei vor ihnen. */
 static int  asb_sub_track_get(const char *name);
 static void asb_sub_track_play(int handle);
+static int  asb_sub_track_last_time(int handle);
 
 /* (461) Funkmeldungen. `API[591]` legt einen Satz an (Text + zwei Zahlen) und
  * gibt eine Kennung zurueck, `API[592]` spielt ihn ab und gibt ihn frei --
@@ -20144,8 +20145,21 @@ static void api_591(asb_script_t *s)   /* [591] FUN_8c02a8a0  create_radio_messa
     g_radio[h591].a = a591;
     g_radio[h591].b = b591;
     g_radio[h591].used = 1;
-    fprintf(stderr, "[asb] create_radio_message('%s', %d, %d) -> %d\n",
+    /* (462) Die zweite Zahl ist die DAUER der Meldung in Sekunden. Ueber alle
+     * zwoelf Aufrufstellen des Korpus gegen den letzten Zeitstempel der
+     * jeweiligen `.TXT` gehalten: zehnmal genau +1, zweimal +0, nie etwas
+     * anderes -- bei Laengen von 7 bis 67 Sekunden. Die erste Zahl ist 0 oder
+     * 1, sechsmal jede; das ROM legt beim Anlegen zwei Sprecherfiguren
+     * (Angela/Hawke) an, was einen 0/1-Schalter genau erklaeren wuerde -- das
+     * ist aber eine Deutung, kein Beleg. */
+    fprintf(stderr, "[asb] create_radio_message('%s', Sprecher %d, %d s) -> %d\n",
             g_radio[h591].text, a591, b591, h591);
+    {
+        int last591 = asb_sub_track_last_time(g_radio[h591].track);
+        if (last591 >= 0 && (b591 - last591 < 0 || b591 - last591 > 1))
+            fprintf(stderr, "[asb]   Dauer %d s weicht vom letzten Zeitstempel %d s ab\n",
+                    b591, last591);
+    }
     asb_push_int(s, h591);
 }
 
@@ -20186,13 +20200,26 @@ static void api_592(asb_script_t *s)   /* [592] play_radio_message (tentative) â
      * feste Schrift, Farbe und Position des ROM sind damit gegenstandslos --
      * der Port zeichnet Untertitelspuren mit seiner eigenen Darstellung.
      *
-     * Der Sprachteil fehlt: aus welchem Namen der Strom fuer Kanal 3 kommt,
-     * war nicht zu klaeren -- die beiden mitgefuehrten Zahlen sind die
-     * einzigen Kandidaten und keine davon ist als Dateiname belegt. Lieber
-     * kein Ton als ein geratener. */
+     * (462) Der Sprachteil ist jetzt auch da. Die Frage aus (461) -- woher der
+     * Name fuer Kanal 3 kommt -- beantwortet der Datentraeger selbst: der
+     * Strom heisst wie die Spur. `STREAMS/SCENE32_RL.ADP` und die elf
+     * uebrigen liegen alle dort, **12 von 12**, alle RIFF/WAVE wie die
+     * Cutscene-Rufe. Aufgeloest wird ueber `acm_find_stream_path()`, gespielt
+     * ueber dieselbe 2D-Quelle -- die Konsole benutzt Kanal 3, denselben, den
+     * auch der Cutscene-Ruf belegt. */
     int h592 = asb_pop_int(s);
     if (h592 < 0 || h592 >= ASB_RADIO_MAX || !g_radio[h592].used) return;
     asb_ensure_ui_text();
+    {   /* (462) Sprache: der Strom heisst wie die Spur. */
+        char vp[512];
+        if (acm_find_stream_path(g_radio[h592].text, vp, sizeof(vp))) {
+            pos_audio_play_2d(vp);
+            fprintf(stderr, "[asb]   Sprache: %s\n", vp);
+        } else {
+            fprintf(stderr, "[asb]   kein Strom fuer '%s' unter STREAMS/\n",
+                    g_radio[h592].text);
+        }
+    }
     if (g_radio[h592].track > 0) {
         asb_sub_track_play(g_radio[h592].track);
         fprintf(stderr, "[asb] play_radio_message(%d): Spur '%s' gestartet\n",
@@ -20454,6 +20481,17 @@ static int asb_sub_track_get(const char *name)
     fprintf(stderr, "[asb] subtitle_track[%d] '%s' cues=%d timed=%d length=%ds\n",
             idx, name, t->count, timed, last);
     return idx + 1;
+}
+
+static int asb_sub_track_last_time(int handle)
+{
+    if (handle <= 0 || handle > g_asb_sub_track_count ||
+        !g_asb_sub_tracks[handle - 1].loaded) return -1;
+    const TxtSubtitleTrack *t = &g_asb_sub_tracks[handle - 1].track;
+    int last = 0;
+    for (int i = 0; i < t->count; i++)
+        if (t->cues[i].time > last) last = t->cues[i].time;
+    return last;
 }
 
 static void asb_sub_track_play(int handle)

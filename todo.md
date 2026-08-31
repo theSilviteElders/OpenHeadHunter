@@ -38376,3 +38376,149 @@ Die Kette (449)..(466) hat den Tonteil weitgehend geschlossen. Zurueck zur Kandi
 137 untaetige Handler mit "kein solches System hier", und der geschaerfte Scan aus (461) hat davon
 120 mit einem Modulnamen im Kopf. Der naechste ungeprueft gebliebene Treffer mit hoher Aufrufzahl ist
 `API[329] place_object_in_grid_cell` (55 Stellen) -- Treffer auf `map_hud_place_icon`.
+
+---
+
+## (467) Die "Gitterzellen" sind Schiebekisten -- und die ganze Tabelle liegt als Daten im ROM
+
+Der Schritt aus (466): `API[329] place_object_in_grid_cell` (55 Stellen), der letzte ungeprueft
+gebliebene Treffer aus der Kandidatenliste von (455). Der Verdacht dort war `map_hud_place_icon` --
+also HUD. Er war falsch, und zwar deutlich.
+
+### Was es wirklich ist
+
+`FUN_8c0270f0` -> `FUN_8c048842` indiziert eine Tabelle von **30 Saetzen zu 0x6c Byte ab
+0x8c149284**. Fuenf Funktionen fassen sie an, keine mehr:
+
+    FUN_8c048842   API[329]  Kiste auf eine Zelle setzen
+    FUN_8c0489e8   API[328]  Gitter scharfschalten
+    FUN_8c048984             Belegung loeschen
+    FUN_8c048918             Objektplaetze loeschen
+    FUN_8c048724             Zustand aus einem Laufzeitfeld zuruecksetzen
+    FUN_8c048a0a             die Bildschleife (nur Spielmodus 5, zu Fuss)
+
+`FUN_8c048a0a` ist der Beleg. Sie laeuft ueber alle scharfgeschalteten Gitter, misst fuer jede
+eingetragene Kiste den Abstand zum Helden (`DAT_8c2e1a64`), bestimmt aus der Richtung Held->Kiste
+die dominante Achse, prueft die Nachbarzelle **in** dieser Richtung (schieben) und die
+**gegenueberliegende** (ziehen), verundet eine 4-Bit-Richtungsmaske aus der Zelle und uebergibt
+`(kann_schieben, kann_ziehen, richtung_erlaubt)` an `FUN_8c10ba30`, das den Spielerzustand 8 prueft.
+Jede Zelle ist 4 Byte: **Schiebeflagge, Ziehflagge, Richtungsmaske, belegt**.
+
+Und die Skripte sagen dasselbe. Alle 55 Stellen sehen so aus:
+
+    ADDR_B 'Crate\' ; ADDR_B 'Crate1' ; CALL_API 49   ; Ressource aufloesen
+    PUSH_FLT 0 x3 ; PUSH_INT 0 ; PUSH_INT 1 ; CALL_API 14   ; bei (0,0,0) erzeugen
+    <Objekt> ; PUSH_INT 15 ; PUSH_INT 0 ; CALL_API 329      ; ins Gitter setzen
+
+Es ist das **Kistenschieben**, kein HUD und keine Inventarmatrix. Der zweite Wert ist kein
+Spaltenindex, sondern der **Eintragsindex** im Satz; er indiziert dessen eigene Startzellen- und
+Objektfelder. Reihenfolge beim Schieben auf den Stapel: `(Objekt, Gitter, Eintrag)`.
+
+### Die Tabelle ist initialisierte Daten -- sie liest sich direkt aus 1ST_READ.BIN
+
+Das ist der eigentliche Hebel. Kein Lader, kein Asset, keine Emulation: Satzaufbau
+
+    +0x00 u32     Zeiger auf das Zellenfeld (ebenfalls statisch, luecklos gepackt)
+    +0x04 u32     Breite -- der Belegungsindex ist cy*Breite + cx
+    +0x08 u32     Hoehe
+    +0x0c f32     Zellengroesse in Welteinheiten
+    +0x10 3xf32   Weltursprung von Zelle (0,0)
+    +0x1c u32     Anzahl Kisteneintraege
+    +0x20 6x2xi32 Startzelle je Eintrag
+    +0x50 6xu32   Objektzeiger je Eintrag (Laufzeit, im Abbild 0)
+    +0x68 u32     Aktivflagge         (Laufzeit, im Abbild 0)
+
+Die Zellenfelder liegen **luecklos** vor der Tabelle: Zeiger[n] + w*h*4 == Zeiger[n+1] fuer alle 30
+in Adressreihenfolge sortiert. Das ist die Gegenprobe, dass Breite und Hoehe richtig gelesen sind.
+
+`tools/gen_push_grid.py` erzeugt daraus `src/push_grid_data.h` (30 Saetze, 1360 Zellenbytes).
+
+### Die Rechnung selbst, aus dem Befehlsstrom statt aus Ghidra
+
+Ghidras Fassung von `FUN_8c048842` ist FPU-Rauschen (`in_FPSCR_SZ`, `CONCAT44`, drei tote Zweige).
+Der Opcode-Lauf ist eindeutig:
+
+    FUN_8c123e20(r1=&pos, r2=Satz+0x10, r0=12)   ; pos = Ursprung, 3 Worte
+    pos.x += (float)Zelle[e].x * *(float*)(Satz+0x0c)   ; fmac
+    pos.z += (float)Zelle[e].y * *(float*)(Satz+0x0c)   ; fmac
+    Satz[+0x50 + e*4] = Objekt
+    FUN_8c011130(Objekt+8, &pos)                 ; derselbe Setzer wie API[18]
+    Zelle[cy*Breite+cx].belegt = 1
+
+`FUN_8c123e20` mit `r0=12` ist nachgerechnet: `table[3] = 0x8c123e66`, und ab dort stehen genau drei
+Kopierpaare bis zum `rts` -- also `memcpy(dst, src, 12)`. Das war kein Selbstlaeufer:
+[[project_fun_8c123e20_dispatcher]] beschreibt die Funktion als 17-Eintrags-Sprungtabelle, und
+"welche Faelle laufen" haengt am Selektor. **Y wird nie angefasst** -- das Gitter ist flach, seine
+Hoehe steckt allein im Ursprung.
+
+### Kontrollarm
+
+`HH_CRATE_GRID=0` haelt die Pops und die Zeile, laesst das Objekt aber stehen. Archiv 20
+(`S37_39_MALL_SEWER`), kopfloser Lauf, dasselbe Programm:
+
+    HH_CRATE_GRID=0   19 Kisten, alle bei (0, 0, 0)
+    HH_CRATE_GRID=1   19 Kisten in 9 Gittern, z.B. Gitter 22 als Reihe
+                      (-2150,-87,27726) (-2040,..) (-1930,..) (-1820,..) (-1710,..)
+
+Der Abstand zwischen den Kisten ist exakt die Zellengroesse 110. Vorher lagen alle 19 uebereinander
+im Weltnullpunkt.
+
+### Was die Skripte mit der Tabelle machen -- Gegenprobe ueber den ganzen Korpus
+
+456 `.ASB` aus 113 Archiven. Jedes Gitter gehoert genau **einem** Level, und jedes Skript benutzt
+genau die Eintraege `0..Anzahl-1`, die der ROM-Satz ansagt:
+
+    [ 0] S27_HQ_2      [ 3] S27_HQ_1      [ 6][ 7] S27_HQ_3      [ 9] S22_GS
+    [11] S48_HQ_2      [12] S37_39_MALL_BAS(_B)   [13] S37_39_MALL_SHOP  [14] S48_HQ_3
+    [15..23] S37_39_MALL_SEWER(_B)   [25..28] SXX_MALL_SEWER   [29] LICENCE_B04
+
+`API[328]` wird mit 0..29 aufgerufen -- genau der Indexraum der 30 Saetze. Ohne Verwender bleiben
+die Gitter **1, 2, 4, 5, 8, 10 und 24**. Gitter 24 ist dabei das interessanteste: 3x7 Zellen, sechs
+Kisten auf (1,3) (1,4) (0,5) (2,5) (1,6) (2,6), mit zwei gesperrten Zellen in Reihe 3 -- das
+einzige echte Schiebe-Raetsel der Tabelle, und kein Skript ruehrt es an. Geschnittener Inhalt.
+
+### Zwei Saetze schreiben ueber ihr eigenes Zellenfeld hinaus
+
+Aus derselben Gegenprobe faellt ein Datenfehler des Originals: der Belegungsindex `cy*Breite+cx`
+liegt bei **Gitter 16** (3x1, Startzellen (0,0) (0,1) (0,2) -> 0, 3, 6) und **Gitter 21** (3x1,
+(1,0) (2,0) (3,0) -> 1, 2, 3) ausserhalb der eigenen `w*h` Zellen. Auf der Konsole landet das Byte
+im Zellenfeld des naechsten Gitters, weil sie luecklos gepackt sind. Der Port zaehlt solche Faelle
+(`push_grid_oob_writes()`) statt sie nachzubauen. Die **Position** haengt nicht an Breite/Hoehe, nur
+die Belegung -- die 19 Kisten stehen also trotzdem richtig.
+
+### Offen: die Hoehe passt nicht zur Kollisionsdecke dieses Ports
+
+`HH_CRATE_PROBE=1` haengt an jede Zeile, was unter der Zelle liegt. In `S37_39_MALL_SEWER`:
+
+    15 von 19   die ganze senkrechte Saeule im `_col`-Baum ist leer
+     4 von 19   nichts darunter, oberste Flaeche +51..+54 ueber der Kiste
+    naechste begehbare Flaeche in XZ: Y -35..-41 bei 38..95 Einheiten Abstand,
+    waehrend die Kisten auf Y -86..-89 stehen
+
+Also rund eine halbe Zellenhoehe unter dem naechsten begehbaren Polygon, und meist ueber einem Loch
+im `_col`-Netz. Die dritte Quelle (`_dec`) findet ebenfalls nichts; die BSPG-Kollisionsgeometrie der
+`.ASW` liegt in diesem Level 200..700 Einheiten entfernt bei Y 2484..19186 und taugt hier gar nicht
+als Antwort. In `SXX_MALL_SEWER` ist das Vorzeichen umgekehrt: dort haengen die Kisten 143 Einheiten
+**ueber** dem Boden, auf den der Spieler gesetzt wird. Es gibt also **keinen** einheitlichen
+Y-Versatz, den man wegrechnen koennte -- und genau deshalb wird hier keiner eingebaut. Die Rechnung
+ist Byte fuer Byte die des ROM; was fehlt, ist eine Erklaerung, worauf diese Kisten im Original
+stehen.
+
+Der Kontrollarm dieser Messung war noetig: die erste Fassung der Sonde startete den Strahl 20000
+Einheiten ueber der Kiste und meldete damit die **oberste** Flaeche statt des Bodens. Aufgefallen ist
+das nur, weil dieselbe Sonde ueber dem Spieler `-50` haette liefern muessen (der Port hebt ihn genau
+50 ueber das Bodenpolygon) und stattdessen `+69` sagte.
+
+### Nicht portiert
+
+Das Schieben selbst. Es haengt an Spielerzustand 8 in `FUN_8c10ba30`, also an der
+Spielerzustandsmaschine, nicht am Gitter. `push_grid.c` haelt Belegung, Aktivflagge und
+Objektplaetze bereits so, wie diese Schleife sie braucht.
+
+### Naechster Schritt
+
+Die Hoehenfrage oben ist die einzige echte Luecke dieses Eintrags und sie ist nicht ueber das ROM zu
+beantworten, sondern ueber die Geometrie: die 19 Kisten stehen in `S37_39_MALL_SEWER` ueber Loechern
+im `_col`-Netz. Zu pruefen waere, ob dieses Level ueberhaupt sein vollstaendiges `.ACT` bekommt --
+`load_collision_resource` meldet 3369 Knoten / 4746 Polygone, `_dec` 6489 / 7555; ein Gegenzaehlen
+der Datei selbst (`act_loader.c` gegen den Rohinhalt) wuerde zeigen, ob der Port etwas verwirft.

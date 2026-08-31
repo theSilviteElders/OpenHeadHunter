@@ -2280,6 +2280,57 @@ some existing object would be wrong, not better.
 Final measurement on `S22_GS`: **20 of 22 actors, 17 poses loaded, 0 poses missing a file, 11 of 11
 camera paths.**
 
+### Playback: mode `0x17`'s per-frame hook, a function Ghidra never found (2026-08-30, entry 445)
+
+`API[433]` sets game mode `0x17` and blocks in `FUN_8c04efe0`. That loop calls two installable hooks,
+`DAT_8c14b490`/`DAT_8c14b494`, and `FUN_8c073870(mode)` fills them from the **game-mode table at
+`0x8c14b4a8`**, stride `0xc`: `{u32 flags, fn *pre, fn *post}`. Entry `0x17` reads
+`flags=0x827, pre=0x8c04bb68, post=0`.
+
+**`FUN_8c04bb68` has no `.c` file anywhere in the decompiled corpus** — reachable only through those
+function pointers, the same blind spot the `CALL_API` table and modes 2/4's tick functions had. Read
+with `tools/sh4_disasm.py`:
+
+```c
+scene = *0x8c20cc60;                         /* die laufende Szene */
+if (scene[0x28]) FUN_8c04b9f8();
+*0x8c238860 += 1;                            /* Bildzaehler */
+FUN_8c04b51a();                              /* der Spurschritt */
+if (*0x8c20ccd0) {                           /* installierter Abbruchhaken */
+    seconds = (float)scene[4] / (float)*0x8c20cc74;    /* fps: 30 bzw. 25 */
+    if ((*0x8c20ccd0)(seconds)) abort = 1;
+} else if (FUN_8c08d910(*0x8c20cd44, 6)) abort = 1;    /* virtuelle Taste 6 */
+```
+
+Two things fall out. `_DAT_8c238860` is the frame counter (and `_DAT_8c238864` its limit — the same
+generic pair the fade and text-screen modes `0x11`/`0x12` reuse through `FUN_8c073a3a`/`FUN_8c073a7c`,
+each with the same "set counter, switch mode, call the main loop" shape). And the skip path is
+virtual key `6`, or a callback a caller can install at `0x8c20ccd0` via `FUN_8c04b1a6`.
+
+`FUN_8c04b51a` — also absent from Ghidra's output — is the track stepper: it loops `scene[0x24]`
+tracks, branches on the track kind (`cmp/eq #0/#2/#4/#6/#8`, exactly the `CTCH`/`CTCA`/`CTST`/`CTFX`/
+`CTRT` values), walks each keyframe's `next` chain, compares the keyframe's timestamp against the
+frame counter with `cmp/ge`, then branches on the keyframe kind (`cmp/eq #1/#3/#5/#7/#9`). For a
+`CHCK` it hands `key + 0x1c` — the position triple — to `FUN_8c0ff994(0x8c2e1a14, ...)`.
+
+**Implemented** in `src/acm_play.c`: the frame counter, the end at `length_frames`, `CHCK` position
+application, and starting the `CACK` camera path. The one deliberate divergence: `api_433` does not
+block. The console runs the scene inside its own turn of the main loop; this port starts it and
+`acm_play_tick()` advances it from `scene_update()` — chosen because that is the only unconditional
+per-frame point outside `game_main.c`, and because on the console the step sits in the same main loop
+as everything else. Sound cues and effect lists are counted, not executed.
+
+Live control arm — the real game, headless on `S22_GS`, running the shipped scripts:
+
+```
+[acm] Start 'gasstation\E2_Gasstation': 690 Bilder = 23.0 s, 5 Spuren
+[acm] Ende nach 690 Bildern (23.0 s): 3 Positionen gesetzt, 1 Kamerapfade gestartet,
+      1 Tonrufe und 0 Effektschaltungen uebersprungen
+```
+
+3 positions is exactly that scene's 3 `CTCH` tracks (Jack and the two bikers), and it ends on frame
+690, its declared length. A cutscene runs end to end for the first time on this port.
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

@@ -1,3 +1,4 @@
+#include "acm_play.h"
 #include "scene_manager.h"
 #include <stdio.h>
 #include <string.h>
@@ -83,6 +84,14 @@ void scene_update(float dt)
     // Update current
     if (g_current >= 0 && g_scenes[g_current].update)
         g_scenes[g_current].update(dt);
+
+    /* (445) Der `.ACM`-Cutscene-Abspieler haengt hier, weil `scene_update()`
+     * der einzige unbedingt je Bild gerufene Punkt ausserhalb von
+     * `game_main.c` ist. Auf der Konsole steht der Schritt an derselben
+     * Stelle relativ zum Spiel: `FUN_8c04bb68` ist der Bildhaken des
+     * Spielmodus 0x17 und laeuft in derselben Hauptschleife wie alles
+     * andere. Tut nichts, solange keine Szene laeuft. */
+    acm_play_tick(dt);
 }
 
 void scene_render(void)

@@ -39,6 +39,7 @@
 #include "puzzle_input.h"
 #include "cani_loader.h"
 #include "acm_loader.h"
+#include "acm_play.h"
 #include "ui_text.h"
 #include "indicator.h"
 #include "use_prompt.h"
@@ -546,6 +547,16 @@ const CaniPath *asb_get_camera_path(int handle)
 }
 
 int asb_camera_path_count(void) { return g_cani_count; }
+
+/* (445) Kamerapfad ueber seinen Namen finden -- `acm_play.c` bekommt aus dem
+ * `CACK`-Schluesselbild nur den Namen, nicht die Kennung. */
+int asb_camera_path_by_name(const char *name)
+{
+    if (!name || !*name) return -1;
+    for (int i = 0; i < g_cani_count; i++)
+        if (strcasecmp(g_cani_names[i], name) == 0) return i;
+    return -1;
+}
 
 /* (441) .ACM-Cutscenes. `FUN_8c049c4c` haengt seinen Rueckgabewert an ein
  * globales Feld (`_DAT_8c20c48c` als Zaehler) und gibt den Zeiger zurueck;
@@ -15869,7 +15880,17 @@ static void api_433(asb_script_t *s)   /* [433] FUN_8c028298  play_cutscene(hand
      *
      * Nicht ausgefuehrt: dieser Port hat keinen Cutscene-Ablauf. Geladen
      * und abrufbar ist die Szene seit (441) ueber asb_get_cutscene(). */
-    asb_pop_int(s);
+    int handle = asb_pop_int(s);
+
+    /* (445) IMPLEMENTIERT, aber NICHT blockierend. Die Konsole laeuft die
+     * Szene in einer eigenen Runde der Hauptschleife ab und kehrt erst am
+     * Ende zurueck; dieser Port hat eine durchlaufende Schleife, also wird
+     * die Szene hier nur gestartet und `acm_play_tick()` schiebt sie Bild
+     * fuer Bild weiter (aufgerufen aus `scene_update()`). Das ist der eine
+     * Punkt, an dem bewusst von der DC abgewichen wird -- alles andere am
+     * Ablauf folgt `FUN_8c04bb68`. */
+    if (acm_play_start(handle) != 0)
+        fprintf(stderr, "[asb] play_cutscene: Kennung %d nicht abspielbar\n", handle);
 }
 
 static void api_434(asb_script_t *s)   /* [434] FUN_8c0282c0  resolve_acm_world_object(unused) (tentative) */

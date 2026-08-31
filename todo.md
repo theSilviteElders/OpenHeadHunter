@@ -37090,3 +37090,83 @@ laufende Szene -- Bild fuer Bild abarbeitet: `CHCK`-Positionen setzen, bei `CACK
 starten, bei `FXFK` die Effektlisten schalten. `game_main.c` ist allerdings Arbeitsstand des Nutzers;
 der Abspieler gehoert deshalb in eine eigene Datei mit einer Tick-Funktion, die von aussen gerufen
 werden kann.
+
+---
+
+## (445) Der Abspieler steht -- und die Bildfunktion kannte Ghidra nicht
+
+(444) endete mit "es fehlt eine Uhr". Die Uhr gibt es, sie stand nur an einer Stelle, die Ghidra nie
+angelegt hat.
+
+### Die Spur zur Bildfunktion
+
+`API[433]` setzt Spielmodus `0x17` und blockiert in `FUN_8c04efe0`. Diese Schleife ruft zwei
+einhaengbare Haken, `DAT_8c14b490`/`DAT_8c14b494`, und `FUN_8c073870(modus)` fuellt sie aus der
+**Modustabelle bei `0x8c14b4a8`**, Schrittweite `0xc`: `{u32 flags, fn *pre, fn *post}`. Eintrag
+`0x17` liefert `flags=0x827, pre=0x8c04bb68, post=0`.
+
+**`FUN_8c04bb68` hat im ganzen dekompilierten Korpus keine `.c`-Datei** -- nur ueber Funktionszeiger
+erreichbar, derselbe blinde Fleck wie bei der `CALL_API`-Tabelle und den Tickfunktionen der Modi 2
+und 4. Gelesen mit `tools/sh4_disasm.py`:
+
+    szene = *0x8c20cc60;
+    if (szene[0x28]) FUN_8c04b9f8();
+    *0x8c238860 += 1;                        // Bildzaehler
+    FUN_8c04b51a();                          // der Spurschritt
+    if (*0x8c20ccd0) {                       // installierter Abbruchhaken
+        sekunden = (float)szene[4] / (float)*0x8c20cc74;    // 30 bzw. 25
+        if ((*0x8c20ccd0)(sekunden)) abbruch = 1;
+    } else if (FUN_8c08d910(*0x8c20cd44, 6)) abbruch = 1;   // virtuelle Taste 6
+
+Zwei Dinge fallen dabei ab. `_DAT_8c238860`/`_DAT_8c238864` ist ein **generisches** Zaehlerpaar: die
+Blenden- und Textbildschirmmodi `0x11`/`0x12` benutzen es ueber `FUN_8c073a3a`/`FUN_8c073a7c` mit
+genau derselben Gestalt -- Zaehler setzen, Modus schalten, Hauptschleife rufen. Und der Abbruch ist
+die virtuelle Taste 6, oder ein Rueckruf, den ein Aufrufer per `FUN_8c04b1a6` einhaengen kann.
+
+`FUN_8c04b51a` -- ebenfalls ohne `.c`-Datei -- ist der Spurschritt: Schleife ueber `szene[0x24]`
+Spuren, Verzweigung auf die Spurart (`cmp/eq #0/#2/#4/#6/#8`, genau die Werte aus `acm_loader.h`),
+Durchhangeln der `next`-Kette, `cmp/ge` des Zeitstempels gegen den Bildzaehler, dann Verzweigung auf
+die Bildart (`cmp/eq #1/#3/#5/#7/#9`). Fuer `CHCK` geht `schluessel+0x1c` -- die Positionsangabe --
+an `FUN_8c0ff994(0x8c2e1a14, ...)`.
+
+Damit ist auch belegt, was (443) bewusst offen gelassen hat: die `CHCK`-Position wird tatsaechlich
+erst beim Abspielen gesetzt, wenn der Zeitstempel erreicht ist.
+
+### Gebaut
+
+`src/acm_play.c` -- Bildzaehler mit 30 Hz, Ende bei `length_frames`, `CHCK`-Position setzen,
+`CACK`-Kamerapfad starten. Ton und Effektlisten werden **gezaehlt, nicht ausgefuehrt**; die
+Untersysteme dafuer gibt es nicht.
+
+Eine bewusste Abweichung, und nur eine: `api_433` blockiert **nicht**. Die Konsole laeuft die Szene
+in einer eigenen Runde der Hauptschleife ab; dieser Port startet sie und `acm_play_tick()` schiebt
+sie weiter. Der Tick haengt in `scene_update()` -- der einzige unbedingt je Bild gerufene Punkt
+ausserhalb von `game_main.c`, und auf der Konsole sitzt der Schritt relativ zum Spiel an derselben
+Stelle, naemlich in derselben Hauptschleife.
+
+### Kontrollarm: eine Szene laeuft durch
+
+Echtes Spiel, kopflos auf S22_GS, mit den ausgelieferten Skripten:
+
+    [acm] Start 'gasstation\E2_Gasstation': 690 Bilder = 23.0 s, 5 Spuren
+    [acm] Ende nach 690 Bildern (23.0 s): 3 Positionen gesetzt, 1 Kamerapfade gestartet,
+          1 Tonrufe und 0 Effektschaltungen uebersprungen
+
+**3 Positionen** ist genau die Zahl der `CTCH`-Spuren dieser Szene (Jack und die zwei Biker), und sie
+endet auf Bild 690, ihrer angesagten Laenge. Zum ersten Mal laeuft auf diesem Port eine Cutscene von
+vorn bis hinten durch.
+
+Balken 3 geht auf **44,3 % (274/619)**; `api_433` war vorher `asb_pop_int(s);`.
+
+### Was ehrlich dazugehoert
+
+Gesehen hat das noch niemand: der Lauf war kopflos, und ob die Kamerafahrt und die drei Positionen
+zusammen ein sinnvolles Bild ergeben, ist **nicht geprueft**. Ausserdem ist `FUN_8c04b51a` nur in
+seiner Gestalt gelesen, nicht Feld fuer Feld -- was es fuer `CACK`, `STCK` und `FXFK` genau tut und
+welche der vier Akteurstypen es unterschiedlich behandelt, steht noch aus.
+
+### Naechster Schritt
+
+Ein Bild davon. `tools/scene_preview.c` kann kopflos rendern; eine Szene starten und ein paar Bilder
+davon als PPM abzulegen wuerde zeigen, ob Kamera und Akteure zusammenpassen -- und waere die erste
+Pruefung dieses Abspielers, die nicht nur Zaehler vergleicht.

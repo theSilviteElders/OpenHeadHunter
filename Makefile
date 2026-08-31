@@ -38,6 +38,7 @@ SRC_OBJS = \
     src/aoa_loader.o \
     src/cani_loader.o \
     src/acm_loader.o \
+    src/acm_play.o \
     src/font2d.o \
     src/locale.o \
     src/ui_text.o \

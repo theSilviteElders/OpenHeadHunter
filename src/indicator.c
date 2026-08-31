@@ -199,6 +199,9 @@ static void indicator_selftest(void)
 
 static void indicator_overlay(void)
 {
+    /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
+     * siehe kmySetOverlaySuppress(). */
+    if (kmyOverlaySuppressed()) return;
     indicator_selftest();
     g_visible = 0;
     if (!g_ready) return;

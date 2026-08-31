@@ -50,6 +50,9 @@ const char *player_hp_label(void) { return g_label; }
  * stand-in for `hud_ah` rather than the real widget. */
 static void player_hp_overlay(void)
 {
+    /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
+     * siehe kmySetOverlaySuppress(). */
+    if (kmyOverlaySuppressed()) return;
     if (g_hp >= g_hp_max) return;
 
     int vw = 640, vh = 480;

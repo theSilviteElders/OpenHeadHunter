@@ -213,6 +213,20 @@ void kmyAddOverlayHook(void (*hook)(void));
  * level. This slot removes the question. */
 void kmySetTopOverlayHook(void (*hook)(void));
 
+/* (448) Das SPIEL-HUD waehrend einer Cutscene stummschalten.
+ *
+ * Die Konsole macht das ueber eine Prioritaetsschwelle: `FUN_8c04ad62` setzt
+ * beim Betreten `_DAT_8c2ce854 = 4` und beim Verlassen wieder `0`, und der
+ * 2D-Zeichner (`FUN_8c0d2a70`) laesst alles aus, dessen eigene Prioritaet
+ * (`+0x4a`) darunter liegt. Dieser Port hat keine Prioritaeten je Widget,
+ * also steht hier ein Schalter, und jedes HUD-Modul, das die DC in dieser
+ * Lage ausblendet, fragt ihn selbst ab. Untertitel (`ui_text`) und Blenden
+ * (`screen_fade`) fragen ihn ABSICHTLICH nicht: die Konsole schaltet die
+ * Textschicht beim Betreten sogar erst ein (`FUN_8c0e3dd8`) und blendet um
+ * die Szene herum. */
+void kmySetOverlaySuppress(int on);
+int  kmyOverlaySuppressed(void);
+
 // --- Debug / HUD text ---
 // Draws one printf-style line in screen pixels (top-left origin, matches
 // CTX_LIST's ortho convention) using a built-in 5x7 bitmap font. Uppercase

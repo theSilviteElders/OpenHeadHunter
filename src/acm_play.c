@@ -51,6 +51,7 @@ int acm_play_start(int handle)
     memset(g_cursor, 0, sizeof(g_cursor));
     g_pos_set = g_cams = g_sound_skipped = g_fx_skipped = 0;
     g_cam_path = NULL; g_cam_block = -1; g_cam_start_frame = 0; g_cam_len_frames = 0;
+    kmySetOverlaySuppress(1);   /* (448) FUN_8c04ad62 beim Betreten */
     fprintf(stderr, "[acm] Start '%s%s': %u Bilder = %.1f s, %d Spuren\n",
             sc->room_dir ? sc->room_dir : "", sc->room_name ? sc->room_name : "",
             sc->length_frames, acm_duration_seconds(sc), sc->tracks_open);
@@ -60,6 +61,7 @@ int acm_play_start(int handle)
 void acm_play_stop(void)
 {
     if (!g_scene) return;
+    kmySetOverlaySuppress(0);   /* (448) FUN_8c04ad62 beim Verlassen */
     fprintf(stderr, "[acm] Ende nach %d Bildern (%.1f s): %d Positionen gesetzt, "
                     "%d Kamerapfade gestartet, %d Tonrufe und %d Effektschaltungen "
                     "uebersprungen\n",

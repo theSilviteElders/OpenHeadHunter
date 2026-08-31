@@ -168,6 +168,9 @@ static void prompt_selftest(void);
 
 static void prompt_overlay(void)
 {
+    /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
+     * siehe kmySetOverlaySuppress(). */
+    if (kmyOverlaySuppressed()) return;
     prompt_selftest();
     g_visible = 0;
     if (!g_ready) return;

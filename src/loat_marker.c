@@ -192,6 +192,9 @@ static void loat_marker_selftest(int fired, float ref[3], int have_ref)
 
 static void loat_marker_overlay(void)
 {
+    /* (448) Waehrend einer `.ACM`-Cutscene blendet die Konsole das HUD aus --
+     * siehe kmySetOverlaySuppress(). */
+    if (kmyOverlaySuppressed()) return;
     int n = agd_loat_count();
     g_drawn = 0;
 

@@ -20,6 +20,7 @@
 #include <stdint.h>
 
 #include "audio64.h"
+#include "adx.h"
 
 /* Attrappen: dieses Werkzeug liest aus dem Dateisystem, nie aus einem .AHF. */
 int   game_ahf_find_entry(const char *p) { (void)p; return 0; }
@@ -28,7 +29,8 @@ void *game_ahf_entry_data(void)          { return NULL; }
 
 int main(int argc, char **argv)
 {
-    if (argc < 2) { fprintf(stderr, "adp_walk <verzeichnis>\n"); return 1; }
+    if (argc < 2) { fprintf(stderr, "adp_walk <verzeichnis> [--adx]\n"); return 1; }
+    int adx_mode = (argc > 2 && !strcmp(argv[2], "--adx"));
     DIR *d = opendir(argv[1]);
     if (!d) { fprintf(stderr, "%s nicht zu oeffnen\n", argv[1]); return 1; }
 
@@ -42,6 +44,44 @@ int main(int argc, char **argv)
         if (!dot || strcasecmp(dot, ".ADP")) continue;
         char p[1024];
         snprintf(p, sizeof(p), "%s/%s", argv[1], e->d_name);
+
+        if (adx_mode) {
+            /* (466) Die CRI-ADX-Titel, mit `sdk/impl/adx.c`. `adx_open()`
+             * lehnt Verschluesseltes ab statt still falsch zu dekodieren --
+             * das ist hier die eigentliche Frage. */
+            FILE *f = fopen(p, "rb");
+            if (!f) continue;
+            fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+            uint8_t *buf = (uint8_t *)malloc((size_t)sz);
+            if (!buf || fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+                free(buf); fclose(f); continue;
+            }
+            fclose(f);
+            n_files++;
+            AdxStream st;
+            if (!adx_open(&st, buf, sz)) {
+                n_fail++;
+                printf("ABGELEHNT %-28s (kein brauchbares ADX)\n", e->d_name);
+                free(buf);
+                continue;
+            }
+            /* Ganz durchdekodieren: nur so faellt auf, wenn ein Block spaeter
+             * ausbricht. `adx_decode` liefert immer Stereorahmen. */
+            long got = 0, chunk;
+            int16_t tmp[4096 * 2];
+            while ((chunk = adx_decode(&st, tmp, 4096, 0)) > 0) got += chunk;
+            double secs = st.rate ? (double)got / st.rate : 0.0;
+            double soll = st.rate ? (double)st.samples / st.rate : 0.0;
+            int ok = (st.samples > 0 && labs(got - st.samples) <= st.block_size);
+            if (!ok) n_unbalanced++;
+            printf("%-30s %d Kan %5d Hz  %8.1f s  Kopf sagt %8.1f s  %s%s\n",
+                   e->d_name, st.channels, st.rate, secs, soll,
+                   ok ? "passt" : "WEICHT AB",
+                   st.loop_enabled ? "  (Schleife)" : "");
+            if (st.channels == 2) n_stereo++; else n_mono++;
+            free(buf);
+            continue;
+        }
 
         int n = 0, rate = 0, ch = 0;
         int16_t *pcm = audio64_decode_adp_file(p, &n, &rate, &ch);
@@ -82,7 +122,10 @@ int main(int argc, char **argv)
     closedir(d);
     printf("\n.ADP-Dateien %d   einkanalig %d   zweikanalig %d   nicht dekodierbar %d\n",
            n_files, n_mono, n_stereo, n_fail);
-    printf("Stereodateien mit stark unausgewogenen Kanaelen (Verhaeltnis <0,2 oder >5): %d%s%s\n",
-           n_unbalanced, worst[0] ? "   schlechteste: " : "", worst);
+    if (adx_mode)
+        printf("Titel, deren Laenge vom Kopf abweicht: %d\n", n_unbalanced);
+    else
+        printf("Stereodateien mit stark unausgewogenen Kanaelen (Verhaeltnis <0,2 oder >5): %d%s%s\n",
+               n_unbalanced, worst[0] ? "   schlechteste: " : "", worst);
     return 0;
 }

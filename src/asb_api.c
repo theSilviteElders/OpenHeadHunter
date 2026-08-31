@@ -3690,7 +3690,7 @@ static void api_050(asb_script_t *s)   /* [ 50] FUN_8c021370  load_named_resourc
     asb_named_res_register(path, dir, name, role);
 }
 
-static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0  set_object_type_subrecord_flags_0x1020 (tentative) */
+static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0  exclude_object_type_from_modifier_volumes */
 {
     /* DC: pops 1 int (type_id), forwards to FUN_8c0a16b0, a sibling of
      * API[52]'s `FUN_8c0a172c` above operating on the same confirmed
@@ -3728,7 +3728,47 @@ static void api_051(asb_script_t *s)   /* [ 51] FUN_8c0213b0  set_object_type_su
      * literal slot from mode-5 scripts (S22_GS, S27_HQ_1, S28_30_HQ_4,
      * S41_46_BANK, S48_HQ_1). This API is therefore **general**, not
      * part of that table's cluster -- the tentative label above was
-     * descriptively accurate all along. */
+     * descriptively accurate all along.
+     *
+     * **2026-08-31, todo.md (469): `0x1020` is RESOLVED.** The word being
+     * ORed is the AOB **surface flag word** -- AGENTS.md's table, the same
+     * u16 at offset 0 of the 16-byte surface record whose bit 4 is `ADDI`.
+     * `FUN_8c0b935c` (the SURF/SIND reader) indexes that identical array
+     * (`surf_index * 0x10 + *(obj + 0x68)`) and ORs `0x10` into it, which
+     * settles what the array is.
+     *
+     * `0x1020` is **one bit, written twice**: bit 5 for the base layer and
+     * bit 12 for the ENVM reflection layer, because the ENVM path stores
+     * the second layer's copy shifted left by 7 (`0x20 << 7 == 0x1000`) --
+     * the same shape AGENTS.md already documents for "ADDI implies NFOG"
+     * (`0x10 << 7 == 0x800`, `0x40 << 7 == 0x2000`). That is why the
+     * constant looked like an unexplained pair.
+     *
+     * The consumer is the polygon-header builder `FUN_8c0c3fa4`, which
+     * reads the same word twice, once per layer:
+     *
+     *     if ((flags & 0x20) == 0) cmd_bits = 0x80; else cmd_bits = 0;
+     *     *hdr = *hdr & mask | cmd_bits | ...;
+     *
+     * `0x80` in word 0 of a PowerVR2 polygon header is bit 7 of Obj
+     * Control = **modifier-volume enable** (KOS's own `pvr.h`:
+     * `PVR_TA_CMD_MODIFIER_SHIFT 7`, with bit 6 selecting cheap-shadow
+     * mode). So the *default* for every surface is "affected by modifier
+     * volumes", and this API turns that off for every surface of every
+     * sub-object of one object type -- i.e. **"this object type does not
+     * receive the cheap shadow"**.
+     *
+     * Nothing else in the ROM writes bit 5: a scan for `| 0x20` over the
+     * whole decompile finds it in a texture allocator, a divide routine
+     * and a string formatter, in none of the AOB tag handlers. One writer
+     * (this API), one reader (`FUN_8c0c3fa4`, twice), one hardware bit.
+     *
+     * Still not implemented, but now for a named reason rather than an
+     * unresolved constant: this port has no modifier volumes at all.
+     * `sdk/impl/kamui2.c`'s `modifier_inst` is the blend-mode field, not a
+     * volume, and `src/object_type.c`'s ground shadow is a flat blended
+     * quad on the floor with no receiver test to switch off. Wiring this
+     * would mean inventing the receiving half. */
     asb_pop_int(s);
 }
 

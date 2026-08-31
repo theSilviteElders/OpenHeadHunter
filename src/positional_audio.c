@@ -225,6 +225,57 @@ static ALuint buffer_for(const char *adp_path)
     return pb->buf;
 }
 
+/* (449) Siehe positional_audio.h. Ein eigener, listenerfester Quellplatz --
+ * bewusst NICHT aus dem Weltquellen-Pool, damit ein Cutscene-Ruf keinen
+ * Umgebungston verdraengt. */
+static ALuint s_stream_src = 0;
+
+int pos_audio_play_2d(const char *adp_path)
+{
+    if (!adp_path || !*adp_path) return -1;
+    /* Eigene Pufferbildung statt `buffer_for()`: die Datei kommt aus dem
+     * Dateisystem, nicht aus dem Archiv, und ihre Abtastrate steht im Kopf
+     * (44100 unter `STREAMS/` gegen 22050 im Archiv). */
+    static ALuint s_stream_buf = 0;
+    static char   s_stream_path[512];
+    if (s_stream_buf == 0 || strcmp(s_stream_path, adp_path) != 0) {
+        int n = 0, rate = 22050;
+        int16_t *pcm = audio64_decode_adp_file(adp_path, &n, &rate);
+        if (!pcm || n <= 0) {
+            fprintf(stderr, "[pos_audio] 2D-Strom: '%s' nicht dekodierbar\n", adp_path);
+            free(pcm);
+            return -1;
+        }
+        if (s_stream_buf) alDeleteBuffers(1, &s_stream_buf);
+        alGenBuffers(1, &s_stream_buf);
+        alBufferData(s_stream_buf, AL_FORMAT_MONO16, pcm, n * 2, rate);
+        free(pcm);
+        snprintf(s_stream_path, sizeof(s_stream_path), "%s", adp_path);
+        fprintf(stderr, "[pos_audio] 2D-Strom geladen: %s -- %d Abtastwerte @ %d Hz = %.1f s\n",
+                adp_path, n, rate, (double)n / (double)rate);
+    }
+    ALuint buf = s_stream_buf;
+    if (!buf) return -1;
+    if (!s_stream_src) {
+        alGenSources(1, &s_stream_src);
+        if (!s_stream_src) return -1;
+    }
+    alSourceStop(s_stream_src);
+    alSourcei(s_stream_src, AL_BUFFER, (ALint)buf);
+    alSourcei(s_stream_src, AL_SOURCE_RELATIVE, AL_TRUE);
+    alSource3f(s_stream_src, AL_POSITION, 0.0f, 0.0f, 0.0f);
+    alSourcei(s_stream_src, AL_LOOPING, AL_FALSE);
+    alSourcef(s_stream_src, AL_GAIN, 1.0f);
+    alSourcePlay(s_stream_src);
+    return 0;
+}
+
+void pos_audio_stop_2d(int handle)
+{
+    (void)handle;
+    if (s_stream_src) alSourceStop(s_stream_src);
+}
+
 /* Claim a pool slot. Non-looping sources that have finished playing are
  * reclaimed first -- one-shot emitters (the common case) are never freed
  * explicitly by the scripts, so without this the pool would fill up. */

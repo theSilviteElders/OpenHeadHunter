@@ -74,6 +74,11 @@ int      a64LoadSound(const char *ahf_path);
    Returns NULL on failure. */
 int16_t *audio64_decode_adp(const char *ahf_path, int *out_samples);
 
+/* (449) Dieselbe Dekodierung aus einer DATEI statt aus dem Archiv, samt
+ * Abtastrate aus dem Kopf. Die Cutscene-Tonrufe liegen lose unter
+ * `STREAMS/` (44100 Hz), die Archivklaenge bei 22050. */
+int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out_rate);
+
 /* --- Musikquelle (Porterweiterung) ---
  *
  * Die Musik kommt nicht aus einem der 16 Klangkanaele: sie ist stereo, sie

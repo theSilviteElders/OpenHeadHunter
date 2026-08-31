@@ -117,19 +117,30 @@ static void audio_callback(void *userdata, uint8_t *stream, int len)
 // ------------------------------------------------------------------
 // Audio file loading — parse ADP/WAV header, decode ADPCM to PCM
 // ------------------------------------------------------------------
-static int16_t *load_adp_from_ahf(const char *path, int *out_samples)
+/* (449) Der Rumpf, herausgezogen: dieselben Bytes kommen jetzt aus zwei
+ * Quellen. Die Cutscene-Tonrufe liegen LOSE unter `STREAMS/` und nicht in
+ * einem `.AHF` -- die Konsole ruft dafuer `ADXT_StartFname`, also einen
+ * Dateinamen-Abspieler, keinen Archivzugriff. */
+static int16_t *decode_adp_buffer(const uint8_t *data, int sz,
+                                  int *out_samples, int *out_rate)
 {
     *out_samples = 0;
-
-    if (!game_ahf_find_entry(path)) {
-        // Try converting path: if starts with HEADHUNTER\, strip it
-        // The game might pass paths in different formats
-        return NULL;
-    }
-
-    int sz = game_ahf_entry_size();
-    const uint8_t *data = (const uint8_t *)game_ahf_entry_data();
+    if (out_rate) *out_rate = 22050;
     if (!data || sz < 48) return NULL;
+
+    /* Abtastrate aus dem `fmt `-Block. Die Archivklaenge liegen bei 22050,
+     * die Stroeme unter `STREAMS/` bei 44100 -- wer das fest verdrahtet,
+     * spielt die eine Sorte doppelt so schnell ab. */
+    if (out_rate) {
+        for (int j = 12; j + 16 < sz; j++) {
+            if (data[j]=='f' && data[j+1]=='m' && data[j+2]=='t' && data[j+3]==' ') {
+                int rate = 0;
+                memcpy(&rate, data + j + 12, 4);
+                if (rate > 0 && rate <= 96000) *out_rate = rate;
+                break;
+            }
+        }
+    }
 
     // Parse WAV-like header — scan for "data" chunk (more robust than
     // iterating chunks, since some ADP files have padding between chunks)
@@ -156,6 +167,31 @@ static int16_t *load_adp_from_ahf(const char *path, int *out_samples)
     }
 
     *out_samples = decoded;
+    return pcm;
+}
+
+static int16_t *load_adp_from_ahf(const char *path, int *out_samples)
+{
+    *out_samples = 0;
+    if (!game_ahf_find_entry(path)) return NULL;
+    return decode_adp_buffer((const uint8_t *)game_ahf_entry_data(),
+                             game_ahf_entry_size(), out_samples, NULL);
+}
+
+int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out_rate)
+{
+    *out_samples = 0;
+    FILE *f = fopen(fs_path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 48 || sz > (32 << 20)) { fclose(f); return NULL; }
+    uint8_t *buf = (uint8_t *)malloc((size_t)sz);
+    if (!buf || fread(buf, 1, (size_t)sz, f) != (size_t)sz) { free(buf); fclose(f); return NULL; }
+    fclose(f);
+    int16_t *pcm = decode_adp_buffer(buf, (int)sz, out_samples, out_rate);
+    free(buf);
     return pcm;
 }
 

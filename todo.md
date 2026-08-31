@@ -37344,3 +37344,72 @@ Der Tonruf. `API[432]` feuert je `CTST`-Spur `FUN_8c02e41c(3, rufname)`, und die
 sind echte Kennungen (`gs_cut03`, `Gs_cut9a` -- jeweils der Dateiname der Szene). Zu klaeren ist, was
 `FUN_8c02e41c`s erster Parameter `3` bedeutet und in welchem der schon vorhandenen Tonwege
 (`positional_audio`, `audio64`, `.SEQ`) so ein Ruf landet.
+
+---
+
+## (449) Der Tonruf: ADX-Stromplatz 3, lose `.ADP` unter `STREAMS/`
+
+### Die "3" war nie ein Modus
+
+`FUN_8c02e41c/43c/400` sind Einzeiler ueber einer Vierplatz-Stromverwaltung (CRI ADX):
+
+    FUN_8c02b292(platz, name)  vorbereiten: ADXT_Create, 2 Kanaele, Lautstaerke 1.0,
+                               Namen in den platzeigenen 0x80-Byte-Pfadpuffer, Endung
+                               aus DAT_8c133178 anhaengen -- und die ist ".ADP"
+    FUN_8c02b210(platz, x)     starten: ADXT_StartFname(handle, pfad)
+    FUN_8c02b77c(platz)        anhalten: ADXT_Stop
+
+Der erste Parameter ist also ein **Platzindex**. Die Aufrufstellen legen die Rollen fest:
+
+    Platz 0, 1   Musik          (FUN_8c09f1dc, FUN_8c09f010)
+    Platz 2      Alarmpercussion (AlertModePercGML)
+    Platz 3      der Cutscene-Ruf (FUN_8c04b310 bereitet vor, FUN_8c04ad62 startet/stoppt)
+
+Musik und Cutscene-Dialog laufen auf der Konsole also **nebeneinander**.
+
+### Und sie liegen gar nicht im Archiv
+
+`ADXT_StartFname` nimmt einen **Dateinamen**. Genau dort liegen sie auch:
+`dump_v2/cd1/STREAMS/GS_CUT03.ADP`, lose auf der Disc neben `AHFDATA/`. **49 der 50 Rufnamen im
+Korpus haben dort eine Datei** (der eine Ausreisser heisst `opengate`). Es sind RIFF/WAVE-ADPCM wie
+die Archivklaenge, aber mit **44100 Hz** statt 22050.
+
+Das erklaert auch, warum die Endungssuche im gemounteten Archiv sie nie gefunden haette.
+
+### Gebaut
+
+`audio64_decode_adp` las **ausschliesslich** aus dem `.AHF` -- an einem Dateipfad scheiterte es
+wortlos. Der Dekodierrumpf ist jetzt geteilt, und `audio64_decode_adp_file()` liest eine lose Datei
+**samt Abtastrate aus dem `fmt `-Block**. Wer eine der beiden Raten fest verdrahtet, spielt die
+jeweils andere Sorte doppelt so schnell ab.
+
+Der Ruf laeuft ueber eine eigene, hoererfeste OpenAL-Quelle (`pos_audio_play_2d`) und nicht ueber
+`music.c`: die Konsole haelt ihn auf einem eigenen Platz, und `music.c` zu kapern haette die
+Levelmusik verstummen lassen.
+
+### Die siebte Bestaetigung von 30 fps -- diesmal aus dem Ton
+
+    GS_CUT03.ADP    1 040 328 Abtastwerte @ 44100 Hz  =  23,6 s
+    GAS_CUT03.ACM   length_frames = 690               =  23,0 s
+    cam_gas_cut01   691 Datensaetze                   =  23,0 s
+
+Drei unabhaengig erzeugte Assets -- ein Szenenkopf, ein Kamerapfad und eine Sprachaufnahme -- sind
+sich ueber 23 Sekunden einig. Bei 60 fps liefe die Szene 11,5 s, waehrend ihr eigener Dialog 23,6 s
+dauert.
+
+### Kontrollarm
+
+    [pos_audio] 2D-Strom geladen: .../STREAMS/GS_CUT03.ADP -- 1040328 Abtastwerte @ 44100 Hz = 23.6 s
+    [acm] Ende nach 690 Bildern (23.0 s): 3 Positionen gesetzt, 1 Kamerapfade gestartet,
+          Tonruf laeuft, 0 Effektschaltungen uebersprungen
+
+Was **nicht** geprueft ist: dass es hoerbar richtig klingt. Der Lauf war kopflos, OpenAL Soft war
+offen, die Quelle wurde gestartet -- ob Sprache und Bild lippensynchron laufen, kann diese Messung
+nicht sagen.
+
+### Naechster Schritt
+
+Die Effektlisten. `FXFK` traegt (Objektname, Einschaltliste, Ausschaltliste) mit Komma **und**
+Semikolon als Trenner, und im Korpus gibt es nur 5 solche Schluesselbilder in 2 Spuren -- ein kleiner,
+abgeschlossener Fall. Danach ist von den fuenf Spurarten nur noch `CTRT` offen, und die kommt
+nirgends vor.

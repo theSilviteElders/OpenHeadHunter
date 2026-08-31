@@ -15631,6 +15631,36 @@ static void api_430(asb_script_t *s)   /* [430] FUN_8c028218  load_cutscene_acm 
     asb_push_int(s, handle);
 }
 
+/* (444) Namensvergleich fuer `.ACM`-Akteure: ohne Ordneranteil und ohne
+ * Gross-/Kleinschreibung.
+ *
+ * Warum ohne Ordneranteil: die DC uebergibt `FUN_8c056848` fuer Typ 4 die
+ * BESCHRIFTUNG der Spur, also `GARAGEDOOR_PART01` -- ihr Weltobjektregister
+ * ist folglich nach dem blossen Namen geschluesselt. Dieser Port fuellt den
+ * Objektverwalter unter anderem aus dem `.AGD`, und `agd_dyno_spawn_all()`
+ * uebernimmt den Namen dort so, wie er in der Datei steht: mit Praefix,
+ * `Gasstation\GarageDoor_Part01`. Der Vergleich auf den letzten Namensteil
+ * bringt beide Schluessel zur Deckung -- er gleicht die abweichende
+ * Schluesselung an, er ist keine Lockerung ins Ungefaehre.
+ *
+ * Warum ohne Gross-/Kleinschreibung: dieselbe Datei schreibt denselben Namen
+ * unterschiedlich (`GARAGEDOOR_PART01` im `.ACM`, `GarageDoor_Part01` im
+ * `.AGD`, `Gasstation\`/`gasstation\` je nach Zeile) -- siehe die
+ * Namensvergleichs-Notiz in `AGENTS.md`. */
+static const char *acm_basename(const char *s)
+{
+    const char *b = s;
+    for (const char *p = s; *p; p++)
+        if (*p == '\\' || *p == '/') b = p + 1;
+    return b;
+}
+
+static int acm_name_eq(const char *a, const char *b)
+{
+    if (!a || !b) return 0;
+    return strcasecmp(acm_basename(a), acm_basename(b)) == 0;
+}
+
 /* (443) Einen `.ACM`-Akteur auf ein Objekt dieses Ports abbilden.
  *
  * Die DC (FUN_8c04a6d4) kennt vier Wege, und drei davon gehen ueber einen
@@ -15646,6 +15676,23 @@ static int acm_resolve_actor(const AcmTrack *t)
 
     if (t->f[0] == ACM_ACTOR_PLAYER) return asb_get_player_slot();
 
+    /* (444) Typ 2 geht ueber die LEBENDE Gegnerliste, nicht ueber den
+     * Objektverwalter: die DC durchsucht dafuer `DAT_8c14b0bc`
+     * (`FUN_8c05ced6`, Fehlertext "Enemy name not found: >"). Das Gegenstueck
+     * hier ist die Namensregistrierung, die `API[199]` fuellt -- sie steht
+     * beim Aufruf von `API[431]` bereits (gemessen: 'Biker01' wird 142 Zeilen
+     * vor der Aufloesung eingetragen) -- und `g_enemy_spawns[].object` liefert
+     * daraus den Objektplatz. Ein Gegnergriff traegt ASB_ENEMY_HANDLE_BASE;
+     * ein Eintrag ohne dieses Bit ist kein Gegner und wird durchgereicht. */
+    if (t->f[0] == ACM_ACTOR_ENEMY && t->label && t->label[0]) {
+        int h = asb_entity_registry_get(t->label);
+        if (h >= ASB_ENEMY_HANDLE_BASE) {
+            int i = h - ASB_ENEMY_HANDLE_BASE;
+            if (i >= 0 && i < g_enemy_spawn_count && g_enemy_spawns[i].object >= 0)
+                return g_enemy_spawns[i].object;
+        }
+    }
+
     /* Typ 2/4 ueber die Beschriftung, Typ 3 ueber den Ressourcennamen --
      * genau die Felder, die die DC dem jeweiligen Sucher uebergibt. */
     const char *primary = (t->f[0] == ACM_ACTOR_MODEL) ? t->name : t->label;
@@ -15657,7 +15704,7 @@ static int acm_resolve_actor(const AcmTrack *t)
         int n = objman_count(mgr);
         for (int i = 0; i < n; i++) {
             GameObject *o = objman_get(mgr, i);
-            if (o && o->name[0] && strcasecmp(o->name, want) == 0) return i;
+            if (o && o->name[0] && acm_name_eq(o->name, want)) return i;
         }
     }
     return -1;

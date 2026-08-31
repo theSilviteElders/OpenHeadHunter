@@ -2256,6 +2256,30 @@ The rest fail because this port's object manager is not the registry the DC sear
 So the missing piece is not name matching — 493 of 494 objects do carry names — but that three of the
 four actor types index registries this handler does not yet consult.
 
+**Follow-up the same day (entry 444): 9 → 16 → 20 of 22.** Two of the three registries turned out to
+be reachable, and both misses had a concrete, checkable cause rather than a missing feature.
+
+*World objects (type 4).* `GARAGEDOOR_PART01` **is** in `E2_GASSTATION.AGD` — as
+`Gasstation\GarageDoor_Part01`. `agd_dyno_spawn_all()` copies that name into the object verbatim,
+prefix and all, while the DC hands `FUN_8c056848` the track's bare **label**; its world-object
+registry is therefore keyed by the bare name. Comparing on the last path component, case-insensitively,
+brings the two keyings into line — an alignment of differing keys, not a loosening into fuzzy
+matching. All 7 type-4 actors resolve after that (9 → 16).
+
+*Enemies (type 2).* They do not live in the object manager at all. The DC scans the live enemy table
+`DAT_8c14b0bc` by label (`FUN_8c05ced6`, error `"Enemy name not found: >"`); the port's counterpart is
+the `API[199]` name→handle registry, and a run shows `'Biker01'` entered **142 log lines before**
+`API[431]` resolves it, so the ordering already holds. `g_enemy_spawns[handle − 0x40000000].object`
+turns that into an object slot. All 4 enemies resolve (16 → 20).
+
+*Models (type 3) stay unresolved, correctly.* The two that miss — `fire_extinguisher` and
+`plank_bended` — have real `.AOB` files but **no placed instance** in the level, because type 3
+resolves an object *type* (`_DAT_8c24dab8`) that the cutscene then instantiates. Resolving them to
+some existing object would be wrong, not better.
+
+Final measurement on `S22_GS`: **20 of 22 actors, 17 poses loaded, 0 poses missing a file, 11 of 11
+camera paths.**
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

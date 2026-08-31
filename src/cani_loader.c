@@ -269,7 +269,22 @@ int cani_play_active(void) { return g_play_path != NULL; }
  * everywhere in the shipped data. */
 static void rot_to_target(const float pos[3], const float rot[3], float out[3])
 {
-    float pitch = rot[1], yaw = rot[2];
+    /* (447) Das Gieren ist NEGATIV zu nehmen. Bis (446) hatte die Ausrichtung
+     * ueberhaupt keinen Verbraucher -- `cani_play_start()` wurde nie gerufen --,
+     * also war der Kanal nie geprueft; belegt war nur die Position.
+     *
+     * Entschieden ohne Geschmacksurteil: fuer alle 47 Szenen, die sowohl eine
+     * Kamerafahrt als auch `CHCK`-Akteurspositionen haben, wurde der Winkel
+     * zwischen der Blickrichtung und der Richtung zum naechstgelegenen Akteur
+     * gemessen, ueber alle 21 898 Datensaetze:
+     *
+     *     mit rot[2]:   Median 86,8°   innerhalb 30°: 19,8 %
+     *     mit -rot[2]:  Median  8,4°   innerhalb 30°: 88,7 %
+     *
+     * und die negierte Fassung ist in 45 der 47 Szenen naeher. Eine Kamera,
+     * die in 88,7 % der Zeit auf einen ihrer Akteure zeigt, ist die richtige;
+     * eine, die im Median 87° daneben liegt, schaut an ihnen vorbei. */
+    float pitch = rot[1], yaw = -rot[2];
     out[0] = pos[0] + cosf(pitch) * sinf(yaw);
     out[1] = pos[1] + sinf(pitch);
     out[2] = pos[2] + cosf(pitch) * cosf(yaw);
@@ -321,8 +336,16 @@ int cani_apply_to_camera(const CaniPath *p, int block, float t, Camera *cam)
     if (cani_sample(p, block, t, pos, rot) != 0) return -2;
     memcpy(cam->pos, pos, sizeof(float) * 3);
     rot_to_target(pos, rot, cam->target);
-    cam->yaw   = rot[2];
+    cam->yaw   = -rot[2];    /* dasselbe Vorzeichen wie in rot_to_target */
     cam->pitch = rot[1];
+    /* (447) Die Blickmatrix NEU BAUEN. `camera_update()` ist in dieser
+     * Bildrunde schon gelaufen -- es setzt `cam->view` per `mat4_look_at`
+     * aus `pos`/`target`. Wer danach nur `pos`/`target` schreibt, aendert
+     * dieses Bild gar nichts; die Werte wirken erst im naechsten Bild, und
+     * dort als EINGABE der Verfolgerkamera, die daraus einen Orbit um das
+     * Cutscene-Ziel rechnet. Genau so sah es aus: der Blick aenderte sich,
+     * aber er stand nie an der Stelle der Kamerafahrt. */
+    camera_look_at(cam, cam->pos, cam->target, cam->up);
     return 0;
 }
 

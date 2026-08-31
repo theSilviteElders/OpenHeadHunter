@@ -46,7 +46,7 @@ int acm_play_frame(void)  { return g_frame; }
  *
  * `STREAMS/` wird aus den konfigurierten AHF-Wurzeln abgeleitet (dort steht
  * `.../AHFDATA/`), damit keine neue Konfigurationszeile noetig ist. */
-static int acm_find_stream(const char *cue, char *out, size_t out_sz)
+int acm_find_stream_path(const char *cue, char *out, size_t out_sz)
 {
     if (!cue || !*cue) return 0;
     for (int i = 0; i < paths_ahf_root_count(); i++) {
@@ -103,7 +103,7 @@ int acm_play_start(int handle)
     for (int t = 0; t < sc->tracks_open; t++) {
         if (sc->tracks[t].kind != ACM_CTST || !sc->tracks[t].cat) continue;
         char path[640];
-        if (acm_find_stream(sc->tracks[t].cat, path, sizeof(path))) {
+        if (acm_find_stream_path(sc->tracks[t].cat, path, sizeof(path))) {
             if (pos_audio_play_2d(path) == 0) g_cue_playing = 1;
         } else {
             fprintf(stderr, "[acm] Tonruf '%s' nicht unter STREAMS/ gefunden\n",

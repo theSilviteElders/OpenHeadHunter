@@ -13687,6 +13687,17 @@ static void api_352(asb_script_t *s)   /* [352] FUN_8c027324  show_modal_message
     if (!ui_text_message_box_active()) asb_modal_panel_down();
 }
 
+/* (460) Die vier ADX-Stromplaetze, skriptseitig. Die Konsole fuehrt sie in
+ * `FUN_8c02b292/210/77c` (siehe (449)): Platz 0 und 1 Musik, 2 die
+ * Alarmpercussion, 3 der Cutscene-Ruf -- und `API[359]/[353]/[354]` sind die
+ * skriptseitigen Vorbereiten/Starten/Anhalten dazu.
+ *
+ * Grenze, ausdruecklich: dieser Port hat EINE 2D-Quelle
+ * (`pos_audio_play_2d`), nicht vier. Ein zweiter Start uebernimmt sie. Die
+ * Plaetze werden deshalb getrennt GEFUEHRT, aber nicht getrennt gemischt. */
+#define ASB_STREAM_SLOTS 4
+static char g_stream_path[ASB_STREAM_SLOTS][512];
+
 static void api_353(asb_script_t *s)   /* [353] FUN_8c0273b4  start_stream_slot (tentative) */
 {
     /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): this
@@ -13709,7 +13720,16 @@ static void api_353(asb_script_t *s)   /* [353] FUN_8c0273b4  start_stream_slot 
      * No audio-streaming system exists on this port, so pop the value to
      * keep the stack balanced (previous stub popped nothing — same bug
      * class as API[397] etc.). */
-    asb_pop_int(s);
+    /* (460) VERDRAHTET: spielt, was `API[359]` an diesem Platz vorbereitet
+     * hat. Der Port hat eine 2D-Quelle, also uebernimmt der letzte Start sie
+     * -- siehe die Notiz an der Platztabelle. */
+    int slot353 = asb_pop_int(s);
+    if (slot353 < 0 || slot353 >= ASB_STREAM_SLOTS) return;
+    if (!g_stream_path[slot353][0]) {
+        fprintf(stderr, "[asb] start_stream_slot(%d): nichts vorbereitet\n", slot353);
+        return;
+    }
+    pos_audio_play_2d(g_stream_path[slot353]);
 }
 
 static void api_354(asb_script_t *s)   /* [354] FUN_8c0273dc  stop_stream_slot (tentative) */
@@ -13723,7 +13743,10 @@ static void api_354(asb_script_t *s)   /* [354] FUN_8c0273dc  stop_stream_slot (
      * 2). Pops 1 int (slot). Ground-truthed via FUN_8c0273dc/
      * FUN_8c02b77c. Pop the value (previous stub popped nothing — same
      * bug class as API[397] etc.). */
-    asb_pop_int(s);
+    /* (460) VERDRAHTET: haelt an. `FUN_8c02b77c(platz)` ruft `ADXT_Stop`. */
+    int slot354 = asb_pop_int(s);
+    if (slot354 < 0 || slot354 >= ASB_STREAM_SLOTS) return;
+    pos_audio_stop_2d(0);
 }
 
 static void api_355(asb_script_t *s)   /* [355] FUN_8c027422  stop_all_stream_slots (tentative, corrected) */
@@ -13836,35 +13859,30 @@ static void api_358(asb_script_t *s)   /* [358] FUN_8c02abbc  pop_int_discard (c
     asb_pop_int(s);
 }
 
-static void api_359(asb_script_t *s)   /* [359] FUN_8c027380  play_stream (tentative) */
+static void api_359(asb_script_t *s)   /* [359] FUN_8c027380  prepare_stream_slot(name, slot) */
 {
-    /* CORRECTION (2026-07-22, corpus-usage ranking sweep round 3): not
-     * VMU (see API[353]'s comment for the cluster-wide correction).
-     * Pops 1 ref (stream name) then 1 int (channel slot), forwards to
-     * FUN_8c02e41c -> FUN_8c02b292(slot, name_ref) -- confirmed real
-     * "load and start a named ADPCM stream" call: gated on the global
-     * DAT_8c148704 streaming-ready flag; if handle_table[slot]
-     * (@0x8c18af28) already holds a handle, stops+destroys it first
-     * (FUN_8c158d50/FUN_8c158a1e); allocates a new ~108KB decoder via
-     * FUN_8c15884c(2, ...) (SJRBF_Create-style ring buffer, per the ADX/
-     * libsofdec string table); sets prep state (FUN_8c159076(handle,2));
-     * sets default volume 1.0; then strcpy's the name into the per-slot
-     * 0x80-byte path buffer @ 0x8c1f5068 and strcat's the literal
-     * ".ADP" extension (both string addresses recovered directly from
-     * 1ST_READ.BIN's rodata, alongside sibling literals "STREAM %d (%s,
-     * %d, %f)", "ACTIVE", "ADXT_STAT_PLAYING" etc. and driver strings
-     * "audio64.drv"/"Driver file missing 'Audio64.drv'"), finally
-     * setting &DAT_8c148814[slot]=1 (active). 21 real corpus call sites
-     * concentrated in LEILA_OFFICE_AS.ASB (VR training level) plus one
-     * other script -- consistent with triggering many distinct voice-
-     * over/dialogue or ambient cues through a scripted sequence rather
-     * than a one-time init. Ground-truthed via FUN_8c027380/FUN_8c02b292.
-     * No ADX audio-streaming system exists on this port (this port's
-     * `audio64.c`/`sofdec.c` are stubs), so pop the 2 values to keep the
-     * stack balanced (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
-    asb_pop_ref(s);
-    asb_pop_int(s);
+    /* (460) VERDRAHTET. `FUN_8c027380` poppt zuerst eine Referenz (den Namen),
+     * dann einen int (den Platz), und ruft `FUN_8c02e41c(platz, name)` -- das
+     * `ADXT_Create` samt Pfadaufbau aus (449), Endung `.ADP` aus
+     * `DAT_8c133178`. Die Dateien liegen lose unter `STREAMS/`.
+     *
+     * Der Korpus nennt 21 Aufrufstellen in 2 Skripten, mit aufgeloesten Namen
+     * `stella602_01` .. `stella602_07` -- und `STREAMS/STELLA602_01.ADP` bis
+     * `_10.ADP` liegen wirklich dort. Hier wird der Pfad aufgeloest und am
+     * Platz gemerkt; gespielt wird er erst von `API[353]`, genau wie im ROM. */
+    const char *nm359 = asb_pop_str(s);
+    int slot359 = asb_pop_int(s);
+    if (slot359 < 0 || slot359 >= ASB_STREAM_SLOTS) return;
+    g_stream_path[slot359][0] = '\0';
+    if (!nm359 || !*nm359) return;
+    char p359[512];
+    if (acm_find_stream_path(nm359, p359, sizeof(p359))) {
+        snprintf(g_stream_path[slot359], sizeof(g_stream_path[0]), "%s", p359);
+        fprintf(stderr, "[asb] prepare_stream_slot(%d, '%s') -> %s\n", slot359, nm359, p359);
+    } else {
+        fprintf(stderr, "[asb] prepare_stream_slot(%d, '%s'): nicht unter STREAMS/\n",
+                slot359, nm359);
+    }
 }
 
 static void api_360(asb_script_t *s)   /* [360] FUN_8c0274e0  pause_stream_slot (tentative) */

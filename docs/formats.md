@@ -2363,6 +2363,37 @@ error. Also visible and unimplemented: the radar, the "DANGER" indicator and the
 throughout, while the console's `FUN_8c04ad62` explicitly swaps HUD and audio state on scene enter and
 leave.
 
+### The camera orientation, decided by measurement (2026-08-30, entry 447)
+
+(446) left "is the framing right?" open. Two defects, both settled without a taste judgement.
+
+**The yaw sign was wrong.** Until (446) the orientation channel had no consumer at all —
+`cani_play_start()` was never called — so only the position was ever verified. Test: for every scene
+that has both a camera take and `CHCK` actor positions, measure the angle between the camera's forward
+vector and the direction to its **nearest** actor, across the whole take.
+
+| | median | within 30° |
+|---|---|---|
+| `yaw = rot[2]` (as built) | **86.8°** | 19.8 % |
+| `yaw = -rot[2]` | **8.4°** | **88.7 %** |
+
+47 scenes, **21 898 records**; the negated form is closer in **45 of 47**. A camera pointing at one of
+its own actors 88.7 % of the time is the right one; one sitting 87° off in the median is looking past
+them.
+
+**And the view matrix has to be rebuilt.** `camera_update()` builds `cam->view` with `mat4_look_at`
+from `pos`/`target` and has already run by the time `acm_play_tick()` fires. Writing `pos`/`target`
+afterwards changes nothing that frame — and next frame those values are consumed as *input* by the
+follow camera, which orbits them at follow distance. That is exactly what the pictures showed: the
+view moved, but never sat where the take says. `cani_apply_to_camera()` now ends with
+`camera_look_at(cam, cam->pos, cam->target, cam->up)`.
+
+With both fixed, frames from the middle of `cam_gas_cut01` show a coherent forecourt shot — the shop
+front, its signage, the road — instead of the underside of the canopy. Honest limit: the frames where
+the take passes under the canopy still look odd, and with no reference footage this port cannot decide
+whether that is the real shot. What is decided is the yaw sign and the stale-matrix bug, both by
+measurement.
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

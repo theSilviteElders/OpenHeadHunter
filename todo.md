@@ -37237,3 +37237,54 @@ Die Ausrichtung entscheiden. Eine Gegenprobe, die ohne Geschmacksurteil auskommt
 aus `yaw`/`pitch` gegen die Richtung von der Kamera zu den bekannten Akteurspositionen halten. Fallen
 sie ueber die Fahrt hinweg zusammen, ist die Einstellung richtig; weichen sie systematisch ab, sagt
 der Winkelunterschied, welche Achse verdreht ist.
+
+---
+
+## (447) Zwei Kamerafehler, beide gemessen statt beurteilt
+
+(446) liess offen, ob die Bildausschnitte stimmen. Zwei Defekte, keiner davon per Augenmass
+entschieden.
+
+### Das Vorzeichen des Gierens
+
+Bis (446) hatte der Ausrichtungskanal **gar keinen Verbraucher** -- `cani_play_start()` wurde nie
+gerufen -- also war nur die Position je geprueft.
+
+Die Probe: fuer jede Szene mit Kamerafahrt **und** `CHCK`-Akteurspositionen den Winkel zwischen
+Blickrichtung und der Richtung zum **naechstgelegenen** Akteur messen, ueber die ganze Fahrt.
+
+    yaw =  rot[2]  (wie gebaut)   Median 86,8°   innerhalb 30°: 19,8 %
+    yaw = -rot[2]                 Median  8,4°   innerhalb 30°: 88,7 %
+
+47 Szenen, **21 898 Datensaetze**, die negierte Fassung ist in **45 von 47** naeher. Eine Kamera, die
+88,7 % der Zeit auf einen ihrer eigenen Akteure zeigt, ist die richtige.
+
+### Und die Blickmatrix muss neu gebaut werden
+
+Das Vorzeichen allein aenderte am Bild **nichts** -- und das war der zweite Befund. `camera_update()`
+baut `cam->view` per `mat4_look_at` aus `pos`/`target` und ist in dieser Bildrunde laengst gelaufen,
+wenn `acm_play_tick()` schreibt. Wer danach nur `pos`/`target` setzt, aendert dieses Bild gar nicht --
+und im naechsten wirken die Werte als **Eingabe der Verfolgerkamera**, die daraus einen Orbit um das
+Cutscene-Ziel rechnet.
+
+Genau so sah es in (446) aus: der Blick bewegte sich, stand aber nie an der Stelle der Fahrt. Ich
+hatte das als "vielleicht Ausrichtung" notiert; es waren zwei Fehler, und der zweite hat den ersten
+verdeckt. `cani_apply_to_camera()` schliesst jetzt mit
+`camera_look_at(cam, cam->pos, cam->target, cam->up)`.
+
+### Was die Bilder zeigen
+
+Mit beidem zeigen die Aufnahmen aus der Mitte von `cam_gas_cut01` eine **zusammenhaengende
+Vorplatz-Einstellung** -- Ladenfront, Beschilderung, Fahrbahn -- statt der Unterseite des Vordachs.
+
+Ehrliche Grenze: die Abschnitte, in denen die Fahrt unter dem Vordach durchgeht, sehen weiter
+merkwuerdig aus, und ohne Vergleichsmaterial kann dieser Port nicht entscheiden, ob das die echte
+Einstellung ist. Entschieden sind das Vorzeichen und der Matrixfehler, beide gemessen.
+
+### Naechster Schritt
+
+Das HUD. Radar, "DANGER" und die Debug-Ueberlagerung stehen waehrend der ganzen Cutscene im Bild.
+`FUN_8c04ad62` tauscht beim Betreten und Verlassen ausdruecklich HUD- und Tonzustand
+(`FUN_8c0d7918(4)`, `FUN_8c0d3798()`, `FUN_8c02e43c(3,0)` beim Betreten; die Gegenstuecke beim
+Verlassen). Das ist eine kleine, klar umrissene Liste -- und es ist der auffaelligste verbliebene
+Unterschied auf dem Bild.

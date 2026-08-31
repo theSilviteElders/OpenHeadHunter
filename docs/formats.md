@@ -2430,6 +2430,39 @@ branch feeds it to `FUN_8c09f1dc`, this project's already-identified music-track
 branch never runs in shipped content — the same shape as the `CTRT`/`RTRK` track. The field is
 identified; nothing uses it.
 
+### The sound cue: ADX stream slot 3, loose `.ADP` files under `STREAMS/` (2026-08-30, entry 449)
+
+`FUN_8c02e41c`/`FUN_8c02e43c`/`FUN_8c02e400` are one-line wrappers around a four-slot CRI ADX
+streaming manager:
+
+* `FUN_8c02b292(slot, name)` — **prepare**: destroy any handle in the slot, `ADXT_Create(2, buf, 0x1a84c)`,
+  2 channels, gain 1.0, copy the name into the slot's own 0x80-byte path buffer and `strcat` the
+  suffix at `DAT_8c133178`, which is **`".ADP"`**. State 1.
+* `FUN_8c02b210(slot, x)` — **start**: `ADXT_StartFname(handle, path)`. State 2.
+* `FUN_8c02b77c(slot)` — **stop**: `ADXT_Stop`. State 3.
+
+The first argument is a **slot index, not a mode**, and the call sites fix the roles: slot **0** and
+**1** music (`FUN_8c09f1dc`, `FUN_8c09f010`), slot **2** the alert percussion (`AlertModePercGML`),
+slot **3** the cutscene cue. Music and cutscene dialogue therefore play *side by side* on the console.
+
+`ADXT_StartFname` takes a **filename**, not an archive entry — and that is where the files are:
+`dump_v2/cd1/STREAMS/GS_CUT03.ADP`, loose on the disc next to `AHFDATA/`. **49 of the 50 `CTST` cue
+names in the corpus have a matching file there** (the miss is `opengate`). They are RIFF/WAVE ADPCM
+like the in-archive sounds but at **44100 Hz** rather than 22050.
+
+**Implemented.** `audio64_decode_adp` only ever read from the mounted `.AHF`, so it failed on a
+filesystem path; the decode body is now shared and `audio64_decode_adp_file()` reads a loose file and
+returns the **sample rate from the `fmt ` chunk** — hardcoding either rate plays one of the two kinds
+at double speed. The cue goes through a dedicated listener-relative OpenAL source
+(`pos_audio_play_2d`) rather than `music.c`, because the console keeps it on its own slot and taking
+over `music.c` would silence the level music.
+
+**And a seventh confirmation of 30 fps, this one from the audio.** `GS_CUT03.ADP` decodes to
+1 040 328 samples at 44100 Hz = **23.6 s**, against the scene's `length_frames = 690` = 23.0 s and its
+camera take's 691 records = 23.0 s. Three independently authored assets — a script-driven scene
+header, a camera path and a dialogue recording — agree on 23 seconds. At 60 fps the scene would run
+11.5 s while its own dialogue ran 23.6.
+
 **Corpus recount (2026-08-07): 60 `.ACM` files, all unique** — not the 36 this section was written against. Tag occurrences across all 60:
 
 | Tag group | Files |

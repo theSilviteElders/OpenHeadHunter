@@ -4,6 +4,8 @@
 #include "object.h"
 #include "cani_loader.h"
 #include "camera.h"
+#include "positional_audio.h"
+#include "paths.h"
 #include "kamui2.h"
 
 #include <stdio.h>
@@ -24,6 +26,7 @@ static int   g_frame;
 static float g_acc;
 static int   g_cursor[ACM_MAX_TRACKS];   /* naechstes noch nicht angewandtes Bild je Spur */
 static int   g_pos_set, g_cams, g_sound_skipped, g_fx_skipped;
+static int   g_cue_playing;
 
 /* (446) Die laufende Kamerafahrt -- aus der SZENENUHR gespeist, nicht aus
  * `cani_play_start()`s eigenem Zeitgeber. Begruendung in cani_loader.h. */
@@ -32,6 +35,43 @@ static int   g_cam_block, g_cam_start_frame, g_cam_len_frames;
 
 int acm_play_active(void) { return g_scene != NULL; }
 int acm_play_frame(void)  { return g_frame; }
+
+/* (449) Den Tonruf einer Szene aufloesen. Die Konsole ruft
+ * `ADXT_StartFname` mit `<name>` + der Endung aus `DAT_8c133178` = ".ADP",
+ * und die Dateien liegen LOSE unter `STREAMS/` -- nicht in einem `.AHF`.
+ * Gemessen: 49 der 50 Rufnamen im Korpus haben dort eine Datei; der eine
+ * Ausreisser ist `opengate`.
+ *
+ * `STREAMS/` wird aus den konfigurierten AHF-Wurzeln abgeleitet (dort steht
+ * `.../AHFDATA/`), damit keine neue Konfigurationszeile noetig ist. */
+static int acm_find_stream(const char *cue, char *out, size_t out_sz)
+{
+    if (!cue || !*cue) return 0;
+    for (int i = 0; i < paths_ahf_root_count(); i++) {
+        const char *r = paths_ahf_root(i);
+        if (!r) continue;
+        char base[512];
+        snprintf(base, sizeof(base), "%s", r);
+        /* letzten Pfadbestandteil (AHFDATA/) durch STREAMS/ ersetzen */
+        size_t n = strlen(base);
+        while (n > 0 && (base[n-1] == '/' || base[n-1] == '\\')) n--;
+        while (n > 0 && base[n-1] != '/' && base[n-1] != '\\') n--;
+        base[n] = '\0';
+        snprintf(out, out_sz, "%sSTREAMS/%s.ADP", base, cue);
+        FILE *f = fopen(out, "rb");
+        if (f) { fclose(f); return 1; }
+        /* Grossschreibung wie im Verzeichnis */
+        char up[256];
+        size_t k = 0;
+        for (; cue[k] && k < sizeof(up) - 1; k++)
+            up[k] = (cue[k] >= 'a' && cue[k] <= 'z') ? (char)(cue[k] - 32) : cue[k];
+        up[k] = '\0';
+        snprintf(out, out_sz, "%sSTREAMS/%s.ADP", base, up);
+        f = fopen(out, "rb");
+        if (f) { fclose(f); return 1; }
+    }
+    return 0;
+}
 
 int acm_play_start(int handle)
 {
@@ -52,6 +92,22 @@ int acm_play_start(int handle)
     g_pos_set = g_cams = g_sound_skipped = g_fx_skipped = 0;
     g_cam_path = NULL; g_cam_block = -1; g_cam_start_frame = 0; g_cam_len_frames = 0;
     kmySetOverlaySuppress(1);   /* (448) FUN_8c04ad62 beim Betreten */
+
+    /* (449) Der Tonruf. Die Konsole bereitet ihn in `API[432]` auf Stromplatz 3
+     * vor (`FUN_8c02e41c(3, name)`) und startet ihn beim Betreten
+     * (`FUN_8c02e43c(3, 0)`) -- hier faellt beides zusammen. */
+    g_cue_playing = 0;
+    for (int t = 0; t < sc->tracks_open; t++) {
+        if (sc->tracks[t].kind != ACM_CTST || !sc->tracks[t].cat) continue;
+        char path[640];
+        if (acm_find_stream(sc->tracks[t].cat, path, sizeof(path))) {
+            if (pos_audio_play_2d(path) == 0) g_cue_playing = 1;
+        } else {
+            fprintf(stderr, "[acm] Tonruf '%s' nicht unter STREAMS/ gefunden\n",
+                    sc->tracks[t].cat);
+        }
+        break;   /* eine Tonspur je Szene -- 50 von 50 im Korpus */
+    }
     fprintf(stderr, "[acm] Start '%s%s': %u Bilder = %.1f s, %d Spuren\n",
             sc->room_dir ? sc->room_dir : "", sc->room_name ? sc->room_name : "",
             sc->length_frames, acm_duration_seconds(sc), sc->tracks_open);
@@ -63,10 +119,11 @@ void acm_play_stop(void)
     if (!g_scene) return;
     kmySetOverlaySuppress(0);   /* (448) FUN_8c04ad62 beim Verlassen */
     fprintf(stderr, "[acm] Ende nach %d Bildern (%.1f s): %d Positionen gesetzt, "
-                    "%d Kamerapfade gestartet, %d Tonrufe und %d Effektschaltungen "
+                    "%d Kamerapfade gestartet, Tonruf %s, %d Effektschaltungen "
                     "uebersprungen\n",
             g_frame, g_frame / ACM_PLAY_FPS, g_pos_set, g_cams,
-            g_sound_skipped, g_fx_skipped);
+            g_cue_playing ? "laeuft" : "keiner", g_fx_skipped);
+    if (g_cue_playing) { pos_audio_stop_2d(0); g_cue_playing = 0; }  /* FUN_8c02e400(3) */
     g_scene = NULL;
     g_handle = -1;
     g_cam_path = NULL;

@@ -98,6 +98,23 @@ void pos_audio_emitter_attach(int handle, int obj_handle);
  * Entfernungsabschaltung gegen `max_dist` und die Verdeckungsdaempfung ueber
  * zwei `.ACT`-Segmentabfragen. `HH_OCCL=0` schaltet nur die Verdeckung ab
  * (der Kontrollarm); die Nachfuehrung und die Abschaltung bleiben. */
+/* (449) Ein 2D-Strom, hoerpositionsunabhaengig -- fuer den Tonruf einer
+ * `.ACM`-Cutscene.
+ *
+ * Die Konsole hat dafuer einen EIGENEN ADX-Stromplatz: `FUN_8c02b292/210/77c`
+ * verwalten vier Plaetze, und die Aufrufer legen die Rollen fest -- 0 und 1
+ * Musik, 2 die Alarmpercussion (`AlertModePercGML`), **3 der Cutscene-Ruf**
+ * (`FUN_8c04b310` bereitet vor, `FUN_8c04ad62` startet und stoppt). Musik und
+ * Dialog laufen dort also nebeneinander. Dieser Port hat mit `music.c` nur
+ * einen Stromabspieler; der Ruf laeuft deshalb hier ueber OpenAL, damit er
+ * die Musik nicht verdraengt.
+ *
+ * `adp_path` ist ein Dateipfad, kein Archiveintrag: die Konsole ruft
+ * `ADXT_StartFname`, und die Dateien liegen lose unter `STREAMS/` neben
+ * `AHFDATA/`, nicht in einem `.AHF`. */
+int  pos_audio_play_2d(const char *adp_path);
+void pos_audio_stop_2d(int handle);
+
 void pos_audio_tick(void);
 
 /* Was der letzte Tick getan hat: raeumliche Emitter gesamt, davon ausser

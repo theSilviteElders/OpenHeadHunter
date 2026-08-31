@@ -166,7 +166,10 @@ static int16_t *decode_adp_buffer(const uint8_t *data, int sz,
     int16_t *pcm = (int16_t *)malloc(max_samples * sizeof(int16_t));
     if (!pcm) return NULL;
 
-    int decoded = adpcm_decode(data + data_offset, data_size, pcm, max_samples);
+    int chans = (out_channels && *out_channels == 2) ? 2 : 1;
+    int decoded = (chans == 2)
+                ? adpcm_decode_stereo(data + data_offset, data_size, pcm, max_samples)
+                : adpcm_decode(data + data_offset, data_size, pcm, max_samples);
     if (decoded <= 0) {
         free(pcm);
         return NULL;

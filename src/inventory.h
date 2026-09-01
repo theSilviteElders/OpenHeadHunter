@@ -96,6 +96,22 @@ int  inventory_ammo_id(int i);
 int  inventory_item_is_weapon(int id);      /* FUN_8c08fb5a */
 
 /* FUN_8c083850. Call after any add/remove; cheap and idempotent. */
+/* item_record + 0x10 -- the DC's per-item "usable" flag, ground-truthed in
+ * todo.md (474). Its ROM defaults are 1 for every id except 5, 8 and 9
+ * (h_missile_launcher, h_spas, h_mp5 -- the three weapons that start
+ * locked). `API[325]` clears it per id, `API[326]` sets all 101 back to 1,
+ * and both are per level: 7 cd1 scripts switch off ids 1..13 and 56, i.e.
+ * every weapon and gadget plus Health, in the levels where Jack has no
+ * weapons (ANGELA_F1, LEILA_OFFICE, the four S48_HQ_* and MALL_SHOP).
+ *
+ * Two ROM consumers, and they differ: FUN_8c0ae260 leaves a cleared id out
+ * of the id list it builds from the bank, while FUN_8c0854c0 draws it with
+ * an alternate texture instead of hiding it. Only the first is modelled
+ * here -- see inventory_is_available()'s use in slot_cat(). */
+void inventory_set_available(int id, int on);
+int  inventory_is_available(int id);
+void inventory_set_all_available(void);        /* FUN_8c08fa9c */
+
 void inventory_rings_rebuild(void);
 
 int  inventory_ring_cursor(int ring);       /* slot index, or -1 when empty */

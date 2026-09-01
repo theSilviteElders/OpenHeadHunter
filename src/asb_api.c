@@ -12925,7 +12925,7 @@ static void api_324(asb_script_t *s)   /* [324] FUN_8c026e64  noop_324 (confirme
     (void)s;
 }
 
-static void api_325(asb_script_t *s)   /* [325] FUN_8c026e6e  set_indexed_record_field_0(index, value) -- was mislabeled "set_object_state" */
+static void api_325(asb_script_t *s)   /* [325] FUN_8c026e6e  set_item_usable(item_id, on) -- twice relabelled, see below */
 {
     /* CORRECTED 2026-07-25. The old name "set_object_state" was an
      * unverified guess and is wrong: this does not touch a GameObject at
@@ -12943,12 +12943,51 @@ static void api_325(asb_script_t *s)   /* [325] FUN_8c026e6e  set_indexed_record
      * tool had classified this as implementable *because of its wrong
      * name*, which is a useful reminder that the inventory inherits the
      * accuracy of the labels it reads. Label-only fix; pop shape was
-     * already correct. Not implementable -- no such table exists here. */
-    asb_pop_int(s);
-    asb_pop_int(s);
+     * already correct. Not implementable -- no such table exists here.
+     *
+     * **2026-08-31, todo.md (474): the table IS traced, and it exists
+     * here.** `&DAT_8c14db04 + index*0x80` is field `+0x10` of the
+     * 101-entry, 0x80-stride **item table at 0x8c14daf4** -- the one
+     * `src/inventory.c` was generated from (`+0x04` name, `+0x08`
+     * category, `+0x0c` capacity, `+0x20` the localised CSV name). The
+     * closing sentence above is therefore RETRACTED.
+     *
+     * What `+0x10` is, from its two readers: FUN_8c0ae260 walks the
+     * 256-slot {id,count} bank and only takes an entry whose flag is
+     * non-zero; FUN_8c0854c0 draws a cleared item with an alternate
+     * texture. So it is the per-item **"usable"** flag. Its ROM defaults
+     * are 1 for every id but 5, 8 and 9 -- h_missile_launcher, h_spas,
+     * h_mp5, the three weapons that start locked.
+     *
+     * And the corpus says the same: **63 of the 64 sites pass 0**, for
+     * ids 1..13 and 56, i.e. every weapon and gadget plus Health, in
+     * exactly the levels where Jack carries none -- ANGELA_F1,
+     * LEILA_OFFICE, S37_39_MALL_SHOP, the four S48_HQ_* and SXX_AQ_MAIN.
+     * Push order is (id, value): FUN_8c026e6e pops twice and calls
+     * FUN_8c08fad0(pop2, pop1), whose body indexes by its first argument.
+     *
+     * IMPLEMENTED against `inventory_set_available()`; the wheel's
+     * `slot_cat()` mirrors FUN_8c0ae260's gate. The alternate-texture
+     * path is not modelled -- this port has no such icon pair. */
+    /* LIFO: the value is pushed last, so it pops first. FUN_8c026e6e
+     * pops uVar1 then uVar2 and calls FUN_8c08fad0(uVar2, uVar1), and
+     * that body indexes by its FIRST argument -- so uVar2, the second
+     * pop, is the id. Getting this the wrong way round is not subtle in
+     * the log: every call came out as `0 ('Not_Defined') -> benutzbar`. */
+    int value = asb_pop_int(s);
+    int id    = asb_pop_int(s);
+
+    if (id < 0 || id >= INV_ITEM_COUNT) {
+        fprintf(stderr, "[asb] set_item_usable: Gegenstand %d gibt es nicht\n", id);
+        return;
+    }
+    inventory_set_available(id, value);
+    inventory_rings_rebuild();
+    fprintf(stderr, "[asb] set_item_usable: %d ('%s') -> %s\n",
+            id, inventory_item_name(id), value ? "benutzbar" : "gesperrt");
 }
 
-static void api_326(asb_script_t *s)   /* [326] reset_object_type_registry (tentative) — FUN_8c026ea0 -> FUN_8c08fa9c */
+static void api_326(asb_script_t *s)   /* [326] set_all_items_usable — FUN_8c026ea0 -> FUN_8c08fa9c */
 {
     /* DC: takes no VM operand — forwards the calling script's own pointer
      * into FUN_8c08fa9c, which bulk-sets all 101 entries of the same
@@ -12957,9 +12996,26 @@ static void api_326(asb_script_t *s)   /* [326] reset_object_type_registry (tent
      * field those two write/read) — reads as initializing the registry
      * to "all slots available" before the level's boss/credits-adjacent
      * scripting starts registering type IDs into it. Ground-truthed via
-     * FUN_8c026ea0 -> FUN_8c08fa9c. No such registry exists on this
-     * port, so this stays a no-op. Correct empty shape already. */
+     * FUN_8c026ea0 -> FUN_8c08fa9c.
+     *
+     * **2026-08-31, todo.md (474): the table identification above is
+     * WRONG and is retracted.** FUN_8c08fa9c writes
+     * `&DAT_8c14db04 + i*0x80` for i in 0..100 -- field `+0x10` of the
+     * **item table at 0x8c14daf4**, not an object-type descriptor table.
+     * It is API[325]'s field, set back to 1 for all 101 items: "every
+     * item is usable again". (API[314]/[315] operate on the same item
+     * table too, at `+0x1c`; their "object type" labels are wrong in the
+     * same way, but neither is implemented, so they are corrected in
+     * their own comments only.)
+     *
+     * Note it restores **all ones**, not the ROM defaults: ids 5, 8 and 9
+     * come back usable as well. That is the loop's own behaviour and is
+     * not smoothed over here. IMPLEMENTED. */
     (void)s;
+    inventory_set_all_available();
+    inventory_rings_rebuild();
+    fprintf(stderr, "[asb] set_all_items_usable: alle %d Gegenstaende freigegeben\n",
+            INV_ITEM_COUNT);
 }
 
 static void api_327(asb_script_t *s)   /* [327] show_multiline_message(text_ref) -> line_count — FUN_8c027094 -> FUN_8c0c83b8 -> FUN_8c0c8130 */

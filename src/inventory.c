@@ -124,11 +124,47 @@ static int      g_slot_count;
 
 static void rings_reset(void);   /* defined with the ring block below */
 
+/* The DC's per-item "usable" flag, item_record + 0x10 (0x8c14db04 +
+ * id*0x80). Defaults straight out of the image: 1 everywhere except ids
+ * 5, 8 and 9. See inventory.h for the two ROM consumers and which one this
+ * port mirrors. */
+static const unsigned char g_avail_default[INV_ITEM_COUNT] = {
+    1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1,
+};
+static unsigned char g_avail[INV_ITEM_COUNT];
+
+int inventory_is_available(int id)
+{
+    if (id < 0 || id >= INV_ITEM_COUNT) return 0;
+    return g_avail[id];
+}
+
+/* FUN_8c08fad0, reached from API[325]. */
+void inventory_set_available(int id, int on)
+{
+    if (id < 0 || id >= INV_ITEM_COUNT) return;
+    g_avail[id] = (unsigned char)(on ? 1 : 0);
+}
+
+/* FUN_8c08fa9c, reached from API[326]: all 101 back to 1 -- note this is
+ * "all available", not "the defaults", so ids 5/8/9 come back too. That is
+ * what the ROM loop does. */
+void inventory_set_all_available(void)
+{
+    for (int i = 0; i < INV_ITEM_COUNT; i++) g_avail[i] = 1;
+}
+
 void inventory_reset(void)
 {
     memset(g_ammo_pool, 0, sizeof(g_ammo_pool));
     memset(g_slots, 0, sizeof(g_slots));
     g_slot_count = 0;
+    memcpy(g_avail, g_avail_default, sizeof(g_avail));
     rings_reset();
 }
 
@@ -342,7 +378,14 @@ static int slot_id(int i)
     return g_slots[i].id;
 }
 
-static int slot_cat(int i) { return inventory_item_category(slot_id(i)); }
+/* An unusable id belongs to no ring. This is FUN_8c0ae260's gate: it walks
+ * the same {id,count} bank and only takes an entry when the flag is set. */
+static int slot_cat(int i)
+{
+    int id = slot_id(i);
+    if (!inventory_is_available(id)) return -1;
+    return inventory_item_category(id);
+}
 
 void inventory_rings_rebuild(void)
 {

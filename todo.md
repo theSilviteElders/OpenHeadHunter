@@ -38798,3 +38798,93 @@ beruehrt jedes Skript im Korpus. Sie gehoert in eine eigene Runde, und danach ge
 Regressionslauf gefahren, **den ich nicht ungefragt starte**. Bis dahin bleibt `api_162` wie es
 ist; die Ratten in `S37_39_MALL_SEWER` sind der Pruefstein, an dem sich die Aenderung messen laesst
 (erwartet: 8 Plaetze, zweimal 4 Ratten bei (-2650,-20,25710) und (-1350,-20,27750)).
+
+---
+
+## (471) Selbstfeuer laeuft jetzt geschachtelt -- und MALL_SEWER bekommt seine 762 Befehle zurueck
+
+Der Schritt aus (470), und die Vorhersage von dort ist der Pruefstein: *"erwartet: 8 Plaetze,
+zweimal 4 Ratten bei (-2650,-20,25710) und (-1350,-20,27750)"*.
+
+    [asb] init_sewer_rats: 8 Plaetze, Modell .../OBJECT/RAT/SEWER_RAT.AOB, 4 Klammern
+    [asb] spawn_sewer_rats: 4 Ratte(n) bei (-2650, -20, 25710), Vorrat 4/8
+    [asb] spawn_sewer_rats: 4 Ratte(n) bei (-1350, -20, 27750), Vorrat 8/8
+
+### Die Aenderung
+
+`asb_dispatch_self()` in `asb_api.c` baut `FUN_8c0dc278`s Klammer nach: PC, `active`, `yielded`,
+beide Ereignisargumente und die Stapelspitze sichern, `asb_script_dispatch()` den Handler suchen
+lassen, `asb_script_execute()` ihn geschachtelt bis zu seinem `0x15` laufen lassen, alles
+zurueckschreiben. `api_162` loest sein Ziel jetzt **einmal** zu einem Skriptzeiger auf und nimmt
+diesen Weg genau dann, wenn das Ziel das gerade laufende Skript ist.
+
+Bewusst eng gehalten:
+
+* Nur der Selbstfall. Ein Dispatch an ein **untaetiges** Skript darf den PC weiter umbiegen -- die
+  Hauptschleife holt es beim naechsten `asb_script_execute()` am Handler ab, und genau darauf ruht
+  das ganze Modell dieses Ports.
+* Rundruf (`Ziel -4`) bleibt bei `asb_manager_dispatch_all()`. Diese Funktion ist zugleich der
+  Weg fuer das Bildereignis 0, und sie zu aendern hiesse jedes Skript im Korpus zu aendern.
+* Schachtelungsgrenze 8, mit Meldung. Der DC braucht keine (er hat einen echten Aufrufstapel), der
+  Port schon.
+* Ein Handler, der Werte auf dem Stapel liegen laesst, wird gemeldet **und** zurueckgesetzt. Im DC
+  teilen sich alle Skripte einen Stapel, dort wuerde dasselbe den Aufrufer verderben; hier hat jedes
+  seinen eigenen, was den Fehler sichtbar und billig behebbar macht. Er ist in keinem Lauf
+  aufgetreten.
+
+### Umfang im Korpus
+
+456 `.ASB`, 259 `API[162]`-Stellen. Nach Ziel:
+
+    120  -2 (Levelskript)     73  berechnet     33  **0 = an sich selbst**
+     31  -1                    2  -4 (Rundruf)
+
+Die 33 Selbstfeuer verteilen sich auf **21 Skripte**, und das Muster ist auffaellig: in **14
+Regieskripten** steht genau **ein** Selbstfeuer mit Ereignis `0x18`, ungefaehr bei einem Fuenftel
+der Skriptlaenge --
+
+    S37_39_MALL_SEWER    Befehl  203 von  970      SXX_LAB_ELEVATOR   Befehl  295 von 3702
+    S37_39_MALL_BAS      Befehl  278 von  902      SXX_LAB_CORRIDOR   Befehl  389 von 1984
+    S37_39_MALL_GAR      Befehl  295 von 1025      SXX_LAB_BOSSROOM   Befehl  475 von 1759
+    S37_39_MALL_MF       Befehl  280 von 1000      SXX_LAB_FOYER      Befehl  328 von 1342
+    ... und sechs weitere
+
+-- jedes davon hat bisher ab dieser Stelle seinen eigenen Rumpf verloren. Die uebrigen 19 Stellen
+sind Ereignis `0x1e` in `_AS`-Skripten (Schiffs- und Laborlevel), also der dritte Alarmmechanismus:
+dort verlor das Levelskript beim Alarm seine Hauptschleife.
+
+Die Formulierung "verloren" ist dabei noch zu freundlich. Nach dem Handler steht `s->pc` hinter
+dessen `YIELD`, und die Hauptschleife macht dort im naechsten Bild weiter -- also **mitten im Code
+des naechsten Handlers**. Es wurde nicht nur etwas ausgelassen, es lief etwas Falsches.
+
+### Gegenprobe
+
+Fuenf Archive vor und nach der Aenderung, kopflos, dieselben Schalter. Verglichen wurden die
+inhaltlichen Zeilen als **Menge** (Objektnummern normalisiert -- sie verschieben sich, sobald
+vorher ein Objekt mehr erzeugt wird, und ein reiner `diff` liest das faelschlich als Verlust; genau
+das ist beim ersten Blick auf Archiv 20 passiert):
+
+    Archiv 13  S27_HQ_1           nur vorher 0   nur nachher  0
+    Archiv 15  S27_HQ_3           nur vorher 0   nur nachher  0
+    Archiv 20  S37_39_MALL_SEWER  nur vorher 0   nur nachher 23
+    Archiv 30  S52_BOMB_SEWER_1   nur vorher 0   nur nachher  0
+    Archiv 80  SXX_MALL_SEWER     nur vorher 0   nur nachher 10
+
+**Nichts faellt weg, in keinem der fuenf.** Was hinzukommt, ist der bisher verschluckte Rest:
+in Archiv 20 die acht Ratten, die vollstaendige Radar-Einrichtung (6/6 Sprites), eine
+Untertitelspur und eine `.ACM`-Zwischensequenz; in Archiv 80 drei weitere Gegner und die
+Musikpegel. Keine neue Warnung, keine Schachtelungsmeldung, keine Stapelmeldung, kein
+Amoklauf-Abbruch.
+
+### Was diese Gegenprobe nicht ist
+
+Fuenf Archive von 81. Die Aenderung beruehrt 21 Skripte, von denen die meisten auf cd2 liegen und
+hier ausserhalb des Umfangs sind, und die 19 Alarmstellen feuern erst **im Spiel**, nicht beim
+Laden -- ein Startlauf sieht sie gar nicht. Ein vollstaendiger Regressionslauf gehoert hierher,
+und er wird nicht ungefragt gestartet.
+
+### Naechster Schritt
+
+Den Regressionslauf fahren (Rueckfrage steht). Danach aus derselben Rangliste weiter:
+`API[554] spawn_searchlight` (10 Stellen, 4 Skripte) sitzt auf demselben Erzeugerpfad wie die
+Ratten, und `project_searchlight_system` hat die Scheinwerfer 553-556 bereits beschrieben.

@@ -7060,6 +7060,91 @@ void asb_hero_action_reset(void)
     memset(g_hero_actions, 0, sizeof(g_hero_actions));
 }
 
+/* ------------------------------------------------------------------ */
+/* Faithful self-dispatch (todo.md (471), ground truth FUN_8c0dc278)   */
+/* ------------------------------------------------------------------ */
+/*
+ * The DC's interpreter wraps every event dispatch like this:
+ *
+ *     saved = script->pc;                  // FUN_8c0dc278, decompile line 62
+ *     ip = FUN_8c0ce44c(script, event);    // find handler, set script->pc
+ *     while (ip && ip->op != 0x15) { ... ; script->pc += 8; }
+ *     script->pc = saved;                  // decompile line 456
+ *
+ * -- so a handler runs NESTED to its END and the caller's PC comes back.
+ * `asb_script_dispatch()` here is the exact counterpart of FUN_8c0ce44c
+ * (find handler, set pc, return), but the port has no counterpart of the
+ * save/restore around it: it just redirects the PC and never returns.
+ *
+ * For a dispatch to an *idle* script that is harmless -- the main loop
+ * picks the script up at the handler on its next `asb_script_execute()`,
+ * which is what this port's whole "set the PC, let the loop run it" model
+ * relies on. It is only wrong when the target is the script that is
+ * running right now, because then the caller's own remaining body is
+ * thrown away mid-instruction.
+ *
+ * Measured cost of that, todo.md (470): S37_39_MALL_SEWER's director fires
+ * event 0x18 at itself at instruction 203 and loses 762 of its 970
+ * instructions -- both spawn_sewer_rats calls and half the radar setup --
+ * silently, with no warning anywhere.
+ *
+ * Deliberately narrow: only the self-target case takes the nested path.
+ * The broadcast target (-4) still goes through asb_manager_dispatch_all()
+ * unchanged, because that function is also the per-frame event-0 path and
+ * changing it would change every script in the corpus, not just the ones
+ * that talk to themselves.
+ */
+static int g_self_dispatch_depth = 0;
+
+static void asb_dispatch_self(asb_script_t *s, uint32_t ev, uint32_t a0, uint32_t a1)
+{
+    /* A handler that fires at itself again would otherwise recurse without
+     * bound. The DC has no such guard -- it has a real call stack and the
+     * content never does this -- so the cap is a port-side safety net, and
+     * it says so when it bites. */
+    if (g_self_dispatch_depth >= 8) {
+        fprintf(stderr, "[asb] fire_event(self): Schachtelung 8 erreicht in '%s' "
+                        "-- Ereignis %u verworfen\n", s->name ? s->name : "?", ev);
+        return;
+    }
+
+    uint8_t *saved_pc    = s->pc;
+    int      saved_act   = s->active;
+    int      saved_yld   = s->yielded;
+    uint32_t saved_arg0  = s->event_arg0;
+    uint32_t saved_arg1  = s->event_arg1;
+    int      saved_top   = s->stack_top;
+
+    if (!asb_script_dispatch(s, ev, a0, a1)) {
+        /* No handler for this event. asb_script_dispatch() writes
+         * event_arg0 unconditionally before it looks, so put it back. */
+        s->event_arg0 = saved_arg0;
+        return;
+    }
+
+    g_self_dispatch_depth++;
+    asb_script_execute(s);
+    g_self_dispatch_depth--;
+
+    s->pc         = saved_pc;
+    s->active     = saved_act;
+    s->yielded    = saved_yld;
+    s->event_arg0 = saved_arg0;
+    s->event_arg1 = saved_arg1;
+
+    /* The DC runs every script on one shared value stack, so an unbalanced
+     * handler would corrupt its caller there too. Here each script has its
+     * own stack, which makes the imbalance both detectable and cheap to
+     * undo -- and a silent one is exactly the class of bug this entry is
+     * about, so it gets a line. */
+    if (s->stack_top != saved_top) {
+        fprintf(stderr, "[asb] fire_event(self): Handler fuer Ereignis %u in '%s' "
+                        "liess %d Wert(e) auf dem Stapel -- zurueckgesetzt\n",
+                ev, s->name ? s->name : "?", s->stack_top - saved_top);
+        s->stack_top = saved_top;
+    }
+}
+
 static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
 {
     /* DC: fire_event(target, event_type, arg0, arg1). target selects the
@@ -7083,28 +7168,36 @@ static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
 
     if (!g_asb_manager) return;
 
+    /* Resolve the destination first, so the "is this me?" question can be
+     * asked once instead of once per branch. -4 stays a broadcast and is
+     * handled separately; see asb_dispatch_self() above for why. */
+    asb_script_t *dst = NULL;
     if (target == -1) {
         if (g_asb_current_script_neg1 >= 0 && g_asb_current_script_neg1 < g_asb_manager->count)
-            asb_script_dispatch(g_asb_manager->scripts[g_asb_current_script_neg1],
-                                (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+            dst = g_asb_manager->scripts[g_asb_current_script_neg1];
     } else if (target == -2) {
         int slot = asb_level_script_slot();
-        if (slot >= 0)
-            asb_script_dispatch(g_asb_manager->scripts[slot],
-                                (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+        if (slot >= 0) dst = g_asb_manager->scripts[slot];
     } else if (target == -3) {
         if (g_asb_current_script_neg3 >= 0 && g_asb_current_script_neg3 < g_asb_manager->count)
-            asb_script_dispatch(g_asb_manager->scripts[g_asb_current_script_neg3],
-                                (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+            dst = g_asb_manager->scripts[g_asb_current_script_neg3];
     } else if (target == 0) {
-        asb_script_dispatch(s, (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+        dst = s;
     } else if (target == -4) {
         asb_manager_dispatch_all(g_asb_manager, (uint32_t)event_type,
                                  (uint32_t)arg0, (uint32_t)arg1);
+        return;
     } else if (target >= 0 && target < g_asb_manager->count) {
-        asb_script_dispatch(g_asb_manager->scripts[target],
-                            (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+        dst = g_asb_manager->scripts[target];
     }
+
+    if (!dst) return;
+
+    if (dst == s)
+        asb_dispatch_self(s, (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+    else
+        asb_script_dispatch(dst, (uint32_t)event_type,
+                            (uint32_t)arg0, (uint32_t)arg1);
 }
 
 static void api_163(asb_script_t *s)   /* [163] FUN_8c023e74  set_current_script */

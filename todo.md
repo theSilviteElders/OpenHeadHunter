@@ -39092,3 +39092,99 @@ Aus der cd1-Liste bleiben `API[41]` (2 Stellen, positionale Audioausgabe -- vorh
 `API[245] force_void_room_state` (2) und die drei bereits geprueften Nachzuegler. Vor `API[41]`
 gehoert die Lehre von oben angewandt: erst pruefen, wieviel des umgebenden Systems ueberhaupt
 Skriptverkehr hat.
+
+---
+
+## (474) `API[325]` sperrt Waffen -- und die Tabelle, die "nicht getraced" war, ist unsere eigene
+
+(473) sagte: bei einem Kandidaten mit `init` im Namen zuerst die Geschwister zaehlen. Danach war
+die cd1-Liste der `HAVE`-Stuempfe abgearbeitet, also in die **AMBIG**-Liste geschaut -- und dort
+steht mit Abstand der groesste verbliebene Hebel:
+
+    API  Stellen Skripte  Etikett
+    325     60      7     set_indexed_record_field_0(index, value)
+
+Sein Kommentar sagte seit Juli: *"a store into field 0 of a fixed 0x80-stride record table -- a
+different table from the object manager, the object-type descriptor table and the resource tables.
+**What that table holds was not traced.** ... Not implementable -- no such table exists here."*
+
+Beide Saetze sind falsch, und der zweite besonders.
+
+### Die Tabelle
+
+`FUN_8c08fad0` schreibt `*(&DAT_8c14db04 + index * 0x80) = value`. Und `0x8c14db04` ist
+`0x8c14daf4 + 0x10` -- also Feld `+0x10` der **101 Eintraege langen Gegenstandstabelle bei
+0x8c14daf4**, aus der `src/inventory.c` erzeugt wurde. Der Port hat sie also seit Langem, nur unter
+einer anderen Basisadresse notiert:
+
+    +0x04 Name   +0x08 Kategorie   +0x0c Kapazitaet   +0x10 ???   +0x20 CSV-Name
+
+Was `+0x10` ist, sagen seine zwei Leser:
+
+* `FUN_8c0ae260` laeuft ueber die 256 Plaetze der `{id, count}`-Bank (`_DAT_8c246340`, genau
+  `InvSlot` in diesem Port) und nimmt einen Eintrag **nur, wenn die Flagge gesetzt ist**.
+* `FUN_8c0854c0` zeichnet einen geloeschten Eintrag mit einer **anderen Textur** statt ihn
+  wegzulassen.
+
+Es ist also die **"benutzbar"-Flagge je Gegenstand**. Ihre Vorgaben stehen im Abbild: 1 fuer jede
+Kennung ausser **5, 8 und 9** -- `h_missile_launcher`, `h_spas`, `h_mp5`, die drei Waffen, die man
+erst freispielt.
+
+### Und der Korpus sagt dasselbe
+
+**63 der 64 Stellen uebergeben 0**, fuer die Kennungen 1..13 und 56. Mit den Namen aus der Tabelle
+dieses Ports gelesen: `h_decoy`, beide `h_blackguardian`, `h_neurostunner`, `h_missile_launcher`,
+`h_mine`, `h_grenade`, `h_spas`, `h_mp5`, `h_gun_silencer`, `Health`. Also **jede Waffe und jedes
+Gadget**. Und die sieben cd1-Skripte, die das tun, sind genau die Level, in denen Jack keine traegt:
+ANGELA_F1, LEILA_OFFICE, S37_39_MALL_SHOP und die vier S48_HQ_*.
+
+### Verdrahtet
+
+`inventory.c` bekommt die Flagge samt ROM-Vorgaben, `inventory_set_available()` /
+`inventory_is_available()` / `inventory_set_all_available()`, und `slot_cat()` -- die
+Kategoriefrage, an der das Gegenstandsrad haengt -- gibt fuer einen gesperrten Gegenstand `-1`
+zurueck. Das ist `FUN_8c0ae260`s Tor an der Stelle, an der dieser Port dieselbe Liste baut. Der
+Ersatztexturpfad aus `FUN_8c0854c0` ist **nicht** nachgebaut; dieses Symbolpaar gibt es hier nicht.
+
+`API[326]` ist im selben Zug korrigiert: sein Kommentar behauptete, `FUN_8c08fa9c` setze eine
+Objekttyp-Registrierung zurueck. Es schreibt dasselbe Feld `+0x10` derselben Gegenstandstabelle,
+fuer alle 101 -- **"alle Gegenstaende wieder benutzbar"**. Bemerkenswert: es stellt *Einsen* her,
+nicht die Vorgaben, also kommen 5, 8 und 9 mit zurueck. So macht es die Schleife, und so steht es
+jetzt hier. (`API[314]`/`[315]` fassen dieselbe Tabelle bei `+0x1c` an; ihre "object type"-Etiketten
+sind auf dieselbe Weise falsch, aber unverdrahtet, also nur im Kommentar berichtigt.)
+
+### Messung
+
+    Archiv 10  ANGELA_F1       Archiv 32  LEILA_OFFICE
+    set_item_usable:  1 ('h_decoy')                 -> gesperrt
+    set_item_usable:  2 ('h_blackguardian')         -> gesperrt
+    set_item_usable:  3 ('h_blackguardian_upgrade') -> gesperrt
+    set_item_usable:  4 ('h_neurostunner')          -> gesperrt
+    set_item_usable:  5 ('h_missile_launcher')      -> gesperrt
+    set_item_usable:  6 ('h_mine')                  -> gesperrt
+    set_item_usable:  7 ('h_grenade')               -> gesperrt
+    set_item_usable:  8 ('h_spas')                  -> gesperrt
+    set_item_usable:  9 ('h_mp5')                   -> gesperrt
+    set_item_usable: 12 ('h_gun_silencer')          -> gesperrt
+
+Vorher: zwei verworfene Ints. Die Namen kommen aus der Tabelle dieses Ports, die Kennungen aus den
+Skriptargumenten -- zwei unabhaengige Quellen, die sich decken.
+
+### Der erste Lauf war falsch herum, und das Protokoll hat es gesagt
+
+Die erste Fassung poppte `id` zuerst. Ergebnis: **zehnmal `0 ('Not_Defined') -> benutzbar`**.
+`FUN_8c026e6e` poppt `uVar1`, dann `uVar2`, und ruft `FUN_8c08fad0(uVar2, uVar1)`; dessen Rumpf
+indiziert mit dem **ersten** Argument. Der zweite Pop ist also die Kennung. Haette die Zeile nur
+"ok" gemeldet statt Kennung, Name und Richtung, waere der Dreher unbemerkt geblieben.
+
+Balken 3: 46,0% -> **46,4%** (287/619).
+
+### Offen
+
+`S37_39_MALL_SHOP` (Archiv 22) ruft `API[325]` achtmal bei Befehl 426..447, sein `load_script` bei
+233 laeuft laut Protokoll -- und trotzdem kommt keine Zeile. Das ist **nicht** der Selbstfeuerfehler
+aus (471); dieses Skript steht nicht auf jener Liste. Irgendetwas zwischen 233 und 426 haelt es an.
+Derselbe Nachweis wie bei den Ratten waere hier der naechste Schritt: die Stelle finden, an der es
+stehenbleibt, statt die fehlende Zeile als "API nicht verdrahtet" zu lesen.
+
+Und der Regressionslauf zu (471) steht weiter offen.

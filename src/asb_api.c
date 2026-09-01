@@ -6429,9 +6429,28 @@ static void api_147(asb_script_t *s)   /* [147] init_camera_transition_queue —
      * based on flag bits on the camera record. `API[148]`/`[149]` below
      * are this queue's enqueue/cancel counterparts. No return value.
      * Ground-truthed via FUN_8c023a40 -> FUN_8c0375c4 -> FUN_8c0376d2/
-     * FUN_8c037520/FUN_8c037620/FUN_8c032a72. No queued-camera-transition
-     * system exists on this port, so this stays a no-op. Correct empty
-     * shape already. */
+     * FUN_8c037520/FUN_8c037620/FUN_8c032a72.
+     *
+     * **2026-08-31, todo.md (473): declined with evidence, not for lack
+     * of a subsystem.** This port does have the pieces --
+     * `camera_slot_set_active()` is exactly FUN_8c037520's counterpart --
+     * so the queue was implementable. It would do nothing, because
+     * **nothing ever fills it**: `API[148]`, its only enqueue, has **0
+     * call sites in all 456 corpus scripts**, and `FUN_8c037620` has no
+     * other caller. `API[149]` (cancel) likewise has 0.
+     *
+     * Where the drain runs is the interesting half. `FUN_8c0376d2` looks
+     * callerless in the decompile, but that is the grep artefact this
+     * project has been caught by before: an aligned-literal scan finds
+     * its address at 0x8c073bbc, in the literal pool of the per-frame
+     * handler `LAB_8c073b10` -- which `FUN_8c073a7c` installs, and which
+     * is reached from **`API[429]`, the "*UNFINISHED CUTSCENE*"
+     * placeholder screen**. Control for that scan: FUN_8c048a0a, whose
+     * caller is known, shows the identical single-aligned-literal shape.
+     *
+     * So the whole queue is part of the same unfinished-cutscene
+     * scaffolding: the mechanism was built and is ticked, the content
+     * that would drive it was never authored. Stays a no-op. */
     (void)s;
 }
 
@@ -6450,7 +6469,28 @@ static void api_148(asb_script_t *s)   /* [148] queue_camera_transition(vec_a, v
      * No return value. Ground-truthed via FUN_8c023a58 -> FUN_8c037620.
      * Pop the correct shape (previous stub popped nothing — same bug
      * class as API[397] etc.); no queue system exists on this port, so
-     * FUN_8c037620's effect isn't implemented. */
+     * FUN_8c037620's effect isn't implemented.
+     *
+     * **2026-08-31, todo.md (473): the field mapping is no longer
+     * tentative, and the "uncertain register packing" note is retired.**
+     * Read off FUN_8c023a58's opcodes: four `FUN_8c0dc178` (pop float)
+     * into fr7..fr4 and two `FUN_8c0dc150` (pop int) into r5, r4, then
+     * `FUN_8c037620(r4, r5, fr4, fr5, fr6, fr7)` -- i.e. the six values
+     * reach it in the script's own push order. The 0x1c-byte queue entry
+     * FUN_8c037620 appends is
+     *
+     *     [0] camera id            (push1)
+     *     [1] duration in frames   (push2)  -- the drain loads it into
+     *                                          the countdown, so it is a
+     *                                          duration, not a mode
+     *     [2] 1 if all four floats are 0 ("switch, no parameters")
+     *     [3..6] the four floats   (push3..push6, in push order)
+     *
+     * and the drain FUN_8c0376d2 passes [3..6] as two float pairs to
+     * FUN_8c03745c -> FUN_8c032cbc, which indexes the confirmed camera
+     * slot table at 0x8c2051d0. What those four floats mean there is
+     * still open -- and moot, because this API has **0 call sites in the
+     * whole 456-script corpus**; see API[147] above. */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
     asb_pop_int(s); asb_pop_int(s);
 }
@@ -17627,7 +17667,28 @@ static void api_498(asb_script_t *s)   /* [498] FUN_8c028f88  set_global_8c1488d
      * with no traced reader. Ground-truthed via FUN_8c028f88. Pop the
      * value (previous stub popped nothing — same bug class as
      * API[397] etc.); nothing to store it into since no consumer of
-     * that global has been found. */
+     * that global has been found.
+     *
+     * **2026-08-31, todo.md (473): "no traced reader" is RETRACTED.**
+     * DAT_8c1488d0 has five readers, and they agree on what it is: an
+     * index into the 0x10-stride table at 0x8c205624, with **-1 meaning
+     * "nothing playing"**.
+     *
+     *   FUN_8c0376d2  drains the camera-transition queue only while it
+     *                 is -1 -- so a non-(-1) value SUSPENDS that queue
+     *   FUN_8c036950  per-frame: if not -1, runs FUN_8c037afc(idx)
+     *                 instead of the normal camera path
+     *   FUN_8c036f40  same gate
+     *   FUN_8c037c60  sets it back to -1 and rewinds the entry's cursor
+     *   FUN_8c04b1bc  **API[433]'s cutscene playback** calls
+     *                 FUN_8c037c60(DAT_8c1488d0) when the scene ends
+     *
+     * FUN_8c037afc walks that entry's array of 12-byte records via a
+     * cursor at +0x8 -- a camera path being played back. So this is
+     * "play camera path N" / "stop" (-1), owned by the cutscene player.
+     * Still not implemented, and now for a measured reason rather than
+     * an unknown one: like API[148]/[149] it has **0 call sites in all
+     * 456 corpus scripts**. */
     asb_pop_int(s);
 }
 

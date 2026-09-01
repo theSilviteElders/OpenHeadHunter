@@ -38888,3 +38888,116 @@ und er wird nicht ungefragt gestartet.
 Den Regressionslauf fahren (Rueckfrage steht). Danach aus derselben Rangliste weiter:
 `API[554] spawn_searchlight` (10 Stellen, 4 Skripte) sitzt auf demselben Erzeugerpfad wie die
 Ratten, und `project_searchlight_system` hat die Scheinwerfer 553-556 bereits beschrieben.
+
+---
+
+## (472) Die Rangliste mass den falschen Nenner -- `--disc1`, und was sich dadurch aendert
+
+Nach (471) stand `API[554] spawn_searchlight` als naechster Kandidat an. Beim Nachsehen: **9 seiner
+10 Aufrufstellen liegen auf cd2**, das seit August ausserhalb des Umfangs ist. Genau davor warnt die
+Notiz zu cd2 selbst -- *"filter candidates by which disc they belong to before ranking them by
+interest"* -- und `tools/wiring_inventory.py` tat es nie: es zaehlt ueber alle 456 Skripte und
+schlaegt danach Arbeit vor, die hier nicht einmal pruefbar ist.
+
+### Zwei Aenderungen am Werkzeug
+
+**`--disc1`** zaehlt nur Archive, zu denen cd1s `AHFDATA/` eine `.AHF` hat (dieselbe Regel ohne
+Ruecksicht auf Gross-/Kleinschreibung wie `ahf_manager.c`). Fehlt der Abzug, bricht es ab, statt so
+zu tun, als waere er da. 297 statt 456 Skripte, 81 Archive.
+
+**Bestaetigte Nullhandler sind keine Kandidaten.** `API[139] set_camera_globals_noop` fuehrte beide
+Ranglisten an -- mit 81 bzw. 55 Aufrufstellen -- obwohl sein eigenes Etikett "confirmed genuine
+no-op" sagt. Der Klassifikator liest Etiketten; ein Etikett, das die Frage schon beantwortet, muss
+er auch respektieren. Jetzt getrennt ausgewiesen statt still mitgezaehlt.
+
+### Was das an der Liste aendert
+
+    ganzer Korpus                        nur cd1
+    139   81  (Nullhandler)              139   55  (Nullhandler, jetzt getrennt)
+    554   10  spawn_searchlight           37    4  get_variant_clip_count
+     37    7  get_variant_clip_count     147    3  init_camera_transition_queue
+     38    5  set_variant_clip_index     585    3  spawn_fake_soldier
+    147    3  init_camera_transition       41    2  NOT play_sound
+    585    3  spawn_fake_soldier         245    2  force_void_room_state
+     41    2  NOT play_sound              38    1  set_variant_clip_index
+     47    2  get_script_slot_4          554    1  spawn_searchlight
+    245    2  force_void_room_state      584    1  init_fake_soldier_pool
+    482    1  repair_path_node
+    584    1  init_fake_soldier_pool
+
+`API[554]` faellt von Platz 2 auf Platz 8, `API[38]` von 5 Stellen auf 1, und `API[47]`/`API[482]`
+fallen ganz heraus -- sie haben auf cd1 **keine** Stelle. Die verdrahtbare Menge auf cd1 sind
+**8 Eintraege mit zusammen 17 Aufrufstellen** (ohne den Nullhandler), nicht 13 mit 295.
+
+Nebenbei bestaetigt das (469) und (470): `API[51]` (163 Stellen) steht nicht mehr in der Liste, weil
+sein Etikett jetzt die Modifier-Volumes nennt statt "object.state", und `API[500]` ist verdrahtet.
+
+### `API[585]`: die Argumentgestalt war falsch beschrieben
+
+Der Kommentar sagte "pops 8 floats (position + rotation)". `FUN_8c02a430` uebergibt drei Zeiger:
+
+    FUN_8c07043c(&a, &b, &ang)
+       a   = (pop8, pop7, pop6)   das ZUERST geschobene Tripel
+       b   = (pop5, pop4, pop3)   das zweite Tripel
+       ang = (pop2, pop1), jeweils mal _DAT_8c02a4bc
+
+und `_DAT_8c02a4bc` liest sich aus dem Abbild als **0.017453292** -- pi/180. Die letzten beiden sind
+also **Winkel in Grad**, kein Rotationsvektor. Die einzige Stelle mit Literalen
+(`S37_39_MALL_SHOP`) uebergibt (624, 1986, 22952), (624, 830, 22952), 30, 30: zwei Punkte auf
+derselben Senkrechten, 1156 auseinander, plus zweimal 30 Grad. Was das *bedeutet*, steht damit
+nicht fest und wird nicht geraten.
+
+Und der Grund, warum es unverdrahtet bleibt, ist jetzt schaerfer als "der Vorrat ist hier nicht
+modelliert": `FUN_8c07043c` **erzeugt gar kein Objekt**. Es fuellt einen 0x98-Byte-Satz, setzt
+dessen Aktivfeld `+0x4c` auf 0.0, und der Bildschrittlaeufer `FUN_8c0705a0` (aus derselben
+Hauptschleife `FUN_8c04d830`, die auch die Kistensonde treibt) ueberspringt jeden Satz, dessen
+`+0x4c` noch null ist. Wer es setzt, steht woanders. Ein Erzeuger allein produziert einen Satz, den
+niemand ansieht.
+
+### `API[37]`/`[38]` angesehen und bewusst liegengelassen
+
+Der cd1-Spitzenreiter. `FUN_8c021b38` liest eine u16 bei `+10` eines Satzes, den es ueber vier
+Verkettungen erreicht:
+
+    typ = *(obj+4);  A = *(typ+0x18);  B = *(A+8);  eintrag = *(B + variante*4);  ergebnis = u16 bei eintrag+10
+
+Andere Verbraucher derselben Gegend (`FUN_8c062dec`, `FUN_8c05ec4c`, `FUN_8c068330`) lesen bei
+Ghidra jedoch `*(typ + 0x18 + variante*4)` und dann `+8` -- also **eine Verkettung weniger**. Eine
+der beiden Klammerungen ist falsch, und welche, entscheidet erst der Befehlsstrom. Solange das
+offen ist, ist nicht belegt, dass die u16 bei `+10` eine Klammernzahl ist; der Name
+`get_variant_clip_count` stammt aus einer frueheren Runde und ist kein Beleg. Der jetzige Stumpf
+gibt 0 zurueck, was eine daran haengende Skriptschleife gar nicht erst laufen laesst -- die sichere
+Antwort. **Geraten wird hier nicht.**
+
+### Naechster Schritt
+
+Der Regressionslauf zu (471) steht weiter offen und wird nicht ungefragt gestartet.
+
+Fachlich waere `API[37]` mit einer Handdisassemblierung von `FUN_8c021b38` und einem der drei
+Gegenbeispiele zu schliessen -- vier Befehle reichen, um zu sehen, ob zwischen `typ+0x18` und dem
+Index noch ein `mov.l @Rn,Rm` steht. Das ist der billigste offene Punkt auf der cd1-Liste.
+
+### Nachtrag, noch in derselben Runde: nachgesehen, und beide Klammerungen stimmen
+
+Der "naechste Schritt" oben war vier Befehle weit, also gleich gemacht. `tools/sh4_disasm.py` auf
+beide Funktionen:
+
+    FUN_8c021b38                        FUN_8c062dec
+      r0 = *(obj+4)      typ             r0 = *(obj+4)      typ
+      r0 = *(typ+24)     A               r3 = r0 + 24       (typ+0x18, KEIN Laden)
+      r0 = *(A+8)        B               r1 = r3 + var*4
+      r3 = *(B+var*4)    eintrag         r2 = *r1           eintrag
+      r0 = u16 @(eintrag+10)             r3 = *(eintrag+8)
+
+`mov.l @(24,r0),r0` gegen `add #24,r3` -- Ghidra hat **beide richtig** wiedergegeben, sie sind
+wirklich verschieden. Die Vermutung oben ("eine der beiden Klammerungen ist falsch") ist damit
+**zurueckgezogen**: es sind zwei verschiedene Wege in dieselbe Typstruktur, und warum, ist offen.
+
+Was jetzt feststeht: `FUN_8c021b38` liest wirklich eine **u16 bei `+10`** eines Eintrags, den es
+ueber vier Ladevorgaenge erreicht, dehnt sie vorzeichenlos (`extu.w`) und schiebt sie zurueck. Was
+diese u16 bedeutet, steht weiterhin **nicht** fest -- dafuer braeuchte es den Schreiber dieses
+Feldes, und das ist ein indizierter Store in einen zur Laufzeit angelegten Satz, also die Gestalt,
+die `find_writers.py` ausdruecklich nicht erreicht. `API[37]` bleibt bei 0.
+
+Der Gewinn der zehn Minuten ist trotzdem echt: der Verdacht "Ghidra klammert hier falsch" ist
+geprueft und widerlegt, statt als Halbwissen im `todo.md` stehen zu bleiben.

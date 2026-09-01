@@ -20283,7 +20283,34 @@ static void api_585(asb_script_t *s)   /* [585] FUN_8c02a430  spawn_fake_soldier
      * "Block 2 deep pass, batch 2" find). That pool isn't modeled on
      * this port, so pop the 8 values and push a -1 "no handle" sentinel
      * instead of leaving the stack unbalanced (previous stub did
-     * neither — same bug class as API[397] etc.). */
+     * neither — same bug class as API[397] etc.).
+     *
+     * **2026-08-31, todo.md (472): the argument shape above is corrected.**
+     * It is not "position + rotation". FUN_8c02a430 makes 8 `FUN_8c0dc178`
+     * (pop float) calls and hands the results over as three pointers:
+     *
+     *     FUN_8c07043c(&a, &b, &ang)
+     *        a   = (pop8, pop7, pop6)   the FIRST pushed triple
+     *        b   = (pop5, pop4, pop3)   the second pushed triple
+     *        ang = (pop2, pop1) each multiplied by _DAT_8c02a4bc
+     *
+     * and `_DAT_8c02a4bc` reads out of the image as **0.017453292**, i.e.
+     * pi/180 -- so the last two are **angles in degrees**, not part of a
+     * rotation vector. The one call site with literal operands
+     * (S37_39_MALL_SHOP) passes (624, 1986, 22952), (624, 830, 22952),
+     * 30, 30: two points on the same vertical line 1156 apart, plus two
+     * 30-degree angles. What that pair of points and angles *means* is
+     * not established -- named as measured, not as guessed.
+     *
+     * Still not implemented, and now for a sharper reason than "that pool
+     * isn't modeled": FUN_8c07043c creates **no object at all**. It fills
+     * a 0x98-byte record whose activity field (`rec+0x4c`) it sets to
+     * 0.0, and the per-frame walker FUN_8c0705a0 (called from the main
+     * game-logic tick FUN_8c04d830, the same one that drives the crate
+     * probe) skips every record whose `+0x4c` is still zero. Whatever
+     * sets it is elsewhere. Spawning without that would produce a record
+     * nothing looks at -- 3 call sites in one script, all in
+     * S37_39_MALL_SHOP. */
     for (int i = 0; i < 8; i++) asb_pop_float(s);
     asb_push_int(s, -1);
 }

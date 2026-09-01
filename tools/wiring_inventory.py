@@ -29,6 +29,14 @@ Usage:
     python3 tools/wiring_inventory.py            # ranked wirable candidates
     python3 tools/wiring_inventory.py --all      # every API, all categories
     python3 tools/wiring_inventory.py --summary  # counts per category only
+    python3 tools/wiring_inventory.py --disc1    # count only cd1 archives
+
+`--disc1` exists because ranking candidates by whole-corpus usage puts
+disc-2-only APIs at the top of a list of things to work on next, and disc 2
+is out of scope. Filter by disc first, then rank -- otherwise the list keeps
+recommending work that cannot be tested here. Real case: API[554]
+spawn_searchlight ranks 4th over the whole corpus with 10 call sites, of
+which **one** is on cd1.
 """
 
 import os
@@ -44,6 +52,26 @@ from inspect_asb import ASBScript  # noqa: E402
 
 API_C = os.path.join(ROOT, 'src', 'asb_api.c')
 ASSETS = os.path.join(ROOT, 'assets')
+
+# Where the extracted discs live, for --disc1. An archive directory under
+# assets/ is cd1 material exactly when cd1's AHFDATA holds an .AHF of that
+# name -- the same case-insensitive rule ahf_manager.c uses.
+DUMP_ROOTS = [os.path.join(ROOT, '..', 'dump_v2', 'cd1', 'AHFDATA'),
+              os.path.join(ROOT, '..', 'dump', 'cd1', 'data', 'AHFDATA')]
+
+
+def disc1_archives():
+    """-> set of upper-case archive names present on cd1, or None if the
+    dump is not there (in which case --disc1 must not silently pretend)."""
+    for d in DUMP_ROOTS:
+        if os.path.isdir(d):
+            out = set()
+            for f in os.listdir(d):
+                if f.upper().endswith('.AHF'):
+                    out.add(os.path.splitext(f)[0].upper())
+            if out:
+                return out
+    return None
 
 # Calls that do not by themselves constitute a real effect — a body made up
 # only of these is still a pure stack-shape stub.
@@ -214,14 +242,25 @@ def parse_api_c():
     return out
 
 
-def corpus_counts():
-    """-> {api_index: (call_sites, distinct_scripts)}"""
+def corpus_counts(only=None):
+    """-> {api_index: (call_sites, distinct_scripts)}
+
+    `only` is a set of upper-case archive-directory names to restrict the
+    scan to (see --disc1). Counting the whole corpus is the better
+    denominator for a *measurement*; restricting it is what you want when
+    the question is "what should I work on next", because a candidate whose
+    call sites all live on a disc that is out of scope is not a candidate.
+    """
     counts = {}
     scripts = {}
     files = glob.glob(os.path.join(ASSETS, '**', '*.ASB'), recursive=True)
     files += glob.glob(os.path.join(ASSETS, '**', '*.asb'), recursive=True)
     n_ok = 0
     for path in files:
+        if only is not None:
+            rel = os.path.relpath(path, ASSETS)
+            if rel.split(os.sep)[0].upper() not in only:
+                continue
         try:
             data = open(path, 'rb').read()
         except OSError:
@@ -289,9 +328,18 @@ def classify(label, doc):
 def main():
     show_all = '--all' in sys.argv
     summary_only = '--summary' in sys.argv
+    disc1 = '--disc1' in sys.argv
+
+    only = None
+    if disc1:
+        only = disc1_archives()
+        if only is None:
+            print('# --disc1: cd1 dump not found under ../dump_v2 or ../dump '
+                  '-- refusing to rank as if it were there', file=sys.stderr)
+            return 1
 
     apis = parse_api_c()
-    counts, scripts, n_scripts = corpus_counts()
+    counts, scripts, n_scripts = corpus_counts(only)
 
     rows = []
     for idx in sorted(apis):
@@ -302,7 +350,9 @@ def main():
                          verdict=verdict, sub=sub, where=where))
 
     n_impl = sum(1 for r in rows if r['impl'])
-    print(f'# Wiring inventory — {len(rows)} APIs, {n_scripts} real .ASB scripts scanned')
+    scope = f' (cd1 only, {len(only)} archives)' if only is not None else ''
+    print(f'# Wiring inventory — {len(rows)} APIs, {n_scripts} real .ASB '
+          f'scripts scanned{scope}')
     print(f'#   implemented (real effect): {n_impl}')
     print(f'#   stack-shape stub only:     {len(rows) - n_impl}')
     for v in ('HAVE', 'AMBIG', 'NONE', 'UNKNOWN'):
@@ -317,9 +367,24 @@ def main():
         sel = rows
         title = 'ALL APIs'
     else:
+        # A handler whose own label records it as a confirmed no-op is not a
+        # candidate -- there is nothing to wire, and it outranked everything
+        # else on both lists purely on call count (API[139], 81 sites). The
+        # classifier reads labels, so a label that already answers the
+        # question has to be honoured. Reported separately, not silently.
+        noop = [r for r in rows
+                if not r['impl'] and r['verdict'] == 'HAVE' and r['hits'] > 0
+                and re.search(r'no-?op', r['label'], re.I)]
         sel = [r for r in rows
-               if not r['impl'] and r['verdict'] == 'HAVE' and r['hits'] > 0]
+               if not r['impl'] and r['verdict'] == 'HAVE' and r['hits'] > 0
+               and not re.search(r'no-?op', r['label'], re.I)]
         title = 'WIRABLE CANDIDATES (stub + corpus usage + subsystem exists)'
+        if noop:
+            print('## CONFIRMED NO-OPS — counted, not candidates')
+            for r in sorted(noop, key=lambda r: -r['hits']):
+                print(f'{r["idx"]:>5} {r["hits"]:>5} {r["used_in"]:>4}  '
+                      f'{"NOOP":<8} {r["sub"]:<20} {r["label"][:52]}')
+            print()
 
     sel.sort(key=lambda r: (-r['hits'], r['idx']))
     print(f'## {title} — {len(sel)} entries')

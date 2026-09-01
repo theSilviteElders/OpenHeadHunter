@@ -39001,3 +39001,94 @@ die `find_writers.py` ausdruecklich nicht erreicht. `API[37]` bleibt bei 0.
 
 Der Gewinn der zehn Minuten ist trotzdem echt: der Verdacht "Ghidra klammert hier falsch" ist
 geprueft und widerlegt, statt als Halbwissen im `todo.md` stehen zu bleiben.
+
+---
+
+## (473) Die Kamerawarteschlange ist gebaut, getaktet -- und wird von keinem Skript gefuellt
+
+Der cd1-Spitzenreiter aus (472) nach `API[37]` war `API[147] init_camera_transition_queue`
+(3 Stellen, 3 Skripte, Teilsystem "camera" -- das dieser Port hat). Diesmal ging es nicht darum, ob
+der Port etwas kann, sondern ob es etwas zu tun gibt.
+
+### Das System, jetzt vollstaendig gelesen
+
+`_DAT_8c2055d4` ist ein einzelner Satz, den `API[147]` traege anlegt und bei jedem Aufruf
+zuruecksetzt:
+
+    Q[0] aktiv     Q[1] Lesezeiger   Q[2] Restbilder der laufenden Stufe
+    Q[3] gesicherte Vorgabekamera    Q[4] Anzahl Eintraege
+    ab Q[5]: Eintraege zu 7 Ints (0x1c Byte)
+
+Der Eintrag, aus `FUN_8c023a58`s Opcodes statt aus Ghidras Signatur gelesen -- vier
+`FUN_8c0dc178` nach fr7..fr4, zwei `FUN_8c0dc150` nach r5, r4, dann
+`FUN_8c037620(r4, r5, fr4, fr5, fr6, fr7)`, also **in der Schiebereihenfolge des Skripts**:
+
+    [0] Kamerakennung        (schieb1)
+    [1] Dauer in Bildern     (schieb2)   <- der Leerlauf laedt sie in den Zaehler
+    [2] 1, wenn alle vier Floats 0 sind ("umschalten ohne Parameter")
+    [3..6] die vier Floats   (schieb3..6, in Schiebereihenfolge)
+
+Damit ist die Notiz "exakte Feldzuordnung unsicher (SH4-Registerpackung)" erledigt: `[1]` ist eine
+**Dauer**, kein Modus. `FUN_8c0376d2` zaehlt sie herunter, nimmt beim Nulldurchgang den naechsten
+Eintrag, schaltet ueber `FUN_8c037520(id)` bzw. `FUN_8c03745c(paare, id)` um und stellt am Ende der
+Warteschlange die gesicherte Vorgabekamera wieder her. `FUN_8c032cbc` indiziert dabei die
+bestaetigte Kamerasteckplatztabelle bei `0x8c2051d0`.
+
+### Und doch nichts zu tun
+
+`API[148]`, die **einzige** Einreihung, hat **0 Aufrufstellen in allen 456 Korpusskripten**.
+`FUN_8c037620` hat keinen anderen Aufrufer. `API[149]` (abbrechen) ebenfalls 0. Die Warteschlange
+laeuft also immer mit Anzahl 0 -- der Leerlauf faellt in der ersten Zeile durch.
+
+Der Port haette es bauen koennen: `camera_slot_set_active()` ist genau `FUN_8c037520`s Gegenstueck.
+Es waere nur nichts passiert. **Abgelehnt mit Beleg, nicht mangels Teilsystem.**
+
+### Wo der Leerlauf haengt -- und der Grep, der gelogen haette
+
+`FUN_8c0376d2` sieht im Dekompilat **aufruferlos** aus. Das ist genau die Falle, die
+`reference_find_dead_functions` beschreibt. Ein Scan nach ausgerichteten Literalen findet die
+Adresse bei `0x8c073bbc`, im Literalpool des Bildschritt-Handlers `LAB_8c073b10`. Kontrolle:
+`FUN_8c048a0a` (Kistensonde, Aufrufer bekannt) zeigt dieselbe Gestalt -- genau ein ausgerichtetes
+Literal, null relative Spruenge. Ohne diese Kontrolle waere "toter Code" hier eine falsche Meldung
+gewesen.
+
+Und dieser Handler ist kein beliebiger: `FUN_8c073a7c` installiert ihn, und der Weg dorthin ist
+**`API[429]` -- der Bildschirm `*UNFINISHED CUTSCENE*`**. Derselbe Handler feuert ASB-Ereignis 0x14
+und fragt die Abbruchtaste ab (virtueller Schluessel 6), und bei Abbruch ruft er `FUN_8c0377dc`,
+also `API[149]`s Warteschlangenabbruch.
+
+Die Kamerawarteschlange gehoert damit zum selben unfertigen Zwischensequenzgeruest wie `API[429]`:
+das Werkzeug steht und wird getaktet, der Inhalt, der es fuellen sollte, wurde nie geschrieben.
+
+### `API[498]`: "kein Leser gefunden" ist zurueckgezogen
+
+Beim Lesen des Tors `DAT_8c1488d0 == -1` fiel auf, dass `API[498]`s Kommentar seit Monaten "no
+traced reader" sagt. Es hat **fuenf** Leser, und sie sind sich einig: ein Index in die
+0x10-Schritt-Tabelle bei `0x8c205624`, **-1 heisst "nichts laeuft"**.
+
+    FUN_8c0376d2  leert die Kamerawarteschlange nur bei -1  -> ein anderer Wert HAELT sie an
+    FUN_8c036950  je Bild: nicht -1  -> FUN_8c037afc(idx) statt des normalen Kameraweges
+    FUN_8c036f40  dasselbe Tor
+    FUN_8c037c60  setzt auf -1 zurueck und spult den Eintragszeiger zurueck
+    FUN_8c04b1bc  **API[433]s Zwischensequenz** ruft FUN_8c037c60(DAT_8c1488d0) am Szenenende
+
+`FUN_8c037afc` laeuft mit einem Zeiger bei `+0x8` durch ein Feld von 12-Byte-Saetzen -- ein
+abgespielter Kamerapfad. `API[498]` ist also **"Kamerapfad N abspielen"**, im Besitz des
+Zwischensequenzspielers. Auch das bleibt unverdrahtet, aber aus einem gemessenen Grund: ebenfalls
+**0 Aufrufstellen im ganzen Korpus**.
+
+### Was diese Runde methodisch zeigt
+
+Die Rangliste zaehlt Aufrufstellen **je API**. `API[147]` ist eine *Initialisierung*, und drei
+Initialisierungen sagen nichts darueber, ob das System benutzt wird -- das sagt erst die Zahl der
+Aufrufe der *fuellenden* Schwester. Beim naechsten Kandidaten mit "init/reset" im Namen also zuerst
+die Geschwister zaehlen.
+
+### Naechster Schritt
+
+Der Regressionslauf zu (471) steht weiter offen und wird nicht ungefragt gestartet.
+
+Aus der cd1-Liste bleiben `API[41]` (2 Stellen, positionale Audioausgabe -- vorhanden),
+`API[245] force_void_room_state` (2) und die drei bereits geprueften Nachzuegler. Vor `API[41]`
+gehoert die Lehre von oben angewandt: erst pruefen, wieviel des umgebenden Systems ueberhaupt
+Skriptverkehr hat.

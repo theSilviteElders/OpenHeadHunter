@@ -15115,7 +15115,7 @@ static void api_385(asb_script_t *s)   /* [385] FUN_8c027954  pop_ref */
     asb_pop_ref(s);
 }
 
-static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  start_value_interpolation (tentative) */
+static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  set_sfx_level(level, frames) */
 {
     /* DC: pops (duration_frames, target_value) and forwards to
      * FUN_8c0c8a78(target_value, 0, duration_frames): if `duration==0`,
@@ -15131,9 +15131,43 @@ static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  start_value_interp
      * checked this pass. 53 real corpus call sites across 45 scripts.
      * Ground-truthed via FUN_8c027970/FUN_8c0c8a78 (partial). No such
      * interpolation system exists on this port, so pop shape was
-     * already correct (label-only fix). */
-    asb_pop_int(s);
-    asb_pop_float(s);
+     * already correct (label-only fix).
+     *
+     * **2026-09-03, todo.md (481): der Verbraucher ist gefunden -- es ist
+     * der globale EFFEKTPEGEL.** Die offene Frage oben ("a fog distance?
+     * a fade level? ... no consumer of _DAT_8c270b50 was checked") ist
+     * beantwortet, und der Weg dahin war der Literalscan aus (478): alle
+     * 17 Zugriffe auf die drei Felder liegen in einem einzigen Block
+     * 0x8c0c8a78..0x8c0c8b28, das Wertepaar verlaesst ihn also nie ueber
+     * ein Literal. Am Ende des Schrittwerks steht dafuer ein Aufruf:
+     *
+     *     FUN_8c0c8ad4:  aktuell += rate; am Ziel klemmen, rate = 0
+     *                    FUN_8c02e3c8(aktuell)
+     *     FUN_8c02e3c8:  DAT_8c14882c = (int)(aktuell * DAT_8c148834)
+     *                    DAT_8c148830 = DAT_8c148838
+     *
+     * `DAT_8c148834` steht im Abbild auf **11**, `DAT_8c148838` auf 15.
+     * Und `DAT_8c14882c` geht an `_acDigiPlayWithParameters(port, adr,
+     * laenge, 0, **volume**, **pan**, ...)` -- in FUN_8c02ccbc und
+     * FUN_8c02d0ce, den Abspielpfaden des Klangmoduls, dessen
+     * Initialisierung (FUN_8c02c3d0) `_acSetTransferMode` und
+     * `_acDigiOpen` ruft. Der Nachbarwert 15 ist die Mitte des
+     * AICA-Panoramas und aendert sich nie.
+     *
+     * Also: **ein globaler Pegel fuer alle Effekte, wahlweise ueber N
+     * Bilder eingeblendet**. Die Korpuswerte passen genau dazu: 0.0 bis
+     * 1.0 in Zehntelschritten, Dauer meist 0, sonst 10 oder 20 Bilder.
+     *
+     * VERDRAHTET gegen `pos_audio_set_sfx_level()`, das auf die
+     * OpenAL-Hoererverstaerkung geht -- dieselbe Wirkung, eine Zahl fuer
+     * alle Quellen. Die x11-Quantisierung wird **nicht** nachgebaut: das
+     * ist die Aufloesung des AICA, nicht Teil der Bedeutung. */
+    int   frames = asb_pop_int(s);
+    float target = asb_pop_float(s);
+
+    pos_audio_set_sfx_level(target, frames);
+    fprintf(stderr, "[asb] set_sfx_level: %.2f%s\n", target,
+            frames > 0 ? "" : " (sofort)");
 }
 
 static void api_387(asb_script_t *s)   /* [387] FUN_8c0279a4  push_int_1 */

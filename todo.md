@@ -39376,3 +39376,81 @@ Ablehnung ist, die eine zweite Ansicht verdient.
 
 `API[244]`, mit der Frage aus (473) zuerst: wer liest, was es schreibt. Und der Regressionslauf zu
 (471) steht weiter aus.
+
+---
+
+## (477) `+0x2c4` ist der Leerlaufblick -- API[244] heisst "wuerfle jetzt neu"
+
+Der Schritt aus (476): `API[244]`, 145 cd1-Stellen in 45 Skripten, in (455) mit "Schreiben ohne
+Leser" abgelehnt. Nach (473) und (474) ist genau das die Art Ablehnung, die eine zweite Ansicht
+verdient -- und der Kommentar benannte den offenen Punkt praezise genug, um ihn in vier Befehlen zu
+schliessen.
+
+Offen war: *"Was `+0x2c4` bedeutet, ist NICHT geklaert. Sein Leser sitzt im bildweisen Kontextlauf
+(0x8c110ec2) ... FUN_8c0b6d16 liegt unmittelbar neben dem belegten Zufallsgenerator. Das riecht nach
+'wuerfle neu', ist aber nicht belegt."*
+
+### `FUN_8c0b6d16` ist `frand()`
+
+Ghidra zeigt dort eine erfundene Parameterliste. Die Funktion nimmt **kein Argument**: sie ruft den
+Zufallskern `FUN_8c0b6c4c` -- denselben, den der belegte `FUN_8c0b6cc4(min,max)` benutzt -- und
+teilt durch `0x8c0b6d34` = **2147483648.0**, also 2^31. Ergebnis: ein Float in [0,1).
+
+Die frueher notierte Aufrufform `FUN_8c0b6d16(&kontext[0x2c4], ...)` war eine Fehllesung. Der
+Zeiger steht vor dem Aufruf in `r8` und ist das **Ziel des Speicherns danach**, kein Argument.
+
+### Der Leser, von Hand disassembliert
+
+    if (fabs(ctx[0xe0]) < 0.2f) {                    // fast bewegungslos
+        if (ctx[0x2c4] == 0) {                       // Zaehler abgelaufen
+            ctx[0x2c0] = 0.0f;
+            ctx[0x2c4] = (int)(60.0f + frand() * 30.0f);
+            ctx[0x2c8] = frand() * 0.6981317f - 0.3490658f;
+            ... FUN_8c0b6c4c() & 1 ...               // ein Zufallsbit
+        }
+    }
+
+Und die Konstanten sagen, was es ist:
+
+    0.6981317 rad = 40,0000 Grad          (Spanne)
+    0.3490658 rad = 20,0000 Grad          (halbe Spanne, also +/-20 Grad)
+    60 + frand()*30 = 60..90 Bilder
+    bei den belegten 30 fps               = 2,0 .. 3,0 Sekunden
+
+Das ist der **Leerlaufblick**: steht die Figur still, schaut sie alle zwei bis drei Sekunden in
+einen neuen zufaelligen Winkel innerhalb von +/-20 Grad. Zwei runde Gradzahlen und ein
+Sekundenfenster -- das ist keine Mustererkennung im Rauschen, das sind Autorenwerte.
+
+(`ctx[0xe0]`, dessen Betrag unter 0.2 liegen muss, ist plausibel eine Geschwindigkeit; **nicht**
+belegt und deshalb auch nicht so benannt.)
+
+### Was das ueber API[244] sagt
+
+Modus 3 setzt `ctx[0x2c4] = 0`. Alle 145 cd1-Aufrufstellen uebergeben Modus 3. Sie sagen also
+saemtlich dasselbe: **"wuerfle den Leerlaufblick sofort neu"** -- Zaehler auf 0, und der naechste
+Bilddurchlauf zieht neuen Winkel und neue Wartezeit.
+
+"Schreiben ohne Leser" war damit falsch: der Leser sitzt in `FUN_8c1108de`, unmittelbar neben
+`FUN_8c110804`, dem Setzer, den dieser Handler selbst ruft. Dass `FUN_8c1108de` wirklich laeuft,
+ist per Literalscan geprueft (zwei ausgerichtete Aufrufer bei 0x8c106634 und 0x8c10765c) -- die
+Methode aus (473), nachdem der Grep dort schon einmal "kein Aufrufer" gelogen hatte.
+
+### Trotzdem nicht umgesetzt, und der Grund ist jetzt ein anderer
+
+Es fehlt nicht die Bedeutung, sondern der **Verbraucher**: dieser Port hat keine Kopfausrichtung,
+in die ein Leerlaufwinkel gehen koennte. Die "Dynamic Head"-Kette (`FUN_8c05d444`) ist ein Befund,
+kein Bauteil. Einen Zaehler zu fuehren, den niemand liest, wuerde Balken 3 erhoehen, ohne dass das
+Spiel etwas merkt -- und Balken 3 ist nach (476) gerade erst von genau solcher Fuellung befreit
+worden.
+
+Der Ertrag der Runde ist also kein Balkenpunkt, sondern ein geschlossener Befund: ein benanntes
+Feld, ein erklaerter Handler an 145 Stellen, und `frand()` als Nachbar des Zufallsgenerators
+bestaetigt.
+
+### Naechster Schritt
+
+Aus der bereinigten UNKNOWN-Liste bleiben `API[116] set_simulation_world_param_a` (92 Stellen in
+92 Skripten -- eine Stelle je Skript, das riecht nach einem Levelparameter) und `API[166]`
+(76 Stellen). Bei `API[116]` zuerst die Frage aus (473)/(477): wer liest den Wert.
+
+Der Regressionslauf zu (471) steht weiter aus.

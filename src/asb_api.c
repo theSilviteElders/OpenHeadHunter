@@ -10600,7 +10600,7 @@ static void api_243(asb_script_t *s)   /* [243] FUN_8c02525c  set_active_charact
     g_asb_active_character = (v != 0);
 }
 
-static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  set_player_target_mode(mode, x, y, z, obj) */
+static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  reroll_idle_glance / set_player_target_mode(mode,x,y,z,obj) */
 {
     /* AUSGELESEN 2026-08-24. Der alte Kommentar unten nannte "4 recognized
      * modes (1-4)" und liess die (int, x,y,z)-Zuordnung offen ("heavy SH4
@@ -10630,18 +10630,45 @@ static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  set_player_target_
      * sie. Der einzige skriptseitige Effekt ist also `kontext[0x2a8] = 4` und
      * `kontext[0x2c4] = 0`.
      *
-     * Was `+0x2c4` bedeutet, ist NICHT geklaert. Sein Leser sitzt im
-     * bildweisen Kontextlauf (0x8c110ec2): `if (kontext[0x2c4] == 0) {
-     * kontext[0x2c0] = 0.0f; FUN_8c0b6d16(&kontext[0x2c4], ...) }` -- und
-     * FUN_8c0b6d16 liegt unmittelbar neben dem schon belegten Zufallsgenerator
-     * FUN_8c0b6cc4. Das riecht nach "wuerfle neu", ist aber nicht belegt.
+     * **GEKLAERT 2026-09-03, todo.md (477).** Der Verdacht "wuerfle neu" war
+     * richtig, und das Feld hat jetzt eine Bedeutung. `FUN_8c0b6d16` nimmt
+     * **kein Argument** (Ghidra erfindet die Parameterliste): es ruft den
+     * Zufallskern `FUN_8c0b6c4c` und teilt durch `0x8c0b6d34` = 2147483648.0,
+     * ist also `frand()` in [0,1). Der Leser bei 0x8c110ec2, von Hand
+     * disassembliert, liest sich damit so:
      *
-     * ABSICHTLICH NICHT UMGESETZT. Dieser Port hat keinen Spielerkontext mit
-     * +0x2a8/+0x2c4 und niemanden, der ihn liest; ein Speichern waere ein
-     * Schreibvorgang ohne Leser -- Balken 3 wuerde ihn zaehlen, das Spiel
-     * merkte nichts. Genau diese Sorte Fuellung hat `api_024` schon einmal
-     * einen erfundenen Effekt eingebracht. Die Pop-Form ist korrekt und der
-     * Name jetzt belegt; das ist der ehrliche Stand. */
+     *     if (fabs(ctx[0xe0]) < 0.2f) {              // fast bewegungslos
+     *         if (ctx[0x2c4] == 0) {                 // Zaehler abgelaufen
+     *             ctx[0x2c0] = 0.0f;
+     *             ctx[0x2c4] = (int)(60.0f + frand() * 30.0f);
+     *             ctx[0x2c8] = frand() * 0.6981317f - 0.3490658f;
+     *             ... FUN_8c0b6c4c() & 1 ...          // ein Zufallsbit
+     *         }
+     *     }
+     *
+     * Die beiden Konstanten sind exakt **40 Grad** und **20 Grad** im
+     * Bogenmass, und der Zaehler laeuft **60..90 Bilder = 2..3 Sekunden** bei
+     * den belegten 30 fps. Das ist der Leerlaufblick: steht die Figur still,
+     * schaut sie alle zwei bis drei Sekunden in einen neuen zufaelligen Winkel
+     * innerhalb von +/-20 Grad. (`ctx[0xe0]` ist der Wert, dessen Betrag unter
+     * 0.2 liegen muss -- plausibel eine Geschwindigkeit, aber nicht belegt.)
+     *
+     * Damit heisst `API[244]` mit Modus 3, also an **allen 145 cd1-Stellen**:
+     * *"wuerfle den Leerlaufblick sofort neu"* -- der Zaehler wird auf 0
+     * gesetzt, und der naechste Bilddurchlauf zieht neuen Winkel und neue
+     * Wartezeit. Kein "Schreiben ohne Leser": der Leser sitzt in
+     * `FUN_8c1108de` (zwei Aufrufer, per Literalscan bestaetigt), direkt neben
+     * `FUN_8c110804`, dem Setzer aus diesem Handler.
+     *
+     * ABSICHTLICH NICHT UMGESETZT, und das aendert sich durch (477) nicht --
+     * nur die Begruendung wird genauer. Es fehlt nicht die *Bedeutung*,
+     * sondern der *Verbraucher*: dieser Port hat keine Kopfausrichtung, in
+     * die ein Leerlaufwinkel gehen koennte (die "Dynamic Head"-Kette
+     * `FUN_8c05d444` ist als Befund notiert, nicht gebaut). Einen Zaehler zu
+     * fuehren, den niemand liest, wuerde Balken 3 erhoehen, ohne dass das
+     * Spiel etwas merkt -- genau die Fuellung, die `api_024` schon einmal
+     * einen erfundenen Effekt eingebracht hat. Die Pop-Form ist korrekt, der
+     * Name belegt, das Feld erklaert; das ist der ehrliche Stand. */
     /* DC: pops (int, x, y, z, mode) and dispatches into
      * FUN_8c110804(0x8c2e1a14, mode, data, mode) -- `0x8c2e1a14` is
      * the same fixed player-context base API[242]/[243] above already

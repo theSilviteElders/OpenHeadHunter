@@ -120,13 +120,28 @@ SUPPORTED_EXTS = {
 # of this function, putting two entries with 92 call sites each at the
 # top of a "look here first" list they did not belong on.
 # ---------------------------------------------------------------------
+# Every phrasing below was checked against the handler it matches, one by
+# one -- see todo.md (484). The list started English-only and narrow, which
+# inflated the "no stated reason" bucket by 27: this file is bilingual, and
+# "that queue isn't modeled on this port" is the same statement as "no such
+# system exists on this port". A worklist built on the short list sends you
+# back to handlers whose reason was written down years ago.
 _BLOCKED_PHRASES = (
     "exists on this port",
     "exist on this port",
     "not implemented on this port",
+    "not implemented here",
     "no such system",
     "this port has no",
     "this port does not have",
+    # "modeled/modelled" -- by far the most common paraphrase (15 handlers)
+    "isn't modeled", "is not modeled", "not modeled on this port",
+    "aren't modeled", "not modelled", "isn't modelled",
+    "stays a no-op", "no-op pop", "not wired",
+    # German -- the newer entries are written in it
+    "nicht umgesetzt", "nicht verdrahtet", "nicht ausgefuehrt",
+    "nicht nachgebaut", "gibt es hier nicht", "dieser port hat kein",
+    "hat dieser port kein",
 )
 
 
@@ -136,6 +151,7 @@ _NOOP_PHRASES = (
     "is a no-op",
     "does nothing at all",
     "the dc does nothing",
+    "mehr tut die dc-funktion nicht",
 )
 
 

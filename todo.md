@@ -40257,3 +40257,84 @@ Menue, also nach diesem Eintrag mutmasslich dieselbe Absage. Lohnender ist die
 `LICENCE_*.ASB`): ein zusammenhaengendes Teilsystem, und `src/licence.c` existiert bereits.
 Dazu passt der offene Rest aus (486): `skillpoint_hud_add()` hat noch keinen Aufrufer, und die
 Punktevergabe des DC (`FUN_8c049978`/`FUN_8c049a14`) haengt an genau diesem Rennsystem.
+
+## (488) Der Punktezaehler steigt von selbst -- `skillpoint_hud_add()` war erfunden
+
+(486) hatte die Anzeige gebaut und am Ende notiert: „`skillpoint_hud_add()` existiert, hat aber
+noch keinen Aufrufer." Beim Nachsehen, wer im DC die Punkte vergibt, stellte sich heraus, dass
+die Funktion selbst falsch war -- der DC **addiert ueberhaupt keine Punkte**.
+
+### Wie der Zaehler wirklich laeuft
+
+`FUN_8c049978` (Vergabe) und `FUN_8c049a14` (Strafe) bewegen nicht den Wert, sondern eine
+**Rampe**, und die zweite Haelfte von `FUN_8c049420` integriert sie:
+
+    vergabe(x):  wenn (x*15 > spitze) spitze = x*15
+                 rampe += x * GAIN[stufe+1]        GAIN {.5 .4 .3 .25 .2}   0x8c133d9c
+                 wenn (rampe > 0.35) rampe = 0.35                           (0x8c149f34)
+    strafe(x):   rampe = 0; spitze = 0
+                 wenn (wert != ziel) wert = max(0, wert - x*PEN[stufe+1])
+                                                   PEN  {0 1 2 5 5.5}       0x8c133db0
+    je Bild:     wert += 4.5 * spitze * rampe
+                 wenn (wert >= ziel) { wert = ziel; Ziel-Ereignis genau EINMAL }
+
+Beide Tabellen sind fuenf Gleitkommazahlen, beide ueber **Fortschrittsstufe+1** indiziert, in
+beiden Funktionen ist Index 7 ein sofortiges Return. Damit ist auch der Charakter der Sache
+klar: **eine fortlaufende Fahrwertung**, kein Punktekonto. Der Zaehler klettert, solange
+etwas ihn fuettert; ein Fehler stoppt die Kletterei *und* kostet -- bei Stufe -1 gratis
+(`PEN[0] = 0.0`), auf der obersten Stufe 5,5-fach.
+
+Und das erklaert nachtraeglich die beiden 5.0 aus (486), die dort nur als „Blinken oder
+Farbimpuls, nicht verfolgt" notiert waren: `FUN_8c049270` setzt beim Anlegen `spitze = rampe
+= 5.0` **ohne** die 0.35-Deckelung, also `4.5*5*5 = 112.5` je Bild. Genau damit wird der eine
+Punkt, den die Anlegeregel (`wert = ziel - 1`) offen laesst, im ersten Bild geschlossen -- so
+faehrt die Tafel beim Levelstart herein und meldet ihr Ziel.
+
+### Das „Ziel erreicht" feuert genau einmal
+
+`_DAT_8c20c3c4` bekommt in jedem Bild, in dem der Wert noch unter dem Ziel liegt, den
+Uhrenstand. Beim Ueberschreiten prueft der DC `uhr == _DAT_8c20c3c4` -- also „ist das
+**dieses** Bild?". Nur dann faellt das Ereignis und `_DAT_8c20c3d0` (der Rueckgabewert von
+`API[109]`) geht auf 1. Ohne diesen Stempel wuerde es in jedem Folgebild erneut feuern.
+
+### Gemessen
+
+`HH_SKILLPOINT_TICK` fuettert jetzt ueber den echten Vergabeweg (positiv) bzw. die Strafe
+(negativ), statt den Wert zu setzen.
+
+    TICK=1.0:   rampe 0.350, spitze 15.00, +23.6 je Bild (= 4.5*15*0.35), 0 -> 500,
+                goal springt im Ueberschreitungsbild auf 1 und bleibt
+    TICK=-1.0:  rampe/spitze auf 0, 300 -> 260 in 40 Bildern (PEN[1] = 1.0 exakt)
+
+Bild bei Zaehlerstand 105: `0105/0500`, Ziffernrollen sichtbar.
+
+Balken 3 bleibt bei **47,0 % (291/619)** -- es hat sich kein `asb_api.c`-Rumpf geaendert,
+sondern ein Modul ist von „bewegt sich nur, wenn eine Sonde schiebt" auf „laeuft wie der DC"
+gekommen. Einen Aufrufer im Spiel hat die Vergabe weiterhin nicht: im DC ist es `FUN_8c0f2ff4`,
+die Aktualisierung des Motorradrennens, und die gibt es hier nicht.
+
+### Ein Widerspruch, der keiner war
+
+`src/licence.h` schreibt seit Langem „**FUN_8c049420's four arms**: story progress makes a
+group's three training licences available" -- und (486) hatte dieselbe Adresse als den
+Zeichner des Punktezaehlers beschrieben. Das sah nach einer falschen Adressangabe aus.
+
+Es ist beides. `FUN_8c049420` hat **669 Zeilen** und ruft `FUN_8c11ac5c` (Lizenzbits setzen)
+**zwoelfmal** -- vier Gruppen zu drei Trainingslaeufen. Die Funktion ist der Bild-Durchgang des
+Motorradmodus insgesamt: Punktetafel zeichnen, Ortsnamen einblenden, Rampe integrieren, und
+bei Fortschritt die Lizenzen freischalten. (486) hatte nur den Bereich beschrieben, den es
+disassembliert hatte, und das auch so gesagt -- aber der Satz „`FUN_8c049420` zeichnet nur,
+wenn ..." liest sich rueckblickend, als waere Zeichnen alles, was sie tut.
+
+> **Zwei Beschreibungen derselben Adresse widersprechen sich nicht automatisch.** Bevor man
+> eine davon fuer eine falsche Adressangabe haelt: nachsehen, wie **gross** die Funktion ist.
+> Bei 669 Zeilen passen mehrere Aufgaben hinein, und beide Beschreibungen koennen stimmen.
+
+### Naechster Schritt
+
+Die Lizenz-Vierergruppe aus (487) -- `API[486]/[488]/[490]/[492]` -- ist beim Nachsehen **keine**
+Gruppe: `API[488]` (Objekttyp-Beschriftung) hat mit dem Rennen nichts zu tun, seine vier
+Aufrufstellen sind Zufall. Die echte Gruppe ist `API[486]/[487]/[490]/[492]` um den Zeiger
+`DAT_8c151b34` (Anlegen/Freigeben eines 8-Platz-Kontrollpunktvorrats, 0x8c-Schrittweite).
+`src/licence.c` deckt die Lizenzzustaende und -punkte bereits ab; offen ist der
+Kontrollpunktvorrat selbst.

@@ -39,6 +39,16 @@ static int   g_have_base;
 
 static float g_cur;                   /* DAT_8c149f38 -- displayed value */
 static float g_target;                /* DAT_8c149f3c -- tier target */
+static float g_ramp;                  /* DAT_8c149f30 -- accumulated rate */
+static float g_peak;                  /* DAT_8c149f2c -- peak intensity */
+static float g_reach_stamp;           /* _DAT_8c20c3c4 -- see integrate() */
+
+/* The ROM's own two tier tables, both 5 floats indexed by tier+1.
+ * 0x8c133d9c feeds the ramp, 0x8c133db0 scales the penalty -- so a mistake
+ * is free at tier -1 and costs 5.5x at the top. */
+static const float k_gain[5]    = { 0.5f, 0.4f, 0.3f, 0.25f, 0.2f };
+static const float k_penalty[5] = { 0.0f, 1.0f, 2.0f, 5.0f,  5.5f };
+#define SP_RAMP_MAX 0.35f             /* DAT_8c149f34's static init */
 static int   g_hist[2][SP_HIST];      /* 0x8c20c414 / 0x8c20c450 */
 static float g_anchor;                /* _DAT_8c20c3c8 -- slide timestamp */
 static int   g_prev_int;              /* _DAT_8c20c3cc */
@@ -117,6 +127,8 @@ void skillpoint_hud_spawn(void)
         for (int i = 0; i < SP_HIST; i++) g_hist[h][i] = 0;
 
     g_goal   = 0;                                   /* _DAT_8c20c3d0 = 0 */
+    g_ramp   = 0.0f;
+    g_peak   = 0.0f;
     g_target = (float)g_tier_target[tier_index()];  /* DAT_8c149f3c */
 
     float seed = selftest_seed();
@@ -125,7 +137,16 @@ void skillpoint_hud_spawn(void)
     /* `if (!(target > current)) current = target - 1` -- so a counter that is
      * already at or past its goal still has one tick to run, which is what
      * makes it animate on entering the level instead of sitting still. */
-    if (!(g_target > g_cur)) g_cur = g_target - 1.0f;
+    if (!(g_target > g_cur)) {
+        g_cur  = g_target - 1.0f;
+        /* FUN_8c049270 writes both of these directly, WITHOUT the
+         * SP_RAMP_MAX clamp the award path applies -- 4.5 * 5 * 5 per frame
+         * closes that one point immediately, which is how the panel manages
+         * to pop in and fire its goal on level entry. Transcribed, not
+         * tidied. */
+        g_peak = 5.0f;
+        g_ramp = 5.0f;
+    }
 
     g_anchor   = g_clock - 5000.0f;   /* -5000.0 + DAT_8c147b28: hidden */
     g_prev_int = (int)g_cur;
@@ -138,10 +159,53 @@ int   skillpoint_hud_goal_reached(void) { return g_goal; }
 float skillpoint_hud_value(void)        { return g_cur; }
 float skillpoint_hud_target(void)       { return g_target; }
 
-void skillpoint_hud_add(float points)
+/* FUN_8c049978 */
+void skillpoint_hud_award(float x)
 {
-    g_cur += points;
-    if (g_cur < 0.0f) g_cur = 0.0f;
+    int idx = tier_index();
+    if (idx == 7) return;                    /* the ROM's own early out */
+    if (idx > 4) return;                     /* table is 5 wide */
+    if (x * 15.0f > g_peak) g_peak = x * 15.0f;
+    g_ramp += x * k_gain[idx];
+    if (g_ramp > SP_RAMP_MAX) g_ramp = SP_RAMP_MAX;
+}
+
+/* FUN_8c049a14 */
+void skillpoint_hud_penalty(float x)
+{
+    int idx = tier_index();
+    if (idx == 7) return;
+    if (idx > 4) return;
+    g_ramp = 0.0f;
+    g_peak = 0.0f;
+    /* The DC skips the deduction once the counter is parked on the target --
+     * an exact float compare, and it is exact because integrate() below
+     * assigns the target rather than converging on it. */
+    if (g_cur != g_target) {
+        g_cur -= x * k_penalty[idx];
+        if (g_cur < 0.0f) g_cur = 0.0f;
+    }
+}
+
+/* The second half of FUN_8c049420, after the digits are drawn. */
+static void integrate(void)
+{
+    /* `if (target > cur) { reach_stamp = now; goal = 0 }` -- the stamp says
+     * "still climbing as of this frame". */
+    if (g_target > g_cur) {
+        g_reach_stamp = g_clock;
+        g_goal = 0;
+    }
+
+    g_cur += 4.5f * g_peak * g_ramp;
+
+    if (!(g_target > g_cur)) {
+        g_cur = g_target;
+        /* Only when the stamp is THIS frame's clock, i.e. the frame the
+         * counter crossed its target -- so the goal fires exactly once
+         * instead of every frame afterwards. */
+        if (g_clock == g_reach_stamp) g_goal = 1;
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -280,8 +344,8 @@ static void selftest(void)
         }
     }
     fprintf(stderr, "[skillpoint-test] cur=%.1f target=%.0f goal=%d "
-                    "slide=%+.1f%s\n",
-            g_cur, g_target, g_goal, slide_offset(), buf);
+                    "ramp=%.3f peak=%.2f slide=%+.1f%s\n",
+            g_cur, g_target, g_goal, g_ramp, g_peak, slide_offset(), buf);
 }
 
 static void skillpoint_overlay(void)
@@ -299,11 +363,11 @@ static void skillpoint_overlay(void)
     load_widgets();
     if (!g_loaded) return;
 
-    /* HH_SKILLPOINT_TICK: award a point per frame through the ordinary
-     * skillpoint_hud_add() path, so a headless run can see the panel
-     * trigger and roll. It drives the public API, it does not fake the
-     * animation -- on the DC the same movement comes from FUN_8c049978. */
-    if (g_selftest_tick) skillpoint_hud_add(g_selftest_tick);
+    /* HH_SKILLPOINT_TICK: feed the counter every frame through the ordinary
+     * award path, the same call FUN_8c0f2ff4 makes on the DC. It drives the
+     * real ramp -- it does not fake the animation. */
+    if (g_selftest_tick > 0.0f)      skillpoint_hud_award(g_selftest_tick);
+    else if (g_selftest_tick < 0.0f) skillpoint_hud_penalty(-g_selftest_tick);
 
     g_target = (float)g_tier_target[idx];
 
@@ -312,9 +376,6 @@ static void skillpoint_overlay(void)
 
     if ((int)g_cur != g_prev_int) retrigger_slide();
     g_prev_int = (int)g_cur;
-
-    /* `if (target > current) { ...; goal = 0 }` -- the flag API[109] reads. */
-    g_goal = (g_target > g_cur) ? 0 : 1;
 
     selftest();
 
@@ -364,6 +425,10 @@ static void skillpoint_overlay(void)
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
+
+    /* Last, exactly where FUN_8c049420 puts it: the value the digits just
+     * showed is this frame's, and the advance lands in the next one. */
+    integrate();
 }
 
 void skillpoint_hud_init(void)

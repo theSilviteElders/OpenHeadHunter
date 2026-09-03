@@ -40338,3 +40338,82 @@ Aufrufstellen sind Zufall. Die echte Gruppe ist `API[486]/[487]/[490]/[492]` um 
 `DAT_8c151b34` (Anlegen/Freigeben eines 8-Platz-Kontrollpunktvorrats, 0x8c-Schrittweite).
 `src/licence.c` deckt die Lizenzzustaende und -punkte bereits ab; offen ist der
 Kontrollpunktvorrat selbst.
+
+## (489) Die Arbeitsliste war zu einem Fuenftel Altbestand -- zweiter Anlauf, diesmal mit Marke
+
+(487) hatte neun Handler gefunden, deren Untaetigkeitsgrund laengst ausgeschrieben war und die
+trotzdem auf der `--unexplained`-Liste standen. Der naechste Kandidat, `API[569]`, war der
+zehnte: „**no such room field is modeled on this port**" -- die Phrasenliste kennt „*not*
+modeled on this port", nicht „no such X **is** modeled on this port". Ein Wort Unterschied.
+
+### Diesmal nicht raten, sondern suchen
+
+Statt weiterer geratener Teilzeichenketten ein Suchmuster mit hoher Trefferbreite ueber alle
+125 offenen Rumpfkommentare: ein Verneinungswort in Satznaehe von „port"/„here"/„modeled"/
+„exists"/„consumer"/„equivalent"/„system". **23 von 125** liefern so einen Satz, der eine
+echte Absage ist. Zehn davon teilen genau die eine Formulierung oben.
+
+Acht Formulierungen ergaenzt, Kontrolle wie in (487) mitgelaufen: **21 Eintraege** wechseln den
+Eimer, **null** unerwartete. Offen 125 -> **104**, mit cd1-Aufrufstellen 38 -> **33**.
+
+> **Der erste Scan hat drei davon selbst uebersehen** -- er druckte je Handler nur den *ersten*
+> passenden Satz, und bei `API[119]`/`[155]`/`[191]` steht die Absage weiter hinten im
+> Kommentar. Sie sahen in der Ausgabe aus wie Nicht-Absagen und wurden von Hand aussortiert.
+> Aufgefallen ist es erst, weil die Kontrolle sie als „verschoben" auswies und ich jeden
+> Verschobenen nachlesen musste. **Eine Sonde, die je Fund abbricht, misst die Reihenfolge
+> mit.**
+
+### Die Marke, damit es kein drittes Mal gibt
+
+Zwei Runden Nachbessern an einer Phrasenliste sind zwei zu viel. `progress_bars.py` erkennt
+jetzt zusaetzlich eine ausdrueckliche Marke im Kommentar:
+
+    INERT: <Grund>
+
+Sie gilt unabhaengig von jeder Formulierung, und der erzeugte Methodikabsatz in `AGENTS.md`
+sagt das jetzt auch. Wer kuenftig eine Absage aufschreibt, muss nicht mehr erraten, welche
+Woerter der Klassifikator kennt.
+
+### Gegenprobe: drei Handler waren gar keine Luecke
+
+Wenn die Liste Erklaertes einsammelt, sammelt sie vielleicht auch **Fertiges** ein. Also ein
+Scan in die andere Richtung: fuer jeden offenen Eintrag die eigene ROM-Funktion
+disassemblieren und nach trivialen Ruempfen suchen (hoechstens ein Aufruf, keine
+Speicherschreibvorgaenge, wenige Instruktionen). Fuenf Kandidaten, jeder von Hand nachgelesen:
+
+    API[76]   FUN_8c022466   10 Instruktionen: `mov #0,r4`,  `jsr FUN_8c0dc18a`   VOLLSTAENDIG
+    API[365]  FUN_8c027498   10 Instruktionen: `mov #-1,r4`, `jsr FUN_8c0dc18a`   VOLLSTAENDIG
+    API[387]  FUN_8c0279a4   10 Instruktionen: `mov #1,r4`,  `jsr FUN_8c0dc18a`   VOLLSTAENDIG
+    API[263]  FUN_8c025d60   liest `*(*(0x8c2e1a38) + 0x1ec)` -- KEIN Konstantenpush
+    API[280]  FUN_8c0269e8   laenger als gemessen, echter Rumpf
+
+Die ersten drei sind byte-genau umgesetzt: der DC-Rumpf besteht **ganz** aus dem Push einer
+Konstanten, und der Port pusht dieselbe. Sie standen nur auf der Liste, weil Balken 3 einen
+`asb_push_int(s, <Zahl>)` grundsaetzlich als Platzhalter wertet -- eine Regel, die fast immer
+richtig ist und genau hier nicht. Als vollstaendig gekennzeichnet: „faithful" 16 -> **19**,
+offen 104 -> **101**, cd1 33 -> **31**.
+
+`API[263]` ist der Gegenbeleg, der die Sonde wertvoll macht: er sieht wie ein Konstantenpush
+aus (`asb_push_int(s, -1)`), ist im DC aber ein echter Getter auf Feld `+0x1ec` des
+Spielerobjekts. Sein Kommentar nennt den Grund fuer die Konstante -- **0 Aufrufstellen im
+ganzen Korpus** -- und das ist eine vierte Art von Grund, die der Klassifikator nicht kennt
+(weder „Teilsystem fehlt" noch „DC tut auch nichts"). `wiring_inventory.py` weist solche
+Eintraege ohnehin getrennt aus, deshalb hier nur notiert.
+
+### Bilanz der drei Runden
+
+    (486)  70 -> 45   (unerklaerte cd1-Eintraege, nach zwei echten Umsetzungen)
+    (487)  43 -> 38   (neun ausgeschriebene Gruende erkannt)
+    (489)  38 -> 31   (einundzwanzig weitere, plus drei fertige Handler)
+
+Von den urspruenglich 70 sind **31** uebrig, und keiner der Abgaenge seit (487) war eine
+Umsetzung -- es war jedes Mal die Messung. Balken 3 unveraendert **47,0 % (291/619)**.
+
+### Naechster Schritt
+
+`API[448] menu_show` (9/9) und `API[457] set_menu_item_highlight` (6/6) fuehren die Liste an,
+beide Menue -- nach (487) sehr wahrscheinlich dieselbe Absage, dann waeren es zwei Marken statt
+zweier Umsetzungen. Die Rennvierergruppe `API[486]/[487]/[490]/[492]` (Zeiger `DAT_8c151b34`,
+0x2c Kopf + 8 Saetze zu 0x8c) ist ausgelesen, aber ohne Rennschleife im Port ebenfalls ein
+Schreibvorgang ohne Leser. **Erste ehrliche Umsetzungschance in dieser Liste ist damit
+`API[587] set_object_field_0x4c`** -- ein Objektfeld, und Objekte gibt es hier.

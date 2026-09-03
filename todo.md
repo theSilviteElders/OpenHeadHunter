@@ -40662,3 +40662,103 @@ Bildschirme, die dieser Port nicht als Skript ausfuehrt. Das ist der eigentliche
 Hebel: **`HEADHUNTER.ASB` als Startskript wirklich laufen lassen.** Es ist das erste Skript des
 Spiels, es klammert seinen Aufbau in einen Geltungsbereich, und (nach (239)) haengt daran auch,
 welche Ressourcen ein Level ueberhaupt erbt.
+
+## (493) Die Szenenregistratur des Motors -- eine zweite Quelle fuer Eintrittspositionen
+
+(492) schrieb als naechsten Schritt: `HEADHUNTER.ASB` als Startskript wirklich laufen lassen.
+Der erste Teil davon ist beantwortet -- **warum** es nicht laeuft --, und beim Lesen des
+Skripts fiel etwas Besseres an als das Ausfuehren.
+
+### Warum das Startskript nie laeuft
+
+Live nachgesehen, Archiv 0 (`HEADHUNTER.AHF`, das `SCRIPT\HEADHUNTER.ASB` sehr wohl enthaelt):
+die Levelszene folgt der `.ASW` -- `HEADHUNTER\OBJECT\BEACHAREA\BEACHAREA.ASW` -- und montiert
+dabei `BEACHAREA.AHF`. `level_reload_scripts()` laeuft **danach** und sieht nur noch das
+Archiv des Levels. Ergebnis im Protokoll: keine einzige `[level] N ASB script(s) loaded`-Zeile.
+Das Startskript des Spiels ist in diesem Port also nie ausgefuehrt worden.
+
+### Was drinsteht
+
+189 Anweisungen, drei Sprungtabelleneintraege (Ereignis 1 = Start, 3, 14). Der Startzweig
+registriert **elf Schriften** ueber `API[282]` samt Zeichenvorrat -- daraus ist
+`font2d.c`s eingebaute Tabelle seinerzeit erzeugt worden, das ist also nichts Neues. Danach
+klammert er einen Ressourcen-Geltungsbereich (`API[96]`/`[97]`, siehe (492)) um
+`MainMenu`-Archivtausch, `load_script("RUNLEVELS")` und einen Rundruf. Der **Ereignis-14**-Zweig
+(Levelwechsel) dreht denselben Bereich um: `pop` bei 174, `push` bei 175.
+
+### Der Fund: `API[233]` heisst nicht `scroll_mainmenu_items`
+
+Instr. 137/138: `PUSH 0; PUSH 106; CALL_API 233`. Der Handler poppt zwei ints und ruft
+`FUN_8c04f74c(zweiter, erster)`, und das ist eine Schleife ueber eine 0x18-Byte-Tabelle bei
+**0x8C14A250**:
+
+    +0x00 const char *name    Szenenname, wie API[229] ihn schreibt
+    +0x04 int          slot   Kameraplatz beim Ankommen
+    +0x08 float        x,y,z  Vorgabe-Eintrittsposition
+    +0x14 float        yaw    Grad
+
+Je Eintrag: `FUN_8c0957b4(<x,y,z>, slot)`, `FUN_8c095444(name)`, `FUN_8c0954b4()` -- das
+bestaetigte Szenen-Registrierungstrio. Also **die Registratur aller Szenen des Spiels**, und
+`(0, 106)` heisst: alle **107**. Der alte Kommentar sprach von „up to 108 entries" -- das war
+die Deckelung `to > 0x6b`, gezaehlt hat sie nie jemand.
+
+### Warum das etwas wert ist
+
+`src/level_spawns.h` rekonstruiert dieselbe Information aus den **Skripten** (`API[234]` +
+`API[229]`) und muss zwischen mehreren Tueren je Level nach Bodennaehe waehlen. Diese Tabelle
+ist die Antwort des Motors selbst, eine je Szene. Neu: `tools/gen_scene_registry.py` und das
+erzeugte `src/scene_registry.h` (107 Zeilen, 94 mit Transform).
+
+`--compare` stellt beide gegenueber:
+
+    ROM-Eintraege mit Transform, die level_spawns.h nicht kennt: 18
+    Namen in beiden Quellen: 76, davon exakt gleich: 37
+    Namen nur in level_spawns.h: 1
+
+**37 von 76 stimmen in allen fuenf Feldern exakt ueberein** -- zwei voellig unabhaengige
+Ableitungen (ROM-Datensegment gegen Skript-Bytecode), und das ist der Grund, beiden zu trauen.
+Wo sie abweichen, ist die Skriptzeile eine **Tuer** und die ROM-Zeile die **Vorgabe**; oft
+liegen sie dicht beieinander (`S28_30_HQ_4`: ROM (-8932, 1622, -665) gegen Skript
+(-8976, 1623, -702), gleicher Gierwinkel, 40 Einheiten auseinander).
+
+Die 18 nur im ROM sind **sechzehn LICENCE_*-Rennen** plus `S52_AP_OUT` und `S83_BA`. Die Rennen
+betritt man aus Leilas Buero, nicht ueber einen Levelwechsel -- deshalb hat sie nie ein
+`API[234]` gestellt, und deshalb hatte dieser Port fuer keines von ihnen eine
+Eintrittsposition.
+
+### Verdrahtet, mit ehrlicher Reichweite
+
+`level_spawn_pick()` hat jetzt eine **dritte** Quelle, ganz zuletzt befragt: eine Tuer, durch
+die der Spieler wirklich kam, schlaegt eine Vorgabe. Gemessen in `S52_AP_OUT`:
+
+    [asb] level spawn: 'S52_AP_OUT' registry default is 6512 units from any floor -- not used
+
+Das Tor haelt und sagt warum -- der Lauf erreicht den neuen Zweig, prueft und lehnt ab. Die
+Reichweite ist allerdings kleiner als die 18: `asb_apply_level_spawn()` haengt an `API[226]`
+(`load_collision_resource`), laeuft also nur in Levels, deren Skript eine `.ACT` laedt. Die
+LICENCE-Level haben Kollision aus der `.ASW` (`BSPG`, 97 Polygone in `LICENCE_A02`), rufen
+`API[226]` aber nicht -- dort kommt die Registratur bisher nicht an. Das ist eine Grenze des
+**Aufrufortes**, nicht der Daten, und sie steht hier, statt als „18 Level gewonnen" gezaehlt zu
+werden.
+
+Balken 3 bleibt **48,0 % (297/619)** -- `API[233]` ist weiterhin untaetig (der Port hat keinen
+Szenenmanager, den eine Registrierung fuellen wuerde), aber jetzt mit `INERT:`-Grund und
+richtigem Namen. Unerklaerte cd1-Eintraege 23 -> **22**.
+
+### Die Lehre
+
+Zum dritten Mal in Folge (`API[448]` (491), `API[96]/[97]` (492), jetzt `API[233]`) verbarg ein
+aus der Tabellenposition geratener Name etwas, das der Port gebrauchen kann. Diesmal war der
+alte Kommentar sogar nah dran -- er nannte `FUN_8c04f74c` und „108 entries" -- und hat trotzdem
+danebengelegen, weil niemand die Tabelle **aufgemacht** hat.
+
+> Eine Adresse zu nennen ist nicht dasselbe wie sie zu lesen. „Eine Schleife ueber bis zu 108
+> Eintraege" beschreibt jede Schleife; **was in den Eintraegen steht**, entscheidet.
+
+### Naechster Schritt
+
+Zwei Dinge, beide klein: `asb_apply_level_spawn()` auch dann laufen lassen, wenn die Kollision
+aus der `.ASW` statt aus einer `.ACT` kommt -- dann erreichen die sechzehn Rennen ihre
+Eintrittsposition. Und die 39 Abweichungen zwischen beiden Quellen sind eine fertige
+Pruefliste: wo ROM und Skript **denselben** Punkt meinen und nur um wenige Einheiten
+auseinanderliegen, ist eine der beiden Ableitungen um genau diesen Betrag versetzt.

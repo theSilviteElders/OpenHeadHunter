@@ -39543,3 +39543,80 @@ Aus der bereinigten cd1-UNKNOWN-Liste bleibt `API[166] add_pooled_effect_colored
 billigste Vorabfrage ueberhaupt.
 
 Der Regressionslauf zu (471) steht weiter aus.
+
+---
+
+## (479) `API[166]` ist der NEBEL des Levels -- bis zum `_kmSetFogTable` durchgezogen
+
+Der Schritt aus (478): `API[166] add_pooled_effect_colored`, 76 cd1-Stellen in 63 Skripten, und
+zuerst die billige Vorabfrage -- liegt sein Pool im Abbild oder im BSS?
+
+Die Frage war die falsche. Es gibt keinen Pool.
+
+### Die Kette, Ende zu Ende
+
+    FUN_8c023f04   drei Bytes zu 0xRRGGBB (pop3 rot, pop2 gruen, pop1 blau),
+                   vier Floats nach fr4..fr7 in SCHIEBEREIHENFOLGE
+    FUN_8c071c24   legt alle fuenf in Platz 9 der 0x14er-Tabelle bei 0x8c238580,
+                   setzt DAT_8c14b450 = 1, ruft FUN_8c071a18
+    FUN_8c071618   baut daraus 128 Floats bei 0x8c2371f4, ueber powf, mit der
+                   Indexspaltung (0x7f-i)>>4 und ((0x7f-i)&0xf)+0x10
+    0x8c090944     laedt den installierten Setzer aus 0x8c189a24 und
+                   0x8c2371f4 als dessen Argument
+    FUN_8c090882   dreht die 128 Werte um und ruft **_kmSetFogTable**
+
+Die Indexspaltung ist die Exponent/Mantisse-Form der PowerVR2-Nebeltabelle, und die letzte Zeile
+ist der SDK-Aufruf selbst. Damit ist es keine Deutung mehr.
+
+Den letzten Sprung -- vom Zeigerplatz `0x8c189a24` zum Aufruf -- fand der Literalscan aus (478):
+`0x8c090944` laedt den Platz, `0x8c090948`, vier Byte weiter in derselben Funktion, laedt die
+Kurve. `FUN_8c016f98` ist nur der Installierer, der `FUN_8c090882` dort hineinschreibt.
+
+### Drei Dinge im alten Kommentar waren falsch
+
+* **Der Name.** Kein Effektpool. `set_fog(near, density, far, factor, r, g, b)`.
+* **"confirmed per-frame pool tick"** fuer `FUN_8c071a18`: es hat genau **zwei** Aufrufer, diesen
+  Handler und `0x8c09093e`. Nichts daran ist bildweise.
+* **"2 points/vectors"** fuer die vier Floats: es sind zwei **Entfernungen**, eine Dichte und ein
+  Faktor.
+
+### Die Argumentzuordnung, aus dem Befehlsstrom
+
+    pop1,pop2,pop3 (Bytes) -> blau, gruen, rot     r3 = rot<<16 + gruen<<8 + blau
+    pop4..pop7 (Floats)    -> fr7,fr6,fr5,fr4      also in Schiebereihenfolge
+
+Also `(Schub1 = nah, Schub2 = Dichte, Schub3 = fern, Schub4 = Faktor, dann R, G, B)`. Die
+Gegenprobe steckt im Korpus: **Schub1 < Schub3 an jeder Stelle**, Schub2 klein (0..0.3), Schub4
+in [0,1].
+
+### Verdrahtet, und drei Level sagen dasselbe
+
+`kmySetFog` trug bisher nur Dichte und Farbe; die beiden Entfernungen hatten keinen Weg hinein und
+blieben auf den Vorgaben stehen. Neu: `kmySetFogRange(start, end)`.
+
+    Archiv 20  S37_39_MALL_SEWER    100..3000   Farbe (0,0,0)        schwarz
+    Archiv 15  S27_HQ_3             300..10000  Farbe (60,60,60)     dunkelgrau
+    Archiv 12  S22_GS              1000..6000   Farbe (227,191,159)  warmer Sand
+
+Schwarzer Nebel im Kanal, graues Innenlicht im Hauptquartier, warmer Dunst im Freien. Drei Level,
+drei stimmige Atmosphaeren -- eine Probe, die man nicht bestellen kann, und die die Feldzuordnung
+unabhaengig stuetzt.
+
+Schub 4 (der Faktor) wird **nur protokolliert, nicht benutzt**: was er bedeutet, ist nicht belegt.
+
+Balken 3: 46,0% -> **46,2%** (286/619).
+
+### Nebenbei gepruefte Gegenhypothese
+
+`asw_loader.c` traegt eine alte Notiz ueber ein Farbtripel im `LGTS`-Block, das einmal als
+"Nebelfarbe?" gehandelt wurde. Nachgesehen: das ist laengst geklaert (zweite Lichtfarbe, Satz
++0x2c, (71)) und widerspricht hier nichts. Geprueft statt angenommen.
+
+### Naechster Schritt
+
+`API[167]`/`[168]` teilen sich laut Kommentar denselben "Pool" mit `[166]` -- nach diesem Eintrag
+ist das zu pruefen statt zu glauben. `API[167]`s Korpuswerte sind neun Floats mit echten
+Weltkoordinaten (`-9400, 1100, -950, ...`), also sehr wahrscheinlich **etwas anderes** als Nebel,
+trotz der gemeinsamen Globalen.
+
+Der Regressionslauf zu (471) steht weiter aus.

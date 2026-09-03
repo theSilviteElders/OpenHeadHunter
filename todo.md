@@ -39287,3 +39287,92 @@ plausible Zahlen, und plausibel ist nicht richtig.**
 Nichts hieran ist offen. Der Regressionslauf zu (471) steht weiter aus, und aus der cd1-Rangliste
 bleiben `API[41]` und `API[245]` mit je zwei Stellen -- vorher nach (473) die fuellenden
 Geschwister zaehlen.
+
+---
+
+## (476) Zwei Werkzeuge, dieselbe Regel, zwei verschiedene Fehler -- Balken 3 war um 2 zu hoch
+
+Der Schritt aus (475): weiter auf der cd1-Liste. Diesmal in die **UNKNOWN**-Sammlung geschaut, die
+mit 116 Stuempfen und 876 Aufrufstellen die groesste ist. Ganz oben stand:
+
+    API  Stellen Skripte  Etikett
+     11    441    150     int_to_float
+     12     96     46     float_to_int
+
+441 Aufrufstellen fuer eine **Zahlenumwandlung**, angeblich unverdrahtet. Das kann nicht sein, und
+war es auch nicht:
+
+    static void api_011(asb_script_t *s)   /* [ 11] FUN_8c021250  int_to_float */
+    {
+        int32_t v = asb_pop_int(s);
+        asb_push_float(s, (float)v);
+    }
+
+Vollstaendig implementiert, seit jeher. `wiring_inventory.py` fuehrte den meistgerufenen Handler
+des ganzen cd1-Korpus auf seiner eigenen Arbeitsliste.
+
+### Warum, und warum es beide betrifft
+
+Die beiden Werkzeuge haben **je eine eigene Kopie** derselben Frage "tut dieser Handler etwas?".
+
+`wiring_inventory.py` fragt: ruft er etwas ausserhalb der neutralen Menge, oder schreibt/liest er
+ein `->`-Feld oder ein `g_`-Global? `api_011` tut nichts davon -- es **rechnet**. Die ganze Klasse
+"Wirkung ist eine Rechnung auf dem Stapel" war fuer dieses Werkzeug unsichtbar.
+
+`progress_bars.py` fragt: steht im Rumpf etwas anderes als ein blosser Pop, ein Push einer
+Konstanten oder `(void)s`? Auch das war an zwei Stellen falsch.
+
+Der Abgleich beider ueber alle 619 fand **zehn** Uneinigkeiten -- und **in jedem einzelnen Fall hat
+genau eines der beiden Werkzeuge recht**, mal dieses, mal jenes:
+
+    nur progress_bars sagte implementiert:  11, 12, 167, 182, 192, 205, 585
+    nur wiring_inventory sagte implementiert: 212, 228, 332
+
+* `11`, `12` rechnen wirklich -> **progress_bars hatte recht**, wiring_inventory unterzaehlte.
+* `167`, `182`, `192`, `205`, `585` sind reine Stapelform-Stuempfe, nur als Schleife geschrieben:
+  `for (int i = 0; i < 8; i++) asb_pop_int(s);`. Ein Pop bleibt ein Pop, auch achtmal.
+  -> **wiring_inventory hatte recht**, progress_bars zaehlte sie wegen des `for` mit.
+* `212`, `228`, `332` schieben echten Modulzustand zurueck (`asb_push_int(s, g_config.language)`).
+  Der alte Ausdruck `[-+\w.]+f?` fuer "Konstante" verschluckte auch Bezeichner, also las sich ein
+  echter Getter als "schiebt eine Konstante". -> **wiring_inventory hatte recht.**
+
+### Was das an der Zahl aendert
+
+    vorher gemeldet   287/619   46,4 %
+    korrigiert        285/619   46,0 %      (-5 Schleifenstuempfe, +3 Getter)
+
+Balken 3 war seit Laengerem **um 2 zu hoch**. Die Zahl in (474) haette 46,0 % lauten muessen, die in
+(470) 45,7 %. Der Balken ist die Kopfzahl dieses Projekts, also gehoert die Korrektur hierher und
+nicht in eine Fussnote.
+
+### Behoben, und zwar so, dass es nicht wiederkommt
+
+`progress_bars.py` bekommt beide Korrekturen (Schleifenpop zaehlt als inert, "Konstante" heisst
+jetzt wirklich Zahlliteral), und `wiring_inventory.py` hat **keine eigene Regel mehr** -- es
+importiert `_INERT_BODY`/`_strip_comments_and_strings` aus `progress_bars.py`. Gegenprobe nach der
+Aenderung: **0 Uneinigkeiten** ueber alle 619.
+
+Das ist woertlich die Lehre aus (475), eine Ebene hoeher: dort hatte ich den capstone-Modus
+nachgebaut statt ihn zu importieren und `CS_MODE_SHFPU` vergessen. Hier hatten zwei Werkzeuge
+dieselbe Regel zweimal implementiert und sich zehnmal widersprochen. **Eine Regel, die es schon
+gibt, wird importiert, nicht nachgebaut** -- und wenn es sie doch zweimal gibt, ist der Abgleich
+der beiden Kopien eine kostenlose Fehlersuche.
+
+### Was die bereinigte cd1-Liste jetzt sagt
+
+    implementiert           285
+    Stapelform-Stumpf       334
+      davon HAVE   28  ( 72 Stellen)
+            AMBIG   9  ( 30 Stellen)
+            NONE  181  (2110 Stellen)
+            UNKNOWN 116 ( 876 Stellen)
+
+`API[11]`/`[12]` sind aus der Kandidatenliste verschwunden, weil sie nie welche waren. Der groesste
+verbliebene UNKNOWN-Posten ist `API[244] set_player_target_mode` mit 145 Stellen in 45 Skripten --
+in (455) schon einmal abgelehnt ("Schreiben ohne Leser"), was nach (473) und (474) genau die Art
+Ablehnung ist, die eine zweite Ansicht verdient.
+
+### Naechster Schritt
+
+`API[244]`, mit der Frage aus (473) zuerst: wer liest, was es schreibt. Und der Regressionslauf zu
+(471) steht weiter aus.

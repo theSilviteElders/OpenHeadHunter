@@ -40040,3 +40040,115 @@ Aus derselben Liste: `API[108] spawn_skillpoint_hud_counter` (17 Stellen in 17 S
 HUD-Etikett zuerst zu pruefen, ob es ueberhaupt HUD ist.
 
 Der Regressionslauf zu (471) steht weiter aus.
+
+## (486) `API[108]` ist kein HUD-Zaehler -- es ist die Punktetafel der Motorradlizenz
+
+Aus der `--unexplained`-Liste von (482), Platz 1: `API[108] spawn_skillpoint_hud_counter`,
+17 Stellen in 17 Skripten. Nach (483) gilt bei einem HUD-Etikett: zuerst pruefen, ob es
+ueberhaupt HUD ist. Es ist HUD -- aber ein ganz bestimmtes, und der alte Kommentar sagte
+kein Wort davon.
+
+### Was der Handler wirklich anlegt
+
+`FUN_8c023214` reicht durch nach `FUN_8c049270`. Das laedt zwei `.AOB` aus `Hud\`:
+
+    counter_skillpoint        8 Flaechen, 64 Punkte, Textur `skill_point`
+    counter_skillpoint_back   Blende dahinter, `counterback` + eine `skill_point`-Beschriftung
+
+Die acht Flaechen sind **Ziffernwalzen**: 17 Modelleinheiten breit, 17 auseinander, bei
+x -269..-121, mit einer Luecke in der Mitte -- vier Walzen fuer den aktuellen Stand, vier
+fuer den angestrebten. Jede Walze ist 20 Einheiten **hoch**, ihre Texturzelle aber nur 17;
+die drei Einheiten oben und unten sind genau das, was einen Kilometerzaehler ausmacht: beim
+Rollen schaut die Nachbarziffer durch.
+
+`skill_point.PVR` ist 128x128. **Die Ziffern stehen in SPALTEN, nicht in Zeilen** -- 0..5
+untereinander in der ersten 17-Pixel-Spalte, 6..9 in der zweiten (deren letzte beiden Zellen
+eine zweite `0` und ein `/` sind, der Trennstrich zwischen beiden Vierergruppen; er kommt aus
+der Blende, nicht aus einer neunten Walze).
+
+### Wann sie erscheint
+
+`FUN_8c049420` (gerufen aus `FUN_8c04ddb4`, dem belegten 2D-Durchgang) zeichnet nur, wenn
+
+* der Spielmodus **6** ist -- MOTORRAD ([[project_game_mode_table]]),
+* Bedingungsflagge (0xbd, 1) nicht gesetzt ist,
+* und die Fortschrittsstufe nicht schon die letzte ist.
+
+Das Ziel kommt aus einer Fuenfertabelle bei `0x8c149f40`, indiziert mit Fortschrittsstufe+1
+(`FUN_8c093048` = nummerierte Flagge 12, -1..3, [[project_difficulty_tier_correction]]):
+
+    250   500   800   1300   1300
+
+Damit ist die Sache benannt: **die Punktetafel der Lizenzrennen**, nicht ein allgemeiner
+HUD-Zaehler. Das alte Etikett war nicht falsch, es war leer -- es sagte, was gespawnt wird,
+und nichts darueber, was es zaehlt oder wann man es sieht.
+
+### `_DAT_8c20c3c8` ist ein ZEITSTEMPEL, keine Position
+
+Der Grund, warum `FUN_8c049420`s Verschiebeleiter unsinnig aussieht: jeder Vergleich darin
+geht gegen `DAT_8c147b28`, und das ist die globale Sekundenuhr der Engine. Als Position
+gelesen ergeben die vier Zweige nichts; als "seit wann laeuft die Einblendung" sind sie eine
+gewoehnliche Nachtriggerregel:
+
+    now - anker  in [0, 0.5)   x = 440*(now-anker) - 220   faehrt ein
+                 in [0.5, 3.5) x = 0                       steht
+                 in [3.5, 4.0) x = -440*(now-anker-3.5)    faehrt aus
+                 >= 4.0        x = -220                    weg
+
+`FUN_8c049270` setzt den Anker auf `now - 5000`, also aus dem Bild. Die Tafel springt drei
+Sekunden lang herein, sobald sich die angezeigte Ganzzahl aendert.
+
+### `API[109]` hiess `get_env_value` und gehoert demselben System
+
+`FUN_8c023228` sind zwei Aufrufe: `FUN_8c049a9e` gibt `_DAT_8c20c3d0` zurueck, `FUN_8c0dc18a`
+legt es auf den Stapel. `_DAT_8c20c3d0` ist genau die Flagge, die `FUN_8c049270` beim Anlegen
+loescht und `FUN_8c049420` in jedem Bild neu setzt, solange der Stand unter dem Ziel liegt.
+Also **"ist das Punkteziel erreicht"**, 6 Stellen in 6 Skripten. Der alte Name kam aus der
+Tabellenposition allein.
+
+### Umgesetzt
+
+Neu: `src/skillpoint_hud.{c,h}`. Ziffernlogik aus `FUN_8c049130` (15-Bild-Fenster,
+`floor(hist[i]/div)` gemittelt, `fmod 10` -- die Mittelung ist der Nachkommateil, der die
+Walze dreht) und `FUN_8c048fc8` (Zellversatz). Dazu in `hud_sprite.c` ein zweiter Lader,
+`hud_sprite_load_groups()`: eine Gruppe je SURF, Modellkoordinaten unveraendert, und je Ecke
+der UV-Index **relativ zur eigenen Flaeche** -- genau der Index, mit dem der DC
+`subobj[slot].uv[i] = base[i] + delta` schreibt. `hud_sprite_load()` bleibt unangetastet;
+Radar und Indicator haengen daran.
+
+Gemessen in Archiv 51 (`S14_AP_OUT`), kopflos:
+
+    [skillpoint] counter_skillpoint=ok (8 groups, uv 64, base=yes) counter_skillpoint_back=ok (2 groups)
+    [skillpoint] spawn: tier=0 target=500 current=0
+
+und mit `HH_SKILLPOINT_TEST=1234 HH_SKILLPOINT_TICK=7` (Startstand plus ein Punkt je Bild
+ueber den gewoehnlichen `skillpoint_hud_add()`-Weg) laufen die vier Walzen des Zielwerts auf
+**0 5 0 0** ein und die des Stands auf die Ziffern des Stands; das Bild zeigt `xxxx/0500`.
+
+Balken 3: 46,7% -> **47,0 % (291/619)**. Unerklaerte cd1-Reste: 45 -> **43**.
+
+### Die Lehre
+
+Die erste Fassung von `wheel_uv_delta()` hatte **u und v vertauscht**. Aus der
+Disassemblierung ist das nicht zu sehen: `FUN_8c048fc8` haelt die beiden Versaetze in
+`@(0,r15)` und `@(4,r15)`, und welcher davon zu `base[i].u` addiert wird, steht erst 60 Bytes
+spaeter in der Schreibschleife. Die Zahlen im Selbsttest waren in beiden Fassungen plausibel
+-- Vielfache von 17/128, sauber im Bereich. **Erst das gerenderte Bild hat es gesagt**: statt
+Ziffern stand da eine Spalte Schraegstriche.
+
+> Ein Versatzpaar hat eine **Reihenfolge**, und die ist im Zahlenwert nicht enthalten. Wo zwei
+> gleichartige Werte an zwei gleichartige Ziele gehen, beweist der Wertebereich nichts -- das
+> muss die Zuordnung selbst belegen, oder ein Bild.
+
+### Naechster Schritt
+
+Aus derselben Liste, unveraendert vorn: `API[300] reset_ingame_ui_state` (16 Stellen in 9
+Skripten) -- der einzige aus der Spitze, dessen Ziele (Kartenmarker, Pausenmenue-Flagge,
+Klangemitter-Zaehler) im Port bereits alle existieren. Danach `API[459]`
+`restore_bomb_timer_and_display` und `API[448]` `menu_show`, beide 9/9.
+
+Offen an diesem System: `DAT_8c149f30`/`DAT_8c149f2c` (beim Anlegen auf 5.0 gesetzt, in
+`FUN_8c0496e8` miteinander multipliziert -- ein Blinken oder Farbimpuls, nicht verfolgt), und
+die beiden echten Punktevergaben `FUN_8c049978`/`FUN_8c049a14` samt ihren Aufrufern
+`FUN_8c0f2ff4`/`FUN_8c041a5c`; der Port hat dafuer `skillpoint_hud_add()`, aber noch keinen
+Aufrufer.

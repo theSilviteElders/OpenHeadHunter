@@ -216,6 +216,13 @@ int objtype_count(void)
 
 void objtype_reset_all(void) { memset(g_types, 0, sizeof(g_types)); }
 
+void objtype_truncate(int first_type)
+{
+    if (first_type < 0) first_type = 0;
+    for (int i = first_type; i < OBJTYPE_MAX; i++)
+        if (g_types[i].used) memset(&g_types[i], 0, sizeof(g_types[i]));
+}
+
 void objtype_dump(const char *why)
 {
     fprintf(stderr, "[objtype] %s -- %d belegte Typen\n", why ? why : "",

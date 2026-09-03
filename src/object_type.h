@@ -116,6 +116,17 @@ int objtype_set_ground_shadow(int type, int space,
 const ObjTypeRecord *objtype_get(int type, int space);
 int  objtype_count(void);
 void objtype_reset_all(void);
+
+/* API[97] / FUN_8c09bbfc -- gib jeden Datensatz ab Griff `first_type` frei.
+ *
+ * Der DC fuehrt seine Registraturen nicht bis zum Levelwechsel, sondern in
+ * GELTUNGSBEREICHEN: `API[96]` merkt sich den Stand aller Zaehler, `API[97]`
+ * setzt sie zurueck und gibt den ganzen Speicher dazwischen frei (siehe
+ * todo.md 492). Diese Tabelle haengt am selben Griff wie `asb_named_res`
+ * -- `type` IST der Griff -- also muss sie mitwandern, sonst ueberlebt ein
+ * Datensatz den Griff, auf den er zeigt, und der naechste Nutzer desselben
+ * Griffs erbt ihn. */
+void objtype_truncate(int first_type);
 void objtype_dump(const char *why);
 
 /* API[82]: eine Klammer des Manifests ablegen. `path` ist der Archivpfad,

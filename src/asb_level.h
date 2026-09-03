@@ -92,6 +92,8 @@ void asb_enemy_alerts_reset(void);
  * intensity (see lighting.h).  Case-insensitive, as the DC's own
  * comparison is: the corpus spells it both "Sunlight" and "SunLight". */
 void asb_bind_object_to_named_light(int handle, const char *name, float value);
+void asb_bind_object_ptr_to_named_light(struct GameObject *obj, const char *name, float value);
+void asb_default_light_set(const char *name, float value);
 
 /* API[231] -- the level's shared item-interaction script.  The DC stores
  * the registering script's own context in DAT_8c151dec; every placed item

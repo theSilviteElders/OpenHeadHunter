@@ -2976,6 +2976,11 @@ static void api_023(asb_script_t *s)   /* [ 23] FUN_8c021802  set_anim_flags */
  * The name match is case-insensitive, as the DC's own FUN_8c0dd3a4 is --
  * which matters here, since the corpus spells it both "Sunlight" (194)
  * and "SunLight" (74). */
+/* (485) Die Zeigerform. API[107] bindet die ganze Fussgaengermenge und hat
+ * nur `GameObject*` aus `traffic_object()`, keine Griffe -- und die Griffform
+ * darunter ist jetzt nur noch ihr Aufrufer. */
+void asb_bind_object_ptr_to_named_light(GameObject *obj, const char *name, float value);
+
 void asb_bind_object_to_named_light(int handle, const char *name, float value)
 {
     /* Die drei stillen Ausstiege unten haben genau einmal echte Arbeit
@@ -2999,24 +3004,33 @@ void asb_bind_object_to_named_light(int handle, const char *name, float value)
         }
         return;
     }
+    asb_bind_object_ptr_to_named_light(obj, name, value);
+}
+
+/* (485): dasselbe ohne Griff. API[107] bindet die ganze Fussgaengermenge und
+ * bekommt aus `traffic_object()` nur Zeiger; die Griffform oben ist jetzt ihr
+ * Aufrufer, damit die Lichtsuche nur einmal existiert (vgl. (476)). */
+void asb_bind_object_ptr_to_named_light(GameObject *obj, const char *name, float value)
+{
+    static int quiet_p = 0;
+    if (!obj || !obj->aob_model || !name || !name[0]) return;
 
     for (int i = 0; i < g_asw_lights.count; i++) {
         if (strcasecmp(g_asw_lights.lights[i].name, name) != 0) continue;
         hh_light_bind_sun(obj->aob_model, value);
-        fprintf(stderr, "[light] bind '%s' (%s) -> object %d '%s' intensity %g\n",
+        fprintf(stderr, "[light] bind '%s' (%s) -> '%s' intensity %g\n",
                 g_asw_lights.lights[i].name,
                 g_asw_lights.lights[i].type == ASW_LIGHT_SUN ? "SUN" : "non-SUN",
-                handle, obj->name[0] ? obj->name : "?", value);
+                obj->name[0] ? obj->name : "?", value);
         return;
     }
-    /* No such light in this level.  The DC's scan simply falls through
-     * without writing anything, so neither does this. */
-    if (quiet < 8) {
-        quiet++;
+    /* Kein solches Licht in diesem Level. Der DC-Durchlauf faellt ebenfalls
+     * ohne Schreibvorgang durch, also tut es dieser hier auch. */
+    if (quiet_p < 8) {
+        quiet_p++;
         fprintf(stderr, "[light] Bindung '%s' verworfen: kein solches Licht "
-                        "im Level (%d vorhanden), Objekt %d '%s'\n",
-                name, g_asw_lights.count, handle,
-                obj->name[0] ? obj->name : "?");
+                        "im Level (%d vorhanden), Objekt '%s'\n",
+                name, g_asw_lights.count, obj->name[0] ? obj->name : "?");
     }
 }
 
@@ -3065,10 +3079,18 @@ static void api_024(asb_script_t *s)   /* [ 24] FUN_8c021864  bind_object_to_nam
      * and API[501] sets the default light that engine-side spawners bind
      * new objects to. See both for the writeups.
      *
-     * Not implemented, deliberately: this port has a single global
-     * directional light in kamui2.c and no per-object light binding to put
-     * this on -- see todo.md's per-object lighting item (API[330]/[331]/[152]).
-     * Inventing an effect here is what produced the bug being removed. */
+     * **Berichtigt 2026-09-03, todo.md (485): dieser Absatz war stale.**
+     * Er sagte "not implemented, deliberately", waehrend der Rumpf darunter
+     * schon `asb_bind_object_to_named_light()` ruft -- die Umsetzung kam
+     * spaeter, die Prosa blieb stehen. Und weil `API[107]` und `API[501]`
+     * ihre eigene Ablehnung *auf diesen Absatz verwiesen* ("for API[24]'s
+     * reason"), haben sie den Irrtum zwei Handler weit getragen. Beide sind
+     * jetzt ebenfalls verdrahtet.
+     *
+     * Was weiterhin gilt: die Bindung haengt am **Modell**
+     * (`hh_light_bind_sun(obj->aob_model, ...)`), nicht an der Instanz --
+     * zwei Objekte desselben Modells koennen hier keine verschiedenen
+     * Intensitaeten haben. */
     float       value  = asb_pop_float(s);  /* -> obj+0x1c8/+0x1cc          */
     const char *name   = asb_pop_str(s);    /* matched against record +0x70 */
     int32_t     handle = asb_pop_int(s);    /* object receiving the binding */
@@ -5525,11 +5547,27 @@ static void api_107(asb_script_t *s)   /* [107] FUN_8c0231e0  bind_named_light_t
      * `+0x1c8`/`+0x1cc` pair. Ground-truthed via
      * FUN_8c0231e0/FUN_8c03ab34/FUN_8c0c69dc.
      *
-     * Not implemented, for API[24]'s reason: this port has one global
-     * directional light in kamui2.c and no per-object light binding.
-     * Popping the 2 values keeps the stack balanced. */
-    asb_pop_float(s);           /* intensity/blend -> npc+0x1c8 / +0x1cc */
-    asb_pop_ref(s);             /* light name, matched against +0x70    */
+     * **2026-09-03, todo.md (485): VERDRAHTET.** Der Satz oben ("no
+     * per-object light binding") stimmt seit `API[24]`s Umsetzung nicht
+     * mehr; er stand nur noch da, weil `API[24]`s eigener Kommentar ihn
+     * ebenfalls nicht nachgezogen hat. Die Massenform braucht dieselbe
+     * Bindung, nur ueber die Menge: `traffic_object(i)` fuer alle
+     * `traffic_count()` Plaetze -- das Gegenstueck zur DC-Schleife ueber
+     * `_DAT_8c2070c0` Eintraege mit 0x128 Schrittweite.
+     *
+     * Alle 12 Argumente an allen 12 Stellen sind `Sunlight`/`SunLight`. */
+    float  cv = asb_pop_float(s);   /* intensity/blend -> npc+0x1c8 / +0x1cc */
+    const char *cn = asb_pop_str(s);/* light name, matched against +0x70    */
+
+    int n = traffic_count(), bound = 0;
+    for (int i = 0; i < n; i++) {
+        GameObject *o = traffic_object(i);
+        if (!o) continue;
+        asb_bind_object_ptr_to_named_light(o, cn, cv);
+        bound++;
+    }
+    fprintf(stderr, "[asb] bind_crowd_to_light: '%s' %g -> %d von %d Plaetzen\n",
+            cn ? cn : "?", cv, bound, n);
 }
 
 static void api_108(asb_script_t *s)   /* [108] FUN_8c023214  spawn_skillpoint_hud_counter */
@@ -17982,6 +18020,21 @@ static void api_498(asb_script_t *s)   /* [498] FUN_8c028f88  set_global_8c1488d
  * the capacity in DAT_8c151c34; here the records are ordinary objects and
  * only the two counters plus the slot list are needed. Reset per level by
  * asb_reset_rat_pool(). */
+/* API[501]s Vorgabelicht: der DC haelt Name und Wert in 0x8c151c38 und
+ * 0x8c151c6c, und die engine-seitigen Erzeuger binden neue Objekte daran.
+ * Hier braucht es genau einen Verbraucher -- den Rattenvorrat unten, wie im
+ * ROM. Lebensdauer wie der Vorrat: eine Levelladung. */
+static char  g_default_light[64];
+static float g_default_light_value = 1.0f;
+
+void asb_default_light_set(const char *name, float value)
+{
+    if (!name) name = "";
+    snprintf(g_default_light, sizeof g_default_light, "%s", name);
+    g_default_light_value = value;
+    fprintf(stderr, "[asb] set_default_light: '%s' %g\n", g_default_light, value);
+}
+
 #define ASB_MAX_RATS 64
 static int g_rat_type;
 static int g_rat_pool_cap;
@@ -17990,6 +18043,8 @@ static int g_rat_slot[ASB_MAX_RATS];
 
 void asb_reset_rat_pool(void)
 {
+    g_default_light[0] = '\0';
+    g_default_light_value = 1.0f;
     g_rat_type = 0;
     g_rat_pool_cap = 0;
     g_rat_pool_used = 0;
@@ -18100,6 +18155,12 @@ static void api_500(asb_script_t *s)   /* [500] FUN_8c028e94  spawn_sewer_rats(c
          * auto-plays clip 0 of a same-named .AOA, which no rat has. */
         o->anim_playing = 0;
         o->anim_time    = 0.0f;
+        /* FUN_8c0b7194s letzte Zeile je Ratte: FUN_8c0c69dc(ratte,
+         * s_Sunlight_8c151c38, DAT_8c151c6c) -- das Vorgabelicht aus
+         * API[501], siehe todo.md (485). */
+        if (g_default_light[0])
+            asb_bind_object_ptr_to_named_light(o, g_default_light,
+                                               g_default_light_value);
         g_rat_slot[g_rat_pool_used + made] = mgr->count - 1;
         made++;
     }
@@ -18151,10 +18212,22 @@ static void api_501(asb_script_t *s)   /* [501] FUN_8c028efc  set_default_light_
      * 1/0 by FUN_8c0c0d4c, so it is a separate flag rather than the
      * upper half of a double -- do not fold the two together.
      *
-     * Not implemented, for API[24]'s reason (no per-object light
-     * binding on this port); popping keeps the stack balanced. */
-    asb_pop_float(s);           /* intensity/blend -> 0x8c151c6c */
-    asb_pop_ref(s);             /* light name      -> 0x8c151c38 */
+     * **2026-09-03, todo.md (485): VERDRAHTET, und der alte Schlusssatz
+     * ist falsch.** "No per-object light binding on this port" stimmt
+     * seit `API[24]`s Umsetzung nicht mehr -- dessen eigener Kommentar
+     * behauptet es auch noch, obwohl sein Rumpf
+     * `asb_bind_object_to_named_light()` ruft. Hier wird jetzt genau das
+     * gespeichert, was der DC in 0x8c151c38/0x8c151c6c ablegt, und
+     * `API[500]` bindet jede erzeugte Ratte daran -- dieselbe Stelle, an
+     * der `FUN_8c0b7194` `FUN_8c0c69dc(ratte, s_Sunlight_8c151c38,
+     * DAT_8c151c6c)` ruft.
+     *
+     * Nicht angefasst: `mine_pool.c` und `agd_loader.c` binden weiter
+     * fest an "Sunlight"/"SunLight" -- das sind im ROM ebenfalls
+     * Literale, keine Vorgabe. */
+    float dv = asb_pop_float(s);        /* intensity/blend -> 0x8c151c6c */
+    const char *dn = asb_pop_str(s);    /* light name      -> 0x8c151c38 */
+    asb_default_light_set(dn, dv);
 }
 
 static void api_502(asb_script_t *s)   /* [502] on_rat_shot (tentative) — FUN_8c028f30 -> FUN_8c0b7be4 (now traced) */

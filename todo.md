@@ -39973,3 +39973,70 @@ set_default_light_for_spawned_objects` (7/7) -- beide Beleuchtung, beide eine St
 also nach (482) Levelparameter. `src/lighting.c` und `hh_light_bindings_reset()` gibt es hier.
 
 Der Regressionslauf zu (471) steht weiter aus.
+
+---
+
+## (485) Ein stale gewordener Absatz hatte zwei weitere Handler mitgerissen
+
+Der Schritt aus (484): `API[107]` und `API[501]`, beide Beleuchtung, beide eine Stelle je Skript.
+Beide lehnten mit demselben Satz ab -- *"Not implemented, for API[24]'s reason: this port has one
+global directional light and no per-object light binding"*.
+
+Der Satz stimmt nicht mehr. `API[24]`s Rumpf ruft laengst `asb_bind_object_to_named_light()`, und
+das Protokoll jedes Levellaufs zeigt es seit Monaten:
+
+    [light] bind 'SunLight' (SUN) -> object 416 'JackHalfAction' intensity 1
+
+Nur **`API[24]`s eigener Kommentar** sagt weiterhin "Not implemented, deliberately" -- die
+Umsetzung kam spaeter, die Prosa blieb stehen. Und weil `API[107]` und `API[501]` ihre Ablehnung
+ausdruecklich *auf diesen Absatz verwiesen* ("for API[24]'s reason"), hat ein einziger nicht
+nachgezogener Satz **drei** Handler untaetig gehalten.
+
+### Verdrahtet
+
+**`API[501]`** legt Name und Wert ab, wie der DC sie in 0x8c151c38/0x8c151c6c haelt, und
+**`API[500]`** bindet jede erzeugte Ratte daran -- genau die Stelle, an der `FUN_8c0b7194`
+`FUN_8c0c69dc(ratte, s_Sunlight_8c151c38, DAT_8c151c6c)` ruft. Lebensdauer wie der Rattenvorrat.
+
+**`API[107]`** ist die Massenform: `traffic_object(i)` fuer alle `traffic_count()` Plaetze, das
+Gegenstueck zur DC-Schleife ueber die Fussgaengertabelle (`_DAT_8c2070c0`, Schrittweite 0x128).
+
+Dafuer brauchte es eine Zeigerfassung des Binders -- `traffic_object()` liefert `GameObject*`,
+keine Griffe. Die Griffform ist jetzt ihr Aufrufer, die Lichtsuche existiert weiterhin **einmal**
+(vgl. (476)).
+
+### Messung, Archiv 13 (S27_HQ_1)
+
+    [asb] set_default_light: 'Sunlight_inside' 1
+    [asb] bind_crowd_to_light: 'SunLight' 1 -> 5 von 5 Plaetzen
+
+und Archiv 20 (S37_39_MALL_SEWER):
+
+    [asb] set_default_light: 'SunLight' 1
+    [light] bind 'SunLight' (SUN) -> 'OBJECT\Rat\Sewer_Rat.AOB' intensity 1
+
+`Sunlight_inside` ist genau der Name, den `API[501]`s Kommentar als Beleg angefuehrt hatte ("der
+nur als Licht Sinn ergibt") -- er kommt jetzt auch wirklich an.
+
+Eine Bindungszeile fuer acht Ratten, weil die Bindung am **Modell** haengt
+(`hh_light_bind_sun(obj->aob_model, ...)`), nicht an der Instanz. Das ist eine echte Grenze dieses
+Ports und steht jetzt in `API[24]`s Kommentar, statt dass der Absatz eine falsche behauptet.
+
+Balken 3: 46,4% -> **46,7%** (289/619). Unerklaerte cd1-Reste: 47 -> **45**.
+
+### Die Lehre
+
+Eine Ablehnung, die auf eine **andere** Ablehnung verweist, altert doppelt: sie wird falsch, wenn
+der Verweis reparaturbeduerftig wird, und niemand prueft sie nach, weil sie ja begruendet aussieht.
+Zwei Handler haben so ein halbes Jahr stillgestanden.
+
+Praktisch: wenn ein Kommentar "for API[N]'s reason" sagt, ist `API[N]`s Rumpf zu lesen, nicht
+`API[N]`s Prosa. Der Rumpf ist die Wahrheit.
+
+### Naechster Schritt
+
+Aus derselben Liste: `API[108] spawn_skillpoint_hud_counter` (17 Stellen in 17 Skripten) und
+`API[300] reset_ingame_ui_state` (16/9). Beide HUD -- und nach (483) ist bei einem
+HUD-Etikett zuerst zu pruefen, ob es ueberhaupt HUD ist.
+
+Der Regressionslauf zu (471) steht weiter aus.

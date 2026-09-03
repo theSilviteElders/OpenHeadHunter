@@ -1,6 +1,7 @@
 /* Step-sequence / code-entry puzzle -- see seq_puzzle.h. */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "seq_puzzle.h"
 #include "asb_level.h"
@@ -33,9 +34,121 @@ void seq_puzzle_reset_all(void)
     g_seq.pos = -1;
 }
 
-/* The DC never stores the step count explicitly through this family: +0x02
- * is filled by the puzzle's constructor. Here the highest configured step
- * defines it, which is the same number and needs no separate call. */
+/* HH_SEQ_PARK_TEST=1 -- the park/restore round trip, checked at construction
+ * time (the one moment the record is provably fresh, so the probe cannot
+ * disturb a run in progress; it puts the record back afterwards).
+ *
+ * It has to raise condition flag (0xbc, 0) itself, because both halves are
+ * gated on it and no script has armed the bomb clock this early -- that gate
+ * is exactly why a plain level run shows the create line and no other. */
+static void seq_puzzle_park_selftest(void)
+{
+    const char *env = getenv("HH_SEQ_PARK_TEST");
+    if (!env || !*env || env[0] == '0') return;
+
+    SeqPuzzle saved = g_seq;
+    int  flag_was = asb_cond_flag_query(0xbc, 0);
+    asb_cond_flag_write(0xbc, 0, 1);
+
+    g_seq.score = 0x1234;      /* 4660 -- high byte 0x12, low byte 0x34 */
+    g_seq.pos   = 3;
+    g_seq.state = 3;
+    seq_puzzle_park();
+    int f4 = asb_numbered_flag_query(4), f5 = asb_numbered_flag_query(5),
+        f6 = asb_numbered_flag_query(6);
+    int state_after_park = g_seq.state;
+
+    g_seq.score = 0; g_seq.pos = 0; g_seq.armed = 0; g_seq.state = 0;
+    seq_puzzle_restore();
+
+    fprintf(stderr, "[seq-test] parken: Summe 4660 -> (%d, %d) = %d, Position 3 -> %d, "
+                    "Zustand %d\n", f4, f5, (f4 << 8) + f5, f6, state_after_park);
+    fprintf(stderr, "[seq-test] zurueck: Summe=%d Position=%d Zustand=%d scharf=%d  %s\n",
+            g_seq.score, (int)g_seq.pos, g_seq.state, g_seq.armed,
+            (g_seq.score == 4660 && g_seq.pos == 3 && g_seq.state == 3 && g_seq.armed == 1)
+                ? "RUNDLAUF OK" : "ABWEICHUNG");
+
+    /* Und die Kontrolle, dass das Tor wirkt: ohne Flagge darf nichts passieren. */
+    asb_cond_flag_write(0xbc, 0, 0);
+    g_seq.score = 999; g_seq.pos = 9;
+    seq_puzzle_park();
+    seq_puzzle_restore();
+    fprintf(stderr, "[seq-test] ohne Flagge (0xbc,0): Summe=%d Position=%d  %s\n",
+            g_seq.score, (int)g_seq.pos,
+            (g_seq.score == 999 && g_seq.pos == 9) ? "Tor haelt" : "TOR LECK");
+
+    asb_cond_flag_write(0xbc, 0, flag_was);
+    g_seq = saved;
+}
+
+/* API[448] / FUN_8c0307c0 -- the constructor. Found in todo.md (491); the
+ * comment that used to stand at note_step() below ("the DC never stores the
+ * step count explicitly through this family") was true only because this
+ * call had not been recognised as belonging to the family.
+ *
+ * The DC allocates here; this port's record is static, so the equivalent of
+ * its "pointer is still NULL" test is `count == 0` -- seq_puzzle_park()
+ * relies on that below. The DC leaves the position at 0, not -1. */
+void seq_puzzle_create(int step_count)
+{
+    memset(&g_seq, 0, sizeof(g_seq));
+    if (step_count < 0) step_count = 0;
+    if (step_count > SEQ_MAX_STEPS) step_count = SEQ_MAX_STEPS;
+    g_seq.count = (unsigned char)step_count;
+    fprintf(stderr, "[seq] angelegt: %d Schritte\n", step_count);
+    seq_puzzle_park_selftest();
+}
+
+/* API[458] / FUN_8c030c0e. The high/low split is transcribed rather than
+ * tidied: the DC biases by +0xff before the arithmetic shift and negates the
+ * masked low byte for negative values, so a negative accumulator round-trips
+ * through the two flags instead of wrapping. */
+void seq_puzzle_park(void)
+{
+    if (g_seq.count == 0) return;                  /* DC: pointer still NULL */
+    if (!asb_cond_flag_query(0xbc, 0)) return;     /* clock not running */
+
+    int t  = g_seq.score;
+    int hi = (t < 0 ? t + 0xff : t) >> 8;
+    int lo = (t < 0) ? -((-t) & 0xff) : (t & 0xff);
+
+    asb_numbered_flag_write(4, hi);
+    asb_numbered_flag_write(5, lo);
+    asb_numbered_flag_write(6, (int)g_seq.pos);
+    g_seq.state = 0;
+    fprintf(stderr, "[seq] geparkt: Summe=%d -> Flagge4=%d Flagge5=%d, "
+                    "Position=%d -> Flagge6\n", t, hi, lo, (int)g_seq.pos);
+}
+
+/* API[459] / FUN_8c030ca0 -- the counterpart to seq_puzzle_park(). */
+void seq_puzzle_restore(void)
+{
+    if (g_seq.count == 0) return;
+    if (!asb_cond_flag_query(0xbc, 0)) return;
+
+    int hi = asb_numbered_flag_query(4) & 0xff;
+    int lo = asb_numbered_flag_query(5) & 0xff;
+    g_seq.score = (hi << 8) + lo;
+    g_seq.pos   = (signed char)asb_numbered_flag_query(6);
+    g_seq.state = 3;
+    g_seq.armed = 1;
+    fprintf(stderr, "[seq] wiederhergestellt: Flagge4=%d Flagge5=%d -> Summe=%d, "
+                    "Flagge6 -> Position=%d\n", hi, lo, g_seq.score, (int)g_seq.pos);
+}
+
+/* API[457] / FUN_8c030b78 -- see the header for why this returns handles
+ * instead of touching the objects itself. */
+int seq_puzzle_highlight_targets(int *out_a, int *out_b)
+{
+    int i = g_seq.guess;
+    if (i < 0 || i >= SEQ_MAX_STEPS) i = 0;
+    if (out_a) *out_a = (int)g_seq.value_a[i];
+    if (out_b) *out_b = (int)g_seq.value_b[i];
+    return g_seq.armed ? 1 : 0;
+}
+
+/* Kept for the case the constructor never ran -- a script that configures
+ * steps without calling API[448] first still gets a usable count. */
 static void note_step(int step0)
 {
     if (step0 + 1 > (int)g_seq.count) g_seq.count = (unsigned char)(step0 + 1);

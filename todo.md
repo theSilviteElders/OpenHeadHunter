@@ -39758,3 +39758,77 @@ Aus der cd1-Liste bleiben `API[303]` (29 Stellen, noch ganz ohne Namen, nur `-> 
 Handler ohne Etikett kann die Deutung auch nicht faerben -- siehe (480).
 
 Der Regressionslauf zu (471) steht weiter aus.
+
+---
+
+## (482) Die Liste, nach der ich zehn Runden lang nicht gesucht habe
+
+Der Schritt aus (481) nannte `API[303]`. Es ist laengst belegt (`clear_record(index)`, die
+Gegenseite zu `API[302]`), und die Ablehnung haelt aus einem harten Grund: `tools/flag_bank_census.py
+--bank 0xc0` meldet **"0 bit(s) in use"** -- kein Skript im ganzen 456-Datei-Korpus setzt oder
+prueft Bank 0xc0, und die Leser sind die Journal-/Zielanzeige, die es hier nicht gibt. Ebenso
+`API[81]`: braucht den `STAT`-Ueberblendgraphen, den das Anim-Modell dieses Ports nicht kennt.
+
+Beide Male stand die Antwort schon da. Das war der Hinweis: **die Liste, die ich abarbeite, ist die
+falsche.**
+
+### Was `progress_bars.py --verbose` seit Langem sagt, aber nach stderr
+
+    blocked on a missing subsystem:            144 (43%)
+    faithful: the DC function is a no-op too:   15 ( 5%)
+    no such sentence (look here first):        173 (52%)
+
+Die dritte Gruppe ist **keine** Aussage ueber ein fehlendes Teilsystem, sondern darueber, dass
+**niemand je aufgeschrieben hat, warum der Handler untaetig ist**. 173 von 332. Sie stand nie in
+einer Rangliste, weil sie als Diagnose nach stderr geht und mein Blick an `wiring_inventory.py`s
+HAVE-Liste klebte -- einer Liste nach einer ganz anderen Achse ("gibt es das Teilsystem hier?").
+
+### Neu: `wiring_inventory.py --unexplained`
+
+Nimmt genau diese Gruppe (ueber `compute_inert_reasons()`, also wieder **eine** Regel statt einer
+zweiten Kopie, vgl. (476)) und ordnet sie nach cd1-Aufrufstellen:
+
+    API  Stellen Skripte  Etikett
+    518    79     17   bike_control_get
+    517    79     17   bike_control_2
+    374    73     72   init_menu_and_level_sfx_banks
+    154    54     52   set_hud_subrecord_field_0xe (tentativ)
+    519    51     17   bike_control_3
+     74    47      1   push_null_variant (bestaetigt)
+    610    41     15   set_music_fade_channel(kanal, pegel)
+    574    34      3   add_patrol_halt_point
+    432    30     10   cutscene_prepare(handle)
+    303    29     13   -> FUN_8c083772
+    438    25     16   play_cutscene_4xm(name)
+     81    23     12   trigger_animation_transition
+    108    17     17   spawn_skillpoint_hud_counter
+
+**70 der 173 haben cd1-Aufrufstellen, 103 keine.** Der wirkliche cd1-Rest sind also 70 Handler, und
+das ist eine Zahl, die dieses Projekt vorher nicht hatte.
+
+### Was daran auffaellt
+
+* `API[517]/[518]/[519]` sind das **Motorrad** (79/79/51 Stellen in je 17 Skripten) -- Spielmodus 6,
+  den dieser Port nicht hat. Vermutlich blockiert, aber es steht nirgends.
+* `API[374]` und `API[154]` haben **eine Stelle je Skript** (73/72 und 54/52). Dieses Verhaeltnis
+  hat schon zweimal etwas verraten: bei `API[166]` war es der Nebel des Levels, bei `API[139]` ein
+  echter Nullhandler. Ein Aufruf je Skript heisst "Levelparameter".
+* Drei Eintraege (`432`, `438`, `448`) gehoeren zur Zwischensequenz -- dem Teil, den (441)-(454)
+  schon weit gebracht haben.
+* `API[303]` und `API[81]` stehen mit drin, obwohl sie belegt sind: ihnen fehlt nur der **Satz**.
+  Beide bekommen ihn in dieser Runde nicht -- der Punkt der Liste ist, dass man ihn schreibt,
+  wenn man den Handler anfasst.
+
+### Ehrlich zum Ertrag
+
+Diese Runde verdrahtet nichts. Sie ersetzt eine erschoepfte Rangliste durch eine, die noch trägt --
+zehn Runden lang habe ich die Kandidaten nach *Aufrufzahl* gesucht und dabei ueberwiegend Handler
+gefunden, die laengst belegt und zu Recht abgelehnt waren.
+
+### Naechster Schritt
+
+`API[154] set_hud_subrecord_field_0xe`, 54 Stellen in 52 Skripten, tentativ etikettiert, und das
+HUD-Teilsystem gibt es hier (`hud_radar`, `map_hud`, `indicator`, `ui_text`, `font2d`). Nach (480)
+gilt dabei: das tentative Etikett zuerst wegdenken.
+
+Der Regressionslauf zu (471) steht weiter aus.

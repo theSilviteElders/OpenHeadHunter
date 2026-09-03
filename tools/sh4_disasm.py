@@ -224,6 +224,14 @@ def _decode_capstone_gap(rom: Rom, insn):
     individually before adding anything, so this stays a one-opcode patch
     rather than a speculative table.
 
+    Census, todo.md (475): over 0x8c010000..0x8c186000 exactly **39 `fipr`**
+    and **one `fcnvsd`** are all that a second, independently written SH-4
+    decoder finds in the words capstone rejects -- 99.9 % of the rest is
+    unknown to it as well, i.e. data. So this table is not just non-empty,
+    it is now known to be COMPLETE for this ROM. The 39 `fipr` all sit in
+    0x8c0106ac..0x8c0123b4, the vector-math library; the one `fcnvsd` is at
+    0x8c128e16, inside an FPSCR.PR-setting single->double promotion.
+
     FIPR is not exotic here: it is how this engine evaluates a plane equation
     (`fipr` of `(n.xyz, D)` against `(P.xyz, 1.0)`), so the whole per-frame
     visibility test `FUN_8c0121d8` came out as `.byte 0xed, 0xf4` and was
@@ -239,6 +247,8 @@ def _decode_capstone_gap(rom: Rom, insn):
         n = ((w >> 10) & 3) * 4
         m = ((w >> 8) & 3) * 4
         return "fipr", f"fv{m},fv{n}"
+    if (w & 0xF1FF) == 0xF0AD:                    # fcnvsd FPUL,DRn
+        return "fcnvsd", f"fpul,dr{(w >> 8) & 0xE}"
     return None
 
 
@@ -246,7 +256,7 @@ def format_instr(rom: Rom, insn, annotate=True):
     extra = _decode_capstone_gap(rom, insn)
     if extra is not None:
         mnem, ops = extra
-        note = "\t; ergaenzt, capstone kennt fipr nicht" if mnem == "fipr" else ""
+        note = f"\t; ergaenzt, capstone kennt {mnem} nicht"
         return f"0x{insn.address:08x}:\t{mnem}\t{ops}{note}"
     line = f"0x{insn.address:08x}:\t{insn.mnemonic}\t{insn.op_str}"
     if annotate:
@@ -606,6 +616,9 @@ def _rw_sets(w):
                 rd = {"fr%d" % (nn + k) for k in range(4)}
                 rd |= {"fr%d" % (mm + k) for k in range(4)}
                 return rd, {"fr%d" % (nn + 3)}, True
+            if (w & 0xF1FF) == 0xF0AD:              # fcnvsd FPUL,DRn
+                dn = (w >> 8) & 0xE
+                return {"fpul"}, {"fr%d" % dn, "fr%d" % (dn + 1)}, True
             return set(), set(), False
         return set(), set(), False
     return set(), set(), False

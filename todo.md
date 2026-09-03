@@ -39188,3 +39188,102 @@ Derselbe Nachweis wie bei den Ratten waere hier der naechste Schritt: die Stelle
 stehenbleibt, statt die fehlende Zeile als "API nicht verdrahtet" zu lesen.
 
 Und der Regressionslauf zu (471) steht weiter offen.
+
+---
+
+## (475) Ein fremder SH-4-Recompiler: was er nicht taugt, und die eine Sache, die er belegt
+
+Der Nutzer fand `distilledorion-sketch/Initial-D-Arcade-Stage-3-Native-SH-4-Recompilation-WIP-`
+(NAOMI 2, also derselbe SH-4) und fragte, ob uns das hilft. Beurteilung und die eine daraus
+gezogene Messung.
+
+### Als Codebasis: nein, und das ist keine Geschmacksfrage
+
+Es ist ein statischer AOT-Recompiler fuer **ein** Spiel. Der wiederverwendbare Kern ist
+`translator/sh4recomp.py` (13 KB, ein reiner `decode(op)`) plus `translator/codegen.py` (28 KB,
+SH-4 nach C++-Anweisungen auf einen `SH4Context`). Alles andere -- ELAN, TA/PVR, JVS, AICA,
+Interrupts, DMA, Store Queues -- ist NAOMI-2-Hardware.
+
+Drei Gruende, warum das hier nicht traegt:
+
+1. **Andere Gabelung.** Recompilation reproduziert Verhalten samt Hardwareabhaengigkeiten und
+   erklaert nichts. Dieses Projekt ist eine Reimplementierung; sein Ertrag ist das Verstaendnis,
+   und genau das messen Balken 1 und 3. Ein Recompiler benutzt davon nichts und fuegt nichts hinzu.
+2. **Falsche Hardware.** NAOMI 2 hat **ELAN**, einen T&L-Koprozessor, den der Dreamcast nicht hat,
+   und umgeht das BIOS. Wir sind Dreamcast plus **Katana/Kamui2-SDK**. Die Schnittmenge waere
+   PVR2/AICA, und dort haben wir eigene Grundwahrheit -- zuletzt (469).
+3. **`license: null`.** Keine Lizenzdatei, also keine Erlaubnis zur Uebernahme. Nichts davon liegt
+   in diesem Repo; der zweite Dekoder wurde im Scratchpad benutzt und dort gelassen.
+
+Zur Einordnung, ohne Wertung: 68 Commits, angelegt 2026-08-16, und 30 `CURRENT_CHECKPOINT_*`-Dateien
+aus zweieinhalb Wochen mit Versionsnummern V2396..V2462. Belegprosa daraus wuerde ich pruefen, bevor
+ich eine Zahl uebernehme.
+
+### Als Kontrollarm: ja, genau einmal, und es hat sich gelohnt
+
+Wir haengen an **einem** Dekoder. Das hat schon gekostet: `CS_MODE_SH4A` meldete null `fsqrt` im
+ganzen ROM, aufgefallen nur an einem Kontrollfall. Ein unabhaengig geschriebener zweiter Dekoder ist
+also genau das fehlende Gegenstueck. Neu: `tools/decoder_census.py`.
+
+Es teilt das ROM in **drei** Toepfe statt zwei, weil "nicht dekodiert" fuer sich nichts sagt:
+
+    Fenster 0x8c010000..0x8c186000   765952 Woerter
+      1 dekodiert        654753   85,5 %
+      2 beweisbar Daten   43943    5,7 %   (Ziel einer PC-relativen Ladung aus Topf 1)
+      3 Rest              67256    8,8 %
+
+Topf 2 ist der Punkt: ein Literalpool ist keine Dekoderluecke, und er beweist sich selbst -- eine
+dekodierte Instruktion nennt die Adresse als ihren eigenen Operanden. Topf 3 lief dann durch den
+fremden Dekoder:
+
+      auch dort unbekannt  67216   99,9 % von Topf 3  -> Daten
+      von ihm benannt         40
+
+**40 Woerter im ganzen ROM.** 39 mal `fipr`, einmal `fcnvsd`.
+
+### Was das ueber unser Werkzeug sagt
+
+`fipr` kennt `tools/sh4_disasm.py` bereits -- (205) fand es von Hand, weil `FUN_8c0121d8` zweimal
+falsch gelesen worden war. Neu ist nicht der Fund, sondern die **Vollstaendigkeitsaussage**: es sind
+exakt 39, alle zwischen 0x8c0106ac und 0x8c0123b4, also in der Vektormathematik-Bibliothek, und
+kein weiteres capstone-Loch existiert. Die Ergaenzungstabelle dort ist fuer dieses ROM **komplett**
+-- das liess sich vorher nicht sagen.
+
+Bis auf eines: **`fcnvsd fpul,dr2` bei 0x8c128e16** stand als `.byte 0xad, 0xf2` mitten in einer
+Funktion. Der Zusammenhang laesst keinen Zweifel:
+
+    sts   fpscr,r3
+    mov.l 0x00080000,r2      ; PR-Bit (19) = doppelte Genauigkeit
+    fmov  @r1,fr3
+    or    r2,r3
+    flds  fr3,fpul           ; einfach -> FPUL
+    lds   r3,fpscr           ; ab hier doppelte Genauigkeit
+    fcnvsd fpul,dr2          ; <- war unsichtbar
+    fmov  fr2,fr4
+
+Eine lehrbuchmaessige float-nach-double-Beforderung. Ergaenzt, samt Registerwirkung fuer die
+Signaturerkennung (liest `fpul`, schreibt `fr2`/`fr3`). Es ist die einzige Stelle im ROM.
+
+### Und die Sonde log wieder, bis der Kontrollpunkt sie stellte
+
+Erster Lauf: 76,5 % dekodiert, und der fremde Dekoder "fand" 65620 angeblich fehlende Befehle,
+darunter 12811 `fmovs_ld`. Das waere ein spektakulaerer Bericht gewesen -- und er war falsch.
+Zwei eigene Fehler:
+
+* `md.skipdata` ueberspringt in der Vorgabe **ein** Byte, nicht zwei, und dekodiert alles Folgende
+  auf ungerader Adresse.
+* Ich hatte den Modus selbst gebaut und `CS_MODE_SHFPU` vergessen -- das Flag, neben dem in
+  `sh4_disasm.py` seit jeher *"Don't change this"* steht.
+
+Aufgefallen ist beides an einer einzigen Zeile: `FUN_8c048842`, von Hand gelesen in (467), muss
+68 von 68 Woertern liefern und lieferte 54. Das Werkzeug prueft diesen Punkt jetzt bei jedem Lauf
+und sagt ausdruecklich, dass die Zahlen darunter nichts bedeuten, wenn er nicht aufgeht.
+
+Dritter Vorfall dieser Sitzung nach (468) und (474): **eine Sonde ohne Kontrollpunkt liefert
+plausible Zahlen, und plausibel ist nicht richtig.**
+
+### Naechster Schritt
+
+Nichts hieran ist offen. Der Regressionslauf zu (471) steht weiter aus, und aus der cd1-Rangliste
+bleiben `API[41]` und `API[245]` mit je zwei Stellen -- vorher nach (473) die fuellenden
+Geschwister zaehlen.

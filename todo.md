@@ -39680,3 +39680,81 @@ Skripte) und `API[386] start_value_interpolation` (53 Stellen). Bei `[378]` ist 
 Materialbegriff schon belegt (`project_act_surface_mask`), das ist der bessere Anfang.
 
 Der Regressionslauf zu (471) steht weiter aus.
+
+---
+
+## (481) `API[386]` ist der globale Effektpegel -- der Verbraucher lag hinter einem Aufruf, nicht hinter einem Literal
+
+Der Schritt aus (480) nannte `API[378]`. Beim Nachsehen steckt der Schrittklang mitten im
+Arbeitsstand des Nutzers (`asb_vm.c`s `[klang-test]` misst gerade die Materialverteilung des
+Weltbaums) -- also nicht angefasst. Stattdessen `API[386] start_value_interpolation (tentative)`,
+53 cd1-Stellen in 45 Skripten, und als einziger der oberen cd1-Posten noch **nicht** belegt.
+
+Offen stand: *"exact purpose of the value itself (a fog distance? a fade level? a generic tween
+target?) not confirmed; no consumer of `_DAT_8c270b50` was checked this pass."*
+
+### Erst der Datensatz, aus dem Befehlsstrom
+
+`FUN_8c0c8a78(r4 = Dauer, fr4 = Ziel)`:
+
+    Dauer == 0 : *0x8c270b50 = Ziel; *0x8c270b54 = Ziel; *0x8c270b58 = 0
+    sonst      : *0x8c270b58 = (Ziel - *0x8c270b50) / Dauer
+
+Drei Worte -- **aktuell, Ziel, Rate** -- bei 0x8c270b50..0x8c270b5b. Nebenbei damit erledigt:
+Ghidras `fRam8c270b5c` im alten Kommentar suggerierte ein viertes Feld, das mit dem
+Simulationsparameterblock aus (478) kollidiert waere. Es gibt kein viertes Feld; (478) steht.
+
+### Dann der Verbraucher
+
+Der Literalscan aus (478) sagt: **alle 17 Zugriffe** auf die drei Felder liegen im Block
+0x8c0c8a78..0x8c0c8b28. Der Wert verlaesst ihn nie ueber ein Literal -- er verlaesst ihn ueber
+einen **Aufruf**, und das ist die letzte Zeile des Schrittwerks:
+
+    FUN_8c0c8ad4:  aktuell += Rate; am Ziel klemmen, Rate = 0
+                   FUN_8c02e3c8(aktuell)
+    FUN_8c02e3c8:  DAT_8c14882c = (int)(aktuell * DAT_8c148834)
+                   DAT_8c148830 = DAT_8c148838
+
+`DAT_8c148834` steht im Abbild auf **11**, `DAT_8c148838` auf **15**. Und `DAT_8c14882c` geht in
+`FUN_8c02ccbc` und `FUN_8c02d0ce` an
+
+    _acDigiPlayWithParameters(port, adr, laenge, 0, **volume**, **pan**, ...)
+
+also an den Abspielpfad des Klangmoduls, dessen Initialisierung (`FUN_8c02c3d0`)
+`_acSetTransferMode`, `_acSystemGetBaseOfSoundMemory` und `_acDigiOpen` ruft. Der Nachbarwert 15
+ist die Mitte des AICA-Panoramas und aendert sich nie; im Ausschaltzweig steht ausdruecklich
+`volume = 0, pan = 0xf`.
+
+**`API[386]` ist also der globale Effektpegel, wahlweise ueber N Bilder eingeblendet.** Die
+Korpuswerte passen genau: 0.0 bis 1.0 in Zehntelschritten, Dauer meist 0, sonst 10 oder 20 Bilder.
+
+### Verdrahtet
+
+`pos_audio_set_sfx_level(target, frames)` in `positional_audio.c`: Ziel und Rate wie im ROM,
+Schritt in `pos_audio_tick()`, angewandt als **OpenAL-Hoererverstaerkung** -- dieselbe Wirkung, eine
+Zahl fuer alle Quellen. Die `x11`-Quantisierung ist **nicht** nachgebaut: das ist die Aufloesung des
+AICA, nicht Teil der Bedeutung.
+
+    Archiv 20  S37_39_MALL_SEWER   0.90 (sofort)
+    Archiv 12  S22_GS              0.00 (sofort)
+    Archiv 15  S27_HQ_3            0.50 (sofort)
+
+Balken 3: 46,2% -> **46,4%** (287/619).
+
+### Die Lehre, und sie ist neu
+
+(478) hat gezeigt, wie man beweist, dass ein Leser **nicht** ueber ein Literal erreichbar ist. Hier
+war genau dieselbe Lage -- und der Verbraucher war trotzdem findbar, weil der Wert den Block per
+**Argument** verlaesst. `reference_find_writers` kennt diese Gestalt seit Langem fuer *Schreiber*
+("Zeigerargument: der Aufrufer enthaelt gar keinen Store"); fuer *Leser* stand sie nirgends.
+
+**Wenn alle Literalzugriffe auf ein Global in einem Block liegen, ist der naechste Schritt nicht
+Aufgeben, sondern: welchen Aufruf macht dieser Block?**
+
+### Naechster Schritt
+
+Aus der cd1-Liste bleiben `API[303]` (29 Stellen, noch ganz ohne Namen, nur `-> FUN_8c083772`) und
+`API[81] trigger_animation_transition` (23 Stellen). `API[303]` ist der ehrlichere Anfang: ein
+Handler ohne Etikett kann die Deutung auch nicht faerben -- siehe (480).
+
+Der Regressionslauf zu (471) steht weiter aus.

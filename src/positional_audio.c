@@ -655,8 +655,45 @@ int pos_audio_emitter_volume(int handle, float *a, float *b)
     return 1;
 }
 
+/* --- API[386]: globaler Effektpegel mit Blende (todo.md 481) --- */
+static float s_sfx_level   = 1.0f;
+static float s_sfx_target  = 1.0f;
+static float s_sfx_rate    = 0.0f;
+
+float pos_audio_sfx_level(void) { return s_sfx_level; }
+
+void pos_audio_set_sfx_level(float target, int frames)
+{
+    if (target < 0.0f) target = 0.0f;
+    if (target > 1.0f) target = 1.0f;
+    s_sfx_target = target;
+    if (frames <= 0) {                 /* FUN_8c0c8a78s Sofortzweig */
+        s_sfx_level = target;
+        s_sfx_rate  = 0.0f;
+    } else {
+        s_sfx_rate = (target - s_sfx_level) / (float)frames;
+    }
+    alListenerf(AL_GAIN, s_sfx_level);
+}
+
+/* FUN_8c0c8ad4s Schrittwerk: um die Rate weiterruecken, am Ziel klemmen
+ * und die Rate loeschen. */
+static void sfx_level_step(void)
+{
+    if (s_sfx_rate == 0.0f) return;
+    s_sfx_level += s_sfx_rate;
+    if ((s_sfx_rate > 0.0f && s_sfx_level >= s_sfx_target) ||
+        (s_sfx_rate < 0.0f && s_sfx_level <= s_sfx_target)) {
+        s_sfx_level = s_sfx_target;
+        s_sfx_rate  = 0.0f;
+    }
+    alListenerf(AL_GAIN, s_sfx_level);
+}
+
 void pos_audio_tick(void)
 {
+    sfx_level_step();
+
     if (!s_enabled) return;
     ObjectManager *mgr = objman_get_global();
 

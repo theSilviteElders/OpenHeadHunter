@@ -6702,7 +6702,7 @@ static void api_153(asb_script_t *s)   /* [153] FUN_8c023bb0  set_cheap_shadow_m
     asb_pop_float(s);
 }
 
-static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4  set_hud_subrecord_field_0xe (tentative) */
+static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4  set_draw_gate_and_scale(obj, value) -- kein HUD, s.u. */
 {
     /* DC: pops (short value, obj handle), and if the object's
      * `obj+0x1b8` sub-record pointer is non-null, writes the popped
@@ -6713,11 +6713,50 @@ static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4  set_hud_subrecord_
      * across 52 different scripts. Ground-truthed via FUN_8c023be4.
      * This port's `GameObject` doesn't model that DC-only sub-record,
      * so pop the 2 values to keep the stack balanced (previous stub
-     * popped nothing — same bug class as API[397] etc.). */
+     * popped nothing — same bug class as API[397] etc.).
+     *
+     * **2026-09-03, todo.md (483): der Leser ist gefunden, und "HUD" im
+     * Etikett ist falsch.** Nichts an diesem Feld beruehrt eine Anzeige.
+     * `FUN_8c0c4ce0` liest `obj[0x1b8]` und benutzt beide Felder:
+     *
+     *     rec = obj[0x1b8]
+     *     v = (short)rec[0xe]          <- DIESE API
+     *     if (v == 0) return;          <- 0 heisst: gar nicht zeichnen
+     *     ... etwas / (char)rec[0xc]   <- API[155]s Feld, als Teiler
+     *     for (i = 0; i < (char)rec[0xc]; i++)
+     *         ... 0x20-Byte-Pakete an _DAT_8c240048 (die TA-Warteschlange)
+     *
+     * Also: `+0xe` ist ein **Torwert** (0 = nichts zeichnen) und geht
+     * danach in die Rechnung ein; `+0xc` ist die **Anzahl der
+     * Wiederholungen** und zugleich ihr Teiler. Gezeichnet werden N
+     * gleich grosse 32-Byte-Pakete -- die Gestalt einer wiederholten
+     * Flaeche, nicht einer Anzeige.
+     *
+     * Korpus, 54 cd1-Stellen in 52 Skripten, also eine je Skript:
+     *   ANGELA_F1      API[95]('Hero') -> API[154](held, **300**)
+     *   ANGELA_F1_AS   ein Skriptobjekt   -> API[154](obj, **0**)
+     *   LICENCE_A01    API[14](Typ 2), API[51], API[215]
+     *                  -> API[154](obj, **300**), gleich darauf
+     *                     `OSD\SpeedMeter` -- also das Motorrad
+     *
+     * 300 fuer Held und Fahrzeug, 0 fuer eine Requisite.
+     *
+     * OFFEN, und ausdruecklich nicht behauptet: **was** gezeichnet wird.
+     * Die Nachbarschaft legt Schatten nahe -- `API[153]` direkt davor ist
+     * `set_cheap_shadow_mode`, und die Motorradstelle ruft zwei Befehle
+     * vorher `API[51]`, das den Objekttyp aus den Modifier-Volumes nimmt
+     * (todo.md (469)). Aber Nachbarschaft ist in
+     * diesem Projekt schon oft danebengegangen, und eine
+     * Modifier-Volume-Abschaltung *und* ein Schattenwert am selben Objekt
+     * waere erklaerungsbeduerftig. Der Name bleibt deshalb offen statt
+     * geraten -- das Etikett heisst jetzt nach dem, was belegt ist.
+     *
+     * Nicht umgesetzt: dieser Port modelliert `obj+0x1b8` nicht, und was
+     * die Schleife zeichnet, ist nicht benannt. */
     asb_pop_int(s); asb_pop_int(s);
 }
 
-static void api_155(asb_script_t *s)   /* [155] FUN_8c023c1c  set_hud_marker_subrecord_field(value, obj) (tentative) */
+static void api_155(asb_script_t *s)   /* [155] FUN_8c023c1c  set_draw_repeat_count(obj, count) -- kein HUD, siehe API[154] */
 {
     /* DC: pops (byte value, obj handle), and if the object's obj+0x1b8
      * sub-record pointer is non-null, writes the byte into

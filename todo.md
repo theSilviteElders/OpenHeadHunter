@@ -39620,3 +39620,63 @@ Weltkoordinaten (`-9400, 1100, -950, ...`), also sehr wahrscheinlich **etwas and
 trotz der gemeinsamen Globalen.
 
 Der Regressionslauf zu (471) steht weiter aus.
+
+---
+
+## (480) Der "Effektpool" ist auch Nebel -- API[167]/[168] sind Nebelvolumen
+
+Der Schritt aus (479): pruefen statt glauben, ob `API[167]`/`[168]` wirklich denselben Pool wie
+`[166]` benutzen. Sie tun es -- nur ist es kein Effektpool.
+
+`FUN_8c071a18` ruft je lebendem Eintrag `FUN_8c071700(0x8c237590 + i*0x28)`. Diese Funktion liest
+und **schreibt** `0x8c2371f4`, indiziert als `*(int*)(x-0x4c) * 4 + 0x8c2371f4` -- also genau die
+128-Float-Nebelkurve, die (479) bis zum `_kmSetFogTable` verfolgt hat. Ein Pooleintrag ist keine
+gezeichnete Linie, sondern eine **Aenderung an der Nebelkurve**.
+
+Rueckwirkend passt damit auch eine Zahl, die im alten Kommentar nur herumstand: `FUN_8c071c98`
+legt "2 auxiliary tables (30 and 129 entries)" an. **129 = die 128 Kurvenstuetzstellen plus eins.**
+
+### Was die Skripte uebergeben
+
+Vier der acht Stellen haben Literale:
+
+    (-9400, 1100,  -950, 1200, 0.058, 0.093, 30, 0.8, 1200)
+    ( 6500, 1400, 24500,  900, 0.14,  0.093, 30, 0.8,  400)
+    ( 4000, 1400, 21300, 1200, 0.058, 0.093, 30, 0.8, 1200)
+    ( 4830, -250, 17080, 6349, 0.4,   0,      0,  0,     0)
+
+Feld 1..3 sind Weltkoordinaten in Levelgroessenordnung, Feld 4 ein Radius (900..6349), und die
+Felder 6..8 sind in drei von vier Faellen **identisch** -- Autorenkonstanten, keine Streuung. Das
+liest sich als **Nebelvolumen an einem Ort**: in der Naehe dieses Punktes wird die Kurve anders.
+
+Was die neun Felder einzeln bedeuten, ist damit **nicht** belegt und wird nicht behauptet;
+`FUN_8c071700` sind 662 Zeilen FPU-Nebel.
+
+### Zurueckgezogen
+
+*"9 floats ... read as a generic line/trail/marker visual-effect pool (candidates: bullet tracers,
+debug/gizmo lines)"*. Die Vermutung war ausdruecklich als tentativ markiert und ist jetzt widerlegt.
+Zusammen mit (479) sind `API[166]`, `[167]` und `[168]` **ein** System: Grundnebel plus ortsabhaengige
+Aenderungen daran.
+
+### Nicht umgesetzt, ohne Umweg
+
+Der Nebel dieses Ports ist das globale GL-Modell: eine Farbe, zwei Entfernungen, eine Dichte. Ein
+ortsabhaengiges Volumen liesse sich nur **erfinden**, nicht portieren -- und die Feldbedeutung ist
+ohnehin offen. `API[166]` bleibt der Teil, der hier ankommt, und der ist seit (479) verdrahtet.
+
+### Was diese zwei Runden zusammen zeigen
+
+Beide Handler trugen ein tentatives Etikett aus einer frueheren Runde (`add_pooled_effect_colored`,
+`add_pooled_effect`), und beide Etiketten haben die Deutung danach **gesteuert**: der Kommentar zu
+`[166]` sprach von "2 points/vectors", weil ein Effektpool Punkte hat -- in Wahrheit sind es zwei
+Entfernungen und eine Dichte. Ein tentativer Name faerbt alles, was danach hineingeschrieben wird.
+Dieselbe Lehre wie bei `API[368]`, `API[88]` und `API[325]`; hier kostete sie zwei Runden.
+
+### Naechster Schritt
+
+Aus der cd1-Liste bleiben nach (476) noch `API[378] enable_material_sound_set` (72 Stellen, 45
+Skripte) und `API[386] start_value_interpolation` (53 Stellen). Bei `[378]` ist der
+Materialbegriff schon belegt (`project_act_surface_mask`), das ist der bessere Anfang.
+
+Der Regressionslauf zu (471) steht weiter aus.

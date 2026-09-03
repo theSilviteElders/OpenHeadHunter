@@ -7412,7 +7412,7 @@ static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04  set_fog(near, dens
                     "[Faktor %.2f unbenutzt]\n", near_d, far_d, density, r, g, b, factor);
 }
 
-static void api_167(asb_script_t *s)   /* [167] add_pooled_effect(9 floats) -> handle (tentative) — FUN_8c023f9c -> FUN_8c071af8 */
+static void api_167(asb_script_t *s)   /* [167] add_fog_volume(9 floats) -> handle — FUN_8c023f9c -> FUN_8c071af8 */
 {
     /* DC: pops 9 floats, packs them into a 0x28-byte record, forwards it
      * to FUN_8c071af8 — the **add/enqueue** call for a confirmed generic
@@ -7430,12 +7430,42 @@ static void api_167(asb_script_t *s)   /* [167] add_pooled_effect(9 floats) -> h
      * int result. Ground-truthed via FUN_8c023f9c -> FUN_8c071af8 ->
      * FUN_8c071c98/FUN_8c071a18/FUN_8c071a00. Pop the 9 values and push
      * a 0 sentinel (previous stub did neither — same bug class as
-     * API[397] etc.); no such pool exists on this port. */
+     * API[397] etc.); no such pool exists on this port.
+     *
+     * **2026-09-03, todo.md (480): es ist NEBEL, wie API[166].** Die
+     * Vermutung "line/trail/marker, vielleicht Leuchtspuren oder
+     * Debug-Linien" ist zurueckgezogen. `FUN_8c071700`, das
+     * `FUN_8c071a18` je lebendem Eintrag aufruft, liest und **schreibt**
+     * `0x8c2371f4` -- genau die 128-Float-Nebelkurve, die (479) bis zum
+     * `_kmSetFogTable` verfolgt hat, indiziert als
+     * `*(int*)(x-0x4c) * 4 + 0x8c2371f4`. Ein Eintrag dieses Pools ist
+     * also kein gezeichneter Effekt, sondern eine **Aenderung an der
+     * Nebelkurve**.
+     *
+     * Damit stimmt die alte Aussage "dieselben Globalen wie API[166]"
+     * -- nur eben nicht fuer einen Effektpool. Auch die 129 Eintraege
+     * der einen Hilfstabelle aus `FUN_8c071c98` lesen sich jetzt: das
+     * sind die 128 Kurvenstuetzstellen plus eins.
+     *
+     * Die vier Korpustupel mit Literalen stuetzen "Nebelvolumen":
+     *     (-9400, 1100,  -950, 1200, 0.058, 0.093, 30, 0.8, 1200)
+     *     ( 6500, 1400, 24500,  900, 0.14,  0.093, 30, 0.8,  400)
+     *     ( 4000, 1400, 21300, 1200, 0.058, 0.093, 30, 0.8, 1200)
+     *     ( 4830, -250, 17080, 6349, 0.4,   0,      0,  0,     0)
+     * Feld 1..3 sind Weltkoordinaten in der Groessenordnung echter
+     * Levelmasse, Feld 4 ein Radius, und die Felder 6..8 sind in drei
+     * von vier Faellen **identisch** -- also Autorenkonstanten.
+     *
+     * NICHT umgesetzt, und diesmal ohne Umweg: der Nebel dieses Ports ist
+     * das globale GL-Nebelmodell mit einer Farbe und zwei Entfernungen.
+     * Ein ortsabhaengiges Nebelvolumen liesse sich nur erfinden, nicht
+     * portieren. Was die neun Felder einzeln bedeuten, ist ohnehin nicht
+     * belegt -- `FUN_8c071700` sind 662 Zeilen FPU-Nebel. */
     for (int i = 0; i < 9; i++) asb_pop_float(s);
     asb_push_int(s, 0);
 }
 
-static void api_168(asb_script_t *s)   /* [168] remove_pooled_effect(handle) (tentative) — FUN_8c024038 -> FUN_8c071b78 */
+static void api_168(asb_script_t *s)   /* [168] remove_fog_volume / remove_pooled_effect(handle) (tentative) — FUN_8c024038 -> FUN_8c071b78 */
 {
     /* DC: pops 1 int (handle), forwards it to FUN_8c071b78 — the
      * **remove** call for the same pooled-record system `API[167]`/

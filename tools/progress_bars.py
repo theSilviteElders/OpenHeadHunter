@@ -155,7 +155,26 @@ _BLOCKED_PHRASES = (
     "renderer has no",              # api_153
     "no consumer of that",          # api_006, api_156, api_498
     "exists to consume it",         # api_601
+    # todo.md (489): a SECOND pass with a high-recall regex instead of guessed
+    # substrings found 23 more already-explained handlers, ten of them sharing
+    # one phrasing the list missed by a single word -- it had "not modeled on
+    # this port" but not "no such X IS modeled on this port". Each entry below
+    # was read before its phrase was added.
+    "modeled on this port", "modelled on this port",
+    "doesn't exist yet",            # api_265
+    "doesn't model",                # api_545
+    "no disc-swap",                 # api_561, api_596
+    "not behaviorally implemented", # api_521
+    "not modeled here",             # api_583
+    "nothing in the shipped game",  # api_276
 )
+
+# The forward-looking fix, since two rounds of widening this list have now
+# both been needed: a handler comment may state its reason as an explicit
+# marker instead of prose. `INERT: <reason>` is authoritative and needs no
+# phrase to match, so a newly written refusal never has to guess which words
+# the classifier happens to know.
+_INERT_MARKER = "inert:"
 
 
 _NOOP_PHRASES = (
@@ -190,7 +209,7 @@ def compute_inert_reasons():
         flat = _flatten_comment(body)
         if any(ph in flat for ph in _NOOP_PHRASES):
             faithful.append(idx)
-        elif any(ph in flat for ph in _BLOCKED_PHRASES):
+        elif _INERT_MARKER in flat or any(ph in flat for ph in _BLOCKED_PHRASES):
             blocked.append(idx)
         else:
             open_.append(idx)
@@ -366,7 +385,11 @@ def main():
           " ingestion and both saturated; Bar 3 is the one that still has room, and it is deliberately the"
           " pessimistic reading. None of the three implies the game is playable at 100%; all are necessary, none is"
           " sufficient. Regenerate: `python3 tools/progress_bars.py` (`--verbose` also lists the extension breakdown"
-          " and the inert API indices). Recompute after implementing/relabeling ASB APIs, wiring an existing API to a"
+          " and the inert API indices). `--verbose` also splits the inert handlers by WHY they are inert; that split"
+          " reads the handler comments, so a handler whose reason is written in wording the phrase list does not know"
+          " counts as unexplained and lands back on the work queue. Write a new refusal as an explicit `INERT: <reason>`"
+          " marker in the comment -- that is recognised outright and needs no phrase to match."
+          " Recompute after implementing/relabeling ASB APIs, wiring an existing API to a"
           " real subsystem, or adding a new file-format loader."
           )
     print()

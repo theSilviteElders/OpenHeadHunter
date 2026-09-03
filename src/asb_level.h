@@ -143,6 +143,21 @@ void asb_items_link_level_script(void);
 int  asb_numbered_flag_query(int id);
 void asb_numbered_flag_write(int id, int value);
 
+/* Die Vorgabe-Eintrittsposition aus der Szenenregistratur des Motors
+ * anwenden, wenn kein Skript eine gestellt hat (todo.md 494).
+ *
+ * `asb_apply_level_spawn()` haengt an `API[226]`/`load_collision_resource`
+ * und laeuft daher nur in Levels, deren Skript eine `.ACT` laedt. Die
+ * sechzehn LICENCE_*-Rennen haben ihre Kollision aus der `.ASW` und rufen
+ * das nie -- und ausgerechnet sie haben ueberhaupt nur in der Registratur
+ * eine Eintrittsposition (siehe scene_registry.h). Diese Funktion ist der
+ * zweite Aufrufort dafuer; sie tut nichts, wenn schon ein Anker steht.
+ *
+ * `archive_name` ist der Name des offenen Archivs (mit oder ohne
+ * `AHFDATA_`-Praefix und `.AHF`-Endung) -- in diesen Levels gibt es kein
+ * Skript, aus dem sich der Levelname ableiten liesse. */
+void asb_apply_registry_spawn(const char *archive_name);
+
 /* API[96]/[97] -- der Ressourcen-Geltungsbereich (todo.md 492).
  * `push` merkt sich den Stand der Registraturen, `pop` setzt sie darauf
  * zurueck. Der DC verschachtelt sie ueber eine verkettete Liste; hier

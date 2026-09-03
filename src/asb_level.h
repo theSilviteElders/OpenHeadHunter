@@ -143,6 +143,14 @@ void asb_items_link_level_script(void);
 int  asb_numbered_flag_query(int id);
 void asb_numbered_flag_write(int id, int value);
 
+/* API[96]/[97] -- der Ressourcen-Geltungsbereich (todo.md 492).
+ * `push` merkt sich den Stand der Registraturen, `pop` setzt sie darauf
+ * zurueck. Der DC verschachtelt sie ueber eine verkettete Liste; hier
+ * reicht ein kleiner Stapel, weil kein Skript im Korpus tiefer als eins
+ * geht. */
+void asb_res_scope_push(void);
+void asb_res_scope_pop(void);
+
 int  asb_cond_flag_query(int bank, int bit);
 void asb_cond_flag_write(int bank, int bit, int value);
 

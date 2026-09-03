@@ -40582,3 +40582,83 @@ scroll_mainmenu_items` geschrumpft -- beide je eine Stelle. Die Vierergruppe des
 (`API[486]/[488]/[490]/[492]`, 16 Stellen) ist jetzt die groesste zusammenhaengende Gruppe;
 `API[488]` gehoert nach (488) allerdings nicht dazu. Vorher lohnt dieselbe Probe wie hier:
 **erst die vier ROM-Ruempfe lesen, dann entscheiden, ob es eine Gruppe ist.**
+
+## (492) `API[96]/[97]` sind Ressourcen-Geltungsbereiche -- und beantworten eine offene Frage von (239)
+
+(491) schrieb als naechsten Schritt: erst die vier ROM-Ruempfe der Rennen-Gruppe lesen, dann
+entscheiden. Getan -- und die Antwort ist wieder eine Absage, aber diesmal mit einem Fund
+daneben, der mehr wert ist als die Gruppe.
+
+### Die Rennen-Gruppe: gelesen, abgelehnt
+
+`API[486]` (`FUN_8c0b0730`) legt **0x48c Byte** an -- exakt `0x2c` Kopf plus **acht** Saetze zu
+`0x8c`. `API[490]` (`FUN_8c0b06e0`) traegt Satz 0 unter dem Namen `JACK_WADE` ein und setzt
+Startzeit (`+0x14`) und Frist (`+0x0c` = Start + 5000). `API[492]` nullt den Zeiger.
+`API[487]` spawnt **16 nummerierte Marker plus zwei besondere** -- alle ueber den bestaetigten
+Erzeuger, alle sofort **versteckt** (Sichtbarkeitsbyte 0).
+
+Genau daran scheitert es: der Port koennte die achtzehn Objekte anlegen, aber niemand macht sie
+je sichtbar -- das taete die Rennschleife, die es hier nicht gibt. `API[488]` gehoert ohnehin
+nicht dazu (das bestaetigt (488)); sein Rumpf `FUN_8c0b09e0` spiegelt die Vertexliste eines
+gespawnten Modells (Y/Z tauschen und negieren) und zeichnet eine Beschriftung -- ein eigenes
+Thema.
+
+### Der Fund daneben
+
+Statt zum naechsten Etikett zu gehen, den naechsten **Rumpf** gelesen -- die Lehre aus (491).
+`API[96]`/`FUN_8c09baec` legt 0x48 Byte an, kopiert **siebzehn Registraturzaehler** hinein und
+haengt den Satz vor `DAT_8c151440`. `API[97]`/`FUN_8c09bbfc` holt alle zurueck **und `memset`t
+den Arenaspeicher zwischen der gemerkten und der aktuellen Marke** (`_DAT_8c24a510`).
+
+Das ist kein „Motorzustand sichern". Das ist ein **Geltungsbereich fuer Ressourcen**: alles, was
+zwischen `push` und `pop` angelegt und registriert wurde, ist danach weg.
+
+Zwei der siebzehn Zaehler sind genau die, die dieser Port fuehrt: `_DAT_8c24dabc` und
+`DAT_8c151864` sind die beiden Zaehler von `FUN_8c0a1914` -- und dessen Portfassung ist
+`asb_named_res_register()` (steht so in `object_type.h`).
+
+### Und damit ist eine alte offene Frage beantwortet
+
+Die Lebensdauer der `asb_named_res`-Tabelle haengt in diesem Port an `asb_manager_clear()`, also
+je Levelskript. Der Kommentar dort traegt eine Rueckname von todo.md (239): sie ans **Archiv** zu
+haengen war falsch und wurde zurueckgenommen -- aber welches die *richtige* Grenze ist, stand
+nirgends.
+
+**Die Skripte sagen es.** `MAINMENU.ASB` klammert seinen ganzen Rumpf in ein Paar (Anweisung 0
+und 96), `GAMEEND.ASB` genauso, und `HEADHUNTER.ASB` **dreht** den Bereich an einer Levelgrenze
+um: `pop` bei 174, `push` bei 175. Die Grenze ist der Bildschirm, nicht das Archiv und nicht das
+Levelskript.
+
+> Eine Frage, die drei Jahre in einem Kommentar als „nicht das Archiv, aber was dann?" steht,
+> war die ganze Zeit im **Korpus** beantwortet -- man musste nur die zwei APIs lesen, die sie
+> setzen. Und die hiessen `push_engine_state_context`, was klingt, als ginge es um etwas
+> anderes.
+
+### Umgesetzt und gemessen
+
+`asb_res_scope_push()`/`_pop()` (Stapel statt verketteter Liste -- kein Skript im Korpus
+verschachtelt tiefer als eins) plus `objtype_truncate()`, weil die Typdatensaetze an denselben
+Griffen haengen: ueberlebte ein Datensatz seinen Griff, erbte ihn der naechste Nutzer.
+
+    [asb] res_scope push (Ebene 1) bei named_res=1
+    [asb] res_scope pop (Ebene 1): 2 Eintraege frei, named_res=1 objtype=0
+    [res-test] aussen=1 innen=3 (Typdatensaetze 1) nach pop=1 (Typdatensaetze 0)  GRENZE HAELT
+    [res-test] Griff 1 nach pop: PROBE\AUSSEN  aeusserer Eintrag bleibt
+
+Der zweite Arm ist der wichtige: der Eintrag **vor** dem `push` ueberlebt. Ohne ihn waere „nach
+pop = 1" auch mit einem Totalloeschen vereinbar gewesen.
+
+Die Sonde haengt an `asb_named_res_reset()`, dem einen Moment, in dem die Tabelle nachweislich
+leer ist -- die drei Skripte, die `API[96]`/`[97]` wirklich rufen, fuehrt dieser Port naemlich
+gar nicht aus. Das ist auch die ehrliche Grenze dieser Umsetzung: **sie ist belegt, aber im
+normalen Lauf noch ohne Aufrufer.**
+
+Balken 3: 47,7 -> **48,0 % (297/619)**. Unerklaerte cd1-Eintraege 25 -> **23**.
+
+### Naechster Schritt
+
+Die drei Skripte mit `API[96]`/`[97]` sind MAINMENU, GAMEEND und HEADHUNTER -- also genau die
+Bildschirme, die dieser Port nicht als Skript ausfuehrt. Das ist der eigentliche naechste
+Hebel: **`HEADHUNTER.ASB` als Startskript wirklich laufen lassen.** Es ist das erste Skript des
+Spiels, es klammert seinen Aufbau in einen Geltungsbereich, und (nach (239)) haengt daran auch,
+welche Ressourcen ein Level ueberhaupt erbt.

@@ -40417,3 +40417,85 @@ zweier Umsetzungen. Die Rennvierergruppe `API[486]/[487]/[490]/[492]` (Zeiger `D
 0x2c Kopf + 8 Saetze zu 0x8c) ist ausgelesen, aber ohne Rennschleife im Port ebenfalls ein
 Schreibvorgang ohne Leser. **Erste ehrliche Umsetzungschance in dieser Liste ist damit
 `API[587] set_object_field_0x4c`** -- ein Objektfeld, und Objekte gibt es hier.
+
+## (490) Sechs Handler waren nie eine Luecke -- und die Restliste hat nur noch fuenf Themen
+
+Der in (489) als „erste ehrliche Umsetzungschance" benannte `API[587]` ist keine. Er ist aber
+jetzt vollstaendig erklaert, und der Weg dorthin hat sechs weitere Handler von der Liste
+genommen, die nie eine Luecke waren.
+
+### `API[587]` -- der Objekttyp ist bekannt
+
+Aus dem SH-4: zwei Pops, dann `*(float *)(zweiter + 0x4c) = (float)erster`. Der alte Kommentar
+sagte „a generic field setter, object type unclear". Das einzige Skript mit Aufrufstellen,
+`S37_39_MALL_SHOP.ASB`, zeigt eine geschlossene Kette:
+
+    API[584] init_fake_soldier_pool(3)
+    API[585] spawn_fake_soldier(a, b, 30°, 30°)  ->  Griff  ->  arr[0..2]
+    API[586] attach_laser_sight(arr[i], 1, 2, 10, 4, 50.0)
+    API[587] <dieser>(arr[i], 0/1)
+
+Der Zeiger ist ein Satz aus dem „fake soldier"-Vorrat (`FUN_8c07043c`, Schrittweite 0x98,
+Fehlertext „Too many fake soldiers created!"), und `+0x4c` ist eines der vier Felder, die genau
+dieser Erzeuger auf 0 setzt (`+0x48/+0x4c/+0x50/+0x54`). **Vier APIs, ein Satz, ein Skript.**
+
+Umgesetzt wird nichts: `API[585]` gibt hier -1 statt eines Griffs zurueck, es gaebe also kein
+Ziel; und `FUN_8c07043c` legt **kein Modell** an, sondern nur einen Satz -- zu sehen waere auch
+nichts. Als `INERT:` markiert, mit der neuen Marke aus (489).
+
+### Die Gegenprobe aus (489), breiter gezogen
+
+(489) hatte nach ROM-Ruempfen gesucht, die **ganz** aus dem Push einer Konstanten bestehen, und
+drei gefunden. Dieselbe Sonde, diesmal auch **Pop**-Helfer zugelassen (kein
+Speicherschreibvorgang, kein anderer Aufruf, sauberes RTS), findet acht Kandidaten. Jeder von
+Hand nachgelesen:
+
+    API[10] [72] [358] [373] [489] [617]   Prolog, `jsr FUN_8c0dc150`, Ergebnis in den
+                                           EIGENEN Stapelrahmen, Epilog     VOLLSTAENDIG
+    API[263]                               liest Spielerfeld +0x1ec         echter Getter
+    API[264]                               liest `_DAT_8c2e1d4c`            echter Getter
+
+Die sechs sind das uebliche Compilerbild fuer `int unused = pop();` -- der Wert wird
+weggeworfen. `asb_pop_int(s);` im Port ist byteweise dasselbe Verhalten. Sie hiessen im Port
+laengst `pop_int_discard*`, drei sogar „(confirmed)"; es fehlte nur ein Satz, den der
+Klassifikator kennt.
+
+`API[264]` ist wieder der Gegenbeleg: sieht aus wie `push_int(0)`, ist im DC aber
+`push(_DAT_8c2e1d4c == 0)` -- die Folge `tst r4,r4; movt r4; add #-1,r4; neg r4,r4` ist genau
+dieses Praedikat. Das Global nimmt -1/0/1 an und wird nur im Kamerablock gelesen; hier gibt es
+keinen Schreiber dafuer. Ebenfalls markiert.
+
+> **Eine Sonde, die „vollstaendig" behauptet, muss beweisen koennen, dass NICHTS anderes
+> passiert.** „Keine Stores, kein zweiter Aufruf, sauberes RTS" reicht; „sieht kurz aus" nicht.
+> Zwei der acht Kandidaten haetten sonst als fertig gegolten, obwohl sie Werte lesen.
+
+Stand: „faithful" 19 -> **25**, unerklaert 101 -> **93**, mit cd1-Aufrufstellen 31 -> **28**.
+Balken 3 unveraendert **47,0 % (291/619)**.
+
+### Was von der Liste uebrig ist: fuenf Themen, kein Einzelfall mehr
+
+Die 28 verbliebenen cd1-Eintraege sortieren sich fast vollstaendig in Teilsysteme, die es hier
+nicht gibt:
+
+| Thema | APIs | Stellen |
+|---|---|---|
+| Menue-/Ingame-UI | 448, 457, 458, 444, 233 | 18 |
+| Lizenzrennen (`DAT_8c151b34`, 0x2c + 8x0x8c) | 486, 490, 492, 411 | 13 |
+| Ramirez' Spinnen (Bossgegner) | 542, 540, 544, 539 | 9 |
+| Motorschnappschuss (`API[96]/[97]`-Kontext) | 96, 97 | 6 |
+| „fake soldiers" + Scheinwerfer | 584, 553 | 2 |
+| Einzelstuecke ohne gemeinsames Thema | 488, 93, 533, 245, 494, 41, 485, 397, 306, 261, 59 | 20 |
+
+Drei Runden hintereinander (`API[300]`, `API[459]`/`API[569]`, `API[587]`) endeten mit
+„Teilsystem fehlt". Das ist kein Zufall mehr, sondern das Ergebnis: **die Liste ist
+abgearbeitet, soweit sie einzeln abarbeitbar ist.** Wer Balken 3 weiter bewegen will, baut das
+naechste Teilsystem -- und die Tabelle sagt, welches am meisten traegt: das Menue (18 Stellen,
+5 APIs) vor dem Lizenzrennen (13/4).
+
+### Naechster Schritt
+
+Nicht der naechste Listeneintrag, sondern **`src/menu.c`**: `API[448] menu_show` (9 Stellen in
+9 Skripten -- also ein Levelparameter, das Verhaeltnis aus (482)), `API[457]`, `API[458]`,
+plus die schon ausgelesenen `FUN_8c08a434` (Oeffnen) / `FUN_8c08a948` (Schliessen) aus (487)
+und [[project_pause_menu]]s vier Reiter. Damit haetten auch `API[300]`s Menue-Flagge und
+`_DAT_8c245f70` endlich einen Leser.

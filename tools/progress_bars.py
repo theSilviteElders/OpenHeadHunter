@@ -213,10 +213,20 @@ def compute_bar1():
 # Comments and string literals are stripped first, so a handler documented
 # in exhaustive prose still measures as inert if that is what it is.
 # ---------------------------------------------------------------------
+# A pushed value counts as inert only when it is a NUMERIC LITERAL. The old
+# pattern `[-+\w.]+f?` also swallowed identifiers, so `asb_push_int(s,
+# g_config.language)` -- a real getter returning real module state -- read as
+# "pushes a constant". Three handlers (API[212]/[228]/[332]) were undercounted
+# that way; see todo.md (476).
+_INERT_LITERAL = r"[-+]?(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?f?)"
 _INERT_STMT = (
     r"(?:\(void\)\s*s\s*;"
     r"|(?:\(void\)\s*)?asb_pop_\w+\s*\(\s*s\s*\)\s*;"
-    r"|asb_push_\w+\s*\(\s*s\s*,\s*[-+\w.]+f?\s*\)\s*;)"
+    r"|asb_push_\w+\s*\(\s*s\s*,\s*" + _INERT_LITERAL + r"\s*\)\s*;"
+    # A pop repeated by a loop is still only a pop. Five handlers write their
+    # stack-shape stub as `for (int i = 0; i < 8; i++) asb_pop_int(s);` and
+    # scored as implemented purely because of the `for`.
+    r"|for\s*\([^)]*\)\s*(?:\(void\)\s*)?asb_pop_\w+\s*\(\s*s\s*\)\s*;)"
 )
 _INERT_BODY = re.compile(r"^\s*(?:%s\s*)*$" % _INERT_STMT)
 
@@ -322,7 +332,7 @@ def main():
           " `dump/**/*.AHF` archive whose extension has a working, wired-in loader in this port ("
           + " ".join("`%s`" % e for e in sorted(SUPPORTED_EXTS)) +
           "); it measures asset-pipeline ingestion only. Bar 3 counts the same 619 entries as Bar 1, but by whether the"
-          " handler body contains any statement beyond `asb_pop_*(s);` / `asb_push_*(s, <literal>);` / `(void)s;` —"
+          " handler body contains any statement beyond `asb_pop_*(s);` / `asb_push_*(s, <numeric literal>);` / `for (…) asb_pop_*(s);` / `(void)s;` —"
           " i.e. whether the behaviour runs, not whether it is understood. Bars 1 and 2 measure knowledge and"
           " ingestion and both saturated; Bar 3 is the one that still has room, and it is deliberately the"
           " pessimistic reading. None of the three implies the game is playable at 100%; all are necessary, none is"

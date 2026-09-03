@@ -49,6 +49,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 from inspect_asb import ASBScript  # noqa: E402
+from progress_bars import _INERT_BODY, _strip_comments_and_strings  # noqa: E402
 
 API_C = os.path.join(ROOT, 'src', 'asb_api.c')
 ASSETS = os.path.join(ROOT, 'assets')
@@ -230,7 +231,17 @@ def parse_api_c():
             reads = [m for m in re.findall(r'\bg_\w+', code)
                      if m not in ('g_asb_manager', 'g_asb_player_slot')]
             writes = bool(reads)
-        impl = bool(interesting) or bool(writes)
+        # ONE rule, not two. This tool used to decide "implemented" from its
+        # own heuristic (a non-neutral call, or a `->`/`g_` access), and that
+        # disagreed with progress_bars.py on ten of the 619: it missed the
+        # handlers whose entire effect is a COMPUTATION on the stack
+        # (API[11]/int_to_float, 441 cd1 call sites, sat at the very top of
+        # this tool's own work list while being fully implemented), and it
+        # counted three getters the other tool missed. Neither copy was right;
+        # both are fixed and there is now only one. See todo.md (476), and
+        # (475) for the same lesson one layer down -- a rule that already
+        # exists gets imported, not rebuilt.
+        impl = not bool(_INERT_BODY.match(_strip_comments_and_strings(body)))
         # `header` is the raw comment, kept alongside the cleaned `label`
         # because the FUN_8c… address is stripped out of the latter. A
         # handler whose only citation is in its header -- which is the

@@ -266,3 +266,125 @@ static int draw_geometry(const HudSprite *sp, float cx, float cy, float scale,
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     return 1;
 }
+
+/* ------------------------------------------------------------------ */
+/* Grouped load -- see hud_sprite.h.                                    */
+
+void hud_sprite_free_groups(HudSpriteGroups *g)
+{
+    if (!g) return;
+    for (int i = 0; i < g->ngroups; i++) free(g->group[i].verts);
+    free(g->uv);
+    memset(g, 0, sizeof(*g));
+}
+
+int hud_sprite_load_groups(HudSpriteGroups *g, const char *basename)
+{
+    if (!g || !basename) return 0;
+    hud_sprite_free_groups(g);
+    snprintf(g->name, sizeof(g->name), "%s", basename);
+
+    char want[160];
+    snprintf(want, sizeof(want), "%s.aob", basename);
+
+    AOBModel *m = (AOBModel *)malloc(sizeof(AOBModel));
+    if (!m) return 0;
+
+    int loaded = 0;
+    const char *found = find_entry_by_basename(want);
+    if (found) loaded = aob_load(found, m) && m->vertex_count > 0;
+    if (!loaded) {
+        char disk[1024];
+        if (asset_index_find(want, disk, sizeof(disk)))
+            loaded = aob_load_disk(disk, m) && m->vertex_count > 0;
+    }
+    if (!loaded) { free(m); return 0; }
+
+    if (m->uv_count > 0) {
+        g->uv = (float *)calloc((size_t)m->uv_count * 2, sizeof(float));
+        if (g->uv) {
+            for (int i = 0; i < m->uv_count; i++) {
+                g->uv[i * 2 + 0] = m->uvs[i].u;
+                g->uv[i * 2 + 1] = m->uvs[i].v;
+            }
+            g->uv_count = m->uv_count;
+        }
+    }
+
+    for (int si = 0; si < m->surface_count && g->ngroups < HUD_SPRITE_MAX_GROUPS; si++) {
+        int base    = m->surf_idx_start[si];
+        int corners = m->surf_idx_count[si];
+        if (corners <= 0) continue;
+
+        /* The surface's own UV window. SIND carries a global UV index per
+         * corner; the DC's sub-object arrays are local, so subtracting the
+         * window's start recovers the local slot. */
+        int uvmin = -1, uvmax = -1;
+        for (int c = 0; c < corners; c++) {
+            int ui = m->uv_indices[base + c];
+            if (ui < 0 || ui >= m->uv_count) continue;
+            if (uvmin < 0 || ui < uvmin) uvmin = ui;
+            if (uvmax < 0 || ui > uvmax) uvmax = ui;
+        }
+
+        HudSpriteGroup *grp = &g->group[g->ngroups];
+        grp->uv_base = (uvmin < 0) ? 0 : uvmin;
+        grp->uv_span = (uvmax < 0) ? 0 : (uvmax - uvmin + 1);
+        snprintf(grp->texname, sizeof(grp->texname), "%s", m->surf_texture[si]);
+        grp->tex = upload_named_texture(m->surf_texture[si], &grp->additive);
+
+        int cap = corners * 3;
+        grp->verts = (HudSpriteGVert *)calloc((size_t)cap, sizeof(HudSpriteGVert));
+        if (!grp->verts) continue;
+
+        int nstrips = m->surf_strip_count[si];
+        int off = 0;
+        for (int k = 0; k < (nstrips > 0 ? nstrips : 1); k++) {
+            int slen = (nstrips > 0) ? m->surf_strip_lens[si][k] : corners;
+            if (slen <= 0 || off + slen > corners) break;
+
+            for (int t = 0; t + 2 < slen; t++) {
+                int order[3] = { t, t + 1, t + 2 };
+                if (t & 1) { order[1] = t + 2; order[2] = t + 1; }
+                HudSpriteGVert tri[3];
+                int bad = 0;
+                for (int c = 0; c < 3; c++) {
+                    int idx = base + off + order[c];
+                    int vi  = m->indices[idx];
+                    if (vi < 0 || vi >= m->vertex_count) { bad = 1; break; }
+                    tri[c].x = m->vertices[vi].x;
+                    tri[c].y = m->vertices[vi].y;
+                    tri[c].u = tri[c].v = 0.0f;
+                    tri[c].uvslot = -1;
+                    int ui = m->uv_indices[idx];
+                    if (ui >= 0 && ui < m->uv_count) {
+                        tri[c].u = m->uvs[ui].u;
+                        tri[c].v = m->uvs[ui].v;
+                        tri[c].uvslot = ui - grp->uv_base;
+                    }
+                    int ai = m->argb_indices[idx];
+                    uint32_t col = (m->has_explicit_argb && ai >= 0 && ai < m->argb_count)
+                                 ? m->argb_table[ai] : m->surf_argb[si];
+                    tri[c].a = (unsigned char)((col >> 24) & 0xFF);
+                    tri[c].r = (unsigned char)((col >> 16) & 0xFF);
+                    tri[c].g = (unsigned char)((col >>  8) & 0xFF);
+                    tri[c].b = (unsigned char)( col        & 0xFF);
+                }
+                if (bad) continue;
+                for (int c = 0; c < 3; c++) {
+                    if (grp->count >= cap) break;
+                    grp->verts[grp->count++] = tri[c];
+                }
+            }
+            off += slen;
+        }
+
+        if (grp->count < 3) { free(grp->verts); memset(grp, 0, sizeof(*grp)); continue; }
+        g->ngroups++;
+    }
+    free(m);
+
+    if (g->ngroups == 0) { hud_sprite_free_groups(g); return 0; }
+    g->ok = 1;
+    return 1;
+}

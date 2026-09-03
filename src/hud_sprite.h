@@ -75,4 +75,54 @@ int  hud_sprite_draw_frame(HudSprite *sp, float cx, float cy, float scale,
                            unsigned int argb, int idx,
                            const char **out_name);
 
+/* ------------------------------------------------------------------ */
+/* Grouped load -- one entry per SURFACE, coordinates left ALONE        */
+/*                                                                      */
+/* hud_sprite_load() above flattens every surface into one triangle     */
+/* soup and re-centres it on its bounding box. That is right for a      */
+/* single icon and wrong for a widget whose surfaces are laid out       */
+/* RELATIVE TO EACH OTHER and driven independently: the skill-point     */
+/* odometer (`Hud\counter_skillpoint`) is eight digit quads sitting    */
+/* 17 model units apart, each of which gets its own UV offset every     */
+/* frame. Re-centring would collapse them onto one spot; a single       */
+/* vertex list would lose which corner belongs to which digit.          */
+/*                                                                      */
+/* So this variant keeps the surfaces apart, keeps the model's own      */
+/* coordinates, and records for every corner which of its surface's own */
+/* UV entries it came from (`uvslot`) -- exactly the index the DC's     */
+/* FUN_8c048fc8 uses when it rewrites `subobj[slot].uv[i] = base[i] +   */
+/* delta`. */
+
+#define HUD_SPRITE_MAX_GROUPS 24
+
+typedef struct {
+    float         x, y, u, v;
+    unsigned char r, g, b, a;
+    int           uvslot;    /* corner's UV index within its own surface */
+} HudSpriteGVert;
+
+typedef struct {
+    HudSpriteGVert *verts;
+    int             count;
+    unsigned int    tex;
+    int             additive;
+    int             uv_base;     /* lowest UV index this surface references */
+    int             uv_span;     /* how many distinct UV entries it uses */
+    char            texname[64];
+} HudSpriteGroup;
+
+typedef struct {
+    HudSpriteGroup group[HUD_SPRITE_MAX_GROUPS];
+    int            ngroups;
+    int            ok;
+    /* The model's raw UV table, kept because a caller that re-drives UVs
+     * needs the untouched originals to add its delta to. */
+    float         *uv;           /* uv[2*i], uv[2*i+1] */
+    int            uv_count;
+    char           name[64];
+} HudSpriteGroups;
+
+int  hud_sprite_load_groups(HudSpriteGroups *g, const char *basename);
+void hud_sprite_free_groups(HudSpriteGroups *g);
+
 #endif /* HH_HUD_SPRITE_H */

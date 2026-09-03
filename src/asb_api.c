@@ -5727,7 +5727,40 @@ static void api_116(asb_script_t *s)   /* [116] FUN_8c022e14  set_simulation_wor
      * Datensatzes (+0x00..+0x1c), waehrend diese drei APIs den SCHWANZ
      * (+0x38..+0x48) schreiben. Wer den Schwanz liest, ist weiterhin nicht
      * gefunden -- aber die Suche danach hat jetzt einen benannten Datensatz
-     * statt einer anonymen Tabelle, und die richtigen Offsets. */
+     * statt einer anonymen Tabelle, und die richtigen Offsets.
+     *
+     * **2026-09-03, todo.md (478): der Schwanzleser bleibt ungefunden, aber
+     * die Frage ist jetzt BEGRENZT statt offen, und drei Nebenannahmen sind
+     * berichtigt.**
+     *
+     * (a) **Die Tabelle liegt im BSS, nicht im ROM.** `1ST_READ.BIN` endet
+     * bei 0x8c189340; 0x8c270b5c liegt weit dahinter. Anders als beim
+     * Kistengitter aus (467) lassen sich hier also keine Vorgaben aus dem
+     * Abbild lesen -- der Datensatz existiert erst zur Laufzeit.
+     *
+     * (b) **Hoechstens 6 Saetze, nicht 50.** Die Zusicherung "Increase
+     * MAX_WORLDS" (0x32) begrenzt die *Welten*, nicht diesen Block:
+     * FUN_8c0a3d48 belegt je Welt ein eigenes 0x340-Byte-Objekt und legt den
+     * Zaehler `DAT_8c151d54` in `welt[+0x338]` ab, waehrend der Satzindex aus
+     * einem **Argument** stammt (`24(r15)`, Kette `i*5` dann zweimal `shll2`
+     * = `i*0x50`). Die Obergrenze kommt vom Nachbarn: bei **0x8c270d3c**
+     * = Basis + 6*0x50 beginnt ein anderes, stark benutztes Global (aus ueber
+     * 60 Funktionen geladen). Mehr als sechs Saetze passen nicht dazwischen.
+     *
+     * (c) **Warum der Schwanzleser nicht zu finden ist.** Ein Literalscan
+     * ueber alle 35555 wirklich per PC-relativer Ladung geholten Literale
+     * findet fuer diesen Block genau **eine** Adresse: die Basis 0x8c270b5c,
+     * geladen von zehn Stellen (den neun Schreibern und dem Konstruktor).
+     * Kein einziges Literal nennt ein Schwanzfeld. Jeder Zugriff rechnet
+     * `Basis + index*0x50 + Offset` zur Laufzeit -- das ist Gestalt 4 aus
+     * `reference_find_writers` ("indizierter Zugriff, ohne Emulation nicht
+     * aufloesbar"). Das frueher notierte "nicht gefunden" war also richtig
+     * und ist keine Luecke in der Suche, sondern eine Grenze der Methode.
+     *
+     * Beim ersten Anlauf hatte ich den Bereich auf 50 Saetze geraten und
+     * bekam 177 Treffer -- darunter 0x8c270df8 aus ueber 60 Funktionen.
+     * Ein Physikparameterfeld wird nicht aus dem halben Spiel geladen; das
+     * war der Kontrollpunkt, der den geratenen Bereich umwarf. */
     /* DC: pops (float, float, index) and forwards to FUN_8c0c9000,
      * which writes the 2 floats verbatim into offsets `+0`/`+4` of a
      * `0x50`-byte-stride table entry selected by `index`. Sibling of

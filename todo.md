@@ -39454,3 +39454,92 @@ Aus der bereinigten UNKNOWN-Liste bleiben `API[116] set_simulation_world_param_a
 (76 Stellen). Bei `API[116]` zuerst die Frage aus (473)/(477): wer liest den Wert.
 
 Der Regressionslauf zu (471) steht weiter aus.
+
+---
+
+## (478) Der Simulationsparameterblock: begrenzt statt geoeffnet, und drei Annahmen berichtigt
+
+Der Schritt aus (477): `API[116]`, 92 cd1-Stellen in 92 Skripten. Offen stand seit (455)/(2026-08-24)
+genau ein Satz: *"Der Konstruktor liest den KOPF des Datensatzes (+0x00..+0x1c), waehrend diese drei
+APIs den SCHWANZ (+0x38..+0x48) schreiben. Wer den Schwanz liest, ist weiterhin nicht gefunden."*
+
+Er ist weiterhin nicht gefunden. Aber die Frage ist jetzt **begrenzt** statt offen, und drei
+Nebenannahmen sind falsch gewesen.
+
+### Was der "index" wirklich ist
+
+Eine Skriptstelle (`ANGELA_F1/SCRIPT/DECOY.ASB`) zeigt die ganze Kette:
+
+    ADDR_B 80 ; DEREF_INT              <- ein Griff aus dem Skriptdatenblock
+    ... CALL_API 111                   set_rigid_body_scale
+    <Griff> 0,0,0        CALL_API 112
+    <Griff> 30, 0.06, 1.5 CALL_API 115
+    <Griff> 0.3, 0.08     CALL_API 116  <<<
+    <Griff> 0             CALL_API 117
+    <Griff> -0.02, 0.02   CALL_API 118
+
+Der "index" ist also kein statischer Tabellenplatz, sondern der **Griff**, den `API[110]`/`[114]`
+zurueckgeben -- die Starrkoerper-/Simulationsfamilie, die `project_rigid_body_system` schon kennt.
+`API[116]`/`[117]`/`[118]` konfigurieren einen Satz, **bevor** daraus eine Welt gebaut wird.
+
+### (a) Die Tabelle liegt im BSS
+
+`1ST_READ.BIN` endet bei **0x8c189340**; `0x8c270b5c` liegt weit dahinter. Anders als beim
+Kistengitter aus (467) -- wo die ganze Tabelle als initialisierte Daten im Abbild lag und sich
+deshalb in einer Sitzung portieren liess -- gibt es hier **nichts zu lesen**. Der Datensatz
+entsteht erst zur Laufzeit.
+
+Das ist der Unterschied, den (467) so ertragreich und diesen Fall so zaeh macht, und er ist mit
+einer einzigen Groessenpruefung feststellbar.
+
+### (b) Hoechstens sechs Saetze, nicht fuenfzig
+
+Die Zusicherung *"To many simulation worlds. Increase MAX_WORLDS in Simulation.h"* (Grenze 0x32)
+begrenzt die **Welten**, nicht diesen Block. `FUN_8c0a3d48` von Hand gelesen:
+
+    FUN_8c09bf34(&DAT_8c24a50c, 0x340)     ; je Welt ein eigenes 0x340-Byte-Objekt
+    welt[+0x338] = DAT_8c151d54 - 1        ; dort landet der Weltzaehler
+    r3 = 24(r15)                           ; der SATZindex ist ein ARGUMENT
+    r3 = ((r3*5) << 2) << 2                ; = index * 0x50
+    satz = 0x8c270b5c + r3
+
+Die Obergrenze kommt vom Nachbarn: bei **0x8c270d3c** = Basis + 6*0x50 beginnt ein anderes Global,
+das aus **ueber 60 Funktionen** geladen wird. Mehr als sechs Saetze passen nicht dazwischen.
+
+### (c) Warum der Schwanzleser nicht auffindbar ist
+
+Ein Literalscan ueber **alle 35555 Literale, die wirklich per PC-relativer Ladung geholt werden**
+(nicht ueber blosse Bytemuster), findet fuer diesen Block genau **eine** Adresse: die Basis
+0x8c270b5c, geladen von zehn Stellen -- den neun Schreibern und dem Konstruktor. **Kein einziges
+Literal nennt ein Schwanzfeld.** Jeder Zugriff rechnet `Basis + index*0x50 + Offset` zur Laufzeit.
+
+Das ist **Gestalt 4** aus `reference_find_writers`: indizierter Zugriff, ohne Emulation nicht
+aufloesbar. Das frueher notierte "nicht gefunden" war also richtig -- es war keine unvollstaendige
+Suche, sondern eine Grenze der Methode. Damit ist die Frage geschlossen, ohne beantwortet zu sein,
+und das ist ein Unterschied, den `todo.md` bisher nicht machte.
+
+### Der Kontrollpunkt, der den ersten Anlauf umwarf
+
+Erster Versuch: Bereich auf 50 Saetze geraten, ueber das ganze Abbild nach passenden 4-Byte-Werten
+gesucht, **177 Treffer**. Sie sahen nach einem reich benutzten Datensatz aus. Aufgefallen ist der
+Unsinn an einer Zeile: `0x8c270df8` wurde aus **ueber 60 verschiedenen Funktionen** geladen -- von
+`0x8c023586` bis `0x8c11e21e`. Ein Physikparameterfeld wird nicht aus dem halben Spiel gelesen. Der
+geratene Bereich hatte fremde Globale eingesammelt.
+
+Vierter Vorfall dieser Sitzung nach (468), (474) und (475). Diesmal war der Kontrollpunkt keine
+bekannte Funktion, sondern eine **Plausibilitaetsfrage an die Verteilung**: wie viele Aufrufer darf
+das haben, wenn die Deutung stimmt?
+
+### Ertrag
+
+Kein Balkenpunkt -- `API[116]`/`[117]`/`[118]` bleiben Stuempfe, und richtigerweise: es gibt weder
+Simulationswelten noch Starrkoerperparameter in diesem Port, und die Vorgaben lassen sich nicht
+einmal aus dem Abbild holen. Der Ertrag ist, dass die Frage nicht mehr offen herumliegt.
+
+### Naechster Schritt
+
+Aus der bereinigten cd1-UNKNOWN-Liste bleibt `API[166] add_pooled_effect_colored` (76 Stellen in
+63 Skripten). Erst pruefen, ob sein Pool im Abbild liegt oder im BSS -- nach (478) ist das die
+billigste Vorabfrage ueberhaupt.
+
+Der Regressionslauf zu (471) steht weiter aus.

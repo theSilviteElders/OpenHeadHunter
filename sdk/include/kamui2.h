@@ -49,6 +49,8 @@ void kmyReleaseRenderPacket(int hnd);
 void kmyUpdateFogParameter(float *table);
 void kmyInitializeFogTable(void);
 void kmySetFog(int enabled, float density, float r, float g, float b);
+/* Fog start/end as world distances -- API[166] carries both. */
+void kmySetFogRange(float start, float end);
 void kmySetLighting(int enabled);
 int  kmyGetLightingEnabled(void);
 void kmySetLightDir(float x, float y, float z);

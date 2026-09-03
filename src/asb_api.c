@@ -7345,7 +7345,7 @@ static void api_165(asb_script_t *s)   /* [165] FUN_8c023ee4  set_pooled_effect_
     asb_pop_int(s);
 }
 
-static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04  add_pooled_effect_colored (tentative) */
+static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04  set_fog(near, density, far, factor, r, g, b) */
 {
     /* DC: pops (r,g,b bytes packed into an RGB int, then 4 floats --
      * 2 points/vectors) and forwards to **FUN_8c071c24** -- confirmed
@@ -7366,14 +7366,50 @@ static void api_166(asb_script_t *s)   /* [166] FUN_8c023f04  add_pooled_effect_
      * sites across 63 scripts. Ground-truthed via FUN_8c023f04/
      * FUN_8c071c24/FUN_8c071d88; see API[167] above for the shared
      * pool writeup. No such effect pool exists on this port, so pop
-     * shape was already correct (label-only fix). */
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_int(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
-    asb_pop_float(s);
+     * shape was already correct (label-only fix).
+     *
+     * **2026-09-03, todo.md (479): das ist NEBEL, und der Kommentar oben
+     * ist an drei Stellen falsch.** Die Kette, Ende zu Ende gelesen:
+     *
+     *   FUN_8c023f04   legt die drei Bytes als 0xRRGGBB zusammen (pop3
+     *                  rot, pop2 gruen, pop1 blau) und reicht die vier
+     *                  Floats in fr4..fr7 in **Schiebereihenfolge** weiter
+     *   FUN_8c071c24   legt alle fuenf in Platz 9 der 0x14er-Tabelle bei
+     *                  0x8c238580 und ruft FUN_8c071a18
+     *   FUN_8c071618   baut daraus 128 Floats bei 0x8c2371f4, ueber powf,
+     *                  mit der Indexspaltung (0x7f-i)>>4 und
+     *                  ((0x7f-i)&0xf)+0x10 -- die Exponent/Mantisse-Form
+     *                  der PowerVR2-Nebeltabelle
+     *   0x8c090944     laedt den installierten Setzer aus 0x8c189a24 und
+     *                  0x8c2371f4 als sein Argument
+     *   FUN_8c090882   dreht die 128 Werte um und ruft **_kmSetFogTable**
+     *
+     * Damit ist die Deutung nicht mehr "plausibel", sondern bis zum
+     * SDK-Aufruf durchgezogen. Falsch waren: (1) der Name -- es ist kein
+     * Effektpool; (2) "confirmed per-frame pool tick" -- FUN_8c071a18 hat
+     * genau zwei Aufrufer, diesen hier und 0x8c09093e; (3) "2 points/
+     * vectors" -- es sind zwei Entfernungen, eine Dichte und ein Faktor.
+     *
+     * Die Korpuswerte lesen sich entsprechend, z.B. `(4000, 0.025, 10000,
+     * 0.5, 227, 191, 159)` oder `(400, 0, 2000, 0.4, 21, 93, 116)`:
+     * Schub 1 < Schub 3 an **jeder** Stelle, Schub 2 klein, Schub 4 in
+     * [0,1], dazu eine Farbe. 63 Skripte setzen das je einmal oder
+     * zweimal -- der Nebel des Levels.
+     *
+     * VERDRAHTET. Was Schub 4 bedeutet (Hoechstdeckung? Mischanteil?), ist
+     * NICHT belegt und wird deshalb nur protokolliert, nicht benutzt. */
+    int   b     = asb_pop_int(s);
+    int   g     = asb_pop_int(s);
+    int   r     = asb_pop_int(s);
+    float factor = asb_pop_float(s);
+    float far_d  = asb_pop_float(s);
+    float density = asb_pop_float(s);
+    float near_d  = asb_pop_float(s);
+
+    kmySetFog(1, density, (float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f);
+    kmySetFogRange(near_d, far_d);
+    fprintf(stderr, "[asb] set_fog: %.0f..%.0f Dichte %.4f Farbe (%d,%d,%d) "
+                    "[Faktor %.2f unbenutzt]\n", near_d, far_d, density, r, g, b, factor);
 }
 
 static void api_167(asb_script_t *s)   /* [167] add_pooled_effect(9 floats) -> handle (tentative) — FUN_8c023f9c -> FUN_8c071af8 */

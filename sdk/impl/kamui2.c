@@ -1427,6 +1427,16 @@ void kmySetFog(int enabled, float density, float r, float g, float b)
     /* Also update the GL clear color to match fog so distant surfaces blend in */
     glClearColor(r, g, b, 1.0f);
 }
+/* The DC sets fog START and END as world distances (API[166], todo.md
+ * (479)); kmySetFog only ever carried the density and the colour, so the
+ * two distances had no way in and stayed at the file-scope defaults. */
+void kmySetFogRange(float start, float end)
+{
+    if (!(end > start)) return;          /* the ROM's own order: near < far */
+    g_fog_start = start;
+    g_fog_end   = end;
+}
+
 void kmyUseAnotherList(int on) { (void)on; }
 void kmyUnregisterCallback(int id) { (void)id; }
 int  kmyCheckNativeHandle(void) { return 1; }

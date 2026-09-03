@@ -40762,3 +40762,70 @@ aus der `.ASW` statt aus einer `.ACT` kommt -- dann erreichen die sechzehn Renne
 Eintrittsposition. Und die 39 Abweichungen zwischen beiden Quellen sind eine fertige
 Pruefliste: wo ROM und Skript **denselben** Punkt meinen und nur um wenige Einheiten
 auseinanderliegen, ist eine der beiden Ableitungen um genau diesen Betrag versetzt.
+
+## (494) Die sechzehn Rennen stehen jetzt am richtigen Fleck -- und ein stiller Rückweg war schuld
+
+Der in (493) angekündigte kleine Schritt: die Szenenregistratur auch dort anwenden, wo kein
+Skript eine Eintrittsposition stellt.
+
+### Zwei Gründe, warum sie nicht ankam
+
+Der erste war bekannt: `asb_apply_level_spawn()` hängt an `API[226]`
+(`load_collision_resource`), läuft also nur in Levels, deren Skript eine `.ACT` lädt.
+Behoben mit einem zweiten Aufrufort -- `asb_apply_registry_spawn(archive_name)`, gerufen nach
+`level_reload_scripts()`, und ein No-Op, sobald schon ein Anker steht. Der Levelname kommt hier
+aus dem **Archivnamen**, weil es in diesen Levels kein Skript gibt, aus dem er abzuleiten wäre.
+
+Der zweite war nicht bekannt und hat sich erst beim Messen gezeigt. `LICENCE_AA03` **ruft**
+`API[226]`, lud also Kollision (`Leila\VRRange02_col`, 259 Polygone) -- und trotzdem passierte
+nichts, ohne jede Zeile im Protokoll. Die Ursache: `nearest_walkable_centroid()` gibt −1
+zurück, wenn die Maschine **kein einziges aufwärts gerichtetes Polygon** hat, und beide
+Aufrufstellen kehrten daraufhin stillschweigend um. 259 Polygone, kein Boden darunter.
+
+> „Kein begehbares Polygon" und „die Vorgabe passt nicht hierher" sind zwei verschiedene
+> Aussagen, und sie sahen im Protokoll identisch aus, nämlich gar nicht. **Ein stiller
+> Rückweg macht zwei Fälle ununterscheidbar** -- gefunden hat es nicht das Nachdenken, sondern
+> die Frage, warum ein Level ohne Meldung durchfiel.
+
+### Was jetzt passiert
+
+Drei Fälle, getrennt gemeldet statt zusammengefasst:
+
+    (cam slot 8, floor 288 units away)                        -- geprüft und angenommen
+    (cam slot 8, no .ACT mesh to check against)               -- LICENCE-Rennen, Kollision aus der .ASW
+    (cam slot 8, the loaded .ACT has no upward-facing polygon) -- VRRange02_col
+    '...' default is 6512 units from any floor -- not used     -- geprüft und abgelehnt
+
+Wo nicht geprüft werden kann, wird angewandt -- der DC prüft nie: `FUN_8c04f74c` reicht den
+Transform direkt an `FUN_8c0957b4`. Und weil dieser zweite Aufrufort **nach** dem
+Platzierungsdurchgang liegt, setzt er den Spieler selbst; ein Anker allein hätte niemanden mehr
+gefunden, der ihn anwendet.
+
+### Gemessen
+
+    LICENCE_A02   Schätzung (2540, -180, 2386)   ->  Registratur (648, 200, 1440)
+    LICENCE_A04   Schätzung (7165,    0, 1482)   ->  Registratur (7930, 600, -267) yaw 180
+    LICENCE_AA03  Schätzung (-1991,   0,  275)   ->  Registratur (-1780, 97, -474) yaw 90
+    LICENCE_B02   Schätzung (-4678,   0, 1444)   ->  Registratur (-4894,  10,  -27)
+    LICENCE_B04   Schätzung (-1876,   0, -507)   ->  Registratur (-4585,   0, -1213)
+
+**Kontrollarm**, `S27_HQ_1`: unverändert
+
+    [asb] level spawn: 'S27_HQ_1' -> (-11720, 199, 540) yaw 0 (3 candidate(s), floor 288 units
+                       away at Y -13, cam slot 8, from S27_HQ_2_AS)
+
+und **keine** Registraturzeile -- der neue Weg schweigt, sobald ein Skript den Anker gestellt
+hat. Ohne diesen Arm wäre „die Rennen stimmen jetzt" auch damit vereinbar gewesen, dass die
+Registratur überall gewinnt.
+
+Balken 3 unverändert **48,0 % (297/619)** -- es ist kein Handler dazugekommen, sondern
+Portverhalten. Was dazugekommen ist: sechzehn Level, die vorher gar keine Eintrittsposition
+hatten, haben jetzt die des Motors.
+
+### Nächster Schritt
+
+Aus (493) offen geblieben: die **39 Abweichungen** zwischen ROM-Registratur und
+`level_spawns.h`. Wo beide denselben Punkt meinen und nur wenige Einheiten auseinanderliegen
+(`S28_30_HQ_4`: 40 Einheiten, gleicher Gierwinkel), ist eine der beiden Ableitungen um genau
+diesen Betrag versetzt -- und das ist mit `gen_scene_registry.py --compare` schon
+ausgedruckt, es muss nur jemand die Verteilung ansehen.

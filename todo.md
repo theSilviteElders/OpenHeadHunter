@@ -39832,3 +39832,66 @@ HUD-Teilsystem gibt es hier (`hud_radar`, `map_hud`, `indicator`, `ui_text`, `fo
 gilt dabei: das tentative Etikett zuerst wegdenken.
 
 Der Regressionslauf zu (471) steht weiter aus.
+
+---
+
+## (483) `API[154]` heisst nicht HUD -- der Leser zeichnet N Pakete, und 0 schaltet ab
+
+Erster Eintrag von der neuen Liste aus (482): `API[154] set_hud_subrecord_field_0xe (tentativ)`,
+54 cd1-Stellen in 52 Skripten. Nach (480) zuerst das tentative Etikett wegdenken -- und es war gut,
+dass ich das getan habe, denn **"HUD" ist falsch**. Nichts an diesem Feld beruehrt eine Anzeige.
+
+### Der Leser
+
+`FUN_8c0c4ce0` (gerufen aus `FUN_8c0c3c54`, im Modellrenderer neben `FUN_8c0c3fa4` aus (469)):
+
+    rec = obj[0x1b8]
+    v = (short)rec[0xe]          <- API[154]
+    if (v == 0) return;          <- 0 heisst: gar nicht zeichnen
+    ... etwas / (char)rec[0xc]   <- API[155], als Teiler
+    for (i = 0; i < (char)rec[0xc]; i++)
+        ... 0x20-Byte-Pakete an _DAT_8c240048, die TA-Warteschlange
+
+`+0xe` ist also ein **Torwert** (0 = nichts zeichnen), der danach in eine Rechnung eingeht, und
+`+0xc` die **Wiederholungszahl**, die zugleich als Teiler dient. Gezeichnet werden N gleich grosse
+32-Byte-Pakete -- die Gestalt einer wiederholten Flaeche.
+
+### Was die Skripte tun
+
+    ANGELA_F1      API[95]('Hero') -> API[154](held, 300)
+    ANGELA_F1_AS   ein Skriptobjekt -> API[154](obj, 0)
+    LICENCE_A01    API[14](Typ 2), API[51], API[215] -> API[154](obj, 300),
+                   gleich darauf `OSD\SpeedMeter` -- also das Motorrad
+
+**300 fuer Held und Fahrzeug, 0 fuer eine Requisite.** Eine Stelle je Skript.
+
+### Was ich NICHT behaupte
+
+Was gezeichnet wird. Die Nachbarschaft legt Schatten nahe: `API[153]` unmittelbar davor ist
+`set_cheap_shadow_mode` (`_kmSetCheapShadowMode`), und die Motorradstelle ruft zwei Befehle vorher
+`API[51]`, das den Objekttyp aus den Modifier-Volumes nimmt (469).
+
+Aber: Nachbarschaft im Sprungtabellenraum ist in diesem Projekt schon mehrfach danebengegangen
+(`API[368]`, `API[88]`, `API[24]`), und ein Objekt, das *gleichzeitig* aus den Modifier-Volumes
+genommen und mit einem Schattenwert versehen wird, waere erklaerungsbeduerftig. Es koennte zwei
+verschiedene Schattenwege geben -- oder gar keinen Schatten sein.
+
+Die Etiketten heissen deshalb jetzt nach dem, was **belegt** ist:
+`set_draw_gate_and_scale(obj, value)` und `set_draw_repeat_count(obj, count)`.
+
+### Ertrag
+
+Kein Balkenpunkt -- `obj+0x1b8` gibt es hier nicht, und was die Schleife zeichnet, ist unbenannt.
+Aber zwei irrefuehrende Etiketten sind weg, der Leser ist gefunden, und die Torsemantik (0 = nichts
+zeichnen) ist die Art Detail, die eine spaetere Umsetzung sonst falsch macht.
+
+Die neue Liste hat beim ersten Griff geliefert, wofuer die alte zehn Runden brauchte: einen
+Handler, bei dem tatsaechlich noch etwas offen war.
+
+### Naechster Schritt
+
+`API[374] init_menu_and_level_sfx_banks`, 73 Stellen in 72 Skripten -- das andere
+Eine-Stelle-je-Skript-Paar aus (482), und nach (466) gibt es hier eine echte Tonseite
+(`positional_audio.c`, `audio64.c`, seit (481) auch ein globaler Pegel).
+
+Der Regressionslauf zu (471) steht weiter aus.

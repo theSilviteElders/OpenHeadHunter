@@ -30,6 +30,7 @@ Usage:
     python3 tools/wiring_inventory.py --all      # every API, all categories
     python3 tools/wiring_inventory.py --summary  # counts per category only
     python3 tools/wiring_inventory.py --disc1    # count only cd1 archives
+    python3 tools/wiring_inventory.py --unexplained --disc1
 
 `--disc1` exists because ranking candidates by whole-corpus usage puts
 disc-2-only APIs at the top of a list of things to work on next, and disc 2
@@ -49,7 +50,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 from inspect_asb import ASBScript  # noqa: E402
-from progress_bars import _INERT_BODY, _strip_comments_and_strings  # noqa: E402
+from progress_bars import (_INERT_BODY, _strip_comments_and_strings,   # noqa: E402
+                           compute_inert_reasons)
 
 API_C = os.path.join(ROOT, 'src', 'asb_api.c')
 ASSETS = os.path.join(ROOT, 'assets')
@@ -351,6 +353,28 @@ def main():
 
     apis = parse_api_c()
     counts, scripts, n_scripts = corpus_counts(only)
+
+    if '--unexplained' in sys.argv:
+        # progress_bars.py already splits the inert handlers three ways;
+        # its third bucket -- "no decline sentence anywhere in the comment"
+        # -- is the one worklist nothing ever ranked, because it is printed
+        # to stderr as a diagnostic. It is a different axis from the HAVE
+        # list above: not "does the subsystem exist here" but "has anyone
+        # ever said why this is inert". See todo.md (482).
+        _faithful, _blocked, open_ = compute_inert_reasons()
+        rows = sorted(((counts.get(i, 0), scripts.get(i, 0), i) for i in open_),
+                      reverse=True)
+        used = sum(1 for c, _s, _i in rows if c > 0)
+        scope = f' (cd1 only, {len(only)} archives)' if only is not None else ''
+        print(f'## INERT WITH NO STATED REASON — {len(rows)} entries{scope}')
+        print(f'#   {used} of them have call sites here; {len(rows) - used} have none\n')
+        print(f'{"API":>5} {"hits":>5} {"scr":>4}  label')
+        print('-' * 78)
+        for c, sc, i in rows:
+            if c == 0:
+                continue
+            print(f'{i:>5} {c:>5} {sc:>4}  {apis.get(i, {}).get("label", "?")[:56]}')
+        return 0
 
     rows = []
     for idx in sorted(apis):

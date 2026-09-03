@@ -40152,3 +40152,108 @@ Offen an diesem System: `DAT_8c149f30`/`DAT_8c149f2c` (beim Anlegen auf 5.0 gese
 die beiden echten Punktevergaben `FUN_8c049978`/`FUN_8c049a14` samt ihren Aufrufern
 `FUN_8c0f2ff4`/`FUN_8c041a5c`; der Port hat dafuer `skillpoint_hud_add()`, aber noch keinen
 Aufrufer.
+
+## (487) `API[300]` ist der Aufraeumteil des Pausenmenues -- und die Restliste war 9 Eintraege zu lang
+
+Der in (486) genannte naechste Kandidat: `API[300] reset_ingame_ui_state (tentative)`,
+16 Stellen in 9 Skripten, angeblich der einzige aus der Spitze, dessen Ziele im Port alle
+existieren. Beides hat sich beim Nachlesen geaendert.
+
+### Was der Handler ist
+
+`FUN_8c0265c4` -> `FUN_8c08cfe0`, sechs Anweisungen:
+
+    FUN_8c08d164(0); FUN_8c08d164(1);
+    DAT_8c14b738  = 0;
+    _DAT_8c245f70 = 1;
+    DAT_8c151490  = 0;
+    FUN_8c0d7918(0);
+
+Alle sechs gehoeren **einem** Teilsystem: dem Pausen-/Ingame-Menue. Dessen OEFFNEN ist
+`FUN_8c08a434` (`DAT_8c14b738 = 1; FUN_8c08ad90(); ... FUN_8c0d7918(4)`), dessen SCHLIESSEN
+`FUN_8c08a948`. Diese Funktion ist eine verkuerzte, **bedingungslose** Wiederholung des
+Schliessens: `FUN_8c08a948` steigt aus, wenn der Spielmodus nicht 2 ist, diese hier prueft
+nichts und laesst die Kamera- und Spielerwiederherstellung weg. Also „das Menue ist weg,
+vergiss dass es je offen war" -- passend zu 16 Stellen an Level- und Zwischensequenzeinstiegen.
+Etikett entsprechend: `clear_ingame_menu_state`, ohne „(tentative)".
+
+### Zwei Korrekturen am alten Kommentar
+
+**1. `FUN_8c08d164(0)`/`(1)` geben keine beliebigen „Kartenmarker-Plaetze" frei.** Sie geben
+genau die beiden Symbole frei, die das **Menue selbst** setzt. Die Belegroutine ist
+`FUN_8c08d114` (`slot*0x20 + 0x8C245C68` -> Wort 0 auf 1, vec3 nach +8, Marker nach +0x14),
+und ihre Aufrufer entscheiden es: `FUN_8c08ad90` -- aufgerufen aus dem Oeffnen-Pfad --
+belegt Platz **0** mit `IngameMenu\MapTargetJack` an der Spielerposition und Platz **1** mit
+`IngameMenu\MapTargetPrimary`. Damit ist die offene Frage beantwortet, die `map_hud.h` seit
+seiner Entstehung trug: *warum* faengt `API[305]`s Suche erst bei Platz 3 an. Weil 0 und 1
+dem Menue gehoeren. Platz 2 hat ROM-weit keinen Schreiber.
+
+**2. `FUN_8c0d7918(0)` setzt keinen „Tick-Zaehler" zurueck.** `_DAT_8c2ce854` ist eine globale
+**Stimmenprioritaets-Schwelle**: `FUN_8c0d2a70` stoppt jede Stimme, deren eigene Prioritaet
+(`record+0x4a` -- dieselbe `short`, mit der dieselbe Funktion sonst die niedrigste Stimme zum
+Verdraengen sucht) darunter liegt. Jeder Schreiber im ROM uebergibt **0 oder 4 und sonst
+nichts** -- 4 beim Oeffnen des Menues, 0 beim Schliessen. Es dueckt also die Weltklaenge,
+solange das Menue oben ist. Ein Tick-Zaehler wird nie auf 4 gesetzt.
+
+> Zwei Leseweisen passen auf `a < b -> stoppen`: „Frist ist abgelaufen" und „Prioritaet ist zu
+> niedrig". Entschieden hat es nicht die Vergleichsstelle, sondern die **Menge der jemals
+> geschriebenen Werte**.
+
+### Und trotzdem: geprueft abgelehnt
+
+Alle fuenf sind hier Schreibvorgaenge ohne Leser, einzeln nachgesehen:
+
+* `DAT_8c14b738` -- Menue-offen-Flagge; dieser Port hat kein Pausenmenue.
+* `_DAT_8c245f70` -- scharfschalten der STAT-Seite; gibt es hier nicht.
+* `DAT_8c151490` -- Tor zum „filofax"/PDA-Einblender (`FUN_8c071340`); gibt es hier nicht.
+* die Prioritaetsschwelle braucht eine Prioritaet je Emitter, und `positional_audio.c`s
+  Vorrat hat keine -- ausserdem hebt sie hier ohnehin niemand an.
+* die beiden Symbolfreigaben **sehen** umsetzbar aus (`map_hud.c` haelt genau diesen
+  16-Platz-Vorrat) und sind es nicht: dieser Port belegt Platz 0 und 1 nie. Er zeichnet Jacks
+  Marke direkt aus seinen Weltkoordinaten, statt ueber den Vorrat, und hat kein Menue fuer
+  `FUN_8c08ad90`. Zwei Aufrufe einzubauen haette Balken 3 um 1 gehoben fuer Anweisungen, die
+  nachweislich nichts aendern koennen.
+
+Balken 3 bleibt daher bei **47,0 % (291/619)**. `map_hud.h` traegt jetzt die Antwort auf seine
+eigene offene Frage.
+
+### Der eigentliche Fund: die Liste zaehlt Prosa, nicht Sachlage
+
+`API[459] restore_bomb_timer_and_display` stand auf Platz 2 derselben Liste. Sein Kommentar
+endet aber mit „**still inert here: the resume needs the vmu block this port does not load**"
+-- ein vollstaendig ausgeschriebener Grund. Er stand nur nicht in `_BLOCKED_PHRASES`:
+die Liste kennt „this port does not have", nicht „this port does not load".
+
+Ein Scan ueber alle 134 offenen Eintraege nach benachbarten Formulierungen fand **neun**
+dieser Art. Jeder einzeln nachgelesen, bevor eine Formulierung aufgenommen wurde:
+
+    API[6]    "no consumer of that cursor has been found"
+    API[38]   "no equivalent in this port's simpler obj->anim model"
+    API[153]  "this port's renderer has no shadow-rendering system at all"
+    API[156]  "no consumer of that global has been found"
+    API[174]  "has no equivalent of that per-enemy animation blend graph"
+    API[424]  "has no equivalent here ... a sub-object type this port does not model"
+    API[459]  "the vmu block this port does not load"
+    API[498]  "no consumer of that global has been found"
+    API[601]  "leave as a plain store once a menu system exists to consume it"
+
+Acht Formulierungen ergaenzt, Kontrolle mitgelaufen: genau diese neun wechseln den Eimer,
+**null** andere. Offene Eintraege 134 -> **125**, davon mit cd1-Aufrufstellen 43 -> **38**.
+
+> Die Liste, die (482) als „die richtige" gefunden hatte, war um 7 % zu lang -- und die
+> Ueberzaehligen standen **vorn**, weil ausgerechnet die gruendlich untersuchten Handler die
+> laengsten und eigenwilligsten Begruendungen tragen. Ein Klassifikator ueber Prosa bestraft
+> genau die Eintraege, die am besten dokumentiert sind.
+
+Praktisch: die Begruendung gehoert nicht in freie Prosa. Der saubere Weg waere eine Marke im
+Kommentar (etwa `INERT:` mit Grund dahinter); solange es die nicht gibt, ist die Phrasenliste
+nach jedem Rundgang gegen die offenen Eintraege zu kontrollieren, nicht nur zu benutzen.
+
+### Naechster Schritt
+
+Neue Spitze: `API[448] menu_show` (9/9) und `API[457] set_menu_item_highlight` (6/6) -- beide
+Menue, also nach diesem Eintrag mutmasslich dieselbe Absage. Lohnender ist die
+**Lizenzrennen-Vierergruppe** `API[486]/[488]/[490]/[492]` (je 4 Stellen in denselben vier
+`LICENCE_*.ASB`): ein zusammenhaengendes Teilsystem, und `src/licence.c` existiert bereits.
+Dazu passt der offene Rest aus (486): `skillpoint_hud_add()` hat noch keinen Aufrufer, und die
+Punktevergabe des DC (`FUN_8c049978`/`FUN_8c049a14`) haengt an genau diesem Rennsystem.

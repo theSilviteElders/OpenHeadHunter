@@ -75,10 +75,28 @@ void map_hud_refresh(void);
 /*   +0x1c i32  arg5                                                    */
 /*                                                                      */
 /* Two details transcribed rather than tidied: the search starts at slot */
-/* 3, so slots 0..2 are reserved for something FUN_8c08d020 never        */
-/* touches; and `kind == 2` deliberately selects marker 1 (Primary)      */
-/* instead of marker 2 (Reference), which looks like an original bug but */
-/* is what the ROM does.                                                 */
+/* 3, and `kind == 2` deliberately selects marker 1 (Primary) instead of */
+/* marker 2 (Reference), which looks like an original bug but is what    */
+/* the ROM does.                                                         */
+/*                                                                       */
+/* ANSWERED (todo.md 487) -- what the reserved low slots are for. The    */
+/* claim routine is FUN_8c08d114 (`slot_base[0] = 1`, i.e. mark it       */
+/* occupied), and its callers settle it: FUN_8c08ad90 claims slot 0 with */
+/* marker `_DAT_8c245fc8` = `IngameMenu\MapTargetJack` at the player's   */
+/* own position, and slot 1 with `_DAT_8c245fd4` =                       */
+/* `IngameMenu\MapTargetPrimary` at the position FUN_8c030af6(0)        */
+/* returns. FUN_8c08ad90 runs from FUN_8c08a434, the pause-menu OPEN     */
+/* path -- so slots 0 and 1 are the two icons the MENU places by itself, */
+/* which is exactly why API[305]'s script-facing search skips them.      */
+/* API[300] is the matching teardown: it frees precisely those two.      */
+/* Slot 2 has no writer anywhere in the ROM.                             */
+/*                                                                       */
+/* This port claims NEITHER slot: it draws the player's mark straight    */
+/* from his world coordinates in the overlay below, rather than through  */
+/* the icon pool, and it has no pause menu to run the open path from. So */
+/* the pool here only ever holds API[305]'s script-placed icons, and     */
+/* API[300]'s release of slots 0 and 1 has nothing to release -- which   */
+/* is why that handler stays inert instead of gaining two no-op calls.   */
 /* ------------------------------------------------------------------ */
 #define MAP_ICON_MAX 16
 #define MAP_ICON_FIRST 3

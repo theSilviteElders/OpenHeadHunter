@@ -142,6 +142,19 @@ _BLOCKED_PHRASES = (
     "nicht umgesetzt", "nicht verdrahtet", "nicht ausgefuehrt",
     "nicht nachgebaut", "gibt es hier nicht", "dieser port hat kein",
     "hat dieser port kein",
+    # todo.md (487): nine handlers carried a real, checked refusal in wording
+    # none of the above matched, and the --unexplained list therefore kept
+    # offering settled entries as if nobody had looked at them. Every phrase
+    # here was added only after reading the handler it matches; they are not
+    # guesses at what a refusal might sound like.
+    "no equivalent in this port",   # api_038
+    "has no equivalent here",       # api_424
+    "no equivalent of that",        # api_174
+    "this port does not model",     # api_424
+    "this port does not load",      # api_459
+    "renderer has no",              # api_153
+    "no consumer of that",          # api_006, api_156, api_498
+    "exists to consume it",         # api_601
 )
 
 

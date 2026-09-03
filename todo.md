@@ -40499,3 +40499,86 @@ Nicht der naechste Listeneintrag, sondern **`src/menu.c`**: `API[448] menu_show`
 plus die schon ausgelesenen `FUN_8c08a434` (Oeffnen) / `FUN_8c08a948` (Schliessen) aus (487)
 und [[project_pause_menu]]s vier Reiter. Damit haetten auch `API[300]`s Menue-Flagge und
 `_DAT_8c245f70` endlich einen Leser.
+
+## (491) „menu_show" war der Konstruktor des Bombenraetsels -- vier APIs verdrahtet
+
+(490) hatte als naechsten Schritt `src/menu.c` empfohlen: `API[448] menu_show` fuehrte die
+Restliste an, dahinter `API[457] set_menu_item_highlight` und `API[458] menu_close`. Das Menue
+ist nicht gebaut worden -- es gibt keins zu bauen. **Keiner der drei ist ein Menue.**
+
+### Was sie wirklich sind
+
+`API[448]` -> `FUN_8c028684` -> `FUN_8c0307c0`: ein Pop, dann ein `malloc(0x58)`, der Wert nach
+`+0x02`, und fuenf Feldreihen zu **n, 2n, 2n, 2n und 4n Bytes** an
+`+0x0c/+0x10/+0x14/+0x18/+0x1c`. Genau diese fuenf Breiten hat der Satz, den `API[449]`..`[456]`
+beschreiben und den `src/seq_puzzle.c` seit (312) nachbaut. Es ist **der Konstruktor des
+Schrittfolgen-Raetsels**, nicht `menu_show`. Zum Schluss holt er die HUD-Schrift `Counter30` --
+dieselbe, mit der das Widget seine Ziffern zeichnet.
+
+Der Korpus bestaetigt es unabhaengig: **alle neun Aufrufstellen liegen in `S52_*`-Skripten**,
+dem Bombenkapitel. Eine Menue-API waere nicht auf ein Kapitel beschraenkt.
+
+`API[458]` -> `FUN_8c030c0e` **parkt** den Lauf: gedeckelt durch Bedingungsflagge (0xbc, 0)
+(„die Uhr des Bombenkapitels laeuft") schreibt es den aufgelaufenen Zaehler in die nummerierten
+Flaggen 4 (oberes Byte) und 5 (unteres) und die Schrittposition in Flagge 6, dann faellt der
+Zustand auf untaetig. `API[459]` ist das Gegenstueck und liest genau diese drei zurueck.
+
+`API[457]` -> `FUN_8c030b78` ist der Rest: `API[449]`s beide Werte je Schritt sind **keine
+Zahlen, sondern Objektgriffe**. Die Funktion loest sie ueber den Objektresolver auf und
+schreibt deren Sichtbarkeitsbyte (+3) -- dasselbe Feld wie `API[21]`/`[22]`. Jeder Schritt hat
+also zwei Objekte, und das Hervorheben ist zwischen ihnen wechselseitig. Indiziert wird mit dem
+**abgegebenen Tipp** (+0x08), nicht mit der Position.
+
+### Eine zu weit gefasste Absage
+
+`API[459]`s Kommentar sagte „still inert here: the resume needs the vmu block this port does not
+load" -- genau der Satz, den (487) als Beispiel fuer eine unerkannte, aber gueltige Absage
+angefuehrt hatte. Er war gueltig und trotzdem **zu weit gefasst**: er gilt fuer ein Fortsetzen
+ueber einen Speicherstand hinweg, nicht fuer das Paar selbst. Parken und Wiederherstellen laufen
+beide ueber die nummerierten Flaggen, und die modelliert dieser Port. Was wirklich fehlt, ist
+die zweite Haelfte von `FUN_8c030ca0`: die Countdown-Anzeige (`FUN_8c0b12e8`).
+
+> Eine Absage kann **richtig und zu gross** zugleich sein. „Braucht X" heisst nicht „braucht X
+> fuer alles, was hier steht" -- (487) hat sie als gueltig durchgewinkt, ohne zu pruefen, wie
+> viel von der Funktion sie eigentlich deckt.
+
+### Umgesetzt und gemessen
+
+`seq_puzzle_create()`, `seq_puzzle_park()`, `seq_puzzle_restore()` und
+`seq_puzzle_highlight_targets()` neu; die Objektaufloesung bleibt in `asb_api.c`, wo der
+Resolver schon liegt, statt eine zweite Kopie zu bekommen.
+
+Live in Archiv 30 und 77 (`S52_BOMB_SEWER_1`/`_6`):
+
+    [seq] angelegt: 6 Schritte
+
+-- die Schrittzahl, die das Modul bisher aus dem hoechsten konfigurierten Schritt **erraten**
+musste (der Kommentar an `note_step()` sagte das auch so). Und der Rundlauf, mit `(0xbc,0)` von
+der Sonde selbst gesetzt, weil beide Haelften daran haengen:
+
+    [seq-test] parken:  Summe 4660 -> (18, 52) = 4660, Position 3 -> 3, Zustand 0
+    [seq-test] zurueck: Summe=4660 Position=3 Zustand=3 scharf=1   RUNDLAUF OK
+    [seq-test] ohne Flagge (0xbc,0): Summe=999 Position=9          Tor haelt
+
+18/52 sind 0x12/0x34 -- die beiden Bytes von 4660. Der Kontrollarm ohne Flagge zeigt, dass das
+Tor wirklich schliesst und nicht nur zufaellig nichts passiert.
+
+Balken 3: 47,0 -> **47,7 % (295/619)**. Unerklaerte cd1-Eintraege 28 -> **25**.
+
+### Die Lehre
+
+Drei Runden lang stand ein falscher Name an der Spitze der Arbeitsliste und hat ein Teilsystem
+verdeckt, **das dieser Port seit Monaten hat**. (490) wollte daraufhin ein Menue bauen, das es
+gar nicht braucht.
+
+> **Ein Etikett aus der Tabellenposition faerbt nicht nur den Eintrag, sondern die Planung.**
+> Bevor aus einer Haeufung („fuenf Menue-APIs, 18 Stellen") ein Bauauftrag wird, ist mindestens
+> einer davon im ROM nachzulesen -- sonst plant man nach den Namen, die man selbst geraten hat.
+
+### Naechster Schritt
+
+Der Menue-Block der Restliste ist damit auf `API[444] init_quickselect_menu` und `API[233]
+scroll_mainmenu_items` geschrumpft -- beide je eine Stelle. Die Vierergruppe des Lizenzrennens
+(`API[486]/[488]/[490]/[492]`, 16 Stellen) ist jetzt die groesste zusammenhaengende Gruppe;
+`API[488]` gehoert nach (488) allerdings nicht dazu. Vorher lohnt dieselbe Probe wie hier:
+**erst die vier ROM-Ruempfe lesen, dann entscheiden, ob es eine Gruppe ist.**

@@ -39895,3 +39895,81 @@ Eine-Stelle-je-Skript-Paar aus (482), und nach (466) gibt es hier eine echte Ton
 (`positional_audio.c`, `audio64.c`, seit (481) auch ein globaler Pegel).
 
 Der Regressionslauf zu (471) steht weiter aus.
+
+---
+
+## (484) Die neue Liste war 34 Eintraege zu lang -- sie las nur Englisch
+
+Der Schritt aus (483) war `API[374]`. Beim Lesen der Nachbarn auf der Liste aus (482) fiel etwas
+Grundsaetzlicheres auf: **die Liste selbst stimmt nicht.**
+
+`api_432` traegt seit (447) den Satz *"Nicht ausgefuehrt: dieser Port hat keinen
+Cutscene-Ablauf."* -- eine glasklare Ablehnung. Sie stand trotzdem auf der Liste der
+unerklaerten Handler, weil `progress_bars.py`s `_BLOCKED_PHRASES` **englisch** ist und dieser
+Kommentarbestand seit Monaten **zweisprachig**.
+
+Nachgezaehlt, mit Sichtpruefung jeder Fundstelle:
+
+     15x  "isn't modeled" / "not modeled on this port"   die haeufigste Umschreibung
+      8x  "not implemented here"
+      3x  "stays a no-op" / "no-op pop" / "not wired"
+      4x  deutsch: "nicht umgesetzt", "nicht verdrahtet", "nicht ausgefuehrt"
+
+27 Handler tragen also eine Ablehnung, die der Klassifikator nicht erkennt. *"That queue isn't
+modeled on this port"* ist derselbe Satz wie *"no such system exists on this port"* -- nur anders
+formuliert.
+
+Phrasenliste erweitert (jede neue Wendung einzeln gegen den Handler geprueft, den sie trifft):
+
+    173 -> 146 unerklaert,   cd1-Rest 70 -> 54
+
+### Und dann sieben Saetze geschrieben
+
+Die eigentliche Arbeit dieser Liste ist nicht, Handler zu verdrahten, sondern **aufzuschreiben,
+warum sie untaetig sind**. Sieben, deren Grund ich in dieser Sitzung ohnehin ermittelt habe:
+
+    API[374]  kein Menuemodul in src/, UND keine Namensablage fuer Klaenge
+              (die vier Proben SAMPLES/MENU/INPUT*.ADP liegen in 103 von 113
+              Archiven vor -- es fehlt der Verbraucher, nicht das Material)
+    API[303]  Flaggenbank 0xc0: flag_bank_census meldet "0 bit(s) in use",
+              kein Skript im Korpus setzt oder prueft sie
+    API[81]   kein STAT-Ueberblendgraph in obj->anim
+    API[517]  kein Fahrzeugregler -- Spielmodus 6 ist nirgends nachgebaut
+    API[518]  dito
+    API[519]  dito
+    API[74]   mehr tut die DC-Funktion nicht: vollstaendige Umsetzung, kein Stumpf
+
+    146 -> 139 unerklaert,   cd1-Rest 54 -> 47
+
+### Was jetzt oben steht, ist wirklich offen
+
+    API  Stellen Skripte  Etikett
+    108    17     17   spawn_skillpoint_hud_counter
+    300    16      9   reset_ingame_ui_state (tentativ)
+    107    12     12   bind_named_light_to_whole_crowd
+    459     9      9   restore_bomb_timer_and_display
+    448     9      9   menu_show
+    569     7      7   configure_room_extra (tentativ)
+    501     7      7   set_default_light_for_spawned_objects(name, value)
+
+Kein Eintrag mehr mit dreistelliger Aufrufzahl, und `API[107]`/`API[501]` sind Beleuchtung -- ein
+Teilsystem, das dieser Port hat.
+
+### Die Panne unterwegs, weil sie lehrreich ist
+
+Der erste Einfuegeversuch schrieb alle sieben Saetze in den **Kopfkommentar** auf der
+Signaturzeile statt in den Koerperkommentar: `s.index("*/", i)` findet das Ende von
+`/* [374] init_menu... */`, nicht das des Blocks darunter. Es uebersetzte sauber, die Etiketten
+waren aber zerrissen -- und die Kennzahl bewegte sich **nicht**, was der Hinweis war.
+
+Zurueckgenommen wurde das **per Regex ueber die eingefuegten Bloecke**, nicht per
+`git checkout -- src/asb_api.c`: in derselben Datei liegt der Arbeitsstand des Nutzers
+(`api_407`/`408`/`409`). Ein Checkout haette ihn geloescht.
+
+### Naechster Schritt
+
+`API[107] bind_named_light_to_whole_crowd` (12 Stellen in 12 Skripten) und `API[501]
+set_default_light_for_spawned_objects` (7/7) -- beide Beleuchtung, beide eine Stelle je Skript,
+also nach (482) Levelparameter. `src/lighting.c` und `hh_light_bindings_reset()` gibt es hier.
+
+Der Regressionslauf zu (471) steht weiter aus.

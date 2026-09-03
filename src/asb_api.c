@@ -4370,7 +4370,11 @@ static void api_074(asb_script_t *s)   /* [ 74] FUN_8c0223f8  push_null_variant 
      * buffer/queue-id" guess for this cluster): `_DAT_8c2cf048` is just
      * the calling script's own VM stack-top pointer, the same one every
      * push_int call writes through, not a separate mystery queue.
-     * Ground-truthed via FUN_8c0223f8 cross-checked against FUN_8c022466. */
+     * Ground-truthed via FUN_8c0223f8 cross-checked against FUN_8c022466. 
+     *
+     * **2026-09-03, todo.md (484):** Mehr tut die DC-Funktion nicht --
+     * das hier ist die vollstaendige Umsetzung, kein Stumpf.
+     */
     asb_pop_int(s);
     asb_push_int(s, 0);
 }
@@ -4472,7 +4476,13 @@ static void api_081(asb_script_t *s)   /* [ 81] FUN_8c022540  trigger_animation_
      * and vehicle animation, which is how those sites read.
      *
      * This port's obj->anim/anim_clip model has no blend graph, so pop the 2
-     * values to keep the stack balanced. Ground-truthed via FUN_8c022540. */
+     * values to keep the stack balanced. Ground-truthed via FUN_8c022540. 
+     *
+     * **2026-09-03, todo.md (484): nicht umgesetzt.** Es fehlt der
+     * `STAT`-Ueberblendgraph: dieser Port fuehrt zwar `.AAD`-Manifeste
+     * samt `STAT`-Knoten, hat aber kein Blendgraph-Modell in
+     * `obj->anim`, in das eine gefundene Route muendete.
+     */
     asb_pop_int(s);
     asb_pop_int(s);
 }
@@ -12598,7 +12608,15 @@ static void api_303(asb_script_t *s)   /* [303] FUN_8c026644 -> FUN_8c083772 */
      * table API[302] sets) -- no popup/sound, a silent revoke.
      * Ground-truthed via FUN_8c026644 -> FUN_8c083772 (previously listed
      * here as "untraced"). Pop the value (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+     * same bug class as API[397] etc.). 
+     *
+     * **2026-09-03, todo.md (484): nicht umgesetzt.** Die Flaggenbank
+     * 0xc0 ist hier folgenlos: `tools/flag_bank_census.py --bank 0xc0`
+     * meldet "0 bit(s) in use" -- kein Skript im ganzen 456-Datei-Korpus
+     * setzt oder prueft sie, weder ueber `API[272]` noch `API[273]`. Ihre
+     * Leser sind die Missionsziel-/Journalanzeige, die dieser Port nicht
+     * hat.
+     */
     asb_pop_int(s);
 }
 
@@ -14853,7 +14871,19 @@ static void api_374(asb_script_t *s)   /* [374] init_menu_and_level_sfx_banks �
      * SFX bank, plus a level-specific SFX bank when entering level 5 (HQ).
      * No VM operand, no return value. Ground-truthed via FUN_8c02787c ->
      * FUN_8c074160 -> FUN_8c124640/FUN_8c0741b8. Correct empty shape
-     * already. */
+     * already. 
+     *
+     * **2026-09-03, todo.md (484): nicht umgesetzt, und der Grund ist
+     * doppelt.** (1) Dieser Port hat **kein Menuemodul** -- weder Pause-
+     * noch Hauptmenue steht in `src/`, also gibt es nichts, was auf
+     * `Menu\InputOk` reagieren koennte. (2) `FUN_8c0741b8` traegt
+     * *benannte* Klangereignisse in Steckplaetze ein (`FUN_8c02c58e`
+     * loest `"Menu\InputHorizontal"` zu einer Klang-Id auf); eine solche
+     * Namensablage gibt es hier nicht -- dieser Port spielt `.ADP` ueber
+     * den Pfad. Die vier Proben liegen uebrigens wirklich vor
+     * (`SAMPLES/MENU/INPUTOK.ADP` usw., in 103 der 113 Archive): es fehlt
+     * der Verbraucher, nicht das Material.
+     */
     (void)s;
 }
 
@@ -18780,7 +18810,13 @@ static void api_517(asb_script_t *s)   /* [517] FUN_8c029508  bike_control_2 */
     /* DC: pops 4 floats, forwards them to FUN_8c0ca008 (same bike
      * vehicle control cluster as API[516] above). Ground-truthed via
      * FUN_8c029508. Pop the 4 values (previous stub popped nothing —
-     * same bug class as API[397] etc.). */
+     * same bug class as API[397] etc.). 
+     *
+     * **2026-09-03, todo.md (484): nicht umgesetzt.** Dieser Port hat
+     * keinen Fahrzeugregler -- Spielmodus 6 (Motorrad) ist nirgends
+     * nachgebaut, und ohne ihn gibt es nichts, worauf diese Werte
+     * wirken koennten.
+     */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 
@@ -18790,7 +18826,13 @@ static void api_518(asb_script_t *s)   /* [518] FUN_8c029564  bike_control_get *
      * control cluster as API[516] above; the one getter of the four).
      * Ground-truthed via FUN_8c029564. Pop the 2 values and push a 0
      * sentinel (previous stub did neither — same bug class as
-     * API[397] etc.). */
+     * API[397] etc.). 
+     *
+     * **2026-09-03, todo.md (484): nicht umgesetzt.** Dieser Port hat
+     * keinen Fahrzeugregler -- Spielmodus 6 (Motorrad) ist nirgends
+     * nachgebaut, und ohne ihn gibt es nichts, worauf diese Werte
+     * wirken koennten.
+     */
     asb_pop_int(s);
     asb_pop_int(s);
     asb_push_int(s, 0);
@@ -18802,7 +18844,13 @@ static void api_519(asb_script_t *s)   /* [519] FUN_8c0295a0  bike_control_3 */
      * utility call) to FUN_8c0ca208 (same bike vehicle control cluster
      * as API[516] above). Ground-truthed via FUN_8c0295a0. Pop the 3
      * values (previous stub popped nothing — same bug class as
-     * API[397] etc.). */
+     * API[397] etc.). 
+     *
+     * **2026-09-03, todo.md (484): nicht umgesetzt.** Dieser Port hat
+     * keinen Fahrzeugregler -- Spielmodus 6 (Motorrad) ist nirgends
+     * nachgebaut, und ohne ihn gibt es nichts, worauf diese Werte
+     * wirken koennten.
+     */
     asb_pop_float(s); asb_pop_float(s); asb_pop_float(s);
 }
 

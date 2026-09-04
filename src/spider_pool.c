@@ -36,6 +36,8 @@ static int g_last_skipped = -1;
 static SpiderGroundFn g_ground_fn;
 static SpiderLosFn    g_los_fn;
 static SpiderKilledFn g_killed_fn;
+/* Die vier Klammern des .AAD, nach Namen aufgeloest (todo.md 510). */
+static int g_clip_move = -1, g_clip_elec = -1, g_clip_jump = -1, g_clip_act = -1;
 static int g_moving;                     /* _DAT_8c25c204 */
 static int g_attached;                   /* _DAT_8c25c104 -- zwei
                                           * Schreiber, kein Leser */
@@ -101,6 +103,41 @@ static void set_visible(int handle, int on)
 void spider_pool_set_ground_fn(SpiderGroundFn fn) { g_ground_fn = fn; }
 void spider_pool_set_los_fn(SpiderLosFn fn)       { g_los_fn = fn; }
 void spider_pool_set_killed_fn(SpiderKilledFn fn) { g_killed_fn = fn; }
+
+void spider_pool_set_clips(int move, int electrified, int jump, int activate)
+{
+    g_clip_move = move; g_clip_elec = electrified;
+    g_clip_jump = jump; g_clip_act  = activate;
+    fprintf(stderr, "[spider] Klammern: MOVE=%d ELECTRIFIED=%d JUMP=%d ACTIVATE=%d\n",
+            g_clip_move, g_clip_elec, g_clip_jump, g_clip_act);
+}
+
+/* Welche Klammer ein Zustand spielt -- siehe spider_pool.h. */
+int spider_pool_clip_of(int state)
+{
+    switch (state) {
+    case 1:            return g_clip_act;    /* FUN_8c0b630e: Klammer 3 */
+    case 3: case 4:    return g_clip_move;   /* beide Bloecke: Klammer 0 */
+    case 6:            return g_clip_elec;   /* Klammer 1 */
+    case 7: case 11:   return g_clip_jump;   /* beide Bloecke: Klammer 2 */
+    default:           return -1;            /* 5, 9 spielen nichts */
+    }
+}
+
+/* FUN_8c0207f8(koerper) + FUN_8c0204e8(koerper, N). Der Port blendet dabei
+ * ueber (`obj_blend_to_clip`), der DC schneidet hart -- eine bewusste
+ * Abweichung dieses Ports, dieselbe wie bei jedem anderen Klammerwechsel. */
+static void play_clip(int i, int clip)
+{
+    if (clip < 0 || i < 0 || i >= SPIDER_SLOTS) return;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return;
+    int h = g_slot[i].body;
+    if (h < 0 || h >= mgr->count) return;
+    GameObject *o = mgr->slots[h];
+    if (!o || !o->anim) return;
+    obj_blend_to_clip(o, clip);
+}
 
 void spider_pool_set_moving(int on) { g_moving = (on != 0); }
 int  spider_pool_moving(void)       { return g_moving; }
@@ -235,9 +272,9 @@ int spider_pool_spawn(float x, float y, float z)
     s->facing = 0.0f;                        /* FUN_8c0b5380: piVar1[7] = 0 */
     push_position(i);
 
-    /* FUN_8c0207f8(body) + FUN_8c0204e8(body, 3) -- Klammer 3 ist die
-     * Spawn-Animation; die Klammern dieses Gegners laedt dieser Port nicht
-     * (siehe spider_pool.h), also bleibt es bei Position und Sichtbarkeit. */
+    /* FUN_8c0207f8(body) + FUN_8c0204e8(body, 3) -- Klammer 3, und das
+     * Manifest nennt sie ACTIVATE (todo.md 510). */
+    play_clip(i, g_clip_act);
     set_visible(s->body, 1);
     set_visible(s->coll, 1);
     g_active++;
@@ -534,6 +571,11 @@ int spider_pool_tick(const float player_pos[3])
          * Reihenfolge von FUN_8c0b5738. */
         int want = pick_state(&g_slot[i], player_pos);
 
+        /* Jeder Block beginnt mit `if (zustand != N) { anim zurueck;
+         * Klammer spielen }` -- hier einmal zentral, weil die Bedingung in
+         * allen fuenf Bloecken dieselbe ist. */
+        if (want != g_slot[i].state) play_clip(i, spider_pool_clip_of(want));
+
         switch (want) {
         case 3:  patrol(&g_slot[i]); break;
         case 4:  chase(&g_slot[i], player_pos); break;
@@ -604,11 +646,11 @@ void spider_pool_reset_one(int coll_handle)
     int i = find_by_coll(coll_handle);
     if (i < 0) return;                       /* kein Treffer: der DC laeuft aus */
     g_slot[i].timer = SPIDER_RESET_TICKS;
-    /* FUN_8c0207f8(body) + FUN_8c0204e8(body, 0) -- Animationszustand
-     * zuruecksetzen und Klammer 0 spielen. Der Port hat die Klammern dieses
-     * Gegners nicht geladen (das .AAD-Manifest gehoert zum Verhalten, nicht
-     * zum Vorrat), also bleibt es beim Timer -- das ist die Stelle, an der
-     * eine spaetere Verhaltensschicht anzusetzen hat. */
+    /* FUN_8c0207f8(body) + FUN_8c0204e8(body, 0) -- Klammer 0, also MOVE.
+     * Sie ist im selben Bild wieder weg: der Timer, den die Zeile darueber
+     * setzt, schickt die Spinne in Zustand 6, und dessen Eintritt spielt
+     * ELECTRIFIED. Nachgebaut wird trotzdem beides -- so steht es im ROM. */
+    play_clip(i, g_clip_move);
     fprintf(stderr, "[spider] Platz %d zurueckgesetzt, Timer %d Ticks\n",
             i, g_slot[i].timer);
 }
@@ -1257,6 +1299,49 @@ void spider_pool_selftest(void)
              s_out == 3)
                 ? "1 steht, der Timer schickt ueber 6 in den Streifzug"
                 : "ABWEICHUNG");
+
+    /* 24. Die Klammer folgt dem Zustand. Vier Messungen an EINEM Platz,
+     *     weil "die Klammer steht auf 0" und "die Umschaltung greift nicht"
+     *     bei einem einzigen Wert gleich aussehen. Der Zustand 5 am Ende
+     *     ist der Kontrollpunkt: er hat KEINE Klammer, also darf sich nichts
+     *     aendern -- ein Umschalter, der immer schaltet, faellt hier auf. */
+    ObjectManager *m4 = objman_get_global();
+    int hb4 = spider_pool_body(c);
+    GameObject *ob4 = (m4 && hb4 >= 0 && hb4 < m4->count) ? m4->slots[hb4] : NULL;
+    if (ob4 && ob4->anim && spider_pool_clip_of(3) >= 0) {
+        g_los_fn = los_blocked;
+        int seen[4];
+        int st_seq[4] = { 3, 6, 7, 5 };
+        for (int k = 0; k < 4; k++) {
+            g_slot[c].alive = 1;
+            g_slot[c].state = (k == 0) ? 1 : st_seq[k - 1];
+            g_slot[c].timer = (st_seq[k] == 6) ? 5 : 0;
+            g_slot[c].pos[0] = 0.0f; g_slot[c].pos[1] = 0.0f; g_slot[c].pos[2] = 0.0f;
+            /* Zustand 7 -> 5 braucht den Helden in Reichweite. */
+            float h[3] = { 0.0f, 0.0f, (st_seq[k] == 5) ? 10.0f : 3000.0f };
+            if (st_seq[k] == 7) { g_slot[c].state = 4; g_los_fn = los_clear;
+                                  h[2] = 100.0f; }
+            if (st_seq[k] == 5) { g_slot[c].state = 7; g_los_fn = los_clear; }
+            if (st_seq[k] == 3 || st_seq[k] == 6) g_los_fn = los_blocked;
+            spider_pool_tick(h);
+            seen[k] = ob4->anim_clip;
+        }
+        fprintf(stderr, "[spider-test] Klammerwechsel: Zustand 3 -> %d, 6 -> %d, "
+                        "7 -> %d, 5 -> %d (MOVE=%d ELEC=%d JUMP=%d)  %s\n",
+                seen[0], seen[1], seen[2], seen[3],
+                spider_pool_clip_of(3), spider_pool_clip_of(6),
+                spider_pool_clip_of(7),
+                (seen[0] == spider_pool_clip_of(3) &&
+                 seen[1] == spider_pool_clip_of(6) &&
+                 seen[2] == spider_pool_clip_of(7) &&
+                 seen[3] == spider_pool_clip_of(7))
+                    ? "MOVE, ELECTRIFIED, JUMP -- und 5 laesst JUMP stehen"
+                    : "ABWEICHUNG");
+    } else {
+        fprintf(stderr, "[spider-test] Klammerwechsel: keine Klammern geladen "
+                        "(anim=%p, MOVE=%d) -- nicht geprueft\n",
+                (void *)(ob4 ? ob4->anim : NULL), spider_pool_clip_of(3));
+    }
 
     g_killed_fn = killed_saved;
     g_ground_fn = ground_saved;

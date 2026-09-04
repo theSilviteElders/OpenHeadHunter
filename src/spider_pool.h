@@ -521,6 +521,43 @@ void spider_pool_set_los_fn(SpiderLosFn fn);
 typedef void (*SpiderKilledFn)(int slot, int was_tracked);
 void spider_pool_set_killed_fn(SpiderKilledFn fn);
 
+/* ------------------------------------------------------------------ */
+/* DIE VIER KLAMMERN -- RAMIREZ_SPIDERS.AAD (todo.md 510)               */
+/*                                                                      */
+/* Die Zustandsbloecke rufen `FUN_8c0204e8(koerper, N)` mit N = 0, 1, 2 */
+/* und `FUN_8c0b630e` beim Spawn mit N = 3 -- vier nackte Zahlen. Was   */
+/* sie bedeuten, steht im Manifest daneben, 121 Byte gross:             */
+/*                                                                      */
+/*     ASEQ  NUMA 4                                                     */
+/*       0 MOVE   1 ELECTRIFIED   2 JUMP   3 ACTIVATE                   */
+/*     STAT ... EVNT ... END_                                           */
+/*                                                                      */
+/* Und die Zuordnung geht Punkt fuer Punkt auf:                         */
+/*                                                                      */
+/*     Zustand 3/4 (Streifzug, Verfolgung)  -> 0  MOVE                  */
+/*     Zustand 6   (Timer, API[539])        -> 1  ELECTRIFIED           */
+/*     Zustand 7/11 (Sprung, Flug)          -> 2  JUMP                  */
+/*     Zustand 1   (frisch gespawnt)        -> 3  ACTIVATE              */
+/*                                                                      */
+/* Vier von vier. Das ist eine unabhaengige Bestaetigung der Lesart aus */
+/* (509): dass Block 7 "der Sprung" ist, stand im Code nirgends -- es   */
+/* war eine Deutung des Verhaltens. Das Manifest nennt die Klammer, die */
+/* er abspielt, JUMP. Und `API[539]`, das dieser Port seit (496) als     */
+/* "zuruecksetzen" fuehrt, spielt ELECTRIFIED: es ist der Stromschlag.  */
+/*                                                                      */
+/* Nebenbefund aus `FUN_8c0b64cc`: `API[539]` spielt selbst Klammer 0   */
+/* (MOVE), und der Timer, den es im selben Atemzug setzt, schickt die   */
+/* Spinne sofort in Zustand 6, dessen Eintritt Klammer 1 spielt. Die 0  */
+/* ist also im selben Bild wieder weg. Nachgebaut wird trotzdem beides. */
+/*                                                                      */
+/* Die Indizes werden hereingereicht, nicht hier festgeschrieben:       */
+/* `api_537` schlaegt sie mit `aad_find_clip()` im geparsten Manifest    */
+/* NACH NAMEN nach. Dass sie bei dieser Datei 0..3 sind, ist ein        */
+/* Ergebnis, keine Annahme. -1 heisst "nicht im Manifest" und schaltet  */
+/* fuer diesen Zustand gar nicht um. */
+void spider_pool_set_clips(int move, int electrified, int jump, int activate);
+int  spider_pool_clip_of(int state);   /* Klammer fuer einen Zustand, oder -1 */
+
 #define SPIDER_PATH_MAX 64
 #define SPIDER_PATH_LINKS_MAX 8
 

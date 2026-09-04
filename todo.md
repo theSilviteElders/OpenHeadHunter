@@ -41382,3 +41382,65 @@ Jetzt erst die Bewegung selbst: `FUN_8c0b5738` liest `+0x2c`/`+0x30` und bewegt 
 zwischen den Punkten. Die Vorarbeit steht damit vollständig -- Vorrat, Assets, Ereigniskette
 mit vollem Wertesatz, Wellen, Spawnpunkte und jetzt der Pfadindex. Was fehlt, ist die
 Interpolation und der Zustandsautomat um sie herum.
+
+## (503) Der Satz ist die Wahrheit, das Objekt folgt
+
+(502) ließ die Bewegung offen. Beim Suchen, wo sie sitzt, kam zuerst eine Korrektur an meiner
+eigenen Datenhaltung heraus -- und die ist die Voraussetzung für alles Weitere.
+
+### Wo die Bewegung sitzt
+
+Die Kette ist jetzt vollständig verortet:
+
+    FUN_8c04d830  -> FUN_8c0b65d0  (172 Zeilen)  Wellenzähler + Nahkampf-Eingabe
+                     FUN_8c0b65d0  -> FUN_8c0b5738 (828)  Bewegung und Zerrspiel
+    FUN_8c04ddb4  -> FUN_8c0b6b34  (36)          vermutlich das Spider_Interface-Widget
+
+`+0x2c`/`+0x30` erscheinen im Dekompilat **nirgends namentlich** -- `FUN_8c0b630e` schreibt sie
+als `piVar1[0xb]`/`piVar1[0xc]` über den Basiszeiger. Ein `grep` auf die Adresse findet nichts;
+das ist genau der Fall, für den dieses Projekt `find_field_reads.py` hat.
+
+Nebenbei ein zweiter, unabhängiger Beleg für (500): `FUN_8c0b5738` enthält bei Zeile 595 die
+komplette Tötungskette noch einmal -- `FUN_8c0b51f4(slot, 1)` (und damit Ereignis `0x1e`/**1**),
+dann `FUN_8c0dc278(coll->+0x18c, 0x1e, **10**, ...)`, dann `_DAT_8c25c1fc = -1`. Diesmal ohne
+Skript, aus dem Verhalten heraus.
+
+### Die Korrektur
+
+`FUN_8c0b630e` kopiert die Spawnposition mit `FUN_8c123e20()` in den **Satz**, nach `+0x04`.
+`FUN_8c0b5738` schreibt sie je Bild ins Objekt:
+
+    FUN_8c011130(slot->body + 8, &slot->pos)
+
+-- an beiden Enden seines Zustandsautomaten. Meine Fassung aus (497) schrieb die Position
+**direkt ins Objekt** und ließ den Satz leer. Das funktioniert für einen stehenden Gegner und
+hat genau einen Fehler: **es gibt keinen Ort, an dem eine Bewegung ansetzen könnte.** Wer die
+Spinne bewegen will, müsste das Objekt anfassen -- und dann wäre der Satz endgültig Zierrat.
+
+Jetzt hält der Satz die Position, und `spider_pool_tick()` zieht sie je Bild nach.
+
+> **Wenn eine Struktur ein Feld führt, das die Umsetzung nicht braucht, ist das ein Hinweis --
+> kein Ballast.** `+0x04` sah wie Redundanz zum Objekt aus, solange nichts sich bewegte.
+
+### Gemessen
+
+    [spider-test] Satz->Objekt: Satz x=4242, Objekt vor dem Tick -3834, danach 4242
+                  das Objekt folgt dem Satz, und zwar erst im Tick
+
+Beide Arme: vor dem Tick steht im Objekt noch die Spawnposition, danach der geänderte
+Satzwert. Ohne den ersten Arm wäre „danach 4242" auch damit vereinbar, dass
+`spider_pool_set_position()` direkt ins Objekt schreibt.
+
+Das Satzlayout ist damit vollständig dokumentiert -- `+0x00` lebt, `+0x04` vec3, `+0x20`
+Leben, `+0x24` Timer, `+0x28` Zustand, `+0x2c`/`+0x30` Pfadpunkte, `+0x34`/`+0x38` die zwei
+Objekte.
+
+Balken 3 unverändert **49,1 %**.
+
+### Nächster Schritt
+
+Jetzt fehlt nur noch die Interpolation selbst: `FUN_8c0b5738` bewegt `slot->pos` zwischen den
+Pfadpunkten `+0x2c` und `+0x30` und schaltet dabei den Zustand. Die 828 Zeilen enthalten
+allerdings auch das Zerrspiel und die Bosskamera -- der Teil, der die Position bewegt, ist
+über `FUN_8c011130` an zwei Stellen zu finden und von dort rückwärts zu lesen, statt die
+Funktion von vorn durchzugehen.

@@ -6,9 +6,24 @@
  * Plaetzen bei `&DAT_8c25c108`, Schrittweite **0x3c**:
  *
  *     +0x00  int   lebt/Zustand      -- `FUN_8c0b69a4` bricht ab, wenn 0
- *     +0x24  int   Ruecksetz-Timer   -- `(fps >> 1) * 5`, hier 150 Ticks
+ *     +0x04  vec3  POSITION           -- siehe unten
+ *     +0x20  int   Leben              -- 100 beim Spawn
+ *     +0x24  int   Ruecksetz-Timer    -- `(fps >> 1) * 5`, hier 150 Ticks
+ *     +0x28  int   Zustand            -- 1 gespawnt, 9 Welle, 10 Nahkampf
+ *     +0x2c  int   Pfadpunkt A  \_ beide beim Spawn gleich
+ *     +0x30  int   Pfadpunkt B  /
  *     +0x34  ptr   das SICHTBARE Spinnenobjekt   (`Spider.AOB`)
  *     +0x38  ptr   das KOLLISIONSOBJEKT          (`Spider_Coll.AOB`)
+ *
+ * DER SATZ IST DIE WAHRHEIT, DAS OBJEKT FOLGT (todo.md 503). `FUN_8c0b630e`
+ * kopiert die uebergebene Position mit `FUN_8c123e20()` nach `+0x04`, und
+ * `FUN_8c0b5738` schreibt sie je Bild ins Objekt:
+ *
+ *     FUN_8c011130(slot->body + 8, &slot->pos)
+ *
+ * -- zweimal, an beiden Enden seines Zustandsautomaten. Wer die Position
+ * stattdessen direkt ins Objekt schreibt, hat keinen Ort, an dem eine
+ * Bewegung sie veraendern koennte; genau das war der Zustand bis (503).
  *
  * Der Griff, den die Skripte herumreichen, ist das **Kollisionsobjekt**:
  * `FUN_8c0b64cc` (zuruecksetzen) und `FUN_8c0b69a4` (toeten) suchen beide
@@ -152,6 +167,12 @@ int  spider_pool_is_part(int handle);
 void spider_pool_set_path(const float (*points)[3], int count);
 int  spider_pool_path_count(void);
 int  spider_pool_path_point(int slot);   /* +0x2c/+0x30, oder -1 */
+
+/* Die Satzposition (`+0x04`). `spider_pool_tick()` schreibt sie je Bild in
+ * das Koerperobjekt, wie FUN_8c0b5738 es tut -- damit gibt es eine Stelle,
+ * an der eine spaetere Bewegung ansetzen kann. */
+void spider_pool_set_position(int slot, float x, float y, float z);
+const float *spider_pool_position(int slot);   /* 3 Floats, oder NULL */
 
 /* Je Bild aufrufen; `player_pos` ist die Weltposition des Spielers.
  * Tut nichts, solange noch eine Spinne aktiv oder eine verfolgt ist --

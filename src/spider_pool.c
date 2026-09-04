@@ -15,8 +15,14 @@ typedef struct {
     int timer;      /* +0x24 */
     int state;      /* +0x28 -- 1 gespawnt, 10 im Nahkampf */
     float pos[3];   /* +0x04 -- die Wahrheit; das Objekt folgt je Bild */
+    float prev_pos[3]; /* +0x10 -- die Position des VORIGEN Bildes; FUN_8c0b5738
+                        * kopiert sie ganz am Anfang aus +0x04, noch vor jeder
+                        * Zustandsentscheidung, und der Streifzug misst daran
+                        * seinen Anlauf. */
     float facing;   /* +0x1c -- Bogenmass, normalisiert auf -pi..+pi */
-    int path_pt;    /* +0x2c und +0x30 -- Index auf Spiders_Path */
+    int path_pt;    /* +0x2c -- wohin es geht */
+    int prev_pt;    /* +0x30 -- woher es kam; FUN_8c0b55b2 wuerfelt so lange,
+                     * bis der neue Nachbar NICHT dieser ist */
     int body;       /* +0x34 -- objman-Griff des sichtbaren Modells */
     int coll;       /* +0x38 -- objman-Griff des Kollisionsobjekts */
 } SpiderSlot;
@@ -29,7 +35,7 @@ static int g_wave_timer;                 /* _DAT_8c25c1f8 */
 static int g_last_skipped = -1;
 static SpiderGroundFn g_ground_fn;
 static int g_moving;                     /* _DAT_8c25c204 */
-static float g_path[SPIDER_PATH_MAX][3];
+static SpiderPathPoint g_path[SPIDER_PATH_MAX];
 static int   g_path_count;
 
 /* 0x8c151c00, vier vec3 -- die Ecken des Raums, auf einer Hoehe.
@@ -93,24 +99,37 @@ void spider_pool_set_ground_fn(SpiderGroundFn fn) { g_ground_fn = fn; }
 void spider_pool_set_moving(int on) { g_moving = (on != 0); }
 int  spider_pool_moving(void)       { return g_moving; }
 
-void spider_pool_set_path(const float (*points)[3], int count)
+void spider_pool_set_path(const SpiderPathPoint *points, int count)
 {
+    memset(g_path, 0, sizeof(g_path));
     g_path_count = 0;
     if (!points || count <= 0) return;
     if (count > SPIDER_PATH_MAX) count = SPIDER_PATH_MAX;
+    int links = 0;
     for (int i = 0; i < count; i++) {
-        g_path[i][0] = points[i][0];
-        g_path[i][1] = points[i][1];
-        g_path[i][2] = points[i][2];
+        g_path[i] = points[i];
+        /* Nachbarn, die ausserhalb des uebernommenen Ausschnitts zeigen,
+         * fallen weg -- sonst liefe der Zufallsweg in einen Punkt, den
+         * dieser Vorrat gar nicht kennt. */
+        int keep = 0;
+        for (int k = 0; k < points[i].link_count && k < SPIDER_PATH_LINKS_MAX; k++)
+            if (points[i].links[k] < (unsigned)count)
+                g_path[i].links[keep++] = points[i].links[k];
+        g_path[i].link_count = keep;
+        links += keep;
     }
     g_path_count = count;
-    fprintf(stderr, "[spider] Spiders_Path: %d Punkt(e)\n", g_path_count);
+    fprintf(stderr, "[spider] Spiders_Path: %d Punkt(e), %d Nachbarschaft(en)\n",
+            g_path_count, links);
 }
 
 int spider_pool_path_count(void) { return g_path_count; }
 
 int spider_pool_path_point(int slot)
 { return (slot >= 0 && slot < SPIDER_SLOTS) ? g_slot[slot].path_pt : -1; }
+
+int spider_pool_prev_path_point(int slot)
+{ return (slot >= 0 && slot < SPIDER_SLOTS) ? g_slot[slot].prev_pt : -1; }
 
 void spider_pool_set_position(int slot, float x, float y, float z)
 {
@@ -140,7 +159,8 @@ static int nearest_path_point(float x, float y, float z)
 {
     int best = -1; float bd = 0.0f;
     for (int i = 0; i < g_path_count; i++) {
-        float dx = g_path[i][0] - x, dy = g_path[i][1] - y, dz = g_path[i][2] - z;
+        float dx = g_path[i].pos[0] - x, dy = g_path[i].pos[1] - y,
+              dz = g_path[i].pos[2] - z;
         float d = dx * dx + dy * dy + dz * dz;
         if (best < 0 || d < bd) { bd = d; best = i; }
     }
@@ -169,6 +189,7 @@ void spider_pool_set_slot(int slot, int body_handle, int coll_handle)
     s->timer = 0;
     s->state = 0;
     s->path_pt = -1;
+    s->prev_pt = -1;
     s->facing  = 0.0f;
     s->body  = body_handle;
     s->coll  = coll_handle;
@@ -193,7 +214,8 @@ int spider_pool_spawn(float x, float y, float z)
     s->hp    = 100;                          /* +0x20 = 100 */
     s->timer = 0;                            /* +0x24 = 0 */
     s->state = 1;                            /* +0x28 = 1 */
-    s->path_pt = nearest_path_point(x, y, z);/* +0x2c und +0x30 */
+    s->path_pt = nearest_path_point(x, y, z);/* +0x2c und +0x30, beim Spawn gleich */
+    s->prev_pt = s->path_pt;
 
     /* Die Position gehoert in den SATZ (+0x04) -- FUN_8c0b630e kopiert sie
      * dorthin, und FUN_8c0b5738 schreibt sie je Bild ins Koerperobjekt.
@@ -201,6 +223,7 @@ int spider_pool_spawn(float x, float y, float z)
      * bekommt sie gleich mit, weil dieser Port sein eigenes Verhalten nicht
      * hat -- eine Abweichung, die hier stehenbleibt. */
     s->pos[0] = x; s->pos[1] = y; s->pos[2] = z;
+    s->prev_pos[0] = x; s->prev_pos[1] = y; s->prev_pos[2] = z;
     s->facing = 0.0f;                        /* FUN_8c0b5380: piVar1[7] = 0 */
     push_position(i);
 
@@ -285,6 +308,88 @@ int spider_pool_spawn_wave(const float player_pos[3])
     return made;
 }
 
+/* FUN_8c0b55b2 -- der naechste Pfadpunkt.
+ *
+ *     p = pfad[satz->path_pt];
+ *     if ((u16)p[+0x10] > 1)
+ *         do { k = FUN_8c0b6cc4(0, n); next = ((u16 *)p[+0x14])[k]; }
+ *         while (next == satz->+0x30);
+ *     else next = ((u16 *)p[+0x14])[0];
+ *
+ * Der DC wuerfelt unbegrenzt weiter. Das ist bei seinen Daten sicher (die
+ * Nachbarlisten sind bidirektional und ein Punkt mit n>1 hat mindestens
+ * einen Nachbarn ausser dem, aus dem man kam), hier aber nicht -- dieser
+ * Port nimmt fremde .AGD-Dateien entgegen. Deshalb eine Deckelung, und
+ * wenn sie greift, wird der Punkt trotzdem genommen: haengenbleiben waere
+ * schlimmer als einmal umkehren. */
+static int next_path_point(const SpiderSlot *s)
+{
+    if (s->path_pt < 0 || s->path_pt >= g_path_count) return s->path_pt;
+    const SpiderPathPoint *p = &g_path[s->path_pt];
+    if (p->link_count <= 0) return s->path_pt;      /* Sackgasse: stehenbleiben */
+    if (p->link_count == 1) return p->links[0];     /* kein Wuerfeln */
+
+    int next = p->links[0];
+    for (int tries = 0; tries < 16; tries++) {
+        next = p->links[rand() % p->link_count];    /* FUN_8c0b6cc4(0, n) */
+        if (next != s->prev_pt) break;
+    }
+    return next;
+}
+
+/* Zustand 3, der Vorgabezustand: 0x8c0b5a1c..0x8c0b5c32.
+ * Siehe spider_pool.h, "DER STREIFZUG", fuer die Zeile-fuer-Zeile-Ableitung. */
+static void patrol(SpiderSlot *s)
+{
+    if (s->path_pt < 0 || s->path_pt >= g_path_count) return;
+
+    /* FUN_8c011574: QUADRAT, und nur XZ. 1600 = 40 Einheiten. */
+    float dx = s->pos[0] - g_path[s->path_pt].pos[0];
+    float dz = s->pos[2] - g_path[s->path_pt].pos[2];
+    if (dx * dx + dz * dz < SPIDER_ARRIVE_DIST2) {
+        int next = next_path_point(s);
+        s->prev_pt = s->path_pt;
+        s->path_pt = next;
+    }
+
+    const float *t = g_path[s->path_pt].pos;
+    s->facing = wrap_angle(s->facing);
+
+    /* FUN_8c01dd0e: atan2(dx, dz) -- +Z ist 0 -- minus der Blickrichtung,
+     * auf -pi..+pi normalisiert. */
+    float d = wrap_angle(atan2f(t[0] - s->pos[0], t[2] - s->pos[2]) - s->facing);
+    if (fabsf(d) > SPIDER_TURN_RATE) {
+        s->facing = wrap_angle(s->facing + (d < 0.0f ? -SPIDER_TURN_RATE
+                                                     :  SPIDER_TURN_RATE));
+        return;                 /* erst drehen; in diesem Bild kein Schritt */
+    }
+
+    /* FUN_8c011526(&pos, &prev_pos): echte 3D-Laenge, unter einer Einheit
+     * halbe Geschwindigkeit. Aus diesem Zustand ist das Ergebnis IMMER 0 --
+     * `+0x10` wird ganz am Anfang von FUN_8c0b5738 aus `+0x04` gefuellt,
+     * also vor jeder Zustandsentscheidung, und dieser Zustand liest es,
+     * bevor er etwas bewegt. Der Vergleich steht trotzdem hier, weil er im
+     * ROM steht; Zustand 10 liest dasselbe Feld NACH seiner Bewegung, dort
+     * traegt es. */
+    float mx = s->pos[0] - s->prev_pos[0];
+    float my = s->pos[1] - s->prev_pos[1];
+    float mz = s->pos[2] - s->prev_pos[2];
+    float moved = sqrtf(mx * mx + my * my + mz * mz);
+
+    float step = SPIDER_PATROL_PER_SEC / (float)(60 >> 1);
+    if (moved < 1.0f) step *= 0.5f;
+
+    /* FUN_8c0114e0: normalisieren und auf Laenge `step` bringen; bei
+     * Laenge 0 bleibt der Vektor unveraendert, dann bewegt sich nichts. */
+    float vx = t[0] - s->pos[0], vy = t[1] - s->pos[1], vz = t[2] - s->pos[2];
+    float len2 = vx * vx + vy * vy + vz * vz;
+    if (len2 <= 0.0f) return;
+    float k = step / sqrtf(len2);
+    s->pos[0] += vx * k;
+    s->pos[1] += vy * k;
+    s->pos[2] += vz * k;
+}
+
 /* FUN_8c0b65d0s Zaehlerhaelfte. */
 int spider_pool_tick(const float player_pos[3])
 {
@@ -298,13 +403,28 @@ int spider_pool_tick(const float player_pos[3])
     for (int i = 0; i < SPIDER_SLOTS; i++) {
         if (!g_slot[i].alive) continue;
 
-        /* Die Bahn: (0,0,1) um `facing` gedreht, mal 600/Tickrate, auf die
-         * Position addiert. Der DC ueberspringt das, wenn sein Schalter 0
-         * ist, und heftet dann nur die Hoehe an. */
-        if (g_moving) {
-            float step = SPIDER_SPEED_PER_SEC / (float)(60 >> 1);
-            g_slot[i].pos[0] += sinf(g_slot[i].facing) * step;
-            g_slot[i].pos[2] += cosf(g_slot[i].facing) * step;
+        /* FUN_8c0b5738 sichert +0x04 nach +0x10, bevor irgendein Zustand
+         * laeuft -- der Streifzug misst daran seinen Anlauf. */
+        g_slot[i].prev_pos[0] = g_slot[i].pos[0];
+        g_slot[i].prev_pos[1] = g_slot[i].pos[1];
+        g_slot[i].prev_pos[2] = g_slot[i].pos[2];
+
+        /* Der Verteiler bei 0x8c0b59cc kennt neun Zustaende. Dieser Port
+         * hat zwei davon gelesen: 10 (der Verfolgte, 600/s geradeaus) und
+         * 3 (der Vorgabezustand, der Streifzug). Welchen der neun der DC je
+         * Bild waehlt, haengt am Abstand zum Helden und am Animationsstand
+         * -- das ist noch nicht gelesen, deshalb entscheidet hier der im
+         * Satz stehende Zustand. */
+        if (g_slot[i].state == 10) {
+            /* Zustand 10: (0,0,1) um `facing` gedreht, mal 600/Tickrate.
+             * `_DAT_8c25c204` schaltet nur diesen Zweig. */
+            if (g_moving) {
+                float step = SPIDER_SPEED_PER_SEC / (float)(60 >> 1);
+                g_slot[i].pos[0] += sinf(g_slot[i].facing) * step;
+                g_slot[i].pos[2] += cosf(g_slot[i].facing) * step;
+            }
+        } else {
+            patrol(&g_slot[i]);
         }
 
         float y;
@@ -602,6 +722,7 @@ void spider_pool_selftest(void)
     /* 11. Die Ausrichtung: normalisiert auf -pi..+pi, und je Bild ins
      *     Objekt. Zwei Arme, weil ein Wert AUSSERHALB und einer INNERHALB
      *     des Bereichs verschiedene Zweige der Schleife nehmen. */
+    g_slot[0].state = 10;                    /* sonst dreht der Streifzug mit */
     spider_pool_set_facing(0,  7.0f);        /* 7.0 - 2pi = 0.7168 */
     float w_hi = spider_pool_facing(0);
     spider_pool_set_facing(0, -4.0f);        /* -4.0 + 2pi = 2.2832 */
@@ -654,6 +775,7 @@ void spider_pool_selftest(void)
     g_active = 0; g_tracked = -1;
 
     spider_pool_set_facing(0, 0.0f);          /* nach +Z */
+    g_slot[0].state = 10;                     /* nur Zustand 10 laeuft so */
     spider_pool_set_moving(0);
     float z0 = g_slot[0].pos[2];
     spider_pool_tick(near0);
@@ -671,6 +793,132 @@ void spider_pool_selftest(void)
                 ? "ohne Schalter keinen Zoll, mit Schalter genau einen Schritt"
                 : "ABWEICHUNG");
     spider_pool_set_moving(0);
+
+    /* ---------------------------------------------------------------- */
+    /* Der Streifzug (todo.md 507). Vier Messungen, jede mit Kontrollarm. */
+    /* Eigener Pfad, damit der Test nicht davon abhaengt, ob dieses Level */
+    /* einen `Spiders_Path` hat -- der alte wird danach zurueckgelegt.    */
+    /* ---------------------------------------------------------------- */
+    SpiderPathPoint path_saved[SPIDER_PATH_MAX];
+    int path_count_saved = g_path_count;
+    memcpy(path_saved, g_path, sizeof(g_path));
+
+    /* Eine Kette A(0) -- B(1) -- C(2) auf der Z-Achse, 1000 auseinander. */
+    SpiderPathPoint chain[3];
+    memset(chain, 0, sizeof(chain));
+    for (int i = 0; i < 3; i++) { chain[i].pos[2] = (float)i * 1000.0f; }
+    chain[0].link_count = 1; chain[0].links[0] = 1;
+    chain[1].link_count = 2; chain[1].links[0] = 0; chain[1].links[1] = 2;
+    chain[2].link_count = 1; chain[2].links[0] = 1;
+    spider_pool_set_path(chain, 3);
+
+    SpiderGroundFn ground_saved = g_ground_fn;
+    g_ground_fn = NULL;              /* sonst zieht der Boden Y mit */
+
+    for (int i = 0; i < SPIDER_SLOTS; i++) g_slot[i].alive = 0;
+    g_active = 0; g_tracked = -1;
+    int pk = spider_pool_spawn(0.0f, 0.0f, 0.0f);   /* auf A */
+
+    /* 14. Ankunftsradius: 1600 ist ein QUADRAT und misst nur XZ, also 40
+     *     Einheiten. Zwei Arme -- bei 50 darf der Index NICHT weiterlaufen,
+     *     bei 30 muss er. Ohne den ersten Arm waere "1600 Einheiten" mit
+     *     jeder Messung vereinbar, weil dann immer weitergeschaltet wird. */
+    g_slot[pk].state = 3;
+    g_slot[pk].path_pt = 1; g_slot[pk].prev_pt = 0;
+    g_slot[pk].pos[0] = 0.0f; g_slot[pk].pos[1] = 0.0f; g_slot[pk].pos[2] = 950.0f;
+    g_slot[pk].facing = 0.0f;                       /* schon auf B ausgerichtet */
+    spider_pool_tick(near0);
+    int pt_far = g_slot[pk].path_pt;
+
+    g_slot[pk].path_pt = 1; g_slot[pk].prev_pt = 0;
+    g_slot[pk].pos[2] = 970.0f;
+    g_slot[pk].facing = 0.0f;
+    spider_pool_tick(near0);
+    int pt_near = g_slot[pk].path_pt;
+
+    fprintf(stderr, "[spider-test] Ankunft: 50 Einheiten entfernt -> Punkt %d, "
+                    "30 entfernt -> Punkt %d  %s\n", pt_far, pt_near,
+            (pt_far == 1 && pt_near == 2)
+                ? "der Radius ist 40, nicht 1600" : "ABWEICHUNG");
+
+    /* 15. Kein sofortiges Umkehren: von A nach B angekommen, muss C kommen
+     *     -- nie wieder A. Zwanzig Laeufe, weil der DC hier wuerfelt; ein
+     *     einzelner Lauf koennte C auch zufaellig treffen. */
+    int back = 0;
+    for (int k = 0; k < 20; k++) {
+        g_slot[pk].path_pt = 1; g_slot[pk].prev_pt = 0;
+        g_slot[pk].pos[2] = 1000.0f;
+        g_slot[pk].facing = 0.0f;
+        spider_pool_tick(near0);
+        if (g_slot[pk].path_pt == 0) back++;
+    }
+    fprintf(stderr, "[spider-test] Zufallsweg: aus A nach B angekommen, in "
+                    "%d von 20 Laeufen zurueck nach A  %s\n", back,
+            (back == 0) ? "keine Kehrtwende" : "ABWEICHUNG");
+
+    /* 16. Erst drehen, dann laufen. Ziel liegt 90 Grad neben der
+     *     Blickrichtung: der erste Tick darf die Position NICHT anfassen
+     *     und muss `facing` um genau 0,1 drehen. Kontrollarm: mit bereits
+     *     passender Blickrichtung laeuft derselbe Aufbau sofort los. */
+    g_slot[pk].path_pt = 2; g_slot[pk].prev_pt = 1;
+    g_slot[pk].pos[0] = 0.0f; g_slot[pk].pos[1] = 0.0f; g_slot[pk].pos[2] = 0.0f;
+    g_slot[pk].prev_pos[2] = 0.0f;
+    g_slot[pk].facing = 1.5707964f;                 /* nach +X, Ziel liegt +Z */
+    spider_pool_tick(near0);
+    float turn_z = g_slot[pk].pos[2], turn_f = g_slot[pk].facing;
+
+    g_slot[pk].path_pt = 2; g_slot[pk].prev_pt = 1;
+    g_slot[pk].pos[2] = 0.0f; g_slot[pk].prev_pos[2] = 0.0f;
+    g_slot[pk].facing = 0.0f;                       /* schon richtig */
+    spider_pool_tick(near0);
+    float walk_z = g_slot[pk].pos[2];
+
+    /* 150/30 = 5, und halb, weil +0x10 vor dem Zustand geschrieben wird: 2,5. */
+    float half = SPIDER_PATROL_PER_SEC / (float)(60 >> 1) * 0.5f;
+    fprintf(stderr, "[spider-test] Streifzug: quer -> Z %.2f, Winkel %.4f | "
+                    "ausgerichtet -> Z %.2f (halber Schritt %.2f)  %s\n",
+            turn_z, turn_f, walk_z, half,
+            (fabsf(turn_z) < 0.001f &&
+             fabsf(turn_f - (1.5707964f - SPIDER_TURN_RATE)) < 0.001f &&
+             fabsf(walk_z - half) < 0.01f)
+                ? "beim Drehen kein Schritt, danach der halbe"
+                : "ABWEICHUNG");
+
+    /* 17. Der halbe Schritt ist KEIN Anlauf -- er ist der Normalfall.
+     *     FUN_8c0b5738 kopiert +0x04 nach +0x10 ganz am Anfang, VOR der
+     *     Zustandsentscheidung, und Zustand 3 liest +0x10, BEVOR er etwas
+     *     bewegt. Der Abstand ist also immer 0, die Bedingung `< 1.0` immer
+     *     wahr, der Vollschritt-Zweig aus Zustand 3 unerreichbar.
+     *
+     *     Zwei Arme, und der zweite ist der Beleg: durch den Tick bleibt es
+     *     bei 2,5 je Bild; ruft man `patrol()` direkt mit einer echten
+     *     Vorbildposition, kommen 5,0 heraus. Der Zweig ist da, er wird nur
+     *     nie erreicht. Ohne diesen Arm sahen "Zweig tot" und "Zweig falsch
+     *     nachgebaut" gleich aus. */
+    float z_a = g_slot[pk].pos[2];
+    spider_pool_tick(near0);
+    float z_b = g_slot[pk].pos[2];
+    float full = SPIDER_PATROL_PER_SEC / (float)(60 >> 1);
+
+    g_slot[pk].path_pt = 2; g_slot[pk].prev_pt = 1;
+    g_slot[pk].pos[2] = 0.0f; g_slot[pk].facing = 0.0f;
+    g_slot[pk].prev_pos[0] = 0.0f; g_slot[pk].prev_pos[1] = 0.0f;
+    g_slot[pk].prev_pos[2] = -100.0f;        /* als waere sie schon gelaufen */
+    patrol(&g_slot[pk]);
+    float z_forced = g_slot[pk].pos[2];
+
+    fprintf(stderr, "[spider-test] Schrittweite: 1. Tick %.2f, 2. Tick %.2f, "
+                    "mit echter Vorbildposition %.2f (halb %.2f, voll %.2f)  %s\n",
+            walk_z, z_b - z_a, z_forced, half, full,
+            (fabsf(walk_z - half) < 0.01f && fabsf((z_b - z_a) - half) < 0.01f &&
+             fabsf(z_forced - full) < 0.01f)
+                ? "durch den Tick immer halb -- der Vollschritt ist aus "
+                  "Zustand 3 unerreichbar"
+                : "ABWEICHUNG");
+
+    g_ground_fn = ground_saved;
+    memcpy(g_path, path_saved, sizeof(g_path));
+    g_path_count = path_count_saved;
 
     memcpy(g_slot, saved, sizeof(saved));
     g_enabled = s_en; g_tracked = s_tr; g_active = s_ac;

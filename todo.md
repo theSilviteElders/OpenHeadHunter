@@ -41500,3 +41500,71 @@ Aufrufen verändert. Die zwei Konstanten in derselben Umgebung -- `DAT_8c0b6050 
 aber ihre Rolle ist bei Ghidra nicht ablesbar. Das ist der Punkt, an dem dieselbe Methode
 greifen muss wie bei der Punktetafel in (486)/(488): `tools/sh4_disasm.py` auf den Bereich um
 die beiden `FUN_8c011130`-Stellen, nicht weiter Ghidra lesen.
+
+## (505) Die Bewegung: XZ aus der Bahn, Y vom Boden -- und der DC heftet am SATZ
+
+(504) sagte: ab hier disassemblieren statt Ghidra lesen. Getan -- `tools/sh4_disasm.py` auf
+`FUN_8c0b5738`, 1608 Zeilen, und die beiden `FUN_8c011130`-Aufrufe liegen bei `0x8c0b60a0`
+und weiter unten. Der Abschnitt davor ist in wenigen Zeilen lesbar, wo Ghidra 828 Zeilen
+Gleitkommarauschen zeigt.
+
+### Was dort steht
+
+    jsr FUN_8c0a78f0(&lokal, ...)     die Bahn -- neuer Punkt in einen lokalen vec3
+    r0 = 12; jsr FUN_8c123e20()       zwoelf Bytes: lokal -> slot->pos
+    jsr FUN_8c078758(&slot->pos)      -> fr0
+    fr3 = 8.0 ; fadd fr3,fr0
+    fmov fr0, @(slot + 8)             slot->pos[1] = boden + 8.0
+
+Also: **XZ kommt aus der Bahn, Y vom Boden plus Abstand.** Eine saubere Trennung, und sie
+erklärt, warum `+0x04` überhaupt ein eigenes Feld braucht.
+
+`FUN_8c078758` ist die **Bodenabfrage der Engine** -- acht Aufrufer quer durch Kamera
+(`0x8c039xxx`/`0x8c03axxx`), Gegner (`FUN_8c0571f4`), Rennen (`FUN_8c0f2ff4`) und die Spinnen;
+sie ruft ihrerseits die bestätigten Kollisionsprimitive `FUN_8c0a792c`/`FUN_8c0a7a78`.
+
+Zweimal dasselbe Muster mit **8.0** (`DAT_8c0b6050`) und **15.0** (`_DAT_8c0b610c`) -- zwei
+Zweige des Automaten. Welche Bedingung sie trennt, ist nicht gelesen; hier steht die 8.0, und
+die 15.0 ist benannt statt geraten.
+
+### Der Punkt, an dem (503) sich auszahlt
+
+Der DC heftet **am Satz** an, nicht am Objekt: `*(float *)(slot + 8) = boden + offset`. Hätte
+ich die Position weiterhin direkt im Objekt gehalten, wäre die einzige naheliegende Umsetzung
+ein objektseitiger ground-snap gewesen -- und der würde von `push_position()` im nächsten Bild
+überschrieben. So ist es eine Zeile an der richtigen Stelle.
+
+### Entkoppelt statt verdrahtet
+
+Die Kollisionsdaten liegen in `asb_api.c` (`g_collision_tree`, static). Der erste Entwurf ließ
+`spider_pool.c` ein dort neu exportiertes `asb_ground_height()` direkt rufen -- und damit hätte
+**committeter Code uncommitteten aufgerufen**: `spider_pool.c` ist committbar, `asb_api.c`
+nicht, der Commit-Stand wäre nicht mehr linkbar gewesen. Bisher lief die Abhängigkeit immer
+andersherum.
+
+Also ein Rückruf: `spider_pool_set_ground_fn()`, gesetzt vom Aufrufer neben dem Pfad. Dasselbe
+Muster wie beim archivabhängigen Spawnen (496) und beim Pfad (502) -- und diesmal war nicht
+Sauberkeit der Grund, sondern die Committbarkeit.
+
+> **Eine Abhängigkeitsrichtung ist auch eine Frage, was committet werden kann.** In einem
+> Baum, in dem eine Datei dauerhaft ungebunden bleibt, entscheidet das mit -- und es fällt
+> erst beim Schreiben der Commit-Zeile auf, wenn man nicht daran denkt.
+
+### Gemessen
+
+    [spider-test] Boden: Spawn Y=823.7, Boden 373.7, nach dem Tick 381.7 (= Boden + 8.0)
+                  angeheftet
+
+Zwei Arme: mit Bodendaten muss `boden + 8.0` herauskommen, ohne sie darf sich der Wert **nicht**
+verändern -- sonst sähen „keine Kollision geladen" und „Boden liegt zufällig auf Spawnhöhe"
+gleich aus.
+
+Die Spinnen standen bisher 450 Einheiten über dem Boden; jetzt stehen sie darauf.
+
+Balken 3 unverändert **49,1 %**.
+
+### Nächster Schritt
+
+Es bleibt `FUN_8c0a78f0` -- die Bahn selbst, die den neuen XZ-Punkt berechnet. Sie ist der
+letzte fehlende Baustein: Vorrat, Ereignisse, Wellen, Spawnpunkte, Pfadindex, Ausrichtung und
+Bodenanhaftung stehen. Und die Bedingung, die 8.0 von 15.0 trennt, gehört zur selben Stelle.

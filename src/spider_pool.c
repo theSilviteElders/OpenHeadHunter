@@ -28,6 +28,7 @@ static int g_active;                     /* DAT_8c151bf0 */
 static int g_wave_timer;                 /* _DAT_8c25c1f8 */
 static int g_last_skipped = -1;
 static SpiderGroundFn g_ground_fn;
+static int g_moving;                     /* _DAT_8c25c204 */
 static float g_path[SPIDER_PATH_MAX][3];
 static int   g_path_count;
 
@@ -88,6 +89,9 @@ static void set_visible(int handle, int on)
 }
 
 void spider_pool_set_ground_fn(SpiderGroundFn fn) { g_ground_fn = fn; }
+
+void spider_pool_set_moving(int on) { g_moving = (on != 0); }
+int  spider_pool_moving(void)       { return g_moving; }
 
 void spider_pool_set_path(const float (*points)[3], int count)
 {
@@ -150,6 +154,7 @@ void spider_pool_reset_all(void)
     g_enabled = 0;
     g_tracked = -1;
     g_active  = 0;
+    g_moving = 0;
     g_wave_timer = 0;
     g_last_skipped = -1;
 }
@@ -292,6 +297,16 @@ int spider_pool_tick(const float player_pos[3])
      * von push_position() im naechsten Bild wieder ueberschrieben. */
     for (int i = 0; i < SPIDER_SLOTS; i++) {
         if (!g_slot[i].alive) continue;
+
+        /* Die Bahn: (0,0,1) um `facing` gedreht, mal 600/Tickrate, auf die
+         * Position addiert. Der DC ueberspringt das, wenn sein Schalter 0
+         * ist, und heftet dann nur die Hoehe an. */
+        if (g_moving) {
+            float step = SPIDER_SPEED_PER_SEC / (float)(60 >> 1);
+            g_slot[i].pos[0] += sinf(g_slot[i].facing) * step;
+            g_slot[i].pos[2] += cosf(g_slot[i].facing) * step;
+        }
+
         float y;
         if (g_ground_fn && g_ground_fn(g_slot[i].pos[0], g_slot[i].pos[2], &y))
             g_slot[i].pos[1] = y + SPIDER_GROUND_OFFSET;
@@ -628,6 +643,34 @@ void spider_pool_selftest(void)
                         "Y bleibt %.1f  %s\n", y_after,
                 (fabsf(y_after - y_spawn) < 0.01f)
                     ? "unveraendert, wie es sein muss" : "ABWEICHUNG");
+
+    /* 13. Die Bahn: mit gesetztem Schalter wandert die Position je Tick um
+     *     600/30 = 20 Einheiten in Blickrichtung, ohne ihn gar nicht.
+     *     Beide Arme, weil der DC seinen Schalter beim Anlegen auf 0 setzt
+     *     und „bewegt sich nicht" der NORMALFALL ist -- ein Test nur mit
+     *     eingeschalteter Bewegung wuerde das nie bemerken. */
+    for (int i = 0; i < SPIDER_SLOTS; i++) g_slot[i].alive = 0;
+    spider_pool_spawn_wave(near0);
+    g_active = 0; g_tracked = -1;
+
+    spider_pool_set_facing(0, 0.0f);          /* nach +Z */
+    spider_pool_set_moving(0);
+    float z0 = g_slot[0].pos[2];
+    spider_pool_tick(near0);
+    float z_still = g_slot[0].pos[2];
+
+    spider_pool_set_moving(1);
+    spider_pool_tick(near0);
+    float z_moved = g_slot[0].pos[2];
+    float step = SPIDER_SPEED_PER_SEC / (float)(60 >> 1);
+
+    fprintf(stderr, "[spider-test] Bahn: Schalter aus %.1f -> %.1f, an -> %.1f "
+                    "(Schritt %.1f)  %s\n", z0, z_still, z_moved, step,
+            (fabsf(z_still - z0) < 0.01f &&
+             fabsf(z_moved - (z_still + step)) < 0.01f)
+                ? "ohne Schalter keinen Zoll, mit Schalter genau einen Schritt"
+                : "ABWEICHUNG");
+    spider_pool_set_moving(0);
 
     memcpy(g_slot, saved, sizeof(saved));
     g_enabled = s_en; g_tracked = s_tr; g_active = s_ac;

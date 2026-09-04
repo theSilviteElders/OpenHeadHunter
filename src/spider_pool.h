@@ -190,9 +190,11 @@ int  spider_pool_is_part(int handle);
  * Kamera, Gegner und Rennen); das Portgegenstueck ist
  * `asb_ground_height()`.
  *
- * ZWEI Zweige mit **8.0** (`DAT_8c0b6050`) und **15.0** (`_DAT_8c0b610c`),
- * beide mit demselben Muster. Welche Bedingung sie trennt, ist noch nicht
- * gelesen -- hier steht die 8.0, und die 15.0 ist genannt statt geraten.
+ * KORREKTUR zu (505): dort stand, die zwei Zweige benutzten 8.0 und 15.0.
+ * Falsch -- **beide** benutzen 8.0 (`DAT_8c0b6050` und `0x8c0b6100`); die
+ * 15.0 (`_DAT_8c0b610c`) steht im Dekompilat hinter der Positionszeile und
+ * gehoert nicht zum Bodenabstand. Was die Zweige trennt, ist die BEWEGUNG:
+ * der eine bewegt und heftet an, der andere heftet nur an.
  *
  * WICHTIG: der DC heftet am SATZ, nicht am Objekt. Ein objektseitiger
  * ground-snap wuerde von push_position() im naechsten Bild ueberschrieben;
@@ -205,6 +207,39 @@ int  spider_pool_is_part(int handle);
  * beim Pfad. Ohne gesetzte Funktion bleibt die Hoehe, wie sie ist. */
 typedef int (*SpiderGroundFn)(float x, float z, float *out_y);
 void spider_pool_set_ground_fn(SpiderGroundFn fn);
+
+/* ------------------------------------------------------------------ */
+/* DIE BAHN -- FUN_8c0b5738, 0x8c0b5f8e..0x8c0b60a4 (todo.md 506)       */
+/*                                                                      */
+/* Aus dem Disassemblat, nicht aus Ghidra:                               */
+/*                                                                      */
+/*     if (*(int *)0x8c25c204 == 0) -> nur anheften, nicht bewegen       */
+/*     fr4 = slot->facing                     (+0x1c)                    */
+/*     FUN_8c0a7dc8(&lokal, fr4)   (0,0,1) um den Winkel gedreht         */
+/*     FUN_8c0a79e4(&lokal, 600.0 / (fps >> 1))   skalieren              */
+/*     FUN_8c0a78f0(&lokal, &slot->pos)           lokal += pos           */
+/*     memcpy(&slot->pos, &lokal, 12)                                    */
+/*     slot->pos[1] = boden + 8.0                                        */
+/*                                                                      */
+/* Also: **600 Einheiten je Sekunde in Blickrichtung**, bei 30 Ticks     */
+/* also 20 je Bild, und die Hoehe kommt vom Boden. `FUN_8c0a78f0` ist    */
+/* eine schlichte Vektoraddition (76 Aufrufer ROM-weit), `FUN_8c0a7dc8`  */
+/* setzt (0,0,1) und dreht -- dieselbe Konvention wie `object.c`.        */
+/*                                                                      */
+/* WAS HIER NICHT STEHT: was `facing` veraendert. Die Spinne laeuft      */
+/* geradeaus in ihre Blickrichtung; sie auf ihren Pfadpunkt auszurichten */
+/* waere naheliegend und ist NICHT belegt -- diese Steuerung sitzt        */
+/* woanders in den 828 Zeilen. Ohne sie zeigt jede frisch gespawnte      */
+/* Spinne nach +Z (`FUN_8c0b5380` setzt den Winkel auf 0).               */
+/* ------------------------------------------------------------------ */
+
+#define SPIDER_SPEED_PER_SEC 600.0f     /* 0x8c0b603c */
+
+/* `_DAT_8c25c204` -- der globale Schalter, den FUN_8c0b5738 abfragt.
+ * `FUN_8c0b5380` setzt ihn beim Anlegen auf 0, also bewegt sich per
+ * Vorgabe nichts; das ist ROM-treu und kein fehlender Aufrufer. */
+void spider_pool_set_moving(int on);
+int  spider_pool_moving(void);
 
 #define SPIDER_PATH_MAX 64
 void spider_pool_set_path(const float (*points)[3], int count);

@@ -41568,3 +41568,64 @@ Balken 3 unverändert **49,1 %**.
 Es bleibt `FUN_8c0a78f0` -- die Bahn selbst, die den neuen XZ-Punkt berechnet. Sie ist der
 letzte fehlende Baustein: Vorrat, Ereignisse, Wellen, Spawnpunkte, Pfadindex, Ausrichtung und
 Bodenanhaftung stehen. Und die Bedingung, die 8.0 von 15.0 trennt, gehört zur selben Stelle.
+
+## (506) Die Bahn ist eine Zeile -- und (505)s zweite Konstante war falsch zugeordnet
+
+Der letzte fehlende Baustein. `FUN_8c0a78f0`, das (505) als „die Bahn" bezeichnet hatte, ist in
+Wahrheit banal: **eine Vektoraddition** (`a[i] += b[i]`, 76 Aufrufer im ganzen ROM). Die Bahn
+steht in den zehn Zeilen davor, und die sind im Disassemblat vollständig lesbar:
+
+    if (*(int *)0x8c25c204 == 0) -> nur anheften, nicht bewegen
+    fr4 = slot->facing                          (+0x1c)
+    FUN_8c0a7dc8(&lokal, fr4)     (0,0,1) um den Winkel gedreht
+    FUN_8c0a79e4(&lokal, 600.0 / (fps >> 1))    skalieren
+    FUN_8c0a78f0(&lokal, &slot->pos)            lokal += pos
+    memcpy(&slot->pos, &lokal, 12)
+    slot->pos[1] = boden + 8.0
+
+Also: **600 Einheiten je Sekunde in Blickrichtung**, bei 30 Ticks 20 je Bild, Höhe vom Boden.
+`FUN_8c0a7dc8` setzt `(0, 0, 1)` und dreht -- dieselbe Konvention, die `object.c` überall
+benutzt.
+
+### Die Korrektur an (505)
+
+Dort stand, die zwei Zweige benutzten die Bodenabstände **8.0 und 15.0**. Falsch: **beide**
+benutzen 8.0 (`DAT_8c0b6050` und `0x8c0b6100`). Die 15.0 (`_DAT_8c0b610c`) steht im Dekompilat
+*hinter* der Positionszeile und hat mit dem Bodenabstand nichts zu tun.
+
+Was die Zweige wirklich trennt, ist der Schalter `_DAT_8c25c204`: der eine bewegt **und**
+heftet an, der andere heftet **nur** an.
+
+> Ich hatte die 15.0 aus Ghidras Zeilennähe genommen, nicht aus dem Disassemblat. Eine
+> Konstante, die „ungefähr dort" steht, gehört nicht deshalb zur Stelle. **Bei zwei Zweigen
+> beide lesen, nicht einen lesen und den anderen aus der Umgebung ergänzen.**
+
+### Umgesetzt, und bewusst inert
+
+`FUN_8c0b5380` setzt den Schalter beim Anlegen auf 0 -- per Vorgabe bewegt sich **nichts**, und
+das ist ROM-treu, kein fehlender Aufrufer. `spider_pool_set_moving()` ist der Schalter.
+
+**Nicht umgesetzt und nicht geraten:** was `facing` verändert. Die Spinne läuft geradeaus in
+ihre Blickrichtung; sie auf ihren Pfadpunkt auszurichten wäre naheliegend und steht nirgends
+belegt -- diese Steuerung sitzt woanders in den 828 Zeilen. Ohne sie zeigt jede frisch
+gespawnte Spinne nach +Z, weil der Spawner den Winkel auf 0 setzt.
+
+    [spider-test] Bahn: Schalter aus -41.3 -> -41.3, an -> -21.3 (Schritt 20.0)
+                  ohne Schalter keinen Zoll, mit Schalter genau einen Schritt
+
+Beide Arme, weil „bewegt sich nicht" hier der **Normalfall** ist: ein Test nur mit
+eingeschalteter Bewegung hätte einen kaputten Schalter nie bemerkt.
+
+### Stand des Spinnensystems
+
+Verdrahtet: sieben APIs, Vorrat, Ereigniskette mit vollem Wertesatz, Wellen alle fünf Sekunden,
+vier Spawnecken, Pfadindex, Ausrichtung, Bodenanhaftung, Bahn. Offen: die Winkelsteuerung, das
+`Spider_Interface`-Widget, der Tötungseffekt und das Zerrspiel im Nahkampf (Achsen 7/8).
+
+Balken 3 unverändert **49,1 %**.
+
+### Nächster Schritt
+
+Die Winkelsteuerung -- also was zwischen Pfadpunkt und `facing` steht. Zugang wie diesmal: die
+sechs `FUN_8c0b51a4`-Stellen im Disassemblat sind die Orte, an denen ein Winkel normalisiert
+wird; eine davon ist die Steuerung, und das Muster davor sagt welche.

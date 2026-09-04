@@ -21,6 +21,17 @@ static SpiderSlot g_slot[SPIDER_SLOTS];
 static int g_enabled;                    /* DAT_8c151bf8 */
 static int g_tracked = -1;               /* _DAT_8c25c1fc */
 static int g_active;                     /* DAT_8c151bf0 */
+static int g_wave_timer;                 /* _DAT_8c25c1f8 */
+static int g_last_skipped = -1;
+
+/* 0x8c151c00, vier vec3 -- die Ecken des Raums, auf einer Hoehe.
+ * Aus dem ROM gelesen, nicht gemessen. */
+static const float k_wave_point[4][3] = {
+    { -2731.8f, 823.7f,   -96.4f },
+    { -3834.1f, 823.7f,   -41.3f },
+    { -3834.1f, 823.7f, 1121.3f },
+    { -2767.7f, 823.7f, 1121.3f },
+};
 
 /* FUN_8c0b64cc: `(fps >> 1) * 5`. DAT_8c149f5c waehlt 0x32/0x3c und ist 1 in
  * diesem Abbild -- dieselbe PAL/NTSC-Weiche, die seq_puzzle.c schon
@@ -45,6 +56,8 @@ void spider_pool_reset_all(void)
     g_enabled = 0;
     g_tracked = -1;
     g_active  = 0;
+    g_wave_timer = 0;
+    g_last_skipped = -1;
 }
 
 void spider_pool_set_slot(int slot, int body_handle, int coll_handle)
@@ -135,6 +148,58 @@ void spider_pool_reset_encounter(void)
     g_tracked = -1;
     fprintf(stderr, "[spider] Begegnung abgeraeumt (nur die Koerper versteckt)\n");
 }
+
+/* FUN_8c0b63fc -- die Welle. */
+int spider_pool_spawn_wave(const float player_pos[3])
+{
+    /* Den dem Spieler naechsten Punkt suchen; FUN_8c01155a misst gegen
+     * &DAT_8c2e1a64, den Helden. */
+    int nearest = 0;
+    float best = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        float dx = k_wave_point[i][0] - (player_pos ? player_pos[0] : 0.0f);
+        float dy = k_wave_point[i][1] - (player_pos ? player_pos[1] : 0.0f);
+        float dz = k_wave_point[i][2] - (player_pos ? player_pos[2] : 0.0f);
+        float d  = dx * dx + dy * dy + dz * dz;
+        if (i == 0 || d < best) { best = d; nearest = i; }
+    }
+    g_last_skipped = nearest;
+
+    /* `local_14 = (local_10 == 0)` -- Start bei 1, wenn der naechste Punkt
+     * 0 ist, sonst bei 0; und beim Weiterzaehlen wird er uebersprungen. */
+    int k = (nearest == 0) ? 1 : 0;
+    int made = 0;
+    for (int c = 0; c < 3 && k < 4; c++) {
+        int slot = spider_pool_spawn(k_wave_point[k][0], k_wave_point[k][1],
+                                     k_wave_point[k][2]);
+        if (slot < 0) break;
+        /* Der DC schreibt den Zustand nach `slot[c]`, nicht nach dem vom
+         * Spawner gelieferten Platz. Unter der Wellenbedingung (kein Platz
+         * aktiv) sind beide dasselbe, weil FUN_8c0b630e den ersten freien
+         * nimmt -- hier steht der zurueckgegebene Platz, weil er auch dann
+         * stimmt, wenn die Bedingung einmal nicht gilt. */
+        g_slot[slot].state = 9;
+        made++;
+        do { k++; } while (k == nearest);
+    }
+    fprintf(stderr, "[spider] Welle: %d gespawnt, Punkt %d ausgelassen "
+                    "(dem Spieler am naechsten)\n", made, nearest);
+    return made;
+}
+
+/* FUN_8c0b65d0s Zaehlerhaelfte. */
+int spider_pool_tick(const float player_pos[3])
+{
+    if (spider_pool_count() == 0) return 0;      /* kein Vorrat */
+    if (g_active != 0 || g_tracked != -1) return 0;
+
+    if (g_wave_timer < 1) { g_wave_timer = SPIDER_WAVE_TICKS; return 0; }
+    if (g_wave_timer == 1) { g_wave_timer--; spider_pool_spawn_wave(player_pos); return 1; }
+    g_wave_timer--;
+    return 0;
+}
+
+int spider_pool_last_skipped(void) { return g_last_skipped; }
 
 /* API[540] / FUN_8c0b654c */
 void spider_pool_enable(int on)
@@ -358,6 +423,41 @@ void spider_pool_selftest(void)
             (!r_body && r_coll && !e_body && !e_coll)
                 ? "543 laesst die Kollision stehen, 540 nicht" : "ABWEICHUNG");
 
+    /* 8. Die Welle: drei Spinnen, und der dem Spieler naechste Punkt wird
+     *    ausgelassen. Kontrollarm: derselbe Aufruf mit einer Spielerposition
+     *    an einer ANDEREN Ecke muss eine andere auslassen. */
+    memcpy(g_slot, saved, sizeof(saved));
+    for (int i = 0; i < SPIDER_SLOTS; i++) g_slot[i].alive = 0;
+    float near0[3] = { -2731.8f, 823.7f, -96.4f };   /* auf Punkt 0 */
+    int made0 = spider_pool_spawn_wave(near0);
+    int skip0 = spider_pool_last_skipped();
+
+    for (int i = 0; i < SPIDER_SLOTS; i++) g_slot[i].alive = 0;
+    float near2[3] = { -3834.1f, 823.7f, 1121.3f };  /* auf Punkt 2 */
+    int made2 = spider_pool_spawn_wave(near2);
+    int skip2 = spider_pool_last_skipped();
+
+    fprintf(stderr, "[spider-test] Welle: bei Punkt 0 -> %d gespawnt, %d "
+                    "ausgelassen | bei Punkt 2 -> %d gespawnt, %d ausgelassen  %s\n",
+            made0, skip0, made2, skip2,
+            (made0 == 3 && skip0 == 0 && made2 == 3 && skip2 == 2)
+                ? "drei, und die naechste Ecke bleibt leer" : "ABWEICHUNG");
+
+    /* 9. Der Zaehler laeuft nur, solange nichts aktiv ist. */
+    for (int i = 0; i < SPIDER_SLOTS; i++) g_slot[i].alive = 0;
+    g_active = 0; g_tracked = -1; g_wave_timer = 0;
+    int t0 = spider_pool_tick(near0);          /* setzt den Zaehler */
+    int armed = g_wave_timer;
+    g_active = 1;                              /* jetzt ist eine aktiv */
+    int t_busy = spider_pool_tick(near0);
+    int held = g_wave_timer;
+    fprintf(stderr, "[spider-test] Zaehler: erst %d (Welle=%d), mit aktiver "
+                    "Spinne %d (Welle=%d)  %s\n",
+            armed, t0, held, t_busy,
+            (armed == SPIDER_WAVE_TICKS && !t0 && held == armed && !t_busy)
+                ? "laeuft nur im Leerlauf" : "ABWEICHUNG");
+
     memcpy(g_slot, saved, sizeof(saved));
     g_enabled = s_en; g_tracked = s_tr; g_active = s_ac;
+    g_wave_timer = 0; g_last_skipped = -1;
 }

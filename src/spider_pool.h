@@ -116,6 +116,38 @@ int  spider_pool_kill(int coll_handle);
 /* API[544] / FUN_8c0b6adc -- prueft BEIDE Unterobjekte je Platz. */
 int  spider_pool_is_part(int handle);
 
+/* ------------------------------------------------------------------ */
+/* Die WELLE -- FUN_8c0b65d0 / FUN_8c0b63fc (todo.md 501)               */
+/*                                                                      */
+/* `FUN_8c0b65d0` laeuft je Bild aus `FUN_8c04d830`. Solange keine       */
+/* Spinne aktiv ist (`DAT_8c151bf0 == 0`) und keine verfolgt wird,       */
+/* zaehlt es `_DAT_8c25c1f8` von `(fps >> 1) * 5` = **150 Ticks** herab  */
+/* und ruft bei 1 `FUN_8c0b63fc` -- die naechste Welle. Fuenf Sekunden   */
+/* Nachschub, solange die Begegnung laeuft.                              */
+/*                                                                      */
+/* `FUN_8c0b63fc` misst mit `FUN_8c01155a(&DAT_8c2e1a64, punkt)` -- dem  */
+/* Helden -- den Abstand zu vier festen Punkten bei `0x8c151c00`         */
+/* (Schrittweite 0xc, also vec3) und spawnt an den **drei, die NICHT**   */
+/* die dem Spieler naechste sind; Zustand danach 9. Die vier Punkte      */
+/* bilden ein Rechteck auf einer Hoehe -- die Ecken des Raums.           */
+/* ------------------------------------------------------------------ */
+
+#define SPIDER_WAVE_TICKS ((60 >> 1) * 5)   /* 150, wie FUN_8c0b65d0 */
+
+/* Je Bild aufrufen; `player_pos` ist die Weltposition des Spielers.
+ * Tut nichts, solange noch eine Spinne aktiv oder eine verfolgt ist --
+ * genau die Bedingung, unter der FUN_8c0b65d0 seinen Zaehler laufen
+ * laesst. Rueckgabe: 1, wenn in diesem Bild eine Welle kam. */
+int  spider_pool_tick(const float player_pos[3]);
+
+/* FUN_8c0b63fc allein, ohne den Zaehler -- fuer die Sonde und fuer
+ * Aufrufer, die den Zeitpunkt selbst bestimmen. Rueckgabe: Anzahl der
+ * tatsaechlich gespawnten Spinnen (drei, wenn der Vorrat leer war). */
+int  spider_pool_spawn_wave(const float player_pos[3]);
+
+/* Der ausgelassene Punkt der letzten Welle, oder -1 -- fuer die Sonde. */
+int  spider_pool_last_skipped(void);
+
 /* Der verfolgte Platz (`_DAT_8c25c1fc`), oder -1. */
 int  spider_pool_tracked(void);
 void spider_pool_set_tracked(int slot);

@@ -41259,3 +41259,79 @@ Entweder `FUN_8c0b5738` als eigenes Vorhaben angehen (Zustandsautomat zuerst, Sp
 danach), oder die restlichen zehn Listeneinträge einzeln lesen. Nach dieser Runde spricht mehr
 für das Erste: dort steht alles bereit außer der Bewegung, hier sind es zehn unverbundene
 Einzelstücke mit zusammen 14 Aufrufstellen.
+
+## (501) Die Spinnenwelle läuft -- und der Zustandsautomat saß nicht dort, wo (500) ihn vermutete
+
+(500) schätzte das Verhalten auf `FUN_8c0b5738`, 828 Zeilen, „ein Vorhaben". Die Schätzung war
+falsch adressiert: **`FUN_8c0b5738` fasst das Zustandsfeld `+0x28` gar nicht an.** Die Nutzer
+sind `FUN_8c0b63fc` (86 Zeilen) und `FUN_8c0b65d0` (172) -- zusammen 258, und damit machbar.
+
+> Eine Größenschätzung, die auf die falsche Funktion zeigt, ist schlimmer als keine: sie hat in
+> (500) fast dazu geführt, das Thema als „eigenes Vorhaben" wegzulegen. **Der billige Test ist,
+> nach dem FELD zu suchen, nicht nach dem vermuteten Ort** -- ein `grep` auf `DAT_8c25c130`
+> hat die Adressierung sofort korrigiert.
+
+### Die Welle
+
+`FUN_8c0b65d0` läuft je Bild aus `FUN_8c04d830`. Solange keine Spinne aktiv ist und keine
+verfolgt wird, zählt es `_DAT_8c25c1f8` von `(fps >> 1) * 5` = **150 Ticks** herab und ruft bei
+1 die nächste Welle -- fünf Sekunden Nachschub.
+
+`FUN_8c0b63fc` misst mit `FUN_8c01155a(&DAT_8c2e1a64, punkt)` -- gegen den **Helden** -- den
+Abstand zu vier festen Punkten bei `0x8c151c00` (Schrittweite 0xc):
+
+    0  (-2731.8, 823.7,   -96.4)
+    1  (-3834.1, 823.7,   -41.3)
+    2  (-3834.1, 823.7,  1121.3)
+    3  (-2767.7, 823.7,  1121.3)
+
+Ein Rechteck auf einer Höhe -- die Ecken des Raums. Gespawnt wird an den **drei, die nicht die
+dem Spieler nächste** sind (`local_14 = (nearest == 0)`, und beim Weiterzählen wird sie
+übersprungen), Zustand danach **9**.
+
+### Der Nahkampf ist ein Achsenduell -- und bestätigt (499) ein zweites Mal
+
+Die zweite Hälfte von `FUN_8c0b65d0`: bei Spielmodus **0x1d** (den `API[541]` setzt) und
+Zustand 10 des verfolgten Platzes liest sie
+
+    FUN_8c08d890(_DAT_8c20cd44, 8) - FUN_8c08d890(_DAT_8c20cd44, 7)
+
+-- die **Differenz zweier Analogachsen**. Das ist genau die Funktion, die (499) aus ihrer
+Schwester `FUN_8c08d910` als Achsen-Getter belegt hatte, und hier steht sie zum zweiten Mal
+unabhängig in genau dieser Rolle: zwei Achsen-ids, eine Differenz, ein Zerrspiel im Nahkampf.
+
+### Umgesetzt und live
+
+`spider_pool_spawn_wave()` und `spider_pool_tick()`; der Tick hängt in `level_scene_update()`
+neben den Raum-Triggern und ist ohne angelegten Vorrat ein No-Op, kostet außerhalb der Bank
+also nichts.
+
+    [spider] Vorrat angelegt: 4 von 4 Plaetzen, alle versteckt
+    [spider] Platz 0 gespawnt bei (-2732, 824, -96), Leben 100, sichtbar -- 1 aktiv
+    [spider] Platz 1 gespawnt bei (-3834, 824, -41), Leben 100, sichtbar -- 2 aktiv
+    [spider] Platz 2 gespawnt bei (-3834, 824, 1121), Leben 100, sichtbar -- 3 aktiv
+    [spider] Welle: 3 gespawnt, Punkt 3 ausgelassen (dem Spieler am naechsten)
+
+Fünf Sekunden nach dem Levelstart, ohne Zutun. Zwei neue Sondenprüfungen, beide mit
+Kontrollarm:
+
+    Welle:   bei Punkt 0 -> 3 gespawnt, 0 ausgelassen | bei Punkt 2 -> 3 gespawnt, 2 ausgelassen
+    Zaehler: erst 150 (Welle=0), mit aktiver Spinne 150 (Welle=0)   laeuft nur im Leerlauf
+
+Die erste ist der Kern: **zwei verschiedene Spielerpositionen lassen zwei verschiedene Ecken
+frei.** Mit nur einem Aufruf wäre „drei gespawnt" auch mit einer festen Auswahl vereinbar
+gewesen.
+
+Ein Bildbeleg fehlt bewusst: die Spinnen stehen im Innenraum der Bank, die Levelkamera schaut
+beim Start von außen darauf. Ein Screenshot hätte nichts gezeigt, was das Protokoll nicht
+sagt.
+
+Balken 3 unverändert **49,1 %** -- keine API dazu, sondern Verhalten hinter bereits
+verdrahteten APIs.
+
+### Nächster Schritt
+
+Vom Spinnenverhalten fehlt jetzt die **Bewegung**: `FUN_8c0b5738` (die 828 Zeilen, die
+tatsächlich Sprungbahn und Angriff enthalten) und `FUN_8c0a1ce4`, das den nächsten Punkt auf
+`Spiders_Path` sucht und in `+0x2c`/`+0x30` ablegt. Dafür braucht es die benannten Pfade des
+Levels -- der Port hat sie über `.AGD` (`agd_loader.h`), also ist auch das keine grüne Wiese.

@@ -41189,3 +41189,73 @@ Die zehn Reste haben zusammen 14 Aufrufstellen; als Arbeitsvorrat ist die Liste 
 Hebel liegt weiter bei den Teilsystemen -- konkret bei dem, was (497) offenließ: das
 Spinnenverhalten (`FUN_8c0b51f4`, Springen entlang `Spiders_Path`, die vier `.AAD`-Klammern),
 weil dort Vorrat, Assets und Ereigniskette bereits stehen und nur die Bewegung fehlt.
+
+## (500) Der Wertesatz an Ereignis 0x1e ist vierteilig -- (496) kannte drei
+
+(499) nannte als Hebel das Spinnenverhalten. Der Einstieg dorthin ist `FUN_8c0b51f4`, die
+eigentliche Tötung -- und beim Lesen fiel ein Fehler in meiner eigenen Umsetzung aus (496) auf.
+
+### Was `FUN_8c0b51f4` tut
+
+    slot->+0x00 = 0                            nicht mehr aktiv
+    body->+3    = 0                            Körper versteckt
+    *(u32 *)(*(u32 *)(coll + 0x1ec) + 4) = 0   Eintrag in der Lock-on-Registratur
+    coll->+3    = 0                            Kollision versteckt
+    DAT_8c151bf0--                             aktive Zahl
+    FUN_8c0b1388(body)
+    FUN_8c0dc278(coll->+0x18c, 0x1e, 1, 0)     <- Ereignis mit Wert 1
+    FUN_8c06ffbc(..., body, slot+1, flag)      Tötungseffekt
+
+Die vorletzte Zeile ist der Punkt. `API[542]`/`FUN_8c0b69a4` ruft **erst** `FUN_8c0b51f4` --
+und feuert damit `0x1e` mit Wert **1**, bei *jedem* Töten -- und **danach**, nur wenn es der
+verfolgte Platz war, Modus 5 und Wert **10**. (496) hat die 10 umgesetzt und die 1 nicht
+gesehen, weil sie eine Ebene tiefer steckt.
+
+Damit ist der Wertesatz vollständig und vierteilig:
+
+     0   gespawnt              API[538] / FUN_8c0b630e
+     1   getötet               FUN_8c0b51f4        <- fehlte
+     2   Begegnung abgeräumt   API[543] / FUN_8c0b6a40
+    10   der verfolgte fiel    API[542] / FUN_8c0b69a4
+
+### Die Rückgabe musste dreiteilig werden
+
+`spider_pool_kill()` gab bisher 1/0 zurück: „war es der verfolgte". Für zwei Ereignisse reicht
+das nicht -- „kein Treffer" und „getötet, aber nicht der verfolgte" führten beide zu 0, und im
+ersten Fall darf gar nichts feuern. Jetzt:
+
+    -1  kein Platz passte, oder er war schon tot
+     0  getötet
+     1  getötet, und es war der verfolgte
+
+> **Ein Rückgabewert, der zwei verschiedene „nein" zusammenfasst, hält nur so lange, wie es
+> genau einen Verbraucher gibt.** Der zweite hat ihn sofort gesprengt.
+
+### Gemessen
+
+    [spider-test] kill: anderer=0 verfolgter=1 nochmal=-1
+                  0 getoetet / 1 der verfolgte / -1 schon tot
+
+Die anderen sieben Prüfungen aus (496)/(497) laufen unverändert durch.
+
+Nicht nachgebaut und jetzt ausdrücklich vermerkt: die Löschung des Lock-on-Eintrags
+(`coll + 0x1ec`, siehe todo.md (245) -- dieser Port führt die Registratur nicht) und
+`FUN_8c06ffbc`, der Tötungseffekt.
+
+### Warum das Verhalten hier aufhört
+
+`FUN_8c0b5738`, der Bild-Durchgang der Spinnen, hat **828 Zeilen** -- Zustandsautomat,
+Sprungbahn entlang `Spiders_Path`, Angriff. Das ist kein Schritt, sondern ein Vorhaben, und es
+gehört zu derselben offenen Frage wie der Rest der Liste: Gegner-KI. Der Vorrat, die Assets,
+die Ereigniskette und jetzt auch deren vollständiger Wertesatz stehen -- was fehlt, ist die
+Bewegung.
+
+Balken 3 unverändert **49,1 % (304/619)**: `API[542]` war schon verdrahtet, es war falsch
+verdrahtet.
+
+### Nächster Schritt
+
+Entweder `FUN_8c0b5738` als eigenes Vorhaben angehen (Zustandsautomat zuerst, Sprungbahn
+danach), oder die restlichen zehn Listeneinträge einzeln lesen. Nach dieser Runde spricht mehr
+für das Erste: dort steht alles bereit außer der Bewegung, hier sind es zehn unverbundene
+Einzelstücke mit zusammen 14 Aufrufstellen.

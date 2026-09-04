@@ -40991,3 +40991,73 @@ das Springen entlang des benannten Pfads `Spiders_Path`, das `Spider_Interface`-
 vier Klammern des `.AAD`-Manifests (ACTIVATE, JUMP, MOVE, ELECTRIFIED). `API[541]` und
 `API[543]` gehören dazu und sind noch nicht gelesen -- nach dieser Runde lohnt es, sie
 **zuerst** zu lesen statt ihren Etiketten zu glauben.
+
+## (497) Die Spinnen erscheinen -- und `543` ist nicht `540`
+
+(496) endete mit: `API[541]` und `API[543]` zuerst lesen statt ihren Etiketten glauben. Gelesen
+-- und beide waren richtig etikettiert, aber unvollständig umgesetzt. Dazu `API[538]`, das
+Stück, das die Spinnen überhaupt sichtbar macht.
+
+### `API[538]` -- der Spawn
+
+`FUN_8c0b630e` belegt den ersten Platz mit `+0x00 == 0`, setzt Leben 100 (`+0x20`), Zustand 1
+(`+0x28`), Timer 0, stellt beide Unterobjekte auf die übergebene Position und **macht beide
+sichtbar**, zählt hoch und meldet Ereignis `0x1e` mit Wert **0**.
+
+Damit ist der Wertesatz an `0x1e` vollständig, und es sind drei:
+
+    0   gespawnt              API[538]
+    2   Begegnung abgeräumt   API[543]
+    10  der verfolgte fiel    API[542]
+
+### `API[541]` -- der alte Absatz war überholt
+
+Sein Kommentar sagte, der Rest werde nicht nachgebaut, weil dieser Port „the tracked spider
+slot" nicht führe. Seit (496) führt er ihn. Nachgezogen: Zustand 10, Timer 0, **der Körper wird
+versteckt** (der Nahkampf läuft über die Bosskamera, nicht über das Modell) und
+`_DAT_8c25c1fc = i`.
+
+Kleine Fußnote zur Sorgfalt: das Setzen des verfolgten Platzes steht **sechzig Zeilen unter**
+der Suchschleife, nicht in ihr. Ein Blick nur auf die Schleife hätte den alten Kommentar
+widerlegt -- er hatte trotzdem recht.
+
+### `API[543]` -- der Unterschied, der beim Zusammenfassen verschwände
+
+`FUN_8c0b6a40` meldet je Platz Ereignis `0x1e`/2, löscht das Aktiv-Flag und versteckt
+**ausschließlich das Körperobjekt**. `FUN_8c0b654c` (`API[540](0)`) versteckt **beide**. Zwei
+Aufräumwege, zwei verschiedene Endzustände -- wer sie zu einem „hide_all" zusammenzieht,
+verliert genau das.
+
+### Gemessen -- acht Prüfungen, jede mit Kontrollarm
+
+    is_part:  Koerper0=1 Kollision0=1 fremd(9999)=0   beide, und nur die
+    reset:    ueber Koerper -> 0, ueber Kollision -> 150   nur die Kollision zaehlt
+    kill:     anderer=0 verfolgter=1 nochmal=0   nur der verfolgte, und nur einmal
+    enable:   enable(1) sichtbar=0, enable(0) sichtbar=0   beide versteckt, wie im ROM
+    spawn:    Platz=0, vorher sichtbar=0, danach Koerper=1 Kollision=1 Leben=100
+    spawn bei vollem Vorrat: -1
+    engage:   Koerper=0 Kollision=1 Zustand=10 verfolgt=0   nur der Koerper weg
+    543 vs 540: Koerper=0 Kollision=1 | Koerper=0 Kollision=0
+
+Die letzte Zeile ist der Beleg für den Absatz darüber: derselbe Platz, zwei Aufräumwege, zwei
+verschiedene Ergebnisse.
+
+### Die Sonde hat eine eigene Korrektur gefunden
+
+Beim ersten Lauf schlug `kill` fehl: `anderer=0 verfolgter=0`. Kein Codefehler -- ich hatte
+`spider_pool_set_slot()` in derselben Runde von `alive = 1` auf `alive = 0` korrigiert, weil
+`FUN_8c0b5380` das Feld `+0x00` eben **nicht** setzt; ein Platz ist nach dem Anlegen belegt,
+aber nicht lebendig. Die Sonde tötete danach ungespawnte Plätze.
+
+> **Eine Sonde altert mit dem Code, den sie prüft.** Hier war das Fehlschlagen die richtige
+> Antwort auf eine Zustandsänderung, die eine Zeile weiter oben passiert war -- und ohne den
+> Fehlschlag wäre die Reihenfolge „anlegen ≠ lebendig" nirgends aufgeschrieben.
+
+Balken 3: 48,8 -> **49,1 % (304/619)**. Alle sieben Spinnen-APIs sind damit verdrahtet.
+
+### Nächster Schritt
+
+Vom Spinnensystem bleibt nur noch das Verhalten: `FUN_8c0b51f4` (Tötungseffekt), das Springen
+entlang `Spiders_Path` (`FUN_8c0a1ce4` sucht den nächsten Pfadpunkt und legt ihn in
+`+0x2c`/`+0x30` ab), das `Spider_Interface`-Widget und die vier `.AAD`-Klammern. Das ist
+Gegner-KI, kein Vorrat -- und damit dasselbe Thema wie die übrigen Reste der Liste.

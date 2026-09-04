@@ -56,6 +56,30 @@ void spider_pool_reset_all(void);
  * objman-Griffe hier ein. Versteckt beide, wie FUN_8c0b5380 es tut. */
 void spider_pool_set_slot(int slot, int body_handle, int coll_handle);
 
+/* API[538] / FUN_8c0b630e -- einen freien Platz belegen und die Spinne
+ * SICHTBAR machen. Setzt Leben 100, Zustand 1, Timer 0, stellt beide
+ * Unterobjekte auf `pos` und zeigt sie. Rueckgabe: der belegte Platz, oder
+ * -1 wenn alle vier voll sind (der DC laeuft dann still aus).
+ *
+ * Der Aufrufer schickt danach Ereignis 0x1e mit Wert **0** an das erste
+ * verlinkte Skript des Kollisionsobjekts -- das ist einer von drei Werten,
+ * die dieses System an 0x1e haengt: 0 = gespawnt, 2 = Begegnung abgeraeumt
+ * (API[543]), 10 = der verfolgte gefallen (API[542]). */
+int  spider_pool_spawn(float x, float y, float z);
+
+/* API[541] / FUN_8c0b6876 -- den Platz zum VERFOLGTEN machen: Zustand 10,
+ * Timer 0, und der KOERPER wird versteckt (der Nahkampf laeuft ueber die
+ * Kamera, nicht ueber das Modell). Den Moduswechsel auf 0x1d macht der
+ * Aufrufer. */
+void spider_pool_engage(int coll_handle);
+
+/* API[543] / FUN_8c0b6a40 -- die ganze Begegnung abraeumen. Der Aufrufer
+ * schickt VORHER je Platz Ereignis 0x1e mit Wert 2, so wie der DC es tut.
+ *
+ * Unterschied zu `spider_pool_enable(0)`, der beim Vereinheitlichen
+ * verlorenginge: hier wird **nur das Koerperobjekt** versteckt, dort beide. */
+void spider_pool_reset_encounter(void);
+
 /* API[540] / FUN_8c0b654c. */
 void spider_pool_enable(int on);
 int  spider_pool_enabled(void);
@@ -83,6 +107,8 @@ int  spider_pool_alive(int slot);
 int  spider_pool_body(int slot);       /* objman-Griff, oder -1 */
 int  spider_pool_coll(int slot);
 int  spider_pool_timer(int slot);
+int  spider_pool_state(int slot);   /* +0x28 -- 1 gespawnt, 10 im Nahkampf */
+int  spider_pool_hp(int slot);      /* +0x20 -- 100 beim Spawn */
 void spider_pool_dump(const char *why);
 
 /* HH_SPIDER_TEST=1 -- siehe .c; wird aus API[537] gerufen. */

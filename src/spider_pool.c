@@ -27,6 +27,7 @@ static int g_tracked = -1;               /* _DAT_8c25c1fc */
 static int g_active;                     /* DAT_8c151bf0 */
 static int g_wave_timer;                 /* _DAT_8c25c1f8 */
 static int g_last_skipped = -1;
+static SpiderGroundFn g_ground_fn;
 static float g_path[SPIDER_PATH_MAX][3];
 static int   g_path_count;
 
@@ -85,6 +86,8 @@ static void set_visible(int handle, int on)
     if (on) o->flags |=  OBJ_FLAG_VISIBLE;
     else    o->flags &= ~OBJ_FLAG_VISIBLE;
 }
+
+void spider_pool_set_ground_fn(SpiderGroundFn fn) { g_ground_fn = fn; }
 
 void spider_pool_set_path(const float (*points)[3], int count)
 {
@@ -282,12 +285,18 @@ int spider_pool_tick(const float player_pos[3])
 {
     if (spider_pool_count() == 0) return 0;      /* kein Vorrat */
 
-    /* FUN_8c0b5738 schreibt die Satzposition je Bild ins Objekt -- an
-     * beiden Enden seines Zustandsautomaten. Hier steht es EINMAL, vor
-     * allem anderen, damit eine spaetere Bewegung nur den Satz aendern
-     * muss und nichts weiter. */
-    for (int i = 0; i < SPIDER_SLOTS; i++)
-        if (g_slot[i].alive) push_position(i);
+    /* FUN_8c0b5738: erst die Hoehe an den Boden heften, dann den Satz ins
+     * Objekt schreiben -- beides je Bild. Die Reihenfolge zaehlt, weil der
+     * DC die Anhaftung am SATZ macht (`*(float *)(slot + 8) = boden +
+     * offset`) und nicht am Objekt; ein objektseitiger ground-snap wuerde
+     * von push_position() im naechsten Bild wieder ueberschrieben. */
+    for (int i = 0; i < SPIDER_SLOTS; i++) {
+        if (!g_slot[i].alive) continue;
+        float y;
+        if (g_ground_fn && g_ground_fn(g_slot[i].pos[0], g_slot[i].pos[2], &y))
+            g_slot[i].pos[1] = y + SPIDER_GROUND_OFFSET;
+        push_position(i);
+    }
 
     if (g_active != 0 || g_tracked != -1) return 0;
 
@@ -594,6 +603,31 @@ void spider_pool_selftest(void)
              fabsf(w_in - 1.0f) < 0.001f && fabsf(rot - 1.0f) < 0.001f)
                 ? "beide Richtungen gewickelt, Innenwert unberuehrt, Objekt folgt"
                 : "ABWEICHUNG");
+
+    /* 12. Die Bodenanhaftung. Zwei Arme: der Satzwert nach dem Tick muss
+     *     `boden + SPIDER_GROUND_OFFSET` sein, und ohne Bodendaten darf er
+     *     sich NICHT veraendern -- „keine Kollision geladen" und „Boden
+     *     liegt zufaellig auf Spawnhoehe" sehen sonst gleich aus. */
+    for (int i = 0; i < SPIDER_SLOTS; i++) g_slot[i].alive = 0;
+    spider_pool_spawn_wave(near0);
+    float y_spawn = g_slot[0].pos[1];
+    float ground = 0.0f;
+    int have = g_ground_fn && g_ground_fn(g_slot[0].pos[0], g_slot[0].pos[2], &ground);
+    g_active = 0; g_tracked = -1;
+    spider_pool_tick(near0);
+    float y_after = g_slot[0].pos[1];
+
+    if (have)
+        fprintf(stderr, "[spider-test] Boden: Spawn Y=%.1f, Boden %.1f, nach dem "
+                        "Tick %.1f (= Boden + %.1f)  %s\n",
+                y_spawn, ground, y_after, SPIDER_GROUND_OFFSET,
+                (fabsf(y_after - (ground + SPIDER_GROUND_OFFSET)) < 0.01f)
+                    ? "angeheftet" : "ABWEICHUNG");
+    else
+        fprintf(stderr, "[spider-test] Boden: keine .ACT-Kollision geladen, "
+                        "Y bleibt %.1f  %s\n", y_after,
+                (fabsf(y_after - y_spawn) < 0.01f)
+                    ? "unveraendert, wie es sein muss" : "ABWEICHUNG");
 
     memcpy(g_slot, saved, sizeof(saved));
     g_enabled = s_en; g_tracked = s_tr; g_active = s_ac;

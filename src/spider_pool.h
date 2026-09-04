@@ -181,6 +181,31 @@ int  spider_pool_is_part(int handle);
  * `game_main.c` liegt. Ohne gesetzten Pfad bleibt der Index -1 -- der DC
  * bekommt dann von `FUN_8c0a1ce4` ebenfalls 0 zurueck, weil sein
  * Punktzaehler 0 ist. */
+/* FUN_8c0b5738 heftet die Hoehe je Bild an den Boden:
+ *
+ *     *(float *)(slot + 8) = FUN_8c078758(&slot->pos) + <8.0 | 15.0>
+ *
+ * -- also XZ aus der Bewegung, Y aus dem Boden plus Abstand.
+ * `FUN_8c078758` ist die Bodenabfrage der Engine (acht Aufrufer quer durch
+ * Kamera, Gegner und Rennen); das Portgegenstueck ist
+ * `asb_ground_height()`.
+ *
+ * ZWEI Zweige mit **8.0** (`DAT_8c0b6050`) und **15.0** (`_DAT_8c0b610c`),
+ * beide mit demselben Muster. Welche Bedingung sie trennt, ist noch nicht
+ * gelesen -- hier steht die 8.0, und die 15.0 ist genannt statt geraten.
+ *
+ * WICHTIG: der DC heftet am SATZ, nicht am Objekt. Ein objektseitiger
+ * ground-snap wuerde von push_position() im naechsten Bild ueberschrieben;
+ * seit (503) ist der Satz die Wahrheit. */
+#define SPIDER_GROUND_OFFSET 8.0f
+
+/* Die Bodenabfrage wird hereingereicht, nicht hier verdrahtet: die
+ * Kollisionsdaten liegen in `asb_api.c`, und dieses Modul soll davon nichts
+ * wissen muessen -- derselbe Schnitt wie beim archivabhaengigen Spawnen und
+ * beim Pfad. Ohne gesetzte Funktion bleibt die Hoehe, wie sie ist. */
+typedef int (*SpiderGroundFn)(float x, float z, float *out_y);
+void spider_pool_set_ground_fn(SpiderGroundFn fn);
+
 #define SPIDER_PATH_MAX 64
 void spider_pool_set_path(const float (*points)[3], int count);
 int  spider_pool_path_count(void);

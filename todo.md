@@ -42049,3 +42049,81 @@ Bild wieder weg. Nachgebaut wird trotzdem beides.
 Die Wurzelbewegung anwenden. `src/aoa_loader.c` hat die Kurven seit der `.AOA`-Grundwahrheit;
 was fehlt, ist der Verbraucher in `object.c`/`obj_update_anim()`. Das ist nicht spinnenspezifisch
 -- Jacks 124 Klammern tragen dieselben Spuren, und der DC bewegt jeden animierten Körper so.
+
+## (511) Ein Ghidra-Symbolname ist keine Zeichenkette -- und (510) hatte den falschen Index
+
+Drei Dinge, eine Kette: die Wurzelbewegung messen, dabei einen Fehler von (510) finden, und den
+Fund benutzen, um mit `API[397]` einen Rest der Arbeitsliste zu schließen.
+
+### Zuerst gemessen, was in den Klammern steckt
+
+    Klammer 0 'MOVE':        16 Bilder, pos_slots=2, dXZ=( 0.0,  0.0), HGT [  3.7 ..   3.7]
+    Klammer 2 'ELECTRIFIED': 14 Bilder, pos_slots=2, dXZ=( 0.0,  0.0), HGT [ -9.0 ..  -6.6]
+    Klammer 4 'JUMP':        38 Bilder, pos_slots=2, dXZ=(-0.0, -0.6), HGT [  2.9 .. 108.6]
+    Klammer 6 'ACTIVATE':    25 Bilder, pos_slots=2, dXZ=(-0.0, -0.0), HGT [ -8.1 ..  38.8]
+
+Zwei Befunde. Erstens: die horizontale Wurzelbewegung ist **null** -- der Sprung geht senkrecht,
+108 Einheiten hoch, und deckt keinen Boden ab. Das passt genau dazu, dass Block 7 keine
+Bewegungszeile hat. Zweitens, und das war der eigentliche Fund:
+
+### Jede `.AOA` enthält ZWEI Klammern -- (510)s Indizes waren falsch
+
+`MOVE.AOA` liefert `MOVE` und `MOVE_1`, ebenso die anderen drei. Vier angehängte Dateien ergeben
+also **acht** Klammern am Objekt, und die vier Dateien liegen auf **0, 2, 4, 6** -- nicht auf
+0..3. (510) hat `aad_find_clip()` benutzt, das den Index im **Manifest** liefert, und ihn als
+Index am **Objekt** verwendet. Zustand 6 spielte damit `MOVE_1`, Zustand 7 `ELECTRIFIED`.
+
+Und der Test von (510) war grün.
+
+> **Ein Test, der den Port gegen `spider_pool_clip_of()` prüft, prüft den Port gegen seine
+> eigene Überzeugung.** Beide Seiten der Gleichung kamen aus derselben Zeile. Gefunden hat den
+> Fehler nicht der Test, sondern eine Messung dessen, was tatsächlich in den Dateien steht.
+
+Beides repariert: `api_537` merkt sich je Manifesteintrag den Stand des Klammerzählers **vor**
+dem Anhängen, und der Testarm vergleicht jetzt den **Namen** der laufenden Klammer.
+
+    [spider-test] Klammerwechsel: Zustand 3 -> 0 'MOVE', 6 -> 2 'ELECTRIFIED',
+                  7 -> 4 'JUMP', 5 -> 4 'JUMP'
+
+### `API[397]` -- und ein Unterstrich, der keiner war
+
+`FUN_8c0aa0b8` ist siebzehn Zeilen und enthält keine Rätsellogik: vier `FUN_8c0a98c0(dir, name)`
+plus ein Kameraplatz und ein Klangbank-Eintrag. Und `FUN_8c0a98c0` ist Zeile für Zeile das, was
+dieser Port beim Spinnenvorrat tut -- Namensregistratur, Objekt anlegen, Sichtbarkeitsbyte auf 0.
+
+Der erste Versuch resolvte **0 von 4**. Der Grund: Ghidra nennt die Konstante
+`s_Puzzle_Bankhack__8c13ca34`, und ich habe den Symbolnamen gelesen statt der Zeichenkette. Bei
+0x8c13ca34 steht in Wahrheit `"Puzzle\Bankhack\"` -- der Unterstrich im Symbol ist ein
+**maskierter Backslash**. Ich war schon dabei, eine Regel „Unterstrich wird zum Pfadtrenner" zu
+bauen, die bei `Ramirez_Spiders\` sofort wieder falsch gewesen wäre.
+
+> **Ein Ghidra-Symbolname ist eine Wiedergabe, kein Datum.** Er ersetzt alles, was kein
+> Bezeichnerzeichen ist, durch `_` -- und genau diese Zeichen sind bei Pfaden die Information.
+> Zeichenketten werden aus dem Abbild gelesen, nicht aus dem Symbol abgeschrieben.
+
+Nach der Korrektur:
+
+    [bankhack]   puzzle_bank_box     ...\puzzle_bank_box.AOB     Vertices=8    sichtbar=0
+    [bankhack]   puzzle_bank_tunnel  ...\puzzle_bank_tunnel.AOB  Vertices=360  sichtbar=0
+    [bankhack]   puzzle_bank_bar     ...\puzzle_bank_bar.AOB     Vertices=4    sichtbar=0
+    [bankhack]   bank_interface      ...\bank_interface.AOB      Vertices=20   sichtbar=0
+    [bankhack] 4 von 4 Modellen angelegt, alle versteckt
+
+Gedruckt werden Vertexzahl **und** Sichtbarkeitsbit, weil „4 angelegt" auch bei vier leeren
+Objekten so aussähe. Die Aufrufstelle ist `S41_46_BANK.ASB` Instr. 187, mitten in der
+Levelinitialisierung -- der Zweig wird also wirklich durchlaufen, nicht nur gebaut.
+
+Nicht nachgebaut: `FUN_8c0326fc(2, -1)` (ein Kameraplatz) und `FUN_8c0741b8(0x34)` (ein benannter
+Klangereignis-Satz, für den dieser Port keine Namensablage hat -- siehe API[374]). Die
+Rätsellogik selbst sitzt eine Ebene tiefer, in den Modus-0xc-Schleifen von API[398]/[400].
+
+### Stand
+
+Balken 3: **49,3 % (305/619)**. 25 Testarme, kein Ausreißer. Die cd1-Restliste steht bei neun.
+
+### Nächster Schritt
+
+`API[553]`/`init_searchlight(fx_name, lightmap_name)` aus derselben Restliste. Das
+Scheinwerfersystem 553--556 ist seit (322) verstanden und teilweise verdrahtet; [553] lädt zwei
+benannte Ressourcen, also dieselbe Form, die [397] gerade geschlossen hat -- und die Konstanten
+dazu werden diesmal aus dem Abbild gelesen, nicht aus Ghidras Symbolnamen.

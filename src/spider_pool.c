@@ -1326,15 +1326,24 @@ void spider_pool_selftest(void)
             spider_pool_tick(h);
             seen[k] = ob4->anim_clip;
         }
-        fprintf(stderr, "[spider-test] Klammerwechsel: Zustand 3 -> %d, 6 -> %d, "
-                        "7 -> %d, 5 -> %d (MOVE=%d ELEC=%d JUMP=%d)  %s\n",
-                seen[0], seen[1], seen[2], seen[3],
-                spider_pool_clip_of(3), spider_pool_clip_of(6),
-                spider_pool_clip_of(7),
-                (seen[0] == spider_pool_clip_of(3) &&
-                 seen[1] == spider_pool_clip_of(6) &&
-                 seen[2] == spider_pool_clip_of(7) &&
-                 seen[3] == spider_pool_clip_of(7))
+        /* Geprueft wird der NAME der laufenden Klammer, nicht ihr Index.
+         * Die erste Fassung verglich `seen[k]` gegen `spider_pool_clip_of()`
+         * -- also den Port gegen seine eigene Ueberzeugung. Sie war gruen,
+         * waehrend Zustand 6 in Wahrheit MOVE_1 spielte: jede der vier
+         * .AOA enthaelt ZWEI Klammern, die Dateien liegen am Objekt auf
+         * 0, 2, 4, 6. Gefunden hat das nicht der Test, sondern eine
+         * Messung der Klammerinhalte. */
+        const char *nm[4];
+        for (int k = 0; k < 4; k++)
+            nm[k] = (seen[k] >= 0 && seen[k] < ob4->anim->clip_count)
+                        ? ob4->anim->clips[seen[k]].name : "?";
+        fprintf(stderr, "[spider-test] Klammerwechsel: Zustand 3 -> %d '%s', 6 -> %d '%s', "
+                        "7 -> %d '%s', 5 -> %d '%s'  %s\n",
+                seen[0], nm[0], seen[1], nm[1], seen[2], nm[2], seen[3], nm[3],
+                (strcasecmp(nm[0], "MOVE") == 0 &&
+                 strcasecmp(nm[1], "ELECTRIFIED") == 0 &&
+                 strcasecmp(nm[2], "JUMP") == 0 &&
+                 strcasecmp(nm[3], "JUMP") == 0)
                     ? "MOVE, ELECTRIFIED, JUMP -- und 5 laesst JUMP stehen"
                     : "ABWEICHUNG");
     } else {

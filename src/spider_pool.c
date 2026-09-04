@@ -179,8 +179,8 @@ void spider_pool_reset_one(int coll_handle)
 int spider_pool_kill(int coll_handle)
 {
     int i = find_by_coll(coll_handle);
-    if (i < 0) return 0;
-    if (!g_slot[i].alive) return 0;          /* `if (slot->+0x00 == 0) return` */
+    if (i < 0) return -1;
+    if (!g_slot[i].alive) return -1;         /* `if (slot->+0x00 == 0) return` */
 
     g_slot[i].alive = 0;
     set_visible(g_slot[i].body, 0);
@@ -300,8 +300,8 @@ void spider_pool_selftest(void)
     int r_again  = spider_pool_kill(coll2);      /* schon tot -> 0 */
     fprintf(stderr, "[spider-test] kill: anderer=%d verfolgter=%d nochmal=%d  %s\n",
             r_other, r_track, r_again,
-            (!r_other && r_track && !r_again) ? "nur der verfolgte, und nur einmal"
-                                              : "ABWEICHUNG");
+            (r_other == 0 && r_track == 1 && r_again == -1)
+                ? "0 getoetet / 1 der verfolgte / -1 schon tot" : "ABWEICHUNG");
 
     /* 4. Der Schalter: 0 versteckt alles, !=0 zeigt NICHTS -- der DC setzt im
      *    !=0-Zweig nur das Flag, sichtbar macht sie erst ihr Verhalten. */

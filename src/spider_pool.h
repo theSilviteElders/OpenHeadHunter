@@ -88,10 +88,29 @@ int  spider_pool_enabled(void);
  * Ohne Treffer passiert nichts, genau wie im ROM. */
 void spider_pool_reset_one(int coll_handle);
 
-/* API[542] / FUN_8c0b69a4. Rueckgabe: 1, wenn der VERFOLGTE Platz gefallen
- * ist -- dann hat der Aufrufer Modus 5 zu setzen und Ereignis 0x1e mit Wert
- * 10 an das verlinkte Skript zu schicken. 0 sonst (auch wenn gar kein Platz
- * passte oder er schon tot war). */
+/* API[542] / FUN_8c0b69a4 -- Rueckgabe KORRIGIERT in todo.md (500):
+ *
+ *     -1  kein Platz passte, oder er war schon tot -- nichts passiert
+ *      0  getoetet
+ *      1  getoetet, und es war der VERFOLGTE
+ *
+ * Die Dreiteilung ist noetig, weil der DC beim Toeten **zwei verschiedene**
+ * Ereignisse feuert und (496) nur eines kannte. `FUN_8c0b69a4` ruft erst
+ * `FUN_8c0b51f4`, und darin steckt `FUN_8c0dc278(coll->+0x18c, 0x1e, 1, 0)`
+ * -- Wert **1**, immer beim Toeten. Erst danach, und nur wenn es der
+ * verfolgte war, kommen Modus 5 und Wert **10** dazu.
+ *
+ * Damit ist der Wertesatz an Ereignis 0x1e vierteilig:
+ *
+ *      0   gespawnt              API[538] / FUN_8c0b630e
+ *      1   getoetet              FUN_8c0b51f4       <- fehlte bis (500)
+ *      2   Begegnung abgeraeumt  API[543] / FUN_8c0b6a40
+ *     10   der verfolgte fiel    API[542] / FUN_8c0b69a4
+ *
+ * NICHT nachgebaut aus FUN_8c0b51f4: `*(u32 *)(*(u32 *)(coll + 0x1ec) + 4)
+ * = 0` -- der Eintrag in der Lock-on-Registratur (siehe
+ * [[project_perception_target_registry]]), die dieser Port nicht fuehrt --
+ * und `FUN_8c06ffbc(...)`, der Toetungseffekt. */
 int  spider_pool_kill(int coll_handle);
 
 /* API[544] / FUN_8c0b6adc -- prueft BEIDE Unterobjekte je Platz. */

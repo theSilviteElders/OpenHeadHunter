@@ -13,6 +13,7 @@ typedef struct {
     int hp;         /* +0x20 -- 100 beim Spawn */
     int timer;      /* +0x24 */
     int state;      /* +0x28 -- 1 gespawnt, 10 im Nahkampf */
+    float pos[3];   /* +0x04 -- die Wahrheit; das Objekt folgt je Bild */
     int path_pt;    /* +0x2c und +0x30 -- Index auf Spiders_Path */
     int body;       /* +0x34 -- objman-Griff des sichtbaren Modells */
     int coll;       /* +0x38 -- objman-Griff des Kollisionsobjekts */
@@ -40,6 +41,22 @@ static const float k_wave_point[4][3] = {
  * diesem Abbild -- dieselbe PAL/NTSC-Weiche, die seq_puzzle.c schon
  * dokumentiert -- also 60 >> 1 = 30 Ticks/s, mal 5 = fuenf Sekunden. */
 #define SPIDER_RESET_TICKS ((60 >> 1) * 5)
+
+/* FUN_8c011130(body + 8, &slot->pos) -- die Satzposition ins Objekt. */
+static void push_position(int slot)
+{
+    if (slot < 0 || slot >= SPIDER_SLOTS || !g_slot[slot].used) return;
+    ObjectManager *mgr = objman_get_global();
+    if (!mgr) return;
+    const SpiderSlot *s = &g_slot[slot];
+    for (int k = 0; k < 2; k++) {
+        int h = k ? s->coll : s->body;
+        if (h < 0 || h >= mgr->count) continue;
+        GameObject *o = mgr->slots[h];
+        if (!o) continue;
+        o->pos[0] = s->pos[0]; o->pos[1] = s->pos[1]; o->pos[2] = s->pos[2];
+    }
+}
 
 static void set_visible(int handle, int on)
 {
@@ -70,6 +87,18 @@ int spider_pool_path_count(void) { return g_path_count; }
 
 int spider_pool_path_point(int slot)
 { return (slot >= 0 && slot < SPIDER_SLOTS) ? g_slot[slot].path_pt : -1; }
+
+void spider_pool_set_position(int slot, float x, float y, float z)
+{
+    if (slot < 0 || slot >= SPIDER_SLOTS || !g_slot[slot].used) return;
+    g_slot[slot].pos[0] = x; g_slot[slot].pos[1] = y; g_slot[slot].pos[2] = z;
+}
+
+const float *spider_pool_position(int slot)
+{
+    if (slot < 0 || slot >= SPIDER_SLOTS || !g_slot[slot].used) return NULL;
+    return g_slot[slot].pos;
+}
 
 /* FUN_8c0a1ce4: der naechstgelegene Punkt des Pfads, oder -1 ohne Pfad.
  * Der DC gibt bei leerem Pfad 0 zurueck; hier -1, damit „kein Pfad" nicht
@@ -131,18 +160,13 @@ int spider_pool_spawn(float x, float y, float z)
     s->state = 1;                            /* +0x28 = 1 */
     s->path_pt = nearest_path_point(x, y, z);/* +0x2c und +0x30 */
 
-    /* FUN_8c011130(body + 8, pos) -- die Position sitzt am KOERPERobjekt.
-     * Der Kollisionsstellvertreter folgt ihm im DC ueber sein eigenes
-     * Verhalten; hier bekommt er sie gleich mit, sonst stuende er im
-     * Ursprung. Das ist eine Abweichung und steht deshalb hier. */
-    ObjectManager *mgr = objman_get_global();
-    for (int k = 0; k < 2; k++) {
-        int h = k ? s->coll : s->body;
-        if (!mgr || h < 0 || h >= mgr->count) continue;
-        GameObject *o = mgr->slots[h];
-        if (!o) continue;
-        o->pos[0] = x; o->pos[1] = y; o->pos[2] = z;
-    }
+    /* Die Position gehoert in den SATZ (+0x04) -- FUN_8c0b630e kopiert sie
+     * dorthin, und FUN_8c0b5738 schreibt sie je Bild ins Koerperobjekt.
+     * spider_pool_tick() tut hier dasselbe. Der Kollisionsstellvertreter
+     * bekommt sie gleich mit, weil dieser Port sein eigenes Verhalten nicht
+     * hat -- eine Abweichung, die hier stehenbleibt. */
+    s->pos[0] = x; s->pos[1] = y; s->pos[2] = z;
+    push_position(i);
 
     /* FUN_8c0207f8(body) + FUN_8c0204e8(body, 3) -- Klammer 3 ist die
      * Spawn-Animation; die Klammern dieses Gegners laedt dieser Port nicht
@@ -229,6 +253,14 @@ int spider_pool_spawn_wave(const float player_pos[3])
 int spider_pool_tick(const float player_pos[3])
 {
     if (spider_pool_count() == 0) return 0;      /* kein Vorrat */
+
+    /* FUN_8c0b5738 schreibt die Satzposition je Bild ins Objekt -- an
+     * beiden Enden seines Zustandsautomaten. Hier steht es EINMAL, vor
+     * allem anderen, damit eine spaetere Bewegung nur den Satz aendern
+     * muss und nichts weiter. */
+    for (int i = 0; i < SPIDER_SLOTS; i++)
+        if (g_slot[i].alive) push_position(i);
+
     if (g_active != 0 || g_tracked != -1) return 0;
 
     if (g_wave_timer < 1) { g_wave_timer = SPIDER_WAVE_TICKS; return 0; }
@@ -494,6 +526,26 @@ void spider_pool_selftest(void)
             armed, t0, held, t_busy,
             (armed == SPIDER_WAVE_TICKS && !t0 && held == armed && !t_busy)
                 ? "laeuft nur im Leerlauf" : "ABWEICHUNG");
+
+    /* 10. Der Satz ist die Wahrheit: eine Aenderung an +0x04 muss beim
+     *     naechsten Tick im Objekt ankommen -- und ohne Tick NICHT. */
+    for (int i = 0; i < SPIDER_SLOTS; i++) g_slot[i].alive = 0;
+    spider_pool_spawn_wave(near0);
+    ObjectManager *m2 = objman_get_global();
+    int hb = g_slot[0].body;
+    GameObject *ob = (m2 && hb >= 0 && hb < m2->count) ? m2->slots[hb] : NULL;
+
+    spider_pool_set_position(0, 4242.0f, 77.0f, -1313.0f);
+    float before = ob ? ob->pos[0] : -1.0f;      /* noch nicht uebernommen */
+    g_active = 0; g_tracked = -1;                /* damit der Tick laeuft */
+    spider_pool_tick(near0);
+    float after = ob ? ob->pos[0] : -1.0f;
+
+    fprintf(stderr, "[spider-test] Satz->Objekt: Satz x=4242, Objekt vor dem "
+                    "Tick %.0f, danach %.0f  %s\n", before, after,
+            (ob && before != 4242.0f && after == 4242.0f)
+                ? "das Objekt folgt dem Satz, und zwar erst im Tick"
+                : "ABWEICHUNG");
 
     memcpy(g_slot, saved, sizeof(saved));
     g_enabled = s_en; g_tracked = s_tr; g_active = s_ac;

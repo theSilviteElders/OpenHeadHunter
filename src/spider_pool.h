@@ -7,6 +7,7 @@
  *
  *     +0x00  int   lebt/Zustand      -- `FUN_8c0b69a4` bricht ab, wenn 0
  *     +0x04  vec3  POSITION           -- siehe unten
+ *     +0x1c  float AUSRICHTUNG       -- Radiant, siehe unten
  *     +0x20  int   Leben              -- 100 beim Spawn
  *     +0x24  int   Ruecksetz-Timer    -- `(fps >> 1) * 5`, hier 150 Ticks
  *     +0x28  int   Zustand            -- 1 gespawnt, 9 Welle, 10 Nahkampf
@@ -24,6 +25,23 @@
  * -- zweimal, an beiden Enden seines Zustandsautomaten. Wer die Position
  * stattdessen direkt ins Objekt schreibt, hat keinen Ort, an dem eine
  * Bewegung sie veraendern koennte; genau das war der Zustand bis (503).
+ *
+ * DIE AUSRICHTUNG GEHT DENSELBEN WEG (todo.md 504). Unmittelbar vor der
+ * Positionszeile steht
+ *
+ *     FUN_8c0b51a4(&slot->facing);          normalisieren
+ *     FUN_8c09acc8(slot->facing, body + 8); ins Objekt
+ *
+ * und `FUN_8c0b51a4` ist eine Winkelnormalisierung: eine Schleife, die
+ * `DAT_8c0b51e8` addiert bzw. `DAT_8c0b51ec` benutzt, bis der Wert im
+ * Bereich liegt. Die beiden Konstanten lesen sich aus dem Abbild als
+ * **6.2831855** und **-3.1415927** -- 2*pi und -pi. `+0x1c` ist also ein
+ * Winkel im Bogenmass, normalisiert auf -pi..+pi, und `FUN_8c0b5380` setzt
+ * ihn beim Anlegen auf 0 (`piVar1[7] = 0`).
+ *
+ * Dieser Port legt ihn nach `obj->rot[1]`, den Gierwinkel -- dieselbe
+ * Konvention, mit der `object.c` ueberall arbeitet (nur `rot[1]` gesetzt,
+ * lokales +Z auf `(sin, 0, cos)`).
  *
  * Der Griff, den die Skripte herumreichen, ist das **Kollisionsobjekt**:
  * `FUN_8c0b64cc` (zuruecksetzen) und `FUN_8c0b69a4` (toeten) suchen beide
@@ -173,6 +191,12 @@ int  spider_pool_path_point(int slot);   /* +0x2c/+0x30, oder -1 */
  * an der eine spaetere Bewegung ansetzen kann. */
 void spider_pool_set_position(int slot, float x, float y, float z);
 const float *spider_pool_position(int slot);   /* 3 Floats, oder NULL */
+
+/* Die Ausrichtung (`+0x1c`), im Bogenmass. Der Setzer normalisiert wie
+ * `FUN_8c0b51a4` auf -pi..+pi; `spider_pool_tick()` schreibt sie je Bild
+ * nach `obj->rot[1]`. */
+void  spider_pool_set_facing(int slot, float radians);
+float spider_pool_facing(int slot);
 
 /* Je Bild aufrufen; `player_pos` ist die Weltposition des Spielers.
  * Tut nichts, solange noch eine Spinne aktiv oder eine verfolgt ist --

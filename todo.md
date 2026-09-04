@@ -41444,3 +41444,59 @@ Pfadpunkten `+0x2c` und `+0x30` und schaltet dabei den Zustand. Die 828 Zeilen e
 allerdings auch das Zerrspiel und die Bosskamera -- der Teil, der die Position bewegt, ist
 über `FUN_8c011130` an zwei Stellen zu finden und von dort rückwärts zu lesen, statt die
 Funktion von vorn durchzugehen.
+
+## (504) `+0x1c` ist die Ausrichtung -- zwei Konstanten haben es entschieden
+
+(503) empfahl, von den zwei `FUN_8c011130`-Stellen rückwärts zu lesen statt die 828 Zeilen von
+vorn. Das hat gleich beim ersten Blick etwas geliefert.
+
+### Was unmittelbar vor der Position steht
+
+    FUN_8c0b51a4(slot + 0x1c);
+    FUN_8c09acc8(<slot + 0x1c>, body + 8);
+    FUN_8c011130(body + 8, slot + 4);        <- die Position aus (503)
+
+Also geht **die Ausrichtung denselben Weg wie die Position**: aus dem Satz, je Bild, ins
+Objekt. `FUN_8c0b51a4` ist eine Schleife, die zwei Konstanten addiert bzw. abzieht, bis der
+Wert in einem Bereich liegt -- und die beiden Konstanten lesen sich aus dem Abbild als
+
+    DAT_8c0b51e8 = 6.2831855      2*pi
+    DAT_8c0b51ec = -3.1415927     -pi
+
+Damit ist es entschieden: `+0x1c` ist ein **Winkel im Bogenmaß**, normalisiert auf −π..+π. Die
+Schleife bei Ghidra sieht wie beliebige Gleitkommaarithmetik aus; erst die beiden Zahlen machen
+sie lesbar.
+
+> **Bei FPU-Code entscheiden die Konstanten, nicht die Struktur.** Dieselbe Schleife hätte
+> ebenso eine Sättigung oder eine Skalierung sein können -- 2π und −π lassen genau eine
+> Deutung übrig, und sie stehen ungetarnt im Literalpool.
+
+`FUN_8c0b5380` setzt den Winkel beim Anlegen auf 0 (`piVar1[7] = 0`), passend zum Rest des
+Satzes.
+
+### Umgesetzt
+
+`SpiderSlot` bekommt `facing` (+0x1c) mit einer Normalisierung, die dem ROM entspricht, und
+`spider_pool_tick()` schreibt sie je Bild nach `obj->rot[1]` -- dem Gierwinkel, mit dem
+`object.c` durchgehend arbeitet.
+
+    [spider-test] Winkel: 7.0->0.7168  -4.0->2.2832  1.0->1.0000, Objekt rot[1]=1.0000
+                  beide Richtungen gewickelt, Innenwert unberuehrt, Objekt folgt
+
+Drei Arme, weil ein Wert oberhalb, einer unterhalb und einer innerhalb des Bereichs jeweils
+einen anderen Zweig der Schleife nimmt; ein einzelner Testwert hätte eine halbe Normalisierung
+nicht von einer ganzen unterschieden.
+
+Damit ist das Satzlayout vollständig **und** vollständig verdrahtet: Position, Ausrichtung,
+Leben, Timer, Zustand, zwei Pfadpunkte, zwei Objekte -- alles im Satz, alles folgt je Bild.
+
+Balken 3 unverändert **49,1 %**.
+
+### Nächster Schritt
+
+Jetzt fehlt wirklich nur die Interpolation: was `slot->pos` und `slot->facing` zwischen zwei
+Aufrufen verändert. Die zwei Konstanten in derselben Umgebung -- `DAT_8c0b6050 = 8.0` und
+`_DAT_8c0b610c = 15.0` -- sind die nächsten Kandidaten für Schrittweite und Geschwindigkeit,
+aber ihre Rolle ist bei Ghidra nicht ablesbar. Das ist der Punkt, an dem dieselbe Methode
+greifen muss wie bei der Punktetafel in (486)/(488): `tools/sh4_disasm.py` auf den Bereich um
+die beiden `FUN_8c011130`-Stellen, nicht weiter Ghidra lesen.

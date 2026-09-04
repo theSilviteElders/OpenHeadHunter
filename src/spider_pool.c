@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 typedef struct {
     int used;
@@ -14,6 +15,7 @@ typedef struct {
     int timer;      /* +0x24 */
     int state;      /* +0x28 -- 1 gespawnt, 10 im Nahkampf */
     float pos[3];   /* +0x04 -- die Wahrheit; das Objekt folgt je Bild */
+    float facing;   /* +0x1c -- Bogenmass, normalisiert auf -pi..+pi */
     int path_pt;    /* +0x2c und +0x30 -- Index auf Spiders_Path */
     int body;       /* +0x34 -- objman-Griff des sichtbaren Modells */
     int coll;       /* +0x38 -- objman-Griff des Kollisionsobjekts */
@@ -42,7 +44,21 @@ static const float k_wave_point[4][3] = {
  * dokumentiert -- also 60 >> 1 = 30 Ticks/s, mal 5 = fuenf Sekunden. */
 #define SPIDER_RESET_TICKS ((60 >> 1) * 5)
 
-/* FUN_8c011130(body + 8, &slot->pos) -- die Satzposition ins Objekt. */
+/* FUN_8c0b51a4: 2*pi addieren/abziehen, bis der Winkel in -pi..+pi liegt.
+ * Die beiden Konstanten des ROMs (DAT_8c0b51e8 = 6.2831855,
+ * DAT_8c0b51ec = -3.1415927) stehen hier als das, was sie sind. */
+static float wrap_angle(float a)
+{
+    const float two_pi = 6.2831855f, pi = 3.1415927f;
+    int guard = 0;
+    while (a >  pi && guard++ < 64) a -= two_pi;
+    guard = 0;
+    while (a < -pi && guard++ < 64) a += two_pi;
+    return a;
+}
+
+/* FUN_8c011130(body + 8, &slot->pos) plus FUN_8c09acc8 fuer die
+ * Ausrichtung -- beides je Bild aus dem Satz ins Objekt. */
 static void push_position(int slot)
 {
     if (slot < 0 || slot >= SPIDER_SLOTS || !g_slot[slot].used) return;
@@ -55,6 +71,7 @@ static void push_position(int slot)
         GameObject *o = mgr->slots[h];
         if (!o) continue;
         o->pos[0] = s->pos[0]; o->pos[1] = s->pos[1]; o->pos[2] = s->pos[2];
+        o->rot[1] = s->facing;
     }
 }
 
@@ -100,6 +117,15 @@ const float *spider_pool_position(int slot)
     return g_slot[slot].pos;
 }
 
+void spider_pool_set_facing(int slot, float radians)
+{
+    if (slot < 0 || slot >= SPIDER_SLOTS || !g_slot[slot].used) return;
+    g_slot[slot].facing = wrap_angle(radians);
+}
+
+float spider_pool_facing(int slot)
+{ return (slot >= 0 && slot < SPIDER_SLOTS) ? g_slot[slot].facing : 0.0f; }
+
 /* FUN_8c0a1ce4: der naechstgelegene Punkt des Pfads, oder -1 ohne Pfad.
  * Der DC gibt bei leerem Pfad 0 zurueck; hier -1, damit „kein Pfad" nicht
  * wie „Punkt 0" aussieht. */
@@ -135,6 +161,7 @@ void spider_pool_set_slot(int slot, int body_handle, int coll_handle)
     s->timer = 0;
     s->state = 0;
     s->path_pt = -1;
+    s->facing  = 0.0f;
     s->body  = body_handle;
     s->coll  = coll_handle;
     /* FUN_8c0b5380 loescht beide Sichtbarkeitsbytes gleich beim Anlegen --
@@ -166,6 +193,7 @@ int spider_pool_spawn(float x, float y, float z)
      * bekommt sie gleich mit, weil dieser Port sein eigenes Verhalten nicht
      * hat -- eine Abweichung, die hier stehenbleibt. */
     s->pos[0] = x; s->pos[1] = y; s->pos[2] = z;
+    s->facing = 0.0f;                        /* FUN_8c0b5380: piVar1[7] = 0 */
     push_position(i);
 
     /* FUN_8c0207f8(body) + FUN_8c0204e8(body, 3) -- Klammer 3 ist die
@@ -545,6 +573,26 @@ void spider_pool_selftest(void)
                     "Tick %.0f, danach %.0f  %s\n", before, after,
             (ob && before != 4242.0f && after == 4242.0f)
                 ? "das Objekt folgt dem Satz, und zwar erst im Tick"
+                : "ABWEICHUNG");
+
+    /* 11. Die Ausrichtung: normalisiert auf -pi..+pi, und je Bild ins
+     *     Objekt. Zwei Arme, weil ein Wert AUSSERHALB und einer INNERHALB
+     *     des Bereichs verschiedene Zweige der Schleife nehmen. */
+    spider_pool_set_facing(0,  7.0f);        /* 7.0 - 2pi = 0.7168 */
+    float w_hi = spider_pool_facing(0);
+    spider_pool_set_facing(0, -4.0f);        /* -4.0 + 2pi = 2.2832 */
+    float w_lo = spider_pool_facing(0);
+    spider_pool_set_facing(0,  1.0f);        /* schon im Bereich */
+    float w_in = spider_pool_facing(0);
+    g_active = 0; g_tracked = -1;
+    spider_pool_tick(near0);
+    float rot = ob ? ob->rot[1] : -99.0f;
+
+    fprintf(stderr, "[spider-test] Winkel: 7.0->%.4f  -4.0->%.4f  1.0->%.4f, "
+                    "Objekt rot[1]=%.4f  %s\n", w_hi, w_lo, w_in, rot,
+            (fabsf(w_hi - 0.7168f) < 0.001f && fabsf(w_lo - 2.2832f) < 0.001f &&
+             fabsf(w_in - 1.0f) < 0.001f && fabsf(rot - 1.0f) < 0.001f)
+                ? "beide Richtungen gewickelt, Innenwert unberuehrt, Objekt folgt"
                 : "ABWEICHUNG");
 
     memcpy(g_slot, saved, sizeof(saved));

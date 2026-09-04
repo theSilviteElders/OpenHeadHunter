@@ -41125,3 +41125,67 @@ Von den 16 Resten sind die vier Rennen-Einträge (486/490/492 plus 488) bereits 
 geprüft und abgelehnt, nur ohne `INERT:`-Marke. Sie einzutragen wäre eine Viertelstunde und
 brächte die Liste auf 12 -- danach besteht der Rest fast nur noch aus Einzelstücken mit je
 einer Aufrufstelle. Der eigentliche Hebel bleibt das, was (497) offenließ: Gegner-KI.
+
+## (499) Sechs Absagen eingetragen, `API[93]` korrigiert -- und ein Einschub landete im falschen Handler
+
+Aufräumrunde: die in (488)/(490)/(492) bereits geprüften und abgelehnten Einträge trugen keine
+`INERT:`-Marke und standen deshalb weiter auf der Arbeitsliste. Fünf nachgetragen
+(`API[486]`/`[488]`/`[490]`/`[492]` Lizenzrennen, `API[584]` „fake soldiers"), plus eine echte
+Korrektur.
+
+### Der Bearbeitungsfehler, den das Projekt vorhergesagt hat
+
+Der erste Versuch setzte die Marken über eindeutig geglaubte Ankertexte. Der Anker für
+`API[486]` -- *„value and push a 0 sentinel (previous stub did neither — same bug class as
+API[397] etc.)"* -- kommt in `asb_api.c` **mehrfach** vor. `str.replace(..., 1)` nahm den
+ersten Treffer, und der lag in `api_308`.
+
+Aufgefallen ist es nur, weil `API[486]` danach **immer noch** auf der Liste stand: die
+Messung hat den Fehler gemeldet, nicht das Auge. Die Kontrolle, die ihn dann verortet hat, ist
+ein Dreizeiler -- für jedes Vorkommen der Marke rückwärts den nächsten `static void api_`
+suchen und ausdrucken. Danach fünf richtige Handler, `api_308` wieder sauber.
+
+> `project_wiring_inventory` notiert diesen Fall seit Langem als „Audit trick worth reusing
+> after any bulk edit of `asb_api.c`". Er ist wieder eingetreten. **Ein Ankertext in einer
+> 22 000-Zeilen-Datei ist erst eindeutig, wenn man ihn gezählt hat** -- und der Funktionskopf
+> ist der einzige Anker, der es von sich aus ist.
+
+### `API[93]` ist kein Einstellungsgetter
+
+`FUN_8c08d890` läuft eine verkettete Liste und liefert einen Float aus `+0x08`. Die
+Schwesterfunktion `FUN_8c08d910` läuft **dieselbe** Liste -- gleicher Kopf `+0x0c`, gleiche
+Anzahl `+0x08`, gleicher next-Zeiger `+0x1c`, gleiche Suche über `+0x04 == id`, gleicher
+„zuletzt betätigt"-Zeitstempel in `DAT_8c151d34` -- und liefert den int aus `+0x0c`. Also:
+
+    FUN_8c08d890(geraet, id)  ->  Analogwert
+    FUN_8c08d910(geraet, id)  ->  gedrueckt?
+
+Eine **Eingabegeräteliste**, ein Satz je Steuerelement. Unabhängig bestätigt durch
+`FUN_8c04ceac`, den Start-Knopf-Check des Pausenmenüs: er ruft genau dieses Paar, mit Achse 6
+und Knopf 0x20 (todo.md (207)). Von den elf Aufrufern ist keiner ein Einstellungskontext.
+
+Der alte Name kam daher, dass der einzige **Skript**-Aufrufer `5060HZ.ASB` ist, der
+50/60-Hz-Bildschirm. Der fragt aber schlicht die Achse ab, um seine Auswahl zu bewegen.
+
+> **Vom Aufrufkontext auf die Bedeutung zu schließen ist genauso unsicher wie vom Namen.**
+> „Steht im Einstellungsbildschirm" hat hier zu „ist ein Einstellungsgetter" geführt; der
+> Rumpf sagt „Achsenwert", und die Schwesterfunktion sagt es ein zweites Mal.
+
+### Stand
+
+Unerklärte cd1-Einträge **18 -> 10**. Was bleibt, ist eine kurze Liste von Einzelstücken:
+
+    533 bool_notify (3)      245 force_void_room_state (2)   41 NOT play_sound (2)
+    553 init_searchlight     444 init_quickselect_menu       411 update_wheel_physics
+    397 launch_bankhack      306 set_global_8c24440c         261 multi-object query
+     59 set_global_script_id
+
+Balken 3 unverändert **49,1 % (304/619)** -- diese Runde war Buchhaltung und eine
+Namenskorrektur, keine Umsetzung.
+
+### Nächster Schritt
+
+Die zehn Reste haben zusammen 14 Aufrufstellen; als Arbeitsvorrat ist die Liste erschöpft. Der
+Hebel liegt weiter bei den Teilsystemen -- konkret bei dem, was (497) offenließ: das
+Spinnenverhalten (`FUN_8c0b51f4`, Springen entlang `Spiders_Path`, die vier `.AAD`-Klammern),
+weil dort Vorrat, Assets und Ereigniskette bereits stehen und nur die Bewegung fehlt.

@@ -41865,3 +41865,121 @@ Block **7** (`0x8c0b5e20`) -- der Zustand zwischen Verfolgung und Angriff, und d
 vier offenen, den die Leiter regulär erreicht. Er ist auch der, der die Bodenanheftung
 überspringt, tut also etwas mit der Höhe: der Sprung. Danach 5 (`0x8c0b5f34`, der Angriff) und
 6 (`0x8c0b5df0`, der Timerzustand, den `API[539]`/`reset_one` mit seinen 150 Ticks auslöst).
+
+## (509) Die restlichen vier Blöcke -- und drei der neun Zustände sind toter Code
+
+Blöcke **5, 6, 7 und 11**. Damit ist `FUN_8c0b5738` vollständig gelesen: Wähler, alle neun
+Zustandsblöcke, Abschluss. Zwei der vier sind umgesetzt, zwei nicht -- und beide Male ist der
+Grund ein Befund, kein Aufwand.
+
+### Zustand 6 ist vier Zeilen lang -- und der Ausgang aus Zustand 1
+
+    if (zustand != 6) { FUN_8c0207f8(koerper); FUN_8c0204e8(koerper, 1); }
+
+Beim Eintritt Klammer 1 abspielen, sonst nichts. Für diesen Port also leer -- aber **gelesen**,
+nicht mehr offen. Wichtiger ist seine Rolle: der Wähler kennt keinen `case 6`, also fällt eine
+Spinne aus 6 auf den Sichtlinienbefund zurück, also auf 3 oder 4. Und den Wunsch 6 setzt allein
+der Timer, den allein `API[539]` füllt. Damit ist die Kette
+
+    API[538] spawnt   -> Zustand 1, steht still
+    API[539] Timer 150 -> Zustand 6 für fünf Sekunden
+    Timer leer         -> 3 (oder 4 bei freier Sicht)
+
+und (508)s offene Frage -- warum eine einzeln gespawnte Spinne stehenbleibt -- ist beantwortet:
+sie wartet auf `API[539]`.
+
+> **Ein leerer Block kann trotzdem der wichtigste sein.** Was Zustand 6 *tut*, ist eine
+> Animation. Was er *ist*, ist die einzige Tür aus dem Startzustand.
+
+### Zustand 5 ist kein Angriff, sondern ein Tod
+
+    if (verfolgter >= 0) {
+        FUN_8c0b51f4(vorrat[verfolgter], 1);      den ALTEN töten
+        FUN_8c073870(5);  melde(0x1e, 10, 0);  verfolgter = -1;
+    }
+    FUN_8c0b51f4(dieser, 1);                       und DIESEN
+    _DAT_8c25c104 = 1;
+
+Die Spinne, die dem Helden auf 20 Einheiten nahekommt, verschwindet -- sie springt ihn an und
+hört auf, ein Welt-Objekt zu sein. Umgesetzt, samt dem Nachziehen des vorherigen Verfolgten.
+
+`_DAT_8c25c104` hat im ganzen Abbild **zwei Schreibstellen und keinen Leser**: hier die 1,
+`FUN_8c0b5380` die 0. Gefunden per Literalscan über das Rohabbild (0x8c0b5614 und 0x8c0b602c) --
+die einzige Methode, die auch trifft, was Ghidra nicht als Referenz erkennt. Es liegt vier Byte
+**vor** dem Vorrat, ist also ein Kopfwort des Moduls, und ist mutmaßlich der Rest des
+unfertigen Zerrspiels (Modus 0x1d). Der Port führt es mit und benutzt es ebenso wenig.
+
+### Zustand 7 ist zur Hälfte umsetzbar -- die andere Hälfte ist Wurzelbewegung
+
+    if ((u16)koerper[0x1da] < (int)(0.5 + *0x8c147b38 * 12.0)) {
+        d = FUN_8c01dd0e(&pos, &held, facing);
+        FUN_8c0b5174(&d, -0.2, +0.2);      klemmen
+        facing += d;
+    }
+    FUN_8c045000(*0x8c148cb8, koerper, &vorbild, 0x400, 15.0);
+    FUN_8c123e14(coll+8, koerper+8, 0x30);
+    FUN_8c09aeb2(koerper+8, &pos);
+
+Gesteuert wird nur während der ersten **12 Animationsbilder**, und zwar mit derselben 0,2 wie
+die Verfolgung -- aber als **Klemmung** geschrieben (`FUN_8c0b5174` ist ein schlichtes clamp),
+was den Rest bei kleinem Fehler in einem Ausdruck exakt ausgleicht. Das ist der messbare
+Unterschied zur Verfolgung, und der Test prüft genau ihn.
+
+Bewegt wird hier **gar nicht**. `FUN_8c045000` -- eine Funktion mit genau *einem* Aufrufer im
+ganzen Abbild -- liest die Position aus der Objektmatrix, fährt sie mit Radius 15,0 gegen den
+`_col`-Baum von der Vorbildposition dorthin und schreibt sie zurück. Die Bewegung selbst kommt
+aus der Animation. Dieser Port lädt für die Spinne keine einzige Klammer, also ist nur die
+Steuerung umgesetzt; das Bildzähler-Tor steht dabei immer offen, weil ein Zähler, den es nicht
+gibt, auf 0 steht.
+
+### Zustand 11 ist unerreichbar
+
+    if (FUN_8c0470da(*0x8c148cb8, &vorbild, &pos, 2, &satz)) {
+        FUN_8c0b51f4(dieser, satz != 0 ? 5 : 1);
+        FUN_8c073870(5); melde(0x1e, 10, 0); verfolgter = -1;
+    }
+
+Fliegt, stirbt beim Aufschlag -- die weggeschleuderte Spinne. Nur schreibt **niemand** 11 nach
+`+0x28`: die vier Schreiber sind `FUN_8c0b630e` (1), `FUN_8c0b63fc` (9), `FUN_8c0b6876` (10) und
+der Wähler, und dessen `case 11` setzt 11 nur, wenn es schon 11 ist. Dasselbe gilt für 2 und 8.
+
+> **Ein Zustand, der sich nur selbst setzt, ist kein Zustand.** Drei der neun sind toter Code --
+> und das sieht man erst, wenn man alle Schreiber des Feldes aufzählt, nicht wenn man den Block
+> liest. Der Block liest sich vollkommen plausibel.
+
+### Gemessen -- 24 Arme, kein Ausreißer
+
+    [spider-test] Angriff: bei 30 Zustand 7 lebt 1 (0 Tote) | bei 10 Zustand 5 lebt 0,
+                  Verfolgter 1 lebt 0, 2 Tote  erst bei 20 Einheiten, und der Verfolgte faellt mit
+    [spider-test] Sprungsteuerung: quer -> 0.2000 (Schritt 0.00/0.00) | 0,05 daneben -> 0.0500
+                  geklemmt auf 0,2, kleiner Rest exakt, kein Schritt
+    [spider-test] Ausgang aus 1: ohne Timer 1, dann 6 (Timer 1), 6 (Timer 0), danach 3
+                  1 steht, der Timer schickt ueber 6 in den Streifzug
+
+Und ein Nebenschaden, der sofort auffiel: der Abstiegstest lieferte plötzlich dreimal denselben
+Wert. Der Grund war kein Fehler im Abstieg, sondern der **vorherige** Test -- dessen letzter Arm
+endet seit heute in Zustand 5, und der tötet. Ein toter Platz wird vom Tick übersprungen.
+
+> **Wenn ein Block anfängt zu töten, ändert er die Voraussetzungen jedes Tests, der nach ihm
+> läuft.** Die Testreihe teilt einen Zustand; das ist bequem, bis eine neue Wirkung ihn
+> verlässt.
+
+### Stand des Spinnensystems
+
+`FUN_8c0b5738` ist vollständig gelesen. Umgesetzt: Wähler mit Sichtlinie und beiden Schwellen,
+Streifzug (3), Verfolgung (4), Angriff/Tod (5), Sprungsteuerung (7), Abstieg (9), Bahn (10),
+Bodenanheftung mit ihrer 7/11/9-Ausnahme, Rückschreiben. Gelesen und in diesem Port leer: 1, 6.
+Gelesen und unerreichbar: 2, 8, 11. Nicht umgesetzt: die Wurzelbewegung von 7 (braucht die
+`.AAD`-Klammern der Spinne), der Meldekanal des Wählers (siehe (508)), das
+`Spider_Interface`-Widget, `FUN_8c06ffbc` als Tötungseffekt.
+
+Balken 3 unverändert **49,1 %**.
+
+### Nächster Schritt
+
+Die Spinnenklammern selbst: `FUN_8c0b5380` legt sie über `Ramirez_Spiders\Spider` an, und die
+Blöcke rufen `FUN_8c0204e8(koerper, N)` mit N = 0, 1, 2 -- drei Klammern, die dieses Modul
+namentlich kennt. Findet man die zugehörige `.AAD`/`.AMA` im Archiv `S41_46_BANK.AHF`, wird aus
+Zustand 7 ein echter Sprung (die Wurzelbewegung, die `FUN_8c045000` erwartet) und aus 6 und 11
+etwas Sichtbares. Zugang: `tools/unpack_ahf.py` auf das Archiv, dann nach `Ramirez_Spiders`
+suchen -- der Vorrat nennt den Pfad selbst.

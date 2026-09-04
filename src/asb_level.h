@@ -166,6 +166,13 @@ void asb_apply_registry_spawn(const char *archive_name);
 void asb_res_scope_push(void);
 void asb_res_scope_pop(void);
 
+/* Die Bodenhoehe unter (x, z), aus der geladenen `.ACT`-Kollision -- das
+ * Portgegenstueck zu `FUN_8c078758`, der Bodenabfrage der Engine (acht
+ * Aufrufer quer durch Kamera, Gegner und Rennen). Rueckgabe 0, wenn kein
+ * begehbares Polygon geladen ist; `*out_y` bleibt dann unberuehrt.
+ * todo.md (505). */
+int  asb_ground_height(float x, float z, float *out_y);
+
 int  asb_cond_flag_query(int bank, int bit);
 void asb_cond_flag_write(int bank, int bit, int value);
 
@@ -204,5 +211,14 @@ void asb_focus_tick(void);
  * parallel one that could agree with nothing. */
 void asb_show_message_box_blocking(struct asb_script *s,
                                    const char *font, const char *body_key);
+
+/* Was `API[542]` bei einem Toetungsbefehl aus dem Skript tut, aber
+ * ausgeloest vom Zustandsblock 5 der Spinne selbst (todo.md 509): das
+ * erste verlinkte Skript ueber Ereignis 0x1e unterrichten, und wenn es der
+ * verfolgte Platz war, zusaetzlich Spielmodus 5 und Wert 10. Steht hier
+ * statt in `spider_pool.c`, weil beides nicht zum Vorrat gehoert --
+ * derselbe Schnitt wie bei Boden, Sichtlinie und Archivzugriff.
+ * `game_main.c` haengt es per `spider_pool_set_killed_fn()` ein. */
+void asb_spider_killed(int slot, int was_tracked);
 
 #endif /* HH_ASB_LEVEL_H */

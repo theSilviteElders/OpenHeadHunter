@@ -417,6 +417,110 @@ void spider_pool_set_los_fn(SpiderLosFn fn);
 
 #define SPIDER_DESCENT_PER_TICK 10.0f    /* DAT_8c151bfc */
 
+/* ------------------------------------------------------------------ */
+/* DIE RESTLICHEN VIER BLOECKE -- 5, 6, 7, 11 (todo.md 509)             */
+/*                                                                      */
+/* Damit sind alle neun gelesen. Zwei davon sind umgesetzt, zwei nicht,  */
+/* und beide Male ist der Grund ein Befund.                              */
+/*                                                                      */
+/* ZUSTAND 6 (0x8c0b5df0) -- vier Zeilen:                                */
+/*                                                                      */
+/*     if (zustand != 6) { FUN_8c0207f8(koerper); FUN_8c0204e8(koerper, 1); } */
+/*                                                                      */
+/* Beim Eintritt Klammer 1 abspielen, sonst nichts. Keine Bewegung, und  */
+/* die Bodenanheftung laeuft (6 ist nicht 7/11/9). Dieser Port laedt die */
+/* Spinnenklammern nicht, also ist 6 hier leer -- gelesen, nicht offen.  */
+/*                                                                      */
+/* UND 6 IST DER AUSGANG AUS 1. Der Waehler kennt keinen `case 6`, also  */
+/* faellt eine Spinne aus 6 auf den Sichtlinienbefund, also auf 3 oder   */
+/* 4. Da nur der Timer den Wunsch auf 6 setzt und nur `API[539]`         */
+/* (`FUN_8c0b64cc`) den Timer fuellt, ist die Kette:                     */
+/*                                                                      */
+/*     API[538] spawnt -> Zustand 1, steht still                        */
+/*     API[539] setzt Timer 150 -> Zustand 6 fuer fuenf Sekunden        */
+/*     Timer leer -> 3 (oder 4, wenn die Sicht frei ist)                */
+/*                                                                      */
+/* Das erklaert (508)s offene Frage, warum eine einzeln gespawnte Spinne */
+/* stehenbleibt: sie wartet auf `API[539]`.                              */
+/*                                                                      */
+/* ZUSTAND 5 (0x8c0b5f34) -- der Angriff, und er ist ein TOD:            */
+/*                                                                      */
+/*     if (verfolgter >= 0) {                                            */
+/*         FUN_8c0b51f4(vorrat[verfolgter], 1);   den ALTEN toeten       */
+/*         FUN_8c073870(5);                        Spielmodus 5          */
+/*         FUN_8c0dc278(coll->+0x18c, 0x1e, 10, 0);                      */
+/*         verfolgter = -1;                                              */
+/*     }                                                                 */
+/*     FUN_8c0b51f4(dieser, 1);                    und DIESEN            */
+/*     _DAT_8c25c104 = 1;                                                */
+/*                                                                       */
+/* Die Spinne, die dem Helden auf 20 Einheiten nahekommt, verschwindet   */
+/* also -- sie springt ihn an und hoert damit auf, ein Welt-Objekt zu    */
+/* sein. Umgesetzt.                                                      */
+/*                                                                       */
+/* `_DAT_8c25c104` hat im ganzen Abbild **zwei Schreibstellen und keinen */
+/* Leser**: hier die 1 und `FUN_8c0b5380` die 0. Gesucht per Literalscan */
+/* (die einzige verlaessliche Methode, siehe todo.md 498), gefunden bei  */
+/* 0x8c0b5614 und 0x8c0b602c -- mehr gibt es nicht. Es liegt vier Byte   */
+/* VOR dem Vorrat, ist also ein Kopfwort des Moduls. Vermutlich der      */
+/* Rest des unfertigen Zerrspiels (Modus 0x1d, Achsen 7/8); dieser Port  */
+/* fuehrt es mit, benutzt es aber ebenso wenig.                          */
+/*                                                                       */
+/* ZUSTAND 7 (0x8c0b5e20) -- der Sprung. Nur zur HAELFTE umsetzbar:      */
+/*                                                                       */
+/*     if (zustand != 7) { anim zurueck; Klammer 2 }                     */
+/*     if ((u16)koerper[0x1da] < (int)(0.5 + *0x8c147b38 * 12.0)) {      */
+/*         normalisiere(&facing);                                        */
+/*         d = FUN_8c01dd0e(&pos, &held, facing);                        */
+/*         FUN_8c0b5174(&d, -0.2, +0.2);     klemmen                     */
+/*         facing += d;                                                  */
+/*     }                                                                 */
+/*     FUN_8c045000(*0x8c148cb8, koerper, &vorbild, 0x400, 15.0);        */
+/*     FUN_8c123e14(coll+8, koerper+8, 0x30);   Matrix auf den Stellv.   */
+/*     FUN_8c09aeb2(koerper+8, &pos);           Matrix zurueck in den Satz */
+/*                                                                       */
+/* Gesteuert wird nur waehrend der ersten **12 Animationsbilder** (die   */
+/* Konstante ist `(int)(0.5 + 1.0 * 12.0)`, also ein gerundetes 12), und */
+/* zwar mit derselben 0,2 wie die Verfolgung -- nur als KLEMMUNG          */
+/* geschrieben (`FUN_8c0b5174` ist ein schlichtes clamp), was den Rest   */
+/* bei |d| < 0,2 in einem Ausdruck exakt ausgleicht.                     */
+/*                                                                       */
+/* Bewegt wird hier **gar nicht**. Die Bewegung kommt aus der ANIMATION: */
+/* `FUN_8c045000` liest die Position aus der Objektmatrix, faehrt sie    */
+/* mit Radius 15.0 gegen den `_col`-Baum von der Vorbildposition dorthin, */
+/* schreibt sie zurueck und meldet, ob korrigiert wurde. Danach wandert  */
+/* die Matrix auf das Kollisionsobjekt und die Position zurueck in den   */
+/* Satz. Wurzelbewegung also -- und dieser Port laedt fuer die Spinne    */
+/* keine einzige Klammer. Umgesetzt ist deshalb nur die Steuerung; das   */
+/* Bildzaehler-Tor steht dabei immer offen, weil ein Zaehler, den es     */
+/* nicht gibt, auf 0 steht und 0 < 12 ist. Das ist keine Annahme,        */
+/* sondern die Folge der fehlenden Animation.                            */
+/*                                                                       */
+/* ZUSTAND 11 (0x8c0b6124) -- der Flug, und im ausgelieferten Abbild     */
+/* UNERREICHBAR:                                                         */
+/*                                                                       */
+/*     if (zustand != 11) { anim zurueck; Klammer 2 }                    */
+/*     if (FUN_8c0470da(*0x8c148cb8, &vorbild, &pos, 2, &satz)) {        */
+/*         FUN_8c0b51f4(dieser, satz != 0 ? 5 : 1);                      */
+/*         FUN_8c073870(5); melde(0x1e, 10, 0); verfolgter = -1;         */
+/*     }                                                                 */
+/*                                                                       */
+/* Also: fliegt, und stirbt beim Aufschlag. Nur schreibt **niemand** 11  */
+/* nach `+0x28`: die vier Schreiber sind `FUN_8c0b630e` (1),             */
+/* `FUN_8c0b63fc` (9), `FUN_8c0b6876` (10) und der Waehler, und dessen   */
+/* `case 11` setzt 11 nur, wenn es schon 11 ist. Dasselbe gilt fuer 2    */
+/* und 8. Drei der neun Zustaende sind toter Code.                       */
+/* ------------------------------------------------------------------ */
+
+#define SPIDER_LEAP_TURN_CLAMP  0.2f     /* 0x8c0b5f18 / 0x8c0b5f1c */
+
+/* Zustand 5 toetet selbst -- Spielmodus und Ereignis gehoeren aber nicht
+ * zum Vorrat, genau wie bei `API[542]`. Deshalb ein Rueckruf:
+ * `was_tracked` = 1 bedeutet, dass der DC zusaetzlich Modus 5 setzt und
+ * Ereignis 0x1e mit Wert 10 schickt. */
+typedef void (*SpiderKilledFn)(int slot, int was_tracked);
+void spider_pool_set_killed_fn(SpiderKilledFn fn);
+
 #define SPIDER_PATH_MAX 64
 #define SPIDER_PATH_LINKS_MAX 8
 

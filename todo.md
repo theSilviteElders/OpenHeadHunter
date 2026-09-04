@@ -41747,3 +41747,121 @@ einen der acht anderen Zustände machen. Dort stehen schon sichtbar zwei Abstand
 Helden, und mindestens zwei weitere Werte an Ereignis 0x1e (4 und 6), die der bisher
 vierteilige Wertesatz aus (500) nicht kennt. Das ist der Teil, der aus dem Vorrat einen Gegner
 macht.
+
+## (508) Der Zustandswähler -- aus dem Vorrat wird ein Gegner
+
+Die ~150 Zeilen zwischen `0x8c0b57bc` und `0x8c0b59b4`, die (507) als nächsten Schritt benannt
+hatte. Sie stehen **vor** dem Zustandsblock, rechnen einen Wunschzustand aus, und die
+allerletzte Zeile der Funktion schreibt ihn nach `+0x28` zurück. Damit ist der Kreis
+geschlossen: der Automat hat jetzt Eingang, Mitte und Ausgang.
+
+    wunsch = 3;                                    Vorgabe: Streifzug
+    ziel = held;  ziel.y = boden(held) + 8.0;
+    if (FUN_8c0476e0(DAT_8c148ce0, &pos, &ziel, &satz) == 0) wunsch = 4;
+    switch (zustand) {
+      7:  if (d2xz < 400)   { wunsch = 5; break; }  wunsch = 7;  break;
+      5: 1: wunsch = zustand; break;
+      2: 8: wunsch = 3;      break;
+      4:  if (wunsch == 4 && d2xz < 14400) wunsch = 7;           break;
+     10:  wunsch = 10; break;
+     11:  wunsch = 11; koerper sichtbar; break;
+      9:  wunsch = 9;  break;
+     sonst (0, 3, 6): der Sichtlinienbefund bleibt stehen
+    }
+    if (timer > 0) { wunsch = 6; timer--; }        schlägt alles
+
+### Die Sichtlinie steht in den Zeilen davor, nicht in der Funktion
+
+`FUN_8c0476e0` sagt nichts über sich. Was sie ist, verraten die zwei Speicherzugriffe
+unmittelbar vor dem Aufruf: `satz+0x28 = 0x400` und `satz+0x20 = 0`. Die `0x400` ist die
+Kategorie **`Visibility`** -- dieselbe Konstante, die `FUN_8c01dfe8` in die Sichtprüfung der
+normalen Gegner schreibt (docs/formats.md, „Line of sight"). Und der Baum ist `DAT_8c148ce0`,
+der `_dec`-Baum, den 16 der 22 Strahlstellen im ROM benutzen. Rückgabe 0 = nichts getroffen =
+freie Sicht = **Zustand 4**.
+
+> **Eine Funktion, die nichts über sich verrät, wird von ihren Argumenten benannt.** Die
+> Kategorie-Konstante war schon in der Dokumentation dieses Ports beschrieben -- zwei Zeilen
+> Suchen statt 991 Zeilen Strahlmathematik.
+
+Beide Schwellen sind wieder **Quadrate und nur XZ**: 400 sind 20 Einheiten, 14400 sind 120.
+Damit steht die Leiter:
+
+    3 streift  --sieht-->  4 verfolgt  --120-->  7 nah  --20-->  5
+
+### Zwei weitere Blöcke gelesen
+
+**Zustand 4, die Verfolgung** (`0x8c0b5c58`) ist baugleich mit dem Streifzug, nur zeigt das Ziel
+auf den Helden. Drei Unterschiede, alle drei bedeutsam: gedreht wird mit **0,2 rad** statt 0,1;
+liegt der Kurs innerhalb 0,2, wird der Rest **exakt ausgeglichen** (`facing += d`), was der
+Streifzug nicht tut; und gelaufen wird mit vollen `150/(fps>>1)` = **5 je Tick** gegen 2,5. Der
+Halbierungszweig ist hier genauso tot wie dort -- nur andersherum gebaut: der genommene Zweig
+rechnet `K*2/2`, der andere `K*2`.
+
+**Zustand 9, der Abstieg** (`0x8c0b61dc`) erklärt endlich, warum `FUN_8c0b63fc` seine Wellen in
+diesem Zustand anlegt: die Spinne **sinkt** 10 Einheiten je Bild, bis sie den Boden erreicht,
+und geht dort in den Streifzug über. Dazu passt die Ausnahme am Funktionsende: für die Wünsche
+**7, 11 und 9** wird die Bodenanheftung übersprungen. Ohne sie höbe die Anheftung den Abstieg
+im selben Bild wieder auf.
+
+### Ein Meldeblock mit nachweisbarem Fehler -- deshalb nicht nachgebaut
+
+Der Wähler feuert vier `FUN_8c0dc278(..., 0x1e, n, m)`-Meldungen. Die erste Gruppe lautet:
+
+    if (zustand == 4) { if (zustand == 10 || zustand == 11) { ... melde(5) ... }
+                        else melde(4); }
+    else melde(3);
+
+Die inneren Vergleiche prüfen **dieselbe Variable** wie der äußere und können nie zutreffen; der
+`melde(5)`-Zweig ist unerreichbar. Ghidra und das Disassemblat stimmen darin überein. Gemeint
+war offensichtlich ein Vergleich des *Wunsches* gegen den Zustand, also eine Meldung bei jedem
+**Übergang**; gebaut ist eine Meldung in **jedem Bild**. Welche der beiden Absichten ein Skript
+erwartet, entscheidet der Code nicht -- und die Werte 3..6 kommen im bisher belegten
+0x1e-Wertesatz (0/1/2/10 aus (500)) gar nicht vor.
+
+> **Ein Fehler im Original ist kein Freibrief, ihn zu reparieren -- und keiner, ihn zu
+> kopieren.** Beides wäre eine Entscheidung, die die Belege nicht hergeben. Also: benannt,
+> begründet, offen gelassen.
+
+### Gemessen -- 21 Arme, kein Ausreißer
+
+    [spider-test] Sichtlinie: verdeckt -> Zustand 3, Schritt 2.50 | frei -> Zustand 4, Schritt 5.00
+                  verdeckt streift (2,5), frei verfolgt (5,0)
+    [spider-test] Leiter: 4 bei 200 -> 4, 4 bei 100 -> 7, 7 bei 30 -> 7, 7 bei 10 -> 5
+                  120 und 20 Einheiten, beide Quadrate
+    [spider-test] Abstieg (Boden 100): 115.0 -> 105.0 -> 108.0, Zustand 9 -> 9 -> 3
+                  10 je Bild ohne Anheftung, beim Aufsetzen Streifzug + Boden+8
+
+Die Leiter wird an **je zwei** Werten je Schwelle geprüft, innen und außen -- eine Schwelle, die
+man nur von innen prüft, ist mit jedem Wert vereinbar. Die Sichtlinie hat zwei Attrappen mit
+identischen Zahlen; ohne den verdeckten Arm wäre „der Wähler schaut hin" nicht von „der Wähler
+wählt immer 4" zu unterscheiden.
+
+Und wieder hat der Port eine Erwartung widerlegt: der Abstieg endet bei **108**, nicht bei 100.
+Das Bild, das aufsetzt, wählt schon Zustand 3, und für 3 läuft die Bodenanheftung wieder --
+Boden + 8. Die Reihenfolge ist Block, dann Anheftung, dann Rückschreiben, und genau in dieser
+Reihenfolge steht sie jetzt auch im Port.
+
+### Was sich dadurch am Verhalten ändert
+
+Eine über `API[538]` einzeln gespawnte Spinne steht jetzt **still**: Zustand 1 wählt sich selbst
+und sein Block ist leer. Das ist ROM-treu -- der DC erwartet, dass das Objektskript sie aus 1
+herausholt, und genau dafür sind die Meldungen oben da. Die **Welle** dagegen läuft vollständig:
+Zustand 9, absinken, aufsetzen, streifen, und bei freier Sicht verfolgen.
+
+Nicht gelesen bleiben die Blöcke **5, 6, 7 und 11**.
+
+### Stand des Spinnensystems
+
+Verdrahtet: sieben APIs, Vorrat, Wellen, Spawnecken, Pfadgraph mit Zufallsweg, Zustandswähler
+mit Sichtlinie und beiden Abstandsschwellen, Streifzug, Verfolgung, Abstieg, Bodenanheftung mit
+ihrer 7/11/9-Ausnahme, Zustand-10-Bahn, Rückschreiben. Offen: die Blöcke 5/6/7/11, der
+Meldekanal, das `Spider_Interface`-Widget, der Tötungseffekt, das Zerrspiel.
+
+Balken 3 unverändert **49,1 %**.
+
+### Nächster Schritt
+
+Block **7** (`0x8c0b5e20`) -- der Zustand zwischen Verfolgung und Angriff, und der einzige der
+vier offenen, den die Leiter regulär erreicht. Er ist auch der, der die Bodenanheftung
+überspringt, tut also etwas mit der Höhe: der Sprung. Danach 5 (`0x8c0b5f34`, der Angriff) und
+6 (`0x8c0b5df0`, der Timerzustand, den `API[539]`/`reset_one` mit seinen 150 Ticks auslöst).

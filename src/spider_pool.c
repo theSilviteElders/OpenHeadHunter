@@ -34,6 +34,7 @@ static int g_active;                     /* DAT_8c151bf0 */
 static int g_wave_timer;                 /* _DAT_8c25c1f8 */
 static int g_last_skipped = -1;
 static SpiderGroundFn g_ground_fn;
+static SpiderLosFn    g_los_fn;
 static int g_moving;                     /* _DAT_8c25c204 */
 static SpiderPathPoint g_path[SPIDER_PATH_MAX];
 static int   g_path_count;
@@ -95,6 +96,7 @@ static void set_visible(int handle, int on)
 }
 
 void spider_pool_set_ground_fn(SpiderGroundFn fn) { g_ground_fn = fn; }
+void spider_pool_set_los_fn(SpiderLosFn fn)       { g_los_fn = fn; }
 
 void spider_pool_set_moving(int on) { g_moving = (on != 0); }
 int  spider_pool_moving(void)       { return g_moving; }
@@ -248,6 +250,8 @@ void spider_pool_engage(int coll_handle)
     g_slot[i].state = 10;                    /* +0x28 = 10 */
     g_slot[i].timer = 0;                     /* +0x24 = 0 */
     set_visible(g_slot[i].body, 0);          /* der KOERPER verschwindet */
+    g_moving = 0;                            /* _DAT_8c25c204 = 0 -- FUN_8c0b6876
+                                              * loescht den Bahnschalter selbst */
     g_tracked = i;                           /* _DAT_8c25c1fc = i */
     fprintf(stderr, "[spider] Platz %d im Nahkampf: Koerper versteckt, "
                     "jetzt der verfolgte\n", i);
@@ -390,6 +394,88 @@ static void patrol(SpiderSlot *s)
     s->pos[2] += vz * k;
 }
 
+/* Zustand 4: 0x8c0b5c58..0x8c0b5dca -- baugleich mit dem Streifzug, aber
+ * das Ziel ist der Held. Siehe spider_pool.h, "DIE VERFOLGUNG". */
+static void chase(SpiderSlot *s, const float hero[3])
+{
+    s->facing = wrap_angle(s->facing);
+    float d = wrap_angle(atan2f(hero[0] - s->pos[0], hero[2] - s->pos[2]) - s->facing);
+    if (fabsf(d) > SPIDER_CHASE_TURN_RATE) {
+        s->facing = wrap_angle(s->facing + (d < 0.0f ? -SPIDER_CHASE_TURN_RATE
+                                                     :  SPIDER_CHASE_TURN_RATE));
+        return;                 /* erst drehen, in diesem Bild kein Schritt */
+    }
+    /* Innerhalb 0,2 rad wird der Rest exakt ausgeglichen -- der Streifzug
+     * tut das nicht, hier steht es bei 0x8c0b5cf8. */
+    s->facing += d;
+
+    /* Der Halbierungszweig ist auch hier tot (`+0x10` steht auf `+0x04`),
+     * nur andersherum gebaut: der genommene Zweig rechnet K*2/2 = K, der
+     * andere K*2. Also volle 150/(fps>>1) = 5 je Tick. */
+    float step = SPIDER_CHASE_PER_SEC / (float)(60 >> 1);
+    float vx = hero[0] - s->pos[0], vy = hero[1] - s->pos[1], vz = hero[2] - s->pos[2];
+    float len2 = vx * vx + vy * vy + vz * vz;
+    if (len2 <= 0.0f) return;
+    float k = step / sqrtf(len2);
+    s->pos[0] += vx * k;
+    s->pos[1] += vy * k;
+    s->pos[2] += vz * k;
+}
+
+/* Zustand 9: die Spinne sinkt, bis sie den Boden erreicht, und geht dann
+ * in den Streifzug ueber. Rueckgabe: der neue Wunschzustand. */
+static int descend(SpiderSlot *s)
+{
+    float h;
+    if (!g_ground_fn || !g_ground_fn(s->pos[0], s->pos[2], &h))
+        return 9;                       /* ohne Boden kein Ziel: haengen bleiben */
+    s->pos[1] -= SPIDER_DESCENT_PER_TICK;
+    if (h >= s->pos[1]) { s->pos[1] = h; return 3; }
+    return 9;
+}
+
+/* Der Zustandswaehler, 0x8c0b57bc..0x8c0b59b4. Siehe spider_pool.h. */
+static int pick_state(SpiderSlot *s, const float hero[3])
+{
+    int want = 3;
+
+    /* Die Sichtlinie zielt auf den Helden mit seiner Y auf Boden + 8.0
+     * (`_DAT_8c0b5838`), nicht auf seine tatsaechliche Hoehe. */
+    float target[3] = { hero[0], hero[1], hero[2] };
+    float gy;
+    if (g_ground_fn && g_ground_fn(hero[0], hero[2], &gy))
+        target[1] = gy + SPIDER_GROUND_OFFSET;
+    if (!g_los_fn || g_los_fn(s->pos, target))
+        want = 4;                       /* nichts im Weg -> gesichtet */
+
+    float dx = s->pos[0] - hero[0], dz = s->pos[2] - hero[2];
+    float d2 = dx * dx + dz * dz;       /* FUN_8c011574: QUADRAT, nur XZ */
+
+    switch (s->state) {
+    case 7:
+        if (d2 < SPIDER_ATTACK_DIST2) { want = 5; break; }
+        want = s->state;
+        break;
+    case 5: case 1:
+        want = s->state;
+        break;
+    case 2: case 8:
+        want = 3;
+        break;
+    case 4:
+        if (want == 4 && d2 < SPIDER_CLOSE_DIST2) want = 7;
+        break;
+    case 10: want = 10; break;
+    case 11: want = 11; set_visible(s->body, 1); break;
+    case 9:  want = 9;  break;
+    default: break;             /* 0, 3, 6: der Sichtlinienbefund bleibt */
+    }
+
+    /* Der Timer schlaegt alles -- 0x8c0b59b4. */
+    if (s->timer > 0) { want = 6; s->timer--; }
+    return want;
+}
+
 /* FUN_8c0b65d0s Zaehlerhaelfte. */
 int spider_pool_tick(const float player_pos[3])
 {
@@ -409,28 +495,35 @@ int spider_pool_tick(const float player_pos[3])
         g_slot[i].prev_pos[1] = g_slot[i].pos[1];
         g_slot[i].prev_pos[2] = g_slot[i].pos[2];
 
-        /* Der Verteiler bei 0x8c0b59cc kennt neun Zustaende. Dieser Port
-         * hat zwei davon gelesen: 10 (der Verfolgte, 600/s geradeaus) und
-         * 3 (der Vorgabezustand, der Streifzug). Welchen der neun der DC je
-         * Bild waehlt, haengt am Abstand zum Helden und am Animationsstand
-         * -- das ist noch nicht gelesen, deshalb entscheidet hier der im
-         * Satz stehende Zustand. */
-        if (g_slot[i].state == 10) {
-            /* Zustand 10: (0,0,1) um `facing` gedreht, mal 600/Tickrate.
+        /* Erst waehlen, dann handeln, dann zurueckschreiben -- genau die
+         * Reihenfolge von FUN_8c0b5738. */
+        int want = pick_state(&g_slot[i], player_pos);
+
+        switch (want) {
+        case 3:  patrol(&g_slot[i]); break;
+        case 4:  chase(&g_slot[i], player_pos); break;
+        case 9:  want = descend(&g_slot[i]); break;
+        case 10:
+            /* (0,0,1) um `facing` gedreht, mal 600/Tickrate.
              * `_DAT_8c25c204` schaltet nur diesen Zweig. */
             if (g_moving) {
                 float step = SPIDER_SPEED_PER_SEC / (float)(60 >> 1);
                 g_slot[i].pos[0] += sinf(g_slot[i].facing) * step;
                 g_slot[i].pos[2] += cosf(g_slot[i].facing) * step;
             }
-        } else {
-            patrol(&g_slot[i]);
+            break;
+        default: break;     /* 1, 2, 5, 6, 7, 8, 11 noch nicht gelesen */
         }
 
-        float y;
-        if (g_ground_fn && g_ground_fn(g_slot[i].pos[0], g_slot[i].pos[2], &y))
-            g_slot[i].pos[1] = y + SPIDER_GROUND_OFFSET;
+        /* Fuer 7, 11 und 9 ueberspringt der DC die Bodenanheftung -- ohne
+         * diese Ausnahme wuerde sie den Abstieg sofort wieder aufheben. */
+        if (want != 7 && want != 11 && want != 9) {
+            float y;
+            if (g_ground_fn && g_ground_fn(g_slot[i].pos[0], g_slot[i].pos[2], &y))
+                g_slot[i].pos[1] = y + SPIDER_GROUND_OFFSET;
+        }
         push_position(i);
+        g_slot[i].state = want;     /* die allerletzte Zeile der Funktion */
     }
 
     if (g_active != 0 || g_tracked != -1) return 0;
@@ -563,6 +656,11 @@ static int vis_of(int handle)
     GameObject *o = mgr->slots[handle];
     return o ? ((o->flags & OBJ_FLAG_VISIBLE) != 0) : -1;
 }
+
+/* Zwei Sichtlinien-Attrappen fuer den Selbsttest: der Waehler haengt an
+ * ihr, also muss der Test beide Seiten stellen koennen. */
+static int los_blocked(const float a[3], const float b[3]) { (void)a; (void)b; return 0; }
+static int los_clear  (const float a[3], const float b[3]) { (void)a; (void)b; return 1; }
 
 void spider_pool_selftest(void)
 {
@@ -746,6 +844,7 @@ void spider_pool_selftest(void)
      *     liegt zufaellig auf Spawnhoehe" sehen sonst gleich aus. */
     for (int i = 0; i < SPIDER_SLOTS; i++) g_slot[i].alive = 0;
     spider_pool_spawn_wave(near0);
+    g_slot[0].state = 3;      /* die Welle setzt 9, und 9 heftet nicht an */
     float y_spawn = g_slot[0].pos[1];
     float ground = 0.0f;
     int have = g_ground_fn && g_ground_fn(g_slot[0].pos[0], g_slot[0].pos[2], &ground);
@@ -813,7 +912,9 @@ void spider_pool_selftest(void)
     spider_pool_set_path(chain, 3);
 
     SpiderGroundFn ground_saved = g_ground_fn;
+    SpiderLosFn    los_saved    = g_los_fn;
     g_ground_fn = NULL;              /* sonst zieht der Boden Y mit */
+    g_los_fn    = los_blocked;       /* sonst waehlt der Waehler Zustand 4 */
 
     for (int i = 0; i < SPIDER_SLOTS; i++) g_slot[i].alive = 0;
     g_active = 0; g_tracked = -1;
@@ -916,7 +1017,97 @@ void spider_pool_selftest(void)
                   "Zustand 3 unerreichbar"
                 : "ABWEICHUNG");
 
+    /* ---------------------------------------------------------------- */
+    /* Der Zustandswaehler (todo.md 508).                                 */
+    /* ---------------------------------------------------------------- */
+
+    /* 18. Die Sichtlinie entscheidet ueber 3 gegen 4 -- und nur aus
+     *     Zustand 3. Zwei Arme mit denselben Zahlen, nur die Attrappe
+     *     wechselt; ohne den blockierten Arm waere "der Waehler schaut
+     *     hin" nicht von "der Waehler waehlt immer 4" zu unterscheiden. */
+    float hero[3] = { 0.0f, 0.0f, 3000.0f };     /* weit weg, Richtung +Z */
+    g_slot[pk].state = 3; g_slot[pk].path_pt = 2; g_slot[pk].prev_pt = 1;
+    g_slot[pk].pos[0] = 0.0f; g_slot[pk].pos[1] = 0.0f; g_slot[pk].pos[2] = 0.0f;
+    g_slot[pk].prev_pos[2] = 0.0f; g_slot[pk].facing = 0.0f;
+    g_los_fn = los_blocked;
+    spider_pool_tick(hero);
+    int st_blocked = g_slot[pk].state;
+    float z_blocked = g_slot[pk].pos[2];
+
+    g_slot[pk].state = 3; g_slot[pk].path_pt = 2; g_slot[pk].prev_pt = 1;
+    g_slot[pk].pos[2] = 0.0f; g_slot[pk].prev_pos[2] = 0.0f; g_slot[pk].facing = 0.0f;
+    g_los_fn = los_clear;
+    spider_pool_tick(hero);
+    int st_clear = g_slot[pk].state;
+    float z_clear = g_slot[pk].pos[2];
+
+    fprintf(stderr, "[spider-test] Sichtlinie: verdeckt -> Zustand %d, Schritt "
+                    "%.2f | frei -> Zustand %d, Schritt %.2f  %s\n",
+            st_blocked, z_blocked, st_clear, z_clear,
+            (st_blocked == 3 && fabsf(z_blocked - half) < 0.01f &&
+             st_clear == 4 && fabsf(z_clear - full) < 0.01f)
+                ? "verdeckt streift (2,5), frei verfolgt (5,0)" : "ABWEICHUNG");
+
+    /* 19. Die Leiter 4 -> 7 -> 5. Die Schwellen sind Quadrate: 14400 sind
+     *     120 Einheiten, 400 sind 20. Vier Messungen, je Schwelle ein
+     *     Innen- und ein Aussenwert -- eine Schwelle, die man nur von
+     *     innen prueft, ist mit jedem Wert vereinbar. */
+    g_los_fn = los_clear;
+    int lad[4];
+    struct { int from; float dist; } probe[4] = {
+        { 4, 200.0f }, { 4, 100.0f }, { 7, 30.0f }, { 7, 10.0f }
+    };
+    for (int k = 0; k < 4; k++) {
+        g_slot[pk].state = probe[k].from;
+        g_slot[pk].pos[0] = 0.0f; g_slot[pk].pos[1] = 0.0f;
+        g_slot[pk].pos[2] = 0.0f;
+        g_slot[pk].prev_pos[2] = 0.0f;
+        g_slot[pk].facing = 0.0f;
+        float h[3] = { 0.0f, 0.0f, probe[k].dist };
+        spider_pool_tick(h);
+        lad[k] = g_slot[pk].state;
+    }
+    fprintf(stderr, "[spider-test] Leiter: 4 bei 200 -> %d, 4 bei 100 -> %d, "
+                    "7 bei 30 -> %d, 7 bei 10 -> %d  %s\n",
+            lad[0], lad[1], lad[2], lad[3],
+            (lad[0] == 4 && lad[1] == 7 && lad[2] == 7 && lad[3] == 5)
+                ? "120 und 20 Einheiten, beide Quadrate" : "ABWEICHUNG");
+
+    /* 20. Der Abstieg: Zustand 9 sinkt 10 je Bild und heftet NICHT an den
+     *     Boden an; beim Aufsetzen geht er in den Streifzug ueber. Der
+     *     zweite Arm ist der eigentliche Beleg -- mit Bodenanheftung saehe
+     *     "sinkt" und "steht auf dem Boden" im ersten Bild gleich aus. */
+    g_ground_fn = ground_saved ? ground_saved : NULL;
+    SpiderGroundFn probe_ground = NULL;
+    (void)probe_ground;
+    /* eigene Bodenattrappe: konstant 100.0 */
+    extern int spider_test_ground(float x, float z, float *out_y);
+    g_ground_fn = spider_test_ground;
+
+    g_slot[pk].state = 9;
+    g_slot[pk].pos[0] = 0.0f; g_slot[pk].pos[1] = 125.0f; g_slot[pk].pos[2] = 0.0f;
+    spider_pool_tick(hero);
+    float y1 = g_slot[pk].pos[1]; int s1 = g_slot[pk].state;
+    spider_pool_tick(hero);
+    float y2 = g_slot[pk].pos[1]; int s2 = g_slot[pk].state;
+    spider_pool_tick(hero);
+    float y3 = g_slot[pk].pos[1]; int s3 = g_slot[pk].state;
+
+    /* Der letzte Wert ist 108, nicht 100: das Bild, das aufsetzt, waehlt
+     * schon Zustand 3, und fuer 3 laeuft die Bodenanheftung wieder --
+     * Boden + 8.0. Die erste Fassung dieses Arms erwartete 100 und lag
+     * falsch; die Reihenfolge im ROM ist Block, dann Anheftung, dann
+     * Rueckschreiben. */
+    fprintf(stderr, "[spider-test] Abstieg (Boden 100): %.1f -> %.1f -> %.1f, "
+                    "Zustand %d -> %d -> %d  %s\n", y1, y2, y3, s1, s2, s3,
+            (fabsf(y1 - 115.0f) < 0.01f && fabsf(y2 - 105.0f) < 0.01f &&
+             fabsf(y3 - (100.0f + SPIDER_GROUND_OFFSET)) < 0.01f &&
+             s1 == 9 && s2 == 9 && s3 == 3)
+                ? "10 je Bild ohne Anheftung, beim Aufsetzen Streifzug + Boden+8"
+                : "ABWEICHUNG");
+
     g_ground_fn = ground_saved;
+    g_los_fn    = los_saved;
     memcpy(g_path, path_saved, sizeof(g_path));
     g_path_count = path_count_saved;
 
@@ -924,3 +1115,8 @@ void spider_pool_selftest(void)
     g_enabled = s_en; g_tracked = s_tr; g_active = s_ac;
     g_wave_timer = 0; g_last_skipped = -1;
 }
+
+/* Bodenattrappe fuer den Abstiegstest: konstant 100.0. Absichtlich keine
+ * `static`, damit die Deklaration im Test daneben stehen darf. */
+int spider_test_ground(float x, float z, float *out_y)
+{ (void)x; (void)z; *out_y = 100.0f; return 1; }

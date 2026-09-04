@@ -1,0 +1,91 @@
+/* spider_pool.h -- "Ramirez's Spiders", der Mini-Boss der Bank.
+ *
+ * GRUNDWAHRHEIT (todo.md 496). Sieben ASB-APIs, dreizehn Aufrufstellen, EIN
+ * Level: `S41_46_BANK.ASB`, `DSO_BANKSAFETYDOOR.ASB` und das Objektskript
+ * `DSO_SPIDER.ASB`. Die Kette haengt an einem festen Vorrat von vier
+ * Plaetzen bei `&DAT_8c25c108`, Schrittweite **0x3c**:
+ *
+ *     +0x00  int   lebt/Zustand      -- `FUN_8c0b69a4` bricht ab, wenn 0
+ *     +0x24  int   Ruecksetz-Timer   -- `(fps >> 1) * 5`, hier 150 Ticks
+ *     +0x34  ptr   das SICHTBARE Spinnenobjekt   (`Spider.AOB`)
+ *     +0x38  ptr   das KOLLISIONSOBJEKT          (`Spider_Coll.AOB`)
+ *
+ * Der Griff, den die Skripte herumreichen, ist das **Kollisionsobjekt**:
+ * `FUN_8c0b64cc` (zuruecksetzen) und `FUN_8c0b69a4` (toeten) suchen beide
+ * ueber `+0x38`. Nur `FUN_8c0b6adc` (Zugehoerigkeitstest) akzeptiert beide,
+ * und genau deshalb gibt es ihn -- der Spieler trifft mal das eine, mal das
+ * andere.
+ *
+ * WAS DIE FUENF APIS TUN
+ *
+ *   API[537]  FUN_8c0b5380  legt den Vorrat an: `Ramirez_Spiders\Spider` und
+ *             `\Spider_Coll` ueber die Namensregistratur, dann vier Paare,
+ *             ALLE mit geloeschtem Sichtbarkeitsbyte. Dazu ein
+ *             `Spider_Interface`-Widget und der benannte Pfad
+ *             `Spiders_Path`. Eine Aufrufstelle, in `S41_46_BANK.ASB`.
+ *   API[540]  FUN_8c0b654c  der Schalter der ganzen Begegnung. Bei 0:
+ *             alle acht Unterobjekte verstecken, den verfolgten Platz auf
+ *             -1 und den Zaehler auf 0. Bei !=0 setzt der DC nur das Flag --
+ *             sichtbar macht die Spinnen erst ihr eigenes Verhalten.
+ *   API[539]  FUN_8c0b64cc  einen Platz zuruecksetzen: Timer neu, Animation
+ *             zurueck auf Klammer 0.
+ *   API[542]  FUN_8c0b69a4  einen Platz toeten. War es der VERFOLGTE, dann
+ *             zusaetzlich Spielmodus 5 und Ereignis **0x1e** mit Wert 10 an
+ *             das am Objekt verlinkte Skript -- die "letzte Spinne erledigt"-
+ *             Meldung. (Ereignis 0x1e ist der dritte Alarmmechanismus, siehe
+ *             todo.md (357).)
+ *   API[544]  FUN_8c0b6adc  "gehoert dieser Griff zu einer Spinne?"
+ *
+ * WAS HIER NICHT DRIN IST. Das Verhalten selbst -- `FUN_8c0b51f4` (die
+ * eigentliche Toetung samt Effekt), das Springen entlang `Spiders_Path`, das
+ * `Spider_Interface`-Widget und die vier Klammern aus dem `.AAD` (ACTIVATE,
+ * JUMP, MOVE, ELECTRIFIED). Dieses Modul ist der VORRAT: anlegen, verstecken,
+ * zeigen, zuordnen, toeten. Das ist der Teil, den die Skripte anfassen, und
+ * der Teil, fuer den dieser Port alles hat.
+ */
+#ifndef HH_SPIDER_POOL_H
+#define HH_SPIDER_POOL_H
+
+#define SPIDER_SLOTS 4
+
+/* Leert den Vorrat, ohne Objekte anzulegen -- beim Levelwechsel. */
+void spider_pool_reset_all(void);
+
+/* API[537]s Fuellhilfe: der Aufrufer erzeugt die beiden Objekte (das
+ * Erzeugen haengt am Archiv und lebt deshalb in asb_api.c) und traegt ihre
+ * objman-Griffe hier ein. Versteckt beide, wie FUN_8c0b5380 es tut. */
+void spider_pool_set_slot(int slot, int body_handle, int coll_handle);
+
+/* API[540] / FUN_8c0b654c. */
+void spider_pool_enable(int on);
+int  spider_pool_enabled(void);
+
+/* API[539] / FUN_8c0b64cc -- `coll_handle` ist das Kollisionsobjekt.
+ * Ohne Treffer passiert nichts, genau wie im ROM. */
+void spider_pool_reset_one(int coll_handle);
+
+/* API[542] / FUN_8c0b69a4. Rueckgabe: 1, wenn der VERFOLGTE Platz gefallen
+ * ist -- dann hat der Aufrufer Modus 5 zu setzen und Ereignis 0x1e mit Wert
+ * 10 an das verlinkte Skript zu schicken. 0 sonst (auch wenn gar kein Platz
+ * passte oder er schon tot war). */
+int  spider_pool_kill(int coll_handle);
+
+/* API[544] / FUN_8c0b6adc -- prueft BEIDE Unterobjekte je Platz. */
+int  spider_pool_is_part(int handle);
+
+/* Der verfolgte Platz (`_DAT_8c25c1fc`), oder -1. */
+int  spider_pool_tracked(void);
+void spider_pool_set_tracked(int slot);
+
+/* Inspektion. */
+int  spider_pool_count(void);          /* belegte Plaetze */
+int  spider_pool_alive(int slot);
+int  spider_pool_body(int slot);       /* objman-Griff, oder -1 */
+int  spider_pool_coll(int slot);
+int  spider_pool_timer(int slot);
+void spider_pool_dump(const char *why);
+
+/* HH_SPIDER_TEST=1 -- siehe .c; wird aus API[537] gerufen. */
+void spider_pool_selftest(void);
+
+#endif /* HH_SPIDER_POOL_H */

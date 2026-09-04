@@ -309,6 +309,114 @@ int  spider_pool_moving(void);
 #define SPIDER_TURN_RATE        0.1f     /* 0x8c0b5b58 / 0x8c0b5b5c */
 #define SPIDER_PATROL_PER_SEC   150.0f   /* 0x8c0b5c4c */
 
+/* ------------------------------------------------------------------ */
+/* DER ZUSTANDSWAEHLER -- 0x8c0b57bc..0x8c0b59b4 (todo.md 508)          */
+/*                                                                      */
+/* Der Teil, der aus dem Vorrat einen Gegner macht. Er laeuft je Bild    */
+/* VOR dem Zustandsblock, rechnet einen Wunschzustand aus, und die       */
+/* allerletzte Zeile der Funktion schreibt ihn zurueck nach `+0x28`:     */
+/*                                                                      */
+/*     wunsch = 3;                       Vorgabe: Streifzug             */
+/*     ziel = held; ziel.y = boden(held) + 8.0;                         */
+/*     if (FUN_8c0476e0(DAT_8c148ce0, &pos, &ziel, &satz) == 0)         */
+/*         wunsch = 4;                   nichts im Weg -> gesichtet     */
+/*     switch (zustand) {                                               */
+/*       7:  if (d2xz < 400)   { wunsch = 5; break; }  wunsch = 7; brk; */
+/*       5: 1: wunsch = zustand; break;                                 */
+/*       2: 8: wunsch = 3; break;                                       */
+/*       4:  if (wunsch == 4 && d2xz < 14400) wunsch = 7; break;        */
+/*      10:  wunsch = 10; break;                                        */
+/*      11:  wunsch = 11; koerper sichtbar; break;                      */
+/*       9:  wunsch = 9;  break;                                        */
+/*      sonst (0, 3, 6): der Sichtlinienbefund bleibt stehen            */
+/*     }                                                                */
+/*     if (timer > 0) { wunsch = 6; timer--; }   schlaegt alles         */
+/*                                                                      */
+/* `FUN_8c0476e0` ist die **Sichtlinie**: sie geht ueber FUN_8c045900   */
+/* auf `FUN_8c045f7c`, die Strecke-gegen-Baum-Abfrage, und der Baum ist  */
+/* `DAT_8c148ce0` -- der `_dec`-Baum, den 16 von 22 Strahlstellen im     */
+/* ROM benutzen (siehe docs/formats.md). Die Schreibvorgaenge unmittelbar */
+/* davor sind der Beweis: `satz+0x28 = 0x400` ist die Kategorie          */
+/* `Visibility`, dieselbe Konstante wie in `FUN_8c01dfe8`, der           */
+/* Sichtpruefung der normalen Gegner. Rueckgabe 0 = nichts getroffen =   */
+/* freie Sicht.                                                          */
+/*                                                                       */
+/* Die zwei Schwellen sind wieder QUADRATE und wieder nur XZ: 400 sind   */
+/* **20** Einheiten, 14400 sind **120**. Damit ist die Leiter            */
+/*                                                                       */
+/*     3 streift  --sieht--> 4 verfolgt  --120--> 7 nah  --20--> 5       */
+/*                                                                       */
+/* NICHT NACHGEBAUT: die vier `FUN_8c0dc278(..., 0x1e, n, m)`-Meldungen  */
+/* des Waehlers. Grund ist kein Aufwand, sondern ein BEFUND: der         */
+/* Meldeblock bei 0x8c0b57fe enthaelt einen nachweisbaren Fehler --      */
+/*                                                                       */
+/*     if (zustand == 4) { if (zustand == 10 || zustand == 11) {...}     */
+/*                        else melde(4); }                              */
+/*     else melde(3);                                                    */
+/*                                                                       */
+/* -- die inneren Vergleiche pruefen dieselbe Variable wie der aeussere, */
+/* koennen also nie zutreffen; der `melde(5)`-Zweig ist unerreichbar.    */
+/* Ghidra und das Disassemblat stimmen darin ueberein. Gemeint war       */
+/* offensichtlich ein Vergleich des WUNSCHES gegen den Zustand, also     */
+/* eine Meldung bei jedem UEBERGANG; gebaut ist eine Meldung in JEDEM    */
+/* Bild. Welche der beiden Absichten ein Skript erwartet, ist aus dem    */
+/* Code nicht zu entscheiden, und die Werte 3..6 kommen im bisher        */
+/* belegten 0x1e-Wertesatz (0/1/2/10, siehe oben) gar nicht vor.         */
+/* Deshalb: nicht raten, sondern offen lassen.                          */
+/* ------------------------------------------------------------------ */
+
+#define SPIDER_CLOSE_DIST2      14400.0f /* 0x8c0b5980 -- 120 Einheiten */
+#define SPIDER_ATTACK_DIST2       400.0f /* 0x8c0b597c --  20 Einheiten */
+
+/* Die Sichtlinie wird hereingereicht wie der Boden. Ohne gesetzte
+ * Funktion gilt die Sicht als FREI -- das ist ROM-treu: `FUN_8c0476e0`
+ * gibt bei fehlendem Baum 0 zurueck, und 0 heisst "nichts getroffen". */
+typedef int (*SpiderLosFn)(const float a[3], const float b[3]);  /* 1 = frei */
+void spider_pool_set_los_fn(SpiderLosFn fn);
+
+/* ------------------------------------------------------------------ */
+/* DIE VERFOLGUNG -- Zustand 4, 0x8c0b5c58..0x8c0b5dca (todo.md 508)    */
+/*                                                                      */
+/* Baugleich mit dem Streifzug, nur zeigt das Ziel auf den HELDEN und    */
+/* der Pfad kommt nicht vor. Drei Unterschiede, alle drei bedeutsam:     */
+/*                                                                      */
+/*   - gedreht wird mit **0,2 rad je Tick**, doppelt so schnell         */
+/*   - liegt der Kurs innerhalb 0,2, wird der Rest EXAKT ausgeglichen   */
+/*     (`facing += d`) -- der Streifzug tut das nicht                   */
+/*   - gelaufen wird mit `150/(fps>>1)` ohne Halbierung, also **5 je     */
+/*     Tick** gegen 2,5 beim Streifzug. Der Halbierungszweig ist hier    */
+/*     genauso tot wie dort, nur andersherum gebaut: der eine Zweig      */
+/*     rechnet `K*2/2`, der andere `K*2`.                               */
+/* ------------------------------------------------------------------ */
+
+#define SPIDER_CHASE_TURN_RATE  0.2f     /* 0x8c0b5cf0 / 0x8c0b5cf4 */
+#define SPIDER_CHASE_PER_SEC    150.0f   /* 0x8c0b5de4 */
+
+/* ------------------------------------------------------------------ */
+/* DER ABSTIEG -- Zustand 9, 0x8c0b61dc.. (todo.md 508)                 */
+/*                                                                      */
+/* Der Zustand, in dem `FUN_8c0b63fc` seine Wellen anlegt -- und er      */
+/* erklaert, warum: die Spinne **sinkt**.                               */
+/*                                                                      */
+/*     h = FUN_8c077d9c(&pos);        Bodenabfrage                      */
+/*     pos.y -= DAT_8c151bfc;         10.0 je Bild                      */
+/*     if (h >= pos.y) { pos.y = h; wunsch = 3; }                       */
+/*                                                                      */
+/* Also: von der Deckenhoehe der Spawnecke herunter, und beim Aufsetzen  */
+/* geht es in den Streifzug ueber. Nur Y, XZ bleibt.                     */
+/*                                                                      */
+/* Dazu passt die Ausnahme am Schluss der Funktion: fuer die Wuensche    */
+/* **7, 11 und 9** wird die Bodenanheftung UEBERSPRUNGEN (nur der Winkel */
+/* geht ins Objekt). Ohne diese Ausnahme wuerde die Anheftung den        */
+/* Abstieg im selben Bild wieder aufheben.                               */
+/*                                                                      */
+/* `FUN_8c077d9c` ist nicht `FUN_8c078758`, sondern eine zweite, groessere */
+/* Hoehenabfrage mit 22 Aufrufern. Dieser Port hat nur eine und benutzt  */
+/* sie fuer beide -- eine bewusste Vergroeberung, keine Gleichsetzung.   */
+/* ------------------------------------------------------------------ */
+
+#define SPIDER_DESCENT_PER_TICK 10.0f    /* DAT_8c151bfc */
+
 #define SPIDER_PATH_MAX 64
 #define SPIDER_PATH_LINKS_MAX 8
 

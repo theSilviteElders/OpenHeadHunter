@@ -40829,3 +40829,88 @@ Aus (493) offen geblieben: die **39 Abweichungen** zwischen ROM-Registratur und
 (`S28_30_HQ_4`: 40 Einheiten, gleicher Gierwinkel), ist eine der beiden Ableitungen um genau
 diesen Betrag versetzt -- und das ist mit `gen_scene_registry.py --compare` schon
 ausgedruckt, es muss nur jemand die Verteilung ansehen.
+
+## (495) Die 39 Abweichungen sind keine -- der Vergleichsschlüssel war ein Feld zu breit
+
+(494) hinterließ als Prüfliste die 39 Abweichungen zwischen ROM-Registratur und
+`level_spawns.h`, mit der Vermutung: wo beide denselben Punkt meinen und nur wenige Einheiten
+auseinanderliegen, ist eine Ableitung versetzt. Beides hat sich anders aufgelöst.
+
+### Fünf Fälle mit Abstand null
+
+Die Verteilung der Abstände zeigte fünf Zeilen mit **XZ-Abstand exakt 0**, drei davon mit
+Delta 0 in *allen* vier Zahlen -- und sie galten trotzdem als Abweichung. Der Grund ist der
+Vergleich selbst:
+
+    SXX_SHIP_CARGO     ROM    slot=8  (3957, -2446, -2110) yaw=0
+                       Skript slot=11 (3957, -2446, -2110) yaw=0
+    SXX_LAB_FOYER      ROM    slot=8  (-9143, 1112, 3249) yaw=0
+                       Skript slot=13 (-9143, 1112, 3249) yaw=0
+    SXX_LAB_ELEVATOR   ROM    slot=8  (-20858, 547, 2201) yaw=0
+                       Skript slot=8  (-20858, 547, 2201) yaw=90
+
+`--compare` verglich `(slot, x, y, z, yaw)` als **ein** Tupel. Der `camera_slot` gehört aber
+nicht zur Szene, sondern zur **Tür**: die Skriptquelle hat eine Zeile je Eingang, und jeder
+Eingang schaltet seine eigene Kamera; das ROM hat eine Vorgabe je Szene. Dieses Feld *darf*
+abweichen -- und tut es in drei Fällen als einziges.
+
+> **Ein Vergleichsschlüssel, der ein Feld mitzählt, das per Konstruktion abweichen darf,
+> erzeugt Abweichungen aus dem Nichts.** Die Zahl „37 von 76" aus (493) war nicht falsch
+> gemessen, sondern falsch gefragt.
+
+Richtig gezählt:
+
+    Namen in beiden Quellen: 76
+      Position (x,y,z) gleich          : 41
+        davon auch Gierwinkel gleich   : 40
+        davon auch camera_slot gleich  : 37
+
+**41 von 76**, nicht 37. `--compare` meldet das jetzt gestaffelt und hängt eine
+Abstandsverteilung der übrigen 35 an.
+
+### Und die Ausreißer sind echt
+
+Die zweite Vermutung: `level_spawns.h` hat elf Zeilen mit `camera_slot` außerhalb der drei
+Werte, die das ROM überhaupt kennt (0, 7, 8) -- darunter **205** und **128**. Das sah nach einem
+Ableitungsfehler aus: `api_num_args.py` warnt selbst, dass ein Tupel ein **Fragment** sein kann,
+wenn ein anderer `CALL_API` dazwischenliegt.
+
+Nachgesehen in `S48_HQ_3_AS.ASB`, Instruktion 786:
+
+    786  PUSH_INT       0x000000cd  ; 205
+    787  PUSH_FLT       0xc6375c00  ; -11735
+    ...
+    791  CALL_API       234
+
+Die 205 steht **wörtlich im Bytecode**, unmittelbar vor den vier Floats und dem Aufruf. Kein
+Fragment. `CAMERA_SLOT_COUNT` ist 256, der Wert ist also gültig; die beiden Zweige davor führen
+sogar ins selbe Level (`ADDR_B 744` in beiden) mit fast gleicher Position und verschiedenem
+Slot -- zwei Wege in denselben Raum, zwei Kameras. **Der Generator ist in Ordnung.**
+
+> Eine Warnung, die ein Werkzeug über sich selbst ausgibt („das Tupel kann ein Fragment sein"),
+> ist ein Grund nachzusehen, nicht ein Beleg. Hier hat sie auf eine Fährte geführt, die es nicht
+> gab -- und das Nachsehen kostete drei Zeilen Disassemblat.
+
+### Was bleibt
+
+Die 35 echten Positionsabweichungen verteilen sich
+
+    <= 100      9      dieselbe Stelle, andere Tür
+    <= 1000     6
+    <= 5000    10
+    > 5000      9      andere Räume
+
+und die dichtesten zehn sind ausgedruckt. Ein systematischer Versatz ist **nicht** darunter:
+die neun unter 100 Einheiten streuen von 0 bis 94, ohne gemeinsamen Betrag oder gemeinsame
+Richtung. Damit ist auch die Ausgangsvermutung aus (494) erledigt.
+
+Balken 3 unverändert **48,0 % (297/619)** -- kein Handler berührt.
+
+### Nächster Schritt
+
+Diese Spur ist zu Ende: beide Quellen stimmen, der Generator stimmt, und die Reste sind echte
+Türen. Offen aus (493) bleibt nur das Große: `HEADHUNTER.ASB` als Startskript auszuführen
+verlangt eine Bootphase, die vor dem Levelarchiv steht -- ein Umbau von `game_main.c`s
+Szenenaufbau, keine Ergänzung. Aus der `--unexplained`-Liste sind noch 22 cd1-Einträge übrig,
+davon nach (490) fünf Themen; das größte ohne eigenes Teilsystem ist die
+Ramirez-Spinnengruppe (`API[539]/[540]/[542]/[544]`, 9 Stellen).

@@ -41061,3 +41061,67 @@ Vom Spinnensystem bleibt nur noch das Verhalten: `FUN_8c0b51f4` (Tötungseffekt)
 entlang `Spiders_Path` (`FUN_8c0a1ce4` sucht den nächsten Pfadpunkt und legt ihn in
 `+0x2c`/`+0x30` ab), das `Spider_Interface`-Widget und die vier `.AAD`-Klammern. Das ist
 Gegner-KI, kein Vorrat -- und damit dasselbe Thema wie die übrigen Reste der Liste.
+
+## (498) `API[485]` ist ein 4×4-Bitgitter -- und ich wäre fast auf „toter Code" hereingefallen
+
+Aus der Restliste zwei Einträge gelesen, deren Etikett nicht zum Rumpf passte. Beide sind
+Korrekturen, keine Umsetzungen -- der Port hat weder das eine noch das andere.
+
+### `API[485]` heißt nicht `set_position3d`
+
+Der alte Kommentar hatte die Hälfte schon: `FUN_8c09b7a4` nullt nur `DAT_8c15143c`, und der
+Name sei „likely stale, not re-verified". Nachgesehen -- `DAT_8c15143c` ist ein **32-Bit-
+Bitfeld, adressiert als `bit = y * 4 + x`**, mit vier Zugriffsfunktionen nebeneinander:
+
+    FUN_8c09b7ae(x, y)   ist das Bit gesetzt?
+    FUN_8c09b758(x, y)   Bit umschalten
+    FUN_8c09b7e6(i)      Bit i direkt testen
+    FUN_8c09b7a4()       alles löschen        <- API[485]
+
+`FUN_8c07ff4c` liest die Bits **0..15** -- damit ist es ein **4×4**-Gitter -- und zeichnet je
+gesetztem Bit einen Eintrag aus einer 16-Zeiger-Tabelle, daneben eine Prüfung auf das Paar
+(3, 4) bei `0x8c243d68`/`0x8c243d6c`, das sich wie ein Cursor liest. `Font_EstileSmall` liegt
+in derselben Nachbarschaft.
+
+Die drei gepoppten Floats werden **verworfen**: `FUN_8c028db2` poppt sie und ruft eine
+`void(void)`. Genau daher kam der Name -- aus dem Popmuster, nicht aus dem Rumpf.
+
+Und eine Zuordnung, die naheliegend gewesen wäre und nicht stimmt: die eine Aufrufstelle ist
+`S27_HQ_2_AS.ASB`, **nicht** das Bankhack-Rätsel (`API[397]`, `S41_46_BANK.ASB`).
+
+### Der Beinahe-Fehlschluss
+
+`FUN_8c09b758` -- der einzige Setzer -- hat **keinen Aufrufer im Dekompilat**. Daraus folgt
+verlockend: niemand setzt je ein Bit, das Feld ist immer 0, die ganze Sache ist tot.
+
+Falsch. Die Adresse `0x8c09b758` steht als Literal bei **`0x8c080488`**, also in einer
+Zeigertabelle in unmittelbarer Nachbarschaft von `FUN_8c07ff4c`. Der Setzer wird indirekt
+gerufen. Genau die Falle, die `reference_find_dead_functions` beschreibt -- und sie hat hier
+zugeschnappt, bis die Literalsuche sie wieder aufgemacht hat.
+
+> **„Kein Aufrufer im Dekompilat" ist kein Befund, sondern eine offene Frage.** Der Test, der
+> eine Antwort gibt, ist die Suche nach der ADRESSE als Literal -- ein Befehl, und er hat hier
+> einen fertig formulierten Nullbefund verhindert.
+
+### `API[494]` -- Satzlayout und Verbraucher, aber kein Name
+
+`FUN_8c071150` ist nicht mehr untraced. Es schreibt einen einzelnen Satz bei `0x8c2371d8`:
+`+0x00` scharf, `+0x04`/`+0x08` die beiden ints, `+0x0c` ein bei 0 startender Zähler,
+`+0x10..+0x18` die drei Floats. Gelesen wird er von `FUN_8c0711b4`, und das läuft aus
+`FUN_8c04dc12`, also **je Bild** -- und rechnet mit dem Zähler **quadratisch** gegen die
+Floats.
+
+Also: ein einmal scharfgestellter, pro Bild quadratisch fortschreitender Effekt an einer
+Weltposition. Was er *darstellt*, ist damit nicht belegt, und hier wird **kein Name erfunden**
+-- „geometry_op" bleibt ein Platzhalter, jetzt mit bekanntem Satzlayout und bekanntem
+Verbraucher.
+
+Balken 3 unverändert **49,1 % (304/619)** -- keine Umsetzung, beide bleiben mit `INERT:`-Grund
+stehen. Unerklärte cd1-Einträge 18 -> **16**.
+
+### Nächster Schritt
+
+Von den 16 Resten sind die vier Rennen-Einträge (486/490/492 plus 488) bereits in (492)/(488)
+geprüft und abgelehnt, nur ohne `INERT:`-Marke. Sie einzutragen wäre eine Viertelstunde und
+brächte die Liste auf 12 -- danach besteht der Rest fast nur noch aus Einzelstücken mit je
+einer Aufrufstelle. Der eigentliche Hebel bleibt das, was (497) offenließ: Gegner-KI.

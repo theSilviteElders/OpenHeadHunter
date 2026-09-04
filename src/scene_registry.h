@@ -17,8 +17,14 @@
  * WHY IT MATTERS. src/level_spawns.h reconstructs the same information out of
  * the shipped scripts (API[234] + API[229] pairs) and has to pick between
  * several candidate entrances per level. This table is the engine's own
- * single answer per scene, and the two derivations agree exactly wherever
- * both have a row -- run `tools/gen_scene_registry.py --compare` to see it.
+ * single answer per scene: 41 of the 76 names both sources carry have an
+ * exactly equal position -- two independent derivations, one from the ROM's
+ * data segment and one from script bytecode.
+ *
+ * Compare on the POSITION. `camera_slot` is per DOOR, not per scene, so it is
+ * allowed to differ (three names differ in nothing else, one in nothing but
+ * the yaw). Run `tools/gen_scene_registry.py --compare` for the breakdown and
+ * the distance histogram of the rest.
  */
 #ifndef HH_SCENE_REGISTRY_H
 #define HH_SCENE_REGISTRY_H

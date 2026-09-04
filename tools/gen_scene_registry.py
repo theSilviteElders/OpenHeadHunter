@@ -21,8 +21,13 @@ reachable in principle; the shipped call never asks for it and that row's
 
 This is a SECOND, INDEPENDENT source for what src/level_spawns.h reconstructs
 out of the shipped scripts (API[234] + API[229] pairs). Run with --compare to
-diff the two; they agree exactly wherever both have a row, which is what makes
-either trustworthy.
+diff the two: 41 of the 76 names both carry have an EXACTLY equal position,
+which is what makes either trustworthy.
+
+Compare on the position, not the whole row (todo.md (495)). `camera_slot` is
+per DOOR -- the script table has a row per entrance, each activating its own
+camera -- while the ROM has one authored default per scene, so that field is
+allowed to differ and three names differ in nothing else.
 
 Usage:
     python3 tools/gen_scene_registry.py [--rom PATH] [-o src/scene_registry.h]
@@ -105,8 +110,14 @@ def emit(rows, out_path):
  * WHY IT MATTERS. src/level_spawns.h reconstructs the same information out of
  * the shipped scripts (API[234] + API[229] pairs) and has to pick between
  * several candidate entrances per level. This table is the engine's own
- * single answer per scene, and the two derivations agree exactly wherever
- * both have a row -- run `tools/gen_scene_registry.py --compare` to see it.
+ * single answer per scene: 41 of the 76 names both sources carry have an
+ * exactly equal position -- two independent derivations, one from the ROM's
+ * data segment and one from script bytecode.
+ *
+ * Compare on the POSITION. `camera_slot` is per DOOR, not per scene, so it is
+ * allowed to differ (three names differ in nothing else, one in nothing but
+ * the yaw). Run `tools/gen_scene_registry.py --compare` for the breakdown and
+ * the distance histogram of the rest.
  */
 #ifndef HH_SCENE_REGISTRY_H
 #define HH_SCENE_REGISTRY_H
@@ -133,52 +144,74 @@ static const SceneRegistryEntry g_scene_registry[SCENE_REGISTRY_COUNT] = {
 
 
 def compare(rows):
-    """Diff the ROM table against the script-derived src/level_spawns.h."""
-    import re
+    """Diff the ROM table against the script-derived src/level_spawns.h.
+
+    todo.md (495) corrected what "agree" means here. The first version keyed on
+    the whole row -- (slot, x, y, z, yaw) -- and reported 37 of 76. That counts
+    a field that is ALLOWED to differ: `camera_slot` is per DOOR, not per
+    scene. The script table has one row per entrance and each entrance
+    activates its own camera; the ROM has one authored default per scene. Three
+    names differ in nothing but the slot, and one in nothing but the yaw.
+
+    So the comparison that means something is the POSITION, reported first,
+    with the other two fields broken out beside it.
+    """
+    import re, math
     path = os.path.join(ROOT, "src", "level_spawns.h")
     with open(path) as f:
         src = f.read()
     pat = re.compile(r'\{\s*"([^"]+)",\s*(-?\d+),\s*([-\d.eEf+]+),\s*([-\d.eEf+]+),'
                      r'\s*([-\d.eEf+]+),\s*([-\d.eEf+]+),\s*"([^"]*)",\s*(\d+)\s*\}')
-    script_rows = {}
+    script = {}
     for m in pat.finditer(src):
         name = m.group(1).upper()
-        vals = (int(m.group(2)),) + tuple(float(g.rstrip("f")) for g in m.group(3, 4, 5, 6))
-        script_rows.setdefault(name, []).append((vals, m.group(7), int(m.group(8))))
+        vals = tuple(float(g.rstrip("f")) for g in m.group(3, 4, 5, 6))
+        script.setdefault(name, []).append((vals, int(m.group(2)), m.group(7), int(m.group(8))))
 
-    both = exact = only_rom = only_script = 0
-    mismatches = []
+    both = pos = pos_yaw = pos_yaw_slot = only_rom = 0
+    near = []
     for _, name, slot, x, y, z, yaw in rows:
         key = name.upper()
-        if key not in script_rows:
+        if key not in script:
             if x or y or z or yaw:
                 only_rom += 1
             continue
         both += 1
-        want = (slot, x, y, z, yaw)
-        hit = [c for c in script_rows[key] if c[0] == want]
-        if hit:
-            exact += 1
-        else:
-            mismatches.append((name, want, script_rows[key]))
+        cands = script[key]
+        if any(c[0][:3] == (x, y, z) for c in cands):
+            pos += 1
+            if any(c[0] == (x, y, z, yaw) for c in cands):
+                pos_yaw += 1
+                if any(c[0] == (x, y, z, yaw) and c[1] == slot for c in cands):
+                    pos_yaw_slot += 1
+            continue
+        best = min(cands, key=lambda c: math.hypot(c[0][0] - x, c[0][2] - z))
+        near.append((name, math.hypot(best[0][0] - x, best[0][2] - z), best[2]))
 
     rom_names = {r[1].upper() for r in rows}
-    for name in script_rows:
-        if name not in rom_names:
-            only_script += 1
+    only_script = sum(1 for n in script if n not in rom_names)
 
-    print("ROM-Eintraege mit Transform, die level_spawns.h nicht kennt: %d" % only_rom)
-    print("Namen in beiden Quellen: %d, davon exakt gleich: %d" % (both, exact))
+    print("Namen in beiden Quellen: %d" % both)
+    print("  Position (x,y,z) gleich          : %d" % pos)
+    print("    davon auch Gierwinkel gleich   : %d" % pos_yaw)
+    print("    davon auch camera_slot gleich  : %d" % pos_yaw_slot)
+    print("  verschiedene Position            : %d" % len(near))
+    print("ROM-Zeilen mit Transform, die level_spawns.h nicht kennt: %d" % only_rom)
     print("Namen nur in level_spawns.h: %d" % only_script)
-    if mismatches:
-        print("\nAbweichungen (ROM ist die Vorgabe, das Skript eine der Tueren):")
-        for name, want, cands in mismatches[:12]:
-            print("  %-22s ROM slot=%d (%.0f, %.0f, %.0f) yaw=%.0f" % ((name,) + want))
-            for vals, srcname, dbg in cands:
-                print("      Skript %-18s slot=%d (%.0f, %.0f, %.0f) yaw=%.0f%s"
-                      % ((srcname,) + vals + (" [dev-skip]" if dbg else "",)))
-        if len(mismatches) > 12:
-            print("  ... %d weitere" % (len(mismatches) - 12))
+
+    if near:
+        buckets = [(100, "<= 100"), (1000, "<= 1000"), (5000, "<= 5000"),
+                   (float("inf"), "> 5000")]
+        print("\nAbstand ROM-Vorgabe zur naechsten Skript-Tuer (XZ):")
+        lo = 0.0
+        for hi, label in buckets:
+            n = sum(1 for _, d, _ in near if lo < d <= hi)
+            if n:
+                print("  %-8s %d" % (label, n))
+            lo = hi
+        print("\nDie zehn dichtesten -- da meinen beide denselben Punkt:")
+        for name, d, srcn in sorted(near, key=lambda t: t[1])[:10]:
+            print("  %-24s %7.0f  (naechste Tuer aus %s)" % (name, d, srcn))
 
 
 def main():

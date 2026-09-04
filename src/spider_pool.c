@@ -13,6 +13,7 @@ typedef struct {
     int hp;         /* +0x20 -- 100 beim Spawn */
     int timer;      /* +0x24 */
     int state;      /* +0x28 -- 1 gespawnt, 10 im Nahkampf */
+    int path_pt;    /* +0x2c und +0x30 -- Index auf Spiders_Path */
     int body;       /* +0x34 -- objman-Griff des sichtbaren Modells */
     int coll;       /* +0x38 -- objman-Griff des Kollisionsobjekts */
 } SpiderSlot;
@@ -23,6 +24,8 @@ static int g_tracked = -1;               /* _DAT_8c25c1fc */
 static int g_active;                     /* DAT_8c151bf0 */
 static int g_wave_timer;                 /* _DAT_8c25c1f8 */
 static int g_last_skipped = -1;
+static float g_path[SPIDER_PATH_MAX][3];
+static int   g_path_count;
 
 /* 0x8c151c00, vier vec3 -- die Ecken des Raums, auf einer Hoehe.
  * Aus dem ROM gelesen, nicht gemessen. */
@@ -49,6 +52,39 @@ static void set_visible(int handle, int on)
     else    o->flags &= ~OBJ_FLAG_VISIBLE;
 }
 
+void spider_pool_set_path(const float (*points)[3], int count)
+{
+    g_path_count = 0;
+    if (!points || count <= 0) return;
+    if (count > SPIDER_PATH_MAX) count = SPIDER_PATH_MAX;
+    for (int i = 0; i < count; i++) {
+        g_path[i][0] = points[i][0];
+        g_path[i][1] = points[i][1];
+        g_path[i][2] = points[i][2];
+    }
+    g_path_count = count;
+    fprintf(stderr, "[spider] Spiders_Path: %d Punkt(e)\n", g_path_count);
+}
+
+int spider_pool_path_count(void) { return g_path_count; }
+
+int spider_pool_path_point(int slot)
+{ return (slot >= 0 && slot < SPIDER_SLOTS) ? g_slot[slot].path_pt : -1; }
+
+/* FUN_8c0a1ce4: der naechstgelegene Punkt des Pfads, oder -1 ohne Pfad.
+ * Der DC gibt bei leerem Pfad 0 zurueck; hier -1, damit „kein Pfad" nicht
+ * wie „Punkt 0" aussieht. */
+static int nearest_path_point(float x, float y, float z)
+{
+    int best = -1; float bd = 0.0f;
+    for (int i = 0; i < g_path_count; i++) {
+        float dx = g_path[i][0] - x, dy = g_path[i][1] - y, dz = g_path[i][2] - z;
+        float d = dx * dx + dy * dy + dz * dz;
+        if (best < 0 || d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
+
 void spider_pool_reset_all(void)
 {
     memset(g_slot, 0, sizeof(g_slot));
@@ -69,6 +105,7 @@ void spider_pool_set_slot(int slot, int body_handle, int coll_handle)
     s->hp    = 0;
     s->timer = 0;
     s->state = 0;
+    s->path_pt = -1;
     s->body  = body_handle;
     s->coll  = coll_handle;
     /* FUN_8c0b5380 loescht beide Sichtbarkeitsbytes gleich beim Anlegen --
@@ -92,6 +129,7 @@ int spider_pool_spawn(float x, float y, float z)
     s->hp    = 100;                          /* +0x20 = 100 */
     s->timer = 0;                            /* +0x24 = 0 */
     s->state = 1;                            /* +0x28 = 1 */
+    s->path_pt = nearest_path_point(x, y, z);/* +0x2c und +0x30 */
 
     /* FUN_8c011130(body + 8, pos) -- die Position sitzt am KOERPERobjekt.
      * Der Kollisionsstellvertreter folgt ihm im DC ueber sein eigenes
@@ -114,8 +152,8 @@ int spider_pool_spawn(float x, float y, float z)
     g_active++;
 
     fprintf(stderr, "[spider] Platz %d gespawnt bei (%.0f, %.0f, %.0f), "
-                    "Leben %d, sichtbar -- %d aktiv\n",
-            i, x, y, z, s->hp, g_active);
+                    "Leben %d, Pfadpunkt %d, sichtbar -- %d aktiv\n",
+            i, x, y, z, s->hp, s->path_pt, g_active);
     return i;
 }
 

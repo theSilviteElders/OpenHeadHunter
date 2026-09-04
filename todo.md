@@ -41335,3 +41335,50 @@ Vom Spinnenverhalten fehlt jetzt die **Bewegung**: `FUN_8c0b5738` (die 828 Zeile
 tatsächlich Sprungbahn und Angriff enthalten) und `FUN_8c0a1ce4`, das den nächsten Punkt auf
 `Spiders_Path` sucht und in `+0x2c`/`+0x30` ablegt. Dafür braucht es die benannten Pfade des
 Levels -- der Port hat sie über `.AGD` (`agd_loader.h`), also ist auch das keine grüne Wiese.
+
+## (502) Die Spinnen kennen ihren Pfad -- 16 Punkte aus dem `.AGD`
+
+(501) ließ die Bewegung offen. Der Einstieg ist nicht die 828-Zeilen-Funktion, sondern das
+kleine Stück davor: `FUN_8c0b630e` bestimmt beim Spawn, **wo auf dem Pfad** die Spinne steht.
+
+### Was der DC tut
+
+`FUN_8c0b5380` merkt sich den benannten Pfad einmal:
+`_DAT_8c25c200 = FUN_8c0a1c68(&DAT_8c24fa04, "Spiders_Path")`. Beim Spawn ruft
+`FUN_8c0b630e` dann `FUN_8c0a1ce4(pfad, pos, &tmp)` -- eine Schleife über die Punkte des
+Pfads, die den **nächstgelegenen** sucht (`FUN_8c01155a` je Punkt, Minimum) -- und legt
+dessen Index in **zwei** Felder: `+0x2c` und `+0x30`. Zwei Felder, ein Wert; beim Spawn
+identisch, was sich als „wo bin ich" und „wohin will ich" liest.
+
+Bei leerem Pfad gibt `FUN_8c0a1ce4` 0 zurück (`if (path->count == 0) return 0`). Der Port
+gibt dort **-1**, damit „kein Pfad" nicht wie „Punkt 0" aussieht -- eine bewusste Abweichung,
+weil der Unterschied hier diagnostisch ist und im DC nur deshalb egal, weil sein Pfad nie
+leer ist.
+
+### Woher der Port die Punkte nimmt
+
+`Spiders_Path` steht im `.AGD` des Levels (`E3_BANK.AGD`), und der Port lädt AGD-Pfade längst
+(`AgdPath`, `agd_loader.h`). Nur liegt die geladene Datei in `game_main.c`, der Vorrat aber in
+`spider_pool.c` -- also wird der Pfad von dort gereicht, derselbe Schnitt wie beim
+archivabhängigen Spawnen in (496).
+
+### Gemessen
+
+    [spider] Spiders_Path: 16 Punkt(e)
+    [spider] Platz 0 gespawnt bei (-2732, 824,  -96), ... Pfadpunkt 8
+    [spider] Platz 1 gespawnt bei (-3834, 824,  -41), ... Pfadpunkt 7
+    [spider] Platz 2 gespawnt bei (-3834, 824, 1121), ... Pfadpunkt 3
+
+Drei verschiedene Ecken, **drei verschiedene Pfadindizes**. Der Kontrollarm ist hier
+mitgeliefert und nicht nachträglich gebaut: wäre die Suche kaputt, stünde an allen drei
+Stellen dieselbe Zahl -- das Muster, das dieses Projekt als „alle Stellen derselbe Wert =
+kaputter Erzeuger" führt.
+
+Balken 3 unverändert **49,1 %**.
+
+### Nächster Schritt
+
+Jetzt erst die Bewegung selbst: `FUN_8c0b5738` liest `+0x2c`/`+0x30` und bewegt die Spinne
+zwischen den Punkten. Die Vorarbeit steht damit vollständig -- Vorrat, Assets, Ereigniskette
+mit vollem Wertesatz, Wellen, Spawnpunkte und jetzt der Pfadindex. Was fehlt, ist die
+Interpolation und der Zustandsautomat um sie herum.

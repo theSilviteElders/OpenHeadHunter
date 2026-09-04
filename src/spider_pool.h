@@ -134,6 +134,25 @@ int  spider_pool_is_part(int handle);
 
 #define SPIDER_WAVE_TICKS ((60 >> 1) * 5)   /* 150, wie FUN_8c0b65d0 */
 
+/* Der benannte Pfad `Spiders_Path` (todo.md 502).
+ *
+ * `FUN_8c0b5380` merkt sich ihn einmal (`_DAT_8c25c200 = FUN_8c0a1c68(...,
+ * "Spiders_Path")`), und `FUN_8c0b630e` sucht beim Spawn mit
+ * `FUN_8c0a1ce4(pfad, pos, &tmp)` den **naechstgelegenen Punkt** und legt
+ * dessen Index in ZWEI Felder des Satzes: `+0x2c` und `+0x30`. Zwei Felder,
+ * ein Wert -- gelesen als „wo bin ich" und „wohin will ich", beim Spawn
+ * identisch.
+ *
+ * Der Port bekommt die Punkte von aussen gereicht, weil sie im `.AGD` des
+ * Levels stehen (`agd_loader.h`, `AgdPath`) und dessen Datei in
+ * `game_main.c` liegt. Ohne gesetzten Pfad bleibt der Index -1 -- der DC
+ * bekommt dann von `FUN_8c0a1ce4` ebenfalls 0 zurueck, weil sein
+ * Punktzaehler 0 ist. */
+#define SPIDER_PATH_MAX 64
+void spider_pool_set_path(const float (*points)[3], int count);
+int  spider_pool_path_count(void);
+int  spider_pool_path_point(int slot);   /* +0x2c/+0x30, oder -1 */
+
 /* Je Bild aufrufen; `player_pos` ist die Weltposition des Spielers.
  * Tut nichts, solange noch eine Spinne aktiv oder eine verfolgt ist --
  * genau die Bedingung, unter der FUN_8c0b65d0 seinen Zaehler laufen

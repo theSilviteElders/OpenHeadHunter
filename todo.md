@@ -41983,3 +41983,69 @@ namentlich kennt. Findet man die zugehörige `.AAD`/`.AMA` im Archiv `S41_46_BAN
 Zustand 7 ein echter Sprung (die Wurzelbewegung, die `FUN_8c045000` erwartet) und aus 6 und 11
 etwas Sichtbares. Zugang: `tools/unpack_ahf.py` auf das Archiv, dann nach `Ramirez_Spiders`
 suchen -- der Vorrat nennt den Pfad selbst.
+
+## (510) Vier nackte Zahlen bekommen Namen -- RAMIREZ_SPIDERS.AAD
+
+Die Zustandsblöcke rufen `FUN_8c0204e8(körper, N)` mit N = 0, 1, 2, und `FUN_8c0b630e` beim
+Spawn mit N = 3. Vier Zahlen ohne Bedeutung. Das Manifest liegt 121 Byte groß direkt daneben:
+
+    ASEQ  NUMA 4
+      0 MOVE    1 ELECTRIFIED    2 JUMP    3 ACTIVATE
+    STAT ... EVNT ... END_
+
+Und die Zuordnung geht **Punkt für Punkt** auf:
+
+| Zustand | Klammer | |
+|---|---|---|
+| 3 / 4 | 0 MOVE | Streifzug, Verfolgung |
+| 6 | 1 ELECTRIFIED | der Timerzustand, den `API[539]` auslöst |
+| 7 / 11 | 2 JUMP | Sprung, Flug |
+| 1 | 3 ACTIVATE | frisch gespawnt |
+
+Das ist eine **unabhängige Bestätigung** von (509). Dass Block 7 „der Sprung" ist, stand
+nirgends im Code -- es war eine Deutung aus `FUN_8c045000`, dem 15,0-Radius und der
+übersprungenen Bodenanheftung. Das Manifest nennt die Klammer, die er abspielt, JUMP. Und
+`API[539]`, das dieser Port seit (496) als „zurücksetzen" führt, spielt ELECTRIFIED: es ist der
+**Stromschlag**, nicht ein Reset.
+
+> **Ein Datenblatt neben der Funktion ist eine zweite Quelle.** Fünf Blöcke wurden aus dem
+> Kontrollfluss gedeutet; vier Namen aus einer 121-Byte-Datei bestätigen sie alle, ohne dass
+> eine Zeile Code dafür nochmal gelesen werden musste.
+
+### Umgesetzt
+
+`api_537` sucht das Manifest im Archiv, parst es mit dem vorhandenen `aad_parse()`, hängt jede
+Klammer in Manifestreihenfolge an alle vier Körperobjekte an und reicht die vier Indizes **nach
+Namen aufgelöst** (`aad_find_clip`) an den Vorrat. Dass sie bei dieser Datei 0..3 sind, ist
+damit ein Ergebnis und keine Annahme -- eine umsortierte Datei würde weiterhin stimmen.
+
+    [spider] Klammern: MOVE=0 ELECTRIFIED=1 JUMP=2 ACTIVATE=3
+    [spider] HEADHUNTER\OBJECT\RAMIREZ_SPIDERS\RAMIREZ_SPIDERS.AAD: 4 Klammer(n), 4 geladen
+
+Der Vorrat schaltet beim Zustandseintritt um -- einmal zentral, weil die Bedingung
+`if (zustand != N)` in allen fünf Blöcken dieselbe ist.
+
+    [spider-test] Klammerwechsel: Zustand 3 -> 0, 6 -> 1, 7 -> 2, 5 -> 2 (MOVE=0 ELEC=1 JUMP=2)
+                  MOVE, ELECTRIFIED, JUMP -- und 5 laesst JUMP stehen
+
+Vier Messungen an einem Platz, und die letzte ist der Kontrollpunkt: Zustand 5 hat **keine**
+Klammer, also darf sich nichts ändern. Ein Umschalter, der immer schaltet, fällt genau dort auf.
+
+### Nebenbefund aus `FUN_8c0b64cc`
+
+`API[539]` spielt selbst Klammer 0 (MOVE) -- und der Timer, den es im selben Atemzug setzt,
+schickt die Spinne sofort in Zustand 6, dessen Eintritt Klammer 1 spielt. Die 0 ist im selben
+Bild wieder weg. Nachgebaut wird trotzdem beides.
+
+### Stand
+
+25 Testarme, kein Ausreißer. Balken 3 unverändert **49,1 %**. Offen bleibt die
+**Wurzelbewegung** von Zustand 7: `JUMP.AOA` ist jetzt geladen, aber `aoa_loader.c` parst
+`POSI`/`POS2`/`HGT_` zwar, wendet sie aber nicht auf die Objektposition an -- genau das, was
+`FUN_8c045000` erwartet.
+
+### Nächster Schritt
+
+Die Wurzelbewegung anwenden. `src/aoa_loader.c` hat die Kurven seit der `.AOA`-Grundwahrheit;
+was fehlt, ist der Verbraucher in `object.c`/`obj_update_anim()`. Das ist nicht spinnenspezifisch
+-- Jacks 124 Klammern tragen dieselben Spuren, und der DC bewegt jeden animierten Körper so.

@@ -35,7 +35,10 @@ static int g_wave_timer;                 /* _DAT_8c25c1f8 */
 static int g_last_skipped = -1;
 static SpiderGroundFn g_ground_fn;
 static SpiderLosFn    g_los_fn;
+static SpiderKilledFn g_killed_fn;
 static int g_moving;                     /* _DAT_8c25c204 */
+static int g_attached;                   /* _DAT_8c25c104 -- zwei
+                                          * Schreiber, kein Leser */
 static SpiderPathPoint g_path[SPIDER_PATH_MAX];
 static int   g_path_count;
 
@@ -97,6 +100,7 @@ static void set_visible(int handle, int on)
 
 void spider_pool_set_ground_fn(SpiderGroundFn fn) { g_ground_fn = fn; }
 void spider_pool_set_los_fn(SpiderLosFn fn)       { g_los_fn = fn; }
+void spider_pool_set_killed_fn(SpiderKilledFn fn) { g_killed_fn = fn; }
 
 void spider_pool_set_moving(int on) { g_moving = (on != 0); }
 int  spider_pool_moving(void)       { return g_moving; }
@@ -177,6 +181,7 @@ void spider_pool_reset_all(void)
     g_tracked = -1;
     g_active  = 0;
     g_moving = 0;
+    g_attached = 0;
     g_wave_timer = 0;
     g_last_skipped = -1;
 }
@@ -202,6 +207,7 @@ void spider_pool_set_slot(int slot, int body_handle, int coll_handle)
 }
 
 static int find_by_coll(int coll_handle);
+static int kill_slot(int i);
 
 /* API[538] / FUN_8c0b630e */
 int spider_pool_spawn(float x, float y, float z)
@@ -434,6 +440,35 @@ static int descend(SpiderSlot *s)
     return 9;
 }
 
+/* Zustand 7, 0x8c0b5e20 -- die Steuerung des Sprungs. Bewegt wird hier
+ * nicht: das macht die Wurzelbewegung der Klammer, die dieser Port nicht
+ * hat. Siehe spider_pool.h, "ZUSTAND 7". */
+static void leap(SpiderSlot *s, const float hero[3])
+{
+    /* Das Tor `koerper[0x1da] < 12` steht offen, solange es keinen
+     * Animationsbildzaehler gibt -- 0 < 12. */
+    s->facing = wrap_angle(s->facing);
+    float d = wrap_angle(atan2f(hero[0] - s->pos[0], hero[2] - s->pos[2]) - s->facing);
+    /* FUN_8c0b5174: clamp(&d, -0.2, +0.2). Als Klemmung geschrieben gleicht
+     * sie den Rest bei |d| < 0,2 in einem Ausdruck exakt aus. */
+    if (d < -SPIDER_LEAP_TURN_CLAMP) d = -SPIDER_LEAP_TURN_CLAMP;
+    if (d >  SPIDER_LEAP_TURN_CLAMP) d =  SPIDER_LEAP_TURN_CLAMP;
+    s->facing += d;
+}
+
+/* Zustand 5, 0x8c0b5f34 -- der Angriff, und er ist ein Tod. */
+static void attack(int i)
+{
+    if (g_tracked >= 0 && g_tracked != i) {
+        int t = g_tracked;
+        if (kill_slot(t) == 1 && g_killed_fn) g_killed_fn(t, 1);
+    }
+    int r = kill_slot(i);
+    if (r >= 0 && g_killed_fn) g_killed_fn(i, r == 1);
+    g_attached = 1;                 /* _DAT_8c25c104 = 1 */
+    fprintf(stderr, "[spider] Platz %d hat den Helden erreicht -- Zustand 5\n", i);
+}
+
 /* Der Zustandswaehler, 0x8c0b57bc..0x8c0b59b4. Siehe spider_pool.h. */
 static int pick_state(SpiderSlot *s, const float hero[3])
 {
@@ -502,6 +537,8 @@ int spider_pool_tick(const float player_pos[3])
         switch (want) {
         case 3:  patrol(&g_slot[i]); break;
         case 4:  chase(&g_slot[i], player_pos); break;
+        case 5:  attack(i); break;
+        case 7:  leap(&g_slot[i], player_pos); break;
         case 9:  want = descend(&g_slot[i]); break;
         case 10:
             /* (0,0,1) um `facing` gedreht, mal 600/Tickrate.
@@ -512,7 +549,8 @@ int spider_pool_tick(const float player_pos[3])
                 g_slot[i].pos[2] += cosf(g_slot[i].facing) * step;
             }
             break;
-        default: break;     /* 1, 2, 5, 6, 7, 8, 11 noch nicht gelesen */
+        default: break;     /* 1 und 6 sind gelesen und LEER; 2, 8 und 11
+                             * sind toter Code (kein Schreiber setzt sie) */
         }
 
         /* Fuer 7, 11 und 9 ueberspringt der DC die Bodenanheftung -- ohne
@@ -576,17 +614,18 @@ void spider_pool_reset_one(int coll_handle)
 }
 
 /* API[542] / FUN_8c0b69a4 */
-int spider_pool_kill(int coll_handle)
+/* FUN_8c0b51f4s Vorratsteil: `+0x00 = 0`, beide Unterobjekte unsichtbar,
+ * `DAT_8c151bf0--`. Nicht dabei: der Eintrag in der Lock-on-Registratur
+ * (`coll+0x1ec`, siehe [[project_perception_target_registry]]) und
+ * `FUN_8c06ffbc`, der Toetungseffekt. Rueckgabe: 1, wenn es der verfolgte
+ * war -- dann setzt der DC zusaetzlich Modus 5 und Ereignis 0x1e/10. */
+static int kill_slot(int i)
 {
-    int i = find_by_coll(coll_handle);
-    if (i < 0) return -1;
-    if (!g_slot[i].alive) return -1;         /* `if (slot->+0x00 == 0) return` */
-
+    if (i < 0 || i >= SPIDER_SLOTS || !g_slot[i].alive) return -1;
     g_slot[i].alive = 0;
     set_visible(g_slot[i].body, 0);
     set_visible(g_slot[i].coll, 0);
     if (g_active > 0) g_active--;
-
     if (i != g_tracked) {
         fprintf(stderr, "[spider] Platz %d erledigt (nicht der verfolgte)\n", i);
         return 0;
@@ -594,6 +633,11 @@ int spider_pool_kill(int coll_handle)
     g_tracked = -1;
     fprintf(stderr, "[spider] Platz %d war der VERFOLGTE -- Modus 5, Ereignis 0x1e\n", i);
     return 1;
+}
+
+int spider_pool_kill(int coll_handle)
+{
+    return kill_slot(find_by_coll(coll_handle));   /* -1 deckt beide Faelle */
 }
 
 /* API[544] / FUN_8c0b6adc -- beide Unterobjekte zaehlen. */
@@ -661,6 +705,11 @@ static int vis_of(int handle)
  * ihr, also muss der Test beide Seiten stellen koennen. */
 static int los_blocked(const float a[3], const float b[3]) { (void)a; (void)b; return 0; }
 static int los_clear  (const float a[3], const float b[3]) { (void)a; (void)b; return 1; }
+
+/* Merkzettel fuer den Toetungsrueckruf im Test. */
+static int t_killed_n, t_killed_slot, t_killed_tracked;
+static void killed_probe(int slot, int was_tracked)
+{ t_killed_n++; t_killed_slot = slot; t_killed_tracked = was_tracked; }
 
 void spider_pool_selftest(void)
 {
@@ -913,8 +962,10 @@ void spider_pool_selftest(void)
 
     SpiderGroundFn ground_saved = g_ground_fn;
     SpiderLosFn    los_saved    = g_los_fn;
+    SpiderKilledFn killed_saved = g_killed_fn;
     g_ground_fn = NULL;              /* sonst zieht der Boden Y mit */
     g_los_fn    = los_blocked;       /* sonst waehlt der Waehler Zustand 4 */
+    g_killed_fn = NULL;              /* kein Skriptereignis aus einem Test */
 
     for (int i = 0; i < SPIDER_SLOTS; i++) g_slot[i].alive = 0;
     g_active = 0; g_tracked = -1;
@@ -1084,6 +1135,11 @@ void spider_pool_selftest(void)
     extern int spider_test_ground(float x, float z, float *out_y);
     g_ground_fn = spider_test_ground;
 
+    /* Der letzte Arm von 19 endet in Zustand 5, und der TOETET seit (509).
+     * Ohne diese Zeile ueberspringt der Tick den Platz und der Abstieg
+     * misst drei unveraenderte Werte -- genau so ist es beim ersten Lauf
+     * passiert. */
+    g_slot[pk].alive = 1;
     g_slot[pk].state = 9;
     g_slot[pk].pos[0] = 0.0f; g_slot[pk].pos[1] = 125.0f; g_slot[pk].pos[2] = 0.0f;
     spider_pool_tick(hero);
@@ -1106,6 +1162,103 @@ void spider_pool_selftest(void)
                 ? "10 je Bild ohne Anheftung, beim Aufsetzen Streifzug + Boden+8"
                 : "ABWEICHUNG");
 
+    /* ---------------------------------------------------------------- */
+    /* Die restlichen Bloecke (todo.md 509).                              */
+    /* ---------------------------------------------------------------- */
+    g_killed_fn = killed_probe;
+    g_ground_fn = NULL;
+    g_los_fn    = los_clear;
+
+    /* 21. Zustand 5 ist ein Tod, und er nimmt den VERFOLGTEN mit. Zwei
+     *     Arme: aus 7 bei 30 Einheiten passiert nichts, bei 10 stirbt die
+     *     Spinne. Ohne den ersten Arm waere "der Angriff toetet" nicht von
+     *     "Zustand 7 toetet immer" zu unterscheiden. */
+    for (int k = 0; k < SPIDER_SLOTS; k++) g_slot[k].alive = 0;
+    g_active = 0; g_tracked = -1;
+    int sa = spider_pool_spawn(0.0f, 0.0f, 0.0f);
+    int sb = spider_pool_spawn(500.0f, 0.0f, 0.0f);
+    g_tracked = sb;                       /* b ist der Verfolgte */
+    t_killed_n = 0; t_killed_slot = -1; t_killed_tracked = -1;
+
+    g_slot[sa].state = 7; g_slot[sa].timer = 0;
+    g_slot[sa].pos[0] = 0.0f; g_slot[sa].pos[1] = 0.0f; g_slot[sa].pos[2] = 0.0f;
+    float far_hero[3] = { 0.0f, 0.0f, 30.0f };
+    spider_pool_tick(far_hero);
+    int far_state = g_slot[sa].state, far_alive = g_slot[sa].alive;
+    int far_kills = t_killed_n;
+
+    g_slot[sa].state = 7; g_slot[sa].timer = 0;
+    g_slot[sa].pos[2] = 0.0f;
+    float near_hero[3] = { 0.0f, 0.0f, 10.0f };
+    spider_pool_tick(near_hero);
+
+    fprintf(stderr, "[spider-test] Angriff: bei 30 Zustand %d lebt %d (%d Tote) | "
+                    "bei 10 Zustand %d lebt %d, Verfolgter %d lebt %d, %d Tote, "
+                    "letzter (Platz %d, verfolgt %d)  %s\n",
+            far_state, far_alive, far_kills,
+            g_slot[sa].state, g_slot[sa].alive, sb, g_slot[sb].alive,
+            t_killed_n, t_killed_slot, t_killed_tracked,
+            (far_state == 7 && far_alive && far_kills == 0 &&
+             g_slot[sa].state == 5 && !g_slot[sa].alive && !g_slot[sb].alive &&
+             t_killed_n == 2 && t_killed_slot == sa && t_killed_tracked == 0 &&
+             g_tracked == -1)
+                ? "erst bei 20 Einheiten, und der Verfolgte faellt mit"
+                : "ABWEICHUNG");
+
+    /* 22. Zustand 7 dreht mit einer KLEMMUNG und bewegt sich nicht. Zwei
+     *     Arme, weil die Klemmung genau darin von der Verfolgung
+     *     abweicht: ein grosser Fehler gibt 0,2, ein kleiner gibt den
+     *     Fehler selbst -- die Verfolgung gaebe auch dort 0,2. */
+    for (int k = 0; k < SPIDER_SLOTS; k++) g_slot[k].alive = 0;
+    g_active = 0; g_tracked = -1;
+    int c = spider_pool_spawn(0.0f, 0.0f, 0.0f);
+    g_slot[c].state = 7; g_slot[c].timer = 0; g_slot[c].facing = 0.0f;
+    g_slot[c].pos[0] = 0.0f; g_slot[c].pos[1] = 0.0f; g_slot[c].pos[2] = 0.0f;
+    float side[3] = { 1000.0f, 0.0f, 0.0f };        /* +90 Grad, weit weg */
+    spider_pool_tick(side);
+    float f_big = g_slot[c].facing;
+    float moved_x = g_slot[c].pos[0], moved_z = g_slot[c].pos[2];
+
+    g_slot[c].state = 7; g_slot[c].facing = 0.0f;
+    g_slot[c].pos[0] = 0.0f; g_slot[c].pos[2] = 0.0f;
+    /* Ziel bei atan2(x, z) = 0.05 rad, weit genug fuer Zustand 7 */
+    float small[3] = { 1000.0f * sinf(0.05f), 0.0f, 1000.0f * cosf(0.05f) };
+    spider_pool_tick(small);
+    float f_small = g_slot[c].facing;
+
+    fprintf(stderr, "[spider-test] Sprungsteuerung: quer -> %.4f (Schritt %.2f/%.2f) | "
+                    "0,05 daneben -> %.4f  %s\n",
+            f_big, moved_x, moved_z, f_small,
+            (fabsf(f_big - SPIDER_LEAP_TURN_CLAMP) < 0.001f &&
+             fabsf(moved_x) < 0.001f && fabsf(moved_z) < 0.001f &&
+             fabsf(f_small - 0.05f) < 0.001f)
+                ? "geklemmt auf 0,2, kleiner Rest exakt, kein Schritt"
+                : "ABWEICHUNG");
+
+    /* 23. Der Ausgang aus Zustand 1 fuehrt ueber 6 -- und nur der Timer
+     *     von API[539] oeffnet ihn. Vier Bilder, weil genau die Abfolge
+     *     der Befund ist: ohne Timer bleibt 1 stehen. */
+    g_los_fn = los_blocked;                 /* damit am Ende 3 herauskommt */
+    g_slot[c].state = 1; g_slot[c].timer = 0; g_slot[c].alive = 1;
+    spider_pool_tick(far_hero);
+    int s_idle = g_slot[c].state;
+    g_slot[c].timer = 2;                    /* API[539] setzt 150 */
+    spider_pool_tick(far_hero);
+    int s_t1 = g_slot[c].state, tm1 = g_slot[c].timer;
+    spider_pool_tick(far_hero);
+    int s_t2 = g_slot[c].state, tm2 = g_slot[c].timer;
+    spider_pool_tick(far_hero);
+    int s_out = g_slot[c].state;
+
+    fprintf(stderr, "[spider-test] Ausgang aus 1: ohne Timer %d, dann %d (Timer %d), "
+                    "%d (Timer %d), danach %d  %s\n",
+            s_idle, s_t1, tm1, s_t2, tm2, s_out,
+            (s_idle == 1 && s_t1 == 6 && tm1 == 1 && s_t2 == 6 && tm2 == 0 &&
+             s_out == 3)
+                ? "1 steht, der Timer schickt ueber 6 in den Streifzug"
+                : "ABWEICHUNG");
+
+    g_killed_fn = killed_saved;
     g_ground_fn = ground_saved;
     g_los_fn    = los_saved;
     memcpy(g_path, path_saved, sizeof(g_path));

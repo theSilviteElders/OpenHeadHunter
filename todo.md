@@ -40914,3 +40914,80 @@ verlangt eine Bootphase, die vor dem Levelarchiv steht -- ein Umbau von `game_ma
 Szenenaufbau, keine Ergänzung. Aus der `--unexplained`-Liste sind noch 22 cd1-Einträge übrig,
 davon nach (490) fünf Themen; das größte ohne eigenes Teilsystem ist die
 Ramirez-Spinnengruppe (`API[539]/[540]/[542]/[544]`, 9 Stellen).
+
+## (496) Ramirez' Spinnen -- fünf APIs, und die Absage war eine Nummer zu groß
+
+(495) nannte die Spinnengruppe als größtes Thema ohne eigenes Teilsystem. Nach der Regel aus
+(491) zuerst die ROM-Rümpfe gelesen -- und dabei stellte sich heraus, dass das „Teilsystem"
+gar keins ist.
+
+### Was da wirklich steht
+
+`API[537]`s Rumpf `FUN_8c0b5380` löst zwei Namen über die Registratur auf und spawnt vier Paare:
+
+    Ramirez_Spiders\Spider        das sichtbare Modell
+    Ramirez_Spiders\Spider_Coll   der Kollisionsstellvertreter
+
+Beide sind **ganz gewöhnliche `.AOB`**, beide liegen unter
+`assets/S41_46_BANK/OBJECT/RAMIREZ_SPIDERS/`, und der Spawner löscht direkt danach ihr
+Sichtbarkeitsbyte -- dasselbe `+3`, das `API[21]`/`[22]` schreiben. Der Vorrat selbst ist ein
+Feld von vier Sätzen bei `&DAT_8c25c108`, Schrittweite **0x3c**:
+
+    +0x00  int   lebt        `FUN_8c0b69a4` bricht ab, wenn 0
+    +0x24  int   Timer       `(fps >> 1) * 5`, hier 150 Ticks
+    +0x34  ptr   Körper
+    +0x38  ptr   Kollision
+
+`api_537`s Kommentar sagte „No mini-boss/spider subsystem exists on this port, so there's
+nothing to spawn". Zum Spawnen braucht es aber gar kein Mini-Boss-System, sondern
+`objman_create_from_aob()` und ein Sichtbarkeitsflag -- beides seit Langem da.
+
+> **Eine Absage kann das richtige Wort und die falsche Größe haben.** „Kein Bosssystem" stimmt;
+> nur hängt an diesem System ein Teil, der keins braucht. Dieselbe Form wie `API[459]`s
+> „needs the VMU block" in (491) -- gültig für das Fortsetzen, zu groß für das Paar.
+
+### Ein Detail, das man erraten hätte
+
+Der Griff, den die Skripte herumreichen, ist das **Kollisionsobjekt**: `FUN_8c0b64cc`
+(zurücksetzen) und `FUN_8c0b69a4` (töten) suchen beide über `+0x38`. Nur `FUN_8c0b6adc`
+(`API[544]`) akzeptiert **beide** Unterobjekte -- und genau dafür gibt es diese API, denn der
+Spieler trifft mal das Modell und mal den Stellvertreter.
+
+Und `API[540](1)` macht **nichts sichtbar**: der DC setzt im `!=0`-Zweig nur das Flag, das
+Zeigen ist Sache des Verhaltens. Nur `API[540](0)` versteckt alle acht und setzt den verfolgten
+Platz auf -1.
+
+### Umgesetzt
+
+Neu `src/spider_pool.{c,h}`; das archivabhängige Erzeugen bleibt in `asb_api.c`, wo der
+Spawnweg schon liegt -- derselbe Schnitt wie bei `seq_puzzle` in (491). Fünf Handler verdrahtet:
+`API[537]`/`[539]`/`[540]`/`[542]`/`[544]`.
+
+Live in Archiv 24 (`S41_46_BANK`):
+
+    [asb] named_res[1] <- assets/S41_46_BANK/OBJECT/RAMIREZ_SPIDERS/SPIDER.AOB
+    [asb] named_res[2] <- assets/S41_46_BANK/OBJECT/RAMIREZ_SPIDERS/SPIDER_COLL.AOB
+    [spider] Vorrat angelegt: 4 von 4 Plaetzen, alle versteckt
+
+Die drei Skripte, die die anderen vier APIs rufen, laufen erst bei ausgelöster Begegnung
+(`DSO_SPIDER.ASB` ist ein Objektskript). Deshalb `HH_SPIDER_TEST=1`, an dem einen Moment
+angehängt, in dem der Vorrat nachweislich frisch ist -- **jede Prüfung mit Kontrollarm**:
+
+    is_part:  Koerper0=1 Kollision0=1 fremd(9999)=0   beide, und nur die
+    reset:    ueber Koerper -> Timer 0, ueber Kollision -> 150   nur die Kollision zaehlt
+    kill:     anderer=0 verfolgter=1 nochmal=0   nur der verfolgte, und nur einmal
+    enable:   enable(1) sichtbar=0, enable(0) sichtbar=0   beide versteckt, wie im ROM
+
+Die zweite Zeile ist die wichtigste: sie belegt, dass der Schlüssel `+0x38` ist und nicht
+`+0x34` -- ein Detail, das in jeder Fassung „funktioniert" hätte, weil beide Griffe zum selben
+Platz gehören, und das nur der Kontrollarm über den Körper sichtbar macht.
+
+Balken 3: 48,0 -> **48,8 % (302/619)**. Unerklärte cd1-Einträge 22 -> **18**.
+
+### Nächster Schritt
+
+Offen an diesem System ist das Verhalten: `FUN_8c0b51f4` (die eigentliche Tötung samt Effekt),
+das Springen entlang des benannten Pfads `Spiders_Path`, das `Spider_Interface`-Widget und die
+vier Klammern des `.AAD`-Manifests (ACTIVATE, JUMP, MOVE, ELECTRIFIED). `API[541]` und
+`API[543]` gehören dazu und sind noch nicht gelesen -- nach dieser Runde lohnt es, sie
+**zuerst** zu lesen statt ihren Etiketten zu glauben.

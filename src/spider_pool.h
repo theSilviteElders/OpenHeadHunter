@@ -226,25 +226,112 @@ void spider_pool_set_ground_fn(SpiderGroundFn fn);
 /* eine schlichte Vektoraddition (76 Aufrufer ROM-weit), `FUN_8c0a7dc8`  */
 /* setzt (0,0,1) und dreht -- dieselbe Konvention wie `object.c`.        */
 /*                                                                      */
-/* WAS HIER NICHT STEHT: was `facing` veraendert. Die Spinne laeuft      */
-/* geradeaus in ihre Blickrichtung; sie auf ihren Pfadpunkt auszurichten */
-/* waere naheliegend und ist NICHT belegt -- diese Steuerung sitzt        */
-/* woanders in den 828 Zeilen. Ohne sie zeigt jede frisch gespawnte      */
-/* Spinne nach +Z (`FUN_8c0b5380` setzt den Winkel auf 0).               */
+/* KORREKTUR zu (506), todo.md (507): dieser Block ist **Zustand 10**,    */
+/* nicht das Verhalten aller Spinnen. `FUN_8c0b5738` verteilt bei         */
+/* 0x8c0b59cc auf neun Zustaende, und 0x8c0b5f8e haengt allein an der     */
+/* Zeile `cmp/eq #10`. Der VORGABEzustand ist 3 (`mov #3,r2` nach         */
+/* @(44,r15), gleich am Funktionsanfang) -- und der laeuft ganz anders,   */
+/* siehe DER STREIFZUG weiter unten. Was (506) "die Bahn" nannte, ist     */
+/* also die Bahn des VERFOLGTEN, nicht die des Streifzugs.                */
 /* ------------------------------------------------------------------ */
 
 #define SPIDER_SPEED_PER_SEC 600.0f     /* 0x8c0b603c */
 
-/* `_DAT_8c25c204` -- der globale Schalter, den FUN_8c0b5738 abfragt.
- * `FUN_8c0b5380` setzt ihn beim Anlegen auf 0, also bewegt sich per
- * Vorgabe nichts; das ist ROM-treu und kein fehlender Aufrufer. */
+/* `_DAT_8c25c204` -- der Schalter, den der Zustand-10-Block abfragt, und
+ * nur der. `FUN_8c0b5380` setzt ihn beim Anlegen auf 0, also bewegt sich
+ * per Vorgabe nichts; das ist ROM-treu und kein fehlender Aufrufer. */
 void spider_pool_set_moving(int on);
 int  spider_pool_moving(void);
 
+/* ------------------------------------------------------------------ */
+/* DER STREIFZUG -- Zustand 3, 0x8c0b5a1c..0x8c0b5c32 (todo.md 507)     */
+/*                                                                      */
+/* Der Vorgabezustand, und damit das, was eine Spinne normalerweise tut. */
+/* Vier Helfer mussten dafuer erst gelesen werden, weil ihre Namen       */
+/* nichts verraten -- und zwei davon haetten, blind benutzt, still das   */
+/* Falsche getan:                                                        */
+/*                                                                      */
+/*   FUN_8c011574(a,b)  = (a.x-b.x)^2 + (a.z-b.z)^2                      */
+/*        QUADRAT, und nur XZ. Die Schwelle 1600.0 ist deshalb ein       */
+/*        Radius von **40** Einheiten, nicht von 1600.                   */
+/*   FUN_8c01dd0e(von,ziel,winkel) = normalisiert(atan2(dx,dz) - winkel) */
+/*        der vorzeichenbehaftete Kursfehler. Ueber FUN_8c098b88, das    */
+/*        atan2(dx, dz) rechnet -- +Z ist 0, dieselbe Konvention wie     */
+/*        `object.c` und wie die Bahn aus (506).                         */
+/*   FUN_8c011526(a,b)  = |a-b|, echte 3D-Laenge (fipr + fsqrt)          */
+/*   FUN_8c0114e0(v,s)  = v normalisieren und auf Laenge s bringen       */
+/*        (fsrra; laesst v unveraendert, wenn |v|^2 == 0)                */
+/*                                                                      */
+/* Der Block, Zeile fuer Zeile:                                          */
+/*                                                                      */
+/*     if (dist2_xz(pos, pfad[jetzt]) < 1600) {    40 Einheiten          */
+/*         vorher = jetzt;  jetzt = FUN_8c0b55b2(satz);                  */
+/*     }                                                                 */
+/*     normalisiere(&facing);                                            */
+/*     d = FUN_8c01dd0e(&pos, &pfad[jetzt].pos, facing);                 */
+/*     if (fabsf(d) > 0.1f) {           ERST DREHEN                      */
+/*         facing += (d < 0) ? -0.1f : +0.1f;                            */
+/*         normalisiere(&facing);                                        */
+/*         return;                <- und in diesem Bild NICHT laufen     */
+/*     }                                                                 */
+/*     v = pfad[jetzt].pos - pos;       DANN LAUFEN                      */
+/*     s = 150.0 / (fps >> 1);                                           */
+/*     if (|pos - pos_vorheriges_bild| < 1.0) s /= 2;                    */
+/*     FUN_8c0114e0(&v, s);  pos += v;                                   */
+/*                                                                       */
+/* Also: **0,1 rad je Tick drehen, dann laufen**. Und zwar mit dem       */
+/* HALBEN Schritt, immer: die Vorbildposition `+0x10` wird ganz am       */
+/* Anfang von `FUN_8c0b5738` aus `+0x04` gefuellt, noch vor jeder        */
+/* Zustandsentscheidung, und dieser Zustand liest sie, BEVOR er etwas    */
+/* bewegt -- der Abstand ist damit stets 0, die Bedingung `< 1.0` stets  */
+/* wahr, der Vollschritt-Zweig aus Zustand 3 unerreichbar. Der Streifzug */
+/* laeuft also mit **75 Einheiten je Sekunde**, 2,5 je Tick.             */
+/*                                                                       */
+/* Dass der Zweig trotzdem gebaut ist, hat einen Grund: Zustand 10 und   */
+/* 11 lesen dasselbe Feld NACH ihrer Bewegung (0x8c0b5eb6, 0x8c0b60ae),  */
+/* dort traegt der Vergleich. Nur EINE Schreibstelle, fuenf Lesestellen; */
+/* welche etwas misst, entscheidet allein die Reihenfolge.               */
+/*                                                                       */
+/* Beachte: gelaufen wird auf den PUNKT zu, nicht in Blickrichtung. Der  */
+/* Winkel dreht nur das Modell -- und sperrt den Schritt, solange er     */
+/* mehr als 0,1 rad daneben liegt.                                       */
+/*                                                                       */
+/* `FUN_8c0b55b2` waehlt den naechsten Punkt: bei mehr als einem         */
+/* Nachbarn per LCG (`FUN_8c0b6cc4(0, n)`, der bestaetigte RNG), und     */
+/* zwar so lange neu, bis er NICHT der zuletzt verlassene ist -- ein     */
+/* Zufallsweg ohne sofortige Kehrtwende. Bei genau einem Nachbarn nimmt  */
+/* er ihn ohne Wuerfeln. Genau dafuer sind `+0x2c` und `+0x30` zwei      */
+/* Felder; (502) sah sie beim Spawn gleich und konnte den Unterschied    */
+/* nicht sehen.                                                          */
+/* ------------------------------------------------------------------ */
+
+#define SPIDER_ARRIVE_DIST2     1600.0f  /* 0x8c0b5b50 -- QUADRAT, XZ */
+#define SPIDER_TURN_RATE        0.1f     /* 0x8c0b5b58 / 0x8c0b5b5c */
+#define SPIDER_PATROL_PER_SEC   150.0f   /* 0x8c0b5c4c */
+
 #define SPIDER_PATH_MAX 64
-void spider_pool_set_path(const float (*points)[3], int count);
+#define SPIDER_PATH_LINKS_MAX 8
+
+/* Der Pfad ist ein GRAPH, kein Ring (todo.md 507).
+ *
+ * `FUN_8c0b55b2` liest je Punkt einen u16-Zaehler bei +0x10 und einen
+ * Zeiger auf eine u16-Liste bei +0x14, bei Schrittweite 0x18 -- also genau
+ * das Feldlayout, das `AgdPathPoint` in `agd_loader.h` schon fuehrt
+ * (pos[3], field, link_count, links). Zwei unabhaengig hergeleitete
+ * Layouts, dieselben Offsets.
+ *
+ * Der Port kopiert die Nachbarlisten hier herein, statt `agd_loader.h`
+ * einzubinden -- derselbe Schnitt wie beim Spawnen und beim Boden. */
+typedef struct {
+    float          pos[3];
+    int            link_count;
+    unsigned short links[SPIDER_PATH_LINKS_MAX];
+} SpiderPathPoint;
+
+void spider_pool_set_path(const SpiderPathPoint *points, int count);
 int  spider_pool_path_count(void);
-int  spider_pool_path_point(int slot);   /* +0x2c/+0x30, oder -1 */
+int  spider_pool_path_point(int slot);        /* +0x2c, oder -1 */
+int  spider_pool_prev_path_point(int slot);   /* +0x30, oder -1 */
 
 /* Die Satzposition (`+0x04`). `spider_pool_tick()` schreibt sie je Bild in
  * das Koerperobjekt, wie FUN_8c0b5738 es tut -- damit gibt es eine Stelle,

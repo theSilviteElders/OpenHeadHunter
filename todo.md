@@ -41629,3 +41629,121 @@ Balken 3 unverändert **49,1 %**.
 Die Winkelsteuerung -- also was zwischen Pfadpunkt und `facing` steht. Zugang wie diesmal: die
 sechs `FUN_8c0b51a4`-Stellen im Disassemblat sind die Orte, an denen ein Winkel normalisiert
 wird; eine davon ist die Steuerung, und das Muster davor sagt welche.
+
+## (507) Der Streifzug -- und (506) hatte den Zustand verwechselt
+
+Die Winkelsteuerung, die (506) als nächsten Schritt benannt hatte, steht an der zweiten der
+sechs `FUN_8c0b51a4`-Stellen (`0x8c0b5b40`). Der Zugang war der angekündigte: nicht die
+Normalisierung selbst lesen, sondern das Muster davor. Was dabei herauskam, ist mehr als eine
+Steuerung -- es ist der **Vorgabezustand** des ganzen Automaten, und damit das, was eine
+Spinne normalerweise tut.
+
+### Zuerst die Korrektur: (506) beschrieb Zustand 10, nicht „die Spinne"
+
+`FUN_8c0b5738` verteilt bei `0x8c0b59cc` auf **neun** Zustände. Der Block, den (506) als „die
+Bahn" implementiert hat -- 600 Einheiten je Sekunde geradeaus in Blickrichtung -- hängt allein
+an `cmp/eq #10`. Und gleich am Funktionsanfang steht
+
+    0x8c0b57b8:  mov #3,r2
+    0x8c0b57ba:  mov.l r2,@(44,r15)
+
+also: **der Vorgabewert des Verteilers ist 3**, und die Zustände 6/7/9/10/11 werden erst durch
+Bedingungen darüber gesetzt (Abstand zum Helden, Animationsstand). (506) hat einen Sonderfall
+implementiert und ihn für die Regel gehalten. Im Port entscheidet jetzt der im Satz stehende
+Zustand: 10 läuft geradeaus, alles andere streift.
+
+> **Ein Block, den man über einen Sprung erreicht hat, ist erst dann „das Verhalten", wenn man
+> weiß, wer sonst noch springt.** Die Sprungtabelle stand die ganze Zeit 150 Zeilen über der
+> Fundstelle.
+
+### Vier Helfer, deren Namen nichts verraten -- und zwei Fallen darin
+
+    FUN_8c011574(a,b)  = (a.x-b.x)^2 + (a.z-b.z)^2      QUADRAT, nur XZ
+    FUN_8c01dd0e(v,z,w) = normalisiert(atan2(dx,dz) - w)  Kursfehler
+    FUN_8c011526(a,b)  = |a-b|                          echte 3D-Länge
+    FUN_8c0114e0(v,s)  = v normalisieren, auf Länge s bringen
+
+Die erste ist die Falle: die Schwelle `1600.0` liest sich wie eine Entfernung, ist aber ein
+**Quadrat** -- der Ankunftsradius ist **40** Einheiten, nicht 1600. Die zweite ist die andere:
+`FUN_8c01dd0e` geht über `FUN_8c098b88`, und das rechnet `atan2(dx, dz)` -- +Z ist 0, dieselbe
+Konvention wie `object.c`. Mit `atan2(dz, dx)` hätte jede Spinne 90 Grad daneben gestanden, und
+zwar plausibel.
+
+### Der Block
+
+    if (dist2_xz(pos, pfad[jetzt]) < 1600) { vorher = jetzt; jetzt = FUN_8c0b55b2(satz); }
+    normalisiere(&facing);
+    d = FUN_8c01dd0e(&pos, &pfad[jetzt].pos, facing);
+    if (fabsf(d) > 0.1f) { facing += (d < 0) ? -0.1f : +0.1f; normalisiere(&facing); return; }
+    v = pfad[jetzt].pos - pos;  s = 150.0 / (fps >> 1);
+    if (|pos - pos_vorbild| < 1.0) s /= 2;
+    FUN_8c0114e0(&v, s);  pos += v;
+
+**Erst drehen, dann laufen** -- solange der Kurs mehr als 0,1 rad daneben liegt, wird in diesem
+Bild kein Schritt gemacht. Gelaufen wird dann auf den **Punkt** zu, nicht in Blickrichtung; der
+Winkel dreht nur das Modell und sperrt den Schritt.
+
+### Der Pfad ist ein Graph -- und das Feldlayout stand schon im Port
+
+`FUN_8c0b55b2` liest je Punkt einen u16-Zähler bei `+0x10` und einen Zeiger auf eine u16-Liste
+bei `+0x14`, bei Schrittweite `0x18`. Das ist Feld für Feld `AgdPathPoint` aus `agd_loader.h`
+(`pos[3]`, `field`, `link_count`, `links`) -- zwei unabhängig hergeleitete Layouts, dieselben
+Offsets. Gewählt wird per LCG (`FUN_8c0b6cc4(0, n)`, der bestätigte RNG), und zwar so lange
+neu, bis der Nachbar **nicht** der zuletzt verlassene ist: ein Zufallsweg ohne sofortige
+Kehrtwende. Genau dafür sind `+0x2c` und `+0x30` zwei Felder -- (502) sah sie beim Spawn gleich
+und konnte den Unterschied nicht sehen.
+
+Der echte `Spiders_Path` der Bank: **16 Punkte, 40 Nachbarschaften.**
+
+### Ein toter Zweig, gefunden weil der Port die Reihenfolge mitportiert hat
+
+Der Selbsttest sagte beim ersten Lauf, der zweite Schritt sei ebenfalls halb -- erwartet war
+voll. Der Port hatte recht und die Erwartung unrecht: `FUN_8c0b5738` kopiert `+0x04` nach
+`+0x10` ganz am Anfang, **vor** der Zustandsentscheidung, und Zustand 3 liest `+0x10`, **bevor**
+er etwas bewegt. Der Abstand ist damit immer 0, die Bedingung `< 1.0` immer wahr, der
+Vollschritt-Zweig aus Zustand 3 **unerreichbar**. Der Streifzug läuft mit 75 Einheiten je
+Sekunde, 2,5 je Tick.
+
+Der Zweig ist trotzdem nicht sinnlos: `+0x10` hat **eine** Schreibstelle und **fünf**
+Lesestellen, und die Zustände 10 und 11 lesen es *nach* ihrer Bewegung (`0x8c0b5eb6`,
+`0x8c0b60ae`). Dort trägt der Vergleich.
+
+> **Ob ein Feld etwas misst, entscheidet die Reihenfolge von Schreiben und Lesen, nicht das
+> Feld.** Dieselbe Zeile ist an der einen Stelle eine echte Geschwindigkeitsregel und an der
+> anderen eine Konstante.
+
+### Gemessen
+
+    [spider-test] Ankunft: 50 Einheiten entfernt -> Punkt 1, 30 entfernt -> Punkt 2
+                  der Radius ist 40, nicht 1600
+    [spider-test] Zufallsweg: aus A nach B angekommen, in 0 von 20 Laeufen zurueck nach A
+                  keine Kehrtwende
+    [spider-test] Streifzug: quer -> Z 0.00, Winkel 1.4708 | ausgerichtet -> Z 2.50
+                  beim Drehen kein Schritt, danach der halbe
+    [spider-test] Schrittweite: 1. Tick 2.50, 2. Tick 2.50, mit echter Vorbildposition 5.00
+                  durch den Tick immer halb -- der Vollschritt ist aus Zustand 3 unerreichbar
+
+Jeder Arm hat seinen Gegenarm: 50 gegen 30 Einheiten (ohne den ersten wäre „1600 Einheiten" mit
+jeder Messung vereinbar gewesen, weil dann immer weitergeschaltet wird), zwanzig Läufe statt
+einem (der DC würfelt, ein Einzellauf hätte C auch zufällig treffen können), quer gegen
+ausgerichtet, und der direkte `patrol()`-Aufruf gegen den Tick -- ohne den letzten sahen „Zweig
+tot" und „Zweig falsch nachgebaut" gleich aus.
+
+### Stand des Spinnensystems
+
+Verdrahtet: sieben APIs, Vorrat, Ereigniskette mit vollem Wertesatz, Wellen alle fünf Sekunden,
+vier Spawnecken, Pfadgraph mit Zufallsweg, Ankunftsradius, Winkelsteuerung, Streifzug,
+Bodenanhaftung, Zustand-10-Bahn. Offen: die **sieben übrigen Zustände** (4, 5, 6, 7, 9, 11 und
+die Bedingungen, die zwischen ihnen umschalten), das `Spider_Interface`-Widget, der
+Tötungseffekt und das Zerrspiel im Nahkampf.
+
+Balken 3 unverändert **49,1 %**.
+
+### Nächster Schritt
+
+Der Verteiler selbst: die ~150 Zeilen zwischen `0x8c0b57bc` und `0x8c0b59cc`, die aus Vorgabe 3
+einen der acht anderen Zustände machen. Dort stehen schon sichtbar zwei Abstandsschwellen
+(`400.0` und `14400.0`, letztere wieder ein Quadrat -- 120 Einheiten) gegen `0x8c2e1a64`, den
+Helden, und mindestens zwei weitere Werte an Ereignis 0x1e (4 und 6), die der bisher
+vierteilige Wertesatz aus (500) nicht kennt. Das ist der Teil, der aus dem Vorrat einen Gegner
+macht.

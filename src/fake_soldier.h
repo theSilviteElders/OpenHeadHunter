@@ -235,6 +235,29 @@ void fake_soldier_set_alert_fn(FakeSoldierAlertFn fn);
 /* Die Erhoehung aus 0x8c05daac. */
 #define FAKE_SOLDIER_ALERT_EYE 80.0f
 
+/* Die zwei Schussklaenge (todo.md 521). Der Feuerzweig ruft
+ *
+ *     FUN_8c0d6462(*0x8c240090, 0, satz, 1.0, 200.0, 5000.0)
+ *     FUN_8c0d6462(*0x8c240090, 1, satz, 1.0, 200.0, 3500.0)
+ *
+ * und `0x8c240090` ist **Gruppe 3 des benannten Klanggruppen-Caches**,
+ * den `docs/formats.md` seit 2026-08-11 vollstaendig indiziert:
+ * `Weapons\Mp5_Shot`, `Weapons\Mp5_Shot_Mec`, `Weapons\Mp5_Reload`.
+ * Die Unterindizes 0 und 1 sind also der Schuss und sein Mechanik-
+ * geraeusch -- die Schuetzen feuern eine **MP5**.
+ *
+ * Zum zweiten Mal in dieser Kette hat die eigene Dokumentation die
+ * Antwort schon gehabt (siehe (518) und `FUN_8c0d80c8`).
+ *
+ * Hereingereicht, weil die Namensaufloesung am Klangwerk haengt. */
+#define FAKE_SOLDIER_SND_REF   200.0f    /* 0x8c0709ec */
+#define FAKE_SOLDIER_SND_MAX_A 5000.0f   /* 0x8c0709e8 */
+#define FAKE_SOLDIER_SND_MAX_B 3500.0f   /* 0x8c0709f8 */
+
+typedef void (*FakeSoldierSoundFn)(const float at[3], int sub_index,
+                                   float ref_dist, float max_dist);
+void fake_soldier_set_sound_fn(FakeSoldierSoundFn fn);
+
 /* Die Heldenposition wird hereingereicht, weil `FUN_8c05da66` sie aus
  * 0x8c2e1a64 liest -- einem Global, das dieses Modul nicht kennt. */
 void fake_soldier_set_hero_pos(const float pos[3]);

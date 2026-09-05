@@ -42768,3 +42768,56 @@ Balken 3 unverändert **50,6 %**.
 `FUN_8c0d6462` -- zwei Klänge mit den Reichweiten 5000 und 3500 über einen 0x5c-Satz-Tisch bei
 0x8c2c1910. Das ist der letzte offene Aufruf dieses Systems. Danach lohnt ein Blick zurück auf
 die cd1-Restliste (sieben Einträge), statt weiter in die Tiefe zu gehen.
+
+## (521) Die Schützen feuern eine MP5 -- und die Antwort stand wieder in der eigenen Doku
+
+Der letzte offene Aufruf des Beschusses:
+
+    FUN_8c0d6462(*0x8c240090, 0, satz, 1.0, 200.0, 5000.0)
+    FUN_8c0d6462(*0x8c240090, 1, satz, 1.0, 200.0, 3500.0)
+
+`0x8c240090` sah nach einem undurchdringlichen Laufzeitgriff aus. Es ist **Gruppe 3 des
+benannten Klanggruppen-Caches**, und `docs/formats.md` indiziert den seit 2026-08-11
+vollständig -- Zeile für Zeile, mit Adresse, Füller und Inhalt:
+
+    0x03  8c240090  8c074458  3 Klaenge:
+          Weapons\Mp5_Shot, Weapons\Mp5_Shot_Mec, Weapons\Mp5_Reload
+
+Unterindex 0 und 1 sind also **Schuss und Mechanikgeräusch**. Die „fake soldiers" feuern eine
+MP5, mit zwei Emittern an derselben Stelle und verschiedenen Reichweiten (200..5000 für den
+Knall, 200..3500 für die Mechanik).
+
+> **Zum zweiten Mal in dieser Kette hatte die eigene Dokumentation die Antwort schon.** Bei (518)
+> war es `projectile.h`, hier `docs/formats.md`. Beide Male hätte ein `grep` vor dem
+> Disassemblieren gereicht.
+
+Verdrahtet über `pos_audio_emitter_start()`, das genau diese Form nimmt (Name, Position,
+ref/max-Radius, Verstärkung, Schleife, Weltraum).
+
+    [fake-test] Schussklaenge: 2 Stueck, Unterindex 0/1, Reichweite 5000/3500
+                zwei je Schuss, 5000 und 3500 -- nicht zweimal derselbe
+
+Der Reichweitenunterschied ist der Beleg: ein Nachbau, der denselben Aufruf zweimal macht, fällt
+genau hier auf.
+
+### `FUN_8c0705a0` ist vollständig
+
+Zielsuche mit Zufallslauf, Kegelklemmung aller drei Achsen, Sichtung, globaler Alarm,
+Feuertor, Projektil aus dem echten Pool, zwei Klänge. 524 Zeilen, ohne eine geratene Konstante.
+
+Was aus dem System noch fehlt, ist nur noch der **Treffertest** gegen den Helden
+(`FUN_8c0470da`, ein Form-gegen-Form-Test, den dieser Port nicht in dieser Gestalt hat) -- er
+wird hereingereicht und ist ohne Rückruf „trifft nicht", also genau der Zweig, den der DC bei
+einem Fehlschuss nimmt.
+
+### Stand
+
+Dreizehn Testarme, kein Ausreißer. Balken 3 unverändert **50,6 % (313/619)**.
+
+### Nächster Schritt
+
+Zurück zur Breite statt in die Tiefe: die cd1-Restliste steht bei sieben Einträgen
+(`533`, `245`, `41`, `444`, `411`, `306`, `261`, `59` minus die inzwischen erledigten). Ein
+frischer `wiring_inventory.py --disc1 --unexplained` sagt, was davon nach dieser Sitzung übrig
+ist -- und (499) hielt fest, dass die Liste als Arbeitsvorrat erschöpft war, was nach zwei
+widerlegten Absagen (490, 472) noch einmal geprüft gehört.

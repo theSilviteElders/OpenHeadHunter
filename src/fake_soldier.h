@@ -136,9 +136,28 @@ void fake_soldier_dump(const char *why);
 /* (0, -5000, 0) -- senkrecht nach unten, genau wohin die zwei Punkte    */
 /* zeigen. Zwei Konventionen, eine Messung, kein Rest.                   */
 /*                                                                       */
-/* WAS HIER NICHT DRIN IST: die zweite Haelfte ab 0x8c0708b6 -- der      */
-/* Schuss selbst (Einschlageffekt, zwei Klangemitter, `FUN_8c05ddcc` als */
-/* Gegneralarm). Und der Treffertest gegen den Helden wird              */
+/* KORREKTUR zu (514), todo.md (515): 0x8c0708b6..0x8c070964 ist NICHT   */
+/* der Schuss, sondern die Kegelklemmung der beiden anderen Achsen --   */
+/* Zeile fuer Zeile dieselbe Prueffolge wie fuer Achse 0, nur mit deren */
+/* Offsets (`extra[k]`, `angle0[k]`, `angle[k]`, `zero[k]`). Alle drei  */
+/* Achsen sind jetzt nachgebaut. Achse 2 bekommt von `API[585]` keine   */
+/* Grenze, ist also auf 0 geklemmt und damit an ihre Ausgangslage       */
+/* genagelt -- der schaerfste Kontrollpunkt im Test.                    */
+/*                                                                      */
+/* DER FEUERZWEIG, gelesen aber NICHT nachgebaut (0x8c070970):          */
+/*                                                                      */
+/*     if (+0x50 != 0) weiter;          schon gefeuert                  */
+/*     +0x54 += 1;                      Schusszaehler                   */
+/*     +0x50 = +0x44;                                                   */
+/*     FUN_8c0d80c8(satz, &lokal, 0, +0x5c, 0);   Klangemitter          */
+/*                                                                      */
+/* Der Grund fuer das Nichtnachbauen ist ein Befund: `+0x44` und        */
+/* `+0x5c` werden vom Erzeuger nur GENULLT. Wer sie fuellt, ist         */
+/* `API[586]`/`FUN_8c07053c` -- das "Laservisier", das damit keine      */
+/* Verzierung ist, sondern die Schussparameter liefert. Ohne es feuert  */
+/* der Schuetze nie, und das ist ROM-treu, kein fehlendes Stueck.       */
+/*                                                                      */
+/* Ebenfalls offen: der Treffertest gegen den Helden wird               */
 /* HEREINGEREICHT statt hier nachgebaut: der DC benutzt `FUN_8c0470da`,  */
 /* einen Form-gegen-Form-Test gegen den `_dec`-Baum, und ihn hier        */
 /* nachzuerfinden waere geraten. Ohne Rueckruf sucht der Schuetze        */

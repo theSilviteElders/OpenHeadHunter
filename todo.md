@@ -42413,3 +42413,56 @@ Die zweite Hälfte: `0x8c0708b6` bis `0x8c0709dc`. Dort stehen `FUN_8c070000`/`F
 (zwei kleine Helfer im selben Modul), `FUN_8c0700e8` (nullt vier Globale bei 0x8c235928) und die
 drei Ausgaben -- Effekt, Klang, Alarm. Der Alarm hat im Port bereits einen Verbraucher
 (`asb_alert_enemies_at()`), also ist das der Faden, an dem zu ziehen ist.
+
+## (515) Was ich für den Schuss hielt, war die Klemmung der anderen zwei Achsen
+
+(514) schloss mit „die Kegelprüfung der zweiten Achse liegt dort [im ungelesenen Teil]". Sie
+liegt bei `0x8c0708b6..0x8c070964` -- und das ist genau der Block, den ich in (513) beim
+Überfliegen für den Schuss gehalten hatte, weil dahinter die Klang- und Alarmaufrufe stehen.
+
+Gelesen ist er dreimal dieselbe Prüffolge, nur mit den Offsets der jeweiligen Achse:
+
+    Achse 0:  Grenze +0x24   Ausgang +0x18   Winkel +0x0c   Versatz +0x30
+    Achse 1:  Grenze +0x28   Ausgang +0x1c   Winkel +0x10   Versatz +0x34
+    Achse 2:  Grenze +0x2c   Ausgang +0x20   Winkel +0x14   Versatz +0x38
+
+Alle drei sind jetzt nachgebaut. Und Achse 2 gibt den schärfsten Kontrollpunkt her, den dieser
+Test hat: `API[585]` übergibt nur **zwei** Winkel, also ist ihre Grenze 0 -- sie muss an ihrer
+Ausgangslage festgenagelt bleiben. Eine übersprungene Achse würde frei driften und sofort
+auffallen.
+
+    [fake-test] Kegel (30 Grad = 0.5236): innen 0.0100/0.0100 | aussen 0.5236/-0.0050
+                | Achse 2 (Grenze 0) 0.0000 -> 0.0000
+
+> **Ein Block, der vor den interessanten Aufrufen steht, ist deshalb nicht ihr Anfang.** Beim
+> Überfliegen sah „Klemmen, dann Klang" wie „zielen, dann schießen" aus; gelesen ist es „zielen,
+> zielen, zielen, dann schießen".
+
+### Der Feuerzweig, gelesen und bewusst nicht nachgebaut
+
+    0x8c070970:
+        if (+0x50 != 0) weiter;             schon gefeuert
+        +0x54 += 1;                         Schusszaehler
+        +0x50 = +0x44;
+        FUN_8c0d80c8(satz, &lokal, 0, +0x5c, 0);    Klangemitter
+
+`+0x44` und `+0x5c` werden vom Erzeuger **nur genullt** -- gefüllt werden sie von
+`API[586]`/`FUN_8c07053c`, dem „Laservisier". Das macht `[586]` zu etwas anderem, als sein Name
+vermuten lässt: es ist keine Verzierung, sondern die Quelle der Schussparameter. Ohne es feuert
+der Schütze nie, und das ist ROM-treu.
+
+> **Ein Feld, das der Erzeuger nur nullt, hat seinen Schreiber woanders -- und der Schreiber
+> sagt, wozu das System gehört.** Dieselbe Bewegung wie bei `+0x4c` in (513), nur eine Ebene
+> weiter.
+
+### Stand
+
+Sieben Testarme, kein Ausreißer. Balken 3 unverändert **50,4 %**. `FUN_8c0705a0` ist damit bis
+`0x8c070970` gelesen und nachgebaut; offen bleiben der Feuerzweig, die zwei Klang-/Alarmaufrufe
+dahinter und der Treffertest.
+
+### Nächster Schritt
+
+`API[586]`/`FUN_8c07053c` -- der eigene 72-Byte-Vorrat mit dem Fehlertext „Too many laser
+sights". Er schreibt `+0x44` und `+0x5c` des Schützensatzes und ist damit das fehlende Glied
+zwischen Zielen und Feuern. Danach ist der Feuerzweig eine Zeile Arbeit statt einer Vermutung.

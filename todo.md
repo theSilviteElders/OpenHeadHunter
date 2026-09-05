@@ -42466,3 +42466,69 @@ dahinter und der Treffertest.
 `API[586]`/`FUN_8c07053c` -- der eigene 72-Byte-Vorrat mit dem Fehlertext „Too many laser
 sights". Er schreibt `+0x44` und `+0x5c` des Schützensatzes und ist damit das fehlende Glied
 zwischen Zielen und Feuern. Danach ist der Feuerzweig eine Zeile Arbeit statt einer Vermutung.
+
+## (516) Das Laservisier ist keine Verzierung -- und der alte Kommentar zog zwei Felder zusammen
+
+`API[586]` stand seit (472) so da:
+
+> „a fixed 72-byte-stride pool (hard-errors ‚Too many laser sights' when full)"
+
+Das sind **zwei verschiedene Felder**. Der Fehlertext hängt an `FUN_8c092ce8`, und dessen Tisch
+liegt bei **0x8c2475f8 mit zehn Einträgen zu 8 Byte** -- je ein **Zeigerpaar**:
+
+    { &schuetze->pos(+0x64),  &schuetze->aktiv(+0x4c) }
+
+Die 72 (0x48) ist die Schrittweite eines *anderen* Feldes bei 0x8c14b288, in das `+0x5c` per
+Index zeigt.
+
+> **Zwei Zahlen aus einer Funktion, die man nicht gelesen hat, verbinden sich im Kommentar zu
+> einer Struktur, die es nicht gibt.** „72-Byte-Vorrat mit dem Fehlertext" war aus dem
+> Fehlertext der einen und der Schrittweite der anderen zusammengesetzt.
+
+### Das Zeigerpaar schließt `+0x4c` ab
+
+Der Visierstrahl wird an der Schützenposition gezeichnet, **solange der Aktivschalter steht**.
+Also: derselbe Schalter, den (513) als Aktivschalter des Beschusses gefunden hat, schaltet auch
+den sichtbaren Strahl. Ein Feld, zwei Verbraucher -- und diesmal ist das kein Widerspruch,
+sondern die Auflösung: das rote Punktvisier erscheint genau dann, wenn der Schütze scharf ist.
+
+### Die Argumente, zurückverfolgt
+
+`FUN_8c02a4c8` ordnet die sechs Werte so zu, dass aus dem Skriptaufruf
+`API[586](arr[i], 1, 2, 10, 4, 50.0)` der Aufruf
+`FUN_8c07053c(satz, 1, 2, 10, 50.0, 4)` wird:
+
+    +0x60 = 1      +0x5c = &feld_0x8c14b288[2 * 0x48]      +0x40 = 10
+    +0x58 = 50.0   +0x44 = 4
+
+Und `+0x44` ist genau der Wert, den der Feuerzweig nach `+0x50` schreibt. Damit schließt sich
+das „schon gefeuert"-Tor nach **einem** Schuss: der Schütze feuert einmal je Scharfschaltung.
+
+Live im Mall-Shop, drei Schützen, drei Visiere:
+
+    [fake] Visier 0 an Platz 0: +0x60=1 +0x5c=[2] +0x40=10 +0x58=50.0 +0x44=4
+    [fake] Visier 1 an Platz 1: ...
+    [fake] Visier 2 an Platz 2: ...
+
+    [fake-test] Visier: Platz 0, sichtbar aus=0 an=1, 11. Visier -> -1
+                zehn Plaetze, und +0x4c schaltet auch den Strahl
+
+Der Aus-Arm ist nötig, weil „sichtbar" ohne ihn auch eine Konstante sein könnte.
+
+`+0x5c` wird als **Index** abgelegt, nicht als Zeiger: das Feld bei 0x8c14b288 ist hier nicht
+nachgebaut, und ein erfundener Zeiger wäre schlechter als eine ehrliche Zahl.
+
+### Stand
+
+Acht Testarme, kein Ausreißer. Balken 3: **50,6 % (313/619)**.
+
+Von der Kette `API[584]`→`[585]`→`[586]`→`[587]` ist damit alles verdrahtet, und von
+`FUN_8c0705a0` alles bis `0x8c070970`. Offen bleibt der Feuerzweig selbst: `FUN_8c0d80c8`
+(Klangemitter, den der Port über die `API[370]`-Familie hat), der Einschlageffekt und
+`FUN_8c05ddcc` als Gegneralarm (`asb_alert_enemies_at()`).
+
+### Nächster Schritt
+
+Der Feuerzweig. Alle drei Ausgaben haben im Port einen Verbraucher, und die Gattertore
+(`+0x50`, `+0x54`, `+0x5c`) sind jetzt gefüllt statt genullt -- die Vorbedingung, die (515) noch
+gefehlt hat. Zugang: `0x8c070970` bis `0x8c0709dc` im Disassemblat.

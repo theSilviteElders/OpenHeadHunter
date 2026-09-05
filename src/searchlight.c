@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 
 typedef struct {
     int   used;
@@ -15,6 +16,11 @@ typedef struct {
     int   target;      /* +0x44 -- objman-Griff des Zielobjekts, oder -1 */
     float size;        /* +0x64 */
     int   fx_obj;      /* +0x70 -- objman-Griff des FX-Modells, oder -1 */
+    int   beam_obj;    /* +0x48 -- das Objekt, das API[556] zuletzt bekam */
+    float yaw;         /* +0x54 */
+    float pitch;       /* +0x58 */
+    float yaw_half;    /* +0x5c */
+    float pitch_half;  /* +0x60 */
 } SearchlightSlot;
 
 static SearchlightSlot g_slot[SEARCHLIGHT_MAX];
@@ -25,7 +31,8 @@ static int g_lightmap = -1;     /* _DAT_8c2d39e4 */
 void searchlight_reset_all(void)
 {
     memset(g_slot, 0, sizeof(g_slot));
-    for (int i = 0; i < SEARCHLIGHT_MAX; i++) { g_slot[i].target = -1; g_slot[i].fx_obj = -1; }
+    for (int i = 0; i < SEARCHLIGHT_MAX; i++)
+        { g_slot[i].target = -1; g_slot[i].fx_obj = -1; g_slot[i].beam_obj = -1; }
     g_count = 0;
     g_fx_type = -1;
     g_lightmap = -1;
@@ -40,7 +47,8 @@ void searchlight_init(int fx_type, int lightmap)
      * dasselbe und laesst sie stehen, damit die Abweichung nicht in eine
      * Richtung geht, die der DC nicht kennt. */
     memset(g_slot, 0, sizeof(g_slot));
-    for (int i = 0; i < SEARCHLIGHT_MAX; i++) { g_slot[i].target = -1; g_slot[i].fx_obj = -1; }
+    for (int i = 0; i < SEARCHLIGHT_MAX; i++)
+        { g_slot[i].target = -1; g_slot[i].fx_obj = -1; g_slot[i].beam_obj = -1; }
     g_count    = 0;
     g_fx_type  = fx_type;
     g_lightmap = lightmap;
@@ -66,7 +74,8 @@ int searchlight_spawn(int mode, const float pos[3], float size, int fx_obj)
     s->mode   = mode;                   /* +0x30 */
     s->size   = size;                   /* +0x64 */
     s->fx_obj = fx_obj;                 /* +0x70 */
-    s->target = -1;
+    s->target   = -1;
+    s->beam_obj = -1;
     if (pos) { s->point[0] = pos[0]; s->point[1] = pos[1]; s->point[2] = pos[2]; }
 
     /* Das FX-Objekt steht dort, wo der Strahl seinen Ursprung hat. Der DC
@@ -132,6 +141,122 @@ float searchlight_radius(int slot)
     return s * s * SEARCHLIGHT_RADIUS_SCALE;
 }
 
+/* ------------------------------------------------------------------
+ * API[556] / FUN_8c0e4584 -- der Richtungsloeser. Grundwahrheit im Header.
+ */
+
+static SearchlightHideFn g_hide_fn;
+void searchlight_set_hide_fn(SearchlightHideFn fn) { g_hide_fn = fn; }
+
+/* Die drei Konstanten stehen als Literale bei 0x8c0e44b4/b8/bc im ROM --
+ * float-2pi, float-pi, float--pi, nicht die double-Werte. */
+#define SL_2PI  6.2831854820251465f
+#define SL_PI   3.1415927410125732f
+
+/* FUN_8c0e4450(fr4 = a, fr5 = b): d = b - a, dann erst nach unten, dann
+ * nach oben gewickelt. Die Reihenfolge ist die des ROMs. */
+float searchlight_angle_delta(float a, float b)
+{
+    float d = b - a;
+    while (d >  SL_PI) d -= SL_2PI;
+    while (d < -SL_PI) d += SL_2PI;
+    return d;
+}
+
+/* FUN_8c0a7ae8: |b - a|, ueber fipr + fsqrt. */
+static float sl_dist(const float a[3], const float b[3])
+{
+    float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+    return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+
+/* acos(dy / D). ABWEICHUNG, benannt: der DC laesst `__in_acoss` den
+ * Bereichsfehler behandeln (errno 0x44c/0x44d) und rechnet mit dem, was
+ * herauskommt; hier wird das Argument geklemmt, damit ein NaN nicht in
+ * die Winkelfelder laeuft. Unterscheiden kann sich das nur dort, wo der
+ * DC selbst kein Ergebnis hat. */
+static float sl_incl(const float p[3], const float target[3])
+{
+    float d = sl_dist(p, target);
+    if (d == 0.0f) return 0.0f;
+    float c = (target[1] - p[1]) / d;
+    if (c >  1.0f) c =  1.0f;
+    if (c < -1.0f) c = -1.0f;
+    return acosf(c);
+}
+
+static float sl_yaw(const float p[3], const float target[3])
+{
+    return atan2f(target[0] - p[0], target[2] - p[2]);   /* +Z ist 0 */
+}
+
+int searchlight_aim(int slot, int obj, const float origin[3],
+                    const float *tx, const float *ty, const float *tz,
+                    int frames)
+{
+    if (slot < 0 || slot >= SEARCHLIGHT_MAX) return 0;
+    SearchlightSlot *s = &g_slot[slot];
+
+    /* Der DC nullt +0x5c und +0x60 als ERSTES, noch vor jedem Test --
+     * die halben Spannen sind also auch nach einem Fruehausstieg 0. */
+    s->yaw_half   = 0.0f;
+    s->pitch_half = 0.0f;
+
+    int solved = 0;
+    if (origin && tx && ty && tz && frames > 0) {
+        float acc[3] = { origin[0], origin[1], origin[2] };  /* r15+44 */
+        float p[3]   = { origin[0], origin[1], origin[2] };  /* r15+32 */
+
+        float yaw0 = sl_yaw(p, s->point);
+        float inc0 = sl_incl(p, s->point);
+        float dmin = 0.0f, dmax = 0.0f;
+        float nmin = inc0, nmax = inc0;
+
+        /* Bild 0 ist der Startpunkt selbst; die Schleife faengt bei 1 an. */
+        for (int i = 1; i < frames; i++) {
+            acc[0] += tx[i];                /* FUN_8c0a78f0: dst += src */
+            acc[1] += ty[i];
+            acc[2] += tz[i];
+            p[0] = acc[0]; p[1] = acc[1]; p[2] = acc[2];
+
+            float yaw = sl_yaw(p, s->point);
+            float inc = sl_incl(p, s->point);
+
+            float dd = searchlight_angle_delta(yaw0, yaw);
+            if (dd   > dmax) dmax = dd;
+            if (dmin > dd)   dmin = dd;
+            if (nmin > inc)  nmin = inc;
+            if (inc  > nmax) nmax = inc;
+        }
+
+        float centre = (yaw0 + dmin)
+                     + 0.5f * searchlight_angle_delta(yaw0 + dmin, yaw0 + dmax);
+        s->yaw        = centre;
+        s->yaw_half   = fabsf(searchlight_angle_delta(centre + dmin,
+                                                      centre + dmax)) * 0.5f;
+        s->pitch      = (nmax + nmin) / 2.0f;
+        s->pitch_half = fabsf(nmax - nmin) / 2.0f;
+        solved = 1;
+    }
+
+    /* Der gemeinsame Schluss -- der DC laeuft hier auch nach beiden
+     * Fruehausstiegen durch. */
+    s->beam_obj = obj;
+    if (g_hide_fn) g_hide_fn(obj);
+    return solved;
+}
+
+float searchlight_yaw(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].yaw : 0.0f; }
+float searchlight_pitch(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].pitch : 0.0f; }
+float searchlight_yaw_half(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].yaw_half : 0.0f; }
+float searchlight_pitch_half(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].pitch_half : 0.0f; }
+int   searchlight_beam_obj(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].beam_obj : -1; }
+
 void searchlight_dump(const char *why)
 {
     fprintf(stderr, "[searchlight] %s: %d Platz/Plaetze, FX-Typ=%d Lightmap=%d\n",
@@ -144,6 +269,9 @@ void searchlight_dump(const char *why)
 }
 
 /* ------------------------------------------------------------------ */
+static int g_hide_count;
+static void sl_test_hide(int obj) { (void)obj; g_hide_count++; }
+
 void searchlight_selftest(void)
 {
     if (!getenv("HH_SEARCHLIGHT_TEST")) return;
@@ -191,6 +319,109 @@ void searchlight_selftest(void)
             tgt0, keep,
             (tgt0 == 0 && keep > 99.0f && keep < 101.0f)
                 ? "Griff gesetzt, Punkt unberuehrt" : "ABWEICHUNG");
+
+    /* ---- API[556], der Richtungsloeser --------------------------- */
+
+    /* 4. Der Winkelabstand wickelt. Der Kontrollarm ist das Paar ohne
+     *    Naht: waere `wrap` ein blosses `b - a`, faende Arm 4a nichts. */
+    float w_seam  = searchlight_angle_delta(3.0f, -3.0f);
+    float w_plain = searchlight_angle_delta(0.1f,  0.3f);
+    fprintf(stderr, "[searchlight-test] Wickel: (3.0 -> -3.0) = %.4f, "
+                    "(0.1 -> 0.3) = %.4f  %s\n", w_seam, w_plain,
+            (w_seam > 0.28f && w_seam < 0.29f &&
+             w_plain > 0.19f && w_plain < 0.21f)
+                ? "+0.2832 statt -6.0, und der Kontrollfall bleibt 0.2"
+                : "ABWEICHUNG");
+
+    /* 5. Es ist acos, nicht asin: ein Ziel SENKRECHT UEBER dem
+     *    Scheinwerfer gibt Neigung 0 (Polarwinkel von +Y). asin haette
+     *    hier pi/2 geliefert -- der Arm druckt beide, damit der
+     *    Unterschied im Log steht und nicht nur in der Zusage. */
+    g_count = 0;
+    float up[3] = { 0.0f, 100.0f, 0.0f };
+    float zero3[3] = { 0.0f, 0.0f, 0.0f };
+    float t0f[3] = { 0.0f, 0.0f, 0.0f };
+    int s5 = searchlight_spawn(0, up, 1.0f, -1);
+    searchlight_aim(s5, -1, zero3, t0f, t0f, t0f, 1);
+    fprintf(stderr, "[searchlight-test] Ziel senkrecht darueber: Neigung %.4f "
+                    "(acos -> 0.0, asin haette %.4f gegeben)  %s\n",
+            searchlight_pitch(s5), 1.5707964f,
+            (fabsf(searchlight_pitch(s5)) < 0.001f)
+                ? "acos, wie der Kern __in_acoss sagt" : "ABWEICHUNG");
+
+    /* 6. Ein stehender Scheinwerfer hat keine Spanne. Der Kontrollarm
+     *    dazu ist Arm 7: dieselbe Anordnung mit Bewegung gibt > 0. */
+    g_count = 0;
+    float tgt6[3] = { 0.0f, 0.0f, 100.0f };
+    float still[3] = { 0.0f, 0.0f, 0.0f };
+    int s6 = searchlight_spawn(0, tgt6, 1.0f, -1);
+    int r6 = searchlight_aim(s6, -1, zero3, still, still, still, 3);
+    fprintf(stderr, "[searchlight-test] Stillstand: Mitte %.4f, halbe Spanne %.5f "
+                    "(3 Bilder ohne Versatz)  %s\n",
+            searchlight_yaw(s6), searchlight_yaw_half(s6),
+            (r6 == 1 && fabsf(searchlight_yaw(s6)) < 0.001f &&
+             searchlight_yaw_half(s6) < 0.001f)
+                ? "Mitte 0 (Ziel auf +Z), Spanne 0" : "ABWEICHUNG");
+
+    /* 7. Die Wurzelbewegung wird AUFSUMMIERT. Zwei Bilder mit je +10 in X
+     *    setzen den Scheinwerfer auf x=20, nicht auf x=10. Beide Zahlen
+     *    stehen im Log, weil sich genau darin die zwei Lesarten von
+     *    FUN_8c0a78f0 unterscheiden. */
+    g_count = 0;
+    float tgt7[3] = { 0.0f, 0.0f, 100.0f };
+    float tx7[3] = { 0.0f, 10.0f, 10.0f };
+    float t07[3] = { 0.0f,  0.0f,  0.0f };
+    int s7 = searchlight_spawn(0, tgt7, 1.0f, -1);
+    searchlight_aim(s7, -1, zero3, tx7, t07, t07, 3);
+    float half7 = searchlight_yaw_half(s7);
+    fprintf(stderr, "[searchlight-test] Summierung: halbe Spanne %.4f "
+                    "(summierend 0.0987, kopierend waere 0.0499)  %s\n", half7,
+            (half7 > 0.097f && half7 < 0.100f)
+                ? "x=20 nach zwei Bildern -- dst += src" : "ABWEICHUNG");
+
+    /* 8. Ueber die +-pi-Naht. Der Scheinwerfer steht bei +Z hinter dem
+     *    Ziel, der Gierwinkel liegt also bei pi und kippt beim Wandern
+     *    auf -pi. Ohne Wickeln waere die halbe Spanne ~pi. */
+    g_count = 0;
+    float tgt8[3] = { 0.0f, 0.0f, 0.0f };
+    float org8[3] = { 0.0f, 0.0f, 100.0f };
+    float tx8[3] = { 0.0f, 5.0f, -10.0f };
+    int s8 = searchlight_spawn(0, tgt8, 1.0f, -1);
+    searchlight_aim(s8, -1, org8, tx8, t07, t07, 3);
+    float half8 = searchlight_yaw_half(s8);
+    fprintf(stderr, "[searchlight-test] Naht: halbe Spanne %.4f "
+                    "(gewickelt ~0.05, ungewickelt waere ~3.14)  %s\n", half8,
+            (half8 > 0.045f && half8 < 0.055f)
+                ? "die Naht kostet nichts" : "ABWEICHUNG");
+
+    /* 9. Der Fruehausstieg. Ohne Clip rechnet der DC nichts, setzt aber
+     *    +0x48 und nullt die halben Spannen -- beides wird geprueft,
+     *    weil ein blosses "return" das erste vergessen wuerde. */
+    g_count = 0;
+    int s9 = searchlight_spawn(0, tgt7, 1.0f, -1);
+    searchlight_aim(s9, -1, zero3, tx7, t07, t07, 3);   /* erst rechnen */
+    float had = searchlight_yaw_half(s9);
+    int r9 = searchlight_aim(s9, 77, zero3, NULL, NULL, NULL, 0);
+    fprintf(stderr, "[searchlight-test] Fruehausstieg: Rueckgabe %d, "
+                    "Spanne vorher %.4f jetzt %.4f, +0x48 = %d  %s\n",
+            r9, had, searchlight_yaw_half(s9), searchlight_beam_obj(s9),
+            (r9 == 0 && had > 0.09f && searchlight_yaw_half(s9) == 0.0f &&
+             searchlight_beam_obj(s9) == 77)
+                ? "nichts gerechnet, Schluss trotzdem gelaufen" : "ABWEICHUNG");
+
+    /* 10. Der Verbergen-Haken laeuft in BEIDEN Zweigen -- der DC faellt
+     *     nach dem Fruehausstieg in denselben Schluss. */
+    g_count = 0;
+    g_hide_count = 0;
+    SearchlightHideFn hf0 = g_hide_fn;
+    searchlight_set_hide_fn(sl_test_hide);
+    int s10 = searchlight_spawn(0, tgt7, 1.0f, -1);
+    searchlight_aim(s10, 5, zero3, tx7, t07, t07, 3);   /* gerechnet */
+    searchlight_aim(s10, 6, zero3, NULL, NULL, NULL, 0); /* Fruehausstieg */
+    searchlight_set_hide_fn(hf0);
+    fprintf(stderr, "[searchlight-test] Verbergen-Haken: %d Aufrufe bei "
+                    "2 Laeufen (gerechnet + Fruehausstieg)  %s\n", g_hide_count,
+            (g_hide_count == 2) ? "beide Zweige" : "ABWEICHUNG");
 
     memcpy(g_slot, saved, sizeof(saved));
     g_count = c0; g_fx_type = t0; g_lightmap = l0;

@@ -20,7 +20,21 @@ typedef struct {
     int   f50;         /* +0x50 */
     int   f54;         /* +0x54 */
     float pos_copy[3]; /* +0x64 -- FUN_8c011130(satz+100, satz) */
+    /* Von API[586]/FUN_8c07053c geschrieben: */
+    int   f40;         /* +0x40 */
+    int   f44;         /* +0x44 -- was der Feuerzweig nach +0x50 legt */
+    float f58;         /* +0x58 */
+    int   f5c_idx;     /* +0x5c -- Index statt Zeiger, siehe Header */
+    int   f60;         /* +0x60 */
 } FakeSoldier;
+
+/* Der Visiertisch bei 0x8c2475f8: zehn Zeigerpaare {&pos, &aktiv}.
+ * Hier als Besitzerindex -- die zwei Zeiger zeigen ohnehin beide in
+ * denselben Satz. */
+static int g_laser[FAKE_SOLDIER_LASER_MAX];
+static int g_laser_count;   /* DAT_8c150e0c */
+
+static int ok(int slot);
 
 static FakeSoldier g_slot[FAKE_SOLDIER_MAX];
 static int g_count;       /* DAT_8c14b41c */
@@ -50,6 +64,7 @@ void fake_soldier_reset_all(void)          /* FUN_8c0703e0 */
     memset(g_slot, 0, sizeof(g_slot));
     g_count = 0;
     g_capacity = 0;
+    g_laser_count = 0;
 }
 
 void fake_soldier_init(int count)          /* FUN_8c07039c / API[584] */
@@ -106,6 +121,42 @@ void fake_soldier_set_field_4c(int slot, float value)
 void fake_soldier_clear_field_48(void)     /* FUN_8c0703f0 */
 {
     for (int i = 0; i < g_count; i++) g_slot[i].f48 = 0;
+}
+
+/* API[586] / FUN_8c07053c */
+int fake_soldier_attach_laser(int slot, int a, int idx, int b, float f, int c)
+{
+    if (!ok(slot)) return -1;
+    FakeSoldier *s = &g_slot[slot];
+    s->f60 = a;          /* r5 */
+    s->f5c_idx = idx;    /* r6 -- Index in das Feld bei 0x8c14b288 */
+    s->f40 = b;          /* r7 */
+    s->f58 = f;          /* fr4 */
+    s->f44 = c;          /* Stackargument */
+
+    if (g_laser_count >= FAKE_SOLDIER_LASER_MAX) {
+        /* Der DC bricht hier ab ("Too many laser sights"); dieser Port
+         * meldet und laesst die Schussparameter trotzdem stehen -- sie
+         * sind schon geschrieben, wie im ROM. */
+        fprintf(stderr, "[fake] Visiertisch voll (%d) -- kein Platz\n",
+                FAKE_SOLDIER_LASER_MAX);
+        return -1;
+    }
+    int l = g_laser_count++;
+    g_laser[l] = slot;
+    fprintf(stderr, "[fake] Visier %d an Platz %d: +0x60=%d +0x5c=[%d] "
+                    "+0x40=%d +0x58=%.1f +0x44=%d\n",
+            l, slot, a, idx, b, f, c);
+    return l;
+}
+
+int fake_soldier_laser_count(void) { return g_laser_count; }
+int fake_soldier_laser_owner(int laser)
+{ return (laser >= 0 && laser < g_laser_count) ? g_laser[laser] : -1; }
+int fake_soldier_laser_visible(int laser)
+{
+    int o = fake_soldier_laser_owner(laser);
+    return ok(o) ? (g_slot[o].f4c != 0.0f) : 0;
 }
 
 int fake_soldier_count(void)    { return g_count; }
@@ -391,6 +442,30 @@ void fake_soldier_selftest(void)
              fabsf(a2_after - a2_before) < 0.001f)
                 ? "innen durchgelassen, aussen geklemmt, Achse 2 festgenagelt"
                 : "ABWEICHUNG");
+
+    /* 8. Das Visier: zehn Plaetze, und seine Sichtbarkeit haengt am
+     *    SELBEN `+0x4c` wie der Beschuss -- das ist der eigentliche Fund
+     *    von (516), also wird genau er geprueft. Zwei Arme, weil "sichtbar"
+     *    ohne den Aus-Arm auch eine Konstante sein koennte. */
+    fake_soldier_init(1);
+    g_laser_count = 0;
+    int t8 = fake_soldier_spawn(a, b, a);
+    int l0 = fake_soldier_attach_laser(t8, 1, 2, 10, 50.0f, 4);
+    int vis_off = fake_soldier_laser_visible(l0);
+    fake_soldier_set_field_4c(t8, 1.0f);
+    int vis_on = fake_soldier_laser_visible(l0);
+
+    for (int k = 1; k < FAKE_SOLDIER_LASER_MAX; k++)
+        fake_soldier_attach_laser(t8, 1, 2, 10, 50.0f, 4);
+    int over_l = fake_soldier_attach_laser(t8, 1, 2, 10, 50.0f, 4);
+
+    fprintf(stderr, "[fake-test] Visier: Platz %d, sichtbar aus=%d an=%d, "
+                    "11. Visier -> %d  %s\n",
+            l0, vis_off, vis_on, over_l,
+            (l0 == 0 && vis_off == 0 && vis_on == 1 && over_l == -1)
+                ? "zehn Plaetze, und +0x4c schaltet auch den Strahl"
+                : "ABWEICHUNG");
+    g_laser_count = 0;
 
     g_hit_fn = hit_saved;
     memcpy(g_slot, saved, sizeof(saved));

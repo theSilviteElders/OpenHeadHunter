@@ -187,6 +187,51 @@ int  fake_soldier_aim_timer(int slot);
 /* +0x30 -- der laufende Zielversatz. */
 const float *fake_soldier_aim_offset(int slot);
 
+/* ------------------------------------------------------------------ */
+/* DAS LASERVISIER -- API[586] / FUN_8c07053c (todo.md 516)             */
+/*                                                                      */
+/* Der alte Kommentar in `api_586` nannte es "a fixed 72-byte-stride    */
+/* pool (hard-errors 'Too many laser sights' when full)". Das sind ZWEI */
+/* verschiedene Felder, die zusammengezogen wurden:                     */
+/*                                                                      */
+/*   0x8c2475f8   10 Eintraege zu **8** Byte -- HIER haengt der         */
+/*                Fehlertext, und ein Eintrag ist ein ZEIGERPAAR:       */
+/*                    {&schuetze->pos(+0x64), &schuetze->aktiv(+0x4c)}  */
+/*   0x8c14b288   Schrittweite **0x48** (72) -- ein anderes Feld, in    */
+/*                das `+0x5c` per Index zeigt.                          */
+/*                                                                      */
+/* Das Zeigerpaar erklaert `+0x4c` endgueltig: der Visierstrahl wird an */
+/* der Schuetzenposition gezeichnet, SOLANGE der Aktivschalter steht.   */
+/* Dasselbe Feld, das (513) als Aktivschalter des Beschusses gefunden   */
+/* hat, ist auch der Sichtbarkeitsschalter des Visiers -- ein Feld,     */
+/* zwei Verbraucher, kein Widerspruch.                                  */
+/*                                                                      */
+/* Die Argumente, aus `FUN_8c02a4c8` zurueckverfolgt. Das Skript ruft   */
+/* `API[586](arr[i], 1, 2, 10, 4, 50.0)`, und daraus wird               */
+/* `FUN_8c07053c(satz, 1, 2, 10, 50.0, 4)`:                             */
+/*                                                                      */
+/*     +0x60 = 1     +0x5c = &feld_0x8c14b288[2 * 0x48]                 */
+/*     +0x40 = 10    +0x58 = 50.0     +0x44 = 4                         */
+/*                                                                      */
+/* `+0x44` ist der Wert, den der Feuerzweig nach `+0x50` schreibt --    */
+/* damit schliesst sich das "schon gefeuert"-Tor nach EINEM Schuss.     */
+/* Der Schuetze feuert also einmal je Scharfschaltung.                  */
+/*                                                                      */
+/* Der Port legt `+0x5c` als INDEX ab, nicht als Zeiger: das Feld bei   */
+/* 0x8c14b288 ist hier nicht nachgebaut, und ein erfundener Zeiger      */
+/* waere schlechter als eine ehrliche Zahl. */
+#define FAKE_SOLDIER_LASER_MAX 10        /* `cmp/eq #10` in FUN_8c092ce8 */
+
+/* API[586] / FUN_8c07053c. Rueckgabe: der Visierplatz, oder -1 wenn die
+ * zehn voll sind (der DC bricht dort mit "Too many laser sights" ab). */
+int fake_soldier_attach_laser(int slot, int a, int idx, int b, float f, int c);
+
+int fake_soldier_laser_count(void);
+int fake_soldier_laser_owner(int laser);   /* welcher Schuetzenplatz */
+/* Der Visierstrahl wird gezeichnet, solange der Aktivschalter steht --
+ * das ist genau der zweite Zeiger des Paares. */
+int fake_soldier_laser_visible(int laser);
+
 /* HH_FAKE_SOLDIER_TEST=1 -- aus API[584] gerufen. */
 void fake_soldier_selftest(void);
 

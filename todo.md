@@ -43363,3 +43363,104 @@ Matrix (`FUN_8c011236`/`FUN_8c011508`), wirft zwei Strahlen, ruft **zweimal `FUN
 -- den Treffertest gegen den Helden, der seit (521) als einziger Teil des Mall-Shop-Hinterhalts
 ausgereicht statt nachgebaut ist -- und schreibt dann `+0x78` und `+0x84`. Genau die zwei
 Felder, die diesem Eintrag fehlen. Derselbe Weg: Disassemblat, nicht Ghidra.
+
+## (530) Ein gesetztes Bit hieß nicht „an" -- und der Lichtkegel hat seine Spitze im Fleck
+
+Beim Weiterlesen von `FUN_8c0e4ac6` fiel zuerst ein Fehler auf, den (529) eine Stunde vorher
+selbst gemacht hatte.
+
+### Der Fehler: `bra` an eine Stelle, die ich nicht angesehen hatte
+
+(529) las das Tor bei `0x8c0e4f84` so:
+
+    tst  #8,r0            ; Modusbit 3
+    bf   0x8c0e4f8c       ; gesetzt -> der Zeitplan
+    bra  0x8c0e5118       ; geloescht -> ???
+
+und schloss daraus „ohne das Bit läuft die Ausrichtung nicht". `0x8c0e5118` ist aber kein
+Ausgang, sondern ein **zweiter Schreibpfad**:
+
+    0x8c0e5118:  slot[+0x4c] = B_gier
+                 slot[+0x50] = B_neig
+                 bra 0x8c0e5150        ; derselbe gemeinsame Weg wie der Zeitplan
+
+Das Bit wählt also den **Zweig**, nicht an/aus: gesetzt = der Zeitplan A↔B aus (529),
+gelöscht = B unmittelbar. Der Port gab bei gelöschtem Bit gar nichts zurück und schrieb
+nichts -- ein echter Fehler, jetzt behoben, und Arm 11 misst nun beide Zweige gegeneinander
+statt „0 gegen 1".
+
+> **Ein `bra` ist kein `rts`.** Ein Sprung aus einem Zweig heraus sieht nach einem Ausstieg
+> aus, solange man das Ziel nicht liest. Die Kosten sind asymmetrisch: das Ziel zu lesen ist
+> ein Blick, es nicht zu lesen war ein falsch dokumentiertes Feld.
+
+### Der Erfassungstest
+
+`0x8c0e5282..0x8c0e533e`, wörtlich:
+
+    v      = normalize(held - (+0x38))          ; vom Lichtfleck zum Helden
+    kegel  = normalize( (1, (+0x64)*0.5, 0) )   ; nur x zaehlt
+    if (dot(strahlrichtung, v) > kegel.x) {
+        FUN_8c0470da(_DAT_8c148ce0, (+0x38), v, 3, &treffer)
+        erfasst = ( |held - (+0x38)| <= |treffer - (+0x38)| )
+    }
+
+Die Spitze des Kegels liegt im **Lichtfleck** (`+0x38`), nicht am Scheinwerfer, und der halbe
+Öffnungswinkel ist `atan((+0x64) * 0.5)` -- dieselbe Größe, aus der (214) den Leuchtradius
+`size^2 * 1150` gerechnet hat. Der Test fragt damit genau das Naheliegende: **liegt der Held
+im Lichtfleck und ist er von dort aus ungehindert sichtbar.**
+
+Bemerkenswert an der Machart: der DC **normalisiert einen Vektor, um einen Kosinus zu
+bekommen**. `(1, h, 0)` normalisiert hat als x-Komponente `1/sqrt(1+h²)` -- der Kosinus des
+halben Öffnungswinkels, ohne einen einzigen Trigonometrieaufruf. Auf einer SH-4 mit `fipr`
+und `fsqrt` ist das billiger als `cos(atan(h))`.
+
+Die Maske 3 kannte dieser Port schon, aus zwei anderen Modulen: `projectile.h` nennt sie
+„the next hit query, mask 3", `fake_soldier.h` benutzt dieselbe Funktion mit Maske 1.
+
+### Drei Helfer, die überall wiederkommen
+
+    FUN_8c011508(v)      v /= |v|            normalisieren   (fipr + fsqrt)
+    FUN_8c0114ac(a, b)   dot(a, b)           Skalarprodukt   (fipr fv0,fv4)
+    FUN_8c011236(d,s,m)  Matrixprodukt       (frchg, XF-Bank)
+    FUN_8c0a792c(d, s)   d -= s              Vektorsubtraktion
+    FUN_8c0a78f0(d, s)   d += s              Vektoraddition  (aus 528)
+
+Und damit erklärt sich rückwirkend eine Zeile aus (512): `API[553]` nullt „0x30 Byte bei
+0x8c2d39b4". 0x30 sind 48 Byte, also **eine 3×4-Matrix** -- und `FUN_8c0e4ac6` schreibt genau
+dorthin das Produkt aus Gier und Neigung und liest die Translationsspalte
+(`+0xc`/`+0x1c`/`+0x2c`) als Strahlrichtung heraus.
+
+### Was hier eine Annahme ist, benannt
+
+`searchlight_aim_direction()` rechnet die **Umkehrung der in (528)/(529) gemessenen
+Winkeldefinitionen**:
+
+    dir = ( sin(neig)*sin(gier), cos(neig), sin(neig)*cos(gier) )
+
+Das ist zwingend, *wenn* die Matrixkette `FUN_8c09a69c` → `FUN_8c011236` dieselbe Konvention
+benutzt -- gelesen ist sie nicht. Deshalb ist die Richtung eine eigene Funktion und kein
+fester Teil des Tests: `searchlight_detect()` nimmt sie auch von außen. Ebenso gewählt und
+nicht gemessen: `SEARCHLIGHT_RAY_LEN` in `game_main.c`, weil dieser Port eine Strecken- und
+keine Strahlabfrage hat.
+
+### Gemessen
+
+Vier neue Arme (jetzt 21 im Modul, 2 in `video_mode`), keine Abweichung:
+
+    [searchlight-test] Modusbit 3: ohne -> -0.7854 (B = -0.7854), mit -> -0.3927 (halbe Rampe)
+    [searchlight-test] Kegel: size 0 -> 1.0000, 2 -> 0.7071, 4 -> 0.4472
+    [searchlight-test] Kegeltest (45 Grad): mittig 1, Kante 0, aussen 0
+    [searchlight-test] Sichtlinie (Held bei 100): Hindernis bei 50 -> 0, bei 500 -> 1
+    [searchlight-test] Richtung: neig 0 -> (0.00, 1.00, 0.00), neig pi/2 gier 0 -> (0.00, -0.00, 1.00)
+
+Der Kegelarm nimmt drei Größen, weil eine allein zu jeder Formel passt; der Kegeltest drei
+Punkte, weil zwei auch zu einem anderen Winkel passen; und die Kante fällt heraus, weil der
+DC `>` prüft und nicht `>=`.
+
+### Nächster Schritt
+
+Der Rest von `FUN_8c0e4ac6` ab `0x8c0e5340`: der **zweite** `FUN_8c0470da`-Aufruf, die
+Schreibvorgänge auf `+0x78` (Ursprung) und `+0x84` (Auslösezeitstempel) -- die zwei Felder,
+die (529) offen lassen musste --, der Eintrag in den Leuchtvorrat bei 0x8c2483ac (Stärke
+70.8, Lebensdauer 3 Bilder, todo.md 214) und `FUN_8c05da66`/`FUN_8c0dc7e4`, hinter denen das
+Ereignis 0x1e stecken dürfte.

@@ -332,10 +332,16 @@ int searchlight_aim_tick(int slot, float now,
 
     float dt = now - s->trigger;                /* +0x84 */
 
-    /* Das Tor steht NACH A und B -- der DC rechnet beide auch dann, wenn
-     * er sie gleich verwirft. Hier steht es genauso, damit die
-     * Zielpunkt-Nachfuehrung oben in beiden Faellen passiert. */
-    if (!(s->mode & SEARCHLIGHT_MODE_AIM)) return 0;
+    /* KORREKTUR (todo.md 530). Modusbit 3 schaltet die Ausrichtung nicht
+     * AB -- es waehlt einen anderen Zweig. Der DC springt bei geloeschtem
+     * Bit nach 0x8c0e5118, und dort steht `+0x4c = B_gier; +0x50 =
+     * B_neig`: der Platz uebernimmt B unmittelbar, ohne Zeitplan.
+     * Gesetztes Bit heisst also nicht "an", sondern "mit Zeitplan". */
+    if (!(s->mode & SEARCHLIGHT_MODE_AIM)) {
+        s->aim_yaw   = by;
+        s->aim_pitch = bp;
+        return 1;
+    }
 
     if (dt < SEARCHLIGHT_LOCK_IN) {
         s->aim_yaw   = by + 2.0f * dt * searchlight_angle_delta(by, ay);
@@ -359,6 +365,60 @@ float searchlight_aim_yaw(int slot)
 float searchlight_aim_pitch(int slot)
 { return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].aim_pitch : 0.0f; }
 
+/* ------------------------------------------------------------------
+ * Der Erfassungstest -- 0x8c0e5282..0x8c0e533e. Grundwahrheit im Header.
+ */
+static SearchlightRayFn g_ray_fn;
+void searchlight_set_ray_fn(SearchlightRayFn fn) { g_ray_fn = fn; }
+
+float searchlight_cone_cos(int slot)
+{
+    /* Der DC normalisiert (1, size*0.5, 0) und liest die x-Komponente.
+     * Genau das steht hier, nicht die aequivalente Kosinusformel --
+     * damit ein size von 0 dasselbe gibt wie dort (naemlich 1.0). */
+    float h = searchlight_size(slot) * 0.5f;
+    return 1.0f / sqrtf(1.0f + h * h);
+}
+
+void searchlight_aim_direction(int slot, float out[3])
+{
+    if (!out) return;
+    float y = searchlight_aim_yaw(slot);
+    float p = searchlight_aim_pitch(slot);
+    float sp = sinf(p);
+    out[0] = sp * sinf(y);
+    out[1] = cosf(p);
+    out[2] = sp * cosf(y);
+}
+
+int searchlight_detect(int slot, const float hero[3], const float *dir)
+{
+    if (slot < 0 || slot >= SEARCHLIGHT_MAX || !hero) return 0;
+    SearchlightSlot *s = &g_slot[slot];
+
+    float d[3];
+    if (dir) { d[0] = dir[0]; d[1] = dir[1]; d[2] = dir[2]; }
+    else     searchlight_aim_direction(slot, d);
+
+    /* v = normalize(held - lichtfleck) */
+    float v[3] = { hero[0] - s->point[0], hero[1] - s->point[1],
+                   hero[2] - s->point[2] };
+    float len = sqrtf(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+    if (len == 0.0f) return 0;
+    v[0] /= len; v[1] /= len; v[2] /= len;
+
+    float dot = d[0]*v[0] + d[1]*v[1] + d[2]*v[2];
+    if (!(dot > searchlight_cone_cos(slot))) return 0;   /* ausserhalb des Kegels */
+
+    /* FUN_8c0470da(welt, +0x38, v, 3, &treffer), dann:
+     * erfasst = |held - +0x38| <= |treffer - +0x38|. Der Abstand des
+     * Helden IST `len`. */
+    if (!g_ray_fn) return 1;                 /* ABWEICHUNG, siehe Header */
+    float hit = g_ray_fn(s->point, v);
+    if (hit < 0.0f) return 1;                /* nichts im Weg */
+    return !(len > hit);
+}
+
 void searchlight_dump(const char *why)
 {
     fprintf(stderr, "[searchlight] %s: %d Platz/Plaetze, FX-Typ=%d Lightmap=%d\n",
@@ -373,6 +433,10 @@ void searchlight_dump(const char *why)
 /* ------------------------------------------------------------------ */
 static int g_hide_count;
 static void sl_test_hide(int obj) { (void)obj; g_hide_count++; }
+static float sl_test_ray_near(const float f[3], const float d[3])
+{ (void)f; (void)d; return 50.0f; }
+static float sl_test_ray_far(const float f[3], const float d[3])
+{ (void)f; (void)d; return 500.0f; }
 
 void searchlight_selftest(void)
 {
@@ -548,13 +612,16 @@ void searchlight_selftest(void)
      *     vereinbar. */
     int s11; SL_SETUP(s11);
     g_slot[s11].mode = 0;
-    int r11a = searchlight_aim_tick(s11, 4.0f, sl_beam, NULL, 0);
+    g_slot[s11].trigger = 1.0f;         /* dt = 0.0 -> der Zeitplan gibt B->A */
+    searchlight_aim_tick(s11, 1.0f, sl_beam, NULL, 0);
+    float m_off = searchlight_aim_yaw(s11);        /* Bit AUS: B unmittelbar */
     g_slot[s11].mode = SEARCHLIGHT_MODE_AIM;
-    int r11b = searchlight_aim_tick(s11, 4.0f, sl_beam, NULL, 0);
-    fprintf(stderr, "[searchlight-test] Modusbit 3: ohne -> %d, mit -> %d, "
-                    "Gier %.4f  %s\n", r11a, r11b, searchlight_aim_yaw(s11),
-            (r11a == 0 && r11b == 1)
-                ? "das Bit schaltet die ganze Ausrichtung" : "ABWEICHUNG");
+    searchlight_aim_tick(s11, 1.25f, sl_beam, NULL, 0);   /* dt = 0.25 */
+    float m_on = searchlight_aim_yaw(s11);
+    fprintf(stderr, "[searchlight-test] Modusbit 3: ohne -> %.4f (B = -0.7854), "
+                    "mit -> %.4f (halbe Rampe -0.3927)  %s\n", m_off, m_on,
+            (m_off < -0.78f && m_off > -0.79f && m_on < -0.39f && m_on > -0.40f)
+                ? "das Bit waehlt den ZWEIG, es schaltet nicht ab" : "ABWEICHUNG");
 
     /* 12. Ein Ziel MIT Clip loescht das Bit; ohne Clip bleibt es stehen. */
     int s12; SL_SETUP(s12);
@@ -642,6 +709,77 @@ void searchlight_selftest(void)
                     "(unveraendert 100)  %s\n", r17, p17 ? p17[2] : -1.0f,
             (r17 == 0 && p17 && p17[2] == 100.0f)
                 ? "uebersprungen, auch die Nachfuehrung" : "ABWEICHUNG");
+    /* ---- der Erfassungstest -------------------------------------- */
+
+    /* 18. Der Kegelwinkel haengt an der GROESSE, quadratisch im Kosinus.
+     *     Drei Groessen, weil eine allein zu jeder Formel passt. */
+    int s18; SL_SETUP(s18);
+    g_slot[s18].size = 0.0f;  float k0 = searchlight_cone_cos(s18);
+    g_slot[s18].size = 2.0f;  float k2 = searchlight_cone_cos(s18);
+    g_slot[s18].size = 4.0f;  float k4 = searchlight_cone_cos(s18);
+    fprintf(stderr, "[searchlight-test] Kegel: size 0 -> %.4f, 2 -> %.4f, "
+                    "4 -> %.4f  %s\n", k0, k2, k4,
+            (fabsf(k0 - 1.0f) < 0.001f &&
+             fabsf(k2 - 0.70711f) < 0.001f &&      /* 1/sqrt(2), halber Winkel 45 Grad */
+             fabsf(k4 - 0.44721f) < 0.001f)        /* 1/sqrt(5)                        */
+                ? "1/sqrt(1+(size*0.5)^2), size 0 gibt 1.0" : "ABWEICHUNG");
+
+    /* 19. Innerhalb und ausserhalb des Kegels. Der Lichtfleck liegt im
+     *     Nullpunkt, der Strahl zeigt auf +Y; bei size 2 ist der halbe
+     *     Winkel 45 Grad. Ein Held bei (0,100,0) ist drin, einer bei
+     *     (100,100,0) genau auf der Kante und einer bei (200,100,0)
+     *     draussen -- drei Punkte, weil zwei auch zu einem anderen
+     *     Winkel passen wuerden. */
+    int s19; SL_SETUP(s19);
+    g_slot[s19].size = 2.0f;
+    g_slot[s19].point[0] = 0.0f; g_slot[s19].point[1] = 0.0f;
+    g_slot[s19].point[2] = 0.0f;
+    SearchlightRayFn ray0 = g_ray_fn;
+    searchlight_set_ray_fn(NULL);
+    float up_dir[3] = { 0.0f, 1.0f, 0.0f };
+    float h_in[3]   = {   0.0f, 100.0f, 0.0f };
+    float h_edge[3] = { 100.0f, 100.0f, 0.0f };
+    float h_out[3]  = { 200.0f, 100.0f, 0.0f };
+    int d_in   = searchlight_detect(s19, h_in,   up_dir);
+    int d_edge = searchlight_detect(s19, h_edge, up_dir);
+    int d_out  = searchlight_detect(s19, h_out,  up_dir);
+    fprintf(stderr, "[searchlight-test] Kegeltest (45 Grad): mittig %d, "
+                    "Kante %d, aussen %d  %s\n", d_in, d_edge, d_out,
+            (d_in == 1 && d_edge == 0 && d_out == 0)
+                ? "die Kante faellt raus -- der DC prueft `>`, nicht `>=`"
+                : "ABWEICHUNG");
+
+    /* 20. Die Sichtlinie. Derselbe Held im Kegel, einmal mit einem
+     *     Hindernis VOR ihm und einmal DAHINTER. Der Kontrollarm ist
+     *     „dahinter": ohne ihn waere „0" auch mit einem kaputten Kegel
+     *     vereinbar. */
+    searchlight_set_ray_fn(sl_test_ray_near);   /* Treffer bei 50 */
+    int los_blocked = searchlight_detect(s19, h_in, up_dir);
+    searchlight_set_ray_fn(sl_test_ray_far);    /* Treffer bei 500 */
+    int los_clear = searchlight_detect(s19, h_in, up_dir);
+    searchlight_set_ray_fn(ray0);
+    fprintf(stderr, "[searchlight-test] Sichtlinie (Held bei 100): "
+                    "Hindernis bei 50 -> %d, bei 500 -> %d  %s\n",
+            los_blocked, los_clear,
+            (los_blocked == 0 && los_clear == 1)
+                ? "|held| <= |treffer|" : "ABWEICHUNG");
+
+    /* 21. Die Richtung ist die Umkehrung der gemessenen Winkel: Neigung
+     *     0 zeigt auf +Y, Neigung pi/2 mit Gier 0 auf +Z. Zwei Faelle,
+     *     weil einer die Achsenzuordnung nicht festlegt. */
+    int s21; SL_SETUP(s21);
+    float dir_a[3], dir_b[3];
+    g_slot[s21].aim_yaw = 0.0f; g_slot[s21].aim_pitch = 0.0f;
+    searchlight_aim_direction(s21, dir_a);
+    g_slot[s21].aim_pitch = 1.5707964f;
+    searchlight_aim_direction(s21, dir_b);
+    fprintf(stderr, "[searchlight-test] Richtung: neig 0 -> (%.2f, %.2f, %.2f), "
+                    "neig pi/2 gier 0 -> (%.2f, %.2f, %.2f)  %s\n",
+            dir_a[0], dir_a[1], dir_a[2], dir_b[0], dir_b[1], dir_b[2],
+            (fabsf(dir_a[1] - 1.0f) < 0.001f && fabsf(dir_a[0]) < 0.001f &&
+             fabsf(dir_b[2] - 1.0f) < 0.001f && fabsf(dir_b[1]) < 0.001f)
+                ? "+Y bei 0, +Z bei pi/2 -- wie acos/atan2 es definieren"
+                : "ABWEICHUNG");
     #undef SL_SETUP
 
     memcpy(g_slot, saved, sizeof(saved));

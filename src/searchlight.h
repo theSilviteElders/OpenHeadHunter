@@ -124,10 +124,11 @@
  *
  * Zwei Tore davor:
  *   - `+0x34` (lebt) muss gesetzt sein, sonst wird der Platz übersprungen.
- *   - **Modusbit 3 (`+0x30 & 8`) muss GESETZT sein**, sonst läuft die ganze
- *     Ausrichtung nicht. Und genau dieses Bit wird weiter oben GELÖSCHT,
- *     wenn das Zielobjekt einen Animationsclip hat -- ein animiertes Ziel
- *     treibt die Ausrichtung selbst, ein unbewegtes überlässt sie hier.
+ *   - **Modusbit 3 (`+0x30 & 8`)** wählt den Zweig: gesetzt = der Zeitplan
+ *     oben, gelöscht = B unmittelbar. Nicht an/aus. Und genau dieses Bit
+ *     wird weiter oben GELÖSCHT, wenn das Zielobjekt einen Animationsclip
+ *     hat -- ein animiertes Ziel überspringt also den Zeitplan und folgt
+ *     seiner eigenen Bewegung.
  *
  * `t` ist `DAT_8c147b28`. Der Port führte dafür zwei widersprechende
  * Beschreibungen: `skillpoint_hud.c` nennt es „seconds since init",
@@ -235,7 +236,10 @@ float searchlight_angle_delta(float a, float b);
  * sich nicht wiederholt. */
 #define SEARCHLIGHT_SWEEP_YAW_PERIOD    2.0f
 #define SEARCHLIGHT_SWEEP_PITCH_PERIOD 11.0f
-/* Modusbit 3 in +0x30. Gesetzt = diese Ausrichtung läuft. */
+/* Modusbit 3 in +0x30. **Nicht** an/aus, sondern die Wahl des Zweigs:
+ * gesetzt = der Zeitplan A<->B unten; gelöscht = B unmittelbar, ohne
+ * Zeitplan (der DC springt dann nach 0x8c0e5118 und schreibt dort
+ * `+0x4c = B_gier; +0x50 = B_neig`). Beide Zweige schreiben. */
 #define SEARCHLIGHT_MODE_AIM 8
 
 /* +0x78 (Ursprung) und +0x84 (Ausloesezeitstempel) haben im ganzen ROM
@@ -265,6 +269,60 @@ int   searchlight_aim_tick(int slot, float now,
                            int target_has_clip);
 float searchlight_aim_yaw(int slot);      /* +0x4c */
 float searchlight_aim_pitch(int slot);    /* +0x50 */
+
+/* ---- Der Erfassungstest (todo.md 530) -----------------------------
+ *
+ * Aus dem Block bei 0x8c0e5282..0x8c0e533e, wörtlich:
+ *
+ *     v      = normalize(held - (+0x38))          ; vom Lichtfleck zum Helden
+ *     kegel  = normalize( (1, (+0x64)*0.5, 0) )   ; nur die x-Komponente zählt
+ *     if (dot(strahlrichtung, v) > kegel.x) {
+ *         FUN_8c0470da(_DAT_8c148ce0, (+0x38), v, 3, &treffer)
+ *         erfasst = ( |held - (+0x38)| <= |treffer - (+0x38)| )
+ *     }
+ *
+ * Der Kegel hat seine Spitze also im **Lichtfleck** (+0x38), nicht am
+ * Scheinwerfer, und sein halber Öffnungswinkel ist `atan((+0x64) * 0.5)`
+ * -- die Größe aus `API[554]`, dieselbe, aus der (214) den Leuchtradius
+ * `size^2 * 1150` gerechnet hat. Der Test fragt damit schlicht: **liegt
+ * der Held im Lichtkegel und ist er von dort aus ungehindert sichtbar.**
+ *
+ * `kegel.x` ist `1/sqrt(1 + (size*0.5)^2)`, also der Kosinus des halben
+ * Öffnungswinkels -- der DC normalisiert einen Vektor, um ihn zu
+ * bekommen, statt einen Kosinus zu rechnen.
+ *
+ * Die Maske 3 kennt dieser Port schon: `projectile.h` nennt sie „the
+ * next hit query, mask 3", `fake_soldier.h` benutzt dieselbe Funktion mit
+ * Maske 1 gegen den `_dec`-Baum.
+ *
+ * WAS HIER EINE ANNAHME IST, benannt. Die Strahlrichtung baut der DC aus
+ * `+0x4c`/`+0x50` über `FUN_8c09a69c` (Euler->Matrix) und `FUN_8c011236`
+ * (Matrixprodukt) und nimmt dann die Translationsspalte von
+ * `_DAT_8c2d39b4` -- ein 3x4-Puffer, und genau die 0x30 Byte, die
+ * `API[553]` nullt. `searchlight_aim_direction()` rechnet stattdessen die
+ * **Umkehrung der in (528)/(529) gemessenen Winkeldefinitionen**:
+ *
+ *     dir = ( sin(neig)*sin(gier), cos(neig), sin(neig)*cos(gier) )
+ *
+ * Das ist zwingend, WENN die Matrixkette dieselbe Konvention benutzt --
+ * gelesen ist sie nicht. Deshalb steht die Richtung als eigene Funktion
+ * da und nicht fest im Test: wer sie besser kennt, reicht sie herein.
+ */
+float searchlight_cone_cos(int slot);
+void  searchlight_aim_direction(int slot, float out[3]);
+
+/* Der Strahlwurf hängt am Kollisionsbaum, also am Level -- deshalb
+ * herausgereicht. Rückgabe: Abstand des ersten Treffers von `from`
+ * entlang `dir`, oder **negativ**, wenn nichts getroffen wurde.
+ * Ohne gesetzten Haken gilt "nichts getroffen", der Held ist dann nur
+ * durch den Kegel begrenzt -- eine ABWEICHUNG, weil der DC dort den
+ * Inhalt seines Trefferpuffers benutzt, was immer darin steht. */
+typedef float (*SearchlightRayFn)(const float from[3], const float dir[3]);
+void searchlight_set_ray_fn(SearchlightRayFn fn);
+
+/* 1 = der Held ist erfasst. `dir` ist die Strahlrichtung; NULL nimmt
+ * `searchlight_aim_direction()`. */
+int  searchlight_detect(int slot, const float hero[3], const float *dir);
 
 void searchlight_dump(const char *why);
 

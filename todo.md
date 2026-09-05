@@ -42127,3 +42127,93 @@ Balken 3: **49,3 % (305/619)**. 25 Testarme, kein Ausreißer. Die cd1-Restliste 
 Scheinwerfersystem 553--556 ist seit (322) verstanden und teilweise verdrahtet; [553] lädt zwei
 benannte Ressourcen, also dieselbe Form, die [397] gerade geschlossen hat -- und die Konstanten
 dazu werden diesmal aus dem Abbild gelesen, nicht aus Ghidras Symbolnamen.
+
+## (512) Das Scheinwerfersystem -- ein Vorrat, dessen Kapazität im Adressabstand steht
+
+`API[553]`..`[556]` waren **vollständig verstanden und vollständig stumm** -- vier Etiketten, vier
+leere Rümpfe. Das ist die teuerste Sorte Eintrag: das Wissen ist da, die Wirkung fehlt.
+
+### Die Tabelle nennt ihre eigene Größe
+
+`FUN_8c0e4264` schreibt bei **0x8C2D3460** mit Schrittweite **0x88**; ein Maximum steht nirgends.
+Es lässt sich trotzdem lesen: das nächste benutzte Global ist `_DAT_8c2d39b0` (der Typindex aus
+`API[553]`), und
+
+    (0x8c2d39b0 - 0x8c2d3460) / 0x88 = 10
+
+Zehn Plätze. Der Korpus hat **genau zehn** Aufrufstellen von `API[554]`, verteilt auf die vier
+Skripte, die auch `[553]` rufen. Die Tabelle ist auf das gebaut, was die Skripte anfordern.
+
+> **Wo keine Grenze steht, steht das nächste Global.** Eine Kapazität, die man aus dem
+> Adressabstand ausrechnet, ist keine Schätzung -- sie ist die Grenze, die der Linker gezogen hat.
+
+### Vier Felder, vier Bedeutungen
+
+    +0x30 Modus   +0x34 lebt   +0x38 Zielpunkt   +0x44 Zielobjekt
+    +0x64 Groesse +0x6c 1.0    +0x70 FX-Objekt
+
+`FUN_8c0e4512` (`API[555]`) ist vier Zeilen: `+0x44 = objekt`, und **nur wenn das nicht 0 ist**,
+`FUN_8c09aeb2(objekt + 8, +0x38)`. Daraus folgt eine prüfbare Vorhersage: der Startpunkt aus
+`API[554]` ist bedeutungslos, weil ihn der erste `[555]`-Aufruf überschreibt. Genau deshalb ist er
+an allen zehn Aufrufstellen byte-identisch `(3534, 915, -2848)`.
+
+### Live gemessen, nicht nur selbstgetestet
+
+Die vier APIs stehen im Korpus **ausschließlich** im Ereignis-0x1e-Zweig ihrer Skripte
+(`LICENCE_A04.ASB` Instr. 587, hinter Sprungtabelleneintrag `0x1e -> 511`). Passiv wird der Zweig
+nie erreicht. Eine Sonde feuert das Ereignis einmal über den **eigenen Verteiler des Spiels** --
+keine erfundene Aufrufstelle, sondern die vorhandene, erreicht auf dem Weg, den das Spiel selbst
+benutzt.
+
+Der erste Versuch lief ins Leere, und der Grund ist lehrreich: `asb_script_dispatch()` setzt nur
+den `pc`; ausgeführt wird erst danach. Die Sonde stand **vor** dem Ereignis-0-Verteiler, und der
+hat den Einsprungpunkt sofort überschrieben.
+
+> **Zwei Verteiler, ein Programmzähler: wer zuerst verteilt, verliert.** Das sah aus wie „das
+> Ereignis kommt nicht an" und war „das Ereignis kommt an und wird eine Zeile später verworfen".
+
+Danach die ganze Kette:
+
+    [searchlight] API[553]: FX='ScanCam' Lightmap='ScanCam_Lightmap_02'
+    [searchlight] init: FX-Typ=3 Lightmap=-1, Vorrat geleert
+    [searchlight] Platz 0: Modus 1, Groesse 0.60 (Radius 414),
+                  Start (3534, 915, -2848), FX-Objekt 66 (Vertices 30)
+    [searchlight] API[555]: Platz 0 zielt auf Objekt 65, Punkt (9360, 393, 2836)
+
+Die letzte Zeile ist der eigentliche Beleg: der Platzhalter **ist** überschrieben, und zwar mit
+der Translation des Zielobjekts -- die Vorhersage aus vier Zeilen Disassemblat, gemessen.
+
+Die Vertexzahl steht dabei, weil „FX-Objekt 66" auch ein Objekt ohne Geometrie sein könnte.
+Dasselbe hatte (511) beim Bankhack schon gelehrt.
+
+### Der Selbsttest, drei Arme
+
+    [searchlight-test] Radius: 0.6 -> 414, 1.5 -> 2588   414 und 2587, wie (214) gelesen hat
+    [searchlight-test] Kapazitaet: 10. Platz -> 9, 11. -> -1   zehn, aus dem Adressabstand
+    [searchlight-test] Ziel 0: Griff 0, Punkt x=100 (Start 100)   Griff gesetzt, Punkt unberuehrt
+
+Der Radius wird an **zwei** Größen geprüft (0.6 und 1.5 sind die beiden, die im Korpus vorkommen),
+weil ein einzelner Wert mit jeder Formel vereinbar wäre. Der Kapazitätsarm misst den zehnten
+*und* den elften. Und der dritte Arm prüft genau den Zweig, den `FUN_8c0e4512` mit `!= 0` schützt.
+
+Er hängt bewusst **nicht** an `API[553]`: ein Selbsttest, den man nicht auslösen kann, misst nichts.
+
+### Nicht nachgebaut, mit Grund
+
+`FUN_8c0e4584` (Richtungslöser, 546 Zeilen) und `FUN_8c0e4ac6` (1507 Zeilen: je Bild zwei Strahlen
+gegen die `.ACT`-Ebene, projizierte Lightmap mit Stärke 70,8 und Lebensdauer 3 Bildern, Ereignis
+0x1e beim Erfassen des Spielers). Beide sind FPU-schwer, und dort ist Ghidras Rendering
+erfahrungsgemäß nicht belastbar -- das braucht das Disassemblat. Der Lightmap-Platz bleibt `-1`,
+weil `API[238]`, derselbe Lader, auf diesem Port ein Stummel ist; das Feld wird trotzdem geführt,
+damit sichtbar bleibt, dass es leer ist und nicht fehlt.
+
+### Stand
+
+Balken 3: **49,8 % (308/619)** -- `API[553]`, `[554]`, `[555]` dazu. Die cd1-Restliste steht bei
+acht.
+
+### Nächster Schritt
+
+`FUN_8c0e4ac6` über das Disassemblat, nicht über Ghidra -- der Strahl ist der sichtbare Teil des
+Systems, und er ist zugleich der vierte bestätigte nicht-skriptgesteuerte Erzeuger von Ereignis
+0x1e. Zugang wie in (508): erst die Konstanten und Aufrufziele auflisten, dann die Zweige.

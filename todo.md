@@ -43148,3 +43148,111 @@ Der Vorrat ist erschöpft, also braucht es eine andere Frage. Die naheliegende: 
 ohne cd1-Aufrufstelle** einmal danach sortieren, welche davon auf cd2 gerufen werden -- das
 sagt, ob dort noch ein Arbeitsvorrat liegt oder ob sie im ganzen Spiel tot sind. `--disc1` ist
 seit (472) die Regel, aber die Frage „gibt es auf cd2 überhaupt etwas" ist selbst noch offen.
+
+## (528) Der Richtungslöser rechnet keine Blickrichtung, sondern eine Winkelhülle
+
+`API[556]` stand seit (512) als der eine offene Punkt der Scheinwerferfamilie: 546 Zeilen
+FPU, „nicht nachgebaut". Ghidras Ausgabe dafür ist Rauschen -- `in_FPSCR_SZ`-Verzweigungen
+um jede einzelne `fmov`. Aus `tools/sh4_disasm.py` gelesen sind es 190 Instruktionen mit
+einer Schleife, und die sagen etwas anderes als der alte Kommentar.
+
+### Zwei Sätze im Kommentar, beide falsch
+
+Der Handler trug seit (235) diese Beschreibung:
+
+> clears two fields (`+0x44`/`+0x40`) of the confirmed `0x88`-byte-stride object-type-slot
+> record (`_DAT_8c24dab8`) ... reads 3 fields at offsets `+0x14`/`+0x24`/`+0x34` of a second
+> object argument (stride `0x10`, bone/skeleton-shaped) ... reads as a **procedural
+> bone-aim/facing-direction solver**
+
+Die Tabelle ist nicht `_DAT_8c24dab8`. Das Literal ist `-0x73d2cb44`, und das ist
+`0x8c2d34bc` = `0x8c2d3460 + 0x5c` -- die modul-eigene Scheinwerfertabelle aus (512). Die
+„geleerten Felder +0x44/+0x40" sind +0x5c/+0x60.
+
+Und `+0x14`/`+0x24`/`+0x34` sind kein knochenförmiger zweiter Datensatz mit Schrittweite
+0x10, sondern `m[3]`/`m[7]`/`m[11]` der 3×4-Objektmatrix -- die **Weltposition**. Dasselbe
+Feldtripel, das `FUN_8c09aeb2` in `API[555]` ausliest.
+
+> **Ein Offsettripel im Abstand 0x10 ist keine Struktur, sondern eine Matrixspalte.** Aus
+> „drei Felder alle 0x10" liest sich ein Datensatz; aus „m[3], m[7], m[11] einer 3×4" liest
+> sich eine Translation. Beide Beschreibungen passen auf dieselben Zahlen, und nur die
+> zweite passt auf den Rest der Funktion.
+
+### Was er wirklich tut
+
+    p    = Weltposition des Scheinwerferobjekts
+    acc  = p
+    gier0 = atan2(ziel.x - p.x, ziel.z - p.z)
+    neig0 = acos((ziel.y - p.y) / |ziel - p|)
+    für Bild i = 1 .. clip->frames-1:
+        acc += wurzelbewegung(clip, Knochen 0, Bild i)      <- SUMMIEREND
+        p    = acc
+        dmin/dmax = min/max von wrap(gier(p) - gier0)
+        nmin/nmax = min/max von neig(p)
+    +0x54 = (gier0+dmin) + 0.5 * wrap(dmax - dmin)      Mitte Gierwinkel
+    +0x5c = |wrap(dmax - dmin)| * 0.5                   halbe Gierspanne
+    +0x58 = (nmax + nmin) / 2                           Mitte Neigung
+    +0x60 = |nmax - nmin| / 2                           halbe Neigungsspanne
+
+Also keine Blickrichtung auf ein Ziel, sondern die **Winkelhülle**, die der Strahl
+überstreichen muss, während der Scheinwerfer seine eigene Animation abläuft. Mitte und
+halbe Spanne, zweimal -- genau die vier Zahlen, die ein Kegel braucht.
+
+### `acos`, nicht `asin` -- und der FID-Name hätte es verdeckt
+
+Der Vertikalwinkel geht auf `0x8c124120`. Ghidras Function-ID-Datenbank hat dort **keinen**
+Namen; sie hat `asinf` an `0x8c124210` gehängt. Die Hitachi-libm legt zu jedem Kern zwei
+gleich aussehende Fehlerbehandlungs-Hüllen, und der Aufruf trifft die erste des Paares:
+
+    0x8c124120 -> __in_acoss  (0x8c126014)      <- hierher geht der Aufruf
+    0x8c124170 -> __in_acoss  (0x8c126014)      <- hier hängt der FID-Name "acosf"
+    0x8c1241c0 -> __in_asins  (0x8c126030)
+    0x8c124210 -> __in_asins  (0x8c126030)      <- hier hängt der FID-Name "asinf"
+    0x8c124260 -> __in_atan2s (0x8c126308)      <- hierher geht der Aufruf
+    0x8c1242b0 -> __in_atan2s (0x8c126308)      <- hier hängt der FID-Name "atan2f"
+
+Der Unterschied ist 90 Grad: `acos` misst den Polarwinkel von +Y, `asin` die Elevation von
+der Waagerechten.
+
+> **Ein FID-Name klebt an einer Adresse, nicht an einem Verhalten.** Wenn eine Bibliothek
+> zwei identische Hüllen um denselben Kern legt, benennt die Datenbank eine davon -- und die
+> andere sieht dann namenlos aus, obwohl sie dasselbe tut. Die Frage, die trägt, ist nicht
+> „wie heißt 0x8c124120", sondern „welchen Kern ruft 0x8c124120". Das ist derselbe Griff wie
+> bei (511)/(527), wo Ghidras Symbolname Backslashes maskierte: **die Zeichenkette am Symbol
+> ist eine Behauptung, der Inhalt an der Adresse ist der Beleg.**
+
+### Zwei weitere Dinge, die nur das Disassemblat sagt
+
+`FUN_8c0a78f0` ist `dst[i] += src[i]`, kein Kopieren -- die Wurzelbewegung wird also Bild
+für Bild **aufaddiert**, ohne Zurücksetzen. Und `FUN_8c0e4450(a, b)` ist `wrap(b - a)` auf
+(−π, π] mit den Literalen bei 0x8c0e44b4/b8/bc (float-2π, float-π, float-−π). Deshalb kostet
+eine Wanderung über die ±π-Naht nichts.
+
+Der gemeinsame Schluss -- den auch **beide Frühausstiege** durchlaufen: `+0x48 = obj`, dann
+werden alle Flächen des Objekts unsichtbar gesetzt (`obj+0x1a4[i] = 0` für `i < objtyp->[6]`,
+dieselbe Tabelle wie in `map_hud.c`) und `obj+3 = 1`. Das Modell verschwindet also; was man
+sieht, zeichnet erst `FUN_8c0e4ac6`.
+
+### Gemessen
+
+Zehn Arme in `searchlight_selftest()` (drei alte, sieben neue), keine Abweichung:
+
+    [searchlight-test] Wickel: (3.0 -> -3.0) = 0.2832, (0.1 -> 0.3) = 0.2000
+    [searchlight-test] Ziel senkrecht darueber: Neigung 0.0000 (asin haette 1.5708 gegeben)
+    [searchlight-test] Stillstand: Mitte 0.0000, halbe Spanne 0.00000
+    [searchlight-test] Summierung: halbe Spanne 0.0987 (kopierend waere 0.0499)
+    [searchlight-test] Naht: halbe Spanne 0.0500 (ungewickelt waere ~3.14)
+    [searchlight-test] Fruehausstieg: Rueckgabe 0, +0x48 = 77
+    [searchlight-test] Verbergen-Haken: 2 Aufrufe bei 2 Laeufen
+
+Die drei mittleren sind die eigentlichen Belege, und jeder druckt **beide** Zahlen -- den
+gemessenen Wert und den, den die verworfene Lesart geliefert hätte. Arm 6 (Stillstand) ist
+der Kontrollfall zu Arm 7: dieselbe Anordnung ohne Bewegung gibt Spanne 0, also misst Arm 7
+die Bewegung und nicht die Anordnung.
+
+### Nächster Schritt
+
+`FUN_8c0e4ac6`, der Strahl selbst -- 1507 Zeilen, und jetzt gibt es den Kegel, den er
+braucht. Die Hülle aus (528) liefert ihm Mitte und Spanne; was fehlt, ist die
+Strahl-gegen-`.ACT`-Ebene und der Eintrag in den Leuchtvorrat bei 0x8c2483ac. Dieselbe
+Methode: Disassemblat statt Ghidra.

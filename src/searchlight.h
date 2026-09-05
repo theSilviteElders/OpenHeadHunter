@@ -40,16 +40,69 @@
  *             Objektmatrix wird zum Zielpunkt. Damit ueberschreibt der
  *             erste [555]-Aufruf den Startpunkt aus [554]; genau deshalb
  *             ist der an allen zehn Aufrufstellen byte-identisch.
- *   API[556]  FUN_8c0e4584  der Richtungsloeser, 546 Zeilen FPU. NICHT
- *             nachgebaut -- siehe unten.
+ *   API[556]  FUN_8c0e4584  der Richtungsloeser. NACHGEBAUT (todo.md 528),
+ *             aus dem Disassemblat; siehe den zweiten Block unten.
  *
- * WAS HIER NICHT DRIN IST. `FUN_8c0e4584` (die Ausrichtung des Strahls) und
+ *     +0x48  ptr    das Strahlobjekt   aus API[556]
+ *     +0x54  float  MITTE Gierwinkel   aus API[556]
+ *     +0x58  float  MITTE Neigung      aus API[556]
+ *     +0x5c  float  HALBE Gierspanne   aus API[556]
+ *     +0x60  float  HALBE Neigungsspanne
+ *
+ * DER RICHTUNGSLOESER (todo.md 528). Ghidras Ausgabe fuer `FUN_8c0e4584`
+ * ist unbrauchbar (546 Zeilen `in_FPSCR_SZ`-Rauschen); das hier steht aus
+ * `tools/sh4_disasm.py`. Er rechnet KEINE Blickrichtung auf ein Ziel,
+ * sondern die WINKELHUELLE, die der Strahl braucht, waehrend sich der
+ * Scheinwerfer laengs seines eigenen Clips bewegt:
+ *
+ *     p    = Weltposition des Objekts (m[3]/m[7]/m[11], also +0x14/+0x24/+0x34)
+ *     acc  = p
+ *     gier = atan2(ziel.x - p.x, ziel.z - p.z)       ; +Z ist 0
+ *     neig = acos((ziel.y - p.y) / |ziel - p|)       ; Polarwinkel VON +Y
+ *     fuer Bild i = 1 .. clip->frames-1:
+ *         acc += wurzelbewegung(clip, Knochen 0, Bild i)   ; SUMMIEREND
+ *         p    = acc
+ *         gier/neig neu; dmin/dmax = min/max von wrap(gier - gier0),
+ *         nmin/nmax = min/max der Neigung
+ *     +0x54 = (gier0+dmin) + 0.5 * wrap(dmax - dmin)     ; Mitte
+ *     +0x5c = |wrap(dmax - dmin)| * 0.5                  ; halbe Spanne
+ *     +0x58 = (nmax + nmin) / 2
+ *     +0x60 = |nmax - nmin| / 2
+ *
+ * Drei Dinge, die nur das Disassemblat sagt:
+ *
+ *   1. Es ist `acos`, nicht `asin`. Der Aufruf geht auf 0x8c124120, und
+ *      Ghidras FID-Datenbank hat DORT keinen Namen -- sie hat `asinf` an
+ *      0x8c124210 gehaengt. Die Hitachi-libm legt zu jedem Kern ZWEI
+ *      gleich aussehende Fehlerbehandlungs-Huellen; der Aufruf trifft die
+ *      erste des Paares, die FID-Namen sitzen auf der zweiten.
+ *      Entscheidend ist der Kern: 0x8c124120 ruft `__in_acoss`
+ *      (0x8c126014), 0x8c124210 ruft `__in_asins` (0x8c126030). Also
+ *      Polarwinkel von +Y, nicht Elevation von der Waagerechten -- ein
+ *      Unterschied von 90 Grad, und der FID-Name haette ihn verdeckt.
+ *   2. Die Wurzelbewegung wird AUFSUMMIERT (`FUN_8c0a78f0` ist
+ *      `dst += src`, kein Kopieren). Der Abtaster `FUN_8c020296` liefert
+ *      pro Bild drei Werte aus den Kanaelen bei `clip->[0x10] + 0*0x20`
+ *      (+4/+0xc/+0x14), und die addiert der DC auf die Startposition
+ *      DRAUF -- Bild fuer Bild, ohne Zuruecksetzen.
+ *   3. Der Winkelabstand kommt aus `FUN_8c0e4450(a, b)` = `wrap(b - a)`
+ *      auf (-pi, pi]. Deshalb ist eine Wanderung ueber die +-pi-Naht eine
+ *      KLEINE Spanne und keine von fast 2pi.
+ *
+ * Der gemeinsame Schluss (beide Zweige, auch der Fruehausstieg):
+ * `+0x48 = obj`, dann werden ALLE Flaechen des Objekts unsichtbar gesetzt
+ * (`obj+0x1a4[i] = 0` fuer `i < objtyp->[6]`, dieselbe
+ * Flaechen-Sichtbarkeitstabelle wie in `map_hud.c`) und `obj+3 = 1`. Das
+ * Modell verschwindet also; was man sieht, zeichnet erst `FUN_8c0e4ac6`.
+ * Dieser Port reicht das ueber `searchlight_set_hide_fn()` heraus, weil
+ * die Flaechenliste am Modell und damit am Archiv haengt.
+ *
+ * WAS HIER NICHT DRIN IST.
  * `FUN_8c0e4ac6` (1507 Zeilen: je Bild zwei Strahlen gegen die `.ACT`-Ebene,
  * Eintrag einer projizierten Lightmap in den 10-Platz-Leuchtvorrat bei
  * 0x8c2483ac mit Staerke 70.8 und Lebensdauer 3 Bildern, und beim Erfassen
- * des Spielers Ereignis 0x1e). Beide sind FPU-schwer, und Ghidras Rendering
- * ist dort nicht belastbar -- das braucht das Disassemblat, nicht dieses
- * Modul. Was hier steht, ist der VORRAT: anlegen, spawnen, zielen.
+ * des Spielers Ereignis 0x1e). Auch das ist FPU-schwer, und Ghidras
+ * Rendering ist dort nicht belastbar -- das braucht das Disassemblat.
  */
 #ifndef HH_SEARCHLIGHT_H
 #define HH_SEARCHLIGHT_H
@@ -94,6 +147,39 @@ const float *searchlight_point(int slot);   /* +0x38, oder NULL */
  * benutzbar ist, bevor der Strahl selbst steht. */
 float searchlight_radius(int slot);
 #define SEARCHLIGHT_RADIUS_SCALE 1150.0f
+
+/* ---- API[556] / FUN_8c0e4584: der Richtungsloeser ------------------
+ *
+ * Die Wurzelbewegungsspur kommt kanalweise herein -- genau so, wie der DC
+ * sie abtastet (drei unabhaengige Kanaele, kein verschraenktes Feld), und
+ * genau so, wie `AoaClip.pos_tracks` sie fuehrt: `[Platz][3][Bilder]`.
+ * `tx`/`ty`/`tz` zeigen auf die drei Bild-Reihen des Platzes 0.
+ *
+ * `origin`  Weltposition des Scheinwerferobjekts (m[3]/m[7]/m[11]).
+ * NULL bei einem der Zeiger oder `frames <= 0` ist der FRUEHAUSSTIEG:
+ * der DC springt an derselben Stelle (kein Clip) zum Schluss, rechnet
+ * also nichts, macht den Rest aber trotzdem.
+ *
+ * Rueckgabe: 1 wenn gerechnet wurde, 0 beim Fruehausstieg. */
+int searchlight_aim(int slot, int obj, const float origin[3],
+                    const float *tx, const float *ty, const float *tz,
+                    int frames);
+
+float searchlight_yaw(int slot);          /* +0x54 Mitte Gierwinkel  */
+float searchlight_pitch(int slot);        /* +0x58 Mitte Neigung     */
+float searchlight_yaw_half(int slot);     /* +0x5c halbe Gierspanne  */
+float searchlight_pitch_half(int slot);   /* +0x60 halbe Neigung     */
+int   searchlight_beam_obj(int slot);     /* +0x48                   */
+
+/* Der Schluss von FUN_8c0e4584: alle Flaechen des Objekts verbergen und
+ * obj+3 auf 1 setzen. Haengt am Modell, also am Archiv -- deshalb
+ * herausgereicht. Ohne gesetzten Haken passiert an der Stelle nichts. */
+typedef void (*SearchlightHideFn)(int obj);
+void searchlight_set_hide_fn(SearchlightHideFn fn);
+
+/* `FUN_8c0e4450(a, b)` = `wrap(b - a)` auf (-pi, pi]. Oeffentlich, weil
+ * der Strahl (FUN_8c0e4ac6) dieselbe Funktion braucht. */
+float searchlight_angle_delta(float a, float b);
 
 void searchlight_dump(const char *why);
 

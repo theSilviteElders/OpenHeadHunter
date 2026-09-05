@@ -9,6 +9,7 @@
 
 typedef struct {
     int   used;
+    int   f94;         /* +0x94 -- Zielzaehler */
     float pos[3];      /* +0x00 */
     float angle[3];    /* +0x0c -- laufend */
     float angle0[3];   /* +0x18 -- Ausgangslage */
@@ -19,12 +20,14 @@ typedef struct {
     int   f50;         /* +0x50 */
     int   f54;         /* +0x54 */
     float pos_copy[3]; /* +0x64 -- FUN_8c011130(satz+100, satz) */
-    int   f94;         /* +0x94 */
 } FakeSoldier;
 
 static FakeSoldier g_slot[FAKE_SOLDIER_MAX];
 static int g_count;       /* DAT_8c14b41c */
 static int g_capacity;    /* DAT_8c14b420 */
+static FakeSoldierHitFn g_hit_fn;
+
+void fake_soldier_set_hit_fn(FakeSoldierHitFn fn) { g_hit_fn = fn; }
 
 /* FUN_8c098b88(&out, a, b): dx = b.x-a.x, dy = a.y-b.y, dz = b.z-a.z;
  * out[0] = asin(dy / |d|), out[1] = atan2(dx, dz), out[2] = 0.
@@ -116,6 +119,93 @@ const float *fake_soldier_angle0(int slot) { return ok(slot) ? g_slot[slot].angl
 float fake_soldier_field_4c(int slot)      { return ok(slot) ? g_slot[slot].f4c    : 0.0f; }
 int   fake_soldier_field_48(int slot)      { return ok(slot) ? g_slot[slot].f48    : 0; }
 
+/* FUN_8c01143a: die drei Winkel -> 3x4-Matrix. Dieselben Terme, die
+ * `object.c` seit dem Rotations-Fix aus dem ROM fuehrt (0x8c011434);
+ * gebraucht wird hier nur die dritte Zeile, weil der gedrehte Vektor
+ * (0, 0, R) ist und `FUN_8c09aee0` als ZEILENVEKTOR multipliziert. */
+int fake_soldier_aim_dir(int slot, float out[3])
+{
+    if (!ok(slot) || !out) return 0;
+    const float *r = g_slot[slot].angle;
+    float sa = sinf(r[0]), ca = cosf(r[0]);
+    float sb = sinf(r[1]), cb = cosf(r[1]);
+    float sc = sinf(r[2]), cc = cosf(r[2]);
+    out[0] = FAKE_SOLDIER_RANGE * (ca * sb * cc + sa * sc);
+    out[1] = FAKE_SOLDIER_RANGE * (ca * sb * sc - sa * cc);
+    out[2] = FAKE_SOLDIER_RANGE * (ca * cb);
+    return 1;
+}
+
+/* FUN_8c06f62c -- eine Winkelkomponente auf den Grundbereich bringen. */
+static float wrap_pi(float a)
+{
+    while (a < -3.1415927f) a += 6.2831855f;
+    while (a >  3.1415927f) a -= 6.2831855f;
+    return a;
+}
+
+/* FUN_8c0705a0, erste Haelfte. Siehe fake_soldier.h. */
+void fake_soldier_tick(void)
+{
+    fake_soldier_clear_field_48();          /* FUN_8c0703f0, je Bild */
+
+    for (int i = 0; i < g_count; i++) {
+        FakeSoldier *s = &g_slot[i];
+        if (!s->used) continue;
+        if (s->f4c == 0.0f) continue;       /* entschaerft -- der DC ueberspringt */
+
+        float dir[3];
+        if (!fake_soldier_aim_dir(i, dir)) continue;
+        float end[3] = { s->pos_copy[0] + dir[0],
+                         s->pos_copy[1] + dir[1],
+                         s->pos_copy[2] + dir[2] };
+
+        if (g_hit_fn && g_hit_fn(s->pos_copy, end)) {
+            s->f48 = 1;                     /* +0x48 = 1 */
+            s->f54 = 0;                     /* +0x54 = 0 */
+        } else {
+            /* `+0x94` zaehlt herunter; ausgeloest wird, wenn der ALTE Wert
+             * 0 war -- also alle 16 Bilder, nicht alle 15. */
+            int old = s->f94;
+            s->f94 = old - 1;
+            if (old == 0) {
+                s->f94 = FAKE_SOLDIER_AIM_TICKS;
+                for (int k = 0; k < 3; k++) {
+                    int r = (rand() % 10) - 5;          /* FUN_8c0b6cc4(-5, 5) */
+                    s->zero[k] += (float)r * FAKE_SOLDIER_WANDER;
+                    if (s->zero[k] >  FAKE_SOLDIER_WANDER_MAX)
+                        s->zero[k] =  FAKE_SOLDIER_WANDER_MAX;
+                    else if (-FAKE_SOLDIER_WANDER_MAX > s->zero[k])
+                        s->zero[k] = -FAKE_SOLDIER_WANDER_MAX;
+                }
+            }
+        }
+
+        /* winkel += versatz, dann die Abweichung von der Ausgangslage
+         * gegen den Kegel aus `+0x24` klemmen. Der DC prueft Achse 0
+         * gegen `extra[0]`; die zweite Achse liegt im ungelesenen Teil,
+         * also bleibt sie hier unangetastet statt geraten zu werden. */
+        for (int k = 0; k < 3; k++) s->angle[k] += s->zero[k];
+
+        float lim = s->extra[0];
+        if (lim > 0.0f) {
+            float dev = wrap_pi(s->angle[0] - s->angle0[0]);
+            if (-lim > dev) {
+                s->angle[0] = s->angle0[0] - lim;
+                s->zero[0]  =  FAKE_SOLDIER_BOUNCE;
+            } else if (dev > lim) {
+                s->angle[0] = s->angle0[0] + lim;
+                s->zero[0]  = -FAKE_SOLDIER_BOUNCE;
+            }
+        }
+    }
+}
+
+int fake_soldier_locked(int slot)    { return ok(slot) ? g_slot[slot].f48 : 0; }
+int fake_soldier_aim_timer(int slot) { return ok(slot) ? g_slot[slot].f94 : 0; }
+const float *fake_soldier_aim_offset(int slot)
+{ return ok(slot) ? g_slot[slot].zero : NULL; }
+
 void fake_soldier_dump(const char *why)
 {
     fprintf(stderr, "[fake] %s: %d von %d Plaetzen\n", why ? why : "", g_count, g_capacity);
@@ -179,6 +269,113 @@ void fake_soldier_selftest(void)
              fake_soldier_field_48(s3) == 0)
                 ? "nur 0x4c, 0x48 unberuehrt" : "ABWEICHUNG");
 
+    /* ---------------------------------------------------------------- */
+    /* Das Zielen (todo.md 514).                                          */
+    /* ---------------------------------------------------------------- */
+    FakeSoldierHitFn hit_saved = g_hit_fn;
+    g_hit_fn = NULL;                    /* nichts getroffen -> der Suchzweig */
+
+    /* 4. Die Zielrichtung, gegen die ECHTE Aufstellung geprueft. Der
+     *    Schuetze aus dem Mall-Shop steht auf y=1986 und zielt auf y=830
+     *    bei gleichem XZ -- die Richtung muss (0, -5000, 0) sein. Der
+     *    Kontrollarm zielt nach +Z und muss (0, 0, +5000) geben; ohne ihn
+     *    waere "senkrecht nach unten" auch mit einer Formel vereinbar, die
+     *    IMMER nach unten zeigt. */
+    fake_soldier_init(2);
+    float sh[3] = { 624.0f, 1986.0f, 22952.0f };
+    float tg[3] = { 624.0f,  830.0f, 22952.0f };
+    int d0 = fake_soldier_spawn(sh, tg, a);
+    float fwd[3] = { 0.0f, 0.0f, 100.0f };
+    int d1 = fake_soldier_spawn(a, fwd, a);
+    float v0[3], v1[3];
+    fake_soldier_aim_dir(d0, v0);
+    fake_soldier_aim_dir(d1, v1);
+    fprintf(stderr, "[fake-test] Zielrichtung: nach unten (%.0f, %.0f, %.0f) | "
+                    "nach +Z (%.0f, %.0f, %.0f)  %s\n",
+            v0[0], v0[1], v0[2], v1[0], v1[1], v1[2],
+            (fabsf(v0[0]) < 1.0f && fabsf(v0[1] + FAKE_SOLDIER_RANGE) < 1.0f &&
+             fabsf(v0[2]) < 1.0f &&
+             fabsf(v1[0]) < 1.0f && fabsf(v1[1]) < 1.0f &&
+             fabsf(v1[2] - FAKE_SOLDIER_RANGE) < 1.0f)
+                ? "(0,-5000,0) und (0,0,5000) -- Euler und Zeilenvektor stimmen"
+                : "ABWEICHUNG");
+
+    /* 5. Der Aktivschalter ist auch hier die Bedingung: ein entschaerfter
+     *    Satz darf sich in keinem Bild bewegen. Zwei Arme mit demselben
+     *    Aufbau, nur `+0x4c` wechselt. */
+    fake_soldier_init(1);
+    int t5 = fake_soldier_spawn(a, fwd, a);
+    for (int k = 0; k < 40; k++) fake_soldier_tick();
+    const float *off_off = fake_soldier_aim_offset(t5);
+    float still = off_off ? (fabsf(off_off[0]) + fabsf(off_off[1]) + fabsf(off_off[2])) : -1.0f;
+
+    fake_soldier_set_field_4c(t5, 1.0f);
+    for (int k = 0; k < 40; k++) fake_soldier_tick();
+    const float *off_on = fake_soldier_aim_offset(t5);
+    float moved = off_on ? (fabsf(off_on[0]) + fabsf(off_on[1]) + fabsf(off_on[2])) : -1.0f;
+
+    fprintf(stderr, "[fake-test] Aktivschalter: aus -> Versatzsumme %.5f, "
+                    "an -> %.5f  %s\n", still, moved,
+            (still == 0.0f && moved > 0.0f)
+                ? "entschaerft ruehrt sich nichts, scharf wandert das Ziel"
+                : "ABWEICHUNG");
+
+    /* 6. Der Zaehler laeuft ueber 16 Bilder, nicht 15: ausgeloest wird,
+     *    wenn der ALTE Wert 0 war. Gemessen an drei Punkten, weil "nach
+     *    16" allein auch zu 15 oder 17 passen wuerde. */
+    fake_soldier_init(1);
+    int t6 = fake_soldier_spawn(a, fwd, a);
+    fake_soldier_set_field_4c(t6, 1.0f);
+    int tm[3];
+    fake_soldier_tick();  tm[0] = fake_soldier_aim_timer(t6);   /* 0 -> 15 */
+    fake_soldier_tick();  tm[1] = fake_soldier_aim_timer(t6);   /* 15 -> 14 */
+    for (int k = 0; k < 15; k++) fake_soldier_tick();
+    tm[2] = fake_soldier_aim_timer(t6);                          /* wieder 15 */
+    fprintf(stderr, "[fake-test] Zielzaehler: nach 1 Bild %d, nach 2 %d, "
+                    "nach 17 %d  %s\n", tm[0], tm[1], tm[2],
+            (tm[0] == FAKE_SOLDIER_AIM_TICKS && tm[1] == FAKE_SOLDIER_AIM_TICKS - 1 &&
+             tm[2] == FAKE_SOLDIER_AIM_TICKS)
+                ? "16 Bilder je Runde, der alte Wert entscheidet" : "ABWEICHUNG");
+
+    /* 7. Der Kegel aus API[585]s letzten zwei Argumenten. Versatz von Hand
+     *    ueber die Grenze treiben: der Winkel muss auf Ausgang+Grenze
+     *    stehenbleiben und der Versatz auf -0.005 umschlagen. Kontrollarm:
+     *    dieselbe Rechnung knapp INNERHALB der Grenze laesst beides in
+     *    Ruhe. */
+    fake_soldier_init(1);
+    float cone[3] = { 0.5235988f, 0.5235988f, 0.0f };   /* 30 Grad, wie im Skript */
+    int t7 = fake_soldier_spawn(a, fwd, cone);
+    fake_soldier_set_field_4c(t7, 1.0f);
+    float base = fake_soldier_angle(t7)[0];
+
+    /* Der Versatz wird NICHT von Hand ueber die Grenze getrieben: der
+     * Zufallslauf klemmt ihn selbst auf +-0.01 (0x8c0707b8), und die erste
+     * Fassung dieses Arms setzte 0.4 und mass anschliessend 0.01 -- die
+     * ROM-Klemmung hatte den Testaufbau gefressen, bevor er wirken konnte.
+     * Der Kegel wird also ueber den WINKEL angefahren, mit dem Zaehler
+     * angehalten (`f94 > 0`), damit der Zufallslauf in diesem Bild
+     * schweigt und nur die Kegelpruefung misst. */
+    g_slot[t7].f94 = 5;
+    g_slot[t7].angle[0] = base; g_slot[t7].zero[0] = 0.01f;
+    fake_soldier_tick();
+    float in_ang = fake_soldier_angle(t7)[0], in_off = fake_soldier_aim_offset(t7)[0];
+
+    g_slot[t7].f94 = 5;
+    g_slot[t7].angle[0] = base + cone[0] - 0.005f;   /* knapp unter der Grenze */
+    g_slot[t7].zero[0] = 0.01f;                      /* ein Schritt darueber */
+    fake_soldier_tick();
+    float out_ang = fake_soldier_angle(t7)[0], out_off = fake_soldier_aim_offset(t7)[0];
+
+    fprintf(stderr, "[fake-test] Kegel (30 Grad = %.4f): innen Winkel %.4f "
+                    "Versatz %.4f | aussen Winkel %.4f Versatz %.4f  %s\n",
+            cone[0], in_ang, in_off, out_ang, out_off,
+            (fabsf(in_ang - (base + 0.01f)) < 0.001f && fabsf(in_off - 0.01f) < 0.001f &&
+             fabsf(out_ang - (base + cone[0])) < 0.001f &&
+             fabsf(out_off + FAKE_SOLDIER_BOUNCE) < 0.001f)
+                ? "innen durchgelassen, aussen geklemmt und umgekehrt"
+                : "ABWEICHUNG");
+
+    g_hit_fn = hit_saved;
     memcpy(g_slot, saved, sizeof(saved));
     g_count = c0; g_capacity = k0;
 }

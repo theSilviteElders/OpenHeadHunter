@@ -42322,3 +42322,94 @@ Balken 3: **50,4 % (312/619)** -- die Hälfte ist überschritten. Dazugekommen: 
 Aufrufreihenfolge steht schon oben; gebraucht wird das Disassemblat für die Zweige um `+0x4c`,
 `+0x48` und `+0x94`, nicht Ghidras FPU-Rendering. Dazu `API[586]` (Laservisier, eigener
 72-Byte-Vorrat, Fehlertext „Too many laser sights").
+
+## (514) Der Schütze zielt -- und die zwei „30" aus API[585] sind ein Kegel
+
+Die erste Hälfte von `FUN_8c0705a0`, die (513) als nächsten Schritt benannt hat. Sie ist
+vollständig lesbar, ohne eine Zeile FPU raten zu müssen:
+
+    je Satz mit +0x4c != 0:
+        richtung = (0, 0, 5000) gedreht um winkel(+0x0c)
+        if (strahl(_dec, pos, pos+richtung) trifft den HELDEN) { +0x48 = 1; +0x54 = 0; }
+        else if (--(+0x94) lief ab) {
+            +0x94 = 15;
+            je Achse: versatz += rand(-5,5) * 0.001,  geklemmt auf +-0.01
+        }
+        winkel += versatz
+        abw = normalisiert(winkel - ausgangswinkel)
+        if (abw < -grenze) { winkel = ausgang - grenze; versatz = +0.005 }
+        if (abw >  grenze) { winkel = ausgang + grenze; versatz = -0.005 }
+
+Der Schütze **sucht**: sein Zielstrahl wandert per Zufallslauf in einem Kegel um seine
+Ausgangsrichtung, und wenn er dabei den Spieler streift, rastet er ein.
+
+### Die offene Frage aus `api_585` ist beantwortet
+
+Der Kommentar dort hielt seit (472) fest, die beiden 30-Grad-Werte seien „named as measured, not
+as guessed" -- ihre Bedeutung sei nicht belegt. Sie landen bei `+0x24`, und `FUN_8c0705a0` liest
+genau `+0x24` als **Kegelgrenze**. Die Umrechnung `_DAT_8c02a4bc = 0.017453292` (π/180) in
+`FUN_8c02a430` passt: 30 Grad Kegelhalbwinkel, waagerecht und senkrecht.
+
+> **Ein Argument, dessen Bedeutung im Erzeuger nicht steht, steht im Verbraucher.** Zwei Jahre
+> Sitzungen lang war die Antwort eine Funktion weiter.
+
+### Die Drehkonvention gegen echte Daten geprüft
+
+`FUN_8c01143a` baut die 3×4-Matrix aus drei Winkeln (drei `fsca` hintereinander, Skalierung
+65536/2π) -- dieselbe, die `object.c` seit dem Rotations-Fix aus dem ROM führt --, und
+`FUN_8c09aee0` multipliziert als **Zeilenvektor**. Damit ist die Zielrichtung die dritte
+Matrixzeile mal 5000.
+
+Die Probe kommt aus der Messung von (513): Schütze auf y=1986, Ziel y=830, gleiches XZ.
+`FUN_8c098b88` gibt Neigung π/2 und einen entarteten Gierwinkel −π/2; eingesetzt ergibt
+`(0, 0, 5000)` genau **`(0, −5000, 0)`** -- senkrecht nach unten, wohin die zwei Punkte des
+Skripts zeigen.
+
+    [fake-test] Zielrichtung: nach unten (0, -5000, 0) | nach +Z (0, 0, 5000)
+
+Zwei Konventionen, eine Messung, kein Rest. Der Kontrollarm zielt nach +Z, weil „senkrecht nach
+unten" sonst auch mit einer Formel vereinbar wäre, die *immer* nach unten zeigt.
+
+### Der Test hatte unrecht, das ROM recht -- zum dritten Mal in dieser Runde
+
+Der Kegelarm trieb den Versatz von Hand auf 0,4 und maß danach 0,01. Kein Fehler im Nachbau: der
+Zufallslauf **klemmt den Versatz selbst** auf ±0,01 (`0x8c0707b8`), also hatte die ROM-Regel den
+Testaufbau gefressen, bevor er wirken konnte. Der Kegel wird jetzt über den *Winkel* angefahren,
+mit angehaltenem Zähler, damit nur die Kegelprüfung misst.
+
+> **Wenn ein Testaufbau vom Prüfling verändert wird, misst er den Aufbau.** Das ist derselbe
+> Fehler wie (511)s Vergleich gegen die eigene Überzeugung, nur andersherum.
+
+### Und ein leeres Nullergebnis
+
+Ein Kontrolllauf meldete „0 Abweichungen" -- weil er gar keine Messung enthielt: `API[584]`
+läuft nur im Ereignis-0x18-Zweig, und dem Lauf fehlte `HH_FIRE_EVENT`. Ein Nullergebnis ohne
+Belege ist keine Bestätigung. Alle Zahlen unten stammen aus Läufen, die die sieben Zeilen auch
+wirklich gedruckt haben.
+
+    [fake-test] Aktivschalter: aus -> Versatzsumme 0.00000, an -> 0.00600
+    [fake-test] Zielzaehler: nach 1 Bild 15, nach 2 14, nach 17 15
+    [fake-test] Kegel (30 Grad = 0.5236): innen 0.0100/0.0100 | aussen 0.5236/-0.0050
+
+Der Zähler läuft über **16** Bilder, nicht 15: ausgelöst wird, wenn der *alte* Wert 0 war. Drei
+Messpunkte, weil „nach 16" allein auch zu 15 oder 17 passen würde.
+
+### Nicht nachgebaut, mit Grund
+
+Der Treffertest gegen den Helden wird **hereingereicht** statt hier erfunden: der DC benutzt
+`FUN_8c0470da`, einen Form-gegen-Form-Test gegen den `_dec`-Baum. Ohne Rückruf sucht der Schütze
+ewig -- genau der Zweig, den der DC bei einem Fehlschuss nimmt. Und die zweite Hälfte ab
+`0x8c0708b6` (Einschlageffekt, zwei Klangemitter, `FUN_8c05ddcc` als Gegneralarm) bleibt offen;
+ebenso die Kegelprüfung der zweiten Achse, die dort liegt.
+
+### Stand
+
+Sieben Testarme, kein Ausreißer. Balken 3 unverändert **50,4 % (312/619)** -- dieser Schritt
+verdrahtet keine neue API, er füllt eine schon verdrahtete mit Verhalten.
+
+### Nächster Schritt
+
+Die zweite Hälfte: `0x8c0708b6` bis `0x8c0709dc`. Dort stehen `FUN_8c070000`/`FUN_8c0700b8`
+(zwei kleine Helfer im selben Modul), `FUN_8c0700e8` (nullt vier Globale bei 0x8c235928) und die
+drei Ausgaben -- Effekt, Klang, Alarm. Der Alarm hat im Port bereits einen Verbraucher
+(`asb_alert_enemies_at()`), also ist das der Faden, an dem zu ziehen ist.

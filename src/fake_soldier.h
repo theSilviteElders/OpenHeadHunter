@@ -96,6 +96,78 @@ int          fake_soldier_field_48(int slot);
 
 void fake_soldier_dump(const char *why);
 
+/* ------------------------------------------------------------------ */
+/* DAS ZIELEN -- FUN_8c0705a0, erste Haelfte (todo.md 514)              */
+/*                                                                      */
+/* Je Bild, je Satz mit `+0x4c != 0` (dem Aktivschalter aus API[587]):  */
+/*                                                                      */
+/*     richtung = (0, 0, 5000) gedreht um den Winkel (+0x0c)            */
+/*     ende     = pos(+0x64) + richtung                                 */
+/*     if (strahl(_dec, pos, ende) trifft den HELDEN) {                 */
+/*         +0x48 = 1;  +0x54 = 0;            gefunden, Zielen stoppt    */
+/*     } else if (--(+0x94) lief ab) {                                  */
+/*         +0x94 = 15;                        16 Bilder                 */
+/*         fuer jede Achse: +0x30+i += rand(-5,5) * 0.001               */
+/*                          geklemmt auf +-0.01                          */
+/*     }                                                                */
+/*     winkel += versatz;                                               */
+/*     abw = normalisiert(winkel - ausgangswinkel);                     */
+/*     if (abw < -grenze) { winkel = ausgang - grenze; versatz = +0.005 } */
+/*     if (abw >  grenze) { winkel = ausgang + grenze; versatz = -0.005 } */
+/*                                                                       */
+/* Also: der Schuetze **sucht**. Sein Zielstrahl wandert per Zufallslauf */
+/* in einem Kegel um seine Ausgangsrichtung, und wenn er dabei den       */
+/* Spieler streift, rastet er ein.                                       */
+/*                                                                       */
+/* DIE GRENZE IST DAS, WAS API[585] ALS LETZTES UEBERGIBT. `api_585`s    */
+/* Kommentar hielt fest, die beiden 30-Grad-Werte seien „named as        */
+/* measured, not as guessed" -- ihre Bedeutung sei offen. Sie liegen bei */
+/* `+0x24`, und `FUN_8c0705a0` liest genau `+0x24` als Kegelgrenze. Die  */
+/* Umrechnung `_DAT_8c02a4bc = 0.017453292` (pi/180) in `FUN_8c02a430`   */
+/* passt dazu: 30 Grad Kegelhalbwinkel.                                  */
+/*                                                                       */
+/* DIE DREHKONVENTION IST GEGEN ECHTE DATEN GEPRUEFT. `FUN_8c01143a`     */
+/* baut die 3x4-Matrix aus den drei Winkeln (drei `fsca` hintereinander, */
+/* Skalierung 65536/2pi) -- dieselbe, die `object.c` seit dem            */
+/* Rotations-Fix fuehrt --, und `FUN_8c09aee0` multipliziert als          */
+/* Zeilenvektor. Probe mit der gemessenen Aufstellung: Schuetze auf      */
+/* y=1986, Ziel y=830, gleiches XZ. `FUN_8c098b88` gibt Neigung pi/2 und */
+/* (entarteten) Gierwinkel -pi/2; damit wird aus (0,0,5000) exakt        */
+/* (0, -5000, 0) -- senkrecht nach unten, genau wohin die zwei Punkte    */
+/* zeigen. Zwei Konventionen, eine Messung, kein Rest.                   */
+/*                                                                       */
+/* WAS HIER NICHT DRIN IST: die zweite Haelfte ab 0x8c0708b6 -- der      */
+/* Schuss selbst (Einschlageffekt, zwei Klangemitter, `FUN_8c05ddcc` als */
+/* Gegneralarm). Und der Treffertest gegen den Helden wird              */
+/* HEREINGEREICHT statt hier nachgebaut: der DC benutzt `FUN_8c0470da`,  */
+/* einen Form-gegen-Form-Test gegen den `_dec`-Baum, und ihn hier        */
+/* nachzuerfinden waere geraten. Ohne Rueckruf sucht der Schuetze        */
+/* ewig -- das ist genau der Zweig, den der DC bei einem Fehlschuss      */
+/* nimmt. */
+#define FAKE_SOLDIER_RANGE      5000.0f  /* 0x8c1385e0 = (0, 0, 5000) */
+#define FAKE_SOLDIER_AIM_TICKS  15       /* +0x94 wird auf 15 geladen  */
+#define FAKE_SOLDIER_WANDER     0.001f   /* 0x8c0707b4 */
+#define FAKE_SOLDIER_WANDER_MAX 0.01f    /* 0x8c0707b8 / 0x8c0707bc */
+#define FAKE_SOLDIER_BOUNCE     0.005f   /* 0x8c0708b0 / 0x8c0708b4 */
+
+/* Rueckgabe 1 = die Strecke `from`..`to` trifft den Helden. Ohne
+ * gesetzten Rueckruf gilt: trifft nicht. */
+typedef int (*FakeSoldierHitFn)(const float from[3], const float to[3]);
+void fake_soldier_set_hit_fn(FakeSoldierHitFn fn);
+
+/* Die aktuelle Zielrichtung eines Platzes, Laenge FAKE_SOLDIER_RANGE. */
+int  fake_soldier_aim_dir(int slot, float out[3]);
+
+/* Ein Bild von FUN_8c0705a0s Ziel-/Suchhaelfte. */
+void fake_soldier_tick(void);
+
+/* +0x48 -- "sieht den Helden", je Bild von FUN_8c0703f0 geloescht. */
+int  fake_soldier_locked(int slot);
+/* +0x94 -- der Zielzaehler. */
+int  fake_soldier_aim_timer(int slot);
+/* +0x30 -- der laufende Zielversatz. */
+const float *fake_soldier_aim_offset(int slot);
+
 /* HH_FAKE_SOLDIER_TEST=1 -- aus API[584] gerufen. */
 void fake_soldier_selftest(void);
 

@@ -97,8 +97,49 @@
  * Dieser Port reicht das ueber `searchlight_set_hide_fn()` heraus, weil
  * die Flaechenliste am Modell und damit am Archiv haengt.
  *
+ * DIE AUSRICHTUNG JE BILD (todo.md 529). Die erste Hälfte von
+ * `FUN_8c0e4ac6` -- ebenfalls aus dem Disassemblat. Sie beantwortet, wozu
+ * die Hülle aus (528) überhaupt da ist: sie ist eine **Klemme**, keine
+ * Richtung. Je Platz und Bild:
+ *
+ *   A  = Peilung vom festen Ursprung (+0x78..+0x80) auf den Zielpunkt,
+ *        mit `FUN_8c0e44c0` in die Hülle geklemmt:
+ *        A = mitte + clamp(wrap(gemessen - mitte), halbe Spanne)
+ *   B  = Peilung vom Strahlobjekt (+0x48) selbst -- ODER, wenn keines
+ *        gesetzt ist, der LEERLAUFSCHWENK:
+ *            gier = +0x54 + (+0x5c) * sin(t / 2.0)
+ *            neig = +0x58 + (+0x60) * cos(t / 11.0)
+ *        Dieselbe Hülle, jetzt als Amplitude.
+ *   dt = t - (+0x84), ein Auslösezeitstempel
+ *
+ *   dt <  0.5 :  B -> A, linear:  B + 2*dt*(A-B)
+ *   dt <  2.0 :  A, fest
+ *   dt <  3.5 :  A -> B, linear:  A + (dt-2.5)*(B-A)
+ *   sonst     :  B
+ *
+ * Also: der Scheinwerfer springt binnen einer halben Sekunde auf die
+ * geklemmte Peilung, hält sie anderthalb Sekunden, und kehrt über
+ * anderthalb Sekunden zu seinem normalen Verhalten zurück. Ergebnis in
+ * `+0x4c` (Gier) und `+0x50` (Neigung).
+ *
+ * Zwei Tore davor:
+ *   - `+0x34` (lebt) muss gesetzt sein, sonst wird der Platz übersprungen.
+ *   - **Modusbit 3 (`+0x30 & 8`) muss GESETZT sein**, sonst läuft die ganze
+ *     Ausrichtung nicht. Und genau dieses Bit wird weiter oben GELÖSCHT,
+ *     wenn das Zielobjekt einen Animationsclip hat -- ein animiertes Ziel
+ *     treibt die Ausrichtung selbst, ein unbewegtes überlässt sie hier.
+ *
+ * `t` ist `DAT_8c147b28`. Der Port führte dafür zwei widersprechende
+ * Beschreibungen: `skillpoint_hud.c` nennt es „seconds since init",
+ * `todo.md` (2026-07-23) „frame-rate-normalization scalar ... consumed
+ * elsewhere for dt-scaling". Der Schreiber `FUN_8c016df8` entscheidet:
+ * `DAT_8c147b28 = (float)DAT_8c14a220 * (1/30)` im 60-Hz-Zweig und
+ * `* (1/25)` im 50-Hz-Zweig, verzweigt über `_DAT_8c149f5c` -- dieselbe
+ * 60-Hz-Flagge wie `API[533]`, und dieselben 30/25 wie
+ * `video_tick_rate()`. Es sind **Sekunden**, kein Skalar.
+ *
  * WAS HIER NICHT DRIN IST.
- * `FUN_8c0e4ac6` (1507 Zeilen: je Bild zwei Strahlen gegen die `.ACT`-Ebene,
+ * Die zweite Hälfte von `FUN_8c0e4ac6` (1507 Zeilen: je Bild zwei Strahlen gegen die `.ACT`-Ebene,
  * Eintrag einer projizierten Lightmap in den 10-Platz-Leuchtvorrat bei
  * 0x8c2483ac mit Staerke 70.8 und Lebensdauer 3 Bildern, und beim Erfassen
  * des Spielers Ereignis 0x1e). Auch das ist FPU-schwer, und Ghidras
@@ -180,6 +221,50 @@ void searchlight_set_hide_fn(SearchlightHideFn fn);
 /* `FUN_8c0e4450(a, b)` = `wrap(b - a)` auf (-pi, pi]. Oeffentlich, weil
  * der Strahl (FUN_8c0e4ac6) dieselbe Funktion braucht. */
 float searchlight_angle_delta(float a, float b);
+
+/* ---- Die Ausrichtung je Bild (erste Hälfte von FUN_8c0e4ac6) ------
+ *
+ * Die Zeitgrenzen stehen als Literale im ROM: 0.5 / 2.0 / 3.5, und 2.5
+ * als Nullpunkt des Rückwegs. */
+#define SEARCHLIGHT_LOCK_IN     0.5f
+#define SEARCHLIGHT_LOCK_HOLD   2.0f
+#define SEARCHLIGHT_LOCK_OUT    3.5f
+#define SEARCHLIGHT_LOCK_MID    2.5f
+/* Der Leerlaufschwenk: sin(t/2) auf dem Gierwinkel, cos(t/11) auf der
+ * Neigung -- zwei teilerfremde Perioden, also eine Lissajous-Figur, die
+ * sich nicht wiederholt. */
+#define SEARCHLIGHT_SWEEP_YAW_PERIOD    2.0f
+#define SEARCHLIGHT_SWEEP_PITCH_PERIOD 11.0f
+/* Modusbit 3 in +0x30. Gesetzt = diese Ausrichtung läuft. */
+#define SEARCHLIGHT_MODE_AIM 8
+
+/* +0x78 (Ursprung) und +0x84 (Ausloesezeitstempel) haben im ganzen ROM
+ * KEINEN Schreiber ausserhalb von `FUN_8c0e4ac6` selbst -- die
+ * Literalsuche nach 0x8c2d34d8 und 0x8c2d34e4 findet je zwei bzw. drei
+ * Stellen, und alle liegen in dessen zweiter Haelfte. `API[554]` nullt
+ * die vollen 0x88 Byte, also stehen beide bis dahin auf 0. Dieser Port
+ * tut dasselbe; die zwei Setzer sind fuer die zweite Haelfte und fuer die
+ * Selbsttests da, nicht weil ein Skript sie ruft. Folge, benannt: bis die
+ * zweite Haelfte steht, zielt jeder Scheinwerfer vom WELTURSPRUNG aus --
+ * das ist ROM-treu und sieht trotzdem falsch aus. */
+void  searchlight_set_origin(int slot, const float o[3]);   /* +0x78 */
+const float *searchlight_origin(int slot);
+void  searchlight_set_mode_bits(int slot, int mode);        /* +0x30 */
+void  searchlight_set_trigger(int slot, float t);           /* +0x84 */
+
+/* `now`          Sekunden (DAT_8c147b28).
+ * `beam_pos`     Weltposition des Strahlobjekts, oder NULL (+0x48 == 0)
+ *                -- dann läuft der Leerlaufschwenk.
+ * `target_pos`   Weltposition des Zielobjekts, oder NULL (+0x44 == 0).
+ *                Nicht-NULL zieht den Zielpunkt nach, wie FUN_8c09aeb2.
+ * `target_has_clip`  ob das Zielobjekt einen Clip an
+ *                [+0x1e7][+0x1d8] hat -- löscht dann Modusbit 3.
+ * Rückgabe: 1 wenn +0x4c/+0x50 geschrieben wurden, 0 sonst. */
+int   searchlight_aim_tick(int slot, float now,
+                           const float *beam_pos, const float *target_pos,
+                           int target_has_clip);
+float searchlight_aim_yaw(int slot);      /* +0x4c */
+float searchlight_aim_pitch(int slot);    /* +0x50 */
 
 void searchlight_dump(const char *why);
 

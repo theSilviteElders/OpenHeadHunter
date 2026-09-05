@@ -43256,3 +43256,110 @@ die Bewegung und nicht die Anordnung.
 braucht. Die Hülle aus (528) liefert ihm Mitte und Spanne; was fehlt, ist die
 Strahl-gegen-`.ACT`-Ebene und der Eintrag in den Leuchtvorrat bei 0x8c2483ac. Dieselbe
 Methode: Disassemblat statt Ghidra.
+
+## (529) Die Winkelhülle ist eine Klemme -- und daneben die Amplitude eines Leerlaufschwenks
+
+`FUN_8c0e4ac6`, der Strahl, ist 1507 Zeilen -- 2073 Instruktionen im Disassemblat. Dieser
+Eintrag nimmt die **erste Hälfte**: was der Scheinwerfer je Bild anpeilt. Die zweite
+(Strahl gegen `.ACT`, Lightmap-Eintrag, Ereignis 0x1e) bleibt offen und ist unten benannt.
+
+### Wozu (528) gut war
+
+Die Hülle aus `API[556]` wird an **zwei** Stellen benutzt, und beide erklären sie erst:
+
+    A  = Peilung vom festen Ursprung (+0x78) auf den Zielpunkt,
+         mit FUN_8c0e44c0 in die Hülle GEKLEMMT
+         A = mitte + clamp(wrap(gemessen - mitte), halbe Spanne)
+    B  = Peilung vom Strahlobjekt (+0x48) selbst -- oder, ohne eines,
+         der LEERLAUFSCHWENK, mit derselben Hülle als AMPLITUDE:
+             gier = +0x54 + (+0x5c) * sin(t / 2.0)
+             neig = +0x58 + (+0x60) * cos(t / 11.0)
+
+Zwei teilerfremde Perioden, also eine Lissajous-Figur, die sich nicht wiederholt -- der
+Scheinwerfer, der langsam durch den Raum wandert, ohne je genau denselben Weg zu nehmen.
+
+> **Eine vorberechnete Größe erklärt sich beim Verbraucher, nicht beim Erzeuger.** (528)
+> konnte sagen, WAS `API[556]` rechnet, aber nicht, wozu. Mitte und halbe Spanne sehen nach
+> einer Richtung aus; sie sind eine Grenze -- und dieselben zwei Zahlen sind gleichzeitig
+> Mittelpunkt und Ausschlag einer Schwingung.
+
+### Der Ablauf ist ein Zeitplan
+
+`dt = t - (+0x84)`, und die vier Zeitgrenzen stehen als Literale im ROM:
+
+    dt <  0.5 :  B -> A, linear:  B + 2*dt*wrap(A-B)
+    dt <  2.0 :  A, fest
+    dt <  3.5 :  A -> B, linear:  A + (dt-2.5)*wrap(B-A)
+    sonst     :  B
+
+Der Scheinwerfer springt also binnen einer halben Sekunde auf die geklemmte Peilung, hält
+sie anderthalb Sekunden, und kehrt über anderthalb Sekunden zu seinem normalen Verhalten
+zurück. `+0x84` ist der Auslöser dieses Zyklus.
+
+Zwei Tore stehen davor. `+0x34` (lebt) überspringt den Platz. Und **Modusbit 3
+(`+0x30 & 8`) muss GESETZT sein** -- dasselbe Bit, das weiter oben GELÖSCHT wird, wenn das
+Zielobjekt einen Animationsclip hat. Ein animiertes Ziel treibt die Ausrichtung selbst; ein
+unbewegtes überlässt sie diesem Löser.
+
+### `DAT_8c147b28`: die eigene Doku sagte zweierlei
+
+Der Schwenk braucht `t`, und dafür führte dieser Port zwei Beschreibungen:
+
+    src/skillpoint_hud.c:56   static float g_clock;   /* DAT_8c147b28 -- seconds since init */
+    todo.md (2026-07-23)      "computes the NTSC/PAL frame-rate-normalization scalar
+                               (writes DAT_8c147b28/DAT_8c147b2c, consumed elsewhere
+                               for dt-scaling)"
+
+Der Schreiber `FUN_8c016df8` entscheidet:
+
+    if (_DAT_8c149f5c) {                        60 Hz
+        DAT_8c147b30 = DAT_8c14a220 / 30;       ganze Sekunden
+        DAT_8c147b28 = DAT_8c14a220 * (1/30);   Sekunden als float
+    } else {                                    50 Hz
+        DAT_8c147b30 = DAT_8c14a218 / 25;
+        DAT_8c147b28 = DAT_8c14a218 * (1/25);
+    }
+
+Es ist der **Bildzähler geteilt durch die Tickrate**, also die Uhr -- kein Skalar; ein
+Skalar wäre der Faktor 1/30, nicht das Produkt. Die Verzweigung läuft über `_DAT_8c149f5c`,
+dieselbe 60-Hz-Flagge wie `API[533]`, mit denselben Konstanten 30 und 25 wie
+`video_tick_rate()`. Deshalb liegt die Uhr jetzt in `video_mode.c`: nicht aus Bequemlichkeit,
+sondern weil ihr Schreiber genau dort verzweigt.
+
+> **Zum dritten Mal derselbe Griff: ein Global mit zwei Namen -- der Schreiber entscheidet.**
+> Nach `_DAT_8c149f5c` („cutscene playing" gegen 60-Hz-Flagge, (522)) und den zwei
+> gleichnamigen Feldern aus (490). Diesmal war die falsche Lesart die spätere.
+
+### Ein Anschluss, der noch fehlt, benannt statt erfunden
+
+`+0x78` (Ursprung) und `+0x84` (Auslösezeitstempel) haben im ganzen ROM **keinen Schreiber
+außerhalb von `FUN_8c0e4ac6` selbst** -- die Literalsuche nach `0x8c2d34d8` und `0x8c2d34e4`
+findet zwei bzw. drei Stellen, und alle liegen in der zweiten Hälfte. `API[554]` nullt die
+vollen 0x88 Byte, also stehen beide bis dahin auf 0. Dieser Port tut dasselbe. Folge,
+ausgesprochen statt kaschiert: bis die zweite Hälfte steht, zielt jeder Scheinwerfer vom
+**Weltursprung** aus. Das ist ROM-treu und sieht trotzdem falsch aus.
+
+### Gemessen
+
+Sieben neue Arme in `searchlight_selftest()` (jetzt 17) und einer in `video_mode_selftest()`
+(jetzt 2), keine Abweichung:
+
+    [searchlight-test] Modusbit 3: ohne -> 0, mit -> 1, Gier -0.7854
+    [searchlight-test] Zielclip: ohne -> Modus 8, mit -> 0
+    [searchlight-test] Phasen (dt=0/.25/1/2.5/3/4): -0.7854 -0.3927 0.0000 0.0000 -0.3927 -0.7854
+    [searchlight-test] Klemme: aussen -1.5708 -> -1.0000 (Grenze -1.0), innen -0.4636 -> -0.4636
+    [searchlight-test] Leerlaufschwenk: t=pi -> 1.0000, t=2pi -> -0.0000
+    [video-test] Uhr nach 30 Bildern: 60Hz -> 1.00 s (1), 50Hz -> 1.20 s (1)
+
+Der Phasenarm druckt **sechs** Werte, weil erst die Folge die Grenzen belegt: eine einzelne
+Zahl bei dt=1 wäre auch mit „hält immer A" vereinbar. Der Klemmarm hat seinen Kontrollfall
+im selben Aufruf (ein Punkt innerhalb der Hülle bleibt unberührt), und der Uhrenarm misst
+zwei Raten, weil „1.0 nach 30 Bildern" allein auch zu einer fest verdrahteten 30 passt.
+
+### Nächster Schritt
+
+Die zweite Hälfte von `FUN_8c0e4ac6`: ab `0x8c0e5118` baut sie aus `+0x4c`/`+0x50` eine
+Matrix (`FUN_8c011236`/`FUN_8c011508`), wirft zwei Strahlen, ruft **zweimal `FUN_8c0470da`**
+-- den Treffertest gegen den Helden, der seit (521) als einziger Teil des Mall-Shop-Hinterhalts
+ausgereicht statt nachgebaut ist -- und schreibt dann `+0x78` und `+0x84`. Genau die zwei
+Felder, die diesem Eintrag fehlen. Derselbe Weg: Disassemblat, nicht Ghidra.

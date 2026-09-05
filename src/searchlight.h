@@ -102,7 +102,8 @@
  * die Hülle aus (528) überhaupt da ist: sie ist eine **Klemme**, keine
  * Richtung. Je Platz und Bild:
  *
- *   A  = Peilung vom festen Ursprung (+0x78..+0x80) auf den Zielpunkt,
+ *   A  = Peilung vom zuletzt gesehenen Ort des Helden (+0x78..+0x80,
+ *        siehe die Korrektur unten) auf den Lichtfleck,
  *        mit `FUN_8c0e44c0` in die Hülle geklemmt:
  *        A = mitte + clamp(wrap(gemessen - mitte), halbe Spanne)
  *   B  = Peilung vom Strahlobjekt (+0x48) selbst -- ODER, wenn keines
@@ -242,15 +243,15 @@ float searchlight_angle_delta(float a, float b);
  * `+0x4c = B_gier; +0x50 = B_neig`). Beide Zweige schreiben. */
 #define SEARCHLIGHT_MODE_AIM 8
 
-/* +0x78 (Ursprung) und +0x84 (Ausloesezeitstempel) haben im ganzen ROM
- * KEINEN Schreiber ausserhalb von `FUN_8c0e4ac6` selbst -- die
- * Literalsuche nach 0x8c2d34d8 und 0x8c2d34e4 findet je zwei bzw. drei
- * Stellen, und alle liegen in dessen zweiter Haelfte. `API[554]` nullt
- * die vollen 0x88 Byte, also stehen beide bis dahin auf 0. Dieser Port
- * tut dasselbe; die zwei Setzer sind fuer die zweite Haelfte und fuer die
- * Selbsttests da, nicht weil ein Skript sie ruft. Folge, benannt: bis die
- * zweite Haelfte steht, zielt jeder Scheinwerfer vom WELTURSPRUNG aus --
- * das ist ROM-treu und sieht trotzdem falsch aus. */
+/* KORREKTUR (todo.md 531): `+0x78` ist KEIN Ursprung. (529) nannte es so,
+ * weil es dort nur als Basis der A-Peilung auftauchte. Der Schreiber
+ * steht bei 0x8c0e54e4 und kopiert die **Heldenposition** hinein -- und
+ * zwar genau in dem Bild, in dem der Scheinwerfer ihn erfasst. `+0x78`
+ * ist also der **zuletzt gesehene Ort des Helden**, und A ist damit die
+ * Peilung zwischen diesem Ort und dem Lichtfleck. `+0x84` schreibt
+ * dieselbe Stelle. Beide werden ausschliesslich von `FUN_8c0e4ac6`
+ * geschrieben (Literalsuche nach 0x8c2d34d8 / 0x8c2d34e4: zwei bzw. drei
+ * Stellen, alle dort), `API[554]` nullt die vollen 0x88 Byte. */
 void  searchlight_set_origin(int slot, const float o[3]);   /* +0x78 */
 const float *searchlight_origin(int slot);
 void  searchlight_set_mode_bits(int slot, int mode);        /* +0x30 */
@@ -323,6 +324,70 @@ void searchlight_set_ray_fn(SearchlightRayFn fn);
 /* 1 = der Held ist erfasst. `dir` ist die Strahlrichtung; NULL nimmt
  * `searchlight_aim_direction()`. */
 int  searchlight_detect(int slot, const float hero[3], const float *dir);
+
+/* ---- Erfassung und Reichweite (todo.md 531) -----------------------
+ *
+ * DER ERFASSUNGSZWEIG, 0x8c0e5496..0x8c0e55ce:
+ *
+ *     if (!erfasst) ueberspringen
+ *     if (!( (+0x6c) * 1300 > |held - (+0x38)| )) ueberspringen
+ *     (+0x78) = held                       ; zuletzt gesehener Ort
+ *     dt = t - (+0x84)
+ *     if (0.3 > dt) { FUN_8c05da66();                  ; GEGNERALARM
+ *                     FUN_8c0dc7e4(-2, 30, -1, -1); }  ; Ereignis 0x1e
+ *     if (dt > 0.5) (+0x84) = t - 0.6
+ *     if (dt > 2.5) (+0x84) = (dt - 2.5) * 0.5 + t - 0.5
+ *     if (dt > 3.5) (+0x84) = t
+ *
+ * Vier **aufeinanderfolgende** `if`, kein `else if` -- bei grossem dt
+ * gewinnt das letzte. Der Zweck ist der Zeitplan aus (529): solange der
+ * Held erfasst bleibt, wird `+0x84` auf `t - 0.6` gehalten, dt bleibt
+ * also in der Haltephase [0.5, 2.0) und der Strahl klebt auf der
+ * geklemmten Peilung. War der Scheinwerfer schon auf dem Rueckweg
+ * (dt > 2.5), halbiert die dritte Zeile den Abstand zurueck -- eine
+ * weiche Wiedererfassung statt eines Sprungs.
+ *
+ * `FUN_8c0dc7e4(-2, 30, -1, -1)` ist `FUN_8c0dc278(_DAT_8c151de8, 0x1e,
+ * -1, -1)`: Ereignis **0x1e** an das Levelskript. (214) hatte das
+ * vorhergesagt; hier stehen die Argumente dazu. `FUN_8c05da66` kennt
+ * dieser Port schon aus `fake_soldier.h` -- der Gegneralarm, der jedem
+ * Gegner die Heldenposition + 80 gibt.
+ *
+ * DIE REICHWEITE, 0x8c0e55d0..0x8c0e5646:
+ *
+ *     ziel = (strahllaenge / 1000) * 0.95
+ *     FUN_8c0e4190(&(+0x6c), ziel, 0.02)      ; +-0.02 je Bild, dann klemmen
+ *     if ((+0x6c) > (+0x68)) (+0x6c) = (+0x68)
+ *
+ * `+0x6c` ist die **laufende** Reichweite, `+0x68` die maximale. Der
+ * Strahl zieht sich weich auf 95 % der tatsaechlich freien Strecke
+ * zusammen, wenn er auf eine Wand trifft, und waechst genauso weich
+ * wieder heraus. Und `+0x6c * 1300` ist genau das Tor, das der
+ * Erfassungszweig benutzt: **was der Strahl nicht erreicht, sieht er auch
+ * nicht.** */
+#define SEARCHLIGHT_REACH_SCALE 1300.0f   /* +0x6c * 1300 = Weltdistanz */
+#define SEARCHLIGHT_REACH_UNIT  1000.0f
+#define SEARCHLIGHT_REACH_FILL  0.95f
+#define SEARCHLIGHT_REACH_RATE  0.02f
+#define SEARCHLIGHT_CATCH_FRESH 0.3f      /* dt darunter -> Alarm + 0x1e */
+
+/* `FUN_8c0e4190(&wert, ziel, rate)`: ein Schritt auf `ziel` zu, dann
+ * klemmen, damit nicht darueber hinausgeschossen wird. */
+void  searchlight_approach(float *value, float target, float rate);
+
+void  searchlight_set_reach_max(int slot, float m);   /* +0x68 */
+float searchlight_reach(int slot);                    /* +0x6c */
+void  searchlight_update_reach(int slot, float ray_len);
+const float *searchlight_last_seen(int slot);         /* +0x78 */
+
+/* Der Alarm im Erfassungsbild: Gegneralarm + Ereignis 0x1e. Beides haengt
+ * am Levelskript und an der Gegnerliste, also herausgereicht. */
+typedef void (*SearchlightCaughtFn)(int slot, const float hero[3]);
+void searchlight_set_caught_fn(SearchlightCaughtFn fn);
+
+/* Rueckgabe: 1 wenn der Held in diesem Bild erfasst wurde (im Kegel,
+ * sichtbar UND in Reichweite). */
+int  searchlight_capture(int slot, float now, const float hero[3], int detected);
 
 void searchlight_dump(const char *why);
 

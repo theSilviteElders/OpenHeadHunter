@@ -44,12 +44,14 @@ static FakeSoldierHitFn g_hit_fn;
 
 static FakeSoldierFireFn  g_fire_fn;
 static FakeSoldierAlertFn g_alert_fn;
+static FakeSoldierSoundFn g_sound_fn;
 static float g_hero_pos[3];
 static int   g_hero_known;
 
 void fake_soldier_set_hit_fn(FakeSoldierHitFn fn)   { g_hit_fn = fn; }
 void fake_soldier_set_fire_fn(FakeSoldierFireFn fn)   { g_fire_fn = fn; }
 void fake_soldier_set_alert_fn(FakeSoldierAlertFn fn) { g_alert_fn = fn; }
+void fake_soldier_set_sound_fn(FakeSoldierSoundFn fn) { g_sound_fn = fn; }
 
 void fake_soldier_set_hero_pos(const float pos[3])
 {
@@ -228,6 +230,12 @@ static void fire(int i, const float dir[3])
     s->f54 += 1;
     s->f50 = s->f44;
     if (g_fire_fn) g_fire_fn(s->pos_copy, dir, s->f5c_idx);
+    /* Die zwei FUN_8c0d6462-Aufrufe: gleiche Stelle, gleiche Naehe,
+     * verschiedene Reichweite. */
+    if (g_sound_fn) {
+        g_sound_fn(s->pos_copy, 0, FAKE_SOLDIER_SND_REF, FAKE_SOLDIER_SND_MAX_A);
+        g_sound_fn(s->pos_copy, 1, FAKE_SOLDIER_SND_REF, FAKE_SOLDIER_SND_MAX_B);
+    }
     fprintf(stderr, "[fake] Platz %d feuert (Schuss %d, Deskriptor %d)\n",
             i, s->f54, s->f5c_idx);
 }
@@ -333,7 +341,16 @@ void fake_soldier_dump(const char *why)
 }
 
 /* ------------------------------------------------------------------ */
-/* Merkzettel fuer die Alarmsonde im Test. */
+/* Merkzettel fuer die Sonden im Test. */
+static int   t_snd_n, t_snd_idx[2];
+static float t_snd_max[2];
+static void sound_probe(const float at[3], int idx, float ref, float mx)
+{
+    (void)at; (void)ref;
+    if (t_snd_n < 2) { t_snd_idx[t_snd_n] = idx; t_snd_max[t_snd_n] = mx; }
+    t_snd_n++;
+}
+
 static int   t_alert_n;
 static float t_alert_y;
 static void alert_probe(const float at[3]) { t_alert_n++; t_alert_y = at[1]; }
@@ -401,6 +418,8 @@ void fake_soldier_selftest(void)
      * den Projektilpool -- und sie wuerden ihn fluten. Der Grund dafuer
      * ist selbst ein Befund, siehe Arm 11. */
     g_fire_fn = NULL;
+    FakeSoldierSoundFn sound_saved = g_sound_fn;
+    g_sound_fn = NULL;
 
     /* 4. Die Zielrichtung, gegen die ECHTE Aufstellung geprueft. Der
      *    Schuetze aus dem Mall-Shop steht auf y=1986 und zielt auf y=830
@@ -648,6 +667,29 @@ void fake_soldier_selftest(void)
     (void)t12; (void)t12b;
 
     g_alert_fn = alert_saved;
+    /* 13. Zwei Klaenge je Schuss, gleiche Stelle, VERSCHIEDENE Reichweite
+     *     (5000 und 3500). Der Unterschied ist der Beleg: ein Nachbau, der
+     *     denselben Aufruf zweimal macht, faellt hier auf. */
+    t_snd_n = 0; t_snd_max[0] = t_snd_max[1] = -1.0f; t_snd_idx[0] = t_snd_idx[1] = -1;
+    g_sound_fn = sound_probe;
+    fake_soldier_init(1);
+    g_laser_count = 0;
+    int t13 = fake_soldier_spawn(a, fwd, a);
+    fake_soldier_attach_laser(t13, 1, 2, 10, 50.0f, 4);
+    fake_soldier_set_field_4c(t13, 1.0f);
+    g_slot[t13].f48 = 1;
+    for (int k = 0; k < 10; k++) fake_soldier_tick();
+    fprintf(stderr, "[fake-test] Schussklaenge: %d Stueck, Unterindex %d/%d, "
+                    "Reichweite %.0f/%.0f  %s\n",
+            t_snd_n, t_snd_idx[0], t_snd_idx[1], t_snd_max[0], t_snd_max[1],
+            (t_snd_n == 2 && t_snd_idx[0] == 0 && t_snd_idx[1] == 1 &&
+             fabsf(t_snd_max[0] - FAKE_SOLDIER_SND_MAX_A) < 0.01f &&
+             fabsf(t_snd_max[1] - FAKE_SOLDIER_SND_MAX_B) < 0.01f)
+                ? "zwei je Schuss, 5000 und 3500 -- nicht zweimal derselbe"
+                : "ABWEICHUNG");
+    g_laser_count = 0;
+
+    g_sound_fn = sound_saved;
     g_fire_fn = fire_saved;
     g_hit_fn = hit_saved;
     memcpy(g_slot, saved, sizeof(saved));

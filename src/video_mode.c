@@ -22,10 +22,18 @@ void video_set_60hz(int on)
             g_60hz ? 60 : 50, video_tick_rate());
 }
 
+/* DAT_8c14a220 -- der Bildzaehler, aus dem FUN_8c016df8 die Uhr rechnet. */
+static int g_frames;
+
+void  video_clock_advance(void) { g_frames++; }
+void  video_clock_reset(void)   { g_frames = 0; }
+float video_clock(void)         { return (float)g_frames / (float)video_tick_rate(); }
+int   video_clock_seconds(void) { return g_frames / video_tick_rate(); }
+
 void video_mode_selftest(void)
 {
     if (!getenv("HH_VIDEO_TEST")) return;
-    int saved = g_60hz;
+    int saved = g_60hz, savedf = g_frames;
 
     /* Die Rate MUSS bis in die Zeitgeber durchschlagen, sonst ist der
      * Umbau eine Umbenennung. `SPIDER_WAVE_TICKS` ist `(fps>>1)*5` und
@@ -45,5 +53,22 @@ void video_mode_selftest(void)
                 ? "die Flagge reicht bis in die Zeitgeber"
                 : "ABWEICHUNG");
 
-    g_60hz = saved;
+    /* Die Uhr haengt an derselben Rate: 30 Bilder sind bei 60 Hz eine
+     * Sekunde, bei 50 Hz 1.2. Der zweite Punkt ist der Kontrollfall --
+     * mit nur einem waere „1.0 nach 30 Bildern" auch mit einer fest
+     * verdrahteten 30 vereinbar. */
+    video_clock_reset();
+    video_set_60hz(1);
+    for (int i = 0; i < 30; i++) video_clock_advance();
+    float c60 = video_clock(); int i60 = video_clock_seconds();
+    video_set_60hz(0);
+    float c50 = video_clock(); int i50 = video_clock_seconds();
+    fprintf(stderr, "[video-test] Uhr nach 30 Bildern: 60Hz -> %.2f s (%d), "
+                    "50Hz -> %.2f s (%d)  %s\n", c60, i60, c50, i50,
+            (c60 > 0.99f && c60 < 1.01f && i60 == 1 &&
+             c50 > 1.19f && c50 < 1.21f && i50 == 1)
+                ? "Bildzaehler / video_tick_rate(), wie FUN_8c016df8"
+                : "ABWEICHUNG");
+
+    g_60hz = saved; g_frames = savedf;
 }

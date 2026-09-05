@@ -17,6 +17,10 @@ typedef struct {
     float size;        /* +0x64 */
     int   fx_obj;      /* +0x70 -- objman-Griff des FX-Modells, oder -1 */
     int   beam_obj;    /* +0x48 -- das Objekt, das API[556] zuletzt bekam */
+    float aim_yaw;     /* +0x4c -- die laufende Ausrichtung */
+    float aim_pitch;   /* +0x50 */
+    float origin[3];   /* +0x78..+0x80 -- fester Strahlursprung */
+    float trigger;     /* +0x84 -- Ausloesezeitstempel, in Sekunden */
     float yaw;         /* +0x54 */
     float pitch;       /* +0x58 */
     float yaw_half;    /* +0x5c */
@@ -257,6 +261,104 @@ float searchlight_pitch_half(int slot)
 int   searchlight_beam_obj(int slot)
 { return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].beam_obj : -1; }
 
+/* ------------------------------------------------------------------
+ * Die Ausrichtung je Bild -- die erste Haelfte von FUN_8c0e4ac6.
+ * Grundwahrheit im Header.
+ */
+
+/* FUN_8c0e44c0(fr4 = a, fr5 = b, fr6 = limit): wrap(b - a), auf |limit|
+ * geklemmt und dabei mit dem Vorzeichen von limit versehen -- der DC
+ * rechnet `(d/|d|) * limit`, nicht `sign(d)*|limit|`. */
+static float sl_clamp_delta(float a, float b, float limit)
+{
+    float d = searchlight_angle_delta(a, b);
+    float ad = fabsf(d);
+    if (ad > fabsf(limit)) {
+        if (ad == 0.0f) return 0.0f;
+        d = (d / ad) * limit;
+    }
+    return d;
+}
+
+void searchlight_set_origin(int slot, const float o[3])
+{
+    if (slot < 0 || slot >= SEARCHLIGHT_MAX || !o) return;
+    g_slot[slot].origin[0] = o[0];
+    g_slot[slot].origin[1] = o[1];
+    g_slot[slot].origin[2] = o[2];
+}
+const float *searchlight_origin(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].origin : NULL; }
+
+void searchlight_set_mode_bits(int slot, int mode)
+{ if (slot >= 0 && slot < SEARCHLIGHT_MAX) g_slot[slot].mode = mode; }
+
+void searchlight_set_trigger(int slot, float t)
+{ if (slot >= 0 && slot < SEARCHLIGHT_MAX) g_slot[slot].trigger = t; }
+
+int searchlight_aim_tick(int slot, float now,
+                         const float *beam_pos, const float *target_pos,
+                         int target_has_clip)
+{
+    if (slot < 0 || slot >= SEARCHLIGHT_MAX) return 0;
+    SearchlightSlot *s = &g_slot[slot];
+    if (!s->alive) return 0;                    /* +0x34 == 0 -> Platz uebersprungen */
+
+    if (target_pos) {
+        /* Ein Ziel MIT Clip loescht das Bit: dann treibt dessen eigene
+         * Animation die Ausrichtung, nicht dieser Loeser. */
+        if (target_has_clip) s->mode &= ~SEARCHLIGHT_MODE_AIM;
+        /* FUN_8c09aeb2(ziel + 8, +0x38): der Zielpunkt folgt dem Objekt. */
+        s->point[0] = target_pos[0];
+        s->point[1] = target_pos[1];
+        s->point[2] = target_pos[2];
+    }
+
+    /* A -- die Peilung vom festen Ursprung, in die Huelle geklemmt. */
+    float ay = sl_yaw(s->origin, s->point);
+    float ap = sl_incl(s->origin, s->point);
+    ay = s->yaw   + sl_clamp_delta(s->yaw,   ay, s->yaw_half);
+    ap = s->pitch + sl_clamp_delta(s->pitch, ap, s->pitch_half);
+
+    /* B -- die Peilung vom Strahlobjekt, oder der Leerlaufschwenk. */
+    float by, bp;
+    if (beam_pos) {
+        by = sl_yaw(beam_pos, s->point);
+        bp = sl_incl(beam_pos, s->point);
+    } else {
+        by = s->yaw   + s->yaw_half   * sinf(now / SEARCHLIGHT_SWEEP_YAW_PERIOD);
+        bp = s->pitch + s->pitch_half * cosf(now / SEARCHLIGHT_SWEEP_PITCH_PERIOD);
+    }
+
+    float dt = now - s->trigger;                /* +0x84 */
+
+    /* Das Tor steht NACH A und B -- der DC rechnet beide auch dann, wenn
+     * er sie gleich verwirft. Hier steht es genauso, damit die
+     * Zielpunkt-Nachfuehrung oben in beiden Faellen passiert. */
+    if (!(s->mode & SEARCHLIGHT_MODE_AIM)) return 0;
+
+    if (dt < SEARCHLIGHT_LOCK_IN) {
+        s->aim_yaw   = by + 2.0f * dt * searchlight_angle_delta(by, ay);
+        s->aim_pitch = bp + 2.0f * dt * (ap - bp);
+    } else if (dt < SEARCHLIGHT_LOCK_HOLD) {
+        s->aim_yaw   = ay;
+        s->aim_pitch = ap;
+    } else if (dt < SEARCHLIGHT_LOCK_OUT) {
+        float k = dt - SEARCHLIGHT_LOCK_MID;
+        s->aim_yaw   = ay + k * searchlight_angle_delta(ay, by);
+        s->aim_pitch = ap + k * (bp - ap);
+    } else {
+        s->aim_yaw   = by;
+        s->aim_pitch = bp;
+    }
+    return 1;
+}
+
+float searchlight_aim_yaw(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].aim_yaw : 0.0f; }
+float searchlight_aim_pitch(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].aim_pitch : 0.0f; }
+
 void searchlight_dump(const char *why)
 {
     fprintf(stderr, "[searchlight] %s: %d Platz/Plaetze, FX-Typ=%d Lightmap=%d\n",
@@ -422,6 +524,125 @@ void searchlight_selftest(void)
     fprintf(stderr, "[searchlight-test] Verbergen-Haken: %d Aufrufe bei "
                     "2 Laeufen (gerechnet + Fruehausstieg)  %s\n", g_hide_count,
             (g_hide_count == 2) ? "beide Zweige" : "ABWEICHUNG");
+
+    /* ---- die Ausrichtung je Bild (erste Haelfte FUN_8c0e4ac6) ----- */
+
+    /* Ein Aufbau, in dem A und B weit auseinanderliegen: Ursprung im
+     * Nullpunkt, Zielpunkt auf +Z (also A = 0), Strahlobjekt auf +X
+     * (also B = atan2(-100, 100) = -0.7854). */
+    float sl_org[3] = { 0.0f, 0.0f, 0.0f };
+    float sl_pt[3]  = { 0.0f, 0.0f, 100.0f };
+    float sl_beam[3] = { 100.0f, 0.0f, 0.0f };
+    #define SL_SETUP(sv)  do {                                          \
+        g_count = 0;                                                    \
+        (sv) = searchlight_spawn(0, sl_pt, 1.0f, -1);                   \
+        searchlight_set_origin((sv), sl_org);                           \
+        g_slot[sv].yaw = 0.0f;        g_slot[sv].yaw_half   = 1.0f;     \
+        g_slot[sv].pitch = 1.5707964f; g_slot[sv].pitch_half = 1.0f;    \
+        g_slot[sv].mode = SEARCHLIGHT_MODE_AIM;                         \
+        g_slot[sv].trigger = 0.0f;                                      \
+    } while (0)
+
+    /* 11. Modusbit 3 ist das Tor. Der Kontrollarm ist derselbe Aufruf MIT
+     *     Bit -- ohne ihn waere "0" auch mit einem kaputten Aufruf
+     *     vereinbar. */
+    int s11; SL_SETUP(s11);
+    g_slot[s11].mode = 0;
+    int r11a = searchlight_aim_tick(s11, 4.0f, sl_beam, NULL, 0);
+    g_slot[s11].mode = SEARCHLIGHT_MODE_AIM;
+    int r11b = searchlight_aim_tick(s11, 4.0f, sl_beam, NULL, 0);
+    fprintf(stderr, "[searchlight-test] Modusbit 3: ohne -> %d, mit -> %d, "
+                    "Gier %.4f  %s\n", r11a, r11b, searchlight_aim_yaw(s11),
+            (r11a == 0 && r11b == 1)
+                ? "das Bit schaltet die ganze Ausrichtung" : "ABWEICHUNG");
+
+    /* 12. Ein Ziel MIT Clip loescht das Bit; ohne Clip bleibt es stehen. */
+    int s12; SL_SETUP(s12);
+    searchlight_aim_tick(s12, 4.0f, sl_beam, sl_pt, 0);
+    int m_noclip = g_slot[s12].mode;
+    searchlight_aim_tick(s12, 4.0f, sl_beam, sl_pt, 1);
+    int m_clip = g_slot[s12].mode;
+    fprintf(stderr, "[searchlight-test] Zielclip: ohne -> Modus %d, mit -> %d  %s\n",
+            m_noclip, m_clip,
+            (m_noclip == SEARCHLIGHT_MODE_AIM && m_clip == 0)
+                ? "ein animiertes Ziel treibt sich selbst" : "ABWEICHUNG");
+
+    /* 13. Die vier Zeitphasen. A = 0.0000, B = -0.7854; die Rampen liegen
+     *     bei dt in [0, 0.5] und [2.5, 3.5]. Alle sechs Werte stehen im
+     *     Log, weil erst die FOLGE die Phasengrenzen belegt. */
+    int s13; SL_SETUP(s13);
+    float ph[6]; const float dts[6] = { 0.0f, 0.25f, 1.0f, 2.5f, 3.0f, 4.0f };
+    for (int i = 0; i < 6; i++) {
+        searchlight_aim_tick(s13, dts[i], sl_beam, NULL, 0);
+        ph[i] = searchlight_aim_yaw(s13);
+    }
+    fprintf(stderr, "[searchlight-test] Phasen (dt=0/.25/1/2.5/3/4): "
+                    "%.4f %.4f %.4f %.4f %.4f %.4f  %s\n",
+            ph[0], ph[1], ph[2], ph[3], ph[4], ph[5],
+            (ph[0] < -0.78f && ph[0] > -0.79f &&      /* B          */
+             ph[1] < -0.39f && ph[1] > -0.40f &&      /* halbe Rampe*/
+             fabsf(ph[2]) < 0.001f &&                 /* A          */
+             fabsf(ph[3]) < 0.001f &&                 /* A          */
+             ph[4] < -0.39f && ph[4] > -0.40f &&      /* Rueckweg   */
+             ph[5] < -0.78f && ph[5] > -0.79f)        /* B          */
+                ? "B -> A -> halten -> B, mit 2.5 als Nullpunkt" : "ABWEICHUNG");
+
+    /* 14. Die Klemme. Ein Zielpunkt WEIT ausserhalb der Huelle laesst A
+     *     genau auf der Huellengrenze liegen; der Kontrollarm mit einem
+     *     Punkt INNERHALB gibt die echte Peilung. */
+    int s14; SL_SETUP(s14);
+    float far_pt[3]  = { -100.0f, 0.0f, 0.0f };   /* Peilung -pi/2 = -1.5708 */
+    float near_pt[3] = {  -50.0f, 0.0f, 100.0f }; /* Peilung -0.4636         */
+    g_slot[s14].point[0] = far_pt[0]; g_slot[s14].point[1] = far_pt[1];
+    g_slot[s14].point[2] = far_pt[2];
+    searchlight_aim_tick(s14, 1.0f, NULL, NULL, 0);   /* dt=1 -> reines A */
+    float clamped = searchlight_aim_yaw(s14);
+    g_slot[s14].point[0] = near_pt[0]; g_slot[s14].point[1] = near_pt[1];
+    g_slot[s14].point[2] = near_pt[2];
+    searchlight_aim_tick(s14, 1.0f, NULL, NULL, 0);
+    float inside = searchlight_aim_yaw(s14);
+    fprintf(stderr, "[searchlight-test] Klemme: aussen -1.5708 -> %.4f "
+                    "(Grenze -1.0), innen -0.4636 -> %.4f  %s\n",
+            clamped, inside,
+            (clamped < -0.999f && clamped > -1.001f &&
+             inside < -0.463f && inside > -0.465f)
+                ? "auf die halbe Spanne geklemmt, innen unberuehrt" : "ABWEICHUNG");
+
+    /* 15. Der Leerlaufschwenk laeuft nur OHNE Strahlobjekt. sin(t/2) ist
+     *     bei t=pi maximal und bei t=2pi null -- zwei Zeitpunkte, weil
+     *     einer auch zu einer Konstanten passen wuerde. */
+    int s15; SL_SETUP(s15);
+    g_slot[s15].trigger = -100.0f;                /* dt gross -> reines B */
+    searchlight_aim_tick(s15, 3.1415927f, NULL, NULL, 0);
+    float sw_max = searchlight_aim_yaw(s15);
+    searchlight_aim_tick(s15, 6.2831854f, NULL, NULL, 0);
+    float sw_mid = searchlight_aim_yaw(s15);
+    fprintf(stderr, "[searchlight-test] Leerlaufschwenk: t=pi -> %.4f "
+                    "(Mitte+Spanne 1.0), t=2pi -> %.4f (Mitte 0.0)  %s\n",
+            sw_max, sw_mid,
+            (sw_max > 0.999f && sw_max < 1.001f && fabsf(sw_mid) < 0.001f)
+                ? "sin(t/2) mit der halben Spanne als Amplitude" : "ABWEICHUNG");
+
+    /* 16. Ein Zielobjekt zieht den Zielpunkt nach (FUN_8c09aeb2). */
+    int s16; SL_SETUP(s16);
+    float moved[3] = { 7.0f, 8.0f, 9.0f };
+    searchlight_aim_tick(s16, 1.0f, sl_beam, moved, 0);
+    const float *p16 = searchlight_point(s16);
+    fprintf(stderr, "[searchlight-test] Zielpunkt folgt: (%.0f, %.0f, %.0f)  %s\n",
+            p16 ? p16[0] : -1.0f, p16 ? p16[1] : -1.0f, p16 ? p16[2] : -1.0f,
+            (p16 && p16[0] == 7.0f && p16[1] == 8.0f && p16[2] == 9.0f)
+                ? "nachgezogen" : "ABWEICHUNG");
+
+    /* 17. +0x34 == 0 ueberspringt den Platz -- vor allem anderen. */
+    int s17; SL_SETUP(s17);
+    g_slot[s17].alive = 0;
+    int r17 = searchlight_aim_tick(s17, 4.0f, sl_beam, moved, 0);
+    const float *p17 = searchlight_point(s17);
+    fprintf(stderr, "[searchlight-test] Tot: Rueckgabe %d, Punkt z=%.0f "
+                    "(unveraendert 100)  %s\n", r17, p17 ? p17[2] : -1.0f,
+            (r17 == 0 && p17 && p17[2] == 100.0f)
+                ? "uebersprungen, auch die Nachfuehrung" : "ABWEICHUNG");
+    #undef SL_SETUP
 
     memcpy(g_slot, saved, sizeof(saved));
     g_count = c0; g_fx_type = t0; g_lightmap = l0;

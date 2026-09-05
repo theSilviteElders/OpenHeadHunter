@@ -57,6 +57,33 @@ void video_set_60hz(int on);
  * Genau diese Rechnung steht im ROM an jeder Zeitgeberstelle. */
 static inline int video_tick_rate(void) { return video_60hz() ? 30 : 25; }
 
+/* ---- DAT_8c147b28, die Sekundenuhr (todo.md 529) -------------------
+ *
+ * `FUN_8c016df8` schreibt sie so:
+ *
+ *     if (_DAT_8c149f5c) {                       60 Hz
+ *         DAT_8c147b30 = DAT_8c14a220 / 30;      ganze Sekunden
+ *         DAT_8c147b28 = DAT_8c14a220 * (1/30);  Sekunden als float
+ *     } else {                                   50 Hz
+ *         DAT_8c147b30 = DAT_8c14a218 / 25;
+ *         DAT_8c147b28 = DAT_8c14a218 * (1/25);
+ *     }
+ *
+ * Also: **Bildzaehler geteilt durch `video_tick_rate()`** -- verzweigt
+ * ueber dieselbe 60-Hz-Flagge, mit denselben Konstanten 30 und 25.
+ * Deshalb steht die Uhr hier und nicht anderswo.
+ *
+ * DAS LOEST EINEN ZWEITEN WIDERSPRUCH. Dieser Port fuehrte fuer
+ * `DAT_8c147b28` zwei Beschreibungen: `skillpoint_hud.c` nennt es
+ * „seconds since init", `todo.md` (2026-07-23) „frame-rate-normalization
+ * scalar ... consumed elsewhere for dt-scaling". Die zweite ist falsch --
+ * ein Skalar waere der Faktor 1/30, nicht das Produkt. Und wieder
+ * entscheidet der Schreiber, nicht die Zahl der Leser. */
+void  video_clock_advance(void);   /* ein Bild weiter */
+float video_clock(void);           /* DAT_8c147b28 -- Sekunden */
+int   video_clock_seconds(void);   /* DAT_8c147b30 -- ganze Sekunden */
+void  video_clock_reset(void);
+
 /* HH_VIDEO_TEST=1 -- aus dem Levelaufbau gerufen. */
 void video_mode_selftest(void);
 

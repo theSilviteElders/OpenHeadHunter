@@ -42217,3 +42217,108 @@ acht.
 `FUN_8c0e4ac6` über das Disassemblat, nicht über Ghidra -- der Strahl ist der sichtbare Teil des
 Systems, und er ist zugleich der vierte bestätigte nicht-skriptgesteuerte Erzeuger von Ereignis
 0x1e. Zugang wie in (508): erst die Konstanten und Aufrufziele auflisten, dann die Zweige.
+
+## (513) Die „fake soldiers" sind Phantom-Beschuss -- (490)s Absage maß die falsche Funktion
+
+`API[584]`/`[585]`/`[587]` standen seit (490) mit einer ausdrücklichen, begründeten Absage da:
+
+> „Der Vorrat selbst legt kein Modell an (`FUN_8c07043c` ist reine Satzverwaltung), wäre hier
+> also auch nichts zu sehen."
+
+Der erste Halbsatz stimmt. Der zweite folgt nicht daraus.
+
+### Der Verbraucher steht woanders
+
+`DAT_8c14b418` (die Tabellenbasis) hat fünf Nutzer. Vier sind Verwaltung; der fünfte ist
+**`FUN_8c0705a0`, 524 Zeilen, gerufen je Bild aus `FUN_8c04d830`** -- demselben Tick, der auch
+den Spinnen-Wellenzähler treibt. Was er tut, sagen seine Aufrufziele, ohne dass eine Zeile FPU
+gelesen werden muss:
+
+    FUN_8c0470da(DAT_8c148ce0, von, nach, 1, treffer)   Strahl gegen den `_dec`-Baum
+    FUN_8c0b6cc4(-5, 5)   dreimal                       Streuung, je Achse einmal
+    FUN_8c06f842(&punkt)                                Einschlageffekt
+    FUN_8c05da66()  ->  FUN_8c05ddcc(gegner, flags)     GEGNERALARM
+    FUN_8c0d80c8 / FUN_8c0d6462 (zweimal)               Klangemitter
+
+Das ist ein **Hinterhalt ohne modellierte Schützen**: es wird geschossen, der Strahl trifft die
+Welt, der Einschlag macht Effekt und Lärm, und der Lärm alarmiert die echten Gegner.
+
+> **Eine Absage, die den Erzeuger misst und über das System urteilt, misst die falsche
+> Funktion.** „Legt kein Modell an" war richtig gemessen und als Begründung trotzdem falsch --
+> die Wirkung dieses Systems ist kein Modell.
+
+### Und die offene Frage von (490) ist beantwortet
+
+`api_585`s eigener Kommentar hielt seit (490) fest, dass `FUN_8c0705a0` jeden Satz überspringt,
+dessen `+0x4c` noch 0 ist, und schloss mit „whatever sets it is elsewhere". Es ist **`API[587]`**
+-- die nächste Zeile derselben Kette. `+0x4c` ist kein beliebiges der vier genullten Felder,
+sondern der **Aktivschalter**.
+
+Das Skript sagt es selbst, an zwei Stellen mit zwei Werten:
+
+    Ereignis 0x18, Instr. 1389-1390:  PUSH_INT 0 ; CALL_API 587      erschaffen, ENTSCHÄRFT
+    Ereignis 7,    Instr. 404-421:    PUSH_INT 1 ; CALL_API 587  ×3  SCHARF
+
+### Live gemessen
+
+Die Kette hängt komplett in Ereigniszweigen, die passiv nie laufen. Die Sonde aus (512) ist
+dafür verallgemeinert -- `HH_FIRE_EVENT="0x18,7"` feuert die genannten Ereignisse je eines pro
+Bild über den eigenen Verteiler des Spiels:
+
+    [probe] Ereignis 0x18 an die Levelskripte
+    [fake] Vorrat angelegt: 3 Platz/Plaetze
+    [fake] Platz 0: Schuetze (624, 1986, 22952) -> Ziel (624, 830, 22952), Gierwinkel -1.5708
+    [fake] Platz 1: Schuetze (2594, 1986, 23130) -> Ziel (2594, 830, 23130), Gierwinkel -1.5708
+    [fake] Platz 2: Schuetze (1385, 1986, 22137) -> Ziel (1385, 830, 22137), Gierwinkel -1.5708
+    [fake] Platz 0..2 scharf geschaltet: +0x4c = 0.0
+
+Drei Schützen auf **y = 1986**, jeder zielt senkrecht nach unten auf **y = 830** bei gleichem
+X/Z. Der Gierwinkel ist deshalb entartet (`dz == 0` → ±π/2, genau wie `FUN_8c098b88` es macht);
+der aussagekräftige Wert ist die Neigung, `asin(1156/1156)` = π/2, also senkrecht.
+
+Den `1`-Zweig erreicht der Lauf nicht: der Ereignis-7-Handler ist mit `API[273]` gegen
+Flaggenbank 0x60/Flagge 0x20 abgesichert -- echter Spielfortschritt. Das wird **nicht** gesetzt,
+um eine Messung schöner zu machen.
+
+### Der Vorrat
+
+`src/fake_soldier.c`, Satzlayout aus dem Disassemblat von `FUN_8c07043c` (Schrittweite 0x98):
+
+    +0x00 vec3 Schuetzenposition   +0x0c vec3 Winkel laufend
+    +0x18 vec3 Winkel Ausgangslage +0x24 vec3 dritter Parameter
+    +0x30 vec3 (0,0,0)             +0x48/+0x4c/+0x50/+0x54 genullt
+    +0x64 vec3 Kopie von +0x00     +0x94 int 0
+
+Der Winkel kommt aus `FUN_8c098b88` -- **derselben** Blickwinkelfunktion, die (507) für den
+Spinnenstreifzug gelesen hat. Zweites Vorkommen, gleiche Konvention: `atan2(dx, dz)`, +Z ist 0.
+Das ist der Grund, warum der Test sie an zwei Richtungen prüft und nicht an einer.
+
+    [fake-test] Kapazitaet: 3. Platz -> 2, 4. -> -1, nach erneutem init -> 0
+    [fake-test] Winkel: Ziel +X -> 1.5708, Ziel +Z -> 0.0000   atan2(dx, dz)
+    [fake-test] Feld 0x4c: 1.00, Feld 0x48: 0   nur 0x4c, 0x48 unberuehrt
+
+Der dritte Arm hat einen Gegenwert, weil die vier Felder vom Erzeuger **gemeinsam** genullt
+werden und ein Schreibvorgang ins falsche sonst genauso aussähe.
+
+### Nebenbei: API[37] hieß falsch
+
+`API[38]` schreibt nach `obj+0x1da`, und dieses Feld ist **nicht** das Geschwister von
+`outfit_variant`, sondern das **Animationsbild**: `FUN_8c0207f8` (der Reset, den jeder
+Spinnen-Zustandsblock vor `FUN_8c0204e8` ruft) nullt es, `FUN_8c09934a` nullt es beim Anlegen,
+kopiert es nach `+0x1d4` und reicht es als Bildargument weiter, und `FUN_8c0b5738`s Sprungblock
+vergleicht es gegen 12 (todo.md 509). Acht Nutzer im Abbild, keiner behandelt es wie eine
+Anzahl. `API[37]` heißt daher jetzt `get_variant_anim_frame`, und `API[38]` ist umgesetzt: eine
+**Suche** in die laufende Klammer, Bild → Zeit.
+
+### Stand
+
+Balken 3: **50,4 % (312/619)** -- die Hälfte ist überschritten. Dazugekommen: `[38]`, `[584]`,
+`[585]`, `[587]`. Die cd1-Restliste steht bei sieben.
+
+### Nächster Schritt
+
+`FUN_8c0705a0` selbst -- der Beschuss. Er ist der eigentliche Inhalt des Systems und der
+**fünfte** bestätigte nicht-skriptgesteuerte Erzeuger von Gegneralarm. Zugang: die
+Aufrufreihenfolge steht schon oben; gebraucht wird das Disassemblat für die Zweige um `+0x4c`,
+`+0x48` und `+0x94`, nicht Ghidras FPU-Rendering. Dazu `API[586]` (Laservisier, eigener
+72-Byte-Vorrat, Fehlertext „Too many laser sights").

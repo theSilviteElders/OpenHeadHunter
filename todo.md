@@ -42532,3 +42532,65 @@ Von der Kette `API[584]`→`[585]`→`[586]`→`[587]` ist damit alles verdrahte
 Der Feuerzweig. Alle drei Ausgaben haben im Port einen Verbraucher, und die Gattertore
 (`+0x50`, `+0x54`, `+0x5c`) sind jetzt gefüllt statt genullt -- die Vorbedingung, die (515) noch
 gefehlt hat. Zugang: `0x8c070970` bis `0x8c0709dc` im Disassemblat.
+
+## (517) `+0x48` ist ein Gedächtnis -- ich hatte eine Annahme als Tatsache in den Header geschrieben
+
+Beim Weiterlesen des Feuerzweigs fiel eine Zeile auf, die (514) nicht hatte:
+
+    0x8c07065e:  if (satz->+0x48 != 0)  goto FEUERN(0x8c070970);
+
+Wer den Helden schon gesehen hat, **zielt nicht mehr**. Das setzt voraus, dass `+0x48` über
+Bilder hinweg stehenbleibt -- und mein Nachbau löschte es zu Beginn **jedes** Ticks, weil
+`FUN_8c0703f0` (eine Schleife, die `+0x48` aller Sätze nullt) wie ein Bildaufräumer aussieht.
+
+Geprüft ist das Gegenteil: `FUN_8c0703f0` hat genau **einen** Aufrufer, `FUN_8c0dcc50`, und das
+ist eine Abbausequenz, die ein Dutzend Teilsysteme hintereinander zurücksetzt
+(`FUN_8c0ced40`, `FUN_8c09cfe8`, `FUN_8c077280`, `FUN_8c0b136a`, …). Kein Bildtakt.
+
+`+0x48` ist also ein **Gedächtnis**: einmal gesichtet, bleibt gesichtet, bis das Level abgebaut
+wird. Und (514)s Header sagte wörtlich „je Bild von `FUN_8c0703f0` gelöscht" -- eine Annahme,
+als Messung formuliert.
+
+> **Eine Funktion, die aussieht wie ein Bildaufräumer, ist erst dann einer, wenn man ihre
+> Aufrufer gezählt hat.** Der Fehler kostete keine Zeile Code, aber er stand als Tatsache im
+> Header, wo er die nächste Sitzung in die Irre geführt hätte.
+
+Beides repariert: kein Löschen im Tick, und der Frühausstieg bei gesetztem Bit ist da.
+
+    [fake-test] Gedaechtnis: nach 40 Bildern +0x48=1, Winkel 0.0000 -> 0.0000,
+                nach dem Abbau 0   bleibt stehen, stoppt das Zielen, faellt erst beim Abbau
+
+Drei Messungen, weil „bleibt stehen" allein auch mit „wird nie gelesen" vereinbar wäre; der
+mittlere zeigt, dass das Bit das Zielen wirklich abschaltet.
+
+### Nebenbei: eine eigene Behauptung geprüft und bestätigt
+
+Beim Suchen nach dem Alarmaufruf fand die `jsr`-Liste des Disassemblats kein `FUN_8c05da66` --
+für einen Moment sah (513)s Kernaussage („der Lärm alarmiert die echten Gegner") wackelig aus.
+Der **Literalpool** klärte es in einem Befehl: `0x8c05da66` steht darin, der Aufruf sitzt bei
+`0x8c0706da` -- und zwar genau im **Sichtungszweig**, direkt nach `+0x50 = +0x44`. Der Schütze
+schlägt Alarm, wenn er den Spieler entdeckt.
+
+> **Wenn die Aufrufliste eine Adresse nicht kennt, kennt sie der Literalpool.** Dieselbe Methode
+> wie in (498), diesmal um eine eigene frühere Aussage zu prüfen statt eine fremde.
+
+### Der Ablauf, jetzt vollständig bis zum Feuerzweig
+
+    if (+0x4c == 0)   naechster Satz            entschaerft
+    if (+0x48 != 0)   -> FEUERN                 schon gesichtet
+    strahl = (0,0,5000) um winkel, gegen den `_dec`-Baum
+    if (trifft den Helden) { +0x48 = 1; +0x54 = 0; +0x50 = +0x44;
+                             FUN_8c05da66();  -> Schleifenende }
+    else  Zielzaehler + Zufallslauf
+    Kegelklemmung aller drei Achsen  -> Schleifenende
+
+### Stand
+
+Neun Testarme, kein Ausreißer. Balken 3 unverändert **50,6 %**.
+
+### Nächster Schritt
+
+Der Feuerzweig `0x8c070970..0x8c0709e0`: `FUN_8c0d80c8(satz, &lokal, 0, +0x5c, 0)` und zweimal
+`FUN_8c0d6462(*0x8c240090, 0|1, satz, 1.0, 200.0, 5000.0|3500.0)` -- zwei Klangemitter mit
+Reichweiten 5000 und 3500. Der Port hat die `API[370]`-Familie auf OpenAL, also gibt es einen
+Verbraucher; gebraucht wird die Argumentform von `FUN_8c0d6462`.

@@ -42,10 +42,21 @@ static int g_count;       /* DAT_8c14b41c */
 static int g_capacity;    /* DAT_8c14b420 */
 static FakeSoldierHitFn g_hit_fn;
 
-static FakeSoldierFireFn g_fire_fn;
+static FakeSoldierFireFn  g_fire_fn;
+static FakeSoldierAlertFn g_alert_fn;
+static float g_hero_pos[3];
+static int   g_hero_known;
 
 void fake_soldier_set_hit_fn(FakeSoldierHitFn fn)   { g_hit_fn = fn; }
-void fake_soldier_set_fire_fn(FakeSoldierFireFn fn) { g_fire_fn = fn; }
+void fake_soldier_set_fire_fn(FakeSoldierFireFn fn)   { g_fire_fn = fn; }
+void fake_soldier_set_alert_fn(FakeSoldierAlertFn fn) { g_alert_fn = fn; }
+
+void fake_soldier_set_hero_pos(const float pos[3])
+{
+    if (!pos) { g_hero_known = 0; return; }
+    g_hero_pos[0] = pos[0]; g_hero_pos[1] = pos[1]; g_hero_pos[2] = pos[2];
+    g_hero_known = 1;
+}
 
 /* FUN_8c098b88(&out, a, b): dx = b.x-a.x, dy = a.y-b.y, dz = b.z-a.z;
  * out[0] = asin(dy / |d|), out[1] = atan2(dx, dz), out[2] = 0.
@@ -252,7 +263,14 @@ void fake_soldier_tick(void)
              * Gegneralarm. Der Alarm selbst braucht die Gegnerliste und
              * gehoert deshalb nicht hierher; das Tor wird gesetzt. */
             s->f50 = s->f44;
-            fprintf(stderr, "[fake] Platz %d hat den Helden gesichtet\n", i);
+            /* FUN_8c05da66(): Heldenposition + 80 an JEDEN Gegner. */
+            if (g_alert_fn && g_hero_known) {
+                float at[3] = { g_hero_pos[0],
+                                g_hero_pos[1] + FAKE_SOLDIER_ALERT_EYE,
+                                g_hero_pos[2] };
+                g_alert_fn(at);
+            }
+            fprintf(stderr, "[fake] Platz %d hat den Helden gesichtet -- Alarm\n", i);
             continue;                       /* -> Schleifenende */
         } else {
             /* `+0x94` zaehlt herunter; ausgeloest wird, wenn der ALTE Wert
@@ -315,6 +333,12 @@ void fake_soldier_dump(const char *why)
 }
 
 /* ------------------------------------------------------------------ */
+/* Merkzettel fuer die Alarmsonde im Test. */
+static int   t_alert_n;
+static float t_alert_y;
+static void alert_probe(const float at[3]) { t_alert_n++; t_alert_y = at[1]; }
+static int  hit_always(const float f[3], const float t[3]) { (void)f; (void)t; return 1; }
+
 void fake_soldier_selftest(void)
 {
     if (!getenv("HH_FAKE_SOLDIER_TEST")) return;
@@ -371,6 +395,7 @@ void fake_soldier_selftest(void)
     /* ---------------------------------------------------------------- */
     FakeSoldierHitFn hit_saved = g_hit_fn;
     FakeSoldierFireFn fire_saved = g_fire_fn;
+    FakeSoldierAlertFn alert_saved = g_alert_fn;
     g_hit_fn = NULL;                    /* nichts getroffen -> der Suchzweig */
     /* Kein echter Schuss aus einem Test: die Arme messen `+0x54`, nicht
      * den Projektilpool -- und sie wuerden ihn fluten. Der Grund dafuer
@@ -589,6 +614,40 @@ void fake_soldier_selftest(void)
                 : "ABWEICHUNG");
     g_laser_count = 0;
 
+    /* 12. Der Alarm haengt am SICHTUNGSzweig, nicht am Feuerzweig, und er
+     *     meldet die Heldenposition + 80. Zwei Arme: eine Attrappe, die
+     *     "getroffen" sagt, loest ihn aus; eine, die "nicht getroffen"
+     *     sagt, nicht. Ohne den zweiten waere "der Alarm kommt" auch mit
+     *     "der Alarm kommt immer" vereinbar. */
+    t_alert_n = 0; t_alert_y = -1.0f;
+    g_alert_fn = alert_probe;
+    float hero[3] = { 10.0f, 20.0f, 30.0f };
+    fake_soldier_set_hero_pos(hero);
+
+    fake_soldier_init(1);
+    int t12 = fake_soldier_spawn(a, fwd, a);
+    fake_soldier_set_field_4c(t12, 1.0f);
+    g_hit_fn = NULL;                        /* trifft nichts */
+    fake_soldier_tick();
+    int quiet = t_alert_n;
+
+    fake_soldier_init(1);
+    int t12b = fake_soldier_spawn(a, fwd, a);
+    fake_soldier_set_field_4c(t12b, 1.0f);
+    g_hit_fn = hit_always;                  /* trifft den Helden */
+    fake_soldier_tick();
+    int fired_alert = t_alert_n;
+
+    fprintf(stderr, "[fake-test] Alarm: ohne Treffer %d, mit Treffer %d, "
+                    "gemeldete Hoehe %.1f (Held 20 + %.0f)  %s\n",
+            quiet, fired_alert, t_alert_y, FAKE_SOLDIER_ALERT_EYE,
+            (quiet == 0 && fired_alert == 1 &&
+             fabsf(t_alert_y - (20.0f + FAKE_SOLDIER_ALERT_EYE)) < 0.01f)
+                ? "nur bei Sichtung, und auf Brusthoehe"
+                : "ABWEICHUNG");
+    (void)t12; (void)t12b;
+
+    g_alert_fn = alert_saved;
     g_fire_fn = fire_saved;
     g_hit_fn = hit_saved;
     memcpy(g_slot, saved, sizeof(saved));

@@ -42721,3 +42721,50 @@ Elf Testarme, kein Ausreißer. Balken 3 unverändert **50,6 %** (die vier APIs z
 Beschusses, und er taucht auch in `positional_audio.h` schon auf (dort als „Hock-/Aufstehbank
 des Materials"), also gibt es einen Anknüpfungspunkt. Alternativ: `FUN_8c05da66`, der
 Gegneralarm im Sichtungszweig -- der Port hat `asb_alert_enemies_at()`.
+
+## (520) Der Alarm ist global, nicht im Umkreis -- und er hängt am Sichten, nicht am Feuern
+
+`FUN_8c05da66()` nimmt keine Argumente und liest den Helden selbst. Gelesen
+(0x8c05da66..0x8c05daf8):
+
+    tmp = *(vec3 *)0x8c2e1a64;            die Heldenposition
+    tmp.y += 80.0;                        Brusthöhe -- dieselbe Erhöhung wie die Sichtprüfung
+    *(vec3 *)0x8c14b0d0 = tmp;   *(vec3 *)0x8c235588 = tmp;
+    für JEDEN Gegner (Schrittweite 0x4d3c ab *0x8c14b0bc):
+        FUN_8c05ddcc(gegner, 4);          Alarmflagge 4
+        memcpy(gegner + 0x4bb0, &tmp, 12);
+
+Also **kein Umkreisalarm**: jeder Gegner im Level bekommt Flagge 4 und die Heldenposition. Und
+der Aufruf sitzt bei `0x8c0706da` im **Sichtungszweig**, nicht im Feuerzweig -- der Schütze
+schlägt Alarm, sobald er den Spieler sieht, unabhängig davon, ob er dann schießt.
+
+Verdrahtet über `asb_alert_enemies_at(at, ∞, 0, 1)` -- die drei Einstellungen, die in diesem
+Port „jeder, ohne Sichtprüfung" bedeuten.
+
+    [fake-test] Alarm: ohne Treffer 0, mit Treffer 1, gemeldete Hoehe 100.0 (Held 20 + 80)
+                nur bei Sichtung, und auf Brusthoehe
+
+Der Ohne-Treffer-Arm ist nötig, weil „der Alarm kommt" ohne ihn auch mit „der Alarm kommt
+immer" vereinbar wäre.
+
+Nebenbei: der DC schreibt die gemeldete Position nach `gegner+0x4bb0`, während `asb_level.h`
+für den `API[197]`-Pfad `+0x4bb4` nennt. Beide liegen im selben Block; welches der beiden Felder
+welcher Pfad benutzt, ist nicht geklärt und steht als Frage hier, nicht als Behauptung im Code.
+
+### `fake_soldier_tick()` läuft jetzt im Bildtakt
+
+Im DC kommt `FUN_8c0705a0` aus `FUN_8c04d830` -- demselben Tick, der auch den Spinnen-Wellenzähler
+treibt. Der Port ruft ihn jetzt an derselben Stelle, direkt nach `spider_pool_tick()`.
+
+### Stand
+
+Zwölf Testarme, kein Ausreißer. `FUN_8c0705a0` ist damit **vollständig nachgebaut bis auf die
+zwei `FUN_8c0d6462`-Klänge**: Zielsuche, Kegel, Sichtung, Alarm, Feuern, Projektil.
+
+Balken 3 unverändert **50,6 %**.
+
+### Nächster Schritt
+
+`FUN_8c0d6462` -- zwei Klänge mit den Reichweiten 5000 und 3500 über einen 0x5c-Satz-Tisch bei
+0x8c2c1910. Das ist der letzte offene Aufruf dieses Systems. Danach lohnt ein Blick zurück auf
+die cd1-Restliste (sieben Einträge), statt weiter in die Tiefe zu gehen.

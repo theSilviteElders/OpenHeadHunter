@@ -77,9 +77,10 @@ int  fake_soldier_spawn(const float from[3], const float to[3], const float extr
 /* API[587] / FUN_8c02a52c -- `*(float *)(satz + 0x4c) = wert`. */
 void fake_soldier_set_field_4c(int slot, float value);
 
-/* FUN_8c0703f0 -- `+0x48` jedes Satzes auf 0. Kein API haengt daran; der
- * DC ruft es aus dem Bildverbrauch. Hier gefuehrt, damit die Funktion
- * benannt bleibt statt verloren zu gehen. */
+/* FUN_8c0703f0 -- `+0x48` jedes Satzes auf 0. Kein API haengt daran, und
+ * es ist AUSDRUECKLICH KEIN Bildaufraeumer (todo.md 517): sein einziger
+ * Aufrufer ist `FUN_8c0dcc50`, eine Abbausequenz, die ein Dutzend
+ * Teilsysteme hintereinander zuruecksetzt. `+0x48` ist ein Gedaechtnis. */
 void fake_soldier_clear_field_48(void);
 
 /* FUN_8c0703e0 -- Zaehler UND Kapazitaet auf 0 (Levelwechsel). */
@@ -180,7 +181,8 @@ int  fake_soldier_aim_dir(int slot, float out[3]);
 /* Ein Bild von FUN_8c0705a0s Ziel-/Suchhaelfte. */
 void fake_soldier_tick(void);
 
-/* +0x48 -- "sieht den Helden", je Bild von FUN_8c0703f0 geloescht. */
+/* +0x48 -- "hat den Helden gesehen". BLEIBT stehen (siehe oben); der
+ * Zielblock steigt bei gesetztem Bit sofort in den Feuerzweig aus. */
 int  fake_soldier_locked(int slot);
 /* +0x94 -- der Zielzaehler. */
 int  fake_soldier_aim_timer(int slot);

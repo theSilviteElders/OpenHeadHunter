@@ -198,12 +198,21 @@ static float wrap_pi(float a)
 /* FUN_8c0705a0, erste Haelfte. Siehe fake_soldier.h. */
 void fake_soldier_tick(void)
 {
-    fake_soldier_clear_field_48();          /* FUN_8c0703f0, je Bild */
-
+    /* KEIN `fake_soldier_clear_field_48()` hier. Die erste Fassung rief
+     * es je Bild, weil `FUN_8c0703f0` wie ein Bildaufraeumer aussieht --
+     * geprueft ist das Gegenteil: sein einziger Aufrufer ist
+     * `FUN_8c0dcc50`, eine Abbausequenz, die ein Dutzend Teilsysteme
+     * hintereinander zuruecksetzt. `+0x48` ist damit ein GEDAECHTNIS:
+     * einmal gesichtet, bleibt gesichtet, bis das Level abgebaut wird. */
     for (int i = 0; i < g_count; i++) {
         FakeSoldier *s = &g_slot[i];
         if (!s->used) continue;
         if (s->f4c == 0.0f) continue;       /* entschaerft -- der DC ueberspringt */
+
+        /* `if (+0x48 != 0) goto FEUERN` -- wer den Helden schon gesehen
+         * hat, zielt nicht mehr. Der Feuerzweig selbst (0x8c070970) ist
+         * noch nicht nachgebaut, also endet der Platz hier. */
+        if (s->f48) continue;
 
         float dir[3];
         if (!fake_soldier_aim_dir(i, dir)) continue;
@@ -466,6 +475,29 @@ void fake_soldier_selftest(void)
                 ? "zehn Plaetze, und +0x4c schaltet auch den Strahl"
                 : "ABWEICHUNG");
     g_laser_count = 0;
+
+    /* 9. `+0x48` ist ein GEDAECHTNIS, kein Bildzustand: einmal gesetzt,
+     *    bleibt es ueber beliebig viele Bilder stehen, und der Zielblock
+     *    ruehrt den Winkel dann nicht mehr an. Drei Messungen, weil
+     *    "bleibt stehen" allein auch mit "wird nie gelesen" vereinbar
+     *    waere -- der dritte zeigt, dass es das Zielen wirklich abschaltet. */
+    fake_soldier_init(1);
+    int t9 = fake_soldier_spawn(a, fwd, a);
+    fake_soldier_set_field_4c(t9, 1.0f);
+    g_slot[t9].f48 = 1;
+    float ang_before = fake_soldier_angle(t9)[0];
+    for (int k = 0; k < 40; k++) fake_soldier_tick();
+    int   still_set = fake_soldier_locked(t9);
+    float ang_after = fake_soldier_angle(t9)[0];
+    fake_soldier_clear_field_48();               /* nur der Abbau loescht */
+    int cleared = fake_soldier_locked(t9);
+
+    fprintf(stderr, "[fake-test] Gedaechtnis: nach 40 Bildern +0x48=%d, "
+                    "Winkel %.4f -> %.4f, nach dem Abbau %d  %s\n",
+            still_set, ang_before, ang_after, cleared,
+            (still_set == 1 && fabsf(ang_after - ang_before) < 0.0001f && cleared == 0)
+                ? "bleibt stehen, stoppt das Zielen, faellt erst beim Abbau"
+                : "ABWEICHUNG");
 
     g_hit_fn = hit_saved;
     memcpy(g_slot, saved, sizeof(saved));

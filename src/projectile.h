@@ -144,6 +144,60 @@ int projectile_spawn(const float origin[3], const float dir[3],
                      float gravity, float life, int armed, float spread_rad,
                      int owner_slot);
 
+/* ------------------------------------------------------------------ */
+/* THE DESCRIPTOR TABLE -- 0x8C14B288 (todo.md 519)                     */
+/*                                                                      */
+/* Divergence 2 above says the spawn arithmetic "was NOT transcribed".  */
+/* The part that matters IS transcribable, because it is integer-ish    */
+/* and short. From the DISASSEMBLY of FUN_8c0d80c8 (0x8c0d8214..8280),  */
+/* not from the decompile:                                              */
+/*                                                                      */
+/*     len = |dir|;                                                     */
+/*     if (len > 0)                                                     */
+/*         vel = dir * (desc[+0x14] * 100.0) / (len * (fps >> 1));      */
+/*     if (desc[+1]) rec[+0x35] = FUN_8c0f17d4(rec, rec+0x18) + 1;      */
+/*     rec[+0x28] = desc[+0x18];                                        */
+/*     rec[+0x36] = 0;                                                  */
+/*     rec[+0x2c] = desc;                                               */
+/*                                                                      */
+/* So the descriptor supplies exactly THREE things at spawn: the speed  */
+/* (times a fixed **100.0**, the constant at 0x8c0d82a0), the trail     */
+/* flag, and the +0x18 float. Damage, gravity and lifetime are NOT in   */
+/* it -- they belong to the per-frame motion dispatch, and the values   */
+/* this port passes for them remain the port's own.                     */
+/*                                                                      */
+/* Because the DC stores units per FRAME and divides by (fps >> 1) = 30,*/
+/* while this port integrates against a real dt in units per SECOND,    */
+/* the two cancel: **port speed = desc.speed * 100**.                   */
+/*                                                                      */
+/* The table has THREE entries; entry 3 onward reads as NaN and pointer */
+/* bytes. The address-gap trick that sized the searchlight pool does    */
+/* not work here -- 0x8c14b2b0 and 0x8c14b2cc are referenced elsewhere  */
+/* but lie INSIDE record 0, because other code addresses single fields. */
+/* The boundary had to come from the data.                              */
+/*                                                                      */
+/* Known consumer: API[586]/FUN_8c07053c stores &table[idx] into a fake */
+/* soldier's +0x5c, and the shipped script passes idx = 2.              */
+/* ------------------------------------------------------------------ */
+typedef struct {
+    unsigned char trail;    /* +0x01 -- non-zero: attach a trail */
+    unsigned char motion;   /* +0x04 -- 0 in all three shipped rows */
+    float speed;            /* +0x14 -- multiplied by 100 at spawn */
+    float pair;             /* +0x18 -- copied to record +0x28 */
+} ProjDescriptor;
+
+#define PROJ_DESC_COUNT 3
+#define PROJ_DESC_SPEED_SCALE 100.0f    /* 0x8c0d82a0 */
+
+const ProjDescriptor *projectile_descriptor(int idx);
+
+/* FUN_8c0d80c8 with a descriptor index instead of unrolled physics.
+ * `damage` and `life` stay the caller's: they are not in the descriptor.
+ * Returns the slot, or -1. */
+int projectile_spawn_desc(const float origin[3], const float dir[3],
+                          int desc_idx, float damage, float life,
+                          int armed, float spread_rad, int owner_slot);
+
 /* FUN_8c0d9380 -- one integration step for every live slot. */
 void projectile_update_all(float dt);
 

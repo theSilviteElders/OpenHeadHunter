@@ -42656,3 +42656,68 @@ Neun Testarme, kein Ausreißer. Balken 3 unverändert **50,6 % (313/619)**.
 `projectile.h` als offene Stelle ausweist. Das schließt zwei Dinge auf einmal: den Feuerzweig der
 Schützen und die letzte Lücke des Projektilpools, der sonst mit portseitig gewählten Konstanten
 läuft (Punkt 2 seiner eigenen Abweichungsliste).
+
+## (519) Die Spawn-Arithmetik: `speed × 100` -- und ohne Laservisier feuert der Schütze endlos
+
+`projectile.h` führt seit seiner Entstehung eine Abweichungsliste, und Punkt 2 lautet: *„The
+exact spawn arithmetic was NOT transcribed"* -- `FUN_8c0d80c8`s Dekompilat sei von
+SH-4-Paired-Single-Artefakten beherrscht. Das stimmt für die Streuungsrotation. Der Teil, der
+den Deskriptor auswertet, ist kurz und im **Disassemblat** glasklar (0x8c0d8214..0x8c0d8280):
+
+    len = |dir|;
+    if (len > 0) vel = dir * (desc[+0x14] * 100.0) / (len * (fps >> 1));
+    if (desc[+1])  rec[+0x35] = FUN_8c0f17d4(rec, rec+0x18) + 1;    Spur
+    rec[+0x28] = desc[+0x18];
+    rec[+0x2c] = desc;
+
+Der Deskriptor liefert beim Spawn also genau **drei** Dinge: Tempo (mal der Konstante **100.0**
+bei 0x8c0d82a0), die Spurfahne und das `+0x18`-Feld. Schaden, Schwerkraft und Lebensdauer stehen
+nicht darin -- die Werte, die dieser Port dafür einsetzt, bleiben Portwerte, und sie stehen
+jetzt ausdrücklich in der Verdrahtungsschicht statt im ROM-Nachbau.
+
+Weil der DC in Einheiten je **Bild** rechnet und durch `(fps>>1) = 30` teilt, dieser Port aber
+je **Sekunde** integriert, heben sich die beiden auf: **Porttempo = `desc.speed × 100`**.
+
+    idx 0:  210 -> 21000 Einheiten/s, mit Spur
+    idx 1:  100 -> 10000, ohne Spur
+    idx 2:  400 -> 40000, mit Spur     <- den nimmt API[586]
+
+### Damit ist der Feuerzweig zu
+
+`fake_soldier_tick()` ruft ihn jetzt: Tor prüfen, Zähler hoch, Tor schließen, Projektil
+abfeuern. Der Schuss geht durch `projectile_spawn_desc()` -- den vorhandenen 30-Platz-Pool,
+nicht durch etwas Neues.
+
+    [fake] Schuss -> Projektilplatz 0 (Deskriptor 2, Tempo 40000)
+
+Die zwei Klänge fehlen weiterhin: `FUN_8c0d6462` läuft über einen 0x5c-Satz-Tisch bei
+0x8c2c1910, den dieser Port nicht führt.
+
+### Und ein Befund, den erst der Selbsttest herausgeschüttelt hat
+
+Beim ersten Lauf flutete der Test den Projektilpool -- dreißig Plätze voll, dann nur noch −1.
+Kein Fehler im Nachbau: der Feuerzweig schließt sein Tor mit `+0x50 = +0x44`, und `+0x44` füllt
+**allein `API[586]`**. Ohne Laservisier bleibt `+0x44` auf 0, das Tor bleibt offen, und es fällt
+in **jedem Bild** ein Schuss.
+
+    [fake-test] Tor: ohne Visier 20 Schuesse in 20 Bildern, mit Visier 1
+                +0x44 = 0 laesst das Tor offen -- API[586] schliesst es
+
+> **Ein Tor, das mit einem Wert aus einer anderen Funktion geschlossen wird, ist ohne diese
+> Funktion offen.** Das ist der handfeste Grund, warum (516)s „keine Verzierung" stimmt: ohne
+> `API[586]` wäre der Hinterhalt ein Dauerfeuer.
+
+Der Selbsttest hängt den Feuerrückruf jetzt ab -- er misst `+0x54`, nicht den Projektilpool.
+
+### Stand
+
+Elf Testarme, kein Ausreißer. Balken 3 unverändert **50,6 %** (die vier APIs zählten schon).
+`FUN_8c0705a0` ist damit vollständig nachgebaut bis auf die zwei Klangaufrufe, und
+`projectile.h`s Abweichungspunkt 2 ist zur Hälfte erledigt.
+
+### Nächster Schritt
+
+`FUN_8c0d6462` -- der 0x5c-Satz-Tisch bei 0x8c2c1910. Er ist der letzte offene Aufruf des
+Beschusses, und er taucht auch in `positional_audio.h` schon auf (dort als „Hock-/Aufstehbank
+des Materials"), also gibt es einen Anknüpfungspunkt. Alternativ: `FUN_8c05da66`, der
+Gegneralarm im Sichtungszweig -- der Port hat `asb_alert_enemies_at()`.

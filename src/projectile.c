@@ -133,6 +133,32 @@ const Projectile *projectile_get(int slot)
 /* FUN_8c0d80c8.  The DC's search is `for (i = 0; i < 0x1e && slot->active;
  * i++)` -- first free slot, and if none is free it falls out of the loop
  * and spawns nothing rather than recycling the oldest.  Kept. */
+/* Read out of 1ST_READ.BIN at 0x8C14B288, stride 0x48. See projectile.h.
+ * Authored constants, so the exact bits are kept. */
+static const ProjDescriptor s_desc[PROJ_DESC_COUNT] = {
+    { 1, 0, 210.0f, 13000.0f },
+    { 0, 0, 100.0f, 13000.0f },
+    { 1, 0, 400.0f, 13000.0f },
+};
+
+const ProjDescriptor *projectile_descriptor(int idx)
+{ return (idx >= 0 && idx < PROJ_DESC_COUNT) ? &s_desc[idx] : NULL; }
+
+int projectile_spawn_desc(const float origin[3], const float dir[3],
+                          int desc_idx, float damage, float life,
+                          int armed, float spread_rad, int owner_slot)
+{
+    const ProjDescriptor *d = projectile_descriptor(desc_idx);
+    if (!d) return -1;
+    /* `desc[+0x14] * 100.0`; the DC's extra `/ (fps >> 1)` is its
+     * per-frame conversion and cancels against this port's per-second
+     * integration -- see projectile.h. Gravity 0: the descriptor has no
+     * such field, and inventing one would be worse than a straight line. */
+    return projectile_spawn(origin, dir, d->motion,
+                            d->speed * PROJ_DESC_SPEED_SCALE,
+                            damage, 0.0f, life, armed, spread_rad, owner_slot);
+}
+
 int projectile_spawn(const float origin[3], const float dir[3],
                      int motion, float speed, float damage,
                      float gravity, float life, int armed, float spread_rad,

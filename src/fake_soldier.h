@@ -199,6 +199,19 @@ void fake_soldier_dump(const char *why);
 typedef int (*FakeSoldierHitFn)(const float from[3], const float to[3]);
 void fake_soldier_set_hit_fn(FakeSoldierHitFn fn);
 
+/* Der Feuerzweig (0x8c070970). `desc_idx` ist der Deskriptorindex aus
+ * `API[586]` -- `FUN_8c0d80c8` bekommt ihn als Zeiger, dieser Port als
+ * Zahl. Schaden und Lebensdauer stehen NICHT im Deskriptor (siehe
+ * projectile.h), also entscheidet sie der Aufrufer, nicht dieses Modul:
+ * eine Portwahl gehoert in die Verdrahtungsschicht, nicht in den
+ * ROM-Nachbau. Ohne Rueckruf wird der Schuss nur gezaehlt. */
+typedef void (*FakeSoldierFireFn)(const float origin[3], const float dir[3],
+                                  int desc_idx);
+void fake_soldier_set_fire_fn(FakeSoldierFireFn fn);
+
+/* +0x54 -- wie oft dieser Platz gefeuert hat. */
+int fake_soldier_shots(int slot);
+
 /* Die aktuelle Zielrichtung eines Platzes, Laenge FAKE_SOLDIER_RANGE. */
 int  fake_soldier_aim_dir(int slot, float out[3]);
 

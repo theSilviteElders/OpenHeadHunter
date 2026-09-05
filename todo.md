@@ -42881,3 +42881,43 @@ Balken 3: **50,7 % (314/619)**. cd1-Restliste: sieben.
 `API[245]` (`force_void_room_state`, 2 Aufrufstellen in 2 Skripten) oder `API[41]` (`NOT
 play_sound`, 2/1) aus derselben Liste. Beide haben Kommentare, also ist zuerst zu prüfen, ob
 ihre Absagen so altern wie die von (490) und (472).
+
+## (523) Die Kopierauftrags-Warteschlange ist ein Positions-Folgeauftrag -- mit unbekanntem Ziel
+
+`API[40]` reiht ein, `API[41]` bricht ab, und beide hingen ohne gemessenen Grund auf der
+Restliste. Was die Warteschlange *tut*, sagt ihr Anwender `FUN_8c0a1340` (je Bild aus
+`FUN_8c0c3b34`, Schrittweite 0xc, Felder {typ, src, dst}):
+
+    if (typ == 0) {
+        dst[0x14] = src[0x0c];   dst[0x24] = src[0x1c];   dst[0x34] = src[0x2c];
+    }
+
+Das sind die drei Translationszellen einer 3×4-Matrix (+0x0c/+0x1c/+0x2c), gelesen aus `src+0`
+und geschrieben nach `dst+8` -- und `+8` ist genau der Ort, an dem ein `GameObject` seine Matrix
+hält. Also ein **Positions-Folgeauftrag**: `dst` übernimmt je Bild die Position von `src`.
+
+### Und trotzdem nicht nachgebaut
+
+`API[40]` reiht mit einem **festen Ziel** ein: `0x8c24d8a8`. Diese Adresse hat im ganzen Abbild
+**zwei Literalverweise** -- den in `API[40]` selbst und den Literalpool des Anwenders -- und
+keinen erkennbaren Leser. Sie liegt vermutlich als Feld in einer größeren Struktur, deren Nutzer
+über die Basis zugreifen; genau die Lage, die `reference_find_field_reads` beschreibt.
+
+> **Ein Folgeauftrag auf ein Ziel, von dem niemand weiß, wer es liest, wäre geraten, nicht
+> nachgebaut.** Der Mechanismus ist geklärt, der Zweck nicht -- und das ist ein Ergebnis, keine
+> Lücke.
+
+Beide Einträge tragen jetzt einen `INERT:`-Marker mit diesem Befund statt gar keinem Grund.
+
+Nebenbei eine Werkzeugbeobachtung: der erste Versuch schrieb `INERT,` statt `INERT:` und wurde
+von `wiring_inventory.py` nicht erkannt -- die Marke ist wörtlich, nicht ungefähr.
+
+### Stand
+
+cd1-Restliste: **sechs** Einträge (von zehn zu Beginn dieser Sitzung). Balken 3 unverändert
+**50,7 % (314/619)**.
+
+### Nächster Schritt
+
+`API[245]` (`force_void_room_state`, zwei Aufrufstellen in zwei Skripten) -- der letzte Eintrag
+mit mehr als einer Aufrufstelle.

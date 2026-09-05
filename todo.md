@@ -42921,3 +42921,47 @@ cd1-Restliste: **sechs** Einträge (von zehn zu Beginn dieser Sitzung). Balken 3
 
 `API[245]` (`force_void_room_state`, zwei Aufrufstellen in zwei Skripten) -- der letzte Eintrag
 mit mehr als einer Aufrufstelle.
+
+## (524) Zwei Kommentare in einer Datei, jeder mit der Antwort des anderen
+
+`api_245` beschreibt seit langem genau, was `_DAT_8c2e1d6c` bedeutet: „der Held ist in keinem
+definierten Raum", gesetzt vom Raumverfolger `FUN_8c04ec14`, wenn die Raum-Id die Sentinel
+`0xff` ist.
+
+Dreizehntausend Zeilen weiter unten, im Kommentar von `asb_ambience_zone_dispatch_events()` --
+dem Port genau dieses Raumverfolgers -- steht über dasselbe Global:
+
+> „the `iVar1==0xff -> _DAT_8c2e1d6c=1` side effect in the original is **a separate,
+> unidentified global** and deliberately not reproduced here"
+
+Beide Hälften desselben Mechanismus, in derselben Datei, und jede hielt die Antwort der anderen
+für unbekannt.
+
+> **Zwei Kommentare, die einander nicht kennen, sind eine Wissenslücke im Kopf, nicht im Code.**
+> Ein `grep` nach der Adresse hätte in beiden Richtungen gereicht.
+
+### Und die Flagge hat keinen Leser
+
+Literalsuche über das Rohabbild nach `0x8c2e1d6c` findet **zwei** Stellen -- `0x8c025338`
+(`API[245]`) und `0x8c04ecd8` (der Raumverfolger) -- und **beide schreiben**. Im ganzen
+ausgelieferten Abbild wertet sie niemand aus.
+
+Damit hat `API[245]` einen deutlich stärkeren Grund als bisher: nicht „dieser Port hat das
+Teilsystem nicht", sondern **„der DC selbst liest sie nicht"**. Dieselbe Gestalt wie
+`_DAT_8c25c104` beim Spinnen-Nahkampf (509): zwei Schreiber, null Leser, mutmaßlich ein Rest
+aus einer nicht fertiggestellten Fassung.
+
+> **Eine Absage aus einer Messung ist etwas anderes als eine Absage aus einer Abwesenheit.** Die
+> erste altert nicht.
+
+### Stand
+
+cd1-Restliste: **fünf** Einträge, alle mit genau einer Aufrufstelle (`444`, `411`, `306`, `261`,
+`59`). Balken 3 unverändert **50,7 % (314/619)**.
+
+### Nächster Schritt
+
+Die fünf Einzelfälle einzeln prüfen -- oder, lohnender, die **65 Einträge ohne Aufrufstelle in
+cd1**: sie sind auf der Liste, weil ihnen ein Grund fehlt, nicht weil sie Arbeit wären. Ein
+Durchgang, der ihnen den Grund „keine Aufrufstelle in cd1" als `INERT:`-Marke gibt, würde die
+Liste auf ihre echte Länge bringen und zeigen, wie viel davon überhaupt noch Arbeit ist.

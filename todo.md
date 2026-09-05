@@ -42594,3 +42594,65 @@ Der Feuerzweig `0x8c070970..0x8c0709e0`: `FUN_8c0d80c8(satz, &lokal, 0, +0x5c, 0
 `FUN_8c0d6462(*0x8c240090, 0|1, satz, 1.0, 200.0, 5000.0|3500.0)` -- zwei Klangemitter mit
 Reichweiten 5000 und 3500. Der Port hat die `API[370]`-Familie auf OpenAL, also gibt es einen
 Verbraucher; gebraucht wird die Argumentform von `FUN_8c0d6462`.
+
+## (518) Der Schütze feuert eine echte Kugel -- und (513) hatte `FUN_8c0d80c8` falsch einsortiert
+
+(513) listete die Ausgaben des Beschusses als „Einschlageffekt, zwei Klangemitter, Gegneralarm".
+Zwei davon stimmen nicht.
+
+**`FUN_8c06f842` ist kein Einschlageffekt**, sondern die Winkelnormalisierung eines Vektors --
+das stand schon in (514) und war der Grund, warum die Zielsuche überhaupt aufging.
+
+**`FUN_8c0d80c8` ist kein Klangemitter, sondern der Projektil-Spawner.** Und dieser Port führt
+ihn seit langem als solchen: `src/projectile.h` nennt ihn beim Namen (*„FUN_8c0d80c8 spawn --
+called from FUN_8c1000c8, the confirmed per-shot weapon-fire executor"*), 30 Plätze,
+Schrittweite 0x38 bei 0x8c2ce9b4.
+
+> **Die eigene Dokumentation zuerst durchsuchen.** Die richtige Zuordnung stand seit Monaten in
+> einer Nachbardatei; ich habe sie aus der Aufrufumgebung geraten, weil daneben Klangfunktionen
+> standen.
+
+Der Schütze feuert also eine **echte Kugel** durch den vorhandenen Pool -- kein bloßes Geräusch.
+
+### `+0x5c` ist der Projektil-Deskriptor, und die Tabelle hat drei Einträge
+
+`FUN_8c0d80c8` legt sein viertes Argument nach `satz+0x2c` (`mov.l r2,@(44,r13)`) und liest
+daraus `+1`, `+0x14` und `+0x18` -- genau die drei Deskriptorfelder, die `projectile.h` schon
+beschreibt. Damit ist die Kette geschlossen: `API[586]` schreibt
+`+0x5c = 0x8c14b288 + idx*0x48`, und das ist ein Deskriptorzeiger.
+
+Die Tabelle bei 0x8c14b288, aus dem Abbild gelesen:
+
+    idx  Spur  Tempo(+0x14)  Paar(+0x18)   +0x08  +0x0c
+     0     1      210.0      13000, 0      10.0    1.0
+     1     0      100.0      13000, 0       5.0    4.0
+     2     1      400.0      13000, 0       5.0    2.0
+     3+   Rauschen (NaN, Zeigerbytes)
+
+**Drei Einträge**, und `API[586]` übergibt Index **2** -- die schnellste. Der Adressabstand half
+hier ausnahmsweise *nicht*: die nächsten referenzierten Adressen (0x8c14b2b0, 0x8c14b2cc) liegen
+*innerhalb* des ersten Satzes, weil anderer Code einzelne Felder direkt adressiert. Die Grenze
+mussten die Daten selbst sagen.
+
+> **Der Adressabstand nennt die Kapazität nur, wenn der nächste Nachbar ein anderes Objekt ist.**
+> Bei (512) war er es, hier nicht -- und der Unterschied ist sichtbar, sobald man die Kandidaten
+> ausdruckt statt den ersten zu nehmen.
+
+### Warum der Feuerzweig trotzdem offen bleibt
+
+Nicht mehr wegen der Tore -- die sind seit (516) gefüllt --, sondern wegen der **Spawn-Arithmetik**.
+`projectile.h` hält ausdrücklich fest, dass sie nie übertragen wurde: `FUN_8c0d80c8`s Dekompilat
+ist von SH-4-Paired-Single-Artefakten beherrscht, und die vorhandene `projectile_spawn()`
+nimmt entfaltete Physikwerte (motion, speed, damage, gravity, life, spread) statt eines
+Deskriptorzeigers. Diese Zuordnung ist echte Arbeit und gehört in `projectile.c`.
+
+### Stand
+
+Neun Testarme, kein Ausreißer. Balken 3 unverändert **50,6 % (313/619)**.
+
+### Nächster Schritt
+
+`FUN_8c0d80c8` über das **Disassemblat** transkribieren -- die Deskriptor→Physik-Zuordnung, die
+`projectile.h` als offene Stelle ausweist. Das schließt zwei Dinge auf einmal: den Feuerzweig der
+Schützen und die letzte Lücke des Projektilpools, der sonst mit portseitig gewählten Konstanten
+läuft (Punkt 2 seiner eigenen Abweichungsliste).

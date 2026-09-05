@@ -21,7 +21,8 @@
  *     FUN_8c0b6cc4(-5, 5)   dreimal                       Streuung je Achse
  *     FUN_8c06f842(&punkt)                                Einschlageffekt
  *     FUN_8c05da66()  -> FUN_8c05ddcc(gegner, flags)      GEGNERALARM
- *     FUN_8c0d80c8 / FUN_8c0d6462 (zweimal)               Klangemitter
+ *     FUN_8c0d80c8(satz, &lokal, 0, +0x5c, 0)             ein PROJEKTIL
+ *     FUN_8c0d6462 (zweimal)                              zwei Klaenge
  *
  * Das ist kein unsichtbarer Datensatz, das ist **Phantom-Beschuss**: die
  * "fake soldiers" schiessen, der Strahl trifft die Welt, der Einschlag
@@ -145,6 +146,25 @@ void fake_soldier_dump(const char *why);
 /* Grenze, ist also auf 0 geklemmt und damit an ihre Ausgangslage       */
 /* genagelt -- der schaerfste Kontrollpunkt im Test.                    */
 /*                                                                      */
+/* KORREKTUR zu (513), todo.md (518): `FUN_8c0d80c8` ist KEIN            */
+/* Klangemitter, sondern der **Projektil-Spawner** -- dieser Port fuehrt */
+/* ihn seit langem als solchen (`src/projectile.c`, 30 Plaetze,          */
+/* Schrittweite 0x38 bei 0x8c2ce9b4). Der Schuetze feuert also eine      */
+/* echte Kugel durch den vorhandenen Pool, kein blosses Geraeusch.       */
+/*                                                                      */
+/* UND `+0x5c` IST DER PROJEKTIL-DESKRIPTOR. `FUN_8c0d80c8` legt sein    */
+/* viertes Argument nach `satz+0x2c` und liest daraus `+1` (Spurfahne),  */
+/* `+0x14` (Tempo) und `+0x18` (ein Paar) -- genau die Felder, die       */
+/* `projectile.h` als Deskriptorfelder fuehrt. Die Tabelle bei           */
+/* 0x8c14b288 hat **drei** Eintraege (ab 3 wird es Rauschen):            */
+/*                                                                      */
+/*     idx  Spur  Tempo(+0x14)  Paar(+0x18)   +0x08  +0x0c              */
+/*      0     1      210.0      13000, 0      10.0    1.0               */
+/*      1     0      100.0      13000, 0       5.0    4.0               */
+/*      2     1      400.0      13000, 0       5.0    2.0               */
+/*                                                                      */
+/* `API[586]` uebergibt Index **2** -- die schnellste der drei.          */
+/*                                                                      */
 /* DER FEUERZWEIG, gelesen aber NICHT nachgebaut (0x8c070970):          */
 /*                                                                      */
 /*     if (+0x50 != 0) weiter;          schon gefeuert                  */
@@ -152,11 +172,15 @@ void fake_soldier_dump(const char *why);
 /*     +0x50 = +0x44;                                                   */
 /*     FUN_8c0d80c8(satz, &lokal, 0, +0x5c, 0);   Klangemitter          */
 /*                                                                      */
-/* Der Grund fuer das Nichtnachbauen ist ein Befund: `+0x44` und        */
-/* `+0x5c` werden vom Erzeuger nur GENULLT. Wer sie fuellt, ist         */
-/* `API[586]`/`FUN_8c07053c` -- das "Laservisier", das damit keine      */
-/* Verzierung ist, sondern die Schussparameter liefert. Ohne es feuert  */
-/* der Schuetze nie, und das ist ROM-treu, kein fehlendes Stueck.       */
+/* Nicht nachgebaut, und der Grund hat sich mit (516) verschoben: die   */
+/* Tore `+0x44`/`+0x5c` sind jetzt gefuellt, es fehlt die              */
+/* Spawn-ARITHMETIK. `projectile.h` haelt ausdruecklich fest, dass sie  */
+/* nie uebertragen wurde -- `FUN_8c0d80c8`s Dekompilat ist von          */
+/* SH-4-Paired-Single-Artefakten beherrscht, und die vorhandene         */
+/* `projectile_spawn()`-Schnittstelle nimmt entfaltete Physikwerte      */
+/* (motion, speed, damage, gravity, life, spread) statt eines           */
+/* Deskriptorzeigers. Diese Zuordnung ist der naechste Schritt, und sie */
+/* gehoert in `projectile.c`, nicht hierher.                            */
 /*                                                                      */
 /* Ebenfalls offen: der Treffertest gegen den Helden wird               */
 /* HEREINGEREICHT statt hier nachgebaut: der DC benutzt `FUN_8c0470da`,  */

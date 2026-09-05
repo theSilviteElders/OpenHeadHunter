@@ -43464,3 +43464,92 @@ Schreibvorgänge auf `+0x78` (Ursprung) und `+0x84` (Auslösezeitstempel) -- die
 die (529) offen lassen musste --, der Eintrag in den Leuchtvorrat bei 0x8c2483ac (Stärke
 70.8, Lebensdauer 3 Bilder, todo.md 214) und `FUN_8c05da66`/`FUN_8c0dc7e4`, hinter denen das
 Ereignis 0x1e stecken dürfte.
+
+## (531) `+0x78` ist kein Ursprung, sondern ein Gedächtnis -- und der Strahl misst sich selbst
+
+Der Rest von `FUN_8c0e4ac6`. Damit ist die Funktion durch, und zwei Felder, die (529) offen
+lassen musste, haben ihren Schreiber.
+
+### Die Korrektur
+
+(529) nannte `+0x78..+0x80` „der feste Strahlursprung", weil es dort nur als Basis der
+A-Peilung auftauchte -- ein Feld, aus dem gelesen wird, ohne dass man den Schreiber kennt,
+bekommt leicht den Namen seiner einzigen Verwendung. Der Schreiber steht bei `0x8c0e54e4`:
+
+    FUN_8c123e20(dst = slot + 0x78, src = 0x8c2e1a64, 12)
+
+`0x8c2e1a64` ist der Held. Und die Zeile steht **im Erfassungszweig** -- also wird `+0x78`
+genau in dem Bild geschrieben, in dem der Scheinwerfer den Spieler sieht. Es ist der
+**zuletzt gesehene Ort**, und A aus (529) ist damit die Peilung zwischen diesem Ort und dem
+Lichtfleck. Der Zeitplan aus (529) ist keine abstrakte Rampe, sondern das Verhalten eines
+Scheinwerfers, der dich erwischt hat und dort weiterleuchtet, wo du warst.
+
+> **Ein Feld nach seiner einzigen Verwendung zu benennen heißt raten, wie es dorthin kam.**
+> Zwei Einträge lang hieß `+0x78` „Ursprung", weil das die einzige Rolle war, die ich gesehen
+> hatte. Der Schreiber war zwei Bildschirme weiter unten in derselben Funktion.
+
+### Der Erfassungszweig
+
+    if (!erfasst) ueberspringen
+    if (!( (+0x6c) * 1300 > |held - (+0x38)| )) ueberspringen
+    (+0x78) = held
+    dt = t - (+0x84)
+    if (0.3 > dt) { FUN_8c05da66();                  ; GEGNERALARM
+                    FUN_8c0dc7e4(-2, 30, -1, -1); }  ; Ereignis 0x1e
+    if (dt > 0.5) (+0x84) = t - 0.6
+    if (dt > 2.5) (+0x84) = (dt - 2.5) * 0.5 + t - 0.5
+    if (dt > 3.5) (+0x84) = t
+
+Vier **aufeinanderfolgende** `if`, kein `else if`; bei großem dt gewinnt das letzte. Und der
+Zweck schließt (529) von der anderen Seite: solange der Held erfasst bleibt, wird `+0x84`
+auf `t - 0.6` gehalten -- dt bleibt also in der **Haltephase** [0.5, 2.0), und der Strahl
+klebt auf der geklemmten Peilung. War der Scheinwerfer schon auf dem Rückweg (dt > 2.5),
+halbiert die dritte Zeile den Abstand zurück: eine weiche Wiedererfassung statt eines Sprungs.
+
+`FUN_8c0dc7e4(-2, 30, -1, -1)` löst sich auf zu `FUN_8c0dc278(_DAT_8c151de8, 0x1e, -1, -1)` --
+Ereignis **0x1e** ans Levelskript. (214) hatte das vorhergesagt; hier stehen die Argumente
+dazu. `FUN_8c05da66` kannte dieser Port schon aus `fake_soldier.h`: der Gegneralarm.
+
+### Der Strahl misst sich selbst
+
+    ziel = (strahllaenge / 1000) * 0.95
+    FUN_8c0e4190(&(+0x6c), ziel, 0.02)
+    if ((+0x6c) > (+0x68)) (+0x6c) = (+0x68)
+
+`+0x6c` ist die **laufende** Reichweite, `+0x68` die maximale. Der Strahl zieht sich mit 0.02
+je Bild auf 95 % der tatsächlich freien Strecke zusammen, wenn er auf eine Wand trifft, und
+wächst genauso weich wieder heraus. Und `+0x6c * 1300` ist genau das Tor des
+Erfassungszweigs -- **was der Strahl nicht erreicht, sieht er auch nicht.** Ein Lichtkegel,
+der an einer Wand endet, erwischt niemanden dahinter, ohne dass es dafür eine zweite Prüfung
+bräuchte.
+
+Das erklärt auch die `-(+0x68) * 1300` aus (530): die Matrixtranslation ist die maximale
+Reichweite, negiert.
+
+### Gemessen
+
+Vier neue Arme (jetzt 25 im Modul, 2 in `video_mode`), keine Abweichung:
+
+    [searchlight-test] Reichweite: 1. Schritt 0.020, Ziel 0.950 (0.95), Deckel 1.000
+    [searchlight-test] Reichweitentor (1.0*1300): 1000 -> 1, 2000 -> 0, ohne Erfassung -> 0
+    [searchlight-test] Zeitstempel (dt 0.2/1/3/5 -> neu): 0.20 0.60 0.25 0.00
+    [searchlight-test] Alarm: frisch -> 1, weiter erfasst -> 1, +0x78 = (1000, 0, 0)
+
+Arm 24 gibt vier Ausgangswerte für dt hinein, weil die vier `if` aufeinanderfolgen und sich
+gegenseitig überschreiben -- mit einem einzelnen Wert wäre die Reihenfolge nicht messbar.
+Arm 25 hat seinen Kontrollfall in genau dem Zustand, den Arm 24 als „bleibt erfasst" zeigt:
+dort darf **nicht** noch einmal Alarm sein, und es ist keiner.
+
+### Zwei benannte Abweichungen
+
+`searchlight_tick_all()` bekommt als Heldenposition dasselbe Kameraziel wie `spider_pool_tick()`
+und `fake_soldier_set_hero_pos()` -- dieser Port hat kein Gegenstück zu `0x8c2e1a64`. Und
+`asb_dispatch_level_event()` schickt 0x1e an **alle** Skripte des Levels, während der DC das
+eine laufende nimmt; das steht seit je so in `asb_level.h` und gilt hier weiter.
+
+### Nächster Schritt
+
+`FUN_8c0e4ac6` ist gelesen -- was jetzt fehlt, ist das **Bild**: der Eintrag der projizierten
+Lightmap in den Leuchtvorrat bei 0x8c2483ac (Stärke 70.8, Lebensdauer 3 Bilder, todo.md 214),
+also der Teil ab `0x8c0e565e`, wo zwei Matrizen geleert und aus `+0x70` das FX-Objekt geholt
+wird. Der Port hat den Vorrat (`explosion_glow`), aber noch nicht die Projektion.

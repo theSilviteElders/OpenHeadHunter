@@ -19,7 +19,9 @@ typedef struct {
     int   beam_obj;    /* +0x48 -- das Objekt, das API[556] zuletzt bekam */
     float aim_yaw;     /* +0x4c -- die laufende Ausrichtung */
     float aim_pitch;   /* +0x50 */
-    float origin[3];   /* +0x78..+0x80 -- fester Strahlursprung */
+    float reach_max;   /* +0x68 -- maximale Reichweite */
+    float reach;       /* +0x6c -- laufende Reichweite */
+    float origin[3];   /* +0x78..+0x80 -- zuletzt gesehener Ort des Helden */
     float trigger;     /* +0x84 -- Ausloesezeitstempel, in Sekunden */
     float yaw;         /* +0x54 */
     float pitch;       /* +0x58 */
@@ -419,6 +421,70 @@ int searchlight_detect(int slot, const float hero[3], const float *dir)
     return !(len > hit);
 }
 
+/* ------------------------------------------------------------------
+ * Erfassung und Reichweite -- 0x8c0e5496..0x8c0e5646. Header hat die
+ * Grundwahrheit.
+ */
+static SearchlightCaughtFn g_caught_fn;
+void searchlight_set_caught_fn(SearchlightCaughtFn fn) { g_caught_fn = fn; }
+
+/* FUN_8c0e4190. Der DC multipliziert die Rate mit DAT_8c147b44, und das
+ * steht im Abbild auf 1.0 -- also ein reiner Schritt. */
+void searchlight_approach(float *value, float target, float rate)
+{
+    if (!value) return;
+    if (target > *value) {
+        *value += rate;
+        if (*value > target) *value = target;
+    } else {
+        *value -= rate;
+        if (target > *value) *value = target;
+    }
+}
+
+void searchlight_set_reach_max(int slot, float m)
+{ if (slot >= 0 && slot < SEARCHLIGHT_MAX) g_slot[slot].reach_max = m; }
+float searchlight_reach(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].reach : 0.0f; }
+const float *searchlight_last_seen(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].origin : NULL; }
+
+void searchlight_update_reach(int slot, float ray_len)
+{
+    if (slot < 0 || slot >= SEARCHLIGHT_MAX) return;
+    SearchlightSlot *s = &g_slot[slot];
+    float target = (ray_len / SEARCHLIGHT_REACH_UNIT) * SEARCHLIGHT_REACH_FILL;
+    searchlight_approach(&s->reach, target, SEARCHLIGHT_REACH_RATE);
+    if (s->reach > s->reach_max) s->reach = s->reach_max;
+}
+
+int searchlight_capture(int slot, float now, const float hero[3], int detected)
+{
+    if (slot < 0 || slot >= SEARCHLIGHT_MAX || !hero || !detected) return 0;
+    SearchlightSlot *s = &g_slot[slot];
+
+    /* Was der Strahl nicht erreicht, sieht er auch nicht. */
+    float dx = hero[0] - s->point[0];
+    float dy = hero[1] - s->point[1];
+    float dz = hero[2] - s->point[2];
+    float d  = sqrtf(dx*dx + dy*dy + dz*dz);
+    if (!(s->reach * SEARCHLIGHT_REACH_SCALE > d)) return 0;
+
+    s->origin[0] = hero[0];             /* +0x78 = zuletzt gesehener Ort */
+    s->origin[1] = hero[1];
+    s->origin[2] = hero[2];
+
+    float dt = now - s->trigger;
+    /* VIER aufeinanderfolgende if, kein else if -- bei grossem dt gewinnt
+     * das letzte. Genau so steht es im ROM. */
+    if (SEARCHLIGHT_CATCH_FRESH > dt && g_caught_fn) g_caught_fn(slot, hero);
+    if (dt > SEARCHLIGHT_LOCK_IN)   s->trigger = now - 0.6f;
+    if (dt > SEARCHLIGHT_LOCK_MID)  s->trigger = (dt - SEARCHLIGHT_LOCK_MID) * 0.5f
+                                               + now - 0.5f;
+    if (dt > SEARCHLIGHT_LOCK_OUT)  s->trigger = now;
+    return 1;
+}
+
 void searchlight_dump(const char *why)
 {
     fprintf(stderr, "[searchlight] %s: %d Platz/Plaetze, FX-Typ=%d Lightmap=%d\n",
@@ -437,6 +503,9 @@ static float sl_test_ray_near(const float f[3], const float d[3])
 { (void)f; (void)d; return 50.0f; }
 static float sl_test_ray_far(const float f[3], const float d[3])
 { (void)f; (void)d; return 500.0f; }
+static int g_caught_count;
+static void sl_test_caught(int slot, const float h[3])
+{ (void)slot; (void)h; g_caught_count++; }
 
 void searchlight_selftest(void)
 {
@@ -780,6 +849,87 @@ void searchlight_selftest(void)
              fabsf(dir_b[2] - 1.0f) < 0.001f && fabsf(dir_b[1]) < 0.001f)
                 ? "+Y bei 0, +Z bei pi/2 -- wie acos/atan2 es definieren"
                 : "ABWEICHUNG");
+    /* ---- Erfassung und Reichweite -------------------------------- */
+
+    /* 22. Die Reichweite wandert mit 0.02 je Bild auf 95 % der freien
+     *     Strecke zu und wird bei +0x68 gedeckelt. Drei Punkte: der erste
+     *     Schritt, der Zielwert nach vielen Schritten, und der Deckel. */
+    int s22; SL_SETUP(s22);
+    g_slot[s22].reach = 0.0f; g_slot[s22].reach_max = 1.0f;
+    searchlight_update_reach(s22, 1000.0f);       /* Ziel 0.95 */
+    float r_step = searchlight_reach(s22);
+    for (int i = 0; i < 200; i++) searchlight_update_reach(s22, 1000.0f);
+    float r_end = searchlight_reach(s22);
+    g_slot[s22].reach = 0.0f;
+    for (int i = 0; i < 200; i++) searchlight_update_reach(s22, 100000.0f);
+    float r_cap = searchlight_reach(s22);
+    fprintf(stderr, "[searchlight-test] Reichweite: 1. Schritt %.3f, "
+                    "Ziel %.3f (0.95), Deckel %.3f (+0x68 = 1.0)  %s\n",
+            r_step, r_end, r_cap,
+            (fabsf(r_step - 0.02f) < 0.001f && fabsf(r_end - 0.95f) < 0.001f &&
+             fabsf(r_cap - 1.0f) < 0.001f)
+                ? "0.02 je Bild, 95 %, gedeckelt" : "ABWEICHUNG");
+
+    /* 23. Das Reichweitentor: derselbe Held, einmal innerhalb und einmal
+     *     ausserhalb von (+0x6c)*1300. */
+    int s23; SL_SETUP(s23);
+    g_slot[s23].point[0] = 0.0f; g_slot[s23].point[1] = 0.0f;
+    g_slot[s23].point[2] = 0.0f;
+    g_slot[s23].reach = 1.0f; g_slot[s23].reach_max = 1.0f;
+    float near_h[3] = { 1000.0f, 0.0f, 0.0f };   /* < 1300 */
+    float far_h[3]  = { 2000.0f, 0.0f, 0.0f };   /* > 1300 */
+    int c_near = searchlight_capture(s23, 10.0f, near_h, 1);
+    int c_far  = searchlight_capture(s23, 10.0f, far_h,  1);
+    int c_nodet = searchlight_capture(s23, 10.0f, near_h, 0);
+    fprintf(stderr, "[searchlight-test] Reichweitentor (1.0*1300): 1000 -> %d, "
+                    "2000 -> %d, ohne Erfassung -> %d  %s\n",
+            c_near, c_far, c_nodet,
+            (c_near == 1 && c_far == 0 && c_nodet == 0)
+                ? "was der Strahl nicht erreicht, sieht er nicht" : "ABWEICHUNG");
+
+    /* 24. Der Zeitstempel wird so gesetzt, dass der Zeitplan aus (529) in
+     *     der HALTEPHASE bleibt, solange der Held erfasst ist. Vier
+     *     Ausgangswerte von dt, weil die vier `if` aufeinanderfolgen und
+     *     bei grossem dt das letzte gewinnt. */
+    int s24; SL_SETUP(s24);
+    g_slot[s24].point[0] = 0.0f; g_slot[s24].point[1] = 0.0f;
+    g_slot[s24].point[2] = 0.0f;
+    g_slot[s24].reach = 1.0f; g_slot[s24].reach_max = 1.0f;
+    float tsn[4]; const float dt_in[4] = { 0.2f, 1.0f, 3.0f, 5.0f };
+    for (int i = 0; i < 4; i++) {
+        g_slot[s24].trigger = 10.0f - dt_in[i];
+        searchlight_capture(s24, 10.0f, near_h, 1);
+        tsn[i] = 10.0f - g_slot[s24].trigger;      /* das neue dt */
+    }
+    fprintf(stderr, "[searchlight-test] Zeitstempel (dt 0.2/1/3/5 -> neu): "
+                    "%.2f %.2f %.2f %.2f  %s\n", tsn[0], tsn[1], tsn[2], tsn[3],
+            (fabsf(tsn[0] - 0.2f) < 0.01f &&      /* unter 0.5: unberuehrt */
+             fabsf(tsn[1] - 0.6f) < 0.01f &&      /* Haltephase            */
+             fabsf(tsn[2] - 0.25f) < 0.01f &&     /* halber Rueckweg       */
+             fabsf(tsn[3] - 0.0f)  < 0.01f)       /* dt>3.5: von vorn      */
+                ? "0.6 haelt die Klemme, 3.0 wird halbiert" : "ABWEICHUNG");
+
+    /* 25. Der Alarm feuert nur bei frischer Erfassung (dt < 0.3). Der
+     *     Kontrollarm ist dt = 1.0 -- genau der Fall, den Arm 24 als
+     *     „bleibt erfasst" zeigt: da darf NICHT nochmal Alarm sein. */
+    int s25; SL_SETUP(s25);
+    g_slot[s25].point[0] = 0.0f; g_slot[s25].point[1] = 0.0f;
+    g_slot[s25].point[2] = 0.0f;
+    g_slot[s25].reach = 1.0f; g_slot[s25].reach_max = 1.0f;
+    SearchlightCaughtFn cf0 = g_caught_fn;
+    g_caught_count = 0;
+    searchlight_set_caught_fn(sl_test_caught);
+    g_slot[s25].trigger = 9.8f;  searchlight_capture(s25, 10.0f, near_h, 1); /* dt 0.2 */
+    int a_fresh = g_caught_count;
+    g_slot[s25].trigger = 9.0f;  searchlight_capture(s25, 10.0f, near_h, 1); /* dt 1.0 */
+    int a_held = g_caught_count;
+    searchlight_set_caught_fn(cf0);
+    const float *ls = searchlight_last_seen(s25);
+    fprintf(stderr, "[searchlight-test] Alarm: frisch -> %d, weiter erfasst -> %d, "
+                    "+0x78 = (%.0f, %.0f, %.0f)  %s\n", a_fresh, a_held,
+            ls ? ls[0] : -1.0f, ls ? ls[1] : -1.0f, ls ? ls[2] : -1.0f,
+            (a_fresh == 1 && a_held == 1 && ls && ls[0] == 1000.0f)
+                ? "einmal bei 0x1e, dann nicht mehr; Ort gemerkt" : "ABWEICHUNG");
     #undef SL_SETUP
 
     memcpy(g_slot, saved, sizeof(saved));

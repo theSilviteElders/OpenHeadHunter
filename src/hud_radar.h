@@ -65,6 +65,27 @@ int  hud_radar_get_alert(void);
 void hud_radar_set_enemy_alert(int ref, int level);
 void hud_radar_clear_enemy_alerts(void);
 
+/* API[59] / FUN_8c02ab98 -- der UNTERGRENZE des globalen Alarmlevels
+ * (todo.md 525). `FUN_8c0591ac` beginnt seinen Rundgang ueber die
+ * Gegnerliste nicht bei 0, sondern bei `_DAT_8c235598`:
+ *
+ *     hoechst = _DAT_8c235598;
+ *     fuer jeden lebenden Gegner: hoechst = max(hoechst, gegner[0x1323]);
+ *     if (hoechst != _DAT_8c235594) { ... _DAT_8c235594 = hoechst; ... }
+ *
+ * Ein Skript kann den Alarm also auf eine MINDESTstufe heben, die kein
+ * Gegner mehr unterschreiten kann. Das alte Etikett `set_global_script_id`
+ * war aus der Tabellenposition geraten; `api_059` hatte gar keinen
+ * Kommentar.
+ *
+ * Derselbe Rundgang meldet nebenbei **Ereignis 0x1c**, wenn KEIN Gegner
+ * mehr lebt -- einmalig, durch `_DAT_8c2355a8` gesperrt. */
+void hud_radar_set_alert_floor(int level);
+int  hud_radar_alert_floor(void);
+
+/* HH_ALERT_TEST=1 -- prueft den Boden gegen den Gegner-Hoechstwert. */
+void hud_radar_alert_selftest(void);
+
 /* Radar jamming (_DAT_8c25bf54 / _DAT_8c25bfb8). The radar fades to static
  * whenever the global alert level is 3, at 0.01 per frame, and recovers the
  * same way -- a combat effect, driven entirely by hud_radar_set_alert().

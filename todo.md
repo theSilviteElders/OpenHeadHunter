@@ -42965,3 +42965,54 @@ Die fünf Einzelfälle einzeln prüfen -- oder, lohnender, die **65 Einträge oh
 cd1**: sie sind auf der Liste, weil ihnen ein Grund fehlt, nicht weil sie Arbeit wären. Ein
 Durchgang, der ihnen den Grund „keine Aufrufstelle in cd1" als `INERT:`-Marke gibt, würde die
 Liste auf ihre echte Länge bringen und zeigen, wie viel davon überhaupt noch Arbeit ist.
+
+## (525) `API[59]` setzt den Boden des Alarmlevels -- und Ereignis 0x1c gibt es auch noch
+
+Wieder ein Handler **ohne jeden Kommentar**, unter dem geratenen Etikett `set_global_script_id`.
+Dasselbe Signal wie bei `api_533` in (522), und dasselbe Ergebnis.
+
+    _DAT_8c235598 = pop_int();
+
+Die Literalsuche über das Rohabbild findet für `0x8c235598` **drei** Stellen: den Schreiber hier,
+den Levelaufbau (`0x8c094f90`) und -- entscheidend -- einen **Leser** bei `0x8c0591d0`, in
+`FUN_8c0591ac`:
+
+    hoechst = _DAT_8c235598;
+    fuer jeden lebenden Gegner (Schrittweite 0x4d3c):
+        hoechst = max(hoechst, gegner[0x1323]);
+    if (hoechst != _DAT_8c235594) { ...; _DAT_8c235594 = hoechst; ... }
+
+Der Rundgang über die Gegnerliste beginnt also **nicht bei 0**, sondern bei diesem Wert.
+`API[59]` setzt damit die **Untergrenze des globalen Alarmlevels**: ein Skript kann den Alarm auf
+eine Mindeststufe heben, die kein Gegner mehr unterschreiten kann.
+
+> **Ein Startwert einer Maximumbildung ist eine Untergrenze, kein „Wert".** Das Etikett
+> „set_global_script_id" hat nicht einmal die Größenordnung getroffen.
+
+### Nebenbefund: Ereignis 0x1c
+
+Derselbe Rundgang merkt sich, ob überhaupt ein Gegner lebt, und schickt bei „keiner mehr"
+**Ereignis 0x1c** an alle Skripte -- einmalig, durch `_DAT_8c2355a8` gesperrt. Ein weiterer
+nicht-skriptgesteuerter Ereigniserzeuger, neben den Alarmen und dem Scheinwerfer.
+
+### Umgesetzt
+
+Der Port bildet das Maximum über die Gegner bereits nach (`hud_radar_set_enemy_alert()`,
+ausdrücklich „mirroring FUN_8c0591ac's roster scan"). Es fehlte nur der Startwert.
+
+    [alert-test] Boden: Gegner 2/Boden 0 -> 2, Boden 3 -> 3, Boden 1 -> 2, ohne Gegner -> 1
+                 max(boden, gegner) -- beide Seiten gewinnen einmal
+
+Vier Messungen, und der Grund für vier statt zwei: ein Maximum ist erst belegt, wenn **beide
+Seiten einmal gewinnen**. Ein Boden, der immer gewinnt, wäre eine Zuweisung; einer, der nie
+gewinnt, wäre tot. Der vierte Punkt zeigt zusätzlich, dass der Boden das Leeren der Gegnerliste
+überlebt -- so wie `FUN_8c0591ac` ihn bei jedem Rundgang neu liest.
+
+### Stand
+
+Balken 3: **50,9 % (315/619)**. cd1-Restliste: **vier** (`444`, `411`, `306`, `261`).
+
+### Nächster Schritt
+
+`API[261]` (`multi-object query`) oder `API[411]` (`update_wheel_physics`) -- beide haben
+Kommentare, also gilt zuerst die Frage, ob ihre Absagen so altern wie die von (490) und (472).

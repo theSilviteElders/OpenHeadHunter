@@ -182,20 +182,25 @@ void fake_soldier_tick(void)
         }
 
         /* winkel += versatz, dann die Abweichung von der Ausgangslage
-         * gegen den Kegel aus `+0x24` klemmen. Der DC prueft Achse 0
-         * gegen `extra[0]`; die zweite Achse liegt im ungelesenen Teil,
-         * also bleibt sie hier unangetastet statt geraten zu werden. */
+         * gegen den Kegel klemmen -- fuer ALLE DREI Achsen, jede gegen
+         * ihr eigenes `extra[k]` (+0x24/+0x28/+0x2c).
+         *
+         * (514) hatte nur Achse 0 nachgebaut und die anderen beiden als
+         * "im ungelesenen Teil" stehenlassen. Sie stehen bei
+         * 0x8c0708b6..0x8c070964 und sind Zeile fuer Zeile dieselbe
+         * Prueffolge, nur mit den Offsets der jeweiligen Achse -- der
+         * Block, den ich fuer den Schuss gehalten hatte. */
         for (int k = 0; k < 3; k++) s->angle[k] += s->zero[k];
 
-        float lim = s->extra[0];
-        if (lim > 0.0f) {
-            float dev = wrap_pi(s->angle[0] - s->angle0[0]);
+        for (int k = 0; k < 3; k++) {
+            float lim = s->extra[k];
+            float dev = wrap_pi(s->angle[k] - s->angle0[k]);
             if (-lim > dev) {
-                s->angle[0] = s->angle0[0] - lim;
-                s->zero[0]  =  FAKE_SOLDIER_BOUNCE;
+                s->angle[k] = s->angle0[k] - lim;
+                s->zero[k]  =  FAKE_SOLDIER_BOUNCE;
             } else if (dev > lim) {
-                s->angle[0] = s->angle0[0] + lim;
-                s->zero[0]  = -FAKE_SOLDIER_BOUNCE;
+                s->angle[k] = s->angle0[k] + lim;
+                s->zero[k]  = -FAKE_SOLDIER_BOUNCE;
             }
         }
     }
@@ -366,13 +371,25 @@ void fake_soldier_selftest(void)
     fake_soldier_tick();
     float out_ang = fake_soldier_angle(t7)[0], out_off = fake_soldier_aim_offset(t7)[0];
 
+    /* Achse 2 hat hier Grenze 0 (API[585] uebergibt nur zwei Winkel), also
+     * muss sie an ihre Ausgangslage GENAGELT sein -- der schaerfste
+     * Kontrollpunkt fuer "alle drei Achsen werden geprueft", denn eine
+     * uebersprungene Achse wuerde frei driften. */
+    g_slot[t7].f94 = 5;
+    g_slot[t7].zero[2] = 0.01f;
+    float a2_before = fake_soldier_angle(t7)[2];
+    fake_soldier_tick();
+    float a2_after = fake_soldier_angle(t7)[2];
+
     fprintf(stderr, "[fake-test] Kegel (30 Grad = %.4f): innen Winkel %.4f "
-                    "Versatz %.4f | aussen Winkel %.4f Versatz %.4f  %s\n",
-            cone[0], in_ang, in_off, out_ang, out_off,
+                    "Versatz %.4f | aussen Winkel %.4f Versatz %.4f | "
+                    "Achse 2 (Grenze 0) %.4f -> %.4f  %s\n",
+            cone[0], in_ang, in_off, out_ang, out_off, a2_before, a2_after,
             (fabsf(in_ang - (base + 0.01f)) < 0.001f && fabsf(in_off - 0.01f) < 0.001f &&
              fabsf(out_ang - (base + cone[0])) < 0.001f &&
-             fabsf(out_off + FAKE_SOLDIER_BOUNCE) < 0.001f)
-                ? "innen durchgelassen, aussen geklemmt und umgekehrt"
+             fabsf(out_off + FAKE_SOLDIER_BOUNCE) < 0.001f &&
+             fabsf(a2_after - a2_before) < 0.001f)
+                ? "innen durchgelassen, aussen geklemmt, Achse 2 festgenagelt"
                 : "ABWEICHUNG");
 
     g_hit_fn = hit_saved;

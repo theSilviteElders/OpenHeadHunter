@@ -165,7 +165,9 @@ int  spider_pool_is_part(int handle);
 /* bilden ein Rechteck auf einer Hoehe -- die Ecken des Raums.           */
 /* ------------------------------------------------------------------ */
 
-#define SPIDER_WAVE_TICKS ((60 >> 1) * 5)   /* 150, wie FUN_8c0b65d0 */
+#include "video_mode.h"
+/* 150 bei 60 Hz, 125 bei 50 -- `(fps >> 1) * 5`, wie FUN_8c0b65d0. */
+#define SPIDER_WAVE_TICKS (video_tick_rate() * 5)
 
 /* Der benannte Pfad `Spiders_Path` (todo.md 502).
  *

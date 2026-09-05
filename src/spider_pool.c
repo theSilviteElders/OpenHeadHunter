@@ -2,6 +2,7 @@
 
 #include "spider_pool.h"
 #include "object.h"
+#include "video_mode.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,8 +56,12 @@ static const float k_wave_point[4][3] = {
 
 /* FUN_8c0b64cc: `(fps >> 1) * 5`. DAT_8c149f5c waehlt 0x32/0x3c und ist 1 in
  * diesem Abbild -- dieselbe PAL/NTSC-Weiche, die seq_puzzle.c schon
- * dokumentiert -- also 60 >> 1 = 30 Ticks/s, mal 5 = fuenf Sekunden. */
-#define SPIDER_RESET_TICKS ((60 >> 1) * 5)
+ * dokumentiert -- also 60 >> 1 = 30 Ticks/s, mal 5 = fuenf Sekunden.
+ *
+ * Seit (522) kommt die Rate aus `video_tick_rate()` statt aus einer
+ * gedoppelten 60: `DAT_8c149f5c` ist die 60-Hz-Flagge, und `API[533]`
+ * schaltet sie. Bei der Vorgabe (60 Hz) aendert sich nichts. */
+#define SPIDER_RESET_TICKS (video_tick_rate() * 5)
 
 /* FUN_8c0b51a4: 2*pi addieren/abziehen, bis der Winkel in -pi..+pi liegt.
  * Die beiden Konstanten des ROMs (DAT_8c0b51e8 = 6.2831855,
@@ -423,7 +428,7 @@ static void patrol(SpiderSlot *s)
     float mz = s->pos[2] - s->prev_pos[2];
     float moved = sqrtf(mx * mx + my * my + mz * mz);
 
-    float step = SPIDER_PATROL_PER_SEC / (float)(60 >> 1);
+    float step = SPIDER_PATROL_PER_SEC / (float)video_tick_rate();
     if (moved < 1.0f) step *= 0.5f;
 
     /* FUN_8c0114e0: normalisieren und auf Laenge `step` bringen; bei
@@ -455,7 +460,7 @@ static void chase(SpiderSlot *s, const float hero[3])
     /* Der Halbierungszweig ist auch hier tot (`+0x10` steht auf `+0x04`),
      * nur andersherum gebaut: der genommene Zweig rechnet K*2/2 = K, der
      * andere K*2. Also volle 150/(fps>>1) = 5 je Tick. */
-    float step = SPIDER_CHASE_PER_SEC / (float)(60 >> 1);
+    float step = SPIDER_CHASE_PER_SEC / (float)video_tick_rate();
     float vx = hero[0] - s->pos[0], vy = hero[1] - s->pos[1], vz = hero[2] - s->pos[2];
     float len2 = vx * vx + vy * vy + vz * vz;
     if (len2 <= 0.0f) return;
@@ -586,7 +591,7 @@ int spider_pool_tick(const float player_pos[3])
             /* (0,0,1) um `facing` gedreht, mal 600/Tickrate.
              * `_DAT_8c25c204` schaltet nur diesen Zweig. */
             if (g_moving) {
-                float step = SPIDER_SPEED_PER_SEC / (float)(60 >> 1);
+                float step = SPIDER_SPEED_PER_SEC / (float)video_tick_rate();
                 g_slot[i].pos[0] += sinf(g_slot[i].facing) * step;
                 g_slot[i].pos[2] += cosf(g_slot[i].facing) * step;
             }
@@ -974,7 +979,7 @@ void spider_pool_selftest(void)
     spider_pool_set_moving(1);
     spider_pool_tick(near0);
     float z_moved = g_slot[0].pos[2];
-    float step = SPIDER_SPEED_PER_SEC / (float)(60 >> 1);
+    float step = SPIDER_SPEED_PER_SEC / (float)video_tick_rate();
 
     fprintf(stderr, "[spider-test] Bahn: Schalter aus %.1f -> %.1f, an -> %.1f "
                     "(Schritt %.1f)  %s\n", z0, z_still, z_moved, step,
@@ -1068,7 +1073,7 @@ void spider_pool_selftest(void)
     float walk_z = g_slot[pk].pos[2];
 
     /* 150/30 = 5, und halb, weil +0x10 vor dem Zustand geschrieben wird: 2,5. */
-    float half = SPIDER_PATROL_PER_SEC / (float)(60 >> 1) * 0.5f;
+    float half = SPIDER_PATROL_PER_SEC / (float)video_tick_rate() * 0.5f;
     fprintf(stderr, "[spider-test] Streifzug: quer -> Z %.2f, Winkel %.4f | "
                     "ausgerichtet -> Z %.2f (halber Schritt %.2f)  %s\n",
             turn_z, turn_f, walk_z, half,
@@ -1092,7 +1097,7 @@ void spider_pool_selftest(void)
     float z_a = g_slot[pk].pos[2];
     spider_pool_tick(near0);
     float z_b = g_slot[pk].pos[2];
-    float full = SPIDER_PATROL_PER_SEC / (float)(60 >> 1);
+    float full = SPIDER_PATROL_PER_SEC / (float)video_tick_rate();
 
     g_slot[pk].path_pt = 2; g_slot[pk].prev_pt = 1;
     g_slot[pk].pos[2] = 0.0f; g_slot[pk].facing = 0.0f;

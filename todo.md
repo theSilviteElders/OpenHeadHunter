@@ -42821,3 +42821,63 @@ Zurück zur Breite statt in die Tiefe: die cd1-Restliste steht bei sieben Eintr�
 frischer `wiring_inventory.py --disc1 --unexplained` sagt, was davon nach dieser Sitzung übrig
 ist -- und (499) hielt fest, dass die Liste als Arbeitsvorrat erschöpft war, was nach zwei
 widerlegten Absagen (490, 472) noch einmal geprüft gehört.
+
+## (522) `API[533]` ist der 50/60-Hz-Schalter -- und `DAT_8c149f5c` hatte zwei Namen
+
+`api_533` war der Extremfall der eigenen Regel „Eintrag ohne Kommentar = ununtersucht": ein
+`asb_pop_int(s);` und sonst nichts, seit jeher, unter dem geratenen Etikett `bool_notify`.
+
+    v = pop_int();  FUN_8c0cde44(v != 0);
+
+`FUN_8c0cde44` hebt zuerst die Interruptmaske auf 15 -- ein kritischer Abschnitt --, und dann
+liest es **`0xFF800030`**. Das ist **PDTRA**, das Port-Data-Register des SH-4, und seine Bits 9:8
+sind die bekannte Dreamcast-Kabelerkennung: 0 = VGA, 2 = RGB/SCART, 3 = Composite.
+
+    kabel = (*(u16 *)0xFF800030 >> 8) & 3;
+    if (kabel == 2 || kabel == 3) {                    Fernseher
+        land = FUN_8c15dedc();                         Kennung aus dem Flash ('1'/'2')
+        if (land == 0 || land == 2) DAT_8c149f5c = 1;               NTSC
+        else {                                                      PAL
+            if (DAT_8c149f5c) FUN_8c159c20(122, 1, 1, 0);           Modus 122 = PAL-50
+            DAT_8c149f5c = 0;
+            if (will60) { DAT_8c149f5c = 1; FUN_8c159c20(56, 1, 1, 0); }   56 = PAL-60
+        }
+    } else if (kabel == 0) { DAT_8c149f5c = 1; FUN_8c159c20(49, 1, 1, 0); }  49 = VGA
+
+Also die klassische **60-Hz-Option eines PAL-Titels**, mit allem, was dazugehört: nur am
+Fernseher, nur in PAL-Regionen, und über VGA ohnehin 60.
+
+### Der Nebenbefund reicht weiter als die API
+
+`DAT_8c149f5c` wird im ganzen Port als `fps = flagge ? 60 : 50` gelesen -- Spinnentimer,
+Projektiltempo, Scheinwerfer, `API[539]`. `api_535`s Kommentar nennt dieselbe Adresse dagegen
+*„the confirmed 'cutscene playing' flag"*. Beides kann nicht stimmen.
+
+> **Ein Global, das zwei Namen hat, hat einen falschen -- und welcher, sagt sein SCHREIBER,
+> nicht die Zahl seiner Leser.** Die einzige Funktion, die `DAT_8c149f5c` schreibt, ist die hier,
+> und sie schreibt eine Bildwiederholrate. Das Etikett in `api_535` ist korrigiert.
+
+### Umgesetzt, und nicht nur umbenannt
+
+`src/video_mode.c` führt die Flagge; `video_tick_rate()` liefert `(fps >> 1)` -- 30 oder 25.
+`spider_pool.c` liest sie jetzt, statt `(60 >> 1)` siebenmal zu doppeln. Die Vorgabe bleibt
+60 Hz, also ändert sich am Verhalten nichts, und die 25 Spinnenarme laufen unverändert durch.
+
+    [video-test] Tickrate: 60Hz -> 30 (Welle 150), 50Hz -> 25 (Welle 125), zurueck -> 30
+                 die Flagge reicht bis in die Zeitgeber
+
+Drei Messpunkte, und der mittlere ist der eigentliche: `SPIDER_WAVE_TICKS` ist `(fps>>1)*5` und
+muss von 150 auf 125 fallen. Ohne ihn wäre der Umbau eine Umbenennung.
+
+Kabel und Landeskennung gibt es hier nicht, also gilt der Wunsch unmittelbar -- die Abweichung
+steht in `video_mode.h`, nicht im Aufrufer.
+
+### Stand
+
+Balken 3: **50,7 % (314/619)**. cd1-Restliste: sieben.
+
+### Nächster Schritt
+
+`API[245]` (`force_void_room_state`, 2 Aufrufstellen in 2 Skripten) oder `API[41]` (`NOT
+play_sound`, 2/1) aus derselben Liste. Beide haben Kommentare, also ist zuerst zu prüfen, ob
+ihre Absagen so altern wie die von (490) und (472).

@@ -43067,3 +43067,84 @@ cd1-Restliste: **drei** (`444`, `411`, `306`). Balken 3 unverändert **50,9 % (3
 
 `API[411]` (`update_wheel_physics`) -- der letzte der drei, bei dem ein vorhandenes Teilsystem
 (das Motorrad, Spielmodus 6) in Reichweite ist.
+
+## (527) Die cd1-Arbeitsliste ist leer -- drei Einträge, drei verschiedene Antworten
+
+Die letzten drei Reste, und jeder brauchte eine andere Sorte Arbeit.
+
+### `API[411]`: der Name war geerbt, nicht belegt
+
+Sein Kommentar verwies auf `API[410]`s Begründung -- genau das Muster, vor dem (485) warnt
+(„für API[N]s Grund" heißt: N's **Rumpf** lesen, nicht seine Prosa). Eigenständig gelesen sind es
+drei Zeilen:
+
+    FUN_8c0cada8(bike->+0x188 + rad * 0xa4, bike);
+
+und `FUN_8c0cada8` ist 21 Zeilen, benutzt sein **zweites Argument gar nicht** und rechnet
+
+    besitzer = satz[+0x9c];
+    if (besitzer[+0x120] == 0) satz[+0x54] = besitzer[+0x7c];
+    else { v = besitzer[+0x7c] + besitzer[+0x80] - besitzer[+0x120];
+           if (satz[+0x54] < v) satz[+0x54] = v; }
+
+-- eine **Untergrenze auf einem Zähler**, dieselbe Gestalt wie der Alarmboden aus (525). Und der
+Helfer hat **neun Aufrufer**, darunter das Zurücksetzen und den Bildintegrator des
+Projektilpools.
+
+> **Ein Helfer, den der Projektilpool benutzt, ist kein Radmodell.** „wheel" stammt aus
+> `API[410]`s Deutung von `+0x188` als Radliste, und die war selbst eine Vermutung. Das Etikett
+> heißt jetzt, was gemessen ist.
+
+### `API[306]`: der genannte Leser ist ein Schreiber
+
+Der Kommentar führte `FUN_8c094e6c` als „1 other reader" und war deshalb „low confidence". Die
+Literalsuche nach `0x8c24440c` findet **zwei** Stellen -- den Schreiber, den diese API ruft, und
+`0x8c095258` in `FUN_8c094e6c`, wo `_DAT_8c24440c = CONCAT44(...)` steht. Ebenfalls ein
+Schreiben.
+
+Zwei Schreiber, **kein Leser** -- die dritte Fundstelle dieser Gestalt in dieser Sitzung, nach
+`_DAT_8c2e1d6c` (524) und `_DAT_8c25c104` (509). Nicht unklar, sondern folgenlos.
+
+### `API[444]`: dieselbe Absage wie der Bankhack, und sie altert genauso
+
+„Needs the same missing UI/menu framework" gilt für die **Bedienung**, nicht für das **Laden**.
+`FUN_8c0ae1c0` ist siebzehn Zeilen und lädt sieben benannte Widgets -- die Namen stehen in einer
+Zeigertabelle bei 0x8c151af8, das Verzeichnis bei 0x8c13d02c. Und wieder hatte Ghidras
+Symbolname `s_Interface_quickmenu_` die Backslashes maskiert; aus dem Abbild gelesen ist es
+`"Interface\quickmenu\"`. Diesmal beim ersten Versuch nachgesehen.
+
+    [quickmenu]   quickselect_arrow_down   ...\quickselect_arrow_down.AOB  Vertices=4
+    [quickmenu]   quickselect_frame_black  ...\quickselect_frame_black.AOB  Vertices=8
+    [quickmenu]   quickselect_frame_glow   ...\quickselect_frame_glow.AOB  Vertices=12
+    [quickmenu] 7 von 7 Widgets angelegt, alle versteckt
+
+Der erste Versuch lieferte **0 von 7** -- sieben saubere Plattenpfade und null Archivpfade.
+`asb_named_res_ahf_build()` prüft mit `game_ahf_find_entry()` gegen das **gemountete** Archiv,
+und die Widgets liegen in `HEADHUNTER.AHF`. Der Bankhack fiel nicht darauf herein, weil seine
+Modelle im Levelarchiv lagen.
+
+> **Zwei Aufrufer derselben Form, und nur einer deckt den Fehler auf.** Die Reihenfolge muss
+> auflösen → Archiv wechseln → registrieren heißen; der Bankhack kam mit der falschen durch.
+
+Gemessen über eine neue Sonde: `HH_CALL_API=<n>` ruft einen Handler direkt. Nötig, weil
+`API[444]`s einzige Aufrufstelle in `HEADHUNTER.ASB` liegt -- dem Bootskript, das dieser Port
+laut (493) nie lädt, was ein Lauf mit `--ahf-index 0` noch einmal bestätigt hat (die Levelszene
+folgt der `.ASW` nach BEACHAREA).
+
+### Stand
+
+    ## INERT WITH NO STATED REASON — 65 entries (cd1 only)
+    #   0 of them have call sites here; 65 have none
+
+**Kein einziger inerter Handler mit einer cd1-Aufrufstelle ist mehr ohne Begründung.** Das heißt
+nicht, dass der Port fertig wäre -- es heißt, dass die Liste, die seit (472) der Arbeitsvorrat
+war, abgearbeitet ist. Zu Beginn dieser Sitzung standen zehn darauf.
+
+Balken 3: **51,1 % (316/619)**.
+
+### Nächster Schritt
+
+Der Vorrat ist erschöpft, also braucht es eine andere Frage. Die naheliegende: die **65 Einträge
+ohne cd1-Aufrufstelle** einmal danach sortieren, welche davon auf cd2 gerufen werden -- das
+sagt, ob dort noch ein Arbeitsvorrat liegt oder ob sie im ganzen Spiel tot sind. `--disc1` ist
+seit (472) die Regel, aber die Frage „gibt es auf cd2 überhaupt etwas" ist selbst noch offen.

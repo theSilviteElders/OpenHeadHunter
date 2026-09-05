@@ -43016,3 +43016,54 @@ Balken 3: **50,9 % (315/619)**. cd1-Restliste: **vier** (`444`, `411`, `306`, `2
 
 `API[261]` (`multi-object query`) oder `API[411]` (`update_wheel_physics`) -- beide haben
 Kommentare, also gilt zuerst die Frage, ob ihre Absagen so altern wie die von (490) und (472).
+
+## (526) „multi-object query" ist ein Objekttausch mit Klangfolge
+
+Das Etikett von `API[261]` war eine Vermutung aus der Argumentform: sechs Werte, drei davon über
+`get_object_ref` aufgelöst, ein untraciertes `FUN_8c092668` -- „reads like a multi-criteria
+object query/proximity search". Die eine ungelesene Funktion war der ganze Unterschied.
+
+`FUN_8c092668` fragt **nichts** ab. Es legt die sechs Werte samt einer **Zeichenkette** in einen
+Block bei `0x8c247484..0x8c247504`, merkt sich die aktuelle Kamera, schaltet den Spielmodus auf
+**0x10** und läuft `FUN_8c04efe0(0)` -- die modale Schleife.
+
+Modus 0x10 steht in der Modustabelle (Flaggen `0x025f`, Tick `FUN_8c092726`), und der Tick ist
+eine **71-Bild-Vignette**:
+
+    zaehler++;
+    if (zaehler == 0x15 && objekt3 != 0) {
+        FUN_8c073a3a(60);   Klang 0 an objekt3s Position;  FUN_8c082b48(p6);
+        FUN_8c073a3a(15);   Klang 1;
+        FUN_8c073a3a(30);   Klang 2;  Klang 3;
+        objekt2->sichtbar = 0;   objekt3->sichtbar = 1;
+    }
+    if (zaehler == 0x47) return 0;
+
+Und `FUN_8c073a3a(n)` ist eine **blockierende Wartezeit**: Dauer und Zähler setzen, dann Modus 17
+-- den Wartemodus derselben Tabelle. Die vier Klänge liegen also wirklich in der Zeit
+auseinander, nicht in einem Bild.
+
+Also: **ein Objekttausch mit Klangfolge**, modal über gut zwei Sekunden. Weder Abfrage noch
+Umkreissuche.
+
+> **Eine Argumentform kann eine ganze Bedeutung erfinden.** „Drei Objekte plus Kriterien, gibt
+> eine Zahl zurück" liest sich zwingend wie eine Suche -- und war es nie. Die eine Funktion, die
+> niemand gelesen hatte, war genau die, die es entschieden hätte.
+
+### Warum trotzdem nicht nachgebaut
+
+Nicht wegen der Wirkung -- Sichtbarkeit und Ortsklänge hat dieser Port --, sondern wegen der
+**Zeitstruktur**: Modus 0x10 mit eigenem Tick, der seinerseits Modus 17 als Wartezeit aufruft.
+Das ist `FUN_8c04efe0`s Modalstapel, und der ist ein eigener Schritt.
+
+Der Eintrag trägt jetzt einen `INERT:`-Marker mit diesem Befund und ein Etikett, das die Sache
+trifft.
+
+### Stand
+
+cd1-Restliste: **drei** (`444`, `411`, `306`). Balken 3 unverändert **50,9 % (315/619)**.
+
+### Nächster Schritt
+
+`API[411]` (`update_wheel_physics`) -- der letzte der drei, bei dem ein vorhandenes Teilsystem
+(das Motorrad, Spielmodus 6) in Reichweite ist.

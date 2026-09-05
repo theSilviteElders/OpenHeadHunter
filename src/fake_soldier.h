@@ -212,6 +212,33 @@ void fake_soldier_set_fire_fn(FakeSoldierFireFn fn);
 /* +0x54 -- wie oft dieser Platz gefeuert hat. */
 int fake_soldier_shots(int slot);
 
+/* Der Alarm im Sichtungszweig, `FUN_8c05da66()` -- gelesen bei
+ * 0x8c05da66..0x8c05daf8:
+ *
+ *     tmp = *(vec3 *)0x8c2e1a64;      die HELDENposition
+ *     tmp.y += 80.0;                  0x8c05daac -- Brusthoehe, dieselbe
+ *                                     Erhoehung wie die Sichtpruefung
+ *     *(vec3 *)0x8c14b0d0 = tmp;  *(vec3 *)0x8c235588 = tmp;
+ *     fuer JEDEN Gegner (Schrittweite 0x4d3c ab *0x8c14b0bc):
+ *         FUN_8c05ddcc(gegner, 4);        Alarmflagge 4
+ *         memcpy(gegner + 0x4bb0, &tmp, 12);
+ *
+ * Also **kein Umkreisalarm**, sondern ein globaler: jeder Gegner bekommt
+ * Flagge 4 und die Heldenposition. Die Funktion nimmt keine Argumente --
+ * sie liest den Helden selbst.
+ *
+ * Hereingereicht statt hier nachgebaut, weil die Gegnerliste nicht zu
+ * diesem Modul gehoert. `at` ist die schon um 80 erhoehte Position. */
+typedef void (*FakeSoldierAlertFn)(const float at[3]);
+void fake_soldier_set_alert_fn(FakeSoldierAlertFn fn);
+
+/* Die Erhoehung aus 0x8c05daac. */
+#define FAKE_SOLDIER_ALERT_EYE 80.0f
+
+/* Die Heldenposition wird hereingereicht, weil `FUN_8c05da66` sie aus
+ * 0x8c2e1a64 liest -- einem Global, das dieses Modul nicht kennt. */
+void fake_soldier_set_hero_pos(const float pos[3]);
+
 /* Die aktuelle Zielrichtung eines Platzes, Laenge FAKE_SOLDIER_RANGE. */
 int  fake_soldier_aim_dir(int slot, float out[3]);
 

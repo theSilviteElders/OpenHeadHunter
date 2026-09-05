@@ -35,13 +35,17 @@ static int g_laser[FAKE_SOLDIER_LASER_MAX];
 static int g_laser_count;   /* DAT_8c150e0c */
 
 static int ok(int slot);
+static void fire(int i, const float dir[3]);
 
 static FakeSoldier g_slot[FAKE_SOLDIER_MAX];
 static int g_count;       /* DAT_8c14b41c */
 static int g_capacity;    /* DAT_8c14b420 */
 static FakeSoldierHitFn g_hit_fn;
 
-void fake_soldier_set_hit_fn(FakeSoldierHitFn fn) { g_hit_fn = fn; }
+static FakeSoldierFireFn g_fire_fn;
+
+void fake_soldier_set_hit_fn(FakeSoldierHitFn fn)   { g_hit_fn = fn; }
+void fake_soldier_set_fire_fn(FakeSoldierFireFn fn) { g_fire_fn = fn; }
 
 /* FUN_8c098b88(&out, a, b): dx = b.x-a.x, dy = a.y-b.y, dz = b.z-a.z;
  * out[0] = asin(dy / |d|), out[1] = atan2(dx, dz), out[2] = 0.
@@ -195,6 +199,28 @@ static float wrap_pi(float a)
     return a;
 }
 
+/* Der Feuerzweig, 0x8c070970:
+ *
+ *     if (+0x50 != 0) weiter;               schon gefeuert
+ *     +0x54 += 1;                           Schusszaehler
+ *     +0x50 = +0x44;                        Tor zu
+ *     FUN_8c0d80c8(satz, &richtung, 0, +0x5c, 0);   ein Projektil
+ *     FUN_8c0d6462(...) zweimal;            zwei Klaenge
+ *
+ * Die zwei Klaenge fehlen hier: `FUN_8c0d6462` laeuft ueber einen
+ * 0x5c-Satz-Tisch bei 0x8c2c1910, den dieser Port nicht fuehrt. Der
+ * Schuss selbst geht durch den vorhandenen Projektilpool. */
+static void fire(int i, const float dir[3])
+{
+    FakeSoldier *s = &g_slot[i];
+    if (s->f50 != 0) return;            /* Tor zu */
+    s->f54 += 1;
+    s->f50 = s->f44;
+    if (g_fire_fn) g_fire_fn(s->pos_copy, dir, s->f5c_idx);
+    fprintf(stderr, "[fake] Platz %d feuert (Schuss %d, Deskriptor %d)\n",
+            i, s->f54, s->f5c_idx);
+}
+
 /* FUN_8c0705a0, erste Haelfte. Siehe fake_soldier.h. */
 void fake_soldier_tick(void)
 {
@@ -209,13 +235,12 @@ void fake_soldier_tick(void)
         if (!s->used) continue;
         if (s->f4c == 0.0f) continue;       /* entschaerft -- der DC ueberspringt */
 
-        /* `if (+0x48 != 0) goto FEUERN` -- wer den Helden schon gesehen
-         * hat, zielt nicht mehr. Der Feuerzweig selbst (0x8c070970) ist
-         * noch nicht nachgebaut, also endet der Platz hier. */
-        if (s->f48) continue;
-
         float dir[3];
         if (!fake_soldier_aim_dir(i, dir)) continue;
+
+        /* `if (+0x48 != 0) goto FEUERN` -- wer den Helden schon gesehen
+         * hat, zielt nicht mehr, sondern schiesst. */
+        if (s->f48) { fire(i, dir); continue; }
         float end[3] = { s->pos_copy[0] + dir[0],
                          s->pos_copy[1] + dir[1],
                          s->pos_copy[2] + dir[2] };
@@ -223,6 +248,12 @@ void fake_soldier_tick(void)
         if (g_hit_fn && g_hit_fn(s->pos_copy, end)) {
             s->f48 = 1;                     /* +0x48 = 1 */
             s->f54 = 0;                     /* +0x54 = 0 */
+            /* 0x8c0706d0: `+0x50 = +0x44`, dann FUN_8c05da66() -- der
+             * Gegneralarm. Der Alarm selbst braucht die Gegnerliste und
+             * gehoert deshalb nicht hierher; das Tor wird gesetzt. */
+            s->f50 = s->f44;
+            fprintf(stderr, "[fake] Platz %d hat den Helden gesichtet\n", i);
+            continue;                       /* -> Schleifenende */
         } else {
             /* `+0x94` zaehlt herunter; ausgeloest wird, wenn der ALTE Wert
              * 0 war -- also alle 16 Bilder, nicht alle 15. */
@@ -267,6 +298,7 @@ void fake_soldier_tick(void)
 }
 
 int fake_soldier_locked(int slot)    { return ok(slot) ? g_slot[slot].f48 : 0; }
+int fake_soldier_shots(int slot)     { return ok(slot) ? g_slot[slot].f54 : 0; }
 int fake_soldier_aim_timer(int slot) { return ok(slot) ? g_slot[slot].f94 : 0; }
 const float *fake_soldier_aim_offset(int slot)
 { return ok(slot) ? g_slot[slot].zero : NULL; }
@@ -338,7 +370,12 @@ void fake_soldier_selftest(void)
     /* Das Zielen (todo.md 514).                                          */
     /* ---------------------------------------------------------------- */
     FakeSoldierHitFn hit_saved = g_hit_fn;
+    FakeSoldierFireFn fire_saved = g_fire_fn;
     g_hit_fn = NULL;                    /* nichts getroffen -> der Suchzweig */
+    /* Kein echter Schuss aus einem Test: die Arme messen `+0x54`, nicht
+     * den Projektilpool -- und sie wuerden ihn fluten. Der Grund dafuer
+     * ist selbst ein Befund, siehe Arm 11. */
+    g_fire_fn = NULL;
 
     /* 4. Die Zielrichtung, gegen die ECHTE Aufstellung geprueft. Der
      *    Schuetze aus dem Mall-Shop steht auf y=1986 und zielt auf y=830
@@ -499,6 +536,60 @@ void fake_soldier_selftest(void)
                 ? "bleibt stehen, stoppt das Zielen, faellt erst beim Abbau"
                 : "ABWEICHUNG");
 
+    /* 10. Der Feuerzweig: EIN Schuss je Scharfschaltung. `+0x50` wird auf
+     *     `+0x44` gesetzt, und das ist die 4 aus API[586] -- also
+     *     ungleich 0, also schliesst das Tor. Drei Messungen: der erste
+     *     Tick feuert, die naechsten 20 nicht, und der Deskriptorindex
+     *     kommt aus API[586] statt aus einer Konstante hier. */
+    fake_soldier_init(1);
+    int t10 = fake_soldier_spawn(a, fwd, a);
+    fake_soldier_attach_laser(t10, 1, 2, 10, 50.0f, 4);
+    fake_soldier_set_field_4c(t10, 1.0f);
+    g_slot[t10].f48 = 1;                    /* als haette er gesichtet */
+    fake_soldier_tick();
+    int shots1 = fake_soldier_shots(t10);
+    for (int k = 0; k < 20; k++) fake_soldier_tick();
+    int shots2 = fake_soldier_shots(t10);
+    fprintf(stderr, "[fake-test] Feuern: nach 1 Tick %d Schuss, nach 21 %d, "
+                    "Deskriptor %d  %s\n",
+            shots1, shots2, g_slot[t10].f5c_idx,
+            (shots1 == 1 && shots2 == 1 && g_slot[t10].f5c_idx == 2)
+                ? "einer je Scharfschaltung, Deskriptor aus API[586]"
+                : "ABWEICHUNG");
+    g_laser_count = 0;
+
+    /* 11. Ohne Laservisier feuert der Schuetze ENDLOS. Der Feuerzweig
+     *     schliesst sein Tor mit `+0x50 = +0x44`, und `+0x44` fuellt
+     *     allein `API[586]`. Ohne es bleibt +0x44 auf 0, das Tor bleibt
+     *     offen, und es faellt in jedem Bild ein Schuss. Das ist keine
+     *     Panne des Nachbaus, sondern steht so im ROM -- und es ist der
+     *     handfeste Grund, warum (516)s "keine Verzierung" stimmt.
+     *     Zwei Arme: mit Visier genau einer, ohne Visier zwanzig. */
+    fake_soldier_init(1);
+    g_laser_count = 0;
+    int t11 = fake_soldier_spawn(a, fwd, a);
+    fake_soldier_set_field_4c(t11, 1.0f);
+    g_slot[t11].f48 = 1;
+    for (int k = 0; k < 20; k++) fake_soldier_tick();
+    int no_laser = fake_soldier_shots(t11);
+
+    fake_soldier_init(1);
+    g_laser_count = 0;
+    int t11b = fake_soldier_spawn(a, fwd, a);
+    fake_soldier_attach_laser(t11b, 1, 2, 10, 50.0f, 4);
+    fake_soldier_set_field_4c(t11b, 1.0f);
+    g_slot[t11b].f48 = 1;
+    for (int k = 0; k < 20; k++) fake_soldier_tick();
+    int with_laser = fake_soldier_shots(t11b);
+
+    fprintf(stderr, "[fake-test] Tor: ohne Visier %d Schuesse in 20 Bildern, "
+                    "mit Visier %d  %s\n", no_laser, with_laser,
+            (no_laser == 20 && with_laser == 1)
+                ? "+0x44 = 0 laesst das Tor offen -- API[586] schliesst es"
+                : "ABWEICHUNG");
+    g_laser_count = 0;
+
+    g_fire_fn = fire_saved;
     g_hit_fn = hit_saved;
     memcpy(g_slot, saved, sizeof(saved));
     g_count = c0; g_capacity = k0;

@@ -170,6 +170,8 @@ static int          g_alert = 0;
 static struct { int ref; int level; } g_enemy_alert[ALERT_MAX_ENEMIES];
 static int g_enemy_alert_n = 0;
 
+static void alert_reduce(void);
+
 void hud_radar_set_enemy_alert(int ref, int level)
 {
     if (level < 0) level = 0;
@@ -183,15 +185,35 @@ void hud_radar_set_enemy_alert(int ref, int level)
         g_enemy_alert_n++;
     }
 reduce:
-    {
-        int m = 0;
-        for (int i = 0; i < g_enemy_alert_n; i++)
-            if (g_enemy_alert[i].level > m) m = g_enemy_alert[i].level;
-        g_alert = m;
-    }
+    alert_reduce();
 }
 
-void hud_radar_clear_enemy_alerts(void) { g_enemy_alert_n = 0; g_alert = 0; }
+/* `FUN_8c0591ac` faengt den Rundgang bei `_DAT_8c235598` an, nicht bei 0 --
+ * siehe hud_radar.h, `hud_radar_set_alert_floor()`. */
+static int g_alert_floor;
+
+static void alert_reduce(void)
+{
+    int m = g_alert_floor;
+    for (int i = 0; i < g_enemy_alert_n; i++)
+        if (g_enemy_alert[i].level > m) m = g_enemy_alert[i].level;
+    if (m > 3) m = 3;
+    g_alert = m;
+}
+
+void hud_radar_set_alert_floor(int level)
+{
+    if (level < 0) level = 0;
+    if (level > 3) level = 3;
+    g_alert_floor = level;
+    alert_reduce();
+}
+
+int hud_radar_alert_floor(void) { return g_alert_floor; }
+
+/* Der Boden bleibt: `FUN_8c0591ac` liest ihn bei JEDEM Rundgang neu, und
+ * geloescht wird `_DAT_8c235598` nur beim Levelaufbau (0x8c094f90). */
+void hud_radar_clear_enemy_alerts(void) { g_enemy_alert_n = 0; alert_reduce(); }
 
 /* ------------------------------------------------------------------ */
 /* Contact-blip pool. Layout and ground truth: hud_radar.h.             */
@@ -1083,3 +1105,40 @@ void hud_radar_set_alert(int level)
 
 int hud_radar_get_alert(void) { return g_alert; }
 int  hud_radar_active(void)         { return g_loaded; }
+
+/* ------------------------------------------------------------------ */
+void hud_radar_alert_selftest(void)
+{
+    if (!getenv("HH_ALERT_TEST")) return;
+
+    int saved_alert = g_alert, saved_floor = g_alert_floor, saved_n = g_enemy_alert_n;
+
+    /* `FUN_8c0591ac` bildet `max(boden, hoechster Gegner)`. Vier
+     * Messungen, weil ein MAXIMUM nur dann belegt ist, wenn beide Seiten
+     * einmal gewinnen -- ein Boden, der immer gewinnt, waere eine
+     * Zuweisung, und einer, der nie gewinnt, waere tot. */
+    hud_radar_clear_enemy_alerts();
+    hud_radar_set_alert_floor(0);
+    hud_radar_set_enemy_alert(1, 2);
+    int enemy_wins = hud_radar_get_alert();          /* 2 */
+
+    hud_radar_set_alert_floor(3);
+    int floor_wins = hud_radar_get_alert();          /* 3 */
+
+    hud_radar_set_alert_floor(1);
+    int enemy_again = hud_radar_get_alert();         /* wieder 2 */
+
+    hud_radar_clear_enemy_alerts();
+    int floor_survives = hud_radar_get_alert();      /* 1 -- der Boden bleibt */
+
+    fprintf(stderr, "[alert-test] Boden: Gegner 2/Boden 0 -> %d, Boden 3 -> %d, "
+                    "Boden 1 -> %d, ohne Gegner -> %d  %s\n",
+            enemy_wins, floor_wins, enemy_again, floor_survives,
+            (enemy_wins == 2 && floor_wins == 3 && enemy_again == 2 && floor_survives == 1)
+                ? "max(boden, gegner) -- beide Seiten gewinnen einmal"
+                : "ABWEICHUNG");
+
+    g_enemy_alert_n = saved_n;
+    g_alert_floor = saved_floor;
+    g_alert = saved_alert;
+}

@@ -111,6 +111,56 @@ void glow_pool_set_debug(int on)
 }
 unsigned glow_pool_color(void) { return g_color; }
 
+/* ------------------------------------------------------------------
+ * Die Lichtrechnung -- FUN_8c010e1e. Grundwahrheit im Header.
+ */
+int glow_project(const GlowSlot *s, const float plane[4], GlowProjection *out)
+{
+    if (!s || !plane || !out) return 0;
+    out->lit = 0; out->t = 0.0f; out->alpha = 0;
+    out->base[0] = out->base[1] = out->base[2] = 0.0f;
+
+    float d = plane[0]*s->pos[0] + plane[1]*s->pos[1]
+            + plane[2]*s->pos[2] + plane[3];
+
+    float limit;
+    if (d > 0.0f) {
+        if (d > s->radius) return 0;      /* `>`: der Rand zaehlt noch mit */
+        limit = s->radius;
+    } else {
+        if (!(d > GLOW_BACK_FALLOFF)) return 0;  /* -200 selbst faellt raus */
+        limit = GLOW_BACK_FALLOFF;
+    }
+    if (limit == 0.0f) return 0;          /* der DC teilt hier durch 0 */
+    float t = d / limit;
+
+    /* Q = licht - n*d */
+    out->base[0] = s->pos[0] - plane[0] * d;
+    out->base[1] = s->pos[1] - plane[1] * d;
+    out->base[2] = s->pos[2] - plane[2] * d;
+
+    /* alpha = wert - wert*t, dann ftrc -- also Abschneiden, nicht Runden. */
+    float a = s->value - s->value * t;
+    out->t     = t;
+    out->alpha = (int)a;
+    out->lit   = 1;
+    return 1;
+}
+
+void glow_project_uv(const GlowSlot *s, const GlowProjection *pr,
+                     const float u_axis[3], const float v_axis[3],
+                     const float p[3], float out_uv[2])
+{
+    if (!s || !pr || !u_axis || !v_axis || !p || !out_uv) return;
+    float dx = p[0] - pr->base[0];
+    float dy = p[1] - pr->base[1];
+    float dz = p[2] - pr->base[2];
+    out_uv[0] = GLOW_UV_CENTER + s->uv_scale *
+                (dx*u_axis[0] + dy*u_axis[1] + dz*u_axis[2]);
+    out_uv[1] = GLOW_UV_CENTER + s->uv_scale *
+                (dx*v_axis[0] + dy*v_axis[1] + dz*v_axis[2]);
+}
+
 void glow_pool_dump(const char *why)
 {
     fprintf(stderr, "[glow] %s: %d von %d aktiv\n",
@@ -288,6 +338,89 @@ void glow_pool_selftest(void)
             col_on, col_off,
             (col_on == GLOW_COLOR_DEBUG && col_off == GLOW_COLOR_NORMAL)
                 ? "gruen gegen weiss, _DAT_8c147b54" : "ABWEICHUNG");
+
+    /* ---- die Lichtrechnung, FUN_8c010e1e -------------------------- */
+
+    /* Ein Licht 100 Einheiten ueber der Ebene y = 0. Die Ebene ist
+     * (0,1,0, 0), also d = P.y. */
+    GlowSlot L; memset(&L, 0, sizeof(L));
+    L.active = 1; L.radius = 900.0f; L.uv_scale = K_UV; L.value = 255.0f;
+    L.pos[0] = 10.0f; L.pos[1] = 100.0f; L.pos[2] = 20.0f;
+    float plane_up[4] = { 0.0f, 1.0f, 0.0f, 0.0f };
+    GlowProjection pr;
+
+    /* 11. Die Vorderseite faellt linear ueber den RADIUS ab, und der Rand
+     *     zaehlt noch mit (`>`, nicht `>=`). Vier Abstaende. */
+    int  lit_v[4]; int al_v[4];
+    const float dy[4] = { 0.0f, 450.0f, 900.0f, 901.0f };
+    for (int i = 0; i < 4; i++) {
+        L.pos[1] = dy[i];
+        lit_v[i] = glow_project(&L, plane_up, &pr);
+        al_v[i]  = pr.alpha;
+    }
+    fprintf(stderr, "[glow-test] Vorderseite (r=900): d=0 -> %d/%d, 450 -> %d/%d, "
+                    "900 -> %d/%d, 901 -> %d/%d  %s\n",
+            lit_v[0], al_v[0], lit_v[1], al_v[1], lit_v[2], al_v[2],
+            lit_v[3], al_v[3],
+            (lit_v[0] && al_v[0] == 255 && lit_v[1] && al_v[1] == 127 &&
+             lit_v[2] && al_v[2] == 0 && !lit_v[3])
+                ? "linear bis zum Rand, erst dahinter aus" : "ABWEICHUNG");
+
+    /* 12. Die Rueckseite hat ihre EIGENE Grenze: -200, unabhaengig vom
+     *     Radius. Der Kontrollarm ist -200 selbst, das herausfaellt --
+     *     dort prueft der DC `!(d > -200)`, also andersherum als vorn. */
+    int  lit_r[3]; int al_r[3];
+    const float dyr[3] = { -100.0f, -200.0f, -201.0f };
+    for (int i = 0; i < 3; i++) {
+        L.pos[1] = dyr[i];
+        lit_r[i] = glow_project(&L, plane_up, &pr);
+        al_r[i]  = pr.alpha;
+    }
+    fprintf(stderr, "[glow-test] Rueckseite (-200): d=-100 -> %d/%d, "
+                    "-200 -> %d, -201 -> %d  %s\n",
+            lit_r[0], al_r[0], lit_r[1], lit_r[2],
+            (lit_r[0] && al_r[0] == 127 && !lit_r[1] && !lit_r[2])
+                ? "eigene Grenze, und der Rand faellt hier RAUS" : "ABWEICHUNG");
+
+    /* 13. Q ist das Licht auf die Ebene projiziert -- x und z bleiben,
+     *     y wird 0. */
+    L.pos[0] = 10.0f; L.pos[1] = 300.0f; L.pos[2] = 20.0f;
+    glow_project(&L, plane_up, &pr);
+    fprintf(stderr, "[glow-test] Projektion: Licht (10, 300, 20) -> Q "
+                    "(%.0f, %.0f, %.0f)  %s\n", pr.base[0], pr.base[1], pr.base[2],
+            (pr.base[0] == 10.0f && pr.base[1] == 0.0f && pr.base[2] == 20.0f)
+                ? "Q = licht - n*d" : "ABWEICHUNG");
+
+    /* 14. Die Texturkoordinate: im Fusspunkt genau die Mitte, und eine
+     *     Einheit `1/uv` entlang U genau eine ganze Texel-Einheit weiter.
+     *     Zwei Punkte, weil einer die Mitte nicht von einer Konstanten
+     *     unterscheidet. */
+    float ua[3] = { 1.0f, 0.0f, 0.0f }, va[3] = { 0.0f, 0.0f, 1.0f };
+    float uv_mid[2], uv_off[2];
+    float p_mid[3] = { pr.base[0], pr.base[1], pr.base[2] };
+    float p_off[3] = { pr.base[0] + 1.0f / K_UV, pr.base[1], pr.base[2] };
+    glow_project_uv(&L, &pr, ua, va, p_mid, uv_mid);
+    glow_project_uv(&L, &pr, ua, va, p_off, uv_off);
+    fprintf(stderr, "[glow-test] UV: Fusspunkt (%.2f, %.2f), +1/uv entlang U "
+                    "(%.2f, %.2f)  %s\n", uv_mid[0], uv_mid[1],
+            uv_off[0], uv_off[1],
+            (fabsf(uv_mid[0] - 0.5f) < 0.001f && fabsf(uv_mid[1] - 0.5f) < 0.001f &&
+             fabsf(uv_off[0] - 1.5f) < 0.001f && fabsf(uv_off[1] - 0.5f) < 0.001f)
+                ? "0.5 + uv * (P-Q)·U" : "ABWEICHUNG");
+
+    /* 15. Bei d = 0 wechselt der Zweig. Beide treffen sich dort bei 255,
+     *     aber mit VERSCHIEDENEN Steigungen (900 gegen 200), also faellt
+     *     die Rueckseite schneller ab. Waeren die zwei Grenzen vertauscht,
+     *     kaeme (256, 255) statt (254, 253) heraus -- genau das misst
+     *     dieser Arm, und genau das stand in der eigenen Notiz zu (213)
+     *     falsch herum. */
+    L.pos[1] =  0.9f; glow_project(&L, plane_up, &pr); int a_up = pr.alpha;
+    L.pos[1] = -0.9f; glow_project(&L, plane_up, &pr); int a_dn = pr.alpha;
+    fprintf(stderr, "[glow-test] Naht bei d=0: +0.9 -> %d, -0.9 -> %d  %s\n",
+            a_up, a_dn,
+            (a_up == 254 && a_dn == 253)
+                ? "Rueckseite faellt steiler; vertauscht waere es 256/255"
+                : "ABWEICHUNG");
 
     #undef K_RADIUS
     #undef K_UV

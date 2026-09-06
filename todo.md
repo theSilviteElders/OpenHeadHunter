@@ -43725,3 +43725,77 @@ Balken 3: **51,2 % → 51,4 % (318/619)**.
 Der Vorrat rechnet jetzt, gezeichnet wird er noch nicht: `FUN_8c095ba8` reicht `slot+0x08` an
 `FUN_8c010e1e` weiter, und dort werden aus Radius, UV-Maßstab und Wert die Vertexfarben. Das
 ist der nächste Schritt und der erste, bei dem etwas davon sichtbar wird.
+
+## (534) Die Lichtrechnung -- und zwei Grenzen, die in der eigenen Notiz vertauscht standen
+
+`FUN_8c010e1e` ist der Zeichner des Leuchtvorrats: `FUN_8c095ba8` reicht `platz+0x08` als
+viertes Argument herein, und der Rumpf läuft über die Flächen eines Objekts.
+
+    d = dot( (licht, 1), ebene )
+    wenn d > 0:   wenn d > radius -> aus;  t = d / radius
+    sonst:        wenn !(d > -200) -> aus; t = d / -200
+    Q     = licht - n*d
+    alpha = wert - wert*t
+    *(u8 *)(_DAT_8c151434 + 3) = (int)alpha
+    je Eckpunkt P:  (u, v) = 0.5 + uv * ( (P-Q)·U, (P-Q)·V )
+
+### Die Korrektur
+
+Die Notiz zu (213) schrieb: „`d > 0 ? Grenze -200.0f : Grenze slot+0x14 (Radius)`". Die zwei
+Zweige stehen dort vertauscht. `bt 0x8c010e6c` bei `d > 0` führt auf `r13[12]` -- den
+**Radius** --, und `-200` ist die Grenze der Rückseite.
+
+Der Unterschied ist nicht kosmetisch: 900 gegen 200 sind verschiedene Steigungen. Vorne fällt
+das Licht über 900 Einheiten ab, hinten über 200; eine Fläche einen halben Meter hinter der
+Lampe ist viereinhalb Mal dunkler als eine einen halben Meter davor. Arm 15 misst genau das --
+(254, 253) statt (256, 255), was bei vertauschten Grenzen herauskäme.
+
+Und die zwei Ränder werden **verschieden** geprüft: vorne `d > radius` (der Rand zählt noch
+mit, Alpha 0), hinten `!(d > -200)` (der Rand fällt heraus). Das ist keine Symmetrie, die man
+raten kann.
+
+> **Eine Notiz, die den Sachverhalt trifft, kann die Zuordnung verfehlen.** (213) hatte die
+> Formel, die Konstanten und die Bedeutung richtig -- und zwei Namen über Kreuz. Beim
+> Abschreiben wäre das mitgekommen; beim Nachlesen fiel es in der zweiten Zeile auf.
+
+### Die UV-Formel steht so nicht im Code
+
+Der DC baut eine 4×4 in der zweiten FP-Bank und lässt `ftrv xmtrx` sie anwenden:
+
+    frchg
+    fv8  = (U, 0)        fv12 = (V, 0)
+    fipr fv0, fv8        -> fr11 = dot(Q, U)     ; fipr schreibt nach FR[n+3]
+    fipr fv0, fv12       -> fr15 = dot(Q, V)
+    fr8..fr15 *= uv                              ; der Massstab, +0x18
+    <umsortieren>        fr12 = 0.5 - fr12 ; fr13 = 0.5 - fr13
+    frchg
+    je Eckpunkt: fv0 = (P, 1) ; ftrv xmtrx, fv0
+
+Ausmultipliziert ist die erste Zeile `uv*dot(P,U) + (0.5 - uv*dot(Q,U))`, also
+`0.5 + uv*(P-Q)·U`. Der Kniff ist, dass `fipr` sein Ergebnis in die **vierte** Komponente
+schreibt -- genau dorthin, wo `ftrv` die Translationszeile erwartet. Die Projektion und ihr
+Ursprung fallen in einem Befehl zusammen.
+
+Bei `uv = 0.00075` spannt die Lightmap also ±666 Einheiten um `Q`; der Scheinwerfer setzt
+stattdessen `uv = 1/radius` (todo.md 532), spannt sie also genau über seinen Leuchtradius.
+
+### Gemessen
+
+Fünf Arme dazu (jetzt 15 in `glow_pool_selftest()`), keine Abweichung:
+
+    [glow-test] Vorderseite (r=900): d=0 -> 1/255, 450 -> 1/127, 900 -> 1/0, 901 -> 0/0
+    [glow-test] Rueckseite (-200): d=-100 -> 1/127, -200 -> 0, -201 -> 0
+    [glow-test] Projektion: Licht (10, 300, 20) -> Q (10, 0, 20)
+    [glow-test] UV: Fusspunkt (0.50, 0.50), +1/uv entlang U (1.50, 0.50)
+    [glow-test] Naht bei d=0: +0.9 -> 254, -0.9 -> 253
+
+Arm 11 nimmt vier Abstände, weil erst der vierte den Rand vom Draußen trennt; Arm 12 hat
+seinen Kontrollfall in `-200` selbst, das dort **heraus**fällt, während der Rand vorne
+mitzählt.
+
+### Was jetzt fehlt
+
+Die Rechnung steht, der Zeichenweg nicht: `FUN_8c010e1e` endet in `FUN_8c010744`, dem
+PowerVR2-TA-Vertexprimitiv, und dieser Port hat dafür kein Gegenstück im
+`aob_render_*`-Pfad. Das ist ein Renderer-Umbau und kein Lesevorgang -- der nächste Schritt
+liegt deshalb woanders, und die Lichtrechnung wartet als fertige Zutat.

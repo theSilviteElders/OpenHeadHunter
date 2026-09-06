@@ -43553,3 +43553,100 @@ eine laufende nimmt; das steht seit je so in `asb_level.h` und gilt hier weiter.
 Lightmap in den Leuchtvorrat bei 0x8c2483ac (Stärke 70.8, Lebensdauer 3 Bilder, todo.md 214),
 also der Teil ab `0x8c0e565e`, wo zwei Matrizen geleert und aus `+0x70` das FX-Objekt geholt
 wird. Der Port hat den Vorrat (`explosion_glow`), aber noch nicht die Projektion.
+
+## (532) Zwei Zahlen aus einer Formel bestätigen die Formel nicht
+
+`FUN_8c0e4ac6` ist damit ganz gelesen. Der letzte Block schreibt das Bild -- und dabei fiel
+ein Fehler auf, der seit (214) im Port stand und **einen grünen Testarm hatte**.
+
+### Der Radius liest zwei verschiedene Felder
+
+(214) notierte den Leuchtradius als `(+0x64)² * 1150`, und `searchlight.c` rechnete
+`s * s * 1150`. Die Stelle bei `0x8c0e596a` liest aber nicht zweimal dasselbe:
+
+    0x8c0e596c:  add r1,r2         ; r2 = 0x8c2d34c4 + platz*0x88   -> +0x64
+    0x8c0e596e:  fmov @r2,fr3      ; fr3 = GROESSE
+    0x8c0e5972:  add #36,r1        ; r1 = r15 + 36
+    0x8c0e5974:  fmov @r1,fr2      ; fr2 = die laufende REICHWEITE (+0x6c)
+    0x8c0e5976:  fmul fr3,fr2
+    0x8c0e597e:  fmul fr3,fr2      ; * 1150.0
+
+Also `+0x64 * +0x6c * 1150`. `+0x6c` steht beim Anlegen auf **1.0** (`fldi1` bei
+`0x8c0e4328`) und ist bei `+0x68` gedeckelt -- das wiederum ist ein **Literal** in `API[554]`
+(`0x8c0e440c` = **4.5**), keine Funktion der Größe. Für Größe 0,6 sind das 690 beim Anlegen
+und höchstens 3105, nicht die 414 aus (214).
+
+Der alte Testarm 1 druckte 414 und 2587 und nannte sie „wie (214) aus dem ROM gelesen hat".
+Er war grün, weil er die Behauptung gegen sich selbst geprüft hat.
+
+> **Zwei Zahlen, die aus einer Formel folgen, bestätigen die Formel nicht.** `0,6² · 1150 =
+> 414` ist wahr, egal ob die Formel stimmt. Was fehlte, war eine Größe, die sich **anders**
+> bewegt: derselbe `size` bei zwei Reichweiten. Genau das prüft der Arm jetzt, und die alte
+> Formel kann es nicht -- sie kennt die Reichweite nicht.
+
+Dieselbe Gestalt wie (511), wo ein Test den Port gegen seine eigene Überzeugung verglich. Dort
+war es Code gegen Code, hier eine dokumentierte Zahl gegen ihre eigene Herleitung.
+
+### Der Platz ist eine Matrix
+
+`FUN_8c123e14(platz, 0x8c2d39b4, 48)` bei `0x8c0e594e` kopiert die zusammengesetzte 3×4-Matrix
+in den Platz **an Versatz 0**. Deshalb fängt die Feldkarte aus (512) erst bei `+0x30` an:
+`+0x00..+0x2f` ist der Strahl als Matrix, `+0x0c`/`+0x1c`/`+0x2c` seine Translationsspalte.
+
+### Das FX-Objekt, und eine Achse, die zweimal herauskommt
+
+    fxobj->typ->[0x0c] = (+0x74) * reichweite
+    skalierung = diag( groesse*reichweite*0.6,  reichweite*0.6,  groesse*reichweite*0.6 )
+    FUN_8c09a69c(rot, (+0x50), (+0x4c), 0)
+    FUN_8c011236(fxobj + 8, skalierung, rot)
+    fxobj->[0x14]/[0x24]/[0x34] = (+0x38)/(+0x3c)/(+0x40)
+
+Die **mittlere** Diagonale ist die einzige ohne die Größe. Die Längsachse des Strahlmodells
+ist also **+Y** -- dieselbe Achse, von der `acos` in (528) misst. Zwei völlig unabhängige
+Stellen, dieselbe Konvention; das ist die Bestätigung, die (530) noch als Annahme markieren
+musste.
+
+Und `+0x74` ist damit erklärt: `API[554]` sichert beim Anlegen `fxobj->typ->[0x0c]`, hier wird
+der Wert je Bild mit der Reichweite skaliert und zurückgeschrieben.
+
+### Der Leuchtvorrat -- ohne Erzeugeraufruf
+
+`FUN_8c0e4ac6` ruft **weder** `FUN_8c0959bc` **noch** `FUN_8c095a4c`; es schreibt den
+44-Byte-Eintrag bei `0x8c2483ac + platz*44` Feld für Feld selbst:
+
+    +0x00 = 1                     +0x1c = 70.8      (Startwert)
+    +0x02 = *(u16 *)0x8c2d39e4    +0x20 = 3         (drei Bilder)
+    +0x04 = &platz                +0x22 = 0
+    +0x14 = groesse*reichweite*1150               +0x24 = 80.0
+    +0x18 = 1 / (+0x14)                           +0x28 = 0.0
+
+Ein Platz je Scheinwerfer, jedes Bild neu; die drei Bilder Laufzeit sind nur der Puffer bis
+zum nächsten Mal. Und weil `+0x04` auf den **Scheinwerferplatz** zeigt, liest der Takt des
+Vorrats (`FUN_8c095b08`, todo.md 209-213) dort `obj[0x0c]/[0x1c]/[0x2c]` -- genau die
+Translationsspalte der Matrix, die einen Block vorher hineinkopiert wurde. Das Licht sitzt am
+Strahlende und folgt ihm von selbst.
+
+`+0x18` ist hier exakt `1/(+0x14)`; beim Explosionspfad aus (211) sind es 900 und 0,00075
+(= 1/1333), zwei unabhängige Zahlen. Der Unterschied steht so da und wird hier nur benannt.
+
+### Gemessen
+
+Drei neue Arme, Arm 1 ersetzt (jetzt 28 im Modul, 2 in `video_mode`), keine Abweichung:
+
+    [searchlight-test] Radius: 0.6 bei Reichweite 1.0 -> 690, bei 4.5 -> 3105, 1.5 bei 1.0 -> 1725
+    [searchlight-test] FX-Skalierung (Groesse 2, Reichweite 3): (3.60, 1.80, 3.60)
+    [searchlight-test] Leuchtvorrat: aktiv=1 lightmap=7 platz=0 r=690 1/r=0.001449 wert=70.8
+                                     leben=3 alter=0 rate=80.0 beschl=0.0
+    [searchlight-test] Reichweitendeckel: Groesse 0.6 -> 4.50, 1.5 -> 4.50 (beide 4.5)
+
+Arm 27 druckt **alle zehn** Felder, weil der DC sie einzeln schreibt und ein einzelnes
+geprüftes Feld nichts über die anderen sagt. Arm 28 hat seinen Kontrollfall in einer zweiten
+Größe: wäre `+0x68` die Größe, müssten die beiden Deckel sich unterscheiden.
+
+### Nächster Schritt
+
+`FUN_8c0e4ac6` ist durch. Was der Port jetzt hat, sind die Werte -- was fehlt, ist das
+Zeichnen: der Leuchtvorrat bei 0x8c2483ac hat in diesem Port überhaupt kein Modul
+(`explosion_glow.c` existiert nicht), obwohl (209)-(213) ihn vollständig beschreiben. Das ist
+der nächste eigenständige Schritt, und er bedient dann **beide** Erzeuger -- den Scheinwerfer
+und die dreizehn Aufrufer von `FUN_8c0959bc`.

@@ -185,11 +185,28 @@ int   searchlight_fx_obj(int slot);
 int   searchlight_target(int slot);
 const float *searchlight_point(int slot);   /* +0x38, oder NULL */
 
-/* Der Leuchtradius, den FUN_8c0e4ac6 aus `+0x64` rechnet:
- * `(+0x64)^2 * 1150.0` (todo.md 214). Hier als Abfrage, damit der Wert
- * benutzbar ist, bevor der Strahl selbst steht. */
+/* KORRIGIERT (todo.md 532). (214) las den Leuchtradius als
+ * `(+0x64)^2 * 1150.0` -- zweimal dasselbe Feld. Die Stelle bei
+ * 0x8c0e596a..0x8c0e5982 liest aber **zwei verschiedene**:
+ *
+ *     0x8c0e596c:  add r1,r2         ; r2 = 0x8c2d34c4 + platz*0x88   -> +0x64
+ *     0x8c0e596e:  fmov @r2,fr3      ; fr3 = GROESSE
+ *     0x8c0e5972:  add #36,r1        ; r1 = r15 + 36
+ *     0x8c0e5974:  fmov @r1,fr2      ; fr2 = die laufende REICHWEITE (+0x6c)
+ *     0x8c0e5976:  fmul fr3,fr2
+ *     0x8c0e597e:  fmul fr3,fr2      ; * 1150.0
+ *
+ * Also `+0x64 * +0x6c * 1150.0`. `+0x6c` steht beim Anlegen auf **1.0**
+ * (`fldi1` bei 0x8c0e4328) und wandert dann mit der gemessenen Strecke;
+ * gedeckelt ist es bei `+0x68` = **4.5**, einem Literal in `API[554]`
+ * (0x8c0e440c), nicht bei der Groesse. Fuer Groesse 0.6 heisst das 690
+ * beim Anlegen und hoechstens 3105 -- nicht die 414, die (214) nannte.
+ * Die beiden fallen nur dann zusammen, wenn Reichweite und Groesse
+ * gleich sind, und das ist nie der Fall. */
 float searchlight_radius(int slot);
 #define SEARCHLIGHT_RADIUS_SCALE 1150.0f
+#define SEARCHLIGHT_REACH_INIT   1.0f     /* +0x6c beim Anlegen */
+#define SEARCHLIGHT_REACH_MAX    4.5f     /* +0x68, Literal 0x8c0e440c */
 
 /* ---- API[556] / FUN_8c0e4584: der Richtungsloeser ------------------
  *
@@ -388,6 +405,86 @@ void searchlight_set_caught_fn(SearchlightCaughtFn fn);
 /* Rueckgabe: 1 wenn der Held in diesem Bild erfasst wurde (im Kegel,
  * sichtbar UND in Reichweite). */
 int  searchlight_capture(int slot, float now, const float hero[3], int detected);
+
+/* ---- Das Bild: FX-Objekt und Leuchtvorrat (todo.md 532) -----------
+ *
+ * DIE MATRIX AM PLATZ. `FUN_8c123e14(platz, 0x8c2d39b4, 48)` bei
+ * 0x8c0e594e kopiert die zusammengesetzte 3x4-Matrix in den Platz
+ * **an Versatz 0**. Deshalb faengt die Feldkarte aus (512) erst bei
+ * `+0x30` an: `+0x00..+0x2f` ist der Strahl als Matrix, und `+0x0c`,
+ * `+0x1c`, `+0x2c` sind ihre Translationsspalte.
+ *
+ * DAS FX-OBJEKT, 0x8c0e56cc..0x8c0e5822:
+ *
+ *     fxobj->typ->[0x0c] = (+0x74) * reichweite
+ *     skalierung = diag( groesse*reichweite*0.6,
+ *                        reichweite*0.6,
+ *                        groesse*reichweite*0.6 )
+ *     FUN_8c09a69c(rot, (+0x50), (+0x4c), 0)
+ *     FUN_8c011236(fxobj + 8, skalierung, rot)
+ *     fxobj->[0x14] = (+0x38)     ; m[3]  = Lichtfleck x
+ *     fxobj->[0x24] = (+0x3c)     ; m[7]
+ *     fxobj->[0x34] = (+0x40)     ; m[11]
+ *
+ * Die mittlere Diagonale ist die einzige **ohne** die Groesse -- die
+ * Laengsachse des Strahlmodells ist also **+Y**, und genau von dort misst
+ * `acos` in (528). Zwei unabhaengige Stellen, dieselbe Achse.
+ *
+ * `+0x74` ist der Wert, den `API[554]` beim Anlegen aus
+ * `fxobj->typ->[0x0c]` gesichert hat; hier wird er je Bild mit der
+ * Reichweite skaliert und zurueckgeschrieben.
+ *
+ * DER LEUCHTVORRAT, 0x8c0e5954..0x8c0e5a78. `FUN_8c0e4ac6` ruft **keinen**
+ * Erzeuger -- es schreibt den 44-Byte-Eintrag bei `0x8c2483ac + platz*44`
+ * Feld fuer Feld selbst:
+ *
+ *     +0x00 = 1                          aktiv
+ *     +0x02 = *(u16 *)0x8c2d39e4         der Lightmap-Platz aus API[553]
+ *     +0x04 = &platz                     verfolgt wird die MATRIX oben
+ *     +0x14 = groesse * reichweite * 1150
+ *     +0x18 = 1 / (+0x14)                der Kehrwert, fuer die UV-Projektion
+ *     +0x1c = 70.8                       Startwert
+ *     +0x20 = 3                          Lebensdauer, drei Bilder
+ *     +0x22 = 0                          Zaehler
+ *     +0x24 = 80.0                       Rate
+ *     +0x28 = 0.0                        Beschleunigung
+ *
+ * Ein Platz je Scheinwerfer, jedes Bild neu -- die drei Bilder Laufzeit
+ * sind nur der Puffer bis zum naechsten Mal. Und weil `+0x04` auf den
+ * Scheinwerferplatz zeigt, liest der Takt des Vorrats (`FUN_8c095b08`,
+ * todo.md 209-213) `obj[0x0c]/[0x1c]/[0x2c]` -- also genau die
+ * Translationsspalte der Matrix, die oben hineinkopiert wurde. Das Licht
+ * sitzt am Strahlende.
+ *
+ * `+0x18 = 1/(+0x14)` ist hier exakt der Kehrwert; beim Explosionspfad
+ * aus (211) sind es 900 und 0.00075 (also 1/1333), zwei unabhaengige
+ * Zahlen. Beides steht so da, und der Unterschied wird hier nur benannt,
+ * nicht gedeutet. */
+#define SEARCHLIGHT_FX_SCALE    0.6f     /* 0x8c0e57d0 */
+#define SEARCHLIGHT_GLOW_STRIDE 44       /* 0x2c, Vorrat 0x8c2483ac */
+#define SEARCHLIGHT_GLOW_VALUE  70.8f    /* +0x1c */
+#define SEARCHLIGHT_GLOW_LIFE   3        /* +0x20 */
+#define SEARCHLIGHT_GLOW_RATE   80.0f    /* +0x24 */
+
+typedef struct {
+    int   active;       /* +0x00 */
+    int   lightmap;     /* +0x02 */
+    int   owner_slot;   /* +0x04 -- hier der Platzindex statt eines Zeigers */
+    float radius;       /* +0x14 */
+    float inv_radius;   /* +0x18 */
+    float value;        /* +0x1c */
+    int   life;         /* +0x20 */
+    int   age;          /* +0x22 */
+    float rate;         /* +0x24 */
+    float accel;        /* +0x28 */
+} SearchlightGlow;
+
+/* Die drei Diagonalglieder der FX-Skalierung. */
+void searchlight_fx_scale(int slot, float out[3]);
+
+/* Schreibt den Leuchtvorrat-Eintrag dieses Platzes neu. */
+void searchlight_build_glow(int slot);
+const SearchlightGlow *searchlight_glow(int slot);
 
 void searchlight_dump(const char *why);
 

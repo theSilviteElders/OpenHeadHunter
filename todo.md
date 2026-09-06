@@ -43943,3 +43943,83 @@ Die Kette ist geschlossen: laden → anmelden → takten → rechnen. Was fehlt,
 Zeichnen. Für den nächsten Lesevorgang ist `FUN_8c0c503c` vorgemerkt -- (535) fragte, welche
 Objekte beleuchtet werden, und die Antwort steht bei `0x8c0c577a`: der Durchgang läuft am Ende
 des Objekt-Zeichnens, für Objekte mit `obj+0x38 != 0`, mit umgeschalteter PVR-Listenart.
+
+## (537) Die Arbeitsliste zählte Archivkopien -- und ein Name fiel mit
+
+Ich wollte prüfen, ob die neuen Module (`glow_pool`, `searchlight`) Handler freigeschaltet
+haben, die bisher als „kein Subsystem" galten. Ganz oben in dieser Liste stand:
+
+    590    45   45  NONE     ai    ramirez_spiders_director(sub_cmd, arg2, arg3)
+
+**45 Aufrufstellen in 45 Skripten** -- für einen Bank-Miniboss unmöglich. Und zwei Werkzeuge
+desselben Projekts widersprachen sich:
+
+    API[590]  wiring_inventory:  45 hits / 45 scr
+              api_string_args:   78 sites / 2 scripts
+
+### Der Fehler
+
+`wiring_inventory.py` läuft über `assets/**/*.ASB` -- den **entpackten** Baum, mit **einer
+Datei je Archiv**, das ein Skript einpackt. Gemeinsam benutzte Requisitenskripte liegen
+dutzendfach herum:
+
+    API[590]: 78 Aufrufe in 69 DATEIEN, aber nur 2 verschiedenen NAMEN
+          DECOY.ASB                x68 Archive   (1 Aufruf)
+          SXX_SHIP_DECK_BOSS.ASB   x1  Archiv    (10 Aufrufe)
+
+Ein Handler, den **ein** geteiltes Requisitenskript einmal ruft, meldete „68 Treffer in 68
+Skripten" und überholte damit Handler, die siebzehn wirklich verschiedene Level benutzen. Die
+Rangliste sortiert nach Treffern, also stand das Rauschen oben.
+
+> **Vervielfältigung ist Verpackung, keine Benutzung.** Die Spalte hieß „distinct_scripts" und
+> zählte Dateien. Der Unterschied fällt bei einem levelgebundenen Skript nie auf -- eine Datei,
+> ein Archiv -- und erst bei einem geteilten wird er zu Faktor 68.
+
+Der Zähler zählt jetzt eindeutige **Namen**, und die Rangliste benutzt Aufrufe je Name. Was
+sich dadurch ändert, ist nicht klein:
+
+    cd1-Korpus:  297 Dateien  ->  138 verschiedene Skripte
+    NONE:        2039  ->  1726 Aufrufstellen
+    UNKNOWN:      719  ->   628
+    API[118]:  92/92  ->  3/3      (DSO_GRENADE + DECOY, je 68 Kopien)
+    API[590]:  45/45  ->  1/1
+    API[536]: 111/17  -> 111/17    (Kontrollfall: siebzehn echte Level, unverändert)
+
+Der Kontrollfall ist der wichtige Teil: wäre die Korrektur zu grob, hätte sie `API[536]` auch
+zusammengestrichen.
+
+### Und der Name, den der Fehler verdeckt hatte
+
+Sobald die 68 Kopien weg waren, blieb ein Skript mit zehn Aufrufen übrig -- und das heißt
+`SXX_SHIP_DECK_BOSS.ASB`. Drei unabhängige Belege, dass `API[590]` **nicht** Ramirez' Spinnen
+dirigiert:
+
+1. **Das Modul.** `_DAT_8c25c080`/`_DAT_8c25c088` werden von genau fünf Funktionen berührt
+   (`FUN_8c0b3f6c`, `4306`, `4b60`, `4d9c`, `4efc`) -- ein geschlossener Block bei
+   `0x8c0b3f..0x8c0b4f`. Der Spinnenvorrat liegt bei `DAT_8c25c108` und in `FUN_8c0b5...`/
+   `FUN_8c0b6...`. Benachbart, aber getrennt.
+2. **Die Aufrufer.** Zwei Skripte im ganzen Korpus, und der eine mit dem vollen
+   `sub_cmd`-Bereich ist das Ship-Deck-Bossskript.
+3. **Die Zeichenketten.** Der ganze Block löst genau zwei auf: `"Boss_Flag"` und `"Font_Big"`.
+   Eine Bossbegegnung mit Bildschirmtext.
+
+Heißt jetzt `boss_encounter_director`. „Welcher Boss" bleibt offen, weil es nur einen echten
+Aufrufer gibt -- ein Regisseur mit einem Nutzer lässt sich nicht von einem Spezialfall
+unterscheiden.
+
+**Und er bleibt inert, aus einem neuen Grund:** `SXX_SHIP_DECK_BOSS.AHF` liegt nur auf
+**cd2**. Auf cd1 bleibt der eine Aufruf aus `DECOY.ASB` übrig. Die alte Zahl hatte das
+verdeckt -- 45 Aufrufstellen sahen nach einem cd1-Ziel aus.
+
+### Was das für frühere Einträge heißt
+
+Alle „N Aufrufstellen in M Skripten" aus früheren Einträgen, die aus diesem Werkzeug stammen,
+sind für **geteilte** Skripte zu hoch. Levelgebundene Zahlen (`API[536]`s 17,
+`API[553]`..`[556]`s zehn, die 16 Stellen von `API[239]`) sind unverändert richtig -- die
+kamen aus Skripten, die es je einmal gibt. Nachgerechnet, nicht angenommen.
+
+### Nächster Schritt
+
+Die Rangliste zeigt jetzt echte Zahlen. Ganz oben stehen `API[536]` (`show_vrmenu_message`,
+111 Aufrufe in 17 Leveln) und die drei `bike_control_*` (je 79 in 17) -- beides Systeme, die
+dieser Port nicht hat, aber mit einer Breite, die vorher unter dem Rauschen lag.

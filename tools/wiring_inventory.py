@@ -256,16 +256,32 @@ def parse_api_c():
 
 
 def corpus_counts(only=None):
-    """-> {api_index: (call_sites, distinct_scripts)}
+    """-> (counts, scripts, uniq, n_files)
 
     `only` is a set of upper-case archive-directory names to restrict the
     scan to (see --disc1). Counting the whole corpus is the better
     denominator for a *measurement*; restricting it is what you want when
     the question is "what should I work on next", because a candidate whose
     call sites all live on a disc that is out of scope is not a candidate.
+
+    CORRECTED (todo.md 537). This used to count one FILE per archive copy
+    and call the result "distinct scripts". The extracted tree holds one
+    copy of a shared prop script per archive that packs it -- `DECOY.ASB`
+    exists 68 times, `DSO_GRENADE.ASB` 68 times -- so a handler called once
+    from one shared prop reported "68 hits / 68 scripts" and outranked
+    handlers used by seventeen genuinely different levels. `API[590]` was
+    the case that exposed it: 78 hits / 69 files, but only TWO distinct
+    scripts (`DECOY.ASB` once, `SXX_SHIP_DECK_BOSS.ASB` ten times).
+
+    So now: `counts` is still every occurrence (the raw measurement),
+    `scripts` counts distinct BASENAMES, and `uniq` counts occurrences
+    once per distinct basename -- the number the ranking uses, because
+    duplication is packaging, not usage.
     """
     counts = {}
     scripts = {}
+    uniq = {}
+    seen_name = {}
     files = glob.glob(os.path.join(ASSETS, '**', '*.ASB'), recursive=True)
     files += glob.glob(os.path.join(ASSETS, '**', '*.asb'), recursive=True)
     n_ok = 0
@@ -278,18 +294,24 @@ def corpus_counts(only=None):
             data = open(path, 'rb').read()
         except OSError:
             continue
+        base = os.path.basename(path).upper()
         s = ASBScript(data, name=os.path.basename(path))
         if not s.ok:
             continue
         n_ok += 1
+        first_copy = base not in seen_name
+        seen_name[base] = 1
         seen = set()
         for op, arg in s.instructions:
             if op == 0x07:  # CALL_API
                 counts[arg] = counts.get(arg, 0) + 1
+                if first_copy:
+                    uniq[arg] = uniq.get(arg, 0) + 1
                 seen.add(arg)
         for a in seen:
-            scripts[a] = scripts.get(a, 0) + 1
-    return counts, scripts, n_ok
+            if first_copy:
+                scripts[a] = scripts.get(a, 0) + 1
+    return counts, scripts, uniq, (n_ok, len(seen_name))
 
 
 def _words(s):
@@ -352,7 +374,7 @@ def main():
             return 1
 
     apis = parse_api_c()
-    counts, scripts, n_scripts = corpus_counts(only)
+    counts, scripts, uniq, (n_files, n_names) = corpus_counts(only)
 
     if '--unexplained' in sys.argv:
         # progress_bars.py already splits the inert handlers three ways;
@@ -362,7 +384,7 @@ def main():
         # list above: not "does the subsystem exist here" but "has anyone
         # ever said why this is inert". See todo.md (482).
         _faithful, _blocked, open_ = compute_inert_reasons()
-        rows = sorted(((counts.get(i, 0), scripts.get(i, 0), i) for i in open_),
+        rows = sorted(((uniq.get(i, 0), scripts.get(i, 0), i) for i in open_),
                       reverse=True)
         used = sum(1 for c, _s, _i in rows if c > 0)
         scope = f' (cd1 only, {len(only)} archives)' if only is not None else ''
@@ -381,13 +403,16 @@ def main():
         a = apis[idx]
         verdict, sub, where = classify(a['label'], a['doc'])
         rows.append(dict(idx=idx, label=a['label'], impl=a['impl'],
-                         hits=counts.get(idx, 0), used_in=scripts.get(idx, 0),
+                         hits=uniq.get(idx, 0), used_in=scripts.get(idx, 0),
+                         raw=counts.get(idx, 0),
                          verdict=verdict, sub=sub, where=where))
 
     n_impl = sum(1 for r in rows if r['impl'])
     scope = f' (cd1 only, {len(only)} archives)' if only is not None else ''
-    print(f'# Wiring inventory — {len(rows)} APIs, {n_scripts} real .ASB '
-          f'scripts scanned{scope}')
+    print(f'# Wiring inventory — {len(rows)} APIs, {n_names} distinct .ASB '
+          f'scripts in {n_files} files scanned{scope}')
+    print('#   hits/scr count DISTINCT script names, not archive copies '
+          '(todo.md 537)')
     print(f'#   implemented (real effect): {n_impl}')
     print(f'#   stack-shape stub only:     {len(rows) - n_impl}')
     for v in ('HAVE', 'AMBIG', 'NONE', 'UNKNOWN'):

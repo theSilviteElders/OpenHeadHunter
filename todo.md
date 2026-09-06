@@ -44023,3 +44023,69 @@ kamen aus Skripten, die es je einmal gibt. Nachgerechnet, nicht angenommen.
 Die Rangliste zeigt jetzt echte Zahlen. Ganz oben stehen `API[536]` (`show_vrmenu_message`,
 111 Aufrufe in 17 Leveln) und die drei `bike_control_*` (je 79 in 17) -- beides Systeme, die
 dieser Port nicht hat, aber mit einer Breite, die vorher unter dem Rauschen lag.
+
+## (538) Zum dritten Mal: die Absage galt der Bedienung, nicht dem Laden
+
+Nach der Korrektur aus (537) stand `API[536]` ganz oben der Liste: **111 Aufrufstellen in 17
+verschiedenen `LICENCE_*`-Leveln**, der breiteste inerte Handler des Korpus. Sein Kommentar
+sagte: „No VRMenu system exists on this port, so this stays a no-op."
+
+Das gilt für sechs seiner sieben Modi. Für **Modus 4** nicht.
+
+    FUN_8c0942e4:
+        if (FUN_8c073980() == 6) return;        ; Spielmodus 6 = MOTORBIKE
+        if (_DAT_8c150e44) return;              ; steht schon
+        _DAT_8c150e44 = arena_alloc(16);
+        rec[0] = FUN_8c095930("VR_Green");
+        rec[1] = FUN_8c095930("VR_Yellow");
+        rec[2] = FUN_8c095930("VR_Red");
+        rec[3] = rec[2];
+
+`FUN_8c095930` ist die Lightmap-Registratur -- die aus (536), zwei Einträge vorher gebaut. Und
+die drei Symbole liegen tatsächlich als `VR_GREEN.PVR`/`VR_YELLOW.PVR`/`VR_RED.PVR` unter
+`HEADHUNTER\TEXTURE\LIGHTMAPS\`, in dreizehn Archiven. Der Ladeteil ist also **jetzt** baubar
+und war es vor zwei Einträgen nicht.
+
+> **Zum dritten Mal dieselbe Form** -- nach dem Bankhack (511) und dem Quickselect (527). Eine
+> Absage, die „das UI-System fehlt" sagt, deckt das *Bedienen*. Ob sie auch das *Laden* deckt,
+> ist eine zweite Frage, und sie wird von der Absage nie beantwortet. Was die drei Fälle
+> gemeinsam haben: der Ladeteil hängt an einem Lader, den es inzwischen gibt.
+
+### Drei Dinge, die nur das Disassemblat sagt
+
+1. **Die Reihenfolge ist Grün, Gelb, Rot.** Der Kommentar in `asb_api.c` nannte
+   „`VR_Green`/`VR_Red`/`VR_Yellow`" -- die mittleren zwei vertauscht. Bei einer Ampel ist das
+   nicht gleichgültig.
+2. **`rec[3] = rec[2]`**: der vierte Platz ist eine Kopie von Rot. Ob ein vierter Zustand Rot
+   mitbenutzt oder ob eine Zeile danebengegriffen hat, sagt der Code nicht. Die Kopie steht im
+   Port, ihre Deutung nicht.
+3. **Das Tor ist Spielmodus 6**, also MOTORBIKE. Während der Fahrt werden die Leuchten nicht
+   angelegt -- die Fahrprüfung richtet sie vorher ein.
+
+### Gemessen
+
+`src/vr_status.{c,h}`, vier Arme (`HH_VR_TEST=1`), keine Abweichung:
+
+    [vr-test] Modus-6-Sperre: bei 6 -> 0 (bereit 0), bei 5 -> 1
+    [vr-test] Zweiter Aufruf: 0
+    [vr-test] Reihenfolge: gruen=0 gelb=1 rot=2 ersatz=2 (3 Lightmaps belegt)
+    [vr-test] Namen: 'VR_Green'/'VR_Yellow'/'VR_Red', Handles 7/7/7
+
+Arm 3 misst die Reihenfolge nicht an den Namen, sondern an den **Plätzen**, die die Registratur
+vergibt: drei Ladevorgänge, vier belegte Felder, das vierte gleich dem dritten. Damit zeigt
+derselbe Arm die Reihenfolge *und* die Kopie. Und Arm 1 hat seinen Kontrollfall im selben
+Aufruf mit einem anderen Spielmodus -- sonst wäre „0" auch mit einem kaputten Aufbau
+vereinbar.
+
+Der Kontrollfall für die Assets liegt daneben: `VR_GREEN`/`VR_YELLOW`/`VR_RED` finden sich im
+entpackten Baum, ein erfundenes `VR_PURPLE` nicht.
+
+Balken 3: **51,7 % → 51,9 % (321/619)**.
+
+### Nächster Schritt
+
+Die anderen sechs Modi hängen am Menü-Widget (`FUN_8c11d350` anlegen, `FUN_8c11d458` Eintrag,
+`FUN_8c11d62c` zeigen, `FUN_8c11dca0` takten). Das ist ein eigenes System und der nächste
+große Brocken -- und es ist dasselbe, das laut (176) Ereignis 0x19 auslöst. Davor liegt
+billiger: die drei `bike_control_*` (`API[516]`/`[517]`/`[518]`, je 79 Aufrufe in denselben 17
+Leveln), die die neue Rangliste direkt darunter zeigt.

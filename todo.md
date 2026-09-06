@@ -43853,3 +43853,93 @@ Vorauswahl und die Lichtrechnung. Was bleibt, ist der Zeichenweg (`FUN_8c010744`
 ein Renderer-Umbau. Der nächste Lesevorgang liegt woanders -- naheliegend ist
 `FUN_8c095ba8`s Aufrufer `FUN_8c0c503c`, weil damit die Frage beantwortet wäre, **welche**
 Objekte überhaupt beleuchtet werden.
+
+## (536) Der Anfang der Kette -- und drei Rückgabewerte, die 0 heißen
+
+`API[238]` (`load_lightmap`) war ein Stub, der `0` zurückgab. Seit (533) gibt es den Vorrat,
+also fehlte nur noch die Registratur davor.
+
+    FUN_8c095930(name):
+        if (_DAT_8c151438 >= 32) return 0;                    ; VOLL
+        strcpy(puffer, name);
+        i = _DAT_8c151438;
+        *(u16 *)(0x8c248564 + i*16)      = 0x54;              ; Typ-Tag
+        *(u16 *)(0x8c248564 + i*16 + 12) = FUN_8c0c292c("LightMaps\\", puffer);
+        _DAT_8c151438 = i + 1;
+        return i;
+
+Satz 16 Byte, 32 Plätze bei `0x8c248564`.
+
+### Ein Fehler aus (533), beim Weiterlesen gefunden
+
+Der Rücksetzer `FUN_8c0958e4` endet mit `_DAT_8c151438 = 0`. (533) las das als das Farbwort
+und schrieb `g_color = GLOW_COLOR_NORMAL`. Das Farbwort ist `_DAT_8c151434` -- **vier Byte
+davor** --, und `_DAT_8c151438` ist der Zähler eben dieser Registratur. Der Rücksetzer leert
+also Vorrat **und** Lightmaps; die beiden haben dieselbe Lebensdauer. Arm 10e prüft jetzt
+beides in einem Aufruf: Zähler auf 0, Farbe unverändert.
+
+> **Zwei Globals vier Byte auseinander sind kein Tippfehler, sondern zwei Sachen.** Der
+> Unterschied fiel erst auf, als eine dritte Funktion dieselbe Adresse las -- und einen ganz
+> anderen Zweck damit hatte.
+
+### Und ein zweiter, in meinem eigenen Code
+
+Der Texturhaken tat `int e = game_ahf_find_entry(ahf); if (e >= 0) ...`. `game_ahf_find_entry`
+gibt **1 oder 0** zurück, keinen Index -- also war `e >= 0` immer wahr, und jeder Fehlschlag
+wurde als Treffer gemeldet. Das Log sagte fröhlich „Archiveintrag 0" für eine Datei, die im
+gemounteten Archiv gar nicht liegt.
+
+> **Ein Rückgabewert von 0 kann Erfolg, Misserfolg oder ein gültiger Index sein.** In dieser
+> einen Kette bedeutet 0 alle drei Dinge: `game_ahf_find_entry` „nicht gefunden",
+> `FUN_8c095930` sowohl „Platz 0" als auch „Tabelle voll". Man kann das nicht aus der Form
+> lesen, nur aus dem Rumpf.
+
+Nach der Korrektur löst der Haken die echte Datei auf:
+
+    [glow] Lightmap 'Lightmap' -> assets/HERO/TEXTURE/LIGHTMAPS/LIGHTMAP.PVR
+
+### Alle 17 Aufrufstellen geben dieselbe Zeichenkette -- und das ist in Ordnung
+
+`tools/api_string_args.py 238`: **17× 100,0 % `'Lightmap'`**. Nach der Regel aus
+`feedback_same_value_every_site.md` ist das der Verdachtsfall „kaputter Erzeuger". Hier nicht,
+und die Kontrolle ist der Korpus selbst: die Datei existiert
+(`HEADHUNTER\TEXTURE\LIGHTMAPS\LIGHTMAP.PVR` in `HERO.AHF`), und **neununddreißig weitere**
+Lightmaps liegen im selben Verzeichnis, von denen andere APIs andere unter anderen Namen
+laden -- `SCANCAM_LIGHTMAP_02` etwa aus `API[553]`, genau wie (512) es beschrieben hat.
+
+Es ist also eine geteilte Explosions-Lightmap, keine Platzhalterkonstante. Der Verdacht war
+richtig zu haben und falsch zu behalten.
+
+Nebenbei belegt: der Präfix `"LightMaps\"` kommt in **keinem** Archiv als Zeichenkette vor.
+`FUN_8c0c292c` bildet ihn auf `HEADHUNTER\TEXTURE\LIGHTMAPS\` ab und hängt `.PVR` an --
+dieselbe Form wie bei den Schriften.
+
+### Die Sonde trägt jetzt die ganze Tabelle
+
+`HH_CALL_API=<n>` ruft Handler mit `s == NULL`. Jeder Handler, der etwas holt, ist daran
+gestorben -- die Sonde war seit (527) nur für die argumentlosen brauchbar, ohne dass das
+jemand gemerkt hätte, weil bis jetzt nur solche geprobt wurden. Drei Zeilen in `asb_vm.c`
+(`asb_pop_int`, `asb_pop_ref`, `asb_push_int`) und eine in `asb_pop_str` fangen das ab; für
+echte Skripte ändert sich nichts, dort ist `s` nie NULL. `API[553]` und `API[444]` laufen
+jetzt durch. (Beide Dateien sind Nutzer-WIP, also nur bearbeitet, nicht mitcommittet.)
+
+### Gemessen
+
+Drei Arme dazu (jetzt 19 in `glow_pool_selftest()`), keine Abweichung:
+
+    [glow-test] Registratur: 1. -> 0, 2. -> 1, 33. -> 0 (32 belegt)
+    [glow-test] Lightmap-Satz: Typ 0x54/0x54, Handle 42/0, Namen 'Lightmap'/'gibtsnicht'
+    [glow-test] Ruecksetzer + Registratur: 0 Lightmaps, Farbe 0x8000ff00 (bleibt gruen)
+
+Arm 10e setzt die Farbe absichtlich auf Grün, **bevor** er zurücksetzt -- sonst wäre „Farbe
+unverändert" auch mit einem Rücksetzer vereinbar, der sie zufällig auf den Vorgabewert
+schreibt.
+
+Balken 3: **51,5 % → 51,7 % (320/619)**.
+
+### Nächster Schritt
+
+Die Kette ist geschlossen: laden → anmelden → takten → rechnen. Was fehlt, bleibt das
+Zeichnen. Für den nächsten Lesevorgang ist `FUN_8c0c503c` vorgemerkt -- (535) fragte, welche
+Objekte beleuchtet werden, und die Antwort steht bei `0x8c0c577a`: der Durchgang läuft am Ende
+des Objekt-Zeichnens, für Objekte mit `obj+0x38 != 0`, mit umgeschalteter PVR-Listenart.

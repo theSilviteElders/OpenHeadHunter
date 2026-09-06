@@ -51,7 +51,12 @@
  * Objekt** fortgeschrieben -- ein Platz ohne Objekt altert bloss.
  *
  * DER RUECKSETZER, `FUN_8c0958e4`: alle zehn Plaetze auf
- * `aktiv = 0, obj = 0`, dann `_DAT_8c151438 = 0`.
+ * `aktiv = 0, obj = 0`, dann `_DAT_8c151438 = 0`. KORREKTUR (todo.md
+ * 536): das ist **nicht** das Farbwort. Das Farbwort ist `_DAT_8c151434`
+ * (vier Byte davor) und wird nur von `FUN_8c095ba8` gesetzt;
+ * `_DAT_8c151438` ist der **Zaehler der Lightmap-Registratur** unten.
+ * Der Ruecksetzer leert also beides zugleich -- Vorrat und Registratur
+ * haben dieselbe Lebensdauer.
  *
  * DIE VORAUSWAHL, `FUN_8c095ba8(?, obj)`: je Objekt ueber alle zehn
  * Plaetze, echter Abstand (`FUN_8c011526`), und behalten wird ein Platz,
@@ -139,6 +144,52 @@ void     glow_pool_set_debug(int on);
 unsigned glow_pool_color(void);
 #define GLOW_COLOR_DEBUG  0x8000ff00u
 #define GLOW_COLOR_NORMAL 0x80ffffffu
+
+/* ---- Die Lightmap-Registratur, FUN_8c095930 (todo.md 536) ---------
+ *
+ * `API[238]` (`load_lightmap`) laedt hierhin, und `API[239]`/`API[240]`
+ * legen den Rueckgabewert in `+0x02` des Vorratssatzes ab. Auch der
+ * Scheinwerfer benutzt sie (`_DAT_8c2d39e4 = FUN_8c095930(name)`,
+ * todo.md 512).
+ *
+ *     if (_DAT_8c151438 >= 32) return 0;          ; VOLL
+ *     strcpy(puffer, name);                        ; FUN_8c1247d4
+ *     i = _DAT_8c151438;
+ *     *(u16 *)(0x8c248564 + i*16)      = 0x54;     ; der Typ-Tag
+ *     *(u16 *)(0x8c248564 + i*16 + 12) = FUN_8c0c292c("LightMaps\\", puffer);
+ *     _DAT_8c151438 = i + 1;
+ *     return i;
+ *
+ * Satz **16 Byte**, **32 Plaetze** bei `0x8c248564`, und der Zaehler ist
+ * dasselbe `_DAT_8c151438`, das `FUN_8c0958e4` nullt.
+ *
+ * ZWEI DINGE, DIE DER DC NICHT TRENNT. Erstens gibt er bei voller Tabelle
+ * **0** zurueck -- und 0 ist zugleich ein gueltiger Index. Ein Skript, das
+ * als 33. laedt, bekommt stillschweigend die erste Lightmap. Zweitens
+ * waechst der Zaehler nur; es gibt kein Freigeben, nur den Ruecksetzer.
+ * Beides steht hier so, nicht repariert.
+ *
+ * `FUN_8c0c292c(praefix, name)` ist der Texturaufloeser nach Namen --
+ * derselbe, den die Schriftladung benutzt. Er haengt am Archiv, also
+ * reicht ihn der Aufrufer herein. */
+#define GLOW_LIGHTMAP_MAX    32
+#define GLOW_LIGHTMAP_TYPE   0x54     /* 84, der Typ-Tag bei +0x00 */
+#define GLOW_LIGHTMAP_PREFIX "LightMaps\\"
+
+typedef struct {
+    int  type;        /* +0x00 u16 -- immer 0x54 */
+    int  handle;      /* +0x0c u16 -- was der Texturaufloeser lieferte */
+    char name[64];    /* nur zur Anschauung; der DC merkt ihn sich nicht */
+} GlowLightmap;
+
+/* Rueckgabe: der Platzindex. **0 heisst auch "voll"** -- siehe oben. */
+int  glow_lightmap_load(const char *name);
+int  glow_lightmap_count(void);
+const GlowLightmap *glow_lightmap(int i);
+
+/* `FUN_8c0c292c`. Rueckgabe: ein Texturhandle, oder 0. */
+typedef int (*GlowTextureFn)(const char *full_path);
+void glow_set_texture_fn(GlowTextureFn fn);
 
 /* ---- Die Lichtrechnung, FUN_8c010e1e (todo.md 534) ----------------
  *

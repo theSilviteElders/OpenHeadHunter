@@ -68,6 +68,7 @@ SRC_OBJS = \
     src/seq_puzzle.o \
     src/spider_pool.o \
     src/searchlight.o \
+    src/glow_pool.o \
     src/fake_soldier.o \
     src/video_mode.o \
     src/interaction_mode.o \

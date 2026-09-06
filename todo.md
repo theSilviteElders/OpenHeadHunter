@@ -43650,3 +43650,78 @@ Zeichnen: der Leuchtvorrat bei 0x8c2483ac hat in diesem Port überhaupt kein Mod
 (`explosion_glow.c` existiert nicht), obwohl (209)-(213) ihn vollständig beschreiben. Das ist
 der nächste eigenständige Schritt, und er bedient dann **beide** Erzeuger -- den Scheinwerfer
 und die dreizehn Aufrufer von `FUN_8c0959bc`.
+
+## (533) Der Leuchtvorrat: seit (209) beschrieben, nie gebaut
+
+(532) endete mit dem Befund, dass der Vorrat bei `0x8C2483AC` **zwei** Schreiber hat -- den
+Scheinwerfer und `API[239]` -- und in diesem Port trotzdem kein Modul. (209)-(213) hatten ihn
+2026-08-13 vollständig beschrieben. Vier Jahre Projektzeit später existierte davon kein Byte.
+
+> **Eine vollständige Beschreibung ist keine Implementierung.** Der Eintrag stand in `todo.md`,
+> im Gedächtnis und in `searchlight.h`, und `grep -rln explosion_glow src/` fand genau eine
+> Zeile: einen Kommentar. Balken 3 misst genau diesen Unterschied, und er hatte recht.
+
+### Nachgelesen statt abgeschrieben
+
+Alle vier Funktionen sind neu aus dem Disassemblat gelesen, nicht aus der eigenen Doku
+übernommen. Zwei Einzelheiten stehen nur dort:
+
+**Der Ablauf wird VOR der Rechnung geprüft** (`zaehler >= dauer`, `bt` auf das Abschalten).
+Ein Platz mit Dauer 3 läuft deshalb genau drei Fortschreibungen und wird beim vierten Besuch
+abgeschaltet -- nicht vier und nicht zwei.
+
+**Wert und Rate laufen nur mit einem Objekt weiter.** `if (obj == 0) bt 0x8c095b7e` springt an
+den Zähler vorbei an der ganzen Rechnung; ein Platz ohne Objekt altert bloß. Die Doku sagte
+„Position nachziehen, Wert += Rate, ..." als eine Folge; im ROM steht das eine im Zweig des
+anderen.
+
+Und der Erzeuger `FUN_8c0959bc` setzt die **Position nicht** -- das macht erst der Takt. Das
+erklärt, warum ein frisch angelegtes Leuchten für ein Bild im Weltursprung sitzt.
+
+### Die Argumentzuordnung ist jetzt bewiesen, nicht gepasst
+
+`api_239`s Kommentar sagte 2026-08-13 ausdrücklich: „Which literal is which field is a fit,
+not a proof: the SH-4 argument registers were not mapped." Der Prolog von `FUN_8c0959bc` legt
+sie auf feste Stackplätze und verteilt sie von dort:
+
+    FUN_8c0959bc(r4 = obj,   r5 = lightmap, fr4 = radius, fr5 = uv,
+                 r6 = dauer, fr6 = wert,    fr7 = rate,   fr8 = beschl.)
+
+Damit ist die Reihenfolge belegt, und `API[239]` ist verdrahtet -- 16 Korpusstellen, alle in
+Explosivrequisiten, alle mit denselben sechs Literalen `900, 0.00075, 15, 255, -23, +1`.
+
+### Eine Tabelle, zwei Schreiber
+
+`glow_pool_add()` sucht den ersten freien Platz (der DC-Erzeuger); `glow_pool_write()` schreibt
+an einen festen Index (der Scheinwerfer, todo.md 532). `searchlight.c` führte seit (532) eine
+eigene Kopie des Satzes -- die ist weg, beide schreiben jetzt in dieselbe Tabelle, wie im ROM.
+
+### Gemessen
+
+Zehn Arme in `glow_pool_selftest()` (`HH_GLOW_TEST=1`), keine Abweichung:
+
+    [glow-test] Erster freier Platz: 0, 1, nach Freigabe 0
+    [glow-test] Kapazitaet: 10. -> 9, 11. -> -1
+    [glow-test] Position: nach dem Anlegen x=0, nach einem Takt x=11 (1 Haken-Aufrufe)
+    [glow-test] Kurve: 232 210 189 (255, Rate -23, Beschl +1)
+    [glow-test] Ablauf (Dauer 3): aktiv nach 1..5 Takten = 1 1 1 0 0, Alter 3
+    [glow-test] Ohne Objekt: Wert 255 Alter 1; mit Objekt dann 232
+    [glow-test] Klemme: 10 - 100 -> 0.0, nochmal -> 0.0
+    [glow-test] Ueberlappung (r=900, Objekt r=100): 999 -> 1, 1001 -> 0, 5000 -> 0
+    [glow-test] Ruecksetzer: aktiv=0 obj=-1 Radius=777 (bleibt 777)
+    [glow-test] Farbe: Debug an -> 0x8000ff00, aus -> 0x80ffffff
+
+Arm 1 hat seinen Kontrollfall im Freigeben: „nimmt Platz 0, dann 1" allein wäre auch mit einem
+Hochzähler vereinbar; erst dass der dritte wieder auf 0 landet, zeigt die Suche. Arm 3 zählt
+die Haken-Aufrufe mit, weil eine Position von (0,0,0) auch heißen könnte, dass der Haken nie
+lief. Arm 6 misst den Zweig, den die eigene Doku als Folge beschrieben hatte. Und Arm 9 misst
+den Rücksetzer daran, was er **nicht** anfasst -- das ist der ganze Unterschied zu einem
+`memset`.
+
+Balken 3: **51,2 % → 51,4 % (318/619)**.
+
+### Nächster Schritt
+
+Der Vorrat rechnet jetzt, gezeichnet wird er noch nicht: `FUN_8c095ba8` reicht `slot+0x08` an
+`FUN_8c010e1e` weiter, und dort werden aus Radius, UV-Maßstab und Wert die Vertexfarben. Das
+ist der nächste Schritt und der erste, bei dem etwas davon sichtbar wird.

@@ -2,6 +2,7 @@
 
 #include "searchlight.h"
 #include "object.h"
+#include "glow_pool.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -492,8 +493,6 @@ int searchlight_capture(int slot, float now, const float hero[3], int detected)
 /* ------------------------------------------------------------------
  * Das Bild: FX-Skalierung und Leuchtvorrat. Header hat die Grundwahrheit.
  */
-static SearchlightGlow g_glow[SEARCHLIGHT_MAX];
-
 void searchlight_fx_scale(int slot, float out[3])
 {
     if (!out) return;
@@ -507,27 +506,39 @@ void searchlight_fx_scale(int slot, float out[3])
 void searchlight_build_glow(int slot)
 {
     if (slot < 0 || slot >= SEARCHLIGHT_MAX) return;
-    SearchlightGlow *g = &g_glow[slot];
     float rad = searchlight_radius(slot);
 
-    g->active     = 1;
-    g->lightmap   = g_lightmap;              /* *(u16 *)0x8c2d39e4 */
-    g->owner_slot = slot;                    /* der DC legt &platz ab */
-    g->radius     = rad;
+    /* EIN Vorrat, zwei Schreiber (todo.md 533): der DC schreibt hier an
+     * `platz = scheinwerferplatz`, waehrend `API[239]` ueber den
+     * suchenden Erzeuger geht. Deshalb glow_pool_write() und nicht
+     * glow_pool_add(). */
+    GlowSlot g;
+    memset(&g, 0, sizeof(g));
+    g.active   = 1;
+    g.lightmap = g_lightmap;                 /* *(u16 *)0x8c2d39e4 */
+    /* Der DC legt hier &platz ab -- einen Zeiger auf den
+     * Scheinwerferplatz, dessen +0x0c/+0x1c/+0x2c die Translationsspalte
+     * der Strahlmatrix sind. Dieser Port fuehrt keine Matrix am Platz und
+     * reicht deshalb -1 herein: die Position setzt der Aufrufer. Benannte
+     * ABWEICHUNG, keine Uebersetzung. */
+    g.obj      = -1;
+    g.radius   = rad;
     /* Der DC rechnet 1.0/x ohne Test; bei x == 0 kaeme dort eine
      * Unendlichkeit heraus. Hier steht 0, damit sie nicht weiterlaeuft --
-     * eine benannte ABWEICHUNG an genau der Stelle, an der der DC selbst
-     * kein Ergebnis hat. */
-    g->inv_radius = (rad != 0.0f) ? (1.0f / rad) : 0.0f;
-    g->value      = SEARCHLIGHT_GLOW_VALUE;
-    g->life       = SEARCHLIGHT_GLOW_LIFE;
-    g->age        = 0;
-    g->rate       = SEARCHLIGHT_GLOW_RATE;
-    g->accel      = 0.0f;
+     * an genau der Stelle, an der der DC selbst kein Ergebnis hat. */
+    g.uv_scale = (rad != 0.0f) ? (1.0f / rad) : 0.0f;
+    g.value    = SEARCHLIGHT_GLOW_VALUE;
+    g.life     = SEARCHLIGHT_GLOW_LIFE;
+    g.age      = 0;
+    g.rate     = SEARCHLIGHT_GLOW_RATE;
+    g.accel    = 0.0f;
+    const float *p = searchlight_point(slot);
+    if (p) { g.pos[0] = p[0]; g.pos[1] = p[1]; g.pos[2] = p[2]; }
+    glow_pool_write(slot, &g);
 }
 
-const SearchlightGlow *searchlight_glow(int slot)
-{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? &g_glow[slot] : NULL; }
+const GlowSlot *searchlight_glow(int slot)
+{ return glow_pool_slot(slot); }
 
 void searchlight_dump(const char *why)
 {
@@ -1013,15 +1024,15 @@ void searchlight_selftest(void)
     int lm0 = g_lightmap; g_lightmap = 7;
     searchlight_build_glow(s27);
     g_lightmap = lm0;
-    const SearchlightGlow *gl = searchlight_glow(s27);
+    const GlowSlot *gl = searchlight_glow(s27);
     fprintf(stderr, "[searchlight-test] Leuchtvorrat: aktiv=%d lightmap=%d "
-                    "platz=%d r=%.0f 1/r=%.6f wert=%.1f leben=%d alter=%d "
+                    "obj=%d r=%.0f 1/r=%.6f wert=%.1f leben=%d alter=%d "
                     "rate=%.1f beschl=%.1f  %s\n",
-            gl->active, gl->lightmap, gl->owner_slot, gl->radius,
-            gl->inv_radius, gl->value, gl->life, gl->age, gl->rate, gl->accel,
-            (gl->active == 1 && gl->lightmap == 7 && gl->owner_slot == s27 &&
+            gl->active, gl->lightmap, gl->obj, gl->radius,
+            gl->uv_scale, gl->value, gl->life, gl->age, gl->rate, gl->accel,
+            (gl->active == 1 && gl->lightmap == 7 && gl->obj == -1 &&
              gl->radius > 689.0f && gl->radius < 691.0f &&
-             fabsf(gl->inv_radius * gl->radius - 1.0f) < 0.0001f &&
+             fabsf(gl->uv_scale * gl->radius - 1.0f) < 0.0001f &&
              fabsf(gl->value - 70.8f) < 0.01f && gl->life == 3 &&
              gl->age == 0 && fabsf(gl->rate - 80.0f) < 0.01f &&
              gl->accel == 0.0f)

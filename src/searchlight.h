@@ -466,25 +466,17 @@ int  searchlight_capture(int slot, float now, const float hero[3], int detected)
 #define SEARCHLIGHT_GLOW_LIFE   3        /* +0x20 */
 #define SEARCHLIGHT_GLOW_RATE   80.0f    /* +0x24 */
 
-typedef struct {
-    int   active;       /* +0x00 */
-    int   lightmap;     /* +0x02 */
-    int   owner_slot;   /* +0x04 -- hier der Platzindex statt eines Zeigers */
-    float radius;       /* +0x14 */
-    float inv_radius;   /* +0x18 */
-    float value;        /* +0x1c */
-    int   life;         /* +0x20 */
-    int   age;          /* +0x22 */
-    float rate;         /* +0x24 */
-    float accel;        /* +0x28 */
-} SearchlightGlow;
+/* Der Satz selbst liegt seit (533) in `glow_pool.h` -- eine Tabelle,
+ * zwei Schreiber, wie im ROM. */
+#include "glow_pool.h"
 
 /* Die drei Diagonalglieder der FX-Skalierung. */
 void searchlight_fx_scale(int slot, float out[3]);
 
-/* Schreibt den Leuchtvorrat-Eintrag dieses Platzes neu. */
+/* Schreibt den Leuchtvorrat-Eintrag dieses Platzes neu -- an den Index
+ * `slot`, nicht an den ersten freien. */
 void searchlight_build_glow(int slot);
-const SearchlightGlow *searchlight_glow(int slot);
+const GlowSlot *searchlight_glow(int slot);
 
 void searchlight_dump(const char *why);
 

@@ -43799,3 +43799,57 @@ Die Rechnung steht, der Zeichenweg nicht: `FUN_8c010e1e` endet in `FUN_8c010744`
 PowerVR2-TA-Vertexprimitiv, und dieser Port hat dafür kein Gegenstück im
 `aob_render_*`-Pfad. Das ist ein Renderer-Umbau und kein Lesevorgang -- der nächste Schritt
 liegt deshalb woanders, und die Lichtrechnung wartet als fertige Zutat.
+
+## (535) Zwei Erzeuger, ein Unterschied: Bilder gegen Sekunden
+
+`API[240]` stand seit (209) als „ein zweiter Spawner in denselben Pool" -- richtig, aber ohne
+Antwort auf die naheliegende Frage: **wozu zwei?** `FUN_8c095a4c` ist Zeile für Zeile
+`FUN_8c0959bc`, bis auf ein einziges Feld.
+
+    FUN_8c0959bc:  r6  = dauer        int, in BILDERN
+    FUN_8c095a4c:  fr6 = dauer        float, in SEKUNDEN, und dann:
+
+        r2 = _DAT_8c149f5c ? 60 : 50
+        r2 = (r2 + (r2 < 0)) >> 1          ; 30 bzw. 25
+        slot[+0x20] = (int)( (float)r2 * sekunden )
+
+Das `>> 1` mit der `addc`-Vorkorrektur ist das übliche SH-4-Idiom für eine vorzeichenrichtige
+Halbierung, und `_DAT_8c149f5c ? 60 : 50` ist die 60-Hz-Flagge aus (522). Zusammen ist das
+Zeichen für Zeichen `video_tick_rate()` -- dieselbe Rechnung wie in der Sekundenuhr aus (529)
+und in `SPIDER_WAVE_TICKS`.
+
+Alle acht anderen Felder sind identisch, **bis in die Reihenfolge der Schreibvorgänge**. Es
+sind also nicht zwei Systeme, sondern zwei Türen: eine mit bildgezählter, eine mit
+bildratenunabhängiger Lebensdauer.
+
+> **„Ein zweiter Erzeuger" ist eine Beobachtung, kein Befund.** Der Befund ist, worin sich die
+> beiden unterscheiden -- und wenn das genau ein Feld ist, ist dieses Feld die ganze
+> Begründung für die Existenz des zweiten.
+
+Und damit erklärt sich auch, warum `API[240]` **null Aufrufstellen** im cd1-Korpus hat, wo
+`API[239]` sechzehn hat: alle sechzehn schieben die Dauer als Ganzzahl `15`. Die Skripte haben
+sich für die Bildervariante entschieden; die Sekundenvariante ist ausgeliefert und ungenutzt.
+Der alte Kommentar nannte das „Ausgeliefert, aber ungenutzt -- deshalb konnte die Bezeichnung
+so lange falsch stehen". Jetzt hat auch die Sekundenvariante ihren Grund.
+
+Der Name heißt jetzt, was er tut: **`register_glow_seconds`**.
+
+### Gemessen
+
+Ein Arm dazu (jetzt 16 in `glow_pool_selftest()`), keine Abweichung:
+
+    [glow-test] API[240] in Sekunden: 0.5 s bei 60 Hz -> 15 Bilder, bei 50 Hz -> 12
+
+Beide Raten, weil eine allein auch zu einer fest verdrahteten 30 passt -- derselbe
+Kontrollaufbau wie beim Uhrenarm in (529). Und die 12 statt 12,5 zeigt das `ftrc`: es wird
+abgeschnitten, nicht gerundet.
+
+Balken 3: **51,4 % → 51,5 % (319/619)**.
+
+### Nächster Schritt
+
+Der Leuchtvorrat ist damit vollständig: beide Erzeuger, der Takt, der Rücksetzer, die
+Vorauswahl und die Lichtrechnung. Was bleibt, ist der Zeichenweg (`FUN_8c010744`), und das ist
+ein Renderer-Umbau. Der nächste Lesevorgang liegt woanders -- naheliegend ist
+`FUN_8c095ba8`s Aufrufer `FUN_8c0c503c`, weil damit die Frage beantwortet wäre, **welche**
+Objekte überhaupt beleuchtet werden.

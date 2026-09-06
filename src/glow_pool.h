@@ -122,6 +122,66 @@ unsigned glow_pool_color(void);
 #define GLOW_COLOR_DEBUG  0x8000ff00u
 #define GLOW_COLOR_NORMAL 0x80ffffffu
 
+/* ---- Die Lichtrechnung, FUN_8c010e1e (todo.md 534) ----------------
+ *
+ * `FUN_8c095ba8` reicht `platz+0x08` als **viertes** Argument herein;
+ * damit entkommt ein Zeiger auf den Satz, und `r13+12/+16/+20` sind
+ * `+0x14`/`+0x18`/`+0x1c`. Der Rumpf laeuft ueber die Flaechen eines
+ * Objekts (Zaehler und Ebenenliste aus dem dritten Argument) und macht je
+ * Flaeche:
+ *
+ *     d = dot( (licht, 1), ebene )            ; vorzeichenbehafteter Abstand
+ *     wenn d > 0:   wenn d > radius -> aus;  t = d / radius
+ *     sonst:        wenn !(d > -200) -> aus; t = d / -200
+ *     Q = licht - n*d                          ; Licht auf die Ebene projiziert
+ *     alpha = wert - wert*t                    ; linear abgeschwaecht
+ *     *(u8 *)(_DAT_8c151434 + 3) = (int)alpha  ; nur das A-Byte
+ *     je Eckpunkt P:  (u, v) = 0.5 + uv * ( (P-Q)·U, (P-Q)·V )
+ *
+ * Die UV-Formel steht so nicht im Code -- der DC baut eine 4x4 in der
+ * zweiten FP-Bank und laesst `ftrv xmtrx` sie anwenden. Ausmultipliziert
+ * ist sie aber genau das: `fipr` liefert `dot(Q,U)*uv` und `dot(Q,V)*uv`
+ * in die vierte Zeile, die dann `0.5 - x` gerechnet wird, und die ersten
+ * drei Zeilen sind `U*uv` und `V*uv`. `ftrv` addiert die vierte Zeile
+ * (weil die Eckpunkte als `(P, 1)` hineingehen), also
+ * `0.5 + uv*dot(P,U) - uv*dot(Q,U)`.
+ *
+ * KORREKTUR der eigenen Notiz zu (213): dort stand „d > 0 ? Grenze
+ * -200.0f : Grenze slot+0x14". Die zwei Zweige sind vertauscht --
+ * `bt 0x8c010e6c` bei `d > 0` fuehrt auf den **Radius**, und -200 ist die
+ * Grenze der Rueckseite. Die Substanz stimmte, die Zuordnung nicht.
+ *
+ * `-200` ist ein festes Rueckseitengefaelle: eine Flaeche hinter dem Licht
+ * wird noch bis 200 Einheiten Tiefe beleuchtet, unabhaengig vom Radius --
+ * und faellt dabei viel steiler ab als die Vorderseite (200 gegen 900).
+ * Und `d == radius` faellt NICHT heraus -- geprueft wird `>`, der Rand
+ * bekommt also Alpha 0. Auf der Rueckseite ist es umgekehrt: `-200` faellt
+ * heraus, weil dort `!(d > -200)` prueft.
+ *
+ * `_DAT_8c151434` ist das Wort, dessen RGB `FUN_8c095ba8` setzt
+ * (`0x80ffffff` / `0x8000ff00`) -- der Zeichner setzt RGB, diese Funktion
+ * das A. Danach geht alles an `FUN_8c010744`, das PowerVR2-TA-Primitiv.
+ * Dieser Port hat den Zeichenweg nicht; was hier steht, ist die Rechnung. */
+#define GLOW_BACK_FALLOFF (-200.0f)   /* Literal 0x8c010f6c */
+#define GLOW_UV_CENTER      0.5f      /* Literal 0x8c010f68 */
+
+typedef struct {
+    int   lit;        /* 0 = diese Flaeche bleibt dunkel */
+    float t;          /* d / Grenze, in [0, 1] */
+    int   alpha;      /* 0..255 -- das Byte bei _DAT_8c151434 + 3 */
+    float base[3];    /* Q: das Licht auf die Flaechenebene projiziert */
+} GlowProjection;
+
+/* `plane` ist (nx, ny, nz, D) mit `d = n·P + D`. Rueckgabe = `out->lit`. */
+int  glow_project(const GlowSlot *s, const float plane[4], GlowProjection *out);
+
+/* Die Texturkoordinate eines Eckpunkts. `u_axis`/`v_axis` sind die zwei
+ * Basisvektoren der Flaeche (im DC die ersten drei und die naechsten drei
+ * Floats des 40-Byte-Flaechensatzes). */
+void glow_project_uv(const GlowSlot *s, const GlowProjection *pr,
+                     const float u_axis[3], const float v_axis[3],
+                     const float p[3], float out_uv[2]);
+
 void glow_pool_dump(const char *why);
 
 /* HH_GLOW_TEST=1 */

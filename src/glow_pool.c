@@ -1,6 +1,7 @@
 /* glow_pool.c -- siehe glow_pool.h fuer die Grundwahrheit. */
 
 #include "glow_pool.h"
+#include "video_mode.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -47,6 +48,16 @@ int glow_pool_add(int obj, int lightmap, float radius, float uv_scale,
     }
     /* Kein Verdraengungspfad: das elfte Leuchten faellt aus. */
     return -1;
+}
+
+int glow_pool_add_seconds(int obj, int lightmap, float radius, float uv_scale,
+                          float life_seconds, float value, float rate,
+                          float accel)
+{
+    /* `(int)((float)video_tick_rate() * sekunden)` -- ftrc schneidet ab. */
+    int life = (int)((float)video_tick_rate() * life_seconds);
+    return glow_pool_add(obj, lightmap, radius, uv_scale, life,
+                         value, rate, accel);
 }
 
 void glow_pool_write(int index, const GlowSlot *s)
@@ -338,6 +349,26 @@ void glow_pool_selftest(void)
             col_on, col_off,
             (col_on == GLOW_COLOR_DEBUG && col_off == GLOW_COLOR_NORMAL)
                 ? "gruen gegen weiss, _DAT_8c147b54" : "ABWEICHUNG");
+
+    /* 10b. Der zweite Erzeuger nimmt SEKUNDEN und rechnet sie mit
+     *      video_tick_rate() in Bilder um. Beide Raten, weil eine allein
+     *      auch zu einer verdrahteten 30 passt. */
+    glow_pool_reset();
+    int was60 = video_60hz();
+    video_set_60hz(1);
+    int q60 = glow_pool_add_seconds(4, 5, K_RADIUS, K_UV, 0.5f,
+                                    K_VALUE, K_RATE, K_ACCEL);
+    int l60 = g_slot[q60].life;
+    glow_pool_reset();
+    video_set_60hz(0);
+    int q50 = glow_pool_add_seconds(4, 5, K_RADIUS, K_UV, 0.5f,
+                                    K_VALUE, K_RATE, K_ACCEL);
+    int l50 = g_slot[q50].life;
+    video_set_60hz(was60);
+    fprintf(stderr, "[glow-test] API[240] in Sekunden: 0.5 s bei 60 Hz -> %d "
+                    "Bilder, bei 50 Hz -> %d  %s\n", l60, l50,
+            (l60 == 15 && l50 == 12)
+                ? "video_tick_rate() * sekunden, abgeschnitten" : "ABWEICHUNG");
 
     /* ---- die Lichtrechnung, FUN_8c010e1e -------------------------- */
 

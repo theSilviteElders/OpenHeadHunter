@@ -94,6 +94,24 @@ void glow_pool_reset(void);
 int  glow_pool_add(int obj, int lightmap, float radius, float uv_scale,
                    int life, float value, float rate, float accel);
 
+/* FUN_8c095a4c (`API[240]`) -- derselbe Erzeuger, **ein** Unterschied
+ * (todo.md 535): die Dauer kommt als **float in SEKUNDEN** statt als int
+ * in Bildern, und er rechnet sie selbst um:
+ *
+ *     r2 = _DAT_8c149f5c ? 60 : 50
+ *     r2 = (r2 + (r2 < 0)) >> 1          ; also 30 bzw. 25
+ *     slot[+0x20] = (int)( (float)r2 * dauer_sekunden )
+ *
+ * Das ist Zeichen fuer Zeichen `video_tick_rate()`. Alle acht anderen
+ * Felder sind identisch, bis in die Reihenfolge der Schreibvorgaenge.
+ * `API[240]` ist damit **kein** anderes System, sondern dieselbe
+ * Anmeldung mit bildratenunabhaengiger Lebensdauer -- und hat genau
+ * deshalb null Aufrufstellen im cd1-Korpus: die Skripte nehmen die
+ * Bildervariante. */
+int  glow_pool_add_seconds(int obj, int lightmap, float radius, float uv_scale,
+                           float life_seconds, float value, float rate,
+                           float accel);
+
 /* Der direkte Schreibweg von FUN_8c0e4ac6 (todo.md 532): derselbe Satz,
  * aber an einen festen Index statt an den ersten freien. */
 void glow_pool_write(int index, const GlowSlot *s);

@@ -13,6 +13,12 @@ static GlowPosFn g_pos_fn;
 static int       g_debug;            /* _DAT_8c147b54 */
 static unsigned  g_color = GLOW_COLOR_NORMAL;   /* _DAT_8c151434 */
 
+static GlowLightmap  g_lightmap[GLOW_LIGHTMAP_MAX];
+static int           g_lightmap_count;      /* _DAT_8c151438 */
+static GlowTextureFn g_tex_fn;
+
+void glow_set_texture_fn(GlowTextureFn fn) { g_tex_fn = fn; }
+
 void glow_pool_set_pos_fn(GlowPosFn fn) { g_pos_fn = fn; }
 
 /* FUN_8c0958e4: nur `aktiv` und `obj` werden geleert, der Rest bleibt
@@ -24,8 +30,39 @@ void glow_pool_reset(void)
         g_slot[i].active = 0;
         g_slot[i].obj    = -1;
     }
-    g_color = GLOW_COLOR_NORMAL;      /* _DAT_8c151438 = 0 */
+    /* KORRIGIERT (todo.md 536): `_DAT_8c151438` ist der Zaehler der
+     * Lightmap-Registratur, nicht das Farbwort. Das Farbwort ist
+     * `_DAT_8c151434`, vier Byte davor, und FUN_8c0958e4 fasst es nicht
+     * an. Der Ruecksetzer leert Vorrat UND Registratur. */
+    g_lightmap_count = 0;
 }
+
+/* ------------------------------------------------------------------
+ * Die Lightmap-Registratur -- FUN_8c095930. Grundwahrheit im Header.
+ */
+int glow_lightmap_load(const char *name)
+{
+    /* Der DC gibt bei voller Tabelle 0 zurueck -- denselben Wert wie fuer
+     * Platz 0. Nicht repariert; siehe Header. */
+    if (g_lightmap_count >= GLOW_LIGHTMAP_MAX || !name) return 0;
+
+    int i = g_lightmap_count;
+    GlowLightmap *m = &g_lightmap[i];
+    m->type = GLOW_LIGHTMAP_TYPE;
+
+    char path[128];
+    snprintf(path, sizeof(path), "%s%s", GLOW_LIGHTMAP_PREFIX, name);
+    snprintf(m->name, sizeof(m->name), "%s", name);
+    m->handle = g_tex_fn ? g_tex_fn(path) : 0;
+
+    g_lightmap_count = i + 1;
+    return i;
+}
+
+int glow_lightmap_count(void) { return g_lightmap_count; }
+
+const GlowLightmap *glow_lightmap(int i)
+{ return (i >= 0 && i < GLOW_LIGHTMAP_MAX) ? &g_lightmap[i] : NULL; }
 
 int glow_pool_add(int obj, int lightmap, float radius, float uv_scale,
                   int life, float value, float rate, float accel)
@@ -190,6 +227,8 @@ void glow_pool_dump(const char *why)
 /* ------------------------------------------------------------------ */
 static float g_test_pos[3] = { 11.0f, 22.0f, 33.0f };
 static int   g_test_pos_calls;
+static int   test_tex(const char *p)
+{ return (p && strstr(p, "Lightmap")) ? 42 : 0; }
 static int   test_pos(int obj, float out[3])
 {
     (void)obj;
@@ -369,6 +408,56 @@ void glow_pool_selftest(void)
                     "Bilder, bei 50 Hz -> %d  %s\n", l60, l50,
             (l60 == 15 && l50 == 12)
                 ? "video_tick_rate() * sekunden, abgeschnitten" : "ABWEICHUNG");
+
+    /* ---- die Lightmap-Registratur, FUN_8c095930 -------------------- */
+
+    /* 10c. Die Registratur zaehlt hoch und gibt den ALTEN Index zurueck.
+     *      Der Kontrollarm ist der 33.: er liefert 0 -- denselben Wert wie
+     *      Platz 0, und genau das tut der DC auch. */
+    GlowTextureFn tf0 = g_tex_fn;
+    glow_set_texture_fn(test_tex);
+    g_lightmap_count = 0;
+    int m0 = glow_lightmap_load("Lightmap");
+    int m1 = glow_lightmap_load("Lightmap_Search");
+    for (int i = 2; i < GLOW_LIGHTMAP_MAX; i++) glow_lightmap_load("x");
+    int mover = glow_lightmap_load("zuviel");
+    fprintf(stderr, "[glow-test] Registratur: 1. -> %d, 2. -> %d, 33. -> %d "
+                    "(%d belegt)  %s\n", m0, m1, mover, glow_lightmap_count(),
+            (m0 == 0 && m1 == 1 && mover == 0 &&
+             glow_lightmap_count() == GLOW_LIGHTMAP_MAX)
+                ? "voll gibt 0 -- derselbe Wert wie Platz 0" : "ABWEICHUNG");
+
+    /* 10d. Der Satz: Typ-Tag 0x54 und das Handle vom Aufloeser. Der
+     *      Kontrollfall ist ein Name, den der Haken NICHT findet -- dann
+     *      steht 0 im Handle und der Platz entsteht trotzdem. */
+    g_lightmap_count = 0;
+    int ok  = glow_lightmap_load("Lightmap");
+    int bad = glow_lightmap_load("gibtsnicht");
+    const GlowLightmap *lm_ok  = glow_lightmap(ok);
+    const GlowLightmap *lm_bad = glow_lightmap(bad);
+    fprintf(stderr, "[glow-test] Lightmap-Satz: Typ 0x%02x/0x%02x, Handle "
+                    "%d/%d, Namen '%s'/'%s'  %s\n",
+            lm_ok->type, lm_bad->type, lm_ok->handle, lm_bad->handle,
+            lm_ok->name, lm_bad->name,
+            (lm_ok->type == GLOW_LIGHTMAP_TYPE &&
+             lm_bad->type == GLOW_LIGHTMAP_TYPE &&
+             lm_ok->handle == 42 && lm_bad->handle == 0)
+                ? "Platz entsteht auch ohne Textur" : "ABWEICHUNG");
+
+    /* 10e. Der Vorrats-Ruecksetzer leert AUCH die Registratur -- das ist
+     *      `_DAT_8c151438`, nicht das Farbwort. Die Farbe muss dabei
+     *      stehen bleiben; das ist der Kontrollarm zur Korrektur aus
+     *      (536). */
+    glow_pool_set_debug(1);
+    glow_pool_reset();
+    fprintf(stderr, "[glow-test] Ruecksetzer + Registratur: %d Lightmaps, "
+                    "Farbe 0x%08x (bleibt gruen)  %s\n",
+            glow_lightmap_count(), glow_pool_color(),
+            (glow_lightmap_count() == 0 && glow_pool_color() == GLOW_COLOR_DEBUG)
+                ? "_DAT_8c151438 ist der Zaehler, nicht die Farbe"
+                : "ABWEICHUNG");
+    glow_pool_set_debug(0);
+    glow_set_texture_fn(tf0);
 
     /* ---- die Lichtrechnung, FUN_8c010e1e -------------------------- */
 

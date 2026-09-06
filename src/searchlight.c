@@ -82,6 +82,8 @@ int searchlight_spawn(int mode, const float pos[3], float size, int fx_obj)
     s->fx_obj = fx_obj;                 /* +0x70 */
     s->target   = -1;
     s->beam_obj = -1;
+    s->reach     = SEARCHLIGHT_REACH_INIT;   /* +0x6c, fldi1 bei 0x8c0e4328 */
+    s->reach_max = SEARCHLIGHT_REACH_MAX;    /* +0x68, Literal 0x8c0e440c  */
     if (pos) { s->point[0] = pos[0]; s->point[1] = pos[1]; s->point[2] = pos[2]; }
 
     /* Das FX-Objekt steht dort, wo der Strahl seinen Ursprung hat. Der DC
@@ -143,8 +145,10 @@ const float *searchlight_point(int slot)
 
 float searchlight_radius(int slot)
 {
-    float s = searchlight_size(slot);
-    return s * s * SEARCHLIGHT_RADIUS_SCALE;
+    /* KORRIGIERT (todo.md 532): +0x64 * +0x6c * 1150, nicht +0x64^2.
+     * Siehe die Herleitung im Header. */
+    if (slot < 0 || slot >= SEARCHLIGHT_MAX) return 0.0f;
+    return g_slot[slot].size * g_slot[slot].reach * SEARCHLIGHT_RADIUS_SCALE;
 }
 
 /* ------------------------------------------------------------------
@@ -485,6 +489,46 @@ int searchlight_capture(int slot, float now, const float hero[3], int detected)
     return 1;
 }
 
+/* ------------------------------------------------------------------
+ * Das Bild: FX-Skalierung und Leuchtvorrat. Header hat die Grundwahrheit.
+ */
+static SearchlightGlow g_glow[SEARCHLIGHT_MAX];
+
+void searchlight_fx_scale(int slot, float out[3])
+{
+    if (!out) return;
+    float sz = searchlight_size(slot);
+    float r  = searchlight_reach(slot);
+    out[0] = sz * r * SEARCHLIGHT_FX_SCALE;
+    out[1] =      r * SEARCHLIGHT_FX_SCALE;   /* die Laengsachse: +Y */
+    out[2] = sz * r * SEARCHLIGHT_FX_SCALE;
+}
+
+void searchlight_build_glow(int slot)
+{
+    if (slot < 0 || slot >= SEARCHLIGHT_MAX) return;
+    SearchlightGlow *g = &g_glow[slot];
+    float rad = searchlight_radius(slot);
+
+    g->active     = 1;
+    g->lightmap   = g_lightmap;              /* *(u16 *)0x8c2d39e4 */
+    g->owner_slot = slot;                    /* der DC legt &platz ab */
+    g->radius     = rad;
+    /* Der DC rechnet 1.0/x ohne Test; bei x == 0 kaeme dort eine
+     * Unendlichkeit heraus. Hier steht 0, damit sie nicht weiterlaeuft --
+     * eine benannte ABWEICHUNG an genau der Stelle, an der der DC selbst
+     * kein Ergebnis hat. */
+    g->inv_radius = (rad != 0.0f) ? (1.0f / rad) : 0.0f;
+    g->value      = SEARCHLIGHT_GLOW_VALUE;
+    g->life       = SEARCHLIGHT_GLOW_LIFE;
+    g->age        = 0;
+    g->rate       = SEARCHLIGHT_GLOW_RATE;
+    g->accel      = 0.0f;
+}
+
+const SearchlightGlow *searchlight_glow(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? &g_glow[slot] : NULL; }
+
 void searchlight_dump(const char *why)
 {
     fprintf(stderr, "[searchlight] %s: %d Platz/Plaetze, FX-Typ=%d Lightmap=%d\n",
@@ -522,12 +566,27 @@ void searchlight_selftest(void)
     g_count = 0;
     int a = searchlight_spawn(0, p, 0.6f, -1);
     int b = searchlight_spawn(1, p, 1.5f, -1);
-    fprintf(stderr, "[searchlight-test] Radius: 0.6 -> %.0f, 1.5 -> %.0f  %s\n",
-            searchlight_radius(a), searchlight_radius(b),
+    /*    KORRIGIERT (532): der Radius ist `groesse * REICHWEITE * 1150`,
+     *    nicht `groesse^2 * 1150`. Der alte Arm war gruen, weil er die
+     *    Behauptung aus (214) gegen sich selbst geprueft hat -- zwei
+     *    Zahlen aus einer Formel bestaetigen die Formel nicht. Deshalb
+     *    misst dieser Arm jetzt an ZWEI Reichweiten: bei gleicher Groesse
+     *    muss sich der Radius mit der Reichweite mitbewegen, und genau das
+     *    kann die alte Formel nicht. */
+    float r06_1 = searchlight_radius(a);          /* Reichweite 1.0 */
+    g_slot[a].reach = 4.5f;
+    float r06_45 = searchlight_radius(a);         /* Reichweite 4.5 */
+    g_slot[a].reach = SEARCHLIGHT_REACH_INIT;
+    fprintf(stderr, "[searchlight-test] Radius: 0.6 bei Reichweite 1.0 -> %.0f, "
+                    "bei 4.5 -> %.0f, 1.5 bei 1.0 -> %.0f  %s\n",
+            r06_1, r06_45, searchlight_radius(b),
             (a == 0 && b == 1 &&
-             searchlight_radius(a) > 413.0f && searchlight_radius(a) < 415.0f &&
-             searchlight_radius(b) > 2586.0f && searchlight_radius(b) < 2588.0f)
-                ? "414 und 2587, wie (214) aus dem ROM gelesen hat" : "ABWEICHUNG");
+             r06_1  > 689.0f  && r06_1  < 691.0f  &&    /* 0.6*1.0*1150 */
+             r06_45 > 3104.0f && r06_45 < 3106.0f &&    /* 0.6*4.5*1150 */
+             searchlight_radius(b) > 1724.0f &&
+             searchlight_radius(b) < 1726.0f)           /* 1.5*1.0*1150 */
+                ? "groesse * reichweite * 1150 (alt waeren 414 gewesen)"
+                : "ABWEICHUNG");
 
     /* 2. Zehn Plaetze, und der elfte faellt durch. Der Kontrollarm ist der
      *    zehnte: ohne ihn waere "voll" auch mit einer kleineren Kapazitaet
@@ -930,6 +989,60 @@ void searchlight_selftest(void)
             ls ? ls[0] : -1.0f, ls ? ls[1] : -1.0f, ls ? ls[2] : -1.0f,
             (a_fresh == 1 && a_held == 1 && ls && ls[0] == 1000.0f)
                 ? "einmal bei 0x1e, dann nicht mehr; Ort gemerkt" : "ABWEICHUNG");
+    /* ---- das Bild -------------------------------------------------- */
+
+    /* 26. Die FX-Skalierung: die MITTLERE Diagonale ist die einzige ohne
+     *     die Groesse -- daher ist +Y die Laengsachse, dieselbe Achse, von
+     *     der `acos` in (528) misst. Zwei Groessen, damit sichtbar wird,
+     *     welches Glied sie enthaelt. */
+    int s26; SL_SETUP(s26);
+    g_slot[s26].size = 2.0f; g_slot[s26].reach = 3.0f;
+    float fx[3]; searchlight_fx_scale(s26, fx);
+    fprintf(stderr, "[searchlight-test] FX-Skalierung (Groesse 2, Reichweite 3): "
+                    "(%.2f, %.2f, %.2f)  %s\n", fx[0], fx[1], fx[2],
+            (fabsf(fx[0] - 3.6f) < 0.01f &&    /* 2*3*0.6 */
+             fabsf(fx[1] - 1.8f) < 0.01f &&    /* 3*0.6 -- ohne Groesse */
+             fabsf(fx[2] - 3.6f) < 0.01f)
+                ? "Y ist die Laengsachse, X/Z die Breite" : "ABWEICHUNG");
+
+    /* 27. Der Leuchtvorrat-Eintrag. Alle zehn Felder, weil der DC sie
+     *     einzeln schreibt und ein einzelnes geprueftes Feld nichts ueber
+     *     die anderen sagt. +0x18 ist exakt der Kehrwert von +0x14. */
+    int s27; SL_SETUP(s27);
+    g_slot[s27].size = 0.6f; g_slot[s27].reach = 1.0f;
+    int lm0 = g_lightmap; g_lightmap = 7;
+    searchlight_build_glow(s27);
+    g_lightmap = lm0;
+    const SearchlightGlow *gl = searchlight_glow(s27);
+    fprintf(stderr, "[searchlight-test] Leuchtvorrat: aktiv=%d lightmap=%d "
+                    "platz=%d r=%.0f 1/r=%.6f wert=%.1f leben=%d alter=%d "
+                    "rate=%.1f beschl=%.1f  %s\n",
+            gl->active, gl->lightmap, gl->owner_slot, gl->radius,
+            gl->inv_radius, gl->value, gl->life, gl->age, gl->rate, gl->accel,
+            (gl->active == 1 && gl->lightmap == 7 && gl->owner_slot == s27 &&
+             gl->radius > 689.0f && gl->radius < 691.0f &&
+             fabsf(gl->inv_radius * gl->radius - 1.0f) < 0.0001f &&
+             fabsf(gl->value - 70.8f) < 0.01f && gl->life == 3 &&
+             gl->age == 0 && fabsf(gl->rate - 80.0f) < 0.01f &&
+             gl->accel == 0.0f)
+                ? "zehn Felder, +0x18 ist der Kehrwert von +0x14"
+                : "ABWEICHUNG");
+
+    /* 28. Die Reichweite deckelt bei 4.5, nicht bei der Groesse. Der
+     *     Kontrollarm ist eine ANDERE Groesse mit demselben Deckel --
+     *     waere +0x68 die Groesse, muessten die zwei sich unterscheiden. */
+    int s28; SL_SETUP(s28);
+    g_slot[s28].size = 0.6f; g_slot[s28].reach = 0.0f;
+    for (int i = 0; i < 500; i++) searchlight_update_reach(s28, 1.0e9f);
+    float cap_a = searchlight_reach(s28);
+    g_slot[s28].size = 1.5f; g_slot[s28].reach = 0.0f;
+    for (int i = 0; i < 500; i++) searchlight_update_reach(s28, 1.0e9f);
+    float cap_b = searchlight_reach(s28);
+    fprintf(stderr, "[searchlight-test] Reichweitendeckel: Groesse 0.6 -> %.2f, "
+                    "1.5 -> %.2f (beide 4.5)  %s\n", cap_a, cap_b,
+            (fabsf(cap_a - 4.5f) < 0.01f && fabsf(cap_b - 4.5f) < 0.01f)
+                ? "+0x68 ist ein Literal, keine Funktion der Groesse"
+                : "ABWEICHUNG");
     #undef SL_SETUP
 
     memcpy(g_slot, saved, sizeof(saved));

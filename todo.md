@@ -44242,3 +44242,125 @@ Der Zeichenweg fehlt weiter -- Modifier Volumes sind PowerVR2-Hardware, und das 
 Umbau, den der Leuchtvorrat aus (533) schon offen hat. Billiger liegt die neue Rangliste:
 die drei `bike_control_*` (`API[516]`/`[517]`/`[518]`, je 79 Aufrufe in denselben 17
 `LICENCE_*`-Leveln), deren Rollen bis heute nicht unterschieden sind.
+
+## (540) Vier „bike controls" waren ein Starttor -- und eine feste 0 sperrte jedes Rennen
+
+Die Rangliste aus (537) zeigte die drei `bike_control_*` als nächstbilligsten Brocken, und
+(484) hatte sie mit derselben Absage stehen gelassen: „dieser Port hat keinen Fahrzeugregler".
+Die Absage stimmt. Die **Etiketten** stimmten nicht -- sie trugen selbst den Vorbehalt
+„individual roles not distinguished", also ein Name ohne Sache.
+
+Vier Wrapper, vier Ziele:
+
+| API | Wrapper | Ziel |
+|---|---|---|
+| 516 | `FUN_8c029490` | `FUN_8c0ca1b8` |
+| 517 | `FUN_8c029508` | `FUN_8c0ca008` |
+| 518 | `FUN_8c029564` | `FUN_8c0c9f6c` |
+| 519 | `FUN_8c0295a0` | `FUN_8c0ca208` |
+
+Die vier Ziele teilen sich einen Globalblock (`0x8c270d4c`..`0x8c270de4`,
+`0x8c151d1c`..`0x8c151d2c`). Ein Literalscan über das Abbild zeigt für jedes dieser Globals
+höchstens vier Stellen, und alle liegen in **zwei** Funktionen: den Setzern -- und
+`FUN_8c0c9930`. Das ist der Verbraucher.
+
+### Das System nennt sich selbst
+
+Ein Scan der Literalpools zwischen `0x8c0c9700` und `0x8c0ca300` nach Zeigern in den
+Stringbereich:
+
+    Gate\          gate_back      logo       indicator
+    Bike\RSCHECKL_Loop   Bike\RSCHECKP   Bike\RSCHECKF   Bike\RSCHECKB
+    Font_Estile    JACK WADE      %s %s
+
+`FUN_8c0c96e4` lädt genau das: zwei Torsprites, **24** Anzeigen (`0x18`) und vier Klänge. Es
+ist das **Starttor** der Fahrprüfungs-Rennen -- der Eingang zu den Kontrollpunkten, die (schon
+länger belegt) `API[491]`/`[486]`/`[490]` aufbauen.
+
+### Die vier Rollen, einzeln
+
+    API[518](rennen, kamera)   -> stufe = get_numbered_flag(0xc)
+                                  FUN_8c032a72(kamera)      ; Kameraplatz
+                                  start_ms = 1000 * Uhr     ; nur beim ersten Mal
+                                  return rennen <= stufe
+
+    API[516](tor, x, y, z, kamera, "Szene")   ; der Ast FREI
+    API[517](winkel_grad, x, y, z)            ; der Ast GESPERRT
+    API[519](x, y, z)                         ; losschicken, Tempo 100, Blende Stil 10
+
+Und der Takt (`FUN_8c0c9930`, Schluss) ist ein Bildzähler mit genau diesen zwei Ästen:
+
+| Bild | frei | gesperrt |
+|---|---|---|
+| 1 | `RSCHECKB` am Tor, Tor ausblenden, Kamera | ausblenden |
+| 2..49 / 2..10 | zum Ziel fahren | warten |
+| 50 | Blende | -- |
+| 11+ | -- | Fahrzeug auf Ort + Winkel, Tempo 0, Kamera 0, einblenden |
+| 61+ | `FUN_8c095444("Szene")` -- Szenenwechsel | -- |
+
+`FUN_8c095444` vergleicht seinen Namen gegen die laufende Szene und `ContinueMenu` -- das ist
+der bekannte Szenenwechsel, kein Fahrzeugbefehl.
+
+### Drei Dinge, die nur das Disassemblat sagt
+
+1. **`API[517]` ist eine Gradumrechnung.** `DAT_8c0ca038` = 3.1415927, `DAT_8c0ca03c` = 180.
+   Der Wert geht als `_DAT_8c2e1680` in die Fahrzeugausrichtung. Ghidra zeigte hier nur
+   `CONCAT44`-Rauschen; die zwei Konstanten stehen erst im Opcode-Strom.
+2. **`API[516]`s letzter Pop ist ein Objekt, nicht eine Zahl.** `FUN_8c0c989c(obj)` holt
+   `FUN_8c09aeb2(obj+8, &ort)`, spielt `Bike\RSCHECKB` **an diesem Ort** und ruft
+   `FUN_8c0204e8(obj, 0)`. Ghidra gab der Funktion zwei Parameter und benutzte den zweiten als
+   Objekt -- das Disassemblat zeigt genau ein Argument in `r4`.
+3. **`DAT_8c151d28` zählt Millisekunden.** `DAT_8c0c9ff4` = 1000.0, multipliziert mit
+   `_DAT_8c147b2c` -- der Sekundenuhr, die (535) gebaut hat.
+
+### Der eigentliche Fehler: eine feste Null
+
+`api_518` schob bisher `asb_push_int(s, 0)`. Dieser Rückgabewert **wählt den Ast**. Eine feste
+0 heisst: jedes Rennen gilt als gesperrt, jedes Skript nimmt den Absage-Zweig. Die
+Fortschrittsflagge 12 gibt es in diesem Port seit `API[274]` -- die Entscheidung war also
+baubar und stand trotzdem auf einer Konstanten. Dasselbe Muster wie damals bei `API[274]`
+selbst („20 corpus branches were decided by the old constant").
+
+### Gemessen
+
+`src/race_gate.{c,h}`, 14 Arme (`HH_RACEGATE_TEST=1`), keine Abweichung:
+
+    [racegate-test] Stufe 2: Rennen 0 -> 1, 2 -> 1, 3 -> 0
+    [racegate-test] Kontrolle -- Stufe 3: Rennen 3 -> 1
+    [racegate-test] 180 Grad -> 3.1415927 (pi = 3.1415927)
+    [racegate-test] frei: open@1 fly@2(48) fade@50 wait@51(10) scene@61
+    [racegate-test] gesperrt: deny@1 wait@2(9) respawn@11(10)
+    [racegate-test] ohne begin(): idle
+    [racegate-test] Uhr: start_ms=1233 (Sekunden 1.233), Bild vor 2. begin=2, danach=2
+    [racegate-test] launch=(18142, 173, -51673) dest=(7, 8, 9) Tempo 100
+    [racegate-test] in Ordnung (0 Abweichungen)
+
+Arm 1 hat seinen Kontrollfall im selben Rennen mit anderer Stufe -- sonst wäre „0" auch mit
+einem kaputten Vergleich vereinbar. Die Astarme prüfen nicht die Namen der Phasen, sondern
+ihre **Grenzen**: das erste Bild jeder Phase und ihre Länge, und dass kein Ast in den anderen
+gerät. Arm 6 stellt die Uhr erst 37 Bilder vor, weil der Selbsttest sonst 0 gegen 0 prüfen
+würde.
+
+Der Korpuswert in Arm 8 ist echt: `(18142, 173, -51673)` ist eines der zehn Tripel, die
+`API[519]` an seinen 65 cd1-Stellen übergibt.
+
+### Was NICHT belegt ist
+
+**Keine Live-Bestätigung.** Fünf `LICENCE_*`-Archive kalt gestartet, null `[racegate]`-Zeilen.
+Das Tor hängt hinter dem laufenden Rennen, und das gibt es hier nicht. Anders als bei (539),
+wo `LICENCE_A01` die vorhergesagten Werte selbst geliefert hat, steht hier nur der Selbsttest.
+Das ist der Unterschied zwischen „gebaut und gemessen" und „gebaut und im Spiel gesehen", und
+er gehört benannt.
+
+Nicht umgesetzt bleiben: der Fahrzeugsatz (`0x8c2e1574`), die Kameraumschaltung
+(`FUN_8c032a72` über `&DAT_8c2051d0`) und die Torsprites.
+
+Balken 3: **52,3 % → 53,0 % (328/619)**.
+
+### Nächster Schritt
+
+`API[536]`s andere sechs Modi hängen weiter am Menü-Widget (`FUN_8c11d350`/`8c11d458`/
+`8c11d62c`/`8c11dca0`) -- derselbe Brocken wie in (538). Billiger liegt jetzt der
+Kameraplatzwechsel `FUN_8c032a72`: er ist der einzige fehlende Baustein in **zwei** frisch
+gelesenen Systemen (dem Tor hier und dem Rennabschluss aus `FUN_8c093e8c`), und die
+Kameraplatztabelle `0x8c2051d0` ist längst belegt.

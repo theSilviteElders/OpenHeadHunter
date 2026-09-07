@@ -71,6 +71,7 @@ SRC_OBJS = \
     src/glow_pool.o \
     src/vr_status.o \
     src/shadow_volume.o \
+    src/race_gate.o \
     src/fake_soldier.o \
     src/video_mode.o \
     src/interaction_mode.o \

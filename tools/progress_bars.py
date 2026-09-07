@@ -88,6 +88,12 @@ SUPPORTED_EXTS = {
              #   `game_ahf_find_entry()` und parst es mit `acm_parse()` in eine
              #   64er-Registratur; `scene_manager.c` ruft `acm_play_tick()` je
              #   Bild. Nachgetragen 2026-09-07, todo.md (544).
+    ".AVT",  # src/avt_loader.c — vorberechnete Schattenvolumen. `api_483`
+             #   sucht `<Name>.AVT` im laufenden Archiv und parst es mit
+             #   `avt_parse()`. Alle 5 echten Dateien gehen mit null
+             #   Restbytes auf, 935/935 Einheitsnormalen. Der ZEICHENweg
+             #   fehlt weiter (PowerVR2-Modifier-Volumes, siehe (539)) --
+             #   Balken 2 misst Einlesen, nicht Darstellung. todo.md (545).
 }
 # Added 2026-08-07: .CSV and .ABD were listed as unsupported while both already
 # had a working, wired-in loader, so this bar under-reported by 209 files. When
@@ -95,14 +101,14 @@ SUPPORTED_EXTS = {
 # bar whose definition of "covered" drifts behind the code measures nothing.
 #
 # Known-but-unsupported / unidentified formats (documented for context,
-# not counted): .AMA .AVT
+# not counted): .AMA
 # Corrected 2026-09-07 (todo.md 544): this line still listed .SEQ and .ACM as
 # unsupported although both have had a wired-in loader for a while --
 # src/seq_loader.c is called from api_368 and ticked from asb_vm.c,
 # src/acm_loader.c + src/acm_play.c from api_430 and scene_manager.c. That is
 # the THIRD time this set has drifted behind the code (2026-08-07: .CSV/.ABD,
-# 2026-08-19: .TXT/.PPF/.AVQ). .AMA and .AVT genuinely have no loader file at
-# all -- checked, not assumed.
+# 2026-08-19: .TXT/.PPF/.AVQ). .AMA and .AVT genuinely had no loader file at
+# all -- checked, not assumed. .AVT bekam einen (todo.md 545), .AMA nicht.
 # Corrected 2026-08-19: this line still listed .TXT, .PPF and .AVQ as
 # unsupported after all three had gained a wired-in loader (.AVQ 2026-08-16,
 # .PPF 2026-08-16, .TXT 2026-08-19) and been added to the set above. Same

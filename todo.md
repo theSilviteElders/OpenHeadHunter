@@ -45374,3 +45374,93 @@ nicht.**
 Das Werkzeug über *alle* als „kein Leser"/„no consumer" markierten Adressen laufen lassen,
 nicht nur über die drei aus dieser Kette -- `grep` in `asb_api.c` nach solchen Vermerken
 liefert die Liste, und jeder Treffer wäre eine Absage, die fällt.
+
+---
+
+## (553) API[40] heißt „folge der Kamera" -- zwei Absagen, eine falsche Prämisse
+
+(552)s nächster Schritt war, das neue Werkzeug über alle „kein Leser"-Vermerke laufen zu
+lassen. Über die Nachbarbasis fiel keine weitere Absage. Über die **andere** Gestalt aus (551)
+-- „ist die Adresse Ziel eines Blockkopierens?" -- schon, und zwar die größte:
+
+```
+0x8c24d8a8   [('0x8c0a1348', 'r1', 'Groesse 48')]
+```
+
+Das ist das Ziel, an dem `API[40]` **und** `API[41]` seit (523) hingen. Beide Absagen sagten
+denselben Satz: die Warteschlange ist verstanden, aber ihr einziges bekanntes Ziel habe „nur
+zwei Literalverweise und keinen Leser"; ohne Ziel sei ein Folgeauftrag geraten und ein
+Abbruchbefehl eine leere Geste.
+
+### Der Puffer wird je Bild gefüllt -- von der Kamera
+
+`FUN_8c0a1340` ist **derselbe** Anwender, der je Bild die Warteschlange abarbeitet. Bevor er
+das tut:
+
+```
+r2 = [0x8c148848]
+r1 = 0x8c24d8a8 ; r0 = 48 ; FUN_8c123e14      ; memcpy(r1 <- r2, 48)
+```
+
+Und `0x8c148848` ist die **aktive Kamera**: 73 Literalverweise, und `FUN_8c0236b8` vergleicht
+`kameraslots[i] == DAT_8c148848` gegen die Slottabelle `0x8c2051d0`, die dieses Projekt seit
+den Kameraeinträgen kennt, um dann genau deren Feld `+0x124` zu veröffentlichen.
+
+Damit steht die Kette:
+
+```
+je Bild:  0x8c24d8a8  <-  die ersten 48 Byte der AKTIVEN KAMERA
+API[40]:  FUN_8c0a1278(src = 0x8c24d8a8, dst = objekt, typ = 0)
+Anwender: dst[+0x14] = src[+0x0c]      dst[+0x24] = src[+0x1c]
+          dst[+0x34] = src[+0x2c]
+```
+
+Die drei Quelloffsets sind die Translationszellen einer 3×4-Matrix, die Zieloffsets dieselben
+Zellen der Matrix, die ein GameObject bei `+8` hält. **`API[40]` heißt: dieses Objekt übernimmt
+je Bild die Position der aktiven Kamera.** `API[41]` bricht so einen Auftrag ab.
+
+> **Merksatz: „zwei Literalverweise, beide Schreiber" beschreibt die ADRESSE, nicht den
+> PUFFER.** Wer ein Blockkopierziel für ein einzelnes Global hält, sucht den Leser eines
+> Wortes und übersieht, dass 48 Byte hineinlaufen. Die drei Gestalten dieser Sitzung: der
+> Satzzeiger im Objekt (549), das vierte Wort eines Satzes (551), und hier das Kopierziel --
+> alle drei sind Fälle von „die untersuchte Adresse war nicht die Einheit".
+
+### Gebaut: `src/follow_job.{c,h}`
+
+Kapazität **40**, aus dem Adressabstand -- dieselbe Methode wie beim Scheinwerferpool (512):
+die Reihe beginnt bei `0x8c24d8d8` mit Schrittweite `0xc`, und das nächste stark benutzte
+Global ist `_DAT_8c24dab8` (die Objekttyptabelle, 52 Verweise) bei `+480` Byte. 480/12 = 40.
+
+`follow_job_cancel()` bildet `FUN_8c0a12dc` nach: Eintrag entfernen, den Rest **nachrücken**,
+Zähler minus eins. Ein Testarm prüft genau die **Reihenfolge** -- ein Test, der nur den Zähler
+prüft, ließe ein „den letzten in die Lücke schieben" durchgehen, und das wäre eine andere
+Semantik mit derselben Zahl.
+
+Selbsttest `HH_FOLLOW_TEST=1`, 8 Arme, 0 Abweichungen:
+
+```
+nach Abbruch von 1: 4 Eintraege, Objekte 100 102 103 104
+Kontrolle: drei Abbrueche ausserhalb -> 4 (vorher 4)
+Kapazitaet 40 voll -> add() = -1
+```
+
+Getickt wird aus `scene_update()`, wo `acm_play_tick()` schon steht.
+
+**Benannte Abweichung**: der DC kopiert je Bild erst die Kamera in den Zwischenpuffer und liest
+die Aufträge daraus; dieser Port liest die Kameraposition direkt. Der Zwischenpuffer ist eine
+Folge davon, dass der DC eine *Matrix* kopieren muss, um an ihre Translationszellen zu kommen.
+Gleiches Ergebnis, solange niemand die Kamera zwischen zwei Aufträgen desselben Bildes
+verschiebt -- und die Aufträge laufen in einer Schleife.
+
+**Nicht gemessen**: ein Skript, das `API[40]` live ruft. Eine Aufrufstelle im Korpus, ein
+Skript; im Kaltstart erreicht sie kein Lauf. Belegt sind die Warteschlangensemantik und der
+Tick, nicht der Auslöser.
+
+Balken 3: **53,2 % → 53,5 % (329 → 331)**. Zwei Einträge, eine widerlegte Prämisse.
+
+### Nächster Schritt
+
+Die dritte Gestalt systematisch machen: `find_neighbour_base_reads.py` prüft „Basis plus
+Versatz", die Blockkopier-Prüfung lief diesmal als Einwegskript. Beide gehören in ein Werkzeug,
+das für eine Adresse alle drei Fragen stellt -- eigenes Literal, Nachbarbasis, Kopierziel --
+und dann über die gesamte Absagenliste laufen kann.

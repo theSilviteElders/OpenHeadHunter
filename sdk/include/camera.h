@@ -225,6 +225,96 @@ int  camera_slot_get_rotation(int idx, float out[3]);
 int  camera_slot_set_active(int idx);
 int  camera_slot_get_active(void);
 
+/* ---------------------------------------------------------------------------
+ * Der Umschaltvorgang selbst -- `FUN_8c037520`, todo.md (541).
+ *
+ * KORREKTUR zu dem Absatz oben. `_DAT_8c2055d0` ist NICHT dasselbe wie "welcher
+ * Slot die lebende Kamera treibt". Es sind ZWEI Register, und nur eines von
+ * beiden wird von `FUN_8c032a72` gesetzt:
+ *
+ *     _DAT_8c2055d0   der ANGEFORDERTE Slot -- `FUN_8c037520` schreibt ihn,
+ *                     bevor es entscheidet, ob es ueberhaupt umschaltet.
+ *     DAT_8c14884c    der ANGEWENDETE Slot -- nur `FUN_8c032a72` schreibt ihn,
+ *                     also nur wenn die Umschaltung wirklich stattfand.
+ *
+ * `FUN_8c037520(slot)` woertlich:
+ *
+ *     m = spielmodus();
+ *     if (_DAT_8c2055d0 == slot) return;              ; schon angefordert
+ *     if (spielmodus() == 0xe && slot != 5) return;   ; Modus 14 laesst nur 5
+ *     _DAT_8c2055d0 = slot;                           ; ANGEFORDERT
+ *     if (m != 2 && m != 3 && _DAT_8c2051c8 != 0) return;
+ *     _DAT_8c205968 = 0;
+ *     if (slot == 8) { FUN_8c0339e4(0, ...); FUN_8c033d9c(...); }
+ *     FUN_8c032a72(slot);                             ; ANGEWENDET
+ *
+ * Der Modus wird ZWEIMAL gelesen: einmal vor dem Gleichheitstest (in `m`) und
+ * einmal danach. Die zweite Lesung entscheidet die Modus-14-Sperre, die erste
+ * das Tor darunter. Im Disassemblat sind das zwei getrennte `jsr`; hier steht
+ * ein Argument, also faellt der Unterschied weg -- benannte Abweichung.
+ *
+ * `_DAT_8c2051c8` liegt oberhalb des ROM-Abbilds (BSS, also 0 beim Start), und
+ * mit 0 ist die Bedingung immer falsch: der tiefe Zweig laeuft. Was das Tor
+ * bedeutet, wenn es gesetzt ist, sagt keiner seiner fuenf Leser eindeutig --
+ * deshalb steht hier ein Setzer und kein Name.
+ *
+ * SLOTS 7 UND 8 haben Sonderarbeit, hier NICHT gebaut: Slot 8 laeuft durch
+ * `FUN_8c0339e4` + `FUN_8c033d9c` (Modus 13, 757 Zeilen), Slot 7 -- von
+ * `API[143]` selbst, nicht von `FUN_8c037520` -- durch `FUN_8c035974` (Modus
+ * 12, 359 Zeilen). Beide sind die grossen Modushandler aus todo.md (306).
+ *
+ * DRITTER AUSGANG, DEN DIESER PORT VORHER NICHT HATTE. `FUN_8c032a72` steigt
+ * bei `DAT_8c14884c == slot` frueh aus (es stellt dabei zwei Globale wieder
+ * her) -- das ist NICHT dasselbe wie eine Absage. `camera_slot_set_active()`
+ * gibt fuer beide Faelle 0 zurueck, "schon dort" und "unbestueckt". Der
+ * Selbsttest ist genau darueber gestolpert: zwei Arme meldeten "Slot
+ * unbestueckt" fuer einen Slot, den der Arm davor gerade bestueckt und
+ * aktiviert hatte. `camera_slot_request()` trennt die beiden.
+ *
+ * EINE BENANNTE ABWEICHUNG. Der DC schreibt `_DAT_8c2055d0 = slot` VOR allem
+ * anderen, also auch dann, wenn `FUN_8c032a72` gleich darauf "%d No such
+ * camera!" meldet. Im DC ist das folgenlos: dort ist die Kameratabelle vom
+ * AGD des Raums gefuellt, bevor ein Skript waehlt, und der Fall tritt nicht
+ * ein. Hier ist er der Normalfall (dieser Port laedt `CAMS` noch nicht), und
+ * eine woertliche Kopie waere ein Selbstschuss: die erste Absage fuer Slot N
+ * wuerde jede spaetere Anforderung desselben Slots als "schon angefordert"
+ * abweisen -- auch nachdem der Slot bestueckt wurde. Deshalb schreibt
+ * `camera_slot_request()` das Anforderungsregister bei einer Absage NICHT.
+ * Arm 6 des Selbsttests misst genau diesen Schadensfall.
+ *
+ * EINE ROM-EIGENHEIT, DIE DIESER PORT ABSICHTLICH NICHT NACHBAUT.
+ * `FUN_8c0238a8` (`API[143]`) endet mit `DAT_8c14884c = slot` AUSSERHALB
+ * seines Gates. In Spielmodus 14 wird der ganze Block uebersprungen -- und der
+ * ANGEWENDETE Slot trotzdem auf den angeforderten gesetzt, ohne dass eine
+ * Kamera umgeschaltet wurde. Hier wuerde das Register damit gegen die lebende
+ * Kamera luegen. Gemessen ist es, gebaut ist es nicht.
+ * ------------------------------------------------------------------------- */
+#define CAMERA_MODE_BLOCKS_SWITCH 0x0e   /* Spielmodus 14 */
+#define CAMERA_SLOT_MODE14_ONLY   5      /* der einzige, den er durchlaesst */
+#define CAMERA_SLOT_SPECIAL_13    8      /* FUN_8c0339e4 + FUN_8c033d9c */
+#define CAMERA_SLOT_SPECIAL_12    7      /* FUN_8c035974, aus API[143] */
+
+typedef enum {
+    CAMERA_SWITCH_APPLIED = 0,   /* FUN_8c032a72 lief, der Slot steht */
+    CAMERA_SWITCH_SAME,          /* _DAT_8c2055d0 == slot, nichts zu tun */
+    CAMERA_SWITCH_MODE_BLOCKED,  /* Modus 14 und slot != 5 */
+    CAMERA_SWITCH_DEFERRED,      /* angefordert, tiefer Zweig uebersprungen */
+    CAMERA_SWITCH_ALREADY_ACTIVE,/* DAT_8c14884c == slot: FUN_8c032a72s Fruehausstieg */
+    CAMERA_SWITCH_DECLINED       /* Slot ist unbestueckt (siehe oben) */
+} CameraSwitchResult;
+
+/* `FUN_8c037520`. `game_mode` ist der Wert von `FUN_8c073980()`. */
+CameraSwitchResult camera_slot_request(int slot, int game_mode);
+
+int  camera_slot_selected(void);          /* _DAT_8c2055d0, angefordert */
+/* `_DAT_8c2051c8`. Bedeutung offen; 0 ist der Startwert des DC. */
+void camera_slot_set_switch_gate(int v);
+int  camera_slot_switch_gate(void);
+void camera_slot_switch_reset(void);
+
+/* HH_CAMSWITCH_TEST=1 */
+void camera_slot_switch_selftest(void);
+
 /* Whether slot `idx` holds anything at all -- i.e. whether
  * camera_slot_set_active() would accept it. Exists because a measurement that
  * selects an unconfigured slot measures the refusal, not the switch: the

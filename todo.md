@@ -44672,3 +44672,94 @@ Geprüft, nicht angenommen: für `.AMA` und `.AVT` gibt es **keine** Laderdatei 
 
 `.AVT`. Sieben Dateien, dokumentiertes Format, und der Verbraucher ist seit (539) gelesen.
 Danach `.AMA`, und Balken 2 ist zu.
+
+## (545) `.AVT` gebaut -- und der 20-Byte-Satz war eine Ebenengleichung, in 935 von 935 Fällen
+
+(544) hat den Rest von Balken 2 auf zwei Formate eingegrenzt, und `.AVT` war das kleinere:
+sieben Dateien, das Format seit einer früheren Untersuchung strukturell bekannt, der
+*Verbraucher* seit (539) gelesen.
+
+### Das Byteformat, aus den `fread`-Argumenten
+
+`FUN_8c0cf654` Anweisung für Anweisung:
+
+    strcpy(pfad, <Raumname aus dem RAM>);  strcat(pfad, "ShadowVolumes\");
+    strcat(pfad, <Argument>);              strcat(pfad, ".avt");
+    f = fopen(pfad, "rb");
+
+    u16 plane_count
+    plane_count x 20 Byte
+    u16 group_count
+    group_count mal:
+        s8  a               ; danach NEGIERT
+        s8  b               ; danach NEGIERT
+        u16 sub_count
+        sub_count x 20 Byte
+
+Die Lesereihenfolge je Gruppe ist **a, b, sub_count** -- der DC legt sie in einem 8-Byte-Satz
+mit `sub_count` an +0 ab. Die frühere Notiz beschrieb diese *Speicherform*, als wäre sie die
+Dateiform (samt eines Zeigers an +4, der auf der Platte natürlich nicht steht). Auf der Platte
+ist der Gruppenkopf **vier** Byte, nicht acht.
+
+Alle fünf echten Dateien gehen mit **null Restbytes** auf.
+
+### Der 20-Byte-Satz -- die Daten entscheiden, was das Disassemblat nicht sagt
+
+Die frühere Notiz liess ihn offen: „plausibly a plane-equation shape ..., not
+disassembly-confirmed". Der Lader kopiert nur Bytes, also sagt er dazu nichts. Die Dateien
+schon:
+
+| Bytes | Inhalt | Beleg |
+|---|---|---|
+| +0x00 | `float normal[3]` | **935 von 935** Sätzen haben Länge 1.0 |
+| +0x0c | `float d` | −101241 … +99099, Weltmassstab |
+| +0x10 | vier Byte, **je nach Ebene verschieden** | s. u. |
+
+Und das letzte Feld ist der eigentliche Fund:
+
+* In den **Gruppen-Untersätzen** ist es ein echter `float`, 0 … 974.5 -- **508 von 508**
+  normalisiert, kein einziger denormal.
+* Im **Kopf-Array** ist es keiner: **364 von 427** sind denormal oder NaN. Als zwei Halbworte
+  gelesen ergibt das niedrige einen kleinen Index (336 von 427 sind 0, der Rest fast durchweg
+  ≤ 23), das hohe ein Vorzeichenwort zwischen −20 und 212.
+
+> Das widerlegt die frühere Notiz „same 20-byte shape as the top-level one". Die **Gestalt**
+> ist dieselbe -- 20 Byte, Ebenengleichung vorn. Das **letzte Feld** ist es nicht. Wer die
+> beiden Arrays über einen Kamm schert, liest in einem von beiden Müll.
+
+Die Deutung der vier Byte bleibt offen. Was hier steht, ist die Messung.
+
+### Gemessen
+
+`src/avt_loader.{c,h}`, 7 Arme (`HH_AVT_TEST=1`), keine Abweichung:
+
+    [avt-test] BEACHAREA.AVT      3428 B  Ebenen= 86 Gruppen= 6 Untersaetze= 84  Rest=0
+    [avt-test] FACTORYAREA.AVT    9144 B  Ebenen=213 Gruppen=20 Untersaetze=240  Rest=0
+    [avt-test] GASSTATION.AVT     3172 B  Ebenen= 73 Gruppen= 7 Untersaetze= 84  Rest=0
+    [avt-test] E2_HQ1.AVT         2408 B  Ebenen= 43 Gruppen= 6 Untersaetze= 76  Rest=0
+    [avt-test] MALL_SHOP.AVT       732 B  Ebenen= 12 Gruppen= 2 Untersaetze= 24  Rest=0
+    [avt-test] 5/5 Dateien gefunden, 5 davon ohne Restbytes
+    [avt-test] Einheitsnormale: 935/935
+    [avt-test] letztes Feld: Untersaetze 508/508 als float lesbar, Kopf-Array 364/427 denormal oder NaN
+    [avt-test] Kontrolle: ein Byte gekuerzt -> parse=0
+    [avt-test] aus dem Archiv: 'HEADHUNTER\SHADOWVOLUMES\BEACHAREA.AVT' -> 86 Ebenen, 6 Gruppen, 170/170 Einheitsnormalen
+
+Der Kontrollarm ist der wichtigste: eine um **ein** Byte gekürzte Datei darf nicht sauber
+aufgehen. Ohne ihn hiesse „Rest=0" nur, dass der Parser bis zum Ende gelaufen ist, nicht dass
+er das Richtige gelesen hat.
+
+**Und diesmal gibt es einen echten Archivlauf** -- nicht nur den Dateipfad: mit
+`--ahf-index 2` liest `avt_load()` `HEADHUNTER\SHADOWVOLUMES\BEACHAREA.AVT` aus dem laufenden
+Archiv, mit denselben Zahlen. Nach drei Einträgen ohne Live-Beleg ist das der Unterschied
+zwischen „der Parser stimmt" und „der Weg dahin stimmt auch".
+
+Was **nicht** belegt ist: `API[483]` selbst feuert in keinem der fünf Archive beim Kaltstart --
+der Aufruf sitzt im Raumladepfad, den dieser Port so nicht erreicht. Der Handler ist verdrahtet
+und meldet sich, wenn er drankommt.
+
+Balken 2: **99,8 % (47987 → 47994)**. Balken 3: **53,0 % → 53,2 % (329/619)**.
+
+### Nächster Schritt
+
+`.AMA`. 73 Dateien -- **exakt** der ganze verbleibende Rest von Balken 2. Der Container ist
+laut Projektnotizen geschlossen (Tabelle `0x8c13db54`), eine Laderdatei gibt es nicht.

@@ -2,6 +2,7 @@
 #include "asb_vm.h"
 #include "kamui2.h"
 #include "config.h"
+#include "camera.h"
 #include "paths.h"
 #include "shinobi.h"
 #include "audio64.h"
@@ -120,6 +121,10 @@ void game_init(void)
     config_load(config_path());
     config_apply_args();
     paths_init();
+
+    /* FUN_8c032584 -- die zehn festen Kameras, ohne die dieser Port jede
+     * Anforderung von Slot 0 oder 8 absagt (todo.md 543). */
+    camera_slots_boot();
 
     if (g_config.verbose_paths)
         paths_report();

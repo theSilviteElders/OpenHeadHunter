@@ -44519,3 +44519,101 @@ Nicht `CAMS`. Was in (541) offen blieb und es bleibt: die Sonderarbeit für Kame
 (`FUN_8c035974` bzw. `FUN_8c0339e4`+`FUN_8c033d9c`) -- und Slot 8 ist mit 82 Aufrufstellen der
 zweithäufigste des ganzen Korpus, also der einzige der beiden, der sich lohnt. Er hängt an
 `FUN_8c033d9c`, 757 Zeilen, Kameramodus 13.
+
+## (543) Warum jede Kameraanforderung abgesagt wurde: zehn Kameras, die es beim Start gibt
+
+(542) hat die Deckungslücke gezählt -- 649 `API[143]`-Stellen wählen Slots bis 218, ein Raum
+veröffentlicht eine Handvoll -- und daraus geschlossen, dass Absagen der Regelfall sein
+*müssten*. Die Zählung stimmte. Der Schluss war trotzdem am falschen Ende angesetzt.
+
+`FUN_8c032a72` prüft nämlich gar nicht, ob ein Slot **bestückt** ist. Es prüft, ob er
+**existiert**: `DAT_8c2051d0[slot] != 0`. Und zehn Slots existieren, bevor ein Skript irgendetwas
+tut.
+
+    FUN_8c032584:
+        for (i = 0; i < 0x100; i++) DAT_8c2051d0[i] = 0;
+        FUN_8c0326fc(0,  0);   FUN_8c0326fc(1,  5);
+        FUN_8c0326fc(2,  1);   FUN_8c0326fc(11, 6);
+        FUN_8c0326fc(2,  2);   FUN_8c0326fc(12, 7);
+        FUN_8c0326fc(10, 4);   FUN_8c0326fc(13, 8);
+                               FUN_8c0326fc(13, 9);
+                               FUN_8c0326fc(14, 3);   <- als letzter
+
+Zehn feste Kameras. **Und damit erklärt sich die Korpusverteilung von selbst**: `API[143]`
+wählt am häufigsten Slot 0 (94×) und Slot 8 (82×) -- genau die zwei, die es immer gibt. Dieser
+Port sagte beide ab.
+
+Die Schleife läuft über `0x100` = **256** Einträge. Dieselbe Zahl, auf die `CAMERA_SLOT_COUNT`
+in diesem Port unabhängig davon gemessen wurde (höchster Korpusindex 218). Zwei Wege, eine
+Zahl.
+
+### Die Modusflaggen, vollständig
+
+`FUN_8c0326fc(mode, slot)` legt `0x178` Byte an und baut aus dem Modus das Flaggenwort
+`inst+0xa8`, das der Bildtakt später als Verteiler benutzt:
+
+| Modus | `+0xa8` | Modus | `+0xa8` |
+|---|---|---|---|
+| 0 | `0x004` | 8 | `0x041` |
+| 1 | `0x002` | 9 | `0x001` |
+| 2 | `0x003` | 10 | `0x080` |
+| **3** | **`0x000`** | 11 | `0x100` |
+| 4 | `0x001` | 12 | `0x200` |
+| 5 | `0x008` | 13 | `0x401` |
+| 6 | `0x011` | 14 | `0x801` |
+| 7 | `0x021` | | |
+
+**Modus 3 setzt kein einziges Bit.** Er fällt durch alle vierzehn `if`s. Das ist kein Fehler
+dieser Tabelle -- es steht so im Code, und der Zehnersatz benutzt Modus 3 nicht. Der Befund
+steht hier, seine Deutung nicht.
+
+Nebenbei bestätigt die Tabelle (306) an zwei Stellen wörtlich („mode 13 sets both bit 0 and
+bit 10", „mode 14 sets bit 0 and bit 11") und ergänzt die dreizehn, die dort fehlten.
+
+### Was jetzt gebaut ist
+
+`camera_mode_flags(mode)`, `camera_slot_create(mode, slot)` (mit beiden ROM-Fehlermeldungen
+und der Suche nach dem nächsten freien Platz) und `camera_slots_boot()`, aufgerufen aus
+`game_init()`. `camera_slot_set_active()` nimmt einen **angelegten** Slot jetzt an, auch wenn
+er unbestückt ist -- so prüft es der DC. Die lebende Kamera behält dabei ihre Lage, bis jemand
+den Slot bestückt; danach schreibt `camera_slot_set_target()` wie bisher live durch.
+
+Nicht gebaut: die `0x178` Byte selbst. Dieser Port hält je Slot, was er braucht; Modus und
+Flaggen kommen dazu, damit die Arbeit an den Modushandlern nicht wieder raten muss.
+
+### Gemessen
+
+`sdk/impl/camera.c`, 20 Arme (`HH_CAMSWITCH_TEST=1`), keine Abweichung. Die neuen:
+
+    [camswitch-test] Modusflaggen: 15/15 stimmen, Modus 3 = 0x000 (kein Bit), Modus 13 = 0x401
+    [camswitch-test] Zehnersatz: 10 angelegt, 10 belegte Slots, Slot 0 Modus 0, Slot 8 Modus 13 (Flaggen 0x401)
+    [camswitch-test] Slot 8 doppelt -> -1, freier Platz -> 10
+    [camswitch-test] Slot 8 unbestueckt, aber angelegt -> angewendet
+    [camswitch-test] Slot 10 weder angelegt noch bestueckt -> Slot unbestueckt
+
+Der Zehnersatz wird nicht an seiner Anzahl geprüft, sondern **Slot für Slot am Modus** -- eine
+Zehn wäre auch mit zehn falschen Modi vereinbar. Und Arm 10 hat seinen Kontrollfall direkt
+daneben: Slot 8 wird angenommen, Slot 10 im selben Zustand abgesagt. Sonst würde der Arm nur
+zeigen, dass die Umschaltung überhaupt etwas annimmt.
+
+Der Test leert die Slottabelle mehrfach und stellt am Ende den Startzustand wieder her --
+sonst misst der nächste Lauf den Test statt das Spiel.
+
+### Was NICHT belegt ist
+
+Zum dritten Mal in Folge keine Live-Bestätigung: weder der Vorgabelevel noch `LICENCE_A01`
+wählen in diesem Port überhaupt eine Kamera. Die zehn Slots existieren jetzt, aber niemand
+fragt nach ihnen. Was sich zeigen lässt, ist der Selbsttest; was sich nicht zeigen lässt, ist
+die Wirkung im Spiel.
+
+Offen: `FUN_8c032584` läuft im DC vermutlich je Level, hier einmal beim Start. Solange nichts
+Slots löscht, ist das dasselbe -- aber es ist eine Annahme, keine Messung.
+
+Balken 3 unverändert bei **53,0 % (328/619)**.
+
+### Nächster Schritt
+
+Jetzt lohnt sich `FUN_8c036f40`, der Bildtakt-Verteiler (207 Zeilen): die Flaggen, nach denen
+er verzweigt, existieren in diesem Port ab sofort. Seine billigsten Zweige sind Bit `0x4`
+(Modus 0, Slot 0 -- der häufigste des Korpus, und der Zweig, der den ganzen Matrixbau
+überspringt) und Bit `0x1` (der gemeinsame Nachschritt `FUN_8c03679c`).

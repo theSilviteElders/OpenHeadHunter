@@ -1,4 +1,5 @@
 #include "acm_play.h"
+#include "follow_job.h"
 #include "scene_manager.h"
 #include <stdio.h>
 #include <string.h>
@@ -92,6 +93,9 @@ void scene_update(float dt)
      * Spielmodus 0x17 und laeuft in derselben Hauptschleife wie alles
      * andere. Tut nichts, solange keine Szene laeuft. */
     acm_play_tick(dt);
+    /* Positions-Folgeauftraege (API[40]/[41], todo.md 553) -- der DC
+     * arbeitet sie in FUN_8c0a1340 je Bild ab. */
+    follow_job_tick();
 }
 
 void scene_render(void)

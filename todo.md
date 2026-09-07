@@ -45243,3 +45243,84 @@ Die restlichen „kein Leser"-Absagen mit der (549)-Methode durchgehen: `asb_api
 `:13445`, `:21859` nennen je „zwei Schreiber, keinen Leser". Für jede prüfen, ob ein
 Konstruktor die Adresse in ein Objekt legt -- und wenn nicht, ob ein Nachbarsymbol die Notiz
 in die Irre geführt hat wie hier.
+
+---
+
+## (551) API[306] ist der tote Zwilling von API[234] -- „kein Leser" war richtig, „unklar" nicht
+
+(550)s nächster Schritt: die restlichen „kein Leser"-Absagen mit der Methode aus (549)
+durchgehen. `API[306]` (`set_global_8c24440c`) trug seit (527) den Vermerk „zwei Schreiber,
+kein Leser im ganzen ausgelieferten Abbild -- nicht unklar, sondern folgenlos".
+
+Der erste Teil hält. Der zweite nicht.
+
+### Es ist kein einzelnes Global, sondern das vierte Wort eines Satzes
+
+`FUN_8c08b7c8`, disassembliert:
+
+```
+fmov  fr4,@r15                                  ; den Float-Parameter sichern
+r1 = 0x8c244400 ; r2 = r15+8 ; r0 = 12
+jsr FUN_8c123e20                                ; memcpy(0x8c244400 <- Stapel, 12)
+fmov @r15,fr3 ; fmov fr3,@0x8c24440c
+```
+
+Also **Vektor (3 Float) bei `0x8c244400` plus Skalar bei `0x8c24440c`** -- ein 16-Byte-Satz.
+Die alte Notiz hat nur sein letztes Wort gesucht und deshalb nur seine Schreiber gefunden. Das
+ist genau die Falle aus (550), einen Eintrag später wieder.
+
+### Und der Satz ist der feldgleiche Schatten von API[234]s Satz
+
+Der lebende liegt zwölf Kilobyte weiter:
+
+| Adresse | was | Literalverweise |
+|---|---|---|
+| `0x8c248360` | Flagge „steht an" | 7 |
+| `0x8c248364` | Skalar | 7 |
+| `0x8c248368` | Vektor (3 Float) | 8 |
+| `0x8c248374` | Skalar | 8 |
+
+`FUN_8c0957b4` schreibt ihn und setzt die Flagge; **`FUN_8c026048` ist einer seiner Aufrufer --
+und das ist `API[234]`**, `set_next_level_spawn(camera_slot, x, y, z, yaw_deg)`, in diesem Port
+seit langem implementiert. `FUN_8c09568c` wendet den Satz an, und zwar je nach Spielmodus
+(`FUN_8c073980`): Modus 6 (MOTORBIKE) nach `_DAT_8c2e1570+8`, Modus 5 woandershin.
+
+Der Schatten hat **zwei** Verweise je Feld, beide Schreiber. Und die Kopie läuft nur in eine
+Richtung: `FUN_8c094e6c`, die Levelinitialisierung, macht
+
+```c
+memcpy(0x8c244400 <- 0x8c248368, 12);   [0x8c24440c] = [0x8c248374];
+```
+
+Der Schatten wird also **aus dem lebenden Satz gesättigt** und danach von `API[306]`
+überschrieben -- und nie zurückgelesen.
+
+### Die Aufrufstelle bestätigt es
+
+`S27_HQ_1.ASB` ist die einzige im Korpus:
+
+```
+76  PUSH_FLT  -11774     77  PUSH_FLT  298     78  PUSH_FLT  539     79  PUSH_FLT 0
+80  CALL_API  306
+```
+
+Drei Weltkoordinaten und eine Null -- dieselbe Gestalt wie `API[234]`s `(x, y, z, yaw)`.
+
+> **Merksatz: „ein Global ohne Leser" ist erst dann eine Antwort, wenn man weiß, dass es EIN
+> Global ist.** Zweimal hintereinander in dieser Sitzung war die untersuchte Adresse ein
+> einzelnes Wort eines größeren Satzes -- (550) das erste, (551) das letzte. Die Gegenprobe
+> kostet eine Zeile: den Schreiber lesen und sehen, wie viele Bytes er anfasst.
+
+`API[306]` heißt jetzt `set_next_level_spawn_shadow` und bleibt inert -- aber aus einem genauen
+Grund: **das Ziel ist ein toter Zwilling**. Wer die Startposition setzen will, nimmt `API[234]`,
+und das tut dieser Port bereits.
+
+Balken unverändert (53,2 %): ein Handler, dessen Ziel im Original folgenlos ist, darf nicht
+zählen -- ihn zu „verdrahten" hieße, einen Puffer zu füllen, den auch die Dreamcast nie liest.
+
+### Nächster Schritt
+
+Die zwei verbleibenden Absagen derselben Gestalt: `_DAT_8c2e1d6c` (API[245], todo 524) und
+`_DAT_8c25c104` (509). Beide sind als „zwei Schreiber, null Leser" notiert. Für beide dieselbe
+Gegenprobe: wie viele Bytes fasst ihr Schreiber an, und gibt es einen gleich geformten Satz
+anderswo mit Lesern?

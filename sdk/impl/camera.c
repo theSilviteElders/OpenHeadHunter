@@ -6,6 +6,7 @@
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 /* Die Matrizen des letzten camera_apply() -- siehe camera.h. */
 static float g_world_proj[16];
 static float g_world_view[16];
@@ -595,4 +596,172 @@ int camera_slot_get_rotation(int idx, float out[3])
 int camera_slot_get_active(void)
 {
     return g_cam_active_slot;
+}
+
+/* ---------------------------------------------------------------------------
+ * FUN_8c037520 -- der Umschaltvorgang. Siehe camera.h fuer die Grundwahrheit.
+ * ------------------------------------------------------------------------- */
+
+static int g_cam_selected;    /* _DAT_8c2055d0 -- BSS, also 0 beim Start */
+static int g_cam_switch_gate; /* _DAT_8c2051c8 -- dito */
+
+int  camera_slot_selected(void)        { return g_cam_selected; }
+int  camera_slot_switch_gate(void)     { return g_cam_switch_gate; }
+void camera_slot_set_switch_gate(int v){ g_cam_switch_gate = v; }
+
+void camera_slot_switch_reset(void)
+{
+    g_cam_selected    = 0;
+    g_cam_switch_gate = 0;
+}
+
+CameraSwitchResult camera_slot_request(int slot, int game_mode)
+{
+    if (slot == g_cam_selected) return CAMERA_SWITCH_SAME;
+
+    if (game_mode == CAMERA_MODE_BLOCKS_SWITCH && slot != CAMERA_SLOT_MODE14_ONLY)
+        return CAMERA_SWITCH_MODE_BLOCKED;
+
+    if (game_mode != 2 && game_mode != 3 && g_cam_switch_gate != 0) {
+        g_cam_selected = slot;
+        return CAMERA_SWITCH_DEFERRED;
+    }
+
+    /* `FUN_8c032a72`s eigener Fruehausstieg -- getrennt von der Absage, weil
+     * `camera_slot_set_active()` fuer beides 0 liefert. */
+    if (slot == camera_slot_get_active()) {
+        g_cam_selected = slot;
+        return CAMERA_SWITCH_ALREADY_ACTIVE;
+    }
+
+    /* Slot 8 laeuft im DC hier noch durch FUN_8c0339e4 + FUN_8c033d9c
+     * (Kameramodus 13). Dieser Port hat den Handler nicht; die Umschaltung
+     * findet trotzdem statt, nur ohne dessen Vorarbeit. */
+    if (camera_slot_set_active(slot)) {
+        g_cam_selected = slot;
+        return CAMERA_SWITCH_APPLIED;
+    }
+    /* BENANNTE ABWEICHUNG, siehe camera.h: bei einer Absage bleibt das
+     * Anforderungsregister stehen. */
+    return CAMERA_SWITCH_DECLINED;
+}
+
+/* ------------------------------------------------------------------ */
+
+static int g_cs_fail;
+static void cs_chk(int ok, const char *what)
+{ if (!ok) { g_cs_fail++; fprintf(stderr, "[camswitch-test] ABWEICHUNG: %s\n", what); } }
+
+static const char *cs_name(CameraSwitchResult r)
+{
+    switch (r) {
+    case CAMERA_SWITCH_APPLIED:      return "angewendet";
+    case CAMERA_SWITCH_SAME:         return "schon gewaehlt";
+    case CAMERA_SWITCH_MODE_BLOCKED: return "Modus 14 sperrt";
+    case CAMERA_SWITCH_DEFERRED:     return "aufgeschoben";
+    case CAMERA_SWITCH_ALREADY_ACTIVE: return "schon aktiv";
+    case CAMERA_SWITCH_DECLINED:     return "Slot unbestueckt";
+    }
+    return "?";
+}
+
+void camera_slot_switch_selftest(void)
+{
+    CameraSwitchResult r;
+
+    if (!getenv("HH_CAMSWITCH_TEST")) return;
+    g_cs_fail = 0;
+
+    /* Zwei bestueckte Slots anlegen, damit die Umschaltung etwas zu tun hat. */
+    camera_slot_switch_reset();
+    camera_slot_set_target(5,  1.0f, 2.0f, 3.0f);
+    camera_slot_set_target(6,  4.0f, 5.0f, 6.0f);
+    camera_slot_set_target(60, 4.0f, 5.0f, 6.0f);
+    camera_slot_set_target(61, 4.0f, 5.0f, 6.0f);
+    camera_slot_set_target(62, 4.0f, 5.0f, 6.0f);
+
+    /* 1 -- Modus 14 laesst nur Slot 5 durch. Kontrollfall im selben Modus. */
+    camera_slot_switch_reset();
+    r = camera_slot_request(6, CAMERA_MODE_BLOCKS_SWITCH);
+    fprintf(stderr, "[camswitch-test] Modus 14, Slot 6 -> %s (angefordert %d)\n",
+            cs_name(r), camera_slot_selected());
+    cs_chk(r == CAMERA_SWITCH_MODE_BLOCKED && camera_slot_selected() == 0,
+           "Modus 14 sperrt Slot 6 UND schreibt das Register nicht");
+    r = camera_slot_request(CAMERA_SLOT_MODE14_ONLY, CAMERA_MODE_BLOCKS_SWITCH);
+    fprintf(stderr, "[camswitch-test] Modus 14, Slot 5 -> %s (angefordert %d)\n",
+            cs_name(r), camera_slot_selected());
+    cs_chk(r == CAMERA_SWITCH_APPLIED && camera_slot_selected() == 5,
+           "Modus 14 laesst Slot 5 durch");
+
+    /* 2 -- Derselbe Slot noch einmal ist ein Nichtstun. */
+    r = camera_slot_request(5, 0);
+    fprintf(stderr, "[camswitch-test] Slot 5 erneut -> %s\n", cs_name(r));
+    cs_chk(r == CAMERA_SWITCH_SAME, "gleicher Slot = nichts");
+
+    /* 3 -- Das Tor: gesetzt schiebt es auf, ausser in Modus 2 und 3. */
+    camera_slot_switch_reset();
+    camera_slot_set_switch_gate(1);
+    r = camera_slot_request(62, 0);
+    fprintf(stderr, "[camswitch-test] Tor=1, Modus 0, Slot 62 -> %s "
+                    "(angefordert %d, angewendet %d)\n",
+            cs_name(r), camera_slot_selected(), camera_slot_get_active());
+    cs_chk(r == CAMERA_SWITCH_DEFERRED && camera_slot_selected() == 62
+           && camera_slot_get_active() != 62,
+           "aufgeschoben, aber angefordert");
+    camera_slot_switch_reset();
+    camera_slot_set_switch_gate(1);
+    r = camera_slot_request(6, 2);
+    fprintf(stderr, "[camswitch-test] Tor=1, Modus 2, Slot 6 -> %s\n", cs_name(r));
+    cs_chk(r == CAMERA_SWITCH_APPLIED, "Modus 2 umgeht das Tor");
+    camera_slot_switch_reset();
+    camera_slot_set_switch_gate(1);
+    r = camera_slot_request(60, 3);
+    fprintf(stderr, "[camswitch-test] Tor=1, Modus 3, Slot 60 -> %s\n", cs_name(r));
+    cs_chk(r == CAMERA_SWITCH_APPLIED, "Modus 3 umgeht das Tor");
+
+    /* 4 -- Das Tor ist beim Start 0, und dann schiebt nichts auf. */
+    camera_slot_switch_reset();
+    fprintf(stderr, "[camswitch-test] Tor beim Start: %d\n", camera_slot_switch_gate());
+    cs_chk(camera_slot_switch_gate() == 0, "Tor startet auf 0 (BSS)");
+    r = camera_slot_request(61, 0);
+    fprintf(stderr, "[camswitch-test] Tor=0, Modus 0, Slot 61 -> %s\n", cs_name(r));
+    cs_chk(r == CAMERA_SWITCH_APPLIED, "Tor 0 laesst durch");
+    /* Kontrollfall zum dritten Ausgang: derselbe Slot noch einmal, aber ueber
+     * ein zurueckgesetztes Anforderungsregister -- die Anforderung kommt
+     * durch, die Anwendung meldet "schon aktiv" statt "unbestueckt". */
+    camera_slot_switch_reset();
+    r = camera_slot_request(61, 0);
+    fprintf(stderr, "[camswitch-test] Slot 61 erneut, Register frisch -> %s\n",
+            cs_name(r));
+    cs_chk(r == CAMERA_SWITCH_ALREADY_ACTIVE,
+           "schon aktiv ist keine Absage");
+
+    /* 5 -- Eine Absage laesst BEIDE Register stehen. Das ist die benannte
+     *      Abweichung vom DC (siehe camera.h); Arm 3 zeigt getrennt davon,
+     *      dass die zwei Register wirklich zwei sind. */
+    camera_slot_switch_reset();
+    r = camera_slot_request(199, 0);   /* nie bestueckt */
+    fprintf(stderr, "[camswitch-test] unbestueckter Slot 199 -> %s "
+                    "(angefordert %d, angewendet %d)\n",
+            cs_name(r), camera_slot_selected(), camera_slot_get_active());
+    cs_chk(r == CAMERA_SWITCH_DECLINED && camera_slot_selected() != 199
+           && camera_slot_get_active() != 199,
+           "Absage schreibt kein Register fest");
+
+    /* 6 -- Die benannte Abweichung, an ihrem Schadensfall gemessen: ein
+     *      unbestueckter Slot darf sich nicht selbst dauerhaft sperren. */
+    camera_slot_switch_reset();
+    r = camera_slot_request(198, 0);
+    cs_chk(r == CAMERA_SWITCH_DECLINED, "Slot 198 zunaechst unbestueckt");
+    camera_slot_set_target(198, 9.0f, 9.0f, 9.0f);   /* jetzt bestueckt */
+    r = camera_slot_request(198, 0);
+    fprintf(stderr, "[camswitch-test] Slot 198: erst Absage, dann bestueckt -> %s "
+                    "(angefordert %d, angewendet %d)\n",
+            cs_name(r), camera_slot_selected(), camera_slot_get_active());
+    cs_chk(r == CAMERA_SWITCH_APPLIED && camera_slot_get_active() == 198,
+           "eine Absage sperrt den Slot nicht dauerhaft");
+
+    camera_slot_switch_reset();
+    fprintf(stderr, "[camswitch-test] %s (%d Abweichungen)\n",
+            g_cs_fail ? "FEHLER" : "in Ordnung", g_cs_fail);
 }

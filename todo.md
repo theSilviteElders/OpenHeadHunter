@@ -44364,3 +44364,110 @@ Balken 3: **52,3 % → 53,0 % (328/619)**.
 Kameraplatzwechsel `FUN_8c032a72`: er ist der einzige fehlende Baustein in **zwei** frisch
 gelesenen Systemen (dem Tor hier und dem Rennabschluss aus `FUN_8c093e8c`), und die
 Kameraplatztabelle `0x8c2051d0` ist längst belegt.
+
+## (541) Der Kamerawechsel: zwei Register, drei Ausgänge -- und eine Kopie, die sich selbst schiessen würde
+
+Der Schluss von (540) nannte `FUN_8c032a72` als billigsten nächsten Baustein: er fehlt in zwei
+frisch gelesenen Systemen, und die Kameraplatztabelle `0x8c2051d0` ist längst belegt. Beim
+Lesen stellte sich heraus, dass nicht `FUN_8c032a72` das Fehlende ist, sondern die Schicht
+darüber.
+
+    FUN_8c037520(slot):
+        m = spielmodus();
+        if (_DAT_8c2055d0 == slot) return;              ; schon angefordert
+        if (spielmodus() == 0xe && slot != 5) return;   ; Modus 14 laesst nur 5
+        _DAT_8c2055d0 = slot;                           ; ANGEFORDERT
+        if (m != 2 && m != 3 && _DAT_8c2051c8 != 0) return;
+        _DAT_8c205968 = 0;
+        if (slot == 8) { FUN_8c0339e4(0, ...); FUN_8c033d9c(...); }
+        FUN_8c032a72(slot);                             ; ANGEWENDET
+
+### Was `camera.h` bisher falsch sagte
+
+Der Kopf von `camera.h` beschrieb `_DAT_8c2055d0` als „which slot drives the live camera".
+Das sind **zwei** Register:
+
+* `_DAT_8c2055d0` -- der **angeforderte** Slot. `FUN_8c037520` schreibt ihn, *bevor* es
+  entscheidet, ob überhaupt umgeschaltet wird.
+* `DAT_8c14884c` -- der **angewendete** Slot. Nur `FUN_8c032a72` schreibt ihn.
+
+Und dieser Port hatte einen Wahrheitswert, wo der DC **drei** Ausgänge hat.
+`camera_slot_set_active()` gibt 0 zurück für „schon dort" *und* für „unbestückt".
+`FUN_8c032a72` steigt bei `DAT_8c14884c == slot` früh aus und stellt dabei zwei Globale
+wieder her -- das ist kein Nein.
+
+> **Der Selbsttest hat den Unterschied selbst gefunden.** Zwei Arme meldeten „Slot
+> unbestückt" für einen Slot, den der Arm davor gerade bestückt und aktiviert hatte. Ein
+> Rückgabewert, der zwei Dinge heisst, sieht erst dann falsch aus, wenn zwei Arme ihn
+> unterschiedlich brauchen.
+
+### Die wörtliche Kopie wäre ein Selbstschuss gewesen
+
+Der DC schreibt `_DAT_8c2055d0 = slot` **vor** dem tiefen Zweig -- also auch dann, wenn
+`FUN_8c032a72` gleich darauf `"%d No such camera!"` meldet. Im DC ist das folgenlos: dort füllt
+das AGD des Raums die Kameratabelle, bevor ein Skript wählt, und der Fall tritt nicht ein.
+
+Hier ist er der **Normalfall** -- dieser Port lädt `CAMS` noch nicht, und `camera.h` sagt das
+selbst („will decline those and keep the current camera"). Eine wörtliche Kopie hätte
+bedeutet: die erste Absage für Slot N sperrt jede spätere Anforderung desselben Slots als
+„schon angefordert", auch nachdem er bestückt wurde. Deshalb schreibt `camera_slot_request()`
+das Anforderungsregister bei einer Absage **nicht** -- benannte Abweichung, und Arm 6 misst
+genau diesen Schadensfall: Slot 198 wird abgesagt, dann bestückt, dann angewendet.
+
+> Das ist die Umkehrung der üblichen Regel. Sonst gilt „den Originalfehler weder reparieren
+> noch kopieren" (509). Hier ist es kein Originalfehler, sondern eine Annahme des Originals
+> über seine eigene Ladereihenfolge -- und die gilt in diesem Port nicht.
+
+### Was jetzt gebaut ist
+
+`camera_slot_request(slot, spielmodus)` in `sdk/impl/camera.c`, mit fünf Ausgängen
+(`angewendet` / `schon gewählt` / `Modus 14 sperrt` / `aufgeschoben` / `unbestückt`), den
+beiden Registern und dem Tor `_DAT_8c2051c8`. `API[143]` und `API[144]` gehen jetzt
+hindurch -- die Modus-14-Sperre stand in `api_143`s Kommentar seit 2026-07-29 als „not
+modeled", und in todo.md (306) sogar zweimal.
+
+`_DAT_8c2051c8` bekommt **keinen Namen**, nur einen Setzer. Es liegt oberhalb des Abbilds
+(BSS, also 0 beim Start), und mit 0 ist die Bedingung immer falsch -- der tiefe Zweig läuft.
+Keiner seiner fünf Leser sagt eindeutig, was es bedeutet, wenn es gesetzt ist.
+
+Das Starttor aus (540) ruft `FUN_8c032a72` **direkt**, nicht über `FUN_8c037520` -- das Tor
+mit der Modus-14-Sperre gilt dort also nicht. `race_gate_begin()` schaltet entsprechend
+bedingungslos um.
+
+### Gemessen
+
+`sdk/impl/camera.c`, 13 Arme (`HH_CAMSWITCH_TEST=1`), keine Abweichung:
+
+    [camswitch-test] Modus 14, Slot 6 -> Modus 14 sperrt (angefordert 0)
+    [camswitch-test] Modus 14, Slot 5 -> angewendet (angefordert 5)
+    [camswitch-test] Tor=1, Modus 0, Slot 62 -> aufgeschoben (angefordert 62, angewendet 5)
+    [camswitch-test] Tor=1, Modus 2, Slot 6 -> angewendet
+    [camswitch-test] Tor=1, Modus 3, Slot 60 -> angewendet
+    [camswitch-test] Slot 61 erneut, Register frisch -> schon aktiv
+    [camswitch-test] unbestueckter Slot 199 -> Slot unbestueckt (angefordert 0, angewendet 61)
+    [camswitch-test] Slot 198: erst Absage, dann bestueckt -> angewendet
+    [camswitch-test] in Ordnung (0 Abweichungen)
+
+Arm 1 hat seinen Kontrollfall im selben Spielmodus: Slot 6 wird gesperrt, Slot 5 nicht -- sonst
+wäre „gesperrt" auch mit einer kaputten Umschaltung vereinbar. Arm 3 zeigt das Tor an drei
+Spielmodi statt an einem. Arm 4 misst, dass das Tor beim Start wirklich 0 ist, statt es
+anzunehmen.
+
+### Was NICHT belegt ist
+
+Wieder keine Live-Bestätigung: der Vorgabelevel und `LICENCE_A01` wählen in diesem Port
+überhaupt keine Kamera -- null `[camera]`-Zeilen in beiden Läufen, vor und nach der Änderung.
+Es gibt hier also auch nichts zu verschlechtern, aber eben auch nichts zu zeigen.
+
+Nicht umgesetzt bleiben: die Sonderarbeit für Slot 7 und 8 (`FUN_8c035974` bzw.
+`FUN_8c0339e4`+`FUN_8c033d9c`, die grossen Kameramodushandler aus (306)) und
+`FUN_8c0238a8`s Eigenheit, in Modus 14 das **angewendete** Register trotzdem zu setzen, ohne
+umzuschalten -- hier würde das Register gegen die lebende Kamera lügen.
+
+Balken 3 unverändert bei **53,0 % (328/619)**: `API[143]`/`[144]` waren schon vorher wirksam.
+
+### Nächster Schritt
+
+Die AGD-`CAMS`-Blöcke. Sie sind der Grund, warum in diesem Port fast jede Kameraanforderung
+abgesagt wird, und `agd_loader.h` beschreibt den Slot-Index bereits -- der Lader ist da, der
+`CAMS`-Zweig fehlt. Danach hätte die Umschaltung aus (541) überhaupt erst etwas zu schalten.

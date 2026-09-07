@@ -44089,3 +44089,156 @@ Die anderen sechs Modi hängen am Menü-Widget (`FUN_8c11d350` anlegen, `FUN_8c1
 große Brocken -- und es ist dasselbe, das laut (176) Ereignis 0x19 auslöst. Davor liegt
 billiger: die drei `bike_control_*` (`API[516]`/`[517]`/`[518]`, je 79 Aufrufe in denselben 17
 Leveln), die die neue Rangliste direkt darunter zeigt.
+
+## (539) Was gezeichnet wird: Schattenvolumen -- und die Vorlage lag im RAM
+
+(483) hatte `API[154]` seinen Leser gegeben und die eigentliche Frage stehen lassen: *was*
+zeichnet `FUN_8c0c4ce0` mit diesen Feldern? Der Eintrag notierte den Verdacht „Schatten" aus
+der Nachbarschaft und verwarf ihn ausdrücklich -- „Nachbarschaft ist in diesem Projekt schon
+oft danebengegangen".
+
+Der Grund, warum die Frage offen blieb, steht auch da: `FUN_8c0c4ce0` schiebt Pakete aus
+Vorlagen bei `0x8c207340` und `0x8c207540` in die TA-Warteschlange, und **beide liegen im
+RAM**. Das Abbild endet bei `0x8c189340`; ihr Inhalt ist aus den Daten nicht zu lesen.
+
+Was zu lesen ist, ist ihr **Erbauer**. Ein Literalscan über das Abbild nach `0x8c207340`
+findet genau zwei Stellen: den Literalpool von `FUN_8c0c4ce0` selbst -- und
+`FUN_8c03f256`.
+
+### Der Erbauer sagt es in zwei Zeilen
+
+`FUN_8c03f256` baut sechsmal dasselbe:
+
+    memset(ctx = 0x8c207130, 0, 0x90);      ; KMSTRIPCONTEXT
+    ctx[0x00] = 0x90; ctx[0x04] = <Liste>;
+    ctx[0x08] = ctx[0x20] = ctx[0x2c] = 0;
+    memset(kopf, 0, 0x40);                   ; KMSTRIPHEAD
+    _kmGenerateStripHead(kopf, ctx);
+    _kmChangeStripModifierInstruction(kopf, <Instruktion>);
+
+| Kopf | Liste | Instruktion |
+|---|---|---|
+| `0x8c2071c0` | 1 | 0 |
+| `0x8c207200` | 1 | 0 |
+| `0x8c207240` | 1 | `0x20000000` |
+| `0x8c207280` | 3 | 0 |
+| `0x8c2072c0` | 3 | 0 |
+| `0x8c207300` | 3 | `0x20000000` |
+
+Dass das **Modifier Volumes** sind, sagt nicht der FID-Name, sondern der Rumpf von
+`_kmGenerateStripHead` (0x8c15ac20):
+
+    kopf[0] = (ctx[1] & 7) << 24 | (ctx[2] & 3) << 16 | v | 0x80804000;
+    kopf[1] = (ctx[8] & 3) << 27 | ctx[0xb] | 0x20000;
+    v = (ctx[0xb] & 0xe0000000) ? 0x40 : 0;
+
+`(ctx[1] & 7) << 24` sind die Bits 24-26 des Parameter Control Word -- die Listennummer des
+PowerVR2-Tile-Accelerators. Deren Nummerierung ist Hardware: 0 Opaque, **1 Opaque Modifier
+Volume**, 2 Translucent, **3 Translucent Modifier Volume**, 4 Punch Through. Und
+`_kmChangeStripModifierInstruction` schreibt in die Bits 29-31 des ISP-Worts und setzt dabei
+PCW-Bit 6 -- das Volume-Bit -- genau dann, wenn die Instruktion ungleich null ist.
+`0x20000000` ist auf dieser Hardware „inside last polygon": **das letzte Dreieck des
+Volumens**.
+
+Danach füllt `FUN_8c03f256` die Vertex-Vorlage bei `0x8c207340` mit dem PCW `0xf0000000`
+(ParaType 7 = Vertex, EndOfStrip) und einem Dreieck weit ausserhalb des Bildes, und ruft
+`_kmSetCheapShadowMode(0x99)`.
+
+### Und der Zeichner passt exakt dazu
+
+    if (*(u8*)(netz+24) == 1) { schritt = rec[0..2]; goto zeichnen; }   ; Netztyp 1
+    laenge = (u16)rec[0x0e];  if (laenge == 0) return;                  ; API[154]
+    if (!(pos.z > 70)) return;                                          ; Nahgrenze
+    if (-0.01 > richtung.z) {                                           ; Wurf zur Kamera
+        a = richtung.z * laenge;  b = pos.z + a - 70;
+        if (0 > b) laenge *= 1 - b/a;                                   ; Spitze auf z = 70
+    }
+    schritt = normalize(richtung) * (laenge / (s8)rec[0x0c]);           ; API[155]
+  zeichnen:
+    for (i = 0; i < N; i++) {
+        für jeden Strip:  kopf 0x8c2071c0 + Vorlage
+                          kopf 0x8c207200 + FUN_8c011c18(echte Dreiecke)
+                          kopf 0x8c207240 + Vorlage
+        versatz += schritt;
+    }
+
+`FUN_8c011c18` schreibt zweimal je Durchlauf `0xf0000000` -- dieselbe Vertex-Kennung wie die
+Vorlage. Die Vorlagen öffnen und schliessen also das Volumen: alle echten Dreiecke laufen
+unter Instruktion 0, das Schlussdreieck unter Instruktion 1. Genau die Vorschrift des
+PowerVR2.
+
+**`API[154]` ist die Wurflänge des Schattens, `API[155]` die Zahl der Extrusionsscheiben.**
+Der Verdacht aus (483) war richtig -- aber er ist jetzt nicht mehr Nachbarschaft, sondern
+gelesen.
+
+### Vier Korrekturen an der eigenen Doku
+
+1. **`API[153]` quadriert nicht.** todo.md Zeile 371 las `FUN_8c023bb0` als „pops a float,
+   **squares** it". Das war Ghidras `PR=1`-Zweig, also der tote Doppelpräzisions-Pfad. Das
+   Disassemblat zeigt `fmul` mit `DAT_8c023bdc = 2.55`: das Skript übergibt **Prozent**,
+   0..100 wird 0..255. Der Startwert `0x99` = 153 sind mithin 60 %.
+2. **„HUD/marker-adjacent sub-record" fällt.** Nichts an `obj+0x1b8` berührt eine Anzeige.
+3. **`API[156]` hat einen Leser.** Der Handler sagte „no traced reader" für
+   `_DAT_8c148cb0`. Der Leser ist `FUN_8c0c4ce0` bei `0x8c0c4d5e`: das Global entscheidet, ob
+   die Wurfrichtung vor der Rechnung in den Kameraraum gedreht wird. Es ist eine **Raumwahl
+   für die Schattenrichtung**.
+4. **`API[154]`s Etikett** hiess seit (483) `set_draw_gate_and_scale` -- eine Beschreibung der
+   Gestalt, weil die Sache fehlte. Jetzt `set_shadow_length`.
+
+### Zwei Befunde, die als Frage stehenbleiben
+
+* Der zweite 32-Byte-Block kommt aus `0x8c207540`. Ein Literalscan über das ganze Abbild
+  findet diese Adresse **genau einmal**: im Literalpool von `FUN_8c0c4ce0` selbst. Niemand
+  beschreibt sie. Ein Modifier-Volume-Vertex ist 64 Byte, die Vorlage bei `0x8c207340` ist bis
+  `+0x24` gefüllt -- ihre zweite Hälfte läge bei `0x8c207360`, nicht `0x207540`. Ob im
+  Original eine Konstante vertippt ist oder der Block bewusst leer bleibt, sagt der Code
+  nicht. Hier steht der Befund, nicht die Deutung.
+* Die drei Köpfe der **durchscheinenden** Liste (`0x8c207280`/`2c0`/`300`) werden gebaut und
+  von niemandem benutzt -- derselbe Scan findet sie nur im Erbauer. Das Spiel wirft nur opake
+  Volumen.
+
+### Gemessen
+
+`src/shadow_volume.{c,h}`, 22 Arme (`HH_SHADOW_TEST=1`), keine Abweichung:
+
+    [shadow-test] Tor: Laenge 0 -> 0 Scheiben, Laenge 300 -> 6
+    [shadow-test] Nahgrenze: z=70.0 -> 0, z=70.1 -> 6
+    [shadow-test] Schritt: n=6 step=(0.000, -50.000, 0.000)
+    [shadow-test] Normalisierung: dir=(0,-3,0) -> (0.000, -50.000, 0.000)
+    [shadow-test] Klemmung: n=5 step.z=-26.0000 Spitze z=70.0000
+    [shadow-test] Kein Klemmen bei dir.z=0: step=(-60.000, 0.000, 0.000)
+    [shadow-test] Faktor ueber 50959 geklemmte Faelle: min=0.000167 max=0.999948
+    [shadow-test] Netztyp 1: n=3 step=(7.0, -8.0, 9.0)
+    [shadow-test] Netztyp 0, gleicher Satz: 0
+    [shadow-test] Feldbreiten: Laenge 65836 -> 300, Scheiben 200 -> -56
+    [shadow-test] Intensitaet 60% -> 153, ROM-Startwert 153
+    [shadow-test] Koepfe: 3 opak, 3 durchscheinend, 2 mit Schlussinstruktion
+    [shadow-test] in Ordnung (0 Abweichungen)
+
+Arm 5 prüft die Klemmung nicht an der Formel, sondern an ihrem **Zweck**: er rechnet die
+Schattenspitze aus dem Ergebnis zurück und verlangt exakt `z = 70`. Arm 6 ist sein
+Kontrollfall -- dieselbe Lage, `dir.z = 0`, keine Klemmung.
+
+Arm 7 misst statt zu behaupten: die Zeile `if (0 > laenge) return` nach der Klemmung ist
+**unerreichbar**. Aus `a = dir.z·len < 0` und `b = a + (z-70)` mit `z > 70` folgt `a < b < 0`,
+also `b/a` in (0,1), also Faktor in (0,1). Der Arm fährt 50 959 tatsächlich geklemmte Fälle
+ab und misst den Faktor zwischen 0,000167 und 0,999948 -- er wird nie null oder negativ.
+
+### Live, nicht nur im Testrahmen
+
+    ./headhunter --ahf-index 10 --scene 1
+    [shadow] API[154]: Objekt 346 Wurflaenge 300
+    [shadow] API[154]: Objekt 359 Wurflaenge 0 (kein Schatten)
+
+`LICENCE_A01`, genau die zwei Werte, die die Korpusanalyse für dieses Archiv vorhergesagt hat
+(63 cd1-Stellen, nur 0 und 300). Das Vorhersage-Ergebnis-Paar ist der Beleg, nicht der
+Selbsttest allein.
+
+Balken 3: **51,9 % → 52,3 % (324/619)**.
+
+### Nächster Schritt
+
+Der Zeichenweg fehlt weiter -- Modifier Volumes sind PowerVR2-Hardware, und das ist derselbe
+Umbau, den der Leuchtvorrat aus (533) schon offen hat. Billiger liegt die neue Rangliste:
+die drei `bike_control_*` (`API[516]`/`[517]`/`[518]`, je 79 Aufrufe in denselben 17
+`LICENCE_*`-Leveln), deren Rollen bis heute nicht unterschieden sind.

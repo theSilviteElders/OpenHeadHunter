@@ -367,12 +367,23 @@ typedef struct {
      * (`src/ama_loader.c`) -- deren `NUMT` ist dasselbe `NUMT`, gemessen
      * 21 von 21 Paaren gleich, siehe `tools/mixs_ama_link.py`.
      *
-     * Der ROM quadriert die Deltas beim Lesen (`FUN_8c0a79e4`,
-     * komponentenweise, ohne Summe). Dieser Port speichert sie
-     * UNquadriert, weil `FUN_8c0a79e4` das Ergebnis in einen Stapelwert
-     * schreibt, den der Leser danach verwirft -- die abgelegten Deltas
-     * sind die rohen. Benannte Abweichung; wer den Zeichenweg baut,
-     * pruefe das gegen den Verbraucher. */
+     * WAS DER ROM MIT DEN DELTAS TUT -- korrigiert in (549). Die Notiz
+     * hier sagte, er QUADRIERE sie (`FUN_8c0a79e4`), und dieser Port
+     * speichere sie unquadriert als „benannte Abweichung". Beides war
+     * falsch, und die richtige Lesart stand seit laengerem zwei Dateien
+     * weiter in `agd_loader.h` („a scale-vec3-by-scalar helper"):
+     *
+     *     FUN_8c0a79e4(vec3 *v, float s)   ->  v.x*=s; v.y*=s; v.z*=s
+     *
+     * Ghidra kann das Skalarargument in `fr4` nicht sehen und rendert
+     * `v.x * v.x`. Der MIXS-Leser laedt den Skalar per `mova`/`fmov`
+     * aus dem Literal bei `0x8c0bf4d4` -- und der ist **0.01**.
+     *
+     * Damit ist die Rechnung dieses Ports nicht abweichend, sondern
+     * BEWEISBAR GLEICH: der ROM legt `delta * 0.01` ab und multipliziert
+     * mit dem rohen Prozentgewicht; hier bleibt das Delta roh und das
+     * Gewicht wird durch 100 geteilt. `delta*0.01*w == delta*(w/100)`.
+     * Aus einer Absicherung ohne Beleg ist eine Gleichung geworden. */
     int      morph_target_count;                /* NUMT */
     int      morph_delta_count;
     uint16_t morph_delta_vert[AOB_MAX_MORPH_DELTAS];    /* GLOBALER Vertexindex */

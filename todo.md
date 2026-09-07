@@ -17980,6 +17980,11 @@ Und gleich drei Kerne wurden nebenbei lesbar:
 
 * `0x8c0114c2` — dieselbe Form mit `fipr fv0,fv0`, Ergebnis in `fr3`: **quadrierte Länge**. Bisher
   unbenannt.
+  > **KORRIGIERT (549): es ist die LÄNGE, nicht die quadrierte.** Nach `fmov fr3,fr0` folgt
+  > `rts` — und im **Verzögerungsschlitz** steht `fsqrt fr0`, der ausgeführt wird. Der
+  > Rückgabewert ist `sqrt(dot(v,v))`. Die quadrierte Länge ist der **Nachbar** bei
+  > `0x8c0114d2`: dieselbe Form, aber `rts` mit `fmov fr3,fr0` im Schlitz und **ohne**
+  > `fsqrt`. Zwei Funktionen, ein Buchstabe Unterschied im Schlitz.
 * `0x8c0106ac` — `fipr fv0,fv0 ; fsrra fr3 ; fmul fr3,fr0/1/2`, also `1/√(|v|²)` und skalieren:
   **Normalisieren**, dreimal hintereinander für `fv0`, `fv4`, `fv8` — eine 3×3-Basis auf einmal.
 * `FUN_8c0121d8` selbst, der Anlass aus (205).
@@ -45077,3 +45082,116 @@ Zurück zu Balken 3. `tools/wiring_inventory.py --disc1` nennt vier „wirable c
 missing subsystem" -- also ein Teilsystem bauen, nicht einen Handler verdrahten. Der
 naheliegendste ist der PowerVR2-Modifier-Volume-Zeichenweg aus (539), der zugleich `.AVT`
 (545) und die Schattenvolumen sichtbar machen würde.
+
+---
+
+## (549) Die „Methodengrenze" aus (478) war keine -- und drei Hilfsfunktionen hießen falsch
+
+Balken 3 hat vier „wirable candidates", die alle schon eine begründete Absage tragen, und
+`--unexplained` ist für cd1 leer. Der nächste Hebel muss also aus den 200 Einträgen unter
+„blocked on a missing subsystem" kommen. Nach cd1-Aufrufstellen sortiert stehen ganz oben
+`API[116]`/`[117]`/`[118]` mit **je 92 Stellen** -- und ihre Notiz sagte seit (478): der Leser
+ihrer Felder ist prinzipiell nicht zu finden.
+
+### Der Zeiger, nicht die Adresse
+
+(478) schloss: „Jeder Zugriff rechnet `Basis + index*0x50 + Offset` zur Laufzeit -- Gestalt 4,
+ohne Emulation nicht auflösbar. Das frühere ‚nicht gefunden' war richtig und ist keine Lücke
+in der Suche, sondern eine Grenze der Methode."
+
+Der Schwanzleser rechnet gar nicht. `FUN_8c0a3d48`, der Weltkonstruktor, legt den **Satzzeiger
+im Weltobjekt ab**:
+
+```c
+*(double **)((int)pdVar2 + 0x334) = pdVar5;   // pdVar5 = 0x8c270b5c + index*0x50
+```
+
+Jeder Leser holt ihn von dort -- und **`0x334` ist in Ghidras eigener C-Ausgabe ganz gewöhnlich
+greppbar**. Ein `grep "0x334) + 0x"` über die 4361 exportierten Funktionen findet drei Treffer,
+und die Felderteilung ist exakt die der drei Schreiber:
+
+| Leser | liest | geschrieben von | Aufrufer |
+|---|---|---|---|
+| `FUN_8c0a5f8c` | `+0x38`, `+0x3c`, `+0x40` | `API[116]`, `API[117]` | `FUN_8c0a4484` |
+| `FUN_8c0d0096` | `+0x44`, `+0x48` | `API[118]` | `FUN_8c0cfb88` (Starrkörper) |
+| `FUN_8c0cfe3c` | `+0x2c`, `+0x30`, `+0x34` | Kopffelder | `FUN_8c0cfb88` |
+
+> **Merksatz: eine indizierte Tabelle ohne Literal ist noch keine Sackgasse -- such den
+> ZEIGER.** Wenn ein Konstruktor die Satzadresse in ein Objekt schreibt, verschiebt sich die
+> Suche vom Datensegment (wo nichts steht) in den Objektversatz (wo alles steht). „Ohne
+> Emulation nicht auflösbar" war eine Aussage über die eine Methode, nicht über die Frage.
+
+### Was die Felder sind
+
+`FUN_8c0a5f8c` gelesen mit `tools/sh4_disasm.py`, weil Ghidras FPU-Ausgabe hier nur
+`CONCAT44`-Rauschen liefert:
+
+```
+laenge = |welt_teil[+0x3c]|                      ; FUN_8c0114c2
+s      = (laenge < 1.0) ? 2.0 * satz[0x38]
+                        : satz[0x40] * laenge * laenge
+welt_teil[+0x54] -= welt_teil[+0x3c] * s         ; lineare Daempfung
+welt_teil[+0x60] -= welt_teil[+0x9c] * (2.0 * satz[0x3c])   ; Winkeldaempfung
+```
+
+Also: **`satz[0x38]` = lineare Dämpfung unterhalb der Einheitsgeschwindigkeit, `satz[0x40]` =
+quadratische darüber, `satz[0x3c]` = Winkeldämpfung ohne Fallunterscheidung.** Die Schwerkraft
+liegt als ROM-Literal daneben: `0x8c13c858` = `(0, -10, 0)`. `satz[0x44]`/`[0x48]` benutzt
+`FUN_8c0d0096` als **Vergleichsschwellen** im Starrkörperlöser, nicht als Faktoren.
+
+Damit tragen die drei APIs echte Namen: `[116]` setzt das Dämpfungspaar, `[117]` den
+quadratischen Term, `[118]` die zwei Schwellen. Gebaut ist weiterhin nichts -- dieser Port hat
+keine Simulationswelt --, aber „kein Verbraucher gefunden" gilt nicht mehr.
+
+### Drei Hilfsfunktionen hießen falsch, und das Repo widersprach sich selbst
+
+Unterwegs fiel `FUN_8c0a79e4` auf. `AGENTS.md` beschreibt sie seit der `MIXS`-Untersuchung so:
+
+> „squares the `Vec3`'s 3 components in place … `v.x=x²; v.y=y²; v.z=z²`, no cross-terms, no
+> summation, no blending despite the tag's ‚Mix' name"
+
+Der Rumpf sagt etwas anderes:
+
+```
+0x8c0a79e4: mov.l r4,@(4,r15) ; fmov fr4,@r15      ; fr4 = SKALAR
+            fmov @r3,fr2 ; fmul fr3,fr2 ; fmov fr2,@r3      ; v.x *= s
+            ... dasselbe fuer +4 und +8
+```
+
+Es ist `vec3_scale(v, s)` -- **Ghidra kann ein `fr4`-Argument nicht als Parameter
+zurückgewinnen** und rendert die Multiplikation als `v.x * v.x`. `FUN_8c0a812a` ist der
+Zweikomponenten-Zwilling und war genauso falsch beschrieben.
+
+**Und die richtige Lesart stand die ganze Zeit im selben Repo**: `src/agd_loader.h` nennt sie
+„a scale-vec3-by-scalar helper", `src/spider_pool.h` schreibt sie sogar mit ihrem Argument aus.
+Zwei Dateien sagten das Richtige, eine das Falsche, und niemand hat sie nebeneinandergelegt.
+
+**Vierte Korrektur, aus demselben Anlass**: (205)s Notiz nennt `0x8c0114c2` die *quadrierte*
+Länge. Sie ist die **Länge** -- nach `rts` steht `fsqrt fr0` im **Verzögerungsschlitz** und
+wird ausgeführt. Die quadrierte Länge ist der Nachbar bei `0x8c0114d2`, dieselbe Form ohne
+`fsqrt`. Zwei Funktionen, ein Unterschied im Schlitz.
+
+### Was das für (547) bedeutet: aus einer Absicherung wird eine Gleichung
+
+(547) hat als „benannte Abweichung" notiert, der ROM quadriere die `MIXS`-Deltas beim Lesen
+und dieser Port speichere sie unquadriert -- „wer den Zeichenweg baut, prüfe das gegen den
+Verbraucher". Das lässt sich jetzt ausrechnen statt abzusichern. Der `MIXS`-Leser holt den
+Skalar per `mova`/`fmov` aus dem Literal bei `0x8c0bf4d4`, und der ist **0,01**:
+
+```
+ROM :  (delta * 0.01) * gewicht_prozent
+Port:   delta * (gewicht_prozent / 100)
+```
+
+Identisch. Die Deltas liegen auf der Platte hundertfach zu groß, und das ist genau das
+Gegenstück dazu, dass die `.AMA`-Gewichte Prozente sind -- die beiden Hälften passen
+zusammen, was zugleich die Prozentlesart aus (547) unabhängig bestätigt.
+
+Balken unverändert -- kein Handler verdrahtet, nur Namen und Belege.
+
+### Nächster Schritt
+
+Die Methode aus diesem Eintrag auf die übrigen „RAM-Tabelle ohne Leser"-Absagen anwenden:
+überall dort, wo eine Notiz „kein Verbraucher gefunden" sagt, prüfen, ob ein Konstruktor den
+Satzzeiger in ein Objekt legt, und dann nach dem OBJEKTVERSATZ greppen statt nach der Adresse.
+`reference_find_writers`' „Gestalt 4" braucht damit einen Nachtrag.

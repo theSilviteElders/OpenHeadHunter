@@ -3892,15 +3892,31 @@ the same `NUMT` by pairing every `.AMA` under `assets/` with its same-named mode
 | Measurement | Result |
 |---|---|
 | `.AMA` `NUMT` vs. its model's `MIXS` `NUMT` | **21 equal, 0 different** |
-| `MELE` sub-entry target index `>= NUMT` | **0 of 22 430** |
+| `MELE` sub-entry target index `>= NUMT` | **0 of 22 566** |
 | `MELE` head `u16` `< ` the model's total `POIN` count | **31 of 31 blocks** (usually exactly `POIN-1`) |
 
 So `MELE`'s head `u16` is a **vertex index**, its sub-entry `u16` a **target index**, and the
 `.AMA` supplies the per-frame weight of each of those `NUMT` targets — `NODE` naming which node
 of the model carries the morph. `PALM.AMA`'s single track is the wind sway, and the carrier list
-of `.AMA` is exactly the carrier list of `MIXS`. Reading is implemented on this port
-(`src/ama_loader.c`, wired into `api_088`'s `kind == 2`); *applying* it is not — `aob_loader.c`
-skips `MIXS` without storing the deltas, so there is nothing yet to weight.
+of `.AMA` is exactly the carrier list of `MIXS`.
+
+**Sharpened the same day (todo.md 547) — the index has a base, and the head triple is the rest
+position.** The measurement above ("head `u16` below the model's total `POIN` count") was true
+and too weak. The index is **local to the last `POIN` block *before* the `MIXS` block**, and the
+`MELE` head's three floats are that vertex's **rest position**. With that base the rest position
+matches `POIN` byte-for-byte in **6766 of 6766** heads across **31 of 31** blocks; with the raw
+index, nine blocks match **zero** (`ANGELA`, the four `JACK*`, `FILOFAX`, `FX_FUELPUMP1`,
+`ADAM_LASER_1_EXPLOSION`, and `BEATEN_GREYWOLF_BODY`'s second block). The obvious SIND-style rule
+("sum of every `POIN` before the block") fails on 26 of the 31, because in most files `MIXS` sits
+*after* all `POIN` blocks.
+
+Both halves are implemented on this port: `src/ama_loader.c` reads the weights (wired into
+`api_088`'s `kind == 2`), `aob_loader.c`'s `MIXS` case stores targets, per-vertex deltas and rest
+positions (base `model->last_vert_start`, with a `morph_rest_mismatch` counter so a file that
+breaks the rule reports itself), and `aob_morph_apply(model, weights, count)` applies them —
+weights being **percentages**, `AMA_WEIGHT_SCALE` = 100, measured over all 10 495 track values of
+all 49 files (range −54.0 .. 103.0, clustering at exactly 0, 50 and 100). Selftest
+`HH_MORPH_TEST=1`. Not yet wired into the per-frame render path.
 
 **Fun, confirmed-real side finding**: the embedded `USRN`/`USRC` strings are genuine authoring-tool metadata — a real developer's name (or handle), "JuanG", and a 2nd string, "MOGOMAN" (plausibly a workstation hostname or team/studio tag), stamped into the file by whatever export tool produced it, identical across all 4 independently-exported rat clips.
 

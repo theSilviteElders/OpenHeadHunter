@@ -126,6 +126,10 @@ const char *aob_texa_current(const AOBTexAnim *a, int tick);
  * A NOLK index means nothing without an OBLI table to index, so consumers
  * must check n_obli first. */
 #define AOB_MAX_OBLI        256
+/* Vertex-Morph (`MIXS`). Groesste beobachtete Datei: `BODY_ANGELA01.AOB`
+ * mit 1322 betroffenen Vertices und 6610 Deltas ueber 5 Ziele. */
+#define AOB_MAX_MORPH_TARGETS 64
+#define AOB_MAX_MORPH_DELTAS  8192
 #define AOB_MAX_NOLK_PAIRS  128
 /* Max number of separate SIND tags whose raw (object-local) vertex indices
  * we must defer-rebase into global model->indices[] slots once the whole
@@ -340,6 +344,49 @@ typedef struct {
      * OBLI -> POIN -> NOLK), unlike LINK which precedes them. */
     int      n_obli;
     float    obli_records[AOB_MAX_OBLI][4];
+
+    /* --- Vertex-Morph aus `MIXS` (todo.md 547) -------------------------
+     *
+     * Grundwahrheit: Leser `FUN_8c0bf1bc`, Untertabelle `0x8c13dd2c`
+     * (`NUMT MELE BMEL MIXE`). `NUMT` ist die Zahl der MORPHZIELE,
+     * `MELE`/`BMEL` sind zwei Ziel-Deltalisten. Ein `MELE`-Eintrag ist:
+     *
+     *     u16   Vertexindex, LOKAL zum letzten POIN-Block VOR diesem MIXS
+     *     3x f32 Ruhelage des Vertex
+     *     u16   Unterzahl
+     *     Unterzahl x { u16 Zielindex < NUMT ; 3x f32 Delta }
+     *
+     * Beide Aussagen sind gemessen, nicht angenommen: mit der Basis
+     * „Anfang des letzten POIN vor dem MIXS" stimmt die Ruhelage in
+     * **6766 von 6766** Koepfen und **31 von 31** Bloecken byteweise mit
+     * `vertices[base + index]` ueberein; ohne die Basis (roher Index)
+     * fallen neun Bloecke auf null Treffer. Und **0 von 22 430**
+     * Zielindizes erreichen `NUMT`.
+     *
+     * Die Gewichte je Bild kommen aus der gleichnamigen `.AMA`
+     * (`src/ama_loader.c`) -- deren `NUMT` ist dasselbe `NUMT`, gemessen
+     * 21 von 21 Paaren gleich, siehe `tools/mixs_ama_link.py`.
+     *
+     * Der ROM quadriert die Deltas beim Lesen (`FUN_8c0a79e4`,
+     * komponentenweise, ohne Summe). Dieser Port speichert sie
+     * UNquadriert, weil `FUN_8c0a79e4` das Ergebnis in einen Stapelwert
+     * schreibt, den der Leser danach verwirft -- die abgelegten Deltas
+     * sind die rohen. Benannte Abweichung; wer den Zeichenweg baut,
+     * pruefe das gegen den Verbraucher. */
+    int      morph_target_count;                /* NUMT */
+    int      morph_delta_count;
+    uint16_t morph_delta_vert[AOB_MAX_MORPH_DELTAS];    /* GLOBALER Vertexindex */
+    uint16_t morph_delta_target[AOB_MAX_MORPH_DELTAS];  /* < morph_target_count */
+    float    morph_delta_xyz[AOB_MAX_MORPH_DELTAS][3];
+    /* Ruhelagen genau der betroffenen Vertices, aus dem MELE-Kopf --
+     * damit `aob_morph_apply` mehrfach hintereinander laufen kann, ohne
+     * sich selbst aufzuaddieren. */
+    int      morph_vert_count;
+    uint16_t morph_vert[AOB_MAX_MORPH_DELTAS];
+    float    morph_vert_rest[AOB_MAX_MORPH_DELTAS][3];
+    /* Anzahl der MELE-Koepfe, deren Ruhelage NICHT zu `vertices[]` passte.
+     * Muss 0 sein; alles andere heisst, die Basisregel stimmt nicht. */
+    int      morph_rest_mismatch;
 
     int      n_nolk_blocks;
     int      nolk_block_base[AOB_MAX_LINK_BLOCKS];
@@ -615,6 +662,18 @@ int  aob_texa_steps(const AOBModel *model, int si);
 
 /* HH_TEXA_TEST=1 -- see the writeup at the bottom of aob_loader.c. */
 void aob_texa_selftest(void);
+
+/* Wendet die `MIXS`-Morphziele auf `model->vertices[]` an.
+ *
+ * `weights` sind PROZENTE wie in der `.AMA` (0..100, Ueberschwinger
+ * erlaubt), `count` ihre Zahl; fehlende Ziele zaehlen als 0. Setzt zuerst
+ * alle betroffenen Vertices auf ihre Ruhelage zurueck, ist also
+ * wiederholbar und mit `weights = 0` exakt die Umkehrung. Ergebnis: die
+ * Zahl der veraenderten Vertices. */
+int aob_morph_apply(AOBModel *model, const float *weights, int count);
+
+/* HH_MORPH_TEST=1 */
+void aob_morph_selftest(void);
 
 /* The ENVM reflection pass -- a second draw over the same geometry with
  * generated sphere-map UVs. Called at the end of aob_render_with_matrix();

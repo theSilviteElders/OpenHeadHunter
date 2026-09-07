@@ -1,4 +1,6 @@
 #include "aob_loader.h"
+#include "ama_loader.h"
+#include "paths.h"
 /* For AswLight + lgts_parse_block(): the LGTS block format is shared, so the
  * .ASW loader's parser is reused rather than duplicated. Included in the .c
  * only -- putting it in the header would close an include cycle. */
@@ -1729,10 +1731,21 @@ static int aob_load_data(const uint8_t *data, int file_size,
         }
 
         case TAG('M','I','X','S'): {
-            /* Blend/morph-target mixing block: its own inner tag loop
-             * (NUMT=reset/count, MELE/BMEL=per-vertex blend-target tables,
-             * MIXE=terminator). Ground truth: decompiled FUN_8c0bf1bc. Not
-             * used for rendering — only length matters. */
+            /* Vertex-Morph. Eigene Untertagschleife (NUMT/MELE/BMEL/MIXE),
+             * Grundwahrheit `FUN_8c0bf1bc`, Untertabelle `0x8c13dd2c`.
+             *
+             * Bis (546) wurde dieser Block nur UEBERSPRUNGEN ("only length
+             * matters"). Seit `.AMA` gelesen ist, steht fest, was er traegt:
+             * die Ziel-Deltas, deren Gewichte die `.AMA` je Bild liefert
+             * (siehe AOBModel.morph_* und `tools/mixs_ama_link.py`).
+             *
+             * Die Basis der Vertexindizes ist `model->last_vert_start`, der
+             * Anfang des letzten POIN-Blocks VOR diesem MIXS -- gemessen an
+             * der Ruhelage im MELE-Kopf, 6766 von 6766 Koepfen in 31 von 31
+             * Bloecken. `morph_rest_mismatch` zaehlt jede Abweichung mit,
+             * damit ein Modell, das die Regel bricht, sich meldet statt
+             * still falsch zu morphen. */
+            int mixs_base = model->last_vert_start;
             for (;;) {
                 if (offset + 4 > file_size) break;
                 uint32_t sub;
@@ -1740,17 +1753,58 @@ static int aob_load_data(const uint8_t *data, int file_size,
                 if (sub == TAG('M','I','X','E')) { offset += 4; break; }
                 if (sub == TAG('N','U','M','T')) {
                     offset += 4;
-                    if (offset + 2 > file_size) break;
-                    offset += 2; /* count, unused */
+                    uint16_t nt = 0;
+                    if (!buf_read(&nt, 2, 1, data, &offset, file_size)) break;
+                    if (nt <= AOB_MAX_MORPH_TARGETS) model->morph_target_count = (int)nt;
                 } else if (sub == TAG('M','E','L','E') || sub == TAG('B','M','E','L')) {
+                    /* `BMEL` ist der zweite Zielsatz. Er ist in 5 von 30
+                     * Dateien ueberhaupt belegt (nur `JACK*`/`ANGELA`, genau
+                     * die ohne `.AMA`) und traegt dort 8 bis 16 Eintraege --
+                     * gelesen wird er wie `MELE`, aber NICHT abgelegt,
+                     * solange nichts ihn gewichtet. */
+                    int keep = (sub == TAG('M','E','L','E'));
                     offset += 4;
                     uint16_t ntop = 0;
                     if (!buf_read(&ntop, 2, 1, data, &offset, file_size)) break;
-                    for (uint16_t i = 0; i < ntop && offset + 14 <= file_size; i++) {
-                        offset += 2 + 12; /* field0 + discarded scratch triple */
-                        uint16_t subcount = 0;
-                        memcpy(&subcount, data + offset, 2); offset += 2;
-                        offset += (int)subcount * 14;
+                    for (uint16_t i = 0; i < ntop && offset + 16 <= file_size; i++) {
+                        uint16_t vidx = 0, subcount = 0;
+                        float rest[3];
+                        memcpy(&vidx, data + offset, 2);
+                        memcpy(rest, data + offset + 2, 12);
+                        memcpy(&subcount, data + offset + 14, 2);
+                        offset += 16;
+                        int gv = mixs_base + (int)vidx;
+                        if (keep && gv >= 0 && gv < model->vertex_count &&
+                            model->morph_vert_count < AOB_MAX_MORPH_DELTAS) {
+                            const AOBVertex *bv = &model->vertices[gv];
+                            float dx = rest[0] - bv->x, dy = rest[1] - bv->y,
+                                  dz = rest[2] - bv->z;
+                            if (dx*dx + dy*dy + dz*dz > 1e-4f) model->morph_rest_mismatch++;
+                            int mv = model->morph_vert_count++;
+                            model->morph_vert[mv] = (uint16_t)gv;
+                            model->morph_vert_rest[mv][0] = rest[0];
+                            model->morph_vert_rest[mv][1] = rest[1];
+                            model->morph_vert_rest[mv][2] = rest[2];
+                        } else if (keep) {
+                            model->morph_rest_mismatch++;
+                        }
+                        for (uint16_t k = 0; k < subcount && offset + 14 <= file_size; k++) {
+                            uint16_t tgt = 0;
+                            float d[3];
+                            memcpy(&tgt, data + offset, 2);
+                            memcpy(d, data + offset + 2, 12);
+                            offset += 14;
+                            if (!keep) continue;
+                            if (gv < 0 || gv >= model->vertex_count) continue;
+                            if (tgt >= (uint16_t)model->morph_target_count) continue;
+                            if (model->morph_delta_count >= AOB_MAX_MORPH_DELTAS) continue;
+                            int md = model->morph_delta_count++;
+                            model->morph_delta_vert[md]   = (uint16_t)gv;
+                            model->morph_delta_target[md] = tgt;
+                            model->morph_delta_xyz[md][0] = d[0];
+                            model->morph_delta_xyz[md][1] = d[1];
+                            model->morph_delta_xyz[md][2] = d[2];
+                        }
                     }
                 } else {
                     /* Unrecognized MIXS sub-tag: bail to the outer fallback scan. */
@@ -3130,4 +3184,217 @@ void aob_texa_selftest(void)
                 kmyGetFrameCount() - target->texa_start[surf], pos, f);
     }
     phase = 4;
+}
+
+/* ------------------------------------------------------------------ */
+/* Vertex-Morph: `MIXS`-Deltas x `.AMA`-Gewichte  (todo.md 547)         */
+/* ------------------------------------------------------------------ */
+
+int aob_morph_apply(AOBModel *model, const float *weights, int count)
+{
+    int i;
+    if (!model || model->morph_vert_count <= 0) return 0;
+
+    /* Erst alles Betroffene auf die Ruhelage zuruecksetzen -- damit der
+     * Aufruf wiederholbar ist und `weights = 0` exakt die Umkehrung. */
+    for (i = 0; i < model->morph_vert_count; i++) {
+        int v = model->morph_vert[i];
+        if (v < 0 || v >= model->vertex_count) continue;
+        model->vertices[v].x = model->morph_vert_rest[i][0];
+        model->vertices[v].y = model->morph_vert_rest[i][1];
+        model->vertices[v].z = model->morph_vert_rest[i][2];
+    }
+    if (!weights || count <= 0) return model->morph_vert_count;
+
+    for (i = 0; i < model->morph_delta_count; i++) {
+        int v = model->morph_delta_vert[i];
+        int t = model->morph_delta_target[i];
+        float w;
+        if (t < 0 || t >= count) continue;
+        if (v < 0 || v >= model->vertex_count) continue;
+        w = weights[t] / AMA_WEIGHT_SCALE;
+        model->vertices[v].x += model->morph_delta_xyz[i][0] * w;
+        model->vertices[v].y += model->morph_delta_xyz[i][1] * w;
+        model->vertices[v].z += model->morph_delta_xyz[i][2] * w;
+    }
+    return model->morph_vert_count;
+}
+
+/* HH_MORPH_TEST=1 -- misst die Kette `.AOB MIXS` -> `.AMA`-Gewicht -> Vertex.
+ *
+ * Der Test braucht ein Paar, dessen Modell wirklich einen `MIXS`-Block
+ * traegt; `PALM` ist das kleinste (1 Ziel, 29 Vertices, 401 Bilder). */
+static int g_morph_fail;
+static void morph_chk(int ok, const char *what)
+{ if (!ok) { g_morph_fail++; fprintf(stderr, "[morph-test] ABWEICHUNG: %s\n", what); } }
+
+void aob_morph_selftest(void)
+{
+    static AOBModel model;
+    AmaClip clip;
+    char aob_path[512], ama_path[512];
+    int r, root, loaded = 0;
+    float *vals = NULL;
+
+    if (!getenv("HH_MORPH_TEST")) return;
+    g_morph_fail = 0;
+
+    for (root = 0; root < paths_asset_root_count() && !loaded; root++) {
+        snprintf(aob_path, sizeof(aob_path),
+                 "%s/BEACHAREA/OBJECT/BEACHAREA/PALM.AOB", paths_asset_root(root));
+        snprintf(ama_path, sizeof(ama_path),
+                 "%s/BEACHAREA/OBJECT/BEACHAREA/PALM.AMA", paths_asset_root(root));
+        memset(&model, 0, sizeof(model));
+        loaded = (aob_load_disk(aob_path, &model) != 0);
+    }
+    if (!loaded) { fprintf(stderr, "[morph-test] PALM.AOB nicht gefunden -- uebersprungen\n"); return; }
+
+    fprintf(stderr, "[morph-test] PALM.AOB: %d Vertices, %d Morphziele, "
+            "%d betroffene Vertices, %d Deltas, %d Ruhelagen daneben\n",
+            model.vertex_count, model.morph_target_count,
+            model.morph_vert_count, model.morph_delta_count,
+            model.morph_rest_mismatch);
+    morph_chk(model.morph_target_count == 1, "PALM hat genau ein Morphziel");
+    morph_chk(model.morph_vert_count == 29, "29 betroffene Vertices");
+    morph_chk(model.morph_delta_count == 29, "29 Deltas");
+    morph_chk(model.morph_rest_mismatch == 0,
+              "jede MELE-Ruhelage trifft ihren Vertex (Basisregel stimmt)");
+
+    r = 0;
+    {
+        FILE *f = fopen(ama_path, "rb");
+        long n; unsigned char *buf;
+        if (f) {
+            fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+            buf = (n > 0) ? (unsigned char *)malloc((size_t)n) : NULL;
+            if (buf && fread(buf, 1, (size_t)n, f) == (size_t)n)
+                r = ama_parse(buf, (int)n, 1, &clip);
+            free(buf); fclose(f);
+        }
+    }
+    if (!r) { morph_chk(0, "PALM.AMA laesst sich lesen"); return; }
+
+    fprintf(stderr, "[morph-test] PALM.AMA: %d Knoten, %d Spuren, %d Bilder\n",
+            clip.node_count, clip.node_count ? clip.nodes[0].track_count : 0,
+            ama_frame_count(&clip));
+    morph_chk(clip.node_count == 1 &&
+              clip.nodes[0].track_count == model.morph_target_count,
+              "die .AMA hat genau so viele Spuren wie das Modell Ziele");
+
+    {
+        int frames = ama_frame_count(&clip);
+        int t, fi, moved;
+        float lo = 1e30f, hi = -1e30f;
+        float base[3];
+        vals = (float *)calloc((size_t)(frames > 0 ? frames : 1), sizeof(float));
+        if (!vals) return;
+        ama_track_values(&clip.nodes[0], 0, vals, frames);
+        for (fi = 0; fi < frames; fi++) {
+            if (vals[fi] < lo) lo = vals[fi];
+            if (vals[fi] > hi) hi = vals[fi];
+        }
+        fprintf(stderr, "[morph-test] Spur 0 ueber %d Bilder: %.2f%% .. %.2f%%\n",
+                frames, lo, hi);
+        morph_chk(frames > 0 && hi > lo, "die Spur bewegt sich ueberhaupt");
+
+        /* Kontrolle: Gewicht 0 darf NICHTS verschieben. */
+        {
+            int v = model.morph_vert[0];
+            float w0 = 0.0f;
+            base[0] = model.vertices[v].x;
+            base[1] = model.vertices[v].y;
+            base[2] = model.vertices[v].z;
+            moved = aob_morph_apply(&model, &w0, 1);
+            fprintf(stderr, "[morph-test] Kontrolle Gewicht 0: %d Vertices beruehrt, "
+                    "Vertex %d verschoben um %.6f\n", moved, v,
+                    (double)(model.vertices[v].x - base[0]));
+            morph_chk(moved == model.morph_vert_count, "alle betroffenen Vertices angefasst");
+            morph_chk(model.vertices[v].x == base[0] &&
+                      model.vertices[v].y == base[1] &&
+                      model.vertices[v].z == base[2],
+                      "Gewicht 0 laesst den Vertex genau auf der Ruhelage");
+        }
+
+        /* Wirkung: das groesste Gewicht der Spur gegen die Ruhelage. */
+        {
+            float wmax = hi, dmax = 0.0f;
+            int v;
+            aob_morph_apply(&model, &wmax, 1);
+            for (t = 0; t < model.morph_vert_count; t++) {
+                float dx, dy, dz, d;
+                v = model.morph_vert[t];
+                dx = model.vertices[v].x - model.morph_vert_rest[t][0];
+                dy = model.vertices[v].y - model.morph_vert_rest[t][1];
+                dz = model.vertices[v].z - model.morph_vert_rest[t][2];
+                d = dx*dx + dy*dy + dz*dz;
+                if (d > dmax) dmax = d;
+            }
+            fprintf(stderr, "[morph-test] bei %.1f%%: groesste Verschiebung %.3f Einheiten\n",
+                    wmax, (double)sqrt((double)dmax));
+            morph_chk(dmax > 0.0f, "das groesste Gewicht verschiebt wirklich");
+
+            /* Und zurueck: Gewicht 0 stellt die Ruhelage wieder her. */
+            {
+                float w0 = 0.0f;
+                float back = 0.0f;
+                aob_morph_apply(&model, &w0, 1);
+                for (t = 0; t < model.morph_vert_count; t++) {
+                    float dx, dy, dz;
+                    v = model.morph_vert[t];
+                    dx = model.vertices[v].x - model.morph_vert_rest[t][0];
+                    dy = model.vertices[v].y - model.morph_vert_rest[t][1];
+                    dz = model.vertices[v].z - model.morph_vert_rest[t][2];
+                    back += dx*dx + dy*dy + dz*dz;
+                }
+                fprintf(stderr, "[morph-test] zurueck auf 0%%: Restabstand %.9f\n", (double)back);
+                morph_chk(back == 0.0f, "der Morph ist umkehrbar");
+            }
+        }
+        free(vals);
+    }
+    ama_free(&clip);
+
+    /* Verallgemeinerung: dieselbe Basisregel ueber ALLE .AOB mit MIXS.
+     * Ohne diesen Arm belegt der Test nur, dass PALM funktioniert -- und
+     * PALM ist genau der einfachste Fall (ein Objekt, Basis 0). Neun der
+     * 31 Bloecke im Korpus haben eine Basis ungleich 0. */
+    {
+        char cmd[1024], line[1024];
+        int files = 0, with_mixs = 0, mismatch_files = 0;
+        int targets = 0, deltas = 0, found = 0;
+        FILE *fp;
+        for (root = 0; root < paths_asset_root_count() && !found; root++) {
+            snprintf(cmd, sizeof(cmd), "find '%s' -iname '*.AOB' 2>/dev/null",
+                     paths_asset_root(root));
+            fp = popen(cmd, "r");
+            if (!fp) continue;
+            while (fgets(line, sizeof(line), fp)) {
+                size_t L = strlen(line);
+                while (L && (line[L-1] == '\n' || line[L-1] == '\r')) line[--L] = 0;
+                found++;
+                memset(&model, 0, sizeof(model));
+                if (!aob_load_disk(line, &model)) continue;
+                files++;
+                if (model.morph_vert_count == 0) continue;
+                with_mixs++;
+                targets += model.morph_target_count;
+                deltas  += model.morph_delta_count;
+                if (model.morph_rest_mismatch) {
+                    mismatch_files++;
+                    fprintf(stderr, "[morph-test] RUHELAGE DANEBEN: %s (%d von %d)\n",
+                            line, model.morph_rest_mismatch, model.morph_vert_count);
+                }
+            }
+            pclose(fp);
+        }
+        fprintf(stderr, "[morph-test] Korpus: %d .AOB gelesen, %d mit Morphdaten, "
+                "%d Ziele, %d Deltas, %d Dateien mit falscher Ruhelage\n",
+                files, with_mixs, targets, deltas, mismatch_files);
+        morph_chk(with_mixs > 0, "der Korpus enthaelt ueberhaupt Morphdaten");
+        morph_chk(mismatch_files == 0,
+                  "die Basisregel haelt in JEDER Datei, nicht nur in PALM");
+    }
+
+    fprintf(stderr, "[morph-test] %s (%d Abweichungen)\n",
+            g_morph_fail ? "FEHLER" : "in Ordnung", g_morph_fail);
 }

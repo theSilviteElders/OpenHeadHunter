@@ -15,8 +15,11 @@ praefix-gleichnamigen) Modell zuordnet und die beiden Zahlen vergleicht.
 Gemessen 2026-09-07 ueber alle 49 `.AMA` und alle 30 `.AOB` mit `MIXS`:
 
     NUMT gleich 21, verschieden 0
-    22430 Untereintraege, davon Index >= NUMT: 0
-    maxKopf < POIN-Summe: 30 von 30 (meist genau POIN-1)
+    22566 Untereintraege, davon Index >= NUMT: 0
+    Ruhelage im MELE-Kopf == POIN[Basis + Index]: 6766 von 6766 Koepfen,
+                                                  31 von 31 Bloecken
+      -- die Basis ist der Anfang des LETZTEN POIN-Blocks VOR dem MIXS;
+         ohne sie fallen neun Bloecke auf null Treffer
     BMEL belegt in 5 von 30 Dateien -- genau den Figurenmodellen ohne `.AMA`
 
 Damit ist die Bedeutung geschlossen: `MELE`s Kopf-`u16` ist ein
@@ -153,6 +156,95 @@ def poin_total(b):
         j += 4
 
 
+def poin_blocks(b):
+    """[(Dateiversatz, Vertexanfang, Anzahl)] in Dateireihenfolge."""
+    out = []
+    j = 0
+    cum = 0
+    while True:
+        j = b.find(b"POIN", j)
+        if j < 0:
+            return out
+        n = u16(b, j + 4)
+        out.append((j, cum, n))
+        cum += n
+        j += 4
+
+
+def poin_verts(b):
+    verts = []
+    for pos, _start, n in poin_blocks(b):
+        for k in range(n):
+            o = pos + 6 + k * 12
+            if o + 12 <= len(b):
+                verts.append(struct.unpack_from("<3f", b, o))
+    return verts
+
+
+def rest_position_check(b):
+    """Prueft die Basisregel: der MELE-Index ist LOKAL zum letzten POIN-Block
+    VOR dem MIXS, und das Float-Tripel im Kopf ist die Ruhelage dieses Vertex.
+
+    Liefert (Koepfe, Treffer_mit_Basis, Treffer_roh, Bloecke, Bloecke_ganz_ok).
+    """
+    blocks = poin_blocks(b)
+    verts = poin_verts(b)
+    heads_total = hit_base = hit_raw = 0
+    nblocks = nblocks_ok = 0
+    i = 0
+    while True:
+        i = b.find(b"MIXS", i)
+        if i < 0:
+            return heads_total, hit_base, hit_raw, nblocks, nblocks_ok
+        prev = [st for pos, st, _n in blocks if pos < i]
+        base = prev[-1] if prev else 0
+        o = i + 4
+        heads = []
+        ok = True
+        while o + 4 <= len(b):
+            s = b[o:o + 4]
+            if s == b"MIXE":
+                break
+            if s == b"NUMT":
+                o += 6
+            elif s in (b"MELE", b"BMEL"):
+                o += 4
+                if o + 2 > len(b):
+                    ok = False
+                    break
+                n = u16(b, o)
+                o += 2
+                for _ in range(n):
+                    if o + 16 > len(b):
+                        ok = False
+                        break
+                    h = u16(b, o)
+                    rest = struct.unpack_from("<3f", b, o + 2)
+                    sub = u16(b, o + 14)
+                    o += 16 + sub * 14
+                    if s == b"MELE":
+                        heads.append((h, rest))
+                if not ok:
+                    break
+            else:
+                ok = False
+                break
+        if ok and heads:
+            nblocks += 1
+            hb = sum(1 for h, rest in heads
+                     if h + base < len(verts)
+                     and all(abs(rest[t] - verts[h + base][t]) <= 0.01 for t in range(3)))
+            hr = sum(1 for h, rest in heads
+                     if h < len(verts)
+                     and all(abs(rest[t] - verts[h][t]) <= 0.01 for t in range(3)))
+            heads_total += len(heads)
+            hit_base += hb
+            hit_raw += hr
+            if hb == len(heads):
+                nblocks_ok += 1
+        i += 4
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "assets"
     amas = sorted(glob.glob(os.path.join(root, "**", "*.AMA"), recursive=True))
@@ -200,6 +292,7 @@ def main():
     # Zweiter Durchgang: alle MIXS-Traeger, unabhaengig von einer .AMA daneben.
     aobs = sorted(glob.glob(os.path.join(root, "**", "*.AOB"), recursive=True))
     files = subs = over = bmel_files = head_ok = 0
+    r_heads = r_base = r_raw = r_blocks = r_blocks_ok = 0
     for f in aobs:
         b = open(f, "rb").read()
         mix = aob_mixs(b)
@@ -207,6 +300,9 @@ def main():
             continue
         files += 1
         n_poin = poin_total(b)
+        h, hb, hr, nb, nbo = rest_position_check(b)
+        r_heads += h; r_base += hb; r_raw += hr
+        r_blocks += nb; r_blocks_ok += nbo
         for numt, mele, bmel, msub, max_head, ov in mix:
             subs += msub
             over += ov
@@ -222,7 +318,10 @@ def main():
           % (files, subs, over))
     print("Kopfindex < POIN-Summe in %d Bloecken; BMEL belegt in %d Dateien"
           % (head_ok, bmel_files))
-    return 0 if ne == 0 and over == 0 else 1
+    print("Ruhelage im MELE-Kopf gegen POIN: %d von %d Koepfen mit Basis "
+          "(letzter POIN VOR dem MIXS), %d ohne Basis; %d von %d Bloecken vollstaendig"
+          % (r_base, r_heads, r_raw, r_blocks_ok, r_blocks))
+    return 0 if ne == 0 and over == 0 and r_base == r_heads else 1
 
 
 if __name__ == "__main__":

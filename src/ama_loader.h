@@ -71,7 +71,7 @@
  * gegeneinander, ueber alle 49 `.AMA` und alle 30 `.AOB` mit `MIXS`:
  *
  *     NUMT der .AMA gegen NUMT des Modells:  21 gleich, 0 verschieden
- *     22430 MELE-Untereintraege, davon Zielindex >= NUMT:  0
+ *     22566 MELE-Untereintraege, davon Zielindex >= NUMT:  0
  *     MELE-Kopfindex < POIN-Summe des Modells:  31 von 31 Bloecken
  *                                               (meist genau POIN-1)
  *
@@ -158,6 +158,19 @@ typedef struct {
 
 /* Bequemlichkeit: Bildzahl des ersten Knotens, 0 wenn es keinen gibt. */
 int ama_frame_count(const AmaClip *c);
+
+/* Faltet eine Spur zu `frame_count` Werten aus, mit demselben Dekoder, den
+ * `.AOA`s `ANGL` benutzt (`FUN_8c0bcdd0`, siehe `parse_angl_channel` in
+ * `aoa_loader.c`): Lauf ohne Bit 0x8000 = ein Wert je Bild, Lauf mit Bit =
+ * vier Koeffizienten eines kubischen Polynoms ueber `dt = bild - first`.
+ * `out` muss `frame_count` Floats fassen; Bilder ohne Lauf bleiben 0.
+ * Ergebnis: 1 bei Erfolg. */
+int ama_track_values(const AmaNodeTracks *n, int track, float *out, int frame_count);
+
+/* Die Spurwerte sind PROZENTE, nicht 0..1. Gemessen ueber alle 10 495 Werte
+ * aller 49 Dateien: Bereich -54,0 .. 103,0, mit den Haeufungen bei genau
+ * 0, 50 und 100. Die Ueberschwinger stammen aus den kubischen Laeufen. */
+#define AMA_WEIGHT_SCALE 100.0f
 
 /* `want_60hz` ist `DAT_8c149f5c`: ungleich 0 nimmt den ERSTEN Block,
  * 0 ueberspringt ihn und nimmt den zweiten. */

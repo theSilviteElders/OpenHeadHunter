@@ -175,8 +175,14 @@ void  camera_pan(Camera *cam, float dx, float dz);
  * Worth knowing before reading a refusal as a bug: API[125] only ever writes
  * slots 1..37, so most of the slots scripts *select* are never configured
  * through the script API at all — the rest come from each room's AGD `CAMS`
- * block, which this port does not load yet. Until it does,
- * camera_slot_set_active() will decline those and keep the current camera.
+ * block.
+ *
+ * KORREKTUR, todo.md (542): der Satz "which this port does not load yet"
+ * stand hier, waehrend `agd_loader.c`s `parse_cams`/`agd_publish_cameras`
+ * bereits genau das taten -- beide Stellen tragen dasselbe Datum. Gemessen:
+ * drei Archive laden 15, 30 und 3 Kameras in die Slots. Was fehlt, ist nicht
+ * der Lader, sondern die Deckung: der Korpus waehlt an 649 `API[143]`-Stellen
+ * Slots bis 218, ein Raum veroeffentlicht davon eine Handvoll.
  * ------------------------------------------------------------------------- */
 #define CAMERA_SLOT_COUNT 256
 
@@ -281,6 +287,14 @@ int  camera_slot_get_active(void);
  * abweisen -- auch nachdem der Slot bestueckt wurde. Deshalb schreibt
  * `camera_slot_request()` das Anforderungsregister bei einer Absage NICHT.
  * Arm 6 des Selbsttests misst genau diesen Schadensfall.
+ *
+ * PRAEZISIERT, todo.md (542): "hier ist er der Normalfall" war nicht gemessen.
+ * Gemessen sind null Absagen in drei Laeufen -- weil in diesen Laeufen
+ * ueberhaupt keine Kamera gewaehlt wird. Der Grund fuer die Abweichung ist
+ * also nicht eine gezaehlte Haeufigkeit, sondern die DECKUNGSLUECKE: Slots
+ * bis 218 im Korpus gegen eine Handvoll je Raum. Ein Slot, der ausserhalb der
+ * `CAMS` des gerade geladenen Raums liegt, wird abgesagt -- und duerfte davon
+ * nicht dauerhaft gesperrt werden, wenn der naechste Raum ihn mitbringt.
  *
  * EINE ROM-EIGENHEIT, DIE DIESER PORT ABSICHTLICH NICHT NACHBAUT.
  * `FUN_8c0238a8` (`API[143]`) endet mit `DAT_8c14884c = slot` AUSSERHALB

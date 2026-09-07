@@ -44471,3 +44471,51 @@ Balken 3 unverändert bei **53,0 % (328/619)**: `API[143]`/`[144]` waren schon v
 Die AGD-`CAMS`-Blöcke. Sie sind der Grund, warum in diesem Port fast jede Kameraanforderung
 abgesagt wird, und `agd_loader.h` beschreibt den Slot-Index bereits -- der Lader ist da, der
 `CAMS`-Zweig fehlt. Danach hätte die Umschaltung aus (541) überhaupt erst etwas zu schalten.
+
+## (542) Zwei Sätze aus (541), die ich nicht gemessen hatte
+
+(541) schloss mit „die AGD-`CAMS`-Blöcke ... der Lader ist da, der `CAMS`-Zweig fehlt". Das ist
+falsch, und zwar nachprüfbar falsch: `agd_loader.c` hat `parse_cams()` **und**
+`agd_publish_cameras()`, seit demselben Tag, an dem der Absatz in `camera.h` geschrieben
+wurde, der das Gegenteil behauptet.
+
+    ./headhunter --ahf-index 0  -> [agd] 15 scripted camera(s) published to slots
+    ./headhunter --ahf-index 10 -> [agd] 30 scripted camera(s) published to slots
+    ./headhunter --ahf-index 30 -> [agd]  3 scripted camera(s) published to slots
+
+Ich habe den Satz aus `camera.h` als Befund übernommen, statt ihn zu prüfen -- und zwar in
+derselben Sitzung, in der ich zwei Zeilen weiter oben dieselbe Datei korrigiert habe.
+
+> **Eine Datei, die man gerade korrigiert, ist nicht dadurch überall richtig.** Die Stelle,
+> die ich las (`_DAT_8c2055d0`), und die Stelle, die ich glaubte (`CAMS`), standen zwölf
+> Zeilen auseinander.
+
+### Der zweite Satz: „hier ist er der Normalfall"
+
+Die benannte Abweichung in (541) -- das Anforderungsregister bei einer Absage nicht
+festzuschreiben -- begründete ich mit „Absagen sind hier der Normalfall". **Auch das war nicht
+gemessen.** Gemessen sind *null* Absagen in drei Läufen, weil in diesen Läufen überhaupt keine
+Kamera gewählt wird.
+
+Die Abweichung bleibt richtig, aber ihr Grund ist ein anderer, und der lässt sich zählen:
+
+* `API[143]` hat **649 Aufrufstellen**, die Slots bis **218** wählen (häufigste: 0 mit 94×,
+  8 mit 82×).
+* `API[125]` bestückt nur die Slots **1..37**.
+* Ein Raum veröffentlicht aus seinem `CAMS` **eine Handvoll** -- 15, 30, 3 in den drei
+  gemessenen Archiven.
+
+Also: **eine Deckungslücke, keine gezählte Häufigkeit.** Ein Slot, der ausserhalb der `CAMS`
+des gerade geladenen Raums liegt, wird abgesagt -- und darf davon nicht dauerhaft gesperrt
+werden, wenn der nächste Raum ihn mitbringt. Das ist derselbe Schadensfall, den Arm 6 misst;
+nur die Begründung stimmt jetzt.
+
+`camera.h` trägt beide Korrekturen jetzt an Ort und Stelle, neben den Sätzen, die sie
+betreffen.
+
+### Nächster Schritt
+
+Nicht `CAMS`. Was in (541) offen blieb und es bleibt: die Sonderarbeit für Kameraslot 7 und 8
+(`FUN_8c035974` bzw. `FUN_8c0339e4`+`FUN_8c033d9c`) -- und Slot 8 ist mit 82 Aufrufstellen der
+zweithäufigste des ganzen Korpus, also der einzige der beiden, der sich lohnt. Er hängt an
+`FUN_8c033d9c`, 757 Zeilen, Kameramodus 13.

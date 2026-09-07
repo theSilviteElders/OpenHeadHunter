@@ -44763,3 +44763,132 @@ Balken 2: **99,8 % (47987 → 47994)**. Balken 3: **53,0 % → 53,2 % (329/619)*
 
 `.AMA`. 73 Dateien -- **exakt** der ganze verbleibende Rest von Balken 2. Der Container ist
 laut Projektnotizen geschlossen (Tabelle `0x8c13db54`), eine Laderdatei gibt es nicht.
+
+---
+
+## (546) `.AMA` gebaut -- und die Spuren gehören den Morphzielen der `.AOB`, in 21 von 21 Fällen
+
+Der letzte Rest von Balken 2. Nach (545) blieb ein Format übrig, und die Projektnotizen
+nannten den Container "geschlossen": Tabelle `0x8c13db54`, zehn Kennungen, Leser
+`FUN_8c0bd5f8` -- der `kind == 2`-Zweig von `API[88]`.
+
+### Was der ROM-Leser sagt
+
+```
+0 AMA_  u32 Laenge; ueberspringt genau so viele Bytes, wenn DAT_8c149f5c == 0
+1 MIXS  neuer Satz (0x14 Byte); Knotenzahl aus dem MODELL (objtype+6),
+        dazu eine Zeigerreihe dieser Groesse
+2 LOOP  Schleifenflagge          3 COMP  Komprimiertflagge
+4 NUMN  u16, gelesen und VERWORFEN
+5 NODE  u16 -- waehlt den Platz in der Knotenreihe
+6 NUMT  u16 Spurzahl DIESES Knotens, alloziert numt Zeiger
+7 NUMF  u16 Bildzahl, danach: COMP -> je Spur ein RLE-Kanal (FUN_8c0bcdd0(p,1,1,f));
+                              sonst -> numf x numt u16, BILDWEISE verschachtelt
+8 MIXE / 9 EOF_   ENDE des ganzen Lesers
+```
+
+### Vier Korrekturen an den eigenen Notizen
+
+1. **„`AMA_` 4-byte magic"** -- gilt für 41 von 49 Dateien. Acht haben keinen Kopf und
+   fangen direkt mit `MIXS` an.
+2. **„2 blocks, plausibly 2 animated nodes, e.g. body+tail"** -- nein: **zwei BILDRATEN.**
+   `AMA_` überspringt den ersten Block, wenn `DAT_8c149f5c == 0`, und das ist die
+   60-Hz-Flagge aus (533). Gemessen je Datei über alle 41 Doppeldateien: Verhältnis der
+   beiden `NUMF` **1,1818 .. 1,2036** -- 60/50 -- und in **keiner einzigen** gleich
+   (`SEWER_RAT_WALK` 101 gegen 84). Zwei Knoten müssten sich eine Bildzahl teilen; zwei
+   Bildraten können das nicht. `docs/formats.md` schrieb dazu „genuinely dead trailing
+   data" -- der zweite Block ist die PAL-Fassung, nicht Abfall.
+3. **„per-track 24-byte record"** -- den Satz kennt der Leser nicht. Unter `COMP` ist jede
+   Spur ein RLE-Kanal, sonst `u16` je (Bild, Spur). Alle 49 Dateien tragen `COMP`.
+4. **„`COMP` has no visible payload (purpose unconfirmed)"** -- `COMP` ist eine Flagge ohne
+   Nutzdaten und entscheidet genau die Verzweigung unter (3).
+
+### Der eigentliche Fund: `.AMA` ist die Gewichtsspur der `MIXS`-Morphziele
+
+Der Leser sagt nicht, was die Zahlen bedeuten -- er kopiert sie. Der Korpus sagt es. `.AOB`
+trägt einen `MIXS`-Block (Leser `FUN_8c0bf1bc`), und der trägt ein Feld, das ebenfalls
+`NUMT` heißt. `tools/mixs_ama_link.py` hält beide gegeneinander:
+
+| Messung | Ergebnis |
+|---|---|
+| `NUMT` der `.AMA` gegen `NUMT` des `MIXS`-Blocks ihres Modells | **21 gleich, 0 verschieden** |
+| `MELE`-Untereintrag mit Zielindex `>= NUMT` | **0 von 22 430** |
+| `MELE`-Kopfindex `<` POIN-Summe des Modells | **31 von 31 Blöcken**, meist genau `POIN-1` |
+
+Damit ist die Kette geschlossen: `MELE`s Kopf-`u16` ist ein **Vertexindex**, sein
+Unter-`u16` ein **Zielindex**, und die `.AMA` liefert je Bild das **Gewicht** jedes der
+`NUMT` Ziele; `NODE` sagt, welcher Knoten den Morph trägt. Palmen und Fahnen im Wind,
+Schockwellen, die sich aufblasen, zusammengesackte Körper der Zwischensequenzen -- die
+Trägerliste von `.AMA` ist genau die Trägerliste von `MIXS`. `AGENTS.md` stand hier seit
+der Untersuchung des `MIXS`-Blocks auf „not confidently resolved to exact semantics …
+vertex-morph target list **or** a multi-texture/material weight table". Es ist das Erste.
+
+**Nebenbefund, der eine Doku-Vermutung ersetzt.** `AGENTS.md` nannte `MELE`/`BMEL` „2
+independent mix channels". Gezählt: `BMEL` ist in **5 von 30** Dateien überhaupt belegt
+(`JACK`, `JACK_WET`, `JACKACTIONOUTFIT`, `JACKHALFACTION`, `ANGELA`), dort mit 8 oder 16
+Einträgen gegen `MELE`s 140+ -- und genau in den Figurenmodellen, zu denen es **keine**
+`.AMA` gibt. Kein gleichberechtigter zweiter Kanal, sondern ein kleiner zweiter Zielsatz.
+
+### Ein Fehler, den erst die ROM-Struktur sichtbar gemacht hat
+
+Der erste Entwurf des Laders hatte je Datei **ein** `node`/`numt`/`numf`. Der ROM hat das
+nicht: `MIXS` alloziert eine Zeigerreihe der Größe `objtype+6`, `NODE` wählt darin, und
+`NUMT`/`NUMF` füllen den gewählten Platz. Gezählt: **eine** Datei nutzt das --
+`BEATEN_GREYWOLF_BODY.AMA`, Knoten 0 und 1, je 1 Spur × 161 Bilder. Der flache Leser hätte
+Knoten 0 stillschweigend überschrieben und trotzdem „sauber gelesen" gemeldet. Ein Fall
+reicht. `AmaClip` trägt jetzt `AmaNodeTracks nodes[]`, und ein Arm prüft genau diese Datei.
+
+### Wer `.AMA` überhaupt lädt -- fünf Wege, einer davon ein Skript
+
+`FUN_8c0bd5f8` hat fünf Aufrufer, nicht einen:
+
+| Aufrufer | was |
+|---|---|
+| `FUN_8c0228d0` | `API[88]` mit `kind == 2` -- der Skriptweg |
+| `FUN_8c0b7080` | `Rats_Initialize` (eigener Assertionsstring), lädt die vier `Sewer_Rat_*` fest verdrahtet |
+| `FUN_8c0c0d4c` | die AGD-Spawnschleife aus `API[225]`, wenn `objtype+0x20 != 0` |
+| `FUN_8c11c938` | die ShockWave-FX-Initialisierung |
+| `FUN_8c11cf18` | die Adam-Laser-Explosion |
+
+`objtype+0x18` und `+0x20` sind zwei getrennte Flaggen des Typdeskriptors: die eine sagt
+„dieser Typ hat `.AOA`", die andere „… hat `.AMA`".
+
+**Und wo der Skriptweg wirklich feuert, gezählt statt vermutet.** Schattenstapel über alle
+456 Skripte, `kind` als fünftletzter Wert am `CALL_API 88`:
+
+| Disc | `kind=0` (.AOA) | `kind=1` (.AIA) | `kind=2` (.AMA) |
+|---|---|---|---|
+| cd1 | 44 | 0 | **0** |
+| cd2 | 29 | 0 | **5** (`DSO_LAB_CONSOLE`, `DSO_LAB_SERVER_A`, `DSO_LAB_SERVER_B`) |
+
+Also: **auf cd1 fragt kein Skript je nach einer `.AMA`** -- der verdrahtete Zweig ist dort
+korrekt und unerreichbar, und die fünf Stellen, die ihn nähmen, liegen auf Disc 2
+(außerhalb des Umfangs). Nebenbei fällt auf: der `.AIA`-Zweig von `API[88]` hat
+**korpusweit null** Aufrufstellen.
+
+### Was gemessen ist und was nicht
+
+Der Selbsttest (`HH_AMA_TEST=1`, 15 Arme, 0 Abweichungen) liest **alle 49** Dateien in
+**beiden** Bildratenfassungen ohne unbekannte Kennung, misst das 60/50-Verhältnis je Datei,
+prüft die Mehrknotendatei namentlich und hat zwei Kontrollarme (abgeschnittene Datei,
+unbekannte Kennung -- beide müssen scheitern).
+
+**Nicht** gemessen: ein Live-Lauf des verdrahteten Zweigs. Drei Archive mit `.AMA`
+(`--ahf-index 2/71/79`) durchlaufen, `API[88]` feuert in keinem beim Kaltstart -- was die
+Zählung oben erklärt, statt sie zu beschönigen. **Nicht gebaut**: die Anwendung.
+`aob_loader.c` überspringt `MIXS`, ohne die Deltas abzulegen; ohne Deltas gibt es nichts zu
+gewichten. Balken 2 misst Einlesen.
+
+**Drei `.AMA` bleiben offen**: `BANDEROLL01`, `FX_LAB_SERVER`, `FX_LAB_CONSOLE` -- ihr
+gleichnamiges Modell trägt gar keinen `MIXS`-Block. Unangenehm daran: es sind genau die,
+die die Skripte anfordern. Offene FRAGE, nicht wegerklärt.
+
+Balken 2: **99,8 % → 100,0 % (48067/48067)**. Damit trägt jede Endung im Korpus einen
+Lader. Balken 3 unverändert **53,2 % (329/619)** -- und der ist die Arbeit, die bleibt.
+
+### Nächster Schritt
+
+Balken 3. Die 290 inerten Einträge sind ab jetzt die einzige Liste, die noch schrumpfen
+kann; `tools/wiring_inventory.py --disc1 --unexplained` ist für cd1 leer, also muss der
+nächste Schritt aus `--verbose`s Aufschlüsselung der inerten Handler kommen, nicht aus der
+Formatliste.

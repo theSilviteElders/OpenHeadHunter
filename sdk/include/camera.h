@@ -232,6 +232,70 @@ int  camera_slot_set_active(int idx);
 int  camera_slot_get_active(void);
 
 /* ---------------------------------------------------------------------------
+ * Der Kamerakonstruktor -- `FUN_8c0326fc`, und der feste Zehnersatz aus
+ * `FUN_8c032584`. todo.md (543).
+ *
+ * WARUM DAS DIE ABSAGEN ERKLAERT. `FUN_8c032a72` prueft nicht, ob ein Slot
+ * BESTUECKT ist, sondern ob er EXISTIERT (`DAT_8c2051d0[slot] != 0`). Und
+ * zehn Slots existieren beim Start, weil `FUN_8c032584` sie anlegt -- erst die
+ * ganze 256er-Tabelle nullt (`0x100` Eintraege; genau die Groesse, auf die
+ * CAMERA_SLOT_COUNT unabhaengig davon gemessen wurde), dann:
+ *
+ *     Slot 0 -> Modus 0     Slot 5 -> Modus 1
+ *     Slot 1 -> Modus 2     Slot 6 -> Modus 11
+ *     Slot 2 -> Modus 2     Slot 7 -> Modus 12
+ *     Slot 4 -> Modus 10    Slot 8 -> Modus 13
+ *     Slot 9 -> Modus 13    Slot 3 -> Modus 14   (als LETZTER angelegt)
+ *
+ * Das ist der Grund, warum der Korpus Slot 0 (94x) und Slot 8 (82x) am
+ * haeufigsten waehlt: es sind die zwei, die es immer gibt. Ohne diesen Satz
+ * sagt dieser Port beide ab.
+ *
+ * DIE MODUSFLAGGEN, woertlich aus `FUN_8c0326fc` (`inst+0xa8`):
+ *
+ *     Modus  0 -> 0x004      Modus  8 -> 0x041
+ *     Modus  1 -> 0x002      Modus  9 -> 0x001
+ *     Modus  2 -> 0x003      Modus 10 -> 0x080
+ *     Modus  3 -> 0x000      Modus 11 -> 0x100
+ *     Modus  4 -> 0x001      Modus 12 -> 0x200
+ *     Modus  5 -> 0x008      Modus 13 -> 0x401
+ *     Modus  6 -> 0x011      Modus 14 -> 0x801
+ *     Modus  7 -> 0x021
+ *
+ * **Modus 3 setzt kein einziges Bit.** Er ist kein Tippfehler dieser Tabelle,
+ * sondern faellt in `FUN_8c0326fc` durch alle vierzehn `if`s -- und wird
+ * trotzdem benutzt, naemlich nirgends im Zehnersatz. Der Befund steht hier,
+ * seine Deutung nicht.
+ *
+ * Der Konstruktor legt `0x178` Byte an, setzt `+0x16c`/`+0x170`/`+0x174` auf
+ * 1.0, `+0xa4` auf -300.0 und `+0xac` (das Anhaengsel) auf 0. Ohne
+ * ausdruecklichen Slot (`param_2 < 0`) sucht `FUN_8c0326b4` den naechsten
+ * freien; ist der gewuenschte belegt, meldet der DC
+ * "There are two cameras with the same [slot]!", ist keiner mehr frei
+ * "Can't create any more cameras!".
+ *
+ * WAS HIER NICHT GEBAUT IST: die `0x178` Byte selbst. Dieser Port haelt je
+ * Slot nur, was er braucht; Modus und Flaggen kommen dazu, damit spaetere
+ * Arbeit an den Modushandlern nicht wieder raten muss.
+ * ------------------------------------------------------------------------- */
+#define CAMERA_MODE_COUNT 15
+
+/* Die Flaggen, die `FUN_8c0326fc` fuer einen Modus in `inst+0xa8` setzt. */
+unsigned camera_mode_flags(int mode);
+
+/* `FUN_8c0326fc(mode, slot)`. `slot < 0` sucht den naechsten freien Platz.
+ * Rueckgabe: der belegte Slot, oder -1 (Tabelle voll bzw. Platz schon
+ * belegt -- der DC meldet beide Faelle als Text und macht weiter). */
+int  camera_slot_create(int mode, int slot);
+int  camera_slot_created(int idx);
+int  camera_slot_mode(int idx);        /* -1, wenn der Slot nicht existiert */
+unsigned camera_slot_flags(int idx);
+
+/* `FUN_8c032584`: Tabelle nullen, dann die zehn festen Kameras anlegen.
+ * Gibt zurueck, wie viele entstanden sind. */
+int  camera_slots_boot(void);
+
+/* ---------------------------------------------------------------------------
  * Der Umschaltvorgang selbst -- `FUN_8c037520`, todo.md (541).
  *
  * KORREKTUR zu dem Absatz oben. `_DAT_8c2055d0` ist NICHT dasselbe wie "welcher

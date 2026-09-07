@@ -331,6 +331,11 @@ typedef struct {
     float attach_off[3];
     uint8_t has_target, has_rot, has_fov;
     uint8_t warned_missing;   /* rate-limits camera_slot_set_active's warning */
+    /* `DAT_8c2051d0[slot] != 0` im DC: der Slot EXISTIERT. Modus und Flaggen
+     * sind `FUN_8c0326fc`s Argument und sein `inst+0xa8`. */
+    uint8_t created;
+    int      mode;
+    unsigned flags;
 } CameraSlot;
 
 static CameraSlot g_cam_slots[CAMERA_SLOT_COUNT];
@@ -497,12 +502,87 @@ int camera_slot_list_configured(int *out, int max)
     return n;
 }
 
+/* --- FUN_8c0326fc / FUN_8c032584: Konstruktor und Zehnersatz ------------- */
+
+unsigned camera_mode_flags(int mode)
+{
+    unsigned f = 0;
+    if (mode == 8)                f |= 0x40;
+    if (mode == 0)                f |= 0x04;
+    if (mode == 1 || mode == 2)   f |= 0x02;
+    if (mode == 2 || mode == 4 || mode == 6 ||
+        mode == 7 || mode == 8 || mode == 9) f |= 0x01;
+    if (mode == 5)                f |= 0x08;
+    if (mode == 6)                f |= 0x10;
+    if (mode == 7)                f |= 0x20;
+    if (mode == 10)               f |= 0x80;
+    if (mode == 11)               f |= 0x100;
+    if (mode == 12)               f |= 0x200;
+    if (mode == 13)               f |= 0x401;
+    if (mode == 14)               f |= 0x801;
+    return f;
+}
+
+int camera_slot_created(int idx)
+{ return CAM_SLOT_OK(idx) ? g_cam_slots[idx].created : 0; }
+
+int camera_slot_mode(int idx)
+{ return (CAM_SLOT_OK(idx) && g_cam_slots[idx].created) ? g_cam_slots[idx].mode : -1; }
+
+unsigned camera_slot_flags(int idx)
+{ return (CAM_SLOT_OK(idx) && g_cam_slots[idx].created) ? g_cam_slots[idx].flags : 0u; }
+
+int camera_slot_create(int mode, int slot)
+{
+    if (slot < 0) {
+        /* FUN_8c0326b4: den naechsten freien Platz suchen. */
+        for (slot = 0; slot < CAMERA_SLOT_COUNT; slot++)
+            if (!g_cam_slots[slot].created) break;
+        if (slot >= CAMERA_SLOT_COUNT) {
+            fprintf(stderr, "[camera] Can't create any more cameras!\n");
+            return -1;
+        }
+    } else {
+        if (!CAM_SLOT_OK(slot)) return -1;
+        if (g_cam_slots[slot].created) {
+            fprintf(stderr, "[camera] There are two cameras with the same "
+                            "slot! (%d)\n", slot);
+            return -1;
+        }
+    }
+    g_cam_slots[slot].created = 1;
+    g_cam_slots[slot].mode    = mode;
+    g_cam_slots[slot].flags   = camera_mode_flags(mode);
+    return slot;
+}
+
+int camera_slots_boot(void)
+{
+    /* FUN_8c032584: erst die ganze Tabelle nullen ... */
+    static const struct { int mode, slot; } set[] = {
+        { 0, 0 }, { 2, 1 }, { 2, 2 }, { 10, 4 }, { 1, 5 },
+        { 11, 6 }, { 12, 7 }, { 13, 8 }, { 13, 9 }, { 14, 3 },
+    };
+    int i, n = 0;
+
+    memset(g_cam_slots, 0, sizeof(g_cam_slots));
+    camera_slot_switch_reset();
+    /* ... dann die zehn festen Kameras, in genau dieser Reihenfolge. */
+    for (i = 0; i < (int)(sizeof(set) / sizeof(set[0])); i++)
+        if (camera_slot_create(set[i].mode, set[i].slot) >= 0) n++;
+    return n;
+}
+
 int camera_slot_set_active(int idx)
 {
     if (!CAM_SLOT_OK(idx) || idx == g_cam_active_slot) return 0;
 
     CameraSlot *sl = &g_cam_slots[idx];
-    if (!sl->has_target && !sl->has_rot && !sl->has_fov) {
+    /* Der DC prueft, ob der Slot EXISTIERT, nicht ob er bestueckt ist
+     * (`DAT_8c2051d0[slot] != 0`) -- todo.md (543). Ein angelegter, aber noch
+     * unbestueckter Slot wird also angenommen; die lebende Kamera behaelt
+     * dabei ihre Lage, bis jemand den Slot bestueckt. */
+    if (!sl->created && !sl->has_target && !sl->has_rot && !sl->has_fov) {
         /* Once per slot: scripts re-select the same camera every frame, so an
            unrate-limited warning here is ~1000 identical lines per level. */
         if (!sl->warned_missing) {
@@ -748,6 +828,74 @@ void camera_slot_switch_selftest(void)
            && camera_slot_get_active() != 199,
            "Absage schreibt kein Register fest");
 
+    /* 7 -- Die Modusflaggen, alle 15, gegen FUN_8c0326fc. */
+    {
+        static const unsigned want[CAMERA_MODE_COUNT] = {
+            0x004, 0x002, 0x003, 0x000, 0x001, 0x008, 0x011, 0x021,
+            0x041, 0x001, 0x080, 0x100, 0x200, 0x401, 0x801
+        };
+        int m, bad = 0;
+        for (m = 0; m < CAMERA_MODE_COUNT; m++)
+            if (camera_mode_flags(m) != want[m]) {
+                bad++;
+                fprintf(stderr, "[camswitch-test] Modus %d: 0x%03x statt 0x%03x\n",
+                        m, camera_mode_flags(m), want[m]);
+            }
+        fprintf(stderr, "[camswitch-test] Modusflaggen: %d/%d stimmen, "
+                        "Modus 3 = 0x%03x (kein Bit), Modus 13 = 0x%03x\n",
+                CAMERA_MODE_COUNT - bad, CAMERA_MODE_COUNT,
+                camera_mode_flags(3), camera_mode_flags(13));
+        cs_chk(bad == 0, "Modus -> inst+0xa8");
+        /* Kontrollfall: ein Modus ausserhalb 0..14 setzt nichts. */
+        cs_chk(camera_mode_flags(15) == 0 && camera_mode_flags(-1) == 0,
+               "Modus ausserhalb 0..14 setzt nichts");
+    }
+
+    /* 8 -- Der Zehnersatz aus FUN_8c032584, an den MODI gemessen. */
+    {
+        int n = camera_slots_boot();
+        int i, created = 0;
+        static const int want_mode[10] = { 0, 2, 2, 14, 10, 1, 11, 12, 13, 13 };
+        int bad = 0;
+        for (i = 0; i < CAMERA_SLOT_COUNT; i++) if (camera_slot_created(i)) created++;
+        for (i = 0; i < 10; i++)
+            if (camera_slot_mode(i) != want_mode[i]) { bad++;
+                fprintf(stderr, "[camswitch-test] Slot %d: Modus %d statt %d\n",
+                        i, camera_slot_mode(i), want_mode[i]); }
+        fprintf(stderr, "[camswitch-test] Zehnersatz: %d angelegt, %d belegte Slots, "
+                        "Slot 0 Modus %d, Slot 8 Modus %d (Flaggen 0x%03x)\n",
+                n, created, camera_slot_mode(0), camera_slot_mode(8),
+                camera_slot_flags(8));
+        cs_chk(n == 10 && created == 10 && bad == 0, "Zehnersatz, Slot fuer Slot");
+        cs_chk(camera_slot_mode(10) == -1 && !camera_slot_created(10),
+               "Slot 10 bleibt leer");
+    }
+
+    /* 9 -- Ein zweites Mal denselben Slot anlegen wird abgelehnt, ein Platz
+     *      ohne Wunsch bekommt den naechsten freien. */
+    {
+        int r2 = camera_slot_create(5, 8);          /* schon belegt */
+        int r3 = camera_slot_create(5, -1);         /* naechster freier */
+        fprintf(stderr, "[camswitch-test] Slot 8 doppelt -> %d, freier Platz -> %d\n",
+                r2, r3);
+        cs_chk(r2 == -1 && r3 == 10 && camera_slot_mode(10) == 5,
+               "doppelter Slot abgelehnt, freier Platz ist 10");
+    }
+
+    /* 10 -- Und deshalb nimmt die Umschaltung Slot 0 und 8 jetzt an, obwohl
+     *       sie unbestueckt sind: der DC prueft EXISTENZ, nicht Bestueckung. */
+    camera_slots_boot();
+    r = camera_slot_request(8, 0);
+    fprintf(stderr, "[camswitch-test] Slot 8 unbestueckt, aber angelegt -> %s\n",
+            cs_name(r));
+    cs_chk(r == CAMERA_SWITCH_APPLIED, "angelegter Slot wird angenommen");
+    /* Kontrollfall: Slot 10 ist nach dem Zehnersatz weder angelegt noch
+     * bestueckt und wird weiter abgesagt. */
+    r = camera_slot_request(10, 0);
+    fprintf(stderr, "[camswitch-test] Slot 10 weder angelegt noch bestueckt -> %s\n",
+            cs_name(r));
+    cs_chk(r == CAMERA_SWITCH_DECLINED, "Kontrollfall: Slot 10 abgesagt");
+
     /* 6 -- Die benannte Abweichung, an ihrem Schadensfall gemessen: ein
      *      unbestueckter Slot darf sich nicht selbst dauerhaft sperren. */
     camera_slot_switch_reset();
@@ -761,7 +909,10 @@ void camera_slot_switch_selftest(void)
     cs_chk(r == CAMERA_SWITCH_APPLIED && camera_slot_get_active() == 198,
            "eine Absage sperrt den Slot nicht dauerhaft");
 
-    camera_slot_switch_reset();
+    /* Der Test hat die Slottabelle mehrfach geleert -- den Startzustand
+     * wiederherstellen, sonst misst der naechste Lauf den Test statt das
+     * Spiel. */
+    camera_slots_boot();
     fprintf(stderr, "[camswitch-test] %s (%d Abweichungen)\n",
             g_cs_fail ? "FEHLER" : "in Ordnung", g_cs_fail);
 }

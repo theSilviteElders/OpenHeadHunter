@@ -45324,3 +45324,53 @@ Die zwei verbleibenden Absagen derselben Gestalt: `_DAT_8c2e1d6c` (API[245], tod
 `_DAT_8c25c104` (509). Beide sind als „zwei Schreiber, null Leser" notiert. Für beide dieselbe
 Gegenprobe: wie viele Bytes fasst ihr Schreiber an, und gibt es einen gleich geformten Satz
 anderswo mit Lesern?
+
+---
+
+## (552) Die Gegenprobe mechanisch gemacht -- und die zwei übrigen „ohne Leser" halten stand
+
+(549) und (551) sind an derselben Stelle vorbeigelaufen: ein Global, dessen Verbraucher der
+Literalscan nicht findet, weil er es gar nicht über sein eigenes Literal anfasst, sondern über
+eine **Basis plus Versatz**. Zweimal war das die Erklärung. Also gehört die Frage nicht mehr von
+Hand gestellt.
+
+`tools/find_neighbour_base_reads.py` macht sie mechanisch: für eine Zieladresse alle Basen im
+Fenster darunter (Vielfache von 4 bis `+0x3c`, weil `mov.l @(disp,Rm)` nicht weiter reicht),
+deren Literal im Abbild steht; für jedes Literal die ladende Instruktion; und in den zwölf
+Instruktionen danach ein `mov.l @(disp,Rm),Rn` mit passendem Register und passendem Versatz.
+
+### Die zwei übrigen Absagen
+
+```
+=== 0x8c25c104 ===   -> 0 Treffer      (Spinnen-Nahkampf, todo 509)
+=== 0x8c2e1d6c ===   -> 0 Treffer      (force_void_room_state, todo 524/API[245])
+```
+
+Beide Schreiber sind außerdem nachgelesen: `mov #0,r3 ; mov.l r3,@r2` bzw. `mov #1,r2 ;
+mov.l r2,@r3` -- **schlichte 4-Byte-Speicherungen von Immediates**, kein `memcpy`, also nicht
+das erste Wort eines größeren Satzes wie bei (551). Die Absagen aus (509) und (524) stehen, und
+sie stehen jetzt geprüft statt behauptet.
+
+### Ohne Kontrolle wäre das Nullergebnis wertlos
+
+Eine Suche, die nichts findet, kann eine Aussage über die Daten sein oder über sich selbst.
+`--control 300` zieht 300 zufällige BSS-Adressen und zählt, wie viele einen Leser über eine
+Nachbarbasis haben: **5 von 300 (1,7 %)** -- mit nachvollziehbaren Treffern wie
+`0x8c24a514 <- Basis 0x8c24a50c +0x8` (der Arena-Allokator, dessen Basis in diesem Projekt seit
+langem bekannt ist). Das Werkzeug findet also etwas, wenn etwas da ist.
+
+> **Merksatz: ein Werkzeug, das eine Absage stützen soll, braucht seine eigene Trefferquote.**
+> „0 Treffer" ist erst ein Befund, wenn dieselbe Suche anderswo Treffer liefert -- und die
+> Quote gehört in die Datei, nicht in den Kopf.
+
+**Benannte Grenzen** (im Werkzeugkopf, nicht nur hier): erfasst nur Wortzugriffe
+`mov.l @(disp,Rm),Rn`, nur innerhalb von zwölf Instruktionen nach der Basisladung, nur Versätze
+bis `0x3c`. Ein berechneter Index über `@(R0,Rm)`, ein weit entfernter Zugriff oder ein
+Byte-Zugriff fällt durch. **Ein Treffer ist ein Beleg; ein Nullergebnis grenzt ein, es beweist
+nicht.**
+
+### Nächster Schritt
+
+Das Werkzeug über *alle* als „kein Leser"/„no consumer" markierten Adressen laufen lassen,
+nicht nur über die drei aus dieser Kette -- `grep` in `asb_api.c` nach solchen Vermerken
+liefert die Liste, und jeder Treffer wäre eine Absage, die fällt.

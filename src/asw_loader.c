@@ -1,6 +1,7 @@
 #include "asw_loader.h"
 #include "ahf_manager.h"
 #include "aob_loader.h"
+#include "morph_anim.h"
 #include "kamui2.h"
 #include "camera.h"
 #include "object.h"
@@ -3008,6 +3009,15 @@ int asw_load(const char *path, ObjectManager *mgr)
                         snprintf(anim_path, sizeof(anim_path), "OBJECT\\%s.AOA", current_name);
                         strncpy(obj->aob_path, anim_path, sizeof(obj->aob_path)-1);
                         obj_play_anim(obj, anim_path, 0);
+                        /* Und die dritte Klammerart, der Vertex-Morph
+                         * (todo.md 548): genau hier haengen die Palmen,
+                         * Fahnen und Banderolen des Levels. */
+                        {
+                            char morph_path[256];
+                            snprintf(morph_path, sizeof(morph_path),
+                                     "OBJECT\\%s.AOB", current_name);
+                            morph_anim_attach(obj, morph_path);
+                        }
                         if (!obj->anim) {
                             snprintf(anim_path, sizeof(anim_path), "OBJECT\\%s.AIA", current_name);
                             obj_play_anim(obj, anim_path, 0);
@@ -3270,6 +3280,7 @@ gbsp_done:
                             memcpy(mp, &model, sizeof(AOBModel));
                             obj->aob_model = mp;
                             obj->bounds[3] = model.radius;
+                            morph_anim_attach(obj, aob_path);
                         }
                     }
                     objects_created++;

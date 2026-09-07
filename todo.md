@@ -45195,3 +45195,51 @@ Die Methode aus diesem Eintrag auf die übrigen „RAM-Tabelle ohne Leser"-Absag
 überall dort, wo eine Notiz „kein Verbraucher gefunden" sagt, prüfen, ob ein Konstruktor den
 Satzzeiger in ein Objekt legt, und dann nach dem OBJEKTVERSATZ greppen statt nach der Adresse.
 `reference_find_writers`' „Gestalt 4" braucht damit einen Nachtrag.
+
+---
+
+## (550) Zwei Notizen, ein Wort: der Effektpegelsatz hat drei Felder, nicht vier
+
+(549)s nächster Schritt war, die Methode auf die übrigen „kein Verbraucher"-Absagen anzuwenden.
+Beim Durchgehen fiel etwas Näheres auf: `asb_api.c` enthielt **zwei Notizen, die dasselbe Wort
+beanspruchen**.
+
+`api_386` (Effektpegel, aufgelöst in (481)) beschreibt den Satz als
+`_DAT_8c270b50`/`_54`/`_58`/`fRam8c270b5c` -- „current/target/rate/previous-value-shaped
+fields". `api_116` (Simulationswelt, (478) und (549)) nennt `0x8c270b5c` die **Basis** der
+0x50-Satztabelle. Beide standen seit Wochen in derselben Datei.
+
+Der Literalscan über das Abbild entscheidet in einer Zeile:
+
+| Adresse | Treffer | wo |
+|---|---|---|
+| `0x8c270b50` | 2 | `0x8c0c8ac8`, `0x8c0c8b38` |
+| `0x8c270b54` | 2 | `0x8c0c8acc`, `0x8c0c8b3c` |
+| `0x8c270b58` | 2 | `0x8c0c8ad0`, `0x8c0c8b34` |
+| `0x8c270b5c` | **10** | 9× im Schreiberblock `0x8c0c8c90..0x8c0c90ac`, 1× im Weltkonstruktor `0x8c0a3e04` |
+| `0x8c270b60` | 0 | -- |
+
+`0x8c270b5c` kommt im Effektpegelblock **kein einziges Mal** vor. Ghidra hat `fRam8c270b5c`
+gedruckt, weil es das benachbarte Symbol im selben Ausdrucksbereich ist -- nicht, weil der Code
+es anfasst.
+
+**Und die Auflösung ist besser als ein bloßes „gestrichen".** Der Effektpegelsatz belegt
+`0x8c270b50..0x8c270b5b`, drei Felder, zwölf Byte. Die Simulationstabelle beginnt bei
+`0x8c270b5c`. **Kein Zwischenraum, keine Überlappung** -- der eine Datensatz endet genau dort,
+wo der andere anfängt. Damit bestätigt der Nachbar die Basisadresse aus (478) unabhängig, und
+umgekehrt begrenzt die Basis den Effektpegelsatz nach oben.
+
+> **Merksatz: ein von Ghidra gedrucktes Nachbarsymbol ist kein Zugriff.** `fRam8c...` in einem
+> Ausdruck heißt, dass die Adresse im Bereich liegt, nicht dass sie geladen wird. Ein
+> Literalscan trennt das in einer Zeile -- und wenn zwei eigene Notizen dieselbe Adresse
+> verschieden benennen, ist das kein Streit, sondern eine **ungestellte Messung**.
+
+`api_386`s Kommentar korrigiert; `asb_api.c` ist nicht committierbar, die Korrektur steht dort
+und hier.
+
+### Nächster Schritt
+
+Die restlichen „kein Leser"-Absagen mit der (549)-Methode durchgehen: `asb_api.c:3809`,
+`:13445`, `:21859` nennen je „zwei Schreiber, keinen Leser". Für jede prüfen, ob ein
+Konstruktor die Adresse in ein Objekt legt -- und wenn nicht, ob ein Nachbarsymbol die Notiz
+in die Irre geführt hat wie hier.

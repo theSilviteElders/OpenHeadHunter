@@ -3,6 +3,7 @@
 #include "race_gate.h"
 #include "asb_level.h"
 #include "video_mode.h"
+#include "camera.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -24,9 +25,11 @@ int race_gate_begin(int race_index, int camera_id)
      * Uhr nur beim ersten. */
     g.tier = (signed char)asb_numbered_flag_query(RACE_GATE_TIER_FLAG);
 
-    /* `FUN_8c032a72(kamera)` -- die Kameraumschaltung fehlt in diesem
-     * Port; der Platz wird gemerkt, damit der Takt ihn melden kann. */
+    /* `FUN_8c032a72(kamera)` -- und zwar DIREKT, nicht ueber `FUN_8c037520`.
+     * Das Tor mit der Modus-14-Sperre gilt hier also nicht; das Tor schaltet
+     * die Kamera bedingungslos um (todo.md 541). */
     g.camera = camera_id;
+    camera_slot_set_active(camera_id);
 
     if (!g.active) {
         g.start_ms = (int)(RACE_GATE_CLOCK_SCALE * video_clock());

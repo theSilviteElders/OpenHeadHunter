@@ -44812,7 +44812,7 @@ trägt einen `MIXS`-Block (Leser `FUN_8c0bf1bc`), und der trägt ein Feld, das e
 | Messung | Ergebnis |
 |---|---|
 | `NUMT` der `.AMA` gegen `NUMT` des `MIXS`-Blocks ihres Modells | **21 gleich, 0 verschieden** |
-| `MELE`-Untereintrag mit Zielindex `>= NUMT` | **0 von 22 430** |
+| `MELE`-Untereintrag mit Zielindex `>= NUMT` | **0 von 22 566** |
 | `MELE`-Kopfindex `<` POIN-Summe des Modells | **31 von 31 Blöcken**, meist genau `POIN-1` |
 
 Damit ist die Kette geschlossen: `MELE`s Kopf-`u16` ist ein **Vertexindex**, sein
@@ -44892,3 +44892,99 @@ Balken 3. Die 290 inerten Einträge sind ab jetzt die einzige Liste, die noch sc
 kann; `tools/wiring_inventory.py --disc1 --unexplained` ist für cd1 leer, also muss der
 nächste Schritt aus `--verbose`s Aufschlüsselung der inerten Handler kommen, nicht aus der
 Formatliste.
+
+---
+
+## (547) Der Morph läuft: die Palme biegt sich um 73 Einheiten -- und der Vertexindex hatte eine Basis
+
+(546) hat belegt, **was** die `.AMA`-Spuren sind: die Gewichte der `MIXS`-Morphziele. Was
+fehlte, war die andere Hälfte -- `aob_loader.c` überflog den `MIXS`-Block seit jeher mit dem
+Kommentar „Not used for rendering — only length matters". Ohne die Deltas gibt es nichts zu
+gewichten. Dieser Eintrag legt sie ab und wendet sie an.
+
+### Die Messung, die die eigene Doku von gestern überholt hat
+
+(546) schrieb: „`MELE`-Kopfindex `<` POIN-Summe in 31 von 31 Blöcken, meist genau `POIN-1`".
+Das war wahr und **zu schwach** -- es belegt nur, dass der Index irgendwo in einen
+Vertexbereich zeigt. Beim Bauen fiel auf, dass er das nicht tut:
+
+| Regel | Treffer |
+|---|---|
+| roher Index, global | 5648 von 6766 Köpfen; **9 Blöcke auf null** |
+| Basis = Summe **aller** POIN vor dem Block (die SIND-Regel) | scheitert an **26 von 31** |
+| Basis = Anfang des **letzten** POIN vor dem Block | **6766 von 6766**, **31 von 31** |
+
+Der Prüfstein ist das Float-Tripel im `MELE`-Kopf, das der ROM in einen Stapelwert liest und
+verwirft: es ist die **Ruhelage genau dieses Vertex**, also byteweise gegen `POIN` prüfbar.
+Die SIND-Regel scheitert, weil `MIXS` in den meisten Dateien **hinter** allen `POIN`-Blöcken
+steht -- die naheliegende Analogie war die falsche.
+
+Die neun Blöcke, die den rohen Index widerlegen: `ANGELA`, `JACK`, `JACK_WET`,
+`JACKACTIONOUTFIT`, `JACKHALFACTION`, `FILOFAX`, `FX_FUELPUMP1`,
+`ADAM_LASER_1_EXPLOSION` und der **zweite** Block von `BEATEN_GREYWOLF_BODY`. Hätte ich nur
+`PALM` geprüft -- ein Objekt, Basis 0 -- wäre der rohe Index durchgegangen und 22 der 30
+Modelle hätten still falsch gemorpht.
+
+> **Merksatz: „liegt im gültigen Bereich" ist keine Identität.** Eine Grenzprüfung besteht
+> auch der falsche Index. Erst ein Feld, dessen Wert man unabhängig kennt -- hier die
+> Ruhelage gegen `POIN` -- unterscheidet „plausibel" von „richtig".
+
+### Was jetzt im Modell steht
+
+`AOBModel` trägt `morph_target_count` (`NUMT`), die Deltas als
+`(globaler Vertexindex, Zielindex, xyz)` und die Ruhelagen der betroffenen Vertices.
+`aob_morph_apply(model, weights, count)` setzt erst alles auf die Ruhelage zurück und addiert
+dann `delta * weight/100` -- wiederholbar, und mit Gewicht 0 exakt die Umkehrung.
+
+Die **Prozent**-Skala ist gemessen, nicht angenommen: über alle 10 495 Spurwerte aller 49
+`.AMA` liegt der Bereich bei **−54,0 .. 103,0**, mit Häufungen bei genau 0, 50 und 100. Die
+Überschwinger kommen aus den kubischen Läufen (Bit `0x8000`), deren Dekoder derselbe ist wie
+bei `.AOA`s `ANGL` -- `ama_track_values()` ist Zeile für Zeile `parse_angl_channel()`.
+
+`morph_rest_mismatch` zählt jede Ruhelage, die nicht auf ihren Vertex passt. Ein Modell, das
+die Basisregel bricht, meldet sich damit, statt still falsch zu morphen.
+
+### Selbsttest `HH_MORPH_TEST=1`, 12 Arme, 0 Abweichungen
+
+```
+PALM.AOB: 29 Vertices, 1 Morphziele, 29 betroffene Vertices, 29 Deltas, 0 Ruhelagen daneben
+PALM.AMA: 1 Knoten, 1 Spuren, 401 Bilder
+Spur 0 ueber 401 Bilder: 0.00% .. 100.00%
+Kontrolle Gewicht 0: 29 Vertices beruehrt, Vertex 0 verschoben um 0.000000
+bei 100.0%: groesste Verschiebung 73.177 Einheiten
+zurueck auf 0%: Restabstand 0.000000000
+Korpus: 10443 .AOB gelesen, 30 mit Morphdaten, 137 Ziele, 22566 Deltas,
+        0 Dateien mit falscher Ruhelage
+```
+
+Der Korpusarm ist der, auf den es ankommt: `PALM` allein ist der **einfachste** Fall (ein
+Objekt, Basis 0). Erst der Lauf über alle 10 443 `.AOB` prüft die Basisregel dort, wo sie
+etwas kostet. Zwei Kontrollarme: Gewicht 0 darf nichts verschieben, und der Rückweg muss
+exakt auf 0.0 landen -- nicht „nahe genug".
+
+### Zwei benannte Abweichungen
+
+* **`BMEL` wird gelesen, aber nicht abgelegt.** Es ist in 5 von 30 Dateien belegt (nur
+  `JACK*`/`ANGELA`, genau die ohne `.AMA`), mit 8 bis 16 Einträgen. Solange nichts es
+  gewichtet, wäre das Ablegen totes Gewicht. Der Leser läuft trotzdem korrekt hindurch.
+* **Die Deltas werden UNquadriert gespeichert.** Der ROM ruft `FUN_8c0a79e4`
+  (komponentenweises Quadrieren, ohne Summe) auf dem Tripel -- aber das Ergebnis landet in
+  einem Stapelwert, den der Leser danach verwirft. Abgelegt sind die rohen. Wer den
+  Zeichenweg baut, prüfe das gegen den Verbraucher, nicht gegen den Leser.
+
+### Was nicht gemessen ist
+
+**Der Bildschirm.** `aob_morph_apply()` ist nicht in den Bildtakt eingehängt -- kein Objekt
+zieht sich pro Bild sein Gewicht aus einer geladenen `.AMA`. Was belegt ist: die Daten sind
+da, sie sind richtig zugeordnet, und die Verschiebung ist real und umkehrbar. Was fehlt: der
+Aufrufer.
+
+Balken unverändert -- diese Arbeit berührt keinen `CALL_API`-Eintrag.
+
+### Nächster Schritt
+
+Den Aufrufer bauen: ein Objekt, das eine `.AMA` hält, sein Bild pro Takt weiterzählt (`LOOP`
+sagt, ob es umläuft), `ama_track_values()` einmal beim Laden ausfaltet und
+`aob_morph_apply()` vor dem Zeichnen ruft. Der natürliche Einstieg ist `object.c`s
+Animationsschritt neben `obj_update_anim`, und der natürliche Prüffall ist `BEACHAREA` mit
+seinen drei Palmen und der Fahne.

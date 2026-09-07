@@ -69,6 +69,36 @@ static AmaNodeTracks *cur_node(AmaClip *c)
 int ama_frame_count(const AmaClip *c)
 { return (c && c->node_count) ? c->nodes[0].frame_count : 0; }
 
+/* Derselbe Dekoder wie `parse_angl_channel` in `aoa_loader.c`. */
+int ama_track_values(const AmaNodeTracks *n, int track, float *out, int frame_count)
+{
+    int k, i;
+    const AmaTrack *t;
+    if (!n || !out || frame_count <= 0) return 0;
+    if (track < 0 || track >= n->track_count || !n->tracks) return 0;
+    t = &n->tracks[track];
+    for (i = 0; i < frame_count; i++) out[i] = 0.0f;
+    for (k = 0; k < t->run_count; k++) {
+        const AmaRun *run = &t->runs[k];
+        if (!run->spline) {
+            for (i = 0; i < run->value_count; i++) {
+                int fi = run->first + i;
+                if (fi >= 0 && fi < frame_count) out[fi] = run->values[i];
+            }
+        } else {
+            /* vier Koeffizienten, gueltig von `first` bis `last` */
+            if (run->value_count < 4) continue;
+            for (i = run->first; i <= run->last && i < frame_count; i++) {
+                float dt = (float)(i - run->first);
+                if (i < 0) continue;
+                out[i] = run->values[0] + run->values[1] * dt
+                       + run->values[2] * dt * dt + run->values[3] * dt * dt * dt;
+            }
+        }
+    }
+    return 1;
+}
+
 int ama_parse(const unsigned char *data, int size, int want_60hz, AmaClip *out)
 {
     AmaRd r;

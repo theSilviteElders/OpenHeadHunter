@@ -44988,3 +44988,92 @@ sagt, ob es umläuft), `ama_track_values()` einmal beim Laden ausfaltet und
 `aob_morph_apply()` vor dem Zeichnen ruft. Der natürliche Einstieg ist `object.c`s
 Animationsschritt neben `obj_update_anim`, und der natürliche Prüffall ist `BEACHAREA` mit
 seinen drei Palmen und der Fahne.
+
+---
+
+## (548) Der Aufrufer: die Palme biegt sich jetzt pro Bild -- und drei Testannahmen waren falsch, nicht der Code
+
+(546) las `.AMA`, (547) legte die `MIXS`-Deltas ab. Was fehlte, war der Teil, der je Bild ein
+Gewicht auswählt. `src/morph_anim.c` ist er.
+
+### Die Bildrate steht nicht in der Datei -- und muss nicht
+
+Bei `.AOA` muss der Port die Rate raten (sie ist nirgends kodiert). Bei `.AMA` nicht: die
+Datei trägt dieselbe Bewegung **zweimal**, in 60 und in 50 Bildern (546), und `ama_load()`
+wählt über `video_60hz()` aus. Die gewählte Fassung läuft damit definitionsgemäß mit genau
+der Rate, nach der sie gewählt wurde. Kein Ratewert.
+
+`LOOP` gezählt über alle 49 Dateien: **13 tragen die Flagge, 36 nicht** (eindeutige Namen:
+13 gegen 11 -- `SEWER_RAT_*` liegt achtfach im Korpus). Palmen, Fahnen, Banderole und die
+sitzenden Körper laufen um; Schockwellen, Laserexplosion und `FX_LAB_*` nicht. **Eine
+Ausnahme bleibt offen**: `SEWER_RAT_WALK` trägt `LOOP` nicht, obwohl ein Laufzyklus umlaufen
+sollte. Die Ratte bekommt ihre Klammern von `Rats_Initialize` (`FUN_8c0b7080`); ob der
+Aufrufer dort selbst wiederholt, ist ungelesen.
+
+### Drei Arme, die fehlschlugen, weil ich falsch gemessen habe
+
+Der Selbsttest (`HH_MORPHANIM_TEST=1`, 13 Arme) misst den Taktgeber gegen einen selbstgebauten
+Satz und danach den **echten Weg mit echten Archivdaten**. Drei Anläufe, drei falsche Annahmen:
+
+1. **„mindestens ein Bild steht auf der Ruhelage"** -- schlug bei `FLAG_7` fehl. Zu Recht:
+   eine Fahne im Wind kehrt nie exakt in die Ruhelage zurück.
+2. **„der erste Morph-Vertex bewegt sich"** -- schlug bei `PALM` fehl. Zu Recht: Vertex 0 ist
+   der Stammfuß, sein Delta ist exakt `(0,0,0)`. Die Sonde sitzt jetzt auf dem Vertex mit dem
+   **größten** Delta.
+3. **„Abstand zur Ruhelage ändert sich"** -- sah bei `FLAG_7` fast nichts (73,101 .. 73,376).
+   Auch zu Recht: die acht Ziele sind etwa **gleich lang** und unterscheiden sich in der
+   Richtung. Ein Maß, das nur die Länge sieht, sieht eine Drehung nicht. Gemessen wird jetzt
+   der Abstand **zum ersten Bild**.
+
+> **Merksatz: ein fehlgeschlagener Arm ist erst ein Befund, wenn die Annahme geprüft ist.**
+> Dreimal hintereinander lag der Fehler im Maß. Wer den Code „repariert", bis der Arm grün
+> wird, baut den Fehler ein, den der Arm zu finden vorgibt.
+
+### Was der Lauf mit echten Daten zeigt
+
+```
+[morph] 'OBJECT\Beacharea\PALM.AMA'   angehaengt: 1 Spuren x 401 Bilder @ 60 Hz, loop=1
+[morph] 'OBJECT\Beacharea\FLAG_7.AMA' angehaengt: 8 Spuren x 401 Bilder @ 60 Hz, loop=1
+PALM   : 386 von 401 Bildern verschoben, Auslenkung bis 73,177; staerkster Vertex
+         wandert 0,000 .. 50,492 vom ersten Bild weg
+FLAG_7 : 401 von 401 verschoben, Gewichte 0 .. 100 %, staerkster Vertex wandert 1,884
+```
+
+`FLAG_7`s kleine Wanderung ist **kein** Fehler, und das ist nachgesehen statt vermutet: die
+acht Deltas seines stärksten Vertex sind `73,10 .. 73,38` lang und unterscheiden sich um rund
+zwei Einheiten in der Richtung -- und die Ziele **5, 6, 7 wiederholen exakt 0, 1, 2**. Das ist
+ein kurzer, umlaufender Flatterzyklus. Dass die Wiederholung genau dort sitzt, wo ein
+Flatterzyklus sie hätte, ist zugleich die beste Bestätigung, dass die Zielindizes richtig
+zugeordnet sind.
+
+### Verdrahtet an drei Stellen
+
+| Stelle | was |
+|---|---|
+| `objman_create_from_aob` (`object.c`) | die AGD-`DYNO`-Requisiten -- dort stehen `Beacharea\PALM`, `PALM2`, `PALM3` |
+| `asw_loader.c`, `OBJE`-Zweig | die benannten Level-Requisiten neben ihrem `.AOA`-Autoload |
+| `asw_loader.c`, `INMA`-Zweig | die Requisiten mit eigener Weltmatrix |
+
+`objman_update_all` ruft `morph_anim_update()` **vor** den beiden Abbrüchen für
+`node_count == 0` und `OBJ_FLAG_STATIC` -- eine Palme hat keine Knochen und ist statisch,
+soll sich aber trotzdem biegen.
+
+### Was nicht gemessen ist
+
+**Ein Level, das die Palmen wirklich aufstellt.** Bei `--ahf-index 2` (BEACHAREA) läuft kein
+Skript, also auch kein `API[225]`, also kein `DYNO`-Spawn; die Palmen stehen im AGD, nicht im
+ASW. Der Echtdatenarm geht deshalb denselben Weg von Hand -- `aob_load` +
+`morph_anim_attach` + `morph_anim_update`, exakt die Aufrufe der Produktionspfade -- aber
+**kein Bild des Spiels zeigt bisher eine sich biegende Palme**. Die Kette ist vollständig
+und geprüft; ihr Auslöser ist es nicht.
+
+Balken unverändert -- kein `CALL_API`-Eintrag berührt.
+
+### Nächster Schritt
+
+Zurück zu Balken 3. `tools/wiring_inventory.py --disc1` nennt vier „wirable candidates"
+(API 37/41/147/245), aber alle vier tragen bereits eine begründete Absage; die cd1-Arbeitsliste
+`--unexplained` ist leer. Der nächste echte Hebel sind die 200 Einträge unter „blocked on a
+missing subsystem" -- also ein Teilsystem bauen, nicht einen Handler verdrahten. Der
+naheliegendste ist der PowerVR2-Modifier-Volume-Zeichenweg aus (539), der zugleich `.AVT`
+(545) und die Schattenvolumen sichtbar machen würde.

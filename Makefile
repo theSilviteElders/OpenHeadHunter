@@ -74,6 +74,7 @@ SRC_OBJS = \
     src/race_gate.o \
     src/avt_loader.o \
     src/ama_loader.o \
+    src/morph_anim.o \
     src/fake_soldier.o \
     src/video_mode.o \
     src/interaction_mode.o \

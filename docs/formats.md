@@ -3865,9 +3865,42 @@ Real `USRN`/`USRC` values found: the 4 rat clips carry `"JuanG"`/`"MOGOMAN"` (by
 
 **This resolves the per-track byte layout completely** (previously "genuinely unresolved" — the earlier retraction stands corrected here, not superseded by another guess): `NUMF`'s case loops `track_count` times (from `NUMT`) and, per track, branches on the `COMP` flag — **compressed**: calls `FUN_8c0bcdd0(track_slot, 1, 1, file)` once, the exact shared RLE decoder `.AOA`'s `HGT_` track uses with the identical `(slots=1, channels=1)` shape, i.e. **each track is one independent RLE-encoded scalar channel**, self-delimiting (the decoder itself consumes exactly its own run-length-encoded byte span, no separate size field needed); **uncompressed**: allocates `frame_count*2` bytes per track and reads the whole grid in **frame-major, track-minor order** — for each of `frame_count` frames, one raw `u16` per track, interleaved (not track-contiguous) — a dense, uncompressed keyframe grid.
 
-**Also resolves an open question from the first pass**: `MIXE` terminating the loop *unconditionally* means **the 8/16 samples with a 2nd `"MIXS"`...`"MIXE"` block never have that 2nd block read by this parser at all** — it's genuinely dead trailing data from this entry point's perspective (consistent with an export pipeline that bakes out 2 variants — e.g. a compressed and an uncompressed encoding of the same clip — while the shipped game only ever consumes the first one it finds). This retires the earlier "2 animated nodes per block-pair" theory; the real multi-node mechanism (if ever used) is the `NODE`-indexed pointer-array slot inside a *single* block, gated by `NUMN`, not multiple top-level blocks — though every sample examined has `NUMN=1`, so this capacity was never observed exercised in practice either.
+**Also resolves an open question from the first pass**: `MIXE` terminating the loop *unconditionally* means the 2nd `"MIXS"`...`"MIXE"` block is never reached from the *start* of the file. This retires the earlier "2 animated nodes per block-pair" theory; a single block's `NODE`-indexed pointer-array slot is the real multi-node mechanism, and every sample has `NUMN=1`, so it was never observed exercised.
 
-**Net result**: `.AMA`'s container, tag vocabulary, exact tag↔case mapping, and per-track payload format are now fully understood at the structural level, byte-verified via the real ROM literal-pointer table rather than inferred from raw-byte pattern-matching. The 2 pieces of genuine remaining depth are (a) `FUN_8c0bcdd0`'s own internal RLE segment format, already independently ground-truthed for `.AOA` — porting `.AMA` support means reusing that existing decoder, not writing a new one — and (b) confirming the exact semantic meaning of a track's decoded scalar values (position component? blend weight? — not attempted this pass, would need cross-referencing decoded values against known real-world clip behavior, e.g. `PALM.AMA`'s single track very plausibly being a height/sway offset). Not implemented on this port (`aoa_loader.c` has no `.ama` support yet, though the RLE decoder it would need already exists there).
+> **CORRECTED 2026-09-07 (todo.md 546) — "genuinely dead trailing data" was wrong.** The
+> sentence that used to stand here concluded the 2nd block is never read at all. It is read,
+> and the mechanism is the `AMA_` case one row above it in the same table: `AMA_` reads a `u32`
+> length and **skips exactly that many bytes when `DAT_8c149f5c == 0`** — the 60 Hz flag
+> (see `src/video_mode.h`, todo.md (533)). With the flag clear the reader starts *at* the 2nd
+> block, and `MIXE` then ends it before a 3rd could follow. So the two blocks are **the same
+> clip at two frame rates**, and the video mode selects. Measured over all 49 extracted `.AMA`
+> (`HH_AMA_TEST=1`, `src/ama_loader.c`): 41 files carry two blocks, and their per-file frame
+> ratio is **1.1818 .. 1.2036** — 60/50 — with the two counts **never equal** in any file
+> (e.g. `SEWER_RAT_WALK` 101 vs 84). Two nodes would have to share a frame count; two frame
+> rates cannot. The remaining 8 files carry no `AMA_` header and a single block.
+>
+> Two further corrections from the same pass: `AMA_` is **not** a universal magic (8 of 49 files
+> lack it and start directly with `MIXS`), and there is no "24-byte per-track record" — the
+> payload is one RLE channel per track under `COMP` (which all 49 files set), else `u16` per
+> (frame, track).
+
+**Net result**: `.AMA`'s container, tag vocabulary, exact tag↔case mapping, and per-track payload format are now fully understood at the structural level, byte-verified via the real ROM literal-pointer table rather than inferred from raw-byte pattern-matching. The 2 pieces of genuine remaining depth are (a) `FUN_8c0bcdd0`'s own internal RLE segment format, already independently ground-truthed for `.AOA` — porting `.AMA` support means reusing that existing decoder, not writing a new one — and (b) the semantic meaning of a track's scalar values. **(b) is now SETTLED (2026-09-07, todo.md 546): a track is the blend weight of one `MIXS` morph target.**
+
+Both formats carry a field spelled `NUMT`, and `tools/mixs_ama_link.py` measures whether it is
+the same `NUMT` by pairing every `.AMA` under `assets/` with its same-named model:
+
+| Measurement | Result |
+|---|---|
+| `.AMA` `NUMT` vs. its model's `MIXS` `NUMT` | **21 equal, 0 different** |
+| `MELE` sub-entry target index `>= NUMT` | **0 of 22 430** |
+| `MELE` head `u16` `< ` the model's total `POIN` count | **31 of 31 blocks** (usually exactly `POIN-1`) |
+
+So `MELE`'s head `u16` is a **vertex index**, its sub-entry `u16` a **target index**, and the
+`.AMA` supplies the per-frame weight of each of those `NUMT` targets — `NODE` naming which node
+of the model carries the morph. `PALM.AMA`'s single track is the wind sway, and the carrier list
+of `.AMA` is exactly the carrier list of `MIXS`. Reading is implemented on this port
+(`src/ama_loader.c`, wired into `api_088`'s `kind == 2`); *applying* it is not — `aob_loader.c`
+skips `MIXS` without storing the deltas, so there is nothing yet to weight.
 
 **Fun, confirmed-real side finding**: the embedded `USRN`/`USRC` strings are genuine authoring-tool metadata — a real developer's name (or handle), "JuanG", and a 2nd string, "MOGOMAN" (plausibly a workstation hostname or team/studio tag), stamped into the file by whatever export tool produced it, identical across all 4 independently-exported rat clips.
 
@@ -3963,7 +3996,7 @@ reader that assumed ascending struct order would silently swap those fields.
 |---|---|
 | `NUMT` | `u16` → allocates a zeroed `count × 4` runtime **weight** array; nothing else on disk |
 | `MELE` | `u16 count`, then per element: `u16`, **3 floats that are read into a stack temp and discarded**, `u16 vert_count`, then `vert_count × (u16 index + 3 floats)` |
-| `BMEL` | byte-identical shape to `MELE`, stored in a parallel second array |
+| `BMEL` | byte-identical shape to `MELE`, stored in a parallel second array — **populated in only 5 of the 30 files** (`JACK`, `JACK_WET`, `JACKACTIONOUTFIT`, `JACKHALFACTION`, `ANGELA`), with 8 or 16 entries against `MELE`'s 140+, and in exactly the character models that have **no** `.AMA`. Not "two equal mix channels": a second, small target set (measured 2026-09-07, `tools/mixs_ama_link.py`) |
 | `MIXE` | terminator |
 
 `MELE`/`BMEL` are two independent morph-target sets; the runtime allocates `(vert_count + 1) × 12`

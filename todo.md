@@ -44617,3 +44617,58 @@ Jetzt lohnt sich `FUN_8c036f40`, der Bildtakt-Verteiler (207 Zeilen): die Flagge
 er verzweigt, existieren in diesem Port ab sofort. Seine billigsten Zweige sind Bit `0x4`
 (Modus 0, Slot 0 -- der häufigste des Korpus, und der Zweig, der den ganzen Matrixbau
 überspringt) und Bit `0x1` (der gemeinsame Nachschritt `FUN_8c03679c`).
+
+## (544) Zum dritten Mal: Balken 2 hinkte seinem eigenen Code hinterher -- und der Rest ist genau zwei Formate
+
+Nach (543) war der nächste Schritt der Bildtakt-Verteiler, und der braucht den
+`0x178`-Byte-Kameradatensatz -- also einen Umbau, keinen Schritt. Statt ihn anzufangen, habe
+ich die Arbeitsliste noch einmal von vorn gelesen. Der Aufschluss stand nicht bei den APIs,
+sondern in `progress_bars.py --verbose`:
+
+    [ ] .SEQ        105    0.2%
+    [ ] .AMA         73    0.2%
+    [ ] .ACM         61    0.1%
+    [ ] .AVT          7    0.0%
+
+`.SEQ` und `.ACM` sind dort als „ohne Lader" geführt. Beide haben einen:
+
+* `src/seq_loader.c` -- `api_368` baut `HEADHUNTER\SAMPLES\<Name>.SEQ`, ruft `seq_load()`,
+  spielt über `seq_play_at()`; `asb_vm.c` taktet `seq_tick()` je Bild und räumt mit
+  `seq_reset()` auf.
+* `src/acm_loader.c` + `src/acm_play.c` -- `api_430` sucht `<Name>.acm` im laufenden Archiv,
+  öffnet es über `game_ahf_find_entry()`, parst mit `acm_parse()` in eine 64er-Registratur;
+  `scene_manager.c` ruft `acm_play_tick()` je Bild.
+
+Das ist **die dritte Drift derselben Menge**. Die Datei warnt zweimal in ihren eigenen
+Kommentaren davor:
+
+> *2026-08-07: `.CSV` und `.ABD` waren als unsupported geführt, während beide schon einen
+> verdrahteten Lader hatten -- der Balken hat um 209 Dateien zu niedrig gemessen.*
+> *2026-08-19: dieselbe Zeile führte `.TXT`, `.PPF` und `.AVQ` noch als unsupported, nachdem
+> alle drei einen Lader bekommen hatten.*
+
+Und stand trotzdem wieder falsch. **Eine Warnung im Kommentar ersetzt keine Prüfung.** Was
+hier fehlt, ist nicht Aufmerksamkeit, sondern eine Verknüpfung: die Menge wird von Hand
+gepflegt, während der Code sich bewegt.
+
+Balken 2: **99,5 % → 99,8 % (47821 → 47987 von 48067)**.
+
+### Der Rest ist zählbar und benannt
+
+73 × `.AMA` + 7 × `.AVT` = **80**. Genau die 80, die noch fehlen. Balken 2 hat also keine
+diffuse Restmenge mehr, sondern **zwei Formate** -- und beide sind in diesem Projekt schon
+untersucht:
+
+* `.AMA` -- Container geschlossen, Tabelle `0x8c13db54`.
+* `.AVT` -- vorberechnete Schattenvolumen, 5 echte Dateien unter
+  `<Level>/SHADOWVOLUMES/`, zweistufige Struktur bekannt.
+
+Und `.AVT` hängt direkt an (539): das sind die Volumen, deren *Zeichenweg* dort gelesen wurde.
+
+Geprüft, nicht angenommen: für `.AMA` und `.AVT` gibt es **keine** Laderdatei -- weder in
+`src/` noch als Verweis auf `ama_parse`/`avt_parse` irgendwo im Baum.
+
+### Nächster Schritt
+
+`.AVT`. Sieben Dateien, dokumentiertes Format, und der Verbraucher ist seit (539) gelesen.
+Danach `.AMA`, und Balken 2 ist zu.

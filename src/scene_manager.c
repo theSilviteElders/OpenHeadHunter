@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include "acm_play.h"
 #include "follow_job.h"
+#include "pause_menu.h"
 #include "scene_manager.h"
 #include <stdio.h>
 #include <string.h>
@@ -146,6 +147,8 @@ static void scene_update_inner(float dt)
     /* Positions-Folgeauftraege (API[40]/[41], todo.md 553) -- der DC
      * arbeitet sie in FUN_8c0a1340 je Bild ab. */
     follow_job_tick();
+    /* Das Pausenmenue oeffnet und schliesst sich am Spielmodus (565). */
+    pause_menu_tick(dt);
 }
 
 void scene_render(void)

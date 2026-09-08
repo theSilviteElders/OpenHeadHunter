@@ -290,6 +290,81 @@ int camera_get_world_matrices(float proj[16], float view[16])
 
 void camera_invalidate_world_matrices(void) { g_world_valid = 0; }
 
+/* ── Sichtkegel (Frustum) ────────────────────────────────────────────
+ *
+ * `objman_render_all()` transformiert je Bild JEDES Objekt in Software --
+ * bei BEACHAREA 3567 Stueck, zweimal durchlaufen (opak und transparent),
+ * ohne jede Sichtbarkeitspruefung. Die Bounding-Sphere liegt laengst in
+ * `obj->bounds[0..3]` (Mittelpunkt + Radius), sie wurde nur nie benutzt.
+ *
+ * Die sechs Ebenen kommen aus der kombinierten Matrix `proj * view`
+ * (Gribb/Hartmann): Zeile 4 plus/minus Zeile i gibt die Ebene, danach auf
+ * Einheitslaenge des Normalenvektors bringen, damit der Abstand in
+ * Welteinheiten herauskommt und mit dem Radius vergleichbar ist.
+ *
+ * Bewusst KONSERVATIV: die Kugel gilt als sichtbar, sobald sie irgendeine
+ * Ebene schneidet. Ein zu grosszuegiger Test kostet nur Zeit; ein zu
+ * strenger laesst Geometrie verschwinden -- und genau das wuerde der
+ * Bildvergleich (todo.md 556) melden. */
+static float g_frustum[6][4];
+static int   g_frustum_valid;
+
+void camera_frustum_update(void)
+{
+    float proj[16], view[16], m[16];
+    int i, r, c;
+    g_frustum_valid = 0;
+    if (!camera_get_world_matrices(proj, view)) return;
+
+    /* m = proj * view, beide spaltenweise wie in OpenGL. */
+    for (c = 0; c < 4; c++)
+        for (r = 0; r < 4; r++) {
+            float sum = 0.0f;
+            for (i = 0; i < 4; i++) sum += proj[i * 4 + r] * view[c * 4 + i];
+            m[c * 4 + r] = sum;
+        }
+
+#define M(row, col) m[(col) * 4 + (row)]
+    for (i = 0; i < 6; i++) {
+        int row = i / 2;
+        float sgn = (i & 1) ? -1.0f : 1.0f;
+        float a = M(3, 0) + sgn * M(row, 0);
+        float b = M(3, 1) + sgn * M(row, 1);
+        float d = M(3, 2) + sgn * M(row, 2);
+        float e = M(3, 3) + sgn * M(row, 3);
+        float len = sqrtf(a * a + b * b + d * d);
+        if (len < 1e-12f) return;          /* entartete Matrix: nicht kullen */
+        g_frustum[i][0] = a / len; g_frustum[i][1] = b / len;
+        g_frustum[i][2] = d / len; g_frustum[i][3] = e / len;
+    }
+#undef M
+    g_frustum_valid = 1;
+}
+
+int camera_frustum_ready(void) { return g_frustum_valid; }
+
+int camera_sphere_visible(const float centre[3], float radius)
+{
+    int i;
+    /* `HH_NO_CULL=1` schaltet die Sichtbarkeitspruefung ab. Zwei Zwecke:
+     * der Bildvergleich braucht ein Referenzbild OHNE Kullung, und wer je
+     * ein fehlendes Objekt sieht, kann in einem Lauf pruefen, ob es an
+     * dieser Pruefung liegt. */
+    static int off = -1;
+    if (off < 0) { const char *e = getenv("HH_NO_CULL"); off = (e && *e != '0') ? 1 : 0; }
+    if (off) return 1;
+    if (!g_frustum_valid) return 1;        /* ohne Ebenen nichts wegwerfen */
+    if (radius <= 0.0f) return 1;          /* kein brauchbarer Radius */
+    for (i = 0; i < 6; i++) {
+        float d = g_frustum[i][0] * centre[0] + g_frustum[i][1] * centre[1]
+                + g_frustum[i][2] * centre[2] + g_frustum[i][3];
+        if (d < -radius) return 0;
+    }
+    return 1;
+}
+
+
+
 void camera_orbit(Camera *cam, float dyaw, float dpitch)
 {
     if (cam->type == CAMERA_FOLLOW || cam->type == CAMERA_FIRST_PERSON) {
@@ -915,4 +990,77 @@ void camera_slot_switch_selftest(void)
     camera_slots_boot();
     fprintf(stderr, "[camswitch-test] %s (%d Abweichungen)\n",
             g_cs_fail ? "FEHLER" : "in Ordnung", g_cs_fail);
+}
+
+/* HH_FRUSTUM_TEST=1 -- prueft die sechs Ebenen gegen bekannte Punkte.
+ *
+ * Ein Sichtbarkeitstest ist die eine Optimierung, die GEOMETRIE
+ * VERSCHWINDEN LAESST, wenn sie falsch ist. Deshalb nicht nur "es ist
+ * schneller", sondern: liegt ein Punkt vor der Kamera drin und einer weit
+ * dahinter draussen -- und, der wichtigste Arm, wird eine Kugel mit
+ * grossem Radius NICHT verworfen, auch wenn ihr Mittelpunkt draussen
+ * liegt. Genau daran scheitert die naive Fassung, die nur den Mittelpunkt
+ * prueft. */
+static int g_fr_fail;
+static void fr_chk(int ok, const char *what)
+{ if (!ok) { g_fr_fail++; fprintf(stderr, "[frustum-test] ABWEICHUNG: %s\n", what); } }
+
+void camera_frustum_selftest(void)
+{
+    static int done = 0;
+    if (done || !getenv("HH_FRUSTUM_TEST")) return;
+    if (!g_world_valid) return;     /* noch kein Bild gezeichnet */
+    done = 1;
+    g_fr_fail = 0;
+    camera_frustum_update();
+    if (!camera_frustum_ready()) {
+        fprintf(stderr, "[frustum-test] keine gueltigen Matrizen -- Arm faellt aus\n");
+        return;
+    }
+    {
+        Camera *cam = camera_get_active();
+        float fwd[3], p[3], len;
+        int i;
+        if (!cam) { fprintf(stderr, "[frustum-test] keine aktive Kamera\n"); return; }
+        for (i = 0; i < 3; i++) fwd[i] = cam->target[i] - cam->pos[i];
+        len = sqrtf(fwd[0]*fwd[0] + fwd[1]*fwd[1] + fwd[2]*fwd[2]);
+        if (len < 1e-6f) { fprintf(stderr, "[frustum-test] Blickrichtung entartet\n"); return; }
+        for (i = 0; i < 3; i++) fwd[i] /= len;
+
+        /* 1. Punkt direkt vor der Kamera: drin. */
+        for (i = 0; i < 3; i++) p[i] = cam->pos[i] + fwd[i] * 200.0f;
+        fprintf(stderr, "[frustum-test] Punkt 200 vor der Kamera: %s\n",
+                camera_sphere_visible(p, 1.0f) ? "sichtbar" : "VERWORFEN");
+        fr_chk(camera_sphere_visible(p, 1.0f), "was vor der Kamera liegt, bleibt sichtbar");
+
+        /* 2. Punkt hinter der Kamera: draussen. */
+        for (i = 0; i < 3; i++) p[i] = cam->pos[i] - fwd[i] * 5000.0f;
+        fprintf(stderr, "[frustum-test] Punkt 5000 HINTER der Kamera: %s\n",
+                camera_sphere_visible(p, 1.0f) ? "sichtbar" : "verworfen");
+        fr_chk(!camera_sphere_visible(p, 1.0f), "was hinter der Kamera liegt, faellt weg");
+
+        /* 3. DERSELBE Punkt mit riesigem Radius: die Kugel reicht wieder
+         *    herein, muss also sichtbar bleiben. Ohne diesen Arm wuerde
+         *    eine Mittelpunktspruefung durchgehen und im Spiel grosse
+         *    Objekte am Bildrand ausblenden. */
+        fprintf(stderr, "[frustum-test] derselbe Punkt, Radius 20000: %s\n",
+                camera_sphere_visible(p, 20000.0f) ? "sichtbar" : "VERWORFEN");
+        fr_chk(camera_sphere_visible(p, 20000.0f),
+               "eine grosse Kugel wird nicht nach ihrem Mittelpunkt verworfen");
+
+        /* 4. Radius 0 heisst "kein brauchbarer Radius" -- nie verwerfen. */
+        fr_chk(camera_sphere_visible(p, 0.0f), "Radius 0 wird nie verworfen");
+
+        /* 5. Kontrolle: ohne gueltige Ebenen darf NICHTS verworfen werden. */
+        camera_invalidate_world_matrices();
+        camera_frustum_update();
+        fprintf(stderr, "[frustum-test] Kontrolle ohne Matrizen: bereit=%d, "
+                "Punkt hinter der Kamera: %s\n", camera_frustum_ready(),
+                camera_sphere_visible(p, 1.0f) ? "sichtbar" : "VERWORFEN");
+        fr_chk(!camera_frustum_ready(), "ohne Matrizen ist der Kegel ungueltig");
+        fr_chk(camera_sphere_visible(p, 1.0f),
+               "ohne gueltige Ebenen wird nichts verworfen");
+    }
+    fprintf(stderr, "[frustum-test] %s (%d Abweichungen)\n",
+            g_fr_fail ? "FEHLER" : "in Ordnung", g_fr_fail);
 }

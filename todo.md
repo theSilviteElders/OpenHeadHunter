@@ -46587,3 +46587,70 @@ Damit ist zugleich die Lage da, auf die `map_hud` seit (398) wartet.
 Stufe 3: die drei Reiterzeichner aus `FUN_8c04ddb4` lesen (`FUN_8c0854c0`, `FUN_8c081af6`,
 `FUN_8c07e598` und `FUN_8c07d2c2` sind die Kandidaten) und daraus die Sichtbarkeit je Reiter
 nehmen -- nicht aus den Namen. Danach die Texturen.
+
+---
+
+## (567) Die zwei Reiterzeichner benannt -- an dem, was sie zeichnen
+
+(566)s nächster Schritt war, die Sichtbarkeit je Reiter aus dem ROM zu holen statt aus
+Namenspräfixen. Der Weg dahin ging über eine Funktion, die vorher niemand angesehen hatte.
+
+### `FUN_8c0837ac` ist der Zeichenaufruf je Widget
+
+```c
+FUN_8c0837ac(_, _, widget):
+    x = widget[1] + DAT_8c14b73c        // der gemeinsame Menueanker
+    FUN_8c011498(x, y, z, widget[0] + 8)   // Position in die Matrix
+    FUN_8c0c3c04(widget[0])                // und zeichnen
+```
+
+`DAT_8c14b73c` ist damit **der Anker, den `FUN_8c087d28` schiebt** -- er wird zur x jedes
+Widgets addiert, und eine Reiterbewegung ist ein Verschieben dieses einen Werts. Das erklärt
+auch, warum die Schiebeweite eine volle Bildschirmbreite ist.
+
+### Und damit lässt sich die Zeichenliste zurückrechnen
+
+Jedes Widget liegt in einem eigenen Global, in Baureihenfolge ab `0x8c2445bc`. Der Zeichenaufruf
+lädt es immer gleich:
+
+```
+mov.l <literal>,rN     ; die ADRESSE des Globals
+mov.l @rN,r4           ; der Widgetzeiger
+jsr   FUN_8c0837ac
+```
+
+`tools/extract_menu_layout.py --drawn` rechnet das zurück. Bei Spielmodus 2 ruft
+`FUN_8c04ddb4` genau drei Dinge -- `FUN_8c08bdec`, `FUN_8c0854c0`, `FUN_8c087d28` --, und die
+ersten zwei benennen sich über ihren Inhalt:
+
+| Funktion | zeichnet | also |
+|---|---|---|
+| `FUN_8c08bdec` | `MAP_frame`, `map_zoom_x`, `map_zoom_a` | **der MAP-Reiter** |
+| `FUN_8c0854c0` | `ITEM_frame`, `ITEM_bluefade`, `EquippedWeapon` (2×), `infinite` | **der ITEM-Reiter** |
+
+Beide zeichnen zusätzlich `TOP_submenu` und `TOP_submenu_plate` -- die gemeinsame Reiterleiste,
+die in jedem Reiter steht.
+
+> **Merksatz: eine Funktion benennt sich über das, was sie ANFASST, nicht über ihre Adresse.**
+> Zwei namenlose `FUN_8c08...` wurden zu „MAP-Reiter" und „ITEM-Reiter", sobald die Widgetnamen
+> hinter ihren Globals standen.
+
+### Was offen bleibt, genau benannt
+
+* **DATA und STAT werden im Modus-2-Pfad nicht gezeichnet.** `FUN_8c04ddb4` ruft dort nur die
+  zwei. Wo ihre Reiter herkommen, ist offen -- entweder in einem Zweig innerhalb dieser zwei,
+  den ein linearer Scan nicht sieht, oder an einer dritten Stelle.
+* **36 der 95 Widgets haben kein eigenes Global** (59 sind zugeordnet). Sie werden anders
+  abgelegt -- vermutlich in Reihen, etwa die vier Reiterknöpfe. Vier der Zeichenaufrufe
+  landen auf `0x8c14da8x`, also außerhalb des Baubereichs.
+* Der Port zeichnet weiterhin **alle 94** geladenen Widgets. Das ist nicht, was die DC tut
+  (sie zeichnet je Bild rund 23), aber es ist auch keine Vermutung -- es ist der Stand, bis
+  die zwei offenen Punkte oben geklärt sind. Ein Filter nach Namenspräfixen wäre schneller und
+  geraten; das ist der Unterschied.
+
+### Nächster Schritt
+
+Die zwei offenen Punkte in dieser Reihenfolge: erst die 36 nicht zugeordneten Widgets (der
+Speicherbefehl nach `FUN_8c09ccac` trifft dort kein einzelnes Global -- den Fall im Werkzeug
+nachziehen), dann die Verzweigungen innerhalb der zwei Zeichner. Erst danach die Sichtbarkeit
+je Reiter im Port.

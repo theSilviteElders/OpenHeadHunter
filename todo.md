@@ -47215,6 +47215,10 @@ eher im ITEM-Reiter vermuten würde. Der ROM-Zweig ist eindeutig; die naheliegen
 die Anzeige auf mehreren Reitern steht. Nachgeprüft ist sie nicht, und sie steht hier als Lesart,
 nicht als Befund.
 
-`STAT_frame`, `STAT_license` und `STAT_license_angela` bleiben unzugeordnet: sie kommen von
-`FUN_8c087d28`, und das ist der Schieber (570). Wer sie im Ruhezustand zeichnet, ist die nächste
-Frage -- `FUN_8c087998` tut es nicht.
+`STAT_frame`, `STAT_license` und `STAT_license_angela` bleiben unzugeordnet. Die drei werden im
+ganzen ROM nur von drei Stellen angefasst: dem Erbauer `FUN_8c083bcc`, dem Schieber
+`FUN_8c087d28` -- und `FUN_8c0877f6`, das `STAT_license` fünfmal berührt und das der STAT-Zeichner
+bei `0x8c087ab8` ruft. Nur: **`FUN_8c0877f6` zeichnet nichts** (null Aufrufe an beide
+Zeichenwege). Es *bereitet* die Lizenzsymbole vor -- Sichtbarkeit je Fortschritt, passend zur
+Lizenz-/Missionstafel. Wer sie am Ende zeichnet, bleibt offen; der Weg dorthin führt über
+`FUN_8c0877f6`s Schreibziele, nicht über weitere Zeichenaufrufe.

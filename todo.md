@@ -46520,3 +46520,70 @@ Balken 3: **54,8 % → 54,9 % (339 → 340)**.
 Stufe 2: der Zeichendurchgang. Eine eigene Ortho (siehe die Overlay-Notiz -- ein Haken braucht
 seine eigene), die 95 Widgets in Tabellenreihenfolge, z als Ebene. Damit wird zugleich
 `map_hud`s Zeichnung möglich, die auf dieselbe Lage wartet.
+
+---
+
+## (566) Das Pausenmenü, Stufe 2: es zeichnet -- vier Reiter genau dort, wo die Zahlen sie versprachen
+
+### Die Meshes liegen in der XZ-Ebene
+
+Gemessen an vier Widgets: `y` ist **überall exakt 0**, die Ausdehnung steckt in `x` und `z`.
+
+```
+TOP_FRAME     x -173,5..173,5   y 0,0..0,0   z -26,50.. 26,50
+TOP_SUBMENU   x  -42,0.. 40,0   y 0,0..0,0   z -12,00.. 10,00
+BACK_RING     x -256,5..256,5   y 0,0..0,0   z -256,48..256,48
+```
+
+Also ist **Mesh-`z` die Senkrechte** -- dasselbe, was `map_hud.c` für die Karte tut. Und die
+drei Positionsfloats teilen sich so auf: `pos[0]` waagerecht, `pos[1]` senkrecht, `pos[2]` die
+Ebene (−0,1 bis 1,0 -- nur Reihenfolge, kein Ort).
+
+Die Probe rechnet sich vorher aus: `TOP_frame` bei `pos[1] = 187,8` ergibt auf 480 Zeilen
+`240 − 187,8 = 52`, also oben; die vier Reiter bei `131,3` landen auf `108,7`, also darunter.
+**Genau so kommt es heraus.**
+
+### Der erste Anlauf zeichnete nichts -- und der Schalter war schuld
+
+`HH_PAUSEMENU_FORCE=1` erzwang das *Zeichnen*, nicht das *Laden*. `API[289]` feuert beim
+Kaltstart nie, und der Selbsttest ruft am Ende `pause_menu_reset()` -- also war die Modelltabelle
+leer und der Vergleich meldete **0 von 2 672 640 Byte verschieden**.
+
+> **Merksatz: ein Erzwingen-Schalter, der nur die halbe Kette erzwingt, zeigt nichts und sagt
+> nicht warum.** Das Nullergebnis sah aus wie „zeichnet falsch", war aber „hat nichts zu
+> zeichnen". Der Schalter lädt jetzt mit.
+
+Danach: **1 937 313 von 2 672 640 Byte verschieden (72,5 %)**.
+
+### Was zu sehen ist
+
+Eine Kopfleiste mit **vier gleichmäßig verteilten Kästen** -- die Reiter, an den Stellen, die
+`TOP_submenu`s x-Werte vorhergesagt hatten --, darunter eine breite Leiste und ein großes
+Mittelfeld mit Unterfeldern, in Weiß und Cyan.
+
+### Was noch falsch ist, und woran es liegt
+
+* **Alle Reiter gleichzeitig.** Gezeichnet werden alle 94 geladenen Widgets, also auch die
+  Inhalte der drei nicht gewählten Reiter, die `_hi`-Hervorhebungen aller vier und der
+  Speicherbildschirm. Die DC zeigt einen Reiter. Das ist Stufe 3, und die maßgebliche Quelle
+  steht fest: `FUN_8c04ddb4` ruft bei Modus 2 drei Reiterzeichner, und die entscheiden, was
+  sichtbar ist. Nach Namenspräfixen zu gruppieren wäre eine Vermutung -- die drei Funktionen zu
+  lesen ist der Weg.
+* **Keine Texturen.** `GL_TEXTURE_2D` ist im Durchgang aus; die Flächen kommen in ihrer
+  `surf_argb`-Farbe. Die Widgets haben Texturen, sie sind nur noch nicht gebunden.
+
+Beides ist benannt, nichts davon ist geraten.
+
+### Und die eigene Ortho
+
+Nicht wahlfrei: ein Overlay-Haken erbt die Matrizen, die `render_contexts()` hinterlassen hat,
+und das ist eine 3D-Projektion. Genau daran hat `map_hud.c`s erste Fassung nichts gezeichnet --
+der Kommentar dort sagt es, und diese Datei folgt ihm.
+
+Damit ist zugleich die Lage da, auf die `map_hud` seit (398) wartet.
+
+### Nächster Schritt
+
+Stufe 3: die drei Reiterzeichner aus `FUN_8c04ddb4` lesen (`FUN_8c0854c0`, `FUN_8c081af6`,
+`FUN_8c07e598` und `FUN_8c07d2c2` sind die Kandidaten) und daraus die Sichtbarkeit je Reiter
+nehmen -- nicht aus den Namen. Danach die Texturen.

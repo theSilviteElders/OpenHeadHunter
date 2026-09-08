@@ -3,6 +3,9 @@
 #include "pause_menu.h"
 #include "aob_loader.h"
 #include "game_mode.h"
+#include "kamui2.h"
+
+#include <GL/gl.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -193,6 +196,125 @@ static int model_for(const char *dir, const char *name)
     return i;
 }
 
+/* ── Stufe 2: der Zeichendurchgang (todo.md 566) ──────────────────────
+ *
+ * DIE MESHES LIEGEN IN DER XZ-EBENE. Gemessen an vier Widgets: `y` ist
+ * ueberall exakt 0, die Ausdehnung steckt in `x` und `z`
+ * (`TOP_FRAME` x -173,5..173,5, z -26,5..26,5). Also ist **Mesh-z die
+ * Senkrechte** -- dasselbe, was `map_hud.c` fuer die Karte tut.
+ *
+ * Und die drei Positionsfloats teilen sich so auf:
+ *
+ *     pos[0]  waagerecht, zur Mesh-x addiert
+ *     pos[1]  senkrecht,  zur Mesh-z addiert
+ *     pos[2]  die Ebene (-0,1 bis 1,0) -- nur Reihenfolge, kein Ort
+ *
+ * Die Probe: `TOP_frame` steht bei pos[1] = 187,8, das ergibt bei 480
+ * Zeilen `240 - 187,8 = 52` -- oben. Die vier Reiter bei 131,3 landen auf
+ * 108,7, also darunter. Das ist die Anordnung, die die Namen versprechen.
+ *
+ * MASSSTAB: die Zahlen sind fuer 640x480. Skaliert wird mit
+ * `min(breite/640, hoehe/480)`, damit das Seitenverhaeltnis bleibt und das
+ * Menue auf jedem Fenster gleich aussieht.
+ *
+ * DIE EIGENE ORTHO ist nicht wahlfrei: ein Overlay-Haken erbt die
+ * Matrizen, die `render_contexts()` hinterlassen hat, und das ist eine
+ * 3D-Projektion. Genau daran hat `map_hud.c`s erste Fassung nichts
+ * gezeichnet. */
+#define PM_REF_W 640.0f
+#define PM_REF_H 480.0f
+
+static int g_draw_installed;
+
+/* `HH_PAUSEMENU_FORCE=1` -- das Menue ohne Spielmodus 2 zeigen. Es LAEDT
+ * dabei auch: der erste Anlauf zeichnete nichts, weil der Schalter nur das
+ * Zeichnen erzwang, `API[289]` beim Kaltstart aber nie feuert und der
+ * Selbsttest am Ende `pause_menu_reset()` ruft. Ein Erzwingen-Schalter, der
+ * die halbe Kette erzwingt, zeigt nichts und sagt nicht warum. */
+static int pm_force(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_PAUSEMENU_FORCE"); on = (e && *e != '0'); }
+    return on;
+}
+static int g_drawn_widgets;    /* fuer den Selbsttest */
+
+int pause_menu_drawn_widgets(void) { return g_drawn_widgets; }
+
+static void pause_menu_draw(void)
+{
+    int vw = 0, vh = 0, i;
+    float sc, cx, cy;
+
+    g_drawn_widgets = 0;
+    if (!g_open && !pm_force()) return;
+    if (kmyOverlaySuppressed()) return;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    if (vw <= 0) vw = 640;
+    if (vh <= 0) vh = 480;
+    sc = (vw / PM_REF_W < vh / PM_REF_H) ? vw / PM_REF_W : vh / PM_REF_H;
+    cx = vw * 0.5f;
+    cy = vh * 0.5f;
+
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    for (i = 0; i < PM_WIDGET_COUNT; i++) {
+        const AOBModel *m;
+        float ox, oy;
+        int si;
+        if (g_widget_model[i] < 0) continue;
+        m = g_model[g_widget_model[i]];
+        if (!m) continue;
+        ox = cx + k_widgets[i].pos[0] * sc;
+        oy = cy - k_widgets[i].pos[1] * sc;
+
+        for (si = 0; si < m->surface_count; si++) {
+            uint32_t argb;
+            int c, end, k;
+            if (!m->surf_visible[si]) continue;
+            argb = m->surf_argb[si];
+            glColor4f((float)((argb >> 16) & 0xff) / 255.0f,
+                      (float)((argb >>  8) & 0xff) / 255.0f,
+                      (float)( argb        & 0xff) / 255.0f,
+                      (float)((argb >> 24) & 0xff) / 255.0f);
+            c   = m->surf_idx_start[si];
+            end = c + m->surf_idx_count[si];
+            for (k = 0; k < m->surf_strip_count[si]; k++) {
+                int len = m->surf_strip_lens[si][k], q;
+                if (len < 3 || c + len > end) break;
+                glBegin(GL_TRIANGLE_STRIP);
+                for (q = 0; q < len; q++, c++) {
+                    int vi = m->indices[c];
+                    if (vi < 0 || vi >= m->vertex_count) continue;
+                    glVertex2f(ox + m->vertices[vi].x * sc,
+                               oy - m->vertices[vi].z * sc);
+                }
+                glEnd();
+            }
+        }
+        g_drawn_widgets++;
+    }
+
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glEnable(GL_TEXTURE_2D);
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+}
+
+static void pause_menu_install_draw(void)
+{
+    if (g_draw_installed) return;
+    kmyAddOverlayHook(pause_menu_draw);
+    g_draw_installed = 1;
+}
+
 int pause_menu_init(int full_init)
 {
     int i, n = 0;
@@ -206,6 +328,7 @@ int pause_menu_init(int full_init)
         if (g_widget_model[i] >= 0) n++;
     }
     g_loaded = 1;
+    pause_menu_install_draw();
     fprintf(stderr, "[pause] Widgetsatz: %d von %d Eintraegen haben ein Mesh "
             "(%d eindeutige Modelle, full_init=%d)\n",
             n, PM_WIDGET_COUNT, g_model_count, full_init);
@@ -228,6 +351,7 @@ void pause_menu_tick(float dt)
 {
     int mode = game_mode_get();
     int now  = (mode == PAUSE_MENU_GAME_MODE);
+    if (pm_force() && !g_loaded) pause_menu_init(1);
     if (now != g_open) {
         g_open = now;
         if (now) {

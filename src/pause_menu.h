@@ -97,6 +97,10 @@ int  pause_menu_loaded_count(void);  /* wie viele davon ein Mesh haben */
 const char *pause_menu_widget_name(int i);
 int  pause_menu_widget_pos(int i, float out[3]);
 void pause_menu_reset(void);
+/* Wie viele Widgets das letzte Bild gezeichnet hat (fuer den Selbsttest).
+ * `HH_PAUSEMENU_FORCE=1` zeichnet auch ohne Spielmodus 2 -- ohne das
+ * waere Stufe 2 nicht zu sehen, solange der Start-Knopf fehlt. */
+int  pause_menu_drawn_widgets(void);
 
 /* HH_PAUSEMENU_TEST=1 */
 void pause_menu_selftest(void);

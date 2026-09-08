@@ -45815,3 +45815,92 @@ Von 64 ms auf 20,8 ms in vier Einträgen, ohne ein verändertes Pixel.
 Vertices in `object.c`/`aob_loader.c`. Vor jedem Eingriff dort gilt dasselbe wie hier: erst
 zählen, wie viele Vertices tatsächlich je Bild transformiert werden, und wie viele davon zu
 Objekten gehören, die sich nicht bewegt haben.
+
+---
+
+## (558) 87 % der Geometrie lag außerhalb des Bildes -- und wurde jedes Bild transformiert
+
+(557)s nächster Schritt: `scene_render` war mit 13,5 ms der größte Posten. Das ist die
+Software-Transformation der Vertices. Erst zählen, bevor man daran rührt.
+
+`objman_render_all()` läuft **zweimal** über alle Objekte (opak, dann transparent) und ruft
+`obj_render()` für jedes -- bei BEACHAREA **3567 Objekte, ohne jede Sichtbarkeitsprüfung**. Die
+Bounding-Sphere lag die ganze Zeit in `obj->bounds[0..3]`, gefüllt von `asw_loader.c`, und wurde
+nie benutzt.
+
+### Der Sichtkegel
+
+`sdk/impl/camera.c` bekommt `camera_frustum_update()` und `camera_sphere_visible()`. Die sechs
+Ebenen kommen aus `proj * view` nach Gribb/Hartmann, danach auf Einheitslänge normiert, damit
+der Abstand in Welteinheiten mit dem Radius vergleichbar ist.
+
+**Bewusst konservativ**: ohne gültige Ebenen, ohne Radius, oder mit `HH_NO_CULL=1` liefert der
+Test immer „sichtbar". Zu großzügig kostet Zeit; zu streng lässt Geometrie verschwinden.
+
+### Der Selbsttest prüft das, was schiefgehen kann
+
+Ein Sichtbarkeitstest ist die eine Optimierung, die **Dinge unsichtbar macht**, wenn sie falsch
+ist. `HH_FRUSTUM_TEST=1`, 5 Arme:
+
+```
+Punkt 200 vor der Kamera: sichtbar
+Punkt 5000 HINTER der Kamera: verworfen
+derselbe Punkt, Radius 20000: sichtbar
+Kontrolle ohne Matrizen: bereit=0, Punkt hinter der Kamera: sichtbar
+```
+
+Der dritte Arm ist der wichtigste: **eine große Kugel darf nicht nach ihrem Mittelpunkt
+verworfen werden.** Genau daran scheitert die naive Fassung, die nur den Punkt prüft -- und im
+Spiel würde das große Objekte am Bildrand ausblenden, also genau dort, wo es auffällt.
+
+### Und die Gegenprobe am Bild, auf vier Archiven
+
+`HH_NO_CULL=1` erzeugt das Referenzbild ohne Kullung, derselbe Lauf ohne die Variable das mit.
+Eine korrekte Kullung lässt nur weg, was ohnehin nicht zu sehen ist -- das Bild **muss**
+identisch sein:
+
+| Archiv | abweichende Byte |
+|---|---|
+| 2 (BEACHAREA) | **0** von 2 672 640 |
+| 23 | **0** |
+| 40 | **0** |
+| 60 | **0** |
+
+### Ergebnis
+
+| | (555) | (557) | **(558)** |
+|---|---|---|---|
+| Bildrate, ungedeckelt | 35,5 /s | 48,1 /s | **113 /s** |
+| Bildzeit | 28,2 ms | 20,8 ms | **8,8 ms** |
+| `scene_render` | 15,0 ms | 13,5 ms | **6,0 ms** |
+| `render_contexts` | 12,7 ms | 5,2 ms | **0,9 ms** |
+| Dreiecke je Bild | 67 317 | 67 317 | **8 970** |
+| Zeichenaufrufe | 25 813 | 1 790 | **229** |
+
+**87 % der Dreiecke wurden je Bild transformiert und weggeworfen**, weil sie außerhalb des
+Bildes lagen.
+
+### Die Bilanz der Sitzung
+
+```
+(554) Ausgangslage      64,0 ms   15,6 Bilder/s
+(555) Lichtcache        28,2 ms   35,5
+(557) Buendeln          20,8 ms   48,1
+(558) Sichtkegel         8,8 ms  113,0
+```
+
+**Faktor 7,3 -- und kein einziges verändertes Pixel**, auf vier Archiven geprüft.
+
+### Was nicht gemessen ist
+
+Die Kullung ist an einer **Kameraposition je Archiv** gegen das ungekullte Bild geprüft, nicht
+über eine Kamerafahrt. Der Selbsttest deckt die Mathematik ab, der Bildvergleich die
+Anwendung an vier Stellen. Ein Objekt, das nur bei einer bestimmten Blickrichtung falsch
+verworfen wird, fiele hier durch -- `HH_NO_CULL=1` ist deshalb eingebaut geblieben und nicht
+nur ein Testschalter.
+
+### Nächster Schritt
+
+Bei 8,8 ms je Bild ist der Deckel von 30 Bildern (33 ms) weit weg; weiteres Optimieren hat
+keinen Anlass mehr. Zurück zu Balken 3 -- die 288 inerten `CALL_API`-Einträge sind wieder die
+einzige Liste, die schrumpfen kann.

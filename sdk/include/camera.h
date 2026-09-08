@@ -104,6 +104,17 @@ void  camera_apply(Camera *cam);
  * dateilokale Groesse von `game_main.c` und steht nicht zur Verfuegung. */
 int   camera_get_world_matrices(float proj[16], float view[16]);
 void  camera_invalidate_world_matrices(void);
+
+/* Sichtkegel aus `proj * view`. `camera_frustum_update()` einmal je Bild
+ * nach `camera_apply()`; `camera_sphere_visible()` beantwortet dann fuer
+ * eine Weltkugel, ob sie gezeichnet werden muss. Ohne gueltige Ebenen
+ * liefert der Test immer 1 -- lieber zu viel zeichnen als zu wenig.
+ * todo.md (558). */
+void camera_frustum_update(void);
+int  camera_frustum_ready(void);
+int  camera_sphere_visible(const float centre[3], float radius);
+/* HH_FRUSTUM_TEST=1 */
+void camera_frustum_selftest(void);
 /* Per-frame driver hook for CAMERA_CINEMATIC.
  *
  * `camera_update` calls this (when installed) at the start of its

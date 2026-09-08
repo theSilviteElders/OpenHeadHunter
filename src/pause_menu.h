@@ -87,9 +87,24 @@
 /* Der Spielmodus, der das Menue bedeutet (FUN_8c073980() == 2). */
 #define PAUSE_MENU_GAME_MODE 2
 
-/* Die vier Reiter, in der Reihenfolge ihrer `TOP_submenu`-Plaetze. */
+/* Die vier Reiter in der Reihenfolge des ROM. Die stand hier schon als
+ * Anspruch ("in der Reihenfolge ihrer TOP_submenu-Plaetze") und war
+ * trotzdem falsch belegt -- DATA/ITEM/MAP/STAT ist die Reihenfolge, in
+ * der die Namen in `FUN_8c083bcc` zuerst auffallen, nicht die auf dem
+ * Bildschirm. Zwei unabhaengige Quellen sagen MAP/DATA/ITEM/STAT:
+ *
+ *   * die x-Werte der vier Beschriftungen -- map -227,1 < data -138,6
+ *     < item -49,1 < stat +39,9, und die vier `TOP_submenu`-Knoepfe
+ *     stehen exakt darunter (-227,1 / -137,1 / -47,1 / +43,1);
+ *   * welche `_hi`-Fassung in welchem `DAT_8c14b730`-Zweig gezeichnet
+ *     wird: Zweig 0 -> `TOP_text_map_hi`, Zweig 2 -> `TOP_text_item_hi`,
+ *     uebereinstimmend in vier verschiedenen Zeichnern.
+ *
+ * `DAT_8c14b730` ist der aktive Reiter (alle vier Zeichner LESEN ihn);
+ * `DAT_8c14b740` ist der Reiter, von dem ein laufender Schiebevorgang
+ * ausgeht (-1 = steht still), `DAT_8c14b744` seine Richtung (+1/-1). */
 typedef enum {
-    PM_TAB_DATA = 0, PM_TAB_ITEM, PM_TAB_MAP, PM_TAB_STAT, PM_TAB_COUNT
+    PM_TAB_MAP = 0, PM_TAB_DATA, PM_TAB_ITEM, PM_TAB_STAT, PM_TAB_COUNT
 } PmTab;
 
 /* Der Abstand zweier Reiterknoepfe, aus den vier `TOP_submenu`-x-Werten. */

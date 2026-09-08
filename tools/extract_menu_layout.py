@@ -153,14 +153,30 @@ DRAWERS = [
     ('FUN_8c0854c0', 0x8C0854C0, 0x8C086056, 'ITEM'),
     ('FUN_8c08bdec', 0x8C08BDEC, 0x8C08C47C, 'MAP'),
     ('FUN_8c087d28', 0x8C087D28, 0x8C087E30, 'STAT'),
-    ('FUN_8c086326', 0x8C086326, 0x8C0866A4, 'MAP'),    # bsr aus FUN_8c0866a4
-    ('FUN_8c087998', 0x8C087998, 0x8C087D28, 'ITEM'),   # bsr aus FUN_8c087e30
+    ('FUN_8c086326', 0x8C086326, 0x8C0866A4, 'DATA'),   # bsr aus FUN_8c0866a4
+    ('FUN_8c087998', 0x8C087998, 0x8C087D28, None),     # bsr aus FUN_8c087e30,
+                                                        # dem SCHIEBER -- welcher
+                                                        # Reiter, sagt nur der
+                                                        # Reiterkontext
     ('FUN_8c08bc4c', 0x8C08BC4C, 0x8C08BD1C, 'MAP'),    # bsr aus FUN_8c08bdec
     ('FUN_8c08bd1c', 0x8C08BD1C, 0x8C08BDEC, 'MAP'),    # bsr aus FUN_8c08bdec
 ]
-TABS = ('DATA', 'ITEM', 'MAP', 'STAT')
+
+# Die Reihenfolge im ROM, aus ZWEI unabhaengigen Quellen und nicht aus den
+# Namen:
+#   * die x-Positionen der vier Beschriftungen -- map -227,1 < data -138,6
+#     < item -49,1 < stat +39,9, und die vier Reiterknoepfe stehen exakt
+#     darunter (-227,1 / -137,1 / -47,1 / +43,1);
+#   * welche `_hi`-Fassung in welchem `DAT_8c14b730`-Zweig gezeichnet wird:
+#     Zweig 0 -> TOP_text_map_hi, Zweig 2 -> TOP_text_item_hi, und das
+#     uebereinstimmend in VIER verschiedenen Zeichnern.
+# Die erste Fassung dieser Liste war DATA/ITEM/MAP/STAT -- die Reihenfolge,
+# in der die Namen in `FUN_8c083bcc` zuerst auffallen. Sie war geraten.
+TABS = ('MAP', 'DATA', 'ITEM', 'STAT')
 
 DRAW = 0x8C0837AC
+DRAW_DIRECT = 0x8C0C3C04      # der Objektzeichner, auch direkt gerufen
+TABSTATE = 0x8C14B730         # der aktive Reiter; alle vier Zeichner lesen ihn
 
 
 def build_globals(b):
@@ -206,16 +222,36 @@ def build_globals(b):
 
 
 def drawn_by(b, lo, hi):
-    """Globals, die eine Funktion an FUN_8c0837ac reicht, in Reihenfolge.
+    """(Global, Reiter-oder-None) je Zeichenaufruf, in Reihenfolge.
+
+    ZWEI Zeichenpfade, nicht einer: `FUN_8c0837ac` (das den Menueanker
+    addiert) und `FUN_8c0c3c04` DIREKT. 59 Aufrufe gehen den ersten Weg,
+    28 den zweiten -- und darunter sind die acht Reiterbeschriftungen
+    `TOP_text_<reiter>` samt ihren `_hi`-Fassungen, die ueber den ersten
+    Weg gar nicht auftauchen.
 
     Der Zeiger kommt nicht nur als `mov.l @Rm,Rn`: viele Stellen laden ihn
-    als `mov.l @(disp,Rm),Rn` aus einem Feld weiter hinten im selben Block
-    (so liegen die vier `DATA_arrow_*`). Und `mov Rm,Rn` muss auch hier
+    als `mov.l @(disp,Rm),Rn`, der direkte Pfad zusaetzlich mit einer
+    zweiten Indirektion (`mov.l @r4,r4`). Und `mov Rm,Rn` muss auch hier
     mitgefuehrt werden, aus demselben Grund wie im Erbauer.
+
+    REITERKONTEXT: die Zeichner verzweigen auf `DAT_8c14b730`, den aktiven
+    Reiter, in stereotyper Form --
+
+        mov.l @<8c14b730>,r0 ; tst r0,r0    ; bf ENDE   -> Reiter 0
+        mov.l @<8c14b730>,r0 ; cmp/eq #k,r0 ; bf ENDE   -> Reiter k
+
+    -- und ein linearer Scan wirft diese Zweige sonst zusammen. Wo ein
+    Kontext gilt, zaehlt der Aufruf fuer JENEN Reiter, nicht fuer den des
+    umgebenden Zeichners.
     """
     out, gr, src = [], {}, {}
+    tabreg = -1          # Register, das gerade DAT_8c14b730 haelt
+    ctx, ctx_end = None, 0
     a = lo
     while a < hi:
+        if ctx is not None and a >= ctx_end:
+            ctx = None
         w = u16(b, a)
         pc4 = (a + 4) & ~3
         n, m = (w >> 8) & 0xF, (w >> 4) & 0xF
@@ -231,19 +267,46 @@ def drawn_by(b, lo, hi):
                 src[n] = src[m]
             else:
                 src.pop(n, None)
+            if tabreg == m:
+                tabreg = n
         elif (w & 0xF00F) == 0x6002:            # mov.l @Rm,Rn
-            src[n] = gr.get(m)
+            if gr.get(m) == TABSTATE:
+                tabreg = n
+            else:
+                src[n] = gr[m] if m in gr else src.get(m)
             gr.pop(n, None)
         elif (w & 0xF000) == 0x5000:            # mov.l @(disp,Rm),Rn
             g = gr.get(m)
             src[n] = (g + (w & 0xF) * 4) if g else None
             gr.pop(n, None)
-        elif (w & 0xF00F) == 0x000E:            # mov.l @(r0,Rm),Rn -> berechnet
+        elif (w & 0xF00F) == 0x000E:            # mov.l @(r0,Rm),Rn
             gr.pop(n, None)
             src.pop(n, None)
-        elif (w & 0xF0FF) == 0x400B and gr.get(n) == DRAW:
-            out.append(src.get(4))
+        elif (w & 0xF0FF) == 0x4029 or (w & 0xF00F) == 0x2008:
+            pass                                 # tst -- unten mit dem bf
+        elif (w & 0xF0FF) == 0x400B:
+            t = gr.get(n)
+            if t == DRAW or t == DRAW_DIRECT:
+                out.append((src.get(4), ctx))
         a += 2
+        # tst/cmp auf den Reiter, gefolgt von bf: der Zweigkoerper gilt
+        if tabreg >= 0:
+            w1 = u16(b, a - 2)
+            val = None
+            if (w1 & 0xF00F) == 0x2008 and ((w1 >> 8) & 0xF) == tabreg \
+                    and ((w1 >> 4) & 0xF) == tabreg:
+                val = 0                                  # tst rN,rN
+            elif (w1 & 0xFF00) == (0x8800 | (0 << 8)) and tabreg == 0:
+                val = w1 & 0xFF                          # cmp/eq #imm,r0
+                if val > 127:
+                    val -= 256
+            if val is not None and val >= 0:
+                w2 = u16(b, a)
+                if (w2 & 0xFF00) == 0x8B00:              # bf disp
+                    d = w2 & 0xFF
+                    if d > 127:
+                        d -= 256
+                    ctx, ctx_end = val, a + 4 + d * 2
     return out
 
 
@@ -252,11 +315,15 @@ def tab_masks(b):
     gmap = build_globals(b)
     mask = {}
     for _name, lo, hi, tab in DRAWERS:
-        bit = 1 << TABS.index(tab)
-        for g in drawn_by(b, lo, hi):
+        own = (1 << TABS.index(tab)) if tab else 0
+        for g, ctx in drawn_by(b, lo, hi):
             i = gmap.get(g)
-            if i is not None:
-                mask[i] = mask.get(i, 0) | bit
+            if i is None:
+                continue
+            bit = (1 << ctx) if (ctx is not None and ctx < len(TABS)) else own
+            if not bit:
+                continue
+            mask[i] = mask.get(i, 0) | bit
     return mask
 
 
@@ -270,12 +337,13 @@ def main():
         for name, lo, hi, tab in DRAWERS:
             d = drawn_by(b, lo, hi)
             print('\n%s (%s): %d Zeichenaufrufe' % (name, tab, len(d)))
-            for g in d:
+            for g, ctx in d:
                 i = gmap.get(g)
                 nm = ((rows[i][3] or '') + (rows[i][4] or '')
                       if i is not None and i < len(rows) else '?')
-                print('   %-12s -> %-4s %s'
-                      % (hex(g) if g else '?', i if i is not None else '?', nm))
+                print('   %-12s -> %-4s %-10s %s'
+                      % (hex(g) if g else '?', i if i is not None else '?',
+                         ('Reiter %d' % ctx) if ctx is not None else '', nm))
         return 0
     if '--mask' in sys.argv:
         rows = scan(b)

@@ -1,0 +1,104 @@
+/* pause_menu.h -- das Pausenmenue (todo.md 565).
+ *
+ * GRUNDWAHRHEIT. Die Kette ist seit 2026-07-16 vollstaendig kartiert und
+ * steht in `todo.md`s Pausenmenue-Eintraegen; hier nur, was zum Bauen
+ * noetig ist:
+ *
+ *   FUN_8c04ceac   je Bild: Analogachse 6 + Taste 0x20, torgesteuert
+ *                  ueber Flagge 0xbd -- oeffnet mit FUN_8c073870(2),
+ *                  schliesst mit FUN_8c073870(vorheriger Modus).
+ *                  Ist Flagge 0xbd noch 0, kommt statt des Menues der
+ *                  VRMenu-Schieber (Erststart, VRMENU.ASB loescht sie).
+ *   FUN_8c073980() == 2   -> das Menue ist offen. Spielmodus 2 IST das
+ *                  Pausenmenue, wie 0xc das Raetsel und 0x12 der Dialog.
+ *   FUN_8c04ddb4   je Bild, wenn Modus 2: die drei Reiterzeichner plus
+ *                  FUN_8c087d28, den Reiterschieber.
+ *   FUN_8c083bcc   `API[289]`, 972 Zeilen: baut den Widgetsatz.
+ *
+ * WAS EIN WIDGET IST -- gelesen aus `FUN_8c09ccac`, das `FUN_8c083bcc`
+ * 95-mal ruft:
+ *
+ *     typ = FUN_8c0a1914(verzeichnis, name)   Objekttyp aus dem Namen
+ *     FUN_8c0a16b0(typ)                       <- API[51]s Ziel!
+ *     obj = FUN_8c09934a(..., typ, ...)       Objekt anlegen
+ *     FUN_8c0a10f4(&DAT_8c270df8)             auf den 2D-Widget-Stapel
+ *     FUN_8c011498(x, y, z, obj+8)            Position in die Matrix
+ *
+ * Also: **jedes Widget ist ein ganz gewoehnliches `.AOB`-Objekt**, so wie
+ * die Karte in `map_hud.c`. Die Dateien liegen als
+ * `OBJECT/INGAMEMENU/<NAME>.AOB` in 88 Archiven.
+ *
+ * Zwei Nebenbefunde, die dabei abfielen:
+ *
+ *   * `FUN_8c0a16b0` ist genau das Ziel von `API[51]`
+ *     (`exclude_object_type_from_modifier_volumes`). JEDES 2D-Widget wird
+ *     davon ausgenommen -- UI-Flaechen duerfen keinen Schatten empfangen.
+ *     Das ist der Verwendungsbeleg, den `api_051`s Notiz nicht hatte.
+ *   * `DAT_8c270df8` ist der 2D-Widget-Stapel. In (550) fiel dieselbe
+ *     Adresse als "aus ueber 60 Funktionen geladen" auf und war der
+ *     Kontrollpunkt, der einen geratenen Adressbereich umwarf; jetzt hat
+ *     sie einen Namen.
+ *
+ * DIE POSITIONEN sind aus dem Befehlsstrom gezogen, nicht aus Ghidra:
+ * `fr4`/`fr5`/`fr6` werden einzeln per `mova`+`fmov.s` geladen, und die
+ * C-Ausgabe faltet sie zu zwei `undefined8` und macht aus dem dritten
+ * Literal einen Zeiger. `tools/extract_menu_layout.py` liest sie; die
+ * Tabelle in `pause_menu.c` ist seine Ausgabe.
+ *
+ * Der Koordinatenraum ist um 0 zentriert -- x von -235,0 bis 346,8, y von
+ * -195,2 bis 195,8, z von -0,1 bis 1,0. Bei 640x480 heisst das: Ursprung
+ * in der Bildmitte, z ist die Ebene.
+ *
+ * DIE VIER REITER stehen im Zahlenmaterial: die vier `TOP_submenu` liegen
+ * bei x = -227,1 / -137,1 / -47,1 / +43,1 -- **exakt 90,0 auseinander**.
+ *
+ * WAS DIESES MODUL TUT UND NICHT TUT. Es fuehrt den Widgetsatz und den
+ * Zustand -- offen/zu, welcher Reiter, die Schiebeanimation -- und laedt
+ * die Meshes. Gezeichnet wird in einem eigenen Durchgang; siehe
+ * `pause_menu_draw()`. Der Inhalt der Reiter (Auftragstext, Inventar,
+ * Karte, Statistik) ist NICHT Teil dieses Moduls: dafuer gibt es
+ * `ui_text.c`, `inventory.c`, `map_hud.c` und `licence.c`, und sie
+ * anzuschliessen ist der naechste Schritt, nicht dieser.
+ */
+#ifndef HH_PAUSE_MENU_H
+#define HH_PAUSE_MENU_H
+
+/* Der Spielmodus, der das Menue bedeutet (FUN_8c073980() == 2). */
+#define PAUSE_MENU_GAME_MODE 2
+
+/* Die vier Reiter, in der Reihenfolge ihrer `TOP_submenu`-Plaetze. */
+typedef enum {
+    PM_TAB_DATA = 0, PM_TAB_ITEM, PM_TAB_MAP, PM_TAB_STAT, PM_TAB_COUNT
+} PmTab;
+
+/* Der Abstand zweier Reiterknoepfe, aus den vier `TOP_submenu`-x-Werten. */
+#define PM_TAB_SPACING 90.0f
+
+/* `FUN_8c087d28` schiebt den gemeinsamen Menueanker um eine volle
+ * Bildschirmbreite, 0x280 = 640. */
+#define PM_SLIDE_WIDTH 640.0f
+
+/* `API[289]`. `full_init` ist das Skriptargument: 1 im ersten Level eines
+ * Lizenzkapitels, 0 in dessen Fortsetzungen. Ergebnis: wie viele Widgets
+ * ein Mesh bekommen haben. */
+int  pause_menu_init(int full_init);
+
+/* Je Bild aus dem Szenentakt. Oeffnet und schliesst sich selbst anhand des
+ * Spielmodus und treibt die Schiebeanimation. */
+void pause_menu_tick(float dt);
+
+int  pause_menu_open(void);          /* 1 = Modus 2 laeuft */
+PmTab pause_menu_tab(void);
+void pause_menu_set_tab(PmTab t);    /* startet die Schiebeanimation */
+float pause_menu_slide(void);        /* 0 = angekommen, sonst der Rest */
+
+int  pause_menu_widget_count(void);  /* wie viele Eintraege die Tabelle hat */
+int  pause_menu_loaded_count(void);  /* wie viele davon ein Mesh haben */
+const char *pause_menu_widget_name(int i);
+int  pause_menu_widget_pos(int i, float out[3]);
+void pause_menu_reset(void);
+
+/* HH_PAUSEMENU_TEST=1 */
+void pause_menu_selftest(void);
+
+#endif /* HH_PAUSE_MENU_H */

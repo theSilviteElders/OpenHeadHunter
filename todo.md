@@ -46416,3 +46416,107 @@ konkret `[90]`, `[262]`, `[298]`, `[355]`, `[439]`, `[581]` und `[208]`s Nachbar
 in den 190 Einträgen unter „blocked on a missing subsystem" -- und dort ist der nächste
 sinnvolle Bau der Reiterrahmen aus `API[289]`, weil er allein 68 Stellen trägt und vier
 weitere Absagen (`[290]`, `[298]`, `[319]`, `[402]`) an derselben fehlenden Schicht hängen.
+
+---
+
+## (565) Das Pausenmenü, Stufe 1: 95 Widgets aus dem ROM gezogen, 94 laden ihr Mesh
+
+(564) hat `API[289]` als „ein UI-Bau, kein Verdrahten" markiert -- der größte Einzelposten des
+inerten Rests, 68 cd1-Aufrufstellen. Also gebaut.
+
+### Der Bauplan lag fertig da
+
+Das Pausenmenü ist seit 2026-07-16 **vollständig kartiert** -- Auslöser, Bildtakt, Widgetliste,
+sogar die VRMenu-Ersetzung beim Erststart. Was fehlte, war nicht Wissen, sondern Code:
+
+```
+FUN_8c04ceac  je Bild: Achse 6 + Taste 0x20, Tor = Flagge 0xbd
+              -> FUN_8c073870(2) auf, FUN_8c073870(vorher) zu
+FUN_8c073980() == 2   Spielmodus 2 IST das Pausenmenue
+FUN_8c04ddb4  je Bild bei Modus 2: drei Reiterzeichner + FUN_8c087d28
+FUN_8c083bcc  API[289]: baut den Widgetsatz
+```
+
+### Was ein Widget ist -- und zwei Nebenbefunde
+
+`FUN_8c09ccac`, 95-mal von `FUN_8c083bcc` gerufen:
+
+```
+typ = FUN_8c0a1914(verzeichnis, name)
+FUN_8c0a16b0(typ)                       <- API[51]s Ziel!
+obj = FUN_8c09934a(..., typ, ...)
+FUN_8c0a10f4(&DAT_8c270df8)             <- der 2D-Widget-Stapel
+FUN_8c011498(x, y, z, obj+8)
+```
+
+**Jedes Widget ist ein ganz gewöhnliches `.AOB`-Objekt** -- dieselbe Gestalt wie die Karte in
+`map_hud.c`. Die Dateien liegen als `OBJECT/INGAMEMENU/<NAME>.AOB` in 88 Archiven.
+
+Zwei Dinge fielen dabei ab:
+
+* **`FUN_8c0a16b0` ist genau `API[51]`s Ziel.** Jedes 2D-Widget wird von den Modifier-Volumes
+  ausgenommen -- UI-Flächen dürfen keinen Schatten empfangen. Das ist der Verwendungsbeleg, den
+  `api_051`s Notiz nie hatte: sie kannte den Schreiber und den Leser, aber nicht, *wofür* man
+  das tut.
+* **`DAT_8c270df8` ist der 2D-Widget-Stapel.** In (550) fiel dieselbe Adresse als „aus über 60
+  Funktionen geladen" auf und war der Kontrollpunkt, der einen geratenen Adressbereich umwarf.
+  Jetzt hat sie einen Namen.
+
+### Die Positionen -- wieder nur per Disassemblat
+
+`fr4`/`fr5`/`fr6` werden einzeln per `mova`+`fmov.s` geladen. Ghidra faltet sie zu zwei
+`undefined8` und macht aus dem dritten Literal einen Zeiger
+(`CONCAT44(PTR_s_BACK_ring_8c083d04, DAT_8c083d00)`) -- aus der C-Ausgabe ist die Position
+**nicht zu lesen**. `tools/extract_menu_layout.py` liest den Befehlsstrom.
+
+Beim Schreiben lief das Werkzeug zweimal falsch, und beide Male sagte das *Ergebnis* es:
+
+1. Alle Positionen kamen als `0.0` -- ich hatte `fmov.s @Rm,FRn` als `0xF__6` kodiert, das ist
+   aber `fmov.s @(R0,Rm),FRn`. Richtig ist `0xF__8`.
+2. Danach stürzte es an einem `mova`, das nicht ins Abbild zeigt -- Grenzprüfung nachgetragen.
+
+**95 von 95 Aufrufen liefern jetzt alle drei Floats frisch.** Der Raum ist um 0 zentriert:
+x von −235,0 bis 346,8, y von −195,2 bis 195,8, z von −0,1 bis 1,0.
+
+Und die Reiterordnung steht im Zahlenmaterial: die vier `TOP_submenu` liegen bei
+x = **−227,1 / −137,1 / −47,1 / +43,1** -- exakt 90,0 auseinander.
+
+### Gebaut, geprüft
+
+`src/pause_menu.{c,h}`: die Tabelle, das Laden (ein Modell je *eindeutigem* Namen -- vier
+Reiterknöpfe teilen sich eins), der Reiterzustand samt Schiebeweg, und Auf/Zu am Spielmodus.
+`API[289]` ist verdrahtet, getickt wird aus `scene_update()`.
+
+```
+[pause-test] Tabelle: 95 Eintraege
+[pause-test] TOP_submenu x: -227.1 -137.1 -47.1 43.1
+[pause-test] x von -235.0 bis 346.8; 64 Eintraege mit x<0, 31 mit y<0
+[pause-test] DATA -> MAP: Reiter 2, Weg 2.0 Breiten
+[pause]      Widgetsatz: 94 von 95 Eintraegen haben ein Mesh (51 eindeutige Modelle)
+[pause-test] in Ordnung (0 Abweichungen)
+```
+
+Der Test trennt **Tabelle** (archivunabhängig, muss immer stimmen) von **Laden** (braucht ein
+Archiv mit `OBJECT/INGAMEMENU/`). Ohne die Trennung sähe ein Lauf im falschen Archiv wie ein
+Tabellenfehler aus.
+
+Das eine nicht geladene Widget ist `hud\infinite` -- das einzige außerhalb von `IngameMenu\`,
+und es liegt im Archiv `HEADHUNTER`, nicht im Level. Eine echte Archivgrenze, kein Ladefehler.
+
+### Was Stufe 1 nicht tut
+
+**Zeichnen.** Die Meshes sind geladen und positioniert, der Zustand läuft -- aber nichts kommt
+auf den Bildschirm. Das ist Stufe 2, und sie ist der Grund, warum `map_hud.h` seit (398) sagt,
+es zeichne nichts: dieselbe fehlende Menü-/HUD-Lage.
+
+Auch nicht drin: der Inhalt der Reiter (Auftragstext, Inventar, Karte, Statistik) und der
+Start-Knopf. Der Auslöser ist bekannt (Achse 6 + Taste 0x20 + Flagge 0xbd), aber ohne
+Zeichnung wäre er nicht prüfbar.
+
+Balken 3: **54,8 % → 54,9 % (339 → 340)**.
+
+### Nächster Schritt
+
+Stufe 2: der Zeichendurchgang. Eine eigene Ortho (siehe die Overlay-Notiz -- ein Haken braucht
+seine eigene), die 95 Widgets in Tabellenreihenfolge, z als Ebene. Damit wird zugleich
+`map_hud`s Zeichnung möglich, die auf dieselbe Lage wartet.

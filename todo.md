@@ -46337,3 +46337,82 @@ nicht auslöst. Dieselbe Lage wie `API[483]` (545), `API[40]` (553) und das
 Und `API[279]`/`[280]`/`[281]` haben **korpusweit keine einzige Aufrufstelle**. Sie sind
 verdrahtet, weil sie zum selben Datensatz gehören und ohne sie die Registratur unvollständig
 wäre -- nicht, weil ein Skript sie bräuchte. Das gehört dazugesagt.
+
+---
+
+## (564) `obj+0x1a8` benannt -- und sechs Absagen geprüft, die alle weiter gelten
+
+Weiter durch die unmarkierten Treffer. Diesmal endete **keiner** in einer Verdrahtung, und
+einer in einem Befund.
+
+### Die offene Frage aus `API[26]`: was ist `obj+0x1a8`?
+
+Der Kommentar sagte seit Langem: „Exact purpose of the `+0x1a8` sub-array not identified (no
+generic object field at that offset was previously documented)." `API[26]` (64 Stellen) und
+`API[42]` (3) schreiben beide hinein.
+
+Die (549)-Methode: **den Erbauer lesen.** `FUN_8c09934a`, der generische Objektspawner, legt es
+beim Anlegen an:
+
+```
+fuer jedes Unterobjekt des Modells mit Statusbyte 0
+  fuer jeden seiner Oberflaechensaetze (Zahl bei +100, Reihe bei +0x68, 0x10 breit)
+    wenn textur_tabelle[ oberflaeche+0xc ][0] != 1:  mitzaehlen
+obj[0x1a8] = FUN_8c0ecb30(zahl)
+je Eintrag:  [+4] = der Texturssatz     [+8] = 0     [+0xc] = 0xffff
+```
+
+`FUN_8c0ecb30(n)` legt genau `{n, ptr[n], u16[n], u16[n]}` an. Und `_DAT_8c238930` ist die
+**Texturregistratur**: `FUN_8c0ecff8(maske, name)` durchsucht sie nach `satz[0] & maske`
+**und** einem Namensvergleich, und ihre Nutzer sind der AOB-Unterobjektleser `FUN_8c0bdd40`
+(`"ERROR: In Object file:"`, `"In the SubObject:"`) sowie die Schrift- und Texturladepfade
+(`Fonts\`, `AHFData/Intermission.AHF`).
+
+Dieselbe `sub+0x68`-Oberflächenreihe, die `API[51]`s Untersuchung schon benannt hat.
+
+**Also: `obj+0x1a8` ist ein Zustandssatz JE OBERFLÄCHE**, angelegt nur für die Flächen, deren
+Texturssatz nicht vom Typ 1 ist.
+
+| Feld | was |
+|---|---|
+| `+0x00` | Anzahl |
+| `+0x04` | Zeiger auf den Texturssatz je Fläche |
+| `+0x08` | u16, gefüllt aus `texturssatz+0x14` (`FUN_8c061e7c`), **gelesen** von `FUN_8c055630`, das auf `== 2` verzweigt |
+| `+0x0c` | u16, `0xffff` beim Anlegen; auf 0 oder 1 gesetzt von der Gegner-KI (`ki+0x20 → +0x2c → +0x1a8`) und von genau diesen zwei APIs |
+
+Was `[+0xc]`s Werte **bedeuten**, bleibt offen -- `0xffff` heißt „keiner", 0 und 1 werden
+gesetzt, mehr sagt der Korpus nicht. Das steht so in beiden Handlern.
+
+> **Merksatz: „kein generisches Feld an diesem Offset dokumentiert" ist eine Aussage über die
+> DOKUMENTATION.** Der Erbauer weiß es trotzdem. Zwei Ebenen tiefer -- Spawner, Allokator,
+> Registratur -- stand die ganze Antwort.
+
+### Fünf weitere Absagen, geprüft und markiert
+
+| API | Stellen | geprüft ergibt |
+|---|---|---|
+| 289 | 68 | **gilt.** `FUN_8c083bcc` baut in 972 Zeilen einen Widgetsatz: vier Reiter mit `_hi`-Varianten, Waffenanzeige, zwei Lizenzseiten, Speicherbildschirm. Der Port hat Schrift, Text und einzelne Anzeigen -- aber keinen Rahmen, in dem Reiter leben. Ein UI-Bau, kein Verdrahten |
+| 319 | 22 | **gilt.** Gesetzt wird eine AUSWAHL in einer Zeilenliste; ihr einziger Verbraucher ist deren Darstellung. Eine Auswahlnummer abzulegen, die niemand liest, höbe Balken 3 ohne Wirkung -- dieselbe Grenze wie `API[51]` |
+| 300 | 16 | **gilt**, und die Begründung war schon vollständig -- sie geht die sechs Anweisungen einzeln durch. Ihr fehlte nur die Marke |
+| 30 | 10 | **gilt, genauer als vorher.** Ein `GameObject` mit Matrix bei `+8` gibt es. Was fehlt, ist einen ZEIGER durch das Skript zu reichen: eine Skriptzelle ist 32 Bit, ein Zeiger hier 64 -- genau die Gefahr, die `asb_pop_out()` beschreibt und aus der 2026-07-29 ein Absturz wurde |
+| 42 | 3 | **gilt**, mit demselben Grund wie `API[26]` |
+
+**10 von 17 Treffern sind damit geprüft.** Vorher waren es 5.
+
+### Was dieser Durchgang zeigt
+
+Vier der sechs geprüften Absagen sind nicht „noch nicht gebaut", sondern **„das Ziel ist im
+Original eine Darstellung"** -- eine Zeilenliste, ein Reiterrahmen, ein Menüzustand. Für die
+gilt dieselbe Regel wie für `API[51]`: das Datum abzulegen, das nichts liest, ist kein
+Fortschritt, sondern eine höhere Zahl.
+
+Balken 3 unverändert **54,8 % (339/619)**.
+
+### Nächster Schritt
+
+Die sieben verbliebenen Treffer (`API[90]`, `[262]`, `[279]`… nein, die sind verdrahtet;
+konkret `[90]`, `[262]`, `[298]`, `[355]`, `[439]`, `[581]` und `[208]`s Nachbarn) haben alle
+**null oder wenige cd1-Stellen**. Der Hebel liegt danach nicht mehr in dieser Liste, sondern
+in den 190 Einträgen unter „blocked on a missing subsystem" -- und dort ist der nächste
+sinnvolle Bau der Reiterrahmen aus `API[289]`, weil er allein 68 Stellen trägt und vier
+weitere Absagen (`[290]`, `[298]`, `[319]`, `[402]`) an derselben fehlenden Schicht hängen.

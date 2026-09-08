@@ -131,8 +131,8 @@ static const PmWidget k_widgets[] = {
 };
 #define PM_WIDGET_COUNT ((int)(sizeof(k_widgets) / sizeof(k_widgets[0])))
 
-/* Welcher Reiter zeichnet welches Widget -- Bit 0 DATA, 1 ITEM, 2 MAP,
- * 3 STAT. Erzeugt mit `tools/extract_menu_layout.py --mask`, das jeden
+/* Welcher Reiter zeichnet welches Widget -- Bit 0 MAP, 1 DATA, 2 ITEM,
+ * 3 STAT (die ROM-Reihenfolge, siehe `PmTab`). Erzeugt mit `tools/extract_menu_layout.py --mask`, das jeden
  * `jsr FUN_8c0837ac` im ROM auf sein Widgetglobal zurueckrechnet.
  *
  * Eine 0 heisst NICHT "unsichtbar", sondern "von keinem der acht
@@ -141,14 +141,14 @@ static const PmWidget k_widgets[] = {
  * Zeichenpass behandelt 0 deshalb als "immer zeigen": eine offene Frage
  * darf nicht als Antwort auftreten. */
 static const unsigned char k_widget_tabs[95] = {
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x01, 0x01, 0x01, 0x0f, 0x01,
-    0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x02, 0x02, 0x04,
-    0x04, 0x01, 0x01, 0x00, 0x0e, 0x00, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x02, 0x02, 0x02, 0x02,
-    0x00, 0x00, 0x08, 0x08, 0x08, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x02, 0x02, 0x02, 0x0f, 0x02,
+    0x02, 0x02, 0x05, 0x02, 0x03, 0x04, 0x06, 0x01, 0x07, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x04, 0x04, 0x01,
+    0x01, 0x02, 0x02, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x0d, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x04, 0x04, 0x04, 0x04,
+    0x00, 0x00, 0x08, 0x08, 0x08, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x01, 0x01, 0x02, 0x04, 0x04, 0x04, 0x04, 0x00, 0x02,
+    0x00, 0x00, 0x02, 0x02, 0x04, 0x02, 0x02, 0x01, 0x01, 0x00, 0x04,
 };
 
 /* Die Meshes. Ein Modell je EINDEUTIGEM Namen -- `TOP_submenu` kommt
@@ -203,7 +203,7 @@ void pause_menu_reset(void)
     for (i = 0; i < PM_WIDGET_COUNT; i++) g_widget_model[i] = -1;
     g_loaded = 0;
     g_open = 0;
-    g_tab = PM_TAB_DATA;
+    g_tab = PM_TAB_MAP;
     g_slide = 0.0f;
 }
 
@@ -536,7 +536,7 @@ void pause_menu_selftest(void)
             if (k_widget_tabs[i]) any++;
             if (k_widget_tabs[i] && k_widget_tabs[i] != 0x0f) all_same = 0;
         }
-        fprintf(stderr, "[pause-test] Reitermaske: DATA %d, ITEM %d, MAP %d, "
+        fprintf(stderr, "[pause-test] Reitermaske: MAP %d, DATA %d, ITEM %d, "
                 "STAT %d; %d von %d Widgets zugeordnet (Tabelle: %d)\n",
                 n[0], n[1], n[2], n[3], any, (int)sizeof(k_widget_tabs),
                 PM_WIDGET_COUNT);
@@ -546,21 +546,62 @@ void pause_menu_selftest(void)
             pm_chk(n[t] > 0, "jeder Reiter zeichnet mindestens ein Widget");
     }
 
+    {   /* Die Paarprobe: fuer jeden Reiter <t> gibt es `TOP_text_<t>` und
+         * `TOP_text_<t>_hi`. Die hervorgehobene Fassung darf NUR im
+         * eigenen Reiter erscheinen, die normale nur in den anderen --
+         * die beiden Masken muessen also disjunkt sein, und die _hi darf
+         * genau ein Bit haben. Das prueft die ROM-Reiterreihenfolge
+         * mechanisch nach: waere sie falsch, saessen die Bits verdreht.
+         *
+         * Die VEREINIGUNG ist 0x07, nicht 0x0f, und das ist kein Mangel
+         * des Werkzeugs: die Zeichner vergleichen nur auf 0 (MAP) und 2
+         * (ITEM), ein `cmp/eq #3` kommt in keinem von ihnen vor. DATA und
+         * STAT liegen zusammen im Sonst-Zweig. */
+        static const char *const k_tabname[PM_TAB_COUNT] = {
+            "map", "data", "item", "stat"
+        };
+        int t, i, bad_overlap = 0, bad_bits = 0;
+        for (t = 0; t < PM_TAB_COUNT; t++) {
+            char plain[32], hi[32];
+            int mp = -1, mh = -1, b;
+            snprintf(plain, sizeof(plain), "TOP_text_%s", k_tabname[t]);
+            snprintf(hi, sizeof(hi), "TOP_text_%s_hi", k_tabname[t]);
+            for (i = 0; i < (int)sizeof(k_widget_tabs); i++) {
+                const char *nm = pause_menu_widget_name(i);
+                if (!nm) continue;
+                if (strcmp(nm, plain) == 0) mp = k_widget_tabs[i];
+                if (strcmp(nm, hi) == 0)    mh = k_widget_tabs[i];
+            }
+            if (mp < 0 || mh < 0) continue;
+            b = 0;
+            for (i = 0; i < PM_TAB_COUNT; i++) if (mh & (1 << i)) b++;
+            fprintf(stderr, "[pause-test] %-4s normal 0x%02x, hervor 0x%02x "
+                    "-> vereinigt 0x%02x, ueberlappend 0x%02x, %d Bit\n",
+                    k_tabname[t], mp, mh, mp | mh, mp & mh, b);
+            if (mp & mh) bad_overlap++;
+            if (b > 1 || (b == 1 && mh != (1 << t))) bad_bits++;
+        }
+        pm_chk(bad_overlap == 0,
+               "normale und hervorgehobene Beschriftung schliessen sich aus");
+        pm_chk(bad_bits == 0,
+               "jede _hi-Fassung sitzt auf genau ihrem eigenen Reiterbit");
+    }
+
     /* --- der Reiterzustand --- */
     {
         pause_menu_reset();
-        pm_chk(pause_menu_tab() == PM_TAB_DATA, "es beginnt auf DATA");
+        pm_chk(pause_menu_tab() == PM_TAB_MAP, "es beginnt auf dem ersten Reiter (MAP)");
         pm_chk(pause_menu_slide() == 0.0f, "und steht");
-        pause_menu_set_tab(PM_TAB_MAP);
-        fprintf(stderr, "[pause-test] DATA -> MAP: Reiter %d, Weg %.1f Breiten\n",
+        pause_menu_set_tab(PM_TAB_ITEM);
+        fprintf(stderr, "[pause-test] MAP -> ITEM: Reiter %d, Weg %.1f Breiten\n",
                 (int)pause_menu_tab(), pause_menu_slide());
-        pm_chk(pause_menu_tab() == PM_TAB_MAP, "der Reiter wechselt");
+        pm_chk(pause_menu_tab() == PM_TAB_ITEM, "der Reiter wechselt");
         pm_chk(pause_menu_slide() == 2.0f,
                "zwei Reiter weiter heisst zwei Bildschirmbreiten Weg");
-        pause_menu_set_tab(PM_TAB_MAP);
+        pause_menu_set_tab(PM_TAB_ITEM);
         pm_chk(pause_menu_slide() == 2.0f, "derselbe Reiter startet nichts neu");
         pause_menu_set_tab((PmTab)99);
-        pm_chk(pause_menu_tab() == PM_TAB_MAP, "ein ungueltiger Reiter tut nichts");
+        pm_chk(pause_menu_tab() == PM_TAB_ITEM, "ein ungueltiger Reiter tut nichts");
     }
 
     /* --- das Laden, nur wenn das Archiv es hergibt --- */

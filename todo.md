@@ -46798,3 +46798,94 @@ interessanten.
 `FUN_8c087e30` auf seinen Zustand zurückverfolgen (wer schreibt `DAT_8c14b740`?), damit die
 Reiterleiste belegt statt geraten ist. Danach die fehlenden Overlays in der Levelszene -- das ist
 die Voraussetzung dafür, dass dort überhaupt wieder gemessen werden kann.
+
+## (569) Die Reiterreihenfolge stand seit (565) falsch im Kopf -- und der zweite Zeichenpfad fand sie
+
+(568)s nächster Schritt war, `FUN_8c087e30` auf seinen Zustand zurückzuverfolgen. Alle sechs
+Zugriffe auf `DAT_8c14b740` liegen in dieser einen Funktion, und die drei Schreibstellen sagen,
+was der Wert ist:
+
+```
+8c088366  DAT_8c14b740 = DAT_8c14b730 ; DAT_8c14b744 = +1 ; DAT_8c14b730 -= 1
+8c0884f2  DAT_8c14b740 = DAT_8c14b730 ; DAT_8c14b744 = -1 ; DAT_8c14b730 += 1
+8c088114  wenn der Anker DAT_8c14b73c wieder 0 ist:  DAT_8c14b740 = -1
+```
+
+**Der aktive Reiter ist `DAT_8c14b730`**, nicht `DAT_8c14b740`; letzteres ist der Reiter, von dem
+ein *laufender* Schiebevorgang ausgeht, `-1` heißt „steht still". (568) nannte es „den
+Reiterselektor" -- richtig genug, um weiterzuarbeiten, und zu grob, um zu stimmen. Die
+Gegenprobe ist eindeutig: `DAT_8c14b730` wird von **allen vier Reiterzeichnern** gelesen (19
+Lesestellen), `DAT_8c14b744`/`DAT_8c14b748` ausschließlich innerhalb von `FUN_8c087e30`.
+
+### Es gibt einen zweiten Zeichenpfad, und der ist nicht klein
+
+`FUN_8c0837ac` addiert den Anker und ruft dann `FUN_8c0c3c04`. Aber `FUN_8c0c3c04` wird auch
+**direkt** gerufen -- in den acht Zeichnern **28-mal**, gegen 59-mal über den Anker-Weg. Der
+Literalscan aus (568) sah davon nichts.
+
+Und über diesen Pfad laufen ausgerechnet die acht Widgets, die den Reiter *benennen*:
+`TOP_text_map` / `_data` / `_item` / `_stat`, jeweils mit ihrer `_hi`-Fassung.
+
+### Damit ist die Reiterreihenfolge im ROM ablesbar -- und sie war falsch
+
+Die Zeichner verzweigen stereotyp auf `DAT_8c14b730` (`tst r0,r0; bf ENDE` für 0, `cmp/eq #2,r0;
+bf ENDE` für 2). Führt man diesen Kontext im Scan mit, sagt jeder Zweig, welche Beschriftung er
+hervorhebt:
+
+| Zweig | zeichnet hervorgehoben | in |
+|---|---|---|
+| `DAT_8c14b730 == 0` | `TOP_text_map_hi` | `FUN_8c0866a4`, `FUN_8c08bdec`, `FUN_8c087998` |
+| `DAT_8c14b730 == 2` | `TOP_text_item_hi` | `FUN_8c0866a4`, `FUN_8c0854c0`, `FUN_8c087998` |
+
+Und unabhängig davon die x-Werte der vier Beschriftungen: **map −227,1 < data −138,6 < item
+−49,1 < stat +39,9**, mit den vier `TOP_submenu`-Knöpfen exakt darunter (−227,1 / −137,1 / −47,1
+/ +43,1).
+
+Beide Quellen sagen **MAP, DATA, ITEM, STAT**. `PmTab` stand seit (565) auf
+`DATA, ITEM, MAP, STAT` -- der Reihenfolge, in der die Namen in `FUN_8c083bcc` zuerst auffallen.
+
+> **Merksatz: der Kommentar behauptete die Prüfung, die nie gemacht wurde.** Über dem Enum stand
+> wörtlich „in der Reihenfolge ihrer `TOP_submenu`-Plätze" -- und genau diese Reihenfolge hielt
+> es nicht ein. Eine Begründung im Kommentar ist kein Beleg; sie kann selbst der Fehler sein.
+
+### Die Paarprobe -- eine Prüfung, die sich nicht überlisten lässt
+
+Für jeden Reiter gibt es `TOP_text_<t>` und `TOP_text_<t>_hi`. Die hervorgehobene Fassung darf nur
+im eigenen Reiter erscheinen, die normale nur in den anderen. Also müssen die beiden Masken
+**disjunkt** sein und die `_hi`-Maske genau **ein** Bit haben -- und zwar das des eigenen Reiters.
+Wäre die Reihenfolge falsch, säßen die Bits verdreht.
+
+```
+map  normal 0x06, hervor 0x01 -> vereinigt 0x07, ueberlappend 0x00, 1 Bit
+data normal 0x05, hervor 0x02 -> vereinigt 0x07, ueberlappend 0x00, 1 Bit
+item normal 0x03, hervor 0x04 -> vereinigt 0x07, ueberlappend 0x00, 1 Bit
+stat normal 0x07, hervor 0x00 -> vereinigt 0x07, ueberlappend 0x00, 0 Bit
+```
+
+Vier von vier passen. Die Vereinigung ist **0x07 statt 0x0f**, und das ist kein Mangel des
+Werkzeugs, sondern der Bau des ROM: in keinem der acht Zeichner steht ein `cmp/eq #3`. Verglichen
+wird nur auf 0 (MAP) und 2 (ITEM); DATA und STAT liegen zusammen im Sonst-Zweig. Deshalb hat
+`TOP_text_stat_hi` als einzige `_hi`-Fassung gar kein Bit -- der Selbsttest druckt das als Wert,
+statt es zu einer bestandenen Prüfung zu verrechnen.
+
+### Stand
+
+Die Maske deckt jetzt **43 von 95** Widgets ab (vorher 36), aufgeteilt MAP 12 / DATA 22 / ITEM 17
+/ STAT 8. `PmTab` ist auf die ROM-Reihenfolge korrigiert, samt der beiden Nachbarglobals im
+Header. Gezeichnet werden 71 / 81 / 75 / 67 von 102 Widgets.
+
+Gemessen, mit beiden Kontrollarmen aus (568):
+
+| Vergleich | verschieden |
+|---|---|
+| MAP gegen MAP | 0,00 % (muss gleich sein) |
+| Menü an gegen aus | 76,02 % (muss anschlagen) |
+| MAP gegen DATA | 8,15 % |
+| MAP gegen ITEM | 2,78 % |
+| MAP gegen STAT | 2,00 % |
+
+### Nächster Schritt
+
+Der Sonst-Zweig: DATA und STAT auseinanderzuhalten braucht die Stelle, an der das ROM sie
+trennt -- sie liegt nicht in den Zeichnern. Naheliegend ist `FUN_8c087e30`s eigene Sprungtabelle
+(dort gibt es alle vier Fälle) oder ein zweiter Zustand neben `DAT_8c14b730`.

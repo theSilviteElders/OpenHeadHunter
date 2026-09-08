@@ -115,8 +115,83 @@ def scan(b):
     return out
 
 
+
+# ── Wer wird gezeichnet? ────────────────────────────────────────────────
+#
+# `FUN_8c083bcc` legt jedes Widget an und speichert den Zeiger in ein
+# eigenes Global. `FUN_8c0837ac(.., .., widget)` ist der Zeichenaufruf: es
+# addiert den gemeinsamen Menueanker `DAT_8c14b73c` zur x-Position, schreibt
+# die Matrix und reicht das Objekt weiter. Der Zeiger kommt dabei IMMER so:
+#
+#     mov.l <literal>,rN     ; rN = die ADRESSE des Globals
+#     mov.l @rN,r4           ; r4 = der Widgetzeiger
+#     jsr   FUN_8c0837ac
+#
+# Also laesst sich aus jedem Zeichenaufruf das Global und damit der
+# Widgetindex zurueckrechnen -- die Sichtbarkeit je Reiter kommt aus dem
+# ROM, nicht aus den Namen.
+DRAW = 0x8C0837AC
+
+
+def build_globals(b):
+    """Global-Adresse -> Widgetindex, in Baureihenfolge."""
+    out, idx, gr = {}, 0, {}
+    a, pend = BUILDER[0], -1
+    while a < BUILDER[1]:
+        w = u16(b, a)
+        pc4 = (a + 4) & ~3
+        if (w >> 12) == 0xD:
+            gr[(w >> 8) & 0xF] = u32(b, pc4 + (w & 0xFF) * 4)
+        elif (w & 0xF0FF) == 0x400B:
+            if gr.get((w >> 8) & 0xF) == CREATE:
+                pend = a          # ab hier den Speicherbefehl suchen
+        elif pend >= 0 and (w & 0xF00F) == 0x2002 and (w & 0x00F0) == 0x0000:
+            g = gr.get((w >> 8) & 0xF)      # mov.l r0,@rN
+            if g and 0x8C244000 <= g < 0x8C247000:
+                out[g] = idx
+                idx += 1
+                pend = -1
+        a += 2
+    return out
+
+
+def drawn_by(b, lo, hi):
+    """Globals, die eine Funktion an FUN_8c0837ac reicht, in Reihenfolge."""
+    out, gr, src = [], {}, {}
+    a = lo
+    while a < hi:
+        w = u16(b, a)
+        pc4 = (a + 4) & ~3
+        if (w >> 12) == 0xD:
+            gr[(w >> 8) & 0xF] = u32(b, pc4 + (w & 0xFF) * 4)
+            src.pop((w >> 8) & 0xF, None)
+        elif (w & 0xF00F) == 0x6002:            # mov.l @Rm,Rn
+            m, n = (w >> 4) & 0xF, (w >> 8) & 0xF
+            src[n] = gr.get(m)
+            gr.pop(n, None)
+        elif (w & 0xF0FF) == 0x400B and gr.get((w >> 8) & 0xF) == DRAW:
+            out.append(src.get(4))
+        a += 2
+    return out
+
+
 def main():
     b = load()
+    if '--drawn' in sys.argv:
+        gmap = build_globals(b)
+        rows = scan(b)
+        print('%d Globals in Baureihenfolge zugeordnet (von %d Widgets)'
+              % (len(gmap), len(rows)))
+        for name, lo, hi in (('FUN_8c08bdec', 0x8C08BDEC, 0x8C08C47C),
+                             ('FUN_8c0854c0', 0x8C0854C0, 0x8C086056)):
+            d = drawn_by(b, lo, hi)
+            print('\n%s: %d Zeichenaufrufe' % (name, len(d)))
+            for g in d:
+                i = gmap.get(g)
+                nm = rows[i][4] if (i is not None and i < len(rows)) else '?'
+                print('   %-12s -> %-4s %s'
+                      % (hex(g) if g else '?', i if i is not None else '?', nm))
+        return 0
     rows = scan(b)
     as_csv = '--csv' in sys.argv
     if as_csv:

@@ -282,11 +282,21 @@ int map_hud_icon_count(void)
     return n;
 }
 
+static int   g_map_active  = -1;
+
+int map_hud_active(void) { return g_map_active; }
+
 void map_hud_reset(void)
 {
     memset(g_maps, 0, sizeof(g_maps));
     memset(g_icons, 0, sizeof(g_icons));
     g_map_count = 0;
+    /* (559) Der DC setzt hier auch den AKTIVEN Eintrag zurueck
+     * (`DAT_8c14d790 = 0` und `_DAT_8c245f68 = 0` in `FUN_8c08c47c`).
+     * Ohne diese Zeile zeigte `g_map_active` nach einem Reset auf einen
+     * Platz, den es nicht mehr gibt -- `map_hud_set_active()` prueft nur
+     * beim SETZEN gegen `g_map_count`, nicht danach. */
+    g_map_active = -1;
     for (int i = 0; i < 5; i++) g_marker[i] = -1;
 }
 
@@ -386,6 +396,7 @@ void map_hud_selftest(void)
     for (int i = 0; i < 5; i++) if (g_marker[i] >= 0) markers++;
     fprintf(stderr, "[map-test] %d instance(s), %d icon(s), %d/5 marker object(s)\n",
             g_map_count, map_hud_icon_count(), markers);
+
 }
 
 
@@ -436,7 +447,6 @@ void map_hud_selftest(void)
 /* ------------------------------------------------------------------ */
 
 static int   g_map_visible = 0;
-static int   g_map_active  = -1;
 
 void map_hud_set_visible(int on)   { g_map_visible = !!on; }
 int  map_hud_visible(void)         { return g_map_visible; }
@@ -604,4 +614,56 @@ void map_hud_init(void)
     if (!hooked) { kmyAddOverlayHook(map_hud_draw); hooked = 1; }
     const char *env = getenv("HH_MAP_SHOW");
     if (env && env[0] == '1') g_map_visible = 1;
+}
+
+/* `HH_MAPRESET_TEST=1` -- prueft `API[291]` (`map_hud_reset`) eigenstaendig.
+ *
+ * Warum getrennt von `map_hud_selftest()`: der laeuft erst, wenn ein Skript
+ * eine Karte registriert hat (`g_map_count > 0`). Beim Kaltstart laeuft in
+ * keinem Archiv ein Skript, also feuerte er nie -- eine Vorbedingung, die
+ * nicht eintritt, ist kein Test. Dieser Arm legt sich seine Eintraege
+ * selbst an.
+ *
+ * Geprueft wird an dem, was `FUN_8c08c47c` nullt: Anzahl, AKTIVER Eintrag,
+ * Symbole. Der aktive Eintrag ist der wichtige -- genau die Zeile fehlte
+ * im Port, und ein Test, der nur die Anzahl ansieht, haette das
+ * durchgelassen. */
+void map_hud_reset_selftest(void)
+{
+    int fail = 0, n_before, act_before, icons_before;
+    if (!getenv("HH_MAPRESET_TEST")) return;
+
+    map_hud_reset();
+    map_hud_create("SELFTEST_MAP_A", 3, 1);
+    map_hud_create("SELFTEST_MAP_B", 4, 2);
+    map_hud_place_icon(100.0f, 200.0f, 2, 0, 0);
+    map_hud_set_active(1);
+
+    n_before     = map_hud_count();
+    act_before   = map_hud_active();
+    icons_before = map_hud_icon_count();
+    fprintf(stderr, "[mapreset-test] vorher: %d Eintraege, aktiv %d, %d Symbole\n",
+            n_before, act_before, icons_before);
+    if (n_before != 2)   { fail++; fprintf(stderr, "[mapreset-test] ABWEICHUNG: zwei Eintraege erwartet\n"); }
+    if (act_before != 1) { fail++; fprintf(stderr, "[mapreset-test] ABWEICHUNG: aktiv 1 erwartet\n"); }
+    if (icons_before < 1){ fail++; fprintf(stderr, "[mapreset-test] ABWEICHUNG: mindestens ein Symbol erwartet\n"); }
+
+    map_hud_reset();
+    fprintf(stderr, "[mapreset-test] nachher: %d Eintraege, aktiv %d, %d Symbole\n",
+            map_hud_count(), map_hud_active(), map_hud_icon_count());
+    if (map_hud_count()  != 0)  { fail++; fprintf(stderr, "[mapreset-test] ABWEICHUNG: Anzahl nicht zurueckgesetzt\n"); }
+    if (map_hud_active() != -1) { fail++; fprintf(stderr, "[mapreset-test] ABWEICHUNG: aktiver Eintrag nicht zurueckgesetzt\n"); }
+    if (map_hud_icon_count() != 0) { fail++; fprintf(stderr, "[mapreset-test] ABWEICHUNG: Symbole nicht zurueckgesetzt\n"); }
+
+    /* Kontrolle: ein Reset auf den bereits leeren Pool darf nichts kaputt
+     * machen und nicht knallen. */
+    map_hud_reset();
+    if (map_hud_count() != 0 || map_hud_active() != -1) {
+        fail++; fprintf(stderr, "[mapreset-test] ABWEICHUNG: zweiter Reset veraendert etwas\n");
+    }
+    fprintf(stderr, "[mapreset-test] Kontrolle: zweiter Reset auf leeren Pool -> %d/%d\n",
+            map_hud_count(), map_hud_active());
+
+    fprintf(stderr, "[mapreset-test] %s (%d Abweichungen)\n",
+            fail ? "FEHLER" : "in Ordnung", fail);
 }

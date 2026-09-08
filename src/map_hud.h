@@ -116,6 +116,7 @@ void map_hud_init(void);
 void map_hud_set_visible(int on);
 int  map_hud_visible(void);
 void map_hud_set_active(int index);
+int  map_hud_active(void);   /* -1 = keiner; siehe map_hud_reset (559) */
 
 void map_hud_reset(void);
 int  map_hud_count(void);
@@ -126,5 +127,7 @@ int  map_hud_revealed_surfaces(int index); /* for the self-test */
 
 /* HH_MAP_TEST=1 -- report what got loaded and how much of it is revealed. */
 void map_hud_selftest(void);
+/* HH_MAPRESET_TEST=1 -- eigenstaendig, braucht kein laufendes Skript */
+void map_hud_reset_selftest(void);
 
 #endif /* HH_MAP_HUD_H */

@@ -45904,3 +45904,93 @@ nur ein Testschalter.
 Bei 8,8 ms je Bild ist der Deckel von 30 Bildern (33 ms) weit weg; weiteres Optimieren hat
 keinen Anlass mehr. Zurück zu Balken 3 -- die 288 inerten `CALL_API`-Einträge sind wieder die
 einzige Liste, die schrumpfen kann.
+
+---
+
+## (559) `API[291]` ist keine „object slot table" -- es ist die KARTE, und der Port hatte sie längst
+
+Zurück zu Balken 3. Die cd1-Arbeitsliste ist leer, also musste der Hebel aus den 198 Einträgen
+unter „blocked on a missing subsystem" kommen. Nach cd1-Aufrufstellen sortiert stand
+`API[291]` mit **64 Stellen** ganz oben -- mit dieser Absage:
+
+> „reset_object_slot_table (tentative) … Exact game-content meaning of the 20 slots not
+> confirmed by any string this pass … **No such table exists on this port**, so this stays a
+> no-op."
+
+### Beide Hälften waren überholt
+
+**Die Bedeutung.** `FUN_8c08c47c` nullt vier Skalare und eine 20er-Zeigerreihe bei
+`0x8c245f74`. Alle 25 Literalverweise auf diese Reihe und ihre Schwester `0x8c245038` liegen in
+**einem** Block, `0x8c08c4cc..0x8c08cfcc` -- die Gestalt aus (481), und die Folgefrage lautet
+dann: welche Aufrufe macht der Block? Er benennt sich über seine eigenen Strings:
+
+```
+IngameMenu\MapTargetTriggerDevice   IngameMenu\MapTargetPrimary
+IngameMenu\MapTargetReference       IngameMenu\MapTargetJack
+IngameMenu\MapOriginJack            Maps\Map%d   Maps\Map0%d
+"Map is out of range, cannot plac..."
+```
+
+Es ist die **In-Game-Karte**. Die 20 Plätze sind Karteninstanzen, die Schwesterreihe hält je
+Instanz eine **Bedingungsflaggenbank**, und `FUN_8c08cb60`/`FUN_8c08cbd4` spiegeln
+`obj+0x1a4[k]` (0xfe/0) gegen `FUN_8c070f98(bank, k, an/aus)`.
+
+**Der Port.** `src/map_hud.h` führt genau diese drei Adressen **wörtlich** als seine eigenen
+Reihen auf -- `0x8C245F74`, `0x8C245038`, `0x8C245718` -- samt der fünf Markierungsobjekte.
+Die Tabelle existiert seit dem Kartenmodul; nur die Absage in `api_291` ist stehen geblieben.
+
+> **Merksatz: eine Absage nennt ein Datum, an dem sie stimmte, und altert danach.** „No such
+> table exists on this port" war richtig, als es geschrieben wurde. Was fehlt, ist der
+> Rückweg: wer ein Teilsystem baut, muss die Absagen durchsehen, die es genannt haben --
+> `grep` nach dem Teilsystemnamen in `asb_api.c` hätte diese hier sofort gezeigt.
+
+### Ein echter Fehler, den erst der Test sichtbar machte
+
+`map_hud_reset()` setzte Anzahl, Pool, Symbole und Markierungen zurück -- **nicht** den aktiven
+Eintrag. `FUN_8c08c47c` tut es (`DAT_8c14d790 = 0`, `_DAT_8c245f68 = 0`). Nach einem Reset zeigte
+`g_map_active` also auf einen Platz, den es nicht mehr gibt; `map_hud_set_active()` prüft nur
+beim **Setzen** gegen `g_map_count`, nicht danach. Nachgetragen.
+
+### Ein Test, dessen Vorbedingung nie eintrat
+
+`map_hud_selftest()` läuft erst, wenn ein Skript eine Karte registriert hat (`g_map_count > 0`).
+In BEACHAREA läuft beim Kaltstart kein Skript -- er feuerte dort nie. **Eine Vorbedingung, die
+nicht eintritt, ist kein Test.** `HH_MAPRESET_TEST=1` legt sich seine Einträge deshalb selbst
+an:
+
+```
+vorher:  2 Eintraege, aktiv 1, 1 Symbole
+nachher: 0 Eintraege, aktiv -1, 0 Symbole
+Kontrolle: zweiter Reset auf leeren Pool -> 0/-1
+in Ordnung (0 Abweichungen)
+```
+
+Der aktive Eintrag ist der Arm, auf den es ankommt -- genau die Zeile fehlte, und ein Test, der
+nur die Anzahl ansieht, hätte sie durchgelassen.
+
+### Live belegt -- und beinahe falsch belegt
+
+Der Kartenpool ist in mehreren Archiven wirklich gefüllt, nicht nur theoretisch. Archiv 50
+(`F_HILLS.ASW`):
+
+```
+[0] 'FACTORYAREA_MAP'   label='North District' bank=140  obj=491
+[1] 'BEACH_AREA_MAP'    label='South District' bank=141  obj=492
+[2] 'FORTUNE_HILL'      label='Fortune Hills'  bank=143  obj=493
+[3] 'BiotechOutdoorMap' label='Biotech'        bank=171  obj=494
+```
+
+Und `API[291]` selbst feuert dort **einmal**, mit noch leerem Pool. Der erste Anlauf meldete
+„0 mal" -- weil meine Protokollzeile nur bei nicht-leerem Pool druckte. **Eine Diagnose, die
+den uninteressanten Fall verschweigt, kann „nie gerufen" nicht von „mit leerem Pool gerufen"
+unterscheiden.** Jetzt druckt sie immer.
+
+Balken 3: **53,5 % → 53,6 % (331 → 332)**.
+
+### Nächster Schritt
+
+Denselben Rückweg systematisch gehen: `asb_api.c` nach Absagen durchsuchen, die ein
+Teilsystem beim Namen nennen (`kein Teilsystem`, `no such … exists on this port`), und gegen
+die Liste der inzwischen gebauten Module halten -- `map_hud`, `glow_pool`, `searchlight`,
+`spider_pool`, `follow_job`, `morph_anim` und die übrigen aus `src/`. Jede Übereinstimmung ist
+eine Absage, die wie diese hier nur noch dasteht.

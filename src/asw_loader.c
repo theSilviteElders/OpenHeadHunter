@@ -1083,6 +1083,11 @@ BSPGGeometry g_bspg = {0};
 
 void asw_clear_bspg(void)
 {
+    /* (555) Der Vertexfarb-Cache zeigt auf GENAU diese Geometrie. Wird sie
+     * freigegeben und der Cache nicht, benutzt das naechste Level fremde
+     * Farben oder liest ueber sein Ende hinaus -- und zwar still, weil der
+     * Zustandsstempel derselbe waere. */
+    bspg_invalidate_vertex_colours();
     bspg_free(&g_bspg);
 }
 
@@ -4423,6 +4428,135 @@ static void render_backdrop_geometry(void)
     glPopAttrib();
 }
 
+/* ── Vertexfarb-Cache fuer die BSPG-Levelgeometrie ────────────────────
+ *
+ * `render_bspg_geometry()` zeichnete das GANZE Kollisionsnetz je Bild im
+ * Immediate Mode und rief dabei `hh_light_vertex()` **je Vertex je Bild**.
+ * Gemessen (todo.md 555): dieser eine Aufruf kostete **34 ms je Bild** --
+ * mehr als die Haelfte der Bildzeit, gegen 13 ms fuer das gesamte uebrige
+ * Rendern. Die Bildrate lag bei 15 statt der eingestellten 30.
+ *
+ * Nichts daran ist bildabhaengig: die Levelgeometrie bewegt sich nicht,
+ * die `LGTS`-Lichter auch nicht. Dieselbe Rechnung lieferte 60-mal je
+ * Sekunde dasselbe Ergebnis. Der Cache rechnet sie **einmal** und wirft
+ * sich weg, sobald sich der Beleuchtungszustand aendert -- den H-Taste-
+ * Umschalter eingeschlossen, denn eine Kontrolle, die nichts umschaltet,
+ * ist keine. */
+static uint32_t *g_bspg_vcol;        /* eine Farbe je Vertex, flach */
+static int       g_bspg_vcol_n;
+static int       g_bspg_vcol_stamp = -1;   /* Zustand, fuer den er gilt */
+
+/* Der Zustand, von dem die Farben abhaengen: ob unser Lichtmodell laeuft
+ * und ob GL-Licht an ist. Aendert sich einer, gilt der Cache nicht mehr. */
+static int bspg_light_stamp(void)
+{
+    return (hh_lighting_active() ? 1 : 0) | (kmyGetLightingEnabled() ? 2 : 0);
+}
+
+void bspg_invalidate_vertex_colours(void)
+{
+    free(g_bspg_vcol);
+    g_bspg_vcol = NULL;
+    g_bspg_vcol_n = 0;
+    g_bspg_vcol_stamp = -1;
+}
+
+/* Baut den Cache, wenn er fehlt oder veraltet ist. Ergebnis: 1 wenn er
+ * benutzbar ist. */
+static int bspg_build_vertex_colours(void)
+{
+    int stamp = bspg_light_stamp();
+    int total = 0, pi, si, vi, w = 0;
+
+    if (g_bspg_vcol && g_bspg_vcol_stamp == stamp) return 1;
+    bspg_invalidate_vertex_colours();
+    if (!hh_lighting_active()) return 0;      /* nur der Lichtpfad cached */
+
+    for (pi = 0; pi < g_bspg.coll_poly_count; pi++) {
+        BspgCollPoly *cp = &g_bspg.coll_polys[pi];
+        for (si = 0; si < cp->n_sub_polys; si++)
+            if (cp->sub_polys[si].verts) total += cp->sub_polys[si].vert_count;
+    }
+    if (total <= 0) return 0;
+    g_bspg_vcol = (uint32_t *)malloc((size_t)total * sizeof(uint32_t));
+    if (!g_bspg_vcol) return 0;
+
+    for (pi = 0; pi < g_bspg.coll_poly_count; pi++) {
+        BspgCollPoly *cp = &g_bspg.coll_polys[pi];
+        for (si = 0; si < cp->n_sub_polys; si++) {
+            BspgSubPoly *sp = &cp->sub_polys[si];
+            float *v0, *v1, *v2, ax, ay, az, bx, by, bz, nx, ny, nz, nlen, fn[3];
+            if (!sp->verts) continue;
+            if (sp->vert_count < 3) { w += sp->vert_count; continue; }
+            v0 = sp->verts; v1 = sp->verts + 3; v2 = sp->verts + 6;
+            ax = v1[0]-v0[0]; ay = v1[1]-v0[1]; az = v1[2]-v0[2];
+            bx = v2[0]-v0[0]; by = v2[1]-v0[1]; bz = v2[2]-v0[2];
+            nx = ay*bz - az*by; ny = az*bx - ax*bz; nz = ax*by - ay*bx;
+            nlen = sqrtf(nx*nx + ny*ny + nz*nz);
+            if (nlen > 1e-6f) { nx /= nlen; ny /= nlen; nz /= nlen; }
+            fn[0] = nx; fn[1] = ny; fn[2] = nz;
+            for (vi = 0; vi < sp->vert_count; vi++, w++)
+                g_bspg_vcol[w] = hh_light_vertex(0xFFB8BDC7u, sp->verts + vi * 3,
+                                                 fn, &HH_SHADE_DEFAULT);
+        }
+    }
+    g_bspg_vcol_n = total;
+    g_bspg_vcol_stamp = stamp;
+    fprintf(stderr, "[bspg] Vertexfarben einmal berechnet: %d Vertices "
+            "in %d Polygonen\n", total, g_bspg.coll_poly_count);
+    return 1;
+}
+
+/* `HH_BSPGCOL_TEST=1` -- belegt, dass der Cache dieselben Farben liefert
+ * wie die Rechnung je Bild. Ein Cache, der schneller ist und anders
+ * aussieht, ist keine Beschleunigung, sondern ein Bug mit guter Messung. */
+void bspg_vcol_selftest(void)
+{
+    int pi, si, vi, w = 0, checked = 0, diff = 0;
+    if (!getenv("HH_BSPGCOL_TEST")) return;
+    if (!hh_lighting_active()) {
+        fprintf(stderr, "[bspgcol-test] keine LGTS-Lichter aktiv -- Arm faellt aus\n");
+        return;
+    }
+    if (!bspg_build_vertex_colours()) {
+        fprintf(stderr, "[bspgcol-test] ABWEICHUNG: Cache liess sich nicht bauen\n");
+        return;
+    }
+    for (pi = 0; pi < g_bspg.coll_poly_count; pi++) {
+        BspgCollPoly *cp = &g_bspg.coll_polys[pi];
+        for (si = 0; si < cp->n_sub_polys; si++) {
+            BspgSubPoly *sp = &cp->sub_polys[si];
+            float *v0, *v1, *v2, ax, ay, az, bx, by, bz, nx, ny, nz, nlen, fn[3];
+            if (!sp->verts) continue;
+            if (sp->vert_count < 3) { w += sp->vert_count; continue; }
+            v0 = sp->verts; v1 = sp->verts + 3; v2 = sp->verts + 6;
+            ax = v1[0]-v0[0]; ay = v1[1]-v0[1]; az = v1[2]-v0[2];
+            bx = v2[0]-v0[0]; by = v2[1]-v0[1]; bz = v2[2]-v0[2];
+            nx = ay*bz - az*by; ny = az*bx - ax*bz; nz = ax*by - ay*bx;
+            nlen = sqrtf(nx*nx + ny*ny + nz*nz);
+            if (nlen > 1e-6f) { nx /= nlen; ny /= nlen; nz /= nlen; }
+            fn[0] = nx; fn[1] = ny; fn[2] = nz;
+            for (vi = 0; vi < sp->vert_count; vi++, w++) {
+                uint32_t live = hh_light_vertex(0xFFB8BDC7u, sp->verts + vi * 3,
+                                                fn, &HH_SHADE_DEFAULT);
+                checked++;
+                if (w < g_bspg_vcol_n && g_bspg_vcol[w] != live) diff++;
+            }
+        }
+    }
+    fprintf(stderr, "[bspgcol-test] %d Vertices geprueft, %d Farben abweichend; "
+            "Cachegroesse %d, Laufindex %d\n", checked, diff, g_bspg_vcol_n, w);
+    fprintf(stderr, "[bspgcol-test] %s\n",
+            (diff == 0 && w == g_bspg_vcol_n && checked > 0)
+            ? "in Ordnung (0 Abweichungen)" : "FEHLER");
+
+    /* Kontrolle: nach dem Verwerfen muss er wirklich weg sein -- sonst
+     * misst der Levelwechsel nichts. */
+    bspg_invalidate_vertex_colours();
+    fprintf(stderr, "[bspgcol-test] Kontrolle nach Verwerfen: Cachegroesse %d %s\n",
+            g_bspg_vcol_n, g_bspg_vcol_n == 0 ? "(in Ordnung)" : "(FEHLER)");
+}
+
 void render_bspg_geometry(void)
 {
     /* The sky goes down first, behind everything else: the BCOL gradient
@@ -4451,11 +4585,15 @@ void render_bspg_geometry(void)
         glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
     }
 
+    int cached = bspg_build_vertex_colours();
+    int cursor = 0;
+
     for (int pi = 0; pi < g_bspg.coll_poly_count; pi++) {
         BspgCollPoly *cp = &g_bspg.coll_polys[pi];
         for (int si = 0; si < cp->n_sub_polys; si++) {
             BspgSubPoly *sp = &cp->sub_polys[si];
-            if (sp->vert_count < 3 || !sp->verts) continue;
+            if (!sp->verts) continue;
+            if (sp->vert_count < 3) { cursor += sp->vert_count; continue; }
 
             float *v0 = sp->verts, *v1 = sp->verts + 3, *v2 = sp->verts + 6;
             float ax = v1[0]-v0[0], ay = v1[1]-v0[1], az = v1[2]-v0[2];
@@ -4478,6 +4616,18 @@ void render_bspg_geometry(void)
              * BSPG collision polys are flat by construction. */
             if (hh_lighting_active()) {
                 float fn[3] = { nx, ny, nz };
+                if (cached) {
+                    /* Der schnelle Weg: die Farben stehen schon. */
+                    glBegin(GL_TRIANGLE_FAN);
+                    for (int vi = 0; vi < sp->vert_count; vi++) {
+                        uint32_t c = g_bspg_vcol[cursor + vi];
+                        glColor4ub((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 0xFF);
+                        glVertex3fv(sp->verts + vi * 3);
+                    }
+                    glEnd();
+                    cursor += sp->vert_count;
+                    continue;
+                }
                 glBegin(GL_TRIANGLE_FAN);
                 for (int vi = 0; vi < sp->vert_count; vi++) {
                     const float *vp = sp->verts + vi * 3;
@@ -4492,8 +4642,10 @@ void render_bspg_geometry(void)
                     glVertex3fv(vp);
                 }
                 glEnd();
+                cursor += sp->vert_count;
                 continue;
             }
+            cursor += sp->vert_count;
 
             if (use_gl_light) {
                 /* GL lighting modulates glColor; use a neutral base */

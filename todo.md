@@ -46087,3 +46087,19 @@ Balken 3: **53,6 % → 53,8 % (332 → 333)**.
 Die übrigen 16 Treffer von `stale_refusals.py` durchgehen -- `API[298]` (`map_hud`),
 `API[404]` (`seq_puzzle`), `API[434]` (`acm_play`), `API[439]` (`indicator`) und `API[616]`
 (`searchlight`) sind die mit einem klar benannten Gegenstück.
+
+### (560a) Nachtrag: kein Live-Beleg für das Paar
+
+Acht Archive (2/10/20/23/30/60/70/79) beim Kaltstart durchlaufen, mit `HH_CLIPSLOT_LOG=1`:
+
+```
+Archiv N: 0 mal API[89], 0 mal API[88]
+```
+
+**Beide feuern in keinem.** Die Zuordnung ist aus drei Lesern nachgelesen und der Selbsttest
+prüft die Ablage, aber es gibt keinen Lauf, in dem `API[89]` etwas anmeldet und `API[88]` es
+danach füllt. Dieselbe Lage wie bei `API[483]` (545) und `API[40]` (553): der Weg liegt im
+Raumladepfad, den dieser Port beim Kaltstart nicht erreicht.
+
+Das steht hier, weil „44 Aufrufstellen im Korpus" und „feuert im Lauf" zwei verschiedene
+Aussagen sind, und nur die erste belegt ist.

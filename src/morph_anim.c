@@ -273,11 +273,11 @@ void morph_anim_selftest(void)
             struct GameObject o;
             if (!m) break;
             if (!aob_load_quiet(tries[k], m) || m->morph_target_count <= 0) {
-                free(m); continue;
+                aob_morph_free(m); free(m); continue;
             }
             memset(&o, 0, sizeof(o));
             o.aob_model = m;
-            if (!morph_anim_attach(&o, tries[k])) { free(m); continue; }
+            if (!morph_anim_attach(&o, tries[k])) { aob_morph_free(m); free(m); continue; }
             any++;
             {
                 MorphSlot *sl = slot_of(&o);
@@ -387,7 +387,7 @@ void morph_anim_selftest(void)
                        "auch ein EINZELNER Vertex bewegt sich, nicht nur die Summe");
             }
             morph_anim_release(&o);
-            free(m);
+            aob_morph_free(m); free(m);
         }
         if (!any)
             fprintf(stderr, "[morphanim-test] kein Modell mit Morphdaten im laufenden "

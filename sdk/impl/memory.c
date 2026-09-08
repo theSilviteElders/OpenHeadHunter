@@ -110,7 +110,37 @@ void mem_free(void *ptr)
 
     entry->in_use = 0;
     g_mem.entry_count--;
-    // Note: bump allocator doesn't reclaim pool space on free
+
+    /* Der Pool gab frueher NIE Platz zurueck ("bump allocator doesn't
+     * reclaim pool space on free"). Das ist die Ursache des Fehlerbildes
+     * "alloc(584) FAILED: pool full (4193984/4194304 used)": `GameObject`
+     * ist der einzige Nutzer dieses Pools (584 Byte, `objman_alloc`), ein
+     * grosses Level legt 3567 Objekte an -- 1,99 MB -- und `objman_clear()`
+     * gab beim Levelwechsel zwar die Tabelleneintraege frei, nicht aber den
+     * Platz. Beim ZWEITEN Laden desselben Levels steht der Zeiger bei
+     * 3,97 MB von 4,00 MB, und die naechste Anforderung scheitert. Genau
+     * die Zahl, die im Fehler steht. Siehe todo.md (554).
+     *
+     * Zwei Regeln, beide sicher, solange nur eine Sorte Objekt aus diesem
+     * Pool kommt (gemessen: `mem_alloc` hat genau einen Aufrufer):
+     *
+     *   1. LIFO-Ruecknahme -- wer den obersten Block freigibt, bekommt ihn
+     *      zurueck. Deckt einzelne Freigaben in umgekehrter Anlegereihenfolge.
+     *   2. Leerer Pool -- ist kein Eintrag mehr belegt, faengt der Zeiger
+     *      wieder bei 0 an. Das ist der Fall, den `objman_clear()` erzeugt,
+     *      und er raeumt den Pool vollstaendig, unabhaengig von der
+     *      Freigabereihenfolge. */
+    {
+        int aligned = align_up(entry->size, g_mem.alignment);
+        if ((char *)entry->ptr + aligned == (char *)g_mem.pool + g_mem.pool_used)
+            g_mem.pool_used -= aligned;          /* Regel 1 */
+        if (g_mem.entry_count <= 0) {
+            g_mem.entry_count = 0;
+            g_mem.pool_used = 0;                 /* Regel 2 */
+        }
+    }
+    entry->ptr = NULL;
+    entry->size = 0;
 }
 
 void *mem_realloc(void *ptr, int new_size)

@@ -100,15 +100,15 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
         if (asset_index_find(want, disk, sizeof(disk)))
             loaded = aob_load_disk(disk, m) && m->vertex_count > 0;
     }
-    if (!loaded) { free(m); return 0; }
+    if (!loaded) { aob_morph_free(m); free(m); return 0; }
 
     /* Worst case: every strip corner becomes its own triangle fan step. */
     int cap = 0;
     for (int si = 0; si < m->surface_count; si++) cap += m->surf_idx_count[si] * 3;
-    if (cap <= 0) { free(m); return 0; }
+    if (cap <= 0) { aob_morph_free(m); free(m); return 0; }
 
     sp->verts = (HudSpriteVert *)calloc((size_t)cap, sizeof(HudSpriteVert));
-    if (!sp->verts) { free(m); return 0; }
+    if (!sp->verts) { aob_morph_free(m); free(m); return 0; }
 
     float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f;
 
@@ -183,7 +183,7 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
             off += slen;
         }
     }
-    free(m);
+    aob_morph_free(m); free(m);
 
     if (sp->count < 3) { hud_sprite_free(sp); return 0; }
 
@@ -298,7 +298,7 @@ int hud_sprite_load_groups(HudSpriteGroups *g, const char *basename)
         if (asset_index_find(want, disk, sizeof(disk)))
             loaded = aob_load_disk(disk, m) && m->vertex_count > 0;
     }
-    if (!loaded) { free(m); return 0; }
+    if (!loaded) { aob_morph_free(m); free(m); return 0; }
 
     if (m->uv_count > 0) {
         g->uv = (float *)calloc((size_t)m->uv_count * 2, sizeof(float));
@@ -382,7 +382,7 @@ int hud_sprite_load_groups(HudSpriteGroups *g, const char *basename)
         if (grp->count < 3) { free(grp->verts); memset(grp, 0, sizeof(*grp)); continue; }
         g->ngroups++;
     }
-    free(m);
+    aob_morph_free(m); free(m);
 
     if (g->ngroups == 0) { hud_sprite_free_groups(g); return 0; }
     g->ok = 1;

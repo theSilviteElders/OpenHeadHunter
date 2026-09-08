@@ -1167,7 +1167,11 @@ void kmySetOverlayHook(void (*hook)(void))
     g_overlay_hook = hook;
 }
 
-#define KMY_MAX_EXTRA_OVERLAYS 8
+/* Zehn Module wollen hier hinein (map_hud, skillpoint_hud, hud_radar,
+ * interaction_ui, indicator, player_hp, object_type, loat_marker,
+ * use_prompt, pause_menu). Bei 8 fiel der Rest still heraus -- eine
+ * Grenze, die nichts sagt, kostet genau so viel Suche wie ein Fehler. */
+#define KMY_MAX_EXTRA_OVERLAYS 16
 static void (*g_extra_overlay_hooks[KMY_MAX_EXTRA_OVERLAYS])(void);
 static int    g_extra_overlay_count = 0;
 
@@ -1176,7 +1180,11 @@ void kmyAddOverlayHook(void (*hook)(void))
     if (!hook) return;
     for (int i = 0; i < g_extra_overlay_count; i++)
         if (g_extra_overlay_hooks[i] == hook) return;
-    if (g_extra_overlay_count >= KMY_MAX_EXTRA_OVERLAYS) return;
+    if (g_extra_overlay_count >= KMY_MAX_EXTRA_OVERLAYS) {
+        fprintf(stderr, "[kmy] Overlay-Haken %p verworfen: %d ist voll\n",
+                (void *)hook, KMY_MAX_EXTRA_OVERLAYS);
+        return;
+    }
     g_extra_overlay_hooks[g_extra_overlay_count++] = hook;
 }
 

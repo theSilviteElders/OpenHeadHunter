@@ -11,12 +11,33 @@
  *                  VRMenu-Schieber (Erststart, VRMENU.ASB loescht sie).
  *   FUN_8c073980() == 2   -> das Menue ist offen. Spielmodus 2 IST das
  *                  Pausenmenue, wie 0xc das Raetsel und 0x12 der Dialog.
- *   FUN_8c04ddb4   je Bild, wenn Modus 2: die drei Reiterzeichner plus
- *                  FUN_8c087d28, den Reiterschieber.
+ *   FUN_8c04ddb4   je Bild, wenn Modus 2: FUN_8c0854c0, FUN_8c08bdec
+ *                  und FUN_8c087d28.
  *   FUN_8c083bcc   `API[289]`, 972 Zeilen: baut den Widgetsatz.
  *
+ * DIE REITER, korrigiert (567 hatte zwei Zeichner und einen falschen
+ * Namen). Ein Literalscan nach `FUN_8c0837ac` -- dem Zeichenaufruf, der
+ * den Anker `DAT_8c14b73c` zur x-Position addiert -- findet 59
+ * Zeichenaufrufe in ACHT Funktionen:
+ *
+ *   FUN_8c0866a4  DATA  20 Aufrufe; zeichnet als EINZIGES alle vier
+ *                       TOP_submenu + alle vier TOP_submenu_plate,
+ *                       also die vollstaendige Reiterleiste
+ *   FUN_8c0854c0  ITEM  16   (+ bsr FUN_8c087998: die Waffenanzeige)
+ *   FUN_8c08bdec  MAP    7   (+ bsr FUN_8c08bc4c/FUN_8c08bd1c: MAP_arrows)
+ *   FUN_8c087d28  STAT   8   -- in (567) "der Reiterschieber" genannt,
+ *                       weil nur sein Aufrufer bekannt war; es zeichnet
+ *                       STAT_frame/STAT_license/STAT_license_angela.
+ *
+ * `DAT_8c14b740` ist der Reiterselektor (-1 = keiner). `FUN_8c087e30`
+ * verzweigt darauf: 1 -> FUN_8c0866a4, 3 -> FUN_8c087998, 0 und 2 setzen
+ * je eine Anforderungsflagge (`DAT_8c14d758`/`DAT_8c14d75c`). Der Anker
+ * selbst laeuft als Rampe: `DAT_8c14b73c = DAT_8c14b748 + 80 *
+ * DAT_8c14b744` je Bild -- daher schiebt der Reiterwechsel.
+ *
  * WAS EIN WIDGET IST -- gelesen aus `FUN_8c09ccac`, das `FUN_8c083bcc`
- * 95-mal ruft:
+ * 102-mal ruft (95 Aufrufstellen, eine davon
+ * achtfach durchlaufen):
  *
  *     typ = FUN_8c0a1914(verzeichnis, name)   Objekttyp aus dem Namen
  *     FUN_8c0a16b0(typ)                       <- API[51]s Ziel!

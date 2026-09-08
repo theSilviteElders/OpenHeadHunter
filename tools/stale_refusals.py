@@ -113,7 +113,10 @@ def main():
                     named.append(mod)
         # Ein bereits ausgesprochener `INERT:`-Grund heisst: geprueft.
         checked = 'INERT:' in region
-        rows.append((idx, named, checked, m.group(0)[:56]))
+        # Der Absagetext geht ueber Zeilen und Kommentarsterne -- ohne das
+        # Glaetten zerfaellt die Tabelle genau bei den langen Faellen.
+        txt = re.sub(r'\s*\n\s*\*?\s*', ' ', m.group(0)).strip()
+        rows.append((idx, named, checked, txt[:56]))
 
     hit = [r for r in rows if r[1]]
     print('%d inerte Handler mit einer "gibt es hier nicht"-Absage; '

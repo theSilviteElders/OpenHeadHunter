@@ -142,13 +142,13 @@ static const PmWidget k_widgets[] = {
  * darf nicht als Antwort auftreten. */
 static const unsigned char k_widget_tabs[95] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x02, 0x02, 0x02, 0x07, 0x02,
-    0x02, 0x02, 0x05, 0x02, 0x03, 0x04, 0x06, 0x01, 0x07, 0x00, 0x00, 0x00,
+    0x02, 0x02, 0x0d, 0x02, 0x0b, 0x04, 0x0e, 0x01, 0x07, 0x08, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x04, 0x04, 0x01,
     0x01, 0x02, 0x02, 0x00, 0x05, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x04, 0x04, 0x04, 0x04,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x02, 0x02, 0x04, 0x02, 0x02, 0x01, 0x01, 0x00, 0x04,
+    0x00, 0x00, 0x02, 0x02, 0x0c, 0x02, 0x02, 0x01, 0x01, 0x00, 0x0c,
 };
 
 /* Die Meshes. Ein Modell je EINDEUTIGEM Namen -- `TOP_submenu` kommt
@@ -587,19 +587,18 @@ void pause_menu_selftest(void)
                 PM_WIDGET_COUNT);
         pm_chk(any > 0, "die Maske ist nicht leer");
         pm_chk(!all_same, "die vier Reiter sind verschiedene Mengen");
-        {   /* STAT hat KEINE zugeordneten Widgets, und das ist der
-             * belegte Stand, keine Panne: der einzige Kandidat war
-             * `FUN_8c087d28`, und dessen Funktionskopf weist es als den
-             * Schieber aus. Der Test fordert deshalb nicht "jeder Reiter",
-             * sondern druckt, welcher leer ist -- sonst verschwindet die
-             * offene Frage in einem gruenen Haken. */
+        {   /* Seit (573) hat jeder Reiter einen belegten Zeichner: die
+             * Reiterverwaltung bei 0x8c087ff4 verzweigt auf den aktiven
+             * Reiter und fuehrt bei `== 3` auf `FUN_8c087998`. Bis dahin
+             * stand hier "hoechstens einer ohne" -- die Fassung, die die
+             * offene Frage sichtbar hielt, statt sie wegzurechnen. */
             int leer = 0, k;
             for (t = 0; t < PM_TAB_COUNT; t++) if (!n[t]) leer++;
             for (k = 0; k < PM_TAB_COUNT; k++)
                 if (!n[k])
                     fprintf(stderr, "[pause-test] Reiter %d hat KEIN eigenes "
                             "Widget -- kein belegter Zeichner\n", k);
-            pm_chk(leer <= 1, "hoechstens ein Reiter ohne belegten Zeichner");
+            pm_chk(leer == 0, "jeder Reiter hat einen belegten Zeichner");
         }
     }
 
@@ -610,14 +609,20 @@ void pause_menu_selftest(void)
          * genau ein Bit haben. Das prueft die ROM-Reiterreihenfolge
          * mechanisch nach: waere sie falsch, saessen die Bits verdreht.
          *
-         * Die VEREINIGUNG ist 0x07, nicht 0x0f, und das ist kein Mangel
-         * des Werkzeugs: die Zeichner vergleichen nur auf 0 (MAP) und 2
-         * (ITEM), ein `cmp/eq #3` kommt in keinem von ihnen vor. DATA und
-         * STAT liegen zusammen im Sonst-Zweig. */
+         * Die Vereinigung ist 0x0f: jede Beschriftung steht in genau den
+         * drei FREMDEN Reitern normal und im eigenen hervorgehoben.
+         *
+         * Bis (573) war sie 0x07, und die Erklaerung dafuer ("die Zeichner
+         * vergleichen nur auf 0 und 2, ein `cmp/eq #3` kommt in keinem
+         * vor") stimmte und ging am Grund vorbei: der Vergleich steht in
+         * der REITERVERWALTUNG bei 0x8c087ff4, und dort fuehrt `== 3` auf
+         * `FUN_8c087998` -- den STAT-Zeichner, der bis dahin fehlte. Das
+         * fehlende Bit war kein Bau des ROM, sondern ein fehlender
+         * Zeichner. */
         static const char *const k_tabname[PM_TAB_COUNT] = {
             "map", "data", "item", "stat"
         };
-        int t, i, bad_overlap = 0, bad_bits = 0;
+        int t, i, bad_overlap = 0, bad_bits = 0, bad_full = 0;
         for (t = 0; t < PM_TAB_COUNT; t++) {
             char plain[32], hi[32];
             int mp = -1, mh = -1, b;
@@ -636,12 +641,15 @@ void pause_menu_selftest(void)
                     "-> vereinigt 0x%02x, ueberlappend 0x%02x, %d Bit\n",
                     k_tabname[t], mp, mh, mp | mh, mp & mh, b);
             if (mp & mh) bad_overlap++;
-            if (b > 1 || (b == 1 && mh != (1 << t))) bad_bits++;
+            if (b != 1 || mh != (1 << t)) bad_bits++;
+            if ((mp | mh) != 0x0f) bad_full++;
         }
         pm_chk(bad_overlap == 0,
                "normale und hervorgehobene Beschriftung schliessen sich aus");
         pm_chk(bad_bits == 0,
                "jede _hi-Fassung sitzt auf genau ihrem eigenen Reiterbit");
+        pm_chk(bad_full == 0,
+               "und beide zusammen decken alle vier Reiter ab");
     }
 
     /* --- der Reiterzustand --- */

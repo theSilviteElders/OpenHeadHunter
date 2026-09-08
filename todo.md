@@ -45725,3 +45725,93 @@ Bündeln, nicht umschichten: Streifen mit gleichem Zustand in einen Zeichenaufru
 zusammenfassen (`GL_TRIANGLES` statt vieler kurzer `GL_TRIANGLE_STRIP`). Das ist die einzige
 Änderung, die an der 25 813 etwas ändert -- und sie ist jetzt prüfbar, mit
 `HH_FIXED_DT=30` und `tools/frame_compare.py --skip-rows 24`.
+
+---
+
+## (557) Gebündelt: 25 813 Zeichenaufrufe auf 1 790 -- und meine Annahme aus (556) war falsch
+
+(556) hat den Vertexarray-Umbau verworfen, weil er nichts brachte, und den Grund im
+Treiber-Overhead gesucht: 25 813 Aufrufe × ~0,5 µs = 12,9 ms. Die Rechnung stimmte. **Der
+angegebene Grund, warum der Umbau nichts brachte, stimmte nicht.**
+
+### Erst messen, was überhaupt zusammenlegbar ist
+
+```
+25 813 Zeichenaufrufe, 67 317 Dreiecke, 118 943 Vertices;
+24 023 Streifen teilen den Zustand mit dem Vorgaenger
+```
+
+**93 %.** Damit war das Bündeln keine Wette mehr, sondern eine ausgerechnete Obergrenze:
+25 813 − 24 023 = **1 790** Aufrufe.
+
+### Der Umbau -- und der Zähler, der ihn widerlegte
+
+Zusammengelegt wird als `GL_TRIANGLES` statt als längerer `GL_TRIANGLE_STRIP`: Streifen
+aneinanderzuhängen braucht entartete Dreiecke und kehrt die Wickelrichtung um. Der Preis sind
+3 statt ~1,8 Vertices je Dreieck -- Daten gegen Aufrufe, und die Aufrufe sind das Teure.
+
+Erster Lauf: Bild **pixelgleich**, aber **immer noch 25 813 Aufrufe** und langsamer als vorher.
+Ein neuer Zähler (`Zustandswechsel`) zeigte 25 813 gegen 24 023 „teilen den Zustand" -- zwei
+Zähler, die sich widersprechen, und einer musste falsch sein.
+
+Der Streifen-Klartextdump entschied es: `b_vram` blieb auf `-2`, während die anderen drei
+Zustandsfelder mitliefen. Zurückgesetzt wurde es an genau einer Stelle -- im
+Glattnormalen-Zweig, den ich in (556) so kommentiert hatte:
+
+> „Er läuft ohnehin nur, wenn `kmySetLighting(1)` gesetzt ist -- die H-Taste --, und die
+> Vorgabe ist 0."
+
+**`asw_loader.c:2825` ruft `kmySetLighting(1)` beim Levelladen.** Der Zweig, den ich für einen
+Debug-Umschalter hielt, ist der Normalfall -- und damit war auch (556)s Vertexarray-Versuch von
+vornherein wirkungslos, weil er nur den *anderen* Zweig anfasste. Die 12,7 ms hatten immer im
+Immediate-Mode-Zweig gelegen.
+
+> **Merksatz: „die Vorgabe ist 0" ist eine Aussage über die Initialisierung, nicht über den
+> Lauf.** Wer einen Zweig für tot erklärt, muss zählen, wie oft er läuft -- nicht nachsehen,
+> womit die Flagge anfängt. Zwei Einträge lang habe ich am falschen Zweig optimiert, und beide
+> Male hätte ein Zähler es in einer Minute gezeigt.
+
+Behoben: die drei getrennten Normalenfelder (`s_nx/s_ny/s_nz`, die kein `glNormalPointer`
+lesen kann) werden beim Anhängen ans Bündel **verschachtelt**. Damit geht auch der
+Glattnormalen-Zweig durch `glDrawArrays`.
+
+### Ergebnis
+
+| | (554) | (555) | **(557)** |
+|---|---|---|---|
+| Bildrate, ungedeckelt | 15,6 /s | 35,5 /s | **48,1 /s** |
+| Bildzeit | 64,0 ms | 28,2 ms | **20,8 ms** |
+| `render_contexts` | 12,7 ms | 12,7 ms | **5,2 ms** |
+| Zeichenaufrufe | 25 813 | 25 813 | **1 790** |
+
+Genau die vorausberechneten 1 790.
+
+### Geprüft, nicht gehofft
+
+* **Levelbild pixelgleich**: `tools/frame_compare.py --skip-rows 24` meldet **0 von 2 672 640
+  Byte** verschieden gegen das Referenzbild von vor dem Umbau. Das ist die Prüfung, die (556)
+  überhaupt erst möglich gemacht hat -- ohne `HH_FIXED_DT` wäre sie wieder nur Rauschen
+  gewesen.
+* **Browser-Szene** (`--scene 0`, ein anderer Kontextpfad): zeichnet, 17,3 % der Bytes
+  ungleich Schwarz.
+* Alle fünf Selbsttests (`ama`, `morph`, `morphanim`, `follow`, `bspgcol`) unverändert grün.
+
+### Wo die Bildzeit jetzt steht
+
+```
+scene_update      0,3 ms
+scene_render     13,5 ms   <- baut die Streifen (Software-Transformation)
+render_contexts   5,2 ms
+hooks             1,6 ms
+                 ------
+                 20,8 ms   bei max_fps=30 also 12,5 ms Luft
+```
+
+Von 64 ms auf 20,8 ms in vier Einträgen, ohne ein verändertes Pixel.
+
+### Nächster Schritt
+
+`scene_render` ist jetzt der größte Posten (13,5 ms) -- das ist die Software-Transformation der
+Vertices in `object.c`/`aob_loader.c`. Vor jedem Eingriff dort gilt dasselbe wie hier: erst
+zählen, wie viele Vertices tatsächlich je Bild transformiert werden, und wie viele davon zu
+Objekten gehören, die sich nicht bewegt haben.

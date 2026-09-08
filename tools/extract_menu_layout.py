@@ -162,10 +162,18 @@ DRAWERS = [
     # ist -- nicht, weil es der STAT-Reiter waere.
     ('FUN_8c087d28', 0x8C087D28, 0x8C087E30, None),
     ('FUN_8c086326', 0x8C086326, 0x8C0866A4, 'DATA'),   # bsr aus FUN_8c0866a4
-    ('FUN_8c087998', 0x8C087998, 0x8C087D28, None),     # bsr aus FUN_8c087e30,
-                                                        # dem SCHIEBER -- welcher
-                                                        # Reiter, sagt nur der
-                                                        # Reiterkontext
+    # STAT, belegt: die Reiterverwaltung bei 0x8c087ff4 verzweigt im
+    # Ruhezustand (kein Schiebevorgang) auf den AKTIVEN Reiter
+    # `DAT_8c14b730`, mit allen vier Faellen --
+    #     == 0 -> DAT_8c14d758 = 1   (die MAP-Flagge)
+    #     == 1 -> jsr FUN_8c0866a4   (DATA)
+    #     == 2 -> DAT_8c14d75c = 1   (die ITEM-Flagge)
+    #     == 3 -> bsr FUN_8c087998   (STAT)
+    # -- und Reiter 3 ist STAT. MAP und ITEM haben eigene, unbedingt
+    # gerufene Zeichner und brauchen nur ihre Flagge; DATA und STAT haben
+    # keine und werden direkt gerufen. In (570) stand hier `None`, weil nur
+    # der Schiebe-Aufruf bekannt war.
+    ('FUN_8c087998', 0x8C087998, 0x8C087D28, 'STAT'),
     ('FUN_8c08bc4c', 0x8C08BC4C, 0x8C08BD1C, 'MAP'),    # bsr aus FUN_8c08bdec
     ('FUN_8c08bd1c', 0x8C08BD1C, 0x8C08BDEC, 'MAP'),    # bsr aus FUN_8c08bdec
 ]

@@ -47156,3 +47156,65 @@ Die 79 Adressen passen unverändert auf `scripts/ForceAsbApiFunctions.java` -- e
 würde sie anlegen und damit auch den Menüblock aufteilen. Das ist ein voller Re-Import (~1 h) und
 wartet auf Anlass. Für das Pausenmenü ist der STAT-Zeichner weiter offen; die Kette um
 `FUN_8c087998` ist jetzt lesbar, weil klar ist, wo die Funktionen anfangen.
+
+## (574) Der STAT-Zeichner -- und die Paarprobe schließt sich auf 0x0f
+
+Mit den Funktionsgrenzen aus (573) war die Kette lesbar. Die Reiterverwaltung bei `0x8c087ff4`
+hat zwei Pfade: einen, wenn ein Schiebevorgang läuft (`DAT_8c14b740 != -1`, die Sprungtabelle aus
+(568)), und einen für den **Ruhezustand**. Der zweite stand seit (568) drei Befehle neben allem,
+was ich gelesen hatte:
+
+```
+8c088124  mov.l @<8c14b730>,r0        ; der AKTIVE Reiter, nicht der Schiebe-Ausgang
+8c088128  cmp/eq #1 ; bt -> jsr FUN_8c0866a4     (DATA)
+8c08812c  cmp/eq #0 ; bt -> DAT_8c14d758 = 1     (die MAP-Flagge)
+8c088130  cmp/eq #2 ; bt -> DAT_8c14d75c = 1     (die ITEM-Flagge)
+8c088134  cmp/eq #3 ; bt -> bsr FUN_8c087998     (STAT)
+```
+
+**`FUN_8c087998` ist der STAT-Zeichner.** Und die Architektur ist symmetrisch, mit einem Grund für
+die Asymmetrie: MAP und ITEM haben eigene, von `FUN_8c04ddb4` unbedingt gerufene Zeichner -- für
+sie genügt es, die Flagge zu setzen. DATA und STAT haben keine und werden direkt gerufen.
+
+Das ist zugleich die dritte, unabhängige Bestätigung der Reiterreihenfolge aus (569): Zweig 1 ruft
+den Zeichner von `DATA_frame`, Zweig 0 setzt die Flagge des Zeichners von `MAP_frame`, Zweig 2 die
+von `ITEM_frame`.
+
+### Die Paarprobe, die vorher 0x07 sagte, sagt jetzt 0x0f
+
+```
+map   normal 0x0e | hervor 0x01 = 0x0f   & = 0x00
+data  normal 0x0d | hervor 0x02 = 0x0f   & = 0x00
+item  normal 0x0b | hervor 0x04 = 0x0f   & = 0x00
+stat  normal 0x07 | hervor 0x08 = 0x0f   & = 0x00
+```
+
+Jede Beschriftung steht in genau den **drei fremden** Reitern normal und im eigenen hervorgehoben.
+Vier von vier, lückenlos, ohne eine einzige Überlappung. `TOP_text_stat_hi` war bis eben die
+einzige `_hi`-Fassung ohne Bit.
+
+> **Merksatz: eine Erklärung, die stimmt, kann trotzdem am Grund vorbeigehen.** (569) erklärte die
+> Lücke so: „die Zeichner vergleichen nur auf 0 und 2, ein `cmp/eq #3` kommt in keinem von ihnen
+> vor -- das ist der Bau des ROM, kein Mangel des Werkzeugs." Beide Sätze sind wahr. Nur steht der
+> `cmp/eq #3` in der *Verwaltung*, und was fehlte, war kein Bau, sondern ein **Zeichner**. Der
+> Satz „das ist so gebaut" beendet die Suche genauso wirksam wie ein Fehler -- und er sah besser
+> aus, weil er eine Begründung mitbrachte.
+
+Der Selbsttest fordert jetzt beides: `vereinigt == 0x0f` und „jeder Reiter hat einen belegten
+Zeichner". Bis (573) stand dort „höchstens einer ohne" -- die Fassung, die die offene Frage
+sichtbar hielt, statt sie wegzurechnen. Genau dafür war sie da, und sie darf jetzt weg.
+
+### Stand
+
+Maske **41 von 95**, aufgeteilt MAP 12 / DATA 22 / ITEM 17 / STAT 6. Elf Selbsttests grün.
+Gezeichnet werden 73 / 83 / 77 / 66 von 102 Widgets; gemessen gegen MAP: A/A 0,00 %, DATA 7,81 %,
+ITEM 2,55 %, STAT 1,27 %.
+
+Was `FUN_8c087998` zeichnet, ist `EquippedWeapon` und `infinite` -- eine Waffenanzeige, die man
+eher im ITEM-Reiter vermuten würde. Der ROM-Zweig ist eindeutig; die naheliegende Lesart ist, dass
+die Anzeige auf mehreren Reitern steht. Nachgeprüft ist sie nicht, und sie steht hier als Lesart,
+nicht als Befund.
+
+`STAT_frame`, `STAT_license` und `STAT_license_angela` bleiben unzugeordnet: sie kommen von
+`FUN_8c087d28`, und das ist der Schieber (570). Wer sie im Ruhezustand zeichnet, ist die nächste
+Frage -- `FUN_8c087998` tut es nicht.

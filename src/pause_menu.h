@@ -34,8 +34,22 @@
  *                       wickelt es den Anker mit +-0x280 um, also genau
  *                       eine Bildschirmbreite. (567) hatte recht.
  *                       Welcher Zeichner den STAT-Reiter im Normalbetrieb
- *                       fuellt, ist damit wieder OFFEN: STAT ist der
- *                       einzige Reiter ohne zugeordnetes Widget.
+ *                       fuellt, beantwortet (573): es ist FUN_8c087998.
+ *   FUN_8c087998  STAT -- die Reiterverwaltung bei 0x8c087ff4 verzweigt im
+ *                       Ruhezustand auf den AKTIVEN Reiter DAT_8c14b730:
+ *                         == 0 -> DAT_8c14d758 = 1  (die MAP-Flagge)
+ *                         == 1 -> jsr FUN_8c0866a4  (DATA)
+ *                         == 2 -> DAT_8c14d75c = 1  (die ITEM-Flagge)
+ *                         == 3 -> bsr FUN_8c087998  (STAT)
+ *                       MAP und ITEM haben eigene, unbedingt gerufene
+ *                       Zeichner und brauchen nur ihre Flagge; DATA und
+ *                       STAT haben keine und werden direkt gerufen.
+ *
+ * Die Sprungtabelle auf `DAT_8c14b740` liegt in der Funktion, die bei
+ * 0x8c087ff4 beginnt (sie setzt beide Reiterflaggen auf 0 und prueft
+ * DAT_8c14b738) -- NICHT in `FUN_8c087e30`, wie (568)-(572) schrieben:
+ * Ghidra fuehrt 49 Funktionen dieses Blocks als eine einzige, siehe
+ * todo.md (573).
  *
  * `FUN_8c04ddb4` ruft bei Modus 2 die drei UNBEDINGT, ohne Reiterzweig --
  * MAP, ITEM und den Schieber. DATA kommt ueber `FUN_8c087e30`.

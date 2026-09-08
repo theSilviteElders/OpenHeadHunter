@@ -46956,3 +46956,90 @@ Den STAT-Zeichner finden. `FUN_8c04ddb4` ruft ihn nicht, also kommt er -- wie DA
 `FUN_8c087e30`s Sprungtabelle. Dort steht bei `== 3` ein `bsr FUN_8c087998`, und genau diese
 Funktion schreibt den Aktivschalter des Schiebers. Ob sie beides tut oder ob der STAT-Inhalt
 noch woanders herkommt, ist die Frage.
+
+## (571) Drei Aktivschalter, eine Gestalt -- und der Anker, der gezählt und nie gezeichnet wurde
+
+(570)s nächster Schritt war der STAT-Zeichner. Gefunden wurde er nicht; gefunden wurde, warum die
+drei Zeichner überhaupt unbedingt gerufen werden dürfen.
+
+### Jeder der drei hat seinen eigenen Aktivschalter, im Kopf
+
+Die Lehre aus (570) -- erst den Funktionskopf -- angewandt auf alle drei:
+
+| Funktion | erste Befehle | Schalter |
+|---|---|---|
+| `FUN_8c08bdec` (MAP) | `tst r2,r2; bf +2; bra <Ende>` | `DAT_8c14d758` |
+| `FUN_8c0854c0` (ITEM) | `tst r3,r3; bf +2; bra <Ende>` | `DAT_8c14d75c` |
+| `FUN_8c087d28` (Schieber) | `tst r2,r2; bf +2; bra <Ende>` | `DAT_8c14da98` |
+
+Dieselben vier Befehle, dreimal. Und jeder Schalter hat **genau einen Leser** -- seine eigene
+Funktion -- und als Schreiber nur die Reiterverwaltung. Damit ist auch beantwortet, warum
+`FUN_8c04ddb4` sie ohne Reiterzweig ruft: **die Auswahl steckt im Schalter, nicht im Aufruf.**
+
+Das bestätigt MAP und ITEM zum ersten Mal aus dem *Kopf* statt aus dem Rumpf -- in (568) waren sie
+über ihre Widgetnamen benannt, und genau diese Art Beleg hat sich in (570) als die schwächere
+erwiesen.
+
+### Ghidras Funktionsgrenze war falsch, und (569) stand darauf
+
+(569) schrieb „alle sechs Zugriffe auf `DAT_8c14b740` liegen in `FUN_8c087e30`". Das war Ghidras
+Aussage, nicht die des ROM: der Bereich, den Ghidra als eine Funktion führt, ist **9104 Byte**
+groß. Bei `0x8c08819a` steht ein `rts`, danach ein Literalpool, dann eine kleine Funktion bei
+`0x8c0881d0`, dann bei `0x8c088210` ein sauberer Prolog:
+
+```
+8c088210  mov.l r14,@-r15 ; mov.l r8,@-r15
+8c088214  fmov  fr15,@-r15 ... fmov fr12,@-r15
+8c08821c  sts.l pr,@-r15
+```
+
+Es sind also mindestens vier Funktionen. Die **zwei Schreiber** von `DAT_8c14b740` liegen in der
+bei `0x8c088210`, der **Leser** in `FUN_8c087e30` -- Verwaltung und Eingabe sind getrennt, nicht
+eins.
+
+> **Merksatz: eine Funktionsgrenze aus Ghidra ist ein Befund des Werkzeugs, kein Befund des ROM.**
+> „Alle Zugriffe in einer Funktion" ist eine starke Aussage über Zusammengehörigkeit -- und sie
+> hing hier an einer Grenze, die 9 kB weit danebenlag.
+
+### Die unerkannte Funktion ist die Reiter-Eingabe
+
+`0x8c088210` ruft zweimal `FUN_8c08d910` (Tastenflanke) und einmal `FUN_8c08d890` (Analogachse),
+jedes Mal gefolgt von `bsr 0x8c0881d0` -- der kleinen Funktion davor, einem Ratengeber
+(dekrementiert einen Zähler, liefert 1 solange er läuft). Dazu ein Wiederholzähler `DAT_8c14d764`,
+geklemmt auf 3. Also: links, rechts, Achse, jeweils mit Tastenwiederholung.
+
+### Und damit die Zahl, die seit (566) fehlte
+
+Im Port stand über der Schiebeanimation wörtlich: *„die Dauer ist geschätzt, nicht gemessen: das
+ROM legt sie in `FUN_8c087d28` fest, und die Zahl steht noch aus."* Sie steht jetzt: die
+Verwaltung rechnet je Bild `DAT_8c14b748 += 80 * DAT_8c14b744`. Bei 640 Breite sind das **genau
+acht Bilder je Reiterschritt**.
+
+Beim Einbauen fiel das Eigentliche auf: **`pause_menu_slide()` wurde gezählt und nirgends
+gezeichnet.** Der Zeichenpass benutzte `k_widgets[i].pos[0]` pur -- der Anker, den `FUN_8c0837ac`
+zu jeder x addiert, fehlte. Das Schieben war unsichtbar, egal wie gut es gerechnet war.
+
+Jetzt: `ox = cx + (pos[0] + anchor) * sc`. Gemessen mit `HH_PAUSEMENU_ANCHOR`, das den Anker für
+die Aufnahme festhält -- gegen Anker 0: **39,4 % bei 160 Einheiten, 56,1 % bei 320.** Der
+Unterschied wächst mit dem Versatz, nicht bloß „verschieden".
+
+### Ein Selbsttest, der zweimal nichts maß
+
+Erster Anlauf: `pause_menu_tick()` kehrt bei geschlossenem Menü sofort zurück -- der Test maß den
+Anker, den er selbst gesetzt hatte. Zweiter Anlauf mit `g_open = 1` von außen: der Tick setzt
+`g_open` aus `game_mode_get()` neu und warf es weg. Beide Male sagten es die **gedruckten Werte**
+sofort: `Start 640,0, nach 7 Bildern 640,0, nach 8 640,0`.
+
+Aufgelöst, indem der Ankerlauf als `pm_anchor_step()` aus der Zustandsmaschine herausgezogen
+wurde. Jetzt: `Start 640,0, nach 7 Bildern 80,0, nach 8 0,0`.
+
+> **Merksatz: was geprüft werden soll, darf nicht hinter einer Bedingung liegen, die der Test
+> nicht herstellen kann.** Und: der erste Anlauf hätte als bestanden durchgehen können, wäre die
+> Prüfung „irgendwann ist der Anker 0" gewesen statt „nach sieben noch nicht, nach acht schon".
+
+### Nächster Schritt
+
+Der STAT-Zeichner ist weiter offen. `FUN_8c087e30`s Sprungtabelle ruft bei `== 3`
+`FUN_8c087998` -- dessen Kopf setzt Renderzustand und ruft `FUN_8c087e30`, was ein Zirkel wäre;
+bei falscher Funktionsgrenze aber wohl keiner. Die Grenzen in `0x8c087e30..0x8c08a1c0` sauber
+zu ziehen ist die Voraussetzung, und `0x8c088210` ist der erste belegte Schnitt.

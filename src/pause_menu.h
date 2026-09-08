@@ -127,6 +127,11 @@ typedef enum {
  * Bildschirmbreite, 0x280 = 640. */
 #define PM_SLIDE_WIDTH 640.0f
 
+/* Wie weit der Anker je BILD laeuft: die Reiterverwaltung rechnet
+ * `DAT_8c14b748 += 80 * DAT_8c14b744` (Richtung +-1), und `DAT_8c14b73c`
+ * uebernimmt. 640 / 80 = acht Bilder je Reiterschritt. */
+#define PM_SLIDE_STEP 80.0f
+
 /* `API[289]`. `full_init` ist das Skriptargument: 1 im ersten Level eines
  * Lizenzkapitels, 0 in dessen Fortsetzungen. Ergebnis: wie viele Widgets
  * ein Mesh bekommen haben. */
@@ -139,7 +144,8 @@ void pause_menu_tick(float dt);
 int  pause_menu_open(void);          /* 1 = Modus 2 laeuft */
 PmTab pause_menu_tab(void);
 void pause_menu_set_tab(PmTab t);    /* startet die Schiebeanimation */
-float pause_menu_slide(void);        /* 0 = angekommen, sonst der Rest */
+float pause_menu_slide(void);
+float pause_menu_anchor(void);    /* der Anker selbst, in Menueeinheiten */        /* 0 = angekommen, sonst der Rest */
 
 int  pause_menu_widget_count(void);  /* wie viele Eintraege die Tabelle hat */
 int  pause_menu_loaded_count(void);  /* wie viele davon ein Mesh haben */

@@ -179,6 +179,64 @@ def scan(data, known, require_called):
     return sorted(found)
 
 
+
+def scan_bsr(data, known):
+    """Funktionsanfaenge, die der Prolog-Scan PRINZIPIELL nicht sehen kann.
+
+    `scan()` sucht `sts.l pr,@-r15`. Eine BLATTfunktion -- eine, die selbst
+    nichts ruft -- braucht kein PR zu sichern und hat deshalb gar keinen
+    Prolog; sie faengt gleich mit ihrer Arbeit an. Solche Funktionen sind
+    fuer diesen Scan unsichtbar, egal wie gut er sonst ist.
+
+    Ein `bsr`-Ziel dagegen IST ein Funktionsanfang, per Definition des
+    Befehls (`bra` waere ein Sprung innerhalb). Das Problem ist nur, Code
+    von Daten zu trennen: die Bitmuster 0xB000..0xBFFF kommen in
+    Literalpools massenhaft vor, und der Bereich einer Ghidra-Funktion
+    hilft dabei NICHT -- SH-4 legt den Pool hinter dem Code derselben
+    Funktion ab, also liegt er mitten im "bekannten" Bereich.
+
+    Zwei Filter, beide gemessen (cd1, gegen 3574 rohe bsr-Ziele):
+
+        roh                      2639 unbekannt, 52 % erreichen ein rts
+        + nop im Schlitz          91 unbekannt, 87 % erreichen ein rts
+
+    `nop` im Verzoegerungsschlitz ist streng (nur 846 der 3574 bsr haben
+    einen), laesst also echte Aufrufe liegen -- aber was durchkommt, ist
+    fast durchweg echt. Die rts-Probe schneidet den Rest ab.
+
+    Kontrollpunkt: `0x8c0881d0`, der Ratengeber des Pausenmenues (17
+    Aufrufer, kein Prolog, endet mit `rts`) -- von Hand belegt in
+    todo.md (571)/(573), und `scan()` findet ihn nicht.
+    """
+    def word(addr):
+        off = addr - BASE
+        if off < 0 or off + 2 > len(data):
+            return None
+        return struct.unpack_from("<H", data, off)[0]
+
+    end = BASE + len(data)
+    targets = collections.Counter()
+    addr = BASE
+    while addr < end - 4:
+        w = word(addr)
+        if (w & 0xF000) == 0xB000 and word(addr + 2) == 0x0009:  # bsr + nop
+            v = w & 0xFFF
+            disp = v - 4096 if v > 2047 else v
+            t = addr + 4 + disp * 2
+            if BASE <= t < end:
+                targets[t] += 1
+        addr += 2
+
+    out = []
+    for t in sorted(targets):
+        if t in known:
+            continue
+        if not any(word(t + 2 * k) == 0x000B for k in range(200)):
+            continue          # kein rts in Reichweite -> vermutlich Daten
+        out.append((t, targets[t]))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -186,12 +244,29 @@ def main():
     ap.add_argument("ghidra_out")
     ap.add_argument("--all", action="store_true",
                     help="keep candidates with no literal-pool reference too")
+    ap.add_argument("--bsr", action="store_true",
+                    help="statt der Prolog-Suche: bsr-Ziele, die Ghidra nicht "
+                         "kennt -- findet BLATTfunktionen ohne PR-Save, die "
+                         "der Prolog-Scan prinzipiell nicht sehen kann")
     ap.add_argument("--report", action="store_true",
                     help="human-readable per-gap summary instead of the address list")
     args = ap.parse_args()
 
     data = open(args.binary, "rb").read()
     known = known_starts(args.ghidra_out)
+
+    if args.bsr:
+        rows = scan_bsr(data, known)
+        if args.report:
+            print("Ghidra kennt %d Funktionen." % len(known))
+            print("bsr-Ziele ohne Ghidra-Funktion: %d\n" % len(rows))
+            print("  %-12s %s" % ("Adresse", "Aufrufer"))
+            for t, n in sorted(rows, key=lambda r: -r[1])[:30]:
+                print("  %08x     %d" % (t, n))
+        else:
+            print("\n".join("%08x" % t for t, _ in rows))
+        return
+
     missing = scan(data, known, require_called=not args.all)
 
     if not args.report:

@@ -47086,3 +47086,73 @@ fiel durch.
 Der STAT-Zeichner. Mit `0x8c088210` und `0x8c08a134` als belegten Schnitten lässt sich der Block
 `0x8c087e30..0x8c08a1c0` sauber teilen; erst danach ist die Aufruferkette um `FUN_8c087998` ohne
 den scheinbaren Zirkel lesbar.
+
+## (573) 49 Funktionen in einer -- und die Sorte, die der Prolog-Scan prinzipiell nicht sieht
+
+(572)s nächster Schritt war, den Block `0x8c087e30..0x8c08a1c0` zu teilen, den Ghidra als *eine*
+Funktion führt. Das mechanische Kriterium: alles, was von irgendwo dorthin **zeigt**, ist ein
+Funktionsanfang -- `bsr`-Ziele (der Befehl heißt „branch to subroutine", `bra` wäre ein Sprung
+innerhalb) und Literale.
+
+**49 Einsprungpunkte.** In einer Ghidra-Funktion. Der meistbenutzte ist `0x8c0881d0` mit 31
+Quellen -- der Ratengeber aus (571).
+
+### Und eine weitere Benennung, die an der Grenze hing
+
+Nur **vier** der 49 beginnen mit einem PR-Save: `0x8c087e30`, `0x8c087ff4`, `0x8c088210`,
+`0x8c08a134`. Der zweite ist der wichtige:
+
+```
+8c087ff4  mov.l r14,@-r15 ; mov.l r13,@-r15 ; sts.l pr,@-r15
+8c088002  mov.l r2,@<8c14d758>     <- die MAP-Flagge, auf 0
+8c088008  mov.l r3,@<8c14d75c>     <- die ITEM-Flagge, auf 0
+8c08800c  DAT_8c14b738 == 0 ? -> bra ans Ende
+```
+
+Damit gehört die Sprungtabelle bei `0x8c088050` -- die auf `DAT_8c14b740` verzweigt und in (568)
+bis (572) durchweg „`FUN_8c087e30`s Sprungtabelle" hieß -- zu **dieser** Funktion, die bei
+`0x8c087ff4` anfängt. `FUN_8c087e30` ist die kleine davor und setzt nur *einen* Schalter
+(`DAT_8c14da98`, den des Schiebers). (572)s „der Verwalter, der jede Runde alle drei Schalter neu
+bestimmt" ist damit auf einen Schalter zu korrigieren: es sind **zwei** Verwalter, je einer für
+seine Ebene, und beide haben denselben Aktivschalter-Bau (`DAT_8c14b738` hier).
+
+Die Adressen in (568)–(572) stimmen alle; nur der Funktionsname davor war Ghidras, nicht der des
+ROM. Genau die Form, die (571) schon benannt hat.
+
+### Die Werkzeuggrenze, jetzt benannt und geschlossen
+
+45 der 49 haben **keinen Prolog** -- und `tools/find_missing_functions.py` sucht `sts.l pr,@-r15`.
+Eine **Blattfunktion**, die selbst nichts ruft, muss PR nicht sichern und fängt gleich mit ihrer
+Arbeit an. Für den Prolog-Scan ist sie unsichtbar, egal wie gut er sonst ist. Das ist keine
+Ungenauigkeit, sondern eine Grenze der Methode.
+
+Neue Betriebsart `--bsr`. Das Problem ist allein, Code von Daten zu trennen: die Bitmuster
+`0xB000..0xBFFF` kommen in Literalpools massenhaft vor, und der *Bereich* einer Ghidra-Funktion
+hilft nicht -- SH-4 legt den Pool hinter dem Code derselben Funktion ab, er liegt also mitten im
+„bekannten" Bereich. Gemessen:
+
+| Filter | unbekannte Ziele | erreichen ein `rts` |
+|---|---|---|
+| roh | 2639 | 52 % |
+| `nop` im Verzögerungsschlitz | 91 | 87 % |
+| dazu die `rts`-Probe | **79** | 100 % |
+
+Der `nop`-Filter ist streng -- nur 846 der 3574 `bsr` haben einen --, lässt also echte Aufrufe
+liegen. Was durchkommt, ist dafür fast durchweg echt.
+
+Vier Kontrollpunkte von Hand geprüft, vier echte Funktionsanfänge: `0x8c0881d0` (der Ratengeber,
+17 Aufrufer), `0x8c1224ec` (greift auf Holly-MMIO `0xa05f688c` zu), `0x8c0dad94` (Rahmenaufbau,
+speichert r4/r5/r6/fr4 weg) und `0x8c011eca` -- eine reine FPU-Rechnung ohne einen einzigen
+Aufruf, also genau die Sorte, um die es geht.
+
+> **Merksatz: ein Scan, der am Prolog ansetzt, kann Funktionen ohne Prolog nicht finden -- das ist
+> keine Fehlerquote, sondern ein blinder Fleck.** Und blinde Flecken schließt man nicht durch
+> besseres Zielen, sondern durch ein zweites Kriterium: hier `bsr`, dessen Ziel per Definition des
+> Befehls ein Funktionsanfang ist.
+
+### Nächster Schritt
+
+Die 79 Adressen passen unverändert auf `scripts/ForceAsbApiFunctions.java` -- ein Ghidra-Lauf
+würde sie anlegen und damit auch den Menüblock aufteilen. Das ist ein voller Re-Import (~1 h) und
+wartet auf Anlass. Für das Pausenmenü ist der STAT-Zeichner weiter offen; die Kette um
+`FUN_8c087998` ist jetzt lesbar, weil klar ist, wo die Funktionen anfangen.

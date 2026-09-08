@@ -45464,3 +45464,86 @@ Die dritte Gestalt systematisch machen: `find_neighbour_base_reads.py` prüft �
 Versatz", die Blockkopier-Prüfung lief diesmal als Einwegskript. Beide gehören in ein Werkzeug,
 das für eine Adresse alle drei Fragen stellt -- eigenes Literal, Nachbarbasis, Kopierziel --
 und dann über die gesamte Absagenliste laufen kann.
+
+---
+
+## (554) Meine Regression: 240 KB Morphdaten in jedem Modell -- und ein Pool, der nie zurückgab
+
+Fehlerbild des Nutzers: **15 FPS** und wiederholt
+
+```
+[mem] alloc(584) FAILED: pool full (4193984/4194304 used)
+[obj] alloc failed
+```
+
+Zwei getrennte Ursachen. Eine ist meine, aus (547).
+
+### Die eigene Regression: die Einheit war falsch gewählt
+
+(547) legte die `MIXS`-Morphdaten als **feste Reihen in `AOBModel`** ab:
+`AOB_MAX_MORPH_DELTAS` = 8192, also `morph_delta_vert`/`_target`/`_xyz` plus
+`morph_vert`/`_vert_rest` = **240 KB je Modell**. Und `asw_loader.c` malloct ein `AOBModel`
+**pro Requisite**.
+
+| | vorher | nachher |
+|---|---|---|
+| `sizeof(AOBModel)` | 959,6 KB | **719,6 KB** |
+| Spitzen-RSS, BEACHAREA | 2297 MB | **1768 MB** |
+
+**529 MB für Daten, die 99,7 % der Modelle gar nicht haben** -- gemessen im selben Eintrag,
+der die Reihen eingeführt hat: *30 von 10 443* `.AOB` tragen überhaupt einen `MIXS`-Block. Die
+Zahl stand in (547)s eigenem Selbsttest.
+
+> **Merksatz: eine gemessene Seltenheit ist auch eine Aussage über die Datenstruktur.** „30 von
+> 10 443" beantwortet nicht nur „wie verbreitet ist das Format", sondern auch „wo gehören die
+> Daten hin". Ich habe die erste Frage gestellt und die zweite nicht.
+
+Die Reihen liegen jetzt auf dem Heap und wachsen in Schritten; `aob_morph_free()` gibt sie
+frei, aufgerufen an allen Stellen, die ein Modell wegwerfen (`objman_clear`, `hud_sprite.c`,
+`hud_radar.c`, `game_main.c`, `morph_anim.c`). `aob_load_data()` gibt **nicht** frei -- es nullt
+die Struktur zu Beginn, und dort kann Stapelmüll stehen. Benannte Grenze: ein vergessener
+Aufruf verliert die Morphdaten einer der wenigen Trägerdateien, nicht 240 KB je Modell.
+
+Gegenprobe: der Korpusarm liest weiterhin **10 443 `.AOB`, 30 mit Morphdaten, 22 566 Deltas,
+0 falsche Ruhelagen** -- der Heap-Leser liefert identische Zahlen.
+
+### Der Pool: die Rechnung geht exakt auf
+
+Nicht meine Regression, aber genau das, was der Nutzer sieht. `mem_alloc` ist ein reiner
+Bump-Allokator, und `mem_free` trug im Klartext:
+
+```c
+// Note: bump allocator doesn't reclaim pool space on free
+```
+
+`GameObject` (584 Byte) ist der **einzige** Nutzer dieses Pools -- gemessen, nicht vermutet:
+`mem_alloc` hat genau eine Aufrufstelle. Ein großes Level legt 3567 Objekte an:
+
+```
+3567 × 584 = 1,99 MB      zweimal = 3,97 MB      Pool = 4,00 MB
+```
+
+`objman_clear()` gab beim Levelwechsel die Tabelleneinträge frei, nicht den Platz. **Beim
+zweiten Laden steht der Zeiger bei 3,97 von 4,00 MB** -- und die nächste Anforderung scheitert
+mit genau der Zahl aus der Fehlermeldung.
+
+Zwei Regeln in `mem_free()`, beide sicher, solange nur eine Sorte Objekt aus dem Pool kommt:
+LIFO-Rücknahme des obersten Blocks, und **ist kein Eintrag mehr belegt, fängt der Zeiger wieder
+bei 0 an**. Die zweite räumt `objman_clear()` vollständig, unabhängig von der Reihenfolge.
+
+Belegt mit einem eigenständigen Prüfprogramm: dreimal 3567 Anforderungen, dazwischen alles
+freigeben.
+
+```
+Runde 1: belegt 2168736 von 4194304 Byte (0 Fehlschlaege)   nach dem Raeumen: 0
+Runde 2: belegt 2168736 von 4194304 Byte (0 Fehlschlaege)   nach dem Raeumen: 0
+Runde 3: belegt 2168736 von 4194304 Byte (0 Fehlschlaege)   nach dem Raeumen: 0
+```
+
+Ohne die Reparatur hätte Runde 2 abgebrochen -- 3 × 2,17 MB > 4,00 MB. Die Kontrolle steckt in
+der Rechnung.
+
+### Nächster Schritt
+
+Die 15 FPS bleiben. 1768 MB sind immer noch viel, aber der Speicher ist nicht die Bildzeit --
+das muss gemessen werden, nicht geraten.

@@ -127,9 +127,10 @@ const char *aob_texa_current(const AOBTexAnim *a, int tick);
  * must check n_obli first. */
 #define AOB_MAX_OBLI        256
 /* Vertex-Morph (`MIXS`). Groesste beobachtete Datei: `BODY_ANGELA01.AOB`
- * mit 1322 betroffenen Vertices und 6610 Deltas ueber 5 Ziele. */
+ * mit 1322 betroffenen Vertices und 6610 Deltas ueber 5 Ziele. Die Reihen
+ * liegen auf dem Heap (siehe `AOBModel.morph_*`), diese Grenze deckelt nur
+ * die Zielzahl, die als Stapelfeld in `aob_morph_apply` auftaucht. */
 #define AOB_MAX_MORPH_TARGETS 64
-#define AOB_MAX_MORPH_DELTAS  8192
 #define AOB_MAX_NOLK_PAIRS  128
 /* Max number of separate SIND tags whose raw (object-local) vertex indices
  * we must defer-rebase into global model->indices[] slots once the whole
@@ -384,17 +385,29 @@ typedef struct {
      * mit dem rohen Prozentgewicht; hier bleibt das Delta roh und das
      * Gewicht wird durch 100 geteilt. `delta*0.01*w == delta*(w/100)`.
      * Aus einer Absicherung ohne Beleg ist eine Gleichung geworden. */
+    /* AUF DEM HEAP, und zwar aus einem gemessenen Grund: **30 von 10 443
+     * `.AOB` tragen ueberhaupt einen `MIXS`-Block.** Der erste Entwurf
+     * (547) legte feste Reihen fuer 8192 Deltas in JEDE `AOBModel` --
+     * 240 KB, in einer Struktur, die `asw_loader.c` pro Requisite
+     * malloct. Gemessen an BEACHAREA (rund 2400 Modelle) waren das
+     * ~570 MB fuer Daten, die 99,7 % der Modelle nicht haben.
+     * Siehe todo.md (554).
+     *
+     * Eigentuemerschaft: `aob_load_data()` nullt die Struktur zu Beginn
+     * jedes Ladens, gibt also NICHT frei -- wer ein Modell wegwirft,
+     * ruft `aob_morph_free()`. Ein vergessener Aufruf verliert hoechstens
+     * die Morphdaten der wenigen Traegerdateien, nicht 240 KB je Modell. */
     int      morph_target_count;                /* NUMT */
-    int      morph_delta_count;
-    uint16_t morph_delta_vert[AOB_MAX_MORPH_DELTAS];    /* GLOBALER Vertexindex */
-    uint16_t morph_delta_target[AOB_MAX_MORPH_DELTAS];  /* < morph_target_count */
-    float    morph_delta_xyz[AOB_MAX_MORPH_DELTAS][3];
+    int      morph_delta_count, morph_delta_cap;
+    uint16_t *morph_delta_vert;                 /* GLOBALER Vertexindex */
+    uint16_t *morph_delta_target;               /* < morph_target_count */
+    float    (*morph_delta_xyz)[3];
     /* Ruhelagen genau der betroffenen Vertices, aus dem MELE-Kopf --
      * damit `aob_morph_apply` mehrfach hintereinander laufen kann, ohne
      * sich selbst aufzuaddieren. */
-    int      morph_vert_count;
-    uint16_t morph_vert[AOB_MAX_MORPH_DELTAS];
-    float    morph_vert_rest[AOB_MAX_MORPH_DELTAS][3];
+    int      morph_vert_count, morph_vert_cap;
+    uint16_t *morph_vert;
+    float    (*morph_vert_rest)[3];
     /* Anzahl der MELE-Koepfe, deren Ruhelage NICHT zu `vertices[]` passte.
      * Muss 0 sein; alles andere heisst, die Basisregel stimmt nicht. */
     int      morph_rest_mismatch;
@@ -682,6 +695,11 @@ void aob_texa_selftest(void);
  * wiederholbar und mit `weights = 0` exakt die Umkehrung. Ergebnis: die
  * Zahl der veraenderten Vertices. */
 int aob_morph_apply(AOBModel *model, const float *weights, int count);
+
+/* Gibt die Morphreihen frei und nullt die Zaehler. Aufzurufen, bevor ein
+ * `AOBModel` weggeworfen wird -- `aob_load_data()` tut es NICHT, weil es
+ * die Struktur zu Beginn nullt und dort auch Stapelmuell stehen kann. */
+void aob_morph_free(AOBModel *model);
 
 /* HH_MORPH_TEST=1 */
 void aob_morph_selftest(void);

@@ -432,7 +432,7 @@ static void load_sprite_model(int spr, const char *basename)
      * hier wird Geometrie gebraucht (die Schleife darunter bildet eine
      * Huelle ueber die Vertices und lieferte bei einem leeren Modell
      * +-1e30). */
-    if (!aob_load(found, m) || m->vertex_count == 0) { free(m); return; }
+    if (!aob_load(found, m) || m->vertex_count == 0) { aob_morph_free(m); free(m); return; }
 
     float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f;
 
@@ -499,7 +499,7 @@ static void load_sprite_model(int spr, const char *basename)
         sm->hh = (maxy - miny) * 0.5f;
     }
 
-    free(m);
+    aob_morph_free(m); free(m);
 }
 
 /* ------------------------------------------------------------------ */

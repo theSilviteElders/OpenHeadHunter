@@ -988,6 +988,9 @@ int aob_skip_uvan(const uint8_t *data, int offset, int end)
     return offset;
 }
 
+static int morph_reserve_vert(AOBModel *m, int need);
+static int morph_reserve_delta(AOBModel *m, int need);
+
 static int aob_load_data(const uint8_t *data, int file_size,
                          const char *dbgname, AOBModel *model)
 {
@@ -1775,7 +1778,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
                         offset += 16;
                         int gv = mixs_base + (int)vidx;
                         if (keep && gv >= 0 && gv < model->vertex_count &&
-                            model->morph_vert_count < AOB_MAX_MORPH_DELTAS) {
+                            morph_reserve_vert(model, model->morph_vert_count + 1)) {
                             const AOBVertex *bv = &model->vertices[gv];
                             float dx = rest[0] - bv->x, dy = rest[1] - bv->y,
                                   dz = rest[2] - bv->z;
@@ -1797,7 +1800,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
                             if (!keep) continue;
                             if (gv < 0 || gv >= model->vertex_count) continue;
                             if (tgt >= (uint16_t)model->morph_target_count) continue;
-                            if (model->morph_delta_count >= AOB_MAX_MORPH_DELTAS) continue;
+                            if (!morph_reserve_delta(model, model->morph_delta_count + 1)) continue;
                             int md = model->morph_delta_count++;
                             model->morph_delta_vert[md]   = (uint16_t)gv;
                             model->morph_delta_target[md] = tgt;
@@ -3189,6 +3192,63 @@ void aob_texa_selftest(void)
 /* ------------------------------------------------------------------ */
 /* Vertex-Morph: `MIXS`-Deltas x `.AMA`-Gewichte  (todo.md 547)         */
 /* ------------------------------------------------------------------ */
+
+/* Waechst die beiden Morphreihen in Schritten. Ergebnis: 0 bei Speichernot. */
+static int morph_reserve_vert(AOBModel *m, int need)
+{
+    int cap = m->morph_vert_cap;
+    if (need <= cap) return 1;
+    if (cap == 0) cap = 64;
+    while (cap < need) cap *= 2;
+    {
+        uint16_t *v = (uint16_t *)realloc(m->morph_vert, (size_t)cap * sizeof(uint16_t));
+        float (*r)[3];
+        if (!v) return 0;
+        m->morph_vert = v;
+        r = (float (*)[3])realloc(m->morph_vert_rest, (size_t)cap * sizeof(*r));
+        if (!r) return 0;
+        m->morph_vert_rest = r;
+    }
+    m->morph_vert_cap = cap;
+    return 1;
+}
+
+static int morph_reserve_delta(AOBModel *m, int need)
+{
+    int cap = m->morph_delta_cap;
+    if (need <= cap) return 1;
+    if (cap == 0) cap = 128;
+    while (cap < need) cap *= 2;
+    {
+        uint16_t *a = (uint16_t *)realloc(m->morph_delta_vert, (size_t)cap * sizeof(uint16_t));
+        uint16_t *b;
+        float (*c)[3];
+        if (!a) return 0;
+        m->morph_delta_vert = a;
+        b = (uint16_t *)realloc(m->morph_delta_target, (size_t)cap * sizeof(uint16_t));
+        if (!b) return 0;
+        m->morph_delta_target = b;
+        c = (float (*)[3])realloc(m->morph_delta_xyz, (size_t)cap * sizeof(*c));
+        if (!c) return 0;
+        m->morph_delta_xyz = c;
+    }
+    m->morph_delta_cap = cap;
+    return 1;
+}
+
+void aob_morph_free(AOBModel *model)
+{
+    if (!model) return;
+    free(model->morph_vert);        model->morph_vert = NULL;
+    free(model->morph_vert_rest);   model->morph_vert_rest = NULL;
+    free(model->morph_delta_vert);  model->morph_delta_vert = NULL;
+    free(model->morph_delta_target); model->morph_delta_target = NULL;
+    free(model->morph_delta_xyz);   model->morph_delta_xyz = NULL;
+    model->morph_vert_count = model->morph_vert_cap = 0;
+    model->morph_delta_count = model->morph_delta_cap = 0;
+    model->morph_target_count = 0;
+    model->morph_rest_mismatch = 0;
+}
 
 int aob_morph_apply(AOBModel *model, const float *weights, int count)
 {

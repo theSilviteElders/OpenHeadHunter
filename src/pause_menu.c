@@ -166,12 +166,21 @@ static int       g_loaded;
 
 static int  g_open;
 static PmTab g_tab = PM_TAB_DATA;
-static float g_slide;          /* verbleibender Weg in Bildschirmbreiten */
+/* Der Menueanker in Menueeinheiten -- die Portfassung von `DAT_8c14b73c`.
+ * 0 heisst "steht"; ein Reiterwechsel setzt ihn auf +-PM_SLIDE_WIDTH, und
+ * er laeuft in PM_SLIDE_STEP-Schritten je Bild auf 0 zu. */
+static float g_anchor;
+static float g_anchor_hold;    /* HH_PAUSEMENU_ANCHOR, nur zum Messen */
 
 int pause_menu_widget_count(void) { return PM_WIDGET_COUNT; }
 int pause_menu_open(void)         { return g_open; }
 PmTab pause_menu_tab(void)        { return g_tab; }
-float pause_menu_slide(void)      { return g_slide; }
+float pause_menu_slide(void)
+{
+    float a = g_anchor < 0.0f ? -g_anchor : g_anchor;
+    return a / PM_SLIDE_WIDTH;      /* weiterhin in Bildschirmbreiten */
+}
+float pause_menu_anchor(void)     { return g_anchor; }
 
 const char *pause_menu_widget_name(int i)
 { return (i >= 0 && i < PM_WIDGET_COUNT) ? k_widgets[i].name : NULL; }
@@ -204,7 +213,7 @@ void pause_menu_reset(void)
     g_loaded = 0;
     g_open = 0;
     g_tab = PM_TAB_MAP;
-    g_slide = 0.0f;
+    g_anchor = 0.0f;
 }
 
 /* Findet oder laedt das Modell zu einem Namen. Ergebnis: Index oder -1. */
@@ -284,6 +293,12 @@ static void pm_force_tab(void)
     done = 1;
     e = getenv("HH_PAUSEMENU_TAB");
     if (e && *e >= '0' && *e <= '3') g_tab = (PmTab)(*e - '0');
+    /* `HH_PAUSEMENU_ANCHOR=<einheiten>` haelt den Anker fest, damit sich
+     * ein Bild MITTEN im Schiebevorgang aufnehmen laesst. Ohne das waere
+     * der Anker beim Aufnahmebild laengst 0 -- acht Bilder, und die
+     * Aufnahme steht bei 60. */
+    e = getenv("HH_PAUSEMENU_ANCHOR");
+    if (e && *e) g_anchor_hold = (float)atof(e);
 }
 static int g_drawn_widgets;    /* fuer den Selbsttest */
 
@@ -323,7 +338,11 @@ static void pause_menu_draw(void)
             continue;
         m = g_model[g_widget_model[i]];
         if (!m) continue;
-        ox = cx + k_widgets[i].pos[0] * sc;
+        /* `FUN_8c0837ac`: x = widget.pos[0] + DAT_8c14b73c. Der Anker
+         * fehlte hier -- `pause_menu_slide()` wurde gezaehlt und nie
+         * gezeichnet, das Schieben war also unsichtbar. */
+        ox = cx + (k_widgets[i].pos[0]
+                   + (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor)) * sc;
         oy = cy - k_widgets[i].pos[1] * sc;
 
         for (si = 0; si < m->surface_count; si++) {
@@ -403,13 +422,36 @@ int pause_menu_init(int full_init)
 void pause_menu_set_tab(PmTab t)
 {
     if (t < 0 || t >= PM_TAB_COUNT || t == g_tab) return;
-    /* `FUN_8c087d28` schiebt den Anker um eine volle Bildschirmbreite je
-     * Reiterwechsel -- der Weg ist also |neu - alt| Breiten, nicht eine. */
+    /* Der Anker traegt den Weg, nicht ein Zaehler daneben: `FUN_8c0837ac`
+     * addiert `DAT_8c14b73c` zur x JEDES Widgets, eine Reiterbewegung IST
+     * also ein Verschieben dieses einen Werts. Ein Reiterschritt ist eine
+     * volle Bildschirmbreite (der Schieber wickelt bei +-0x280 um).
+     *
+     * Vorzeichen: nach rechts (t groesser) laeuft der Inhalt nach links,
+     * der Anker startet also positiv und laeuft auf 0 zu -- das neue
+     * Blatt kommt von rechts herein. */
     {
         int d = (int)t - (int)g_tab;
-        g_slide = (float)(d < 0 ? -d : d);
+        g_anchor = (float)d * PM_SLIDE_WIDTH;
     }
     g_tab = t;
+}
+
+/* Ein Ankerschritt, ohne die Zustandsmaschine drumherum. Getrennt, weil
+ * `pause_menu_tick()` den Zustand aus `game_mode_get()` neu setzt und
+ * damit jedes Aufhalten von aussen ueberschreibt -- der Selbsttest kam
+ * zweimal nicht an diese acht Zeilen heran und mass den Anker, den er
+ * selbst gesetzt hatte. Was geprueft werden soll, darf nicht hinter der
+ * Bedingung liegen, die der Test nicht herstellen kann. */
+static void pm_anchor_step(void)
+{
+    if (g_anchor > 0.0f) {
+        g_anchor -= PM_SLIDE_STEP;
+        if (g_anchor < 0.0f) g_anchor = 0.0f;
+    } else if (g_anchor < 0.0f) {
+        g_anchor += PM_SLIDE_STEP;
+        if (g_anchor > 0.0f) g_anchor = 0.0f;
+    }
 }
 
 void pause_menu_tick(float dt)
@@ -421,19 +463,22 @@ void pause_menu_tick(float dt)
         g_open = now;
         if (now) {
             /* Beim Oeffnen steht das Menue, es schiebt nicht. */
-            g_slide = 0.0f;
+            g_anchor = 0.0f;
             if (!g_loaded) pause_menu_init(1);
         }
     }
     if (!g_open) return;
-    if (g_slide > 0.0f) {
-        /* Der DC schiebt in Bildschritten; hier zeitbasiert, damit die
-         * Geschwindigkeit nicht an der Bildrate haengt. Benannte
-         * Abweichung -- die Dauer ist geschaetzt, nicht gemessen: das ROM
-         * legt sie in FUN_8c087d28 fest, und die Zahl steht noch aus. */
-        g_slide -= dt * 4.0f;
-        if (g_slide < 0.0f) g_slide = 0.0f;
-    }
+    /* Die Schrittweite ist jetzt GEMESSEN, nicht geschaetzt (der Kommentar
+     * hier sagte, die Zahl stehe noch aus): die Reiterverwaltung rechnet
+     * je Bild `DAT_8c14b748 += 80 * DAT_8c14b744` -- 80 Einheiten mal
+     * Richtung, und `DAT_8c14b73c` uebernimmt den Wert. Bei einer Breite
+     * von 640 sind das genau acht Bilder je Reiterschritt.
+     *
+     * Deshalb je AUFRUF ein Schritt, nicht `dt * konstante`: das ROM
+     * zaehlt Bilder. `dt` bleibt in der Signatur, weil der Haken so
+     * gerufen wird. */
+    (void)dt;
+    pm_anchor_step();
 }
 
 /* ------------------------------------------------------------------ */
@@ -614,6 +659,35 @@ void pause_menu_selftest(void)
         pm_chk(pause_menu_slide() == 2.0f, "derselbe Reiter startet nichts neu");
         pause_menu_set_tab((PmTab)99);
         pm_chk(pause_menu_tab() == PM_TAB_ITEM, "ein ungueltiger Reiter tut nichts");
+    }
+
+    {   /* Die Schrittweite ist gemessen: 80 Einheiten je Bild bei 640
+         * Breite sind acht Bilder je Reiterschritt. Ein Nachbarwechsel
+         * muss also nach genau acht `pause_menu_tick()` stehen -- und nach
+         * sieben noch NICHT, sonst prueft der Test nur, dass irgendwann
+         * Schluss ist. */
+        int k, save_open;
+        float a0, a7, a8;
+        pause_menu_reset();
+        /* Geprueft wird `pm_anchor_step()` direkt, nicht `pause_menu_tick()`:
+         * der Tick setzt `g_open` aus `game_mode_get()` neu und wirft jedes
+         * Aufhalten von aussen weg. Zwei Anlaeufe massen deshalb den Anker,
+         * den der Test selbst gesetzt hatte -- und die gedruckten Werte
+         * (dreimal 640,0) sagten es beim ersten Blick. */
+        (void)save_open;
+        pause_menu_set_tab(PM_TAB_DATA);          /* ein Reiter weiter */
+        a0 = pause_menu_anchor();
+        for (k = 0; k < 7; k++) pm_anchor_step();
+        a7 = pause_menu_anchor();
+        pm_anchor_step();
+        a8 = pause_menu_anchor();
+        fprintf(stderr, "[pause-test] Anker: Start %.1f, nach 7 Bildern %.1f, "
+                "nach 8 %.1f (Schritt %.1f, Breite %.1f)\n",
+                a0, a7, a8, PM_SLIDE_STEP, PM_SLIDE_WIDTH);
+        pm_chk(a0 == PM_SLIDE_WIDTH, "ein Reiter weiter = eine Bildschirmbreite");
+        pm_chk(a7 == PM_SLIDE_STEP, "nach sieben Bildern fehlt genau ein Schritt");
+        pm_chk(a8 == 0.0f, "nach acht Bildern steht es");
+        pause_menu_reset();
     }
 
     /* --- das Laden, nur wenn das Archiv es hergibt --- */

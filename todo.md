@@ -45994,3 +45994,96 @@ Teilsystem beim Namen nennen (`kein Teilsystem`, `no such … exists on this por
 die Liste der inzwischen gebauten Module halten -- `map_hud`, `glow_pool`, `searchlight`,
 `spider_pool`, `follow_job`, `morph_anim` und die übrigen aus `src/`. Jede Übereinstimmung ist
 eine Absage, die wie diese hier nur noch dasteht.
+
+---
+
+## (560) Der Rückweg mechanisch -- und `API[89]` ist keine Sichtbarkeit, sondern die Platzanmeldung zu `API[88]`
+
+(559) hat einen Rückweg gefordert: wer ein Teilsystem baut, muss die Absagen durchsehen, die es
+genannt haben. `tools/stale_refusals.py` macht das jetzt.
+
+### Das Werkzeug
+
+Für jeden **inerten** Handler mit einer „gibt es hier nicht"-Absage sucht es ein passendes Modul
+unter `src/` -- über den Dateinamen **oder** über eine Stichwortkarte. Die Karte ist nötig, weil
+die Absagen in Prosa stehen: `API[590]` sagt „no mini-boss/spider subsystem", das Modul heißt
+`spider_pool.c`.
+
+```
+53 inerte Handler mit einer "gibt es hier nicht"-Absage;
+20 davon nennen ein gebautes Modul
+```
+
+**Ein Treffer ist ein Verdacht, kein Befund.** Von den zuerst geprüften vier:
+
+| API | Modul | Ergebnis |
+|---|---|---|
+| 291 | `map_hud` | **wirklich veraltet** → verdrahtet in (559) |
+| 51 | `object_type` | **gilt**: die *empfangende* Hälfte der Modifier-Volumes fehlt wirklich; ein Flag zu speichern, das niemand liest, wäre genau das, was Balken 3 nicht zählen darf |
+| 432 | `acm_play` | **gilt anders**: `acm_play_start()` macht die Arbeit von `API[432]` bereits mit -- die Absage ist im Wortlaut überholt, im Schluss richtig |
+| 590 | `spider_pool` | **gilt**: die Begegnung liegt nur auf cd2 |
+
+Drei von vier Treffern waren keine Fundstellen. Das steht so im Werkzeugkopf, damit die
+Trefferliste nicht als Arbeitsliste missverstanden wird.
+
+### Der fünfte war einer -- und ein falsches Etikett dazu
+
+`API[89]`, 44 Aufrufstellen, hieß **`set_item_visibility_state (tentative)`**. Die drei
+Zielfunktionen setzen aber nichts, sie **allozieren** -- jede hängt einen
+`{Anzahl, Zeigerreihe}`-Satz an den Objekttyp-Deskriptor:
+
+```
+mode 0 -> FUN_8c099200 -> objtype+0x18   (FUN_8c0200ee: count, array)
+mode 1 -> FUN_8c0991b0 -> objtype+0x40   (FUN_8c07e7cc: count, array)
+mode 2 -> FUN_8c099160 -> objtype+0x20   (FUN_8c09e664: count, array)
+```
+
+Und diese drei Felder sind genau die, aus denen die drei Klammerleser lesen:
+
+| `kind`/`mode` | Format | Leser | liest |
+|---|---|---|---|
+| 0 | `.AOA` | `FUN_8c0bcf24` | `objtype+0x18` |
+| 1 | `.AIA` | `FUN_8c0bdaac` | `objtype+0x40` |
+| 2 | `.AMA` | `FUN_8c0bd5f8` | `objtype+0x20` |
+
+**1:1, und die letzte Zeile ist genau die aus (546).** `API[89](id, value, mode)` heißt:
+*melde `value` Klammerplätze der Art `mode` für Typ `id` an*; `API[88]` füllt sie danach mit
+demselben `kind`. Zwei APIs, die seit Jahren nebeneinander in der Tabelle stehen, sind ein Paar.
+
+> **Merksatz: „dieselben Aufrufe wie X" begründet die VERWANDTSCHAFT, nicht die BEDEUTUNG.** Die
+> alte Begründung („zwei der drei Zielfunktionen ruft auch die AGD-ITEM-Schleife") stimmt sogar
+> -- die Schleife meldet für jedes Item Klammerplätze an. Nur folgt daraus nicht „Sichtbarkeit".
+> Das Etikett kam aus der Tabellenposition, wie die fünf Fälle des Etikettensweeps.
+
+### Verdrahtet, und zwar wirksam
+
+`object_type.c` bekommt `objtype_reserve_clip_slots(type, space, kind, count)`. Dieser Port
+führt **eine** flache Klammerliste je Typ statt dreier Reihen -- benannte Abweichung --, aber
+die angemeldete Zahl wird vermerkt, und `API[88]` prüft seinen `slot` dagegen statt gegen
+`OBJTYPE_CLIP_MAX`. Ein `slot` jenseits der Anmeldung schriebe auf der DC über das Ende der
+Zeigerreihe; hier meldet er sich.
+
+Selbsttest `HH_CLIPSLOT_TEST=1`:
+
+```
+Typ 7: .AOA 12, .AIA 3, .AMA 5
+nach den Grenzfaellen unveraendert: .AOA 12
+unangemeldeter Typ 9: 0
+in Ordnung (0 Abweichungen)
+```
+
+Der erste Arm ist der, auf den es ankommt: **die drei Arten dürfen sich nicht gegenseitig
+überschreiben.** Sie liegen auf der DC in drei getrennten Feldern, und ein Port, der sie in
+einen Wert zöge, sähe bei jedem einzeln geprüften Wert noch richtig aus.
+
+Beim Bauen fiel nebenbei auf, dass eine Anmeldung den Typsatz **benutzt** machen muss -- sonst
+gibt `objtype_get()` NULL zurück und die eben vermerkte Zahl lässt sich nicht wieder lesen. Der
+erste Testlauf zeigte genau das (0/0/0 statt 12/3/5).
+
+Balken 3: **53,6 % → 53,8 % (332 → 333)**.
+
+### Nächster Schritt
+
+Die übrigen 16 Treffer von `stale_refusals.py` durchgehen -- `API[298]` (`map_hud`),
+`API[404]` (`seq_puzzle`), `API[434]` (`acm_play`), `API[439]` (`indicator`) und `API[616]`
+(`searchlight`) sind die mit einem klar benannten Gegenstück.

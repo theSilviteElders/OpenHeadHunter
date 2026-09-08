@@ -1,4 +1,5 @@
 /* object_type.c -- siehe object_type.h. */
+#include <stdlib.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -348,4 +349,85 @@ void ground_shadow_init(void)
     if (g_installed) return;
     kmyAddOverlayHook(ground_shadow_draw);
     g_installed = 1;
+}
+
+/* ── API[89]: Klammerplaetze je Art anmelden (todo.md 560) ───────────── */
+
+int objtype_reserve_clip_slots(int type, int space, int kind, int count)
+{
+    ObjTypeRecord *t = slot(type);
+    if (!t || kind < 0 || kind > 2) return 0;
+    if (space) t->space = space;
+    /* Der DC alloziert `count` Zeiger; eine negative oder absurde Zahl
+     * waere dort ein Absturz, hier ein stiller Unsinn. Beides melden. */
+    if (count < 0 || count > OBJTYPE_CLIP_MAX * 8) {
+        fprintf(stderr, "[objtype] API[89]: Typ %d Art %d -- %d Plaetze "
+                "ist keine brauchbare Zahl\n", type, kind, count);
+        return 0;
+    }
+    /* Wie `objtype_init_lod_chain()` und `objtype_add_clip()`: eine
+     * Anmeldung MACHT den Satz benutzt. Der DC dereferenziert den
+     * Typeintrag ungeprueft -- das Skript behauptet damit, dass es den Typ
+     * gibt --, und `objtype_get()` gaebe sonst NULL zurueck, sodass die
+     * eben vermerkte Zahl sich nicht wieder lesen liesse. */
+    t->used = 1;
+    t->clip_slots[kind] = count;
+    return 1;
+}
+
+int objtype_reserved_clip_slots(int type, int space, int kind)
+{
+    const ObjTypeRecord *t = objtype_get(type, space);
+    if (!t || kind < 0 || kind > 2) return 0;
+    return t->clip_slots[kind];
+}
+
+/* HH_CLIPSLOT_TEST=1 -- die Anmeldung und ihre Grenzen.
+ *
+ * Der Test prueft ausdruecklich, dass die drei Arten sich NICHT
+ * gegenseitig ueberschreiben: sie liegen auf der DC in drei getrennten
+ * Feldern (`+0x18`/`+0x40`/`+0x20`), und ein Port, der sie in einen Wert
+ * zusammenzoege, saehe bei jedem einzelnen Test noch richtig aus. */
+void objtype_clip_slot_selftest(void)
+{
+    int fail = 0;
+    if (!getenv("HH_CLIPSLOT_TEST")) return;
+
+    objtype_reserve_clip_slots(7, OBJTYPE_SPACE_NONE, 0, 12);
+    objtype_reserve_clip_slots(7, OBJTYPE_SPACE_NONE, 1, 3);
+    objtype_reserve_clip_slots(7, OBJTYPE_SPACE_NONE, 2, 5);
+    fprintf(stderr, "[clipslot-test] Typ 7: .AOA %d, .AIA %d, .AMA %d\n",
+            objtype_reserved_clip_slots(7, OBJTYPE_SPACE_NONE, 0),
+            objtype_reserved_clip_slots(7, OBJTYPE_SPACE_NONE, 1),
+            objtype_reserved_clip_slots(7, OBJTYPE_SPACE_NONE, 2));
+    if (objtype_reserved_clip_slots(7, OBJTYPE_SPACE_NONE, 0) != 12 ||
+        objtype_reserved_clip_slots(7, OBJTYPE_SPACE_NONE, 1) != 3  ||
+        objtype_reserved_clip_slots(7, OBJTYPE_SPACE_NONE, 2) != 5) {
+        fail++; fprintf(stderr, "[clipslot-test] ABWEICHUNG: die drei Arten "
+                "ueberschreiben sich\n");
+    }
+
+    /* Grenzen: ungueltige Art und unsinnige Zahl duerfen nichts vermerken. */
+    if (objtype_reserve_clip_slots(7, OBJTYPE_SPACE_NONE, 3, 4)) {
+        fail++; fprintf(stderr, "[clipslot-test] ABWEICHUNG: Art 3 angenommen\n");
+    }
+    if (objtype_reserve_clip_slots(7, OBJTYPE_SPACE_NONE, 0, -1)) {
+        fail++; fprintf(stderr, "[clipslot-test] ABWEICHUNG: -1 Plaetze angenommen\n");
+    }
+    fprintf(stderr, "[clipslot-test] nach den Grenzfaellen unveraendert: .AOA %d\n",
+            objtype_reserved_clip_slots(7, OBJTYPE_SPACE_NONE, 0));
+    if (objtype_reserved_clip_slots(7, OBJTYPE_SPACE_NONE, 0) != 12) {
+        fail++; fprintf(stderr, "[clipslot-test] ABWEICHUNG: ein abgelehnter "
+                "Aufruf hat den Wert doch veraendert\n");
+    }
+
+    /* Ein nie angemeldeter Typ meldet 0, nicht Muell. */
+    fprintf(stderr, "[clipslot-test] unangemeldeter Typ 9: %d\n",
+            objtype_reserved_clip_slots(9, OBJTYPE_SPACE_NONE, 0));
+    if (objtype_reserved_clip_slots(9, OBJTYPE_SPACE_NONE, 0) != 0) {
+        fail++; fprintf(stderr, "[clipslot-test] ABWEICHUNG: unangemeldeter Typ\n");
+    }
+
+    fprintf(stderr, "[clipslot-test] %s (%d Abweichungen)\n",
+            fail ? "FEHLER" : "in Ordnung", fail);
 }

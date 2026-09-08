@@ -91,6 +91,23 @@ typedef struct {
     char  clip_name[OBJTYPE_CLIP_MAX][48];
     char  clip_path[OBJTYPE_CLIP_MAX][160];  /* Archivpfad, "" = nicht da  */
 
+    /* API[89] -- reservierte Klammerplaetze je ART (todo.md 560).
+     *
+     * Der DC haelt DREI getrennte Platzreihen am Typdeskriptor, eine je
+     * Containerart, und `API[89](typ, anzahl, art)` legt genau die an:
+     *
+     *     art 0 = .AOA  -> objtype+0x18   (Leser FUN_8c0bcf24)
+     *     art 1 = .AIA  -> objtype+0x40   (Leser FUN_8c0bdaac)
+     *     art 2 = .AMA  -> objtype+0x20   (Leser FUN_8c0bd5f8)
+     *
+     * Es ist dieselbe Artennummer, die `API[88]` als `kind` bekommt --
+     * die Entsprechung ist 1:1 und aus den drei Lesern nachgelesen, nicht
+     * aus der Tabellenposition geraten. Dieser Port fuehrt EINE flache
+     * Klammerliste je Typ; hier steht nur, wie viele Plaetze das Skript
+     * je Art angemeldet hat, damit `API[88]` gegen die echte Kapazitaet
+     * pruefen kann statt gegen `OBJTYPE_CLIP_MAX`. */
+    int   clip_slots[3];
+
     /* API[54] / API[55] */
     int   lod_slots;          /* wie viele Plaetze API[54] angelegt hat    */
     int   lod_count;          /* wie viele API[55] gefuellt hat            */
@@ -142,6 +159,14 @@ int  objtype_add_clip(int type, int space, const char *dir,
  * dadurch mit dem zweiten Manifest ueber (gemeldet als Kuerzungswarnung, was
  * genau der Zweck der Warnung war). */
 void objtype_reset_clips(int type, int space);
+
+/* `API[89]`. `kind` ist 0=.AOA, 1=.AIA, 2=.AMA -- dieselbe Nummer wie
+ * `API[88]`s `kind`. Ergebnis: 1 wenn vermerkt. */
+int objtype_reserve_clip_slots(int type, int space, int kind, int count);
+/* 0 = nichts angemeldet. */
+int objtype_reserved_clip_slots(int type, int space, int kind);
+/* HH_CLIPSLOT_TEST=1 */
+void objtype_clip_slot_selftest(void);
 
 /* Den Archivpfad einer Klammer nach Namen; NULL wenn es sie nicht gibt.
  * Ohne Namen (NULL) die erste, die wirklich eine Datei hat -- die

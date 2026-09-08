@@ -38,6 +38,10 @@ static int fps_peak = 0;
 
 // Frame stats (draw calls / triangles), reset at the top of kmRender,
 // accumulated during render_contexts() for the debug overlay.
+static double km_phase_win(void);
+static int g_stat_same_state;
+static int g_stat_state_changes;
+static int g_stat_strip_verts;
 static int g_stat_draw_calls = 0;
 static int g_stat_tri_count = 0;
 
@@ -610,6 +614,87 @@ static void context_apply_projection(const float *proj)
     glMatrixMode(GL_MODELVIEW);
 }
 
+
+/* ── Buendeln der Streifen zu wenigen Zeichenaufrufen (todo.md 557) ───
+ *
+ * Gemessen (556): 25 813 Zeichenaufrufe fuer 67 317 Dreiecke, und
+ * ~0,5 us Treiber-Overhead je Aufruf ergeben genau die gemessenen 12,9 ms.
+ * Der Umbau auf Vertexarrays half nichts, weil er die AUFRUFZAHL nicht
+ * antastete -- das war die falsche Haelfte.
+ *
+ * Die Zahl, die den Weg weist: **24 023 der 25 813 Streifen teilen ihren
+ * Zustand mit dem Vorgaenger** (gleiche Textur, gleicher Filter, gleicher
+ * Blendmodus, gleicher Kontext). Zusammengelegt bleiben rund 1 800 Aufrufe.
+ *
+ * Zusammengelegt wird als `GL_TRIANGLES`, nicht als laengerer
+ * `GL_TRIANGLE_STRIP`: Streifen aneinanderzuhaengen braucht entartete
+ * Dreiecke und kehrt die Wickelrichtung um, `GL_TRIANGLES` nicht. Der
+ * Preis sind 3 statt ~1,8 Vertices je Dreieck (201 951 statt 118 943 je
+ * Bild) -- Daten gegen Aufrufe getauscht, und die Aufrufe sind das Teure.
+ *
+ * Die Wickelrichtung wird dabei genau so nachgebildet, wie ein
+ * `GL_TRIANGLE_STRIP` sie erzeugt: bei ungeradem Dreieck sind die ersten
+ * beiden Ecken vertauscht. Ohne das waere jede zweite Flaeche
+ * rueckseitenkulliert. */
+#define KM_BATCH_MAX_VERTS (MAX_BATCH_VERTS * 3)
+static BatchVertex *g_batch;
+static float      (*g_batch_nrm)[3];
+static int          g_batch_n;
+static int          g_batch_has_nrm;
+
+static void batch_flush(void)
+{
+    if (g_batch_n <= 0) return;
+    glVertexPointer(3, GL_FLOAT, sizeof(BatchVertex), &g_batch[0].x);
+    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(BatchVertex), &g_batch[0].r);
+    glTexCoordPointer(2, GL_FLOAT, sizeof(BatchVertex), &g_batch[0].u);
+    if (g_batch_has_nrm) {
+        glEnableClientState(GL_NORMAL_ARRAY);
+        glNormalPointer(GL_FLOAT, 0, &g_batch_nrm[0][0]);
+    } else {
+        glDisableClientState(GL_NORMAL_ARRAY);
+    }
+    glDrawArrays(GL_TRIANGLES, 0, g_batch_n);
+    g_batch_n = 0;
+    g_stat_draw_calls++;
+}
+
+/* Haengt einen Streifen als Dreiecke an das Buendel.
+ *
+ * `nx/ny/nz` sind die drei GETRENNTEN Normalenfelder des Glattnormalen-
+ * Zweigs oder NULL. Getrennt liegend kann `glNormalPointer` sie nicht
+ * lesen -- deshalb werden sie hier beim Anhaengen verschachtelt. Genau
+ * daran ist (556) gescheitert: dort blieb der Zweig im Immediate Mode,
+ * weil ich ihn fuer selten hielt. Er ist der Normalfall. */
+static void batch_add_strip(const BatchVertex *v, int nv,
+                            const float *nx, const float *ny, const float *nz)
+{
+    int t;
+    if (!g_batch) {
+        g_batch = (BatchVertex *)malloc(sizeof(BatchVertex) * KM_BATCH_MAX_VERTS);
+        g_batch_nrm = (float (*)[3])malloc(sizeof(float) * 3 * KM_BATCH_MAX_VERTS);
+        if (!g_batch || !g_batch_nrm) return;
+    }
+    for (t = 0; t < nv - 2; t++) {
+        int a, b, c;
+        if (g_batch_n + 3 > KM_BATCH_MAX_VERTS) batch_flush();
+        if (t & 1) { a = t + 1; b = t; } else { a = t; b = t + 1; }
+        c = t + 2;
+        g_batch[g_batch_n]     = v[a];
+        g_batch[g_batch_n + 1] = v[b];
+        g_batch[g_batch_n + 2] = v[c];
+        if (nx) {
+            int k, src[3]; src[0] = a; src[1] = b; src[2] = c;
+            for (k = 0; k < 3; k++) {
+                g_batch_nrm[g_batch_n + k][0] = nx[src[k]];
+                g_batch_nrm[g_batch_n + k][1] = ny[src[k]];
+                g_batch_nrm[g_batch_n + k][2] = nz[src[k]];
+            }
+        }
+        g_batch_n += 3;
+    }
+}
+
 static void context_flush(int ctx)
 {
     RenderContext *rc = &g_ctx[ctx];
@@ -701,20 +786,39 @@ static void context_flush(int ctx)
         glDisable(GL_LIGHTING);
     }
 
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    g_batch_n = 0;
+    g_batch_has_nrm = use_lighting;   /* je Kontext konstant */
+
+    /* Der Zustand des laufenden Buendels. -2 heisst "noch keiner". */
+    int b_vram = -2, b_tex = -2, b_filt = -2, b_blend = -2;
+
     for (int s = 0; s < rc->strip_count; s++) {
         RecordedStrip *rs = &rc->strips[s];
         if (rs->vert_count < 3) continue;
+
+        /* Zustandswechsel? Dann erst das Buendel loswerden -- danach darf
+         * GL umgestellt werden, vorher nicht. */
+        int st_changed = ((int)rs->vram_addr != b_vram) ||
+                         (rs->tex_enabled != b_tex) ||
+                         (rs->filter_bilinear != b_filt) ||
+                         (rs->blend_additive != b_blend);
+        if (st_changed) { batch_flush(); g_stat_state_changes++; }
 
         /* Blending is a per-SURFACE property on the DC (the ADDI bit lives in
          * the surface flag word, not the display list), so a single translucent
          * context legitimately mixes normal and additive strips. Only override
          * inside an alpha context -- an opaque list has blending off entirely,
          * which matches the ROM's One/Zero for the opaque branch. */
-        if (is_alpha_ctx)
+        if (is_alpha_ctx && st_changed)
             glBlendFunc(GL_SRC_ALPHA,
                         rs->blend_additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
 
-        if (rs->tex_enabled && rs->vram_addr) {
+        if (!st_changed) {
+            /* Zustand unveraendert -- GL bleibt, wie es ist. */
+        } else if (rs->tex_enabled && rs->vram_addr) {
             CachedTexture *ct = texture_cache_lookup(rs->vram_addr);
             if (ct) {
                 glEnable(GL_TEXTURE_2D);
@@ -740,6 +844,9 @@ static void context_flush(int ctx)
         } else {
             glDisable(GL_TEXTURE_2D);
         }
+
+        b_vram = (int)rs->vram_addr; b_tex = rs->tex_enabled;
+        b_filt = rs->filter_bilinear; b_blend = rs->blend_additive;
 
         /* Per-vertex smooth normals: accumulate face normals from every triangle
            in the strip into each of its three vertices, then normalise.
@@ -789,21 +896,34 @@ static void context_flush(int ctx)
             }
         }
 
-        glBegin(GL_TRIANGLE_STRIP);
-        for (int i = 0; i < nv; i++) {
-            int vi = rs->start_vert + i;
-            glColor4ub(rc->verts[vi].r, rc->verts[vi].g,
-                       rc->verts[vi].b, rc->verts[vi].a);
-            if (use_smooth)
-                glNormal3f(s_nx[i], s_ny[i], s_nz[i]);
-            if (rs->tex_enabled)
-                glTexCoord2f(rc->verts[vi].u, rc->verts[vi].v);
-            glVertex3f(rc->verts[vi].x, rc->verts[vi].y, rc->verts[vi].z);
-        }
-        glEnd();
-        g_stat_draw_calls++;
+        if (use_smooth) batch_add_strip(&rc->verts[rs->start_vert], nv, s_nx, s_ny, s_nz);
+        else            batch_add_strip(&rc->verts[rs->start_vert], nv, NULL, NULL, NULL);
         g_stat_tri_count += nv - 2;
+
+        /* Wie viele Streifen teilen ihren Zustand mit dem Vorgaenger?
+         * Ohne diese Zahl waere "buendeln" eine Wette: sie sagt, wie viele
+         * der 25 813 Zeichenaufrufe ueberhaupt zusammenlegbar sind. */
+        if (km_phase_win() > 0.0) {
+            static int prev_vram = -1, prev_tex = -1, prev_filt = -1, prev_blend = -1;
+            static int prev_ctx_id = -1;
+            int same = (prev_ctx_id == ctx) &&
+                       ((int)rs->vram_addr == prev_vram) &&
+                       (rs->tex_enabled == prev_tex) &&
+                       (rs->filter_bilinear == prev_filt) &&
+                       (rs->blend_additive == prev_blend);
+            if (same) g_stat_same_state++;
+            g_stat_strip_verts += nv;
+            prev_ctx_id = ctx; prev_vram = (int)rs->vram_addr;
+            prev_tex = rs->tex_enabled; prev_filt = rs->filter_bilinear;
+            prev_blend = rs->blend_additive;
+        }
     }
+
+    batch_flush();
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisableClientState(GL_NORMAL_ARRAY);
 
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_BLEND);
@@ -1283,6 +1403,9 @@ int kmRender(int flip)
     // exactly this frame's counts.
     g_stat_draw_calls = 0;
     g_stat_tri_count = 0;
+    g_stat_same_state = 0;
+    g_stat_state_changes = 0;
+    g_stat_strip_verts = 0;
 
     // Render all contexts in order (LIST → OPAQUE → TRANS → PUNCHTHROUGH → SHADOW)
     render_contexts();
@@ -1440,9 +1563,11 @@ int kmRender(int flip)
             double n = kmp_frames ? (double)kmp_frames : 1.0;
             fprintf(stderr, "[km] %d Bilder je Bild: input %.1f, clear %.1f, "
                     "render_contexts %.1f, hooks %.1f, swap %.1f ms "
-                    "(%d Zeichenaufrufe, %d Dreiecke)\n",
+                    "(%d Zeichenaufrufe, %d Dreiecke, %d Vertices; "
+                    "%d teilen den Zustand, %d Zustandswechsel)\n",
                     kmp_frames, kmp_input/n, kmp_clear/n, kmp_ctx/n,
-                    kmp_hooks/n, kmp_swap/n, g_stat_draw_calls, g_stat_tri_count);
+                    kmp_hooks/n, kmp_swap/n, g_stat_draw_calls, g_stat_tri_count,
+                    g_stat_strip_verts, g_stat_same_state, g_stat_state_changes);
             kmp_base = km_now_ms(); kmp_frames = 0;
             kmp_input = kmp_clear = kmp_ctx = kmp_hooks = kmp_swap = 0.0;
         }

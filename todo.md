@@ -46211,3 +46211,98 @@ Neun Selbsttests unverändert grün. Balken 3: **54,0 % (334/619)**.
 Die 13 unmarkierten Treffer durchgehen -- `API[30]`, `[42]`, `[90]`, `[208]`, `[262]`,
 `[279]`, `[289]`, `[298]`, `[300]`, `[319]`, `[355]`, `[439]`, `[581]`. Jeder endet entweder in
 einer Verdrahtung oder in einer Marke; beides ist ein Ergebnis.
+
+---
+
+## (563) Fünf APIs auf einmal: die UI-Markierungsregistratur, aus dem Disassemblat statt aus Ghidra
+
+Weiter durch die unmarkierten Treffer von `stale_refusals.py`. `API[208]` („no such registry
+exists on this port") ist das Entfern-Gegenstück zu `API[207]` -- und **das** war ebenfalls
+inert. Die Absage stimmte also: es fehlte nicht ein Handler, sondern das ganze kleine
+Teilsystem.
+
+Fünf APIs, **45 cd1-Aufrufstellen** (23 + 22, in fünf Skripten):
+
+| API | was |
+|---|---|
+| 279 | den gewählten Schlüssel setzen |
+| 207 | Aufsatz: vorhandenen Schlüssel aktualisieren, sonst anhängen |
+| 208 | nach Schlüssel entfernen, Rest nachrücken |
+| 280 | den gewählten Schlüssel aufsetzen |
+| 281 | den gewählten Schlüssel entfernen |
+
+### Ghidra reichte nicht, und das war vorher nicht zu sehen
+
+`FUN_8c0c34f4`s C-Ausgabe zeigt vier `undefined4`-Parameter und einen nackten
+`FUN_8c123e20()` **ohne Argumente** -- die FPU-Register und die `memcpy`-Argumente fehlen. Aus
+dieser Ausgabe lässt sich nicht sagen, welcher der sieben Skriptwerte wohin geht. Der
+Disassembler schon:
+
+```
+FUN_8c024b58 (API[207]s Rumpf):
+    5x pop_float -> [r15+0], [+4], [+16], [+12], [+8]
+    2x pop_int   -> [r15+20], [+24]
+    memcpy(neu, r15+8, 12)        ; (f5, f4, f3) auf den Stapel
+    fr5 = f1 ; fr4 = f2 ; r5 = i1 ; r4 = i2
+    FUN_8c0c34f4(...)
+```
+
+Damit steht der 28-Byte-Satz fest:
+
+```
++0x00  Schluessel   = der ZULETZT gepoppte int  (der erste geschobene)
++0x04  zweiter int
++0x08  Vektor x,y,z (12 Byte, per memcpy)
++0x14  float e
++0x18  float d
+```
+
+In Schiebereihenfolge: `(schlüssel, b, x, y, z, e, d)`.
+
+Und `API[280]`s Kommentar sagte „using its own field data as the record contents". Genauer:
+`FUN_8c0269e8` legt **feste Werte aus seinem eigenen Literalpool** ab -- `b = 0`, Vektor
+`(0, 0, 25)` (das `25.0` liegt bei `0x8c026a2c`), `e = 2.0` (`fldi1 fr4; fadd fr4,fr4`),
+`d = 1.0` (`fldi1 fr5`). Nur der Schlüssel kommt vom gewählten Objekt.
+
+### Ein Originalfehler, weder repariert noch kopiert
+
+`FUN_8c0c3624` entfernt den Eintrag und rückt den Rest nach -- aber seine Schleife läuft bis
+`j < zähler + gefunden - 1` statt bis `zähler - 1`. Bei `gefunden > 0` liest sie damit
+**über den lebenden Bereich hinaus** und kopiert Müll in Plätze jenseits des neuen Zählers.
+Sichtbar ist das nicht: diese Plätze liest nie jemand. Der Port rückt korrekt nach; für jeden
+lebenden Eintrag ist das Ergebnis identisch. Aufgeschrieben, nicht nachgebaut.
+
+### Selbsttest `HH_UIMARKER_TEST=1`, 14 Arme
+
+```
+nach 3 Aufsaetzen (100, 101, 100): 2 Eintraege
+Schluessel 100: b=7 pos=(9.0,8.0,7.0) e=1.50 d=2.50
+nach Entfernen von 202: 4 Eintraege, Schluessel 200 201 203 204
+markiertes Objekt 42: b=0 pos=(0,0,25) e=2.0 d=1.0
+Kapazitaet 64 voll -> set() = -1
+in Ordnung (0 Abweichungen)
+```
+
+Drei Arme, die eine falsche Umsetzung durchgelassen hätte, wenn sie fehlten:
+
+* **die Schlüsselreihenfolge nach dem Entfernen** -- „den letzten in die Lücke schieben" liefert
+  denselben Zähler und eine andere Semantik. Dieselbe Falle wie bei `API[41]` in (553);
+* **der Aufsatz behält seinen Platz** -- ein Aufsatz, der den Eintrag ans Ende verschiebt,
+  sähe an Zähler und Feldern richtig aus;
+* **ein Aufsatz auf einen VORHANDENEN Schlüssel muss auch bei voller Reihe gehen** -- er hängt
+  ja nichts an. Eine Kapazitätsprüfung an der falschen Stelle bricht genau hier.
+
+### Was das Modul nicht tut
+
+Es **zeichnet nichts**. Die DC malt diese Markierungen in ihrer Menü-/HUD-Lage, die dieser Port
+nicht hat -- dieselbe Grenze, die `map_hud.h` für die Karte zieht und dort ausdrücklich benennt.
+Gebaut ist die Datenschicht, und die ist ohne Bildschirm prüfbar.
+
+Balken 3: **54,0 % → 54,8 % (334 → 339)**.
+
+### Nächster Schritt
+
+Die verbleibenden unmarkierten Treffer: `API[289]` (68 Stellen, `inventory`), `API[319]` (22),
+`API[300]` (16), `API[30]` (10). `API[289]` ist der größte Einzelposten des ganzen inerten
+Rests -- „no pause-menu UI framework exists on this port", und `project_pause_menu` sagt, die
+vier Reiter seien untersucht.

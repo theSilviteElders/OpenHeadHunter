@@ -76,6 +76,7 @@ SRC_OBJS = \
     src/ama_loader.o \
     src/morph_anim.o \
     src/follow_job.o \
+    src/ui_marker.o \
     src/fake_soldier.o \
     src/video_mode.o \
     src/interaction_mode.o \

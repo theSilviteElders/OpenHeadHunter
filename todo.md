@@ -46165,3 +46165,49 @@ Die Trefferliste weiter: `API[404]` (`seq_puzzle`), `API[434]` (`acm_play`), `AP
 (`indicator`). Und für jede geprüfte Absage, die weiter gilt, eine `INERT:`-Marke setzen --
 `stale_refusals.py` zeigt in der Spalte `geprueft`, dass das bislang nur bei `API[590]` steht,
 und ohne die Marke wird derselbe Handler beim nächsten Durchgang wieder angesehen.
+
+---
+
+## (562) Vier geprüfte Absagen bekommen ihre Marke -- damit der nächste Durchgang sie überspringt
+
+(561)s nächster Schritt: eine geprüfte Absage, die weiter gilt, muss das **festhalten**. Sonst
+zeigt `tools/stale_refusals.py` sie beim nächsten Lauf wieder, und der nächste Durchgang liest
+dieselben vier Funktionen noch einmal.
+
+Die `INERT:`-Marke ist dafür da (siehe die Methodennotiz zu `progress_bars.py --verbose`): sie
+wird wörtlich erkannt und braucht keine Formulierung, die eine Phrasenliste kennt.
+
+### Was jetzt markiert ist
+
+| API | Marke sagt |
+|---|---|
+| 51 | die **empfangende** Hälfte fehlt: `object_type.c`s Bodenschatten ist ein flaches Viereck, kein projiziertes Volumen -- ein Flag zu speichern, das niemand liest, höbe Balken 3 ohne Wirkung |
+| 404 | **Stichworttreffer**, kein Befund: `seq_puzzle.c` ist das SEQUENZrätsel (`API[448]`-`[453]`), dies ist das 3×3-BRETT. Zwei Rätsel, ein gemeinsames Wort |
+| 432 | der Grund hat sich **geändert**: „kein Cutscene-Ablauf" ist seit (445) überholt -- `acm_play_start()` macht die Arbeit dieser API bereits mit, Verdrahten hieße den Tonruf zweimal starten |
+| 434 | der Grund ist jetzt **enger**: Cutscene-System und beide Zielfelder gibt es (`dc_draw_mode`, `outfit_variant`); offen ist die **Spurart**-Zuordnung -- der Kommentar nennt ein Typfeld bei `+0xc`, `acm_loader.h` führt seine `kind`-Nummern als „Feld [0]". Zwei verschiedene Felder |
+
+Dazu die schon vorhandene Marke an `API[590]`. **Fünf von 18 Treffern sind damit erledigt statt
+offen.**
+
+> **Merksatz: eine geprüfte Absage ohne Marke ist keine geprüfte Absage.** Die Prüfung steckt
+> dann im Kopf dessen, der sie gemacht hat, und das Werkzeug meldet sie unverändert. Vier
+> Funktionen lesen kostet eine halbe Stunde; die Marke setzen kostet vier Zeilen.
+
+Und `API[434]` zeigt, warum die Marke mehr sagen muss als „nein": der Grund ist von „gibt es
+hier nicht" auf **eine benannte offene Frage** geschrumpft, mit dem nächsten Schritt darin
+(`FUN_8c04bd68` lesen und sein `+0xc` gegen `FUN_8c049c4c`s Satzaufbau halten). Das ist eine
+Arbeitsanweisung, keine Absage.
+
+### Werkzeug nachgebessert
+
+Die Absagetexte gehen über Zeilen und Kommentarsterne; ungeglättet zerfiel die Tabelle genau
+bei den langen Fällen -- also bei denen, die man am ehesten übersieht. `stale_refusals.py`
+glättet sie jetzt.
+
+Neun Selbsttests unverändert grün. Balken 3: **54,0 % (334/619)**.
+
+### Nächster Schritt
+
+Die 13 unmarkierten Treffer durchgehen -- `API[30]`, `[42]`, `[90]`, `[208]`, `[262]`,
+`[279]`, `[289]`, `[298]`, `[300]`, `[319]`, `[355]`, `[439]`, `[581]`. Jeder endet entweder in
+einer Verdrahtung oder in einer Marke; beides ist ein Ergebnis.

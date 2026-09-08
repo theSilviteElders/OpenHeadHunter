@@ -1,3 +1,6 @@
+#include <SDL.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include "acm_play.h"
 #include "follow_job.h"
 #include "scene_manager.h"
@@ -54,7 +57,54 @@ const char *scene_get_name(int id)
     return g_scenes[id].name;
 }
 
+
+static void scene_update_inner(float dt);
+
+/* `HH_PHASE=<sekunden>` -- Aktualisieren und Zeichnen getrennt messen.
+ * Ohne die Variable kostet es einen Vergleich. Zusammen mit `HH_FPS`
+ * (sdk/impl/kamui2.c) beantwortet es die Frage, die "es ruckelt" offen
+ * laesst: welche der beiden Phasen die Zeit frisst. */
+static double phase_win(void)
+{
+    static double w = -1.0;
+    if (w < 0.0) { const char *e = getenv("HH_PHASE"); w = e ? atof(e) : 0.0; }
+    return w;
+}
+
+static double phase_now_ms(void)
+{
+    return (double)SDL_GetPerformanceCounter() * 1000.0
+         / (double)SDL_GetPerformanceFrequency();
+}
+
+static double g_ph_update, g_ph_render, g_ph_t0;
+static int    g_ph_frames;
+
+static void phase_report(void)
+{
+    double w = phase_win();
+    double now;
+    if (w <= 0.0) return;
+    now = phase_now_ms();
+    if (g_ph_t0 == 0.0) { g_ph_t0 = now; return; }
+    if (now - g_ph_t0 < w * 1000.0) return;
+    fprintf(stderr, "[phase] %d Bilder: Aktualisieren %.1f ms, Zeichnen %.1f ms "
+            "(je Bild, Rest %.1f ms)\n",
+            g_ph_frames,
+            g_ph_frames ? g_ph_update / g_ph_frames : 0.0,
+            g_ph_frames ? g_ph_render / g_ph_frames : 0.0,
+            g_ph_frames ? ((now - g_ph_t0) - g_ph_update - g_ph_render) / g_ph_frames : 0.0);
+    g_ph_t0 = now; g_ph_frames = 0; g_ph_update = g_ph_render = 0.0;
+}
+
 void scene_update(float dt)
+{
+    double t0 = phase_win() > 0.0 ? phase_now_ms() : 0.0;
+    scene_update_inner(dt);
+    if (phase_win() > 0.0) { g_ph_update += phase_now_ms() - t0; g_ph_frames++; }
+}
+
+static void scene_update_inner(float dt)
 {
     if (!g_inited) return;
 
@@ -100,8 +150,10 @@ void scene_update(float dt)
 
 void scene_render(void)
 {
+    double t0 = phase_win() > 0.0 ? phase_now_ms() : 0.0;
     if (g_current >= 0 && g_scenes[g_current].render)
         g_scenes[g_current].render();
+    if (phase_win() > 0.0) { g_ph_render += phase_now_ms() - t0; phase_report(); }
 }
 
 int scene_is_transitioning(void)

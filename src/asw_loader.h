@@ -285,6 +285,12 @@ extern BackdropData g_backdrop;
 
 void asw_clear_backdrop(void);
 void asw_load_backdrop_fallback(void);
+/* Wirft den Vertexfarb-Cache der BSPG-Levelgeometrie weg (todo.md 555).
+ * `asw_clear_bspg()` ruft es selbst; von aussen noetig, wenn sich die
+ * Lichter aendern, ohne dass die Geometrie neu geladen wird. */
+void bspg_invalidate_vertex_colours(void);
+/* HH_BSPGCOL_TEST=1 */
+void bspg_vcol_selftest(void);
 void backdrop_free(BackdropData *bd);
 int  abd_parse(const uint8_t *data, int size, BackdropData *out);
 

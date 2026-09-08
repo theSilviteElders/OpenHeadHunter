@@ -45547,3 +45547,89 @@ der Rechnung.
 
 Die 15 FPS bleiben. 1768 MB sind immer noch viel, aber der Speicher ist nicht die Bildzeit --
 das muss gemessen werden, nicht geraten.
+
+---
+
+## (555) 15 FPS: ein einziger Haken kostete 34 ms -- die Beleuchtung wurde 60-mal je Sekunde neu gerechnet
+
+(554) hat den Speicher repariert und die Bildrate nicht. „Es ruckelt" ließ sich bis dahin nicht
+von „es ist gedeckelt" unterscheiden, weil es **gar keine Messung gab**. Also erst eine bauen.
+
+### Drei Messstellen, jede env-gesteuert
+
+| Variable | wo | was |
+|---|---|---|
+| `HH_FPS=<s>` | `sdk/impl/kamui2.c` | Bildrate, mittlere und schlechteste Bildzeit -- **vor** dem Bildratendeckel, misst also die Arbeit, nicht die Wartezeit |
+| `HH_PHASE=<s>` | `src/scene_manager.c` | `scene_update` gegen `scene_render` |
+| `HH_KMPHASE=<s>` | `sdk/impl/kamui2.c` | die Unterphasen von `kmRender()`, und die Overlay-Haken einzeln |
+
+Ohne die Variablen kostet jede Stelle einen Vergleich.
+
+### Die Messung, Schritt für Schritt
+
+```
+[fps]   15.6 Bilder/s (im Mittel 64,0 ms)
+[phase] Aktualisieren 0,3 ms, Zeichnen 16,2 ms, Rest 48,2 ms
+[km]    input 0,0  clear 0,0  render_contexts 13,1  hooks 32,1  swap 0,0 ms
+[hooks] post 33,99  overlay 0,00  top 0,00 ms
+```
+
+Zwei Drittel des Bildes lagen **weder** im Aktualisieren **noch** im Szenenzeichnen, sondern in
+`kmRender()`s Haken -- und dort in **einem einzigen**: `level_post_render_hook`, 34 ms.
+
+Erst diese Aufteilung macht die Ursache greifbar. „Zeichnen ist langsam" hätte auf
+`render_contexts` (13 ms) gezeigt, also auf die falsche Hälfte.
+
+### Die Ursache: eine statische Rechnung im Bildtakt
+
+`render_bspg_geometry()` zeichnet das gesamte Levelkollisionsnetz je Bild im Immediate Mode
+und ruft dabei `hh_light_vertex()` **je Vertex je Bild**. Gezählt für BEACHAREA:
+**42 921 Vertices in 558 Polygonen** -- gegen die `LGTS`-Lichter des Levels, jedes Bild neu.
+
+Nichts daran ist bildabhängig. Die Levelgeometrie bewegt sich nicht, die Lichter auch nicht.
+Dieselbe Rechnung lieferte 60-mal je Sekunde dasselbe Ergebnis.
+
+Der Cache rechnet sie einmal und verfällt über einen Zustandsstempel aus
+`hh_lighting_active()` und `kmyGetLightingEnabled()` -- letzteres ist genau das, was die
+H-Taste umlegt, damit die Kontrolle wirklich umschaltet.
+
+| | vorher | nachher |
+|---|---|---|
+| Bildrate (ungedeckelt) | 15,6 /s | **35,5 /s** |
+| Bildzeit | 64,0 ms | **28,2 ms** |
+| Haken | 32,1 ms | **1,6 ms** |
+
+Mit dem eingestellten `max_fps=30` heißt das: vorher 15, jetzt der volle Deckel.
+
+### Zwei Dinge, ohne die es eine Beschleunigung mit Bug wäre
+
+**Der Cache zeigt auf genau diese Geometrie.** `asw_clear_bspg()` verwirft ihn jetzt mit --
+sonst benutzt das nächste Level fremde Farben oder liest über sein Ende hinaus, und zwar
+**still**, weil der Zustandsstempel derselbe wäre.
+
+**Ein Cache, der schneller ist und anders aussieht, ist keine Beschleunigung.**
+`HH_BSPGCOL_TEST=1` baut ihn, rechnet danach jeden Vertex noch einmal von Hand und vergleicht:
+
+```
+[bspgcol-test] 42921 Vertices geprueft, 0 Farben abweichend;
+               Cachegroesse 42921, Laufindex 42921
+[bspgcol-test] Kontrolle nach Verwerfen: Cachegroesse 0 (in Ordnung)
+```
+
+Der Laufindex muss die Cachegröße treffen -- sonst wären Zeichen- und Bauschleife
+auseinandergelaufen, und die Farben säßen verschoben auf der Geometrie, ohne dass ein
+Farbvergleich allein das zeigen würde. Und die Kontrolle nach dem Verwerfen ist keine Formsache:
+ohne sie belegt der Test den Levelwechsel nicht.
+
+### Was nicht gemessen ist
+
+Ein echtes Fenster. Alle Zahlen stammen aus `SDL_VIDEODRIVER=offscreen`; die GL-Arbeit ist
+dieselbe, die Bildschirmausgabe nicht. Und die verbleibenden **12,6 ms in
+`render_contexts()`** sind unangetastet -- bei 30 Bildern (33 ms) reicht das, aber es ist die
+nächste Grenze.
+
+### Nächster Schritt
+
+`render_contexts()` mit derselben Methode aufteilen: 12,6 ms je Bild für die eigentliche
+Geometrie ist der letzte große Posten, und ob er an der Zahl der Zeichenaufrufe hängt oder am
+Immediate Mode, sagt erst eine Messung.

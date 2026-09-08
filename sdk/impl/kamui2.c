@@ -1198,6 +1198,23 @@ void kmyDrawText(float x, float y, float scale,
     glPopMatrix();
 }
 
+/* `HH_KMPHASE=<sekunden>` -- die Unterphasen von `kmRender()` melden.
+ * `HH_PHASE` (src/scene_manager.c) hat gezeigt, dass zwei Drittel des
+ * Bildes WEDER im Aktualisieren NOCH im Zeichnen der Szene liegen; hier
+ * steht der Rest. Ohne die Variable kostet es einen Vergleich. */
+static double km_phase_win(void)
+{
+    static double w = -1.0;
+    if (w < 0.0) { const char *e = getenv("HH_KMPHASE"); w = e ? atof(e) : 0.0; }
+    return w;
+}
+
+static double km_now_ms(void)
+{
+    return (double)SDL_GetPerformanceCounter() * 1000.0
+         / (double)SDL_GetPerformanceFrequency();
+}
+
 int kmRender(int flip)
 {
     if (!initialized) return -1;
@@ -1212,8 +1229,13 @@ int kmRender(int flip)
     if (g_delta_time > 0.1f)   g_delta_time = 0.1f;  // cap to avoid spiral
     if (g_delta_time < 0.0001f) g_delta_time = 0.0001f;
 
+    double kmp_t0 = km_phase_win() > 0.0 ? km_now_ms() : 0.0;
+    static double kmp_input, kmp_clear, kmp_ctx, kmp_hooks, kmp_swap, kmp_base;
+    static int    kmp_frames;
+
     // Poll input once per frame
     input_poll();
+    if (km_phase_win() > 0.0) { kmp_input += km_now_ms() - kmp_t0; kmp_t0 = km_now_ms(); }
 
     // Rebuild 2D ortho projection when window was resized
     if (g_window_resized) {
@@ -1226,6 +1248,7 @@ int kmRender(int flip)
     }
 
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (km_phase_win() > 0.0) { kmp_clear += km_now_ms() - kmp_t0; kmp_t0 = km_now_ms(); }
 
     // Reset per-frame stats before drawing so the post-render hook sees
     // exactly this frame's counts.
@@ -1234,12 +1257,38 @@ int kmRender(int flip)
 
     // Render all contexts in order (LIST → OPAQUE → TRANS → PUNCHTHROUGH → SHADOW)
     render_contexts();
+    if (km_phase_win() > 0.0) { kmp_ctx += km_now_ms() - kmp_t0; kmp_t0 = km_now_ms(); }
 
     // User-defined post-render hook (e.g. debug overlays)
-    if (g_post_render_hook) g_post_render_hook();
-    if (g_overlay_hook)     g_overlay_hook();
-    for (int i = 0; i < g_extra_overlay_count; i++) g_extra_overlay_hooks[i]();
-    if (g_top_overlay_hook) g_top_overlay_hook();
+    if (km_phase_win() <= 0.0) {
+        if (g_post_render_hook) g_post_render_hook();
+        if (g_overlay_hook)     g_overlay_hook();
+        for (int i = 0; i < g_extra_overlay_count; i++) g_extra_overlay_hooks[i]();
+        if (g_top_overlay_hook) g_top_overlay_hook();
+    } else {
+        /* Je Haken einzeln, damit "die Overlays kosten 32 ms" nicht als
+         * Sammelposten stehen bleibt. */
+        static double h_each[32];
+        static int    h_frames;
+        double t = km_now_ms();
+        if (g_post_render_hook) { g_post_render_hook(); h_each[0] += km_now_ms()-t; t = km_now_ms(); }
+        if (g_overlay_hook)     { g_overlay_hook();     h_each[1] += km_now_ms()-t; t = km_now_ms(); }
+        for (int i = 0; i < g_extra_overlay_count && i < 28; i++) {
+            g_extra_overlay_hooks[i]();
+            h_each[2+i] += km_now_ms()-t; t = km_now_ms();
+        }
+        if (g_top_overlay_hook) { g_top_overlay_hook(); h_each[31] += km_now_ms()-t; }
+        if (++h_frames >= 300) {
+            fprintf(stderr, "[hooks] ueber %d Bilder je Bild: post %.2f, overlay %.2f, top %.2f ms\n",
+                    h_frames, h_each[0]/h_frames, h_each[1]/h_frames, h_each[31]/h_frames);
+            for (int i = 0; i < g_extra_overlay_count && i < 28; i++)
+                fprintf(stderr, "[hooks]   extra[%d] %p: %.2f ms\n",
+                        i, (void *)g_extra_overlay_hooks[i], h_each[2+i]/h_frames);
+            h_frames = 0;
+            for (int i = 0; i < 32; i++) h_each[i] = 0.0;
+        }
+        kmp_hooks += km_now_ms() - kmp_t0; kmp_t0 = km_now_ms();
+    }
 
     /* The one point in the frame where the back buffer holds everything --
      * world, then overlays, and the swap has not happened yet. See
@@ -1273,6 +1322,41 @@ int kmRender(int flip)
      *
      * Note the sleep lands BEFORE the swap and so before the next frame's
      * g_delta_time is measured, which is what keeps dt honest. */
+    /* `HH_FPS=<sekunden>` -- alle N Sekunden Bildrate und Bildzeit melden.
+     * Es gab bisher KEINE Messung dafuer; "es ruckelt" liess sich deshalb
+     * nicht von "es ist gedeckelt" unterscheiden. Die Zahlen kommen VOR
+     * dem Bildratendeckel, messen also die echte Arbeit je Bild und nicht
+     * die Wartezeit. Kostet ohne die Variable zwei Vergleiche. */
+    {
+        static double fps_win = -1.0;
+        static Uint64 fps_t0, fps_last;
+        static int    fps_frames;
+        static double fps_worst;
+        if (fps_win < 0.0) {
+            const char *e = getenv("HH_FPS");
+            fps_win = e ? atof(e) : 0.0;
+            if (fps_win > 0.0) { fps_t0 = SDL_GetPerformanceCounter(); fps_last = fps_t0; }
+        }
+        if (fps_win > 0.0) {
+            Uint64 freq = SDL_GetPerformanceFrequency();
+            Uint64 now  = SDL_GetPerformanceCounter();
+            double ms   = (double)(now - fps_last) * 1000.0 / (double)freq;
+            fps_last = now;
+            fps_frames++;
+            if (ms > fps_worst) fps_worst = ms;
+            {
+                double el = (double)(now - fps_t0) / (double)freq;
+                if (el >= fps_win) {
+                    fprintf(stderr, "[fps] %.1f Bilder/s ueber %.1f s "
+                            "(%d Bilder, im Mittel %.1f ms, schlechtestes %.1f ms)\n",
+                            fps_frames / el, el, fps_frames, el * 1000.0 / fps_frames,
+                            fps_worst);
+                    fps_t0 = now; fps_frames = 0; fps_worst = 0.0;
+                }
+            }
+        }
+    }
+
     if (g_max_fps > 0) {
         Uint64 freq   = SDL_GetPerformanceFrequency();
         Uint64 period = freq / (Uint64)g_max_fps;
@@ -1318,6 +1402,21 @@ int kmRender(int flip)
     }
 
     SDL_GL_SwapWindow(window);
+    if (km_phase_win() > 0.0) {
+        double w = km_phase_win();
+        kmp_swap += km_now_ms() - kmp_t0;
+        kmp_frames++;
+        if (kmp_base == 0.0) kmp_base = km_now_ms();
+        else if (km_now_ms() - kmp_base >= w * 1000.0) {
+            double n = kmp_frames ? (double)kmp_frames : 1.0;
+            fprintf(stderr, "[km] %d Bilder je Bild: input %.1f, clear %.1f, "
+                    "render_contexts %.1f, hooks %.1f, swap %.1f ms\n",
+                    kmp_frames, kmp_input/n, kmp_clear/n, kmp_ctx/n,
+                    kmp_hooks/n, kmp_swap/n);
+            kmp_base = km_now_ms(); kmp_frames = 0;
+            kmp_input = kmp_clear = kmp_ctx = kmp_hooks = kmp_swap = 0.0;
+        }
+    }
     frame_count++;
     fps_frame_count++;
 

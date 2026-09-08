@@ -47043,3 +47043,46 @@ Der STAT-Zeichner ist weiter offen. `FUN_8c087e30`s Sprungtabelle ruft bei `== 3
 `FUN_8c087998` -- dessen Kopf setzt Renderzustand und ruft `FUN_8c087e30`, was ein Zirkel wäre;
 bei falscher Funktionsgrenze aber wohl keiner. Die Grenzen in `0x8c087e30..0x8c08a1c0` sauber
 zu ziehen ist die Voraussetzung, und `0x8c088210` ist der erste belegte Schnitt.
+
+## (572) Der Verwalter der drei Schalter -- und ein Nullergebnis, das an meinem Filter lag
+
+(571) fand drei Aktivschalter und ließ offen, wer sie setzt. Die Antwort steht in den ersten drei
+Befehlen von `FUN_8c087e30`:
+
+```
+8c087e30  sts.l pr,@-r15
+8c087e32  mov   #0,r3
+8c087e34  mov.l r3,@<8c14da98>      <- der Schalter des Schiebers, auf 0
+8c087e38  jsr   FUN_8c073980 ; cmp/eq #2   <- laeuft das Menue ueberhaupt?
+```
+
+Also: **`FUN_8c087e30` ist der Verwalter**, der jede Runde die Schalter neu bestimmt -- erst alles
+aus, dann nach Zustand wieder an. Jeder der drei Zeichner ruft ihn, und jeder prüft danach seinen
+eigenen Schalter. Das ist dieselbe Form wie bei den zwei Reiterflaggen aus (571): geschrieben nur
+hier, gelesen nur dort.
+
+### Die Funktionsgrenze, mit dem vorhandenen Werkzeug
+
+`tools/find_missing_functions.py` gibt es seit (126), und es bestätigt den Handfund aus (571):
+`0x8c088210` steht in seiner Liste, dazu `0x8c08a134` im selben Bereich -- eine weitere Funktion,
+die Ghidra in `FUN_8c087e30` hineinzieht.
+
+Wichtiger ist, wie das fast anders ausgegangen wäre. Der erste Lauf meldete für den ganzen Bereich
+**nichts**, obwohl der Prolog von Hand belegt war. Die naheliegende Deutung: eine dritte Fehlerart
+des Werkzeugs -- es sucht Prologe *zwischen* bekannten Funktionen und sieht deshalb keine
+*innerhalb* einer zu groß geratenen. Klingt plausibel, ist ein hübscher Befund, und hätte in die
+Werkzeugnotiz gehört.
+
+Nur lag es an der Auswertung: der Filter war `awk 'strtonum($1) >= 0x8c087e30'`, und das Werkzeug
+druckt `8c088210` ohne `0x`-Präfix. `strtonum("8c088210")` liest daraus die Zahl **8**. Jede Zeile
+fiel durch.
+
+> **Merksatz: bevor ein Nullergebnis dem Werkzeug angelastet wird, muss der eigene Filter durch
+> denselben Kontrollpunkt.** Der Handfund war da, um das Werkzeug zu prüfen -- geprüft hat er
+> meine Auswertung. Verwandt mit (548): dreimal lag der Fehler im Maß, nicht im Gemessenen.
+
+### Nächster Schritt
+
+Der STAT-Zeichner. Mit `0x8c088210` und `0x8c08a134` als belegten Schnitten lässt sich der Block
+`0x8c087e30..0x8c08a1c0` sauber teilen; erst danach ist die Aufruferkette um `FUN_8c087998` ohne
+den scheinbaren Zirkel lesbar.

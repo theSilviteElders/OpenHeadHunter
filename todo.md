@@ -46306,3 +46306,34 @@ Die verbleibenden unmarkierten Treffer: `API[289]` (68 Stellen, `inventory`), `A
 `API[300]` (16), `API[30]` (10). `API[289]` ist der größte Einzelposten des ganzen inerten
 Rests -- „no pause-menu UI framework exists on this port", und `project_pause_menu` sagt, die
 vier Reiter seien untersucht.
+
+### (563a) Nachtrag: kein Live-Beleg, und diesmal richtig gemessen
+
+Der erste Anlauf lief über vier beliebige Archive und meldete „0 uimark-Meldungen". Das misst
+nichts: **das Modul protokollierte im Normalfall gar nicht**, sondern nur bei voller Reihe.
+Genau der Fehlschluss aus (559).
+
+Also `HH_UIMARKER_LOG=1` eingebaut -- jeder Aufsatz, jedes Entfernen, jede Auswahl -- und die
+Archive gewählt, deren Skripte die Aufrufe **wirklich enthalten**. Ein Scan über alle 456
+Skripte nennt genau fünf:
+
+```
+API[207] / API[208]:  5060HZ, LICENCE_A01, LICENCE_AA01, LICENCE_B01, LICENCE_C01
+API[279] / [280] / [281]:  korpusweit KEINE
+```
+
+Läufe über `--ahf-index 0` (5060HZ), `10` (LICENCE_A01) und `22` (LICENCE_C01):
+
+```
+Archiv 0:  0 Meldungen
+Archiv 10: 0 Meldungen
+Archiv 22: 0 Meldungen
+```
+
+**Keiner feuert beim Kaltstart** -- die Skripte hängen an einem Ereignis, das dieser Port so
+nicht auslöst. Dieselbe Lage wie `API[483]` (545), `API[40]` (553) und das
+`API[88]`/`[89]`-Paar (560a).
+
+Und `API[279]`/`[280]`/`[281]` haben **korpusweit keine einzige Aufrufstelle**. Sie sind
+verdrahtet, weil sie zum selben Datensatz gehören und ohne sie die Registratur unvollständig
+wäre -- nicht, weil ein Skript sie bräuchte. Das gehört dazugesagt.

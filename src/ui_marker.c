@@ -6,6 +6,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* `HH_UIMARKER_LOG=1` -- jeden Aufsatz und jedes Entfernen melden.
+ *
+ * Ohne das laesst sich "die APIs feuern nicht" nicht von "sie feuern und
+ * das Modul schweigt" unterscheiden -- genau der Fehlschluss aus (559),
+ * wo eine Protokollzeile nur den interessanten Fall druckte. */
+static int uimark_log(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_UIMARKER_LOG"); on = (e && *e != '0'); }
+    return on;
+}
+
 static UiMarker g_m[UI_MARKER_MAX];
 static int      g_n;
 static int      g_current = -1;
@@ -47,6 +59,9 @@ int ui_marker_set(int key, int b, const float pos[3], float e, float d)
     if (pos) { g_m[i].pos[0] = pos[0]; g_m[i].pos[1] = pos[1]; g_m[i].pos[2] = pos[2]; }
     g_m[i].e = e;
     g_m[i].d = d;
+    if (uimark_log())
+        fprintf(stderr, "[uimark] Aufsatz Schluessel %d -> Platz %d (jetzt %d)\n",
+                key, i, g_n);
     return i;
 }
 
@@ -61,10 +76,16 @@ int ui_marker_remove(int key)
     for (j = i; j < g_n - 1; j++) g_m[j] = g_m[j + 1];
     g_n--;
     memset(&g_m[g_n], 0, sizeof(g_m[g_n]));
+    if (uimark_log())
+        fprintf(stderr, "[uimark] Schluessel %d entfernt (jetzt %d)\n", key, g_n);
     return 1;
 }
 
-void ui_marker_set_current(int key) { g_current = key; }
+void ui_marker_set_current(int key)
+{
+    g_current = key;
+    if (uimark_log()) fprintf(stderr, "[uimark] gewaehlt: %d\n", key);
+}
 int  ui_marker_current(void)        { return g_current; }
 
 int ui_marker_mark_current(void)

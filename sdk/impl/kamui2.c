@@ -1229,6 +1229,35 @@ int kmRender(int flip)
     if (g_delta_time > 0.1f)   g_delta_time = 0.1f;  // cap to avoid spiral
     if (g_delta_time < 0.0001f) g_delta_time = 0.0001f;
 
+    /* `HH_FIXED_DT=<bilder je sekunde>` -- die Bildzeit NICHT von der Uhr
+     * nehmen, sondern fest.
+     *
+     * Warum das noetig war (todo.md 556): ein Bildvergleich zur Pruefung
+     * einer Renderaenderung war in diesem Projekt gar nicht moeglich. Zwei
+     * Laeufe DESSELBEN Baus, beide mit `HH_SHOT="200:..."`, liefern
+     * verschiedene Bilder -- die Animationen laufen nach `dt`, und `dt`
+     * kommt von der Wanduhr, also von der Maschinenlast. Ein Vergleich
+     * zweier Baus misst damit das Wetter, nicht den Code. Genau daran ist
+     * die Pruefung des Vertexarray-Umbaus gescheitert, und ohne die
+     * Kontrolle „derselbe Bau zweimal" waere das Fehlurteil stehen
+     * geblieben.
+     *
+     * Mit fester Bildzeit haengt Bild N nur noch von N ab. Das RNG-getriebene
+     * Leerlaufverhalten (todo (477)) bleibt davon unberuehrt, wird aber
+     * ebenfalls in Bildern getaktet, nicht in Sekunden. */
+    {
+        static float fixed_dt = -1.0f;
+        if (fixed_dt < 0.0f) {
+            const char *e = getenv("HH_FIXED_DT");
+            double fps = e ? atof(e) : 0.0;
+            fixed_dt = (fps > 0.0) ? (float)(1.0 / fps) : 0.0f;
+            if (fixed_dt > 0.0f)
+                fprintf(stderr, "[km] feste Bildzeit: %.6f s (%.1f Bilder/s)\n",
+                        (double)fixed_dt, fps);
+        }
+        if (fixed_dt > 0.0f) g_delta_time = fixed_dt;
+    }
+
     double kmp_t0 = km_phase_win() > 0.0 ? km_now_ms() : 0.0;
     static double kmp_input, kmp_clear, kmp_ctx, kmp_hooks, kmp_swap, kmp_base;
     static int    kmp_frames;
@@ -1410,9 +1439,10 @@ int kmRender(int flip)
         else if (km_now_ms() - kmp_base >= w * 1000.0) {
             double n = kmp_frames ? (double)kmp_frames : 1.0;
             fprintf(stderr, "[km] %d Bilder je Bild: input %.1f, clear %.1f, "
-                    "render_contexts %.1f, hooks %.1f, swap %.1f ms\n",
+                    "render_contexts %.1f, hooks %.1f, swap %.1f ms "
+                    "(%d Zeichenaufrufe, %d Dreiecke)\n",
                     kmp_frames, kmp_input/n, kmp_clear/n, kmp_ctx/n,
-                    kmp_hooks/n, kmp_swap/n);
+                    kmp_hooks/n, kmp_swap/n, g_stat_draw_calls, g_stat_tri_count);
             kmp_base = km_now_ms(); kmp_frames = 0;
             kmp_input = kmp_clear = kmp_ctx = kmp_hooks = kmp_swap = 0.0;
         }

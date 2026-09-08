@@ -45633,3 +45633,95 @@ nächste Grenze.
 `render_contexts()` mit derselben Methode aufteilen: 12,6 ms je Bild für die eigentliche
 Geometrie ist der letzte große Posten, und ob er an der Zahl der Zeichenaufrufe hängt oder am
 Immediate Mode, sagt erst eine Messung.
+
+---
+
+## (556) Die Hypothese war falsch, der Test war es auch -- und der Test war das größere Problem
+
+(555)s nächster Schritt: die verbleibenden 12,7 ms in `render_contexts()` aufteilen. Die
+Zahlen dazu standen schon in `g_stat_draw_calls`/`g_stat_tri_count`, sie mussten nur ausgegeben
+werden:
+
+```
+render_contexts 12,7 ms  (25 813 Zeichenaufrufe, 67 317 Dreiecke)
+```
+
+**2,6 Dreiecke je Zeichenaufruf.** Also nicht die Geometrie, sondern die Aufrufe.
+
+### Der naheliegende Schluss war der falsche
+
+Im Immediate Mode kostet jeder Vertex drei bis vier GL-Aufrufe; bei rund 119 000 Vertices je
+Bild sind das ~357 000 gegen 51 000 für die `glBegin`/`glEnd`-Paare, ein Verhältnis von 7:1.
+Also: auf Vertexarrays umbauen. `BatchVertex` liegt bereits verschachtelt, es musste nichts
+umkopiert werden.
+
+Ergebnis: **13,1 ms statt 12,7** -- kein Gewinn, eher schlechter. Zurückgebaut.
+
+Denn der Renderer ist keine Software-Rasterisierung, wie ich hätte vermuten können:
+
+```
+Videotreiber: offscreen
+GL_RENDERER : NVIDIA GeForce RTX 3070/PCIe/SSE2
+```
+
+25 813 Zeichenaufrufe × ~0,5 µs Treiber-Overhead = **12,9 ms**. Das ist die Zahl. Die
+Vertexarrays haben die Aufrufzahl nicht angetastet, also konnten sie nichts ändern. Die
+Messung war richtig; ich habe die falsche Hälfte optimiert.
+
+### Und der Test, mit dem ich das prüfen wollte, war unbrauchbar
+
+Zur Absicherung hatte ich `HH_SHOT="200:..."` vor und nach dem Umbau aufgenommen: die Bilder
+waren verschieden, also schien der Umbau auch optisch etwas zu ändern.
+
+**Nach dem vollständigen Rückbau war das Bild immer noch anders.** Kontrolle: derselbe Bau
+zweimal --
+
+```
+ZWEI LAEUFE DESSELBEN BAUS: bereits unterschiedlich
+```
+
+Der Vergleich misst die Maschinenlast, nicht den Code. Die Animationen laufen nach `dt`, und
+`dt` kam von der Wanduhr.
+
+> **Merksatz: bevor ein A/B-Bild etwas beweist, muss A gegen A gleich sein.** Ohne diese
+> Kontrolle wäre „der Umbau ändert das Bild" als Befund stehen geblieben -- über einen Umbau,
+> den ich ohnehin verwerfe, also folgenlos; beim nächsten Mal nicht.
+
+### Was daraus gebaut wurde
+
+`HH_FIXED_DT=<bilder je sekunde>` nimmt die Bildzeit fest statt von der Uhr. Danach hängt
+Bild N nur noch von N ab:
+
+| Vergleich, Bild 200, zweimal derselbe Bau | abweichende Byte |
+|---|---|
+| ohne `HH_FIXED_DT` | viele tausend |
+| mit `HH_FIXED_DT` | **56 von 2 764 800 (0,002 %)** -- alle in Zeile 9-16 |
+| mit `HH_FIXED_DT` und `--skip-rows 24` | **0** |
+
+Die 56 Byte sind der Statusstreifen von `debug_overlay_draw()`, der von sich aus je Lauf anders
+aussieht. `tools/frame_compare.py` blendet ihn mit `--skip-rows` aus und **hat seine eigene
+Kontrolle**: gegen ein Bild aus einem Lauf ohne feste Bildzeit meldet es 197 abweichende Byte,
+findet also Unterschiede, wenn welche da sind.
+
+Damit ist eine Lücke geschlossen, die älter ist als diese Sitzung: **Renderänderungen waren in
+diesem Projekt bisher nicht nachprüfbar.**
+
+### Wo die Bildzeit jetzt steht
+
+```
+scene_update      0,3 ms
+scene_render     15,0 ms   <- baut die Streifen (Software-Transformation)
+render_contexts  12,7 ms   <- reicht sie an GL weiter (25 813 Aufrufe)
+hooks             1,6 ms
+                 ------
+                 28,2 ms   bei max_fps=30 also 4,8 ms Luft
+```
+
+Aus einem Posten von 34 ms sind zwei von je 13-15 geworden.
+
+### Nächster Schritt
+
+Bündeln, nicht umschichten: Streifen mit gleichem Zustand in einen Zeichenaufruf
+zusammenfassen (`GL_TRIANGLES` statt vieler kurzer `GL_TRIANGLE_STRIP`). Das ist die einzige
+Änderung, die an der 25 813 etwas ändert -- und sie ist jetzt prüfbar, mit
+`HH_FIXED_DT=30` und `tools/frame_compare.py --skip-rows 24`.

@@ -46654,3 +46654,147 @@ Die zwei offenen Punkte in dieser Reihenfolge: erst die 36 nicht zugeordneten Wi
 Speicherbefehl nach `FUN_8c09ccac` trifft dort kein einzelnes Global -- den Fall im Werkzeug
 nachziehen), dann die Verzweigungen innerhalb der zwei Zeichner. Erst danach die Sichtbarkeit
 je Reiter im Port.
+
+## (568) Die Reitermaske aus dem ROM -- und drei Messungen, die nichts maßen
+
+(567)s nächster Schritt waren „die 36 nicht zugeordneten Widgets: der Speicherbefehl trifft dort
+kein einzelnes Global". Diese Vermutung war falsch, und zwar auf die nützlichste Art.
+
+### Der Speicherbefehl trifft sehr wohl ein Global -- es stand nur in einem anderen Register
+
+Alle 95 Aufrufe haben unmittelbar hinter dem `jsr` ein `mov.l r0,@rN`. Bei 39 ist `rN` = r3, bei
+19 = r2, bei **37 = r8**. Und r8 wird so geladen:
+
+```
+8c084292  mov.l  #8c2445e4,r3
+8c084294  mov    r3,r8          <- der Compiler rettet die Adresse in ein
+8c084296  mova   ...                callee-saved Register, damit sie den jsr ueberlebt
+...
+8c0842ac  mov.l  r0,@r8
+```
+
+`mov Rm,Rn` fehlte im Registerverfolger. Ein einziger Befehl -- und mit ihm 36 der 95 Widgets.
+Vier weitere lagen bei `0x8c14da8x` und fielen durch einen zu engen Bereichsfilter
+(`0x8c244000..0x8c247000`); das ist derselbe Globalblock, in dem auch der Menüanker
+`DAT_8c14b73c` liegt. Ergebnis: **94 von 95**, ohne eine einzige Doppelbelegung.
+
+> **Merksatz: „kein Global" hieß hier „ein Register, das ich nicht mitführe".** Die Vermutung in
+> (567) beschrieb den Befund (36 fehlen) korrekt und seine Ursache falsch, und weil sie plausibel
+> klang, hätte sie die Suche in die Datenstrukturen geschickt statt in den Verfolger.
+
+### Ein Nebenfehler, der die halbe Zuordnung verschob
+
+Der Index lief nur bei einem *gelungenen* Treffer weiter. Bei 36 Lücken bekam damit jedes Widget
+nach der ersten Lücke einen zu kleinen Index -- die Zeichnerlisten in (567) waren teilweise
+verschoben. Der Zähler gehört zur Aufrufstelle, nicht zum Erfolg.
+
+### Widget 39 ist gar kein Widget, sondern eine Schleife
+
+Der einzige Aufruf, dessen Speicherziel *berechnet* ist (`mov.l #8c246100,r8; add r3,r8`):
+
+```
+8c084254  mov.l @r15,r3 ; shll2 r3 ; r8 = 0x8c246100 + i*4
+          fr5 = 71.0 - (float)(20*i)      ; fr4 = -4.0 ; fr6 = -0.1
+          jsr FUN_8c09ccac                ; "IngameMenu\savegame_select"
+8c084290  cmp/ge #8 ; bf 8c084254
+```
+
+**Acht** Speicherplätze, y = 71 − 20·i, als Array abgelegt. Der Widgetsatz ist **102** groß, nicht
+95. Ein linearer Befehlsscan sieht davon einen Aufruf -- und das berechnete Ziel ist genau das
+Merkmal, an dem sich der Fall mechanisch erkennen lässt.
+
+### Acht Zeichner, nicht zwei -- und alle vier Reiter benannt
+
+Ein Literalscan nach `FUN_8c0837ac` findet 59 Zeichenaufrufe in acht Funktionen. (567) kannte
+zwei, weil nur `FUN_8c04ddb4`s drei Aufrufe bekannt waren.
+
+| Funktion | Aufrufe | zeichnet u.a. | also |
+|---|---|---|---|
+| `FUN_8c0866a4` | 20 | `DATA_frame`, `savegame_frame`, **alle vier** `TOP_submenu` | DATA + die Reiterleiste |
+| `FUN_8c0854c0` | 16 | `ITEM_frame`, `EquippedWeapon`, die vier `DATA_arrow_*` | ITEM |
+| `FUN_8c087d28` | 8 | `STAT_frame`, `STAT_license`, `STAT_license_angela` | **STAT** |
+| `FUN_8c08bdec` | 7 | `MAP_frame`, `map_zoom_x/a` | MAP |
+
+`FUN_8c087d28` hieß in (567) „der Reiterschieber" -- benannt nach seinem Aufrufer, weil sein
+Inhalt nicht gelesen war. Es ist der STAT-Reiter. Damit ist (567)s offene Frage („wo werden DATA
+und STAT gezeichnet?") beantwortet: sie wurden gezeichnet, nur hatte niemand nachgesehen.
+
+Dazu, aus `FUN_8c087e30`s Sprungtabelle: **`DAT_8c14b740` ist der Reiterselektor** (−1 = keiner),
+und der Anker läuft als Rampe -- `DAT_8c14b73c = DAT_8c14b748 + 80 · DAT_8c14b744` je Bild.
+
+### Im Port
+
+`tools/extract_menu_layout.py --mask` erzeugt `k_widget_tabs[95]`; der Zeichenpass überspringt
+ein Widget, dessen Maske gesetzt ist und den aktiven Reiter nicht enthält. Eine **0 heißt
+ausdrücklich nicht „unsichtbar"**, sondern „von keinem der acht Zeichner angefasst" -- der Rahmen
+gehört dazu. Solche Widgets werden weiter gezeichnet: eine offene Frage darf nicht als Antwort
+auftreten.
+
+### Und dann maßen drei Bildvergleiche hintereinander nichts
+
+Erst waren alle vier Reiterbilder **0 Byte verschieden**. Dann auch „Menü an" gegen „Menü aus".
+Auch A gegen A war 0 -- und *das sah aus wie eine bestandene Kontrolle*. Es war keine: die Bilder
+waren **einfarbig schwarz**, alle 921 600 Pixel. Schwarz gegen Schwarz ist immer gleich.
+
+> **Merksatz: „A gegen A ist gleich" beweist nur, dass der Aufbau deterministisch ist -- nicht,
+> dass er etwas sieht.** (556) hatte die A/A-Kontrolle eingeführt, weil Bildvergleiche instabil
+> waren; sie fängt Rauschen, aber nicht Blindheit. Eine Kontrolle braucht **beide** Arme: einen,
+> der gleich sein muss, und einen, der anschlagen muss.
+
+### Die Ursache: die Konfigurationskopie wanderte
+
+Erste Deutung war „in der Levelszene landet kein Overlay im Bild". Falsch -- es war gar nicht die
+Levelszene. Das Log sagte es wörtlich: `Queued transition to scene 0: browser`, obwohl
+`starting_scene=1` in der übergebenen Datei stand, als ich sie anlegte.
+
+`config_save()` schreibt beim Beenden **jede** Einstellung zurück, auch in die Kopie. Meine eigenen
+`--scene 0`-Kontrollläufe hatten `starting_scene=0` hineingeschrieben; ab da lief die halbe
+Messreihe in einer anderen Szene als die andere Hälfte, ohne dass irgendetwas es meldete. Auch die
+Selbsttests blieben deshalb stumm: sie hängen an `level_scene_init()`.
+
+> **Merksatz: eine Kopie schützt die Originaldatei, nicht die Messreihe.** Der Merksatz war „nie
+> `headhunter.cfg` überschreiben, immer `--config` auf eine Kopie" -- und die Kopie wird genauso
+> zurückgeschrieben. Was das Ergebnis bestimmt, gehört auf die Kommandozeile (`--scene`,
+> `--ahf-index`), nicht in eine Datei, die der Prüfling selbst verändert. Dieselbe Form wie in
+> (514): ein Testaufbau, den der Prüfling verändert, misst sich selbst.
+
+Mit dem zweiten Arm dazu, in der Browser-Szene:
+
+| Vergleich | verschieden | Rolle |
+|---|---|---|
+| DATA gegen DATA | 0,00 % | muss gleich sein |
+| Menü an gegen aus | **76,92 %** | muss anschlagen |
+| DATA gegen ITEM | 8,96 % | die Messung |
+| DATA gegen MAP | 8,15 % | |
+| DATA gegen STAT | 8,62 % | |
+
+Gezeichnet werden jetzt 82 / 78 / 76 / 74 von 102 Widgets statt immer alle. Der Selbsttest prüft
+die Schleife mit: `savegame_select: 8 Zeilen, y von 71.0 bis -69.0, 0 Abstaende neben 20.0`.
+
+### Zwei Nebenbefunde, beide von derselben Sorte
+
+`KMY_MAX_EXTRA_OVERLAYS` war **8**; zehn Module rufen `kmyAddOverlayHook`. Der Überlauf wurde
+kommentarlos verworfen. Jetzt 16 -- und der Überlauf sagt es.
+
+Und der `bspgcol`-Selbsttest meldete `ABWEICHUNG: Cache liess sich nicht bauen` -- für zwei ganz
+verschiedene Lagen: „der Cache ist kaputt" und „in diesem Archiv ist gar keine
+Kollisionsgeometrie geladen, es gibt nichts zu färben". Die zweite ist ein ausfallender Arm, kein
+Fehler; jetzt druckt er `7 Polygone, 0 Vertices` und sagt das auch. Derselbe Mangel wie in (559),
+nur andersherum: dort verbarg eine Bedingung den langweiligen Fall, hier trug er den Namen des
+interessanten.
+
+### Was offen bleibt
+
+* **Die Reiterleiste.** Nur `FUN_8c0866a4` zeichnet alle vier `TOP_submenu`; die anderen drei
+  Zeichner fassen je einen an. Ob die Leiste in jedem Reiter steht, hängt daran, ob
+  `FUN_8c0866a4` immer läuft -- das entscheidet sein Aufrufer `FUN_8c087e30`, dessen
+  Sprungtabelle gelesen, aber nicht auf ihren Zustand zurückverfolgt ist.
+* **In der Levelszene landet kein Overlay im Bild.** Eigenes Thema, aber es macht dort jede
+  Bildmessung wertlos.
+* Weiterhin **keine Texturen** im Widgetpass, und der Startknopf ist nicht verdrahtet.
+
+### Nächster Schritt
+
+`FUN_8c087e30` auf seinen Zustand zurückverfolgen (wer schreibt `DAT_8c14b740`?), damit die
+Reiterleiste belegt statt geraten ist. Danach die fehlenden Overlays in der Levelszene -- das ist
+die Voraussetzung dafür, dass dort überhaupt wieder gemessen werden kann.

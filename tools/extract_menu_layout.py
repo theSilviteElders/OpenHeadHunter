@@ -22,7 +22,19 @@ Befehlsstrom: es verfolgt `mova`+`fmov @r0,frN`, `fldi0`/`fldi1` und die
 PC-relativen Ganzzahlladungen und druckt an jedem `jsr` auf `FUN_8c09ccac`,
 was in `fr4`, `fr5`, `r4` und `r5` steht.
 
-Aufruf:  python3 tools/extract_menu_layout.py [--csv]
+Aufruf:  python3 tools/extract_menu_layout.py [--csv|--drawn|--mask]
+
+Zwei Dinge, die ein linearer Befehlsscan NICHT sieht und die beide erst
+auffielen, als die Zuordnung nicht aufging:
+
+  * Aufruf 39 (`savegame_select`) steht in einer SCHLEIFE
+    (`0x8c084254..0x8c084290`, `cmp/ge #8`): acht Widgets, y = 71 - 20*i,
+    abgelegt als Array `0x8c246100[i]`. Der Satz ist 102 Widgets gross,
+    nicht 95. Es ist zugleich der einzige Aufruf, dessen Speicherziel
+    BERECHNET ist -- daran laesst er sich mechanisch erkennen.
+  * Der Erbauer legt das Zielglobal ueber `mov r3,r8` in ein
+    callee-saved Register (es muss den `jsr` ueberleben). Ohne diesen
+    einen Befehl im Verfolger blieben 36 der 95 unzugeordnet.
 """
 import os
 import struct
@@ -116,25 +128,51 @@ def scan(b):
 
 
 
-# ── Wer wird gezeichnet? ────────────────────────────────────────────────
+# ── Wer wird gezeichnet? ───────────────────────────────────
 #
 # `FUN_8c083bcc` legt jedes Widget an und speichert den Zeiger in ein
 # eigenes Global. `FUN_8c0837ac(.., .., widget)` ist der Zeichenaufruf: es
 # addiert den gemeinsamen Menueanker `DAT_8c14b73c` zur x-Position, schreibt
-# die Matrix und reicht das Objekt weiter. Der Zeiger kommt dabei IMMER so:
+# die Matrix und reicht das Objekt weiter. Der Zeiger kommt so:
 #
 #     mov.l <literal>,rN     ; rN = die ADRESSE des Globals
-#     mov.l @rN,r4           ; r4 = der Widgetzeiger
+#     mov.l @rN,r4           ; r4 = der Widgetzeiger   (auch @(disp,rN))
 #     jsr   FUN_8c0837ac
 #
 # Also laesst sich aus jedem Zeichenaufruf das Global und damit der
 # Widgetindex zurueckrechnen -- die Sichtbarkeit je Reiter kommt aus dem
 # ROM, nicht aus den Namen.
+#
+# Korrektur zu (567): dort standen ZWEI Zeichner (`FUN_8c08bdec`,
+# `FUN_8c0854c0`), weil nur die zwei Namen aus `FUN_8c04ddb4` bekannt
+# waren. Ein Literalscan nach `FUN_8c0837ac` findet 59 Zeichenaufrufe in
+# ACHT Funktionen -- darunter die beiden fehlenden Reiter. `FUN_8c087d28`
+# hiess in (567) "der Schieber"; es ist der STAT-Reiter.
+DRAWERS = [
+    ('FUN_8c0866a4', 0x8C0866A4, 0x8C087354, 'DATA'),   # + die Reiterleiste
+    ('FUN_8c0854c0', 0x8C0854C0, 0x8C086056, 'ITEM'),
+    ('FUN_8c08bdec', 0x8C08BDEC, 0x8C08C47C, 'MAP'),
+    ('FUN_8c087d28', 0x8C087D28, 0x8C087E30, 'STAT'),
+    ('FUN_8c086326', 0x8C086326, 0x8C0866A4, 'MAP'),    # bsr aus FUN_8c0866a4
+    ('FUN_8c087998', 0x8C087998, 0x8C087D28, 'ITEM'),   # bsr aus FUN_8c087e30
+    ('FUN_8c08bc4c', 0x8C08BC4C, 0x8C08BD1C, 'MAP'),    # bsr aus FUN_8c08bdec
+    ('FUN_8c08bd1c', 0x8C08BD1C, 0x8C08BDEC, 'MAP'),    # bsr aus FUN_8c08bdec
+]
+TABS = ('DATA', 'ITEM', 'MAP', 'STAT')
+
 DRAW = 0x8C0837AC
 
 
 def build_globals(b):
-    """Global-Adresse -> Widgetindex, in Baureihenfolge."""
+    """Global-Adresse -> Widgetindex, in Baureihenfolge.
+
+    Der Erbauer legt das Zielglobal NICHT immer direkt an: der Compiler
+    laedt es nach r3 und schiebt es mit `mov r3,r8` in ein callee-saved
+    Register, damit es den `jsr` ueberlebt. Ohne `mov Rm,Rn` blieben
+    genau diese 36 der 95 Widgets unzugeordnet. Ein Ziel, das aus einer
+    RECHNUNG stammt (`add r3,r8`), ist kein einzelnes Global, sondern ein
+    ARRAY -- das ist der Schleifenfall, siehe `array_stores`.
+    """
     out, idx, gr = {}, 0, {}
     a, pend = BUILDER[0], -1
     while a < BUILDER[1]:
@@ -142,37 +180,84 @@ def build_globals(b):
         pc4 = (a + 4) & ~3
         if (w >> 12) == 0xD:
             gr[(w >> 8) & 0xF] = u32(b, pc4 + (w & 0xFF) * 4)
+        elif (w & 0xF00F) == 0x6003:                 # mov Rm,Rn
+            m, n = (w >> 4) & 0xF, (w >> 8) & 0xF
+            if m in gr:
+                gr[n] = gr[m]
+            else:
+                gr.pop(n, None)
+        elif (w & 0xF00F) == 0x300C:                 # add Rm,Rn -> berechnet
+            gr.pop((w >> 8) & 0xF, None)
         elif (w & 0xF0FF) == 0x400B:
             if gr.get((w >> 8) & 0xF) == CREATE:
                 pend = a          # ab hier den Speicherbefehl suchen
         elif pend >= 0 and (w & 0xF00F) == 0x2002 and (w & 0x00F0) == 0x0000:
             g = gr.get((w >> 8) & 0xF)      # mov.l r0,@rN
-            if g and 0x8C244000 <= g < 0x8C247000:
+            # Zwei getrennte Globalbloecke: 0x8c244xxx-0x8c246xxx traegt die
+            # Masse, 0x8c14dxxx die vier DATA-Pfeile (derselbe Block, in dem
+            # auch der Menueanker DAT_8c14b73c liegt). Ein zu enger Filter
+            # sah wie ein Verfolgerfehler aus und war einer der Reichweite.
+            if g and 0x8C140000 <= g < 0x8C300000:
                 out[g] = idx
-                idx += 1
-                pend = -1
+            idx += 1
+            pend = -1
         a += 2
     return out
 
 
 def drawn_by(b, lo, hi):
-    """Globals, die eine Funktion an FUN_8c0837ac reicht, in Reihenfolge."""
+    """Globals, die eine Funktion an FUN_8c0837ac reicht, in Reihenfolge.
+
+    Der Zeiger kommt nicht nur als `mov.l @Rm,Rn`: viele Stellen laden ihn
+    als `mov.l @(disp,Rm),Rn` aus einem Feld weiter hinten im selben Block
+    (so liegen die vier `DATA_arrow_*`). Und `mov Rm,Rn` muss auch hier
+    mitgefuehrt werden, aus demselben Grund wie im Erbauer.
+    """
     out, gr, src = [], {}, {}
     a = lo
     while a < hi:
         w = u16(b, a)
         pc4 = (a + 4) & ~3
+        n, m = (w >> 8) & 0xF, (w >> 4) & 0xF
         if (w >> 12) == 0xD:
-            gr[(w >> 8) & 0xF] = u32(b, pc4 + (w & 0xFF) * 4)
-            src.pop((w >> 8) & 0xF, None)
+            gr[n] = u32(b, pc4 + (w & 0xFF) * 4)
+            src.pop(n, None)
+        elif (w & 0xF00F) == 0x6003:            # mov Rm,Rn
+            if m in gr:
+                gr[n] = gr[m]
+            else:
+                gr.pop(n, None)
+            if m in src:
+                src[n] = src[m]
+            else:
+                src.pop(n, None)
         elif (w & 0xF00F) == 0x6002:            # mov.l @Rm,Rn
-            m, n = (w >> 4) & 0xF, (w >> 8) & 0xF
             src[n] = gr.get(m)
             gr.pop(n, None)
-        elif (w & 0xF0FF) == 0x400B and gr.get((w >> 8) & 0xF) == DRAW:
+        elif (w & 0xF000) == 0x5000:            # mov.l @(disp,Rm),Rn
+            g = gr.get(m)
+            src[n] = (g + (w & 0xF) * 4) if g else None
+            gr.pop(n, None)
+        elif (w & 0xF00F) == 0x000E:            # mov.l @(r0,Rm),Rn -> berechnet
+            gr.pop(n, None)
+            src.pop(n, None)
+        elif (w & 0xF0FF) == 0x400B and gr.get(n) == DRAW:
             out.append(src.get(4))
         a += 2
     return out
+
+
+def tab_masks(b):
+    """Widgetindex -> Reitermaske (Bit 0 DATA, 1 ITEM, 2 MAP, 3 STAT)."""
+    gmap = build_globals(b)
+    mask = {}
+    for _name, lo, hi, tab in DRAWERS:
+        bit = 1 << TABS.index(tab)
+        for g in drawn_by(b, lo, hi):
+            i = gmap.get(g)
+            if i is not None:
+                mask[i] = mask.get(i, 0) | bit
+    return mask
 
 
 def main():
@@ -182,15 +267,28 @@ def main():
         rows = scan(b)
         print('%d Globals in Baureihenfolge zugeordnet (von %d Widgets)'
               % (len(gmap), len(rows)))
-        for name, lo, hi in (('FUN_8c08bdec', 0x8C08BDEC, 0x8C08C47C),
-                             ('FUN_8c0854c0', 0x8C0854C0, 0x8C086056)):
+        for name, lo, hi, tab in DRAWERS:
             d = drawn_by(b, lo, hi)
-            print('\n%s: %d Zeichenaufrufe' % (name, len(d)))
+            print('\n%s (%s): %d Zeichenaufrufe' % (name, tab, len(d)))
             for g in d:
                 i = gmap.get(g)
-                nm = rows[i][4] if (i is not None and i < len(rows)) else '?'
+                nm = ((rows[i][3] or '') + (rows[i][4] or '')
+                      if i is not None and i < len(rows) else '?')
                 print('   %-12s -> %-4s %s'
                       % (hex(g) if g else '?', i if i is not None else '?', nm))
+        return 0
+    if '--mask' in sys.argv:
+        rows = scan(b)
+        mask = tab_masks(b)
+        print('/* erzeugt von tools/extract_menu_layout.py --mask */')
+        print('static const unsigned char k_widget_tabs[%d] = {' % len(rows))
+        for i in range(0, len(rows), 12):
+            print('    ' + ' '.join('0x%02x,' % mask.get(k, 0)
+                                    for k in range(i, min(i + 12, len(rows)))))
+        print('};')
+        n = sum(1 for i in range(len(rows)) if mask.get(i))
+        print('/* %d von %d Widgets werden von mindestens einem Reiter'
+              ' gezeichnet */' % (n, len(rows)))
         return 0
     rows = scan(b)
     as_csv = '--csv' in sys.argv

@@ -4519,7 +4519,23 @@ void bspg_vcol_selftest(void)
         return;
     }
     if (!bspg_build_vertex_colours()) {
-        fprintf(stderr, "[bspgcol-test] ABWEICHUNG: Cache liess sich nicht bauen\n");
+        /* Zwei ganz verschiedene Gruende, und der eine ist langweilig:
+         * ohne geladene Kollisionsgeometrie gibt es nichts zu faerben --
+         * das ist ein ausfallender Arm, kein Fehler. Vorher hiess beides
+         * "ABWEICHUNG", und ein Lauf im falschen Archiv sah aus wie ein
+         * kaputter Cache. */
+        int total = 0, p2, s2;
+        for (p2 = 0; p2 < g_bspg.coll_poly_count; p2++)
+            for (s2 = 0; s2 < g_bspg.coll_polys[p2].n_sub_polys; s2++)
+                if (g_bspg.coll_polys[p2].sub_polys[s2].verts)
+                    total += g_bspg.coll_polys[p2].sub_polys[s2].vert_count;
+        if (total <= 0)
+            fprintf(stderr, "[bspgcol-test] %d Polygone, %d Vertices -- keine "
+                    "Kollisionsgeometrie geladen, Arm faellt aus\n",
+                    g_bspg.coll_poly_count, total);
+        else
+            fprintf(stderr, "[bspgcol-test] ABWEICHUNG: %d Vertices da, Cache "
+                    "liess sich trotzdem nicht bauen (malloc?)\n", total);
         return;
     }
     for (pi = 0; pi < g_bspg.coll_poly_count; pi++) {

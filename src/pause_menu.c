@@ -113,8 +113,43 @@ static const PmWidget k_widgets[] = {
     { "IngameMenu\\", "map_zoom_a", { 185.0f, 0.0f, 1.0f } },
     { "IngameMenu\\", "EquippedWeapon", { 221.0f, -27.0f, -0.009999999776482582f } },
     { "hud\\", "infinite", { 221.0f, -27.0f, 1.0f } },
+
+    /* Eintrag 39 (`savegame_select`) ist der Rumpf einer SCHLEIFE, nicht
+     * ein Widget: `FUN_8c083bcc` laeuft ihn achtmal
+     * (`0x8c084254..0x8c084290`, `cmp/ge #8`) und legt die Zeiger als
+     * Array bei `0x8c246100[i]` ab -- y = 71 - 20*i. Ein linearer
+     * Befehlsscan sieht davon einen Aufruf; der Widgetsatz ist also 102
+     * gross, nicht 95. Die sieben fehlenden stehen HINTEN, damit die
+     * Indizes 0..94 und mit ihnen `k_widget_tabs` gueltig bleiben. */
+    { "IngameMenu\\", "savegame_select", { -4.0f, 51.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, 31.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, 11.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, -9.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, -29.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, -49.0f, -0.10000000149011612f } },
+    { "IngameMenu\\", "savegame_select", { -4.0f, -69.0f, -0.10000000149011612f } },
 };
 #define PM_WIDGET_COUNT ((int)(sizeof(k_widgets) / sizeof(k_widgets[0])))
+
+/* Welcher Reiter zeichnet welches Widget -- Bit 0 DATA, 1 ITEM, 2 MAP,
+ * 3 STAT. Erzeugt mit `tools/extract_menu_layout.py --mask`, das jeden
+ * `jsr FUN_8c0837ac` im ROM auf sein Widgetglobal zurueckrechnet.
+ *
+ * Eine 0 heisst NICHT "unsichtbar", sondern "von keinem der acht
+ * gefundenen Zeichner angefasst" -- der Rahmen (`TOP_frame`, `BACK_*`,
+ * `BOTTOM_*`) gehoert dazu und wird offenbar anderswo gezeichnet. Der
+ * Zeichenpass behandelt 0 deshalb als "immer zeigen": eine offene Frage
+ * darf nicht als Antwort auftreten. */
+static const unsigned char k_widget_tabs[95] = {
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x01, 0x01, 0x01, 0x0f, 0x01,
+    0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x02, 0x02, 0x04,
+    0x04, 0x01, 0x01, 0x00, 0x0e, 0x00, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x02, 0x02, 0x02, 0x02,
+    0x00, 0x00, 0x08, 0x08, 0x08, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x01, 0x01, 0x02, 0x04, 0x04, 0x04, 0x04, 0x00, 0x02,
+};
 
 /* Die Meshes. Ein Modell je EINDEUTIGEM Namen -- `TOP_submenu` kommt
  * viermal vor (die vier Reiterknoepfe), `TOP_submenu_plate` ebenso, und
@@ -237,6 +272,19 @@ static int pm_force(void)
     if (on < 0) { const char *e = getenv("HH_PAUSEMENU_FORCE"); on = (e && *e != '0'); }
     return on;
 }
+
+/* `HH_PAUSEMENU_TAB=0..3` waehlt beim Erzwingen den Reiter -- ohne das
+ * zeigt der Schalter immer nur DATA, und die Reitermaske waere nicht zu
+ * sehen, also auch nicht zu widerlegen. */
+static void pm_force_tab(void)
+{
+    static int done;
+    const char *e;
+    if (done) return;
+    done = 1;
+    e = getenv("HH_PAUSEMENU_TAB");
+    if (e && *e >= '0' && *e <= '3') g_tab = (PmTab)(*e - '0');
+}
 static int g_drawn_widgets;    /* fuer den Selbsttest */
 
 int pause_menu_drawn_widgets(void) { return g_drawn_widgets; }
@@ -248,6 +296,7 @@ static void pause_menu_draw(void)
 
     g_drawn_widgets = 0;
     if (!g_open && !pm_force()) return;
+    if (!g_open) pm_force_tab();
     if (kmyOverlaySuppressed()) return;
     kmyGetDisplayRegionSize(&vw, &vh);
     if (vw <= 0) vw = 640;
@@ -269,6 +318,9 @@ static void pause_menu_draw(void)
         float ox, oy;
         int si;
         if (g_widget_model[i] < 0) continue;
+        if (i < (int)sizeof(k_widget_tabs) && k_widget_tabs[i]
+            && !(k_widget_tabs[i] & (1 << (int)g_tab)))
+            continue;
         m = g_model[g_widget_model[i]];
         if (!m) continue;
         ox = cx + k_widgets[i].pos[0] * sc;
@@ -306,6 +358,19 @@ static void pause_menu_draw(void)
     glEnable(GL_TEXTURE_2D);
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+
+    /* Einmal je Lauf, und zwar UNBEDINGT: eine Zeile, die nur bei
+     * gezeichneten Widgets kaeme, macht "gar nicht gerufen" von "mit
+     * leerer Liste gerufen" ununterscheidbar -- derselbe Fehler wie in
+     * (559). Hier faellt sofort auf, wenn der Reiter nicht anschlaegt. */
+    {
+        static long n;
+        if (n % 200 == 0)
+            fprintf(stderr, "[pause] Bild %ld, Reiter %d: %d von %d Widgets "
+                    "gezeichnet\n", n, (int)g_tab, g_drawn_widgets,
+                    PM_WIDGET_COUNT);
+        n++;
+    }
 }
 
 static void pause_menu_install_draw(void)
@@ -390,7 +455,28 @@ void pause_menu_selftest(void)
 
     /* --- die Tabelle, archivunabhaengig --- */
     fprintf(stderr, "[pause-test] Tabelle: %d Eintraege\n", pause_menu_widget_count());
-    pm_chk(pause_menu_widget_count() == 95, "95 Eintraege, wie FUN_8c083bcc Aufrufe hat");
+    /* 95 AUFRUFSTELLEN, aber 102 Widgets: Aufruf 39 liegt in einer
+     * Schleife ueber acht Speicherplaetze. Die Zahl 95 stand hier, solange
+     * "eine Aufrufstelle = ein Widget" galt. */
+    pm_chk(pause_menu_widget_count() == 102,
+           "102 Eintraege: 95 Aufrufstellen, eine davon achtfach");
+    {   /* Und die acht muessen wirklich acht verschiedene Hoehen haben --
+         * sonst haette die Schleife acht Widgets uebereinander gelegt. */
+        int i, n = 0; float y[8]; int bad = 0;
+        for (i = 0; i < pause_menu_widget_count(); i++) {
+            float p[3];
+            const char *nm = pause_menu_widget_name(i);
+            if (!nm || strcmp(nm, "savegame_select") != 0) continue;
+            if (pause_menu_widget_pos(i, p) && n < 8) y[n++] = p[1];
+        }
+        for (i = 1; i < n; i++)
+            if (y[i - 1] - y[i] < 19.9f || y[i - 1] - y[i] > 20.1f) bad++;
+        fprintf(stderr, "[pause-test] savegame_select: %d Zeilen, y von %.1f "
+                "bis %.1f, %d Abstaende neben 20.0\n",
+                n, n ? y[0] : 0.0f, n ? y[n - 1] : 0.0f, bad);
+        pm_chk(n == 8, "acht Speicherplaetze, wie cmp/ge #8 verlangt");
+        pm_chk(bad == 0, "und alle exakt 20 Einheiten auseinander");
+    }
 
     {   /* Die vier Reiterknoepfe: gleicher Name, exakt PM_TAB_SPACING Abstand.
          * Das ist die Zahl, aus der die Reiterordnung ueberhaupt abgelesen
@@ -433,6 +519,31 @@ void pause_menu_selftest(void)
                 "%d mit y<0\n", lo, hi, neg_x, neg_y);
         pm_chk(neg_x > 0 && neg_y > 0, "das Layout ist um 0 zentriert, nicht linksbuendig");
         pm_chk(lo > -400.0f && hi < 400.0f, "alles liegt in einer halben Bildbreite");
+    }
+
+    /* --- die Reitermaske --- */
+    {   /* Jedes Widget, das ein Reiterzeichner anfasst, gehoert zu
+         * mindestens einem Reiter -- und die vier Reiter duerfen sich
+         * nicht als eine einzige Menge herausstellen: dann waere die
+         * Rueckrechnung auf den Widgetindex kollabiert. */
+        int t, i, any = 0, all_same = 1, n[PM_TAB_COUNT];
+        for (t = 0; t < PM_TAB_COUNT; t++) {
+            n[t] = 0;
+            for (i = 0; i < (int)sizeof(k_widget_tabs); i++)
+                if (k_widget_tabs[i] & (1 << t)) n[t]++;
+        }
+        for (i = 0; i < (int)sizeof(k_widget_tabs); i++) {
+            if (k_widget_tabs[i]) any++;
+            if (k_widget_tabs[i] && k_widget_tabs[i] != 0x0f) all_same = 0;
+        }
+        fprintf(stderr, "[pause-test] Reitermaske: DATA %d, ITEM %d, MAP %d, "
+                "STAT %d; %d von %d Widgets zugeordnet (Tabelle: %d)\n",
+                n[0], n[1], n[2], n[3], any, (int)sizeof(k_widget_tabs),
+                PM_WIDGET_COUNT);
+        pm_chk(any > 0, "die Maske ist nicht leer");
+        pm_chk(!all_same, "die vier Reiter sind verschiedene Mengen");
+        for (t = 0; t < PM_TAB_COUNT; t++)
+            pm_chk(n[t] > 0, "jeder Reiter zeichnet mindestens ein Widget");
     }
 
     /* --- der Reiterzustand --- */

@@ -152,7 +152,15 @@ DRAWERS = [
     ('FUN_8c0866a4', 0x8C0866A4, 0x8C087354, 'DATA'),   # + die Reiterleiste
     ('FUN_8c0854c0', 0x8C0854C0, 0x8C086056, 'ITEM'),
     ('FUN_8c08bdec', 0x8C08BDEC, 0x8C08C47C, 'MAP'),
-    ('FUN_8c087d28', 0x8C087D28, 0x8C087E30, 'STAT'),
+    # KEIN Reiter: `FUN_8c087d28` ist der SCHIEBER, wie (567) sagte -- (568)
+    # taufte es "STAT", weil es STAT_frame/STAT_license zeichnet, und las
+    # dabei nur den Rumpf. Sein KOPF sagt, was es ist: `DAT_8c14da98` == 0
+    # -> sofort `bra` ans Ende (ein Aktivschalter: ein Leser hier, zwei
+    # Schreiber in der Schiebeverwaltung), danach wickelt es den Anker
+    # `DAT_8c14b73c` mit +-0x280 um, also genau eine Bildschirmbreite. Es
+    # zeichnet STAT-Inhalt, weil STAT am Umbruchpunkt der Nachbar von MAP
+    # ist -- nicht, weil es der STAT-Reiter waere.
+    ('FUN_8c087d28', 0x8C087D28, 0x8C087E30, None),
     ('FUN_8c086326', 0x8C086326, 0x8C0866A4, 'DATA'),   # bsr aus FUN_8c0866a4
     ('FUN_8c087998', 0x8C087998, 0x8C087D28, None),     # bsr aus FUN_8c087e30,
                                                         # dem SCHIEBER -- welcher

@@ -46889,3 +46889,70 @@ Gemessen, mit beiden Kontrollarmen aus (568):
 Der Sonst-Zweig: DATA und STAT auseinanderzuhalten braucht die Stelle, an der das ROM sie
 trennt -- sie liegt nicht in den Zeichnern. Naheliegend ist `FUN_8c087e30`s eigene Sprungtabelle
 (dort gibt es alle vier Fälle) oder ein zweiter Zustand neben `DAT_8c14b730`.
+
+## (570) Zurückgenommen: `FUN_8c087d28` ist der Schieber, nicht der STAT-Reiter -- (567) hatte recht
+
+(569)s nächster Schritt war die Stelle, an der das ROM DATA und STAT trennt. Der Weg dahin fing
+bei `FUN_8c04ddb4` an, und der erste Blick dorthin warf eine eigene Behauptung um.
+
+### Die drei Zeichner laufen unbedingt
+
+```
+8c04ddd6  jsr FUN_8c073980          ; welcher Spielmodus?
+8c04dddc  cmp/eq #2,r0 ; bf ...     ; nur: ist das Pausenmenue offen?
+8c04dde0  jsr FUN_8c08bdec          ; MAP
+8c04dde6  jsr FUN_8c0854c0          ; ITEM
+8c04ddec  jsr FUN_8c087d28          ; ...
+```
+
+Kein Reiterzweig dazwischen -- alle drei laufen in jedem Bild. Dann kann der dritte nicht „der
+STAT-Reiter" sein, denn sonst wäre STAT immer sichtbar. Also: den Funktionskopf lesen.
+
+### Der Kopf sagt in sechs Befehlen, was die Funktion ist
+
+```
+8c087d2e  mov.l @<8c14da98>,r2 ; tst r2,r2 ; bf +2
+8c087d36  bra  8c087e16                       <- bei 0: sofort raus
+...
+8c087d5c  DAT_8c14b73c < 0 ?  ->  += 0x280    <- den Anker umwickeln
+```
+
+`DAT_8c14da98` ist ein Aktivschalter in Reinform: **ein** Leser (hier), **zwei** Schreiber, beide
+in der Schiebeverwaltung (`FUN_8c087998`, `FUN_8c087e30`). Und `0x280` ist 640, eine volle
+Bildschirmbreite -- der Umbruch des Menüankers.
+
+**`FUN_8c087d28` ist der Reiterschieber.** Genau das stand in (567), aus seinem Aufrufer
+erschlossen. (568) hat es zu „STAT" umgetauft, weil es `STAT_frame`/`STAT_license` zeichnet --
+und das tut es, weil STAT am Umbruchpunkt der Nachbar von MAP ist.
+
+> **Merksatz: der Rumpf sagt, was eine Funktion anfasst; der Kopf sagt, was sie IST.** (567)s
+> Merksatz war „eine Funktion benennt sich über das, was sie anfasst" -- richtig, und hier
+> genau die Falle: die Widgetnamen im Rumpf sind ein starkes Signal, und sechs Befehle am
+> Anfang schlagen es. Ich hatte in der Mitte zu lesen angefangen, bei den Zeichenaufrufen.
+
+### Was das kostet, und warum ich es trotzdem so lasse
+
+Ohne diesen Zeichner hat **STAT keinen belegten Reiterzeichner mehr**: `STAT_frame`,
+`STAT_license`, `STAT_license_angela` verlieren ihre Maske und werden wieder immer gezeichnet.
+Die Maske fällt von 43 auf 40 von 95, und der STAT-Reiter sieht im Port aus wie „ungefiltert".
+
+Die Alternative wäre, die drei über ihren **Namen** zuzuordnen. Das ist offensichtlich richtig
+und trotzdem kein Beleg -- und (568) hat die Regel selbst aufgestellt: eine offene Frage darf
+nicht als Antwort auftreten. Der Selbsttest hält sie sichtbar, statt sie in einen grünen Haken
+zu verrechnen:
+
+```
+[pause-test] Reitermaske: MAP 12, DATA 22, ITEM 17, STAT 0; 40 von 95 zugeordnet
+[pause-test] Reiter 3 hat KEIN eigenes Widget -- kein belegter Zeichner
+```
+
+Die Prüfung fordert deshalb „höchstens ein Reiter ohne belegten Zeichner", nicht „jeder Reiter
+hat einen". Ein Test, der den erreichten Stand festschreibt, ist kein Test; einer, der das
+Fehlende benennt, schon.
+
+### Nächster Schritt
+
+Den STAT-Zeichner finden. `FUN_8c04ddb4` ruft ihn nicht, also kommt er -- wie DATA -- über
+`FUN_8c087e30`s Sprungtabelle. Dort steht bei `== 3` ein `bsr FUN_8c087998`, und genau diese
+Funktion schreibt den Aktivschalter des Schiebers. Ob sie beides tut oder ob der STAT-Inhalt
+noch woanders herkommt, ist die Frage.

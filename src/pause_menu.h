@@ -25,11 +25,24 @@
  *                       also die vollstaendige Reiterleiste
  *   FUN_8c0854c0  ITEM  16   (+ bsr FUN_8c087998: die Waffenanzeige)
  *   FUN_8c08bdec  MAP    7   (+ bsr FUN_8c08bc4c/FUN_8c08bd1c: MAP_arrows)
- *   FUN_8c087d28  STAT   8   -- in (567) "der Reiterschieber" genannt,
- *                       weil nur sein Aufrufer bekannt war; es zeichnet
- *                       STAT_frame/STAT_license/STAT_license_angela.
+ *   FUN_8c087d28  der SCHIEBER, 8 Zeichenaufrufe. (568) taufte es "der
+ *                       STAT-Reiter", weil es STAT_frame/STAT_license
+ *                       zeichnet -- gelesen war nur sein RUMPF. Sein KOPF
+ *                       sagt, was es ist: `DAT_8c14da98 == 0` -> sofort
+ *                       `bra` ans Ende (ein Aktivschalter: ein Leser hier,
+ *                       zwei Schreiber in der Schiebeverwaltung), danach
+ *                       wickelt es den Anker mit +-0x280 um, also genau
+ *                       eine Bildschirmbreite. (567) hatte recht.
+ *                       Welcher Zeichner den STAT-Reiter im Normalbetrieb
+ *                       fuellt, ist damit wieder OFFEN: STAT ist der
+ *                       einzige Reiter ohne zugeordnetes Widget.
  *
- * `DAT_8c14b740` ist der Reiterselektor (-1 = keiner). `FUN_8c087e30`
+ * `FUN_8c04ddb4` ruft bei Modus 2 die drei UNBEDINGT, ohne Reiterzweig --
+ * MAP, ITEM und den Schieber. DATA kommt ueber `FUN_8c087e30`.
+ *
+ * `DAT_8c14b740` ist NICHT der aktive Reiter (das ist `DAT_8c14b730`,
+ * von allen vier Zeichnern gelesen), sondern der, von dem ein LAUFENDER
+ * Schiebevorgang ausgeht; -1 heisst "steht still". `FUN_8c087e30`
  * verzweigt darauf: 1 -> FUN_8c0866a4, 3 -> FUN_8c087998, 0 und 2 setzen
  * je eine Anforderungsflagge (`DAT_8c14d758`/`DAT_8c14d75c`). Der Anker
  * selbst laeuft als Rampe: `DAT_8c14b73c = DAT_8c14b748 + 80 *

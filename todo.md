@@ -46103,3 +46103,65 @@ Raumladepfad, den dieser Port beim Kaltstart nicht erreicht.
 
 Das steht hier, weil „44 Aufrufstellen im Korpus" und „feuert im Lauf" zwei verschiedene
 Aussagen sind, und nur die erste belegt ist.
+
+---
+
+## (561) `API[616]`: „no enemy table exists on this port" -- doch, seit (513)/(521)
+
+Weiter durch die Trefferliste von `tools/stale_refusals.py`. `API[616]`
+(`broadcast_player_position_to_all_enemies`) trug:
+
+> „Ground-truthed via FUN_8c02af7c. **No enemy table exists on this port**, so correct empty
+> shape already."
+
+Der Rumpf war seit (216) bis auf die letzte Zeile gelesen:
+
+```
+p = *(vec3*)0x8c2e1a64 (Heldenposition); p.y += 80.0
+*(vec3*)0x8c14b0d0 = p     der zuletzt bekannte Ort des Helden
+*(vec3*)0x8c235588 = p     12 Byte vor dem globalen Alarmpegel
+fuer JEDEN Gegner:  FUN_8c05ddcc(e, 2)   und   *(vec3*)(e+0x4bb0) = p
+```
+
+### Die Antwort stand zwölf Zeilen unter einer anderen Absage
+
+`asb_alert_enemies_at(at, radius, mode, ignore_los)` gibt es seit dem Alarmsystem, und der
+Kommentar an `asb_fake_soldier_alert()` buchstabiert die Zuordnung bereits aus:
+
+> „Ein globaler Alarm ist dort `radius = unendlich, mode = 0, ignore_los = 1` -- die drei
+> Einstellungen, die ‚jeder, ohne Sichtprüfung' bedeuten."
+
+Das ist der **Zwilling** dieser Funktion: `FUN_8c05da66` ist `FUN_8c02af7c` Instruktion für
+Instruktion, mit demselben `80.0f`, denselben zwei Globals, derselben Schleife und demselben
+`+0x4bb0` -- nur ORt er 4 statt 2. Er ist seit (521) über
+`fake_soldier_set_alert_fn()` verdrahtet. **Die eine Hälfte des Paares lief seit Wochen, die
+andere galt als unmöglich.**
+
+> **Merksatz: wenn zwei Funktionen als ZWILLINGE dokumentiert sind, ist die Verdrahtung der
+> einen ein Befund über die andere.** Der Zwillingsbefund stand in `api_616`s eigenem Kommentar
+> -- es fehlte nur der Schritt, ihn auf die eigene Absage anzuwenden.
+
+Die Erhöhung ist dieselbe Konstante wie dort, `FAKE_SOLDIER_ALERT_EYE` (aus `0x8c05daac`).
+
+### Benannte Abweichung
+
+Die DC kennt **zwei Alarmgeschmäcker**, die sich in genau einem Bit unterscheiden (Wert 2 hier,
+4 beim Zwilling). `asb_alert_enemies_at()` führt statt der Bits eine **Alarmstufe** je Gegner
+und legt beide auf Stufe 2 -- die Unterscheidung fällt weg. Das ist eine Entscheidung des
+Alarmmodells, nicht dieses Handlers; wer die zwei Geschmäcker trennt, trennt sie dort.
+
+### Gemessen
+
+`HH_ALERT_TEST=1` (der bestehende Arm des Alarmpfads) unverändert grün. `API[616]` fügt über
+`asb_alert_enemies_at()` hinaus nur zwei Dinge hinzu -- die Erhöhung um 80 und den unendlichen
+Radius --, beide identisch mit dem bereits geprüften Zwillingspfad. **Vier cd1-Aufrufstellen in
+vier Skripten.**
+
+Balken 3: **53,8 % → 54,0 % (333 → 334)**.
+
+### Nächster Schritt
+
+Die Trefferliste weiter: `API[404]` (`seq_puzzle`), `API[434]` (`acm_play`), `API[439]`
+(`indicator`). Und für jede geprüfte Absage, die weiter gilt, eine `INERT:`-Marke setzen --
+`stale_refusals.py` zeigt in der Spalte `geprueft`, dass das bislang nur bei `API[590]` steht,
+und ohne die Marke wird derselbe Handler beim nächsten Durchgang wieder angesehen.

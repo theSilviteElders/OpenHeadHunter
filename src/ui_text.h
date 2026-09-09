@@ -134,4 +134,7 @@ void ui_text_clear_screen_text(void);
 void ui_text_draw_now(const char *font, int x, int y,
                       unsigned int argb, const char *text);
 
+/* Breite einer Zeile im 640x480-Raster, gleiche Schriftauswahl. */
+float ui_text_measure(const char *font, const char *text);
+
 #endif /* UI_TEXT_H */

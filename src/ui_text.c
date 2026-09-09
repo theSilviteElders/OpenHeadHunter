@@ -479,6 +479,19 @@ static void ui_text_overlay(void)
     counter_widget_render();
 }
 
+/* Die Breite einer Zeile im 640x480-Raster, mit derselben Schriftauswahl
+ * wie `ui_text_draw_now()`. Gebraucht wird sie, um zu pruefen, ob eine
+ * Menuezeile in ihre Spalte passt -- eine Frage, die sich aus einem
+ * Differenzbild nicht beantworten laesst. 0, wenn die Schrift fehlt. */
+float ui_text_measure(const char *font, const char *text)
+{
+    const Font2DFont *f;
+    if (!text || !*text) return 0.0f;
+    f = screen_font(font ? font : "");
+    if (!f) return 0.0f;
+    return font2d_text_width(f, text, 1.0f);
+}
+
 void ui_text_draw_now(const char *font, int x, int y,
                       unsigned int argb, const char *text)
 {

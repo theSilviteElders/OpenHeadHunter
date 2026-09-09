@@ -185,6 +185,7 @@ int  pause_menu_text_slots(void);
 int  pause_menu_slot_info(int i, int *tab, int *x, int *y, unsigned int *argb,
                           const char **font);
 void pause_menu_set_slot_text(int i, const char *s);
+float pause_menu_text_width(const char *font, const char *text);
     /* der Anker selbst, in Menueeinheiten */        /* 0 = angekommen, sonst der Rest */
 
 int  pause_menu_widget_count(void);  /* wie viele Eintraege die Tabelle hat */

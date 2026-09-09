@@ -48467,3 +48467,69 @@ Freischaltung (`API[301]`/`API[595]`), Texte in fünf Sprachen und jetzt der
 geprüfte Parser sind da; es fehlt der Zeichner — Liste (`FUN_8c11bba8`,
 zentriert in einem 0xa2 breiten Kasten, siehe (587)) und Seitenansicht
 (`FUN_8c11c090`, 0x23a×0x160, x-Ursprung 250 bzw. 340 mit Bild).
+
+## (592) `0x23a` war der rechte Rand, nicht die Breite
+
+`txt_doc_layout()` (`src/txt_layout.c`) baut die zweite Hälfte von
+`FUN_8c0e8854` nach: den Umbruch. Der Parser lieferte bisher nur farbige
+Abschnitte; was auf eine Seite passt, entschied niemand.
+
+Der Algorithmus, aus dem dekompilierten C gelesen: Wort bis zum nächsten
+Leerzeichen sammeln, Breite summieren, **die Breite des Trennzeichens
+dazuzählen**, und bei `kasten < w + lauf` umbrechen. Zwei Eigenheiten, die
+ein „vernünftiger" Nachbau anders machen würde und die deshalb im Header
+stehen: das Leerzeichen zählt in die Passprobe, und es gibt **keinen
+Umbruch innerhalb eines Wortes** — ein zu breites Wort läuft heraus.
+
+### Zwei Zahlen, die ich der Doku abgenommen hatte
+
+Der erste Testlauf nahm `docs/formats.md`s „0x23a×0x160 box" wörtlich als
+Breite und Höhe. Der Maschinencode sagt etwas anderes:
+
+```
+8c0e88f8   breite = param_4 - param_2   = 0x23a - x
+8c0e8908   hoehe  = param_5 - param_3   = 0x160 - 0x98 = 0xc8
+8c0e8914   zeilen = hoehe / *(schrift + 0x212a)
+```
+
+`0x23a` ist der **rechte Rand**. Mit dem x-Ursprung 250 sind es 320 Pixel
+Breite, mit 340 (die zwei Dossiers mit Bild) nur 230. Und die Zeilenzahl
+kommt aus `(0x160 − 0x98)/Zeilenhöhe`, nicht aus `0x160`.
+
+### Und eine Zahl, die ich für einen Befund hielt
+
+Der erste Lauf meldete „126 von 291 Seiten sprengen die Zeilenzahl" — 43 %,
+was für ein ausgeliefertes Spiel absurd wäre. Es war kein Fehler, sondern
+die **Blätterei bei der Arbeit**: `FUN_8c0e8854` bricht an der Schranke ab
+und gibt den Rest-Versatz zurück (`DAT_8c151e74`), `FUN_8c11c090` macht dort
+weiter. Ein langes Dokument steht auf mehreren Seiten.
+
+> Ein Grenzwert, den die Daten regelmäßig reißen, ist selten eine Grenze.
+> Meistens ist er ein Takt.
+
+Gezählt wird jetzt, **wie viele** Seiten ein Dokument braucht:
+
+```
+[docdb-test] Kasten 320 px breit (0x23a-250), Zeilenhoehe 17.0 -> 11 Zeilen je Seite
+[docdb-test] 265 Dateien; 291 Seiten per {P} markiert, 939 Bildschirmseiten nach Umbruch
+[docdb-test] breiteste Zeile 320 px (File_InterReport.txt); meiste Seiten 7 (DBF_Queen.txt);
+             Woerter breiter als der Kasten: 0
+```
+
+265 = 53 Dokumente × 5 Sprachen, nachgerechnet statt geglaubt. Die breiteste
+Zeile erreicht den Kasten **exakt** und überschreitet ihn nie — was zur
+Bruchbedingung passt (`kasten < w + lauf`, also ist genau `kasten` noch
+erlaubt). **Null** Wörter sind allein breiter als der Kasten: die
+Nicht-Trennung von Wörtern beißt auf echten Daten nirgends.
+
+Zwei Suchfehler nebenbei, beide vom selben Typ: der erste Lauf fand **null**
+Dateien, weil das ROM `DBF_Leila_Functions` gemischt schreibt und das Archiv
+`DBF_LEILA_FUNCTIONS` — auf der DC egal, auf diesem Dateisystem nicht. Genau
+wie bei (590), wo dieselbe Ursache hinter einer scheinbar fehlenden
+Dateifamilie stand.
+
+**Benannt**: die Zeilenhöhe 17,0 ist `cell_h` des Port-Atlas, nicht das Byte
+`+0x212a` der DC. Ist die echte kleiner, passen mehr Zeilen auf eine Seite
+und die 939 sinkt. Die Kastenbreite dagegen kommt aus dem ROM und steht fest.
+
+**77 Prüfungen grün** (65 Pausenmenü + 12 Ziele) plus der Umbrucharm.

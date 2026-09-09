@@ -583,6 +583,54 @@ void pause_menu_set_slot_text(int i, const char *s)
  * statt des (noch leeren) Inhalts den SCHRIFTNAMEN ein -- eine Diagnose,
  * kein erfundener Inhalt: sie zeigt, dass die Schicht traegt und wo die
  * Zeilen liegen, ohne zu behaupten, was dort stuende. */
+/* (586) Text an eine Stelle im MENUE-Raster setzen.
+ *
+ * `ui_text_draw_now()` rechnet `x * vw/640` und `y * vh/480` -- ANISOTROP,
+ * ohne Rand. Der Widgetpass rechnet `mitte + dc * min(vw/640, vh/480)` --
+ * mit Rand, seitenverhaeltnistreu. Die zwei Schichten treffen sich genau
+ * in der Bildmitte und laufen sonst auseinander.
+ *
+ * Gemessen wurde das nicht als Vermutung, sondern als Zahl: die Textbaender
+ * begannen bei zurueckgerechnet DC-x 368 statt der erhobenen 356, und
+ * 356 * (1280/640) = 712, (712 - 160) / 1,5 = 368 -- auf den Pixel. Die
+ * "zwoelf Pixel Zeichenvorlauf" aus (585) waren gar keine; sie waren meine
+ * eigene Ruecktransformation mit dem falschen Faktor.
+ *
+ * Geaendert wird hier, nicht in `ui_text_draw_now()`: dessen Konvention
+ * teilen sich `counter_widget`, `indicator`, `use_prompt` und
+ * `interaction_ui`, und fuer eine Untertitelzeile ist Strecken vertretbar.
+ * Also rechnet das Menue seine Stelle in DEREN Raster um.
+ *
+ * EINSCHRAENKUNG, benannt: die SCHRIFTGROESSE bleibt `vh/480`; die stimmt
+ * mit `min(...)` nur ueberein, solange `vh/480 <= vw/640` -- bei jedem
+ * Fenster, das breiter als 4:3 ist, also im Normalfall. Bei einem hohen,
+ * schmalen Fenster waere die Schrift zu gross. Nicht behoben, weil
+ * `ui_text_draw_now()` keine Groesse annimmt. */
+/* Die Breite einer Zeile im DC-Raster -- fuer den Selbsttest. Geht ueber
+ * denselben Weg wie das Zeichnen (`ui_text` -> `font2d`), damit gemessen
+ * wird, was auch gezeichnet wird. */
+float pause_menu_text_width(const char *font, const char *text)
+{
+    return ui_text_measure(font, text);
+}
+
+static void pm_text_at(const char *font, float dcx, float dcy,
+                       unsigned int argb, const char *text)
+{
+    int vw = 640, vh = 480;
+    float sc, xoff, yoff;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    if (vw <= 0) vw = 640;
+    if (vh <= 0) vh = 480;
+    sc   = (vw / PM_REF_W < vh / PM_REF_H) ? vw / PM_REF_W : vh / PM_REF_H;
+    xoff = ((float)vw - PM_REF_W * sc) * 0.5f;
+    yoff = ((float)vh - PM_REF_H * sc) * 0.5f;
+    ui_text_draw_now(font,
+                     (int)((xoff + dcx * sc) * 640.0f / (float)vw),
+                     (int)((yoff + dcy * sc) * 480.0f / (float)vh),
+                     argb, text);
+}
+
 static void pm_draw_text(void)
 {
     static int grid = -1, off = -1;
@@ -626,8 +674,8 @@ static void pm_draw_text(void)
             float a = (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
             x += (int)a;
         }
-        ui_text_draw_now(k_text_slots[i].font, x, k_text_slots[i].y,
-                         k_text_slots[i].argb, t);
+        pm_text_at(k_text_slots[i].font, (float)x, (float)k_text_slots[i].y,
+                   k_text_slots[i].argb, t);
     }
 }
 
@@ -1505,6 +1553,27 @@ void pause_menu_selftest(void)
         } else {
             pm_chk(hit == found, "jede geladene Zeile traegt den erwarteten Text");
         }
+        {   /* (586) Passt der Text in die Breite? Gemessen wird die
+             * ZEICHENKETTE, nicht ein Differenzband: ein Band ueber mehrere
+             * Zeilen sagt nur, wo IRGENDEINE endet. */
+            int worst = 0; const char *worst_t = "";
+            for (k = 0; k < PM_TEXT_SLOTS; k++) {
+                const char *tt;
+                float wpx;
+                int right;
+                if (k_text_slots[k].row < 0) continue;
+                tt = locale_table_row("STRING_COLLECTION", k_text_slots[k].row);
+                if (!tt) continue;
+                wpx = pause_menu_text_width(k_text_slots[k].font, tt);
+                right = (k_text_slots[k].x >= 0 ? k_text_slots[k].x : 320)
+                        + (int)wpx;
+                if (right > worst) { worst = right; worst_t = tt; }
+            }
+            fprintf(stderr, "[pause-test] breiteste Zeile endet bei DC-x %d: '%s'\n",
+                    worst, worst_t);
+            pm_chk(worst > 0, "die Breitenmessung liefert ueberhaupt etwas");
+        }
+
         /* Und die Bilanz: wie viele Slots haben ueberhaupt eine Quelle? */
         {
             int with = 0;

@@ -47966,3 +47966,69 @@ Geprüft wird **namentlich** (`"Status"`, `"Headhunter License"`, `"Skill points
 liefert sonst weiter gültige Zeichenketten und fällt nie auf.
 
 **53 Prüfungen grün.**
+
+---
+
+## (586) Zwei Schichten, zwei Raster -- und die „zwölf Pixel Zeichenvorlauf" gab es nie
+
+(585) ließ zwei Punkte offen: ein Versatz von zwölf Pixeln nach rechts, und Text, der an den Bildrand
+stößt. Der erste war **kein Befund über das Spiel, sondern über meine eigene Rückrechnung**.
+
+### Die Rechnung, auf den Pixel
+
+```
+ui_text_draw_now():   x * vw/640,  y * vh/480        anisotrop, kein Rand
+pause_menu_draw():    mitte + dc * min(vw/640, vh/480)   mit Rand, verhaeltnistreu
+```
+
+Bei 1280×720 ist das erste 2,0 und das zweite 1,5. Beide treffen sich genau in der Bildmitte und
+laufen sonst auseinander. Nachgerechnet für die erhobene Spalte 356:
+
+```
+356 * (1280/640) = 712       (712 - 160) / 1,5 = 368
+```
+
+**368 ist exakt der Wert, den (585) gemessen hat.** Die „zwölf Pixel Zeichenvorlauf" waren meine
+eigene Ruecktransformation mit dem falschen Faktor.
+
+> **Merksatz: eine Messung, die durch eine Umrechnung geht, misst auch die Umrechnung.** Der Wert
+> sah nach einer Eigenschaft der Schrift aus -- klein, plausibel, in der richtigen Größenordnung.
+> Er war eine Eigenschaft meines Messgeräts.
+
+`pm_text_at()` rechnet die Menüstelle jetzt in `ui_text`s Raster um. Geändert wird im Menü, nicht in
+`ui_text_draw_now()`: dessen Konvention teilen sich `counter_widget`, `indicator`, `use_prompt` und
+`interaction_ui`, und für eine Untertitelzeile ist Strecken vertretbar.
+
+**Nach der Korrektur**, dieselbe Messung:
+
+```
+DC y  98,7..234,0   x  356,0 .. 746,0
+DC y 319,3..334,0   x  356,0 .. 541,3
+DC y 301,3..312,7   x  540,0 .. 568,0
+```
+
+Die Bänder beginnen bei **356,0** und **540,0** -- den erhobenen Spalten, auf die Nachkommastelle.
+
+**Benannte Einschränkung**: die Schriftgröße bleibt `vh/480` und stimmt mit `min(...)` nur überein,
+solange das Fenster breiter als 4:3 ist. Bei einem hohen, schmalen Fenster wäre die Schrift zu groß.
+Nicht behoben, weil `ui_text_draw_now()` keine Größe entgegennimmt.
+
+### Der zweite Punkt: gemessen, nicht aus dem Band geschlossen
+
+Ein Differenzband über mehrere Zeilen sagt nur, wo *irgendeine* endet. Neu `ui_text_measure()` misst
+die Zeichenkette über denselben Weg, den auch das Zeichnen nimmt. Ergebnis:
+
+```
+breiteste Zeile endet bei DC-x 775: "Saving, do not turn the power off or remove the memory card."
+```
+
+Eine 60-Zeichen-Statusmeldung bei x=320. Das ist **kein Positionsfehler** -- das ROM misst mit
+`FUN_8c0e9ab4` selbst die Breite (die 256-Byte-Tabelle bei `+0x202a`), vermutlich um solche Zeilen zu
+zentrieren oder umzubrechen. Nachgeprüft ist das nicht; die Zahl steht hier, damit die Frage eine
+Zahl hat statt eines Eindrucks.
+
+Nebenbei bestätigt und damit erledigt: der Verdacht, der Port *schätze* Zeichenbreiten, während die
+DC sie speichere, ist falsch -- `FUN_8c0e79ba` tastet sie beim Laden ebenso ab
+([[project_font_system]]), und `font2d.c` sagt das in seinem eigenen Kommentar.
+
+**56 Prüfungen grün.**

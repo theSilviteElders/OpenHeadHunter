@@ -284,7 +284,14 @@ class RegVal:
 
     def __repr__(self):
         if self.kind == RegVal.IMM:
-            return f"0x{self.value:x}" if isinstance(self.value, int) else str(self.value)
+            # 32-Bit-UNSIGNED ausgeben. Vorher entstand bei negativen Werten
+            # die Zeichenfolge "0x-1", die kein `int(..., 16)` liest -- ein
+            # Auswerter faellt darueber mit ValueError, oder schlimmer: er
+            # ueberspringt die Zeile still. Dieselbe Art Formatfehler wie das
+            # fehlende "0x" in find_missing_functions.py (todo.md 572).
+            if isinstance(self.value, int):
+                return f"0x{self.value & 0xFFFFFFFF:x}"
+            return str(self.value)
         if self.kind == RegVal.REG:
             return f"={self.value}"
         return "?"

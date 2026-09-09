@@ -47746,3 +47746,76 @@ Auslauf geht es weiter" prüft, dass die Sperre auch wieder aufgeht. Eine Sperre
 wäre von „gar nichts geht" nicht zu unterscheiden.
 
 **33 Prüfungen grün.**
+
+---
+
+## (583) Die Textschicht der Reiter -- und der Inhalt, der bewusst leer bleibt
+
+`pause_menu.h` nennt seit (565) als nächsten Schritt: die Reiterinhalte anschließen. Statt zu raten,
+was hineingehört, erst die Frage, die das ROM beantworten kann: **was rufen die vier Reiterzeichner
+sonst noch auf?**
+
+### Der Aufrufgraph zeigt es sofort
+
+```
+MAP   37 Aufrufe / 20 Ziele     DATA 117 / 48     ITEM 68 / 33     STAT 33 / 14
+von ALLEN vieren gerufen: 0x8c0837ac  0x8c0c3c04  (die zwei Zeichenwege, bekannt)
+                          0x8c0e9168  0x8c07d808  0x8c087e30
+```
+
+`0x8c0e9168`, `0x8c0e8460`, `0x8c0e9598` tragen dieselbe Signatur -- und `locale.c` nennt die
+mittlere seit Langem beim Namen: `FUN_8c0e8460(font, x, y, colour, &table[n])`. Die Reiter zeichnen
+**Text**.
+
+### `param_1` ist ein NAME, kein Handle
+
+Die neun beobachteten `r4`-Werte sahen nach Struktur-Zeigern aus -- unregelmäßige Abstände, dicht
+beieinander. An jeder dieser Adressen steht eine Zeichenkette:
+
+```
+Font_menu  font_small  Font_Menu  Font_EstileSmall  Font_Small
+Font_Estile  font_options_big  font_menu  Font_estile
+```
+
+Neun Namen, fünf Schriften -- der Rest ist Groß-/Kleinschreibung, und Namensvergleiche ignorieren
+sie ([[project_name_matching_case]]). `ui_text_draw_now(font, x, y, argb, text)` im Port hat
+**genau diese Signatur**, samt 640×480-Raum.
+
+### Was das ROM hergibt, und was nicht
+
+Neuer Modus `python3 tools/extract_menu_layout.py --text` -- 49 Aufrufstellen mit Schrift, x, y,
+Farbe:
+
+```
+Schriften:  font_small x21  font_estile x14  font_menu x8  font_estilesmall x2  font_options_big x1
+Farben:     ffffffff x14    ff73c5bb x12     (mehr gibt es nicht)
+Zeilen in ALLEN vier Reitern:  100  415
+```
+
+Türkis `ff73c5bb` sitzt durchgehend auf den **Abschnittsüberschriften** (y 140, 219, 220, 298, 299,
+318), weiß auf allem anderen. Die Fußzeile ist in allen vier identisch: `Font_menu`, **x=233**,
+y=415, weiß -- der einzige konstante x-Wert, der viermal vorkommt.
+
+**Der Text steht nicht im ROM.** Er ist das fünfte Argument, liegt auf dem Stack und zeigt durchweg
+nach `0x8c2e....` -- RAM, zur Laufzeit gefüllt. Die 27 Slots im Port bleiben deshalb **leer**, und
+ein Selbsttest prüft ausdrücklich, dass keiner erfundenen Text trägt. `HH_PAUSEMENU_TEXTGRID=1`
+setzt statt des Inhalts den *Schriftnamen* ein -- eine Diagnose, kein Platzhalter.
+
+### Es trägt, und die Zeilen sitzen
+
+```
+Raster aus gegen an   66 689 Byte (2,41 %)      A gegen A   2 967 Byte (0,11 %)
+```
+
+Zurückgerechnet auf 640×480 liegen die Textblöcke bei DC-y 96,7..226,7 · 240 · 242,7..256 · 260 ·
+262,7..286,7 · 303,3..316,7 · 340,7..366,7 · 417,3..430,7 -- **alle elf erwarteten DATA-Zeilen**
+(100/140/180/210/240/260/270/300/338/350/415), jeweils ab der angegebenen Zeile nach unten.
+
+### Nebenbei: ein Formatfehler in `sh4_disasm.py`
+
+Der Registertracker druckte negative Werte als **`0x-1`** -- keine Zahl, die `int(x, 16)` liest. Mein
+Auswerter fiel mit `ValueError` darauf herein; ein nachlässigerer hätte die Zeile still übersprungen.
+Jetzt 32-Bit-unsigned (`0xffffffff`). **Dieselbe Art Fehler wie das fehlende `0x` in
+`find_missing_functions.py` aus (572)** -- und diesmal in der Quelle behoben, nicht im Leser.
+
+**41 Prüfungen grün.** Offen bleibt der eine Schritt, der zählt: **wer die RAM-Puffer füllt**.

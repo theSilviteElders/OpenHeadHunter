@@ -139,6 +139,10 @@ void ui_text_draw_now(const char *font, int x, int y,
  * `ui_text_draw_now()` benutzt dafuer `vh/480`. */
 float ui_text_measure(const char *font, const char *text);
 
+/* Zeilenhoehe einer Schrift in Atlas-Einheiten (ROM: `FUN_8c0ea1f6`,
+ * das Byte bei `+0x212a`). 0, wenn die Schrift fehlt. */
+float ui_text_line_height(const char *font);
+
 /* Eine Zeile in GERAETEPIXELN mit eigener Glyphengroesse zeichnen -- Ort
  * und Groesse im selben Raster, anders als bei `ui_text_draw_now()`.
  * Gleiche Einschraenkung: nur aus dem Overlay-Haken heraus gueltig. */

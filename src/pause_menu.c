@@ -1,6 +1,7 @@
 /* pause_menu.c -- siehe pause_menu.h. */
 
 #include "pause_menu.h"
+#include "objectives.h"
 #include "aob_loader.h"
 #include "game_mode.h"
 #include "kamui2.h"
@@ -737,6 +738,31 @@ static void pm_draw_text(void)
         off = (e && e[0] == '1');
     }
     if (off) return;
+
+    {   /* Die Zielliste des DATA-Reiters (`FUN_8c086326`). Sie haengt an
+         * zwei Dingen, die der Port noch nicht hat: der Unterauswahl des
+         * Reiters (Database / Objective / Save / Options) und den Flaggen,
+         * die sagen, WELCHE Ziele offen sind. Beides kommt aus dem
+         * Spielstand, nicht aus dem Menue.
+         *
+         * Statt das zu raten, wird die Liste unter `HH_OBJECTIVES=1`
+         * gezeichnet, mit allen 31 sichtbar. Ein geratener Schalter waere
+         * genau der Fehler aus [[project_seq_puzzle_constructor]]: ein
+         * Etikett, das die Planung faerbt. */
+        static int objs = -1;
+        if (objs < 0) {
+            const char *e = getenv("HH_OBJECTIVES");
+            objs = (e && e[0] == '1');
+            if (objs) { int k; for (k = 0; k < OBJ_SLOTS; k++)
+                                    objectives_set_active(k, 1); }
+        }
+        if (objs && g_tab == PM_TAB_DATA) {
+            float a = (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
+            objectives_scroll_step(0);
+            objectives_draw(a, PM_WHITE);
+        }
+    }
+
     for (i = 0; i < PM_TEXT_SLOTS; i++) {
         const char *t = g_slot_text[i];
         int x;

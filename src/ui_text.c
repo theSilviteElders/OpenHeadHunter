@@ -507,6 +507,17 @@ float ui_text_measure(const char *font, const char *text)
  * Geraetepixeln, Groesse als Faktor. Der Aufrufer entscheidet damit auch
  * ueber die Schriftgroesse -- `ui_text_draw_now()` konnte das nicht, und
  * genau daran hingen die beiden benannten Einschraenkungen in (586). */
+/* Zeilenhoehe einer Schrift -- das Gegenstueck zu `FUN_8c0ea1f6`, das im
+ * ROM das Byte bei `+0x212a` des 0x2130-Byte-Laufzeitsatzes liefert. Hier
+ * ist es `cell_h` des Atlas; DASSELBE ist es nur, wenn Rasterzelle und
+ * DC-Zeilenhoehe uebereinstimmen -- gemessen ist das nicht, und wo es
+ * darauf ankommt, steht es dabei. */
+float ui_text_line_height(const char *font)
+{
+    const Font2DFont *f = screen_font(font ? font : "");
+    return f ? (float)f->cell_h : 0.0f;
+}
+
 void ui_text_draw_scaled(const char *font, float px, float py, float scale,
                          unsigned int argb, const char *text)
 {

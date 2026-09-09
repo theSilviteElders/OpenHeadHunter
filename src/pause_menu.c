@@ -163,6 +163,7 @@ static const unsigned char k_widget_tabs[95] = {
 static AOBModel *g_model[PM_MODEL_MAX];
 static char      g_model_name[PM_MODEL_MAX][64];
 static int       g_model_count;
+static int       g_model_tex[PM_MODEL_MAX];   /* gebundene Texturen je Modell */
 static int       g_widget_model[PM_WIDGET_COUNT];   /* Index in g_model, -1 */
 static int       g_loaded;
 
@@ -235,6 +236,21 @@ static int model_for(const char *dir, const char *name)
     if (!aob_load_quiet(path, m) || m->vertex_count == 0) {
         aob_morph_free(m); free(m);
         return -1;
+    }
+    /* (579) Texturen gleich mitbinden. `aob_bind_textures()` baut denselben
+     * Pfad wie das ROM (`HEADHUNTER\\TEXTURE\\<name>.PVR`) und faellt auf
+     * den entpackten Baum zurueck, wenn die Datei in einem anderen Archiv
+     * liegt -- was bei den Menue-Texturen der Normalfall ist. */
+    aob_bind_textures(m);
+    {   /* SELBST zaehlen, nicht den Rueckgabewert nehmen: der zaehlt auch
+         * die TEXA-Rahmen mit und meldete "108 von 73 Oberflaechen" -- eine
+         * Zahl, die auf den ersten Blick nach Erfolg aussieht und beim
+         * zweiten gar nichts bedeutet. Gezaehlt wird, was der Zeichenpass
+         * wirklich binden kann. */
+        int t = 0, q;
+        for (q = 0; q < m->surface_count; q++)
+            if (m->surf_vram[q]) t++;
+        g_model_tex[g_model_count] = t;
     }
     i = g_model_count++;
     g_model[i] = m;
@@ -450,7 +466,11 @@ static void pause_menu_draw(void)
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
-    glDisable(GL_TEXTURE_2D);
+    /* (579) `GL_TEXTURE_2D` wird jetzt JE OBERFLAECHE geschaltet, nicht
+     * einmal pauschal ausgeschaltet. Bis hierher war das Menue eine Reihe
+     * einfarbig weisser Rechtecke -- und zwar so gruendlich, dass die
+     * Lizenztafel aus (575)-(578) im Bild nicht von einem leeren Rechteck
+     * zu unterscheiden war. */
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -515,6 +535,13 @@ static void pause_menu_draw(void)
                 sx = m->nodes[bni].local_matrix[3];
                 sz = m->nodes[bni].local_matrix[11];
             }
+            {   /* Textur oder Farbe. `aob_surf_vram_now()` statt
+                 * `surf_vram[]` direkt: es liefert bei einer TEXA-Animation
+                 * den Rahmen dieses Bildes. */
+                uint32_t vram = aob_surf_vram_now(m, si);
+                if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); }
+                else        glDisable(GL_TEXTURE_2D);
+            }
             argb = m->surf_argb[si];
             glColor4f((float)((argb >> 16) & 0xff) / 255.0f,
                       (float)((argb >>  8) & 0xff) / 255.0f,
@@ -528,7 +555,13 @@ static void pause_menu_draw(void)
                 glBegin(GL_TRIANGLE_STRIP);
                 for (q = 0; q < len; q++, c++) {
                     int vi = m->indices[c];
+                    int ui = (c < m->index_count) ? (int)m->uv_indices[c] : -1;
                     if (vi < 0 || vi >= m->vertex_count) continue;
+                    /* Die UV kommt aus der EIGENEN Ecke des SIND-Tripels,
+                     * nicht aus dem Vertexindex -- siehe die SIND-Invariante
+                     * in aob_loader.h. */
+                    if (ui >= 0 && ui < m->uv_count)
+                        glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
                     glVertex2f(ox + (m->vertices[vi].x + sx) * sc,
                                oy - (m->vertices[vi].z + sz) * sc);
                 }
@@ -602,6 +635,7 @@ static void pause_menu_draw(void)
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, 0);
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();
 
@@ -640,9 +674,17 @@ int pause_menu_init(int full_init)
     }
     g_loaded = 1;
     pause_menu_install_draw();
-    fprintf(stderr, "[pause] Widgetsatz: %d von %d Eintraegen haben ein Mesh "
-            "(%d eindeutige Modelle, full_init=%d)\n",
-            n, PM_WIDGET_COUNT, g_model_count, full_init);
+    {
+        int tex = 0, surf = 0, k;
+        for (k = 0; k < g_model_count; k++) {
+            tex += g_model_tex[k];
+            surf += g_model[k] ? g_model[k]->surface_count : 0;
+        }
+        fprintf(stderr, "[pause] Widgetsatz: %d von %d Eintraegen haben ein Mesh "
+                "(%d eindeutige Modelle, %d von %d Oberflaechen haben eine Textur, "
+                "full_init=%d)\n",
+                n, PM_WIDGET_COUNT, g_model_count, tex, surf, full_init);
+    }
     return n;
 }
 
@@ -995,6 +1037,24 @@ void pause_menu_selftest(void)
                 int again = pause_menu_init(0);
                 pm_chk(again == n, "full_init=0 laedt nicht noch einmal");
             }
+            /* (579) Texturen. Ohne sie war das ganze Menue eine Reihe
+             * einfarbig weisser Rechtecke -- und die drei Runden (575)-(578)
+             * konnten im Bild nichts messen, gleich wie richtig der Rest war.
+             * Der Test haelt die Zahl fest, damit ein stiller Rueckfall auf
+             * "keine Textur gefunden" nicht als "sieht halt so aus" durchgeht. */
+            {
+                int k, tex = 0, surf = 0;
+                for (k = 0; k < g_model_count; k++) {
+                    tex  += g_model_tex[k];
+                    surf += g_model[k] ? g_model[k]->surface_count : 0;
+                }
+                fprintf(stderr, "[pause-test] Texturen: %d von %d Oberflaechen\n",
+                        tex, surf);
+                pm_chk(tex >= 40, "mindestens 40 Oberflaechen finden ihre Textur");
+                pm_chk(tex < surf, "nicht alle -- 32 ohne Textur sind eine offene Frage, "
+                                   "kein bestandener Test");
+            }
+
             /* (578) Die Unterobjekte der Lizenztafel stehen an ihren
              * Plaetzen. Geprueft wird die GEOMETRIE, nicht das Bild: die
              * Tafel ist ein weisses deckendes Rechteck, in dem neun weisse

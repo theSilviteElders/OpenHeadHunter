@@ -48277,3 +48277,107 @@ Kontrollarm, der ausschlägt, sobald `vw/640 ≠ min(...)` -- ohne ihn wäre der
 Test bei 4:3 grün und bliebe es auch mit der alten Rechnung.
 
 **65 Prüfungen grün.**
+
+## (590) Der DATA-Reiter hat eine Zielliste: 31 Einträge, 10-Zeilen-Fenster, 155 Dateien
+
+(587) hatte den Schriftbaukasten über die elf Aufrufer von `FUN_8c0e9ab4`
+kartiert. Beim Nachzählen der Modul-Eingänge -- alle Funktionen, die den
+Schriftsatz-Auflöser `FUN_8c0e99c0` benutzen -- kamen **fünf** Zeichner
+heraus, nicht drei:
+
+| | Startspalte | gibt zurück |
+|---|---|---|
+| `FUN_8c0e8460` | `x` | nichts (links) |
+| `FUN_8c0e8d84` | `x` | **die gezeichnete Breite** |
+| `FUN_8c0e9168` | `x − breite/2` | nichts (zentriert) |
+| `FUN_8c0e9598` | `x − breite` | nichts (rechts) |
+| `FUN_8c0e8854` | Kasten `x..x2` | umbrochener Absatz |
+
+und vier Messer statt zwei: `FUN_8c0e9c70` (eine Zeile), `FUN_8c0e9ab4`
+(Maximum), `FUN_8c0e9c08` (**Höhe** eines Strings), `FUN_8c0ea1f6`
+(Zeilenhöhe, das Byte bei `+0x212a`).
+
+### Was daran hing
+
+`FUN_8c0e8d84` führte zu `FUN_8c0861b0` -- einer Textblockfunktion **im
+Pausenmenü**, die ich noch nicht hatte. Von dort zu `FUN_8c086326`, und
+damit zur ganzen Zielliste:
+
+- eine **31-Einträge-Tabelle** bei `0x8c14d7b4`, Schrittweite 0x14:
+  `+0x00` Flaggen (Bit 0 = sichtbar), `+0x04` Zeilenzahl,
+  `+0x08` Dateiname, `+0x0c` Textzeiger
+- Text wird per `FUN_8c08608c` aus `Locale\<SPRACHE>\Objective\<NAME>.txt`
+  **nachgeladen** und die Zeilenzahl einmal gezählt
+- die sichtbaren Einträge werden aneinandergehängt und durch ein Fenster von
+  **zehn Zeilen** gescrollt
+- `DAT_8c14dac0` ist die angezeigte Zeile und läuft **um eine je Bild** auf
+  `blätterindex*10` zu -- eine Rampe, kein Sprung
+- gesetzt wird bei `anker+0x50`, ab y=0xa1, mit dem Abstand
+  `Zeilenhöhe+2` der Schrift `Font_menu`
+
+**Es wird nicht umbrochen.** `FUN_8c0861b0` misst überhaupt keine Breite --
+es trennt an `\n` und verwirft `\r`. Die Umbrüche stehen in den Dateien.
+
+### Die Dateien, und eine Nullmessung, die keine war
+
+Die 31 Namen aus dem ROM gegen den Datenträger geprüft: `grep -ril` fand
+**nichts**, und die naheliegende Schlussfolgerung wäre gewesen, dass die
+Texte auf Disc 1 fehlen. Die Kontrolle rettete das: dieselbe Suche fand auch
+`Locale` und `.txt` nicht, obwohl es beides gibt.
+
+> **Zwei Fehler auf einmal**: ohne `-a` behandelt grep die Archive als binär,
+> und die Einträge stehen in GROSSBUCHSTABEN. Mit `grep -rlaF OBJECTIVE`
+> liegen sie da. Ein Nullergebnis, dessen Kontrolle ebenfalls null liefert,
+> sagt etwas über die Methode und nichts über die Daten --
+> [[project_hero_scripted_actions]] noch einmal, in neuer Verkleidung.
+
+`HIGHPOLY.AHF` enthält **155 Einträge**: 31 Ziele × 5 Sprachen. Kreuzprobe in
+beide Richtungen -- im ROM und nicht im Archiv: 0; im Archiv und nicht im
+ROM: 0. Daneben liegen 31 `DBF_*.TXT`, die Datenbankeinträge desselben
+Reiters; die sind noch nicht untersucht.
+
+Format, wie erwartet: vorgebrochener CRLF-Text.
+
+```
+1) Follow Greywolf to the abandoned Amco\r\n
+   factory and question him about Fulci's\r\n
+   whereabouts.\r\n
+```
+
+### `src/objectives.c`
+
+Die 31 Namen sind aus dem ROM erhoben, nicht abgetippt. Geladen wird in
+derselben Zwei-Quellen-Reihenfolge wie bei `locale.c` und dem
+Untertitellader (Archiv, dann ausgepackter Baum), mit Englisch als Rückfall.
+
+```
+[obj-test] 31 von 31 Zieltexten geladen, 150 Zeilen gesamt
+[obj-test] laengste Zeile 500 px; ueber die Spalte (560 px): 0;
+           ueber die 470 px von FUN_8c0947ce: 18
+[obj-test] Rampe: 1 -> 2, nach 17 weiteren bei 20
+```
+
+Die zweite Zahl steht bewusst daneben. 470 ist die Umbruchgrenze eines
+**anderen** Bildschirms; gemessen wird gegen die Spalte *dieses* Schirms
+(640 − 0x50 = 560), und dort passt jede Zeile. Beide Zahlen zu nennen hält
+den Unterschied sichtbar, statt ihn in ein „passt" zu falten.
+
+**Benannt**: gemessen wird mit dem Atlas dieses Ports, nicht mit den
+Glyphenbreiten der DC. Wenige Prozent Unterschied kippen das Urteil -- der
+Test sagt „passt in dieser Umsetzung", nicht „passte auf der DC".
+
+Die Rampe wird gezählt, nicht angesehen: ein Zähler, der springt, sieht im
+Bild aus wie einer, der läuft.
+
+### Nicht verdrahtet, und warum
+
+Die Liste hängt an zwei Dingen aus dem Spielstand: der Unterauswahl des
+Reiters (Database / Objective / Save / Options) und den Flaggen, welche Ziele
+offen sind. Beides ist noch nicht gefunden. Statt einen Schalter zu raten,
+zeichnet `HH_OBJECTIVES=1` die Liste mit allen 31 sichtbar. Ein geratenes
+Etikett färbt die Planung -- siehe (448).
+
+Neu in der Textschicht: `ui_text_line_height()`, das Gegenstück zu
+`FUN_8c0ea1f6`.
+
+**65 + 12 Prüfungen grün.**

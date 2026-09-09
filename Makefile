@@ -78,6 +78,7 @@ SRC_OBJS = \
     src/follow_job.o \
     src/ui_marker.o \
     src/pause_menu.o \
+    src/objectives.o \
     src/fake_soldier.o \
     src/video_mode.o \
     src/interaction_mode.o \

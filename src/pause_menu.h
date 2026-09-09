@@ -181,6 +181,19 @@ int pause_menu_start_gate(void);
  * er liegt zur Laufzeit im RAM -- und bleibt leer, bis eine Quelle ihn
  * setzt. `HH_PAUSEMENU_TEXTGRID=1` zeigt statt des Inhalts den
  * Schriftnamen; das ist eine Diagnose, kein Platzhaltertext. */
+/* Die vier Unterseiten des DATA-Reiters (`DAT_8c14da20`). Die Zahlen sind
+ * die des ROMs, nicht erfunden: `FUN_8c0866a4` verzweigt darauf, und die
+ * drei Schreiber (`FUN_8c0835e8`, `FUN_8c08a434`, `FUN_8c083534`) legen
+ * fest, welche Zahl welche Seite oeffnet. */
+#define PM_DATA_DATABASE  0
+#define PM_DATA_OBJECTIVE 1
+#define PM_DATA_SAVE      2
+#define PM_DATA_OPTIONS   3
+#define PM_DATA_COUNT     4
+
+int  pause_menu_data_submode(void);
+void pause_menu_set_data_submode(int m);
+
 int  pause_menu_text_slots(void);
 /* `align`: PM_ALIGN_L/C/R -- welcher der drei ROM-Zeichner die Zeile setzt,
  * und damit, ob `x` ihr Anfang, ihre Mitte oder ihr Ende ist. */

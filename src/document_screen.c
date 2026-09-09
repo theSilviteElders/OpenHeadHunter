@@ -202,18 +202,22 @@ void document_screen_page(int dir)
     if (g_page >= n) g_page = n - 1;
 }
 
-int document_screen_draw(void)
+/* Nur die Liste, mit Ursprung. `FUN_8c119900` setzt genau diese beiden
+ * Werte, und zwar VERSCHIEDEN je nachdem, von wo aus gezeichnet wird:
+ *
+ *     Spielmodus 2 (Pausenmenue):  DAT_8c15265c = anker + 4, DAT_8c152660 = 3
+ *     sonst        (VR-Menue):     beide 0, plus zwei Ueberschriften
+ *
+ * Es ist also EIN Listenzeichner fuer zwei Bildschirme, nur verschoben --
+ * kein zweiter Nachbau noetig. */
+int document_screen_draw_list(float base_x, float base_y)
 {
-    const TxtDocument *d;
-    int per = ds_lines_per_page();
-    int drawn = 0, row, i, p, skip;
+    int drawn = 0, row;
     float lh = ui_text_line_height("font_menu");
-    float x0;
 
     if (g_sel < 0) document_screen_reset();
     if (g_sel < 0 || lh <= 0.0f) return 0;
 
-    /* --- die Liste: drei ueber, die Auswahl, drei unter --- */
     for (row = -DS_ROW_UP; row <= DS_ROW_DOWN; row++) {
         int id = g_sel, step = row < 0 ? -1 : 1, k;
         const char *cap;
@@ -234,14 +238,27 @@ int document_screen_draw(void)
         w = ds_measure(cap, NULL);
         /* Von Hand zentriert in 0xa2 -- das ROM benutzt hier den
          * LINKSBUENDIGEN Zeichner und rechnet die Mitte selbst aus. */
-        x = (float)(int)((DS_LIST_BOX - (int)w) / 2) + DS_LIST_DX;
-        y = (float)((row + DS_ROW_UP) * DS_ROW_H + DS_LIST_DY);
+        x = (float)(int)((DS_LIST_BOX - (int)w) / 2) + base_x + DS_LIST_DX;
+        y = (float)((row + DS_ROW_UP) * DS_ROW_H + DS_LIST_DY) + base_y;
         argb = (id == g_sel) ? DS_CURSOR_ARGB : 0xffffffffu;
         kmyGetDisplayRegionSize(&vw, &vh);
         pause_menu_place_text(vw, vh, x, y, 0, 0.0f, &px, &py, &sc);
         ui_text_draw_scaled("font_menu", px, py, sc, argb, cap);
         drawn++;
     }
+    return drawn;
+}
+
+int document_screen_draw(void)
+{
+    const TxtDocument *d;
+    int per = ds_lines_per_page();
+    int drawn, i, p, skip;
+    float lh = ui_text_line_height("font_menu");
+    float x0;
+
+    drawn = document_screen_draw_list(0.0f, 0.0f);
+    if (g_sel < 0 || lh <= 0.0f) return drawn;
 
     /* --- die Seite --- */
     d = ds_doc();

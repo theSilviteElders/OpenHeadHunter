@@ -30,6 +30,38 @@
 #define OBJ_SLOTS   31   /* `local_c < 0x1f` in FUN_8c086326 */
 #define OBJ_WINDOW  10   /* `9 < local_20 + zeilen` bzw. `10 - local_20` */
 
+/* ------------------------------------------------------------------ */
+/* Der Weg, auf dem Skripte Ziele setzen                                */
+/* ------------------------------------------------------------------ */
+/*
+ * `API[302]` -> `FUN_8c026614` -> `FUN_8c083658(index, reset_all)`:
+ *   reset_all != 0  ->  alle 31 Flaggen loeschen (Bank 0xc0 und Tabelle)
+ *   dann             ->  Flagge [0xc0, index] = 1 und Tabelle[index] = 1
+ *   dann             ->  index als ANGEMELDET merken (`DAT_8c14da4c`) und
+ *                        eine Einblendung + einen Klang ausloesen
+ *
+ * `API[303]` -> `FUN_8c083772(index)`: dasselbe Feld auf 0, ohne Aufhebens.
+ *
+ * Beim Oeffnen des Pausenmenues (`FUN_8c08a434`) wird ein angemeldeter
+ * Index eingeloest: Tabelleneintrag auf 1, DATA-Unterauswahl auf 1
+ * (Objective) und die Anmeldung zurueck auf -1. So landet der Spieler
+ * direkt auf dem neuen Ziel.
+ *
+ * BERICHTIGT: `asb_api.c` beschrieb `DAT_8c14d7b4` als "31-Eintraege-
+ * Tabelle" einer vermuteten Erfolgs-/Lizenzherausforderung -- geraten aus
+ * den 16 `LICENCE_*`-Ordnern. Es ist die ZIELLISTE. Und die Notiz, Bank
+ * 0xc0 sei folgenlos ("0 bit(s) in use"), mass die FLAGGENBANK; die
+ * Wirkung liegt in der TABELLE, und die hat 30 + 40 Aufrufstellen.
+ */
+void objectives_api_unlock(int index, int reset_all);
+void objectives_api_clear(int index);
+
+/* Der angemeldete Index (`DAT_8c14da4c`), -1 wenn keiner. */
+int  objectives_pending(void);
+/* Einloesen: setzt den Eintrag aktiv, gibt seinen Index zurueck, -1 wenn
+ * nichts anlag. Der Aufrufer schaltet dann auf die Unterauswahl 1. */
+int  objectives_take_pending(void);
+
 /* Alles vergessen (Levelwechsel, Neustart). */
 void objectives_reset(void);
 

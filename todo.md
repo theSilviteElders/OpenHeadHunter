@@ -48626,3 +48626,75 @@ drei Modulen kollidiert hätte.
 
 **Neu**: `src/document_screen.c`, `document_caption()`,
 `document_asset_index()`.
+
+## (594) Der Schalter, der (590) offen gelassen hatte — und zwei Etiketten, die falsch waren
+
+(590) hat die Zielliste gebaut und geschrieben: „Die Liste hängt an zwei
+Dingen aus dem Spielstand: der Unterauswahl des Reiters und den Flaggen,
+welche Ziele offen sind. Beides ist noch nicht gefunden." Beides ist es
+jetzt, und es lag zwei Funktionen weiter.
+
+### `DAT_8c14da20` — die vier Unterseiten
+
+`FUN_8c0866a4` verzweigt vierfach darauf, und die drei **Schreiber** sagen,
+was die Zahlen bedeuten — nicht ihre Reihenfolge:
+
+| | Seite | Zeichner | gesetzt von |
+|---|---|---|---|
+| 0 | Database | `FUN_8c119900(anker)` | `FUN_8c0835e8` — „neues Dokument" |
+| 1 | Objective | `FUN_8c086326(&DAT_8c14da30)` | `FUN_8c08a434` beim Öffnen |
+| 2 | Save | | `FUN_8c083534` |
+| 3 | Options | die ausgegrauten Zeilen `ff828282` | |
+
+Damit stehen beide gebauten Systeme an ihrer richtigen Stelle. `FUN_8c119900`
+setzt nebenbei die zwei Ursprungsglobale des Listenzeichners: im Pausenmenü
+`(anker + 4, 3)`, im VR-Menü `(0, 0)` — **ein** Listenzeichner für zwei
+Bildschirme, nur verschoben.
+
+### `FUN_8c08a434` — wie ein Ziel den Spieler erreicht
+
+Beim Öffnen des Menüs:
+
+```c
+if (DAT_8c14da4c != -1) {
+    *(&DAT_8c14d7b4 + DAT_8c14da4c * 0x14) = 1;   /* Ziel aktiv */
+    DAT_8c14da20 = 1;                             /* auf Objective */
+    DAT_8c14da4c = -1;                            /* einmal */
+}
+```
+
+`DAT_8c14da4c` ist ein **angemeldeter** Index, gesetzt von
+`FUN_8c083658(index, reset_all)` — dem Rumpf von `API[302]`.
+
+### Zwei Etiketten in `asb_api.c`, beide falsch
+
+**`API[302]`** stand dort als vermutete Erfolgs- bzw. Lizenzherausforderung:
+„16 real `LICENCE_*` level folders exist … as a plausible subset of the
+31-slot capacity". Das Etikett kam aus der **Zahl der Ordner**, nicht aus der
+Funktion. `DAT_8c14d7b4` ist die **Zielliste**.
+
+**`API[303]`** trug seit (484) den Vermerk, Bank `0xc0` sei folgenlos —
+`flag_bank_census.py --bank 0xc0` meldet „0 bit(s) in use", und ich hatte
+daraus geschlossen, die API sei ohne Wirkung.
+
+> Gemessen wurde die **Flaggenbank**. Die Wirkung liegt in der **Tabelle**.
+> `API[302]` hat **30** Aufrufstellen, `API[303]` **40** — ein Nullergebnis
+> über einen Kanal sagt nichts über einen anderen.
+
+Beide sind jetzt implementiert (`objectives_api_unlock/clear` in
+`src/objectives.c`; `asb_api.c` ruft nur auf, damit die Arbeit in einer
+committbaren Datei liegt).
+
+### Der Test hat einen Arm, der wegnehmen muss
+
+```
+[obj-test] Skriptweg: unlock/clear/reset_all und eine Anmeldung, einmal einloesbar
+```
+
+Geprüft wird beides zusammen — `API[302]` setzt *und* meldet an, das Menü
+löst beim Öffnen ein —, denn erst zusammen ergeben sie das beobachtbare
+Verhalten. Und `reset_all` ist der Arm, der wirklich etwas *entfernen* muss:
+ohne ihn ließe sich nicht unterscheiden, ob er wirkt.
+
+Die Umgebungsvariable `HH_OBJECTIVES=1` ist damit kein Ersatz mehr für einen
+fehlenden Zustand, sondern nur noch ein Erzwingen zum Ansehen.

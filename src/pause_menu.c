@@ -2,6 +2,7 @@
 
 #include "pause_menu.h"
 #include "objectives.h"
+#include "document_screen.h"
 #include "aob_loader.h"
 #include "game_mode.h"
 #include "kamui2.h"
@@ -605,6 +606,15 @@ static const PmTextSlot k_text_slots[] = {
 
 static char g_slot_text[PM_TEXT_SLOTS][96];
 
+/* `DAT_8c14da20` -- die Unterauswahl des DATA-Reiters. */
+static int g_data_sub = PM_DATA_DATABASE;
+
+int  pause_menu_data_submode(void) { return g_data_sub; }
+void pause_menu_set_data_submode(int m)
+{
+    if (m >= 0 && m < PM_DATA_COUNT) g_data_sub = m;
+}
+
 int pause_menu_text_slots(void) { return PM_TEXT_SLOTS; }
 
 int pause_menu_slot_info(int i, int *tab, int *x, int *y, unsigned int *argb,
@@ -739,25 +749,30 @@ static void pm_draw_text(void)
     }
     if (off) return;
 
-    {   /* Die Zielliste des DATA-Reiters (`FUN_8c086326`). Sie haengt an
-         * zwei Dingen, die der Port noch nicht hat: der Unterauswahl des
-         * Reiters (Database / Objective / Save / Options) und den Flaggen,
-         * die sagen, WELCHE Ziele offen sind. Beides kommt aus dem
-         * Spielstand, nicht aus dem Menue.
-         *
-         * Statt das zu raten, wird die Liste unter `HH_OBJECTIVES=1`
-         * gezeichnet, mit allen 31 sichtbar. Ein geratener Schalter waere
-         * genau der Fehler aus [[project_seq_puzzle_constructor]]: ein
-         * Etikett, das die Planung faerbt. */
-        static int objs = -1;
-        if (objs < 0) {
-            const char *e = getenv("HH_OBJECTIVES");
-            objs = (e && e[0] == '1');
-            if (objs) { int k; for (k = 0; k < OBJ_SLOTS; k++)
-                                    objectives_set_active(k, 1); }
-        }
-        if (objs && g_tab == PM_TAB_DATA) {
-            float a = (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
+    /* Der DATA-Reiter hat VIER Unterseiten. (590) liess das offen ("kommt
+     * aus dem Spielstand") und zeichnete die Zielliste ersatzweise unter
+     * `HH_OBJECTIVES=1`. Der Schalter ist jetzt gefunden: `DAT_8c14da20`,
+     * in `FUN_8c0866a4` als Vierfachverzweigung, und die drei Schreiber
+     * sagen, was die Zahlen bedeuten:
+     *
+     *   0  Database    `FUN_8c119900(anker)` -- die Dokumentenliste;
+     *                  gesetzt von `FUN_8c0835e8` ("neues Dokument")
+     *   1  Objective   `FUN_8c086326(&DAT_8c14da30)` -- die Zielliste;
+     *                  gesetzt von `FUN_8c08a434` beim Oeffnen, wenn ein
+     *                  Ziel angemeldet ist
+     *   2  Save        gesetzt von `FUN_8c083534`
+     *   3  Options     die ausgegrauten Zeilen (`ff828282`)
+     *
+     * Damit sind beide gebauten Systeme an ihrer richtigen Stelle. Der
+     * Umweg ueber die Umgebungsvariable bleibt nur noch als ERZWINGEN
+     * zum Ansehen, nicht mehr als Ersatz fuer den fehlenden Zustand. */
+    if (g_tab == PM_TAB_DATA) {
+        float a = (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
+        if (g_data_sub == PM_DATA_DATABASE) {
+            /* `FUN_8c119900` verschiebt die Liste im Pausenmenue um
+             * (anker + 4, 3) gegenueber dem VR-Menue. */
+            document_screen_draw_list(a + 4.0f, 3.0f);
+        } else if (g_data_sub == PM_DATA_OBJECTIVE) {
             objectives_scroll_step(0);
             objectives_draw(a, PM_WHITE);
         }
@@ -1174,6 +1189,18 @@ static void pm_start_button(void)
     } else {
         g_saved_mode = game_mode_get();
         game_mode_set(PAUSE_MENU_GAME_MODE);
+        {   /* `FUN_8c08a434`: liegt ein Ziel an, wird es beim Oeffnen
+             * eingeloest und das Menue springt auf DATA/Objective. Das
+             * ist der Weg, auf dem ein Skript (API[302]) den Spieler auf
+             * ein neues Ziel stoesst -- 30 Aufrufstellen im Korpus. */
+            int pend = objectives_take_pending();
+            if (pend >= 0) {
+                g_tab = PM_TAB_DATA;
+                pause_menu_set_data_submode(PM_DATA_OBJECTIVE);
+                fprintf(stderr, "[pause] neues Ziel %d ('%s') -- DATA/Objective\n",
+                        pend, objectives_name(pend) ? objectives_name(pend) : "-");
+            }
+        }
         fprintf(stderr, "[pause] auf -- Modus %d gemerkt\n", g_saved_mode);
     }
 }

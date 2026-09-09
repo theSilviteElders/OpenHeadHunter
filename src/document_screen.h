@@ -42,6 +42,10 @@ int  document_screen_selected(void);
 int  document_screen_page_index(void);
 int  document_screen_page_count(void);
 
+/* Nur die Liste, mit verschobenem Ursprung -- `FUN_8c119900` setzt ihn im
+ * Pausenmenue auf (anker+4, 3) und im VR-Menue auf (0, 0). */
+int  document_screen_draw_list(float base_x, float base_y);
+
 /* Zeichnet Liste und Seite. Gibt die Zahl der gezeichneten Zeilen zurueck. */
 int  document_screen_draw(void);
 

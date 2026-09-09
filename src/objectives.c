@@ -82,6 +82,7 @@ typedef struct {
 
 static ObjSlot g_obj[OBJ_SLOTS];
 static int     g_scroll;       /* DAT_8c14dac0 */
+static int     g_pending = -1; /* DAT_8c14da4c */
 
 void objectives_reset(void)
 {
@@ -94,6 +95,35 @@ void objectives_reset(void)
         g_obj[i].tried = 0;
     }
     g_scroll = 0;
+    g_pending = -1;
+}
+
+void objectives_api_unlock(int index, int reset_all)
+{
+    int i;
+    if (reset_all)
+        for (i = 0; i < OBJ_SLOTS; i++) g_obj[i].active = 0;
+    if (index < 0 || index >= OBJ_SLOTS) return;
+    g_obj[index].active = 1;
+    g_pending = index;
+}
+
+void objectives_api_clear(int index)
+{
+    if (index < 0 || index >= OBJ_SLOTS) return;
+    g_obj[index].active = 0;
+    if (g_pending == index) g_pending = -1;
+}
+
+int objectives_pending(void) { return g_pending; }
+
+int objectives_take_pending(void)
+{
+    int p = g_pending;
+    if (p < 0) return -1;
+    g_obj[p].active = 1;
+    g_pending = -1;
+    return p;
 }
 
 void objectives_set_active(int slot, int on)
@@ -370,6 +400,34 @@ void objectives_selftest(void)
             ochk(over == 0, "jede vorgebrochene Zeile passt in die Spalte "
                             "ab anker+0x50");
         }
+    }
+
+    {   /* (594) Der Skriptweg. API[302] setzt ein Ziel aktiv UND meldet es
+         * an; das Pausenmenue loest die Anmeldung beim Oeffnen ein. Beide
+         * Halbschritte werden geprueft, denn nur zusammen ergeben sie das
+         * beobachtbare Verhalten "Menue springt auf das neue Ziel".
+         *
+         * `reset_all` ist der Arm, der wirklich etwas WEGNEHMEN muss --
+         * ohne ihn liesse sich nicht unterscheiden, ob er wirkt. */
+        int p1, p2;
+        objectives_reset();
+        objectives_api_unlock(5, 0);
+        objectives_api_unlock(9, 0);
+        ochk(objectives_active(5) && objectives_active(9),
+             "API[302] setzt den Eintrag aktiv");
+        ochk(objectives_pending() == 9, "und meldet den zuletzt gesetzten an");
+        p1 = objectives_take_pending();
+        p2 = objectives_take_pending();
+        ochk(p1 == 9 && p2 == -1, "die Anmeldung wird genau EINMAL eingeloest");
+        objectives_api_clear(5);
+        ochk(!objectives_active(5) && objectives_active(9),
+             "API[303] nimmt genau einen Eintrag zurueck");
+        objectives_api_unlock(3, 1);
+        ochk(objectives_active(3) && !objectives_active(9),
+             "reset_all raeumt vorher alles ab -- KONTROLLE, dass er wirkt");
+        fprintf(stderr, "[obj-test] Skriptweg: unlock/clear/reset_all und "
+                "eine Anmeldung, einmal einloesbar\n");
+        objectives_reset();
     }
 
     {   /* Die Rampe: sie muss sich um EINS je Aufruf bewegen und am Ende

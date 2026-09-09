@@ -47700,3 +47700,49 @@ stellt den gemerkten Modus wieder her. Der mittlere Arm ist der Grund, die Taste
 drücken -- eine nachgebaute Logik hätte genau den Fehler nicht gefunden, den sie verhindern soll.
 
 **30 Prüfungen grün.** Das Pausenmenü geht damit ohne Umgebungsvariable auf.
+
+---
+
+## (582) Reiterwechsel -- und ein Fehler, den nur ein wirklich drückender Test findet
+
+Mit (581) geht das Menü auf, bedienen ließ es sich nicht. Das ROM nimmt dafür das Steuerkreuz; im
+Port sind `<-`/`->` im Level schon Bewegung und Kameraschwenk (`game_main.c` 2168/2240), und eine
+Sperre dafür gehörte in genau die Datei, die dieser Zweig nicht committet. Also **Komma und Punkt**
+-- beide frei, nachgesehen wie in (581) -- und am Gamepad das **Steuerkreuz**, das im Level frei ist
+(benutzt wird es nur in `browser_scene_update`).
+
+Ein laufender Schiebevorgang wird nicht unterbrochen: `if (g_anchor != 0.0f) return`. Das ROM führt
+dafür `DAT_8c14b740` (−1 = steht still); hier tut es der Anker selbst.
+
+### Der Test drückt, und der erste Druck kam nicht an
+
+```
+[pause-test] Reitertaste: MAP -> 0, gehalten -> 1, nach Auslauf und zweitem Druck -> 2
+                                ^ der ERSTE Druck tat nichts, der zweite schon
+```
+
+Ursache, und sie hat mit Tasten nichts zu tun: `pause_menu_tick()` setzt beim Öffnen `g_open = 1`
+und ruft dann `pause_menu_init(1)` -- und das rief `pause_menu_reset()`, welches `g_open` wieder auf
+0 setzt und `g_tab` auf MAP. Zwei Zeilen weiter greift `if (!g_open) return;`.
+
+**Sichtbare Folge im Spiel**: beim allerersten Öffnen -- wenn die Meshes noch nicht geladen sind --
+blieb das Menü ein Bild lang zu, und ein in derselben Sekunde gewählter Reiter sprang auf MAP
+zurück. Ein Bild, also praktisch unsichtbar, und trotzdem falsch.
+
+Der Fix trennt die beiden Bedeutungen, die `pause_menu_reset()` bis hierher in einem Namen trug:
+
+```c
+static void pm_free_models(void);   /* nur die Meshes -- das ruft init */
+void pause_menu_reset(void);        /* Meshes UND Zustand -- fuer aussen */
+```
+
+> **Merksatz: ein Test, der die Logik nachbaut, prüft die Nachbildung.** Hier war die Taste echt
+> (`g_input` ist global), der Aufrufweg echt (`pause_menu_tick`) -- und genau deshalb lief der Test
+> durch eine Zustandsrücksetzung, die eine nachgebaute Prüfung nie berührt hätte. Der Fund lag nicht
+> im Geprüften, sondern im Weg dorthin.
+
+Der mittlere Arm ist mit Absicht so gewählt: „gehalten ändert nichts" prüft die Flanke, „nach dem
+Auslauf geht es weiter" prüft, dass die Sperre auch wieder aufgeht. Eine Sperre ohne den zweiten Arm
+wäre von „gar nichts geht" nicht zu unterscheiden.
+
+**33 Prüfungen grün.**

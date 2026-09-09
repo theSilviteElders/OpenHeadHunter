@@ -1058,6 +1058,15 @@ static int aob_load_data(const uint8_t *data, int file_size,
     int skel_pending = 0;           // child count from most recent skel CHLD
     int in_skel      = 0;           // true while parsing TREE skeleton section
     int skel_base_ni = -1;          // node index of ROOT bone (first node created in TREE)
+    /* (577) Der Knochenslot wird JE TREE ab 0 gezaehlt, nicht aus dem
+     * Knotenindex genommen. Vorher stand hier `slot_to_node[ni] = ni` --
+     * das stimmt nur, solange das TREE der erste Tag der Datei ist. Genau
+     * das ist bei den Figuren der Fall (JACK/ANGELA beginnen mit TREE) und
+     * bei keinem Menue-, Partikel- oder Effektmodell: die haben ein
+     * fuehrendes `OBJ_`, das schon Knoten 0 belegt, und ab da war jeder
+     * Slot um eins verschoben -- Slot 0 hatte gar keinen Knoten.
+     * Gemessen ueber 72 Dateien: 67 daneben, die 5 mit Skelett richtig. */
+    int skel_slot    = 0;
 
     while (offset + 4 <= file_size) {
         uint32_t tag;
@@ -1318,6 +1327,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
             skel_depth   = 0;
             skel_pending = 0;
             skel_base_ni = model->node_count; // ROOT will be the next node created
+            skel_slot    = 0;
             break;
         }
         
@@ -1346,9 +1356,10 @@ static int aob_load_data(const uint8_t *data, int file_size,
                             pn->children[pn->child_count++] = ni;
                     }
                     model->node_count++;
-                    n->bone_slot = ni;
-                    if (ni < AOB_MAX_BONE_SLOTS)
-                        model->slot_to_node[ni] = ni;
+                    n->bone_slot = skel_slot;
+                    if (skel_slot < AOB_MAX_BONE_SLOTS)
+                        model->slot_to_node[skel_slot] = ni;
+                    skel_slot++;
                     pc.cur = ni;
                 }
                 skel_pending = (int)child_count;

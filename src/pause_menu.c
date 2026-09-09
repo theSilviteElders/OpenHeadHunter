@@ -5,6 +5,8 @@
 #include "game_mode.h"
 #include "kamui2.h"
 #include "asb_level.h"
+#include <SDL2/SDL.h>
+#include "interaction_mode.h"
 
 #include <GL/gl.h>
 
@@ -737,9 +739,89 @@ static void pm_anchor_step(void)
     }
 }
 
+/* ── Der Start-Knopf: `FUN_8c04ceac` ──────────────────────────────────
+ *
+ * (581). Der Auslöser ist seit todo.md (207) bekannt, verdrahtet war er
+ * nie -- das Menue ging nur mit `HH_PAUSEMENU_FORCE=1` auf. Das ROM, je
+ * Bild aus `FUN_8c04efe0`:
+ *
+ *     wenn FUN_8c07100c(0xbd, 1) == 0:                 // das Tor
+ *         wenn FUN_8c08d890(pad,6) != 0                // Achse 6
+ *            und (DAT_8c14b498 & 0x80)                 // "Menue erlaubt"
+ *            und NICHT FUN_8c08d910(pad,0x20):         // Taste 0x20 NICHT
+ *             wenn FUN_8c073980() == 2: FUN_8c073870(_DAT_8c20cd48)  // zu
+ *             sonst: _DAT_8c20cd48 = Modus; FUN_8c073870(2)          // auf
+ *     sonst:
+ *         FUN_8c09308a()                               // der VRMenu-Schieber
+ *
+ * DAS TOR IST HERUM, WIE ES AUSSIEHT: Flagge 0xbd/1 GESETZT heisst
+ * VRMenu, GELOESCHT heisst Pausenmenue -- `VRMENU.ASB` beendet sich mit
+ * `set_flag(0xbd, 1, 0)`, loescht also beim Bestaetigen. Der Port startet
+ * die Zahlenflaggen auf 0, liegt damit auf dem Pausenmenue-Zweig, und das
+ * ist der richtige Normalfall.
+ *
+ * DIE TASTE: auf der DC ist es Start. Im Port ist Start (Gamepad) schon
+ * mit dem Szenenwechsel belegt (`game_main.c`, zusammen mit L), also
+ * ESCAPE auf der Tastatur und BACK am Gamepad. Eine Umbelegung von Start
+ * gehoerte in `game_main.c` -- und die wird in diesem Zweig nicht
+ * committet, eine Aenderung dort waere beim naechsten Commit weg.
+ *
+ * RETURN waere die naheliegende Wahl gewesen und ist FALSCH: sie ist
+ * dreifach belegt (`puzzle_input.c` bestaetigen, `interaction_mode.c`
+ * antworten, `ui_text.c` weiterblaettern). Ein Druck haette den Dialog
+ * weitergeschaltet UND das Menue geoeffnet. Nachgesehen, bevor die Taste
+ * stehenblieb -- eine Belegung, die nur in vier anderen Dateien steht,
+ * faellt beim Bauen nicht auf.
+ *
+ * `DAT_8c14b498 & 0x80` ("Menue erlaubt") ist mit dem einzigen
+ * Modalzustand nachgebildet, den dieser Port fuehrt: waehrend
+ * `interaction_mode_active()` tut der Knopf nichts. Das deckt den Sinn
+ * ("waehrend eines Dialogs kein Pausenmenue"), nicht das Register.
+ *
+ * NICHT nachgebildet: dass Taste 0x20 dabei NICHT gedrueckt sein darf --
+ * eine zweite Taste, deren Rolle unbekannt ist. Benannte Luecke. */
+static int g_saved_mode = -1;
+static int g_toggle_prev;
+
+int pause_menu_start_gate(void)
+{
+    /* `FUN_8c07100c(0xbd, 1) == 0` -- 0 heisst Pausenmenue. */
+    return asb_cond_flag_query(0xbd, 1) ? 0 : 1;
+}
+
+static void pm_start_button(void)
+{
+    int down = (g_input.keys[SDL_SCANCODE_ESCAPE] != 0)
+            || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_BACK)) != 0;
+    int edge = down && !g_toggle_prev;
+    g_toggle_prev = down;
+    if (!edge) return;
+    if (interaction_mode_active()) return;      /* "Menue erlaubt" */
+
+    if (!pause_menu_start_gate()) {
+        /* Das ROM oeffnet hier den VRMenu-Schieber. Den gibt es nicht --
+         * und eine Zeile zu drucken ist ehrlicher, als still nichts zu
+         * tun und den Knopf fuer kaputt zu halten. */
+        fprintf(stderr, "[pause] Start: Flagge 0xbd/1 ist gesetzt -- die DC "
+                "zeigte hier den VRMenu-Schieber (FUN_8c09308a), den dieser "
+                "Port nicht hat\n");
+        return;
+    }
+    if (game_mode_get() == PAUSE_MENU_GAME_MODE) {
+        game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
+        fprintf(stderr, "[pause] zu -- Modus zurueck auf %d\n", game_mode_get());
+    } else {
+        g_saved_mode = game_mode_get();
+        game_mode_set(PAUSE_MENU_GAME_MODE);
+        fprintf(stderr, "[pause] auf -- Modus %d gemerkt\n", g_saved_mode);
+    }
+}
+
 void pause_menu_tick(float dt)
 {
-    int mode = game_mode_get();
+    int mode;
+    pm_start_button();
+    mode = game_mode_get();
     int now  = (mode == PAUSE_MENU_GAME_MODE);
     if (pm_force() && !g_loaded) pause_menu_init(1);
     if (now != g_open) {
@@ -1029,6 +1111,44 @@ void pause_menu_selftest(void)
          * Vergleichsarm in den Bildlaeufen nichts. */
         n = pause_menu_licence_mask(PM_TIER_ALL, m);
         pm_chk(n == PM_LICENCE_SURFACES, "HH_PAUSEMENU_TIER=all zeigt alle zehn");
+    }
+
+    {   /* (581) Der Start-Knopf, wirklich gedrueckt: `g_input` ist global,
+         * also kann der Test die Taste halten und loslassen statt die
+         * Logik nachzubauen. Eine Nachbildung haette genau den Fehler
+         * nicht gefunden, den es hier zu verhindern gilt -- eine Flanke,
+         * die bei gehaltener Taste jedes Bild ausloest.
+         *
+         * Der Modus wird am Ende zurueckgesetzt; der Test laeuft mitten
+         * in einem Levelaufbau. */
+        int save_mode = game_mode_get();
+        int save_key  = g_input.keys[SDL_SCANCODE_ESCAPE];
+        int m1, m2, m3;
+
+        pm_chk(pause_menu_start_gate() == 1,
+               "Flagge 0xbd/1 ist frei -- der Start-Knopf gehoert dem Pausenmenue");
+
+        game_mode_set(5);                       /* zu Fuss */
+        g_toggle_prev = 0;
+        g_input.keys[SDL_SCANCODE_ESCAPE] = 1;  /* druecken */
+        pause_menu_tick(0.0f);
+        m1 = game_mode_get();
+        pause_menu_tick(0.0f);                  /* HALTEN, darf nichts tun */
+        m2 = game_mode_get();
+        g_input.keys[SDL_SCANCODE_ESCAPE] = 0;  /* loslassen */
+        pause_menu_tick(0.0f);
+        g_input.keys[SDL_SCANCODE_ESCAPE] = 1;  /* nochmal druecken */
+        pause_menu_tick(0.0f);
+        m3 = game_mode_get();
+        fprintf(stderr, "[pause-test] Start: 5 -> %d, gehalten -> %d, "
+                "zweiter Druck -> %d\n", m1, m2, m3);
+        pm_chk(m1 == PAUSE_MENU_GAME_MODE, "ein Druck oeffnet das Menue (Modus 2)");
+        pm_chk(m2 == PAUSE_MENU_GAME_MODE, "gehalten aendert nichts -- es ist eine FLANKE");
+        pm_chk(m3 == 5, "der zweite Druck stellt den gemerkten Modus wieder her");
+
+        g_input.keys[SDL_SCANCODE_ESCAPE] = (unsigned char)save_key;
+        g_toggle_prev = 0;
+        game_mode_set(save_mode);
     }
 
     /* --- das Laden, nur wenn das Archiv es hergibt --- */

@@ -77,4 +77,7 @@ int  document_grant_chapter_loadout(void);
 
 void document_db_dump(const char *why);
 
+/* (592) Umbruchprobe ueber alle 53 Dokumente in fuenf Sprachen. */
+void document_layout_selftest(void);
+
 #endif /* DOCUMENT_DB_H */

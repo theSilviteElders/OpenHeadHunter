@@ -6,6 +6,13 @@
 #include "document_db.h"
 #include "inventory.h"
 #include "asb_level.h"
+#include "txt_loader.h"
+#include "txt_layout.h"
+#include "ui_text.h"
+#include "paths.h"
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
 
 typedef struct {
     const char *name;
@@ -298,4 +305,139 @@ void document_db_dump(const char *why)
                 (g_doc_rom[r].flags & DOCDB_SEPARATOR) ? "  <- Ueberschrift" : "");
         if (++shown >= 40) { fprintf(stderr, "[docdb]   ...\n"); break; }
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* (592) Umbruchprobe ueber alle Dokumente der Datenbank               */
+/* ------------------------------------------------------------------ */
+/*
+ * `txt_doc_parse()` nimmt die Markierungen heraus, `txt_doc_layout()`
+ * bricht um -- beides zusammen ist erst die Seitenaufteilung, die der
+ * Datenbankbildschirm braucht. Gemessen wird mit den ECHTEN Glyphenbreiten
+ * der Schrift `Font_menu`: die einzige Frage, die dieser Test beantwortet,
+ * ist "passt es in den Kasten", und ein geschaetztes Mass beantwortet sie
+ * nicht.
+ *
+ * DIE ZAHLEN KOMMEN AUS DEM MASCHINENCODE, nicht aus dem Kastenmass in der
+ * Doku. Der erste Anlauf nahm `0x23a x 0x160` woertlich als Breite und
+ * Hoehe und mass Unsinn. `FUN_8c0e8854` rechnet bei `8c0e88f0` anders:
+ *
+ *     8c0e88f8   breite    = param_4 - param_2   = 0x23a - x
+ *     8c0e8908   hoehe     = param_5 - param_3   = 0x160 - 0x98 = 0xc8
+ *     8c0e8914   zeilen    = hoehe / *(schrift + 0x212a)
+ *
+ * `0x23a` ist also der RECHTE RAND, nicht die Breite: mit dem x-Ursprung
+ * 250 sind es 320 Pixel, mit 340 (die zwei Dossiers mit Bild) nur 230.
+ *
+ * Und die Zeilenschranke ist KEIN Fehlerfall. `FUN_8c0e8854` gibt den
+ * Rest-Versatz zurueck (`DAT_8c151e74`), `FUN_8c11c090` blaettert damit
+ * weiter -- ein zu langes Dokument wird auf mehrere Seiten verteilt. Der
+ * erste Anlauf meldete "126 Seiten sprengen die Zeilenzahl" und hielt das
+ * fuer einen Befund; es war die Blaetterei bei der Arbeit. Gezaehlt wird
+ * deshalb, WIE VIELE Seiten ein Dokument braucht, nicht ob es eine sprengt.
+ */
+static float docdb_measure(const char *s, void *ud)
+{
+    (void)ud;
+    return ui_text_measure("font_menu", s);
+}
+
+void document_layout_selftest(void)
+{
+    int id, files = 0, marked = 0, shown = 0, over = 0, fails = 0;
+    int most = 0; const char *most_doc = "-";
+    float widest = 0.0f;
+    const char *widest_doc = "-";
+    float lh, box;
+    int max_lines;
+
+    if (!getenv("HH_DOCDB_TEST")) return;
+
+    lh = ui_text_line_height("font_menu");
+    if (lh <= 0.0f) {
+        fprintf(stderr, "[docdb-test] Font_menu fehlt -- der Umbrucharm faellt aus\n");
+        return;
+    }
+    box       = (float)(0x23a - 250);          /* rechter Rand minus x-Ursprung */
+    max_lines = (int)((0x160 - 0x98) / lh);    /* (param_5-param_3)/Zeilenhoehe */
+    fprintf(stderr, "[docdb-test] Kasten %d px breit (0x23a-250), Zeilenhoehe "
+            "%.1f -> %d Zeilen je Seite\n", (int)box, lh, max_lines);
+    if (max_lines < 1) max_lines = 1;
+
+    for (id = 0; id < DOCDB_RECORDS; id++) {
+        const char *nm = document_name(id);
+        char stem[128];
+        size_t l;
+        int lang, p;
+        if (!nm) continue;             /* Abschnittstrenner */
+        snprintf(stem, sizeof stem, "%s", nm);
+        l = strlen(stem);
+        if (l > 4 && strcasecmp(stem + l - 4, ".txt") == 0) stem[l - 4] = '\0';
+        /* Der Name im ROM ist gemischt geschrieben (`DBF_Leila_Functions`),
+         * der Eintrag im Archiv durchgehend gross. Auf der DC ist das egal,
+         * hier nicht: der erste Anlauf fand NULL Dateien. */
+        for (l = 0; stem[l]; l++)
+            if (stem[l] >= 'a' && stem[l] <= 'z') stem[l] -= 32;
+
+        for (lang = 0; lang < 5; lang++) {
+            static const char *dir[5] = { "ENGLISH","GERMAN","FRENCH","SPANISH","ITALIAN" };
+            TxtDocument d;
+            int d_ok = 0, root, doc_pages = 0;
+            for (root = 0; root < paths_asset_root_count() && !d_ok; root++) {
+                char path[512];
+                snprintf(path, sizeof path, "%s/HIGHPOLY/LOCALE/%s/%s.TXT",
+                         paths_asset_root(root), dir[lang], stem);
+                memset(&d, 0, sizeof d);
+                d_ok = txt_doc_parse_file(&d, path);
+            }
+            if (!d_ok) continue;
+            files++;
+            marked += d.page_count;
+            for (p = 0; p < d.page_count; p++) {
+                TxtDocLayout inf;
+                int need;
+                /* OHNE Zeilenschranke umbrechen, dann rechnen, auf wie
+                 * viele Bildschirmseiten das faellt -- genau das tut das
+                 * ROM, indem es an der Schranke abbricht und beim
+                 * zurueckgegebenen Versatz weitermacht. */
+                if (!txt_doc_layout(&d, p, box, 0, docdb_measure, NULL,
+                                    NULL, 0, &inf))
+                    continue;
+                need = (inf.lines + max_lines - 1) / max_lines;
+                if (need < 1) need = 1;
+                doc_pages += need;
+                over += inf.overflow;
+                if (inf.widest > widest) { widest = inf.widest; widest_doc = nm; }
+            }
+            shown += doc_pages;
+            if (doc_pages > most) { most = doc_pages; most_doc = nm; }
+            txt_doc_free(&d);
+        }
+    }
+
+    fprintf(stderr, "[docdb-test] %d Dateien; %d Seiten per {P} markiert, "
+            "%d Bildschirmseiten nach Umbruch\n", files, marked, shown);
+    fprintf(stderr, "[docdb-test] breiteste Zeile %.0f px (%s); meiste Seiten "
+            "%d (%s); Woerter breiter als der Kasten: %d\n",
+            widest, widest_doc, most, most_doc, over);
+
+    if (files == 0) {
+        fprintf(stderr, "[docdb-test] keine Datei gefunden -- HIGHPOLY fehlt, "
+                "der Arm faellt aus\n");
+        return;
+    }
+    /* 53 benannte Dokumente x 5 Sprachen = 265. Die Zahl steht in
+     * docs/formats.md; hier wird sie nachgerechnet statt geglaubt. */
+    if (files != 265) { fprintf(stderr,
+        "[docdb-test] FEHLER: 265 erwartet (53 Dokumente x 5 Sprachen)\n"); fails++; }
+    /* Die eigentliche Invariante: KEINE gesetzte Zeile darf breiter sein
+     * als der Kasten. Sie kann es nur werden, wenn ein einzelnes Wort
+     * breiter ist -- das ROM bricht innerhalb eines Wortes nicht. */
+    if (widest > box + 0.5f) { fprintf(stderr,
+        "[docdb-test] FEHLER: eine Zeile ist breiter als der Kasten\n"); fails++; }
+    if (over > 0) { fprintf(stderr,
+        "[docdb-test] HINWEIS: %d Woerter sind allein breiter als der Kasten "
+        "-- sie laufen heraus, weil das ROM Woerter nicht trennt\n", over); }
+    fprintf(stderr, "[docdb-test] %s (%d Abweichungen)\n",
+            fails ? "FEHLGESCHLAGEN" : "in Ordnung", fails);
 }

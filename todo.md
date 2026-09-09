@@ -47527,3 +47527,76 @@ gleichmäßig, gleiche Höhe -- und als Gegenpol, dass `c` und `aa` mit dx 1,20 
 Von den drei Gründen aus (575) sind zwei erledigt (Verschiebung, Slot-Zuordnung). Übrig: **keine
 Texturen im Widgetpass**, und alle Oberflächen tragen dasselbe `ffffffff`. Solange das so ist,
 bleibt die Lizenztafel ein weißes Rechteck -- richtig gebaut und nicht anzusehen.
+
+---
+
+## (579) Texturen im Widgetpass -- und damit sieht man die drei Runden davor
+
+Der letzte der drei Gründe aus (575). Der Pass rief einmal pauschal `glDisable(GL_TEXTURE_2D)`;
+jetzt entscheidet er je Oberfläche:
+
+```c
+uint32_t vram = aob_surf_vram_now(m, si);          /* TEXA-fest */
+if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); }
+else        glDisable(GL_TEXTURE_2D);
+...
+if (ui >= 0 && ui < m->uv_count) glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
+```
+
+Die UV kommt aus der **eigenen Ecke des SIND-Tripels** (`uv_indices[c]`), nicht aus dem
+Vertexindex -- die Invariante aus `aob_loader.h`. Geladen wird beim Modellbau mit
+`aob_bind_textures()`, das denselben Pfad baut wie das ROM und auf den entpackten Baum
+zurückfällt, wenn die Textur in einem anderen Archiv liegt.
+
+### Eine Zahl, die nach Erfolg aussah
+
+Die erste Bilanzzeile lautete **„108 von 73 Oberflächen haben eine Textur"**. `aob_bind_textures()`
+gibt nicht die Zahl der Oberflächen zurück, sondern zählt die TEXA-Rahmen mit. Jetzt wird gezählt,
+was der Zeichenpass wirklich binden kann: **41 von 73**.
+
+> **Merksatz: eine Bilanz, deren Zähler größer ist als ihr Nenner, ist kein Flüchtigkeitsfehler --
+> sie misst etwas anderes als angekündigt.** „108" hätte als guter Wert durchgehen können, wenn der
+> Nenner nicht danebengestanden hätte.
+
+### Was jetzt zu messen ist -- und vorher prinzipiell nicht ging
+
+Die isolierte Lizenztafel (`HH_PAUSEMENU_ONLY=63`), Box x 557..853, y 256..452:
+
+```
+vorher    1 dominante Farbe, 57 905 von 58 500 Pixeln exakt 255/255/255
+nachher   12 907 Farben in derselben Box
+```
+
+Und der Vergleich schlägt endlich an, mit A/A als Maßstab:
+
+```
+A gegen A (Stufe 3)      47 px im Bild, davon      0 in der Tafelbox
+Stufe -1 gegen 0      10344 px,         davon   2358 in der Box   ab x 612
+        -1 gegen 1    10702 px,         davon   3455 in der Box   ab x 608
+        -1 gegen 2    10641 px,         davon   2217 in der Box   ab x 607
+        -1 gegen 3    10944 px,         davon   3055 in der Box   ab x 574
+        -1 gegen all  13788 px,         davon   5769 in der Box   ab x 574
+```
+
+**Null Rauschen in der Box, tausende Pixel Signal** -- und die linken Ränder stimmen Zeile für Zeile
+mit der Geometrie-Diagnose aus (578) überein: Stufe 0 verändert Pixel ab 612 (Oberfläche 1 liegt bei
+612..684), Stufe 3 ab 574 (Oberfläche 4 bei 574..718). Jede Stufe rührt genau ihre eigene Fläche an.
+`all` liefert zum ersten Mal das **Maximum** -- in (578) war es noch das Minimum gewesen, das
+deutlichste Zeichen dafür, dass dort nur Rauschen gemessen wurde.
+
+### Das ganze Menü
+
+```
+Farben je Reiter        41 430 / 41 342 / 41 757 / 41 675
+Menue aus gegen MAP     88,76 %   (in (574) waren es 76,02 %)
+MAP gegen DATA / ITEM / STAT   1,89 % / 1,89 % / 1,23 %
+```
+
+Der Reiterunterschied für DATA ist von 7,81 % auf 1,89 % gefallen. Das steht hier als **Beobachtung,
+nicht als Erklärung**: naheliegend ist, dass texturierte Flächen mit Alpha weniger Pixel
+überschreiben als deckende weiße, aber nachgemessen ist es nicht.
+
+### Offen
+
+**32 von 73 Oberflächen finden keine Textur.** Der Selbsttest hält beide Seiten fest -- `tex >= 40`
+*und* `tex < surf` --, damit die Lücke nicht als bestandener Test verschwindet. 26 Prüfungen grün.

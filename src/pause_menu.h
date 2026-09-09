@@ -175,6 +175,16 @@ int pause_menu_licence_mask(int tier, unsigned char out[PM_LICENCE_SURFACES]);
  * Pausenmenue, 0 = die DC zeigte stattdessen den VRMenu-Schieber.
  * VRMENU.ASB loescht das Bit beim Bestaetigen, der Normalfall ist also 1. */
 int pause_menu_start_gate(void);
+
+/* Die Textschicht: Schrift, Ort und Farbe je Zeile, aus dem ROM erhoben
+ * (`tools/extract_menu_layout.py --text`). Der INHALT steht nicht im ROM --
+ * er liegt zur Laufzeit im RAM -- und bleibt leer, bis eine Quelle ihn
+ * setzt. `HH_PAUSEMENU_TEXTGRID=1` zeigt statt des Inhalts den
+ * Schriftnamen; das ist eine Diagnose, kein Platzhaltertext. */
+int  pause_menu_text_slots(void);
+int  pause_menu_slot_info(int i, int *tab, int *x, int *y, unsigned int *argb,
+                          const char **font);
+void pause_menu_set_slot_text(int i, const char *s);
     /* der Anker selbst, in Menueeinheiten */        /* 0 = angekommen, sonst der Rest */
 
 int  pause_menu_widget_count(void);  /* wie viele Eintraege die Tabelle hat */

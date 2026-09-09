@@ -7,6 +7,7 @@
 #include "asb_level.h"
 #include <SDL2/SDL.h>
 #include "interaction_mode.h"
+#include "ui_text.h"
 
 #include <GL/gl.h>
 
@@ -464,6 +465,122 @@ static void pm_apply_licence_tier(void)
     fprintf(stderr, "\n");
 }
 
+/* ── Die Textschicht der Reiter (todo.md 583) ─────────────────────────
+ *
+ * Die vier Reiterzeichner rufen drei Funktionen mit derselben Signatur:
+ *
+ *     FUN_8c0e8460(schriftNAME, x, y, farbe, text)
+ *     FUN_8c0e9168(...)   FUN_8c0e9598(...)
+ *
+ * `param_1` ist ein Zeiger auf einen NAMEN, kein Handle -- an den neun
+ * beobachteten Adressen stehen Zeichenketten. `ui_text_draw_now()` hat
+ * genau diese Signatur, inklusive des 640x480-Raums.
+ *
+ * Erhoben mit `python3 tools/extract_menu_layout.py --text` (49 Stellen).
+ * Was daraus im ROM steht und hier drinsteht: SCHRIFT, y und FARBE. Was
+ * NICHT drinsteht: der Text. Er ist das fuenfte Argument, liegt auf dem
+ * Stack und zeigt durchweg nach `0x8c2e....` -- RAM, zur Laufzeit gefuellt.
+ * Ihn zu erraten waere genau der Fehler aus [[project_api_name_is_not_evidence]];
+ * die Slots bleiben leer, bis eine Quelle sie fuellt.
+ *
+ * x ist meist NICHT aufloesbar (eine Laufzeitrechnung, vermutlich
+ * Zentrierung ueber die gemessene Textbreite -- `FUN_8c0e9ab4` misst
+ * genau das). `-1` heisst hier "im ROM nicht aufloesbar"; gezeichnet wird
+ * dann bei 320, der Mitte. Die vier Stellen mit konstantem x stehen als
+ * Zahl da.
+ *
+ * ZWEI FARBEN, mehr gibt es nicht: `ffffffff` weiss und `ff73c5bb` tuerkis.
+ * Tuerkis sitzt durchgehend auf den Abschnittsueberschriften (y 140, 219,
+ * 220, 298, 299, 318), weiss auf allem anderen.
+ *
+ * y 100 und y 415 kommen in ALLEN VIER Reitern vor -- Kopf- und Fusszeile.
+ * Die Fusszeile ist ueberall dieselbe: `Font_menu`, x 233, y 415, weiss. */
+typedef struct { unsigned char tab; const char *font; short x, y; unsigned int argb; } PmTextSlot;
+
+#define PM_CYAN 0xff73c5bbu
+#define PM_WHITE 0xffffffffu
+
+static const PmTextSlot k_text_slots[] = {
+    /* MAP */
+    { PM_TAB_MAP,  "font_small",       -1, 100, PM_WHITE },
+    { PM_TAB_MAP,  "Font_EstileSmall", -1, 354, PM_WHITE },
+    { PM_TAB_MAP,  "Font_menu",       233, 415, PM_WHITE },
+    /* DATA */
+    { PM_TAB_DATA, "font_small",       -1, 100, PM_WHITE },
+    { PM_TAB_DATA, "Font_Small",       -1, 140, PM_CYAN  },
+    { PM_TAB_DATA, "font_options_big",320, 180, PM_WHITE },
+    { PM_TAB_DATA, "Font_estile",      -1, 210, PM_WHITE },
+    { PM_TAB_DATA, "font_menu",       320, 240, PM_WHITE },
+    { PM_TAB_DATA, "font_menu",       320, 260, PM_WHITE },
+    { PM_TAB_DATA, "Font_estile",      -1, 270, PM_WHITE },
+    { PM_TAB_DATA, "Font_estile",      -1, 300, PM_WHITE },
+    { PM_TAB_DATA, "font_small",       -1, 338, PM_WHITE },
+    { PM_TAB_DATA, "Font_Estile",      -1, 350, PM_WHITE },
+    { PM_TAB_DATA, "Font_menu",       233, 415, PM_WHITE },
+    /* ITEM */
+    { PM_TAB_ITEM, "font_small",       -1, 100, PM_WHITE },
+    { PM_TAB_ITEM, "font_small",       -1, 140, PM_CYAN  },
+    { PM_TAB_ITEM, "font_small",       -1, 219, PM_CYAN  },
+    { PM_TAB_ITEM, "font_small",       -1, 298, PM_CYAN  },
+    { PM_TAB_ITEM, "Font_menu",        -1, 352, PM_WHITE },
+    { PM_TAB_ITEM, "Font_menu",       233, 415, PM_WHITE },
+    /* STAT */
+    { PM_TAB_STAT, "font_small",       -1, 100, PM_WHITE },
+    { PM_TAB_STAT, "font_small",       -1, 140, PM_CYAN  },
+    { PM_TAB_STAT, "font_small",       -1, 220, PM_CYAN  },
+    { PM_TAB_STAT, "font_small",       -1, 299, PM_CYAN  },
+    { PM_TAB_STAT, "font_small",       -1, 318, PM_CYAN  },
+    { PM_TAB_STAT, "Font_Estile",      -1, 348, PM_WHITE },
+    { PM_TAB_STAT, "Font_menu",       233, 415, PM_WHITE },
+};
+#define PM_TEXT_SLOTS ((int)(sizeof k_text_slots / sizeof k_text_slots[0]))
+
+static char g_slot_text[PM_TEXT_SLOTS][96];
+
+int pause_menu_text_slots(void) { return PM_TEXT_SLOTS; }
+
+int pause_menu_slot_info(int i, int *tab, int *x, int *y, unsigned int *argb,
+                         const char **font)
+{
+    if (i < 0 || i >= PM_TEXT_SLOTS) return 0;
+    if (tab)  *tab  = k_text_slots[i].tab;
+    if (x)    *x    = k_text_slots[i].x;
+    if (y)    *y    = k_text_slots[i].y;
+    if (argb) *argb = k_text_slots[i].argb;
+    if (font) *font = k_text_slots[i].font;
+    return 1;
+}
+
+void pause_menu_set_slot_text(int i, const char *s)
+{
+    if (i < 0 || i >= PM_TEXT_SLOTS) return;
+    snprintf(g_slot_text[i], sizeof(g_slot_text[i]), "%s", s ? s : "");
+}
+
+/* Zeichnet die Slots des aktiven Reiters. `HH_PAUSEMENU_TEXTGRID=1` setzt
+ * statt des (noch leeren) Inhalts den SCHRIFTNAMEN ein -- eine Diagnose,
+ * kein erfundener Inhalt: sie zeigt, dass die Schicht traegt und wo die
+ * Zeilen liegen, ohne zu behaupten, was dort stuende. */
+static void pm_draw_text(void)
+{
+    static int grid = -1;
+    int i;
+    if (grid < 0) {
+        const char *e = getenv("HH_PAUSEMENU_TEXTGRID");
+        grid = (e && e[0] == '1');
+    }
+    for (i = 0; i < PM_TEXT_SLOTS; i++) {
+        const char *t = g_slot_text[i];
+        int x;
+        if (k_text_slots[i].tab != (unsigned char)g_tab) continue;
+        if (grid && !t[0]) t = k_text_slots[i].font;
+        if (!t[0]) continue;
+        x = k_text_slots[i].x >= 0 ? k_text_slots[i].x : 320;
+        ui_text_draw_now(k_text_slots[i].font, x, k_text_slots[i].y,
+                         k_text_slots[i].argb, t);
+    }
+}
+
 static int g_drawn_widgets;    /* fuer den Selbsttest */
 static int g_only_widget = -1;
 
@@ -658,6 +775,11 @@ static void pause_menu_draw(void)
         }
         g_drawn_widgets++;
     }
+
+    /* Der Text zuletzt: er liegt auf den Widgets, nicht darunter. Noch
+     * in der eigenen Ortho -- `ui_text_draw_now()` rechnet selbst in
+     * 640x480 und setzt seinen Zustand, aber der Haken muss aktiv sein. */
+    pm_draw_text();
 
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
@@ -1227,6 +1349,46 @@ void pause_menu_selftest(void)
         g_tabkey_prev = g_toggle_prev = 0;
         game_mode_set(save_mode);
         pause_menu_reset();
+    }
+
+    {   /* (583) Die Textschicht. Geprueft wird die aus dem ROM erhobene
+         * TABELLE -- nicht der Inhalt, den es im ROM nicht gibt. */
+        int i, tab, x, y, per[PM_TAB_COUNT];
+        unsigned int argb;
+        const char *font;
+        int head = 0, foot = 0, cyan = 0, white = 0, other = 0;
+        int foot_x = -1; const char *foot_font = NULL;
+        memset(per, 0, sizeof(per));
+        for (i = 0; i < pause_menu_text_slots(); i++) {
+            pm_chk(pause_menu_slot_info(i, &tab, &x, &y, &argb, &font),
+                   "jeder Slot liefert seine Angaben");
+            per[tab]++;
+            if (y == 100) head |= 1 << tab;
+            if (y == 415) {
+                foot |= 1 << tab;
+                if (foot_x < 0) { foot_x = x; foot_font = font; }
+                else pm_chk(x == foot_x && !strcmp(font, foot_font),
+                            "die Fusszeile ist in jedem Reiter dieselbe");
+            }
+            if (argb == PM_CYAN) cyan++;
+            else if (argb == PM_WHITE) white++;
+            else other++;
+        }
+        fprintf(stderr, "[pause-test] Textslots: %d (MAP %d, DATA %d, ITEM %d, "
+                "STAT %d); weiss %d, tuerkis %d, andere %d; Fusszeile x=%d '%s'\n",
+                pause_menu_text_slots(), per[0], per[1], per[2], per[3],
+                white, cyan, other, foot_x, foot_font ? foot_font : "-");
+        pm_chk(head == 0x0f, "y=100 (Kopfzeile) steht in allen vier Reitern");
+        pm_chk(foot == 0x0f, "y=415 (Fusszeile) steht in allen vier Reitern");
+        pm_chk(other == 0, "es gibt genau ZWEI Farben, weiss und tuerkis");
+        pm_chk(cyan > 0 && white > 0, "beide Farben kommen vor");
+        pm_chk(foot_x == 233, "die Fusszeile steht bei x=233 -- der einzige "
+                              "konstante x-Wert, der in allen vier auftaucht");
+        for (i = 0; i < PM_TAB_COUNT; i++)
+            pm_chk(per[i] >= 3, "jeder Reiter hat mindestens Kopf, Fuss und eine Zeile");
+        /* Und: leer bleibt leer. Ein Slot ohne Quelle darf nichts erfinden. */
+        for (i = 0; i < pause_menu_text_slots(); i++)
+            pm_chk(g_slot_text[i][0] == '\0', "kein Slot traegt erfundenen Text");
     }
 
     /* --- das Laden, nur wenn das Archiv es hergibt --- */

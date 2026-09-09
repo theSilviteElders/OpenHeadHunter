@@ -38,6 +38,7 @@ auffielen, als die Zuordnung nicht aufging:
 """
 import os
 import struct
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -343,8 +344,108 @@ def tab_masks(b):
     return mask
 
 
+# ── Die Textschicht der vier Reiter (todo.md 583) ────────────────────
+#
+# Die Reiterzeichner rufen drei Funktionen mit derselben Signatur:
+#
+#     FUN_8c0e8460(schriftname, x, y, farbe, text)
+#     FUN_8c0e9168(...)   FUN_8c0e9598(...)
+#
+# `param_1` ist ein ZEIGER AUF EINEN NAMEN, kein Handle -- an den neun
+# beobachteten Adressen stehen Zeichenketten (`font_menu`, `Font_estile`,
+# `font_small`, `Font_EstileSmall`, `font_options_big`), teils in
+# verschiedener Schreibweise derselben Schrift. `locale.c` nannte
+# `FUN_8c0e8460(font, x, y, colour, &table[n])` schon richtig.
+#
+# Der TEXT (fuenftes Argument) liegt auf dem Stack und zeigt durchweg nach
+# 0x8c2e.... -- also RAM, zur Laufzeit gefuellt. Er ist hier bewusst NICHT
+# erraten; erhoben wird, was im ROM steht: Schrift, y, Farbe.
+TEXT_FNS = (0x8C0E8460, 0x8C0E9168, 0x8C0E9598)
+
+
+def read_cstr(b, addr, limit=64):
+    o = addr - BASE
+    if o < 0 or o >= len(b):
+        return None
+    out = bytearray()
+    while o < len(b) and len(out) < limit:
+        c = b[o]
+        if c == 0:
+            break
+        if c < 32 or c > 126:
+            return None
+        out.append(c)
+        o += 1
+    return out.decode('ascii') if out else None
+
+
+def text_calls(rom_path):
+    """Je Reiter die Textaufrufe, ueber tools/sh4_disasm.py --find-calls."""
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+    dis = os.path.join(here, 'sh4_disasm.py')
+    tabs = [('MAP', 0x8C08BDEC, 0x8C08C47C), ('DATA', 0x8C0866A4, 0x8C087354),
+            ('ITEM', 0x8C0854C0, 0x8C086056), ('STAT', 0x8C087998, 0x8C087D28)]
+    out = {}
+    for name, lo, hi in tabs:
+        rows = []
+        for fn in TEXT_FNS:
+            r = subprocess.run([sys.executable, dis, rom_path, '--find-calls',
+                                hex(fn), '--scan-start', hex(lo),
+                                '--scan-end', hex(hi)],
+                               capture_output=True, text=True).stdout
+            for line in r.splitlines():
+                line = line.strip()
+                if not line.startswith('0x8c'):
+                    continue
+                site = int(line.split(':')[0], 16)
+                def reg(k):
+                    m = re.search(r'\b%s=(0x-?[0-9a-f]+)' % k, line)
+                    if not m:
+                        return None
+                    v = int(m.group(1), 16)
+                    return v & 0xFFFFFFFF if v < 0 else v
+                rows.append((site, fn, reg('r4'), reg('r5'), reg('r6'), reg('r7')))
+        rows.sort()
+        out[name] = rows
+    return out
+
+
 def main():
     b = load()
+    if '--text' in sys.argv:
+        b = load()
+        calls = text_calls(ROM)
+        for name in ('MAP', 'DATA', 'ITEM', 'STAT'):
+            rows = calls[name]
+            print('\n=== %s: %d Textaufrufe' % (name, len(rows)))
+            print('    %-10s %-14s %-18s %5s %5s %s'
+                  % ('stelle', 'funktion', 'schrift', 'x', 'y', 'farbe'))
+            for site, fn, r4, r5, r6, r7 in rows:
+                fname = read_cstr(b, r4) if r4 else None
+                print('    %08x   FUN_%06x   %-18s %5s %5s %s'
+                      % (site, fn, fname or ('?%s' % (hex(r4) if r4 else '')),
+                         r5 if r5 is not None else '?',
+                         r6 if r6 is not None else '?',
+                         ('%08x' % r7) if r7 is not None else '?'))
+        # Bilanz: welche Schrift, welche Zeile, welche Farbe wie oft
+        import collections
+        fonts = collections.Counter(); ys = collections.Counter()
+        cols = collections.Counter()
+        for name in calls:
+            for site, fn, r4, r5, r6, r7 in calls[name]:
+                f = read_cstr(b, r4) if r4 else None
+                if f: fonts[f.lower()] += 1
+                if r6 is not None: ys[r6] += 1
+                if r7 is not None: cols['%08x' % r7] += 1
+        print('\nSchriften (Schreibweise vereinheitlicht): %s'
+              % ', '.join('%s x%d' % kv for kv in fonts.most_common()))
+        print('Farben: %s' % ', '.join('%s x%d' % kv for kv in cols.most_common()))
+        print('Zeilen, die in ALLEN vier Reitern vorkommen: %s'
+              % sorted(y for y in ys if all(
+                  any(r[4] == y for r in calls[t]) for t in calls)))
+        return 0
+
     if '--drawn' in sys.argv:
         gmap = build_globals(b)
         rows = scan(b)

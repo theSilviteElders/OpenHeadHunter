@@ -48128,3 +48128,96 @@ tote Zeile weggefallen: unter der Tabelle standen zwei Bilanzkommentare,
 „45 Slots" und darunter noch „37 Slots" aus einem früheren Lauf.
 
 **58 Prüfungen grün.**
+
+## (588) `anchor_x()` durfte über eine Aufrufgrenze greifen -- fünf x-Werte waren geborgt
+
+(587) hat die Ausrichtung geklärt und dabei die Tabelle neu erzeugt. Beim
+Schließen der letzten zwei Lücken (`x = -1`) kam heraus, dass das Werkzeug
+nicht nur Werte VERFEHLTE, sondern welche ERFAND.
+
+### Drei Fehler in `anchor_x()`, alle mit derselben Gestalt
+
+Die Kette `mov.l <anker>,rN ; mov.l @rN,r5 ; add …,r5` wurde rückwärts
+gesucht, aber ohne zu prüfen, ob ihre Glieder **zusammenhängen**. Das
+Fenster von 0x40 Bytes reicht bequem in die vorige Aufrufstelle, also
+durfte deren `add rM,r5` mit deren `mov.l @rN,r5` gepaart und das Ergebnis
+der späteren zugeschrieben werden:
+
+| Stelle | gemeldet | wirklich |
+|---|---|---|
+| MAP Kopfzeile `Map` | anker+**524** | anker+**92** |
+| STAT Kopfzeile `Status` | anker+**540** | anker+**92** |
+| DATA `AUDIO` | anker+**320** | anker+**100** |
+| DATA `VIBRATION` | anker+**300** | anker+**100** |
+| DATA `SUBTITLE` | anker+**300** | anker+**100** |
+
+524, 540, 320, 300 kommen im selben Reiter alle wirklich vor -- als
+Nachbarspalten. Das ist dieselbe Gestalt wie beim allerersten Fehler
+derselben Funktion, wo die gemeldete x-Konstante genau der y-Wert der Zeile
+darüber war: **eine geborgte Zahl sieht plausibel aus, weil sie echt ist --
+nur woanders her.**
+
+Dazu ein blinder Fleck: `add #N,r5` (Sofortwert, −128..127) war nicht
+implementiert. Das ROM benutzt genau diese Form für die kleinen Versätze,
+also blieben `anker+92` und `anker+93` „nicht auflösbar", obwohl der Wert
+zwei Befehle vor dem `jsr` steht. Vgl. [[reference_sh4_movw_blindspot]] --
+ein Werkzeug, das eine Form nicht kennt, meldet nicht „kenne ich nicht",
+sondern „gibt es nicht".
+
+Jetzt wird die Kette **streng zusammenhängend** verlangt: rückwärts nur bis
+zum vorigen `jsr`/`bsr`/`rts`, dann vorwärts das Ankerliteral unmittelbar
+gefolgt von `mov.l @rN,r5`, dann alle `add …,r5` bis r5 anders beschrieben
+wird. Passt das nicht, ist die Antwort `None`.
+
+### Der Test, der das gefunden hätte
+
+```
+[pause-test] Reitertitel y=100: 4 Zeilen, x von 92 bis 93
+```
+
+Der Reitertitel steht in **jedem** Reiter an derselben Stelle. Mit den alten
+Werten (524, 92, 93, 540) wäre die Spannweite 448 gewesen. Eine Gleichheit
+über vier unabhängig erhobene Stellen ist eine Aussage, die ein geborgter
+Wert nicht überlebt -- eine einzelne Zahl auf Plausibilität anzusehen ist
+keine.
+
+### Der Fließsatz ist jetzt im Port
+
+Vier Stellen meldeten `anker+300+<Laufzeitwert>`. Der Laufzeitwert ist keine
+Unbekannte, sondern die Layoutregel aus (587):
+
+```
+FUN_8c0e9ab4(schrift, etikett) -> breite
+x = anker + breite + 0x131
+```
+
+0x12c steht im Befehlsstrom, die restlichen 5 stecken im gespeicherten
+Zwischenwert (Ghidra faltet beides zu 0x131). Es sind die Optionswerte des
+DATA-Reiters, die hinter ihrem Etikett hängen: `VIBRATION   on off`, wobei
+`off` fünf Pixel hinter `on` beginnt und die Farbe sagt, welches gewählt
+ist.
+
+`PmTextSlot` hat dafür ein Feld `flow_from` (Index des Etiketts, −1 sonst),
+und der Generator leitet es ab: der Slot mit derselben Höhe bei x=300.
+Vorher stand dort der feste Summand als wäre er der Wert -- eine
+Untergrenze, die sich als Zahl ausgab.
+
+```
+[pause-test] Fliesssatz: 4 Stellen, 0 fehlerhaft
+[pause-test] Fliesssatz mit gemessener Etikettbreite: 4 von 4
+```
+
+**Benannte Ungenauigkeit**: gemessen wird im Raster der Textschicht,
+addiert im DC-Raster. Bei 4:3 fallen beide zusammen, sonst weicht der
+Fließversatz um das Rasterverhältnis ab -- dieselbe Grenze wie (586), und
+aus demselben Grund offen: `ui_text_draw_now()` nimmt keine Größe entgegen.
+
+### Nebenbei
+
+Der Generator lief in einen `TypeError`, weil meine Fließsatz-Schleife die
+Laufvariable `b` benutzte -- denselben Namen wie die ROM-Bytes. Er fiel erst
+beim ITEM-Reiter um, nachdem DATA schon korrekt gedruckt war; die
+Slot-Datei enthielt eine halbe Tabelle mit angehängtem Traceback, und der
+Compiler meldete `Implizite Deklaration der Funktion »Traceback«`.
+
+**62 Prüfungen grün.**

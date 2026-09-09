@@ -4,6 +4,7 @@
 #include "objectives.h"
 #include "document_screen.h"
 #include "menu_options.h"
+#include "skillpoint_hud.h"
 #include "aob_loader.h"
 #include "game_mode.h"
 #include "kamui2.h"
@@ -745,6 +746,46 @@ static const char *pm_slot_text(int i)
     return t;
 }
 
+/* Der Slot mit genau dieser Lage, oder -1. Gesucht wird ueber (Reiter, x, y)
+ * statt ueber einen Index, weil die Tabelle ERZEUGT wird: ein Index waere
+ * bei der naechsten Neuerzeugung still verrutscht. */
+static int pm_find_slot(int tab, int x, int y)
+{
+    int i;
+    for (i = 0; i < PM_TEXT_SLOTS; i++)
+        if (k_text_slots[i].tab == (unsigned char)tab &&
+            k_text_slots[i].x == (short)x && k_text_slots[i].y == (short)y)
+            return i;
+    return -1;
+}
+
+/* Die Slots, deren Inhalt kein CSV-Text ist, sondern ein WERT.
+ *
+ * STAT, anker+356, y=348: das ROM baut ihn bei `8c087b0c` mit
+ *
+ *     sprintf(puffer, "%i / %i", (int)*(float*)0x8c149f38,
+ *                                (int)*(float*)0x8c149f3c)
+ *
+ * -- Punktestand und Stufenziel, unter der Ueberschrift "Skill points"
+ * (Zeile 12) bei y=318. Beide Groessen hat der Port schon:
+ * `skillpoint_hud_value()` und `skillpoint_hud_target()`.
+ *
+ * Die 350, die im Abbild bei `0x8c149f3c` steht, ist NICHT das Maximum --
+ * `FUN_8c048f90` setzt sie beim Ruecksetzen, und `FUN_8c049270` ueber-
+ * schreibt sie mit `tabelle[stufe + 1]` aus der Acht-Eintraege-Tabelle bei
+ * `0x8c149f40` ({250, 500, 800, 1300, 1300, 0, 0, 1}). Der Port macht
+ * genau das, `+1` eingeschlossen -- nachgeprueft, nicht vorausgesetzt. */
+static void pm_fill_value_slots(void)
+{
+    int i = pm_find_slot(PM_TAB_STAT, 356, 348);
+    if (i >= 0) {
+        char buf[48];
+        snprintf(buf, sizeof buf, "%i / %i",
+                 (int)skillpoint_hud_value(), (int)skillpoint_hud_target());
+        pause_menu_set_slot_text(i, buf);
+    }
+}
+
 static void pm_draw_text(void)
 {
     static int grid = -1, off = -1;
@@ -759,6 +800,7 @@ static void pm_draw_text(void)
         off = (e && e[0] == '1');
     }
     if (off) return;
+    pm_fill_value_slots();
 
     /* Der DATA-Reiter hat VIER Unterseiten. (590) liess das offen ("kommt
      * aus dem Spielstand") und zeichnete die Zielliste ersatzweise unter
@@ -1665,6 +1707,54 @@ void pause_menu_selftest(void)
         pause_menu_reset();
     }
 
+    {   /* (596) Der WERT-Slot im STAT-Reiter. Geprueft wird nicht, dass da
+         * etwas steht, sondern dass es sich mit dem Punktestand AENDERT --
+         * ein fester Platzhalter saehe im Bild genauso aus. */
+        int i = pm_find_slot(PM_TAB_STAT, 356, 348);
+        pm_chk(i >= 0, "der Wertslot bei 356/348 existiert in der Tabelle");
+        if (i >= 0) {
+            char a[64], b[64];
+            /* Ohne `spawn` steht der Zaehler auf 0/0 und eine Strafe
+             * aendert nichts -- der Kontrollarm liefe leer und der Test
+             * waere gruen, ohne etwas zu zeigen. Also erst den Zustand
+             * herstellen, den das ROM beim Betreten des Levels herstellt. */
+            skillpoint_hud_spawn();
+            pm_fill_value_slots();
+            snprintf(a, sizeof a, "%s", g_slot_text[i]);
+            /* `penalty` schreibt den Wert unmittelbar (`value =
+             * max(0, value - x*PEN)`), `award` nur eine Rampe, die erst
+             * im Bild wirkt -- fuer eine Probe ohne Bild also der
+             * richtige Weg. */
+            /* Der Kontrollarm geht ueber die GANZE Kette, nicht ueber
+             * eine Hilfsvariable: Lizenzstufe (nummerierte Flagge 12) ->
+             * `tier_index() = stufe + 1` -> `zieltabelle[...]` -> die
+             * Zeile im Reiter. Stufe 0 gibt 500, Stufe 1 gibt 800.
+             *
+             * `penalty` waere der bequemere Weg gewesen und haette nichts
+             * bewiesen: von 0 aus aendert es nichts, und die Rampe von
+             * `award` wirkt erst im naechsten Bild. */
+            {
+                int save_tier = asb_numbered_flag_query(12);
+                asb_numbered_flag_write(12, save_tier + 1);
+                skillpoint_hud_spawn();
+                pm_fill_value_slots();
+                snprintf(b, sizeof b, "%s", g_slot_text[i]);
+                asb_numbered_flag_write(12, save_tier);
+                skillpoint_hud_spawn();
+                pm_fill_value_slots();
+            }
+            fprintf(stderr, "[pause-test] Skillpunkte: '%s' -> '%s'\n", a, b);
+            pm_chk(a[0] != 0, "der Slot traegt einen Wert");
+            pm_chk(strchr(a, '/') != NULL, "im Format '%i / %i' wie FUN_8c049270");
+            if (skillpoint_hud_target() <= 0.0f)
+                fprintf(stderr, "[pause-test] Punktezaehler nicht bestueckt "
+                        "-- der Wertarm faellt aus\n");
+            else
+                pm_chk(strcmp(a, b) != 0,
+                       "KONTROLLE: eine andere Lizenzstufe gibt ein anderes Ziel");
+        }
+    }
+
     {   /* (595) Die Unterseiten. Geprueft wird die WIRKUNG der Tasten,
          * nicht nur, dass eine Zahl existiert: eine Seite, die sich nicht
          * umschalten laesst, sieht im Bild aus wie eine, auf der nichts
@@ -1761,9 +1851,23 @@ void pause_menu_selftest(void)
         }
         for (i = 0; i < PM_TAB_COUNT; i++)
             pm_chk(per[i] >= 3, "jeder Reiter hat mindestens Kopf, Fuss und eine Zeile");
-        /* Und: leer bleibt leer. Ein Slot ohne Quelle darf nichts erfinden. */
-        for (i = 0; i < pause_menu_text_slots(); i++)
-            pm_chk(g_slot_text[i][0] == '\0', "kein Slot traegt erfundenen Text");
+        /* Und: leer bleibt leer. Ein Slot ohne Quelle darf nichts erfinden.
+         *
+         * VERSCHAERFT statt aufgeweicht (596): seit es einen echten
+         * WERT-Slot gibt (STAT 356/348, der Punktestand), waere ein
+         * blankes "alle leer" falsch geworden. Die Pruefung nennt jetzt
+         * die Ausnahme BEIM NAMEN und verlangt von allen anderen weiter
+         * Leere -- eine Ausnahmeliste, die waechst, ohne dass jemand
+         * hinsieht, waere genau der Weg zurueck zu erfundenem Text. */
+        {
+            int val_slot = pm_find_slot(PM_TAB_STAT, 356, 348);
+            int extra = 0;
+            for (i = 0; i < pause_menu_text_slots(); i++) {
+                if (i == val_slot) continue;
+                if (g_slot_text[i][0] != '\0') extra++;
+            }
+            pm_chk(extra == 0, "kein Slot ausser dem Wertslot traegt Text");
+        }
     }
 
     {   /* (585) Die CSV-Zuordnung. Der Text steht nicht im ROM -- dort

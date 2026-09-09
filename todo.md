@@ -47646,3 +47646,57 @@ unbenannten Flächen tragen eine eigene Farbe. Fällt eine Textur künftig weg, 
 ändert, schlägt die mittlere Prüfung an -- die erste allein hätte es verschluckt.
 
 **27 Prüfungen grün.** Damit sind alle drei Gründe aus (575) erledigt.
+
+---
+
+## (581) Der Start-Knopf ist verdrahtet -- und die naheliegende Taste war die falsche
+
+Seit (207) ist der Auslöser bekannt, seit (565) das Menü gebaut, und aufgehen ging es nur mit
+`HH_PAUSEMENU_FORCE=1`. Das ROM, je Bild aus `FUN_8c04efe0`:
+
+```
+wenn FUN_8c07100c(0xbd, 1) == 0:                       // das Tor
+    wenn Achse 6 != 0 und (DAT_8c14b498 & 0x80) und NICHT Taste 0x20:
+        Modus == 2 ?  FUN_8c073870(_DAT_8c20cd48)      // zu, gemerkter Modus
+                   :  _DAT_8c20cd48 = Modus; FUN_8c073870(2)   // auf
+sonst:
+    FUN_8c09308a()                                     // der VRMenu-Schieber
+```
+
+**Das Tor ist herum, wie es aussieht**: Flagge 0xbd/1 *gesetzt* heißt VRMenu, *gelöscht* heißt
+Pausenmenü -- `VRMENU.ASB` endet mit `set_flag(0xbd, 1, 0)`, löscht also beim Bestätigen. Der Port
+startet die Flaggen auf 0 und liegt damit auf dem richtigen Zweig. Steht jemals das Bit, druckt der
+Port eine Zeile statt still nichts zu tun; ein Knopf, der wortlos nichts macht, gilt als kaputt.
+
+### Die Taste, und warum RETURN falsch gewesen wäre
+
+Auf der DC ist es Start. Im Port ist Start (Gamepad) schon mit dem Szenenwechsel belegt, und eine
+Umbelegung gehörte in `game_main.c` -- die in diesem Zweig nicht committet wird, eine Änderung dort
+wäre beim nächsten Commit weg. Also **ESCAPE** und Gamepad-**BACK**.
+
+RETURN war die erste Wahl und ist **dreifach belegt**: `puzzle_input.c` (bestätigen),
+`interaction_mode.c` (antworten), `ui_text.c` (weiterblättern). Ein Druck hätte den Dialog
+weitergeschaltet *und* das Menü geöffnet.
+
+> **Merksatz: eine Tastenbelegung kollidiert lautlos.** Der Compiler sagt nichts, der Selbsttest
+> hätte grün gemeldet, und aufgefallen wäre es erst dem, der spielt. Ein `grep` über die vier
+> Dateien, die `g_input` lesen, kostet zehn Sekunden -- und hat hier drei Kollisionen gefunden.
+
+`DAT_8c14b498 & 0x80` („Menü erlaubt") ist mit dem einzigen Modalzustand nachgebildet, den der Port
+führt: während `interaction_mode_active()` tut der Knopf nichts. Das deckt den Sinn, nicht das
+Register. **Nicht nachgebildet** und als Lücke benannt: dass Taste 0x20 dabei nicht gedrückt sein
+darf.
+
+### Der Test drückt wirklich
+
+`g_input` ist global, also hält der Selbsttest die Taste, statt die Logik nachzubauen:
+
+```
+[pause-test] Start: 5 -> 2, gehalten -> 2, zweiter Druck -> 5
+```
+
+Drei Prüfungen: ein Druck öffnet, **Halten ändert nichts** (es ist eine Flanke), der zweite Druck
+stellt den gemerkten Modus wieder her. Der mittlere Arm ist der Grund, die Taste wirklich zu
+drücken -- eine nachgebaute Logik hätte genau den Fehler nicht gefunden, den sie verhindern soll.
+
+**30 Prüfungen grün.** Das Pausenmenü geht damit ohne Umgebungsvariable auf.

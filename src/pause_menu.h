@@ -170,6 +170,11 @@ float pause_menu_anchor(void);
 /* Die Regel ohne Mesh: fuellt `out[i]` mit 0/1 und gibt die Anzahl der
  * sichtbaren Oberflaechen zurueck. HH_PAUSEMENU_TIER erzwingt eine Stufe. */
 int pause_menu_licence_mask(int tier, unsigned char out[PM_LICENCE_SURFACES]);
+
+/* `FUN_8c07100c(0xbd, 1) == 0` -- 1 = der Start-Knopf oeffnet das
+ * Pausenmenue, 0 = die DC zeigte stattdessen den VRMenu-Schieber.
+ * VRMENU.ASB loescht das Bit beim Bestaetigen, der Normalfall ist also 1. */
+int pause_menu_start_gate(void);
     /* der Anker selbst, in Menueeinheiten */        /* 0 = angekommen, sonst der Rest */
 
 int  pause_menu_widget_count(void);  /* wie viele Eintraege die Tabelle hat */

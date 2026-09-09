@@ -47600,3 +47600,49 @@ nicht als Erklärung**: naheliegend ist, dass texturierte Flächen mit Alpha wen
 
 **32 von 73 Oberflächen finden keine Textur.** Der Selbsttest hält beide Seiten fest -- `tex >= 40`
 *und* `tex < surf` --, damit die Lücke nicht als bestandener Test verschwindet. 26 Prüfungen grün.
+
+---
+
+## (580) Die 32 ohne Textur sind keine Lücke -- sie sind die Farbflächen
+
+(579) ließ eine Zahl offen: 41 von 73 Oberflächen finden eine Textur. Der Selbsttest führte die
+restlichen 32 ausdrücklich als offene Frage, damit sie nicht als bestandener Test verschwinden.
+Sie ist jetzt beantwortet, und zwar in zwei Schritten, weil es zwei verschiedene Fragen waren.
+
+### Erst trennen, dann zählen
+
+```
+32 ohne Namen,  0 mit Namen aber ohne Datei
+```
+
+Das ist die entscheidende Trennung. „Keine Textur" kann heißen: der Parser hat den Namen verloren
+(ein Parserbefund), oder die Datei liegt in einem anderen Archiv (ein Archivbefund), oder die Fläche
+hat gar keine (ein Designbefund). Eine Summe aus dreien wäre unbrauchbar gewesen. Gemessen ist:
+**jeder Name, der da ist, findet seine Datei.** Der Archivfall existiert nicht.
+
+### Dann nachsehen, was diese Flächen sind
+
+Über alle 57 Menü-Meshes, `./aob_walk --surfaces`:
+
+```
+benannt 75, ohne Namen 32 -- davon 31 mit einer Farbe ungleich Weiss
+Farben:  ff0f494e (8x)  ff198296 (6x)  ff000000 (3x)  ff70adff (3x)
+         ff0c172f (3x)  ff87c2ff (2x)  ff1c4377  ff66ffe3  ffa7faff  ffffffff (1x)
+```
+
+Petrol, Türkis, Schwarz, zwei Blautöne -- das sind die Rahmen, Balken und Hintergründe des Menüs.
+`DATA_FRAME.AOB` besteht aus genau vier davon (`ff198296`, `ff0c172f`, zweimal `ff0f494e`) und hat
+keinen einzigen Texturnamen. Untexturiert ist hier die Absicht, nicht der Mangel.
+
+> **Merksatz: „N von M" ist erst dann eine Aussage, wenn feststeht, wovon die Differenz eine ist.**
+> 41 von 73 sah nach halbfertig aus. Es sind 41 texturierte und 32 farbige Flächen -- also
+> vollständig.
+
+### Der Test sagt jetzt, was er prüft
+
+Statt „32 sind eine offene Frage" stehen dort drei Prüfungen: mindestens 40 finden ihre Textur,
+**kein Name bleibt ohne Datei** (sonst wäre es ein Archivproblem), und mindestens neun Zehntel der
+unbenannten Flächen tragen eine eigene Farbe. Fällt eine Textur künftig weg, weil sich ein Pfad
+ändert, schlägt die mittlere Prüfung an -- die erste allein hätte es verschluckt.
+
+**27 Prüfungen grün.** Damit sind alle drei Gründe aus (575) erledigt.

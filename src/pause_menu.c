@@ -164,6 +164,7 @@ static AOBModel *g_model[PM_MODEL_MAX];
 static char      g_model_name[PM_MODEL_MAX][64];
 static int       g_model_count;
 static int       g_model_tex[PM_MODEL_MAX];   /* gebundene Texturen je Modell */
+static int       g_pm_tex_noname, g_pm_tex_nofile;
 static int       g_widget_model[PM_WIDGET_COUNT];   /* Index in g_model, -1 */
 static int       g_loaded;
 
@@ -206,6 +207,7 @@ int pause_menu_loaded_count(void)
 
 void pause_menu_reset(void)
 {
+    g_pm_tex_noname = g_pm_tex_nofile = 0;
     int i;
     for (i = 0; i < g_model_count; i++) {
         if (g_model[i]) { aob_morph_free(g_model[i]); free(g_model[i]); g_model[i] = NULL; }
@@ -248,8 +250,19 @@ static int model_for(const char *dir, const char *name)
          * zweiten gar nichts bedeutet. Gezaehlt wird, was der Zeichenpass
          * wirklich binden kann. */
         int t = 0, q;
-        for (q = 0; q < m->surface_count; q++)
-            if (m->surf_vram[q]) t++;
+        for (q = 0; q < m->surface_count; q++) {
+            if (m->surf_vram[q]) { t++; continue; }
+            /* Die Luecke trennen, nicht zaehlen: "kein NAME" ist ein
+             * Parserbefund, "Name da, Datei nicht gefunden" ein
+             * Archivbefund. Eine Summe aus beidem waere unbrauchbar. */
+            if (m->surf_texture[q][0] == '\0') g_pm_tex_noname++;
+            else {
+                g_pm_tex_nofile++;
+                if (g_pm_tex_nofile <= 12)
+                    fprintf(stderr, "[pause] keine Textur fuer '%s' (%s, Oberflaeche %d)\n",
+                            m->surf_texture[q], name, q);
+            }
+        }
         g_model_tex[g_model_count] = t;
     }
     i = g_model_count++;
@@ -681,9 +694,10 @@ int pause_menu_init(int full_init)
             surf += g_model[k] ? g_model[k]->surface_count : 0;
         }
         fprintf(stderr, "[pause] Widgetsatz: %d von %d Eintraegen haben ein Mesh "
-                "(%d eindeutige Modelle, %d von %d Oberflaechen haben eine Textur, "
-                "full_init=%d)\n",
-                n, PM_WIDGET_COUNT, g_model_count, tex, surf, full_init);
+                "(%d eindeutige Modelle, %d von %d Oberflaechen haben eine Textur; "
+                "%d ohne Namen, %d mit Namen aber ohne Datei, full_init=%d)\n",
+                n, PM_WIDGET_COUNT, g_model_count, tex, surf,
+                g_pm_tex_noname, g_pm_tex_nofile, full_init);
     }
     return n;
 }
@@ -1048,11 +1062,30 @@ void pause_menu_selftest(void)
                     tex  += g_model_tex[k];
                     surf += g_model[k] ? g_model[k]->surface_count : 0;
                 }
-                fprintf(stderr, "[pause-test] Texturen: %d von %d Oberflaechen\n",
-                        tex, surf);
+                /* (580) Die Luecke ist GEKLAERT, nicht offen: von den 32
+                 * Oberflaechen ohne Textur tragen 31 eine eigene Farbe
+                 * (Petrol ff0f494e, Tuerkis ff198296, Schwarz, Hellblau) --
+                 * es sind die Farbflaechen des Menues, kein Ladefehler.
+                 * Und `nofile` ist NULL: jeder Name, der da ist, findet
+                 * seine Datei. Der Test haelt genau diese Trennung fest. */
+                int nn = 0, nnc = 0, r, q2;
+                for (r = 0; r < g_model_count; r++) {
+                    AOBModel *mm = g_model[r];
+                    if (!mm) continue;
+                    for (q2 = 0; q2 < mm->surface_count; q2++) {
+                        if (mm->surf_texture[q2][0] != '\0') continue;
+                        nn++;
+                        if (mm->surf_argb[q2] != 0xffffffffu) nnc++;
+                    }
+                }
+                fprintf(stderr, "[pause-test] Texturen: %d von %d Oberflaechen; "
+                        "%d ohne Namen (davon %d mit eigener Farbe), %d ohne Datei\n",
+                        tex, surf, nn, nnc, g_pm_tex_nofile);
                 pm_chk(tex >= 40, "mindestens 40 Oberflaechen finden ihre Textur");
-                pm_chk(tex < surf, "nicht alle -- 32 ohne Textur sind eine offene Frage, "
-                                   "kein bestandener Test");
+                pm_chk(g_pm_tex_nofile == 0,
+                       "kein Texturname bleibt ohne Datei -- sonst ist es ein Archivproblem");
+                pm_chk(nn > 0 && nnc * 10 >= nn * 9,
+                       "die Flaechen ohne Textur sind Farbflaechen, keine Luecke");
             }
 
             /* (578) Die Unterobjekte der Lizenztafel stehen an ihren

@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 typedef struct { const char *dir, *name; float pos[3]; } PmWidget;
 
@@ -421,6 +422,7 @@ static void pm_apply_licence_tier(void)
 }
 
 static int g_drawn_widgets;    /* fuer den Selbsttest */
+static int g_only_widget = -1;
 
 int pause_menu_drawn_widgets(void) { return g_drawn_widgets; }
 
@@ -453,10 +455,26 @@ static void pause_menu_draw(void)
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+    /* HH_PAUSEMENU_ONLY=<index> -- nur dieses eine Widget zeichnen.
+     * Die Kontrolle, die (575) und (578) gefehlt hat: dreimal wurde ein
+     * Stufenwechsel gegen ein Vollbild gemessen, und dreimal lagen alle
+     * Unterschiede im selben Rauschfleck. Ob an der Stelle der Tafel
+     * ueberhaupt etwas gezeichnet wird, sagt kein Vergleich zweier
+     * Vollbilder -- nur ein Bild, auf dem sonst nichts steht. */
+    {
+        static int only = -2;
+        if (only == -2) {
+            const char *e = getenv("HH_PAUSEMENU_ONLY");
+            only = (e && *e) ? atoi(e) : -1;
+        }
+        g_only_widget = only;
+    }
+
     for (i = 0; i < PM_WIDGET_COUNT; i++) {
         const AOBModel *m;
         float ox, oy;
         int si;
+        if (g_only_widget >= 0 && i != g_only_widget) continue;
         if (g_widget_model[i] < 0) continue;
         if (i < (int)sizeof(k_widget_tabs) && k_widget_tabs[i]
             && !(k_widget_tabs[i] & (1 << (int)g_tab)))
@@ -472,8 +490,31 @@ static void pause_menu_draw(void)
 
         for (si = 0; si < m->surface_count; si++) {
             uint32_t argb;
-            int c, end, k;
+            float sx = 0.0f, sz = 0.0f;
+            int c, end, k, bone, bni;
             if (!m->surf_visible[si]) continue;
+            /* (578) Der Platz des Unterobjekts. Ein Widget wie
+             * `STAT_LICENSE.AOB` besteht aus zehn Teilen -- Rahmen, vier
+             * Rangzeichen, vier Sterne --, und WO sie liegen, steht nicht
+             * in ihren Vertices (die stehen alle im Ursprung), sondern in
+             * ihrem Knoten. Ohne diese zwei Zeilen lagen sie aufeinander;
+             * das war der erste der drei Gruende aus (575).
+             *
+             * LOKAL, nicht `world_matrix`: die Wurzelmatrix dieser Meshes
+             * ist eine Achsvertauschung (x -> -x, z -> -y). Der 2D-Pass
+             * rechnet aber in den ROHEN Mesh-Achsen -- er nimmt Mesh-z als
+             * Senkrechte. Gemessen an Knoten 2 von STAT_LICENSE: lokal
+             * (-38,35 | 0 | -4,10), welt (38,35 | 4,10 | 0) -- die Welt-z
+             * ist null, als Senkrechte also unbrauchbar. Die Hierarchie
+             * dieser Modelle ist einstufig (ueber alle 57 Menue-Meshes
+             * gezaehlt: Elternknoten nur -1 oder die Wurzel), damit ist
+             * lokal zugleich relativ zur Wurzel. */
+            bone = m->surf_bone[si];
+            bni  = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bone] : -1;
+            if (bni >= 0 && bni < m->node_count) {
+                sx = m->nodes[bni].local_matrix[3];
+                sz = m->nodes[bni].local_matrix[11];
+            }
             argb = m->surf_argb[si];
             glColor4f((float)((argb >> 16) & 0xff) / 255.0f,
                       (float)((argb >>  8) & 0xff) / 255.0f,
@@ -488,10 +529,71 @@ static void pause_menu_draw(void)
                 for (q = 0; q < len; q++, c++) {
                     int vi = m->indices[c];
                     if (vi < 0 || vi >= m->vertex_count) continue;
-                    glVertex2f(ox + m->vertices[vi].x * sc,
-                               oy - m->vertices[vi].z * sc);
+                    glVertex2f(ox + (m->vertices[vi].x + sx) * sc,
+                               oy - (m->vertices[vi].z + sz) * sc);
                 }
                 glEnd();
+            }
+        }
+        if (g_only_widget == i) {
+            static int said;
+            if (!said) {
+                float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f };
+                int s2;
+                said = 1;
+                for (s2 = 0; s2 < m->surface_count; s2++) {
+                    int q, bo = m->surf_bone[s2];
+                    int bn = (bo >= 0 && bo < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bo] : -1;
+                    float ax = 0.0f, az = 0.0f;
+                    if (!m->surf_visible[s2]) continue;
+                    if (bn >= 0 && bn < m->node_count) {
+                        ax = m->nodes[bn].local_matrix[3];
+                        az = m->nodes[bn].local_matrix[11];
+                    }
+                    for (q = m->surf_idx_start[s2];
+                         q < m->surf_idx_start[s2] + m->surf_idx_count[s2] && q < m->index_count; q++) {
+                        int v2 = m->indices[q];
+                        float px, py;
+                        if (v2 < 0 || v2 >= m->vertex_count) continue;
+                        px = ox + (m->vertices[v2].x + ax) * sc;
+                        py = oy - (m->vertices[v2].z + az) * sc;
+                        if (px < lo[0]) lo[0] = px;  if (px > hi[0]) hi[0] = px;
+                        if (py < lo[1]) lo[1] = py;  if (py > hi[1]) hi[1] = py;
+                    }
+                }
+                fprintf(stderr, "[pause] Widget %d (%s): Bildschirmbox x %.0f..%.0f, "
+                        "y %.0f..%.0f (Fenster %dx%d, Massstab %.2f)\n",
+                        i, k_widgets[i].name, lo[0], hi[0], lo[1], hi[1], vw, vh, sc);
+                /* JE OBERFLAECHE, und zwar weil der Bildvergleich hier
+                 * prinzipiell nichts sagen kann: die Tafel ist ein einziges
+                 * weisses, deckendes Rechteck (gemessen: 57905 von 58500
+                 * Pixeln der Box sind 255/255/255), und neun weisse Teile
+                 * darin sind unsichtbar, ob verschoben oder nicht. Was die
+                 * Verschiebung tut, steht in den Koordinaten. */
+                for (s2 = 0; s2 < m->surface_count; s2++) {
+                    int q, bo = m->surf_bone[s2];
+                    int bn = (bo >= 0 && bo < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bo] : -1;
+                    float ax = 0.0f, az = 0.0f;
+                    float l2[2] = { 1e30f, 1e30f }, h2[2] = { -1e30f, -1e30f };
+                    if (bn >= 0 && bn < m->node_count) {
+                        ax = m->nodes[bn].local_matrix[3];
+                        az = m->nodes[bn].local_matrix[11];
+                    }
+                    for (q = m->surf_idx_start[s2];
+                         q < m->surf_idx_start[s2] + m->surf_idx_count[s2] && q < m->index_count; q++) {
+                        int v2 = m->indices[q];
+                        float px, py;
+                        if (v2 < 0 || v2 >= m->vertex_count) continue;
+                        px = ox + (m->vertices[v2].x + ax) * sc;
+                        py = oy - (m->vertices[v2].z + az) * sc;
+                        if (px < l2[0]) l2[0] = px;  if (px > h2[0]) h2[0] = px;
+                        if (py < l2[1]) l2[1] = py;  if (py > h2[1]) h2[1] = py;
+                    }
+                    fprintf(stderr, "[pause]   Oberflaeche %d %s knoten %2d "
+                            "versatz (%7.2f,%7.2f)  x %6.0f..%6.0f  y %6.0f..%6.0f\n",
+                            s2, m->surf_visible[s2] ? "an " : "aus", bn, ax, az,
+                            l2[0], h2[0], l2[1], h2[1]);
+                }
             }
         }
         g_drawn_widgets++;
@@ -892,6 +994,57 @@ void pause_menu_selftest(void)
             {
                 int again = pause_menu_init(0);
                 pm_chk(again == n, "full_init=0 laedt nicht noch einmal");
+            }
+            /* (578) Die Unterobjekte der Lizenztafel stehen an ihren
+             * Plaetzen. Geprueft wird die GEOMETRIE, nicht das Bild: die
+             * Tafel ist ein weisses deckendes Rechteck, in dem neun weisse
+             * Teile liegen -- ein Bildvergleich kann hier nichts sehen,
+             * gleich wie richtig die Plaetze sind. Die vier Sterne muessen
+             * eine Reihe bilden: gleiche Hoehe, gleichmaessiger Abstand. */
+            {
+                int mi = g_widget_model[PM_WIDGET_STAT_LICENSE];
+                AOBModel *m = (mi >= 0) ? g_model[mi] : NULL;
+                if (m && m->surface_count == PM_LICENCE_SURFACES) {
+                    float sxv[4], szv[4];
+                    int j, ok = 1;
+                    for (j = 0; j < 4; j++) {
+                        int bo = m->surf_bone[5 + j];
+                        int bn = (bo >= 0 && bo < AOB_MAX_BONE_SLOTS)
+                                 ? m->slot_to_node[bo] : -1;
+                        if (bn < 0 || bn >= m->node_count) { ok = 0; break; }
+                        sxv[j] = m->nodes[bn].local_matrix[3];
+                        szv[j] = m->nodes[bn].local_matrix[11];
+                    }
+                    pm_chk(ok, "jede Sternflaeche findet ihren Knoten");
+                    if (ok) {
+                        float d1 = sxv[0] - sxv[1], d2 = sxv[1] - sxv[2], d3 = sxv[2] - sxv[3];
+                        fprintf(stderr, "[pause-test] Sterne x %.1f %.1f %.1f %.1f "
+                                "(Abstaende %.1f %.1f %.1f), z %.1f %.1f %.1f %.1f\n",
+                                sxv[0], sxv[1], sxv[2], sxv[3], d1, d2, d3,
+                                szv[0], szv[1], szv[2], szv[3]);
+                        pm_chk(d1 > 10.0f && d2 > 10.0f && d3 > 10.0f,
+                               "die vier Sterne stehen nebeneinander, nicht aufeinander");
+                        pm_chk(fabsf(d1 - d2) < 1.0f && fabsf(d2 - d3) < 1.0f,
+                               "die Sternabstaende sind gleichmaessig");
+                        for (j = 1; j < 4; j++)
+                            pm_chk(fabsf(szv[j] - szv[0]) < 1.0f,
+                                   "alle vier Sterne stehen auf derselben Hoehe");
+                        /* Und der Gegenpol: die Rangzeichen liegen
+                         * AUFEINANDER -- sie schliessen sich aus. */
+                        {
+                            int bo = m->surf_bone[1], bo2 = m->surf_bone[4];
+                            int bn = m->slot_to_node[bo], bn2 = m->slot_to_node[bo2];
+                            if (bn >= 0 && bn2 >= 0) {
+                                float dx = m->nodes[bn].local_matrix[3]
+                                         - m->nodes[bn2].local_matrix[3];
+                                fprintf(stderr, "[pause-test] Rangzeichen c gegen aa: "
+                                        "dx %.2f\n", dx);
+                                pm_chk(fabsf(dx) < 5.0f,
+                                       "die Rangzeichen liegen am selben Ort");
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -182,8 +182,10 @@ int pause_menu_start_gate(void);
  * setzt. `HH_PAUSEMENU_TEXTGRID=1` zeigt statt des Inhalts den
  * Schriftnamen; das ist eine Diagnose, kein Platzhaltertext. */
 int  pause_menu_text_slots(void);
+/* `align`: PM_ALIGN_L/C/R -- welcher der drei ROM-Zeichner die Zeile setzt,
+ * und damit, ob `x` ihr Anfang, ihre Mitte oder ihr Ende ist. */
 int  pause_menu_slot_info(int i, int *tab, int *x, int *y, unsigned int *argb,
-                          const char **font);
+                          const char **font, int *align);
 void pause_menu_set_slot_text(int i, const char *s);
 float pause_menu_text_width(const char *font, const char *text);
     /* der Anker selbst, in Menueeinheiten */        /* 0 = angekommen, sonst der Rest */

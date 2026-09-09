@@ -207,10 +207,17 @@ int pause_menu_loaded_count(void)
     return n;
 }
 
-void pause_menu_reset(void)
+/* Nur die Meshes. Getrennt von `pause_menu_reset()`, weil `pause_menu_init()`
+ * bis (582) das volle Reset rief -- und damit `g_open` und `g_tab` wieder
+ * einriss, die `pause_menu_tick()` eine Zeile zuvor gerade gesetzt hatte.
+ * Sichtbare Folge: beim ALLERERSTEN Oeffnen (Meshes noch nicht geladen)
+ * blieb das Menue ein Bild lang zu, und der Reiter sprang auf MAP zurueck.
+ * Gefunden hat das der Selbsttest aus (582), weil er die Taste wirklich
+ * drueckt statt die Logik nachzubauen. */
+static void pm_free_models(void)
 {
-    g_pm_tex_noname = g_pm_tex_nofile = 0;
     int i;
+    g_pm_tex_noname = g_pm_tex_nofile = 0;
     for (i = 0; i < g_model_count; i++) {
         if (g_model[i]) { aob_morph_free(g_model[i]); free(g_model[i]); g_model[i] = NULL; }
         g_model_name[i][0] = 0;
@@ -218,6 +225,11 @@ void pause_menu_reset(void)
     g_model_count = 0;
     for (i = 0; i < PM_WIDGET_COUNT; i++) g_widget_model[i] = -1;
     g_loaded = 0;
+}
+
+void pause_menu_reset(void)
+{
+    pm_free_models();
     g_open = 0;
     g_tab = PM_TAB_MAP;
     g_anchor = 0.0f;
@@ -682,7 +694,7 @@ int pause_menu_init(int full_init)
      * in den Fortsetzungslevels eines Lizenzkapitels. Wenn schon geladen
      * ist, nichts noch einmal laden. */
     if (g_loaded && !full_init) return pause_menu_loaded_count();
-    pause_menu_reset();
+    pm_free_models();          /* NICHT pause_menu_reset(): siehe dort */
     for (i = 0; i < PM_WIDGET_COUNT; i++) {
         g_widget_model[i] = model_for(k_widgets[i].dir, k_widgets[i].name);
         if (g_widget_model[i] >= 0) n++;
@@ -817,6 +829,33 @@ static void pm_start_button(void)
     }
 }
 
+/* Reiterwechsel. Das ROM nimmt dafuer die Steuerkreuz-Richtungen; im Port
+ * sind `<-`/`->` im Level schon Bewegung und Kameraschwenk (`game_main.c`,
+ * Zeilen 2168/2240), und eine Sperre dafuer gehoerte in genau die Datei,
+ * die dieser Zweig nicht committet. Also **Komma und Punkt** -- beide frei,
+ * nachgesehen wie in (581) -- und am Gamepad das **Steuerkreuz**, das im
+ * Level frei ist (benutzt wird es nur in `browser_scene_update`).
+ *
+ * Ein laufender Schiebevorgang wird nicht unterbrochen: das ROM fuehrt in
+ * `DAT_8c14b740` den Reiter, von dem eine Bewegung ausgeht, und -1 heisst
+ * "steht still". Hier steht dafuer der Anker selbst -- ist er ungleich 0,
+ * laeuft gerade eine. */
+static int g_tabkey_prev;
+
+static void pm_tab_keys(void)
+{
+    int left  = (g_input.keys[SDL_SCANCODE_COMMA] != 0)
+             || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT)) != 0;
+    int right = (g_input.keys[SDL_SCANCODE_PERIOD] != 0)
+             || (g_input.gp_buttons & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) != 0;
+    int down  = left || right;
+    int edge  = down && !g_tabkey_prev;
+    g_tabkey_prev = down;
+    if (!edge || g_anchor != 0.0f) return;
+    if (left  && g_tab > 0)                pause_menu_set_tab((PmTab)(g_tab - 1));
+    if (right && g_tab < PM_TAB_COUNT - 1) pause_menu_set_tab((PmTab)(g_tab + 1));
+}
+
 void pause_menu_tick(float dt)
 {
     int mode;
@@ -843,6 +882,7 @@ void pause_menu_tick(float dt)
      * zaehlt Bilder. `dt` bleibt in der Signatur, weil der Haken so
      * gerufen wird. */
     (void)dt;
+    pm_tab_keys();
     pm_anchor_step();
 }
 
@@ -1149,6 +1189,44 @@ void pause_menu_selftest(void)
         g_input.keys[SDL_SCANCODE_ESCAPE] = (unsigned char)save_key;
         g_toggle_prev = 0;
         game_mode_set(save_mode);
+    }
+
+    {   /* (582) Reiterwechsel per Taste, ebenfalls wirklich gedrueckt.
+         * Der Reiter darf sich waehrend eines laufenden Schiebevorgangs
+         * NICHT weiterdrehen -- sonst ueberholt eine gehaltene Taste die
+         * Animation und das Menue springt. */
+        int save_mode = game_mode_get();
+        int save_k1 = g_input.keys[SDL_SCANCODE_COMMA];
+        int save_k2 = g_input.keys[SDL_SCANCODE_PERIOD];
+        int t1, t2, t3;
+        pause_menu_reset();
+        game_mode_set(PAUSE_MENU_GAME_MODE);
+        g_toggle_prev = 1;                   /* keine Start-Flanke ausloesen */
+        g_tabkey_prev = 0;
+        g_input.keys[SDL_SCANCODE_PERIOD] = 1;
+        pause_menu_tick(0.0f);               /* MAP -> DATA */
+        t1 = (int)pause_menu_tab();
+        pause_menu_tick(0.0f);               /* gehalten UND Anker laeuft */
+        t2 = (int)pause_menu_tab();
+        {   /* Anker auslaufen lassen, dann loslassen und neu druecken */
+            int k;
+            for (k = 0; k < 16; k++) pm_anchor_step();
+            g_input.keys[SDL_SCANCODE_PERIOD] = 0;
+            pause_menu_tick(0.0f);
+            g_input.keys[SDL_SCANCODE_PERIOD] = 1;
+            pause_menu_tick(0.0f);
+            t3 = (int)pause_menu_tab();
+        }
+        fprintf(stderr, "[pause-test] Reitertaste: MAP -> %d, gehalten -> %d, "
+                "nach Auslauf und zweitem Druck -> %d\n", t1, t2, t3);
+        pm_chk(t1 == PM_TAB_DATA, "ein Druck geht einen Reiter weiter");
+        pm_chk(t2 == PM_TAB_DATA, "waehrend der Anker laeuft, geht es nicht weiter");
+        pm_chk(t3 == PM_TAB_ITEM, "nach dem Auslauf geht der naechste Druck weiter");
+        g_input.keys[SDL_SCANCODE_COMMA]  = (unsigned char)save_k1;
+        g_input.keys[SDL_SCANCODE_PERIOD] = (unsigned char)save_k2;
+        g_tabkey_prev = g_toggle_prev = 0;
+        game_mode_set(save_mode);
+        pause_menu_reset();
     }
 
     /* --- das Laden, nur wenn das Archiv es hergibt --- */

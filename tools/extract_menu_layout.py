@@ -446,6 +446,79 @@ def anchor_x(rom_path, site, window=0x40):
     return None
 
 
+STRTAB = 0x8C2E2F0C          # Basis des Zeigerfelds von String_Collection.csv
+STRTAB_ROWS = 174            # FUN_8c07b3b8(0x8c2e2f0c, "Locale\\String_Collection.csv", 174)
+
+
+def csv_en(n):
+    """Die englische Spalte einer String_Collection-Zeile -- nur als
+    KOMMENTAR in der erzeugten Tabelle, damit sie lesbar ist. Der Port
+    schlaegt zur Laufzeit selbst nach, in der eingestellten Sprache."""
+    import csv as _csv, io as _io
+    global _CSV
+    try:
+        _CSV
+    except NameError:
+        path = os.path.join(ROOT, 'assets', 'HEADHUNTER', 'LOCALE',
+                            'STRING_COLLECTION.CSV')
+        try:
+            raw = open(path, 'rb').read().decode('iso-8859-1')
+            _CSV = list(_csv.reader(_io.StringIO(raw)))
+        except Exception:
+            _CSV = []
+    if 0 <= n < len(_CSV) and _CSV[n]:
+        return _CSV[n][0].split(';')[0]
+    return '?'
+
+
+def text_row(rom_path, site, window=0x40):
+    """Die ZEILENNUMMER in String_Collection.csv, die dieser Aufruf zeichnet.
+
+    Das fuenfte Argument liegt auf dem Stack. Das ROM baut es so:
+
+        mov.l  <lit>,rX      ; = 0x8c2e2f0c + zeile*4
+        mov.l  @rX,rY        ; der Zeiger auf die Zeichenkette
+        mov.l  rY,@-r15      ; 5. Argument
+
+    Verfolgt wird die Kette rueckwaerts und exakt; kommt rY woanders her
+    (ein Funktionsergebnis, ein Puffer), ist das Ergebnis None -- geraten
+    wird nicht.
+    """
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+    dis = os.path.join(here, 'sh4_disasm.py')
+    r = subprocess.run([sys.executable, dis, rom_path, hex(site - window),
+                        hex(site + 2)], capture_output=True, text=True).stdout
+    lines = [l for l in r.splitlines() if l.startswith('0x8c')]
+
+    push_i = push_reg = None
+    for i, l in enumerate(lines):
+        m = re.search(r'mov\.l\s+(r\d+),@-r15\b', l)
+        if m:
+            push_i, push_reg = i, m.group(1)
+    if push_i is None:
+        return None
+    for i in range(push_i - 1, -1, -1):
+        m = re.search(r'mov\.l\s+@(r\d+),' + push_reg + r'\b', lines[i])
+        if m:
+            src = m.group(1)
+            for j in range(i - 1, -1, -1):
+                mm = re.search(r'mov\.l\s+0x[0-9a-f]+,' + src +
+                               r'\b.*=\s*(0x[0-9a-f]+)', lines[j])
+                if mm:
+                    v = int(mm.group(1), 16)
+                    d = v - STRTAB
+                    if 0 <= d < STRTAB_ROWS * 4 and d % 4 == 0:
+                        return d // 4
+                    return None
+                if re.search(r',' + src + r'\b', lines[j]):
+                    return None
+            return None
+        if re.search(r',' + push_reg + r'\b', lines[i]):
+            return None          # rY kam anders zustande
+    return None
+
+
 def text_calls(rom_path):
     """Je Reiter die Textaufrufe, ueber tools/sh4_disasm.py --find-calls."""
     import subprocess
@@ -479,7 +552,8 @@ def text_calls(rom_path):
         # Ohne diesen Schritt meldet der Tracker nur "?" und die Spalte sieht
         # aus wie "unbekannt", obwohl sie vollstaendig bestimmt ist.
         rows = [ (site, fn, r4, anchor_x(rom_path, site) if r5 is None else r5,
-                  r6, r7) for (site, fn, r4, r5, r6, r7) in rows ]
+                  r6, r7, text_row(rom_path, site))
+                 for (site, fn, r4, r5, r6, r7) in rows ]
         rows.sort()
         out[name] = rows
     return out
@@ -497,7 +571,7 @@ def main():
         total = 0
         for name in ('MAP', 'DATA', 'ITEM', 'STAT'):
             seen = []
-            for site, fn, r4, r5, r6, r7 in calls[name]:
+            for site, fn, r4, r5, r6, r7, row in calls[name]:
                 font = read_cstr(b, r4) if r4 else None
                 if font is None or r6 is None:
                     continue
@@ -513,17 +587,22 @@ def main():
                 else:
                     x, anch = r5, 0
                 argb = r7 if r7 in (0xffffffff, 0xff73c5bb) else 0xffffffff
-                key = (x, r6, font.lower(), anch, argb)
+                key = (x, r6, font.lower(), anch, argb, row if row is not None else -1)
                 if key in seen:
                     continue
                 seen.append(key)
             seen.sort(key=lambda k: (k[1], k[0]))
             print('    /* %s -- %d Zeilen */' % (name, len(seen)))
-            for x, y, font, anch, argb in seen:
-                print('    { PM_TAB_%-4s "%s", %3d, %3d, %d, %s },%s'
+            for x, y, font, anch, argb, row in seen:
+                note = ''
+                if row >= 0:
+                    note = '   /* %s */' % csv_en(row)
+                elif x < 0:
+                    note = '   /* x im ROM nicht aufloesbar */'
+                print('    { PM_TAB_%-4s "%s", %3d, %3d, %d, %s, %3d },%s'
                       % (name + ',', font, x, y, anch,
                          'PM_CYAN ' if argb == 0xff73c5bb else 'PM_WHITE',
-                         '   /* x im ROM nicht aufloesbar */' if x < 0 else ''))
+                         row, note))
             total += len(seen)
         print('};')
         print('/* %d Slots, erzeugt mit extract_menu_layout.py --slots */' % total)
@@ -535,21 +614,22 @@ def main():
         for name in ('MAP', 'DATA', 'ITEM', 'STAT'):
             rows = calls[name]
             print('\n=== %s: %d Textaufrufe' % (name, len(rows)))
-            print('    %-10s %-14s %-18s %5s %5s %s'
-                  % ('stelle', 'funktion', 'schrift', 'x', 'y', 'farbe'))
-            for site, fn, r4, r5, r6, r7 in rows:
+            print('    %-10s %-14s %-18s %5s %5s %-9s %s'
+                  % ('stelle', 'funktion', 'schrift', 'x', 'y', 'farbe', 'csv-zeile'))
+            for site, fn, r4, r5, r6, r7, row in rows:
                 fname = read_cstr(b, r4) if r4 else None
-                print('    %08x   FUN_%06x   %-18s %5s %5s %s'
+                print('    %08x   FUN_%06x   %-18s %5s %5s %-9s %s'
                       % (site, fn, fname or ('?%s' % (hex(r4) if r4 else '')),
                          r5 if r5 is not None else '?',
                          r6 if r6 is not None else '?',
-                         ('%08x' % r7) if r7 is not None else '?'))
+                         ('%08x' % r7) if r7 is not None else '?',
+                         row if row is not None else '-'))
         # Bilanz: welche Schrift, welche Zeile, welche Farbe wie oft
         import collections
         fonts = collections.Counter(); ys = collections.Counter()
         cols = collections.Counter()
         for name in calls:
-            for site, fn, r4, r5, r6, r7 in calls[name]:
+            for site, fn, r4, r5, r6, r7, row in calls[name]:
                 f = read_cstr(b, r4) if r4 else None
                 if f: fonts[f.lower()] += 1
                 if r6 is not None: ys[r6] += 1

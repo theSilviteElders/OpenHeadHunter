@@ -47887,3 +47887,82 @@ Null gegen 24 667 -- der Anker greift genau dort, wo das ROM ihn anlegt, und die
 allen vier Reitern an derselben Stelle steht, rührt sich nicht. Der Selbsttest hält beides fest.
 
 **45 Prüfungen grün.**
+
+---
+
+## (585) Der Text steht in STRING_COLLECTION.CSV -- und die Antwort stand schon im Port
+
+(584) endete mit: „wer die RAM-Puffer füllt" sei der nächste Schritt. Er war ein Griff in die eigene
+Datei. `locale.c`s Kopf, seit 2026-08-22:
+
+```
+FUN_8c07b3b8(0x8c2e2e1c, "Locale\Database_Captions.csv",  59)
+FUN_8c07b3b8(0x8c2e2f0c, "Locale\String_Collection.csv", 174)
+```
+
+`0x8c2e2f0c` ist die Basis eines **Zeigerfelds**, und `*(char**)(0x8c2e2f0c + id*4)` ist die Zeile.
+Alle Textzeiger der Reiterzeichner liegen darin:
+
+```
+0x8c2e2f30 - 0x8c2e2f0c = 0x24  ->  Zeile  9  =  "Headhunter License"
+0x8c2e2f70                      ->  Zeile 25  =  "Status"
+0x8c2e3018 / 0x8c2e3024         ->  Zeile 67 / 70  =  "AUDIO" / "VIBRATION"
+```
+
+Deshalb fand `find_writers.py` nichts: dort stehen **Zeiger**, keine Puffer -- und der Schreiber ist
+ein CSV-Parser, der `malloc`t und den Zeiger ablegt.
+
+> **Merksatz: bevor man einen neuen Faden aufmacht, greppen, was die eigene Doku über die Adresse
+> schon sagt.** Dieselbe Lehre wie [[feedback_own_docs_stale_next_to_fix]] und (559) -- nur diesmal
+> war die eigene Datei nicht veraltet, sondern schlicht ungelesen.
+
+### Die Zeilennummern erhoben
+
+`text_row()` verfolgt die Kette exakt (`mov.l lit,rX` → `mov.l @rX,rY` → `mov.l rY,@-r15`); kommt rY
+woanders her, ist das Ergebnis `None`. `--slots` schreibt die Zeile in die Tabelle und den
+englischen Text als Kommentar daneben. **45 Slots, 38 davon mit Quelle.**
+
+Was dabei herauskommt, ist ein lesbares Menü:
+
+```
+STAT   Status | Headhunter License · Weapon · Ammo · Item · Skill points
+ITEM   Inventory | Weapon · Ammo · Item
+DATA   Objectives · Options · AUDIO/stereo · VIBRATION/on/off · SUBTITLE/on/off
+       Save · Cancel · "Saving, do not turn the power off..." · "INSERT DISC 2"
+```
+
+**Und das klärt (574)s offene Lesart.** Dort stand: `FUN_8c087998` zeichne `EquippedWeapon` und
+`infinite`, „eine Waffenanzeige, die man eher im ITEM-Reiter vermuten würde ... steht hier als
+Lesart, nicht als Befund." Sie ist keine Anomalie: **STAT hat zwei Spalten** -- links (anker+356)
+Lizenz und Skill points, rechts (anker+540) Weapon, Ammo, Item. Die Waffenanzeige gehört dorthin.
+
+### Der Port zeichnet sie
+
+`pm_draw_text()` schlägt für jeden Slot mit `row >= 0` in `locale_table_row("STRING_COLLECTION", n)`
+nach -- dieselbe Tabelle, die `indicator.c` und `API[346]` längst benutzen, in der eingestellten
+Sprache. Ein von außen gesetzter Text hat Vorrang (die Zeilen, die *Werte* zeigen -- Munition,
+Punkte -- stehen nicht in der CSV).
+
+Gemessen mit dem Arm, der abschalten muss (`HH_PAUSEMENU_NOTEXT=1`, neu): **26 375 Byte (0,95 %)**
+Unterschied im STAT-Reiter, Textbänder bei DC-y 98,7 / 301,3 / 319,3 -- die erhobenen Zeilen.
+
+### Zwei offene Punkte, benannt statt geglättet
+
+* Die Textbänder beginnen bei DC-x **368**, erwartet wären 356. Zwölf Pixel; ob Zeichenvorlauf oder
+  systematischer Versatz, ist nicht gemessen.
+* Die rechte Spalte **stößt an den Bildrand** (DC-x 746 statt ≤640). Die Zeichenbreite des Ports
+  stimmt vermutlich nicht mit der DC überein -- `FUN_8c0e9ab4` misst dort über eine Breitentabelle
+  bei `+0x212b`. Nicht nachgemessen.
+
+### Der Testarm, der sich fast selbst entschuldigt hätte
+
+Der erste Lauf meldete sechsmal „(nicht geladen)" und **bestand**: der Selbsttest läuft aus
+`level_scene_init()`, die Lokalisierung kommt erst später aus `asb_api.c`. Zwei Zeilen laden sie
+jetzt selbst. Ohne sie wäre der Arm eine Ausrede gewesen, die bei jedem Lauf durchgeht -- dieselbe
+Form wie der Ankertest, der in (571) zweimal den Wert maß, den er selbst gesetzt hatte.
+
+Geprüft wird **namentlich** (`"Status"`, `"Headhunter License"`, `"Skill points"`, `"Inventory"`,
+`"Ammo"`, `"SUBTITLE"`), nicht „irgendein Text": eine Zuordnung, die um eine Zeile verrutscht,
+liefert sonst weiter gültige Zeichenketten und fällt nie auf.
+
+**53 Prüfungen grün.**

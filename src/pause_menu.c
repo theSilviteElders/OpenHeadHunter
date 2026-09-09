@@ -8,6 +8,7 @@
 #include <SDL2/SDL.h>
 #include "interaction_mode.h"
 #include "ui_text.h"
+#include "locale.h"
 
 #include <GL/gl.h>
 
@@ -496,54 +497,63 @@ static void pm_apply_licence_tier(void)
  * y 100 und y 415 kommen in ALLEN VIER Reitern vor -- Kopf- und Fusszeile.
  * Die Fusszeile ist ueberall dieselbe: `Font_menu`, x 233, y 415, weiss. */
 typedef struct { unsigned char tab; const char *font; short x, y;
-                 unsigned char anchored; unsigned int argb; } PmTextSlot;
+                 unsigned char anchored; unsigned int argb; short row; } PmTextSlot;
 
 #define PM_CYAN 0xff73c5bbu
 #define PM_WHITE 0xffffffffu
 
 static const PmTextSlot k_text_slots[] = {
     /* MAP -- 4 Zeilen */
-    { PM_TAB_MAP, "font_small", 524, 100, 1, PM_WHITE },
-    { PM_TAB_MAP, "font_estilesmall", 455, 354, 1, PM_WHITE },
-    { PM_TAB_MAP, "font_estilesmall", 524, 354, 1, PM_WHITE },
-    { PM_TAB_MAP, "font_menu", 233, 415, 0, PM_WHITE },
-    /* DATA -- 18 Zeilen */
-    { PM_TAB_DATA, "font_small",  -1, 100, 1, PM_WHITE },   /* x im ROM nicht aufloesbar */
-    { PM_TAB_DATA, "font_small", 183, 100, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_small", 273, 100, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_small", 361, 100, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_small", 135, 140, 1, PM_CYAN  },
-    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN  },
-    { PM_TAB_DATA, "font_options_big", 320, 180, 0, PM_WHITE },
-    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_estile", 320, 210, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_menu", 320, 240, 0, PM_WHITE },
-    { PM_TAB_DATA, "font_menu", 320, 260, 0, PM_WHITE },
-    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_estile", 300, 350, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_estile", 340, 350, 1, PM_WHITE },
-    { PM_TAB_DATA, "font_menu", 233, 415, 0, PM_WHITE },
+    { PM_TAB_MAP, "font_small", 524, 100, 1, PM_WHITE,  14 },   /* Map */
+    { PM_TAB_MAP, "font_estilesmall", 455, 354, 1, PM_WHITE, 159 },   /* IN */
+    { PM_TAB_MAP, "font_estilesmall", 524, 354, 1, PM_WHITE, 160 },   /* OUT */
+    { PM_TAB_MAP, "font_menu", 233, 415, 0, PM_WHITE,  -1 },
+    /* DATA -- 26 Zeilen */
+    { PM_TAB_DATA, "font_small",  -1, 100, 1, PM_WHITE,   4 },   /* Database */
+    { PM_TAB_DATA, "font_small", 183, 100, 1, PM_WHITE,  16 },   /* Objective */
+    { PM_TAB_DATA, "font_small", 273, 100, 1, PM_WHITE,  21 },   /* Save */
+    { PM_TAB_DATA, "font_small", 361, 100, 1, PM_WHITE,  33 },   /* Options */
+    { PM_TAB_DATA, "font_small", 135, 140, 1, PM_CYAN ,   4 },   /* Database */
+    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  17 },   /* Objectives */
+    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  33 },   /* Options */
+    { PM_TAB_DATA, "font_options_big", 320, 180, 0, PM_WHITE, 126 },   /* INSERT DISC 2 */
+    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE,  66 },   /* stereo */
+    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE,  -1 },
+    { PM_TAB_DATA, "font_estile", 320, 210, 1, PM_WHITE,  67 },   /* AUDIO */
+    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  70 },   /* VIBRATION */
+    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  69 },   /* on */
+    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  68 },   /* off */
+    { PM_TAB_DATA, "font_menu", 320, 240, 0, PM_WHITE, 128 },   /* and change the disc. After replacing Disc 1 */
+    { PM_TAB_DATA, "font_menu", 320, 260, 0, PM_WHITE, 129 },   /* with Disc 2, close the disc door. */
+    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE, 114 },   /* SUBTITLE */
+    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE,  69 },   /* on */
+    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE,  68 },   /* off */
+    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE,  31 },   /* rotating */
+    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE,  32 },   /* static */
+    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 144 },   /* Save could not complete correctly. */
+    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 102 },   /* Saving, do not turn the power off or remove the memory card. */
+    { PM_TAB_DATA, "font_estile", 300, 350, 1, PM_WHITE,  21 },   /* Save */
+    { PM_TAB_DATA, "font_estile", 340, 350, 1, PM_WHITE,   2 },   /* Cancel */
+    { PM_TAB_DATA, "font_menu", 233, 415, 0, PM_WHITE,  -1 },
     /* ITEM -- 7 Zeilen */
-    { PM_TAB_ITEM, "font_small",  -1, 100, 1, PM_WHITE },   /* x im ROM nicht aufloesbar */
-    { PM_TAB_ITEM, "font_small", 181, 140, 1, PM_CYAN  },
-    { PM_TAB_ITEM, "font_small", 540, 140, 1, PM_CYAN  },
-    { PM_TAB_ITEM, "font_small", 540, 219, 1, PM_CYAN  },
-    { PM_TAB_ITEM, "font_small", 540, 298, 1, PM_CYAN  },
-    { PM_TAB_ITEM, "font_menu", 481, 352, 1, PM_WHITE },
-    { PM_TAB_ITEM, "font_menu", 233, 415, 0, PM_WHITE },
+    { PM_TAB_ITEM, "font_small",  -1, 100, 1, PM_WHITE,  10 },   /* Inventory */
+    { PM_TAB_ITEM, "font_small", 181, 140, 1, PM_CYAN ,  20 },   /* Weapon */
+    { PM_TAB_ITEM, "font_small", 540, 140, 1, PM_CYAN ,  20 },   /* Weapon */
+    { PM_TAB_ITEM, "font_small", 540, 219, 1, PM_CYAN ,   1 },   /* Ammo */
+    { PM_TAB_ITEM, "font_small", 540, 298, 1, PM_CYAN ,  11 },   /* Item */
+    { PM_TAB_ITEM, "font_menu", 481, 352, 1, PM_WHITE,  -1 },
+    { PM_TAB_ITEM, "font_menu", 233, 415, 0, PM_WHITE,  -1 },
     /* STAT -- 8 Zeilen */
-    { PM_TAB_STAT, "font_small", 540, 100, 1, PM_WHITE },
-    { PM_TAB_STAT, "font_small", 356, 140, 1, PM_CYAN  },
-    { PM_TAB_STAT, "font_small", 540, 140, 1, PM_CYAN  },
-    { PM_TAB_STAT, "font_small", 540, 220, 1, PM_CYAN  },
-    { PM_TAB_STAT, "font_small", 540, 299, 1, PM_CYAN  },
-    { PM_TAB_STAT, "font_small", 356, 318, 1, PM_CYAN  },
-    { PM_TAB_STAT, "font_estile", 356, 348, 1, PM_WHITE },
-    { PM_TAB_STAT, "font_menu", 233, 415, 0, PM_WHITE },
+    { PM_TAB_STAT, "font_small", 540, 100, 1, PM_WHITE,  25 },   /* Status */
+    { PM_TAB_STAT, "font_small", 356, 140, 1, PM_CYAN ,   9 },   /* Headhunter License */
+    { PM_TAB_STAT, "font_small", 540, 140, 1, PM_CYAN ,  20 },   /* Weapon */
+    { PM_TAB_STAT, "font_small", 540, 220, 1, PM_CYAN ,   1 },   /* Ammo */
+    { PM_TAB_STAT, "font_small", 540, 299, 1, PM_CYAN ,  11 },   /* Item */
+    { PM_TAB_STAT, "font_small", 356, 318, 1, PM_CYAN ,  12 },   /* Skill points */
+    { PM_TAB_STAT, "font_estile", 356, 348, 1, PM_WHITE,  -1 },
+    { PM_TAB_STAT, "font_menu", 233, 415, 0, PM_WHITE,  -1 },
 };
+/* 45 Slots, erzeugt mit extract_menu_layout.py --slots */
 /* 37 Slots, erzeugt mit extract_menu_layout.py --slots */
 #define PM_TEXT_SLOTS ((int)(sizeof k_text_slots / sizeof k_text_slots[0]))
 
@@ -575,16 +585,36 @@ void pause_menu_set_slot_text(int i, const char *s)
  * Zeilen liegen, ohne zu behaupten, was dort stuende. */
 static void pm_draw_text(void)
 {
-    static int grid = -1;
+    static int grid = -1, off = -1;
     int i;
     if (grid < 0) {
         const char *e = getenv("HH_PAUSEMENU_TEXTGRID");
         grid = (e && e[0] == '1');
+        e = getenv("HH_PAUSEMENU_NOTEXT");
+        /* Der Arm, der ABSCHALTEN muss. Ohne ihn ist ein Vergleich zweier
+         * Bilder mit Text kein Beleg dafuer, dass Text gezeichnet wird --
+         * dieselbe Lehre wie [[feedback_control_must_actually_toggle]]. */
+        off = (e && e[0] == '1');
     }
+    if (off) return;
     for (i = 0; i < PM_TEXT_SLOTS; i++) {
         const char *t = g_slot_text[i];
         int x;
         if (k_text_slots[i].tab != (unsigned char)g_tab) continue;
+        /* Erste Quelle: die Zeile aus STRING_COLLECTION.CSV, die das ROM an
+         * dieser Stelle zeichnet. Sie steht nicht im ROM als Text, sondern
+         * als ZEILENNUMMER -- `mov.l 0x8c2e2f0c+n*4,rX ; mov.l @rX,rY ;
+         * mov.l rY,@-r15`. `locale_table_row()` loest sie in der
+         * eingestellten Sprache auf; das ist dieselbe Tabelle, die
+         * `indicator.c` und `API[346]` schon benutzen.
+         *
+         * Ein von aussen gesetzter Text hat Vorrang -- die Zeilen, die
+         * Werte zeigen (Munition, Punkte), stehen nicht in der CSV. */
+        if (!t[0] && k_text_slots[i].row >= 0) {
+            const char *csv = locale_table_row("STRING_COLLECTION",
+                                               k_text_slots[i].row);
+            if (csv) t = csv;
+        }
         if (grid && !t[0]) t = k_text_slots[i].font;
         if (!t[0]) continue;
         /* Der ANKER, wie bei den Widgets: das ROM rechnet
@@ -1426,6 +1456,63 @@ void pause_menu_selftest(void)
         /* Und: leer bleibt leer. Ein Slot ohne Quelle darf nichts erfinden. */
         for (i = 0; i < pause_menu_text_slots(); i++)
             pm_chk(g_slot_text[i][0] == '\0', "kein Slot traegt erfundenen Text");
+    }
+
+    {   /* (585) Die CSV-Zuordnung. Der Text steht nicht im ROM -- dort
+         * steht eine ZEILENNUMMER in `String_Collection.csv`
+         * (`mov.l 0x8c2e2f0c+n*4,rX ; mov.l @rX,rY ; mov.l rY,@-r15`).
+         * Geprueft wird namentlich, nicht nur "irgendein Text": eine
+         * Zuordnung, die um eine Zeile verrutscht, faellt sonst nicht auf,
+         * weil jede Zeile eine gueltige Zeichenkette liefert. */
+        static const struct { int tab, y, row; const char *want; } k_probe[] = {
+            { PM_TAB_STAT, 100,  25, "Status"             },
+            { PM_TAB_STAT, 140,   9, "Headhunter License" },
+            { PM_TAB_STAT, 318,  12, "Skill points"       },
+            { PM_TAB_ITEM, 100,  10, "Inventory"          },
+            { PM_TAB_ITEM, 219,   1, "Ammo"               },
+            { PM_TAB_DATA, 270, 114, "SUBTITLE"           },
+        };
+        int j, k, found = 0, hit = 0;
+        /* Die Tabelle notfalls SELBST laden: der Selbsttest laeuft aus
+         * `level_scene_init()`, die Lokalisierung kommt erst spaeter aus
+         * `asb_api.c`. Ohne diese zwei Zeilen meldet der Arm brav "nicht
+         * geladen" und prueft nichts -- eine Ausrede, die zweimal in Folge
+         * durchgeht (vgl. den Ankertest aus (571)). */
+        if (locale_table_row_count("STRING_COLLECTION") == 0)
+            locale_load_from_ahf("STRING_COLLECTION");
+        for (j = 0; j < (int)(sizeof k_probe / sizeof k_probe[0]); j++) {
+            const char *got = locale_table_row("STRING_COLLECTION", k_probe[j].row);
+            int in_table = 0;
+            for (k = 0; k < PM_TEXT_SLOTS; k++)
+                if (k_text_slots[k].tab == k_probe[j].tab
+                    && k_text_slots[k].y == k_probe[j].y
+                    && k_text_slots[k].row == k_probe[j].row) { in_table = 1; break; }
+            fprintf(stderr, "[pause-test] Reiter %d y=%3d Zeile %3d -> %s%s\n",
+                    k_probe[j].tab, k_probe[j].y, k_probe[j].row,
+                    got ? got : "(nicht geladen)",
+                    in_table ? "" : "   [NICHT in der Tabelle]");
+            pm_chk(in_table, "die erwartete Zeilennummer steht in der Slot-Tabelle");
+            if (got) {
+                found++;
+                if (!strcmp(got, k_probe[j].want)) hit++;
+            }
+        }
+        if (found == 0) {
+            /* Ohne geladene CSV misst der Arm nichts -- das muss gesagt
+             * werden, nicht als bestandener Test durchgehen. */
+            fprintf(stderr, "[pause-test] STRING_COLLECTION nicht geladen -- "
+                    "der Textarm faellt aus\n");
+        } else {
+            pm_chk(hit == found, "jede geladene Zeile traegt den erwarteten Text");
+        }
+        /* Und die Bilanz: wie viele Slots haben ueberhaupt eine Quelle? */
+        {
+            int with = 0;
+            for (k = 0; k < PM_TEXT_SLOTS; k++) if (k_text_slots[k].row >= 0) with++;
+            fprintf(stderr, "[pause-test] Slots mit CSV-Zeile: %d von %d\n",
+                    with, PM_TEXT_SLOTS);
+            pm_chk(with * 2 > PM_TEXT_SLOTS, "mehr als die Haelfte der Slots hat eine Quelle");
+        }
     }
 
     /* --- das Laden, nur wenn das Archiv es hergibt --- */

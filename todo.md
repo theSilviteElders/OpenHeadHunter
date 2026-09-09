@@ -48381,3 +48381,89 @@ Neu in der Textschicht: `ui_text_line_height()`, das Gegenstück zu
 `FUN_8c0ea1f6`.
 
 **65 + 12 Prüfungen grün.**
+
+## (591) Ein Parser ohne Aufrufer hat keine Fehlerrate von null, sondern eine ungemessene
+
+`txt_doc_parse()` steht seit Langem in `src/txt_loader.c` und hat **keinen
+Aufrufer**. Gleichzeitig macht `docs/formats.md` über genau diese 437 Dateien
+mehrere zählbare Aussagen, die dort seit ihrer Niederschrift unangetastet
+stehen. Beides zusammen ist eine Einladung.
+
+`tools/txt_walk.c` rechnet sie nach — dieselbe Bauart wie `acm_walk`/`adp_walk`,
+hängt nur an `src/txt_loader.o`:
+
+```
+Dateien:        437  (283546 Bytes, ueber 8 KB: 0)
+Abschnitte:     5948
+Seiten:         463  (Seitenumbrueche 26)
+kaputte Farbklammern: 0
+roh gezaehlt:   {P} 26, {R} 22, Farbklammern 1110 (falsches Schlusszeichen: 1)
+Farben (2 verschiedene):
+  0xffffffff    5452 Abschnitte
+  0xffa0c8f0     496 Abschnitte
+Gegenprobe {P}: Parser 26, roh 26 -- gleich
+```
+
+437 Dateien, `{P}` 26×, `{R}` 22×, genau zwei Farben, keine Datei über der
+8-KB-Schranke, null kaputte Klammern: alles wie dokumentiert. Die
+`{P}`-Gegenprobe zählt zweimal auf zwei Wegen (Parser gegen rohe
+Zeichensuche) — eine Zahl, die nur ein Weg liefert, ist keine Messung.
+
+### Die 1110
+
+Eine Zahl passte nicht: 1109 dokumentierte Farbklammern, 1110 gefundene.
+
+Der Überzählige ist ein **Tippfehler in den ausgelieferten spanischen Daten**.
+`HIGHPOLY\LOCALE\SPANISH\DBF_ENPTAGGING.TXT` beginnt mit
+
+```
+{255,255,255)Seguimiento ENP
+```
+
+— eine schließende **Klammer** statt der geschweiften.
+
+Im Spiel sieht man nichts davon, und **warum** man nichts sieht, ist der
+eigentliche Befund. `FUN_8c0e8854` setzt seinen Zeiger auf die erste Ziffer
+und rückt dreimal fest um vier Bytes vor: 13 Bytes ab der `{`, genau eines
+hinter die Stelle, an der ein `}` stünde. **Das Schlusszeichen wird nie
+angesehen.**
+
+```c
+local_4c = pbVar5 + 1;                 /* erste Ziffer */
+for (local_8c = 0; local_8c < 3; local_8c++) {
+    local_34 = local_34*0x100 + ...;
+    local_4c = local_4c + 4;           /* dreimal, ohne jede Pruefung */
+}
+```
+
+Ein Leser, der bis zum `}` **suchte**, hätte hier die ganze Überschrift
+verschluckt. Diese eine kaputte Datei ist damit kein Kuriosum, sondern ein
+**laufender Beweis der Festbreitenregel** — und eine Nachimplementierung, die
+das Schlusszeichen „hilfsbereit" prüft, weicht auf echten ausgelieferten
+Daten von der DC ab.
+
+Der Port stimmt überein: `txt_doc_parse()` liefert `Seguimiento ENP` ohne
+führendes `)`, Kontrolle gegen die englische Fassung `ENP Tagging`.
+
+`docs/formats.md` sagt jetzt „1109 **well-formed**" und nennt den Fall.
+
+### Berichtigung an (590)
+
+In `objectives.c` stand, Ghidra maskiere den Backslash als Unterstrich,
+`Objective_LEILA_C.txt` sei also `Objective\LEILA_C.txt`. Diese Regel gibt
+es — nur greift sie hier nicht: die Zeichenkette stammt nicht aus einem
+Ghidra-**Symbolnamen**, sondern aus den ROM-**Bytes**. Der Unterstrich steht
+wirklich dort, und im Archiv heißt die Datei ebenfalls
+`OBJECTIVE_LEILA_C.TXT`.
+
+> Der Code war richtig, die Begründung falsch. **Eine zutreffende Regel am
+> falschen Ort ist schwerer zu bemerken als eine erfundene** — sie hat eine
+> Quellenangabe, und die Quelle stimmt sogar.
+
+### Was damit noch offen ist
+
+Der Datenbankbildschirm selbst. Tabelle (`src/document_db.c`, (308)),
+Freischaltung (`API[301]`/`API[595]`), Texte in fünf Sprachen und jetzt der
+geprüfte Parser sind da; es fehlt der Zeichner — Liste (`FUN_8c11bba8`,
+zentriert in einem 0xa2 breiten Kasten, siehe (587)) und Seitenansicht
+(`FUN_8c11c090`, 0x23a×0x160, x-Ursprung 250 bzw. 340 mit Bild).

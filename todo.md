@@ -47379,3 +47379,77 @@ einer Regressionsmessung über den Korpus -- der Zweig, den sie berührt, trägt
 
 **Bis dahin:** die vier Rangzeichen und die vier Sterne der Lizenztafel liegen im Bild aufeinander.
 Das ist der erste der drei Gründe aus (575), und er ist jetzt benannt statt vermutet.
+
+---
+
+## (577) Der Knochenslot wird jetzt gezählt, nicht aus dem Knotenindex genommen
+
+(576) hat die Abweichung gemessen und die Reparatur ausdrücklich vertagt. Sie ist jetzt gemacht,
+und sie ist kleiner als erwartet -- weil der Tag-Mitschnitt die Ursache genau benennt.
+
+### Die Tagfolge sagt es
+
+```
+STAT_LICENSE.AOB:   VERS  OBJ_  RADI  TREE  (CHLD 3DTM)x10  (OBJS NAME 3DND LINK SURF ...)x10
+JACK.AOB / ANGELA:        TREE  (CHLD 3DTM)x...
+```
+
+Die Figuren beginnen mit `TREE`. Jedes Menü-, Partikel- und Effektmodell hat davor ein `OBJ_` --
+und dessen Zweig legt einen Knoten an. Damit stand `model->node_count` beim ersten `CHLD` schon auf
+1, und die Zeile
+
+```c
+n->bone_slot = ni;  if (ni < AOB_MAX_BONE_SLOTS) model->slot_to_node[ni] = ni;
+```
+
+vergab den Slot **nach Knotenindex**. Das stimmt genau dann, wenn `TREE` der erste Tag ist. Der
+Kommentar direkt darüber sagte schon das Richtige -- *„Bones are numbered sequentially in
+depth-first order (0..N-1)"* -- der Code tat es nur nicht.
+
+### Der Fix
+
+Ein Zähler je `TREE`:
+
+```c
+skel_slot = 0;                    /* im TREE-Zweig */
+n->bone_slot = skel_slot;
+if (skel_slot < AOB_MAX_BONE_SLOTS) model->slot_to_node[skel_slot] = ni;
+skel_slot++;
+```
+
+### Regression über dieselben 72 Dateien
+
+```
+slot_to_node geaendert   66 von 72
+Skelettmodelle           UNVERAENDERT   (JACK/JACK_WET/ACTIONOUTFIT/HALFACTION/ANGELA)
+Knotenzahlen             UNVERAENDERT   (der Fix legt keinen Knoten an und keinen weg)
+
+STAT_LICENSE.AOB  vorher   -1  1  2  3  4  5  6  7  8  9 10
+                  nachher   1  2  3  4  5  6  7  8  9 10 -1
+```
+
+Zehn Slots für zehn Objekte, lückenlos -- und Slot 0, der Rahmen, hat zum ersten Mal einen Knoten.
+Dass die fünf Modelle mit echtem Skelett Zeichen für Zeichen gleich bleiben, ist die Probe: der
+Zweig trägt auch das Skinning, und genau dort darf sich nichts rühren.
+
+### Und im Bild?
+
+`aob_resolve_vertex_matrix()` fiel für skelettlose Modelle bisher auf die Ersatzmatrix zurück, weil
+`slot_to_node[0]` `-1` war. Jetzt findet es den Knoten. Zwei Levelläufe, jeweils gegen die
+A/A-Kontrolle desselben Baus:
+
+```
+Archiv  2 (BEACHAREA)     A/A  417 px, Fleck x 627..650   |  Fix  247 px, derselbe Fleck
+Archiv 24 (LICENCE_C03)   A/A  442 px, gestreut           |  Fix 1079 px, gestreut, dichter
+```
+
+Bei Archiv 2 liegt der Unterschied **im selben kleinen Fleck wie das Rauschen** (ein flackerndes
+Element, Nachbarn/Pixel 4,7) -- dort ändert der Fix nichts. Bei Archiv 24 ist er knapp doppelt so
+groß wie das Rauschen und dichter (1,98 gegen 0,50 Nachbarn/Pixel). Also: eine kleine, reale
+Änderung, keine große. Das ist die erwartete Größenordnung -- skelettlose Modelle nutzen den
+Bone-Pfad selten, und wo sie ihn nutzen, bekommen sie jetzt die Knotenmatrix statt der Ersatzmatrix.
+
+> **Merksatz: der Kommentar hatte recht, der Code nicht -- und zwei Zeilen weiter.** Dieselbe Form
+> wie (542): die eigene Doku altert nicht nur, sie war hier von Anfang an genauer als das, was
+> darunter stand. Wer den Kommentar gelesen und dann den Code danebengehalten hätte, wäre in einer
+> Minute fertig gewesen; gefunden wurde es über 72 Dateien und zwei Parser.

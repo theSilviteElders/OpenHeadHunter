@@ -47317,3 +47317,65 @@ nichts repariert.
 Bitmasken geprüft (0x001/0x0c3/0x1c5/0x1c9/0x3d1/0x3e1). `pm_apply_licence_tier()` schreibt sie in
 `surf_visible`, gerufen aus dem STAT-Reiter -- dort, wo `FUN_8c087998` bei `0x8c087ab8` sein `bsr`
 setzt. **Siebzehn Selbsttests grün.** Sichtbar wird davon nichts, solange 1..3 oben stehen.
+
+---
+
+## (576) Zwei Parser, ein Knoten Unterschied -- 67 von 72 Dateien
+
+(575) endete mit einer offenen Zahl: der Spiel-Parser meldet für `STAT_LICENSE.AOB` 21 Knoten, der
+Vorabexport des `aob_viewer` zählt 20. **Zwei Werkzeuge mit verschiedenen Zahlen sind ein Befund**
+(dieselbe Form wie (537)) -- und es war genau die Zahl, auf der eine Reparatur des Widgetpasses
+aufsetzen müsste. Also erst zählen.
+
+### 72 Dateien, beide Parser
+
+57 Menü-Meshes aus `LICENCE_C03/OBJECT/INGAMEMENU/` plus 15 aus `HERO`:
+
+```
+gleich  5      verschieden 67       Abweichung: 67x genau +1, 5x 0
+```
+
+Die fünf, die stimmen, sind **genau die Figuren mit echtem Skelett** -- `JACK` 54, `JACK_WET` 54,
+`JACKACTIONOUTFIT` 56, `JACKHALFACTION` 56, `ANGELA` 38. Jedes skelettlose Modell (Menü-Widgets,
+Partikel, Effekte) liegt um eins daneben. Deshalb ist Jacks Skinning davon unberührt: der Fehler
+sitzt im Zweig, den nur die Modelle ohne Skelett nehmen.
+
+### Welcher Knoten es ist
+
+Neu: `./aob_walk --nodes <datei>` druckt die Knotenliste des Spiel-Parsers. Für `STAT_LICENSE.AOB`:
+
+```
+  # eltern slot  name              lokal-T
+  0    -1    0   -                 (  0.00, 0.00,  0.00)        <- ROOT-3DTM
+  1    -1    1   -                 (  0.00, 0.00,  0.00)  Kinder 2..9
+  2    -1    2   -                 (-38.35,-0.00, -4.10)        <- stat_license_c
+  ...
+ 10     1   10   -                 (-39.74,-0.00, -3.91)        <- arne bana
+ 11..20      0   STAT_license ...  (  0.00, 0.00,  0.00)        <- OBJS-Namensknoten
+  slot_to_node: -1 1 2 3 4 5 6 7 8 9 10 ...
+  surf_bone:     0 1 2 3 4 5 6 7 8 9
+```
+
+Zwei Knoten mit T=0 vorne, der Exporter hat einen. Die Datei hat **zehn Objekte und zehn Plätze** --
+der Rahmen sitzt bei 0, die neun anderen tragen die Verschiebungen. Der Exporter bildet das
+eins-zu-eins ab (Objekt i → Knoten i); der Spiel-Parser legt für das wurzelnahe 3DTM einen eigenen
+Knoten an und für das erste `CHLD` noch einen. Folge: `slot_to_node[]` ist ab Slot 1 durchgehend um
+eins verschoben, und Slot 0 -- der Rahmen -- hat gar keinen Knoten (`-1`).
+
+### Wer recht hat, entscheidet die Geometrie
+
+Nicht die Prosa und nicht die Mehrheit der Werkzeuge, sondern das Layout. Nach der Zuordnung des
+Exporters stehen `star1..star4` bei x = −22,8 / −40,8 / −58,9 / −77,3 -- **gleichmäßig 18 Einheiten
+auseinander, eine Reihe**. Nach der des Spiel-Parsers bekäme `star1` die Position von `aa`. Eine
+gleichmäßige Reihe entsteht nicht aus Versehen; eine durcheinandergewürfelte schon.
+
+### Was daraus NICHT folgt
+
+Der Widgetpass bleibt, wie er ist. `slot_to_node[surf_bone[si] + 1]` wäre die Zuordnung, die hier
+das Richtige tut -- und genau deshalb steht sie nicht im Code: ein `+ 1`, das eine Parser-Eigenheit
+ausgleicht, verschwindet als Krücke in einer Datei, die von der Eigenheit nichts weiß. Die
+Reparatur gehört in `aob_loader.c`, und sie braucht einen eigenen Durchgang mit Tag-Mitschnitt und
+einer Regressionsmessung über den Korpus -- der Zweig, den sie berührt, trägt auch das Skinning.
+
+**Bis dahin:** die vier Rangzeichen und die vier Sterne der Lizenztafel liegen im Bild aufeinander.
+Das ist der erste der drei Gründe aus (575), und er ist jetzt benannt statt vermutet.

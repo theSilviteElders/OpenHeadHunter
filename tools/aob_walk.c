@@ -189,8 +189,45 @@ static void dump_surfaces(const char *path)
     }
 }
 
+/* --nodes <datei.AOB> -- die Knotenliste des SPIEL-Parsers.
+ *
+ * Anlass: todo.md (576). Ueber 72 Dateien gemessen meldet der Spiel-Parser
+ * fuer JEDES skelettlose Modell genau EINEN Knoten mehr als der
+ * Vorabexport des `aob_viewer` (67 von 72; die fuenf Ausnahmen sind genau
+ * die Figuren mit echtem Skelett). Diese Ausgabe zeigt, welcher es ist. */
+static void dump_nodes(const char *path)
+{
+    static AOBModel model;
+    if (!aob_load_disk(path, &model) || model.vertex_count == 0) {
+        printf("%s: nicht geparst\n", path); return;
+    }
+    printf("%s\n  %d Knoten, %d Oberflaechen\n", path, model.node_count, model.surface_count);
+    printf("  %3s %6s %5s %-16s %-22s %s\n", "#", "eltern", "slot", "name",
+           "lokal-T", "kinder");
+    for (int i = 0; i < model.node_count; i++) {
+        const AOBNode *n = &model.nodes[i];
+        char t[32], kids[64] = "";
+        snprintf(t, sizeof(t), "(%7.2f,%6.2f,%7.2f)",
+                 n->local_matrix[3], n->local_matrix[7], n->local_matrix[11]);
+        for (int c = 0; c < n->child_count && c < 8; c++) {
+            char one[8]; snprintf(one, sizeof(one), "%d ", n->children[c]);
+            strncat(kids, one, sizeof(kids) - strlen(kids) - 1);
+        }
+        printf("  %3d %6d %5d %-16s %-22s %s\n", i, n->parent, n->bone_slot,
+               n->name[0] ? n->name : "-", t, kids);
+    }
+    printf("  slot_to_node:");
+    for (int i = 0; i < 16 && i < AOB_MAX_BONE_SLOTS; i++)
+        printf(" %d", model.slot_to_node[i]);
+    printf("\n  surf_bone / surf_obj_node:");
+    for (int i = 0; i < model.surface_count; i++)
+        printf(" %d/%d", model.surf_bone[i], model.surf_obj_node[i]);
+    printf("\n");
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 3 && !strcmp(argv[1], "--nodes")) { dump_nodes(argv[2]); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "--surfaces")) { dump_surfaces(argv[2]); return 0; }
     if (argc < 2) { fprintf(stderr, "aob_walk <verzeichnis> [--all] [--top N]\n"); return 1; }
     int all = 0, top = 15;

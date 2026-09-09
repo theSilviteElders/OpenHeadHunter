@@ -48533,3 +48533,96 @@ Dateifamilie stand.
 und die 939 sinkt. Die Kastenbreite dagegen kommt aus dem ROM und steht fest.
 
 **77 Prüfungen grün** (65 Pausenmenü + 12 Ziele) plus der Umbrucharm.
+
+## (593) Der Datenbankbildschirm — und zwei Fehler, die sich gegenseitig deckten
+
+Damit ist das letzte Stück der Dokumentendatenbank gebaut. Vorhanden waren
+Tabelle und Freischaltung (308), der geprüfte Markierungsparser (591) und
+der Umbruch (592); es fehlte der **Zeichner** — und, wie sich zeigte, die
+**Beschriftungen**.
+
+### Die Beschriftungen standen nie im ROM
+
+`FUN_8c11bba8` liest den Listentext aus dem Satzfeld `+0x10`. Dieses Feld
+ist im Abbild in **jedem** Satz 0 — ein Laufzeitschlitz, genau wie der
+Textzeiger der Zielliste aus (590). Gefüllt wird er aus
+`LOCALE\DATABASE_CAPTIONS.CSV`, 59 Zeilen, geladen von
+`FUN_8c07b3b8(0x8c2e2e1c, "DATABASE_CAPTIONS", 0x3b)`.
+
+Die Probe ist nicht die Zeilenzahl, sondern die **Ausrichtung**: alle sechs
+Trenner treffen auf eine Abschnittsüberschrift — *Documents, Leila Files,
+Intelligence, Criminal Profiles, Weapons, Combat Gear*.
+
+### Zwei Fehler, die sich aufhoben
+
+Der erste Anlauf schrieb `document_caption(id) = locale_table_row(…, id-1)`
+und **bestand** die namentliche Prüfung. Er bestand sie, weil ich den Test
+mit **Satznummern** statt **API-Nummern** befragt hatte — und die Datenbank
+spricht API-Nummern: `doc_rec(id) = id + 1`, weil `FUN_8c11b82c` die Tabelle
+über `0x8c154720 + 0x1e` erreicht, also über das Flagwort von *Satz 1*.
+
+```
+Satz r       = id + 1
+CSV-Zeile r -> locale_table_row-Index r - 1 = id      (nicht id-1)
+```
+
+> **Zwei Fehler, die sich aufheben, bestehen jeden Test, der beide zugleich
+> benutzt.** Was sie trennt, ist eine Größe, die nur von *einer* Seite
+> abhängt. Hier war es die **Anzahl** der Trenner: der Bildschirmtest zählte
+> 5 statt 6 — die fehlende sechste ist die API-Nummer 0, die meine Schleife
+> bei 1 begann. Diese Zahl hängt an der Tabelle allein, nicht an der CSV,
+> und deshalb konnte sich dort nichts aufheben. Sie steht jetzt auch im
+> Beschriftungstest.
+
+### Die Liste ist sechs Zeilen lang und nicht symmetrisch
+
+`FUN_8c11bba8` hat zwei Schleifen zu je drei Durchgängen:
+
+```
+abwaerts (ab der Auswahl):  y = (i + 3) * 0x14 + basis + 0xb0    i=0,1,2
+aufwaerts (davor):          y = (2 - i) * 0x14 + basis + 0xb0    i=0,1,2
+```
+
+Das ergibt **176, 196, 216, 236, 256, 276** — drei Plätze über der Auswahl,
+die Auswahl, **zwei** darunter. Der erste Nachbau nahm sieben symmetrische
+Zeilen an; die Symmetrie war meine Erwartung, nicht die des ROMs. Beide
+Schleifen fallen unter *eine* Formel, wenn man in Abständen zur Auswahl
+rechnet — `y = (versatz + 3) * 0x14 + 0xb0` für `versatz` in `[-3, +2]`,
+und der Selbsttest rechnet beide ROM-Schleifen dagegen.
+
+Die Beschriftung wird **von Hand** in einem 162 Pixel breiten Kasten
+zentriert (`((0xa2 - breite) >> 1) + basis + 0x38`), weil dieser Aufrufer
+den linksbündigen Zeichner benutzt — der vierte der in (587) gefundenen
+Anwendungsfälle von `FUN_8c0e9ab4`.
+
+### Und noch eine Zahl, die eine Auslassung fand
+
+Das erste gezeichnete Bild meldete **drei** Listenzeilen, obwohl sechs
+möglich sind. Grund: über dem ersten Dokument steht nur die Überschrift
+„Documents", und die hatte ich aus der Liste geworfen. Das ROM zeichnet eine
+Zeile, wenn sie **Trenner oder sichtbar** ist (`if (bVar6 || (flags & 4))`);
+nur der *Cursor* hält nicht auf Überschriften. Nach der Korrektur: vier
+Zeilen.
+
+```
+[docdb-test]  Beschriftungen: 59 von 59; Trenner 6, davon namentlich richtig: 6 von 6
+[docscr-test] Zeilen y: 176 196 216 236 256 276
+[docscr-test] 53 waehlbare Eintraege durchlaufen, 6 Trenner in der Tabelle
+[docscr-test] Saetze mit Bild: 2 (Greywolf 7, Ramirez 8)
+[docscreen]   erstes Bild: 45 Zeilen gezeichnet (Auswahl 1 'Introduction', Seite 1 von 5)
+```
+
+Die letzte Zeile ist kein Schmuck: ohne sie belegt ein Lauf ohne Absturz
+nur, dass nichts abstürzte.
+
+### Erreichbar, ohne einen Einstieg zu erfinden
+
+Der Bildschirm gehört ins VR-Menü und wird von dort über einen Zustand
+erreicht, den dieser Port nicht hat. Statt einen zu **erfinden** hängt er an
+`HH_DOCSCREEN=1` und an vier Tasten — Bild auf/ab wählt, Pos1/Ende blättert.
+Alle vier gegen die Dateien geprüft, die `g_input` lesen: keine Kollision.
+Dieselbe Vorsichtsmaßnahme wie bei ESCAPE fürs Pausenmenü, wo RETURN mit
+drei Modulen kollidiert hätte.
+
+**Neu**: `src/document_screen.c`, `document_caption()`,
+`document_asset_index()`.

@@ -48777,3 +48777,61 @@ nur wachsen kann.
 ```
 
 **Fünf Selbsttestbatterien grün** (pause, obj, docdb, docscr, opt).
+
+## (596) Der erste echte Wert im Menü — und eine Prüfung, die dabei schärfer wurde
+
+`pause_menu_set_slot_text()` gab es seit (585), aufgerufen hat es nie jemand
+— dieselbe Lage wie beim Dokumentparser vor (591). Der STAT-Reiter hat genau
+einen solchen Slot mit Inhalt: `anker+356, y=348`, direkt unter der
+Überschrift „Skill points" (Zeile 12) bei y=318.
+
+Das ROM baut ihn bei `8c087b0c`:
+
+```c
+sprintf(puffer, "%i / %i", (int)*(float*)0x8c149f38,
+                           (int)*(float*)0x8c149f3c)
+```
+
+Zwei Floats, per `ftrc` auf int gekürzt — Punktestand und Stufenziel. Der
+Port hat beides: `skillpoint_hud_value()` und `skillpoint_hud_target()`.
+
+### Die 350 ist nicht das Maximum
+
+Im Abbild steht bei `0x8c149f3c` der Wert `350.0`, und das las sich wie eine
+Obergrenze. Sie ist es nicht: `FUN_8c048f90` (das Zurücksetzen) schreibt die
+350 als Konstante, und `FUN_8c049270` überschreibt sie sofort mit
+
+```c
+DAT_8c149f3c = (float)*(int *)(&DAT_8c149f40 + (iVar1 + 1) * 4);
+```
+
+— der Acht-Einträge-Tabelle direkt dahinter, `{250, 500, 800, 1300, 1300, 0,
+0, 1}`, indiziert mit **Stufe + 1**. Beim Nachprüfen sah das `+ 1` zunächst
+nach einem Fehler im Port aus; es ist keiner: `tier_index()` rechnet genau
+so, mit `iVar1 = FUN_8c093048()` = nummerierte Flagge 12, der Lizenzstufe.
+Die Zahl **350 gehört also in den Zustand vor dem ersten Spawn** und in
+keinen anderen.
+
+### Der Kontrollarm geht über die ganze Kette
+
+Der bequeme Weg wäre `skillpoint_hud_penalty()` gewesen — und hätte nichts
+bewiesen: von 0 aus ändert er nichts, und die Rampe von `award` wirkt erst im
+nächsten Bild. Stattdessen läuft der Arm über alle Glieder:
+
+```
+Lizenzstufe (Flagge 12)  ->  tier_index() = stufe + 1  ->  zieltabelle[…]  ->  die Zeile
+[pause-test] Skillpunkte: '0 / 500' -> '0 / 800'
+```
+
+### Eine Prüfung, die dabei fast aufgeweicht worden wäre
+
+Seit (585) steht im Selbsttest: *„leer bleibt leer — ein Slot ohne Quelle
+darf nichts erfinden"*, als schlichtes „alle 45 sind leer". Mit dem ersten
+echten Wert schlug sie an.
+
+> Die naheliegende Reaktion wäre gewesen, sie zu streichen. Sie ist jetzt
+> **schärfer**: die Ausnahme steht beim Namen, und von allen anderen 44
+> Slots wird weiter Leere verlangt. Eine Ausnahmeliste, die wächst, ohne
+> dass jemand hinsieht, ist genau der Weg zurück zu erfundenem Text.
+
+**Fünf Selbsttestbatterien grün.**

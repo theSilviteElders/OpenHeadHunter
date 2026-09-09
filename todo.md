@@ -48032,3 +48032,99 @@ DC sie speichere, ist falsch -- `FUN_8c0e79ba` tastet sie beim Laden ebenso ab
 ([[project_font_system]]), und `font2d.c` sagt das in seinem eigenen Kommentar.
 
 **56 Prüfungen grün.**
+
+## (587) Die Ausrichtung steckt in der Wahl des Zeichners -- 356 ist die MITTE, nicht der Anfang
+
+(586) ließ eine Frage mit einer Zahl offen: eine 60-Zeichen-Zeile bei x=320,
+die bis DC-x 775 lief -- 135 Pixel über den rechten Rand. Vermutet war, das
+ROM messe mit `FUN_8c0e9ab4` die Breite, um solche Zeilen zu zentrieren oder
+umzubrechen. Beides stimmt, aber nicht hier.
+
+**Die drei Zeichner sind die drei Ausrichtungen.** Sie haben dieselbe
+Signatur, sind fast identischer Code und unterscheiden sich in genau einer
+Zeile -- der Startspalte:
+
+| Zeichner | Startspalte | Ausrichtung |
+|---|---|---|
+| `FUN_8c0e8460` | `x` | links |
+| `FUN_8c0e9168` | `x - breite/2` | **zentriert** |
+| `FUN_8c0e9598` | `x - breite` | rechts |
+
+Die Breite kommt aus `FUN_8c0e9c70` (**eine** Zeile), nicht aus
+`FUN_8c0e9ab4` (Maximum über alle Zeilen) -- zwei Messer für zwei Zwecke.
+
+Bodenprobe im Maschinencode, nicht in Ghidras C, weil der Unterschied genau
+so groß ist wie ein Dekompilierfehler:
+
+```
+8c0e920c   mov #0,r3 ; cmp/gt r0,r3 ; addc r3,r0 ; shar r0   <- /2 zur Null hin
+8c0e921a   sub r0,r2
+8c0e963c   (kein shar)
+8c0e9642   sub r0,r2                                          <- ganze Breite
+```
+
+**Damit ist (586)s eigener Befund berichtigt.** Dort stand, nach der
+Rasterkorrektur begännen die Textbänder „bei DC-x 356,0 und 540,0 -- den
+erhobenen Spalten, auf die Nachkommastelle". Die Übereinstimmung war echt
+und die Schlussfolgerung falsch: 356 und 540 sind die **Mitten**. Ein
+Anfang, der genau auf der Mitte liegt, sitzt um eine halbe Textbreite
+daneben. Gemessen hatte ich meine Implementierung gegen meine eigene
+Erhebung -- beiden fehlte dieselbe Spalte. Eine Messung prüft nur, was beide
+Seiten modellieren.
+
+Von 45 Slots: **14 links, 29 zentriert, 2 rechts.** Der Port zeichnete alle
+45 linksbündig.
+
+### Was `FUN_8c0e9ab4` dann tut -- vier Antworten, alle im ROM
+
+Die Zentrierung ist es nicht; die macht der Zeichner. Über alle elf
+Aufrufer:
+
+- **Fließsatz** (`FUN_8c0866a4`, `FUN_8c0e3e74`, `FUN_8c0ea794`,
+  `FUN_8c07d808`): `x = anker + breite(etikett) + 0x131`. Der Wert steht
+  fünf Pixel hinter seinem Etikett, das bei `anker+300` beginnt. Das ist
+  eine Layoutregel, die eine Tabelle fester x-Werte gar nicht ausdrücken
+  kann -- genau die Stellen, die `--slots` als `x = -1` meldet.
+- **Kastenmaß** (`FUN_8c0854c0`, `FUN_8c0c8130`): Kastenbreite =
+  `max(breite(zeile1), breite(zeile2))`, weiter an `FUN_8c084f94`. Der
+  Modaldialog wächst mit seinem Text.
+- **Umbruch** (`FUN_8c0947ce`): `while (breite > 0x1d6) letztes Wort
+  abschneiden`, Zeilenabstand `0x14`. 470 Pixel.
+- **Zentrierung von Hand** (`FUN_8c11bba8`, `FUN_8c11d814`):
+  `x = ((0xa2 - breite) >> 1) + basis + 0x38` -- weil diese Aufrufer den
+  linksbündigen Zeichner benutzen und in einem 162 Pixel breiten Kasten
+  zentrieren wollen.
+
+### Nebenbefund, unbehoben
+
+`FUN_8c0e9598` rechnet nur für die **erste** Zeile `x - breite`; nach jedem
+`\n` nimmt es `x - breite/2` (8c0e9644 gegen 8c0e97f0). Im Maschinencode so,
+also ein echter ROM-Fehler und kein Ghidra-Artefakt. Er fällt nirgends auf,
+weil beide rechtsbündigen Stellen des Pausenmenüs einzeilig sind.
+
+Ebenfalls im ROM: `FUN_8c0e9ab4` setzt beim `\n` den Zeilenzähler nur
+zurück, **wenn** die neue Zeile länger war als das bisherige Maximum --
+sonst läuft sie weiter auf. Auch das ist nur bei mehrzeiligen Argumenten
+sichtbar.
+
+### Der Test hat eine Kontrolle, die feuern muss
+
+```
+[pause-test] Ausrichtung: links 14, zentriert 29, rechts 2
+[pause-test] ueber den Rand: mit Ausrichtung 0, linksbuendig 2
+             (schlimmste bis x=775: 'Saving, do not turn the power off ...')
+```
+
+Ohne die Ausrichtung laufen zwei Zeilen aus dem Bild, mit ihr keine. Ein
+Test ohne einen Arm, der ohne die Änderung ausschlägt, belegt nur, dass
+beide Rechnungen gleich sind.
+
+Gerechnet wird im Bezugsraster 640×480, wo DC- und Textraster
+zusammenfallen -- bei anderen Fenstergrößen tun sie das nicht, siehe (586).
+
+`extract_menu_layout.py --slots` erzeugt die Spalte mit; die Tabelle in
+`pause_menu.c` ist weiterhin generiert, nicht abgetippt. Dabei ist auch eine
+tote Zeile weggefallen: unter der Tabelle standen zwei Bilanzkommentare,
+„45 Slots" und darunter noch „37 Slots" aus einem früheren Lauf.
+
+**58 Prüfungen grün.**

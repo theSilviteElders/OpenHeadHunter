@@ -587,22 +587,32 @@ def main():
                 else:
                     x, anch = r5, 0
                 argb = r7 if r7 in (0xffffffff, 0xff73c5bb) else 0xffffffff
-                key = (x, r6, font.lower(), anch, argb, row if row is not None else -1)
+                # Die AUSRICHTUNG steckt in der WAHL des Zeichners, nicht in
+                # einem Argument: 0x8c0e8460 setzt x direkt, 0x8c0e9168 zieht
+                # die halbe gemessene Zeilenbreite ab, 0x8c0e9598 die ganze.
+                # Bodenprobe im Maschinencode: 8c0e920c cmp/gt+addc+shar (halb),
+                # 8c0e963c nur sub (ganz). Ohne diese Spalte zeichnet der Port
+                # alles linksbuendig und die Spaltenzahlen 356/540 stimmen
+                # scheinbar -- als ANFANG statt als MITTE.
+                align = {0x8C0E8460: 0, 0x8C0E9168: 1, 0x8C0E9598: 2}[fn]
+                key = (x, r6, font.lower(), anch, argb, row if row is not None else -1,
+                       align)
                 if key in seen:
                     continue
                 seen.append(key)
             seen.sort(key=lambda k: (k[1], k[0]))
             print('    /* %s -- %d Zeilen */' % (name, len(seen)))
-            for x, y, font, anch, argb, row in seen:
+            for x, y, font, anch, argb, row, align in seen:
                 note = ''
                 if row >= 0:
                     note = '   /* %s */' % csv_en(row)
                 elif x < 0:
                     note = '   /* x im ROM nicht aufloesbar */'
-                print('    { PM_TAB_%-4s "%s", %3d, %3d, %d, %s, %3d },%s'
+                print('    { PM_TAB_%-4s "%s", %3d, %3d, %d, %s, %3d, %-9s },%s'
                       % (name + ',', font, x, y, anch,
                          'PM_CYAN ' if argb == 0xff73c5bb else 'PM_WHITE',
-                         row, note))
+                         row, ('PM_ALIGN_L', 'PM_ALIGN_C', 'PM_ALIGN_R')[align],
+                         note))
             total += len(seen)
         print('};')
         print('/* %d Slots, erzeugt mit extract_menu_layout.py --slots */' % total)

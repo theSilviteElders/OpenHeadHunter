@@ -484,11 +484,46 @@ static void pm_apply_licence_tier(void)
  * Ihn zu erraten waere genau der Fehler aus [[project_api_name_is_not_evidence]];
  * die Slots bleiben leer, bis eine Quelle sie fuellt.
  *
- * x ist meist NICHT aufloesbar (eine Laufzeitrechnung, vermutlich
- * Zentrierung ueber die gemessene Textbreite -- `FUN_8c0e9ab4` misst
- * genau das). `-1` heisst hier "im ROM nicht aufloesbar"; gezeichnet wird
- * dann bei 320, der Mitte. Die vier Stellen mit konstantem x stehen als
- * Zahl da.
+ * BERICHTIGT gegenueber (583): x ist sehr wohl aufloesbar, und die
+ * vermutete "Laufzeitrechnung zur Zentrierung" steht nicht in x. Sie
+ * steckt in der WAHL DES ZEICHNERS -- die drei sind kein Zufall, sie
+ * sind die drei Ausrichtungen:
+ *
+ *     FUN_8c0e8460   x_start = x                  linksbuendig
+ *     FUN_8c0e9168   x_start = x - breite/2       zentriert
+ *     FUN_8c0e9598   x_start = x - breite         rechtsbuendig
+ *
+ * Bodenprobe im Maschinencode, nicht in Ghidras C: bei `8c0e920c` steht
+ * `cmp/gt r0,r3 ; addc r3,r0 ; shar r0` (Division durch 2, zur Null hin)
+ * vor dem `sub r0,r2`; bei `8c0e963c` fehlt genau dieses Trio und `sub`
+ * kommt direkt. Die Breite kommt aus `FUN_8c0e9c70` (eine Zeile), nicht
+ * aus `FUN_8c0e9ab4` (Maximum ueber alle Zeilen) -- letzteres benutzen
+ * die Aufrufer fuer etwas anderes, siehe unten.
+ *
+ * `-1` heisst weiterhin "im ROM nicht aufloesbar"; gezeichnet wird dann
+ * bei 320.
+ *
+ * Was `FUN_8c0e9ab4` (die 256-Byte-Breitentabelle bei `+0x202a`) dann
+ * tut, war die offene Frage aus (586). Sie hat vier Antworten, alle im
+ * ROM belegt, KEINE davon Zentrierung -- die macht ja der Zeichner:
+ *
+ *   FLIESSSATZ  `FUN_8c0866a4`: `x = anker + breite(etikett) + 0x131`
+ *               -- der Wert steht 5 Pixel hinter seinem Etikett, das bei
+ *               anker+300 beginnt. Auch `FUN_8c0e3e74`, `FUN_8c0ea794`.
+ *   KASTENMASS  `FUN_8c0854c0`: Kastenbreite = max(breite(z1), breite(z2)),
+ *               weitergereicht an `FUN_8c084f94` -- der Modaldialog waechst
+ *               mit seinem Text. Auch `FUN_8c0c8130`.
+ *   UMBRUCH     `FUN_8c0947ce`: `while (breite > 0x1d6) letztes Wort
+ *               abschneiden` -- 470 Pixel, Zeilenabstand 0x14.
+ *   ZENTRIERUNG `FUN_8c11bba8`: `x = ((0xa2 - breite) >> 1) + basis + 0x38`
+ *               -- von Hand, in einem 162 Pixel breiten Kasten, weil dieser
+ *               Aufrufer den linksbuendigen Zeichner benutzt.
+ *
+ * NEBENBEFUND, unbehoben: `FUN_8c0e9598` rechnet nur fuer die ERSTE Zeile
+ * `x - breite`; nach jedem `\n` nimmt es `x - breite/2`. Das ist im
+ * Maschinencode so (8c0e9644 gegen 8c0e97f0), also ein echter ROM-Fehler
+ * und kein Ghidra-Artefakt. Er faellt nirgends auf, weil beide
+ * rechtsbuendigen Stellen des Pausenmenues einzeilig sind.
  *
  * ZWEI FARBEN, mehr gibt es nicht: `ffffffff` weiss und `ff73c5bb` tuerkis.
  * Tuerkis sitzt durchgehend auf den Abschnittsueberschriften (y 140, 219,
@@ -496,65 +531,69 @@ static void pm_apply_licence_tier(void)
  *
  * y 100 und y 415 kommen in ALLEN VIER Reitern vor -- Kopf- und Fusszeile.
  * Die Fusszeile ist ueberall dieselbe: `Font_menu`, x 233, y 415, weiss. */
+#define PM_ALIGN_L 0
+#define PM_ALIGN_C 1
+#define PM_ALIGN_R 2
+
 typedef struct { unsigned char tab; const char *font; short x, y;
-                 unsigned char anchored; unsigned int argb; short row; } PmTextSlot;
+                 unsigned char anchored; unsigned int argb; short row;
+                 unsigned char align; } PmTextSlot;
 
 #define PM_CYAN 0xff73c5bbu
 #define PM_WHITE 0xffffffffu
 
 static const PmTextSlot k_text_slots[] = {
     /* MAP -- 4 Zeilen */
-    { PM_TAB_MAP, "font_small", 524, 100, 1, PM_WHITE,  14 },   /* Map */
-    { PM_TAB_MAP, "font_estilesmall", 455, 354, 1, PM_WHITE, 159 },   /* IN */
-    { PM_TAB_MAP, "font_estilesmall", 524, 354, 1, PM_WHITE, 160 },   /* OUT */
-    { PM_TAB_MAP, "font_menu", 233, 415, 0, PM_WHITE,  -1 },
+    { PM_TAB_MAP, "font_small", 524, 100, 1, PM_WHITE,  14, PM_ALIGN_C },   /* Map */
+    { PM_TAB_MAP, "font_estilesmall", 455, 354, 1, PM_WHITE, 159, PM_ALIGN_L },   /* IN */
+    { PM_TAB_MAP, "font_estilesmall", 524, 354, 1, PM_WHITE, 160, PM_ALIGN_L },   /* OUT */
+    { PM_TAB_MAP, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C },
     /* DATA -- 26 Zeilen */
-    { PM_TAB_DATA, "font_small",  -1, 100, 1, PM_WHITE,   4 },   /* Database */
-    { PM_TAB_DATA, "font_small", 183, 100, 1, PM_WHITE,  16 },   /* Objective */
-    { PM_TAB_DATA, "font_small", 273, 100, 1, PM_WHITE,  21 },   /* Save */
-    { PM_TAB_DATA, "font_small", 361, 100, 1, PM_WHITE,  33 },   /* Options */
-    { PM_TAB_DATA, "font_small", 135, 140, 1, PM_CYAN ,   4 },   /* Database */
-    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  17 },   /* Objectives */
-    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  33 },   /* Options */
-    { PM_TAB_DATA, "font_options_big", 320, 180, 0, PM_WHITE, 126 },   /* INSERT DISC 2 */
-    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE,  66 },   /* stereo */
-    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE,  -1 },
-    { PM_TAB_DATA, "font_estile", 320, 210, 1, PM_WHITE,  67 },   /* AUDIO */
-    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  70 },   /* VIBRATION */
-    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  69 },   /* on */
-    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  68 },   /* off */
-    { PM_TAB_DATA, "font_menu", 320, 240, 0, PM_WHITE, 128 },   /* and change the disc. After replacing Disc 1 */
-    { PM_TAB_DATA, "font_menu", 320, 260, 0, PM_WHITE, 129 },   /* with Disc 2, close the disc door. */
-    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE, 114 },   /* SUBTITLE */
-    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE,  69 },   /* on */
-    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE,  68 },   /* off */
-    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE,  31 },   /* rotating */
-    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE,  32 },   /* static */
-    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 144 },   /* Save could not complete correctly. */
-    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 102 },   /* Saving, do not turn the power off or remove the memory card. */
-    { PM_TAB_DATA, "font_estile", 300, 350, 1, PM_WHITE,  21 },   /* Save */
-    { PM_TAB_DATA, "font_estile", 340, 350, 1, PM_WHITE,   2 },   /* Cancel */
-    { PM_TAB_DATA, "font_menu", 233, 415, 0, PM_WHITE,  -1 },
+    { PM_TAB_DATA, "font_small",  -1, 100, 1, PM_WHITE,   4, PM_ALIGN_C },   /* Database */
+    { PM_TAB_DATA, "font_small", 183, 100, 1, PM_WHITE,  16, PM_ALIGN_C },   /* Objective */
+    { PM_TAB_DATA, "font_small", 273, 100, 1, PM_WHITE,  21, PM_ALIGN_C },   /* Save */
+    { PM_TAB_DATA, "font_small", 361, 100, 1, PM_WHITE,  33, PM_ALIGN_C },   /* Options */
+    { PM_TAB_DATA, "font_small", 135, 140, 1, PM_CYAN ,   4, PM_ALIGN_C },   /* Database */
+    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  17, PM_ALIGN_C },   /* Objectives */
+    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  33, PM_ALIGN_C },   /* Options */
+    { PM_TAB_DATA, "font_options_big", 320, 180, 0, PM_WHITE, 126, PM_ALIGN_C },   /* INSERT DISC 2 */
+    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE,  66, PM_ALIGN_L },   /* stereo */
+    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE,  -1, PM_ALIGN_L },
+    { PM_TAB_DATA, "font_estile", 320, 210, 1, PM_WHITE,  67, PM_ALIGN_L },   /* AUDIO */
+    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  70, PM_ALIGN_L },   /* VIBRATION */
+    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  69, PM_ALIGN_L },   /* on */
+    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  68, PM_ALIGN_L },   /* off */
+    { PM_TAB_DATA, "font_menu", 320, 240, 0, PM_WHITE, 128, PM_ALIGN_C },   /* and change the disc. After replacing Disc 1 */
+    { PM_TAB_DATA, "font_menu", 320, 260, 0, PM_WHITE, 129, PM_ALIGN_C },   /* with Disc 2, close the disc door. */
+    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE, 114, PM_ALIGN_L },   /* SUBTITLE */
+    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE,  69, PM_ALIGN_L },   /* on */
+    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE,  68, PM_ALIGN_L },   /* off */
+    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE,  31, PM_ALIGN_L },   /* rotating */
+    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE,  32, PM_ALIGN_L },   /* static */
+    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 144, PM_ALIGN_C },   /* Save could not complete correctly. */
+    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 102, PM_ALIGN_C },   /* Saving, do not turn the power off or remove the memory card. */
+    { PM_TAB_DATA, "font_estile", 300, 350, 1, PM_WHITE,  21, PM_ALIGN_R },   /* Save */
+    { PM_TAB_DATA, "font_estile", 340, 350, 1, PM_WHITE,   2, PM_ALIGN_L },   /* Cancel */
+    { PM_TAB_DATA, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C },
     /* ITEM -- 7 Zeilen */
-    { PM_TAB_ITEM, "font_small",  -1, 100, 1, PM_WHITE,  10 },   /* Inventory */
-    { PM_TAB_ITEM, "font_small", 181, 140, 1, PM_CYAN ,  20 },   /* Weapon */
-    { PM_TAB_ITEM, "font_small", 540, 140, 1, PM_CYAN ,  20 },   /* Weapon */
-    { PM_TAB_ITEM, "font_small", 540, 219, 1, PM_CYAN ,   1 },   /* Ammo */
-    { PM_TAB_ITEM, "font_small", 540, 298, 1, PM_CYAN ,  11 },   /* Item */
-    { PM_TAB_ITEM, "font_menu", 481, 352, 1, PM_WHITE,  -1 },
-    { PM_TAB_ITEM, "font_menu", 233, 415, 0, PM_WHITE,  -1 },
+    { PM_TAB_ITEM, "font_small",  -1, 100, 1, PM_WHITE,  10, PM_ALIGN_C },   /* Inventory */
+    { PM_TAB_ITEM, "font_small", 181, 140, 1, PM_CYAN ,  20, PM_ALIGN_C },   /* Weapon */
+    { PM_TAB_ITEM, "font_small", 540, 140, 1, PM_CYAN ,  20, PM_ALIGN_C },   /* Weapon */
+    { PM_TAB_ITEM, "font_small", 540, 219, 1, PM_CYAN ,   1, PM_ALIGN_C },   /* Ammo */
+    { PM_TAB_ITEM, "font_small", 540, 298, 1, PM_CYAN ,  11, PM_ALIGN_C },   /* Item */
+    { PM_TAB_ITEM, "font_menu", 481, 352, 1, PM_WHITE,  -1, PM_ALIGN_R },
+    { PM_TAB_ITEM, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C },
     /* STAT -- 8 Zeilen */
-    { PM_TAB_STAT, "font_small", 540, 100, 1, PM_WHITE,  25 },   /* Status */
-    { PM_TAB_STAT, "font_small", 356, 140, 1, PM_CYAN ,   9 },   /* Headhunter License */
-    { PM_TAB_STAT, "font_small", 540, 140, 1, PM_CYAN ,  20 },   /* Weapon */
-    { PM_TAB_STAT, "font_small", 540, 220, 1, PM_CYAN ,   1 },   /* Ammo */
-    { PM_TAB_STAT, "font_small", 540, 299, 1, PM_CYAN ,  11 },   /* Item */
-    { PM_TAB_STAT, "font_small", 356, 318, 1, PM_CYAN ,  12 },   /* Skill points */
-    { PM_TAB_STAT, "font_estile", 356, 348, 1, PM_WHITE,  -1 },
-    { PM_TAB_STAT, "font_menu", 233, 415, 0, PM_WHITE,  -1 },
+    { PM_TAB_STAT, "font_small", 540, 100, 1, PM_WHITE,  25, PM_ALIGN_C },   /* Status */
+    { PM_TAB_STAT, "font_small", 356, 140, 1, PM_CYAN ,   9, PM_ALIGN_C },   /* Headhunter License */
+    { PM_TAB_STAT, "font_small", 540, 140, 1, PM_CYAN ,  20, PM_ALIGN_C },   /* Weapon */
+    { PM_TAB_STAT, "font_small", 540, 220, 1, PM_CYAN ,   1, PM_ALIGN_C },   /* Ammo */
+    { PM_TAB_STAT, "font_small", 540, 299, 1, PM_CYAN ,  11, PM_ALIGN_C },   /* Item */
+    { PM_TAB_STAT, "font_small", 356, 318, 1, PM_CYAN ,  12, PM_ALIGN_C },   /* Skill points */
+    { PM_TAB_STAT, "font_estile", 356, 348, 1, PM_WHITE,  -1, PM_ALIGN_C },
+    { PM_TAB_STAT, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C },
 };
 /* 45 Slots, erzeugt mit extract_menu_layout.py --slots */
-/* 37 Slots, erzeugt mit extract_menu_layout.py --slots */
 #define PM_TEXT_SLOTS ((int)(sizeof k_text_slots / sizeof k_text_slots[0]))
 
 static char g_slot_text[PM_TEXT_SLOTS][96];
@@ -562,9 +601,10 @@ static char g_slot_text[PM_TEXT_SLOTS][96];
 int pause_menu_text_slots(void) { return PM_TEXT_SLOTS; }
 
 int pause_menu_slot_info(int i, int *tab, int *x, int *y, unsigned int *argb,
-                         const char **font)
+                         const char **font, int *align)
 {
     if (i < 0 || i >= PM_TEXT_SLOTS) return 0;
+    if (align) *align = k_text_slots[i].align;
     if (tab)  *tab  = k_text_slots[i].tab;
     if (x)    *x    = k_text_slots[i].x;
     if (y)    *y    = k_text_slots[i].y;
@@ -614,10 +654,16 @@ float pause_menu_text_width(const char *font, const char *text)
     return ui_text_measure(font, text);
 }
 
+/* `align` verschiebt im RASTER DER TEXTSCHICHT, nicht im DC-Raster.
+ * Das ist kein Detail: die beiden Raster skalieren verschieden (das eine
+ * verhaeltnistreu mit Rand, das andere anisotrop) -- genau der Fehler aus
+ * (586). Die halbe Breite im falschen Raster abzuziehen waere derselbe
+ * Fehler noch einmal, nur kleiner. Die Glyphen werden von `font2d` in
+ * ui_text's Raster gesetzt, also gehoert die Verschiebung dorthin. */
 static void pm_text_at(const char *font, float dcx, float dcy,
-                       unsigned int argb, const char *text)
+                       unsigned int argb, const char *text, int align)
 {
-    int vw = 640, vh = 480;
+    int vw = 640, vh = 480, x, y;
     float sc, xoff, yoff;
     kmyGetDisplayRegionSize(&vw, &vh);
     if (vw <= 0) vw = 640;
@@ -625,10 +671,15 @@ static void pm_text_at(const char *font, float dcx, float dcy,
     sc   = (vw / PM_REF_W < vh / PM_REF_H) ? vw / PM_REF_W : vh / PM_REF_H;
     xoff = ((float)vw - PM_REF_W * sc) * 0.5f;
     yoff = ((float)vh - PM_REF_H * sc) * 0.5f;
-    ui_text_draw_now(font,
-                     (int)((xoff + dcx * sc) * 640.0f / (float)vw),
-                     (int)((yoff + dcy * sc) * 480.0f / (float)vh),
-                     argb, text);
+    x = (int)((xoff + dcx * sc) * 640.0f / (float)vw);
+    y = (int)((yoff + dcy * sc) * 480.0f / (float)vh);
+    if (align != PM_ALIGN_L) {
+        float w = ui_text_measure(font, text);
+        /* Das ROM teilt mit `shar` nach `addc` -- Division zur Null hin.
+         * Bei positiven Breiten ist das dasselbe wie Abschneiden. */
+        x -= (align == PM_ALIGN_C) ? (int)(w * 0.5f) : (int)w;
+    }
+    ui_text_draw_now(font, x, y, argb, text);
 }
 
 static void pm_draw_text(void)
@@ -675,7 +726,7 @@ static void pm_draw_text(void)
             x += (int)a;
         }
         pm_text_at(k_text_slots[i].font, (float)x, (float)k_text_slots[i].y,
-                   k_text_slots[i].argb, t);
+                   k_text_slots[i].argb, t, k_text_slots[i].align);
     }
 }
 
@@ -1458,7 +1509,7 @@ void pause_menu_selftest(void)
         int foot_x = -1; const char *foot_font = NULL;
         memset(per, 0, sizeof(per));
         for (i = 0; i < pause_menu_text_slots(); i++) {
-            pm_chk(pause_menu_slot_info(i, &tab, &x, &y, &argb, &font),
+            pm_chk(pause_menu_slot_info(i, &tab, &x, &y, &argb, &font, NULL),
                    "jeder Slot liefert seine Angaben");
             per[tab]++;
             if (y == 100) head |= 1 << tab;
@@ -1553,25 +1604,64 @@ void pause_menu_selftest(void)
         } else {
             pm_chk(hit == found, "jede geladene Zeile traegt den erwarteten Text");
         }
-        {   /* (586) Passt der Text in die Breite? Gemessen wird die
-             * ZEICHENKETTE, nicht ein Differenzband: ein Band ueber mehrere
-             * Zeilen sagt nur, wo IRGENDEINE endet. */
-            int worst = 0; const char *worst_t = "";
+        {   /* (587) Die AUSRICHTUNG. (586) fragte, ob das ROM eine gemessene
+             * Zeile zentriert oder umbricht, und liess die Frage mit einer
+             * Zahl offen: eine 60-Zeichen-Zeile bei x=320, die bis DC-x 775
+             * lief -- 135 Pixel ueber den rechten Rand hinaus.
+             *
+             * Die Antwort steht in der Wahl des Zeichners (siehe die Doku
+             * ueber `k_text_slots`): 320 ist nicht der ANFANG der Zeile,
+             * sondern ihre MITTE. Damit ist auch (586)s eigener Befund
+             * berichtigt -- "die Textbaender beginnen bei 356,0 und 540,0,
+             * auf die Nachkommastelle" mass die Uebereinstimmung zweier
+             * Seiten, denen BEIDEN dieselbe Spalte fehlte.
+             *
+             * Zwei Arme, und der Kontrollarm MUSS ausloesen: mit der
+             * Ausrichtung darf keine Zeile ueber den Rand laufen, ohne sie
+             * mindestens eine. Ein Test, dessen Kontrolle nicht feuert,
+             * belegt nur, dass beide Rechnungen gleich sind. Gerechnet wird
+             * im Bezugsraster 640x480, wo DC- und Textraster zusammenfallen
+             * (bei anderen Fenstergroessen tun sie das nicht, siehe (586)). */
+            int over_aligned = 0, over_left = 0, worst = 0;
+            const char *worst_t = "";
+            int nL = 0, nC = 0, nR = 0;
+            for (k = 0; k < PM_TEXT_SLOTS; k++) {
+                switch (k_text_slots[k].align) {
+                case PM_ALIGN_L: nL++; break;
+                case PM_ALIGN_C: nC++; break;
+                default:         nR++; break;
+                }
+            }
+            fprintf(stderr, "[pause-test] Ausrichtung: links %d, zentriert %d, "
+                    "rechts %d\n", nL, nC, nR);
+            pm_chk(nL > 0 && nC > 0 && nR > 0,
+                   "alle drei Ausrichtungen kommen vor -- die Zeichnerwahl "
+                   "traegt wirklich Information");
             for (k = 0; k < PM_TEXT_SLOTS; k++) {
                 const char *tt;
                 float wpx;
-                int right;
+                int x0, left, right;
                 if (k_text_slots[k].row < 0) continue;
                 tt = locale_table_row("STRING_COLLECTION", k_text_slots[k].row);
                 if (!tt) continue;
                 wpx = pause_menu_text_width(k_text_slots[k].font, tt);
-                right = (k_text_slots[k].x >= 0 ? k_text_slots[k].x : 320)
-                        + (int)wpx;
-                if (right > worst) { worst = right; worst_t = tt; }
+                x0  = (k_text_slots[k].x >= 0 ? k_text_slots[k].x : 320);
+                left = x0 - (k_text_slots[k].align == PM_ALIGN_C ? (int)(wpx * 0.5f)
+                           : k_text_slots[k].align == PM_ALIGN_R ? (int)wpx : 0);
+                right = left + (int)wpx;
+                if (right > 640 || left < 0) over_aligned++;
+                if (x0 + (int)wpx > 640) {
+                    over_left++;
+                    if (x0 + (int)wpx > worst) { worst = x0 + (int)wpx; worst_t = tt; }
+                }
             }
-            fprintf(stderr, "[pause-test] breiteste Zeile endet bei DC-x %d: '%s'\n",
-                    worst, worst_t);
-            pm_chk(worst > 0, "die Breitenmessung liefert ueberhaupt etwas");
+            fprintf(stderr, "[pause-test] ueber den Rand: mit Ausrichtung %d, "
+                    "linksbuendig %d (schlimmste bis x=%d: '%s')\n",
+                    over_aligned, over_left, worst, worst_t);
+            pm_chk(over_left > 0, "KONTROLLE: linksbuendig laeuft mindestens "
+                                  "eine Zeile ueber den Rand");
+            pm_chk(over_aligned == 0, "mit der ROM-Ausrichtung bleibt jede "
+                                      "Zeile im Bild");
         }
 
         /* Und die Bilanz: wie viele Slots haben ueberhaupt eine Quelle? */

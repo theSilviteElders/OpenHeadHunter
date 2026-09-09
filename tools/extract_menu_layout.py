@@ -379,6 +379,73 @@ def read_cstr(b, addr, limit=64):
     return out.decode('ascii') if out else None
 
 
+ANCHOR = 0x8C14B73C          # DAT_8c14b73c -- der Reiteranker (todo.md 571)
+
+
+def anchor_x(rom_path, site, window=0x40):
+    """`r5 = *DAT_8c14b73c + N` vor der Aufrufstelle aufloesen -- EXAKT.
+
+    Die erste Fassung nahm "das letzte kleine mov.w-Literal vor dem
+    Ankerliteral" und lag reihenweise daneben: das Fenster reicht in die
+    vorige Aufrufstelle hinein, und dort steht deren y-Wert. Auffaellig
+    wurde es, weil die gemeldete x-Konstante haeufig GENAU der y-Wert der
+    Zeile darueber war -- zwei Spalten, die dasselbe sagen, sagen nichts.
+
+    Jetzt wird rueckwaerts die Registerkette verfolgt:
+        add   rM,r5          <- welches Register wird addiert
+        mov.l @rN,r5         <- r5 kam aus einem Global
+        mov.l lit,rN  = ANCHOR
+        mov.w  lit,rM  = N   <- genau dieses rM, nichts anderes
+    """
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+    dis = os.path.join(here, 'sh4_disasm.py')
+    r = subprocess.run([sys.executable, dis, rom_path, hex(site - window),
+                        hex(site + 2)], capture_output=True, text=True).stdout
+    lines = [l for l in r.splitlines() if l.startswith('0x8c')]
+
+    # 1) das letzte `add rM,r5` vor der Stelle
+    add_i = add_reg = None
+    for i, l in enumerate(lines):
+        m = re.search(r'\badd\s+(r\d+),r5\b', l)
+        if m:
+            add_i, add_reg = i, m.group(1)
+    if add_i is None:
+        return None
+
+    # 2) davor `mov.l @rN,r5`
+    base_reg = None
+    for i in range(add_i - 1, -1, -1):
+        m = re.search(r'mov\.l\s+@(r\d+),r5\b', lines[i])
+        if m:
+            base_reg = m.group(1)
+            base_i = i
+            break
+    if base_reg is None:
+        return None
+
+    # 3) davor muss dieses rN den ANKER tragen
+    ok = False
+    for i in range(base_i - 1, -1, -1):
+        m = re.search(r'mov\.l\s+0x[0-9a-f]+,' + base_reg + r'\b.*=\s*(0x[0-9a-f]+)',
+                      lines[i])
+        if m:
+            ok = int(m.group(1), 16) == ANCHOR
+            break
+    if not ok:
+        return None
+
+    # 4) und rM muss aus einem Literal kommen -- das ist N
+    for i in range(add_i - 1, -1, -1):
+        m = re.search(r'mov\.[wl]\s+0x[0-9a-f]+,' + add_reg + r'\b.*=\s*(0x[0-9a-f]+)',
+                      lines[i])
+        if m:
+            return 'anker+%d' % int(m.group(1), 16)
+        if re.search(r',' + add_reg + r'\b', lines[i]):
+            return None          # rM kam woanders her -- nicht raten
+    return None
+
+
 def text_calls(rom_path):
     """Je Reiter die Textaufrufe, ueber tools/sh4_disasm.py --find-calls."""
     import subprocess
@@ -406,6 +473,13 @@ def text_calls(rom_path):
                     v = int(m.group(1), 16)
                     return v & 0xFFFFFFFF if v < 0 else v
                 rows.append((site, fn, reg('r4'), reg('r5'), reg('r6'), reg('r7')))
+        # x aufloesen, wo der Tracker passt: das ROM rechnet
+        #   r5 = *DAT_8c14b73c + konstante
+        # -- die Textspalte haengt am REITERANKER, sie schiebt also mit.
+        # Ohne diesen Schritt meldet der Tracker nur "?" und die Spalte sieht
+        # aus wie "unbekannt", obwohl sie vollstaendig bestimmt ist.
+        rows = [ (site, fn, r4, anchor_x(rom_path, site) if r5 is None else r5,
+                  r6, r7) for (site, fn, r4, r5, r6, r7) in rows ]
         rows.sort()
         out[name] = rows
     return out
@@ -413,6 +487,48 @@ def text_calls(rom_path):
 
 def main():
     b = load()
+    if '--slots' in sys.argv:
+        # Die C-Tabelle fuer src/pause_menu.c ERZEUGEN, nicht abtippen --
+        # dieselbe Disziplin wie bei --mask. Eine von Hand uebertragene
+        # Tabelle aus 49 Zeilen ist eine Fehlerquelle ohne Gegenprobe.
+        b = load()
+        calls = text_calls(ROM)
+        print('static const PmTextSlot k_text_slots[] = {')
+        total = 0
+        for name in ('MAP', 'DATA', 'ITEM', 'STAT'):
+            seen = []
+            for site, fn, r4, r5, r6, r7 in calls[name]:
+                font = read_cstr(b, r4) if r4 else None
+                if font is None or r6 is None:
+                    continue
+                if isinstance(r5, str) and r5.startswith('anker+'):
+                    x, anch = int(r5[6:]), 1
+                elif r5 is None:
+                    # x nicht aufloesbar -- der Slot bleibt TROTZDEM drin,
+                    # mit x = -1. Ein Filter, der das Unaufgeloeste wegwirft,
+                    # macht aus einer offenen Frage eine Nichtexistenz: beim
+                    # ersten Anlauf verschwand so ITEMs y=100-Zeile, und mit
+                    # ihr die Aussage "y=100 steht in allen vier Reitern".
+                    x, anch = -1, 1
+                else:
+                    x, anch = r5, 0
+                argb = r7 if r7 in (0xffffffff, 0xff73c5bb) else 0xffffffff
+                key = (x, r6, font.lower(), anch, argb)
+                if key in seen:
+                    continue
+                seen.append(key)
+            seen.sort(key=lambda k: (k[1], k[0]))
+            print('    /* %s -- %d Zeilen */' % (name, len(seen)))
+            for x, y, font, anch, argb in seen:
+                print('    { PM_TAB_%-4s "%s", %3d, %3d, %d, %s },%s'
+                      % (name + ',', font, x, y, anch,
+                         'PM_CYAN ' if argb == 0xff73c5bb else 'PM_WHITE',
+                         '   /* x im ROM nicht aufloesbar */' if x < 0 else ''))
+            total += len(seen)
+        print('};')
+        print('/* %d Slots, erzeugt mit extract_menu_layout.py --slots */' % total)
+        return 0
+
     if '--text' in sys.argv:
         b = load()
         calls = text_calls(ROM)

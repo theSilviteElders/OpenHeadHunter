@@ -495,44 +495,56 @@ static void pm_apply_licence_tier(void)
  *
  * y 100 und y 415 kommen in ALLEN VIER Reitern vor -- Kopf- und Fusszeile.
  * Die Fusszeile ist ueberall dieselbe: `Font_menu`, x 233, y 415, weiss. */
-typedef struct { unsigned char tab; const char *font; short x, y; unsigned int argb; } PmTextSlot;
+typedef struct { unsigned char tab; const char *font; short x, y;
+                 unsigned char anchored; unsigned int argb; } PmTextSlot;
 
 #define PM_CYAN 0xff73c5bbu
 #define PM_WHITE 0xffffffffu
 
 static const PmTextSlot k_text_slots[] = {
-    /* MAP */
-    { PM_TAB_MAP,  "font_small",       -1, 100, PM_WHITE },
-    { PM_TAB_MAP,  "Font_EstileSmall", -1, 354, PM_WHITE },
-    { PM_TAB_MAP,  "Font_menu",       233, 415, PM_WHITE },
-    /* DATA */
-    { PM_TAB_DATA, "font_small",       -1, 100, PM_WHITE },
-    { PM_TAB_DATA, "Font_Small",       -1, 140, PM_CYAN  },
-    { PM_TAB_DATA, "font_options_big",320, 180, PM_WHITE },
-    { PM_TAB_DATA, "Font_estile",      -1, 210, PM_WHITE },
-    { PM_TAB_DATA, "font_menu",       320, 240, PM_WHITE },
-    { PM_TAB_DATA, "font_menu",       320, 260, PM_WHITE },
-    { PM_TAB_DATA, "Font_estile",      -1, 270, PM_WHITE },
-    { PM_TAB_DATA, "Font_estile",      -1, 300, PM_WHITE },
-    { PM_TAB_DATA, "font_small",       -1, 338, PM_WHITE },
-    { PM_TAB_DATA, "Font_Estile",      -1, 350, PM_WHITE },
-    { PM_TAB_DATA, "Font_menu",       233, 415, PM_WHITE },
-    /* ITEM */
-    { PM_TAB_ITEM, "font_small",       -1, 100, PM_WHITE },
-    { PM_TAB_ITEM, "font_small",       -1, 140, PM_CYAN  },
-    { PM_TAB_ITEM, "font_small",       -1, 219, PM_CYAN  },
-    { PM_TAB_ITEM, "font_small",       -1, 298, PM_CYAN  },
-    { PM_TAB_ITEM, "Font_menu",        -1, 352, PM_WHITE },
-    { PM_TAB_ITEM, "Font_menu",       233, 415, PM_WHITE },
-    /* STAT */
-    { PM_TAB_STAT, "font_small",       -1, 100, PM_WHITE },
-    { PM_TAB_STAT, "font_small",       -1, 140, PM_CYAN  },
-    { PM_TAB_STAT, "font_small",       -1, 220, PM_CYAN  },
-    { PM_TAB_STAT, "font_small",       -1, 299, PM_CYAN  },
-    { PM_TAB_STAT, "font_small",       -1, 318, PM_CYAN  },
-    { PM_TAB_STAT, "Font_Estile",      -1, 348, PM_WHITE },
-    { PM_TAB_STAT, "Font_menu",       233, 415, PM_WHITE },
+    /* MAP -- 4 Zeilen */
+    { PM_TAB_MAP, "font_small", 524, 100, 1, PM_WHITE },
+    { PM_TAB_MAP, "font_estilesmall", 455, 354, 1, PM_WHITE },
+    { PM_TAB_MAP, "font_estilesmall", 524, 354, 1, PM_WHITE },
+    { PM_TAB_MAP, "font_menu", 233, 415, 0, PM_WHITE },
+    /* DATA -- 18 Zeilen */
+    { PM_TAB_DATA, "font_small",  -1, 100, 1, PM_WHITE },   /* x im ROM nicht aufloesbar */
+    { PM_TAB_DATA, "font_small", 183, 100, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_small", 273, 100, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_small", 361, 100, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_small", 135, 140, 1, PM_CYAN  },
+    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN  },
+    { PM_TAB_DATA, "font_options_big", 320, 180, 0, PM_WHITE },
+    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_estile", 320, 210, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_menu", 320, 240, 0, PM_WHITE },
+    { PM_TAB_DATA, "font_menu", 320, 260, 0, PM_WHITE },
+    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_estile", 300, 350, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_estile", 340, 350, 1, PM_WHITE },
+    { PM_TAB_DATA, "font_menu", 233, 415, 0, PM_WHITE },
+    /* ITEM -- 7 Zeilen */
+    { PM_TAB_ITEM, "font_small",  -1, 100, 1, PM_WHITE },   /* x im ROM nicht aufloesbar */
+    { PM_TAB_ITEM, "font_small", 181, 140, 1, PM_CYAN  },
+    { PM_TAB_ITEM, "font_small", 540, 140, 1, PM_CYAN  },
+    { PM_TAB_ITEM, "font_small", 540, 219, 1, PM_CYAN  },
+    { PM_TAB_ITEM, "font_small", 540, 298, 1, PM_CYAN  },
+    { PM_TAB_ITEM, "font_menu", 481, 352, 1, PM_WHITE },
+    { PM_TAB_ITEM, "font_menu", 233, 415, 0, PM_WHITE },
+    /* STAT -- 8 Zeilen */
+    { PM_TAB_STAT, "font_small", 540, 100, 1, PM_WHITE },
+    { PM_TAB_STAT, "font_small", 356, 140, 1, PM_CYAN  },
+    { PM_TAB_STAT, "font_small", 540, 140, 1, PM_CYAN  },
+    { PM_TAB_STAT, "font_small", 540, 220, 1, PM_CYAN  },
+    { PM_TAB_STAT, "font_small", 540, 299, 1, PM_CYAN  },
+    { PM_TAB_STAT, "font_small", 356, 318, 1, PM_CYAN  },
+    { PM_TAB_STAT, "font_estile", 356, 348, 1, PM_WHITE },
+    { PM_TAB_STAT, "font_menu", 233, 415, 0, PM_WHITE },
 };
+/* 37 Slots, erzeugt mit extract_menu_layout.py --slots */
 #define PM_TEXT_SLOTS ((int)(sizeof k_text_slots / sizeof k_text_slots[0]))
 
 static char g_slot_text[PM_TEXT_SLOTS][96];
@@ -575,7 +587,15 @@ static void pm_draw_text(void)
         if (k_text_slots[i].tab != (unsigned char)g_tab) continue;
         if (grid && !t[0]) t = k_text_slots[i].font;
         if (!t[0]) continue;
+        /* Der ANKER, wie bei den Widgets: das ROM rechnet
+         * `r5 = *DAT_8c14b73c + N` -- die Textspalten schieben mit dem
+         * Reiter mit. Die Fusszeile ist die Ausnahme: konstantes x=233,
+         * kein Anker, in allen vier Reitern dieselbe Zeile. */
         x = k_text_slots[i].x >= 0 ? k_text_slots[i].x : 320;
+        if (k_text_slots[i].anchored) {
+            float a = (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
+            x += (int)a;
+        }
         ui_text_draw_now(k_text_slots[i].font, x, k_text_slots[i].y,
                          k_text_slots[i].argb, t);
     }
@@ -1384,6 +1404,23 @@ void pause_menu_selftest(void)
         pm_chk(cyan > 0 && white > 0, "beide Farben kommen vor");
         pm_chk(foot_x == 233, "die Fusszeile steht bei x=233 -- der einzige "
                               "konstante x-Wert, der in allen vier auftaucht");
+        {   /* (584) Der Anker: die Textspalten schieben mit dem Reiter mit
+             * (`r5 = *DAT_8c14b73c + N`). Nur die vier Fusszeilen und drei
+             * feste DATA-Zeilen haben ihn NICHT -- und genau das ist der
+             * Unterschied, den ein Test festhalten muss: waeren alle
+             * verankert, verschoebe sich beim Reiterwechsel auch die
+             * Tastenhilfe, die in jedem Reiter an derselben Stelle steht. */
+            int anch = 0, fixed = 0;
+            for (i = 0; i < pause_menu_text_slots(); i++)
+                if (k_text_slots[i].anchored) anch++; else fixed++;
+            fprintf(stderr, "[pause-test] Textslots am Anker: %d, fest: %d\n",
+                    anch, fixed);
+            pm_chk(anch > 0 && fixed > 0, "beide Sorten kommen vor");
+            for (i = 0; i < pause_menu_text_slots(); i++)
+                if (k_text_slots[i].y == 415)
+                    pm_chk(!k_text_slots[i].anchored,
+                           "die Fusszeile haengt NICHT am Anker");
+        }
         for (i = 0; i < PM_TAB_COUNT; i++)
             pm_chk(per[i] >= 3, "jeder Reiter hat mindestens Kopf, Fuss und eine Zeile");
         /* Und: leer bleibt leer. Ein Slot ohne Quelle darf nichts erfinden. */

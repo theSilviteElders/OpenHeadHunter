@@ -149,6 +149,14 @@ tools/adp_walk.o: tools/adp_walk.c
 adp_walk: tools/adp_walk.o sdk/impl/audio64.o sdk/impl/adpcm.o sdk/impl/adx.o
 	$(CC) $(CFLAGS) -o $@ $^ $(shell pkg-config --libs sdl2) -lm
 
+tools/txt_walk.o: tools/txt_walk.c
+	$(CC) $(CFLAGS) -Isrc -c -o $@ $<
+
+# txt_walk -- Korpusprobe ueber die Rich-Text-Dokumente. Haengt nur an
+# src/txt_loader.o, kein SDL/GL noetig.
+txt_walk: tools/txt_walk.o src/txt_loader.o
+	$(CC) $(CFLAGS) -o $@ $^
+
 acm_walk: tools/acm_walk.o src/acm_loader.o
 	$(CC) $(CFLAGS) -o $@ $^
 

@@ -14,11 +14,21 @@
 #include "ui_text.h"
 
 /* Die 31 Namen, aus dem ROM erhoben (Tabelle 0x8c14d7b4, Feld +0x08).
- * Ghidra maskiert den Backslash als Unterstrich, `Objective_LEILA_C.txt`
- * ist also `Objective\LEILA_C.txt` -- siehe
- * [[reference_ghidra_symbol_name_mangling]]. Die Reihenfolge ist die
- * Erzaehlreihenfolge und zugleich die Anzeigereihenfolge; sie kommt aus
- * dem ROM, nicht aus einer Vermutung ueber den Spielverlauf. */
+ *
+ * BERICHTIGT (591): hier stand, Ghidra maskiere einen Backslash als
+ * Unterstrich, `Objective_LEILA_C.txt` sei also `Objective\LEILA_C.txt`.
+ * Das war eine Regel, die es gibt ([[reference_ghidra_symbol_name_mangling]]),
+ * auf einen Fall angewandt, in dem sie nicht greift: die Zeichenkette ist
+ * hier nicht aus einem Ghidra-SYMBOLNAMEN gelesen, sondern aus den
+ * ROM-BYTES. Der Unterstrich steht wirklich dort, und im Archiv heisst die
+ * Datei `LOCALE\<SPRACHE>\OBJECTIVE_LEILA_C.TXT` -- auch mit Unterstrich.
+ * Der Code war trotzdem richtig, weil er das Praefix abschneidet und den
+ * Namen neu zusammensetzt; falsch war nur die Begruendung. Eine zutreffende
+ * Regel am falschen Ort ist schwerer zu bemerken als eine erfundene.
+ *
+ * Die Reihenfolge ist die Erzaehlreihenfolge und zugleich die
+ * Anzeigereihenfolge; sie kommt aus dem ROM, nicht aus einer Vermutung
+ * ueber den Spielverlauf. */
 static const char *k_objective_file[OBJ_SLOTS] = {
     "LEILA_C",
     "GS_1-1",

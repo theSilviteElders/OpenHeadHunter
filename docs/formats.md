@@ -3663,7 +3663,7 @@ Everything above describes `assets/<scene>/LOCALE/<LANG>/SUBTITLE/<name>.TXT`. C
 | `LicenceCaptions.txt` / `LicenceBriefings.txt` | 2 | `0x8c142574` / `0x8c14258c` | `FUN_8c1194a8` |
 | `Credits.txt` | 1 | `0x8c1386d8`, with its own lowercase `locale\` prefix | `FUN_8c071fd4` |
 
-**The `{...}` syntax is a colour directive.** Across the 467 non-subtitle files there are 1109 three-number brackets taking **exactly two distinct values**: `{255,255,255}` (627×) and `{160,200,240}` (482×) — white body text and a pale-blue heading/label colour. Every value is in 0..255. Two non-numeric single-token forms also occur: `{P}` (26×) and `{R}` (22×). **Decoded from the real renderer the following day** — the consumer is not the subtitle parser at all but `FUN_8c0e8854`, the engine's rich-text/word-wrap renderer:
+**The `{...}` syntax is a colour directive.** Across the 467 non-subtitle files there are 1109 well-formed three-number brackets taking **exactly two distinct values**: `{255,255,255}` (627×) and `{160,200,240}` (482×) — white body text and a pale-blue heading/label colour. Every value is in 0..255. Two non-numeric single-token forms also occur: `{P}` (26×) and `{R}` (22×). **Decoded from the real renderer the following day** — the consumer is not the subtitle parser at all but `FUN_8c0e8854`, the engine's rich-text/word-wrap renderer:
 
 ```c
 if (*p == '{') {
@@ -3682,6 +3682,22 @@ if (*p == '{') {
     }
 }
 ```
+
+**Measured against the corpus (2026-09-09, `./txt_walk`).** The counts above had never been re-run;
+they hold, with one addition. Over the 437 family-2 files: 1109 well-formed colour brackets, `{P}` 26×,
+`{R}` 22×, zero files above the 8 KB scratch cap, exactly the two colours `0xffffffff` (5452 segments)
+and `0xffa0c8f0` (496 segments), and `bad_colour_tags == 0`.
+
+But a raw scan for `{` followed by a digit finds **1110**, not 1109. The extra one is a **typo in the
+shipped Spanish data**: `HIGHPOLY\LOCALE\SPANISH\DBF_ENPTAGGING.TXT` opens with `{255,255,255)` --
+a closing parenthesis where the brace belongs.
+
+It is invisible in play, and *why* it is invisible is the point. The reader sets its pointer to the
+first digit and advances a hardcoded `+4` three times: 13 bytes from the `{`, which is exactly one past
+where a `}` would sit. **The closing character is never examined.** A reader that searched for `}`
+would have swallowed the whole heading up to the next bracket. So this one malformed file is a live
+proof of the fixed-width rule, not merely an illustration of it -- and any reimplementation that
+"helpfully" validates the terminator diverges from the DC on real shipped data.
 
 Three things this settles that the corpus alone could not:
 

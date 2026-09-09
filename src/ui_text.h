@@ -134,7 +134,15 @@ void ui_text_clear_screen_text(void);
 void ui_text_draw_now(const char *font, int x, int y,
                       unsigned int argb, const char *text);
 
-/* Breite einer Zeile im 640x480-Raster, gleiche Schriftauswahl. */
+/* Breite einer Zeile in ATLAS-EINHEITEN (Groesse 1.0), gleiche
+ * Schriftauswahl. Die belegte Breite auf dem Schirm ist `wert * groesse`;
+ * `ui_text_draw_now()` benutzt dafuer `vh/480`. */
 float ui_text_measure(const char *font, const char *text);
+
+/* Eine Zeile in GERAETEPIXELN mit eigener Glyphengroesse zeichnen -- Ort
+ * und Groesse im selben Raster, anders als bei `ui_text_draw_now()`.
+ * Gleiche Einschraenkung: nur aus dem Overlay-Haken heraus gueltig. */
+void ui_text_draw_scaled(const char *font, float px, float py, float scale,
+                         unsigned int argb, const char *text);
 
 #endif /* UI_TEXT_H */

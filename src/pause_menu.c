@@ -642,50 +642,71 @@ void pause_menu_set_slot_text(int i, const char *s)
  * "zwoelf Pixel Zeichenvorlauf" aus (585) waren gar keine; sie waren meine
  * eigene Ruecktransformation mit dem falschen Faktor.
  *
- * Geaendert wird hier, nicht in `ui_text_draw_now()`: dessen Konvention
- * teilen sich `counter_widget`, `indicator`, `use_prompt` und
- * `interaction_ui`, und fuer eine Untertitelzeile ist Strecken vertretbar.
- * Also rechnet das Menue seine Stelle in DEREN Raster um.
+ * (586) rechnete daraufhin die Stelle in DEREN Raster um und liess die
+ * SCHRIFTGROESSE bei `vh/480` stehen -- benannt als Einschraenkung, weil
+ * `ui_text_draw_now()` keine Groesse annimmt.
  *
- * EINSCHRAENKUNG, benannt: die SCHRIFTGROESSE bleibt `vh/480`; die stimmt
- * mit `min(...)` nur ueberein, solange `vh/480 <= vw/640` -- bei jedem
- * Fenster, das breiter als 4:3 ist, also im Normalfall. Bei einem hohen,
- * schmalen Fenster waere die Schrift zu gross. Nicht behoben, weil
- * `ui_text_draw_now()` keine Groesse annimmt. */
-/* Die Breite einer Zeile im DC-Raster -- fuer den Selbsttest. Geht ueber
- * denselben Weg wie das Zeichnen (`ui_text` -> `font2d`), damit gemessen
- * wird, was auch gezeichnet wird. */
+ * (589) hat sie GESCHLOSSEN, und dabei kam heraus, dass sie groesser war
+ * als gedacht. Nicht nur die Groesse hing am falschen Faktor: auch die
+ * Ausrichtung aus (587). `ui_text_measure()` liefert ATLAS-Einheiten, die
+ * belegte Breite ist `breite * groesse` -- bei 1280x720 zog die Rechnung
+ * `w/2` im 640-Raster ab, also 2.0 statt 1.5, ein Drittel zu viel. Eine
+ * Einschraenkung, die man an EINER Stelle benennt, wirkt selten nur dort.
+ *
+ * `ui_text_draw_scaled()` nimmt Ort UND Groesse im selben Raster
+ * (Geraetepixel plus Faktor); `pause_menu_place_text()` rechnet beides aus
+ * und ist als reine Funktion vom Selbsttest bei drei Fenstergroessen
+ * nachgerechnet, darunter ein hohes. `ui_text_draw_now()` bleibt, wie es
+ * ist: dessen Konvention teilen sich `counter_widget`, `indicator`,
+ * `use_prompt` und `interaction_ui`, und fuer eine Untertitelzeile ist
+ * Strecken vertretbar. */
+/* Die Breite einer Zeile in ATLAS-Einheiten -- unter der Menuegroesse
+ * `min(vw/640, vh/480)` ist das zugleich die Breite in DC-Einheiten. Geht
+ * ueber denselben Weg wie das Zeichnen (`ui_text` -> `font2d`), damit
+ * gemessen wird, was auch gezeichnet wird. */
 float pause_menu_text_width(const char *font, const char *text)
 {
     return ui_text_measure(font, text);
 }
 
-/* `align` verschiebt im RASTER DER TEXTSCHICHT, nicht im DC-Raster.
- * Das ist kein Detail: die beiden Raster skalieren verschieden (das eine
- * verhaeltnistreu mit Rand, das andere anisotrop) -- genau der Fehler aus
- * (586). Die halbe Breite im falschen Raster abzuziehen waere derselbe
- * Fehler noch einmal, nur kleiner. Die Glyphen werden von `font2d` in
- * ui_text's Raster gesetzt, also gehoert die Verschiebung dorthin. */
+/* Die Platzierung als REINE RECHNUNG -- ohne Fenster, ohne GL, damit der
+ * Selbsttest sie bei mehreren Fenstergroessen nachrechnen kann. Das war
+ * bei (586) und (587) nicht so, und beide Male steckte der Fehler genau
+ * hier: zwei Raster, die nur bei 4:3 zusammenfallen.
+ *
+ * Jetzt gibt es nur noch EIN Raster. Das Menue zeichnet mit derselben
+ * verhaeltnistreuen Groesse `sc = min(vw/640, vh/480)` wie seine Widgets,
+ * also entspricht eine Atlas-Einheit genau einer DC-Einheit -- die
+ * gemessene Breite ist unmittelbar in DC-Einheiten verwendbar, und die
+ * Ausrichtung stimmt bei jedem Seitenverhaeltnis.
+ *
+ * `w_units` ist `ui_text_measure()`; 0 fuer linksbuendig genuegt. */
+void pause_menu_place_text(int vw, int vh, float dcx, float dcy, int align,
+                           float w_units, float *px, float *py, float *scale)
+{
+    float sc, xoff, yoff;
+    if (vw <= 0) vw = 640;
+    if (vh <= 0) vh = 480;
+    sc   = ((float)vw / PM_REF_W < (float)vh / PM_REF_H)
+           ? (float)vw / PM_REF_W : (float)vh / PM_REF_H;
+    xoff = ((float)vw - PM_REF_W * sc) * 0.5f;
+    yoff = ((float)vh - PM_REF_H * sc) * 0.5f;
+    if (align == PM_ALIGN_C)      dcx -= w_units * 0.5f;
+    else if (align == PM_ALIGN_R) dcx -= w_units;
+    if (px)    *px    = xoff + dcx * sc;
+    if (py)    *py    = yoff + dcy * sc;
+    if (scale) *scale = sc;
+}
+
 static void pm_text_at(const char *font, float dcx, float dcy,
                        unsigned int argb, const char *text, int align)
 {
-    int vw = 640, vh = 480, x, y;
-    float sc, xoff, yoff;
+    int vw = 640, vh = 480;
+    float px, py, sc, w = 0.0f;
     kmyGetDisplayRegionSize(&vw, &vh);
-    if (vw <= 0) vw = 640;
-    if (vh <= 0) vh = 480;
-    sc   = (vw / PM_REF_W < vh / PM_REF_H) ? vw / PM_REF_W : vh / PM_REF_H;
-    xoff = ((float)vw - PM_REF_W * sc) * 0.5f;
-    yoff = ((float)vh - PM_REF_H * sc) * 0.5f;
-    x = (int)((xoff + dcx * sc) * 640.0f / (float)vw);
-    y = (int)((yoff + dcy * sc) * 480.0f / (float)vh);
-    if (align != PM_ALIGN_L) {
-        float w = ui_text_measure(font, text);
-        /* Das ROM teilt mit `shar` nach `addc` -- Division zur Null hin.
-         * Bei positiven Breiten ist das dasselbe wie Abschneiden. */
-        x -= (align == PM_ALIGN_C) ? (int)(w * 0.5f) : (int)w;
-    }
-    ui_text_draw_now(font, x, y, argb, text);
+    if (align != PM_ALIGN_L) w = ui_text_measure(font, text);
+    pause_menu_place_text(vw, vh, dcx, dcy, align, w, &px, &py, &sc);
+    ui_text_draw_scaled(font, px, py, sc, argb, text);
 }
 
 /* Der Text eines Slots, so wie ihn `pm_draw_text()` zeichnen wuerde.
@@ -740,11 +761,11 @@ static void pm_draw_text(void)
          * Der feste Teil steht als 0x12c im Befehlsstrom, die 5 stecken im
          * gespeicherten Zwischenwert (Ghidra faltet beides zu 0x131).
          *
-         * BENANNTE UNGENAUIGKEIT: gemessen wird im Raster der Textschicht,
-         * addiert wird im DC-Raster. Bei 4:3 fallen beide zusammen, sonst
-         * weicht der Fliessversatz um das Rasterverhaeltnis ab -- dieselbe
-         * Grenze wie in (586), und aus demselben Grund nicht behoben:
-         * `ui_text_draw_now()` nimmt keine Groesse entgegen. */
+         * Seit (589) EXAKT bei jedem Seitenverhaeltnis: das Menue setzt die
+         * Glyphen mit derselben verhaeltnistreuen Groesse wie seine
+         * Widgets, also ist eine Atlas-Einheit genau eine DC-Einheit und
+         * die gemessene Breite darf hier unmittelbar addiert werden.
+         * Vorher galt das nur bei 4:3. */
         if (k_text_slots[i].flow_from >= 0) {
             int f = k_text_slots[i].flow_from;
             const char *lt = pm_slot_text(f);
@@ -1635,6 +1656,54 @@ void pause_menu_selftest(void)
         } else {
             pm_chk(hit == found, "jede geladene Zeile traegt den erwarteten Text");
         }
+        {   /* (589) EIN Raster, bei jedem Seitenverhaeltnis. (586) und (587)
+             * liessen zwei Einschraenkungen stehen, beide aus derselben
+             * Wurzel: `ui_text_draw_now()` rechnet anisotrop und setzt die
+             * Glyphen mit `vh/480`, das Menue zeichnet verhaeltnistreu mit
+             * `min(vw/640, vh/480)`. Solange das Fenster breiter als 4:3
+             * ist, faellt die Schriftgroesse nicht auf -- die AUSRICHTUNG
+             * aber schon: die gemessene Breite kommt in Atlas-Einheiten,
+             * die belegte Breite ist `breite * groesse`. Bei 1280x720 zog
+             * die alte Rechnung 2.0 statt 1.5 ab, also ein Drittel zu viel.
+             *
+             * Gerechnet wird jetzt in Geraetepixeln mit `ui_text_draw_scaled()`.
+             * Geprueft an drei Fenstern, darunter ein HOHES -- dort war die
+             * Schrift vorher zu gross, und nur dort faellt es auf. */
+            static const struct { int w, h; } k_win[] = {
+                { 640, 480 }, { 1280, 720 }, { 480, 640 }
+            };
+            const float W = 100.0f;          /* eine gedachte Zeilenbreite */
+            int q, badsc = 0, badmid = 0, differs = 0;
+            for (q = 0; q < 3; q++) {
+                float px, py, sc, mid, want, sx;
+                float exp_sc = ((float)k_win[q].w / 640.0f < (float)k_win[q].h / 480.0f)
+                               ? (float)k_win[q].w / 640.0f : (float)k_win[q].h / 480.0f;
+                pause_menu_place_text(k_win[q].w, k_win[q].h, 356.0f, 140.0f,
+                                      PM_ALIGN_C, W, &px, &py, &sc);
+                if (sc < exp_sc - 0.001f || sc > exp_sc + 0.001f) badsc++;
+                /* Die MITTE des gesetzten Laufs muss auf die Spalte fallen. */
+                mid = px + W * sc * 0.5f;
+                pause_menu_place_text(k_win[q].w, k_win[q].h, 356.0f, 140.0f,
+                                      PM_ALIGN_L, 0.0f, &want, NULL, NULL);
+                if (mid < want - 0.01f || mid > want + 0.01f) badmid++;
+                /* Und der KONTROLLARM: die alte Rechnung verschob um
+                 * `W/2 * vw/640` statt `W/2 * sc`. Wo die beiden gleich
+                 * sind, belegt der Test nichts. */
+                sx = (float)k_win[q].w / 640.0f;
+                if (sx < sc - 0.001f || sx > sc + 0.001f) differs++;
+                fprintf(stderr, "[pause-test] %4dx%-4d: groesse %.3f (vh/480 "
+                        "waere %.3f), Mitte %.1f, Spalte %.1f\n",
+                        k_win[q].w, k_win[q].h, sc,
+                        (float)k_win[q].h / 480.0f, mid, want);
+            }
+            pm_chk(badsc == 0, "die Glyphengroesse ist min(vw/640, vh/480) -- "
+                               "auch im hohen Fenster");
+            pm_chk(badmid == 0, "die Mitte eines zentrierten Laufs faellt auf "
+                                "seine Spalte, bei jedem Seitenverhaeltnis");
+            pm_chk(differs > 0, "KONTROLLE: mindestens ein Fenster, in dem die "
+                                "alte anisotrope Rechnung abweicht");
+        }
+
         {   /* (588) Die vier Kopfzeilen. Der Reitertitel steht in JEDEM
              * Reiter an derselben Stelle -- MAP 92, DATA 92, ITEM 93,
              * STAT 92. Genau das behauptete die Tabelle vor (588) NICHT:

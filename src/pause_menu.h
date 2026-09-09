@@ -188,6 +188,13 @@ int  pause_menu_slot_info(int i, int *tab, int *x, int *y, unsigned int *argb,
                           const char **font, int *align);
 void pause_menu_set_slot_text(int i, const char *s);
 float pause_menu_text_width(const char *font, const char *text);
+
+/* Ort und Glyphengroesse einer Menuezeile, als reine Rechnung. `align` ist
+ * 0/1/2 (links/zentriert/rechts), `w_units` die gemessene Breite aus
+ * `pause_menu_text_width()`. Alles in EINEM Raster: die Ausgabe ist in
+ * Geraetepixeln, die Groesse ist `min(vw/640, vh/480)`. */
+void pause_menu_place_text(int vw, int vh, float dcx, float dcy, int align,
+                           float w_units, float *px, float *py, float *scale);
     /* der Anker selbst, in Menueeinheiten */        /* 0 = angekommen, sonst der Rest */
 
 int  pause_menu_widget_count(void);  /* wie viele Eintraege die Tabelle hat */

@@ -48698,3 +48698,82 @@ ohne ihn ließe sich nicht unterscheiden, ob er wirkt.
 
 Die Umgebungsvariable `HH_OBJECTIVES=1` ist damit kein Ersatz mehr für einen
 fehlenden Zustand, sondern nur noch ein Erzwingen zum Ansehen.
+
+## (595) Die Optionsseite — und die vierte Zeile heißt RADAR
+
+Unterseite 3 des DATA-Reiters, aus `FUN_8c0866a4`s Zweig `DAT_8c14da20 == 3`
+gelesen. Vier Zeilen aus Etikett und **zwei** Werten:
+
+| y | Etikett | Wert A (x=300) | Wert B (Fließsatz) | Zustand im ROM |
+|---|---|---|---|---|
+| 210 | AUDIO (67) | stereo (66) | mono (65) | `FUN_8c0d7514() == 1` |
+| 240 | VIBRATION (70) | on (69) | off (68) | `FUN_8c115560() != 0` |
+| 270 | SUBTITLE (114) | on (69) | off (68) | `FUN_8c07100c(0xbd, 9)` |
+| 300 | **RADAR** (30) | rotating (31) | static (32) | `FUN_8c0b2526() == 0` |
+
+Die CSV-Zeilennummern stehen nirgends im Code; sie folgen aus der Adresse:
+`(0x8c2e3014 − 0x8c2e2f0c) / 4 = 66`. Die vierte Zeile war zu raten
+verlockend — „Karte", weil es rotierend/statisch heißt und der MAP-Reiter
+danebenliegt. Nachgeschlagen heißt sie **RADAR**, und geraten hätte man es
+nie bemerkt: „rotating/static" passt auf beides. Der Selbsttest prüft
+deshalb alle zwölf Texte **namentlich**.
+
+### Drei Farben, und ihre Rollen sind nicht die naheliegenden
+
+```
+0xff828282   der GUELTIGE Wert          (der hellere)
+0xff454545   der andere, gedimmt
+0xffffffff   das Etikett der Cursorzeile
+```
+
+Das ROM formuliert es andersherum — es setzt `ff454545` auf den Wert, der
+*nicht* gilt — aber es ist dieselbe Regel. `FUN_8c115584() == 0` dimmt die
+ganze VIBRATION-Zeile: kein Rüttelpack angeschlossen.
+
+Diese vier Zeilen sind deshalb **aus der Slot-Tabelle herausgenommen**: eine
+Tabelle mit einer Farbe je Slot würde alle drei Stücke gleich einfärben —
+und zwar so, dass es plausibel aussähe. `menu_options.c` zeichnet sie mit den
+zustandsabhängigen Farben und dem Fließsatz aus (588).
+
+### Der Arm, der wirken muss
+
+```
+[opt-test] Texte: 12 von 12 namentlich richtig
+[opt-test] Zeilen y: 210 240 270 300
+[opt-test] Farben: 1 weisse Etiketten, 0 Fehler
+[opt-test] Untertitel vorher 1, nach aus/ein 1
+```
+
+SUBTITLE hängt an einer **echten** Flagge (`0xbd`, Bit 9) und schaltet
+`ui_text_set_subtitles_enabled()`. Der Test prüft, dass die Untertitel danach
+wirklich aus sind — ohne diesen Arm belegt er nur, dass eine Zahl im Modul
+umspringt. RADAR geht an `hud_radar_set_mode()`.
+
+**Benannte Lücke**: AUDIO und VIBRATION haben im ROM eigene Abfragen
+(`FUN_8c0d7514`, `FUN_8c115560`), für die dieser Port keine Entsprechung hat;
+ihr Zustand liegt lokal im Modul. Wer sie schließt, ersetzt genau vier
+Zeilen.
+
+### Bedienung — ausdrücklich eine Bequemlichkeit, kein Nachbau
+
+Das ROM wechselt die Unterseite **ereignisgetrieben** (neues Dokument, neues
+Ziel, Speichern); eine Auswahl unter den vier Kopfzeilen habe ich nicht
+gefunden und erfinde sie nicht. Die Tasten stehen als das da, was sie sind:
+
+```
+[  ]   Unterseite zurueck / vor
+\      Cursor der Optionsseite eine Zeile weiter (umlaufend)
+;      die Zeile unter dem Cursor umschalten
+```
+
+Alle vier gegen `src/` und `sdk/impl/` geprüft, keine anderweitig belegt.
+
+Der Selbsttest fährt die vier Unterseiten mit `]` durch **und wieder
+zurück** — eine Vorwärtsprobe allein wäre mit einem Zähler zufrieden, der
+nur wachsen kann.
+
+```
+[pause-test] Unterseiten erreicht: 1 1 1 1; am Ende 3
+```
+
+**Fünf Selbsttestbatterien grün** (pause, obj, docdb, docscr, opt).

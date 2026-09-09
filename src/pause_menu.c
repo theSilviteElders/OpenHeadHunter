@@ -3,6 +3,7 @@
 #include "pause_menu.h"
 #include "objectives.h"
 #include "document_screen.h"
+#include "menu_options.h"
 #include "aob_loader.h"
 #include "game_mode.h"
 #include "kamui2.h"
@@ -604,6 +605,16 @@ static const PmTextSlot k_text_slots[] = {
 /* 45 Slots, erzeugt mit extract_menu_layout.py --slots */
 #define PM_TEXT_SLOTS ((int)(sizeof k_text_slots / sizeof k_text_slots[0]))
 
+/* Gehoert der Slot der Optionsseite? Erkannt an Schrift und Hoehe -- die
+ * vier Zeilen aus `FUN_8c0866a4`s Zweig 3. */
+static int pm_slot_is_option_row(int i)
+{
+    short y = k_text_slots[i].y;
+    if (k_text_slots[i].tab != PM_TAB_DATA) return 0;
+    if (strcmp(k_text_slots[i].font, "font_estile") != 0) return 0;
+    return y == 0xd2 || y == 0xf0 || y == 0x10e || y == 300;
+}
+
 static char g_slot_text[PM_TEXT_SLOTS][96];
 
 /* `DAT_8c14da20` -- die Unterauswahl des DATA-Reiters. */
@@ -775,6 +786,8 @@ static void pm_draw_text(void)
         } else if (g_data_sub == PM_DATA_OBJECTIVE) {
             objectives_scroll_step(0);
             objectives_draw(a, PM_WHITE);
+        } else if (g_data_sub == PM_DATA_OPTIONS) {
+            menu_options_draw(a);
         }
     }
 
@@ -782,6 +795,12 @@ static void pm_draw_text(void)
         const char *t = g_slot_text[i];
         int x;
         if (k_text_slots[i].tab != (unsigned char)g_tab) continue;
+        /* Die vier Optionszeilen gehoeren `menu_options.c`. Die feste
+         * Tabelle kann sie nicht zeichnen: ihre Farbe haengt am ZUSTAND
+         * (gueltiger Wert hell, anderer gedimmt, Cursorzeile weiss), und
+         * eine Tabelle mit einer Farbe je Slot wuerde alle drei Stuecke
+         * gleich einfaerben -- und zwar so, dass es plausibel aussaehe. */
+        if (pm_slot_is_option_row(i)) continue;
         /* Erste Quelle: die Zeile aus STRING_COLLECTION.CSV, die das ROM an
          * dieser Stelle zeichnet. Sie steht nicht im ROM als Text, sondern
          * als ZEILENNUMMER -- `mov.l 0x8c2e2f0c+n*4,rX ; mov.l @rX,rY ;
@@ -1232,6 +1251,46 @@ static void pm_tab_keys(void)
     if (right && g_tab < PM_TAB_COUNT - 1) pause_menu_set_tab((PmTab)(g_tab + 1));
 }
 
+/* Die Unterseiten des DATA-Reiters, und der Cursor der Optionsseite.
+ *
+ * Das ROM wechselt die Unterseite EREIGNISGETRIEBEN (neues Dokument, neues
+ * Ziel, Speichern) -- eine Auswahl unter den vier Kopfzeilen habe ich
+ * nicht gefunden, und ich erfinde sie nicht. Die vier Tasten hier sind
+ * ausdruecklich eine Bequemlichkeit dieses Ports zum Ansehen, kein
+ * nachgebauter Mechanismus:
+ *
+ *     [  ]   Unterseite zurueck / vor
+ *     \      Cursor der Optionsseite eine Zeile weiter (umlaufend)
+ *     ;      die Zeile unter dem Cursor umschalten
+ *
+ * Alle vier gegen `src/` und `sdk/impl/` geprueft: keine ist anderweitig
+ * belegt. */
+static unsigned char g_subkey_prev[4];
+
+static void pm_data_keys(void)
+{
+    static const int k[4] = {
+        SDL_SCANCODE_LEFTBRACKET, SDL_SCANCODE_RIGHTBRACKET,
+        SDL_SCANCODE_BACKSLASH,   SDL_SCANCODE_SEMICOLON
+    };
+    unsigned char now[4];
+    int i;
+    for (i = 0; i < 4; i++) now[i] = g_input.keys[k[i]] ? 1 : 0;
+    if (g_tab == PM_TAB_DATA && g_anchor == 0.0f) {
+        if (now[0] && !g_subkey_prev[0] && g_data_sub > 0)
+            pause_menu_set_data_submode(g_data_sub - 1);
+        if (now[1] && !g_subkey_prev[1] && g_data_sub < PM_DATA_COUNT - 1)
+            pause_menu_set_data_submode(g_data_sub + 1);
+        if (g_data_sub == PM_DATA_OPTIONS) {
+            if (now[2] && !g_subkey_prev[2])
+                menu_options_move(menu_options_cursor() >= MO_ROWS - 1
+                                  ? -(MO_ROWS - 1) : 1);
+            if (now[3] && !g_subkey_prev[3]) menu_options_toggle();
+        }
+    }
+    for (i = 0; i < 4; i++) g_subkey_prev[i] = now[i];
+}
+
 void pause_menu_tick(float dt)
 {
     int mode;
@@ -1259,6 +1318,7 @@ void pause_menu_tick(float dt)
      * gerufen wird. */
     (void)dt;
     pm_tab_keys();
+    pm_data_keys();
     pm_anchor_step();
 }
 
@@ -1603,6 +1663,50 @@ void pause_menu_selftest(void)
         g_tabkey_prev = g_toggle_prev = 0;
         game_mode_set(save_mode);
         pause_menu_reset();
+    }
+
+    {   /* (595) Die Unterseiten. Geprueft wird die WIRKUNG der Tasten,
+         * nicht nur, dass eine Zahl existiert: eine Seite, die sich nicht
+         * umschalten laesst, sieht im Bild aus wie eine, auf der nichts
+         * passiert. */
+        int save_sub = pause_menu_data_submode();
+        int save_tab = g_tab;
+        int save_a = g_input.keys[SDL_SCANCODE_LEFTBRACKET];
+        int save_b = g_input.keys[SDL_SCANCODE_RIGHTBRACKET];
+        int seen[PM_DATA_COUNT], q, all = 1;
+        memset(seen, 0, sizeof seen);
+        g_tab = PM_TAB_DATA;
+        pause_menu_set_data_submode(0);
+        memset(g_subkey_prev, 0, sizeof g_subkey_prev);
+        for (q = 0; q < PM_DATA_COUNT + 2; q++) {
+            seen[pause_menu_data_submode()] = 1;
+            g_input.keys[SDL_SCANCODE_RIGHTBRACKET] = 1;
+            pm_data_keys();
+            g_input.keys[SDL_SCANCODE_RIGHTBRACKET] = 0;
+            pm_data_keys();
+        }
+        for (q = 0; q < PM_DATA_COUNT; q++) if (!seen[q]) all = 0;
+        fprintf(stderr, "[pause-test] Unterseiten erreicht: %d %d %d %d; "
+                "am Ende %d\n", seen[0], seen[1], seen[2], seen[3],
+                pause_menu_data_submode());
+        pm_chk(all, "alle vier Unterseiten sind mit ] erreichbar");
+        pm_chk(pause_menu_data_submode() == PM_DATA_COUNT - 1,
+               "und die Auswahl laeuft am Ende nicht hinaus");
+        /* Der Rueckweg MUSS auch gehen -- sonst waere die Vorwaertsprobe
+         * mit einem Zaehler zufrieden, der nur wachsen kann. */
+        for (q = 0; q < PM_DATA_COUNT + 2; q++) {
+            g_input.keys[SDL_SCANCODE_LEFTBRACKET] = 1;
+            pm_data_keys();
+            g_input.keys[SDL_SCANCODE_LEFTBRACKET] = 0;
+            pm_data_keys();
+        }
+        pm_chk(pause_menu_data_submode() == 0,
+               "und mit [ zurueck bis zur ersten");
+        g_input.keys[SDL_SCANCODE_LEFTBRACKET]  = (unsigned char)save_a;
+        g_input.keys[SDL_SCANCODE_RIGHTBRACKET] = (unsigned char)save_b;
+        memset(g_subkey_prev, 0, sizeof g_subkey_prev);
+        pause_menu_set_data_submode(save_sub);
+        g_tab = (PmTab)save_tab;
     }
 
     {   /* (583) Die Textschicht. Geprueft wird die aus dem ROM erhobene

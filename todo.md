@@ -47453,3 +47453,77 @@ Bone-Pfad selten, und wo sie ihn nutzen, bekommen sie jetzt die Knotenmatrix sta
 > wie (542): die eigene Doku altert nicht nur, sie war hier von Anfang an genauer als das, was
 > darunter stand. Wer den Kommentar gelesen und dann den Code danebengehalten hätte, wäre in einer
 > Minute fertig gewesen; gefunden wurde es über 72 Dateien und zwei Parser.
+
+---
+
+## (578) Die Unterobjekte stehen an ihren Plätzen -- und der Bildvergleich konnte das nie zeigen
+
+Mit (577) stimmt `slot_to_node[]`, also kann der Widgetpass die Verschiebung eines Unterobjekts
+holen. Zwei Zeilen:
+
+```c
+bone = m->surf_bone[si];
+bni  = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bone] : -1;
+if (bni >= 0) { sx = m->nodes[bni].local_matrix[3]; sz = m->nodes[bni].local_matrix[11]; }
+```
+
+**Lokal, nicht `world_matrix`.** Die Wurzelmatrix dieser Meshes ist eine Achsvertauschung
+(x → −x, z → −y); der 2D-Pass rechnet in den rohen Mesh-Achsen und nimmt Mesh-z als Senkrechte.
+Knoten 2 von `STAT_LICENSE`: lokal (−38,35 | 0 | −4,10), welt (38,35 | 4,10 | **0**) -- die Welt-z
+ist null und als Senkrechte unbrauchbar. Die Hierarchie ist einstufig (über alle 57 Menü-Meshes
+gezählt: Elternknoten nur −1 oder die Wurzel), damit ist lokal zugleich relativ zur Wurzel.
+
+### Vier Bildvergleiche, die alle nichts gemessen haben
+
+Nach dem Einbau: Stufe −1 gegen 0/1/2/3/all ergibt 1079 / 510 / 830 / 672 / **211** Byte. Dass
+„alle zehn Oberflächen" den *kleinsten* Wert liefert, ist schon der Hinweis. Die Pixelverteilung
+sagt es dann eindeutig: **jeder** dieser Unterschiede liegt bei x 1065..1179, y 148..244 -- dem
+Rauschfleck aus (575), Bildschirmecke, mit der Tafel nicht verwandt.
+
+### Die Kontrolle, die gefehlt hat: ein Bild, auf dem sonst nichts steht
+
+Neu `HH_PAUSEMENU_ONLY=<index>` -- nur dieses eine Widget zeichnen, plus eine Diagnosezeile mit der
+Bildschirmbox. Ergebnis für Widget 63:
+
+```
+Widget 63 (STAT_license): Bildschirmbox x 557..853, y 256..452 (1280x720, Massstab 1,50)
+Farben in dieser Box: 57905 von ~58500 Pixeln sind exakt 255/255/255
+```
+
+Die Tafel steht genau dort, wo die Rechnung sie erwartet hatte -- und sie ist ein **einziges weißes,
+deckendes Rechteck**. Neun weiße, deckende Teile darin sind unsichtbar, gleich wie richtig ihre
+Plätze sind. Ein Bildvergleich kann hier prinzipiell nichts zeigen, und drei Runden lang hat er
+genau das getan.
+
+> **Merksatz: bevor man misst, ob eine Änderung wirkt, muss feststehen, dass das Maß sie überhaupt
+> sehen kann.** Der A/A-Lauf aus (575) hat gefangen, dass die Zahlen Rauschen waren. Er hat NICHT
+> gefangen, dass auch eine echte Wirkung dort keine Zahl erzeugt hätte. Das ist eine zweite,
+> eigene Frage -- und sie war mit einem einzigen isolierten Bild zu beantworten.
+
+### Der Nachweis, den die Geometrie liefert
+
+Bildschirmbox je Oberfläche, `HH_PAUSEMENU_ONLY=63`:
+
+```
+0 Rahmen      x 557..853   y 256..452
+1 c           x 612..684   y 332..388   \
+2 b           x 608..685   y 331..387    |  vier Rangzeichen, ein Ort
+3 a           x 607..683   y 331..386    |
+4 aa          x 574..718   y 345..378   /
+5 star1       x 660..683   y 277..297   \
+6 star2       x 633..656   y 278..298    |  eine REIHE, 27 px Abstand,
+7 star3       x 606..629   y 277..297    |  gleiche Hoehe
+8 star4       x 578..602   y 277..297   /
+9 arne bana   x 574..717   y 343..377
+```
+
+Vor (577)/(578) lagen alle zehn im Ursprung übereinander. Der Selbsttest hält das jetzt fest, ohne
+GL: die Sternversätze x −22,8 / −40,8 / −58,9 / −77,3 (Abstände 18,0 / 18,1 / 18,3), z alle 44,x --
+gleichmäßig, gleiche Höhe -- und als Gegenpol, dass `c` und `aa` mit dx 1,20 am selben Ort liegen.
+**Vierundzwanzig Prüfungen grün.**
+
+### Was noch fehlt
+
+Von den drei Gründen aus (575) sind zwei erledigt (Verschiebung, Slot-Zuordnung). Übrig: **keine
+Texturen im Widgetpass**, und alle Oberflächen tragen dasselbe `ffffffff`. Solange das so ist,
+bleibt die Lizenztafel ein weißes Rechteck -- richtig gebaut und nicht anzusehen.

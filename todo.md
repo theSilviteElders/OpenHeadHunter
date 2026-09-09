@@ -47819,3 +47819,71 @@ Jetzt 32-Bit-unsigned (`0xffffffff`). **Dieselbe Art Fehler wie das fehlende `0x
 `find_missing_functions.py` aus (572)** -- und diesmal in der Quelle behoben, nicht im Leser.
 
 **41 Prüfungen grün.** Offen bleibt der eine Schritt, der zählt: **wer die RAM-Puffer füllt**.
+
+---
+
+## (584) Die Textspalten hängen am Anker -- und meine eigene x-Spalte war eine Fehldeutung
+
+(583) hat die Textschicht erhoben und die x-Spalte mit „meist nicht auflösbar, also zentriert"
+abgetan. Ein Blick auf die Instruktionen vor einem Aufruf zeigt, dass sie vollständig bestimmt ist:
+
+```
+mov.l  0x8c087be8,r2   ; = 0x8c2e2f30      <- eine ZEIGERvariable
+mov.l  @r2,r3          ; der Textzeiger
+mov.l  r3,@-r15        ; 5. Argument
+mov.l  0x8c087bec,r7   ; = 0xff73c5bb      farbe
+mov.w  0x8c087bc2,r6   ; = 0x8c            y = 140
+mov.w  0x8c087bc4,r3   ; = 0x164           N = 356
+mov.l  0x8c087bf0,r1   ; = 0x8c14b73c      DER REITERANKER
+mov.l  @r1,r5
+add    r3,r5           ; x = anker + 356
+```
+
+**`x = DAT_8c14b73c + N`** -- die Textspalten schieben mit dem Reiter mit, genau wie die Widgets seit
+(571). Und `0x8c2e2f30` ist eine *Zeigervariable*, nicht der Textpuffer; deshalb fand
+`find_writers.py` auf die Textadressen nichts.
+
+### Die erste Auflösung war falsch, und die Ausgabe hat es gesagt
+
+`anchor_x()` nahm zunächst „das letzte kleine `mov.w`-Literal vor dem Ankerliteral". Ergebnis:
+
+```
+8c087086  anker+210  y 210
+8c0870a0  anker+210  y 240      <- die Konstante ist das y der ZEILE DAVOR
+8c0870bc  anker+240  y 240
+```
+
+Das Fenster reichte in die vorige Aufrufstelle, und dort steht deren y. Aufgefallen ist es, weil die
+x-Konstante reihenweise **genau der y-Wert der Zeile darüber** war.
+
+> **Merksatz: zwei Spalten, die dasselbe sagen, sagen nichts.** Eine Heuristik, die ein Fenster
+> abgrast, findet immer etwas -- und das Gefundene sieht aus wie ein Wert. Ersetzt durch eine exakte
+> Registerkette (`add rM,r5` → `mov.l @rN,r5` → `rN == ANKER` → `rM` aus einem Literal), sonst
+> `None`. Danach stehen die vier `Font_estile`-Zeilen alle bei **anker+300** -- eine Spalte, vier
+> Zeilen, wie eine Liste aussehen soll.
+
+Kontrollprobe: die von Hand gelesene Stelle `0x8c087ad2` meldet `anker+356`, und `0x164` ist 356.
+
+### Die Tabelle wird erzeugt, nicht abgetippt
+
+Neuer Modus `--slots` druckt die C-Tabelle für `pause_menu.c` direkt -- dieselbe Disziplin wie
+`--mask`. **37 Slots** (MAP 4, DATA 18, ITEM 7, STAT 8), 30 am Anker, 7 fest.
+
+Beim ersten Anlauf waren es 35: Zeilen mit unauflösbarem x fielen aus dem Filter, und mit ihnen
+ITEMs `y=100` -- also auch die Aussage „y=100 steht in allen vier Reitern". Jetzt bleiben sie drin,
+mit `x = -1` und einem Kommentar an der Zeile. **Ein Filter, der das Unaufgelöste wegwirft, macht
+aus einer offenen Frage eine Nichtexistenz.**
+
+### Gemessen, mit beiden Armen
+
+Nur der Text (`HH_PAUSEMENU_ONLY=999` zeichnet kein Widget), Anker 0 gegen 320:
+
+```
+Fusszeilenband  (DC-y 413..440)        0 Pixel verschieden
+Textband        (DC-y  93..400)   24 667 Pixel verschieden
+```
+
+Null gegen 24 667 -- der Anker greift genau dort, wo das ROM ihn anlegt, und die Fußzeile, die in
+allen vier Reitern an derselben Stelle steht, rührt sich nicht. Der Selbsttest hält beides fest.
+
+**45 Prüfungen grün.**

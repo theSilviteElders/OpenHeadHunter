@@ -51,6 +51,15 @@ int  document_is_unlocked(int id);
 int  document_is_visible(int id);
 const char *document_name(int id);      /* NULL for separators / out of range */
 
+/* Der Listentext aus LOCALE\\DATABASE_CAPTIONS.CSV. Auch Trenner haben
+ * einen -- das ist ihre Abschnittsueberschrift. NULL fuer Satz 0 und
+ * solange die CSV nicht geladen ist. */
+const char *document_caption(int id);
+
+/* Bildindex (Feld +0x08); -1 = keins. Nur DBF_Greywolf (7) und
+ * DBF_Ramirez (8) haben einen. */
+int document_asset_index(int id);
+
 /* DAT_8c152634 -- the newly unlocked document's ROW in the rendered list,
  * and DAT_8c152658, the screen's dirty flag. */
 int  document_cursor_row(void);

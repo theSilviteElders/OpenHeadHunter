@@ -10,6 +10,7 @@
 #include "txt_layout.h"
 #include "ui_text.h"
 #include "paths.h"
+#include "locale.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -194,6 +195,56 @@ int document_is_visible(int id)
     return f > 0 && (f & DOCDB_VISIBLE) != 0;
 }
 
+/* Die BESCHRIFTUNG eines Eintrags -- der Text, der in der Liste steht.
+ *
+ * Sie steht NICHT im ROM. `FUN_8c11bba8` liest sie aus dem Satzfeld `+0x10`,
+ * und dieses Feld ist im Abbild in JEDEM Satz 0: ein Laufzeitschlitz, wie
+ * der Textzeiger der Zielliste. Gefuellt wird er aus
+ * `LOCALE\DATABASE_CAPTIONS.CSV` -- 59 Zeilen, geladen von
+ * `FUN_8c07b3b8(0x8c2e2e1c, "DATABASE_CAPTIONS", 0x3b)`.
+ *
+ * 59 Zeilen gegen die SATZINDIZES 1..59: Zeile n gehoert zu Satz n. Die
+ * Probe ist nicht die ZAHL, sondern die AUSRICHTUNG -- alle sechs Trenner
+ * treffen im CSV genau auf eine Abschnittsueberschrift: Documents, Leila
+ * Files, Intelligence, Criminal Profiles, Weapons, Combat Gear.
+ *
+ * ZWEI INDEXRAEUME, um eins versetzt. Alles in dieser Datei spricht die
+ * API-Nummer, nicht die Satznummer: `doc_rec(id) = id + 1`, weil
+ * `FUN_8c11b82c` die Tabelle ueber `0x8c154720 + 0x1e` erreicht -- ueber
+ * das Flagwort von SATZ 1. Also
+ *
+ *     Satz r        = id + 1
+ *     CSV-Zeile r  -> locale_table_row-Index r - 1 = id
+ *
+ * Der erste Anlauf nahm `id - 1` und BESTAND den namentlichen Test -- weil
+ * ich ihn mit Satznummern statt API-Nummern befragt hatte und sich die
+ * beiden Fehler aufhoben. Aufgefallen ist es an einer ZAHL: der
+ * Trennerzaehler des Bildschirmtests meldete 5 statt 6.
+ *
+ * > Zwei Fehler, die sich aufheben, bestehen jeden Test, der beide
+ * > zugleich benutzt. Was sie trennt, ist eine Groesse, die nur von EINER
+ * > Seite abhaengt -- hier die ANZAHL der Trenner.
+ *
+ * Die sechs Trenner sind in API-Nummern 0, 23, 31, 36, 43, 56. Satz 0 hat
+ * keine Beschriftung; er liegt ausserhalb des adressierbaren Bereichs. */
+/* Der BILDINDEX des Satzes (`handle`, Feld +0x08). 0xffff heisst "keins";
+ * genau zwei Saetze tragen einen: `DBF_Greywolf` die 7 und `DBF_Ramirez`
+ * die 8 -- die beiden benannten Bosse. `FUN_8c11c090` holt dann das Asset
+ * UND schiebt den x-Ursprung des Fliesstextes von 250 auf 340, macht also
+ * Platz fuer das Bild. -1, wenn keins da ist. */
+int document_asset_index(int id)
+{
+    int r = doc_rec(id);
+    if (r < 0) return -1;
+    return g_doc_rom[r].handle == 0xffff ? -1 : (int)g_doc_rom[r].handle;
+}
+
+const char *document_caption(int id)
+{
+    if (id < 0 || id >= DOCDB_MAX_ARG) return NULL;
+    return locale_table_row("DATABASE_CAPTIONS", id);
+}
+
 const char *document_name(int id)
 {
     int r = doc_rec(id);
@@ -352,6 +403,51 @@ void document_layout_selftest(void)
     int max_lines;
 
     if (!getenv("HH_DOCDB_TEST")) return;
+
+    {   /* (593) Die Beschriftungen. Geprueft wird die AUSRICHTUNG, nicht
+         * die Zeilenzahl: alle sechs Trenner muessen ihre
+         * Abschnittsueberschrift tragen. Eine um eins verschobene
+         * Zuordnung liefert sonst weiter gueltige Zeichenketten und faellt
+         * nie auf -- dieselbe Falle wie bei den Reitertexten (585). */
+        static const struct { int id; const char *want; } k_sep[] = {
+            {  0, "Documents" }, { 23, "Leila Files" }, { 31, "Intelligence" },
+            { 36, "Criminal Profiles" }, { 43, "Weapons" }, { 56, "Combat Gear" }
+        };
+        int q, hit = 0, have = 0, caps = 0, seps = 0;
+        if (locale_table_row_count("DATABASE_CAPTIONS") <= 0)
+            locale_load_from_ahf("DATABASE_CAPTIONS");
+        for (q = 0; q < DOCDB_MAX_ARG; q++) {
+            int fl = document_flags(q);
+            if (document_caption(q)) caps++;
+            if (fl > 0 && (fl & DOCDB_SEPARATOR)) seps++;
+        }
+        /* Die Zahl, die den Indexversatz gefunden hat: sie haengt NUR an
+         * der Tabelle, nicht an der CSV -- hier koennen sich keine zwei
+         * Fehler aufheben. */
+        if (seps != 6) {
+            fprintf(stderr, "[docdb-test] FEHLER: 6 Trenner erwartet, %d "
+                    "gezaehlt -- Indexversatz?\n", seps);
+            fails++;
+        }
+        for (q = 0; q < 6; q++) {
+            const char *c = document_caption(k_sep[q].id);
+            if (!c) continue;
+            have++;
+            if (!strcmp(c, k_sep[q].want)) hit++;
+            else fprintf(stderr, "[docdb-test] Trenner %d: '%s' statt '%s'\n",
+                         k_sep[q].id, c, k_sep[q].want);
+        }
+        fprintf(stderr, "[docdb-test] Beschriftungen: %d von 59; Trenner %d, "
+                "davon namentlich richtig: %d von %d\n", caps, seps, hit, have);
+        if (have == 0)
+            fprintf(stderr, "[docdb-test] DATABASE_CAPTIONS nicht geladen -- "
+                    "der Beschriftungsarm faellt aus\n");
+        else if (hit != have) fails++;
+        else if (caps != 59) {
+            fprintf(stderr, "[docdb-test] FEHLER: 59 Beschriftungen erwartet\n");
+            fails++;
+        }
+    }
 
     lh = ui_text_line_height("font_menu");
     if (lh <= 0.0f) {

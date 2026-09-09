@@ -492,6 +492,36 @@ float ui_text_measure(const char *font, const char *text)
     return font2d_text_width(f, text, 1.0f);
 }
 
+/* Wie `ui_text_draw_now()`, aber in GERAETEPIXELN und mit eigener
+ * Glyphengroesse.
+ *
+ * `ui_text_draw_now()` rechnet anisotrop (`x*vw/640`, `y*vh/480`) und
+ * setzt die Glyphen mit `vh/480`. Fuer eine Untertitelzeile ist das
+ * vertretbar; fuer etwas, das zu verhaeltnistreu gezeichneter Geometrie
+ * passen muss, nicht -- und fuer eine AUSRICHTUNG erst recht nicht: die
+ * gemessene Breite kommt in Atlas-Einheiten, die tatsaechlich belegte
+ * Breite ist `breite * groesse`. Wer beides in verschiedenen Rastern
+ * verrechnet, zieht bei 16:9 ein Drittel zu viel ab.
+ *
+ * Diese Fassung nimmt alles im selben Raster entgegen: Ort in
+ * Geraetepixeln, Groesse als Faktor. Der Aufrufer entscheidet damit auch
+ * ueber die Schriftgroesse -- `ui_text_draw_now()` konnte das nicht, und
+ * genau daran hingen die beiden benannten Einschraenkungen in (586). */
+void ui_text_draw_scaled(const char *font, float px, float py, float scale,
+                         unsigned int argb, const char *text)
+{
+    const Font2DFont *f;
+    if (!text || !*text) return;
+    f = screen_font(font ? font : "");
+    if (!f) return;
+    font2d_draw(f, px, py, scale,
+                (unsigned char)((argb >> 16) & 0xff),
+                (unsigned char)((argb >>  8) & 0xff),
+                (unsigned char)( argb        & 0xff),
+                (unsigned char)((argb >> 24) & 0xff),
+                text);
+}
+
 void ui_text_draw_now(const char *font, int x, int y,
                       unsigned int argb, const char *text)
 {

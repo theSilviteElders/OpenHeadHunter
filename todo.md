@@ -48221,3 +48221,59 @@ Slot-Datei enthielt eine halbe Tabelle mit angehängtem Traceback, und der
 Compiler meldete `Implizite Deklaration der Funktion »Traceback«`.
 
 **62 Prüfungen grün.**
+
+## (589) Eine benannte Einschränkung wirkt selten nur dort, wo man sie benennt
+
+(586) hat den Rasterfehler zwischen Menü und Textschicht behoben und dabei
+eine Einschränkung stehen lassen:
+
+> die SCHRIFTGRÖSSE bleibt `vh/480`; die stimmt mit `min(...)` nur überein,
+> solange das Fenster breiter als 4:3 ist. Bei einem hohen, schmalen Fenster
+> wäre die Schrift zu groß. Nicht behoben, weil `ui_text_draw_now()` keine
+> Größe entgegennimmt.
+
+Das war richtig und zu klein gedacht. Derselbe falsche Faktor saß auch in
+der **Ausrichtung** aus (587): `ui_text_measure()` liefert Atlas-Einheiten,
+die belegte Breite auf dem Schirm ist `breite × größe`. Die Verschiebung
+`x -= w/2` rechnete im 640-Raster, also mit `vw/640`, während die Glyphen
+mit `vh/480` gesetzt wurden. Bei 1280×720 sind das 2,0 gegen 1,5 -- **ein
+Drittel zu viel abgezogen**, bei jeder der 29 zentrierten Zeilen.
+
+Aufgefallen ist es nicht durch ein Bild, sondern beim Aufschreiben: die
+Einschränkung stand im Kommentar über `pm_text_at()`, und zwei Zeilen
+darunter stand die Subtraktion, die von genau derselben Zweideutigkeit lebt.
+
+### Ein Raster statt zwei
+
+`ui_text_draw_scaled(font, px, py, scale, argb, text)` nimmt Ort **und**
+Größe im selben Raster entgegen: Gerätepixel plus Faktor. Damit kann das
+Menü mit derselben verhältnistreuen Größe zeichnen wie seine Widgets --
+und dann ist eine Atlas-Einheit genau eine DC-Einheit. Die gemessene Breite
+ist unmittelbar verwendbar, die Ausrichtung stimmt bei jedem
+Seitenverhältnis, und der Fließsatz-Versatz aus (588) verliert seine eigene
+benannte Ungenauigkeit gleich mit.
+
+`ui_text_draw_now()` bleibt unverändert: dessen anisotrope Konvention teilen
+sich `counter_widget`, `indicator`, `use_prompt` und `interaction_ui`, und
+für eine Untertitelzeile ist Strecken vertretbar.
+
+### Als reine Funktion prüfbar gemacht
+
+`pause_menu_place_text(vw, vh, dcx, dcy, align, w_units, &px, &py, &scale)`
+rechnet ohne Fenster und ohne GL. Der Selbsttest rechnet sie bei drei
+Fenstergrößen nach, darunter ein **hohes** -- nur dort fällt die Schriftgröße
+überhaupt auf:
+
+```
+ 640x480 : groesse 1.000 (vh/480 waere 1.000), Mitte 356.0, Spalte 356.0
+1280x720 : groesse 1.500 (vh/480 waere 1.500), Mitte 694.0, Spalte 694.0
+ 480x640 : groesse 0.750 (vh/480 waere 1.333), Mitte 267.0, Spalte 267.0
+```
+
+Im hohen Fenster war die Schrift vorher **78 % zu groß**. Geprüft wird
+nicht die Formel gegen sich selbst, sondern eine Eigenschaft: die *Mitte*
+des gesetzten Laufs muss auf die erhobene Spalte fallen. Dazu ein
+Kontrollarm, der ausschlägt, sobald `vw/640 ≠ min(...)` -- ohne ihn wäre der
+Test bei 4:3 grün und bliebe es auch mit der alten Rechnung.
+
+**65 Prüfungen grün.**

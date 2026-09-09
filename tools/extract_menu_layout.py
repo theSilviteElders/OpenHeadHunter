@@ -385,17 +385,38 @@ ANCHOR = 0x8C14B73C          # DAT_8c14b73c -- der Reiteranker (todo.md 571)
 def anchor_x(rom_path, site, window=0x40):
     """`r5 = *DAT_8c14b73c + N` vor der Aufrufstelle aufloesen -- EXAKT.
 
-    Die erste Fassung nahm "das letzte kleine mov.w-Literal vor dem
-    Ankerliteral" und lag reihenweise daneben: das Fenster reicht in die
-    vorige Aufrufstelle hinein, und dort steht deren y-Wert. Auffaellig
-    wurde es, weil die gemeldete x-Konstante haeufig GENAU der y-Wert der
-    Zeile darueber war -- zwei Spalten, die dasselbe sagen, sagen nichts.
+    Drei Fassungen, zwei Fehler, und beide hatten dieselbe Gestalt: eine
+    Zahl aus der NACHBARSCHAFT, die plausibel aussah.
 
-    Jetzt wird rueckwaerts die Registerkette verfolgt:
-        add   rM,r5          <- welches Register wird addiert
-        mov.l @rN,r5         <- r5 kam aus einem Global
-        mov.l lit,rN  = ANCHOR
-        mov.w  lit,rM  = N   <- genau dieses rM, nichts anderes
+    (1) Die erste nahm "das letzte kleine mov.w-Literal vor dem
+        Ankerliteral". Sie meldete reihenweise den y-Wert der Zeile
+        darueber -- das Fenster reichte in die vorige Aufrufstelle hinein.
+
+    (2) Die zweite verfolgte zwar die Registerkette, aber ohne zu pruefen,
+        ob deren Glieder ZUSAMMENHAENGEN. Sie durfte den `add rM,r5` eines
+        frueheren Aufrufs mit dem `mov.l @rN,r5` desselben frueheren
+        Aufrufs paaren und das Ergebnis dem spaeteren zuschreiben. So
+        stand fuer MAPs Kopfzeile 524 statt 92, fuer STATs 540 statt 92
+        und fuer AUDIO/VIBRATION/SUBTITLE 320/300/300 statt 100 -- lauter
+        Zahlen, die anderswo im selben Reiter wirklich vorkommen. Ein
+        falscher Wert, der aus der Nachbarschaft geborgt ist, faellt
+        genau deshalb nicht auf.
+
+    (3) Und sie kannte nur `add rM,r5`. Die Sofortwertform `add #N,r5`
+        fasst -128..127, das ROM benutzt sie also fuer die kleinen
+        Versaetze -- die blieben "nicht aufloesbar", obwohl der Wert zwei
+        Befehle vor dem Aufruf steht. Vgl. [[reference_sh4_movw_blindspot]].
+
+    Jetzt wird die Kette STRENG ZUSAMMENHAENGEND verlangt, in genau der
+    Reihenfolge, in der der Compiler sie erzeugt, unmittelbar vor dem jsr:
+
+        mov.l  <lit>,rN        ; rN = 0x8c14b73c  (der Anker)
+        mov.l  @rN,r5          ; r5 = *Anker
+        add    #N,r5   | add rM,r5
+        ...                    ; nur noch Argumentladungen, kein jsr
+
+    Passt das nicht, wird None gemeldet -- "kenne ich nicht" ist eine
+    zulaessige Antwort, "irgendeine Zahl aus der Naehe" nicht.
     """
     import subprocess
     here = os.path.dirname(os.path.abspath(__file__))
@@ -403,47 +424,63 @@ def anchor_x(rom_path, site, window=0x40):
     r = subprocess.run([sys.executable, dis, rom_path, hex(site - window),
                         hex(site + 2)], capture_output=True, text=True).stdout
     lines = [l for l in r.splitlines() if l.startswith('0x8c')]
+    if len(lines) < 4:
+        return None
+    # Ab dem Aufruf rueckwaerts, aber NUR bis zum vorigen jsr/bsr/rts:
+    # was davor steht, gehoert einer anderen Aufrufstelle.
+    body = []
+    for l in reversed(lines[:-1]):
+        if re.search(r'\b(jsr|bsr|bsrf|rts|jmp)\b', l):
+            break
+        body.append(l)
+    body.reverse()
 
-    # 1) das letzte `add rM,r5` vor der Stelle
-    add_i = add_reg = None
-    for i, l in enumerate(lines):
+    # Vorwaerts: das Ankerliteral, unmittelbar gefolgt von `mov.l @rN,r5`.
+    start = None
+    for i in range(len(body) - 1):
+        m = re.search(r'mov\.l\s+0x[0-9a-f]+,(r\d+)\b.*=\s*(0x[0-9a-f]+)', body[i])
+        if not m or int(m.group(2), 16) != ANCHOR:
+            continue
+        if re.search(r'mov\.l\s+@' + m.group(1) + r',r5\b', body[i + 1]):
+            start = i + 2
+            break
+    if start is None:
+        return None
+
+    # Danach jedes `add ...,r5` einsammeln, bis r5 anders beschrieben wird.
+    total, unknown = 0, False
+    for k in range(start, len(body)):
+        l = body[k]
+        m = re.search(r'\badd\s+#(-?\d+),r5\b', l)
+        if m:
+            total += int(m.group(1))
+            continue
         m = re.search(r'\badd\s+(r\d+),r5\b', l)
         if m:
-            add_i, add_reg = i, m.group(1)
-    if add_i is None:
-        return None
-
-    # 2) davor `mov.l @rN,r5`
-    base_reg = None
-    for i in range(add_i - 1, -1, -1):
-        m = re.search(r'mov\.l\s+@(r\d+),r5\b', lines[i])
-        if m:
-            base_reg = m.group(1)
-            base_i = i
+            # Woher kommt rM? Nur ein Literal im selben Block zaehlt.
+            reg, val = m.group(1), None
+            for q in range(k - 1, -1, -1):
+                mm = re.search(r'mov\.[wl]\s+0x[0-9a-f]+,' + reg + r'\b.*=\s*(0x[0-9a-f]+)',
+                               body[q])
+                if mm:
+                    val = int(mm.group(1), 16)
+                    break
+                if re.search(r',' + reg + r'\b', body[q]):
+                    break
+            if val is None:
+                # Ein LAUFZEITWERT (typisch `mov.l @(56,r15),rM`). Die alte
+                # Fassung liess ihn stillschweigend weg und meldete nur den
+                # festen Teil -- also eine Untergrenze als waere sie der
+                # Wert. Er wird jetzt benannt.
+                unknown = True
+            else:
+                total += val
+            continue
+        if re.search(r',r5\b', l):
             break
-    if base_reg is None:
-        return None
-
-    # 3) davor muss dieses rN den ANKER tragen
-    ok = False
-    for i in range(base_i - 1, -1, -1):
-        m = re.search(r'mov\.l\s+0x[0-9a-f]+,' + base_reg + r'\b.*=\s*(0x[0-9a-f]+)',
-                      lines[i])
-        if m:
-            ok = int(m.group(1), 16) == ANCHOR
-            break
-    if not ok:
-        return None
-
-    # 4) und rM muss aus einem Literal kommen -- das ist N
-    for i in range(add_i - 1, -1, -1):
-        m = re.search(r'mov\.[wl]\s+0x[0-9a-f]+,' + add_reg + r'\b.*=\s*(0x[0-9a-f]+)',
-                      lines[i])
-        if m:
-            return 'anker+%d' % int(m.group(1), 16)
-        if re.search(r',' + add_reg + r'\b', lines[i]):
-            return None          # rM kam woanders her -- nicht raten
-    return None
+    if unknown:
+        return 'anker+%d+?' % total
+    return 'anker+%d' % total
 
 
 STRTAB = 0x8C2E2F0C          # Basis des Zeigerfelds von String_Collection.csv
@@ -575,9 +612,15 @@ def main():
                 font = read_cstr(b, r4) if r4 else None
                 if font is None or r6 is None:
                     continue
-                if isinstance(r5, str) and r5.startswith('anker+'):
-                    x, anch = int(r5[6:]), 1
+                if isinstance(r5, str) and r5.endswith('+?'):
+                    # `anker + N + <Laufzeitwert>` -- der feste Teil ist
+                    # bekannt, die Stelle aber nicht. Als Zahl waere N eine
+                    # Untergrenze, die sich als Wert ausgibt; also -1.
+                    x, anch, note_x = -1, 1, r5
+                elif isinstance(r5, str) and r5.startswith('anker+'):
+                    x, anch, note_x = int(r5[6:]), 1, None
                 elif r5 is None:
+                    note_x = None
                     # x nicht aufloesbar -- der Slot bleibt TROTZDEM drin,
                     # mit x = -1. Ein Filter, der das Unaufgeloeste wegwirft,
                     # macht aus einer offenen Frage eine Nichtexistenz: beim
@@ -585,7 +628,7 @@ def main():
                     # ihr die Aussage "y=100 steht in allen vier Reitern".
                     x, anch = -1, 1
                 else:
-                    x, anch = r5, 0
+                    x, anch, note_x = r5, 0, None
                 argb = r7 if r7 in (0xffffffff, 0xff73c5bb) else 0xffffffff
                 # Die AUSRICHTUNG steckt in der WAHL des Zeichners, nicht in
                 # einem Argument: 0x8c0e8460 setzt x direkt, 0x8c0e9168 zieht
@@ -596,23 +639,43 @@ def main():
                 # scheinbar -- als ANFANG statt als MITTE.
                 align = {0x8C0E8460: 0, 0x8C0E9168: 1, 0x8C0E9598: 2}[fn]
                 key = (x, r6, font.lower(), anch, argb, row if row is not None else -1,
-                       align)
+                       align, note_x)
                 if key in seen:
                     continue
                 seen.append(key)
             seen.sort(key=lambda k: (k[1], k[0]))
+            # FLIESSSATZ: die Stellen mit `anker+300+<Laufzeitwert>` sind
+            # keine Unbekannten, sondern eine LAYOUTREGEL -- das ROM setzt
+            # den Wert hinter sein Etikett:
+            #   FUN_8c0e9ab4(schrift, etikett) -> breite
+            #   x = anker + breite + 0x131
+            # (0x12c im Befehlsstrom, die restlichen 5 stecken im
+            # gespeicherten Zwischenwert; Ghidra faltet beides zu 0x131.)
+            # Das Etikett ist der Slot mit derselben Hoehe bei x=300 --
+            # `VIBRATION   on off`, wo `off` hinter `on` haengt.
+            flow = {}
+            for a, k in enumerate(seen):
+                if not (k[7] and k[7].endswith('+?')):
+                    continue
+                for bi, k2 in enumerate(seen):
+                    if bi != a and k2[1] == k[1] and k2[0] == 300:
+                        flow[a] = bi
+                        break
             print('    /* %s -- %d Zeilen */' % (name, len(seen)))
-            for x, y, font, anch, argb, row, align in seen:
+            for idx, (x, y, font, anch, argb, row, align, note_x) in enumerate(seen):
                 note = ''
                 if row >= 0:
                     note = '   /* %s */' % csv_en(row)
                 elif x < 0:
                     note = '   /* x im ROM nicht aufloesbar */'
-                print('    { PM_TAB_%-4s "%s", %3d, %3d, %d, %s, %3d, %-9s },%s'
+                if note_x:
+                    note = (note[:-3] + ', x = %s */' % note_x) if note \
+                           else '   /* x = %s */' % note_x
+                print('    { PM_TAB_%-4s "%s", %3d, %3d, %d, %s, %3d, %-9s, %2d },%s'
                       % (name + ',', font, x, y, anch,
                          'PM_CYAN ' if argb == 0xff73c5bb else 'PM_WHITE',
                          row, ('PM_ALIGN_L', 'PM_ALIGN_C', 'PM_ALIGN_R')[align],
-                         note))
+                         (total + flow[idx]) if idx in flow else -1, note))
             total += len(seen)
         print('};')
         print('/* %d Slots, erzeugt mit extract_menu_layout.py --slots */' % total)

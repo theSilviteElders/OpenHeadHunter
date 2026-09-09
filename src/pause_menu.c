@@ -535,63 +535,69 @@ static void pm_apply_licence_tier(void)
 #define PM_ALIGN_C 1
 #define PM_ALIGN_R 2
 
+/* `flow_from`: -1, oder der Index des Slots, HINTER den diese Zeile
+ * gesetzt wird -- `x = anker + 300 + breite(etikett) + 5`. Vier Stellen im
+ * DATA-Reiter: die Optionswerte haengen hinter ihrem Etikett
+ * (`VIBRATION   on off`). Eine Tabelle fester x-Werte kann das nicht
+ * ausdruecken; ohne dieses Feld stand dort ein Wert, der nur der feste
+ * Summand war -- eine Untergrenze, die sich als Wert ausgab. */
 typedef struct { unsigned char tab; const char *font; short x, y;
                  unsigned char anchored; unsigned int argb; short row;
-                 unsigned char align; } PmTextSlot;
+                 unsigned char align; short flow_from; } PmTextSlot;
 
 #define PM_CYAN 0xff73c5bbu
 #define PM_WHITE 0xffffffffu
 
 static const PmTextSlot k_text_slots[] = {
     /* MAP -- 4 Zeilen */
-    { PM_TAB_MAP, "font_small", 524, 100, 1, PM_WHITE,  14, PM_ALIGN_C },   /* Map */
-    { PM_TAB_MAP, "font_estilesmall", 455, 354, 1, PM_WHITE, 159, PM_ALIGN_L },   /* IN */
-    { PM_TAB_MAP, "font_estilesmall", 524, 354, 1, PM_WHITE, 160, PM_ALIGN_L },   /* OUT */
-    { PM_TAB_MAP, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C },
+    { PM_TAB_MAP, "font_small",  92, 100, 1, PM_WHITE,  14, PM_ALIGN_C, -1 },   /* Map */
+    { PM_TAB_MAP, "font_estilesmall", 455, 354, 1, PM_WHITE, 159, PM_ALIGN_L, -1 },   /* IN */
+    { PM_TAB_MAP, "font_estilesmall", 524, 354, 1, PM_WHITE, 160, PM_ALIGN_L, -1 },   /* OUT */
+    { PM_TAB_MAP, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C, -1 },
     /* DATA -- 26 Zeilen */
-    { PM_TAB_DATA, "font_small",  -1, 100, 1, PM_WHITE,   4, PM_ALIGN_C },   /* Database */
-    { PM_TAB_DATA, "font_small", 183, 100, 1, PM_WHITE,  16, PM_ALIGN_C },   /* Objective */
-    { PM_TAB_DATA, "font_small", 273, 100, 1, PM_WHITE,  21, PM_ALIGN_C },   /* Save */
-    { PM_TAB_DATA, "font_small", 361, 100, 1, PM_WHITE,  33, PM_ALIGN_C },   /* Options */
-    { PM_TAB_DATA, "font_small", 135, 140, 1, PM_CYAN ,   4, PM_ALIGN_C },   /* Database */
-    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  17, PM_ALIGN_C },   /* Objectives */
-    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  33, PM_ALIGN_C },   /* Options */
-    { PM_TAB_DATA, "font_options_big", 320, 180, 0, PM_WHITE, 126, PM_ALIGN_C },   /* INSERT DISC 2 */
-    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE,  66, PM_ALIGN_L },   /* stereo */
-    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE,  -1, PM_ALIGN_L },
-    { PM_TAB_DATA, "font_estile", 320, 210, 1, PM_WHITE,  67, PM_ALIGN_L },   /* AUDIO */
-    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  70, PM_ALIGN_L },   /* VIBRATION */
-    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  69, PM_ALIGN_L },   /* on */
-    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  68, PM_ALIGN_L },   /* off */
-    { PM_TAB_DATA, "font_menu", 320, 240, 0, PM_WHITE, 128, PM_ALIGN_C },   /* and change the disc. After replacing Disc 1 */
-    { PM_TAB_DATA, "font_menu", 320, 260, 0, PM_WHITE, 129, PM_ALIGN_C },   /* with Disc 2, close the disc door. */
-    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE, 114, PM_ALIGN_L },   /* SUBTITLE */
-    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE,  69, PM_ALIGN_L },   /* on */
-    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE,  68, PM_ALIGN_L },   /* off */
-    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE,  31, PM_ALIGN_L },   /* rotating */
-    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE,  32, PM_ALIGN_L },   /* static */
-    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 144, PM_ALIGN_C },   /* Save could not complete correctly. */
-    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 102, PM_ALIGN_C },   /* Saving, do not turn the power off or remove the memory card. */
-    { PM_TAB_DATA, "font_estile", 300, 350, 1, PM_WHITE,  21, PM_ALIGN_R },   /* Save */
-    { PM_TAB_DATA, "font_estile", 340, 350, 1, PM_WHITE,   2, PM_ALIGN_L },   /* Cancel */
-    { PM_TAB_DATA, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C },
+    { PM_TAB_DATA, "font_small",  92, 100, 1, PM_WHITE,   4, PM_ALIGN_C, -1 },   /* Database */
+    { PM_TAB_DATA, "font_small", 183, 100, 1, PM_WHITE,  16, PM_ALIGN_C, -1 },   /* Objective */
+    { PM_TAB_DATA, "font_small", 273, 100, 1, PM_WHITE,  21, PM_ALIGN_C, -1 },   /* Save */
+    { PM_TAB_DATA, "font_small", 361, 100, 1, PM_WHITE,  33, PM_ALIGN_C, -1 },   /* Options */
+    { PM_TAB_DATA, "font_small", 135, 140, 1, PM_CYAN ,   4, PM_ALIGN_C, -1 },   /* Database */
+    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  17, PM_ALIGN_C, -1 },   /* Objectives */
+    { PM_TAB_DATA, "font_small", 320, 140, 1, PM_CYAN ,  33, PM_ALIGN_C, -1 },   /* Options */
+    { PM_TAB_DATA, "font_options_big", 320, 180, 0, PM_WHITE, 126, PM_ALIGN_C, -1 },   /* INSERT DISC 2 */
+    { PM_TAB_DATA, "font_estile",  -1, 210, 1, PM_WHITE,  -1, PM_ALIGN_L, 14 },   /* x im ROM nicht aufloesbar, x = anker+300+? */
+    { PM_TAB_DATA, "font_estile", 100, 210, 1, PM_WHITE,  67, PM_ALIGN_L, -1 },   /* AUDIO */
+    { PM_TAB_DATA, "font_estile", 300, 210, 1, PM_WHITE,  66, PM_ALIGN_L, -1 },   /* stereo */
+    { PM_TAB_DATA, "font_estile",  -1, 240, 1, PM_WHITE,  68, PM_ALIGN_L, 17 },   /* off, x = anker+300+? */
+    { PM_TAB_DATA, "font_estile", 100, 240, 1, PM_WHITE,  70, PM_ALIGN_L, -1 },   /* VIBRATION */
+    { PM_TAB_DATA, "font_estile", 300, 240, 1, PM_WHITE,  69, PM_ALIGN_L, -1 },   /* on */
+    { PM_TAB_DATA, "font_menu", 320, 240, 0, PM_WHITE, 128, PM_ALIGN_C, -1 },   /* and change the disc. After replacing Disc 1 */
+    { PM_TAB_DATA, "font_menu", 320, 260, 0, PM_WHITE, 129, PM_ALIGN_C, -1 },   /* with Disc 2, close the disc door. */
+    { PM_TAB_DATA, "font_estile",  -1, 270, 1, PM_WHITE,  68, PM_ALIGN_L, 22 },   /* off, x = anker+300+? */
+    { PM_TAB_DATA, "font_estile", 100, 270, 1, PM_WHITE, 114, PM_ALIGN_L, -1 },   /* SUBTITLE */
+    { PM_TAB_DATA, "font_estile", 300, 270, 1, PM_WHITE,  69, PM_ALIGN_L, -1 },   /* on */
+    { PM_TAB_DATA, "font_estile",  -1, 300, 1, PM_WHITE,  32, PM_ALIGN_L, 24 },   /* static, x = anker+300+? */
+    { PM_TAB_DATA, "font_estile", 300, 300, 1, PM_WHITE,  31, PM_ALIGN_L, -1 },   /* rotating */
+    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 144, PM_ALIGN_C, -1 },   /* Save could not complete correctly. */
+    { PM_TAB_DATA, "font_small", 320, 338, 1, PM_WHITE, 102, PM_ALIGN_C, -1 },   /* Saving, do not turn the power off or remove the memory card. */
+    { PM_TAB_DATA, "font_estile", 300, 350, 1, PM_WHITE,  21, PM_ALIGN_R, -1 },   /* Save */
+    { PM_TAB_DATA, "font_estile", 340, 350, 1, PM_WHITE,   2, PM_ALIGN_L, -1 },   /* Cancel */
+    { PM_TAB_DATA, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C, -1 },
     /* ITEM -- 7 Zeilen */
-    { PM_TAB_ITEM, "font_small",  -1, 100, 1, PM_WHITE,  10, PM_ALIGN_C },   /* Inventory */
-    { PM_TAB_ITEM, "font_small", 181, 140, 1, PM_CYAN ,  20, PM_ALIGN_C },   /* Weapon */
-    { PM_TAB_ITEM, "font_small", 540, 140, 1, PM_CYAN ,  20, PM_ALIGN_C },   /* Weapon */
-    { PM_TAB_ITEM, "font_small", 540, 219, 1, PM_CYAN ,   1, PM_ALIGN_C },   /* Ammo */
-    { PM_TAB_ITEM, "font_small", 540, 298, 1, PM_CYAN ,  11, PM_ALIGN_C },   /* Item */
-    { PM_TAB_ITEM, "font_menu", 481, 352, 1, PM_WHITE,  -1, PM_ALIGN_R },
-    { PM_TAB_ITEM, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C },
+    { PM_TAB_ITEM, "font_small",  93, 100, 1, PM_WHITE,  10, PM_ALIGN_C, -1 },   /* Inventory */
+    { PM_TAB_ITEM, "font_small", 181, 140, 1, PM_CYAN ,  20, PM_ALIGN_C, -1 },   /* Weapon */
+    { PM_TAB_ITEM, "font_small", 540, 140, 1, PM_CYAN ,  20, PM_ALIGN_C, -1 },   /* Weapon */
+    { PM_TAB_ITEM, "font_small", 540, 219, 1, PM_CYAN ,   1, PM_ALIGN_C, -1 },   /* Ammo */
+    { PM_TAB_ITEM, "font_small", 540, 298, 1, PM_CYAN ,  11, PM_ALIGN_C, -1 },   /* Item */
+    { PM_TAB_ITEM, "font_menu", 481, 352, 1, PM_WHITE,  -1, PM_ALIGN_R, -1 },
+    { PM_TAB_ITEM, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C, -1 },
     /* STAT -- 8 Zeilen */
-    { PM_TAB_STAT, "font_small", 540, 100, 1, PM_WHITE,  25, PM_ALIGN_C },   /* Status */
-    { PM_TAB_STAT, "font_small", 356, 140, 1, PM_CYAN ,   9, PM_ALIGN_C },   /* Headhunter License */
-    { PM_TAB_STAT, "font_small", 540, 140, 1, PM_CYAN ,  20, PM_ALIGN_C },   /* Weapon */
-    { PM_TAB_STAT, "font_small", 540, 220, 1, PM_CYAN ,   1, PM_ALIGN_C },   /* Ammo */
-    { PM_TAB_STAT, "font_small", 540, 299, 1, PM_CYAN ,  11, PM_ALIGN_C },   /* Item */
-    { PM_TAB_STAT, "font_small", 356, 318, 1, PM_CYAN ,  12, PM_ALIGN_C },   /* Skill points */
-    { PM_TAB_STAT, "font_estile", 356, 348, 1, PM_WHITE,  -1, PM_ALIGN_C },
-    { PM_TAB_STAT, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C },
+    { PM_TAB_STAT, "font_small",  92, 100, 1, PM_WHITE,  25, PM_ALIGN_C, -1 },   /* Status */
+    { PM_TAB_STAT, "font_small", 356, 140, 1, PM_CYAN ,   9, PM_ALIGN_C, -1 },   /* Headhunter License */
+    { PM_TAB_STAT, "font_small", 540, 140, 1, PM_CYAN ,  20, PM_ALIGN_C, -1 },   /* Weapon */
+    { PM_TAB_STAT, "font_small", 540, 220, 1, PM_CYAN ,   1, PM_ALIGN_C, -1 },   /* Ammo */
+    { PM_TAB_STAT, "font_small", 540, 299, 1, PM_CYAN ,  11, PM_ALIGN_C, -1 },   /* Item */
+    { PM_TAB_STAT, "font_small", 356, 318, 1, PM_CYAN ,  12, PM_ALIGN_C, -1 },   /* Skill points */
+    { PM_TAB_STAT, "font_estile", 356, 348, 1, PM_WHITE,  -1, PM_ALIGN_C, -1 },
+    { PM_TAB_STAT, "font_menu", 233, 415, 0, PM_WHITE,  -1, PM_ALIGN_C, -1 },
 };
 /* 45 Slots, erzeugt mit extract_menu_layout.py --slots */
 #define PM_TEXT_SLOTS ((int)(sizeof k_text_slots / sizeof k_text_slots[0]))
@@ -682,6 +688,20 @@ static void pm_text_at(const char *font, float dcx, float dcy,
     ui_text_draw_now(font, x, y, argb, text);
 }
 
+/* Der Text eines Slots, so wie ihn `pm_draw_text()` zeichnen wuerde.
+ * Eigene Funktion, weil der Fliesssatz das Etikett MESSEN muss -- und ein
+ * zweiter, leicht anderer Aufloesungsweg waere genau die Sorte Fehler, die
+ * niemand sieht. */
+static const char *pm_slot_text(int i)
+{
+    const char *t = g_slot_text[i];
+    if (!t[0] && k_text_slots[i].row >= 0) {
+        const char *csv = locale_table_row("STRING_COLLECTION", k_text_slots[i].row);
+        if (csv) return csv;
+    }
+    return t;
+}
+
 static void pm_draw_text(void)
 {
     static int grid = -1, off = -1;
@@ -709,18 +729,29 @@ static void pm_draw_text(void)
          *
          * Ein von aussen gesetzter Text hat Vorrang -- die Zeilen, die
          * Werte zeigen (Munition, Punkte), stehen nicht in der CSV. */
-        if (!t[0] && k_text_slots[i].row >= 0) {
-            const char *csv = locale_table_row("STRING_COLLECTION",
-                                               k_text_slots[i].row);
-            if (csv) t = csv;
-        }
+        t = pm_slot_text(i);
         if (grid && !t[0]) t = k_text_slots[i].font;
         if (!t[0]) continue;
         /* Der ANKER, wie bei den Widgets: das ROM rechnet
          * `r5 = *DAT_8c14b73c + N` -- die Textspalten schieben mit dem
          * Reiter mit. Die Fusszeile ist die Ausnahme: konstantes x=233,
          * kein Anker, in allen vier Reitern dieselbe Zeile. */
-        x = k_text_slots[i].x >= 0 ? k_text_slots[i].x : 320;
+        /* FLIESSSATZ vor allem anderen: `x = anker + 300 + breite + 5`.
+         * Der feste Teil steht als 0x12c im Befehlsstrom, die 5 stecken im
+         * gespeicherten Zwischenwert (Ghidra faltet beides zu 0x131).
+         *
+         * BENANNTE UNGENAUIGKEIT: gemessen wird im Raster der Textschicht,
+         * addiert wird im DC-Raster. Bei 4:3 fallen beide zusammen, sonst
+         * weicht der Fliessversatz um das Rasterverhaeltnis ab -- dieselbe
+         * Grenze wie in (586), und aus demselben Grund nicht behoben:
+         * `ui_text_draw_now()` nimmt keine Groesse entgegen. */
+        if (k_text_slots[i].flow_from >= 0) {
+            int f = k_text_slots[i].flow_from;
+            const char *lt = pm_slot_text(f);
+            x = 300 + (int)pause_menu_text_width(k_text_slots[f].font, lt) + 5;
+        } else {
+            x = k_text_slots[i].x >= 0 ? k_text_slots[i].x : 320;
+        }
         if (k_text_slots[i].anchored) {
             float a = (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
             x += (int)a;
@@ -1604,6 +1635,65 @@ void pause_menu_selftest(void)
         } else {
             pm_chk(hit == found, "jede geladene Zeile traegt den erwarteten Text");
         }
+        {   /* (588) Die vier Kopfzeilen. Der Reitertitel steht in JEDEM
+             * Reiter an derselben Stelle -- MAP 92, DATA 92, ITEM 93,
+             * STAT 92. Genau das behauptete die Tabelle vor (588) NICHT:
+             * dort standen 524 und 540 fuer MAP und STAT, geborgt von den
+             * Nachbarspalten, weil `anchor_x()` die Registerkette ueber
+             * eine Aufrufgrenze hinweg zusammensetzen durfte. Ein falscher
+             * Wert aus der Nachbarschaft sieht plausibel aus; eine
+             * Gleichheit ueber alle vier Reiter tut es nicht mehr, sobald
+             * einer davon abweicht. */
+            int lo = 9999, hi = -9999, n = 0;
+            for (k = 0; k < PM_TEXT_SLOTS; k++) {
+                if (k_text_slots[k].y != 100 || !k_text_slots[k].anchored) continue;
+                if (k_text_slots[k].x < 0) continue;
+                if (k_text_slots[k].x > 150) continue;   /* die Unterreiter */
+                n++;
+                if (k_text_slots[k].x < lo) lo = k_text_slots[k].x;
+                if (k_text_slots[k].x > hi) hi = k_text_slots[k].x;
+            }
+            fprintf(stderr, "[pause-test] Reitertitel y=100: %d Zeilen, "
+                    "x von %d bis %d\n", n, lo, hi);
+            pm_chk(n == 4, "jeder der vier Reiter hat seinen Titel");
+            pm_chk(hi - lo <= 1, "und alle vier stehen an derselben Stelle");
+        }
+
+        {   /* (588) FLIESSSATZ: `x = anker + 300 + breite(etikett) + 5`.
+             * Vier Stellen, alle im DATA-Reiter, alle Optionswerte hinter
+             * ihrem Etikett (`VIBRATION   on off`). */
+            int nf = 0, bad = 0;
+            for (k = 0; k < PM_TEXT_SLOTS; k++) {
+                int f = k_text_slots[k].flow_from;
+                if (f < 0) continue;
+                nf++;
+                if (f == k || f < 0 || f >= PM_TEXT_SLOTS) { bad++; continue; }
+                if (k_text_slots[f].flow_from >= 0) bad++;      /* keine Kette */
+                if (k_text_slots[f].tab != k_text_slots[k].tab) bad++;
+                if (k_text_slots[f].y   != k_text_slots[k].y)   bad++;
+                if (k_text_slots[f].x   != 300)                 bad++;
+            }
+            fprintf(stderr, "[pause-test] Fliesssatz: %d Stellen, %d fehlerhaft\n",
+                    nf, bad);
+            pm_chk(nf == 4, "vier Optionswerte haengen an ihrem Etikett");
+            pm_chk(bad == 0, "jeder Verweis zeigt auf ein Etikett bei x=300 "
+                             "in derselben Zeile desselben Reiters");
+            {   /* Und der Versatz muss WIRKEN: waere die Breite 0, saessen
+                 * Etikett und Wert 5 Pixel auseinander. */
+                int moved = 0;
+                for (k = 0; k < PM_TEXT_SLOTS; k++) {
+                    int f = k_text_slots[k].flow_from;
+                    const char *lt;
+                    if (f < 0) continue;
+                    lt = locale_table_row("STRING_COLLECTION", k_text_slots[f].row);
+                    if (lt && pause_menu_text_width(k_text_slots[f].font, lt) > 1.0f)
+                        moved++;
+                }
+                fprintf(stderr, "[pause-test] Fliesssatz mit gemessener "
+                        "Etikettbreite: %d von %d\n", moved, nf);
+            }
+        }
+
         {   /* (587) Die AUSRICHTUNG. (586) fragte, ob das ROM eine gemessene
              * Zeile zentriert oder umbricht, und liess die Frage mit einer
              * Zahl offen: eine 60-Zeichen-Zeile bei x=320, die bis DC-x 775

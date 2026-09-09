@@ -159,7 +159,18 @@ int  pause_menu_open(void);          /* 1 = Modus 2 laeuft */
 PmTab pause_menu_tab(void);
 void pause_menu_set_tab(PmTab t);    /* startet die Schiebeanimation */
 float pause_menu_slide(void);
-float pause_menu_anchor(void);    /* der Anker selbst, in Menueeinheiten */        /* 0 = angekommen, sonst der Rest */
+float pause_menu_anchor(void);
+
+/* Die Lizenztafel `STAT_license` hat zehn Oberflaechen; `FUN_8c0877f6`
+ * blendet je nach Zahlenflagge 12 (Lizenzstufe, -1..3) eine Auswahl ein.
+ * Siehe den Block ueber `pm_licence_tier()` in pause_menu.c. */
+#define PM_LICENCE_SURFACES 10
+#define PM_WIDGET_STAT_LICENSE 63     /* Index in k_widgets[] */
+
+/* Die Regel ohne Mesh: fuellt `out[i]` mit 0/1 und gibt die Anzahl der
+ * sichtbaren Oberflaechen zurueck. HH_PAUSEMENU_TIER erzwingt eine Stufe. */
+int pause_menu_licence_mask(int tier, unsigned char out[PM_LICENCE_SURFACES]);
+    /* der Anker selbst, in Menueeinheiten */        /* 0 = angekommen, sonst der Rest */
 
 int  pause_menu_widget_count(void);  /* wie viele Eintraege die Tabelle hat */
 int  pause_menu_loaded_count(void);  /* wie viele davon ein Mesh haben */

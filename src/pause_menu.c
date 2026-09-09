@@ -4,6 +4,7 @@
 #include "aob_loader.h"
 #include "game_mode.h"
 #include "kamui2.h"
+#include "asb_level.h"
 
 #include <GL/gl.h>
 
@@ -300,6 +301,125 @@ static void pm_force_tab(void)
     e = getenv("HH_PAUSEMENU_ANCHOR");
     if (e && *e) g_anchor_hold = (float)atof(e);
 }
+/* ── Die Lizenztafel: `FUN_8c0877f6` ──────────────────────────────────
+ *
+ * (575). Der STAT-Zeichner `FUN_8c087998` ruft bei `0x8c087ab8` per `bsr`
+ * die Funktion `FUN_8c0877f6`. Die zeichnet nichts -- sie schreibt in
+ * `obj+0x1a4`, die **Sichtbarkeitsreihe je Oberflaeche** des Objekts, das
+ * am Widget `STAT_license` (`0x8c246124`) haengt. Dasselbe Feld, das
+ * `map_hud.c` fuer die Kartensymbole und `searchlight.h` fuer die
+ * Kegelscheiben nennt; hier heisst es `AOBModel::surf_visible`.
+ *
+ * Der ROM-Rumpf, Befehl fuer Befehl:
+ *
+ *     stufe = (signed char)FUN_8c07107e(12)      // Zahlenflagge 12
+ *     for (i = 0; i < objtyp->[6]; i++) reihe[i] = 0
+ *     reihe[0]        = 0xff
+ *     reihe[stufe+1]  = 0xff
+ *     switch (stufe) {
+ *       case -1:                       break;
+ *       case 0:  reihe[6] = reihe[7] = 0xff;                       break;
+ *       case 1:
+ *       case 2:  reihe[6] = reihe[7] = reihe[8] = 0xff;            break;
+ *       case 3:
+ *       case 4:  reihe[6] = reihe[7] = reihe[8] = reihe[9] = 0xff; break;
+ *     }
+ *
+ * Zahlenflagge 12 ist die Lizenzstufe -- dieselbe, die
+ * `licence_progress_evaluate()` in `licence.c` fortschreibt (Gruppen 0..3,
+ * Startwert -1). Die Faelle 0..3 sind also die im Spiel erreichbaren; der
+ * Fall 4 steht im ROM, wird aber von `licence.c` nie erzeugt.
+ *
+ * `STAT_LICENSE.AOB` hat GENAU zehn Oberflaechen, und der Spiel-Parser
+ * liefert sie in dieser Reihenfolge (gemessen mit `./aob_walk --surfaces`,
+ * Indexzahlen 20/4/4/4/12/4/4/4/4/12 -- dieselbe Signatur wie im
+ * Vorabexport, also stimmen beide Parser ueberein):
+ *
+ *     0 STAT_license        der Rahmen       (immer sichtbar)
+ *     1 stat_license_c      Rang C  \
+ *     2 stat_license_b      Rang B   |  vier schmale Zeichen, alle am
+ *     3 stat_license_a      Rang A   |  selben Ort (x -40, z -4)
+ *     4 stat_license_aa     Rang AA /
+ *     5 stat_license_star1  \
+ *     6 stat_license_star2   |  eine Reihe von vier Sternen darueber
+ *     7 stat_license_star3   |  (z +44), star1 rechts, star4 links
+ *     8 stat_license_star4  /
+ *     9 "arne bana"         so breit und so platziert wie `aa`
+ *
+ * ZWEI STELLEN, DIE NICHT AUFGEHEN, und die hier als offene Frage stehen
+ * statt als Deutung: `stat_license_star1` wird in keiner erreichbaren
+ * Stufe gesetzt (nur im ROM-Fall 4), und `arne bana` liegt genau auf
+ * `stat_license_aa`, wird aber in Stufe 3 zusaetzlich zu ihm eingeblendet.
+ * Beides ist unverdaechtig NICHT durch eine schoenere Zuordnung zu
+ * beheben: die Oberflaechenreihenfolge ist an den Indexzahlen gemessen,
+ * die Byteversaetze stehen als `mov.b r0,@(disp,rN)` im ROM. Was hier
+ * fehlt, ist eine ANSICHT -- deshalb `HH_PAUSEMENU_TIER`. */
+#define PM_TIER_ALL 99      /* Messwert, keine ROM-Stufe: alles sichtbar */
+
+static int pm_licence_tier(void)
+{
+    const char *e = getenv("HH_PAUSEMENU_TIER");
+    /* `HH_PAUSEMENU_TIER=all` ist die KONTROLLE, nicht eine weitere Stufe:
+     * sie blendet alle zehn Oberflaechen ein. Ohne sie misst ein Vergleich
+     * zweier Stufen nur den Unterschied zwischen zwei Auswahlen -- und wenn
+     * der (wie hier) im Bildrauschen verschwindet, ist nicht zu sagen, ob
+     * die Regel wirkt oder ob an dieser Stelle ueberhaupt nichts steht.
+     * Der Arm, der ANSCHLAGEN MUSS. */
+    if (e && !strcmp(e, "all")) return PM_TIER_ALL;
+    if (e && *e) return atoi(e);
+    return (signed char)asb_numbered_flag_query(12);
+}
+
+/* Fuellt `out` mit der Sichtbarkeit je Oberflaeche und gibt zurueck, wie
+ * viele gesetzt sind. Getrennt von der Anwendung, damit der Selbsttest die
+ * Regel ohne geladenes Archiv pruefen kann -- ohne Mesh gaebe es sonst
+ * nichts zu messen, und der Test wuerde still bestehen. */
+int pause_menu_licence_mask(int tier, unsigned char out[PM_LICENCE_SURFACES])
+{
+    int i, n = 0;
+    memset(out, 0, PM_LICENCE_SURFACES);
+    if (tier == PM_TIER_ALL) {
+        memset(out, 1, PM_LICENCE_SURFACES);
+        return PM_LICENCE_SURFACES;
+    }
+    out[0] = 1;
+    if (tier + 1 >= 0 && tier + 1 < PM_LICENCE_SURFACES) out[tier + 1] = 1;
+    switch (tier) {
+    case 0:            out[6] = out[7] = 1; break;
+    case 1: case 2:    out[6] = out[7] = out[8] = 1; break;
+    case 3: case 4:    out[6] = out[7] = out[8] = out[9] = 1; break;
+    default:           break;                     /* -1 und alles daneben */
+    }
+    for (i = 0; i < PM_LICENCE_SURFACES; i++) n += out[i];
+    return n;
+}
+
+static int g_licence_tier_applied = -99;
+
+static void pm_apply_licence_tier(void)
+{
+    unsigned char want[PM_LICENCE_SURFACES];
+    AOBModel *m;
+    int mi = g_widget_model[PM_WIDGET_STAT_LICENSE], tier, si;
+
+    if (mi < 0) return;
+    m = g_model[mi];
+    if (!m) return;
+    tier = pm_licence_tier();
+    if (tier == g_licence_tier_applied) return;
+    g_licence_tier_applied = tier;
+    pause_menu_licence_mask(tier, want);
+    for (si = 0; si < m->surface_count && si < PM_LICENCE_SURFACES; si++)
+        m->surf_visible[si] = want[si];
+    /* Mehr Oberflaechen als die zehn erwarteten waeren ein anderes Asset --
+     * dann lieber alles zeigen als still die Haelfte schlucken. */
+    for (; si < m->surface_count; si++)
+        m->surf_visible[si] = 1;
+    fprintf(stderr, "[pause] Lizenzstufe %d: Oberflaechen", tier);
+    for (si = 0; si < PM_LICENCE_SURFACES; si++) if (want[si]) fprintf(stderr, " %d", si);
+    fprintf(stderr, "\n");
+}
+
 static int g_drawn_widgets;    /* fuer den Selbsttest */
 
 int pause_menu_drawn_widgets(void) { return g_drawn_widgets; }
@@ -319,6 +439,11 @@ static void pause_menu_draw(void)
     sc = (vw / PM_REF_W < vh / PM_REF_H) ? vw / PM_REF_W : vh / PM_REF_H;
     cx = vw * 0.5f;
     cy = vh * 0.5f;
+
+    /* Das ROM ruft `FUN_8c0877f6` aus dem STAT-Zeichner, nicht global --
+     * die Reihe bleibt danach stehen, auch waehrend andere Reiter oben
+     * sind. Genau so hier. */
+    if (g_tab == PM_TAB_STAT) pm_apply_licence_tier();
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);
@@ -696,6 +821,56 @@ void pause_menu_selftest(void)
         pm_chk(a7 == PM_SLIDE_STEP, "nach sieben Bildern fehlt genau ein Schritt");
         pm_chk(a8 == 0.0f, "nach acht Bildern steht es");
         pause_menu_reset();
+    }
+
+    {   /* Die Lizenztafel (575). Geprueft wird die REGEL, nicht das Bild --
+         * das Bild sagt hier naemlich nichts: gemessen ist, dass sich bei
+         * einem Stufenwechsel KEIN Pixel an der Tafel aendert (siehe
+         * todo.md 575). Der Test haelt darum die ROM-Tabelle fest, damit
+         * ein spaeterer Umbau des Zeichenpfads sie nicht still verschiebt.
+         *
+         * Die Erwartung steht als Bitmaske, direkt aus `FUN_8c0877f6`s
+         * `mov.b r0,@(disp,rN)`-Versaetzen abgeschrieben. */
+        static const struct { int tier; unsigned short want; } k_rom[] = {
+            { -1, 0x001 },                       /* nur der Rahmen */
+            {  0, 0x0c3 },                       /* 0,1,      6,7   */
+            {  1, 0x1c5 },                       /* 0,2,      6,7,8 */
+            {  2, 0x1c9 },                       /* 0,3,      6,7,8 */
+            {  3, 0x3d1 },                       /* 0,4,      6,7,8,9 */
+            {  4, 0x3e1 },                       /* 0,5,      6,7,8,9 */
+        };
+        unsigned char m[PM_LICENCE_SURFACES];
+        int j, k, got, n, seen = 0;
+        for (j = 0; j < (int)(sizeof k_rom / sizeof k_rom[0]); j++) {
+            n = pause_menu_licence_mask(k_rom[j].tier, m);
+            got = 0;
+            for (k = 0; k < PM_LICENCE_SURFACES; k++) if (m[k]) got |= 1 << k;
+            fprintf(stderr, "[pause-test] Lizenzstufe %2d: 0x%03x (%d Oberflaechen), "
+                    "erwartet 0x%03x\n", k_rom[j].tier, got, n, k_rom[j].want);
+            pm_chk(got == k_rom[j].want, "Lizenzmaske stimmt mit dem ROM ueberein");
+            pm_chk((got & 1) != 0, "der Rahmen ist in jeder Stufe sichtbar");
+            seen |= got;
+        }
+        /* Zwei Loecher, die das ROM wirklich hat -- sie stehen hier als
+         * ERWARTUNG, damit niemand sie versehentlich "repariert": in
+         * keiner Stufe -1..3 kommt `stat_license_star1` (Bit 5) vor. Nur
+         * der ROM-Fall 4, den `licence.c` nie erzeugt, setzt ihn. */
+        {
+            unsigned short reach = 0;
+            for (j = 0; j < 5; j++) {         /* nur -1..3 */
+                pause_menu_licence_mask(k_rom[j].tier, m);
+                for (k = 0; k < PM_LICENCE_SURFACES; k++) if (m[k]) reach |= 1 << k;
+            }
+            fprintf(stderr, "[pause-test] in den Stufen -1..3 erreichbar: 0x%03x\n", reach);
+            pm_chk((reach & (1 << 5)) == 0,
+                   "stat_license_star1 bleibt im Spiel unerreichbar (ROM, kein Portfehler)");
+            pm_chk((reach & (1 << 9)) != 0, "arne bana wird in Stufe 3 eingeblendet");
+        }
+        pm_chk(seen == 0x3ff, "ueber alle Stufen kommt jede der zehn Oberflaechen vor");
+        /* Und die Kontrolle: `all` muss ALLE zehn setzen, sonst misst der
+         * Vergleichsarm in den Bildlaeufen nichts. */
+        n = pause_menu_licence_mask(PM_TIER_ALL, m);
+        pm_chk(n == PM_LICENCE_SURFACES, "HH_PAUSEMENU_TIER=all zeigt alle zehn");
     }
 
     /* --- das Laden, nur wenn das Archiv es hergibt --- */

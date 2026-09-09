@@ -47222,3 +47222,98 @@ bei `0x8c087ab8` ruft. Nur: **`FUN_8c0877f6` zeichnet nichts** (null Aufrufe an 
 Zeichenwege). Es *bereitet* die Lizenzsymbole vor -- Sichtbarkeit je Fortschritt, passend zur
 Lizenz-/Missionstafel. Wer sie am Ende zeichnet, bleibt offen; der Weg dorthin führt über
 `FUN_8c0877f6`s Schreibziele, nicht über weitere Zeichenaufrufe.
+
+---
+
+## (575) Die Lizenztafel: die Regel steht, das Bild bleibt gleich -- und A/A hat es gesagt
+
+(574a) endete mit einem Weg: *„Wer sie am Ende zeichnet, bleibt offen; der Weg dorthin führt über
+`FUN_8c0877f6`s Schreibziele."* Der Weg ist gegangen.
+
+### Was `FUN_8c0877f6` schreibt
+
+Nicht in eine Zeichenliste, sondern in **`obj+0x1a4`** -- die Sichtbarkeitsreihe **je Oberfläche**
+des Objekts am Widget `STAT_license` (`0x8c246124`). Dasselbe Feld, das `map_hud.c` seit (559) für
+die Kartensymbole nennt und `searchlight.h` für die Kegelscheiben; im Port heißt es
+`AOBModel::surf_visible`. Damit ist die Frage „wer zeichnet die Tafel" beantwortet: **der normale
+Widgetpass**. `FUN_8c0877f6` sagt ihm nur, welche Teile.
+
+Der Rumpf, Befehl für Befehl:
+
+```
+stufe = (signed char)FUN_8c07107e(12)          // Zahlenflagge 12
+for (i = 0; i < objtyp->[6]; i++) reihe[i] = 0
+reihe[0] = 0xff ; reihe[stufe+1] = 0xff
+switch (stufe) { -1: -- ; 0: 6,7 ; 1,2: 6,7,8 ; 3,4: 6,7,8,9 }
+```
+
+`FUN_8c07107e(n)` ist `*(int8_t*)(0x8c237198 + n)`, die 64-Byte-Zahlentabelle -- und Nummer 12 ist
+die Lizenzstufe, die `licence.c`s `licence_progress_evaluate()` schon fortschreibt (Gruppen 0..3,
+Start −1). Der Fall 4 steht im ROM und wird von `licence.c` nie erzeugt.
+
+### Die zehn Oberflächen, gemessen statt geglaubt
+
+`STAT_LICENSE.AOB` hat **genau zehn** Oberflächen -- die Zahl, die die Byteversätze 0..9 verlangen.
+Neu: `./aob_walk --surfaces <datei>` gibt sie in der Reihenfolge des **Spiel**-Parsers aus, denn der
+Vorabexport des `aob_viewer` hat einen eigenen. Beide liefern dieselbe Indexsignatur
+20/4/4/4/12/4/4/4/4/12, also stimmen sie überein:
+
+```
+0 STAT_license   Rahmen  |  1 c  2 b  3 a  4 aa   vier Rangzeichen, ein Ort
+5..8 star1..star4  eine Reihe darüber  |  9 "arne bana", so breit wie `aa`
+```
+
+**Zwei Löcher, die das ROM wirklich hat** und die im Selbsttest jetzt als *Erwartung* stehen, damit
+niemand sie „repariert": `stat_license_star1` (Bit 5) kommt in keiner erreichbaren Stufe vor, und
+`arne bana` wird in Stufe 3 zusätzlich zu `aa` eingeblendet, auf demselben Fleck. Beides ist nicht
+durch eine hübschere Zuordnung wegzubekommen -- die Reihenfolge ist an den Indexzahlen gemessen,
+die Versätze stehen als `mov.b r0,@(disp,rN)` im ROM.
+
+### Sechs Läufe, und der Vergleich mass nichts
+
+Je Stufe ein Bild, Reiter STAT, `--ahf-index 24` (LICENCE_C03). Die Protokollzeilen stimmen
+Stufe für Stufe. Die Bildvergleiche gegen Stufe −1:
+
+```
+Stufe 0: 175 Byte (0,0063 %)   Stufe 2: 236   Stufe 3: 618   Stufe 4: 430
+Stufe 1:   9 Byte (0,0003 %)
+```
+
+Das sah nach „wirkt schwach" aus. **A gegen A -- zwei Läufe derselben Stufe -- ergab 37 Byte, in
+denselben Zeilen (148..244) und an derselben Stelle (x 1065..1179).** Der ganze gemessene
+Unterschied ist Rauschen aus einer Bildecke, die mit der Tafel nichts zu tun hat.
+
+Der zweite Arm, der anschlagen MUSS: `HH_PAUSEMENU_TIER=all` blendet alle zehn Oberflächen ein.
+Gegen Stufe −1 (nur der Rahmen): **383 Byte, gestreut über x 56..1179, y 6..244** -- wieder dieselbe
+Ecke, wieder Rauschen. An der Tafel selbst (Mitte 705/354 bei 1280×720) ändert sich **kein einziges
+Pixel**. Neun zusätzliche Meshes, null Wirkung.
+
+### Warum -- drei Gründe, alle gemessen
+
+1. **Die Untermesh-Verschiebungen fehlen im Widgetpass.** `pause_menu_draw()` nimmt
+   `m->vertices[vi]` roh. Für ein Widget mit einem Objekt stimmt das; `STAT_LICENSE.AOB` hat zehn,
+   und ihre Plätze stehen in den Knotenmatrizen. `./aob_walk --surfaces` zeigt jede der zehn
+   Oberflächen im Ursprung -- sie liegen alle aufeinander, mitten auf dem Rahmen.
+2. **Keine Texturen.** Der Pass schaltet `GL_TEXTURE_2D` ab; die vier Rangzeichen sind flache Quads.
+3. **Alle zehn tragen dasselbe `argb ffffffff`.** Ein weißes deckendes Quad auf einem weißen
+   deckenden Quad ändert nichts, auch wenn es am richtigen Ort läge.
+
+> **Merksatz: eine Wirkung in der Größenordnung des Rauschens ist keine schwache Wirkung, sondern
+> eine ungemessene.** Ohne den A/A-Lauf stünde hier „die Regel greift, nur schwach" -- eine Aussage,
+> die niemand widerlegt hätte, weil sie eine Zahl mitbringt. Die Zahl war 175, das Rauschen 37, und
+> beide lagen an derselben Stelle im Bild. Das war der ganze Unterschied zwischen Befund und Irrtum.
+
+### Nebenbei: zwei Parser, zwei Knotenzahlen
+
+Der Spiel-Parser meldet für dieselbe Datei `bc=21`, der Vorabexport zählt 20 Knoten, und
+`slot_to_node[k]` zeigt im Spiel-Parser auf den Knoten, den der Exporter als `k−1` führt. Zwei
+Werkzeuge mit verschiedenen Zahlen sind ein Befund (dieselbe Form wie (537)). **Ungeklärt** -- und
+es ist genau die Zahl, auf die eine Reparatur von Punkt 1 sich stützen müsste. Deshalb steht hier
+nichts repariert.
+
+### Stand
+
+`pause_menu_licence_mask()` hält die ROM-Tabelle, sechs Stufen, im Selbsttest gegen abgeschriebene
+Bitmasken geprüft (0x001/0x0c3/0x1c5/0x1c9/0x3d1/0x3e1). `pm_apply_licence_tier()` schreibt sie in
+`surf_visible`, gerufen aus dem STAT-Reiter -- dort, wo `FUN_8c087998` bei `0x8c087ab8` sein `bsr`
+setzt. **Siebzehn Selbsttests grün.** Sichtbar wird davon nichts, solange 1..3 oben stehen.

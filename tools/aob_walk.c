@@ -122,8 +122,76 @@ static int by_bytes(const void *a, const void *b)
     return (y->bytes > x->bytes) - (y->bytes < x->bytes);
 }
 
+/* --surfaces <datei.AOB> -- die Oberflaechen EINER Datei, in der Reihenfolge,
+ * die der SPIEL-Parser (`src/aob_loader.c`) aufbaut, mit dem Huellquader je
+ * Oberflaeche.
+ *
+ * Anlass: todo.md (575). `FUN_8c0877f6` schreibt in `obj+0x1a4[i]` -- eine
+ * Sichtbarkeitsreihe JE OBERFLAECHE. Welche Oberflaeche `i` meint, entscheidet
+ * die Reihenfolge des Parsers; der Vorabexport des `aob_viewer` hat einen
+ * EIGENEN Parser (`sdk/external/aob_viewer/aob_parser.c`), und dessen
+ * Reihenfolge zu unterstellen waere geraten. Hier steht sie gemessen. */
+static void dump_surfaces(const char *path)
+{
+    static AOBModel model;
+    if (!aob_load_disk(path, &model) || model.vertex_count == 0) {
+        printf("%s: nicht geparst\n", path);
+        return;
+    }
+    printf("%s\n  %d Oberflaechen, %d Vertices\n",
+           path, model.surface_count, model.vertex_count);
+    printf("  %2s %-20s %-8s %-6s %-6s %-22s %s\n", "#", "textur", "argb", "verts", "idx",
+           "knoten (welt-T)", "huellquader x / y / z");
+    for (int s = 0; s < model.surface_count; s++) {
+        /* Ueber die INDIZES, nicht ueber surf_vert_start/surf_vert_count:
+         * bei dieser Datei sind alle surf_vert_count == 0 (der Lader fuellt
+         * sie nur fuer einen Teil der Marken), und ein Huellquader aus einer
+         * leeren Reihe meldet ueberall 0,0 -- eine Null, die aussieht wie ein
+         * Befund. Der Zeichenpfad selbst laeuft ueber die Indizes. */
+        int b = model.surf_idx_start[s], n = model.surf_idx_count[s], used = 0;
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        for (int q = b; q < b + n && q < model.index_count; q++) {
+            int v = model.indices[q];
+            if (v < 0 || v >= model.vertex_count) continue;
+            const float c[3] = { model.vertices[v].x, model.vertices[v].y, model.vertices[v].z };
+            for (int k = 0; k < 3; k++) {
+                if (c[k] < lo[k]) lo[k] = c[k];
+                if (c[k] > hi[k]) hi[k] = c[k];
+            }
+            used++;
+        }
+        if (!used) { lo[0] = lo[1] = lo[2] = hi[0] = hi[1] = hi[2] = 0.0f; }
+        int ni = model.surf_obj_node[s];
+        char nb[32];
+        if (ni >= 0 && ni < model.node_count)
+            snprintf(nb, sizeof(nb), "%2d (%.0f,%.0f,%.0f)", ni,
+                     model.nodes[ni].world_matrix[3], model.nodes[ni].world_matrix[7],
+                     model.nodes[ni].world_matrix[11]);
+        else snprintf(nb, sizeof(nb), "%2d -", ni);
+        {   /* Zweite Spur: der SKELETTslot (LINK/CHLD), ueber slot_to_node.
+             * Der Kopf von aob_loader.h warnt, dass der bei Namensobjekten
+             * nichts taugt -- bei DIESER Datei tragen aber genau die
+             * CHLD-Knoten die Verschiebung, also wird hier gemessen statt
+             * geglaubt. */
+            int bs = model.surf_bone[s];
+            int bn = (bs >= 0 && bs < AOB_MAX_BONES) ? model.slot_to_node[bs] : -1;
+            if (bn >= 0 && bn < model.node_count)
+                printf("     slot %2d -> knoten %2d  lokal-T (%7.2f,%7.2f,%7.2f)  welt-T (%7.2f,%7.2f,%7.2f)\n",
+                       bs, bn, model.nodes[bn].local_matrix[3], model.nodes[bn].local_matrix[7],
+                       model.nodes[bn].local_matrix[11], model.nodes[bn].world_matrix[3],
+                       model.nodes[bn].world_matrix[7], model.nodes[bn].world_matrix[11]);
+            else printf("     slot %2d -> kein knoten\n", bs);
+        }
+        printf("  %2d %-20s %08x %-6d %-6d %-22s %7.1f..%6.1f  %6.1f..%5.1f  %7.1f..%6.1f\n",
+               s, model.surf_texture[s][0] ? model.surf_texture[s] : "-",
+               model.surf_argb[s], used, model.surf_idx_count[s], nb,
+               lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+    }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 3 && !strcmp(argv[1], "--surfaces")) { dump_surfaces(argv[2]); return 0; }
     if (argc < 2) { fprintf(stderr, "aob_walk <verzeichnis> [--all] [--top N]\n"); return 1; }
     int all = 0, top = 15;
     for (int i = 2; i < argc; i++) {

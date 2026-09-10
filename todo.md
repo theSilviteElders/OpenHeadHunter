@@ -50132,3 +50132,52 @@ ist.
 
 `src/asb_api.c` gehört zum Arbeitsstand des Nutzers und wird nicht
 committet; die Änderung liegt im Arbeitsbaum, der Befund hier.
+
+## (617) Eine Positivkontrolle für (616) — und die Brennweitenformel der DC
+
+(616) stützte sich auf ein Nichtvorhandensein: nirgends zwischen Handler und
+SDK-Kern steht eine Grad-Konstante, also rechnet die DC nicht um. Ein
+Nichtvorhandensein ist nur so gut wie der Beleg, dass man an der richtigen
+Stelle gesucht hat.
+
+Also eine Stelle gesucht, an der die Konstante **stehen muss**: `API[137]`
+`set_camera_fov_degrees`, das laut (615) `tan` aufruft.
+
+```
+fr3  = *0x8c023740   = 0.5
+fr2  = *0x8c23fcc4               /* Bildbreite */
+fr12 = fr3 * fr2                 /* halbe Breite */
+fr1  = *0x8c023748   = 0.00872664619
+fr4  = fov * fr1
+jsr  0x8c124ba4                  /* tan */
+fr12 = fr12 / fr0
+```
+
+**0.00872664619 = π/360** — also genau `(π/180) / 2`.
+
+```
+brennweite = (0,5 · breite) / tan(fov_grad · π/360)
+           = halbe Breite / tan(fov_grad / 2 im Bogenmaß)
+```
+
+### Was das leistet
+
+**Die DC rechnet sehr wohl um — dort, wo der Wert Grad ist.** Damit ist das
+Nichtvorhandensein in `API[77]`/`[78]` kein blinder Fleck meiner Suche,
+sondern eine Aussage: dieselbe Suche findet die Konstante zwei Kilobyte
+weiter sofort.
+
+> Ein Nullergebnis wird erst dann zu einem Befund, wenn dieselbe Methode
+> anderswo einen Treffer liefert. Die Kontrolle muss **finden**, nicht nur
+> laufen.
+
+### Zwei Bestätigungen nebenbei
+
+- `set_camera_fov_degrees` heißt zu Recht so: der Wert ist Grad, und die
+  Halbierung steckt in der Konstante statt in einer eigenen Division.
+- Die Formel `halbe Breite / tan(fov/2)` ist die für eine **horizontale**
+  Öffnung — was `project_camera_slot_table`'s „80° FOV ist HORIZONTAL"
+  unabhängig von der Stelle bestätigt, an der es damals gefunden wurde.
+
+Keine Codeänderung: der Port hält die Grad im Kameraslot und rechnet in
+`camera.c` um — dieselbe Aufteilung, nur an anderer Stelle.

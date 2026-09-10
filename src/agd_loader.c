@@ -3,6 +3,7 @@
 // writeup.
 
 #include "agd_loader.h"
+#include "aad_loader.h"
 #include "asb_level.h"
 #include "asb_vm.h"
 #include <stdlib.h>
@@ -551,8 +552,75 @@ static int dyno_resolve_model(const char *object_name, char *out, size_t out_siz
     return game_ahf_find_entry(out);
 }
 
+/* (604) Die Zustandsclips eines Objekts aus seinem MANIFEST anhaengen.
+ *
+ * Ohne diesen Schritt bekommt ein Objekt nur den GLEICHNAMIGEN `<mesh>.AOA`
+ * -- und den gibt es fuer Tore, Spender und aehnliche Zustandsobjekte gar
+ * nicht. `GATEBOM_BA` hat `GATEBOM_BA_OPEN.AOA` und `GATEBOM_BA_DOWN.AOA`,
+ * und diese Namen stehen NUR in `GATEBOM_BA.AAD`.
+ *
+ * Das ist die Reihenfolge der DC: `FUN_8c0c0d4c`s Spawnschleifen rufen ERST
+ * `FUN_8c0209a8` -- den manifestgetriebenen Lader, der
+ * `Object\<dir><name>.aad` liest und fuer jeden genannten Clip
+ * `FUN_8c0bcf24(objekt, index, dir, clipname)` aufruft -- und fallen nur
+ * dann auf den einzelnen `.aoa` zurueck, wenn das fehlschlaegt
+ * (`if (obj+0x18 != 0 && local_88 == 0)`).
+ *
+ * GESUCHT UND NICHT GEFUNDEN, bevor das hier stand: eine Stelle, die
+ * `_OPEN` an einen Namen anhaengt. Die Zeichenkette `_OPEN` kommt im ganzen
+ * ROM NULL mal vor, kein Skript im Korpus nennt `GATEBOM`, und die
+ * Tuer-APIs [338]/[339]/[345] bekommen ausschliesslich Zahlen. Die Namen
+ * kommen aus der Datei, nicht aus dem Code -- das war die Frage, die
+ * todo.md (603) offen gelassen hatte.
+ *
+ * NICHT ABGESPIELT: ein `_OPEN` sofort laufen zu lassen hiesse, das Tor
+ * stuende von Anfang an offen. Die Aufrufer setzen `anim_playing = 0`
+ * gleich danach, wie die DC-Schleife auch.
+ *
+ * Der Pfad kommt aus dem AUFGELOESTEN Modellpfad, nicht aus einer neuen
+ * Vermutung: `agd_resolve_object_model()` hat gerade erst entschieden, in
+ * welchem Verzeichnis das Modell liegt.
+ *
+ * Gibt 1 zurueck, wenn danach Clips am Objekt haengen. */
+static int agd_attach_manifest_clips(GameObject *obj, const char *model_path)
+{
+    char aad_path[300], dir[300];
+    AadManifest man;
+    const uint8_t *ad;
+    char *slash;
+    size_t pl;
+    int alen, ci;
+
+    if (!obj || !model_path) return 0;
+    pl = strlen(model_path);
+    snprintf(aad_path, sizeof(aad_path), "%s", model_path);
+    if (pl > 4 && !strcasecmp(aad_path + pl - 4, ".AOB"))
+        memcpy(aad_path + pl - 4, ".AAD", 4);
+    else
+        return 0;
+
+    if (!game_ahf_find_entry(aad_path)) return 0;
+    ad   = (const uint8_t *)game_ahf_entry_data();
+    alen = game_ahf_entry_size();
+    memset(&man, 0, sizeof(man));
+    if (!ad || alen <= 0 || !aad_parse(&man, ad, (size_t)alen)) return 0;
+
+    snprintf(dir, sizeof(dir), "%s", model_path);
+    slash = strrchr(dir, '\\');
+    if (slash) slash[1] = '\0'; else dir[0] = '\0';
+
+    for (ci = 0; ci < man.clip_count; ci++) {
+        char cp[400];
+        snprintf(cp, sizeof(cp), "%s%s.AOA", dir, man.clip_names[ci]);
+        if (!obj->anim) obj_play_anim(obj, cp, 0);
+        else            obj_append_anim_clip(obj, cp);
+    }
+    return obj->anim != NULL;
+}
+
 int agd_dyno_spawn_all(const AgdFile *file)
 {
+    int aad_dyno = 0;
     int linked = 0, linked_missing = 0;   /* ASLF script wiring, reported below */
     agd_dyno_reset();
     if (!file || file->dyno_count <= 0) return 0;
@@ -702,6 +770,12 @@ int agd_dyno_spawn_all(const AgdFile *file)
          * the door spawn loop below does make the call. Left unbound for DYNO
          * only because nothing has checked what it changes for props; that is a
          * measurement to take, not a missing subsystem. */
+        if (agd_attach_manifest_clips(obj, path)) {
+            aad_dyno++;
+            obj->anim_playing = 0;
+            obj->anim_time    = 0.0f;
+        }
+
         if (!(d->field1 & 1)) obj->flags &= ~OBJ_FLAG_VISIBLE;
 
         /* FUN_8c0c0d4c's own tail: `if (type->+0x44 == 0) obj[+0x1e5] = 0`.
@@ -722,6 +796,9 @@ int agd_dyno_spawn_all(const AgdFile *file)
     if (linked || linked_missing)
         fprintf(stderr, "[agd] DYNO: %d type script(s) linked, %d missing\n",
                 linked, linked_missing);
+    if (aad_dyno)
+        fprintf(stderr, "[agd] DYNO: %d Objekt(e) haben ihre Zustandsclips aus "
+                "einer .AAD bekommen\n", aad_dyno);
     fprintf(stderr, "[agd] DYNO: %d record(s), %d spawned, %d unresolved\n",
             g_dyno_count, spawned, missing);
     return g_dyno_count;
@@ -828,6 +905,7 @@ int agd_resolve_object_model(const char *prefix, const char *name,
 
 int agd_door_spawn_all(const AgdFile *file)
 {
+    int aad_doors = 0;
     agd_door_reset();
     if (!file || file->door_count <= 0) return 0;
 
@@ -874,6 +952,8 @@ int agd_door_spawn_all(const AgdFile *file)
             missing++;
             continue;
         }
+
+        if (agd_attach_manifest_clips(obj, path)) aad_doors++;
 
         /* Same reasoning as the DYNO loop: a door's clip is its opening
          * animation, i.e. its reaction, and the DC's spawn loop starts no
@@ -935,6 +1015,9 @@ int agd_door_spawn_all(const AgdFile *file)
         }
     }
 
+    if (aad_doors)
+        fprintf(stderr, "[agd] DOOR: %d Tuer(en) haben ihre Zustandsclips aus "
+                "einer .AAD bekommen\n", aad_doors);
     fprintf(stderr, "[agd] DOOR: %d record(s), %d spawned, %d unresolved\n",
             g_door_count, spawned, missing);
     return g_door_count;

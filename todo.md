@@ -49335,3 +49335,77 @@ eintreten.
 `src/anim_slot_check.c` nennt jetzt zusätzlich die **verschiedenen
 Clipdateien in Gebrauch**, nicht nur die Objektzahl — eine Zahl, die zwischen
 „nichts angehängt" und „einer für viele" unterscheidet.
+
+## (604) Die Zustandsclips kommen aus dem Manifest — 1 animiertes Objekt wird zu 13
+
+(603) hatte die 49 zustandsbenannten Clips (`_OPEN`, `_DOWN`, `_CLOSE` …) als
+offene Lücke notiert und vermutet, es fehle „ein System, das sie auslöst".
+Diese Vermutung war falsch, und die Suche danach hat die richtige Antwort
+geliefert.
+
+### Was ich gesucht und nicht gefunden habe
+
+- `_OPEN` kommt im gesamten ROM-Abbild **null mal** vor, `_CLOSE` ebenso
+  (`_DOWN` viermal — alles Widgetnamen wie `LEILA_DATA_ARROW_DOWN`).
+  **Niemand hängt ein Suffix an.**
+- Kein Skript im Korpus nennt `GATEBOM`.
+- Die Tür-APIs `[338]`/`[339]`/`[345]` bekommen ausschließlich Zahlen, nie
+  Zeichenketten.
+
+Die Namen stehen in der Datei: `GATEBOM_BA.AAD`, dem Animationsmanifest
+neben dem Modell, das dieser Port seit (261) parst.
+
+### Und wo die DC sie lädt
+
+`FUN_8c0c0d4c`s Spawnschleifen rufen **zuerst** `FUN_8c0209a8` auf — den
+manifestgetriebenen Lader:
+
+```c
+strcat(buf, "Object\\"); strcat(buf, dir); strcat(buf, name);
+strcat(buf, ".aad");                       /* 0x8c1327f8 */
+...
+for (i = 0; i < clipzahl; i++) {
+    name = naechster_clipname();
+    FUN_8c0bcf24(objekt, i, dir, name);    /* -> Object\<dir><clip>.aoa */
+}
+```
+
+Der einzelne `.aoa` ist nur der **Rückfall**:
+`if (obj+0x18 != 0 && local_88 == 0) FUN_8c0bcf24(...)` — `local_88` ist das
+Ergebnis des Manifestladers.
+
+### Gebaut: `agd_attach_manifest_clips()`
+
+Ein Helfer in `src/agd_loader.c`, aufgerufen aus der DOOR- **und** der
+DYNO-Schleife. Der `.AAD`-Pfad wird aus dem **aufgelösten** Modellpfad
+abgeleitet, nicht neu geraten — `agd_resolve_object_model()` hat gerade erst
+entschieden, wo das Modell liegt. **Nicht abgespielt**: ein `_OPEN`, das
+sofort läuft, hieße, das Tor stünde von Anfang an offen.
+
+### Gemessen, in BEACHAREA
+
+```
+vorher   1 Objekt mit Clip   (OBJECT\JACK\STAND.AOA)
+nachher 13 Objekte mit Clip  (+ OBJECT\Beacharea\GATEBOM_BA_OPEN.AOA)
+[agd] DYNO: 12 Objekt(e) haben ihre Zustandsclips aus einer .AAD bekommen
+[agd] DYNO: 36 record(s), 36 spawned, 0 unresolved
+```
+
+Und nebenbei wächst damit die Wirkung von (600) mit: von den 13 sind
+**12 verschoben**, größter Versatz ein Knoten bei `Beacharea\GATEBOM_BA`.
+In (602) war es ein einziges Objekt in vier Levels.
+
+### Zwei Dinge, die dabei sichtbar wurden
+
+**Die Spawnschleifen laufen passiv gar nicht.** `agd_dyno_spawn_all()` hängt
+an `API[225]`, und in einem passiven Lauf ruft das kein Skript. Gemessen
+wurde deshalb mit `HH_CALL_API=225`, der schon vorhandenen Sonde. Ohne sie
+hätte die Änderung wie eine Nulländerung ausgesehen — genau die Falle aus
+(602), nur eine Etage höher.
+
+**FACTORYAREA löst keinen einzigen DYNO auf**: `42 record(s), 0 spawned,
+42 unresolved`, darunter `Factoryarea\GATEBOM_BA`. In BEACHAREA lösen alle
+36 auf. Das ist ein eigener Fehler in der Modellauflösung und **nicht** Teil
+dieser Änderung; hier notiert, damit er nicht wieder untergeht.
+
+`asset_debug --selftest` weiter grün, ebenso pause/obj/opt.

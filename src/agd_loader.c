@@ -1404,13 +1404,52 @@ void agd_door_tick(void)
      * by `rate` once per frame for `duration` frames, then the door stops and
      * clears its busy byte.
      *
-     * What this deliberately does NOT do is turn `value` into a transform. The
-     * DC's applier is FUN_8c055630, which picks the motion axis by reading a
-     * discriminator out of `obj+0x1a8` -- a per-object pointer this port does
-     * not model, and whose 1/2/3 -> axis mapping is buried in paired-single FPU
-     * code that Ghidra renders as CONCAT44 noise. Choosing an axis here would
-     * be a guess dressed up as a port, so the state runs and the geometry sits
-     * still. agd_door_value() exposes the number for whoever finishes it. */
+     * What this deliberately does NOT do is turn `value` into a transform.
+     *
+     * (607) DIESE ABSAGE IST NACHGEPRUEFT UND ZU ZWEI DRITTELN VERALTET.
+     * Sie sagte: der Diskriminator komme aus `obj+0x1a8`, "a per-object
+     * pointer this port does not model", und die Achszuordnung sei "buried
+     * in paired-single FPU code that Ghidra renders as CONCAT44 noise".
+     *
+     *   1. Die Achszuordnung steht offen da. `FUN_8c055630` hat drei
+     *      Zweige, die je einen Einheitsvektor auf den Stapel legen, und
+     *      der Vektor ist (uStack_18, uStack_14, uStack_10) = (x, y, z):
+     *
+     *          disc == 0  ->  (0, 0, 1)      Z
+     *          disc == 1  ->  (0, 1, 0)      Y
+     *          disc == 2  ->  (1, 0, 0)      X
+     *
+     *      Kein CONCAT44-Rauschen -- das steckt im spaeteren Teil, nicht
+     *      in der Achswahl.
+     *
+     *   2. Der Diskriminator ist kein unbekannter Zeiger. `asb_api.c`
+     *      beschreibt `obj+0x1a8` seit todo.md (564) genau: ein
+     *      Zustandssatz JE OBERFLAECHE, `{anzahl, zeiger[n], u16[n] bei
+     *      +8, u16[n] bei +0xc}`, angelegt von `FUN_8c09934a`. `[+8]`
+     *      wird aus `texturssatz+0x14` gefuellt (`FUN_8c061e7c`) und ist
+     *      derselbe Wert, den `indicator.c` als **TEXA-Bildwaehler**
+     *      benennt. Die Achse einer Tuer haengt also am Texturssatz ihrer
+     *      ersten qualifizierenden Oberflaeche.
+     *
+     *   3. WAS WIRKLICH FEHLT, und nur das: `FUN_8c055a68` reicht den
+     *      Vektor nicht selbst an eine Transformation, sondern sucht das
+     *      Objekt in einer Tabelle bei `0x8c2338b8` (Schrittweite 8) und
+     *      ruft bei einem Treffer `FUN_8c123e20(vektor)` -- den
+     *      17-Eintraege-Verteiler aus todo.md (409). Ob daraus eine
+     *      Verschiebung ENTLANG oder eine Drehung UM die Achse wird,
+     *      entscheidet der Eintrag, und der ist ungelesen. Und der Port
+     *      haelt `texturssatz+0x14` nicht: `AOBTexa` kennt Bilder und
+     *      Abspielliste, aber keinen Waehler je Oberflaeche.
+     *
+     * Zwei von drei Bausteinen liegen also da, und die Absage gilt nur
+     * noch fuer den dritten. Der Zustand laeuft weiter, die Geometrie
+     * steht weiter still -- aber die naechste Sitzung weiss, wo sie
+     * ansetzt. `agd_door_value()` liefert die Zahl.
+     *
+     * NEBENBEI, seit (604): Tore wie `GATEBOM_BA` tragen inzwischen ihre
+     * `_OPEN`/`_DOWN`-Clips. Fuer sie ist die Bewegung vielleicht gar
+     * keine Transformation, sondern die Animation -- auch das entscheidet
+     * erst der Verteilereintrag. */
     for (int i = 0; i < g_door_count; i++) {
         AgdDoorRecord *rec = &g_door_records[i];
         if (!rec->busy) continue;

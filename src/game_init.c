@@ -113,7 +113,14 @@ int game_init_audio(void *callback, void *ctx, int mode)
 
 void game_init(void)
 {
-    static uint8_t sys_work[4 * 1024 * 1024]; // 4MB pool for allocator + AOB models
+    /* (605) 4 MB reichten nicht: FACTORYAREA will 6903 Objekte allein aus
+     * seinem `.ASW` (FACTORYAREA_NIGHT 7743), je 584 Byte -- das sind ueber
+     * 4,5 MB nur fuer die `GameObject`s, ohne Modelle und Texturen. Die
+     * Eintragsgrenze des Allokators riss zuerst (siehe
+     * `sdk/include/memory.h`), der Pool waere unmittelbar danach dran
+     * gewesen. `mem_peak_bytes()` sagt nach jedem Lauf, wie weit es
+     * gekommen ist. */
+    static uint8_t sys_work[16 * 1024 * 1024];
 
     // Config file first, then any --key overrides staged from the command
     // line on top of it (see config_parse_args() in main.c), then the path

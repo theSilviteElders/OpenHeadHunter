@@ -34,6 +34,12 @@ void mem_init(void *pool, int pool_size)
             pool, pool_size, MEM_ALIGNMENT, MEM_MAX_ENTRIES);
 }
 
+static int g_mem_peak_entries;
+static int g_mem_peak_bytes;
+
+int mem_peak_entries(void) { return g_mem_peak_entries; }
+int mem_peak_bytes(void)   { return g_mem_peak_bytes; }
+
 static int align_up(int size, int alignment)
 {
     return (size + alignment - 1) & ~(alignment - 1);
@@ -94,6 +100,15 @@ void *mem_alloc(int size)
 
     entry->ptr  = ptr;
     entry->size = size;
+
+    {   /* (605) Hoechststand mitschreiben. Ohne ihn ist jede Groesse oben
+         * eine Schaetzung, und die naechste Grenze reisst wieder
+         * unbemerkt. */
+        int used = 0, i;
+        for (i = 0; i < MEM_MAX_ENTRIES; i++) if (g_mem.entries[i].ptr) used++;
+        if (used > g_mem_peak_entries) g_mem_peak_entries = used;
+        if (g_mem.pool_used > g_mem_peak_bytes) g_mem_peak_bytes = g_mem.pool_used;
+    }
 
     return ptr;
 }

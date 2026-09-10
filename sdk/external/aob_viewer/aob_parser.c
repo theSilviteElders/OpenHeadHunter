@@ -424,6 +424,7 @@ static void parse_tagstream(aob_model_t *model,
     int skel_pending = 0;
     int in_skel      = 0;
     int skel_base_ni = -1;
+    int skel_slot    = 0;   /* (599) fortlaufende Slotnummer ab TREE */
 
     /* ── LINK table — u16 count + count×u32 bone-slot refs. Consumed one
      * entry per SURF tag (not per object): each surface created by a SURF
@@ -550,6 +551,7 @@ static void parse_tagstream(aob_model_t *model,
             skel_depth   = 0;
             skel_pending = 0;
             skel_base_ni = model->n_nodes;
+            skel_slot    = 0;          /* (599) -- siehe unten */
             pos += 6;
 
         /* ── CHLD ── (u16 child count, NOT a slot number) */
@@ -561,8 +563,24 @@ static void parse_tagstream(aob_model_t *model,
                                  ? skel_base_ni : -1;
                 int ni = aob_node_push(model, parent_ni);
                 if (ni >= 0) {
-                    model->nodes[ni].bone_slot = ni;
-                    if (ni < AOB_MAX_BONE_SLOTS) model->slot_to_node[ni] = ni;
+                    /* (599) BERICHTIGT -- hier stand `bone_slot = ni` und
+                     * `slot_to_node[ni] = ni`, also die Identitaet PER
+                     * KONSTRUKTION. Die Slotnummer ist aber ein eigener,
+                     * beim `TREE` beginnender Zaehler: steht auch nur ein
+                     * Knoten VOR dem Skelett (ein `OBJ_`, ein Licht), sind
+                     * Slot und Knotenindex verschoben.
+                     *
+                     * Derselbe Fehler war im Spiel-Lader und ist dort in
+                     * todo.md (577) behoben; diese Fassung blieb stehen.
+                     * Gemessen mit `aob_walk --slots`: von 10443 Modellen
+                     * sind **10386 verschoben** -- und ausgerechnet
+                     * JACKHALFACTION.AOB gehoert zu den 57, an denen die
+                     * Identitaet gilt. Das Modell, an dem alles geprueft
+                     * wurde, war das eine, an dem der Fehler nicht auffiel. */
+                    model->nodes[ni].bone_slot = skel_slot;
+                    if (skel_slot < AOB_MAX_BONE_SLOTS)
+                        model->slot_to_node[skel_slot] = ni;
+                    skel_slot++;
                     node_cur = ni;
                 }
                 skel_pending = (int)child_count;

@@ -49002,3 +49002,90 @@ danach entfernt (`grep HH_PROBE` = 0). Selbsttest grün.
 `JACKFIRELIGHT.AOB` lädt mit **0 Ecken** — eine gültige Datei ohne Geometrie.
 Das Werkzeug zeigt sie mit dieser Zahl an, statt sie stillschweigend zu
 überspringen; „0" ist hier die Auskunft, nicht der Fehler.
+
+## (599) Zwei Leser desselben Formats, und der Unterschied ist genau ein Knoten
+
+Das Ziel aus `todo_2026-10-09.md` heißt „Besseres Debugging von AOB und AOA".
+(597)/(598) haben das Fenster gebaut. Der nächste Schritt war eine Frage, die
+noch nie jemand gestellt hatte: **liefern die beiden `.AOB`-Leser dieses
+Projekts dasselbe?**
+
+Es gibt zwei, absichtlich unabhängig: `src/aob_loader.c` (Spiel) und
+`sdk/external/aob_viewer/aob_parser.c` (freistehend, benutzt von
+`aob_viewer` und seit (597) von `asset_debug`). Beide sahen einzeln plausibel
+aus. Verglichen hatte sie niemand.
+
+### Zwei Instrumente, eine Zeile pro Datei
+
+```
+aob_walk --slots <verzeichnis>        (Spiel-Leser)
+asset_debug --slots [NAMENSTEIL]      (freistehender Leser)
+```
+
+Beide drucken `<pfad> knoten=<n> slots=<m> abbildung=identisch|verschoben`.
+
+### Das Ergebnis, über 6619 Dateien in beiden Läufen
+
+```
+voellig einig:                                        47
+Knotenzahl-Differenz (Spiel minus Viewer): {0: 47, 1: 6572}
+Slotzahl-Differenz:                        {0: 6619}
+```
+
+**Die Slotzahl stimmt bei jeder einzelnen Datei.** Die Knotenzahl weicht um
+genau **eins** ab — nie um zwei, nie driftend.
+
+> Diese Form ist die eigentliche Auskunft. Ein Leser, der den Tagstrom
+> falsch abschreitet, weicht *unregelmäßig* ab und immer weiter. Eine
+> Differenz, die überall exakt 1 ist, kommt von **einer einzigen
+> Tag-Entscheidung** — nicht von einem Desynchronisieren.
+
+Die Entscheidung ist `OBJ_`: der Spiel-Lader behandelt `OBJ_` und `OBJS`
+gleich und legt für beide einen Knoten an; der freistehende Leser führt
+`OBJ_` in der Liste der nutzlastfreien Abschnittsmarken und legt keinen an.
+Nachgerechnet an `50HZ_OPTION.AOB` (1239 Bytes, Tagfolge
+`OBJ_ TREE CHLD 3DTM OBJS NAME LINK SURF SIND SIND POIN EOF_`): Spiel 3
+Knoten, Viewer 2.
+
+### Der Korpus, mit dem ground-getrutheten Leser
+
+```
+10443 Dateien: 0 ohne Skelett, 57 identisch, 10386 VERSCHOBEN
+```
+
+„Verschoben" heißt: `slot_to_node[i] != i`. Und unter den 57, bei denen die
+Identität gilt, ist **`JACKHALFACTION.AOB`**.
+
+> Das Modell, an dem in diesem Projekt jede Animation und jede
+> Skinning-Änderung geprüft wurde, ist genau eins der 0,5 %, an denen der
+> Unterschied nicht sichtbar werden kann. (577) hat denselben Fehler im
+> Spiel-Lader über 72 Dateien gefunden („67 daneben, die 5 mit Skelett
+> richtig"); dieselbe Messung über den ganzen Korpus sagt 10386 von 10443.
+
+### Was geändert wurde — und was es messbar bewirkt: nichts
+
+`aob_parser.c` setzte im Skelettzweig `bone_slot = ni` und
+`slot_to_node[ni] = ni`, also die Identität **per Konstruktion** — die
+Fassung vor (577). Sie ist jetzt der laufende, beim `TREE` beginnende
+Zähler, wie im Spiel-Lader.
+
+**Diese Änderung ändert keinen gemessenen Wert.** Solange der Leser für
+`OBJ_` keinen Knoten anlegt, fallen Slotnummer und Knotenindex ohnehin
+zusammen — die Slotzahl-Differenz ist in allen 6619 Dateien 0. Sie macht die
+Regel richtig, nicht das Ergebnis anders. Das gehört dazugesagt, sonst liest
+sich ein Commit wie eine Behebung.
+
+### Zwei offene Fragen, mit Nummer statt Eindruck
+
+1. **Legt `OBJ_` einen Knoten an?** Nicht aus dem ROM belegt. Der Spiel-Lader
+   hat eine 72-Dateien-Messung hinter sich, der freistehende eine
+   Sichtprüfung an `JACKHALFACTION` — also an einer Datei, an der die Frage
+   gar nicht auftreten kann. Beide Belege sind schwächer, als sie aussahen.
+2. **Ist der Knochenindex eines Clips ein Slot oder ein Knotenindex?** Beide
+   Animatoren (`aob_anim.c`s `aob_apply_animation_frame`, `object.c` Zeile
+   378) schreiben `nodes[bi]` **direkt** und klemmen auf `node_count`, während
+   das Skinning derselben Dateien über `slot_to_node[]` geht. Eins von beidem
+   ist falsch, sobald Slot und Knoten auseinanderfallen — also bei 10386
+   Modellen. Ich habe es **nicht** geändert: welche Bedeutung der Index hat,
+   steht nicht fest, und ein Umbau auf Verdacht wäre genau die Sorte
+   Korrektur, die man später nicht mehr auseinanderhalten kann.

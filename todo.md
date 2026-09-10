@@ -48835,3 +48835,104 @@ echten Wert schlug sie an.
 > dass jemand hinsieht, ist genau der Weg zurück zu erfundenem Text.
 
 **Fünf Selbsttestbatterien grün.**
+
+## (597) Ein Fenster für drei Asset-Familien — und ein Maß, das sein eigenes Fenster maß
+
+`todo_2026-10-09.md` wollte ein eigenes Testprogramm, ausdrücklich **nicht**
+`headhunter`: erster Bildschirm Modus 0 (lädt nichts, zeigt die Modi),
+Modus 1 Modell plus Animation, Modus 2 Klang, Modus 3 Film; gewechselt wird
+mit `0`/`1`/`2`/`3`, weitergeblättert mit `SPACE`.
+
+Gebaut als `tools/asset_debug.c` (neues Ziel `asset_debug` im Makefile).
+Gemessen beim Start: **10443 `.AOB`, 8808 `.ADP`, 26 `.4XM`**.
+
+### Welcher Leser — und warum nicht der des Spiels
+
+Der Auftrag sagt „die erste Datei, die unter `assets` liegt". Genau das kann
+der Lader des Spiels nicht: `src/aob_loader.c`'s `aob_load()` läuft
+ausschließlich über `game_ahf_find_entry()`, also durch ein geöffnetes `.AHF`
+— in `src/paths.h` steht es wörtlich („.AOB models ARCHIVE ONLY … there is no
+filesystem fallback"). Modell und Animation kommen deshalb aus dem
+freistehenden Leser unter `sdk/external/aob_viewer` (`aob_parser.c`,
+`aob_anim.c`, `renderer.c`), der einen Dateipfad nimmt.
+
+Umgekehrt beim Ton: dort ist der Weg des Spiels der richtige, also
+`audio64_decode_adp_file()` aus `sdk/impl/audio64.c`, mit denselben drei
+Attrappen für die Archivschicht, die `tools/adp_walk.c` schon benutzt.
+
+> Zwei Familien, zwei entgegengesetzte Antworten auf dieselbe Frage. Die
+> Regel steht nicht in der Aufgabe, sondern in `paths.h` — wer sie nicht
+> liest, baut den Lader nach, der schon da ist, oder den, der es nicht kann.
+
+### Der Film hat kein `assets/`
+
+Modus 3 sollte „die erste Video-Datei unter `assets`" laden. Unter `assets/`
+liegt **keine**: `MOVIES/*.4XM` sitzt direkt im GD-ROM-Dateisystem, nicht in
+einem Archiv (steht so schon in der `.4XM`-Notiz). Das Werkzeug leitet den
+Pfad deshalb aus den konfigurierten Archivwurzeln ab — `…/AHFDATA/` wird
+`…/MOVIES` — und nimmt weiterhin `assets/`, sobald dort etwas liegt.
+
+Dabei ein Fund, den erst die Sortierung sichtbar machte: `dump_v2/cd1` und
+`dump/cd1/data` sind **dieselbe** Extraktion in zwei Layouts, beide vorhanden
+— und `"../dump/"` sortiert vor `"../dump_v2/"`, weil `/` kleiner ist als
+`_`. Ohne Abbruch nach der ersten ergiebigen Wurzel stand jeder Film doppelt
+in der Liste, und ausgerechnet das ältere Layout vorn.
+
+Abgespielt wird über `ffmpeg` als Unterprozess (Roh-RGB und `s16le` durch je
+ein Rohr, nichtblockierend, mit Zeitbudget). Das Bild hängt an der **Tonuhr**
+des Geräts, nicht an der Wanduhr. Kontrolle: nach 3,0 s zeigt die Kopfzeile
+`BILD 90` — bei 30 fps genau der erwartete Rahmen.
+
+### Das Maß, das sein eigenes Fenster maß
+
+Der Selbsttest prüfte den Film zuerst so: einen Rahmen lesen, mittlere
+Helligkeit drucken. Ergebnis `0.0`. Das sieht aus wie ein kaputter Dekoder,
+also wurde die Probe verschärft — 30 Rahmen, Maximum. Ergebnis: **alle 30
+schwarz**, „PROBEN FEHLGESCHLAGEN".
+
+Der Fehler lag wieder im Maß, nicht in der Sache. Unabhängig nachgemessen
+(90 MB Rohvideo durch ein Python-Skript): `SCENE0.4XM` blendet **44 Rahmen
+lang aus Schwarz auf**, ab Rahmen 45 kommt Bild. Das Fenster war kürzer als
+die Aufblende.
+
+> Ein unempfindliches Maß verdeckt das Gesuchte — ein zu kurzes Fenster
+> **erfindet** es. Beide Male lautet die richtige erste Frage nicht „wo ist
+> der Fehler im Programm", sondern „was genau misst die Probe".
+
+Jetzt 90 Rahmen (drei Sekunden), gedruckt wird Rahmen 0 **und** der hellste
+mit seiner Nummer: `Helligkeit Rahmen 0 = 0.0, hellster = 161.5 (Rahmen 65)`.
+
+### Licht: die einzige Änderung außerhalb des neuen Werkzeugs
+
+Für `L` bekam `sdk/external/aob_viewer/renderer.c` ein
+`renderer_set_lights()`. Es ersetzt genau die vier Platzhalterzeilen, die
+`set_default_lights()` bisher fest eingebaut hatte — die Rechenvorschrift
+(vier Zeilen, mit `max()` gegen `uLightFloor` gefaltet) bleibt die aus dem
+ROM belegte. Ohne Aufruf verhält sich die Datei Byte für Byte wie vorher;
+`aob_viewer` ruft sie nie. Nachgeprüft: `aob_viewer --save` auf
+`JACKHALFACTION.AOB` liefert weiter ein texturiertes Bild (248 verschiedene
+Bytewerte).
+
+Sechs Vorgaben, von „Schlüssel + Aufheller" bis „flach — nur Textur". Der
+Kontrollarm ist der letzte: er **schaltet das Licht wirklich ab**, und das
+Bild wird sichtbar heller (Haut und Stoff statt Silhouette). Eine Taste, die
+nichts ändert, wäre keine Kontrolle.
+
+### Was kopflos geprüft ist — und was nicht
+
+`SDL_VIDEODRIVER=offscreen` liefert hier, anders als beim Spiel, **echte
+Pixel**: Modus 0, 1 (`JACKHALFACTION.AOB`, 3506 Ecken, 53 Objekte, texturiert),
+2 (Wellenform mit Abspielmarke) und 3 (Filmbild, 4:3 im 16:9-Fenster ohne
+Streckung) sind je als PPM abgelegt und angesehen worden. `--selftest` lädt
+zusätzlich Modell, Clip (`23 Knochen`, Pose bei t=0,25 s gesetzt), Klang
+(`44100 Hz, 1 Kanal, 1,342 s`) und Film wirklich durch.
+
+**Nicht** kopflos geprüft sind die Tastendrücke selbst (`A`, `←`/`→`, `SPACE`)
+— dafür gibt es in dieser Umgebung keine Eingabeeinspeisung. Ihre Rümpfe sind
+dieselben Funktionen, die die Bilder oben erzeugt haben.
+
+Zwei Startschalter gibt es, weil ein Korpus dieser Größe sonst nicht
+erreichbar ist: `--pick NAMENSTEIL` (bis `JACKHALFACTION.AOB` wären es sonst
+525 `SPACE`-Anschläge) und `--light N`, dazu `--shot`/`--after` für
+unbeaufsichtigte Standbilder. `headhunter.cfg` wird **nur gelesen**;
+`config_save()` ruft dieses Werkzeug nirgends.

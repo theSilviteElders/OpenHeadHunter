@@ -9,8 +9,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Build & Run
 
 ```sh
-make -j$(nproc)          # builds ./headhunter, ./aob_viewer, ./pvr_to_ppm
+make -j$(nproc)          # builds ./headhunter, ./aob_viewer, ./pvr_to_ppm, ./asset_debug, ...
 ./headhunter             # requires game data (see Data Files below)
+./asset_debug            # Sichtgeraet fuer .AOB/.AOA, .ADP und .4XM (siehe unten)
 ./aob_viewer "/path/to/file.AOB"             # standalone, no game data needed
 ./aob_viewer "/path/to/file.AOB" --labels    # enable vertex index labels on start
 ./aob_viewer "/path/to/file.AOB" --save out.ppm   # render one frame, save PPM, quit
@@ -24,6 +25,38 @@ Build with ASB script VM instruction tracing: `ASB_TRACE=1 make -j$(nproc)`.
 Pre-built reference binaries: `runable/headhunter_v{1,2,4}`
 
 **Extract AHF archive**: `python3 tools/unpack_ahf.py <file.AHF> [outdir]`
+
+**`asset_debug` -- ein Fenster fuer die drei Asset-Familien** (todo.md (597)). Kein Spielzustand,
+kein Archiv: es liest die entpackten Dateien unter `assets/` direkt und zeigt genau eine davon.
+Vier Modi, umschaltbar mit `0`/`1`/`2`/`3`:
+
+| Modus | Inhalt | Tasten |
+|-------|--------|--------|
+| 0 | Uebersicht, laedt nichts | 0/1/2/3 |
+| 1 | Modell (`.AOB`) + Animation (`.AOA`/`.AIA`) | SPACE naechstes Modell, `A` Animation laden/anhalten, `LINKS`/`RECHTS` Clip wechseln, `L` Lichtquelle, `R` Kamera zurueck, Maus/Rad |
+| 2 | Klang (`.ADP`), mit Wellenform + Abspielmarke | SPACE naechste Datei, `R` nochmal |
+| 3 | Film (`.4XM`), Bild + Ton | SPACE naechste Datei |
+
+```sh
+./asset_debug                                   # startet in Modus 0
+./asset_debug --mode 1 --pick JACKHALFACTION    # gezielt eine Datei (10443 .AOB!)
+./asset_debug --mode 3 --shot /tmp/f.ppm --after 3   # kopfloses Standbild nach 3 s
+./asset_debug --selftest                        # ohne Fenster/GL, druckt Messwerte
+```
+
+Drei Dinge, die dabei zu wissen sind:
+- Der Modellpfad haengt am **freistehenden** Leser aus `sdk/external/aob_viewer`, nicht am Lader des
+  Spiels: `src/aob_loader.c`'s `aob_load()` geht ausschliesslich ueber `game_ahf_find_entry()` und
+  kennt gar keinen Dateisystempfad (siehe `src/paths.h`). Der `.ADP`-Dekoder dagegen ist der des
+  Spiels (`sdk/impl/audio64.c`), dessen Archivschicht mit Attrappen erfuellt wird -- wie in
+  `tools/adp_walk.c`.
+- Die Filme liegen **nicht** unter `assets/`: `MOVIES/*.4XM` sitzt direkt im GD-ROM-Dateisystem.
+  `asset_debug` leitet den Pfad aus den konfigurierten Archivwurzeln ab (`.../AHFDATA/` ->
+  `.../MOVIES`) und nimmt nur die erste Wurzel, die etwas hergibt -- `dump_v2/cd1` und
+  `dump/cd1/data` sind dieselbe Extraktion und wuerden sonst jeden Film doppelt listen.
+- Abgespielt wird der Film ueber **`ffmpeg` als Unterprozess** (Roh-RGB + s16le durch je ein Rohr).
+  `.4XM` ist seit Jahren in FFmpeg (`libavformat/4xm.c`) -- damit kostet die Wiedergabe keine
+  libav-Bauabhaengigkeit, aber `ffmpeg`/`ffprobe` muessen zur Laufzeit da sein.
 
 **Decode a PVR texture to a viewable image**: `./pvr_to_ppm <file.PVR> out.ppm` — reuses the game's own decoder (`sdk/impl/pvr_texture.c`), so the output always matches what the game/`aob_viewer` actually sample. Useful for telling a UV-mapping bug apart from genuinely corrupt/wrong texture data (compare the raw atlas against the 3D render).
 

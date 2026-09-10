@@ -49597,3 +49597,70 @@ statt dreier, und sagt, wo man ansetzt.
 Nebenbei: seit (604) tragen Tore wie `GATEBOM_BA` ihre `_OPEN`/`_DOWN`-Clips.
 Für sie ist die Bewegung vielleicht gar keine Transformation, sondern die
 Animation — auch das entscheidet erst der Verteilereintrag.
+
+## (608) Der Verteiler entscheidet nichts — er kopiert. Zwei Berichtigungen an (607)
+
+(607) hatte die Tür-Absage auf **eine** offene Frage eingedampft: was der
+Eintrag im 17-Einträge-Verteiler `FUN_8c123e20` bestimme — Verschiebung
+entlang oder Drehung um die Achse. Diese Frage ist falsch gestellt, und die
+Antwort stand in einer Gedächtnisdatei, die ich hätte lesen sollen, bevor
+ich sie stellte.
+
+### `FUN_8c123e20` rechnet nicht
+
+Aus (409), von Hand disassembliert: die 17 Einträge sind **keine
+Fallbehandlungen**, sondern Einstiege in *eine* geradlinige Kette aus 16
+festen Feldkopierpaaren. Index K führt die letzten (17−K) davon aus und
+kehrt zurück. Die Funktion hat **keine eigene Rechnung**.
+
+Der Aufruf in `FUN_8c055a68` liest sich damit von selbst:
+
+```
+r1 = index * 124 + 0x8c234018     Ziel: ein Tuersatz
+r2 = param_2                      Quelle: der Achsvektor
+r0 = 12                           Waehler
+jsr FUN_8c123e20
+```
+
+Die Achse wird also **in einen 124-Byte-Satz geschrieben**, mehr nicht.
+
+### Und die Tabellenadresse war ein Tippfehler
+
+(607) nannte `0x8c2338b8`. Ghidra schreibt `-0x73dcc148`; vorzeichenlos
+gelesen ist das **`0x8c233eb8`**. Eine Ziffer, und sie hätte jede
+Nachsuche ins Leere geschickt.
+
+### Wo das Rauschen wirklich sitzt
+
+Der Leser des Satzes ist `FUN_8c055c38`, der Bildtakt des Türmoduls:
+
+```c
+for (i = 0; i < DAT_8c14b0a8; i++) {
+    obj = *(int *)(0x8c233eb8 + i * 8);
+    rec =                       i * 0x7c;      /* 0x8c234018 + i*124 */
+    ...
+    FUN_8c123e14(); FUN_8c123e20();
+    /* ab hier: CONCAT44, fStack_44, in_dr2, extraout_fr1 ... */
+```
+
+**Genau dort** liegt das paarweise FPU-Rechnen, das die ursprüngliche Absage
+meinte — sie hatte es nur der Achswahl zugeschrieben statt dem Anwender.
+Die Absage war also inhaltlich richtiger, als (607) sie dargestellt hat, und
+an der falschen Stelle angebracht.
+
+> Zwei Runden hintereinander habe ich dieselbe Unlesbarkeit an der falschen
+> Funktion verortet — erst die ursprüngliche Absage, dann meine Korrektur
+> davon. Was beide Male half, war nicht schärferes Lesen von Ghidras C,
+> sondern der Griff zum Maschinencode.
+
+### Der Stand jetzt
+
+| | |
+|---|---|
+| Achszuordnung | bekannt: 0→Z, 1→Y, 2→X |
+| Diskriminator | bekannt: `obj+0x1a8`'s `[+8]` = `texturssatz+0x14`, der TEXA-Bildwähler |
+| Speicherort | bekannt: `0x8c234018 + i*0x7c`, parallel zur Objekttabelle `0x8c233eb8` (Schrittweite 8, `DAT_8c14b0a8` Einträge) |
+| **offen** | **was `FUN_8c055c38` daraus rechnet** — braucht den Opcode-Scan, nicht Ghidras C |
+
+Dazu unverändert: der Port hält `texturssatz+0x14` gar nicht — `AOBTexa`
+kennt Bilder und Abspielliste, aber keinen Wähler je Oberfläche.

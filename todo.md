@@ -49176,3 +49176,36 @@ dem Dateisystem. Ohne Archiv findet sie keinen einzigen Clip.
 > Messungen die Frage stattdessen beantworten.
 
 Selbsttests grün, `asset_debug --selftest` posiert Jack weiter.
+
+## (601) `asset_debug` gehört dem Nutzer — meine zwei Betriebsarten zurückgenommen
+
+`asset_debug` ist in einer früheren Sitzung auf Wunsch des Nutzers entstanden
+(`todo_2026-10-09.md`, umgesetzt in (597)/(598)). Es soll **unverändert
+bleiben** und lediglich weiter funktionieren.
+
+In (599)/(600) hatte ich ihm zwei Messbetriebsarten angehängt — `--slots`
+(Slot→Knoten-Abbildung des freistehenden Lesers) und `--posetest` (welche
+Knoten eine Animation wirklich anfasst). Beide sind entfernt;
+`tools/asset_debug.c` steht wieder exakt auf dem Stand von (598).
+
+Damit fehlt die Messung nicht: die Frage, bei wie vielen Modellen Slot und
+Knotenindex auseinanderfallen, beantwortet `aob_walk --slots` mit dem
+Spiel-Leser (10386 von 10443) — und das ist ohnehin die Seite, auf der (600)
+etwas geändert hat.
+
+### Was „funktioniert auch in Zukunft" konkret heißt
+
+`asset_debug` hängt an `sdk/external/aob_viewer/` — an `aob_parser.c` und
+`aob_anim.c`, und beide habe ich in (599)/(600) angefasst. Nach diesen
+Änderungen nachgeprüft, kopflos:
+
+```
+./asset_debug --selftest                                  -> == alle Proben bestanden ==
+./asset_debug --mode 3 --shot … --after 2                 -> Bild 1280x720 geschrieben
+./asset_debug --mode 1 --pick JACKHALFACTION --shot … --after 2
+        [modell] 526/10443 … 3506 Ecken, 53 Objekte, 123 Animationen daneben
+        921598 von 921600 Pixeln nicht schwarz
+```
+
+**Regel für künftige Sitzungen**: wer `sdk/external/aob_viewer/*` ändert,
+prüft `asset_debug --selftest` nach — die Datei selbst bleibt unangetastet.

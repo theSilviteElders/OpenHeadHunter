@@ -50239,3 +50239,190 @@ Die drei Skripte laufen erst, wenn ein Köder geworfen oder eine Granate
 gezündet wird; in einem passiven Kopflos-Lauf feuert keines. **Ich habe die
 Streuung nicht im Bild gesehen** — die Korrektur steht auf zwei
 unabhängigen Belegen, nicht auf einer Beobachtung.
+
+## (619) Vier Handler, die niemand ruft — und einer, der schon im Original leer ist
+
+Die Arbeitsliste aus (615) nannte zehn Handler mit dünnem Kommentar. Dieser
+Durchgang nimmt sich sechs davon vor und gibt für jeden eine Antwort, die
+nicht aus dem Etikett stammt.
+
+### Die Zählung zuerst
+
+Ein Korpuslauf über alle 456 ausgelieferten `.ASB`, **inhaltlich entdoppelt
+auf 217** (112 nur cd1, 79 nur cd2, 26 auf beiden Platten):
+
+| API | Aufrufstellen | Skripte |
+|-----|---------------|---------|
+| 39  | 24            | 10      |
+| 29  | 1             | 1       |
+| 23  | 0             | –       |
+| 189 | 0             | –       |
+| 549 | 0             | –       |
+| 599 | 0             | –       |
+
+**Vier von sechs hat nie jemand gerufen.** Das ist der Grund, warum ihre
+Kommentare dünn blieben: nichts hat je jemanden gezwungen hinzusehen. Die
+24 und die 1 sind die Kontrolle — das Verfahren findet auch Einzelfälle,
+also ist die Null ein Ergebnis und kein Messfehler.
+
+### API[23] — nicht `set_anim_flags`, sondern eine Sichtbarkeitsreihe
+
+Am Byte gelesen bei `0x8c021802`:
+
+```
+mov.w  @(6,r3),r0     ; r3 = *(obj+4) = Modell  -> Untermaschenzahl
+mov    #1,r2
+shad   r1,r2          ; r2 = 1 << (i & 0x1f)    [SH-4 SHLD maskiert auf 5 Bit]
+tst    r1,r2          ; r1 = die geholte Maske
+mov.w  0x8c021862,r1  ; = 0x00ff
+mov.b  r1,@(r0,r3)    ; r0 = *(obj+0x1a4) + i
+```
+
+Die beiden Wortliterale lesen `0x01a4` und `0x00ff`. `obj+0x1a4` ist die in
+diesem Projekt längst belegte Sichtbarkeitsreihe je Untermasche —
+`FUN_8c0fb3c0` und `FUN_8c0ffe74` sind beide einzeilige Setzer hinein, und
+API[39] schreibt dieselbe Reihe, nur über einen Tag statt über ein Bit.
+API[23] schreibt die **ganze Reihe aus einer 32-Bit-Maske** neu.
+
+**Nicht umgesetzt, und zwar mit Grund.** Sein Schlüssel ist ein Bit*index*,
+und dass die Oberflächenreihe dieses Ports mit der `modell+8`-Reihe der DC
+indexgleich ist, ist nicht belegt: API[39] und `FUN_8c056848` überspringen
+beide Sätze, deren erstes Byte ungleich null ist — die DC-Reihe führt also
+Sätze, die dieser Port womöglich gar nicht hat, und die beiden AOB-Leser
+dieses Baums weichen bekanntlich um genau einen Knoten ab ((599)/(600)).
+Eine Schleife, die niemand aufruft, ließe sich durch nichts prüfen. Ein
+namensbasierter Bruder wie API[29] ist gegen dieses Problem immun; ein
+bitbasierter nicht.
+
+### API[29] — kein „get_object_ref", sondern eine Suche über die Geometrie
+
+`FUN_8c0219d4` holt **einen String** (`FUN_8c0dc162`, derselbe Pop, den
+API[39] für seinen Tag benutzt) und reicht ihn an `FUN_8c056848`. Das läuft
+die globale Liste lebender Objekte ab (Anfang `DAT_8c14b0ac`, Ende
+`_DAT_8c23556c`, Schrittweite 0xc, Objektzeiger bei `eintrag+4`) und führt je
+Objekt genau die Durchmusterung von API[39] aus: Zahl bei `modell+6`,
+Zeigerreihe bei `modell+8`, Name bei `satz+0x90`. Erster Treffer → dieser
+Objektzeiger.
+
+> **Die Maschine beantwortet „welches Objekt ist das?" mit einem Namen, der
+> auf der Geometrie sitzt.** In diesem Pfad gibt es keine getrennte
+> Objektnamensregistratur.
+
+Die eine Aufrufstelle, `SXX_SHIP_BIOSTORAGE_AS.ASB` Befehl 51–54:
+
+```
+ADDR_B 0x18   ; 'Bio_Laser'
+CALL_API 29   ; -> Objekt
+CALL_API 27   ; is_object_visible
+JMP_IF_Z ...
+```
+
+Also wörtlich: **„ist der Bio-Laser sichtbar?"** `Bio_Laser` hält auch von
+der Datenseite, unabhängig von der ROM: das Level liefert
+`OBJECT/SHIP/BIO_LASER.AOB` aus, und seine `.AGD` führt `SHIP\Bio_Laser`
+unter den Objekten, die sie erzeugt.
+
+Gebaut in `src/obj_by_name.c` (`aob_find_surface_by_name()` im Lader dazu).
+Gemessen im richtigen Level (Archiv 103, 203 Objekte):
+
+```
+[agd] DOOR: 4 spawned   ITEM: 2 spawned   DYNO: 9 record(s), 9 spawned
+[objname] Bild 0: 'Bio_Laser' gefunden -> Objekt 188
+```
+
+Vorher gab der Handler eine feste 0 — API[27] las damit die Sichtbarkeit
+von Objekt 0 statt der des Lasers.
+
+### Ein Befund, der beim Messen abfiel: der Name liegt hier woanders
+
+Die Sonde zählt mit, wie viele Objekte überhaupt einen Namen tragen und wo.
+In BEACHAREA (3568 Objekte, 2266 mit Modell):
+
+* **1** Modell hat überhaupt einen benannten Knoten — Jacks `Goggles`.
+* **3568 von 3568** Objekten tragen einen Namen am *GameObject*.
+
+Die DC hält diesen String im Modell (`modell+8`-Satz, `+0x90`); dieser Port
+schreibt ihn beim `.ASW`-Laden auf das Objekt (`asw_loader.c`, `obj->name`).
+Dieselbe Zeichenkette, anderer Ort. Eine Suche, die nur im Modell sucht,
+wäre auf allem außer Jack blind gewesen — und ihre Null hätte wie eine
+Aussage über das Spiel ausgesehen statt über die Ablage. Deshalb sucht
+`obj_find_by_submesh_name()` an beiden Orten.
+
+Dass beide Pfade tragen, entscheidet ein zweiter Lauf:
+`HH_OBJNAME_TEST=Bio_Laser01` findet dasselbe Objekt 188, und `Bio_Laser01`
+steht **nur** als Knotenname in der `.AOB` — die `.AGD` nennt das Objekt
+`SHIP\Bio_Laser`.
+
+### API[549] — leer im Original, nicht bloß hier
+
+`FUN_8c029bd0` reicht den Skriptzeiger an `FUN_8c0d1732`. Die ist am Byte
+gelesen leer:
+
+```
+8c0d1732  sts.l  pr,@-r15
+8c0d1734  add    #-36,r15     <- 36 Byte Rahmen anlegen
+8c0d1736  add    #36,r15      <- und sofort wieder freigeben
+8c0d1738  lds.l  @r15+,pr
+8c0d173a  rts
+```
+
+Der Rahmen ist das Fossil: hier standen einmal 36 Byte lokale Variablen,
+deren Code weggefallen ist. Nicht „nie geschrieben", sondern **entfernt** —
+passend zur Nachbarschaft, denn API[550] daneben reicht seinen Skriptzeiger
+an `FUN_8c0d17f2`, den Differenzkodierer der benannten Satztabelle.
+API[549] ist ein ausgebautes Mitglied derselben `0x8c0d1xxx`-Familie.
+
+Für diesen Port heißt das: `(void)s;` ist nicht eine fehlende Umsetzung,
+sondern die richtige. Der Handler gehört auf keine Arbeitsliste mehr.
+Das Etikett „ai_alert_op" war frei erfunden; nichts an der Funktion nennt
+KI oder Alarm.
+
+### API[599] — eine Freigabe im Pfad der START-Taste
+
+`DAT_8c151474 = pop_int()`, eine Zeile. Wohin das wirkt, entscheidet der
+Leser: im ganzen Abbild fasst genau **eine** weitere Funktion dieses Global
+an, `FUN_8c09ddfc`, und die hat genau **einen** Aufrufer — `FUN_8c04ceac`,
+den bereits belegten Handler der START-Taste (derselbe, der bei aktiven
+Leila-Hinweisen statt des Pausenmenüs eine Meldung zeigt, API[600]). Dort
+steht es als Sperre in einer Kette früher Rücksprünge:
+
+```c
+if (DAT_8c151474 == 0) { DAT_8c15147c = 1; DAT_8c151488 = 0; return; }
+```
+
+Weiter gehe ich nicht: `FUN_8c09ddfc` ist FPU-lastig, und Ghidra ist bei FPU
+nicht vertrauenswürdig. Ein genauerer Name wäre geraten — und ein geratenes
+Etikett ist genau das, was hier gerade ersetzt wurde. „set_mission_flag"
+behauptete ein Sachgebiet, für das es keinen Beleg gab.
+
+### Zwei Methodenfallen in einem Durchgang
+
+**1. Der `grep` dieser Sitzung verschluckt Binärtreffer.** `grep -rl
+"Bio_Laser" assets/` meldete nichts — und `Bio_Laser` steht in drei Dateien.
+`grep` ist hier eine Shell-Funktion aus dem Snapshot; ohne `-a` bleibt jeder
+Treffer in einer Binärdatei stumm, auch bei `-l` und `-c`. Gefunden hat das
+nicht der Verdacht, sondern eine **Positivkontrolle**: `Wp_Gun` fand `strings`
+in der `.AOB`, `grep` aber nicht. Ein Nullergebnis über Spieldateien ist ohne
+`-a` und ohne Kontrolle keine Aussage.
+
+**2. Der erste Messlauf hat das falsche Level gemessen.**
+`headhunter.cfg` steht auf `discs=1`, der Katalog hatte damit 81 statt 113
+Archive — und `game_main.c` fängt einen Index außerhalb so ab:
+
+```c
+if (g_current_ahf < 0 || g_current_ahf >= g_ahf_count) g_current_ahf = 0;
+```
+
+`--ahf-index 103` lud also **stillschweigend** `HEADHUNTER.AHF` und damit
+BEACHAREA. Kein Fehler, keine Warnung, ein plausibel aussehendes Protokoll
+mit 3568 Objekten. Aufgefallen ist es erst, weil das Protokoll die geladene
+`.ASW` nennt. Wer ein cd2-Archiv messen will: `--discs 3` mitgeben **und die
+geladene `.ASW` nachlesen.**
+
+### Was offen bleibt
+
+Von den zehn dünnen Fällen aus (615) sind jetzt sechs erledigt (23, 29, 80,
+549, 599 plus die Kontrolle 39). Offen: **157, 158, 189, 336, 385** — deren
+Kommentare nennen ehrlich nur die Form der Pops (`pop_ref_push_null`,
+`pop_float_discard`), was kein erfundenes Etikett ist, sondern eine
+unbeantwortete Frage.

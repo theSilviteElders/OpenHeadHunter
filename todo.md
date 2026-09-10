@@ -49797,3 +49797,60 @@ Nachprüfung, in welchem Feld der Port den skalierten Versatz hält.
 
 Jede Runde hat die Absage kleiner gemacht, und keine hat sie durch eine
 Vermutung ersetzt.
+
+## (611) `FUN_8c123e20` ist ein Blockkopierer — `r0` Bytes, nicht „die letzten N von 16 Feldpaaren"
+
+Auf der Suche nach dem Schreiber von `rec[+0x58]` (dem bewegten Versatz der
+Tür) blieb nur eine Möglichkeit übrig: die Feldkopie selbst. Also die
+Kopierkette gelesen, die (409) als „16 feste Feldkopierpaare" beschrieben
+hatte.
+
+```
+0x8c123e32:  mov.l @(56,r2),r3     mov.l r0,@(60,r1)
+0x8c123e36:  mov.l @(52,r2),r0     mov.l r3,@(56,r1)
+0x8c123e3a:  mov.l @(48,r2),r3     mov.l r0,@(52,r1)
+             ...                    ...
+0x8c123e62:  mov.l @(8,r2),r3      ...
+```
+
+Das sind keine „Felder". Das ist ein **absteigender Wortkopierer**:
+`r1[k] = r2[k]`, entrollt, mit einem Einstieg je Länge. Die Sprungtabelle bei
+`0x8c123e74` hat 17 Einträge (0…16), und der Aufrufer übergibt `r0` als
+**Byteversatz** in diese Tabelle.
+
+Nachgerechnet an beiden Einstiegen samt Verzögerungsschlitz
+(`mov.l @(r0,r2),rX` nach `add #-4,r0`):
+
+> **`FUN_8c123e20(r0 = n, r1 = ziel, r2 = quelle)` kopiert genau `n` Bytes**
+> — `n` ein Vielfaches von 4, 0 ≤ n ≤ 64. Es ist ein `memcpy` für kleine
+> feste Größen, kein Verteiler.
+
+### Die Probe: alle drei Aufrufe des Türmoduls gehen auf
+
+| Aufruf | `r0` | kopiert | was |
+|---|---:|---:|---|
+| `FUN_8c055a68` | 12 | 12 B | der Achsvektor → `rec+0x20` |
+| `FUN_8c055c38` | 48 | 48 B | die **3×4-Matrix** → Stapel+16 |
+| `FUN_8c055c38` | 12 | 12 B | der Versatz aus `rec+0x58` → Stapel+4 |
+
+Drei Größen, drei Bedeutungen, und jede passt ohne Rest zu dem, was
+(608)–(610) aus der Rechnung gelesen hatten. Eine 3×4-Matrix ist 48 Byte;
+ein Vec3 ist 12. Vorher war das eine Vermutung aus dem Rechenmuster, jetzt
+steht die Größe im Aufruf.
+
+### Warum die alte Beschreibung in die Irre führte
+
+(409) hatte den Mechanismus richtig zerlegt — „Einstiege in *eine* Kette,
+Index K führt die letzten (17−K) Paare aus" — aber „Feldkopierpaare"
+genannt. Das lädt dazu ein, nach *bestimmten Feldern zweier Strukturen* zu
+suchen, und genau daran hing dieser Faden zwei Runden lang fest: ich habe
+den Schreiber von `rec[+0x58]` als eigene Anweisung gesucht (`grep #88` über
+das ganze Türmodul: **ein** Treffer, und der war ein Lesezugriff).
+
+> Eine richtige Zerlegung mit einem irreführenden Namen ist schwerer zu
+> korrigieren als eine falsche — sie stimmt ja, sie zeigt nur in die falsche
+> Richtung.
+
+Für die 397 Aufrufstellen im Korpus heißt das: wer eine davon versteht, muss
+nicht mehr fragen *welche* Felder, sondern nur noch **wie viele Bytes** — und
+das steht als Zahl direkt davor.

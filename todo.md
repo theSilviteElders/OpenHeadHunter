@@ -49906,3 +49906,47 @@ Gedächtnisdateien, die die Funktion als blinden Fleck führen, sind damit
 Nicht behauptet wird, *welche* Struktur an `r1`/`r2` hängt — das bleibt
 aufrufstellenspezifisch. Aber die Frage „was tut diese Funktion hier" ist
 von einer Ausgrabung zu einem Blick auf `mov #n,r0` geschrumpft.
+
+## (613) Der Befund angewandt — und eine alte Schlussfolgerung ein zweites Mal bestätigt
+
+(612) hat 702 Aufrufstellen vermessen. Ein Befund, der nur in `todo.md`
+steht, ändert nichts; also die Stellen gesucht, die `FUN_8c123e20` noch als
+blinden Fleck führen. Es sind vier, und zwei davon waren committbar.
+
+### `src/apt_loader.h`
+
+Dort stand über die sechs `int32` eines ActionPoint-Eintrags:
+
+> „exact semantic split unconfirmed — `FUN_8c018480`'s own copy of these into
+> the live pool record happens via two **opaque** `FUN_8c123e20()` calls the
+> decompiler couldn't resolve args for"
+
+Beide Aufrufe tragen `r0 = 0xc`:
+
+```
+0x8c0184b8: r0=0xc      0x8c0184d8: r0=0xc
+```
+
+**Zweimal 12 Byte — zwei Vec3.**
+
+### Zwei Wege, ein Ergebnis
+
+`docs/formats.md` hatte dieselbe Aussage schon 2026-07-23 hergeleitet, über
+„strukturelle Elimination": aus der Nutzung der Parameter geschlossen, ohne
+die Kopie zu lesen. Jetzt steht sie auch als Zahl im Aufruf.
+
+> Eine Schlussfolgerung, die auf einem zweiten, unabhängigen Weg dasselbe
+> ergibt, ist mehr wert als eine, die man nur schärfer formuliert. Der erste
+> Weg war richtig — aber er musste die Last allein tragen, und das wusste er
+> von sich selbst nicht.
+
+Was die Größe **nicht** sagt: welcher der beiden Vec3 die Position ist und
+welcher die Richtung. `r0` misst Bytes, nicht Bedeutung; die semantische
+Aufteilung bleibt offen und steht weiter so da.
+
+### Die anderen beiden
+
+`src/asb_api.c` führt die Funktion an einer Stelle noch als „no args,
+unexamined" (Zeile 22381) — an einer anderen (23311) steht bereits das
+Gegenteil. Die Datei gehört zum Arbeitsstand des Nutzers und wird hier nicht
+committet; die Korrektur ist damit hier vermerkt statt dort eingetragen.

@@ -28,12 +28,22 @@
 //                             in real files (tens of thousands, matching
 //                             other in-level world coordinates) confirm
 //                             these are two 3-float groups (position +
-//                             a second vec3, exact semantic split
-//                             unconfirmed -- FUN_8c018480's own copy of
-//                             these into the live pool record happens via
-//                             two opaque FUN_8c123e20() calls the
-//                             decompiler couldn't resolve args for, same
-//                             caveat already noted for API[462]).
+//                             a second vec3).
+//                             (613) NICHT MEHR "opaque": `FUN_8c018480`
+//                             kopiert sie mit zwei `FUN_8c123e20`-Aufrufen,
+//                             und die Funktion ist seit todo.md (611) ein
+//                             BLOCKKOPIERER von `r0` Bytes. Beide Aufrufe
+//                             tragen `r0 = 0xc`:
+//                                 0x8c0184b8: r0=0xc
+//                                 0x8c0184d8: r0=0xc
+//                             Also zweimal 12 Byte -- zwei Vec3, direkt
+//                             gemessen. Was eine fruehere Sitzung ueber
+//                             "strukturelle Elimination" erschlossen hatte
+//                             (docs/formats.md), steht damit auch als Zahl
+//                             im Aufruf. Die semantische Aufteilung
+//                             (Position gegen Richtung) bleibt offen -- die
+//                             Groesse sagt, WIE VIEL kopiert wird, nicht
+//                             wofuer es steht.
 //     int32  type_id
 //   uint32 reserved_count2 -- always equals reserved_count in every real sample
 //   uint32 zone_count       -- independent of entry_count (NOT the same value)

@@ -49950,3 +49950,59 @@ Aufteilung bleibt offen und steht weiter so da.
 unexamined" (Zeile 22381) — an einer anderen (23311) steht bereits das
 Gegenteil. Die Datei gehört zum Arbeitsstand des Nutzers und wird hier nicht
 committet; die Korrektur ist damit hier vermerkt statt dort eingetragen.
+
+## (614) Die dritte Funktion der Familie — und die Größen überlappen sich nicht
+
+`FUN_8c123eb8` liegt neben den beiden aus (611)/(612), hat dieselbe
+Registerkonvention (`r0`, `r1`, `r2`) und wird in `asb_api.c` als
+„forward_second_arg_to_0x123eb8 (tentative, low confidence)" geführt. Also
+gelesen:
+
+```c
+end = src + n;
+while (end >= src+1) {
+    dst[0] = src[0];  src += 2;
+    if (end < src) break;
+    dst[1] = ...;     dst += 2;
+}
+```
+
+Eine **Kopierschleife, zwei Worte je Durchgang** — dieselbe Signatur
+`(n Bytes, ziel, quelle)`, nur nicht entrollt. `case 0: return;` kopiert
+nichts.
+
+### Die drei zusammen sind ein `memcpy`
+
+```
+FUN_8c123e20   500 Stellen   12, 20, 44 B          ungerade Wortzahl
+FUN_8c123e14   202 Stellen   8, 16, 24, 32, 40, 48 gerade Wortzahl
+FUN_8c123eb8    32 Stellen   68 … 3128 B           Schleife
+```
+
+**Die Größenbereiche überlappen sich nicht.** Die entrollte Fassung reicht
+bis 64 Byte, die Schleife beginnt bei 68. Über 734 Aufrufstellen keine
+einzige Ausnahme.
+
+> Zwei Funktionen, die dasselbe tun und sich die Größen sauber aufteilen,
+> sind keine zwei Funktionen. Es ist **ein `memcpy` mit einem schnellen Pfad
+> für kleine feste Größen** — und die Aufteilung nach Parität ist die
+> Innerei dieses Pfads, nicht eine Bedeutung.
+
+### Zwei Nebenbefunde
+
+**`0x7c` = 124 Byte, zehnmal.** Das ist die Satzgröße des Türmoduls aus
+(608). Zehn Stellen kopieren einen ganzen Türsatz.
+
+**`api_071`s Aufrufstelle kopiert 0xc38 = 3128 Byte.** Das Etikett
+„forward_second_arg_to_0x123eb8" beschreibt damit nicht, was dort geschieht
+— `FUN_8c0223ac` macht eine Blockkopie von gut drei Kilobyte. Das Etikett
+trug selbst den Vorbehalt „tentative, low confidence"; er war berechtigt.
+Was `FUN_8c0223ac` insgesamt tut, ist damit nicht beantwortet, nur die
+Beschreibung des einen Aufrufs berichtigt.
+
+### Wofür das gut ist
+
+Drei Funktionen, die in den Kommentaren dieses Projekts als blinde Flecken
+geführt wurden, sind zusammen eine einzige, vollständig verstandene
+Bibliotheksroutine. Bei jeder der 734 Stellen steht die Antwort als
+`mov #n,r0` unmittelbar vor dem Sprung.

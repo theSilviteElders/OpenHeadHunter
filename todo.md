@@ -50426,3 +50426,101 @@ Von den zehn dünnen Fällen aus (615) sind jetzt sechs erledigt (23, 29, 80,
 Kommentare nennen ehrlich nur die Form der Pops (`pop_ref_push_null`,
 `pop_float_discard`), was kein erfundenes Etikett ist, sondern eine
 unbeantwortete Frage.
+
+## (620) Die restlichen fünf: vier waren nie etwas, und der fünfte stand seit Monaten in der eigenen Doku
+
+(619) hat die Arbeitsliste aus (615) auf fünf Fälle verkürzt: 157, 158, 189,
+336, 385. Deren Kommentare nannten ehrlich nur die Form der Pops — kein
+erfundenes Etikett, aber eine unbeantwortete Frage. Sie ist jetzt beantwortet,
+und alle fünf sind erledigt.
+
+**Aufrufstellen im Korpus (456 `.ASB`, entdoppelt 217): bei allen fünf keine.**
+
+### 157 und 158 sind dieselbe Funktion
+
+Der Port nannte sie verschieden — `pop_ref_push_null` gegen
+`pop_ref_push_zero (confirmed)` —, als wären es zwei Dinge. Byteweise
+verglichen unterscheiden sich `FUN_8c023c6e` und `FUN_8c023c9c` in **genau
+vier Bytes**, und das sind die zwei Literalpool-Verweise. Die Zieladressen
+dahinter sind beide Male dieselben:
+
+```
+sts.l  pr,@-r15 ; add #-4,r15 ; mov.l r4,@r15
+jsr    FUN_8c0dc162      <- pop (Referenz)
+mov    #0,r4
+jsr    FUN_8c0dc18a      <- push (0)
+add    #4,r15 ; lds.l @r15+,pr ; rts
+```
+
+Zwei Namen für eine Sache ist derselbe Widerspruch wie zwei Sachen unter
+einem Namen — nur andersherum, und deshalb schwerer zu bemerken.
+
+### Der Rahmen sagt, ob Code *entfernt* wurde oder nie da war
+
+Das ist der Unterschied, der diese Gruppe von API[549] aus (619) trennt.
+Dort legt `FUN_8c0d1732` **36 Byte** Rahmen an und gibt sie in der nächsten
+Instruktion wieder frei: ein Fossil, das von entferntem Code erzählt.
+
+Hier nicht:
+
+| API | Rahmen | Was drinsteht |
+|-----|--------|---------------|
+| 157 | 4 B | nur die Ablage des Skriptzeigers |
+| 158 | 4 B | dito |
+| 336 | 8 B | Skriptzeiger + **ein** toter Zwischenwert |
+| 385 | 8 B | dito |
+
+API[336] holt einen Float (`FUN_8c0dc178`) und legt ihn mit `fmov.s fr0,@r15`
+in eine Ortsvariable, die niemand liest; API[385] dasselbe mit `mov.l r0,@r15`
+nach `FUN_8c0dc162`. **Kein Fossil, kein ausstehender Rumpf.** Die
+Umsetzungen im Port sind vollständig, nicht offen.
+
+> Nebenbei: `0xff0a` konnte capstone nicht dekodieren. SH-4 `FMOV.S FRm,@Rn`
+> ist `1111 nnnn mmmm 1010`, hier n=15, m=0. **Bei der FPU lügt nicht nur
+> Ghidra** — ein Disassembler, der eine Instruktion ausläßt, sieht aus wie
+> eine Funktion, die dort endet.
+
+### API[189] ist der Getter zu API[186]
+
+Als einziger der fünf hat er Inhalt:
+
+```c
+enemy = pop_int();
+if (*(int*)(enemy + 0x15c) == 0) push(-1);
+else                             push(*(int*)(enemy + 0x11c));
+```
+
+Beide Feldnummern sind in diesem Projekt seit Monaten belegt, und zwar
+**zusammen**: `FUN_8c05ba96`, der Rumpf von API[186]/`set_enemy_ai_state`,
+schreibt auf demselben Zeiger
+
+```c
+*(enemy + 0x15c) = 1;          // scharfschalten
+*(enemy + 0x11c) = state_id;   // die Zustands-/Zielnummer 1..0x36
+```
+
+`+0x11c` ist die Zustands-ID des Gegner-Zustandsautomaten — 54 Fälle, alle
+benannt —, `+0x15c` die Flagge, auf die der Zielverteiler wartet, bevor er
+überhaupt läuft. **API[189] ist also `get_enemy_ai_state`**: dieselben zwei
+Felder, derselbe Satz, andere Richtung. Das `-1` heißt nicht „Fehler",
+sondern „dieser Gegner hat noch keinen Zustand".
+
+„get_owner_id" war frei erfunden. Die Antwort lag die ganze Zeit in der
+eigenen Doku — gesucht wurde sie erst, als das Etikett angezweifelt wurde.
+
+### Bilanz der Liste aus (615)
+
+Alle zehn dünnen Fälle sind erledigt: **23, 29, 80, 157, 158, 189, 336, 385,
+549, 599**. Davon
+
+* **1 echter Fehler behoben** — API[29] gab eine feste 0 zurück, wo ein
+  Objekt hingehörte (619).
+* **2 Etiketten waren frei erfunden** — „ai_alert_op" (549), „get_owner_id"
+  (189); zwei weitere behaupteten ein falsches Sachgebiet („set_anim_flags"
+  23, „set_mission_flag" 599).
+* **6 sind schon im Original hohl oder unerreichbar** — und gehören damit
+  auf keine Arbeitsliste mehr, statt dort als „nicht umgesetzt" zu stehen.
+
+Der Ertrag ist nicht die eine Korrektur, sondern die Sortierung: ein Handler,
+der nichts tut, weil das Original nichts tut, ist **fertig** — und war bisher
+von einem, der wirklich fehlt, nicht zu unterscheiden.

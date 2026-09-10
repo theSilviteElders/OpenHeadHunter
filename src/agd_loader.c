@@ -620,7 +620,7 @@ static int agd_attach_manifest_clips(GameObject *obj, const char *model_path)
 
 int agd_dyno_spawn_all(const AgdFile *file)
 {
-    int aad_dyno = 0;
+    int aad_dyno = 0, nospace = 0;
     int linked = 0, linked_missing = 0;   /* ASLF script wiring, reported below */
     agd_dyno_reset();
     if (!file || file->dyno_count <= 0) return 0;
@@ -662,8 +662,11 @@ int agd_dyno_spawn_all(const AgdFile *file)
         GameObject *obj = objman_create_from_aob(mgr, path,
                                                  d->pos[0], d->pos[1], d->pos[2], 1.0f);
         if (!obj) {
-            fprintf(stderr, "[agd] DYNO spawn failed: %s\n", d->object_name);
-            missing++;
+            /* (605) siehe die DOOR-Schleife: NULL heisst hier "kein
+             * Objektplatz", nicht "Modell fehlt". */
+            fprintf(stderr, "[agd] DYNO: kein Objektplatz mehr fuer %s\n",
+                    d->object_name);
+            nospace++;
             continue;
         }
 
@@ -799,6 +802,9 @@ int agd_dyno_spawn_all(const AgdFile *file)
     if (aad_dyno)
         fprintf(stderr, "[agd] DYNO: %d Objekt(e) haben ihre Zustandsclips aus "
                 "einer .AAD bekommen\n", aad_dyno);
+    if (nospace)
+        fprintf(stderr, "[agd] DYNO: %d Datensatz/Datensaetze ohne Objektplatz "
+                "-- MAX_OBJECTS erreicht, kein fehlendes Modell\n", nospace);
     fprintf(stderr, "[agd] DYNO: %d record(s), %d spawned, %d unresolved\n",
             g_dyno_count, spawned, missing);
     return g_dyno_count;
@@ -905,7 +911,7 @@ int agd_resolve_object_model(const char *prefix, const char *name,
 
 int agd_door_spawn_all(const AgdFile *file)
 {
-    int aad_doors = 0;
+    int aad_doors = 0, nospace = 0;
     agd_door_reset();
     if (!file || file->door_count <= 0) return 0;
 
@@ -948,8 +954,15 @@ int agd_door_spawn_all(const AgdFile *file)
         GameObject *obj = objman_create_from_aob(mgr, path,
                                                  d->pos[0], d->pos[1], d->pos[2], 1.0f);
         if (!obj) {
-            fprintf(stderr, "[agd] DOOR spawn failed: %s\n", d->mesh_name);
-            missing++;
+            /* (605) GETRENNT gezaehlt: `objman_create_from_aob()` gibt nur
+             * dann NULL, wenn kein Objektplatz mehr frei ist -- das Modell
+             * ist an dieser Stelle schon aufgeloest. Vorher lief beides in
+             * denselben Zaehler und wurde als "unresolved" gemeldet; das
+             * las sich wie ein fehlendes Asset und schickte die Suche in
+             * die falsche Richtung. */
+            fprintf(stderr, "[agd] DOOR: kein Objektplatz mehr fuer %s\n",
+                    d->mesh_name);
+            nospace++;
             continue;
         }
 
@@ -1018,6 +1031,9 @@ int agd_door_spawn_all(const AgdFile *file)
     if (aad_doors)
         fprintf(stderr, "[agd] DOOR: %d Tuer(en) haben ihre Zustandsclips aus "
                 "einer .AAD bekommen\n", aad_doors);
+    if (nospace)
+        fprintf(stderr, "[agd] DOOR: %d Datensatz/Datensaetze ohne Objektplatz "
+                "-- MAX_OBJECTS erreicht, kein fehlendes Modell\n", nospace);
     fprintf(stderr, "[agd] DOOR: %d record(s), %d spawned, %d unresolved\n",
             g_door_count, spawned, missing);
     return g_door_count;

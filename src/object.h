@@ -6,7 +6,25 @@
 #include "aob_loader.h"
 #include "aoa_loader.h"
 
-#define MAX_OBJECTS 4096
+/* (605) 4096 war zu klein, und zwar messbar: drei Level sprengen die
+ * Grenze schon beim Laden ihres `.ASW`.
+ *
+ *     FACTORYAREA_NIGHT  7743 OBJS-Marken
+ *     RACE               6944
+ *     FACTORYAREA        6903
+ *     BEACHAREA          3568   <- passte, deshalb fiel es nie auf
+ *     alle uebrigen      <= 485
+ *
+ * Was danach kam, scheiterte still: in FACTORYAREA meldete die
+ * DYNO-Schleife `42 record(s), 0 spawned, 42 unresolved` -- und
+ * "unresolved" las sich wie ein fehlendes Modell, obwohl die Modelle da
+ * waren und nur kein Platz mehr. Die eigentliche Meldung stand daneben und
+ * hiess `[obj] max objects reached (4096)`.
+ *
+ * 8192 deckt den groessten gemessenen Fall mit Luft nach oben; die
+ * Verwaltung waechst dabei nur um das Zeigerfeld (8 KB auf 64-Bit), die
+ * Objekte selbst liegen ohnehin einzeln im Speicher. */
+#define MAX_OBJECTS 8192
 
 // Bit flags for object flags field
 #define OBJ_FLAG_ACTIVE           (1u << 0)

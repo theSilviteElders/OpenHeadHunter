@@ -49409,3 +49409,79 @@ hätte die Änderung wie eine Nulländerung ausgesehen — genau die Falle aus
 dieser Änderung; hier notiert, damit er nicht wieder untergeht.
 
 `asset_debug --selftest` weiter grün, ebenso pause/obj/opt.
+
+## (605) Zwei verschiedene 4096 — und die, nach der es aussah, war die falsche
+
+(604) endete mit einem Nebenbefund: FACTORYAREA löst keinen einzigen DYNO
+auf, `42 record(s), 0 spawned, 42 unresolved`. Das Wort „unresolved" war
+schon der erste Irrweg — die Modelle waren da.
+
+### Die Spur, und wo sie fast falsch abbog
+
+`objman_create_from_aob()` gibt nur dann NULL zurück, wenn `objman_alloc()`
+keinen Platz mehr hat. `MAX_OBJECTS` stand auf **4096**, und der Lader
+meldete „(4096 objects)" — das passte so gut, dass ich es angehoben habe.
+
+Es half nicht. Denn die Grenze, die riss, war eine **andere Zahl mit
+demselben Wert**:
+
+```
+[mem] alloc(N) FAILED: no free entries (max 4096)      2808 mal
+```
+
+`MEM_MAX_ENTRIES` in `sdk/include/memory.h` — die Zahl der
+**Verwaltungseinträge** des Allokators, nicht die der Objekte. Jeder
+`GameObject` belegt einen.
+
+> **Zwei voneinander unabhängige Grenzen mit demselben Wert sehen aus wie
+> eine.** Der Beleg, der das trennt, stand die ganze Zeit im Log — nur eine
+> Zeile neben dem, wonach ich gegriffen hatte, und ich hatte sie
+> weggefiltert.
+
+Und der Pool war die dritte: 4096 × 584 B = 2,4 MB von 4 MB. Die fehlenden
+2808 Objekte hätten ihn ebenfalls gesprengt. Alle drei sind mitgewachsen.
+
+### Gemessen statt geschätzt
+
+`mem_peak_entries()`/`mem_peak_bytes()` schreiben jetzt den Höchststand mit;
+`HH_MEM_PEAK=1` meldet ihn:
+
+```
+FACTORYAREA   6946 Eintraege von 16384,  4223168 von 16777216 Bytes
+RACE          6945 Eintraege von 16384,  4222560 von 16777216 Bytes
+BEACHAREA     3604 Eintraege von 16384,  2191232 von 16777216 Bytes
+```
+
+Die neuen Größen (16384 Einträge, 16 MB) sind damit belegt und nicht
+gegriffen — und die nächste Grenze reißt nicht mehr stumm.
+
+### Was jetzt im Level steht
+
+```
+FACTORYAREA vorher   4096 Objekte,  0 von 42 DYNO,   0 animiert
+FACTORYAREA nachher  6903 Objekte, 42 von 42 DYNO,  26 animiert
+                     24 davon mit Clips aus einer .AAD
+```
+
+Aus einem Level, in dem der Port **nichts** animierte, sind 26 animierte
+Objekte geworden — `GATEBOM_BA_OPEN.AOA` und `FusionSign.AOA` inbegriffen.
+25 der 26 sind verschoben, (600) wirkt hier also gleich mit.
+
+### Berichtigung an (603)
+
+Dort stand, `FUSIONSIGN` sei ein ungenutztes Asset: „das Modell steht gar
+nicht im Level", belegt mit `grep` im `.ASW` (0 Treffer) samt Kontrollzeile.
+Der grep stimmte, die Kontrolle stimmte, der **Schluss war zu breit**: das
+Modell steht nicht im `.ASW`, aber sehr wohl im Level — als DYNO-Datensatz
+in der `.AGD`. Es wurde nur nie gespawnt, weil kein Platz mehr war.
+
+> Eine Kontrolle beweist, dass das Werkzeug funktioniert. Sie sagt nichts
+> darüber, ob man die richtige Datei durchsucht hat.
+
+### Zähler getrennt
+
+`agd_loader.c` warf „Modell nicht gefunden" und „kein Objektplatz" in
+denselben Zähler und meldete beides als „unresolved". Jetzt sind es zwei
+Meldungen; die zweite nennt `MAX_OBJECTS` beim Namen.
+
+Alle Selbsttests grün, `asset_debug --selftest` ebenfalls.

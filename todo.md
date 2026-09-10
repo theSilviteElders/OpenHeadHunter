@@ -50181,3 +50181,61 @@ weiter sofort.
 
 Keine Codeänderung: der Port hält die Grad im Kameraslot und rechnet in
 `camera.c` um — dieselbe Aufteilung, nur an anderer Stelle.
+
+## (618) Das Skript sagt dasselbe wie das ROM — und meine „138 Aufrufstellen" waren 3
+
+(616) hat die Einheit aus dem SDK-Kern entschieden (π/4-Bereichsreduktion).
+Ein zweiter, unabhängiger Beleg lag die ganze Zeit im Korpus: **was die
+Skripte an `cos`/`sin` übergeben.**
+
+### `DECOY.ASB`, Befehl 85–112
+
+```
+PUSH_FLT 2
+PUSH_FLT 3.14159        <- pi, als Literal im Bytecode
+FLT_MUL                 -> 2pi
+DEREF <var>  CALL_API 11 (int->float)
+FLT_MUL                 -> 2pi * i
+PUSH_FLT 3   FLT_DIV    -> 2pi * i / 3
+CALL_API 78             (sin)
+PUSH_FLT 3   FLT_MUL
+STORE
+```
+
+Und dieselbe Gestalt für `cos` zwei Befehle weiter, sowie in
+`DSO_GRENADE.ASB` mit `2π·i/5`.
+
+**Der Winkel ist `2π·i/n`.** Ein Skript, das π als Literal aufschreibt und
+durch die Anzahl teilt, rechnet im Bogenmaß — daran ist nichts zu deuten.
+
+Das ROM sagte es über eine Konstante im libm-Kern, das Skript sagt es über
+eine Konstante im Bytecode. **Zwei Quellen, die nichts voneinander wissen.**
+
+### Was der Fehler bewirkt hat
+
+Die drei Zeilen setzen drei Objekte auf einen Kreis vom Radius 3 —
+gleichmäßig verteilt, 120° auseinander. Mit der Umrechnung des Ports wurde
+aus `2π/3 ≈ 2,09` der Wert `0,0366`: **alle drei Köder lagen fast auf
+demselben Punkt.** Bei der Granate dasselbe mit fünf Splittern.
+
+### Berichtigung an (616)
+
+Dort steht „138 Aufrufstellen in 3 Skripten". Die 138 stammt aus
+`api_string_args.py` und zählt **Archivkopien** — dieselbe Falle, die
+`project_wiring_inventory` für die `scr`-Spalte festhält. Tatsächlich sind es
+**drei verschiedene Skripte mit je einem `cos` und einem `sin`**:
+
+```
+DECOY.ASB  DSO_GRENADE.ASB  DSO_XMUSTCAN.ASB
+```
+
+Die Wirkung wird dadurch nicht kleiner — Köder und Granatsplitter sind
+sichtbar —, aber die Zahl war falsch, und eine falsche Zahl in einer
+Begründung ist eine falsche Begründung.
+
+### Was ich nicht getan habe
+
+Die drei Skripte laufen erst, wenn ein Köder geworfen oder eine Granate
+gezündet wird; in einem passiven Kopflos-Lauf feuert keines. **Ich habe die
+Streuung nicht im Bild gesehen** — die Korrektur steht auf zwei
+unabhängigen Belegen, nicht auf einer Beobachtung.

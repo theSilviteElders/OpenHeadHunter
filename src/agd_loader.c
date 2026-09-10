@@ -1431,18 +1431,36 @@ void agd_door_tick(void)
      *      benennt. Die Achse einer Tuer haengt also am Texturssatz ihrer
      *      ersten qualifizierenden Oberflaeche.
      *
-     *   3. WAS WIRKLICH FEHLT, und nur das: `FUN_8c055a68` reicht den
-     *      Vektor nicht selbst an eine Transformation, sondern sucht das
-     *      Objekt in einer Tabelle bei `0x8c2338b8` (Schrittweite 8) und
-     *      ruft bei einem Treffer `FUN_8c123e20(vektor)` -- den
-     *      17-Eintraege-Verteiler aus todo.md (409). Ob daraus eine
-     *      Verschiebung ENTLANG oder eine Drehung UM die Achse wird,
-     *      entscheidet der Eintrag, und der ist ungelesen. Und der Port
-     *      haelt `texturssatz+0x14` nicht: `AOBTexa` kennt Bilder und
-     *      Abspielliste, aber keinen Waehler je Oberflaeche.
+     *   3. WAS WIRKLICH FEHLT -- BERICHTIGT IN (608). Der Punkt stand hier
+     *      falsch: "ob Verschiebung ENTLANG oder Drehung UM die Achse,
+     *      entscheidet der Verteilereintrag". `FUN_8c123e20` entscheidet
+     *      gar nichts -- es KOPIERT FELDER (die letzten 17-K von 16 festen
+     *      Paaren, todo.md (409)). Im Maschinencode von `FUN_8c055a68`:
+     *
+     *          r1 = index * 124 + 0x8c234018     Ziel: der Tuersatz
+     *          r2 = param_2                      Quelle: der Achsvektor
+     *          r0 = 12                           Waehler
+     *          jsr FUN_8c123e20
+     *
+     *      Die Achse wird also nur in einen 124-Byte-Satz GESCHRIEBEN.
+     *      (Auch die Tabellenadresse stand falsch: `0x8c233eb8`, nicht
+     *      `0x8c2338b8` -- `-0x73dcc148` unsigned gelesen.)
+     *
+     *      Wer den Satz LIEST, ist `FUN_8c055c38`, der Bildtakt des
+     *      Tuermoduls: er laeuft ueber `DAT_8c14b0a8` Eintraege, holt das
+     *      Objekt aus `0x8c233eb8 + i*8` und den Satz aus
+     *      `0x8c234018 + i*0x7c`. UND GENAU DORT sitzt das
+     *      CONCAT44-Rauschen, das die urspruengliche Absage meinte -- nur
+     *      hatte sie es der Achswahl zugeschrieben statt dem Anwender.
+     *
+     *      Offen ist also EINE Frage: was rechnet `FUN_8c055c38`? Das
+     *      braucht den Opcode-Scan aus [[project_sh4_rom_ground_truth]],
+     *      nicht Ghidras C. Und der Port haelt `texturssatz+0x14` nicht:
+     *      `AOBTexa` kennt Bilder und Abspielliste, aber keinen Waehler je
+     *      Oberflaeche.
      *
      * Zwei von drei Bausteinen liegen also da, und die Absage gilt nur
-     * noch fuer den dritten. Der Zustand laeuft weiter, die Geometrie
+     * noch fuer den dritten -- und der ist seit (608) genau benannt. Der Zustand laeuft weiter, die Geometrie
      * steht weiter still -- aber die naechste Sitzung weiss, wo sie
      * ansetzt. `agd_door_value()` liefert die Zahl.
      *

@@ -49263,3 +49263,75 @@ zugleich, warum die Zahl so weit oben steht und die gemessene so weit unten:
 Das ist der eigentliche Befund dieses Schrittes und größer als (600): nicht
 die Abbildung war das Nadelöhr, sondern dass kaum ein Objekt je eine
 Animation bekommt.
+
+## (603) Warum der Port fast nichts animiert — zu drei Vierteln liegt es an den Daten
+
+(602) endete mit dem Befund, der größer war als sein Anlass: 0 bis 7 Objekte
+je Szene tragen einen Clip, bei 356 bis 2699 Objekten mit Modell. Diese
+Frage ist jetzt beantwortet, und die Antwort ist überwiegend **kein
+Portfehler**.
+
+### Alle 1550 Clipdateien, nach Auffindbarkeit sortiert
+
+Der Port lädt Animationen in `asw_loader.c` blind mit
+`OBJECT\<name>.AOA` / `.AIA` neben dem Modell. Gegen den Bestand gehalten:
+
+| | Zahl | |
+|---|---:|---|
+| gleichnamiges `.AOB` daneben | **212** | die Regel des Ports kann sie finden |
+| `<Modellname>` + Suffix | **49** | sie kann sie **nie** finden |
+| weder noch | **1289** | Figurenclips, vom Skript **namentlich** geladen |
+
+Die Suffixe sind keine Zufallsnamen: `_OPEN` (13×), `_DOWN` (12×), `_CLOSE`,
+`_STAND`, `_WALK`, `_GRENADE_MID`, `_LASER_MID` … — **Zustände**, die jemand
+auslöst. Das ROM fragt sie mit dem vollen Namen an
+(`FUN_8c0bcf24(objekt, 0, <verzeichnis>, <name>)`, Pfad
+`Object\<verzeichnis><name>.aoa`); den Namen kennt das auslösende System,
+nicht der Lader. Das ist die **eine echte Lücke** dieser Zählung.
+
+### Je Level, und der Port trifft, was er treffen kann
+
+```
+              exakt  suffix  weder      Port animiert
+BEACHAREA         0       2     23      1  (nur Jack)
+FACTORYAREA       1       2     23      0
+ANGELA_F1         2       0     10      2
+S27_HQ_1          1       0      4      7
+```
+
+In ANGELA_F1 stimmt es auf die Datei: zwei exakte Treffer, zwei animierte
+Objekte, und die Sonde nennt die Pfade —
+`OBJECT\AngelasPlace\AngelaAtBar.AOA`. Daran sieht man auch, warum es
+funktioniert: der Objektname aus dem `.ASW` trägt sein Verzeichnis mit.
+
+### Die eine Abweichung, und warum sie keine ist
+
+FACTORYAREA hat einen exakten Treffer (`FUSIONSIGN.AOA` neben
+`FUSIONSIGN.AOB`) und animiert **nichts**. Das sah nach einer Lücke aus.
+
+```
+grep -aoic FUSIONSIGN   assets/FACTORYAREA/.../FACTORYAREA.ASW  -> 0
+grep -aoic FACTORYAREA  (Kontrolle, derselbe Aufruf)            -> 2
+```
+
+Das Modell steht **gar nicht im Level**. Ein ungenutztes Asset, kein
+Ladefehler — und ohne die Kontrollzeile hätte die 0 genauso ausgesehen wie
+ein kaputtes grep.
+
+### Was daraus folgt
+
+Die 23 „weder noch"-Clips in BEACHAREA sind Jacks Motorrad-Satz
+(`STRAIGHT`, `FORWARDTURNLEFTLEANRIGHT`, …) — sie gehören einer Figur, die
+das Skript bedient, nicht der Levelgeometrie. Deshalb ist „der Port animiert
+fast nichts" für Levelobjekte **weitgehend richtig so**: es gibt kaum welche.
+
+Offen und benannt: die **49 zustandsbenannten Clips**. Sie brauchen kein
+besseres Suchmuster, sondern ein System, das `_OPEN`/`_DOWN` auslöst — bei
+`GATEBOM_BA` und `DISPENSER` also die Tür-/Behälter-APIs
+([[project_agd_door_item_registry]]). Ein Lader, der stattdessen einfach
+Suffixe durchprobierte, würde die Reihenfolge erfinden, in der Zustände
+eintreten.
+
+`src/anim_slot_check.c` nennt jetzt zusätzlich die **verschiedenen
+Clipdateien in Gebrauch**, nicht nur die Objektzahl — eine Zahl, die zwischen
+„nichts angehängt" und „einer für viele" unterscheidet.

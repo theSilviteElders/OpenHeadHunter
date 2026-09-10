@@ -88,6 +88,29 @@ void anim_slot_check(void)
     fprintf(stderr, "[animslot] nach %d Bildern: %d Objekte mit Modell, %d davon "
             "mit Clip: %d unveraendert, %d VERSCHOBEN, %d ohne Slots\n",
             frames, with_model, with_anim, ident, shifted, noslots);
+
+    /* (603) Und die zweite Frage, die (602) aufgeworfen hat: der Port
+     * animiert fast nichts -- liegt das am Anhaengen oder am Bestand?
+     * Dafuer zaehlt es nicht die OBJEKTE, sondern die VERSCHIEDENEN
+     * Clipdateien, die ueberhaupt in Gebrauch sind. Ein Level mit 26
+     * Clipdateien und 0 benutzten sagt etwas anderes als eines mit 5
+     * Dateien und 5 benutzten. */
+    {
+        const char *seen[64];
+        int nseen = 0, j;
+        for (i = 0; i < MAX_OBJECTS; i++) {
+            const GameObject *o = mgr->slots[i];
+            const char *p;
+            if (!o || !o->anim || o->anim->clip_count <= 0) continue;
+            p = o->anim->path;
+            if (!p || !*p) continue;
+            for (j = 0; j < nseen; j++) if (!strcmp(seen[j], p)) break;
+            if (j == nseen && nseen < 64) seen[nseen++] = p;
+        }
+        fprintf(stderr, "[animslot] %d verschiedene Clipdatei(en) in Gebrauch:\n",
+                nseen);
+        for (j = 0; j < nseen; j++) fprintf(stderr, "[animslot]   %s\n", seen[j]);
+    }
     if (shifted > 0)
         fprintf(stderr, "[animslot] groesster Versatz %d Knoten bei '%s' -- "
                 "diese Objekte posierte der Port vor (600) daneben\n",

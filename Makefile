@@ -113,7 +113,7 @@ AOB_VIEWER_OBJS := \
 
 .PHONY: all clean
 
-all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview aob_walk aoa_walk acm_walk adp_walk
+all: headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview aob_walk aoa_walk acm_walk adp_walk asset_debug
 
 headhunter: $(SDK_OBJS) $(SRC_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -151,6 +151,23 @@ tools/adp_walk.o: tools/adp_walk.c
 
 adp_walk: tools/adp_walk.o sdk/impl/audio64.o sdk/impl/adpcm.o sdk/impl/adx.o
 	$(CC) $(CFLAGS) -o $@ $^ $(shell pkg-config --libs sdl2) -lm
+
+# asset_debug -- interaktives Sichtgeraet fuer .AOB/.AOA, .ADP und .4XM
+# (todo_2026-10-09.md). Haengt am FREISTEHENDEN Leser aus
+# sdk/external/aob_viewer -- der Lader des Spiels kennt nur Archivpfade, nicht
+# das entpackte assets/. Der .ADP-Dekoder kommt dagegen aus sdk/impl (derselbe
+# Weg, den das Spiel geht); dessen Archivschicht wird im Werkzeug mit
+# Attrappen erfuellt, wie in tools/adp_walk.c. Der Film laeuft ueber ffmpeg
+# als Unterprozess -- daher keine libav-Bauabhaengigkeit.
+tools/asset_debug.o: tools/asset_debug.c $(AOB_VIEWER_HEADERS) $(SDK_HEADERS)
+	$(CC) $(CFLAGS) -I$(AOB_VIEWER_DIR) -Isdk/include -Isrc -c -o $@ $<
+
+asset_debug: tools/asset_debug.o \
+    $(AOB_VIEWER_DIR)/aob_parser.o $(AOB_VIEWER_DIR)/aob_anim.o \
+    $(AOB_VIEWER_DIR)/renderer.o $(AOB_VIEWER_DIR)/shader.o \
+    sdk/impl/pvr_texture.o sdk/impl/audio64.o sdk/impl/adpcm.o sdk/impl/adx.o \
+    src/config.o src/paths.o
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 tools/txt_walk.o: tools/txt_walk.c
 	$(CC) $(CFLAGS) -Isrc -c -o $@ $<
@@ -195,4 +212,4 @@ tools/aob_preview.o: tools/aob_preview.c $(SRC_HEADERS) $(SDK_HEADERS)
 	$(CC) $(CFLAGS) -Isdk/include -Isrc -c -o $@ $<
 
 clean:
-	rm -f headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS) tools/pvr_to_ppm.o tools/font_preview.o tools/aob_preview.o tools/scene_preview.o
+	rm -f headhunter aob_viewer pvr_to_ppm font_preview aob_preview scene_preview asset_debug $(SDK_OBJS) $(SRC_OBJS) $(AOB_VIEWER_OBJS) tools/pvr_to_ppm.o tools/font_preview.o tools/aob_preview.o tools/scene_preview.o tools/asset_debug.o

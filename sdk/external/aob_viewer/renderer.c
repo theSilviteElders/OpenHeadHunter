@@ -582,18 +582,38 @@ void renderer_free(aob_scene_t *scene)
  * standalone .AOB carries no cell -- so a viewer can only ever supply stand-ins.
  * Two lights are enough to read shape; the remaining rows stay zero, which max()
  * discards exactly as the hardware pad rows do. */
+static const float DEFAULT_LIGHTS[4][4] = {
+    /* key, upper-front-right */ {  0.359f,  0.717f,  0.538f, 0.20f },
+    /* fill, from behind      */ { -0.065f, -0.098f, -0.327f, 0.20f },
+    { 0.0f, 0.0f, 0.0f, 0.0f },
+    { 0.0f, 0.0f, 0.0f, 0.0f },
+};
+#define DEFAULT_LIGHT_FLOOR 0.30f
+
+/* Von renderer_set_lights() gesetzte Ersatzwerte. Solange niemand sie setzt,
+ * verhaelt sich diese Datei exakt wie vorher -- aob_viewer ruft sie nie. */
+static float g_lights[4][4];
+static float g_light_floor = DEFAULT_LIGHT_FLOOR;
+static int   g_lights_overridden = 0;
+
+void renderer_set_lights(const float lights[16], float light_floor)
+{
+    if (!lights) { g_lights_overridden = 0; return; }
+    memcpy(g_lights, lights, sizeof(g_lights));
+    g_light_floor = light_floor;
+    g_lights_overridden = 1;
+}
+
 static void set_default_lights(unsigned int shader)
 {
-    static const float lights[4][4] = {
-        /* key, upper-front-right */ {  0.359f,  0.717f,  0.538f, 0.20f },
-        /* fill, from behind      */ { -0.065f, -0.098f, -0.327f, 0.20f },
-        { 0.0f, 0.0f, 0.0f, 0.0f },
-        { 0.0f, 0.0f, 0.0f, 0.0f },
-    };
+    const float *rows = g_lights_overridden ? &g_lights[0][0]
+                                            : &DEFAULT_LIGHTS[0][0];
     int lloc = glGetUniformLocation(shader, "uLights");
-    if (lloc >= 0) glUniform4fv(lloc, 4, &lights[0][0]);
+    if (lloc >= 0) glUniform4fv(lloc, 4, rows);
     int floc = glGetUniformLocation(shader, "uLightFloor");
-    if (floc >= 0) glUniform1f(floc, 0.30f);
+    if (floc >= 0)
+        glUniform1f(floc, g_lights_overridden ? g_light_floor
+                                              : DEFAULT_LIGHT_FLOOR);
 }
 
 void renderer_draw_proximity(const aob_scene_t *scene, unsigned int main_shader,

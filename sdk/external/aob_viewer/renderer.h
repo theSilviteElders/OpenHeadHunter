@@ -148,3 +148,13 @@ void mat4_lookat   (const float eye[3], const float center[3],
 void mat4_translate(float m[16], float tx, float ty, float tz);
 void mat4_rotate_y (float m[16], float rad);
 void mat4_rotate_x (float m[16], float rad);
+
+/* ── Lichtquelle von aussen setzen (asset_debug, Taste L) ────────────────── *
+ * set_default_lights() in renderer.c fuettert die vier ROM-geformten
+ * Lichtzeilen des Fragmentshaders (xyz = Richtung * lgts[1], w =
+ * Intensitaet * lgts[2]) plus uLightFloor. Die eingebauten Werte sind
+ * Platzhalter (ein einzelnes .AOB kennt keine Zelle, aus der die echten
+ * Werte kaemen) -- diese Funktion ersetzt genau diese Platzhalter, ohne den
+ * Shader oder die Zeichenpfade anzufassen. `lights` sind 4 Zeilen zu 4
+ * Floats. Aufruf mit NULL stellt die Vorgabe wieder her. */
+void renderer_set_lights(const float lights[16], float light_floor);

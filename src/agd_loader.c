@@ -1453,11 +1453,22 @@ void agd_door_tick(void)
      *      CONCAT44-Rauschen, das die urspruengliche Absage meinte -- nur
      *      hatte sie es der Achswahl zugeschrieben statt dem Anwender.
      *
-     *      Offen ist also EINE Frage: was rechnet `FUN_8c055c38`? Das
-     *      braucht den Opcode-Scan aus [[project_sh4_rom_ground_truth]],
-     *      nicht Ghidras C. Und der Port haelt `texturssatz+0x14` nicht:
-     *      `AOBTexa` kennt Bilder und Abspielliste, aber keinen Waehler je
-     *      Oberflaeche.
+     *      (609) BEANTWORTET, per Opcode-Scan. `FUN_8c055c38` rechnet:
+     *
+     *          drei Punktprodukte   fmul + 2x fmac je Zeile (6 fmac)
+     *              -> Achsvektor mit der 3x3-Matrix des Objekts gedreht
+     *          drei Additionen      rec[0x10..0x18] = ergebnis
+     *                                               + rec[0x64..0x6c]
+     *
+     *      Also: **Ort = Grundstellung + M * Achsvektor**. Eine
+     *      VERSCHIEBUNG entlang der ins Weltsystem gedrehten Achse -- kein
+     *      Drehen des Fluegels. Keine Trigonometrie, keine Quaternion,
+     *      keine Matrixschreibung im ganzen Rumpf. Die Tuer SCHIEBT.
+     *
+     *      Es bleibt EIN Hindernis, und es ist portseitig: der Port haelt
+     *      `texturssatz+0x14` nicht -- `AOBTexa` kennt Bilder und
+     *      Abspielliste, aber keinen Waehler je Oberflaeche. Ohne ihn gibt
+     *      es keine Achse je Tuer, und alles andere liegt bereit.
      *
      * Zwei von drei Bausteinen liegen also da, und die Absage gilt nur
      * noch fuer den dritten -- und der ist seit (608) genau benannt. Der Zustand laeuft weiter, die Geometrie

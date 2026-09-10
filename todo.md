@@ -49533,3 +49533,67 @@ Rumpf von `API[225]`. Auch dort ist das Spawnen skriptgetrieben.
 Und die Skripte rufen es: **90 Aufrufstellen in 90 Skripten**, eine je Raum
 (`Leila\`, `LAB\`, `SHIP\` …). Im normalen Spiel feuert es also überall; nur
 der passive Kopflos-Lauf ohne Skriptfortschritt sieht es nie.
+
+## (607) Eine Absage nachgeprüft: zwei von drei Bausteinen lagen längst da
+
+`agd_door_tick()` trägt seit seiner Entstehung eine begründete Absage: die
+Tür-Zustandsmaschine läuft, aber die Geometrie bewegt sich nicht, weil
+
+> „the DC's applier is FUN_8c055630, which picks the motion axis by reading a
+> discriminator out of `obj+0x1a8` — a per-object pointer this port does not
+> model, and whose 1/2/3 → axis mapping is buried in paired-single FPU code
+> that Ghidra renders as CONCAT44 noise."
+
+Nachdem (604)/(605) genau diese Türen mit Clips versorgt haben, war die
+Absage fällig — meine eigene Regel sagt: **wer ein Teilsystem baut, prüft die
+Absagen, die es nennen.** Sie ist zu zwei Dritteln veraltet.
+
+### 1. Die Achszuordnung steht offen da
+
+`FUN_8c055630` hat drei Zweige, die je einen Einheitsvektor auf den Stapel
+legen; der Vektor ist `(uStack_18, uStack_14, uStack_10)` = `(x, y, z)`:
+
+```
+disc == 0  ->  (0, 0, 1)     Z
+disc == 1  ->  (0, 1, 0)     Y
+disc == 2  ->  (1, 0, 0)     X
+```
+
+Kein CONCAT44-Rauschen. Das steckt im späteren Teil der Funktion, nicht in
+der Achswahl — die Absage hatte die Unlesbarkeit der einen Stelle auf die
+andere übertragen.
+
+### 2. Der Diskriminator ist kein unbekannter Zeiger
+
+`src/asb_api.c` beschreibt `obj+0x1a8` seit (564) vollständig: ein
+Zustandssatz **je Oberfläche**, `{anzahl, zeiger[n], u16[n] bei +8, u16[n]
+bei +0xc}`, angelegt von `FUN_8c09934a`. Und `[+8]` wird aus
+`texturssatz+0x14` gefüllt — derselbe Wert, den `indicator.c` als
+**TEXA-Bildwähler** benennt.
+
+Die Achse einer Tür hängt also am Textursatz ihrer ersten qualifizierenden
+Oberfläche. Das stand zwei Dateien weiter im selben Repository.
+
+### 3. Was wirklich fehlt — und nur das
+
+`FUN_8c055a68` reicht den Vektor nicht selbst an eine Transformation. Es
+sucht das Objekt in einer Tabelle bei `0x8c2338b8` (Schrittweite 8) und ruft
+bei einem Treffer `FUN_8c123e20(vektor)` — den 17-Einträge-Verteiler aus
+(409). **Ob daraus eine Verschiebung entlang oder eine Drehung um die Achse
+wird, entscheidet der Eintrag, und der ist ungelesen.** Dazu hält der Port
+`texturssatz+0x14` gar nicht: `AOBTexa` kennt Bilder und Abspielliste, aber
+keinen Wähler je Oberfläche.
+
+### Nicht gebaut, und warum
+
+Zwei Bausteine zu haben heißt nicht, den dritten raten zu dürfen. Eine
+Bewegung, die ich mir zwischen „Verschiebung" und „Drehung" aussuche, sähe
+in einem Bild genauso plausibel aus wie die richtige — und wäre der Fehler,
+gegen den die ursprüngliche Absage geschrieben wurde.
+
+Die Absage steht deshalb weiter, aber sie nennt jetzt **eine** offene Frage
+statt dreier, und sagt, wo man ansetzt.
+
+Nebenbei: seit (604) tragen Tore wie `GATEBOM_BA` ihre `_OPEN`/`_DOWN`-Clips.
+Für sie ist die Bewegung vielleicht gar keine Transformation, sondern die
+Animation — auch das entscheidet erst der Verteilereintrag.

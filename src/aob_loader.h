@@ -761,3 +761,20 @@ void hh_shade_const_for_vertex(const AOBModel *model, int vi,
 const float *aob_resolve_vertex_matrix(const AOBModel *model, int vi, const float *fallback_m);
 
 #endif
+
+/* Welchen Knoten treibt der Knochen `slot` eines `.AOA`-Clips?
+ *
+ * GROUND TRUTH (600): `FUN_8c0bfa3c`, der Skelettleser des ROMs, liest die
+ * Kinder eines `TREE` in ZWEI FLACHE FELDER -- `kinder[i*2]` und
+ * `matrizen[i*0x30]` -- mit `i` von 0 bis zur Kindzahl. Das Skelett hat also
+ * seine eigene, beim `TREE` bei 0 beginnende Nummerierung, und genau die
+ * indiziert ein Clip. Das ist der SLOT, nicht der Index im Knotenfeld.
+ *
+ * Beides faellt nur zusammen, wenn vor dem `TREE` kein Knoten angelegt
+ * wurde. Gemessen mit `aob_walk --slots`: bei 57 von 10443 Modellen ist das
+ * so -- darunter `JACKHALFACTION.AOB`, an dem in diesem Projekt jede
+ * Animation geprueft wurde. Bei den anderen 10386 liegt zwischen Slot und
+ * Knoten ein Versatz, und wer `nodes[slot]` schreibt, posiert den falschen.
+ *
+ * -1, wenn der Slot keinen Knoten hat. */
+int aob_anim_node_for_slot(const AOBModel *model, int slot);

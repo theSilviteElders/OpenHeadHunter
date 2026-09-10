@@ -2821,6 +2821,15 @@ void aob_render_env_pass(const AOBModel *model, const float *m, int skinned)
  * very likely a pose-space corrective effect (muscle bulge / cloth-style
  * secondary motion) meant to apply relative to an ANIMATED/bent skeleton,
  * not safe to apply unconditionally here. */
+int aob_anim_node_for_slot(const AOBModel *model, int slot)
+{
+    int ni;
+    if (!model || slot < 0 || slot >= AOB_MAX_BONE_SLOTS) return -1;
+    ni = model->slot_to_node[slot];
+    if (ni < 0 || ni >= model->node_count) return -1;
+    return ni;
+}
+
 const float *aob_resolve_vertex_matrix(const AOBModel *model, int vi, const float *fallback_m)
 {
     int bone = (vi >= 0 && vi < AOB_MAX_VERTICES) ? model->vert_owner_bone[vi] : -1;

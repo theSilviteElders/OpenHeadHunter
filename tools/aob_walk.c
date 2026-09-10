@@ -83,6 +83,23 @@ static void slots_line(const char *path)
            slots == 0 ? "kein-skelett" : (shifted ? "verschoben" : "identisch"));
 }
 
+/* KEIN `--pose`-Modus, und warum nicht.
+ *
+ * Geplant war eine Betriebsart, die Modell UND Clip laedt und zaehlt, bei
+ * wie vielen Modellen (600) andere Knoten posiert. Sie hat 0 gemeldet -- und
+ * zwar aus einem Grund, der mit der Frage nichts zu tun hat: `aoa_parse()`
+ * geht ueber `game_ahf_find_entry()`, liest also NUR aus einem geoeffneten
+ * Archiv, nie aus dem Dateisystem (dieselbe Grenze, die CLAUDE.md fuer
+ * `aob_load()` nennt). Ohne Archiv findet es keinen einzigen Clip.
+ *
+ * Eine Betriebsart, die 0 meldet, weil sie nicht messen KANN, ist schlimmer
+ * als keine: sie sieht aus wie ein Befund. Die Frage wird stattdessen von
+ * zwei Seiten beantwortet -- `--slots` hier zaehlt, bei wie vielen Modellen
+ * Slot und Knoten auseinanderfallen (10386 von 10443), und
+ * `asset_debug --posetest` misst am freistehenden Leser, WELCHE Knoten eine
+ * Animation wirklich anfasst.
+ */
+
 static void walk_dir(const char *dir)
 {
     DIR *d = opendir(dir);

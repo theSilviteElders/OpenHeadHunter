@@ -49089,3 +49089,90 @@ sich ein Commit wie eine Behebung.
    Modellen. Ich habe es **nicht** geändert: welche Bedeutung der Index hat,
    steht nicht fest, und ein Umbau auf Verdacht wäre genau die Sorte
    Korrektur, die man später nicht mehr auseinanderhalten kann.
+
+## (600) Der Knochenindex eines Clips ist ein SLOT — aus dem ROM, nicht aus dem Gefühl
+
+(599) ließ zwei Fragen offen. Beide sind jetzt beantwortet, und zwar an
+derselben Stelle: dem AOB-Lader des ROMs, `FUN_8c0bfd46` (erkennbar an seinen
+eigenen Fehlermeldungen *„ERROR: Object file not found"*, *„ERROR: Reading
+Object file format"*). Gefunden über sein Tag-Tabellen-Literal `0x8c13de50`,
+das `tools/find_tag_tables.py` längst gelistet hatte:
+
+```
+DYNA EXPL OBJ_ BONE TREE VERS SUNL LGTS RADI PSLI COLI LGLI COLS OBJS PSYS ASLF EOF_
+```
+
+### Frage 1: legt `OBJ_` einen Knoten an? — Ja
+
+Die Verzweigung ist ein linearer `strcmp` über die 17 Einträge, und dann:
+
+```c
+case 1:            /* EXPL */
+case 2:            /* OBJ_ */
+case 3:            /* BONE */
+    local_28 = FUN_8c09bf34(&DAT_8c24a50c, 0x5c);   /* neuer Satz */
+    FUN_8c0a1198(&DAT_8c24dab8, local_28, local_14); /* registriert   */
+```
+
+`OBJ_` teilt seinen Zweig mit `EXPL` und `BONE` und **legt einen
+0x5c-Byte-Satz an**. `OBJS` ist Index 13 und ein ganz anderer Fall
+(`FUN_8c0bdd40`, an eine Unterobjektliste angehängt). Der Spiel-Lader liegt
+damit richtig, der freistehende Leser (`OBJ_` unter den nutzlastfreien
+Marken) falsch — und die beiden sind nicht dasselbe: das ROM unterscheidet
+Objekt und Unterobjekt, beide Ports werfen die Unterscheidung weg, nur an
+verschiedenen Stellen.
+
+### Frage 2: Slot oder Knotenindex? — Slot
+
+`FUN_8c0bfa3c`, der Skelettleser hinter `case 4` (`TREE`), ist 45 Zeilen lang
+und beantwortet es vollständig:
+
+```c
+while (i < kindzahl) {
+    tag = lies4();
+    if (tag == CHLD) lies(kinder   + i * 2,    2, 1);
+    else             { lies(matrizen + i * 0x30, 0x30, 1); i++; }
+}
+```
+
+Zwei **flache Felder**, indiziert mit `i` von 0 bis zur Kindzahl des `TREE`.
+Das Skelett hat seine eigene, beim `TREE` bei 0 beginnende Nummerierung —
+genau das, was `slot_to_node[]` abbildet. Ein `.AOA`-Clip indiziert dieses
+Feld.
+
+**Beide Animatoren schrieben `nodes[bi]`.** Richtig ist das nur, wo Slot und
+Knotenindex zusammenfallen: bei **57 von 10443** Modellen — darunter
+`JACKHALFACTION.AOB`. Bei den übrigen 10386 posierte die Animation die um den
+Versatz danebenliegenden Knoten.
+
+Behoben über einen gemeinsamen Auflöser `aob_anim_node_for_slot()` in
+`src/aob_loader.c` — dieselbe Bauart wie `aob_resolve_vertex_matrix()`, aus
+demselben Grund: zwei Kopien derselben Regel driften auseinander.
+`sdk/external/aob_viewer/aob_anim.c` und `src/object.c` gehen jetzt beide
+darüber. Die Klemmung geht nicht mehr gegen die Knotenzahl — ein Slot ohne
+Knoten wird übersprungen, was ein anderer Fall ist als ein Clip mit zu vielen
+Knochen.
+
+### Was das im freistehenden Leser ändert: nichts, und das ist kein Widerspruch
+
+`asset_debug --posetest` misst, welche Knoten eine Animation wirklich anfasst
+(alle Matrizen sichern, ein Bild setzen, vergleichen — nicht hergeleitet).
+Ergebnis unverändert, Bereich `[0..n-1]`. Das ist richtig so: solange dieser
+Leser für `OBJ_` **keinen** Knoten anlegt, fallen bei ihm Slot und
+Knotenindex ohnehin zusammen. Er ist in sich stimmig, nur anders nummeriert
+als das Spiel. Die Wirkung liegt im Spielpfad, wo `OBJ_` einen Knoten belegt.
+
+### Eine Betriebsart, die wieder entfernt wurde
+
+Geplant war `aob_walk --pose`: Modell **und** Clip laden, zählen, bei wie
+vielen Modellen sich die Pose ändert. Sie meldete `0 mit Clip` — aus einem
+Grund, der mit der Frage nichts zu tun hat: `aoa_parse()` geht über
+`game_ahf_find_entry()`, liest also nur aus einem geöffneten Archiv, nie aus
+dem Dateisystem. Ohne Archiv findet sie keinen einzigen Clip.
+
+> **Eine Betriebsart, die 0 meldet, weil sie nicht messen *kann*, ist
+> schlimmer als keine — sie sieht aus wie ein Befund.** Entfernt; an ihrer
+> Stelle steht im Quelltext, warum es sie nicht gibt und welche zwei
+> Messungen die Frage stattdessen beantworten.
+
+Selbsttests grün, `asset_debug --selftest` posiert Jack weiter.

@@ -720,11 +720,27 @@ int aob_apply_animation_frame(aob_model_t *model, const aob_aoa_clip_t *clip, fl
     int frame_b = (frame_a + 1 < clip->frame_count) ? frame_a + 1 : frame_a;
     float frac = frame_float - (float)frame_a;
 
-    int bone_count = clip->bone_count;
-    if (bone_count > model->n_nodes) bone_count = model->n_nodes;
-
+    /* (600) Der Knochenindex eines Clips ist ein SLOT, kein Knotenindex.
+     *
+     * Ground truth: `FUN_8c0bfa3c` -- der Skelettleser des ROMs -- liest die
+     * `TREE`-Kinder in ZWEI FLACHE FELDER, `kinder[i*2]` und
+     * `matrizen[i*0x30]`, mit `i` von 0 bis zur Kindzahl des TREE. Das
+     * Skelett hat also seine EIGENE Nummerierung, die beim TREE bei 0
+     * beginnt -- genau das, was `slot_to_node[]` abbildet. Ein `.AOA`-Clip
+     * indiziert dieses Feld.
+     *
+     * Vorher stand hier `model->nodes[bi]`, also die Annahme Slot ==
+     * Knotenindex. Die gilt bei 57 der 10443 Modelle (599) -- darunter
+     * `JACKHALFACTION.AOB`, an dem geprueft wurde. Bei den uebrigen 10386
+     * posierte die Animation die um den Versatz danebenliegenden Knoten.
+     *
+     * Die Klemmung geht jetzt gegen die SLOTZAHL, nicht gegen die
+     * Knotenzahl: ein Clip mit mehr Knochen als das Skelett Slots hat, ist
+     * ein anderer Fall als einer mit mehr Knochen als es Knoten gibt. */
     int posed = 0;
-    for (int bi = 0; bi < bone_count; bi++) {
+    for (int bi = 0; bi < clip->bone_count; bi++) {
+        int ni = (bi < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bi] : -1;
+        if (ni < 0 || ni >= model->n_nodes) continue;
         const aob_aoa_keyframe_t *ka = &clip->keyframes[bi * clip->frame_count + frame_a];
         const aob_aoa_keyframe_t *kb = &clip->keyframes[bi * clip->frame_count + frame_b];
 
@@ -743,7 +759,7 @@ int aob_apply_animation_frame(aob_model_t *model, const aob_aoa_clip_t *clip, fl
                     kb->qx, kb->qy, kb->qz, kb->qw, frac);
         }
 
-        kf_to_matrix(model->nodes[bi].local_matrix, &interp);
+        kf_to_matrix(model->nodes[ni].local_matrix, &interp);
         posed = 1;
     }
 

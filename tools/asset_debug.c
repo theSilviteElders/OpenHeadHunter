@@ -1323,94 +1323,6 @@ static void handle_events(void)
  * Braucht weder Fenster noch GL -- Parser, Animationsleser und der
  * .ADP-Dekoder haengen an keiner Grafik, und der Film wird ueber ffmpeg
  * geprueft, indem wirklich ein Rahmen ankommt. */
-/* --slots -- dieselbe Zeile je Modell wie `aob_walk --slots`, nur mit dem
- * ANDEREN Leser (`sdk/external/aob_viewer/aob_parser.c`). Zwei unabhaengige
- * Leser desselben Formats muessen dieselbe Slot->Knoten-Abbildung liefern;
- * wo sie das nicht tun, ist einer falsch. Genau so ist (599) gefunden
- * worden -- ein Vergleich, den vorher niemand gezogen hatte, weil beide
- * Leser einzeln plausibel aussahen. */
-static int dump_slots(const char *filter)
-{
-    scan_assets();
-    int noskel = 0, ident = 0, shifted = 0, seen = 0;
-    for (int i = 0; i < g_models.n; i++) {
-        if (filter && !strstr(g_models.v[i], filter)) continue;
-        seen++;
-        static aob_model_t m;
-        memset(&m, 0, sizeof(m));
-        if (!aob_load(&m, g_models.v[i])) {
-            printf("%s  NICHT GEPARST\n", g_models.v[i]);
-            continue;
-        }
-        int slots = 0, bad = 0;
-        for (int k = 0; k < AOB_MAX_BONE_SLOTS; k++) {
-            if (m.slot_to_node[k] < 0) continue;
-            slots++;
-            if (m.slot_to_node[k] != k) bad = 1;
-        }
-        if (slots == 0) noskel++; else if (bad) shifted++; else ident++;
-        printf("%s  knoten=%d  slots=%d  abbildung=%s\n", g_models.v[i], m.n_nodes,
-               slots, slots == 0 ? "kein-skelett" : (bad ? "verschoben" : "identisch"));
-    }
-    printf("\n%d Dateien: %d ohne Skelett, %d identisch, %d VERSCHOBEN\n",
-           seen, noskel, ident, shifted);
-    return 0;
-}
-
-/* --posetest -- WELCHE Knoten eine Animation wirklich anfasst.
- *
- * Nicht hergeleitet, sondern gemessen: alle lokalen Matrizen vor dem
- * Setzen sichern, ein Bild setzen, vergleichen. Damit ist die Aussage
- * unabhaengig davon, ob der Animator ueber `nodes[bi]` oder ueber
- * `slot_to_node[bi]` geht -- sie zeigt nur, was hinterher anders ist.
- *
- * Gebraucht fuer (600): der Knochenindex eines Clips ist ein SLOT
- * (`FUN_8c0bfa3c` liest das Skelett in zwei flache, beim TREE bei 0
- * beginnende Felder). Wo Slot und Knotenindex auseinanderfallen -- bei
- * 10386 von 10443 Modellen -- posierte die alte Fassung die falschen. */
-static int dump_posetest(const char *filter)
-{
-    scan_assets();
-    int checked = 0, moved_total = 0;
-    for (int i = 0; i < g_models.n; i++) {
-        if (filter && !strstr(g_models.v[i], filter)) continue;
-        static aob_model_t m;
-        memset(&m, 0, sizeof(m));
-        if (!aob_load(&m, g_models.v[i])) continue;
-        collect_anims_for(g_models.v[i]);
-        if (g_anim_files.n == 0) continue;
-
-        aob_aoa_anim_t a;
-        memset(&a, 0, sizeof(a));
-        if (aob_aoa_load_any(g_anim_files.v[0], &a) != 0 || a.clip_count <= 0) continue;
-
-        static float before[AOB_MAX_BONES][12];
-        int n = m.n_nodes < AOB_MAX_BONES ? m.n_nodes : AOB_MAX_BONES;
-        for (int k = 0; k < n; k++) memcpy(before[k], m.nodes[k].local_matrix, 48);
-
-        aob_apply_animation_frame(&m, &a.clips[0], 0.25f);
-
-        int lo = -1, hi = -1, moved = 0;
-        for (int k = 0; k < n; k++)
-            if (memcmp(before[k], m.nodes[k].local_matrix, 48) != 0) {
-                moved++;
-                if (lo < 0) lo = k;
-                hi = k;
-            }
-        int slots = 0;
-        for (int k = 0; k < AOB_MAX_BONE_SLOTS; k++) if (m.slot_to_node[k] >= 0) slots++;
-        printf("%s\n  knoten=%d slots=%d clipknochen=%d -> %d Knoten bewegt, Bereich [%d..%d]\n",
-               g_models.v[i], m.n_nodes, slots, a.clips[0].bone_count, moved, lo, hi);
-        aob_aoa_anim_free(&a);
-        checked++;
-        moved_total += moved;
-        if (checked >= 12) break;
-    }
-    printf("\n%d Modelle mit Clip geprueft, %d Knoten insgesamt bewegt\n",
-           checked, moved_total);
-    return 0;
-}
-
 static int selftest(void)
 {
     printf("== asset_debug --selftest ==\n");
@@ -1547,11 +1459,7 @@ int main(int argc, char **argv)
     const char *shot_path = NULL;
 
     for (int i = 1; i < argc; i++) {
-        if      (!strcmp(argv[i], "--posetest"))
-            return dump_posetest(i + 1 < argc && argv[i+1][0] != '-' ? argv[++i] : NULL);
-        else if (!strcmp(argv[i], "--slots"))
-            return dump_slots(i + 1 < argc && argv[i+1][0] != '-' ? argv[++i] : NULL);
-        else if (!strcmp(argv[i], "--selftest")) want_selftest = 1;
+        if      (!strcmp(argv[i], "--selftest")) want_selftest = 1;
         else if (!strcmp(argv[i], "--mode")  && i + 1 < argc) start_mode = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--shot")  && i + 1 < argc) shot_path = argv[++i];
         else if (!strcmp(argv[i], "--frames")&& i + 1 < argc) shot_frames = atoi(argv[++i]);

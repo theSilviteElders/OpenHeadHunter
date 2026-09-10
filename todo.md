@@ -50078,3 +50078,57 @@ Deshalb **`API[79]`/`API[80]` hier nicht implementiert**: eine Arkusfunktion
 mit geratener Einheit ist schlimmer als eine, die 0 zurückgibt — die eine
 sieht plausibel aus, die andere sagt, dass sie nichts weiß. Der Fund ist der
 Name, nicht die Zeile Code.
+
+## (616) π/4 entscheidet es: die Trigonometrie des Ports rechnete in der falschen Einheit
+
+(615) endete mit einem Verdacht, den ich nicht ausräumen konnte: nirgends auf
+dem Weg vom Skript bis in den SDK-Kern steht eine Grad-Konstante, obwohl
+`api_077` `cosf(deg · π/180)` rechnet. Der Kern selbst gibt die Antwort.
+
+### Die Bereichsreduktion
+
+`__in_coss` (0x8c1264d0) klassifiziert zuerst (Vorzeichen, Null, Inf, NaN)
+und ruft dann:
+
+```
+jsr 0x8c1263c0          /* = __in_fmods */
+     fr5 = *0x8c14545c
+```
+
+Und dort steht **0.785398185 = π/4**. Der Nachbar im selben Pool ist
+`0.693147 = ln 2` — ein libm-Konstantenpool, kein Zufall.
+
+> Eine Bereichsreduktion mit π/4 ist Bogenmaß. Damit ist die Frage
+> entschieden, ohne den Rest des Kerns zu lesen — **eine einzige Konstante
+> an der richtigen Stelle wiegt mehr als der ganze Kontrollfluss drumherum.**
+
+### Was das über den Port sagt
+
+`api_077`/`api_078` rechneten `cos(x · 0,01745)` statt `cos(x)`. Bei
+**138 Aufrufstellen in 3 Skripten** ist das kein Randfall.
+
+Und der Kommentar über `api_077` hatte den Zweifel selbst notiert:
+
+> „not independently re-verified for this specific pair, so a real risk if
+> this call's own convention actually differs (e.g. native SDK radians)"
+
+Er war berechtigt, und er stand seit seiner Niederschrift unangetastet da.
+Ein notierter Zweifel ist keine Absicherung — er ist eine Aufgabe mit
+Datum.
+
+### Vier Handler geändert
+
+| | vorher | jetzt |
+|---|---|---|
+| `API[77]` | `cosf(deg·π/180)` | `cosf(x)` |
+| `API[78]` | `sinf(deg·π/180)` | `sinf(x)` |
+| `API[79]` | `push 0.0f` | `acosf(x)` |
+| `API[80]` | `push 0.0f` | `asinf(x)` |
+
+`API[79]`/`[80]` haben **null Aufrufstellen** im Korpus — ihre Umsetzung
+ändert nichts Beobachtbares und nimmt nur zwei Platzhalter aus der Liste.
+Das gehört dazugesagt, sonst liest sich „implementiert" nach mehr, als es
+ist.
+
+`src/asb_api.c` gehört zum Arbeitsstand des Nutzers und wird nicht
+committet; die Änderung liegt im Arbeitsbaum, der Befund hier.

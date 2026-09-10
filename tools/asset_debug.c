@@ -509,7 +509,11 @@ static void anim_step(int dir)
     anim_load(file, dir > 0 ? 0 : -1);
 }
 
-static int model_load(int idx)
+/* `dir` ist die Richtung, in der bei einer unlesbaren Datei WEITERGESUCHT
+ * wird -- +1 vorwaerts, -1 rueckwaerts. Ohne das laeuft ein Rueckwaertsschritt
+ * auf eine kaputte Datei sofort wieder vorwaerts und man kommt nie an ihr
+ * vorbei. Gilt gleichlautend fuer Klang und Film. */
+static int model_load(int idx, int dir)
 {
     if (g_models.n == 0) return 0;
 
@@ -534,7 +538,7 @@ static int model_load(int idx)
                    g_model.total_vertices, g_model.n_objects, g_anim_files.n);
             return 1;
         }
-        idx = i + 1;
+        idx = i + dir;
     }
     g_model_ok = 0;
     return 0;
@@ -599,7 +603,7 @@ static void wave_build(void)
     }
 }
 
-static int sound_load(int idx)
+static int sound_load(int idx, int dir)
 {
     if (g_sounds.n == 0) return 0;
     sound_stop();
@@ -636,7 +640,7 @@ static int sound_load(int idx)
         }
         free(pcm);
         fprintf(stderr, "[klang] '%s' nicht dekodierbar\n", g_sounds.v[i]);
-        idx = i + 1;
+        idx = i + dir;
     }
     return 0;
 }
@@ -756,7 +760,13 @@ static int  g_vid_ended;
 static int  g_vid_have_picture;
 static Uint32 g_vid_start;
 static SDL_AudioDeviceID g_vid_dev;
+static int    g_vid_loop = 1;          /* Wiederholung, mit `W` umschaltbar */
 static Uint64 g_vid_audio_queued;      /* Bytes insgesamt eingereiht */
+/* Stand der Tonuhr in dem Augenblick, in dem der Ton ausging -- ab da traegt
+ * die Wanduhr weiter. Siehe video_audio_clock(). */
+static int    g_vid_audio_done;
+static double g_vid_audio_done_t;
+static Uint32 g_vid_audio_done_ticks;
 static int    g_ffmpeg_missing;
 
 #define VID_AUDIO_RATE 44100
@@ -775,6 +785,8 @@ static void video_stop(void)
     g_vid_ended = 0;
     g_vid_have_picture = 0;
     g_vid_audio_queued = 0;
+    g_vid_audio_done = 0;
+    g_vid_audio_done_t = 0.0;
 }
 
 /* Kopfdaten per ffprobe. Ohne sie ist die Rahmengroesse unbekannt, und ein
@@ -808,7 +820,7 @@ static int video_probe(const char *path, int *w, int *h, float *fps, int *has_au
     return 1;
 }
 
-static int video_load(int idx)
+static int video_load(int idx, int dir)
 {
     if (g_videos.n == 0) return 0;
     video_stop();
@@ -821,7 +833,7 @@ static int video_load(int idx)
         float fps = 30.0f;
         if (!video_probe(path, &w, &h, &fps, &has_audio)) {
             fprintf(stderr, "[film] ffprobe liefert nichts fuer '%s'\n", path);
-            idx = i + 1;
+            idx = i + dir;
             continue;
         }
 
@@ -830,7 +842,7 @@ static int video_load(int idx)
                           (char *)"-f", (char *)"rawvideo",
                           (char *)"-pix_fmt", (char *)"rgb24",
                           (char *)"-", NULL };
-        if (!proc_spawn(&g_vproc, vargv)) { idx = i + 1; continue; }
+        if (!proc_spawn(&g_vproc, vargv)) { idx = i + dir; continue; }
 
         if (has_audio) {
             char *aargv[] = { (char *)"ffmpeg", (char *)"-v", (char *)"error",
@@ -882,9 +894,30 @@ static double video_audio_clock(void)
 {
     if (!g_vid_dev) return -1.0;
     Uint64 left = SDL_GetQueuedAudioSize(g_vid_dev);
-    if (left > g_vid_audio_queued) return 0.0;
-    Uint64 played = g_vid_audio_queued - left;
-    return (double)played / (double)(VID_AUDIO_RATE * VID_AUDIO_CH * 2);
+    Uint64 played = (left > g_vid_audio_queued) ? 0 : g_vid_audio_queued - left;
+    double t = (double)played / (double)(VID_AUDIO_RATE * VID_AUDIO_CH * 2);
+
+    /* Der dekodierte Ton ist regelmaessig ein Stueck KUERZER als das Bild.
+     * Gemessen an SCENE34.4XM: 13,47 s Ton gegen 13,50 s Bild -- 0,03 s, und
+     * genau daran hing alles. Ist der Ton zu Ende und die Warteschlange
+     * leer, waechst `played` nicht mehr: die Uhr bleibt stehen, das letzte
+     * Bild wird nie faellig, das Dateiende nie erkannt, und der Film friert
+     * fuer immer ein (mit Wiederholung wie ohne). Ab diesem Punkt traegt die
+     * Wanduhr weiter, nahtlos an den letzten Tonstand angesetzt.
+     *
+     * Die Containerangabe taeuscht hier: `ffprobe` meldet fuer dieselbe
+     * Datei 14,49 s Tondauer -- der dekodierte Strom ist kuerzer. Gemessen
+     * wird, was ankommt. */
+    if (g_aproc.fd < 0 && left == 0) {
+        if (!g_vid_audio_done) {
+            g_vid_audio_done = 1;
+            g_vid_audio_done_t = t;
+            g_vid_audio_done_ticks = SDL_GetTicks();
+        }
+        return g_vid_audio_done_t
+             + (double)(SDL_GetTicks() - g_vid_audio_done_ticks) / 1000.0;
+    }
+    return t;
 }
 
 static void video_pump_audio(void)
@@ -924,8 +957,17 @@ static void video_pump(void)
     size_t need = (size_t)g_vid_w * g_vid_h * 3;
     int r = pipe_fill(g_vproc.fd, g_vid_frame, need, &g_vid_have, 8);
     if (r < 0) {
-        g_vid_ended = 1;
         proc_kill(&g_vproc);
+        if (g_vid_loop && g_video_idx >= 0) {
+            /* Von vorn. Neu geladen statt zurueckgespult, weil ein Rohr
+             * keinen Rueckwaertsgang hat -- ffmpeg wird ohnehin neu
+             * gestartet, und video_load() setzt Ton, Textur und Uhr
+             * gemeinsam zurueck. */
+            printf("[film] Wiederholung\n");
+            video_load(g_video_idx, +1);
+        } else {
+            g_vid_ended = 1;
+        }
         return;
     }
     if (r == 0) return;                     /* Rahmen noch unvollstaendig */
@@ -1005,11 +1047,11 @@ static void mode_leave(int mode)
 static void mode_enter(int mode)
 {
     switch (mode) {
-    case 1: if (!g_model_ok)   model_load(list_find(&g_models, g_pick)); break;
-    case 2: if (g_sound_idx < 0) sound_load(list_find(&g_sounds, g_pick)); break;
+    case 1: if (!g_model_ok)   model_load(list_find(&g_models, g_pick), +1); break;
+    case 2: if (g_sound_idx < 0) sound_load(list_find(&g_sounds, g_pick), +1); break;
     case 3:
         if (g_videos.n == 0) break;
-        if (!video_load(list_find(&g_videos, g_pick))) g_ffmpeg_missing = 1;
+        if (!video_load(list_find(&g_videos, g_pick), +1)) g_ffmpeg_missing = 1;
         break;
     default: break;
     }
@@ -1049,15 +1091,17 @@ static void draw_hud(void)
                   "3  FILM (.4XM)                             %d DATEIEN", g_videos.n); y += LH * 1.6f;
 
         draw_text(60, y, S, 0.7f, 0.72f, 0.75f,
-                  "MODUS 1:  SPACE NAECHSTES MODELL   A ANIMATION LADEN"); y += LH;
+                  "UEBERALL:  SPACE VOR, BACKSPACE ZURUECK"); y += LH;
+        draw_text(60, y, S, 0.7f, 0.72f, 0.75f,
+                  "MODUS 1:  A ANIMATION LADEN / ANHALTEN"); y += LH;
         draw_text(60, y, S, 0.7f, 0.72f, 0.75f,
                   "          < / > ANIMATION WECHSELN   L LICHTQUELLE"); y += LH;
         draw_text(60, y, S, 0.7f, 0.72f, 0.75f,
                   "          MAUS ZIEHEN = DREHEN, RAD = ZOOM, R = ZURUECK"); y += LH;
         draw_text(60, y, S, 0.7f, 0.72f, 0.75f,
-                  "MODUS 2:  SPACE NAECHSTE KLANGDATEI   R NOCHMAL"); y += LH;
+                  "MODUS 2:  R NOCHMAL ABSPIELEN"); y += LH;
         draw_text(60, y, S, 0.7f, 0.72f, 0.75f,
-                  "MODUS 3:  SPACE NAECHSTE FILMDATEI"); y += LH * 1.4f;
+                  "MODUS 3:  W WIEDERHOLUNG AN/AUS   R VON VORN"); y += LH * 1.4f;
 
         if (g_models.n == 0 && g_sounds.n == 0)
             draw_text(60, y, S, 1.0f, 0.5f, 0.4f,
@@ -1130,10 +1174,11 @@ static void draw_hud(void)
                   g_video_idx + 1, g_videos.n); y += LH;
         draw_text(16, y, S, 0.9f, 0.92f, 0.95f, "%s", tail(g_videos.v[g_video_idx], 96)); y += LH;
         draw_text(16, y, S, 0.7f, 0.75f, 0.8f,
-                  "%dX%d  %.2f FPS  BILD %d  %s",
+                  "%dX%d  %.2f FPS  BILD %d  %s  WIEDERHOLUNG %s",
                   g_vid_w, g_vid_h, g_vid_fps, g_vid_frames_shown,
                   g_vid_ended ? "ENDE -- SPACE FUER DEN NAECHSTEN" :
-                                (g_vid_dev ? "MIT TON" : "OHNE TON"));
+                                (g_vid_dev ? "MIT TON" : "OHNE TON"),
+                  g_vid_loop ? "AN" : "AUS");
         break;
     }
     }
@@ -1171,9 +1216,27 @@ static void handle_events(void)
             case SDLK_3: mode_set(3); break;
 
             case SDLK_SPACE:
-                if      (g_mode == 1) model_load(g_model_idx + 1);
-                else if (g_mode == 2) sound_load(g_sound_idx + 1);
-                else if (g_mode == 3) video_load(g_video_idx + 1);
+                if      (g_mode == 1) model_load(g_model_idx + 1, +1);
+                else if (g_mode == 2) sound_load(g_sound_idx + 1, +1);
+                else if (g_mode == 3) video_load(g_video_idx + 1, +1);
+                break;
+
+            case SDLK_BACKSPACE:
+                if      (g_mode == 1) model_load(g_model_idx - 1, -1);
+                else if (g_mode == 2) sound_load(g_sound_idx - 1, -1);
+                else if (g_mode == 3) video_load(g_video_idx - 1, -1);
+                break;
+
+            case SDLK_w:
+                if (g_mode == 3) {
+                    g_vid_loop = !g_vid_loop;
+                    printf("[film] Wiederholung %s\n", g_vid_loop ? "an" : "aus");
+                    /* Steht der Film schon am Ende, faengt er sofort wieder
+                     * an -- sonst muesste man erst `R` druecken, und der
+                     * Schalter saehe wirkungslos aus. */
+                    if (g_vid_loop && g_vid_ended && g_video_idx >= 0)
+                        video_load(g_video_idx, +1);
+                }
                 break;
 
             case SDLK_a:
@@ -1208,6 +1271,10 @@ static void handle_events(void)
             case SDLK_r:
                 if      (g_mode == 1 && g_model_ok) camera_init(&g_cam, &g_model);
                 else if (g_mode == 2) sound_replay();
+                else if (g_mode == 3 && g_video_idx >= 0) {
+                    printf("[film] von vorn\n");
+                    video_load(g_video_idx, +1);
+                }
                 break;
             }
             break;
@@ -1466,10 +1533,13 @@ int main(int argc, char **argv)
     printf("\nTasten:\n"
            "  0 / 1 / 2 / 3   Modus (Uebersicht / Modell / Klang / Film)\n"
            "  SPACE           naechste Datei im laufenden Modus\n"
+           "  BACKSPACE       vorige Datei im laufenden Modus\n"
            "  A               Animation laden bzw. anhalten (Modus 1)\n"
            "  LINKS / RECHTS  Animation wechseln (Modus 1)\n"
            "  L               Lichtquelle wechseln (Modus 1)\n"
+           "  W               Wiederholung an/aus (Modus 3)\n"
            "  R               Kamera zuruecksetzen (1) / nochmal abspielen (2)\n"
+           "                  / Film von vorn (3)\n"
            "  Maus            ziehen = drehen, Rad = zoomen (Modus 1)\n"
            "  ESC / Q         beenden\n"
            "  (Start: --pick NAMENSTEIL waehlt die erste Datei, --light N das Licht)\n\n");

@@ -50006,3 +50006,75 @@ Drei Funktionen, die in den Kommentaren dieses Projekts als blinde Flecken
 geführt wurden, sind zusammen eine einzige, vollständig verstandene
 Bibliotheksroutine. Bei jeder der 734 Stellen steht die Antwort als
 `mov #n,r0` unmittelbar vor dem Sprung.
+
+## (615) Zwei „tentative"-Etiketten hart aufgelöst — und ein Verdacht auf eigenen Code
+
+Die Fortschrittsbalken nennen 63 inerte Handler „no such sentence (look here
+first)". Nachgezählt: **jeder einzelne hat einen Kommentar**, 53 davon einen
+langen (≥ 25 Wörter). Die Bezeichnung meint nicht „niemand hat nachgesehen",
+sondern „der Grund steht nicht in der erkannten Formulierung" — und das ist
+ein Unterschied, den die Arbeitsliste verschweigt.
+
+> Die Liste nicht dadurch verkürzt, dass ich die Phrasenliste erweitere. Das
+> wäre genau die Ausnahmeliste, die wächst, ohne dass jemand hinsieht (596).
+
+Stattdessen einem der zehn dünnen Fälle nachgegangen — und der führte weiter.
+
+### Die libm-Hüllen, vollständig kartiert
+
+`API[79]`/`API[80]` hingen an `FUN_8c124170`/`FUN_8c124210`, in `asb_api.c`
+als „float_transform_0x… (tentative)" geführt. Beide sind **dünne
+Fehlerprüfhüllen**:
+
+```c
+jsr <kern>                      /* Ergebnis in fr0 */
+if ((bits & 0x7f800000) == 0x7f800000)          /* Inf oder NaN */
+    *0x8c30fa50 = (bits & 0x007fffff) ? 0x44d : 0x44c;
+return fr0;                     /* Wert unveraendert */
+```
+
+Über die `__in_*s`-Kerne identifiziert — die Technik, die
+`reference_fidb_name_wrong_wrapper` vorschreibt (nicht über den Nachbarnamen):
+
+```
+__in_acoss   0x8c124120  0x8c124170        __in_floors  0x8c124408
+__in_asins   0x8c1241c0  0x8c124210        __in_fmods   0x8c124458
+__in_atan2s  0x8c124260  0x8c1242b0        __in_log10s  0x8c1244b8
+__in_atans   0x8c124300                    __in_pows    0x8c124658
+__in_coss    0x8c124368  0x8c1243b8        __in_sins    0x8c1246a8  0x8c1246f8
+__in_tans    0x8c124ba4
+```
+
+**16 Hüllen, 11 Kerne** — und für sechs Kerne gibt es tatsächlich *zwei*
+Hüllen, wie jene Gedächtnisnotiz behauptet hatte. Jetzt steht es als Tabelle
+da.
+
+Damit:
+
+| | vorher | jetzt |
+|---|---|---|
+| `API[79]` | float_transform_0x124170 (tentative) | **acos** |
+| `API[80]` | float_transform_0x124210 (tentative) | **asin** |
+| `API[77]` | cos_deg | bestätigt (`__in_coss`) |
+| `API[78]` | sin_deg | bestätigt (`__in_sins`) |
+| `API[137]` | set_camera_fov_degrees | ruft **`tan`** — der Mechanismus hinter dem Etikett |
+
+### Und ein Verdacht, den ich nicht ausräumen konnte
+
+`api_077` rechnet im Port `cosf(deg * PI/180)`. Gesucht, wo die DC dieselbe
+Umrechnung macht:
+
+```
+deg2rad / rad2deg als Literal in 0x8c022400-0x8c022600 (Handler 77-80):  keine
+                            in 0x8c124000-0x8c129000 (Huellen + Kerne):  keine
+```
+
+**Nirgends auf dem Weg vom Handler bis in den SDK-Kern steht eine
+Grad-Konstante.** Entweder nimmt `__in_coss` Grad entgegen — dann ist die
+Umrechnung im Port falsch — oder Bogenmaß, dann ist sie eine Zutat ohne
+Vorbild. Welches von beidem, sagt erst der Rumpf von `__in_coss`.
+
+Deshalb **`API[79]`/`API[80]` hier nicht implementiert**: eine Arkusfunktion
+mit geratener Einheit ist schlimmer als eine, die 0 zurückgibt — die eine
+sieht plausibel aus, die andere sagt, dass sie nichts weiß. Der Fund ist der
+Name, nicht die Zeile Code.

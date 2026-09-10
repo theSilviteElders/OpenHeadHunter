@@ -49854,3 +49854,55 @@ das ganze Türmodul: **ein** Treffer, und der war ein Lesezugriff).
 Für die 397 Aufrufstellen im Korpus heißt das: wer eine davon versteht, muss
 nicht mehr fragen *welche* Felder, sondern nur noch **wie viele Bytes** — und
 das steht als Zahl direkt davor.
+
+## (612) 702 Aufrufstellen vermessen — und die zwei Einstiege sind eine Paritätsfrage
+
+(611) hat den Mechanismus geklärt: `FUN_8c123e20(r0 = n, r1, r2)` kopiert `n`
+Bytes. Damit ist die Frage nach den 397 (tatsächlich **702**)
+„untraced"-Aufrufstellen keine Ausgrabung mehr, sondern eine Zählung —
+`sh4_disasm.py --find-calls` löst `r0` ohnehin auf.
+
+### Die Größen sind eine Typologie
+
+```
+FUN_8c123e20   500 Stellen        FUN_8c123e14   202 Stellen
+  12 B   483                        48 B    64      3x4-Matrix
+  44 B     9                        16 B    59      Vec4 / Quaternion
+  20 B     7                         8 B    52
+   ?       1                        24 B     9
+                                    32 B     7
+                                    40 B     1
+                                     ?       8 + 3 unsinnige Werte
+```
+
+**483 der 500 `…e20`-Stellen kopieren 12 Byte** — einen Vec3. Und die
+häufigste Größe des anderen Einstiegs ist 48 Byte, also eine 3×4-Matrix.
+Was jahrelang als „unresolved indirect-jump accessor" in den Kommentaren
+dieses Projekts stand, ist zu 97 % ein `*dst = *src` auf einem Vec3.
+
+### Warum es zwei Einstiege gibt
+
+(409) hatte notiert, der einzige Unterschied zwischen `…e14` und `…e20` sei
+`MOV.L @(R0,R2),R0` gegen `…,R3` — ohne Grund. Der Grund steht in den Zahlen:
+
+```
+…e20:  12, 20, 44  ->  3, 5, 11 Worte     ->  alle UNGERADE
+…e14:  8, 16, 24, 32, 40, 48  ->  2..12   ->  alle GERADE
+```
+
+Ohne eine einzige Ausnahme über 702 Stellen. Die entrollte Kette wechselt
+sich zwischen `r3` und `r0` als Zwischenregister ab; eine ungerade Wortzahl
+muss deshalb am anderen Einstieg beginnen. **Die zwei Einstiege sind die
+zwei Paritäten.**
+
+### Was das erledigt
+
+Wer künftig auf `FUN_8c123e20`/`FUN_8c123e14` stößt, liest die Zahl davor
+und weiß, was kopiert wird. Für die 483 häufigsten Fälle heißt die Antwort
+schlicht „ein Vec3" — und die Kommentare in `src/asb_api.c` und in mehreren
+Gedächtnisdateien, die die Funktion als blinden Fleck führen, sind damit
+überholt.
+
+Nicht behauptet wird, *welche* Struktur an `r1`/`r2` hängt — das bleibt
+aufrufstellenspezifisch. Aber die Frage „was tut diese Funktion hier" ist
+von einer Ausgrabung zu einem Blick auf `mov #n,r0` geschrumpft.

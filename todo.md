@@ -49664,3 +49664,64 @@ an der falschen Stelle angebracht.
 
 Dazu unverändert: der Port hält `texturssatz+0x14` gar nicht — `AOBTexa`
 kennt Bilder und Abspielliste, aber keinen Wähler je Oberfläche.
+
+## (609) Die Tür schiebt — und ein `grep`, der `fmac` nicht kannte, sah ein Produkt statt eines Skalarprodukts
+
+(608) ließ genau eine Frage offen: was rechnet `FUN_8c055c38`, der Bildtakt
+des Türmoduls? Ghidra rendert die Stelle als `CONCAT44`-Rauschen. Der
+Opcode-Scan rendert sie nicht.
+
+### Erst falsch gelesen
+
+Mein erster Griff war `grep "fmul\|fadd\|fsub\|fmov"` über das Disassemblat.
+Ergebnis: drei Blöcke mit je einem `fmul`, dann drei mit je einem `fadd` —
+also, so schien es, `delta = wert × achse` und `ort += delta`. Ein
+Skalarprodukt aus Zahl und Vektor.
+
+Falsch. Im Muster steckt **`fmac`**, die verschmolzene
+Multiplikation-Addition, und die stand nicht in meinem Suchmuster:
+
+```
+fr3  = stack[8]  * stack[32]
+fmac fr0,fr2,fr3     /* fr3 += stack[4]  * stack[16] */
+fmac fr0,fr2,fr3     /* fr3 += stack[12] * stack[48] */
+```
+
+Sechs `fmac` im Rumpf, drei Blöcke zu je einem `fmul` und zwei `fmac`: das
+sind **drei Punktprodukte**, also eine 3×3-Matrix mal einen Vektor.
+
+> Ein Suchmuster über Gleitkommabefehle, das die verschmolzene
+> Multiplikation-Addition auslässt, sieht aus drei Punktprodukten drei
+> Multiplikationen — und aus einer Matrix eine Zahl. Der blinde Fleck sitzt
+> nicht im Disassemblat, sondern im `grep`.
+
+### Was wirklich passiert
+
+```
+rec[0x10] = stack[28] + rec[0x64]
+rec[0x14] = stack[44] + rec[0x68]
+rec[0x18] = stack[60] + rec[0x6c]
+```
+
+Zusammen also
+
+**Ort = Grundstellung + M · Achsvektor.**
+
+Eine **Verschiebung** entlang der ins Weltsystem gedrehten Achse. Keine
+Trigonometrie, keine Quaternion, keine Matrixschreibung im ganzen Rumpf —
+**die Tür schiebt, sie schwingt nicht.** Das passt zu den Namen der Clips,
+die (604) angehängt hat: `_OPEN` und `_DOWN`, nicht `_SWING`.
+
+### Der Stand des Türsystems
+
+| | |
+|---|---|
+| Achszuordnung | 0→Z, 1→Y, 2→X (607) |
+| Diskriminator | `obj+0x1a8`'s `[+8]` = TEXA-Bildwähler (607) |
+| Speicherort | `0x8c234018 + i*0x7c`, Achse bei `+0x20` (608) |
+| Anwendung | `Ort = Grundstellung + M · Achse` (609) |
+| **offen** | **portseitig**: `AOBTexa` hält keinen Wähler je Oberfläche |
+
+Von vier Unbekannten sind vier geklärt. Das verbleibende Hindernis ist keine
+Frage an das ROM mehr, sondern ein fehlendes Feld im eigenen AOB-Leser — und
+damit eine Aufgabe mit bekanntem Ziel statt einer Absage.

@@ -26,12 +26,14 @@ brauchen kein laufendes Spiel — sie sehen sich je ein Stück der Daten an.
 ./asset_debug --selftest                             # ohne Fenster, druckt Messwerte
 ```
 
+In jedem Modus blättert `SPACE` vor und `BACKSPACE` zurück.
+
 | Modus | Inhalt | Tasten |
 |-------|--------|--------|
 | 0 | Übersicht, lädt nichts | `0` `1` `2` `3` wechseln den Modus |
-| 1 | Modell (`.AOB`) + Animation (`.AOA`/`.AIA`) | `SPACE` nächstes Modell · `A` Animation laden/anhalten · `←` `→` Clip wechseln · `L` Lichtquelle · `R` Kamera · Maus ziehen/Rad |
-| 2 | Klang (`.ADP`), Wellenform + Abspielmarke | `SPACE` nächste Datei · `R` nochmal |
-| 3 | Film (`.4XM`), Bild und Ton | `SPACE` nächste Datei |
+| 1 | Modell (`.AOB`) + Animation (`.AOA`/`.AIA`) | `A` Animation laden/anhalten · `←` `→` Clip wechseln · `L` Lichtquelle · `R` Kamera · Maus ziehen/Rad |
+| 2 | Klang (`.ADP`), Wellenform + Abspielmarke | `R` nochmal abspielen |
+| 3 | Film (`.4XM`), Bild und Ton | `W` Wiederholung an/aus (Vorgabe: an) · `R` von vorn |
 
 Gelesen wird aus `assets/`; die Filme liegen nicht dort, sondern im
 GD-ROM-Dateisystem (`…/MOVIES/*.4XM`) und werden über die konfigurierten

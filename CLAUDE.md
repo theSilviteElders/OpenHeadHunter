@@ -30,12 +30,14 @@ Pre-built reference binaries: `runable/headhunter_v{1,2,4}`
 kein Archiv: es liest die entpackten Dateien unter `assets/` direkt und zeigt genau eine davon.
 Vier Modi, umschaltbar mit `0`/`1`/`2`/`3`:
 
+In jedem Modus blaettert `SPACE` vor und `BACKSPACE` zurueck.
+
 | Modus | Inhalt | Tasten |
 |-------|--------|--------|
 | 0 | Uebersicht, laedt nichts | 0/1/2/3 |
-| 1 | Modell (`.AOB`) + Animation (`.AOA`/`.AIA`) | SPACE naechstes Modell, `A` Animation laden/anhalten, `LINKS`/`RECHTS` Clip wechseln, `L` Lichtquelle, `R` Kamera zurueck, Maus/Rad |
-| 2 | Klang (`.ADP`), mit Wellenform + Abspielmarke | SPACE naechste Datei, `R` nochmal |
-| 3 | Film (`.4XM`), Bild + Ton | SPACE naechste Datei |
+| 1 | Modell (`.AOB`) + Animation (`.AOA`/`.AIA`) | `A` Animation laden/anhalten, `LINKS`/`RECHTS` Clip wechseln, `L` Lichtquelle, `R` Kamera zurueck, Maus/Rad |
+| 2 | Klang (`.ADP`), mit Wellenform + Abspielmarke | `R` nochmal abspielen |
+| 3 | Film (`.4XM`), Bild + Ton | `W` Wiederholung an/aus (Vorgabe: an), `R` von vorn |
 
 ```sh
 ./asset_debug                                   # startet in Modus 0
@@ -57,6 +59,10 @@ Drei Dinge, die dabei zu wissen sind:
 - Abgespielt wird der Film ueber **`ffmpeg` als Unterprozess** (Roh-RGB + s16le durch je ein Rohr).
   `.4XM` ist seit Jahren in FFmpeg (`libavformat/4xm.c`) -- damit kostet die Wiedergabe keine
   libav-Bauabhaengigkeit, aber `ffmpeg`/`ffprobe` muessen zur Laufzeit da sein.
+- Das Bild haengt an der **Tonuhr**, und der dekodierte Ton ist regelmaessig ein Stueck KUERZER
+  als das Bild (SCENE34.4XM: 13,47 s gegen 13,50 s). Laeuft der Ton aus, traegt ab da die Wanduhr
+  weiter -- ohne das bleibt die Uhr stehen, das letzte Bild wird nie faellig und der Film friert
+  ein, statt zu enden oder zu wiederholen. Siehe `video_audio_clock()` und todo.md (598).
 
 **Decode a PVR texture to a viewable image**: `./pvr_to_ppm <file.PVR> out.ppm` — reuses the game's own decoder (`sdk/impl/pvr_texture.c`), so the output always matches what the game/`aob_viewer` actually sample. Useful for telling a UV-mapping bug apart from genuinely corrupt/wrong texture data (compare the raw atlas against the 3D render).
 

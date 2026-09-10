@@ -48936,3 +48936,69 @@ erreichbar ist: `--pick NAMENSTEIL` (bis `JACKHALFACTION.AOB` wären es sonst
 525 `SPACE`-Anschläge) und `--light N`, dazu `--shot`/`--after` für
 unbeaufsichtigte Standbilder. `headhunter.cfg` wird **nur gelesen**;
 `config_save()` ruft dieses Werkzeug nirgends.
+
+## (598) Rückwärts blättern, Film wiederholen — und ein Einfrieren, das nur 0,03 s breit war
+
+Zwei angeforderte Kleinigkeiten für `asset_debug`: `BACKSPACE` blättert in
+jedem Modus zurück, und der Film wiederholt sich, statt am Ende stehen zu
+bleiben (`W` schaltet die Wiederholung um, `R` startet von vorn).
+
+### Rückwärts ist nicht „SPACE mit anderem Vorzeichen"
+
+Die drei Ladefunktionen überspringen unlesbare Dateien — und suchten dabei
+fest **vorwärts** weiter (`idx = i + 1`). Rückwärts gedrückt hätte das an
+einer kaputten Datei sofort wieder nach vorn gedreht, man käme nie an ihr
+vorbei. Sie nehmen jetzt die Suchrichtung als Argument mit.
+
+Gemessen (Modell 526 = `JACKHALFACTION`): 526 → 525 → 524 → 523. Und beim
+Film mit Umlauf: 1 → 26 → 25 → 24.
+
+### Die Wiederholung deckte einen echten Fehler auf
+
+Der erste Prüflauf (SCENE34, 13,5 s, 34 s laufen lassen) zeigte **keine**
+Wiederholung. Erste Erklärung, plausibel und falsch: „der Dummy-Tontreiber
+verbraucht mit 40 % Geschwindigkeit, der Film ist noch nicht am Ende."
+
+Statt weiter zu deuten, eine Sonde in `video_pump()`, alle 2 s eine Zeile:
+
+```
+wand=11.84 ton=11.89 faellig=11.90 bild=357  warteschlange=98304 tonproz=laeuft
+wand=13.84 ton=13.47 faellig=13.50 bild=405  warteschlange=0     tonproz=beendet
+wand=39.85 ton=13.47 faellig=13.50 bild=405  warteschlange=0     tonproz=beendet
+```
+
+Die Wanduhr lief die ganze Zeit synchron mit — von 40 % keine Spur. Der Ton
+ist **13,47 s** lang, das Bild **13,50 s**. Ist der Ton zu Ende und die
+Warteschlange leer, wächst „gespielt" nicht mehr: die Tonuhr steht 0,03 s
+vor dem letzten Bild. Das letzte Bild wird nie fällig, also wird das
+Rohr nie zu Ende gelesen, also wird das Dateiende **nie erkannt** — der Film
+friert für immer ein. Mit Wiederholung wie ohne; ohne sie fällt es nur nicht
+auf, weil ein stehendes letztes Bild wie ein Ende aussieht.
+
+`video_audio_clock()` setzt jetzt beim Versiegen des Tons die Wanduhr nahtlos
+an den letzten Tonstand an.
+
+> **Die Containerangabe hat mich in die Irre geführt, und zwar aktiv.** Ich
+> hatte vorher extra alle 26 Filme vermessen — `ffprobe` meldet für SCENE34
+> **14,49 s** Ton gegen 13,50 s Bild, also Ton LÄNGER als Bild, und daraus
+> geschlossen, der Fall „Ton endet zuerst" komme im Korpus gar nicht vor.
+> Der dekodierte Strom ist 13,47 s. Gemessen gehört, was **ankommt**, nicht,
+> was der Kopf verspricht — die Zahl war da, sie war nur die falsche Größe.
+
+### Beide Zweige einzeln belegt
+
+- Wiederholung **an**: SCENE34 (mit Ton) 40 s lang → zwei `[film] Wiederholung`
+  und drei Ladevorgänge; UNFINISHED (ohne Ton, 201 Bilder) 25 s → drei
+  Wiederholungen.
+- Wiederholung **aus** (3× `W`): Kopfzeile steht auf `BILD 201` — exakt die
+  Bildzahl, die `ffprobe -count_frames` für die Datei nennt — plus
+  `ENDE -- SPACE FUER DEN NAECHSTEN`, und danach keine Wiederholung mehr.
+
+Der Tastenpfad wieder über einen temporären synthetischen SDL-Ereignishaken,
+danach entfernt (`grep HH_PROBE` = 0). Selbsttest grün.
+
+### Nebenbefund
+
+`JACKFIRELIGHT.AOB` lädt mit **0 Ecken** — eine gültige Datei ohne Geometrie.
+Das Werkzeug zeigt sie mit dieser Zahl an, statt sie stillschweigend zu
+überspringen; „0" ist hier die Auskunft, nicht der Fehler.

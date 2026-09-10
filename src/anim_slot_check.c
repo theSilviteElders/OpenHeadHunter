@@ -30,6 +30,7 @@
 
 #include "aob_loader.h"
 #include "object.h"
+#include "aoa_loader.h"
 
 /* Aufgerufen wird das JE BILD, nicht einmal beim Levelstart -- beim ersten
  * Anlauf stand die Zaehlung in `level_scene_init()` und meldete
@@ -110,6 +111,50 @@ void anim_slot_check(void)
         fprintf(stderr, "[animslot] %d verschiedene Clipdatei(en) in Gebrauch:\n",
                 nseen);
         for (j = 0; j < nseen; j++) fprintf(stderr, "[animslot]   %s\n", seen[j]);
+    }
+
+    /* (606) Und taugen die angehaengten Clips ueberhaupt etwas?
+     *
+     * (604) haengt Zustandsclips aus der `.AAD` an, (605) laesst ueberhaupt
+     * erst genug Objekte durch. Beides zaehlt, was ANGEHAENGT wurde -- nicht,
+     * ob dahinter brauchbare Daten stehen. Ein Clip mit 0 Knochen oder mit
+     * Quaternionen, die keine sind, haengt genauso am Objekt.
+     *
+     * Gemessen wird an den DATEN, nicht durch Anwenden: eine Sonde, die
+     * probeweise eine Pose setzt, muesste den Zustand hinterher exakt
+     * zuruecknehmen, und ein unvollstaendiges Zuruecknehmen waere ein
+     * echter Fehler zugunsten einer Diagnose. Die Norm der Quaternionen
+     * ist dieselbe Probe, mit der das `.AOA`-Format seinerzeit
+     * ground-getruethet wurde. */
+    {
+        int clips = 0, bad_bones = 0, bad_frames = 0, bad_norm = 0, checked = 0;
+        float worst = 0.0f;
+        for (i = 0; i < MAX_OBJECTS; i++) {
+            const GameObject *o = mgr->slots[i];
+            int c;
+            if (!o || !o->anim) continue;
+            for (c = 0; c < o->anim->clip_count; c++) {
+                const AoaClip *cl = &o->anim->clips[c];
+                clips++;
+                if (cl->bone_count  <= 0) { bad_bones++;  continue; }
+                if (cl->frame_count <= 0) { bad_frames++; continue; }
+                if (!cl->keyframes) continue;
+                {   /* erster Keyframe des ersten Knochens */
+                    const AoaBoneKeyframe *k = &cl->keyframes[0];
+                    float n = k->qx*k->qx + k->qy*k->qy + k->qz*k->qz + k->qw*k->qw;
+                    float d = n > 1.0f ? n - 1.0f : 1.0f - n;
+                    checked++;
+                    if (d > worst) worst = d;
+                    if (d > 0.01f) bad_norm++;
+                }
+            }
+        }
+        if (clips > 0) {
+            fprintf(stderr, "[animslot] %d Clip(s) an den Objekten: %d ohne "
+                    "Knochen, %d ohne Bilder, %d mit unbrauchbarem Quaternion "
+                    "(groesste Abweichung von 1.0: %.4f ueber %d geprueft)\n",
+                    clips, bad_bones, bad_frames, bad_norm, (double)worst, checked);
+        }
     }
     if (shifted > 0)
         fprintf(stderr, "[animslot] groesster Versatz %d Knoten bei '%s' -- "

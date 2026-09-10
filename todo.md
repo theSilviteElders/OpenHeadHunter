@@ -49485,3 +49485,51 @@ denselben Zähler und meldete beides als „unresolved". Jetzt sind es zwei
 Meldungen; die zweite nennt `MAX_OBJECTS` beim Namen.
 
 Alle Selbsttests grün, `asset_debug --selftest` ebenfalls.
+
+## (606) Was angehängt wurde, ist auch brauchbar — und (605) hat nichts gekostet
+
+(604) und (605) zählen, **was** angehängt wurde. Keine der beiden sagt, ob
+dahinter brauchbare Daten stehen: ein Clip mit null Knochen oder mit
+Quaternionen, die keine sind, hängt genauso am Objekt.
+
+### Die Daten, nicht die Wirkung
+
+```
+FACTORYAREA  222 Clip(s): 0 ohne Knochen, 0 ohne Bilder, 0 mit unbrauchbarem
+             Quaternion (groesste Abweichung von 1.0: 0.0027 ueber 222 geprueft)
+BEACHAREA    172 Clip(s): dieselbe Bilanz, dieselbe groesste Abweichung
+```
+
+Gemessen wird an den **Daten**, nicht durch Anwenden. Eine Sonde, die
+probeweise eine Pose setzt, müsste den Zustand hinterher exakt zurücknehmen
+— und ein unvollständiges Zurücknehmen wäre ein echter Fehler zugunsten
+einer Diagnose. Die Quaternionennorm ist dieselbe Probe, mit der das
+`.AOA`-Format seinerzeit ground-getruthet wurde.
+
+### Hat (605) Bildzeit gekostet?
+
+Die Grenzanhebung lässt FACTORYAREA von 4096 auf 6903 Objekte wachsen — 68 %
+mehr. Gemessen:
+
+```
+FACTORYAREA  33.3 ms im Mittel, schlechtestes 36.0 ms
+BEACHAREA    33.3 ms im Mittel, schlechtestes 34.1 ms   (unveraendert durch (605))
+```
+
+**Benannte Grenze dieser Messung**: beide sitzen auf einer festen
+30-Hz-Bremse, die auch mit `vsync=0` greift. Was oberhalb davon an Luft
+wäre, sagt sie nicht — nur, dass FACTORYAREA mit 68 % mehr Objekten weiter
+in dasselbe Budget passt und im schlechtesten Bild 1,9 ms über dem
+unveränderten Level liegt. Für „kein Einbruch" reicht das; für eine
+Kostenaussage reicht es nicht.
+
+### Und die Spawnschleifen laufen richtig nur auf Zuruf
+
+(604) hatte notiert, dass die AGD-Spawnschleifen passiv nicht laufen und
+Messungen deshalb `HH_CALL_API=225` brauchen. Das ist **kein Portfehler**:
+`FUN_8c0c0d4c` hat im ROM genau **einen** Aufrufer, `FUN_8c02500c` — den
+Rumpf von `API[225]`. Auch dort ist das Spawnen skriptgetrieben.
+
+Und die Skripte rufen es: **90 Aufrufstellen in 90 Skripten**, eine je Raum
+(`Leila\`, `LAB\`, `SHIP\` …). Im normalen Spiel feuert es also überall; nur
+der passive Kopflos-Lauf ohne Skriptfortschritt sieht es nie.

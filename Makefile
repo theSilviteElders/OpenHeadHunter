@@ -82,6 +82,7 @@ SRC_OBJS = \
     src/txt_layout.o \
     src/document_screen.o \
     src/menu_options.o \
+    src/anim_slot_check.o \
     src/fake_soldier.o \
     src/video_mode.o \
     src/interaction_mode.o \

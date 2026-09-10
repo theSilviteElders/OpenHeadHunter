@@ -49209,3 +49209,57 @@ etwas geändert hat.
 
 **Regel für künftige Sitzungen**: wer `sdk/external/aob_viewer/*` ändert,
 prüft `asset_debug --selftest` nach — die Datei selbst bleibt unangetastet.
+
+## (602) Wirkt (600) im laufenden Spiel? In einem von vier Levels: ja, an vier Objekten
+
+(600) hat die Animation von `nodes[bi]` auf `aob_anim_node_for_slot()`
+umgestellt und dazu die Zahl **10386 von 10443** genannt — das sind
+*Dateien*. Über die Wirkung sagt sie nichts.
+
+> Eine Korrektur, deren Wirkung man nur über den Dateibestand begründet, hat
+> noch keine gemessene Wirkung. „10386 von 10443 Modelle sind verschoben"
+> sagt nicht, ob auch nur eines davon je einen Clip abbekommt.
+
+`src/anim_slot_check.c` (`HH_ANIMSLOT_TEST=1`) zählt deshalb im **laufenden
+Level**, wie viele Objekte, die wirklich einen Clip tragen, eine verschobene
+Abbildung haben.
+
+### Erst maß die Sonde den falschen Zeitpunkt
+
+Der erste Anlauf stand in `level_scene_init()` und meldete
+`2265 Objekte mit Modell, 0 davon mit Clip`. Die Clips hängt der Port später
+an — die Sonde maß einen Moment, in dem es nichts zu messen gab. Hätte ich
+die 0 genommen, wäre daraus fälschlich „(600) betrifft nichts" geworden.
+
+Jetzt läuft sie **je Bild** und meldet, sobald das erste animierte Objekt da
+ist; findet sie nach 600 Bildern keines, sagt sie das ausdrücklich, statt zu
+schweigen.
+
+### Vier Levels
+
+```
+BEACHAREA    2266 Objekte mit Modell,  1 mit Clip:  1 unveraendert,  0 verschoben
+FACTORYAREA  2699 Objekte mit Modell,  0 mit Clip  (nach 600 Bildern)
+ANGELA_F1     358 Objekte mit Modell,  2 mit Clip:  2 unveraendert,  0 verschoben
+S27_HQ_1      356 Objekte mit Modell,  7 mit Clip:  3 unveraendert,  4 VERSCHOBEN
+```
+
+In `S27_HQ_1` posierte der Port **vier animierte Objekte um einen Knoten
+daneben**, das größte davon `OBJECT\FX\DSO_Barrel_Explosion.AOB`. Damit ist
+(600) keine Buchhaltung mehr, sondern eine Korrektur mit Adresse.
+
+### Und die Obergrenze, aus den Dateien
+
+Von den 10221 Modellen, die `aob_walk --slots` erfasst, haben **690** eine
+`.AOA`/`.AIA` im selben Verzeichnis; **634 davon sind verschoben**.
+
+Das ist eine Obergrenze, keine Prognose: „Clip im selben Verzeichnis" ist die
+Paarungsregel der *Werkzeuge*, nicht die des Spiels — der Port hängt Clips
+über `obj_play_anim(pfad)` an, also namentlich. Die vier Levels zeigen
+zugleich, warum die Zahl so weit oben steht und die gemessene so weit unten:
+**der Port animiert fast nichts**. Zwischen 0 und 7 Objekten je Szene tragen
+überhaupt einen Clip, bei 356 bis 2699 Objekten mit Modell.
+
+Das ist der eigentliche Befund dieses Schrittes und größer als (600): nicht
+die Abbildung war das Nadelöhr, sondern dass kaum ein Objekt je eine
+Animation bekommt.

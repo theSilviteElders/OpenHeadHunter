@@ -737,6 +737,25 @@ int  aob_set_surface_visible_by_name(AOBModel *model, const char *name, int visi
  * -- without needing the exact, incomplete name list the DC original's
  * own weapon-hide call sites use). Returns the number of surfaces matched. */
 int  aob_set_surfaces_visible_by_prefix(AOBModel *model, const char *prefix, int visible);
+
+/* Does this model own a sub-object of this name?  Same match rule as
+ * aob_set_surface_visible_by_name (case-insensitive, against the owning
+ * OBJS node's NAME), just asking instead of setting.
+ *
+ * Exists for API[29]/FUN_8c0219d4, which is a *lookup*, not a setter: the
+ * DC walks its global live-object list (base held in DAT_8c14b0ac, end in
+ * _DAT_8c23556c, stride 0xc, object pointer at entry+4) and, for each
+ * object's model, runs exactly the traversal API[39]/FUN_8c021be0 runs --
+ * count at model+6, pointer array at model+8, name at entry+0x90, entries
+ * whose first byte is non-zero skipped -- returning the first *object*
+ * whose model carries a sub-object of the requested name.  So the DC's
+ * "which object is this?" question is answered by a name that lives on the
+ * geometry, not by any separate object registry.
+ *
+ * Returns the matching surface index, or -1.  Name-keyed, so unlike a
+ * bit-indexed sibling it does not depend on this port's surface array
+ * being index-aligned with the DC's model+8 array. */
+int  aob_find_surface_by_name(const AOBModel *model, const char *name);
 int  aob_bind_textures(AOBModel *model);
 void aob_render(const AOBModel *model);
 void aob_render_with_matrix(const AOBModel *model, const float *m4x4);

@@ -2266,6 +2266,19 @@ int aob_set_surface_visible_by_name(AOBModel *model, const char *name, int visib
     return matched;
 }
 
+/* API[29]'s half of the pair: ask, don't set.  See aob_loader.h for the
+ * ROM reading (FUN_8c0219d4 -> FUN_8c056848) this mirrors. */
+int aob_find_surface_by_name(const AOBModel *model, const char *name)
+{
+    if (!model || !name || !*name) return -1;
+    for (int si = 0; si < model->surface_count; si++) {
+        int ni = model->surf_obj_node[si];
+        if (ni < 0 || ni >= model->node_count) continue;
+        if (strcasecmp(model->nodes[ni].name, name) == 0) return si;
+    }
+    return -1;
+}
+
 int aob_set_surfaces_visible_by_prefix(AOBModel *model, const char *prefix, int visible)
 {
     int matched = 0;

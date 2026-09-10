@@ -46,6 +46,43 @@ static void add_row(const Row *r)
     g_rows[g_n++] = *r;
 }
 
+/* --slots -- die Slot->Knoten-Abbildung je Datei, als KREUZPROBE.
+ *
+ * Anlass: `sdk/external/aob_viewer/aob_parser.c` setzt an beiden Stellen
+ * `bone_slot = ni` und `slot_to_node[ni] = ni` -- also die Identitaet, per
+ * Konstruktion. Genau das war der Fehler, den todo.md (577) im SPIEL-Lader
+ * behoben hat: die Slotnummer ist ein eigener, im `TREE` beginnender
+ * Zaehler, nicht der Index im Knotenfeld. Ein `OBJ_` vor dem `TREE`
+ * verschiebt die Knotenindizes und damit alles, was ueber sie animiert.
+ *
+ * Die Frage ist also NICHT, ob der Viewer-Parser die Regel verletzt -- das
+ * steht im Code. Die Frage ist, WIE OFT das im Korpus etwas aendert. Diese
+ * Betriebsart druckt eine Zeile je Datei, die man gegen die des anderen
+ * Lesers halten kann:
+ *
+ *     <pfad>  knoten=<n>  slots=<m>  abbildung=identisch|verschoben
+ */
+static int g_slots_mode;
+static int g_slots_shifted, g_slots_ident, g_slots_noskel;
+
+static void slots_line(const char *path)
+{
+    static AOBModel model;
+    int i, hi = -1, shifted = 0, slots = 0;
+    if (!aob_load_disk(path, &model)) { printf("%s  NICHT GEPARST\n", path); return; }
+    for (i = 0; i < AOB_MAX_BONE_SLOTS; i++) {
+        if (model.slot_to_node[i] < 0) continue;
+        slots++;
+        if (i > hi) hi = i;
+        if (model.slot_to_node[i] != i) shifted = 1;
+    }
+    if (slots == 0) g_slots_noskel++;
+    else if (shifted) g_slots_shifted++;
+    else g_slots_ident++;
+    printf("%s  knoten=%d  slots=%d  abbildung=%s\n", path, model.node_count, slots,
+           slots == 0 ? "kein-skelett" : (shifted ? "verschoben" : "identisch"));
+}
+
 static void walk_dir(const char *dir)
 {
     DIR *d = opendir(dir);
@@ -79,6 +116,8 @@ static void walk_dir(const char *dir)
             act_free(&tr);
             continue;
         }
+
+        if (g_slots_mode) { g_files++; slots_line(p); continue; }
 
         static AOBModel model;          /* gross -- einmal, nicht je Datei */
         g_files++;
@@ -235,10 +274,17 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--all")) all = 1;
         else if (!strcmp(argv[i], "--failed")) g_show_failed = 1;
         else if (!strcmp(argv[i], "--act")) g_act_mode = 1;
+        else if (!strcmp(argv[i], "--slots")) g_slots_mode = 1;
         else if (!strcmp(argv[i], "--top") && i + 1 < argc) top = atoi(argv[++i]);
         else { fprintf(stderr, "unbekannte Option: %s\n", argv[i]); return 1; }
     }
     walk_dir(argv[1]);
+
+    if (g_slots_mode) {
+        printf("\n%d Dateien: %d ohne Skelett, %d identisch, %d VERSCHOBEN\n",
+               g_files, g_slots_noskel, g_slots_ident, g_slots_shifted);
+        return 0;
+    }
 
     long long tot_bytes = 0, tot_size = 0;
     int clean = 0, with_resync = 0, unclean_end = 0;

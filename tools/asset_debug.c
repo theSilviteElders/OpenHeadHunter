@@ -1323,6 +1323,40 @@ static void handle_events(void)
  * Braucht weder Fenster noch GL -- Parser, Animationsleser und der
  * .ADP-Dekoder haengen an keiner Grafik, und der Film wird ueber ffmpeg
  * geprueft, indem wirklich ein Rahmen ankommt. */
+/* --slots -- dieselbe Zeile je Modell wie `aob_walk --slots`, nur mit dem
+ * ANDEREN Leser (`sdk/external/aob_viewer/aob_parser.c`). Zwei unabhaengige
+ * Leser desselben Formats muessen dieselbe Slot->Knoten-Abbildung liefern;
+ * wo sie das nicht tun, ist einer falsch. Genau so ist (599) gefunden
+ * worden -- ein Vergleich, den vorher niemand gezogen hatte, weil beide
+ * Leser einzeln plausibel aussahen. */
+static int dump_slots(const char *filter)
+{
+    scan_assets();
+    int noskel = 0, ident = 0, shifted = 0, seen = 0;
+    for (int i = 0; i < g_models.n; i++) {
+        if (filter && !strstr(g_models.v[i], filter)) continue;
+        seen++;
+        static aob_model_t m;
+        memset(&m, 0, sizeof(m));
+        if (!aob_load(&m, g_models.v[i])) {
+            printf("%s  NICHT GEPARST\n", g_models.v[i]);
+            continue;
+        }
+        int slots = 0, bad = 0;
+        for (int k = 0; k < AOB_MAX_BONE_SLOTS; k++) {
+            if (m.slot_to_node[k] < 0) continue;
+            slots++;
+            if (m.slot_to_node[k] != k) bad = 1;
+        }
+        if (slots == 0) noskel++; else if (bad) shifted++; else ident++;
+        printf("%s  knoten=%d  slots=%d  abbildung=%s\n", g_models.v[i], m.n_nodes,
+               slots, slots == 0 ? "kein-skelett" : (bad ? "verschoben" : "identisch"));
+    }
+    printf("\n%d Dateien: %d ohne Skelett, %d identisch, %d VERSCHOBEN\n",
+           seen, noskel, ident, shifted);
+    return 0;
+}
+
 static int selftest(void)
 {
     printf("== asset_debug --selftest ==\n");
@@ -1459,7 +1493,9 @@ int main(int argc, char **argv)
     const char *shot_path = NULL;
 
     for (int i = 1; i < argc; i++) {
-        if      (!strcmp(argv[i], "--selftest")) want_selftest = 1;
+        if      (!strcmp(argv[i], "--slots"))
+            return dump_slots(i + 1 < argc && argv[i+1][0] != '-' ? argv[++i] : NULL);
+        else if (!strcmp(argv[i], "--selftest")) want_selftest = 1;
         else if (!strcmp(argv[i], "--mode")  && i + 1 < argc) start_mode = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--shot")  && i + 1 < argc) shot_path = argv[++i];
         else if (!strcmp(argv[i], "--frames")&& i + 1 < argc) shot_frames = atoi(argv[++i]);

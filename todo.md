@@ -49725,3 +49725,75 @@ die (604) angehängt hat: `_OPEN` und `_DOWN`, nicht `_SWING`.
 Von vier Unbekannten sind vier geklärt. Das verbleibende Hindernis ist keine
 Frage an das ROM mehr, sondern ein fehlendes Feld im eigenen AOB-Leser — und
 damit eine Aufgabe mit bekanntem Ziel statt einer Absage.
+
+## (610) Das portseitige Hindernis gibt es nicht — und die Türbewegung ist vollständig
+
+(609) endete mit einem letzten Hindernis: der Port halte `texturssatz+0x14`
+nicht, also gebe es keine Achse je Tür. Nachgeprüft — **das Hindernis
+existiert nicht.**
+
+### Der Wähler ist für Türen immer 0
+
+`obj+0x1a8`'s `[+8]` wird vom Spawner `FUN_8c09934a` auf **0** gesetzt. Zehn
+Funktionen im ganzen Abbild beschreiben ihn:
+
+```
+FUN_8c01ae2c  FUN_8c01afb0  FUN_8c01b148  FUN_8c0394a6  FUN_8c060018
+FUN_8c061e7c  FUN_8c07d808  FUN_8c0822cc  FUN_8c082588  FUN_8c08281a
+```
+
+**Keine davon gehört zum Türmodul** — `FUN_8c055xxx` *liest* ihn nur, in
+`FUN_8c055630`. Es sind HUD-, Indikator- und Gegnercode (`FUN_8c061e7c`
+setzt ihn für `Laser_1_Flame`, `FUN_8c0822cc` ist der TEXA-Bildwähler des
+Indikators). Und ihre Aufrufer liegen alle außerhalb der Tür- und
+AGD-Spawnpfade.
+
+Für eine Tür bleibt der Wähler also 0, und 0 heißt **Z**. Das Feld, das
+(609) als fehlend benannt hatte, wird für Türen nie gelesen.
+
+### Der ganze Ablauf
+
+Die letzten zwei Feldkopien vor der Rechnung sagen, woher die Operanden
+kommen:
+
+```
+r1 = r15+16, r0 = 48   ->  48 Byte = eine 3x4-Matrix auf den Stapel
+r1 = r15+4,  r0 = 12   ->  drei Floats aus rec[+0x58]
+```
+
+und die Punktprodukte lesen `stapel[16]`, `[32]`, `[48]` — 16 Byte
+auseinander, also eine **Spalte** einer Matrix mit vier Floats je Zeile.
+Genau die Zeilenvektor-Konvention, die `AGENTS.md` für dieses Projekt
+festhält (`v' = v × M`).
+
+```
+rec[+0x20]        Achse, Einheitsvektor                        (608)
+rec[+0x58]        der bewegte Versatz  (Achse × wert)
+M                 3x4-Matrix des Objekts
+rec[+0x64..0x6c]  Grundstellung
+rec[+0x10..0x18]  = Grundstellung + (Versatz × M)               (609)
+```
+
+### Nicht gebaut — und diesmal aus einem messbaren Grund
+
+Die Türbewegung ist damit keine Forschungsfrage mehr, sondern eine
+Portierungsaufgabe: es fehlen die Objektmatrix an dieser Stelle und die
+Nachprüfung, in welchem Feld der Port den skalierten Versatz hält.
+
+> Eine Tür, die um den **falschen Betrag** schiebt, sieht im Bild genauso
+> richtig aus wie eine, die stillsteht — nur fällt es später auf und ist
+> dann schwerer zuzuordnen. Solange die Größe nicht nachgemessen ist, bleibt
+> der Zustand laufen und die Geometrie stehen.
+
+### Vier Runden, vier verschobene Grenzen
+
+| | die Absage sagte | nachgeprüft |
+|---|---|---|
+| (607) | Achszuordnung unlesbar | 0→Z, 1→Y, 2→X, offen im Code |
+| (607) | Diskriminator unmodelliert | steht seit (564) zwei Dateien weiter |
+| (608) | Verteiler entscheidet die Bewegungsart | er kopiert nur Felder |
+| (609) | Rechnung unlesbar | `Ort = Grund + M·Achse`, per Opcode-Scan |
+| (610) | Port hält das nötige Feld nicht | wird für Türen nie gelesen |
+
+Jede Runde hat die Absage kleiner gemacht, und keine hat sie durch eine
+Vermutung ersetzt.

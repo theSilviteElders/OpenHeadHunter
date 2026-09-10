@@ -1465,10 +1465,35 @@ void agd_door_tick(void)
      *      Drehen des Fluegels. Keine Trigonometrie, keine Quaternion,
      *      keine Matrixschreibung im ganzen Rumpf. Die Tuer SCHIEBT.
      *
-     *      Es bleibt EIN Hindernis, und es ist portseitig: der Port haelt
-     *      `texturssatz+0x14` nicht -- `AOBTexa` kennt Bilder und
-     *      Abspielliste, aber keinen Waehler je Oberflaeche. Ohne ihn gibt
-     *      es keine Achse je Tuer, und alles andere liegt bereit.
+     *      (610) UND DIESES HINDERNIS GIBT ES NICHT. Der Waehler `[+8]`
+     *      wird vom Spawner `FUN_8c09934a` auf **0** gesetzt, und von den
+     *      zehn Funktionen, die ihn ueberhaupt beschreiben, gehoert KEINE
+     *      zum Tuermodul (`FUN_8c055xxx` liest ihn nur, in
+     *      `FUN_8c055630`) -- es sind HUD-, Indikator- und Gegnercode.
+     *      Fuer eine Tuer bleibt er also 0, und 0 heisst Z. Der Port
+     *      braucht `texturssatz+0x14` gar nicht.
+     *
+     *      Der ganze Ablauf, zusammengetragen aus (607)-(610):
+     *
+     *          rec[+0x20]        Achse, Einheitsvektor (FUN_8c055a68)
+     *          rec[+0x58]        der bewegte Versatz (Achse * wert)
+     *          M                 3x4-Matrix des Objekts, 48 Byte, per
+     *                            Feldkopie auf den Stapel geholt
+     *          rec[+0x64..0x6c]  Grundstellung
+     *          rec[+0x10..0x18]  = Grundstellung + (Versatz x M)
+     *
+     *      Die drei Punktprodukte lesen `stapel[16]`, `[32]`, `[48]` --
+     *      16 Byte auseinander, also eine SPALTE einer Matrix mit vier
+     *      Floats je Zeile. Das ist die Zeilenvektor-Konvention, die
+     *      AGENTS.md fuer dieses Projekt festhaelt (`v' = v x M`).
+     *
+     *      Damit ist die Tuerbewegung keine Forschungsfrage mehr, sondern
+     *      eine Portierungsaufgabe: es fehlt die Objektmatrix an dieser
+     *      Stelle und die Nachpruefung, in welchem Feld der Port den
+     *      skalierten Versatz haelt. GEBAUT WIRD SIE HIER NICHT, solange
+     *      die Groesse des Versatzes nicht nachgemessen ist -- eine Tuer,
+     *      die um den falschen Betrag schiebt, sieht im Bild so richtig
+     *      aus wie eine, die stillsteht.
      *
      * Zwei von drei Bausteinen liegen also da, und die Absage gilt nur
      * noch fuer den dritten -- und der ist seit (608) genau benannt. Der Zustand laeuft weiter, die Geometrie

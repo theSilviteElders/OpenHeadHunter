@@ -49,6 +49,12 @@ void kmyReleaseRenderPacket(int hnd);
 void kmyUpdateFogParameter(float *table);
 void kmyInitializeFogTable(void);
 void kmySetFog(int enabled, float density, float r, float g, float b);
+/* The DC keeps the fog SWITCH apart from the fog PARAMETERS: DAT_8c14b428
+ * (API[165]) gates, at frame end (0x8c090c9c, after _kmEndScene), whether
+ * the level's 128-entry table is applied or a flat "no fog" table is
+ * written via _kmSetFogTable. API[166] only stages the parameters. (625) */
+void kmySetFogEnabled(int on);
+int  kmyFogEnabled(void);
 /* Fog start/end as world distances -- API[166] carries both. */
 void kmySetFogRange(float start, float end);
 void kmySetLighting(int enabled);

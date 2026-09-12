@@ -51244,3 +51244,42 @@ installiert `screen_fade_start()` den Haken selbst, dieselbe Klasse wie
 Nachtrag: `docs/hq4_after_633.png` — HQ_4 zwölf Sekunden nach dem Laden:
 Greywolf-Anzeige (623), Radar mit „F4" (631), Leveltitel, und der
 RainCylinder um die Kamera statt Schwarz.
+
+## (634) Die Film-„Level" laufen — und ein blockierender API-Aufruf blockiert jetzt auch
+
+Drei Dinge, die zusammengehören, gefunden am zweiten offenen Punkt vom
+Sitzungsende (die Movie-Archive ohne `.ASW`).
+
+**1. Der Levellader nimmt das eigene `DUMMY.ASW`.** `level_scene_init()`
+suchte erst über *alle* Archive nach einem „echten" `.ASW` und übersprang
+`DUMMY.ASW` — die Film-Archive (S01_04_MOVIE, S06_13_MOVIE, S23_MOVIE …)
+haben nur das und ein Skript, und landeten so in `S14_AP_OUT`s F_HILLS mit
+dem falschen Skript. Jetzt zählt zuerst das angeforderte Archiv, `DUMMY.ASW`
+eingeschlossen; nur Archive ganz ohne `.ASW` (HERO, ENEMIES) wandern weiter.
+
+**2. Ein blockierender Aufruf beendet den Zeitschnitt.** Der Blockierer
+(`g_script_block_fn`) wurde nur am Anfang eines Schnitts befragt. Nach
+`API[438]` lief der Rest des Handlers im selben Bild weiter:
+
+```
+[fmv] playing SCENE09_12.4XM       [fmv] 'Scene09_12.4xm' ended   <- sofort
+[fmv] playing SCENE13_16.4XM       [fade] out ...                 <- Skript längst weiter
+```
+
+Auf der DC blockiert der Aufruf *im Inneren* (Film, Meldungsbox,
+Interaktionsmodus). `asb_vm.c` prüft den Blockierer jetzt auch direkt
+nach jedem `CALL_API` und beendet den Schnitt hinter ihm — dieselbe Form
+wie `sleep_remaining`. Das betrifft die Meldungsbox genauso: bisher lief
+der Handler nach `show_modal_message_box` bis zu seinem YIELD weiter.
+
+**3. Der Film holt die Tonuhr ein.** Ein Bild je Spieltakt reichte, solange
+das Spiel 30 fps schafft; kopflos sind es ~15, und der Film fiel je Sekunde
+eine halbe zurück (1440 Bilder bei Uhr 95,9 s). `fmv_player_tick()` liest
+jetzt alle fälligen Bilder (höchstens sechs) und lädt nur das letzte hoch:
+SCENE34 kopflos 360 Bilder bei 12,0 s.
+
+S06_13_MOVIE, passiv, in Reihenfolge: `DUMMY.ASW` (1 Objekt), Init,
+Zeitgeber, SCENE09_12 (5:02 min, blockiert), dann SCENE13_16, Ausblenden,
+Startposition, Levelwechsel `ANGELA_F1` — die Story, wie das Skript sie
+schreibt. Was davon in `asb_vm.c`/`game_main.c` liegt, ist nicht
+committet (Nutzerdateien); `fmv_player.c` ist es.

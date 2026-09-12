@@ -50761,3 +50761,72 @@ gefüllten Balken.
 
 Balken 3: 347 → 351. Vier Absagen weniger; `stale_refusals.py`: 14
 ungeprüfte Treffer, davon 5 noch nie angesehen (26, 90, 262, 355, 581).
+
+## (624) „transition_to_menu" ist der Abschluss des Levelladens — und das Ziel meldet sich mit Klang
+
+Nach (623) blieb im Topf „blockiert" der meistgerufene Handler ohne
+Wirkung: API[230], 74 Aufrufstellen in 74 cd1-Levelskripten, Etikett
+„transition_to_menu", Absage „No menu system exists on this port". Der
+Port hat inzwischen ein Pausenmenü und ein Hauptmenü — aber das war nicht
+der Fehler. Der Fehler war das Etikett.
+
+### FUN_8c095274, nach Aufrufen gelesen
+
+Jedes Levelskript ruft API[230] genau einmal: nach `load_room_gamedata`,
+`load_script`, `fire_event` und vor dem eigenen `API[4]`-Einblenden. Der
+Rumpf, Zeile für Zeile aus dem Ghidra-Export, ist die Abschlussroutine
+des Ladens — verzweigt nach Spielmodus 5 (zu Fuß) / 6 (Motorrad):
+
+| Aufruf | Was | Im Port |
+|---|---|---|
+| `FUN_8c112378(0x8c2e1a14)` | Spielerkontext einrichten (Modus 5) | kein Gegenstück |
+| `FUN_8c09ce9e` | Waffen-FX-Ressourcen | teilweise (`mine_pool.c`) |
+| `FUN_8c08fa9c` | `inventory_set_all_available` | nicht hier gerufen |
+| `FUN_8c0741b8(0x27)` | Klanggruppe `Misc\PickupItem` laden | s. u. |
+| `FUN_8c019370` / `FUN_8c019148("AHFDATA_HighPoly.ahf")` | HighPoly zum AKTUELLEN Archiv machen | archivübergreifend aufgelöst |
+| `FUN_8c090010` | Levelskript verknüpfen | `asb_items_link_level_script()`, je Bild |
+| `FUN_8c070294` | **feste Enthüllung** von Schwarz über 20 Bilder | **fehlte** |
+
+Das `HighPoly.ahf` war der Grund für „menu": es ist das Archiv der
+Menü-Charaktermodelle. Aber es wird hier zum aktuellen Archiv, weil die
+`.ACM`-Sequenzen *im Level* daraus laden — nicht, weil ein Menü käme.
+**API[230] ist `level_load_complete`.**
+
+`FUN_8c070294` ist keine Skriptblende: `alpha = 255` sofort, `step =
+−255/20`, `ramplen = 20`, ohne das `duration − 3` von `FUN_8c070114`.
+Jetzt `screen_fade_reveal()` in `screen_fade.c`; Log bei jedem Levelstart:
+
+```
+[fade] reveal from black over 20 frames (FUN_8c070294, API[230])
+```
+
+### Klanggruppe 0x27: der Leser ist die Zielliste
+
+Gruppe 0x27 ist ein Sample, `Misc\PickupItem` (Tabelle in `docs/formats.md`).
+Ihr einziger Leser (`_DAT_8c240120`) ist `FUN_8c083658` — der Rumpf von
+API[302], `objectives_api_unlock`, der im Port seit (594) die Zielliste
+führt, aber ohne den Schwanz der ROM-Funktion:
+
+```c
+FUN_8c082588(0x6d, 0x140, 0x1a4, (fps >> 1) * 5, 0x33);   // Anzeiger 0x6d bei (320,420), 2,5 s
+FUN_8c0d6a64(0, 1.0f, cache[0x27], 0, 4);                 // Misc\PickupItem, volle Lautstärke
+```
+
+`0x33` in `STRING_COLLECTION` ist Zeile 52: **„New objective / Neues Ziel"**.
+Beides hat der Port schon als Baustein — `indicator_show_timed()` und
+`pos_audio_emitter_start()` mit dem Suffix-Namen —, also zwei Zeilen in
+`objectives.c`. Gemessen in S22_GS, passiv:
+
+```
+[objectives] unlock 2: 'New objective' for 150 ticks, Misc\PickupItem -> handle 39
+[ui_text] screen text 1: font='font_estilesmall' at (320,448) frames=1 "New objective"
+```
+
+Handle 39 heißt: das Sample `SAMPLES\MISC\PICKUPITEM.ADP` des Archivs ist
+aufgelöst und läuft. Balken 3: 351 → 352.
+
+> Die Klanggruppe war nicht die Aufgabe; sie stand in API[230]s Rumpf und
+> führte über ihren einzigen Leser zu einem Handler, der als
+> „IMPLEMENTIERT" galt und die Hälfte seiner Wirkung nicht hatte. Ein
+> Handler ist erst fertig, wenn sein Rumpf bis zum `return` gelesen ist —
+> die Zielliste war der Anfang der Funktion, der Klang ihr Ende.

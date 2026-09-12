@@ -71,6 +71,14 @@ static struct {
 
 void screen_fade_start(uint32_t argb, int duration_frames, int style)
 {
+    /* (633) The ramp only advances inside the overlay hook, and until now
+     * the hook was installed lazily by asb_ensure_ui_text() -- i.e. only
+     * once some script asked for text. A level whose scripts fade before
+     * they ever show text (HQ_4: reveal, API[4], API[5], level change) left
+     * the alpha parked at 255 with nothing stepping it, and the moment the
+     * hook did arrive it painted that 255 for the rest of the run: thirty
+     * seconds of black. A fade that starts must be able to run. */
+    screen_fade_init();
     uint8_t a = (uint8_t)((argb >> 24) & 0xff);
     if (a == 0) a = 0xff;                    /* FUN_8c070114's own default */
 
@@ -92,6 +100,8 @@ void screen_fade_start(uint32_t argb, int duration_frames, int style)
 
     float target = style ? (float)a : -1.5f;
     g_fade.step = (target - g_fade.a_now) / (float)d;
+    fprintf(stderr, "[fade] %s over %d frames from alpha %.0f (colour %02x%02x%02x, API[%d])\n",
+            style ? "out" : "in", d, g_fade.a_now, g_fade.r, g_fade.g, g_fade.b, style ? 5 : 4);
 }
 
 void screen_fade_reveal(void)
@@ -99,6 +109,7 @@ void screen_fade_reveal(void)
     /* FUN_8c070294, verbatim: colour black, alpha forced to 255 NOW,
      * ramp length 20, step -255/20, active -- no `duration - 3` delay,
      * no dependence on where the screen currently is. (624) */
+    screen_fade_init();                      /* see screen_fade_start() (633) */
     g_fade.r = g_fade.g = g_fade.b = 0;
     g_fade.a_now       = 255.0f;
     g_fade.frames_left = 20;

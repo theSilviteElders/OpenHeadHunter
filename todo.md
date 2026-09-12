@@ -51161,3 +51161,82 @@ scharf, dann tritt der Spieler ein. Balken 3: 363 → 364.
 > Die Absage sagte „kein Raumsystem", und das Raumsystem war da — aber
 > unvollständig auf eine Weise, die erst der fehlende Setzer zeigte: wer
 > ein Tor nicht setzen kann, merkt nicht, dass niemand es prüft.
+
+## (633) Die VM lief hinter jedem YIELD weiter — und deshalb war HQ_4 schwarz
+
+Der offene Punkt aus dem Sitzungsende: S28_30_HQ_4 ist im passiven Lauf
+dreißig Sekunden lang schwarz. Die neue `[fade]`-Zeile in `screen_fade_start`
+zeigte die Reihenfolge:
+
+```
+[fade] reveal from black over 20 frames (FUN_8c070294, API[230])
+[fade] in  over 17 frames from alpha 255 (API[4])
+[fade] out over 17 frames from alpha 255 (API[5])     <- wenige Bilder später
+[asb] request_level_change: 'S31_FA' staged
+```
+
+Das Level blendet ein, blendet sofort wieder aus und wechselt. Das ist
+kein Nebel und keine Blende — das ist der **Handler von Ereignis 3**,
+„Kapitel überspringen" (todo 14708): Ausblenden, zwei Filme (`'26'`,
+`'28'`), Startposition, `S31_FA`. Niemand hat Ereignis 3 gefeuert. Die
+Sprungtabelle des Skripts:
+
+```
+event 1  -> 0      Init, endet mit YIELD bei 197
+event 9  -> 198    Kamerazonen, endet mit YIELD bei 272
+event 13 -> 273    Untertitel aus, YIELD bei 275
+event 3  -> 276    Kapitel überspringen, YIELD bei 302
+```
+
+`asb_script_execute()` prüfte nur `active`. Nach einem `YIELD` stand der
+PC dahinter, und das nächste Bild machte dort weiter: Init → Block 9 →
+Block 13 → Block 3, ein YIELD pro Bild. **Jedes Skript im Korpus lief so
+alle seine Handler in Dateireihenfolge ab**, ob das Ereignis kam oder nicht.
+
+### Was das ROM tut
+
+`FUN_8c0dc278(skript, ereignis, …)`: `FUN_8c0ce44c` sucht das Ereignis in
+der Sprungtabelle und setzt `skript+0x20`; die Schleife läuft bis zum
+nächsten `0x15`; danach wird **der gesicherte PC zurückgeschrieben**. Ein
+Skript läuft ausschließlich, wenn ein Ereignis es über die Tabelle
+betritt. (470)/(471) hatten genau diese Klammer für das Selbstfeuer
+nachgebaut („mitten im Code des nächsten Handlers … es lief etwas
+Falsches") — für den allgemeinen Fall stand sie noch aus.
+
+### Die Änderung, mit Kontrollarm
+
+`asb_vm.c`: ein Skript mit `yielded` bleibt geparkt, bis ein Dispatch
+seinen PC setzt (`HH_YIELD_FALLTHROUGH=1` stellt das alte Verhalten her).
+Dazu `game_main.c`: der erfundene Rundruf von Ereignis 0 an alle Skripte
+je Bild ist aus (`HH_EVENT0_EVERY_FRAME=1` stellt ihn her) — Ereignis 0
+ist der Zeitgeberablauf, den `asb_manager_tick_timers()` seit (169) mit
+den eingereihten Argumenten liefert; mit geparkten Skripten hätte der
+Rundruf jeden Ereignis-0-Handler jedes Bild neu betreten.
+
+Fünf Archive, je 25 s kopflos, alt gegen neu, `[asb]`-Zeilen als Menge:
+
+| Archiv | alt | neu | was verschwindet |
+|---|---|---|---|
+| S22_GS | 688 | 139 | **546× `blast … event 0x1d`** — Explosionen im Sekundentakt, aus einem Handler, den nichts ausgelöst hatte |
+| S27_HQ_3 | 145 | 143 | drei `API[527] Zeitschritt` |
+| S28_30_HQ_4 | 66 | 62 | `request_level_change 'S31_FA'`, zwei Filmstarts — der Kapitelsprung |
+| S41_46_BANK | 122 | 117 | ein `play_radio_message` |
+| S05_LAB | 43 | 43 | — |
+
+Nichts kommt hinzu; was fehlt, sind ausschließlich Handlerläufe ohne
+Ereignis. HQ_4 blendet jetzt ein und bleibt — und spielt Greywolf statt
+den Abspann.
+
+Zweiter Fund derselben Runde, in `screen_fade.c`: der Blendenhaken wurde
+erst von `asb_ensure_ui_text()` installiert, also erst, wenn ein Skript
+Text anforderte. Eine Blende, die vorher startete, lief nicht (nichts
+schritt sie weiter) — und sobald der Haken kam, malte er ihre 255. Jetzt
+installiert `screen_fade_start()` den Haken selbst, dieselbe Klasse wie
+(623)s Anzeigen.
+
+> Ein 30-Sekunden-Schwarzbild war kein Zeichenfehler, sondern ein Skript,
+> das seinen eigenen Abspann spielte. Die Frage „welches Ereignis hat das
+> ausgelöst?" hatte eine Antwort — keines — und die führte zur VM.
+> (470) hatte den Befund für einen Sonderfall; der Regelfall stand in
+> demselben Satz und wartete drei Wochen. **Der Regressionslauf über den
+> Korpus ist offen und wird nicht ungefragt gestartet.**

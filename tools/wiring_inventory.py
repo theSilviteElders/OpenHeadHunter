@@ -383,7 +383,7 @@ def main():
         # to stderr as a diagnostic. It is a different axis from the HAVE
         # list above: not "does the subsystem exist here" but "has anyone
         # ever said why this is inert". See todo.md (482).
-        _faithful, _blocked, open_ = compute_inert_reasons()
+        _blocked, _faithful, open_, _contradicted = compute_inert_reasons()
         rows = sorted(((uniq.get(i, 0), scripts.get(i, 0), i) for i in open_),
                       reverse=True)
         used = sum(1 for c, _s, _i in rows if c > 0)

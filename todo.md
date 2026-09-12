@@ -50524,3 +50524,74 @@ Alle zehn dünnen Fälle sind erledigt: **23, 29, 80, 157, 158, 189, 336, 385,
 Der Ertrag ist nicht die eine Korrektur, sondern die Sortierung: ein Handler,
 der nichts tut, weil das Original nichts tut, ist **fertig** — und war bisher
 von einem, der wirklich fehlt, nicht zu unterscheiden.
+
+## (621) Der Rahmen als Zensus: 33 von 619 Handlern sind schon im Original hohl — und die Prosa hatte 25
+
+(620) endete mit einem Verfahren, das von Hand lief: den Prolog lesen, den
+Stapelrahmen gegen die sichtbaren Werte halten, und daraus entscheiden, ob
+ein leerer Rumpf *fertig* ist oder *fehlt*. Ein Verfahren, das für zehn
+Handler funktioniert, sollte für 619 laufen. Das tut jetzt
+`tools/api_hollow_census.py`.
+
+### Was es tut
+
+Ein handgeschriebener SH-4-Dekoder läuft jeden der 619 Handler linear bis
+zum ersten `rts`. Er kennt genau die Instruktionen, die ein hohler Rumpf
+enthalten darf — Prolog/Epilog, `add #imm,r15`, Literalpool-Ladungen,
+`mov #imm`, `jsr`, Registerkopien, Vorzeichenerweiterungen und Zugriffe,
+die **ausschließlich den eigenen Rahmen über r15** treffen. Alles andere
+macht den Handler zu `ECHT`. Die Fehlerrichtung ist damit konservativ: im
+Zweifel bleibt ein Eintrag auf der Arbeitsliste.
+
+Ein einzelner Aufruf, der kein VM-Stapelhelfer ist, wird **eine Ebene**
+verfolgt (API[549] → `FUN_8c0d1732`); dabei bleiben Rahmen, Pops und Pushes
+die des Handlers — die muss der Port nachbauen —, das Ziel entscheidet nur,
+ob dahinter noch etwas steht.
+
+```
+HOHL    32  ( 5.2 %)    Rahmen == das, was die sichtbaren Werte brauchen
+FOSSIL   1  ( 0.2 %)    Rahmen groesser: hier stand einmal Code (API[549])
+ECHT   586  (94.7 %)
+```
+
+### Zweimal hat der Zensus das eigene Werkzeug korrigiert
+
+**Erstens die Dekoderliste.** API[139] kam als `ECHT` zurück — „Instruktion
+ff07 @8c0237aa". `0xff07` ist `fmov.s fr0,@(r0,r15)`: der Compiler legt das
+zweite, dritte, vierte Float über `r0 = 4, 8, 12` in den Rahmen. Das ist
+derselbe blinde Fleck wie (620)'s `0xff0a`, nur mit Index. Der Dekoder
+verfolgt jetzt `mov #imm,r0` und nimmt die `@(r0,r15)`-Formen; API[139]
+(4 Pops, Rahmen 20 = Skriptzeiger + 4 Floats) und API[337] (3 Pops, Rahmen
+16) wurden dadurch `HOHL`. Beide standen in `asb_api.c` schon richtig — als
+reine Pops.
+
+**Zweitens die Prosa-Einteilung in `progress_bars.py`.** Der `--verbose`-
+Split der 274 untätigen Handler kannte einen Topf „treu: die DC-Funktion
+tut auch nichts", gefüllt aus den Handler-Kommentaren: 25 Einträge. Gegen
+den ROM-Zensus gehalten:
+
+| | |
+|---|---|
+| Prosa sagt no-op, ROM hat Code | **182, 219** — das Wort stand in einem Nebensatz („0x30 genuine no-op (empty case body)", „does nothing at all when the registry is empty") |
+| ROM hohl, Prosa sagt es nicht | **100, 101, 157, 158, 333, 336, 337, 385, 460, 549** |
+
+Der Topf ist jetzt **aus dem ROM** gefüllt, nicht aus dem Kommentar: 33
+statt 25, mit zwei falsch drin und zehn falsch draußen. Die Prosa entscheidet
+nur noch zwischen „blockiert" und „unbegründet" — und der Split meldet
+Widersprüche („comment says no-op, ROM has code: 182 219") statt sie zu
+schlucken. Der „look here first"-Topf schrumpft dabei von 60 auf 51; das
+sind die neun, die keine Arbeit mehr sind.
+
+### Was das für Balken 3 heißt
+
+Von den 274 untätigen Handlern sind 33 **fertig** — der Port ist dort so
+leer wie das Original. Die verbleibende Lücke ist 241, nicht 274. Balken 3
+selbst bleibt bei 345/619, weil er absichtlich pessimistisch misst
+(„läuft etwas?"), aber die Arbeitsliste, die aus ihm abgeleitet wird, ist
+jetzt um 33 Einträge ehrlicher.
+
+> Die Lehre von (620) — *der Rahmen trennt „entfernt" von „nie da gewesen"*
+> — hat einen Zusatz bekommen: **ein Dekoder, der eine Instruktion nicht
+> kennt, sieht ein `ECHT`, wo ein `HOHL` steht.** Das ist die richtige
+> Fehlerrichtung, aber nur, solange man die `ECHT`-Begründungen liest.
+> Beide Funde (`ff0a`, `ff07`) kamen aus genau dieser Spalte.

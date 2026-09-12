@@ -1,6 +1,7 @@
 /* hud_radar.c — see hud_radar.h. */
 
 #include "hud_radar.h"
+#include "ui_text.h"
 #include "ahf_manager.h"
 #include "object.h"
 #include "asb_vm.h"
@@ -121,6 +122,7 @@ static int          g_hooked  = 0;
  * sets them. */
 static float g_x = 462.0f, g_y = 35.0f, g_w = 128.0f, g_h = 128.0f;
 static float g_scale = 0.05f;
+static char  g_floor_label[10] = "";     /* 0x8c25bf5c, API[418] */
 
 static unsigned int g_colors[5];
 static int          g_mode  = 1;
@@ -305,7 +307,7 @@ void hud_radar_blip_remove(int id)
     }
 }
 
-void hud_radar_blips_reset(void) { g_blip_n = 0; g_blip_object_seen = 0; }
+void hud_radar_blips_reset(void) { g_blip_n = 0; g_blip_object_seen = 0; g_floor_label[0] = 0; }
 int  hud_radar_blip_count(void) { return g_blip_n; }
 
 /* ---- Radar jamming (_DAT_8c25bf54 / _DAT_8c25bfb8) -----------------
@@ -970,6 +972,28 @@ static void hud_radar_draw(void)
     glMatrixMode(GL_MODELVIEW);  glPopMatrix();
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
+
+    /* The floor label, API[418] (todo.md 631). FUN_8c0b2758's tail:
+     *
+     *     if (strlen(0x8c25bf5c) < 3)
+     *         FUN_8c0e9598(Font_EstileSmall, x + w - 7, y + 5, 0xffffffff, buf);
+     *
+     * with x/w/y the radar rect from API[421] (0x8c25ba7c/84/80) and
+     * FUN_8c0e9598 the RIGHT-aligned drawer (583) -- so the two-letter
+     * floor code sits in the box's top-right corner. ui_text_draw_now() is
+     * left-aligned; the width is subtracted here, in the same 640x480
+     * space it draws in. */
+    if (g_floor_label[0] && strlen(g_floor_label) < 3) {
+        int tx = (int)(g_x + g_w - 7.0f - ui_text_measure("font_estilesmall", g_floor_label));
+        ui_text_draw_now("font_estilesmall", tx, (int)(g_y + 5.0f), 0xffffffffu, g_floor_label);
+    }
+}
+
+void hud_radar_set_floor_label(const char *label)
+{
+    /* FUN_8c0b3786: strcpy into the 10-byte buffer 0x8c25bf5c, which the
+     * cluster reset FUN_8c0b1434 clears with the rest. */
+    snprintf(g_floor_label, sizeof(g_floor_label), "%s", label ? label : "");
 }
 
 /* ------------------------------------------------------------------ */

@@ -287,19 +287,30 @@ void fmv_player_tick(void)
     }
     double clock = audio_clock();
     if (clock < 0.0) clock = (SDL_GetTicks() - g_start_ticks) / 1000.0;
-    double due = (double)g_frames_shown / (double)g_fps;
-    if (g_have_picture && clock < due) return;
 
+    /* Catch up to the clock: when the game runs slower than the film's
+     * frame rate (a headless run manages ~15 fps), one frame per tick would
+     * fall further behind the audio every second. Read every frame that is
+     * due, upload only the last one -- capped so a stall cannot eat the
+     * whole tick. Measured before this: 1440 frames at clock 95.9 s on a
+     * 30 fps film. */
     size_t need = (size_t)g_w * g_h * 3;
-    int r = pipe_fill(g_vproc.fd, g_frame, need, &g_have, 8);
-    if (r < 0) { proc_kill(&g_vproc); g_ended = 1; return; }
-    if (r == 0) return;
+    int got = 0;
+    for (int n = 0; n < 6; n++) {
+        double due = (double)g_frames_shown / (double)g_fps;
+        if (g_have_picture && clock < due) break;
+        int r = pipe_fill(g_vproc.fd, g_frame, need, &g_have, 8);
+        if (r < 0) { proc_kill(&g_vproc); g_ended = 1; break; }
+        if (r == 0) break;
+        g_have = 0;
+        g_frames_shown++;
+        got = 1;
+    }
+    if (!got) return;
     glBindTexture(GL_TEXTURE_2D, g_tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_w, g_h, GL_RGB, GL_UNSIGNED_BYTE, g_frame);
     glBindTexture(GL_TEXTURE_2D, 0);
-    g_have = 0;
-    g_frames_shown++;
     g_have_picture = 1;
 }
 

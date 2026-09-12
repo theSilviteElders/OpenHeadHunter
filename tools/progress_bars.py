@@ -230,26 +230,56 @@ def _flatten_comment(text):
     return " ".join(text.split()).lower()
 
 
+def _rom_hollow_set():
+    """Die Handler, die schon im ORIGINAL nichts tun -- aus dem ROM, nicht
+    aus der Prosa (todo.md (621)). `tools/api_hollow_census.py` liest den
+    Prolog jedes der 619 Handler; ohne 1ST_READ.BIN gibt es keine Antwort,
+    dann faellt der Aufrufer auf die Prosa zurueck."""
+    try:
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import api_hollow_census as hc
+    except SystemExit:
+        return None
+    return {i for i, a in hc.API_TABLE.items() if hc.classify(a)[0] != "ECHT"}
+
+
 def compute_inert_reasons():
+    """-> (blocked, faithful, open_, contradicted)
+
+    `faithful` kommt aus dem ROM, wo es geht: ein Handler ist treu, wenn sein
+    Original hohl ist -- egal, was sein Kommentar sagt. Die Prosa entscheidet
+    nur noch zwischen `blocked` und `open_`. `contradicted` sind die Eintraege,
+    deren Kommentar „no-op" sagt, obwohl das ROM dort Code hat: vor (621)
+    lagen API[182] und [219] so im treuen Topf, weil das Wort in einem
+    Nebensatz vorkam („0x30 genuine no-op (empty case body)")."""
     path = os.path.join(ROOT, "src", "asb_api.c")
     with open(path) as f:
         content = f.read()
 
     _, _, inert = compute_bar3()
     inert_set = set(inert)
+    hollow = _rom_hollow_set()
 
-    blocked, faithful, open_ = [], [], []
+    blocked, faithful, open_, contradicted = [], [], [], []
     for idx, body in _api_bodies(content):
         if idx not in inert_set:
             continue
         flat = _flatten_comment(body)
-        if any(ph in flat for ph in _NOOP_PHRASES):
+        says_noop = any(ph in flat for ph in _NOOP_PHRASES)
+        if hollow is not None:
+            if idx in hollow:
+                faithful.append(idx)
+                continue
+            if says_noop:
+                contradicted.append(idx)
+        elif says_noop:
             faithful.append(idx)
-        elif _INERT_MARKER in flat or any(ph in flat for ph in _BLOCKED_PHRASES):
+            continue
+        if _INERT_MARKER in flat or any(ph in flat for ph in _BLOCKED_PHRASES):
             blocked.append(idx)
         else:
             open_.append(idx)
-    return blocked, faithful, open_
+    return blocked, faithful, open_, contradicted
 
 def bar(pct, width=24):
     filled = round(width * pct / 100)
@@ -439,17 +469,21 @@ def main():
         print(f"\n--- inert ASB APIs ({len(inert_indices)}) ---", file=sys.stderr)
         print(" ".join(str(i) for i in inert_indices), file=sys.stderr)
 
-        blocked, faithful, open_ = compute_inert_reasons()
+        blocked, faithful, open_, contradicted = compute_inert_reasons()
         total_inert = len(blocked) + len(faithful) + len(open_)
         if total_inert:
             print(f"\n--- why inert ---", file=sys.stderr)
             print(f"blocked on a missing subsystem: {len(blocked)} "
                   f"({len(blocked)/total_inert*100:.0f}%)", file=sys.stderr)
-            print(f"faithful: the DC function is a no-op too: {len(faithful)} "
+            print(f"faithful: the DC function is hollow too (ROM census): {len(faithful)} "
                   f"({len(faithful)/total_inert*100:.0f}%)", file=sys.stderr)
+            print(" ".join(str(i) for i in faithful), file=sys.stderr)
             print(f"no such sentence (look here first): {len(open_)} "
                   f"({len(open_)/total_inert*100:.0f}%)", file=sys.stderr)
             print(" ".join(str(i) for i in open_), file=sys.stderr)
+            if contradicted:
+                print(f"comment says no-op, ROM has code: {len(contradicted)} -- "
+                      + " ".join(str(i) for i in contradicted), file=sys.stderr)
 
 
 if __name__ == "__main__":

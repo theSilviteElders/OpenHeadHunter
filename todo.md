@@ -51120,3 +51120,44 @@ label()`, gezeichnet nach dem Radar mit derselben Schrift, Breite
 abgezogen; das Zurücksetzen hängt am Blip-Reset (`FUN_8c0b1434` löscht
 den Puffer mit dem Rest des Blocks). S27_HQ_3 mit `HH_RADAR_SHOW=1`: „F3"
 oben rechts im Radar, DANGER darunter wie zuvor. Balken 3: 362 → 363.
+
+## (632) unlock_room — und das Tor, das dem Raumscanner fehlte
+
+`tools/stale_refusals.py` fasst seit (631) jedes „no … exists on this
+port" (das Hauptwort war zuvor eine Liste, „radar HUD" stand nicht
+drin). Unter den 25 Absagen ohne Modultreffer: API[572] `unlock_room`,
+19 Stellen in 12 cd1-Skripten, „No such room system exists on this port".
+Das Raumsystem gibt es seit (177)/(178) — samt den Bänken 0xbe
+(abgeräumt) und 0xbf (scharf). Der Handler ist drei Zeilen:
+
+```c
+if (!flag(0xbe, raum)) flag_set(0xbf, raum, 1);   // scharf, wenn nicht abgeräumt
+DAT_8c14b414 = -1;                                 // Scanner: nächstes Bild neu prüfen
+```
+
+Beim Verdrahten fiel das Eigentliche auf. `FUN_8c06f084`, der Scanner, der
+den Spieler je Bild gegen die Auslösepunkte hält, nimmt nur Räume mit
+
+```c
+if (raum->punkte && !flag(0xbe, id) && flag(0xbf, id))
+```
+
+`asb_room_check_triggers()` hatte dieses Tor nicht: der Port ging in jeden
+Raum, dessen Zone der Spieler betrat — auch in nie freigeschaltete. In
+S22_GS aktivierte sich Raum 0 passiv nach Sekunden; das Skript ruft
+`enter_room(0)` erst nach der Einführungssequenz (Anweisung 1198, hinter
+einem `YIELD`). Mit dem Tor:
+
+```
+S22_GS      (vorher)  enter_room: room 0 activated (3 enemies)   -- ohne Skript
+S22_GS      (nachher) --                                          -- wartet auf enter_room(0)
+LICENCE_A03           unlock_room: room 35 armed
+                      enter_room: room 35 activated (3 enemies)  -- über den Scanner
+```
+
+Die Lizenzprüfungen schalten ihre Stufen genau so frei: `unlock_room`
+scharf, dann tritt der Spieler ein. Balken 3: 363 → 364.
+
+> Die Absage sagte „kein Raumsystem", und das Raumsystem war da — aber
+> unvollständig auf eine Weise, die erst der fehlende Setzer zeigte: wer
+> ein Tor nicht setzen kann, merkt nicht, dass niemand es prüft.

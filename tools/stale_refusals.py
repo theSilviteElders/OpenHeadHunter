@@ -75,8 +75,9 @@ KEYWORDS = [
 
 REFUSAL = re.compile(
     r"(no such [^.]{0,60}exists on this port"
-    r"|no [a-z/ +-]{0,40}(?:system|pool|table|registry|subsystem|ui|overlay|queue|flag)"
-    r"[^.]{0,20}exists on this port"
+    # (631): "No radar HUD exists on this port" fiel durch, weil das Hauptwort
+    # nicht in der Liste stand -- jetzt jedes "no ... exists on this port".
+    r"|no [a-z/ +-]{0,50}exists on this port"
     r"|isn't modeled on this port|not modeled on this port"
     r"|dieser Port hat kein|kein[a-z]* [^.]{0,40}(?:auf diesem Port|in diesem Port))",
     re.I)

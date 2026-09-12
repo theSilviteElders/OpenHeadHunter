@@ -50988,3 +50988,31 @@ unerreichbar, deshalb nur gebaut, nicht gemessen.
 
 402 und 603 haben keine Aufrufstelle und tragen jetzt ihren `INERT:`-Grund.
 Balken 3: 355 → 357; `stale_refusals.py`: 14 Treffer, alle geprüft.
+
+## (628) Enemy_InitializeSystem: die Kapazität, die jedes Level anfordert — erst gemessen, dann eingebaut
+
+API[169] und API[196] stehen in 38 von 38 cd1-Levelskripten, je einmal,
+beide „no enemy-roster system exists on this port". Die Liste gibt es seit
+API[173] Objekte anlegt; was fehlte, ist das eine, was diese beiden
+Handler tun: eine **Kapazität** festlegen. `FUN_8c056c4c(n)` legt die
+Gegnertabelle mit n Sätzen à 0x4d3c an und setzt `DAT_8c14b0c8 = n`;
+`FUN_8c0571f4`, der Spawner hinter API[173], gibt darüber 0 zurück und
+ruft `FUN_8c04ca44("Too many enemies! Allocate more enemies with
+Enemy_InitializeSystem")`. `FUN_8c06bec8(n)` dasselbe für die Typtabelle
+(`DAT_8c14b3e4`, 0x8644 je Typ).
+
+Ein Tor, das Spawns abweist, ist nur dann treu, wenn der Port genauso
+zählt wie das ROM. Deshalb erst die Messung, passiv, fünf Level:
+
+| Archiv | angefordert | gespawnt (passiv) |
+|---|---|---|
+| S27_HQ_3 | 8 | 5 |
+| S28_30_HQ_4 | 1 | 1 |
+| S22_GS | 10 | 5 |
+| S41_46_BANK | 4 | 3 |
+| FACTORYAREA | — (kein Aufruf) | 0 |
+
+Kein Level überschreitet seine Anforderung; das Tor fällt nie zu und
+steht jetzt drin — mit der Fehlermeldung des ROM, falls ein Skript es
+doch tut. API[196] merkt sich die Typkapazität und meldet nur; den
+Fehlerpfad der Typtabelle hat niemand gelesen. Balken 3: 357 → 359.

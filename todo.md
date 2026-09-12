@@ -50830,3 +50830,62 @@ aufgelöst und läuft. Balken 3: 351 → 352.
 > „IMPLEMENTIERT" galt und die Hälfte seiner Wirkung nicht hatte. Ein
 > Handler ist erst fertig, wenn sein Rumpf bis zum `return` gelesen ist —
 > die Zielliste war der Anfang der Funktion, der Klang ihr Ende.
+
+## (625) Der Nebelschalter lag in Code, den Ghidra nie als Funktion kannte
+
+API[165] stand mit 64 Aufrufstellen in 62 cd1-Skripten als
+„set_pooled_effect_param (tentative)" — ein Int nach `DAT_8c14b428`, „kein
+Leser außer dem Sichern/Wiederherstellen um den Moduswechsel". Der Korpus
+sagt: 93 von 93 Stellen übergeben `1`, und zwar **unmittelbar nach
+API[166]**, dem Nebel des Levels. Ein Global, das jedes Level auf 1 setzt
+und das niemand liest, ist die dritte Gestalt aus
+[[reference_the_address_is_not_the_unit]]: der Leser ist da, nur nicht in
+Ghidras Funktionsliste.
+
+Die Literalsuche im ROM (`0x8c14b428` als 4-Byte-Wert) findet fünf
+Stellen; vier sind die bekannten, die fünfte liegt bei `0x8c090cf8` — im
+Literalpool einer Funktion ab `0x8c090c9c`, die Ghidra nicht angelegt hat
+(sie folgt direkt auf das Sechs-Byte-`FUN_8c090c78`). Von Hand dekodiert:
+
+```
+_kmEndPass(&DAT_8c20cd20); _kmRender(0); _kmEndScene(&DAT_8c149f64);
+if (DAT_8c14b428 || DAT_8c14b42c) (*0x8c189a28)();      // Tabelle anwenden
+if (DAT_8c14b428 == 0) {
+    for (i = 0; i < 127; i++) ...;                       // flache Tabelle bauen
+    FUN_8c159720(0xf00e);  _kmSetFogTable(&flach);
+}
+```
+
+Das ist das Bildende. `0x8c189a28` liegt neben `0x8c189a24`, dem
+installierten Setzer der 128er-Nebeltabelle aus API[166]s Kette (479).
+**`DAT_8c14b428` ist der Nebelschalter**: 1 = die Leveltabelle gilt, 0 =
+jedes Bild eine flache. `FUN_8c071c98` setzt ihn beim Levelstart auf 0;
+das Skript schaltet ihn nach dem Setzen der Parameter ein. Das
+Sichern/Wiederherstellen um den Moduswechsel heißt „Nebel aus im Menü".
+
+### Verdrahtet, mit einer Folge für API[166]
+
+`kmySetFogEnabled()`/`kmyFogEnabled()` in `kamui2`; API[165] schaltet,
+der Levelwechsel setzt zurück, und API[166] schaltet **nicht mehr selbst
+ein** — es legt nur die Parameter ab. Auf cd1 rufen 91 Skripte beide,
+genau eines nur API[166]: `ANGELA_F1`, dessen Nebel auf der DC folglich
+nie zu sehen ist. Vorher hätte der Port ihn gezeigt.
+
+```
+[asb] set_fog: 0..4000 Dichte 0.0000 Farbe (0,0,20) [...] (Schalter: aus, wartet auf API[165])
+[asb] set_fog_enabled: 1
+```
+
+Nebenbei: API[374]s Absage „kein Menümodul" war seit (565) veraltet, aber
+das Ergebnis bleibt: die Leser der Klanggruppe 0x26 sind Titelbildschirm,
+Optionsseite und das Verschlüsselungs-Rätsel (`FUN_8c0aa328`: Spalte =
+InputHorizontal, Zeile = InputVertical, Bestätigen = InputOk) — das
+Pausenmenü selbst spielt aus dieser Gruppe nichts. Und API[90]s „Verwalter
+unbestimmt" ist das Pad: `FUN_8c08d648` hängt einen Wert an die Liste einer
+virtuellen Taste, `FUN_8c08d59c` wieder aus — `bind_virtual_key`, das kein
+Skript je ruft. Balken 3: 352 → 353.
+
+> Ein Global mit 93 Schreibern und „keinem Leser" hat einen Leser. Die
+> Frage war nicht „wer liest", sondern „wo sucht das Werkzeug nicht" — und
+> Ghidras Funktionsliste hat, seit (573) bekannt, Löcher genau dort, wo
+> ein Blatt ohne eigenen Aufrufer sitzt.

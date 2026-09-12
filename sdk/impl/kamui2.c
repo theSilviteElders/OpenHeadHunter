@@ -1689,6 +1689,9 @@ void kmySetFog(int enabled, float density, float r, float g, float b)
     /* Also update the GL clear color to match fog so distant surfaces blend in */
     glClearColor(r, g, b, 1.0f);
 }
+void kmySetFogEnabled(int on) { g_fog_enabled = on ? 1 : 0; }
+int  kmyFogEnabled(void)       { return g_fog_enabled; }
+
 /* The DC sets fog START and END as world distances (API[166], todo.md
  * (479)); kmySetFog only ever carried the density and the colour, so the
  * two distances had no way in and stayed at the file-scope defaults. */

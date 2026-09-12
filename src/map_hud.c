@@ -115,8 +115,19 @@ static void apply_reveal(int index)
     }
 
     int bank = g_maps[index].bank;
+    /* FUN_8c08ca08, the per-frame alpha writer the two map draw routines
+     * (FUN_8c08bc4c / FUN_8c08bd1c) call, reads ONE bit past the last
+     * surface as an override:
+     *
+     *     if (flag(bank, i) || flag(bank, surface_count)) alpha[i] = a * f;
+     *     else                                             alpha[i] = 0;
+     *
+     * So bit `surface_count` of the map's bank means "draw the whole map",
+     * whatever the per-surface bits say. Its only writer is FUN_8c08cb24 =
+     * API[298]; the creation loop (FUN_8c08c52c) never consults it. (622) */
+    int all = asb_cond_flag_query(bank, m->surface_count);
     for (int si = 0; si < m->surface_count && si < AOB_MAX_SURFACES; si++)
-        m->surf_visible[si] = (uint8_t)(force || asb_cond_flag_query(bank, si) ? 1 : 0);
+        m->surf_visible[si] = (uint8_t)(force || all || asb_cond_flag_query(bank, si) ? 1 : 0);
 }
 
 int map_hud_create(const char *name, int bank, int tag)
@@ -226,6 +237,29 @@ void map_hud_set_icon_state(int index, int icon)
      * uses, so the reveal survives a refresh. Setting the flag is the part
      * that carries state; the byte write is what apply_reveal() recomputes. */
     asb_cond_flag_write(g_maps[index].bank, icon, 1);
+    apply_reveal(index);
+}
+
+void map_hud_clear_icon_state(int index, int icon)
+{
+    if (index < 0 || index >= g_map_count || icon < 0) return;
+    /* FUN_8c08cbd4 (API[294]): byte-for-byte the mirror of FUN_8c08cb60 --
+     * writes 0 instead of 0xfe into the icon-state array and clears the same
+     * flag instead of setting it. (622) */
+    asb_cond_flag_write(g_maps[index].bank, icon, 0);
+    apply_reveal(index);
+}
+
+void map_hud_reveal_all(int index)
+{
+    AOBModel *m = map_model(index);
+    if (!m) return;
+    /* FUN_8c08cb24 (API[298]): `flag_write(bank[idx], model->surface_count, 1)`
+     * -- the u16 at model+6 is the sub-mesh count, so the bit it sets is the
+     * one just past the last surface: the whole-map override apply_reveal()
+     * reads. There is no per-surface byte write here, unlike the two
+     * siblings. (622) */
+    asb_cond_flag_write(g_maps[index].bank, m->surface_count, 1);
     apply_reveal(index);
 }
 
@@ -364,6 +398,22 @@ void map_hud_selftest(void)
         int restored = map_hud_revealed_surfaces(probe);
         fprintf(stderr, "[map-test] reveal sweep on [%d]: %d -> %d -> %d of %d\n",
                 probe, before, after, restored, m0->surface_count);
+
+        /* (622) The whole-map bit: set ONE bit (surface_count) and every
+         * surface must follow; clear it and they must all go again. Then the
+         * API[294] mirror: one surface set, then cleared through the clear
+         * path, must read 1 -> 0. Printed as values, not as a verdict. */
+        map_hud_reveal_all(probe);
+        int whole = map_hud_revealed_surfaces(probe);
+        asb_cond_flag_write(g_maps[probe].bank, m0->surface_count, 0);
+        map_hud_refresh();
+        int whole_off = map_hud_revealed_surfaces(probe);
+        map_hud_set_icon_state(probe, 0);
+        int one_on = map_hud_revealed_surfaces(probe);
+        map_hud_clear_icon_state(probe, 0);
+        int one_off = map_hud_revealed_surfaces(probe);
+        fprintf(stderr, "[map-test] whole-map bit %d on [%d]: %d -> %d; icon 0 set/clear: %d -> %d\n",
+                m0->surface_count, probe, whole, whole_off, one_on, one_off);
     }
 
     /* Are map meshes modelled in WORLD coordinates? API[305] places icons with

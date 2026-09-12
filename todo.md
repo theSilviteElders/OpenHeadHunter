@@ -50595,3 +50595,72 @@ jetzt um 33 Einträge ehrlicher.
 > kennt, sieht ein `ECHT`, wo ein `HOHL` steht.** Das ist die richtige
 > Fehlerrichtung, aber nur, solange man die `ECHT`-Begründungen liest.
 > Beide Funde (`ff0a`, `ff07`) kamen aus genau dieser Spalte.
+
+## (622) Zwei Kartenhandler hinter einer veralteten Absage — und das Bit hinter der letzten Oberfläche
+
+Nach (621) war die Liste „untätig ohne Begründung" auf cd1 leer: 51 Einträge,
+**keiner** mit einer Aufrufstelle auf Disc 1 (5 haben welche, alle auf cd2).
+Der nächste Ort, an dem Arbeit liegen kann, ist der andere Topf — die 190
+mit einer Absage. `tools/stale_refusals.py` nennt 16 davon, deren Absage ein
+Modul benennt, das inzwischen gebaut ist; 7 waren noch ungeprüft. Der
+erste davon: API[298], „No such map-tab system exists on this port".
+
+`src/map_hud.c` **ist** dieses System, seit dem 2026-08-20. API[293] läuft
+darüber. Die Absage an API[294] und [298] blieb stehen, weil die drei
+Handler an drei verschiedenen Tagen kommentiert wurden und niemand die
+Nachbarn nachlas, als der Pool entstand — dasselbe Altern wie in (559).
+
+### Was die zwei Funktionen tun
+
+Die drei Geschwister sind je drei Zeilen:
+
+```c
+FUN_8c08cb60 (API[293]):  inst->state[icon] = 0xfe;  flag_write(bank[idx], icon, 1);
+FUN_8c08cbd4 (API[294]):  inst->state[icon] = 0;     flag_write(bank[idx], icon, 0);
+FUN_8c08cb24 (API[298]):                             flag_write(bank[idx], model->count, 1);
+```
+
+API[294] ist der byteweise Spiegel von [293] — eine Zeile. Bei API[298] war
+die Frage, was `*(u16*)(inst+4 → +6)` ist: `+4` ist das Modell, `model+6` die
+Untermeschzahl (dieselben zwei Versätze, die (619) für die Sichtbarkeit je
+Untermesch belegt hat). Das gesetzte Bit liegt also **eins hinter der
+letzten Oberfläche**. Wer liest es?
+
+`FUN_8c08ca08`, der Alphaschreiber, den die beiden Kartenzeichner
+(`FUN_8c08bc4c`/`FUN_8c08bd1c`) pro Bild rufen:
+
+```c
+for (i = 0; i < model->count; i++) {
+    f = (idx == aktive_karte) ? 1.0f : DAT_8c08cad4;
+    if (flag(bank, i))                 alpha[i] = a * f;
+    else if (flag(bank, model->count)) alpha[i] = a * f;   // <- das Bit
+    else                               alpha[i] = 0;
+}
+```
+
+Das Bit ist der Ganzkarten-Schalter: gesetzt, zeichnet die Karte jede
+Oberfläche, egal was die Bits je Oberfläche sagen. **API[298] ist
+`reveal_whole_map(map_idx)`.** Die Erzeugungsschleife (`FUN_8c08c52c`), die
+der Port nachgebaut hatte, fragt dieses Bit nie — es wirkt nur beim Zeichnen,
+und deshalb fehlte es in `apply_reveal()`.
+
+### Gebaut und gemessen
+
+`apply_reveal()` nimmt das Bit jetzt als Oder-Glied; `map_hud_clear_icon_state`
+und `map_hud_reveal_all` sind die zwei Einzeiler, API[294]/[298] hängen dran.
+Der Selbsttest (`HH_MAP_TEST=1`) setzt **ein** Bit und zählt:
+
+```
+S27_HQ_3 (Archiv 15): whole-map bit 14 on [2]: 14 -> 0; icon 0 set/clear: 1 -> 0
+S22_GS   (Archiv 12): whole-map bit  6 on [0]:  6 -> 0; icon 0 set/clear: 1 -> 0
+```
+
+Ein Bit, vierzehn Oberflächen. Balken 3: 345 → 347.
+
+> Beide Handler haben **keine Aufrufstelle im Korpus** — das gehört hierher,
+> damit niemand sie für ausgeübten Code hält. Gebaut wurden sie trotzdem,
+> aus zwei Gründen: die Absage war falsch und hätte weiter gealtert, und der
+> Ganzkarten-Schalter ist ein Verhalten des Zeichners, das auch ohne die API
+> im Port fehlte. Der Fund kam nicht aus einem Aufrufer, sondern aus dem
+> Werkzeug, das Absagen gegen die Modulliste hält. Sechs ungeprüfte bleiben:
+> 26, 90, 262, 355, 439, 581.

@@ -54,6 +54,15 @@ void map_hud_place_region(int index, const char *label, const float v[5]);
 /* API[293] -- mark one icon of one instance active. */
 void map_hud_set_icon_state(int index, int icon);
 
+/* API[294] -- the exact mirror: clear that icon's flag again. */
+void map_hud_clear_icon_state(int index, int icon);
+
+/* API[298] -- set the whole-map bit (flag index == surface_count), which the
+ * DC's draw-time alpha writer FUN_8c08ca08 treats as "every surface visible".
+ * Neither this nor API[294] has a call site in the shipped corpus; both are
+ * here because they cost one line each once the pool exists (todo.md 622). */
+void map_hud_reveal_all(int index);
+
 /* Re-evaluate every instance's per-surface reveal against its flag bank.
  * The DC does this at creation and whenever an icon flag is written; here it
  * runs from the per-frame script pass so a flag set by any route lands. */

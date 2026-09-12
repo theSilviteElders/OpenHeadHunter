@@ -112,6 +112,16 @@ void inventory_set_available(int id, int on);
 int  inventory_is_available(int id);
 void inventory_set_all_available(void);        /* FUN_8c08fa9c */
 
+/* VRMenu pages 3 and 4 (API[529], FUN_8c118d54 -> FUN_8c118f62 /
+ * FUN_8c119020): stash every item count (0x8c30f3d4[101]) and empty the
+ * inventory; later empty it again and put the stashed counts back. The
+ * DC also stashes the 11 weapon records (0x48-byte stride at 0x8c2e1e3c)
+ * and the current weapon (_DAT_8c2e1bc0) and re-equips it on restore --
+ * this port has neither table, so only the counts travel. (627) */
+void inventory_snapshot_save(void);
+void inventory_snapshot_restore(void);
+int  inventory_snapshot_valid(void);
+
 void inventory_rings_rebuild(void);
 
 int  inventory_ring_cursor(int ring);       /* slot index, or -1 when empty */

@@ -159,6 +159,37 @@ void inventory_set_all_available(void)
     for (int i = 0; i < INV_ITEM_COUNT; i++) g_avail[i] = 1;
 }
 
+/* FUN_8c118f62 / FUN_8c119020 -- see inventory.h. The loop bound 0x65 is
+ * the same 101 the item table stops at. */
+static int g_snap[INV_ITEM_COUNT];
+static int g_snap_valid = 0;
+
+void inventory_snapshot_save(void)
+{
+    for (int i = 0; i < INV_ITEM_COUNT; i++) {
+        g_snap[i] = inventory_count(i);          /* FUN_8c08f608(i) */
+        inventory_remove(i, -1);                 /* FUN_8c08f460(i, -1) */
+    }
+    g_snap_valid = 1;
+    fprintf(stderr, "[inventory] snapshot saved and inventory emptied (VRMenu 3)\n");
+}
+
+void inventory_snapshot_restore(void)
+{
+    int back = 0;
+    for (int i = 0; i < INV_ITEM_COUNT; i++) {
+        inventory_remove(i, -1);                 /* FUN_8c08f460(i, -1) */
+        if (g_snap_valid && g_snap[i] > 0) {     /* FUN_8c08f2dc(i, saved) */
+            inventory_add(i, g_snap[i]);
+            back++;
+        }
+    }
+    fprintf(stderr, "[inventory] snapshot restored: %d item kinds back (VRMenu 4)%s\n",
+            back, g_snap_valid ? "" : " -- nothing was saved before");
+}
+
+int inventory_snapshot_valid(void) { return g_snap_valid; }
+
 void inventory_reset(void)
 {
     memset(g_ammo_pool, 0, sizeof(g_ammo_pool));

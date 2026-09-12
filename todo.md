@@ -51016,3 +51016,37 @@ Kein Level überschreitet seine Anforderung; das Tor fällt nie zu und
 steht jetzt drin — mit der Fehlermeldung des ROM, falls ein Skript es
 doch tut. API[196] merkt sich die Typkapazität und meldet nur; den
 Fehlerpfad der Typtabelle hat niemand gelesen. Balken 3: 357 → 359.
+
+## (629) Der Bestätigungsknopf und die Kinobalken: API[92] und API[580]
+
+Zwei Handler aus dem Pad-Umfeld, das (625) benannt hat.
+
+**API[92]** hieß „is_registry_item_active (tentative)" — `FUN_8c08d910(pad,
+taste)`, derselbe Tastenleser, den `acm_play.h` (Taste 6 = Abbruch) und
+`pause_menu.c` (Taste 0x20) zitieren. Also `is_virtual_key_pressed(taste)`.
+Der Korpus fragt zu 95 % Taste 2, und zwar im Muster
+
+```
+CALL_API 346  (Anzeiger zeigen)
+PUSH_INT 2 ; CALL_API 92 ; JMP_IF_Z ...    -- "Symbol zeigen, auf den Knopf warten"
+```
+
+Taste 2 ist die, die `ui_text.c` und `interaction_mode.c` als BESTÄTIGEN
+lesen. Dieselbe Belegung (Eingabe, Keypad-Enter, Gamepad A), als Flanke:
+das Skript fragt je Bild, ein gehaltener Knopf löste sonst jede Runde neu
+aus. Die eine Stelle mit Taste 11 (Steuerkreuzachse) bleibt 0 und meldet
+sich.
+
+**API[580]** hieß „set_special_ui_mode": ein Int nach `DAT_8c14a230`, das
+`FUN_8c04dc12` je Bild `FUN_8c04b9f8` rufen lässt — „an FPU-mangled
+matrix/transform routine, not further traced". Getraced: die Literale
+sind **640, 100, 376, 480** und Alpha 0xfe, zweimal der 2D-Viereckzeichner
+`(*0x8c1899f4)`. Ein Balken 0..100 oben, einer 376..480 unten. Das sind
+die **Kinobalken**; die HUD-Sperre in `FUN_8c04ddb4` ist ihre Folge. Die
+GS-Sequenz zeigt das Muster: `set_letterbox(1)` → Gegner einfrieren (495)
+→ Kamera (143) → Spieler verbergen (258) → … → `set_letterbox(0)`, alles
+im Ereigniszweig, nicht passiv. `src/letterbox.c` zeichnet die zwei
+Vierecke als letzten Haken; `.ACM`-Szenen mit Kopfflagge +0x28 rufen im
+ROM dieselbe Routine — das steht noch aus.
+
+Balken 3: 359 → 361.

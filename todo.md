@@ -51240,3 +51240,7 @@ installiert `screen_fade_start()` den Haken selbst, dieselbe Klasse wie
 > (470) hatte den Befund für einen Sonderfall; der Regelfall stand in
 > demselben Satz und wartete drei Wochen. **Der Regressionslauf über den
 > Korpus ist offen und wird nicht ungefragt gestartet.**
+
+Nachtrag: `docs/hq4_after_633.png` — HQ_4 zwölf Sekunden nach dem Laden:
+Greywolf-Anzeige (623), Radar mit „F4" (631), Leveltitel, und der
+RainCylinder um die Kamera statt Schwarz.

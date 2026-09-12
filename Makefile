@@ -59,6 +59,7 @@ SRC_OBJS = \
     src/player_hp.o \
     src/hud_gauge.o \
     src/letterbox.o \
+    src/fmv_player.o \
     src/agd_loader.o \
     src/loat_marker.o \
     src/hud_sprite.o \

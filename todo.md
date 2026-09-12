@@ -51050,3 +51050,52 @@ Vierecke als letzten Haken; `.ACM`-Szenen mit Kopfflagge +0x28 rufen im
 ROM dieselbe Routine — das steht noch aus.
 
 Balken 3: 359 → 361.
+
+## (630) Die Filme laufen im Spiel: API[438] über ffmpeg, mit Blockierung wie auf der DC
+
+Der Handler mit den meisten Aufrufstellen ohne Wirkung, die noch ein
+Gegenstück haben konnten: API[438] `play_cutscene_4xm(name)`, 25 Stellen in
+16 cd1-Skripten — die Story-Sequenzen. Der Kommentar von damals: „needs a
+libavformat/libavcodec (or shelled-out ffmpeg) integration, a bigger
+feature than a single API stub". Das Werkzeug dafür gab es seit (597):
+`asset_debug` spielt `.4XM` über `ffmpeg` als Unterprozess, Bild und Ton
+durch je ein Rohr, das Bild an der Tonuhr, mit der Falle aus (598) (der
+dekodierte Ton ist kürzer als das Bild — ab Tonende trägt die Wanduhr).
+
+`src/fmv_player.c` ist diese Bauart, auf einen Film zur Zeit reduziert und
+ins Spiel gehängt:
+
+* **Pfad** wie die DC: `FUN_8c09e904` baut `Scene%s.4xm`; die Dateien
+  liegen in `MOVIES/` neben `AHFDATA/` (26 auf cd1), gesucht
+  groß/klein-unabhängig.
+* **Blockierung**: `FUN_8c09e904` kehrt erst nach dem Film zurück — das
+  rufende Skript wartet hier über denselben Mechanismus wie bei der
+  Meldungsbox (`asb_script_is_blocked`, ein `g_fmv_waiter`).
+* **Nur der Film**: Spielmodus 4 überspringt auf der DC den HUD-Takt;
+  hier dieselbe Sperre wie bei den `.ACM`-Szenen (`kmySetOverlaySuppress`).
+  Das erste Bild hatte Radar und „DANGER" über Leilas Kopf — die zweite
+  Fassung nicht mehr (`docs/fmv_scene34.png`).
+* **Abbruch** auf Bestätigen/Abbrechen/Start, wie der Abbruchhaken der DC.
+* **Kontrollarm**: `HH_FMV=0` schaltet ab; ohne `ffmpeg` meldet sich der
+  Aufruf einmal und kehrt sofort zurück.
+
+Gemessen mit `HH_FMV_TEST=34` (jede Skriptstelle sitzt in einem
+Ereigniszweig — S05_LABs `'07_08'` hinter Ereignis 3 einer laufenden
+Sequenz, mit `HH_FIRE_EVENT=3` nicht erreichbar, weil das Skript nicht
+an der Wartestelle steht):
+
+```
+[fmv] playing ../dump_v2/cd1/MOVIES/SCENE34.4XM  640x272 @ 30.00 fps, with sound
+[fmv] 60 frames shown, clock 2.32 s
+...
+[fmv] 360 frames shown, clock 13.77 s
+[fmv] 'Scene34.4xm' ended
+```
+
+Dreißig Bilder je Sekunde an der Tonuhr, Ende nach 13,8 s — dieselben
+Zahlen wie in (598). Balken 3: 361 → 362.
+
+> Die Absage war wörtlich richtig und trotzdem alt: „a bigger feature than
+> a single API stub" — das Feature war seit (597) gebaut, nur in einem
+> anderen Programm. Ein Werkzeug, das etwas kann, was dem Spiel fehlt,
+> gehört auf dieselbe Liste wie ein Modul unter `src/`.

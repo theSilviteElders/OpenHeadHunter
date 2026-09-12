@@ -12,6 +12,9 @@
 #include "paths.h"
 #include "pause_menu.h"
 #include "ui_text.h"
+#include "indicator.h"
+#include "positional_audio.h"
+#include "video_mode.h"
 
 /* Die 31 Namen, aus dem ROM erhoben (Tabelle 0x8c14d7b4, Feld +0x08).
  *
@@ -106,6 +109,25 @@ void objectives_api_unlock(int index, int reset_all)
     if (index < 0 || index >= OBJ_SLOTS) return;
     g_obj[index].active = 1;
     g_pending = index;
+
+    /* The tail of FUN_8c083658 that this port lacked until (624): every
+     * unlock ALSO announces itself --
+     *
+     *     FUN_8c082588(0x6d, 0x140, 0x1a4, (fps >> 1) * 5, 0x33);
+     *     FUN_8c0d6a64(0, 1.0f, cache[0x27], 0, 4);
+     *
+     * i.e. indicator 0x6d at (320, 420) for 2.5 s with STRING_COLLECTION
+     * row 0x33 = "New objective", and the one-sample sound group 0x27 =
+     * `Misc\PickupItem` (docs/formats.md, the named sound-group table) at
+     * full volume, non-positional. `fps` is DAT_8c149f5c's 50/60, so the
+     * lifetime is video_tick_rate() * 5 in game ticks. */
+    indicator_show_timed(0x6d, 0x140, 0x1a4, video_tick_rate() * 5,
+                         locale_table_row("STRING_COLLECTION", 0x33));
+    int jingle = pos_audio_emitter_start("Misc\\PickupItem", 0.0f, 0.0f, 0.0f,
+                                         0.0f, 0.0f, 1.0f, 0, 0);
+    fprintf(stderr, "[objectives] unlock %d%s: 'New objective' for %d ticks, "
+                    "Misc\\PickupItem -> handle %d\n",
+            index, reset_all ? " (after reset)" : "", video_tick_rate() * 5, jingle);
 }
 
 void objectives_api_clear(int index)

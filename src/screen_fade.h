@@ -31,6 +31,12 @@
  * API[4], 1 from API[5]. */
 void screen_fade_start(uint32_t argb, int duration_frames, int style);
 
+/* FUN_8c070294 -- the hardcoded reveal the level-start routine FUN_8c095274
+ * (API[230]) runs: the screen is set to opaque black at once and uncovered
+ * over 20 frames. Not a script fade; scripts then usually add their own
+ * API[4] on top, which starts from wherever this left the alpha. (624) */
+void screen_fade_reveal(void);
+
 /* Advance by one frame's worth of time. Safe to call when idle. */
 void screen_fade_update(float dt);
 

@@ -94,6 +94,20 @@ void screen_fade_start(uint32_t argb, int duration_frames, int style)
     g_fade.step = (target - g_fade.a_now) / (float)d;
 }
 
+void screen_fade_reveal(void)
+{
+    /* FUN_8c070294, verbatim: colour black, alpha forced to 255 NOW,
+     * ramp length 20, step -255/20, active -- no `duration - 3` delay,
+     * no dependence on where the screen currently is. (624) */
+    g_fade.r = g_fade.g = g_fade.b = 0;
+    g_fade.a_now       = 255.0f;
+    g_fade.frames_left = 20;
+    g_fade.frame_acc   = 0.0f;
+    g_fade.delay       = 0;
+    g_fade.step        = -255.0f / 20.0f;
+    fprintf(stderr, "[fade] reveal from black over 20 frames (FUN_8c070294, API[230])\n");
+}
+
 /* One DC frame of the ramp. */
 static void fade_step_one_frame(void)
 {

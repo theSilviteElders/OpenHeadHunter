@@ -50889,3 +50889,52 @@ Skript je ruft. Balken 3: 352 → 353.
 > Frage war nicht „wer liest", sondern „wo sucht das Werkzeug nicht" — und
 > Ghidras Funktionsliste hat, seit (573) bekannt, Löcher genau dort, wo
 > ein Blatt ohne eigenen Aufrufer sitzt.
+
+## (626) Zwei Drehungen hinter „no such transform system": API[19] und API[175]
+
+Beide Absagen stammen aus der Zeit, bevor `object.c` seine Drehung aus dem
+ROM bekam (0x8c011434) und bevor API[173] Gegner als Objekte anlegte.
+
+**API[19]** hieß „set_object_orientation_basis (tentative)" — „No such
+object-transform system exists on this port". Der Rumpf: drei Floats und
+ein Griff, jeder Float mit `DAT_8c02174c` multipliziert, dann
+`FUN_8c09a69c(x, y, z, obj+8)`. `DAT_8c02174c` ist 0.017453292 = π/180 —
+die Skriptwerte sind **Grad**, und obj+8 ist die 3×4-Matrix, die
+`object.c` je Bild aus `obj->rot` baut. Also `obj_set_rot()` mit drei
+Bogenmaßwinkeln; Reihenfolge wie API[18]: Schub (obj, ax, ay, az).
+
+Der Korpus belegt die Achszuordnung: alle Werte ungleich 0 sitzen im
+zweiten Winkel — 180, 90, 121 — und sind Gierwinkel. Jede Literalstelle
+ist einachsig, weshalb die Euler-Reihenfolge von `FUN_8c09a69c` gegen
+0x8c011434 hier unentschieden bleiben darf. Und eine Kuriosität:
+`S22_GS.ASB` schiebt `3.14159` als Gierwinkel — der Skriptautor dachte in
+Bogenmaß, das ROM multipliziert trotzdem mit π/180. Die Dosen an der
+Tankstelle drehen sich auf der DC um 3,14 Grad, und hier jetzt auch:
+
+```
+[asb] set_object_rotation_degrees: obj 484 'OBJECT\Misc_Items\DSO_X-mustCan.AOB' <- (0.0, 3.1, 0.0)
+```
+
+**API[175]** `set_enemy_facing_angle`: „No enemy-roster system exists on
+this port" — seit dem 2026-08-24 gibt es `g_enemy_spawns[].object`, und
+API[176] löst Gegnergriffe genau so auf. Der Rumpf hatte noch eine
+Überraschung: das „2nd popped value, a turn duration?" gibt es nicht.
+`FUN_8c05b8a0` bekommt als drittes Argument `!(winkel > 360)` — ein Bool
+aus dem Winkel selbst. Über 360 Grad heißt „nur den Blick setzen
+(ki+0x74/+0x318/+0x7c), die Heimrichtung (gegner+0x4b90/+0x4c9c) nicht".
+Der Port setzt den Gierwinkel des Gegnerobjekts; eine Heimrichtung hat er
+nicht. S27_HQ_3, passiv:
+
+```
+[asb] set_enemy_facing_angle: Gegner 1 (Objekt 772) <- -90 Grad
+[asb] set_enemy_facing_angle: Gegner 4 (Objekt 775) <- 90 Grad
+```
+
+Balken 3: 353 → 355.
+
+> Beide Handler standen mit einer wahren Absage still, die niemand
+> zurücknahm, als das Gegenstück entstand — der Fall aus
+> [[feedback_refusals_age]], nur dass `stale_refusals.py` sie nicht
+> fand: „transform system" und „enemy-roster" sind keine Modulnamen.
+> Die Suche nach dem Wort im Absagetext trifft nur, was so heißt wie
+> eine Datei.

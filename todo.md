@@ -51283,3 +51283,45 @@ Zeitgeber, SCENE09_12 (5:02 min, blockiert), dann SCENE13_16, Ausblenden,
 Startposition, Levelwechsel `ANGELA_F1` — die Story, wie das Skript sie
 schreibt. Was davon in `asb_vm.c`/`game_main.c` liegt, ist nicht
 committet (Nutzerdateien); `fmv_player.c` ist es.
+
+## (635) Ereignis 7 = „Level gestartet" — und API[183] schreibt die Belegungsmarke des Gegners
+
+Mit geparkten Skripten (633) zählt, welche Ereignisse der Port selbst
+erzeugt. `tools/asb_event_catalog.py` gegen die Dispatch-Stellen in `src/`
+gehalten: 0 (Zeitgeber), 1, 4, 9/10, 0x0f, 0x17, 0x1d, 0x1e per API —
+nicht aber **0x07**, mit 239 Handlern in 144 Skripten der zweithäufigste
+Handler überhaupt. Der Katalog nennt es „level teardown / reset"; die
+zwei ROM-Erzeuger sagen etwas anderes. `FUN_8c0954b4` ist der Vollzug des
+Levelwechsels (`DAT_8c150e64` = anstehend): Abbau, Archiv laden, Ereignis
+0xe ans Bootskript, Prüfpunkt (`FUN_8c0dc9a8`, API[58]s Rumpf), dann
+`FUN_8c0dc7e4(-4, 7, 0, 0)` — **Rundruf an alle Skripte, nach dem Laden**.
+`FUN_8c0dcc50` ist der zweite Erzeuger, der Weg über „Fortsetzen". Das
+Ereignis ist also „das Level ist da, jetzt herstellen": S27_HQ_3s Handler
+bei 1287 schaltet Raum 11 frei, betritt je nach Flaggenstand einen Raum,
+setzt Musikpegel und **startet die Musik**.
+
+Gebaut: `asb_manager_request_level_start()` beim Laden der Levelskripte;
+`asb_manager_execute_all()` feuert 7, sobald jedes Skript nach seinem Init
+ruht (schlafende oder blockierte Inits zuerst — ein Dispatch überschriebe
+sonst ihren PC), und lässt die Handler **sofort** laufen wie
+`FUN_8c0dc7e4`: ein für „nächstes Bild" abgelegter PC wurde vom
+Zeitgeberdienst schon wieder überschrieben, bevor er lief (so war der
+erste Versuch stumm). Gemessen:
+
+```
+S27_HQ_3   event 7 to 12 of 22   unlock_room 11, JackWalkGML
+S22_GS     event 7 to 17 of 17   vier Feuer/Rauch-Emitter, RadioMusicGML
+S41_46_BANK event 7 to 43 of 44  enter_room: room 19 activated (3 enemies)
+```
+
+Dabei aufgefallen: `[asb] out-parameter 0x40000003 is not inside the
+script (API[183])`. API[183] `store_int_indirect(ziel, wert)` — die
+Aufrufstellen (S05_LAB, sechsmal) schieben `*(frame_a+84+i*4)`, den
+**Gegnergriff** aus API[173], und 0 oder 1. Auf der DC ist das der
+Gegnersatz, und dessen erstes Wort ist die Belegungsmarke (176/177): 1 =
+im Spiel, 0 = draußen. Der Port las den Griff als Rahmenzeiger und warf
+die Schreibung weg. Jetzt: Griff erkannt, Gegnerobjekt wie beim Raumsystem
+ausgeblendet (render_mode 2) oder gezeigt. S05_LAB nimmt beim Init alle
+sechs Gegner aus dem Spiel — sie kommen in der Sequenz zurück.
+
+Alles drei liegt in `asb_vm.c`/`asb_api.c`/`game_main.c` (nicht committet).

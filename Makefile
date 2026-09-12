@@ -57,6 +57,7 @@ SRC_OBJS = \
     src/aad_loader.o \
     src/screen_fade.o \
     src/player_hp.o \
+    src/hud_gauge.o \
     src/agd_loader.o \
     src/loat_marker.o \
     src/hud_sprite.o \

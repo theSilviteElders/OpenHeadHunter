@@ -50664,3 +50664,100 @@ Ein Bit, vierzehn Oberflächen. Balken 3: 345 → 347.
 > im Port fehlte. Der Fund kam nicht aus einem Aufrufer, sondern aus dem
 > Werkzeug, das Absagen gegen die Modulliste hält. Sechs ungeprüfte bleiben:
 > 26, 90, 262, 355, 439, 581.
+
+## (623) Die drei benannten Anzeigen: „No HUD system exists" hinter vier Handlern — und die Bank füllt eine davon
+
+Der zweite ungeprüfte Treffer aus `tools/stale_refusals.py` (nach (622)):
+API[439], „No HUD system exists on this port". Der Port hat `player_hp.c`,
+`indicator.c`, `hud_radar.c`, `skillpoint_hud.c` — die Absage stammte aus
+der Zeit davor. Dahinter steckt eine Satztabelle, die dieser Port noch nicht
+hatte, und vier Handler, die alle an ihr hängen.
+
+### Die Tabelle: 0x8c24378c, drei Sätze à 0x54 Byte
+
+| Satz | Adresse | Skript-„Slot" | Was |
+|---|---|---|---|
+| 0 | 0x8c24378c | 0 | Boss-/Zielanzeige (GREYWOLF, GLADIATOR, ADAM, SAFETY DOOR) |
+| 1 | 0x8c2437e0 | 1 | die HP-Anzeige `hud_ah` (JACK WADE) |
+| 2 | 0x8c243834 | 3 | zweite allgemeine Anzeige (SAFETY DOOR) |
+
+Es gibt keinen Slot 2: „2" heißt in jedem Wähler *Satz 1 und Satz 0
+zusammen* — das Bosskampf-Layout. Feldlayout aus den Schreibern: `+0`
+aktiv, `+4`/`+8` x/y (640×480), `+0xc` **Blende** 0..1, `+0x10`
+Verzögerung, `+0x14` Balkenlänge 330, `+0x18` Höhe 10, `+0x1c` Label,
+`+0x3c`/`+0x40` Ist-/Sollzustand, `+0x44`/`+0x48` Wert/Maximum, `+0x4c`
+die angezeigte Ganzzahl (nur Satz 1, läuft je Bild um eins nach).
+
+Die vier Handler:
+
+```
+API[439] FUN_8c07cca0(mode, x, y, label)   anlegen: 0→S0, 3→S2, 1→S1(+Widgets), 2→S1+S0
+API[442] FUN_8c07e598(value, max, slot)    Wert setzen, nur bei aktivem Satz
+API[440] FUN_8c07cac4(sel, snap)           Soll = 2 (eingeblendet); snap 2 = sofort
+API[441] FUN_8c07cba8(sel, snap, -)        Soll = 3 (ausgeblendet); snap 2 = sofort
+```
+
+`FUN_8c07d200` ist der Bildschritt: solange Ist ≠ Soll, erst die Verzögerung
+abzählen, dann die Blende um **0,1 je Bild** bewegen und bei 0 bzw. 1
+einrasten. Damit ist „state 2/3" aus den alten Kommentaren geklärt —
+**API[441] war nie „critical", es ist AUSBLENDEN**, und `(1, 2, 0)` ×11 im
+cd1-Korpus ist „HP-Balken sofort weg", der Handgriff vor jeder Sequenz.
+
+Der Zeichner `FUN_8c07d338` (Sätze 0 und 2) setzt den Text mit
+`FUN_8c0e8460` (linksbündig) bei `(x, y − Zeilenhöhe/2 − 9)`; `FUN_8c0ea1f6`
+ist die Zeilenhöhe, nicht die Breite. Ein Balken 330×10 darunter. Und eine
+Stolperstelle im Original, übernommen und im Selbsttest ausgewiesen:
+`FUN_8c07cba8`s Slot-3-Fall prüft **Satz 0**s Aktiv-Flagge, schreibt aber
+Satz 2 — Ausblenden von Slot 3 tut nichts, solange Satz 0 nicht aktiv ist.
+
+### Was der Korpus dazu sagt — und die Pop-Reihenfolge von API[442]
+
+`tools/api_num_args.py 439 440 441`: `(1, 421, 403, 'JACK WADE')` einmal,
+aus HEADHUNTER.ASB; `(0, 30, 40, 'GREYWOLF'|'SAFETY DOOR'|'GLADIATOR'|'ADAM')`;
+`(3, 30, 40, 'SAFETY DOOR')`. API[440]: `(1,0)` ×12, `(2,0)` ×8 — immer weich.
+API[442] hat zwei Aufrufstellen, beide in `DSO_BANKSAFETYDOOR.ASB`, beide mit
+berechnetem Operanden:
+
+```
+PUSH_INT 3 ; PUSH_FLT 0 (bzw. Variable) ; PUSH_FLT 90 ; CALL_API 442
+```
+
+Das zuletzt geschobene ist das **Maximum 90**, davor der laufende Wert —
+Ghidras FPU-Registersalat in `FUN_8c0285b8` hätte das nicht entschieden, der
+Aufrufer tut es. Die Tresortür der Bank ist also ein Fortschrittsbalken von
+0 bis 90 unter dem Label SAFETY DOOR.
+
+### Gebaut: `src/hud_gauge.c`
+
+Drei Sätze, die vier Handler, der Bildschritt aus `asb_vm.c`s Skriptpass,
+ein Ersatzzeichner (Balken + Label in `font_estilesmall`, wie im ROM
+positioniert). Satz 1 bleibt bei `player_hp.c`, das Anker, Blende und
+Sichtbarkeit seit heute aus der Tabelle liest — aber nur, wenn ein Skript
+den Satz angelegt hat, und das tut allein HEADHUNTER.ASB, das Bootskript,
+das dieser Port nicht ausführt (493). Vor der Aktivierung behält der
+Ersatzbalken seine feste Ecke; das ist der DC-Zustand „vor dem Boot".
+
+Gemessen, passiv, 60 Bilder nach dem Laden:
+
+```
+S28_30_HQ_4  record 0: enabled=1 x=30 y=40 label='GREYWOLF'     alpha=1.0 cur=2 target=2
+S41_46_BANK  record 0: enabled=1 x=30 y=40 label='SAFETY DOOR'  alpha=0.0 cur=0 target=0
+```
+
+HQ_4 legt die Greywolf-Anzeige an und blendet sie ein; die Bank legt ihre
+an und wartet auf den Tresor. Der Blendenautomat (`HH_GAUGE_TEST=1`):
+`show(3,0)`: 10 Bilder bis Blende 1,0; `hide(3,0)`: 10 Bilder bis 0,0;
+`show(3,2)`: sofort. Ein Bild (`HH_GAUGE_TEST=2`, VRRANGE02, 56 von 90):
+`docs/gauge_crop.png` — SAFETY DOOR in der DC-Schrift über einem zu 62 %
+gefüllten Balken.
+
+> Zwei Dinge fielen beim Bauen auf. **Erstens:** `asb_ensure_ui_text()`,
+> wo die HUD-Module ihren Haken setzen, läuft erst, wenn ein Skript Text
+> anfordert — HQ_4 zeigt Greywolf, ohne je Text anzufordern. Der Haken
+> hängt jetzt am Bildschritt. **Zweitens:** in GASSTATION zeichnete nichts,
+> obwohl der Satz stand — `kmyOverlaySuppressed()` war gesetzt, weil das
+> Level mit einer `.ACM`-Sequenz beginnt. Das ist dieselbe Sperre wie
+> `FUN_8c07d2c2`s Modusprüfung im ROM, nur früher gemessen als verstanden.
+
+Balken 3: 347 → 351. Vier Absagen weniger; `stale_refusals.py`: 14
+ungeprüfte Treffer, davon 5 noch nie angesehen (26, 90, 262, 355, 581).

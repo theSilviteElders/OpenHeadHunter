@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <GL/gl.h>
 #include "player_hp.h"
+#include "hud_gauge.h"
 #include "kamui2.h"
 
 static float g_hp      = 100.0f;
@@ -54,6 +55,18 @@ static void player_hp_overlay(void)
      * siehe kmySetOverlaySuppress(). */
     if (kmyOverlaySuppressed()) return;
     if (g_hp >= g_hp_max) return;
+    /* (623) The gauge record behind `hud_ah` is slot 1 of hud_gauge.c. Once a
+     * script has activated it (API[439] mode 1/2), its anchor, fade alpha and
+     * shown/hidden state come from there -- API[441](1, 2, 0) is how the
+     * shipped scripts take the HP bar off the screen for a sequence. Before
+     * any activation the stand-in keeps its old fixed corner. */
+    int   anchored = hud_gauge_enabled(1);
+    float ga = 1.0f;
+    if (anchored) {
+        if (!hud_gauge_drawn(1)) return;
+        ga = hud_gauge_alpha(1);
+        if (ga <= 0.0f) return;
+    }
 
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
@@ -77,15 +90,16 @@ static void player_hp_overlay(void)
     float sx = (float)vp[2] / 640.0f, sy = (float)vp[3] / 480.0f;
     float x = 24.0f * sx, y = 24.0f * sy;
     float w = 160.0f * sx, h = 10.0f * sy;
+    if (anchored) { x = hud_gauge_x(1) * sx; y = hud_gauge_y(1) * sy; }
     float frac = g_hp_max > 0.0f ? g_hp / g_hp_max : 0.0f;
 
-    glColor4ub(0, 0, 0, 160);
+    glColor4ub(0, 0, 0, (GLubyte)(160.0f * ga));
     glBegin(GL_QUADS);
         glVertex2f(x - 2, y - 2); glVertex2f(x + w + 2, y - 2);
         glVertex2f(x + w + 2, y + h + 2); glVertex2f(x - 2, y + h + 2);
     glEnd();
 
-    glColor4ub(200, 40, 40, 220);
+    glColor4ub(200, 40, 40, (GLubyte)(220.0f * ga));
     glBegin(GL_QUADS);
         glVertex2f(x, y); glVertex2f(x + w * frac, y);
         glVertex2f(x + w * frac, y + h); glVertex2f(x, y + h);

@@ -50938,3 +50938,53 @@ Balken 3: 353 → 355.
 > fand: „transform system" und „enemy-roster" sind keine Modulnamen.
 > Die Suche nach dem Wort im Absagetext trifft nur, was so heißt wie
 > eine Datei.
+
+## (627) Das Suchwerkzeug erweitert — und zwei Treffer davon verdrahtet: VRMenu-Seite 3/4 und die Registratur
+
+(626) endete mit dem Befund, dass `tools/stale_refusals.py` nur trifft,
+was so heißt wie eine Datei. Die Stichwortkarte hat sechs Zeilen mehr
+(`transform`, `enemy-roster`, `hud`, `menu`, `objective`, `head-tracking`);
+vier Handler kamen neu hoch: 235, 402, 529, 603. Zwei davon haben cd1-
+Aufrufstellen.
+
+### API[529] `vrmenu_dispatch(seite, arg)` — Seite 3 ist „Inventar sichern"
+
+„No pause-menu UI exists on this port" — das Pausenmenü gibt es, aber
+das ist ohnehin das falsche Menü: `FUN_8c118d54` ist der Verteiler des
+**VRMenu**, Leilas Übungsschieber. Sechs Seiten, nach Rumpf gelesen:
+
+| Seite | Funktion | Inhalt |
+|---|---|---|
+| 0 | `FUN_8c1190d8` | VR-Hintergrund (`LEILA_BACK_BG01..06`, `bglayer_5_abutton`) |
+| 1 | `FUN_8c118dcc` | Optionsseite (`font_options_small`) |
+| 2 | `FUN_8c118ef2` | 21 Zeilen ohne Strings |
+| **3** | `FUN_8c118f62` | **Inventar sichern**: 101 Zähler nach `0x8c30f3d4`, 11 Waffensätze (0x48) nach `0x8c30f5b4`, aktuelle Waffe — dann `remove(i, −1)` für alle |
+| **4** | `FUN_8c119020` | **Inventar zurück**: leeren, `add(i, gesichert)`, Waffensätze zurück, Waffe neu anlegen (`FUN_8c08feb4`) |
+| 5 | `FUN_8c1194a8` | Lizenz-Briefings (`LicenceBriefings.txt`, `LicenceCaptions.txt`) |
+
+Der cd1-Korpus ruft zu 80 % `(3, 0)` — die zwölf VR-Übungen nehmen dem
+Spieler beim Betreten die Ausrüstung ab; Seite 4 mit gerechnetem Argument
+gibt sie zurück. `inventory.c` hatte `add`/`remove`/`count` aus genau
+diesen ROM-Funktionen (`FUN_8c08f2dc`/`FUN_8c08f460`/`FUN_8c08f608`), also
+sind Seiten 3/4 zwei Schleifen: `inventory_snapshot_save/restore()`. Die
+Waffensätze und das Neuanlegen hat der Port nicht. VRRANGE02, passiv:
+
+```
+[inventory] snapshot saved and inventory emptied (VRMenu 3)
+```
+
+### API[235] — die „MAINMENU-Tabelle" ist die Szenenregistratur
+
+„focus_mainmenu_item_by_name", „No MAINMENU system exists". Die Tabelle,
+die `FUN_8c04f82c` durchsucht, liegt bei `0x8c14a250` mit 0x18 Byte je
+Eintrag — das ist `scene_registry.h` (495), und die zwei Aufrufe nach dem
+Treffer sind die Ziele von API[234] (`FUN_8c0957b4` mit x, y, z, Gier ×
+π/180, Kameraplatz **aus dem Eintrag**) und API[229] (`FUN_8c095444` mit
+dem Namen). Also `request_level_change_from_registry(name)`: ein
+Szenenwechsel, dessen Eintrittsposition aus dem ROM kommt statt aus dem
+Skript. Verdrahtet auf dieselben zwei Staging-Variablen; Aufrufer sind
+HEADHUNTER.ASB (`'MainMenu'`) und eine gerechnete Stelle — im Port
+unerreichbar, deshalb nur gebaut, nicht gemessen.
+
+402 und 603 haben keine Aufrufstelle und tragen jetzt ihren `INERT:`-Grund.
+Balken 3: 355 → 357; `stale_refusals.py`: 14 Treffer, alle geprüft.

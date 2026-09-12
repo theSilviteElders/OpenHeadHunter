@@ -61,6 +61,16 @@ KEYWORDS = [
     (r'document',                         'document_db'),
     (r'glow|lightmap',                    'glow_pool'),
     (r'\bfog\b',                          'lighting'),
+    # (626): zwei Absagen, die keinen Modulnamen trugen und deshalb hier
+    # durchfielen -- "object-transform system" (object.c dreht seit der
+    # ROM-Drehung) und "enemy-roster system" (API[173] legt seit 2026-08-24
+    # Objekte an, die Liste heisst g_enemy_spawns in asb_api.c).
+    (r'transform',                        'object'),
+    (r'enemy[- ]roster|enemy[- ]record|enemy[- ]table', 'level_spawns'),
+    (r'hud[- ]gauge|hud system|\bhud\b', 'hud_gauge'),
+    (r'menu',                             'pause_menu'),
+    (r'objective',                        'objectives'),
+    (r'head[- ]tracking|dynamic head',    'object'),
 ]
 
 REFUSAL = re.compile(

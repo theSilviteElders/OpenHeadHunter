@@ -42,6 +42,11 @@ void hud_radar_shutdown(void);
  * 128x128 panel in the top-right corner covering ~2560 world units. */
 void hud_radar_set_params(float x, float y, float w, float h, float scale);
 
+/* API[418] -- the two-letter floor code ("F1", "B3") drawn right-aligned in
+ * the radar box's top-right corner; longer strings are kept but not drawn,
+ * exactly as FUN_8c0b2758's `strlen < 3` gate does. (631) */
+void hud_radar_set_floor_label(const char *label);
+
 /* API[420]: five packed colours, passed as raw ints by the scripts. */
 void hud_radar_set_colors(unsigned int c0, unsigned int c1, unsigned int c2,
                           unsigned int c3, unsigned int c4);

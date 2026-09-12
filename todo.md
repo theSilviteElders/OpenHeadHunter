@@ -51099,3 +51099,24 @@ Zahlen wie in (598). Balken 3: 361 → 362.
 > a single API stub" — das Feature war seit (597) gebaut, nur in einem
 > anderen Programm. Ein Werkzeug, das etwas kann, was dem Spiel fehlt,
 > gehört auf dieselbe Liste wie ein Modul unter `src/`.
+
+## (631) Das Stockwerk im Radar: API[418]
+
+„No radar HUD exists on this port" stand seit dem 2026-07-22 an API[418] —
+`hud_radar.c` gibt es seit Wochen, und der Handler selbst war schon
+zweimal nachgeschärft worden (die 21 Argumente sind alle zweibuchstabige
+Stockwerkcodes: F1 ×19, F2 ×10, F3, B3 …), ohne dass jemand die Absage
+daneben angefasst hätte. Der Zeichner `FUN_8c0b2758` sagt, wohin:
+
+```c
+if (strlen(0x8c25bf5c) < 3)
+    FUN_8c0e9598(Font_EstileSmall, x + w - 7, y + 5, 0xffffffff, buf);
+```
+
+`x`/`w`/`y` sind das Radar-Rechteck aus API[421] (`0x8c25ba7c/84/80`), und
+`FUN_8c0e9598` ist der **rechtsbündige** Zeichner aus (583) — der Code
+sitzt also in der oberen rechten Ecke des Kastens. `hud_radar_set_floor_
+label()`, gezeichnet nach dem Radar mit derselben Schrift, Breite
+abgezogen; das Zurücksetzen hängt am Blip-Reset (`FUN_8c0b1434` löscht
+den Puffer mit dem Rest des Blocks). S27_HQ_3 mit `HH_RADAR_SHOW=1`: „F3"
+oben rechts im Radar, DANGER darunter wie zuvor. Balken 3: 362 → 363.

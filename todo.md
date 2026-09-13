@@ -51761,3 +51761,11 @@ laufen gegen den `_dec`-Baum mit Kategorie 0x400 „Visibility"
 starts DEACTIVATED`; Gegner 4 (DefaultBiker, `Path_Patrol_01`) läuft
 heran, sieht Jack auf 558 und schießt — der wache Wächter, nicht der
 Schläfer. `asb_api.c`.
+
+Nachtrag (652): die Regel ist „Deactivate (31) ohne späteres Activate (30)
+im selben Default-Block". S22_GS' `Target_Practice`-Biker öffnen mit
+Deactivate und schießen dann laut Block auf die Dosen bei x = 26196 …
+26210 — das Zielschießen der Eröffnung; sie bleiben für Jack Kulisse.
+`S22_GS_Inside` folgt seinem Deactivate mit `Activate(54, 14)` und ist
+wach. GS passiv: zwei abgeschaltete, zwei DefaultBiker auf Patrouille,
+die Jack an den Zapfsäulen sehen.

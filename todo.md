@@ -51397,3 +51397,54 @@ Netze der Szenenobjekte selbst (`FUN_8c0428c4` über `+0x30/+0x34` des
 Kandidaten); der Port kennt nur `_col` — ein gestoßener Körper ohne Boden
 darunter fällt weiter. `HH_EMITTER_TRACE=1` loggt jetzt jeden Emitterstart.
 `asb_vm.c`/`asb_vm.h`/`asb_api.c` nicht committet.
+
+## (637) Alle Ereignisse laufen SOFORT — der letzte Rest des „PC setzen, die Schleife läuft ihn"-Modells
+
+(633) hatte das Parken auf YIELD, (635) das Ereignis 7 — beide Male war
+der Grund derselbe: `FUN_8c0dc278` führt einen Handler IM AUFRUFER aus und
+schreibt danach den PC des unterbrochenen Rumpfs zurück. Der Port setzte
+bei jedem Erzeuger nur den PC und ließ den Handler „nächstes Bild" laufen.
+Was das kostet, stand in den Zahlen dieser Runde: **S28_30_HQ_4s
+Zeitgeberschleife** (Ereignis 0 bewaffnet sich mit `API[0](0, 1)` jedes
+Bild neu, ein 480-Bilder-Zähler mit fünf `API[494]`-Marken) lief im
+alten Modell **dreimal** und brach dann ab — der zweite Zeitgeber desselben
+Bilds überschrieb den PC des ersten. Jetzt 875 Durchläufe in 30 s, das ist
+jedes Bild.
+
+Gebaut, in `src/asb_fire.c` (committet) und den Erzeugern:
+
+- `asb_script_fire()` = `FUN_8c0dc278`: Sprungtabelle, Handler bis zum
+  YIELD über `asb_script_run_handler()` (die Schleife ohne die Tore
+  Block/Schlaf/geparkt — `FUN_8c0ce44c` kennt sie auch nicht), dann PC,
+  Argumente, Stapel, Schlafzähler des Rumpfs zurück. Hört der Handler vor
+  seinem YIELD auf (blockierender API-Aufruf, Schlaf), behält er das Skript;
+  war der Rumpf mitten im Lauf, wird er als **Fortsetzung** geparkt
+  (`asb_script_t.cont[]`) und beim YIELD des Handlers im selben Zeitschnitt
+  wieder aufgenommen. Eine Meldung, wenn das vorkommt — im Sechserkorpus
+  kam es nicht vor.
+- Umgestellt: Rundruf (`asb_manager_dispatch_all`, `FUN_8c0dc7e4(-4)`),
+  Zeitgeberdienst (`FUN_8c0cef40`), Ereignis 7, `API[162]` an fremde
+  Ziele, `API[44]`, `API[161]`, Heldenaktion 0x0f, Blast 0x1d, Spinnen/
+  Minen (`asb_fire_first_linked`), Ereignis 1 beim Spawn
+  (`agd_attach_type_scripts`). `HH_EVENT_DEFERRED=1` = altes Modell.
+- Zwei Folgen, die erst der Vergleich zeigte. **Erstens** lief S22_GS_AS'
+  Init doppelt: der Levellader startet jedes nicht-DSO-Skript des Archivs
+  selbst, und S22_GS ruft danach `load_script('S22_GS_AS')` +
+  `fire_event(h, 1, …)` (50 von 51 `load_script`-Stellen im Korpus tun das
+  im nächsten Dutzend Befehle; `FUN_8c0ceab8` selbst führt nichts aus). Auf
+  der DC startet der Levellader EIN Skript — `FUN_8c0954b4` schickt 0xe ans
+  Bootskript, dessen Handler (HEADHUNTER.ASB 165–188) `load_script(name)`
+  + `fire_event(h, 1, 0, 0)` macht — und der Rest wird per Name geladen.
+  Jetzt: nur `<Archiv>.ASB` startet von selbst (75/75 cd1-Archive haben
+  eins), die Helfer und alle per Name/Typ geladenen Instanzen warten
+  geparkt auf Ereignis 1. **Zweitens** gab der `.SEQ`-Pool (8 Stimmen)
+  HQ_4s Zwischensequenz zweimal −1, weil die zwölf Prop-Emitter jetzt VOR
+  ihr laufen — der Pool hat nun die 32 der DC.
+
+Gemessen: sechs Archive (12, 15, 16, 24, 11, 20), 30 s, alt gegen neu.
+Nach den zwei Korrekturen unterscheiden sich die Protokolle nur noch in der
+Reihenfolge der ersten acht `named_res`-Zeilen und in HQ_4s
+Zeitgeberschleife (3 → 875). Die Filmlevel (50) blockieren wie in (634).
+Was in `asb_vm.c`/`asb_vm.h`/`asb_api.c`/`game_main.c` liegt, ist nicht
+committet: `asb_script_run_handler`, `cont[]`, das Parken der Helfer,
+`asb_event_send`.

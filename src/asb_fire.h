@@ -19,4 +19,9 @@ int asb_script_fire(asb_script_t *s, uint32_t event, uint32_t arg0, uint32_t arg
 int asb_object_fire(const GameObject *obj, uint32_t event, uint32_t arg0, uint32_t arg1,
                     int first_only);
 
+/* HH_EVENT_DEFERRED=1 restores the port's old "set the PC, let the
+ * per-frame loop run it" delivery for comparison.  The ROM never defers:
+ * every producer goes through FUN_8c0dc278. */
+int asb_event_deferred(void);
+
 #endif

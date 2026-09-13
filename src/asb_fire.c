@@ -10,8 +10,16 @@
 #include "asb_fire.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 static int s_depth = 0;
+
+int asb_event_deferred(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_EVENT_DEFERRED"); v = (e && e[0] == '1'); }
+    return v;
+}
 
 int asb_script_fire(asb_script_t *s, uint32_t event, uint32_t arg0, uint32_t arg1)
 {
@@ -26,12 +34,13 @@ int asb_script_fire(asb_script_t *s, uint32_t event, uint32_t arg0, uint32_t arg
         return 0;
     }
 
-    uint8_t *saved_pc   = s->pc;
-    int      saved_act  = s->active;
-    int      saved_yld  = s->yielded;
-    uint32_t saved_arg0 = s->event_arg0;
-    uint32_t saved_arg1 = s->event_arg1;
-    int      saved_top  = s->stack_top;
+    uint8_t *saved_pc    = s->pc;
+    int      saved_act   = s->active;
+    int      saved_yld   = s->yielded;
+    uint32_t saved_arg0  = s->event_arg0;
+    uint32_t saved_arg1  = s->event_arg1;
+    int      saved_top   = s->stack_top;
+    int32_t  saved_sleep = s->sleep_remaining;
 
     if (!asb_script_dispatch(s, event, arg0, arg1)) {
         /* No handler. asb_script_dispatch() writes event_arg0 before it
@@ -40,26 +49,63 @@ int asb_script_fire(asb_script_t *s, uint32_t event, uint32_t arg0, uint32_t arg
         return 0;
     }
 
+    /* The handler runs now, past every gate: a sleeping or blocked body
+     * still takes events on the DC (the modal box and the movie player
+     * run a nested loop there, and FUN_8c0dc278 is called from inside
+     * it). */
+    s->sleep_remaining = 0;
     s_depth++;
-    asb_script_execute(s);
+    asb_script_run_handler(s);
     s_depth--;
 
-    s->pc         = saved_pc;
-    s->active     = saved_act;
-    s->yielded    = saved_yld;
-    s->event_arg0 = saved_arg0;
-    s->event_arg1 = saved_arg1;
+    if (s->yielded || !s->active) {
+        /* The handler reached its YIELD (or ran off the end of the file,
+         * which the ROM's runner would treat the same way -- it stops at
+         * the instruction count): the interrupted state comes back whole,
+         * the way FUN_8c0dc278 writes the caller's PC back. */
+        s->pc              = saved_pc;
+        s->active          = saved_act;
+        s->yielded         = saved_yld;
+        s->event_arg0      = saved_arg0;
+        s->event_arg1      = saved_arg1;
+        s->sleep_remaining = saved_sleep;
 
-    /* The DC runs every script on one shared value stack, so an unbalanced
-     * handler would corrupt its caller there too. Here each script has its
-     * own stack, which makes the imbalance both detectable and cheap to
-     * undo -- and a silent one is exactly the class of bug (471) was
-     * about, so it gets a line. */
-    if (s->stack_top != saved_top) {
-        fprintf(stderr, "[asb] fire: Handler fuer Ereignis %u in '%s' liess %d Wert(e) "
-                        "auf dem Stapel -- zurueckgesetzt\n",
-                event, s->name ? s->name : "?", s->stack_top - saved_top);
-        s->stack_top = saved_top;
+        /* The DC runs every script on one shared value stack, so an
+         * unbalanced handler would corrupt its caller there too. Here each
+         * script has its own stack, which makes the imbalance both
+         * detectable and cheap to undo -- and a silent one is exactly the
+         * class of bug (471) was about, so it gets a line. */
+        if (s->stack_top != saved_top) {
+            fprintf(stderr, "[asb] fire: Handler fuer Ereignis %u in '%s' liess %d Wert(e) "
+                            "auf dem Stapel -- zurueckgesetzt\n",
+                    event, s->name ? s->name : "?", s->stack_top - saved_top);
+            s->stack_top = saved_top;
+        }
+        return 1;
+    }
+
+    /* The handler stopped short of its YIELD -- a blocking API (movie,
+     * message box) or a sleep.  It keeps the script until it is done.  A
+     * body that was merely parked at its own YIELD has nothing to come
+     * back to; a body that was mid-run is parked as a continuation and
+     * resumed when the handler's YIELD finally comes. */
+    if (!saved_yld && saved_act) {
+        if (s->cont_count < (int)(sizeof(s->cont) / sizeof(s->cont[0]))) {
+            struct asb_cont *c = &s->cont[s->cont_count++];
+            c->pc              = saved_pc;
+            c->arg0            = saved_arg0;
+            c->arg1            = saved_arg1;
+            c->stack_top       = saved_top;
+            c->sleep_remaining = saved_sleep;
+            c->active          = saved_act;
+            fprintf(stderr, "[asb] fire: Ereignis %u unterbrach den laufenden Rumpf von '%s' "
+                            "und blockiert -- Rumpf als Fortsetzung %d geparkt\n",
+                    event, s->name ? s->name : "?", s->cont_count);
+        } else {
+            fprintf(stderr, "[asb] fire: '%s' hat keinen Platz fuer eine weitere Fortsetzung "
+                            "-- Rumpf bei Ereignis %u verloren\n",
+                    s->name ? s->name : "?", event);
+        }
     }
     return 1;
 }

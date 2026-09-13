@@ -51492,3 +51492,23 @@ Zone 16. Weil der Handler jedes Bild bindet, meldete `[light] bind` 2640
 Zeilen in 30 s — `hh_light_bind_sun()` gibt jetzt zurück, ob sich etwas
 geändert hat, und nur das wird gemeldet (22 Zeilen). `lighting.c/h`
 committet, der Verteiler liegt in `asb_api.c`.
+
+## (640) Ereignisse 0xb/0xc: die Kartenzone des HÖRERS — zonengemischte Ambience
+
+`FUN_8c04ef1c`, jedes Bild hinter dem Positionstreiber (Tor
+`DAT_8c14b498 & 0x200`): `&DAT_8c2c1684` gegen das Gitter der aktiven
+Karte klassifizieren. `DAT_8c2c1684` ist die Position des
+**Audio-Hörers** — `FUN_8c0d7444` (die Rümpfe von `API[381]`–`[384]`)
+schreibt sie in Modus 2 direkt, sonst folgt sie Kamera/Spieler/Objekt.
+Zelle ≠ 0 → Rundruf `0xb(zelle)` jedes Bild; Wechsel von ≠ 0 →
+`0xc(alte)`. 26 Skripte hören auf 0xb, 21 auf 0xc — die Außenlevel
+(`*_AP_OUT`, `*_FA`, `*_BA`) und S22_GS_AS: dort fährt Zone 1 sechs
+Emitter auf 1.0 hoch und drei auf 0 herunter (`API[379]`, 10 Schritte),
+S21_FA setzt je Zone einen Ambience-Pegel 0.8 und bei 0xc 0. Das ist
+der Ambience-Mix nach Aufenthaltsort.
+
+Gebaut als `asb_listener_zone_dispatch_events()` (asb_api.c), Aufruf in
+`game_main.c` mit genau der Position, die an OpenAL geht. S22_GS: die
+Kamerafahrt der Eröffnung streift Zonen 1, 6, 2 — beim ersten Betreten
+von Zone 1 acht Rampen aus dem `_AS`-Handler. Nicht committet (VM-seitige
+Dateien); die Doku ist es.

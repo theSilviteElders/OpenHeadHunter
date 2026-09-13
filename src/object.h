@@ -170,6 +170,7 @@ typedef struct GameObject {
     int      anim_clip;              // current clip index within anim
     float    anim_time;              // current animation time (seconds)
     int      anim_playing;           // 1 if actively playing
+    uint8_t  anim_once;              // (642) play to the last frame and hold it (death clips)
     char     aoa_path[128];          // path to current animation AOA/AIA
 
     /* Full 3×4 row-major world transform (set when OBJ_FLAG_USE_WORLD_MATRIX is active).

@@ -199,6 +199,7 @@ const char *objtype_clip_path_near(int type, int space, const char *name,
  * Gegners liegen bei seinem Modell. Kein Schluessel ist besser als ein
  * zufaellig passender. */
 const char *objtype_find_clip(const char *model_path, const char *name);
+const char *objtype_find_clip_like(const char *model_path, const char *needle);   /* (642) */
 
 /* Haengt den Zeichenhaken ein. Mehrfachaufruf ist harmlos.
  *

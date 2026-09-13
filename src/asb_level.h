@@ -81,6 +81,16 @@ void asb_static_lights_reset(void);
  * already gives: that file is left untouched. */
 void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_los);
 
+/* (642) Enemy health.  asb_enemy_hit() is FUN_8c05b28c + FUN_8c05b1f4 for
+ * the enemy whose spawned object is `obj_slot` (0 when that object is no
+ * enemy or already dead): event 0x21, hp -= damage, death at <= 0 with
+ * event 0x10, the fall clip, the kill counter, and the room-cleared check
+ * (event 0x22).  `variant` is the 0/1 the projectile resolver passes. */
+int  asb_enemy_hit(int obj_slot, float damage, int variant);
+int  asb_enemy_index_for_object(int obj_slot);
+int  asb_enemy_kill_count(void);
+void asb_enemy_hit_selftest(void);      /* HH_ENEMY_HIT_TEST=N */
+
 /* Where an alerted enemy was told to look, if it was alerted at all.
  * The DC keeps this on the enemy record (+0x4bb4); this port keeps a
  * side table, since GameObject has no such field. */

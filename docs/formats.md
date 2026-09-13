@@ -4606,6 +4606,38 @@ uses, same semantics.
 **Why this matters beyond the props**: 43.9 % of the corpus's `CALL_API` sites (14716 of 33518) live
 in scripts that are not level scripts. Before this, none of them ran here.
 
+### What an instance shares with its template (2026-09-13, todo.md (636))
+
+`FUN_8c0ce51a(instance, path)` is the loader behind `FUN_8c0ceab8`. Its second half — taken when
+`instance+0xa5` (the template index) is not `-1` — builds the instance **from the template record**
+field by field, and the pattern is unambiguous:
+
+```
+[0]  instr_count      copied
+[1]  instr_buf        POINTER copied            shared
+[2]  path             POINTER copied            shared
+[3]  data1_size       copied
+[4]  data1 (ADDR_A)   ALLOCATED + memcpy'd      per instance   (FUN_8c011f62)
+[5]  data2_size       copied
+[6]  data2 (ADDR_B)   POINTER copied            shared
+[7]  jumptable        POINTER copied            shared
+[0x29] jumptable_count copied
+[8]  pc = instr_buf;  [9] = [10] = 0
+```
+
+So **`ADDR_B` is class-static storage and `ADDR_A` is per-instance storage**, and the prop scripts
+are written for exactly that. `DSO_XMUSTCAN.ASB` opens with `ADDR_B 100` as a "class initialised"
+guard around its rigid-body definition (`API[110]`..`[113]`, `[123]`) and its five `Coke_Can`
+sound handles, and keeps only its own object (`ADDR_A 0`) per instance; `DECOY.ASB` does the same
+with `ADDR_B 64` around three `Shell*` handles. With a private data2 per instance the guard never
+holds: eight cans made eight rigid-body definitions, two past the DC's own `MAX 6`.
+
+**Ported**: `asb_manager_load()` re-points a new instance's `frame_b` at the first loaded copy's
+block (matched by base name and instruction count). Measured on `S22_GS`: one definition for
+eight worlds, and the per-class loads (`load_object_type_anim`, `load_lightmap`) happen once
+instead of once per prop. And `API[14]`/`spawn_object` now attaches the type's `ASLF` scripts too —
+`FUN_8c09934a` is the one constructor behind both spawn paths, and the eight cans are script-spawned.
+
 ## LGTS inside a `.AOB` — model-carried lights (2026-08-19)
 
 The same `LGTS` block the `.ASW` loader already parses also appears inside models: **108 files, 115

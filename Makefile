@@ -48,6 +48,7 @@ SRC_OBJS = \
     src/ppf_loader.o \
     src/projectile.o \
     src/rigid_body.o \
+    src/asb_fire.o \
     src/mine_pool.o \
     src/map_hud.o \
     src/push_grid.o \

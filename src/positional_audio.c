@@ -375,8 +375,9 @@ int pos_audio_emitter_start(const char *wsnd_name,
      * open at a time, so cross-archive sounds simply are not there). The
      * first few are logged so it stays visible whether the ASB emitter
      * chain is reaching OpenAL at all. */
-    static int logged = 0;
-    int verbose = (logged < 8);
+    static int logged = 0, all = -1;
+    if (all < 0) { const char *e = getenv("HH_EMITTER_TRACE"); all = (e && e[0] == '1'); }
+    int verbose = all || (logged < 8);
     int h = start_source(wsnd_name, x, y, z, ref_dist, max_dist, gain,
                          loop, world_space, verbose);
     if (verbose) logged++;

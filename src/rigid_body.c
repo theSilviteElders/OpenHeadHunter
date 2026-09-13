@@ -10,9 +10,11 @@
 #include <string.h>
 
 #include "act_loader.h"
+#include "asb_fire.h"
 #include "asb_level.h"
 #include "asb_vm.h"
 #include "object.h"
+#include "video_mode.h"
 
 static RigidBodyDef s_defs[RB_MAX_DEFS];
 static SimWorld     s_worlds[RB_MAX_WORLDS];
@@ -181,6 +183,20 @@ void rb_world_notify_owner(int object_slot)
     (void)rb_world_for_object(object_slot);
 }
 
+int rb_world_impulse(int object_slot, const float v[3])
+{
+    int w = rb_world_for_object(object_slot);
+    if (w < 0) return 0;
+    SimWorld *world = &s_worlds[w];
+    world->awake   = 1;
+    world->resting = 0;
+    world->vel[0] += v[0]; world->vel[1] += v[1]; world->vel[2] += v[2];
+    if (rb_trace())
+        fprintf(stderr, "[rigid] world %d impulse (%.0f, %.0f, %.0f) -> awake\n",
+                w, v[0], v[1], v[2]);
+    return 1;
+}
+
 int                 rb_world_count(void)      { return s_world_count; }
 const SimWorld     *rb_world_get(int i)       { return (i >= 0 && i < s_world_count) ? &s_worlds[i] : NULL; }
 const RigidBodyDef *rb_def_get(int i)         { return def_valid(i) ? &s_defs[i] : NULL; }
@@ -236,12 +252,47 @@ static void step_world(SimWorld *world, float dt)
      * static scene object -- the self-test hit exactly that ('Floor_08').
      * Moving the floor would be a spectacular way to fail. */
     if (obj->flags & OBJ_FLAG_STATIC) return;
+    if (!world->awake) return;      /* body+0x78 == 0: the object drives, see rigid_body.h */
     if (world->resting) return;
+
+    if (rb_trace() && !world->traced) {
+        world->traced = 1;
+        fprintf(stderr, "[rigid] world %d first step: obj %d at (%.1f, %.1f, %.1f) dt=%.4f\n",
+                (int)(world - s_worlds), world->object_slot,
+                obj->pos[0], obj->pos[1], obj->pos[2], dt);
+        float a[3] = { obj->pos[0], obj->pos[1] + 200.0f, obj->pos[2] };
+        float b[3] = { obj->pos[0], obj->pos[1] - 5000.0f, obj->pos[2] };
+        ActHit probe;
+        if (asb_collision_query_segment(a, b, &probe))
+            fprintf(stderr, "[rigid]   floor probe: hit at y=%.1f material %u mask 0x%04x\n",
+                    probe.point[1], probe.material, probe.surface_mask);
+        else
+            fprintf(stderr, "[rigid]   floor probe: nothing within 5000 below\n");
+    }
 
     const RigidBodyDef *def = (world->def >= 0) ? &s_defs[world->def] : NULL;
     float radius = body_radius(def);
 
     world->vel[1] -= RB_GRAVITY * dt;
+
+    /* (636) Event 0x12 = "I hit something".  FUN_8c0a4484, the DC's solver
+     * step, keeps two locals across its bounce loop: a hit flag and the
+     * largest |velocity| at any contact (FUN_8c0114c2 on the body's
+     * velocity triple at +0x218).  Its raycast callback FUN_8c0a538a
+     * records the struck surface's material as `DAT_8c151884 = word & 0xf`.
+     * After the loop, if the flag is set and the owning object has a
+     * script list (obj+0x1e0 != 0), it calls
+     *     FUN_8c0dc278(*(obj+0x18c), 0x12, (int)max_speed, DAT_8c151884)
+     * -- the FIRST script only, arg0 the speed as an INT.  The handlers
+     * agree: DECOY.ASB does int_to_float(arg0) > 5.5 and picks
+     * ShellWood/ShellMetal/ShellConcrete from arg1 == 6/7/else,
+     * DSO_XMUSTCAN.ASB does arg0 > 1 and plays a random Coke_Can clatter.
+     * (This is the mover/rigid-body producer; the other four ROM sites are
+     * the tripwire API[588] and the raycast hit test FUN_8c116800/980,
+     * whose arg0 is the hit OBJECT -- different event shape, same code.) */
+    int      hit_any   = 0;
+    float    hit_speed = 0.0f;
+    unsigned hit_mat   = 0;
 
     float remaining = dt;
     for (int iter = 0; iter <= RB_MAX_BOUNCES && remaining > 0.0f; iter++) {
@@ -253,7 +304,14 @@ static void step_world(SimWorld *world, float dt)
         ActHit hit;
         if (!asb_collision_query_segment(from, to, &hit)) {
             obj->pos[0] = to[0]; obj->pos[1] = to[1]; obj->pos[2] = to[2];
-            return;
+            break;
+        }
+
+        {
+            float sp = sqrtf(v_dot(world->vel, world->vel));
+            if (!hit_any || sp > hit_speed) hit_speed = sp;
+            hit_any = 1;
+            hit_mat = (unsigned)hit.surface_mask & 0xfu;
         }
 
         /* Same normal-orientation rule the projectile pool needed: the
@@ -277,12 +335,31 @@ static void step_world(SimWorld *world, float dt)
                 fprintf(stderr, "[rigid] world %d came to rest at (%.1f, %.1f, %.1f)\n",
                         (int)(world - s_worlds), obj->pos[0], obj->pos[1], obj->pos[2]);
             world->vel[0] = world->vel[1] = world->vel[2] = 0.0f;
-            return;
+            break;
         }
 
         float consumed = hit.t * remaining;
         remaining -= consumed;
-        if (consumed <= 0.0f) return;
+        if (consumed <= 0.0f) break;
+    }
+
+    if (hit_any && obj->linked_script_count > 0) {
+        /* Unit of arg0.  FUN_8c0a425c, the per-frame caller, hands the
+         * solver dt = 1 / (tick_rate >> 1) -- one solver step is 1/25 s at
+         * 50 Hz, 1/30 s at 60 Hz -- and the thresholds the handlers use
+         * (5.5, 1) are far too small for units per second in a world whose
+         * coordinates run in the tens of thousands.  So the velocity the
+         * DC measures is read here as units per solver STEP: this port's
+         * per-second speed divided by the DC's own step rate.  That is an
+         * inference from the thresholds, not a decoded field -- the raw
+         * per-second value is logged next to it so a wrong guess shows. */
+        int speed_i = (int)(hit_speed / (float)video_tick_rate());
+        int ran = asb_object_fire(obj, 0x12, (uint32_t)speed_i, hit_mat, 1);
+        if (rb_trace() || ran)
+            fprintf(stderr, "[rigid] world %d hit: event 0x12 (speed %d = %.0f/s, material %u) "
+                            "-> '%s' %s\n",
+                    (int)(world - s_worlds), speed_i, (double)hit_speed, hit_mat,
+                    obj->name[0] ? obj->name : "?", ran ? "handled" : "no handler");
     }
 }
 
@@ -298,7 +375,25 @@ static void rb_selftest(void)
     static int done;
     if (done) return;
     const char *env = getenv("HH_RB_TEST");
-    if (!env || env[0] != '1') { done = 1; return; }
+    if (!env || (env[0] != '1' && env[0] != '2')) { done = 1; return; }
+
+    /* HH_RB_TEST=2 (636): kick every sleeping body once, ~2 s after the
+     * level is up, with the impulse a grenade blast would give it -- the
+     * shortest path to the awake -> bounce -> event 0x12 chain without a
+     * thrown grenade.  The S27_HQ_3 cans are the fixture: ten script-spawned
+     * DSO_X-mustCan on the office floor. */
+    if (env[0] == '2') {
+        static int frames;
+        if (s_world_count == 0) return;
+        if (++frames < 120) return;
+        done = 1;
+        for (int i = 0; i < s_world_count; i++) {
+            float v[3] = { 150.0f, 500.0f, 100.0f };
+            rb_world_impulse(s_worlds[i].object_slot, v);
+        }
+        fprintf(stderr, "[rigid] self-test 2: %d world(s) kicked\n", s_world_count);
+        return;
+    }
 
     /* Probe at the player, not at the origin: world coordinates here run
      * in the tens of thousands, so a vertical segment through (0,0) misses

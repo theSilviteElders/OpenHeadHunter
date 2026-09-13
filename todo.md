@@ -51673,3 +51673,14 @@ der weiter als `LEVEL_SPAWN_MAX_FLOOR_DIST` (1500) vom nächsten begehbaren
 Polygon liegt, jetzt stehen statt ihn dorthin zu ziehen — S26_FA: „22884
 units from the nearest floor polygon -- kept as staged". Die Schätzung
 ohne Anker (S05_LAB, 8491) schnappt weiter wie bisher. `asb_api.c`.
+
+## (647) Radarkontakte folgen Gegnern: API[417] mit Gegnergriffen
+
+`FUN_8c0b123e` (API[417]) hängt einen Kontakt an ein Objekt; die Skripte
+übergeben Gegnergriffe (`0x40000000 + i`, 9 Stellen in S22_GS, 8 in
+S27_HQ_3 …), die `asb_resolve_obj()` als Objektindex nicht kennt — der
+Port fiel seit dem Radar auf seinen Nachbarschaftsdurchlauf zurück („blip
+source not wired"). Jetzt löst der Handler den Griff über die Gegnerliste
+in dessen Objekt auf (`enemy+0x1c`), und der Tod entfernt den Kontakt
+(`hud_radar_blip_remove`). HQ_4: `blip follows enemy 0 (object 286)` —
+Greywolf auf dem Radar. `asb_api.c`, nicht committet.

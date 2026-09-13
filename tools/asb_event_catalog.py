@@ -187,15 +187,15 @@ NAMES = {
     0x0f: 'requested hero action finished',
     0x10: 'trigger',
     0x11: 'item used',
-    0x12: 'surface hit (.ACT surface_mask)',
+    0x12: 'rigid body impact (FUN_8c0a4484: arg0 speed, arg1 material) / tripwire+flagged hit (arg0 object)',
     0x13: 'progress report',
     0x14: 'cutscene beat',
     0x16: 'global alert level changed',
     0x17: 'ambience zone change',
     0x18: 'self-delivered continuation',
     0x19: 'VRMenu prompt answered (no handler)',
-    0x1a: 'trigger volume entered',
-    0x1b: 'trigger volume left',
+    0x1a: 'enemy in ambience zone (FUN_8c04ec14, every frame; arg1 enemy)',
+    0x1b: 'enemy left ambience zone',
     0x1c: 'enemy roster empty (no handler)',
     0x1d: 'object interaction',
     0x1e: 'object-to-object message',
@@ -203,7 +203,7 @@ NAMES = {
     0x20: 'object cue track marker',
     0x21: 'living enemy was hit',
     0x22: 'current room cleared',
-    0x23: 'map region changed',
+    0x23: 'map region changed (active map grid cell; reveals Map%02d)',
 }
 
 # Every name above is sourced from a todo.md entry, so a blank here means "no

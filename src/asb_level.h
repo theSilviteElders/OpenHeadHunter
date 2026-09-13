@@ -32,6 +32,8 @@
  * not a half-finished one. */
 int asb_take_pending_level(char *name_out, size_t name_cap,
                            float pos[3], float *yaw, int *camera_slot);
+/* (646) Apply a staged entry transform once the destination is built. */
+void asb_set_entry_transform(const float pos[3], float yaw_rad);
 
 /* Resolve a script by name against the level's script pool, loading it from
  * the mounted archive on a miss. Returns the manager index, or -1.

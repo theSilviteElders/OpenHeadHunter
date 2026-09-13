@@ -69,6 +69,7 @@ int  hud_radar_get_alert(void);
  * scan. API[186]/set_enemy_ai_state feeds this from its state table. */
 void hud_radar_set_enemy_alert(int ref, int level);
 void hud_radar_clear_enemy_alerts(void);
+int  hud_radar_enemy_alert(int ref);       /* (645) 0 when unknown */
 
 /* API[59] / FUN_8c02ab98 -- der UNTERGRENZE des globalen Alarmlevels
  * (todo.md 525). `FUN_8c0591ac` beginnt seinen Rundgang ueber die

@@ -225,6 +225,13 @@ int hud_radar_alert_floor(void) { return g_alert_floor; }
 
 /* Der Boden bleibt: `FUN_8c0591ac` liest ihn bei JEDEM Rundgang neu, und
  * geloescht wird `_DAT_8c235598` nur beim Levelaufbau (0x8c094f90). */
+int hud_radar_enemy_alert(int ref)
+{
+    for (int i = 0; i < g_enemy_alert_n; i++)
+        if (g_enemy_alert[i].ref == ref) return g_enemy_alert[i].level;
+    return 0;
+}
+
 /* Level reset: the DC zeroes _DAT_8c235594 in the roster reset, without
  * the event -- so does this. */
 void hud_radar_clear_enemy_alerts(void) { g_enemy_alert_n = 0; g_alert = g_alert_floor; }

@@ -134,6 +134,19 @@ const char *map_hud_name(int index);
 const char *map_hud_label(int index);
 int  map_hud_revealed_surfaces(int index); /* for the self-test */
 
+/* (638) FUN_8c04ec14's third block, once per frame with the player's
+ * position: classify it against the ACTIVE map's own trigger grid
+ * (`(&DAT_8c148cc0)[DAT_8c14d790]` -- API[295]'s grid index IS the map
+ * index), broadcast event 0x23 with the cell when it changes, and reveal
+ * the map surface named "Map%02d"/"Map%d" for that cell (FUN_8c08cc18 +
+ * FUN_8c08cb60).  That is the radar map's fog of war: GASSTATION_MAP.AOB
+ * carries surfaces map01..map06 and nothing but this ever reveals them
+ * on the DC.  Returns the current cell, 0 = none. */
+int  map_hud_region_tick(const float pos[3]);
+/* FUN_8c08cc18 + FUN_8c08cb60 without the classification: reveal the
+ * surface for `cell` on map `index`.  -1 when the map has no such surface. */
+int  map_hud_visit_region(int index, int cell);
+
 /* HH_MAP_TEST=1 -- report what got loaded and how much of it is revealed. */
 void map_hud_selftest(void);
 /* HH_MAPRESET_TEST=1 -- eigenstaendig, braucht kein laufendes Skript */

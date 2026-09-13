@@ -51448,3 +51448,27 @@ Zeitgeberschleife (3 → 875). Die Filmlevel (50) blockieren wie in (634).
 Was in `asb_vm.c`/`asb_vm.h`/`asb_api.c`/`game_main.c` liegt, ist nicht
 committet: `asb_script_run_handler`, `cont[]`, das Parken der Helfer,
 `asb_event_send`.
+
+## (638) Ereignis 0x23 + der Kartennebel: die Karte enthüllt sich beim Gehen
+
+`FUN_8c04ec14`s dritter Block, jedes Bild: die Spielerposition gegen
+`(&DAT_8c148cc0)[DAT_8c14d790]` klassifizieren — `DAT_8c14d790` ist die
+AKTIVE Karte (`FUN_8c08c4d0` = `API[296]`), das Gitter aus `API[295]` ist
+also je Karte indiziert. Ändert sich die Zelle: Rundruf `0x23(zelle)`
+(12 Handler, die Außenlevel). Dann `FUN_8c08cc18`: sucht in den Flächen
+der aktiven Karte die mit Namen `"Map0%d"` (unter zehn) bzw. `"Map%d"`,
+und `FUN_8c08cb60` enthüllt sie — `GASSTATION_MAP.AOB` trägt `map01`
+bis `map06`, und nichts anderes im Spiel setzt diese Bits: S22_GS ruft
+kein `API[293]`. Das ist der Kartennebel des Radars.
+
+Gebaut: `map_hud_visit_region()` + `map_hud_region_tick()` (committet),
+Aufruf neben `asb_room_check_triggers()` in `game_main.c`. S22_GS:
+`region 1 of map 0 'GASSTATION_MAP' entered: event 0x23, surface
+revealed`, `HH_MAP_TEST`: `revealed=1` von 6. Bild
+`docs/gs_map_region_638.png`: ein blaues U (map01) im schwarzen Rest.
+
+Nebenbefund zur Aufnahme: unter Wayland liefert `glReadPixels` in dieser
+Sitzung nur Nullen — Browser-Szene, HQ_4, VRRANGE02, alles schwarz.
+`SDL_VIDEODRIVER=x11` (plus `vsync=0` in der Konfigkopie, sonst 1 fps)
+liefert das Bild. Nicht der Port, die Umgebung; aber wer „schwarz" sieht,
+prüft erst die Browser-Szene.

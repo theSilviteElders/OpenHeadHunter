@@ -708,7 +708,15 @@ static void context_flush(int ctx)
     // Depth fog: enable on all 3D contexts; suppress on 2D list and transparent to avoid double-fog
     if (g_fog_enabled && ctx != CTX_LIST) {
         glEnable(GL_FOG);
-        glFogi(GL_FOG_MODE, GL_EXP2);
+        /* (649) LINEAR between the level's near and far distance (API[166]:
+         * 1000..6000 in S22_GS), not EXP2 on the script's density.  The
+         * PVR2 fog table FUN_8c071618 builds is 128 floats over a
+         * depth index, shaped by (near, density, far, factor) through
+         * powf -- a curve between two DISTANCES.  Fed to GL_EXP2 as a
+         * per-unit density, 0.01 meant exp(-(0.01*d)^2): fully beige at
+         * 200 units, and every fogged level was a blank wall of fog colour
+         * from the moment API[165] switched it on. */
+        glFogi(GL_FOG_MODE, GL_LINEAR);
         glFogf(GL_FOG_DENSITY, g_fog_density);
         glFogf(GL_FOG_START, g_fog_start);
         glFogf(GL_FOG_END, g_fog_end);

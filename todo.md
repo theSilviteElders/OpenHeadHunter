@@ -51703,3 +51703,16 @@ vorher durch den Hinterkopf. S22_GS: acht Patrouillen (`Path_Patrol_01..
 04`, drei auf dem 140-Punkte-`Path_Search_01`), zwei laufen an den
 Zapfsäulen vorbei, sehen Jack auf 1199 und eröffnen das Feuer.
 `level_agd_file()` in `game_main.c`; alles nicht committet.
+
+## (649) Der Nebel war eine Wand: GL_EXP2 mit der Skriptdichte
+
+Beim Bild der Radarkontakte (647) war S22_GS nach dem Einblenden nur
+noch beige (227,191,159) — die Nebelfarbe. `kamui2.c` speiste die Dichte
+aus `API[166]` (0.01 in S22_GS) als GL-`EXP2`-Dichte je Welteinheit ein:
+exp(−(0.01·d)²) ist bei 200 Einheiten 0.02, also volle Deckung, und seit
+`API[165]` den Schalter kennt (625), war jedes benebelte Level ab dem
+Einblenden eine Wand. Die PVR2-Nebeltabelle (`FUN_8c071618`, 128 Floats
+über den Tiefenindex, geformt aus nah/Dichte/fern/Faktor per `powf`) ist
+eine Kurve zwischen zwei ENTFERNUNGEN. Jetzt `GL_LINEAR` zwischen
+`near`/`far` des Levels (1000..6000); die Kurvenform bleibt
+untranskribiert. `docs/gs_fog_linear_649.png`: Geometrie statt Wand.

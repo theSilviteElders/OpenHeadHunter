@@ -51472,3 +51472,23 @@ Sitzung nur Nullen — Browser-Szene, HQ_4, VRRANGE02, alles schwarz.
 `SDL_VIDEODRIVER=x11` (plus `vsync=0` in der Konfigkopie, sonst 1 fps)
 liefert das Bild. Nicht der Port, die Umgebung; aber wer „schwarz" sieht,
 prüft erst die Browser-Szene.
+
+## (639) Ereignisse 0x1a/0x1b: Gegner in der Ambientezone — zonengebundenes Licht
+
+Der letzte Block von `FUN_8c04ec14`, die Gegnerschleife über denselben
+Baum wie die Spielerereignisse 9/10 (`DAT_8c148cbc`): je lebendem Gegner
+Zelle bestimmen; 0 und vorher ≠ 0 → Rundruf `0x1b(alte Zelle)`; sonst
+jedes Bild `0x1a(zelle, gegner)`; `_DAT_8c23054c[i]` merkt sich die Zelle.
+Fünf Handler (S27_HQ_1, SXX_AQ_MAIN, SXX_LAB_BOSSROOM, SXX_LAB_ELEVATOR,
+SXX_SHIP_CARGO), zwei für 0x1b. S27_HQ_1 (cd1, Index 13) sagt, wozu:
+Zone 15 → `API[176]` (Gegner→Objekt) → `API[24]` an `'Sunlight_inside'`,
+Zone 8 → an `'SunLight'` — **wer hineingeht, wird vom Innenlicht
+beleuchtet**, wer draußen steht, von der Sonne. Ein Beleuchtungssystem
+über Skriptereignisse, jedes Bild neu gebunden.
+
+Gebaut in `asb_ambience_zone_dispatch_events()` (Feld `zone` in
+`AsbEnemySpawn`, arg1 = Gegnergriff). HQ_1: Gegner 0/1 in Zone 8, 3/4 in
+Zone 16. Weil der Handler jedes Bild bindet, meldete `[light] bind` 2640
+Zeilen in 30 s — `hh_light_bind_sun()` gibt jetzt zurück, ob sich etwas
+geändert hat, und nur das wird gemeldet (22 Zeilen). `lighting.c/h`
+committet, der Verteiler liegt in `asb_api.c`.

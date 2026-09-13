@@ -170,16 +170,21 @@ static int          s_sun_count;
 static float        s_sun_current;      /* intensity for the model being drawn */
 static int          s_sun_current_on;
 
-void hh_light_bind_sun(const void *model_key, float intensity)
+int hh_light_bind_sun(const void *model_key, float intensity)
 {
-    if (!model_key) return;
+    if (!model_key) return 0;
     for (int i = 0; i < s_sun_count; i++) {
-        if (s_sun[i].key == model_key) { s_sun[i].intensity = intensity; return; }
+        if (s_sun[i].key == model_key) {
+            int changed = (s_sun[i].intensity != intensity);
+            s_sun[i].intensity = intensity;
+            return changed;
+        }
     }
-    if (s_sun_count >= HH_SUN_BINDINGS) return;
+    if (s_sun_count >= HH_SUN_BINDINGS) return 0;
     s_sun[s_sun_count].key       = model_key;
     s_sun[s_sun_count].intensity = intensity;
     s_sun_count++;
+    return 1;
 }
 
 void hh_light_unbind_sun(const void *model_key)

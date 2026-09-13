@@ -106,7 +106,11 @@ int hh_lighting_active(void);
  * vertices that follow; a render path that never calls it is simply
  * unaffected, which is why adding this did not require touching every
  * caller of hh_light_vertex(). */
-void hh_light_bind_sun(const void *model_key, float intensity);
+/* Returns 1 when the binding is new or its intensity changed, 0 when the
+ * call repeated what was already bound -- (639) the ambience-zone handlers
+ * bind every frame (FUN_8c04ec14 fires 0x1a each frame an enemy stands in
+ * a zone), so callers use this to log only real changes. */
+int  hh_light_bind_sun(const void *model_key, float intensity);
 void hh_light_unbind_sun(const void *model_key);
 void hh_light_bindings_reset(void);
 

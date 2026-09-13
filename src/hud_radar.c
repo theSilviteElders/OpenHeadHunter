@@ -5,6 +5,7 @@
 #include "ahf_manager.h"
 #include "object.h"
 #include "asb_vm.h"
+#include "asb_level.h"
 #include "kamui2.h"
 #include "pvr_texture.h"
 #include "aob_loader.h"
@@ -200,7 +201,16 @@ static void alert_reduce(void)
     for (int i = 0; i < g_enemy_alert_n; i++)
         if (g_enemy_alert[i].level > m) m = g_enemy_alert[i].level;
     if (m > 3) m = 3;
-    g_alert = m;
+    if (m != g_alert) {
+        /* (641) FUN_8c0591ac's change branch: store, pick the combat-music
+         * crossfade (FUN_8c07cba8/FUN_8c07cac4 -- not here), then
+         * FUN_8c0dc278(script, 0x16, old, new) to every script.  Eleven
+         * handlers in the corpus. */
+        int old = g_alert;
+        g_alert = m;
+        asb_dispatch_level_event(0x16, (uint32_t)old, (uint32_t)m);
+        fprintf(stderr, "[radar] global alert level %d -> %d: event 0x16\n", old, m);
+    }
 }
 
 void hud_radar_set_alert_floor(int level)
@@ -215,7 +225,9 @@ int hud_radar_alert_floor(void) { return g_alert_floor; }
 
 /* Der Boden bleibt: `FUN_8c0591ac` liest ihn bei JEDEM Rundgang neu, und
  * geloescht wird `_DAT_8c235598` nur beim Levelaufbau (0x8c094f90). */
-void hud_radar_clear_enemy_alerts(void) { g_enemy_alert_n = 0; alert_reduce(); }
+/* Level reset: the DC zeroes _DAT_8c235594 in the roster reset, without
+ * the event -- so does this. */
+void hud_radar_clear_enemy_alerts(void) { g_enemy_alert_n = 0; g_alert = g_alert_floor; }
 
 /* ------------------------------------------------------------------ */
 /* Contact-blip pool. Layout and ground truth: hud_radar.h.             */

@@ -86,8 +86,12 @@ void asb_alert_enemies_at(const float at[3], float radius, int mode, int ignore_
  * enemy or already dead): event 0x21, hp -= damage, death at <= 0 with
  * event 0x10, the fall clip, the kill counter, and the room-cleared check
  * (event 0x22).  `variant` is the 0/1 the projectile resolver passes. */
-int  asb_enemy_hit(int obj_slot, float damage, int variant);
+int  asb_enemy_hit(int obj_slot, float damage, int variant, const float from[3]);  /* from: shooter/impact origin, may be NULL */
+void asb_enemy_tick(void);              /* (644) reaction clips run out */
 int  asb_enemy_index_for_object(int obj_slot);
+int  asb_enemy_is_dead(int idx);
+int  asb_enemy_spawn_count(void);
+struct GameObject *asb_enemy_spawn_object(int idx);
 int  asb_enemy_kill_count(void);
 void asb_enemy_hit_selftest(void);      /* HH_ENEMY_HIT_TEST=N */
 

@@ -51600,3 +51600,17 @@ Drei Dinge, die der erste Schuss fand, alle in `projectile.c`:
 S22_GS, kopflos: Zielerfassung Gegner 4 (1310 entfernt), vier Treffer à 10
 → `died (goal Die)`, Ziel wechselt auf Gegner 3, vier Treffer, `room 1
 cleared: event 0x22`. Jack tötet. `game_main.c` (Taste) nicht committet.
+
+## (644) Trefferreaktion: GUN_SHOT_FRONT / GUN_SHOT_BACK, dann zurück in die Ruhe
+
+`FUN_8c05b28c` setzt beim Treffer das Reaktionsbit `0x400` und legt die
+Trefferrichtung an `gegner+0x4bc4` ab; das Ziel `Shot_Response` spielt die
+Klammer des Typs, vorn oder hinten. Der Port wählt sie über das Skalar-
+produkt aus Blickrichtung und Richtung zum Schützen (`from` = Vorposition
+des Projektils), spielt sie einmal (`anim_once`) und lässt
+`asb_enemy_tick()` die gemerkte Ruheklammer wieder aufnehmen, sobald die
+Reaktion ausgelaufen ist. S22_GS: `reaction: shot from front ->
+NORMAL_GUN_SHOT_FRONT.AOA`, dreimal, dann `NORMAL_FALL1`. Ein Portschluss,
+kein transkribierter: welches Bild des Zustandsautomaten die Klammer
+wählt, wurde nicht gelesen. `asb_api.c`/`asb_vm.c` nicht committet;
+`projectile.c` und `asb_level.h` sind es.

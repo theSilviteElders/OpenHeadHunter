@@ -374,7 +374,7 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
             /* (642) FUN_8c0d8410's enemy-table walk: the enemy whose +0x1c
              * is the struck object takes the hit (FUN_8c05b28c, variant
              * 1 while the projectile is still armed, 0 once it is not). */
-            int enemy = asb_enemy_hit(hit->object_slot, p->damage, p->armed ? 1 : 0);
+            int enemy = asb_enemy_hit(hit->object_slot, p->damage, p->armed ? 1 : 0, p->prev);
             float c[3] = {0,0,0}, r = obj ? object_sphere(obj, hit->object_slot, c) : 0.0f;
             fprintf(stderr, "[projectile] slot %d hit object %d '%s' for %.0f%s "
                             "[sphere (%.0f,%.0f,%.0f) r=%.0f at (%.0f,%.0f,%.0f)]\n",

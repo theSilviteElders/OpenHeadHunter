@@ -3,6 +3,7 @@
 #include "asb_level.h"
 #include "asb_vm.h"
 #include "object.h"
+#include "aoa_loader.h"
 #include "projectile.h"
 #include "positional_audio.h"
 
@@ -23,6 +24,35 @@
 #define FIRE_DESC_IDX       0
 
 static int g_target = -1;
+
+/* FUN_8c1000c8 plays the weapon's fire clip; Jack's is GUN_FIRE_MID (HERO
+ * has HIGH/LOW/MID per weapon -- the aim height, not chosen here).  The
+ * clip runs once, then the clip that was playing before comes back. */
+static int   g_fire_clip_prev = -1;
+static float g_fire_clip_left = 0.0f;
+
+static void fire_anim_start(GameObject *pl)
+{
+    if (!pl->anim) return;
+    int idx = -1;
+    for (int ci = 0; ci < pl->anim->clip_count; ci++)
+        if (strcasecmp(pl->anim->clips[ci].name, "GUN_FIRE_MID") == 0) { idx = ci; break; }
+    if (idx < 0) return;
+    if (g_fire_clip_left <= 0.0f) g_fire_clip_prev = pl->anim_clip;
+    obj_blend_to_clip(pl, idx);
+    const AoaClip *c = &pl->anim->clips[idx];
+    g_fire_clip_left = (c->fps > 0) ? (float)c->frame_count / (float)c->fps : 0.5f;
+}
+
+static void fire_anim_tick(GameObject *pl, float dt)
+{
+    if (g_fire_clip_left <= 0.0f) return;
+    g_fire_clip_left -= dt;
+    if (g_fire_clip_left > 0.0f) return;
+    if (pl->anim && g_fire_clip_prev >= 0 && g_fire_clip_prev < pl->anim->clip_count)
+        obj_blend_to_clip(pl, g_fire_clip_prev);
+    g_fire_clip_prev = -1;
+}
 
 int player_fire_target(void) { return g_target; }
 
@@ -56,6 +86,8 @@ void player_fire_tick(int pressed)
     GameObject *pl = (mgr && slot >= 0 && slot < mgr->count) ? mgr->slots[slot] : NULL;
     if (!pl) { g_target = -1; return; }
 
+    fire_anim_tick(pl, projectile_last_dt());
+
     float chest[3] = { pl->pos[0], pl->pos[1] + FIRE_CHEST_Y, pl->pos[2] };
     int prev = g_target;
     g_target = pick_target(pl, chest);
@@ -82,6 +114,7 @@ void player_fire_tick(int pressed)
 
     int ps = projectile_spawn_desc(chest, dir, FIRE_DESC_IDX, FIRE_DAMAGE, FIRE_LIFE_S,
                                    1, FIRE_SPREAD_RAD, slot);
+    fire_anim_start(pl);
     pos_audio_emitter_start("Weapons\\Phat4_Shot", chest[0], chest[1], chest[2],
                             0.0f, 0.0f, 1.0f, 0, 0);
     /* FUN_8c1000c8's noise alarm (project_noise_alert_system.md): r4 = 1,

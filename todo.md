@@ -51716,3 +51716,12 @@ Einblenden eine Wand. Die PVR2-Nebeltabelle (`FUN_8c071618`, 128 Floats
 eine Kurve zwischen zwei ENTFERNUNGEN. Jetzt `GL_LINEAR` zwischen
 `near`/`far` des Levels (1000..6000); die Kurvenform bleibt
 untranskribiert. `docs/gs_fog_linear_649.png`: Geometrie statt Wand.
+
+## (650) Jacks Feuerklammer
+
+`FUN_8c1000c8` spielt je Waffentyp die Feuerklammer; HERO trägt
+`GUN_FIRE_HIGH/LOW/MID` (Zielhöhe — hier nicht gewählt, MID). Der Port
+blendet beim Schuss auf `GUN_FIRE_MID`, merkt sich die Klammer davor und
+kehrt nach `frame_count/fps` zu ihr zurück — so bleibt der Wechsel
+STAND/RUN aus `game_main.c` unberührt, der nur bei Bewegungsänderung
+schaltet. `player_fire.c`.

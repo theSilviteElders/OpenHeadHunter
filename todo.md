@@ -51525,3 +51525,48 @@ schicken bei `neu == 3` (DANGER rot) `0x1e(1, 1)` an ihr Levelskript —
 durchgefallen, Alarm; MALL_GAR/MALL_SEWER und SHIP_BIOSTORAGE ebenfalls.
 Messung: `HH_RB_TEST=1` (Lärmalarm im Selbsttest) auf S22_GS →
 `global alert level 0 -> 2: event 0x16`.
+
+## (642) Gegner haben Gesundheit: Treffer, Tod (Ereignis 0x10), Raum leergeräumt (0x22)
+
+Die Kette, aus dem ROM Glied für Glied:
+
+```
+FUN_8c0d8410   Projektil trifft -> Gegner, dessen +0x1c das Objekt ist
+FUN_8c05b28c   „lebender Gegner getroffen": FUN_8c05d57c == 0 (Zustand +0xd
+               nicht 4/5/0x18), Rundruf 0x21(gegner, variante), Alarmbits,
+               dann FUN_8c05b1f4(gegner, schaden)
+FUN_8c05b1f4   gegner+0x10 -= schaden; nicht > 0 -> FUN_8c05dd9c(g, 0x8),
+               das Died-Bit (zwei Boss-Ausnahmen klemmen auf 1.0)
+FUN_8c0648a4   Ziel `Die`: Zustand 5, Rundruf 0x10(gegner, 0),
+               _DAT_8c2388e0++ (Abschusszähler; FUN_8c0df116 = zweiter Weg,
+               Subgoal 0x29, arg1 = 1)
+FUN_8c0e66c4   gegner+0x4c5c = 1: aus dem Spiel
+FUN_8c06f1e8   alle Mitglieder des Raums aus dem Spiel -> Bank 0xbe,
+               Rundruf 0x22(raum)
+FUN_8c05b70a   der Blast-Eingang (FUN_8c06f978, API[206] Bit 0x2): Schaden
+               ohne 0x21, mit Reaktionsbits
+```
+
+Gebaut: `AsbEnemySpawn.hp` aus `.PPF`-Tag 2 (`max_health`, sonst 40),
+`asb_enemy_hit()` (Projektiltreffer, `projectile.c` ruft es für jedes
+getroffene Objekt), `asb_enemy_blast()` (API[206] Bit 0x2 mit Sichtlinie
+und Abfall), `asb_enemy_die()`: Fall-Klammer des Typs (`objtype_find_clip_
+like(model, "FALL")`, `anim_once` hält das letzte Bild), Radar-Alarm des
+Gegners auf 0, 0x10, Abschusszähler, Räume: Mitglied aus dem Spiel, alle
+draußen -> 0xbe + 0x22. `HH_ENEMY_HIT_TEST=all` schießt der Reihe nach:
+
+```
+[asb] enemy 0 hit for 25 -> 15 hp
+[asb] enemy 0 hit for 25 -> -10 hp
+[asb] enemy 0 died (goal Die): event 0x10, kill 1, clip …\NORMAL_FALL1.AOA
+…
+[asb] room 0 cleared: bank 0xbe set, event 0x22 (FUN_8c06f1e8)
+```
+
+S22_GS: drei Räume, sieben Gegner, drei Räumungen. Was fehlt, ist die
+Quelle: nichts im Port schießt auf Gegner — der Spieler hat keinen
+Feuerknopf, und `FUN_8c1000c8` (der Schuss-Ausführer) spawnt über
+`FUN_8c0d80c8` in denselben Projektilpool, den die Phantomschützen schon
+benutzen. Das ist der nächste Schritt. Committet: `object_type.c/h`,
+`object.h` (`anim_once`), `projectile.c`, `asb_level.h`; der Rest
+(`asb_api.c`, `object.c`, `asb_vm.c`) nicht.

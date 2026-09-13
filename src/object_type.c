@@ -199,6 +199,29 @@ const char *objtype_find_clip(const char *model_path, const char *name)
     return NULL;
 }
 
+/* (642) Like objtype_find_clip(), but any clip whose NAME contains
+ * `needle` (case-insensitive) -- the death animation is "<type>_FALL1" /
+ * "_FALLBACK2A" and the type prefix differs per model. */
+const char *objtype_find_clip_like(const char *model_path, const char *needle)
+{
+    char want[96], have[96];
+    path_leaf_dir(model_path, want, sizeof(want));
+    if (!want[0] || !needle || !*needle) return NULL;
+
+    for (int i = 0; i < OBJTYPE_MAX; i++) {
+        const ObjTypeRecord *t = &g_types[i];
+        if (!t->used) continue;
+        for (int k = 0; k < t->clip_count; k++) {
+            if (!t->clip_path[k][0]) continue;
+            if (!strcasestr(t->clip_name[k], needle)) continue;
+            path_leaf_dir(t->clip_path[k], have, sizeof(have));
+            if (have[0] && strcasecmp(have, want) == 0)
+                return t->clip_path[k];
+        }
+    }
+    return NULL;
+}
+
 const ObjTypeRecord *objtype_get(int type, int space)
 {
     const ObjTypeRecord *t = slot(type);

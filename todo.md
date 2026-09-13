@@ -51667,3 +51667,9 @@ begehbaren Polygon — die Schnappregel zieht Jack nach (29612, −1158,
 35220). S26_FA ist ein Motorradlevel (Modus 6); ob die Position auf der
 Straße liegt, die der `_col`-Baum nicht kennt, oder die Regel zu grob ist,
 ist offen. Dokumentation, kein Code.
+
+Nachtrag (646): `asb_place_player_on_floor()` lässt einen gestagten Anker,
+der weiter als `LEVEL_SPAWN_MAX_FLOOR_DIST` (1500) vom nächsten begehbaren
+Polygon liegt, jetzt stehen statt ihn dorthin zu ziehen — S26_FA: „22884
+units from the nearest floor polygon -- kept as staged". Die Schätzung
+ohne Anker (S05_LAB, 8491) schnappt weiter wie bisher. `asb_api.c`.

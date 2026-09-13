@@ -51512,3 +51512,16 @@ Gebaut als `asb_listener_zone_dispatch_events()` (asb_api.c), Aufruf in
 Kamerafahrt der Eröffnung streift Zonen 1, 6, 2 — beim ersten Betreten
 von Zone 1 acht Rampen aus dem `_AS`-Handler. Nicht committet (VM-seitige
 Dateien); die Doku ist es.
+
+## (641) Ereignis 0x16: der globale Alarmpegel hat sich geändert
+
+`FUN_8c0591ac` rechnet jedes Bild das Maximum von `gegner+0x4c8c` (Boden
+`_DAT_8c235598`, API[59]); weicht es von `_DAT_8c235594` ab: speichern,
+Musik-Crossfade wählen, `FUN_8c0dc278(skript, 0x16, alt, neu)` an alle.
+Der Port hatte die Reduktion (`hud_radar.c`, `alert_reduce()`), aber
+keinen Rundruf. Jetzt feuert der Wechsel `0x16(alt, neu)`; der Levelreset
+setzt still zurück wie die DC. Elf Handler: die `LICENCE_*`-Prüfungen
+schicken bei `neu == 3` (DANGER rot) `0x1e(1, 1)` an ihr Levelskript —
+durchgefallen, Alarm; MALL_GAR/MALL_SEWER und SHIP_BIOSTORAGE ebenfalls.
+Messung: `HH_RB_TEST=1` (Lärmalarm im Selbsttest) auf S22_GS →
+`global alert level 0 -> 2: event 0x16`.

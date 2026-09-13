@@ -334,6 +334,46 @@ void map_hud_reset(void)
     for (int i = 0; i < 5; i++) g_marker[i] = -1;
 }
 
+int map_hud_visit_region(int index, int cell)
+{
+    AOBModel *m = map_model(index);
+    if (!m || cell <= 0) return -1;
+    /* FUN_8c08cc18: "Map0%d" below ten, "Map%d" from ten on; the compare
+     * is FUN_8c0dd3a4, case-insensitive (GASSTATION_MAP's nodes are
+     * lower-case `map01`). */
+    char name[32];
+    snprintf(name, sizeof(name), cell < 10 ? "Map0%d" : "Map%d", cell);
+    int si = aob_find_surface_by_name(m, name);
+    if (si < 0) return -1;
+    map_hud_set_icon_state(index, si);
+    return si;
+}
+
+int map_hud_region_tick(const float pos[3])
+{
+    static int last_cell = 0;          /* DAT_8c14d794 */
+    static int last_map  = -1;
+    int idx = g_map_active;
+    if (idx < 0) { last_cell = 0; last_map = -1; return 0; }
+    if (idx != last_map) { last_cell = 0; last_map = idx; }
+
+    int cell = asb_trigger_grid_classify(idx, pos);
+    if (cell < 0) cell = 0;            /* no grid loaded for this map */
+    if (cell != last_cell) {
+        asb_dispatch_level_event(0x23, (uint32_t)cell, 0);
+        int si = map_hud_visit_region(idx, cell);
+        static int shown = 0;
+        if (shown < 12) {
+            shown++;
+            fprintf(stderr, "[map] region %d of map %d '%s' entered: event 0x23, surface %s\n",
+                    cell, idx, map_hud_name(idx) ? map_hud_name(idx) : "?",
+                    si >= 0 ? "revealed" : "none named for it");
+        }
+    }
+    last_cell = cell;
+    return cell;
+}
+
 int map_hud_count(void) { return g_map_count; }
 
 int map_hud_object(int index)

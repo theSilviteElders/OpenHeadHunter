@@ -230,6 +230,13 @@ void agd_free(AgdFile *file);
  * Does NOT destroy the spawned objects -- objman_clear() owns those. */
 void agd_dyno_reset(void);
 
+/* FUN_8c09934a's tail, shared by the DYNO loop and API[14]: instantiate
+ * every script the object's .AOB names (ASLF tag), link each one and hand
+ * it event 1 with the object.  Returns the number attached; *missing (may
+ * be NULL) is incremented per name the archive lacks. */
+struct GameObject;
+int agd_attach_type_scripts(struct GameObject *obj, const char *label, int *missing);
+
 /* Spawn one GameObject per DYNO instance and register id -> slot.
  * Port of FUN_8c0c0d4c's third spawn loop. Returns the number of records
  * registered (spawned or not -- a record whose model is missing is still

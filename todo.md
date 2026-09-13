@@ -51325,3 +51325,75 @@ ausgeblendet (render_mode 2) oder gezeigt. S05_LAB nimmt beim Init alle
 sechs Gegner aus dem Spiel — sie kommen in der Sequenz zurück.
 
 Alles drei liegt in `asb_vm.c`/`asb_api.c`/`game_main.c` (nicht committet).
+
+## (636) Ereignis 0x12 = „ich bin aufgeschlagen" — und ADDR_B ist Klassenspeicher
+
+Fünf Skripte behandeln 0x12: `DECOY`, `DSO_GRENADE` (je 68 Kopien),
+`DSO_XMUSTCAN` (2), `DSO_BOX_01`, `SXX_LAB_ELEVATOR`. Der Katalog nennt es
+„markierte Geometrie getroffen" (`FUN_8c116800`/`980`, arg0 = das getroffene
+Objekt). Die Handler lesen es anders: `DECOY` rechnet `int_to_float(arg0) >
+5.5` und wählt nach `arg1 == 6/7/sonst` ShellWood/ShellMetal/ShellConcrete,
+`DSO_XMUSTCAN` prüft `arg0 > 1` und spielt eine zufällige `Coke_Can_N`. Ein
+Objektzeiger (0x8c…, als int negativ) besteht keinen dieser Tests. Der
+Erzeuger, der passt, ist der sechste: **`FUN_8c0a4484`, der Starrkörper-
+Schritt**. Er führt über seine Bounce-Schleife ein Trefferbit und die größte
+|Geschwindigkeit| an einem Kontakt (`FUN_8c0114c2` auf `+0x218`), sein
+Strahlrückruf `FUN_8c0a538a` merkt sich das Material der getroffenen Fläche
+(`DAT_8c151884 = wort & 0xf`), und am Ende: `FUN_8c0dc278(*(obj+0x18c),
+0x12, (int)speed, material)` — nur ans ERSTE Skript, arg0 als int.
+
+Gebaut in `rigid_body.c`: derselbe Zustand über die Bounce-Schleife, danach
+`asb_object_fire(obj, 0x12, speed, material, first_only=1)`. Der neue
+Baustein `src/asb_fire.c` ist `FUN_8c0dc278` als Funktion (Handler sofort
+laufen lassen, PC des Aufrufers zurück) — bisher stand das nur als
+`asb_dispatch_self` in `asb_api.c`, das jetzt darauf zeigt. Einheit von
+arg0: `FUN_8c0a425c` gibt dem Schritt `dt = 1/(tick>>1)`; die Schwellen 5.5
+und 1 passen nur zu Einheiten je Schritt, also Port-Geschwindigkeit durch
+`video_tick_rate()`. Das ist aus den Schwellen geschlossen, der Rohwert
+steht daneben im Log.
+
+Dabei drei Dinge, die vorher falsch waren:
+
+**1. `API[14]` hängte keine Typskripte an.** `FUN_8c09934a` ist der eine
+Konstruktor hinter DYNO-Schleife UND `spawn_object`, und sein Schwanz
+instanziiert die `ASLF`-Liste des Typs (264). Die DYNO-Schleife tat das, der
+API-Pfad nicht — S22_GS setzt seine acht `DSO_X-mustCan` per `API[14]`, und
+keine hatte ein `DSO_XMUSTCAN`. Jetzt `agd_attach_type_scripts()` für beide.
+
+**2. `ADDR_B` ist Klassenspeicher.** Mit den acht Skripten: acht Starrkörper-
+Definitionen, „Too many rigid body definitions (max 6)". Der Grund steht in
+`FUN_8c0ce51a`: eine Instanz aus einem Template kopiert die ZEIGER auf
+Befehle, data2 und Sprungtabelle und alloziert + kopiert nur data1. Also:
+`ADDR_A` je Instanz, `ADDR_B` je Klasse — und `DSO_XMUSTCAN`s `ADDR_B 100`
+ist die Klassenflagge „schon initialisiert". `asb_manager_load()` teilt
+jetzt `frame_b` mit der ersten geladenen Kopie (`asb_ref_in_script` kennt
+den fremden Block). GS: eine Definition, acht Welten; `load_object_type_anim`
+und `load_lightmap` einmal je Klasse statt je Prop. Siehe
+`docs/formats.md`, „What an instance shares with its template".
+
+**3. Körper schlafen, bis man sie stößt.** `body+0x78` (0 aus dem Pool, 1
+durch `FUN_8c0a4168`, nie gelöscht): `FUN_8c0a5f8c` integriert nur wache
+Körper, `FUN_8c0a425c` kopiert bei schlafenden die OBJEKTposition in den
+Körper statt umgekehrt. Der Port schickte jede Welt sofort in die
+Schwerkraft — die GS-Dosen stehen, wo weder `_col` noch `_dec` noch die
+169 BSPG-Polygone ein Polygon haben (`tools/act_probe.py`, nachgezählt), und
+fielen ins Nichts. Jetzt `awake`, gesetzt von `rb_world_impulse()`; und
+`API[206]`s Bit 0x4 (`FUN_8c06fd20`) stößt jeden Kandidaten mit Welt:
+Richtung normalisiert, mal Abfall, mal die 10.0 bei `0x8c06feac`.
+
+Gemessen, S27_HQ_3 (zehn Dosen auf echtem Boden), `HH_RB_TEST=2` tritt alle:
+
+```
+[rigid] world 0 impulse (150, 500, 100) -> awake
+[pos_audio] source 4: 'Misc\Coke_Can_1' at (-9797,1172,-61) r=200..2500
+[rigid] world 0 hit: event 0x12 (speed 15 = 469/s, material 0) -> 'DSO_X-mustCan' handled
+[pos_audio] source 11: 'Misc\Coke_Can_3' at (-9758,1151,-53)
+[rigid] world 1 hit: event 0x12 (speed 6 = 206/s, material 6) -> … handled
+```
+
+Jede Dose scheppert an ihrer eigenen Position (ADDR_A) mit einem der fünf
+Klassen-Handles (ADDR_B). Offen: der DC trifft in der Dynamikphase die
+Netze der Szenenobjekte selbst (`FUN_8c0428c4` über `+0x30/+0x34` des
+Kandidaten); der Port kennt nur `_col` — ein gestoßener Körper ohne Boden
+darunter fällt weiter. `HH_EMITTER_TRACE=1` loggt jetzt jeden Emitterstart.
+`asb_vm.c`/`asb_vm.h`/`asb_api.c` nicht committet.

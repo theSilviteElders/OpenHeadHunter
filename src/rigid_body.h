@@ -96,6 +96,15 @@ typedef struct {
     int   object_slot;     /* the object this world is bound to, or -1 */
     float vel[3];
     uint8_t resting;
+    uint8_t traced;      /* HH_RB_TRACE: first-step line printed */
+    /* body+0x78 (636).  0 from the pool allocation, 1 once FUN_8c0a4168
+     * queues the first impulse, never cleared.  FUN_8c0a5f8c integrates
+     * only awake bodies, and FUN_8c0a425c copies the OBJECT's position
+     * into a sleeping body instead of the other way round -- so a prop
+     * that has a world but was never pushed just sits where its script
+     * put it, whether or not there is a floor under it.  (S22_GS's eight
+     * cans stand where the .ACT has no polygon at all.) */
+    uint8_t awake;
 } SimWorld;
 
 /* API[110] -- returns a definition handle (index), or -1 when the pool
@@ -124,6 +133,13 @@ int  rb_world_create(int def, int object_slot);
 int  rb_world_for_object(int object_slot);
 void rb_world_reset_for_object(int object_slot);   /* zeroes `lead` */
 void rb_world_notify_owner(int object_slot);
+
+/* FUN_8c0a4168 -- queue an impulse on the body bound to an object, which
+ * also wakes it.  Returns 1 when the object has a world.  The DC's queue
+ * entry is a force folded into the next step's acceleration; here it is
+ * added to the velocity directly, which is the same thing over one step
+ * up to the (untranscribed) mass scaling. */
+int  rb_world_impulse(int object_slot, const float v[3]);
 
 /* FUN_8c0cfb88 -- one step for every live world. */
 void rb_step_all(float dt);

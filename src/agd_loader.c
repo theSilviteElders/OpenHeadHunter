@@ -618,6 +618,78 @@ static int agd_attach_manifest_clips(GameObject *obj, const char *model_path)
     return obj->anim != NULL;
 }
 
+
+/* The object TYPE's own script list (the .AOB's ASLF tag) -- this is how
+ * the game's prop scripts actually start.
+ *
+ * Ground truth (todo.md (264)): the generic spawner FUN_8c09934a reads the
+ * type descriptor's name array at +0x58 with the count at obj+0x1e0,
+ * instantiates each name via FUN_8c0ceab8, and stores the result in
+ * obj+0x18c -- byte-for-byte what link_script writes, but without any
+ * script having to call it. That is why DSO_GRENADE.ASB and its 66
+ * siblings run on the DC while nothing here ever loaded them.
+ *
+ * FUN_8c09934a is the constructor behind BOTH spawn paths -- the AGD DYNO
+ * loop and API[14]/spawn_object -- so this is shared by both ((636); until
+ * then only the DYNO loop did it, and S22_GS's eight script-spawned
+ * DSO_X-mustCan objects had no DSO_XMUSTCAN instance).
+ *
+ * Every instance is its own copy: asb_load_script_instance() parses the
+ * file again per call (the comment that used to say instances share one
+ * loaded script predates that function).  Returns the number of scripts
+ * attached; *missing counts names the archive does not have. */
+int agd_attach_type_scripts(struct GameObject *obj, const char *label, int *missing)
+{
+    int linked = 0;
+    if (!obj || !obj->aob_model) return 0;
+    ObjectManager *mgr = objman_get_global();
+    for (int si = 0; si < obj->aob_model->script_count; si++) {
+        const char *sname = obj->aob_model->script_names[si];
+        if (!sname[0]) continue;
+        int slot = asb_load_script_instance(sname);
+        if (slot < 0) {
+            if (missing) {
+                if (*missing < 4)
+                    fprintf(stderr, "[agd] '%s': script '%s' not in archive\n",
+                            label ? label : "?", sname);
+                (*missing)++;
+            }
+            continue;
+        }
+        if (obj->linked_script_count >= 5) continue;
+        obj->linked_scripts[obj->linked_script_count++] = slot;
+        obj->state_machine = 0x35;   /* what link_script stamps */
+        linked++;
+
+        /* And immediately hand the script its own object, which is how a
+         * prop script learns what it is attached to.  Ground truth,
+         * disassembled at 0x8c099d60..0x8c099d78 -- the four instructions
+         * right after the load:
+         *
+         *     mov.l r0,@r8          ; instance -> linked_scripts[i]
+         *     mov #1,r5             ; event  = 1
+         *     mov.l @(32,r15),r6    ; arg0   = the object
+         *     jsr FUN_8c0dc278      ; dispatch(script, ev, a0, a1)
+         *
+         * DSO_BARREL.ASB's first three instructions are `EVENT_ARG 0;
+         * ADDR_A 32; STORE` -- it stores exactly this arg0 and passes it to
+         * API[330] later. Without the dispatch every record landed on
+         * object 0, which is Jack's slot (todo.md (265)).
+         *
+         * arg1 is the type descriptor on the DC (@(20,r15), the same pointer
+         * the name array came from). This port has no type descriptor, so 0
+         * is passed and no shipped script has been seen reading EVENT_ARG 1
+         * here. */
+        int obj_slot = -1;
+        for (int k = 0; mgr && k < mgr->count; k++)
+            if (mgr->slots[k] == obj) { obj_slot = k; break; }
+        asb_manager_t *am = asb_get_manager();
+        if (obj_slot >= 0 && am && slot < am->count && am->scripts[slot])
+            asb_script_dispatch(am->scripts[slot], 1, (uint32_t)obj_slot, 0);
+    }
+    return linked;
+}
+
 int agd_dyno_spawn_all(const AgdFile *file)
 {
     int aad_dyno = 0, nospace = 0;
@@ -683,70 +755,7 @@ int agd_dyno_spawn_all(const AgdFile *file)
         obj->anim_playing = 0;
         obj->anim_time    = 0.0f;
 
-        /* The object TYPE's own script list (the .AOB's ASLF tag) -- this is
-         * how the game's prop scripts actually start.
-         *
-         * Ground truth (todo.md (264)): the generic spawner FUN_8c09934a
-         * reads the type descriptor's name array at +0x58 with the count at
-         * obj+0x1e0, instantiates each name via FUN_8c0ceab8, and stores the
-         * result in obj+0x18c -- byte-for-byte what link_script writes, but
-         * without any script having to call it. That is why DSO_GRENADE.ASB
-         * and its 66 siblings run on the DC while nothing here ever loaded
-         * them.
-         *
-         * Deliberately NOT the DC's exact mechanism: it keeps one parsed
-         * "template" per script and instances share it (32 templates, 128
-         * instances). This pool has no template/instance split, so a second
-         * prop of the same type reuses the single loaded script rather than
-         * getting its own copy. That is a real behavioural difference the
-         * moment a script keeps per-instance state -- flagged here rather
-         * than discovered later. */
-        if (obj->aob_model) {
-            for (int si = 0; si < obj->aob_model->script_count; si++) {
-                const char *sname = obj->aob_model->script_names[si];
-                if (!sname[0]) continue;
-                int slot = asb_load_script_instance(sname);
-                if (slot < 0) {
-                    if (linked_missing < 4)
-                        fprintf(stderr, "[agd] DYNO '%s': script '%s' not in archive\n",
-                                d->object_name, sname);
-                    linked_missing++;
-                    continue;
-                }
-                if (obj->linked_script_count < 5) {
-                    obj->linked_scripts[obj->linked_script_count++] = slot;
-                    obj->state_machine = 0x35;   /* what link_script stamps */
-                    linked++;
-
-                    /* And immediately hand the script its own object, which is
-                     * how a prop script learns what it is attached to.
-                     * Ground truth, disassembled at 0x8c099d60..0x8c099d78 --
-                     * the four instructions right after the load:
-                     *
-                     *     mov.l r0,@r8          ; instance -> linked_scripts[i]
-                     *     mov #1,r5             ; event  = 1
-                     *     mov.l @(32,r15),r6    ; arg0   = the object
-                     *     jsr FUN_8c0dc278      ; dispatch(script, ev, a0, a1)
-                     *
-                     * DSO_BARREL.ASB's first three instructions are
-                     * `EVENT_ARG 0; ADDR_A 32; STORE` -- it stores exactly
-                     * this arg0 and passes it to API[330] later. Without the
-                     * dispatch every record landed on object 0, which is
-                     * Jack's slot (todo.md (265)).
-                     *
-                     * arg1 is the type descriptor on the DC (@(20,r15), the
-                     * same pointer the name array came from). This port has no
-                     * type descriptor, so 0 is passed and no shipped script has
-                     * been seen reading EVENT_ARG 1 here. */
-                    int obj_slot = -1;
-                    for (int k = 0; k < mgr->count; k++)
-                        if (mgr->slots[k] == obj) { obj_slot = k; break; }
-                    asb_manager_t *am = asb_get_manager();
-                    if (obj_slot >= 0 && am && slot < am->count && am->scripts[slot])
-                        asb_script_dispatch(am->scripts[slot], 1, (uint32_t)obj_slot, 0);
-                }
-            }
-        }
+        linked += agd_attach_type_scripts(obj, d->object_name, &linked_missing);
 
         /* FUN_8c056770, called on every record right after the spawn, decides
          * the object's *initial visibility* from flags bit 0:

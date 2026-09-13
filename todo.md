@@ -51725,3 +51725,15 @@ blendet beim Schuss auf `GUN_FIRE_MID`, merkt sich die Klammer davor und
 kehrt nach `frame_count/fps` zu ihr zurück — so bleibt der Wechsel
 STAND/RUN aus `game_main.c` unberührt, der nur bei Bewegungsänderung
 schaltet. `player_fire.c`.
+
+## (651) Alarmierte Gegner gehen dem Lärm nach
+
+Der Lärmalarm (`API[197]` und seit (643) der Spielerschuss) merkt sich je
+Gegner die Lärmposition (`alert_store`, DC `gegner+0x4bb4`); die DC
+antwortet mit dem Reizblock `Alerted_By_Sound` (0x8000000 → Ziel 6) und
+`Get To Last Seen Hero Position`. Port: `asb_enemy_investigate_tick()` —
+wer eine Lärmposition hat und den Spieler nicht sieht, geht hin (140/s,
+Gehklammer), löscht sie auf 120 Einheiten und nimmt die Patrouille am
+nächsten Punkt wieder auf. Passiv in S22_GS nicht ausgelöst (kein Gegner
+in 500 Einheiten um Jacks Schüsse); der Weg über `HH_RB_TEST=1`
+(Lärm im Selbsttest) übt ihn. `asb_api.c`.

@@ -51684,3 +51684,22 @@ source not wired"). Jetzt löst der Handler den Griff über die Gegnerliste
 in dessen Objekt auf (`enemy+0x1c`), und der Tod entfernt den Kontakt
 (`hud_radar_blip_remove`). HQ_4: `blip follows enemy 0 (object 286)` —
 Greywolf auf dem Radar. `asb_api.c`, nicht committet.
+
+## (648) Gegner patrouillieren auf den AGD-Pfaden
+
+`API[173]` nennt je Gegner einen Patrouillen- und einen Suchpfad, beide
+Namen aus der PATH-Liste des `.AGD` (`DAT_8c24fa04`; siehe
+`project_agd_path_consumer.md` — bis heute ohne Verbraucher im Port). Die
+DC läuft sie im Ziel `Patrol` per `Go To`-Subgoals ab, Punkt für Punkt
+über den bidirektionalen Graphen. Port: `asb_enemy_patrol_tick()` —
+nächster Punkt des Pfads als Start, dann je Punkt der Nachbar, der nicht
+der eben verlassene ist (Sackgasse: umkehren), 140 Einheiten/s
+(Portwert; die DC nimmt die Wurzelbewegung der Klammer, die der Port
+parst, aber nicht anwendet), `_WALK`-Klammer beim Gehen, Ruheklammer beim
+Stehen; wer den Spieler sieht, bleibt stehen und schießt (645). Dazu ein
+Sichtkegel von 120° (Portwert — die .PPF-Paare 16/17/18 sind in jedem
+GS/HQ-Profil (0,0)): eine Patrouille, die von Jack wegläuft, sah ihn
+vorher durch den Hinterkopf. S22_GS: acht Patrouillen (`Path_Patrol_01..
+04`, drei auf dem 140-Punkte-`Path_Search_01`), zwei laufen an den
+Zapfsäulen vorbei, sehen Jack auf 1199 und eröffnen das Feuer.
+`level_agd_file()` in `game_main.c`; alles nicht committet.

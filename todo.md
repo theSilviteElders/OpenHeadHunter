@@ -51744,3 +51744,20 @@ darunter. Die DC läuft über die Gegnerliste (`DAT_8c14b0bc`, `*rec != 0`);
 jetzt zählen die gespawnten, lebenden Gegner: 9. Und das `[alert]`-Log
 ist gedrosselt — LICENCE_A03 ruft `API[616]` in jedem Bild seiner
 Schleife (884 Zeilen in 30 s).
+
+## (652) Abgeschaltete Gegner (Subgoal 31) und die Sichtlinie über `_dec`
+
+Warum die „SleepyBiker" in HQ_1 sofort schossen: ihr Profil gleicht dem
+DefaultBiker bis auf den `Default`-Block (Reizmaske 1, Ziel 0), dessen
+erste Zeile **Subgoal 31 „Deactivate"** ist — der Gegner schaltet sich
+beim Start ab; der Standardbiker stößt dort stattdessen Ziel 5 an. Der
+Port liest genau das aus dem geparsten Block: beginnt der Default-Block
+mit Deactivate, startet der Gegner abgeschaltet (kein Sehen, keine
+Patrouille) und wacht durch den Lärmalarm (Stufe ≥ 2) oder einen Treffer
+auf. Dazu die Sichtlinie der Gegner: die sechs Sichtprüfungen der DC
+laufen gegen den `_dec`-Baum mit Kategorie 0x400 „Visibility"
+(`docs/formats.md`, Bit 10; HQ_1: 5608 von 7984 Polygonen tragen es) —
+`asb_enemy_sight_line()`; ohne `_dec` bleibt `_col`. HQ_1: `enemy 3
+starts DEACTIVATED`; Gegner 4 (DefaultBiker, `Path_Patrol_01`) läuft
+heran, sieht Jack auf 558 und schießt — der wache Wächter, nicht der
+Schläfer. `asb_api.c`.

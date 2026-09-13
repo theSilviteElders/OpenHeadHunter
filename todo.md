@@ -51737,3 +51737,10 @@ Gehklammer), löscht sie auf 120 Einheiten und nimmt die Patrouille am
 nächsten Punkt wieder auf. Passiv in S22_GS nicht ausgelöst (kein Gegner
 in 500 Einheiten um Jacks Schüsse); der Weg über `HH_RB_TEST=1`
 (Lärm im Selbsttest) übt ihn. `asb_api.c`.
+
+Nachtrag (651): `alert_is_enemy()` nahm bis hierher jedes lebende Modell
+für einen Gegner — „107 enemy(ies)" für einen Lärm in S22_GS, Kisten
+darunter. Die DC läuft über die Gegnerliste (`DAT_8c14b0bc`, `*rec != 0`);
+jetzt zählen die gespawnten, lebenden Gegner: 9. Und das `[alert]`-Log
+ist gedrosselt — LICENCE_A03 ruft `API[616]` in jedem Bild seiner
+Schleife (884 Zeilen in 30 s).

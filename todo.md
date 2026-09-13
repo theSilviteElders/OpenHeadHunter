@@ -51654,3 +51654,16 @@ das Level steht neu, die Schleife beginnt von vorn (die beiden sind
 `E2_HQ_1_SleepyBiker` — sie sollten schlafen; der Reizautomat, der das
 weiß, fehlt). Committet: `hud_radar.c/h`, `player_fire.c`, `asb_level.h`;
 nicht: `asb_api.c`, `game_main.c`.
+
+## (646) Nachweis: die Geschichte läuft weiter — S23_MOVIE → S26_FA
+
+Mit (645)s Verbraucher, passiv, kopflos: `DUMMY.ASW`, Einblenden,
+`SCENE24A_25.4XM` (38,7 s), Ausblenden, `request_level_change: 'S26_FA'
+staged`, `level change: 'S23_MOVIE.AHF' -> 'S26_FA' (archive 57), with
+entry transform`, `F_HILLS.ASW` (485 Objekte), Ereignis 7, Einblenden.
+Ein Haken: die gestagte Einstiegsposition (25250, −2200, 12755) liegt
+für `place_player_on_floor()` 22884 Einheiten neben dem nächsten
+begehbaren Polygon — die Schnappregel zieht Jack nach (29612, −1158,
+35220). S26_FA ist ein Motorradlevel (Modus 6); ob die Position auf der
+Straße liegt, die der `_col`-Baum nicht kennt, oder die Regel zu grob ist,
+ist offen. Dokumentation, kein Code.

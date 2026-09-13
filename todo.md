@@ -51614,3 +51614,43 @@ NORMAL_GUN_SHOT_FRONT.AOA`, dreimal, dann `NORMAL_FALL1`. Ein Portschluss,
 kein transkribierter: welches Bild des Zustandsautomaten die Klammer
 wählt, wurde nicht gelesen. `asb_api.c`/`asb_vm.c` nicht committet;
 `projectile.c` und `asb_level.h` sind es.
+
+## (645) Gegner schießen zurück, Jack stirbt, das Level lädt neu
+
+Drei Stücke, alle Portregeln um ROM-Ankern:
+
+**Gegnerschuss.** Die `Gun_Attack`-Ausführer der DC (`FUN_8c0dff86`/
+`FUN_8c0e00dc`) spielen eine Feuerklammer und rufen im Abschluss nach
+Entfernungsprüfung `FUN_8c10e8b6(ziel, …, Trefferart 2/3)` — direkter
+Schaden — plus Mündungsklang. Der Zielautomat (54 Zustände, 70 Subgoals,
+die Reizblöcke der .PPF: `Noticed_Hero`, `Seen_Hero_Kill_Hero` …) fehlt
+im Port; an seiner Stelle: Sichtlinie Augen→Brust und Abstand <
+`sight_range` (.PPF 11; nach Alarm `sight_range_alert`, .PPF 12), nach
+`reaction_frames` (.PPF 10) alle 45 Bilder ein Projektil aus dem Pool
+der Phantomschützen (7 Schaden, Streuung 0,25 rad — etwa jeder zweite
+Schuss auf 450 trifft), `GUN_FIRE_MID` einmal, `Weapons\Mp5_Shot`,
+Blick zum Spieler. Sehen hebt den Gegneralarm auf 2 (Radar, 0x16).
+.PPF-Tag 14 („attack_range", 300 neben Sturmweite 200) ist eine
+Nahkampfweite und gilt hier nicht. Der Spielerschuss löst den Lärmalarm
+aus, wie `FUN_8c1000c8`: nächster Gegner in 500, Sichtlinie an.
+
+**Tod.** `FUN_8c10e8b6` reicht die 0.0 an `FUN_8c102c98`: Zustand 0xd,
+Todesklammer über `FUN_8c08e704(0)`. Port: `OBJECT\JACK\DIE.AOA` einmal,
+Gegner stellen das Feuer ein, nach 4 s Neuladen des Levels — die DC ginge
+ins ContinueMenu (`FUN_8c095444`, native Szene), das der Port nicht hat.
+
+**Levelwechsel — endlich ausgeführt.** `asb_take_pending_level()` hatte
+seit seiner Einführung keinen Aufrufer: jedes `request_level_change` blieb
+gestaged, S06_13_MOVIEs „nach ANGELA_F1" war nur die Absicht. Jetzt nach
+dem Skriptdurchlauf in `level_scene_update()`: Archiv zum Namen suchen
+(mit/ohne `.AHF`), `level_scene_shutdown()` + `level_scene_init()`,
+Einstiegstransformation aus API[234] anwenden (`asb_set_entry_transform`),
+Gesundheit voll (die DC stellt den Prüfpunkt wieder her, API[58]).
+MainMenu/ContinueMenu werden gemeldet und stehen gelassen.
+
+S27_HQ_1, passiv: zwei Biker sehen Jack auf 451/558, schießen, 24 Treffer
+in 60 s, `[player] dead`, `level change: 'S27_HQ_1.AHF' -> 'S27_HQ_1'`,
+das Level steht neu, die Schleife beginnt von vorn (die beiden sind
+`E2_HQ_1_SleepyBiker` — sie sollten schlafen; der Reizautomat, der das
+weiß, fehlt). Committet: `hud_radar.c/h`, `player_fire.c`, `asb_level.h`;
+nicht: `asb_api.c`, `game_main.c`.

@@ -84,6 +84,10 @@ void player_fire_tick(int pressed)
                                    1, FIRE_SPREAD_RAD, slot);
     pos_audio_emitter_start("Weapons\\Phat4_Shot", chest[0], chest[1], chest[2],
                             0.0f, 0.0f, 1.0f, 0, 0);
+    /* FUN_8c1000c8's noise alarm (project_noise_alert_system.md): r4 = 1,
+     * i.e. FUN_8c05cbbe -- the NEAREST enemy within the weapon's radius,
+     * line of sight on -- and Wp_Gun (type 10) carries radius 500. */
+    asb_alert_enemies_at(chest, 500.0f, 1, 0);
     fprintf(stderr, "[fire] shot at enemy %d (%.0f away) -> projectile %d\n",
             g_target, len, ps);
 }

@@ -6,6 +6,7 @@
 #include "aad_loader.h"
 #include "asb_level.h"
 #include "asb_vm.h"
+#include "asb_fire.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -684,8 +685,10 @@ int agd_attach_type_scripts(struct GameObject *obj, const char *label, int *miss
         for (int k = 0; mgr && k < mgr->count; k++)
             if (mgr->slots[k] == obj) { obj_slot = k; break; }
         asb_manager_t *am = asb_get_manager();
-        if (obj_slot >= 0 && am && slot < am->count && am->scripts[slot])
-            asb_script_dispatch(am->scripts[slot], 1, (uint32_t)obj_slot, 0);
+        if (obj_slot >= 0 && am && slot < am->count && am->scripts[slot]) {
+            if (asb_event_deferred()) asb_script_dispatch(am->scripts[slot], 1, (uint32_t)obj_slot, 0);
+            else                      asb_script_fire(am->scripts[slot], 1, (uint32_t)obj_slot, 0);
+        }
     }
     return linked;
 }

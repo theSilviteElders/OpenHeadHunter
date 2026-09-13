@@ -80,7 +80,11 @@ float seq_total_seconds(const SeqSound *s)
 
 #include "positional_audio.h"
 
-#define SEQ_MAX_PLAYING 8
+/* (637) The DC's own count.  8 "sufficed" only while event delivery was
+ * deferred: with handlers running at once, S28_30_HQ_4's prop emitters
+ * (API[375], twelve of them) come BEFORE the cutscene's sequences and the
+ * pool at 8 handed the cutscene -1 for its last two. */
+#define SEQ_MAX_PLAYING 32
 
 typedef struct {
     int      active;
@@ -155,7 +159,7 @@ int seq_play_at(const SeqSound *s, float x, float y, float z,
         s_started++;
         return SEQ_HANDLE_BASE + i;
     }
-    return -1;   /* alle Plaetze belegt -- die DC hat 32, hier reichen 8 */
+    return -1;   /* alle Plaetze belegt -- 32, wie auf der DC */
 }
 
 void seq_stop(int handle)

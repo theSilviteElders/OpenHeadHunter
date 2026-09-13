@@ -1,0 +1,89 @@
+/* player_fire.c -- see player_fire.h. */
+#include "player_fire.h"
+#include "asb_level.h"
+#include "asb_vm.h"
+#include "object.h"
+#include "projectile.h"
+#include "positional_audio.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Port values -- see the header.  The range is the ordinary enemy's own
+ * alert sight (S22_GS profiles: sight 1200 / 4000), the cone is a hair
+ * wider than the 80-degree horizontal FOV. */
+#define FIRE_RANGE        2500.0f
+#define FIRE_CONE_COS       0.5f     /* +-60 degrees */
+#define FIRE_CHEST_Y      120.0f
+#define FIRE_DAMAGE        10.0f     /* four shots for a 40-hp biker */
+#define FIRE_LIFE_S         3.0f
+#define FIRE_SPREAD_RAD     0.01f
+#define FIRE_DESC_IDX       0
+
+static int g_target = -1;
+
+int player_fire_target(void) { return g_target; }
+
+static int pick_target(const GameObject *pl, float chest[3])
+{
+    float fx = -sinf(pl->rot[1]), fz = -cosf(pl->rot[1]);   /* object.h: facing */
+    int best = -1; float best_d = FIRE_RANGE;
+    int n = asb_enemy_spawn_count();
+    for (int i = 0; i < n; i++) {
+        if (asb_enemy_is_dead(i)) continue;
+        GameObject *e = asb_enemy_spawn_object(i);
+        if (!e || !(e->flags & OBJ_FLAG_ACTIVE) || e->render_mode == 2) continue;
+        float dx = e->pos[0] - pl->pos[0], dz = e->pos[2] - pl->pos[2];
+        float d = sqrtf(dx*dx + dz*dz);
+        if (d <= 1.0f || d >= best_d) continue;
+        if ((dx*fx + dz*fz) / d < FIRE_CONE_COS) continue;
+        float eye[3] = { e->pos[0], e->pos[1] + FIRE_CHEST_Y, e->pos[2] };
+        if (!asb_line_of_sight(chest, eye)) continue;
+        best = i; best_d = d;
+    }
+    return best;
+}
+
+void player_fire_tick(int pressed)
+{
+    static int auto_fire = -1, frames = 0;
+    if (auto_fire < 0) { const char *e = getenv("HH_FIRE_TEST"); auto_fire = (e && e[0] == '1'); }
+
+    int slot = asb_get_player_slot();
+    ObjectManager *mgr = objman_get_global();
+    GameObject *pl = (mgr && slot >= 0 && slot < mgr->count) ? mgr->slots[slot] : NULL;
+    if (!pl) { g_target = -1; return; }
+
+    float chest[3] = { pl->pos[0], pl->pos[1] + FIRE_CHEST_Y, pl->pos[2] };
+    int prev = g_target;
+    g_target = pick_target(pl, chest);
+    if (g_target != prev) {
+        static int shown = 0;
+        if (shown < 12) { shown++;
+            fprintf(stderr, "[fire] lock-on -> %s%d\n", g_target < 0 ? "none " : "enemy ", g_target); }
+    }
+
+    if (auto_fire) { if (++frames % 30 == 0) pressed = 1; }
+    if (!pressed) return;
+
+    if (g_target < 0) {
+        /* FUN_8c10ee2c: no resolved target, no shot. */
+        return;
+    }
+    GameObject *e = asb_enemy_spawn_object(g_target);
+    if (!e) return;
+    float to[3]  = { e->pos[0], e->pos[1] + FIRE_CHEST_Y, e->pos[2] };
+    float dir[3] = { to[0] - chest[0], to[1] - chest[1], to[2] - chest[2] };
+    float len = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
+    if (len <= 0.0f) return;
+    dir[0] /= len; dir[1] /= len; dir[2] /= len;
+
+    int ps = projectile_spawn_desc(chest, dir, FIRE_DESC_IDX, FIRE_DAMAGE, FIRE_LIFE_S,
+                                   1, FIRE_SPREAD_RAD, slot);
+    pos_audio_emitter_start("Weapons\\Phat4_Shot", chest[0], chest[1], chest[2],
+                            0.0f, 0.0f, 1.0f, 0, 0);
+    fprintf(stderr, "[fire] shot at enemy %d (%.0f away) -> projectile %d\n",
+            g_target, len, ps);
+}

@@ -257,7 +257,10 @@ static float closest_t_on_segment(const float a[3], const float b[3], const floa
  * character-sized default when there is no model either. */
 #define PROJ_DEFAULT_OBJ_RADIUS 60.0f
 
-static float object_sphere(const GameObject *obj, float centre[3])
+#define PROJ_CHARACTER_CENTRE_Y  90.0f
+#define PROJ_CHARACTER_RADIUS   100.0f
+
+static float object_sphere(const GameObject *obj, int slot, float centre[3])
 {
     if (obj->bounds[3] > 0.0f) {
         centre[0] = obj->bounds[0];
@@ -268,8 +271,29 @@ static float object_sphere(const GameObject *obj, float centre[3])
     centre[0] = obj->pos[0];
     centre[1] = obj->pos[1];
     centre[2] = obj->pos[2];
-    if (obj->aob_model && obj->aob_model->radius > 0.0f)
+    if (obj->anim || asb_enemy_index_for_object(slot) >= 0 || slot == asb_get_player_slot()) {
+        /* (643) A skinned character: its AOB bounds describe the BIND pose
+         * (a biker's come out as centre (67,6,6), r=89 -- the cloud lies
+         * along X), which says nothing about where the animated body is.
+         * The DC hits the skinned mesh itself; this port uses a body-sized
+         * sphere on the standing figure: 90 up from the feet, r=100. */
+        centre[1] += PROJ_CHARACTER_CENTRE_Y;
+        return PROJ_CHARACTER_RADIUS;
+    }
+    if (obj->aob_model && obj->aob_model->radius > 0.0f) {
+        /* (643) The model's radius is about its bounding-box CENTRE, not
+         * its origin: a biker's origin is at the feet and its centre ~90
+         * units up, so a sphere at the origin missed every chest-high
+         * shot by 30 units.  Rotate the centre by the object's yaw; the
+         * x/z part is small for characters, so the yaw-only rotation is
+         * exact enough where it matters. */
+        const float *c = obj->aob_model->center;
+        float s = sinf(obj->rot[1]), k = cosf(obj->rot[1]);
+        centre[0] += c[0]*k + c[2]*s;
+        centre[1] += c[1];
+        centre[2] += -c[0]*s + c[2]*k;
         return obj->aob_model->radius;
+    }
     return PROJ_DEFAULT_OBJ_RADIUS;
 }
 
@@ -287,9 +311,17 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
         if (!obj || i == exclude_slot) continue;
         if (!(obj->flags & OBJ_FLAG_ACTIVE)) continue;
         if (obj->flags & OBJ_FLAG_STATIC) continue;   /* level geometry: the .ACT tree owns it */
+        /* (643) The DC's dynamic phase only sees objects registered into the
+         * BSPT (visible, with collision polygons -- FUN_8c116178's leaf
+         * gate).  A hidden prop or an FX placeholder (FX_fuelpump1's
+         * explosion light stood in front of every shot in S22_GS) is not
+         * in that tree, so it cannot be hit here either. */
+        if (!(obj->flags & OBJ_FLAG_VISIBLE)) continue;
+        if (obj->render_mode == 2) continue;
+        if (!obj->aob_model || obj->aob_model->vertex_count <= 0) continue;
 
         float c[3];
-        float r = object_sphere(obj, c) + proj_radius;
+        float r = object_sphere(obj, i, c) + proj_radius;
         if (r <= 0.0f) continue;
 
         float t = closest_t_on_segment(a, b, c);
@@ -298,6 +330,9 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
         q[1] = a[1] + (b[1]-a[1])*t;
         q[2] = a[2] + (b[2]-a[2])*t;
         float dx = q[0]-c[0], dy = q[1]-c[1], dz = q[2]-c[2];
+        if (proj_trace() && dx*dx + dy*dy + dz*dz < 4.0f*r*r)
+            fprintf(stderr, "[projectile]   sweep near '%s': t=%.2f miss=%.0f r=%.0f\n",
+                    obj->name, t, sqrtf(dx*dx + dy*dy + dz*dz), r);
         if (dx*dx + dy*dy + dz*dz > r*r) continue;
 
         if (t < best_t) {
@@ -340,10 +375,13 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
              * is the struck object takes the hit (FUN_8c05b28c, variant
              * 1 while the projectile is still armed, 0 once it is not). */
             int enemy = asb_enemy_hit(hit->object_slot, p->damage, p->armed ? 1 : 0);
-            fprintf(stderr, "[projectile] slot %d hit object %d '%s' for %.0f%s\n",
+            float c[3] = {0,0,0}, r = obj ? object_sphere(obj, hit->object_slot, c) : 0.0f;
+            fprintf(stderr, "[projectile] slot %d hit object %d '%s' for %.0f%s "
+                            "[sphere (%.0f,%.0f,%.0f) r=%.0f at (%.0f,%.0f,%.0f)]\n",
                     slot, hit->object_slot,
                     (obj && obj->name[0]) ? obj->name : "?", p->damage,
-                    enemy ? " (enemy)" : "");
+                    enemy ? " (enemy)" : "", c[0], c[1], c[2], r,
+                    hit->point[0], hit->point[1], hit->point[2]);
         }
         p->stopped = 1;
         break;
@@ -546,7 +584,7 @@ static void proj_selftest(void)
         if (!o || i == player_slot) continue;
         if (!(o->flags & OBJ_FLAG_ACTIVE) || (o->flags & OBJ_FLAG_STATIC)) continue;
         float oc[3];
-        (void)object_sphere(o, oc);
+        (void)object_sphere(o, i, oc);
         float dx = oc[0]-origin[0], dy = oc[1]-origin[1], dz = oc[2]-origin[2];
         float d2 = dx*dx + dy*dy + dz*dz;
         if (target < 0 || d2 < best_d2) { target = i; best_d2 = d2; }
@@ -554,7 +592,7 @@ static void proj_selftest(void)
     if (target >= 0) {
         GameObject *o = mgr->slots[target];
         float oc[3];
-        float orad = object_sphere(o, oc);
+        float orad = object_sphere(o, target, oc);
         float aim[3] = { oc[0]-origin[0], oc[1]-origin[1], oc[2]-origin[2] };
         fprintf(stderr, "[projectile] self-test: aiming at object %d '%s' r=%.1f at %.1f units\n",
                 target, o->name[0] ? o->name : "?", orad, sqrtf(best_d2));
@@ -570,7 +608,7 @@ static void proj_selftest(void)
      * because he is their owner. */
     {
         float pc[3];
-        (void)object_sphere(pl, pc);
+        (void)object_sphere(pl, player_slot, pc);
         float from[3] = { pc[0] + 200.0f, pc[1], pc[2] };
         float at[3]   = { pc[0]-from[0], pc[1]-from[1], pc[2]-from[2] };
         projectile_spawn(from, at, PROJ_MOTION_STRAIGHT, 1500.0f, 7.0f,

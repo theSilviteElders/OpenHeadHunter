@@ -51570,3 +51570,33 @@ Feuerknopf, und `FUN_8c1000c8` (der Schuss-Ausführer) spawnt über
 benutzen. Das ist der nächste Schritt. Committet: `object_type.c/h`,
 `object.h` (`anim_once`), `projectile.c`, `asb_level.h`; der Rest
 (`asb_api.c`, `object.c`, `asb_vm.c`) nicht.
+
+## (643) Der Spieler schießt: Zielerfassung, Schuss, Treffer, Tod, Raum leer
+
+`FUN_8c10ee2c` setzt bei A-Taste plus aufgelöstem Ziel (`ctx+0x29c`,
+`FUN_8c05b92a`) `_DAT_8c2e2e18`; `FUN_8c103168` liest es und ruft den
+Schuss-Ausführer `FUN_8c1000c8`: Waffentyp-Switch, Mündungsklang
+(`FUN_8c0d5204`), Munition (`FUN_8c1154c0`), `FUN_8c0d80c8(richtung,
+mündung, ziel, satz, streuung)` in den 30er-Projektilpool. Der Treffer
+geht den Weg aus (642). Gebaut als `src/player_fire.c`: Taste **E** oder
+Rechtsstick-Klick (Flanke), Ziel = nächster lebender Gegner im ±60°-Kegel
+bis 2500 mit Sichtlinie (Portregel — `FUN_8c1108de`/`FUN_8c05b92a` sind
+nicht transkribiert), Projektil aus Deskriptor 0 (Tempo 21000/s), 10
+Schaden (Portwert, (519): steht nicht im Deskriptor), `Weapons\Phat4_Shot`.
+`HH_FIRE_TEST=1` feuert jede Sekunde.
+
+Drei Dinge, die der erste Schuss fand, alle in `projectile.c`:
+1. `sweep_objects` traf `FX_fuelpump1` — ein unsichtbarer FX-Platzhalter.
+   Die Dynamikphase der DC sieht nur registrierte, sichtbare Objekte mit
+   Polygonen; jetzt fallen unsichtbare, `render_mode 2` und
+   geometrielose Objekte heraus.
+2. `object_sphere` setzte die Modellkugel an den URSPRUNG; der Radius gilt
+   um das Kastenzentrum. Jetzt Zentrum + gieren.
+3. Für Figuren ist auch das falsch: ein Biker in Bindepose hat Zentrum
+   (67,6,6), r=89 — die Wolke liegt entlang X. Figuren (Gegner, Spieler,
+   animierte Objekte) bekommen eine Körperkugel 90 über den Füßen, r=100.
+   Die DC trifft das gehäutete Netz selbst.
+
+S22_GS, kopflos: Zielerfassung Gegner 4 (1310 entfernt), vier Treffer à 10
+→ `died (goal Die)`, Ziel wechselt auf Gegner 3, vier Treffer, `room 1
+cleared: event 0x22`. Jack tötet. `game_main.c` (Taste) nicht committet.

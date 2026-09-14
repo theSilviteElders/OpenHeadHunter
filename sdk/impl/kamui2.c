@@ -769,11 +769,19 @@ static void context_flush(int ctx)
     if (is_alpha_ctx) glDepthMask(GL_FALSE);
 
     // Apply culling
-    switch (rc->culling_mode) {
+    /* (657) HH_CULL=<0..3> overrides every context's mode, for the
+     * measurement of what the DC's default -- KM_CULLCW (3) in the strip
+     * context FUN_8c091ef0 builds at 0x8c2473f4, the template every
+     * renderer's header inherits its word-1 high bits from -- maps to in
+     * GL's y-up winding. */
+    static int cull_override = -2;
+    if (cull_override == -2) { const char *e = getenv("HH_CULL"); cull_override = e ? atoi(e) : -1; }
+    int cull = cull_override >= 0 ? cull_override : rc->culling_mode;
+    switch (cull) {
     case 0: glDisable(GL_CULL_FACE); break;
     case 1: glEnable(GL_CULL_FACE); glFrontFace(GL_CCW); glCullFace(GL_BACK); break;
     case 2: glEnable(GL_CULL_FACE); glFrontFace(GL_CCW); glCullFace(GL_FRONT); break;
-    case 3: glEnable(GL_CULL_FACE); glCullFace(GL_FRONT_AND_BACK); break;
+    case 3: glEnable(GL_CULL_FACE); glFrontFace(GL_CW);  glCullFace(GL_FRONT); break;
     default: glDisable(GL_CULL_FACE); break;
     }
 

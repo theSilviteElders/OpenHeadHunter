@@ -51927,3 +51927,26 @@ dessen Polygone in XZ näher waren als der Boden 1871 darunter.
 Nebenbefund, notiert, nicht verfolgt: von außerhalb des Zauns liest man
 „Car WASH"/„NO PARKING" spiegelverkehrt — die RÜCKSEITEN der Flächen; der
 Port zeichnet beide Seiten, die DC cullt (`kmCullMode` je Polygon).
+
+## (657) Offen: Culling-Richtung und die spiegelverkehrten Schilder
+
+Die DC cullt im Uhrzeigersinn: der Strip-Kontext, den `FUN_8c091ef0` bei
+0x8c2473f4 baut, hat `nCullingMode = 3` (KM_CULLCW, +0x20) und
+`nDepthCompare = 6`; sein Kopf (0x8c2473b0) wird in `FUN_8c0c4ce0` zum
+laufenden Kopf `DAT_8c150dfc`, und `FUN_8c0c3fa4` erhält beim Bau der
+Polygonköpfe die hohen Bits von Wort 1 (`& 0xfffc0000`) — also die
+Cull-Bits — aus der Vorlage. `kmChangeStripCullingMode` hat im ROM keinen
+Aufrufer außer einer toten Hülle (`FUN_8c090c3e`). `HH_CULL=<0..3>` in
+`context_flush` erzwingt einen Modus für alle Kontexte: 2 (GL: FrontFace
+CCW, Cull FRONT) zeigt dieselbe Szene wie ohne Culling; 1 lässt Zaun,
+Boden und Jack verschwinden — die sichtbaren Flächen sind also im GL-Sinn
+CW gewickelt, was im y-abwärts-Bildraum der DC CCW ist, und genau das
+lässt KM_CULLCW stehen. Passt. Aber: unter Modus 2 bleibt „Car WASH" am
+Zaun spiegelverkehrt — als VORDERSEITE. Entweder ist die Welt in X
+gespiegelt (Rechtshand-`mat4_look_at` gegen ein linkshändiges Original;
+`FUN_8c09a370` baut die Kameramatrix erkennbar anders), oder diese
+Flächen tragen gespiegelte U. Gegenbelege: „FOR RENT" (Cutscene-Kamera,
+Seite der Fläche unklar) und das „LA" auf der Kiste lesen sich richtig.
+NICHT entschieden; Vorgabe bleibt „kein Culling". Wer es entscheidet,
+braucht ein Bild einer Fläche, deren Seite sicher ist (Schild über einer
+Tür, von innen), unter `HH_CULL=2`.

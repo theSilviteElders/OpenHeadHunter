@@ -51992,3 +51992,20 @@ die der Spinnenpool selbst bewegt (2136 Zeilen). Jetzt: Spieler,
 Rostergegner und Objekte mit Klammersatz (gespawnte NPCs), und der Pool
 meldet seine Körper (`spider_pool_owns`). HQ_4 1570 → 393 Zeilen, BANK
 6673 → 551.
+
+## (660) Gehen ohne Fortschritt: aufgeben, überspringen, meiden
+
+Drei Läufe, drei Wandschleifen. Archiv 20 (Syndicate): zwei Patrouillen
+auf `Path_Search` standen 1690 Bilder an einer Wand vor Punkt 0 — ein
+Graphlink durch etwas, das der `_col`-Rumpf hat (eine Tür?); die
+Patrouille zählt einen Punkt, zu dem sie zwei Sekunden lang keine 20
+Einheiten näher kommt, als erreicht. Archiv 35 (Leilas VR-Biker): die
+Kampfziele liefen alle paar Sekunden neu zur letzten Heldenposition hinter
+einer Wand — 2342 Bilder; das Aufgeben misst jetzt Fortschritt statt
+Bewegung (das Gleiten an der Wand setzte den alten Bewegungszähler jedes
+sechste Bild zurück), und ein aufgegebenes Ziel bleibt zehn Sekunden
+gemieden, solange es sich keine 200 Einheiten bewegt. Dazu die Höhe: die
+Pfadpunkte tragen Höhen wie −11 unter einem Boden bei 67; gefolgt wird
+nur bei < 120 Unterschied, sonst hält der Boden-Snap die Höhe.
+`HH_AI_TRACE=1` druckt alle 120 Bilder Block, Schritt, Ziel, Schlangen je
+Gegner. Archiv 20: 2983 → 1099 Zeilen, 35: 3158 → 903.

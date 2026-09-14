@@ -154,12 +154,28 @@ static int parse_block(PpfProfile *p, const TokList *tl, int i)
 
     i = read_or_value(tl, i, &blk.cond_mask);
     if (tok_is(tl, i, ",")) i++;
-    i = read_or_value(tl, i, &blk.second);
+    /* (653) FUN_8c06c7f4: each `v` of the OR-expression is a GOAL ID and
+     * sets that bit; 0x7fffffff or -1 sets the "every goal" flag instead
+     * (and sets no bit).  The folded `second` is kept for the Python
+     * cross-check only. */
+    {
+        int start = i;
+        i = read_or_value(tl, i, &blk.second);
+        for (int k = start; k < i; k++) {
+            int32_t v = 0;
+            if (!tok_int(tl->tok[k], &v)) continue;
+            if (v == 0x7fffffff || v == -1) blk.all_goals = 1;
+            else if (v > 0 && v < 64)        blk.goal_bits |= (uint64_t)1 << v;
+        }
+        /* FUN_8c0306d2 sets EVERY bit of the array, not just the flag. */
+        if (blk.all_goals) blk.goal_bits = ~(uint64_t)0;
+    }
     if (tok_is(tl, i, ",")) i++;
     {
         uint32_t g = 0;
         i = read_or_value(tl, i, &g);
-        blk.goal_id = (int32_t)g;
+        blk.goal_id  = (int32_t)g;
+        blk.priority = (int32_t)g;
     }
     if (tok_is(tl, i, ",")) i++;
     if (i < tl->count) { copy_name(blk.name, sizeof(blk.name), tl->tok[i]); i++; }
@@ -195,6 +211,8 @@ static int parse_block(PpfProfile *p, const TokList *tl, int i)
         row.tag = (int)tag;
         if (tag != 19)                          /* tag 19 takes no arguments */
             i = read_comma_list(tl, i, row.values, PPF_MAX_BLOCK_VALUES, &row.count);
+        else
+            blk.loop_index = blk.row_count;     /* blk+0x40 = blk+0x3c: the restart point */
         if (blk.row_count == cap) {
             cap = cap ? cap * 2 : 8;
             PpfBlockRow *nr = (PpfBlockRow *)realloc(blk.rows, sizeof(PpfBlockRow) * (size_t)cap);

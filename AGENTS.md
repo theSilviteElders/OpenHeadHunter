@@ -800,9 +800,18 @@ profiles carry such a row; the rest are shared behaviour templates. `src/ppf_loa
 `ppf_subgoal_name()` and `ppf_find_spawn()`. Caveat: a few rows do not fit a flat index (a
 `Stealth_Attacked` block pushes `8 41`, and 41 is `Sit Down`, not `Stealth Attacked` at 47) — noted,
 not explained.
-**Still not established**: what `second` selects, and the field meaning of the `7`/`22` rows. The
-naming pattern (`_Search` -> 1, `_Investigate` -> 11, `_All` -> `0x7fffffff`) looks like a filter on
-the enemy's *current* goal, but the consumer (`FUN_8c059bc8`) has not been read.
+**Resolved 2026-09-14, `todo.md` (653) — the consumer `FUN_8c059bc8` is read and ported
+(`src/enemy_directive.c`).** `second` IS a filter on the enemy's current goal: `FUN_8c06c7f4` turns
+it into a 55-bit BitArray of goal ids (`2 | 19` sets bits 2 and 19; `2147483647`/`-1` sets every
+bit plus the "all goals" flag at `blk+0x10`). The 3rd header field is the block's **priority**
+(`blk+0x34`), and the rows are steps: `7 goal, priority, timeout_frames` → `FUN_8c05ba96` (set the
+goal; `enemy+0x4b7c` is the timeout, ended by `FUN_8c05d1f8`), `8 subgoal, queue, args…` →
+`FUN_8c05c234` on subgoal queue `queue` (0..3), `22 category` → `enemy+0x4c8c`, bare `19` → the loop
+point (`blk+0x40`). **Caveat on the tag-8 vocabulary above**: the value indexes `FUN_8c05c234`'s
+`switch`, whose case order differs from the display table at `0x8c13f5b0` — 5 = Fire, 13 = Halt,
+18 = Reaction, 31 = Set Focus, 29 = Deactivate/Activate, 41 = Stealth Attacked (which dissolves the
+"41 is Sit Down" caveat). `enemy_subgoal_name()` carries the case→name table; `ppf_subgoal_name()`
+still indexes the display table.
 
 **PC-side loader implemented** (`src/ppf_loader.h`/`.c`, `ppf_load`/`ppf_load_file`/`ppf_free`),
 wired through `api_172`/`create_enemy_profile`, which now keeps a real 64-slot pool keyed on

@@ -51888,3 +51888,18 @@ an die erste `8 1`-Position, geschützt von einem Zähler, den `API[368]`
 hätte erhöhen sollen; `API[368]` ist aber ein Klangemitter, der Schutz
 griff nie. Die Platzhalter standen IN den echten Gegnern
 (`PubertBiker0` am Zielstand) und fingen deren Schüsse. Stillgelegt.
+
+## (655) Gegner gehen über das Suchpfadnetz (A*)
+
+`FUN_8c01e5d2` (project_astar_cost_function: echtes A*, 3D-Metrik, ohne
+Abbruch am Ziel, linearer Scan) läuft über die `Path_Search*`-Gruppen der
+`.AGD` — das Navigationsnetz, 63 Knoten im Median — vom Knoten am Gegner
+(`gegner+0x30`) zum Knoten am Ziel und gibt den NÄCHSTEN Wegpunkt zurück.
+`src/enemy_nav.c` (committet) tut dasselbe mit Abbruch am Ziel (gleicher
+Weg); `asb_enemy_walk_nav()` in `asb_api.c` läuft die Wegpunkte ab (die
+letzten 400 Einheiten und Ziele ohne Suchpfad geradeaus), Höhe eines
+Knotens nur, wenn sie echt ist (HQ_1s Suchpunkte tragen y = 0 wie die
+Profilpunkte). Alle Gehziele der Direktiven (Get To, Get Within Firing
+Range, letzte Heldenposition, Lärm) gehen so; die Patrouille folgt wie
+bisher ihrer eigenen Polylinie. `HH_FIRE_TEST=1` in S22_GS: 12 Wegpunkte
+über `Path_Search_01/02`, „held by a wall" 0 (vorher die Regel).

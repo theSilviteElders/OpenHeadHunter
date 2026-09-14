@@ -51963,3 +51963,20 @@ blicken zu Jack, wie ihr `rot` es sagt. Kein Fehler, nur eine Falle beim
 Lesen von Standbildern. Mindestausleger 60 → 120 (HQ_1: nur der Kopf über
 einer Plattformkante, weil der Ausleger an der Wand hinter Jack auf 60
 fiel).
+
+## (658) Jacks Fußschritte
+
+`src/footsteps.c`: je 150 gelaufene Einheiten (Portwert, ~3,3 Schritte/s
+beim 500er-Lauf; die DC-Kadenz sitzt in `aiobj+0x7c`/`FUN_8c0ddda4` und
+ist nicht transkribiert) ein Sample `Hero\JackFootsWalk<Material><n>` an
+Jacks Füßen: Material aus dem Bodentreffer des Ground-Snaps (`.ACT`-Blatt,
+niedriges Nibble → 2 Concrete, 6 Wood, 7 Metal, 5 Water, sonst Concrete —
+`FUN_8c103168`s `bra` auf Concrete), Variante zufällig aus 1,2,3,5,6,7,8
+wie `FUN_8c0d6228`, ohne Wiederholung; trägt das Archiv nur das billige
+Paar (API[378]-Stufe 2), dann 5/6. `HH_WALK_TEST=1` hält W von Bild 150
+bis 450 — S22_GS: sechs Schritte, Material 0 → Concrete, Jack läuft von
+der Kamera weg (Bild `walk.png`, Rücken zur Kamera: die Blickkonvention
+stimmt beim Laufen). Nicht dabei: Scuff/Crouch (API[380] Bit 0, 20 %),
+Sprung, Angela, die Gegner. `HH_MIRROR_CENSUS=1` (asw_loader) zählt
+gespiegelte INMA-Platzierungen — in S22_GS keine; die Wand mit „NO
+PARKING" ist BSPG-Geometrie, die Spiegelfrage (657) bleibt offen.

@@ -206,6 +206,7 @@ typedef struct GameObject {
      * object.c). 0/1; only used to log on state transitions, not gameplay
      * behavior yet. */
     uint8_t phys_had_los_to_player;
+    uint8_t phys_ground_material;    /* (658) the .ACT material of the last ground hit (low nibble) */
 } GameObject;
 
 #define ANIM_BLEND_DURATION 0.25f

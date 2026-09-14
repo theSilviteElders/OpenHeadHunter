@@ -3271,6 +3271,18 @@ gbsp_done:
                     obj->data_tag = TAG_INMA;
                     obj->flags |= OBJ_FLAG_STATIC | OBJ_FLAG_USE_WORLD_MATRIX;
                     memcpy(obj->world_matrix, prop_matr, sizeof(prop_matr));
+                    /* (658) HH_MIRROR_CENSUS=1: placements whose 3x3 has a
+                     * negative determinant are MIRRORED instances -- the
+                     * candidates for the mirrored "NO PARKING" of (657). */
+                    {
+                        static int census = -1;
+                        if (census < 0) census = getenv("HH_MIRROR_CENSUS") ? 1 : 0;
+                        if (census) {
+                            const float *m = prop_matr;
+                            float det = m[0]*(m[5]*m[10]-m[6]*m[9]) - m[1]*(m[4]*m[10]-m[6]*m[8]) + m[2]*(m[4]*m[9]-m[5]*m[8]);
+                            fprintf(stderr, "[mirror] '%s' det %.3f%s\n", prop_name, det, det < 0 ? "  <-- MIRRORED" : "");
+                        }
+                    }
                     /* also fill pos for bounding-sphere / O-key markers */
                     obj->pos[0] = prop_matr[3];
                     obj->pos[1] = prop_matr[7];

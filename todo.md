@@ -52063,3 +52063,16 @@ Außenflächen sind also im gespiegelten GL-Bild CCW gewickelt, Modus 2
 wäre die Rückseitenentfernung; ob die DC diese Wand zweiseitig zeichnet,
 sagt kein Datum, das der Port liest. Vorgabe bleibt: kein Culling. Der
 Schalter lässt den 2D-Listenkontext jetzt aus (die HUD-Quads fielen mit).
+
+## (664) Waffenklammern, Laufen, Waffe bereit
+
+Aus `project_enemy_ai_object` (248)/(249): `record+0x22` = 1 Wp_Gun, 2
+Wp_Spas, 3 Wp_Mp5; die `.AAD` trägt je Waffe einen Klammersatz
+(`GUN_FIRE_MID`, `SPAS_FIRE_MID`, `MP5_FIRE_MID`). Der Port nahm für jeden
+Gegner `GUN_FIRE_MID` und den Mp5-Klang — jetzt Klammer und Sample nach
+Waffe (`GunSilenced_Shot` / `ShotGunShot` / `Mp5_Shot`, alle drei im
+Archiv). Subgoal 7 (`FUN_8c0e06a8`, Argument 0 = UnReady) schaltet auf
+`STAND_WEAPON`/`WALK_WEAPON`; FindHero, Alerted und die Kampfziele sowie
+Get Within Firing Range laufen mit `_RUN` bei 2,2-facher Gehgeschwindigkeit
+(Portwert), Ermitteln und Patrouille gehen. `set_sfx_level` meldet nur noch
+Änderungen (Angelas Level rief es in jedem Bild).

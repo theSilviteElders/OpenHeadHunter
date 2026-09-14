@@ -776,7 +776,7 @@ static void context_flush(int ctx)
      * GL's y-up winding. */
     static int cull_override = -2;
     if (cull_override == -2) { const char *e = getenv("HH_CULL"); cull_override = e ? atoi(e) : -1; }
-    int cull = cull_override >= 0 ? cull_override : rc->culling_mode;
+    int cull = (cull_override >= 0 && rc != &g_ctx[CTX_LIST]) ? cull_override : rc->culling_mode;
     /* The mirrored projection flips GL's notion of the winding. */
     GLenum ff = kmyWorldMirrored() ? GL_CW : GL_CCW;
     GLenum fb = kmyWorldMirrored() ? GL_CCW : GL_CW;

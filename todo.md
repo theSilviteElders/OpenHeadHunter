@@ -52053,3 +52053,13 @@ Räumung). Korpus: S22_GS Räume 0–2 Budget 1 bei 3 s, Archiv 20 Räume
 mit `HH_FIRE_TEST=1` in GS: Gegner 5 fällt, der Alarm sinkt binnen einer
 Sekunde von 2 auf 0 — das Fenster schließt, kein Respawn; der Mechanismus
 wartet auf einen Kampf, der länger dauert.
+
+Nachtrag (661)/(657): Culling nach dem Spiegel, dasselbe Bild (HQ_3,
+`HH_WALK_TEST=1`, `HH_SHOT=330`) dreimal: `HH_CULL=1` cullt Jacks Rücken
+und die Oberseite des Blocks, auf dem er läuft (man sieht sein Gesicht
+von hinten durch ihn hindurch); `HH_CULL=2` behält Rücken und Block, lässt
+aber die linke Wand grau werden — ihre Innenseite fällt weg. Die
+Außenflächen sind also im gespiegelten GL-Bild CCW gewickelt, Modus 2
+wäre die Rückseitenentfernung; ob die DC diese Wand zweiseitig zeichnet,
+sagt kein Datum, das der Port liest. Vorgabe bleibt: kein Culling. Der
+Schalter lässt den 2D-Listenkontext jetzt aus (die HUD-Quads fielen mit).

@@ -51950,3 +51950,16 @@ Seite der Fläche unklar) und das „LA" auf der Kiste lesen sich richtig.
 NICHT entschieden; Vorgabe bleibt „kein Culling". Wer es entscheidet,
 braucht ein Bild einer Fläche, deren Seite sicher ist (Schild über einer
 Tür, von innen), unter `HH_CULL=2`.
+
+Nachtrag (656): nach der GS-Eröffnungscutscene blickt Jack in die
+Verfolgerkamera (`HH_CAM_TRACE=1`: rot 2,79, Kameragier −3,49 = rot − 2π,
+also rechnerisch HINTER ihm), und das Radar zeigt die Gegner VOR ihm —
+Welt und Radar sind sich einig, nur das Bild dreht ihn um. Die Erklärung
+liegt im Skelett, nicht im Port: die Wurzel (Knochen 0) trägt je Klammer
+ihre eigene Y-Drehung (STAND/RUN −90°, GUN_FIRE_MID −113°, WALK −120°);
+eine Cutscene-Klammer, in deren letztem Bild er stehen bleibt, kann ihn um
+180° gedreht lassen, und die DC zeigt dann dasselbe. Die Biker daneben
+blicken zu Jack, wie ihr `rot` es sagt. Kein Fehler, nur eine Falle beim
+Lesen von Standbildern. Mindestausleger 60 → 120 (HQ_1: nur der Kopf über
+einer Plattformkante, weil der Ausleger an der Wand hinter Jack auf 60
+fiel).

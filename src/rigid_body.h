@@ -97,6 +97,8 @@ typedef struct {
     float vel[3];
     uint8_t resting;
     uint8_t traced;      /* HH_RB_TRACE: first-step line printed */
+    uint8_t fell;        /* logged once: dropped 3000 below where it woke */
+    float   wake_y;
     /* body+0x78 (636).  0 from the pool allocation, 1 once FUN_8c0a4168
      * queues the first impulse, never cleared.  FUN_8c0a5f8c integrates
      * only awake bodies, and FUN_8c0a425c copies the OBJECT's position

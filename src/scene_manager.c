@@ -5,6 +5,7 @@
 #include "follow_job.h"
 #include "pause_menu.h"
 #include "scene_manager.h"
+#include "lighting.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -89,12 +90,15 @@ static void phase_report(void)
     now = phase_now_ms();
     if (g_ph_t0 == 0.0) { g_ph_t0 = now; return; }
     if (now - g_ph_t0 < w * 1000.0) return;
+    long lo = 0, lin = 0, lall = 0;
+    hh_light_candidate_stats(&lo, &lin, &lall);
     fprintf(stderr, "[phase] %d Bilder: Aktualisieren %.1f ms, Zeichnen %.1f ms "
-            "(je Bild, Rest %.1f ms)\n",
+            "(je Bild, Rest %.1f ms; Lichter je Objekt %.1f von %.1f)\n",
             g_ph_frames,
             g_ph_frames ? g_ph_update / g_ph_frames : 0.0,
             g_ph_frames ? g_ph_render / g_ph_frames : 0.0,
-            g_ph_frames ? ((now - g_ph_t0) - g_ph_update - g_ph_render) / g_ph_frames : 0.0);
+            g_ph_frames ? ((now - g_ph_t0) - g_ph_update - g_ph_render) / g_ph_frames : 0.0,
+            lo ? (double)lin / lo : 0.0, lo ? (double)lall / lo : 0.0);
     g_ph_t0 = now; g_ph_frames = 0; g_ph_update = g_ph_render = 0.0;
 }
 

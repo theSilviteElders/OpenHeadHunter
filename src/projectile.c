@@ -2,6 +2,7 @@
  * the DC record layout, and the four places this port knowingly diverges. */
 
 #include "projectile.h"
+#include "rigid_body.h"
 #include "asb_level.h"
 
 #include <math.h>
@@ -330,6 +331,14 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
         q[1] = a[1] + (b[1]-a[1])*t;
         q[2] = a[2] + (b[2]-a[2])*t;
         float dx = q[0]-c[0], dy = q[1]-c[1], dz = q[2]-c[2];
+        /* (654) A segment that STARTS inside the sphere is a shot fired
+         * from within a prop's over-approximating bounds (a biker next
+         * to S22_GS's burning car, r=313): the DC tests the mesh, which
+         * is not there; the sphere is.  Let it out. */
+        {
+            float sx = a[0]-c[0], sy = a[1]-c[1], sz = a[2]-c[2];
+            if (sx*sx + sy*sy + sz*sz < r*r) continue;
+        }
         if (proj_trace() && dx*dx + dy*dy + dz*dz < 4.0f*r*r)
             fprintf(stderr, "[projectile]   sweep near '%s': t=%.2f miss=%.0f r=%.0f\n",
                     obj->name, t, sqrtf(dx*dx + dy*dy + dz*dz), r);
@@ -355,6 +364,10 @@ static int sweep_objects(const float a[3], const float b[3], float proj_radius,
  * bits are the material, the top ten are categories), so it marks a
  * surface class, not a material value. */
 #define ACT_SURFACE_SPECIAL 0x1000u
+#define PROJ_WORLD_QUERY_MASK 0x7000u   /* FUN_8c0d9380: 0x700f, categories only */
+
+extern int asb_dec_query_segment_masked(const float a[3], const float b[3],
+                                        unsigned query_mask, ActHit *out);
 
 static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
 {
@@ -374,13 +387,35 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
             /* (642) FUN_8c0d8410's enemy-table walk: the enemy whose +0x1c
              * is the struck object takes the hit (FUN_8c05b28c, variant
              * 1 while the projectile is still armed, 0 once it is not). */
-            int enemy = asb_enemy_hit(hit->object_slot, p->damage, p->armed ? 1 : 0, p->prev);
+            /* (653) FUN_8c05b28c's last argument: 1 = the damage path
+             * (Shot 0x40, the hit counter), 0 = event 0x21 plus the
+             * Shot_By_Enemy message only.  The DC's enemies do not shoot
+             * through this pool (Gun_Attack deals direct damage), so a
+             * pool shot from an enemy is this port's; it takes the DC's
+             * no-damage path so bikers do not kill each other. */
+            int variant = p->armed ? 1 : 0;
+            if (p->owner_slot >= 0 && asb_enemy_index_for_object(p->owner_slot) >= 0) variant = 0;
+            int enemy = asb_enemy_hit(hit->object_slot, p->damage, variant, p->prev);
+            /* (653) FUN_8c0d8410, first branch: an object that owns a
+             * rigid-body world (FUN_8c0cfc8c finds it by owner) is KICKED
+             * -- FUN_8c0a4168(world, 0, &v) with the shot's velocity, then
+             * FUN_8c0a41f4(world, 0, (1,1,1)).  That is what topples the
+             * cans of S22_GS's target practice.  The magnitude here is the
+             * port's: 400 units/s along the flight, a little lift. */
+            int kicked = 0;
+            if (!enemy) {
+                float vl = sqrtf(p->vel[0]*p->vel[0] + p->vel[1]*p->vel[1] + p->vel[2]*p->vel[2]);
+                if (vl > 0.0f) {
+                    float v[3] = { p->vel[0]/vl*400.0f, p->vel[1]/vl*400.0f + 120.0f, p->vel[2]/vl*400.0f };
+                    kicked = rb_world_impulse(hit->object_slot, v);
+                }
+            }
             float c[3] = {0,0,0}, r = obj ? object_sphere(obj, hit->object_slot, c) : 0.0f;
             fprintf(stderr, "[projectile] slot %d hit object %d '%s' for %.0f%s "
                             "[sphere (%.0f,%.0f,%.0f) r=%.0f at (%.0f,%.0f,%.0f)]\n",
                     slot, hit->object_slot,
                     (obj && obj->name[0]) ? obj->name : "?", p->damage,
-                    enemy ? " (enemy)" : "", c[0], c[1], c[2], r,
+                    enemy ? " (enemy)" : kicked ? " (rigid body kicked)" : "", c[0], c[1], c[2], r,
                     hit->point[0], hit->point[1], hit->point[2]);
         }
         p->stopped = 1;
@@ -441,8 +476,15 @@ static void step_one(int slot, Projectile *p, float dt)
 
         /* Both sweeps run against the same segment; the nearer wins.
          * On the DC this arbitration is FUN_8c0470da's job. */
+        /* (654) FUN_8c0d9380 queries the `_dec` tree (DAT_8c148ce0 --
+         * the shot/visibility/decal geometry, not `_col`'s movement hull)
+         * with 0x700f in the hit record's query word (+0x28): a bullet
+         * meets only surfaces of category Shot (0x1000), Decal (0x2000)
+         * or with the event callback (0x4000).  S22_GS's cans stand
+         * behind a Hero|Enemies (0x0300) `_col` blocker that stopped
+         * every unmasked shot 21 units short of them. */
         ActHit wh;
-        int    world_hit = asb_collision_query_segment(from, to, &wh);
+        int    world_hit = asb_dec_query_segment_masked(from, to, PROJ_WORLD_QUERY_MASK, &wh);
         float  world_t   = world_hit ? wh.t : 2.0f;
 
         float obj_t = 2.0f, obj_pt[3] = {0,0,0};

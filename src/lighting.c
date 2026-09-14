@@ -219,6 +219,107 @@ int hh_lighting_active(void)
     return g_lighting_enabled && g_asw_lights.count > 0;
 }
 
+/* (654) Candidate lights for the object being drawn.  The ROM gathers a
+ * vertex's candidates from the object's CELL (FUN_8c0c7216), never from
+ * the whole level; this port has no cell runtime and offered every light
+ * to every vertex -- 9 lights x 42 000 lit vertices a frame in S22_GS,
+ * 377 000 attenuation kernels, 43 ms of the 89 ms frame (gprof:
+ * light_at 21 %, hh_light_vertex 14 %).  The bounding sphere gives the
+ * same answer as the cell for a light with a finite reach: a light whose
+ * far end (OMNI/SPOT) or beam radius (DIRE) does not reach the sphere
+ * returns 0 for EVERY vertex in it, so leaving it out changes no pixel.
+ * Lights without a finite reach and SUN stay candidates. */
+#define HH_MAX_CANDIDATES 256
+static int      s_cand[HH_MAX_CANDIDATES];
+static AswLight s_cand_light[HH_MAX_CANDIDATES];   /* resolved once per object, not per vertex */
+static int s_cand_count = -1;        /* -1 = no object scope: offer all */
+static long s_cand_stats_obj, s_cand_stats_in, s_cand_stats_all;
+
+static float seg_point_dist2(const float a[3], const float ab[3], const float p[3])
+{
+    float rel[3] = { p[0]-a[0], p[1]-a[1], p[2]-a[2] };
+    float l2 = dot3(ab, ab);
+    float t = (l2 > 1e-6f) ? dot3(rel, ab) / l2 : 0.0f;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    float c[3] = { a[0] + ab[0]*t - p[0], a[1] + ab[1]*t - p[1], a[2] + ab[2]*t - p[2] };
+    return dot3(c, c);
+}
+
+static int light_reaches_sphere(const AswLight *l, const float bounds[4])
+{
+    float r = bounds[3];
+    switch (l->type) {
+    case ASW_LIGHT_SUN: return 1;
+    case ASW_LIGHT_DIRE: {
+        if (!(l->falloff > 0.0f)) return 1;
+        float d2 = seg_point_dist2(l->pos, l->dir, bounds);
+        float reach = l->falloff + r;
+        return d2 < reach * reach;
+    }
+    default: {
+        if (!(l->far_end > 0.0f)) return 1;
+        float dx = l->pos[0]-bounds[0], dy = l->pos[1]-bounds[1], dz = l->pos[2]-bounds[2];
+        float reach = l->far_end + r;
+        return dx*dx + dy*dy + dz*dz < reach * reach;
+    }
+    }
+}
+
+void hh_light_begin_object(const float bounds[4])
+{
+    s_cand_count = -1;
+    if (!hh_lighting_active() || !bounds || !(bounds[3] > 0.0f)) return;
+    int n_asw = g_asw_lights.count, n_static = asb_static_light_count();
+    int n = 0;
+    for (int i = 0; i < n_asw + n_static && n < HH_MAX_CANDIDATES; i++) {
+        AswLight tmp; const AswLight *l;
+        if (i < n_asw) l = &g_asw_lights.lights[i];
+        else {
+            float world[3];
+            const AobLight *sl = asb_static_light_at(i - n_asw, world);
+            if (!sl) continue;
+            memset(&tmp, 0, sizeof(tmp));
+            tmp.type = sl->type;
+            memcpy(tmp.pos, world, sizeof(tmp.pos));
+            memcpy(tmp.dir, sl->dir, sizeof(tmp.dir));
+            tmp.falloff = sl->falloff; tmp.far_end = sl->far_end; tmp.intensity = sl->intensity;
+            l = &tmp;
+        }
+        if (l->intensity <= 0.0f) continue;
+        if (!light_reaches_sphere(l, bounds)) continue;
+        s_cand[n] = i;
+        if (i < n_asw) s_cand_light[n] = *l;
+        else {
+            /* the full record, as hh_light_vertex's own rebuild would make it */
+            const AobLight *sl = asb_static_light_at(i - n_asw, NULL);
+            memcpy(s_cand_light[n].colour, sl->colour, sizeof(tmp.colour));
+            s_cand_light[n].type = sl->type;
+            memcpy(s_cand_light[n].pos, tmp.pos, sizeof(tmp.pos));
+            memcpy(s_cand_light[n].dir, sl->dir, sizeof(tmp.dir));
+            s_cand_light[n].hotspot = sl->hotspot; s_cand_light[n].falloff = sl->falloff;
+            s_cand_light[n].intensity = sl->intensity;
+            s_cand_light[n].far_start = sl->far_start; s_cand_light[n].far_end = sl->far_end;
+            s_cand_light[n].near_end = sl->near_end;
+        }
+        n++;
+    }
+    s_cand_count = n;
+    s_cand_stats_obj++; s_cand_stats_in += n; s_cand_stats_all += n_asw + n_static;
+}
+
+void hh_light_end_object(void)
+{
+    s_cand_count = -1;
+}
+
+void hh_light_candidate_stats(long *objects, long *offered, long *total)
+{
+    if (objects) *objects = s_cand_stats_obj;
+    if (offered) *offered = s_cand_stats_in;
+    if (total)   *total   = s_cand_stats_all;
+}
+
 uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
                          const HhShadeConst *sc)
 {
@@ -250,10 +351,14 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
      * which is what the ROM does. */
     int n_asw     = g_asw_lights.count;
     int n_static  = asb_static_light_count();
-    for (int i = 0; i < n_asw + n_static; i++) {
+    int n_offer   = (s_cand_count >= 0) ? s_cand_count : n_asw + n_static;
+    for (int ci = 0; ci < n_offer; ci++) {
+        int i = (s_cand_count >= 0) ? s_cand[ci] : ci;
         AswLight tmp;
         const AswLight *l;
-        if (i < n_asw) {
+        if (s_cand_count >= 0) {
+            l = &s_cand_light[ci];
+        } else if (i < n_asw) {
             l = &g_asw_lights.lights[i];
         } else {
             float world[3];

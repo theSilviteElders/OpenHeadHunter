@@ -79,6 +79,15 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
  * the per-vertex work entirely on unlit content (the AHF browser scene). */
 int hh_lighting_active(void);
 
+/* (654) Scope the candidate lights to the object about to be drawn --
+ * its world bounding sphere (cx, cy, cz, r).  Lights that cannot reach
+ * the sphere are skipped by hh_light_vertex() until hh_light_end_object();
+ * the result is pixel-identical (see lighting.c) and, in S22_GS, five
+ * times fewer attenuation kernels. */
+void hh_light_begin_object(const float bounds[4]);
+void hh_light_end_object(void);
+void hh_light_candidate_stats(long *objects, long *offered, long *total);
+
 /* ------------------------------------------------------------------ */
 /* Per-object SUN intensity -- API[24]                                  */
 /* ------------------------------------------------------------------ */

@@ -191,11 +191,26 @@ static int g_tex_cache_count = 0;
 static GLuint g_current_tex_id = 0;
 static uint32_t g_next_vram_addr = VRAM_ADDR_BASE;
 
+/* (654) The renderers ask for a texture's flags per STRIP
+ * (kmyTextureHasAlpha / kmyTextureIsPunchThrough / the bind in
+ * context_flush): 10 700 lookups a frame in S22_GS, each a linear walk
+ * over a few hundred cache entries -- 16 % of the frame in gprof.  A
+ * direct-mapped hint table in front of the walk makes a repeat lookup
+ * O(1); a miss or a stale slot falls through to the walk and refreshes. */
+#define TEX_HINT_SLOTS 4096
+static int g_tex_hint[TEX_HINT_SLOTS];      /* cache index + 1, 0 = none */
+
 static CachedTexture *texture_cache_lookup(uint32_t vram_addr)
 {
+    unsigned h = (unsigned)((vram_addr >> 5) ^ (vram_addr >> 17)) & (TEX_HINT_SLOTS - 1);
+    int hint = g_tex_hint[h] - 1;
+    if (hint >= 0 && hint < g_tex_cache_count && g_tex_cache[hint].vram_addr == vram_addr)
+        return &g_tex_cache[hint];
     for (int i = 0; i < g_tex_cache_count; i++) {
-        if (g_tex_cache[i].vram_addr == vram_addr)
+        if (g_tex_cache[i].vram_addr == vram_addr) {
+            g_tex_hint[h] = i + 1;
             return &g_tex_cache[i];
+        }
     }
     return NULL;
 }

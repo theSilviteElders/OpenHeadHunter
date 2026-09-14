@@ -51769,3 +51769,115 @@ Deactivate und schießen dann laut Block auf die Dosen bei x = 26196 …
 `S22_GS_Inside` folgt seinem Deactivate mit `Activate(54, 14)` und ist
 wach. GS passiv: zwei abgeschaltete, zwei DefaultBiker auf Patrouille,
 die Jack an den Zapfsäulen sehen.
+
+Korrektur (652), 2026-09-14: **beide Lesarten waren falsch.** Der Wert
+einer Tag-8-Zeile indiziert NICHT die Anzeigetabelle bei 0x8c13f5b0 (die
+`ppf_subgoal_name()` liest), sondern den `switch` in `FUN_8c05c234`, und
+dessen Fälle stehen in anderer Reihenfolge: 31 = 0x1f ist **Set Focus**
+(`FUN_8c0e1756`), 30 = 0x1e **Play Other Anim**, Deactivate ist 0x1d = 29
+(`FUN_8c0e1500`, Argument 0 = Deactivate, sonst Activate), 5 = **Fire**,
+13 = Halt, 18 = Reaction, 8 = Aim/Remove Aim, 7 = (Un)Ready Weapon, 4 =
+Quick Turn zur letzten Heldenposition, 22 = Speech, 19 = Alert others,
+41 = Stealth Attacked (die alte „41 ist Sit Down"-Fußnote löst sich damit
+auf), 59 = All Search, 12 = Fall Down. Der Schläfer schläft, weil sein
+Default-Block ihn zum Bett gehen, hinsetzen (0x24 mit Argument 1) und Ziel
+16 `Sit_and_Sleep` anstoßen lässt — nicht, weil er „abgeschaltet" wäre;
+das Zielschießen ist `Get To`, `Turn Towards`, `Aim`, Schleifenmarke (Tag
+19), viermal `Turn Towards`+`Fire`. Beides läuft jetzt datengetrieben,
+siehe (653). Die Tabelle steht in `enemy_subgoal_name()`.
+
+## (653) Die Direktivenmaschine: die Gegner-KI läuft aus dem `.PPF`
+
+Der Stellvertreter aus (642)–(652) entschied mit festen Regeln, WAS ein
+Gegner tut. Auf der DC entscheidet das die Reiztabelle des Profils, und
+die Maschine dahinter ist klein genug, sie zu transkribieren
+(`src/enemy_directive.c`, committet):
+
+- `FUN_8c05813a`: je Bild `gegner+0x110 = 0`, dann hebt die Wahrnehmung
+  (`FUN_8c059384`) die DAUERbedingungen (Seen_Hero 0x2, Noticed_Hero
+  0x80000, Died 0x8, Charge/Attack 0x100/0x200, Close_Combat 0x800000 bei
+  < 300), dann `&= ~0x118` (Unterdrückung, `API[184]`), `|= 0x114` (das
+  Postfach der Einmal-Nachrichten), `0x114 = 0`, `|= 1`. Die Notiz
+  `project_enemy_flag_mailbox` nannte 0x110 „lebend" — es wird JEDES BILD
+  neu aufgebaut (`piVar1[0x44] = 0` steht in Zeile 12 des Decompilats).
+- Blockkopf `5 a, b, c, Name` (`FUN_8c06c508`): `b` ist ein 55-Bit-ARRAY
+  von ZIEL-IDs (`FUN_8c06c7f4`: `2 | 19` setzt Bit 2 und 19, 2147483647
+  oder −1 setzt alle und das Flag blk+0x10), `c` ist die PRIORITÄT
+  (blk+0x34), nicht „goal_id". Zeilen: `7 ziel, prio, timeout` →
+  `FUN_8c05ba96` (Ziel +0x11c, Priorität +0x140, Timeout in Bildern
+  +0x4b7c — `api_186`s „detect_radius" war dieser Timeout; `FUN_8c05d1f8`
+  beendet das Ziel bei +0x4b78 ≥ +0x4b7c); `8 subgoal, queue, args` →
+  `FUN_8c05c234` auf Warteschlange 0..3; `22 n` → Kategorie +0x4c8c; `19`
+  → Schleifenmarke blk+0x40.
+- Wähler `FUN_8c059bc8`: über alle Blöcke, deren Maske ganz in 0x110
+  liegt und die wählbar sind (ohne aktives Ziel nur „alle Ziele"-Blöcke,
+  mit aktivem Ziel die, deren Zielmenge das aktuelle Ziel enthält), der
+  mit der höchsten Priorität (bei Gleichstand der erste). Wechsel, wenn
+  keiner läuft, wenn er den laufenden Block oder das aktive Ziel
+  übertrumpft, oder wenn der laufende Block durch ist und kein Ziel
+  aktiv ist; derselbe Block: weiter, am Ende zurück zur Schleifenmarke.
+- Sequenzer `FUN_8c059e82`: Subgoal-Schritte warten, solange ihre
+  Warteschlange belegt ist; ein Zielschritt läuft nur ohne aktives Ziel
+  und mit vier leeren Schlangen; `FUN_8c098fc8` verteilt.
+
+Was der Port dazu stellt (`asb_api.c`, `enemy_op_*`): die Wahrnehmung
+(Sicht 120°/`sight_range`, Bemerken ±20°/`notice_range`, ±250 Höhe bei
+Alarm 0, Sichtlinie über `_dec` 0x400), die Postfachnachrichten (Treffer
+0x40, 4. Treffer in 1,5·Rate/2 Bildern 0x400 wie `FUN_8c05b28c`,
+Explosion 0x1000000, Lärm 0x20/0x8000000, `API[178]`, `API[616]` = 2,
+`API[184]` = Unterdrückung), und die Ausführer: Go To/Get To (Gehen,
+Schlange belegt bis Ankunft), Turn Towards/Quick Turn (Zielpunkt), Fire
+(ein Projektil auf den Helden, sonst auf das Objekt am Zielpunkt),
+Reaction/Do Nothing (Bilder), Alert others (2000 Einheiten), Gun Attack,
+FIRE FOREVER, Get To Last Seen, Deactivate/Activate, Sit Down (SIT-Clip),
+Stealth Attacked/DIE, DISSAPEAR, Goal Completed. Die Zielhandler
+(`FUN_8c059f84`, nur bei leeren Schlangen): FindHero/Alerted/Kampf =
+sehen → schießen, sonst zur letzten Position; Investigate/Alerted_By_Sound
+= zum Lärm; Patrol = AGD-Pfad; Die; alles andere steht. Gegner ohne
+geladenes `.PPF` behalten den alten Stellvertreter.
+
+Gemessen: DefaultBiker → Patrol; Noticed_Hero → Set Head Mode, Halt,
+Reaction 70, Alert others, Speech, Ziel 2 (120 Bilder), FindHero (900),
+lose interest; die Nachbarn bekommen 0x8000000 → `Alerted_By_Sound`.
+HQ_1: der Schläfer geht zum Bett und setzt sich, die Wächter patrouillieren
+— und bemerken Jack nicht mehr von hinten, denn (654) hat die alte
+Schleife entfernt, die jedes Modell mit Sichtlinie zu Jack drehte. S22_GS:
+Zielschießen läuft, Dosen werden getroffen (siehe (654)), zwei Biker
+patrouillieren. Geradeaus-Gehen ohne A*: wer eine Sekunde an einer Wand
+steht, gibt den Weg auf (`asb_enemy_step_towards`). Gegnerschüsse auf
+Gegner nehmen den Pfad `param_7 == 0` von `FUN_8c05b28c` — Ereignis 0x21
+und Nachricht `Shot_By_Enemy`, kein Schaden.
+
+## (654) 11 → 30 Bilder/s, und die Kugel trifft die Dose
+
+Der Nutzer meldete 12 Bilder/s. `gprof` (Profilbau im Scratchpad, `-pg`):
+`light_at` 21 % — 20 Lichter × 42 000 beleuchtete Vertices je Bild, weil
+`hh_light_vertex()` jedem Vertex JEDES Levellicht anbot; das ROM holt die
+Kandidaten aus der ZELLE des Objekts. Jetzt `hh_light_begin_object()`
+(Kugel des Objekts; ein Licht, dessen Reichweite die Kugel nicht erreicht,
+gibt für jeden Vertex darin 0 — pixelidentisch), 20 → 5,5 Lichter je
+Objekt; gespawnte Objekte ohne ASW-Kugel bekommen eine aus Position und
+Modellradius. `texture_cache_lookup` 16 % — 10 700 lineare Suchen je Bild
+(je Streifen); eine Hinweistabelle davor. `ray_triangle` 10 % — 126
+Sichtlinienabfragen je Bild aus `objman_check_los_to_player()` (die alte
+Schleife, die zudem jedes Modell zu Jack DREHTE — Rostergegner sind jetzt
+ausgenommen, der Rest alle acht Bilder) plus die Gegnerwahrnehmung (jetzt
+jedes dritte Bild je Gegner). Zeichnen 43 → 14 ms; ungedeckelt 49
+Bilder/s, mit `max_fps=30` am Deckel.
+
+Die Dose: der Projektilsweep lief gegen `_col` ohne Maske und blieb 21
+Einheiten vor der Dose an einer Hero|Enemies-Sperre (0x0300) hängen.
+`FUN_8c0d9380` schreibt 0x700f ins Abfragewort des Trefferrekords und
+fragt den `_dec`-Baum (`DAT_8c148ce0`); die Kugel trifft nur Shot (0x1000),
+Decal (0x2000) und Rückruf (0x4000). Ebenso der Starrkörper:
+`FUN_8c0a538a` → `FUN_8c0470da(_dec, 0x8004)` mit 0x3000. Beides über
+`asb_dec_query_segment_masked()` (Rückfall `_col`, wo kein `_dec` ist).
+Und `FUN_8c0d8410`s erster Zweig: ein getroffenes Objekt mit
+Starrkörperwelt bekommt `FUN_8c0a4168` (Stoß) — der Port: 400/s entlang
+der Flugbahn plus Hub. Ergebnis: Treffer, Stoß, Aufschlag an der Wand
+dahinter (Ereignis 0x12, Material 7, DSO_XMUSTCAN spielt das Klappern),
+dann fällt die Dose hinter die Mauer ins Leere — unter dem Zielstand
+liegt in KEINEM Baum ein Boden (`[rigid] ... fell out of the world`,
+einmal je Körper). Nebenbefund: ein Sweep, der INNERHALB einer
+Objektkugel beginnt (Biker neben dem brennenden Auto, r=313), lässt das
+Objekt aus.

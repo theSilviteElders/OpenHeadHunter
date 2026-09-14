@@ -73,11 +73,25 @@ typedef struct {
 
 typedef struct {
     uint32_t     cond_mask;   /* 1st header field (OR-folded) */
-    uint32_t     second;      /* 2nd header field (OR-folded) -- role untraced */
-    int32_t      goal_id;     /* 3rd header field */
+    uint32_t     second;      /* 2nd header field OR-folded -- kept for the
+                               * Python cross-check; the DC does NOT fold it,
+                               * see goal_bits */
+    /* (653) The 2nd header field is a BIT ARRAY OF GOAL IDS (FUN_8c06c7f4
+     * into a 55-bit BitArray at blk+0x04): `2 | 19` sets bits 2 and 19,
+     * `2147483647` or `-1` sets the "every goal" flag at blk+0x10.  The
+     * selector FUN_8c059bc8 tests the enemy's CURRENT goal (enemy+0x11c)
+     * against it while a goal is active, and `all_goals` when none is. */
+    uint64_t     goal_bits;
+    int          all_goals;
+    /* (653) The 3rd header field is the block's PRIORITY (blk+0x34,
+     * FUN_8c054ee0 param_4 -> param_1[0xd]); the selector takes the
+     * highest.  `goal_id` was this loader's guess and is the same value. */
+    int32_t      goal_id;
+    int32_t      priority;
     char         name[32];    /* 4th header field: the designers' condition label */
     PpfBlockRow *rows;
     int          row_count;
+    int          loop_index;  /* blk+0x40: row index a tag 19 marks as the restart point */
 } PpfBlock;
 
 typedef struct {

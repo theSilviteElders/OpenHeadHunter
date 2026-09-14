@@ -51881,3 +51881,10 @@ liegt in KEINEM Baum ein Boden (`[rigid] ... fell out of the world`,
 einmal je Körper). Nebenbefund: ein Sweep, der INNERHALB einer
 Objektkugel beginnt (Biker neben dem brennenden Auto, r=313), lässt das
 Objekt aus.
+
+Nachtrag (654): `level_spawn_enemies()` (game_main.c) war ein Überbleibsel
+von vor der Gegnerliste — es stellte je `.PPF` einen PUBERTBIKER-Platzhalter
+an die erste `8 1`-Position, geschützt von einem Zähler, den `API[368]`
+hätte erhöhen sollen; `API[368]` ist aber ein Klangemitter, der Schutz
+griff nie. Die Platzhalter standen IN den echten Gegnern
+(`PubertBiker0` am Zielstand) und fingen deren Schüsse. Stillgelegt.

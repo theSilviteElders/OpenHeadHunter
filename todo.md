@@ -52076,3 +52076,24 @@ Archiv). Subgoal 7 (`FUN_8c0e06a8`, Argument 0 = UnReady) schaltet auf
 Get Within Firing Range laufen mit `_RUN` bei 2,2-facher Gehgeschwindigkeit
 (Portwert), Ermitteln und Patrouille gehen. `set_sfx_level` meldet nur noch
 Änderungen (Angelas Level rief es in jedem Bild).
+
+## (665) Die Kameraregister der DC, aus dem Opcode gelesen
+
+`FUN_8c037e54` setzt die Register, die `FUN_8c037f24` liest (Literalpool
+0x8c037ed4 ff.): zu Fuß Radius `0x8c20596c` = **200**, Elevation
+`0x8c205970` = **0,17453 rad (10°)**, Höhenzuschlag `0x8c205978` = **72**,
+Azimut `0x8c205974` = 0; auf dem Motorrad 300 / 30° / 100; dazu
+`0x8c205984` = 0,15 und `0x8c205980` = 0,5 (Glättung, nicht gelesen).
+`FUN_8c037f24` (Kopf, 0x8c037f80–0x8c03812a): sin/cos (`0x8c1246f8`/
+`0x8c1243b8`) von Elevation und Azimut, Versatz = R·(cos el·sin az,
+sin el, cos el·cos az) — im HELDENraum, denn `FUN_8c0cd028` dreht ihn mit
+der Matrix des Helden (`_DAT_8c2e1a38+8`), also stets hinter ihm (lokal
++Z); Ziel = der Vec3 bei `0x8c2e1a70` (das Feld direkt nach der
+Heldenposition `0x8c2e1a64`, 12 Byte per `FUN_8c123e20` kopiert; WAS er
+hält, blieb offen) + 72, mit Nachlauf `T += (P − T)·0,05` je Bild
+(`0x8c038144`), beim ersten Bild (`0x8c205994`) hart; Position = Ziel +
+Versatz, danach `_cam`-Abfragen. Port: Ausleger 200, Neigung 10°, Ziel
+Füße + 120 (72 hätte den Kopf abgeschnitten — der unbekannte Punkt liegt
+offenbar über den Füßen), Neigungsschranke 0,15. Bild
+`docs/hq3_dc_camera_665.png`: nah hinter Jack, Knie aufwärts, mit
+`_cam`-Kollision noch näher.

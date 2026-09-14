@@ -52031,3 +52031,25 @@ gespiegelten Welt; die DC-Vorgabe KM_CULLCW entspricht jetzt `HH_CULL=1`
 (Vorgabe bleibt: kein Culling). Nachzuprüfen: die Cutscene-Kameras
 (`cani_apply_to_camera`, `rot_to_target`) sahen schon vorher oft unter
 Dächer — ihr Gier-Vorzeichen gehört jetzt gegen ein Bild geprüft.
+
+## (662) Respawn je Raum
+
+`FUN_8c06f084`s zweite Hälfte und `FUN_8c06e9b0`, gebaut: `API[563]`s
+`aux_int` ist das Budget (room+0x444; das `+ 2 × Spiele geschafft` fehlt,
+kein NG+-Zähler), `aux_float` (room+0x448, bisher „untraced") ist die
+**Verzögerung in Sekunden** — der Scanner setzt für ein gefallenes
+Mitglied `room+0x470 = Uhr + aux_float` und ruft den Respawn, wenn die
+Uhr `_DAT_8c147b2c` (Bilder × 1/Rate, aus `FUN_8c016df8`) darüber ist;
+Torbedingungen: Bank 0xbe nicht gesetzt, Weltalarm ≥ 2 (oder Maske Bit 1),
+Budget ≥ 1. `FUN_8c06e9b0` nimmt unter den Spawnpunkten des Raums (die
+`API[565]`-Punkte, 0x24 Byte, +0x0c = Blickwinkel — im Port bisher nur
+als Zellenauslöser, jetzt auch ohne Zelle behalten) bei Maske ohne Bit 0
+den von der aktiven Kamera ENTFERNTESTEN (`DAT_8c148848+0xa0`), setzt
+Position, Blick, volle Gesundheit, die Heldenposition + 80 als letzte
+bekannte und Nachricht 4. Mode +0x474 und Maske +0x478 setzt nichts, was
+der Port ausführt (0 = jeder Punkt, kein Zufall, Budget zählt nicht zur
+Räumung). Korpus: S22_GS Räume 0–2 Budget 1 bei 3 s, Archiv 20 Räume
+41/42 Budget 1, HQ_3 Budget 0 bei 3 s, Archiv 26 Budget 0 bei 5 s. Passiv
+mit `HH_FIRE_TEST=1` in GS: Gegner 5 fällt, der Alarm sinkt binnen einer
+Sekunde von 2 auf 0 — das Fenster schließt, kein Respawn; der Mechanismus
+wartet auf einen Kampf, der länger dauert.

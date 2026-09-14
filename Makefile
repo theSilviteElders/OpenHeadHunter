@@ -50,6 +50,7 @@ SRC_OBJS = \
     src/rigid_body.o \
     src/asb_fire.o \
     src/enemy_directive.o \
+    src/enemy_nav.o \
     src/player_fire.o \
     src/mine_pool.o \
     src/map_hud.o \

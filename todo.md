@@ -51980,3 +51980,15 @@ stimmt beim Laufen). Nicht dabei: Scuff/Crouch (API[380] Bit 0, 20 %),
 Sprung, Angela, die Gegner. `HH_MIRROR_CENSUS=1` (asw_loader) zählt
 gespiegelte INMA-Platzierungen — in S22_GS keine; die Wand mit „NO
 PARKING" ist BSPG-Geometrie, die Spiegelfrage (657) bleibt offen.
+
+## (659) Figurenphysik nur für Figuren
+
+`objman_update_all()` schnappte jedes nicht-statische Objekt mit
+Knochenhierarchie auf den Boden und ließ es an Wänden gleiten. Das traf
+S28_30_HQ_4s `RainCylinder` (drei Knoten, ein FX-Requisit, das das Skript
+mit der Kamera führt: 1200 „blocked, reverting"-Zeilen je Lauf, das
+Kollisionsrevert gegen die Skriptplatzierung) und S41_46_BANKs Spinnen,
+die der Spinnenpool selbst bewegt (2136 Zeilen). Jetzt: Spieler,
+Rostergegner und Objekte mit Klammersatz (gespawnte NPCs), und der Pool
+meldet seine Körper (`spider_pool_owns`). HQ_4 1570 → 393 Zeilen, BANK
+6673 → 551.

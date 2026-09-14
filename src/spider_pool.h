@@ -84,6 +84,9 @@
 /* Leert den Vorrat, ohne Objekte anzulegen -- beim Levelwechsel. */
 void spider_pool_reset_all(void);
 
+/* (659) 1 if `handle` is a spider body or collision object of the pool. */
+int  spider_pool_owns(int handle);
+
 /* API[537]s Fuellhilfe: der Aufrufer erzeugt die beiden Objekte (das
  * Erzeugen haengt am Archiv und lebt deshalb in asb_api.c) und traegt ihre
  * objman-Griffe hier ein. Versteckt beide, wie FUN_8c0b5380 es tut. */

@@ -249,6 +249,16 @@ void spider_pool_set_slot(int slot, int body_handle, int coll_handle)
 }
 
 static int find_by_coll(int coll_handle);
+
+/* (659) Is this objman handle one of the pool's bodies or collision
+ * objects?  The pool moves them itself (FUN_8c0b5738 ground-snaps against
+ * its own probe); object.c's character physics must leave them alone. */
+int spider_pool_owns(int handle)
+{
+    for (int i = 0; i < SPIDER_SLOTS; i++)
+        if (g_slot[i].body == handle || g_slot[i].coll == handle) return 1;
+    return 0;
+}
 static int kill_slot(int i);
 
 /* API[538] / FUN_8c0b630e */

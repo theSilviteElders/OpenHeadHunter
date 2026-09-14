@@ -777,11 +777,14 @@ static void context_flush(int ctx)
     static int cull_override = -2;
     if (cull_override == -2) { const char *e = getenv("HH_CULL"); cull_override = e ? atoi(e) : -1; }
     int cull = cull_override >= 0 ? cull_override : rc->culling_mode;
+    /* The mirrored projection flips GL's notion of the winding. */
+    GLenum ff = kmyWorldMirrored() ? GL_CW : GL_CCW;
+    GLenum fb = kmyWorldMirrored() ? GL_CCW : GL_CW;
     switch (cull) {
     case 0: glDisable(GL_CULL_FACE); break;
-    case 1: glEnable(GL_CULL_FACE); glFrontFace(GL_CCW); glCullFace(GL_BACK); break;
-    case 2: glEnable(GL_CULL_FACE); glFrontFace(GL_CCW); glCullFace(GL_FRONT); break;
-    case 3: glEnable(GL_CULL_FACE); glFrontFace(GL_CW);  glCullFace(GL_FRONT); break;
+    case 1: glEnable(GL_CULL_FACE); glFrontFace(ff); glCullFace(GL_BACK); break;
+    case 2: glEnable(GL_CULL_FACE); glFrontFace(ff); glCullFace(GL_FRONT); break;
+    case 3: glEnable(GL_CULL_FACE); glFrontFace(fb); glCullFace(GL_FRONT); break;
     default: glDisable(GL_CULL_FACE); break;
     }
 
@@ -1084,10 +1087,31 @@ int kmyGetRenderContext(void)
     return g_active_ctx;
 }
 
+/* (661) The world is LEFT-HANDED and this port's camera is GL's
+ * right-handed look-at, so every 3D frame came out as the mirror image
+ * of the Dreamcast's: signs painted on walls read backwards from their
+ * front ("NO PARKING", "Car WASH" in S22_GS, todo.md (657)), and the
+ * radar -- whose heading-up rotation is the left-handed one -- put an
+ * enemy on the right that the 3D view showed on the left.  Negating the
+ * projection's X row mirrors the image back; the 2D list context keeps
+ * its own ortho and is untouched.  HH_NO_MIRROR=1 restores the old view
+ * for comparison. */
+static int g_mirror_x = -1;
+int kmyWorldMirrored(void)
+{
+    if (g_mirror_x < 0) g_mirror_x = getenv("HH_NO_MIRROR") ? 0 : 1;
+    return g_mirror_x;
+}
+
 void kmySetContextProjection(int ctx, const float *matrix)
 {
-    if (ctx >= 0 && ctx < CTX_COUNT)
+    if (ctx >= 0 && ctx < CTX_COUNT) {
         memcpy(g_ctx[ctx].proj, matrix, sizeof(float) * 16);
+        if (kmyWorldMirrored()) {
+            float *m = g_ctx[ctx].proj;
+            m[0] = -m[0]; m[4] = -m[4]; m[8] = -m[8]; m[12] = -m[12];
+        }
+    }
 }
 
 int kmStartStrip(int *buf, uint32_t *desc)

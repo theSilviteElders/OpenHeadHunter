@@ -52009,3 +52009,25 @@ Pfadpunkte tragen Höhen wie −11 unter einem Boden bei 67; gefolgt wird
 nur bei < 120 Unterschied, sonst hält der Boden-Snap die Höhe.
 `HH_AI_TRACE=1` druckt alle 120 Bilder Block, Schritt, Ziel, Schlangen je
 Gegner. Archiv 20: 2983 → 1099 Zeilen, 35: 3158 → 903.
+
+## (661) Die Welt war spiegelverkehrt
+
+(657) fragte, warum „NO PARKING" von vorn rückwärts zu lesen ist. Die
+Antwort kam aus dem Vergleich zweier Port-eigener Rechnungen: das Radar
+(hud_radar.c, „heading-up": `mx = dx·cos(−yaw) − dz·sin(−yaw)`) setzt
+einen Gegner, der beim Blick entlang +Z auf der +X-Seite steht, nach
+RECHTS; GLs Rechtshand-`mat4_look_at` (rechts = Blick × oben) zeigt ihn
+LINKS. Für Gier 0 und π stimmen beide überein, für π/2 widersprechen sie
+sich — das Radar rechnet linkshändig, wie die DC (Katana/Ninja: Z in den
+Schirm), die 3D-Sicht rechtshändig. Jedes Bild des Ports war das
+Spiegelbild der Dreamcast. Fix: `kmySetContextProjection` negiert die
+X-Zeile der Projektion (der 2D-Listenkontext hat sein eigenes Ortho und
+bleibt), `context_flush` tauscht dafür die Wicklung, `game_main.c` dreht
+A/D und die Maus-/Stick-Gier um. `HH_NO_MIRROR=1` zeigt die alte Sicht.
+`docs/gs_no_parking_before_661.png` → `docs/gs_no_parking_mirror_661.png`:
+dieselbe Wand, jetzt lesbar. Damit ist (657) beantwortet: die
+„Vorderseiten mit gespiegeltem U" waren Vorderseiten in einer
+gespiegelten Welt; die DC-Vorgabe KM_CULLCW entspricht jetzt `HH_CULL=1`
+(Vorgabe bleibt: kein Culling). Nachzuprüfen: die Cutscene-Kameras
+(`cani_apply_to_camera`, `rot_to_target`) sahen schon vorher oft unter
+Dächer — ihr Gier-Vorzeichen gehört jetzt gegen ein Bild geprüft.

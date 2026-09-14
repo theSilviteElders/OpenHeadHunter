@@ -36,6 +36,7 @@ int  kmyControllerHasRumble(void);
 void kmySetCheapShadowMode(int on);
 void kmySetPixelClippingX(int x);
 void kmySetCullingValue(int val);
+int  kmyWorldMirrored(void);   /* (661) 1: the projection mirrors X (left-handed world) */
 void kmySetColorClampMIN(int clamp);
 void kmySetPunchThroughThreshold(int thresh);
 void kmySetStrideWidth(int w);

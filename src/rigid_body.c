@@ -16,6 +16,18 @@
 #include "object.h"
 #include "video_mode.h"
 
+/* (654) The DC's body-vs-world test is FUN_8c0a538a: FUN_8c0470da on the
+ * `_dec` tree (DAT_8c148ce0) with query categories 0x3000 (Shot|Decal),
+ * mode 0x8004 -- the same tree and nearly the same mask as the bullet.
+ * `_col` is the character movement hull; the cans of S22_GS stand on a
+ * ledge that only `_dec` carries, and fell into the void from `_col`. */
+extern int asb_dec_query_segment_masked(const float a[3], const float b[3],
+                                        unsigned query_mask, ActHit *out);
+static int rb_world_query(const float a[3], const float b[3], ActHit *out)
+{
+    return asb_dec_query_segment_masked(a, b, 0x3000u, out);
+}
+
 static RigidBodyDef s_defs[RB_MAX_DEFS];
 static SimWorld     s_worlds[RB_MAX_WORLDS];
 static int          s_def_count;
@@ -255,6 +267,12 @@ static void step_world(SimWorld *world, float dt)
     if (!world->awake) return;      /* body+0x78 == 0: the object drives, see rigid_body.h */
     if (world->resting) return;
 
+    if (!world->traced) world->wake_y = obj->pos[1];
+    if (!world->fell && obj->pos[1] < world->wake_y - 3000.0f) {
+        world->fell = 1;
+        fprintf(stderr, "[rigid] world %d '%s' fell out of the world: (%.0f, %.0f, %.0f), woke at y=%.0f\n",
+                (int)(world - s_worlds), obj->name, obj->pos[0], obj->pos[1], obj->pos[2], world->wake_y);
+    }
     if (rb_trace() && !world->traced) {
         world->traced = 1;
         fprintf(stderr, "[rigid] world %d first step: obj %d at (%.1f, %.1f, %.1f) dt=%.4f\n",
@@ -263,7 +281,7 @@ static void step_world(SimWorld *world, float dt)
         float a[3] = { obj->pos[0], obj->pos[1] + 200.0f, obj->pos[2] };
         float b[3] = { obj->pos[0], obj->pos[1] - 5000.0f, obj->pos[2] };
         ActHit probe;
-        if (asb_collision_query_segment(a, b, &probe))
+        if (rb_world_query(a, b, &probe))
             fprintf(stderr, "[rigid]   floor probe: hit at y=%.1f material %u mask 0x%04x\n",
                     probe.point[1], probe.material, probe.surface_mask);
         else
@@ -302,7 +320,7 @@ static void step_world(SimWorld *world, float dt)
                           from[2] + world->vel[2]*remaining };
 
         ActHit hit;
-        if (!asb_collision_query_segment(from, to, &hit)) {
+        if (!rb_world_query(from, to, &hit)) {
             obj->pos[0] = to[0]; obj->pos[1] = to[1]; obj->pos[2] = to[2];
             break;
         }
@@ -407,7 +425,7 @@ static void rb_selftest(void)
     float a[3] = { pl->pos[0], pl->pos[1] + 500.0f, pl->pos[2] };
     float b[3] = { pl->pos[0], pl->pos[1] - 500.0f, pl->pos[2] };
     ActHit probe;
-    if (!asb_collision_query_segment(a, b, &probe)) return;   /* no level yet */
+    if (!rb_world_query(a, b, &probe)) return;   /* no level yet */
 
     done = 1;
     int idx = asb_load_script_instance("DSO_GRENADE");

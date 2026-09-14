@@ -51903,3 +51903,27 @@ Profilpunkte). Alle Gehziele der Direktiven (Get To, Get Within Firing
 Range, letzte Heldenposition, Lärm) gehen so; die Patrouille folgt wie
 bisher ihrer eigenen Polylinie. `HH_FIRE_TEST=1` in S22_GS: 12 Wegpunkte
 über `Path_Search_01/02`, „held by a wall" 0 (vorher die Regel).
+
+## (656) Verfolgerkamera mit `_cam`-Kollision
+
+`S27_HQ_3` zeigte das Dach von außen: `level_frame_camera()` setzte einen
+Orbit mit 2000 Einheiten Abstand und Neigung ≥ 0,5 — in Innenräumen steht
+die Kamera damit hinter der Wand. Die Hauptkamera der DC (`FUN_8c037f24`,
+1830 FPU-verrauschte Zeilen: Gierregister `_DAT_8c205970` um den Helden
+`_DAT_8c2e1a38+8`, Position `DAT_8c20595c`, `_cam`-Abfragen über
+`FUN_8c0470da` mit `DAT_8c148ce4`) ist NICHT transkribiert; Portwerte:
+Ausleger 450, Neigung 0,3, Ziel Brust (+150), Gier folgt Jacks Blick mit
+3/s, Maus/Rechtsstick halten die eigene Gier drei Sekunden. Der Ausleger
+läuft gegen den `_cam`-Baum, den `API[221]` seit langem lädt und den
+nichts abfragte (`asb_camera_query_segment`), und federt nur langsam
+wieder aus. Cutscenes bleiben unberührt: `cani_apply_to_camera` baut die
+Sicht nach `camera_update` neu. `docs/hq3_orbit_before_656.png` →
+`docs/hq3_chase_camera_656.png`; S22_GS: Jack am Tor neben dem Motorrad.
+Dazu die Platzierung: `nearest_walkable_centroid_y()` misst zum
+Skriptanker in 3D — HQ_3s Anker (−11700, −479, 540) lag unter einem Dach,
+dessen Polygone in XZ näher waren als der Boden 1871 darunter.
+`HH_NO_CHASE=1` schaltet auf den alten Orbit zurück.
+
+Nebenbefund, notiert, nicht verfolgt: von außerhalb des Zauns liest man
+„Car WASH"/„NO PARKING" spiegelverkehrt — die RÜCKSEITEN der Flächen; der
+Port zeichnet beide Seiten, die DC cullt (`kmCullMode` je Polygon).

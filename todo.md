@@ -52097,3 +52097,36 @@ Füße + 120 (72 hätte den Kopf abgeschnitten — der unbekannte Punkt liegt
 offenbar über den Füßen), Neigungsschranke 0,15. Bild
 `docs/hq3_dc_camera_665.png`: nah hinter Jack, Knie aufwärts, mit
 `_cam`-Kollision noch näher.
+
+## (666) 0x8c2e1a70 = Heldenkontext + 0x5c, der Kameranker 80 über den Füßen
+
+Der in (665) offene Vec3 `0x8c2e1a70` ist `0x8c2e1a14 + 0x5c` (die
+Heldenposition `0x8c2e1a64` ist `+0x50`). Kein Schreiber mit Literal —
+`find_writers.py` meldet 0, weil jeder Zugriff über den Kontextzeiger in
+`r4` läuft; gefunden über die Gesamtdisassembly (`sh4_disasm.py`
+0x8c010000–0x8c130000 in den Scratchpad, dann `mov #92,r0` +
+`fmov fr,@(r0,rN)`, rN ≠ r15): `FUN_8c10bf4c` (Heldenreset) schreibt
+`ctx+0x68 = pos`, `ctx+0x6c = FUN_8c077d9c(pos)` (Bodenhöhe) und
+`ctx+0x5c = (pos.x, Boden + 80 [0x8c10bff4], pos.z)`; `FUN_8c100c7c`
+(Übernahme) schreibt `ctx+0x68 = ctx+0x74 = pos` und `ctx+0x5c = pos +
+(0, 180 [0x8c100d10], 0)`; `FUN_8c0ff994` (API[234]-Platzierung),
+`FUN_8c0ffb94` und die Teleportstelle 0x8c10a668 im Ghidra-losen Block
+0x8c103100–0x8c10bf00 kopieren die neue Position nach +0x74/+0x68/+0x5c.
+Leser sind ausschließlich Kamerafunktionen (`FUN_8c037f24`,
+`FUN_8c03390c` = Slotkamera mit `slot+0x11c` als Höhe, `FUN_8c035c08` =
+Abstand); die Treffer in `FUN_8c04ddb4`/`FUN_8c01c694` sind
+CONCAT44-Rauschen neben `0x8c2e1a6c`. Der Anker liegt also 80 über den
+Füßen, die DC zielt auf Füße + 152 und zieht das Ziel `0x8c205988` mit
+5 % je Bild nach (0x8c038144). Port: `CHASE_ANCHOR_Y 80`, Ziel 152,
+Nachlauf `1 − 0,95^(dt·60)`, Sprung > 2000 setzt hart (Levelstart);
+`HH_CAM_NO_LAG=1`. Bild `docs/hq3_dc_target_666.png` (HQ_3, Bild 330,
+`HH_WALK_TEST=1`): Jack ganz, Kamera etwas höher als (665).
+
+Offen: der BILDWEISE Schreiber von `ctx+0x5c`. Drei Gestalten abgesucht
+(r0-indizierter Store mit 92/96/100, `add #92` auf Nicht-Stackbasis,
+Blockkopie/Helfer mit r1/r4 = Ziel) — nur die Initialisierer. Der
+Plattform-Mitnehmer 0x8c03f7e0 ff. verschiebt `0x8c2e1a64`, Objekt+0x50
+und `0x8c2e1a48`, nicht `+0x5c` — ein Hinweis, dass der Anker jedes Bild
+aus der Position ABGELEITET wird, nicht integriert. Wer die Heldenmaschine
+im Block 0x8c103100 ff. liest, sucht nach `ctx+0x50 → ctx+0x5c` mit
+Bodenhöhe.

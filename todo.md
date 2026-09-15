@@ -52222,3 +52222,16 @@ HH_DIE_TEST_PICK=900`: Jack steht bei Bild 1000 wieder am Eintrittsanker,
 9 Gegner zurückgesetzt, Ereignis 7 an 17 Skripte, `docs/gs_continue_668.png`.
 Der (667)-Umbau (Szene neu) bleibt der Weg für EXIT und ohne Sicherung.
 Balken 3 = 368/619 (API[58]).
+
+## (669) Musik aus RIFF-Strömen: GameOverGM und TitleScreenGM
+
+`music_play("GameOverGM")` aus (667) meldete „kein brauchbares ADX":
+`STREAMS/GAMEOVERGM.ADP` ist kein ADX, sondern RIFF/WAVE mit 4-Bit-AICA-
+ADPCM (fmt-Tag 0, 2 Kanäle, 44100 Hz) — dasselbe Format wie die
+Cutscene-Tonrufe, die `audio64_decode_adp_file()` schon dekodiert. Unter
+`STREAMS/` sind 74 von 95 Dateien RIFF und 21 ADX; von den 23 `…GM…`-
+Titeln sind genau zwei RIFF: `GAMEOVERGM` (19,4 s) und `TITLESCREENGM`.
+`music.c` fällt jetzt auf den RIFF-Dekoder zurück und spielt aus PCM,
+einmalig (die ADX-Titel schleifen per Kopf; diese zwei sind Jingles).
+Gemessen: `[music] 'GameOverGM' -> … RIFF/AICA 44100 Hz, 2 Kanaele,
+856064 Rahmen (19.4 s), einmalig` nach dem Heldentod in S22_GS.

@@ -41,6 +41,7 @@ enum {
 };
 
 void player_death_reset(void);      /* level (re)start */
+void player_death_revive(GameObject *jack);   /* Continue in place: state back, STAND clip */
 void player_death_init(void);       /* overlay hook, idempotent */
 
 /* Per frame, after the HP for the frame is settled.  `nav` is -1/0/+1

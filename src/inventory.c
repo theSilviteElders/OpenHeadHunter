@@ -190,6 +190,33 @@ void inventory_snapshot_restore(void)
 
 int inventory_snapshot_valid(void) { return g_snap_valid; }
 
+/* (668) see inventory.h */
+static int           g_ck_ammo[INV_AMMO_CATEGORIES];
+static InvSlot       g_ck_slots[INV_MAX_SLOTS];
+static int           g_ck_slot_count;
+static unsigned char g_ck_avail[INV_ITEM_COUNT];
+static int           g_ck_valid;
+
+void inventory_checkpoint_save(void)
+{
+    memcpy(g_ck_ammo, g_ammo_pool, sizeof(g_ck_ammo));
+    memcpy(g_ck_slots, g_slots, sizeof(g_ck_slots));
+    g_ck_slot_count = g_slot_count;
+    memcpy(g_ck_avail, g_avail, sizeof(g_ck_avail));
+    g_ck_valid = 1;
+}
+
+int inventory_checkpoint_restore(void)
+{
+    if (!g_ck_valid) return 0;
+    memcpy(g_ammo_pool, g_ck_ammo, sizeof(g_ck_ammo));
+    memcpy(g_slots, g_ck_slots, sizeof(g_ck_slots));
+    g_slot_count = g_ck_slot_count;
+    memcpy(g_avail, g_ck_avail, sizeof(g_ck_avail));
+    inventory_rings_rebuild();
+    return 1;
+}
+
 void inventory_reset(void)
 {
     memset(g_ammo_pool, 0, sizeof(g_ammo_pool));

@@ -52178,3 +52178,10 @@ Zellen sind aus Tintenbändern geraten (21 statt Raster 20 ab y=4), und
 font2d.c schneidet jetzt einen kurzen Randstreifen ab, der durch eine
 Lücke vom eigenen Glyph getrennt ist (`draw_y0/draw_y1`). Die Schrift hat
 nur Großbuchstaben; „Continue" wird gefaltet, wie es die DC-Suche tun muss.
+
+Nachtrag (667): die Gegner antworten — `DefaultBiker.PPF` hat den Block
+`5 4194304, -1, 21, Hero_Died` (Set Focus, UnReady Weapon, Do Nothing 30,
+Throw Grenade 0x30 — im Port ohne Ausführer), der Wähler nimmt ihn im
+Todesbild (Prio 21 über allem), er läuft aus (kein Schleifenpunkt) und
+`Default`/Patrol folgt — wie auf der DC. Der Trace `[ai] … subgoal` zeigt
+nur die ersten 40 Pushes; das hatte kurz wie ein Fehler ausgesehen.

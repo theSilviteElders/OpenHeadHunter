@@ -20,6 +20,12 @@ static struct {
     uint8_t   *file;
     long       file_size;
     AdxStream  st;
+    /* (669) RIFF/AICA-ADPCM streams (74 of the 95 files under STREAMS/,
+     * among them GameOverGM): decoded at once by audio64_decode_adp_file()
+     * and played from PCM, one pass -- the ADX titles loop, these do not. */
+    int16_t   *pcm;
+    long       pcm_frames, pcm_cursor;
+    int        pcm_channels, pcm_rate;
     int        playing;
     int        last_a, last_b;
     unsigned long delivered;
@@ -107,7 +113,21 @@ static int find_track_file(const char *track, char *out, size_t n)
  * a64SetMusicSource() und sperrt damit das Geraet. */
 static long music_pull(int16_t *out, long frames)
 {
-    if (!g_m.playing || !g_m.file) return 0;
+    if (!g_m.playing) return 0;
+    if (g_m.pcm) {
+        long left = g_m.pcm_frames - g_m.pcm_cursor;
+        if (left <= 0) { g_m.playing = 0; return 0; }
+        long n = frames < left ? frames : left;
+        if (g_m.pcm_channels == 2) {
+            memcpy(out, g_m.pcm + g_m.pcm_cursor * 2, (size_t)n * 2 * sizeof(int16_t));
+        } else {
+            for (long i = 0; i < n; i++) out[2*i] = out[2*i+1] = g_m.pcm[g_m.pcm_cursor + i];
+        }
+        g_m.pcm_cursor += n;
+        g_m.delivered += (unsigned long)n;
+        return n;
+    }
+    if (!g_m.file) return 0;
     long got = adx_decode(&g_m.st, out, frames, 1);
     if (got <= 0) { g_m.playing = 0; return 0; }
     g_m.delivered += (unsigned long)got;
@@ -120,6 +140,8 @@ static void unload(void)
     g_m.playing = 0;
     free(g_m.file);
     g_m.file = NULL;
+    free(g_m.pcm);
+    g_m.pcm = NULL; g_m.pcm_frames = g_m.pcm_cursor = 0;
     g_m.file_size = 0;
     g_m.name[0] = 0;
     g_m.path[0] = 0;
@@ -168,7 +190,33 @@ int music_play(const char *track, int a, int b)
 
     AdxStream st;
     if (!adx_open(&st, buf, sz)) {
+        int is_riff = (sz >= 12 && memcmp(buf, "RIFF", 4) == 0);
         free(buf);
+        if (is_riff) {
+            int samples = 0, rate = 0, channels = 1;
+            int16_t *pcm = audio64_decode_adp_file(path, &samples, &rate, &channels);
+            if (!pcm || samples <= 0) {
+                fprintf(stderr, "[music] %s: RIFF, aber nicht dekodierbar\n", path);
+                free(pcm);
+                return 0;
+            }
+            unload();
+            g_m.pcm = pcm;
+            g_m.pcm_channels = channels == 2 ? 2 : 1;
+            g_m.pcm_frames = samples / g_m.pcm_channels;
+            g_m.pcm_cursor = 0;
+            g_m.pcm_rate = rate;
+            snprintf(g_m.name, sizeof(g_m.name), "%s", track);
+            snprintf(g_m.path, sizeof(g_m.path), "%s", path);
+            g_m.last_a = a; g_m.last_b = b;
+            g_m.playing = 1;
+            g_m.queued[0] = 0;
+            a64SetMusicSource(music_pull);
+            fprintf(stderr, "[music] '%s' -> %s : RIFF/AICA %d Hz, %d Kanaele, %ld Rahmen (%.1f s), einmalig\n",
+                    g_m.name, path, rate, g_m.pcm_channels, g_m.pcm_frames,
+                    rate > 0 ? (double)g_m.pcm_frames / rate : 0.0);
+            return 1;
+        }
         fprintf(stderr, "[music] %s ist kein brauchbares ADX\n", path);
         return 0;
     }

@@ -52137,3 +52137,44 @@ Nachtrag (666): `API[140]` (`FUN_8c0237cc`) ist `get_follow_camera_params(&R,
 Azimut. Das „quadriert sie an Ort und Stelle" im Port war Ghidras `x*x` für
 `x*fr3`. Handler schreibt jetzt 200 / 10 / 0 / 72; kein cd1-Skript ruft 140
 oder 141 (Korpus-grep). Balken 3 = 367/619.
+
+## (667) Der Tod des Helden und der Game-Over-Schirm
+
+Kette aus dem Opcode: die Heldenmaschine (Ghidra-loser Block 0x8c103100
+ff., bei 0x8c10344c) ruft bei `ctx+0x9c == 0` `FUN_8c102c98(ctx)`: Zustand
+`+0x198 = 0xd`, Klammer `+0x194 = 0x4c` (= `DIE` in JACK.AAD), `+0x188 =
+1e-4`, `+0x184 = 0,25`, Tempo `+0x80 = 0`, `FUN_8c08e704(0)` (Gadget-Regler
+aus) und `FUN_8c05cb68()` = Postfachbit 0x400000 (HeroDied) an jeden
+Gegner. Der 0xd-Tick (0x8c1095fa ff.) ruft `FUN_8c073190` — bei den
+Explosionstoden 0x4d/0x4e an festen Bildern (mit Klang), bei DIE sobald
+der Bildzähler `+0x18c` 0 liest. `FUN_8c073190` (= API[436]): Modus in
+0x8c238748 sichern, Modus 0x1c, Musik „GameOverGM" (`FUN_8c09f010`),
+Blende `FUN_8c070114(0,0,0)`, Zeitgeber 0x8c238750 = 15 s und 0x8c238758 =
+1 s. Der Modus-0x1c-Tick (0x8c07330c ff.) zeichnet nach 1 s die Zeilen
+String_Collection 140 „Continue" / 141 „EXIT" (Zeigertabelle 0x8c2e2f0c +
+4·Zeile, wie in menu_options.c) in `font_options_small` zentriert bei
+x=320, y=230/250 (`FUN_8c0e9168` zentriert) und die Restsekunden in
+`font_options_big` bei y=290; Wahl 0 → `FUN_8c0dcb04` (der beim
+Levelbetreten gesicherte Checkpoint `FUN_8c0dc9a8` zurück: HP 0x8c2cf060,
+Position, Flaggenbank 0x8c235958, Inventar — dann die Szene neu), Wahl 1
+oder Ablauf → „MainMenu".
+
+Port: `src/player_death.c` (neu) mit denselben Zuständen: HP 0 → DIE-
+Klammer einmalig, Bewegung per `kmySetPlayerInputSuppressed`, Feuer
+gesperrt, `asb_enemy_post_all(0x400000)` (neu in asb_api.c); Klammerende →
+Modus 0x1c, `music_play("GameOverGM")` (die Datei ist im Dump kein
+brauchbares ADX — gemeldet), Schirm mit Continue/EXIT/Countdown; Continue
+→ Szene neu + HP voll (den Checkpoint-Block hat der Port nicht), EXIT und
+Ablauf → „MainMenu" gibt es hier nicht: gemeldet, Szene neu. Der alte
+Stand-in aus (645) (`asb_player_death_tick`: DIE.AOA, Neuladen nach 4 s)
+ist stillgelegt. Prüfung `HH_DIE_TEST=<Bild>` (`HH_DIE_TEST_PICK=<Bild>`
+wählt), S22_GS: `docs/gs_hero_dies_667.png` (Bild 260, Sturz),
+`docs/gs_game_over_667.png` (Bild 1000, Schirm). Zwei Funde am Rand: der
+Game-Over-Schirm darf NICHT an `kmyOverlaySuppressed()` hängen (das ist
+die Cutscene-Ausblendung, der erste Test starb mitten in der GS-Cutscene
+und zeigte nichts); und `FONT_OPTIONS_SMALL` (im Port bisher unbenutzt)
+zeigte über jedem Buchstaben Akzentsplitter der nächsten Atlaszeile — die
+Zellen sind aus Tintenbändern geraten (21 statt Raster 20 ab y=4), und
+font2d.c schneidet jetzt einen kurzen Randstreifen ab, der durch eine
+Lücke vom eigenen Glyph getrennt ist (`draw_y0/draw_y1`). Die Schrift hat
+nur Großbuchstaben; „Continue" wird gefaltet, wie es die DC-Suche tun muss.

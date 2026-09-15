@@ -356,6 +356,31 @@ int font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
             }
             g->valid = (g->x1 >= g->x0);
             if (g->valid) out->glyph_count = slot + 1;
+
+            /* (667) Edge slivers of a neighbouring row -- see Font2DGlyph. */
+            g->draw_y0 = 0; g->draw_y1 = out->cell_h;
+            if (g->valid) {
+                int bs[32], be[32], nb = 0, inb = 0;
+                for (int y = 0; y < out->cell_h && nb < 32; y++) {
+                    int cy = g->cell_y + y, occ = 0;
+                    if (cy >= h) break;
+                    for (int x = g->x0; x <= g->x1 && !occ; x++) {
+                        int cx = g->cell_x + x;
+                        if (cx < w) occ = px_on(rgba, w, cx, cy);
+                    }
+                    if (occ && !inb) { bs[nb] = y; be[nb] = y; nb++; inb = 1; }
+                    else if (occ) be[nb - 1] = y;
+                    else inb = 0;
+                }
+                if (nb >= 2) {
+                    int last = nb - 1;
+                    if (be[last] >= out->cell_h - 1 && be[last] - bs[last] + 1 <= 4 &&
+                        bs[last] - be[last - 1] >= 2)
+                        g->draw_y1 = bs[last];
+                    if (bs[0] == 0 && be[0] - bs[0] + 1 <= 4 && bs[1] - be[0] >= 2)
+                        g->draw_y0 = be[0] + 1;
+                }
+            }
         }
     }
 
@@ -497,11 +522,13 @@ void font2d_draw(const Font2DFont *f, float x, float y, float scale,
 
         float u0 = (float)(gl->cell_x + gl->x0) / tw;
         float u1 = (float)(gl->cell_x + gl->x1 + 1) / tw;
-        float v0 = (float)gl->cell_y / th;
-        float v1 = (float)(gl->cell_y + f->cell_h) / th;
+        float v0 = (float)(gl->cell_y + gl->draw_y0) / th;
+        float v1 = (float)(gl->cell_y + gl->draw_y1) / th;
 
         float px1 = cx, px2 = cx + gw * scale;
-        float py1 = y,  py2 = y + ch;
+        float py1 = y + (float)gl->draw_y0 * scale;
+        float py2 = y + (float)gl->draw_y1 * scale;
+        (void)ch;
 
         glTexCoord2f(u0, v0); glVertex2f(px1, py1);
         glTexCoord2f(u1, v0); glVertex2f(px2, py1);

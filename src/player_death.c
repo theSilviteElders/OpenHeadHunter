@@ -1,0 +1,180 @@
+/* player_death.c -- (667) the hero's death and the Game Over screen.
+ * The DC chain is in player_death.h. */
+
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <ctype.h>
+#include "player_death.h"
+#include "player_hp.h"
+#include "asb_vm.h"
+#include "game_mode.h"
+#include "music.h"
+#include "locale.h"
+#include "ui_text.h"
+#include <GL/gl.h>
+#include "kamui2.h"
+
+enum { ST_ALIVE = 0, ST_DYING, ST_GAMEOVER, ST_DONE };
+
+static int   g_state = ST_ALIVE;
+static float g_t = 0.0f;            /* seconds in the current state */
+static int   g_cursor = 0;          /* 0 = Continue, 1 = EXIT */
+static int   g_saved_mode = 0;      /* 0x8c238748 */
+static int   g_result = PLAYER_DEATH_NONE;
+static int   g_frames = 0;
+
+#define GO_MENU_DELAY   1.0f        /* 0x8c238758: (rate/2)*2 frames */
+#define GO_TIMEOUT     15.0f        /* 0x8c238750: (rate/2)*30 frames */
+#define DIE_FALLBACK    4.0f        /* port: if the clip never reports its end */
+
+void player_death_reset(void)
+{
+    if (g_state != ST_ALIVE) kmySetPlayerInputSuppressed(0);
+    g_state = ST_ALIVE; g_t = 0.0f; g_cursor = 0; g_result = PLAYER_DEATH_NONE;
+}
+
+int player_death_active(void) { return g_state != ST_ALIVE; }
+
+static int find_clip(GameObject *o, const char *name)
+{
+    if (!o || !o->anim) return -1;
+    for (int i = 0; i < o->anim->clip_count; i++)
+        if (strcasecmp(o->anim->clips[i].name, name) == 0) return i;
+    return -1;
+}
+
+/* FUN_8c102c98 */
+static void begin_dying(GameObject *jack)
+{
+    g_state = ST_DYING; g_t = 0.0f;
+    int die = find_clip(jack, "DIE");           /* clip 0x4c in JACK.AAD */
+    if (jack && die >= 0) {
+        obj_blend_to_clip(jack, die);
+        jack->anim_once = 1;
+        jack->anim_playing = 1;
+    }
+    kmySetPlayerInputSuppressed(1);              /* +0x80 = 0: no locomotion */
+    asb_enemy_post_all(0x400000u);               /* FUN_8c05cb68: HeroDied */
+    fprintf(stderr, "[death] hero down: clip %s, HeroDied posted\n",
+            die >= 0 ? "DIE" : "(none found)");
+}
+
+/* FUN_8c073190 */
+static void begin_game_over(void)
+{
+    g_state = ST_GAMEOVER; g_t = 0.0f; g_cursor = 0;
+    g_saved_mode = game_mode_get();
+    game_mode_set(0x1c);
+    music_play("GameOverGM", 0, 0);
+    fprintf(stderr, "[death] game over: mode %d -> 28, GameOverGM, %.0f s (frame %d)\n",
+            g_saved_mode, (double)GO_TIMEOUT, g_frames);
+}
+
+int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
+{
+    /* HH_DIE_TEST=<frame>: kill the hero at that frame (headless check of
+     * the whole chain); HH_DIE_TEST_PICK=<frame>: confirm the menu then. */
+    static int test_frame = -2, pick_frame = -2;
+    int *pframes = &g_frames; int frames;
+    if (test_frame == -2) {
+        const char *v = getenv("HH_DIE_TEST"); test_frame = v ? atoi(v) : -1;
+        v = getenv("HH_DIE_TEST_PICK"); pick_frame = v ? atoi(v) : -1;
+    }
+    frames = ++*pframes;
+    if (frames == test_frame && g_state == ST_ALIVE) player_hp_damage(player_hp_get() + 1.0f);
+    if (frames == pick_frame) confirm = 1;
+
+    switch (g_state) {
+    case ST_ALIVE:
+        if (player_hp_get() <= 0.0f) begin_dying(jack);
+        return g_state == ST_ALIVE ? PLAYER_DEATH_NONE : PLAYER_DEATH_BUSY;
+    case ST_DYING:
+        g_t += dt;
+        /* 0x8c109682: the DIE clip has run out (frame counter 0) */
+        if ((jack && !jack->anim_playing) || g_t >= DIE_FALLBACK) begin_game_over();
+        return PLAYER_DEATH_BUSY;
+    case ST_GAMEOVER:
+        g_t += dt;
+        if (g_t < GO_MENU_DELAY) return PLAYER_DEATH_BUSY;
+        if (nav < 0 && g_cursor > 0) g_cursor--;
+        if (nav > 0 && g_cursor < 1) g_cursor++;
+        if (confirm) {
+            g_result = g_cursor == 0 ? PLAYER_DEATH_CONTINUE : PLAYER_DEATH_EXIT;
+            g_state = ST_DONE;
+            fprintf(stderr, "[death] %s chosen\n", g_cursor == 0 ? "Continue" : "EXIT");
+        } else if (g_t >= GO_TIMEOUT) {
+            g_result = PLAYER_DEATH_EXIT;
+            g_state = ST_DONE;
+            fprintf(stderr, "[death] countdown over -> MainMenu\n");
+        }
+        if (g_state == ST_DONE) {
+            game_mode_set(g_saved_mode);
+            return g_result;
+        }
+        return PLAYER_DEATH_BUSY;
+    default:
+        return g_result;
+    }
+}
+
+/* Mode 0x1c's drawer (0x8c07330c ff.): a dark screen, the two rows in
+ * font_options_small centred at x = 320 (FUN_8c0e9168 centres), the
+ * countdown in font_options_big.  Colours as the options menu: the cursor
+ * row white, the other grey (0xff828282); the countdown 0xffbababa. */
+static void draw_game_over(void)
+{
+    /* Not gated on kmyOverlaySuppressed(): that hides the HUD during a
+     * cutscene, and mode 0x1c is a screen of its own. */
+    if (g_state != ST_GAMEOVER || g_t < GO_MENU_DELAY) return;
+
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vp[2], vp[3], 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4ub(0, 0, 0, 150);                    /* FUN_8c070114(0,0,0): the fade */
+    glBegin(GL_QUADS);
+        glVertex2f(0, 0); glVertex2f((float)vp[2], 0);
+        glVertex2f((float)vp[2], (float)vp[3]); glVertex2f(0, (float)vp[3]);
+    glEnd();
+    glColor4ub(255, 255, 255, 255);
+    glEnable(GL_TEXTURE_2D);
+    glMatrixMode(GL_MODELVIEW); glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+
+    const char *rows[2] = { locale_table_row("STRING_COLLECTION", 140),
+                            locale_table_row("STRING_COLLECTION", 141) };
+    if (!rows[0]) rows[0] = "Continue";
+    if (!rows[1]) rows[1] = "EXIT";
+    const int y[2] = { 0xe6, 0xfa };
+    for (int i = 0; i < 2; i++) {
+        /* FONT_OPTIONS_SMALL has capitals only (font2d.c); the DC's glyph
+         * lookup folds "Continue" onto them, so fold here as well. */
+        char up[64]; int k = 0;
+        for (const char *c = rows[i]; *c && k < 63; c++) up[k++] = (char)toupper((unsigned char)*c);
+        up[k] = 0;
+        float w = ui_text_measure("font_options_small", up);
+        ui_text_draw_now("font_options_small", (int)(320.0f - w * 0.5f), y[i],
+                         i == g_cursor ? 0xffffffffu : 0xff828282u, up);
+    }
+    char num[16];
+    int left = (int)(GO_TIMEOUT - g_t + 0.999f);
+    if (left < 0) left = 0;
+    snprintf(num, sizeof(num), "%d", left);
+    float w = ui_text_measure("font_options_big", num);
+    ui_text_draw_now("font_options_big", (int)(320.0f - w * 0.5f), 0x122, 0xffbababau, num);
+}
+
+void player_death_init(void)
+{
+    static int done = 0;
+    if (done) return;
+    done = 1;
+    kmyAddOverlayHook(draw_game_over);
+}

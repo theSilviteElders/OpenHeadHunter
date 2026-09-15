@@ -31,6 +31,13 @@ typedef struct {
     int   x0, x1;             /* tight horizontal ink bounds within the cell */
     int   y0, y1;             /* tight vertical ink bounds within the cell */
     int   valid;              /* 0 if the cell is empty (no glyph) */
+    /* (667) rows of the cell actually drawn: [draw_y0, draw_y1).  The grid
+     * is recovered from ink bands, and an atlas whose accented letters
+     * reach up into the gap above them (FONT_OPTIONS_SMALL) lands a 2-3
+     * row sliver of the NEXT row's accents at the bottom of every cell
+     * above it.  A short ink band touching a cell edge, separated from
+     * the glyph's own ink by a blank gap, is such a sliver and is cut. */
+    int   draw_y0, draw_y1;
 } Font2DGlyph;
 
 typedef struct {

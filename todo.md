@@ -52130,3 +52130,10 @@ und `0x8c2e1a48`, nicht `+0x5c` — ein Hinweis, dass der Anker jedes Bild
 aus der Position ABGELEITET wird, nicht integriert. Wer die Heldenmaschine
 im Block 0x8c103100 ff. liest, sucht nach `ctx+0x50 → ctx+0x5c` mit
 Bodenhöhe.
+
+Nachtrag (666): `API[140]` (`FUN_8c0237cc`) ist `get_follow_camera_params(&R,
+&el°, &az°, &h)` — vier Referenzen, `FUN_8c0389c4` liest die vier Register
+0x8c20596c..78, danach `fmul` mit 57,29578 (0x8c023824) auf Elevation und
+Azimut. Das „quadriert sie an Ort und Stelle" im Port war Ghidras `x*x` für
+`x*fr3`. Handler schreibt jetzt 200 / 10 / 0 / 72; kein cd1-Skript ruft 140
+oder 141 (Korpus-grep). Balken 3 = 367/619.

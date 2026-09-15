@@ -52185,3 +52185,40 @@ Throw Grenade 0x30 — im Port ohne Ausführer), der Wähler nimmt ihn im
 Todesbild (Prio 21 über allem), er läuft aus (kein Schleifenpunkt) und
 `Default`/Patrol folgt — wie auf der DC. Der Trace `[ai] … subgoal` zeigt
 nur die ersten 40 Pushes; das hatte kurz wie ein Fehler ausgesehen.
+
+## (668) Der Checkpoint: API[58], das „Continue" stellt AN ORT UND STELLE her
+
+Beim Lesen des Game-Over-Ticks (667) stand der Continue-Zweig falsch in
+der Doku: nicht `FUN_8c0dcb04` (Szene neu laden — nur unter der Bombenflagge
+0xbc/0 mit dem festen „S52_FA"), sondern **`FUN_8c0dcc50`**: Blende aus,
+Eintrittstransform 0x8c248374/364 aus dem Sicherungsblock wieder anstehen
+lassen (`DAT_8c248360`), **HP = Maximum** (`0x8c2e1ab0 = 0x8c2e1aac`, nicht
+der gesicherte Wert), Flaggenbänke 0x8c235958 (0x1840), Bytetabelle
+0x8c237198 (0x40), Koordinatentabelle 0x8c242200 (0x1400), Munitionspool
+0x8c247344 (0x14), Waffensätze 0x8c2e1e3c (0x318), beide Inventarhälften
+0x8c246344/0x8c246b44 (je 0x800) per memcpy zurück, Waffe neu anlegen
+(`FUN_8c08feb4`), jedes 0x2c-Objekt der DYNO-Liste auf seine Platzierung
+(`FUN_8c055294`: Matrixtranslation = Satz+0x20) und neu beleuchtet
+(`FUN_8c055084`, „SunLight"), jedes Objekt Byte +3 = 1, sechs
+Teilsystem-Resets (`FUN_8c073ee4/0570b4/06f50c/0d7a34/048724/0ced40`) und
+**Ereignis 7 an alle Skripte** (`FUN_8c0dc7e4(-4, 7, 0, 0)`) — dasselbe
+„das Level ist da"-Rundruf wie nach dem Laden (635); die Skripte behalten
+ihren Zustand. Gesichert wird der Block von `FUN_8c0dc9a8` = API[58]s
+Rumpf (12 Aufrufstellen in 11 Archiven) und beim Levelwechsel in
+`FUN_8c0954b4` nach Ereignis 0xe; die Eintrittsposition ist also stets die
+des Levelanfangs, auch bei Zwischen-Checkpoints — nur Flaggen und
+Inventar wandern mit.
+
+Port: `asb_checkpoint_save()` (Flaggen, Bytes, Inventar per neuem
+`inventory_checkpoint_save/restore` — die VRMenu-Stash leert das Inventar
+und ist etwas anderes —, Eintrittsanker + Gier) beim Levelstart, nach
+einem gestageten Eintrittstransform und aus API[58]; `asb_checkpoint_
+restore()` = HP voll, Gegner auf ihre Spawnsätze (volle HP, Direktive neu,
+Alarm 0), `asb_set_entry_transform`, `asb_manager_request_level_start`
+(Ereignis 7); player_death.c: `player_death_revive` holt Jack aus 0xd
+zurück (STAND). Nicht zurückgesetzt: Starrkörper, Türen, Items (keine
+Platzierungskopie im Port). Prüfung S22_GS `HH_DIE_TEST=700
+HH_DIE_TEST_PICK=900`: Jack steht bei Bild 1000 wieder am Eintrittsanker,
+9 Gegner zurückgesetzt, Ereignis 7 an 17 Skripte, `docs/gs_continue_668.png`.
+Der (667)-Umbau (Szene neu) bleibt der Weg für EXIT und ohne Sicherung.
+Balken 3 = 368/619 (API[58]).

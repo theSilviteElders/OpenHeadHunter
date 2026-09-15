@@ -38,6 +38,17 @@ void player_death_reset(void)
 
 int player_death_active(void) { return g_state != ST_ALIVE; }
 
+/* FUN_8c0dcc50's hero reset: out of state 0xd, the locomotion clip back. */
+void player_death_revive(GameObject *jack)
+{
+    player_death_reset();
+    if (jack && jack->anim && jack->anim->clip_count > 0) {
+        jack->anim_once = 0;
+        obj_blend_to_clip(jack, 0);           /* STAND */
+        jack->anim_playing = 1;
+    }
+}
+
 static int find_clip(GameObject *o, const char *name)
 {
     if (!o || !o->anim) return -1;

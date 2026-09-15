@@ -122,6 +122,13 @@ void inventory_snapshot_save(void);
 void inventory_snapshot_restore(void);
 int  inventory_snapshot_valid(void);
 
+/* (668) The CHECKPOINT copy -- FUN_8c0dc9a8 memcpy()s the ammo pool
+ * (0x8c247344, 0x14) and both 0x800-byte item halves (0x8c246344 /
+ * 0x8c246b44) into the save block, FUN_8c0dcb04/FUN_8c0dcc50 copy them
+ * back.  Distinct from the VRMenu stash above, which empties the inventory. */
+void inventory_checkpoint_save(void);
+int  inventory_checkpoint_restore(void);   /* 0 = nothing saved */
+
 void inventory_rings_rebuild(void);
 
 int  inventory_ring_cursor(int ring);       /* slot index, or -1 when empty */

@@ -1,6 +1,10 @@
 /* ui_marker.c -- siehe ui_marker.h. */
 
 #include "ui_marker.h"
+#include "hud_sprite.h"
+#include "ahf_manager.h"
+#include "kamui2.h"
+#include <GL/gl.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,8 +38,11 @@ int ui_marker_find(int key)
     return -1;
 }
 
+static void um_forget_objects(void);
+
 void ui_marker_reset(void)
 {
+    um_forget_objects();
     memset(g_m, 0, sizeof(g_m));
     g_n = 0;
     g_current = -1;
@@ -199,4 +206,81 @@ void ui_marker_selftest(void)
 
     fprintf(stderr, "[uimark-test] %s (%d Abweichungen)\n",
             g_um_fail ? "FEHLER" : "in Ordnung", g_um_fail);
+}
+
+
+/* ---- (692) the drawer's port ---------------------------------------- */
+
+__attribute__((weak)) const char *asb_named_res_model_path(int handle) { (void)handle; return NULL; }
+__attribute__((weak)) int asb_named_res_swap_in(int handle) { (void)handle; return 0; }
+
+typedef struct { int key; HudSprite sp; int failed; } MarkerSprite;
+static MarkerSprite g_sp[UI_MARKER_MAX];
+static int          g_sp_n;
+static int          g_hooked;
+
+static void um_forget_objects(void)
+{
+    for (int i = 0; i < g_sp_n; i++) hud_sprite_free(&g_sp[i].sp);
+    memset(g_sp, 0, sizeof(g_sp)); g_sp_n = 0;
+}
+
+static MarkerSprite *um_sprite_for(int key)
+{
+    for (int i = 0; i < g_sp_n; i++) if (g_sp[i].key == key) return &g_sp[i];
+    if (g_sp_n >= UI_MARKER_MAX) return NULL;
+    const char *path = asb_named_res_model_path(key);
+    if (!path) return NULL;
+    MarkerSprite *m = &g_sp[g_sp_n++];
+    memset(m, 0, sizeof(*m));
+    m->key = key;
+    /* hud_sprite_load matches the basename inside the OPEN archive */
+    const char *bn = strrchr(path, '\\'); bn = bn ? bn + 1 : path;
+    char base[64]; snprintf(base, sizeof(base), "%s", bn);
+    char *dot = strrchr(base, '.'); if (dot) *dot = 0;
+    int swapped = asb_named_res_swap_in(key);
+    int ok = hud_sprite_load(&m->sp, base);
+    if (swapped) game_ahf_swap_restore();
+    m->failed = !ok;
+    if (uimark_log() || !ok)
+        fprintf(stderr, "[uimarker] key %d -> '%s': %s (%d tri-verts, %.0fx%.0f)\n", key, path,
+                ok ? "loaded" : "NOT FOUND", m->sp.count, m->sp.hw * 2, m->sp.hh * 2);
+    return m;
+}
+
+/* FUN_8c0c36b4, as an overlay: (0,0) is the screen centre, y up, model
+ * units are DC pixels (the menu meshes' own layout). */
+static void um_overlay(void)
+{
+    if (kmyOverlaySuppressed()) return;
+    int any = 0;
+    for (int k = 0; k < g_n; k++) if (g_m[k].b == 0) any = 1;
+    if (!any) return;
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float sx = (float)vw / 640.0f, sy = (float)vh / 480.0f;
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING); glDisable(GL_FOG);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    for (int k = 0; k < g_n; k++) {
+        const UiMarker *m = &g_m[k];
+        if (m->b != 0) continue;
+        MarkerSprite *ms = um_sprite_for(m->key);
+        if (!ms || ms->failed) continue;
+        int a = (int)(255.0f * m->d); if (a < 0) a = 0; if (a > 255) a = 255;
+        unsigned int mod = ((unsigned int)a << 24) | 0x00FFFFFFu;
+        float px = (320.0f + m->pos[0]) * sx, py = (240.0f - m->pos[1]) * sy;
+        hud_sprite_draw(&ms->sp, px, py, (m->e > 0.0f ? m->e : 1.0f) * sy, mod);
+    }
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void ui_marker_sync(void)
+{
+    if (!g_hooked) { g_hooked = 1; kmyAddOverlayHook(um_overlay); }
 }

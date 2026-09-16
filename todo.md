@@ -52820,3 +52820,19 @@ event 0x20 to LEILA_OFFICE_AS.ASB (handled)", Cue 1 nach 31 Bildern.
 DISPENSER (0,0)(1,−1)/(2,0)(3,−1), BIKE (Marker am Clipende), BOMBCASE
 (1, 21, 30, −1), Spinnen JUMP/ACTIVATE. Offen: die Item-Ereignisse gehen im
 Port weiter an [231]s Skript — auf der DC an dasselbe DAT_8c151dec.
+
+## (690) Continue, Nachtrag: FUN_8c048724 ist der Schiebekisten-Reset
+
+Die in (687) „nicht verortete 30×6-Paartabelle" ist die Schiebegitter-
+Tabelle aus (467): `FUN_8c048724` = `FUN_8c048984` (Belegung löschen), dann
+je Gitter die sechs Startzellen aus dem ROM (0x8c149284-Sätze, +0x1c
+Zahl) zurück in die Laufzeitkopie und jede eingetragene Kiste mit
+`FUN_8c048842` (API[329]) wieder auf ihre Startzelle. Port:
+`push_grid_restore()` (push_grid.c — die Startzellen bleiben hier im
+ROM-Satz, weil die Schiebeschleife `FUN_8c048a0a` nicht portiert ist und
+Kisten sich nie bewegen; also Belegung löschen + Neuplatzierung),
+aufgerufen aus `asb_checkpoint_restore`. Gemessen S22_GS `HH_DIE_TEST=700
+HH_DIE_TEST_PICK=900`: „1 crates on their start cells" (Gitter 9, Eintrag
+0, Objekt 506). Damit sind alle sechs Teilsystem-Resets von FUN_8c0dcc50
+zugeordnet. API[300]-Kommentar berichtigt: das Pausenmenü gibt es, sein
+Offen-Zustand folgt Modus 2 (bleibt INERT).

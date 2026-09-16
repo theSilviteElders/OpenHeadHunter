@@ -34,6 +34,12 @@ typedef struct {
 /* Drop all runtime state (active flags, occupancy, object slots). */
 void push_grid_reset(void);
 
+/* (690) FUN_8c048724, from the Continue restore (FUN_8c0dcc50): occupancy
+ * cleared (FUN_8c048984), every entry's cell back to the ROM's start cell,
+ * and every registered crate placed there again (FUN_8c048842).  Returns
+ * how many crates it moved back. */
+int  push_grid_restore(void);
+
 /* API[328]: mark a grid active. Returns 0 on a bad index. */
 int  push_grid_activate(int grid);
 

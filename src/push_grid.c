@@ -35,6 +35,24 @@ void push_grid_reset(void)
     }
 }
 
+/* FUN_8c048724.  This port keeps the start cells in the ROM table itself
+ * (crates do not move here yet -- FUN_8c048a0a, the pushing loop, is not
+ * ported), so "back to the start cell" is a re-placement. */
+int push_grid_restore(void)
+{
+    ensure_init();
+    int n = 0;
+    for (int i = 0; i < PUSH_GRID_COUNT; i++) {           /* FUN_8c048984 */
+        const PushGridDef *g = &PUSH_GRIDS[i];
+        for (int c = 0; c < g->w * g->h && g->cell_ofs + c * 4 + 3 < (int)sizeof g_cells; c++)
+            g_cells[g->cell_ofs + c * 4 + 3] = 0;
+    }
+    for (int i = 0; i < PUSH_GRID_COUNT; i++)
+        for (int e = 0; e < PUSH_GRID_MAX_ENTRIES; e++)
+            if (g_state_pg[i].obj[e] && push_grid_place(i, e, g_state_pg[i].obj[e])) n++;
+    return n;
+}
+
 int push_grid_count(void) { return PUSH_GRID_COUNT; }
 
 const PushGridDef *push_grid_def(int grid)

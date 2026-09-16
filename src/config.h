@@ -21,6 +21,9 @@ typedef struct {
     int   ahf_index;
     int   starting_scene;  /* 0 = browser, 1 = level */
     int   language;        /* 0=English, 1=German, 2=French, 3=Spanish, 4=Italian */
+    /* (682) the four DATA/Options rows, the DC's H_HUNTER_SYS half:
+     * 1 = stereo / on / on / rotating, 0 = mono / off / off / static */
+    int   opt_audio, opt_vibration, opt_subtitle, opt_radar;
 
     /* ---- Paths ----------------------------------------------------------
      * Every one of these was a hardcoded literal before; see paths.h for the

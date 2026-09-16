@@ -30,6 +30,8 @@ void ui_text_shutdown(void);
  * via locale_get(), so an unknown key renders as itself. Passing NULL or ""
  * clears the current line. */
 void ui_text_set_subtitle(const char *key);
+/* (678) the staged line as shown -- the DC's 0x8c24766c, the save's caption */
+const char *ui_text_subtitle(void);
 
 /* API[559]/set_subtitle_display_enabled: master gate for subtitle drawing. */
 void ui_text_set_subtitles_enabled(int enabled);

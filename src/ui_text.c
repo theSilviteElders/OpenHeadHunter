@@ -585,6 +585,8 @@ void ui_text_shutdown(void)
     g_track = NULL;
 }
 
+const char *ui_text_subtitle(void) { return g_subtitle; }
+
 void ui_text_set_subtitle(const char *key)
 {
     if (!key || !*key) { g_subtitle[0] = '\0'; return; }

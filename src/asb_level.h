@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "aob_loader.h"
 
 /* The script-staged level change: API[229] (destination) + API[234] (entry
@@ -34,6 +35,12 @@ int asb_take_pending_level(char *name_out, size_t name_cap,
                            float pos[3], float *yaw, int *camera_slot);
 /* (646) Apply a staged entry transform once the destination is built. */
 void asb_set_entry_transform(const float pos[3], float yaw_rad);
+/* (678) Stage one for the next level change (API[234]'s record), and the
+ * flag spaces + the player's place to/from a save file (save_game.c). */
+void asb_stage_entry_transform(const float pos[3], float yaw_deg, int cam);
+int  asb_state_serialize(FILE *f);
+int  asb_state_deserialize(FILE *f, float pos_out[3], float *yaw_out);
+int  asb_get_active_character(void);
 
 /* Resolve a script by name against the level's script pool, loading it from
  * the mounted archive on a miss. Returns the manager index, or -1.

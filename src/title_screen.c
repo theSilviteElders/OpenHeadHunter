@@ -21,6 +21,7 @@
 #include "pause_menu.h"
 #include "menu_options.h"
 #include "vr_menu.h"
+#include "save_game.h"
 #include "sh4math.h"
 
 /* The widget list of FUN_8c0ef320 (the part these states draw), with the
@@ -40,6 +41,8 @@ enum {
     W_RING,         /* bglayer_3_ring   */
     W_BG4,          /* bglayer_4        */
     W_BUTTONS,      /* bglayer_5_buttons */
+    W_LG_FRAME,     /* loadgame_frame   (678) */
+    W_LG_SELECT,    /* loadgame_select  */
     W_COUNT
 };
 
@@ -60,6 +63,8 @@ static const WidgetDef k_widgets[W_COUNT] = {
     [W_RING]      = { "bglayer_3_ring", -487.0f, 48.0f, -0.02f },
     [W_BG4]       = { "bglayer_4",         0, 0, -0.03f },
     [W_BUTTONS]   = { "bglayer_5_buttons", -13.0f, 0, -0.05f },
+    [W_LG_FRAME]  = { "loadgame_frame",     0, 0, -0.10f },
+    [W_LG_SELECT] = { "loadgame_select",    0, 127.0f, -0.20f },
 };
 
 static const char *k_logo_by_lang[5] = {
@@ -84,6 +89,8 @@ static struct {
     int entered;                /* +0x84: 0 only on the transition frame */
     int frames_in_state;        /* +0x30 */
     int cur_y, y_min, y_max;    /* +0x18 / +0x20 / +0x1c */
+    int saves;                  /* (678) save files present = "a VMU" */
+    int loading;                /* state 10: the file is being read */
     int cur_x, x_max;           /* +0x24 / +0x28 */
     int a_target, b_target, start_target;   /* +0x90 / +0x94 / +0x98 */
     int result;                 /* +4: 1 = ident movie, 2 = intro/attract */
@@ -449,11 +456,18 @@ static void draw_overlay(void)
         static const int rows[4] = { 59, 60, 61, 62 };
         static const int ys[4]   = { 0xa0, 0xc8, 0xf0, 0x118 };
         for (int i = 0; i < 4; i++) {
-            if (i == 1) continue;           /* LOAD GAME: no VMU on this port (FUN_8c09c42a) */
+            if (i == 1 && !g.saves) continue;   /* LOAD GAME only with a VMU (FUN_8c09c42a): here, with a save file */
             const char *t = locale_table_row("STRING_COLLECTION", rows[i]);
             if (!t) continue;
             draw_right("Font_Options_Big", right, ys[i], i == g.cur_y ? pulse_colour() : 0xff828282u, t);
         }
+        draw_hints();
+    } else if (g.state == ST_LOADGAME) {
+        const char *t;
+        if ((t = locale_table_row("STRING_COLLECTION", 80))) draw_text("Font_Options_Big", 0x140, 0x7a, PM_ALIGN_C, 0xffffffffu, t);
+        save_game_draw_list(0x6f, 0x9f, 0, 0xffffffffu, 0, g.cur_y);
+        if (g.loading && (t = locale_table_row("STRING_COLLECTION", 97)))
+            draw_text("Font_EstileSmall", 0x140, 0x172, PM_ALIGN_C, 0xffffffffu, t);
         draw_hints();
     } else if (g.state == ST_NEWGAME) {
         const char *t;
@@ -509,7 +523,7 @@ static void handler(int a, int b, int start)
         }
         break;
     case ST_SELECT:
-        if (entry) { g.y_max = 3; g.y_min = 0; g.x_max = 0; g.cur_y = 0; }
+        if (entry) { g.y_max = 3; g.y_min = 0; g.x_max = 0; g.cur_y = 0; g.saves = save_game_count(); }
         g.b_target = ST_START; g.start_target = ST_SELECT;
         /* rows: 0 NEW GAME -> 14, 1 LOAD GAME -> 10, 2 LEILA -> VRMENU, 3 OPTIONS -> 7 */
         widgets_show((1 << W_BG1) | (1 << W_BG2) | (1 << W_RING) | (1 << W_BG4) | (1 << W_BUTTONS));
@@ -522,6 +536,7 @@ static void handler(int a, int b, int start)
         if (a && g.state == g.next) {
             menu_sound(2);
             if (g.cur_y == 0) g.next = ST_NEWGAME;
+            else if (g.cur_y == 1) g.next = ST_LOADGAME;
             else if (g.cur_y == 3) g.next = ST_OPTIONS;
             else if (g.cur_y == 2 && !g.fired) {
                 /* LAB_8c0ed6c0 case 2: DAT_8c151e90/DAT_8c152620 = 1,
@@ -532,7 +547,6 @@ static void handler(int a, int b, int start)
                 asb_request_level_change("VRMENU");
                 fprintf(stderr, "[title] LEILA: level change to VRMENU\n");
             }
-            else fprintf(stderr, "[title] row %d (LOAD GAME) chosen: not on this port\n", g.cur_y);
         }
         if (b && g.state == g.next) { menu_sound(3); g.next = ST_START; }
         break;
@@ -578,6 +592,28 @@ static void handler(int a, int b, int start)
         if (b && g.state == g.next) { menu_sound(3); g.next = ST_SELECT; }
         break;
     }
+    case ST_LOADGAME:
+        /* LAB_8c0eea20: loadgame_frame + the cursor loadgame_select, the
+         * file list FUN_8c09c714(111, 159, 0, white, 0), "Load Game" (row
+         * 80) centred 320/122 Font_Options_Big, OK/EXIT; A -> "LOADING..."
+         * (97) at 320/370 and the file (FUN_8c09c2ea), B -> 6.  The VMU
+         * port and disc choices have no PC shape and are left out. */
+        if (entry) { g.saves = save_game_count(); g.y_max = g.saves > 0 ? g.saves - 1 : 0; g.y_min = 0; g.x_max = 0; g.cur_y = 0; g.loading = 0; }
+        widgets_show((1 << W_BG1) | (1 << W_BG2) | (1 << W_RING) | (1 << W_BG4) | (1 << W_BUTTONS) |
+                     (1 << W_LG_FRAME) | (g.saves > 0 ? (1 << W_LG_SELECT) : 0));
+        if (g.w[W_LG_SELECT]) obj_set_pos(g.w[W_LG_SELECT], 0.0f, 127.0f - 20.0f * (float)g.cur_y, k_widgets[W_LG_SELECT].z);
+        g.b_target = ST_SELECT; g.start_target = ST_LOADGAME; g.a_target = ST_LOADGAME;
+        if (a && g.state == g.next && !g.fired && g.saves > 0) {
+            int slot = save_game_slot_of(g.cur_y);
+            menu_sound(2);
+            if (slot >= 0 && save_game_load(slot)) {
+                g.fired = 1; g.loading = 1;
+                screen_fade_start(0, 10, 1);
+                fprintf(stderr, "[title] LOAD GAME: file %d (slot %d)\n", g.cur_y, slot + 1);
+            }
+        }
+        if (b && g.state == g.next && !g.fired) { menu_sound(3); g.next = ST_SELECT; }
+        break;
     case ST_LANGUAGE:
         /* LAB_8c0ee4c0: rows 0..3 = DAT_8c152470, 4 = EXIT -> 7; B -> 7 */
         if (entry) { g.y_max = 4; g.y_min = 0; g.x_max = 0; g.cur_y = 0; }
@@ -677,6 +713,8 @@ void title_screen_tick(Camera *cam, GameObject *player, float dt, const TitleInp
         if (step == 0 && g.state == g.next) {
             if (ny < 0 && g.cur_y > g.y_min) { g.cur_y--; menu_sound(1); }
             else if (ny > 0 && g.cur_y < g.y_max) { g.cur_y++; menu_sound(1); }
+            /* the hidden LOAD GAME row is not a stop (LAB_8c0ed6c0 without a VMU) */
+            if (g.state == ST_SELECT && g.cur_y == 1 && !g.saves) g.cur_y = ny < 0 ? 0 : 2;
             if (g.state == ST_OPTIONS && nx != 0 && g.cur_y <= 2) g.toggled = 1;
             else if (nx < 0 && g.cur_x > 0) { g.cur_x--; menu_sound(0); }
             else if (nx > 0 && g.cur_x < g.x_max) { g.cur_x++; menu_sound(0); }

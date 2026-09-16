@@ -52333,3 +52333,19 @@ Zwei Abweichungen, beide notiert statt geraten: die Stücke „STEREO" und
 „MONO" stoßen aneinander — die DC-Breitentabelle (+0x202a) trägt wohl einen
 Vorschub, den `font2d_text_width` aus den Tintenbändern nicht kennt; und Ç/Ñ
 fehlen im Atlas (CSV-Byte 0x80 bzw. Ñ), die Zeilen lesen „FRANAIS"/„ESPAOL".
+
+## (672) Schriften: die Akzente aus den Registrierungen, Latin-1 durchgereicht
+
+Die Zeichensatztabellen in `font2d.c` waren aus `HEADHUNTER.ASB`s
+API[282]-Registrierungen erzeugt, aber jedes Byte ≥ 0x80 durch `\001`
+ersetzt, und die Zuordnung endete bei 127 — die Sprachzeile des Titels las
+„FRANAIS"/„ESPAOL". Die Registrierungen selbst stehen in **Latin-1**
+(`\307` = Ç, `\321` = Ñ, `\311` = É …), dieselbe Kodierung wie die
+LOCALE-CSVs; jetzt tragen die Tabellen die Originalbytes, die Karte hat
+256 Einträge, und Breite/Zeichnen springen nicht mehr über ≥ 128. Dazu
+`fold_upper()` im Titel: à..þ falten auf ihre Großbuchstaben (−0x20, ÷
+ausgenommen), denn die Menüschriften haben nur Kapitalen. Zeile 77 der
+STRING_COLLECTION schreibt FRANÇAIS mit 0x80 statt Ç — das ist der
+Datenträger; der DC zeichnet dort sein Literal 0x8c13ff28, der Port auch.
+Gemessen `docs/title_language_672.png` (FRANÇAIS, ESPAÑOL); Untertitel in
+S22_GS unverändert, `asset_debug --selftest` bestanden.

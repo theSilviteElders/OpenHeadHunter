@@ -1043,6 +1043,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
      * before its SURF tags, which is the common case for skinned bodies).
      * See surf_obj_node[]'s comment in aob_loader.h. */
     int cur_obj_node = -1;
+    int cur_obj_2d = 0;             /* (670) 2DOB seen in the open OBJS */
     model->last_link_bone = -1;
     model->link_count = 0;
     model->link_index = 0;
@@ -1186,6 +1187,7 @@ static int aob_load_data(const uint8_t *data, int file_size,
             pc.cur = -1;
             aob_node_enter_child(model, &pc);
             cur_obj_node = pc.cur;
+            cur_obj_2d = 0;
             break;
         }
 
@@ -1195,9 +1197,16 @@ static int aob_load_data(const uint8_t *data, int file_size,
             aob_node_leave(&pc);
             break;
 
-        case TAG('2','D','O','B'):
-            offset += 4;
+        case TAG('2','D','O','B'): {
+            /* FUN_8c0b885a: u16, and if non-zero one more u16 (its low
+             * byte to subobj+2).  The tag itself marks the sub-object as
+             * 2D -- see AOBModel.link_block_2d. */
+            uint16_t flag = 0;
+            buf_read(&flag, 2, 1, data, &offset, file_size);
+            if (flag != 0) offset += 2;
+            cur_obj_2d = 1;
             break;
+        }
 
         case TAG('V','E','R','S'):
             offset += 4;
@@ -1459,7 +1468,10 @@ static int aob_load_data(const uint8_t *data, int file_size,
             int blk = model->n_link_blocks;
             int have_block = (blk < AOB_MAX_LINK_BLOCKS);
             int n_runs = 0;
-            if (have_block) model->link_block_base[blk] = model->vertex_count;
+            if (have_block) {
+                model->link_block_base[blk] = model->vertex_count;
+                model->link_block_2d[blk]   = (uint8_t)cur_obj_2d;
+            }
             for (int i = 0; i < (int)cnt; i++) {
                 uint32_t val = 0;
                 buf_read(&val, 4, 1, data, &offset, file_size);
@@ -1995,8 +2007,10 @@ done:
             int run_len = (int)((raw >> 16) & 0xFFFF);
             for (int j = 0; j < run_len; j++, cursor++) {
                 int vi = base + cursor;
-                if (vi >= 0 && vi < AOB_MAX_VERTICES)
+                if (vi >= 0 && vi < AOB_MAX_VERTICES) {
                     model->vert_owner_bone[vi] = slot;
+                    model->vert_2d[vi] = model->link_block_2d[b];
+                }
             }
         }
     }
@@ -2843,11 +2857,38 @@ int aob_anim_node_for_slot(const AOBModel *model, int slot)
     return ni;
 }
 
+/* (670) The 2D sub-object's matrix: the node's origin, the camera's own
+ * right/up/back as the axes -- a sprite that faces the camera and keeps
+ * its raw size in world units (at the title camera's depth 500 with focal
+ * length 500 that is 1 unit = 1 pixel, the layout the menu meshes are
+ * drawn in).  The world is left-handed and the projection mirrors X
+ * (661), so the view matrix's right is negated to get "screen right". */
+static const float *aob_sprite_matrix(const float *node_m)
+{
+    static float sm[12];
+    const Camera *cam = camera_get_active();
+    float r[3] = { 1, 0, 0 }, u[3] = { 0, 1, 0 }, b[3] = { 0, 0, -1 };
+    if (cam) {
+        r[0] = cam->view[0]; r[1] = cam->view[4]; r[2] = cam->view[8];
+        u[0] = cam->view[1]; u[1] = cam->view[5]; u[2] = cam->view[9];
+        b[0] = cam->view[2]; b[1] = cam->view[6]; b[2] = cam->view[10];
+    }
+    if (kmyWorldMirrored()) { r[0] = -r[0]; r[1] = -r[1]; r[2] = -r[2]; }
+    /* row-major 3x4, row-vector convention: rows are the image axes */
+    sm[0] = r[0]; sm[1] = r[1]; sm[2]  = r[2]; sm[3]  = node_m ? node_m[3]  : 0.0f;
+    sm[4] = u[0]; sm[5] = u[1]; sm[6]  = u[2]; sm[7]  = node_m ? node_m[7]  : 0.0f;
+    sm[8] = b[0]; sm[9] = b[1]; sm[10] = b[2]; sm[11] = node_m ? node_m[11] : 0.0f;
+    return sm;
+}
+
 const float *aob_resolve_vertex_matrix(const AOBModel *model, int vi, const float *fallback_m)
 {
     int bone = (vi >= 0 && vi < AOB_MAX_VERTICES) ? model->vert_owner_bone[vi] : -1;
     int ni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? model->slot_to_node[bone] : -1;
-    return (ni >= 0 && ni < model->node_count) ? model->nodes[ni].world_matrix : fallback_m;
+    const float *m = (ni >= 0 && ni < model->node_count) ? model->nodes[ni].world_matrix : fallback_m;
+    if (vi >= 0 && vi < AOB_MAX_VERTICES && model->vert_2d[vi])
+        return aob_sprite_matrix(m);
+    return m;
 }
 
 void aob_render_skinned(const AOBModel *model)

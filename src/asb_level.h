@@ -134,6 +134,19 @@ void asb_broadcast_event_to_object(int handle, uint32_t event,
  * difference, not a translation. */
 void asb_dispatch_level_event(uint32_t event, uint32_t arg0, uint32_t arg1);
 
+/* (670) FUN_8c0dc7e4(-2, ...): the event goes to the level's own script
+ * (DAT_8c151de8) alone -- the title screen's event 8 to MAINMENU.ASB. */
+void asb_event_to_level_script(uint32_t event, uint32_t arg0, uint32_t arg1);
+
+/* (670) FUN_8c095444(name): stage a level change by name, as API[229]
+ * does; "MainMenu" resolves to MAINMENU.AHF.  Applied by the scene code
+ * through asb_take_pending_level(). */
+void asb_request_level_change(const char *name);
+
+/* (670) FUN_8c0e3d6c + FUN_8c0e3dc8: load the scene subtitle track `name`
+ * (without the "Scene" prefix) and make it the active one.  1 on success. */
+int  asb_subtitle_track_play(const char *name);
+
 /* obj+3, the visibility byte API[21]/[22] write, on the player object. */
 void asb_set_player_visible(int visible);
 

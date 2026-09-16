@@ -195,6 +195,12 @@ int  pause_menu_data_submode(void);
 void pause_menu_set_data_submode(int m);
 
 int  pause_menu_text_slots(void);
+/* (670) Die drei Ausrichtungen, jetzt im Header, weil der Titelbildschirm
+ * dieselbe Platzierung benutzt. Werte wie bisher in pause_menu.c. */
+#define PM_ALIGN_L 0
+#define PM_ALIGN_C 1
+#define PM_ALIGN_R 2
+
 /* `align`: PM_ALIGN_L/C/R -- welcher der drei ROM-Zeichner die Zeile setzt,
  * und damit, ob `x` ihr Anfang, ihre Mitte oder ihr Ende ist. */
 int  pause_menu_slot_info(int i, int *tab, int *x, int *y, unsigned int *argb,

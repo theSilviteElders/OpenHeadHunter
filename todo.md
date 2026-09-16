@@ -52235,3 +52235,73 @@ Titeln sind genau zwei RIFF: `GAMEOVERGM` (19,4 s) und `TITLESCREENGM`.
 einmalig (die ADX-Titel schleifen per Kopf; diese zwei sind Jingles).
 Gemessen: `[music] 'GameOverGM' -> … RIFF/AICA 44100 Hz, 2 Kanaele,
 856064 Rahmen (19.4 s), einmalig` nach dem Heldentod in S22_GS.
+
+## (670) Der Titelbildschirm: Modus 1, API[593], Logos → Intro → PRESS START → Auswahl → Trainingsmission
+
+Gelesen (alles cd1): `FUN_8c0f0050` (API[593]) legt den 0x13c-Satz bei
+DAT_8c151e84 an, lädt über `FUN_8c0ef320` die Widgets „Menu\<name>" aus
+MAINMENU.AHF (Konstruktor `FUN_8c09934a(typ, 0, 0, -1, fr4=x, fr5=z, fr6=y,
+0,0,0)` — die Reihenfolge (x, z, y) belegt der Prolog: +0x50 = fr4, +0x54 =
+fr6, +0x58 = fr5) und trägt 15 Handler bei +0x48..+0x80 ein; der Takt ist
+NICHT API[594] (kein Skript ruft sie), sondern Rückruf A der Modustabelle
+(Modus 1 → `FUN_8c0f06f8`, interaction_mode.h), Rückruf B `FUN_8c0f0af4`
+wertet +4 aus. Zustände: 0 logo_sega (62 Bilder) → 3 logo_adx (bei Eintritt
++4 = 1 → `Scene0.4xm`, das ADX/4X-Ident) → 4 logo_4x → 2 logo_noisebox →
++4 = 2 → Untertitelspur „Scene01_06" und, wenn keine Musik läuft,
+`Scene01_06.4xm` (das Intro) → 5 Logo + PRESS START mit TitleScreenGM
+(`FUN_8c0ed42c`); Start → 6 Auswahl (Zeilen 59..62 NEW GAME / LOAD GAME /
+LEILA / OPTIONS, Font_Options_Big rechtsbündig bei 525 − Breite(" |"),
+y 160/200/240/280; LOAD GAME nur mit VMU `FUN_8c09c42a`; Zeile 2 →
+`FUN_8c095444("VRMENU")`; „OK" Zeile 63 rechtsbündig 472 / „EXIT" Zeile 49
+linksbündig 497, y 437, Font_EstileSmall — die Werte stehen initialisiert
+bei 0x8c151e9c/a0) → 14 Trainingsmission (Zeile 88 rechts 620/160 weiß, 89
+„(recommended)" 620/185 0xffaaaaaa, 90 „Play |" / 91 „Skip |" rechts 520,
+y 250/270) → A: Blende (0,1,10) und `FUN_8c0dc278(Levelskript, 8, 20|30,
+0)` → MAINMENU.ASB tut den Rest (NewGame-Ereignis 1, API[234], API[229]).
+Übergänge: +0x2c zählt 20 Bilder mit `FUN_8c070114(0,1,20)`, dann
+Wechsel und (0,0,20); Cursorzeile pulst (+0x3c += 7 mod 250, Dreieck,
++0x81), sonst 0xff828282; Ring +0x14 += 0,001 rad/Bild um die dritte
+Achse; Leerlauf in 5 (>0x2c Bilder und Musik aus) → Attract = das Intro.
+Eingabe `FUN_8c0f024c`: Pad 0xb/7, 0xc/8, 0xd/9, 0xe/10 mit Wiederholung
+10 − n, 2 = A (+0x90), 3 = B (+0x94), 6 = Start (+0x98); `FUN_8c0d6a64`
+spielt Menu-Sample 0/1/2/3 (InputHorizontal/Vertical/OK/Cancel). Kamera:
+Platz 1 bei (0,0,−500) mit der Vorgabebrennweite **500 px** des
+Kamerakonstruktors (`FUN_8c0326fc`, `_DAT_8c032914`) — 640 Einheiten in 500
+Abstand füllen den 640×480-Schirm genau. Alle Bildzähler sind die 30 Hz des
+Spielbilds (rate/2, wie die Game-Over-Zeiten in 667).
+
+**Fund am Format**: bglayer_1/2/4, alle Logos, GAMEOVER und die VMSELECT-
+Widgets sind **`2DOB`-Objekte** (2048 von 10443 .AOB im Korpus:
+Partikelsysteme, HUD, Waffen-FX, Menüs; in JACKHALFACTION die zwei
+WP_NeuroCharge-Glühbilder). Ihre Vertices liegen roh in ±320/±240 bei z = 0
+unter einer Wurzel-3DTM, die y und z tauscht — angewendet lägen sie flach,
+und genau so sah der erste Auswahlschirm aus: nur der Ring (3D) und zwei
+Splitter. Ein 2D-Objekt ist ein **kameragerichteter Sprite**: Rohes x/y
+als Bildebenenversatz vom Ursprung seines Knotens, die Drehung ignoriert.
+`aob_loader.c` merkt sich das je LINK-Block (`link_block_2d`, `vert_2d`)
+und `aob_resolve_vertex_matrix()` liefert dafür die Kamerabasis (rechts
+negiert, weil die Projektion X spiegelt, 661). Zwei weitere Fallen: die
+Sichtlinien-Attrappe in object.c dreht jeden animierten Prop zum Helden —
+die Widgets werden je Bild zurückgedreht; und `ui_text_draw_now()` rechnet
+anisotrop (x·vw/640), die Zeilen sitzen deshalb wie das Pausenmenü über
+`pause_menu_place_text()` + `ui_text_draw_scaled()` (PM_ALIGN_* jetzt im
+Header). Die Menüschriften haben nur Großbuchstaben → toupper wie in (667).
+Und `asb_level_script_slot()` verglich den Skriptnamen mit dem Archivstamm,
+die Pools nennen ihn aber mit Pfad (`HEADHUNTER\SCRIPT\MAINMENU.ASB`) — das
+Ziel −2 (Levelskript) fand bis jetzt nichts; jetzt zählt das Blatt.
+
+Port: `src/title_screen.c` (Zustände 0/3/4/2/5/6/14, Widgets als
+GameObjects im Levelmanager, Kamera als CameraPathHook wie cani_loader.c,
+Text als Overlay-Haken, Filme über fmv_player.c, Ereignis 8 über das neue
+`asb_event_to_level_script()`), Jack ausgeblendet und die Eingabe
+unterdrückt. Game Over „EXIT"/Ablauf → `asb_request_level_change("MainMenu")`
+(= FUN_8c095444) — das Archiv MAINMENU.AHF ist der Titel. Nicht gebaut:
+Optionen (7), VMU/Laden (8..13), LEILA (VRMENU). Kontrollen: `HH_TITLE_TEST=
+"<bild>:<taste>,…"` (s a b u d l r), `HH_TITLE_MASK`, `HH_TITLE_DUMP`;
+Screenshots brauchen `HH_FIXED_DT=60` UND `max_fps=60` (die Blende läuft
+nach der Wanduhr — mit freiem Takt sah jedes Bild dunkel aus). Gemessen:
+`docs/title_logos_670.png` (Sega, ADX, 4X, Noisebox), `title_press_start_
+670.png`, `title_select_670.png`, `title_newgame_670.png`; Skip → Ereignis 8
+Arg 30 → NewGame-Ereignis 1 → `S05_LAB` mit Eintrittstransform; S22_GS
+`HH_DIE_TEST=200` → Countdown → MainMenu → Titel von vorn. S22_GS/HQ_3/HQ_4
+kopflos ohne Fehler, S22_GS Bild 500 unverändert. Balken 3 = 369/619 (API[593]).

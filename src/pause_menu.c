@@ -535,9 +535,7 @@ static void pm_apply_licence_tier(void)
  *
  * y 100 und y 415 kommen in ALLEN VIER Reitern vor -- Kopf- und Fusszeile.
  * Die Fusszeile ist ueberall dieselbe: `Font_menu`, x 233, y 415, weiss. */
-#define PM_ALIGN_L 0
-#define PM_ALIGN_C 1
-#define PM_ALIGN_R 2
+/* PM_ALIGN_L/C/R: pause_menu.h (670) */
 
 /* `flow_from`: -1, oder der Index des Slots, HINTER den diese Zeile
  * gesetzt wird -- `x = anker + 300 + breite(etikett) + 5`. Vier Stellen im

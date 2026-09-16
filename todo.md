@@ -52748,3 +52748,45 @@ und leert Abschusszähler, Projektilpool und alle Zeitgeber
 HH_DIE_TEST_PICK=900`: „7 doors re-initialised, 0 items back in view,
 projectiles cleared, timers of 25 scripts dropped", 9 Gegner zurück.
 (asb_api.c ist WIP: der Aufruf dort bleibt uncommittet.)
+
+## (688) API[81] gebaut: der STAT-Überblendgraph der .AAD (FUN_8c0204e8) — anim_state.c
+
+Die Absage („kein Blendgraph-Modell in obj->anim") ist damit erledigt. Aus
+dem Decompilat von `FUN_8c0204e8(objekt, zielknoten)`: der Animationssatz
+obj+0x1a0 hält [1] den Knoten, [2] den Clip und eine Warteschlange ([6]
+Zahl, [7]/[8] Kopf/Ende, [10] Ring), aus der der Clipspieler je einen Clip
+zieht. Ein STAT-Knoten ist ein ZUSTAND: Liste A = die Clips des Zustands in
+Reihenfolge, Liste B = die Clips beim Verlassen; ein A-Eintrag mit 0x8002
+ist eine Marke mit zwei Zahlen (Schleife), über die der Läufer springt.
+Übergang: gleicher Knoten → nichts; kein aktueller Knoten, Ziel-Flag 4 oder
+Quell-Flag 8 → Schlange leeren; sonst den aktuellen Clip in Ziel-A suchen,
+dann Quell-B ab 0 (ab 1, wenn B[0] der aktuelle Clip ist; gar nicht, wenn er
+in Ziel-A stand) durchgehen und jeden Ausstiegsclip anstellen, den Ziel-A
+nicht hat (Abbruch beim ersten, den es hat); dann Ziel-A hinter dem Fund
+(alles bei −1, vor einer Marke, wenn der Fund direkt hinter ihr saß).
+
+Korpus (56 .AAD): nur Spinnen tragen Marken (`[0x8002, 0, 0]`); die
+API[81]-Verbraucher — DISPENSER (Leilas Büro, Ereignis 6 = Benutzen),
+GATEBOM_BA (Torschranke der Bike-Level), CS_GASSTAION_GASBODY (S22_GS,
+Ereignis 7: API[14]-Spawn + Zustand 0 STILL, später 1), BOMBCASE_HIGH —
+haben je einen Clip pro Zustand. Gegner-Manifeste (ein Knoten mit ALLEN
+Clips) laufen über API[174]/die KI, nicht hierüber.
+
+Port: `src/anim_state.c` — Manifeste je TYP (`anim_state_register` aus
+API[82]; `FUN_8c0209a8` hängt sie an den Typdeskriptor +0x44, den
+`obj+4` liefert) oder als `Object\<dir><name>.AAD` neben dem Modell (DYNO/
+DOOR/ITEM-Schleifen, `agd_attach_manifest_clips`); Schlange je Objekt,
+Clips am Objekt nach NAMEN (Großschrift-Dateibasis aus
+`aoa_append_clip_from_path` — so verschiebt ein fehlendes .AOA nichts; bei
+Typ-Spawns wird der Clip aus dem Typsatz nachgehängt); ein Clip läuft
+einmal und hält (`anim_once`), eine Marke lässt den Clip davor kreisen;
+`anim_state_tick()` zieht nach `agd_door_tick()`. API[14] trägt jetzt
+`type_handle`/`type_space` (NAMEDRES) ein. Kontrolle
+`HH_ANIMSTATE_TEST="<bild>:<objektname>:<zustand>,…"`. Gemessen: Leila
+`300:LEILA\Dispenser:0,600:…:1` → fünf Spender: DISPENSER_OPEN (31 Bilder,
+einmal), dann DISPENSER_CLOSE; S22_GS ohne Hilfe: „Gas_Body3 → state 0
+(GAS_BODY3_STILL), clip 'GAS_BODY3_STILL' (61 frames)" aus dem Skript.
+Nicht gebaut: Marken als echte Schleifenbereiche (a..b), API[174] (dieselbe
+Funktion für Gegner-Zustände — die KI-Direktiven spielen dort), die
+Clipmarker (EVNT) auf der Schlange. (asb_api.c/asb_vm.c sind WIP: API[81],
+API[82]-Registrierung, API[14]-Typ und der Tick bleiben uncommittet.)

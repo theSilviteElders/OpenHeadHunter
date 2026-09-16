@@ -1,0 +1,236 @@
+/* anim_state.c -- (688) FUN_8c0204e8, the STAT transition; see anim_state.h. */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include "anim_state.h"
+#include "aad_loader.h"
+#include "ahf_manager.h"
+#include "object_type.h"
+
+#define AS_MANIFESTS 8
+#define AS_OBJECTS   32
+#define AS_QUEUE     64
+
+typedef struct { char path[160]; int type, space; AadManifest *man; } CachedManifest;
+typedef struct {
+    GameObject *obj;
+    const AadManifest *man;
+    int state;                      /* [1] */
+    int clip;                       /* [2] */
+    int q[AS_QUEUE]; int qn, qi;    /* the ring, flattened */
+    int loop_last;                  /* a marker sat behind the last entry */
+} AnimState;
+
+static CachedManifest g_man[AS_MANIFESTS];
+static int g_man_next;
+static AnimState g_obj[AS_OBJECTS];
+
+void anim_state_register(int type, int space, const AadManifest *m)
+{
+    if (!m) return;
+    CachedManifest *c = NULL;
+    for (int i = 0; i < AS_MANIFESTS; i++)
+        if (g_man[i].man && g_man[i].type == type && g_man[i].space == space && !g_man[i].path[0]) { c = &g_man[i]; break; }
+    if (!c) { c = &g_man[g_man_next++ % AS_MANIFESTS]; free(c->man); c->man = NULL; }
+    c->man = malloc(sizeof(*m));
+    if (!c->man) return;
+    memcpy(c->man, m, sizeof(*m));
+    c->type = type; c->space = space; c->path[0] = 0;
+}
+
+/* The type's manifest (API[82]), else Object\<dir><name>.AAD next to the
+ * model (the DYNO / DOOR / ITEM loops), parsed once per level. */
+static const AadManifest *manifest_for(const GameObject *obj)
+{
+    char path[160];
+    for (int i = 0; i < AS_MANIFESTS; i++)
+        if (g_man[i].man && !g_man[i].path[0] && g_man[i].type == obj->type_handle &&
+            g_man[i].space == obj->type_space) return g_man[i].man;
+    size_t n = strlen(obj->aob_path);
+    if (n < 5 || n >= sizeof(path) || strcasecmp(obj->aob_path + n - 4, ".AOB") != 0) return NULL;
+    memcpy(path, obj->aob_path, n + 1);
+    memcpy(path + n - 4, ".AAD", 4);
+    for (int i = 0; i < AS_MANIFESTS; i++)
+        if (g_man[i].man && strcasecmp(g_man[i].path, path) == 0) return g_man[i].man;
+    if (!game_ahf_find_entry(path)) return NULL;
+    const uint8_t *d = (const uint8_t *)game_ahf_entry_data();
+    int len = game_ahf_entry_size();
+    AadManifest *m = calloc(1, sizeof(*m));
+    if (!m || !d || len <= 0 || !aad_parse(m, d, (size_t)len)) { free(m); return NULL; }
+    CachedManifest *c = &g_man[g_man_next++ % AS_MANIFESTS];
+    free(c->man);
+    c->man = m; c->type = -1; c->space = -1; snprintf(c->path, sizeof(c->path), "%s", path);
+    return m;
+}
+
+static AnimState *record_for(GameObject *obj, int create)
+{
+    AnimState *free_slot = NULL;
+    for (int i = 0; i < AS_OBJECTS; i++) {
+        if (g_obj[i].obj == obj) return &g_obj[i];
+        if (!g_obj[i].obj && !free_slot) free_slot = &g_obj[i];
+    }
+    if (!create || !free_slot) return NULL;
+    memset(free_slot, 0, sizeof(*free_slot));
+    free_slot->obj = obj; free_slot->state = -1; free_slot->clip = -1;
+    return free_slot;
+}
+
+static int is_marker(uint16_t e) { return (e & 0x8002) == 0x8002; }
+
+/* index of `clip` in the node's A list, stepping over marker pairs */
+static int find_in_a(const AadStatNode *n, int clip)
+{
+    for (int i = 0; i < n->n_a; i++) {
+        if (is_marker(n->a[i])) { i += 2; continue; }
+        if (n->a[i] == clip) return i;
+    }
+    return -1;
+}
+
+static void push(AnimState *r, int clip)
+{
+    if (r->qn < AS_QUEUE) r->q[r->qn++] = clip;
+}
+
+/* the clip by its manifest name -- the object's clips carry their file
+ * basenames, upper-cased (aoa_append_clip_from_path) */
+static int obj_clip_by_name(const GameObject *obj, const char *name)
+{
+    if (!obj->anim) return -1;
+    for (int i = 0; i < obj->anim->clip_count; i++)
+        if (strcasecmp(obj->anim->clips[i].name, name) == 0) return i;
+    return -1;
+}
+
+static void start_clip(AnimState *r, int clip, int loop)
+{
+    const AadManifest *m = r->man;
+    if (clip < 0 || clip >= m->clip_count) return;
+    int idx = obj_clip_by_name(r->obj, m->clip_names[clip]);
+    if (idx < 0) {
+        /* an object spawned by type (API[14]) carries no clips yet: the
+         * type's set (API[82] loaded it) has the file */
+        const char *p = objtype_clip_path(r->obj->type_handle, r->obj->type_space, m->clip_names[clip]);
+        if (p && p[0]) { obj_append_anim_clip(r->obj, p); idx = obj_clip_by_name(r->obj, m->clip_names[clip]); }
+    }
+    if (idx < 0) {
+        fprintf(stderr, "[animstate] '%s': clip '%s' is not on the object\n", r->obj->name, m->clip_names[clip]);
+        return;
+    }
+    if (idx == r->obj->anim_clip) { r->obj->anim_time = 0.0f; r->obj->anim_playing = 1; }
+    else obj_blend_to_clip(r->obj, idx);
+    r->obj->anim_once = loop ? 0 : 1;
+    static int said = 0;
+    if (said < 8) { said++;
+        fprintf(stderr, "[animstate] '%s': clip %d '%s' (%d frames)%s\n", r->obj->name, idx,
+                r->obj->anim->clips[idx].name, r->obj->anim->clips[idx].frame_count, loop ? ", loop" : ", once"); }
+}
+
+int anim_state_transition(GameObject *obj, int target)
+{
+    if (!obj) return 0;
+    const AadManifest *m = manifest_for(obj);
+    if (!m || target < 0 || target >= m->stat_count) {
+        static int said = 0;
+        if (said < 6) { said++;
+            fprintf(stderr, "[animstate] '%s' (%s): no STAT node %d (%s)\n", obj->name, obj->aob_path, target,
+                    m ? "manifest has fewer" : "no manifest next to the model"); }
+        return 0;
+    }
+    AnimState *r = record_for(obj, 1);
+    if (!r) return 0;
+    r->man = m;
+    if (target == r->state) return 0;
+
+    const AadStatNode *T = &m->stat[target];
+    const AadStatNode *C = r->state >= 0 ? &m->stat[r->state] : NULL;
+    int abort_cur = (T->flags & 4) != 0;         /* bVar6 */
+    int hold_cur  = C && (C->flags & 8) != 0;    /* bVar7 */
+    int at = -1;
+    if (!C || abort_cur || hold_cur) { r->qn = 0; r->qi = 0; r->loop_last = 0; }
+    if (C && !abort_cur) {
+        int from = 0;
+        if (C->n_b > 0 && r->clip == C->b[0]) from = 1;
+        at = find_in_a(T, r->clip);
+        if (at >= 0) from = C->n_b;
+        for (; from < C->n_b; from++) {
+            int e = C->b[from];
+            int in_t = find_in_a(T, e) >= 0;
+            if (!hold_cur) push(r, e);
+            if (in_t) break;
+        }
+    }
+    if (at > 1 && is_marker(T->a[at - 2])) at -= 3;
+    int last = r->clip;
+    for (int i = at + 1; i < T->n_a; i++) {
+        if (is_marker(T->a[i])) { r->loop_last = 1; i += 2; continue; }
+        push(r, T->a[i]); last = T->a[i];
+    }
+    r->clip = last; r->state = target;
+    fprintf(stderr, "[animstate] '%s': -> state %d (%s), %d clip(s) queued%s\n", obj->name, target,
+            T->n_a > 0 && T->a[0] < m->clip_count ? m->clip_names[T->a[0]] : "?",
+            r->qn - r->qi, r->loop_last ? ", looping" : "");
+    /* a queue that just began: start it now rather than a frame later */
+    if (r->qi < r->qn && (!obj->anim_playing || abort_cur || !C)) {
+        int c = r->q[r->qi++];
+        start_clip(r, c, r->qi == r->qn && r->loop_last);
+    }
+    return 1;
+}
+
+/* HH_ANIMSTATE_TEST="<frame>:<object name>:<state>,..." -- a transition
+ * from the outside, for a headless look at the queue (frames = calls). */
+static void test_script(void)
+{
+    static const char *script = NULL; static int parsed = 0; static int fr = 0;
+    if (!parsed) { parsed = 1; script = getenv("HH_ANIMSTATE_TEST"); }
+    fr++;
+    const char *c = script;
+    while (c && *c) {
+        long f = strtol(c, (char **)&c, 10);
+        if (*c != ':') break;
+        c++;
+        char name[64]; size_t k = 0;
+        while (*c && *c != ':' && k + 1 < sizeof(name)) name[k++] = *c++;
+        name[k] = 0;
+        if (*c != ':') break;
+        long st = strtol(c + 1, (char **)&c, 10);
+        if (f == fr) {
+            ObjectManager *mgr = objman_get_global();
+            int hit = 0;
+            for (int i = 0; mgr && i < mgr->count; i++) {
+                GameObject *o = mgr->slots[i];
+                if (o && strcasecmp(o->name, name) == 0) { hit++; anim_state_transition(o, (int)st); }
+            }
+            fprintf(stderr, "[animstate] test: frame %ld '%s' -> state %ld (%d object(s))\n", f, name, st, hit);
+        }
+        if (*c == ',') c++;
+    }
+}
+
+void anim_state_tick(void)
+{
+    test_script();
+    for (int i = 0; i < AS_OBJECTS; i++) {
+        AnimState *r = &g_obj[i];
+        if (!r->obj || r->qi >= r->qn) continue;
+        if (r->obj->anim_playing) continue;          /* the current clip still runs */
+        int c = r->q[r->qi++];
+        start_clip(r, c, r->qi == r->qn && r->loop_last);
+    }
+}
+
+void anim_state_forget(GameObject *obj)
+{
+    for (int i = 0; i < AS_OBJECTS; i++) if (g_obj[i].obj == obj) memset(&g_obj[i], 0, sizeof(g_obj[i]));
+}
+
+void anim_state_reset(void)
+{
+    memset(g_obj, 0, sizeof(g_obj));
+    for (int i = 0; i < AS_MANIFESTS; i++) { free(g_man[i].man); g_man[i].man = NULL; g_man[i].path[0] = 0; }
+    g_man_next = 0;
+}

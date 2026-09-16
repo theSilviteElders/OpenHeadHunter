@@ -52379,3 +52379,18 @@ VR-Menüs über `DAT_8c151e98 = 5`. Port: `title_screen_set_start_state(5)` +
 (fünf Tasten haben keine Tastaturgestalt); `HH_SOFT_RESET=<bild>` als
 Kontrolle. Gemessen in S22_GS: Bild 150 → Levelwechsel → `[title] start …
 state 5` mit TitleScreenGM.
+
+## (675) VR-Menü (Leila): Einstiege gelesen, noch nicht gebaut
+
+Nach dem Titel der nächste Menüblock: `VRMENU.AHF` + `VRMENU.ASB` (Modus 3,
+API[529] Seiten 0/1/5), Takt aus `FUN_8c04ceac` → `FUN_8c11a2ee` (Unterseite
+DAT_8c15262c: 0 Datenbank, 1 Lizenzen, 2), Zeichner `FUN_8c119734` (Hinter-
+grund `FUN_8c119834`, Seite 0 `FUN_8c119900` = die Datenbankliste, die auch
+das Pausenmenü aus `FUN_8c0866a4` ruft; Seite 1 `FUN_8c119b72` = die
+Lizenztafel 4×4 mit vier Icon-AOBs je 16 Unterobjekten „C01".."AA04";
+Seite 2 `FUN_8c119f6c`). Alle Widgets über `FUN_8c09ccac(0, 1.0,
+"VRMenu\", name)` bei (0,0,1.0) — Lage im Mesh bzw. je Bild in +0x14/+0x24.
+Verlassen (`FUN_8c11a6f0`): „MainMenu" mit DAT_8c151e98 = 5 oder
+„LEILA_OFFICE". Die Einzelheiten (Zeilen, Koordinaten, Farben) stehen in der
+Erinnerung `project_vrmenu.md`; Bauteile im Port: licence.c, pause_menu.c
+(2D-Pass, Lizenztafel-Masken), document_screen.c (Seite 0).

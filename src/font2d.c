@@ -465,10 +465,17 @@ void font2d_free(Font2DFont *f)
 
 /* Advance for one glyph slot, in atlas pixels. 1px of side bearing keeps
  * adjacent glyphs from touching. */
+/* (673) The DC's advance, FUN_8c0e79ba: the width table at +0x202a holds
+ * `rightmost ink column - cell left + 1`, i.e. the glyph's own left
+ * bearing counts, and the renderer FUN_8c0e8854 / measurer FUN_8c0e9ab4
+ * add the per-font spacing byte +0x212b, which the loader zeroes (only
+ * Counter30 gets -3 from FUN_8c0307c0).  So: from the cell's left edge to
+ * the last ink column, nothing more.  The former `tight width + 1` ran
+ * the options rows' pieces into each other ("STEREOMONO"). */
 static float slot_advance(const Font2DFont *f, int slot)
 {
     const Font2DGlyph *g = &f->glyphs[slot];
-    return (float)(g->x1 - g->x0 + 1) + 1.0f;
+    return (float)(g->x1 + 1);
 }
 
 float font2d_text_width(const Font2DFont *f, const char *text, float scale)
@@ -527,7 +534,9 @@ void font2d_draw(const Font2DFont *f, float x, float y, float scale,
         float v0 = (float)(gl->cell_y + gl->draw_y0) / th;
         float v1 = (float)(gl->cell_y + gl->draw_y1) / th;
 
-        float px1 = cx, px2 = cx + gw * scale;
+        /* the quad sits where the DC puts it: the ink starts x0 in from
+         * the cell's left edge, which is where the pen is */
+        float px1 = cx + (float)gl->x0 * scale, px2 = px1 + gw * scale;
         float py1 = y + (float)gl->draw_y0 * scale;
         float py2 = y + (float)gl->draw_y1 * scale;
         (void)ch;

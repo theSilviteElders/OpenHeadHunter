@@ -8,6 +8,9 @@
 #include "aad_loader.h"
 #include "ahf_manager.h"
 #include "object_type.h"
+#include "asb_vm.h"
+#include "asb_fire.h"
+#include "asb_level.h"
 
 #define AS_MANIFESTS 8
 #define AS_OBJECTS   32
@@ -21,7 +24,61 @@ typedef struct {
     int clip;                       /* [2] */
     int q[AS_QUEUE]; int qn, qi;    /* the ring, flattened */
     int loop_last;                  /* a marker sat behind the last entry */
+    /* (689) the cue track of the running clip: its EVNT list, fired in
+     * frame order as event 0x20 (object, marker) */
+    int cue_clip;                   /* manifest clip the cues belong to, -1 none */
+    int cue_next;                   /* next marker index to fire */
 } AnimState;
+
+/* The strong definition sits in asb_api.c (API[163]'s script, else
+ * API[231]'s); this weak one keeps the module linkable without it. */
+__attribute__((weak)) asb_script_t *asb_cue_target_script(void) { return asb_item_interaction_script(); }
+
+/* FUN_8c0f1d84's cue: DAT_8c151dec (the level's "_AS" interaction script,
+ * -1) when set, else the level script (-2). */
+static void fire_cue(GameObject *obj, int code)
+{
+    ObjectManager *mgr = objman_get_global();
+    int handle = -1;
+    for (int i = 0; mgr && i < mgr->count; i++) if (mgr->slots[i] == obj) { handle = i; break; }
+    asb_script_t *sc = asb_cue_target_script();
+    int handled = -1;
+    if (sc) {
+        if (asb_event_deferred()) handled = asb_script_dispatch(sc, 0x20, (uint32_t)handle, (uint32_t)code);
+        else                      handled = asb_script_fire(sc, 0x20, (uint32_t)handle, (uint32_t)code);
+    } else asb_event_to_level_script(0x20, (uint32_t)handle, (uint32_t)code);
+    static int said = 0;
+    if (said < 8) { said++;
+        fprintf(stderr, "[animstate] '%s': cue %d -> event 0x20 to '%s' (%s)\n", obj->name, code,
+                sc && sc->name ? sc->name : "the level script", handled == 1 ? "handled" : handled == 0 ? "no handler" : "sent"); }
+}
+
+static const AadEventList *cues_of(const AadManifest *m, int clip)
+{
+    for (int i = 0; i < m->event_count; i++) if (m->events[i].clip == clip) return &m->events[i];
+    return NULL;
+}
+
+/* fire what the animation's frame has reached; `ended` = the clip held
+ * its last frame, so everything left (including "last frame" = -1) goes */
+static void cue_advance(AnimState *r, int ended)
+{
+    if (r->cue_clip < 0) return;
+    const AadEventList *ev = cues_of(r->man, r->cue_clip);
+    if (!ev) { r->cue_clip = -1; return; }
+    GameObject *o = r->obj;
+    const AoaClip *clip = (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? &o->anim->clips[o->anim_clip] : NULL;
+    int frame = clip ? (int)(o->anim_time * clip->fps) : 0;
+    int last  = clip ? clip->frame_count - 1 : 0;
+    while (r->cue_next < ev->n_markers) {
+        int f = ev->markers[r->cue_next].frame;
+        if (f < 0) f = last;
+        if (!ended && frame < f) break;
+        fire_cue(o, ev->markers[r->cue_next].marker_id);
+        r->cue_next++;
+    }
+    if (r->cue_next >= ev->n_markers) r->cue_clip = -1;
+}
 
 static CachedManifest g_man[AS_MANIFESTS];
 static int g_man_next;
@@ -74,7 +131,7 @@ static AnimState *record_for(GameObject *obj, int create)
     }
     if (!create || !free_slot) return NULL;
     memset(free_slot, 0, sizeof(*free_slot));
-    free_slot->obj = obj; free_slot->state = -1; free_slot->clip = -1;
+    free_slot->obj = obj; free_slot->state = -1; free_slot->clip = -1; free_slot->cue_clip = -1;
     return free_slot;
 }
 
@@ -123,6 +180,8 @@ static void start_clip(AnimState *r, int clip, int loop)
     if (idx == r->obj->anim_clip) { r->obj->anim_time = 0.0f; r->obj->anim_playing = 1; }
     else obj_blend_to_clip(r->obj, idx);
     r->obj->anim_once = loop ? 0 : 1;
+    r->cue_clip = cues_of(m, clip) ? clip : -1; r->cue_next = 0;
+    cue_advance(r, 0);                          /* frame-0 markers fire at once */
     static int said = 0;
     if (said < 8) { said++;
         fprintf(stderr, "[animstate] '%s': clip %d '%s' (%d frames)%s\n", r->obj->name, idx,
@@ -216,7 +275,9 @@ void anim_state_tick(void)
     test_script();
     for (int i = 0; i < AS_OBJECTS; i++) {
         AnimState *r = &g_obj[i];
-        if (!r->obj || r->qi >= r->qn) continue;
+        if (!r->obj) continue;
+        cue_advance(r, !r->obj->anim_playing);
+        if (r->qi >= r->qn) continue;
         if (r->obj->anim_playing) continue;          /* the current clip still runs */
         int c = r->q[r->qi++];
         start_clip(r, c, r->qi == r->qn && r->loop_last);

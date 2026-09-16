@@ -126,6 +126,8 @@ void asb_default_light_set(const char *name, float value);
 struct asb_script;
 void               asb_set_item_interaction_script(struct asb_script *sc);
 struct asb_script *asb_item_interaction_script(void);
+/* (689) DAT_8c151dec for the cue track: API[163]'s script, else [231]'s. */
+struct asb_script *asb_cue_target_script(void);
 void               asb_item_interaction_reset(void);
 
 /* Fire an ASB event at every script linked to an object -- the loop

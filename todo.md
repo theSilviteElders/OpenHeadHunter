@@ -52435,3 +52435,51 @@ freischalten): `docs/vrmenu_licences_676.png` (Tafel), `vrmenu_briefing_676.png`
 Zustand 5. Nicht gebaut: die Datenbankseite (0), die Briefingseite (5,1),
 `FUN_8c093080` (Zielzeit ins HUD), der eigene Zeichner der Listenwidgets
 (zwei font_menu-Zeilen als Ersatz), der Rückweg aus einer Lizenz ins Menü.
+
+## (677) Die Fahrprüfung: API[536] gebaut — Zeit-HUD, Ergebnisschirm, Retry/PLAY AGAIN/EXIT
+
+`src/licence_test.c/.h`. `API[536]` (`FUN_8c092f88`, 111 Aufrufstellen in
+17 LICENCE_*-Skripten) war bis auf Modus 4 (die drei Leuchten, vr_status.c)
+inert. Aus dem Opcode: Modus 3 = Start (Lizenz, Zielzeit; HP 100, Liste
+angelegt, `DAT_8c150e18 = 1`), 2 = Zwischenstand (das Skript zählt selbst:
+sein Ereignis-0-Zeitgeber addiert je Sekunde 1 und ruft Modus 2, siehe
+LICENCE_C03.ASB 770..801), 1 = GESCHEITERT (`FUN_8c09403c`: Modus 0x1a,
+Liste „Retry" 157 / „EXIT" 49), 0 = Ende (`fcmp/gt 0, HP` — bei HP ≤ 0
+wird daraus Modus 1; sonst `FUN_8c093e8c`: Rekord = Zeit < `FUN_8c11c6d0`,
+`FUN_8c11c70c` trägt ein, „LICENSE GRANTED" wenn die Gruppe über der Stufe
+liegt und nun alle vier fertig sind; Liste „PLAY AGAIN" 105 / „EXIT" 49),
+5 = nur Modus 0x1a, 6 = Abbau. `_DAT_8c2e1ab0` im Verteilerkopf ist die
+Spieler-HP (player_hp.c), nicht „unmodelliert", wie der alte Kommentar
+sagte. Listenrückrufe (`LAB_8c093db4`/`LAB_8c094100`): Zeile 0 = Prüfpunkt
+zurück (`FUN_8c0dcc50`) + `FUN_8c09568c` + Ereignis 1 ans Levelskript = Neustart
+(im Port: Level aus dem Archiv neu gebaut), Zeile 1 = `FUN_8c095444("VRMenu")`;
+das Listenwidget (`FUN_8c11dca0`) nimmt B als „letzte Zeile". Zeichner
+`FUN_8c09346c`: laufend „TIME"/„TARGET TIME" (Zeilen 107/108) in
+font_estilesmall bei 40/32 bzw. 40/76 mit Counter30-Uhr „00:00" bei 40/45
+bzw. 40/89 (nur mit Flagge 0x84/0xff); vorbei: schwarze Tafel, Alpha +15 je
+Bild bis 210, dann „CLEARED" (106) Font_Message zentriert 320/100 weiß mit
+„YOUR TIME: m:ss"/„RECORD TIME: m:ss" (109/110) bei y 190/210, oder
+„FAILED" (111) bei 320/200 orange 0xffff6e00; „NEW RECORD" (36) bei 320/143
+und „%s LICENSE GRANTED" (153, C/B/A/AAA aus 0x8c13be0c) bei 320/165 mit
+Alpha 105 + 150·Dreieck(Zähler mod 20)/10; die Liste bei y 255 (ihr eigener
+Zeichner `FUN_8c11d814` ist ungelesen — zwei zentrierte Zeilen als Ersatz).
+
+**Nebenbefund, port-weit**: `asb_manager_tick_timers()` lief einmal je
+GEZEICHNETEM Bild, der DC-Dienst `FUN_8c0cef40` einmal je Logiktick
+(fps >> 1 = 30/s, so rechnet `FUN_8c0ceecc` Sekunden um). Bei 60 Hz liefen
+damit alle Skript-Zeitgeber doppelt so schnell, ohne Bildbremse mit
+Maschinentempo — die Ein-Sekunden-Uhr der C.3-Prüfung zählte 20 in 10 s.
+Jetzt Ticks nach Spielzeit (`kmyGetDeltaTime()·30`, `HH_TIMER_PER_FRAME=1`
+stellt das Alte her); Messung danach 10 in 10 s. Die Änderung steht in
+`src/asb_vm.c` (unversionierte Arbeit, hier nicht committet). Offen bleibt
+die Frage, ob auch der Skript-EXECUTOR bei 30 Hz laufen müsste (YIELD-Schleifen,
+die Bilder zählen).
+
+Gemessen: `docs/licence_test_hud_677.png` (00:10 / 00:45 in C.3),
+`licence_test_cleared_677.png` (CLEARED, NEW RECORD, 00:06, PLAY AGAIN/EXIT),
+`licence_test_failed_677.png`. Kopflos: Zeitüberschreitung → FAILED nach 45 s
+→ EXIT → Levelwechsel VRMenu → Lizenztafel; PLAY AGAIN → Level neu, Prüfung
+beginnt erneut. `HH_LICENCE_TEST="<bild>:<taste>,…"` (u/d/a/b, c = jetzt
+bestanden, f = jetzt gescheitert). Nicht gebaut: `FUN_8c093080` (Zielzeit an
+das Skript-HUD), die Flaggen-Momentaufnahmen des PLAY-AGAIN-Pfads, Modus-0x1a-
+Verhalten der übrigen Systeme (Radar/DANGER zeichnen über die Tafel).

@@ -55,6 +55,7 @@ SRC_OBJS = \
     src/player_death.o \
     src/title_screen.o \
     src/vr_menu.o \
+    src/licence_test.o \
     src/player_fire.o \
     src/mine_pool.o \
     src/map_hud.o \

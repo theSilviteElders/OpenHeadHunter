@@ -377,6 +377,12 @@ int agd_item_link_script(int script_slot);
 void agd_registry_selftest(void);
 
 int agd_door_record_count(void);
+
+/* (687) FUN_8c0dcc50's Continue walks: doors placed + FUN_8c055084 again
+ * (call AFTER the flag banks are restored), items visible again.  Both
+ * return how many they touched. */
+int agd_door_reinit_all(void);
+int agd_item_revive_all(void);
 /* The ITEM record's own type id (DC +0x00) and quantity (DC +0x04, signed).
  * Mode 15's focus step reads exactly these two and hands them to add_item --
  * see asb_api.c's asb_focus_step_frame(). Returns 0 on a bad index. */

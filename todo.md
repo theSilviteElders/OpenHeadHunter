@@ -52724,3 +52724,27 @@ gibt dann 0 zurück (nichts zu wechseln, nichts zurückzustellen); der
 Verschachtelungsfehler bleibt für ein wirklich anderes Archiv. Gemessen:
 Archiv 11 kopflos, 0 statt 1 Meldung, Lab_Guard lädt wie zuvor.
 (ahf_manager.c ist eine WIP-Datei des Nutzers: Änderung nicht committet.)
+
+## (687) Continue: Türen, Items und die sechs Teilsystem-Resets aus FUN_8c0dcc50
+
+(668) ließ „Starrkörper, Türen, Items" offen. Nachgelesen: `FUN_8c0dcc50`
+läuft nach den memcpys über die DOOR-Tabelle (0x2c-Sätze, nicht DYNO):
+`FUN_8c055294` (Drehtüren: Matrixtranslation = Satz+0x20) und `FUN_8c055084`
+(die Tür-Initialisierung noch einmal — mit den zurückkopierten Bänken
+0/0x10/0x20 ergibt das genau den Türzustand des Checkpoints), dann über die
+ITEM-Tabelle: Objektbyte +3 = 1 (sichtbar; das Inventar kam aus demselben
+Block, was nach dem Checkpoint aufgehoben wurde, liegt wieder da). Starrkörper
+setzt die DC NICHT zurück. Die sechs Resets danach: `FUN_8c073ee4` = die
+Abschusszähler (_DAT_8c2388e0/e4), `FUN_8c0570b4`/`FUN_8c06f50c` = Gegner-
+tabellen (schon in 668), `FUN_8c0d7a34` = Projektilpool (30 Sätze), 
+`FUN_8c048724` = eine 30×6-Paartabelle aus dem ROM (nicht verortet),
+`FUN_8c0ced40` = Zeitgeberschlange JEDES Skripts geleert (+0x28 = 0).
+
+Port: `agd_door_reinit_all()` (Platzierung, `door_post_init` = die
+herausgelöste FUN_8c055084) und `agd_item_revive_all()` (OBJ_FLAG_VISIBLE)
+in agd_loader.c; `asb_checkpoint_restore` ruft sie nach dem Flaggen-memcpy
+und leert Abschusszähler, Projektilpool und alle Zeitgeber
+(`asb_script_cancel_scheduled`). Gemessen S22_GS `HH_DIE_TEST=700
+HH_DIE_TEST_PICK=900`: „7 doors re-initialised, 0 items back in view,
+projectiles cleared, timers of 25 scripts dropped", 9 Gegner zurück.
+(asb_api.c ist WIP: der Aufruf dort bleibt uncommittet.)

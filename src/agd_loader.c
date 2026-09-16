@@ -921,6 +921,73 @@ int agd_resolve_object_model(const char *prefix, const char *name,
     return dyno_resolve_model(joined, out, out_size);
 }
 
+/* FUN_8c055084 -- the per-door init, from the spawn loop and again from
+ * the Continue restore (FUN_8c0dcc50, (687)) once the flag banks are back. */
+static void door_post_init(AgdDoorRecord *rec, GameObject *obj)
+{
+    asb_bind_object_to_named_light(rec->handle, "SunLight", 1.0f);
+    obj->state_machine = 0x37;
+
+    int key = (int)rec->id;
+    uint16_t f = rec->flags;
+    if (f & 2) f |= 1;
+    if (!asb_cond_flag_query(0x20, key)) {
+        asb_cond_flag_write(0x00, key, (f & 1) != 0);
+        asb_cond_flag_write(0x10, key, (f & 2) != 0);
+        asb_cond_flag_write(0x20, key, 1);
+    } else if (!asb_cond_flag_query(0x00, key)) {
+        f = 0;
+    }
+
+    rec->busy = 0;
+    if ((f & 1) == 1) {
+        if (rec->klass != 1) {
+            asb_cond_flag_write(0x00, key, 0);
+            agd_door_move_reverse((int)rec->id, 0);
+        }
+    } else {
+        asb_cond_flag_write(0x00, key, 1);
+        agd_door_move_forward((int)rec->id, 0);
+    }
+}
+
+/* (687) FUN_8c0dcc50's two table walks after the checkpoint memcpy:
+ * every door back on its placement (FUN_8c055294: rotating doors, matrix
+ * translation = record +0x20) and through FUN_8c055084 again -- with the
+ * restored banks 0/0x10/0x20 that reproduces the checkpoint's door state;
+ * every spawned item's byte +3 = 1, i.e. visible again (the inventory came
+ * back from the same block, so what was picked up after the checkpoint
+ * lies there once more). */
+int agd_door_reinit_all(void)
+{
+    ObjectManager *mgr = objman_get_global();
+    int n = 0;
+    for (int i = 0; mgr && i < g_door_count; i++) {
+        AgdDoorRecord *rec = &g_door_records[i];
+        if (!door_handle_still_valid(rec)) continue;
+        GameObject *obj = mgr->slots[rec->handle];
+        if (rec->klass == 1) obj_set_pos(obj, rec->pos[0], rec->pos[1], rec->pos[2]);
+        rec->value = 0.0f; rec->rate = 0.0f; rec->duration = 0;
+        door_post_init(rec, obj);
+        n++;
+    }
+    return n;
+}
+
+int agd_item_revive_all(void)
+{
+    ObjectManager *mgr = objman_get_global();
+    int n = 0;
+    for (int i = 0; mgr && i < g_item_count; i++) {
+        AgdItemRecord *rec = &g_item_records[i];
+        int h = rec->handle;
+        if (h < 0 || h >= mgr->count || !mgr->slots[h]) continue;
+        if (!(mgr->slots[h]->flags & OBJ_FLAG_VISIBLE)) n++;
+        mgr->slots[h]->flags |= OBJ_FLAG_VISIBLE;
+    }
+    return n;
+}
+
 int agd_door_spawn_all(const AgdFile *file)
 {
     int aad_doors = 0, nospace = 0;
@@ -1014,30 +1081,7 @@ int agd_door_spawn_all(const AgdFile *file)
          * model's own vertex array to decide which of two axes the door
          * spans, and the value is only consumed by FUN_8c055630, the transform
          * applier this port does not have (see agd_door_tick()). */
-        asb_bind_object_to_named_light(rec->handle, "SunLight", 1.0f);
-        obj->state_machine = 0x37;
-
-        int key = (int)rec->id;
-        uint16_t f = rec->flags;
-        if (f & 2) f |= 1;
-        if (!asb_cond_flag_query(0x20, key)) {
-            asb_cond_flag_write(0x00, key, (f & 1) != 0);
-            asb_cond_flag_write(0x10, key, (f & 2) != 0);
-            asb_cond_flag_write(0x20, key, 1);
-        } else if (!asb_cond_flag_query(0x00, key)) {
-            f = 0;
-        }
-
-        rec->busy = 0;
-        if ((f & 1) == 1) {
-            if (rec->klass != 1) {
-                asb_cond_flag_write(0x00, key, 0);
-                agd_door_move_reverse((int)rec->id, 0);
-            }
-        } else {
-            asb_cond_flag_write(0x00, key, 1);
-            agd_door_move_forward((int)rec->id, 0);
-        }
+        door_post_init(rec, obj);
     }
 
     if (aad_doors)

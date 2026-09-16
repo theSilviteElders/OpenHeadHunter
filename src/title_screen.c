@@ -20,6 +20,7 @@
 #include "positional_audio.h"
 #include "pause_menu.h"
 #include "menu_options.h"
+#include "vr_menu.h"
 #include "sh4math.h"
 
 /* The widget list of FUN_8c0ef320 (the part these states draw), with the
@@ -522,8 +523,16 @@ static void handler(int a, int b, int start)
             menu_sound(2);
             if (g.cur_y == 0) g.next = ST_NEWGAME;
             else if (g.cur_y == 3) g.next = ST_OPTIONS;
-            else fprintf(stderr, "[title] row %d (%s) chosen: not on this port\n", g.cur_y,
-                         g.cur_y == 1 ? "LOAD GAME" : "LEILA/VRMENU");
+            else if (g.cur_y == 2 && !g.fired) {
+                /* LAB_8c0ed6c0 case 2: DAT_8c151e90/DAT_8c152620 = 1,
+                 * FUN_8c095444("VRMENU") -- Leila's VR menu (676) */
+                g.fired = 1;
+                screen_fade_start(0, 10, 1);
+                vr_menu_set_from_title(1);
+                asb_request_level_change("VRMENU");
+                fprintf(stderr, "[title] LEILA: level change to VRMENU\n");
+            }
+            else fprintf(stderr, "[title] row %d (LOAD GAME) chosen: not on this port\n", g.cur_y);
         }
         if (b && g.state == g.next) { menu_sound(3); g.next = ST_START; }
         break;

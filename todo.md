@@ -52394,3 +52394,44 @@ Verlassen (`FUN_8c11a6f0`): „MainMenu" mit DAT_8c151e98 = 5 oder
 „LEILA_OFFICE". Die Einzelheiten (Zeilen, Koordinaten, Farben) stehen in der
 Erinnerung `project_vrmenu.md`; Bauteile im Port: licence.c, pause_menu.c
 (2D-Pass, Lizenztafel-Masken), document_screen.c (Seite 0).
+
+## (676) VR-Menü gebaut: Lizenztafel, Infoseite, TAKE TEST, Ausgänge
+
+`src/vr_menu.c/.h`. API[529] (0,1) legt die 18 Widgets aus `FUN_8c1190d8`
+als GameObjects unter der Titelkamera an (Slot 0 bei (0,0,−500), Brennweite
+500), (1,1) zeigt die Lizenztafel, (2,0) räumt ab; die Texte laufen über
+einen Overlay-Haken, die Eingabe über `TitleInput` in 30-Hz-Schritten wie
+`FUN_8c11a6f0` (links/rechts ±4, hoch/runter ±1 in der Vierergruppe, unter
+der letzten Zeile verschwindet der GLOW = „EXIT", A dort oder B verlässt:
+vom Titel nach „MainMenu" ab PRESS START, sonst „LEILA_OFFICE"). Drei
+Befunde beim Bauen, alle aus dem Opcode:
+
+- Die Widgets sind die Pausenmenü-Sorte (rohes XZ unter dem tauschenden
+  Wurzelknoten); als gewöhnliche animierte Objekte drehte sie der
+  Sichtlinien-Platzhalter zum Spieler, und die Leerlaufschwingung aus
+  object.c kippte in jedem Icon-Modell das erste der 16 Kinder (Zelle
+  x00y00 hing schräg über der Tafel). Jetzt `OBJ_FLAG_STATIC` mit von Hand
+  gebackenen Weltmatrizen (`bake_world`, object.c's Zeilenvektor-Konvention).
+- `LEILA_LICENCE_INFO_FRAME/INFO_LEVEL` gehören NICHT zur Tafel: der
+  Zeichner `FUN_8c119734` wählt nach Unterseite, 1 = `FUN_8c119b72` (Icons,
+  FRAME01, bglayer_5_abutton, GLOW bei (96·Spalte − 121, 36 − 39·Zeile)),
+  2 = `FUN_8c119f6c` = die Infoseite, die A auf einer verfügbaren Lizenz
+  öffnet (`FUN_8c11b66c`): Rahmen, Levelbild (nur die Zelle der Lizenz),
+  AB_BUTTONS, „Mission briefing" (Zeile 45, nicht 48), Überschrift aus
+  `LICENCECAPTIONS.TXT`, Text aus `LICENCEBRIEFINGS.TXT` mit dem Umbruch aus
+  `FUN_8c0e8854` im Kasten 260..560, „TARGET TIME" aus DAT_8c152684
+  (Sekunden, 16 Werte 32..175), „Record" mit „Jack Wade"/„Hank Redwood" je
+  nach gespeichertem Lauf, dazu die Liste TAKE TEST/CANCEL bei (350,325).
+  Die Zeile bei y 344 auf der Tafel ist „EXIT" (Zeile 74), pulsierend ab
+  0x80 in 0x10-Schritten, solange der GLOW versteckt ist.
+- Die Zeilenbasis der STRING_COLLECTION-Zeiger ist 0x8c2e2f0c (CANCEL =
+  0x8c2e2fb0 = Zeile 41); mit ihr stimmen alle acht Zeilen der beiden Seiten.
+
+Gemessen mit `HH_VRMENU_TEST="<bild>:<taste>,…"` (s/a/b/u/d/l/r, g = Gruppe C
+freischalten): `docs/vrmenu_licences_676.png` (Tafel), `vrmenu_briefing_676.png`
+(C.3 mit Text, 0:45 / Hank Redwood 0:27), `vrmenu_skill_required_676.png`
+(„Skill level 500 required" 20 Bilder). Kopflos: TAKE TEST → `LICENCE_C03`
+(Archiv 47, VRRANGE02.ASW, Jack gesetzt); B → MainMenu, Titel startet in
+Zustand 5. Nicht gebaut: die Datenbankseite (0), die Briefingseite (5,1),
+`FUN_8c093080` (Zielzeit ins HUD), der eigene Zeichner der Listenwidgets
+(zwei font_menu-Zeilen als Ersatz), der Rückweg aus einer Lizenz ins Menü.

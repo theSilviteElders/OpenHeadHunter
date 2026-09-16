@@ -52349,3 +52349,19 @@ STRING_COLLECTION schreibt FRANÇAIS mit 0x80 statt Ç — das ist der
 Datenträger; der DC zeichnet dort sein Literal 0x8c13ff28, der Port auch.
 Gemessen `docs/title_language_672.png` (FRANÇAIS, ESPAÑOL); Untertitel in
 S22_GS unverändert, `asset_debug --selftest` bestanden.
+
+## (673) Glyphenvorschub wie die DC: Zellenrand bis letzte Tintenspalte
+
+`FUN_8c0e79ba` tastet jede Zelle (Raster aus API[282]: Spalten × Zellbreite,
+z. B. Font_Options_Small 11 × 22) von rechts nach links ab und legt in der
+Breitentabelle +0x202a `letzte Tintenspalte − Zellenrand + 1` ab — der
+linke Freiraum des Glyphs zählt mit; Zeichner (`FUN_8c0e8854`) und Messer
+(`FUN_8c0e9ab4`) addieren je Zeichen dazu das Abstandsbyte +0x212b, das der
+Lader nullt (nur Counter30 bekommt −3 aus `FUN_8c0307c0`). +0x212c sind
+die Flaggen aus API[282] (1 = Kleinbuchstaben da, 2 = Großbuchstaben da);
+fehlt die Hälfte, faltet der Messer mit `FUN_8c0e6ab0` — das ist die
+Ground Truth für das toupper aus (667)/(672). font2d.c rückte bisher um
+`enge Breite + 1` vor und zeichnete ab der ersten Tintenspalte; jetzt
+Vorschub = x1 + 1 ab Zellenrand, das Quad sitzt x0 weiter rechts. Text wird
+damit etwas enger; „STEREO"/„MONO" stoßen weiter aneinander — nach der
+Formel täte die DC das ebenso, ein DC-Bild dazu gibt es nicht.
